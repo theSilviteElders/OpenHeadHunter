@@ -52710,3 +52710,17 @@ Prüfungstafel). Gemessen: `HH_DIE_TEST=600` in Archiv 47 → „[death] licence
 level: event 0x1e …" → FAILED 16 s, RETRY/EXIT, kein CONTINUE
 (`docs/licence_death_685.png`); EXIT → VRMenu. Offen bleibt der Radar/DANGER-
 Block über der Tafel (Modus 0x1a).
+
+## (686) „Previous AHFSecondFile call has not been closed" in S05_LAB war ein Namensvergleich
+
+Der Fehler (die DC-Meldung aus `FUN_8c0229c4`) kam einmal je Lab-Start, beim
+named_res-Laden von `Lab_Guard.AOB`: das Skript hatte per API[95] nach
+ENEMIES gewechselt (Wechsel offen), und der named_res-Pfad wollte erneut
+nach „ENEMIES" wechseln, weil er „ENEMIES" mit dem geladenen Namen
+„AHFDATA_ENEMIES.AHF" verglich — kein echtes Verschachteln, nur Präfix und
+Endung. `game_ahf_swap_to()` prüft jetzt zuerst, ob das gewünschte Archiv das
+offene ist (`ahf_same_base`: AHFDATA_-Präfix und .AHF-Endung abgestreift), und
+gibt dann 0 zurück (nichts zu wechseln, nichts zurückzustellen); der
+Verschachtelungsfehler bleibt für ein wirklich anderes Archiv. Gemessen:
+Archiv 11 kopflos, 0 statt 1 Meldung, Lab_Guard lädt wie zuvor.
+(ahf_manager.c ist eine WIP-Datei des Nutzers: Änderung nicht committet.)

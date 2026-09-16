@@ -52867,3 +52867,29 @@ API[207]/[208] — nicht sichtbar im Bild). Nebenbefund zu (677)/(685): der
 Radar/HP-Block über der Prüfungstafel ist DC-treu — `FUN_8c04ddb4`
 (Radar, HUD) läuft NACH `FUN_8c04dc12` (Tafel, Listen), gesperrt nur durch
 den Kinobalken (DAT_8c14a230) oder Flagge 0x40, nie durch Modus 0x1a.
+
+## (692) Die UI-Markierungen werden gezeichnet: FUN_8c0c36b4 → Countdown-Ziffern im Rennen
+
+`ui_marker.c` (563) führte die Registratur von API[207]/[208]/[279]-[281]
+ohne Zeichner. Der Zeichner ist `FUN_8c0c36b4` im 2D-Durchgang
+(`FUN_8c04dc12`): für jeden Satz mit zweitem Wert 0 ist der SCHLÜSSEL ein
+Objekttypindex (`_DAT_8c24dab8[key]`, ein named_res-Griff), dessen erstes
+Unterobjekt Alpha-Byte +4 = (int)(255·d) bekommt und mit dem 2D-Sprite-
+Zeichner `FUN_8c0c57ec(e, modell, &pos)` bei pos (Bildmitte = 0,0, y nach
+oben, Modelleinheiten = DC-Pixel) in Skalierung e gemalt wird. So kommen die
+Countdown-Ziffern des Rennens (RACE\NETWORK\text_3/2/1/go, API[207](typ,
+0, 0,0,1.1, 1, 1) aus dem Ereignis-6-Handler, API[208] löscht) und die
+Rätselmarker (API[280]: (0,0,25), e 2) auf den Schirm.
+
+Port: `ui_marker_sync()` hängt einen Overlay-Haken ein, der je Satz ein
+`HudSprite` (Basisname des Typmodells, Archiv per
+`asb_named_res_swap_in` eingewechselt — text_*.AOB liegen in RACE.AHF)
+bei (320+x, 240−y)·Skala mit Alpha d zeichnet. Ein erster Versuch mit
+STATIC-Sprite-Objekten im Levelmanager (wie die Menü-Widgets) scheiterte
+sichtbar: `aob_sprite_matrix` billboardet am WELTursprung des Knotens, was
+nur bei der festen Menükamera Bildkoordinaten sind — im Rennlevel liegt
+(0,0,1.1) irgendwo in der Welt. Gemessen Archiv 45: „key 8 → text_3
+loaded (89x64)" … `docs/race_countdown_692.png` zeigt die „1" mittig.
+Nicht angewandt: das Alpha-Byte am DC-Unterobjekt ist hier die Modulation
+des Sprites (gleicher Effekt). (asb_api.c: `asb_named_res_model_path`/
+`_swap_in`, asb_vm.c: der Sync-Aufruf — WIP, schwach definierte Ersatzfunktionen in ui_marker.c.)

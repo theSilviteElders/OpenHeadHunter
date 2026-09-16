@@ -86,6 +86,21 @@ int              ui_marker_find(int key);
 const UiMarker  *ui_marker_at(int index);
 void             ui_marker_reset(void);
 
+/* (692) THE DRAWER, FUN_8c0c36b4 (in the 2D pass FUN_8c04dc12): for every
+ * entry whose second value is 0, the KEY is an object-type index
+ * (_DAT_8c24dab8[key], a named_res handle), whose first sub-object gets
+ * alpha byte +4 = (int)(255 * d) and is drawn by the 2D sprite drawer
+ * FUN_8c0c57ec(e, model, &pos) -- scale e at pos, (0,0) the screen
+ * centre.  That is how the race countdown's text_3/text_2/text_1/text_go
+ * and the puzzle markers reach the screen.  Port: one STATIC sprite
+ * object per drawn entry, kept in step here each frame; alpha is not
+ * applied (no renderer path for it). */
+void ui_marker_sync(void);
+/* the model behind a named_res handle -- asb_api.c's table; a weak
+ * fallback here returns NULL */
+const char *asb_named_res_model_path(int handle);
+int         asb_named_res_swap_in(int handle);      /* 1 = game_ahf_swap_restore() after */
+
 /* HH_UIMARKER_TEST=1 */
 void ui_marker_selftest(void);
 

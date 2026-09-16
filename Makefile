@@ -57,6 +57,7 @@ SRC_OBJS = \
     src/vr_menu.o \
     src/licence_test.o \
     src/list_widget.o \
+    src/anim_state.o \
     src/save_game.o \
     src/player_fire.o \
     src/mine_pool.o \

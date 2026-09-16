@@ -60,11 +60,13 @@
  *
  * Port: the widgets as GameObjects under the title camera (the meshes are
  * the pause menu's kind, raw XZ under a swapping root -- upright at 500),
- * text as an overlay hook, the exits as level changes.  Not built: the
- * database page (sub-page 0, the port's document_screen.c covers the
- * pause-menu twin), the briefings page API[529](5,1), FUN_8c093080 (the
- * target time into the HUD), and the generic list widget's own drawer
- * (the TAKE TEST / CANCEL rows are two font_menu lines here). */
+ * text as an overlay hook, the exits as level changes.  API[529](5,1) =
+ * FUN_8c1194a8 loads the 16 caption/briefing lines (677c).  Not built:
+ * sub-page 0, the database -- only FUN_8c118dcc(1, 0) would open it and
+ * no script passes 0; its drawer FUN_8c11b428 is the pause menu's
+ * (document_screen.c) -- and the generic list widget's own drawer (the
+ * TAKE TEST / CANCEL rows are two font_menu lines here).  FUN_8c093080,
+ * which TAKE TEST calls with the par, is an empty function. */
 
 void vr_menu_init(void);                  /* overlay hook, idempotent */
 void vr_menu_page(int page, int arg);     /* API[529] pages 0/1/2/5 */

@@ -48,8 +48,8 @@ static const struct { const char *dir, *name; float z; } k_w[W_COUNT] = {
     [W_INFO_LEVEL] = { "VRMENU", "LEILA_LICENCE_INFO_LEVEL",       -0.03f },
 };
 
-/* DAT_8c152684: the TARGET TIME per licence in seconds, handed to
- * FUN_8c093080 by TAKE TEST and drawn on the info page. */
+/* DAT_8c152684: the TARGET TIME per licence in seconds, drawn on the info
+ * page (TAKE TEST hands it to FUN_8c093080, which is `rts` -- empty). */
 static const int k_par[LICENCE_COUNT] = {
     32, 105, 45, 125, 80, 95, 55, 125, 110, 120, 90, 150, 155, 162, 90, 175
 };
@@ -416,7 +416,7 @@ static void step(int nx, int ny, int a, int b)
                 char nm[8], level[32];
                 licence_name(g.sel, nm);
                 snprintf(level, sizeof(level), "LICENCE_%s", nm);
-                fprintf(stderr, "[vrmenu] TAKE TEST: %s (target time %d s, FUN_8c093080 not ported)\n", level, k_par[g.sel]);
+                fprintf(stderr, "[vrmenu] TAKE TEST: %s (target time %d s; FUN_8c093080 is an empty function)\n", level, k_par[g.sel]);
                 vr_menu_page(2, 1);
                 g.leaving = 1;
                 asb_request_level_change(level);

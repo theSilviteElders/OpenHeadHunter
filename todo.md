@@ -52588,3 +52588,20 @@ DATA-Zeichners je Unterseite (Zeilen 78/81/82/89/100..102/250/271/272):
 DATA_frame + SELECT_long nur Datenbank, Objective-Rahmen auf Ziele UND
 Optionen, `SELECT_frame[k]`/`SELECT_glow[k]` mit k = Unterseite.
 `docs/pause_menu_save_680.png`: die Speicherseite ohne fremde Widgets.
+
+## (681) Notiz: Culling — die (661)-Zuordnung war falsch, und ein Kontextmodus reicht nicht
+
+Gemessen in S22_GS, Bild 1500, `HH_CULL=0/1/2` gegeneinander
+(`docs/gs_cull1_681.png`, `docs/gs_cull2_681.png`): **Modus 1 entfernt
+Boden, Wände, das Radar und kehrt Jacks Gesicht um** — er cullt die
+SICHTBAREN Seiten; (661) hatte ihn als „die DC-Vorgabe KM_CULLCW" notiert,
+das stimmt nicht. Modus 2 zeigt dieselbe Szene wie ohne Culling (11 015 von
+134 948 abgetasteten Pixeln abweichend, gegen 99 087 bei Modus 1) — aber
+dort fehlen HP-Balken und Ortszeile: HUD-Streifen, die im selben Kontext
+liegen wie die 3D-Objekte, sind anders gewickelt. Die DC entscheidet je
+POLYGONKOPF (`FUN_8c0c3fa4` erbt die Cull-Bits der Vorlage 0x8c2473f4 für
+die Objektzeichner; die 2D-Zeichner wie `FUN_8c0c57ec` bauen eigene Köpfe),
+ein Modus je Kontext kann das nicht abbilden. Wer Culling einschalten will,
+braucht ein Cull-Feld JE STREIFEN in `kamui2.c`s Aufzeichnung (gesetzt von
+`aob_render_with_matrix`/`aob_render_skinned`, nicht von den HUD-Pfaden).
+Vorgabe bleibt: kein Culling.

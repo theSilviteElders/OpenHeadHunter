@@ -5,6 +5,7 @@
 #include "licence.h"
 #include "document_db.h"
 #include "asb_level.h"
+#include "save_game.h"
 
 /* 0x8c1526c4, 16 s16 -- the score FUN_8c11c6d0 falls back to when the
  * licence has no stored run yet. Dumped from 1ST_READ.BIN. */
@@ -15,6 +16,8 @@ static const short k_default_score[LICENCE_COUNT] = {
 /* 0x8c30f3a2 + n*2: [0] = the state bits, [1] = the stored score. */
 static unsigned char g_lic[LICENCE_COUNT][2];
 static int g_lic_last_record = -1;          /* DAT_8c152704 */
+static short g_sys_rec[LICENCE_COUNT];      /* 0x8c1526e4: the all-time records */
+static unsigned char g_sys_file[LICENCE_COUNT];   /* 0x8c24d3f0: the file image */
 
 /* Which documents each group's exam unlocks. Taken from FUN_8c11aeda, NOT
  * from FUN_8c11b1bc -- the two lists are nearly but not quite the same, and
@@ -97,16 +100,57 @@ int licence_record_run(int n, int score)
         g_lic[n][1] = (unsigned char)score;
         asb_numbered_flag_write(n + 0xd, score);
         bits |= LIC_TARGET_MET;
-        /* The DC compares against a second, RAM-resident par table at
-         * 0x8c1526e4 that is all zeros in the ROM image -- so its `== 0`
-         * arm is taken on every fresh boot and this marker is set on any
-         * improvement. Reproduced as that behaviour rather than as a table
-         * this port has no values for. */
-        g_lic_last_record = n;
+        /* Against the all-time table 0x8c1526e4 (zero unless the title's
+         * VR menu loaded the system file): beaten or empty = a record. */
+        if (score < (int)g_sys_rec[n] || g_sys_rec[n] == 0)
+            g_lic_last_record = n;
     }
 
     licence_set_state(n, bits);
     return bits;
+}
+
+/* (683) FUN_8c09c322 (FUN_8c117bd8) + FUN_8c09c574 */
+int licence_sys_load(int from_title)
+{
+    unsigned char rec[LICENCE_COUNT];
+    if (!save_game_sys_read(rec)) return 0;
+    memcpy(g_sys_file, rec, sizeof(g_sys_file));
+    if (from_title)
+        for (int n = 0; n < LICENCE_COUNT; n++)
+            g_sys_rec[n] = (short)(signed char)rec[n];
+    return 1;
+}
+
+/* FUN_8c09c2ea -> FUN_8c09c4c0 -> FUN_8c1179ac */
+int licence_sys_save(void)
+{
+    if (g_lic_last_record >= 0)
+        g_sys_file[g_lic_last_record] = g_lic[g_lic_last_record][1];
+    return save_game_sys_write(g_sys_file);
+}
+
+/* FUN_8c1190d8, the licence arm after FUN_8c11b9d4 */
+void licence_sync_scores(int from_title)
+{
+    if (g_lic_last_record == -1) licence_sys_load(from_title);
+    for (int n = 0; n < LICENCE_COUNT; n++) {
+        g_lic[n][0] = (unsigned char)licence_state(n);
+        if (!from_title)
+            g_lic[n][1] = (unsigned char)asb_numbered_flag_query(n + 0xd);
+        else if (g_lic_last_record == -1)
+            g_lic[n][1] = (unsigned char)g_sys_rec[n];
+    }
+}
+
+/* FUN_8c118dcc's head */
+void licence_commit_record(void)
+{
+    if (g_lic_last_record < 0) return;
+    licence_sys_save();
+    fprintf(stderr, "[licence] record for licence %d (%d s) written to the system file\n",
+            g_lic_last_record, (int)g_lic[g_lic_last_record][1]);
+    g_lic_last_record = -1;
 }
 
 /* FUN_8c049420's four arms. Story progress 0/3/5/6 -> group 0/1/2/3; each

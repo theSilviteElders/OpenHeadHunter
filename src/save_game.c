@@ -142,6 +142,40 @@ int save_game_load(int slot)
     return 1;
 }
 
+/* ---- H_HUNTER_SYS (683) ---- */
+#define SYS_MAGIC "HHSY"
+#define SYS_PATH  SAVE_DIR "/H_HUNTER_SYS.sav"
+
+int save_game_sys_read(unsigned char rec[16])
+{
+    unsigned char body[0x38]; char magic[4]; uint32_t ver;
+    FILE *f = fopen(SYS_PATH, "rb");
+    if (!f) return 0;
+    int ok = fread(magic, 1, 4, f) == 4 && memcmp(magic, SYS_MAGIC, 4) == 0 &&
+             fread(&ver, 4, 1, f) == 1 && ver == 1 &&
+             fread(body, 1, sizeof(body), f) == sizeof(body);
+    fclose(f);
+    if (!ok) { fprintf(stderr, "[save] %s unreadable\n", SYS_PATH); return 0; }
+    memcpy(rec, body + 8, 16);
+    return 1;
+}
+
+int save_game_sys_write(const unsigned char rec[16])
+{
+    unsigned char body[0x38]; uint32_t ver = 1;
+    memset(body, 0, sizeof(body));           /* display centre 0/0, the 8 u32 0 */
+    memcpy(body + 8, rec, 16);
+    mkdir(SAVE_DIR, 0755);
+    FILE *f = fopen(SYS_PATH, "wb");
+    if (!f) { fprintf(stderr, "[save] cannot write %s\n", SYS_PATH); return 0; }
+    int ok = fwrite(SYS_MAGIC, 1, 4, f) == 4 && fwrite(&ver, 4, 1, f) == 1 &&
+             fwrite(body, 1, sizeof(body), f) == sizeof(body);
+    fclose(f);
+    if (!ok) { remove(SYS_PATH); return 0; }
+    fprintf(stderr, "[save] system file written: %s\n", SYS_PATH);
+    return 1;
+}
+
 /* ---- FUN_8c09c714 ---- */
 static void text(const char *font, int x, int y, int align, uint32_t argb, const char *s)
 {

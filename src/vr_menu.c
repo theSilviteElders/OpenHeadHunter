@@ -83,6 +83,7 @@ static int g_from_title;
 
 int  vr_menu_active(void) { return g.active; }
 void vr_menu_set_from_title(int on) { g_from_title = on ? 1 : 0; }
+int  vr_menu_from_title(void)      { return g_from_title; }
 
 static int vr_camera_hook(Camera *cam, float dt)
 {
@@ -298,6 +299,9 @@ void vr_menu_page(int page, int arg)
             g.w[i] = make_widget(i);
         }
         for (int i = 0; i < W_COUNT; i++) show(i, i <= W_BG06);
+        /* (683) the score bytes: FUN_8c09c322 reads the system file when
+         * no record is pending, then the loop over the 16 licences */
+        if (arg) licence_sync_scores(g.from_title);
         fprintf(stderr, "[vrmenu] page 0: %d widgets%s\n", g.loaded, g.from_title ? " (from the title)" : "");
         if (getenv("HH_VRMENU_DUMP")) {
             for (int i = W_NOT_ACC; i < W_COUNT; i++) {
@@ -319,6 +323,7 @@ void vr_menu_page(int page, int arg)
         break;
     case 1:     /* FUN_8c118dcc: the licence page */
         if (!g.active) vr_menu_page(0, 1);
+        licence_commit_record();            /* a pending record -> H_HUNTER_SYS */
         g.page = 0;
         apply_cells();
         screen_fade_start(0, 0x14, 0);

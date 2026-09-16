@@ -52620,3 +52620,50 @@ in einer Kopie → `--print-config` zeigt „config 0", der Titel-Optionsschirm
 schaltet die Zeile um, die Kopie trägt danach 1. Die Lizenz-Rekordbytes und
 die acht u32 des Systemspeichers bleiben offen (ihre Verbraucher: die
 VR-Tafel vom Titel aus, DAT_8c151e94-Pfad in FUN_8c1190d8).
+
+## (683) Der Systemspeicher H_HUNTER_SYS: die Lizenz-Rekorde (und was er wirklich enthält)
+
+**Korrektur zu (682):** die Optionen AUDIO/VIBRATION/SUBTITLE/RADAR liegen NICHT im
+Systemspeicher. `FUN_8c09c4c0` (Aufbau des 0x38-Byte-Blocks bei 0x8c24d3e8, aus
+dem Opcode gelesen) und `FUN_8c09c574` (Entpacken) bewegen: +0x00 zwei Floats
+DAT_8c147b64/68 = die Bildmitte (SCREEN POSITION, `FUN_8c018d80` →
+`kmAdjustDisplayCenter`; `FUN_8c018fb4` lädt die Datei beim Start und wendet
+sie an), +0x08 sechzehn Bytes Lizenz-Rekorde, +0x18 acht u32 DAT_8c152708 —
+die nur der Lader und ein `max()` gegen eine Kopie ihrer selbst (0x8c2369d8,
+einziger anderer Schreiber ist genau dieses memcpy) beschreiben: im ROM null,
+nie anders, ein Überbleibsel. Die vier Optionen sitzen in DAT_8c151d9c/
+DAT_8c15250c/DAT_8c151bd4 und Flagge 0xbd/9 — die DC hält sie NICHT über
+das Ausschalten hinaus; die cfg-Schlüssel aus (682) sind eine Port-Zugabe.
+
+Die Rekorde: `FUN_8c11c70c` vergleicht eine Verbesserung mit der s16-Tafel
+0x8c1526e4 (im ROM null) — kleiner oder Eintrag 0 → DAT_8c152704 = Lizenz
+(„NEW RECORD"-Marke). `FUN_8c1190d8` (Leilas Tafel): ohne Marke
+`FUN_8c09c322` (Datei lesen), dann je Lizenz das Zustandsbyte aus der
+Flaggenbank und das Punktebyte aus Zählflagge 13+n (im Spiel), aus der Tafel
+(vom Titel, DAT_8c151e94, und keine Marke) oder unverändert. `FUN_8c09c574`
+füllt die Tafel aus der Datei NUR vom Titel aus — im Spiel ist also jede
+Verbesserung ein „Rekord" und wird in die Datei geschrieben, vom Titel aus
+muss sie die Datei schlagen. `FUN_8c118dcc` (Seite 1) schreibt bei Marke
+die Datei (`FUN_8c09c2ea`: nur das Byte der Marken-Lizenz wird im Dateibild
+0x8c24d3f0 ersetzt) und löscht sie. DAT_8c151e94 setzt der Titel-LEILA-Arm
+mit DAT_8c152620 (0x8c0ed85e), NEW/LOAD GAME löschen es und schreiben die
+Datei (0x8c0edaf8); `FUN_8c093e8c` vergibt „LICENSE GRANTED" nur ohne es.
+
+Port: `save_game_sys_read/write` (`saves/H_HUNTER_SYS.sav`, derselbe
+0x38-Byte-Körper hinter „HHSY"), in `licence.c` die Tafel `g_sys_rec`, das
+Dateibild, `licence_sys_load/save`, `licence_sync_scores(from_title)` und
+`licence_commit_record()`; `vr_menu.c` ruft sie in Seite 0/1,
+`vr_menu_from_title()` vertritt DAT_8c151e94 (zwischen Verlassen und neuem
+Spiel läuft keine Prüfung). Gemessen (kopflos, `HH_FMV=0`): Titel → LEILA →
+`g,d,d,a,a` → LICENCE_C03 → `c` bei 30-Hz-Bild 700 → CLEARED 23 s, new
+record → EXIT → VRMenu → `[save] system file written`, Byte 10 = 0x17;
+neuer Prozess, Titel → Tafel → C.3: `docs/vrmenu_record_683.png` zeigt
+„Record Hank Redwood 0:23" statt der ROM-Vorgabe 0:27 (der Halter bleibt
+Hank, weil die Zielbits vom Titel aus in der leeren Flaggenbank stehen — wie
+auf der DC).
+
+Nebenbefund: LICENCE_C01 ist ein MOTORRADRENNEN (Factoryarea_Online_Race,
+JackOnBike, Checkpoints); sein Countdown 3/2/1/GO und damit die Sekundenuhr
+kommen als Ereignis 6 vom Rennsystem, das der Port nicht hat — die Prüfung
+bleibt dort bei 0 s. Kontrolle: `HH_TIMER_PER_FRAME=0` galt bisher als
+gesetzt (nur die Existenz zählte), jetzt zählt der Wert.

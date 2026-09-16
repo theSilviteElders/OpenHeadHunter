@@ -12,6 +12,7 @@
 #include "pause_menu.h"
 #include "player_hp.h"
 #include "game_mode.h"
+#include "vr_menu.h"
 #include "asb_level.h"
 #include "screen_fade.h"
 #include "positional_audio.h"
@@ -92,7 +93,7 @@ static void clear(void)
     int tier = asb_numbered_flag_query(12);                    /* FUN_8c093048 */
     int passed = group <= tier;
     licence_record_run(g.licence, g.score);                    /* FUN_8c11c70c */
-    if (!passed) {
+    if (!passed && !vr_menu_from_title()) {                    /* DAT_8c151e94 == 0 */
         int open = 0;
         for (int n = group * 4; n < group * 4 + 4; n++)
             if (!(licence_state(n) & LIC_COMPLETED)) open = 1;

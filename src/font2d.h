@@ -51,7 +51,7 @@ typedef struct {
 
     /* Direct ASCII lookup: index by character, -1 if this font has no glyph
      * for it. Built from the charset order (see font2d.c). */
-    int16_t  ascii_to_slot[128];
+    int16_t  ascii_to_slot[256];     /* (672) every byte, Latin-1 accents included */
     Font2DGlyph glyphs[FONT2D_MAX_GLYPHS];
 
     float    space_advance;   /* no space glyph exists in the atlas */

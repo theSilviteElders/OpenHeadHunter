@@ -307,6 +307,29 @@ static uint32_t pulse_colour(void)
     return 0xff000000u | (uint32_t)(v << 16) | (uint32_t)(v << 8) | (uint32_t)v;
 }
 
+/* The menu fonts carry capitals only (font2d.c); the DC's glyph lookup
+ * folds "training mission" onto them, as (667) found for "Continue".
+ * Latin-1 as the CSVs and the font charsets are: a-grave..thorn fold to
+ * their capitals 0x20 below (the division sign 0xf7 excepted). */
+static void fold_upper(char *dst, size_t cap, const char *src)
+{
+    size_t k = 0;
+    for (const unsigned char *c = (const unsigned char *)src; *c && k + 1 < cap; c++) {
+        unsigned char u = *c;
+        if (u >= 0xe0 && u <= 0xfe && u != 0xf7) u = (unsigned char)(u - 0x20);
+        else u = (unsigned char)toupper(u);
+        dst[k++] = (char)u;
+    }
+    dst[k] = 0;
+}
+
+static float measure_up(const char *font, const char *text)
+{
+    char up[96];
+    fold_upper(up, sizeof(up), text);
+    return ui_text_measure(font, up);
+}
+
 /* Text on the same 4:3 grid as the widgets: pause_menu_place_text()'s
  * one raster (sc = min(vw/640, vh/480)), not ui_text_draw_now()'s
  * anisotropic one -- at 16:9 the latter puts x = 472 a third too far
@@ -315,12 +338,8 @@ static void draw_text(const char *font, int x, int y, int align, uint32_t argb, 
 {
     int vw = 640, vh = 480;
     float px, py, sc, w = 0.0f;
-    /* The menu fonts carry capitals only (font2d.c); the DC's glyph
-     * lookup folds "training mission" onto them, as (667) found for
-     * "Continue". */
-    char up[96]; int k = 0;
-    for (const char *c = text; *c && k < 95; c++) up[k++] = (char)toupper((unsigned char)*c);
-    up[k] = 0;
+    char up[96];
+    fold_upper(up, sizeof(up), text);
     kmyGetDisplayRegionSize(&vw, &vh);
     if (align != PM_ALIGN_L) w = ui_text_measure(font, up);
     pause_menu_place_text(vw, vh, (float)x, (float)y, align, w, &px, &py, &sc);
@@ -343,14 +362,6 @@ static void draw_hints(void)
 /* A row of the options screens: pieces right-aligned from `right`,
  * each one moved left by the width of the previous (LAB_8c0edd30:
  * FUN_8c0e9598 then FUN_8c0e9ab4 per piece, in Font_Options_Small). */
-static float measure_up(const char *font, const char *text)
-{
-    char up[96]; int k = 0;
-    for (const char *c = text; *c && k < 95; c++) up[k++] = (char)toupper((unsigned char)*c);
-    up[k] = 0;
-    return ui_text_measure(font, up);
-}
-
 static void draw_pieces(int right, int y, int n, const char *const *piece, const uint32_t *argb)
 {
     int x = right;

@@ -47,10 +47,14 @@
  *     FONT_MESSAGE and COUNTER30. FONT_OPTIONS_BIG is the bad one -- its 'A'
  *     is at slot 0, so every letter it drew was wrong by 29 cells.
  *
- * Only ASCII is mapped (see the loop in font2d_load_from_memory), so \001
- * stands for any cell whose glyph is outside ASCII. Keeping one \001 per cell
- * is what preserves slot numbering for the ASCII glyphs after it -- do not
- * collapse runs of them.
+ * (672) The tables carry the registrations' own bytes now, accents
+ * included: they are Latin-1 (\307 = C-cedilla, \321 = N-tilde, ...), the
+ * same encoding the LOCALE CSVs use, so a byte of text maps straight to
+ * its cell.  The earlier tables replaced every non-ASCII byte with \001
+ * and the lookup stopped at 127 -- "ESPANOL" lost its tilde and the title
+ * screen's language row read "ESPAOL".  (Row 77 of STRING_COLLECTION
+ * spells FRANCAIS with a 0x80 in place of the cedilla; that is the data,
+ * and the DC's own language screen draws its literal instead.)
  *
  * Regenerate with the API[282] walk in tools/ (see todo.md entry 28) if a
  * font is ever added; do not hand-edit.
@@ -61,19 +65,19 @@
  */
 
 static const char FONT2D_CS_MENU[] =
-    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 &\001\001$[]@\001\001\001\001\001\001\001\001\001\001\001\001\001\001";
+    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\305\304\326\300\302\307\310\311\312\317\316\324\331\334\333abcdefghijklmnopqrstuvwxyz\345\344\366\340\342\347\350\351\352\357\356\364\371\374\373 &\264\247$[]@\321\252\272\337\243\341\301\361\363\323\355\372\241\277";
 
 static const char FONT2D_CS_BIG[] =
-    "1234567890,.'!`\001%()\?/\001-+;:ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001& ";
+    "1234567890,.'!`\264%()\?/\337-+;:ABCDEFGHIJKLMNOPQRSTUVWXYZ\243\304\326\300\302\307\310\311\312\317\316\324\331\334\333abcdefghijklmnopqrstuvwxyz\345\344\366\340\342\347\350\351\352\357\356\364\371\374\373\341\301\361\363\323\355\372\241\277\332& ";
 
 static const char FONT2D_CS_ESTILE[] =
-    "1234567890,.'!`#%()=\?/*-+;:_\001ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 ";
+    "1234567890,.'!`#%()=\?/*-+;:_\264ABCDEFGHIJKLMNOPQRSTUVWXYZ\305\304\326\300\302\307\310\311\312\317\316\324\331\334\333abcdefghijklmnopqrstuvwxyz\345\344\366\340\342\347\350\351\352\357\356\364\371\374\373\337\243\341\301\361\363\323\355\372 ";
 
 static const char FONT2D_CS_ESTILESMALL[] =
-    "1234567890,.'!`#\001()\?-+:ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 ";
+    "1234567890,.'!`#\264()\?-+:ABCDEFGHIJKLMNOPQRSTUVWXYZ\337\304\316\324\331\326\300\337\307\310\311\312\317\334\333\301\321\323\315\332\243 ";
 
 static const char FONT2D_CS_SMALL[] =
-    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 &\001\001\001\001\001\001\001\001\001\001";
+    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\337\304\326\300\302\307\310\311\312\317\316\324\331\334\333abcdefghijklmnopqrstuvwxyz\345\344\366\340\342\347\350\351\352\357\356\364\371\374\373 &\264\337\243\341\301\361\363\323\355\372";
 
 static const char FONT2D_CS_COUNTER30[] =
     "1234567890: ";
@@ -85,10 +89,10 @@ static const char FONT2D_CS_LOCATION[] =
     "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ ";
 
 static const char FONT2D_CS_OPTIONS_BIG[] =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001.1234567890+-\001\001\001\001\001\001\001 ";
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ\305\304\326\300\302\307\310\311\312\317\316\324\331\334\333.1234567890+-\337\301\321\323\332\315\243 ";
 
 static const char FONT2D_CS_OPTIONS_SMALL[] =
-    "1234567890,.'!`#%()=\?/*+-;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001<>|\001\001\001\001\001\001\001 ";
+    "1234567890,.'!`#%()=\?/*+-;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\305\304\326\300\302\307\310\311\312\317\316\324\331\334\333<>|\337\301\321\323\315\332\243 ";
 
 static const char FONT2D_CS_MESSAGE[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ! ";
@@ -305,7 +309,7 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
     if (!pvr || pvr_len <= 0 || !out) return -1;
     memset(out, 0, sizeof(*out));
     snprintf(out->name, sizeof(out->name), "%s", name ? name : "?");
-    for (int i = 0; i < 128; i++) out->ascii_to_slot[i] = -1;
+    for (int i = 0; i < 256; i++) out->ascii_to_slot[i] = -1;
 
     int w = 0, h = 0;
     uint8_t *rgba = NULL;
@@ -399,8 +403,8 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
     const char *cs = charset ? charset : charset_for(name);
     for (int i = 0; cs[i]; i++) {
         unsigned char c = (unsigned char)cs[i];
-        if (c == 0x01) continue;             /* unmapped accented placeholder */
-        if (c < 128 && i < FONT2D_MAX_GLYPHS && out->glyphs[i].valid)
+        if (c == 0x01) continue;             /* an old-style placeholder, if a runtime registration still has one */
+        if (i < FONT2D_MAX_GLYPHS && out->glyphs[i].valid)
             out->ascii_to_slot[c] = (int16_t)i;
     }
 
@@ -473,7 +477,6 @@ float font2d_text_width(const Font2DFont *f, const char *text, float scale)
     float wsum = 0.0f;
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
         if (*p == ' ') { wsum += f->space_advance; continue; }
-        if (*p >= 128) continue;
         int slot = f->ascii_to_slot[*p];
         if (slot < 0) { wsum += f->space_advance; continue; }
         wsum += slot_advance(f, slot);
@@ -513,7 +516,6 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
     glBegin(GL_QUADS);
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
         if (*p == ' ') { cx += f->space_advance * scale; continue; }
-        if (*p >= 128) continue;
         int slot = f->ascii_to_slot[*p];
         if (slot < 0) { cx += f->space_advance * scale; continue; }
 

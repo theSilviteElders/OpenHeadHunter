@@ -319,6 +319,20 @@ typedef struct {
     int      n_link_blocks;
     int      vert_owner_bone[AOB_MAX_VERTICES]; /* -1 = unresolved, fall back to surf_bone */
 
+    /* (670) `2DOB` -- the sub-object is a 2D object: a camera-facing
+     * sprite whose raw x/y are screen-plane offsets from its node's origin,
+     * the node's rotation ignored.  Measured on MAINMENU.AHF: every
+     * full-screen layer (bglayer_1/2/4, the logos, GAMEOVER) is one, all
+     * with raw x +-320 / y +-240 at z = 0 under a root 3DTM that swaps
+     * y and z -- applied, they would lie flat and the title screen would
+     * be black; the title camera (0,0,-500) with the default focal length
+     * 500 sees the raw quad exactly full screen.  2048 of 10443 corpus
+     * .AOBs carry the tag (particle systems, HUD, weapon FX, menus; in
+     * JACKHALFACTION the two WP_NeuroCharge glows).  Recorded per LINK
+     * block (one per sub-object) and resolved per vertex like the bone. */
+    uint8_t  link_block_2d[AOB_MAX_LINK_BLOCKS];
+    uint8_t  vert_2d[AOB_MAX_VERTICES];
+
     /* OBLI -- the model's own shading constants, and LGLI, which says which
      * of them applies to which vertices. Ground truth: todo.md (79).
      *

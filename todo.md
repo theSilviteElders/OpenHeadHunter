@@ -52563,3 +52563,28 @@ der DC zeichnet sie aus den Reiterfunktionen heraus; ihre Zuordnung fehlt noch.
 
 Gemessen in S27_HQ_3 (erzwungen): `\`,`;` → `[save] slot 2 written … 'Wolfpack
 HQ F3'`, nochmals → Slot 3; `;` auf einer Datei → der Dialog.
+
+## (680) Pausenmenü: Reitermasken aus den LESERN der Widget-Globale
+
+Die Tabelle `k_widget_tabs` (aus `extract_menu_layout.py --mask`) hatte 46
+Nullen, und 0 hieß „immer zeichnen": Item-Raster, acht `Cross`, Ausweis,
+`STAT_frame`/`STAT_license`, `savegame_*` und die `SELECT_*`-Leuchten lagen
+auf jedem Reiter übereinander. Der Aufrufscan sieht nur `FUN_8c0837ac`-Stellen
+mit erkennbarem Argument; Zeiger, die über ein Array (`@(r0,rN)`) oder in
+einem ungelisteten Rumpf gelesen werden, fehlten. Zweiter Durchgang im
+Werkzeug: das GLOBAL jedes Widgets (der Zeiger, den `FUN_8c083bcc` ablegt)
+per Literalscan — wer es liest, zeichnet es: `FUN_8c087e30` = der Rahmen
+(alle Reiter), `FUN_8c0866a4` DATA, `FUN_8c0854c0` ITEM, `FUN_8c08bdec` MAP,
+`FUN_8c087998`/`FUN_8c087d28` STAT. Zwei Fallen: `BUILDER` reicht bis
+0x8c0879a0 und deckte die Zeichner mit ab (ausgeschlossen ist jetzt nur der
+Erbauer bis zu seinem Ende), und die Literalpools liegen HINTER dem `rts` —
+die `DRAWERS`-Grenzen enden davor, darum `func_end()` aus Ghidras
+Funktionsliste. Array-Mitglieder ohne eigenen Leser erben vom gleichnamigen
+Nachbarn höchstens 32 Byte tiefer (sonst erbten die DATA-Pfeile bei
+0x8c246020 von den ITEM-Pfeilen gleichen Namens bei 0x8c14da84). Ergebnis:
+75 von 95 mit Reiter, 0x10 = KEIN Leser (DATA_button_a/y, vier DATA_arrow:
+angelegt, nie gezeichnet). Dazu in `pause_menu.c` die Regeln des
+DATA-Zeichners je Unterseite (Zeilen 78/81/82/89/100..102/250/271/272):
+DATA_frame + SELECT_long nur Datenbank, Objective-Rahmen auf Ziele UND
+Optionen, `SELECT_frame[k]`/`SELECT_glow[k]` mit k = Unterseite.
+`docs/pause_menu_save_680.png`: die Speicherseite ohne fremde Widgets.

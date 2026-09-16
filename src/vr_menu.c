@@ -290,7 +290,7 @@ void vr_menu_page(int page, int arg)
             memset(&g, 0, sizeof(g));
             g_mgr = objman_get_global();
             g.active = 1; g.glow = 1;
-            g.from_title = g_from_title; g_from_title = 0;
+            g.from_title = g_from_title;    /* DAT_8c152620 lives on across a test run */
         }
         for (int i = 0; i < W_COUNT; i++) {
             if (g.w[i]) continue;
@@ -352,6 +352,7 @@ static void leave(void)
     if (g.leaving) return;
     g.leaving = 1;
     vr_menu_page(2, 1);
+    g_from_title = 0;                       /* FUN_8c11a6f0: DAT_8c152620 = 0 */
     if (g.from_title) {
         title_screen_set_start_state(5);
         asb_request_level_change("MainMenu");

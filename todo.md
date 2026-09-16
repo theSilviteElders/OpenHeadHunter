@@ -52483,3 +52483,16 @@ beginnt erneut. `HH_LICENCE_TEST="<bild>:<taste>,…"` (u/d/a/b, c = jetzt
 bestanden, f = jetzt gescheitert). Nicht gebaut: `FUN_8c093080` (Zielzeit an
 das Skript-HUD), die Flaggen-Momentaufnahmen des PLAY-AGAIN-Pfads, Modus-0x1a-
 Verhalten der übrigen Systeme (Radar/DANGER zeichnen über die Tafel).
+
+### (677b) Nachtrag: auch der Executor läuft jetzt je Logiktick
+
+Die offene Frage aus (677) ist beantwortet, aus `FUN_8c04efe0`: der DC-Spieltick
+(Zeitgeberdienst `FUN_8c0cef40`, Skript-Executor `FUN_8c09b694`, 2D-Durchgänge)
+ist EINE Funktion, also EINE Rate — fps >> 1. `asb_manager_execute_all()` bestimmt
+darum je Bild `s_logic_steps` (Spielzeit · 30, höchstens 4) und lässt Zeitgeber
+UND Executor so oft laufen; `API[426]`-Schlaf und bildzählende YIELD-Schleifen
+laufen damit wie auf der DC. Kontrolle: die C.3-Uhr zählt 9 in 9 s bei
+`HH_FIXED_DT=60` wie bei `=30`; S22_GS 25 s kopflos, `[asb]`-Zeilen als Menge alt
+gegen neu: nur die Reihenfolge Registerspawn/Bodenanker vertauscht, Endposition
+gleich. `HH_TIMER_PER_FRAME=1` stellt beides auf das alte Verhalten. Steht in
+`src/asb_vm.c` (unversioniert).

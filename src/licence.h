@@ -50,8 +50,29 @@ int  licence_default_score(int n);
  * Returns the licence's new state bits, or -1 if `n` is out of range. */
 int  licence_record_run(int n, int score);
 
-/* DAT_8c152704 -- the licence whose run last beat the par table, or -1. */
+/* DAT_8c152704 -- the licence whose run last beat the all-time record, or
+ * -1.  (683) The record table is the s16 block 0x8c1526e4: zero in the ROM,
+ * filled from the system file H_HUNTER_SYS (FUN_8c09c574) -- but only when
+ * the VR menu was entered from the TITLE (DAT_8c151e94), so in-game every
+ * improvement is a record and gets written to the file. */
 int  licence_last_record(void);
+
+/* FUN_8c09c322 + FUN_8c09c574: read the system file; `from_title` =
+ * DAT_8c151e94, which decides whether the records reach the table.
+ * Returns 1 when the file was there. */
+int  licence_sys_load(int from_title);
+
+/* FUN_8c09c2ea -> FUN_8c09c4c0: the last record's score into the file
+ * image and the file to disk. */
+int  licence_sys_save(void);
+
+/* FUN_8c1190d8's loop: the state bytes from the flag bank; the score
+ * bytes from numbered flags 13..28 in-game, from the record table from the
+ * title (unless a run just set a record -- then they stay). */
+void licence_sync_scores(int from_title);
+
+/* FUN_8c118dcc: a record pending?  Write the system file, clear it. */
+void licence_commit_record(void);
 
 /* FUN_8c049420's four arms: story progress makes a group's three training
  * licences available. `group` is 0..3; the DC reaches these from story

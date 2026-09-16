@@ -73,6 +73,10 @@ void vr_menu_page(int page, int arg);     /* API[529] pages 0/1/2/5 */
 void vr_menu_stop(void);                  /* level teardown */
 int  vr_menu_active(void);
 void vr_menu_set_from_title(int on);      /* DAT_8c152620 */
+/* DAT_8c151e94: the title's LEILA arm sets it with DAT_8c152620, NEW/LOAD
+ * GAME clear it -- between the VR menu's leave and a new game no test can
+ * run, so the one flag stands for both here. */
+int  vr_menu_from_title(void);
 void vr_menu_tick(Camera *cam, GameObject *player, float dt, const TitleInput *in);
 
 #endif /* HH_VR_MENU_H */

@@ -52,4 +52,21 @@ int  save_game_delete(int slot);
  * when editable and there is room), -1 for none. */
 void save_game_draw_list(int x, int y, int dx, uint32_t colour, int editable, int cursor);
 
+/* (683) The system file "H_HUNTER_SYS" (FUN_8c1179ac / FUN_8c117bd8), whose
+ * body FUN_8c09c4c0 builds at 0x8c24d3e8 and FUN_8c09c574 unpacks:
+ *
+ *      +0x00  two floats: the display centre (DAT_8c147b64/68, the SCREEN
+ *             POSITION adjustment of FUN_8c018d80 -> kmAdjustDisplayCenter)
+ *      +0x08  16 bytes: the all-time licence records (byte 0x8c30f3a3+2n of
+ *             the licence whose run last beat them, DAT_8c152704; loaded
+ *             into the s16 table 0x8c1526e4 from the title's VR menu)
+ *      +0x18  8 u32 DAT_8c152708 -- written only by the load and by a
+ *             max() against a copy of themselves (0x8c2369d8), no other
+ *             writer in the ROM: always zero, a leftover.
+ *
+ * Port: "saves/H_HUNTER_SYS.sav" with the same 0x38-byte body behind a
+ * magic; only the 16 record bytes carry anything here. */
+int  save_game_sys_read(unsigned char rec[16]);    /* 1 when the file was there */
+int  save_game_sys_write(const unsigned char rec[16]);
+
 #endif /* HH_SAVE_GAME_H */

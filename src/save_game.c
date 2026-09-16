@@ -1,0 +1,181 @@
+/* save_game.c -- (678) the saved game, see save_game.h. */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <sys/stat.h>
+#include "save_game.h"
+#include "asb_level.h"
+#include "inventory.h"
+#include "ui_text.h"
+#include "ahf_manager.h"
+#include "locale.h"
+#include "pause_menu.h"
+#include "kamui2.h"
+
+#define SAVE_MAGIC   "HHSV"
+#define SAVE_VERSION 1
+#define SAVE_DIR     "saves"
+
+static void slot_path(int slot, char *out, size_t cap)
+{
+    snprintf(out, cap, SAVE_DIR "/H_HUNTER_%03d.sav", slot + 1);     /* s_H_HUNTER_001 */
+}
+
+/* the archive's base name: "AHFDATA_S22_GS.AHF" -> "S22_GS" */
+static void scene_name(char *out, size_t cap)
+{
+    const char *n = game_ahf_get_name();
+    if (!n) n = "";
+    if (strncasecmp(n, "AHFDATA_", 8) == 0) n += 8;
+    snprintf(out, cap, "%s", n);
+    size_t l = strlen(out);
+    if (l > 4 && strcasecmp(out + l - 4, ".AHF") == 0) out[l - 4] = 0;
+}
+
+static int read_header(FILE *f, SaveHeader *h)
+{
+    char magic[4]; uint32_t ver;
+    memset(h, 0, sizeof(*h));
+    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, SAVE_MAGIC, 4) != 0) return 0;
+    if (fread(&ver, 4, 1, f) != 1 || ver != SAVE_VERSION) return 0;
+    if (fread(&h->character, 4, 1, f) != 1) return 0;
+    if (fread(h->stamp, 1, sizeof(h->stamp), f) != sizeof(h->stamp)) return 0;
+    if (fread(h->caption, 1, sizeof(h->caption), f) != sizeof(h->caption)) return 0;
+    if (fread(&h->disc, 4, 1, f) != 1) return 0;
+    if (fread(h->scene, 1, sizeof(h->scene), f) != sizeof(h->scene)) return 0;
+    if (fread(&h->ngplus, 4, 1, f) != 1) return 0;
+    h->stamp[sizeof(h->stamp) - 1] = 0; h->caption[sizeof(h->caption) - 1] = 0; h->scene[sizeof(h->scene) - 1] = 0;
+    h->valid = 1;
+    return 1;
+}
+
+int save_game_header(int slot, SaveHeader *h)
+{
+    char path[256];
+    if (slot < 0 || slot >= SAVE_SLOTS) return 0;
+    slot_path(slot, path, sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (!f) { if (h) memset(h, 0, sizeof(*h)); return 0; }
+    SaveHeader tmp;
+    int ok = read_header(f, &tmp);
+    fclose(f);
+    if (h) *h = tmp;
+    return ok;
+}
+
+int save_game_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < SAVE_SLOTS; i++) if (save_game_header(i, NULL)) n++;
+    return n;
+}
+
+int save_game_slot_of(int i)
+{
+    int n = 0;
+    for (int s = 0; s < SAVE_SLOTS; s++)
+        if (save_game_header(s, NULL)) { if (n == i) return s; n++; }
+    return -1;
+}
+
+int save_game_write(int slot)
+{
+    char path[256];
+    if (slot < 0 || slot >= SAVE_SLOTS) return 0;
+    mkdir(SAVE_DIR, 0755);
+    slot_path(slot, path, sizeof(path));
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "[save] cannot write %s\n", path); return 0; }
+
+    SaveHeader h; memset(&h, 0, sizeof(h));
+    h.character = asb_get_active_character();
+    time_t now = time(NULL); struct tm *tm = localtime(&now);
+    if (tm) snprintf(h.stamp, sizeof(h.stamp), "%02d/%02d/%d %02d:%02d",       /* 0x8c140f60 */
+                     tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900, tm->tm_hour, tm->tm_min);
+    snprintf(h.caption, sizeof(h.caption), "%s", ui_text_subtitle() ? ui_text_subtitle() : "");
+    h.disc = 1;
+    scene_name(h.scene, sizeof(h.scene));
+    uint32_t ver = SAVE_VERSION;
+    int ok = fwrite(SAVE_MAGIC, 1, 4, f) == 4 && fwrite(&ver, 4, 1, f) == 1 &&
+             fwrite(&h.character, 4, 1, f) == 1 &&
+             fwrite(h.stamp, 1, sizeof(h.stamp), f) == sizeof(h.stamp) &&
+             fwrite(h.caption, 1, sizeof(h.caption), f) == sizeof(h.caption) &&
+             fwrite(&h.disc, 4, 1, f) == 1 &&
+             fwrite(h.scene, 1, sizeof(h.scene), f) == sizeof(h.scene) &&
+             fwrite(&h.ngplus, 4, 1, f) == 1 &&
+             asb_state_serialize(f) && inventory_serialize(f);
+    fclose(f);
+    if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
+    fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s\n", slot + 1, h.scene, h.caption, h.stamp, path);
+    return 1;
+}
+
+int save_game_delete(int slot)
+{
+    char path[256];
+    if (slot < 0 || slot >= SAVE_SLOTS) return 0;
+    slot_path(slot, path, sizeof(path));
+    return remove(path) == 0;
+}
+
+/* FUN_8c0dcb04's reload path: the state back, then the scene with the
+ * saved place as its entry transform. */
+int save_game_load(int slot)
+{
+    char path[256];
+    if (slot < 0 || slot >= SAVE_SLOTS) return 0;
+    slot_path(slot, path, sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    SaveHeader h;
+    float pos[3] = { 0, 0, 0 }, yaw = 0.0f;
+    int ok = read_header(f, &h) && asb_state_deserialize(f, pos, &yaw) && inventory_deserialize(f);
+    fclose(f);
+    if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
+    if (!h.scene[0]) return 0;
+    asb_stage_entry_transform(pos, yaw, -1);
+    asb_request_level_change(h.scene);
+    fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, '%s'\n",
+            slot + 1, h.scene, pos[0], pos[1], pos[2], yaw, h.caption);
+    return 1;
+}
+
+/* ---- FUN_8c09c714 ---- */
+static void text(const char *font, int x, int y, int align, uint32_t argb, const char *s)
+{
+    if (!s) return;
+    int vw = 640, vh = 480;
+    float px, py, sc, w = 0.0f;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    if (align != PM_ALIGN_L) w = ui_text_measure(font, s);
+    pause_menu_place_text(vw, vh, (float)x, (float)y, align, w, &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, argb, s);
+}
+
+void save_game_draw_list(int x, int y, int dx, uint32_t colour, int editable, int cursor)
+{
+    const uint32_t head = 0xff73c5bbu;
+    text("Font_Small", x + dx,         y, PM_ALIGN_C, head, locale_table_row("STRING_COLLECTION", 26));
+    text("Font_Small", x + dx + 0x84,  y, PM_ALIGN_C, head, locale_table_row("STRING_COLLECTION", 27));
+    text("Font_Small", x + dx + 0xf1,  y, PM_ALIGN_C, head, locale_table_row("STRING_COLLECTION", 28));
+    text("Font_Small", x + dx + 0x171, y, PM_ALIGN_C, head, locale_table_row("STRING_COLLECTION", 29));
+    uint32_t c = editable ? colour : 0xffffffffu;
+    int n = 0;
+    for (int s = 0; s < SAVE_SLOTS; s++) {
+        SaveHeader h;
+        if (!save_game_header(s, &h)) continue;
+        int ry = y + 0x14 + 0x14 * n;
+        uint32_t rc = (n == cursor) ? 0xffffffffu : c;
+        char disc[8]; snprintf(disc, sizeof(disc), "%d", h.disc);
+        text("Font_Small", x + dx,         ry, PM_ALIGN_C, rc, h.character ? "Angela" : "Jack Wade");
+        text("Font_Small", x + dx + 0x84,  ry, PM_ALIGN_C, rc, h.stamp);
+        text("Font_Small", x + dx + 0xee,  ry, PM_ALIGN_C, rc, disc);
+        text("Font_Small", x + dx + 0x171, ry, PM_ALIGN_C, rc, h.caption[0] ? h.caption : h.scene);
+        n++;
+    }
+    if (n < SAVE_SLOTS && editable)
+        text("Font_Small", x + dx, y + 0x14 + 0x14 * n, PM_ALIGN_C, n == cursor ? 0xffffffffu : c,
+             locale_table_row("STRING_COLLECTION", 122));
+}

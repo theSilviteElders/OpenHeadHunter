@@ -52504,3 +52504,37 @@ je 16 Zeilen in `_DAT_8c30f3c4`/`_DAT_8c30f3c8` — nichts anderes. Der Port lä
 jetzt genau dort (`vr_menu_page(5, …)`), nicht mehr beim Öffnen der Tafel; die
 Infoseite zeigt dieselben Texte (`docs/vrmenu_briefing_676.png`). Damit ist von
 API[529] nur noch Seite 0 = Datenbank (`FUN_8c11b428`) offen.
+
+## (678) Spielstand als Datei: LOAD GAME im Titel, F5/HH_SAVE_AT als Schreiber
+
+`src/save_game.c/.h`. Der DC-Speicherblock (`FUN_8c09c5ec`, 0x2c68 B: Figur,
+RTC-Stempel „%02d/%02d/%d %02d:%02d", Ortszeile aus 0x8c24766c = API[237]s
+Zeile, Disc, Szenenname 0x8c24d444, dann der Prüfpunktblock `FUN_8c0dceb4`
+0x2be4 B) wird als `saves/H_HUNTER_%03d.sav` geschrieben: derselbe Kopf (er
+ist zugleich der Verzeichniseintrag der Liste) und die Abschnitte dieses
+Ports — Flaggenbänke, nummerierte Bytes, Spielerort/Blick
+(`asb_state_serialize`), Munitionspool/Slots/Verfügbarkeit
+(`inventory_serialize`). Laden = Zustand zurück, Einstiegstransformation
+gestellt (`asb_stage_entry_transform`), Levelwechsel zur Szene — der Weg von
+`FUN_8c0dcb04`. Titel-Zustand 10 (`LAB_8c0eea20`): `loadgame_frame` (0,0,−0.1)
+und der Cursor `loadgame_select` (0, 127 − 20·n, −0.2), die Liste
+`FUN_8c09c714(111, 159, 0, weiß, 0)`: Köpfe Zeilen 26–29 („Player",
+„Date/time", „Disc", „Location") in Font_Small 0xff73c5bb bei 111/243/352/480,
+Einträge ab y 179 im 20er-Raster (Jack Wade/Angela, Stempel, Disc, Ort),
+„Load Game" (80) zentriert 320/122 Font_Options_Big, „LOADING..." (97)
+320/370 nach A, B zurück. Die Zeile LOAD GAME der Auswahl erscheint nur mit
+Datei (DC: nur mit VMU, `FUN_8c09c42a`) und ist sonst kein Halt des Cursors.
+VMU-Port- und Disc-Wahl (Zeilen 81–87) haben keine PC-Gestalt.
+
+Nebenbefund: die 2DOB-Sprites nahmen ihr rohes z als Tiefe mit — `loadgame_select`
+liegt bei rohem z 68 und rutschte so 11 px hoch und auf 3/4 der Zeile; ohne z
+deckt es die Zeile genau (aob_loader.c `aob_sprite_matrix`). Die Titelschichten
+haben alle z 0, dort ändert sich nichts.
+
+Gemessen: `HH_SAVE_AT=400` in S22_GS → `saves/H_HUNTER_001.sav` (12,6 KB,
+„Gas Station"); Titel `HH_TITLE_TEST="360:s,440:d,500:a,620:a"` →
+`docs/title_load_game_678.png`, dann `[save] slot 1 loaded: -> S22_GS at
+(25148, 623, 13316)` → Levelwechsel mit Einstiegstransformation, Prüfpunkt an
+der gespeicherten Stelle. Nicht gebaut: die SAVE-Seite des Pausenmenüs
+(`FUN_8c0866a4` Zustand 2, „Overwrite?" 98), der Systemspeicher H_HUNTER_SYS
+(Optionen — hier headhunter.cfg), der NG+-Zähler, das VMU-LCD-Symbol.

@@ -26,6 +26,7 @@
  *
  * FUN_8c08f758 overrides that static capacity for 8 ids on the two lower
  * progression tiers -- see inv_capacity_override() in inventory.c. */
+#include <stdio.h>
 #ifndef HH_INVENTORY_H
 #define HH_INVENTORY_H
 
@@ -126,6 +127,11 @@ int  inventory_snapshot_valid(void);
  * (0x8c247344, 0x14) and both 0x800-byte item halves (0x8c246344 /
  * 0x8c246b44) into the save block, FUN_8c0dcb04/FUN_8c0dcc50 copy them
  * back.  Distinct from the VRMenu stash above, which empties the inventory. */
+/* (678) the ammo pool, the slots and the availability bytes to/from a save
+ * file, length-prefixed; 1 on success. */
+int  inventory_serialize(FILE *f);
+int  inventory_deserialize(FILE *f);
+
 void inventory_checkpoint_save(void);
 int  inventory_checkpoint_restore(void);   /* 0 = nothing saved */
 

@@ -1,6 +1,7 @@
 /* inventory.c -- see inventory.h for the ROM provenance of every number here. */
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
 
 #include "inventory.h"
 #include "asb_level.h"
@@ -196,6 +197,32 @@ static InvSlot       g_ck_slots[INV_MAX_SLOTS];
 static int           g_ck_slot_count;
 static unsigned char g_ck_avail[INV_ITEM_COUNT];
 static int           g_ck_valid;
+
+int inventory_serialize(FILE *f)
+{
+    uint32_t na = INV_AMMO_CATEGORIES, ns = (uint32_t)g_slot_count, nv = INV_ITEM_COUNT;
+    if (fwrite(&na, 4, 1, f) != 1 || fwrite(g_ammo_pool, 4, na, f) != na) return 0;
+    if (fwrite(&ns, 4, 1, f) != 1 || fwrite(g_slots, sizeof(InvSlot), ns, f) != ns) return 0;
+    if (fwrite(&nv, 4, 1, f) != 1 || fwrite(g_avail, 1, nv, f) != nv) return 0;
+    return 1;
+}
+
+int inventory_deserialize(FILE *f)
+{
+    uint32_t na, ns, nv;
+    if (fread(&na, 4, 1, f) != 1 || na > INV_AMMO_CATEGORIES) return 0;
+    memset(g_ammo_pool, 0, sizeof(g_ammo_pool));
+    if (fread(g_ammo_pool, 4, na, f) != na) return 0;
+    if (fread(&ns, 4, 1, f) != 1 || ns > INV_MAX_SLOTS) return 0;
+    memset(g_slots, 0, sizeof(g_slots));
+    if (fread(g_slots, sizeof(InvSlot), ns, f) != ns) return 0;
+    g_slot_count = (int)ns;
+    if (fread(&nv, 4, 1, f) != 1 || nv > INV_ITEM_COUNT) return 0;
+    memcpy(g_avail, g_avail_default, sizeof(g_avail));
+    if (fread(g_avail, 1, nv, f) != nv) return 0;
+    inventory_rings_rebuild();
+    return 1;
+}
 
 void inventory_checkpoint_save(void)
 {

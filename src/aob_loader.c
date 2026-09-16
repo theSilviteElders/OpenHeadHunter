@@ -2874,10 +2874,16 @@ static const float *aob_sprite_matrix(const float *node_m)
         b[0] = cam->view[2]; b[1] = cam->view[6]; b[2] = cam->view[10];
     }
     if (kmyWorldMirrored()) { r[0] = -r[0]; r[1] = -r[1]; r[2] = -r[2]; }
-    /* row-major 3x4, row-vector convention: rows are the image axes */
+    /* row-major 3x4, row-vector convention: rows are the image axes.
+     * (678) The raw z is dropped: MAINMENU's loadgame_select sits at raw
+     * z 68 and, moved that much towards the title camera, lands 11 px too
+     * high and 3/4 the size of its slot row; flat at the node's depth it
+     * covers the row exactly (y 127 - 20 n over FUN_8c09c714's rows at
+     * 179 + 20 n).  The depth is the node origin's alone. */
+    (void)b;
     sm[0] = r[0]; sm[1] = r[1]; sm[2]  = r[2]; sm[3]  = node_m ? node_m[3]  : 0.0f;
     sm[4] = u[0]; sm[5] = u[1]; sm[6]  = u[2]; sm[7]  = node_m ? node_m[7]  : 0.0f;
-    sm[8] = b[0]; sm[9] = b[1]; sm[10] = b[2]; sm[11] = node_m ? node_m[11] : 0.0f;
+    sm[8] = 0.0f; sm[9] = 0.0f; sm[10] = 0.0f; sm[11] = node_m ? node_m[11] : 0.0f;
     return sm;
 }
 

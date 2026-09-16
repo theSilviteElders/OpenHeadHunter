@@ -52496,3 +52496,11 @@ laufen damit wie auf der DC. Kontrolle: die C.3-Uhr zählt 9 in 9 s bei
 gegen neu: nur die Reihenfolge Registerspawn/Bodenanker vertauscht, Endposition
 gleich. `HH_TIMER_PER_FRAME=1` stellt beides auf das alte Verhalten. Steht in
 `src/asb_vm.c` (unversioniert).
+
+### (677c) API[529](5,1) ist der Zeilenlader
+
+`FUN_8c1194a8` liest `Locale\<Sprache>\LicenceCaptions.txt` und `LicenceBriefings.txt`
+je 16 Zeilen in `_DAT_8c30f3c4`/`_DAT_8c30f3c8` — nichts anderes. Der Port lädt sie
+jetzt genau dort (`vr_menu_page(5, …)`), nicht mehr beim Öffnen der Tafel; die
+Infoseite zeigt dieselben Texte (`docs/vrmenu_briefing_676.png`). Damit ist von
+API[529] nur noch Seite 0 = Datenbank (`FUN_8c11b428`) offen.

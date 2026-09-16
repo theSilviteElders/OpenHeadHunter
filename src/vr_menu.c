@@ -320,8 +320,6 @@ void vr_menu_page(int page, int arg)
     case 1:     /* FUN_8c118dcc: the licence page */
         if (!g.active) vr_menu_page(0, 1);
         g.page = 0;
-        load_lines("LICENCECAPTIONS.TXT", &g.caption[0][0], LICENCE_COUNT, (int)sizeof(g.caption[0]));
-        load_lines("LICENCEBRIEFINGS.TXT", &g.brief[0][0], LICENCE_COUNT, (int)sizeof(g.brief[0]));
         apply_cells();
         screen_fade_start(0, 0x14, 0);
         fprintf(stderr, "[vrmenu] page 1: the licence page, %d licences available\n",
@@ -329,6 +327,11 @@ void vr_menu_page(int page, int arg)
         break;
     case 2:     /* FUN_8c118ef2: closed */
         for (int i = 0; i < W_COUNT; i++) show(i, 0);
+        break;
+    case 5:     /* FUN_8c1194a8: Locale\<lang>\LicenceCaptions.txt + LicenceBriefings.txt,
+                 * 16 lines each into _DAT_8c30f3c4 / _DAT_8c30f3c8 */
+        load_lines("LICENCECAPTIONS.TXT", &g.caption[0][0], LICENCE_COUNT, (int)sizeof(g.caption[0]));
+        load_lines("LICENCEBRIEFINGS.TXT", &g.brief[0][0], LICENCE_COUNT, (int)sizeof(g.brief[0]));
         break;
     default:
         break;

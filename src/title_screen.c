@@ -167,6 +167,9 @@ static void set_state(int s)
     g.a_target = g.b_target = g.start_target = s;
 }
 
+static int g_start_state = 0;      /* DAT_8c151e98 */
+void title_screen_set_start_state(int state) { g_start_state = state; }
+
 void title_screen_start(void)
 {
     title_screen_init();
@@ -223,9 +226,14 @@ void title_screen_start(void)
     g.a_target = g.b_target = g.start_target = 0;
     /* FUN_8c0f0050: flag 0xbd/4 (back from a game) starts at 5 with the
      * music at once. */
+    if (g_start_state) {
+        set_state(g_start_state); g.entered = 1;
+        g_start_state = 0;
+        title_music_start();
+    }
     if (asb_cond_flag_query(0xbd, 4)) {
         asb_cond_flag_write(0xbd, 4, 0);
-        set_state(ST_START);
+        set_state(ST_START); g.entered = 1;
         title_music_start();
     }
     fprintf(stderr, "[title] start: %d/%d widgets, language %d, state %d\n",

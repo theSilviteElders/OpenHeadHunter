@@ -52365,3 +52365,17 @@ Ground Truth für das toupper aus (667)/(672). font2d.c rückte bisher um
 Vorschub = x1 + 1 ab Zellenrand, das Quad sitzt x0 weiter rechts. Text wird
 damit etwas enger; „STEREO"/„MONO" stoßen weiter aneinander — nach der
 Formel täte die DC das ebenso, ein DC-Bild dazu gibt es nicht.
+
+## (674) Der Soft-Reset: A+B+X+Y+Start → Titel ab PRESS START
+
+`FUN_8c0d1230` (aus `FUN_8c04ceac`, jedes Bild, nur wenn der Titel schon
+lief, DAT_8c151d60): sind Pad-Bits 0x1a..0x1e alle gedrückt, setzt er
+`DAT_8c151d64 = 1` (der Titel beginnt dann bei 5 statt bei den Logos,
+`FUN_8c0f0050`), nullt acht Zustandsglobale, ruft die Teilsystem-Resets
+und dann `FUN_8c04e470` → `_syBtExit()` — ein Warmstart, bei dem das RAM
+die Flagge behält. Dasselbe Ziel setzt `FUN_8c11a6f0` beim Verlassen des
+VR-Menüs über `DAT_8c151e98 = 5`. Port: `title_screen_set_start_state(5)` +
+`asb_request_level_change("MainMenu")` bei Pad A+B+X+Y+Start oder F9
+(fünf Tasten haben keine Tastaturgestalt); `HH_SOFT_RESET=<bild>` als
+Kontrolle. Gemessen in S22_GS: Bild 150 → Levelwechsel → `[title] start …
+state 5` mit TitleScreenGM.

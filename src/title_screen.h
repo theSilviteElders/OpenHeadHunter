@@ -71,6 +71,11 @@ void title_screen_start(void);                /* API[593] FUN_8c0f0050 */
 void title_screen_stop(void);                 /* level teardown */
 int  title_screen_active(void);
 void title_screen_set_state(int state);       /* FUN_8c0f0bcc */
+/* DAT_8c151e98: the state the NEXT title screen starts in (0 = the
+ * logos).  FUN_8c11a6f0 sets 5 on the way out of the VR menu, and the
+ * soft reset FUN_8c0d1230 (A+B+X+Y+Start) raises DAT_8c151d64 for the
+ * same effect. */
+void title_screen_set_start_state(int state);
 
 /* Per frame from the level scene, before the camera update.  `player` is
  * hidden while the screen is up (the DC's menu level has no hero). */

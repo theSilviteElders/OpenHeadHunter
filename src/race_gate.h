@@ -156,4 +156,31 @@ RaceGatePhase race_gate_step(void);
 /* HH_RACEGATE_TEST=1 */
 void race_gate_selftest(void);
 
+/* ---- (691) the race clock and its countdown --------------------------
+ *
+ * FUN_8c0b1014: the race clock is a LOGIC-tick counter (_DAT_8c25b338,
+ * +1 per FUN_8c0afa84 call while not paused, _DAT_8c247664 == 0) turned
+ * into milliseconds with 1000 / (fps >> 1) -- 30 or 25 ticks a second.
+ * FUN_8c0b06e0 (API[490], the JACK_WADE start checkpoint) resets it and
+ * arms rec+0xc = now + 5000.  FUN_8c0afa84 then, every tick:
+ *
+ *     n = (rec+0xc - now) / 1000, floored          (seconds to the start)
+ *     if (-2 <= n <= 3 && n != DAT_8c151b68) {
+ *         FUN_8c0dc278(level script, 6, DAT_8c151b68, 0);   // the OLD value
+ *         DAT_8c151b68 = n;                                  // ROM init -2
+ *     }
+ *     when now >= rec+0xc: the race is on (rec+0x28 = 3), rec+0xc = -1.
+ *
+ * So the level script's event-6 handler (LICENCE_x01: 3 / 2 / 1 show the
+ * digits, 0 = GO and starts its one-second timer, -1 hides) sees the
+ * value one second late -- "3" arrives when 2 s remain, GO when the start
+ * time has passed by a second.  The 3/2/1/GO scripts count on that.
+ *
+ * Port: the countdown alone -- the bike, the checkpoints (FUN_8c0af6dc)
+ * and the finish are not here, so a bike licence now RUNS and fails at
+ * its target time instead of standing at 0 s forever. */
+void race_clock_arm(void);              /* API[490]: start in 5 s */
+void race_clock_tick(int steps);        /* per logic tick(s) */
+void race_clock_reset(void);            /* level teardown (API[492] too) */
+
 #endif /* HH_RACE_GATE_H */

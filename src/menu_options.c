@@ -1,4 +1,5 @@
 #include "menu_options.h"
+#include "config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,9 +37,39 @@ static const struct { short y, label, a, b; } k_rows[MO_ROWS] = {
 static unsigned char g_val[MO_ROWS] = { 1, 1, 1, 1 };
 static int g_cursor;
 
+/* (682) The values persist in headhunter.cfg (the DC's H_HUNTER_SYS).
+ * Read on first use, written on every change. */
+static int *cfg_slot(int row)
+{
+    switch (row) {
+    case MO_AUDIO:     return &g_config.opt_audio;
+    case MO_VIBRATION: return &g_config.opt_vibration;
+    case MO_SUBTITLE:  return &g_config.opt_subtitle;
+    case MO_RADAR:     return &g_config.opt_radar;
+    default:           return NULL;
+    }
+}
+
+static void menu_options_load(void)
+{
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    for (int r = 0; r < MO_ROWS; r++) {
+        int *c = cfg_slot(r);
+        if (!c) continue;
+        g_val[r] = *c ? 1 : 0;
+        if (r == MO_SUBTITLE) {
+            asb_cond_flag_write(MO_SUBTITLE_BANK, MO_SUBTITLE_BIT, g_val[r]);
+            ui_text_set_subtitles_enabled(g_val[r]);
+        } else if (r == MO_RADAR) hud_radar_set_mode(g_val[r]);
+    }
+}
+
 int menu_options_value(int row)
 {
     if (row < 0 || row >= MO_ROWS) return 0;
+    menu_options_load();
     if (row == MO_SUBTITLE)
         return asb_cond_flag_query(MO_SUBTITLE_BANK, MO_SUBTITLE_BIT) ? 1 : 0;
     return g_val[row];
@@ -47,7 +78,9 @@ int menu_options_value(int row)
 void menu_options_set_value(int row, int on)
 {
     if (row < 0 || row >= MO_ROWS) return;
+    menu_options_load();
     g_val[row] = on ? 1 : 0;
+    { int *c = cfg_slot(row); if (c) *c = g_val[row]; }
     /* Die Wirkung, nicht nur die Anzeige. Ohne sie waere die Seite ein
      * Bild von Optionen. */
     if (row == MO_SUBTITLE) {

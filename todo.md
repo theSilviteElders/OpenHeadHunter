@@ -52605,3 +52605,18 @@ ein Modus je Kontext kann das nicht abbilden. Wer Culling einschalten will,
 braucht ein Cull-Feld JE STREIFEN in `kamui2.c`s Aufzeichnung (gesetzt von
 `aob_render_with_matrix`/`aob_render_skinned`, nicht von den HUD-Pfaden).
 Vorgabe bleibt: kein Culling.
+
+## (682) Die vier Optionen bleiben erhalten (headhunter.cfg statt H_HUNTER_SYS)
+
+Die DC hält AUDIO/VIBRATION/SUBTITLE/RADAR im Systemspeicher `H_HUNTER_SYS`
+(`FUN_8c1179ac`/`FUN_8c09c4c0`: 0x3c Bytes — drei Optionswerte 0x8c147b64/68/6c,
+16 Lizenz-Rekordbytes, acht u32 aus DAT_8c152708); im Port waren sie ein
+statisches Array in menu_options.c und nach dem Beenden weg. Jetzt vier
+Schlüssel `opt_audio`/`opt_vibration`/`opt_subtitle`/`opt_radar` in
+`headhunter.cfg` (config.c, mit den anderen Werten geschrieben), beim ersten
+Zugriff geladen und mit ihrer Wirkung angewandt (Untertitelflagge 0xbd/9,
+Radarmodus), bei jeder Änderung zurückgeschrieben. Gemessen: `opt_subtitle=0`
+in einer Kopie → `--print-config` zeigt „config 0", der Titel-Optionsschirm
+schaltet die Zeile um, die Kopie trägt danach 1. Die Lizenz-Rekordbytes und
+die acht u32 des Systemspeichers bleiben offen (ihre Verbraucher: die
+VR-Tafel vom Titel aus, DAT_8c151e94-Pfad in FUN_8c1190d8).

@@ -264,3 +264,50 @@ void race_gate_selftest(void)
     fprintf(stderr, "[racegate-test] %s (%d Abweichungen)\n",
             g_rg_fail ? "FEHLER" : "in Ordnung", g_rg_fail);
 }
+
+
+/* ---- (691) the race clock ------------------------------------------- */
+
+static int g_rc_frames;             /* _DAT_8c25b338 */
+static int g_rc_start_ms = -1;      /* rec+0xc: -1 = no start pending */
+static int g_rc_last = -2;          /* DAT_8c151b68, ROM initial value */
+static int g_rc_running;            /* rec+0x28 == 3 */
+
+static int race_clock_ms(void)      /* FUN_8c0b1014 */
+{
+    int rate = video_60hz() ? 30 : 25;
+    return g_rc_frames * 1000 / rate;
+}
+
+void race_clock_reset(void)
+{
+    g_rc_frames = 0; g_rc_start_ms = -1; g_rc_last = -2; g_rc_running = 0;
+}
+
+void race_clock_arm(void)           /* FUN_8c0b06e0 */
+{
+    g_rc_frames = 0;
+    g_rc_start_ms = race_clock_ms() + 5000;
+    g_rc_running = 0;
+    fprintf(stderr, "[race] clock armed: start in 5 s, countdown to the level script (event 6)\n");
+}
+
+void race_clock_tick(int steps)     /* FUN_8c0afa84's head */
+{
+    if (g_rc_start_ms < 0 && !g_rc_running) return;
+    for (int i = 0; i < steps; i++) {
+        g_rc_frames++;
+        int now = race_clock_ms();
+        int start = g_rc_start_ms >= 0 ? g_rc_start_ms : 0;
+        if (g_rc_start_ms < 0) continue;
+        int d = start - now;
+        int n = d / 1000; if (d < 0 && d % 1000 != 0) n--;      /* floor */
+        if (n <= 3 && n >= -2 && n != g_rc_last) {
+            fprintf(stderr, "[race] countdown: %d s to go -> event 6 (%d)\n", n, g_rc_last);
+            asb_event_to_level_script(6, (uint32_t)g_rc_last, 0);
+            g_rc_last = n;
+        }
+        if (now >= start && !g_rc_running) { g_rc_running = 1; fprintf(stderr, "[race] the race is on\n"); }
+        if (n < -2) g_rc_start_ms = -1;                         /* nothing more to send */
+    }
+}

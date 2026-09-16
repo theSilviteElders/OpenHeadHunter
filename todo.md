@@ -52836,3 +52836,34 @@ HH_DIE_TEST_PICK=900`: „1 crates on their start cells" (Gitter 9, Eintrag
 0, Objekt 506). Damit sind alle sechs Teilsystem-Resets von FUN_8c0dcc50
 zugeordnet. API[300]-Kommentar berichtigt: das Pausenmenü gibt es, sein
 Offen-Zustand folgt Modus 2 (bleibt INERT).
+
+## (691) Bike-Lizenzen: die Rennuhr mit Countdown (FUN_8c0afa84) und die Welt aus RACE.AHF
+
+Die vier Motorradprüfungen (LICENCE_x01) standen bei 0 s, weil ihre Sekunden-
+uhr am Countdown des Rennsystems hängt (Ereignis 6 vom Rennsystem, 683). Aus
+dem Opcode: `FUN_8c0b1014` = Rennuhr, ein Logiktick-Zähler (_DAT_8c25b338,
++1 je `FUN_8c0afa84`, nicht während _DAT_8c247664) mal 1000/(fps>>1);
+`FUN_8c0b06e0` (API[490], der JACK_WADE-Startpunkt) nullt sie und setzt
+Satz+0xc = jetzt + 5000; `FUN_8c0afa84` rechnet je Tick n = floor((Start −
+jetzt)/1000) und schickt bei −2 ≤ n ≤ 3 und n ≠ DAT_8c151b68 das Ereignis 6
+mit dem ALTEN Wert (ROM-Startwert −2) ans Levelskript, dann merkt es n —
+die Skripte sehen „3" bei 2 s Rest, GO (0) eine Sekunde nach dem Start, −1
+blendet aus. Ab Start = Satz+0x28 = 3 (Rennen läuft), Satz+0xc = −1.
+
+Port: `race_clock_arm/tick/reset` in race_gate.c (Tick aus
+`asb_manager_execute_all` je Logikschritt, Reset im Levelabbau und aus
+API[492]); API[490] ruft `race_clock_arm`. Dazu API[56] (load_static_asw):
+hat das Archiv kein .ASW (die Bike-Lizenzen: die Welt liegt in RACE.AHF,
+vom Skript per named_res geöffnet), lädt es das gewünschte jetzt per
+`asw_load_to_global` statt nur zu melden. Gemessen Archiv 45 (LICENCE_C01):
+„clock armed → 3/2/1/0/−1 → event 6 … handled → the race is on" → das
+Skript zählt → „FAILED: licence 0, 32 s" nach der Zielzeit; Welt
+Factoryarea_Online_Race mit 6944 Objekten (`docs/licence_race_691.png`,
+Jack zu Fuß, wo das Motorrad stünde). Nicht gebaut: das Motorrad selbst
+(Modus 6, JackOnBike/BikeJack, Tempo, Lenkung), die Checkpoints
+(`FUN_8c0af6dc`, Ereignis 5), das Ziel (`FUN_8c0b0d28`), Bike-HUD
+(`FUN_8c049420`), die Countdown-Ziffern (text_1..3/text_go aus RACE\NETWORK,
+API[207]/[208] — nicht sichtbar im Bild). Nebenbefund zu (677)/(685): der
+Radar/HP-Block über der Prüfungstafel ist DC-treu — `FUN_8c04ddb4`
+(Radar, HUD) läuft NACH `FUN_8c04dc12` (Tafel, Listen), gesperrt nur durch
+den Kinobalken (DAT_8c14a230) oder Flagge 0x40, nie durch Modus 0x1a.

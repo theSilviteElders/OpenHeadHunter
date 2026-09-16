@@ -52790,3 +52790,33 @@ Nicht gebaut: Marken als echte Schleifenbereiche (a..b), API[174] (dieselbe
 Funktion für Gegner-Zustände — die KI-Direktiven spielen dort), die
 Clipmarker (EVNT) auf der Schlange. (asb_api.c/asb_vm.c sind WIP: API[81],
 API[82]-Registrierung, API[14]-Typ und der Tick bleiben uncommittet.)
+
+## (689) Die Cue-Spur (Ereignis 0x20) hat ihren Erzeuger: die EVNT-Liste des laufenden Clips
+
+(174) hatte den Sequenzer in `FUN_8c0f1d84` gelesen (4-Byte-Sätze {s16 Code,
+u16 Bild} bei seq+0x18, Ereignis 0x20 (Objekt, Code) an DAT_8c151dec, sonst
+das Levelskript) und offen gelassen, WER seq+0x18 auf eine Liste setzt —
+„das Format hinter Typdeskriptor+0x44 bleibt zu". Mit (688) ist es offen:
++0x44 ist das .AAD-Manifest zur Laufzeit, dessen EVNT-Listen genau diese
+Paare sind ({Marker, Bild}, Bild −1 = letztes Bild des Clips; der Sequenzer
+rechnet die Wartezeit als Bild minus obj+0x1da). Der Clipspieler hängt beim
+Start eines Clips dessen EVNT-Liste ein — `FUN_8c0f1d84` selbst zieht nach
+dem Cue den nächsten Clip aus der Schlange (`FUN_8c0204e8` am Ende).
+
+Und DAT_8c151dec schreiben ZWEI APIs: [231] (das rufende Skript selbst) und
+[163] (ein explizites Skript). LEILA_OFFICE.ASB ruft erst 231, lädt dann
+LEILA_Office_AS (API[160]) und setzt es mit 163 — dessen 0x20-Handler ist
+die Spenderlogik (Cue 0: Ton 6 + Kamera 142; Cue 1 = Clipende: die Ausgabe
+der Ausrüstung). Der Port hielt die beiden getrennt (`s_item_script` für
+die Item-Ereignisse, `g_asb_current_script_neg1`); `asb_cue_target_script()`
+nimmt für die Cue das spätere, [163]s Skript (schwach definiert in
+anim_state.c, stark in asb_api.c — WIP).
+
+Port: `anim_state.c` führt je Objekt `cue_clip`/`cue_next`; `start_clip`
+setzt die EVNT-Liste des Manifestclips, `cue_advance` feuert Marker, deren
+Bild erreicht ist (Bild 0 sofort, −1 beim Halten des letzten Bildes).
+Gemessen (Leila, `HH_ANIMSTATE_TEST=300:LEILA\Dispenser:0`): „cue 0 →
+event 0x20 to LEILA_OFFICE_AS.ASB (handled)", Cue 1 nach 31 Bildern.
+DISPENSER (0,0)(1,−1)/(2,0)(3,−1), BIKE (Marker am Clipende), BOMBCASE
+(1, 21, 30, −1), Spinnen JUMP/ACTIVATE. Offen: die Item-Ereignisse gehen im
+Port weiter an [231]s Skript — auf der DC an dasselbe DAT_8c151dec.

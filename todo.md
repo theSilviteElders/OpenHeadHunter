@@ -52538,3 +52538,28 @@ Gemessen: `HH_SAVE_AT=400` in S22_GS → `saves/H_HUNTER_001.sav` (12,6 KB,
 der gespeicherten Stelle. Nicht gebaut: die SAVE-Seite des Pausenmenüs
 (`FUN_8c0866a4` Zustand 2, „Overwrite?" 98), der Systemspeicher H_HUNTER_SYS
 (Optionen — hier headhunter.cfg), der NG+-Zähler, das VMU-LCD-Symbol.
+
+## (679) Pausenmenü DATA → SAVE: die Speicherseite (FUN_8c0866a4, Zweig 2)
+
+`src/pause_menu.c`: `savegame_frame`/`savegame_bottom` und EIN `savegame_select`
+(die Cursorzeile, y 71 − 20·n) statt der beiden DATA-Rahmen, die Liste
+`FUN_8c09c714(108, 141, Anker, Cursor, 1)` mit der Zeile „Empty Slot" (122)
+hinter den Dateien; A auf einer Datei → „Overwrite?" (98) Font_Menu bei
+Anker+320/330 mit „Save" (21) rechtsbündig Anker+300/350 und „Cancel" (2)
+Anker+340/350 (gewählt weiß, sonst 0xaaffffff); A auf der leeren Zeile oder
+„Save" → `save_game_write` (DC: `FUN_8c09c34c(n+1)`), dann 50 Bilder „Saving,
+do not turn the power off …" (102) bei Anker+320/338, bei Fehlschlag Zeile 144.
+Tasten wie die übrigen Unterseiten: `\` Cursor, `;` bestätigen, `[` bricht
+den Dialog ab; `HH_PM_KEYS="<bild>:<taste>,…"` und `HH_PAUSEMENU_SUB=0..3`
+als Kontrolle.
+
+Nebenbefund: die feste Textslot-Tabelle des DATA-Reiters zeichnete ALLE 26
+Zeilen zugleich — „INSERT DISC 2" samt zwei Folgezeilen, „Saving …", „Save
+could not …", Save/Cancel und die drei Seitenköpfe übereinander. `pm_slot_shown()`
+bindet sie jetzt an Unterseite und Zustand (Disc-Wechsel ohne PC-Gestalt: nie).
+Offen und sichtbar in `docs/pause_menu_save_679.png`: die Widgets mit
+Reitermaske 0 (Item-Raster, Ausweis, blaues Feld) erscheinen auf jedem Reiter —
+der DC zeichnet sie aus den Reiterfunktionen heraus; ihre Zuordnung fehlt noch.
+
+Gemessen in S27_HQ_3 (erzwungen): `\`,`;` → `[save] slot 2 written … 'Wolfpack
+HQ F3'`, nochmals → Slot 3; `;` auf einer Datei → der Dialog.

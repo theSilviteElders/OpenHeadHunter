@@ -13,6 +13,7 @@
 #include "interaction_mode.h"
 #include "ui_text.h"
 #include "locale.h"
+#include "save_game.h"
 
 #include <GL/gl.h>
 
@@ -350,6 +351,9 @@ static void pm_force_tab(void)
      * Aufnahme steht bei 60. */
     e = getenv("HH_PAUSEMENU_ANCHOR");
     if (e && *e) g_anchor_hold = (float)atof(e);
+    /* (679) `HH_PAUSEMENU_SUB=0..3` the DATA sub-page when forcing */
+    e = getenv("HH_PAUSEMENU_SUB");
+    if (e && *e >= '0' && *e <= '3') pause_menu_set_data_submode(*e - '0');
 }
 /* ── Die Lizenztafel: `FUN_8c0877f6` ──────────────────────────────────
  *
@@ -619,6 +623,32 @@ static char g_slot_text[PM_TEXT_SLOTS][96];
 /* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
 static int g_data_sub = PM_DATA_DATABASE;
 
+/* (679) The DATA tab's slots that FUN_8c0866a4 draws only on ONE sub-page
+ * or under a condition.  The table lists every text the function can
+ * draw; before this every one of them showed at once -- "INSERT DISC 2",
+ * "Saving, do not turn the power off", Save/Cancel and the three page
+ * headers stacked on top of each other. */
+static int g_save_prompt;       /* DAT_8c14da9c */
+static int g_save_msg;          /* 0 none, 102 saving, 144 failed */
+static int pm_slot_shown(int i)
+{
+    const PmTextSlot *t = &k_text_slots[i];
+    if (t->tab != PM_TAB_DATA) return 1;
+    if (t->y == 140) {                          /* the page headers in cyan */
+        if (t->row == 4)  return g_data_sub == PM_DATA_DATABASE;
+        if (t->row == 17) return g_data_sub == PM_DATA_OBJECTIVE;
+        if (t->row == 33) return g_data_sub == PM_DATA_OPTIONS;
+    }
+    if (t->row == 126 || t->row == 128 || t->row == 129) return 0;   /* the disc swap (DAT_8c14d784), no PC shape */
+    if (t->y == 338) return g_data_sub == PM_DATA_SAVE && g_save_msg == t->row;
+    if (t->y == 350 && (t->row == 21 || t->row == 2)) return 0;      /* pm_save_draw colours the prompt itself */
+    return 1;
+}
+
+/* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
+static int g_save_cur;          /* (679) DAT_8c14da48 */
+static void pm_save_draw(float a);
+
 int  pause_menu_data_submode(void) { return g_data_sub; }
 void pause_menu_set_data_submode(int m)
 {
@@ -828,6 +858,8 @@ static void pm_draw_text(void)
             objectives_draw(a, PM_WHITE);
         } else if (g_data_sub == PM_DATA_OPTIONS) {
             menu_options_draw(a);
+        } else if (g_data_sub == PM_DATA_SAVE) {
+            pm_save_draw(a);
         }
     }
 
@@ -841,6 +873,7 @@ static void pm_draw_text(void)
          * eine Tabelle mit einer Farbe je Slot wuerde alle drei Stuecke
          * gleich einfaerben -- und zwar so, dass es plausibel aussaehe. */
         if (pm_slot_is_option_row(i)) continue;
+        if (!pm_slot_shown(i)) continue;
         /* Erste Quelle: die Zeile aus STRING_COLLECTION.CSV, die das ROM an
          * dieser Stelle zeichnet. Sie steht nicht im ROM als Text, sondern
          * als ZEILENNUMMER -- `mov.l 0x8c2e2f0c+n*4,rX ; mov.l @rX,rY ;
@@ -944,6 +977,18 @@ static void pause_menu_draw(void)
         if (i < (int)sizeof(k_widget_tabs) && k_widget_tabs[i]
             && !(k_widget_tabs[i] & (1 << (int)g_tab)))
             continue;
+        /* (679) FUN_8c0866a4 draws by sub-page: the two DATA frames on
+         * 0/1/3, savegame_frame/_bottom and ONE savegame_select (the
+         * cursor row's) on the SAVE page. */
+        if (g_tab == PM_TAB_DATA) {
+            int save = g_data_sub == PM_DATA_SAVE;
+            if ((i == 29 || i == 30) && save) continue;
+            if ((i == 37 || i == 38) && !save) continue;
+            if (i == 39 || i >= 95) {
+                int row = i == 39 ? 0 : i - 94;
+                if (!save || row != g_save_cur) continue;
+            }
+        } else if (i == 37 || i == 38 || i == 39 || i >= 95) continue;
         m = g_model[g_widget_model[i]];
         if (!m) continue;
         /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
@@ -1307,6 +1352,70 @@ static void pm_tab_keys(void)
  * belegt. */
 static unsigned char g_subkey_prev[4];
 
+/* (679) The SAVE sub-page, FUN_8c0866a4's `DAT_8c14da20 == 2` arm:
+ * savegame_frame + savegame_bottom, the list FUN_8c09c714(108, 141,
+ * anchor, cursor, 1) with the "Empty Slot" row (122) after the files, the
+ * cursor widget savegame_select[DAT_8c14da48] (y = 71 - 20 n).  A on a
+ * file -> "Overwrite?" (98) in Font_Menu at anchor+320/330 with "Save"
+ * (21) right-aligned at anchor+300/350 and "Cancel" (2) at anchor+340/350
+ * (chosen white, the other 0xaaffffff, DAT_8c14daa8); A on the empty row
+ * or Save -> FUN_8c09c34c(n + 1) = the VMU write, then "Saving, do not
+ * turn the power off ..." (102) at anchor+320/338 for 50 frames
+ * (DAT_8c14d7a8); a failed write shows row 144 instead. */
+static int g_save_choice;       /* DAT_8c14daa8: 0 Save, 1 Cancel */
+static int g_save_msg_frames;   /* DAT_8c14d7a8 */
+
+static int pm_save_rows(void)
+{
+    int n = save_game_count();
+    return n < SAVE_SLOTS ? n + 1 : n;      /* + the empty row */
+}
+
+static void pm_save_commit(int row)
+{
+    int n = save_game_count();
+    int slot = row < n ? save_game_slot_of(row) : -1;
+    if (slot < 0)                            /* the first free file */
+        for (int i = 0; i < SAVE_SLOTS && slot < 0; i++) if (!save_game_header(i, NULL)) slot = i;
+    int ok = slot >= 0 && save_game_write(slot);
+    g_save_msg = ok ? 102 : 144;
+    g_save_msg_frames = 0x32;
+}
+
+static void pm_save_keys(int down, int confirm, int cancel)
+{
+    if (g_save_msg_frames > 0 && --g_save_msg_frames == 0) g_save_msg = 0;
+    if (g_save_prompt) {
+        if (down) g_save_choice ^= 1;
+        if (cancel) g_save_prompt = 0;
+        if (confirm) {
+            g_save_prompt = 0;
+            if (g_save_choice == 0) pm_save_commit(g_save_cur);
+        }
+        return;
+    }
+    int rows = pm_save_rows();
+    if (g_save_cur >= rows) g_save_cur = rows - 1;
+    if (down) g_save_cur = (g_save_cur + 1) % rows;
+    if (confirm) {
+        if (g_save_cur < save_game_count()) { g_save_prompt = 1; g_save_choice = 0; }
+        else pm_save_commit(g_save_cur);
+    }
+}
+
+static void pm_save_draw(float a)
+{
+    const char *t;
+    save_game_draw_list(0x6c, 0x8d, (int)a, 0xffffffffu, 1, g_save_cur);
+    if (g_save_prompt) {
+        if ((t = locale_table_row("STRING_COLLECTION", 98))) pm_text_at("Font_Menu", a + 320.0f, 330.0f, 0xffffffffu, t, PM_ALIGN_C);
+        if ((t = locale_table_row("STRING_COLLECTION", 21))) pm_text_at("Font_Estile", a + 300.0f, 350.0f, g_save_choice == 0 ? 0xffffffffu : 0xaaffffffu, t, PM_ALIGN_R);
+        if ((t = locale_table_row("STRING_COLLECTION", 2)))  pm_text_at("Font_Estile", a + 340.0f, 350.0f, g_save_choice == 1 ? 0xffffffffu : 0xaaffffffu, t, PM_ALIGN_L);
+    }
+    if (g_save_msg && (t = locale_table_row("STRING_COLLECTION", g_save_msg)))
+        pm_text_at("font_small", a + 320.0f, 338.0f, 0xffffffffu, t, PM_ALIGN_C);
+}
+
 static void pm_data_keys(void)
 {
     static const int k[4] = {
@@ -1316,8 +1425,23 @@ static void pm_data_keys(void)
     unsigned char now[4];
     int i;
     for (i = 0; i < 4; i++) now[i] = g_input.keys[k[i]] ? 1 : 0;
+    {   /* HH_PM_KEYS="<display frame>:<key>,..." -- [ ] \ ; from the outside */
+        static const char *script = NULL; static int parsed = 0;
+        if (!parsed) { parsed = 1; script = getenv("HH_PM_KEYS"); }
+        const char *c = script;
+        while (c && *c) {
+            long f = strtol(c, (char **)&c, 10);
+            if (*c != ':') break;
+            if (f == (long)kmyGetFrameCount()) {
+                const char *pos = strchr("[]\\;", c[1]);
+                if (pos) now[pos - "[]\\;"] = 1;
+                fprintf(stderr, "[pause] test key '%c' at frame %ld (sub %d, save cursor %d)\n", c[1], f, g_data_sub, g_save_cur);
+            }
+            c += 2; if (*c == ',') c++;
+        }
+    }
     if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
-        if (now[0] && !g_subkey_prev[0] && g_data_sub > 0)
+        if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt))
             pause_menu_set_data_submode(g_data_sub - 1);
         if (now[1] && !g_subkey_prev[1] && g_data_sub < PM_DATA_COUNT - 1)
             pause_menu_set_data_submode(g_data_sub + 1);
@@ -1326,6 +1450,10 @@ static void pm_data_keys(void)
                 menu_options_move(menu_options_cursor() >= MO_ROWS - 1
                                   ? -(MO_ROWS - 1) : 1);
             if (now[3] && !g_subkey_prev[3]) menu_options_toggle();
+        }
+        if (g_data_sub == PM_DATA_SAVE) {       /* (679): \ cursor, ; confirm, [ cancels a prompt */
+            int cancel = now[0] && !g_subkey_prev[0] && g_save_prompt;
+            pm_save_keys(now[2] && !g_subkey_prev[2], now[3] && !g_subkey_prev[3], cancel);
         }
     }
     for (i = 0; i < 4; i++) g_subkey_prev[i] = now[i];
@@ -1346,7 +1474,7 @@ void pause_menu_tick(float dt)
             if (!g_loaded) pause_menu_init(1);
         }
     }
-    if (!g_open) return;
+    if (!g_open && !pm_force()) return;     /* (679) forced: the keys work too */
     /* Die Schrittweite ist jetzt GEMESSEN, nicht geschaetzt (der Kommentar
      * hier sagte, die Zahl stehe noch aus): die Reiterverwaltung rechnet
      * je Bild `DAT_8c14b748 += 80 * DAT_8c14b744` -- 80 Einheiten mal

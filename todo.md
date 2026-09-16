@@ -52305,3 +52305,31 @@ nach der Wanduhr — mit freiem Takt sah jedes Bild dunkel aus). Gemessen:
 Arg 30 → NewGame-Ereignis 1 → `S05_LAB` mit Eintrittstransform; S22_GS
 `HH_DIE_TEST=200` → Countdown → MainMenu → Titel von vorn. S22_GS/HQ_3/HQ_4
 kopflos ohne Fehler, S22_GS Bild 500 unverändert. Balken 3 = 369/619 (API[593]).
+
+## (671) Titel: Optionen (7) und Sprache (8)
+
+`LAB_8c0edd30` (Optionen): Titel Zeile 62 rechtsbündig 520/130
+(Font_Options_Big); sieben Zeilen ab y 190 im Abstand 30, jede als Kette
+rechtsbündiger Stücke von x 520 nach links (`FUN_8c0e9598`, dann
+`FUN_8c0e9ab4` als Breite, Font_Options_Small): „> |", Wert B, Wert A,
+„ <", Etikett — AUDIO (67) stereo/mono (66/65, `FUN_8c0d7514`/
+`FUN_8c0d74da`), VIBRATION (70) on/off (69/68, `FUN_8c115560`/
+`FUN_8c115574`, ganz gedimmt ohne Rüttelpack `FUN_8c115584`), SUBTITLE
+(114) on/off (Flagge 0xbd/9); dann mit „ |": ADJUST DISPLAY (71) → Zustand 9
+(`FUN_8c018d80`, `kmAdjustDisplayCenter` — Bildlage, auf dem PC
+gegenstandslos), LANGUAGE (72) → Zustand 8, INITIALIZE SETTINGS (73) →
+`FUN_8c0f020c` = Bildlage zurück + stereo, EXIT (74) → 6; B → 6. Farben wie
+im Pausenmenü (588): gültiger Wert 0xff828282, der andere 0xff454545,
+Cursor-Etikett weiß. `LAB_8c0ee4c0` (Sprache): Titel Zeile 72, Zeilen
+ENGLISH (75) / DEUTSCH (76) / „FRANÇAIS" (Literal 0x8c13ff28) / ESPAÑOL (78)
+bei y 190..280, EXIT (74) bei 360; die aktuelle Sprache (DAT_8c152470) hell,
+Cursor weiß; A setzt DAT_8c152470 mit Blende (0,0,10). Kein Italienisch
+im Menü — passend zu den vierspaltigen CSVs.
+
+Port: beide Zustände in title_screen.c über `menu_options_value/set_value`
+(dieselben Schalter wie der DATA-Reiter) und `g_config.language`; links/
+rechts schaltet die drei Wertzeilen. Gemessen `docs/title_options_671.png`.
+Zwei Abweichungen, beide notiert statt geraten: die Stücke „STEREO" und
+„MONO" stoßen aneinander — die DC-Breitentabelle (+0x202a) trägt wohl einen
+Vorschub, den `font2d_text_width` aus den Tintenbändern nicht kennt; und Ç/Ñ
+fehlen im Atlas (CSV-Byte 0x80 bzw. Ñ), die Zeilen lesen „FRANAIS"/„ESPAOL".

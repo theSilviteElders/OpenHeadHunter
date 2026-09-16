@@ -19,6 +19,7 @@
 #include "asb_level.h"
 #include "positional_audio.h"
 #include "pause_menu.h"
+#include "menu_options.h"
 #include "sh4math.h"
 
 /* The widget list of FUN_8c0ef320 (the part these states draw), with the
@@ -66,7 +67,8 @@ static const char *k_logo_by_lang[5] = {
 };
 
 enum { ST_SEGA = 0, ST_NOISEBOX = 2, ST_ADX = 3, ST_4X = 4, ST_START = 5,
-       ST_SELECT = 6, ST_OPTIONS = 7, ST_LOADGAME = 10, ST_NEWGAME = 14 };
+       ST_SELECT = 6, ST_OPTIONS = 7, ST_LANGUAGE = 8, ST_ADJUST = 9,
+       ST_LOADGAME = 10, ST_NEWGAME = 14 };
 
 #define LOGO_FRAMES     62      /* `mov #62; cmp/gt` in states 0/2/3/4 */
 #define TRANS_FRAMES    20      /* +0x2c reload, FUN_8c070114(0,1,0x14) */
@@ -96,6 +98,7 @@ static struct {
     GameObject *w[W_COUNT];
     int loaded;
     int fired;                  /* event 8 sent, waiting for the level change */
+    int toggled;                /* left/right on an options row this tick */
 } g;
 
 static ObjectManager *g_mgr;
@@ -337,9 +340,89 @@ static void draw_hints(void)
     if (ex) draw_text("font_EstileSmall", 497, 0x1b5, PM_ALIGN_L, 0xffffffffu, ex);
 }
 
+/* A row of the options screens: pieces right-aligned from `right`,
+ * each one moved left by the width of the previous (LAB_8c0edd30:
+ * FUN_8c0e9598 then FUN_8c0e9ab4 per piece, in Font_Options_Small). */
+static float measure_up(const char *font, const char *text)
+{
+    char up[96]; int k = 0;
+    for (const char *c = text; *c && k < 95; c++) up[k++] = (char)toupper((unsigned char)*c);
+    up[k] = 0;
+    return ui_text_measure(font, up);
+}
+
+static void draw_pieces(int right, int y, int n, const char *const *piece, const uint32_t *argb)
+{
+    int x = right;
+    for (int i = 0; i < n; i++) {
+        if (!piece[i]) continue;
+        draw_right("Font_Options_Small", x, y, argb[i], piece[i]);
+        /* measured folded, like the drawing: the lower-case rows would
+         * otherwise measure as nothing and the pieces pile up */
+        x -= (int)measure_up("Font_Options_Small", piece[i]);
+    }
+}
+
+#define COL_ON    0xff828282u       /* the valid value */
+#define COL_OFF   0xff454545u       /* the other one, dimmed */
+#define COL_WHITE 0xffffffffu
+
+/* LAB_8c0edd30 -- the options screen. */
+static void draw_options(void)
+{
+    const char *t;
+    if ((t = locale_table_row("STRING_COLLECTION", 62))) draw_right("Font_Options_Big", 0x208, 0x82, COL_WHITE, t);
+    /* the three toggles: "> |" value_b value_a " <" LABEL, right to left */
+    static const int label_row[3] = { 67, 70, 114 };
+    static const int val_row[3][2] = { { 66, 65 }, { 69, 68 }, { 69, 68 } };   /* a (on/stereo), b (off/mono) */
+    static const int mo_row[3] = { MO_AUDIO, MO_VIBRATION, MO_SUBTITLE };
+    for (int i = 0; i < 3; i++) {
+        int on = menu_options_value(mo_row[i]);
+        uint32_t lab = g.cur_y == i ? COL_WHITE : COL_ON;
+        const char *pc[5] = { "> |", locale_table_row("STRING_COLLECTION", val_row[i][1]),
+                              locale_table_row("STRING_COLLECTION", val_row[i][0]), " <",
+                              locale_table_row("STRING_COLLECTION", label_row[i]) };
+        uint32_t cl[5] = { lab, on ? COL_OFF : COL_ON, on ? COL_ON : COL_OFF, lab, lab };
+        draw_pieces(0x208, 0xbe + 0x1e * i, 5, pc, cl);
+    }
+    static const int plain_row[4] = { 71, 72, 73, 74 };
+    for (int i = 0; i < 4; i++) {
+        uint32_t lab = g.cur_y == 3 + i ? COL_WHITE : COL_ON;
+        const char *pc[2] = { " |", locale_table_row("STRING_COLLECTION", plain_row[i]) };
+        uint32_t cl[2] = { lab, lab };
+        draw_pieces(0x208, 0x118 + 0x1e * i, 2, pc, cl);
+    }
+    draw_hints();
+}
+
+/* LAB_8c0ee4c0 -- the language screen: the four rows the disc carries
+ * (no Italian), the current one bright, the cursor row white. */
+static void draw_language(void)
+{
+    const char *t;
+    if ((t = locale_table_row("STRING_COLLECTION", 72))) draw_right("Font_Options_Big", 0x208, 0x82, COL_WHITE, t);
+    static const int rows[4] = { 75, 76, -1, 78 };
+    for (int i = 0; i < 4; i++) {
+        const char *name = rows[i] >= 0 ? locale_table_row("STRING_COLLECTION", rows[i]) : "FRAN\xc7" "AIS";
+        uint32_t c = g.cur_y == i ? COL_WHITE : (g_config.language == i ? COL_ON : COL_OFF);
+        const char *pc[2] = { " |", name };
+        uint32_t cl[2] = { c, c };
+        draw_pieces(0x208, 0xbe + 0x1e * i, 2, pc, cl);
+    }
+    {
+        uint32_t c = g.cur_y == 4 ? COL_WHITE : COL_ON;
+        const char *pc[2] = { " |", locale_table_row("STRING_COLLECTION", 74) };
+        uint32_t cl[2] = { c, c };
+        draw_pieces(0x208, 0x168, 2, pc, cl);
+    }
+    draw_hints();
+}
+
 static void draw_overlay(void)
 {
     if (!g.active || g.movie || fmv_player_playing()) return;
+    if (g.state == ST_OPTIONS)  { draw_options();  return; }
+    if (g.state == ST_LANGUAGE) { draw_language(); return; }
     if (g.state == ST_SELECT) {
         /* rows 59..62, right edge 525 - width(" |") in Font_Options_Small */
         int right = 0x20d - (int)ui_text_measure("Font_Options_Small", " |");
@@ -419,8 +502,9 @@ static void handler(int a, int b, int start)
         if (a && g.state == g.next) {
             menu_sound(2);
             if (g.cur_y == 0) g.next = ST_NEWGAME;
+            else if (g.cur_y == 3) g.next = ST_OPTIONS;
             else fprintf(stderr, "[title] row %d (%s) chosen: not on this port\n", g.cur_y,
-                         g.cur_y == 1 ? "LOAD GAME" : g.cur_y == 2 ? "LEILA/VRMENU" : "OPTIONS");
+                         g.cur_y == 1 ? "LOAD GAME" : "LEILA/VRMENU");
         }
         if (b && g.state == g.next) { menu_sound(3); g.next = ST_START; }
         break;
@@ -441,10 +525,51 @@ static void handler(int a, int b, int start)
         }
         if (b && g.state == g.next && !g.fired) { menu_sound(3); g.next = ST_SELECT; }
         break;
+    case ST_OPTIONS: {
+        /* LAB_8c0edd30: rows 0 AUDIO / 1 VIBRATION / 2 SUBTITLE toggle on
+         * A or left/right; 3 ADJUST DISPLAY -> 9; 4 LANGUAGE -> 8;
+         * 5 INITIALIZE SETTINGS (FUN_8c0f020c: display centre reset,
+         * stereo); 6 EXIT -> 6.  B -> 6. */
+        if (entry) { g.y_max = 6; g.y_min = 0; g.x_max = 1; g.cur_y = 0; }
+        widgets_show((1 << W_BG1) | (1 << W_BG2) | (1 << W_RING) | (1 << W_BG4) | (1 << W_BUTTONS));
+        g.b_target = ST_SELECT; g.start_target = ST_OPTIONS;
+        g.a_target = g.cur_y == 3 ? ST_ADJUST : g.cur_y == 4 ? ST_LANGUAGE : g.cur_y == 6 ? ST_SELECT : ST_OPTIONS;
+        if (g.state == g.next && (a || g.toggled)) {
+            g.toggled = 0;
+            if (g.cur_y <= 2) {
+                static const int mo_row[3] = { MO_AUDIO, MO_VIBRATION, MO_SUBTITLE };
+                menu_options_set_value(mo_row[g.cur_y], !menu_options_value(mo_row[g.cur_y]));
+                menu_sound(2);
+            } else if (a && g.cur_y == 3) {
+                fprintf(stderr, "[title] ADJUST DISPLAY: the DC's kmAdjustDisplayCenter, nothing to adjust here\n");
+                menu_sound(3);
+            } else if (a && g.cur_y == 4) { menu_sound(2); g.next = ST_LANGUAGE; }
+            else if (a && g.cur_y == 5) { menu_sound(2); menu_options_set_value(MO_AUDIO, 1); }
+            else if (a && g.cur_y == 6) { menu_sound(3); g.next = ST_SELECT; }
+        }
+        if (b && g.state == g.next) { menu_sound(3); g.next = ST_SELECT; }
+        break;
+    }
+    case ST_LANGUAGE:
+        /* LAB_8c0ee4c0: rows 0..3 = DAT_8c152470, 4 = EXIT -> 7; B -> 7 */
+        if (entry) { g.y_max = 4; g.y_min = 0; g.x_max = 0; g.cur_y = 0; }
+        widgets_show((1 << W_BG1) | (1 << W_BG2) | (1 << W_RING) | (1 << W_BG4) | (1 << W_BUTTONS));
+        g.b_target = ST_OPTIONS; g.start_target = ST_LANGUAGE;
+        g.a_target = g.cur_y == 4 ? ST_OPTIONS : ST_LANGUAGE;
+        if (a && g.state == g.next) {
+            if (g.cur_y < 4) {
+                menu_sound(2);
+                g_config.language = g.cur_y;
+                screen_fade_start(0, 10, 0);
+                fprintf(stderr, "[title] language %d\n", g.cur_y);
+            } else { menu_sound(3); g.next = ST_OPTIONS; }
+        }
+        if (b && g.state == g.next) { menu_sound(3); g.next = ST_OPTIONS; }
+        break;
     default:
-        /* 7 / 10..13: not walked; back to the select screen */
-        fprintf(stderr, "[title] state %d is not on this port, back to 6\n", g.state);
-        g.next = ST_SELECT;
+        /* 9..13: not walked; back to the options / select screen */
+        fprintf(stderr, "[title] state %d is not on this port, back\n", g.state);
+        g.next = g.state == ST_ADJUST ? ST_OPTIONS : ST_SELECT;
         break;
     }
 }
@@ -524,7 +649,8 @@ void title_screen_tick(Camera *cam, GameObject *player, float dt, const TitleInp
         if (step == 0 && g.state == g.next) {
             if (ny < 0 && g.cur_y > g.y_min) { g.cur_y--; menu_sound(1); }
             else if (ny > 0 && g.cur_y < g.y_max) { g.cur_y++; menu_sound(1); }
-            if (nx < 0 && g.cur_x > 0) { g.cur_x--; menu_sound(0); }
+            if (g.state == ST_OPTIONS && nx != 0 && g.cur_y <= 2) g.toggled = 1;
+            else if (nx < 0 && g.cur_x > 0) { g.cur_x--; menu_sound(0); }
             else if (nx > 0 && g.cur_x < g.x_max) { g.cur_x++; menu_sound(0); }
         }
 

@@ -13,6 +13,7 @@
 #include "player_hp.h"
 #include "game_mode.h"
 #include "vr_menu.h"
+#include "list_widget.h"
 #include "asb_level.h"
 #include "screen_fade.h"
 #include "positional_audio.h"
@@ -71,6 +72,7 @@ static void open_list(int row0, int row1)
 {
     g.rows[0] = row0; g.rows[1] = row1;
     g.cursor = 0; g.list_up = 1; g.msg_delay = 0; g.panel = 0;
+    list_widget_reset();
 }
 
 /* FUN_8c09403c */
@@ -308,12 +310,13 @@ static void draw(void)
         text("Font_Options_Small", 0x140, 0xa5, PM_ALIGN_C, pulse(g.granted), line);
         g.granted++;
     }
-    if (g.list_up) {        /* FUN_8c11d41c(list, 0, 255, 640, 2 * Font_Estile height) */
+    if (g.list_up) {        /* FUN_8c11d41c(list, 0, 255, 640, 2 * Font_Estile height); mode 1 */
         float lh = ui_text_line_height("Font_Estile");
         if (lh <= 0.0f) lh = 20.0f;
-        for (int i = 0; i < 2; i++)
-            text("Font_Options_small", 0x140, 0xff + (int)(lh * (float)i), PM_ALIGN_C,
-                 i == g.cursor ? 0xffffffffu : 0xff828282u, locale_table_row("STRING_COLLECTION", g.rows[i]));
+        ListWidget l = { "Font_Options_small", 0, 0xff, 0x280, (int)(lh * 2.0f), 2, g.cursor, 1, 1, { 0 } };
+        l.rows[0] = locale_table_row("STRING_COLLECTION", g.rows[0]);
+        l.rows[1] = locale_table_row("STRING_COLLECTION", g.rows[1]);
+        list_widget_draw(&l);
     }
 }
 

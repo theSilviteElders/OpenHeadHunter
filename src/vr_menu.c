@@ -18,6 +18,7 @@
 #include "pause_menu.h"
 #include "config.h"
 #include "ahf_manager.h"
+#include "list_widget.h"
 
 enum {
     W_BG_LOGO = 0, W_BG_LINES, W_BG01, W_BG02, W_BG03, W_BG04, W_BG05, W_BG06,
@@ -452,7 +453,7 @@ static void step(int nx, int ny, int a, int b)
             snprintf(g.msg, sizeof(g.msg), "%s %d %s", r1 ? r1 : "Skill level", need[g.sel / 4], r2 ? r2 : "required");
             g.msg_frames = MSG_FRAMES;
         } else {                                    /* FUN_8c11b66c */
-            g.page = 1; g.list_cur = 0; show_page();
+            g.page = 1; g.list_cur = 0; list_widget_reset(); show_page();
         }
     }
     if (changed) apply_cells();
@@ -585,10 +586,12 @@ static void draw_overlay(void)
         text("font_menu", 0x21c, 299, PM_ALIGN_R, 0xff32aaffu, t);
         text("Font_EstileSmall", 0x1ce, 0x1b4, PM_ALIGN_L, 0xffffffffu, ok);
         text("Font_EstileSmall", 0x1ed, 0x1b4, PM_ALIGN_L, 0xffffffffu, cancel);
-        /* FUN_8c11b66c's two-row list at 350,325 (100x40); the generic list
-         * widget's own drawer is not read yet -- two rows in font_menu */
-        text("font_menu", 0x15e, 0x145, PM_ALIGN_L, g.list_cur == 0 ? 0xffffffffu : 0xff828282u, locale_table_row("STRING_COLLECTION", 155));
-        text("font_menu", 0x15e, 0x145 + 20, PM_ALIGN_L, g.list_cur == 1 ? 0xffffffffu : 0xff828282u, cancel);
+        /* FUN_8c11b66c's two-row list at 350,325 (100x40), rows centred,
+         * font_options_small, mode 0 (FUN_8c11d708) -- drawer FUN_8c11d814 */
+        ListWidget l = { "font_options_small", 0x15e, 0x145, 100, 0x28, 2, g.list_cur, 1, 0, { 0 } };
+        l.rows[0] = locale_table_row("STRING_COLLECTION", 155);
+        l.rows[1] = cancel;
+        list_widget_draw(&l);
     }
     if (g.msg_frames > 0)       /* counted down per 30 Hz step, as FUN_8c119734 */
         text("Font_Menu", 0xdc, 400, PM_ALIGN_C, 0xffffffffu, g.msg);

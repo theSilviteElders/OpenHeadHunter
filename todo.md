@@ -52667,3 +52667,30 @@ JackOnBike, Checkpoints); sein Countdown 3/2/1/GO und damit die Sekundenuhr
 kommen als Ereignis 6 vom Rennsystem, das der Port nicht hat — die Prüfung
 bleibt dort bei 0 s. Kontrolle: `HH_TIMER_PER_FRAME=0` galt bisher als
 gesetzt (nur die Existenz zählte), jetzt zählt der Wert.
+
+## (684) Der Zeichner des Listenwidgets (FUN_8c11d814) — list_widget.c
+
+Bisher standen für die zwei Listen (VR-Infoseite TAKE TEST/CANCEL, Prüfungs-
+ergebnis PLAY AGAIN|Retry/EXIT) je zwei geratene Zeilen. Aus dem Opcode von
+`FUN_8c11d814` (Ghidra liefert nur FPU-Rauschen): das Widget (`FUN_8c11d350`,
+0x68 Bytes) trägt +0x14..+0x20 x/y/w/h (`FUN_8c11d41c`), +0x24 Cursor,
++0x3c Modus und +0x38 Pulsperiode (`FUN_8c11d708`: 0→30, 1→15, 2→45
+Bilder; 3 = Leuchtobjekt bei +0x40 statt Puls), +0x44 Schriftname; eine Zeile
+(`FUN_8c11d458`, 0x18 Bytes) ist Art 1 = ein Text oder Art 2 = „a&b&c"-
+Optionen, Flagge Bit 0 = zentriert in w. Je Zeichnung (2D-Durchgang, 30 Hz):
+Zähler DAT_8c154d68 bis zur Periode, Richtung DAT_8c154d6c kippt, Alpha
+DAT_8c154d64 = 0xff − 120·t fallend bzw. 0x87 + 120·t steigend. Zeile i bei
+y + i·(h/Zeilen), zentriert bei x + (w − Breite)/2, Grau 0xff787878, die
+Cursorzeile Weiß mit dem Pulsalpha (`FUN_8c0e8460`). Beide Listen sind Art 1,
+zentriert: VR (350,325,100,40) font_options_small Modus 0; Ergebnis
+(0,255,640,2·Höhe(Font_Estile)) Font_Options_small Modus 1.
+
+Port: `src/list_widget.c` (`ListWidget`, `list_widget_draw`, Puls in 30-Hz-
+Schritten aus `kmyGetDeltaTime`, `list_widget_reset` beim Öffnen). Gemessen:
+`docs/vrmenu_list_684.png` (TAKE TEST weiß, CANCEL grau, mittig bei 400),
+`docs/licence_list_684.png` (RETRY/EXIT bei 255/275; Jack starb in C.3 nach
+20 s → FAILED, DC-Regel HP ≤ 0). Sichtbar dort: der Heldentod-Schirm (667,
+„CONTINUE 6") zeichnet unter der Prüfungstafel weiter — Modus 0x1a müsste
+ihn sperren (offen seit 677). Nicht gebaut: Art-2-Zeilen (Optionen mit „&"),
+Modus 3 (Leuchtobjekt; nutzt FUN_8c04dc12), der Cursor-Tick FUN_8c11dca0
+bleibt in den beiden Aufrufern.

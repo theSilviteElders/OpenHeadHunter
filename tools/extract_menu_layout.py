@@ -327,8 +327,61 @@ def drawn_by(b, lo, hi):
     return out
 
 
+FRAME_DRAWER = (0x8C087E30, 0x8C087FF4)     # der Rahmen: BACK/TOP/BOTTOM, alle Reiter
+MASK_NEVER = 0x10                            # (680) kein Leser: angelegt, nie gezeichnet
+
+
+def func_end(lo):
+    """Das Ende der Funktion ab `lo`: der naechste Funktionsanfang aus
+    Ghidras Export (der Literalpool liegt HINTER dem rts, die Bereiche in
+    DRAWERS enden davor -- ein Leser im Pool waere sonst unsichtbar)."""
+    global _FUNCS
+    try:
+        _FUNCS
+    except NameError:
+        d = os.path.join(ROOT, '..', 'ghidra_output', 'cd1', '1ST_READ.BIN')
+        _FUNCS = sorted(int(f[4:12], 16) for f in os.listdir(d)
+                        if f.startswith('FUN_8c') and f.endswith('.c')) if os.path.isdir(d) else []
+    for a in _FUNCS:
+        if a > lo:
+            return a
+    return lo + 0x1000
+
+
+def readers_of(b, g):
+    """Welche Zeichner LESEN das Global `g` (Literalpool)? (680)
+
+    Die Aufrufscans oben sehen nur `FUN_8c0837ac`/`FUN_8c0c3c04`-Stellen mit
+    erkennbarem Argument. Ein Widget, dessen Zeiger ueber ein Array
+    (`@(r0,rN)`) oder in einem nicht gelisteten Rumpf gelesen wird, bleibt
+    dort bei 0 -- und 0 hiess "immer zeichnen". Genau so kamen Item-Raster,
+    Ausweis und STAT-Rahmen auf jeden Reiter. Ein Leser des Globals ist
+    ein Zeichner, wo immer er sitzt; die Funktion liefert Reiterbits, oder
+    'frame' fuer den gemeinsamen Rahmen, oder nichts.
+    """
+    bits, frame = 0, False
+    lit = struct.pack('<I', g)
+    pos = b.find(lit)
+    while pos >= 0:
+        a = BASE + pos
+        # BUILDER reicht bis 0x8c0879a0 und deckt damit auch die Zeichner ab
+        # -- ausgenommen ist nur der Erbauer SELBST (bis zu seinem Ende).
+        if not (BUILDER[0] <= a < func_end(BUILDER[0])):
+            if FRAME_DRAWER[0] <= a < func_end(FRAME_DRAWER[0]):
+                frame = True
+            for _n, lo, hi, tab in DRAWERS:
+                if lo <= a < func_end(lo):
+                    # FUN_8c087d28 (tab None, der Schieber) liest nur STAT-
+                    # Widgets: STAT_frame, STAT_license(_angela) -- als Leser
+                    # zaehlt er fuer STAT.
+                    bits |= 1 << TABS.index(tab if tab else 'STAT')
+        pos = b.find(lit, pos + 4)
+    return bits, frame
+
+
 def tab_masks(b):
-    """Widgetindex -> Reitermaske (Bit 0 DATA, 1 ITEM, 2 MAP, 3 STAT)."""
+    """Widgetindex -> Reitermaske (Bit 0 MAP, 1 DATA, 2 ITEM, 3 STAT;
+    0 = der Rahmen, immer; MASK_NEVER = kein Leser)."""
     gmap = build_globals(b)
     mask = {}
     for _name, lo, hi, tab in DRAWERS:
@@ -341,6 +394,32 @@ def tab_masks(b):
             if not bit:
                 continue
             mask[i] = mask.get(i, 0) | bit
+    # (680) zweiter Durchgang: die Leser der Globale. Ein Array-Mitglied
+    # ohne eigenen Leser erbt vom naechstniedrigeren gleichnamigen Global,
+    # das einen hat (der Zeichner laeuft ueber die Basis).
+    rows = scan(b)
+    by_idx = {i: g for g, i in gmap.items()}
+    for i in range(len(rows)):
+        if mask.get(i):
+            continue
+        g = by_idx.get(i)
+        if g is None:
+            continue
+        bits, frame = readers_of(b, g)
+        if not bits and not frame:
+            name = rows[i][4]
+            # nur ein ARRAY-Nachbar zaehlt: gleicher Name, hoechstens acht
+            # Plaetze (32 Byte) tiefer -- DATA_arrow_up bei 0x8c246020 erbt
+            # nichts von den ITEM-Pfeilen gleichen Namens bei 0x8c14da84.
+            base = [(by_idx[j], j) for j in by_idx
+                    if rows[j][4] == name and g - 32 <= by_idx[j] < g]
+            for gb, _j in sorted(base, reverse=True):
+                bits, frame = readers_of(b, gb)
+                if bits or frame:
+                    break
+        if frame:
+            continue                     # 0 = immer
+        mask[i] = bits if bits else MASK_NEVER
     return mask
 
 
@@ -734,7 +813,8 @@ def main():
     if '--mask' in sys.argv:
         rows = scan(b)
         mask = tab_masks(b)
-        print('/* erzeugt von tools/extract_menu_layout.py --mask */')
+        print('/* erzeugt von tools/extract_menu_layout.py --mask; 0x00 = der Rahmen (immer),')
+        print(' * 0x10 = kein Leser im ROM (angelegt, nie gezeichnet) -- (680) */')
         print('static const unsigned char k_widget_tabs[%d] = {' % len(rows))
         for i in range(0, len(rows), 12):
             print('    ' + ' '.join('0x%02x,' % mask.get(k, 0)

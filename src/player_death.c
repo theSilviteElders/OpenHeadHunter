@@ -10,6 +10,7 @@
 #include "player_death.h"
 #include "player_hp.h"
 #include "asb_vm.h"
+#include "asb_level.h"
 #include "game_mode.h"
 #include "music.h"
 #include "locale.h"
@@ -17,7 +18,7 @@
 #include <GL/gl.h>
 #include "kamui2.h"
 
-enum { ST_ALIVE = 0, ST_DYING, ST_GAMEOVER, ST_DONE };
+enum { ST_ALIVE = 0, ST_DYING, ST_GAMEOVER, ST_DONE, ST_LICENCE };
 
 static int   g_state = ST_ALIVE;
 static float g_t = 0.0f;            /* seconds in the current state */
@@ -76,6 +77,16 @@ static void begin_dying(GameObject *jack)
 /* FUN_8c073190 */
 static void begin_game_over(void)
 {
+    /* (685) In a licence level (flag 0x84/0xff, set by the LICENCE_*
+     * scripts) there is no Game Over: FUN_8c073190's other arm sends
+     * event 0x1e (-1, 1) to the level script, whose handler calls
+     * API[536] mode 1 -- the FAILED panel and its Retry/EXIT list. */
+    if (asb_cond_flag_query(0x84, 0xff)) {
+        g_state = ST_LICENCE; g_t = 0.0f;
+        asb_event_to_level_script(0x1e, 0xffffffffu, 1);
+        fprintf(stderr, "[death] licence level: event 0x1e to the level script instead of Game Over\n");
+        return;
+    }
     g_state = ST_GAMEOVER; g_t = 0.0f; g_cursor = 0;
     g_saved_mode = game_mode_get();
     game_mode_set(0x1c);
@@ -107,6 +118,8 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
         /* 0x8c109682: the DIE clip has run out (frame counter 0) */
         if ((jack && !jack->anim_playing) || g_t >= DIE_FALLBACK) begin_game_over();
         return PLAYER_DEATH_BUSY;
+    case ST_LICENCE:
+        return PLAYER_DEATH_BUSY;           /* the licence frame owns the exits */
     case ST_GAMEOVER:
         g_t += dt;
         if (g_t < GO_MENU_DELAY) return PLAYER_DEATH_BUSY;

@@ -52694,3 +52694,19 @@ Schritten aus `kmyGetDeltaTime`, `list_widget_reset` beim Öffnen). Gemessen:
 ihn sperren (offen seit 677). Nicht gebaut: Art-2-Zeilen (Optionen mit „&"),
 Modus 3 (Leuchtobjekt; nutzt FUN_8c04dc12), der Cursor-Tick FUN_8c11dca0
 bleibt in den beiden Aufrufern.
+
+## (685) Heldentod im Lizenzlevel: Ereignis 0x1e statt Game Over (FUN_8c073190, anderer Arm)
+
+`FUN_8c073190` (API[436], der Game-Over-Auslöser) prüft zuerst Flagge
+0x84/0xff — die setzen die LICENCE_*-Skripte beim Start (und löschen sie im
+Abbau, Ereignis 13). Steht sie, gibt es keinen Game-Over-Schirm: stattdessen
+`FUN_8c0dc278(Levelskript, 0x1e, -1, 1)`, und der Handler des Skripts (C03:
+`EVENT_ARG(1) == 1` → API[369] Ton + API[536](1, 0, Punkte)) zeigt FAILED mit
+Retry/EXIT. Dieselbe Bahn nimmt der Zeitablauf (API[162](-2, 30, 0, 1)). Im
+Port lief nach dem DIE-Clip das (667)-Game-Over darunter weiter („CONTINUE 6"
+in `docs/licence_list_684.png`). `player_death.c` `begin_game_over()` nimmt
+jetzt denselben Arm (Zustand ST_LICENCE, bleibt BUSY; die Ausgänge gehören der
+Prüfungstafel). Gemessen: `HH_DIE_TEST=600` in Archiv 47 → „[death] licence
+level: event 0x1e …" → FAILED 16 s, RETRY/EXIT, kein CONTINUE
+(`docs/licence_death_685.png`); EXIT → VRMenu. Offen bleibt der Radar/DANGER-
+Block über der Tafel (Modus 0x1a).

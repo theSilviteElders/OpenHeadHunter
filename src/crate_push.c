@@ -3,6 +3,7 @@
 #include "crate_push.h"
 #include "push_grid.h"
 #include "positional_audio.h"
+#include "root_motion.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -10,7 +11,7 @@
 #include <string.h>
 #include <strings.h>
 
-enum { ST_NONE, ST_GRAB, ST_PUSH_IN, ST_PUSH, ST_PUSH_OUT, ST_PULL_IN, ST_PULL, ST_PULL_OUT };
+enum { ST_NONE, ST_GRAB, ST_PUSH_IN, ST_PUSH, ST_PUSH_OUT, ST_PULL_IN, ST_PULL, ST_PULL_OUT, ST_CLIMB };
 
 /* FUN_8c10ba30's constants. */
 #define CP_SCAN_DIST2   40000.0f   /* FUN_8c048a0a: 200 units */
@@ -20,6 +21,9 @@ enum { ST_NONE, ST_GRAB, ST_PUSH_IN, ST_PUSH, ST_PUSH_OUT, ST_PULL_IN, ST_PULL, 
 #define CP_IDEAL_DIST2  8100.0f    /* ... within 90 units */
 #define CP_GRAB_OFS     117.0f     /* the grab point, crate - d*117 */
 #define CP_STICK        0.5f       /* +0x80 threshold */
+#define CP_CLIMB_OFS    100.505f   /* FUN_8c10b6d4: the climb point, crate - d*100.5 */
+#define CP_CLIMB_DIST2  19600.0f   /* ... within 140 units */
+#define CP_CLIMB_FRAMES 10         /* DAT_8c20bd84 = 10 * DAT_8c147b44 (1.0) */
 
 static struct {
     int   state;
@@ -32,9 +36,13 @@ static struct {
     int   loop_sound;             /* CRATEWOOD_LOOP emitter, or -1 */
     float rev_t;                  /* reverse play clock (CRATE_GRAB_* back) */
     float last_dt;
-} g = { ST_NONE, -1, -1, 0, 0, 0, 0, {0}, {0}, 0, -1, 0.0f, 0.0f };
+    RootMotionState rm;           /* the hero's clip travel (696) */
+    int   hint;                   /* DAT_8c20bd84: frames of pushing into a climbable side left */
+    float target[3];              /* +0x360/+0x364: the approach point */
+} g = { ST_NONE, -1, -1, 0, 0, 0, 0, {0}, {0}, 0, -1, 0.0f, 0.0f, { -1, -1 }, CP_CLIMB_FRAMES, {0} };
 
 int crate_push_active(void) { return g.state != ST_NONE; }
+int crate_push_climbing(void) { return g.state == ST_CLIMB; }
 
 static int clip_index(const GameObject *o, const char *name)
 {
@@ -51,6 +59,7 @@ static int play_once(GameObject *o, const char *name)
     if (idx < 0) { fprintf(stderr, "[crate] clip %s missing\n", name); return 0; }
     obj_blend_to_clip(o, idx);
     o->anim_once = 1;
+    root_motion_reset(&g.rm);
     return 1;
 }
 
@@ -113,6 +122,7 @@ static void let_go(GameObject *hero)
     if (hero->anim && hero->anim->clip_count > 0) obj_blend_to_clip(hero, 0);   /* STAND */
     g.state = ST_NONE;
     g.grid = g.entry = -1;
+    g.hint = CP_CLIMB_FRAMES;
 }
 
 void crate_push_reset(void)
@@ -121,12 +131,14 @@ void crate_push_reset(void)
     g.loop_sound = -1;
     g.state = ST_NONE;
     g.grid = g.entry = -1;
+    g.hint = CP_CLIMB_FRAMES;
 }
 
 /* FUN_8c048a0a + FUN_8c10ba30's idle half: is there a crate to grab, and
  * did the button ask for it?  Returns 1 when the grab began. */
-static int scan(GameObject *hero, int action)
+static int scan(GameObject *hero, int action, float mx, float mz)
 {
+    int in_front = 0;                                /* DAT_8c20bd80 */
     for (int gi = 0; gi < push_grid_count(); gi++) {
         if (!push_grid_is_active(gi)) continue;
         const PushGridDef *def = push_grid_def(gi);
@@ -137,6 +149,10 @@ static int scan(GameObject *hero, int action)
             float vz = crate->pos[2] - hero->pos[2];
             float d2 = vx * vx + vz * vz;
             if (d2 >= CP_SCAN_DIST2 || d2 <= 0.0f) continue;
+            {   /* standing on it already: nothing to grab or climb */
+                float mn[3], mx[3];
+                if (push_grid_entry_box(gi, e, mn, mx) && hero->pos[1] > (mn[1] + mx[1]) * 0.5f) continue;
+            }
             int dx = 0, dz = 0;
             if (fabsf(vx) > fabsf(vz)) dx = vx < 0.0f ? -1 : 1;
             else                       dz = vz < 0.0f ? -1 : 1;
@@ -157,7 +173,35 @@ static int scan(GameObject *hero, int action)
             float ex = hero->pos[0] - ix, ez = hero->pos[2] - iz;
             if (ex * ex + ez * ez > CP_IDEAL_DIST2) continue;
 
-            if (!action || !(can_push || can_pull)) continue;
+            if (!action) {
+                /* 0x8c10bef0: no button -- a climbable side (cell byte 2,
+                 * x -1 -> 4, +1 -> 1, z -1 -> 2, +1 -> 8) and the stick
+                 * into it (+0x224 > 0.5) count DAT_8c20bd84 down from 10;
+                 * at 0 FUN_8c10b6d4 starts the climb. */
+                int cx, cy; unsigned char f[4];
+                push_grid_entry_cell(gi, e, &cx, &cy);
+                int bit = dx < 0 ? 4 : (dx > 0 ? 1 : (dz < 0 ? 2 : 8));
+                float stick = mx * (float)dx + mz * (float)dz;
+                if (push_grid_cell_flags(gi, cx, cy, f) && (f[2] & bit) && stick > CP_STICK) {
+                    in_front = 1;
+                    if (g.hint > 0) { g.hint--; continue; }
+                    float cx2 = crate->pos[0] - (float)dx * CP_CLIMB_OFS;
+                    float cz2 = crate->pos[2] - (float)dz * CP_CLIMB_OFS;
+                    float qx = hero->pos[0] - cx2, qz = hero->pos[2] - cz2;
+                    if (qx * qx + qz * qz > CP_CLIMB_DIST2) continue;
+                    g.grid = gi; g.entry = e; g.dx = dx; g.dz = dz;
+                    g.target[0] = cx2; g.target[1] = hero->pos[1]; g.target[2] = cz2;
+                    memcpy(g.grab_from, hero->pos, sizeof g.grab_from);
+                    hero->rot[1] = yaw;
+                    g.state = ST_CLIMB;
+                    play_once(hero, "CLIMB_OBSTACLE");   /* clip 48, state 7 */
+                    fprintf(stderr, "[crate] climb: grid %d entry %d axis (%d,%d) from (%.0f, %.0f, %.0f)\n",
+                            gi, e, dx, dz, hero->pos[0], hero->pos[1], hero->pos[2]);
+                    return 1;
+                }
+                continue;
+            }
+            if (!(can_push || can_pull)) continue;
 
             g.grid = gi; g.entry = e; g.dx = dx; g.dz = dz;
             g.can_push = can_push; g.can_pull = can_pull;
@@ -170,6 +214,7 @@ static int scan(GameObject *hero, int action)
             return 1;
         }
     }
+    if (!in_front) g.hint = CP_CLIMB_FRAMES;         /* FUN_8c048a0a's tail */
     return 0;
 }
 
@@ -183,8 +228,10 @@ static void place(GameObject *hero, GameObject *crate, float p, int sign)
     float oz = (float)g.dz * cell * p * (float)sign;
     crate->pos[0] = g.slide_from[0] + ox;
     crate->pos[2] = g.slide_from[2] + oz;
-    hero->pos[0] = crate->pos[0] - (float)g.dx * CP_GRAB_OFS;
-    hero->pos[2] = crate->pos[2] - (float)g.dz * CP_GRAB_OFS;
+    /* (696) The hero walks with the clip: CRATE_PUSH's POS2 sums to one
+     * cell forward, CRATE_PULL's to one back -- the DC moves him by
+     * exactly that and the crate by the rule above. */
+    root_motion_tick(hero, &g.rm);
     if (g.loop_sound >= 0)
         pos_audio_emitter_set_position(g.loop_sound, crate->pos[0], crate->pos[1], crate->pos[2]);
 }
@@ -217,6 +264,7 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
                 tdx = (ax[1] == 'x') ? (ax[0] == '-' ? -1 : 1) : 0;
                 tdz = (ax[1] == 'z') ? (ax[0] == '-' ? -1 : 1) : 0;
                 tpull = (n == 4 && strcmp(tail, "pull") == 0);
+                if (n == 4 && strcmp(tail, "climb") == 0) test = 2;   /* no button: walk into it */
             }
         }
     }
@@ -224,9 +272,13 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
         tframe++;
         GameObject *crate = push_grid_entry_object(tg, te);
         if (crate && tframe == 60) {
-            hero->pos[0] = crate->pos[0] - (float)tdx * 100.0f;
-            hero->pos[2] = crate->pos[2] - (float)tdz * 100.0f;
+            float mn[3], mx[3], half = 55.0f;
+            if (push_grid_entry_box(tg, te, mn, mx))
+                half = tdx ? (mx[0] - mn[0]) * 0.5f : (mx[2] - mn[2]) * 0.5f;
+            hero->pos[0] = crate->pos[0] - (float)tdx * (half + 45.0f);
+            hero->pos[2] = crate->pos[2] - (float)tdz * (half + 45.0f);
             hero->rot[1] = obj_yaw_for_direction((float)tdx, (float)tdz);
+            hero->phys_last_safe_valid = 0;          /* a teleport, not a walk through walls */
             fprintf(stderr, "[crate] test: hero at (%.0f, %.0f, %.0f) before crate (%.0f, %.0f, %.0f)\n",
                     hero->pos[0], hero->pos[1], hero->pos[2], crate->pos[0], crate->pos[1], crate->pos[2]);
         }
@@ -237,8 +289,14 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
             fprintf(stderr, "[crate] test: after: hero (%.0f, %.0f, %.0f) crate (%.0f, %.0f, %.0f) cell (%d,%d) state %d\n",
                     hero->pos[0], hero->pos[1], hero->pos[2], crate->pos[0], crate->pos[1], crate->pos[2], cx, cy, g.state);
         }
-        action = (tframe == 90 || tframe == 450);
+        action = (test == 1) && (tframe == 90 || tframe == 450);
         mx = mz = 0.0f;
+        if (test == 2 && crate && tframe == 480) {
+            float mn[3] = {0}, mx[3] = {0};
+            push_grid_entry_box(tg, te, mn, mx);
+            fprintf(stderr, "[crate] test: after: hero (%.0f, %.0f, %.0f) crate top %.0f state %d\n",
+                    hero->pos[0], hero->pos[1], hero->pos[2], mx[1], g.state);
+        }
         if (tframe >= 120 && tframe < 420) {
             float s = tpull ? -1.0f : 1.0f;
             mx = (float)tdx * s; mz = (float)tdz * s;
@@ -246,7 +304,7 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
     }
 
     g.last_dt = dt;
-    if (g.state == ST_NONE) return scan(hero, action);
+    if (g.state == ST_NONE) return scan(hero, action, mx, mz);
 
     GameObject *crate = push_grid_entry_object(g.grid, g.entry);
     if (!crate || !hero->anim) { crate_push_reset(); return 0; }
@@ -273,6 +331,7 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
     }
     case ST_PUSH_IN:
     case ST_PULL_IN:
+        root_motion_tick(hero, &g.rm);
         if (hero->anim_playing) break;
         memcpy(g.slide_from, crate->pos, sizeof g.slide_from);
         g.committed = 0;
@@ -318,8 +377,28 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
     case ST_PUSH_OUT:
     case ST_PULL_OUT:
         /* +0x190 = -1: CRATE_GRAB_PUSH/PULL played backwards to the grab pose. */
+        root_motion_step(hero, &g.rm, 1);
         if (reverse_step(hero, dt)) { g.state = ST_GRAB; play_once(hero, "CRATE_GRAB"); memcpy(g.grab_from, hero->pos, sizeof g.grab_from); }
         break;
+    case ST_CLIMB: {
+        /* State 7: the approach (mode 5) to crate - d*100.5 over the
+         * clip's first frames, the climb itself from CLIMB_OBSTACLE's
+         * root motion (+110 up, 72.6 forward); at the end (0x8c108a52)
+         * the hero is let go on top of the crate. */
+        float p = clip_progress(hero);
+        float w = p < 0.15f ? p / 0.15f : 1.0f;
+        float tx = g.grab_from[0] + (g.target[0] - g.grab_from[0]) * w;
+        float tz = g.grab_from[2] + (g.target[2] - g.grab_from[2]) * w;
+        if (w < 1.0f) { hero->pos[0] = tx; hero->pos[2] = tz; }
+        root_motion_tick(hero, &g.rm);
+        hero->phys_vel_y = 0.0f;
+        if (hero->anim_playing) break;
+        fprintf(stderr, "[crate] climbed: hero at (%.0f, %.0f, %.0f)\n", hero->pos[0], hero->pos[1], hero->pos[2]);
+        hero->phys_last_safe_valid = 0;    /* on the crate now: the wall test must not walk him back */
+        hero->phys_vel_y = 0.0f;
+        let_go(hero);
+        break;
+    }
     default:
         g.state = ST_NONE;
         break;

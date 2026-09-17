@@ -59,6 +59,10 @@ int  push_grid_cell_world(int grid, int cx, int cy, float out[3]);
 int  push_grid_entry_cell(int grid, int entry, int *cx, int *cy);
 /* The crate object registered on an entry, NULL when none. */
 GameObject *push_grid_entry_object(int grid, int entry);
+/* (696) The crate's world-space box, from its model's vertices (the
+ * crate models are not all centred: CrateSmall is, Crate1 is not).
+ * Returns 0 without an object or model. */
+int  push_grid_entry_box(int grid, int entry, float out_min[3], float out_max[3]);
 /* The four cell bytes {push_ok, pull_ok, dir_mask, occupied}; returns 0
  * when (cx,cy) lies outside the grid -- FUN_8c048a0a's bounds test. */
 int  push_grid_cell_flags(int grid, int cx, int cy, unsigned char out[4]);

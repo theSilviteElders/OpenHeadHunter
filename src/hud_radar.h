@@ -87,6 +87,9 @@ int  hud_radar_enemy_alert(int ref);       /* (645) 0 when unknown */
  * Derselbe Rundgang meldet nebenbei **Ereignis 0x1c**, wenn KEIN Gegner
  * mehr lebt -- einmalig, durch `_DAT_8c2355a8` gesperrt. */
 void hud_radar_set_alert_floor(int level);
+/* (702) FUN_8c0591ac runs once a frame: the max over the roster against the
+ * stored level, event 0x16 on a change.  Called from the per-frame pass. */
+void hud_radar_alert_frame(void);
 int  hud_radar_alert_floor(void);
 
 /* HH_ALERT_TEST=1 -- prueft den Boden gegen den Gegner-Hoechstwert. */

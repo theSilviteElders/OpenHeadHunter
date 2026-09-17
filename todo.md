@@ -53262,3 +53262,11 @@ Archivs als Dauerschleife — ein früher Port-Behelf, die DC nimmt ihre
 Ambiente aus den Skript-Emittern API[366]ff.) spielte in den Bike-Leveln
 VIER Motorschleifen gleichzeitig ab; die Bike-Schleifen sind jetzt
 ausgenommen (WIP), die Heuristik selbst bleibt.
+
+Nachtrag (701): mit dem GBSP-Boden für Figuren zitterten die drei Biker
+von S22_GS je Bild um 5 (985 Bodenkorrekturen in 40 s): die Gegnerläufe
+(Patrouille (660), Nav-Weg) ziehen die Höhe zum Pfadpunkt (532,5), die
+Probe zieht sie auf den Boden (527,4). Beide Läufe folgen der Pfadhöhe
+jetzt nur noch, wo die Segmentabfrage KEINEN Boden findet; dazu lässt
+die Bodenprobe auf der groben Stufe (poly −1) Abweichungen unter 5
+stehen (asb_api.c/object.c, WIP). Danach 11 Korrekturen statt 985.

@@ -1,5 +1,6 @@
 /* race_gate.c -- siehe race_gate.h fuer die Grundwahrheit. */
 
+#include "race_track.h"
 #include "race_gate.h"
 #include "asb_level.h"
 #include "video_mode.h"
@@ -299,6 +300,7 @@ void race_clock_tick(int steps)     /* FUN_8c0afa84's head */
         g_rc_frames++;
         int now = race_clock_ms();
         int start = g_rc_start_ms >= 0 ? g_rc_start_ms : 0;
+        if (g_rc_running) race_track_tick(now);                 /* (694) FUN_8c0af6dc */
         if (g_rc_start_ms < 0) continue;
         int d = start - now;
         int n = d / 1000; if (d < 0 && d % 1000 != 0) n--;      /* floor */

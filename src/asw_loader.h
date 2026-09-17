@@ -131,6 +131,10 @@ void               asw_registry_reset(void);
 int                  asw_ground_tri_count(void);
 const GbspGroundTri *asw_ground_tri(int i);
 void                 asw_ground_tris_reset(void);
+/* (695) FUN_8c077d9c: the ground under (x, z) from the GBSP list -- the
+ * highest triangle at or below y_from (+50), else the lowest above it.
+ * Returns 0 when no ground triangle covers the point. */
+int                  asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surface);
 #define TAG_OBJS ASW_TAG('O','B','J','S')
 #define TAG_GNDO ASW_TAG('G','N','D','O')
 #define TAG_NAME ASW_TAG('N','A','M','E')

@@ -52951,3 +52951,77 @@ außerhalb). `docs/crate_push_693.png`. Continue (690) und der Levelabbau
 rufen `crate_push_reset()`. Offen: die Hinweis-Uhr DAT_8c20bd80/bd84 mit
 FUN_8c10b6d4 (Byte 2), der Wurf des gehaltenen Objekts (+0x35c-Leser
 0x8c0dbe20/0x8c106298), der Sperrzustand +0x184 nach dem Loslassen.
+
+## (694) Die Rennstrecke: Checkpoints, Start und Ziel der Bike-Lizenzen (FUN_8c0afc80/FUN_8c0b0bac/FUN_8c0b07b8/FUN_8c0af4c0/FUN_8c0af6dc) in race_track.c
+
+(691) ließ die Bike-Lizenzen laufen, aber nur bis zum FAILED der Zeituhr:
+API[486]/[487]/[491] standen als „Vorrat ohne Leser" (492). Der Leser ist
+`FUN_8c0afa84` (die Rennuhr), sobald `rec+0x28 == 3`: sie kopiert je Tick
+die Position des Fahrzeugs `0x8c2e1570` in den JACK_WADE-Satz (+0x74) und
+ruft `FUN_8c0af6dc`. Gelesen:
+
+- `FUN_8c0afc80` baut die FÜNF Rennen IM CODE (je 0xec Byte an
+  `DAT_8c25b0c4[i]`): +8 Zahl, +0xc bis zu 16 Punkte à 12 Byte, +0xcc Start,
+  +0xd8 Startrichtung, +0xdc Ziel, +0xe8 Zielrichtung. Jeder Punkt ist
+  `(int16 x, 400.0, int16 z)` — `FUN_8c0afc4c` castet zwei `mov.w`-Immediates
+  (Ghidra zeigte `&UNK_ffffb870`: das ist −18320). Die vier Lizenzen nutzen
+  0 (C01), 2 (B01), 3 (A01), 4 (AA01) in derselben Welt
+  Factoryarea_Online_Race; Rennen 1 (8 Punkte, Start z −96970) hat keinen
+  Aufrufer — Rest des Online-Modus.
+- `FUN_8c0b0bac` (API[487]): sechzehn Objekte des Typs „Checkpoint"
+  (0x8c25b0dc[16]) plus StartBanner (DAT_8c25b11c) und FinishBanner
+  (DAT_8c25b120), alle versteckt, an „Sunlight" gebunden. Die drei
+  *_text-Typen sind die angehängten Beschriftungen (nicht gespawnt).
+- `FUN_8c0b07b8` (API[491]): DAT_8c151b44 = Rennen; die ersten `count`
+  Marker auf ihre Punkte bei Bodenhöhe (`FUN_8c077d9c`) + 50 und sichtbar,
+  je ein HUD-Icon (`FUN_8c0b12e8`); die Banner an Start/Ziel mit der
+  Richtung als Matrix (`FUN_8c09a1a0`). KEINE Fahrzeugplatzierung — das
+  Fahrzeug bleibt an der Registratur-Position (18656, −353, −44795),
+  54 000 Einheiten vom Startbanner des Rennens 0.
+- `FUN_8c0af4c0`: im Zielkasten (±500 in x und z um +0xdc) → 0xf; sonst
+  der NÄCHSTE ungetroffene Checkpoint (3D-Abstand), wenn im Kasten ±250 →
+  sein Index; sonst −1. `FUN_8c0af6dc`: neuer Treffer 0xf mit offenem
+  Checkpoint → Ereignis 5 (−1) („MISSED CHECKPOINTS!", jedes Bild, nichts
+  vermerkt); 0xf sonst → Ereignis 5 (0xf), +0x20 = DAT_8c2e1728/100;
+  Checkpoint → Ereignis 5 (Index, Markerobjekt), Marker versteckt, HUD-Icon
+  aus (`FUN_8c0b1208`); Stempel `FUN_8c0b1014` in +0x2c+4i, +0x1e++.
+  Das Skript: 0xf → API[536](0,0,Zeit) = CLEARED; Index → „CHECKPOINT"-
+  Text + Klang.
+
+Port: `src/race_track.c` (Tabelle, Marker-Spawn über das Typenarchiv,
+Setup, Kastenprüfung, Ereignis 5), aus `race_clock_tick` je Logiktick
+gerufen — VOR dem `continue`, das nach dem Countdown die Schleife verließ
+(so ging der erste Lauf nur einen Checkpoint weit); API[486] leert die
+Treffer, [492] und der Levelabbau räumen ab. Der Fahrer ist der Held zu
+Fuß. Gemessen (LICENCE_C01, `HH_RACE_TEST=1`: der Fahrer je 45 Ticks in
+den nächsten Kasten): Checkpoints 0–3 bei 6,5/8,0/9,5/11,0 s, FINISH bei
+12,5 s → Ereignis 5 (0xf) → „CLEARED: licence 0, 7 s, new record"; der
+spätere Zeituhr-Zweig (Ereignis 0x1e → API[536](1)) bleibt wirkungslos,
+wie auf der DC (`FUN_8c09403c` nur bei Ergebnis −1).
+`docs/race_checkpoint_694.png`: Jack vor dem leuchtenden Checkpoint-Kasten
+auf der Straße (`HH_RACE_TEST=2`). Nebenbefund am Anfang: die Marker
+standen 1200 Einheiten unter der Straße — siehe (695). Offen: die
+„CHECKPOINTS"-Iconleiste (`FUN_8c0b05cc`/`FUN_8c0b12e8`), die Kamerafahrt
+von `FUN_8c0b0d28` (Rundenneustart über rec+0x14), das Motorrad.
+
+## (695) FUN_8c077d9c hat jetzt einen Verbraucher: asw_ground_probe (GBSP-Bodendreiecke), und die Segmentabfrage fällt darauf zurück
+
+Die (694)-Marker lagen bei y −1139: `asb_ground_height` nimmt den
+nächsten begehbaren `.ACT`-Schwerpunkt, und die `.ACT` der Rennwelt
+(Factoryarea_Online_Race_col, 15991 Polygone) hat unter KEINEM der 25
+Rennpunkte ein Bodenpolygon — nur senkrechte Wände (Punkt-in-Polygon über
+die ganze Datei, in allen vier Spiegelungen: 0 Treffer; am Spawn 1). Die
+`.ACT` deckt den Spawnbereich, die Straße ist GBSP-Boden — die Liste, die
+`asw_loader.c` seit 2026-08-26 parst und deren Leser `FUN_8c077d9c` ist.
+`asw_ground_probe(x, y_from, z)`: je Bodendreieck das OBJS-Objekt über die
+Registratur (`obj_index`, (408)), die drei POIN-Vertizes in die Welt wie
+gezeichnet (Weltmatrix oder Position), baryzentrischer XZ-Test; das
+höchste Dreieck bis y_from + 50 gewinnt, sonst das niedrigste darüber.
+Gemessen: die Marker des Rennens 0 bei y 42/−105/−23/51, Start 47, Ziel
+223 — Straßenniveau. Dazu `asb_collision_query_segment` (WIP asb_api.c):
+trifft die `.ACT` nicht und ist das Segment senkrecht, gilt der GBSP-Boden
+im Segmentbereich als Treffer (Normale +Y, `poly_index` −1) — die zweite
+Stufe von `FUN_8c046e96`, hier nur für Bodenproben. Offen: ob das
+GBSP-`surface`-Feld dieselbe Materialkodierung wie die `.ACT`-Blätter
+trägt (die Schrittklänge lesen `& 0xf`), und ein BSP-Lauf statt der
+linearen 7604 Dreiecke.

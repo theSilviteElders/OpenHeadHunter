@@ -1,0 +1,44 @@
+/* bike.h -- the motorbike of game mode 6, as a STAND-IN (699).
+ *
+ * What the DC has: a vehicle record at 0x8c2e156c (+4 the bike object
+ * 0x8c2e1570, +8 its position, +0x18 speed 0x8c2e1584, +0x1c the km/h
+ * value 0x8c2e1588 the speedo prints, +0x34 gear 0x8c2e15a0, heading
+ * 0x8c2e1680), filled by API[215] (FUN_8c024d00 -> FUN_8c0f9654: ten
+ * named sub-object bones, eight surface particle emitters, the tuning
+ * block) and stepped every frame from the main loop (0x8c04d860:
+ * FUN_8c0406c8 = the sub-stepped mover with collision, FUN_8c040820 = the
+ * physics step) -- some 8000 lines between 0x8c038000 and 0x8c045000
+ * that this port has NOT read.  The rider is the possessed JackOnBike
+ * object, its poses the 19 clips API[242] preloads (Straight, Forward,
+ * *TurnLeft/Right, *LeanLeft/Right, BothFeetOnGround).
+ *
+ * What this port does instead, and says so: an arcade model.  Throttle
+ * accelerates along the heading, brake decelerates, the stick steers with
+ * a yaw rate that needs speed, drag bleeds speed off; the bike object is
+ * kept under the rider, the rider's pose follows throttle and steer.
+ * The scale is the level's: 1 unit = 1 cm (Jack is ~200 units tall, RUN
+ * is 538 u/s = 19 km/h), so km/h = u/s * 0.036 -- the DC's speedo prints
+ * 0x8c2e1588 as an integer and the licence targets (32 s for the 95 000
+ * unit C-1 course) ask for ~110 km/h on average.  None of the numbers
+ * below is a DC constant. */
+#ifndef BIKE_H
+#define BIKE_H
+
+#include "object.h"
+
+void bike_set_vehicle(int handle);          /* API[215] */
+void bike_hud_show(int on);                 /* API[213] */
+int  bike_active(void);                     /* mode 6 with a vehicle */
+
+/* Per frame from the movement block: throttle/brake in [0,1], steer in
+ * [-1,1] (+ = right).  Returns 1 when the bike moved the player (WASD and
+ * the STAND/RUN switch are skipped). */
+int  bike_tick(GameObject *player, float dt, float throttle, float brake, float steer);
+
+float bike_speed(void);                     /* units per second */
+int   bike_kmh(void);
+int   bike_gear(void);
+
+void bike_reset(void);                      /* level teardown */
+
+#endif /* BIKE_H */

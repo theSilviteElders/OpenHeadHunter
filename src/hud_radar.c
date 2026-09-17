@@ -307,6 +307,12 @@ int hud_radar_blip_add_point(float x, float z, int kind, int flag)
     return g_blip_n - 1;
 }
 
+void hud_radar_blip_set_active(int index, int on)
+{
+    if (index < 0 || index >= g_blip_n) return;
+    g_blips[index].active = on ? 1 : 0;
+}
+
 void hud_radar_blip_remove(int id)
 {
     /* FUN_8c0b1388 verbatim, including its loop shape: it decrements the count

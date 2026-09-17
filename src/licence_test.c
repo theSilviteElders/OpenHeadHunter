@@ -14,6 +14,7 @@
 #include "game_mode.h"
 #include "vr_menu.h"
 #include "list_widget.h"
+#include "race_track.h"
 #include "asb_level.h"
 #include "screen_fade.h"
 #include "positional_audio.h"
@@ -258,6 +259,7 @@ static void draw(void)
             text("Counter30", 0x28, 0x59, PM_ALIGN_L, 0xffffffffu, t);
             text("font_estilesmall", 0x28, 0x4c, PM_ALIGN_L, 0xffffffffu, locale_table_row("STRING_COLLECTION", 108));
         }
+        race_track_draw_strip();                               /* FUN_8c0b05cc (697) */
         return;
     }
     /* the panel: the DC's _DAT_8c1899f4 quad over the whole screen */

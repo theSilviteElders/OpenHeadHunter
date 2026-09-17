@@ -149,6 +149,9 @@ int  hud_radar_blip_add_point(float x, float z, int kind, int flag);
 
 /* FUN_8c0b1388 -- remove every blip carrying `id`. */
 void hud_radar_blip_remove(int id);
+/* (697) The +0x1c active flag of blip `index` (FUN_8c0b1208's record):
+ * the race hides a checkpoint's blip when it is passed. */
+void hud_radar_blip_set_active(int index, int on);
 
 /* FUN_8c0b1424 -- drop the whole pool. */
 void hud_radar_blips_reset(void);

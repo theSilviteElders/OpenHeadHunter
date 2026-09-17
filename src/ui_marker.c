@@ -271,7 +271,10 @@ static void um_overlay(void)
         if (!ms || ms->failed) continue;
         int a = (int)(255.0f * m->d); if (a < 0) a = 0; if (a > 255) a = 255;
         unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
-        float px = (320.0f + m->pos[0]) * sx, py = (240.0f - m->pos[1]) * sy;
+        /* (697) FUN_8c0c57ec adds the POSITION's y as is (screen down) and
+         * negates only the model's own vertices (0x8c0c58a6..b0) -- the
+         * "y up" this drawer assumed in (692) held for y == 0 alone. */
+        float px = (320.0f + m->pos[0]) * sx, py = (240.0f + m->pos[1]) * sy;
         hud_sprite_draw(&ms->sp, px, py, (m->e > 0.0f ? m->e : 1.0f) * sy, mod);
     }
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);

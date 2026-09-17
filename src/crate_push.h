@@ -45,6 +45,8 @@
 int  crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action);
 
 int  crate_push_active(void);
+/* 1 while the climb clip carries the hero's height (no ground snap). */
+int  crate_push_climbing(void);
 
 /* Level teardown / Continue. */
 void crate_push_reset(void);

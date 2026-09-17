@@ -53025,3 +53025,55 @@ Stufe von `FUN_8c046e96`, hier nur für Bodenproben. Offen: ob das
 GBSP-`surface`-Feld dieselbe Materialkodierung wie die `.ACT`-Blätter
 trägt (die Schrittklänge lesen `& 0xf`), und ein BSP-Lauf statt der
 linearen 7604 Dreiecke.
+
+## (696) POS2 = Wurzelbewegung je Bild (gemessen), HGT_ = Hüfthöhe; Kisten-Klettern (Zustand 7, FUN_8c10b6d4) und der Held läuft mit dem Clip
+
+Was die zwei POS2-Spuren bedeuten, stand seit 2026-07-15 offen („parsed
+and stored for future use"). Mit dem Dekoder aus
+`tools/blender_import/aoa_reader.py` an Jacks Clips abgelesen:
+
+    RUN            20 Bilder  Σz −358,5  → 17,9 je Bild = 538 E/s (der Port läuft 500)
+    WALK           40 Bilder  Σz −159,9  → 120 E/s
+    CRATE_PUSH     80 Bilder  Σz −109,8  = genau eine Zelle vorwärts
+    CRATE_PULL     80 Bilder  Σz +110,0
+    CLIMB_OBSTACLE 91 Bilder  Σy +109,9, Σz −72,6;  HGT_ 99 → 209
+    CLIMB_LADDER   61 Bilder  Σy +71,3;             HGT_ 94 → 165
+    STAND          alles 0;                          HGT_ 98
+
+Spur 0 ist die Verschiebung der Wurzel JE BILD in den Achsen der Figur
+(x rechts, y hoch, −z vorwärts); Spur 1 ist auf jedem Clip die Konstante
+(0,05, 0, 0) — keine Bewegung. HGT_ ist die absolute Hüfthöhe über den
+Füßen (99 stehend). Damit passt (693): die DC schiebt die KISTE nach der
+Regel 1/N·110 und den HELDEN mit dem Clip — beides ergibt 110.
+
+Port: `src/root_motion.c` (`root_motion_tick`: die Deltas der seit dem
+letzten Aufruf vergangenen Bilder, um `rot[1]` gedreht; Clipwechsel
+beginnt bei Bild 0, Schleife wickelt; `root_motion_step(…, 1)` zieht beim
+Rückwärtslauf die Bilder wieder ab). `crate_push.c` hält den Helden beim
+Schieben/Ziehen nicht mehr auf Kiste−d·117 fest, sondern lässt ihn mit
+CRATE_PUSH/CRATE_PULL/CRATE_GRAB_PUSH laufen. Und der zweite Zweig von
+`FUN_8c10ba30` (0x8c10bef0): OHNE Taste, Stick > 0,5 in eine kletterbare
+Seite (Zellbyte 2 & Achsenbit: x −1→4, +1→1, z −1→2, +1→8) zählt
+DAT_8c20bd84 von 10 (= 10·DAT_8c147b44) herunter, bei 0 `FUN_8c10b6d4`:
+Anlaufpunkt Kiste−d·100,5 binnen 140 Einheiten (19600), Zustand 7, Clip
+48 CLIMB_OBSTACLE, +0x35c = Kiste, +0x300 = 10; der Zustandstakt
+(0x8c108a52) lässt am Clipende los. Im Port `ST_CLIMB`: Anlauf über die
+ersten 15 % des Clips, dann die Wurzelbewegung (+110 hoch, 72,6 vor);
+währenddessen keine Bodenprobe und kein Wandtest (object.c, WIP), danach
+ist die neue Stelle die sichere. Damit der Held OBEN BLEIBT: die
+Kistenoberseiten sind Boden — `asb_collision_query_segment` (WIP) fragt
+für senkrechte Proben die Kisten der aktiven Gitter über ihre
+Vertexkästen (`push_grid_entry_box`; CrateSmall ist zentriert 110³,
+Crate1 185×110×165 und NICHT zentriert). Gemessen (S48_HQ_2, Gitter 11,
+`HH_CRATE_TEST="11:0:-x:climb"`): Klettern von (−10791, 495) nach
+(−10860, 605) = Oberseite 606, 31 vor der Kistenmitte; ohne den
+Höhen-Gate kletterte er von oben gleich noch einmal (die DC prüft den
+XZ-Abstand allein — der Gate „Füße über der Kistenmitte" ist die
+Port-Antwort). Nebenbefund: die Sewer-Kisten (Gitter 15–23, Crate1: 110³
+plus eine 185 breite `alphashadow`-Ebene, die der Kasten auslässt)
+stehen im Kanal mit der Oberseite bei −32 — genau der Höhe, die die
+GBSP-Probe dort als Boden liefert (der Gehweg liegt bei 66): vermutlich
+die Wasserfläche als Bodendreieck, die Kisten auf dem Kanalboden −142. Offen: RUN/WALK aus der Wurzelbewegung statt 500 E/s (game_main
+WIP), CLIMB_LADDER, das Kistenschiebe-Bild mit Wurzelbewegung
+gegenprüfen, Kistenwände als Hindernis (der Held geht durch Kisten, die
+nicht in der .ACT stehen, und tritt jetzt auf sie).

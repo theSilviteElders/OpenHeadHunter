@@ -53286,3 +53286,18 @@ zeigt: „das Motorrad steht". Der Satz 0x8c2e156c ist der Fahrzeugsatz
 Motorrad, sonst den gespeicherten Wert wie bisher. Die Ausfahrt der
 Garage ist damit erreichbar, sobald das Skillpoint-Ziel (API[109])
 erfüllt ist — ohne Punkte bleibt sie wie auf der DC zu.
+
+Nachtrag (702), zwei Gegner-Befunde aus dem Lizenz-Sweep (alle 16
+LICENCE_* laden, kein Fehler; die Bike-Lizenzen mit Fahrzeug, die
+übrigen laufen bis zum FAILED der Uhr): LICENCE_AA03s VR-Biker schalteten
+den globalen Alarm 3 → 1 → 3 im Zwei-Bild-Takt (3724 Ereignisse 0x16 in
+90 s). Zwei Ursachen: (a) `hud_radar_set_enemy_alert` reduzierte bei
+JEDEM Schreibvorgang und meldete Zwischenstände — `FUN_8c0591ac` läuft
+EINMAL je Bild über die Liste; jetzt `hud_radar_alert_frame()` aus dem
+Bildlauf, die Schreiber setzen nur noch. (b) Das Alarm-Ziel (Alerted) lief
+zur zuletzt gesehenen Stelle, der Lauf gab sofort auf (hinter Polygon
+77), „aufgegeben" galt als „angekommen" → Ziel erledigt → Block neu →
+Ziel neu, alle zwei Bilder. Ein aufgegebener Lauf vergisst die Stelle
+jetzt und lässt das Ziel stehen (Alerted/Investigate, asb_api.c WIP); dazu
+hält ein aufgegebener Subgoal-Lauf seine Warteschlange eine Sekunde. Nach
+beidem: 2 Alarmereignisse statt 3724.

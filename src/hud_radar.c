@@ -179,6 +179,8 @@ void hud_radar_set_enemy_alert(int ref, int level)
 {
     if (level < 0) level = 0;
     if (level > 3) level = 3;
+    { static int tr = -1, n = 0; if (tr < 0) tr = getenv("HH_ALERT_TRACE") ? 1 : 0;
+      if (tr && n++ < 60) fprintf(stderr, "[radar] enemy %d alert <- %d (frame %u)\n", ref, level, (unsigned)kmyGetFrameCount()); }
     for (int i = 0; i < g_enemy_alert_n; i++) {
         if (g_enemy_alert[i].ref == ref) { g_enemy_alert[i].level = level; goto reduce; }
     }
@@ -195,12 +197,25 @@ reduce:
  * siehe hud_radar.h, `hud_radar_set_alert_floor()`. */
 static int g_alert_floor;
 
-static void alert_reduce(void)
+static int alert_max(void)
 {
     int m = g_alert_floor;
     for (int i = 0; i < g_enemy_alert_n; i++)
         if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
-    if (m > 3) m = 3;
+    return m > 3 ? 3 : m;
+}
+
+/* The reduction itself is FUN_8c0591ac's, and that function runs ONCE A
+ * FRAME over the roster -- not on every write.  (702): reducing at write
+ * time leaked the intermediate levels a directive block sets within one
+ * frame (goal Alerted = 3, then category 1) as two events every frame --
+ * LICENCE_AA03's VR bikers, 5996 times in 40 s.  The writes only keep the
+ * per-enemy level; hud_radar_alert_frame() compares once per frame. */
+static void alert_reduce(void) { }
+
+void hud_radar_alert_frame(void)
+{
+    int m = alert_max();
     if (m != g_alert) {
         /* (641) FUN_8c0591ac's change branch: store, pick the combat-music
          * crossfade (FUN_8c07cba8/FUN_8c07cac4 -- not here), then
@@ -1152,7 +1167,7 @@ void hud_radar_set_alert(int level)
     g_alert = level;
 }
 
-int hud_radar_get_alert(void) { return g_alert; }
+int hud_radar_get_alert(void) { return alert_max(); }   /* the level as of now; the event waits for the frame */
 int  hud_radar_active(void)         { return g_loaded; }
 
 /* ------------------------------------------------------------------ */

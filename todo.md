@@ -53198,3 +53198,13 @@ Der Startbanner-Kurs zeigt auf Checkpoint 0 — ein Hinweis, dass die DC
 den Fahrer doch am Banner startet; die Stelle, die das tut, ist nicht
 gefunden (Race_Setup platziert nichts). Offen: die echte Physik, das
 Zifferblatt, Starttor-UI (API[511]), Untergrundpartikel, Sturz.
+
+Nachtrag zu (695)/(699): der GBSP-Boden-Fallback zog auch animierte
+KULISSEN nach unten — `Factoryarea\GATEBOM_BA` (die Schrankenschranke)
+sprang je Bild zwischen 450 und 0, `FusionSign` sank um 42 —, weil die
+Bodenprobe in object.c für jedes Objekt mit Clipsatz läuft und diese
+Requisiten aus der `.ACT` bisher nichts bekamen (und blieben, wo das Level
+sie hinstellte). `asb_collision_room_tier(on)` (asb_vm.h/object.c, WIP):
+die zweite Stufe gilt nur für den Helden und die Gegner. Der Motorrad-
+Ersatz läuft damit auch im Stadt-Hub S14_FA (Skript-Archiv 52 der
+FACTORYAREA): JackOnBike besessen, BikeJack als Fahrzeug, Fahrt.

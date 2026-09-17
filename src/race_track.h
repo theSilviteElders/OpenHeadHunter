@@ -32,7 +32,8 @@
  *
  * Port: the racer is the hero object (there is no bike, see (691)); the
  * markers are objects of the script's types loaded from the type's own
- * archive; the "CHECKPOINTS" icon strip (FUN_8c0b05cc) is not drawn. */
+ * archive.  (697): every point is a radar blip (FUN_8c0b12e8, hidden when
+ * passed) and the "CHECKPOINTS" icon strip (FUN_8c0b05cc) is drawn. */
 #ifndef RACE_TRACK_H
 #define RACE_TRACK_H
 
@@ -58,6 +59,14 @@ void race_track_clear_hits(void);
 void race_track_tick(int clock_ms);
 /* API[492] / level teardown. */
 void race_track_reset(void);
+
+/* API[488] (FUN_8c0b09e0): the two icon types of the CHECKPOINTS strip --
+ * DAT_8c151b78 = checkpoint_on (passed), DAT_8c151b7c = checkpoint_off. */
+void race_track_set_icons(int on_type, int off_type);
+/* FUN_8c0b05cc, from the licence HUD while the test runs: "CHECKPOINTS"
+ * in font_estilesmall at (40, 120), one 20-px icon per checkpoint at
+ * (48 + 20*(i&7), 142 + 20*(i>>3)), the sprite by its hit state. */
+void race_track_draw_strip(void);
 
 int  race_track_race(void);            /* DAT_8c151b44, -1 = none */
 int  race_track_hits(void);            /* checkpoints hit so far */

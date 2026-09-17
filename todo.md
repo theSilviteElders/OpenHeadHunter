@@ -53077,3 +53077,35 @@ die Wasserfläche als Bodendreieck, die Kisten auf dem Kanalboden −142. Offen:
 WIP), CLIMB_LADDER, das Kistenschiebe-Bild mit Wurzelbewegung
 gegenprüfen, Kistenwände als Hindernis (der Held geht durch Kisten, die
 nicht in der .ACT stehen, und tritt jetzt auf sie).
+
+## (697) Die CHECKPOINTS-Leiste (FUN_8c0b05cc) und die Radar-Blips des Rennens; API[488] war doch die Rennen-Gruppe; FUN_8c0c57ecs y zeigt nach UNTEN
+
+(492) hatte API[488] („init_object_type_label") als Zufallsnachbar der
+Rennen-APIs abgetan, weil `DAT_8c151b78/7c/80` „keinen Leser" hätten. Der
+Leser ist `FUN_8c0b05cc`, gerufen aus der Lizenz-HUD `FUN_8c09346c`
+hinter dem TIME/TARGET-Block: „CHECKPOINTS" in font_estilesmall bei
+(40, 120), dann je Checkpoint i ein Sprite per `FUN_8c0c57ec(1.0, typ,
+&pos)` bei x = (i&7)·20 − 272, y = (i>>3)·20 − 98, z = 1,2 — getroffen
+(`Satz+0x2c+4i != 0`) DAT_8c151b78 = checkpoint_on, offen DAT_8c151b7c =
+checkpoint_off; die Skripte rufen API[488](checkpoint_on, checkpoint_off,
+arrow, 0). Zweiter Leser derselben Positionen: `Race_Setup` legt je Punkt
+einen Radar-Blip an (`FUN_8c0b12e8`, Farbe 0xe0e02020, Ziel 0xe020e020,
+Art 1, nach `FUN_8c0b1424` = Blips leeren), und `FUN_8c0af6dc` löscht bei
+einem Treffer das Aktiv-Byte +0x1c des Satzes i (`FUN_8c0b1208`).
+
+Und ein Vorzeichen: das (692)-Overlay nahm für `FUN_8c0c57ec` „y nach
+oben" an. Die Vertexschleife (0x8c0c586e–0x8c0c58be) rechnet
+x' = cx + sx·(pos.x + e·v.x) und y' = cy + sy·(pos.y − e·v.y): negiert
+wird nur das MODELL-y, die Position wird addiert — pos.y zählt nach
+unten. Die Countdown-Ziffer stand bei y = 0, darum fiel es nicht auf;
+die Leiste bei −98 läge sonst unter der Bildmitte statt unter dem Text.
+`ui_marker.c` korrigiert.
+
+Port: `race_track_set_icons` (API[488]), `race_track_draw_strip` aus
+`licence_test.c`s Laufzweig (Sprites über `HudSprite` aus dem
+Typenarchiv, 16×16), Blips über `hud_radar_blip_add_point` und das neue
+`hud_radar_blip_set_active(index, 0)`. `docs/race_strip_697.png`: zwei
+rote (getroffene) und zwei graue Icons unter „CHECKPOINTS", die
+verbleibenden Punkte als rote Radarpunkte, dazu das „CHECKPOINT" des
+Skripts. Offen: die Blipfarbe (+0x0c) tönt der Port-Radar nicht; das
+`arrow`-Modell (DAT_8c151b80) und der Spiegel-Zweig von FUN_8c0b09e0.

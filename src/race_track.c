@@ -7,6 +7,12 @@
 #include "ahf_manager.h"
 #include "act_loader.h"
 #include "asw_loader.h"
+#include "hud_radar.h"
+#include "hud_sprite.h"
+#include "pause_menu.h"
+#include "ui_text.h"
+#include "kamui2.h"
+#include <GL/gl.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -47,7 +53,11 @@ static struct {
     int finish_ms;                       /* slot +0x2c + 0xf*4 */
     int hits;                            /* slot +0x1e */
     int missed_said;
-} g = { -1, {0}, NULL, NULL, {0}, 0, 0, 0 };
+    int blip[RACE_TRACK_MAX_CP + 1];     /* radar blip index per point, finish last; -1 = none */
+    int icon_on, icon_off;               /* DAT_8c151b78 / DAT_8c151b7c */
+    HudSprite sp_on, sp_off;
+    int sp_state;                        /* 0 not loaded, 1 loaded, -1 failed */
+} g = { -1, {0}, NULL, NULL, {0}, 0, 0, 0, {0}, 0, 0, {0}, {0}, 0 };
 
 __attribute__((weak)) const char *asb_named_res_model_path(int handle) { (void)handle; return NULL; }
 __attribute__((weak)) int asb_named_res_swap_in(int handle) { (void)handle; return 0; }
@@ -130,9 +140,15 @@ int race_track_setup(int race)
     g.race = race;
     race_track_clear_hits();
     for (int i = 0; i < RACE_TRACK_MAX_CP; i++) set_visible(g.marker[i], 0);
-    for (int i = 0; i < d->count; i++) place(g.marker[i], d->cp[i], 0.0f);
+    hud_radar_blips_reset();                                    /* FUN_8c0b1424 */
+    for (int i = 0; i <= RACE_TRACK_MAX_CP; i++) g.blip[i] = -1;
+    for (int i = 0; i < d->count; i++) {
+        place(g.marker[i], d->cp[i], 0.0f);
+        g.blip[i] = hud_radar_blip_add_point(d->cp[i][0], d->cp[i][2], (int)0xe0e02020, 1);   /* FUN_8c0b12e8 */
+    }
     place(g.start,  d->start,  d->start_heading);
     place(g.finish, d->finish, d->finish_heading);
+    g.blip[RACE_TRACK_MAX_CP] = hud_radar_blip_add_point(d->finish[0], d->finish[2], (int)0xe020e020, 1);
     fprintf(stderr, "[race] setup race %d: %d checkpoints, start (%.0f, %.0f) finish (%.0f, %.0f)\n",
             race, d->count, d->start[0], d->start[2], d->finish[0], d->finish[2]);
     return 1;
@@ -147,8 +163,63 @@ void race_track_clear_hits(void)
 void race_track_reset(void)
 {
     /* The objects belong to the level and go with it (objman_clear). */
+    if (g.sp_state == 1) { hud_sprite_free(&g.sp_on); hud_sprite_free(&g.sp_off); }
     memset(&g, 0, sizeof g);
     g.race = -1;
+    for (int i = 0; i <= RACE_TRACK_MAX_CP; i++) g.blip[i] = -1;
+}
+
+void race_track_set_icons(int on_type, int off_type)
+{
+    if (g.sp_state == 1) { hud_sprite_free(&g.sp_on); hud_sprite_free(&g.sp_off); }
+    g.icon_on = on_type; g.icon_off = off_type; g.sp_state = 0;
+}
+
+static int load_icon(HudSprite *sp, int type)
+{
+    const char *path = asb_named_res_model_path(type);
+    if (!path) return 0;
+    const char *bn = strrchr(path, '\\'); bn = bn ? bn + 1 : path;
+    char base[64]; snprintf(base, sizeof base, "%s", bn);
+    char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+    int swapped = asb_named_res_swap_in(type);
+    int ok = hud_sprite_load(sp, base);
+    if (swapped) game_ahf_swap_restore();
+    if (!ok) fprintf(stderr, "[race] icon '%s' NOT FOUND\n", path);
+    return ok;
+}
+
+void race_track_draw_strip(void)
+{
+    const RaceTrackDef *d = race_track_def(g.race);
+    if (!d) return;
+    if (g.sp_state == 0) {
+        g.sp_state = (g.icon_on && g.icon_off && load_icon(&g.sp_on, g.icon_on) && load_icon(&g.sp_off, g.icon_off)) ? 1 : -1;
+        if (g.sp_state == 1)
+            fprintf(stderr, "[race] CHECKPOINTS icons loaded (%.0fx%.0f)\n", g.sp_on.hw * 2, g.sp_on.hh * 2);
+    }
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float px, py, sc;
+    pause_menu_place_text(vw, vh, 40.0f, 120.0f, PM_ALIGN_L, 0.0f, &px, &py, &sc);
+    ui_text_draw_scaled("font_estilesmall", px, py, sc, 0xffffffffu, "CHECKPOINTS");
+    if (g.sp_state != 1) return;
+    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (int i = 0; i < d->count; i++) {
+        /* FUN_8c0c57ec's position is centre-relative, y DOWN (0x8c0c58a6:
+         * the model's own y is negated, the position's is added). */
+        float x = (float)((i & 7) * 20 - 272), y = (float)((i >> 3) * 20 - 98);
+        hud_sprite_draw(g.hit_ms[i] ? &g.sp_on : &g.sp_off, (320.0f + x) * sx, (240.0f + y) * sy, sy, 0xffffffffu);
+    }
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
 }
 
 /* FUN_8c0af4c0: 0xf inside the finish box, else the nearest unhit
@@ -223,6 +294,7 @@ void race_track_tick(int clock_ms)
     g.hit_ms[idx] = clock_ms ? clock_ms : 1;
     g.hits++;
     set_visible(g.marker[idx], 0);
+    hud_radar_blip_set_active(g.blip[idx], 0);                /* FUN_8c0b1208(idx)+0x1c = 0 */
     int h = -1;
     if (g.marker[idx]) {
         ObjectManager *m = objman_get_global();

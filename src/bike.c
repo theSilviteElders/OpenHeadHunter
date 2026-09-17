@@ -332,6 +332,8 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         float ex = player->pos[0] - g_expect[0], ez = player->pos[2] - g_expect[1];
         float want = fabsf(g.speed) * dt;
         if (want > 2.0f && sqrtf(ex * ex + ez * ez) > want * 0.5f) {
+            if (fabsf(g.speed) > 1000.0f)                 /* BIKE_CRASH_1 on a real impact */
+                pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
             g.speed *= 0.15f;
             if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] wall: speed cut to %.0f (expected (%.1f, %.1f), at (%.1f, %.1f), want %.2f)\n",
                                                  g.speed, g_expect[0], g_expect[1], player->pos[0], player->pos[2], want);
@@ -351,6 +353,14 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
 
     rider_pose(player, throttle);
     engine_tick(player, throttle);
+    {   /* BIKE_SKID_LOOP while braking hard at speed */
+        static int skid = -1;
+        int want = brake > 0.5f && fabsf(g.speed) > 400.0f;
+        if (want && skid < 0)
+            skid = pos_audio_emitter_start("Bike\\BIKE_SKID_LOOP", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 0.8f, 1, 1);
+        if (!want && skid >= 0) { pos_audio_emitter_free(skid); skid = -1; }
+        if (skid >= 0) pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
+    }
     if (!g.said) { g.said = 1; fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",
                                        BK_MAX_SPEED, (int)(BK_MAX_SPEED * BK_KMH_PER_UPS)); }
     return 1;

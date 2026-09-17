@@ -52893,3 +52893,61 @@ loaded (89x64)" … `docs/race_countdown_692.png` zeigt die „1" mittig.
 Nicht angewandt: das Alpha-Byte am DC-Unterobjekt ist hier die Modulation
 des Sprites (gleicher Effekt). (asb_api.c: `asb_named_res_model_path`/
 `_swap_in`, asb_vm.c: der Sync-Aufruf — WIP, schwach definierte Ersatzfunktionen in ui_marker.c.)
+
+## (693) Kisten schieben: Spielerzustand 8 (FUN_8c048a0a, FUN_8c10ba30, 0x8c108c66) in crate_push.c
+
+`push_grid.c` (330/331) stellte die Kisten nur auf — die Interaktion
+selbst fehlte („nicht portiert"). Drei ROM-Funktionen tragen sie:
+
+- `FUN_8c048a0a` (jedes Bild in Modus 5): für jede Kiste eines aktiven
+  Gitters innerhalb 200 Einheiten (dist² < 40000) bestimmt die dominante
+  Achse des Vektors Held→Kiste die Richtung d (Zellen). SCHIEBEN geht,
+  wenn die Zelle Kiste+d im Gitter liegt, Byte 0 gesetzt und Byte 3
+  (belegt) frei ist; ZIEHEN, wenn Kiste−2d (Byte 1 = der Held darf dort
+  stehen) und Kiste−d (Byte 0) frei sind. Byte 2 (Richtungsmaske) gehört
+  NICHT zum Schieben: es speist nur den Hinweiszähler DAT_8c20bd80/bd84
+  (der 5. Parameter von FUN_8c10ba30, gelesen erst hinter dem Tastenzweig).
+  Erfolg latcht Gitter, Eintrag·2, Schub- und Zugzelle in
+  DAT_8c20c3a0..b4.
+- `FUN_8c10ba30`: nur aus dem Leerlauf (+0xc4/+0x2d4/+0x188/+0x184/+0x37c/
+  +0xfc/+0x128/+0x130/+0x80 alle 0); die Peilung Held→Kiste auf 90°
+  gerastet, verworfen ab 20° neben der Achse (0.349) oder 30° neben dem
+  Blick des Helden (0.5236); der Held muss binnen 90 Einheiten (8100) von
+  Kiste−d·55 stehen. Taste 2 mit can_push||can_pull → +0x230/+0x234, Modus
+  5 (Anlauf) auf Kiste−d·117 mit Blick auf die Kiste, +0x35c = die Kiste
+  (das „gehaltene Objekt", das auch der Wurf nutzt), Clip 43 CRATE_GRAB,
+  Zustand 8, Klang 0 aus DAT_8c2400e8.
+- Zustandstakt 8 (0x8c108c66–0x8c108e94) und der Schub (0x8c1090f6–
+  0x8c1091f8): Stick +0x80 > 0,5 mit can_push → +0x22c = 1, Clip 44
+  CRATE_GRAB_PUSH (+0x190 = 1); < −0,5 mit can_pull → −1, Clip 45. Clip
+  fertig (+0x19c) → +0x22c = ±2, Clip 46 CRATE_PUSH / 47 CRATE_PULL, der
+  Schleifklang DAT_8c240148 (Misc\CRATEWOOD_LOOP, Stimme in +0x3c4). Bei
+  Bild +0x18c == 1 `FUN_8c048de4(schub)`: alte Zelle frei, Zielzelle
+  belegt, Koordinatenpaar des Eintrags = Zielzelle — SONST bewegt diese
+  Funktion nichts. Die Kiste rückt je Bild um 1/N·110 (N = Bildzahl des
+  Clips, `ctx+0xb8 → +10`; 110 fest im ROM) entlang sin/cos des
+  gerasteten Gierwinkels +0x368 in +0x14/+0x34 der Kistenmatrix. Läuft der
+  Clip aus und der Stick steht noch mit freier Folgezelle, läuft er
+  weiter; sonst Klangende (CRATEWOODEND) und Clip 44/45 RÜCKWÄRTS
+  (+0x190 = −1) bis zur Griffpose, dann Clip 43. Taste 2 in der Griffpose
+  lässt los (0x8c1091fa: +0x184, +0x84 → +0x80, +0x35c = 0).
+
+Port: `src/crate_push.c` (Zustände NONE/GRAB/PUSH_IN/PUSH/PUSH_OUT und die
+Zug-Spiegel), aus dem Bewegungsblock in `game_main.c` (WIP) mit dem
+Kamera-relativen Eingabevektor und der Flanke von EINGABE/(A) gerufen;
+solange das Modul den Helden hält, fallen WASD, Schrittklänge und der
+STAND/RUN-Wechsel aus. `push_grid.c` hat dafür das Laufzeit-Koordinaten-
+paar je Eintrag, `push_grid_cell_flags`, `push_grid_entry_object` und
+`push_grid_move_entry` (= FUN_8c048de4). Abweichungen, benannt: der Anlauf
+ist eine Überblendung der Position über den CRATE_GRAB-Clip (kein Modus
+5), die Schublänge ist `cell_size` des Gitters (110 bei 28 von 30), der
+Held wird auf Kiste−d·117 gehalten statt aus der Wurzelbewegung des Clips
+zu laufen, der Rückwärtslauf setzt `anim_time` je Bild einen Schritt
+zurück. Gemessen (S22_GS, Gitter 9, `HH_CRATE_TEST="9:0:-z"`): Griff mit
+push=1 pull=0, zwei Schübe (2,2)→(2,1)→(2,0), am Rand Halt in der
+Griffpose, Loslassen; Kiste von z 14464 auf 14244 (= 2·110), Held 117
+dahinter. `"9:0:+z:pull"`: ein Zug (2,2)→(2,1), dann Halt (Held-Zelle
+außerhalb). `docs/crate_push_693.png`. Continue (690) und der Levelabbau
+rufen `crate_push_reset()`. Offen: die Hinweis-Uhr DAT_8c20bd80/bd84 mit
+FUN_8c10b6d4 (Byte 2), der Wurf des gehaltenen Objekts (+0x35c-Leser
+0x8c0dbe20/0x8c106298), der Sperrzustand +0x184 nach dem Loslassen.

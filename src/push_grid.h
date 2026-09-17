@@ -13,14 +13,18 @@
  * a push flag, a pull flag and a 4-bit direction mask. So this is the
  * crate-pushing system, not a HUD or inventory grid.
  *
- * Implemented here: activation and placement -- the part that decides
- * where a crate stands. The push interaction itself lives in the player
- * state machine (FUN_8c10ba30, player state 8) and is not ported.
+ * Implemented here: activation, placement and the cell bookkeeping of a
+ * push (FUN_8c048de4).  The interaction itself -- the player's state 8,
+ * FUN_8c10ba30 and the state-8 tick -- is src/crate_push.c (693).
  */
 #ifndef PUSH_GRID_H
 #define PUSH_GRID_H
 
 #include "object.h"
+
+#ifndef PUSH_GRID_MAX_ENTRIES
+#define PUSH_GRID_MAX_ENTRIES 6   /* entries per grid record, as push_grid_data.h */
+#endif
 
 typedef struct {
     int   w, h;               /* cell counts; occupancy index = cy*w + cx */
@@ -49,6 +53,18 @@ int  push_grid_place(int grid, int entry, GameObject *obj);
 
 /* World position of a cell centre. Returns 0 on a bad grid index. */
 int  push_grid_cell_world(int grid, int cx, int cy, float out[3]);
+
+/* (693) Runtime cell of an entry (the record's coord pair, which
+ * FUN_8c048de4 rewrites after every push).  Returns 0 on a bad index. */
+int  push_grid_entry_cell(int grid, int entry, int *cx, int *cy);
+/* The crate object registered on an entry, NULL when none. */
+GameObject *push_grid_entry_object(int grid, int entry);
+/* The four cell bytes {push_ok, pull_ok, dir_mask, occupied}; returns 0
+ * when (cx,cy) lies outside the grid -- FUN_8c048a0a's bounds test. */
+int  push_grid_cell_flags(int grid, int cx, int cy, unsigned char out[4]);
+/* FUN_8c048de4: the old cell freed, the cell (cx+dx, cy+dy) occupied and
+ * written into the entry's coord pair.  No checks -- the caller did them. */
+int  push_grid_move_entry(int grid, int entry, int dx, int dy);
 
 int  push_grid_is_active(int grid);
 int  push_grid_count(void);

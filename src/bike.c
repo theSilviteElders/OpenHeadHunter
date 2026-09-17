@@ -1,0 +1,252 @@
+/* bike.c -- see bike.h.  A stand-in, not a port. */
+#include "bike.h"
+#include "game_mode.h"
+#include "asb_vm.h"
+#include "pause_menu.h"
+#include "ui_text.h"
+#include "kamui2.h"
+#include "race_track.h"
+#include "asw_loader.h"
+#include "ahf_manager.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+/* the objman slot behind a script handle */
+static GameObject *bike_obj(int handle)
+{
+    ObjectManager *m = objman_get_global();
+    return (m && handle >= 0 && handle < m->count) ? m->slots[handle] : NULL;
+}
+
+#define BK_MAX_SPEED   4200.0f   /* ~151 km/h */
+#define BK_ACCEL       1600.0f   /* u/s^2 under throttle */
+#define BK_BRAKE       3600.0f   /* u/s^2 under brake, then reverse to -800 */
+#define BK_DRAG         350.0f   /* u/s^2 coasting */
+#define BK_REVERSE     -800.0f
+#define BK_YAW_RATE       1.7f   /* rad/s at full steer and speed */
+#define BK_YAW_SPEED   1200.0f   /* speed at which the full yaw rate is reached */
+#define BK_KMH_PER_UPS    0.036f /* 1 unit = 1 cm */
+
+static struct {
+    int   vehicle;               /* objman slot of the bike, -1 = none */
+    int   hud;                   /* API[213] */
+    float speed;                 /* signed, along the heading */
+    float steer_vis;             /* smoothed steer for the pose */
+    int   hooked;
+    int   said;
+} g = { -1, 0, 0.0f, 0.0f, 0, 0 };
+
+static void hud_overlay(void);
+
+void bike_reset(void)
+{
+    g.vehicle = -1; g.hud = 0; g.speed = 0.0f; g.steer_vis = 0.0f; g.said = 0;
+}
+
+void bike_set_vehicle(int handle)
+{
+    g.vehicle = handle;
+    g.speed = 0.0f;
+    GameObject *v = bike_obj(handle);
+    fprintf(stderr, "[bike] vehicle: handle %d ('%s')\n", handle, v && v->name[0] ? v->name : "?");
+}
+
+void bike_hud_show(int on)
+{
+    g.hud = on;
+    if (on && !g.hooked) { g.hooked = 1; kmyAddOverlayHook(hud_overlay); }
+}
+
+int bike_active(void)
+{
+    return game_mode_get() == 6 && g.vehicle >= 0 && bike_obj(g.vehicle) != NULL;
+}
+
+float bike_speed(void) { return g.speed; }
+int   bike_kmh(void)   { int k = (int)(fabsf(g.speed) * BK_KMH_PER_UPS); return k; }
+int   bike_gear(void)
+{
+    /* the DC prints _DAT_8c2e15a0 + 1; here bands of the top speed */
+    float f = fabsf(g.speed) / BK_MAX_SPEED;
+    return f < 0.02f ? 1 : (f < 0.25f ? 1 : (f < 0.45f ? 2 : (f < 0.65f ? 3 : (f < 0.85f ? 4 : 5))));
+}
+
+static int clip_index(const GameObject *o, const char *name)
+{
+    if (!o->anim) return -1;
+    for (int i = 0; i < o->anim->clip_count; i++)
+        if (strcasecmp(o->anim->clips[i].name, name) == 0) return i;
+    return -1;
+}
+
+__attribute__((weak)) int asb_named_res_swap_in(int handle) { (void)handle; return 0; }
+
+/* The 19 poses of API[242]'s bike set, as clips on the rider.  API[242]
+ * preloads them before API[14] spawns JackOnBike, so the rider object
+ * itself has none; they are single-frame .AIA files next to its model
+ * (RACE.AHF), loaded here on first use. */
+static const char *const k_bike_poses[] = {
+    "Straight", "StraightTurnRight", "StraightTurnLeft",
+    "StraightTurnRightLeanRight", "StraightTurnLeftLeanRight",
+    "StraightTurnRightLeanLeft", "StraightTurnLeftLeanLeft",
+    "StraightLeanRight", "StraightLeanLeft",
+    "Forward", "ForwardTurnRight", "ForwardTurnLeft",
+    "ForwardTurnRightLeanRight", "ForwardTurnLeftLeanRight",
+    "ForwardTurnRightLeanLeft", "ForwardTurnLeftLeanLeft",
+    "ForwardLeanRight", "ForwardLeanLeft",
+    "BothFeetOnGround", "Jump",
+};
+
+static void rider_clips(GameObject *rider)
+{
+    if (rider->anim || !rider->aob_path[0]) return;
+    char dir[128];
+    snprintf(dir, sizeof dir, "%s", rider->aob_path);
+    char *bs = strrchr(dir, '\\');
+    if (bs) bs[1] = 0; else dir[0] = 0;
+    int swapped = asb_named_res_swap_in(rider->type_handle);
+    int n = 0;
+    for (size_t i = 0; i < sizeof k_bike_poses / sizeof k_bike_poses[0]; i++) {
+        char path[256];
+        snprintf(path, sizeof path, "%s%s.AIA", dir, k_bike_poses[i]);
+        obj_append_anim_clip(rider, path);
+        if (rider->anim && rider->anim->clip_count > n) n = rider->anim->clip_count;
+    }
+    if (swapped) game_ahf_swap_restore();
+    fprintf(stderr, "[bike] rider '%s': %d of %d poses loaded from '%s'\n", rider->name, n,
+            (int)(sizeof k_bike_poses / sizeof k_bike_poses[0]), dir);
+    if (rider->anim && rider->anim->clip_count > 0) { rider->anim_clip = 0; rider->anim_playing = 1; rider->anim_time = 0.0f; }
+}
+
+/* The rider's pose from the preloaded bike set (API[242]). */
+static void rider_pose(GameObject *rider, float throttle)
+{
+    rider_clips(rider);
+    const char *name;
+    float s = g.steer_vis;
+    if (fabsf(g.speed) < 30.0f)      name = "BothFeetOnGround";
+    else if (throttle > 0.1f)        name = s > 0.3f ? "ForwardTurnRight" : (s < -0.3f ? "ForwardTurnLeft" : "Forward");
+    else                             name = s > 0.3f ? "StraightTurnRight" : (s < -0.3f ? "StraightTurnLeft" : "Straight");
+    int idx = clip_index(rider, name);
+    if (idx < 0 || idx == rider->anim_clip) return;
+    obj_blend_to_clip(rider, idx);
+}
+
+int bike_tick(GameObject *player, float dt, float throttle, float brake, float steer)
+{
+    if (!bike_active() || !player) return 0;
+    GameObject *bike = bike_obj(g.vehicle);
+    if (!bike) return 0;
+    /* HH_BIKE_TEST=1: full throttle from display frame 400, steering
+     * left for a second at 700 (a headless ride). */
+    {
+        static int test = -1, frame = 0;
+        if (test < 0) { const char *e = getenv("HH_BIKE_TEST"); test = e ? atoi(e) : 0; }
+        if (test) {
+            /* =1: straight on from frame 400, a second of left at 700;
+             * =2: a quarter turn right first (400..455), then straight. */
+            frame++;
+            if (frame >= 400 && !(test == 4 && frame >= 520)) throttle = 1.0f;   /* =4: coast after 520 */
+            steer = 0.0f;
+            if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
+            if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
+            /* =3: from the race's start banner, facing its heading (the DC's
+             * start heading points at checkpoint 0: 3pi/2 -> +x for C-1) */
+            if ((test == 3 || test == 4) && frame == 300) {
+                const RaceTrackDef *d = race_track_def(race_track_race());
+                if (d) {
+                    float y = player->pos[1];
+                    asw_ground_probe(d->start[0], 400.0f, d->start[2], &y, NULL);
+                    obj_set_pos(player, d->start[0], y + 5.0f, d->start[2]);
+                    player->rot[1] = d->start_heading;
+                    player->phys_last_safe_valid = 0;
+                    fprintf(stderr, "[bike] test: at the start banner (%.0f, %.0f, %.0f) heading %.2f\n", d->start[0], y, d->start[2], d->start_heading);
+                }
+            }
+            if (frame % 120 == 0)
+                fprintf(stderr, "[bike] test: frame %d at (%.0f, %.0f, %.0f) %d km/h gear %d\n",
+                        frame, player->pos[0], player->pos[1], player->pos[2], bike_kmh(), bike_gear());
+        }
+    }
+    throttle = throttle < 0.0f ? 0.0f : (throttle > 1.0f ? 1.0f : throttle);
+    brake    = brake < 0.0f ? 0.0f : (brake > 1.0f ? 1.0f : brake);
+    steer    = steer < -1.0f ? -1.0f : (steer > 1.0f ? 1.0f : steer);
+
+    /* speed */
+    if (throttle > 0.0f)      g.speed += BK_ACCEL * throttle * dt;
+    if (brake > 0.0f) {
+        if (g.speed > 0.0f) { g.speed -= BK_BRAKE * brake * dt; if (g.speed < 0.0f) g.speed = 0.0f; }
+        else if (g.speed > BK_REVERSE) g.speed -= BK_ACCEL * 0.5f * brake * dt;
+    }
+    if (throttle == 0.0f && brake == 0.0f) {
+        if (g.speed > 0.0f) { g.speed -= BK_DRAG * dt; if (g.speed < 0.0f) g.speed = 0.0f; }
+        else if (g.speed < 0.0f) { g.speed += BK_DRAG * dt; if (g.speed > 0.0f) g.speed = 0.0f; }
+    }
+    if (g.speed > BK_MAX_SPEED) g.speed = BK_MAX_SPEED;
+    if (g.speed < BK_REVERSE)   g.speed = BK_REVERSE;
+
+    /* heading: the yaw rate needs speed, and reverses with it */
+    float k = fabsf(g.speed) / BK_YAW_SPEED; if (k > 1.0f) k = 1.0f;
+    float dir = g.speed < 0.0f ? -1.0f : 1.0f;
+    player->rot[1] -= steer * BK_YAW_RATE * k * dir * dt;
+    g.steer_vis += (steer - g.steer_vis) * (dt * 8.0f > 1.0f ? 1.0f : dt * 8.0f);
+
+    /* position along the facing -- and a wall (object.c reverts the
+     * position after this tick) takes the speed: what was expected last
+     * frame against where he actually is */
+    static float expect[2] = { 0, 0 }; static int expect_valid = 0;
+    if (expect_valid) {
+        float ex = player->pos[0] - expect[0], ez = player->pos[2] - expect[1];
+        float want = fabsf(g.speed) * dt;
+        if (want > 2.0f && sqrtf(ex * ex + ez * ez) > want * 0.5f) {
+            g.speed *= 0.15f;
+            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] wall: speed cut to %.0f (expected (%.1f, %.1f), at (%.1f, %.1f), want %.2f)\n",
+                                                 g.speed, expect[0], expect[1], player->pos[0], player->pos[2], want);
+        }
+    }
+    float fx, fz;
+    obj_forward_from_yaw(player->rot[1], &fx, &fz);
+    player->pos[0] += fx * g.speed * dt;
+    player->pos[2] += fz * g.speed * dt;
+    expect[0] = player->pos[0]; expect[1] = player->pos[2]; expect_valid = 1;
+
+    /* the bike under the rider */
+    obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);
+    bike->rot[1] = player->rot[1];
+    bike->rot[2] = -g.steer_vis * 0.30f * k;          /* the lean */
+    player->rot[2] = bike->rot[2];
+
+    rider_pose(player, throttle);
+    if (!g.said) { g.said = 1; fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",
+                                       BK_MAX_SPEED, (int)(BK_MAX_SPEED * BK_KMH_PER_UPS)); }
+    return 1;
+}
+
+/* FUN_8c030038 (only in mode 6 with DAT_8c14883c set): "GEAR" and the gear
+ * digit at x 545..550 / y 370, "KMH" and the speed digits below, all in
+ * Counter30 / Font_EstileSmall / Font_EstileOut.  The dial (SpeedMeter,
+ * Kph OSD sprites) is not drawn here. */
+static void hud_text(const char *font, float x, float y, int align, const char *s)
+{
+    int vw = 640, vh = 480; float px, py, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float w = align != PM_ALIGN_L ? ui_text_measure(font, s) : 0.0f;
+    pause_menu_place_text(vw, vh, x, y, align, w, &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, 0xffffffffu, s);
+}
+
+static void hud_overlay(void)
+{
+    if (!g.hud || !bike_active() || kmyOverlaySuppressed()) return;
+    char t[16];
+    hud_text("font_estilesmall", 550.0f, 350.0f, PM_ALIGN_L, "GEAR");
+    snprintf(t, sizeof t, "%d", bike_gear());
+    hud_text("Counter30", 545.0f, 370.0f, PM_ALIGN_L, t);
+    hud_text("font_estilesmall", 550.0f, 410.0f, PM_ALIGN_L, "KMH");
+    snprintf(t, sizeof t, "%d", bike_kmh());
+    hud_text("Counter30", 545.0f, 430.0f, PM_ALIGN_L, t);
+}

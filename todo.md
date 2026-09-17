@@ -53140,3 +53140,61 @@ Drei Befunde beim Nachprüfen von (696) mit Wurzelbewegung:
    (79/30 = 2), der gehaltene letzte Frame jedes Einmal-Clips war damit
    Bild 60 — auch die Sterbe-Clips (642) hielten die falsche Pose.
    Korrigiert auf `(float)frame_a / (float)fps`.
+
+## (699) Das Motorrad als ERSATZ (bike.c): Modus 6 fährt, mit Fahrer, Posen, Tacho — und API[50]-Typen wurden nie gespawnt
+
+Was die DC hat: den Fahrzeugsatz 0x8c2e156c (+4 Objekt 0x8c2e1570, +0x18
+Tempo 0x8c2e1584, +0x1c km/h 0x8c2e1588 — der Tacho druckt den Wert als
+Ganzzahl, `FUN_8c030038` —, +0x34 Gang 0x8c2e15a0, Kurs 0x8c2e1680),
+von API[215] (`FUN_8c024d00` → `FUN_8c0f9654`: zehn benannte Knochen,
+acht Untergrund-Partikelquellen, der Abstimmungsblock) gefüllt und jedes
+Bild aus der Hauptschleife geschritten (0x8c04d860: `FUN_8c0406c8` der
+Teilschritt-Beweger mit Kollision, `FUN_8c040820` der Physikschritt) —
+etwa 8000 Zeilen zwischen 0x8c038000 und 0x8c045000, die dieser Port
+NICHT gelesen hat (`FUN_8c03ae0a`, 5687 Zeilen, ist wohl der Verkehr).
+
+Was der Port stattdessen tut, und das steht so im Modul: ein
+Arcade-Modell. Gas beschleunigt entlang des Kurses (1600 E/s²), Bremse
+verzögert (3600), der Stick lenkt mit einer Gierrate, die Tempo braucht
+(1,7 rad/s ab 1200 E/s), Rollwiderstand 350 E/s², Höchsttempo 4200 E/s;
+1 Einheit = 1 cm (Jack ≈ 200, RUN 538 E/s = 19 km/h), also km/h =
+E/s·0,036 → 151 km/h; die 95 000 Einheiten des C-1-Kurses in 32 s
+verlangen ~110 km/h im Schnitt. Eine Wand (object.c setzt die Position
+zurück) nimmt das Tempo: die erwartete Stelle gegen die tatsächliche.
+Das Motorrad-Objekt (BikeJack, Typ 4) wird unter den Fahrer gesetzt, die
+Neigung ist der geglättete Lenkeinschlag; der Fahrer trägt die Posen des
+Bike-Satzes von API[242] (Straight/Forward/…TurnLeft/Right,
+BothFeetOnGround, dazu Jump — 20 einbildrige .AIA neben JackOnBike in
+RACE.AHF, mit einem Hüftpräambel-y von 85–96). Tacho (API[213],
+DAT_8c14883c): GEAR/KMH-Beschriftung und Ziffern in Counter30 bei
+x 545–550, y 370/430 nach `FUN_8c030038`; das Zifferblatt (SpeedMeter/Kph
+OSD) fehlt. Verfolgerkamera (game_main WIP): auf dem Motorrad 35 % statt
+5 % Nachlauf und 450 statt 200 Ausleger — sonst hing der Fahrer 1400
+Einheiten vor dem Ziel der Kamera (keine DC-Werte).
+
+Dabei gefunden, zweifach:
+1. API[50](dir, name, id) registriert einen Typ unter EXPLIZITER Nummer
+   — LICENCE_C01: JackOnBike als 3, BikeJack als 4 — und das Skript
+   spawnt per API[14] mit dieser Nummer; der Port nahm die Nummer als
+   Griff (Index+1), fand Typ 3 nicht (die Tabelle hatte zwei Einträge)
+   und legte einen modelllosen Platzhalter an. Seit (17) also nie ein
+   JackOnBike/BikeJack. Jetzt: Slot-Treffer vor Griff. Folge in JEDEM
+   Level: „Jack\Jack" (JACK.AOB, nur Brille/Waffe/Uhr, 22 KB) spawnt jetzt
+   MIT Modell, und der Besitz (API[241]) tauschte den Helden nur gegen
+   ein modellLOSES Ziel — der Held wäre die Zubehörgruppe geworden. Der
+   Tausch gilt nun auch für die Zubehörgruppe (nicht für JackOnBike).
+2. `asb_named_res_ahf` kannte nur Modelle des OFFENEN Archivs; wer in
+   RACE.AHF liegt, bekam den leeren Pfad. Der Archivpfad folgt aus dem
+   Dateipfad hinter `assets/<ARCHIV>/`, das Archiv wechselt
+   `asb_named_res_swap_in` für den Ladevorgang ein.
+3. Ohne Clip berechnet der Port die Knochenmatrizen nie — JackOnBike
+   stand mit den Beinen in der Luft, bis die Posen geladen waren.
+
+Gemessen (`HH_BIKE_TEST=3`: vom Startbanner mit dessen Richtung 3π/2 =
++x, Vollgas): 0 → 151 km/h in ~3 s, Checkpoint 0 bei 12,0 s (Ereignis
+5), Straße folgt dem GBSP-Boden (y −3 → −200), Halt an einer Wand bei
+x 13214. `docs/bike_699.png`: Jack auf dem Motorrad bei 93 km/h, Gang 3.
+Der Startbanner-Kurs zeigt auf Checkpoint 0 — ein Hinweis, dass die DC
+den Fahrer doch am Banner startet; die Stelle, die das tut, ist nicht
+gefunden (Race_Setup platziert nichts). Offen: die echte Physik, das
+Zifferblatt, Starttor-UI (API[511]), Untergrundpartikel, Sturz.

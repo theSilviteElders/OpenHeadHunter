@@ -53322,3 +53322,10 @@ dem Kopf als Boden gegolten (asb_api.c, WIP). Die VR-Range-Biker
 (LICENCE_x03) fahren zum Helden, prallen an die Absperrung seiner Kanzel
 (Polygon 77) und geben auf — auf der DC drehen sie vermutlich ihre Runde
 auf `Path_Alert`; das ist der Port-Ersatz der Gegner-KI, kein Bodenfehler.
+
+Nachtrag (702): S14_FA, Zone 200 (Ereignis 9) ist eine Bremsschwelle:
+`API[211](max(API[212]() − 30, 10))` — sie nimmt dem Fahrzeug 30 Einheiten
+je Logiktick (900 E/s) und lässt ihm mindestens 10. Das bestätigt die
+Einheit (Einheiten je Tick) und die Größenordnung: die 100 des Starttors
+sind 3000 E/s, die 4200 E/s Höchsttempo des Ersatzes (140 je Tick) liegen
+in derselben Skala.

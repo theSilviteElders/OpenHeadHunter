@@ -410,6 +410,15 @@ void pos_audio_emitter_set_position(int handle, float x, float y, float z)
     alSource3f(ps->src, AL_POSITION, x, y, z);
 }
 
+void pos_audio_emitter_set_pitch(int handle, float pitch)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
+    if (!s_sources[handle].in_use) return;
+    if (pitch < 0.25f) pitch = 0.25f;
+    if (pitch > 4.0f)  pitch = 4.0f;
+    alSourcef(s_sources[handle].src, AL_PITCH, pitch);
+}
+
 void pos_audio_emitter_attach(int handle, int obj_handle)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;

@@ -3,6 +3,8 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 void root_motion_reset(RootMotionState *st)
 {
@@ -47,9 +49,9 @@ static void apply(GameObject *o, const float local[3])
     o->pos[2] += -local[0] * s + local[2] * c;
 }
 
-int root_motion_tick(GameObject *o, RootMotionState *st) { return root_motion_step(o, st, 0); }
+int root_motion_tick(GameObject *o, RootMotionState *st) { return root_motion_step(o, st, 0, RM_X | RM_Y | RM_Z); }
 
-int root_motion_step(GameObject *o, RootMotionState *st, int reverse)
+int root_motion_step(GameObject *o, RootMotionState *st, int reverse, int axes)
 {
     const AoaClip *c = clip_of(o);
     if (!c) { st->clip = o->anim ? o->anim_clip : -1; st->frame = -1; return 0; }
@@ -74,8 +76,23 @@ int root_motion_step(GameObject *o, RootMotionState *st, int reverse)
         for (int f = st->frame + 1; f < c->frame_count; f++) { float d[3]; frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
         for (int f = 0; f <= frame; f++) { float d[3]; frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
     }
+    int was_clip = st->clip;
     st->clip = o->anim_clip;
     st->frame = frame;
-    if (applied) apply(o, sum);
+    if (applied) {
+        static int trace = -1;
+        if (trace < 0) { const char *e = getenv("HH_ROOT_TRACE"); trace = (e && e[0] == '1'); }
+        if (trace) fprintf(stderr, "[root] t=%.3f '%s' clip %d frames..%d: local (%.2f, %.2f, %.2f) yaw %.2f at (%.0f, %.0f, %.0f)\n",
+                           o->anim_time, c->name, o->anim_clip, frame, sum[0], sum[1], sum[2], o->rot[1], o->pos[0], o->pos[1], o->pos[2]);
+        if (trace && was_clip != o->anim_clip) {
+            fprintf(stderr, "[root]   %s: %d frames, %d slots, z:", c->name, c->frame_count, c->pos_slot_count);
+            for (int f = 0; f < c->frame_count && f < 20; f++) fprintf(stderr, " %.2f", c->pos_tracks[2 * c->frame_count + f]);
+            fprintf(stderr, "\n");
+        }
+        if (!(axes & RM_X)) sum[0] = 0.0f;
+        if (!(axes & RM_Y)) sum[1] = 0.0f;
+        if (!(axes & RM_Z)) sum[2] = 0.0f;
+        apply(o, sum);
+    }
     return applied;
 }

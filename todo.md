@@ -53208,3 +53208,31 @@ sie hinstellte). `asb_collision_room_tier(on)` (asb_vm.h/object.c, WIP):
 die zweite Stufe gilt nur für den Helden und die Gegner. Der Motorrad-
 Ersatz läuft damit auch im Stadt-Hub S14_FA (Skript-Archiv 52 der
 FACTORYAREA): JackOnBike besessen, BikeJack als Fahrzeug, Fahrt.
+
+## (700) Das Starttor fährt: race_gate_step() hat einen Treiber (bike.c), Zonen 150–158 sind die Tore der FactoryArea
+
+(540) baute den Takt des Starttors (`race_gate_step`, die Phasen aus
+`FUN_8c0c9930`), aber niemand rief ihn: die vier APIs setzten Zustand, und
+das Bild danach passierte nichts. Jetzt treibt `gate_drive()` in bike.c
+den Takt je Bild, solange das Tor aktiv ist: OPEN blendet das Torobjekt
+aus (`FUN_8c0204e8(tor, 0)`), FLY richtet den Fahrer auf 0x8c270d58 und
+fährt mit 100/Tick = 3000 E/s („Fahrzeugziel, Ort mitführen"), FADE
+`FUN_8c070114(0, 1, 10)`, SCENE der Szenenwechsel; gesperrt: DENY blendet
+aus, RESPAWN setzt den Fahrer auf den Absagepunkt mit dem Winkel aus
+API[517] und blendet ein. Ausgelöst wird das Tor vom Levelskript über
+Ereignis 9 (Ambiente-Zone der TRIGGERS-`.ACT`): S14_FA.ASB fragt im
+Ereignis-9-Zweig auf Zone 151 (und die Nachbarn), die
+`FACTORYAREA/TRIGGERS/FACTORYAREA.ACT` als Kästen 540×500 bei
+(16454..16993, 173..677, −53447..−52962) und daneben (150–158) führt —
+die Torbuchten neben dem „Race"-Schild. Gemessen (`HH_BIKE_TEST=
+"5:16700:-51500:0:420"`, Fahrt nach −z in die Bucht): „Tor: Rennen 1,
+Stufe 0 → gesperrt" → Blende, zurück auf (17965, 357, −49114) mit 169°;
+mit `HH_BIKE_TIER=3` (Flagge 12): „FREI" → Tor aus, Anfahrt auf
+(18996, 625, −60876), Blende. Offen, und es ist eine echte Lücke: der
+Szenenname von API[516] kommt aus der Instanzvariable A192, die KEINE
+Instruktion des Skripts schreibt (data1 dort 0) — er kommt leer an, das
+Tor endet ohne Wechsel. Wer A192 füllt (ein anderes Skript? die Engine?),
+ist nicht gefunden. Nebenbefund: die GBSP-Bodenprobe setzte das Motorrad
+am Tor auf −210 (eine untere Ebene), die Straße liegt bei 420–620; die
+Probe nimmt das höchste Dreieck unter y_from+50 — mit y_from = 400 aus
+der Rennentabelle ist das unter einer Hochstraße das falsche.

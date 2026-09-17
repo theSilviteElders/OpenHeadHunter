@@ -2364,6 +2364,63 @@ void asw_ground_tris_reset(void)
     g_ground_count = 0;
 }
 
+/* (695) The first consumer of the ground list -- FUN_8c077d9c's port.
+ * A ground triangle names its OBJS object through the registry and three
+ * of that object's POIN vertices; the vertices are brought into the world
+ * the way the object is drawn (its world matrix, else its position) and
+ * the point is tested against the triangle's XZ footprint.  Of the
+ * triangles under (x, z) the highest one at or below y_from + 50 wins;
+ * with none there, the lowest one above it. */
+static int ground_tri_world(const GbspGroundTri *t, float w[3][3])
+{
+    const AswRegEntry *e = asw_registry_entry(t->obj_index);
+    if (!e || e->obj_index < 0) return 0;
+    const GameObject *o = objman_get(objman_get_global(), e->obj_index);
+    if (!o || !o->aob_model) return 0;
+    const AOBModel *m = o->aob_model;
+    for (int k = 0; k < 3; k++) {
+        if (t->v[k] >= m->vertex_count) return 0;
+        const AOBVertex *v = &m->vertices[t->v[k]];
+        if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+            const float *M = o->world_matrix;
+            w[k][0] = v->x * M[0] + v->y * M[4] + v->z * M[8]  + M[3];
+            w[k][1] = v->x * M[1] + v->y * M[5] + v->z * M[9]  + M[7];
+            w[k][2] = v->x * M[2] + v->y * M[6] + v->z * M[10] + M[11];
+        } else {
+            w[k][0] = v->x + o->pos[0];
+            w[k][1] = v->y + o->pos[1];
+            w[k][2] = v->z + o->pos[2];
+        }
+    }
+    return 1;
+}
+
+int asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surface)
+{
+    float best_below = -1e30f, best_above = 1e30f;
+    int   surf_below = -1, surf_above = -1;
+    for (int i = 0; i < g_ground_count; i++) {
+        const GbspGroundTri *t = &g_ground_tris[i];
+        float w[3][3];
+        if (!ground_tri_world(t, w)) continue;
+        /* barycentric test in XZ */
+        float x1 = w[0][0], z1 = w[0][2], x2 = w[1][0], z2 = w[1][2], x3 = w[2][0], z3 = w[2][2];
+        float det = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3);
+        if (fabsf(det) < 1e-6f) continue;
+        float l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / det;
+        float l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / det;
+        float l3 = 1.0f - l1 - l2;
+        const float eps = -1e-4f;
+        if (l1 < eps || l2 < eps || l3 < eps) continue;
+        float y = l1 * w[0][1] + l2 * w[1][1] + l3 * w[2][1];
+        if (y <= y_from + 50.0f) { if (y > best_below) { best_below = y; surf_below = t->surface; } }
+        else                     { if (y < best_above) { best_above = y; surf_above = t->surface; } }
+    }
+    if (surf_below >= 0) { if (out_y) *out_y = best_below; if (out_surface) *out_surface = surf_below; return 1; }
+    if (surf_above >= 0) { if (out_y) *out_y = best_above; if (out_surface) *out_surface = surf_above; return 1; }
+    return 0;
+}
+
 /* (403) Die Laufprobe aus (393)/(395), jetzt fuer JEDE `.ASW`.
  *
  * Sie stand bis hierher im `GBSP`-Fall -- und damit lief sie nur fuer

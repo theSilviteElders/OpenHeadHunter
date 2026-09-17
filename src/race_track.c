@@ -1,0 +1,234 @@
+/* race_track.c -- checkpoints, start and finish of the bike licences (694).
+ * The ROM sources are listed in race_track.h. */
+#include "race_track.h"
+#include "object.h"
+#include "asb_level.h"
+#include "asb_vm.h"
+#include "ahf_manager.h"
+#include "act_loader.h"
+#include "asw_loader.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* FUN_8c0afc80, the five definitions.  x/z are the 16-bit immediates
+ * (sign-extended by mov.w), y is always 400 (FUN_8c0afc4c's constant). */
+#define P(x, z) { (float)(x), 400.0f, (float)(z) }
+static const RaceTrackDef k_defs[RACE_TRACK_RACES] = {
+    { 4, { P(-18320, -36150), P(-3200, -35500), P(900, -26000), P(-12730, -14630) },
+      P(-35660, -36000), P(-25730, -8960), 4.7123890f, 4.7123890f },
+    { 8, { P(6915, -64430), P(13125, -55000), P(24250, -52390), P(27480, -23465),
+           P(5400, -10780), P(-10700, 24316), P(-44150, 3165), P(-49000, -34915) },
+      P(10240, -96970), P(20900, -34950), 3.1415927f, 4.7123890f },
+    { 7, { P(9750, 10750), P(3900, 1140), P(-7670, -7530), P(-20450, -1430),
+           P(-26120, 6700), P(-41820, 18300), P(-11270, 24220) },
+      P(22000, 12120), P(21760, 15040), 1.5707964f, 3.1415927f },
+    { 8, { P(-29425, -36115), P(-18440, -36030), P(-18950, -21245), P(-29595, 21415),
+           P(-29680, -9160), P(-20000, -8400), P(-20980, 8580), P(-29760, 5200) },
+      P(1660, -7000), P(-53760, -13900), 1.5707964f, 3.1415927f },
+    { 6, { P(-49700, -34000), P(-52140, 1590), P(-1445, 9245), P(7440, -18630),
+           P(28270, -49720), P(10500, -94300) },
+      P(32250, -34865), P(-25335, -79900), 1.5707964f, 3.1415927f },
+};
+#undef P
+
+#define CP_BOX      250.0f     /* 0x8c0af6c0 */
+#define FINISH_BOX  500.0f     /* 0x8c0af60c */
+#define MARKER_LIFT  50.0f     /* DAT_8c0b0910 */
+#define FINISH_IDX   0xf
+
+static struct {
+    int race;                            /* DAT_8c151b44 */
+    GameObject *marker[RACE_TRACK_MAX_CP];   /* 0x8c25b0dc[16] */
+    GameObject *start, *finish;          /* DAT_8c25b11c / DAT_8c25b120 */
+    int hit_ms[RACE_TRACK_MAX_CP];       /* slot +0x2c.. : 0 = unhit */
+    int finish_ms;                       /* slot +0x2c + 0xf*4 */
+    int hits;                            /* slot +0x1e */
+    int missed_said;
+} g = { -1, {0}, NULL, NULL, {0}, 0, 0, 0 };
+
+__attribute__((weak)) const char *asb_named_res_model_path(int handle) { (void)handle; return NULL; }
+__attribute__((weak)) int asb_named_res_swap_in(int handle) { (void)handle; return 0; }
+
+const RaceTrackDef *race_track_def(int race)
+{
+    return (race >= 0 && race < RACE_TRACK_RACES) ? &k_defs[race] : NULL;
+}
+
+int race_track_race(void)     { return g.race; }
+int race_track_hits(void)     { return g.hits; }
+int race_track_finished(void) { return g.finish_ms != 0; }
+
+static void set_visible(GameObject *o, int on)
+{
+    if (!o) return;
+    if (on) o->flags |= OBJ_FLAG_VISIBLE; else o->flags &= ~OBJ_FLAG_VISIBLE;
+}
+
+/* FUN_8c09934a(type) for a marker: the model from the type's archive. */
+static GameObject *spawn_type(int type, const char *what)
+{
+    const char *path = asb_named_res_model_path(type);
+    if (!path) { fprintf(stderr, "[race] %s: type %d has no model\n", what, type); return NULL; }
+    int swapped = asb_named_res_swap_in(type);
+    GameObject *o = objman_create_from_aob(objman_get_global(), path, 0.0f, 0.0f, 0.0f, 1.0f);
+    if (swapped) game_ahf_swap_restore();
+    if (!o) { fprintf(stderr, "[race] %s: '%s' did not load\n", what, path); return NULL; }
+    o->anim_playing = 0;
+    o->flags |= OBJ_FLAG_STATIC;       /* scenery: no ground snap, no "watching you" turn */
+    set_visible(o, 0);
+    return o;
+}
+
+void race_track_spawn_markers(int cp_type, int start_type, int finish_type)
+{
+    for (int i = 0; i < RACE_TRACK_MAX_CP; i++)
+        if (!g.marker[i]) g.marker[i] = spawn_type(cp_type, "checkpoint");
+    if (!g.start)  g.start  = spawn_type(start_type,  "start banner");
+    if (!g.finish) g.finish = spawn_type(finish_type, "finish banner");
+    int n = 0;
+    for (int i = 0; i < RACE_TRACK_MAX_CP; i++) n += g.marker[i] != NULL;
+    fprintf(stderr, "[race] markers: %d checkpoint objects, start %s, finish %s (hidden)\n",
+            n, g.start ? "yes" : "no", g.finish ? "yes" : "no");
+}
+
+/* FUN_8c077d9c: the ground under a point, from the level's GBSP ground
+ * list (asw_ground_probe, (695)); then the .ACT surface straight below,
+ * then the nearest walkable .ACT polygon.  The point's own y when there
+ * is none of these.  The race world needs the first: its .ACT covers the
+ * spawn area only, the road is GBSP ground. */
+static float ground_under(const float p[3])
+{
+    float y = p[1];
+    if (asw_ground_probe(p[0], p[1], p[2], &y, NULL)) return y;
+    float a[3] = { p[0], p[1], p[2] }, b[3] = { p[0], p[1] - 6000.0f, p[2] };
+    ActHit hit;
+    if (asb_collision_query_segment(a, b, &hit)) return hit.point[1];
+    asb_ground_height(p[0], p[2], &y);
+    return y;
+}
+
+static void place(GameObject *o, const float p[3], float heading)
+{
+    float y = ground_under(p);
+    int ground = (y != p[1]);
+    if (ground) y += MARKER_LIFT;                              /* FUN_8c077d9c + 50 */
+    if (getenv("HH_RACE_TEST"))
+        fprintf(stderr, "[race]   marker at (%.0f, %.0f, %.0f)%s\n", p[0], y, p[2], ground ? "" : " (no ground)");
+    if (!o) return;
+    obj_set_pos(o, p[0], y, p[2]);
+    obj_set_rot(o, 0.0f, heading, 0.0f);
+    set_visible(o, 1);
+}
+
+int race_track_setup(int race)
+{
+    const RaceTrackDef *d = race_track_def(race);
+    if (!d) { fprintf(stderr, "[race] Race Setup... called with unknown %d\n", race); return 0; }
+    g.race = race;
+    race_track_clear_hits();
+    for (int i = 0; i < RACE_TRACK_MAX_CP; i++) set_visible(g.marker[i], 0);
+    for (int i = 0; i < d->count; i++) place(g.marker[i], d->cp[i], 0.0f);
+    place(g.start,  d->start,  d->start_heading);
+    place(g.finish, d->finish, d->finish_heading);
+    fprintf(stderr, "[race] setup race %d: %d checkpoints, start (%.0f, %.0f) finish (%.0f, %.0f)\n",
+            race, d->count, d->start[0], d->start[2], d->finish[0], d->finish[2]);
+    return 1;
+}
+
+void race_track_clear_hits(void)
+{
+    memset(g.hit_ms, 0, sizeof g.hit_ms);
+    g.finish_ms = 0; g.hits = 0; g.missed_said = 0;
+}
+
+void race_track_reset(void)
+{
+    /* The objects belong to the level and go with it (objman_clear). */
+    memset(&g, 0, sizeof g);
+    g.race = -1;
+}
+
+/* FUN_8c0af4c0: 0xf inside the finish box, else the nearest unhit
+ * checkpoint if inside its box, else -1. */
+static int crossing(const RaceTrackDef *d, const float pos[3])
+{
+    if (fabsf(pos[0] - d->finish[0]) < FINISH_BOX && fabsf(pos[2] - d->finish[2]) < FINISH_BOX)
+        return FINISH_IDX;
+    int best = -1; float best_d2 = 1e12f;
+    for (int i = 0; i < d->count; i++) {
+        if (g.hit_ms[i]) continue;
+        float dx = pos[0] - d->cp[i][0], dy = pos[1] - d->cp[i][1], dz = pos[2] - d->cp[i][2];
+        float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best_d2) { best_d2 = d2; best = i; }
+    }
+    if (best < 0) return -1;
+    if (fabsf(pos[0] - d->cp[best][0]) < CP_BOX && fabsf(pos[2] - d->cp[best][2]) < CP_BOX)
+        return best;
+    return -1;
+}
+
+/* HH_RACE_TEST=1: the racer set into each checkpoint box in turn, then
+ * the finish -- one every 45 ticks.  =2: once, 400 units short of the
+
+ * first checkpoint, 1200 units short of it, facing it (a look at the marker). */
+static void test_drive(GameObject *racer, const RaceTrackDef *d)
+{
+    static int test = -1, ticks = 0;
+    if (test < 0) { const char *e = getenv("HH_RACE_TEST"); test = e ? atoi(e) : 0; }
+    if (!test || !racer) return;
+    if (++ticks % 45) return;
+    if (test == 2 && ticks > 45) return;
+    int next = -1;
+    for (int i = 0; i < d->count; i++) if (!g.hit_ms[i]) { next = i; break; }
+    const float *p = next >= 0 ? d->cp[next] : d->finish;
+    if (next < 0 && g.finish_ms) return;
+    float px = p[0] - (test == 2 ? 1200.0f : 0.0f), pz = p[2];
+    float q[3] = { px, 400.0f, pz };
+    float y = ground_under(q);
+    obj_set_pos(racer, px, y + 5.0f, pz);
+    if (test == 2) racer->rot[1] = obj_yaw_for_direction(1.0f, 0.0f);
+    racer->phys_last_safe_valid = 0;
+    fprintf(stderr, "[race] test: racer to %s (%.0f, %.0f, %.0f)\n", next >= 0 ? "checkpoint" : "finish", p[0], y, p[2]);
+}
+
+void race_track_tick(int clock_ms)
+{
+    const RaceTrackDef *d = race_track_def(g.race);
+    if (!d || g.finish_ms) return;
+    int slot = asb_get_player_slot();
+    GameObject *racer = slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+    if (!racer) return;
+    test_drive(racer, d);
+
+    int idx = crossing(d, racer->pos);                       /* FUN_8c0af6dc */
+    if (idx < 0) return;
+    if (idx == FINISH_IDX) {
+        for (int i = 0; i < d->count; i++)
+            if (!g.hit_ms[i]) {
+                if (!g.missed_said) { g.missed_said = 1;
+                    fprintf(stderr, "[race] finish crossed with checkpoint %d unhit -> event 5 (-1)\n", i); }
+                asb_event_to_level_script(5, 0xffffffffu, 0);
+                return;
+            }
+        g.finish_ms = clock_ms ? clock_ms : 1;
+        g.hits++;
+        fprintf(stderr, "[race] FINISH at %d.%03d s -> event 5 (0xf)\n", clock_ms / 1000, clock_ms % 1000);
+        asb_event_to_level_script(5, FINISH_IDX, 0);
+        return;
+    }
+    if (g.hit_ms[idx]) return;
+    g.hit_ms[idx] = clock_ms ? clock_ms : 1;
+    g.hits++;
+    set_visible(g.marker[idx], 0);
+    int h = -1;
+    if (g.marker[idx]) {
+        ObjectManager *m = objman_get_global();
+        for (int i = 0; i < m->count; i++) if (m->slots[i] == g.marker[idx]) { h = i; break; }
+    }
+    fprintf(stderr, "[race] checkpoint %d at %d.%03d s (%d of %d) -> event 5\n",
+            idx, clock_ms / 1000, clock_ms % 1000, g.hits, d->count);
+    asb_event_to_level_script(5, (uint32_t)idx, (uint32_t)h);
+}

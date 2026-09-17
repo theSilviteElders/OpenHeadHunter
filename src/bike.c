@@ -8,6 +8,9 @@
 #include "race_track.h"
 #include "asw_loader.h"
 #include "ahf_manager.h"
+#include "race_gate.h"
+#include "screen_fade.h"
+#include "asb_level.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -41,6 +44,7 @@ static struct {
 } g = { -1, 0, 0.0f, 0.0f, 0, 0 };
 
 static void hud_overlay(void);
+static float g_expect[2]; static int g_expect_valid;   /* the wall test's memory */
 
 void bike_reset(void)
 {
@@ -136,11 +140,78 @@ static void rider_pose(GameObject *rider, float throttle)
     obj_blend_to_clip(rider, idx);
 }
 
+/* (700) The start gate's tick, FUN_8c0c9930 (race_gate.h) driven: the
+ * DC steers the vehicle to the gate target itself ("Fahrzeugziel =
+ * 0x8c270d58, Ort mitfuehren") and fades before the scene change; locked,
+ * it fades out, puts the vehicle back to the block point with the given
+ * heading and fades in.  Returns 1 while the gate owns the ride. */
+static int gate_drive(GameObject *player, float dt)
+{
+    const RaceGate *rg = race_gate_state();
+    if (!rg || !rg->active) return 0;
+    g_expect_valid = 0;                                   /* the gate moves him: no wall verdict */
+    RaceGatePhase ph = race_gate_step();
+    switch (ph) {
+    case RACE_GATE_OPEN: {
+        GameObject *gate = bike_obj(rg->gate_obj);
+        if (gate) gate->flags &= ~OBJ_FLAG_VISIBLE;          /* FUN_8c0204e8(tor, 0) */
+        fprintf(stderr, "[bike] gate open: race %d, through to '%s'\n", rg->race_index, rg->next_scene);
+        break;
+    }
+    case RACE_GATE_FLY: {
+        /* toward the gate target at the launch speed (100/tick = 3000 u/s) */
+        float dx = rg->dest[0] - player->pos[0], dz = rg->dest[2] - player->pos[2];
+        if (dx * dx + dz * dz > 100.0f) player->rot[1] = obj_yaw_for_direction(dx, dz);
+        g.speed = 3000.0f;
+        break;
+    }
+    case RACE_GATE_FADE:
+        screen_fade_start(0, 10, 1);                          /* FUN_8c070114(0, 1, 10) */
+        break;
+    case RACE_GATE_SCENE:
+        /* S14_FA hands API[516] the scene name from an instance variable
+         * (A192) no instruction of the script ever writes -- it arrives
+         * empty here; where the DC fills it is not found.  An empty name
+         * ends the gate without a change. */
+        if (rg->next_scene[0]) {
+            fprintf(stderr, "[bike] gate: scene change to '%s'\n", rg->next_scene);
+            asb_request_level_change(rg->next_scene);
+        } else {
+            fprintf(stderr, "[bike] gate: no scene name from the script -- the ride goes on\n");
+            screen_fade_start(0, 10, 0);
+        }
+        race_gate_reset();
+        return 1;
+    case RACE_GATE_DENY:
+        screen_fade_start(0, 10, 1);
+        fprintf(stderr, "[bike] gate locked: race %d beyond the tier\n", rg->race_index);
+        break;
+    case RACE_GATE_RESPAWN:
+        player->rot[1] = rg->heading;
+        obj_set_pos(player, rg->dest[0], rg->dest[1], rg->dest[2]);
+        player->phys_last_safe_valid = 0;
+        g.speed = 0.0f;
+        screen_fade_start(0, 10, 0);
+        race_gate_reset();
+        return 1;
+    default: break;
+    }
+    /* the ride continues under the gate's hand: position along the facing */
+    float fx, fz;
+    obj_forward_from_yaw(player->rot[1], &fx, &fz);
+    player->pos[0] += fx * g.speed * dt;
+    player->pos[2] += fz * g.speed * dt;
+    GameObject *bike = bike_obj(g.vehicle);
+    if (bike) { obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]); bike->rot[1] = player->rot[1]; }
+    return 1;
+}
+
 int bike_tick(GameObject *player, float dt, float throttle, float brake, float steer)
 {
     if (!bike_active() || !player) return 0;
     GameObject *bike = bike_obj(g.vehicle);
     if (!bike) return 0;
+    if (gate_drive(player, dt)) return 1;
     /* HH_BIKE_TEST=1: full throttle from display frame 400, steering
      * left for a second at 700 (a headless ride). */
     {
@@ -156,6 +227,21 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
             /* =3: from the race's start banner, facing its heading (the DC's
              * start heading points at checkpoint 0: 3pi/2 -> +x for C-1) */
+            /* =5:x:z:yaw -- set down there at frame 300, full throttle from 400 */
+            if (test == 5 && frame == 300) {
+                float x = 0, z = 0, yaw = 0, y0 = -1e9f;
+                sscanf(getenv("HH_BIKE_TEST"), "5:%f:%f:%f:%f", &x, &z, &yaw, &y0);
+                float y = player->pos[1];
+                if (y0 > -1e8f) y = y0;
+                else if (!asw_ground_probe(x, 400.0f, z, &y, NULL)) asb_ground_height(x, z, &y);
+                obj_set_pos(player, x, y + 5.0f, z);
+                player->rot[1] = yaw; player->phys_last_safe_valid = 0;
+                fprintf(stderr, "[bike] test: set down at (%.0f, %.0f, %.0f) yaw %.2f\n", x, y, z, yaw);
+                if (getenv("HH_BIKE_TIER")) {             /* the story tier (flag 12) the gates compare against */
+                    asb_numbered_flag_write(12, atoi(getenv("HH_BIKE_TIER")));
+                    fprintf(stderr, "[bike] test: tier flag 12 = %d\n", asb_numbered_flag_query(12));
+                }
+            }
             if ((test == 3 || test == 4) && frame == 300) {
                 const RaceTrackDef *d = race_track_def(race_track_race());
                 if (d) {
@@ -198,21 +284,20 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     /* position along the facing -- and a wall (object.c reverts the
      * position after this tick) takes the speed: what was expected last
      * frame against where he actually is */
-    static float expect[2] = { 0, 0 }; static int expect_valid = 0;
-    if (expect_valid) {
-        float ex = player->pos[0] - expect[0], ez = player->pos[2] - expect[1];
+    if (g_expect_valid) {
+        float ex = player->pos[0] - g_expect[0], ez = player->pos[2] - g_expect[1];
         float want = fabsf(g.speed) * dt;
         if (want > 2.0f && sqrtf(ex * ex + ez * ez) > want * 0.5f) {
             g.speed *= 0.15f;
             if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] wall: speed cut to %.0f (expected (%.1f, %.1f), at (%.1f, %.1f), want %.2f)\n",
-                                                 g.speed, expect[0], expect[1], player->pos[0], player->pos[2], want);
+                                                 g.speed, g_expect[0], g_expect[1], player->pos[0], player->pos[2], want);
         }
     }
     float fx, fz;
     obj_forward_from_yaw(player->rot[1], &fx, &fz);
     player->pos[0] += fx * g.speed * dt;
     player->pos[2] += fz * g.speed * dt;
-    expect[0] = player->pos[0]; expect[1] = player->pos[2]; expect_valid = 1;
+    g_expect[0] = player->pos[0]; g_expect[1] = player->pos[2]; g_expect_valid = 1;
 
     /* the bike under the rider */
     obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);

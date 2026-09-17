@@ -36,6 +36,7 @@ int  bike_active(void);                     /* mode 6 with a vehicle */
 int  bike_tick(GameObject *player, float dt, float throttle, float brake, float steer);
 
 float bike_speed(void);                     /* units per second */
+void  bike_set_speed(float ups);            /* API[211], FUN_8c0c9930's reset */
 int   bike_kmh(void);
 int   bike_gear(void);
 

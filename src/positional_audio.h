@@ -87,6 +87,9 @@ void pos_audio_emitter_free(int handle);
 
 /* Move a running emitter. Also the primitive behind the attachment tick. */
 void pos_audio_emitter_set_position(int handle, float x, float y, float z);
+/* (701) Playback rate of an emitter (1.0 = as recorded) -- the engine
+ * loops of the bike are pitched between their RPM steps. */
+void pos_audio_emitter_set_pitch(int handle, float pitch);
 
 /* Bind a running emitter to an object slot (as understood by objman_get()).
  * Pass -1 to detach. An attached emitter's coordinates are overwritten from

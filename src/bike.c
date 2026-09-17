@@ -11,6 +11,7 @@
 #include "race_gate.h"
 #include "screen_fade.h"
 #include "asb_level.h"
+#include "positional_audio.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -46,8 +47,51 @@ static struct {
 static void hud_overlay(void);
 static float g_expect[2]; static int g_expect_valid;   /* the wall test's memory */
 
+/* (701) The engine: six loops, one per RPM step (Bike\BIKE_ENGINE_<rpm>_LOOP
+ * in the level archive), the nearest one playing, pitched to the RPM in
+ * between.  RPM here is the place inside the gear's speed band (a
+ * stand-in like the rest; the DC keeps its RPM in 0x8c2e16b8/0x8c2e15ac
+ * for the dial). */
+static const int k_rpm_steps[6] = { 1000, 2000, 4000, 6000, 8000, 10000 };
+static int   g_engine = -1, g_engine_step = -1;
+static float g_rpm;
+
+static void engine_stop(void)
+{
+    if (g_engine >= 0) pos_audio_emitter_free(g_engine);
+    g_engine = -1; g_engine_step = -1;
+}
+
+static void engine_tick(const GameObject *player, float throttle)
+{
+    float f = fabsf(g.speed) / BK_MAX_SPEED;
+    static const float lo[5] = { 0.0f, 0.25f, 0.45f, 0.65f, 0.85f }, hi[5] = { 0.25f, 0.45f, 0.65f, 0.85f, 1.0f };
+    int gi = bike_gear() - 1; if (gi < 0) gi = 0; if (gi > 4) gi = 4;
+    float frac = (f - lo[gi]) / (hi[gi] - lo[gi]); if (frac < 0.0f) frac = 0.0f; if (frac > 1.0f) frac = 1.0f;
+    float want = 1000.0f + 9000.0f * frac;
+    if (f < 0.01f && throttle <= 0.0f) want = 1000.0f;
+    g_rpm += (want - g_rpm) * 0.15f;
+    int step = 0;
+    for (int i = 1; i < 6; i++) if (fabsf(g_rpm - k_rpm_steps[i]) < fabsf(g_rpm - k_rpm_steps[step])) step = i;
+    if (step != g_engine_step) {
+        engine_stop();
+        char name[64];
+        snprintf(name, sizeof name, "Bike\\BIKE_ENGINE_%d_LOOP", k_rpm_steps[step]);
+        g_engine = pos_audio_emitter_start(name, player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 0.7f, 1, 1);
+        g_engine_step = step;
+        if (getenv("HH_BIKE_TEST"))
+            fprintf(stderr, "[bike] engine loop %d (rpm %.0f, %d km/h, gear %d) -> %s\n",
+                    k_rpm_steps[step], g_rpm, bike_kmh(), bike_gear(), g_engine >= 0 ? "playing" : "no sample");
+    }
+    if (g_engine >= 0) {
+        pos_audio_emitter_set_position(g_engine, player->pos[0], player->pos[1], player->pos[2]);
+        pos_audio_emitter_set_pitch(g_engine, g_rpm / (float)k_rpm_steps[step]);
+    }
+}
+
 void bike_reset(void)
 {
+    engine_stop();
     g.vehicle = -1; g.hud = 0; g.speed = 0.0f; g.steer_vis = 0.0f; g.said = 0;
 }
 
@@ -306,6 +350,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     player->rot[2] = bike->rot[2];
 
     rider_pose(player, throttle);
+    engine_tick(player, throttle);
     if (!g.said) { g.said = 1; fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",
                                        BK_MAX_SPEED, (int)(BK_MAX_SPEED * BK_KMH_PER_UPS)); }
     return 1;

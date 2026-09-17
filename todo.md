@@ -53242,3 +53242,23 @@ Nebenbefund: die GBSP-Bodenprobe setzte das Motorrad
 am Tor auf −210 (eine untere Ebene), die Straße liegt bei 420–620; die
 Probe nimmt das höchste Dreieck unter y_from+50 — mit y_from = 400 aus
 der Rennentabelle ist das unter einer Hochstraße das falsche.
+
+## (701) Der Motor: sechs Drehzahl-Schleifen (BIKE_ENGINE_1000…10000_LOOP), gepitcht dazwischen; die Bike-Schleifen sind keine Ambiente
+
+Die Levelarchive der Bike-Szenen (26, darunter LICENCE_*01, S14_FA,
+S21_BA …) führen `SAMPLES\BIKE\BIKE_ENGINE_{1000,2000,4000,6000,8000,
+10000}_LOOP.ADP`, dazu BIKE_SKID_LOOP, BIKE_SCRAPE_LOOP, BIKE_LAND,
+BIKE_CRASH_1. Die DC hält ihre Drehzahl in 0x8c2e16b8/0x8c2e15ac (der
+Tacho rechnet damit die Nadel, Maximum 13000); welche Funktion die
+Schleifen daraus mischt, ist nicht gelesen. Port (`engine_tick` in
+bike.c, Ersatz wie der Rest): Drehzahl = 1000 + 9000·(Lage im Gangband),
+geglättet; die nächstgelegene der sechs Schleifen läuft als Emitter am
+Fahrer und wird mit `pos_audio_emitter_set_pitch` (neu, AL_PITCH) auf die
+Drehzahl zwischen den Stufen gezogen; beim Gangwechsel fällt sie ab.
+Gemessen (`HH_BIKE_TEST=3`): 1000 → 2000 → 4000 → 6000 → 8000 im ersten
+Gang, bei 39 km/h Gang 2 mit 6000, dann wieder hinauf. Nebenbefund: die
+Ambiente-Heuristik von game_main.c (die ersten vier `*_LOOP.ADP` des
+Archivs als Dauerschleife — ein früher Port-Behelf, die DC nimmt ihre
+Ambiente aus den Skript-Emittern API[366]ff.) spielte in den Bike-Leveln
+VIER Motorschleifen gleichzeitig ab; die Bike-Schleifen sind jetzt
+ausgenommen (WIP), die Heuristik selbst bleibt.

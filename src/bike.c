@@ -177,7 +177,17 @@ static void rider_pose(GameObject *rider, float throttle)
     rider_clips(rider);
     const char *name;
     float s = g.steer_vis;
-    if (fabsf(g.speed) < 30.0f)      name = "BothFeetOnGround";
+    /* in the air (the ground snap's fall) the Jump pose; BIKE_LAND when
+     * a real fall ends */
+    static float peak_fall = 0.0f;
+    int airborne = rider->phys_vel_y > 60.0f;
+    if (airborne) { if (rider->phys_vel_y > peak_fall) peak_fall = rider->phys_vel_y; }
+    else if (peak_fall > 250.0f) {
+        pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
+        peak_fall = 0.0f;
+    } else peak_fall = 0.0f;
+    if (airborne)                    name = "Jump";
+    else if (fabsf(g.speed) < 30.0f) name = "BothFeetOnGround";
     else if (throttle > 0.1f)        name = s > 0.3f ? "ForwardTurnRight" : (s < -0.3f ? "ForwardTurnLeft" : "Forward");
     else                             name = s > 0.3f ? "StraightTurnRight" : (s < -0.3f ? "StraightTurnLeft" : "Straight");
     int idx = clip_index(rider, name);

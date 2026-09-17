@@ -39,8 +39,15 @@ void root_motion_reset(RootMotionState *st);
  * frame 0 again; a loop wraps.  Returns the number of frames applied. */
 int  root_motion_tick(GameObject *obj, RootMotionState *st);
 /* The same with the clip running backwards (reverse = 1): the deltas of
- * the frames passed are subtracted.  With reverse = 0 it is the tick. */
-int  root_motion_step(GameObject *obj, RootMotionState *st, int reverse);
+ * the frames passed are subtracted -- and with `axes` (RM_X | RM_Y | RM_Z)
+ * choosing what to apply.  The track is the ROOT BONE's displacement, hips
+ * included: CRATE_GRAB_PUSH lowers the hips 31 (its HGT_ goes 95 -> 64)
+ * and leans them 27 sideways; a push wants the forward component only, a
+ * climb forward and up.  root_motion_tick() applies all three. */
+#define RM_X 1
+#define RM_Y 2
+#define RM_Z 4
+int  root_motion_step(GameObject *obj, RootMotionState *st, int reverse, int axes);
 
 /* The clip's total travel (sum of every frame), local axes. */
 int  root_motion_clip_total(const AoaClip *c, float out[3]);

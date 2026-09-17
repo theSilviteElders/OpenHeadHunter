@@ -53109,3 +53109,34 @@ rote (getroffene) und zwei graue Icons unter „CHECKPOINTS", die
 verbleibenden Punkte als rote Radarpunkte, dazu das „CHECKPOINT" des
 Skripts. Offen: die Blipfarbe (+0x0c) tönt der Port-Radar nicht; das
 `arrow`-Modell (DAT_8c151b80) und der Spiegel-Zweig von FUN_8c0b09e0.
+
+## (698) Kisten sind Wände; die gehaltene Kiste nicht; Einmal-Clips hielten Bild 60 statt des letzten (int-Division)
+
+Drei Befunde beim Nachprüfen von (696) mit Wurzelbewegung:
+
+1. Der Held ging durch Kisten, die nicht in der `.ACT` stehen (S22_GS,
+   Gitter 9). Die DC trägt jede Kiste in den BSPT ein (cell+0x14,
+   `FUN_8c1156cc`), die zweite Stufe von `FUN_8c046e96` trifft sie. Port:
+   `asb_collision_query_segment` (WIP asb_api.c) prüft nicht-senkrechte
+   Segmente gegen die Vertexkästen aller Kisten aktiver Gitter
+   (Slab-Test, nächster Eintritt, Normale = Eintrittsachse, Material 6
+   Holz); die Kistenoberseite zählt nur noch als Boden, wenn sie höchstens
+   50 (eine Stufe) über den Füßen liegt — sonst hob die Bodenprobe den
+   Helden VOR dem Wandtest auf die Kiste, und er lief darüber. Gemessen
+   (`HH_CRATE_TEST="9:0:-z:walk"`, der Held läuft mit 500 E/s in die
+   Kiste): „blocked, reverting to (26007, 14522)" — 3 vor der Kistenwand
+   bei 14519. Die Kiste in der Hand (+0x35c, `crate_push_held()`) ist
+   davon ausgenommen, sonst stieß der Schiebende an sein eigenes Stück.
+2. `POS2` ist die Verschiebung der WURZEL, Hüfte eingeschlossen:
+   CRATE_GRAB_PUSH senkt sie 31 (HGT_ 95 → 64) und lehnt sie 27 seitwärts
+   — als Objektbewegung angewandt lief der Held schräg in die Kiste.
+   `root_motion_step(…, axes)`: Schieben/Ziehen nehmen nur Z, das Klettern
+   Y und Z. Gemessen: je Schub genau 109 Einheiten, am Ende wieder 117
+   hinter der Kistenmitte (der Rückwärtslauf gibt die 23 des
+   Griff-Schubs zurück).
+3. Nach dem Schub sprang der Held 90 Einheiten VOR: beim Neustart des
+   Clips stand `anim_time` auf 2,000 s = Bild 60 statt 79. `object.c`
+   (WIP, nicht committet): `frame_a / clip->fps` war eine INT-Division
+   (79/30 = 2), der gehaltene letzte Frame jedes Einmal-Clips war damit
+   Bild 60 — auch die Sterbe-Clips (642) hielten die falsche Pose.
+   Korrigiert auf `(float)frame_a / (float)fps`.

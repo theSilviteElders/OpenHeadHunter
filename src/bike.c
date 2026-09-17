@@ -115,6 +115,7 @@ int bike_active(void)
 }
 
 float bike_speed(void) { return g.speed; }
+void  bike_set_speed(float ups) { g.speed = ups > BK_MAX_SPEED ? BK_MAX_SPEED : (ups < BK_REVERSE ? BK_REVERSE : ups); }
 int   bike_kmh(void)   { int k = (int)(fabsf(g.speed) * BK_KMH_PER_UPS); return k; }
 int   bike_gear(void)
 {

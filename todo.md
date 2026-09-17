@@ -53270,3 +53270,19 @@ Probe zieht sie auf den Boden (527,4). Beide Läufe folgen der Pfadhöhe
 jetzt nur noch, wo die Segmentabfrage KEINEN Boden findet; dazu lässt
 die Bodenprobe auf der groben Stufe (poly −1) Abweichungen unter 5
 stehen (asb_api.c/object.c, WIP). Danach 11 Korrekturen statt 985.
+
+## (702) API[211]/[212] = Fahrzeugtempo setzen/lesen (0x8c2e1584 ist +0x18 des Fahrzeugsatzes)
+
+Die alten Etiketten „set/get_scene_scalar_8c2e1584" hatten ihre Leser
+richtig gezählt und falsch gedeutet: `FUN_8c0c9930` und `FUN_8c0b0d28`
+setzen den Wert auf 0, wenn sie die Kamera neu richten — sie HALTEN DAS
+MOTORRAD AN; API[519] schreibt 100 hinein (Starttor: „Tempo 100");
+`FUN_8c041a5c` und `FUN_8c0ca0d4` klemmen ihn gegen ein Limit (die
+Höchstgeschwindigkeit). Und S14_FA fragt im Zonenzweig 106 (die Garage)
+`API[212] < 0,1`, bevor es den Absteig-Hinweis (API[346], Anzeiger 105)
+zeigt: „das Motorrad steht". Der Satz 0x8c2e156c ist der Fahrzeugsatz
+(699), +0x18 sein Tempo in Einheiten je Logiktick. Port: API[211] setzt
+`bike_set_speed(v·30)`, API[212] liefert `bike_speed()/30` auf dem
+Motorrad, sonst den gespeicherten Wert wie bisher. Die Ausfahrt der
+Garage ist damit erreichbar, sobald das Skillpoint-Ziel (API[109])
+erfüllt ist — ohne Punkte bleibt sie wie auf der DC zu.

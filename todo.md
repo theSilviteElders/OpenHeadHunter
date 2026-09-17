@@ -53301,3 +53301,15 @@ Ziel neu, alle zwei Bilder. Ein aufgegebener Lauf vergisst die Stelle
 jetzt und lässt das Ziel stehen (Alerted/Investigate, asb_api.c WIP); dazu
 hält ein aufgegebener Subgoal-Lauf seine Warteschlange eine Sekunde. Nach
 beidem: 2 Alarmereignisse statt 3724.
+
+## (703) Laufen und Gehen mit den Tempi der Clips: RUN 538 E/s, WALK 120 E/s (Stick unter 0,5 oder Umschalttaste)
+
+`locomotion_clip_speed()` trug „Speeds aren't ground-truthed (no real
+distance source exists)" — seit (696) gibt es sie: die POS2-Spur von RUN
+summiert 358,5 Einheiten über 20 Bilder (538 E/s), WALK 159,9 über 40
+(120 E/s). Der WASD-Lauf (bisher 500) läuft nun 538; ein leicht
+ausgelenkter Stick (Betrag < 0,5) oder die Umschalttaste gehen mit 120
+und dem WALK-Clip (der Wechsel RUN↔WALK folgt dem Zustand, nicht nur
+„bewegt/steht"). Schwellen sind Annahmen — `FUN_8c0fb6f0`s Stick-Kurve
+ist nicht gelesen. game_main.c (WIP), Nachweis: Fußschritte laufen
+weiter (`HH_WALK_TEST=1`).

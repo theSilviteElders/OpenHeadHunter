@@ -53313,3 +53313,12 @@ und dem WALK-Clip (der Wechsel RUN↔WALK folgt dem Zustand, nicht nur
 „bewegt/steht"). Schwellen sind Annahmen — `FUN_8c0fb6f0`s Stick-Kurve
 ist nicht gelesen. game_main.c (WIP), Nachweis: Fußschritte laufen
 weiter (`HH_WALK_TEST=1`).
+
+Nachtrag (703): die GBSP-Bodenprobe im Segment-Fallback fragt jetzt von
+den FÜSSEN aus (Mittelpunkt der Probe), nicht vom oberen Segmentende —
+„das höchste Dreieck bis eine Stufe über den Füßen, sonst das niedrigste
+darüber"; vom oberen Ende aus hätte jedes Dach bis 550 Einheiten über
+dem Kopf als Boden gegolten (asb_api.c, WIP). Die VR-Range-Biker
+(LICENCE_x03) fahren zum Helden, prallen an die Absperrung seiner Kanzel
+(Polygon 77) und geben auf — auf der DC drehen sie vermutlich ihre Runde
+auf `Path_Alert`; das ist der Port-Ersatz der Gegner-KI, kein Bodenfehler.

@@ -4,6 +4,7 @@
 
 #include "agd_loader.h"
 #include "aad_loader.h"
+#include "anim_state.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "asb_fire.h"
@@ -605,6 +606,9 @@ static int agd_attach_manifest_clips(GameObject *obj, const char *model_path)
     alen = game_ahf_entry_size();
     memset(&man, 0, sizeof(man));
     if (!ad || alen <= 0 || !aad_parse(&man, ad, (size_t)alen)) return 0;
+    /* (704) the STAT graph stays reachable after the world archive is
+     * unmounted again (S14_FA's booms out of FACTORYAREA.AHF) */
+    anim_state_register_path(aad_path, &man);
 
     snprintf(dir, sizeof(dir), "%s", model_path);
     slash = strrchr(dir, '\\');

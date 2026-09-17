@@ -38,6 +38,8 @@
 /* API[82]: the manifest FUN_8c0209a8 hangs on the type descriptor (+0x44)
  * -- the nodes for objects spawned by type (API[14]); copied. */
 void anim_state_register(int type, int space, const AadManifest *m);
+/* (704) a manifest parsed elsewhere, keyed by its archive path */
+void anim_state_register_path(const char *aad_path, const AadManifest *m);
 int  anim_state_transition(GameObject *obj, int state);   /* 1 = something queued */
 void anim_state_tick(void);                                /* per frame: drain the queues */
 void anim_state_forget(GameObject *obj);                   /* object gone */

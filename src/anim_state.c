@@ -80,6 +80,9 @@ static void cue_advance(AnimState *r, int ended)
     if (r->cue_next >= ev->n_markers) r->cue_clip = -1;
 }
 
+/* asb_api.c's archive swap for a type registered elsewhere (699) */
+__attribute__((weak)) int asb_named_res_swap_in(int handle) { (void)handle; return 0; }
+
 static CachedManifest g_man[AS_MANIFESTS];
 static int g_man_next;
 static AnimState g_obj[AS_OBJECTS];
@@ -97,6 +100,23 @@ void anim_state_register(int type, int space, const AadManifest *m)
     c->type = type; c->space = space; c->path[0] = 0;
 }
 
+/* (704) the manifest the DYNO loop already parsed, by the .AAD's archive
+ * path -- S14_FA's gate booms live in FACTORYAREA.AHF, which is mounted
+ * only while the world is built; by the time API[514] asks, the script
+ * archive is back and the lookup below cannot see the file. */
+void anim_state_register_path(const char *aad_path, const AadManifest *m)
+{
+    if (!aad_path || !m) return;
+    CachedManifest *c = NULL;
+    for (int i = 0; i < AS_MANIFESTS; i++)
+        if (g_man[i].man && strcasecmp(g_man[i].path, aad_path) == 0) { c = &g_man[i]; break; }
+    if (!c) { c = &g_man[g_man_next++ % AS_MANIFESTS]; free(c->man); c->man = NULL; }
+    c->man = malloc(sizeof(*m));
+    if (!c->man) return;
+    memcpy(c->man, m, sizeof(*m));
+    c->type = -1; c->space = -1; snprintf(c->path, sizeof(c->path), "%s", aad_path);
+}
+
 /* The type's manifest (API[82]), else Object\<dir><name>.AAD next to the
  * model (the DYNO / DOOR / ITEM loops), parsed once per level. */
 static const AadManifest *manifest_for(const GameObject *obj)
@@ -111,11 +131,17 @@ static const AadManifest *manifest_for(const GameObject *obj)
     memcpy(path + n - 4, ".AAD", 4);
     for (int i = 0; i < AS_MANIFESTS; i++)
         if (g_man[i].man && strcasecmp(g_man[i].path, path) == 0) return g_man[i].man;
-    if (!game_ahf_find_entry(path)) return NULL;
-    const uint8_t *d = (const uint8_t *)game_ahf_entry_data();
-    int len = game_ahf_entry_size();
-    AadManifest *m = calloc(1, sizeof(*m));
-    if (!m || !d || len <= 0 || !aad_parse(m, d, (size_t)len)) { free(m); return NULL; }
+    /* (704) a model spawned out of another archive (API[50]'s explicit
+     * ids: FACTORYAREA's GATEBOM_BA under S14_FA) keeps its manifest
+     * there too */
+    int swapped = asb_named_res_swap_in(obj->type_handle);
+    int found = game_ahf_find_entry(path) != NULL;
+    const uint8_t *d = found ? (const uint8_t *)game_ahf_entry_data() : NULL;
+    int len = found ? game_ahf_entry_size() : 0;
+    AadManifest *m = found ? calloc(1, sizeof(*m)) : NULL;
+    int ok = m && d && len > 0 && aad_parse(m, d, (size_t)len);
+    if (swapped) game_ahf_swap_restore();
+    if (!ok) { free(m); return NULL; }
     CachedManifest *c = &g_man[g_man_next++ % AS_MANIFESTS];
     free(c->man);
     c->man = m; c->type = -1; c->space = -1; snprintf(c->path, sizeof(c->path), "%s", path);
@@ -171,7 +197,12 @@ static void start_clip(AnimState *r, int clip, int loop)
         /* an object spawned by type (API[14]) carries no clips yet: the
          * type's set (API[82] loaded it) has the file */
         const char *p = objtype_clip_path(r->obj->type_handle, r->obj->type_space, m->clip_names[clip]);
-        if (p && p[0]) { obj_append_anim_clip(r->obj, p); idx = obj_clip_by_name(r->obj, m->clip_names[clip]); }
+        if (p && p[0]) {
+            int swapped = asb_named_res_swap_in(r->obj->type_handle);
+            obj_append_anim_clip(r->obj, p);
+            if (swapped) game_ahf_swap_restore();
+            idx = obj_clip_by_name(r->obj, m->clip_names[clip]);
+        }
     }
     if (idx < 0) {
         fprintf(stderr, "[animstate] '%s': clip '%s' is not on the object\n", r->obj->name, m->clip_names[clip]);

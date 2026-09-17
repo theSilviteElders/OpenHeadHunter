@@ -53329,3 +53329,30 @@ je Logiktick (900 E/s) und lässt ihm mindestens 10. Das bestätigt die
 Einheit (Einheiten je Tick) und die Größenordnung: die 100 des Starttors
 sind 3000 E/s, die 4200 E/s Höchsttempo des Ersatzes (140 je Tick) liegen
 in derselben Skala.
+
+## (704) API[514]/[515]: die Animationshälfte — Torschranken heben und senken sich (anim_state)
+
+`FUN_8c0c989c` (API[514]) und `FUN_8c0c98f4` (API[515]) enden beide in
+`FUN_8c0204e8(obj, 0)` bzw. `(obj, 1)` — dem STAT-Übergang aus (688).
+Seit (380)/(258) spielte der Port nur den Klang (RSCHECKB) und vermerkte
+den Zustandswechsel als FEHLEND; jetzt ruft er `anim_state_transition(o, 0/1)`.
+An S14_FAs Torbucht (Zone 152, Objekt `Factoryarea\GATEBOM_BA`) heißt das:
+Zustand 0 = `GATEBOM_BA_OPEN` (101 Bilder, die Schranke hebt sich),
+Zustand 1 = `GATEBOM_BA_DOWN` — API[514] beim Einfahren, API[515] nach
+dem Start. Bild: `docs/gate_boom_704.png` (links die liegenden Schranken
+der Nachbarbuchten, rechts die ausgelöste, halb oben, Bild 330 nach
+`HH_BIKE_TEST="5:16350:-51524:-1.5708:420"` auf Archiv 52).
+
+Der erste Versuch lieferte „no manifest next to the model“: die 24
+Schranken kommen aus FACTORYAREA.AHF, das nur während des Weltaufbaus
+eingehängt ist — zur Laufzeit ist S14_FA.AHF wieder das Archiv, und
+`anim_state.c`s Manifestsuche (`Object\<dir><name>.AAD` im aktuellen
+Archiv) sah die Datei nicht. Der DYNO-Lauf (`agd_attach_manifest_clips`)
+hatte dasselbe Manifest aber längst geparst; er reicht es jetzt per
+`anim_state_register_path()` an den Manifestcache weiter (Schlüssel =
+Archivpfad). Zusätzlich klammert die Manifest- und Clipsuche einen
+`asb_named_res_swap_in(type_handle)` für Typen, die (699) unter fremder
+Nummer aus einem anderen Archiv registriert hat. Messung per Spur:
+OPEN läuft 3,33 s und hält, DOWN läuft nach API[515] 3,33 s und hält.
+Regression 11/12/15/16/27/32/47: `asw 1 err 0`. Die api_514/515-Zeilen
+selbst sitzen in asb_api.c (WIP, uncommittet).

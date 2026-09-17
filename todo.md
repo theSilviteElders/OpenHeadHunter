@@ -53232,7 +53232,13 @@ mit `HH_BIKE_TIER=3` (Flagge 12): „FREI" → Tor aus, Anfahrt auf
 Szenenname von API[516] kommt aus der Instanzvariable A192, die KEINE
 Instruktion des Skripts schreibt (data1 dort 0) — er kommt leer an, das
 Tor endet ohne Wechsel. Wer A192 füllt (ein anderes Skript? die Engine?),
-ist nicht gefunden. Nebenbefund: die GBSP-Bodenprobe setzte das Motorrad
+ist gefunden — nachdem der Eintrag stand: S21_FA/S31_FA/S36_FA/S47_FA/
+S52_FA/S83_FA (die späteren Besuche der FactoryArea) schreiben in
+Instruktion 0 `ADDR_B 0 → A192`, den ersten String ihrer Tabelle
+(S21_FA: der Zielname); S14_FA, der ERSTE Besuch, lässt A192 auf 0 — dort
+ist jedes Tor bei Stufe 0 ohnehin gesperrt, der FREI-Ast läuft auf der
+DC nie. Keine Portlücke; nur mit `HH_BIKE_TIER` erzwungen sichtbar.
+Nebenbefund: die GBSP-Bodenprobe setzte das Motorrad
 am Tor auf −210 (eine untere Ebene), die Straße liegt bei 420–620; die
 Probe nimmt das höchste Dreieck unter y_from+50 — mit y_from = 400 aus
 der Rennentabelle ist das unter einer Hochstraße das falsche.

@@ -195,6 +195,7 @@ typedef struct GameObject {
      * independently. */
     float phys_last_safe_x, phys_last_safe_z;
     int   phys_last_safe_valid;
+    int   phys_block_log;            /* (702) how often the wall test spoke -- its log is rate-limited */
 
     /* Vertical fall velocity (objman_ground_snap_object, object.c) --
      * accumulates while the object is falling further than a "step" below

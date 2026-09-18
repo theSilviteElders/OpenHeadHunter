@@ -53437,3 +53437,10 @@ schob dem CLEARED von B03 nach 55 s ein FAILED hinterher
 (asb_vm.c, WIP) prüft das Bit jetzt; Modus 0x1a und das VR-Menü (3) haben
 es nicht, das Hauptmenü (1, 0x021f) und 5/6 schon. VRMENU.ASB stellt keine
 Zeitgeber (leerer Ereignis-0-Handler), verliert also nichts.
+
+Nachtrag (706), Pausenmenü: das „Menü erlaubt"-Register `DAT_8c14b498 & 0x80`
+war mit `interaction_mode_active()` nachgebildet (pause_menu.c nannte das
+selbst „den Sinn, nicht das Register"). Jetzt das Register: Bit 0x80 der
+Modusflaggen — Modus 0/5/6/7 erlauben, VR-Menü (3), Hauptmenü (1) und der
+Ergebnisschirm (0x1a) nicht; das Schließen bleibt erreichbar, weil Modus 2
+(0x0280) das Bit selbst trägt. Der Dialogschutz bleibt daneben stehen.

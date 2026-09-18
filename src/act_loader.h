@@ -194,6 +194,8 @@ void act_free(ActTree *tree);
 // happens to be 0, or two "outside" results compare equal and code that
 // matches a stored cell id against a live one fires everywhere at once.
 #define ACT_CELL_NONE (-1)
+// (705) zone 0 -> 1 on every leaf, FUN_8c0433bc's force argument (API[226]/[464] pass 1)
+void act_force_zones(ActTree *tree);
 int act_classify_point(const ActTree *tree, const float pos[3]);
 // Count leaves per material value in a loaded tree; returns the leaf count.
 // `counts` must have 64 entries (the material field is 6 bits wide).

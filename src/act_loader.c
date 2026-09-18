@@ -213,6 +213,20 @@ int act_load_file(ActTree *tree, const char *path)
  * against a live query then matched whenever *both* fell off the tree --
  * i.e. almost everywhere -- which is what made four rooms of S01_04_MOVIE
  * all claim the player at once and thrash enter_room ~1900 times a second. */
+/* (705) FUN_8c0433bc's third argument, the "force" the caller passes to
+ * FUN_8c043124: when set, a leaf whose zone byte is 0 becomes zone 1 (and
+ * carries node flag |8).  Two of the six loaders pass 1 -- API[226]
+ * (FUN_8c02503c, the trigger tree behind events 9/10) and API[464]
+ * (FUN_8c02894c, the AI trigger tree behind 0x17); the collision, decal,
+ * camera and room-grid loaders pass 0.  That is what makes the licence
+ * tests' single unnumbered box the "zone 1" their scripts wait for. */
+void act_force_zones(ActTree *tree)
+{
+    if (!tree || !tree->nodes) return;
+    for (uint32_t i = 0; i < tree->node_count; i++)
+        if (tree->nodes[i].is_leaf && tree->nodes[i].zone_id == 0) tree->nodes[i].zone_id = 1;
+}
+
 int act_classify_point(const ActTree *tree, const float pos[3])
 {
     if (!tree->nodes || tree->node_count == 0) return ACT_CELL_NONE;

@@ -590,8 +590,14 @@ resulting flat 32-byte-stride node array (no relinking needed, unlike GBSP's imp
   uint16 LE   surface_mask   NOT an id — a packed word, see "The leaf surface_mask" below.
                               Lands at offset +0x18 in the runtime record (and +0x2a in the
                               projectile-impact record, same layout).
-  uint8       flag_c         combined with a caller-supplied "force" parameter (always 0 from the
-                              one traced call site, `FUN_8c024e30`/API[218]) to set flag bit 3 (`|8`)
+  uint8       zone_id        the leaf's zone (what FUN_8c045818 returns at +0x1c; events 9/10/0x17/
+                              0x1a/0x1b/0x23 carry it). CORRECTED (705): this used to read "flag_c,
+                              combined with a caller-supplied force parameter (always 0 from the one
+                              traced call site)". The force parameter is real but not always 0:
+                              `FUN_8c0433bc` does `if (force) { if (zone == 0) zone = 1; flags |= 8; }`,
+                              and of the six `FUN_8c043124` callers API[226] (`FUN_8c02503c`, trigger
+                              tree) and API[464] (`FUN_8c02894c`, AI trigger tree) pass 1 -- so an
+                              unnumbered box in a TRIGGERS tree IS zone 1 (every LICENCE_* exit).
   uint8       item_count     leaf polygon count; 0 = no items, array below omitted
   item_count × polygon:
     uint8         vert_count    ≥ 3 required (polygons with fewer are silently skipped downstream)

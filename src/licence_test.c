@@ -16,6 +16,8 @@
 #include "list_widget.h"
 #include "race_track.h"
 #include "asb_level.h"
+#include "asb_vm.h"
+#include "object.h"
 #include "screen_fade.h"
 #include "positional_audio.h"
 #include "vr_status.h"
@@ -170,6 +172,25 @@ static int commit(int row)
     return g.pending;
 }
 
+/* HH_LICENCE_GOTO="<frame>:<x>:<y>:<z>" -- put the hero down there (a
+ * headless check of a finish zone: the on-foot tests end on event 9 with
+ * their exit zone, see todo (705)). */
+static void goto_aid(int fr)
+{
+    static const char *e = NULL; static int parsed = 0, done = 0;
+    if (!parsed) { parsed = 1; e = getenv("HH_LICENCE_GOTO"); }
+    if (!e || done) return;
+    int f; float x, y, z;
+    if (sscanf(e, "%d:%f:%f:%f", &f, &x, &y, &z) != 4 || fr < f) return;
+    done = 1;
+    int slot = asb_get_player_slot();
+    GameObject *hero = slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+    if (!hero) { fprintf(stderr, "[licence] goto: no hero\n"); return; }
+    obj_set_pos(hero, x, y, z);
+    hero->phys_last_safe_valid = 0;
+    fprintf(stderr, "[licence] goto: hero to (%.0f, %.0f, %.0f) at frame %d\n", x, y, z, fr);
+}
+
 int licence_test_tick(float dt, int nav, int confirm, int cancel)
 {
     /* HH_LICENCE_TEST="<frame>:<key>,..." keys u/d/a/b (30 Hz frames) */
@@ -183,6 +204,7 @@ int licence_test_tick(float dt, int nav, int confirm, int cancel)
     g.acc -= (float)steps;
     for (int s = 0; s < steps; s++) {
         fr++;
+        goto_aid(fr);
         const char *c = script;
         while (c && *c) {
             long f = strtol(c, (char **)&c, 10);

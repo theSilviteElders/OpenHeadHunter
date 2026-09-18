@@ -53444,3 +53444,23 @@ selbst „den Sinn, nicht das Register"). Jetzt das Register: Bit 0x80 der
 Modusflaggen — Modus 0/5/6/7 erlauben, VR-Menü (3), Hauptmenü (1) und der
 Ergebnisschirm (0x1a) nicht; das Schließen bleibt erreichbar, weil Modus 2
 (0x0280) das Bit selbst trägt. Der Dialogschutz bleibt daneben stehen.
+
+## (707) Alle Animationen liefen DOPPELT so schnell: zwei `objman_update_all()` je Bild (game_main.c, WIP)
+
+Beim Einbau des Bit-0x2-Gates (706) fiel auf, dass `level_scene_update()`
+`objman_update_all(mgr, dt)` ZWEIMAL ruft — einmal am Anfang (seit
+`1f7062d`, 2026-06-19), einmal nach dem Bewegungsblock (seit `897e7e5`).
+Jeder Clip bekam damit 2·dt je Bild: bei 60 Hz 1/30 s je Bild, also
+60 Clipbilder je Sekunde. Die DC läuft 30 Bilder je Sekunde (die Uhr des
+Zeitgeberdienstes ist `fps >> 1` = 30 je Sekunde, (677), ein Tick je Bild)
+und rückt je Bild ein Clipbild vor — 30 je Sekunde. Gemessen am Objekt
+`Factoryarea\GATEBOM_BA` (anim_state, Zähler je Bild, `HH_FIXED_DT=60`):
+vorher `anim_time` +0,667 s je 20 Bilder, nachher +0,333 s. Der Lauf
+(RUN, 20 Bilder) hatte damit 6 Schritte je Sekunde statt 3, die Schranke
+hob sich in 1,7 s statt 3,4 s, EVNT-Cues und Türen kamen doppelt so früh;
+die Schrittgeräusche merkten es nicht, sie zählen Strecke, nicht Clipbilder.
+Fix: der erste Aufruf ist gestrichen (game_main.c, **WIP, uncommittet**).
+Mit dem Bit-0x2-Gate aus (706) bekommt der verbliebene Aufruf `dt = 0`,
+wenn die Simulation steht (Pause, Ergebnisschirm, VR-Menü); ebenso
+Projektile, Starrkörper, Minen, Türen, STAT-Warteschlangen und Gegner-KI
+(asb_vm.c, WIP) und die Heldenbewegung.

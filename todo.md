@@ -53429,3 +53429,11 @@ Hauptmenü 1 0x021f. game_main.c (WIP) lässt Ambiente-, Karten- und
 ActionPoint-Zonen nur mit Bit 0x10 laufen → nach CLEARED (Modus 0x1a) ein
 einziger Aufruf statt einem je Bild. Regression 11/12/15/16/27/32/47/52
 `err 0`; Torschranken (704) im Modus 6 unverändert.
+
+Nachtrag (706): Bit **0x8** ist der Zeitgeberdienst `FUN_8c0cef40` (Ereignis 0).
+Ohne das Gate lief die Prüfungsuhr unter dem Ergebnisschirm weiter und
+schob dem CLEARED von B03 nach 55 s ein FAILED hinterher
+(`API[536](1, 0, 55)` aus dem Uhr-Handler). `asb_manager_tick_timers()`
+(asb_vm.c, WIP) prüft das Bit jetzt; Modus 0x1a und das VR-Menü (3) haben
+es nicht, das Hauptmenü (1, 0x021f) und 5/6 schon. VRMENU.ASB stellt keine
+Zeitgeber (leerer Ereignis-0-Handler), verliert also nichts.

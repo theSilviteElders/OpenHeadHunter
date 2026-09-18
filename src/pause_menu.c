@@ -1287,6 +1287,16 @@ static void pm_start_button(void)
     g_toggle_prev = down;
     if (!edge) return;
     if (interaction_mode_active()) return;      /* "Menue erlaubt" */
+    /* (706) the register itself, now that the mode table is read: bit
+     * 0x80 of DAT_8c14b498.  Closing is the mode-2 compare below, which
+     * must stay reachable -- mode 2's own flags (0x0280) carry the bit. */
+    if (!(game_mode_tick_flags(game_mode_get()) & GM_MENU_ALLOWED)) {
+        static int said = 0;
+        if (said < 4) { said++;
+            fprintf(stderr, "[pause] Start: Modus %d erlaubt kein Menue (Flaggen 0x%04x)\n",
+                    game_mode_get(), game_mode_tick_flags(game_mode_get())); }
+        return;
+    }
 
     if (!pause_menu_start_gate()) {
         /* Das ROM oeffnet hier den VRMenu-Schieber. Den gibt es nicht --

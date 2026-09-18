@@ -14,6 +14,10 @@
 
 static int s_depth = 0;
 
+/* The strong definition is asb_vm.c's (705); this one keeps the file
+ * linkable against a VM without it (the handler then stops at a sleep). */
+__attribute__((weak)) void asb_script_run_fired_handler(asb_script_t *s) { asb_script_run_handler(s); }
+
 int asb_event_deferred(void)
 {
     static int v = -1;
@@ -55,7 +59,7 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
      * it). */
     s->sleep_remaining = 0;
     s_depth++;
-    asb_script_run_handler(s);
+    asb_script_run_fired_handler(s);
     s_depth--;
 
     if (s->yielded || !s->active) {
@@ -68,7 +72,9 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
         s->yielded         = saved_yld;
         s->event_arg0      = saved_arg0;
         s->event_arg1      = saved_arg1;
-        s->sleep_remaining = saved_sleep;
+        /* (705) a sleep the handler set stays on the script (the ROM saves
+         * and restores only the PC), so the body sleeps it out */
+        if (s->sleep_remaining < saved_sleep) s->sleep_remaining = saved_sleep;
 
         /* The DC runs every script on one shared value stack, so an
          * unbalanced handler would corrupt its caller there too. Here each

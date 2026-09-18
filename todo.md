@@ -53356,3 +53356,57 @@ Nummer aus einem anderen Archiv registriert hat. Messung per Spur:
 OPEN läuft 3,33 s und hält, DOWN läuft nach API[515] 3,33 s und hält.
 Regression 11/12/15/16/27/32/47: `asw 1 err 0`. Die api_514/515-Zeilen
 selbst sitzen in asb_api.c (WIP, uncommittet).
+
+## (705) Die zwölf Fußprüfungen der Fahrschule: CLEARED — drei ROM-Wahrheiten, die fehlten
+
+Ausgangspunkt: der Lizenz-Sweep (703) ließ jede Fußprüfung bis zum FAILED
+der Uhr laufen. LICENCE_A02.ASB gelesen: die Prüfung ist bestanden, wenn
+Raum 22 leer ist (die vier VR-Gegner; Ereignis 0x22 setzt A96) und der Held
+danach in **Zone 1** steht (Ereignis 9, Arg 1 → `API[536](0, 9, Sekunden)`);
+Alarmstufe 3 oder Uhr 0 → `API[162](−2, 0x1e, x, 1)` → `API[536](1)` FAILED.
+Alle zwölf Fußprüfungen erwarten dieselbe Zone 1 — und ihre TRIGGERS-Bäume
+(`tools/act_probe.py`) haben nur EIN Blatt, mit Zonenbyte **0**.
+
+1. **Zone 0 → 1.** `FUN_8c0433bc` (Knotenlader) hat ein drittes Argument:
+   `if (force) { if (zone == 0) zone = 1; flags |= 8; }`. Von den sechs
+   Aufrufern von `FUN_8c043124` geben genau `FUN_8c02503c` (API[226], der
+   Triggerbaum hinter Ereignis 9/10) und `FUN_8c02894c` (API[464], der
+   KI-Baum hinter 0x17) **1** mit; Kollision/Dekor/Kamera/Raumgitter 0.
+   `docs/formats.md` nannte das Byte „flag_c … always 0 from the one traced
+   call site" — die eine Stelle war API[218]. Port: `act_force_zones()`
+   (act_loader.c), an beiden Ladestellen in asb_api.c (WIP).
+2. **Der Handler läuft über den Schlaf hinweg.** `FUN_8c0dc278` führt einen
+   gefeuerten Handler in einer eigenen Schleife `while (op != YIELD)` aus,
+   die den Schlafzähler nie ansieht: `API[426]` im Handler setzt ihn nur,
+   der Handler läuft bis YIELD, der Rumpf erbt den Schlaf. Der Port hielt
+   den Handler am Schlaf an; A02s Zonen-Handler (`sleep 25; API[536](0)`)
+   feuert jedes Bild, parkte sich jedes Bild als Fortsetzung und verlor sich
+   nach vier Bildern — CLEARED kam nie. Jetzt `asb_script_run_fired_handler()`
+   (asb_vm.c, WIP) mit `s_fired_inline`; asb_fire.c behält einen vom Handler
+   gesetzten Schlaf, statt ihn zurückzusetzen. Die Blockierer (Film,
+   Meldungskasten) bleiben, die laufen auf der DC in einer eigenen Schleife.
+3. **Die Position des Besessenen, nicht das Kameraziel.** `FUN_8c04ec14`
+   klassifiziert `_DAT_8c25abac + 8` gegen alle vier Zonenbäume; der Port
+   nahm `g_cam.target`, was unter der festen Kamera der VR-Range (API[143])
+   nie die Zielbox erreicht (game_main.c, WIP).
+
+Prüfhilfe `HH_LICENCE_GOTO="<Bild>:<x>:<y>:<z>"` (licence_test.c) setzt den
+Helden um; mit `HH_ENEMY_HIT_TEST=all` (alle Gegner fallen) und Bild 1500:
+
+| Archiv | Test | Zielbox (Zone 0→1, Mitte) | Ergebnis |
+|---|---|---|---|
+| 34 A02 | 9 | (3598, 424, 4079) | CLEARED 49 s |
+| 35 A03 | 10 | (−1534, 200, −585) | CLEARED 49 s |
+| 36 A04 | 11 | (10555, 203, 4022) | CLEARED 49 s (3 Räume) |
+| 38 AA02 | 13 | (755, 200, 675) | CLEARED 49 s (kein Raum, nur Zone) |
+| 39 AA03 | 14 | (−1534, 200, −585) | CLEARED 49 s |
+| 40 AA04 | 15 | (8990, 288, 4296) | CLEARED 49 s (3 Räume) |
+| 42 B02 | 5 | (−5390, 200, 3281) | CLEARED 49 s |
+| 43 B03 | 6 | (−1534, 200, −585) | CLEARED 49 s |
+| 46 C02 | 1 | (−9448, 200, 1745) | CLEARED 49 s |
+| 47 C03 | 2 | (−1534, 200, −585) | mit Bild 1500 FAILED (die Uhr, 45 s, lief vorher ab); mit Bild 900: CLEARED 29 s |
+| 48 C04 | 3 | (−318, −18, −532) | CLEARED 49 s (2 Räume) |
+
+B04 (Archiv 44) hat einen benannten Baum (Zonen 1, 2, 11 …) und keine
+Null-Box. Regression 11/12/15/16/27/32/47/52 + Hauptmenü: `err 0`, keine
+Fortsetzungen, kein Runaway.

@@ -4,12 +4,15 @@
  * 0x8c14b4a8 (stride 0xc: {u32 flags, fn *pre, fn *post}); the game tick
  * FUN_8c04efe0 then gates its stages on single bits of DAT_8c14b498:
  *
- *   0x001  FUN_8c04dc12                    0x002  FUN_8c04d830 (the level tick)
- *   0x008  FUN_8c0cef40                    0x010  FUN_8c04ec14 (zone events 9/10/0x17/0x1a/0x1b/0x23)
+ *   0x001  FUN_8c04dc12 (the backdrop frame, asw_loader.c's BACK strip)
+ *   0x002  FUN_8c04d830 (the level tick: objects, enemies, projectiles, doors)
+ *   0x008  FUN_8c0cef40 (the timer service, event 0)
+ *   0x010  FUN_8c04ec14 (zone events 9/10/0x17/0x1a/0x1b/0x23)
  *   0x020  the 0x17 pass inside FUN_8c04ec14
  *   0x040  the HUD/gadget tick is SKIPPED (API[580]'s reading)
  *   0x080  the pause menu may open (pause_menu.c)
- *   0x200  FUN_8c04ef1c + FUN_8c0d5b9e
+ *   0x200  FUN_8c04ef1c (the LISTENER's map zone, events 0xb/0xc) and
+ *          FUN_8c0d5b9e (the sound-emitter table's per-frame step)
  *
  * The 32 words below are the table read out of 1ST_READ.BIN.  What made
  * it matter: the licence result screen is mode 0x1a = 0x0201, so the zone

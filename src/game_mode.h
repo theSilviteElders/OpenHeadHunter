@@ -36,4 +36,13 @@ void game_mode_set(int mode);
 /* API[223] / FUN_8c073980. Defaults to 0 (cutscene), the DC's zero-init. */
 int  game_mode_get(void);
 
+/* (706) DAT_8c14b498 for a mode -- the tick-stage bits FUN_8c04efe0 tests
+ * (game_mode_flags.c has the table and the bit names). */
+unsigned game_mode_tick_flags(int mode);
+#define GM_TICK_LEVEL   0x002u
+#define GM_TICK_ZONES   0x010u
+#define GM_TICK_AI_ZONE 0x020u
+#define GM_HUD_SKIPPED  0x040u
+#define GM_MENU_ALLOWED 0x080u
+
 #endif /* GAME_MODE_H */

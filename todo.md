@@ -53410,3 +53410,22 @@ Helden um; mit `HH_ENEMY_HIT_TEST=all` (alle Gegner fallen) und Bild 1500:
 B04 (Archiv 44) hat einen benannten Baum (Zonen 1, 2, 11 …) und keine
 Null-Box. Regression 11/12/15/16/27/32/47/52 + Hauptmenü: `err 0`, keine
 Fortsetzungen, kein Runaway.
+
+## (706) Die Modusflaggen der DC (DAT_8c14b498): der Zonenlauf nur mit Bit 0x10
+
+Nach (705) rief der Zonen-Handler von A02 `API[536](0)` und `API[609]('')`
+jedes Bild („kein Titel genannt" im Sekundentakt), denn Ereignis 9 kommt
+jedes Bild, solange der Held in der Zone steht. Die DC hat das nicht:
+`FUN_8c04efe0` (der Spieltakt) prüft vor jeder Stufe ein Bit in
+`DAT_8c14b498`, das `FUN_8c073870(modus)` aus der Modustabelle
+`0x8c14b4a8` (Schritt 0xc: Flaggen, pre, post) installiert — 0x2 Leveltakt
+`FUN_8c04d830`, 0x1 `FUN_8c04dc12`, 0x8 `FUN_8c0cef40`, **0x10 der Zonenlauf
+`FUN_8c04ec14`**, 0x20 der 0x17-Durchgang darin, 0x200 `FUN_8c04ef1c`/
+`FUN_8c0d5b9e`; 0x40/0x80 kannte der Port schon (HUD-Auslassung, Menü
+erlaubt). Die 32 Flaggenwörter aus dem Abbild stehen jetzt in
+`src/game_mode_flags.c` (`game_mode_tick_flags(modus)`, `GM_TICK_*`):
+Modus 5/6/7 0xffff, Ergebnisschirm 0x1a **0x0201**, VR-Menü 3 0x0201,
+Hauptmenü 1 0x021f. game_main.c (WIP) lässt Ambiente-, Karten- und
+ActionPoint-Zonen nur mit Bit 0x10 laufen → nach CLEARED (Modus 0x1a) ein
+einziger Aufruf statt einem je Bild. Regression 11/12/15/16/27/32/47/52
+`err 0`; Torschranken (704) im Modus 6 unverändert.

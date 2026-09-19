@@ -15,8 +15,11 @@
  *             the offset (0, f13, 0)
  *   f14..f16  /100 -> +0x174/+0x170/+0x16c  look-at tracking scales
  *   f25       the horizontal FOV in RADIANS: focal = 0.5*width / tan(f25/2)
- *   (f17/f18/vec_e/f22..f24: type 7; vec_f/f29: type 8 -- their handlers
- *   FUN_8c03647c / FUN_8c03390c are NOT read; 7 and 8 run here as type 2)
+ *   type 7 (bit 0x20, FUN_8c03647c, the RAIL): A = f0..f2, B = vec_e,
+ *   F = A + f22 (B - A); the goal follows the hero's XZ projection onto
+ *   A->B, f17 * scale_z behind it toward F, clamped to the rail, height
+ *   along the rail plus f23 within f24 of the hero
+ *   (vec_f/f29: type 8 -- FUN_8c03390c is NOT read; 8 runs here as type 2)
  *
  * Per frame (mode bits of +0xa8):
  *   !0x4    : eye  += (lim - eye) * min(0.15*G, 1), lim -> goal at 25 u/frame

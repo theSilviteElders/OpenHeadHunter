@@ -442,6 +442,12 @@ typedef struct {
      * function via `~flags & 0x10` -- clear yields Inverse Src Alpha (normal),
      * set yields One (additive). SRC is Src Alpha either way. todo.md (54). */
     int      blend_additive;
+    /* (708) the strip's own cull mode -- the DC decides per polygon header
+     * (FUN_8c0c3fa4 inherits the template 0x8c2473f4's bits for the object
+     * renderers, the 2D drawers build their own), so one mode per context
+     * cannot say it (681).  0 = none; 2 = the mode that matched the
+     * un-culled scene pixel for pixel, set by the object renderers. */
+    int      cull;
 } RecordedStrip;
 
 typedef struct {
@@ -455,6 +461,7 @@ typedef struct {
     int            tex_enabled;
     int            current_filter;
     int            current_blend_additive;
+    int            current_cull;              /* (708) kmySetStripCull */
 
     float          proj[16];
 
@@ -827,7 +834,7 @@ static void context_flush(int ctx)
     g_batch_has_nrm = use_lighting;   /* je Kontext konstant */
 
     /* Der Zustand des laufenden Buendels. -2 heisst "noch keiner". */
-    int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2;
+    int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2, b_cull = -2;
 
     for (int s = 0; s < rc->strip_count; s++) {
         RecordedStrip *rs = &rc->strips[s];
@@ -838,8 +845,19 @@ static void context_flush(int ctx)
         int st_changed = ((int)rs->vram_addr != b_vram) ||
                          (rs->tex_enabled != b_tex) ||
                          (rs->filter_bilinear != b_filt) ||
-                         (rs->blend_additive != b_blend);
+                         (rs->blend_additive != b_blend) ||
+                         (rs->cull != b_cull);
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
+        /* (708) the per-strip cull, unless HH_CULL overrides the context */
+        if (st_changed && rs->cull != b_cull) {
+            if (cull_override < 0) switch (rs->cull) {
+            case 1: glEnable(GL_CULL_FACE); glFrontFace(ff); glCullFace(GL_BACK); break;
+            case 2: glEnable(GL_CULL_FACE); glFrontFace(ff); glCullFace(GL_FRONT); break;
+            case 3: glEnable(GL_CULL_FACE); glFrontFace(fb); glCullFace(GL_FRONT); break;
+            default: if (rc->culling_mode == 0) glDisable(GL_CULL_FACE); break;
+            }
+            b_cull = rs->cull;
+        }
 
         /* Blending is a per-SURFACE property on the DC (the ADDI bit lives in
          * the surface flag word, not the display list), so a single translucent
@@ -1171,6 +1189,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].tex_enabled = rc->tex_enabled;
         rc->strips[rc->strip_count].filter_bilinear = rc->current_filter;
         rc->strips[rc->strip_count].blend_additive  = rc->current_blend_additive;
+        rc->strips[rc->strip_count].cull            = rc->current_cull;
         rc->strip_count++;
     }
 }
@@ -1788,6 +1807,16 @@ void kmSetBorderColor(uint32_t c) { (void)c; }
 void kmSetCheapShadowMode(int on) { (void)on; }
 void kmResetRenderer(void) {}
 void kmChangeDisplayAntiAliasMode(int on) { (void)on; }
+
+/* (708) the cull mode the next strips record; see RecordedStrip.cull */
+void kmySetStripCull(int mode)
+{
+    /* HH_STRIPCULL=<n> substitutes the object renderers' mode (a measurement aid) */
+    static int sub = -2;
+    if (sub == -2) { const char *e = getenv("HH_STRIPCULL"); sub = e ? atoi(e) : -1; }
+    if (mode != 0 && sub >= 0) mode = sub;
+    g_ctx[g_active_ctx].current_cull = mode;
+}
 
 void kmChangeStripCullingMode(int m)
 {

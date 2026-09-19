@@ -2474,6 +2474,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
     if (model->vertex_count == 0) return;
 
     int base_ctx = kmyGetRenderContext();
+    kmySetStripCull(2);                     /* (708) object strips are one-sided */
     for (int si = 0; si < model->surface_count; si++) {
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
@@ -2622,6 +2623,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
     kmySetRenderContext(base_ctx);
 
     aob_render_env_pass(model, m, 0);
+    kmySetStripCull(0);
 }
 
 /* ---------------------------------------------------------------------------
@@ -2907,6 +2909,7 @@ void aob_render_skinned(const AOBModel *model)
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
     int base_ctx2 = kmyGetRenderContext();
+    kmySetStripCull(2);                     /* (708) */
     for (int si = 0; si < model->surface_count; si++) {
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
@@ -3027,6 +3030,7 @@ void aob_render_skinned(const AOBModel *model)
     /* Same identity fallback the skinned loop above uses, in the same 3x4
      * row-major layout aob_resolve_vertex_matrix expects. */
     aob_render_env_pass(model, identity, 1);
+    kmySetStripCull(0);
 }
 
 void aob_render(const AOBModel *model)

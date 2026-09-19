@@ -1,0 +1,58 @@
+/* camera_script.h -- (708) the scripted cameras of the AGD CAMS block, as
+ * the DC drives them (FUN_8c036f40 per frame, FUN_8c032a72 on activation).
+ *
+ * The record (FUN_8c0c2006, 30 fields) lands in the 0x178-byte camera
+ * instance like this -- every offset read out of the loader's opcodes:
+ *
+ *   f0..f2    -> +0x148  the GOAL position of the eye
+ *   f3..f5    -> +0x154  the goal rotation, as (-f4, -f5, -f3) = (pitch, yaw, roll)
+ *   f6        slot   f7+1 type (mode): 1 -> flags 0x002, 2 -> 0x003, 4 -> 0x001,
+ *                                       7 -> 0x021, 8 -> 0x041
+ *   f8..f10   -> +0x10c  a fixed point to look at (bit 0x1 without an object)
+ *   f11, f12  -> +0x128/+0x12c  lock pitch / lock yaw (the look-at leaves them)
+ *   f13       attach height: types 2/4/7/8 attach to the possessed object
+ *             (the hero, or the bike when a vehicle record exists) with
+ *             the offset (0, f13, 0)
+ *   f14..f16  /100 -> +0x174/+0x170/+0x16c  look-at tracking scales
+ *   f25       the horizontal FOV in RADIANS: focal = 0.5*width / tan(f25/2)
+ *   (f17/f18/vec_e/f22..f24: type 7; vec_f/f29: type 8 -- their handlers
+ *   FUN_8c03647c / FUN_8c03390c are NOT read; 7 and 8 run here as type 2)
+ *
+ * Per frame (mode bits of +0xa8):
+ *   !0x4    : eye  += (lim - eye) * min(0.15*G, 1), lim -> goal at 25 u/frame
+ *             per axis (FUN_8c0a77c0; G = DAT_8c147b44, 1.0 at 30 fps)
+ *    0x1    : P = attached object + offset, else +0x10c; goal_rot =
+ *             look_at_euler(eye, P) (FUN_8c098b88), scaled about the
+ *             rotation snapshot +0x160 when a scale is not 1, pitch/yaw
+ *             each held by its lock (FUN_8c03679c)
+ *   !0x4    : rot smoothed toward goal_rot the same way (FUN_8c06f866)
+ *   !0x80 && !0x800: the _cam layer between hero+100 and the eye; a hit
+ *             moves goal, lim AND eye to the hit point (FUN_8c0470da, mask
+ *             0x80 = Camera, the hero exempt)
+ * On activation (FUN_8c032a72): !0x4 -> eye = lim = goal; 0x1 -> one
+ * look-at; rot = lim_rot = goal_rot; focal from +0x124.
+ *
+ * Slots 0..9 are the engine's own (FUN_8c032584); slot 0 (mode 0, flag 0x4)
+ * is the follow camera game_main.c already models, so this module only
+ * claims a slot the CAMS block filled. */
+#ifndef CAMERA_SCRIPT_H
+#define CAMERA_SCRIPT_H
+
+#include "agd_loader.h"
+
+void camera_script_register(const AgdCamera *c);     /* from agd_load() */
+void camera_script_reset(void);                       /* level teardown */
+int  camera_script_active(void);                      /* the active slot is a CAMS camera */
+
+/* Once per frame with the possessed object's position.  Returns 1 and the
+ * eye, the (pitch, yaw, roll) and the horizontal FOV (radians) when the
+ * active slot is a CAMS camera; 0 leaves the caller's own camera alone. */
+int  camera_script_frame(float dt, const float hero_pos[3],
+                         float out_eye[3], float out_rot[3], float *out_fov_h);
+
+/* The DC's rotation convention (FUN_8c098b88): forward =
+ * (cos p * sin y, -sin p, cos p * cos y), pitch positive looks down. */
+void camera_script_forward(const float rot[3], float out_dir[3]);
+
+/* HH_CAMSCRIPT_TRACE=1 prints the active camera once a second. */
+#endif /* CAMERA_SCRIPT_H */

@@ -5,6 +5,7 @@
 #include "agd_loader.h"
 #include "aad_loader.h"
 #include "anim_state.h"
+#include "camera_script.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "asb_fire.h"
@@ -399,6 +400,7 @@ static void agd_publish_cameras(const AgdFile *file)
         const AgdCamera *c = &file->cameras[i];
         if (c->slot < 0 || c->slot >= CAMERA_SLOT_COUNT) continue;
         camera_slot_set_target(c->slot, c->target[0], c->target[1], c->target[2]);
+        camera_script_register(c);                       /* (708) the whole record */
     }
     if (file->camera_count)
         fprintf(stderr, "[agd] %d scripted camera(s) published to slots\n",

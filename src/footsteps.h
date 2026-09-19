@@ -27,5 +27,8 @@ void footsteps_tick(float moved, unsigned material, const float pos[3]);
 
 /* Forget the stride (level change). */
 void footsteps_reset(void);
+/* (715) API[378]/[374]: the material tiers a level registers */
+void footsteps_set_material_tier(unsigned material, int tier);
+void footsteps_clear_tiers(void);
 
 #endif

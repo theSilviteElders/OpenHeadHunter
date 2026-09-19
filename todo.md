@@ -53832,3 +53832,16 @@ läuft auf x = 26209 an der Wand bei ≈26249 entlang, die Bandkamera bleibt hin
 „blocked" mehr; Lizenz A02 weiter CLEARED; 11/15/16/27 sauber. HQ_4s Nahaufnahme bleibt: dort
 liegt die `_cam`-Wand 24 innerhalb der `_col`-Wand (Sonde (710): 38 gegen 62) — die Kugel misst
 `_col`, wie der DC.
+
+## (715) API[378]/[374] verdrahtet: die Materialstufen der Schrittklänge kommen aus dem Skript
+
+`footsteps.c` (658) wählte den Variantensatz bisher per Archivsonde (gibt es
+`JACKFOOTSWALK<Material>1.ADP`, dann die sieben, sonst das billige Paar 5/6). Der DC
+entscheidet das über die 13-Plätze-Tabelle 0x8c240168, die `API[378](material, stufe)` füllt
+(`FUN_8c076fc4`) und `FUN_8c074160` (`API[374]`) je Level nullt: Stufe 1 = die sieben, 2 =
+das Paar, 0 = kein Bank registriert (`FUN_8c0741b8` legt die Walk/Jump/Crouch-Bänke nur für
+Materialien mit Stufe ≠ 0 an — die Schritte dort bleiben stumm). Jetzt: `footsteps_set_material_tier()`
+/ `footsteps_clear_tiers()`; hat das Level eine Stufe gesetzt, entscheidet sie, sonst weiter
+die Sonde (Level ohne Skript). Andere Materialien als 6/7/5 fallen auf Beton (2), wie
+`FUN_8c103168` bei 0x8c10337c. `HH_FOOTSTEP_TRACE=1` druckt die Registrierungen. Gemessen S22_GS:
+(2,1), (6,2) registriert, Beton spielt aus dem Siebenersatz. Balken 3: 378 → 380.

@@ -53690,3 +53690,29 @@ platzierung an/unter Wänden), 27 steht nach einem Skriptsprung nah — die
 Platzierung, nicht die Kamera. Offen: `FUN_8c0470da` Modus 1 gegen Modus 2
 (`FUN_8c045f7c` gegen `FUN_8c046664` mit einem zusätzlichen Vektor); der
 Heldenradius; der Seitenblick-Knopf des Controllers im Port.
+
+### (710) Nachtrag: Modus 1 gegen Modus 2 von `FUN_8c0470da`, und die Platz-0-Levels
+
+`FUN_8c0470da(ctx, von, bis, modus, satz)` verzweigt auf `modus & 0xffff7fff`: 1 und 3 →
+`FUN_8c045f7c(satz, von, bis, ctx)`, 2 und 4 → `FUN_8c046664(satz, &von_kopie, von, bis,
+ctx+0xc, ctx)`; alle vier hängen danach dieselben Objekt-Tests `FUN_8c116800`/`FUN_8c116980`
+(Bit 0x8000 wählt) an und nehmen den nächsten Treffer. Der Unterschied der Primitive ist
+Buchhaltung: `FUN_8c046664` reicht den **unveränderten Startpunkt** (r5 → [r15+36]) durch die
+zehn Selbstaufrufe, während `von`/`bis` an den Teilungsebenen zerschnitten werden — die
+Trefferdistanz wird dann vom echten Start gemessen. Beide sind Strecken-Tests; ein Treffer
+direkt am Helden ist in beiden ein Treffer. Die t ≤ 0,05-Regel des Ports bleibt eine
+Abweichung wegen des punktförmigen Helden, keine Modus-Semantik.
+
+Der Held des DC: `FUN_8c111862` (758 Zeilen, ctx+0x158/+0x324/+0x350 Zustände) teilt den
+Schritt in **8 Teilschritte** und fragt jeden gegen `_col` (Modus 2, Maske 0x100); bei
+Treffer und gesetzter Spielflagge 5 (`FUN_8c08d910(_, 5)`) ruft er `FUN_8c1114dc`: ein
+**Fühler von 70** (`0x8c111580`) in Laufrichtung, bei Treffer seitlich um 35 (`0x8c1115a8`)
+bzw. 45 (`0x8c111678`) versetzt nochmals — der Ausgang sagt, auf welcher Seite Platz ist
+(Umsteuern). Kein Radius im Sinne einer Kugel; der Held kommt also auch auf dem DC bis an
+die `_col`-Wand — nur liegt die `_cam`-Wand dann offenbar nicht IN ihm. Kandidat: die
+Heldenbewegung aus `FUN_8c111862` (2–3 h).
+
+Registraturplätze: 0 = MAINMENU/Menüs/Filme, alle FA/AP_OUT/BA-Areale (Motorrad + Fuß,
+Kamera (665) aus `FUN_8c037e54`), die vier Motorrad-Lizenzen x01, SHIP_DECK/LAB_DOME-Bosse;
+7 = SXX_AQ_MAIN; 8 = alle Innenlevel und die zwölf Fuß-Lizenzen. Damit wählt der Port jetzt
+wie das Spiel: Platz 8 → Bandkamera, Platz 0 → Verfolgerkamera.

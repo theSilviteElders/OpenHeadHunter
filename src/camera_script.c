@@ -556,6 +556,25 @@ int camera_script_frame(float dt, const float hero_pos[3],
             }
         }
     }
+    /* HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that
+     * XZ crosses (+5000..-5000), once, at frame 300 */
+    {
+        static int fr3 = 0, done = 0;
+        const char *e = getenv("HH_FLOOR_PROBE");
+        float px, pz;
+        if (e && !done && ++fr3 == 300 && sscanf(e, "%f:%f", &px, &pz) == 2) {
+            done = 1;
+            float a[3] = { px, 5000.0f, pz }, b[3] = { px, -5000.0f, pz };
+            for (int i = 0; i < 16; i++) {
+                ActHit h;
+                if (!asb_collision_query_segment(a, b, &h)) break;
+                fprintf(stderr, "[camscript] floor probe (%.0f, %.0f): _col hit y %.0f normal (%.2f, %.2f, %.2f) poly %d\n",
+                        px, pz, h.point[1], h.normal[0], h.normal[1], h.normal[2], h.poly_index);
+                a[1] = h.point[1] - 1.0f;
+            }
+            fprintf(stderr, "[camscript] floor probe (%.0f, %.0f): hero at (%.0f, %.0f, %.0f)\n", px, pz, hero_pos[0], hero_pos[1], hero_pos[2]);
+        }
+    }
     int slot = camera_slot_get_active();
     if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; return 0; }
     CsCamera *k = &g_cs[slot];
@@ -575,7 +594,9 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (k->flags & 0x1) look_at(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], g_rate_rot, g_smooth_rot, G, 1);
-    if (!(k->flags & 0x80) && !(k->flags & 0x800)) {
+    static int camcol = -1;                    /* HH_CAMCOL=0: the common pass off, for a look at what a camera was placed to see */
+    if (camcol < 0) { const char *e = getenv("HH_CAMCOL"); camcol = (e && e[0] == '0') ? 0 : 1; }
+    if (camcol && !(k->flags & 0x80) && !(k->flags & 0x800)) {
         float a[3] = { hero_pos[0], hero_pos[1] + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
         /* PORT DEVIATION, stated: a hit within the first 2 % of the

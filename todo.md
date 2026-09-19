@@ -53566,3 +53566,17 @@ transkribiert; offen bleiben die zehn festen Kameras der Engine
 (Modus 13 = Platz 8, `FUN_8c033d9c`, 757 Zeilen — vermutlich die
 Standard-Verfolgerkamera, 127 Aufrufe) und die Frage, ob `FUN_8c0470da`
 (Modus 1) einen Treffer direkt am Helden wirklich meldet.
+
+Nachtrag (708), **`API[144]` gleitet** (`FUN_8c032cbc`, gelesen): die vier
+Floats sind (a, b, c, d) — Auge und Rotation starten dort, wo die VORIGE
+Kamera stand (+0x9c/+0x90 der alten Instanz; b = 1,0 bzw. d = 1,0 springt
+die Hälfte), die Begrenzerrate wird a·|Begrenzer − Ziel| je Bild
+(0x8c2055f0), die Glättung b (0x8c2055f4), Rotationsrate c, -glättung d
+(0x8c205604/08), die Brennweite gleitet mit Rate a·|neu − alt|. Das Korpus
+ruft es 30× mit (0,15…0,4); der Port schnitt hart („applied as a cut").
+Jetzt `camera_script_blend()` vor `camera_slot_request()` (asb_api.c WIP);
+die Verfolgerkamera meldet ihr Auge je Bild (`camera_script_note_eye`,
+game_main WIP), damit ein Gleiten aus ihr heraus einen Startpunkt hat.
+Gemessen (S37_39_MALL_SEWER, Zone 11 → `API[144](11, 0,2, 0,2, 0,4, 0,4)`):
+das Auge beginnt bei der Verfolgerkamera (−1566, 252, 25475) statt am
+Ziel (−1611, 206, 26483).

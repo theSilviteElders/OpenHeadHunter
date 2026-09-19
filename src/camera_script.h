@@ -48,6 +48,12 @@
 void camera_script_register(const AgdCamera *c);     /* from agd_load() */
 void camera_script_reset(void);                       /* level teardown */
 int  camera_script_active(void);                      /* the active slot is a CAMS camera */
+/* API[144] (FUN_8c032cbc): the next activation glides from the previous
+ * eye with these constants -- a * distance per frame, smoothing b for
+ * the position, c / d for the rotation; b or d == 1.0 snaps that half. */
+void camera_script_blend(int slot, float a, float b, float c, float d);
+/* the live camera's eye each frame the chase camera owns it (the glide's start) */
+void camera_script_note_eye(const float eye[3]);
 
 /* Once per frame with the possessed object's position.  Returns 1 and the
  * eye, the (pitch, yaw, roll) and the horizontal FOV (radians) when the

@@ -40,6 +40,13 @@ typedef struct {
 
 static CsCamera g_cs[CS_SLOTS];
 static int      g_prev_active = -1;
+/* the live smoothing constants: FUN_8c032a72 resets them (25 / 0.15 /
+ * 0.15 / 0.15), FUN_8c032cbc (API[144]) sets them from its arguments */
+static float    g_rate_pos = CS_RATE, g_smooth_pos = CS_SMOOTH, g_rate_rot = CS_ROT_RATE, g_smooth_rot = CS_SMOOTH;
+static int      g_blend_pending = 0;
+static float    g_blend[4];
+static float    g_prev_eye[3];              /* the live camera's eye, for a glide */
+static int      g_prev_eye_valid = 0;
 
 /* FUN_8c0326fc's mode -> +0xa8 map for the CAMS types */
 static unsigned mode_flags(int type)
@@ -99,6 +106,12 @@ void camera_script_register(const AgdCamera *c)
         k->pivot_hold_y = as_int(c->f29) != 0;
         k->pivot_y = c->target[1];
     }
+}
+
+void camera_script_note_eye(const float eye[3])
+{
+    memcpy(g_prev_eye, eye, sizeof(g_prev_eye));
+    g_prev_eye_valid = 1;
 }
 
 int camera_script_active(void)
@@ -241,15 +254,44 @@ static void pivot_step(CsCamera *k, const float hero_pos[3])
     if (k->pivot_hold_y) k->goal[1] = k->pivot_y;
 }
 
-/* FUN_8c032a72's tail */
+void camera_script_blend(int slot, float a, float b, float c, float d)
+{
+    (void)slot;
+    g_blend[0] = a; g_blend[1] = b; g_blend[2] = c; g_blend[3] = d;
+    g_blend_pending = 1;
+}
+
+/* FUN_8c032a72's tail -- or, with API[144]'s arguments pending,
+ * FUN_8c032cbc: the eye and rotation start where the previous camera
+ * left them (unless b / d are 1.0), and the limiter's rate becomes
+ * a * |lim - goal|, the smoothing b; c / d the same for the rotation. */
 static void activate(CsCamera *k, const float hero_pos[3])
 {
     if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
     if (k->flags & 0x40) pivot_step(k, hero_pos);
-    if (!(k->flags & 0x4)) { memcpy(k->eye, k->goal, sizeof(k->eye)); memcpy(k->lim, k->goal, sizeof(k->lim)); }
+    int glide = g_blend_pending;
+    g_blend_pending = 0;
+    if (!(k->flags & 0x4)) {
+        if (glide && g_blend[1] != 1.0f && g_prev_eye_valid) {
+            memcpy(k->eye, g_prev_eye, sizeof(k->eye)); memcpy(k->lim, g_prev_eye, sizeof(k->lim));
+        } else {
+            memcpy(k->eye, k->goal, sizeof(k->eye)); memcpy(k->lim, k->goal, sizeof(k->lim));
+        }
+    }
     if (k->flags & 0x1) look_at(k, hero_pos);
-    memcpy(k->rot, k->goal_rot, sizeof(k->rot));
-    memcpy(k->lim_rot, k->goal_rot, sizeof(k->lim_rot));
+    if (!(glide && g_blend[3] != 1.0f && (k->flags & 0x4) == 0 && g_prev_eye_valid)) {
+        memcpy(k->rot, k->goal_rot, sizeof(k->rot));
+        memcpy(k->lim_rot, k->goal_rot, sizeof(k->lim_rot));
+    }
+    if (glide) {
+        float d[3] = { k->goal[0] - k->lim[0], k->goal[1] - k->lim[1], k->goal[2] - k->lim[2] };
+        g_rate_pos   = g_blend[0] * sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        g_smooth_pos = g_blend[1];
+        g_rate_rot   = g_blend[2];
+        g_smooth_rot = g_blend[3];
+    } else {
+        g_rate_pos = CS_RATE; g_smooth_pos = CS_SMOOTH; g_rate_rot = CS_ROT_RATE; g_smooth_rot = CS_SMOOTH;
+    }
 }
 
 int camera_script_frame(float dt, const float hero_pos[3],
@@ -282,10 +324,10 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (k->flags & 0x20) rail_step(k, hero_pos);
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (!(k->flags & 0x4))
-        for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], CS_RATE, CS_SMOOTH, G, 0);
+        for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);
     if (!(k->flags & 0x4))
-        for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], CS_ROT_RATE, CS_SMOOTH, G, 1);
+        for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], g_rate_rot, g_smooth_rot, G, 1);
     if (!(k->flags & 0x80) && !(k->flags & 0x800)) {
         float a[3] = { hero_pos[0], hero_pos[1] + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
@@ -306,6 +348,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     }
     memcpy(out_eye, k->eye, sizeof(float) * 3);
     memcpy(out_rot, k->rot, sizeof(float) * 3);
+    camera_script_note_eye(k->eye);
     *out_fov_h = k->fov_h;
     static int trace = -1, n = 0;
     if (trace < 0) trace = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;

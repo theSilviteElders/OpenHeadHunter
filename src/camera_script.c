@@ -231,6 +231,19 @@ static void activate(CsCamera *k, const float hero_pos[3])
 int camera_script_frame(float dt, const float hero_pos[3],
                         float out_eye[3], float out_rot[3], float *out_fov_h)
 {
+    /* HH_CAMSCRIPT_FORCE="<frame>:<slot>" -- select a CAMS slot from the
+     * outside, for a look at a camera no zone of the test run reaches */
+    {
+        static const char *e = NULL; static int parsed = 0, fr = 0, done = 0;
+        if (!parsed) { parsed = 1; e = getenv("HH_CAMSCRIPT_FORCE"); }
+        fr++;
+        int f, sl;
+        if (e && !done && sscanf(e, "%d:%d", &f, &sl) == 2 && fr >= f) {
+            done = 1;
+            camera_slot_set_active(sl);
+            fprintf(stderr, "[camscript] test: slot %d selected at frame %d\n", sl, fr);
+        }
+    }
     int slot = camera_slot_get_active();
     if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; return 0; }
     CsCamera *k = &g_cs[slot];

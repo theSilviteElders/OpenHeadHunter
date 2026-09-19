@@ -32,6 +32,10 @@ typedef struct {
      * f23/f24 the height lift near the hero */
     float    rail_a[3], rail_b[3], rail_f[3];
     float    rail_range, rail_lift, rail_lift_dist;
+    /* type 8, the pivot (FUN_8c03390c): P = +0x130 (vec_f), R = +0x13c =
+     * |f0..f2 - vec_f|, +0x140 (f29) holds the height at +0x144 (f1) */
+    float    pivot[3], pivot_r, pivot_y;
+    int      pivot_hold_y;
 } CsCamera;
 
 static CsCamera g_cs[CS_SLOTS];
@@ -87,6 +91,13 @@ void camera_script_register(const AgdCamera *c)
         k->rail_range     = (float)as_int(c->f17);            /* +0xd8, times +0x16c per frame */
         k->rail_lift      = (float)as_int(c->f23);            /* +0x104 */
         k->rail_lift_dist = (float)as_int(c->f24);            /* +0x108 */
+    }
+    if (k->type == 8) {                                       /* FUN_8c033724 */
+        memcpy(k->pivot, c->vec_f, sizeof(k->pivot));
+        float dx = c->target[0] - c->vec_f[0], dy = c->target[1] - c->vec_f[1], dz = c->target[2] - c->vec_f[2];
+        k->pivot_r = sqrtf(dx * dx + dy * dy + dz * dz);      /* FUN_8c011526 in the loader */
+        k->pivot_hold_y = as_int(c->f29) != 0;
+        k->pivot_y = c->target[1];
     }
 }
 
@@ -218,10 +229,23 @@ static void rail_step(CsCamera *k, const float hero_pos[3])
     memcpy(k->goal, Q, sizeof(k->goal));
 }
 
+/* FUN_8c03390c, the pivot: the eye on the ray from the pivot through the
+ * hero (+ attach height), R from the pivot; the height held when f29 says so. */
+static void pivot_step(CsCamera *k, const float hero_pos[3])
+{
+    float h[3] = { hero_pos[0], hero_pos[1] + k->attach_h, hero_pos[2] };
+    float d[3] = { h[0] - k->pivot[0], h[1] - k->pivot[1], h[2] - k->pivot[2] };
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l > 0.0f) for (int i = 0; i < 3; i++) d[i] = d[i] / l * k->pivot_r;
+    for (int i = 0; i < 3; i++) k->goal[i] = k->pivot[i] + d[i];
+    if (k->pivot_hold_y) k->goal[1] = k->pivot_y;
+}
+
 /* FUN_8c032a72's tail */
 static void activate(CsCamera *k, const float hero_pos[3])
 {
     if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
+    if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (!(k->flags & 0x4)) { memcpy(k->eye, k->goal, sizeof(k->eye)); memcpy(k->lim, k->goal, sizeof(k->lim)); }
     if (k->flags & 0x1) look_at(k, hero_pos);
     memcpy(k->rot, k->goal_rot, sizeof(k->rot));
@@ -256,6 +280,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
                 k->fov_h * 180.0f / 3.14159265f, k->attach ? ", looking at the hero" : "");
     }
     if (k->flags & 0x20) rail_step(k, hero_pos);
+    if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], CS_RATE, CS_SMOOTH, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);

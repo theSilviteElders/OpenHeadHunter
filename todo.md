@@ -53551,3 +53551,18 @@ A.y + (B.y − A.y)·d²(Q,A)/d²(B,A) (beides QUADRIERT, `FUN_8c011574`) + f23�
 Helden wie Typ 2 (Bit 1). Im Port als `rail_step()`, am Ende der HQ-Level
 (S48_HQ_2: fünf Schienenkameras 10–17) noch nicht im Bild geprüft — die
 Zonen dort führen über Ereignis 0x13, nicht direkt auf `API[143]`.
+
+Nachtrag (708), **Typ 8, der Drehpunkt** (`FUN_8c03390c`, 60 Zeilen, gelesen):
+H = Held + (0, f13, 0); D = (H − P)/|H − P| · R mit P = vec_f (+0x130) und
+R = |f0–2 − vec_f| (+0x13c, aus dem Lader); Ziel = P + D; f29 ≠ 0 (+0x140)
+hält die Höhe auf f1 (+0x144). Das Auge sitzt also auf dem Strahl vom
+Drehpunkt durch den Helden, R vom Drehpunkt entfernt — eine Kamera am Mast,
+die dem Helden nachschwenkt; Blick auf ihn über Bit 1 wie Typ 2. Im Port
+`pivot_step()`; 19 solche Kameras im Korpus (ANGELA_F1 11/20, die
+AP_OUT-Level 13, MALL_BAS 22). Gemessen (ANGELA_F1, `HH_CAMSCRIPT_FORCE=
+"200:11"`, Held in Zone 11): Auge (25250, 881, 56820) = P + R·Richtung,
+folgt dem Helden. Damit sind alle vier CAMS-Typen des Korpus (1/2/7/8)
+transkribiert; offen bleiben die zehn festen Kameras der Engine
+(Modus 13 = Platz 8, `FUN_8c033d9c`, 757 Zeilen — vermutlich die
+Standard-Verfolgerkamera, 127 Aufrufe) und die Frage, ob `FUN_8c0470da`
+(Modus 1) einen Treffer direkt am Helden wirklich meldet.

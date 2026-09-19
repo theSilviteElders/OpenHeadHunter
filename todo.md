@@ -53580,3 +53580,14 @@ game_main WIP), damit ein Gleiten aus ihr heraus einen Startpunkt hat.
 Gemessen (S37_39_MALL_SEWER, Zone 11 → `API[144](11, 0,2, 0,2, 0,4, 0,4)`):
 das Auge beginnt bei der Verfolgerkamera (−1566, 252, 25475) statt am
 Ziel (−1611, 206, 26483).
+
+Nachtrag (708), Platz 8 = **Modus 13** (`FUN_8c033d9c`, 757 Zeilen, nur angelesen):
+der Kopf rechnet aus dem `API[150]`-Tripel (a, b, c) — Korpus (200, 300, 50),
+Lizenz x04 (250, 400, 40), Bank (200, 300, 150) — die Mitte (a + b)/2 und die
+halbe Breite (b − a)/2, hängt sich an den Helden (+0xac) und bildet einen
+Vorhaltepunkt Held + 2·(Held − vorige Lage): eine ELASTISCHE Verfolgerkamera
+mit Abstandsband [a, b] und c als drittem Maß (Höhe?), Konstanten 70/80/100/
+170/−50/20/1,25/0,625, viermal die `_cam`-Abfrage. Das ist die Kamera, die
+S27_HQ_1, MALL_MF, BANK und die Lizenzlevel wählen (127 Aufrufe) — der Port
+fährt dort weiter seine Verfolgerkamera (665). Lesen lohnt sich; nicht
+in diesem Durchgang.

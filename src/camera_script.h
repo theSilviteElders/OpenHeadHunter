@@ -19,7 +19,9 @@
  *   F = A + f22 (B - A); the goal follows the hero's XZ projection onto
  *   A->B, f17 * scale_z behind it toward F, clamped to the rail, height
  *   along the rail plus f23 within f24 of the hero
- *   (vec_f/f29: type 8 -- FUN_8c03390c is NOT read; 8 runs here as type 2)
+ *   type 8 (bit 0x40, FUN_8c03390c, the PIVOT): the eye sits on the ray
+ *   from vec_f through the hero (+f13), |f0..f2 - vec_f| from the pivot;
+ *   f29 != 0 holds the eye's height at f1
  *
  * Per frame (mode bits of +0xa8):
  *   !0x4    : eye  += (lim - eye) * min(0.15*G, 1), lim -> goal at 25 u/frame

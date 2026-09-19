@@ -53802,3 +53802,10 @@ ungelesen. Ohne Culling zeigte Kamera 61 (S48_HQ_2) eine graue Wand statt des Ra
 Culling (708) den Raum. Die Wicklungsregel bleibt daher Vorgabe; `HH_STRIPCULL=0/1/2` für
 Vergleiche. Das Weiß in HQ_1 (712) ist mit allen drei Modi grau (Kabineninnenwand) — der weiße
 Schirm der ersten Läufe kam wohl aus einer anderen Konfiguration; nicht reproduzierbar.
+
+**(710) Korrektur zum Helden:** `FUN_8c111862` ist NICHT die Wandkollision des Helden. Seine
+8-Teilschritt-Schleife fragt `_col` nur, wenn `ctx+0x350 == 0` **und Taste 5 (Y) gehalten**
+wird (0x8c111972), und dann bei einem senkrechten Treffer (|n.y| < 0,01) den 70er-Fühler
+`FUN_8c1114dc` — das ist der Y-Modus „um Hindernisse herumsteuern", der `ctx+0x350 = 1`
+setzt. Wo der Held sonst an Wänden stoppt (und ob mit Radius), bleibt offen: Kandidaten sind der
+allgemeine Charakterbeweger (Breitphase `FUN_8c1162e8`) und `FUN_8c10c266`/`FUN_8c1108de`.

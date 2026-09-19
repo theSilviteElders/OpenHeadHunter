@@ -53524,3 +53524,30 @@ verschwinden unter 2, Jacks Gesicht unter 1) — eine Händigkeitsfrage der
 LINK-Matrizen, offen; `HH_SKINCULL=<n>` probiert, `HH_STRIPCULL=<n>` ersetzt
 die 2 der Objektpfade. `HH_CULL` (Kontextweit) hat weiter Vorrang.
 Regression 11/12/15/16/27/32/47/52 `err 0`; S22_GS bildgleich mit/ohne.
+
+Nachtrag (708), Culling nach HÄNDIGKEIT: der Widerspruch „S05_LABs Böden
+verschwinden unter Modus 2, Jacks Gesicht unter Modus 1" löst sich in der
+Matrix auf — die Böden dort stehen unter SPIEGELNDEN Knochenmatrizen
+(det < 0), und ein spiegelnder Transform kehrt die Bildschirmwicklung um, an
+der der PowerVR cullt. Regel jetzt in allen drei Pfaden (`aob_cull_for_matrix`
+in aob_loader.c, object.c WIP): det(M) < 0 → Modus 1, sonst 2, je Fläche nach
+der Matrix ihres Knochens. S05_LAB, S22_GS, FA-Nabe, Hauptmenü bildgleich;
+und die feste Kamera 61 in S27_HQ_2 (Zone 61 → `API[143](61)`, Typ 1, Auge
+(−11891, 727, 609), Sichtfeld 74°) sieht jetzt DURCH die Wand, hinter der
+der Autor sie gesetzt hat, auf Jack am Aufzug: `docs/camera_fixed_61_708.png`
+(`HH_HERO_GOTO="200:-11700:500:540"` auf Archiv 14 — das Umsetzen sitzt in
+game_main.c, WIP). Die authored Rotation (0,68 rad Nick, 1,99 rad Gier) zeigt
+auf 0,1 rad genau auf die Zone — die Konvention (Nick = asin, Gier = atan2(dx,
+dz), vorwärts +z) ist damit bestätigt.
+
+**Typ 7, die Schiene** (`FUN_8c03647c`, gelesen): A = f0–2, B = vec_e,
+F = A + f22·(B − A) (`FUN_8c033844`, Auge startet auf F); je Bild: P =
+XZ-Projektion des Helden auf die Gerade A→B (`FUN_8c097a0c`), P = F +
+scale_z·(P − F); liegt P weiter als f17·scale_z von F, rückt das Ziel Q auf
+der Geraden um genau diese Leine hinter P (Richtung F), sonst Q = F; fällt Q
+aus dem Segment (`FUN_8c097b7e`), wird das nähere Ende genommen; Höhe =
+A.y + (B.y − A.y)·d²(Q,A)/d²(B,A) (beides QUADRIERT, `FUN_8c011574`) + f23·
+(f24 − d_xz(Q, Held))/f24, wenn der Held näher als f24 ist. Blick auf den
+Helden wie Typ 2 (Bit 1). Im Port als `rail_step()`, am Ende der HQ-Level
+(S48_HQ_2: fünf Schienenkameras 10–17) noch nicht im Bild geprüft — die
+Zonen dort führen über Ereignis 0x13, nicht direkt auf `API[143]`.

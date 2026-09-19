@@ -2465,6 +2465,17 @@ void aob_texa_pause(AOBModel *model)
 }
 
 
+/* (708) the cull mode for strips under a 3x4 matrix: the PVR culls by the
+ * screen winding, which a reflecting matrix (det < 0) flips -- so mode 1
+ * there, mode 2 (the un-culled scene, pixel for pixel) otherwise. */
+static int aob_cull_for_matrix(const float *m)
+{
+    float det = m[0] * (m[5] * m[10] - m[6] * m[9])
+              - m[1] * (m[4] * m[10] - m[6] * m[8])
+              + m[2] * (m[4] * m[9]  - m[5] * m[8]);
+    return det < 0.0f ? 1 : 2;
+}
+
 void aob_render_with_matrix(const AOBModel *model, const float *m)
 {
     /* API[24]'s per-object SUN intensity applies to the vertices this
@@ -2474,7 +2485,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
     if (model->vertex_count == 0) return;
 
     int base_ctx = kmyGetRenderContext();
-    kmySetStripCull(2);                     /* (708) object strips are one-sided */
+    kmySetStripCull(aob_cull_for_matrix(m));   /* (708) object strips are one-sided */
     for (int si = 0; si < model->surface_count; si++) {
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
@@ -2909,7 +2920,6 @@ void aob_render_skinned(const AOBModel *model)
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
     int base_ctx2 = kmyGetRenderContext();
-    kmySetStripCull(2);                     /* (708) */
     for (int si = 0; si < model->surface_count; si++) {
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
@@ -2935,6 +2945,7 @@ void aob_render_skinned(const AOBModel *model)
             m = model->nodes[bni].world_matrix;
         else
             m = identity;
+        kmySetStripCull(aob_cull_for_matrix(m));   /* (708) by the bone's hand */
 
         int idx_end = idx_start + idx_count;
         if (idx_end > model->index_count) idx_end = model->index_count;

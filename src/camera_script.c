@@ -27,6 +27,11 @@ typedef struct {
     int      attach;          /* types 2/4/7/8: the possessed object */
     float    attach_h;
     float    fov_h;           /* radians */
+    /* type 7, the rail (FUN_8c03647c): A = +0xe0 (f0..f2), B = +0xec
+     * (vec_e), F = +0xf8 = A + f22 * (B - A); range = f17 * scale_z;
+     * f23/f24 the height lift near the hero */
+    float    rail_a[3], rail_b[3], rail_f[3];
+    float    rail_range, rail_lift, rail_lift_dist;
 } CsCamera;
 
 static CsCamera g_cs[CS_SLOTS];
@@ -72,6 +77,17 @@ void camera_script_register(const AgdCamera *c)
     k->fov_h    = c->f25 > 0.0f ? c->f25 : 80.0f * 3.14159265f / 180.0f;
     memcpy(k->eye, k->goal, sizeof(k->eye));
     memcpy(k->lim, k->goal, sizeof(k->lim));
+    if (k->type == 7) {
+        memcpy(k->rail_a, c->target, sizeof(k->rail_a));      /* FUN_8c03377c: +0xe0 */
+        memcpy(k->rail_b, c->vec_e, sizeof(k->rail_b));       /*               +0xec */
+        for (int i = 0; i < 3; i++)                            /* FUN_8c033844: F = A + f22 (B - A), eye = F */
+            k->rail_f[i] = k->rail_a[i] + c->f22 * (k->rail_b[i] - k->rail_a[i]);
+        memcpy(k->eye, k->rail_f, sizeof(k->eye));
+        memcpy(k->lim, k->rail_f, sizeof(k->lim));
+        k->rail_range     = (float)as_int(c->f17);            /* +0xd8, times +0x16c per frame */
+        k->rail_lift      = (float)as_int(c->f23);            /* +0x104 */
+        k->rail_lift_dist = (float)as_int(c->f24);            /* +0x108 */
+    }
 }
 
 int camera_script_active(void)
@@ -143,9 +159,69 @@ static void look_at(CsCamera *k, const float hero_pos[3])
     k->goal_rot[2] = 0.0f;
 }
 
+/* FUN_8c097a0c: the projection of P onto the line A->B, in XZ only (y
+ * keeps A's); FUN_8c097b7e: the same in 3D, 1 when it lies on the segment */
+static void proj_xz(const float a[3], const float b[3], const float p[3], float out[3])
+{
+    float dx = b[0] - a[0], dz = b[2] - a[2];
+    float d2 = dx * dx + dz * dz;
+    float t = d2 > 0.0f ? ((p[0] - a[0]) * dx + (p[2] - a[2]) * dz) / d2 : 0.0f;
+    out[0] = a[0] + t * dx; out[1] = a[1]; out[2] = a[2] + t * dz;
+}
+static int proj_3d_inside(const float a[3], const float b[3], const float p[3])
+{
+    float d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+    float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    float t = d2 > 0.0f ? ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / d2 : 0.0f;
+    return !(t > 1.0f) && !(t < 0.0f);
+}
+static float dist_xz(const float a[3], const float b[3])
+{
+    float dx = a[0] - b[0], dz = a[2] - b[2];
+    return sqrtf(dx * dx + dz * dz);
+}
+static float dist2_3d(const float a[3], const float b[3])
+{
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+
+/* FUN_8c03647c, the rail: the eye's goal follows the hero's projection
+ * onto A->B, `range` behind it toward F, clamped to the rail's ends, its
+ * height interpolated along the rail (with the DC's squared ratio) and
+ * lifted by f23 when the hero is within f24. */
+static void rail_step(CsCamera *k, const float hero_pos[3])
+{
+    const float *A = k->rail_a, *B = k->rail_b, *F = k->rail_f;
+    float range = k->rail_range * k->scale[2];
+    float P[3]; proj_xz(A, B, hero_pos, P);
+    for (int i = 0; i < 3; i++) P[i] = F[i] + (P[i] - F[i]) * k->scale[2];
+    float Q[3];
+    if (range > dist_xz(P, F)) memcpy(Q, F, sizeof(Q));
+    else {
+        float dir[3] = { F[0] - P[0], F[1] - P[1], F[2] - P[2] };
+        float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (l > 0.0f) for (int i = 0; i < 3; i++) dir[i] = dir[i] / l * range;
+        for (int i = 0; i < 3; i++) Q[i] = P[i] + dir[i];
+    }
+    if (!proj_3d_inside(A, B, Q)) {
+        if (dist2_3d(Q, B) > dist2_3d(Q, A)) memcpy(Q, A, sizeof(Q)); else memcpy(Q, B, sizeof(Q));
+    }
+    float dh = dist_xz(Q, hero_pos);
+    float lift = (k->rail_lift_dist > dh && k->rail_lift_dist != 0.0f)
+                 ? (k->rail_lift_dist - dh) * k->rail_lift / k->rail_lift_dist : 0.0f;
+    float y = A[1] + lift;
+    float L2 = (B[0] - A[0]) * (B[0] - A[0]) + (B[2] - A[2]) * (B[2] - A[2]);
+    float l2 = (Q[0] - A[0]) * (Q[0] - A[0]) + (Q[2] - A[2]) * (Q[2] - A[2]);
+    if (L2 > 0.0f) y += (B[1] - A[1]) * l2 / L2;
+    Q[1] = y;
+    memcpy(k->goal, Q, sizeof(k->goal));
+}
+
 /* FUN_8c032a72's tail */
 static void activate(CsCamera *k, const float hero_pos[3])
 {
+    if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
     if (!(k->flags & 0x4)) { memcpy(k->eye, k->goal, sizeof(k->eye)); memcpy(k->lim, k->goal, sizeof(k->lim)); }
     if (k->flags & 0x1) look_at(k, hero_pos);
     memcpy(k->rot, k->goal_rot, sizeof(k->rot));
@@ -166,6 +242,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
                 slot, k->type, k->flags, k->eye[0], k->eye[1], k->eye[2], k->rot[0], k->rot[1],
                 k->fov_h * 180.0f / 3.14159265f, k->attach ? ", looking at the hero" : "");
     }
+    if (k->flags & 0x20) rail_step(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], CS_RATE, CS_SMOOTH, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);

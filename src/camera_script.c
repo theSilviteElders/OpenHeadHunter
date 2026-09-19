@@ -520,6 +520,25 @@ int camera_script_frame(float dt, const float hero_pos[3],
             fprintf(stderr, "[camscript] test: slot %d selected at frame %d\n", sl, fr);
         }
     }
+    /* HH_LAYER_PROBE=<frame>: how far do the _col and the _cam layer sit
+     * from the hero, in eight directions at waist height -- for the
+     * question whether a _cam wall can lie INSIDE the hero */
+    {
+        static int fr2 = 0, want = -2;
+        if (want == -2) { const char *e = getenv("HH_LAYER_PROBE"); want = e ? atoi(e) : -1; }
+        if (want >= 0 && ++fr2 == want) {
+            for (int i = 0; i < 8; i++) {
+                float ang = (float)i * 3.14159265f / 4.0f;
+                float a[3] = { hero_pos[0], hero_pos[1] + 100.0f, hero_pos[2] };
+                float b[3] = { a[0] + sinf(ang) * 2000.0f, a[1], a[2] + cosf(ang) * 2000.0f };
+                ActHit hc, hk;
+                int c = asb_collision_query_segment(a, b, &hc), k = asb_camera_query_segment(a, b, &hk);
+                fprintf(stderr, "[camscript] layer probe %3.0f deg: _col %s  _cam %s\n", ang * 180.0f / 3.14159265f,
+                        c ? ({ static char s1[32]; snprintf(s1, 32, "%6.0f", hc.t * 2000.0f); s1; }) : "  none",
+                        k ? ({ static char s2[32]; snprintf(s2, 32, "%6.0f", hk.t * 2000.0f); s2; }) : "  none");
+            }
+        }
+    }
     int slot = camera_slot_get_active();
     if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; return 0; }
     CsCamera *k = &g_cs[slot];

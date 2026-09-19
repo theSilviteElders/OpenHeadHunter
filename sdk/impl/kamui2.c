@@ -169,6 +169,32 @@ static void input_poll(void)
         g_input.gp_trigger_r = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
     }
 
+    /* HH_KEYS="<frame>:<key>[:<frames>],..." -- headless key presses by
+     * SDL scancode name ("V", "Return", "W"), held for <frames> (default
+     * 1) from the given poll; the test aid for anything a key does */
+    {
+        static const char *spec = NULL; static int parsed = 0, frame = 0;
+        static struct { int at, len, sc; } ev[32]; static int n = 0;
+        if (!parsed) {
+            parsed = 1; spec = getenv("HH_KEYS");
+            if (spec) {
+                char buf[512]; snprintf(buf, sizeof(buf), "%s", spec);
+                for (char *tok = strtok(buf, ","); tok && n < 32; tok = strtok(NULL, ",")) {
+                    char name[32] = {0}; int at = 0, len = 1;
+                    if (sscanf(tok, "%d:%31[^:]:%d", &at, name, &len) >= 2) {
+                        int sc = SDL_GetScancodeFromName(name);
+                        if (sc != SDL_SCANCODE_UNKNOWN) { ev[n].at = at; ev[n].len = len; ev[n].sc = sc; n++; }
+                        else fprintf(stderr, "[kamui2] HH_KEYS: unknown key '%s'\n", name);
+                    }
+                }
+            }
+        }
+        frame++;
+        for (int i = 0; i < n; i++)
+            if (frame >= ev[i].at && frame < ev[i].at + ev[i].len) g_input.keys[ev[i].sc] = 1;
+            else if (frame == ev[i].at + ev[i].len) g_input.keys[ev[i].sc] = 0;
+    }
+
     if (g_player_input_suppressed) suppress_player_input();
 }
 

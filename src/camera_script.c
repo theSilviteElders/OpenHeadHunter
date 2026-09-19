@@ -291,6 +291,23 @@ void camera_script_register(const AgdCamera *c)
     }
 }
 
+/* (711) FUN_8c0345c4(angle): the hero controller's camera button.  With
+ * slot 8 selected (0x8c2055d0 == 8) and the pause camera (slot 3) not
+ * live: FUN_8c0339e4(slot 8, angle) puts the anchor behind the hero at
+ * that angle, one handler step, 0x8c148850 = 9, FUN_8c034654(8).  Its
+ * callers (0x8c1034f0..0x8c1035d6): X held (virtual key 4 -> 0x69 -> Maple
+ * 0x400), the hero standing (ctx+0xfc <= 0.5), angle 0 -- or +-110 deg
+ * (1.9198622) by the stick's x with ctx+0x328 == 1.0. */
+int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_rad)
+{
+    if (camera_slot_get_active() != 8 || !g_cs[8].used) return 0;
+    camera_script_init_behind(angle_rad, hero_pos, hero_yaw);
+    if (getenv("HH_CAMSCRIPT_TRACE"))
+        fprintf(stderr, "[camscript] recenter: anchor at %.0f deg behind the hero -> (%.0f, %.0f, %.0f)\n",
+                angle_rad * 180.0f / 3.14159265f, g_anchor[0], g_anchor[1], g_anchor[2]);
+    return 1;
+}
+
 void camera_script_note_hero_yaw(float yaw)
 {
     g_hero_yaw = yaw;

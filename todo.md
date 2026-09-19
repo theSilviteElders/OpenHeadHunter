@@ -53783,3 +53783,22 @@ gezeichnet. Der Held steht laut Sichtlinien-Log im Fahrstuhl (`Hq\dynamic_Elevat
 `HiBak_Elevator_2`) — die Kamera hängt in der Kabine, deren Innenflächen weiß erscheinen.
 Das Intro (`e2_hq_cut01` + `cam_e2_hq_cut01`) wird geladen, aber nie gestartet (kein
 `play_cutscene` im Log): der Auslöser (Fahrstuhlfahrt? Ereignis?) fehlt im Port. Offen.
+
+## (713) Seit (708) fehlte jeder Text — der Cull-Zustand blieb nach der Streifenschleife an
+
+Untertitel („I'd say he picked up 'crime doesn't pay'."), Leveltitel („Wolfpack HQ F4") und die
+Statuszeile des Debug-Overlays waren seit (708) unsichtbar: die Streifenschleife in
+`render_contexts()` schaltet `GL_CULL_FACE` je Streifen, ließ es nach dem letzten Streifen an,
+und `kmyDrawText`/ui_text zeichnen sofort im GL-Zustand — mit einer Wicklung, die der Modus
+wegcullt. Fix: `glDisable(GL_CULL_FACE)` am Schleifenende (kamui2.c). Bemerkt erst, als ein
+Versuch ohne Culling die Texte zurückbrachte.
+
+Der Versuch selbst: die Streifenkontexte, die das Spiel lesbar baut, setzen alle
+`nCullingMode = 0` (Film `FUN_8c11e490` Wort [8], sechs Schattenköpfe `FUN_8c03f256`) oder 3
+(Modifier-Kopf `FUN_8c091ef0`); `kmChangeStripCullingMode` hat keinen Aufrufer; eine Suche nach
+Kontextspeichern mit 1 oder 2 findet keinen. Die Köpfe der MODELLoberflächen entstehen aber
+anderswo (nicht über `kmGenerateStripHead*`, nur 4 Aufrufstellen, keine im Modellpfad) —
+ungelesen. Ohne Culling zeigte Kamera 61 (S48_HQ_2) eine graue Wand statt des Raums, mit
+Culling (708) den Raum. Die Wicklungsregel bleibt daher Vorgabe; `HH_STRIPCULL=0/1/2` für
+Vergleiche. Das Weiß in HQ_1 (712) ist mit allen drei Modi grau (Kabineninnenwand) — der weiße
+Schirm der ersten Läufe kam wohl aus einer anderen Konfiguration; nicht reproduzierbar.

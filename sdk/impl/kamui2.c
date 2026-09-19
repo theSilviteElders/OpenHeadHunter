@@ -1005,6 +1005,11 @@ static void context_flush(int ctx)
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_BLEND);
+    /* (713) the per-strip cull of (708) left GL_CULL_FACE on after the
+     * last strip; the immediate-mode text (kmyDrawText, ui_text.c's
+     * subtitles and level titles, the status line) assumes it off and was
+     * wound the culled way -- every text vanished since (708). */
+    glDisable(GL_CULL_FACE);
     if (use_lighting) {
         glDisable(GL_LIGHTING);
         glDisable(GL_COLOR_MATERIAL);

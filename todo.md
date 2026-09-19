@@ -53601,3 +53601,25 @@ vorschreibt. Schießen und Sehen-Lassen ist also der Fehlschlag; bestanden
 wird ungesehen (Raum leer ODER vorbeigeschlichen zur Zone 1). Waffe,
 Lock-on, Projektil, Trefferreaktion und Alarmkette laufen im Port bis zum
 Urteil durch.
+
+## (709) Platz 8, die Bandkamera des Modus 13 — als Zuschaltung (`HH_CAM8=1`)
+
+`FUN_8c033d9c` (erste Hälfte) und `FUN_8c0339e4` (API[151]) gelesen: das
+`API[150]`-Tripel (a, b, c) ist ein XZ-Abstandsband [a, b] und die Höhe c
+über dem Vorhaltepunkt L = Held + 2·(Held − vorige Lage) — Vorgaben im
+Abbild 200 / 350 / 50 (`0x8c14885c/60/64`, Korpus-Aufrufe 200/300/50,
+250/400/40, 200/300/150). Der Anker +0xf8 bleibt stehen, solange
+|L − Anker| in [a, b] liegt; läuft der Held davon, wird der Anker auf
+Abstand b nachgezogen, kommt er näher als a, auf a zurückgeschoben
+(Richtung bleibt, y = L.y + c). Blickhöhe (+0x11c) 70; näher als 100:
+70 + 1,25·(100 − d) und y − 0,625·(100 − d); näher als 20: 170 und y − 50.
+`API[151](winkel)` (`FUN_8c0339e4`) setzt den Anker b hinter den Helden,
+gedreht um den Winkel (Grad → `DAT_8c023b44` = π/180), mit einer
+`_cam`-Abfrage (Modus 2, ab Held + 80). Im Port `band_step()` in
+camera_script.c als Typ 13 auf Platz 8; die vier `_cam`-Abfragen der
+zweiten Hälfte (0x8c0340ba…0x8c034570, mit „bewegt"-Flagge local112) sind
+NICHT gelesen, daher nur die gemeinsame Held+100→Auge-Abfrage — und deshalb
+vorerst Zuschaltung: `HH_CAM8=1`. Gemessen (S22_GS, `HH_WALK_TEST`): das
+Auge steht bei ~350 hinter dem Helden und rührt sich nicht, bis er das
+Band verlässt (`docs/`-Bild noch keins; die Kamera stand einmal hinter
+einem Zaun, den die Verfolgerkamera (665) meidet).

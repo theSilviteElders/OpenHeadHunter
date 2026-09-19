@@ -53716,3 +53716,38 @@ Registraturplätze: 0 = MAINMENU/Menüs/Filme, alle FA/AP_OUT/BA-Areale (Motorra
 Kamera (665) aus `FUN_8c037e54`), die vier Motorrad-Lizenzen x01, SHIP_DECK/LAB_DOME-Bosse;
 7 = SXX_AQ_MAIN; 8 = alle Innenlevel und die zwölf Fuß-Lizenzen. Damit wählt der Port jetzt
 wie das Spiel: Platz 8 → Bandkamera, Platz 0 → Verfolgerkamera.
+
+## (711) Die Kamerataste des Helden (`FUN_8c0345c4`) — und endlich die Padbelegung
+
+`FUN_8c0345c4(winkel)`: wenn `0x8c2055d0 == 8` (Platz 8 gewählt) und die Pausenkamera (Platz 3,
+`DAT_8c2051dc`) nicht die lebende ist: `FUN_8c0339e4(Platz 8, winkel)` — Anker hinter dem Helden
+unter diesem Winkel —, ein Handlerschritt `FUN_8c033d9c`, `0x8c148850 = 9`, `0x8c148854 = 0`,
+`FUN_8c034654(8)`. Fünf Aufrufer im Heldencontroller (0x8c1034f0–0x8c1035d6), Bedingungen:
+aktive Kamera 8, `ctx+0x238 == 0`, **virtuelle Taste 4 gedrückt** (`FUN_8c08d910(pad, 4)`),
+`ctx+0xfc ≤ 0,5` (der Held steht), `ctx+0x188 == 0 || ctx+0x198 != 8`. Dann: `ctx+0x328 == 1,0`
+→ Stick-x > 0,1: +110° (1,9198622 rad), < −0,1: −110°, sonst abwechselnd ±110° (Umschalter
+`0x8c152464`); `ctx+0x328 != 1,0` → Winkel 0 und `ctx+0xc0 = 4/G` Bilder Sperre.
+
+**Die Padbelegung**, bislang „ohne Belegung nicht übertragbar" (puzzle_input.h): `FUN_8c08d3f4(pad,
+taste, eingang)` legt einen Tastensatz an (0x20-Byte-Knoten: +0 Eingang, +4 Taste, +0xc gedrückt,
++0x1c nächster), `FUN_8c09155c` kennt die gültigen Eingänge 100–107, 0x78/0x79, 0x82–0x85,
+0x8c–0x8f, und `FUN_8c091640` löst sie gegen das Maple-Wort auf (`on`-Register & Bit, Flanke aus
+`press`): **100 = Start (0x8), 0x65 = A (0x4), 0x66 = B (0x2), 0x67 = C (0x1), 0x68 = D (0x800),
+0x69 = X (0x400), 0x6a = Y (0x200), 0x6b = Z (0x100); 0x78 = linker Auslöser (+0x1a), 0x79 =
+rechter (+0x18); 0x82–0x85 = Stick (Halbachsen ab +0x1c); 0x8c/8d/8e/8f = Kreuz oben/unten/
+links/rechts (0x10/0x20/0x40/0x80)**. Die Standardsätze baut `FUN_8c08dce8` je Spielmodus
+(0x8c08dd14–0x8c08e6e0, sieben Blöcke); der Fußsatz (0x8c08dea0): 
+
+    Taste 0 = R-Auslöser   1 = L-Auslöser   2 = A   3 = B   4 = X   5 = Y   6 = Start
+    7..10 = Stick          11..14 = Kreuz (11→0x8e links, 12→0x8f rechts, 13→0x8c oben, 14→0x8d unten)
+
+Damit: die **Kamerataste ist X** (Taste 4), das Umsteuern um Hindernisse (`FUN_8c1114dc`, (710))
+hängt an **Y** (Taste 5), das Pausenmenü an Start (Taste 6, pause_menu.c hatte es als „Achse 6").
+Menüsätze binden 0x27/0x28/0xf/0x1a–0x20 zusätzlich (Block 0x8c08dd14).
+
+Port: `camera_script_recenter(pos, yaw, winkel)` (camera_script.c); `V` oder Klick auf den
+linken Stick (game_main, WIP) — Stick seitlich gehalten: ±110°. Geprüft in S05_LAB: Held per
+`HH_HERO_GOTO` auf yaw 1,57 gedreht, `HH_KEYS="300:V"` — die Kamera steht danach hinter ihm im
+Gang. Testhilfe neu: `HH_KEYS="<Bild>:<SDL-Tastenname>[:<Bilder>],..."` (kamui2.c) drückt
+beliebige Tasten kopflos. Ein erster Versuch mit `D` 60 Bilder lang lief Jack durch die Gangwand
+(Punktkollision, (710)) — die Kamera klebte dann am Helden; nicht die Taste.

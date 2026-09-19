@@ -53809,3 +53809,26 @@ wird (0x8c111972), und dann bei einem senkrechten Treffer (|n.y| < 0,01) den 70e
 `FUN_8c1114dc` — das ist der Y-Modus „um Hindernisse herumsteuern", der `ctx+0x350 = 1`
 setzt. Wo der Held sonst an Wänden stoppt (und ob mit Radius), bleibt offen: Kandidaten sind der
 allgemeine Charakterbeweger (Breitphase `FUN_8c1162e8`) und `FUN_8c10c266`/`FUN_8c1108de`.
+
+## (714) Der Held hat einen Radius: 40 — `FUN_8c0440b0`, die Kugel gegen den BSP
+
+Die Suche nach allen Kollisionsabfragen mit der Heldenmaske 0x100 (ein `mov.w`-Literal 0x100
+in den 160 Bytes vor einem `FUN_8c0470da`/`FUN_8c046e96`-Aufruf) findet drei Stellen:
+`FUN_8c0b79aa` (ein Wanderer mit Zufall, nicht der Held), `FUN_8c1119a6` (der Y-Modus, (710)
+Korrektur) und **0x8c104260 im Heldencontroller** (Ghidra exportiert die Funktion nicht).
+Davor bei 0x8c10421e/0x8c104236: `FUN_8c03fef8(abfrage, held, 40.0, 0.0, 0x100)` baut die
+Abfrage, `FUN_8c0440b0(_col, wurzel, mitte, 40.0, 0x100)` läuft den BSP auf beiden Seiten
+jeder Ebene, der die Mitte näher als 40 kommt (`|n·c + D| < r`, rekursiv über +0x14/+0x16),
+ein Treffer verwirft den Schritt (`bra 0x8c10439e`); erst danach die Strecke
+ctx+0x178 → ctx+0x16c (`FUN_8c046e96`, Modus 2). **Jack ist eine Kugel mit Radius 40**
+(`0x8c1042a4`) — genau die Lücke, die die t ≤ 0,05-Regel der Kamera (710) und die
+Nahaufnahmen an Wänden ausfüllen mussten.
+
+Port: `src/hero_body.c` — nach dem Punkt/Rutsch-Schritt von object.c acht waagerechte Sonden
+von 40 auf Hüfthöhe, jeder Treffer näher als 40 schiebt den Helden längs der Polygonnormalen um
+den Fehlbetrag heraus (zwei Runden); `HH_HERO_BODY=0` schaltet ab, `HH_HERO_BODY_TRACE=1`
+zählt. Aufruf in object.c (WIP) nur für den Spieler. Gemessen S22_GS (`HH_WALK_TEST`): der Held
+läuft auf x = 26209 an der Wand bei ≈26249 entlang, die Bandkamera bleibt hinter ihm, kein
+„blocked" mehr; Lizenz A02 weiter CLEARED; 11/15/16/27 sauber. HQ_4s Nahaufnahme bleibt: dort
+liegt die `_cam`-Wand 24 innerhalb der `_col`-Wand (Sonde (710): 38 gegen 62) — die Kugel misst
+`_col`, wie der DC.

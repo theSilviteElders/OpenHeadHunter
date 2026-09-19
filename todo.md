@@ -53845,3 +53845,15 @@ Materialien mit Stufe ≠ 0 an — die Schritte dort bleiben stumm). Jetzt: `foo
 die Sonde (Level ohne Skript). Andere Materialien als 6/7/5 fallen auf Beton (2), wie
 `FUN_8c103168` bei 0x8c10337c. `HH_FOOTSTEP_TRACE=1` druckt die Registrierungen. Gemessen S22_GS:
 (2,1), (6,2) registriert, Beton spielt aus dem Siebenersatz. Balken 3: 378 → 380.
+
+**(714) Nachtrag, Karte des Heldencontrollers** (für die Sitzung, die ihn liest): die Funktion
+bei **0x8c103172** hat einen Rahmen von 0x2610 Bytes und kein `rts` vor 0x8c107000 — Ghidra
+exportiert sie nicht (nur `FUN_8c103034`, 55 Zeilen, davor). Ihr Kontext ist `ctx = [r15+0x260c]`
+(= 0x8c2e1a14). Gelesen: 0x8c103e90–0x8c1040e0 = Clipwahl (`FUN_8c0d6462` mit den Bänken
+0x8c240084/0x8c240100 und den Namenstabellen 0x8c14aea4/0x8c14aec8; Zustände ctx+0xfc
+(Stickbetrag), +0x100, +0x328, +0x158, +0x1ac, +0x340, +0x188, +0x130/+0x12c, +0x338);
+0x8c1041a4–0x8c10426a = der Schritt: bei ctx+0x338 == 1 ist der Schrittvektor
+(ctx+0x334·90, ·, −ctx+0x32c·90) (`0x8c104298` = 90), sonst der vorher berechnete
+(lokal +72..+80, Wurzelbewegung des Clips); ctx+0x16c += Schritt; Kugel(ctx+0x16c + ctx+0x40,
+40) gegen `_col`, dann Strecke ctx+0x178 → ctx+0x16c; 0x8c1042ba ff. mit `FUN_8c0fecb4` und π
+= die Drehung; 0x8c1034f0–0x8c1035d6 = Kamerataste ((711)). Der Y-Modus ist `FUN_8c111862`.

@@ -40,6 +40,62 @@ typedef struct {
 
 static CsCamera g_cs[CS_SLOTS];
 static int      g_prev_active = -1;
+
+/* (709) slot 8 = the engine's mode-13 camera (FUN_8c033d9c, read in its
+ * first half): the ANCHOR +0xf8 stays put while the hero's lead point
+ * L = pos + 2 * (pos - prev) is between `a` and `b` (XZ) from it, gets
+ * pulled to distance b when he runs off and pushed to a when he closes in,
+ * sits `c` above L, and looks at the hero 70 above his feet (170 when he
+ * is within 20, 70 + 1.25 * (100 - d) within 100).  The trio (a, b, c) is
+ * API[150]'s, DAT_8c14885c/60/64 = 200 / 350 / 50 by default.  API[151]
+ * (FUN_8c0339e4) puts the anchor b behind the hero at the given angle.
+ * The handler's own four _cam queries and its collision bookkeeping are
+ * NOT transcribed; the common hero+100 -> eye test stands in. */
+static float g_band[3] = { 200.0f, 350.0f, 50.0f };
+static float g_anchor[3]; static int g_anchor_valid = 0;
+static float g_hero_prev[3]; static int g_hero_prev_valid = 0;
+static float g_look_h = 70.0f;
+
+void camera_script_set_band(float a, float b, float c)
+{
+    g_band[0] = a; g_band[1] = b; g_band[2] = c;
+}
+
+void camera_script_init_behind(float angle_rad, const float hero_pos[3], float hero_yaw)
+{
+    float y = hero_yaw + angle_rad;
+    g_anchor[0] = hero_pos[0] + sinf(y) * g_band[1];
+    g_anchor[1] = hero_pos[1] + g_band[2];
+    g_anchor[2] = hero_pos[2] + cosf(y) * g_band[1];
+    g_anchor_valid = 1;
+}
+
+static void band_step(CsCamera *k, const float hero_pos[3])
+{
+    float L[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
+    if (g_hero_prev_valid)
+        for (int i = 0; i < 3; i += 2) L[i] += 2.0f * (hero_pos[i] - g_hero_prev[i]);
+    memcpy(g_hero_prev, hero_pos, sizeof(g_hero_prev)); g_hero_prev_valid = 1;
+    if (!g_anchor_valid) { g_anchor[0] = L[0] + g_band[1]; g_anchor[1] = L[1]; g_anchor[2] = L[2]; g_anchor_valid = 1; }
+    float mid = 0.5f * (g_band[0] + g_band[1]), half = 0.5f * (g_band[1] - g_band[0]);
+    float dx = g_anchor[0] - L[0], dz = g_anchor[2] - L[2];
+    float d = sqrtf(dx * dx + dz * dz);
+    float e = d - mid;
+    if (e > half || e < -half) {
+        float want = e > half ? g_band[1] : g_band[0];
+        if (d > 0.0f) { dx = dx / d * want; dz = dz / d * want; } else { dx = want; dz = 0.0f; }
+        g_anchor[0] = L[0] + dx; g_anchor[2] = L[2] + dz;
+    }
+    float y = L[1] + g_band[2];
+    g_look_h = 70.0f;
+    if (e < -half && d < 100.0f) {                 /* 0x8c034000..10: 100, 20, 70, 1.25, 0.625 */
+        if (d > 20.0f) { g_look_h = 70.0f + 1.25f * (100.0f - d); y -= 0.625f * (100.0f - d); }
+        else           { g_look_h = 170.0f; y -= 50.0f; }
+    }
+    g_anchor[1] = y;
+    memcpy(k->goal, g_anchor, sizeof(k->goal));
+    k->attach_h = g_look_h;
+}
 /* the live smoothing constants: FUN_8c032a72 resets them (25 / 0.15 /
  * 0.15 / 0.15), FUN_8c032cbc (API[144]) sets them from its arguments */
 static float    g_rate_pos = CS_RATE, g_smooth_pos = CS_SMOOTH, g_rate_rot = CS_ROT_RATE, g_smooth_rot = CS_SMOOTH;
@@ -124,6 +180,8 @@ void camera_script_reset(void)
 {
     memset(g_cs, 0, sizeof(g_cs));
     g_prev_active = -1;
+    g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0;
+    g_band[0] = 200.0f; g_band[1] = 350.0f; g_band[2] = 50.0f;
 }
 
 void camera_script_forward(const float rot[3], float d[3])
@@ -269,6 +327,7 @@ static void activate(CsCamera *k, const float hero_pos[3])
 {
     if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
     if (k->flags & 0x40) pivot_step(k, hero_pos);
+    if (k->flags & 0x400) band_step(k, hero_pos);
     int glide = g_blend_pending;
     g_blend_pending = 0;
     if (!(k->flags & 0x4)) {
@@ -294,9 +353,27 @@ static void activate(CsCamera *k, const float hero_pos[3])
     }
 }
 
+static int band_enabled(void)
+{
+    static int v = -1;
+    /* opt-in until the handler's own four _cam queries are read: HH_CAM8=1 */
+    if (v < 0) { const char *e = getenv("HH_CAM8"); v = (e && e[0] == '1') ? 1 : 0; }
+    return v;
+}
+
 int camera_script_frame(float dt, const float hero_pos[3],
                         float out_eye[3], float out_rot[3], float *out_fov_h)
 {
+    /* slot 8 is the engine's own; give it a record once so the common
+     * frame below can drive it (type 13, flags 0x401) */
+    if (band_enabled() && !g_cs[8].used) {
+        CsCamera *k = &g_cs[8];
+        memset(k, 0, sizeof(*k));
+        k->used = 1; k->type = 13; k->flags = 0x401;
+        k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
+        k->attach = 1; k->attach_h = 70.0f;
+        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+    }
     /* HH_CAMSCRIPT_FORCE="<frame>:<slot>" -- select a CAMS slot from the
      * outside, for a look at a camera no zone of the test run reaches */
     {
@@ -323,6 +400,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     }
     if (k->flags & 0x20) rail_step(k, hero_pos);
     if (k->flags & 0x40) pivot_step(k, hero_pos);
+    if (k->flags & 0x400) band_step(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);

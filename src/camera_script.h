@@ -52,6 +52,11 @@ int  camera_script_active(void);                      /* the active slot is a CA
  * eye with these constants -- a * distance per frame, smoothing b for
  * the position, c / d for the rotation; b or d == 1.0 snaps that half. */
 void camera_script_blend(int slot, float a, float b, float c, float d);
+/* (709) slot 8, the engine's mode-13 band camera: API[150]'s trio and
+ * API[151]'s placement behind the hero; opt-in with HH_CAM8=1 (the
+ * handler's own collision passes are not read), else the chase camera */
+void camera_script_set_band(float a, float b, float c);
+void camera_script_init_behind(float angle_rad, const float hero_pos[3], float hero_yaw);
 /* the live camera's eye each frame the chase camera owns it (the glide's start) */
 void camera_script_note_eye(const float eye[3]);
 

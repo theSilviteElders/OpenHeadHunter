@@ -49,12 +49,17 @@ static int      g_prev_active = -1;
  * is within 20, 70 + 1.25 * (100 - d) within 100).  The trio (a, b, c) is
  * API[150]'s, DAT_8c14885c/60/64 = 200 / 350 / 50 by default.  API[151]
  * (FUN_8c0339e4) puts the anchor b behind the hero at the given angle.
- * The handler's own four _cam queries and its collision bookkeeping are
- * NOT transcribed; the common hero+100 -> eye test stands in. */
+ * (710) Its second half (0x8c0340ba..0x8c034570) is the handler's own
+ * _cam pass, see band_collide() below. */
+/* the live smoothing constants: FUN_8c032a72 resets them (25 / 0.15 /
+ * 0.15 / 0.15), FUN_8c032cbc (API[144]) sets them from its arguments */
+static float    g_rate_pos = CS_RATE, g_smooth_pos = CS_SMOOTH, g_rate_rot = CS_ROT_RATE, g_smooth_rot = CS_SMOOTH;
 static float g_band[3] = { 200.0f, 350.0f, 50.0f };
 static float g_anchor[3]; static int g_anchor_valid = 0;
 static float g_hero_prev[3]; static int g_hero_prev_valid = 0;
 static float g_look_h = 70.0f;
+static float g_last_lead[3]; static int g_last_lead_valid = 0;   /* 0x8c2e1e04 */
+static float g_hero_yaw = 0.0f;
 
 void camera_script_set_band(float a, float b, float c)
 {
@@ -70,13 +75,138 @@ void camera_script_init_behind(float angle_rad, const float hero_pos[3], float h
     g_anchor_valid = 1;
 }
 
+/* weak fallback for a build without the WIP asb_api.c definition */
+__attribute__((weak)) int asb_camera_tree_present(void) { return 1; }
+
+static float dist3(const float a[3], const float b[3])            /* FUN_8c011526 */
+{
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+static float dist_xz_(const float a[3], const float b[3])         /* FUN_8c011542 */
+{
+    float dx = a[0] - b[0], dz = a[2] - b[2];
+    return sqrtf(dx * dx + dz * dz);
+}
+/* FUN_8c0977c2(p, q, r): 1 when r lies on or right of the XZ line p -> q */
+static int side_of(const float p[3], const float q[3], const float r[3])
+{
+    float ux = r[0] - p[0], uz = r[2] - p[2], vx = q[0] - p[0], vz = q[2] - p[2];
+    return (ux * vz - uz * vx > 0.0f) ? 0 : 1;
+}
+
+/* (710) FUN_8c033d9c, second half (0x8c0340ba..0x8c034570): the mode-13
+ * camera's own _cam pass, run after the band logic placed the new anchor.
+ *   A = lead point L raised by the look height + 80, C = new anchor at
+ *   the same height, B = old anchor at C's height (all three get the
+ *   record's +0x118 offset, whose y the first half set to the look
+ *   height).  Four FUN_8c0470da queries (mode 2, hero ignored, mask 0x80):
+ *   1. B -> C when the anchor retreated (dist_xz(A,C) > dist_xz(A,B)):
+ *      a hit puts C at the hit point + 0.01 * normal, at B's height --
+ *      the camera does not back through a wall.
+ *   2. A -> C: clear means the eye is accepted.  Blocked means the hero
+ *      walked round a corner: bisect at most four times between the last
+ *      frame's lead point D (0x8c2e1e04, assumed clear) and A, querying
+ *      M -> B each time; every blocked midpoint moves A' and remembers the
+ *      hit point P.  If any step hit, P is nudged 2 units sideways
+ *      (perpendicular to A -> P in XZ, to the side of D as decided by
+ *      FUN_8c0977c2(A, B, D)) and the eye swings toward it at the old
+ *      distance capped at b (0x8c148860) -- round the corner.
+ *   3./4. A -> C once more: a hit clamps C to the hit point.
+ *   Then 0x8c2e1e04 = A, and, with the active camera in mode 13, the live
+ *   rates become 25 / 0.3 (position) and 0.2 / 0.15 (rotation); without a
+ *   _cam tree only the two smoothings are set.  The "height unchanged"
+ *   flag (local 0x70, C.y == B.y before the offsets) compares a fresh
+ *   feet+c against last frame's stored feet+c+look+80 and never fires;
+ *   it is transcribed as always false: goal and anchor take C. */
+/* the A -> C queries start at the lead point, which sits in the wall
+ * whenever the hero presses against it (the lead runs two frames ahead of
+ * him, and the port's hero gets within a unit of a _cam wall); the same
+ * stated deviation as the common pass in camera_script_frame(): a hit
+ * inside the first 2 % of the segment is the hero at the wall, not an
+ * occluder */
+static int hit_from_lead(const float a[3], const float b[3], ActHit *h)   /* also the bisection's M -> B */
+{
+    return asb_camera_query_segment(a, b, h) && h->t > 0.05f;
+}
+
+static void band_collide(CsCamera *k, const float L[3], const float old_anchor[3])
+{
+    float lift = g_look_h + 80.0f;                       /* +0x118 offset y, then 0x8c034144 */
+    float A[3] = { L[0], L[1] + lift, L[2] };
+    float C[3] = { g_anchor[0], g_anchor[1] + lift, g_anchor[2] };
+    float B[3] = { old_anchor[0], C[1], old_anchor[2] };
+    ActHit h;
+    if (asb_camera_tree_present()) {
+        if (dist_xz_(A, C) > dist_xz_(A, B) && asb_camera_query_segment(B, C, &h)) {
+            for (int i = 0; i < 3; i++) C[i] = h.point[i] + 0.01f * h.normal[i];
+            C[1] = B[1];
+        }
+        if (hit_from_lead(A, C, &h)) {
+            float d = dist3(A, C), P[3], D[3], Ap[3];
+            int hit_any = 0;
+            memcpy(P, h.point, sizeof(P));
+            memcpy(D, g_last_lead_valid ? g_last_lead : A, sizeof(D));
+            memcpy(Ap, A, sizeof(Ap));
+            for (int i = 0; i < 4 && dist3(D, Ap) > 1.0f; i++) {
+                float M[3] = { 0.5f * (D[0] + Ap[0]), 0.5f * (D[1] + Ap[1]), 0.5f * (D[2] + Ap[2]) };
+                if (hit_from_lead(M, B, &h)) { memcpy(Ap, M, sizeof(Ap)); memcpy(P, h.point, sizeof(P)); hit_any = 1; }
+                else                                     memcpy(D, M, sizeof(D));
+            }
+            if (hit_any) {
+                float V[3] = { P[0] - A[0], 0.0f, P[2] - A[2] };
+                float len = sqrtf(V[0] * V[0] + V[2] * V[2]);
+                if (len > 0.0f) { V[0] *= 2.0f / len; V[2] *= 2.0f / len; }
+                float W[3];
+                if (side_of(A, B, D)) { W[0] = -V[2]; W[1] = 0.0f; W[2] =  V[0]; }
+                else                  { W[0] =  V[2]; W[1] = 0.0f; W[2] = -V[0]; }
+                for (int i = 0; i < 3; i++) P[i] += W[i];
+                float r = d < g_band[1] ? d : g_band[1];
+                float Q[3] = { P[0] - A[0], P[1] - A[1], P[2] - A[2] };
+                float ql = sqrtf(Q[0] * Q[0] + Q[1] * Q[1] + Q[2] * Q[2]);
+                if (ql > 0.0f) for (int i = 0; i < 3; i++) C[i] = A[i] + Q[i] * (r / ql);
+            }
+            if (hit_from_lead(A, C, &h)) memcpy(C, h.point, sizeof(C));
+            if (getenv("HH_CAMSCRIPT_TRACE"))
+                fprintf(stderr, "[camscript] band: lead (%.0f, %.0f, %.0f) blocked, %s -> eye (%.0f, %.0f, %.0f)\n",
+                        A[0], A[1], A[2], hit_any ? "swung round the corner" : "clamped", C[0], C[1], C[2]);
+        }
+        memcpy(g_last_lead, A, sizeof(g_last_lead)); g_last_lead_valid = 1;
+        g_rate_pos = 25.0f; g_rate_rot = 0.2f;           /* 0x8c2055f0 / 0x8c205604 */
+    }
+    g_smooth_pos = 0.3f; g_smooth_rot = 0.15f;           /* 0x8c2055f4 / 0x8c205608 */
+    memcpy(k->goal, C, sizeof(k->goal));
+    g_anchor[0] = C[0]; g_anchor[1] = C[1] - lift; g_anchor[2] = C[2];
+}
+
 static void band_step(CsCamera *k, const float hero_pos[3])
 {
     float L[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
-    if (g_hero_prev_valid)
-        for (int i = 0; i < 3; i += 2) L[i] += 2.0f * (hero_pos[i] - g_hero_prev[i]);
+    float old_anchor[3];
+    /* the DC's lead is matrix position minus position field, i.e. this
+     * frame's own step (0 on a placement); the port's previous-frame
+     * difference has to reject a jump: more than 100 units (the run is
+     * ~14 per frame) is a spawn or a script, not a step */
+    if (g_hero_prev_valid) {
+        float jx = hero_pos[0] - g_hero_prev[0], jz = hero_pos[2] - g_hero_prev[2];
+        if (jx * jx + jz * jz < 100.0f * 100.0f)
+            for (int i = 0; i < 3; i += 2) L[i] += 2.0f * (hero_pos[i] - g_hero_prev[i]);
+    }
     memcpy(g_hero_prev, hero_pos, sizeof(g_hero_prev)); g_hero_prev_valid = 1;
-    if (!g_anchor_valid) { g_anchor[0] = L[0] + g_band[1]; g_anchor[1] = L[1]; g_anchor[2] = L[2]; g_anchor_valid = 1; }
+    /* (710) the hero controller's FUN_8c0345c4(0) -- FUN_8c0339e4 at
+     * angle 0, one handler step, slot 8 -- puts the anchor straight
+     * behind him; without a recorded anchor the port starts there too */
+    if (g_anchor_valid && g_hero_prev_valid) {
+        float jx = hero_pos[0] - g_hero_prev[0], jz = hero_pos[2] - g_hero_prev[2];
+        if (jx * jx + jz * jz > 400.0f * 400.0f) g_anchor_valid = 0;   /* a spawn / teleport, not a step */
+    }
+    if (!g_anchor_valid) {
+        camera_script_init_behind(0.0f, hero_pos, g_hero_yaw);
+        if (getenv("HH_CAMSCRIPT_TRACE"))
+            fprintf(stderr, "[camscript] band: anchor placed behind the hero (%.0f, %.0f, %.0f) yaw %.2f -> (%.0f, %.0f, %.0f)\n",
+                    hero_pos[0], hero_pos[1], hero_pos[2], g_hero_yaw, g_anchor[0], g_anchor[1], g_anchor[2]);
+    }
+    memcpy(old_anchor, g_anchor, sizeof(old_anchor));
     float mid = 0.5f * (g_band[0] + g_band[1]), half = 0.5f * (g_band[1] - g_band[0]);
     float dx = g_anchor[0] - L[0], dz = g_anchor[2] - L[2];
     float d = sqrtf(dx * dx + dz * dz);
@@ -93,12 +223,9 @@ static void band_step(CsCamera *k, const float hero_pos[3])
         else           { g_look_h = 170.0f; y -= 50.0f; }
     }
     g_anchor[1] = y;
-    memcpy(k->goal, g_anchor, sizeof(k->goal));
     k->attach_h = g_look_h;
+    band_collide(k, L, old_anchor);
 }
-/* the live smoothing constants: FUN_8c032a72 resets them (25 / 0.15 /
- * 0.15 / 0.15), FUN_8c032cbc (API[144]) sets them from its arguments */
-static float    g_rate_pos = CS_RATE, g_smooth_pos = CS_SMOOTH, g_rate_rot = CS_ROT_RATE, g_smooth_rot = CS_SMOOTH;
 static int      g_blend_pending = 0;
 static float    g_blend[4];
 static float    g_prev_eye[3];              /* the live camera's eye, for a glide */
@@ -164,6 +291,11 @@ void camera_script_register(const AgdCamera *c)
     }
 }
 
+void camera_script_note_hero_yaw(float yaw)
+{
+    g_hero_yaw = yaw;
+}
+
 void camera_script_note_eye(const float eye[3])
 {
     memcpy(g_prev_eye, eye, sizeof(g_prev_eye));
@@ -180,7 +312,7 @@ void camera_script_reset(void)
 {
     memset(g_cs, 0, sizeof(g_cs));
     g_prev_active = -1;
-    g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0;
+    g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0;
     g_band[0] = 200.0f; g_band[1] = 350.0f; g_band[2] = 50.0f;
 }
 
@@ -356,8 +488,9 @@ static void activate(CsCamera *k, const float hero_pos[3])
 static int band_enabled(void)
 {
     static int v = -1;
-    /* opt-in until the handler's own four _cam queries are read: HH_CAM8=1 */
-    if (v < 0) { const char *e = getenv("HH_CAM8"); v = (e && e[0] == '1') ? 1 : 0; }
+    /* (710) on by default -- 65 of the 107 scene-registry spawns arrive on
+     * slot 8, it is the DC's on-foot follow camera; HH_CAM8=0 opts out */
+    if (v < 0) { const char *e = getenv("HH_CAM8"); v = (e && e[0] == '0') ? 0 : 1; }
     return v;
 }
 

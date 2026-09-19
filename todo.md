@@ -53751,3 +53751,28 @@ linken Stick (game_main, WIP) — Stick seitlich gehalten: ±110°. Geprüft in 
 Gang. Testhilfe neu: `HH_KEYS="<Bild>:<SDL-Tastenname>[:<Bilder>],..."` (kamui2.c) drückt
 beliebige Tasten kopflos. Ein erster Versuch mit `D` 60 Bilder lang lief Jack durch die Gangwand
 (Punktkollision, (710)) — die Kamera klebte dann am Helden; nicht die Taste.
+
+## (712) Ankunft: erst die Senkrechte, dann die Suche — wie `FUN_8c10bf4c`
+
+`asb_place_player_on_floor()` (asb_api.c, WIP) zog den Helden bislang zum nächsten
+begehbaren Polygon-**Mittelpunkt** — in HQ_4 172 Einheiten quer durch eine Wand, in HQ_1 358, in
+HQ_2 124, obwohl der Boden senkrecht unter dem Registraturpunkt liegt. Der DC sucht nie
+seitwärts: `FUN_8c09568c` übergibt die Ankunftslage an `FUN_8c0ff994`, `FUN_8c10bf4c` lotet mit
+`FUN_8c077d9c` den Boden darunter. Jetzt: Senkrechte durch den Ankunftspunkt (±3000, durch
+Decken hindurch, bis 12 Treffer, das aufwärts weisende Polygon mit dem geringsten Höhenabstand
+gewinnt) — und zwar mit `asb_collision_query_segment`, also **.ACT zuerst, dann die
+GBSP-Bodenliste des Raums**: HQ_4s Ankunftsboden (Y 1525) steht nur in letzterer, die
+`E2_HQ_4_col` hat dort kein Polygon. Erst ohne Treffer läuft die alte Mittelpunktsuche.
+Danach nimmt der Bandkamera-Anker den platzierten Helden (`camera_script_init_behind`).
+
+Gemessen: 11/12/15/16/27/32/47/52 finden den Boden senkrecht (0/−352/1392/1525/492/−4/527/−349);
+HQ_1 und HQ_2 starten jetzt ihre Intro-Skripte (Kamera 12 mit `cam_e2_hq_cut01`, Kamera 61),
+weil der Held in der richtigen Zone steht. Offen dabei: HQ_1s Intro zeigt Weiß — auch mit
+`HH_CAMCOL=0`, also nicht die Kollision; vermutlich der CANI-Pfad oder eine Blende; nicht
+verfolgt. Testhilfen (camera_script.c): `HH_FLOOR_PROBE="<x>:<z>"` (alle Polygone einer
+Senkrechten, Bild 300), `HH_CAMCOL=0` (gemeinsamer Kameradurchlauf aus).
+
+Bandkamera in kleinen Räumen (LEILA_OFFICE, HQ-Wohnung): das Auge sitzt an der Wand hinter
+Jack, 200 über den Füßen (c 50 + Blick 70 + 80 aus `0x8c034144`), und schaut steil auf seinen
+Kopf. Das ist die transkribierte Geometrie; ob der DC dort wirklich so steil steht, ließe sich
+nur am Gerät prüfen. `HH_CAM8=0` gibt die alte Verfolgerkamera zurück.

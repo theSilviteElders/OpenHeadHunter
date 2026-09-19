@@ -53464,3 +53464,63 @@ Mit dem Bit-0x2-Gate aus (706) bekommt der verbliebene Aufruf `dt = 0`,
 wenn die Simulation steht (Pause, Ergebnisschirm, VR-Menü); ebenso
 Projektile, Starrkörper, Minen, Türen, STAT-Warteschlangen und Gegner-KI
 (asb_vm.c, WIP) und die Heldenbewegung.
+
+## (708) Skriptkameras: die CAMS-Kameras des .AGD steuern jetzt das Bild (`src/camera_script.c`)
+
+Bis hierher kannte der Port die 256 Kameraplätze (API[143]/[144]/[125]…,
+(541)/(543)) und die 608 CAMS-Datensätze (317), aber das BILD kam immer von
+der Verfolgerkamera — die Skripte wählen Platz 0 (105×) und 8 (127×) am
+häufigsten, aber danach 11, 12, 101, 172, 162, 152, 14, 15 … aus dem CAMS-Block:
+über 300 Aufrufe, alle wirkungslos. Jetzt aus dem ROM gelesen:
+
+**Der Datensatz → die Instanz** (`FUN_8c0c2006`, Stapelplätze der 30 Felder):
+f0–2 → +0x148 = **Zielposition des Auges** (nicht Blickziel — die Kollision
+schiebt genau dieses Feld); f3–5 → `FUN_8c033244(−f4, −f5, −f3)` → +0x154
+= Zielrotation (Nick, Gier, Roll); f6 Platz; f7+1 Typ; f8–10 → +0x10c
+Blickpunkt ohne Objekt; f11/f12 → +0x128/+0x12c Nick-/Giersperre;
+f13 Anhängehöhe (Typen 2/4/7/8 hängen an den Besessenen — Held oder Bike);
+f14–16 ÷100 → +0x174/+0x170/+0x16c Folgemaße; f17/f18/vec_e/f23/f24 → Typ 7
+(+0xd8/+0xdc/+0xe0/+0xec/+0xf8/+0x104/+0x108); f22 → `FUN_8c033844`;
+f25 = **horizontales Sichtfeld in Bogenmaß** (`+0x124 = 0,5·Breite /
+tan(f25/2)`; die Torkameras haben 0,95 = 54°); vec_f/f29 → Typ 8.
+Und: f11–f18, f23, f24, f29 sind **Ganzzahlen** auf der Platte (`lds fpul;
+float`) — agd_loader.c liest alles als Float, das Modul nimmt das Bitmuster.
+
+**Der Bildtakt** (`FUN_8c036f40`, Flaggen +0xa8 aus `FUN_8c0326fc`): ohne
+Bit 4 wandert das Auge +0x9c zum Ziel +0x148 — Begrenzer 0x8c2055e4 mit
+25 Einheiten je 30-Hz-Bild, dann 15 % des Rests (`FUN_8c0a77c0`); Bit 1
+= `FUN_8c03679c`: Blickpunkt = Objekt + gedrehter Versatz (0, f13, 0) oder
++0x10c, `FUN_8c098b88` (Nick = asin, Gier = atan2) → Zielrotation, um den
+Rotationsschnappschuss +0x160 skaliert, sperrbar; die Rotation folgt mit
+0,15 rad/Bild und 15 %; Bit 8 = Ego-Kamera (Auge = Held, Gier + π);
+danach die `_cam`-Schicht zwischen Held+100 und Auge (`FUN_8c0470da`,
+Maske 0x80, Held ausgenommen): ein Treffer setzt Ziel, Begrenzer UND Auge
+auf den Treffpunkt. Aktivierung (`FUN_8c032a72`): Auge = Ziel, eine
+Blickrechnung, Rotation = Zielrotation, Brennweite aus +0x124.
+Bits 0x20/0x40/0x80/0x100/0x200/0x400/0x800/0x1000 = eigene Handler
+(Typ 7 `FUN_8c03647c` = Schienenkamera, Typ 8 `FUN_8c03390c`, die zehn
+festen Kameras) — NICHT gelesen; 7 und 8 laufen als Typ 2.
+
+**Port**: `camera_script.c` hält je Platz den Zustand, `agd_loader.c` meldet
+jeden CAMS-Datensatz, game_main.c (WIP) nimmt Auge + Euler statt der
+Verfolgerkamera, sobald der aktive Platz ein CAMS-Platz ist (Gier + π auf
+die Orbitkamera, Nick gleich, Sichtfeld aus f25), und lässt die
+Nickklammer (665) dafür aus. Gemessen am Tor der FA-Nabe (`API[518]` →
+Platz 150, Typ 2): Auge (16723, 576, −52124), Sichtfeld 45°, Blick auf das
+Bike — `docs/camera_script_708.png` (links Verfolger, rechts die Torkamera).
+Zwei Abweichungen, benannt: (a) ein Treffer in den ersten 5 % der Strecke
+zählt nicht (das Bike an der Torwand gab t = 0,01–0,02 und zog die Kamera
+sonst auf den Helden); (b) Kamera 150 steht HINTER der Bucht-Seitenwand
+(Polygon 5839, x 16853…17163) und sieht durch deren Rückseite — die DC
+cullt sie, der Port zeichnete sie schwarz. Deshalb:
+
+**Cull-Feld je Streifen** ((681) eingelöst, halb): `RecordedStrip.cull`,
+`kmySetStripCull(m)` in kamui2.c; `aob_render_with_matrix`/`aob_render_skinned`
+setzen 2 (die Wicklung, die in FA-Nabe und S05_LAB bildgleich zur
+ungecullten Szene ist), HUD-Streifen bleiben 0 — Radar, GEAR/KMH und
+Ortszeile bleiben stehen. **object.c's Skinning-Pfad bleibt bei 0**: seine
+Streifen kommen ANDERSHERUM gewickelt (S05_LABs Böden und Decken
+verschwinden unter 2, Jacks Gesicht unter 1) — eine Händigkeitsfrage der
+LINK-Matrizen, offen; `HH_SKINCULL=<n>` probiert, `HH_STRIPCULL=<n>` ersetzt
+die 2 der Objektpfade. `HH_CULL` (Kontextweit) hat weiter Vorrang.
+Regression 11/12/15/16/27/32/47/52 `err 0`; S22_GS bildgleich mit/ohne.

@@ -59,6 +59,7 @@ void camera_script_set_band(float a, float b, float c);
 void camera_script_init_behind(float angle_rad, const float hero_pos[3], float hero_yaw);
 /* the live camera's eye each frame the chase camera owns it (the glide's start) */
 void camera_script_note_eye(const float eye[3]);
+void camera_script_note_hero_yaw(float yaw);      /* (710) for the anchor's first placement */
 
 /* Once per frame with the possessed object's position.  Returns 1 and the
  * eye, the (pitch, yaw, roll) and the horizontal FOV (radians) when the

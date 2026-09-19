@@ -53623,3 +53623,70 @@ vorerst Zuschaltung: `HH_CAM8=1`. Gemessen (S22_GS, `HH_WALK_TEST`): das
 Auge steht bei ~350 hinter dem Helden und rührt sich nicht, bis er das
 Band verlässt (`docs/`-Bild noch keins; die Kamera stand einmal hinter
 einem Zaun, den die Verfolgerkamera (665) meidet).
+
+## (710) Die Bandkamera zu Ende gelesen — sie ist die Laufkamera des Spiels; jetzt Vorgabe
+
+Zweite Hälfte von `FUN_8c033d9c` (0x8c0340ba–0x8c034570), transkribiert als
+`band_collide()` in `src/camera_script.c`. Drei Punkte: A = Vorlaufpunkt
+(Füße auf Bodenhöhe, `0x8c2e1a7c` = Held+0x68, das `FUN_8c10bf4c` mit
+`FUN_8c077d9c` auf den Boden setzt) plus Blickhöhe (+0x11c, 70/170) plus 80
+(`0x8c034144`); C = neuer Anker auf derselben Höhe; B = alter Anker auf C's
+Höhe. Vier `FUN_8c0470da`-Abfragen, Modus 2, Held ignoriert, Maske 0x80:
+
+1. B→C nur wenn der Anker zurückgewichen ist (`dist_xz(A,C) > dist_xz(A,B)`,
+   `FUN_8c011542` = XZ-Abstand): Treffer → C = Trefferpunkt + 0,01·Normale,
+   auf B's Höhe. Die Kamera weicht nicht durch eine Wand zurück.
+2. A→C: frei → angenommen. Verdeckt → der Held ist um eine Ecke: bis zu
+   viermal Bisektion zwischen dem Vorlaufpunkt des VORIGEN Bildes D
+   (`0x8c2e1e04`, nur diese Funktion kennt ihn) und A, jeweils M→B
+   (`FUN_8c011526` = 3D-Abstand, Abbruch unter 1). Jeder verdeckte Mittelpunkt
+   rückt A' nach und merkt sich den Trefferpunkt P.
+3. Gab es einen Treffer: P wird 2 Einheiten seitlich verschoben (senkrecht zu
+   A→P in XZ; die Seite entscheidet `FUN_8c0977c2(A, B, D)` = Kreuzprodukt-
+   Vorzeichen, 1 wenn D rechts von A→B liegt), und das Auge schwenkt in Richtung
+   P auf den alten Abstand, gedeckelt auf b (`0x8c148860` = 350): um die Ecke.
+4. A→C noch einmal: Treffer → C = Trefferpunkt.
+
+Danach `0x8c2e1e04 = A`, und, wenn die aktive Kamera Modus 13 ist
+(Flagge 0x400): Raten 25 / 0,3 (Ort, `0x8c2055f0`/`f4`) und 0,2 / 0,15
+(Drehung, `0x8c205604`/`08`); ohne `_cam`-Baum (`DAT_8c148ce4 == 0`) nur die
+beiden Glättungen. Ziel (+0x148) und Anker (+0xf8) nehmen C.
+
+**Die Flagge in lokal 0x70** („C.y == B.y vor den Versätzen") vergleicht ein
+frisches Füße+c mit dem gespeicherten Füße+c+Blick+80 des Vorbilds und wird
+nie wahr — transkribiert als immer falsch. Und in den Nah-Zweigen der ersten
+Hälfte ist sie gar nicht initialisiert.
+
+**Warum Vorgabe.** `FUN_8c09568c` (der Ankunftscode, Modus 5 zu Fuß und
+Modus 6 Motorrad) stellt den Helden auf die Registraturposition, ruft
+`FUN_8c0339e4(Platz 8, 0)` — Anker geradeaus hinter ihm — und wählt dann mit
+`FUN_8c037520` den Kameraplatz der Registratur: **65 der 107 Einträge sagen
+8**. Die Bandkamera ist also die normale Laufkamera des Spiels; die
+Verfolgerkamera (665) aus `FUN_8c037e54` gilt anderswo. Dazu ruft der
+Heldencontroller (0x8c1034f0–0x8c1035d6, 5 Stellen) `FUN_8c0345c4(Winkel)` =
+Anker hinter dem Helden + ein Handlerschritt + `0x8c148850 = 9` + Platz 8:
+mit Winkel 0 als Rückstellung (mit Zähler ctx+0xc0), mit ±110°
+(1,9198622 rad) als Seitenblick, je nach ctx+0xe8 (Stick) und ctx+0x328.
+
+Port: `band_enabled()` ist an (`HH_CAM8=0` schaltet ab);
+`spawn_arrival_camera()` (asb_api.c, WIP) hängt in allen drei Spawn-Pfaden
+und nach `asb_place_player_on_floor()`; `camera_script_note_hero_yaw()` aus
+game_main; Sprünge > 100 Einheiten je Bild zählen nicht als Vorlauf
+(der DC misst Matrix−Positionsfeld, also den eigenen Schritt), > 400 setzen
+den Anker neu; `HH_WALK_TEST="<von>:<bis>[:a|d]"` für Kurvenläufe.
+
+**Abweichung, ausgesprochen:** die Abfragen, die am Vorlaufpunkt beginnen
+(A→C, M→B), ignorieren Treffer mit t ≤ 0,05 — dieselbe Regel wie im
+gemeinsamen Durchlauf. Grund: der Port-Held ist ein Punkt (object.c) und
+steht bis auf eine Einheit an `_cam`-Wänden, der Vorlaufpunkt zwei Bilder
+vor ihm liegt dann IN der Wand; ohne die Regel kollabiert das Auge auf den
+Vorlaufpunkt (gemessen S22_GS: Auge 6 Einheiten hinter dem Helden). Der DC
+kennt den Fall nicht, weil sein Held einen Radius hat.
+
+Bilder: `docs/camera_band_710.png` — S05_LAB und LICENCE_C03 mit der
+Bandkamera, beide von hinten oben, wie das Spiel. Regression 11/12/13/15/16/
+27/32/47/52 ohne Fehler; 16 und 13 waren schon vorher kaputt (Helden-
+platzierung an/unter Wänden), 27 steht nach einem Skriptsprung nah — die
+Platzierung, nicht die Kamera. Offen: `FUN_8c0470da` Modus 1 gegen Modus 2
+(`FUN_8c045f7c` gegen `FUN_8c046664` mit einem zusätzlichen Vektor); der
+Heldenradius; der Seitenblick-Knopf des Controllers im Port.

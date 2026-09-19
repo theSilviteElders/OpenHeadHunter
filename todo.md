@@ -53776,3 +53776,10 @@ Bandkamera in kleinen Räumen (LEILA_OFFICE, HQ-Wohnung): das Auge sitzt an der 
 Jack, 200 über den Füßen (c 50 + Blick 70 + 80 aus `0x8c034144`), und schaut steil auf seinen
 Kopf. Das ist die transkribierte Geometrie; ob der DC dort wirklich so steil steht, ließe sich
 nur am Gerät prüfen. `HH_CAM8=0` gibt die alte Verfolgerkamera zurück.
+
+**(712) Nachtrag, das Weiß in HQ_1:** keine Blende (Farbe schwarz), keine Kollision
+(`HH_CAMCOL=0` gleich), kein Nebel/Licht (Umschalten ändert nichts), 53 455 Dreiecke werden
+gezeichnet. Der Held steht laut Sichtlinien-Log im Fahrstuhl (`Hq\dynamic_Elevator`,
+`HiBak_Elevator_2`) — die Kamera hängt in der Kabine, deren Innenflächen weiß erscheinen.
+Das Intro (`e2_hq_cut01` + `cam_e2_hq_cut01`) wird geladen, aber nie gestartet (kein
+`play_cutscene` im Log): der Auslöser (Fahrstuhlfahrt? Ereignis?) fehlt im Port. Offen.

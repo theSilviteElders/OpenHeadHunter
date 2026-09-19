@@ -53591,3 +53591,13 @@ mit Abstandsband [a, b] und c als drittem Maß (Höhe?), Konstanten 70/80/100/
 S27_HQ_1, MALL_MF, BANK und die Lizenzlevel wählen (127 Aufrufe) — der Port
 fährt dort weiter seine Verfolgerkamera (665). Lesen lohnt sich; nicht
 in diesem Durchgang.
+
+Nachtrag (705), der Spielerweg: die Fußprüfung ist eine SCHLEICHprüfung.
+`HH_HERO_GOTO="200:2613:100:1618:0" HH_FIRE_TEST=1` auf Archiv 34: der Held
+sperrt Gegner 3 auf (606 Einheiten), trifft (40 → 20 HP), der Gegner dreht
+sich („Quick Turn Towards"), sieht ihn, Alarm 2 → 3, `API[162](−2, 0x1e, 1, 1)`
+→ FAILED nach 4 s — genau der Weg, den A02s Ereignis-0x16-Handler
+vorschreibt. Schießen und Sehen-Lassen ist also der Fehlschlag; bestanden
+wird ungesehen (Raum leer ODER vorbeigeschlichen zur Zone 1). Waffe,
+Lock-on, Projektil, Trefferreaktion und Alarmkette laufen im Port bis zum
+Urteil durch.

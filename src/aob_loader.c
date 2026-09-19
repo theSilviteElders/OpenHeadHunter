@@ -2323,6 +2323,12 @@ int aob_bind_textures(AOBModel *model)
                 model->surf_has_alpha[si] = kmyTextureHasAlpha(vram)
                     ? (kmyTextureIsPunchThrough(vram) ? 2 : 1) : 0;
                 loaded++;
+            } else {
+                /* HH_TEX_TRACE=1: a surface that will draw untextured (white) */
+                static int tr = -1;
+                if (tr < 0) tr = getenv("HH_TEX_TRACE") ? 1 : 0;
+                if (tr) fprintf(stderr, "[aob] texture missing: '%s' for surface %d of '%s'\n",
+                                tex_path, si, model->name[0] ? model->name : "?");
             }
         }
 

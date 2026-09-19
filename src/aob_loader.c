@@ -2476,6 +2476,16 @@ void aob_texa_pause(AOBModel *model)
  * there, mode 2 (the un-culled scene, pixel for pixel) otherwise. */
 static int aob_cull_for_matrix(const float *m)
 {
+    /* (713) RE-EXAMINED, kept: the DC's own strip contexts that are
+     * readable set nCullingMode = 0 (the FMV head FUN_8c11e490 word [8],
+     * six shadow heads in FUN_8c03f256) or 3 (the modifier head,
+     * FUN_8c091ef0), and kmChangeStripCullingMode has no caller -- but the
+     * MODEL surfaces' heads are built elsewhere, unread, so the winding
+     * rule stands on its scenes (S05_LAB, FA gate camera 150, HQ_2's
+     * camera 61 behind a wall).  HH_STRIPCULL=0 turns it off, 1/2 force
+     * a mode.  What (708) broke instead: every text strip (subtitles,
+     * level titles, the status line) was wound the culled way and vanished
+     * -- the draw loop now leaves GL_CULL_FACE off (kamui2.c). */
     float det = m[0] * (m[5] * m[10] - m[6] * m[9])
               - m[1] * (m[4] * m[10] - m[6] * m[8])
               + m[2] * (m[4] * m[9]  - m[5] * m[8]);

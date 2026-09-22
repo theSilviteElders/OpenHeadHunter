@@ -54212,3 +54212,36 @@ die vier `StandWall*` 2–5, die vier `CrouchStandWall*` 6–9 und dann **`HitFr
 wird woanders gewählt. Eine leichte Trefferreaktion ist damit: drei Posen in sieben Bildern, über
 die Laufpose gelegt — kein Clip, keine Unterbrechung des Gehens. Genau deshalb ersetzt dieser Port
 sie durch nichts und spielt erst die schwere Reaktion als Clip.
+
+## (723) HQ_1s graues Intro ist kein Renderfehler — Jack steht im geschlossenen Lastenaufzug
+
+Seit (713) stand im Notizbuch, S27_HQ_1 zeige „eine graue Fläche, auch ohne Culling und ohne
+Nebel", und der Verdacht lag auf der Fahrstuhlkabine oder dem Renderer. Beides ist falsch, und
+beides lässt sich in drei Messungen widerlegen:
+
+1. **Der Level zeichnet einwandfrei.** Vom selben Bild aus, nur mit dem Helden 2000 Einheiten
+   weiter (`HH_HERO_GOTO`), steht eine texturierte Lochblechwand mit Boden und dunkler Ecke im
+   Bild — `docs/hq1_spawn_723.png` zeigt beide Aufnahmen nebeneinander. Das Grau ist eine
+   **Wandfläche aus 20 Einheiten Entfernung**, kein Nebel (der Nebel des Levels ist 1000…6000 in
+   Beige 227/191/159, der Bildschirm misst 174/178/179) und keine Blende (die Radarfläche behält
+   ihre eigene Farbe).
+2. **Die Kamera ist eingeklemmt, nicht verirrt.** `HH_CAM_TRACE` zeigt Ziel (−11720, 351, 540),
+   Ausleger 159, Treffer gegen die `_cam`-Ebene bei t = 0,897 → die Kamera endet nach Abzug der
+   20er-Marge 122 Einheiten hinter dem Helden und 20 vor der Wand.
+3. **Der Held ist eingemauert.** Mit `HH_WALK_TEST` läuft er von (−11720, 199, 540) ganze
+   **34 Einheiten** und steht. Er sitzt im geschlossenen Lastenaufzug
+   (`E2_HQ_1_FREIGHT_ELEVATOR_DOOR_01/02`), Triggerzone 12.
+
+Und die Cutscene fehlt auch nicht: `e2_hq_cut01` wird geladen, die drei Kamerapfade werden
+aufgelöst, nur wird sie nie gestartet — **weil ihr Auslöser Zone 15 ist**. Im Ereignis-9-Zweig von
+`S27_HQ_1.ASB` (Befehl 1178 ff.) prüft das Skript `EVENT_ARG(0) == 15`, setzt dann Flagge 96/13
+einmalig (`API[273]`/`API[272]`) und feuert `API[162](-2, 0x13, 0, 0)`; der Ereignis-0x13-Zweig bei
+1218 ruft `API[433]`, das Abspielen der Cutscene. Der Port feuert Ereignis 9 jedes Bild korrekt
+(Zone 12 am Startpunkt), nur erreicht Jack Zone 15 nie.
+
+**Bleibt also die eigentliche Frage:** wer öffnet den Lastenaufzug? Der Startpunkt, den der Port
+wählt, ist die **Ankunftsstelle aus S27_HQ_2** (`level_spawn_pick`, Quelle `S27_HQ_2_AS`) — für
+eine Ankunft mit dem Aufzug ist das richtig, für einen Direktstart des Archivs nicht; die
+Registratur nennt (−13097, 83, −1518), und dort läuft Jack frei (Zonen −1/100, Gehstrecke
+unbegrenzt). Kandidat für den nächsten Schritt: `S27_HQ_1_AS.ASB` lesen — das Ankunftsskript
+dürfte die Türen öffnen, und wenn es das über eine noch inerte API tut, ist das die Lücke.

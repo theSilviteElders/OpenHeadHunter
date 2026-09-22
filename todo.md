@@ -54162,3 +54162,34 @@ gleitet dabei nicht mit 0,3, sondern mit **0,04 · Mischung** dorthin. `API[187]
 jetzt auf diesen Wähler ab, wie `FUN_8c05d444` es tut. Prüfhilfe: `HH_ENEMY_HEAD_TEST=idle`.
 Gemessen in S22_GS: drei Gegner mit unabhängigen Zielwinkeln (Nick 14,0° / −0,9°, Gier −20,1° /
 0,0°), Gewicht rampt auf 1,00. Regression 11/12/27/47 sauber.
+
+## (722) Der Treffer: `FUN_8c10e8b6` ist mehr als „HP abziehen"
+
+`player_hp.h` nannte `FUN_8c10e8b6` seit (642) „das Schadensprimitiv" — gelesen war es nie. Es tut
+drei Dinge: es addiert den Schaden auf **ctx+0xa8, eine laufende Summe**, es rüttelt am Pad
+(`FUN_8c1154c0`, 24 / −3) und es verzweigt über die **Art** des Treffers:
+
+| Art | Was passiert |
+|-----|--------------|
+| 0 | leichte Reaktion, Posenfolge 0 (fest) |
+| 1 | leichte Reaktion, Posenfolge `FUN_8c0b6cc4(0,2)` — eine von **drei** zufällig |
+| 2, 3 | schwere Reaktion: keine Posenfolge, dafür `FUN_8c0a79e4`/`FUN_8c0cfa24` — der **Stoß weg vom Schuss** mit −1 als Abstand |
+
+Und die Brücke dazwischen: **Art 1 wird zu Art 2, sobald die laufende Summe ctx+0xa8 über 25,0
+steht** (0x8c10ea08). Die ersten Treffer zucken also nur, später wirft es Jack um. Eine Rückstellung
+der Summe steht nur im Konstruktor (0x8c100d48) — sie läuft über den ganzen Level.
+
+Die leichte Reaktion ist **keine Clipwiedergabe, sondern eine Posenfolge**: ctx+0x2dc wählt einen
+Satz der 32-Byte-Tabelle bei **0x8c1523cc** (vier Sätze: 7 Bilder gesamt, drei Schlüsselzeiten wie
+0/2/4 und drei Posenplätze), der Sequenzer 0x8c10f900–0x8c10fc14 läuft ihn mit dem Zähler ctx+0x2e8
+ab und reicht `FUN_8c10fc30` zwei Plätze (ctx+0x2f0, ctx+0x2f4) und ein Gewicht (ctx+0x2ec), das
+`FUN_8c08ef88` über die Fortbewegungspose legt. Damit ist auch (721)s offene Frage beantwortet,
+**wofür** der Posen-Sequenzer da ist — für die Trefferreaktionen, nicht für Lenken und Neigen.
+
+**Gebaut** als `src/hero_hit.c`: die laufende Summe und die 25er-Schwelle sind die des DC; die
+leichte Reaktion hat im Port keine Entsprechung (er schaltet Clips, statt eine Pose über den Lauf zu
+legen) und wird nur protokolliert, die schwere spielt Jacks `STUMBLE_FORWARD`/`STUMBLE_BACKWARD` je
+nach Richtung des Schusses — der einzige erfundene Teil, so benannt. Verdrahtet in `projectile.c`
+(der Treffer auf den Spieler, Art 1), zurückgesetzt beim Levelwechsel. Prüfhilfe
+`HH_HERO_HIT_TRACE=1` (206 Variablen). Gemessen in S22_GS: 7, 14, 21 Schaden → Art 1, der vierte
+Treffer bei 28 → **Art 2, `STUMBLE_FORWARD` für 1,03 s**. Regression 11/12/27/47 sauber.

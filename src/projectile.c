@@ -15,6 +15,7 @@
 #include "asb_vm.h"
 #include "object.h"
 #include "player_hp.h"
+#include "hero_hit.h"
 
 /* FUN_8c0d9380's inner do-while re-runs the sweep after every ricochet
  * until the step is used up.  It has no explicit iteration cap -- the loop
@@ -379,6 +380,13 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
          * and notifies the one that was hit. */
         if (hit->object_slot == asb_get_player_slot()) {
             float left = player_hp_damage(p->damage);
+            /* (722) FUN_8c10e8b6's own job: the running total, the rumble
+             * and the reaction -- kind 1, the ordinary shot. */
+            {
+                ObjectManager *mgr = objman_get_global();
+                GameObject *pl = mgr ? objman_get(mgr, hit->object_slot) : NULL;
+                if (pl) hero_hit_react(pl, p->pos, p->damage, 1);
+            }
             fprintf(stderr, "[projectile] slot %d hit the player for %.0f (%.0f left)\n",
                     slot, p->damage, left);
         } else {

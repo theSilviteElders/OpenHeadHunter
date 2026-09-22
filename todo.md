@@ -54053,3 +54053,39 @@ Kamera zu). Regression `tools/reg.sh 11 12 15 16 27 32 47 52` sauber (err 0).
 **Offen bleibt** der Posenblender `FUN_8c10fc30` mit den 18 `STRAIGHT/FORWARD × TURN × LEAN`-Posen
 — jetzt aber mit bekannten Gewichten (ctx+0xe0 aus (718), ctx+0xe8, ctx+0xfc), und ctx+0x168
 (±45°-Akkumulator mit genau der 4°/6°-Rate) gehört zur zweiten Steuerart, nicht zum Normallauf.
+
+## (719) Der Gegnerkopf — Knochen 6 ist auch bei den Gegner-Rigs der Kopf
+
+Die offene Frage aus (717)s Nachtrag ist beantwortet, und zwar aus dem ROM, nicht aus einem Modell:
+`FUN_8c0fe79c(pose, aiobj)` ist der Zwilling von `FUN_8c1112a0` (dem Helden-Anwender) — dieselbe
+Kette `pose+96, +80, +64, +48, +32` (16-Byte-Quaternionen, also Knochen 6,5,4,3,2), dasselbe
+`FUN_8c01174c`-NLERP mit dem Gewicht aiobj+0x280, und direkt danach benennen die Schalter
+`FUN_8c03053a`/`FUN_8c030592` **Knochen 6**. Der Löser `FUN_8c0fe1a4` trägt die Konstanten des
+Helden: 70°-Kegel (1,2217), Nick ±30° (0,5236), Gier ±35° (0,6109), Kopf = Ursprung + 80, Gewicht
+zerfällt mit 0,1·G (unter 0,01 = 0), solange der Wähler 0 ist und |aiobj+0xa0| ≤ 0,2. **Ein
+Unterschied**: die Drehung ist mit `t = 0,3·G` auf **6°/Bild** gedeckelt (0x8c0fe6c8), nicht auf
+15° wie beim Helden — ein Gegner dreht den Kopf sichtbar träger als Jack.
+
+Der Setzer ist `FUN_8c0fe728(?, aiobj, wähler, nutzlast)`, davor sitzt
+`FUN_8c05d444(enemy, modus, nutzlast)` mit der Abbildung 0→0, 1→1, 2→2, 3→4 (Leerlaufblick),
+4→5, 5→2 mit enemy+0x4bb0 (letzte bekannte Heldenposition).
+
+**Gebaut** als `src/enemy_head.c` (Tabelle je Objektplatz, Wähler 0/1/3, Löser mit den obigen
+Konstanten). Die Anwendung teilt sich den Haken mit dem Helden: `head_look_bone_rotation` fragt
+jetzt für jedes Objekt, das nicht der Spieler ist, `enemy_head_get` — `object.c` musste dafür
+nicht angefasst werden. Gefahren wird er aus `asb_api.c`: Set_Focus (Subgoal 0x1f) mit einem
+Punkt, der Blick auf den Helden, solange `sees_player`/`aim_at_player` gilt, und **API[187]
+(`set_dynamic_head_mode`) ist nicht mehr inert** — Popreihenfolge z, y, x, Modus, Gegnerreferenz
+aus `FUN_8c024550`. Balken 3: 381 → **382**. Prüfhilfen `HH_ENEMY_HEAD_TRACE=1` und
+`HH_ENEMY_HEAD_TEST="<dx>:<dy>:<dz>"` (205 Variablen).
+
+Gemessen in S22_GS: drei Gegner, Gewicht rampt 0,20 → 1,00, Nick bis an die Klemme −30,0° und Gier
+−27,6° für einen Punkt 400 über und 300 hinter ihnen; ohne Testpunkt sinkt der Winkel auf ~0, weil
+die Port-KI den Gegner ohnehin ganz zum Helden dreht (auf dem DC ist das genauso — der Kopf gleicht
+nur aus, was der Körper nicht schafft). **Offen: ein Bild davon.** Vier Versuche, einen Gegner vor
+die Kamera zu bekommen (Teleport in HQ_2 und an drei Stellen in S22_GS, mit und ohne
+Skriptkamera), endeten alle vor einer Wand; der Beleg ist damit numerisch und aus dem ROM, nicht
+optisch. Regression `tools/reg.sh 11 12 15 16 27 32 47 52` sauber (err 0).
+
+Nicht nachgebaut: der Leerlaufblick der Gegner (Wähler 4/5: alle 30/60 Bilder ein neuer Nickwinkel
+−20°…+30° und eine Gier −80°…160°, 0x8c0fe3ec ff.).

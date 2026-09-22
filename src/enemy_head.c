@@ -24,7 +24,14 @@ typedef struct {
     float point[3];      /* the world point for mode 1 */
     float pitch, yaw;    /* the current head rotation, relative to the body */
     float weight;        /* aiobj+0x280 */
+    /* (721) the idle glance, selector 4 */
+    int   idle_timer;    /* aiobj+0x2a8 */
+    float idle_pitch;    /* aiobj+0x2ac */
+    float idle_yaw;      /* aiobj+0x2b0 */
+    float idle_blend;    /* aiobj+0x2a4 */
 } EnemyHead;
+
+static float frand(void) { return (float)rand() / ((float)RAND_MAX + 1.0f); }
 
 static EnemyHead s_h[ENEMY_HEAD_MAX];
 static int s_count = 0;
@@ -77,13 +84,16 @@ void enemy_head_tick(float g)
      * twin of head_look.c's HH_HEAD_LOOK_TEST) */
     static int test = -1; static float tv[3];
     if (test < 0) { const char *e = getenv("HH_ENEMY_HEAD_TEST");
-                    test = (e && sscanf(e, "%f:%f:%f", &tv[0], &tv[1], &tv[2]) == 3) ? 1 : 0; }
+                    test = 0;
+                    if (e && strcmp(e, "idle") == 0) test = 2;       /* (721) the idle glance */
+                    else if (e && sscanf(e, "%f:%f:%f", &tv[0], &tv[1], &tv[2]) == 3) test = 1; }
     ObjectManager *mgr = objman_get_global();
     for (int i = 0; i < s_count; i++) {
         EnemyHead *h = &s_h[i];
         GameObject *o = (h->slot >= 0) ? objman_get(mgr, h->slot) : NULL;
         if (!o) { h->mode = 0; h->weight = 0.0f; continue; }
-        if (test) {
+        if (test == 2) { h->mode = 4; h->target = -1; }
+        else if (test) {
             h->mode = 1; h->target = -1;
             h->point[0] = o->pos[0] + tv[0]; h->point[1] = o->pos[1] + tv[1];
             h->point[2] = o->pos[2] + tv[2];
@@ -91,14 +101,30 @@ void enemy_head_tick(float g)
 
         const float *target = NULL;
         float tp_[3];
+        int idle = 0;
         if (h->mode == 1) target = h->point;
         else if (h->mode == 3 && h->target >= 0) {
             GameObject *t = objman_get(mgr, h->target);
             if (t) { tp_[0] = t->pos[0]; tp_[1] = t->pos[1] + HEAD_Y; tp_[2] = t->pos[2]; target = tp_; }
         }
+        /* (721) selector 4, the idle glance (0x8c0fe380): every
+         * 60 * G + rand * 30 frames a new pitch of -20..+30 degrees, and
+         * on a coin flip also a new yaw of -80..+80 -- FUN_8c0b6d16 is
+         * the DC's frand, FUN_8c0b6c4c its integer rand. */
+        else if (h->mode == 4) {
+            idle = 1;
+            if (h->idle_timer <= 0) {
+                h->idle_timer = (int)(60.0f * g + frand() * 30.0f);
+                h->idle_blend = 0.0f;
+                h->idle_pitch = -DEG(20) + frand() * DEG(50);
+                if (rand() & 1) h->idle_yaw = -DEG(80) + frand() * DEG(160);
+            }
+            h->idle_timer--;
+            h->idle_blend += (1.0f - h->idle_blend) * g * 0.1f;
+        }
 
         /* 0x8c0fe220: the weight decays while nothing is selected */
-        if (h->mode == 0 || !target) {
+        if (h->mode == 0 || (!target && !idle)) {
             h->weight *= 1.0f - 0.1f * g;
             if (h->weight < 0.01f) h->weight = 0.0f;
         } else {
@@ -106,6 +132,7 @@ void enemy_head_tick(float g)
         }
 
         float tpitch = 0.0f, tyaw = 0.0f;
+        if (idle) { tpitch = h->idle_pitch; tyaw = h->idle_yaw; }
         if (target) {
             float head[3] = { o->pos[0], o->pos[1] + HEAD_Y, o->pos[2] };
             float dx = target[0] - head[0], dy = target[1] - head[1], dz = target[2] - head[2];
@@ -124,8 +151,9 @@ void enemy_head_tick(float g)
         /* 0x8c0fe658: t = 0.3 * G, the step capped at 6 degrees a frame */
         float dp = norm_angle(tpitch - h->pitch), dy_ = norm_angle(tyaw - h->yaw);
         float d = sqrtf(dp * dp + dy_ * dy_);
-        float t = 0.3f * g;
-        if (d > 0.0f && d * t > DEG(6) * g) t = DEG(6) * g / d;
+        /* 0x8c0fe4c0: the idle glance eases with 0.04 * blend instead */
+        float t = idle ? (h->idle_blend * g * 0.04f) : (0.3f * g);
+        if (!idle && d > 0.0f && d * t > DEG(6) * g) t = DEG(6) * g / d;
         if (t > 1.0f) t = 1.0f;
         if (h->weight == 0.0f) { h->pitch = h->yaw = 0.0f; }
         else { h->pitch += dp * t; h->yaw += dy_ * t; }

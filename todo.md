@@ -54129,3 +54129,36 @@ aus (`HH_HERO_GOTO` auf Y 1200) `aim +1,00 → GUN_FIRE_LOW`. Regression 11/12/2
 `FUN_8c1000c8` liest (+0x0c siebenmal, +0x38 siebenmal) — und die Frage, wo die 18 Lean/Turn-Posen
 wirklich verbraucht werden, ist wieder offen: `FUN_8c10ee2c` (1241 Zeilen) und `FUN_8c10c266`
 (2435) sind die verbliebenen ungelesenen Brocken des Heldencodes.
+
+## (721) Die 18 Posen sind gefunden — und der Leerlaufblick der Gegner ist gebaut
+
+**Wo die Lean/Turn-Posen herkommen.** Die Namen stehen doch im ROM, nur in gemischter
+Schreibweise (deshalb fand die erste Suche nichts): ein zusammenhängender Zeichenblock ab
+`0x8c1409d0` listet `Straight`, `StraightTurnRight`, `StraightTurnLeft`,
+`StraightTurnRightLeanRight`, `StraightTurnLeftLeanRight`, `StraightTurnRightLeanLeft`,
+`StraightTurnLeftLeanLeft`, `StraightLeanRight`, `StraightLeanLeft` — **neun** — und danach
+dieselben neun mit `Forward`. Also kein 18er-Sammelsurium, sondern **zwei Haltungen × ein
+3×3-Blendfeld** (Drehung links/mitte/rechts × Neigung links/mitte/rechts). Geladen werden sie in
+`0x8c111ff4`–`0x8c112180` einzeln über den `.AIA`-Lader `FUN_8c0bdaac(ziel, PLATZ, archiv, name)`
+mit **fest einkompilierten Platznummern**: 0–8 die Straight-Familie, 9–17 die Forward-Familie,
+18 `BothFeetOnGround`, 19 `Jump`, dann `HeadStraight`, `Ready`, die vier `StandWall*` und die vier
+`CrouchStandWall*`. Vorher reserviert `FUN_8c0991b0(tabelle, 20)` die Plätze. Die Namen decken
+sich genau mit den 42 `.AIA`-Dateien in `assets/HERO/OBJECT/JACK/`.
+
+**Wie sie gemischt werden**, ist nur zur Hälfte geklärt: `FUN_8c10fc30` ruft an einer Stelle
+`FUN_8c08ef88(ausgabe, pose_a, pose_b, 0, 14, gewicht)` — zwei Posen aus genau dieser Tabelle,
+adressiert über **ctx+0x2f4** und **ctx+0x2f0**, mit **ctx+0x2ec** als Gewicht (14 = die
+Knochenzahl). Geschrieben werden die drei Felder von einem Satz-getriebenen Automaten bei
+`0x8c10f900`–`0x8c10fc14`, der einen Datensatz (`+4` Grenze, `+8`, `+16` Zielplatz) mit einem
+Zähler ctx+0x2e8 abarbeitet: Gewicht = Zähler / Grenze. Das ist ein **Posen-Sequenzer**
+(„von Platz A nach Platz B in N Bildern"), nicht die 3×3-Gewichtung aus Lenken und Neigen — wo
+diese Gewichte gebildet werden, bleibt offen. Ungelesen bleiben `FUN_8c10ee2c` (1241 Zeilen) und
+`FUN_8c10c266` (2435).
+
+**Gebaut: der Leerlaufblick der Gegner** (Wähler 4, `0x8c0fe380`) — das letzte Stück aus (719):
+alle `60·G + rand·30` Bilder ein neuer Nickwinkel **−20°…+30°** (`aiobj+0x2ac`), und **nur auf
+Münzwurf** (`FUN_8c0b6c4c & 1`) auch eine neue Gier **−80°…+80°** (`aiobj+0x2b0`); der Blick
+gleitet dabei nicht mit 0,3, sondern mit **0,04 · Mischung** dorthin. `API[187]` bildet Modus 3
+jetzt auf diesen Wähler ab, wie `FUN_8c05d444` es tut. Prüfhilfe: `HH_ENEMY_HEAD_TEST=idle`.
+Gemessen in S22_GS: drei Gegner mit unabhängigen Zielwinkeln (Nick 14,0° / −0,9°, Gier −20,1° /
+0,0°), Gewicht rampt auf 1,00. Regression 11/12/27/47 sauber.

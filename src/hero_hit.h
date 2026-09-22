@@ -1,0 +1,48 @@
+/* hero_hit.h -- (722) what happens to Jack when he is hit.
+ *
+ * Ground truth, hand-decoded from 1ST_READ.BIN:
+ *
+ *   FUN_8c10e8b6(ctx, amount, kind)  the damage primitive player_hp.h
+ *   already named (FUN_8c0d8410 calls it when a projectile strikes the
+ *   player).  It adds the damage to ctx+0xa8, a running total, rumbles
+ *   the pad (FUN_8c1154c0, 24 / -3) and then switches on the kind:
+ *
+ *     0  the fixed light reaction  -- pose sequence 0
+ *     1  the random light reaction -- pose sequence FUN_8c0b6cc4(0, 2),
+ *        i.e. one of three; BUT when the running total ctx+0xa8 has
+ *        passed 25.0 (0x8c10ea08) the kind is raised to 2 first
+ *     2  the heavy reaction, 3 a further one -- both skip the pose
+ *        sequence and go through FUN_8c0a79e4 / FUN_8c0cfa24 (the push
+ *        away from the shot, with -1 as the distance)
+ *
+ *   The light reaction is a POSE SEQUENCE, not a clip: ctx+0x2dc picks a
+ *   record of the 32-byte table at 0x8c1523cc (4 records: a total of 7
+ *   frames, three key times such as 0/2/4 and three pose slots), the
+ *   sequencer at 0x8c10f900-0x8c10fc14 walks it with the counter
+ *   ctx+0x2e8 and hands FUN_8c10fc30 two slots (ctx+0x2f0, ctx+0x2f4)
+ *   and a weight (ctx+0x2ec), which lerps them over the locomotion pose
+ *   with FUN_8c08ef88.  See (721) for that pose array.
+ *
+ * Port: the running total and the 25-point threshold are the DC's; the
+ * light reaction has no equivalent here (this port switches clips and
+ * cannot lay a pose over the walk), so it only traces, while the heavy
+ * one plays Jack's STUMBLE_FORWARD / STUMBLE_BACKWARD by the direction
+ * the shot came from -- a stand-in, and the only invented part. */
+#ifndef HERO_HIT_H
+#define HERO_HIT_H
+
+struct GameObject;
+
+/* One hit.  from = where it came from (NULL = unknown), amount = the
+ * damage, kind as above (1 for an ordinary shot).  Returns the kind that
+ * was actually played. */
+int  hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind);
+
+/* Per frame: gives the clip that was running before back. */
+void hero_hit_tick(struct GameObject *pl, float dt);
+
+/* The running total ctx+0xa8, and the level reset. */
+float hero_hit_total(void);
+void  hero_hit_reset(void);
+
+#endif

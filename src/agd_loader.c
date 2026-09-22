@@ -6,6 +6,7 @@
 #include "head_look.h"
 #include "hero_turn.h"
 #include "enemy_head.h"
+#include "hero_hit.h"
 #include "aad_loader.h"
 #include "anim_state.h"
 #include "camera_script.h"
@@ -1305,6 +1306,7 @@ int agd_loat_register_all(const AgdFile *file)
     head_look_reset();          /* (717) a new table: the head's parked point must not outlive it */
     hero_turn_reset();           /* (718) and the body turn starts over with the new level */
     enemy_head_reset();         /* (719) same for the enemies' heads: the slots are new */
+    hero_hit_reset();           /* (722) and the damage total the heavy reaction hangs on */
     if (!file || file->loat_count <= 0 || !file->loat_points) return 0;
 
     g_loat_records = calloc((size_t)file->loat_count, sizeof(AgdLoatRecord));

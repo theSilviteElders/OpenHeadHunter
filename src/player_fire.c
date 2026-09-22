@@ -1,5 +1,6 @@
 /* player_fire.c -- see player_fire.h. */
 #include "player_fire.h"
+#include "weapon_table.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "object.h"
@@ -22,6 +23,8 @@
 #define FIRE_LIFE_S         3.0f
 #define FIRE_SPREAD_RAD     0.01f
 #define FIRE_DESC_IDX       0
+/* the pistol row of the ROM table (0x8c152124): GUN_RELOAD .. GUN_WIGGLE */
+#define HERO_WEAPON         1
 
 static int g_target = -1;
 
@@ -31,12 +34,18 @@ static int g_target = -1;
 static int   g_fire_clip_prev = -1;
 static float g_fire_clip_left = 0.0f;
 
-static void fire_anim_start(GameObject *pl)
+static void fire_anim_start(GameObject *pl, float aim)
 {
     if (!pl->anim) return;
+    /* (720) the clip comes from the ROM's weapon table (weapon_table.c):
+     * FIRE_MID, or its HIGH/LOW sibling once the aim height |ctx+0x220|
+     * passes a half.  The port has no weapon selection yet, so it is
+     * always the pistol row (weapon 1). */
+    const char *want = weapon_fire_clip(HERO_WEAPON, aim);
+    if (!want) want = "GUN_FIRE_MID";
     int idx = -1;
     for (int ci = 0; ci < pl->anim->clip_count; ci++)
-        if (strcasecmp(pl->anim->clips[ci].name, "GUN_FIRE_MID") == 0) { idx = ci; break; }
+        if (strcasecmp(pl->anim->clips[ci].name, want) == 0) { idx = ci; break; }
     if (idx < 0) return;
     if (g_fire_clip_left <= 0.0f) g_fire_clip_prev = pl->anim_clip;
     obj_blend_to_clip(pl, idx);
@@ -114,13 +123,16 @@ void player_fire_tick(int pressed)
 
     int ps = projectile_spawn_desc(chest, dir, FIRE_DESC_IDX, FIRE_DAMAGE, FIRE_LIFE_S,
                                    1, FIRE_SPREAD_RAD, slot);
-    fire_anim_start(pl);
+    /* (720) the aim height: the pitch to the target over 35 degrees */
+    float flat = sqrtf(dir[0]*dir[0] + dir[2]*dir[2]);
+    float aim  = weapon_aim_height(atan2f(dir[1], flat));
+    fire_anim_start(pl, aim);
     pos_audio_emitter_start("Weapons\\Phat4_Shot", chest[0], chest[1], chest[2],
                             0.0f, 0.0f, 1.0f, 0, 0);
     /* FUN_8c1000c8's noise alarm (project_noise_alert_system.md): r4 = 1,
      * i.e. FUN_8c05cbbe -- the NEAREST enemy within the weapon's radius,
      * line of sight on -- and Wp_Gun (type 10) carries radius 500. */
     asb_alert_enemies_at(chest, 500.0f, 1, 0);
-    fprintf(stderr, "[fire] shot at enemy %d (%.0f away) -> projectile %d\n",
-            g_target, len, ps);
+    fprintf(stderr, "[fire] shot at enemy %d (%.0f away) -> projectile %d, aim %+.2f clip %s\n",
+            g_target, len, ps, aim, weapon_fire_clip(HERO_WEAPON, aim));
 }

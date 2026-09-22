@@ -54309,3 +54309,37 @@ der Projektilspawner will — statt der bisher geratenen festen 0,01 rad. Als ei
 der Renn-Faktor aus (716) als Bewegungsmaß, weil ctx+0xe4/0xe8 in diesem Modul nicht vorliegen.
 Gemessen in S22_GS: Ruhe 0,90 → Streuung **34 Einheiten auf 1256 (0,027 rad)**, nach dem Schuss
 0,75. Regression 11/12/27/47 sauber.
+
+## (726) Zwei Nachträge: der Rückstoßblock der Waffe, und API[488] ist die Rennanzeigetafel
+
+**Die letzten Deskriptorfelder.** `+0x2c`, `+0x30`, `+0x34` und `+0x38` gehören zusammen:
+`FUN_8c0ffeec(ctx, &desc+0x2c, ?, bilder, desc+0x38)` legt die Bildzahl nach ctx+0x14c, die Rate
+`1/bilder · G` nach ctx+0x150, schreibt `desc+0x38` nach `*(ctx+0x148)+64` und kopiert mit
+`FUN_8c123e20` **12 Byte — drei Floats — von desc+0x2c** nach `*(ctx+0x148)+32`. Also ein
+**Vektor (1,0 / 0,847 / 0,0) plus Betrag (1,0) plus Dauer**: der Rückstoß. Direkt davor rechnet
+derselbe Block `desc+0x38 · 1/6`, `−desc+0x38 · 5` und `desc+0x38 · 40` aus und reicht sie mit
+0,002, 300, `desc+0x3c` (5/5/5/5/30) und `desc+0x44` an `FUN_8c0959bc(ctx+0x1c8, …)` weiter — die
+zweite Hälfte des Schusseffekts. **Alle fünf Waffen tragen hier dieselben Werte**, deshalb bringt
+eine Unterscheidung im Port nichts; die Felder sind benannt, nicht gebaut. Offen bleibt nur noch
+`+0x24` (5000/500/5000/5000/2500), das `FUN_8c1000c8` gar nicht liest.
+
+**API[488] ist keine Namensschild-API.** Der Handler trug seit dem Block-2-Durchgang das Etikett
+„init_object_type_label (tentative)" mit der Vermutung „most likely an object name/debug
+nameplate". Der letzte Aufruf in `FUN_8c0b09e0` ist `FUN_8c0af034("font_small", 50, 180, 540, 200,
+7, …)` — und sein 8. Argument ist das Zeigerfeld bei **0x8c151b8c**, das lautet:
+
+```
+Name · Pos · Time · CP · Meters · Speed · Rank
+```
+
+dazu ein Breiten-/Formatfeld bei 0x8c151ba8 ({3,1,1,1,…}). Das ist die **Anzeigetafel des
+Motorrad-Lizenzrennens**, und die Aufrufstellen bestätigen es: genau **vier**, in `LICENCE_A01`,
+`LICENCE_AA01`, `LICENCE_B01` und `LICENCE_C01` — der jeweils ersten Prüfung jeder Klasse. Damit
+ist auch der „Speed"-Anzeiger gefunden, der seit (694) auf der Kandidatenliste stand: er ist eine
+**Spalte dieser Tabelle**, kein eigener Tacho. Gebaut ist sie nicht — dafür fehlt die Datenquelle
+der Zeilen (Name/Pos/Rank deuten auf mehrere Fahrer), und `licence_test.c` zeigt heute Zeit und
+Zielzeit bereits in seiner eigenen Anzeige.
+
+**Nebenbei aufgeräumt**: `API[581]`s Absage nannte „no head-tracking system exists on this port" —
+seit (717)/(719) falsch. Der Grund, der bleibt, stand schon daneben: null Aufrufstellen im Korpus.
+`tools/stale_refusals.py` zählt jetzt 14 statt 15 Absagen, die ein gebautes Modul nennen.

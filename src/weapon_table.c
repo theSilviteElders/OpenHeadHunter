@@ -79,3 +79,15 @@ const char *weapon_fire_clip(int w, float aim)
     if (idx <= 0 || idx >= (int)(sizeof k_name / sizeof k_name[0])) return NULL;
     return k_name[idx];
 }
+
+/* FUN_8c0fffbe with FUN_8c0fed88's clamped inverse lerp inlined. */
+float weapon_aim_assist_radius(float d)
+{
+    float lo, hi, a, b;
+    if (d >= 2000.0f)      return 130.0f;
+    else if (d >= 1000.0f) { lo = 1000.0f; hi = 2000.0f; a =  80.0f; b = 130.0f; }
+    else if (d >=  500.0f) { lo =  500.0f; hi = 1000.0f; a =  60.0f; b =  80.0f; }
+    else                   { lo =    0.0f; hi =  500.0f; a =   0.0f; b =  40.0f; }
+    float t = (d > lo) ? ((d < hi) ? (d - lo) / (hi - lo) : 1.0f) : 0.0f;
+    return a + t * (b - a);
+}

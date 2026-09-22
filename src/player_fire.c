@@ -69,6 +69,12 @@ static int pick_target(const GameObject *pl, float chest[3])
 {
     float fx = -sinf(pl->rot[1]), fz = -cosf(pl->rot[1]);   /* object.h: facing */
     int best = -1; float best_d = FIRE_RANGE;
+    /* (724) the DC's aim assist (weapon_table.c): a target whose lateral
+     * offset from the aim line stays inside the distance ramp wins over
+     * one that is merely inside the cone.  Used to PREFER, never to
+     * reject -- what FUN_8c1000c8 does with the radius exactly is not
+     * read yet. */
+    int assist = -1; float assist_d = FIRE_RANGE;
     int n = asb_enemy_spawn_count();
     for (int i = 0; i < n; i++) {
         if (asb_enemy_is_dead(i)) continue;
@@ -76,13 +82,25 @@ static int pick_target(const GameObject *pl, float chest[3])
         if (!e || !(e->flags & OBJ_FLAG_ACTIVE) || e->render_mode == 2) continue;
         float dx = e->pos[0] - pl->pos[0], dz = e->pos[2] - pl->pos[2];
         float d = sqrtf(dx*dx + dz*dz);
-        if (d <= 1.0f || d >= best_d) continue;
-        if ((dx*fx + dz*fz) / d < FIRE_CONE_COS) continue;
+        if (d <= 1.0f || d >= FIRE_RANGE) continue;
+        float along = dx*fx + dz*fz;
+        if (along / d < FIRE_CONE_COS) continue;
         float eye[3] = { e->pos[0], e->pos[1] + FIRE_CHEST_Y, e->pos[2] };
         if (!asb_line_of_sight(chest, eye)) continue;
-        best = i; best_d = d;
+        float lat2 = dx*dx + dz*dz - along*along;          /* squared lateral offset */
+        float r = weapon_aim_assist_radius(d);
+        if (lat2 <= r * r && d < assist_d) { assist = i; assist_d = d; }
+        if (d < best_d) { best = i; best_d = d; }
     }
-    return best;
+    {
+        static int tr = -1;
+        if (tr < 0) tr = getenv("HH_FIRE_TRACE") ? 1 : 0;
+        if (tr && assist >= 0 && assist != best)
+            fprintf(stderr, "[fire] aim assist picks enemy %d (%.0f away, radius %.0f) "
+                            "over the cone's enemy %d (%.0f away)\n",
+                    assist, assist_d, weapon_aim_assist_radius(assist_d), best, best_d);
+    }
+    return (assist >= 0) ? assist : best;
 }
 
 void player_fire_tick(int pressed)

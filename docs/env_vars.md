@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 206 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 207 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -81,7 +81,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 206 Variablen.
 | `HH_FAKE_SOLDIER_TEST` | `src/fake_soldier.c:361` |  |
 | `HH_FILTER_OVERRIDE` | `src/game_init.c:159` | Optional starting value for the texture-filter A/B override, so the comparison can be driven from a script as well as from the T key (0 = per-surface/correct, 1 = force bilinear, 2 = force point). |
 | `HH_FIRE_EVENT` | `src/game_main.c:2988` | HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse EINMAL an die Levelskripte, je eines pro Bild in der angegebenen Reihenfolge. Kein erfundener Aufrufort: mehrere Systeme (Scheinwerfer 553-556, die… |
-| `HH_FIRE_TEST` | `src/player_fire.c:91` |  |
+| `HH_FIRE_TEST` | `src/player_fire.c:109` |  |
+| `HH_FIRE_TRACE` | `src/player_fire.c:97` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_FIXED_DT` | `sdk/impl/kamui2.c:1510` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
 | `HH_FLOOR_PROBE` | `src/camera_script.c:563` | HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that XZ crosses (+5000..-5000), once, at frame 300 |
 | `HH_FMV` | `src/fmv_player.c:156` |  |

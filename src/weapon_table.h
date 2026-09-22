@@ -72,4 +72,22 @@ float weapon_aim_height(float pitch);
  * aim = weapon_aim_height(); NULL when the weapon has no clips. */
 const char *weapon_fire_clip(int weapon, float aim);
 
+/* (724) FUN_8c0fffbe: the aim-assist radius the DC allows at a given
+ * distance between the shooter and the target -- a piecewise ramp with
+ * the breakpoints 500, 1000 and 2000 (the distance itself comes from
+ * FUN_8c011526, the interpolation from FUN_8c0fed88, a clamped inverse
+ * lerp):
+ *
+ *     0 .. 500     0 -> 40
+ *     500 .. 1000  60 -> 80      (a step from 40 to 60 at 500)
+ *     1000 .. 2000 80 -> 130
+ *     from 2000    130
+ *
+ * The fire executor FUN_8c1000c8 calls it with the hero's aim point and
+ * the lock-on target's, and compares the result against the weapon
+ * descriptor's +0x0c -- what exactly that comparison decides is not read
+ * yet, so this port only uses the radius to PREFER a target, never to
+ * reject one. */
+float weapon_aim_assist_radius(float distance);
+
 #endif

@@ -54245,3 +54245,32 @@ eine Ankunft mit dem Aufzug ist das richtig, für einen Direktstart des Archivs 
 Registratur nennt (−13097, 83, −1518), und dort läuft Jack frei (Zonen −1/100, Gehstrecke
 unbegrenzt). Kandidat für den nächsten Schritt: `S27_HQ_1_AS.ASB` lesen — das Ankunftsskript
 dürfte die Türen öffnen, und wenn es das über eine noch inerte API tut, ist das die Lücke.
+
+## (724) Die Zielhilfe des DC ist eine Entfernungsrampe
+
+`FUN_8c0fffbe(a, b)` — im Feuerausführer `FUN_8c1000c8` mit dem Zielpunkt des Helden und dem des
+anvisierten Gegners aufgerufen — ist vollständig gelesen: sie misst den Abstand beider Punkte
+(`FUN_8c011526`) und schlägt ihn auf eine **stückweise lineare Rampe** mit den Knickstellen 500,
+1000 und 2000 nach, interpoliert mit `FUN_8c0fed88` (eine geklemmte Rückwärts-Interpolation:
+`x ≤ lo → 0`, `x ≥ hi → 1`, sonst `(x−lo)/(hi−lo)`):
+
+| Abstand | Wert |
+|---------|------|
+| 0 … 500 | 0 → 40 |
+| 500 … 1000 | 60 → 80 (bei 500 springt sie von 40 auf 60) |
+| 1000 … 2000 | 80 → 130 |
+| ab 2000 | 130 (flach) |
+
+Die Größenordnung sagt, was das ist: 40 Einheiten auf 500, 130 auf 2000 — bei einer Figur, deren
+Kopf 160 Einheiten über den Füßen sitzt, ist das ein **Zielhilferadius quer zur Schusslinie**
+(130 auf 2000 sind 3,7°). `FUN_8c1000c8` vergleicht den Wert gegen das Deskriptorfeld +0x0c der
+Waffentabelle aus (720) (1 / 0,5 / 1 / −10 / −1) — **was dieser Vergleich entscheidet, ist noch
+nicht gelesen**, deshalb benutzt der Port die Rampe nur zum **Bevorzugen**, nie zum Verwerfen.
+
+**Gebaut**: `weapon_aim_assist_radius()` in `weapon_table.c`; `player_fire.c`s `pick_target()`
+berechnet zusätzlich den Querabstand `lat² = d² − (d·cos α)²` und nimmt den nächsten Gegner
+**innerhalb** des Radius, wenn es einen gibt — sonst bleibt es beim bisherigen nächsten im
+60°-Kegel. Damit verliert der Port kein Ziel, das er vorher fand, und schnappt nicht mehr auf einen,
+der weit neben der Schusslinie steht. Prüfhilfe `HH_FIRE_TRACE=1` (207 Variablen); in S22_GS greift
+die Rampe im Testlauf noch nicht (das Ziel steht fast genau voraus), und der Rückfall auf den Kegel
+ist belegt. Regression 11/12/27/47 sauber.

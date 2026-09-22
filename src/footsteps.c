@@ -68,6 +68,12 @@ void footsteps_tick(float moved, unsigned material, const float pos[3])
 {
     if (moved <= 0.0f) { if (s_walked > FOOTSTEP_STRIDE * 0.5f) s_walked = FOOTSTEP_STRIDE * 0.5f; return; }
     s_walked += moved;
+    /* HH_FOOTSTEP_TRACE=1: the distance counter and the material, every 30th moving frame */
+    static int tr = -1, trn = 0;
+    if (tr < 0) tr = getenv("HH_FOOTSTEP_TRACE") ? 1 : 0;
+    if (tr && (trn++ % 30) == 0)
+        fprintf(stderr, "[footsteps] moved %.1f walked %.1f material %u tier %d\n",
+                moved, s_walked, material & 0xfu, s_tier_set ? s_tier[material & 0xfu] : -1);
     if (s_walked < FOOTSTEP_STRIDE) return;
     s_walked -= FOOTSTEP_STRIDE;
 

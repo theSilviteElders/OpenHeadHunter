@@ -91,3 +91,30 @@ float weapon_aim_assist_radius(float d)
     float t = (d > lo) ? ((d < hi) ? (d - lo) / (hi - lo) : 1.0f) : 0.0f;
     return a + t * (b - a);
 }
+
+float weapon_dev_scale(int w)
+{
+    const WeaponDesc *d = weapon_desc(w);
+    return d ? fabsf(d->f0c) : 1.0f;
+}
+
+float weapon_shot_spoil(int w)
+{
+    const WeaponDesc *d = weapon_desc(w);
+    return d ? d->f10 : 0.15f;
+}
+
+/* FUN_8c0ff514: the target ctx+0x114 ramps towards */
+float weapon_steady_target(float move)
+{
+    if (move < 0.0f) move = 0.0f;
+    if (move > 1.0f) move = 1.0f;
+    return 0.9f + move * (0.75f - 0.9f);
+}
+
+/* 0x8c100364: the deviation radius in world units at that distance */
+float weapon_shot_deviation(float d, float steady, int w)
+{
+    float r = weapon_aim_assist_radius(d) * (1.0f - 0.7f * steady) * weapon_dev_scale(w);
+    return r > 0.0f ? r : 0.0f;
+}

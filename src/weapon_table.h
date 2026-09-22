@@ -90,4 +90,23 @@ const char *weapon_fire_clip(int weapon, float aim);
  * reject one. */
 float weapon_aim_assist_radius(float distance);
 
+/* (725) The DC's whole aim model, read out of FUN_8c1000c8 at 0x8c100364:
+ *
+ *     deviation = ramp(distance) * (1 - 0.7 * ctx+0x114) * |desc+0x0c|
+ *
+ * ctx+0x114 is the hero's STEADINESS, 0..1.  FUN_8c0ff514 ramps it every
+ * frame towards 0.9 - 0.15 * movement (FUN_8c0fedd6 is a plain lerp
+ * between 0.9 standing and 0.75 at full tempo; ctx+0x1fc forces 1), at
+ * 1/(fps/2) per frame -- one second at 30 Hz -- and every shot takes
+ * desc+0x10 * G off it again (FUN_8c0ff4dc, clamped at 0).  So the same
+ * weapon shoots tighter when Jack stands still and opens up during a
+ * burst.  desc+0x0c scales it per weapon: 1 for the pistol, 0.5 for the
+ * MP5 (tighter), 10 for the shotgun -- its sign is used somewhere else
+ * and is not modelled here.  desc+0x10 is 0.15 for the three light
+ * weapons and 1.0 for the heavy ones. */
+float weapon_dev_scale(int weapon);       /* |desc+0x0c| */
+float weapon_shot_spoil(int weapon);      /*  desc+0x10 */
+float weapon_steady_target(float move);   /* 0.9 - 0.15 * move */
+float weapon_shot_deviation(float distance, float steady, int weapon);
+
 #endif

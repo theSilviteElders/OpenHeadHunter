@@ -4,6 +4,7 @@
 
 #include "agd_loader.h"
 #include "head_look.h"
+#include "hero_turn.h"
 #include "aad_loader.h"
 #include "anim_state.h"
 #include "camera_script.h"
@@ -1301,6 +1302,7 @@ int agd_loat_register_all(const AgdFile *file)
 {
     agd_loat_reset();
     head_look_reset();          /* (717) a new table: the head's parked point must not outlive it */
+    hero_turn_reset();           /* (718) and the body turn starts over with the new level */
     if (!file || file->loat_count <= 0 || !file->loat_points) return 0;
 
     g_loat_records = calloc((size_t)file->loat_count, sizeof(AgdLoatRecord));

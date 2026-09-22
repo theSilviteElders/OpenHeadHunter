@@ -1,0 +1,102 @@
+/* hero_turn.c -- (718) the hero's body turn and his steer value.
+ * See hero_turn.h for the ROM addresses and the decoded rules. */
+#include <math.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "hero_turn.h"
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+/* 0x8c107304 */
+#define TURN_GAIN   0.16f
+/* 0x8c107310: 15 degrees per 30-Hz frame */
+#define TURN_CAP    0.2617994f
+/* 0x8c107308: the lock-on multiplier */
+#define LOCK_MUL    4.0f
+/* 0x8c1073e8: 6 degrees -- the rate the steer value is measured against */
+#define STEER_UNIT  0.10471976f
+/* 0x8c1073f4 */
+#define STEER_RATE  0.5f
+
+static float s_target = 0.0f;
+static int   s_have_target = 0;
+static float s_steer = 0.0f;
+static float s_fwd_cap = 1.0f;
+
+/* FUN_8c0fee98: fold an angle into [-pi, pi] */
+static float wrap_pi(float a)
+{
+    while (a >  (float)M_PI) a -= 2.0f * (float)M_PI;
+    while (a < -(float)M_PI) a += 2.0f * (float)M_PI;
+    return a;
+}
+
+void hero_turn_reset(void)
+{
+    s_have_target = 0;
+    s_steer = 0.0f;
+    s_fwd_cap = 1.0f;
+}
+
+float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
+                     int locked, float lock_yaw, float run, float g)
+{
+    if (!s_have_target) { s_target = cur_yaw; s_have_target = 1; }
+    if (g <= 0.0f) return cur_yaw;
+
+    /* 0x8c1070fe: the stick sets the target; released, it snaps to the
+     * current yaw unless he is running, where the old one is kept. */
+    if (have_dir)              s_target = want_dir;
+    else if (run <= 0.1f)      s_target = cur_yaw;
+    /* 0x8c10719c: a lock-on target wins over both */
+    if (locked)                s_target = lock_yaw;
+
+    float err = wrap_pi(s_target - cur_yaw);
+
+    /* 0x8c1071e0: the forward cap -- 1 inside 90 degrees, falling to 0
+     * at 180, so a reversal is a pivot on the spot and not a circle. */
+    {
+        float t = 1.0f - fabsf(err) / (float)M_PI;
+        s_fwd_cap = (t > 0.5f) ? 1.0f : 2.0f * t;
+        if (s_fwd_cap < 0.0f) s_fwd_cap = 0.0f;
+    }
+
+    /* 0x8c10728c: the step, capped at 15 degrees per 30-Hz frame */
+    float step = TURN_GAIN * g * err;
+    if (locked) step *= LOCK_MUL;
+    {
+        float cap = TURN_CAP * g;
+        if (step >  cap) step =  cap;
+        if (step < -cap) step = -cap;
+    }
+    float yaw = wrap_pi(cur_yaw + step);
+
+    /* 0x8c10732a: the steer value is what the turn ACHIEVED, measured
+     * against 6 degrees a frame, low-passed with 0.5 * G. */
+    {
+        float d = wrap_pi(yaw - cur_yaw) / (STEER_UNIT * g);
+        if (d >  1.0f) d =  1.0f;
+        if (d < -1.0f) d = -1.0f;
+        float k = STEER_RATE * g;
+        if (k > 1.0f) k = 1.0f;
+        s_steer += (d - s_steer) * k;
+        if (fabsf(s_steer) < 0.001f) s_steer = 0.0f;   /* as ctx+0xe0 at 0x8c1045f4 */
+    }
+
+    {
+        static int tr = -1;
+        static int n = 0;
+        if (tr < 0) tr = getenv("HH_HERO_TURN_TRACE") ? 1 : 0;
+        if (tr && (n++ % 10) == 0 && (have_dir || fabsf(s_steer) > 0.0f))
+            fprintf(stderr, "[hero_turn] yaw %6.1f target %6.1f err %6.1f step %5.1f "
+                            "steer %+.2f fwd %.2f\n",
+                    cur_yaw * 57.2958f, s_target * 57.2958f, err * 57.2958f,
+                    step * 57.2958f, s_steer, s_fwd_cap);
+    }
+    return yaw;
+}
+
+float hero_turn_steer(void)       { return s_steer; }
+float hero_turn_forward_cap(void) { return s_fwd_cap; }

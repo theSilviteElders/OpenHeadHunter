@@ -3,6 +3,7 @@
 #include "object.h"
 #include "agd_loader.h"
 #include "asb_vm.h"
+#include "enemy_head.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -240,9 +241,16 @@ static void qaxis(float *q, int axis, float angle)
 void head_look_bone_rotation(const struct GameObject *obj, int slot,
                              float *qx, float *qy, float *qz, float *qw)
 {
-    if (slot != HEAD_LOOK_BONE || s_weight <= 0.0f) return;
+    if (slot != HEAD_LOOK_BONE) return;
+    /* the player's own head, or -- (719) -- an enemy's: the DC applies
+     * both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves
+     * both and object.c needs to know about neither. */
+    float pitch = s_pitch, yaw = s_yaw, w = s_weight;
     int ps_ = asb_get_player_slot();
-    if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) return;
+    if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) {
+        if (!enemy_head_get(obj, &pitch, &yaw, &w)) return;
+    }
+    if (w <= 0.0f) return;
     /* HH_HEAD_AXES="<pitch axis><yaw axis>[<order>]" -- the head bone's
      * local axes for nodding and turning (x/y/z, a leading '-' flips),
      * order 'p' = apply before the keyframe, default after. */
@@ -259,10 +267,9 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
             if (*c == 'p') pre = 1;
         }
     }
-    float w = s_weight;
     float qp[4], qyw[4], qa[4], qk[4] = { *qx, *qy, *qz, *qw }, qo[4];
-    qaxis(qp, pa, ps * s_pitch * w);
-    qaxis(qyw, ya, ys * s_yaw * w);
+    qaxis(qp, pa, ps * pitch * w);
+    qaxis(qyw, ya, ys * yaw * w);
     qmul(qa, qp, qyw);
     if (pre) qmul(qo, qa, qk); else qmul(qo, qk, qa);
     *qx = qo[0]; *qy = qo[1]; *qz = qo[2]; *qw = qo[3];

@@ -53857,3 +53857,67 @@ exportiert sie nicht (nur `FUN_8c103034`, 55 Zeilen, davor). Ihr Kontext ist `ct
 (lokal +72..+80, Wurzelbewegung des Clips); ctx+0x16c += Schritt; Kugel(ctx+0x16c + ctx+0x40,
 40) gegen `_col`, dann Strecke ctx+0x178 → ctx+0x16c; 0x8c1042ba ff. mit `FUN_8c0fecb4` und π
 = die Drehung; 0x8c1034f0–0x8c1035d6 = Kamerataste ((711)). Der Y-Modus ist `FUN_8c111862`.
+
+## (716) Rennen ist der rechte Auslöser — die Stickkennlinie und die Rennrampe des DC
+
+Der Port ließ Jack ab halbem Stick rennen und mit SHIFT gehen; der DC macht es anders, und
+die Suche nach dem Stick im Heldencontroller (0x8c103172, Karte in (714)) hat es gezeigt. Der
+Controller fragt den Stick gar nicht selbst ab: `FUN_8c04ceac` (der Eingabetakt) legt je Pad
+**y = Achse 8 − Achse 7, x = Achse 9 − Achse 10** (die Halbachsen des Fußsatzes, Tasten 7–10,
+(711)) nach 0x8c23eca0/0x8c23eca4 und formt sie:
+
+- in den Spielmodi 5 und 7 (zu Fuß) bekommt **y eine Totzone von 1/6 mit Verstärkung 1,2**
+  (y < 0: y = 0,2 + 1,2·y, auf ≤ 0 geklemmt; y ≥ 0: y = −0,2 + 1,2·y, auf ≥ 0 geklemmt);
+- `FUN_8c08da70(&y, &x, &roh_y, &roh_x, &betrag, &winkel)`: Betrag auf ≤ 1 normiert und
+  gemerkt (0x8c23ec9c), Winkel = atan2(y, x) (0x8c23ec98), dann die **Achteck-Korrektur**: der
+  Winkel wird auf seinen Abstand zur nächsten Achse gefaltet ([0, π/4]), mit 4/π auf [0, 1]
+  gebracht und das Paar mit 1 + 0,41421·w aufgeblasen — √2 auf der Diagonalen, wo ein
+  Dreamcast-Stick nur ≈0,707 je Achse liefert —, auf ±1 geklemmt;
+- |y| > 0,99 → ±1, |x| > 0,99 → ±1 (ein fast voller Stick zählt als voll);
+- 0x8c23ecb0 = Achse 0 = **der rechte Auslöser** (Modi 5, 6, 14), 0x8c23ecb4 = der linke (nur
+  Modus 6, das Motorrad), 0x8c23ecb8/bc = Tasten 3 und 4.
+
+Im Controller dann (0x8c10367e): Betrag < 0,1 = nichts; 0x8c1039a8: das Gehgewicht ist
+min(1, Betrag·1,0526316) = Betrag/0,95 — **der Stick bestimmt das Gehtempo**, ctx+0x224 =
+(1 − ctx+0x328)·Gewicht. Die Richtung ist kamerarelativ: `FUN_8c102d6a` =
+normalisiere(Stickwinkel + Gierwinkel der aktiven Kamera (0x8c148848 + 0x94) + π); genau das
+tun die Vorwärts-/Rechtsvektoren des Ports schon.
+
+**Rennen** hängt am Auslöser, nicht am Stick: 0x8c1065a0 ff. — mit 0x8c23ecb0 ≥ 0,1 rampt der
+Rennfaktor ctx+0xfc über `FUN_8c0fef54(&wert, &hilf, ziel, rate, blend)` (hilf läuft linear mit
+`rate` je 30-Hz-Bild auf das Ziel, wert folgt hilf exponentiell mit `blend`·G, G = 0x8c147b44 =
+die Bildzeit in 30-Hz-Bildern) auf 1: Rate 0,4, Blend 0,4 (ab Faktor 0,4 der Faktor selbst);
+losgelassen auf 0 mit 0,2/0,2. > 0,99 wird 1, < 0,001 bei Hilfswert 0 wird 0. Der Loslass-Pfad
+greift nur, wenn der Faktor nicht mehr steigt (ctx+0xfc ≤ ctx+0x100, dem Vorbildwert) — ein
+Tippen vollendet den Anlauf (5 Bilder bis 1, ≈10 Bilder zurück bis 0,2). **Bei 0,2 feuert ein
+Klangereignis** (0x8c103f48: alter Faktor ≤ 0,2 und neuer darüber → `FUN_8c0d6462` — der
+Stimmen-Allokator des Positionsklangs, AGENTS.md — mit den Bänken 0x8c240084[sp+88]/0x8c240100
+und dem Wert aus 0x8c14aea4; 0x8c104034 umgekehrt mit 0x8c14aec8): der Anlauf- bzw.
+Auslaufklang, nicht die Clipwahl — (714)s Karte nannte diesen Block „Clipwahl", das ist damit
+zurückgenommen; die Clips selbst blendet der DC vermutlich stetig mit dem Faktor (offen).
+ctx+0xfc ≤ 0,5 ist auch die „steht"-Bedingung der Kamerataste (711) — es ist der Rennfaktor,
+nicht der Stickbetrag; auch das war in (714) falsch beschriftet.
+
+Port: `src/hero_input.c` — `hero_stick_shape()` (Kennlinie), `hero_run_factor_tick()` (Rampe),
+`hero_run_factor_running()` (> 0,2). game_main.c (WIP): Stick → Tempo·120 u/s, Rennen = rechter
+Auslöser (Faktor blendet 120·Tempo nach 538), die Clipwahl WALK/RUN am Faktor über 0,2 (die
+Schwelle des Klangereignisses — der Port kennt keinen stetigen Blend); Tastatur ohne
+Analogbetrag: Bewegungstaste rennt, SHIFT geht (wie bisher, nur die Belegung des Auslösers ist
+neu — der Auslöser zoomt nur noch ohne Helden). Testhilfen: `HH_STICK="<Bild>:<Bilder>:<x>:<y>
+[:<Auslöser>],..."` (kamui2.c, der linke Stick und der rechte Auslöser kopflos),
+`HH_HERO_INPUT_TRACE=1` (Tempo, Faktor, Tempo in u/s), `HH_FOOTSTEP_TRACE=1` druckt jetzt auch
+den Schrittzähler. Gemessen S05_LAB: halber Stick 51 u/s (Tempo 0,42 = (0,5·1,2 − 0,2)/0,95),
+voller Stick 120 u/s im Gehen, Auslöser 538 u/s nach 5 Bildern, diagonal 0,7/0,7 → Tempo 1,0
+(Achteck-Korrektur); Bild `docs/hero_run_walk_716.png` (links Auslöser, rechts halber Stick).
+
+Was im Controller nun beschriftet ist (Nachtrag zur Karte (714)): ctx+0xfc = Rennfaktor,
++0xf8 sein Hilfswert, +0x100 der Vorbildwert; lokal sp+0x84 = y, sp+0x80 = Gehgewicht (bzw. x
+im Umsteuermodus), sp+0x88 = Betrag, sp+0x8c = ctx+0xe0; ctx+0xe0/0xe4/0xe8 = die gedämpften
+Steuerwerte (0xe8 mit 1 − 0,2·G je Bild, unter 0,01 = 0; 0xe0 unter 0,001 = 0), ctx+0x168 =
+ein Drehwinkel, der mit G·ctx+0xe0·4° (0,0698, bzw. 6° = 0,1047 ohne ctx+0x1fc) wächst und auf
+±45° (0,785) begrenzt wird; ctx+0x324/0x32c/0x338/0x340/0x350 = der Umsteuermodus
+(`FUN_8c111862`: 0x32c = die Fühlrichtung, 0x338 = ±1); ctx+0x328 = dessen Übergangsgewicht
+(0x8c104816: 1 − ctx+0x154/…); ctx+0x224 = das Bewegungsgewicht. `FUN_8c035568` (Kamera) liest
+den Umsteuervektor 0x8c2e1d40 und ctx+0x338 (−1 → 100, 1 → 25 als Zielwert für 0x8c14886c).
+Offen: die Drehung des Körpers selbst (0x168 → Gierwinkel, vermutlich im Animationssystem
+`FUN_8c07eb2c`) und was sp+0x84 (y) nach Totzone 0,1 und Quadrat (0x8c103d56) speist.

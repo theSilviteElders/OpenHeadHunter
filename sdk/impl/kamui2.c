@@ -193,6 +193,32 @@ static void input_poll(void)
         for (int i = 0; i < n; i++)
             if (frame >= ev[i].at && frame < ev[i].at + ev[i].len) g_input.keys[ev[i].sc] = 1;
             else if (frame == ev[i].at + ev[i].len) g_input.keys[ev[i].sc] = 0;
+
+        /* HH_STICK="<frame>:<frames>:<x>:<y>[:<right trigger>],..." -- the
+         * left stick (and the right trigger) held from the given poll for
+         * that many polls; y = up is positive here, the SDL sign is
+         * applied.  (716): the test aid for the DC's stick shaping and its
+         * run trigger, which HH_KEYS cannot reach. */
+        static const char *sspec = NULL; static int sparsed = 0;
+        static struct { int at, len; float x, y, rt; } sev[16]; static int sn = 0;
+        if (!sparsed) {
+            sparsed = 1; sspec = getenv("HH_STICK");
+            if (sspec) {
+                char buf[512]; snprintf(buf, sizeof(buf), "%s", sspec);
+                for (char *tok = strtok(buf, ","); tok && sn < 16; tok = strtok(NULL, ",")) {
+                    int at = 0, len = 1; float x = 0, y = 0, rt = 0;
+                    if (sscanf(tok, "%d:%d:%f:%f:%f", &at, &len, &x, &y, &rt) >= 4) {
+                        sev[sn].at = at; sev[sn].len = len; sev[sn].x = x; sev[sn].y = y; sev[sn].rt = rt; sn++;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < sn; i++)
+            if (frame >= sev[i].at && frame < sev[i].at + sev[i].len) {
+                g_input.gp_left_x = sev[i].x; g_input.gp_left_y = -sev[i].y; g_input.gp_trigger_r = sev[i].rt;
+            } else if (frame == sev[i].at + sev[i].len) {
+                g_input.gp_left_x = g_input.gp_left_y = g_input.gp_trigger_r = 0.0f;
+            }
     }
 
     if (g_player_input_suppressed) suppress_player_input();

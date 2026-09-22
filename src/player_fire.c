@@ -1,6 +1,7 @@
 /* player_fire.c -- see player_fire.h. */
 #include "player_fire.h"
 #include "weapon_table.h"
+#include "hero_input.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "object.h"
@@ -25,6 +26,9 @@
 #define FIRE_DESC_IDX       0
 /* the pistol row of the ROM table (0x8c152124): GUN_RELOAD .. GUN_WIGGLE */
 #define HERO_WEAPON         1
+/* the descriptor row of the pistol (0x8c15225c, indexed by ctx+0x1f8 --
+ * a DIFFERENT index from the clip table's ctx+0x1ac, see (720)) */
+#define HERO_WEAPON_DESC    0
 
 static int g_target = -1;
 
@@ -33,6 +37,25 @@ static int g_target = -1;
  * clip runs once, then the clip that was playing before comes back. */
 static int   g_fire_clip_prev = -1;
 static float g_fire_clip_left = 0.0f;
+/* (725) ctx+0x114, the hero's steadiness: 0.9 standing, 0.75 at full
+ * tempo, one second to travel there, and every shot knocks
+ * weapon_shot_spoil() off it.  The DC's movement measure is ctx+0xe4 /
+ * ctx+0xe8; this port has no such pair in here and uses the run factor
+ * (hero_input.c) instead -- the one substitution. */
+static float g_steady = 0.9f;
+
+float player_fire_steadiness(void) { return g_steady; }
+
+static void steady_tick(float dt)
+{
+    float g = dt * 30.0f;
+    if (g <= 0.0f) return;
+    float target = weapon_steady_target(hero_run_factor());
+    float rate = 1.0f / 30.0f;                 /* FUN_8c0ff514: 1/(fps/2) */
+    float step = rate * g;
+    if (g_steady < target) { g_steady += step; if (g_steady > target) g_steady = target; }
+    else                   { g_steady -= step; if (g_steady < target) g_steady = target; }
+}
 
 static void fire_anim_start(GameObject *pl, float aim)
 {
@@ -114,6 +137,7 @@ void player_fire_tick(int pressed)
     if (!pl) { g_target = -1; return; }
 
     fire_anim_tick(pl, projectile_last_dt());
+    steady_tick(projectile_last_dt());
 
     float chest[3] = { pl->pos[0], pl->pos[1] + FIRE_CHEST_Y, pl->pos[2] };
     int prev = g_target;
@@ -139,8 +163,15 @@ void player_fire_tick(int pressed)
     if (len <= 0.0f) return;
     dir[0] /= len; dir[1] /= len; dir[2] /= len;
 
+    /* (725) the DC's deviation: a radius at the target's distance, turned
+     * into the angle this port's projectile spawner wants. */
+    float dev = weapon_shot_deviation(len, g_steady, HERO_WEAPON_DESC);
+    float spread = (len > 1.0f) ? atan2f(dev, len) : FIRE_SPREAD_RAD;
     int ps = projectile_spawn_desc(chest, dir, FIRE_DESC_IDX, FIRE_DAMAGE, FIRE_LIFE_S,
-                                   1, FIRE_SPREAD_RAD, slot);
+                                   1, spread, slot);
+    /* FUN_8c0ff4dc: the shot spoils the aim */
+    g_steady -= weapon_shot_spoil(HERO_WEAPON_DESC);
+    if (g_steady < 0.0f) g_steady = 0.0f;
     /* (720) the aim height: the pitch to the target over 35 degrees */
     float flat = sqrtf(dir[0]*dir[0] + dir[2]*dir[2]);
     float aim  = weapon_aim_height(atan2f(dir[1], flat));
@@ -153,4 +184,12 @@ void player_fire_tick(int pressed)
     asb_alert_enemies_at(chest, 500.0f, 1, 0);
     fprintf(stderr, "[fire] shot at enemy %d (%.0f away) -> projectile %d, aim %+.2f clip %s\n",
             g_target, len, ps, aim, weapon_fire_clip(HERO_WEAPON, aim));
+    {
+        static int tr2 = -1;
+        if (tr2 < 0) tr2 = getenv("HH_FIRE_TRACE") ? 1 : 0;
+        if (tr2) fprintf(stderr, "[fire] steadiness %.2f -> deviation %.0f units "
+                                 "(%.3f rad) at %.0f, after the shot %.2f\n",
+                         g_steady + weapon_shot_spoil(HERO_WEAPON_DESC),
+                         dev, spread, len, g_steady);
+    }
 }

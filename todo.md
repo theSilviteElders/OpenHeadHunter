@@ -54274,3 +54274,38 @@ berechnet zusätzlich den Querabstand `lat² = d² − (d·cos α)²` und nimmt 
 der weit neben der Schusslinie steht. Prüfhilfe `HH_FIRE_TRACE=1` (207 Variablen); in S22_GS greift
 die Rampe im Testlauf noch nicht (das Ziel steht fast genau voraus), und der Rückfall auf den Kegel
 ist belegt. Regression 11/12/27/47 sauber.
+
+## (725) Das Zielmodell des DC, komplett: Ruhe × Entfernung × Waffe
+
+Die Rampe aus (724) ist nur ein Faktor von dreien. Bei `0x8c100364` steht das ganze Modell:
+
+```
+Streuung = Rampe(Entfernung) · (1 − 0,7 · ctx+0x114) · |Deskriptor+0x0c|
+```
+
+**ctx+0x114 ist die RUHE des Helden**, ein Wert zwischen 0 und 1. `FUN_8c0ff514` zieht ihn jedes
+Bild auf ein Ziel zu, das die Bewegung bestimmt: `FUN_8c0fedd6` ist ein schlichtes Lerp, hier
+zwischen **0,9 im Stand und 0,75 bei vollem Tempo** (Maß ist das größere von ctx+0xe4 und
+|ctx+0x8|; ctx+0x1fc erzwingt 1), mit der Rate 1/(Bildrate/2) — eine Sekunde bei 30 Hz. Und
+**jeder Schuss nimmt `Deskriptor+0x10 · G` davon weg** (`FUN_8c0ff4dc`, bei 0 geklemmt). Damit
+schießt dieselbe Waffe im Stand enger als im Lauf und während einer Salve immer weiter auf.
+
+Die zwei Deskriptorfelder aus (720) sind damit benannt:
+* **+0x0c** skaliert die Streuung je Waffe — 1 für die Pistole, **0,5 für die MP5** (enger),
+  **10 für die SPAS** (die Schrotstreuung), 1 für den Werfer. Das **Vorzeichen** (−10, −1) wird
+  woanders gelesen und ist hier nicht nachgebildet.
+* **+0x10** ist, wie stark ein Schuss die Ruhe verdirbt: **0,15** bei den drei leichten Waffen,
+  **1,0** bei den schweren.
+
+Nebenbei fielen zwei weitere Zeilen desselben Blocks: bei `0x8c1006dc` zieht der Schuss die
+**Munition** aus der RAM-Kopie der Deskriptortabelle ab (`0x8c2e1e3c + Waffe·0x48`, Feld +0), und
+bei `0x8c100724` spielt er den **Schussklang** `Deskriptor+0x40` (79…83) über `FUN_8c08f460`,
+sofern das Kurzfeld `0x8c152128 + Waffe·0x1c` (also Clipsatz+4, die Flaggen) positiv ist.
+
+**Gebaut**: `weapon_dev_scale`, `weapon_shot_spoil`, `weapon_steady_target` und
+`weapon_shot_deviation` in `weapon_table.c`; `player_fire.c` führt die Ruhe mit (Vorgabe 0,9, eine
+Sekunde Erholung), zieht sie bei jedem Schuss ab und rechnet den Radius in den Streuwinkel um, den
+der Projektilspawner will — statt der bisher geratenen festen 0,01 rad. Als einzige Ersetzung dient
+der Renn-Faktor aus (716) als Bewegungsmaß, weil ctx+0xe4/0xe8 in diesem Modul nicht vorliegen.
+Gemessen in S22_GS: Ruhe 0,90 → Streuung **34 Einheiten auf 1256 (0,027 rad)**, nach dem Schuss
+0,75. Regression 11/12/27/47 sauber.

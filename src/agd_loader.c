@@ -3,6 +3,7 @@
 // writeup.
 
 #include "agd_loader.h"
+#include "head_look.h"
 #include "aad_loader.h"
 #include "anim_state.h"
 #include "camera_script.h"
@@ -1299,6 +1300,7 @@ void agd_loat_set_runtime(int i, float v)
 int agd_loat_register_all(const AgdFile *file)
 {
     agd_loat_reset();
+    head_look_reset();          /* (717) a new table: the head's parked point must not outlive it */
     if (!file || file->loat_count <= 0 || !file->loat_points) return 0;
 
     g_loat_records = calloc((size_t)file->loat_count, sizeof(AgdLoatRecord));

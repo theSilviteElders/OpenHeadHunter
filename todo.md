@@ -53981,3 +53981,31 @@ Leerlaufblick (Wähler 4, ±20°), mit der ersten Eingabe zurück. S48_HQ_2: LOA
 Intro vom Skript abgeschaltet, LOAT 10 (8 über dem Boden) ist von jeder Seite durch Möbel-
 polygone des `_col` verdeckt — auch beim DC. `HH_HEAD_LOOK_TRACE=1` listet die Tabelle, die
 Kandidaten (Distanz, Sicht, Winkel) und den Zustand. Balken 3: 380 → 381 (API[244]).
+
+**(717) Nachtrag — was der Heldencontroller sonst noch preisgab** (für die Sitzung, die die
+Körperdrehung baut): ctx+0x160 (Zielwinkel) und +0x164 (Startwinkel) werden **nur im
+Umsteuermodus** geschrieben (0x8c1042f4/0x8c104364; sonst nur der Konstruktor 0x8c100f06). Der
+Übergang ctx+0x158/0x154 (0x8c1049e0 ff.): +0x154 wächst um 1/⌊10/G⌋ je Bild — **10 Bilder**,
+> 1 → 1 und 0x15c = 5; 0x158 == −1 läuft rückwärts; 0x104/0x108 = 2·(0x154 − 0,5). Während
+0x158 ≠ 0 (0x8c109ac2 ff.): e = `FUN_8c0fed4c`(0x154) = 0,5·(1 − cos(π·x)), Lage = lerp(0x178 →
+0x16c, e) (`FUN_8c08f004`, `FUN_8c011130`), Gier ctx+0x88 = 0x164 + e·(0x160 + 0x168 − 0x164),
+0x388 = 0x88. Das ist die Wende beim Umsteuern, nicht der Normallauf. `FUN_8c0ff0ae(winkel*,
+ziel, rate)` = winkel += clamp(rate·G)·norm(ziel − winkel) — einziger Aufrufer 0x8c109aa0 (Zustände
+0x198 == 12/13, Ziel ctx+0x2e0, Rate 0,3). Im Normallauf dreht den Körper also **etwas anderes**:
+Kandidat ist der Posenblender `FUN_8c10fc30` (1146 Zeilen Ghidra; 7× `FUN_8c07eb2c`
+Clipauswertung, 11× `FUN_8c07f384`, 5× `FUN_8c07f286`, `FUN_8c0ada90` Matrix→Quaternion,
+`FUN_8c030592`) zusammen mit den 18 Posen in JACK.AHF: `STRAIGHT`/`FORWARD` ×
+`TURNLEFT`/`TURNRIGHT` × `LEANLEFT`/`LEANRIGHT` (+ `HEADSTRAIGHT`) — ein Blendraum über WALK/RUN,
+vermutlich mit ctx+0xe0 (Lenken) und +0xe8 (Seite) als Gewichten, was auch die 4°/6°-Rate von
+ctx+0x168 (±45°) erklären würde. Ungelesen: `FUN_8c10fc30`, `FUN_8c10ee2c` (1241),
+`FUN_8c10c266` (2435). **Gegnerkopf**: derselbe Mechanismus am KI-Objekt (enemy+0x20): Setzer
+`FUN_8c0fe728(?, aiobj, wähler, nutzlast)` mit +0x288 Wähler, +0x28c Zeiger, +0x2a8 Zähler;
+Löser `FUN_8c0fe1a4` (782 Zeilen, +0x280 Gewicht, +0x2a4 Blend, +0x2ac Zufallswinkel, NLERP
+`FUN_8c01174c`); Aufrufer `FUN_8c05d444(enemy, modus, nutzlast)` aus dem Subgoal-Executor
+**Set_Focus** (0x8c05ab88: Modus subgoal+124, Punkt subgoal+28 bzw. Objekt subgoal+104),
+`Alerted` (Modus 4 = Wähler 5 = Punkt enemy+0x4bb0), `Sit_and_Sleep` (0), 0x8c0633f8/0x8c0634f8
+(3), 0x8c065862 (2), 0x8c064a54/0x8c0653d4 (0), 0x8c0659b0 (4), API[187] und 0x8c019cf2 (2).
+Ob Knochen 6 auch bei den Gegner-Rigs der Kopf ist, ist ungeprüft. HQ_1s Intro bleibt grau:
+Kamera 12 (Typ 1, Auge −11891/442/582, Blick +X zum Helden, 52 508 Dreiecke gezeichnet) sieht
+eine graue Fläche — auch ohne Culling (`HH_STRIPCULL=0`) und ohne Nebel; die Fahrstuhlkabine
+(`dynamic_Elevator.AOB`, DYNO) dürfte im DC per Skript fahren und steht hier im Bild.

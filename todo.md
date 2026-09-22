@@ -53921,3 +53921,63 @@ ein Drehwinkel, der mit G·ctx+0xe0·4° (0,0698, bzw. 6° = 0,1047 ohne ctx+0x1
 den Umsteuervektor 0x8c2e1d40 und ctx+0x338 (−1 → 100, 1 → 25 als Zielwert für 0x8c14886c).
 Offen: die Drehung des Körpers selbst (0x168 → Gierwinkel, vermutlich im Animationssystem
 `FUN_8c07eb2c`) und was sp+0x84 (y) nach Totzone 0,1 und Quadrat (0x8c103d56) speist.
+
+## (717) Der Kopf des Helden: „Dynamic Head" — LOAT-Punkte, Leerlaufblick, Knochen 6
+
+API[244] („würfle den Leerlaufblick neu", 145 Aufrufstellen) blieb seit (477) absichtlich stumm:
+„dieser Port hat keine Kopfausrichtung, in die ein Leerlaufwinkel gehen könnte". Jetzt hat er
+eine. Gelesen (SH-4 von Hand, Ghidra liefert für alle drei nur CONCAT44-Rauschen):
+
+- `FUN_8c110804(ctx, wähler, nutzlast)` — der Setzer (API[244], der LOAT-Verbraucher): nur
+  wenn sich der Wähler ctx+0x2a8 ändert: 1 = Weltpunkt nach ctx+0x2b0, 2/3 = Zeiger (Punkt /
+  Objekt) nach ctx+0x2ac, 4 = Leerlaufzähler ctx+0x2c4 = 0, 0 = aus.
+- **`FUN_8c07ba44(ctx)` — der LOAT-Verbraucher**, jedes Bild aus dem Heldencontroller
+  (0x8c1036fc): für jeden Punkt der AGD-LOAT-Tabelle (0x8c242200, (`agd_loader.c`), Bank-0x30-
+  Flag) im eigenen Radius (Satz +0xc = Radius²) um den Kopf (ctx+0x50), mit freier Sichtlinie
+  (`FUN_8c046e96` gegen den `_col`-Baum, Modus 1) und im 70°-Kegel (|Nick| und |Gier − Körpergier
+  + π| ≤ 1,2217) gewinnt der nächste → Wähler 1 mit diesem Punkt; keiner → Wähler 0. Der Zähler
+  der Bilder seit der letzten Padeingabe (0x8c246134, `FUN_8c08d770`: ++ je Bild, jede Taste ≠ 0
+  nullt) parkt bei 240 (200 am 50-Hz-Kabel: (60|50)/2·8) Wähler und Nutzlast in 0x8c14b6f8/
+  0x8c243600 und verlangt den Leerlaufblick (Wähler 4); die erste Eingabe stellt sie wieder her.
+  **Damit sind die LOAT-Punkte erklärt: das sind die Dinge, die Jack im Vorbeigehen anschaut**
+  (die Marker aus loat_marker.c zeigen dieselben Punkte).
+- **`FUN_8c1108de(ctx)` — der Löser**, zweimal je Bild (0x8c106590, 0x8c1075c2) nach der
+  Clipauswertung `FUN_8c07eb2c`: Grundneigung in Grad 5 + 10·Vorwärtsanteil (ctx+0xe4), +=
+  Übergang·(30 − ·), += Rennfaktor·(0 − ·) — stehend 5, gehend 15, rennend 0 —, dann ·(−π/180).
+  Gier-Vorneigung aus Lenkwert ctx+0xe0 / Seitenwert ctx+0xe8: 55° (0,9599) · Seitenwert ·
+  (1 − 0,5·vorwärts)·(1 − 0,8·Rennfaktor); rückwärts (vorwärts < −0,5) dreht der Kopf 55°·(1 −
+  0,5|Lenkwert|) über die Schulter (Vorzeichen ctx+0x2bc aus Lenk-/Seitenwert, sonst ein
+  Zufallsbit). Wähler 1/2/3: Kopf = Objektlage + 80, Winkel zum Ziel über `FUN_8c098b88`, Gier
+  relativ zum Körper (+π), außerhalb 70° verworfen, sonst Nick auf ±30° (0,5236) und Gier auf
+  ±35° (0,6109) geklemmt; Nick_final = Grundneigung − Nick_zum_Ziel. Wähler 4 (nur |Lenkwert| <
+  0,2): Zähler ctx+0x2c4 bei 0 neu auf 60 + rand·30 Bilder, neuer Nick = Grundneigung + rand·40°
+  − 20° (ctx+0x2c8; die Gierhälfte ctx+0x2cc wird auf ein Zufallsbit als 160° − rand·80°
+  gezogen — nicht verstanden, nicht nachgebaut), Blend ctx+0x2c0 steigt um 0,1 je Bild, der Kopf
+  gleitet mit 0,04·Blend je Bild. Gewicht ctx+0x2a4: +0,1·(1 − ·) je Bild solange etwas aktiv
+  ist, ·(1 − 0,1) wenn Wähler 0 und der Held still steht (< 0,01 = 0). Der Kopf dreht zum Ziel
+  mit t = 0,3 je Bild, höchstens 15° (0,2618) je Bild (Winkel zwischen den Vorwärtsvektoren,
+  `FUN_8c0114ac`, `FUN_8c124170` = acos). Der Wert ist ein Quaternion an ctx+0 (`FUN_8c01174c`
+  = NLERP, `FUN_8c0adf74` = Quaternion aus Nick/Gier, `FUN_8c0115b2` = Produkt per ftrv).
+- **`FUN_8c1112a0(pose, ctx)` — die Anwendung**: bei Gewicht ≠ 0 wird **Knochen 6** der
+  Pose (16-Byte-Quaternions, Versatz 96) = nlerp(Knochen 6, Ziel durch die Kette 2..6, 1, 0 und
+  die Objektdrehung in den Knochenraum gebracht, Gewicht). Knochen 6 ist der Kopf.
+
+Port: `src/head_look.c` — Wähler/LOAT/Leerlauf-Zustandsmaschine und der Winkellöser wie
+oben; die Quaternionkette ersetzt durch ein Nick/Gier-Paar, das object.c (WIP) in der
+Knochenschleife auf Slot 6 dreht (`head_look_bone_rotation`, Achsen empirisch: Nicken um die
+lokale X-, Drehen um die lokale Y-Achse des Kopfknochens, `HH_HEAD_AXES` zum Nachprüfen).
+game_main.c (WIP) ruft `head_look_tick()` je Bild; API[244] (asb_api.c, WIP) setzt die Wähler;
+`agd_loat_register_all()` setzt den Zustand mit der Tabelle zurück. Zwei Abweichungen, benannt:
+der Port dreht den Körper sofort in die Laufrichtung, also sind Lenk- und Seitenwert 0 und die
+Gier-Vorneigung bleibt still; und die Sichtlinie wertet einen Treffer in den letzten 3 % der
+Strecke nicht als Wand (die Portabfrage sieht die GBSP-Bodenstufe mit). Kopf = Füße + 160.
+
+Gemessen: S05_LAB mit `HH_HEAD_LOOK_TEST="<dx>:<dy>:<dz>"` (fester Punkt statt LOAT) und der
+Seitenansicht über die Kamerataste mit gehaltenem Stick (`HH_STICK` + `HH_KEYS=V`): Punkt oben →
+Kopf hebt sich, Punkt links → Gesicht zur Kamera (`docs/head_look_717.png`: ohne, oben, links).
+S22_GS: Jack per `HH_HERO_GOTO` 350 vor LOAT 3 (das Schild bei 24932/875/15305, Radius 500)
+gestellt → Wähler 1, Nick −24°, Gier 2,5°, Gewicht 1,0; ohne Eingabe nach 240 Bildern der
+Leerlaufblick (Wähler 4, ±20°), mit der ersten Eingabe zurück. S48_HQ_2: LOAT 0 wird nach dem
+Intro vom Skript abgeschaltet, LOAT 10 (8 über dem Boden) ist von jeder Seite durch Möbel-
+polygone des `_col` verdeckt — auch beim DC. `HH_HEAD_LOOK_TRACE=1` listet die Tabelle, die
+Kandidaten (Distanz, Sicht, Winkel) und den Zustand. Balken 3: 380 → 381 (API[244]).

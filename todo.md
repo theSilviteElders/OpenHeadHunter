@@ -54193,3 +54193,22 @@ nach Richtung des Schusses — der einzige erfundene Teil, so benannt. Verdrahte
 (der Treffer auf den Spieler, Art 1), zurückgesetzt beim Levelwechsel. Prüfhilfe
 `HH_HERO_HIT_TRACE=1` (206 Variablen). Gemessen in S22_GS: 7, 14, 21 Schaden → Art 1, der vierte
 Treffer bei 28 → **Art 2, `STUMBLE_FORWARD` für 1,03 s**. Regression 11/12/27/47 sauber.
+
+### (722) Nachtrag: die vier Trefferfolgen sind namentlich belegt
+
+Die Posenplätze der Tabelle `0x8c1523cc` zeigen in ein **zweites** Posen-Feld, nicht in das der 18
+Lauf-Posen aus (721): derselbe Lader zählt ab `0x8c1121c6` neu von 0 — `HeadStraight` 0, `Ready` 1,
+die vier `StandWall*` 2–5, die vier `CrouchStandWall*` 6–9 und dann **`HitFront1_1` = 10** bis
+**`HitBack3` = 21**. Damit lesen sich die vier Sätze der Trefferfolge direkt:
+
+| Satz | Plätze | Posen | Schlüsselzeiten (von 7 Bildern) |
+|------|--------|-------|----------------------------------|
+| 0 | 10, 11, 12 | `HitFront1_1/_2/_3` | 0, 2, 4 |
+| 1 | 13, 14, 15 | `HitFront2_1/_2/_3` | 0, 3, 5 |
+| 2 | 16, 17, 18 | `HitFront3_1/_2/_3` | 0, 1, 4 |
+| 3 | 19, 20, 21 | `HitBack1/2/3`      | 0, 3, 5 |
+
+`FUN_8c0b6cc4(0, 2)` würfelt also genau unter den **drei Front-Varianten**; der Satz 3 (von hinten)
+wird woanders gewählt. Eine leichte Trefferreaktion ist damit: drei Posen in sieben Bildern, über
+die Laufpose gelegt — kein Clip, keine Unterbrechung des Gehens. Genau deshalb ersetzt dieser Port
+sie durch nichts und spielt erst die schwere Reaktion als Clip.

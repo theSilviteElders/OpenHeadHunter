@@ -1,0 +1,75 @@
+/* weapon_table.h -- (720) the hero's weapon tables in the ROM.
+ *
+ * Ground truth, read out of 1ST_READ.BIN:
+ *
+ *   0x8c152124  11 records of 28 bytes, indexed by the hero's weapon
+ *   ctx+0x1ac: +0 an id (-1..9, one per record), +4 flags, then FIVE
+ *   CLIP INDICES into the model's own clip list -- +8 reload, +12 fire
+ *   high, +16 fire mid, +20 fire low, +24 wiggle.  For Jack (JACK.AAD)
+ *   they resolve to GUN_/MP5_/SPAS_/ML_ RELOAD, FIRE_HIGH, FIRE_MID,
+ *   FIRE_LOW and GUN_WIGGLE / HW_WIGGLE / GRENADE_WIGGLE.
+ *
+ *   0x8c15225c  5 records of 0x48 bytes, indexed by ctx+0x1f8: +0 flags,
+ *   +4 the projectile type, +8 damage (10/10/10/15/100), +0x14 a count
+ *   (210/500/400/100/20 -- the ammo capacities), +0x18 the range 13000
+ *   for all five, +0x1c/+0x20 a blast pair (only the launcher: 100/300),
+ *   +0x24 (5000/500/5000/5000/2500), +0x3c a frame count (5/5/5/5/30)
+ *   and +0x40 a sound event (79..83).  +0x0c, +0x10, +0x2c, +0x30, +0x38
+ *   are read by the fire executor FUN_8c1000c8 but not yet named here.
+ *
+ *   FUN_8c1000c8 is that executor: it plays the FIRE_MID clip
+ *   (record+16) and parks its frame count in ctx+0x124, counts the fire
+ *   frame ctx+0x118 up and decrements the weapon's ammo in the RAM copy
+ *   of the descriptor table.
+ *
+ *   FUN_8c10fc30, the pose assembler, lays the weapon clip OVER the
+ *   locomotion pose: FIRE_MID at frame ctx+0x118 always, and blended
+ *   into it either FIRE_HIGH (when ctx+0x220 < 0) or FIRE_LOW (when it
+ *   is > 0) with the weight |ctx+0x220|, plus WIGGLE, plus RELOAD at its
+ *   own frame counter ctx+0x134 with a fade of 3 frames in and 7 out.
+ *   THE AIM HEIGHT IS ctx+0x220 = -1.637 * ctx+0x23c (0x8c10f664), i.e.
+ *   the aim pitch divided by 35 degrees and negated: aiming up gives a
+ *   negative value and therefore FIRE_HIGH.
+ *
+ *   That also retracts (717)'s guess that FUN_8c10fc30 holds the 18
+ *   STRAIGHT/FORWARD x TURN x LEAN poses -- what it assembles is the
+ *   WEAPON layer.
+ *
+ * Port: the two tables as data, the aim-height rule, and the clip names
+ * for Jack.  The port switches clips instead of layering them, so it
+ * takes the high/low clip from half weight on (see weapon_fire_clip). */
+#ifndef WEAPON_TABLE_H
+#define WEAPON_TABLE_H
+
+typedef struct {
+    int          id;            /* +0 */
+    unsigned     flags;         /* +4 */
+    short        reload, fire_high, fire_mid, fire_low, wiggle;   /* +8 .. +24 */
+} WeaponClips;
+
+typedef struct {
+    unsigned flags;             /* +0x00 */
+    int      projectile;        /* +0x04 */
+    float    damage;            /* +0x08 */
+    float    f0c, f10;          /* +0x0c, +0x10 -- read by FUN_8c1000c8, unnamed */
+    float    ammo_max;          /* +0x14 */
+    float    range;             /* +0x18 */
+    float    blast_inner, blast_outer;  /* +0x1c, +0x20 */
+    float    f24;               /* +0x24 */
+    int      period_frames;     /* +0x3c */
+    int      sound;             /* +0x40 */
+} WeaponDesc;
+
+int  weapon_clip_count(void);                    /* 11 */
+int  weapon_desc_count(void);                    /* 5 */
+const WeaponClips *weapon_clips(int weapon);     /* NULL outside the table */
+const WeaponDesc  *weapon_desc(int weapon);
+
+/* ctx+0x220 from an aim pitch in radians (positive = up), clamped -1..1 */
+float weapon_aim_height(float pitch);
+
+/* The fire clip for Jack: "GUN_FIRE_MID" and its high/low siblings.
+ * aim = weapon_aim_height(); NULL when the weapon has no clips. */
+const char *weapon_fire_clip(int weapon, float aim);
+
+#endif

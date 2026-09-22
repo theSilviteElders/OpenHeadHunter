@@ -54089,3 +54089,43 @@ optisch. Regression `tools/reg.sh 11 12 15 16 27 32 47 52` sauber (err 0).
 
 Nicht nachgebaut: der Leerlaufblick der Gegner (Wähler 4/5: alle 30/60 Bilder ein neuer Nickwinkel
 −20°…+30° und eine Gier −80°…160°, 0x8c0fe3ec ff.).
+
+## (720) Die zwei Waffentabellen — und eine Retraktion: `FUN_8c10fc30` ist die WAFFENSCHICHT
+
+Der Posenblender, den (717) für den Halter der 18 `STRAIGHT/FORWARD × TURNLEFT/TURNRIGHT ×
+LEANLEFT/LEANRIGHT`-Posen hielt, ist etwas anderes: er legt die **Waffenanimation über die
+Fortbewegung**. Das fiel auf, als die Tabelle, aus der er seine Clips zieht, tatsächlich gelesen
+wurde statt geraten.
+
+**`0x8c152124` — 11 Sätze zu 28 Byte**, indiziert mit ctx+0x1ac (der Waffe des Helden): +0 eine Id
+(−1…9), +4 Flaggen, dann **fünf Clipindizes** in die Clipliste des Modells: +8 Reload, +12 Fire
+High, +16 Fire Mid, +20 Fire Low, +24 Wiggle. Gegen `JACK.AAD` gehalten ergeben sie genau die
+Waffenfamilien: 55–59 `GUN_RELOAD`/`GUN_FIRE_HIGH`/`GUN_FIRE_MID`/`GUN_FIRE_LOW`/`GUN_WIGGLE`,
+60–63 + 72 die MP5 mit `HW_WIGGLE`, 64–67 + 72 die SPAS, 68–71 + 72 der Raketenwerfer, und die
+waffenlosen Sätze zeigen auf `STAND` + `GRENADE_WIGGLE`.
+
+**`0x8c15225c` — 5 Sätze zu 0x48 Byte**, indiziert mit ctx+0x1f8: +0 Flaggen, +4 der
+Projektiltyp (der Werfer hat 2), +8 Schaden (10/10/10/15/**100**), +0x14 210/500/400/100/20 (die
+Munitionsobergrenzen), +0x18 Reichweite **13000** bei allen fünf, +0x1c/+0x20 ein Radienpaar, das
+nur der Werfer füllt (100/300 — der Explosionsradius), +0x24 5000/500/5000/5000/2500, +0x3c
+5/5/5/5/30 Bilder und +0x40 ein Klangereignis 79–83. Die RAM-Kopie liegt bei 0x8c2e1e3c (0x48er
+Schritt, 11 Sätze) — dieselbe Tabelle, die der VRMenu-Stash aus (627) sichert.
+
+**Die Zielhöhe ist ctx+0x220 = −1,637 · ctx+0x23c** (0x8c10f664), also der Zielnickwinkel geteilt
+durch 35° und negiert: nach oben zielen ergibt einen negativen Wert. `FUN_8c10fc30` wertet
+`FIRE_MID` immer am eigenen Bildzähler ctx+0x118 aus und mischt **stufenlos** entweder `FIRE_HIGH`
+(ctx+0x220 < 0) oder `FIRE_LOW` (> 0) mit dem Gewicht |ctx+0x220| dazu, dazu `WIGGLE` und
+`RELOAD` am eigenen Zähler ctx+0x134 mit 3 Bildern Ein- und 7 Bildern Ausblende. Der Feuerausführer
+`FUN_8c1000c8` spielt `FIRE_MID` (Satz+16) und legt dessen Bildzahl nach ctx+0x124.
+
+**Gebaut** als `src/weapon_table.c` (beide Tabellen wortgetreu aus dem ROM, Jacks Clipnamen,
+`weapon_aim_height()`). `player_fire.c` nimmt den Feuerclip jetzt aus der Tabelle statt aus dem
+fest verdrahteten `"GUN_FIRE_MID"` und wählt ab halbem Gewicht den High-/Low-Geschwister — der Port
+schichtet keine Teilkörper-Posen, deshalb schaltet er statt zu mischen; das ist der einzige
+bewusste Unterschied. Gemessen in S22_GS: auf gleicher Höhe `aim −0,00 → GUN_FIRE_MID`, vom Dach
+aus (`HH_HERO_GOTO` auf Y 1200) `aim +1,00 → GUN_FIRE_LOW`. Regression 11/12/27/47 sauber.
+
+**Nicht benannt** sind die Felder +0x0c, +0x10, +0x2c, +0x30 und +0x38 des Deskriptors, die
+`FUN_8c1000c8` liest (+0x0c siebenmal, +0x38 siebenmal) — und die Frage, wo die 18 Lean/Turn-Posen
+wirklich verbraucht werden, ist wieder offen: `FUN_8c10ee2c` (1241 Zeilen) und `FUN_8c10c266`
+(2435) sind die verbliebenen ungelesenen Brocken des Heldencodes.

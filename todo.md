@@ -54009,3 +54009,47 @@ Ob Knochen 6 auch bei den Gegner-Rigs der Kopf ist, ist ungeprüft. HQ_1s Intro 
 Kamera 12 (Typ 1, Auge −11891/442/582, Blick +X zum Helden, 52 508 Dreiecke gezeichnet) sieht
 eine graue Fläche — auch ohne Culling (`HH_STRIPCULL=0`) und ohne Nebel; die Fahrstuhlkabine
 (`dynamic_Elevator.AOB`, DYNO) dürfte im DC per Skript fahren und steht hier im Bild.
+
+## (718) Der Körper dreht sich mit einer Rate — und der Lenkwert ist das ERGEBNIS
+
+Die offene Frage aus (717) („wo dreht der Normallauf den Körper?") steht nicht im Posenblender,
+sondern im **Schwanz des Heldencontrollers selbst**, 0x8c106ee8–0x8c1073a6 — der Bereich, den
+(714) noch nicht gelesen hatte. Ghidra gibt dort nur CONCAT44-Rauschen; von Hand aus
+`1ST_READ.BIN` dekodiert (`python3 tools/sh4_disasm.py ../dump_v2/cd1/1ST_READ.BIN 0x8c107200
+0x8c107a00 --trace-calls`):
+
+**ctx+0x388 ist die ZIELGIER**, ctx+0x88 die Körpergier, ctx+0x8c ihr Wert vom Bildanfang
+(0x8c106d64). Das Ziel (0x8c107064–0x8c10719a): mit Stick (Betrag ≥ 0,1) und nicht rennend ist es
+die kamerarelative Stickrichtung (`FUN_8c102d6a`, (716)); losgelassen und nicht rennend schnappt
+es auf die aktuelle Gier (er hört auf zu drehen); losgelassen **während des Rennens bleibt es
+stehen**, er rennt also weiter in die alte Richtung. Ein Anvisierziel (ctx+0x290 ≠ 0) überschreibt
+beides mit ctx+0x240, der Gier zu diesem Objekt.
+
+**Die Drehung** (0x8c1071c0–0x8c107318): `err = wrap(Ziel − Gier)`, `schritt = 0,16·G·err`, ×4
+beim Anvisieren, ×0,5 mit ctx+0x1fc, geklemmt auf ±15°·G (0x8c107310 = 0,2618) — bei 30 Hz also
+höchstens 15° je Bild. Eine 180°-Wende dauert damit ~24 Bilder bei 60 Hz, gemessen im Port.
+
+**Die Vorwärtsklemme** (0x8c1071e0–0x8c10728c): `t = 1 − |err|/π`; über 0,5 (Ziel innerhalb 90°)
+bleibt ctx+0xe4 ungeklemmt und ctx+0xec wird auf 2·(t−0,5) geklemmt, jenseits von 90° wird
+ctx+0xe4 auf 2t geklemmt — **0 bei 180°**. Der Held läuft keinen Bogen, er bleibt stehen und dreht
+sich auf der Stelle. Das ist der Grund, warum eine DC-Wende „gepflanzt" aussieht.
+
+**Der Lenkwert** (0x8c10732a–0x8c1073a6): `d = wrap(Gier − ctx+0x8c) / (6°·G)` (0x8c1073e8 =
+0,10472), geklemmt auf ±1 — der Anteil der Höchstdrehrate, den dieses Bild **tatsächlich
+geschafft** hat —, und `ctx+0xe0 += (d − ctx+0xe0)·G·0,5`. Damit ist ctx+0xe0 kein Eingang,
+sondern ein Ergebnis: (717) hatte die Gier-Vorneigung des Kopfes mangels Lenkwert auf 0 gelassen,
+jetzt gibt es einen. (Die zweite Steuerart, ctx+0xb0, dreht bei 0x8c106f28 umgekehrt: dort ist
+ctx+0xe0 der Stick und die Gier folgt mit 6°/Bild, 4° mit ctx+0x1fc.)
+
+**Gebaut** als `src/hero_turn.c` (Integrator, Klemme, Lenkableitung; `hero_turn_tick` je Bild,
+auch im Stand, `hero_turn_reset` beim Levelwechsel aus `agd_loat_register_all`). `game_main.c`
+läuft jetzt **entlang der Blickrichtung** statt entlang des Sticks, mit der Vorwärtsklemme als
+Faktor, und reicht den Lenkwert an `head_look_tick` weiter. Prüfhilfe `HH_HERO_TURN_TRACE=1`
+(203 Variablen). Messung mit `HH_STICK="150:60:0:1,210:200:0:-1"` in S05_LAB: −80° → +100° in
+24 Bildern, Schritt konstant 7,5° (= 15°·G bei G=0,5), Klemme 0,00 → 0,83 → 1,00, Lenkwert bis
+−1,00 und wieder auf 0. Bild: `docs/hero_turn_718.png` (weggehen, Wende von der Seite, auf die
+Kamera zu). Regression `tools/reg.sh 11 12 15 16 27 32 47 52` sauber (err 0).
+
+**Offen bleibt** der Posenblender `FUN_8c10fc30` mit den 18 `STRAIGHT/FORWARD × TURN × LEAN`-Posen
+— jetzt aber mit bekannten Gewichten (ctx+0xe0 aus (718), ctx+0xe8, ctx+0xfc), und ctx+0x168
+(±45°-Akkumulator mit genau der 4°/6°-Rate) gehört zur zweiten Steuerart, nicht zum Normallauf.

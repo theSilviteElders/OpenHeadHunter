@@ -54819,3 +54819,36 @@ geänderten Sprites sind in diesem Bild nicht auf dem Schirm), Regression 11/12/
 Texturcache ab, und `aob_loader.c` macht daraus `surf_has_alpha` = 0 undurchsichtig / 1 mischend /
 2 Stanzmaske — der **Alphatest**, und der ist eine echte Eigenschaft des Formats. Die Mischart ist
 es nicht.
+
+## (737) Noch ein Tag, das die HUD-Schicht überging: `FILT`
+
+Dieselbe Frage ein drittes Mal gestellt — welche Eigenschaft steht im Modell und wird trotzdem
+geraten? — führt auf `FILT`. Der Lader liest es seit (51) je Oberfläche nach `surf_filter[]`
+(`BILI` = bilinear, `NONE`/kein Tag = Punktabtastung), und die **Weltrenderer** geben es über
+`kmySetTextureFilter()` weiter. Die **HUD-Schicht nicht**: `hud_sprite.c` und `hud_radar.c` binden
+ihre Textur mit `glBindTexture()` selbst und übernehmen damit, was zuletzt am Texturobjekt stand.
+
+`CHECKPOINT_OFF.AOB` trägt `FILT` `NONE` — die 16×16-Icons wurden also bilinear verschmiert
+gezeichnet, obwohl das Modell Punktabtastung verlangt. Gemessen:
+
+```
+[race] CHECKPOINTS: additiv 0/0, Filter 0/0 (0 = Punkt)
+[radar] Abtastung je Sprite: RADAR_JACK=bili HUD_RADAR_JAM=bili RADAR_SCAN=punkt
+                             HUD_RADAR_TEXT=punkt RADAR_TARGET=bili RADAR_LOCATION=bili
+```
+
+Beim Radar ist es also **gemischt**: das Rauschblatt und die Beschriftung wollen Punkt, die
+übrigen vier bilinear. Die Beschriftung wurde bisher weichgezeichnet.
+
+**Gebaut**: `HudSprite` und `SpriteModel` merken sich `surf_filter[]` der ersten texturierten
+Oberfläche, und beide Zeichenpfade setzen die Abtastung beim Binden (die Parameter hängen am
+Texturobjekt, das Setzen ist also idempotent). Sichtprüfung: die Checkpoint-Kästchen haben jetzt
+harte Kanten statt weicher (Bild unten, dreifach vergrößert mit Nearest). Bildvergleich der ganzen
+Szene: **3756 von 921600 Pixeln** unterschiedlich (0,41 %) — genau die HUD-Bereiche, sonst nichts.
+Regression 11/12/27/47 sauber.
+
+![Die Icons mit Punktabtastung](docs/checkpoints_filter_737.png)
+
+Damit sind in dieser Serie drei Eigenschaften desselben Musters abgearbeitet: die Mischart (735),
+ihre Geschwisterstelle (736) und die Abtastung (737). Die Regel dahinter steht jetzt in der
+Erinnerung: **was im Modell-Tag steht, wird nicht aus dem Texturformat erraten.**

@@ -128,6 +128,7 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
              * blauen Hintergrund gibt das Magenta. Weder `CHECKPOINT_ON`
              * noch `_OFF` tragen `ADDI`. */
             sp->additive = m->surf_additive[si] ? 1 : 0;
+            sp->filter   = m->surf_filter[si] ? 1 : 0;    /* (737) FILT/BILI */
         }
         if (sp->frame_count == 0) {
             int ti = m->surf_texa[si];
@@ -258,6 +259,13 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
     if (tex) {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, tex);
+        /* (737) Die Abtastung steht im FILT-Tag; ohne Tag ist Punkt die
+         * Vorgabe (aob_loader.h).  Die Parameter haengen am Texturobjekt,
+         * das Setzen beim Binden ist also idempotent. */
+        {   GLint f = sp->filter ? GL_LINEAR : GL_NEAREST;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
+        }
         if (additive) glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     } else {
         glDisable(GL_TEXTURE_2D);

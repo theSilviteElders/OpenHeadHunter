@@ -9,24 +9,60 @@
 #include "asb_vm.h"
 #include "asb_fire.h"
 #include "act_loader.h"
+#include "indicator.h"
+#include "locale.h"
+#include "game_mode.h"
 
 static int g_target  = -1;   /* _DAT_8c24d508 */
 static int g_script  = -1;   /* DAT_8c151480  */
-static int g_icon    = 0;    /* obj+0x1ea     */
+static int g_verb    = 0;    /* obj+0x1ea     */
+static int g_prompt_on = 1; /* DAT_8c151474, API[599] */
+static int g_debounce  = 0; /* DAT_8c15148c nach DAT_8c151478 */
+static int g_prev_mode = -1;
 static int g_visible = 0;    /* DAT_8c15147c  */
 static int g_last    = -1;
 
 void obj_use_reset(void)
 {
     g_target = g_script = -1;
-    g_icon = g_visible = 0;
+    g_verb = g_visible = 0;
     g_last = -1;
+    g_debounce = 0;
+    g_prev_mode = -1;
 }
 
 int obj_use_target(void)  { return g_target; }
 int obj_use_script(void)  { return g_script; }
-int obj_use_icon(void)    { return g_icon; }
+int obj_use_verb(void)    { return g_verb; }
 int obj_use_visible(void) { return g_visible; }
+
+/* API[599] -- FUN_8c02aa54 schreibt genau dieses Wort. */
+void obj_use_set_prompt_enabled(int on) { g_prompt_on = on ? 1 : 0; }
+int  obj_use_prompt_enabled(void)       { return g_prompt_on; }
+
+/* Der Schwanz von FUN_8c09ddfc. Kennung 0x69 bei (0x46, 0x1a4), 5 Bilder
+ * Blende, und der Text ist die Zeile `verb` aus STRING_COLLECTION.CSV.
+ *
+ * Drei Feinheiten stehen so im ROM und werden hier nicht vereinfacht:
+ *   - verdeckte Sichtlinie: RUECKKEHR ohne Verbergen, der Hinweis bleibt;
+ *   - Hinweis abgeschaltet (API[599]): ebenso, nur nichts Neues;
+ *   - 5 Bilder nach einem Moduswechsel bleibt er aus (die Entprellung). */
+static void prompt_update(void)
+{
+    int mode = game_mode_get();
+    if (mode != g_prev_mode) { g_prev_mode = mode; g_debounce = 5; }
+
+    if (g_target >= 0 && g_visible) {
+        if (!g_prompt_on) return;
+        if (g_debounce > 0) { g_debounce--; return; }
+        indicator_show(0x69, 0x46, 0x1a4, 5,
+                       locale_table_row("STRING_COLLECTION", g_verb));
+        return;
+    }
+    if (g_target >= 0) return;      /* Ziel da, aber verdeckt: stehen lassen */
+    if (g_debounce > 0) g_debounce--;
+    indicator_hide(0x69, 5, 1);
+}
 
 static float wrap_pi(float a)
 {
@@ -97,8 +133,8 @@ void obj_use_tick(const GameObject *hero)
     if (tr < 0) tr = getenv("HH_OBJ_USE_TRACE") ? 1 : 0;
 
     g_target = g_script = -1;
-    g_icon = g_visible = 0;
-    if (!on || !hero) return;
+    g_verb = g_visible = 0;
+    if (!on || !hero) { prompt_update(); return; }
 
     ObjectManager *m = objman_get_global();
     if (!m) return;
@@ -146,17 +182,20 @@ void obj_use_tick(const GameObject *hero)
         best = d2;
         g_target = i;
         g_script = sc;
-        g_icon   = o->state_machine;
+        g_verb   = o->state_machine;
     }
 
     if (g_target >= 0)
         g_visible = line_of_sight(hero, m->slots[g_target]);
+    prompt_update();
 
     if (tr && g_target != g_last) {
         if (g_target >= 0)
-            fprintf(stderr, "[use] Ziel: Objekt %d, Skript %d, Symbol %d, "
+            fprintf(stderr, "[use] Ziel: Objekt %d, Skript %d, Verb %d '%s', "
                             "%.0f Einheiten, Sicht %s\n",
-                    g_target, g_script, g_icon, sqrtf(best), g_visible ? "frei" : "verdeckt");
+                    g_target, g_script, g_verb,
+                    locale_table_row("STRING_COLLECTION", g_verb),
+                    sqrtf(best), g_visible ? "frei" : "verdeckt");
         else
             fprintf(stderr, "[use] kein Ziel mehr\n");
         g_last = g_target;

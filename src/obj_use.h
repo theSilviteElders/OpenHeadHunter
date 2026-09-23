@@ -75,15 +75,52 @@
  * Es wird also IMMER gemeldet -- ohne Ziel mit **-1**. Das erklaert die
  * `-1`-Zeile in todo.md (118)s Senderliste.
  *
+ * ---- Der Hinweis auf dem Bildschirm ----
+ *
+ * Der Schwanz von `FUN_8c09ddfc` zeigt ihn:
+ *
+ *     FUN_8c0822cc(0x69, 0x46, 0x1a4, 5, *(u8*)(objekt + 0x1ea));   // zeigen
+ *     FUN_8c0824d0(0x69, 5, 1);                                      // verbergen
+ *
+ * Das ist das schon portierte **Indicator**-System (indicator.h), Kennung
+ * 0x69 = 105, Ort (0x46, 0x1a4) = **(70, 420)** im 640x480-Raum, 5 Bilder
+ * Blende. Und das letzte Argument ist keine Symbolnummer, sondern eine
+ * **Zeile aus STRING_COLLECTION.CSV**: `FUN_8c0822cc` kopiert
+ * `DAT_8c2e2f0c[nummer]`, und diese Tabelle fuellt `FUN_8c07b7f8` mit
+ * `FUN_8c07b3b8(&DAT_8c2e2f0c, "...Locale\String_Collection.csv", 0xae)`
+ * -- 174 Zeilen, 0-basiert, genau die Zeilenzahl der Datei.
+ *
+ * Damit ist `obj+0x1ea` das **VERB** des Hinweises, und der Block um den
+ * Vorgabewert 0x35 liest sich von selbst:
+ *
+ *     50 Dismount   51 New objective   52 New file   53 **Action**
+ *     54 Pick up    55 Open            56 Move       57 Stealth
+ *
+ * `link_script` stempelt 53 = "Action". Das Korpus bestaetigt es von der
+ * anderen Seite: `API[43]` (der einzige Setzer) wird an 54 Stellen mit genau
+ * vier Werten gerufen -- **0** (46x, Hinweis aus), **53**, **55** ("Open")
+ * und 1. "Stealth" (57) gehoert zum lautlosen Angriff aus (728), "Move" (56)
+ * zum Kistenschieben, "Dismount" (50) zu den `DISMOUNT_*`-DYNO-Saetzen, die
+ * agd_loader.h aufzaehlt.
+ *
+ * Zwei Tore stehen davor:
+ *   `DAT_8c151474` -- **API[599]** (`FUN_8c02aa54`) schaltet den Hinweis ab;
+ *                     ohne ihn wird nichts gezeigt, gedrueckt werden darf.
+ *   `DAT_8c151478` -- jeder `FUN_8c073870` (Spielmoduswechsel) setzt ihn auf
+ *                     1, und dann bleibt der Hinweis **5 Bilder** aus. Eine
+ *                     Entprellung, damit er nach einem Moduswechsel nicht
+ *                     aufblitzt.
+ * Ist die Sichtlinie verdeckt, kehrt die DC zurueck, **ohne** zu verbergen --
+ * der Hinweis bleibt stehen, wie er war.
+ *
  * ================= Was dieser Port daraus macht =================
  *
  * Die vier Sperren (`0x8c2e1ad8` usw.) sind Heldenzustaende, die dieser
  * Port nicht fuehrt; statt sie zu erraten, prueft er nur, was er hat.
- * `obj+0x1ea` ist `GameObject.state_machine` (object.h): die DC schreibt
- * dort beim Anhaengen eines Skripts 0x35 und reicht den Wert als letztes
- * Argument an das Anzeigewidget `FUN_8c0822cc(0x69, 0x46, 0x1a4, 5, ...)`
- * weiter. Dieser Port fuehrt ihn mit, zeichnet aber noch kein Symbol --
- * das waere eine eigene Schicht.
+ * `obj+0x1ea` ist `GameObject.state_machine` (object.h). Die Entprellung
+ * nach dem Moduswechsel erkennt dieses Modul selbst, indem es
+ * `game_mode_get()` mitfuehrt -- die DC bekommt sie in `FUN_8c073870`
+ * gesetzt, wo der Port keinen Haken hat.
  */
 
 struct GameObject;
@@ -101,8 +138,9 @@ void obj_use_tick(const struct GameObject *hero);
 int  obj_use_target(void);
 /* Der Skriptplatz, dessen Sprungtabelle Ereignis 6 traegt, oder -1. */
 int  obj_use_script(void);
-/* `obj+0x1ea` des Ziels (0 = keins) -- das Symbol, das die DC anzeigt. */
-int  obj_use_icon(void);
+/* `obj+0x1ea` des Ziels (0 = keins) -- die Zeile aus STRING_COLLECTION.CSV,
+ * also das VERB des Hinweises. */
+int  obj_use_verb(void);
 /* 1, wenn die Sichtlinie frei ist (DC: `DAT_8c15147c`). */
 int  obj_use_visible(void);
 
@@ -110,6 +148,10 @@ int  obj_use_visible(void);
  * -- mit dem Objektplatz, oder mit -1, wenn nichts in Reichweite ist.
  * Rueckgabe: der gemeldete Wert. */
 int  obj_use_press(void);
+
+/* API[599] / FUN_8c02aa54 -> DAT_8c151474. Vorgabe: an. */
+void obj_use_set_prompt_enabled(int on);
+int  obj_use_prompt_enabled(void);
 
 void obj_use_reset(void);
 

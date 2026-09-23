@@ -2,6 +2,7 @@
 #include "bike.h"
 #include "game_mode.h"
 #include "asb_vm.h"
+#include "act_loader.h"
 #include "pause_menu.h"
 #include "ui_text.h"
 #include "kamui2.h"
@@ -34,6 +35,38 @@ static GameObject *bike_obj(int handle)
 #define BK_YAW_RATE       1.7f   /* rad/s at full steer and speed */
 #define BK_YAW_SPEED   1200.0f   /* speed at which the full yaw rate is reached */
 #define BK_KMH_PER_UPS    0.036f /* 1 unit = 1 cm */
+
+/* (731) Der Aufprall des DC, aus FUN_8c041a5c (der Bildaktualisierung des
+ * Fahrzeugs, 0x8c041a5c..0x8c042294) gelesen. Er bemisst ihn nach dem
+ * WINKEL, nicht nach der Geschwindigkeit allein:
+ *
+ *   0x8c041c08  a = acosf(|cos t|) / (pi/2)   -- 0 = frontal, 1 = streifend
+ *               (`FUN_8c124210` = acosf, Teiler 1,5708 bei 0x8c041c88)
+ *   0x8c041c2c  a < 0,7 (0x8c041c8c, also steiler als ~63 Grad) -> der harte
+ *               Zweig; sonst 0x8c041e28, der streifende.
+ *   0x8c041e8e  streifend: Daempfung = **0,95 + 0,5 * (a - 0,9)**
+ *               (Literale 0x8c041f2c/f30/f34) -- bei a = 1 genau 1,0, bei
+ *               a = 0,7 noch 0,85. Ein Schrammen kostet also zwischen
+ *               nichts und 15 Prozent. Dieselbe Formel noch einmal bei
+ *               0x8c042112.
+ *   0x8c041c46  hart: sev = clamp01(0,7 * (dv - 10) / 190) (Literale
+ *               0x8c041c90/c94/c8c), ueber 0,1 ein Klang; die Daempfung
+ *               nimmt dort 0,5 / 0,85, und ab dv > 40 (0x8c041dfc) die
+ *               Sturzbehandlung mit Ruettler `FUN_8c1154c0(9,5*x, 2)` und
+ *               0,8.
+ *   0x8c042236  alle Wege enden gleich: `speed *= faktor`, und derselbe
+ *               Faktor skaliert 0x8c2e15f0 und 0x8c2e15f8.
+ *
+ * Der Port hatte stattdessen pauschal `speed *= 0,15` -- jedes Schrammen
+ * beendete den Lauf. Gebaut sind jetzt die streifende Formel woertlich und
+ * fuer den harten Zweig die 0,5; die Unterfaelle 0,85/0,8 und ihre
+ * Schwellen sind benannt, aber nicht nachgebaut (der Port hat weder dv je
+ * Teilschritt noch die zwei Nebengroessen). */
+#define BK_HIT_GRAZE      0.7f    /* 0x8c041c8c */
+#define BK_HIT_GRAZE_BASE 0.95f   /* 0x8c041f30 */
+#define BK_HIT_GRAZE_SLOPE 0.5f   /* 0x8c041f34 */
+#define BK_HIT_GRAZE_MID  0.9f    /* 0x8c041f2c */
+#define BK_HIT_HARD       0.5f    /* 0x8c041d24 */
 
 static struct {
     int   vehicle;               /* objman slot of the bike, -1 = none */
@@ -261,6 +294,17 @@ static int gate_drive(GameObject *player, float dt)
     return 1;
 }
 
+
+/* (731) Die Daempfung des DC aus dem Aufprallwinkel (0 = frontal,
+ * 1 = streifend). Siehe den Block bei BK_HIT_GRAZE. */
+float bike_impact_damping(float ang)
+{
+    float d = (ang >= BK_HIT_GRAZE)
+            ? BK_HIT_GRAZE_BASE + BK_HIT_GRAZE_SLOPE * (ang - BK_HIT_GRAZE_MID)
+            : BK_HIT_HARD;
+    return d > 1.0f ? 1.0f : d;
+}
+
 int bike_tick(GameObject *player, float dt, float throttle, float brake, float steer)
 {
     if (!bike_active() || !player) return 0;
@@ -280,6 +324,14 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             steer = 0.0f;
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
+            /* =6: einmal die Daempfungskurve ausdrucken statt fahren */
+            if (test == 6 && frame == 1) {
+                static const float probe[] = { 0.0f, 0.38f, 0.5f, 0.69f, 0.7f, 0.85f, 0.9f, 1.0f };
+                fprintf(stderr, "[bike] Aufprallkurve (Schwelle %.2f):\n", BK_HIT_GRAZE);
+                for (unsigned i = 0; i < sizeof probe / sizeof probe[0]; i++)
+                    fprintf(stderr, "  Winkel %.2f (%2.0f Grad) -> Daempfung %.3f\n",
+                            probe[i], probe[i] * 90.0, bike_impact_damping(probe[i]));
+            }
             /* =3: from the race's start banner, facing its heading (the DC's
              * start heading points at checkpoint 0: 3pi/2 -> +x for C-1) */
             /* =5:x:z:yaw -- set down there at frame 300, full throttle from 400 */
@@ -343,11 +395,34 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         float ex = player->pos[0] - g_expect[0], ez = player->pos[2] - g_expect[1];
         float want = fabsf(g.speed) * dt;
         if (want > 2.0f && sqrtf(ex * ex + ez * ez) > want * 0.5f) {
-            if (fabsf(g.speed) > 1000.0f)                 /* BIKE_CRASH_1 on a real impact */
+            /* (731) Der Winkel entscheidet, nicht der blosse Kontakt.
+             * Die Normale kommt aus einem Strahl entlang der Fahrt. */
+            float dx0, dz0; obj_forward_from_yaw(player->rot[1], &dx0, &dz0);
+            if (g.speed < 0.0f) { dx0 = -dx0; dz0 = -dz0; }
+            float a0[3] = { player->pos[0], player->pos[1] + 80.0f, player->pos[2] };
+            float b0[3] = { a0[0] + dx0 * 150.0f, a0[1], a0[2] + dz0 * 150.0f };
+            /* Ohne Normale gilt der harte Zweig: der Abgleich oben hat
+             * bereits festgestellt, dass die Fahrt blockiert wurde -- wer
+             * den Winkel nicht messen kann, darf ihn nicht schoenrechnen. */
+            float ang = 0.0f;
+            ActHit wh;
+            if (asb_collision_query_segment(a0, b0, &wh)) {
+                float nx = wh.normal[0], nz = wh.normal[2];
+                float nl = sqrtf(nx * nx + nz * nz);
+                if (nl > 1e-4f) {
+                    nx /= nl; nz /= nl;
+                    float dp = fabsf(dx0 * nx + dz0 * nz);
+                    if (dp > 1.0f) dp = 1.0f;
+                    ang = acosf(dp) / 1.5707963f;
+                }
+            }
+            float damp = bike_impact_damping(ang);
+            if (ang < BK_HIT_GRAZE && fabsf(g.speed) > 1000.0f)   /* BIKE_CRASH_1 nur frontal */
                 pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
-            g.speed *= 0.15f;
-            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] wall: speed cut to %.0f (expected (%.1f, %.1f), at (%.1f, %.1f), want %.2f)\n",
-                                                 g.speed, g_expect[0], g_expect[1], player->pos[0], player->pos[2], want);
+            float before = g.speed;
+            g.speed *= damp;
+            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Wand: Winkel %.2f (%.0f Grad), Daempfung %.2f, Tempo %.0f -> %.0f\n",
+                                                 ang, ang * 90.0, damp, before, g.speed);
         }
     }
     float fx, fz;

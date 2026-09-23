@@ -36,8 +36,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_ASW_UVAN` | `src/asw_loader.c:815` | HH_ASW_UVAN=0 stellt das alte Aussteigen her. |
 | `HH_ASW_UVFIX` | `src/asw_loader.c:1004` | Dasselbe tun wie der DC: jeden UV-Index auf 0 setzen. Ohne das zeigen die aus SIND gelesenen Indizes in eine leere Tabelle. Die INOB-Ausnahme des ROMs ergibt sich hier von selbst -- der INOB-Zweig in `asw_load` ruft `… |
 | `HH_AVT_TEST` | `src/avt_loader.c:170` |  |
-| `HH_BIKE_TEST` | `src/bike.c:82`, `src/bike.c:274`, `src/bike.c:288` … | HH_BIKE_TEST=1: full throttle from display frame 400, steering left for a second at 700 (a headless ride). |
-| `HH_BIKE_TIER` | `src/bike.c:295`, `src/bike.c:296` | the story tier (flag 12) the gates compare against |
+| `HH_BIKE_TEST` | `src/bike.c:115`, `src/bike.c:318`, `src/bike.c:340` … | HH_BIKE_TEST=1: full throttle from display frame 400, steering left for a second at 700 (a headless ride). |
+| `HH_BIKE_TIER` | `src/bike.c:347`, `src/bike.c:348` | the story tier (flag 12) the gates compare against |
 | `HH_BSPGCOL_TEST` | `src/asw_loader.c:4585` | `HH_BSPGCOL_TEST=1` -- belegt, dass der Cache dieselben Farben liefert wie die Rechnung je Bild. Ein Cache, der schneller ist und anders aussieht, ist keine Beschleunigung, sondern ein Bug mit guter Messung. |
 | `HH_CALL_API` | `src/game_main.c:1989` | HH_CALL_API=<n> ruft EINEN Handler direkt auf. Kein erfundener Aufrufort: manche APIs haben ihre einzige Aufrufstelle in `HEADHUNTER.ASB`, dem Bootskript, das dieser Port nie laedt (todo.md 493) -- und ein Handler, de… |
 | `HH_CAM8` | `src/camera_script.c:510` | (710) on by default -- 65 of the 107 scene-registry spawns arrive on slot 8, it is the DC's on-foot follow camera; HH_CAM8=0 opts out |
@@ -73,14 +73,14 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_ENEMY_HEAD_TEST` | `src/enemy_head.c:86` | HH_ENEMY_HEAD_TEST="<dx>:<dy>:<dz>" -- every enemy looks at a point that far from his own feet instead of at whatever the AI picked (the check that bone 6 really is the head on the enemy rigs, the twin of head_look.c'… |
 | `HH_ENEMY_HEAD_TRACE` | `src/enemy_head.c:79` | FUN_8c0fe728 only acts when the selector CHANGES |
 | `HH_ENEMY_HIT_TEST` | `src/asb_api.c:10461` | HH_ENEMY_HIT_TEST=N: from frame 120 on, one 25-point hit per second on enemy N (default 0) until it dies -- the whole chain above without a shot being fired, since nothing in this port shoots at enemies yet. |
-| `HH_EVENT0_EVERY_FRAME` | `src/game_main.c:2994` | (633): event 0 is the scheduled-timer expiry (FUN_8c0cef40, API[0]..[3]), delivered by asb_manager_tick_timers() with the queued arguments. The per-frame broadcast below was an early-port invention; with scripts now p… |
+| `HH_EVENT0_EVERY_FRAME` | `src/game_main.c:2995` | (633): event 0 is the scheduled-timer expiry (FUN_8c0cef40, API[0]..[3]), delivered by asb_manager_tick_timers() with the queued arguments. The per-frame broadcast below was an early-port invention; with scripts now p… |
 | `HH_EVENT_DEFERRED` | `src/asb_fire.c:24` | The strong definition is asb_vm.c's (705); this one keeps the file linkable against a VM without it (the handler then stops at a sleep). |
 | `HH_EVENT_TRACE` | `src/asb_vm.c:474`, `src/asb_vm.c:1163` | Always update event_arg0 so linear scripts (jtable_count=0) receive zone-state and other per-frame args via EVENT_ARG opcode. event_arg1 is only overwritten when a jump-table handler fires or when api_162 explicitly d… |
 | `HH_FADE` | `src/asb_vm.c:1861`, `src/asb_vm.c:1861`, `src/positional_audio.c:716` | Rampen zuerst: die Lautstaerke dieses Bildes soll die neue sein, nicht die des vorigen. |
 | `HH_FADE_TEST` | `src/asb_vm.c:1869`, `src/screen_fade.c:167` | HH_FADE_TEST=<frames> starts a fade-OUT to opaque black that many frames into the run (default 240), so the ordering above can be verified headlessly -- with the fade last, the radar and the map must disappear behind … |
 | `HH_FAKE_SOLDIER_TEST` | `src/fake_soldier.c:361` |  |
 | `HH_FILTER_OVERRIDE` | `src/game_init.c:159` | Optional starting value for the texture-filter A/B override, so the comparison can be driven from a script as well as from the T key (0 = per-surface/correct, 1 = force bilinear, 2 = force point). |
-| `HH_FIRE_EVENT` | `src/game_main.c:3011` | HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse EINMAL an die Levelskripte, je eines pro Bild in der angegebenen Reihenfolge. Kein erfundener Aufrufort: mehrere Systeme (Scheinwerfer 553-556, die… |
+| `HH_FIRE_EVENT` | `src/game_main.c:3012` | HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse EINMAL an die Levelskripte, je eines pro Bild in der angegebenen Reihenfolge. Kein erfundener Aufrufort: mehrere Systeme (Scheinwerfer 553-556, die… |
 | `HH_FIRE_TEST` | `src/player_fire.c:132` |  |
 | `HH_FIRE_TRACE` | `src/player_fire.c:120`, `src/player_fire.c:189` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_FIXED_DT` | `sdk/impl/kamui2.c:1510` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
@@ -104,13 +104,13 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_HERO_GOTO` | `src/game_main.c:2434` | HH_HERO_GOTO="<frame>:<x>:<y>:<z>[:yaw]" -- put the hero down there (708: a zone's camera, headless). |
 | `HH_HERO_HIT_TRACE` | `src/hero_hit.c:37` |  |
 | `HH_HERO_INPUT_TRACE` | `src/game_main.c:2491` | HH_HERO_INPUT_TRACE=1: tempo, run factor and speed every 15th frame while moving |
-| `HH_HERO_STEALTH` | `src/hero_stealth.c:58` |  |
-| `HH_HERO_STEALTH_TEST` | `src/hero_stealth.c:67` | HH_HERO_STEALTH_TEST=<Bild>: einmal alle Gegner mit Entfernung und Gierdifferenz ausdrucken und in diesem Bild die Taste druecken -- kopflos gibt es sonst weder Eingabe noch Messwerte. |
-| `HH_HERO_STEALTH_TRACE` | `src/hero_stealth.c:60` |  |
+| `HH_HERO_STEALTH` | `src/hero_stealth.c:89` |  |
+| `HH_HERO_STEALTH_TEST` | `src/hero_stealth.c:98` | HH_HERO_STEALTH_TEST=<Bild>: einmal alle Gegner mit Entfernung und Gierdifferenz ausdrucken und in diesem Bild die Taste druecken -- kopflos gibt es sonst weder Eingabe noch Messwerte. |
+| `HH_HERO_STEALTH_TRACE` | `src/hero_stealth.c:91` |  |
 | `HH_HERO_TURN_TRACE` | `src/hero_turn.c:91` | 0x8c10732a: the steer value is what the turn ACHIEVED, measured against 6 degrees a frame, low-passed with 0.5 * G. { float d = wrap_pi(yaw - cur_yaw) / (STEER_UNIT * g); if (d >  1.0f) d =  1.0f; if (d < -1.0f) d = -… |
-| `HH_HERO_WALL` | `src/hero_wall.c:44` |  |
-| `HH_HERO_WALL_TEST` | `src/hero_wall.c:55` | HH_HERO_WALL_TEST=1: einmal alle 16 Richtungen messen -- eine Sonde, die WERTE druckt, statt nur „nichts gefunden". |
-| `HH_HERO_WALL_TRACE` | `src/hero_wall.c:46` |  |
+| `HH_HERO_WALL` | `src/hero_wall.c:82` | -B zuerst, wie der DC. |
+| `HH_HERO_WALL_TEST` | `src/hero_wall.c:93` | HH_HERO_WALL_TEST=1: einmal alle 16 Richtungen messen -- eine Sonde, die WERTE druckt, statt nur „nichts gefunden". |
+| `HH_HERO_WALL_TRACE` | `src/hero_wall.c:84` |  |
 | `HH_IMODE_ANSWER` | `src/interaction_mode.c:387` |  |
 | `HH_IMODE_AUTO` | `src/interaction_mode.c:384` |  |
 | `HH_IMODE_KEYS` | `src/interaction_mode.c:312` | NUR FUER MESSUNGEN, standardmaessig aus -- dieselbe Bauart wie HH_PI_SCRIPT in puzzle_input.c. HH_IMODE_KEYS="ddc" spielt pro Bild ein Zeichen ein: u/d/l/r Richtung, c bestaetigen, x abbrechen, 0-9 Ziffer, '.' ein Bil… |
@@ -177,7 +177,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_RES_SCOPE_TEST` | `src/asb_api.c:1130` | HH_RES_SCOPE_TEST=1 -- der Geltungsbereich an der einen Stelle geprueft, an der die Tabelle nachweislich leer ist: unmittelbar nach ihrem eigenen Loeschen. Die drei Skripte, die API[96]/[97] wirklich rufen (MAINMENU, … |
 | `HH_ROOT_TRACE` | `src/root_motion.c:84` | The clip looped: the tail of the old pass, then the new one. |
 | `HH_SAT_SELFTEST` | `src/asw_loader.c:3779` | (413) Selbsttest des Kontrasts. Vier Werte, und zwei davon muessen klemmen: +100 % treibt den hellsten Kanal auf 255 und den dunkelsten auf 0, -100 % zieht alle drei auf den Grauwert zusammen. |
-| `HH_SAVE_AT` | `src/game_main.c:2700` | (678) A save from the outside: F5 writes slot 1 (the pause menu's DATA/SAVE page is the DC's way; this is the control), HH_SAVE_AT=<display frame> does the same headless. |
+| `HH_SAVE_AT` | `src/game_main.c:2701` | (678) A save from the outside: F5 writes slot 1 (the pause menu's DATA/SAVE page is the DC's way; this is the control), HH_SAVE_AT=<display frame> does the same headless. |
 | `HH_SEARCHLIGHT_TEST` | `src/searchlight.c:567` |  |
 | `HH_SEQ` | `src/asb_api.c:320` | `HH_SEQ=0` schaltet den Sequenzweg ab -- der Kontrollarm, der zeigt, was ohne ihn passiert waere. |
 | `HH_SEQ_GUESS` | `src/asb_vm.c:2567` | Guess relative to the current position (1). The API takes a 1-based index and subtracts one, so pass what a script would pass. |
@@ -187,7 +187,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_SKILLPOINT_TEST` | `src/skillpoint_hud.c:317` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
 | `HH_SKILLPOINT_TICK` | `src/skillpoint_hud.c:322` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
 | `HH_SKINCULL` | `src/object.c:828` | (708) NOT culled: this path's strips come out wound the other way round from aob_loader.c's (S05_LAB's floors and ceilings vanish under mode 2, Jack's face under mode 1) -- a handedness question in the LINK matrices t… |
-| `HH_SOFT_RESET` | `src/game_main.c:2721` | (674) The soft reset, FUN_8c0d1230 (from FUN_8c04ceac every frame): A+B+X+Y+Start held together -- DAT_8c151d64 = 1 so the title starts at PRESS START, then _syBtExit().  Here: the same title, through the level change… |
+| `HH_SOFT_RESET` | `src/game_main.c:2722` | (674) The soft reset, FUN_8c0d1230 (from FUN_8c04ceac every frame): A+B+X+Y+Start held together -- DAT_8c151d64 = 1 so the title starts at PRESS START, then _syBtExit().  Here: the same title, through the level change… |
 | `HH_SPAWN_TRACE` | `src/asb_api.c:3260`, `src/asb_api.c:3294` | (699) The type's model may sit in another archive than the open one (JackOnBike / BikeJack in RACE.AHF for the licence levels): swap it in for the load, as ui_marker.c and race_track.c do. |
 | `HH_SPIDER_TEST` | `src/spider_pool.c:773` | Merkzettel fuer den Toetungsrueckruf im Test. |
 | `HH_STICK` | `sdk/impl/kamui2.c:205` | HH_STICK="<frame>:<frames>:<x>:<y>[:<right trigger>],..." -- the left stick (and the right trigger) held from the given poll for that many polls; y = up is positive here, the SDL sign is applied.  (716): the test aid … |

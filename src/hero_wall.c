@@ -38,6 +38,44 @@ static void ramp(float *v, float target, float g)
     *v += d;
 }
 
+
+/* (730) ctx+0x338, die Seite -- jetzt aus FUN_8c1114dc ganz gelesen und
+ * NICHT das, was (727) vermutet hatte.  Die Sonde fragt nicht, auf welcher
+ * Seite die Wand steht, sondern **in welche Richtung sie ENDET**:
+ *
+ *   0x8c111656  Q0 = P0 - B; `FUN_8c046e96(P0 -> Q0)` muss FREI sein
+ *               (Rueckgabe 0), sonst gilt diese Seite nicht.
+ *   0x8c11170c  derselbe Vorwaertsstrahl, aber um -B versetzt:
+ *               `FUN_8c0470da(P1-B -> P1+A-B)`.  **Trifft er NICHT**, dann
+ *               hoert die Wand dort auf -> `*seite = -1` (0x8c11172e).
+ *   0x8c111754  spiegelbildlich mit +B -> `*seite = +1` (0x8c111820).
+ *   sonst bleibt die Seite 0 (beim Eintritt genullt, 0x8c11150a).
+ *
+ * B = rot90(-n) * 35 bzw. 45, also (n.z, ., -n.x).  Die -1 ist mithin die
+ * Kante, um die Jack spaehen kann -- was `StandWallLeft`/`Right` in
+ * FUN_8c10c266 auch verlangt.  P0 = ctx+0x50, P1 = ctx+0x5c (Fuesse+80);
+ * der Port nimmt beide auf Huefthoehe, weil er nur eine Position hat. */
+static int side_free_and_ends(const float pos[3], const float n[3], float sx, float sz)
+{
+    float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };
+    float b[3] = { a[0] + sx * HERO_WALL_SIDE_B, a[1], a[2] + sz * HERO_WALL_SIDE_B };
+    ActHit h;
+    if (asb_collision_query_segment(a, b, &h)) return 0;   /* der Weg ist versperrt */
+    /* derselbe Vorwaertsstrahl, um die Seite versetzt: trifft er nicht
+     * mehr, endet die Wand dort. */
+    float c[3] = { b[0], b[1], b[2] };
+    float d[3] = { c[0] - n[0] * HERO_WALL_REACH, c[1], c[2] - n[2] * HERO_WALL_REACH };
+    return asb_collision_query_segment(c, d, &h) ? 0 : 1;
+}
+
+static int wall_side(const float pos[3], const float n[3])
+{
+    /* -B zuerst, wie der DC. */
+    if (side_free_and_ends(pos, n, -n[2],  n[0])) return -1;
+    if (side_free_and_ends(pos, n,  n[2], -n[0])) return  1;
+    return 0;
+}
+
 float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
 {
     static int on = -1;
@@ -107,18 +145,13 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
         return yaw;
     }
 
-    /* Die Wandrichtung: die zur Normalen senkrechte, die naeher am Blick
-     * liegt. */
+    /* (730) Die Wandrichtung ist die zur Normalen senkrechte -- genau die,
+     * die der DC als B baut: B = rot90(-n), also (n.z, ., -n.x).  Fuer die
+     * Gierfuehrung nimmt der Port die dem Blick naehere der beiden. */
     float px = g_normal[2], pz = -g_normal[0];
     if (px * fx + pz * fz < 0.0f) { px = -px; pz = -pz; }
 
-    /* ctx+0x338 liest der Port als die Seite, an der Jack entlanggleitet:
-     * rechts vom Blick ist (fz, -fx) in der Konvention von
-     * obj_forward_from_yaw.  Dass die -1/+1 des DC genau so auf
-     * StandWallLeft/Right fallen, ist NICHT belegt -- die Posen fehlen
-     * dem Port, also entscheidet die Zahl hier nichts als die Messung. */
-    float rx = fz, rz = -fx;
-    g_side = (px * rx + pz * rz > 0.0f) ? 1 : -1;
+    g_side = wall_side(pos, g_normal);
     ramp(&g_weight, (float)g_side, g);
 
     if (suppress) {

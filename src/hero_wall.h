@@ -32,6 +32,8 @@
  * `StandWallRight`/`CrouchStandWallRight`, entschieden von ctx+0x1fc
  * (der Hocke). Diese Deckungsposen hat der Port nicht, deshalb baut
  * dieses Modul die Seite nur zur Messung und nicht als Posenwahl.
+ * (730) Die Seite ist inzwischen aus dem ROM ganz gelesen, siehe
+ * `hero_wall_side()` -- die erste Fassung hatte sie geraten.
  *
  * Was der Port anders macht und warum:
  *   - Er merkt sich keine Normale ueber Bilder hinweg, sondern tastet
@@ -65,7 +67,14 @@
  * Koerpergier zurueck -- unveraendert, wenn keine Wand da ist. */
 float hero_wall_tick(const float pos[3], float yaw, int suppress, float g);
 
-/* ctx+0x338: -1 = Wand links, +1 = Wand rechts, 0 = keine. */
+/* ctx+0x338. (730) KORRIGIERT: nicht "auf welcher Seite die Wand steht",
+ * sondern **in welche Richtung sie ENDET**.  FUN_8c1114dc prueft je Seite
+ * zweierlei -- der Schritt um B zur Seite muss frei sein
+ * (FUN_8c046e96, 0x8c111656), und derselbe Vorwaertsstrahl von dort aus
+ * darf die Wand NICHT mehr treffen (FUN_8c0470da, 0x8c11170c).  Erst -B
+ * (-1, 0x8c11172e), dann +B (+1, 0x8c111820); trifft beides zu oder
+ * keines, bleibt 0.  Das ist die Kante, um die Jack spaehen kann -- was
+ * StandWallLeft/Right in FUN_8c10c266 verlangt. */
 int   hero_wall_side(void);
 /* ctx+0x33c: die gerampte Fassung derselben Zahl. */
 float hero_wall_weight(void);

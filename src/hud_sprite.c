@@ -116,8 +116,19 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
         int base    = m->surf_idx_start[si];
         int corners = m->surf_idx_count[si];
         if (corners <= 0) continue;
-        if (!sp->tex)
+        if (!sp->tex) {
             sp->tex = upload_named_texture(m->surf_texture[si], &sp->additive);
+            /* (735) Die Mischart steht im MODELL, nicht in der Textur:
+             * `ADDI` ist die Grundwahrheit (aob_loader.h, `surf_additive`,
+             * aus dem echten Tag; 4118 der 10443 Dateien tragen es). Die
+             * Vorgabe von `upload_named_texture` -- "die Textur hat keinen
+             * Alphakanal, also additiv" -- ist nur eine Heuristik, und sie
+             * hat die CHECKPOINTS-Leiste rosa gemacht: `CHECKPOINT.PVR` ist
+             * ein deckend ROTES 16x16-Feld ohne Alpha, additiv ueber den
+             * blauen Hintergrund gibt das Magenta. Weder `CHECKPOINT_ON`
+             * noch `_OFF` tragen `ADDI`. */
+            sp->additive = m->surf_additive[si] ? 1 : 0;
+        }
         if (sp->frame_count == 0) {
             int ti = m->surf_texa[si];
             if (ti >= 0 && ti < m->texa_anim_count) {
@@ -332,6 +343,7 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
         grp->uv_span = (uvmax < 0) ? 0 : (uvmax - uvmin + 1);
         snprintf(grp->texname, sizeof(grp->texname), "%s", m->surf_texture[si]);
         grp->tex = upload_named_texture(m->surf_texture[si], &grp->additive);
+        grp->additive = m->surf_additive[si] ? 1 : 0;   /* (735) ADDI entscheidet */
 
         int cap = corners * 3;
         grp->verts = (HudSpriteGVert *)calloc((size_t)cap, sizeof(HudSpriteGVert));

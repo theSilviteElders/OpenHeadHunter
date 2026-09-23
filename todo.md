@@ -54749,3 +54749,36 @@ Die Neigung kommt genau dann, wenn Lenkeinschlag und Tempo zusammen groß genug 
 wieder. Regression 11/12/27/47 sauber.
 
 ![Jack in der Kurve, Gang 2, 39 km/h](docs/bike_lean_734.png)
+
+## (735) Die CHECKPOINTS-Leiste war rosa — die Mischart stand in der TEXTUR statt im MODELL
+
+Im Bild zu (734) fiel es auf: unter „CHECKPOINTS" liegt eine Reihe **rosa** Kästchen. Der Weg zur
+Ursache ging über vier Prüfungen, jede mit einem Wert:
+
+1. `[race] CHECKPOINTS icons loaded (16x16)` — die `.AOB` werden geladen, die Geometrie steht.
+2. `CHECKPOINT_OFF.AOB`s `TEXT`-Tag nennt die Textur **`checkpoint`**, und
+   `assets/RACE/TEXTURE/NETWORK/CHECKPOINT.PVR` liegt da.
+3. `./pvr_to_ppm` darauf: ein **deckend rotes** 16×16-Feld mit schwarzem Rand,
+   `alpha: min=255 max=255`. Die Textur ist also in Ordnung — und *rot*, nicht rosa.
+4. Die Spur um die GL-Nummern erweitert: `Textur an/aus 545/546`. Sie ist **gebunden**.
+
+Rot, gebunden, und trotzdem rosa auf blauem Grund — das ist **additives** Mischen. Und genau das
+tut `hud_sprite.c`: `upload_bytes()` setzt `additive = !pvr_has_alpha(...)`. Eine deckende Textur
+ohne Alphakanal wird damit additiv, und Rot plus Blau ergibt Magenta.
+
+**Die Heuristik ist aber nicht die Regel des DC.** `aob_loader.h` hat die Grundwahrheit längst
+gelesen: das bare Marker-Tag **`ADDI`** entscheidet, und der Lader legt sie je Oberfläche in
+`surf_additive[]` ab — „ADDI forces the translucent path regardless of texture format; Src Alpha /
+One when set". Weder `CHECKPOINT_ON.AOB` noch `_OFF` tragen `ADDI`.
+
+**Gebaut**: `hud_sprite_load()` und `hud_sprite_load_groups()` nehmen jetzt `m->surf_additive[si]`
+statt des Texturformats. Die Leiste ist rot (Bild unten). Die Reichweite ist gemessen, nicht
+geschätzt: von **2048** 2D-Widget-`.AOB` im Assetbaum tragen **923** ein `ADDI` — die Flagge ist
+gut gepflegt und trägt die Entscheidung. Kontrollbild in S22_GS unverändert, Regression
+11/12/27/47 sauber.
+
+![Die Leiste in Rot, wie die Textur sie vorgibt](docs/checkpoints_735.png)
+
+Die Lehre ist dieselbe wie zweimal zuvor in dieser Sitzung: die Vorgabe sah aus wie ein Befund.
+„Keine Alpha-Daten, also additiv" ist eine Vermutung über die Absicht des Künstlers; das Tag
+daneben sagt sie ihm.

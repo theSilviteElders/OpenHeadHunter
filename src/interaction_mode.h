@@ -136,10 +136,9 @@ int      interaction_mode_has_tick(int mode);
 /* Welcher Modalzustand laeuft gerade (0 = keiner). */
 #define IMODAL_NONE     0
 #define IMODAL_CONFIRM  1   /* API[470], Modus 11 */
-#define IMODAL_CONFIRM2 2   /* API[472], Modus 9  */
+#define IMODAL_ELEVATOR 2   /* API[472], Modus 9  */
 #define IMODAL_KEYPAD   3   /* API[474], Modus 9  */
 #define IMODAL_SPECIAL  4   /* API[477], Modus 9  */
-#define IMODAL_ELEVATOR 5   /* API[471], Modus 9  */
 int interaction_mode_active(void);
 
 /* Die vier Einstiege. Jeder reserviert den Ergebnisplatz auf dem Stapel des
@@ -147,8 +146,22 @@ int interaction_mode_active(void);
  * beim Aufloesen nachgetragen. Rueckgabe 1, wenn der Modalzustand startete. */
 int  imode_confirm_begin(struct asb_script *s, const char *msg,
                          const char *prompt_ref);
-int  imode_confirm2_begin(struct asb_script *s, const char *msg,
-                          const char *second_ref, int p3, int default_answer);
+/* (741) API[472] = `FUN_8c07f5bc(schrift, frage, etagen, aktuell)`. Der
+ * Aufruf sieht im ganzen Korpus IDENTISCH aus -- neun Stellen in sieben
+ * Skripten, jede davon
+ *     472('Font_Estile', 'Go to which floor?', <etagen>, <aktuell>)
+ * mit etagen = 3 in den HQ-Leveln und 2 im Kaufhaus, und aktuell = genau
+ * der Etage, auf der das Level spielt. Das dritte Argument landet auf der
+ * DC bei 0x8c243d04 und ist die Zaehlgrenze der Zeichenschleife in
+ * `FUN_8c07f688` (`for i < 0x8c243d04: zeichne Taste[i]`), das vierte bei
+ * 0x8c243ce0 -- und genau dieses Wort gibt die Funktion zurueck. Es ist
+ * also Startstand UND Rueckgabe. Die Marke sitzt bei `(etage-1) * 30`. */
+/* Der Widgetsatz `Interface_elevator_` haelt vier Tasten (`elevator_key_1`
+ * bis `_4`), gezeichnet werden aber nur so viele, wie das dritte Argument
+ * sagt. Vier ist damit die Obergrenze, nicht die Zahl. */
+#define IMODE_ELEV_MAX_FLOORS 4
+int  imode_elevator_begin(struct asb_script *s, const char *font,
+                          const char *prompt, int floors, int current);
 int  imode_keypad_begin(struct asb_script *s, int d0, int d1, int d2, int d3);
 int  imode_special_begin(struct asb_script *s, const char *target_ref,
                          const char *resource_ref);
@@ -164,17 +177,21 @@ void imode_exit_pin(void);
 void imode_build_confirm_widgets(void);   /* [469] FUN_8c08055c */
 void imode_build_elevator_widgets(void);  /* [471] FUN_8c07f470 */
 
-/* (740) API[471] ist die AUSNAHME unter den parameterlosen Aufbauten: sein
- * Skript haelt sich selbst an. Im `_AS`-Skript steht
- * `CALL_API 471; YIELD`, und die Sprungtabelle sagt, dass der Block
- * dahinter **Ereignis 6** ist (S48_HQ_2_AS: `event 6 -> instr 190`,
- * S48_HQ_3_AS: `event 6 -> instr 142`) -- die gewaehlte Etage ist dessen
- * Argument 0. Dieses Modal reserviert also KEINEN Stapelplatz und haelt
- * kein Skript an; es waehlt 1..4 und feuert beim Bestaetigen
- * `asb_dispatch_level_event(6, etage, 0)`. Siehe todo.md (739). */
-int  imode_elevator_begin(void);
-/* Die gerade gewaehlte Etage, 1..4. */
+/* (741) ZURUECKGENOMMEN, was (739)/(740) hier behauptet haben: API[471]
+ * sei die Ausnahme unter den parameterlosen Aufbauten und die gewaehlte
+ * Etage komme als Argument 0 von Ereignis 6. Beides ist falsch. API[471]
+ * laedt nur Widgets, genau wie API[469]; der Dialog ist API[472], er
+ * BLOCKIERT und gibt die Etage als Wert zurueck. Ereignis 6 ist ein
+ * geteilter Meldekanal (todo.md (118)) und traegt in denselben Skripten
+ * die Kennung des BENUTZTEN OBJEKTS -- der Handler bei instr 190 schlaegt
+ * sie in drei Registraturen nach (API[344] Tuer, API[31], API[320]).
+ * Dass instr 190 hinter dem YIELD von instr 189 liegt, war Lage, nicht
+ * Bedeutung. Siehe todo.md (741). */
+
+/* Die gerade gewaehlte Etage (1-basiert) und wie viele Tasten das Modal
+ * zeigt -- fuer die Zeichenschicht. */
 int  imode_elevator_floor(void);
+int  imode_elevator_floors(void);
 void imode_build_keypad_widgets(void);    /* [473] FUN_8c080d58 */
 void imode_build_punch_widgets(void);     /* [476] FUN_8c07fabc */
 

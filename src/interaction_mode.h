@@ -139,6 +139,7 @@ int      interaction_mode_has_tick(int mode);
 #define IMODAL_CONFIRM2 2   /* API[472], Modus 9  */
 #define IMODAL_KEYPAD   3   /* API[474], Modus 9  */
 #define IMODAL_SPECIAL  4   /* API[477], Modus 9  */
+#define IMODAL_ELEVATOR 5   /* API[471], Modus 9  */
 int interaction_mode_active(void);
 
 /* Die vier Einstiege. Jeder reserviert den Ergebnisplatz auf dem Stapel des
@@ -162,6 +163,18 @@ void imode_exit_pin(void);
  * der DC baut jede von ihnen nur ihre Widgets. */
 void imode_build_confirm_widgets(void);   /* [469] FUN_8c08055c */
 void imode_build_elevator_widgets(void);  /* [471] FUN_8c07f470 */
+
+/* (740) API[471] ist die AUSNAHME unter den parameterlosen Aufbauten: sein
+ * Skript haelt sich selbst an. Im `_AS`-Skript steht
+ * `CALL_API 471; YIELD`, und die Sprungtabelle sagt, dass der Block
+ * dahinter **Ereignis 6** ist (S48_HQ_2_AS: `event 6 -> instr 190`,
+ * S48_HQ_3_AS: `event 6 -> instr 142`) -- die gewaehlte Etage ist dessen
+ * Argument 0. Dieses Modal reserviert also KEINEN Stapelplatz und haelt
+ * kein Skript an; es waehlt 1..4 und feuert beim Bestaetigen
+ * `asb_dispatch_level_event(6, etage, 0)`. Siehe todo.md (739). */
+int  imode_elevator_begin(void);
+/* Die gerade gewaehlte Etage, 1..4. */
+int  imode_elevator_floor(void);
 void imode_build_keypad_widgets(void);    /* [473] FUN_8c080d58 */
 void imode_build_punch_widgets(void);     /* [476] FUN_8c07fabc */
 

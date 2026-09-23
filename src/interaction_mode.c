@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "interaction_mode.h"
+#include "asb_level.h"
 #include "interaction_ui.h"
 #include "asb_vm.h"
 #include "game_mode.h"
@@ -223,6 +224,20 @@ int imode_keypad_begin(asb_script_t *s, int d0, int d1, int d2, int d3)
     return 1;
 }
 
+/* (740) Das Aufzugsmodal. Anders als die drei anderen haelt es KEIN Skript
+ * an: `CALL_API 471; YIELD` parkt das `_AS`-Skript selbst, und der Block
+ * dahinter haengt laut Sprungtabelle an **Ereignis 6**. Die Etage ist
+ * dessen Argument 0 -- siehe interaction_mode.h und todo.md (739). */
+int imode_elevator_begin(void)
+{
+    if (!modal_begin(IMODAL_ELEVATOR, 9, 0, 1)) return 0;
+    fprintf(stderr, "[imode] Aufzug: 4 Etagen, Modus 9, gerettet=%d -- "
+                    "Bestaetigen feuert Ereignis 6\n", g_m.saved_mode);
+    return 1;
+}
+
+int imode_elevator_floor(void) { return g_m.answer + 1; }
+
 int imode_special_begin(asb_script_t *s, const char *target_ref,
                         const char *resource_ref)
 {
@@ -420,6 +435,37 @@ void interaction_mode_tick(void)
         if (r_edge && g_m.answer != 1) g_m.answer = 1;
         if (c_edge) { modal_finish(g_m.answer, "bestaetigt"); return; }
         break;
+
+    case IMODAL_ELEVATOR: {
+        /* HH_ELEVATOR_TEST="<Bilder>:<Etage>" -- kopflos gibt es keine
+         * Eingabe, und ohne eine Wahl ist nicht zu sehen, ob Ereignis 6
+         * wirklich ankommt. */
+        static int te = -1, te_frames = 0, te_floor = 1;
+        if (te < 0) {
+            const char *e = getenv("HH_ELEVATOR_TEST");
+            te = (e && sscanf(e, "%d:%d", &te_frames, &te_floor) == 2) ? 1 : 0;
+        }
+        int pick = 0;
+        if (te && g_m.frames >= te_frames) {
+            g_m.answer = ((te_floor < 1 || te_floor > 4) ? 1 : te_floor) - 1;
+            pick = 1;
+        }
+        /* Vier Etagen, die Auswahlachse laeuft durch. Abbrechen laesst den
+         * Aufzug, wo er ist -- das Skript bleibt dann am YIELD stehen, und
+         * das ist richtig so: ohne Wahl gibt es keine Fahrt. */
+        if (in_up_edge   || l_edge) g_m.answer = (g_m.answer + 3) % 4;
+        if (in_down_edge || r_edge) g_m.answer = (g_m.answer + 1) % 4;
+        if (digit >= 1 && digit <= 4 && d_edge) g_m.answer = digit - 1;
+        if (x_edge) { modal_finish(g_m.answer, "abgebrochen"); return; }
+        if (c_edge || pick) {
+            int floor = g_m.answer + 1;
+            modal_finish(g_m.answer, pick ? "Testwahl" : "Etage gewaehlt");
+            fprintf(stderr, "[imode] Aufzug: Etage %d -> Ereignis 6\n", floor);
+            asb_dispatch_level_event(6, (uint32_t)floor, 0);
+            return;
+        }
+        break;
+    }
 
     case IMODAL_KEYPAD: {
         /* FUN_8c080e58: pro Stelle ein Halt, Abbruch gibt 0. */

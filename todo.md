@@ -54982,3 +54982,152 @@ Versatz von `draw_sprite_off` nach **oben** wirkt (Etage 1 oben, Etage 4 unten).
 
 Regression 11/12/27/47 sauber — auch für Archiv 27, wo das Modal jetzt beim Levelstart aufgeht
 (Jack steht ja im Aufzug). `docs/env_vars.md` bei 216.
+
+## 2026-09-23 (741) Der Aufzug fährt — und (739)/(740) hatten das falsche Protokoll
+
+(740) endete mit einer offenen Frage: was der Handler bei `instr 190` eigentlich tut, denn ein Lauf
+mit und ohne Etagenwahl unterschied sich in nichts. Die Antwort ist unangenehmer als erwartet — der
+Handler hat mit dem Aufzug **gar nichts zu tun**, und die Etage kommt nicht als Ereignis.
+
+### Was (739) falsch gelesen hat, und warum
+
+(739) schloss aus zwei Tatsachen auf eine dritte:
+
+```
+187  CALL_API       469        ; Bestaetigungswidgets
+188  CALL_API       471        ; Aufzugswidgets
+189  YIELD                     ; ab hier parkt das Skript
+190  EVENT_ARG      0x00000000 ; ... und hier faengt etwas an
+```
+
+und die Sprungtabelle sagt `event 6 -> instr 190`. Daraus wurde: API[471] hält das Skript an, und
+die gewählte Etage ist Argument 0 von Ereignis 6. Beide Schlüsse sind falsch, und der Fehler hat
+einen Namen: **das ist LAGE, keine Bedeutung.** Jeder Ereignishandler fängt hinter irgendeinem
+`YIELD` an — das ist der Normalfall eines Skripts mit Handlern, kein Hinweis darauf, welcher
+Handler es ist. Die Nachbarschaft von `instr 189` und `instr 190` war reine Adressarithmetik.
+
+### Was wirklich dasteht
+
+`API[472]` ist der Dialog, nicht `API[471]`. Im selben Skript, 600 Befehle weiter:
+
+```
+801  ADDR_B  0x214   ; 'Font_Estile'
+802  ADDR_B  0x244   ; 'Go to which floor?'
+803  PUSH_INT   3
+804  PUSH_INT   2
+805  CALL_API 472
+806  ADDR_A  0x44
+807  STORE                     ; <- die Etage liegt als WERT vor
+```
+
+`FUN_8c0283c4` holt zwei Zahlen und zwei Verweise und ruft `FUN_8c07f5bc(schrift, frage, etagen,
+aktuell)`. Deren Rumpf ist eindeutig:
+
+```c
+_DAT_8c243ce0 = param_4;          /* Startstand */
+_DAT_8c243d04 = param_3;          /* Zahl der Tasten */
+__slow_strcpy(param_2, param_1);  /* Frage, Schrift */
+*(char*)(_DAT_8c2e1a38 + 3) = 0;  /* Spieler unsichtbar */
+uVar1 = FUN_8c073980(); FUN_8c073870(9);
+FUN_8c04efe0(0);                  /* blockierende Bildschleife */
+FUN_8c073870(uVar1);
+return _DAT_8c243ce0;             /* <- dasselbe Wort */
+```
+
+Argument 4 ist also **Startstand und Rückgabe in einem**. Und Argument 3 ist keine Zierde: in
+`FUN_8c07f688`, der Zeichenroutine, steht `for (i = 0; i < _DAT_8c243d04; i++) zeichne Taste[i]`
+über das Tastenfeld bei `0x8c243cf4`. Dieselbe Funktion setzt die Marke auf
+`(_DAT_8c243ce0 - 1) * 0x1e` — **Schrittweite 30, Etagen 1-basiert.** (740) hatte 46 geraten.
+
+### Der Korpus entscheidet die Frage ohne Rest
+
+Neun Aufrufstellen in sieben Skripten, und sie sehen **alle gleich** aus:
+
+| Skript | Aufruf |
+|---|---|
+| `S27_HQ_1_AS` | `472('Font_Estile', 'Go to which floor?', 3, 1)` |
+| `S27_HQ_2_AS` | `472('Font_Estile', 'Go to which floor?', 3, 2)` |
+| `S27_HQ_3_AS` | `472('Font_Estile', 'Go to which floor?', 3, 3)` |
+| `S37_39_MALL_SF_AS` | `472(..., 2, 2)` ×2 |
+| `S37_39_MALL_SHOP_AS` | `472(..., 2, 1)` |
+| `S48_HQ_2_AS` | `472(..., 3, 2)` und `472(..., 3, 1)` |
+| `S48_HQ_3_AS` | `472(..., 3, 3)` |
+
+Drei Etagen im HQ, zwei im Kaufhaus — und das vierte Argument ist jedes Mal genau die Etage, auf
+der das Level spielt. Eine schärfere Bestätigung für „Startstand" gibt es nicht. Der Widgetsatz
+hält zwar `elevator_key_1..4`, aber **vier Etagen hat kein einziger Aufzug im Spiel**; (740)s
+„4 Etagen" kam aus der Bestückung, nicht aus einem Aufruf.
+
+Dasselbe Zählen räumt auch die Rollen der vier APIs auf. `469`/`471` sind **Vorlader**, `470`/`472`
+die **Dialoge**, und die Paare trennen sich sauber im Korpus: 471 und 472 kommen in denselben sieben
+Skripten vor (HQ 1/2/3, MALL BAS/SF/SHOP), 469 und 470 in sieben anderen. Damit ist nebenbei ein
+seit (739) offener Punkt erledigt: dass `S27_HQ_1_AS` und `MALL_SHOP_AS` API[471] **ohne** folgendes
+`YIELD` aufrufen, war kein Sonderfall, sondern das normale Verhalten eines Vorladers.
+
+### Was Ereignis 6 in diesen Skripten wirklich ist
+
+todo.md (118) hatte es längst: `0x6` ist ein **geteilter Meldekanal** mit mehreren Sendern. Der
+Handler bei `instr 190` liest sein Argument 0 und schlägt es in **drei Registraturen** nach:
+
+| API | ROM | Tabelle | Ergebnis |
+|---|---|---|---|
+| `344` | `FUN_8c055554` | `DAT_8c14b0a0`, Schritt 0x2c, Schlüssel `+0xc` | Tür-Nummer |
+| `31` | `FUN_8c0568d8` | `DAT_8c14b0ac`, Schritt 0xc, Schlüssel `+4` | DYNO-Nummer |
+| `320` | `FUN_8c08ffba` | `DAT_8c150dec`, Schritt 0xc, Schlüssel `+8` | Gegenstandsindex |
+
+Drei Nachschlagewerke auf **dasselbe** Argument — das ist eine Objektkennung, keine Etage. Was
+danach kommt, ist eine Kette aus `if (tuer == k) API[351]('font_big', <Meldung>)` über 13 Fälle.
+`API[351]` = `FUN_8c0a8600` ist dabei sauber benannt: es schlägt den Text in der Zeichenketten-
+tabelle `DAT_8c14b658` nach (`FUN_8c07afd0`, Hash über den Namen), **fällt auf den Schlüssel selbst
+zurück**, wenn nichts da ist, löst `\n`/`\t` auf und läuft eine blockierende Bildschleife in Modus
+10. Der Sonderfall, der es zeigt: in `S27_HQ_1_AS` stehen neben den Schlüsseln auch fertige Sätze —
+
+> `E2_HQ_1_FREIGHT_ELEVATOR_DOOR_01`, `E2_HQ_1_FREIGHT_ELEVATOR_DOOR_02`,
+> `"The freight elevator's out of order."`, `"Looks like it's stuck on the second floor."`
+
+Damit beantwortet sich ganz nebenbei eine seit (738) offene Frage: **wer HQ_1s Lastenaufzug öffnet
+— niemand.** Er ist absichtlich defekt, und das Spiel sagt es dem Spieler.
+
+Ereignis 6 heißt also in diesen Skripten „ein Objekt wurde benutzt", und die Etage hat damit nichts
+zu tun. Dass (740)s Modal `asb_dispatch_level_event(6, etage, 0)` feuerte, hieß: eine Etagennummer
+dort einsetzen, wo eine Objektkennung erwartet wird. Dass dabei trotzdem etwas passierte — der
+Handler lief, `FONT_BIG.PVR` wurde geladen —, ist genau die Art von Scheinbestätigung, vor der
+(740)s Messung nicht geschützt hat: **„der Handler wurde erreicht" belegt nicht, dass er das
+Richtige bekam.**
+
+### Gebaut
+
+`interaction_mode.c/.h`: `IMODAL_CONFIRM2` verschwindet, `IMODAL_ELEVATOR` ist jetzt Art 2 und
+**ist** API[472]. `imode_elevator_begin(s, schrift, frage, etagen, aktuell)` parkt das Skript wie
+die anderen drei Modale, reserviert den Ergebnisplatz und trägt die Etage beim Auflösen nach; die
+Auswahlachse läuft durch `etagen` Stände statt durch feste vier, Abbrechen gibt den Startstand
+zurück (die DC hat bis zur Wahl genau den in `0x8c243ce0` stehen und gibt ihn ungefragt heraus).
+`interaction_ui.c`: Schrittweite **30** statt 46, Marke bei `(etage-1)*30`, nur `etagen` Tasten,
+und die Überschrift ist jetzt die Frage aus dem Skript statt eines gesetzten „SELECT FLOOR".
+`asb_api.c` (WIP): `api_471` lädt nur noch Widgets, `api_472` öffnet den Dialog.
+
+### Gemessen
+
+Ereignis 6 braucht eine Benutzungsgeste, die dieser Port nicht hat — also eine Sonde,
+`HH_USE_TEST="<Bild>:<Objekt>[:<Bank>:<Bit>]"` (negatives Objekt = DYNO-Nummer). Der Aufzug hängt
+außerdem an einer Fortschrittsflagge, `API[273](96, 36)`:
+
+```
+[asb] HH_USE_TEST: Flagge 96/36 gesetzt
+[asb] HH_USE_TEST: Ereignis 6 (978, 0)
+[imode] Aufzug: "Go to which floor?" in Font_Estile, 3 Etagen, Start 2, Modus 9, gerettet=5
+[imode] fertig: Art=2 Antwort=3 Modus zurueck auf 5 nach 60 Bildern (Testwahl)
+```
+
+Drei Etagen, Start 2, gewählt 3 — genau die Argumente, die im Skript stehen. Auf dem Bild sitzt die
+Marke auf der **2**, ohne dass irgendwo eine 2 gesetzt wurde: sie kommt aus dem vierten Argument.
+
+![Das Aufzugsfeld von S48_HQ_2, Marke auf dem Startstand](docs/elevator_741.png)
+
+**Merksatz: Nachbarschaft im Befehlsstrom ist kein Beleg.** (739) hat aus „der Handler beginnt
+direkt hinter dem YIELD" geschlossen, dass er die Fortsetzung dieses YIELD ist. Das wäre mit einem
+einzigen weiteren Blick aufgefallen — die Frage `'Go to which floor?'` steht in den Daten desselben
+Skripts, und wer sie benutzt, war eine Textsuche entfernt. **Wenn ein Skript einen Text für genau
+die gesuchte Handlung mitführt, zuerst nachsehen, wer ihn schiebt.**
+
+Regression 11/12/27/47 sauber. `docs/env_vars.md` bei 217.

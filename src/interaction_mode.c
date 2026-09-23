@@ -75,6 +75,7 @@ static struct {
     int   digit[IMODE_KEYPAD_DIGITS];
     int   pos;
     int   key;                 /* 0..9, der Zeiger auf dem Tastenfeld */
+    int   floors;              /* 0x8c243d04: wie viele Aufzugstasten   */
     char  display[16];         /* 0x8c243eb8, dort 8 Byte               */
     /* der angehaltene Aufrufer */
     asb_script_t *waiter;
@@ -192,19 +193,25 @@ int imode_confirm_begin(asb_script_t *s, const char *msg, const char *prompt_ref
     return 1;
 }
 
-int imode_confirm2_begin(asb_script_t *s, const char *msg,
-                         const char *second_ref, int p3, int default_answer)
+int imode_elevator_begin(asb_script_t *s, const char *font,
+                         const char *prompt, int floors, int current)
 {
-    /* FUN_8c07f5bc: das 4. Argument IST die Vorgabeantwort; Modus 9;
-     * Spielerschalter aus. p3 landet auf der DC bei 0x8c243d04 -- was das
-     * Feld steuert, ist nicht belegt, also wird es nur mitgefuehrt. */
-    if (!modal_begin(IMODAL_CONFIRM2, 9, default_answer, 1)) return 0;
-    snprintf(g_m.message, sizeof(g_m.message), "%s", msg ? msg : "");
-    snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", second_ref ? second_ref : "");
-    modal_park(s, default_answer);
-    fprintf(stderr, "[imode] Bestaetigung2: \"%s\" (Vorgabe=%d, p3=%d, "
-                    "Modus 9, gerettet=%d)\n",
-            g_m.message, default_answer, p3, g_m.saved_mode);
+    /* FUN_8c07f5bc: Modus 9, Spielerschalter aus, das VIERTE Argument ist
+     * Startstand und Rueckgabe zugleich (0x8c243ce0). Das dritte ist die
+     * Zahl der gezeichneten Tasten (0x8c243d04, Zaehlgrenze der Schleife
+     * in FUN_8c07f688) -- im Korpus 3 (HQ) oder 2 (Kaufhaus), nie 4,
+     * obwohl der Widgetsatz vier Tasten haelt. */
+    if (floors < 1) floors = 1;
+    if (floors > IMODE_ELEV_MAX_FLOORS) floors = IMODE_ELEV_MAX_FLOORS;
+    if (current < 1 || current > floors) current = 1;
+    if (!modal_begin(IMODAL_ELEVATOR, 9, current, 1)) return 0;
+    g_m.floors = floors;
+    snprintf(g_m.message, sizeof(g_m.message), "%s", prompt ? prompt : "");
+    snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", font ? font : "");
+    modal_park(s, current);
+    fprintf(stderr, "[imode] Aufzug: \"%s\" in %s, %d Etagen, Start %d, "
+                    "Modus 9, gerettet=%d\n",
+            g_m.message, g_m.prompt, floors, current, g_m.saved_mode);
     return 1;
 }
 
@@ -224,19 +231,8 @@ int imode_keypad_begin(asb_script_t *s, int d0, int d1, int d2, int d3)
     return 1;
 }
 
-/* (740) Das Aufzugsmodal. Anders als die drei anderen haelt es KEIN Skript
- * an: `CALL_API 471; YIELD` parkt das `_AS`-Skript selbst, und der Block
- * dahinter haengt laut Sprungtabelle an **Ereignis 6**. Die Etage ist
- * dessen Argument 0 -- siehe interaction_mode.h und todo.md (739). */
-int imode_elevator_begin(void)
-{
-    if (!modal_begin(IMODAL_ELEVATOR, 9, 0, 1)) return 0;
-    fprintf(stderr, "[imode] Aufzug: 4 Etagen, Modus 9, gerettet=%d -- "
-                    "Bestaetigen feuert Ereignis 6\n", g_m.saved_mode);
-    return 1;
-}
-
-int imode_elevator_floor(void) { return g_m.answer + 1; }
+int imode_elevator_floor(void)  { return g_m.answer; }
+int imode_elevator_floors(void) { return g_m.floors ? g_m.floors : 1; }
 
 int imode_special_begin(asb_script_t *s, const char *target_ref,
                         const char *resource_ref)
@@ -428,7 +424,6 @@ void interaction_mode_tick(void)
 
     switch (g_m.kind) {
     case IMODAL_CONFIRM:
-    case IMODAL_CONFIRM2:
         /* FUN_8c080a84: die Auswahlachse schaltet zwischen zwei Antworten,
          * die Bestaetigungstaste beendet den Modus (Rueckgabe 0). */
         if (l_edge && g_m.answer != 0) g_m.answer = 0;
@@ -438,30 +433,28 @@ void interaction_mode_tick(void)
 
     case IMODAL_ELEVATOR: {
         /* HH_ELEVATOR_TEST="<Bilder>:<Etage>" -- kopflos gibt es keine
-         * Eingabe, und ohne eine Wahl ist nicht zu sehen, ob Ereignis 6
-         * wirklich ankommt. */
+         * Eingabe, und ohne eine Wahl ist nicht zu sehen, welche Etage das
+         * Skript zurueckbekommt. */
         static int te = -1, te_frames = 0, te_floor = 1;
         if (te < 0) {
             const char *e = getenv("HH_ELEVATOR_TEST");
             te = (e && sscanf(e, "%d:%d", &te_frames, &te_floor) == 2) ? 1 : 0;
         }
+        int n = g_m.floors ? g_m.floors : 1;
         int pick = 0;
         if (te && g_m.frames >= te_frames) {
-            g_m.answer = ((te_floor < 1 || te_floor > 4) ? 1 : te_floor) - 1;
+            g_m.answer = (te_floor < 1 || te_floor > n) ? 1 : te_floor;
             pick = 1;
         }
-        /* Vier Etagen, die Auswahlachse laeuft durch. Abbrechen laesst den
-         * Aufzug, wo er ist -- das Skript bleibt dann am YIELD stehen, und
-         * das ist richtig so: ohne Wahl gibt es keine Fahrt. */
-        if (in_up_edge   || l_edge) g_m.answer = (g_m.answer + 3) % 4;
-        if (in_down_edge || r_edge) g_m.answer = (g_m.answer + 1) % 4;
-        if (digit >= 1 && digit <= 4 && d_edge) g_m.answer = digit - 1;
+        /* Die Auswahlachse laeuft durch die n Etagen. Abbrechen gibt den
+         * Startstand zurueck -- auf der DC steht in 0x8c243ce0 bis zur
+         * Wahl genau der, und die Funktion gibt ihn ungefragt heraus. */
+        if (in_up_edge   || r_edge) g_m.answer = g_m.answer % n + 1;
+        if (in_down_edge || l_edge) g_m.answer = (g_m.answer + n - 2) % n + 1;
+        if (digit >= 1 && digit <= n && d_edge) g_m.answer = digit;
         if (x_edge) { modal_finish(g_m.answer, "abgebrochen"); return; }
         if (c_edge || pick) {
-            int floor = g_m.answer + 1;
             modal_finish(g_m.answer, pick ? "Testwahl" : "Etage gewaehlt");
-            fprintf(stderr, "[imode] Aufzug: Etage %d -> Ereignis 6\n", floor);
-            asb_dispatch_level_event(6, (uint32_t)floor, 0);
             return;
         }
         break;

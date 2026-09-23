@@ -57,7 +57,6 @@ static void set_define(int kind)
     if (s->count) return;
     switch (kind) {
     case IMODAL_CONFIRM:
-    case IMODAL_CONFIRM2:
         set_add(s, "SELECT_BACK",           0);
         set_add(s, "SELECT_YES_HILIGHT",    1);
         set_add(s, "SELECT_YES_NOHILIGHT",  1);
@@ -70,8 +69,10 @@ static void set_define(int kind)
         set_add(s, "TENDIGIT_SELECT", 0);
         break;
     case IMODAL_ELEVATOR:
-        /* (740) `FUN_8c07f470`s eigene Reihenfolge: Rueckwand, Marke,
-         * dann die vier Tasten (`elevator_key_%d`, 1..4). */
+        /* `FUN_8c07f470`s eigene Reihenfolge: Rueckwand, Marke, dann die
+         * vier Tasten (`elevator_key_%d`, 1..4). Der Satz haelt immer
+         * vier; gezeichnet werden nur so viele, wie API[472]s drittes
+         * Argument sagt -- (741). */
         set_add(s, "ELEVATOR_BACK",   0);
         set_add(s, "ELEVATOR_SELECT", 0);
         set_add(s, "ELEVATOR_KEY_1",  0);
@@ -130,7 +131,9 @@ void interaction_ui_build(int kind)
 #define IUI_OPT_Y      40.0f
 #define IUI_TEXT_Y   (-40.0f)
 /* (740) Zeilenabstand der vier Aufzugstasten -- Portentscheidung. */
-#define IUI_ELEV_STEP  46.0f
+/* (741) Aus dem ROM, nicht gesetzt: `FUN_8c07f688` legt die Marke bei
+ * `(etage - 1) * 0x1e`. Der Abstand der Tasten ist damit 30. */
+#define IUI_ELEV_STEP  30.0f
 /* `scale` bei hud_sprite_draw() ist ein FAKTOR auf Modelleinheiten, keine
  * Pixelbreite -- use_prompt.c faehrt mit 1.2f. Und die Interface-Modelle
  * tragen ihre Groesse bereits in DC-Bildschirmeinheiten: SELECT_BACK misst
@@ -199,7 +202,7 @@ static void interaction_overlay(void)
     const IuiSet *s = &g_set[kind];
     const unsigned int W = 0xFFFFFFFFu;
 
-    if (kind == IMODAL_CONFIRM || kind == IMODAL_CONFIRM2) {
+    if (kind == IMODAL_CONFIRM) {
         int yes = imode_answer() ? 1 : 0;
         draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
         /* FUN_8c030b78s Regel: genau eine der beiden Fassungen je Seite --
@@ -213,27 +216,32 @@ static void interaction_overlay(void)
                              (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(msg) * 4),
                              (int)(DC_SCREEN_H * 0.5f + IUI_TEXT_Y), W, msg);
     } else if (kind == IMODAL_ELEVATOR) {
-        /* (740) Rueckwand, vier Tasten untereinander, die Marke auf der
-         * gewaehlten. Die Bildschirmkoordinaten sind wie bei den anderen
-         * Modalen GESETZT, nicht aus dem ROM gelesen (siehe den Kopf
-         * dieser Datei). */
+        /* Rueckwand, n Tasten untereinander, die Marke auf der gewaehlten.
+         * Die Bildschirmkoordinaten sind wie bei den anderen Modalen
+         * GESETZT (siehe den Kopf dieser Datei) -- der Abstand 30 und die
+         * Formel `(etage-1) * 30` aber nicht: die stehen in
+         * `FUN_8c07f688`. */
         draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
-        int f = imode_elevator_floor(); if (f < 1 || f > 4) f = 1;
+        int n = imode_elevator_floors();
+        int f = imode_elevator_floor(); if (f < 1 || f > n) f = 1;
         /* Die Tastenmodelle tragen ihre Lage NICHT selbst -- mit gleichem
          * Versatz gezeichnet liegen alle vier uebereinander (nachgesehen,
-         * nicht angenommen). Die Staffelung ist also eine Portentscheidung,
-         * wie die Bildschirmkoordinaten der anderen Modale auch. Der
-         * Versatz von `draw_sprite_off` zeigt nach OBEN, nicht nach unten
-         * (am Bild nachgesehen), also steht Etage 1 oben und Etage 4
-         * unten -- und die Marke rechnet mit demselben Vorzeichen. */
-        for (int k = 0; k < 4; k++)
-            draw_sprite_off(&s->sp[5 - k], 0.0f, IUI_OPT_Y, 0.0f,
-                            ((float)k - 1.5f) * IUI_ELEV_STEP, IUI_OPT_W, rx, ry, W);
+         * nicht angenommen). Auf der DC haben sie eigene Positionen, sonst
+         * waere die Schrittweite 30 der Marke sinnlos; dieser Port stellt
+         * sie mit derselben Schrittweite selbst her. Der Versatz von
+         * `draw_sprite_off` zeigt nach OBEN, also steht Etage 1 unten --
+         * wie an einem Aufzug. */
+        for (int k = 1; k <= n; k++)
+            draw_sprite_off(&s->sp[1 + k], 0.0f, IUI_OPT_Y, 0.0f,
+                            (float)(k - 1) * IUI_ELEV_STEP, IUI_OPT_W,
+                            rx, ry, W);
         draw_sprite_off(&s->sp[1], 0.0f, IUI_OPT_Y, 0.0f,
-                        (2.5f - (float)f) * IUI_ELEV_STEP, IUI_OPT_W, rx, ry, W);
-        ui_text_draw_now("font_big",
-                         (int)(DC_SCREEN_W * 0.5f) - 52,
-                         (int)(DC_SCREEN_H * 0.5f) - 110, W, "SELECT FLOOR");
+                        (float)(f - 1) * IUI_ELEV_STEP, IUI_OPT_W, rx, ry, W);
+        const char *q = imode_message();
+        if (q && q[0])
+            ui_text_draw_now("font_big",
+                             (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(q) * 4),
+                             (int)(DC_SCREEN_H * 0.5f) - 110, W, q);
     } else if (kind == IMODAL_KEYPAD) {
         draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
         draw_sprite(&s->sp[1], 0.0f, IUI_OPT_Y,  IUI_PLATE_W, rx, ry, W);

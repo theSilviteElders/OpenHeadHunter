@@ -54945,3 +54945,40 @@ anzunehmen.
 
 Kein Code geändert (die Lesung steht im Kommentar von `api_471`, und `asb_api.c` gehört dem
 Nutzer); Regression daher nicht nötig.
+
+## (740) Das Aufzugsmodal gebaut — Ereignis 6 kommt an
+
+(739) hat das Protokoll gelesen; hier ist es gebaut. `IMODAL_ELEVATOR` reiht sich in die drei
+vorhandenen Modale ein (`interaction_mode.c` für den Zustand, `interaction_ui.c` für das Bild),
+mit einem Unterschied, der im Header steht: **es hält kein Skript an**. Die drei anderen
+reservieren einen Stapelplatz und tragen die Antwort nach; API[471]s Skript parkt sich mit seinem
+eigenen `YIELD` und wartet auf ein Ereignis. Dieses Modal wählt also 1..4 und feuert beim
+Bestätigen `asb_dispatch_level_event(6, etage, 0)`.
+
+**Gemessen** in S48_HQ_2, mit `HH_ELEVATOR_TEST="<Bilder>:<Etage>"` als kopfloser Eingabe:
+
+```
+[imode] Aufzug: 4 Etagen, Modus 9, gerettet=5 -- Bestaetigen feuert Ereignis 6
+[imode] Aufzug: Etage 2 -> Ereignis 6
+[asb] dispatch event 0x6 (2, 0) -> 'S48_HQ_2_AS.ASB' instr 190 (frame 61, parked, active)
+```
+
+**`instr 190`** — genau die Zahl, die (739) aus der Sprungtabelle vorhergesagt hatte, mit der
+Etage als Argument 0. Der Handler, der bisher nie lief, läuft.
+
+**Was er dann tut, ist die nächste Schicht und noch nicht sichtbar**: ein Lauf mit und ohne
+Etagenwahl unterscheidet sich danach in nichts — kein `LiftStart`, keine Türbewegung, der Held
+steht weiter. Der Handler ruft `API[344]`, `API[31]`, `API[320]` und weitere; ob die im Port etwas
+bewirken, ist die Frage für den nächsten Schritt. Gemeldet wird hier nur, was gemessen ist: das
+Ereignis kommt an, der richtige Block startet.
+
+**Eine Layoutprobe war nötig und hat sich gelohnt.** Die erste Fassung staffelte die vier Tasten
+mit einem festen Zeilenabstand. Die Gegenprobe — alle vier mit demselben Versatz zeichnen — zeigte
+sie **übereinander**: die Tastenmodelle tragen ihre Lage **nicht** selbst. Die Staffelung ist also
+eine Portentscheidung und als solche im Code markiert, und nebenbei zeigte das Bild, dass der
+Versatz von `draw_sprite_off` nach **oben** wirkt (Etage 1 oben, Etage 4 unten).
+
+![Das Aufzugsfeld in S48_HQ_2](docs/elevator_740.png)
+
+Regression 11/12/27/47 sauber — auch für Archiv 27, wo das Modal jetzt beim Levelstart aufgeht
+(Jack steht ja im Aufzug). `docs/env_vars.md` bei 216.

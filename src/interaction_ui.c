@@ -37,7 +37,7 @@ typedef struct {
     int       tried;
 } IuiSet;
 
-static IuiSet g_set[5];      /* indiziert mit IMODAL_*                      */
+static IuiSet g_set[6];      /* indiziert mit IMODAL_*                      */
 static int    g_installed = 0;
 static int    g_drawn = 0;
 
@@ -68,6 +68,16 @@ static void set_define(int kind)
         set_add(s, "TENDIGIT_BACK",   0);
         set_add(s, "TENDIGIT_KEY",    0);
         set_add(s, "TENDIGIT_SELECT", 0);
+        break;
+    case IMODAL_ELEVATOR:
+        /* (740) `FUN_8c07f470`s eigene Reihenfolge: Rueckwand, Marke,
+         * dann die vier Tasten (`elevator_key_%d`, 1..4). */
+        set_add(s, "ELEVATOR_BACK",   0);
+        set_add(s, "ELEVATOR_SELECT", 0);
+        set_add(s, "ELEVATOR_KEY_1",  0);
+        set_add(s, "ELEVATOR_KEY_2",  0);
+        set_add(s, "ELEVATOR_KEY_3",  0);
+        set_add(s, "ELEVATOR_KEY_4",  0);
         break;
     case IMODAL_SPECIAL:
         /* Der Sondermodus hat keinen eigenen Satz -- er ist die Huelle, in
@@ -119,6 +129,8 @@ void interaction_ui_build(int kind)
 #define IUI_NO_X       70.0f
 #define IUI_OPT_Y      40.0f
 #define IUI_TEXT_Y   (-40.0f)
+/* (740) Zeilenabstand der vier Aufzugstasten -- Portentscheidung. */
+#define IUI_ELEV_STEP  46.0f
 /* `scale` bei hud_sprite_draw() ist ein FAKTOR auf Modelleinheiten, keine
  * Pixelbreite -- use_prompt.c faehrt mit 1.2f. Und die Interface-Modelle
  * tragen ihre Groesse bereits in DC-Bildschirmeinheiten: SELECT_BACK misst
@@ -200,6 +212,28 @@ static void interaction_overlay(void)
             ui_text_draw_now("font_estilesmall",
                              (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(msg) * 4),
                              (int)(DC_SCREEN_H * 0.5f + IUI_TEXT_Y), W, msg);
+    } else if (kind == IMODAL_ELEVATOR) {
+        /* (740) Rueckwand, vier Tasten untereinander, die Marke auf der
+         * gewaehlten. Die Bildschirmkoordinaten sind wie bei den anderen
+         * Modalen GESETZT, nicht aus dem ROM gelesen (siehe den Kopf
+         * dieser Datei). */
+        draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
+        int f = imode_elevator_floor(); if (f < 1 || f > 4) f = 1;
+        /* Die Tastenmodelle tragen ihre Lage NICHT selbst -- mit gleichem
+         * Versatz gezeichnet liegen alle vier uebereinander (nachgesehen,
+         * nicht angenommen). Die Staffelung ist also eine Portentscheidung,
+         * wie die Bildschirmkoordinaten der anderen Modale auch. Der
+         * Versatz von `draw_sprite_off` zeigt nach OBEN, nicht nach unten
+         * (am Bild nachgesehen), also steht Etage 1 oben und Etage 4
+         * unten -- und die Marke rechnet mit demselben Vorzeichen. */
+        for (int k = 0; k < 4; k++)
+            draw_sprite_off(&s->sp[5 - k], 0.0f, IUI_OPT_Y, 0.0f,
+                            ((float)k - 1.5f) * IUI_ELEV_STEP, IUI_OPT_W, rx, ry, W);
+        draw_sprite_off(&s->sp[1], 0.0f, IUI_OPT_Y, 0.0f,
+                        (2.5f - (float)f) * IUI_ELEV_STEP, IUI_OPT_W, rx, ry, W);
+        ui_text_draw_now("font_big",
+                         (int)(DC_SCREEN_W * 0.5f) - 52,
+                         (int)(DC_SCREEN_H * 0.5f) - 110, W, "SELECT FLOOR");
     } else if (kind == IMODAL_KEYPAD) {
         draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
         draw_sprite(&s->sp[1], 0.0f, IUI_OPT_Y,  IUI_PLATE_W, rx, ry, W);

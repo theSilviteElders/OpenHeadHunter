@@ -7,6 +7,13 @@
 #include "object.h"
 #include "asb_level.h"
 
+/* (733) Der Weg ueber das Postfach braucht `asb_enemy_stealth_attack()`
+ * aus `asb_api.c`. Diese Datei gehoert dem Nutzer und wird nicht
+ * mitcommittet, der ausgelieferte Baum kann sie also noch nicht haben --
+ * deshalb SCHWACH deklariert: fehlt sie, bleibt der Zeiger null und das
+ * Modul nimmt den direkten Trefferpfad. */
+int asb_enemy_stealth_attack(int idx) __attribute__((weak));
+
 static int g_last = -1;
 static float g_clip_left = 0.0f;     /* Restzeit der Angriffsanimation */
 static int   g_clip_prev = -1;
@@ -137,13 +144,22 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
     GameObject *e = asb_enemy_spawn_object(t);
     if (!e) return -1;
     float from[3] = { hero->pos[0], hero->pos[1], hero->pos[2] };
-    /* FUN_8c01beac: Play Other Anim (Clip 9/10) + enemy+0x114 |= 8 (Died).
-     * Im Port macht das der bestehende Trefferpfad aus (642). */
+    attack_anim_start((GameObject *)hero);
+    /* (733) Erst der Weg des DC: `FUN_8c05cb50` setzt das Postfachbit
+     * 0x1000, und die `.PPF` des Gegners antwortet mit `Stealth_Attacked`
+     * -> Subgoal 41 -> Tod (`case 0x29` im Subgoalverteiler des Ports).
+     * (728) hatte diesen Weg fuer wirkungslos gehalten -- ein Irrtum:
+     * der Verteiler kennt 0x29 laengst. Nur wer gar keine Direktive hat,
+     * bekommt den direkten Trefferpfad aus (642). */
+    if (asb_enemy_stealth_attack && asb_enemy_stealth_attack(t)) {
+        fprintf(stderr, "[stealth] lautloser Angriff auf Gegner %d (ueber das Postfach)\n", t);
+        return t;
+    }
+    /* FUN_8c01beac: Play Other Anim (Clip 9/10) + enemy+0x114 |= 8 (Died). */
     int slot = slot_of(e);
     if (slot < 0) return -1;
-    attack_anim_start((GameObject *)hero);
     int killed = asb_enemy_hit(slot, HERO_STEALTH_DAMAGE, 1, from);
-    fprintf(stderr, "[stealth] lautloser Angriff auf Gegner %d%s\n",
-            t, killed ? "" : " (nicht angekommen)");
+    fprintf(stderr, "[stealth] lautloser Angriff auf Gegner %d (direkt%s)\n",
+            t, killed ? "" : ", nicht angekommen");
     return killed ? t : -1;
 }

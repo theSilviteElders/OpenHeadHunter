@@ -54782,3 +54782,40 @@ gut gepflegt und trägt die Entscheidung. Kontrollbild in S22_GS unverändert, R
 Die Lehre ist dieselbe wie zweimal zuvor in dieser Sitzung: die Vorgabe sah aus wie ein Befund.
 „Keine Alpha-Daten, also additiv" ist eine Vermutung über die Absicht des Künstlers; das Tag
 daneben sagt sie ihm.
+
+## (736) Dieselbe falsche Quelle im Radar — und sie hat dort zwei Sprites verfehlt
+
+(735) hat die Mischart der HUD-Sprites vom Texturformat auf das `ADDI`-Tag umgestellt. Die
+naheliegende Anschlussfrage — wer fragt sonst noch dieselbe falsche Quelle? — hat genau einen
+weiteren Treffer: `hud_radar.c`s `load_sprite()`, mit demselben
+`*out_additive = !pvr_has_alpha(...)`.
+
+Dort stand dazu eine ausdrückliche, sichtgeprüfte Begründung: „Sprites without an alpha channel
+are RGB555 art on a black field … RADAR_JACK is ARGB4444 and blends normally." **Die Lesung war
+richtig — nur aus der falschen Quelle.** Das Tag sagt dasselbe, und zwar für jeden einzelnen:
+`RADAR_SCAN`, `RADAR_TARGET`, `HUD_RADAR_JAM`, `RADAR_LOCATION` tragen `ADDI`, `HUD_RADAR_TEXT`
+**dreimal** (es hat drei Oberflächen, genau wie der Kommentar daneben sagt), `RADAR_JACK` gar nicht.
+
+**Zwei Sprites hat die Heuristik trotzdem verfehlt.** Die neue Spur druckt beide Quellen
+nebeneinander:
+
+```
+[radar] Mischart je Sprite (Tag | Texturformat):
+  RADAR_JACK=norm|norm   HUD_RADAR_JAM=add|norm   RADAR_SCAN=add|add
+  HUD_RADAR_TEXT=add|add RADAR_TARGET=add|add     RADAR_LOCATION=add|norm
+```
+
+`HUD_RADAR_JAM` und `RADAR_LOCATION` haben **keine eigene `.PVR`** — ihre Textur steht erst im
+`TEXT`-Tag des Modells. Die Heuristik lief bei ihnen also über eine Datei, die es nicht gibt, und
+blieb auf dem Vorgabewert „normal" stehen. Beide sind additiv. Das sind der Störer und die
+Ortsmarke: zwei Überblendungen, die bisher falsch gemischt wurden, wann immer sie erscheinen.
+
+`load_sprite_model()` merkt sich jetzt `surf_additive[]` der ersten texturierten Oberfläche;
+`hud_radar_init()` übernimmt es, sobald das Modell da ist, und lässt die alte Vorgabe nur noch
+stehen, wenn gar kein Modell gefunden wird. Radarbild vorher/nachher pixelgleich (die beiden
+geänderten Sprites sind in diesem Bild nicht auf dem Schirm), Regression 11/12/27/47 sauber.
+
+**Der dritte Nutzer von `pvr_has_alpha` ist kein Fehler**: `kamui2.c` legt die Flagge im
+Texturcache ab, und `aob_loader.c` macht daraus `surf_has_alpha` = 0 undurchsichtig / 1 mischend /
+2 Stanzmaske — der **Alphatest**, und der ist eine echte Eigenschaft des Formats. Die Mischart ist
+es nicht.

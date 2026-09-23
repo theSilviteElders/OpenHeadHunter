@@ -105,6 +105,10 @@ typedef struct {
     /* The texture the model's own SURF/TEXT tag names, which is NOT always
      * "<sprite>.pvr" -- see the fallback in hud_radar_init(). */
     char       texname[64];
+    /* (736) Die Mischart der ersten texturierten Oberflaeche, aus dem
+     * `ADDI`-Tag des Modells (aob_loader.h, `surf_additive`).  -1 = noch
+     * nicht gelesen. */
+    int        additive;
 } SpriteModel;
 
 static SpriteModel  g_model[SPR_COUNT];
@@ -113,7 +117,16 @@ static unsigned int g_tex[SPR_COUNT];
 /* Sprites without an alpha channel are RGB555 art on a black field --
  * RADAR_SCAN's noise, RADAR_TARGET's glow and HUD_RADAR_TEXT's lettering
  * are all drawn that way -- so they need additive blending for the black
- * to read as transparent. RADAR_JACK is ARGB4444 and blends normally. */
+ * to read as transparent. RADAR_JACK is ARGB4444 and blends normally.
+ *
+ * (736) Diese Lesung war RICHTIG, aber aus der falschen Quelle: sie fragte
+ * das Texturformat. Massgeblich ist das `ADDI`-Tag des Modells, und es
+ * sagt hier genau dasselbe -- `RADAR_SCAN`, `RADAR_TARGET`, `HUD_RADAR_JAM`,
+ * `RADAR_LOCATION` tragen es, `HUD_RADAR_TEXT` dreimal (je Oberflaeche,
+ * es hat drei), und `RADAR_JACK` gar nicht. Die Vorgabe aus `load_sprite()`
+ * bleibt nur fuer den Fall, dass gar kein Modell gefunden wird; sobald es
+ * da ist, gilt das Tag. Bei den CHECKPOINTS-Icons hat dieselbe Heuristik
+ * daneben gelegen und sie rosa gemacht -- siehe todo.md (735). */
 static int          g_additive[SPR_COUNT];
 static int          g_loaded  = 0;
 static int          g_hooked  = 0;
@@ -452,6 +465,7 @@ static void load_sprite_model(int spr, const char *basename)
     sm->count = 0;
     sm->hw = sm->hh = 0.0f;
     sm->texname[0] = 0;
+    sm->additive = -1;
 
     char want[128];
     snprintf(want, sizeof(want), "%s.aob", basename);
@@ -483,9 +497,12 @@ static void load_sprite_model(int spr, const char *basename)
     for (int si = 0; si < m->surface_count; si++) {
         if (m->surf_texture[si][0]) {
             snprintf(sm->texname, sizeof(sm->texname), "%s", m->surf_texture[si]);
+            sm->additive = m->surf_additive[si] ? 1 : 0;   /* (736) */
             break;
         }
     }
+    if (sm->additive < 0 && m->surface_count > 0)
+        sm->additive = m->surf_additive[0] ? 1 : 0;
 
     for (int si = 0; si < m->surface_count && sm->count < SPR_MAX_STATES; si++) {
         int corners = m->surf_idx_count[si];
@@ -1043,9 +1060,11 @@ void hud_radar_set_floor_label(const char *label)
 void hud_radar_init(void)
 {
     int found = 0;
+    int heur[SPR_COUNT];
     for (int i = 0; i < SPR_COUNT; i++) {
-        if (g_tex[i]) { found++; continue; }
+        if (g_tex[i]) { found++; heur[i] = g_additive[i]; continue; }
         g_tex[i] = load_sprite(SPRITE_NAMES[i], &g_additive[i]);
+        heur[i] = g_additive[i];              /* (736) was das Texturformat sagt */
         if (g_tex[i]) found++;
     }
     g_loaded = (found > 0);
@@ -1060,6 +1079,18 @@ void hud_radar_init(void)
     for (int i = 0; i < SPR_COUNT; i++) {
         load_sprite_model(i, SPRITE_NAMES[i]);
         if (g_model[i].count > 0) with_model++;
+        /* (736) Die Mischart kommt aus dem MODELL, sobald es da ist --
+         * siehe den Kommentar bei g_additive. */
+        if (g_model[i].additive >= 0) g_additive[i] = g_model[i].additive;
+    }
+    {   /* (736) Beide Quellen nebeneinander ausdrucken: das Tag entscheidet,
+         * die Zeile zeigt, ob die alte Heuristik dasselbe gesagt haette. */
+        fprintf(stderr, "[radar] Mischart je Sprite (Tag | Texturformat):");
+        for (int i = 0; i < SPR_COUNT; i++)
+            fprintf(stderr, " %s=%s|%s", SPRITE_NAMES[i],
+                    g_model[i].additive < 0 ? "-" : (g_model[i].additive ? "add" : "norm"),
+                    heur[i] ? "add" : "norm");
+        fprintf(stderr, "\n");
     }
     /* A sprite's texture is NOT reliably "<sprite>.pvr". Two of the six name
      * a different sheet in their own SURF/TEXT tag, and neither has a .PVR
@@ -1108,7 +1139,9 @@ void hud_radar_init(void)
         unsigned int t = load_sprite(g_model[i].texname, &add);
         if (t) {
             g_tex[i] = t;
-            g_additive[i] = add;
+            /* (736) nur wenn das Modell nichts gesagt hat */
+            if (g_model[i].additive >= 0) g_additive[i] = g_model[i].additive;
+            else                          g_additive[i] = add;
             found++;
             fprintf(stderr, "[radar] %s has no .PVR of its own; its model names '%s'\n",
                     SPRITE_NAMES[i], g_model[i].texname);

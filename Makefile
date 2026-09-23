@@ -57,7 +57,7 @@ SRC_OBJS = \
     src/vr_menu.o \
     src/licence_test.o \
     src/list_widget.o \
-    src/anim_state.o src/crate_push.o src/race_track.o src/root_motion.o src/bike.o src/game_mode_flags.o src/camera_script.o src/hero_body.o src/hero_input.o src/head_look.o src/hero_turn.o src/hero_wall.o src/enemy_head.o src/weapon_table.o src/hero_hit.o \
+    src/anim_state.o src/crate_push.o src/race_track.o src/root_motion.o src/bike.o src/game_mode_flags.o src/camera_script.o src/hero_body.o src/hero_input.o src/head_look.o src/hero_turn.o src/hero_wall.o src/hero_stealth.o src/enemy_head.o src/weapon_table.o src/hero_hit.o \
     src/save_game.o \
     src/player_fire.o \
     src/mine_pool.o \

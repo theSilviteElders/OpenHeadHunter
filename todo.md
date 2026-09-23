@@ -54657,3 +54657,48 @@ Typ  6: Wackelclip 72 = HW_WIGGLE    schwer 1  Feuerclip ML_FIRE_MID    Stehclip
 
 Ein Selbsttest, der nur „bestanden" gedruckt hätte, wäre hier durchgelaufen. Regression
 11/12/27/47 sauber.
+
+## (733) Zwei Korrekturen aus der Absagenprüfung — und der lautlose Angriff nimmt jetzt den Weg des DC
+
+Die Regel „wer ein Teilsystem baut, prüft die Absagen, die es **nennen**" gehörte zu (727)/(728)
+und war noch offen. `tools/stale_refusals.py` meldete **14** Absagen, die ein gebautes Modul nennen,
+davon genau eine ungeprüft: **API[594]**.
+
+**1. Der Titelbildschirm.** `api_593` ruft seit (670) `title_screen_start()` — und direkt darunter
+stand weiter „No title-screen system exists on this port, so this stays a no-op". Derselbe Satz
+noch einmal in `api_594`. Der bleibende Grund für den Leerkörper ist ein anderer und stand schon
+daneben: der DC treibt den Takt **nicht** von hier, sondern aus der Modustabelle (Modus 1,
+Rückruf A), und **kein Skript im Korpus ruft [594]** überhaupt auf. Beide Sätze korrigiert;
+`stale_refusals.py` zählt jetzt **13**, und keine davon ist mehr ungeprüft.
+
+**2. Eine Behauptung aus (728) war falsch.** Dort stand, der Port führe Subgoal-Zeilen gar nicht
+aus — belegt durch ein `grep push_subgoal src/*.c`, das nur die Aufrufstelle in
+`enemy_directive.c` fand. Die Implementierung heißt aber anders und hängt über die `ops`-Struktur
+daran: in `asb_api.c` steht ein vollständiger Verteiler, und darin seit langem
+
+```c
+case 0x29: asb_enemy_die(c->idx, 1); return 0;   /* Stealth Attacked */
+```
+
+Ein früherer Durchgang hatte 0x29 also bereits richtig gedeutet — was (728)s ROM-Lesung unabhängig
+bestätigt. Die Schlussfolgerung „das Postfachbit zu setzen wäre nachweislich wirkungslos" war
+damit falsch und hat `hero_stealth.c` unnötig am Datenweg vorbeigeführt.
+
+**Jetzt nimmt der Angriff den Weg des DC**: `asb_enemy_stealth_attack()` setzt das Postfachbit
+**0x1000**, die `.PPF` des Gegners antwortet mit ihrem `Stealth_Attacked`-Block (Priorität 22),
+der schiebt Subgoal 41, und der Verteiler tötet. Gemessen in S22_GS:
+
+```
+[asb] enemy 3: Stealth_Attacked (0x1000) ins Postfach
+[stealth] lautloser Angriff auf Gegner 3 (ueber das Postfach)
+[asb] enemy 3 died (subgoal 0x29): event 0x10, kill 1, clip NORMAL_FALL1.AOA
+```
+
+Drei Zeilen auseinander — Auswahl, Subgoal, Ausführung, genau die Kette der 87 ausgelieferten
+Blöcke. Der direkte Trefferpfad aus (642) bleibt als Rückfall für Gegner ohne Direktive.
+
+**Eine Bauvorkehrung dabei**: `asb_enemy_stealth_attack()` lebt in `asb_api.c`, und diese Datei
+gehört dem Nutzer und wird nie mitcommittet — der ausgelieferte Baum hat den Verteiler noch gar
+nicht (`git show HEAD:src/asb_api.c | grep "case 0x29"` findet nichts). `hero_stealth.c`
+deklariert das Symbol deshalb **schwach**: fehlt es, bleibt der Zeiger null und das Modul nimmt den
+direkten Pfad. So baut und läuft beides. Regression 11/12/27/47 sauber.

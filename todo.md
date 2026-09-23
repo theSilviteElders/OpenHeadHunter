@@ -55242,3 +55242,136 @@ Zwei Kontrollarme, beide am selben Bild gemessen:
 
 Regression 11/12/27/47 sauber, zusätzlich 13/15/28/33 (die übrigen Aufzugslevel) — unverändert.
 `docs/env_vars.md` bei 218.
+
+## 2026-09-23 (743) Die Benutzungsgeste — und was ein Objekt überhaupt benutzbar macht
+
+(741) und (742) haben den Aufzug zum Fahren gebracht, aber nur über eine Sonde: Ereignis 6 musste
+von Hand abgeschickt werden, weil dieser Port keine Geste hat, mit der Jack etwas *benutzt*. Das
+ist der letzte fehlende Schritt der Kette aus (738), und er steht vollständig im ROM.
+
+### Zwei Funktionen, ein Bildtakt
+
+`FUN_8c04ceac` ruft sie hintereinander auf, `0x8c04d4c2`–`0x8c04d4fc`:
+
+```
+if (FUN_8c073980() != 5) ueberspringen;     // nur im LEVEL (Modus 5)
+if (*(float*)0x8c2e1b10 != 0.0f) ueberspringen;
+FUN_8c09ddfc();                             // die SUCHE
+if (*(float*)0x8c2e1b10 != 0.0f) ueberspringen;
+if (FUN_8c08d890(pad, 2) != 0.0f)           // die AKTIONSTASTE
+    FUN_8c09e114();                         // -> Ereignis 6
+```
+
+Padachse **2** ist dieselbe, die (728) für den lautlosen Angriff gefunden hat: auf der DC macht
+**eine** Taste beides, und wer sie bekommt, entscheidet sich daran, wer gerade ein Ziel hat. Dieser
+Port legt sie auf `E` und lässt dem Angriff (`Q`) den Vortritt.
+
+### Das Kriterium, das alles zusammenbindet
+
+`FUN_8c09ddfc` läuft über alle Objekte und behält das nächste, für das gilt:
+
+| Bedingung | Wert |
+|---|---|
+| Typ 3, sichtbar, mindestens ein Skript, `obj+0x1ea != 0` | — |
+| Abstandsquadrat | `< 25600` = **160 Einheiten** (`0x8c09df30`) |
+| ab `1600` = **40 Einheiten** zusätzlich ein Kegel | `|Gierung| < 0.872665` = **50 Grad** (`0x8c09dd94`) |
+| Sichtlinie gegen den `_dec`-Baum, Auge bei **+80** | `FUN_8c0476e0` (`0x8c09e030`) |
+| **und `FUN_8c0ce4c6(skript, 6)`** | das Skript hat einen **Ereignis-6-Handler** |
+
+Die letzte Zeile ist der eigentliche Fund. `FUN_8c0ce4c6` durchsucht die Sprungtabelle des Skripts
+(`skript+0x1c`, `skript+0xa4` Einträge) nach dem Ereignistyp. **Benutzbar ist ein Objekt genau
+dann, wenn eines seiner angehängten Skripte auf Ereignis 6 hört.** Damit ist (741)s Befund keine
+Konvention der HQ-Skripte mehr, sondern die Bauart der Engine: Ereignis 6 trägt die Kennung des
+benutzten Objekts, *weil die Suche nach genau diesem Handler filtert*.
+
+Der Kegel steckt in `FUN_8c09dcf8`: `FUN_8c098d44` baut die Drehung vom Heldenanker zum Objekt,
+davon wird die Heldengierung abgezogen, **π** addiert (`0x8c09dd88` — Jacks Modell blickt nach −Z,
+siehe (728)), alle drei Winkel gewickelt (`FUN_8c06f842` = 3× `FUN_8c06f62c`), und dann entscheidet
+der Betrag der Gierung.
+
+`FUN_8c09e114` meldet beim Druck **immer** — ohne Ziel mit `-1`. Das erklärt die `-1`-Zeile in der
+Senderliste von (118).
+
+### Die Lücke, die dabei aufging
+
+Das neue Modul fand zunächst **sieben** Kandidaten in S48_HQ_2: vier Gegenstände und drei vom
+Skript selbst gesetzte `Dummy\ActionObject`. Die Aufzugstafel war nicht dabei — und sie ist genau
+das Objekt, an dem (742) den Aufzug von Hand ausgelöst hatte.
+
+Der Grund stand seit der Flaggenanalyse wörtlich in `agd_loader.h`:
+
+> „**NOT acted on by this port**: the DC performs that link from level-init (FUN_8c095274), not
+> from the AGD load, so which script gets linked is a separate question from who parses the table."
+
+Die Absage war richtig, als sie geschrieben wurde — offen war, *welches* Skript die DC dort
+anhängt. Die Frage ist jetzt beantwortet, und zwar vom Nachbarn: `FUN_8c090010` hängt das
+**Levelskript** an jeden Gegenstand, und dieser Port tut das längst (`agd_item_link_script`).
+`FUN_8c056798` ist das DYNO-Gegenstück, Zeile für Zeile dieselbe Schleife, nur über die Sätze mit
+Flaggenbit 1:
+
+```c
+for (p = DAT_8c14b0ac; p < _DAT_8c23556c; p += 0xc)
+    if (p[+2] & 2) {
+        obj->skript[obj->anzahl++] = param_1;
+        obj->[0x1ea] = 0x35;
+    }
+```
+
+Gebaut als `agd_dyno_link_script()`, aufgerufen neben dem Gegenstück. Ergebnis: **10 weitere Sätze**
+tragen jetzt das Levelskript, und die Kandidatenliste wächst von 7 auf 17 — mit Namen, die keinen
+Zweifel lassen:
+
+```
+Objekt  978 ... Hq\E3_HQ_2_ELEVATOR_DEVICE_1
+Objekt  972 ... Hq\E3_HQ_2_ELEVATOR_DEVICE_2
+Objekt  982 ... Hq\E3_HQ_2_FUSEBOX_SWITCH02
+Objekt  992 ... Dummy\ActionObject
+```
+
+Objekt **978** ist dasselbe, das (742) auf dem Umweg über die DYNO-Nummer 10 gefunden hatte. Zwei
+unabhängige Wege, dieselbe Zahl.
+
+**Merksatz: eine Absage nennt die Frage, die sie offen lässt — und irgendwann beantwortet sie ein
+NACHBAR.** Hier stand die Antwort seit Monaten zwanzig Zeilen weiter unten in derselben Datei, im
+Gegenstück für Gegenstände. Wer eine Absage aufschreibt, sollte die Frage so scharf formulieren,
+dass sie beim Lesen des Nachbarn auffällt — „welches Skript" war scharf genug.
+
+### Gemessen
+
+Zwei Läufe, gleiche Stelle, nur die Blickrichtung unterschiedlich:
+
+```
+Gier  2.50:  Objekt 976   62 Einheiten, -18.7 Grad   -> GEWAEHLT
+             Objekt 978  124 Einheiten, 171.3 Grad   (ausserhalb des Kegels)
+Gier -0.76:  Objekt 976   62 Einheiten, 168.2 Grad   (ausserhalb des Kegels)
+             Objekt 978  124 Einheiten,  -1.8 Grad   -> GEWAEHLT
+```
+
+Das nähere Objekt verliert gegen das angeschaute — der Kegel tut nachweislich etwas, und zwar in
+beide Richtungen. Der zweite Lauf dann vollständig:
+
+```
+[use]  Taste -> Ereignis 6 (978, 0) an Skript 1 'S48_HQ_2_AS.ASB'
+[imode] Aufzug: "Go to which floor?" in Font_Estile, 3 Etagen, Start 2
+[imode] fertig: Art=2 Antwort=3
+[asb]  request_level_change: 'S48_HQ_3' staged
+[asb]  level spawn: 'S48_HQ_3' -> (-11700, 1100, 540)
+```
+
+Von der Taste bis zum Levelwechsel, ohne eine einzige Sonde dazwischen. Die Kette aus (738) ist zu.
+
+### Was offen bleibt
+
+* Das **Symbol**: `FUN_8c0822cc(0x69, 0x46, 0x1a4, 5, obj+0x1ea)` zeichnet den Aktionshinweis bei
+  (70, 420). `obj+0x1ea` ist im Port `GameObject.state_machine` und trägt überall 53 (`0x35`), weil
+  nur das Anhängen ihn schreibt; `API[43]` kann ihn ändern. Das Modell `Hud\Interact` lädt der Port
+  bereits — gezeichnet wird es von `loat_marker.c`, nicht von dieser Suche.
+* Die **vier Sperren** (`0x8c2e1ad8`, `0x8c2e1b9c`, `0x8c2e1d3c`, `0x8c2e1b6c`) sind
+  Heldenzustände, die dieser Port nicht führt. Sie werden nicht geraten.
+* `FUN_8c01155a` fasst alle drei Komponenten an, der Abstand ist also **räumlich**, nicht waagerecht
+  — ein Wandschalter 260 Einheiten über dem Boden ist damit von unten nicht erreichbar. Ob die DC
+  dort eine höhere Standfläche hat, ist nicht nachgesehen.
+
+Regression 11/12/27/47 sauber (`err=0`; die `band`-Spalte von Archiv 12 schwankt über drei Läufe
+zwischen 8 und 10 — bekanntes Rauschen der zeitbegrenzten Messung, kein Befund).
+`docs/env_vars.md` bei 221.

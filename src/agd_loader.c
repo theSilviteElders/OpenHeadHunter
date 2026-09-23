@@ -516,6 +516,53 @@ void agd_dyno_reset(void)
 
 int agd_dyno_record_count(void) { return g_dyno_count; }
 
+/* FUN_8c056798 -- (743) der DYNO-Gegenpart zu FUN_8c090010: das Skript an
+ * JEDEN Satz haengen, dessen Flaggenbyte Bit 1 (Wert 2) traegt.
+ *
+ *     for (p = DAT_8c14b0ac; p < _DAT_8c23556c; p += 0xc)
+ *         if (p[+2] & 2) {
+ *             obj->skript[obj->anzahl++] = param_1;
+ *             obj->[0x1ea] = 0x35;
+ *         }
+ *
+ * agd_loader.h fuehrt dieses Bit seit der Flaggenanalyse als "die
+ * interaktiven Saetze" (Dummy\ActionObject, LEILA\Checkpoint, Manhole_lid,
+ * Dispenser, DISMOUNT_*) und sagte dazu: NICHT umgesetzt, weil offen war,
+ * WELCHES Skript die DC dort anhaengt. Das ist jetzt beantwortet -- es ist
+ * dasselbe wie bei den Gegenstaenden, das Levelskript: die DC ruft beide
+ * aus FUN_8c095274 heraus, dem Eintritt in Modus 5. Und es ist die
+ * Voraussetzung dafuer, dass obj_use.c ueberhaupt etwas findet: benutzbar
+ * ist ein Objekt nur, wenn eines seiner Skripte einen Ereignis-6-Handler
+ * hat, und den traegt hier das Levelskript.
+ *
+ * Wie beim Gegenstuek idempotent -- dieser Port hat keine ebenso scharfe
+ * Kante "Spiel beginnt" wie die DC. */
+int agd_dyno_link_script(int script_slot)
+{
+    if (script_slot < 0) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    int linked = 0;
+
+    for (int i = 0; i < g_dyno_count; i++) {
+        AgdDynoRecord *rec = &g_dyno_records[i];
+        if (!(rec->flags & 2)) continue;
+        if (!dyno_handle_still_valid(rec)) continue;
+        GameObject *obj = mgr->slots[rec->handle];
+
+        int already = 0;
+        for (int k = 0; k < obj->linked_script_count; k++)
+            if (obj->linked_scripts[k] == script_slot) { already = 1; break; }
+        if (already) continue;
+
+        if (obj->linked_script_count >= 5) continue;
+        obj->linked_scripts[obj->linked_script_count++] = script_slot;
+        obj->state_machine = 0x35;
+        linked++;
+    }
+    return linked;
+}
+
 int agd_dyno_object_from_id(int id)
 {
     for (int i = 0; i < g_dyno_count; i++) {

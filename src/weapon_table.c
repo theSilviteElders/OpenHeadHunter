@@ -95,13 +95,13 @@ float weapon_aim_assist_radius(float d)
 float weapon_dev_scale(int w)
 {
     const WeaponDesc *d = weapon_desc(w);
-    return d ? fabsf(d->f0c) : 1.0f;
+    return d ? fabsf(d->dev_scale) : 1.0f;
 }
 
 float weapon_shot_spoil(int w)
 {
     const WeaponDesc *d = weapon_desc(w);
-    return d ? d->f10 : 0.15f;
+    return d ? d->shot_spoil : 0.15f;
 }
 
 /* FUN_8c0ff514: the target ctx+0x114 ramps towards */

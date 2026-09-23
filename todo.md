@@ -54478,3 +54478,34 @@ Indexraum des Verteilers. Gegenprobe über alle 100 `.PPF`: die häufigsten Numm
 mit je **1218**, 13 mit **1140**, 4 mit **696** — nach dem Verteiler „Set Head Mode", „Reaction",
 „Halt", „Quick Turn Towards"; nach der Anzeigeliste wären es „Dodge", „Update Caution",
 „Turn Towards" und „Fire". Für eine Wache sind die ersten vier genau die richtigen.
+
+## (729) Nachtrag zu (720): `+0x24` des Waffendeskriptors ist tote Daten — vollständig ausgezählt
+
+Seit (720) stand `+0x24` (5000 / 500 / 5000 / 5000 / 2500) als „unbekannt, `FUN_8c1000c8` liest es
+nicht" in der Liste. Die Frage ist jetzt entschieden, und zwar durch **Auszählen statt Suchen**:
+genau **vier** Stellen im ROM materialisieren überhaupt einen Zeiger auf `0x8c15225c`, und was
+jede von ihnen liest, ist vollständig bekannt:
+
+| Stelle | gelesene Felder |
+|---|---|
+| `0x8c1000fc` (`FUN_8c1000c8`, der Schuss) | +0, +4, +8, +0x0c, +0x10, +0x14, +0x18, +0x1c, +0x20, +0x2c…+0x38, +0x3c, +0x40, +0x44 |
+| `0x8c102f3c` | nur **+0x40**, die Klangnummer, an `FUN_8c08f608` |
+| `0x8c1030de` | nur **+0x40**, dasselbe |
+| `0x8c10e37e` (`FUN_8c10e0c0`) | nur **+0x14**, die Magazingröße |
+
+**`+0x24` kommt in keiner von ihnen vor.** Und die Werte verraten, was es hätte sein sollen: 5000 /
+500 / 5000 / 5000 / 2500 sind exakt die **Lärmradien** aus (228)/(234) — nur holt `FUN_8c1000c8`
+die dort nicht aus dem Deskriptor, sondern fest aus dem **Waffentyp** `ctx+0x1ac` (500 bei Typ 10,
+gar kein Scan bei 3/7/8/9, sonst 2500). Der Deskriptor trägt also eine Tabelle, die das Spiel
+später durch eine Fallunterscheidung im Code ersetzt hat; im ausgelieferten Stand ist das Feld
+tot. Im Port heißt es jetzt `noise_radius_dead` und trägt die Zählung im Kommentar.
+
+**Dazu identifiziert: `+0x28`.** Alle fünf Zeilen tragen denselben Zeiger `0x8c140cbc`, und dort
+steht die Zeichenkette **`"LightMap"`** — der Ressourcenname der projizierten Leuchte, die ein
+Schuss setzt (dieselbe Familie wie (533)s `glow_pool`). „In allen Zeilen derselbe Wert" war hier
+also kein kaputter Erzeuger, sondern eine absichtlich geteilte Ressource — die erste Lesung
+(`0x8c14b03c`, ein Zahlendreher im Wegwerfskript) war schlicht falsch und ist nachgerechnet.
+
+Nebenbei haben `+0x0c` und `+0x10` ihre in (724)/(725) erarbeiteten Namen bekommen
+(`dev_scale`, `shot_spoil`); im Strukturkommentar standen sie noch als „unnamed".
+Kein Verhalten geändert, Regression nicht nötig — aber gelaufen und sauber.

@@ -54343,3 +54343,83 @@ Zielzeit bereits in seiner eigenen Anzeige.
 **Nebenbei aufgeräumt**: `API[581]`s Absage nannte „no head-tracking system exists on this port" —
 seit (717)/(719) falsch. Der Grund, der bleibt, stand schon daneben: null Aufrufstellen im Korpus.
 `tools/stale_refusals.py` zählt jetzt 14 statt 15 Absagen, die ein gebautes Modul nennen.
+
+## (727) `FUN_8c10c266` gelesen: der Posenmischer des Helden — und die Wandführung gebaut
+
+**Zuerst eine Korrektur an (721).** Dort stand, die 18 `Straight`/`Forward` × Drehung × Neigung-
+Posen seien die des Helden und es sei offen, wo ihre 3×3-Gewichtung gebildet wird. Der Lader
+`FUN_8c111f9c` beantwortet das selbst: er lädt **zwei verschiedene Listen in dasselbe Feld**
+(Typsatz+0x40), und welche, entscheidet `FUN_8c073980()` — das Spielmodusregister:
+
+```
+if (Modus == 6 || (Vorladeflagge && Jack))   FUN_8c0991b0(typ, 20);  // Straight/Forward-Familie
+if (Modus == 5 || Vorladeflagge)             FUN_8c0991b0(typ, 22);  // HeadStraight..HitBack3
+```
+
+Modus **6 ist das Motorrad**, Modus 5 ist zu Fuß (project_game_mode_table, seit 2026-08-06).
+Die zweite Zuweisung überschreibt die erste, also hat der Held zu Fuß **nur** die 22er-Liste.
+Damit gehören `StraightTurnLeftLeanRight` & Co. dem **Fahrer auf dem Motorrad** — Lenkeinschlag ×
+Kurvenneigung, mit `BothFeetOnGround` (Füße runter im Stand) und `Jump` daneben. Die eigene Notiz
+hatte das schon halb gesagt („lean + BothFeetOnGround are motorcycle verbs"), nur nicht auf die
+Posenliste angewandt. Die Suche nach der 3×3-Gewichtung im **Heldencode** war also von Anfang an
+am falschen Ort; sie gehört zu `bike.c`.
+
+**Was `FUN_8c10c266` (2435 Zeilen, einer der beiden letzten ungelesenen Brocken) wirklich tut.**
+Es ist der **Posenmischer**: es holt sich über `ctx+0x24` das GameObject, darüber den Typsatz und
+dessen Posenliste, und greift daraus genau **vier** Plätze ab — Byteversatz 8, 0x10, 0x18, 0x20,
+also die Plätze **2, 4, 6, 8**:
+
+| ctx+0x338 | ctx+0x1fc | Platz | Name |
+|---|---|---|---|
+| −1 | 0 | 2 | `StandWallLeft` |
+| −1 | ≠0 | 6 | `CrouchStandWallLeft` |
+| +1 | 0 | 4 | `StandWallRight` |
+| +1 | ≠0 | 8 | `CrouchStandWallRight` |
+
+Die `*HW`-Zwillinge (Plätze 3, 5, 7, 9) liest diese Funktion **nie**. Gemischt wird nur, solange
+ein Winkel unter **3π/4** bleibt (`0x8c10cb70` = 2,3561945).
+
+**Damit hat `ctx+0x1fc` einen Namen: die Hocke.** Das Feld hat im ganzen Korpus nur zwei Schreiber,
+beide im Heldencontroller und beide beim Eintritt in denselben Zustand `ctx+0x194 = 24`:
+`0x8c107788` setzt 1, `0x8c107818` setzt 0. Der Zweig davor fragt `FUN_8c08d910(pad, 3)` = **B** ab.
+(718) („Drehschritt × 0,5") und (725) („Ruhe wird auf 1 gezwungen") benutzten das Feld bisher
+namenlos — beides ist genau das, was Hocken tun sollte.
+
+**Und `ctx+0x338` ist die Wandseite.** `FUN_8c111862`, der Nachlauf des Controllers, ruft jedes
+Bild `FUN_8c1114dc(ctx, &seite, ctx+0x32c, ctx+0x32c)`:
+
+* Strahl von `ctx+0x5c` (Kameraanker, Füße+80) **70 Einheiten** (0x8c111580) entgegen der zuletzt
+  gemerkten Wandnormalen `ctx+0x32c`, gegen `DAT_8c148cb8` mit Ebene 2 (`FUN_8c0470da`).
+* Der Treffer zählt nur, wenn **|n.y| < 0,01** (0x8c11169c) — senkrechte Wand, kein Boden.
+* Die getroffene Normale geht zurück nach `ctx+0x32c` und trägt die Sonde des nächsten Bildes.
+* Dann **35** (0x8c1115a8) bzw. **45** Einheiten (0x8c111678) seitwärts entlang der Wand: welcher
+  Weg frei ist, ist die Seite. Die 35 gehört zur zweiten Aufrufstelle (0x8c1119d4, r7 = 0), die
+  `ctx+0x350` setzt; die 45 der Bildschleife (0x8c111d98, r7 = `ctx+0x32c` ≠ 0).
+* Bei Erfolg: `ctx+0x324 = 1`, `ctx+0x340 = ctx+0x34c = 1`, `ctx+0x338` = Seite, und
+  **`ctx+0x88 += 0,1 · wrap(Wandrichtung − ctx+0x88)`** (0x8c111e10 = 0,1) — die Körpergier gleitet
+  ein Zehntel je Bild auf die Wand. `ctx+0x33c` rampt mit **0,2** (0x8c111f4c) auf die Seite zu.
+
+Das hängt an einer Taste: `FUN_8c08d910(pad, 5)` = **Y** schaltet die Gierführung **ab**. Genau das
+meinte reference_pad_mapping mit „Y = Umsteuern um Hindernisse" — nicht Y steuert um, Y lässt es.
+
+**Gebaut: `src/hero_wall.c`.** Sonde, Seite, Rampe und die Zehntel-Gier, verdrahtet in
+`game_main.c` hinter dem Drehschritt (dort, wo `FUN_8c111862` im DC sitzt). Zwei bewusste
+Abweichungen, beide im Kopf der Datei begründet: der Port merkt sich keine Normale über Bilder
+hinweg, sondern tastet **entlang der Blickrichtung** (die DC-Sonde braucht eine schon gesäte
+Normale, und die Saat sitzt in einem ungelesenen Block), und er nimmt als Wandrichtung die der
+beiden Senkrechten, die näher am Blick liegt, statt die Achsenkonvention des DC aus `atan2 + π` zu
+raten. Die Deckungsposen selbst fehlen dem Port, also entscheidet die Seite nichts — sie wird nur
+gemessen. `LALT` ist die Y-Taste, `HH_HERO_WALL=0` schaltet ab, `HH_HERO_WALL_TRACE=1` misst,
+`HH_HERO_WALL_TEST=<Reichweite>` druckt einmal eine Rundumsonde über 16 Richtungen.
+
+**Gemessen** in S48_HQ_2, Jack auf (−11730, 495, −390) mit Gier 0,40 vor der Wand bei z = −444:
+Treffer bei **59** Einheiten, Normale (0, 0, 1) — zu ihm hin gedreht —, Fehler **67,1°**, Gier
+0,400 → 0,459 → … → 0,710 bei Fehler 51,9°, Gewicht 0,10 → 0,60. Bei 60 Hz ist G = 0,5, der
+Schritt also 5 % je Bild statt 10 %, wie er soll. Die Rundumsonde ist dabei die Lehre aus einem
+Fehlversuch: in S22_GS fand sie über **3000** Einheiten in allen 16 Richtungen nichts — dieses
+Level hat gar keine `.ACT`-Kollision („no .ACT mesh to check against" steht in seiner eigenen
+Spawnzeile), und die erste Sonde lief außerdem, bevor der Baum geladen war. Ohne die Werte hätte
+„0 Zeilen" wie ein kaputtes Modul ausgesehen. Regression 11/12/27/47 sauber.
+
+**Offen bleibt** die Innerei von `FUN_8c1114dc` (welche der beiden Seitensonden welches Vorzeichen
+liefert) und `FUN_8c10ee2c` (1241 Zeilen) als letzter ungelesener Block des Heldencodes.

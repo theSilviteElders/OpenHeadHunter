@@ -17,7 +17,9 @@
  *   (ctx+0x240).
  *
  *   The turn (0x8c1071c0-0x8c107318): err = wrap(target - yaw), then
- *   step = 0.16 * G * err, * 4 while locked on, * 0.5 with ctx+0x1fc
+ *   step = 0.16 * G * err, * 4 while locked on, * 0.5 while CROUCHING
+ *   (ctx+0x1fc -- named in (727): the hero controller writes it only on
+ *   entering state ctx+0x194 = 24, off the pad's B)
  *   (a mode flag), clamped to +-15 degrees (0.2618) * G, and
  *   yaw += step.  G is the frame time in 30-Hz frames (0x8c147b44).
  *
@@ -34,7 +36,7 @@
  *   ctx+0xe0 += (d - ctx+0xe0) * G * 0.5.  So the steer value the pose
  *   blender and the head look read is DERIVED from the turn, not from
  *   the stick.  (Without the stick, 0x8c106f28 turns the body directly
- *   by ctx+0xe0 * 6 degrees (4 with ctx+0x1fc) per frame instead -- the
+ *   by ctx+0xe0 * 6 degrees (4 while crouching) per frame instead -- the
  *   second control scheme, ctx+0xb0.)
  *
  * Port: the yaw integrator, the cap and the steer derivation; the

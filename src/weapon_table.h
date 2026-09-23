@@ -71,6 +71,34 @@ typedef struct {
     int      sound;             /* +0x40 */
 } WeaponDesc;
 
+/* (732) Die SCHWEREN Waffen: `FUN_8c102100` (der Clip-Tauscher, gerufen
+ * aus `FUN_8c1022c8`, wenn ctx+0x1b0 gesetzt ist) fragt ctx+0x1ac gegen
+ * genau **4, 5 und 6** ab und waehlt damit zwischen zwei RAM-Zeigerpaaren:
+ * es ueberschreibt 16 Clipplaetze des Objekts (0, 2, 4, 6, 8, 10, 12,
+ * 0x12..0x22, Tabellen ab 0x8c2e2478) und die vier Wandposen 2/4/6/8 der
+ * Posenliste (Tabellen ab 0x8c2e25c4) mit der normalen oder der `_HW`-
+ * Fassung.  Das erklaert, warum (727) die `*HW`-Zwillinge auf den
+ * Posenplaetzen 3/5/7/9 nirgends GELESEN fand: sie werden nicht indiziert,
+ * sondern EINGESETZT -- und `JACK.AAD` listet die Clips deshalb paarweise
+ * (STAND / STAND_HW / STAND_WALL / STAND_WALL_HW / WALK / WALK_HW ...).
+ * Gegenprobe in der Tabelle selbst: genau die Zeilen 4, 5 und 6 (Mp5,
+ * Spas, MissileLauncher) tragen als Wackelclip **72 = HW_WIGGLE**, alle
+ * anderen 73 = GRENADE_WIGGLE. */
+int  weapon_is_heavy(int weapon);
+
+/* Hat dieser Clip ueberhaupt eine `_HW`-Fassung?  Sechzehn haben eine --
+ * genau so viele Plaetze schreibt FUN_8c102100 um, und genau so viele
+ * `*_HW.AOA` liegen im Assetbaum.  Die Feuerclips gehoeren NICHT dazu. */
+int  weapon_clip_has_hw(const char *base);
+
+/* Der Clipname in der Fassung, die zur Waffe passt: haengt `_HW` an, wenn
+ * die Waffe schwer ist UND der Clip eine solche Fassung hat.  Schreibt
+ * nach `out` und gibt `out` zurueck. */
+const char *weapon_clip_variant(const char *base, int weapon, char *out, int out_size);
+
+/* HH_WEAPON_TEST=1: die elf Zeilen mit Wackelclip und Schwerkennung. */
+void weapon_table_selftest(void);
+
 int  weapon_clip_count(void);                    /* 11 */
 int  weapon_desc_count(void);                    /* 5 */
 const WeaponClips *weapon_clips(int weapon);     /* NULL outside the table */

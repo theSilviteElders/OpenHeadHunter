@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 214 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -81,8 +81,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_FAKE_SOLDIER_TEST` | `src/fake_soldier.c:361` |  |
 | `HH_FILTER_OVERRIDE` | `src/game_init.c:159` | Optional starting value for the texture-filter A/B override, so the comparison can be driven from a script as well as from the T key (0 = per-surface/correct, 1 = force bilinear, 2 = force point). |
 | `HH_FIRE_EVENT` | `src/game_main.c:3012` | HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse EINMAL an die Levelskripte, je eines pro Bild in der angegebenen Reihenfolge. Kein erfundener Aufrufort: mehrere Systeme (Scheinwerfer 553-556, die… |
-| `HH_FIRE_TEST` | `src/player_fire.c:132` |  |
-| `HH_FIRE_TRACE` | `src/player_fire.c:120`, `src/player_fire.c:189` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
+| `HH_FIRE_TEST` | `src/player_fire.c:136` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
+| `HH_FIRE_TRACE` | `src/player_fire.c:120`, `src/player_fire.c:193` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_FIXED_DT` | `sdk/impl/kamui2.c:1510` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
 | `HH_FLOOR_PROBE` | `src/camera_script.c:563` | HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that XZ crosses (+5000..-5000), once, at frame 300 |
 | `HH_FMV` | `src/fmv_player.c:156` |  |
@@ -216,5 +216,6 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 213 Variablen.
 | `HH_VTX` | `sdk/impl/kamui2.c:1078` | Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie viele verworfen werden und in welchem Wertebereich sie liegen. Sie beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhau… |
 | `HH_VTX_AT` | `sdk/impl/kamui2.c:1103`, `sdk/impl/kamui2.c:1120` | Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie viele verworfen werden und in welchem Wertebereich sie liegen. Sie beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhau… |
 | `HH_WALK_TEST` | `src/game_main.c:2450` | HH_WALK_TEST=1: hold W from frame 150 to 450 (headless check of footsteps, run clip and facing). |
+| `HH_WEAPON_TEST` | `src/player_fire.c:133` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_YIELD_FALLTHROUGH` | `src/asb_vm.c:552` | (633) A script that reached YIELD is PARKED until an event dispatch puts its PC on a handler again. That is FUN_8c0dc278's whole model: FUN_8c0ce44c looks the event up in the jump table, the loop runs to the next 0x15… |
 | `HH_ZONE_TRACE` | `src/asb_api.c:24842` | Per-frame ambience-zone event dispatcher -- the other half of FUN_8c04ec14 (see asb_room_check_triggers just below for its room-trigger half). Ground-truthed by reading FUN_8c04ec14 in full: iVar1 = FUN_8c0457d8(DAT_8… |

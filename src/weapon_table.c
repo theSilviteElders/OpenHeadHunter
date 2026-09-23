@@ -2,6 +2,8 @@
  * See weapon_table.h for the addresses and what the fields mean. */
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 #include "weapon_table.h"
 
 #ifndef M_PI
@@ -43,6 +45,60 @@ static const char *k_name[] = {
     [68] = "ML_RELOAD",   [69] = "ML_FIRE_HIGH",   [70] = "ML_FIRE_MID",   [71] = "ML_FIRE_LOW",
     [72] = "HW_WIGGLE",   [73] = "GRENADE_WIGGLE",
 };
+
+
+/* (732) siehe weapon_table.h. */
+int weapon_is_heavy(int w) { return w == 4 || w == 5 || w == 6; }
+
+/* Die sechzehn Clips, die ueberhaupt eine `_HW`-Fassung haben -- genau so
+ * viele Plaetze schreibt `FUN_8c102100` um, und genau so viele `*_HW.AOA`
+ * liegen in `assets/HERO/OBJECT/JACK/`.  Es sind ausschliesslich Steh-,
+ * Geh- und Deckungsclips; die FEUERclips haben keine (MP5_FIRE_MID_HW gibt
+ * es nicht -- die MP5 ist bereits die schwere Waffe).  Der erste Anlauf
+ * haengte `_HW` an alles und erfand damit Dateinamen; der Selbsttest hat
+ * es gezeigt. */
+static const char *const k_hw_pairs[] = {
+    "CROUCH", "CROUCH_STAND", "CROUCH_STAND_ROTATE", "CROUCH_STAND_WALL",
+    "CROUCH_WALK", "CROUCH_WALL", "RUN", "STAND", "STAND_WALL",
+    "STRAFE_LEFT_WALL", "STRAFE_RIGHT_WALL", "WALK",
+    "WALK_STAIRS_DOWN", "WALK_STAIRS_DOWN_AIR",
+    "WALK_STAIRS_UP", "WALK_STAIRS_UP_AIR",
+};
+
+int weapon_clip_has_hw(const char *base)
+{
+    if (!base) return 0;
+    for (unsigned i = 0; i < sizeof k_hw_pairs / sizeof k_hw_pairs[0]; i++)
+        if (strcasecmp(base, k_hw_pairs[i]) == 0) return 1;
+    return 0;
+}
+
+const char *weapon_clip_variant(const char *base, int w, char *out, int out_size)
+{
+    if (!base || !out || out_size <= 0) return base;
+    if (weapon_is_heavy(w) && weapon_clip_has_hw(base))
+        snprintf(out, (size_t)out_size, "%s_HW", base);
+    else
+        snprintf(out, (size_t)out_size, "%s", base);
+    return out;
+}
+
+void weapon_table_selftest(void)
+{
+    fprintf(stderr, "[weapon] die elf Zeilen von 0x8c152124:\n");
+    for (int w = 0; w < weapon_clip_count(); w++) {
+        const WeaponClips *c = weapon_clips(w);
+        const char *wig = (c->wiggle > 0 && c->wiggle < (int)(sizeof k_name / sizeof k_name[0]))
+                        ? k_name[c->wiggle] : "(kein)";
+        char b1[64], b2[64];
+        const char *fire = weapon_fire_clip(w, 0.0f);
+        fprintf(stderr, "  Typ %2d: id %3d  Wackelclip %2d = %-16s schwer %d  Feuerclip %-14s "
+                        "Stehclip %s\n",
+                w, c->id, c->wiggle, wig, weapon_is_heavy(w),
+                fire ? weapon_clip_variant(fire, w, b1, sizeof b1) : "(keiner)",
+                weapon_clip_variant("STAND", w, b2, sizeof b2));
+    }
+}
 
 int weapon_clip_count(void) { return (int)(sizeof k_clips / sizeof k_clips[0]); }
 int weapon_desc_count(void) { return (int)(sizeof k_desc  / sizeof k_desc[0]); }

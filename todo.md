@@ -54617,3 +54617,43 @@ keine Messungen, sondern der Vorgabewert. Wer den Winkel nicht messen kann, darf
 schönrechnen: der Rückfall ist jetzt der harte Zweig, denn der Abgleich oben hat ja bereits
 festgestellt, dass die Fahrt blockiert wurde. Danach meldeten dieselben zwei Treffer 0,00.
 Regression 11/12/27/47 sauber.
+
+## (732) Die `*_HW`-Zwillinge werden nicht indiziert, sondern EINGESETZT — `FUN_8c102100`
+
+(727) hatte notiert, dass `FUN_8c10c266` die Posenplätze **3/5/7/9** (`StandWallLeftHW` &Co.)
+niemals liest, und das als Beobachtung stehen lassen. Der Grund ist `FUN_8c102100`, ein winziger
+Clip-**Tauscher**, den `FUN_8c1022c8` immer dann ruft, wenn das Merkerbit `ctx+0x1b0` (Waffe
+gewechselt) gesetzt ist:
+
+```
+if (ctx+0x1ac == 4 || == 5 || == 6)  variante = 1;  else variante = 0;
+16 Clipplaetze des Objekts (0,2,4,6,8,10,12, 0x12..0x22) <- Tabellen ab 0x8c2e2478[variante]
+4 Posenplaetze der Liste  (2, 4, 6, 8)                   <- Tabellen ab 0x8c2e25c4[variante]
+```
+
+Die `_HW`-Fassungen werden also **an dieselben Plätze geschrieben**, nicht über eigene Indizes
+angesprochen. Deshalb liest der Posenmischer immer nur 2/4/6/8 — und deshalb listet `JACK.AAD`
+seine Clips paarweise (`STAND`, `STAND_HW`, `STAND_WALL`, `STAND_WALL_HW`, `WALK`, `WALK_HW`, …).
+
+**Drei unabhängige Zählungen decken sich:** die Funktion schreibt **16** Clipplätze um, im
+Assetbaum liegen **16** Dateien mit `_HW` im Namen, und in der Waffentabelle `0x8c152124` tragen
+**genau die drei Zeilen 4, 5 und 6** (Mp5, Spas, MissileLauncher) den Wackelclip **72 = HW_WIGGLE**,
+alle anderen 73 oder 59. „Schwer" heißt also exakt: Waffentyp 4, 5 oder 6.
+
+**Gebaut**: `weapon_is_heavy()`, `weapon_clip_has_hw()` und `weapon_clip_variant()` in
+`weapon_table.c`, dazu `HH_WEAPON_TEST=1` als Selbsttest, der die elf Zeilen ausdruckt.
+
+**Und der Selbsttest hat sofort einen eigenen Fehler gefunden.** Der erste Anlauf hängte `_HW`
+an *jeden* Clipnamen und druckte prompt `MP5_FIRE_MID_HW` — eine Datei, die es nicht gibt (die MP5
+*ist* bereits die schwere Waffe; die sechzehn Zwillinge sind ausschließlich Steh-, Geh- und
+Deckungsclips). Jetzt entscheidet eine Namensliste der sechzehn, und die Ausgabe stimmt:
+
+```
+Typ  1: Wackelclip 59 = GUN_WIGGLE   schwer 0  Feuerclip GUN_FIRE_MID   Stehclip STAND
+Typ  4: Wackelclip 72 = HW_WIGGLE    schwer 1  Feuerclip MP5_FIRE_MID   Stehclip STAND_HW
+Typ  5: Wackelclip 72 = HW_WIGGLE    schwer 1  Feuerclip SPAS_FIRE_MID  Stehclip STAND_HW
+Typ  6: Wackelclip 72 = HW_WIGGLE    schwer 1  Feuerclip ML_FIRE_MID    Stehclip STAND_HW
+```
+
+Ein Selbsttest, der nur „bestanden" gedruckt hätte, wäre hier durchgelaufen. Regression
+11/12/27/47 sauber.

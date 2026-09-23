@@ -54852,3 +54852,44 @@ Regression 11/12/27/47 sauber.
 Damit sind in dieser Serie drei Eigenschaften desselben Musters abgearbeitet: die Mischart (735),
 ihre Geschwisterstelle (736) und die Abtastung (737). Die Regel dahinter steht jetzt in der
 Erinnerung: **was im Modell-Tag steht, wird nicht aus dem Texturformat erraten.**
+
+## (738) Wer versetzt den Helden? — `HH_LOCO_TRACE`, und HQ_2s schwarzer Anfang ist erklärt
+
+Eine Bildreihe über drei Level (11/27/47) auf der Suche nach sichtbaren Fehlern brachte einen
+Treffer: **S48_HQ_2 ist bei Bild 500 fast vollständig schwarz**, obwohl 54084 Dreiecke gezeichnet
+werden. Die naheliegende Vermutung — ein Laufclip schiebt Jack ohne Eingabe in eine Wand — war
+falsch; die eingebaute Spur für den „nicht auf der Stelle laufen"-Schubser meldete **keine
+einzige** Zeile. Gemessen statt geraten, und dann anders gefragt.
+
+**Neues Werkzeug**: `src/hero_trace.c`, `HH_LOCO_TRACE=1`. Es druckt die Position je Sekunde und
+**zusätzlich jedes Bild, in dem sie um mehr als 50 Einheiten springt**, mit Clipnummer. Der Port
+hat drei Stellen, die Jack in den ersten Bildern setzen, und keine sagt hinterher, welche gewonnen
+hat. Genau das zeigt die Spur:
+
+```
+[loco] Bild    0: Held (-11550, 594, -290)                          Clip 0     <- Registratur
+[loco] Bild    2: Held (-11719, 542, 548) d=(-169, -51, 838) SPRUNG Clip 0     <- place_player_on_floor
+[acm] Start 'HQ\E3_HQ_2': 222 Bilder = 7.4 s, 5 Spuren
+[loco] Bild    7: Held (-11730, 948, -300) d=(-11, 456, -848) SPRUNG Clip 125  <- das Cutscene
+[loco] Bild  120: Held (-11730, 495, -300) d=(0, 0, 0)              Clip 125
+... und ab hier 60 Sekunden lang d=(0, 0, 0)
+```
+
+Also **drei** Setzungen in sieben Bildern, und die dritte gewinnt: das **Eröffnungs-Cutscene**
+`HQ\E3_HQ_2` (222 Bilder, 5 Spuren, Kamerafahrt `cam_e3_hq_cut03`) setzt Jack bei Bild 7 auf
+(−11730, 948, −300). Wohin, sagen die Objekte, die unmittelbar danach in Sicht kommen:
+`E3_HQ_2_FREIGHT_ELEVATOR_DOOR01`/`02`, `E3_HQ2_SPAK`, `E2_HQ_1_FREIGHT_KNAPP` — **in den
+Lastenaufzug**. Er fällt auf Y 495 und rührt sich in einem 60-Sekunden-Lauf nicht mehr; kein
+Tür- oder Aufzugsereignis feuert.
+
+Das schwarze Bild ist also **kein Renderfehler**, sondern derselbe Befund wie (723) für HQ_1 —
+nur ist jetzt auch der Weg dorthin gemessen. Ein Gegencheck in HQ_1 (Archiv 13) zeigt den
+Unterschied: dort springt Jack **nur einmal** (Bild 2, `place_player_on_floor`), es läuft **kein**
+Cutscene, und er steht ab da bei (−11720, 199, 540) still. Zwei Level, ein Ergebnis, zwei Wege.
+
+**Was damit offen und jetzt benennbar ist**: wer den Lastenaufzug bewegt. Die Kandidaten haben
+Namen — `E3_HQ_2_ELEVATOR_DEVICE_1`/`_2`, `E3_HQ_2_DYNAMIC_ELEVATOR_2`, `E3_HQ_2_HIBAK_ELEVATOR_1`
+/`_2` — und (607)–(610) hat die Türbewegung bereits gelesen (`Ort = Grund + Versatz × M`). Das ist
+der nächste Faden, nicht mehr eine Vermutung über das Rendering.
+
+Regression 11/12/27/47 sauber; `docs/env_vars.md` steht bei 215.

@@ -54893,3 +54893,55 @@ Namen — `E3_HQ_2_ELEVATOR_DEVICE_1`/`_2`, `E3_HQ_2_DYNAMIC_ELEVATOR_2`, `E3_HQ
 der nächste Faden, nicht mehr eine Vermutung über das Rendering.
 
 Regression 11/12/27/47 sauber; `docs/env_vars.md` steht bei 215.
+
+## (739) Was HQ_2 wirklich blockiert: der Aufzug wartet auf **Ereignis 6**
+
+(738) hat Jack im Lastenaufzug gefunden und gefragt, wer ihn bewegt. Die Antwort steht im
+Skript, nicht im Rendering — und der entscheidende Beleg ist die **Sprungtabelle**.
+
+Das Begleitskript `S48_HQ_2_AS.ASB` macht an der Aufzugstür:
+
+```
+186  CALL_API  369
+187  CALL_API  469     ; Bestätigungswidgets
+188  CALL_API  471     ; launch_elevator_puzzle
+189  YIELD             ; ab hier PARKT das Skript
+190  EVENT_ARG 0       ; ... und das ist bereits der NÄCHSTE Handler
+191  CALL_API  344
+```
+
+Seit (633) ist klar, dass hinter einem `YIELD` **keine Fortsetzung** steht, sondern der nächste
+Handler — welcher, sagt die Sprungtabelle desselben Skripts:
+
+```
+event  1 -> instr    0
+event  6 -> instr  190     <-- genau der Block hinter dem YIELD
+event 15 -> instr 1120
+event  3 -> instr 1161
+```
+
+Die gewählte Etage kommt also als **Argument 0 von Ereignis 6**. `S48_HQ_3_AS.ASB` bestätigt es
+unabhängig: API[471] bei 140, `event 6 -> instr 142`. Und die Datenstrings desselben Skripts sagen,
+was der Handler dann tut — `HQ\LiftStart`, `HQ\LiftOpenGate`, `HQ\LiftCloseGate`, dazu
+`E3_HQ_2_FREIGHT_ELEVATOR_DOOR01`/`02`.
+
+Im Port druckt `api_471` nur eine Notiz („Aufbau Aufzug"), das Skript parkt am `YIELD`, und **kein
+Ereignis 6 kommt je**. Genau deshalb steht Jack 60 Sekunden lang still. Das ist kein Renderfehler
+und auch kein fehlendes Türsystem — es ist ein **nicht gebautes Modal**.
+
+Die ROM-Seite ist ebenfalls gelesen: `FUN_8c07f470` baut `Interface_elevator_` mit
+`elevator_back`, `elevator_select` und `elevator_key_1..4`, setzt `_DAT_8c243ce8 = 1` und legt die
+vier Tastenobjekte ins Feld bei **0x8c243cf4**.
+
+**Damit ist der kleinste ehrliche Bau benannt**: ein Modal, das 1..4 wählen lässt, und beim
+Bestätigen `asb_manager_dispatch_all(mgr, 6, etage, 0)`. Der Rahmen dafür steht schon —
+`interaction_ui_build(IMODAL_CONFIRM/KEYPAD)` macht genau das für zwei andere Modale.
+
+**Reichweite**: API[471] wird aus **zehn** `_AS`-Skripten gerufen — S27_HQ_1/2/3, S37_39_MALL_BAS
+(2×), MALL_SF (2×), MALL_SHOP, S48_HQ_2, S48_HQ_3. Dieses eine Modal hängt also vor den HQ- und
+Mall-Levels. In S27_HQ_1_AS und MALL_SHOP_AS folgt dem Aufruf allerdings **kein** `YIELD` — dort
+wird der Aufzug in einem anderen Zusammenhang geöffnet; das ist beim Bauen zu prüfen, nicht
+anzunehmen.
+
+Kein Code geändert (die Lesung steht im Kommentar von `api_471`, und `asb_api.c` gehört dem
+Nutzer); Regression daher nicht nötig.

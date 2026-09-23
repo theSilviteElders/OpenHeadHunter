@@ -33,7 +33,13 @@ typedef struct {
     HudSpriteVert *verts;    /* flattened triangles */
     int            count;
     unsigned int   tex;      /* 0 when the model names no plain texture */
-    int            additive; /* the texture carries no alpha channel */
+    int            additive; /* (735) aus dem ADDI-Tag des Modells */
+    /* (737) Die Abtastung, aus dem `FILT`-Tag (aob_loader.h, `surf_filter`):
+     * 1 = BILI (bilinear), 0 = NONE/kein Tag (Punktabtastung).  Die
+     * Weltrenderer geben sie seit (51) ueber `kmySetTextureFilter()`
+     * weiter; die HUD-Sprites binden ihre Textur selbst und haben sie
+     * bisher ignoriert. */
+    int            filter;
     float          hw, hh;   /* half extents in model units */
     int            ok;
     char           name[64];

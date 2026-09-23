@@ -109,6 +109,9 @@ typedef struct {
      * `ADDI`-Tag des Modells (aob_loader.h, `surf_additive`).  -1 = noch
      * nicht gelesen. */
     int        additive;
+    /* (737) Die Abtastung aus dem `FILT`-Tag: 1 = BILI, 0 = NONE/kein Tag
+     * (Punkt).  Wie `additive` aus der ersten texturierten Oberflaeche. */
+    int        filter;
 } SpriteModel;
 
 static SpriteModel  g_model[SPR_COUNT];
@@ -466,6 +469,7 @@ static void load_sprite_model(int spr, const char *basename)
     sm->hw = sm->hh = 0.0f;
     sm->texname[0] = 0;
     sm->additive = -1;
+    sm->filter   = -1;
 
     char want[128];
     snprintf(want, sizeof(want), "%s.aob", basename);
@@ -498,11 +502,14 @@ static void load_sprite_model(int spr, const char *basename)
         if (m->surf_texture[si][0]) {
             snprintf(sm->texname, sizeof(sm->texname), "%s", m->surf_texture[si]);
             sm->additive = m->surf_additive[si] ? 1 : 0;   /* (736) */
+            sm->filter   = m->surf_filter[si]   ? 1 : 0;   /* (737) */
             break;
         }
     }
-    if (sm->additive < 0 && m->surface_count > 0)
+    if (sm->additive < 0 && m->surface_count > 0) {
         sm->additive = m->surf_additive[0] ? 1 : 0;
+        sm->filter   = m->surf_filter[0]   ? 1 : 0;
+    }
 
     for (int si = 0; si < m->surface_count && sm->count < SPR_MAX_STATES; si++) {
         int corners = m->surf_idx_count[si];
@@ -573,6 +580,16 @@ static void unpack_color(unsigned int c, float rgba[4])
     rgba[3] = (float)((c >> 24) & 0xff) / 255.0f;
 }
 
+
+/* (737) Die Abtastung je Sprite ans Texturobjekt: das `FILT`-Tag des
+ * Modells entscheidet, ohne Tag gilt Punkt (aob_loader.h). */
+static void bind_filter(int spr)
+{
+    GLint f = (g_model[spr].filter > 0) ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
+}
+
 /* One textured quad, centred on (cx,cy), rotated by `rot` radians. */
 static void quad(int spr, float cx, float cy, float half_w, float half_h,
                  float rot, const float rgba[4])
@@ -580,6 +597,7 @@ static void quad(int spr, float cx, float cy, float half_w, float half_h,
     unsigned int tex = g_tex[spr];
     if (!tex) return;
     glBindTexture(GL_TEXTURE_2D, tex);
+    bind_filter(spr);
     glBlendFunc(GL_SRC_ALPHA, g_additive[spr] ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(rgba[0], rgba[1], rgba[2], rgba[3]);
 
@@ -636,6 +654,7 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
     if (tex) {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, tex);
+        bind_filter(spr);
         glBlendFunc(GL_SRC_ALPHA, g_additive[spr] ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
     } else {
         glDisable(GL_TEXTURE_2D);
@@ -1090,6 +1109,10 @@ void hud_radar_init(void)
             fprintf(stderr, " %s=%s|%s", SPRITE_NAMES[i],
                     g_model[i].additive < 0 ? "-" : (g_model[i].additive ? "add" : "norm"),
                     heur[i] ? "add" : "norm");
+        fprintf(stderr, "\n[radar] Abtastung je Sprite:");
+        for (int i = 0; i < SPR_COUNT; i++)
+            fprintf(stderr, " %s=%s", SPRITE_NAMES[i],
+                    g_model[i].filter < 0 ? "-" : (g_model[i].filter ? "bili" : "punkt"));
         fprintf(stderr, "\n");
     }
     /* A sprite's texture is NOT reliably "<sprite>.pvr". Two of the six name

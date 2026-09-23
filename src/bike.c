@@ -219,12 +219,43 @@ static void rider_pose(GameObject *rider, float throttle)
         pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
         peak_fall = 0.0f;
     } else peak_fall = 0.0f;
+    char buf[64];
     if (airborne)                    name = "Jump";
     else if (fabsf(g.speed) < 30.0f) name = "BothFeetOnGround";
-    else if (throttle > 0.1f)        name = s > 0.3f ? "ForwardTurnRight" : (s < -0.3f ? "ForwardTurnLeft" : "Forward");
-    else                             name = s > 0.3f ? "StraightTurnRight" : (s < -0.3f ? "StraightTurnLeft" : "Straight");
+    else {
+        /* (734) Das Posenfeld ist ein 3x3: Haltung x Drehung x NEIGUNG.
+         * Bisher nahm der Port nur sechs der zwanzig geladenen Posen --
+         * die Neigungsachse blieb ungenutzt, obwohl alle neun Namen je
+         * Haltung als `.AIA` neben dem Modell liegen.
+         *
+         * Die DREHUNG ist der Lenkeinschlag, das ist belegt (der Name
+         * sagt es). Die NEIGUNG fuehrt der Port mit `s * k` -- demselben
+         * geschwindigkeitsskalierten Lenkwert, aus dem er schon die
+         * sichtbare Schraeglage `bike->rot[2]` baut. Das ist eine
+         * PORT-Entscheidung: wo der DC seine 3x3-Gewichte bildet, ist
+         * nicht gefunden (FUN_8c10c266, der einzige Leser der Posenliste,
+         * haengt am Heldencontroller 0x8c1067fe und laeuft nur in Modus 5)
+         * -- siehe todo.md (734). */
+        float kk = fabsf(g.speed) / BK_YAW_SPEED; if (kk > 1.0f) kk = 1.0f;
+        float lean = s * kk;
+        const char *base = (throttle > 0.1f) ? "Forward" : "Straight";
+        const char *turn = (s >  0.3f) ? "TurnRight" : (s < -0.3f ? "TurnLeft" : "");
+        const char *lnm  = (lean >  0.5f) ? "LeanRight" : (lean < -0.5f ? "LeanLeft" : "");
+        snprintf(buf, sizeof buf, "%s%s%s", base, turn, lnm);
+        name = buf;
+        if (clip_index(rider, name) < 0) {          /* Neigung weglassen */
+            snprintf(buf, sizeof buf, "%s%s", base, turn);
+            if (clip_index(rider, buf) < 0) snprintf(buf, sizeof buf, "%s", base);
+            name = buf;
+        }
+    }
     int idx = clip_index(rider, name);
     if (idx < 0 || idx == rider->anim_clip) return;
+    {   static int tr = -1;
+        if (tr < 0) tr = getenv("HH_BIKE_TEST") ? 1 : 0;
+        if (tr) fprintf(stderr, "[bike] Fahrerpose '%s' (Lenkwert %.2f, Tempo %.0f)\n",
+                        name, s, g.speed);
+    }
     obj_blend_to_clip(rider, idx);
 }
 

@@ -54702,3 +54702,50 @@ gehört dem Nutzer und wird nie mitcommittet — der ausgelieferte Baum hat den 
 nicht (`git show HEAD:src/asb_api.c | grep "case 0x29"` findet nichts). `hero_stealth.c`
 deklariert das Symbol deshalb **schwach**: fehlt es, bleibt der Zeiger null und das Modul nimmt den
 direkten Pfad. So baut und läuft beides. Regression 11/12/27/47 sauber.
+
+## (734) Die Neigungsachse des Fahrers — gebaut; wo der DC sie gewichtet, bleibt ungefunden
+
+**Zuerst das Negativergebnis, mit den Stellen, an denen ich gesucht habe.** (727) hat die
+3×3-Posen dem Motorrad zugeordnet und die Frage nach ihrer Gewichtung dorthin verschoben. Sie ist
+dort **nicht auffindbar**, und zwar aus vier zusammenpassenden Gründen:
+
+1. `FUN_8c10c266` ist die einzige Funktion, die die Posenliste mit einem Index **liest**. Ihr
+   einziger Aufrufer steht bei **0x8c1067fe** — mitten im Heldencontroller, zusammen mit
+   `FUN_8c10fc30` und `FUN_8c1112a0` als drei Schichten auf denselben Puffer. Also Modus 5.
+2. `FUN_8c102100` **schreibt** die Plätze 2/4/6/8, aber nach dem Waffentyp (732) — auch Held.
+3. Von den 86 Funktionen, die Ghidra im Fahrzeugbereich 0x8c030000–0x8c046000 exportiert hat,
+   fasst **keine** die Posenliste an; der Korpus-Grep nach der Kette `typ+4 → +0x40` liefert 23
+   Dateien, keine davon dort.
+4. Eine breitere Suche im Abbild nach dem Muster „`*(x+0x40)` dann `+8`" findet 24 Stellen, keine
+   im Fahrzeugbereich — und lockert man das Muster, wird es mit 511 Treffern nutzlos (`+0x40` ist
+   ein Allerweltsversatz).
+
+Dass die Posen **benutzt** werden, steht außer Frage: **252** Dateien `Straight*.AIA` /
+`Forward*.AIA` liegen über die Archive verteilt, jeweils unter `OBJECT/JACK/` — auch in `RACE`,
+`BEACHAREA` und `FACTORYAREA`. Der Verbraucher sitzt also in einer Funktion, die Ghidras
+Auto-Analyse nicht als Einsprungpunkt erkannt hat (rund 328 fehlen bekanntlich). Das zu klären
+hieße, den Fahrzeugbereich wie seinerzeit die `CALL_API`-Tabelle zwangsweise zu dekompilieren —
+ein voller Ghidra-Lauf, den ich ungefragt nicht starte. Hier notiert, damit die Frage nicht ein
+drittes Mal von vorn beginnt.
+
+**Gebaut, was ohne diese Antwort geht.** `rider_pose()` nahm bisher **sechs** der zwanzig
+geladenen Posen: die Neigungsachse blieb ungenutzt. Jetzt setzt der Port den Namen aus drei
+Teilen zusammen — Haltung (`Straight`/`Forward` nach dem Gas), Drehung nach dem Lenkeinschlag,
+Neigung nach `Lenkwert × Geschwindigkeitsfaktor`, also derselben Größe, aus der schon die
+sichtbare Schräglage `bike->rot[2]` kommt — mit Rückfall auf den kürzeren Namen, wenn ein Clip
+fehlt. **Die Neigungsachse ist eine Portentscheidung** und steht so im Code: belegt ist nur, dass
+die Drehung der Lenkeinschlag ist (das sagt der Name).
+
+**Gemessen** in LICENCE_A01 mit `HH_BIKE_TEST=2`:
+
+```
+Fahrerpose 'ForwardTurnRight'          (Lenkwert 0.35, Tempo   80)
+Fahrerpose 'ForwardTurnRightLeanRight' (Lenkwert 0.97, Tempo  640)
+Fahrerpose 'ForwardTurnRight'          (Lenkwert 0.49, Tempo 1627)
+Fahrerpose 'Forward'                   (Lenkwert 0.28, Tempo 1733)
+```
+
+Die Neigung kommt genau dann, wenn Lenkeinschlag und Tempo zusammen groß genug sind, und geht
+wieder. Regression 11/12/27/47 sauber.
+
+![Jack in der Kurve, Gang 2, 39 km/h](docs/bike_lean_734.png)

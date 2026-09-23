@@ -1,0 +1,117 @@
+/* hero_stealth.c -- siehe hero_stealth.h. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "hero_stealth.h"
+#include "object.h"
+#include "asb_level.h"
+
+static int g_last = -1;
+
+/* asb_enemy_hit() will einen OBJEKTPLATZ, und GameObject traegt seine
+ * eigene Nummer nicht -- also einmal durch die Verwaltung suchen. */
+static int slot_of(const GameObject *o)
+{
+    const ObjectManager *m = objman_get_global();
+    if (!m || !o) return -1;
+    for (int i = 0; i < MAX_OBJECTS; i++) if (m->slots[i] == o) return i;
+    return -1;
+}
+
+void hero_stealth_reset(void) { g_last = -1; }
+
+static float wrap_pi(float a)
+{
+    while (a >  3.14159265f) a -= 6.28318531f;
+    while (a < -3.14159265f) a += 6.28318531f;
+    return a;
+}
+
+int hero_stealth_target(const GameObject *hero)
+{
+    if (!hero) return -1;
+    float fx, fz;
+    obj_forward_from_yaw(hero->rot[1], &fx, &fz);
+
+    int best = -1; float best_d = HERO_STEALTH_REACH;
+    int n = asb_enemy_spawn_count();
+    for (int i = 0; i < n; i++) {
+        if (asb_enemy_is_dead(i)) continue;
+        GameObject *e = asb_enemy_spawn_object(i);
+        if (!e || !(e->flags & OBJ_FLAG_ACTIVE) || e->render_mode == 2) continue;
+        float dx = e->pos[0] - hero->pos[0], dz = e->pos[2] - hero->pos[2];
+        float d = sqrtf(dx * dx + dz * dz);
+        if (d < 1.0f || d > HERO_STEALTH_REACH) continue;
+        /* Die DC-Strecke laeuft nach VORN, also muss der Gegner vor ihm
+         * stehen -- der Port prueft das als Vorzeichen statt als Treffer. */
+        if (dx * fx + dz * fz <= 0.0f) continue;
+        /* 0x8c10f0cc: beide blicken in dieselbe Richtung, Jack steht hinten. */
+        if (fabsf(wrap_pi(e->rot[1] - hero->rot[1])) >= HERO_STEALTH_CONE) continue;
+        if (d < best_d) { best = i; best_d = d; }
+    }
+    return best;
+}
+
+int hero_stealth_tick(const GameObject *hero, int pressed)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_STEALTH"); on = (e && e[0] == '0') ? 0 : 1; }
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_HERO_STEALTH_TRACE") ? 1 : 0;
+    if (!on || !hero) return -1;
+
+    /* HH_HERO_STEALTH_TEST=<Bild>: einmal alle Gegner mit Entfernung und
+     * Gierdifferenz ausdrucken und in diesem Bild die Taste druecken --
+     * kopflos gibt es sonst weder Eingabe noch Messwerte. */
+    static int calls = 0, tested = 0;
+    const char *te = getenv("HH_HERO_STEALTH_TEST");
+    calls++;
+    if (te && !tested && calls >= atoi(te)) {
+        tested = 1; pressed = 1;
+        float fx0, fz0; obj_forward_from_yaw(hero->rot[1], &fx0, &fz0);
+        fprintf(stderr, "[stealth] Held (%.0f, %.0f, %.0f) Gier %.2f, Reichweite %.0f, Kegel %.0f Grad:\n",
+                hero->pos[0], hero->pos[1], hero->pos[2], hero->rot[1],
+                HERO_STEALTH_REACH, HERO_STEALTH_CONE * 57.2957795f);
+        int n0 = asb_enemy_spawn_count();
+        for (int i = 0; i < n0; i++) {
+            GameObject *o = asb_enemy_spawn_object(i);
+            if (!o) continue;
+            float dx = o->pos[0] - hero->pos[0], dz = o->pos[2] - hero->pos[2];
+            float d = sqrtf(dx * dx + dz * dz);
+            fprintf(stderr, "  Gegner %2d %s (%.0f, %.0f, %.0f) Gier %.2f: %.0f Einheiten, "
+                            "vorn %s, Gierdiff %.1f Grad\n",
+                    i, asb_enemy_is_dead(i) ? "tot " : "lebt", o->pos[0], o->pos[1], o->pos[2],
+                    o->rot[1], d, (dx * fx0 + dz * fz0 > 0.0f) ? "ja" : "nein",
+                    wrap_pi(o->rot[1] - hero->rot[1]) * 57.2957795f);
+        }
+    }
+
+    int t = hero_stealth_target(hero);
+    if (tr && t != g_last) {
+        if (t >= 0) {
+            GameObject *e = asb_enemy_spawn_object(t);
+            float dx = e->pos[0] - hero->pos[0], dz = e->pos[2] - hero->pos[2];
+            fprintf(stderr, "[stealth] Gegner %d in Reichweite: %.0f Einheiten, "
+                            "Gierdifferenz %.1f Grad (Grenze %.1f)\n",
+                    t, sqrtf(dx * dx + dz * dz),
+                    wrap_pi(e->rot[1] - hero->rot[1]) * 57.2957795f,
+                    HERO_STEALTH_CONE * 57.2957795f);
+        } else {
+            fprintf(stderr, "[stealth] kein Ziel mehr\n");
+        }
+    }
+    g_last = t;
+    if (t < 0 || !pressed) return -1;
+
+    GameObject *e = asb_enemy_spawn_object(t);
+    if (!e) return -1;
+    float from[3] = { hero->pos[0], hero->pos[1], hero->pos[2] };
+    /* FUN_8c01beac: Play Other Anim (Clip 9/10) + enemy+0x114 |= 8 (Died).
+     * Im Port macht das der bestehende Trefferpfad aus (642). */
+    int slot = slot_of(e);
+    if (slot < 0) return -1;
+    int killed = asb_enemy_hit(slot, HERO_STEALTH_DAMAGE, 1, from);
+    fprintf(stderr, "[stealth] lautloser Angriff auf Gegner %d%s\n",
+            t, killed ? "" : " (nicht angekommen)");
+    return killed ? t : -1;
+}

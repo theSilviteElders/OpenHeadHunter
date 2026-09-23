@@ -360,10 +360,20 @@ void ppf_free(PpfProfile *p)
  * points from it. So the rows are real, and this is the structured way to read
  * them.
  *
- * NOT everything fits: e.g. a `Stealth_Attacked` block pushes `8 41`, and 41 is
- * "Sit Down" rather than the table's own "Stealth Attacked" (47). Either those
- * rows mean something else, or the vocabulary is not a flat index everywhere.
- * Flagged rather than explained.
+ * (728) ERKLAERT, nicht mehr nur gemeldet: diese Liste ist die ANZEIGE-
+ * Reihenfolge des Spiels und indiziert den Verteiler NICHT. Die Zahl in
+ * einer `8`-Zeile geht in `FUN_8c05c234`s `switch`, und dessen Fall 0x29 =
+ * 41 ist `FUN_8c0e1ec0`, das woertlich `"Stealth Attacked"` in die
+ * Warteschlange kopiert -- das Raetsel „41 waere Sit Down" war also ein
+ * Tabellenverwechsler. Die richtige Zuordnung steht in enemy_directive.c
+ * (`k_subgoals` / `enemy_subgoal_name()`), aus den Zeichenketten des
+ * ROM-Abbilds gelesen. Gegenprobe ueber alle 100 `.PPF`: 23 und 18 kommen
+ * je 1218-mal vor, 13 1140-mal, 4 696-mal -- „Set Head Mode", „Reaction",
+ * „Halt", „Quick Turn Towards" nach dem Verteiler, aber „Dodge",
+ * „Update Caution", „Turn Towards" und „Fire" nach dieser Liste hier.
+ * `ppf_subgoal_name()` gibt weiter DIESE Liste zurueck (sie ist die des
+ * Werkzeugs, das die .PPF schrieb); wer eine Zeile deuten will, nimmt
+ * `enemy_subgoal_name()`.
  */
 static const char *const k_ppf_subgoal_names[PPF_SUBGOAL_COUNT] = {
     "Go To", "Get To", "Get Within Firing Range", "Get Within Range",

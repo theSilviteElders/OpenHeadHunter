@@ -75,26 +75,39 @@ int enemy_goal_category(int goal)
 }
 
 /* FUN_8c05c234's `switch (row->values[0])`, each case's push function
- * and the name string that function writes at entry+1.  Cases without a
- * name string in the decompile (5, 0xd, 0x20, 0x2d, 0x35..0x37) are
- * named from the display table's order between their neighbours and
- * marked with a '?'.  0x10, 0x30, 0x34, 0x38, 0x39, 0x3f, 0x41 have no
- * case (0x30 shares 0x31's). */
+ * and the name string that function writes at entry+1.
+ *
+ * (728) Die Fragezeichen sind weg: die Zeichenketten stehen im ROM-Abbild
+ * und wurden dort gelesen, nicht aus der Anzeigeliste erraten --
+ * 0x05 = "Fire" (0x8c13f61c), 0x0d = "Halt" (0x8c13f640),
+ * 0x20 = **"Wait"** (0x8c13f7b4, die Anzeigeliste haette hier "Crouch"
+ * nahegelegt -- falsch), 0x2d = "DIE" (0x8c13f88c), 0x40 = "SetTurnSpeed".
+ * 0x35, 0x36 und 0x37 schreiben ueberhaupt KEINEN Namen (FUN_8c0e247c /
+ * FUN_8c0e2408 / FUN_8c0e24f0 legen nur den Typ ab), und 0x30 ist ein
+ * leerer Fall -- ein `break;` ohne Rumpf, kein geteilter Zweig mit 0x31.
+ * 0x2f ist "Do Nothing" mit einer ERWUERFELTEN Zahl (FUN_8c0b6cc4).
+ * 0x10, 0x34, 0x38, 0x39, 0x3f, 0x41 haben keinen Fall.
+ *
+ * Gegenprobe am Korpus (100 .PPF): die haeufigsten Nummern sind 23 und 18
+ * mit je 1218, 13 mit 1140, 4 mit 696 -- "Set Head Mode", "Reaction",
+ * "Halt", "Quick Turn Towards". Die Anzeigeliste in ppf_loader.c ordnet
+ * denselben Nummern "Dodge", "Update Caution", "Turn Towards" und
+ * "Fire" zu; sie indiziert diesen Verteiler NICHT. */
 static const char *k_subgoals[0x47] = {
     /* 0x00 */ "Go To", "Get To", "Turn Towards", "Quick Turn Towards",
-    /* 0x04 */ "Quick Turn Towards (hero)", "Fire?", "Reload", "UnReady/Ready Weapon",
-    /* 0x08 */ "Remove Aim/Aim", "Get Within Firing Range", NULL, "Get Up",
-    /* 0x0c */ "Fall Down", "Halt?", "Align with dir", "Change path",
+    /* 0x04 */ "Quick Turn Towards (hero)", "Fire", "Reload", "UnReady Weapon",
+    /* 0x08 */ "Remove Aim", "Get Within Firing Range", NULL, "Get Up",
+    /* 0x0c */ "Fall Down", "Halt", "Align with dir", "Change path",
     /* 0x10 */ NULL, "Do Nothing", "Reaction", "Alert others",
     /* 0x14 */ "Gun Attack", "Update Caution", "Speech", "Set Head Mode",
     /* 0x18 */ "Wait Other Anim", "Wait Other UB Anim", "Dodge", "Goal Completed",
-    /* 0x1c */ "Activate Stimuli", "Deactivate/Activate", "Play Other Anim", "Set Focus",
-    /* 0x20 */ "Crouch?", "Rise from Crouch", "Crouch if clear", "Synchronize",
-    /* 0x24 */ "Stand up/Sit Down", "Sleep", "Feel Door", "Remove Previous",
+    /* 0x1c */ "Activate Stimuli", "Deactivate", "Play Other Anim", "Set Focus",
+    /* 0x20 */ "Wait", "Rise from Crouch", "Crouch if clear", "Synchronize",
+    /* 0x24 */ "Stand up", "Sleep", "Feel Door", "Remove Previous",
     /* 0x28 */ "Stumble", "Stealth Attacked", "Set Guard Pos here", "Get To Last Seen Hero Position",
-    /* 0x2c */ "DISSAPEAR", "DIE?", "FIRE FOREVER", "Do Nothing (2)",
-    /* 0x30 */ "THROW GRENADE", "THROW GRENADE", "RESET GOAL AGE", "EMPTY SUBGOAL QUES",
-    /* 0x34 */ NULL, "Adam2 Destroy Object?", "SetTurnSpeed?", "Adam2_FireWeapon?",
+    /* 0x2c */ "DISSAPEAR", "DIE", "FIRE FOREVER", "Do Nothing (random)",
+    /* 0x30 */ "(leerer Fall 0x30)", "THROW GRENADE", "RESET GOAL AGE", "EMPTY SUBGOAL QUES",
+    /* 0x34 */ NULL, "(unbenannt 0x35)", "(unbenannt 0x36)", "(unbenannt 0x37)",
     /* 0x38 */ NULL, NULL, "Script Message", "All Search",
     /* 0x3c */ "Start Other Anim", "Adam2 Fire Grenade", "Adam2 Fire Laser", NULL,
     /* 0x40 */ "SetTurnSpeed", NULL, "Adam3_HitHeroOneHand", "Adam3_HitHeroTwoHands",

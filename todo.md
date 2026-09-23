@@ -54423,3 +54423,58 @@ Spawnzeile), und die erste Sonde lief außerdem, bevor der Baum geladen war. Ohn
 
 **Offen bleibt** die Innerei von `FUN_8c1114dc` (welche der beiden Seitensonden welches Vorzeichen
 liefert) und `FUN_8c10ee2c` (1241 Zeilen) als letzter ungelesener Block des Heldencodes.
+
+## (728) Der lautlose Angriff: `FUN_8c10ee2c`s erste Hälfte — gebaut, und die Subgoal-Namen belegt
+
+Der letzte ungelesene Brocken des Heldencodes zerfällt in zwei Teile. Die **zweite** Hälfte ist
+längst bekannt: der Posensequenzer ab 0x8c10f900, den (721) beschrieben und (722) über die Tabelle
+`0x8c1523cc` als Trefferfolge identifiziert hat — beides ist der Rumpf *derselben* Funktion. Neu
+ist die **erste**, und sie ist Jacks **lautloser Angriff von hinten**:
+
+* `0x8c10eef2` — `fsca` auf `ctx+0x88` (Körpergier; der Faktor 10430,378 ist 65536/2π) liefert
+  Sinus und Kosinus, `FUN_8c0a7ce0` dreht damit den lokalen Vektor **(0, 0, −90)** (`0x8c10efac`)
+  in die Welt, `FUN_8c0a78f0` legt ihn an `obj+8` an: eine Strecke von **90 Einheiten nach vorn**.
+* `0x8c10ef5c` — Kategorienschranke **0x1000**, dann `FUN_8c046e96(DAT_8c148ce0, …, 2, treffer)`,
+  also der **`_dec`-Baum**.
+* `0x8c10ef90` — das getroffene Objekt geht durch `FUN_8c05b92a` (lineare Suche im Gegnerfeld
+  `DAT_8c14b0bc`, Schrittweite `0x4d3c`, Feld +0x1c = Objektnummer) nach **ctx+0x29c**.
+* Bedingungen: `aiobj+0x28 == 0`, `ctx+0x1fc == 0` (nicht geduckt, siehe (727)), `ctx+0x108 == 0`,
+  und **|wrap(aiobj+0x74 − ctx+0x88)| < π/3** (`0x8c10f0cc` = 1,0471976) — beide blicken in
+  dieselbe Richtung, Jack steht also **hinter** ihm.
+* `0x8c10f1c0` — bei gedrückter **Padtaste 2 = A**: `FUN_8c05cb50(gegner)` setzt im Postfach
+  `enemy+0x114` das Bit **0x1000**, Jack geht in Zustand `ctx+0x194 = 75`, Unterzustand 5.
+
+**Was Bit 0x1000 heißt, sagt der Korpus.** 87 `.PPF`-Blöcke tragen genau die Maske 4096, alle mit
+Priorität 22 und Filter „alle Ziele", alle mit derselben einzigen Zeile `8 41, 0` — und alle
+heißen **`Stealth_Attacked`**. Subgoal 41 ist `FUN_8c0e1ec0`, das wörtlich `"Stealth Attacked"` in
+die Warteschlange kopiert; ausgeführt wird es von `FUN_8c059f84` Fall 0x29 über **`FUN_8c01beac`**,
+und das tut zwei Dinge: „Play Other Anim" mit **Clip 9 oder 10** (vorn/hinten, über ein Vorzeichen
+entschieden) und `enemy+0x114 |= 8` — **Died**. Der lautlose Angriff ist ein **Ein-Schlag-Tod**.
+
+**Gebaut: `src/hero_stealth.c`** — die Geometrie (90 Einheiten, π/3) und der Tod über den
+bestehenden Trefferpfad `asb_enemy_hit()` aus (642), der genau das tut, was `FUN_8c01beac` tut:
+Fallanimation abspielen und den Kill zählen. Zwei benannte Abweichungen: statt der `_dec`-Strecke
+mit Kategorie 0x1000 misst der Port die Entfernung (seine Gegner haben keine
+`_dec`-Stellvertretergeometrie), und Jacks eigener Zustand 75 fehlt — dafür hat der Port keine
+Zustandsmaschine des Helden. Taste **Q** (A hängt im Port an der `.ASW`-Ladehilfe).
+
+**Gemessen** in S22_GS, Jack 50 Einheiten hinter Gegner 3 bei gleicher Gier: Ziel erkannt
+(*50 Einheiten, Gierdifferenz −0,1°, Grenze 60,0°*), Taste → `enemy 3 hit for 9999 -> -9959 hp`,
+`enemy 3 died (goal Die): event 0x10, kill 1, clip NORMAL_FALL1.AOA`. **Gegenprobe**: derselbe
+Gegner aus 50 Einheiten von **vorn** (Gierdifferenz −179,9°) — kein Ziel, kein Treffer.
+Regression 11/12/27/47 sauber.
+
+**Nebenbei: die Subgoal-Namen sind jetzt belegt statt geraten.** `enemy_directive.c` hatte sechs
+Einträge mit `?` markiert, „aus der Reihenfolge der Anzeigeliste zwischen den Nachbarn benannt".
+Die Zeichenketten stehen im Abbild und sind dort gelesen: `0x05` = „Fire", `0x0d` = „Halt",
+`0x2d` = „DIE", `0x40` = „SetTurnSpeed" — und **`0x20` = „Wait"**, wo die Anzeigeliste „Crouch"
+nahegelegt hatte. `0x35`/`0x36`/`0x37` schreiben **überhaupt keinen Namen**, die drei geratenen
+Adam2-Etiketten waren erfunden; `0x30` ist ein leerer Fall, kein geteilter Zweig mit `0x31`; `0x2f`
+ist „Do Nothing" mit einer **erwürfelten** Zahl (`FUN_8c0b6cc4`).
+
+Damit ist auch der Hinweis erledigt, den `ppf_loader.c` seit Monaten als „Flagged rather than
+explained" führte: dessen `k_ppf_subgoal_names` ist die **Anzeigeliste des Werkzeugs**, nicht der
+Indexraum des Verteilers. Gegenprobe über alle 100 `.PPF`: die häufigsten Nummern sind 23 und 18
+mit je **1218**, 13 mit **1140**, 4 mit **696** — nach dem Verteiler „Set Head Mode", „Reaction",
+„Halt", „Quick Turn Towards"; nach der Anzeigeliste wären es „Dodge", „Update Caution",
+„Turn Towards" und „Fire". Für eine Wache sind die ersten vier genau die richtigen.

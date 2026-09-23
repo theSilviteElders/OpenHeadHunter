@@ -54531,3 +54531,39 @@ stimmen überein, ohne dass dafür etwas anzupassen war.
 ![Jack über dem lautlos erledigten Biker](docs/stealth_kill_728.png)
 
 Bild: S22_GS, Bild 410 — Jack steht in `STEALTH_ATTACK` über Gegner 3, der in `NORMAL_FALL1` liegt.
+
+## (730) `FUN_8c1114dc` ganz gelesen — die Wandseite heißt etwas anderes, als (727) annahm
+
+(727) ließ offen, „welche der beiden Seitensonden welches Vorzeichen liefert", und baute die Seite
+im Port als *die Richtung, in die Jack an der Wand entlanggleitet*. Das war geraten, und es war
+falsch. Die Funktion ist jetzt bis zum `rts` gelesen:
+
+```
+P0 = ctx+0x50, P1 = ctx+0x5c (Anker, Füße+80)
+A  = -(ctx+0x32c) * 70        ; in die Wand
+B  = rot90(A)   * 35 bzw. 45  ; (n.z, ., -n.x), an der Wand entlang
+
+0x8c111604  FUN_8c0470da(P1 -> P1+A)         muss treffen, |n.y| < 0,01
+0x8c111646  die getroffene Normale -> ctx+0x32c
+0x8c111656  Q0 = P0 - B; FUN_8c046e96(P0 -> Q0) muss FREI sein (Rückgabe 0)
+0x8c11170c  FUN_8c0470da(P1-B -> P1+A-B)     trifft er NICHT -> *seite = -1
+0x8c111754  spiegelbildlich mit +B                            -> *seite = +1
+sonst       bleibt die Seite 0 (beim Eintritt genullt, 0x8c11150a)
+```
+
+Die Sonde fragt also **nicht**, auf welcher Seite die Wand steht — beim Anlaufen steht sie immer
+vorn —, sondern **in welche Richtung die Wand endet**: der Schritt zur Seite muss frei sein, und
+von dort aus darf derselbe Vorwärtsstrahl die Wand nicht mehr finden. Das ist die **Kante, um die
+Jack spähen kann**, und genau das verlangt `StandWallLeft`/`StandWallRight` in `FUN_8c10c266`.
+
+`hero_wall.c` rechnet die Seite jetzt so: zwei Strahlen je Seite, `-B` zuerst wie im ROM.
+**Gemessen** in S48_HQ_2 entlang der Wand bei z ≈ −141, Jack auf Hüfthöhe mit Blick darauf:
+
+```
+x = -11800 .. -11450   Seite 0    (die Wand läuft nach beiden Seiten weiter)
+x = -11400             Seite -1   (Treffer bei 42, n = (0,01, ., -1))
+x = -11350             kein Treffer -- die Wand ist zu Ende
+```
+
+Der Umschlag liegt genau dort, wo die Wand aufhört, und `-1` zeigt nach `+X` — also zu der Kante
+hin, die eine Sonde später gar nichts mehr findet. Selbstkonsistent. Regression 11/12/27/47 sauber.

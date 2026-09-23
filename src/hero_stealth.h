@@ -56,6 +56,7 @@
 #define HERO_STEALTH_REACH   90.0f       /* 0x8c10efac */
 #define HERO_STEALTH_CONE    1.0471976f  /* 0x8c10f0cc = pi/3 */
 #define HERO_STEALTH_DAMAGE  9999.0f     /* FUN_8c01beac setzt Died, kein Schaden */
+#define HERO_STEALTH_CLIP    "STEALTH_ATTACK"  /* Jacks Zustand 75; die Datei liegt in HERO/OBJECT/JACK */
 
 struct GameObject;
 
@@ -66,6 +67,9 @@ int  hero_stealth_target(const struct GameObject *hero);
 /* Ein Bild. `pressed` = die Taste in diesem Bild neu gedrueckt.
  * Gibt den getroffenen Gegner zurueck oder -1. */
 int  hero_stealth_tick(const struct GameObject *hero, int pressed);
+
+/* Die Angriffsanimation laufen lassen und danach zurueckblenden. */
+void hero_stealth_anim_tick(struct GameObject *hero, float dt);
 
 void hero_stealth_reset(void);
 

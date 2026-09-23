@@ -54509,3 +54509,25 @@ also kein kaputter Erzeuger, sondern eine absichtlich geteilte Ressource — die
 Nebenbei haben `+0x0c` und `+0x10` ihre in (724)/(725) erarbeiteten Namen bekommen
 (`dev_scale`, `shot_spoil`); im Strukturkommentar standen sie noch als „unnamed".
 Kein Verhalten geändert, Regression nicht nötig — aber gelaufen und sauber.
+
+## (728) Nachtrag: Jacks Angriffsanimation liegt als Datei da
+
+Der Eintrag oben ließ Jacks Zustand 75 offen — „dafür hat der Port keine Zustandsmaschine des
+Helden". Das war zu vorsichtig gedacht: für *diese* eine Aktion braucht es keine, denn die
+Animation ist eine benannte Datei, und sie heißt genau so, wie man es nach dem Postfachbit
+erwartet — **`assets/HERO/OBJECT/JACK/STEALTH_ATTACK.AOA`**. Nachgeschaut, statt weiter
+anzunehmen, der Port könne es nicht.
+
+`hero_stealth.c` spielt sie jetzt auf demselben Weg, den `player_fire.c` für `GUN_FIRE_MID` geht:
+Clip über den Namen suchen, `obj_blend_to_clip`, nach seiner Laufzeit zurück auf den vorherigen.
+Gemessen: **Clip 112, 3,00 s** — die Dauer ist 90 Bilder bei den 30 Hz, die `aoa_loader.c` setzt,
+weil die Bildrate im `.AOA`-Format nicht kodiert ist (bekannte Lücke, nicht neu).
+
+Ein zweiter Beleg fiel dabei ab: der Trefferpfad des Ports meldet
+`reaction: shot from back -> NORMAL_GUN_SHOT_BACK.AOA` — er wählt vorn/hinten schon selbst, genau
+die Unterscheidung, die `FUN_8c01beac` mit seinen Clips **9 oder 10** trifft. Die beiden Systeme
+stimmen überein, ohne dass dafür etwas anzupassen war.
+
+![Jack über dem lautlos erledigten Biker](docs/stealth_kill_728.png)
+
+Bild: S22_GS, Bild 410 — Jack steht in `STEALTH_ATTACK` über Gegner 3, der in `NORMAL_FALL1` liegt.

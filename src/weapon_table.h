@@ -51,11 +51,22 @@ typedef struct {
     unsigned flags;             /* +0x00 */
     int      projectile;        /* +0x04 */
     float    damage;            /* +0x08 */
-    float    f0c, f10;          /* +0x0c, +0x10 -- read by FUN_8c1000c8, unnamed */
-    float    ammo_max;          /* +0x14 */
+    float    dev_scale;         /* +0x0c -- (724) Streuungsfaktor */
+    float    shot_spoil;        /* +0x10 -- (725) Ruheabzug je Schuss */
+    float    ammo_max;          /* +0x14 -- 210/500/400/100/20, je Waffe */
     float    range;             /* +0x18 */
     float    blast_inner, blast_outer;  /* +0x1c, +0x20 */
-    float    f24;               /* +0x24 */
+    /* +0x24 -- (729) TOTE DATEN. 5000/500/5000/5000/2500, genau die
+     * Laermradien des DC; nur liest sie niemand. Genau vier Stellen
+     * materialisieren 0x8c15225c: FUN_8c1000c8 (0x8c1000fc), 0x8c102f3c
+     * und 0x8c1030de (beide nur +0x40, die Klangnummer, an FUN_8c08f608)
+     * und FUN_8c10e0c0 (0x8c10e37e, nur +0x14). Der Laermradius kommt in
+     * FUN_8c1000c8 fest aus dem WAFFENTYP ctx+0x1ac (500 bei Typ 10,
+     * sonst 2500, Typ 3/7/8/9 gar nicht) -- siehe (228)/(234).
+     * +0x28 traegt in allen fuenf Zeilen denselben Zeiger auf die
+     * Zeichenkette "LightMap" (0x8c140cbc): die projizierte Leuchte des
+     * Schusses, vgl. (533)s glow_pool. */
+    float    noise_radius_dead; /* +0x24 */
     int      period_frames;     /* +0x3c */
     int      sound;             /* +0x40 */
 } WeaponDesc;

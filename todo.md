@@ -54567,3 +54567,53 @@ x = -11350             kein Treffer -- die Wand ist zu Ende
 
 Der Umschlag liegt genau dort, wo die Wand aufhört, und `-1` zeigt nach `+X` — also zu der Kante
 hin, die eine Sonde später gar nichts mehr findet. Selbstkonsistent. Regression 11/12/27/47 sauber.
+
+## (731) Der Aufprall des Motorrads hängt am WINKEL — aus `FUN_8c041a5c` gelesen und gebaut
+
+`bike.h` nannte `FUN_8c040820` „the physics step". Das stimmt nicht: die Funktion sammelt nur die
+**Nachbarn** ein (alle Objekte vom Typ 3 in Kugelreichweite, ohne sich selbst, das Motorrad und
+den Helden, nach `_DAT_8c2079dc`), und `FUN_8c0406c8` ist der **unterteilte Bewegungsschritt**, der
+sie abklappert. Die eigentliche Fahrzeugaktualisierung ist **`FUN_8c041a5c`** (1349 Zeilen,
+0x8c041a5c–0x8c042294), aufgerufen aus `FUN_8c041860`; sie hält den ganzen Aufprall.
+
+**Wie der DC einen Wandtreffer bemisst** — nicht am Tempo allein, sondern am Winkel:
+
+```
+0x8c041c08  a = acosf(|cos t|) / (pi/2)        FUN_8c124210 = acosf, Teiler 1,5708
+            0 = frontal, 1 = streifend
+0x8c041c2c  a < 0,7  (~63 Grad)  -> harter Zweig; sonst 0x8c041e28, streifend
+0x8c041e8e  streifend: Faktor = 0,95 + 0,5 * (a - 0,9)   (Literale 0x8c041f2c/f30/f34)
+0x8c041c46  hart:  sev = clamp01(0,7 * (dv - 10) / 190)  (0x8c041c90/c94/c8c),
+            ueber 0,1 ein Klang; Faktor 0,5 bzw. 0,85, und ab dv > 40
+            (0x8c041dfc) die Sturzbehandlung: Ruettler FUN_8c1154c0(9,5*x, 2),
+            0x8c2e1600 += 30*x, Faktor 0,8
+0x8c042236  alle Wege enden gleich: speed *= faktor, und derselbe Faktor
+            skaliert 0x8c2e15f0 und 0x8c2e15f8
+```
+
+Ein **Schrammen kostet also fast nichts** (Faktor 1,0 bei genau parallel, 0,85 an der Schwelle),
+ein frontaler Einschlag die Hälfte. Der Port schnitt bisher **pauschal auf 15 %** — jeder Kontakt
+beendete den Lauf.
+
+**Gebaut**: `bike_impact_damping(winkel)` mit der streifenden Formel wörtlich und 0,5 für den
+harten Zweig; die Normale kommt aus einem 150-Einheiten-Strahl entlang der Fahrt.
+`HH_BIKE_TEST=6` druckt die Kurve:
+
+```
+Winkel 0.00 ( 0 Grad) -> 0.500      Winkel 0.70 (63 Grad) -> 0.850
+Winkel 0.38 (34 Grad) -> 0.500      Winkel 0.85 (77 Grad) -> 0.925
+Winkel 0.50 (45 Grad) -> 0.500      Winkel 0.90 (81 Grad) -> 0.950
+Winkel 0.69 (62 Grad) -> 0.500      Winkel 1.00 (90 Grad) -> 1.000
+```
+
+**Gemessen** in LICENCE_A01: `HH_BIKE_TEST=1` trifft frontal (Winkel 0,00–0,10, Tempo 2453 → 1227),
+`=2` nach der Vierteldrehung schräg (Winkel **0,38**, 34°, 4200 → 2100). Beide unter der Schwelle —
+die streifende Kurve ist in diesen beiden Fahrten also **nicht** vorgekommen und nur über den
+Selbsttest belegt; das steht hier, statt es zu verschweigen.
+
+**Eine Falle unterwegs**: der erste Anlauf setzte den Winkel auf 1,0, wenn der Strahl keine Normale
+fand — und prompt meldeten zwei Treffer „90 Grad, Dämpfung 1,00, Tempo unverändert". Das waren
+keine Messungen, sondern der Vorgabewert. Wer den Winkel nicht messen kann, darf ihn nicht
+schönrechnen: der Rückfall ist jetzt der harte Zweig, denn der Abgleich oben hat ja bereits
+festgestellt, dass die Fahrt blockiert wurde. Danach meldeten dieselben zwei Treffer 0,00.
+Regression 11/12/27/47 sauber.

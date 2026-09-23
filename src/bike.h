@@ -6,9 +6,15 @@
  * 0x8c2e1680), filled by API[215] (FUN_8c024d00 -> FUN_8c0f9654: ten
  * named sub-object bones, eight surface particle emitters, the tuning
  * block) and stepped every frame from the main loop (0x8c04d860:
- * FUN_8c0406c8 = the sub-stepped mover with collision, FUN_8c040820 = the
- * physics step) -- some 8000 lines between 0x8c038000 and 0x8c045000
- * that this port has NOT read.  The rider is the possessed JackOnBike
+ * FUN_8c0406c8 = the sub-stepped mover with collision, then FUN_8c044df4
+ * against the world tree) -- some 8000 lines between 0x8c038000 and
+ * 0x8c045000 that this port has mostly NOT read.
+ * (731) KORREKTUR: `FUN_8c040820` ist NICHT der Physikschritt, sondern der
+ * Nachbarsammler (alle Objekte vom Typ 3 in Kugelreichweite, ohne sich
+ * selbst, das Motorrad und den Helden, nach `_DAT_8c2079dc`).  Die
+ * Fahrzeugaktualisierung ist **`FUN_8c041a5c`** (1349 Zeilen,
+ * 0x8c041a5c..0x8c042294, aus `FUN_8c041860`); daraus stammt der
+ * winkelabhaengige Aufprall -- siehe `bike_impact_damping()`.  The rider is the possessed JackOnBike
  * object, its poses the 19 clips API[242] preloads (Straight, Forward,
  * *TurnLeft/Right, *LeanLeft/Right, BothFeetOnGround).
  *

@@ -121,6 +121,29 @@ static void keypad_render(void)
  * VM noch in diesem Bild hinter dem CALL_API stehenbleibt (asb_vm.c setzt
  * dann pc += 8 und kehrt zurueck); ab dem naechsten Bild greift der
  * Blockierungshaken. */
+/* (742) Der Blockierungshaken der VM wird von `asb_api.c` nur DANN gesetzt,
+ * wenn eine Meldungsbox, eine Fokusfolge oder ein Film anfaengt -- und ein
+ * Modalzustand gehoert zu keiner der drei Gruppen. Faengt in einem Level
+ * also ein Modal an, bevor dort je eine Meldungsbox lief, ist der Haken noch
+ * gar nicht registriert: `asb_script_execute()` fragt ihn nicht, die Prueflung
+ * hinter `CALL_API` im laufenden Handler auch nicht, und das Skript LAEUFT
+ * MIT DEM PLATZHALTER WEITER. Gemessen an S48_HQ_2: der Aufzug antwortete mit
+ * dem Startstand, noch bevor die Wahl ueberhaupt getroffen war.
+ *
+ * Deshalb setzt dieses Modul seinen eigenen Haken und haengt den vorherigen
+ * hinten an. `asb_api.c`s Fassung fragt `interaction_mode_blocks()` selbst
+ * ab, also geht nichts verloren, wenn sie spaeter wieder obenauf kommt --
+ * und eine Rekursion gibt es nicht, weil sie diese Huelle nie aufruft.
+ * Die schwache Erklaerung haelt das Modul fuer sich allein uebersetzbar
+ * (dieselbe Bauart wie `asb_enemy_stealth_attack` in hero_stealth.c). */
+int asb_script_is_blocked_chain(struct asb_script *s) __attribute__((weak));
+
+static int imode_block_fn(asb_script_t *s)
+{
+    if (interaction_mode_blocks(s)) return 1;
+    return asb_script_is_blocked_chain ? asb_script_is_blocked_chain(s) : 0;
+}
+
 static void modal_park(asb_script_t *s, int placeholder)
 {
     g_m.waiter = s;
@@ -129,6 +152,7 @@ static void modal_park(asb_script_t *s, int placeholder)
         asb_push_int(s, placeholder);
         g_m.slot = s->stack_top - 1;
         s->sleep_remaining = 1;
+        asb_set_script_block_fn(imode_block_fn);
     }
 }
 

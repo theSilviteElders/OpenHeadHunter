@@ -55131,3 +55131,114 @@ Skripts, und wer sie benutzt, war eine Textsuche entfernt. **Wenn ein Skript ein
 die gesuchte Handlung mitführt, zuerst nachsehen, wer ihn schiebt.**
 
 Regression 11/12/27/47 sauber. `docs/env_vars.md` bei 217.
+
+## 2026-09-23 (742) Der Blockierungshaken war nie registriert — jedes Modal war wirkungslos
+
+(741) hat das Aufzugsprotokoll richtiggestellt, und der Dialog öffnete sich auch. Was er *bewirkte*,
+war trotzdem nichts: nach der Wahl von Etage 3 kam kein `request_level_change`, keine Blende, kein
+Levelwechsel. Der nächste Schritt war also, das nachzumessen statt es zu erklären.
+
+### Die Messung, die es zeigte
+
+`HH_SCRIPT_STATE=<Namensteil>` druckt einmal je Bild den Zustand genau eines Skripts:
+
+```
+[state] 'S48_HQ_2_AS.ASB' pc=0 act=1 yld=1 sleep=13 blk=0 top=0
+[imode] fertig: Art=2 Antwort=3 ...
+[state] 'S48_HQ_2_AS.ASB' pc=0 act=1 yld=1 sleep=12 blk=0 top=0
+```
+
+Zwei Werte fallen auf. `blk=0` **während** das Modal läuft — der Blockierungshaken meldet „nicht
+angehalten". Und `yld=1 pc=0`: das Skript steht längst wieder an seinem eigenen `YIELD`, statt im
+Handler auf die Antwort zu warten. Die Protokollzeilen dazwischen erklären, wohin es gelaufen ist:
+
+```
+[imode] Aufzug: "Go to which floor?" ... Start 2
+[fade] out ... API[5]
+[asb] camera slot -> 8
+[fade] in ... API[4]
+```
+
+Das ist Befehl für Befehl der `== 2`-Zweig — fade out, `API[143](8)`, fade in. **Das Skript hat mit
+dem Platzhalter weitergerechnet**, den `modal_park()` auf den Stapel legt, und der Platzhalter ist
+der Startstand. Der Aufzug antwortete also mit „ich bin schon auf dieser Etage", bevor die Wahl
+überhaupt getroffen war.
+
+### Die Ursache: ein Haken, den nur drei Erzeuger setzen
+
+`asb_vm.c` fragt vor jedem Slice und hinter jedem `CALL_API` den Zeiger `g_script_block_fn`. Gesetzt
+wird er in `asb_api.c` — an **genau drei** Stellen, und alle drei sind an ihr eigenes Teilsystem
+gebunden:
+
+| Stelle | Erzeuger |
+|---|---|
+| `asb_block_on_message_box()` | die Meldungsbox (`ui_text`) |
+| `api_...` der Fokusfolge | `g_focus_waiter` |
+| der Filmabspieler | `g_fmv_waiter` |
+
+Die Interaktionsmodale aus `interaction_mode.c` (API[470]/[472]/[474]/[477]) sind in dieser Liste
+**nicht**. Das Prädikat `asb_script_is_blocked()` fragt zwar `interaction_mode_blocks()` ab — aber
+nur, wenn es überhaupt jemals registriert wurde. In einem Level, in dem vor dem Modal noch keine
+Meldungsbox, keine Fokusfolge und kein Film lief, ist der Zeiger schlicht `NULL`, und dann wird
+`interaction_mode_blocks()` nie gefragt.
+
+**Das betrifft nicht nur den Aufzug.** Dieselbe Messung am Hebel desselben Levels (`API[470]`,
+„Do you want to pull the lever?"): auch dort lief das Skript durch. Jedes dieser vier Modale war in
+einem frischen Level wirkungslos.
+
+**Merksatz: ein Prädikat, das niemand abfragt, ist nicht dasselbe wie ein Prädikat, das `0`
+zurückgibt.** Der Code, der die Sperre prüft, war vorhanden und richtig; `interaction_mode_blocks()`
+war vorhanden und richtig; nur die *Registrierung* fehlte, und die steht in einer dritten Datei. Wer
+nur die beiden Enden liest, findet den Fehler nie — sichtbar wird er erst an einem Wert, den man
+sich ausdrucken lässt.
+
+### Gebaut
+
+`interaction_mode.c` setzt seinen Haken jetzt selbst, in `modal_park()`, und hängt den vorherigen
+hinten an:
+
+```c
+int asb_script_is_blocked_chain(struct asb_script *s) __attribute__((weak));
+
+static int imode_block_fn(asb_script_t *s)
+{
+    if (interaction_mode_blocks(s)) return 1;
+    return asb_script_is_blocked_chain ? asb_script_is_blocked_chain(s) : 0;
+}
+```
+
+Die schwache Erklärung hält das Modul für sich allein übersetzbar — dieselbe Bauart wie
+`asb_enemy_stealth_attack` in `hero_stealth.c` aus (728). Kommt `asb_api.c`s eigene Fassung später
+wieder obenauf, geht nichts verloren: sie fragt `interaction_mode_blocks()` selbst ab, und eine
+Rekursion gibt es nicht, weil sie diese Hülle nie aufruft.
+
+Dazu ein zweiter, kleinerer Dreher, den dieselbe Messung aufgedeckt hat: `api_470` zeigte
+**„Font_Estile"** als Meldungstext. Schrift und Text standen vertauscht. Der zuoberst liegende Wert
+ist der zweite `PUSH` und damit der Text — dieselbe Reihenfolge wie bei `API[351]`
+(`FUN_8c0a8600` schlägt `param_2` als Schlüssel nach) und bei `API[472]`, das es schon richtig
+machte. Beides in `asb_api.c`, also **uncommittet**.
+
+### Gemessen
+
+```
+[imode] fertig: Art=2 Antwort=3 Modus zurueck auf 5 nach 20 Bildern (Testwahl)
+[fade] out over 17 frames from alpha 0 (colour 000000, API[5])
+[asb] request_level_change: 'S48_HQ_3' staged
+[asb] level spawn: 'S48_HQ_3' -> (-11700, 1100, 540) yaw 0 (2 candidate(s), from S48_HQ_2_AS)
+```
+
+Die Startposition `(-11700, 1100, 540)` ist Befehl für Befehl `API[234](0, 540, 1100, -11700, 8)`
+aus dem `== 3`-Zweig. **Der Aufzug fährt.**
+
+![Jack nach der Fahrt in HQ_3, Etage 3](docs/elevator_ride_742.png)
+
+Zwei Kontrollarme, beide am selben Bild gemessen:
+
+* **Etage 2 statt 3** — kein `request_level_change`, nur `camera slot -> 8`. Der Unterschied liegt
+  an der Wahl, nicht am Lauf.
+* **Der Hebel** (`API[470]`) — zeigt jetzt „Do you want to pull the lever?", und die Bestätigung
+  löst aus, was vorher gar nicht kam: `[letterbox] on`, Kameraplätze 108/109, Musikwechsel auf
+  `JackWalkGML`, `[letterbox] off`. Eine ganze Zwischensequenz, die seit jeher tot war.
+
+Regression 11/12/27/47 sauber, zusätzlich 13/15/28/33 (die übrigen Aufzugslevel) — unverändert.
+`docs/env_vars.md` bei 218.

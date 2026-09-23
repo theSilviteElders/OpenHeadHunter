@@ -1,0 +1,77 @@
+/* hero_wall.h -- (727) die Wandfuehrung des Helden.
+ *
+ * Der DC hat einen eigenen Schritt dafuer, dass Jack an einer Wand nicht
+ * haengenbleibt: `FUN_8c111862` (der Nachlauf des Heldencontrollers) ruft
+ * jedes Bild die Sonde `FUN_8c1114dc(ctx, &seite, ctx+0x32c, ctx+0x32c)`.
+ * Die Sonde schiesst von ctx+0x5c (dem Kameraanker, Fuesse+80) **70
+ * Einheiten** (0x8c111580) entgegen der zuletzt gemerkten Wandnormalen
+ * ctx+0x32c gegen die Weltkollision (`FUN_8c0470da`, Ebene 2, Baum
+ * DAT_8c148cb8). Ein Treffer zaehlt nur, wenn der Betrag der
+ * Y-Komponente seiner Normalen unter **0,01** liegt (0x8c11169c) -- eine
+ * senkrechte Wand, kein Boden und keine Rampe. Die getroffene Normale
+ * wandert zurueck nach ctx+0x32c und traegt die Sonde des naechsten
+ * Bildes. Danach prueft die Sonde mit der um 90 Grad gedrehten Normalen
+ * **35** (0x8c1115a8) bzw. **45** Einheiten (0x8c111678) zur Seite, ob
+ * ein Weg an der Wand entlang frei ist, und gibt die Seite zurueck.
+ *
+ * Fand die Sonde etwas, dann
+ *   - ctx+0x324 = 1 (in diesem Bild an einer Wand),
+ *   - ctx+0x88 += **0,1** * wrap(Wandrichtung - ctx+0x88)  (0x8c111e10):
+ *     die Koerpergier gleitet ein Zehntel je Bild auf die Wandrichtung,
+ *   - ctx+0x338 = Seite (-1 / +1), ctx+0x340 = ctx+0x34c = 1,
+ *   - ctx+0x33c rampt mit **0,2** je Bild (0x8c111f4c) auf ctx+0x338 zu.
+ *
+ * Das Ganze haengt an einer Taste: `FUN_8c08d910(pad, 5)` = **Y** schaltet
+ * die Gierfuehrung AB (ausser ctx+0x350 steht, der Merker der zweiten
+ * Aufrufstelle). Genau das meinte reference_pad_mapping mit „Y = Umsteuern
+ * um Hindernisse": nicht Y steuert um, sondern Y laesst es bleiben.
+ *
+ * Wofuer die Seite gut ist, steht in `FUN_8c10c266` (dem Posenmischer des
+ * Helden): ctx+0x338 == -1 waehlt Platz 2/6 der Posenliste, == +1 die
+ * Plaetze 4/8 -- `StandWallLeft`/`CrouchStandWallLeft` gegen
+ * `StandWallRight`/`CrouchStandWallRight`, entschieden von ctx+0x1fc
+ * (der Hocke). Diese Deckungsposen hat der Port nicht, deshalb baut
+ * dieses Modul die Seite nur zur Messung und nicht als Posenwahl.
+ *
+ * Was der Port anders macht und warum:
+ *   - Er merkt sich keine Normale ueber Bilder hinweg, sondern tastet
+ *     jedes Bild entlang der BLICKRICHTUNG 70 Einheiten nach vorn. Die
+ *     DC-Sonde braucht eine schon gemerkte Normale; die zweite
+ *     Aufrufstelle (0x8c1119d4, Seitenweite 35) saet sie, sitzt aber in
+ *     einem noch ungelesenen Block. Vorwaerts tasten liefert dieselbe
+ *     Wand, sobald Jack auf sie zulaeuft -- und nur dann greift die
+ *     Fuehrung ueberhaupt.
+ *   - Die Wandrichtung nimmt er als die der beiden zur Normalen
+ *     senkrechten Richtungen, die naeher an seiner Blickrichtung liegt.
+ *     Der DC rechnet sie aus atan2 + pi eines gespeicherten Paares
+ *     (0x8c111cc0 ff., mit +-pi/2 als Sonderfall) -- dasselbe Ergebnis,
+ *     ohne dass dafuer die Achsenkonvention des DC geraten werden muss.
+ *   - 0,1 und 0,2 werden mit dem Bildmass g skaliert (der DC laeuft mit
+ *     30 Hz, G = DAT_8c147b44 = 1,0), wie in hero_turn.c.
+ *
+ * HH_HERO_WALL=0 schaltet das Modul ab, HH_HERO_WALL_TRACE=1 misst. */
+#ifndef HERO_WALL_H
+#define HERO_WALL_H
+
+#define HERO_WALL_REACH   70.0f    /* 0x8c111580 */
+#define HERO_WALL_SIDE_A  35.0f    /* 0x8c1115a8, Aufrufstelle 0x8c1119d4 */
+#define HERO_WALL_SIDE_B  45.0f    /* 0x8c111678, Aufrufstelle 0x8c111d98 */
+#define HERO_WALL_FLAT     0.01f   /* 0x8c11169c: |n.y| darunter = Wand */
+#define HERO_WALL_SLIDE    0.1f    /* 0x8c111e10 */
+#define HERO_WALL_RAMP     0.2f    /* 0x8c111f4c */
+
+/* Ein 30-Hz-Schritt. pos = Fussposition, yaw = Koerpergier, suppress =
+ * die Y-Taste (1 laesst die Fuehrung aus), g = Bildmass. Gibt die neue
+ * Koerpergier zurueck -- unveraendert, wenn keine Wand da ist. */
+float hero_wall_tick(const float pos[3], float yaw, int suppress, float g);
+
+/* ctx+0x338: -1 = Wand links, +1 = Wand rechts, 0 = keine. */
+int   hero_wall_side(void);
+/* ctx+0x33c: die gerampte Fassung derselben Zahl. */
+float hero_wall_weight(void);
+/* Die zuletzt getroffene Wandnormale (ctx+0x32c), waagerecht normiert. */
+const float *hero_wall_normal(void);
+
+void  hero_wall_reset(void);
+
+#endif

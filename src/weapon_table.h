@@ -96,7 +96,8 @@ float weapon_aim_assist_radius(float distance);
  *
  * ctx+0x114 is the hero's STEADINESS, 0..1.  FUN_8c0ff514 ramps it every
  * frame towards 0.9 - 0.15 * movement (FUN_8c0fedd6 is a plain lerp
- * between 0.9 standing and 0.75 at full tempo; ctx+0x1fc forces 1), at
+ * between 0.9 standing and 0.75 at full tempo; CROUCHING -- ctx+0x1fc,
+ * named in (727) -- forces 1), at
  * 1/(fps/2) per frame -- one second at 30 Hz -- and every shot takes
  * desc+0x10 * G off it again (FUN_8c0ff4dc, clamped at 0).  So the same
  * weapon shoots tighter when Jack stands still and opens up during a

@@ -196,7 +196,9 @@ void race_track_draw_strip(void)
     if (g.sp_state == 0) {
         g.sp_state = (g.icon_on && g.icon_off && load_icon(&g.sp_on, g.icon_on) && load_icon(&g.sp_off, g.icon_off)) ? 1 : -1;
         if (g.sp_state == 1)
-            fprintf(stderr, "[race] CHECKPOINTS icons loaded (%.0fx%.0f)\n", g.sp_on.hw * 2, g.sp_on.hh * 2);
+            fprintf(stderr, "[race] CHECKPOINTS icons loaded (%.0fx%.0f), Textur an/aus %u/%u\n",
+                    g.sp_on.hw * 2, g.sp_on.hh * 2,
+                    (unsigned)g.sp_on.tex, (unsigned)g.sp_off.tex);
     }
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);

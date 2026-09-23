@@ -2,11 +2,42 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "hero_stealth.h"
 #include "object.h"
 #include "asb_level.h"
 
 static int g_last = -1;
+static float g_clip_left = 0.0f;     /* Restzeit der Angriffsanimation */
+static int   g_clip_prev = -1;
+
+/* (729) Jacks Zustand 75 spielt eine eigene Animation, und sie liegt als
+ * Datei da: assets/HERO/OBJECT/JACK/STEALTH_ATTACK.AOA. Abgespielt wie in
+ * player_fire.c -- Clip suchen, hineinblenden, nach seiner Laufzeit
+ * zurueck. */
+static void attack_anim_start(GameObject *pl)
+{
+    if (!pl->anim) return;
+    int idx = -1;
+    for (int ci = 0; ci < pl->anim->clip_count; ci++)
+        if (strcasecmp(pl->anim->clips[ci].name, HERO_STEALTH_CLIP) == 0) { idx = ci; break; }
+    if (idx < 0) { fprintf(stderr, "[stealth] Clip '%s' nicht geladen\n", HERO_STEALTH_CLIP); return; }
+    if (g_clip_left <= 0.0f) g_clip_prev = pl->anim_clip;
+    obj_blend_to_clip(pl, idx);
+    const AoaClip *c = &pl->anim->clips[idx];
+    g_clip_left = (c->fps > 0) ? (float)c->frame_count / (float)c->fps : 0.7f;
+    fprintf(stderr, "[stealth] %s: Clip %d, %.2f s\n", HERO_STEALTH_CLIP, idx, (double)g_clip_left);
+}
+
+void hero_stealth_anim_tick(GameObject *pl, float dt)
+{
+    if (g_clip_left <= 0.0f) return;
+    g_clip_left -= dt;
+    if (g_clip_left > 0.0f) return;
+    if (pl && pl->anim && g_clip_prev >= 0 && g_clip_prev < pl->anim->clip_count)
+        obj_blend_to_clip(pl, g_clip_prev);
+    g_clip_prev = -1;
+}
 
 /* asb_enemy_hit() will einen OBJEKTPLATZ, und GameObject traegt seine
  * eigene Nummer nicht -- also einmal durch die Verwaltung suchen. */
@@ -18,7 +49,7 @@ static int slot_of(const GameObject *o)
     return -1;
 }
 
-void hero_stealth_reset(void) { g_last = -1; }
+void hero_stealth_reset(void) { g_last = -1; g_clip_left = 0.0f; g_clip_prev = -1; }
 
 static float wrap_pi(float a)
 {
@@ -110,6 +141,7 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
      * Im Port macht das der bestehende Trefferpfad aus (642). */
     int slot = slot_of(e);
     if (slot < 0) return -1;
+    attack_anim_start((GameObject *)hero);
     int killed = asb_enemy_hit(slot, HERO_STEALTH_DAMAGE, 1, from);
     fprintf(stderr, "[stealth] lautloser Angriff auf Gegner %d%s\n",
             t, killed ? "" : " (nicht angekommen)");

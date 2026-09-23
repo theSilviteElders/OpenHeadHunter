@@ -55375,3 +55375,111 @@ Von der Taste bis zum Levelwechsel, ohne eine einzige Sonde dazwischen. Die Kett
 Regression 11/12/27/47 sauber (`err=0`; die `band`-Spalte von Archiv 12 schwankt über drei Läufe
 zwischen 8 und 10 — bekanntes Rauschen der zeitbegrenzten Messung, kein Befund).
 `docs/env_vars.md` bei 221.
+
+## 2026-09-23 (744) „ACTION" — der Hinweis, das Verb und eine Schrift ohne Kleinbuchstaben
+
+(743) ließ den Aktionshinweis ausdrücklich offen: `FUN_8c0822cc(0x69, 0x46, 0x1a4, 5, obj+0x1ea)`
+zeichnet ihn, aber was `obj+0x1ea` bedeutet, stand nur als „das Symbol" da. Das war zu vage, und
+die Auflösung zieht drei Dinge nach sich.
+
+### `obj+0x1ea` ist kein Symbol, sondern ein VERB
+
+`FUN_8c0822cc` kopiert nicht die Zahl, sondern `DAT_8c2e2f0c[zahl]`. Und wer diese Tabelle füllt,
+steht eine Datei weiter:
+
+```c
+FUN_8c07b3b8(&DAT_8c2e2f0c, "...Locale\String_Collection.csv", 0xae);
+```
+
+Das ist **STRING_COLLECTION.CSV** — 174 Zeilen, und `0xae` = 174 ist genau die Zeilenzahl der Datei.
+Der Parser (`FUN_8c07b3b8`) zählt Zeilen ab 0 und speichert die Spalte der eingestellten Sprache.
+Damit liest sich der Block um den Vorgabewert `0x35` von selbst:
+
+| 50 | 51 | 52 | **53** | 54 | 55 | 56 | 57 |
+|---|---|---|---|---|---|---|---|
+| Dismount | New objective | New file | **Action** | Pick up | Open | Move | Stealth |
+
+`link_script` stempelt 53 = „Action". Und das Korpus bestätigt es von der anderen Seite: `API[43]`,
+der einzige Setzer, wird an **54 Stellen in 23 Skripten** mit genau vier Werten gerufen — **0**
+(46×, Hinweis aus), **53**, **55** („Open") und 1. Die Nachbarn sind das ganze Vokabular dieses
+Ports: „Stealth" gehört zum lautlosen Angriff aus (728), „Move" zum Kistenschieben, „Dismount" zu
+den `DISMOUNT_*`-DYNO-Sätzen, die `agd_loader.h` aufzählt.
+
+Nebenbei fallen zwei Tore ab, die davor stehen:
+* `DAT_8c151474` — geschrieben von **API[599]** (`FUN_8c02aa54`, eine Zeile), bisher ein namenloser
+  Rumpf, der seinen Wert wegwarf. Es ist der Schalter für den **Hinweis**, nicht für die Benutzung:
+  `DAT_8c15147c` wird im selben Zweig auf 1 gesetzt, gedrückt werden darf also weiter.
+* `DAT_8c151478` — jeder `FUN_8c073870` (Spielmoduswechsel) setzt ihn, und dann bleibt der Hinweis
+  **5 Bilder** aus. Eine Entprellung gegen das Aufblitzen nach einem Moduswechsel.
+
+Ist die Sichtlinie verdeckt, kehrt die DC zurück, **ohne** zu verbergen — der Hinweis bleibt stehen,
+wie er war. Alle drei Feinheiten stehen jetzt so im Port.
+
+### Eine Retraktion, die derselbe Fund erledigt
+
+`use_prompt.h` trug seit seiner Entstehung diesen Satz:
+
+> „The DC resolves the id through the same table at 0x8c2e2f0c the indicator's text field uses; this
+> port takes the string directly, **since that table's contents were not recovered**."
+
+Die Tabelle war die ganze Zeit da. `src/locale.c` lädt STRING_COLLECTION.CSV, und fünf Dateien
+lesen sie bereits über `locale_table_row("STRING_COLLECTION", n)`. Es fehlte nur die Gleichung
+zwischen der DC-Adresse und dem Dateinamen — und die steht in `FUN_8c07b7f8`. **Zum zweiten Mal in
+zwei Einträgen** ist eine Absage nicht durch neue Arbeit gefallen, sondern durch das Lesen eines
+Nachbarn (vgl. (743)).
+
+### Und dann zeigte der Hinweis „A"
+
+Gebaut, gemessen, Bild gemacht — und auf dem Bild stand unter dem roten A-Knopf ein einzelnes
+**„A"** statt „Action". Nicht abgeschnitten: `FONT_ESTILESMALL` hat **keine Kleinbuchstaben**. Das
+ist keine Vermutung, das steht in der Registrierung der Schrift selbst (`font2d.c`s
+`FONT2D_CS_ESTILESMALL`, aus dem API[282]-Lauf erzeugt): der Zeichensatz springt von `Z` direkt zu
+den akzentuierten Großbuchstaben. 70 Zellen gegen 119 bei `FONT_BIG`.
+
+Die DC löst das im Zeichner, `FUN_8c0e8460`:
+
+```c
+if ((schrift[0x212c] & 3) != 3) {
+    if (isupper(c) && !(schrift[0x212c] & 2)) c = swapcase(c);
+    else if (islower(c) && !(schrift[0x212c] & 1)) c = swapcase(c);
+}
+```
+
+`FUN_8c0e7076` = isupper, `FUN_8c0e6ea0` = islower, und `FUN_8c0e6ab0` ist ein **Tausch**, kein
+`toupper`: `'a'..'z'` geht nach oben, und die akzentuierten Paare gehen in beide Richtungen
+(`0xe0`↔`0xc0`, `0xdb`↔`0xfb`). Die zwei Bits bei `schrift+0x212c` sagen je Fall „nicht anfassen".
+
+Dieses Byte liest der Port nicht — es sitzt im Laufzeitsatz der Schrift, nicht in der
+Registrierung. Statt es zu **raten**, leitet `font2d.c` die Regel aus dem Zeichensatz ab, und dort
+ist sie erzwungen: hat eine Schrift `A..Z`, aber kein `a..z`, dann *kann* Kleinschreibung nur als
+Großbuchstabe herauskommen — sonst wäre sie unzeichenbar. Das ist keine Wahl, sondern die einzige
+Möglichkeit.
+
+```
+[font2d] 'FONT_ESTILESMALL.PVR': keine Kleinbuchstaben im Zeichensatz --
+         a-z auf A-Z gefaltet (FUN_8c0e8460s Fallregel)
+```
+
+Genau **eine** Schrift dieses Levels meldet sich; der Levelname „Wolfpack HQ F2" daneben behält
+seine Kleinbuchstaben unverändert, weil seine Schrift welche hat. Die Änderung wirkt also nur dort,
+wo vorher etwas fehlte.
+
+![Der Aktionshinweis vor dem Aufzugsgerät](docs/use_prompt_744.png)
+
+Der rote **A**-Knopf ist übrigens ein eigener Beleg: er ist das Bild, das die DC selbst für diesen
+Hinweis mitbringt — und A ist genau die Padtaste 2, die (728) und (743) unabhängig davon aus dem
+Code gelesen haben. Zwei Quellen, ein Knopf.
+
+### Und ein Fehlalarm, der einer im Messgerät war
+
+Zwischendurch sah es so aus, als zeichne der Indicator gar nicht: zwei Bilder hintereinander zeigten
+an der erwarteten Stelle nichts. Die Stelle war aber `(70, 420)` im 640×480-Raum — und der
+Standardausschnitt dieser Sitzung (`crop=960:720:160:0`) schneidet **genau die linken 160 Pixel
+weg**. Der Hinweis lag von Anfang an im abgeschnittenen Rand.
+
+**Merksatz: wenn eine Messung „nichts" zeigt, zuerst prüfen, ob das Messgerät die Stelle überhaupt
+abbildet.** Der Ausschnitt ist für Jack in der Bildmitte gemacht; ein HUD-Element in der Ecke
+braucht einen anderen. Verwandt mit (713)s Overlay-Blindstelle, aber eine Stufe davor: dort war die
+Aufnahme falsch, hier der Zuschnitt.
+
+Regression 11/12/27/47 sauber. `docs/env_vars.md` unverändert (kein neuer Schalter).

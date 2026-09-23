@@ -46,8 +46,15 @@
  * decompiled ticker is
  *   `FUN_8c0e8460("font_estilesmall", x + 0x122, y + 0xdd, 0xffffffff, id)`.
  * The DC resolves the id through the same table at 0x8c2e2f0c the indicator's
- * text field uses; this port takes the string directly, since that table's
- * contents were not recovered.
+ * text field uses; this port takes the string directly.
+ *
+ * (744) ZURUECKGENOMMEN, was hier stand ("since that table's contents were
+ * not recovered"): die Tabelle ist laengst da. `FUN_8c07b7f8` fuellt sie mit
+ * `FUN_8c07b3b8(&DAT_8c2e2f0c, "...Locale\String_Collection.csv", 0xae)` --
+ * das ist **STRING_COLLECTION.CSV**, 174 Zeilen, 0-basiert, und dieser Port
+ * liest sie seit langem als `locale_table_row("STRING_COLLECTION", n)`. Ein
+ * Aufrufer, der eine DC-Nummer in der Hand hat, loest sie also damit auf; der
+ * Verbblock steht in obj_use.h (50 Dismount ... 57 Stealth).
  *
  * THE DRAW, fully decoded (0x8c0820f6..0x8c08227e). Both modes draw a plate
  * and then the icon, and `+0x14` turns out not to be state: the ticker

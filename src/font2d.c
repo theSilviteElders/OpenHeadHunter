@@ -408,6 +408,45 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
             out->ascii_to_slot[c] = (int16_t)i;
     }
 
+    /* (744) Die DC faltet die Schreibweise VOR dem Nachschlagen, und zwar je
+     * Schrift. `FUN_8c0e8460` (der Textzeichner) macht genau das:
+     *
+     *     if ((schrift[0x212c] & 3) != 3) {
+     *         if (isupper(c) && !(schrift[0x212c] & 2)) c = swapcase(c);
+     *         else if (islower(c) && !(schrift[0x212c] & 1)) c = swapcase(c);
+     *     }
+     *
+     * `FUN_8c0e7076` = isupper, `FUN_8c0e6ea0` = islower, und
+     * `FUN_8c0e6ab0` ist ein **Tausch**, kein toupper: 'a'..'z' geht nach
+     * oben, die akzentuierten Paare gehen in beide Richtungen
+     * (0xe0<->0xc0, 0xdb<->0xfb, ...). Die zwei Bits bei `schrift+0x212c`
+     * sagen also je Fall "nicht anfassen".
+     *
+     * Dieses Byte liest der Port nicht -- es steht im Laufzeitsatz der
+     * Schrift, nicht in der Registrierung. Statt es zu RATEN wird die
+     * Regel aus dem Zeichensatz selbst abgeleitet, und dort ist sie
+     * erzwungen: hat eine Schrift 'A'..'Z', aber kein 'a'..'z', dann KANN
+     * Kleinschreibung nur als Grossbuchstabe herauskommen -- sonst waere
+     * sie unzeichenbar. `FONT_ESTILESMALL` (70 Zellen), `FONT_LOCATION`
+     * und `COUNTER30` sind genau solche Schriften, und der Aktionshinweis
+     * aus obj_use.c zeigte deshalb von "Action" nur das "A". */
+    {
+        int has_upper = 0, has_lower = 0;
+        for (int c = 'A'; c <= 'Z'; c++) if (out->ascii_to_slot[c] >= 0) has_upper++;
+        for (int c = 'a'; c <= 'z'; c++) if (out->ascii_to_slot[c] >= 0) has_lower++;
+        if (has_upper && !has_lower) {
+            for (int c = 'a'; c <= 'z'; c++)
+                out->ascii_to_slot[c] = out->ascii_to_slot[c - 32];
+            printf("[font2d] '%s': keine Kleinbuchstaben im Zeichensatz -- "
+                   "a-z auf A-Z gefaltet (FUN_8c0e8460s Fallregel)\n", name);
+        } else if (has_lower && !has_upper) {
+            for (int c = 'A'; c <= 'Z'; c++)
+                out->ascii_to_slot[c] = out->ascii_to_slot[c + 32];
+            printf("[font2d] '%s': keine Grossbuchstaben im Zeichensatz -- "
+                   "A-Z auf a-z gefaltet\n", name);
+        }
+    }
+
     /* No space glyph exists; the DC advances by a fixed fraction of the cell.
      * Half a cell matches the visual spacing of the shipped UI text. */
     out->space_advance = (float)out->cell_w * 0.5f;

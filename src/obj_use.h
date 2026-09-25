@@ -33,13 +33,14 @@
  *         if (o[0] != 3 || !o[3] ||             // Typ 3, sichtbar
  *             !*(u16*)(o+0x1e0) ||              // mindestens EIN Skript
  *             !*(u8*)(o+0x1ea)) continue;       // und ein Symbol
- *         d = FUN_8c01155a(&DAT_8c2e1a64, pos); // QUADRAT des Abstands
- *         if (d > 25600) continue;              // 160 Einheiten
- *         if (d >= 1600 && !FUN_8c09dcf8(o)) continue;  // 40: der Kegel
+ *         dxz = FUN_8c011574(&DAT_8c2e1a64, pos);  // WAAGERECHTES Quadrat
+ *         d3  = FUN_8c01155a(&DAT_8c2e1a64, pos);  // RAEUMLICHES Quadrat
+ *         if (d3 > 25600) continue;             // 160 Einheiten, RAEUMLICH
+ *         if (dxz >= 1600 && !FUN_8c09dcf8(o)) continue;  // 40: der Kegel
  *         for (k = 0; k < *(u16*)(o+0x1e0); k++)
  *             if (FUN_8c0ce4c6(o->skript[k], 6) &&      // HANDLER fuer 6!
- *                 d < _DAT_8c24d50c) {
- *                 _DAT_8c24d50c = d;
+ *                 dxz < _DAT_8c24d50c) {
+ *                 _DAT_8c24d50c = dxz;
  *                 DAT_8c151480  = o->skript[k];
  *                 _DAT_8c24d508 = o;
  *             }
@@ -52,6 +53,20 @@
  * Ereignis-6-Handler hat.** Damit schliesst sich der Kreis zu (741): dass
  * Ereignis 6 in den HQ-Skripten die Kennung des benutzten Objekts traegt,
  * ist keine Konvention dieser Skripte, sondern die Bauart der Engine.
+ *
+ * **(745) Die beiden Abstaende sind NICHT derselbe**, und das steht nur im
+ * Rohdisassemblat (Ghidras `CONCAT44`-Brei verdeckt es): `FUN_8c011574`
+ * rechnet mit `mov #8,r0` nur ueber die Komponenten 0 und 2, ist also
+ * **waagerecht**; `FUN_8c01155a` macht drei `fsub` und ein
+ * `fipr fv0,fv0`, ist also **raeumlich**. Die DC benutzt sie an drei
+ * Stellen verschieden:
+ *   0x8c09def2  `fcmp/gt 25600, d3`   -- die Reichweite ist RAEUMLICH;
+ *   0x8c09df02  `fcmp/gt d_xz, 1600`  -- die Kegelschwelle WAAGERECHT;
+ *   0x8c09df58  Bestwert gegen `@(52,r15)` = **d_xz** -- das "naechste"
+ *               Objekt wird WAAGERECHT gewaehlt, die Hoehe zaehlt nicht.
+ * Und 0x8c09dfb0 vergleicht denselben waagerechten Bestwert noch einmal
+ * gegen 25600, bevor der Hinweis erscheint: ein Ziel kann raeumlich in
+ * Reichweite und trotzdem zu weit fuer den Hinweis sein.
  *
  * `FUN_8c09dcf8(o)` ist der Kegeltest: `FUN_8c098d44` baut die Drehung vom
  * Heldenanker (`DAT_8c2e1a64`) zum Objekt, davon wird die Heldengierung
@@ -143,6 +158,8 @@ int  obj_use_script(void);
 int  obj_use_verb(void);
 /* 1, wenn die Sichtlinie frei ist (DC: `DAT_8c15147c`). */
 int  obj_use_visible(void);
+/* Der WAAGERECHTE Abstand zum Ziel (0x8c24d50c), oder 0. */
+float obj_use_distance(void);
 
 /* Die Aktionstaste wurde gedrueckt. Feuert Ereignis 6 wie `FUN_8c09e114`
  * -- mit dem Objektplatz, oder mit -1, wenn nichts in Reichweite ist.

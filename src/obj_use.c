@@ -20,6 +20,7 @@ static int g_prompt_on = 1; /* DAT_8c151474, API[599] */
 static int g_debounce  = 0; /* DAT_8c15148c nach DAT_8c151478 */
 static int g_prev_mode = -1;
 static int g_visible = 0;    /* DAT_8c15147c  */
+static float g_best = 0.0f;  /* 0x8c24d50c, WAAGERECHTES Quadrat */
 static int g_last    = -1;
 
 void obj_use_reset(void)
@@ -35,6 +36,8 @@ int obj_use_target(void)  { return g_target; }
 int obj_use_script(void)  { return g_script; }
 int obj_use_verb(void)    { return g_verb; }
 int obj_use_visible(void) { return g_visible; }
+/* Der waagerechte Abstand zum Ziel, oder 0. */
+float obj_use_distance(void) { return g_best > 0.0f ? sqrtf(g_best) : 0.0f; }
 
 /* API[599] -- FUN_8c02aa54 schreibt genau dieses Wort. */
 void obj_use_set_prompt_enabled(int on) { g_prompt_on = on ? 1 : 0; }
@@ -161,32 +164,49 @@ void obj_use_tick(const GameObject *hero)
         int sc = candidate_script(o);
         if (sc < 0) continue;
 
+        /* (745) ZWEI Abstaende, und die DC benutzt sie an drei Stellen
+         * UNTERSCHIEDLICH -- am Rohdisassemblat abgelesen, nicht an
+         * Ghidra: `FUN_8c011574` ist das WAAGERECHTE Quadrat (nur x und z,
+         * `mov #8,r0` greift Komponente 0 und 2), `FUN_8c01155a` das
+         * raeumliche (drei `fsub`, dann `fipr fv0,fv0`). */
         float dx = o->pos[0] - hero->pos[0];
         float dy = o->pos[1] - hero->pos[1];
         float dz = o->pos[2] - hero->pos[2];
-        float d2 = dx * dx + dy * dy + dz * dz;
+        float d3  = dx * dx + dy * dy + dz * dz;   /* FUN_8c01155a */
+        float dxz = dx * dx + dz * dz;             /* FUN_8c011574 */
         float err = cone_error(hero, o);
 
         if (list)
-            fprintf(stderr, "  Objekt %4d Skript %2d Symbol %3d: %.0f Einheiten, "
-                            "%.1f Grad, bei (%.0f, %.0f, %.0f) %s%s\n",
-                    i, sc, o->state_machine, sqrtf(d2), err * 57.2957795f,
+            fprintf(stderr, "  Objekt %4d Skript %2d Verb %3d: %.0f raeumlich, "
+                            "%.0f waagerecht, %.1f Grad, bei (%.0f, %.0f, %.0f) %s%s\n",
+                    i, sc, o->state_machine, sqrtf(d3), sqrtf(dxz),
+                    err * 57.2957795f,
                     o->pos[0], o->pos[1], o->pos[2], o->name,
-                    d2 > OBJ_USE_RANGE2 ? " (zu weit)"
-                        : (d2 >= OBJ_USE_NEAR2 && fabsf(err) >= OBJ_USE_CONE)
+                    d3 > OBJ_USE_RANGE2 ? " (zu weit)"
+                        : (dxz >= OBJ_USE_NEAR2 && fabsf(err) >= OBJ_USE_CONE)
                           ? " (ausserhalb des Kegels)" : "");
 
-        if (d2 > OBJ_USE_RANGE2) continue;
-        if (d2 >= OBJ_USE_NEAR2 && fabsf(err) >= OBJ_USE_CONE) continue;
-        if (d2 >= best) continue;
-        best = d2;
+        /* 0x8c09def2: `fcmp/gt 25600, d3` -> zu weit. RAEUMLICH. */
+        if (d3 > OBJ_USE_RANGE2) continue;
+        /* 0x8c09df02: `fcmp/gt d_xz, 1600` -> Kegel UEBERSPRINGEN.
+         * Die Schwelle liest den WAAGERECHTEN Abstand. */
+        if (dxz >= OBJ_USE_NEAR2 && fabsf(err) >= OBJ_USE_CONE) continue;
+        /* 0x8c09df58: der laufende Bestwert bei 0x8c24d50c wird gegen
+         * `@(52,r15)` verglichen, und dort steht der WAAGERECHTE. */
+        if (dxz >= best) continue;
+        best = dxz;
         g_target = i;
         g_script = sc;
         g_verb   = o->state_machine;
     }
 
-    if (g_target >= 0)
+    /* 0x8c09dfb0: der Hinweis (und mit ihm DAT_8c15147c, das den Druck
+     * freigibt) haengt an `25600 > bester WAAGERECHTER Abstand`. Ein Ziel
+     * kann also raeumlich in Reichweite und trotzdem zu weit fuer den
+     * Hinweis sein -- das ist im ROM so und wird hier nicht geglaettet. */
+    if (g_target >= 0 && best < OBJ_USE_RANGE2)
         g_visible = line_of_sight(hero, m->slots[g_target]);
+    g_best = best;
     prompt_update();
 
     if (tr && g_target != g_last) {

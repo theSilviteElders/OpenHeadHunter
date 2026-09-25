@@ -9,6 +9,17 @@ keinen einzigen Aufrufer** im ganzen Korpus. Das ist kein Loch im Port,
 sondern eines in der Buchfuehrung -- und ohne diese Zahl ist es nicht zu
 sehen.
 
+**KORREKTUR (748), noch am selben Tag.** Die erste Fassung zaehlte Dateien.
+`assets/*/SCRIPT/` enthaelt aber **456 Dateien mit nur 217 verschiedenen
+Inhalten**: gemeinsame Requisitenskripte liegen in jedem Levelarchiv noch
+einmal -- `DECOY.ASB`, `DSO_GRENADE.ASB` und `DSO_MINE.ASB` je **68 Mal**.
+Wer Dateien zaehlt, multipliziert deren APIs mit 68. Genau diese Falle steht
+seit (537) in `api_590`s eigenem Kommentar ("die 45 Aufrufstellen der
+Arbeitsliste waren 68 Archivkopien von DECOY.ASB") -- und die erste Fassung
+ist hineingelaufen. Deshalb zaehlt der Zaehler jetzt ueber den
+**Inhalts-Hash**: jedes Skript einmal. Die aufgeblaehte Zahl wird als
+`(x N Kopien)` danebengestellt, nicht verschwiegen.
+
 Der Zaehler liest die `.ASB`-Dateien selbst, nicht ueber `inspect_asb.py` als
 Unterprozess: 456 Prozessstarts dauern Minuten, ein Durchlauf hier unter
 einer Sekunde. Das Format ist dasselbe, das `inspect_asb.py` im Kopf
@@ -31,6 +42,7 @@ selbst den Korpus zu durchlaufen.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import struct
@@ -65,17 +77,37 @@ def scan_file(path):
 
 
 def scan_corpus(globs):
+    """(748) Ueber den INHALT entdoppeln, nicht ueber die Datei.
+
+    Rueckgabe: (Dateien, verschiedene Skripte, calls, scripts, copies).
+    `calls` zaehlt jedes Skript EINMAL; `copies` die aufgeblaehte Zahl."""
     files = []
     for g in globs:
         files.extend(sorted(glob.glob(g)))
-    calls = {}
-    scripts = {}
+    seen = {}
+    copies_of = {}
     for p in files:
+        try:
+            h = hashlib.sha1(open(p, 'rb').read()).hexdigest()
+        except OSError:
+            continue
+        copies_of[h] = copies_of.get(h, 0) + 1
+        seen.setdefault(h, p)
+
+    calls, scripts, copies = {}, {}, {}
+    for h, p in seen.items():
         per = scan_file(p)
+        n = copies_of[h]
         for idx, c in per.items():
             calls[idx] = calls.get(idx, 0) + c
+            copies[idx] = copies.get(idx, 0) + c * n
             scripts.setdefault(idx, set()).add(os.path.basename(p))
-    return files, calls, scripts
+    return files, seen, calls, scripts, copies
+
+
+def copy_note(uniq, with_copies):
+    """(748) Die aufgeblaehte Zahl danebenstellen, wenn sie abweicht."""
+    return '' if with_copies == uniq else '   (x%d mit Archivkopien)' % with_copies
 
 
 def main():
@@ -91,7 +123,7 @@ def main():
     args = ap.parse_args()
 
     globs = tuple(args.glob) if args.glob else DEFAULT_GLOBS
-    files, calls, scripts = scan_corpus(globs)
+    files, seen, calls, scripts, copies = scan_corpus(globs)
     if not files:
         print('keine .ASB-Dateien gefunden unter %s' % ', '.join(globs),
               file=sys.stderr)
@@ -100,13 +132,15 @@ def main():
     used = sorted(calls, key=lambda i: (-calls[i], i))
     zero = [i for i in range(API_COUNT) if i not in calls]
 
-    print('%d Skripte, %d von %d API-Eintraegen werden ueberhaupt gerufen '
-          '(%d nie).' % (len(files), len(calls), API_COUNT, len(zero)))
+    print('%d Dateien, davon %d verschiedene Skripte (Inhalts-Hash). '
+          '%d von %d API-Eintraegen werden gerufen, %d nie.'
+          % (len(files), len(seen), len(calls), API_COUNT, len(zero)))
 
     if args.indices:
         for i in args.indices:
-            print('  API[%3d]  %5d Aufrufe in %3d Skripten'
-                  % (i, calls.get(i, 0), len(scripts.get(i, ()))))
+            print('  API[%3d]  %5d Aufrufe in %3d Skripten%s'
+                  % (i, calls.get(i, 0), len(scripts.get(i, ())),
+                     copy_note(calls.get(i, 0), copies.get(i, 0))))
     elif args.zero:
         print('\nohne jeden Aufrufer (%d):' % len(zero))
         for k in range(0, len(zero), 16):
@@ -114,17 +148,19 @@ def main():
     else:
         print()
         for i in used:
-            print('  API[%3d]  %5d Aufrufe in %3d Skripten'
-                  % (i, calls[i], len(scripts[i])))
+            print('  API[%3d]  %5d Aufrufe in %3d Skripten%s'
+                  % (i, calls[i], len(scripts[i]),
+                     copy_note(calls[i], copies.get(i, 0))))
 
     if args.write:
         os.makedirs('docs', exist_ok=True)
         with open('docs/api_corpus_calls.md', 'w') as f:
             f.write('# Aufrufe je CALL_API-Eintrag im Korpus\n\n')
             f.write('Erzeugt von `tools/api_corpus_calls.py` aus %d `.ASB`-'
-                    'Dateien. Der Operand von CALL_API ist immer ein Literal '
-                    'im Bytecode, also sind die Zahlen exakt.\n\n'
-                    % len(files))
+                    'Dateien mit **%d verschiedenen Inhalten** -- jedes Skript '
+                    'zaehlt EINMAL, Archivkopien nicht mit (748). Der Operand '
+                    'von CALL_API ist immer ein Literal im Bytecode, also sind '
+                    'die Zahlen exakt.\n\n' % (len(files), len(seen)))
             f.write('%d von %d Eintraegen werden gerufen, **%d nie**.\n\n'
                     % (len(calls), API_COUNT, len(zero)))
             f.write('```json\n%s\n```\n'

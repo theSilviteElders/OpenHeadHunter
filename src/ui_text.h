@@ -19,9 +19,16 @@
 #ifndef UI_TEXT_H
 #define UI_TEXT_H
 
+#include "font2d.h"
+
 /* Loads the fonts it needs out of the currently open AHF archive and installs
  * the per-frame overlay hook. Safe to call repeatedly (e.g. on level change);
  * fonts already loaded are kept. Requires a current GL context. */
+/* (756) Der Schriftcache dieser Datei, fuer Zeichner mit eigenem Haken.
+ * `Font2DFont` ist ein typedef auf eine anonyme Struktur -- vorwaerts
+ * deklarieren geht nicht, der Kopf muss mit (wie AgdPath in (751)). */
+const Font2DFont *ui_text_font(const char *name);
+
 void ui_text_init(void);
 
 void ui_text_shutdown(void);

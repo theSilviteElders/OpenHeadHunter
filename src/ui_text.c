@@ -188,6 +188,7 @@ static const Font2DFont *screen_font(const char *name)
     return g_fc[i].ok ? &g_fc[i].f : NULL;
 }
 
+
 void ui_text_push_screen_text(const char *font, int x, int y,
                               unsigned int argb, int frames, const char *text)
 {
@@ -471,6 +472,8 @@ static void ui_text_overlay(void)
         }
     }
 
+    /* (756) Das Hilfefenster liegt ueber dem uebrigen Text, so wie sein
+     * Bildhaken auf der DC nach dem HUD laeuft (FUN_8c073eba(0x207, ...)). */
     draw_screen_text(vw, vh);
 
     /* The counter-widget text system draws last, over everything else --
@@ -556,6 +559,16 @@ void ui_text_draw_now(const char *font, int x, int y,
 /* ------------------------------------------------------------------ */
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
+
+/* (756) Das Hilfefenster (leila_help.c) haengt an seinem EIGENEN
+ * Overlay-Haken, so wie die DC ihren Zeichner erst beim Anzeigen einhaengt
+ * (FUN_8c073eba(0x207, ...)). Es braucht dafuer nur den Schriftzugang dieser
+ * Datei -- die Atlanten werden bei Bedarf geladen, unabhaengig von
+ * ui_text_init(). */
+const Font2DFont *ui_text_font(const char *name)
+{
+    return screen_font(name);
+}
 
 void ui_text_init(void)
 {

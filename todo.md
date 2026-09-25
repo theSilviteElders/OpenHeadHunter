@@ -56414,3 +56414,106 @@ wird geführt" nicht bloß eine Behauptung bleibt: `[alarm] Global <- Held (-117
 `src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 389 → **390/619 (63,0 %)**. `docs/env_vars.md` 228 → 231.
+
+## 2026-09-25 (756) Das Hilfefenster — drei Einträge, ein System, und das Bild fand den Fehler
+
+Nächster Posten: **`API[602]`, 6 Aufrufe**, Etikett `show_menu_message_box`, Absage
+**„No menu system exists on this port"**. Die ist überholt — dieser Port hat seit (565)–(588) ein
+Pausenmenü, seit (670) ein Hauptmenü, seit (676) ein VR-Menü. Und was der Eintrag zeigt, ist
+vollständig belegt; es fehlte nur, **drei Einträge zusammenzuhängen**:
+
+| | ROM | tut |
+|---|---|---|
+| `API[600]` | `FUN_8c094660` | lädt **sechs** `LEILA_HELP_<n>.TXT` in eine Tabelle 6 × 12 Byte |
+| `API[601]` | `DAT_8c150e54 = n` | wählt den Satz |
+| `API[602]` | `FUN_8c094700` | zeigt ihn |
+
+`FUN_8c094454` teilt jede Datei an den ersten **zwei** Zeilenumbrüchen; die Dateien sagen selbst,
+was die drei Teile sind:
+
+```
+Normal mode and the action button          <- Titel
+How to interact with objects!              <- Frage
+Use the analog stick to walk up to ...     <- Rumpf
+```
+
+Das sind die Lernhilfen des VR-Trainings. `API[600]`s Etikett (`init_leila_hints`) war seit je
+richtig — nur hat niemand gefragt, **wer das Geladene zeigt**.
+
+Die Bestätigung kam aus dem Korpus, ohne dass ich danach gesucht hätte: alle Aufrufstellen von
+`API[600]`, `[601]` und `[602]` liegen in **`S01_04_MOVIE`** — und das ist das einzige Archiv, in
+dem `LEILA_HELP_*.TXT` überhaupt liegt. Das Archiv, das die Texte trägt, ist das einzige, das die
+Einträge ruft.
+
+### Die Maße stehen alle im Zeichner
+
+`FUN_8c0948d2`: zwei Rechtecke, dann drei Blöcke bei **x = 0x55 = 85**, **y = Zeile · 0x14 + 0x73**,
+mit je einer Leerzeile dazwischen (`local_c = local_c + 1`):
+
+* Titel — `Font_Options_Small`, `0xffffffff`
+* Frage — `Font_menu`, **`0xffff6000`** (orange)
+* Rumpf — `Font_menu` über `FUN_8c0e8854`, Breite `0x22b`
+
+`FUN_8c0947ce` ist der Umbruch, und er ist eine **Schleife**: solange die gemessene Breite
+(`FUN_8c0e9ab4`) über **0x1d6 = 470** liegt, sucht `FUN_8c094776` die letzte passende Wortgrenze.
+Geschlossen wird erst nach dem Mindestzähler von **10** Bildern, dann auf **einen von drei**
+Knöpfen (`FUN_8c08d910(pad, 6|2|3)`).
+
+### Gebaut: `src/leila_help.{h,c}`
+
+Lader, Tabelle, Auswahl, Fenster, Umbruch — und ein **eigener Bildhaken**. Das ist kein Umweg,
+sondern die treuere Lösung: die DC hängt ihren Zeichner mit `FUN_8c073eba(0x207, ...)` erst beim
+Anzeigen ein. Der erste Versuch hing am Haken von `ui_text.c` und zeichnete **gar nichts** — der
+wird in diesem Archiv nie installiert, weil `ui_text_init()` dort nicht läuft. Sichtbar wurde das
+erst durch eine Debugzeile im Haken selbst: **null Aufrufe**. `ui_text.c` gibt jetzt nur noch
+seinen Schriftcache heraus (`ui_text_font()`), den Rest macht das Modul selbst.
+
+### Das Bild hat den Fehler gefunden
+
+Der erste Schuss zeigte das Fenster — mit Titel, oranger Frage und Rumpf. Aber der Rumpf hörte
+mitten im Satz auf:
+
+```
+Use the analog stick to walk up to an object
+you
+```
+
+Mein Umbruch schnitt **wiederholt** und verlor bei jedem Schnitt den Text hinter dem vorigen.
+`FUN_8c0947ce` schneidet nicht wiederholt, es **sucht** die Grenze und schneidet dann einmal.
+Nach der Korrektur:
+
+```
+Use the analog stick to walk up to an object
+you want to interact with and press ▲.
+```
+
+— samt Knopfglyphe aus dem Atlas. Kein Selbsttest hätte das gemeldet, denn beide Fassungen
+liefern „2 Zeilen"; **nur der Vergleich von Eingabe und Ausgabe** tut es. Genau das prüft
+`HH_LEILA_HELP_TEST=1` jetzt — nicht die Zeilenzahl, sondern dass nichts verloren geht:
+
+```
+[leila-test] 2 Zeile(n), 102 -> 102 Zeichen -- nichts verloren
+```
+
+Und der Ladevorgang belegt sich selbst:
+
+```
+[leila] 0: "Normal mode and the action button" / "How to interact with objects!" / 83 Zeichen Rumpf
+...
+[leila] 6 von 6 Hilfetexten geladen (ENGLISH, FUN_8c094660)
+[leila] Fenster auf, Satz 0: "Normal mode and the action button" (FUN_8c094700)
+```
+
+Der Titel steht in Großbuchstaben, weil `FONT_OPTIONS_SMALL` keine Kleinbuchstaben hat — die
+Faltungsregel aus (744), im Bild bestätigt.
+
+### Was nicht gebaut ist
+
+Die zwei **Hintergrundrechtecke** (`0x80000000`/`0xff000000` über `_DAT_8c1899f4`) und der
+**Hinweis 0x6d** aus `FUN_8c0822cc(0x6d, 0x140, 0x185, 0, 0x3a)`. Beides steht im Kopf des Moduls
+benannt: für die Flächen hat dieser Haken keine Routine, und die Maße stünden sonst geraten da;
+die Hinweiskopplung ist ungeprüft, und eine ungeprüfte Kopplung ist kein Gewinn.
+
+`src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 390 → **393/619 (63,5 %)**. `docs/env_vars.md` 231 → 233.

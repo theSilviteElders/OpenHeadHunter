@@ -130,8 +130,17 @@
  *
  * ================= Was dieser Port daraus macht =================
  *
- * Die vier Sperren (`0x8c2e1ad8` usw.) sind Heldenzustaende, die dieser
- * Port nicht fuehrt; statt sie zu erraten, prueft er nur, was er hat.
+ * (746) Die Sperren sind KEINE fremden Globale: der Heldenkontext liegt bei
+ * 0x8c2e1a14, also sind es Felder davon --
+ *   0x8c2e1b10 = **ctx+0xfc**  der Rennfaktor (hero_input.h, hero_run_factor())
+ *   0x8c2e1b9c = **ctx+0x188** Bildzaehler einer geskripteten Heldenaktion
+ *                (gegen ctx+0x18c, Zustand ctx+0x194 = 0x4d/0x4e --
+ *                FUN_8c01c694, FUN_8c0b4306)
+ *   0x8c2e1ad8 = ctx+0xc4, 0x8c2e1b6c = ctx+0x158, 0x8c2e1d3c = ctx+0x328:
+ *                offen, und NICHT geraten. todo.md (711) findet dieselbe
+ *                Gruppe in der Kamerataste wieder.
+ * Gebaut sind drei Tore: Spielmodus 5 (0x8c04d4c8), `hero_run_factor() == 0`
+ * und `player_control_enabled()` als Portgegenpart zu ctx+0x188.
  * `obj+0x1ea` ist `GameObject.state_machine` (object.h). Die Entprellung
  * nach dem Moduswechsel erkennt dieses Modul selbst, indem es
  * `game_mode_get()` mitfuehrt -- die DC bekommt sie in `FUN_8c073870`

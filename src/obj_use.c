@@ -12,6 +12,8 @@
 #include "indicator.h"
 #include "locale.h"
 #include "game_mode.h"
+#include "player_control.h"
+#include "hero_input.h"
 
 static int g_target  = -1;   /* _DAT_8c24d508 */
 static int g_script  = -1;   /* DAT_8c151480  */
@@ -138,6 +140,42 @@ void obj_use_tick(const GameObject *hero)
     g_target = g_script = -1;
     g_verb = g_visible = 0;
     if (!on || !hero) { prompt_update(); return; }
+
+    /* (746) Die Tore, die im Kopf dieser Datei schon beschrieben standen --
+     * und von denen keines gebaut war.
+     *
+     * `FUN_8c04ceac` prueft VOR der Suche `FUN_8c073980() == 5`
+     * (0x8c04d4c8: `cmp/eq #5,r0`), also den Spielmodus LEVEL, und
+     * `*(float*)0x8c2e1b10 == 0.0f`. Diese Adresse ist kein fremdes
+     * Global: der Heldenkontext liegt bei 0x8c2e1a14, also ist das
+     * **ctx+0xfc** -- der Rennfaktor, den hero_input.h laengst beschreibt
+     * und hero_run_factor() fuehrt. Die Geste ist also aus, solange Jack
+     * rennt ODER noch aus dem Rennen ausrollt (die DC verlangt exakt 0).
+     *
+     * Von den vier Sperren in `FUN_8c09ddfc` selbst gilt dasselbe: alle
+     * vier sind Kontextfelder, nicht unbekannte Globale --
+     * 0x8c2e1ad8 = ctx+0xc4, 0x8c2e1b6c = ctx+0x158,
+     * 0x8c2e1b9c = ctx+0x188, 0x8c2e1d3c = ctx+0x328. ctx+0x188 ist der
+     * BILDZAEHLER einer geskripteten Heldenaktion (gegen ctx+0x18c
+     * verglichen, Zustand ctx+0x194 = 0x4d/0x4e in FUN_8c01c694 und
+     * FUN_8c0b4306); dafuer hat dieser Port player_control_enabled(),
+     * das genau bei solchen Aktionen faellt. ctx+0xc4, +0x158 und +0x328
+     * bleiben unbenannt und werden NICHT geraten -- todo.md (711) findet
+     * dieselbe Gruppe in der Kamerataste wieder. */
+    const char *blocked = NULL;
+    if (game_mode_get() != 5)      blocked = "Spielmodus nicht 5";
+    else if (hero_run_factor() != 0.0f) blocked = "Jack rennt (ctx+0xfc)";
+    else if (!player_control_enabled()) blocked = "keine Spielerkontrolle";
+    if (blocked) {
+        prompt_update();
+        /* Ein Tor, das still zuschlaegt, ist von "kein Ziel in der Naehe"
+         * nicht zu unterscheiden -- also sagt es, welches es war. */
+        if (tr && g_last != -1) {
+            fprintf(stderr, "[use] Suche aus: %s\n", blocked);
+            g_last = -1;
+        }
+        return;
+    }
 
     ObjectManager *m = objman_get_global();
     if (!m) return;

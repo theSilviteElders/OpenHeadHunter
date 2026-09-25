@@ -56312,3 +56312,105 @@ Nächste nicht bei null anfängt.
 nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 387 → **389/619 (62,8 %)**. `docs/env_vars.md` 225 → 228.
+
+## 2026-09-25 (755) `API[570]` ist der Respawn an Ort und Stelle — und (662) hat eine 80 verloren
+
+Nächster Posten nach Korpusnachfrage: **`API[570]`, 13 Aufrufe in 6 Skripten**, Etikett
+`mark_entity_active(ptr, notify_flag)` mit dem seltenen Zusatz **„tentative, low confidence"** und
+der Absage „No such struct exists on this port". Der alte Kommentar hat die Kette bis
+`ptr+0x4bb4` verfolgt und dort aufgehört — *„the pointer's target struct is NOT identified"*.
+
+Zwei Griffe später stand es da:
+
+```
+grep 0x4bb4 src/*.h  ->  src/asb_level.h:108
+    "The DC keeps this on the enemy record (+0x4bb4); this port keeps a side table"
+```
+
+Der Zeiger ist ein **Gegner**. Das Korpus bestätigt es unabhängig: alle 13 Stellen haben die Form
+`if (!var[n]) API[570](var[m], 0|1)`, und ein Rückwärtslauf auf die `STORE`-Stelle von `var[m]`
+zeigt **`CALL_API 173`** — den Gegner-Spawn.
+
+### Was der Eintrag tut
+
+`FUN_8c06e948` tut vier Dinge:
+
+1. **`FUN_8c056dd8(gegner)` — ein vollständiger Rücksetzer.** Rund vierzig Felder auf null:
+   das Postfach (`+0x110`/`+0x114`), `+0x4c5c` („wieder im Spiel"), beide Zielstapel
+   (`+0x4cbc`×6, `+0x4cd4`×5); Trefferpunkte aus dem Typdatensatz; `obj+3 = 1` (wird wieder
+   gezeichnet); **`FUN_8c0e6974`** räumt seine Bewegungsspuren ab — dieselbe Funktion, die (754)
+   gestern gelesen hat; `FUN_8c05b9a8(gegner, 0)` setzt ihn auf Patrouillenpfad 0.
+2. `*gegner = 1` — das Feld, auf das `FUN_8c058044`s Schleife prüft, bevor sie einen Platz
+   überhaupt ansieht.
+3. `gegner+0x4bb0 ← 0x8c235588`, dann `gegner+0x4bb4 += 80.0`.
+4. `if (melden) FUN_8c05ddcc(gegner, 4)`.
+
+Die Schritte 1, 3 und 4 sind **Wort für Wort das Ende von `FUN_8c06e9b0`**, dem Raum-Respawn aus
+(662) — dessen Port in `asb_api.c` (`asb_room_respawn`) seinen eigenen Kommentar mit genau den
+drei Funktionen überschreibt, die hier gesucht waren: *„FUN_8c056dd8 + FUN_8c058cfc +
+FUN_8c05b8a0"*. Der Unterschied ist nur, dass der Raum-Respawn den Gegner zusätzlich an einen
+Spawnpunkt versetzt. **`API[570]` ist der Respawn an Ort und Stelle.**
+
+### Das namenlose Global — und die verlorene 80
+
+`0x8c235588` hat in Ghidra keinen Namen und keinen sichtbaren Schreiber: drei Dateien reichen es
+als Zeigerargument weiter, keine schreibt es. Der Schreiber steht im Rohdisassemblat von
+`FUN_8c059384`, bei `0x8c0596d0`:
+
+```
+r1 = 0x8c235588        Ziel
+r2 = 0x8c2e1a64        Quelle -- der HELDENSPIEGEL
+r0 = 12 ; FUN_8c123e20
+0x8c23558c += 80.0
+```
+
+Also: **die letzte Alarmposition ist die Heldenposition, um 80 angehoben** — dieselben 80, die
+`obj_use.h` als `OBJ_USE_EYE` führt.
+
+Und damit fällt ein Fehler von (662) auf. Beide Verbraucher — `FUN_8c06e948` *und*
+`FUN_8c06e9b0` — holen das Global mit demselben Befehlspaar und heben **danach noch einmal um 80
+an**. Der Gegner bekommt den Ort mit **Held + 160**. `asb_room_respawn()` schrieb
+`hero->pos[1] + 80.0f` und hat die zwei Schritte der Kette zu einem zusammengezogen. Für eine
+Figur dieser Größe ist +160 auch die plausiblere Zahl — +80 liegt auf Hüfthöhe. Der Fehler war
+nicht zu sehen, solange nur **ein Ende** der Kette gelesen war.
+
+### Gebaut: `src/enemy_alert.{h,c}` + `enemy_reset_and_alert()`
+
+Das Modul führt das Global (`enemy_alert_global_set`, der Schreiber) und liefert es aus
+(`enemy_alert_deliver`, die zwei Zeilen der Verbraucher, inklusive der zweiten 80). Die
+**Bedingungen**, unter denen die DC auffrischt (`DAT_8c14b0dc` gesetzt, Gegnerzustand nicht 7/8),
+sind nicht nachgebaut — der Port setzt das Global je Bild. Das steht als Vereinfachung im Kopf,
+nicht als Lesung.
+
+`obj_tween_reset_object()` kam dazu, weil `FUN_8c056dd8` genau das ruft — `FUN_8c0e6974`, die
+Einzelobjekt-Hälfte des gestern gebauten Systems.
+
+### Gemessen
+
+Die 13 Aufrufstellen liegen alle hinter Flaggenprüfungen tief in geskripteten Folgen
+(`API[572]`/unlock_room, `API[273]`, `API[480]`) — beim bloßen Betreten eines Levels läuft keine
+an. Also eine Sonde, die wartet, bis `API[173]` überhaupt einen Gegner gespawnt hat, und ihn
+vorher absichtlich umlegt:
+
+```
+HH_API570_TEST="0:1", Archiv 15 (S27_HQ_3)
+[ai] HH_API570_TEST vorher:  tot=1 hp=0 patrouille=7 Ziel=0 sichtbar=0
+[alarm] Ziel (-11700, 1601, 540) -- Held +80 +80
+[ai] API[570]: Gegner 0 zurueckgesetzt und wieder im Spiel, Nachricht 4
+[ai] HH_API570_TEST nachher: tot=0 hp=40 patrouille=-2 Ziel=1 (-11700, 1601, 540) sichtbar=1
+```
+
+Dazu `HH_ENEMY_ALERT_TEST=1`, das die Kette ohne Spielzustand nachrechnet — weil genau die zwei
+Anhebungen das Einzige sind, was an ihr schiefgehen kann, und (662) genau daran eine verloren hat:
+
+```
+[alarm-test] Held Y=500 -> Global Y=580 (erwartet 580) -> Gegner Y=660 (erwartet 660) -- ok
+[alarm-test] X und Z unveraendert: 100/-250 gegen 100/-250 -- ok
+```
+
+Der Erzeuger druckt unter `HH_ENEMY_ALERT_TRACE=1` jedes 300. Bild seinen Wert, damit „das Global
+wird geführt" nicht bloß eine Behauptung bleibt: `[alarm] Global <- Held (-11700, 1472, 540), Y+80`.
+
+`src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 389 → **390/619 (63,0 %)**. `docs/env_vars.md` 228 → 231.

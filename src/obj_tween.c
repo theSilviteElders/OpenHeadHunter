@@ -45,6 +45,13 @@ void obj_tween_reset(void)   /* FUN_8c0e69a8 */
     memset(g_tw, 0, sizeof g_tw);
 }
 
+void obj_tween_reset_object(int obj_handle)   /* FUN_8c0e6974 */
+{
+    for (int i = 0; i < OBJ_TWEEN_MAX; i++)
+        if (g_tw[i].used && g_tw[i].handle == obj_handle)
+            memset(&g_tw[i], 0, sizeof g_tw[i]);
+}
+
 int obj_tween_count(void)
 {
     int n = 0;

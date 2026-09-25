@@ -28,6 +28,7 @@ Aufruf:  python3 tools/stale_refusals.py [--all]
          (`--all` zeigt auch Handler ohne Modultreffer)
 """
 import glob
+import json
 import os
 import re
 import sys
@@ -109,34 +110,89 @@ def is_inert(body):
     return True
 
 
+def load_corpus_call_counts():
+    """(750) docs/api_corpus_calls.md, von tools/api_corpus_calls.py --write.
+    None, wenn die Datei fehlt -- die Spalte bleibt dann leer."""
+    try:
+        txt = open(os.path.join(ROOT, 'docs', 'api_corpus_calls.md'),
+                   encoding='utf-8').read()
+    except OSError:
+        return None
+    m = re.search(r"```json\s*(\{.*?\})\s*```", txt, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except ValueError:
+        return None
+
+
 def main():
     show_all = '--all' in sys.argv
     modules = {os.path.basename(f)[:-2] for f in glob.glob(os.path.join(ROOT, 'src', '*.c'))}
+    # (750) `main` ist ein gewoehnliches englisches Wort ("the main loop") und
+    # trifft als Modulname nur Rauschen. Das ist eine benannte Ausnahme, keine
+    # Laengenregel -- die hatte `bike`, `music` und `paths` mitgenommen.
+    modules -= {'main'}
     rows = []
     for idx, region, body in handlers():
-        m = REFUSAL.search(region)
+        # (750) ERST GLAETTEN, dann suchen. Zwei der vier Muster arbeiten mit
+        # Zeichenklassen (`no [a-z/ +-]{0,50}exists on this port`), und die
+        # brechen an jedem Zeilenumbruch samt Kommentarstern. `API[513]`
+        # (65 Aufrufe) schreibt "No\n * bike/vehicle system exists on this
+        # port" und fiel deshalb still durch -- waehrend `API[51]` mit
+        # demselben Satzbau durchkam, weil SEIN Muster `[^.]` benutzt, das
+        # auch Umbrueche frisst. Das Glaetten stand schon in der Datei, nur
+        # zehn Zeilen zu spaet: es wurde erst fuer die ANZEIGE gemacht.
+        flat = re.sub(r'\s*\n\s*\*?\s*', ' ', region)
+        m = REFUSAL.search(flat)
         if not m or not is_inert(body):
             continue
-        named = sorted({mo for mo in modules if len(mo) > 5 and mo in region})
+        # (750) Frueher: `len(mo) > 5 and mo in region`. Die Laengengrenze
+        # sollte Fehltreffer kurzer Namen verhindern und hat dafuer VIER
+        # Module ganz unsichtbar gemacht -- `bike`, `main`, `music`, `paths`.
+        # `API[513]` (65 Aufrufe) sagt woertlich "No bike/vehicle system
+        # exists on this port", und `src/bike.c` gibt es seit (700): die
+        # Zeile stand da und wurde nie gezeigt. Statt der Laenge jetzt eine
+        # Wortgrenze -- damit trifft `bike` und `bikes` nicht `bikelike`.
+        named = sorted({mo for mo in modules
+                        if re.search(r'\b%s\b' % re.escape(mo), flat)})
         for rx, mod in KEYWORDS:
             if mod in modules and re.search(rx, m.group(0), re.I):
                 if mod not in named:
                     named.append(mod)
         # Ein bereits ausgesprochener `INERT:`-Grund heisst: geprueft.
-        checked = 'INERT:' in region
+        checked = 'INERT:' in flat
         # Der Absagetext geht ueber Zeilen und Kommentarsterne -- ohne das
         # Glaetten zerfaellt die Tabelle genau bei den langen Faellen.
-        txt = re.sub(r'\s*\n\s*\*?\s*', ' ', m.group(0)).strip()
-        rows.append((idx, named, checked, txt[:56]))
+        txt = m.group(0).strip()
+        rows.append((idx, named, checked, txt[:52]))
+
+    # (750) Die NACHFRAGE dazu. Eine veraltete Absage auf einem Eintrag, den
+    # kein Skript ruft, ist keine Arbeit -- erst die Aufrufzahl macht aus der
+    # Liste eine Rangfolge. Zahlen aus docs/api_corpus_calls.md
+    # (tools/api_corpus_calls.py --write); fehlt die Datei, bleibt die Spalte
+    # leer, statt eine Zahl zu erfinden.
+    calls = load_corpus_call_counts()
+    def demand(i):
+        return -1 if calls is None else calls.get(str(i), 0)
 
     hit = [r for r in rows if r[1]]
     print('%d inerte Handler mit einer "gibt es hier nicht"-Absage; '
           '%d davon nennen ein gebautes Modul' % (len(rows), len(hit)))
+    if calls is None:
+        print('(ohne Aufrufzahlen -- erst '
+              '`python3 tools/api_corpus_calls.py --write` laufen lassen)')
     print()
-    print('%-9s %-9s %-28s %s' % ('API', 'geprueft', 'passendes Modul', 'Absage'))
-    for idx, named, checked, txt in (rows if show_all else hit):
-        print('API[%3d]  %-9s %-28s %s'
-              % (idx, 'ja' if checked else '--', ','.join(named) or '-', txt))
+    print('%-9s %-7s %-9s %-26s %s'
+          % ('API', 'Aufrufe', 'geprueft', 'passendes Modul', 'Absage'))
+    out = rows if show_all else hit
+    out = sorted(out, key=lambda r: (-demand(r[0]), r[0]))
+    for idx, named, checked, txt in out:
+        d = demand(idx)
+        print('API[%3d]  %-7s %-9s %-26s %s'
+              % (idx, '?' if d < 0 else d, 'ja' if checked else '--',
+                 ','.join(named) or '-', txt))
     return 0
 
 

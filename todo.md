@@ -55900,3 +55900,102 @@ sortierten Liste von (748). `docs/env_vars.md` bei 223. Regression 11/12/27/47 s
 Frage, ob die beiden sich wirklich überschreiben — oder multiplizieren.** (458) hat zwei Schreiber
 gesehen, wo zwei Faktoren standen, und die Unterscheidung lag in einer Funktion, die dieselbe
 Sitzung schon offen hatte.
+
+## 2026-09-25 (750) Das Werkzeug für veraltete Absagen übersah 47 von 83 — ein Zeilenumbruch
+
+Der nächste Posten der Rangliste war `API[513] clear_bike_ik_flag`, 65 Aufrufe, Absage „No
+bike/vehicle system exists on this port" — und `src/bike.c` gibt es seit (700). Ein Lehrbuchfall
+für `tools/stale_refusals.py`. Nur: **das Werkzeug listete ihn nicht.**
+
+### Erst die Sache, dann das Werkzeug
+
+Nach (749)s Lehre zuerst den Leser aufmachen. `DAT_8c151d18` hat genau zwei, beide im Bildtakt
+`FUN_8c04ceac`:
+
+```c
+if (DAT_8c151d18 == 0) { ... FUN_8c08d890(pad, 8/7) ... }
+if (_DAT_8c246138 == 6 && DAT_8c151d18 == 0)
+    DAT_8c23ecb0[i] = FUN_8c08d890(pad, 0/1);
+```
+
+Das ist **keine IK-Flagge**, sondern eine **Eingabesperre**: sie hält das Lesen des Pads an.
+`_DAT_8c246138 == 6` ist Spielmodus 6 = Motorrad, und `DAT_8c23ecb0` ist die Eingabeachsenreihe,
+die `hero_input.h` schon beschreibt.
+
+Ihr Erzeuger ist `FUN_8c0c9930`, die **Absturz- und Neustartfolge des Motorrads** — sie fasst
+`_DAT_8c2e1584` an, die belegte Motorradgeschwindigkeit:
+
+| Schritt | |
+|---|---|
+| sofort | Eingabe sperren, Zähler `DAT_8c151d20 = 0` |
+| bei 0x32 | `FUN_8c09ff64(0, 10)` — **die Musikblende aus (749)** — und `FUN_8c070114(0,1,10)`, die Bildblende |
+| ab 0x3c | Sperre lösen, `FUN_8c095444(...)` = der Levelwechsel aus `API[229]` |
+
+Das Korpus passt lückenlos: **alle 22 Aufrufer von `API[513]` sind Außenlevel** — `S*_FA`
+(FactoryArea), `S*_BA` (BeachArea), `S*_AP_OUT`, `SXX_LAB_OUTDOOR`. Und `API[512]`, das die Sperre
+**setzt**, hat **null** Aufrufe: im ausgelieferten Spiel wird sie nur gelöst, nie gesetzt.
+
+Gebaut wird trotzdem nichts, aber aus einem neuen Grund: der Erzeuger ist nicht portiert, also gibt
+es nichts zu lösen. Drei seiner vier Hälften liegen inzwischen bereit (Musikblende aus (749),
+`screen_fade`, `asb_request_level_change`) — was fehlt, ist der Auslöser am Kopf von
+`FUN_8c0c9930`, und der ist FPU-verkleistert und noch nicht roh gelesen.
+
+### Und warum das Werkzeug ihn verschwieg
+
+**Zwei blinde Flecken, beide in einer Zeile.**
+
+*Erstens die Längengrenze.* Die Modulzuordnung lautete `len(mo) > 5 and mo in region` — gedacht
+gegen Fehltreffer kurzer Namen, mit der Nebenwirkung, dass **vier Module unsichtbar** waren:
+`bike`, `main`, `music`, `paths`. Ersetzt durch eine **Wortgrenze**, damit `bike` trifft und
+`bikelike` nicht. `main` bleibt draußen, aber als benannte Ausnahme — es ist ein gewöhnliches Wort
+(„the main loop"), keine Längenfrage.
+
+*Zweitens, und viel größer: der Zeilenumbruch.* Von den vier Absagemustern arbeiten zwei mit
+Zeichenklassen:
+
+```
+no such [^.]{0,60}exists on this port        <- [^.] frisst auch Umbrueche
+no [a-z/ +-]{0,50}exists on this port        <- bricht an jedem "\n     * "
+```
+
+`API[51]` kam mit „No such system exists on this port" durch, `API[513]` mit „No\n * bike/vehicle
+system exists on this port" nicht — **gleicher Satzbau, anderes Muster.** Die Glättung
+(`\s*\n\s*\*?\s*` → Leerzeichen) stand längst in der Datei, nur zehn Zeilen zu spät: sie wurde erst
+für die **Anzeige** gemacht, nicht für die **Suche**.
+
+Die Wirkung ist keine Kleinigkeit:
+
+| | vorher | nachher |
+|---|---|---|
+| gefundene Absagen | 36 | **83** |
+| davon mit gebautem Modul | 13 | **41** |
+
+**Mehr als die Hälfte aller Kandidaten war unsichtbar** — und zwar seit das Werkzeug existiert.
+
+### Merksatz
+
+**Ein Werkzeug, das nach Prosa sucht, muss die Prosa erst glätten — und wer es an einer Stelle
+schon tut, tut es an der falschen.** Dass die Glättung in derselben Funktion zehn Zeilen tiefer
+stand, ist der eigentliche Punkt: der Autor wusste von dem Problem und hat es nur für die Ausgabe
+gelöst. Verwandt mit [[feedback_own_docs_stale_next_to_fix]], aber im Code statt in der Doku.
+
+Und: **ein Filter, der Fehltreffer verhindern soll, braucht eine Zählung dessen, was er
+wegfiltert.** `len > 5` klang harmlos und hat vier Module verschluckt, darunter das, um das es hier
+ging.
+
+### Die Liste, nach Nachfrage sortiert
+
+`stale_refusals.py` trägt jetzt eine Aufrufspalte (aus `docs/api_corpus_calls.md`, sonst leer statt
+geraten) und sortiert danach. Die höchsten **ungeprüften** Einträge:
+
+| Aufrufe | | Modul | |
+|---|---|---|---|
+| 46 | `API[574]` | `paths` | `add_patrol_halt_point` |
+| 22 | `API[350]` | `indicator,object` | `register_target_marker` |
+| 22 | `API[511]` | `bike,indicator` | `init_race_gate_ui` |
+| 18 | `API[496]` | — | `clear_enemy_freeze` |
+| 16 | `API[216]` | `bike,object` | `add_track_attach_node_type0` |
+
+`API[574]` mit 46 Aufrufen und `src/paths.c` daneben ist der nächste Schritt.
+
+Regression 12/27 sauber.

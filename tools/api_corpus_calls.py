@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""api_corpus_calls.py -- wie oft ruft der Korpus jeden CALL_API-Eintrag?
+
+Warum das eine eigene Frage ist (todo.md (747)): `tools/progress_bars.py`
+fuehrt unter "why inert" eine Liste "no such sentence (look here first)" --
+Handler, die nichts tun und dafuer keinen Grund nennen. Die Liste liest sich
+wie eine Arbeitsschlange. Beim Nachzaehlen hatten **45 ihrer 50 Eintraege
+keinen einzigen Aufrufer** im ganzen Korpus. Das ist kein Loch im Port,
+sondern eines in der Buchfuehrung -- und ohne diese Zahl ist es nicht zu
+sehen.
+
+Der Zaehler liest die `.ASB`-Dateien selbst, nicht ueber `inspect_asb.py` als
+Unterprozess: 456 Prozessstarts dauern Minuten, ein Durchlauf hier unter
+einer Sekunde. Das Format ist dasselbe, das `inspect_asb.py` im Kopf
+dokumentiert:
+
+    u32 magic; u32 instr_count; [instr_count x {u32 opcode, u32 operand}]
+
+Opcode **0x07** ist CALL_API, der Operand die Tabellennummer. Der Operand ist
+immer ein Literal im Bytecode -- es gibt keinen berechneten Aufruf --, also
+ist die Zahl exakt und nicht geschaetzt.
+
+    python3 tools/api_corpus_calls.py                 # Tabelle, absteigend
+    python3 tools/api_corpus_calls.py --zero          # nur die ohne Aufrufer
+    python3 tools/api_corpus_calls.py 23 60 71        # nur diese Nummern
+    python3 tools/api_corpus_calls.py --write         # docs/api_corpus_calls.md
+
+`--write` legt die Tabelle ab, damit `progress_bars.py` sie lesen kann, ohne
+selbst den Korpus zu durchlaufen.
+"""
+
+import argparse
+import glob
+import json
+import os
+import struct
+import sys
+
+ASB_MAGIC_MASK = 0xFFFF0000   # die Version steht im oberen Wort
+CALL_API = 0x07
+API_COUNT = 619
+
+DEFAULT_GLOBS = ('assets/*/SCRIPT/*.ASB', 'assets/*/*.ASB')
+
+
+def scan_file(path):
+    """{api_index: Aufrufe} fuer eine .ASB-Datei. Leer bei kaputtem Kopf."""
+    out = {}
+    try:
+        d = open(path, 'rb').read()
+    except OSError:
+        return out
+    if len(d) < 8:
+        return out
+    _magic, n = struct.unpack_from('<2I', d, 0)
+    # Eine Instruktion ist 8 Byte; ein Kopf, der ueber die Datei hinauszeigt,
+    # ist kein Skript dieses Formats.
+    if n <= 0 or 8 + n * 8 > len(d):
+        return out
+    for i in range(n):
+        op, arg = struct.unpack_from('<2I', d, 8 + i * 8)
+        if op == CALL_API and arg < API_COUNT:
+            out[arg] = out.get(arg, 0) + 1
+    return out
+
+
+def scan_corpus(globs):
+    files = []
+    for g in globs:
+        files.extend(sorted(glob.glob(g)))
+    calls = {}
+    scripts = {}
+    for p in files:
+        per = scan_file(p)
+        for idx, c in per.items():
+            calls[idx] = calls.get(idx, 0) + c
+            scripts.setdefault(idx, set()).add(os.path.basename(p))
+    return files, calls, scripts
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('indices', nargs='*', type=int,
+                    help='nur diese API-Nummern zeigen')
+    ap.add_argument('--zero', action='store_true',
+                    help='nur die Nummern ohne jeden Aufrufer')
+    ap.add_argument('--write', action='store_true',
+                    help='docs/api_corpus_calls.md schreiben')
+    ap.add_argument('--glob', action='append', default=None,
+                    help='Suchmuster fuer .ASB-Dateien (mehrfach moeglich)')
+    args = ap.parse_args()
+
+    globs = tuple(args.glob) if args.glob else DEFAULT_GLOBS
+    files, calls, scripts = scan_corpus(globs)
+    if not files:
+        print('keine .ASB-Dateien gefunden unter %s' % ', '.join(globs),
+              file=sys.stderr)
+        return 1
+
+    used = sorted(calls, key=lambda i: (-calls[i], i))
+    zero = [i for i in range(API_COUNT) if i not in calls]
+
+    print('%d Skripte, %d von %d API-Eintraegen werden ueberhaupt gerufen '
+          '(%d nie).' % (len(files), len(calls), API_COUNT, len(zero)))
+
+    if args.indices:
+        for i in args.indices:
+            print('  API[%3d]  %5d Aufrufe in %3d Skripten'
+                  % (i, calls.get(i, 0), len(scripts.get(i, ()))))
+    elif args.zero:
+        print('\nohne jeden Aufrufer (%d):' % len(zero))
+        for k in range(0, len(zero), 16):
+            print('   ' + ' '.join('%3d' % i for i in zero[k:k + 16]))
+    else:
+        print()
+        for i in used:
+            print('  API[%3d]  %5d Aufrufe in %3d Skripten'
+                  % (i, calls[i], len(scripts[i])))
+
+    if args.write:
+        os.makedirs('docs', exist_ok=True)
+        with open('docs/api_corpus_calls.md', 'w') as f:
+            f.write('# Aufrufe je CALL_API-Eintrag im Korpus\n\n')
+            f.write('Erzeugt von `tools/api_corpus_calls.py` aus %d `.ASB`-'
+                    'Dateien. Der Operand von CALL_API ist immer ein Literal '
+                    'im Bytecode, also sind die Zahlen exakt.\n\n'
+                    % len(files))
+            f.write('%d von %d Eintraegen werden gerufen, **%d nie**.\n\n'
+                    % (len(calls), API_COUNT, len(zero)))
+            f.write('```json\n%s\n```\n'
+                    % json.dumps({str(i): calls[i] for i in sorted(calls)},
+                                 indent=0, sort_keys=True))
+        print('\ndocs/api_corpus_calls.md geschrieben')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

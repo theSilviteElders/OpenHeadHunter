@@ -55999,3 +55999,85 @@ geraten) und sortiert danach. Die höchsten **ungeprüften** Einträge:
 `API[574]` mit 46 Aufrufen und `src/paths.c` daneben ist der nächste Schritt.
 
 Regression 12/27 sauber.
+
+## 2026-09-25 (751) Haltepunkte — und der Leser, den erst die Literalsuche zeigte
+
+(750)s Liste nannte `API[574] add_patrol_halt_point`: 46 Aufrufe, nie nachgeprüft, Modul
+`src/paths.c` daneben. **Das Modul war ein Fehltreffer** — `paths.c` ist die *Dateipfad*-Auflösung,
+nicht die Navigation. Der erste Treffer meiner eigenen (750)-Änderung ist ein Homonym, und das
+gehört gesagt: die Modulspalte rät aus einem Wort, sie prüft nichts.
+
+Die Absage selbst („that table isn't modeled on this port") war trotzdem echt und fällt jetzt.
+
+### Die Tabelle
+
+Eine eigene, bei `0x8c241f3c`, Schrittweite `0x58`, höchstens **8** Einträge. Je Eintrag der Pfad,
+bis zu **20** Knotennummern und deren Zahl. Beide Grenzen nennt das ROM selbst — „Too many halt
+points in patrol path…" und „Too many patrol paths. Increase MAX_PATROL_PATHS…".
+
+Über die Ghidra-Symbole fanden sich genau **zwei** Berührungen: `FUN_8c07ab84` (anhängen, das ist
+`API[574]`) und `FUN_8c07ab48` (zurücksetzen, aus dem Level-Vollreset). Ein Schreiber, ein
+Löscher, kein Leser — das liest sich wie tote Daten.
+
+**Es ist aber nicht so.** Die Literalsuche nach `0x8c241f3c`/`0x8c241f40`/`0x8c14b654` im
+Rohdisassemblat zeigt alle Stellen im Bereich `0x8c07ab48..0x8c07ad50` — und dort sitzt eine
+**dritte** Funktion, `FUN_8c07ac9c(pfad, knoten)`:
+
+```c
+for (i = 0; i < 8 && tab[i].pfad != pfad; i++) ;
+if (i < 8) for (j = 0; j < tab[i].anzahl; j++) if (tab[i].knoten[j] == knoten) return 1;
+return 0;
+```
+
+„Ist dieser Knoten ein Haltepunkt?" Sie rechnet ihre Adressen selbst aus (`i * 0x58 +
+-0x73dbe0c0`) und nennt `DAT_8c14b654` nie — deshalb war sie über die Symbolnamen unsichtbar.
+
+**Merksatz, und diesmal hat er einen Fehlschluss verhindert statt ihn zu korrigieren: „kein Leser"
+ist eine Frage, keine Antwort — die Adresse als LITERAL suchen.** Das steht so im Gedächtnis
+(`reference_find_dead_functions`), und es war zwei Minuten Arbeit gegen einen falschen Eintrag.
+
+### Was ein Haltepunkt bewirkt
+
+Der einzige Verbraucher ist `FUN_8c0635e0`, ein Gegner-Zielhandler:
+
+```c
+if (knoten.verbindungen == 1 || FUN_8c07ac9c(pfad, knoten)) {
+    FUN_8c0e0e00(gegner, 0, 0x5a);
+    FUN_8c0e0a4c(gegner, 0, 1);
+}
+```
+
+Ein Haltepunkt wirkt **genau wie eine Sackgasse**. `0x5a` = **90** Bilder, bei 30 Hz drei Sekunden.
+Damit ist auch die Frage beantwortet, die das Etikett offenließ: ein „halt point" ist kein Wegpunkt
+und kein Marker, sondern **eine Stelle, an der der Patrouillierende drei Sekunden stehen bleibt**.
+
+### Gebaut
+
+`src/patrol_halt.c/.h` mit beiden Grenzen aus dem ROM, `API[574]` füllt sie, und der
+Patrouillenläufer hält an — an Haltepunkten **und an Sackgassen**, weil das dieselbe Bedingung ist.
+Gemessen in HQ_2, das gar keine Haltepunkte registriert:
+
+```
+[patrol] Gegner 0 haelt an Knoten 0 von 'Path_Patrol_01' (Sackgasse), 90 Bilder
+[patrol] Gegner 0 haelt an Knoten 4 von 'Path_Patrol_01' (Sackgasse), 90 Bilder
+```
+
+### Eine Güteprüfung, die im Messwert selbst steckte
+
+Die DC rechnet die Weltposition über `FUN_8c0a1d7c(pfad, pos)` zu einer Knotennummer um; die
+Funktion ist FPU-verkleistert und nicht gelesen. Dieser Port nimmt den nächsten Punkt in XZ — eine
+**Deutung**, und im Kopf der Datei als solche markiert. Die Spur druckt die Entfernung mit, und
+damit prüft sich die Deutung selbst:
+
+> **34 Haltepunkte, 21 davon höchstens 2 Einheiten vom Knoten entfernt.** Die übrigen dreizehn
+> liegen 23 bis 571 Einheiten weg.
+
+Die Mehrheit spricht dafür — der Autor hat die Punkte auf die Knoten gesetzt. Die dreizehn anderen
+sprechen dagegen, dass es die ganze Wahrheit ist: entweder rechnet `FUN_8c0a1d7c` auf die *Strecke*
+zwischen zwei Knoten, oder es gibt eine zweite Regel. **Das bleibt offen und steht im Kopf der
+Datei**, statt unter einem runden Ergebnis zu verschwinden.
+
+Und die 34 sind selbst eine Kontrolle: der Korpus zählt 46 Aufrufe in vier Skripten, davon zwölf in
+`S69_DN` — dessen Archiv auf cd1 nicht existiert. 46 − 12 = 34, alle erreichbaren also registriert.
+
+Balken 3 bei **386/619 (62,4 %)**, `docs/env_vars.md` bei 225. Regression 11/12/27/47 sauber.

@@ -55568,3 +55568,79 @@ Gerät 2 (oben):   [imode] Aufzug: ... 3 Etagen, Start 1
 Beide Male führte die Wahl von Etage 3 sauber zu `request_level_change 'S48_HQ_3'`.
 
 Regression 11/12/27/47 sauber. Keine neue Umgebungsvariable.
+
+## 2026-09-25 (746) Die Sperren waren keine fremden Globale — es sind Felder des Heldenkontexts
+
+(743) hat fünf Adressen als „Heldenzustände, die dieser Port nicht führt" beiseitegelegt und
+ausdrücklich nicht geraten. Das war richtig, aber eine Subtraktion zu früh aufgehört. Der
+Heldenkontext liegt bei **0x8c2e1a14** — seit langem belegt. Also:
+
+| Adresse | = | Was |
+|---|---|---|
+| `0x8c2e1b10` | **ctx+0xfc** | der **Rennfaktor**, den `hero_input.h` beschreibt und `hero_run_factor()` führt |
+| `0x8c2e1b9c` | **ctx+0x188** | der **Bildzähler einer geskripteten Heldenaktion** |
+| `0x8c2e1ad8` | ctx+0xc4 | offen |
+| `0x8c2e1b6c` | ctx+0x158 | offen |
+| `0x8c2e1d3c` | ctx+0x328 | offen |
+
+Keine davon ist ein unbekanntes Global; es sind Felder einer Struktur, die dieser Port zur Hälfte
+schon modelliert. **Merksatz: bevor man eine Adresse „unbekannt" nennt, die bekannten Basiszeiger
+davon abziehen.** Fünf Subtraktionen haben zwei der fünf Fragen sofort beantwortet — und die
+anderen drei von „fremdes Global" zu „Feld Nr. n des Helden" befördert, was eine ganz andere
+Suchaufgabe ist.
+
+Die Zuordnung von `ctx+0x188` steht in zwei Lesern: `FUN_8c01c694` und `FUN_8c0b4306` vergleichen
+es mit `ctx+0x18c` und knüpfen daran `ctx+0x194 == 0x4d || == 0x4e` — und `ctx+0x194` ist der
+bekannte **Heldenzustand** (728). Ein Zählerpaar plus Zustandsprüfung ist ein laufender Vorgang,
+kein Schalter.
+
+Und die Gruppe ist nicht neu: **todo.md (711)** hat für die Kamerataste dieselben Felder gefunden —
+`ctx+0xfc ≤ 0,5`, `ctx+0x188 == 0 || ctx+0x198 != 8`, `ctx+0x328 == 1,0`. Zwei Systeme, ein
+Vorbedingungssatz. Dass (743) sie nicht wiedererkannt hat, lag nur an der Schreibweise: dort standen
+sie als absolute Adressen, hier als Versätze.
+
+### Ein Tor, das im Kopf der Datei stand und im Code fehlte
+
+`obj_use.h` beschrieb seit (743) wörtlich, dass `FUN_8c04ceac` vor der Suche
+`FUN_8c073980() == 5` prüft (`0x8c04d4c8: cmp/eq #5,r0`) — **gebaut war es nicht.** Der Port rief
+`obj_use_tick()` aus `game_main.c` heraus unter der Bedingung `sim`, also „der Leveltakt läuft".
+Das ist nicht dasselbe, und die Modustabelle aus (706) sagt genau, um wie viel nicht: von zwanzig
+Modi tragen **zwölf** das Leveltakt-Bit, und nur einer davon ist Modus 5.
+
+Zu den elf anderen gehören Modus **9** (das Aufzugsmodal), **10** (die Meldungsbox), **15** (die
+Fokusfolge) und **6** (das Motorrad). Ohne das Tor sucht die Geste dort weiter.
+
+Gemessen, und das Tor sagt jetzt auch, welches es war:
+
+```
+[imode] Aufzug: "Go to which floor?" ... Modus 9
+[use]   Suche aus: Spielmodus nicht 5
+[imode] fertig: Art=2 Antwort=3 Modus zurueck auf 5
+[use]   Ziel: Objekt 972, Skript 1, Verb 53 'Action', 39 Einheiten, Sicht frei
+```
+
+Der Kontrollfall dazu ist lehrreich: bei der Bestätigungsbox (`API[470]`, **Modus 11**) erscheint
+die Zeile **nicht** — weil Modus 11 den Leveltakt gar nicht trägt und `obj_use_tick()` dort nie
+gerufen wird. Das Tor wirkt also genau bei den Modi, die weitersimulieren, und genau dafür steht es
+im ROM.
+
+**Merksatz: eine Zeile in der eigenen Dokumentation ist kein Code.** Der Kopf von `obj_use.h`
+führte das Tor korrekt auf, mit Adresse und Befehl — und es war trotzdem nie gebaut. Beim nächsten
+Modul lohnt der Abgleich „was steht im Kopf, was steht im Rumpf" als eigener Schritt. Verwandt mit
+[[feedback_own_docs_stale_next_to_fix]], aber umgekehrt: dort war die Doku falsch, hier war sie
+richtig und einsam.
+
+### Gebaut
+
+Drei Tore vor der Suche, jedes mit seiner Quelle:
+* `game_mode_get() != 5` — `0x8c04d4c8`;
+* `hero_run_factor() != 0` — `ctx+0xfc`, die DC verlangt **exakt** 0, die Geste ist also auch beim
+  Ausrollen aus dem Rennen noch aus;
+* `!player_control_enabled()` — der Portgegenpart zu `ctx+0x188`s laufender Heldenaktion.
+
+`ctx+0xc4`, `+0x158` und `+0x328` bleiben ungebaut und unbenannt. Ehrlich gesagt: das
+Modus-Tor ist **gemessen**, das Rennen-Tor ist **verdrahtet, aber nicht gemessen** — kopflos gibt
+es keinen Auslöser für den rechten Trigger, und dafür extra eine Variable zu erfinden wäre mehr
+Gerüst als Befund.
+
+Regression 11/12/27/47 sauber.

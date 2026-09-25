@@ -55813,3 +55813,90 @@ Nach der Korrektur die fünf meistgerufenen blockierten Einträge:
 bereits. Das ist der nächste Kandidat, und diesmal steht eine Zahl dahinter, die stimmt.
 
 Regression nicht nötig (nur Werkzeuge und Doku).
+
+## 2026-09-25 (749) Die Musikblende — und `API[610]` setzt keinen Pegel, es blendet auf null
+
+(748)s ehrliche Rangliste nannte `API[610] set_music_fade_channel` mit 52 Aufrufen in 26 Skripten
+als besten Kandidaten: viel nachgefragt, und der Port **hat** ein Musiksystem. Die Absage von (458)
+lautete:
+
+> „dieser Port hat genau einen Musikpegel (`a64SetMusicVolume`), und den setzt seit (457) bereits
+> `API[607]`. Ein zweiter Schreiber auf dieselbe Zahl machte beide bedeutungslos."
+
+Diese Absage ist falsch, und der Beweis liegt in einer Funktion, die (457) schon gelesen — und
+missverstanden — hatte.
+
+### `FUN_8c09ed38` ist keine Rampe, es ist ein Produkt
+
+(457) las dort „paarweise aufeinanderfolgende Basiswerte (850/854, 854/858, …) — die Gestalt einer
+stückweisen Rampe". Die Rohbefehle sagen etwas anderes:
+
+```
+n == 0 :  [0x8c24d850] * [0x8c24d888]      Basis x BLENDE
+n == 1 :  [0x8c24d854] * [0x8c24d894]      Basis x BLENDE
+n == 2 :  [0x8c24d858]                     nur Basis
+n == 3 :  [0x8c24d860]                     nur Basis
+n == 4 :  [0x8c24d85c]                     nur Basis
+```
+
+Die zwei Operanden jedes Produkts stammen aus **verschiedenen Blöcken** — die Basen mit
+Schrittweite 4, die Blenden mit Schrittweite 12. Ghidra packt zwei Floats in ein `double`, und
+dadurch sehen `850` und `854` benachbart aus. Es sind aber `850` und `888`.
+
+Damit fällt die Absage: `API[607]` schreibt die **Basis**, `API[610]` die **Blende**. Sie sind
+**zwei Faktoren eines Produkts**, keine zwei Schreiber einer Zahl. Und die Antwort auf „wofür
+stehen die zwei Kanäle" fällt gleich mit ab: **es sind die beiden blendbaren** — genau die zwei mit
+einem Multiplikator, genau die zwei, die `API[610]` erreichen kann. 2/3/4 haben keinen.
+
+### Und das Etikett war auch falsch
+
+`set_music_fade_channel(kanal, pegel)` — der Pegel ist gar kein Argument:
+
+```
+FUN_8c02ac88: zwei Pops -> FUN_8c09ff64(r4 = zweiter Pop, r5 = erster Pop)
+FUN_8c09ff64: fldi0 fr4            <- der Pegel wird FEST auf 0,0 gesetzt
+              -> FUN_8c09fe68(kanal, dauer, pegel)
+```
+
+Das Korpus bestätigt beide Argumente: erstes immer 0 oder 1, zweites aus {0, 10, 15, 20, 30} —
+Bildzahlen, keine Pegel. Häufigster Aufruf `(0, 20)`, 37 Mal. Also
+**`API[610](kanal, dauer)` = Kanal in `dauer` Bildern auf null blenden.**
+
+### Ein einseitiger Bau wäre schlechter als keiner
+
+`API[610]` kann nur ausblenden. Hätte ich nur das gebaut, wäre die Musik nach dem ersten
+Ausblenden für immer stumm — schlimmer als der bisherige Zustand. Also erst die Gegenstücke suchen,
+und es gibt zwei:
+
+* **`API[612]`** (`FUN_8c02ace0`) ruft denselben Rumpf mit einem Pegel **vom Skript**:
+  `(kanal, pegel, dauer)`. Sein Etikett war `set_global_tint_channel (tentative, low confidence)` —
+  auch falsch. 7 Aufrufe in 3 Skripten.
+* **`FUN_8c09edbe`** setzt `0x8c24d888`/`0x8c24d88c` per `fldi1` auf 1,0 und die Schrittweiten auf
+  0, und läuft aus `FUN_8c094e6c` — dem Level-Vollreset, den `api_219` seit (164) namentlich kennt.
+
+Der Reset ist also kein Porteinfall, sondern ROM. Beide sind gebaut.
+
+### Gemessen
+
+```
+[asb]   set_music_levels(0.50 0.70 0.20 0.50) -> Musikpegel 128 (war 160)
+[musik] Blende Kanal 1: 1.00 -> 0.00 in 0 Bildern (Schritt 0.0000), Pegel jetzt 0/255
+```
+
+S22_GS schaltet den Musikstrom beim Levelstart stumm — vorher hat der Port das ignoriert und
+weitergespielt. Der **Kontrollarm** zeigt, dass der Schalter greift: mit `HH_MUSIC_FADE=0` läuft
+dieselbe Blende durch die Spur, aber der Pegel bleibt bei **128/255** statt auf 0 zu fallen.
+
+Ein Fehler unterwegs, klein aber lehrreich: die erste Spur meldete „ab 0.00" für eine Blende, die
+bei 1,00 anfing — sie druckte den Ausgangswert **nach** der Zuweisung. Eine Spur, die den Zustand
+nach der Änderung als „vorher" ausgibt, macht jede Blende wie einen Nulldurchlauf aussehen.
+
+### Bilanz
+
+Balken 3 steht bei **385/619 (62,2 %)** — zwei Einträge mehr, beide aus der nach Nachfrage
+sortierten Liste von (748). `docs/env_vars.md` bei 223. Regression 11/12/27/47 sauber.
+
+**Merksatz: wenn eine Absage lautet „das würde einem vorhandenen Wert widersprechen", ist die
+Frage, ob die beiden sich wirklich überschreiben — oder multiplizieren.** (458) hat zwei Schreiber
+gesehen, wo zwei Faktoren standen, und die Unterscheidung lag in einer Funktion, die dieselbe
+Sitzung schon offen hatte.

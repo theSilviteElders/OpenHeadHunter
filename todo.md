@@ -55483,3 +55483,88 @@ braucht einen anderen. Verwandt mit (713)s Overlay-Blindstelle, aber eine Stufe 
 Aufnahme falsch, hier der Zuschnitt.
 
 Regression 11/12/27/47 sauber. `docs/env_vars.md` unverändert (kein neuer Schalter).
+
+## 2026-09-25 (745) Zwei Abstände, drei Verwendungen — und HQ_2s Aufzugs-Anomalie löst sich auf
+
+(743) hat den Abstand der Benutzungsgeste als „räumlich" notiert und dazu ehrlich geschrieben: „ob
+die DC dort eine höhere Standfläche hat, ist **nicht nachgesehen**". Beim Nachsehen stellte sich
+heraus, dass die Frage falsch gestellt war — es gibt nicht *einen* Abstand.
+
+### Was Ghidras `CONCAT44`-Brei verdeckt hat
+
+`FUN_8c09ddfc` ruft **zwei** Abstandsfunktionen hintereinander auf. Im Dekompilat sieht die erste
+nach totem Code aus (ihr Ergebnis landet in einem `unique0x…`-Platzhalter). Im Rohdisassemblat ist
+die Familie bei `0x8c011500` sofort lesbar — vier kleine Helfer, die sich nur in zwei Details
+unterscheiden:
+
+| Adresse | Form | Bedeutung |
+|---|---|---|
+| `0x8c011526` | 3× `fsub`, `fipr`, `fsqrt` | räumliche **Länge** |
+| `0x8c011542` | `mov #8,r0`, 2× `fmul`, `fsqrt` | waagerechte **Länge** |
+| `0x8c01155a` | 3× `fsub`, `fipr`, **kein** `fsqrt` | räumliches **Quadrat** |
+| `0x8c011574` | `mov #8,r0`, 2× `fmul`, kein `fsqrt` | waagerechtes **Quadrat** |
+
+Das `mov #8,r0` ist der ganze Unterschied: `@r4` und `@(8,r4)` sind Komponente **0 und 2**, also x
+und z. Und die Suche benutzt beide an **drei** Stellen verschieden:
+
+```
+0x8c09ded6  FUN_8c011574 -> @(52,r15)      ; waagerecht
+0x8c09dee6  FUN_8c01155a -> @(48,r15)      ; raeumlich
+0x8c09def2  fcmp/gt 25600, d3              ; Reichweite     -> RAEUMLICH
+0x8c09df02  fcmp/gt d_xz, 1600             ; Kegelschwelle  -> WAAGERECHT
+0x8c09df58  Bestwert gegen @(52,r15)       ; "naechstes"    -> WAAGERECHT
+0x8c09dfb0  fcmp/gt 25600, Bestwert        ; der HINWEIS    -> WAAGERECHT
+```
+
+Von den vier Verwendungen ist **eine** räumlich und **drei** sind waagerecht. Der Port hatte
+überall die räumliche genommen.
+
+**Merksatz: wenn zwei Aufrufe direkt hintereinander stehen und einer „tot" aussieht, ist er
+wahrscheinlich nicht tot, sondern das Dekompilat verliert sein Ergebnis.** Vier Zeilen
+Rohdisassemblat haben hier mehr gesagt als zwanzig Zeilen `CONCAT44`. Dieselbe Lehre wie bei den
+FPU-Fällen in [[project_sh4_rom_ground_truth]], nur eine Stufe subtiler: dort log Ghidra, hier hat
+es geschwiegen.
+
+Am Messwert ist der Unterschied nicht klein. Dasselbe Objekt, derselbe Standpunkt:
+
+```
+Objekt 978 ... 124 raeumlich, 53 waagerecht ... Hq\E3_HQ_2_ELEVATOR_DEVICE_1
+```
+
+112 Einheiten Höhenunterschied. Nach der waagerechten Regel ist das Gerät mit **53** näher als der
+Aufzugsboden mit 62 — nach der räumlichen mit **124** deutlich ferner. Und die 40er-Schwelle greift
+jetzt bei Dingen, die fast senkrecht über Jack hängen: ein Schalter an der Wand über ihm braucht
+keinen Kegel mehr, weil er waagerecht direkt vor ihm ist.
+
+Das korrigiert auch (743)s letzten offenen Punkt. Dort stand, ein Wandschalter 260 Einheiten über
+dem Boden sei „von unten unerreichbar". Das stimmt für die **Reichweite** weiterhin (die ist
+räumlich), aber nicht für die Auswahl darunter — und der Satz ließ offen, welche der vier Stellen
+gemeint war. Jetzt sind alle vier benannt.
+
+### HQ_2s Aufzugs-Anomalie, nebenbei erledigt
+
+(741) hatte eine Zeile offen gelassen: in **8 von 10** Aufrufstellen von `API[472]` ist der Zweig
+`Etage == Marke` genau der mit der Meldung „I'm already on that floor" — die Marke ist also die
+Etage, auf der man steht. In S48_HQ_2s **zwei** Stellen versetzt derselbe Zweig Jack stattdessen.
+
+Die Positionen der Geräte, die (741) nicht hatte, lösen das auf:
+
+| Gerät | Ort | Marke | `Etage == Marke` |
+|---|---|---|---|
+| `ELEVATOR_DEVICE_1` | y = **311** (unten) | 2 | versetzt nach y = 522 (**hinauf**) |
+| `ELEVATOR_DEVICE_2` | y = **600** (oben) | 1 | versetzt nach y = 300 (**hinunter**) |
+
+Jedes Gerät wählt das **andere** Stockwerk vor. Der Grund ist der Aufzug selbst: in HQ_2 ist er ein
+Lastenaufzug **innerhalb eines Levels**, der zwei Ebenen desselben Raums verbindet — da ist die
+sinnvolle Vorauswahl das Ziel. In den anderen acht Fällen verlässt der Aufzug das Level, und die
+Vorauswahl ist der Startstand. Das vierte Argument ist also immer der **vorausgewählte Knopf**;
+welche Bedeutung der hat, entscheidet das Skript. Gemessen, von beiden Geräten aus:
+
+```
+Gerät 1 (unten):  [imode] Aufzug: ... 3 Etagen, Start 2
+Gerät 2 (oben):   [imode] Aufzug: ... 3 Etagen, Start 1
+```
+
+Beide Male führte die Wahl von Etage 3 sauber zu `request_level_change 'S48_HQ_3'`.
+
+Regression 11/12/27/47 sauber. Keine neue Umgebungsvariable.

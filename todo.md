@@ -56198,3 +56198,117 @@ des Tors — Zustände, Zähler, Übergänge — und nennt die Assets nur in sei
 ohne Zeichner hätte nichts, worin er landet.
 
 Regression nicht nötig (nur Kommentare).
+
+## 2026-09-25 (754) `API[216]`/`[217]` sind keine „attachment nodes" — es sind Bewegungsspuren
+
+Nächster Posten der nach Korpusnachfrage sortierten Liste: **`API[216]`, 16 Aufrufe**, Etikett
+`add_track_attach_node_type0`, Absage „No such attachment-node system exists on this port". Der
+Kommentar hat seine eigene Schwäche benannt — *„plausibly course/checkpoint markers … but this is
+INFERENCE, not confirmed by any string literal"* —, und die Inferenz war falsch. Der Regel aus (753)
+folgend zuerst `FUN_8c024d28`/`FUN_8c0e6768` in `src/*.h` gegreppt: **kein Treffer**, diesmal steht
+die Antwort in keinem Nachbarheader. Also den Verbraucher aufgemacht.
+
+### Was das System ist
+
+`API[216]` und `API[217]` legen denselben 0x24-Byte-Knoten an einer doppelt verketteten Liste an
+`objekt+0x1bc` an und unterscheiden sich in **einem Byte**:
+
+```
++0x00  Art: 0 = drehen (API[216]), 1 = verschieben (API[217]), 2 = blinken
++0x04  verbleibende Bilder      +0x08  Verzögerung
++0x10  drei Floats (12 Byte, per FUN_8c123e20 am Stück kopiert)
++0x1c  nächster                 +0x20  vorheriger
+```
+
+Der Takt ist `FUN_8c0f1bd8` über das globale Objektfeld, und `FUN_8c0e683c` ist der ganze Inhalt:
+Verzögerung herunterzählen, dann je Bild anwenden, dann die Bilderzahl herunter; `FUN_8c0e692e`
+nimmt danach heraus, was auf null steht. Die zwei Anwender sind **belegt**, nicht erschlossen:
+
+* `FUN_8c01113e(objekt+8, vec3)` addiert auf `+0xc`/`+0x1c`/`+0x2c` — genau die drei
+  Translationsfelder der 3×4-Zeilenmatrix (`m[3]`, `m[7]`, `m[11]`). Dieselbe Funktion, die (164)
+  in `api_219` schon als „adds it to the character's matrix" gelesen hat.
+* `FUN_8c0ca67c(objekt, vec3)` hebt die Translation heraus, baut aus dem Tripel eine Drehmatrix,
+  multipliziert, setzt die Translation zurück, orthonormiert. Eine Drehung um den eigenen Ursprung.
+
+Also: **`API[216](objekt, rx, ry, rz, verzögerung, bilder)` dreht, `API[217]` verschiebt** — je
+Bild, für `bilder` Bilder.
+
+### Die Einheit stand im Bytecode des Aufrufers
+
+Das Übliche wäre, „Bogenmaß" aus der Größenordnung zu erraten. Nötig war es nicht: an vier
+Aufrufstellen steht im `.ASB` selbst `PUSH_FLT 45.0; PUSH_FLT 0.017453293; FLT_MUL` — **π/180, die
+Gradumrechnung, im Skript ausgerechnet**. Der Erzeuger belegt die Einheit seines eigenen Arguments.
+Damit lesen sich alle 33 Aufrufstellen von selbst:
+
+| Level | Aufruf | Bedeutung |
+|---|---|---|
+| S41_46_BANK | `216(obj, 0, 0.5°, 0, 0, 180)`, dann `216(obj, 0, −0.5°, 0, 180, 180)` | vier Blätter 90° auf, nach 6 s wieder zu |
+| S28_30_HQ_4 | `216(obj, 0, 0.4°, 0, 0, 0x7fffffff)` | dauerhaft drehend |
+| S27_HQ_3 | `216(obj, 2°, 0, 0, 0, 90)` | 180° um X in 3 s |
+| S22_GS | `217(obj, 0, −0.5, 0, 0, 440)` | 220 Einheiten abwärts in 14,7 s |
+| S27_HQ_2 | `217(obj, 0, −0.2, 0, 8, 50)` | nach 8 Bildern 10 tief |
+
+`0x7fffffff` als Bilderzahl ist die Selbstauskunft, dass die zweite Zahl eine **Dauer** ist.
+
+### Gebaut: `src/obj_tween.{h,c}`
+
+Fester Pool, ein Objektgriff je Spur (die DC hängt die Knoten ans Objekt; dieser Port hat diese
+Kopplung nicht). Verschiebung additiv auf `pos[]`, Drehung auf `rot[]`; für Objekte mit eigener
+Weltmatrix beides direkt auf die Matrix, dort exakt wie im ROM. Die Gleichsetzung „Winkel addieren"
+= „um die eigene Achse nachdrehen" gilt nur für **eine** Achse — nachgezählt, nicht angenommen:
+**an allen 33 Aufrufstellen ist höchstens eine der drei Komponenten ungleich null**.
+
+`frames <= 0` wird abgelehnt statt nachgebaut: die DC zählt dort auf −1 herunter, und der Kehrer
+prüft auf *genau* 0, also würde so ein Knoten nie entfernt. Keine Aufrufstelle tut das (Minimum 1).
+
+### Gemessen — und die Messung hat einen fremden Schreiber gefunden
+
+Archiv 12 (S22_GS), kopflos, 400 Bilder:
+
+```
+[tween] drehen Objekt 435 um (0.0000, 0.3000, 0.0000) je Bild, 9999999 Bilder
+[tween] drehen Objekt 434 um (0.0000, 0.3000, 0.0000) je Bild, 9999999 Bilder
+```
+
+Die Namen: **`Gasstation\store_fan00`** und **`Store_fan01`** — die zwei Deckenventilatoren im
+Tankstellenladen, 0,3 rad je Bild. Damit ist die ganze Kette nicht nur gelesen, sondern benannt.
+
+Der erste Messlauf zeigte aber nur **einen** Ventilator drehen. Der zweite stand bei
+`rot=(0, 0.291, 0)` — nach 300 Anwendungen. Dafür ist im Modul ein Zähler eingebaut, der genau das
+sichtbar macht: die Spur merkt sich, mit welchem Wert sie das Feld verlässt, und zählt, wie oft sie
+es beim nächsten Schritt anders vorfindet.
+
+```
+Objekt 435 "store_fan00" nach 300 Bildern: rot=(0, 86.790, 0), fremd überschrieben 3x
+Objekt 434 "Store_fan01" nach 300 Bildern: rot=(0,  0.291, 0), fremd überschrieben 75x
+```
+
+Ein gdb-Watchpoint auf `rot[1]` hat den Schreiber benannt: **`objman_check_los_to_player()`**,
+`object.c:813`. Ihr eigener Kommentar sagt, welche Population dort noch übrig ist — *„other animated
+props"* —, gedreht wurde aber **jedes** nicht-statische Objekt mit einem Modell. Ein Deckenventilator
+ist eine DYNO-Requisite ohne Animation; die Zeile hat seine Gier alle acht Bilder auf den Spieler
+zurückgesetzt. Bedingung auf `obj->anim` ergänzt, wie der Kommentar es selbst behauptet:
+
+```
+Objekt 435 nach 300 Bildern: rot=(0, 90.000, 0), fremd überschrieben 0x
+Objekt 434 nach 300 Bildern: rot=(0, 90.000, 0), fremd überschrieben 0x
+```
+
+300 × 0,3 = 90,000, auf drei Stellen. Kontrollarm `HH_OBJ_TWEEN=0`: null Zeilen.
+
+Der Verschiebungsarm hängt im Korpus an Auslösern, läuft also beim bloßen Betreten keines Levels an
+— ein einseitig gemessener Bau wäre schlechter als einer mit benannter Lücke, deshalb
+`HH_OBJ_TWEEN_TEST="1:434:0:-0.5:0:15:20"`: Wartezeit eingehalten, Ende nach 20 Bildern,
+`pos[1]` 863,6 → **853,6**, also exakt 20 × (−0,5).
+
+### Was offen bleibt
+
+Art **2**, der Blinker: er schaltet `objekt+3` um — dasselbe Byte, das `FUN_8c0f1bd8` gleich darauf
+abfragt, um `FUN_8c0f1d84` zu rufen. Kein Eintrag der Skript-API legt so einen Knoten an; sein
+Erzeuger liegt woanders und ist hier nicht gesucht worden. Die Konstante steht im Kopf, damit der
+Nächste nicht bei null anfängt.
+
+`src/asb_api.c`, `src/asb_vm.c` und `src/object.c` sind WIP-Dateien des Nutzers — bearbeitet,
+nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 387 → **389/619 (62,8 %)**. `docs/env_vars.md` 225 → 228.

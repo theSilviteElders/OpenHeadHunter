@@ -56600,3 +56600,88 @@ Verhaltens, nicht das Anlaufen des richtigen.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **393/619 (63,5 %)**. `docs/env_vars.md`
 233 → 235.
+
+## 2026-09-25 (758) `API[569]` ist der fehlende Erzeuger — und Modus 3 heißt „gar nicht"
+
+Die frisch erzeugte Liste veralteter Absagen (`tools/stale_refusals.py` nach
+`api_corpus_calls.py --write`) zeigt oben einen ungeprüften Posten mit neun Aufrufen:
+**`API[569] configure_room_extra`**, Absage *„No such room field is modeled on this port"* —
+und als passendes Modul neuerdings `enemy_alert`, das gestern in (755) entstand.
+
+Die Absage ist falsch, und zwar auf die lehrreiche Art: **beide Felder sind seit (662)
+modelliert.** `AsbRoom.spawn_mode` ist `raum+0x474`, `AsbRoom.spawn_mask` ist `raum+0x478`,
+beide werden vom Respawn gelesen. Was fehlte, war ihr **Erzeuger** — und das ist genau dieser
+Eintrag:
+
+```
+API[569](raum, modus, maske)  ->  raum+0x474 = modus ; raum+0x478 = maske
+```
+
+### Der Erzeuger zu lesen korrigiert zwei Dinge am Verbraucher
+
+`FUN_8c06e9b0` filtert so:
+
+```
+if (maske == 0) waehler = -1;              // "am weitesten weg"
+else            waehler = zufall % anzahl;
+
+je Punkt:  in_zelle = (punkt[5]==DAT_8c14d790 && punkt[6]==DAT_8c14d794);
+  if (modus==0 || (modus==1 && in_zelle) || (modus==2 && !in_zelle))  -> Kandidat
+```
+
+**1. Modus 3 lässt keinen Punkt durch.** Die Kette kennt nur 0, 1 und 2; bei 3 bleibt
+`local_54` NULL und der Respawn tut nichts. Das ist kein Randfall — **fünf der neun
+Aufrufstellen setzen 3**:
+
+| Skript | Raum | Modus | Maske |
+|---|---|---|---|
+| S27_HQ_3 | 7 | **3** | 0 |
+| S37_39_MALL_GAR | 44 | **3** | 0 |
+| S37_39_MALL_MF | 53 | **3** | 0 |
+| SXX_LAB_CORRIDOR | 81 | **3** | 2 |
+| SXX_LAB_ELEVATOR | 89 | **3** | 2 |
+| LICENCE_A03/AA03/B03/C03 | 35 | 0 | 2 |
+
+In den vier VR-Prüfungen wird nachgesetzt, in den fünf Spielräumen nicht. (662) hat den Modus
+mangels Erzeuger auf 0 stehen lassen — *„so mode 0 = every point"* — und damit in Räumen
+nachgesetzt, in denen die DC es nicht tut.
+
+**2. Der Zufall hängt an `maske != 0`, nicht an `maske & 1`.** (662) las Bit 0 als „zufällige
+Wahl"; das ROM prüft den ganzen Wert. Das Korpus benutzt Bit 0 **nie** — die einzige
+vorkommende Maske ist 2 —, und genau deshalb fällt der Unterschied ins Gewicht: unter `& 1`
+wählte der Port bei Maske 2 den entferntesten Punkt, das ROM einen zufälligen.
+
+### Gebaut: `src/room_spawn.{h,c}`
+
+Die zwei Regeln als eigenes, prüfbares Stück, plus der Erzeuger in `api_569` und die
+korrigierte Auswahl in `asb_room_respawn`. Die Zellenprüfung braucht einen Zellenbegriff für
+Spawnpunkte, den dieser Port nicht hat: Modus 0 und 3 sind ohne ihn entscheidbar und werden
+exakt nachgebaut, 1 und 2 werden wie 0 behandelt — **benannt, nicht stillschweigend**, und in
+die vorsichtige Richtung (zu viele Punkte, nie zu wenige).
+
+### Gemessen
+
+```
+[raum-test] Modus: 0=1/1  1=1/0  2=0/1  3=0/0 (in Zelle / ausserhalb)
+[raum-test] Modus 3 kann spawnen: 0 (erwartet 0); Modus 0: 1 (erwartet 1)
+[raum-test] Wahl: maske 0 -> -1 (erwartet -1), maske 2 -> 1, maske 1 -> 0 -- ok
+```
+
+Und live, in genau den zwei Gestalten, die das Korpus vorhersagt:
+
+```
+Archiv 15 (S27_HQ_3):        Raum  7  Modus 3 -- kein Punkt kommt durch, Maske 0
+Archiv 19 (S37_39_MALL_GAR): Raum 44  Modus 3 -- kein Punkt kommt durch, Maske 0
+Archiv 47 (LICENCE_C03):     Raum 35  Modus 0,                           Maske 2 -- zufaellige Wahl
+```
+
+Drei von drei auf cd1 erreichbaren Aufrufstellen, jede mit dem Wert, den das Korpus
+vorhersagt.
+
+Was **nicht** gemessen ist: ein tatsächlicher Respawn. Der braucht einen toten Gegner, und den
+liefert ein passiver Lauf nicht. Belegt sind der Erzeuger und die Regel, nicht ihr Ausgang im
+Spiel.
+
+`src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 393 → **394/619 (63,7 %)**. `docs/env_vars.md` 235 → 236.

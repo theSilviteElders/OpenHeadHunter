@@ -56517,3 +56517,86 @@ die Hinweiskopplung ist ungeprüft, und eine ungeprüfte Kopplung ist kein Gewin
 `src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 390 → **393/619 (63,5 %)**. `docs/env_vars.md` 231 → 233.
+
+## 2026-09-25 (757) `API[614]`s Rumpf stand in `api_202` — eine Implementierung im falschen Handler
+
+Nächster Posten: **`API[614]`, 6 Aufrufe**, Etikett `set_trackable_visibility_by_index`, Absage
+*„another trackable-object visibility/registry table … distinct table not otherwise identified"*.
+Die Regel aus (753) zuerst — `grep 8c150dec src/*.h`:
+
+```
+src/agd_loader.h:285:  DC ITEM record, 0x0c bytes, base DAT_8c150dec, end DAT_8c150df0
+docs/formats.md:1710:  FUN_8c090010 [linkt] to every ITEM that got an object (DAT_8c150dec, stride 0xc, at +8)
+```
+
+Die „nicht identifizierte" Tabelle ist die **AGD-ITEM-Tabelle**, und `+8` ist das gespawnte
+Objekt. `obj+3` ist das Sichtbarkeitsbyte — dasselbe, das `API[21]`/`[22]` schreiben und das
+(754)s Blinker umschaltet. Also `set_item_visible(index, flagge, wert)`, mit
+`FUN_8c07ba18` = `cond_flag_set(0x30, …)` als zweiter Hälfte.
+
+Das Korpus belegt beide Wächter des ROM einzeln: `(-1, 0, 0)` löst nur die Flagge aus,
+`(7, -1, 0)` nur die Sichtbarkeit.
+
+### Und dann stand das alles schon da — im falschen Handler
+
+Beim Greppen nach `FUN_8c07ba18` traf ich `asb_api.c:12052`, und zwar mitten in **`api_202`**:
+
+```c
+static void api_202(asb_script_t *s)   /* [202] set_enemy_ai_override_flag */
+{
+    int vis614 = asb_pop_int(s);
+    int flag614 = asb_pop_int(s);
+    int idx614 = asb_pop_int(s);
+    int h614 = agd_item_object_handle(idx614);
+    ...
+}
+```
+
+Die Variablennamen sagen es selbst. Der Absatz „IDENTIFIED + IMPLEMENTED 2026-08-20" im
+Kommentar darüber beschreibt `API[614]`, nicht `API[202]` — die Arbeit war getan und **einen
+Handler zu früh eingesetzt**. `api_614` selbst poppte drei Werte und tat nichts.
+
+### Was das angerichtet hat — gemessen, nicht vermutet
+
+`API[202]` hat 13 Aufrufstellen, alle in `S01_04_MOVIE`. Eine Spur im fehlplatzierten Rumpf:
+
+```
+[dbg202] Gegenstand 1073741825 -> Griff -1 (fehlt), Flagge 0 <- 1
+[dbg202] Gegenstand 1073741830 -> Griff -1 (fehlt), Flagge 2 <- 1
+[dbg202] Gegenstand 1073741830 -> Griff -1 (fehlt), Flagge 3 <- 1
+```
+
+`1073741825` ist `0x40000001` — **`ASB_ENEMY_HANDLE_BASE + 1`**. Das Skript reicht einen
+Gegnergriff aus `API[173]` durch, und der fehlplatzierte Rumpf las ihn als Gegenstandsnummer.
+`agd_item_object_handle()` findet dafür nichts, also lief die **sichtbare Hälfte ins Leere** —
+kein Gegenstand wurde je versteckt. Die **Flaggenhälfte lief nicht ins Leere**: acht Aufrufe
+schrieben `cond_flag_set(0x30, 0|2|3, …)` in einem Level, in dem die DC Bank 0x30 nie anfasst.
+
+Nach der Verschiebung, mit dem neuen `HH_COND_FLAG_TRACE=1` nachgezählt:
+
+```
+31 Flaggenschreibvorgänge in S01_04_MOVIE, davon 0 in Bank 0x30   (vorher: 8)
+```
+
+### `api_202` bekommt eine ehrliche Absage
+
+Dieser Port führt keinen KI-Überschreibsatz je Gegner (`enemy+0x4d1c`/`+0x4d20` und die zwei
+Bewegungsschalter). Der Handler poppt seine drei Werte und sagt das mit einem `INERT:`-Grund,
+statt fremde Arbeit zu tun.
+
+### Warum der Balken sich nicht bewegt
+
+Balken 3 bleibt bei **393/619**, und das ist die richtige Lesart: ein Handler hat einen Rumpf
+bekommen, einer ihn verloren. Die Zahl war schon vergeben — nur an den falschen Eintrag. Ein
+Fortschrittsbalken kann eine Fehlplatzierung nicht sehen; **nur das Lesen des Rumpfes neben
+seinem Kommentar** kann es.
+
+`API[614]` selbst ist auf cd1 nicht auslösbar: seine sechs Aufrufstellen liegen in
+`SXX_LAB_DOME_BOSS`, `SXX_SHIP_CARGO` und `SXX_SHIP_MAIN_F2` — alle drei cd2-Archive. Das steht
+hier als Grenze der Messung, nicht als Nebensatz: belegt ist die **Entfernung** des falschen
+Verhaltens, nicht das Anlaufen des richtigen.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **393/619 (63,5 %)**. `docs/env_vars.md`
+233 → 235.

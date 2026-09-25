@@ -56081,3 +56081,68 @@ Und die 34 sind selbst eine Kontrolle: der Korpus zählt 46 Aufrufe in vier Skri
 `S69_DN` — dessen Archiv auf cd1 nicht existiert. 46 − 12 = 34, alle erreichbaren also registriert.
 
 Balken 3 bei **386/619 (62,4 %)**, `docs/env_vars.md` bei 225. Regression 11/12/27/47 sauber.
+
+## 2026-09-25 (752) `API[350]` ist der Benutzungshinweis — und die Antwort stand im Nachbarn
+
+(750)s Rangliste nannte `API[350] register_target_marker (tentative, low confidence)`: 22 Aufrufe,
+nie nachgeprüft, Absage „No such marker system exists on this port", Modul `indicator` daneben.
+
+Die Auflösung brauchte keinen einzigen neuen ROM-Lesevorgang. `FUN_8c0272d0` leitet auf
+**`FUN_8c082b48`** weiter — und genau diese Adresse steht seit ihrer Entstehung in `use_prompt.h`:
+
+> `FUN_8c082b48(icon)` — life = 20, mode = 1, caption = 0
+
+Also der **Benutzungshinweis** in seiner bildlosen Form: `Hud\Use_bg` als Platte, darauf das
+`IndicatorItem` mit dem Symbol `icon`, 20 Bilder lang. `use_prompt_show_icon()` gibt es im Port
+gebaut und bis heute ungenutzt. **Zum dritten Mal in vier Einträgen fiel eine Absage durch das
+Lesen eines Nachbarn** (vgl. (743), (749)) — diesmal war der Nachbar sogar ein Header, der die
+gesuchte Adresse namentlich führt.
+
+### Was die Zahl ist
+
+Der alte Kommentar nannte sie „an id/handle" und ließ offen, wofür. Zwei unabhängige Belege:
+
+**Aus dem Korpus.** 22 Aufrufe in 12 Skripten, jeder mit einem **Literal** zwischen 22 und 86, fast
+alle verschieden. Und in `SXX_LAB_ZWEIBERGS_AS` steht direkt dahinter:
+
+```
+177  PUSH_INT 74
+178  CALL_API 350
+179  PUSH_INT 74
+180  PUSH_INT 1
+181  CALL_API 312     ; consume_resource(74, 1)
+```
+
+**Aus dem Port.** Der vorhandene Selbsttest von `use_prompt` zeigt, dass die Kennung dort längst
+aufgelöst wird:
+
+```
+[prompt-test] used=3 [0]id=6 cap='Proximity Mine' [1]id=1 cap='Decoy Shells'
+                     [2]id=5 mode=1 cap='Missile Launcher'
+```
+
+Es ist eine **Gegenstandskennung**, und der Hinweis zeigt dessen Symbol. `API[350](74)` heißt
+„zeige den Hinweis für Gegenstand 74", und das Skript zieht ihn gleich danach vom Bestand ab.
+
+### Eine Sorge, die sich beim Nachrechnen auflöste
+
+Der TEXA-Satz `InvItems` hat laut Ladezeile **67 Bilder** — die Korpuswerte gehen bis **86**. Zehn
+der 22 lägen außerhalb. Das wäre ein Zeichen gewesen, dass „Kennung = Bildnummer" falsch ist.
+
+`hud_sprite_draw_frame()` klärt es: ist eine **Folgeliste** da (`seq_len > 0`, hier **117**
+Einträge), wird `idx % seq_len` genommen und über die Liste auf ein Bild abgebildet — die TEXA-Blöcke
+mit Flagge 1 sind indexgewählt. 22..86 liegt in 117. Der Index läuft also über die Folgeliste, nicht
+über die Bilder, und die Deutung hält.
+
+### Gebaut und offen
+
+`api_350` ruft jetzt `use_prompt_show_icon(gegenstand)`. **Nicht** gebaut ist die zweite Hälfte: die
+DC schreibt den Wert außerdem als `u16` in Platz `+8` des `+0x1a8`-Satzes des aktuellen Zielobjekts
+— jener Zustandssatz je Oberfläche aus (564), den dieser Port nicht führt. Das steht so im
+Kommentar.
+
+Kopflos ist der Aufruf nicht zu erreichen: alle 22 Aufrufstellen liegen tief in ihren Skripten
+(frühestens Befehl 634 von 866). Gemessen ist deshalb die **Anzeigehälfte** über den vorhandenen
+`HH_PROMPT_TEST`, nicht der Auslöser — das ist der ehrliche Stand.
+
+Balken 3 bei **387/619 (62,5 %)**. Regression 11/12/27/47 sauber.

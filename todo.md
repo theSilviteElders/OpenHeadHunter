@@ -56146,3 +56146,55 @@ Kopflos ist der Aufruf nicht zu erreichen: alle 22 Aufrufstellen liegen tief in 
 `HH_PROMPT_TEST`, nicht der Auslöser — das ist der ehrliche Stand.
 
 Balken 3 bei **387/619 (62,5 %)**. Regression 11/12/27/47 sauber.
+
+## 2026-09-25 (753) `FUN_8c0c9930` ist kein Absturz — (750) hat das Starttor falsch benannt
+
+Nächster Posten der Rangliste: `API[511] init_race_gate_ui`, 22 Aufrufe, Absage „No racing
+minigame UI/audio exists on this port", Modul `bike` daneben. Die Absage ist seit (694)/(700)/(726)
+überholt — es gibt `src/race_gate.c` **und** `src/race_track.c`. Und `race_gate.h` führt
+`FUN_8c0c96e4` namentlich als „Aufbau", mit allen Assets als Konstanten: `gate_back`, `logo`, 24
+`indicator`-Sprites, vier `Bike\RSCHECK*`-Klänge.
+
+Beim Lesen desselben Headers stand aber noch etwas anderes da:
+
+> „`FUN_8c0c9930` ist sein **Takt**; er zeichnet ausserdem `"%s %s"` mit `JACK WADE`."
+
+### Die Korrektur
+
+(750) hat `FUN_8c0c9930` als **„Absturz- und Neustartfolge des Motorrads"** eingeordnet. Das ist
+falsch. `race_gate.h` beschreibt denselben Code seit seiner Entstehung genauer, als ich ihn gelesen
+habe — als den Takt des **Starttors**, mit zwei Ästen, und mein „Absturz" ist sein Ast *frei*:
+
+```
+FREI (_DAT_8c270dd8 != 0):
+    n == 1   : Klang RSCHECKB am Tor, Tor ausblenden, Kamera umsetzen
+    n <  50  : Fahrzeugziel mitführen
+    n == 50  : FUN_8c09ff64(0, 10); FUN_8c070114(0, 1, 10)   -- Blenden
+    n >  60  : DAT_8c151d18 = 0; FUN_8c095444(DAT_8c151d24)  -- SZENENWECHSEL
+```
+
+Das ist keine Havarie, sondern die **geskriptete Durchfahrt**: das Tor geht auf, das Motorrad fährt
+sich selbst hindurch, Musik und Bild blenden ab, und die Szene wechselt auf den Namen aus
+`API[516]`. Genau das, was (700) als „Tore = Distriktübergänge" schon notiert hatte.
+
+**Was an (750) hält, hält weiterhin**, und wird durch die Korrektur sogar besser: `DAT_8c151d18`
+ist die **Eingabesperre** (zwei Leser in `FUN_8c04ceac`, beide halten das Pad-Lesen an), alle 22
+Aufrufer von `API[513]` sind Außenlevel, und `API[512]` hat null Aufrufe. Die Sperre wird gesetzt,
+**damit der Spieler während der Durchfahrt nicht lenkt** — und `n > 60` löst sie wieder. Dass ein
+Skript sie danach zusätzlich mit `API[513]` löscht, passt jetzt bruchlos ins Bild; unter der
+Absturz-Deutung war es nur plausibel.
+
+**Merksatz: bevor eine ROM-Funktion benannt wird, ihren Namen in `src/*.h` greppen.** Zum
+**vierten** Mal in fünf Einträgen (743, 749, 752, jetzt 753) stand die Antwort in einem eigenen
+Header. Diesmal war der Preis höher als sonst: nicht eine ungenutzte Gelegenheit, sondern ein
+falscher Eintrag, der einen Tag lang im Verzeichnis stand. `grep -rn FUN_8c0c9930 src/*.h` hätte
+zwei Sekunden gekostet.
+
+### `API[511]`
+
+Umbenannt zu `init_race_gate_assets`, mit einem genauen Grund statt des überholten:
+**`INERT:` die Konstanten sind da, die Zeichenschicht nicht.** `race_gate.c` modelliert die Logik
+des Tors — Zustände, Zähler, Übergänge — und nennt die Assets nur in seinem Selbsttest. Ein Lader
+ohne Zeichner hätte nichts, worin er landet.
+
+Regression nicht nötig (nur Kommentare).

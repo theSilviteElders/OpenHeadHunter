@@ -55644,3 +55644,86 @@ es keinen Auslöser für den rechten Trigger, und dafür extra eine Variable zu 
 Gerüst als Befund.
 
 Regression 11/12/27/47 sauber.
+
+## 2026-09-25 (747) Die Arbeitsschlange war zu 90 % leer — sie hatte nur keine Zahl
+
+Nach (746) war der Faden der Benutzungsgeste zu Ende, also die Frage: was als Nächstes? Statt zu
+raten, das eigene Werkzeug fragen. `tools/progress_bars.py --verbose` teilt die 236 untätigen
+API-Einträge nach Grund auf, und einer der Eimer heißt wörtlich **„no such sentence (look here
+first)"** — 50 Handler, die nichts tun und dafür keinen Grund nennen. Das liest sich wie eine
+Arbeitsschlange.
+
+Der erste Griff hinein war `API[23]`. Völlig unbenannt, nur zwei Popzeilen mit einem Kommentar am
+Rand. Der ROM-Rumpf (`FUN_8c021802`) ist zwölf Zeilen und sofort lesbar:
+
+```c
+maske = pop();  obj = pop();
+n = *(u16*)(*(int*)(obj + 4) + 6);              /* Oberflaechenzahl des Modells */
+for (i = 0; i < n; i++)
+    *(u8*)(*(int*)(obj + 0x1a4) + i) = (maske & (1 << i)) ? 0xff : 0;
+```
+
+Also `set_surface_visibility_mask(objekt, maske)` — Bit i schaltet Oberfläche i auf 0xff oder 0.
+Sauber, klein, und der Port hat mit `AOBModel::surf_visible[]` sogar schon das passende Feld.
+
+Und dann die Gegenfrage, bevor irgendetwas gebaut wird: **ruft das überhaupt jemand?**
+
+`API[23]`: **0 Aufrufe in 456 Skripten.**
+
+### Also alle fünfzig zählen
+
+| | |
+|---|---|
+| „look here first" | **50** |
+| davon **ohne jeden Aufrufer** im Korpus | **45** |
+| echte Schlange | **5** — `399 403 558 605 606`, mit je 1–2 Aufrufen |
+
+Fünfundvierzig von fünfzig. Die Liste war keine Arbeitsschlange, sondern eine Liste von Code, den
+kein ausgeliefertes Skript je erreicht. Und weil dieselbe Zählung gleich für die ganze Tabelle
+läuft: **170 der 619 Einträge werden nie gerufen** — 27 % der API.
+
+**Merksatz: bevor man eine Arbeitsschlange abarbeitet, zählt man, wie viel davon überhaupt
+nachgefragt wird.** Der Eimer hieß „look here first", und genau das habe ich getan — an der
+richtigen Stelle nachgesehen und die falsche Frage gestellt. „Warum tut das nichts?" war zwei
+Schritte zu früh; „wer braucht es?" ist die erste.
+
+### Gebaut: das Werkzeug, das die Zahl liefert
+
+`tools/api_corpus_calls.py` liest die `.ASB`-Dateien direkt statt über `inspect_asb.py` als
+Unterprozess — 456 Prozessstarts dauern Minuten, ein Durchlauf hier **0,06 s**. Der Operand von
+`CALL_API` ist immer ein Literal im Bytecode; es gibt keinen berechneten Aufruf, also sind die
+Zahlen exakt und nicht geschätzt.
+
+**Der Kontrollpunkt dafür stand schon in der Quelle.** `api_219`s Kommentar behauptet seit (164),
+die Registratur werde „aus genau 3 Aufrufstellen im ganzen 456-Datei-Korpus gefüllt, alle in
+SXX_LAB_ELEVATOR". Der neue Zähler, unabhängig geschrieben, sagt `API[219]: 3 Aufrufe in 1
+Skripten`. Eine von Hand ermittelte Zahl aus einer anderen Sitzung, exakt reproduziert — das ist
+der Beleg, dass der schnelle Leser dasselbe liest wie der langsame.
+
+`progress_bars.py --verbose` teilt den Eimer jetzt selbst auf und druckt beide Hälften:
+
+```
+no such sentence (look here first): 50 (21%) -- davon 45 OHNE jeden Aufrufer im Korpus
+  ohne Aufrufer: 23 60 71 75 91 102 ...
+  ECHTE Schlange: 399 403 558 605 606
+```
+
+Die Zahlen kommen aus `docs/api_corpus_calls.md` (`--write`), damit das Balkenwerkzeug nicht selbst
+den Korpus durchläuft. **Fehlt die Datei, entfällt der Split** und das Werkzeug sagt, wie man ihn
+bekommt — eine fehlende Messung wird nicht durch eine Annahme ersetzt.
+
+### Was das nicht heißt
+
+„Kein Aufrufer im Korpus" heißt nicht „tot". Es heißt: **auf CD 1 fragt kein Skript danach.** Die
+43 versteckten APIs des Adam-Bosskampfes sind das stehende Gegenbeispiel — `605`/`606`
+(Oberschenkelpanzer, Helm) stehen mit je ein bis zwei Aufrufen in der echten Schlange, und ihre
+Geschwister wären ohne die dortige Untersuchung ebenso „unbenutzt" gewesen. Die Zahl ordnet die
+Arbeit, sie erledigt sie nicht.
+
+`API[23]` bleibt deshalb ungebaut, aber nicht mehr unbenannt: der ROM-Rumpf steht jetzt im
+Kommentar, mit `INERT: kein Aufrufer im Korpus` als Grund — die Schreibweise, die
+`progress_bars.py` ausdrücklich erkennt. (Die Marker selbst stehen in `asb_api.c` und sind damit
+**uncommittet**.)
+
+Balken 3 steht bei **383/619 (61,9 %)**, einen Schritt über (744)s `API[599]`; der Block in
+`AGENTS.md` ist nachgezogen. Regression 11/27 sauber.

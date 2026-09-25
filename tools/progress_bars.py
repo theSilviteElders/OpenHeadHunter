@@ -136,7 +136,17 @@ SUPPORTED_EXTS = {
 # system exists on this port", "Not implemented".  Those are blocked on a
 # missing SUBSYSTEM, and wiring the API is the small half of the job.
 # The rest have no such sentence, which makes them the candidates worth
-# looking at first.
+# looking at first -- but only AFTER the fourth question below.
+#
+# (747) A fourth bucket, and it turned out to be the biggest part of the
+# third: does any shipped script call the entry AT ALL?  An inert handler
+# that no .ASB in the corpus ever reaches is not a gap in the port; it is
+# a gap in the bookkeeping.  When this split was first measured, **45 of
+# the 50 "look here first" entries had zero call sites** in the 456
+# scripts.  The count comes from tools/api_corpus_calls.py, cached in
+# docs/api_corpus_calls.md so this script does not have to walk the
+# corpus itself; without that file the split is simply omitted rather
+# than guessed.
 #
 # A third bucket matters as much as the other two: an entry whose own
 # comment says the DC function is a confirmed no-op is not a gap at all.
@@ -478,12 +488,49 @@ def main():
             print(f"faithful: the DC function is hollow too (ROM census): {len(faithful)} "
                   f"({len(faithful)/total_inert*100:.0f}%)", file=sys.stderr)
             print(" ".join(str(i) for i in faithful), file=sys.stderr)
-            print(f"no such sentence (look here first): {len(open_)} "
-                  f"({len(open_)/total_inert*100:.0f}%)", file=sys.stderr)
-            print(" ".join(str(i) for i in open_), file=sys.stderr)
+            never = load_corpus_call_counts()
+            if never is not None:
+                unused = [i for i in open_ if never.get(str(i), 0) == 0]
+                print(f"no such sentence (look here first): {len(open_)} "
+                      f"({len(open_)/total_inert*100:.0f}%) -- davon "
+                      f"{len(unused)} OHNE jeden Aufrufer im Korpus",
+                      file=sys.stderr)
+                print(" ".join(str(i) for i in open_), file=sys.stderr)
+                if unused:
+                    print("  ohne Aufrufer: " + " ".join(str(i) for i in unused),
+                          file=sys.stderr)
+                    real = [i for i in open_ if i not in unused]
+                    print("  ECHTE Schlange: " + (" ".join(str(i) for i in real)
+                                                  or "(leer)"), file=sys.stderr)
+            else:
+                print(f"no such sentence (look here first): {len(open_)} "
+                      f"({len(open_)/total_inert*100:.0f}%) -- "
+                      f"Aufruferzahlen fehlen, erst "
+                      f"`python3 tools/api_corpus_calls.py --write` laufen lassen",
+                      file=sys.stderr)
+                print(" ".join(str(i) for i in open_), file=sys.stderr)
             if contradicted:
                 print(f"comment says no-op, ROM has code: {len(contradicted)} -- "
                       + " ".join(str(i) for i in contradicted), file=sys.stderr)
+
+
+def load_corpus_call_counts():
+    """(747) docs/api_corpus_calls.md, von tools/api_corpus_calls.py --write.
+
+    Fehlt die Datei, wird None zurueckgegeben und der Split entfaellt --
+    eine fehlende Messung wird nicht durch eine Annahme ersetzt."""
+    import json, re
+    try:
+        txt = open("docs/api_corpus_calls.md", encoding="utf-8").read()
+    except OSError:
+        return None
+    m = re.search(r"```json\s*(\{.*?\})\s*```", txt, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except ValueError:
+        return None
 
 
 if __name__ == "__main__":

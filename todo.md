@@ -55727,3 +55727,89 @@ Kommentar, mit `INERT: kein Aufrufer im Korpus` als Grund — die Schreibweise, 
 
 Balken 3 steht bei **383/619 (61,9 %)**, einen Schritt über (744)s `API[599]`; der Block in
 `AGENTS.md` ist nachgezogen. Regression 11/27 sauber.
+
+## 2026-09-25 (748) Der neue Zähler zählte Dateien — und lief in eine Falle, die im Quelltext stand
+
+(747) hat ein Werkzeug gebaut, das die Nachfrageseite misst. Der nächste Schritt war, es auf den
+großen Eimer anzuwenden: die **154 „blockiert auf ein fehlendes Teilsystem"**-Einträge nach
+Aufrufen zu sortieren, damit sich sagen lässt, welches Teilsystem sich am meisten lohnt. Die Liste
+kam heraus, und ganz oben standen `API[590]` mit 78 Aufrufen und `API[116]/[117]/[118]` mit je 138.
+
+Dann las ich `api_590`s eigenen Kommentar, um zu prüfen, ob die Absage noch trägt:
+
+> „Die **45 Aufrufstellen in 45 Skripten** der Arbeitsliste waren **68 Archivkopien von
+> DECOY.ASB**."
+
+Genau diese Falle. Steht dort seit (537), steht sinngemäß im Gedächtnis (`scr-Spalte zählt
+ARCHIVKOPIEN`) — und mein Zähler ist hineingelaufen, einen Eintrag nach seiner Entstehung.
+
+### Die Messung
+
+```
+456 Dateien, 217 verschiedene INHALTE, 217 verschiedene NAMEN
+   68 Kopien: DECOY.ASB
+   68 Kopien: DSO_GRENADE.ASB
+   68 Kopien: DSO_MINE.ASB
+```
+
+Gemeinsame Requisitenskripte liegen in **jedem** Levelarchiv noch einmal. Wer Dateien zählt,
+multipliziert deren APIs mit 68. Die Wirkung auf die Rangliste:
+
+| | vorher | nachher |
+|---|---|---|
+| `API[590]` boss_encounter_director | 78 | **11** |
+| `API[116]`/`[117]`/`[118]` simulation_world_param | je 138 | je **3** |
+| `API[532]` deactivate_grenade_by_handle | 68 | **1** |
+| `API[51]` exclude_from_modifier_volumes | 163 | **163** |
+
+Drei der fünf Spitzenplätze waren Vervielfältigung. `API[51]` bleibt, weil seine 25 Skripte
+tatsächlich verschieden sind.
+
+**Der Kontrollpunkt ist wieder die eigene Quelle, und diesmal zweifach.** `api_590`s Kommentar
+nennt die echte Zahl: „`SXX_SHIP_DECK_BOSS.ASB` mit **zehn** Aufrufen und `DECOY.ASB` mit **einem**".
+Der entdoppelte Zähler sagt **11 Aufrufe in 2 Skripten**. Zehn plus eins. Eine von Hand ermittelte
+Zahl aus einer anderen Sitzung, exakt getroffen — dasselbe Muster wie (747)s `api_219`-Kontrolle,
+nur dass es diesmal den Fehler gefunden hat statt ihn zu bestätigen.
+
+### Was (747) trotzdem hält
+
+Die Kernaussage ist von der Entdopplung **nicht** berührt: Entdoppeln kann aus einer Null keine
+Zahl machen. „45 von 50 ohne jeden Aufrufer" bleibt stehen (jetzt 44 von 49, weil `API[23]` in
+(747) seinen `INERT:`-Grund bekommen hat und den Eimer verlassen hat), und „170 der 619 Einträge
+werden nie gerufen" ebenso. Falsch waren nur die Zahlen **über** null — also genau die, mit denen
+man priorisiert.
+
+### Gebaut
+
+`tools/api_corpus_calls.py` entdoppelt jetzt über den **Inhalts-Hash** statt über den Dateinamen.
+Beide Kriterien liefern hier dasselbe (217 = 217), aber der Inhalt ist das ehrliche: zwei gleich
+benannte Skripte in verschiedenen Archiven *könnten* sich unterscheiden, und dann zählen sie zu
+Recht doppelt. Die aufgeblähte Zahl wird nicht verschwiegen, sondern danebengestellt:
+
+```
+API[590]     11 Aufrufe in   2 Skripten   (x78 mit Archivkopien)
+API[ 51]    163 Aufrufe in  25 Skripten
+```
+
+**Merksatz: ein Werkzeug, das einen Korpus zählt, muss zuerst sagen, was ein Element ist.** „456
+Dateien" klang nach einer Korpusgröße und war eine Dateizahl. Der Unterschied ist Faktor 68 für die
+drei häufigsten Requisitenskripte — und unsichtbar, solange man nur die Summe ansieht. Verwandt mit
+[[feedback_same_value_every_site]]: dort verrät ein zu gleichmäßiges Ergebnis den kaputten
+Erzeuger, hier verriet es das auffällig glatte `138, 138, 138`.
+
+### Die ehrliche Rangliste
+
+Nach der Korrektur die fünf meistgerufenen blockierten Einträge:
+
+| Aufrufe | | |
+|---|---|---|
+| 163 | `API[ 51]` | `exclude_object_type_from_modifier_volumes` — Absage in (560) geprüft, trägt |
+| 65 | `API[513]` | `clear_bike_ik_flag` |
+| 64 | `API[ 26]` | `set_enemy_flag_and_fill_subarray` |
+| 52 | `API[610]` | `set_music_fade_channel(kanal, pegel)` |
+| 46 | `API[574]` | `add_patrol_halt_point` |
+
+`API[610]` sticht heraus: der Port **hat** ein Musiksystem, und `set_music_levels` läuft dort
+bereits. Das ist der nächste Kandidat, und diesmal steht eine Zahl dahinter, die stimmt.
+
+Regression nicht nötig (nur Werkzeuge und Doku).

@@ -93,13 +93,33 @@ typedef struct {
  *
  * ---- Offen, benannt statt geglaettet ----
  *
- *   `+0x7c` ist in 1942 Faellen eine kleine Zahl, in **51** aber gross,
- *   bis 9999999. Das liest sich wie eine Dauer mit einem "nie"-Sonderwert
- *   (dieselbe Gestalt wie `0x7fffffff` bei den Bewegungsspuren, (754)) --
- *   gemessen ist die Verteilung, nicht die Bedeutung.
- *
  *   `+0x110` und `+0x128` sind ueber den GANZEN Korpus konstant 0. Tote
  *   Parameter, oder solche, die nur cd2 benutzt.
+ *
+ * ---- (765) `+0x7c` ist die AUSSTOSSDAUER, und zwar belegt ----
+ *
+ * (762) hat an `+0x7c` 1942 kleine Zahlen und 51 Ausreisser gemessen und
+ * notiert, das "lese sich wie eine Dauer mit einem Sonderwert". Der
+ * Verbraucher sagt es jetzt: `FUN_8c0cb41c`, der Bildtakt eines Emitters,
+ * zaehlt `satz+0x54` je Bild hoch und vergleicht
+ *
+ *     if (satz+0x54 < bauplan[0x7c])  neue Partikel ausstossen
+ *     else                            satz+0x1c = 0   // Ausstoss beenden
+ *
+ * Also **Ausstossdauer in Bildern**. Und die 51 Ausreisser sind nicht ein
+ * Sonderwert, sondern **drei**, alle aus Neunen:
+ *
+ *     99999   16 mal        999999   31 mal        9999999   4 mal
+ *
+ * Kein `0x7fffffff`, wie es Code erzeugen wuerde -- das hat jemand in ein
+ * Autorenwerkzeug getippt. Bei 30 Hz sind selbst 99999 Bilder 55 Minuten,
+ * also "bis jemand es abschaltet".
+ *
+ * `+0x88` ist damit zweifach belegt: `FUN_8c0cabf0` legt
+ * `anzahl * 0x5c` Byte an, und `FUN_8c0cae12` nimmt denselben Wert als
+ * Ringgroesse (`satz+0x60 = (satz+0x60 + 1) % anzahl`) UND als Obergrenze
+ * der gleichzeitig lebenden Partikel (`satz+0x58 < anzahl`). Zwei
+ * unabhaengige Leser, dieselbe Zahl.
  */
 #define AOB_PPAR_WORDS   (0x138 / 4)   /* DC runtime record is 0x138 bytes */
 

@@ -57105,3 +57105,77 @@ Die vier `Smoke_Red` in S05_LAB sitzen jetzt an vier verschiedenen Punkten.
 `src/asb_api.c`, `src/game_main.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**.
+
+## 2026-09-27 (765) Der Emittertakt benennt, was die Zählung nur vermuten durfte
+
+(762) hat die PPAR-Wörter nach ihrer *Gestalt* sortiert und an `+0x7c` notiert: 1942 kleine
+Zahlen, 51 Ausreißer bis 9 999 999 — *„liest sich wie eine Dauer mit einem Sonderwert;
+gemessen ist die Verteilung, nicht die Bedeutung."* Dieser Schritt holt die Bedeutung.
+
+### Die Kette bis zum Schrittmacher
+
+(754) hatte `FUN_8c0f1bd8` gelesen: es läuft je Bild über das globale Objektfeld, tickt die
+Art-3-Objekte — und sammelt die **Art 4** in eine Liste ein. Art 4 sind seit (760) die
+Unterkomponenten, seit (761) die Partikelemitter. Wer die Liste leert, stand offen:
+
+```
+FUN_8c0f1c86:  while (Liste nicht leer)  FUN_8c0cb41c(Satz);   // rueckwaerts
+```
+
+Und `FUN_8c0cb41c` ist der ganze Bildtakt eines Emitters:
+
+```c
+if (satz+0x14 == 0) return;                        // laeuft nicht
+satz+0x54 += 1;                                    // altern
+FUN_8c0cbc2e(satz);                                // Partikel bewegen
+if (satz+0x1c == 1) {
+    if (satz+0x54 < bauplan[0x7c]) FUN_8c0cae12(satz);   // NEUE ausstossen
+    else                          satz+0x1c = 0;         // Ausstoss aus
+}
+if (satz+0x18 == 1) FUN_8c0cbd1c(satz);
+FUN_8c0cced4(satz);                                // einreihen/zeichnen
+```
+
+**`PPAR+0x7c` ist die Ausstoßdauer in Bildern.** Ein Zähler, der je Bild hochgeht, wird
+dagegen verglichen — eindeutiger geht es nicht.
+
+### Die „Sonderwerte" sind von Hand getippt
+
+Wenn `+0x7c` eine Dauer ist, müssen die 51 Ausreißer „für immer" heißen. Nachgezählt, welche
+Werte es sind:
+
+```
+     99999   16 mal        999999   31 mal        9999999   4 mal
+```
+
+**Drei Werte, alle aus Neunen.** Kein `0x7fffffff`, wie es Code erzeugen würde — das hat
+jemand in ein Autorenwerkzeug getippt, dreimal verschieden lang. Bei 30 Hz sind selbst 99 999
+Bilder 55 Minuten, also „bis es jemand abschaltet". Die Gestalt eines Wertes verrät, aus
+welcher Hand er kommt.
+
+### `+0x88` zum zweiten Mal, aus einem anderen Leser
+
+(762) hat `+0x88` als Anzahl gelesen, weil `FUN_8c0cabf0` `anzahl · 0x5c` Byte anlegt.
+`FUN_8c0cae12`, der Ausstoß, benutzt denselben Wert unabhängig davon **zweimal**: als
+Ringgröße (`satz+0x60 = (satz+0x60 + 1) % anzahl`) und als Obergrenze der gleichzeitig
+lebenden Partikel (`satz+0x58 < anzahl`). Und `+0x60` startet laut (760) bei `anzahl − 1`,
+läuft also beim ersten Ausstoß auf 0 über — drei Lesungen aus drei Funktionen, die sich
+decken.
+
+Damit ist der 0xa4-Laufzeitsatz weitgehend benannt und steht in `object_type.h`:
+
+```
++0x14 laeuft   +0x1c stoesst aus   +0x18 zweite Stufe   +0x54 Alter
++0x58 leben    +0x60 Ringzeiger    +0x98 Besitzer       +0x9c Bauplan
++0xa0 die Partikel, 0x5c je Stueck
+```
+
+### Was offen bleibt
+
+`FUN_8c0cbc2e` (die Bewegung) und `FUN_8c0cae12` (der Ausstoß, 835 Zeilen) sind
+FPU-verkleistert; ihre Ganzzahlteile sind gelesen, ihre Gleitkommateile nicht. Dort stehen
+die Geschwindigkeiten und Lebensdauern, die `particle_fx.c` weiterhin nicht kennt und nicht
+erfindet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619** — dieser Schritt baut kein
+Verhalten, er benennt Felder, die vorher nur eine Gestalt hatten.

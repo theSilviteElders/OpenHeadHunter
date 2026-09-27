@@ -56968,3 +56968,72 @@ Korpus jederzeit neu erzeugen lässt.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619** — dieser Schritt baut kein
 Verhalten, er macht ein Format lesbar.
+
+## 2026-09-27 (763) Am Ende der Emitterkette steht ein echtes Asset — 51 von 51
+
+(761) hat die Unterkomponenten als Partikelemitter benannt, (762) ihren Bauplan vermessen.
+Offen war die Frage, ob an deren Ende überhaupt etwas steht. `POBJ` heißt in `aob_loader.h`
+seit je *„the particle's own object/texture"* — nachgesehen hatte es niemand.
+
+`tools/aob_walk --psys` zählt es jetzt mit: **51 verschiedene POBJ-Namen über 1993 Emitter,
+kein einziger Emitter ohne**. Und jeder davon löst auf:
+
+```
+51 von 51 -> eine echte .AOB unter OBJECT/PARTICLESYSTEM/
+   3D_SPARK.AOB   GLASS_FRAGMENT.AOB   WOOD_DEBRIS.AOB   RAIN.AOB   ...
+```
+
+`RAIN.AOB` liegt in `S28_30_HQ_4` — genau dem Archiv, in dem (761) den Emitter `Rain`
+anlaufen sah. Die Kette ist lückenlos, vom Skriptaufruf bis zur Datei.
+
+### Gebaut: `src/particle_fx.{h,c}`
+
+Ein Cache, der das Partikelmodell zum POBJ-Namen auflöst (erst im offenen Archiv, dann über
+den archivübergreifenden Index — dasselbe Muster wie `hud_sprite.c`), und ein Zeichner, der
+es an den Emitterpunkt setzt.
+
+**Halb, und die Hälfte ist benannt.** Die *Bewegung* der Partikel steht nicht fest: von den
+47 Bauplanwörtern ist nach (762) eines als Anzahl belegt, zwei als boolesch, der Rest hat
+eine gemessene Gestalt und keine Bedeutung. Wer daraus Geschwindigkeiten und Lebensdauern
+ableitet, erfindet sie. Also wird **ein** Modell am Emitterpunkt gezeichnet, nicht
+`PPAR+0x88` bewegte Stück — streng weniger als die DC, aber nichts davon geraten.
+
+Ein `AOBModel` ist 0,7 MB; ein statisches Feld mit 24 davon wären 17 MB, die ein Level ohne
+Partikel genauso bezahlt. Also wird je Name eines angelegt, wenn er zum ersten Mal gebraucht
+wird.
+
+### Gemessen
+
+```
+Archiv 11 (S05_LAB)
+[asb] API[410]: Emitter 0..3 ('Smoke_Red') auf Objekt 375 an
+[pfx] 'Smoke_Red' geladen: 4 Vertices, 1 Oberflaechen
+[pfx] 'Smoke_Red' an (-7302, 340, 121) (Emitter ohne 3DTM -- Objektursprung)
+```
+
+**4 Vertices, 1 Oberfläche** — ein Quad, also genau das Partikel-Sprite, das man erwartet.
+Und der Kontrollarm trennt sauber:
+
+```
+HH_PARTICLE_FX=1 -> 244800 Zeichnungen, 1 Modell geladen, 0 fehlend
+HH_PARTICLE_FX=0 -> nichts
+```
+
+Die absolute Zahl sagt nur „es wird gezeichnet, und der Schalter schaltet ab" — die Laufzeit
+des Messlaufs war nicht festgeklemmt, also ist sie kein Durchsatzwert.
+
+### Was das Bild NICHT zeigt
+
+Ein Bildschirmfoto aus Archiv 11 zeigt die Partikel **nicht**: der Emitterpunkt
+(−7302, 340, 121) liegt außerhalb des Ausschnitts, in dem der Held bei einem passiven Lauf
+steht. Das steht hier, weil ein Bild ohne den gesuchten Gegenstand kein Beleg ist und auch
+nicht so aussehen soll.
+
+Zweite offene Stelle, gemessen statt geglättet: **alle vier Emitter jenes Objekts tragen kein
+`3DTM`**, zeichnen also auf denselben Punkt. Wie die DC sie auseinanderzieht, muss in den
+Bauplanwörtern stehen, die (762) unbenannt gelassen hat.
+
+`src/asb_api.c` und `src/game_main.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht
+committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**. `docs/env_vars.md` 236 → 238.

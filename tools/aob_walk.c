@@ -142,6 +142,8 @@ static long g_w_min[AOB_PPAR_WORDS], g_w_max[AOB_PPAR_WORDS];
 
 
 static void psys_pairs_count(const AobEmitter *e);
+static void psys_sprite_count(const AobEmitter *e);
+static void psys_sprites(void);
 static void psys_pairs(void);
 
 static int looks_like_float(uint32_t u)
@@ -182,6 +184,7 @@ static void psys_census(const AOBModel *m)
             else g_psys_other[k]++;
         }
         psys_pairs_count(e);
+        psys_sprite_count(e);
         static const int vec[3] = { 0x14, 0x24, 0x34 };
         for (int k = 0; k < 3; k++) {
             int w = PSYS_W(vec[k]);
@@ -248,6 +251,33 @@ static void psys_pairs_count(const AobEmitter *e)
     }
 }
 
+/* (763) Was steht in POBJ -- und gibt es das Asset? Der Kopf von
+ * aob_loader.h nennt es "the particle's own object/texture"; ob das ein
+ * Dateiname ist, hat niemand nachgesehen. */
+#define PSYS_MAX_SPRITES 256
+static char g_sprite[PSYS_MAX_SPRITES][32];
+static long g_sprite_n[PSYS_MAX_SPRITES];
+static int  g_sprite_count = 0;
+static long g_sprite_empty = 0;
+
+static void psys_sprite_count(const AobEmitter *e)
+{
+    if (!e->sprite[0]) { g_sprite_empty++; return; }
+    for (int i = 0; i < g_sprite_count; i++)
+        if (!strcasecmp(g_sprite[i], e->sprite)) { g_sprite_n[i]++; return; }
+    if (g_sprite_count >= PSYS_MAX_SPRITES) return;
+    snprintf(g_sprite[g_sprite_count], sizeof g_sprite[0], "%s", e->sprite);
+    g_sprite_n[g_sprite_count++] = 1;
+}
+
+static void psys_sprites(void)
+{
+    printf("\nPOBJ: %d verschiedene Namen, %ld Emitter ohne\n",
+           g_sprite_count, g_sprite_empty);
+    for (int i = 0; i < g_sprite_count; i++)
+        printf("  %-28s %5ld\n", g_sprite[i], g_sprite_n[i]);
+}
+
 static void psys_pairs(void)
 {
     printf("\nGekoppelt? (je Emitter nachgezaehlt, nicht Spalten verglichen)\n");
@@ -281,6 +311,7 @@ static void psys_report(void)
     printf("%s\n", none ? " (keine)" : "");
     psys_word_shapes();
     psys_pairs();
+    psys_sprites();
 }
 
 static void walk_dir(const char *dir)

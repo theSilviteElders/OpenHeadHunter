@@ -144,6 +144,9 @@ static long g_w_min[AOB_PPAR_WORDS], g_w_max[AOB_PPAR_WORDS];
 static void psys_pairs_count(const AobEmitter *e);
 static void psys_sprite_count(const AobEmitter *e);
 static void psys_sprites(void);
+static void psys_place_count(const AobEmitter *e);
+static void psys_places(void);
+static void psys_node_kind(const AOBModel *m, const AobEmitter *e);
 static void psys_pairs(void);
 
 static int looks_like_float(uint32_t u)
@@ -185,6 +188,8 @@ static void psys_census(const AOBModel *m)
         }
         psys_pairs_count(e);
         psys_sprite_count(e);
+        psys_place_count(e);
+        psys_node_kind(m, e);
         static const int vec[3] = { 0x14, 0x24, 0x34 };
         for (int k = 0; k < 3; k++) {
             int w = PSYS_W(vec[k]);
@@ -270,6 +275,56 @@ static void psys_sprite_count(const AobEmitter *e)
     g_sprite_n[g_sprite_count++] = 1;
 }
 
+/* (764) Wo sitzt ein Emitter? (763) hat gemessen, dass manche kein 3DTM
+ * tragen und deshalb auf den Objektursprung zeichnen. Die DC kann sie nicht
+ * alle uebereinanderlegen -- also muss die Stelle woanders stehen. Die zwei
+ * Kandidaten im PSYS-Block sind `3DTM` und `NODE`; gezaehlt wird, wer was
+ * hat, statt zu raten. */
+static long g_pl_both, g_pl_tm, g_pl_node, g_pl_none;
+static long g_node_min = 1 << 30, g_node_max = -(1 << 30);
+
+/* (764) Knotenindex oder KNOCHENPLATZ? Fuer `LINK` haelt CLAUDE.md fest,
+ * dass die tiefen Bits ein SLOT sind und ueber `slot_to_node[]` aufgeloest
+ * werden muessen -- wer das verwechselt, trifft den falschen Knoten. Fuer
+ * `PSYS/NODE` steht es nirgends. Also beides nachzaehlen: wie oft liegt der
+ * Wert im Knotenfeld, wie oft hat er einen gueltigen Platzeintrag. */
+static long g_nd_in_nodes, g_nd_in_slots, g_nd_neither, g_nd_total;
+
+static void psys_node_kind(const AOBModel *m, const AobEmitter *e)
+{
+    g_nd_total++;
+    int as_node = (e->node >= 0 && e->node < m->node_count);
+    int as_slot = (e->node >= 0 && e->node < AOB_MAX_BONE_SLOTS &&
+                   m->slot_to_node[e->node] >= 0 &&
+                   m->slot_to_node[e->node] < m->node_count);
+    if (as_node) g_nd_in_nodes++;
+    if (as_slot) g_nd_in_slots++;
+    if (!as_node && !as_slot) g_nd_neither++;
+}
+
+static void psys_place_count(const AobEmitter *e)
+{
+    int tm = e->have_matrix != 0;
+    int nd = e->node != 0;
+    if (tm && nd) g_pl_both++;
+    else if (tm)  g_pl_tm++;
+    else if (nd)  g_pl_node++;
+    else          g_pl_none++;
+    if (e->node < g_node_min) g_node_min = e->node;
+    if (e->node > g_node_max) g_node_max = e->node;
+}
+
+static void psys_places(void)
+{
+    printf("\nWo sitzt der Emitter? (3DTM / NODE)\n");
+    printf("  beides %ld, nur 3DTM %ld, nur NODE %ld, WEDER NOCH %ld\n",
+           g_pl_both, g_pl_tm, g_pl_node, g_pl_none);
+    printf("  NODE-Werte: %ld .. %ld\n", g_node_min, g_node_max);
+    printf("  von %ld Emittern: %ld als Knotenindex gueltig, %ld als "
+           "KNOCHENPLATZ gueltig, %ld als keines von beidem\n",
+           g_nd_total, g_nd_in_nodes, g_nd_in_slots, g_nd_neither);
+}
+
 static void psys_sprites(void)
 {
     printf("\nPOBJ: %d verschiedene Namen, %ld Emitter ohne\n",
@@ -312,6 +367,7 @@ static void psys_report(void)
     psys_word_shapes();
     psys_pairs();
     psys_sprites();
+    psys_places();
 }
 
 static void walk_dir(const char *dir)

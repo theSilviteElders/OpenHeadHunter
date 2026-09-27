@@ -56904,3 +56904,67 @@ steht hier, weil es beim nächsten Mal genauso aussehen wird.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 394 → **397/619 (64,1 %)**.
+
+## 2026-09-27 (762) Die PPAR-Parameter, gezählt statt gedeutet — und die Zählung widerlegt die Hälfte
+
+(761) hat die Unterkomponenten als Partikelemitter benannt. Was sie *tun*, hängt an ihrem
+Bauplan: `PPAR`, 47 Wörter, die `aob_loader.h` bewusst ohne Namen führt — *„what the fields
+mean was never established"*. Inzwischen ist der Verbraucher gelesen. `FUN_8c0cabf0` fasst
+beim Bauen genau sieben Wörter an:
+
+```
++0x88  alloc(wert * 0x5c)        die Partikel selbst
++0x04  ==0 -> Einheitsmatrix; ==1 -> Satzflagge bit 0
++0x3c/+0x40/+0x44   je ==1 -> Satzflagge bit 1
++0x54  k, für 1 − k·k           +0x50  u16, Index in die Geometrie
+```
+
+Das sieht nach sieben neuen Feldnamen aus. Bevor ich sie hinschreibe, habe ich sie gezählt.
+
+### `tools/aob_walk --psys`
+
+`aob_walk` läuft seit (403) mit dem **Spielparser** über alle 10 443 `.AOB`. Ein neuer Modus
+zählt daraus die PPAR-Wörter: **1993 Emitter in 606 Dateien**. Und das Ergebnis widerlegt
+vier der sieben Lesarten:
+
+> **`+0x04`, `+0x44`, `+0x50` und `+0x54` werden aus der Datei NIE gefüllt.**
+
+Der Bauplan ist 0x138 Byte groß, die Datei füllt davon 47 Wörter — der Rest ist
+Laufzeitzustand mit Vorgabewerten. Wer die Lesart nicht nachzählt, schreibt vier Dateifelder
+in den Header, die es nicht gibt. Was hält:
+
+| Wort | gemessen | Lesart |
+|---|---|---|
+| `+0x88` | 1…30, immer gesetzt | **Anzahl** — passt zum `alloc(n · 0x5c)` |
+| `+0x3c` | nur 0/1, 528 Einsen | boolesch |
+| `+0x40` | nur 0/1, 688 Einsen | boolesch |
+
+### Zwei Kopplungen, je Emitter nachgezählt
+
+Beim Durchsehen der Typkarte fielen zwei Spaltenpaare mit identischen Summen auf. Gleiche
+Summen sind **keine** Kopplung — das steht seit den CANI-Kamerapfaden so im Verzeichnis
+(„eine Zahl für zwei Hypothesen entscheidet nichts"). Also einzeln nachgezählt:
+
+```
++0x4c gegen +0xb4/+0xc0 über 1993 Emitter: beide 1256, nur Flagge 0, nur Werte 0
+Gruppe +0xf8/+0xfc/+0x100/+0x104:  alle vier 69, keine 1924, teilweise 0
+```
+
+**Keine einzige Ausnahme in beide Richtungen.** `+0x4c` ist der Schalter der zwei Floats
+`+0xb4`/`+0xc0`; die vier Wörter ab `+0xf8` sind eine Gruppe, und ihre Höchstwerte steigen
+22/24/26/30 — eine Folge, kein Zufall.
+
+### Offen, benannt statt geglättet
+
+* `+0x7c` ist in 1942 Fällen eine kleine Zahl, in **51** aber groß, bis 9 999 999 — dieselbe
+  Gestalt wie das `0x7fffffff` der Bewegungsspuren aus (754). Gemessen ist die Verteilung,
+  nicht die Bedeutung.
+* `+0x110` und `+0x128` sind über den **ganzen** Korpus konstant 0. Tote Parameter — oder
+  solche, die nur cd2 benutzt.
+
+Die vollständige Typkarte (boolesch / kleine Ganzzahl / Float, je Wort, mit Minimum und
+Maximum) druckt `./aob_walk assets --psys`; sie steht nicht im Header, weil sie sich aus dem
+Korpus jederzeit neu erzeugen lässt.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619** — dieser Schritt baut kein
+Verhalten, er macht ein Format lesbar.

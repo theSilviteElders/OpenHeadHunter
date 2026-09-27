@@ -36,6 +36,54 @@
  * zeichnet `PPAR+0x88` Stueck und bewegt sie), aber nichts davon ist
  * geraten -- Modell, Ort und Zeitpunkt stehen alle in den Daten.
  *
+ * ---------------------------------------------------------------------
+ * (764) WO der Emitter sitzt -- und zwei eigene Fehlgriffe dabei
+ * ---------------------------------------------------------------------
+ * (763) hat den Ort aus dem `3DTM` des Emitters genommen und bei dessen
+ * Fehlen auf den Objektursprung zurueckgegriffen. Die Zaehlung sagt, dass
+ * das falsch herum war:
+ *
+ *     von 1993 Emittern:  mit 3DTM    0
+ *                         nur NODE  1990
+ *                         weder noch   3
+ *
+ * **Kein einziger** traegt ein `3DTM`. Der Zweig war toter Code, und der
+ * Rueckfall hat alle Emitter eines Objekts auf denselben Punkt gelegt --
+ * in S05_LAB waren das vier `Smoke_Red` auf einem Fleck.
+ *
+ * `NODE` (u16, korpusweit 0..63) ist der Ort. Ob es ein Knotenindex oder
+ * ein KNOCHENPLATZ ist, kann der Korpus nicht entscheiden: **beide Lesarten
+ * sind fuer alle 1993 gueltig** (1993 im Knotenfeld, 1993 mit gueltigem
+ * `slot_to_node[]`-Eintrag). Den Ausschlag gibt eine Groesse aus dem ROM:
+ * `FUN_8c0cced4` rechnet `index * 0x30 + besitzer+0x184`, und **0x30 = 48
+ * Byte = genau eine 3x4-Matrix** -- also ein Index in eine Reihe von
+ * Knotenmatrizen, nicht in eine Platztabelle. So steht es hier, mit dem
+ * Grund, damit es jemand umdrehen kann, der einen besseren hat.
+ *
+ * ---- Zwei Fehlgriffe, die im Trace sichtbar wurden ----
+ *
+ * **1.** `nodes[].world_matrix` benutzt. Das Feld gehoert dem MODELL und
+ * wird nur gefuellt, wenn `object.c` dieses Modell in diesem Bild verwandelt
+ * hat; fuer das Objekt in S05_LAB war es nie gefuellt, und die Punkte kamen
+ * als reine Modellkoordinaten heraus -- der erste exakt `(0,0,0)`. Ein
+ * Zustand, der manchmal stimmt, ist schlimmer als keiner: er sieht richtig
+ * aus. Jetzt wird die Kette ueber `local_matrix` und `parent` selbst
+ * gebildet.
+ *
+ * **2.** Eine DRITTE Kopie von `mul_3x4` geschrieben -- und ihre
+ * Translationszeile falsch: sie mischte A's Rotationszeilen mit B's
+ * Translation, statt A's Translation durch B's Rotation zu drehen. CLAUDE.md
+ * haelt ausdruecklich fest, dass `mul_3x4` doppelt existiert und synchron
+ * bleiben muss; eine dritte Kopie war schon der Fehler, die Abweichung kam
+ * sofort hinterher. Im Trace sah es so aus, dass ein Knoten mit lokalem
+ * y = 0 in der Welt bei y = -5249 landete. Jetzt steht dort woertlich die
+ * Fassung aus `object.c`.
+ *
+ * Belegt nach der Korrektur, Zeile fuer Zeile nachrechenbar:
+ *
+ *     Objekt (-7302, 340, 121) + Knoten lokal (674, 0, 336)
+ *       -> Welt (-6628, 340, 457)
+ *
  * `PARTICLE_FX_MAX_MODELS` ist die Zahl der gleichzeitig vorgehaltenen
  * Partikelmodelle. 51 verschiedene gibt es korpusweit; je Level sind es
  * weniger, aber die Grenze ist hier grosszuegig, weil ein AOBModel gross

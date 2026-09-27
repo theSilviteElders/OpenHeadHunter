@@ -110,21 +110,40 @@ const AOBModel *particle_fx_model(const char *pobj)
     return sl->model;
 }
 
-/* 3x4 zeilenweise, dieselbe Konvention wie ueberall in diesem Port
- * (AGENTS.md): Translation bei m[3]/m[7]/m[11], `v' = v x M`. */
+/* (764) WOERTLICH die Fassung aus `object.c` (und `aob_loader.c`). CLAUDE.md
+ * haelt fest, dass `mul_3x4` doppelt existiert und synchron bleiben muss --
+ * ich habe eine DRITTE Kopie geschrieben und bin sofort abgewichen: meine
+ * Translationszeile mischte A's Rotationszeilen mit B's Translation
+ * (`a[r*4+0]*b[3] + ...`), statt A's Translation durch B's Rotation zu
+ * drehen. Im Trace sah das so aus, dass ein Knoten mit lokalem y = 0 in der
+ * Welt bei y = -5249 landete. Richtig ist: `out.t = a.t x b.R + b.t`. */
 static void mul_3x4_local(float out[12], const float a[12], const float b[12])
 {
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++)
-            out[r * 4 + c] = a[r * 4 + 0] * b[0 * 4 + c]
-                           + a[r * 4 + 1] * b[1 * 4 + c]
-                           + a[r * 4 + 2] * b[2 * 4 + c];
-        /* Die Translation von `a` geht durch `b` hindurch, nicht umgekehrt --
-         * dieselbe Reihenfolge wie `mul_3x4` in object.c und aob_loader.c. */
-        out[r * 4 + 3] = a[r * 4 + 0] * b[3]
-                       + a[r * 4 + 1] * b[7]
-                       + a[r * 4 + 2] * b[11]
-                       + a[r * 4 + 3];
+    out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2]  = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[4]  = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5]  = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6]  = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
+    out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
+    out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
+    out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[3]  = a[3]*b[0] + a[7]*b[4] + a[11]*b[8]  + b[3];
+    out[7]  = a[3]*b[1] + a[7]*b[5] + a[11]*b[9]  + b[7];
+    out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
+}
+
+static void node_local_chain(const AOBModel *m, int node, float out[12])
+{
+    static const float ident[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+    memcpy(out, ident, sizeof ident);
+    /* Hoechstens so viele Schritte, wie es Knoten gibt -- ein kaputter
+     * Elternzeiger soll nicht in eine Endlosschleife fuehren. */
+    for (int i = node, guard = 0; i >= 0 && i < m->node_count && guard <= m->node_count;
+         i = m->nodes[i].parent, guard++) {
+        float tmp[12];
+        mul_3x4_local(tmp, out, m->nodes[i].local_matrix);
+        memcpy(out, tmp, sizeof tmp);
     }
 }
 
@@ -148,15 +167,42 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
 
     float ow[12], world[12];
     owner_matrix(owner, ow);
-    if (e->have_matrix) mul_3x4_local(world, e->matrix, ow);
-    else                memcpy(world, ow, sizeof world);
+
+    /* (764) KORREKTUR zu (763). Dort stand der 3DTM-Zweig zuerst und der
+     * Objektursprung als Rueckfall -- gemessen ueber alle 1993 Emitter des
+     * Korpus traegt aber **kein einziger** ein 3DTM; 1990 tragen ein NODE.
+     * Der 3DTM-Zweig war toter Code, und der Rueckfall hat jeden Emitter
+     * eines Objekts auf denselben Punkt gelegt. Siehe particle_fx.h. */
+    const char *woher;
+    const AOBModel *om = owner->aob_model;
+    if (e->node > 0 && om && e->node < om->node_count) {
+        /* Zwei Fehlversuche stehen in particle_fx.h: erst `world_matrix`
+         * NOCHMALS mit der Objektmatrix multipliziert (doppelte Lage), dann
+         * `world_matrix` allein (nie gefuellt -- reine Modellkoordinaten).
+         * Richtig ist: die lokale Kette selbst bilden, dann das Objekt. */
+        float nl[12];
+        node_local_chain(om, e->node, nl);
+        mul_3x4_local(world, nl, ow);
+        woher = "Knoten";
+    } else if (e->have_matrix) {
+        mul_3x4_local(world, e->matrix, ow);
+        woher = "3DTM";
+    } else {
+        memcpy(world, ow, sizeof world);
+        woher = "Objektursprung";
+    }
 
     if (particle_fx_tracing()) {
         static int said = 0;
         if (++said <= 6)
-            fprintf(stderr, "[pfx] '%s' an (%.0f, %.0f, %.0f)%s\n", e->sprite,
-                    (double)world[3], (double)world[7], (double)world[11],
-                    e->have_matrix ? "" : " (Emitter ohne 3DTM -- Objektursprung)");
+            fprintf(stderr, "[pfx] '%s' NODE %d: Objekt bei (%.0f, %.0f, %.0f), "
+                            "Knoten lokal (%.0f, %.0f, %.0f) -> Welt (%.0f, %.0f, %.0f) [%s]\n",
+                    e->sprite, e->node,
+                    (double)ow[3], (double)ow[7], (double)ow[11],
+                    (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[3] : 0),
+                    (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[7] : 0),
+                    (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[11] : 0),
+                    (double)world[3], (double)world[7], (double)world[11], woher);
     }
     aob_render_with_matrix(pm, world);
     /* Ohne diesen Zaehler waere "die Emitter werden gezeichnet" nur die

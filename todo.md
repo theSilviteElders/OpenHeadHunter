@@ -57037,3 +57037,71 @@ Bauplanwörtern stehen, die (762) unbenannt gelassen hat.
 committet.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**. `docs/env_vars.md` 236 → 238.
+
+## 2026-09-27 (764) Kein einziger Emitter hat ein 3DTM — und ich habe `mul_3x4` ein drittes Mal geschrieben
+
+Zuerst das Versäumte nachgeholt: (763) hat eine **Zeichenschleife je Bild** eingebaut, ohne
+ihre Kosten zu messen. Nachgeholt, Archiv 11:
+
+```
+HH_PARTICLE_FX=1   2,7–2,8 ms im Mittel, 356–374 Bilder/s
+HH_PARTICLE_FX=0   2,7 ms,               375 Bilder/s
+```
+
+Kein messbarer Unterschied bei rund sechs laufenden Emittern.
+
+### Die offene Frage aus (763), und sie fällt anders aus als gedacht
+
+(763) nahm den Ort aus dem `3DTM` des Emitters und fiel bei dessen Fehlen auf den
+Objektursprung zurück. Die Zählung über den Korpus sagt, dass das falsch herum war:
+
+```
+von 1993 Emittern:  mit 3DTM    0
+                    nur NODE  1990
+                    weder noch   3
+```
+
+**Kein einziger** trägt ein `3DTM`. Der Zweig war toter Code, und der Rückfall hat alle
+Emitter eines Objekts auf denselben Punkt gelegt — in S05_LAB vier `Smoke_Red` auf einem
+Fleck. `NODE` (u16, korpusweit 0…63) ist der Ort.
+
+Ob `NODE` ein Knotenindex oder ein **Knochenplatz** ist — die Falle, die CLAUDE.md für `LINK`
+festhält —, kann der Korpus **nicht entscheiden**: beide Lesarten sind für alle 1993 gültig.
+Den Ausschlag gibt eine Größe aus dem ROM: `FUN_8c0cced4` rechnet
+`index · 0x30 + besitzer+0x184`, und **0x30 = 48 Byte = genau eine 3×4-Matrix**. Also ein
+Index in eine Reihe von Knotenmatrizen. Das steht mit seinem Grund im Header, damit es jemand
+umdrehen kann, der einen besseren hat.
+
+### Zwei eigene Fehlgriffe, beide vom Trace aufgedeckt
+
+**1. `nodes[].world_matrix` benutzt.** Das Feld gehört dem *Modell* und wird nur gefüllt,
+wenn `object.c` dieses Modell in diesem Bild verwandelt hat. Für das Objekt in S05_LAB war es
+nie gefüllt — die Punkte kamen als reine Modellkoordinaten heraus, der erste exakt `(0,0,0)`.
+Ein Zustand, der manchmal stimmt, ist schlimmer als keiner: er sieht richtig aus. Jetzt wird
+die Kette über `local_matrix` und `parent` selbst gebildet.
+
+**2. Eine dritte Kopie von `mul_3x4` geschrieben — und sofort abgewichen.** CLAUDE.md hält
+ausdrücklich fest, dass `mul_3x4` in `object.c` und `aob_loader.c` doppelt existiert und
+synchron bleiben muss. Ich habe eine dritte angelegt und ihre Translationszeile falsch
+gerechnet: sie mischte A's Rotationszeilen mit B's Translation, statt A's Translation durch
+B's Rotation zu drehen. Im Trace sah das so aus, dass ein Knoten mit **lokalem y = 0** in der
+Welt bei **y = −5249** landete.
+
+Dazwischen lag noch eine falsche *Diagnose*: ich hielt die schiefen Zahlen erst für eine
+doppelt angewandte Objekttransformation und „korrigierte" sie weg — worauf alles auf
+Modellkoordinaten zusammenfiel. Erst als der Trace **Objektlage, Knotenlage und Ergebnis
+nebeneinander** druckte, war zu sehen, dass x stimmte und nur y und z falsch waren, also die
+Translationszeile schuld sein musste. Die Lehre steht im Header: bei einer verdächtigen
+Rechnung nicht die Formel raten, sondern **Ein- und Ausgabe nebeneinander drucken**.
+
+Nach der Korrektur ist jede Zeile von Hand nachrechenbar:
+
+```
+Objekt (-7302, 340, 121) + Knoten lokal (674, 0, 336) -> Welt (-6628, 340, 457)
+```
+
+Die vier `Smoke_Red` in S05_LAB sitzen jetzt an vier verschiedenen Punkten.
+
+`src/asb_api.c`, `src/game_main.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**.

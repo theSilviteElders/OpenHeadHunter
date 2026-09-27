@@ -112,19 +112,27 @@ def is_inert(body):
 
 def load_corpus_call_counts():
     """(750) docs/api_corpus_calls.md, von tools/api_corpus_calls.py --write.
-    None, wenn die Datei fehlt -- die Spalte bleibt dann leer."""
+    (None, None), wenn die Datei fehlt -- die Spalten bleiben dann leer.
+
+    (759) Die Datei traegt ZWEI JSON-Bloecke: erst alle Aufrufe, dann die auf
+    cd1 erreichbaren. Der zweite ist der wichtigere: `assets/` enthaelt beide
+    Platten, der Katalog des Spiels nur die erste, und ein Eintrag, den nur
+    cd2-Skripte rufen, ist hier keine Arbeit. Ein alter Bestand ohne den
+    zweiten Block bleibt lesbar -- dann fehlt nur die Spalte."""
     try:
         txt = open(os.path.join(ROOT, 'docs', 'api_corpus_calls.md'),
                    encoding='utf-8').read()
     except OSError:
-        return None
-    m = re.search(r"```json\s*(\{.*?\})\s*```", txt, re.S)
-    if not m:
-        return None
-    try:
-        return json.loads(m.group(1))
-    except ValueError:
-        return None
+        return None, None
+    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", txt, re.S)
+    if not blocks:
+        return None, None
+    def parse(b):
+        try:
+            return json.loads(b)
+        except ValueError:
+            return None
+    return parse(blocks[0]), (parse(blocks[1]) if len(blocks) > 1 else None)
 
 
 def main():
@@ -173,9 +181,11 @@ def main():
     # Liste eine Rangfolge. Zahlen aus docs/api_corpus_calls.md
     # (tools/api_corpus_calls.py --write); fehlt die Datei, bleibt die Spalte
     # leer, statt eine Zahl zu erfinden.
-    calls = load_corpus_call_counts()
+    calls, calls_cd1 = load_corpus_call_counts()
     def demand(i):
         return -1 if calls is None else calls.get(str(i), 0)
+    def demand_cd1(i):
+        return -1 if calls_cd1 is None else calls_cd1.get(str(i), 0)
 
     hit = [r for r in rows if r[1]]
     print('%d inerte Handler mit einer "gibt es hier nicht"-Absage; '
@@ -184,15 +194,26 @@ def main():
         print('(ohne Aufrufzahlen -- erst '
               '`python3 tools/api_corpus_calls.py --write` laufen lassen)')
     print()
-    print('%-9s %-7s %-9s %-26s %s'
-          % ('API', 'Aufrufe', 'geprueft', 'passendes Modul', 'Absage'))
+    print('%-9s %-7s %-7s %-9s %-26s %s'
+          % ('API', 'Aufrufe', 'aufcd1', 'geprueft', 'passendes Modul', 'Absage'))
     out = rows if show_all else hit
-    out = sorted(out, key=lambda r: (-demand(r[0]), r[0]))
+    # (759) Zuerst nach der auf DIESER Platte erreichbaren Nachfrage. Ein
+    # Eintrag mit neun Aufrufen, die alle auf cd2 liegen, steht sonst oben in
+    # einer Schlange, aus der er nie abgearbeitet werden kann.
+    out = sorted(out, key=lambda r: (-demand_cd1(r[0]), -demand(r[0]), r[0]))
+    unreachable = 0
     for idx, named, checked, txt in out:
-        d = demand(idx)
-        print('API[%3d]  %-7s %-9s %-26s %s'
-              % (idx, '?' if d < 0 else d, 'ja' if checked else '--',
+        d, dc = demand(idx), demand_cd1(idx)
+        if dc == 0 and d > 0:
+            unreachable += 1
+        print('API[%3d]  %-7s %-7s %-9s %-26s %s'
+              % (idx, '?' if d < 0 else d,
+                 '?' if dc < 0 else ('nur cd2' if dc == 0 and d > 0 else dc),
+                 'ja' if checked else '--',
                  ','.join(named) or '-', txt))
+    if unreachable:
+        print('\n%d Eintrag/Eintraege oben werden nur von cd2-Skripten '
+              'gerufen und laufen auf dieser Platte nie.' % unreachable)
     return 0
 
 

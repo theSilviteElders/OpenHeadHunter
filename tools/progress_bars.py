@@ -500,8 +500,26 @@ def main():
                     print("  ohne Aufrufer: " + " ".join(str(i) for i in unused),
                           file=sys.stderr)
                     real = [i for i in open_ if i not in unused]
-                    print("  ECHTE Schlange: " + (" ".join(str(i) for i in real)
-                                                  or "(leer)"), file=sys.stderr)
+                    # (759) `assets/` traegt beide Platten, der Katalog des
+                    # Spiels nur die erste. Ein Eintrag, den nur cd2-Skripte
+                    # rufen, laeuft hier nie -- er gehoert nicht in eine
+                    # Schlange, die "als naechstes" heisst.
+                    on_cd1 = load_corpus_call_counts(1)
+                    if on_cd1 is not None:
+                        cd2only = [i for i in real if on_cd1.get(str(i), 0) == 0]
+                        real = [i for i in real if i not in cd2only]
+                        print("  ECHTE Schlange: "
+                              + (" ".join(str(i) for i in real) or "(leer)"),
+                              file=sys.stderr)
+                        if cd2only:
+                            print("  nur cd2, hier nie erreichbar: "
+                                  + " ".join(str(i) for i in cd2only),
+                                  file=sys.stderr)
+                    else:
+                        print("  ECHTE Schlange: "
+                              + (" ".join(str(i) for i in real) or "(leer)")
+                              + "  (ohne cd1-Filter -- zweiter JSON-Block fehlt)",
+                              file=sys.stderr)
             else:
                 print(f"no such sentence (look here first): {len(open_)} "
                       f"({len(open_)/total_inert*100:.0f}%) -- "
@@ -514,21 +532,26 @@ def main():
                       + " ".join(str(i) for i in contradicted), file=sys.stderr)
 
 
-def load_corpus_call_counts():
+def load_corpus_call_counts(which=0):
     """(747) docs/api_corpus_calls.md, von tools/api_corpus_calls.py --write.
 
     Fehlt die Datei, wird None zurueckgegeben und der Split entfaellt --
-    eine fehlende Messung wird nicht durch eine Annahme ersetzt."""
+    eine fehlende Messung wird nicht durch eine Annahme ersetzt.
+
+    (759) Die Datei traegt zwei JSON-Bloecke: 0 = alle Aufrufe, 1 = die auf
+    cd1 erreichbaren. Ein aelterer Bestand hat nur den ersten; dann liefert
+    `which=1` None und die Zeile entfaellt, statt alles fuer erreichbar zu
+    halten."""
     import json, re
     try:
         txt = open("docs/api_corpus_calls.md", encoding="utf-8").read()
     except OSError:
         return None
-    m = re.search(r"```json\s*(\{.*?\})\s*```", txt, re.S)
-    if not m:
+    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", txt, re.S)
+    if len(blocks) <= which:
         return None
     try:
-        return json.loads(m.group(1))
+        return json.loads(blocks[which])
     except ValueError:
         return None
 

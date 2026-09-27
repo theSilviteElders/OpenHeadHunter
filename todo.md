@@ -56685,3 +56685,85 @@ Spiel.
 `src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 393 → **394/619 (63,7 %)**. `docs/env_vars.md` 235 → 236.
+
+## 2026-09-27 (759) Die Arbeitsschlange zählte eine Platte mit, die es hier nicht gibt
+
+Der nächste Posten nach Nachfrage wäre **`API[589]`** gewesen, neun Aufrufe. Beim Nachsehen, wo
+die liegen, kam das hier heraus:
+
+```
+alle 9 Aufrufstellen: SXX_AQ_MAIN
+im cd1-Katalog:       nein
+```
+
+`SXX_AQ_MAIN` liegt unter `assets/`, steht aber nicht im Archivkatalog des Spiels. Es ist ein
+cd2-Archiv — und damit ist `API[589]` auf dieser Platte **nie** ausführbar. Die Absage *„No
+boss-attack/HUD system exists on this port"* war deshalb nicht nur veraltet, sondern die
+**falsche Begründung**: sie las sich wie eine Lücke im Port, wo eine Platte fehlt.
+
+Das ist kein Einzelfall, sondern eine Lücke im Werkzeug. Nachgezählt:
+
+```
+assets/           113 Archivmappen   (Extraktion BEIDER Platten)
+cd1-Katalog        81 Archive
+nur cd2            32
+```
+
+Eine Aufrufzahl, die beide mischt, lässt jede Arbeitsschlange länger aussehen, als sie ist.
+
+### Gebaut: eine Spalte, die die Platte kennt
+
+`tools/api_corpus_calls.py` liest jetzt die Archivnamen aus `dump_v2/cd1/AHFDATA` (dieselbe
+Suchreihenfolge wie `src/ahf_manager.c`) und zählt je Eintrag **zwei** Zahlen: alle Aufrufe und
+die auf cd1 erreichbaren. Die Entdopplung nach Inhalts-Hash aus (748) bleibt, aber die
+Erreichbarkeit hängt jetzt am **Hash**, nicht am ersten sortierten Pfad — die drei gemeinsamen
+Requisitenskripte liegen in 68 Archiven, und welches davon zuerst sortiert, sagt über die
+Erreichbarkeit nichts.
+
+`docs/api_corpus_calls.md` trägt dafür einen zweiten JSON-Block. `tools/stale_refusals.py`
+bekommt eine Spalte `aufcd1` und sortiert **danach** zuerst; `tools/progress_bars.py --verbose`
+filtert seine „ECHTE Schlange" damit. Beide lesen den zweiten Block optional — ein alter Bestand
+ohne ihn bleibt lesbar, dann fehlt nur die Spalte, statt alles für erreichbar zu halten.
+
+### Was die Zahl sichtbar macht
+
+```
+43 der 449 gerufenen Einträge werden AUSSCHLIESSLICH von cd2-Skripten gerufen.
+```
+
+In der Absagenliste sind es **neun** von 34, und sie standen alle weit oben:
+
+| API | Aufrufe | davon cd1 |
+|---|---|---|
+| API[589] | 9 | 0 |
+| API[581] | 6 | 0 |
+| API[604] | 5 | 0 |
+| API[401] | 3 | 0 |
+| API[404], [90], [402], [582], [603] | 1–2 | 0 |
+
+Und die Pointe steht in `progress_bars.py`:
+
+```
+  ohne Aufrufer: 60 71 75 91 102 ... 594     (44 Eintraege)
+  ECHTE Schlange: (leer)
+  nur cd2, hier nie erreichbar: 399 403 558 605 606
+```
+
+**Die „echte Schlange" ist leer.** Der Eimer „no such sentence (look here first)", der seit (747)
+wie eine Arbeitsliste aussah, ist damit vollständig aufgeklärt: 44 Einträge ohne jeden Aufrufer,
+fünf nur auf cd2, **null** tatsächliche Arbeit. (747) hat die Hälfte davon gemessen — *„45 von 50
+ohne Aufrufer"* —, die andere Hälfte brauchte diese zweite Zahl.
+
+Nebenbei fällt damit auch (755)s Messgrenze an ihren Platz: `API[570]` hat 13 Aufrufe, davon
+**8 auf cd1** — die LAB-Skripte sind cd2. Es war erreichbar, `API[614]` aus (757) nicht.
+
+### Zwei Absagen präzisiert
+
+`api_589` und `api_604` tragen jetzt den genauen Grund (`INERT:` … alle Aufrufstellen in
+cd2-Archiven) statt eines Satzes über ein fehlendes Teilsystem. Beide zählen damit als geprüft
+und stehen nicht mehr als Arbeit da.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **394/619 (63,7 %)** — dieser Schritt baut
+kein Verhalten, er misst die Schlange.

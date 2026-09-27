@@ -147,6 +147,8 @@ static void psys_sprites(void);
 static void psys_place_count(const AobEmitter *e);
 static void psys_places(void);
 static void psys_node_kind(const AOBModel *m, const AobEmitter *e);
+static void psys_big_7c(const AobEmitter *e);
+static void psys_big_report(void);
 static void psys_pairs(void);
 
 static int looks_like_float(uint32_t u)
@@ -190,6 +192,7 @@ static void psys_census(const AOBModel *m)
         psys_sprite_count(e);
         psys_place_count(e);
         psys_node_kind(m, e);
+        psys_big_7c(e);
         static const int vec[3] = { 0x14, 0x24, 0x34 };
         for (int k = 0; k < 3; k++) {
             int w = PSYS_W(vec[k]);
@@ -314,6 +317,33 @@ static void psys_place_count(const AobEmitter *e)
     if (e->node > g_node_max) g_node_max = e->node;
 }
 
+/* (765) `+0x7c` ist nach FUN_8c0cb41c die AUSSTOSSDAUER in Bildern
+ * (`rec+0x54` zaehlt je Bild hoch und wird dagegen verglichen). (762) hat
+ * 51 Ausreisser bis 9999999 gemessen und "liest sich wie ein Sonderwert"
+ * notiert. Ob es EIN Wert ist oder viele, entscheidet die Zaehlung. */
+#define PSYS_BIG 32
+static long g_big_val[PSYS_BIG]; static long g_big_n[PSYS_BIG]; static int g_big_c;
+
+static void psys_big_7c(const AobEmitter *e)
+{
+    int w = PSYS_W(0x7c);
+    if (!e->params_set[w]) return;
+    long v = (long)(int32_t)e->params[w];
+    if (v <= 1000) return;
+    for (int i = 0; i < g_big_c; i++)
+        if (g_big_val[i] == v) { g_big_n[i]++; return; }
+    if (g_big_c < PSYS_BIG) { g_big_val[g_big_c] = v; g_big_n[g_big_c++] = 1; }
+}
+
+static void psys_big_report(void)
+{
+    printf("\n+0x7c (Ausstossdauer in Bildern), Werte ueber 1000:\n");
+    for (int i = 0; i < g_big_c; i++)
+        printf("  %12ld  %4ld mal   (= %.0f s bei 30 Hz)\n",
+               g_big_val[i], g_big_n[i], g_big_val[i] / 30.0);
+    if (!g_big_c) printf("  (keine)\n");
+}
+
 static void psys_places(void)
 {
     printf("\nWo sitzt der Emitter? (3DTM / NODE)\n");
@@ -368,6 +398,7 @@ static void psys_report(void)
     psys_pairs();
     psys_sprites();
     psys_places();
+    psys_big_report();
 }
 
 static void walk_dir(const char *dir)

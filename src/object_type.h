@@ -63,11 +63,30 @@
  * Unterkomponenten sind also keine Nutzdaten am Objekt, sondern selbst
  * Objekte im Takt der Engine.
  *
- * Je Satz (0xa4 Byte):
+ * Je Satz (0xa4 Byte) -- die meisten Felder benennt (765) der Bildtakt:
  *
- *     +0x14  laeuft            +0x1c  zweite Stufe
- *     +0x60  Bauplanzahl - 1   +0x68/+0x6c  1 - k*k  (k = bauplan+0x54)
- *     +0x98  der Besitzer      +0x9c  der Bauplan
+ *     +0x14  laeuft             +0x1c  stoesst noch aus
+ *     +0x18  zweite Stufe       +0x54  ALTER in Bildern
+ *     +0x58  wie viele leben    +0x60  Ringzeiger in die Partikel
+ *     +0x68/+0x6c  1 - k*k      +0x98  der Besitzer
+ *     +0x9c  der Bauplan        +0xa0  die PARTIKEL, 0x5c je Stueck
+ *
+ * Der Takt (`FUN_8c0cb41c`, gerufen aus `FUN_8c0f1c86` ueber die Liste, die
+ * `FUN_8c0f1bd8` je Bild aus den Art-4-Saetzen einsammelt):
+ *
+ *     if (+0x14 == 0) return;                   // laeuft nicht
+ *     +0x54 += 1;                               // altern
+ *     FUN_8c0cbc2e(satz);                       // Partikel bewegen
+ *     if (+0x1c == 1) {
+ *         if (+0x54 < bauplan[0x7c]) FUN_8c0cae12(satz);  // NEUE ausstossen
+ *         else                       +0x1c = 0;           // Ausstoss aus
+ *     }
+ *     if (+0x18 == 1) FUN_8c0cbd1c(satz);
+ *     FUN_8c0cced4(satz);                       // einreihen/zeichnen
+ *
+ * `+0x60` startet bei `bauplan[0x88] - 1` und laeuft im Ring -- deshalb
+ * trifft der erste Ausstoss Partikel 0. Zwei Lesungen aus verschiedenen
+ * Funktionen, die sich decken.
  *
  * `FUN_8c0cace2(satz)` startet ihn (idempotent -- `+0x14` ist die Sperre),
  * `FUN_8c0cada8(satz)` haelt ihn an. `FUN_8c0cced4` baut aus dem Bauplan

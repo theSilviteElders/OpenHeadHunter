@@ -53,6 +53,53 @@ typedef struct {
  * them under invented names would look like knowledge; `params[0x7c/4]` says
  * exactly as much as is actually known, and stays correct when someone works
  * out what 0x7c is. `params_set[]` distinguishes "zero" from "never written".
+ *
+ * ---------------------------------------------------------------------
+ * Was die LAUFZEIT davon liest, und was der KORPUS dazu sagt (762)
+ * ---------------------------------------------------------------------
+ * `FUN_8c0cabf0` baut aus diesem Bauplan den 0xa4-Satz der Unterkomponente
+ * -- und die sind seit (761) als Partikelemitter belegt. Dabei fasst es an:
+ *
+ *     +0x88  `alloc(wert * 0x5c)`         die PARTIKEL selbst, 0x5c je Stueck
+ *     +0x04  == 0 -> Einheitsmatrix; == 1 -> Satzflagge bit 0
+ *     +0x3c/+0x40/+0x44   je `== 1` -> Satzflagge bit 1
+ *     +0x54  k, fuer `1 - k*k` (FUN_8c0cace2)
+ *     +0x50  u16, Index in die bildlokale Geometrie des Besitzers
+ *
+ * `tools/aob_walk --psys` zaehlt das ueber **1993 Emitter in 606 Dateien**
+ * nach, und die Zaehlung widerlegt die Haelfte davon: **+0x04, +0x44, +0x50
+ * und +0x54 werden aus der Datei NIE gefuellt**. Der Bauplan ist 0x138 Byte
+ * gross, die Datei fuellt davon 47 Woerter -- der Rest ist Laufzeitzustand
+ * mit Vorgabewerten. Wer die Lesart nicht nachzaehlt, schreibt vier
+ * Dateifelder in den Header, die es nicht gibt.
+ *
+ * Was HAELT, und woran:
+ *
+ *     +0x88   1..30, immer gesetzt          ANZAHL -- passt zum alloc
+ *     +0x3c   nur 0/1 (528 Einsen)          boolesch
+ *     +0x40   nur 0/1 (688 Einsen)          boolesch
+ *
+ * ---- Zwei Kopplungen, je Emitter nachgezaehlt ----
+ *
+ * Gleiche Spaltensummen sind noch keine Kopplung, also einzeln geprueft:
+ *
+ *   **`+0x4c` ist der Schalter von `+0xb4`/`+0xc0`.** 1256 Emitter haben
+ *   Flagge und beide Floats, **0** haben nur die Flagge, **0** nur die
+ *   Werte -- ueber alle 1993 keine einzige Ausnahme.
+ *
+ *   **`+0xf8`/`+0xfc`/`+0x100`/`+0x104` sind eine Gruppe.** 69 Emitter
+ *   haben alle vier, 1924 keinen, **0 teilweise**. Die Hoechstwerte
+ *   steigen 22/24/26/30 -- eine Folge, kein Zufall.
+ *
+ * ---- Offen, benannt statt geglaettet ----
+ *
+ *   `+0x7c` ist in 1942 Faellen eine kleine Zahl, in **51** aber gross,
+ *   bis 9999999. Das liest sich wie eine Dauer mit einem "nie"-Sonderwert
+ *   (dieselbe Gestalt wie `0x7fffffff` bei den Bewegungsspuren, (754)) --
+ *   gemessen ist die Verteilung, nicht die Bedeutung.
+ *
+ *   `+0x110` und `+0x128` sind ueber den GANZEN Korpus konstant 0. Tote
+ *   Parameter, oder solche, die nur cd2 benutzt.
  */
 #define AOB_PPAR_WORDS   (0x138 / 4)   /* DC runtime record is 0x138 bytes */
 

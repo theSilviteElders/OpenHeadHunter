@@ -100,6 +100,189 @@ static void slots_line(const char *path)
  * Animation wirklich anfasst.
  */
 
+/* (762) --psys: Zaehlt die PPAR-Woerter, die die DC-LAUFZEIT wirklich liest.
+ *
+ * `aob_loader.h` fuehrt die 47 Parameterwoerter bewusst OHNE Namen ("was die
+ * Felder bedeuten, wurde nie festgestellt"). Inzwischen ist der Verbraucher
+ * gelesen: `FUN_8c0cabf0` baut aus dem Bauplan den 0xa4-Satz der
+ * Unterkomponente (760/761 -- es sind Partikelemitter), und dabei fasst er
+ * genau diese Woerter an:
+ *
+ *     +0x04  Modus   0 -> Einheitsmatrix nach satz+0x20; 1 -> Flagge bit 0
+ *     +0x3c  \
+ *     +0x40   >  je `== 1` -> Flagge bit 1
+ *     +0x44  /
+ *     +0x88  ANZAHL  -- `alloc(anzahl * 0x5c)`, die Partikel selbst
+ *     +0x54  k       -- `1 - k*k` (FUN_8c0cace2)
+ *     +0x50  u16     -- Index in die bildlokale Geometrie des Besitzers
+ *     +0x14/+0x24/+0x34  ein Ortstripel (FUN_8c0cced4)
+ *
+ * Diese Zaehlung prueft die Lesart gegen den Korpus, statt sie zu glauben:
+ * eine "Anzahl" muss ueberall eine kleine positive Zahl sein, ein "boolesches"
+ * Wort nur 0 oder 1, ein Ortstripel muss wie Floats aussehen. Was die
+ * Zaehlung NICHT stuetzt, kommt nicht in den Header. */
+static int   g_psys_mode = 0;
+static long  g_psys_emitters = 0;
+static long  g_psys_files = 0;
+
+#define PSYS_W(off) ((off) / 4)
+static const int g_psys_off[] = { 0x04, 0x3c, 0x40, 0x44, 0x50, 0x54, 0x88 };
+#define PSYS_N ((int)(sizeof g_psys_off / sizeof g_psys_off[0]))
+/* Je Versatz: kleinste/groesste Ganzzahl, wie oft gesetzt, wie oft 0/1,
+ * und wie oft der Wert als Float "vernuenftig" aussieht. */
+static long  g_psys_set[PSYS_N], g_psys_zero[PSYS_N], g_psys_one[PSYS_N];
+static long  g_psys_min[PSYS_N], g_psys_max[PSYS_N];
+static long  g_psys_other[PSYS_N];
+static long  g_psys_vec_set[3], g_psys_vec_float[3];
+static long  g_psys_word_set[AOB_PPAR_WORDS];
+static long g_w_zero[AOB_PPAR_WORDS], g_w_one[AOB_PPAR_WORDS];
+static long g_w_smallint[AOB_PPAR_WORDS], g_w_float[AOB_PPAR_WORDS];
+static long g_w_other[AOB_PPAR_WORDS];
+static long g_w_min[AOB_PPAR_WORDS], g_w_max[AOB_PPAR_WORDS];
+
+
+static void psys_pairs_count(const AobEmitter *e);
+static void psys_pairs(void);
+
+static int looks_like_float(uint32_t u)
+{
+    if (u == 0) return 1;
+    int exp = (int)((u >> 23) & 0xff);
+    return exp > 100 && exp < 160;          /* rund 1e-8 .. 1e12 */
+}
+
+static void psys_census(const AOBModel *m)
+{
+    if (m->emitter_count > 0) g_psys_files++;
+    for (int i = 0; i < m->emitter_count; i++) {
+        const AobEmitter *e = &m->emitters[i];
+        g_psys_emitters++;
+        for (int k = 0; k < AOB_PPAR_WORDS; k++) {
+            if (!e->params_set[k]) continue;
+            uint32_t u = e->params[k];
+            long v = (long)(int32_t)u;
+            if (!g_psys_word_set[k] || v < g_w_min[k]) g_w_min[k] = v;
+            if (!g_psys_word_set[k] || v > g_w_max[k]) g_w_max[k] = v;
+            g_psys_word_set[k]++;
+            if      (v == 0) g_w_zero[k]++;
+            else if (v == 1) g_w_one[k]++;
+            else if (v > 1 && v <= 1000) g_w_smallint[k]++;
+            else if (looks_like_float(u)) g_w_float[k]++;
+            else g_w_other[k]++;
+        }
+        for (int k = 0; k < PSYS_N; k++) {
+            int w = PSYS_W(g_psys_off[k]);
+            if (!e->params_set[w]) continue;
+            long v = (long)(int32_t)e->params[w];
+            if (!g_psys_set[k] || v < g_psys_min[k]) g_psys_min[k] = v;
+            if (!g_psys_set[k] || v > g_psys_max[k]) g_psys_max[k] = v;
+            g_psys_set[k]++;
+            if (v == 0) g_psys_zero[k]++;
+            else if (v == 1) g_psys_one[k]++;
+            else g_psys_other[k]++;
+        }
+        psys_pairs_count(e);
+        static const int vec[3] = { 0x14, 0x24, 0x34 };
+        for (int k = 0; k < 3; k++) {
+            int w = PSYS_W(vec[k]);
+            if (!e->params_set[w]) continue;
+            g_psys_vec_set[k]++;
+            if (looks_like_float(e->params[w])) g_psys_vec_float[k]++;
+        }
+    }
+}
+
+/* (762) Je WORT eine Gestalt, ueber alle 1993 Emitter: nur 0/1, kleine
+ * Ganzzahl, plausibler Float, oder gemischt. Das ist die Frage, die
+ * `aob_loader.h` offen gelassen hat -- nicht "was heisst das Feld", sondern
+ * "welcher TYP steht da ueberhaupt". Ein Feld, das in 1993 Faellen nur 0 und
+ * 1 traegt, ist keine Koordinate. */
+
+static void psys_word_shapes(void)
+{
+    printf("\nGestalt je gesetztem Wort (ueber %ld Emitter):\n", g_psys_emitters);
+    printf("%-8s %7s %7s %9s %8s %8s %11s %11s   %s\n", "Versatz", "==0", "==1",
+           "kl.Ganz", "Float", "sonst", "min(int)", "max(int)", "Lesart");
+    for (int k = 0; k < AOB_PPAR_WORDS; k++) {
+        if (!g_psys_word_set[k]) continue;
+        long n = g_psys_word_set[k];
+        const char *kind;
+        if (g_w_zero[k] + g_w_one[k] == n)                    kind = "BOOLESCH";
+        else if (g_w_zero[k] + g_w_one[k] + g_w_smallint[k] == n) kind = "kleine Ganzzahl";
+        else if (g_w_float[k] + g_w_zero[k] == n)             kind = "Float";
+        else                                                   kind = "gemischt";
+        printf("+0x%03x  %7ld %7ld %9ld %8ld %8ld %11ld %11ld   %s\n",
+               k * 4, g_w_zero[k], g_w_one[k], g_w_smallint[k], g_w_float[k],
+               g_w_other[k], g_w_min[k], g_w_max[k], kind);
+    }
+}
+
+/* (762) Gleiche Gesamtzahlen sind noch keine Kopplung -- "eine Zahl fuer zwei
+ * Hypothesen entscheidet nichts" (project_cani_camera_implemented). Also je
+ * Emitter nachzaehlen, statt Spalten zu vergleichen. */
+static long g_pair_4c_both, g_pair_4c_only, g_pair_val_only, g_pair_4c_n;
+static long g_grp_f8_all, g_grp_f8_none, g_grp_f8_part;
+
+static void psys_pairs_count(const AobEmitter *e)
+{
+    int w4c = PSYS_W(0x4c), wb4 = PSYS_W(0xb4), wc0 = PSYS_W(0xc0);
+    if (e->params_set[w4c] && e->params_set[wb4] && e->params_set[wc0]) {
+        int flag = e->params[w4c] != 0;
+        int val  = e->params[wb4] != 0 && e->params[wc0] != 0;
+        g_pair_4c_n++;
+        if (flag && val) g_pair_4c_both++;
+        else if (flag)   g_pair_4c_only++;
+        else if (val)    g_pair_val_only++;
+    }
+    int set = 0, n = 0;
+    for (int off = 0xf8; off <= 0x104; off += 4) {
+        int w = PSYS_W(off);
+        if (!e->params_set[w]) continue;
+        n++;
+        if (e->params[w] != 0) set++;
+    }
+    if (n == 4) {
+        if (set == 4)      g_grp_f8_all++;
+        else if (set == 0) g_grp_f8_none++;
+        else               g_grp_f8_part++;
+    }
+}
+
+static void psys_pairs(void)
+{
+    printf("\nGekoppelt? (je Emitter nachgezaehlt, nicht Spalten verglichen)\n");
+    printf("  +0x4c gegen +0xb4/+0xc0 ueber %ld Emitter: "
+           "beide %ld, nur Flagge %ld, nur Werte %ld\n",
+           g_pair_4c_n, g_pair_4c_both, g_pair_4c_only, g_pair_val_only);
+    printf("  Gruppe +0xf8/+0xfc/+0x100/+0x104: alle vier %ld, keine %ld, "
+           "teilweise %ld\n", g_grp_f8_all, g_grp_f8_none, g_grp_f8_part);
+}
+
+static void psys_report(void)
+{
+    printf("\n-- PPAR-Zaehlung: %ld Emitter in %ld Dateien --\n",
+           g_psys_emitters, g_psys_files);
+    printf("%-8s %8s %8s %8s %8s %12s %12s\n",
+           "Versatz", "gesetzt", "==0", "==1", "sonst", "min", "max");
+    for (int k = 0; k < PSYS_N; k++)
+        printf("+0x%02x    %8ld %8ld %8ld %8ld %12ld %12ld\n",
+               g_psys_off[k], g_psys_set[k], g_psys_zero[k], g_psys_one[k],
+               g_psys_other[k], g_psys_set[k] ? g_psys_min[k] : 0,
+               g_psys_set[k] ? g_psys_max[k] : 0);
+    static const int vec[3] = { 0x14, 0x24, 0x34 };
+    printf("\nOrtstripel (FUN_8c0cced4):\n");
+    for (int k = 0; k < 3; k++)
+        printf("  +0x%02x  gesetzt %6ld, davon %6ld plausible Floats\n",
+               vec[k], g_psys_vec_set[k], g_psys_vec_float[k]);
+    printf("\nWoerter, die NIE gesetzt werden:");
+    int none = 1;
+    for (int k = 0; k < AOB_PPAR_WORDS; k++)
+        if (!g_psys_word_set[k]) { printf(" +0x%02x", k * 4); none = 0; }
+    printf("%s\n", none ? " (keine)" : "");
+    psys_word_shapes();
+    psys_pairs();
+}
+
 static void walk_dir(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -135,6 +318,14 @@ static void walk_dir(const char *dir)
         }
 
         if (g_slots_mode) { g_files++; slots_line(p); continue; }
+
+        if (g_psys_mode) {
+            static AOBModel pm;
+            g_files++;
+            aob_load_disk(p, &pm);
+            psys_census(&pm);
+            continue;
+        }
 
         static AOBModel model;          /* gross -- einmal, nicht je Datei */
         g_files++;
@@ -292,6 +483,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--failed")) g_show_failed = 1;
         else if (!strcmp(argv[i], "--act")) g_act_mode = 1;
         else if (!strcmp(argv[i], "--slots")) g_slots_mode = 1;
+        else if (!strcmp(argv[i], "--psys")) g_psys_mode = 1;   /* (762) */
         else if (!strcmp(argv[i], "--top") && i + 1 < argc) top = atoi(argv[++i]);
         else { fprintf(stderr, "unbekannte Option: %s\n", argv[i]); return 1; }
     }
@@ -300,6 +492,12 @@ int main(int argc, char **argv)
     if (g_slots_mode) {
         printf("\n%d Dateien: %d ohne Skelett, %d identisch, %d VERSCHOBEN\n",
                g_files, g_slots_noskel, g_slots_ident, g_slots_shifted);
+        return 0;
+    }
+
+    if (g_psys_mode) {
+        printf("%d Dateien durchgesehen.\n", g_files);
+        psys_report();
         return 0;
     }
 

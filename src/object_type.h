@@ -39,6 +39,52 @@
  * gerechnet aus dem echten Modell, nicht geraten -- und `objtype_dump()`
  * zeigt sie. Das ist bewusst die halbe Umsetzung: die Daten sind belegbar,
  * der Zeichner waere ein eigener Baustein.
+ *
+ * ---------------------------------------------------------------------
+ * `objekt+0x188` -- die UNTERKOMPONENTEN, die aus dem Typsatz kommen (760)
+ * ---------------------------------------------------------------------
+ * Derselbe Typdatensatz traegt eine dritte Nutzlast, und sie erklaert eine
+ * ganze Reihe von Skript-APIs, die einzeln jahrelang als "irgendein
+ * Teilsystem, das es hier nicht gibt" abgelegt waren. Der generische
+ * Objektspawner `FUN_8c09934a` legt sie beim Anlegen JEDES Objekts an:
+ *
+ *     n = *(u16 *)(typ + 0x28);                       // wie viele
+ *     objekt[0x188] = alloc(n * 0xa4);
+ *     fuer i < n:
+ *         FUN_8c0cabf0( objekt[0x188] + i*0xa4,       // der Satz
+ *                       *(u32 *)( *(u16 *)(typ+0x2c + i*2) * 4
+ *                                 + *(int *)(typ + 8) ),   // sein Bauplan
+ *                       objekt );                     // sein Besitzer
+ *         FUN_8c0a10c6(&DAT_8c270df8, objekt[0x188] + i*0xa4);
+ *
+ * Die letzte Zeile ist die wichtige: jeder Satz wird in das **globale
+ * Objektfeld** eingetragen -- dasselbe `_DAT_8c270df8`, das der
+ * Bewegungsspurentakt aus (754) und die Gegnerschleife aus (755) ablaufen.
+ * Unterkomponenten sind also keine Nutzdaten am Objekt, sondern selbst
+ * Objekte im Takt der Engine.
+ *
+ * Je Satz (0xa4 Byte):
+ *
+ *     +0x14  laeuft            +0x1c  zweite Stufe
+ *     +0x60  Bauplanzahl - 1   +0x68/+0x6c  1 - k*k  (k = bauplan+0x54)
+ *     +0x98  der Besitzer      +0x9c  der Bauplan
+ *
+ * `FUN_8c0cace2(satz)` startet ihn (idempotent -- `+0x14` ist die Sperre),
+ * `FUN_8c0cada8(satz)` haelt ihn an. `FUN_8c0cced4` baut aus dem Bauplan
+ * (`+0x14`/`+0x24`/`+0x34`) einen Punkt und reicht ihn mit einem Eintrag
+ * der bildlokalen Geometrie des Besitzers (`besitzer+0x184`, Schrittweite
+ * 0x30, bei Bedarf von `FUN_8c0cd668` gefuellt -- dem belegten
+ * Zeichenwegwaehler) an `FUN_8c0cd164`.
+ *
+ * **Dasselbe Feld, verschiedene Zwecke je Objekttyp**: das Motorrad fuehrt
+ * darin seine Raeder (`API[410]`/`[411]`), Gegnerobjekte einen
+ * Namensnachschlag (`API[604]`-`[606]`), der Held neun Eintraege
+ * (`API[575]`). Das ist kein Namenszufall, sondern ein generischer
+ * "N angehaengte Unterbauteile"-Platz.
+ *
+ * WAS SIE SIND, ist hier NICHT geklaert. Es gibt keine Zeichenkette in der
+ * Kette und keinen Verbraucher, der sie benennt; "Physikmodell" war eine
+ * Vermutung und steht deshalb nicht mehr im Etikett von `API[575]`.
  */
 
 #ifndef HH_OBJECT_TYPE_H

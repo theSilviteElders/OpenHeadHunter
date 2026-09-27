@@ -56767,3 +56767,76 @@ und stehen nicht mehr als Arbeit da.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **394/619 (63,7 %)** — dieser Schritt baut
 kein Verhalten, er misst die Schlange.
+
+## 2026-09-27 (760) `objekt+0x188` sind Unterkomponenten — und `API[575]` startet genau eine
+
+Nach (759) ist die „echte Schlange" leer, also gilt die Liste nach cd1-Nachfrage. Die zwei
+Spitzenposten habe ich zuerst nachgelesen: **`API[51]`** (127 Aufrufe) und **`API[26]`** (64)
+tragen beide bereits genaue, aktuelle `INERT:`-Gründe — modifier volumes bzw. eine
+Texturregistratur, die es hier nicht gibt. Beide sind echt geschlossen, nicht bloß abgelegt.
+
+Bleibt der einzige **ungeprüfte** Posten mit voller cd1-Nachfrage: **`API[575]`, 4 Aufrufe**,
+Etikett `init_or_update_player_contact_slots`, Kommentar *„9-point suspension/contact-physics
+model"*.
+
+### Das Etikett ist nicht belegt
+
+In der ganzen Kette — `FUN_8c0cace2`, `FUN_8c0cada8`, `FUN_8c0cbcd0`, `FUN_8c0cced4` — kommt
+weder ein Boden noch eine Kraft noch ein Kontakt vor. Was es wirklich ist, sagt der
+**Objektspawner** `FUN_8c09934a`:
+
+```c
+n = *(u16 *)(typ + 0x28);
+objekt[0x188] = alloc(n * 0xa4);
+für i < n:
+    FUN_8c0cabf0(objekt[0x188] + i*0xa4,
+                 *(u32 *)( *(u16 *)(typ+0x2c + i*2) * 4 + *(int *)(typ + 8) ),
+                 objekt);
+    FUN_8c0a10c6(&DAT_8c270df8, objekt[0x188] + i*0xa4);
+```
+
+Die letzte Zeile ist die wichtige: jeder Satz wird in das **globale Objektfeld** eingetragen —
+dasselbe `_DAT_8c270df8`, das der Bewegungsspurentakt aus (754) und die Gegnerschleife aus (755)
+ablaufen. Unterkomponenten sind keine Nutzdaten am Objekt, sondern selbst Objekte im Takt der
+Engine.
+
+Damit erklärt sich eine ganze Reihe auf einmal: **dasselbe Feld, verschiedene Zwecke je
+Objekttyp** — das Motorrad führt darin seine Räder (`API[410]`/`[411]`), Gegnerobjekte einen
+Namensnachschlag (`API[604]`–`[606]`), der Held neun Einträge (`API[575]`). Das steht jetzt in
+`src/object_type.h`, beim Typdatensatz, aus dem der Bauplan kommt.
+
+### Und dann die neun Globalen
+
+`API[575]` liest neun aufeinanderfolgende Globale `0x8c2e1e10..0x8c2e1e30` als Indizes. Erst die
+Basen abziehen, wie (746) es gelernt hat: `0x8c2e1e10 − 0x8c2e1a14 = 0x3fc` — sie liegen im
+**Heldenkontext**. Und sie werden **nirgends geschrieben**:
+
+* eine Literalsuche über das **ganze Abbild** nach den neun Adressen findet je genau zwei
+  Treffer, beide in den zwei Literalpools dieser Funktion selbst;
+* der Versatz `0x3fc` kommt in **keiner** der 4361 dekompilierten Funktionen als Feldzugriff vor;
+* `0x8c2e1e10` liegt jenseits des Abbilds (`0x8c010000`…`0x8c189340`), ist also BSS und startet
+  auf 0.
+
+Daraus folgt für die ausgelieferte Fassung: `g[0] == -1` trifft nie, der Zweig „anhalten" läuft
+nie, und alle neun Aufrufe zeigen auf `g[i] == 0` — **denselben Satz, neun Mal**, in eine
+idempotente Funktion (`+0x14` ist ihre Sperre). **`API[575]` startet genau eine Unterkomponente
+des Helden.** Die Neunzahl ist die Gestalt des Codes, nicht sein Verhalten — und genau daraus
+war das „9-point model" geworden.
+
+Nicht ausgeschlossen und so notiert: ein Schreiber in einer Funktion, die Ghidra nie angelegt hat
+(der bekannte blinde Fleck). Ein solcher müsste `0x3fc` als Literal führen, weil
+`mov.l @(disp,Rn)` nur 60 Byte weit reicht — gesucht, nicht gefunden, aber nicht beweisbar
+ausgeschlossen.
+
+### Was gebaut ist
+
+Kein Verhalten: dieser Port legt keine Unterkomponenten an, `GameObject` hat kein
+`+0x188`-Gegenstück, und der Bauplan käme aus zwei Typdatensatzfeldern (`typ+0x28`/`+0x2c`), die
+`object_type.c` nicht führt. Gebaut ist das **Wissen** — im Header neben dem Typdatensatz, wo der
+nächste es findet, der über `API[410]` stolpert.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **394/619**. Die Absagenliste hat einen
+Posten weniger (74 → 73), und die ungeprüften mit cd1-Nachfrage sind auf sechs geschrumpft,
+alle mit ein bis drei Aufrufen.

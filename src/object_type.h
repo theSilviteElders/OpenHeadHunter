@@ -82,9 +82,23 @@
  * (`API[575]`). Das ist kein Namenszufall, sondern ein generischer
  * "N angehaengte Unterbauteile"-Platz.
  *
- * WAS SIE SIND, ist hier NICHT geklaert. Es gibt keine Zeichenkette in der
- * Kette und keinen Verbraucher, der sie benennt; "Physikmodell" war eine
- * Vermutung und steht deshalb nicht mehr im Etikett von `API[575]`.
+ * WAS SIE SIND (761): **Partikelemitter**. Die Antwort stand nicht in der
+ * Funktionskette -- dort gibt es keine Zeichenkette --, sondern im KORPUS,
+ * und zwar seit (23) im Kommentar von `API[408]`: die Namensvariante
+ * derselben Start/Stopp-Paare loest ueber `FUN_8c0ca314` den Namen einer
+ * Unterkomponente auf, und **alle 57 verschiedenen Namen des Korpus** sind
+ * `PS_Smoke`, `PS_Sparks`, `PS_Glass_Break_1`, `DSO_Barrel_Fire_01`,
+ * `fx_bike_smoke_1`, ... -- kein einziger eine Animation.
+ *
+ * Damit haengt die ganze Familie an einem Begriff:
+ *
+ *     API[408]/[409]   nach NAME starten/anhalten   116 + 91 Aufrufe
+ *     API[410]/[411]   nach INDEX                     3 +  1
+ *     API[575]         neun Indizes des Helden         4
+ *
+ * "Physikmodell" und "per-wheel suspension" waren Vermutungen aus der
+ * Code-GESTALT (0xa4-Satz, `1 - k*k`, ein `== 0`-Waechter) und sind aus den
+ * Etiketten entfernt.
  */
 
 #ifndef HH_OBJECT_TYPE_H

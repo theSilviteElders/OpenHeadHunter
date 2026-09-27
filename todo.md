@@ -56840,3 +56840,67 @@ nächste es findet, der über `API[410]` stolpert.
 Regression 11/12/27/47 sauber. Balken 3 unverändert **394/619**. Die Absagenliste hat einen
 Posten weniger (74 → 73), und die ungeprüften mit cd1-Nachfrage sind auf sechs geschrumpft,
 alle mit ein bis drei Aufrufen.
+
+## 2026-09-27 (761) Die Unterkomponenten sind Partikelemitter — und die Antwort stand seit (23) daneben
+
+(760) endete mit „was sie SIND, ist hier nicht geklärt". Der nächste ungeprüfte Posten war
+**`API[410]`** — und der hat es beantwortet, ohne dass ich eine einzige ROM-Funktion neu lesen
+musste.
+
+`FUN_8c027df4` und `FUN_8c027e34` sind, Befehl für Befehl:
+
+```c
+API[410](index, objekt):  FUN_8c0cace2(objekt[0x188] + index*0xa4, objekt);
+API[411](index, objekt):  FUN_8c0cada8(objekt[0x188] + index*0xa4, objekt);
+```
+
+Vollkommen generisch — der zweite gepoppte Wert ist *das Objekt*, nicht „das Motorrad". Und
+zwei Einträge daneben liegen die **Namensvarianten** desselben Paars:
+
+| | adressiert über | Aufrufe | davon cd1 |
+|---|---|---|---|
+| `API[408]`/`[409]` | **Name** (`FUN_8c0ca314`) | 116 / 91 | 77 / 64 |
+| `API[410]`/`[411]` | Index | 3 / 1 | 2 / 1 |
+| `API[575]` | neun Indizes des Helden | 4 | 4 |
+
+Und `API[408]`s eigener Kommentar trägt die Antwort **seit (23), 2026-07-31**:
+
+> all 57 distinct names across the whole corpus are particle/FX emitters — PS_Smoke,
+> PS_Sparks, PS_Glass_Break_1, DSO_Barrel_Fire_01, fx_bike_smoke_1, … with not one character
+> animation among them
+
+Die Unterkomponenten aus (760) sind **Partikelemitter**. Die „per-wheel physics", die
+„suspension-compression curve" und das „9-point contact model" aus `API[410]`/`[575]` waren
+Vermutungen aus der *Code-Gestalt* — ein 0xa4-Satz, ein `1 − k·k`, ein `== 0`-Wächter — bei
+einem Eintrag, dessen Zwilling die Wahrheit im Klartext danebenstehen hatte. **Zwei Runden
+haben dieselbe Funktion beschrieben, ohne einander zu lesen.**
+
+### Gebaut
+
+Der Port führt die Emitter längst (`asb_find_emitter`, `g_running_emitters`,
+`aob_model->emitters[]`, seit (277)). `API[410]`/`[411]`/`[575]` brauchten deshalb keine neue
+Schicht, sondern nur den Index statt des Namens — zwei gemeinsame Rumpfhälften
+(`asb_emitter_start_index`/`_stop_index`), damit derselbe Code nicht dreimal dasteht.
+
+### Gemessen — die Namen sagen es selbst
+
+```
+Archiv 11 (S05_LAB):      API[410]: Emitter 0..3 ('Smoke_Red') auf Objekt 375 an
+Archiv 16 (S28_30_HQ_4):  API[575]: Emitter 0 ('Rain') auf Objekt 252 an, 1 laufen
+```
+
+`Smoke_Red` und `Rain`. Und `API[575]` startet **genau einen** Emitter, obwohl es neun Mal
+ruft — die Vorhersage aus (760), an der ausgeführten Fassung bestätigt.
+
+Zwei der vier `API[575]`-Aufrufstellen übergeben 0 und kehren sofort um; die anderen zwei
+übergeben 1.
+
+### Zwei Werkzeugfallen, die mich hier Zeit gekostet haben
+
+`until ! pgrep -f "headhunter --config"` als Wartehülle **trifft ihre eigene Kommandozeile**
+und wartet ewig. Und `pkill -f "until ! pgrep"` erledigt die eigene Shell gleich mit. Beides
+steht hier, weil es beim nächsten Mal genauso aussehen wird.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 394 → **397/619 (64,1 %)**.

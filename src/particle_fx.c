@@ -36,6 +36,21 @@ int particle_fx_tracing(void)
     return tr;
 }
 
+/* PPAR-Versaetze, die (765)/(766) aus ihren Verbrauchern benannt haben. */
+#define PPAR_EMIT_FRAMES  (0x7c / 4)   /* Ausstossdauer, FUN_8c0cb41c */
+#define PPAR_LIFE_FRAMES  (0x80 / 4)   /* Lebensdauer je Partikel, FUN_8c0cbc2e */
+
+int particle_fx_expired(const AobEmitter *e, int age_frames)
+{
+    if (!e) return 0;
+    if (!e->params_set[PPAR_EMIT_FRAMES] || !e->params_set[PPAR_LIFE_FRAMES])
+        return 0;                       /* ohne Bauplanwerte nie abschalten */
+    long emit = (long)(int32_t)e->params[PPAR_EMIT_FRAMES];
+    long life = (long)(int32_t)e->params[PPAR_LIFE_FRAMES];
+    if (emit <= 0 || life < 0) return 0;
+    return (long)age_frames >= emit + life;
+}
+
 int particle_fx_loaded(void)  { int n = 0; for (int i = 0; i < g_slot_count; i++) if (g_slot[i].ok) n++; return n; }
 int particle_fx_missing(void) { return g_missing; }
 long particle_fx_draws(void)  { return g_draws; }
@@ -203,6 +218,12 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
                     (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[7] : 0),
                     (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[11] : 0),
                     (double)world[3], (double)world[7], (double)world[11], woher);
+        if (said <= 6)
+            fprintf(stderr, "[pfx]   Ausstossdauer %ld Bilder, Lebensdauer %ld, "
+                            "Anzahl %ld\n",
+                    (long)(int32_t)e->params[PPAR_EMIT_FRAMES],
+                    (long)(int32_t)e->params[PPAR_LIFE_FRAMES],
+                    (long)(int32_t)e->params[0x88 / 4]);
     }
     aob_render_with_matrix(pm, world);
     /* Ohne diesen Zaehler waere "die Emitter werden gezeichnet" nur die
@@ -212,4 +233,49 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
         fprintf(stderr, "[pfx] %ld Zeichnungen, %d Modelle geladen, %d fehlend\n",
                 g_draws, particle_fx_loaded(), g_missing);
     return 1;
+}
+
+/* HH_PARTICLE_FX_TEST=1: die Abschaltregel mit Werten AUS DEM KORPUS
+ * nachrechnen. Noetig, weil die vier in S05_LAB gestarteten Emitter alle die
+ * getippte Unendlichkeit 99999 tragen -- der lebende Pfad loest dort also nie
+ * aus, und "es faellt nichts aus" waere kein Beleg fuer "die Regel stimmt". */
+void particle_fx_selftest(void)
+{
+    static int done = 0;
+    const char *env = getenv("HH_PARTICLE_FX_TEST");
+    if (done || !env || env[0] == '0') return;
+    done = 1;
+
+    AobEmitter e;
+    memset(&e, 0, sizeof e);
+    e.params_set[PPAR_EMIT_FRAMES] = 1;
+    e.params_set[PPAR_LIFE_FRAMES] = 1;
+
+    /* S05_LABs eigene Werte: Ausstoss 3, Leben 18 -> aus ab Bild 21. */
+    e.params[PPAR_EMIT_FRAMES] = 3;
+    e.params[PPAR_LIFE_FRAMES] = 18;
+    int a20 = particle_fx_expired(&e, 20), a21 = particle_fx_expired(&e, 21);
+    fprintf(stderr, "[pfx-test] Ausstoss 3 + Leben 18: Bild 20 -> %d (erwartet 0), "
+                    "Bild 21 -> %d (erwartet 1) -- %s\n",
+            a20, a21, (!a20 && a21) ? "ok" : "FALSCH");
+
+    /* Die getippte "Unendlichkeit" ist KEINE. Der erste Anlauf dieses Tests
+     * hat 99999 gegen Bild 1000000 geprueft und "erwartet 0" behauptet -- der
+     * Test war falsch, nicht die Regel: 99999 Bilder sind bei 30 Hz 55
+     * Minuten, und danach geht der Emitter aus, auf der DC genauso. Geprueft
+     * wird deshalb, was die Zahl WIRKLICH sagt: innerhalb einer halben Stunde
+     * Spielzeit passiert nichts. */
+    e.params[PPAR_EMIT_FRAMES] = 99999;
+    int halfhour = particle_fx_expired(&e, 54000);      /* 30 min bei 30 Hz */
+    int later    = particle_fx_expired(&e, 100020);     /* 99999 + 18 + 3 */
+    fprintf(stderr, "[pfx-test] Ausstoss 99999 (= 55 min): Bild 54000 -> %d "
+                    "(erwartet 0), Bild 100020 -> %d (erwartet 1) -- %s\n",
+            halfhour, later, (!halfhour && later) ? "ok" : "FALSCH");
+
+    /* Ohne Bauplanwerte niemals abschalten -- sonst verschwaende ein Emitter,
+     * dessen PPAR der Parser nicht gefuellt hat, sofort. */
+    memset(&e, 0, sizeof e);
+    int none = particle_fx_expired(&e, 1000000);
+    fprintf(stderr, "[pfx-test] ohne PPAR: %d (erwartet 0) -- %s\n",
+            none, none ? "FALSCH" : "ok");
 }

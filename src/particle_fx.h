@@ -105,6 +105,29 @@ const AOBModel *particle_fx_model(const char *pobj);
  * Rueckgabe 1, wenn etwas gezeichnet wurde. */
 int  particle_fx_draw(const struct GameObject *owner, const AobEmitter *e);
 
+/* (766) Der Emitter schaltet sich SELBST ab. `FUN_8c0cbc2e`, der Einsammler,
+ * endet mit
+ *
+ *     if (satz+0x54 >= bauplan[0x7c]) { satz+0x14 = 0; satz+0x18 = 0; }
+ *
+ * -- und zwar erst, nachdem alle Partikel eingesammelt sind. `+0x7c` ist die
+ * Ausstossdauer (765), `+0x80` die Lebensdauer eines Partikels (`FUN_8c0cbc2e`
+ * vergleicht das Alter `partikel+0x18` dagegen; korpusweit 2..60 Bilder, in
+ * allen 1993 gesetzt). Das letzte Partikel entsteht kurz vor `+0x7c` und
+ * stirbt `+0x80` spaeter -- der Emitter geht also bei
+ *
+ *     alter >= bauplan[0x7c] + bauplan[0x80]
+ *
+ * aus. Das ist HERGELEITET, nicht abgelesen: dieser Port fuehrt keine
+ * einzelnen Partikel, kann also nicht "alle tot" pruefen, und die Summe ist
+ * die engste Schranke, die ohne sie zu haben ist. Ohne diese Regel zeichnete
+ * ein einmal gestarteter Emitter bis zum Levelende weiter, was die DC nicht
+ * tut.
+ *
+ * Die drei Neunerwerte aus (765) (99999, 999999, 9999999) ueberleben das:
+ * ihre Summe ist immer noch "nie". */
+int  particle_fx_expired(const AobEmitter *e, int age_frames);
+
 /* Wie viele verschiedene Partikelmodelle geladen sind, und wie viele Namen
  * sich nicht aufloesen liessen -- fuer die Messung. */
 int  particle_fx_loaded(void);
@@ -117,5 +140,7 @@ void particle_fx_reset(void);
  * HH_PARTICLE_FX_TRACE=1 druckt jede Aufloesung und die ersten Punkte. */
 int  particle_fx_enabled(void);
 int  particle_fx_tracing(void);
+/* HH_PARTICLE_FX_TEST=1 rechnet die Abschaltregel einmal nach. */
+void particle_fx_selftest(void);
 
 #endif /* HH_PARTICLE_FX_H */

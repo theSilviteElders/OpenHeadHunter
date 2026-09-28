@@ -67,7 +67,8 @@
  *
  *     +0x14  laeuft             +0x1c  stoesst noch aus
  *     +0x18  zweite Stufe       +0x54  ALTER in Bildern
- *     +0x58  wie viele leben    +0x60  Ringzeiger in die Partikel
+ *     +0x58  wie viele leben    +0x60  Ring: der NEUESTE
+ *     +0x64  Ring: der AELTESTE
  *     +0x68/+0x6c  1 - k*k      +0x98  der Besitzer
  *     +0x9c  der Bauplan        +0xa0  die PARTIKEL, 0x5c je Stueck
  *
@@ -87,6 +88,36 @@
  * `+0x60` startet bei `bauplan[0x88] - 1` und laeuft im Ring -- deshalb
  * trifft der erste Ausstoss Partikel 0. Zwei Lesungen aus verschiedenen
  * Funktionen, die sich decken.
+ *
+ * ---- (766) `FUN_8c0cbc2e` ist der EINSAMMLER, nicht die Bewegung ----
+ *
+ * Der Name stand hier als "Partikel bewegen". Das Rohdisassemblat zeigt
+ * etwas anderes, und zwar ohne eine einzige Gleitkommaoperation:
+ *
+ *     if (satz+0x58 < 1) return;                    // keiner lebt
+ *     do {
+ *         p = satz+0x64 * 0x5c + satz+0xa0;         // der AELTESTE
+ *         if (p+0x18 < bauplan[0x80]) return;       // noch jung -> fertig
+ *         satz+0x64 = (satz+0x64 + 1) % bauplan[0x88];
+ *         satz+0x58 -= 1;
+ *     } while (satz+0x58 != 0);
+ *     if (satz+0x54 >= bauplan[0x7c]) { satz+0x14 = 0; satz+0x18 = 0; }
+ *
+ * Damit ist der Ring vollstaendig: **`+0x60` zeigt auf den neuesten,
+ * `+0x64` auf den aeltesten**, `+0x58` zaehlt dazwischen. Und drei weitere
+ * Felder haben einen Namen:
+ *
+ *     `partikel+0x18`  das ALTER eines Partikels
+ *     `bauplan[0x80]`  seine LEBENSDAUER (korpusweit 2..60 Bilder,
+ *                      in allen 1993 gesetzt)
+ *     `satz+0x14`      der Emitter schaltet sich SELBST ab, sobald alle
+ *                      Partikel eingesammelt sind UND die Ausstossdauer um
+ *                      ist -- nicht nur das Skript schaltet ihn aus.
+ *
+ * Dass der Einsammler beim ersten noch jungen Partikel abbricht, heisst:
+ * Partikel sterben streng in der Reihenfolge ihres Entstehens. Das geht nur
+ * mit EINER Lebensdauer je Emitter -- was `bauplan[0x80]` als einzelnen Wert
+ * bestaetigt.
  *
  * `FUN_8c0cace2(satz)` startet ihn (idempotent -- `+0x14` ist die Sperre),
  * `FUN_8c0cada8(satz)` haelt ihn an. `FUN_8c0cced4` baut aus dem Bauplan

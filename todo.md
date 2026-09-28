@@ -57179,3 +57179,71 @@ erfindet.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619** — dieser Schritt baut kein
 Verhalten, er benennt Felder, die vorher nur eine Gestalt hatten.
+
+## 2026-09-28 (766) `FUN_8c0cbc2e` ist der Einsammler — und der Selbsttest widerlegte meine Erwartung
+
+(765) hat `FUN_8c0cbc2e` als „Partikel bewegen" notiert und es als FPU-verkleistert beiseite
+gelegt. Das Rohdisassemblat zeigt: es enthält **keine einzige Gleitkommaoperation**, ist 15
+Befehle lang, und es bewegt nichts — es **sammelt ein**:
+
+```c
+if (satz+0x58 < 1) return;                    // keiner lebt
+do {
+    p = satz+0x64 * 0x5c + satz+0xa0;         // der AELTESTE
+    if (p+0x18 < bauplan[0x80]) return;       // noch jung -> fertig
+    satz+0x64 = (satz+0x64 + 1) % bauplan[0x88];
+    satz+0x58 -= 1;
+} while (satz+0x58 != 0);
+if (satz+0x54 >= bauplan[0x7c]) { satz+0x14 = 0; satz+0x18 = 0; }
+```
+
+Vier Dinge auf einmal:
+
+* **Der Ring ist vollständig.** `+0x60` zeigt auf den neuesten Partikel (der Ausstoß),
+  `+0x64` auf den ältesten (der Einsammler), `+0x58` zählt dazwischen.
+* **`partikel+0x18` ist das Alter**, **`PPAR+0x80` die Lebensdauer.** Der Korpus stützt es:
+  in allen 1993 Emittern gesetzt, 2…60 Bilder — bei 30 Hz 0,07 bis 2 Sekunden.
+* Dass der Einsammler beim ersten noch jungen Partikel abbricht, heißt: Partikel sterben
+  **streng in Entstehungsreihenfolge**. Das geht nur mit *einer* Lebensdauer je Emitter — was
+  `+0x80` als Einzelwert bestätigt.
+* **Der Emitter schaltet sich selbst ab** (`satz+0x14 = 0`), sobald alle Partikel eingesammelt
+  sind und die Ausstoßdauer um ist. Nicht nur das Skript schaltet ihn aus.
+
+### Gebaut: die Abschaltregel
+
+Dieser Port führt keine einzelnen Partikel, kann also „alle tot" nicht prüfen. Das letzte
+Partikel entsteht kurz vor `+0x7c` und stirbt `+0x80` später, also geht der Emitter bei
+`alter >= +0x7c + +0x80` aus. Das ist **hergeleitet** und steht so im Kopf — die engste
+Schranke, die ohne Partikelverwaltung zu haben ist. Ohne sie zeichnete ein einmal gestarteter
+Emitter bis zum Levelende weiter, was die DC nicht tut.
+
+### Der Selbsttest hat meine Erwartung widerlegt, nicht den Code
+
+Die vier in S05_LAB gestarteten Emitter tragen alle `Ausstoßdauer 99999` — der lebende Pfad
+löst dort nie aus, „es fällt nichts aus" wäre also kein Beleg. Also ein Selbsttest mit
+Korpuswerten. Sein zweiter Fall behauptete, die getippte Unendlichkeit dürfe **nie** auslösen:
+
+```
+[pfx-test] Ausstoss 99999: Bild 1000000 -> 1 (erwartet 0) -- FALSCH
+```
+
+Falsch war die **Prüfung**. 99999 Bilder sind bei 30 Hz 55 Minuten; danach geht der Emitter
+aus, auf der DC genauso. Ich hatte meine Deutung („für immer") geprüft statt des Mechanismus
+(„eine sehr große Dauer") — dieselbe Falle wie in (756), nur andersherum. Jetzt prüft der
+Test, was die Zahl wirklich sagt:
+
+```
+[pfx-test] Ausstoss 3 + Leben 18: Bild 20 -> 0, Bild 21 -> 1 -- ok
+[pfx-test] Ausstoss 99999 (= 55 min): Bild 54000 -> 0, Bild 100020 -> 1 -- ok
+[pfx-test] ohne PPAR: 0 -- ok
+```
+
+### Nebenbei: für 412 Emitter ist die halbe Umsetzung die ganze
+
+Die Messung druckt auch `Anzahl 1` für die vier `Smoke_Red`. Korpusweit haben **412 der 1993
+Emitter genau ein Partikel** (`+0x88 == 1`). Für die ist das eine Modell, das
+`particle_fx.c` seit (763) zeichnet, nicht die Hälfte der Wahrheit, sondern die ganze.
+
+`src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**. `docs/env_vars.md` 238 → 239.

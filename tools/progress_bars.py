@@ -485,6 +485,19 @@ def main():
             print(f"\n--- why inert ---", file=sys.stderr)
             print(f"blocked on a missing subsystem: {len(blocked)} "
                   f"({len(blocked)/total_inert*100:.0f}%)", file=sys.stderr)
+            # (769) Seit (759)/(768) sind die anderen drei Eimer fuer cd1
+            # leer; die ARBEITSSCHLANGE sind jetzt die blockierten Eintraege,
+            # die ein cd1-Skript wirklich ruft -- nach dieser Nachfrage sortiert.
+            on_cd1_b = load_corpus_call_counts(1)
+            if on_cd1_b is not None:
+                ranked = sorted(((on_cd1_b.get(str(i), 0), i) for i in blocked),
+                                reverse=True)
+                live = [(c, i) for c, i in ranked if c > 0]
+                print(f"  davon auf cd1 gerufen: {len(live)} Eintraege, "
+                      f"{sum(c for c, _ in live)} Aufrufe -- nach Nachfrage:",
+                      file=sys.stderr)
+                print("  " + " ".join(f"{i}({c})" for c, i in live),
+                      file=sys.stderr)
             print(f"faithful: the DC function is hollow too (ROM census): {len(faithful)} "
                   f"({len(faithful)/total_inert*100:.0f}%)", file=sys.stderr)
             print(" ".join(str(i) for i in faithful), file=sys.stderr)

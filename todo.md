@@ -57381,3 +57381,62 @@ versteckte Arbeit mehr, sondern Bauarbeit mit Namen.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**.
+
+## 2026-09-29 (769) Die neue Arbeitsschlange — und eine Eingabesperre, die ich gebaut und zurückgenommen habe
+
+Seit (759)/(768) sind drei der vier Eimer inerter Handler für cd1 leer. Der vierte, **„wartet
+auf ein fehlendes Teilsystem" (140)**, wurde nur gezählt, nie aufgelistet. Nach cd1-Nachfrage
+sortiert ist er die eigentliche Arbeitsschlange:
+
+```
+blockiert: 140, davon auf cd1 gerufen: 70 Eintraege, 571 Aufrufe
+  51(127) 26(64) 513(51) 432(30) 319(22) 511(17) 170(17) 300(15) 568(13) ...
+```
+
+`progress_bars.py --verbose` druckt diese Liste jetzt. `API[51]` und `[26]` hängen an großen
+Teilsystemen (Modifier-Volumen, Texturregistratur). Der nächste Posten war **`API[513]`, 51
+Aufrufe** — die Eingabesperre `DAT_8c151d18` aus (750).
+
+### Zwei alte Sätze, beide falsch
+
+Sein Kommentar nannte den Erzeuger der Sperre noch **„die Absturz-/Neustartfolge des
+Motorrads"** — genau die Deutung, die (753) als falsch korrigiert hat (es ist der Takt des
+Starttors). Der Satz stand seitdem unkorrigiert daneben.
+
+Und die Absage lautete, man könne keine Sperre lösen, **„die niemand setzt"**. Eine
+Literalsuche findet drei Setzer: den Tortakt bei Torankunft, `API[512]` (null Aufrufe) — und
+**`FUN_8c0ca04c`, „Fahrzeugziel setzen"**, das vom Start `FUN_8c0ca208` = **`API[519]`**
+gerufen wird.
+
+### Ein strikt wirkendes Paar — und was die Datei nicht sagt
+
+`API[519]` und `API[513]` haben **identische** Nachfrage: 65 Aufrufe in denselben 22 Skripten,
+51 davon auf cd1. In allen 22 steht 519 *in der Datei* vor 513. Darauf habe ich gebaut:
+Start sperrt, `API[513]` löst, `bike_tick` nullt die Eingabe bei Sperre.
+
+Dann die Messung in S14_FA — keine einzige Zeile in 900 Bildern. Das Skript zeigt, warum:
+
+```
+Zone 159:  API[143](152); API[519](18142, 173, -51673)   Filmkamera, Start
+Zone 157:  ... API[514](...); API[513]; API[143](0)      Freigabe, Kamera 0
+```
+
+**Getrennte Zonenhandler.** Die Reihenfolge in der Datei sagt nichts über die zur Laufzeit.
+Und der Inhalt erklärt das Paar vollständig: ein **geskriptetes Fahrstück** — die Filmkamera
+übernimmt, das Motorrad fährt *selbst* zu seinem Ziel (`FUN_8c0ca04c`), und erst in Zone 157
+bekommt der Spieler Kamera und Lenker zurück.
+
+### Warum ich die Sperre zurückgenommen habe
+
+Diesen Autopiloten hat der Port nicht. Mit der Sperre allein rollt der Fahrer nach dem Start
+aus — und erreicht Zone 157, die ihn freigibt, **nie**. Die halbe Umsetzung wäre ein
+**Soft-Lock** gewesen, schlechter als gar keine; das ist (749)s Satz vom einseitigen Bau, nur
+diesmal vor dem Commit bemerkt statt danach. `bike.c` ist ohne Rest zurückgesetzt; der
+Befund steht in `race_gate.h`, damit wer den Autopiloten baut, die Sperre gleich mitnimmt.
+
+Balken 3 bleibt deshalb bei **397/619**, und das ist hier die richtige Zahl.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet (Kommentar korrigiert), nicht
+committet.
+
+Regression 11/12/27/47 sauber.

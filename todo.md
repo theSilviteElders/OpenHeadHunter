@@ -57440,3 +57440,58 @@ Balken 3 bleibt deshalb bei **397/619**, und das ist hier die richtige Zahl.
 committet.
 
 Regression 11/12/27/47 sauber.
+
+## 2026-09-29 (770) `API[568]` tauscht Räume — die Absage war seit (177) überholt
+
+Weiter in der neuen Schlange aus (769). `API[432]` (30 Aufrufe) ist korrekt untätig —
+`acm_play_start()` erledigt seine Arbeit mit, eine Verdrahtung würde den Tonruf doppelt
+starten. Beim Überfliegen der folgenden Posten fielen mehrere Absagen auf, die ein
+inzwischen gebautes Teilsystem leugnen. Am klarsten: **`API[568]` `replace_room`, 13 Aufrufe
+auf cd1**, Absage *„No such room system exists on this port"*. Das Raumsystem gibt es seit
+(177)/(178), die Freischalt-Hälfte `API[572]` ist seit (632) verdrahtet.
+
+### Die Kette
+
+```c
+y = pop; x = pop;                          // y wurde ZULETZT gelegt
+FUN_8c06f068(x, y):
+  FUN_8c06f020(y):                         // Y ABRAEUMEN
+    raum(y)+0x444 = 0;                     // Respawn-Budget weg
+    FUN_8c070f98(0xbe, y, 1);              // Bank "geraeumt"
+    if (raum(y) == DAT_8c14b40c)           // ist er der aktuelle?
+      FUN_8c06ed68(0);
+  FUN_8c06e800(x);                         // X SCHARF = woertlich API[572]
+```
+
+Eine offene Frage klärte das Rohdekompilat von `FUN_8c06ed68`: sein Argument ist ein
+Raum-**Zeiger**, und bei 0 setzt es jeden Gegner jedes Raums außer Spiel und den aktuellen
+Raum auf „keinen" (`DAT_8c14b40c = 0`). Also `API[568](neu, alt)`: der alte Raum wird
+abgeräumt — samt Rauswurf, wenn man drinsteht —, der neue scharf geschaltet.
+
+### Gemessen, mit den Werten des Korpus
+
+Alle fünf Aufrufstellen in S27_HQ_3 hängen hinter einer Dialogantwort (`API[470]`) — ein
+passiver Lauf erreicht keine. Der Lauf zeigt aber `unlock_room: room 11 armed`, und die
+Dialogantwort ruft `568(12, 11)`: genau dieser Raum wird abgeräumt. Die Sonde
+`HH_ROOM_REPLACE_TEST="12:11:11"` betritt Raum 11 und ruft dann den Tausch:
+
+```
+[asb] enter_room: room 11 activated (2 enemies)
+[raum-test] vorher:  aktuell=11, Raum 11 Budget=1 geraeumt=0, Raum 12 scharf=0
+[asb] replace_room: Raum 11 abgeraeumt (war aktuell -> keiner), Raum 12 scharf
+[raum-test] nachher: aktuell=-1, Raum 11 Budget=0 geraeumt=1, Raum 12 scharf=1
+```
+
+Jedes der vier Felder bewegt sich so, wie `FUN_8c06f020`/`FUN_8c06e800` es vorschreiben.
+
+### Was die Schlange sonst noch zeigt
+
+Beim Überfliegen standen weitere Absagen dieser Art: `API[479]` *„No navigation graph exists"*
+(es gibt `enemy_nav.c`), `API[495]`/`[496]` (Gegner einfrieren, *„nothing exists to gate"* —
+es gibt die Direktivmaschine aus (653)), `API[170]` (alle Gegner zurücksetzen). Sie sind die
+nächsten Kandidaten — jeweils erst gegen das gebaute Teilsystem zu prüfen, nicht blind zu
+verdrahten; (769) hat gezeigt, warum.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 397 → **398/619 (64,3 %)**. `docs/env_vars.md` 239 → 240.

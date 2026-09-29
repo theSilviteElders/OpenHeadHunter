@@ -57312,3 +57312,72 @@ Was bleibt, sind die Gleitkommateile von Ausstoß und Bewegung: die Geschwindigk
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619** — dieser Schritt baut kein
 Verhalten, er zieht eine Trennlinie durch ein Format.
+
+## 2026-09-29 (768) Der letzte Eimer — am Rohcode hohl, und mein Prüfer war zu streng
+
+(759) hat die „look here first"-Schlange geleert. `progress_bars --verbose` teilt die 222
+inerten Handler aber in vier Eimer, und die übrigen drei hatte niemand gegen die cd1-Nachfrage
+gehalten:
+
+| Eimer | Anzahl | davon mit cd1-Nachfrage |
+|---|---|---|
+| wartet auf ein fehlendes Teilsystem | 140 | (benannt — echte Bauarbeit) |
+| „look here first" | 49 | **0** (759) |
+| Kommentar sagt no-op, ROM hat Code | 2 | **0** — `API[182]` ohne jeden Aufrufer, `API[219]` nur cd2 |
+| DC-Funktion selbst hohl | 33 | **8** |
+
+Die acht verdienten die Gegenprobe, allen voran **`API[139]` mit 55 Aufrufen auf cd1**. Sein
+Kommentar nennt es einen „confirmed genuine no-op": vier Floats werden gepoppt, *„no store,
+no side-effect global write"*. Das stützt sich aufs Dekompilat einer Gleitkommafunktion — und
+das Verzeichnis hält fest: **Ghidra lügt bei FPU und schweigt.** Der Kommentar sagt selbst,
+es *sähe aus* wie der Setter zum Getter `API[140]`.
+
+### Das Rohdisassemblat bestätigt — aus einem anderen Grund
+
+```
+jsr   FUN_8c0dc178        ; Float poppen
+fmov  fr0,@r15            ; SPEICHERN ...
+...
+mov   #12,r0
+fmov  fr0,@(r0,r15)       ; ... alle vier ...
+add   #20,r15             ; ... in den eigenen Rahmen, der hier verfaellt
+rts
+```
+
+Die vier Floats **werden** gespeichert — aber in den eigenen Stapelrahmen, den `add #20,r15;
+rts` sofort verwirft. „No store" ist im Wortlaut falsch; der Schluss „no-op" stimmt trotzdem.
+**„Ghidra hat die Speicher verschluckt" und „die Speicher gehen in einen toten Rahmen" sehen
+im Dekompilat gleich aus** und sind nicht dasselbe. Der Kommentar ist entsprechend präzisiert.
+
+### `tools/rom_hollow.py` — und seine eigene Korrektur
+
+Dieselbe Frage für alle acht mechanisch: ein Speicher zählt nur, wenn sein Ziel **nicht** `r15`
+ist, ein Aufruf nur, wenn er keinem Pop/Push-Helfer der VM gilt. **Die Prüfung prüft sich
+selbst**: vor jeder Aussage läuft sie über vier Einträge, deren Wirkung belegt ist —
+`API[216]` (Spurenallokator, 754), `API[570]` (Respawn, 755), `API[614]` (Sichtbarkeitsbyte
+`obj+3`, 757), `API[575]` (Emitter, 760). Nennt sie einen davon hohl, bricht sie ab. Alle vier
+schlugen an, jeder aus dem richtigen Grund — `API[614]` etwa über genau den Byte-Speicher
+`mov.b r0,@(3,r3)`.
+
+Über den ganzen Eimer lief sie dann auf **28 von 33 hohl** — fünf seien wirksam. Von Hand
+nachgesehen: alle fünf (`API[100]`, `[101]`, `[435]`, `[460]`, `[549]`) rufen eine echte
+Funktion, **die selbst nur `return;` enthält**. Hohl eine Ebene tiefer. Die ROM-Zählung hatte
+recht, **mein Werkzeug war zu streng**. Mit einer zweiten Prüfebene:
+
+```
+Kontrolle: 4 bekannt wirksame Eintraege, alle als wirksam erkannt.
+33 von 33 am Rohcode hohl.
+```
+
+(Nebenbei: alle fünf haben null Aufrufer im Korpus — sie wären ohnehin keine Arbeit gewesen.)
+
+### Was das für den Stand heißt
+
+Alle vier Eimer sind jetzt für cd1 durchgesehen. Was an inerten Handlern bleibt, sind die
+**140, die auf ein fehlendes Teilsystem warten** — jeder mit einem benannten Grund
+(„keine Texturregistratur dieser Gestalt", „keine modifier volumes", …). Das ist keine
+versteckte Arbeit mehr, sondern Bauarbeit mit Namen.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**.

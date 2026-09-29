@@ -156,6 +156,37 @@ RaceGatePhase race_gate_step(void);
 /* HH_RACEGATE_TEST=1 */
 void race_gate_selftest(void);
 
+/* (769) DIE EINGABESPERRE `DAT_8c151d18` -- und warum sie hier NICHT gebaut ist.
+ *
+ * `FUN_8c04ceac`, der Bildtakt, liest das Pad nur, wenn sie 0 ist (750).
+ * Eine Literalsuche findet drei Setzer und drei Loeser:
+ *
+ *     = 1   FUN_8c0ca04c (FAHRZEUGZIEL SETZEN), gerufen vom Start
+ *           FUN_8c0ca208 = API[519], vom Tortakt und von API[512]
+ *     = 1   FUN_8c0c9930 (Tortakt) bei Torankunft
+ *     = 1   API[512]                            -- null Aufrufe
+ *     = 0   FUN_8c0c9930, Ende beider Aeste; API[513]
+ *
+ * API[519] und API[513] haben IDENTISCHE Nachfrage (65 Aufrufe in denselben
+ * 22 Skripten, 51 davon auf cd1). Aber sie liegen in GETRENNTEN
+ * Zonenhandlern -- in S14_FA:
+ *
+ *     Zone 159:  API[143](152); API[519](18142, 173, -51673)   Filmkamera, Start
+ *     Zone 157:  ... API[514](...); API[513]; API[143](0)      Freigabe, Kamera 0
+ *
+ * Das ist ein GESKRIPTETES FAHRSTUECK: die Filmkamera uebernimmt, das
+ * Motorrad faehrt SELBST zu seinem Ziel (`FUN_8c0ca04c`), und erst in
+ * Zone 157 bekommt der Spieler Kamera und Lenker zurueck.
+ *
+ * Genau deshalb ist die Sperre hier nicht verdrahtet. Ein erster Anlauf in
+ * (769) hat sie gebaut -- Start sperrt, API[513] loest, bike_tick nullt die
+ * Eingabe --, und er ist zurueckgenommen: ohne den Autopiloten, der das
+ * Motorrad zum Ziel faehrt, rollt der Fahrer nach dem Start aus und
+ * erreicht Zone 157 NIE. Die halbe Umsetzung waere ein Soft-Lock gewesen,
+ * schlechter als gar keine (vgl. (749): einseitiger Bau ist schlechter).
+ * Was fehlt, ist `FUN_8c0ca04c`s Fahrzeugziel; erst mit ihm lohnt die
+ * Sperre. */
+
 /* ---- (691) the race clock and its countdown --------------------------
  *
  * FUN_8c0b1014: the race clock is a LOGIC-tick counter (_DAT_8c25b338,

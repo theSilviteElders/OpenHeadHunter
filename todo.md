@@ -57581,3 +57581,69 @@ offen) — der Port folgt dem Skript, nicht einer Deutung.
 `src/asb_api.c` und `src/game_main.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 398 → **399/619 (64,5 %)**. `docs/env_vars.md` 240 → 242.
+
+## (772) API[495]/[496] = „DISABLE ALL ENEMIES" — die Gegner stehen, solange die Szene läuft
+
+Die Absagen: *„no enemy-AI tick exists on this port"* (495) und *„No enemy-AI tick exists on
+this port to gate"* (496). `asb_enemy_tick()` ist einer — gealtert wie (770)/(771).
+
+### Der Name kommt aus dem Debug-Menü
+
+`FUN_8c05118a` baut das ENEMY OPTIONS-Menü. Die Werte stehen jeweils VOR dem Label, zu dem sie
+gehören; mit dieser Lesart passen `case 4` (`DAT_8c14ae38`), `case 5` (`DAT_8c14b0e8`) und
+`case 6` (`DAT_8c14ad94`) genau auf die Einträge 4, 5, 6. Eintrag 5 ist **`DISABLE ALL
+ENEMIES`**, und sein `case` schaltet den Zähler zwischen 0 und 999999 — dasselbe Global, das
+`API[495]` (`FUN_8c028e54`: `-1` → 99999999) setzt und `API[496]` (`FUN_8c028e76`) nullt.
+
+### Der Korpus benutzt es auf genau eine Weise
+
+12 cd1-Stellen je API, alle `495(-1)` … Zwischensequenz (`API[433]`) … `496` — etwa
+S41_46_BANK_AS: `495(-1); 433(szene); 496`. Einseitig gebaut (nur 495) stünde der Level für
+immer; also beide.
+
+### Das ROM
+
+```
+FUN_8c0582f4 (Gegnerverwaltung, je Takt):
+  if (DAT_8c14b0e8 < 1) {
+    if (DAT_8c14b0e4) { jedes Gegnerobjekt +0x1e2 = 0; DAT_8c14b0e4 = 0; _DAT_8c2355a8 = 0; }
+  } else {
+    if (!DAT_8c14b0e4) { jedes Gegnerobjekt +0x1e2 = 1; DAT_8c14b0e4 = 1; }
+    DAT_8c14b0e8--;
+  }
+  if (DAT_8c14b0e4) return;                  ; die ganze Gegner-KI steht
+```
+
+`obj+0x1e2` hat zwei Leser, die zählen: `FUN_8c0f1d84` (Objekttakt) schaltet dann das
+Animationsbild nicht weiter (`sStack_36 = 0`), und `FUN_8c0fb6f0` (KI-Schritt je Gegner) kehrt
+sofort zurück. Gesetzt wird das Flag nur an der FLANKE — ein Gegner, der während des Einfrierens
+entsteht, bleibt beweglich.
+
+### Gebaut
+
+`src/enemy_freeze.{h,c}`: Zähler + Flankenlogik 1:1. `GameObject.anim_frozen` (`object.h`) =
+`obj+0x1e2`; `obj_update_anim()` (`object.c`, WIP) schaltet dann mit `dt = 0`. `asb_enemy_tick()`
+(`asb_api.c`, WIP) fragt am Kopf `enemy_freeze_step()`, setzt/löscht das Flag an der Flanke und
+kehrt zurück, solange eingefroren. `_DAT_8c2355a8` (Sperre für Ereignis 0x1c „kein Gegner mehr")
+hat im Port keinen Erzeuger — dessen Rücksetzen entfällt, benannt statt still weggelassen.
+Sonde `HH_ENEMY_FREEZE_TEST="start:len"`.
+
+### Gemessen, S27_HQ_3 (Index 15), `HH_ENEMY_FREEZE_TEST=300:300`
+
+```
+tick 270: enemy 0 pos=(-11041.7, 913.0) anim_time=1.067 frozen=0
+[ai] enemies frozen (8 objects)
+tick 450: enemy 0 pos=(-11102.4, 920.5) anim_time=1.567 frozen=1
+tick 599: enemy 0 pos=(-11102.4, 920.5) anim_time=1.567 frozen=1     <- identisch
+[ai] enemies thawed (8 objects)
+tick 660: enemy 0 pos=(-11229.4, 925.1) anim_time=0.883 frozen=0     <- laeuft wieder
+```
+
+Alle 8 Gegner: zwischen Takt 450 und 599 Position **und** Animationszeit bitgleich; nach dem
+Auftauen bewegen sie sich wieder. Der erste Versuch auf S22_GS (Index 12) belegte nur die
+Positionen — dessen Biker spielen gar keine Animation (`playing=0` bei allen neun), die
+Animationssperre wäre dort ungeprüft geblieben.
+
+`src/asb_api.c` und `src/object.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 399 → **401/619 (64,8 %)**. `docs/env_vars.md` 242 → 243.

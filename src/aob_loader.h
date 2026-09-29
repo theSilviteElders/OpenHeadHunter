@@ -115,6 +115,39 @@ typedef struct {
  * Autorenwerkzeug getippt. Bei 30 Hz sind selbst 99999 Bilder 55 Minuten,
  * also "bis jemand es abschaltet".
  *
+ * ---- (767) Was die BEWEGUNG liest, und wo der Satz sich teilt ----
+ *
+ * `FUN_8c0cbd1c` ist die Partikelbewegung -- 2172 Zeilen Dekompilat, zu gross
+ * zum Durchlesen, aber die Frage "welche Bauplanfelder fasst sie an" ist
+ * auszaehlbar. Sie liest **23**:
+ *
+ *     0x38 0x40 0x44 0x58 0x5c 0x60 0x68 0x6c 0x70 0x74 0x78 0x88 0xa8
+ *     0xc4 0xd4 0xdc 0xe0 0xf0 0xf4 0xf8 0xfc 0x104 0x110
+ *
+ * Gegen die Zaehlung von (762) gehalten, welche Woerter die DATEI fuellt,
+ * ergibt das eine Trennlinie:
+ *
+ *     **alle 10, die die Datei nicht fuellt, liegen unter 0x7c**
+ *     von den 13 gefuellten liegt **genau eines** darunter: 0x40
+ *
+ * Der 0x138-Satz zerfaellt also in einen **Laufzeitkopf** (0x00..0x78) und
+ * einen **verfassten Block** (0x7c..0x128). Die Ausnahmen sind keine: die
+ * Abbildung in `docs/formats.md`, aus `FUN_8c0b8214` gelesen, legt drei der
+ * 47 Dateiwoerter ausdruecklich nach unten -- zwei Boolesche nach 0x3c und
+ * 0x4c und das letzte Wort nach 0x40.
+ *
+ * **Eine haesslich huebsche Hypothese, die daran gescheitert ist:** 47
+ * Woerter waeren genau `0x7c..0x134` zusammenhaengend, und der Schwanz
+ * 0x12c/0x130/0x134 wird nie gefuellt -- drei Woerter, genau so viele wie
+ * die drei Ausreisser. Das sah nach einer verrutschten Abbildung aus. Es ist
+ * Zufall: `formats.md` hat die Reihenfolge nicht geraten, sondern aus dem
+ * Leser abgeschrieben. Eine Zahl, die aufgeht, ist kein Beleg.
+ *
+ * Nebenbei faellt damit auf: `0x110` ist eines der fuenf Boolean-Ziele, die
+ * Bewegung liest es -- und (762) hat es korpusweit als **konstant 0**
+ * gemessen. Ein Schalter, den kein ausgeliefertes Asset umlegt. `0x114` und
+ * `0x118` haben je 2 Einsen unter 1993.
+ *
  * `+0x88` ist damit zweifach belegt: `FUN_8c0cabf0` legt
  * `anzahl * 0x5c` Byte an, und `FUN_8c0cae12` nimmt denselben Wert als
  * Ringgroesse (`satz+0x60 = (satz+0x60 + 1) % anzahl`) UND als Obergrenze

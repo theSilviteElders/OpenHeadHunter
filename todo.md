@@ -57247,3 +57247,68 @@ Emitter genau ein Partikel** (`+0x88 == 1`). Für die ist das eine Modell, das
 `src/asb_api.c` und `src/asb_vm.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619**. `docs/env_vars.md` 238 → 239.
+
+## 2026-09-28 (767) Wo sich der Emittersatz teilt — und eine Hypothese, die zu schön war
+
+Nach (766) fehlte von der Emitterkette nur noch die **Bewegung**: `FUN_8c0cbd1c`, gated auf
+`satz+0x18`, das der Ausstoß setzt. Mit **2172 Zeilen** Dekompilat ist sie zu groß zum
+Durchlesen — aber die Frage „welche Bauplanfelder fasst sie an" ist auszählbar. Sie liest 23:
+
+```
+0x38 0x40 0x44 0x58 0x5c 0x60 0x68 0x6c 0x70 0x74 0x78 0x88 0xa8
+0xc4 0xd4 0xdc 0xe0 0xf0 0xf4 0xf8 0xfc 0x104 0x110
+```
+
+Gegen (762)s Zählung gehalten, welche Wörter die **Datei** füllt, ergibt das eine Trennlinie:
+
+> **Alle zehn, die die Datei nicht füllt, liegen unter `0x7c`.**
+> Von den dreizehn gefüllten liegt **genau eines** darunter: `0x40`.
+
+Der 0x138-Satz zerfällt also in einen **Laufzeitkopf** (`0x00…0x78`) und einen **verfassten
+Block** (`0x7c…0x128`). Das erklärt rückwirkend (762)s Befund, vier der sieben vom *Erbauer*
+gelesenen Felder würden nie aus der Datei gefüllt: sie stehen im Laufzeitkopf, wo sie
+hingehören.
+
+### Die Hypothese, die zu schön war
+
+Die drei Ausreißer (`0x3c`, `0x40`, `0x4c`) und der nie gefüllte Schwanz
+(`0x12c`, `0x130`, `0x134`) sind **je drei Wörter**. Und 47 Wörter wären genau
+`0x7c…0x134` zusammenhängend:
+
+```
+0x7c..0x128 = 44 Woerter      0x7c..0x134 = 47 Woerter      gefuellt: 47
+```
+
+Das sah zwingend nach einer verrutschten Abbildung aus — drei Werte, die eigentlich ans Ende
+gehören und versehentlich nach unten gemappt wurden. Es ist Zufall. `docs/formats.md` hat die
+Reihenfolge nicht geraten, sondern aus `FUN_8c0b8214` abgeschrieben, und dort stehen die drei
+ausdrücklich unten: zwei Boolesche nach `0x3c` und `0x4c`, das letzte Dateiwort nach `0x40`.
+
+**Eine Zahl, die aufgeht, ist kein Beleg.** Das steht seit den CANI-Kamerapfaden so im
+Verzeichnis; hier ging sie sogar dreifach auf (3 = 3, 47 = 47, zusammenhängend) und war
+trotzdem nichts. Bevor ich den Parser angefasst hätte, stand die Antwort in der eigenen
+Formatdoku — zwei Zeilen lesen statt eine Abbildung umbauen.
+
+### Ein Schalter, den niemand umlegt
+
+Nebenbei: `0x110` ist eines der fünf Boolean-Ziele, die Bewegung liest es — und (762) hat es
+korpusweit als **konstant 0** gemessen. Ein Merkmal, das kein einziges ausgeliefertes Asset
+einschaltet. `0x114` und `0x118` haben je zwei Einsen unter 1993.
+
+Damit ist die Emitterkette so weit gelesen, wie es ohne die Gleitkommateile geht:
+
+| | | |
+|---|---|---|
+| `API[408]`–`[411]`, `[575]` | starten/anhalten | (761) |
+| `FUN_8c09934a` | legt die Sätze an, trägt sie ins globale Objektfeld | (760) |
+| `FUN_8c0f1bd8` → `FUN_8c0f1c86` | sammelt die Art-4-Sätze ein, tickt sie | (765) |
+| `FUN_8c0cb41c` | Bildtakt: altern, einsammeln, ausstoßen, zeichnen | (765) |
+| `FUN_8c0cbc2e` | Einsammler; Ring, Alter, Lebensdauer, Selbstabschaltung | (766) |
+| `FUN_8c0cbd1c` | Bewegung — 23 Bauplanfelder, Trennlinie bei 0x7c | (767) |
+| `FUN_8c0cae12` | Ausstoß — Ringzeiger und Anzahl gelesen, Rest FPU | (765) |
+
+Was bleibt, sind die Gleitkommateile von Ausstoß und Bewegung: die Geschwindigkeiten, die
+`particle_fx.c` weiterhin nicht kennt und nicht erfindet.
+
+Regression 11/12/27/47 sauber. Balken 3 unverändert **397/619** — dieser Schritt baut kein
+Verhalten, er zieht eine Trennlinie durch ein Format.

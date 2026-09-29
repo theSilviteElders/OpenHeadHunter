@@ -28,4 +28,27 @@ int enemy_nav_nearest(const AgdPath *path, const float pos[3]);
 int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
                    const float goal[3], float out[3]);
 
+/* (771) "BROKEN PATHS" -- the DC's name, from the debug menu's RENDER
+ * BROKEN PATHS (0x8c1367d0).  A global table of blocked edges, one record
+ * per path (0x8c189ed8, 0x208 bytes: path pointer, 128 u16 pairs, count;
+ * DAT_8c147c44 records in use, zeroed with the level by FUN_8c094e6c).
+ *   break  FUN_8c01ec40: find/append the path's record, append (a,b)
+ *          unless (a,b) or (b,a) is already there
+ *   repair FUN_8c01f100: remove the FIRST pair matching either way round
+ *          (the rest shift down)
+ *   test   FUN_8c01f2ba: a pair blocks the edge (u,v) when p0 is u or v
+ *          AND p1 is u or v -- undirected, and a degenerate pair (x,x)
+ *          (both points nearest the same node) blocks every edge at x.
+ *          FUN_8c01e5d2's neighbour loop inlines it as "exactly two of
+ *          the four compare equal", the same for u != v.
+ * enemy_nav_next() skips blocked edges.  Scripts reach this through
+ * API[479]/[480] with two points; enemy_nav_nearest() is the DC's
+ * FUN_8c01f048 lookup (squared 3D distance, FUN_8c01155a, lowest index
+ * on a tie). */
+void enemy_nav_break_edge(const AgdPath *path, int a, int b);
+void enemy_nav_repair_edge(const AgdPath *path, int a, int b);
+int  enemy_nav_edge_broken(const AgdPath *path, int u, int v);
+int  enemy_nav_broken_count(const AgdPath *path);
+void enemy_nav_broken_reset(void);        /* with the level's .AGD */
+
 #endif

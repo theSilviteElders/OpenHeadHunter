@@ -1,6 +1,7 @@
 /* (655) A* over an .AGD PATH graph -- see enemy_nav.h. */
 #include "enemy_nav.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define NAV_MAX_NODES 1024      /* the DC's node cap 0x400; never reached (3.4x room) */
@@ -57,6 +58,7 @@ int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
         for (int k = 0; k < cp->link_count; k++) {
             int nb = cp->links[k];
             if (nb < 0 || nb >= n || nb == prev[cur]) continue;
+            if (enemy_nav_edge_broken(path, cur, nb)) continue;   /* (771) */
             float ng = g[cur] + dist3(cp->pos, path->points[nb].pos);
             if (state[nb] == 0 || ng < g[nb]) {        /* reopening, as the DC does */
                 g[nb] = ng;
@@ -74,4 +76,83 @@ int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
     out[1] = path->points[step].pos[1];
     out[2] = path->points[step].pos[2];
     return 1;
+}
+
+/* (771) The broken-edge table -- see enemy_nav.h. */
+#define NAV_BROKEN_PATHS 16     /* records; the DC has no cap check at all */
+#define NAV_BROKEN_PAIRS 128    /* (0x208 - 8) / 4 */
+
+static struct {
+    const AgdPath *path;
+    short pair[NAV_BROKEN_PAIRS][2];
+    short count;
+} s_broken[NAV_BROKEN_PATHS];
+static int s_broken_n;
+
+void enemy_nav_broken_reset(void) { s_broken_n = 0; }
+
+static int broken_find(const AgdPath *path)
+{
+    for (int i = 0; i < s_broken_n; i++) if (s_broken[i].path == path) return i;
+    return -1;
+}
+
+void enemy_nav_break_edge(const AgdPath *path, int a, int b)
+{
+    if (!path) return;
+    int r = broken_find(path);
+    if (r < 0) {
+        if (s_broken_n >= NAV_BROKEN_PATHS) return;
+        r = s_broken_n++;
+        s_broken[r].path = path;
+        s_broken[r].count = 0;
+    }
+    for (int i = 0; i < s_broken[r].count; i++) {
+        short p0 = s_broken[r].pair[i][0], p1 = s_broken[r].pair[i][1];
+        if ((p0 == a && p1 == b) || (p0 == b && p1 == a)) return;
+    }
+    if (s_broken[r].count >= NAV_BROKEN_PAIRS) return;
+    s_broken[r].pair[s_broken[r].count][0] = (short)a;
+    s_broken[r].pair[s_broken[r].count][1] = (short)b;
+    s_broken[r].count++;
+}
+
+/* FUN_8c01f100/FUN_8c01f2ba's form.  FUN_8c01e5d2's inline "exactly two
+ * of four" agrees with it for every u != v, which is all the A* asks; the
+ * two differ only for u == v, where this one lets a repair of a
+ * degenerate (x,x) pair find it. */
+static int pair_hits(const short p[2], int u, int v)
+{
+    return (p[0] == u || p[0] == v) && (p[1] == u || p[1] == v);
+}
+
+void enemy_nav_repair_edge(const AgdPath *path, int a, int b)
+{
+    int r = broken_find(path);
+    if (r < 0) return;
+    for (int i = 0; i < s_broken[r].count; i++) {
+        if (!pair_hits(s_broken[r].pair[i], a, b)) continue;
+        s_broken[r].count--;
+        memmove(&s_broken[r].pair[i], &s_broken[r].pair[i + 1],
+                (size_t)(s_broken[r].count - i) * sizeof(s_broken[r].pair[0]));
+        return;
+    }
+}
+
+int enemy_nav_edge_broken(const AgdPath *path, int u, int v)
+{
+    static int off = -1;             /* HH_NAV_BROKEN=0: the control -- ignore the table */
+    if (off < 0) { const char *e = getenv("HH_NAV_BROKEN"); off = (e && *e == '0'); }
+    if (off) return 0;
+    int r = broken_find(path);
+    if (r < 0) return 0;
+    for (int i = 0; i < s_broken[r].count; i++)
+        if (pair_hits(s_broken[r].pair[i], u, v)) return 1;
+    return 0;
+}
+
+int enemy_nav_broken_count(const AgdPath *path)
+{
+    int r = broken_find(path);
+    return r < 0 ? 0 : s_broken[r].count;
 }

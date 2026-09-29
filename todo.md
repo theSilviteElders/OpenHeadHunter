@@ -57495,3 +57495,89 @@ verdrahten; (769) hat gezeigt, warum.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 397 → **398/619 (64,3 %)**. `docs/env_vars.md` 239 → 240.
+
+## (771) API[479] sperrt Suchpfadkanten -- und kommt nie allein
+
+Die Absage in `api_479` lautete *„No navigation graph exists on this port"*. Seit (655) gibt es
+ihn: `enemy_nav.c` ist der A* aus `FUN_8c01e5d2` über die `Path_Search*`-Gruppe der `.AGD`.
+Die Absage war gealtert ([[feedback_refusals_age]]).
+
+### Erst die Aufrufstellen
+
+Der Korpus ruft `API[479]` nie allein. Alle 11 cd1-Stellen (S22_GS_AS, S27_HQ_1_AS, S27_HQ_3_AS)
+haben dieselbe Gestalt, am deutlichsten in S27_HQ_3_AS' Ereignis-7-Handler:
+
+```
+PUSH_INT 7; CALL_API 342          ; Levelflagge 7
+JMP_IF_Z sonst
+  ADDR_B 'Path_Search_01'; a.xyz; b.xyz; CALL_API 479   ; sperren
+  JMP weiter
+sonst:
+  ADDR_B 'Path_Search_01'; a.xyz; b.xyz; CALL_API 480   ; freigeben, GLEICHE Argumente
+```
+
+Eine Flagge je Tür, ein Paar je Flagge. Nur `479` zu bauen, hätte jede Kante, die beim ersten
+Durchlauf gesperrt wird, für immer gesperrt — genau der einseitige Bau aus (749)/(769). Also
+beide Hälften. `api_480` trägt seit 2026-08-12 einen erfundenen Trigger-Zonen-Rumpf, den der
+Nutzer ausdrücklich behalten will; der bleibt unangetastet, die Freigabe steht **daneben**.
+(S27_HQ_1_AS hat eine Sperre ohne Gegenstück — auch im ROM bleibt sie dort stehen.)
+
+### Das ROM
+
+```
+FUN_8c028a78 (API[479]):  6 Floats + Name poppen
+  path = FUN_8c0a1c68(&DAT_8c24fa04, name)     ; Pfadregistratur, nach Namen
+  FUN_8c01f048(path, a, b):
+    na, nb = Knoten naechst a / b              ; FUN_8c01155a, strikt <, ab Index 0
+    FUN_8c01ec40(path, na, nb)                 ; SPERREN
+FUN_8c01ec40:  Satz des Pfads suchen/anhaengen (0x8c189ed8, 0x208 Byte, DAT_8c147c44 Saetze),
+               (a,b) anhaengen, ausser (a,b) oder (b,a) steht schon da
+FUN_8c01f100:  ERSTES Paar mit (p0 in {a,b}) && (p1 in {a,b}) entfernen, Rest rueckt nach
+FUN_8c01e5d2:  Nachbar nb von cur ueberspringen, wenn (p0==cur)+(p0==nb)+(p1==cur)+(p1==nb) == 2
+FUN_8c094e6c:  DAT_8c147c44 = 0                ; mit dem Level
+```
+
+Eine Korrektur am alten Kommentar: `FUN_8c01155a` ist **nicht** die XZ-Distanz, sondern die
+quadrierte 3D-Distanz — drei `fsub`, dann `fipr fv0,fv0` mit `fr3 = 0`. `enemy_nav_nearest()`
+rechnet schon so (3D, strikt <, niedrigster Index gewinnt).
+
+Die Prüfung im A* und `FUN_8c01f2ba` sind für `u != v` gleich; nur für das entartete Paar
+`(x,x)` — beide Punkte am selben Knoten — unterscheiden sie sich, und das sperrt jede Kante an
+`x`. Die Freigabe nutzt die ODER-Form, damit sie ein solches Paar wiederfindet.
+
+### Gebaut
+
+`src/enemy_nav.{h,c}`: `enemy_nav_break_edge`/`_repair_edge`/`_edge_broken`/`_broken_count`/
+`_broken_reset`; `enemy_nav_next()` überspringt gesperrte Kanten. `game_main.c` setzt die Tabelle
+mit dem `.AGD` zurück (die Schlüssel sind Pfadzeiger, die `agd_free` ungültig macht).
+`asb_api.c`: `asb_path_edge()` für beide Handler. `HH_NAV_BROKEN=0` schaltet die Tabelle ab (die
+Kontrolle), `HH_NAV_LOG=1` hebt die 12-Zeilen-Grenze des `[ai] nav`-Protokolls auf.
+
+### Gemessen, S27_HQ_3 (Index 15)
+
+```
+[asb] break_path_edge 'Path_Search_01' 39-10 -> 1 broken
+[asb] break_path_edge 'Path_Search_01' 49-77 -> 2 broken
+[asb] break_path_edge 'Path_Search_01' 69-49 -> 3 broken
+[asb] break_path_edge 'Path_Search_01' 9-37 -> 4 broken
+[asb] repair_path_edge 'Path_Search_02' 36-34 -> 0 broken
+[asb] break_path_edge 'Path_Search_02' 37-14 -> 1 broken   ... 48-17, 9-25
+```
+
+Gegen die Kantenliste der `.AGD` gehalten (Wegwerfprüfer über `agd_loader.o`): die Knoten liegen
+auf ±1 Einheit an den Skriptpunkten; **6 von 7 gesperrten Paaren sind echte Kanten**, `49-77`
+ist keine (auch im ROM wirkungslos). Die Kontrolle schaltet: mit `HH_NAV_BROKEN=0` läuft ein
+Gegner auf `Path_Search_01` 26→27→28→64→62→**69→49**→13→12 — über genau die Kante, die das
+Skript gesperrt hat; mit Tabelle findet der A* diesen Weg nicht (48 statt 56 Wegpunktzeilen, die
+ersten 36 identisch).
+
+### Offen
+
+Findet der A* keinen Weg, geht der Port (wie seit (655)) geradeaus auf das Ziel zu. Was der DC
+bei `-1` aus `FUN_8c01e5d2` im Verfolgen tut, ist ungelesen; bei der Suchpunktwahl fällt ein
+solcher Punkt heraus. Ebenso ungelesen: was Levelflagge 7 in S27_HQ_3 bedeutet (Tür zu oder
+offen) — der Port folgt dem Skript, nicht einer Deutung.
+
+`src/asb_api.c` und `src/game_main.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 398 → **399/619 (64,5 %)**. `docs/env_vars.md` 240 → 242.

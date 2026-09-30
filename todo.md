@@ -57956,3 +57956,91 @@ ist ~650 Einheiten entfernt) — die Sichtprüfung steht aus.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 405 → **406/619 (65,6 %)**. `docs/env_vars.md` 245 → 246.
+
+## (778) API[573] kopiert Spawnpunkte — und seine Argumente standen verkehrt herum
+
+Die Absage: *„No such room-data-copy system exists on this port“*. Die Räume gibt es seit (662),
+ihre 0x24-Byte-Sätze auch — es sind die **Spawnpunkte** (`register_room_trigger_point`, API[565]).
+
+### Das ROM
+
+```
+FUN_8c02a1cc (API[573]):  b = pop; a = pop;  FUN_8c06efb0(a, b)
+FUN_8c06efb0(p1, p2):     von = raum(p1); nach = raum(p2);
+                          for i < von.anzahl: memcpy(nach+4+i*0x24, von+4+i*0x24, 0x24)
+                          nach.anzahl = von.anzahl
+```
+
+Also **von `a` nach `b`** — das Etikett `copy_room_data(dest_room_id, src_room_id)` war genau
+umgekehrt. Der Korpus bestätigt die Richtung an jeder cd1-Stelle: die Quelle hat Punkte, das Ziel
+wurde unmittelbar davor ohne eigene angelegt.
+
+```
+S22_GS:    copy_room_spawn_points: room 0 -> room 1, 11 point(s)
+           copy_room_spawn_points: room 0 -> room 2, 11 point(s)
+S27_HQ_3:  room 7 (5 Punkte) -> room 8;  room 11 (2 Punkte) -> room 12
+```
+
+### Was die Kopie bewirkt
+
+Dieselben Sätze tragen zwei Dinge: den Ort für `FUN_8c06e9b0`s Respawn (662) und die
+**Erkennungszone** — `FUN_8c06f084` sucht den Raum, dessen Satz `+6`/`+7` (Gitter/Zelle) der
+aktuellen Zelle entspricht, unter den scharfen, nicht geräumten Räumen. Räume mit kopierten
+Punkten teilen sich also einen Bereich: Wellen. Ist Raum 0 geräumt, übernimmt der nächste scharfe
+Raum dieselbe Zone. Der Port führt Spawn- und Erkennungspunkte in einer Liste (`triggers`), mit
+demselben Tor in `asb_room_check_triggers()` — die Kopie wirkt dort genauso.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 406 → **407/619 (65,8 %)**.
+
+## (779) API[185] sagt allen Gegnern, wo der Held ist
+
+Die Absage: *„No AI/alert system exists on this port“*, und „the inner per-enemy call itself is NOT
+resolved“ — Ghidra zeigte in der Schleife nur `FUN_8c123e20`.
+
+### Das ROM
+
+`FUN_8c123e20` ist der Blockkopierer (12 Byte). Aus den Opcodes:
+
+```
+FUN_8c0244a8 (API[185]):  z, y, x = (float)pop, (float)pop, (float)pop;  flagge = pop
+                          if (flagge) punkt = *(vec3*)0x8c2e1a64        ; der Held
+                          FUN_8c05d30c(&punkt)
+FUN_8c05d30c:             *(vec3*)0x8c14b0d0 = punkt     ; letzte bekannte Heldenposition
+                          *(vec3*)0x8c235588 = punkt     ; Alarmposition
+                          jeder Gegner: *(vec3*)(g + 0x4bb0) = punkt
+```
+
+Anders als die Nachbarn `FUN_8c02af7c`/`FUN_8c05da66` (die Alarm-Rundsendungen, (561)/(521))
+setzt es **keine** Alarmflagge und addiert keine 80 — es teilt nur mit, wo der Held ist. Etikett
+jetzt `tell_enemies_hero_position(use_hero, x, y, z)`.
+
+Korpusnotiz: S27_HQ_3.ASB schiebt zweimal `(1, 0, 0, 0)` — den Helden — und einmal
+`(0, 0, 0, 1)`, nach den Opcodes der Punkt (0, 0, 1) ohne Flagge. Wörtlich nachgebaut, nicht
+„repariert“.
+
+### Gebaut
+
+`asb_tell_enemies_hero_at()` setzt `last_seen` (= `+0x4bb0`) jedes lebenden Gegners — im Port
+gelesen von genau den Zielen, die es auf der DC lesen (FindHero und Kampfziele, Unterziel 0x2b
+„Get To Last Seen Hero Position“, Nachsehen). Die zwei Globals werden nicht geschrieben:
+`0x8c235588` frischt der Port jedes Bild aus dem Helden auf (enemy_alert.h), `0x8c14b0d0` hat
+keine Kopie. Sonde `HH_API185_TEST=<takt>:<x>:<z>`, Kontrolle `HH_API185_NOTELL=1`.
+
+### Gemessen, S27_HQ_3 (Index 15), Punkt (−8600, −460), 300 Takte danach
+
+| Gegner | mitgeteilt | Kontrolle |
+|---|---|---|
+| 3 | **684** vom Punkt, `last_seen` verbraucht | 1148 |
+| 0, 1, 2, 4, 5, 7 | gleich | gleich |
+| 6 | 1432 | 1432 |
+
+Einer von acht geht zum Punkt — die anderen sehen den Helden (die Sicht überschreibt das Feld
+sofort) oder stehen in einem Ziel, das es nicht liest. Das ist die DC-Semantik: ein Feld, kein
+Befehl.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber (gemeinsam mit (778)). Balken 3: 407 → **408/619 (65,9 %)**.
+`docs/env_vars.md` 246 → 248.

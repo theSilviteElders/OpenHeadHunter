@@ -57647,3 +57647,95 @@ Animationssperre wäre dort ungeprüft geblieben.
 `src/asb_api.c` und `src/object.c` sind WIP-Dateien des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 399 → **401/619 (64,8 %)**. `docs/env_vars.md` 242 → 243.
+
+## (773) API[170] setzt den Test zurück, API[181] stellt die Wachen auf
+
+Die Absage in `api_170`: *„this port has no enemy record, no room registry and no global alert
+level to reset"*. Alle drei gibt es inzwischen (`g_enemy_spawns`, `g_asb_rooms`, `hud_radar`).
+Die dritte gealterte Absage in drei Einträgen.
+
+### Wo der Korpus es ruft
+
+Alle 17 Stellen liegen in den LICENCE-Leveln, und alle laufen beim **Teststart**. Das Muster, am
+Beispiel LICENCE_C04:
+
+```
+Ereignis 1:     ... API[230] ... 170 ... fire_event(0x1e, 1, 0)      ; sich selbst
+Ereignis 0x1e:  Arg1 == 1  -> Klang + API[536]                       ; Zeit um / Alarm
+                Arg0 == 0  -> Raumdaten laden
+                Arg0 == 1  -> Bank 0xbe(24) = Bank 0xbe(25) = 0; 170; enter_room(24)
+```
+
+`0x1e` schickt sich das Skript über API[162] selbst. `(1, 1)` kommt aus dem Alarmhandler (0x16
+mit Stufe 3) und dem Zeitgeber und spielt nur Klang — ich hatte den Alarm zuerst für den
+Neuversuch gehalten; die Argumentreihenfolge von API[162] (`(typ, a0, a1)` → `EVENT_ARG 0 = a0`)
+widerlegt das. In LICENCE_AA02 folgen auf die zweite 170 vier Paare `API[181]`/`API[175]`, die die
+Wachen aufstellen.
+
+### Das ROM
+
+```
+FUN_8c0570b4 (API[170]):
+  jeder Gegnersatz: FUN_8c056dd8, +0 = 1
+  FUN_8c06f50c: jeder NICHT geraeumte Raum: FUN_8c06f378
+                  (jedes Mitglied nochmal FUN_8c056dd8, +0 = 0, unsichtbar,
+                   +0x4c5c = +0x4c60, Budget +0x444 = +0x440)
+                aktueller Raum = keiner; FUN_8c06ed68(DAT_8c14b410); DAT_8c14b414 = -1
+  _DAT_8c235594 = 0 (Alarm), letzte Heldenposition = unbekannt, 6 KI-Zaehler 0,
+  neue Suchrunde (DAT_8c14b0ec = 1)
+FUN_8c056dd8:  +0x4c5c = 0 (wieder im Spiel), sichtbar, HP aus dem Typ, Ziele + Postfach
+               geloescht, an den Heimpunkt +0x4c90 mit Blick +0x4c9c
+DAT_8c14b410:  einziger Schreiber FUN_8c06f580, aus API[230]s FUN_8c095274
+               (Levelladen fertig): der Raum, der DANN aktuell war
+FUN_8c06ecc8:  +0x4c5c = +0x4c60 = (start == 0); nur +0x4c5c wird bei geraeumtem Raum
+               ueberschrieben -- der Anfangswert bleibt
+```
+
+`FUN_8c06ed68` kehrt sofort zurück, wenn sein Argument der aktuelle Raum ist — nach dem Reset ist
+das „keiner". Ein Schnappschuss „keiner" lässt also jedes Mitglied so stehen, wie die
+Gegnerschleife es hinterlassen hat: wiederbelebt und aktiv. So nachgebaut.
+
+API[181] aus den Opcodes: drei `FUN_8c0dc150`-Pops, je `float` gewandelt nach r15+0/+4/+8,
+geladen als fr6/fr5/fr4, dann der Griff nach r4; `FUN_8c058cfc` legt fr4/fr5/fr6 als x/y/z ab.
+Bei der Push-Reihenfolge (Griff, a, b, c) ist der Punkt also (a, b, c). `FUN_8c058cfc` setzt den
+nächsten Knoten des eigenen Pfads nach +0x2c/+0x30 und die Objektposition.
+
+### Gebaut (`src/asb_api.c`, WIP)
+
+`asb_enemy_reset_home()` (= `FUN_8c056dd8`), `asb_reset_all_enemies()` (= `FUN_8c0570b4` mit
+`FUN_8c06f50c`/`FUN_8c06f378`/`FUN_8c06ed68`), `asb_room_snapshot()` in `api_230`. Neu im
+Gegnersatz `home_yaw` (+0x4c9c; API[175] ohne das >360-Flag schreibt sie, wie im ROM), im Raum
+`enemy_dormant_init[]` (+0x4c60) und `budget_init` (+0x440). `api_181` versetzt jetzt. Sonde
+`HH_API170_TEST=<takt>`: tötet Gegner 0 über den echten Todespfad, schiebt Gegner 1 500 Einheiten
+weg und schickt `0x1e(1, 0)` — den Teststart-Pfad der Skripte.
+
+### Gemessen
+
+LICENCE_AA02 (Index 38), `HH_API170_TEST=120`:
+
+```
+[asb] enemy spawn[0..3]: ... at (0,0,0)                  <- alle vier am Ursprung
+[asb] warp_enemy: Gegner 0 -> (313, 0, 293) ... Gegner 3 -> (254, 0, 231)
+gestoert: enemy 0 dead=1 hp=0 ...   enemy 1 pos=(879, 0, 230)
+[asb] reset_all_enemies: 4 enemies home (1 revived), 0 rooms reset, ...
+nachher:  enemy 0 dead=0 hp=40 pos=(313, 0, 293) yaw=0.00 ;  enemy 1 pos=(379, 0, 230)
+```
+
+LICENCE_C04 (Index 48): `2 rooms reset, current room -> 24 (snapshot 24)` — Raum 24 war beim
+Levelabschluss aktuell, der Reset stellt ihn wieder her; Gegner 0 lebt wieder, Gegner 1 steht
+wieder auf x = 1250.
+
+Sichtbar: Vor diesem Eintrag standen die vier VR-Wachen von AA02 übereinander am Ursprung, weil
+API[181] nur poppte. Ein Bild in Takt 240 zeigt sie im Radar als Raute aus vier Punkten um
+(316, 230) — genau die vier Skriptpunkte.
+
+### Ehrliche Einordnung
+
+API[170] wirkt beim Teststart auf einen ohnehin frischen Zustand; sichtbar wird es erst, wenn
+ein Test ohne Neuladen neu beginnt. Ob das Spiel das tut oder den Level neu lädt, habe ich nicht
+gelesen (der Rückweg aus API[536] ist offen). Der sichtbare Gewinn dieses Eintrags ist API[181].
+Nicht nachgebaut: die sechs KI-Zähler und `DAT_8c14b414`, ohne Gegenstück im Port.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 401 → **403/619 (65,1 %)**. `docs/env_vars.md` 243 → 244.

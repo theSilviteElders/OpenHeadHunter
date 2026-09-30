@@ -121,6 +121,19 @@ void hh_light_candidate_stats(long *objects, long *offered, long *total);
  * a zone), so callers use this to log only real changes. */
 int  hh_light_bind_sun(const void *model_key, float intensity);
 void hh_light_unbind_sun(const void *model_key);
+/* (780) API[25] = FUN_8c0c6a78 + the per-frame FUN_8c0c7054: cross-fade
+ * the model's SUN intensity from its current value to `target` -- w from 0
+ * by 0.1 per 1/30 s, intensity = w*target + (1-w)*from.  `light` is the
+ * named-light record (index into the level's LGTS table): a fade to the
+ * record already bound does nothing, as FUN_8c0c6a78 checks obj+0x1b0.
+ * API[24]'s hh_light_bind_sun() snaps (w = 1) and ends a running fade;
+ * hh_light_note_sun_light() records its record.  Returns 1 when a fade
+ * started.  The DC also cross-fades the light's colour/direction fields
+ * (obj+0x9c.. -> obj+0x118..); this port lights with the level's own
+ * light parameters and has no per-object copy of them to fade. */
+int   hh_light_blend_sun(const void *model_key, float target, int light);
+void  hh_light_note_sun_light(const void *model_key, int light);
+float hh_light_sun_intensity(const void *model_key);
 void hh_light_bindings_reset(void);
 
 /* Select whose binding the following hh_light_vertex() calls use.  NULL,

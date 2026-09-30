@@ -58044,3 +58044,52 @@ Befehl.
 
 Regression 11/12/27/47 sauber (gemeinsam mit (778)). Balken 3: 407 → **408/619 (65,9 %)**.
 `docs/env_vars.md` 246 → 248.
+
+## (780) API[25] blendet ein Objektlicht über — und tut auf cd1 nachweislich nichts, wie im ROM
+
+Die Absage stützte sich auf API[24]: *„This port has no named-light system (see API[24], which is
+a documented no-op)“*. API[24] bindet seit (278). Gealtert, und dazu ein Wort falsch: Der Float ist
+nicht das Überblend-GEWICHT, sondern die ZIEL-Intensität.
+
+### Das ROM
+
+```
+FUN_8c0c6a78 (API[25]):  fuer JEDEN Lichtsatz mit diesem Namen (kein Abbruch beim Treffer):
+                           if (obj+0x1b0 == satz) weiter;          ; schon gebunden: nichts
+                           obj+0x1c4 = 0;  obj+0x1d0 = obj+0x1c8;  obj+0x1cc = ziel;
+                           Lichtparameter des Objekts sichern (0x7c Byte);  obj+0x1b0 = satz
+FUN_8c0c7054 (aus dem Lichtsammler FUN_8c0c7216, je gezeichnetem Objekt):
+                           if (w < 1) { +0x1c8 = w*ziel + (1-w)*start;  Farbe/Richtung ebenso;
+                                        w += 0.1 (0x8c0c71f4), bei 1 geklemmt }
+```
+
+### Gebaut
+
+`lighting.{h,c}`: jede Sonnenbindung trägt jetzt den Überblendzustand und die Nummer des
+gebundenen Lichts; `hh_light_blend_sun()` (mit dem Wächter), `hh_light_note_sun_light()`
+(API[24]s `obj+0x1b0`), der Schritt in `hh_light_begin_model()` — 0,1 je 1/30 s, einmal je Bild.
+API[24] setzt wie `FUN_8c0c69dc` das Gewicht auf 1 und beendet eine laufende Blende. `api_025`
+(`asb_api.c`, WIP) scannt alle gleichnamigen Lichter wie das ROM. Benannte Abweichung: Farbe und
+Richtung blendet der Port nicht — er beleuchtet mit den Parametern des Levellichts, eine Kopie je
+Objekt gibt es nicht. Sonde `HH_ZONE_FIND=<zone>` (erster Rasterpunkt einer Ambientezone).
+
+### Was der Korpus damit tut — nichts, und das ist die Messung
+
+Beide cd1-Skripte laufen ins Leere, **auch auf der DC**:
+
+- **S22_GS** (Index 12), Ereignis 9 in Zone 14 (der Laden): Jack soll auf `Sunlight02` 0,1
+  abdunkeln. `Sunlight02` steht nur im Skript — die LGTS des Levels kennt `Sunlight`,
+  `Sunlight_carwash`, `Sunlight_garage`, `Sunlight_store_backroom_toilette`. Gemessen mit
+  `HH_HERO_GOTO=60:23924:527:14807`:
+  `[light] fade 'JackHalfAction' -> 'Sunlight02': no such light in this level -- nothing, as on the DC`
+- **S37_39_MALL_SHOP** (Index 22): Die Init bindet Objekt 8 unbedingt per API[24] an `SunLight`,
+  das Level hat genau einen Sonnensatz — jede spätere Blende auf `SunLight` (0,1 in Zone 130, 1,0
+  in Zone 131) fängt der Wächter `obj+0x1b0 == satz` ab. Gelesen, nicht gemessen: Zone 130 lag
+  nicht im Suchraster der Sonde.
+
+Der Bau ist also richtig und auf dieser Platte unsichtbar — festgehalten, damit niemand die
+fehlende Abdunklung im Laden für einen Portfehler hält.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 408 → **409/619 (66,1 %)**. `docs/env_vars.md` 248 → 249.

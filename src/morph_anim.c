@@ -149,6 +149,12 @@ int morph_anim_update(struct GameObject *obj, float dt)
     return aob_morph_apply(model, w, s->track_count) > 0;
 }
 
+int morph_anim_finished(struct GameObject *obj)
+{
+    MorphSlot *s = slot_of(obj);
+    return !s || s->finished;
+}
+
 void morph_anim_release(struct GameObject *obj)
 {
     MorphSlot *s = slot_of(obj);

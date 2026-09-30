@@ -47,6 +47,8 @@ int  pos_audio_emitter_start(const char *wsnd_name,
 
 /* API[369]: stop the emitter but leave the slot claimed. */
 void pos_audio_emitter_stop(int handle);
+/* (777) FUN_8c0d4bdc: 1 while the emitter's source is still playing. */
+int  pos_audio_emitter_playing(int handle);
 
 /* API[375]: stop and release the slot for reuse. */
 void pos_audio_emitter_free(int handle);

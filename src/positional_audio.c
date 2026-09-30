@@ -391,6 +391,15 @@ void pos_audio_emitter_stop(int handle)
     alSourceStop(s_sources[handle].src);
 }
 
+int pos_audio_emitter_playing(int handle)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return 0;
+    if (!s_sources[handle].in_use) return 0;
+    ALint st = 0;
+    alGetSourcei(s_sources[handle].src, AL_SOURCE_STATE, &st);
+    return st == AL_PLAYING;
+}
+
 void pos_audio_emitter_free(int handle)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;

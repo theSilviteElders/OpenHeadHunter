@@ -39,6 +39,10 @@ int  morph_anim_attach(struct GameObject *obj, const char *aob_path);
  * Objektmodells. Ergebnis: 1 wenn dieses Bild wirklich gemorpht wurde. */
 int  morph_anim_update(struct GameObject *obj, float dt);
 
+/* (777) 1 when the object's track has no LOOP and stands at its end
+ * (and when there is no track at all). */
+int  morph_anim_finished(struct GameObject *obj);
+
 /* Loest die Spur eines Objekts wieder. */
 void morph_anim_release(struct GameObject *obj);
 

@@ -11,6 +11,7 @@
 #include "asw_loader.h"
 
 #include <math.h>
+#include "kamui2.h"     /* (780) frame clock for the cross-fade */
 
 int g_lighting_enabled = 1;
 
@@ -163,28 +164,87 @@ static float light_at(const AswLight *l, const float wp[3], float out_dir[3])
 
 #define HH_SUN_BINDINGS 64
 
-typedef struct { const void *key; float intensity; } HhSunBinding;
+/* (780) A binding also carries FUN_8c0c7054's cross-fade: obj+0x1c4 (w),
+ * +0x1cc (to), +0x1d0 (from), and obj+0x1b0 -- which light record is
+ * bound (-1 unknown).  `intensity` is +0x1c8, the value the gather uses. */
+typedef struct {
+    const void *key; float intensity;
+    float from, to, w; int blending; int light;
+    uint32_t frame;          /* last frame the fade advanced */
+} HhSunBinding;
 
 static HhSunBinding s_sun[HH_SUN_BINDINGS];
 static int          s_sun_count;
 static float        s_sun_current;      /* intensity for the model being drawn */
 static int          s_sun_current_on;
 
+static HhSunBinding *sun_slot(const void *model_key, int create)
+{
+    for (int i = 0; i < s_sun_count; i++)
+        if (s_sun[i].key == model_key) return &s_sun[i];
+    if (!create || s_sun_count >= HH_SUN_BINDINGS) return NULL;
+    HhSunBinding *b = &s_sun[s_sun_count++];
+    memset(b, 0, sizeof *b);
+    b->key = model_key;
+    b->intensity = 1.0f;     /* unbound: the light at its own strength */
+    b->light = -1;
+    return b;
+}
+
 int hh_light_bind_sun(const void *model_key, float intensity)
 {
     if (!model_key) return 0;
-    for (int i = 0; i < s_sun_count; i++) {
-        if (s_sun[i].key == model_key) {
-            int changed = (s_sun[i].intensity != intensity);
-            s_sun[i].intensity = intensity;
-            return changed;
-        }
-    }
-    if (s_sun_count >= HH_SUN_BINDINGS) return 0;
-    s_sun[s_sun_count].key       = model_key;
-    s_sun[s_sun_count].intensity = intensity;
-    s_sun_count++;
+    HhSunBinding *b = sun_slot(model_key, 1);
+    if (!b) return 0;
+    /* FUN_8c0c69dc: weight 1.0 -- snapped, any fade in progress is over. */
+    int changed = (b->intensity != intensity) || b->blending;
+    b->intensity = b->to = intensity;
+    b->w = 1.0f;
+    b->blending = 0;
+    return changed;
+}
+
+void hh_light_note_sun_light(const void *model_key, int light)
+{
+    HhSunBinding *b = model_key ? sun_slot(model_key, 0) : NULL;
+    if (b) b->light = light;
+}
+
+int hh_light_blend_sun(const void *model_key, float target, int light)
+{
+    if (!model_key) return 0;
+    HhSunBinding *b = sun_slot(model_key, 1);
+    if (!b) return 0;
+    /* FUN_8c0c6a78's guard: nothing when that record is already bound. */
+    if (light >= 0 && b->light == light) return 0;
+    b->from = b->intensity;      /* +0x1d0 <- +0x1c8 */
+    b->to = target;              /* +0x1cc */
+    b->w = 0.0f;                 /* +0x1c4 */
+    b->blending = 1;
+    b->light = light;            /* +0x1b0 */
+    b->frame = kmyGetFrameCount();
     return 1;
+}
+
+/* FUN_8c0c7054: while w < 1, intensity = w*to + (1-w)*from, then w += 0.1
+ * (0x8c0c71f4), clamped at 1.  The DC steps once per gather, i.e. once per
+ * drawn frame of its 30-Hz game; here 0.1 per 1/30 s of real time, once
+ * per frame however many render passes ask. */
+static void sun_fade_step(HhSunBinding *b)
+{
+    if (!b->blending) return;
+    uint32_t f = kmyGetFrameCount();
+    if (f == b->frame) return;
+    b->frame = f;
+    b->intensity = b->w * b->to + (1.0f - b->w) * b->from;
+    b->w += 0.1f * kmyGetDeltaTime() * 30.0f;
+    if (b->w >= 1.0f) { b->w = 1.0f; b->intensity = b->to; b->blending = 0; }
+}
+
+float hh_light_sun_intensity(const void *model_key)
+{
+    HhSunBinding *b = model_key ? sun_slot(model_key, 0) : NULL;
+    return b ? b->intensity : 1.0f;
 }
 
 void hh_light_unbind_sun(const void *model_key)
@@ -208,6 +268,7 @@ void hh_light_begin_model(const void *model_key)
     if (!model_key) return;
     for (int i = 0; i < s_sun_count; i++) {
         if (s_sun[i].key != model_key) continue;
+        sun_fade_step(&s_sun[i]);            /* (780) */
         s_sun_current    = s_sun[i].intensity;
         s_sun_current_on = 1;
         return;

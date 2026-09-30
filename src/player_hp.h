@@ -19,8 +19,11 @@
  * drawn here is a deliberate stand-in so the value is visible and testable,
  * and it is not claimed to look like the original.
  *
- * The maximum is 100 by default. The DC's own starting value was not read out
- * of the ROM for this pass, so that number is a placeholder, not a finding.
+ * The maximum is 100 by default -- and that IS the DC's number (782): the
+ * new-game reset FUN_8c026a5c (API[307], from MAINMENU\NEWGAME.ASB) loads
+ * 100.0 from 0x8c026a9c into both ctx+0x9c (health) and ctx+0x98 (maximum),
+ * and zeroes the armour pool ctx+0xa0 that FUN_8c112676 drains first (see
+ * API[267]).  The paragraph that stood here called it a placeholder.
  */
 
 void  player_hp_init(void);

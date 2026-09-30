@@ -51,7 +51,7 @@ int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
         int cur = -1; float bf = 0.0f;
         for (int i = 0; i < n; i++)
             if (state[i] == 1 && (cur < 0 || f[i] < bf)) { bf = f[i]; cur = i; }
-        if (cur < 0) return 0;                         /* unreachable */
+        if (cur < 0) return -1;                        /* (774) unreachable: FUN_8c01e5d2 -> -1 */
         if (cur == target) break;
         state[cur] = 2;
         const AgdPathPoint *cp = &path->points[cur];

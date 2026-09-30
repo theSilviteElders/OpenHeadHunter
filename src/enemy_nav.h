@@ -22,7 +22,13 @@ int enemy_nav_nearest(const AgdPath *path, const float pos[3]);
 
 /* Next waypoint from `from` toward `goal`.  Returns 1 and writes `out`
  * (a node position) while a graph step remains; returns 0 when the goal's
- * node is the current one -- the caller walks the last leg straight.
+ * node is the current one -- the caller walks the last leg straight;
+ * returns -1 when the goal's node cannot be reached (FUN_8c01e5d2's -1,
+ * e.g. behind a broken edge, (771)).  (774) The DC's three walk executors
+ * (FUN_8c0dd57c/FUN_8c0dd7f0/FUN_8c0dda44) do NOT walk straight then: they
+ * set enemy+0x148 = 1 and end the step, and the enemy tick FUN_8c0582f4
+ * answers +0x148 (with +0x15c) with FUN_8c05ba24 -- subgoal stack cleared,
+ * speed 0, goal released: the enemy stops and replans.
  * `*node_io` carries the node the enemy currently counts as reached
  * (-1 = unknown: the nearest is taken). */
 int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],

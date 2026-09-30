@@ -58132,3 +58132,45 @@ leerem Vorrat, wie beim Levelstart, ist das dasselbe.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 409 → **410/619 (66,2 %)**.
+
+## (782) API[307] ist das Zurücksetzen für ein neues Spiel, kein Siegesbanner
+
+Gefunden über (781): Wer schreibt die Panzerung `ctx+0xa0`? Einer der Schreiber ist
+`FUN_8c026a5c` = API[307], Etikett *„init_boss_defeated_banner“* — „schreibt Globals aus festen
+Konstanten“. Das Dekompilat ist hier FPU-Rauschen; die Opcodes sagen:
+
+```
+FUN_8c026a5c (API[307]):
+    ctx+0x9c (HP)  = 100.0  (0x8c026a9c);   ctx+0x98 (Maximum) = HP
+    ctx+0xa0       = 0                        ; Panzerung
+    ctx+0xa4       = 50.0   (0x8c026aac)      ; Leser nicht bestimmt
+    FUN_8c11256a   die elf Waffensaetze des Helden (0x8c2e1e3c, 11 x 0x48) genullt
+    FUN_8c08f13c   Inventar: 256 Plaetze, 5 Munitionsvorraete, Waffensaetze, Id->Platz auf -1
+    FUN_8c073ef4   drei Statistikzaehler (0x8c2388dc/e8/ec) + FUN_8c073ee4
+```
+
+Einziger Aufrufer: `MAINMENU\NEWGAME.ASB` — `MAINMENU.ASB` lädt es bei der Init (API[160]), und
+bei „Trainingsmission spielen“ ruft es als Erstes API[307] und verteilt danach per API[311] die
+Startausrüstung. Etikett jetzt `new_game_reset_hero`.
+
+Nebenbei belegt: `player_hp.h` nannte das Maximum 100 „einen Platzhalter, keinen Befund“ — es ist
+die Zahl des DC.
+
+### Gebaut und gemessen
+
+`api_307` (`asb_api.c`, WIP): Gesundheit 100 von 100, `inventory_reset()`. Nicht gebaut,
+benannt: Panzerung und `+0xa4` haben keine Port-Kopie, die Waffensätze führt `player_fire.c`
+selbst, die drei Zähler haben hier keinen Leser.
+
+Durch den ganzen Titel, kopflos (`--ahf-index 1`, `HH_TITLE_TEST="300:s,340:s,380:a,420:a"`):
+
+```
+[title] test key 'a' at frame 420 (state 14)
+[asb] new_game_reset: hero health 100 of 100, inventory cleared (FUN_8c026a5c)
+[asb] event 8 (20, 0) to the level script 'HEADHUNTER\SCRIPT\MAINMENU.ASB': handled
+[level] level change: 'MAINMENU.AHF' -> 'S01_04_MOVIE' (archive 49), with entry transform
+```
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 410 → **411/619 (66,4 %)**.

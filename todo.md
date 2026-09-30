@@ -57808,3 +57808,78 @@ gegen das heute gebaute Modul gehalten:
 
 Die vier haltenden tragen jetzt `INERT:`-Marken mit diesen Gründen (`asb_api.c`, WIP).
 `stale_refusals.py` führt damit keine ungeprüfte Absage mit cd1-Nachfrage mehr.
+
+## (776) API[527] ist der Trefferschaden — und Schüsse lösen jetzt Ereignis 0x1d aus
+
+Gefunden auf dem Weg zu den Ratten: `DSO_RATS.ASB` ruft API[502] bei **Ereignis 0x1d**. Die
+Frage „wer feuert 0x1d?“ öffnete etwas Größeres.
+
+### 66 Skripte, und keines reagierte auf Schüsse
+
+Nach Entdoppelung haben **66 Skripte** einen 0x1d-Handler — die zerstörbaren Requisiten: Glas,
+Fässer, Computer, Bildschirme, Pflanzen, Flaschen, Fenster, Kisten, die Ratten, die Spinne, Adams
+Rüstung. Im Port feuerte 0x1d nur die Explosion (API[206]), und zwar mit `(0, 0)` als Argumenten.
+
+### Das ROM
+
+```
+FUN_8c0d8410 (Projektiltreffer), letzter Block, fuer ein Objekt mit Kollider-Bit 0x1000|0x2000:
+    rec = { 1, *(deskriptor+8) /* Schaden */, Schuetze (oder Held _DAT_8c2e1a38) };
+    fuer jedes Skript in obj+0x18c (Anzahl obj+0x1e0): FUN_8c0dc278(skript, 0x1d, obj, &rec);
+    FUN_8c0dc7e4(-2, 0x1d, obj, &rec);
+FUN_8c06fd20 (API[206], je Objekt in Reichweite):
+    rec = { 0, Schaden bei diesem Abstand, Quelle };  -> gleiche Zustellung
+```
+
+Gelesen wird der Satz von drei Nachbarn der API-Tabelle, jeder `*(T*)(arg + versatz)`:
+API[526] `+0` Art, **API[527] `+4` Schaden**, API[528] `+8` Quelle.
+
+### Eine Fehldeutung, widerrufen
+
+API[527] hieß seit 2026-08-24 „Bildzeit in Sekunden“: 139 Stellen, immer `EVENT_ARG 1; CALL_API
+527; FLT_SUB`, gegen einen Zähler mit 5,0 — „eine Zeitspanne, Bild für Bild heruntergezählt“. Die
+Zählung stimmte, die Deutung nicht: **alle 56 Stellen (entdoppelt) stehen in einem
+0x1d-Handler**. Die 5,0 sind die Energie einer Scheibe, abgezogen wird je Treffer. Folge der alten
+Lesart: Eine Explosion zog einem Fass 0,016 ab. (Fenster zerbrachen trotzdem, aber aus einem
+anderen Grund: `DSO_HQ2_WINDOW_02` behandelt `EVENT_ARG 1 == 0` als „sofort zerbrechen“, und die
+alte Explosion schickte 0.)
+
+### Gebaut
+
+`src/hit_record.{h,c}`: der Datensatz als markierter Griff (die Ereignisargumente des Ports sind
+Werte, keine Adressen). `asb_api.c` (WIP): API[526]/[527]/[528] lesen ihn; die Explosion schickt
+`(objekt, {0, schaden, quelle})`; neu `asb_projectile_hit()` als Rückruf des Projektilpools
+(`projectile_set_hit_callback`, bisher ungenutzt): ein Objekttreffer, der kein Gegner ist, schickt
+`(objekt, {1, schaden, schütze})` an die Skripte des Objekts. Abweichungen, benannt: Die Objekte
+des Ports tragen keine Kolliderbits — „hat verknüpfte Skripte“ steht für 0x1000/0x2000, und ein
+Skript ohne 0x1d-Handler ignoriert das Ereignis; die Rundsendung an −2 fehlt, wie schon bei der
+Explosion. Sonde `HH_SHOOT_TEST=<takt>[:<name>]`: zehn Treffer auf das Objekt über genau diesen Weg.
+
+### Gemessen, S27_HQ_3 (Index 15)
+
+Ein echter Gegnerschuss:
+
+```
+[projectile] slot 0 hit object 768 'HQ\DSO_HQ2_Window_03' for 7 [sphere ... r=112 ...]
+[asb] API[527] Trefferschaden 7.0 (Aufruf 1)
+[asb] shot hits object 768 'HQ\DSO_HQ2_Window_03' for 7: event 0x1d to 1 script(s)
+```
+
+Die Sonde auf `Hq\DSO_WINDOWS_SHOOTABLE05` (Skript `DSO_HQ2_WINDOW_02`: Energie 5,0; bei ≤ 0
+Klang `Explosions\GlassBreak`, Splitterobjekt an, Fenster aus, Anstoß per API[197]): nach dem
+**ersten** Treffer mit 10 fallen die Objektflags von 0x3 auf 0x1 (`OBJ_FLAG_VISIBLE` weg), und
+API[527] wird danach nicht mehr gelesen — die Energie ist aufgebraucht.
+
+Ein fliegender Sondenschuss war kein brauchbarer Test: In S27_HQ_3 stecken die Fenster in den
+Glasflächen des `.ACT` (Maske 0x3746), der Weltstrahl gewinnt immer. Dass Projektile Objekte
+erreichen, zeigt der Gegnerschuss oben.
+
+### Nebenbefund für (777)
+
+In S27_HQ_3 entstehen elf Ratten bei **y = 0** — der Boden liegt bei ~1076. `api_500`s Kommentar
+las `FUN_8c077d9c` als „verstreut die Ratten“; es ist die Bodenhöhenabfrage, der Spawn setzt
+y = Boden + 5,0 (`0x8c0b72a8`). Die Ratten stecken also unter dem Level.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 403 → **405/619 (65,4 %)**. `docs/env_vars.md` 244 → 245.

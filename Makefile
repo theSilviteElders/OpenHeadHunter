@@ -52,6 +52,7 @@ SRC_OBJS = \
     src/enemy_directive.o \
     src/enemy_nav.o \
     src/enemy_freeze.o \
+    src/hit_record.o \
     src/footsteps.o \
     src/player_death.o \
     src/title_screen.o \

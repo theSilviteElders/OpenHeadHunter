@@ -57883,3 +57883,76 @@ y = Boden + 5,0 (`0x8c0b72a8`). Die Ratten stecken also unter dem Level.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 403 → **405/619 (65,4 %)**. `docs/env_vars.md` 244 → 245.
+
+## (777) Die Kanalratten leben — auf dem Boden, laufend, quiekend, abschießbar
+
+(775) hatte API[502] als „gealtert, aber einseitig“ zurückgestellt: den Vorrat gab es seit (470),
+aber die Ratten standen als Objekte still — und, wie (776) nebenbei zeigte, bei **y = 0**, in
+S27_HQ_3 gut tausend Einheiten unter dem Boden.
+
+### Das ROM, aus dem Disassemblat
+
+Sechs Funktionen, alle roh gelesen (die Dekompilate sind FPU-Rauschen); die volle Herleitung steht
+in `src/rat_pool.h`. Kurz:
+
+- **Spawn** `FUN_8c0b7194`: y = `FUN_8c077d9c`(Punkt) + 5,0. `FUN_8c077d9c` ist die
+  **Bodenhöhenabfrage** (der Port hat sie in `race_track.c`), nicht das „Verstreuen“, das der
+  alte `api_500`-Kommentar vermutete. Dann Gier 0, Aufrichten.
+- **Takt** `FUN_8c0b7350`, aus der Hauptschleife `FUN_8c04d830` — nicht aus der Gegnerverwaltung,
+  also läuft er auch unter DISABLE ALL ENEMIES (772). Vier Zustände: Laufen (Quieken 1:30, drehen,
+  1:199 aufrichten wenn der Held weiter als 200 ist, sonst Schritt `richtung × tempo`, lenken),
+  Aufrichten (101 Takte, sofort vorbei wenn der Held näher als 200 ist, dann Tempo 15 + rand(−3,3)),
+  Getroffen (21 Takte Flug `stoß × zähler/2` mit Wandstrahl, 10 vor der Wand gelandet; bei 0
+  Kollider aus, tot), Tot.
+- **Lenkung** `FUN_8c0b7894`: Boden 15 voraus mehr als 10 daneben → umdrehen; Wand 166 voraus
+  näher als 35 → der Normalen zuwenden, sonst ±12 °/Takt weg (Seitentest `FUN_8c0977c2`); keine
+  Wand → 1:4 eine Zufallsdrehrate. Das Zuwenden (`FUN_8c0b7b38`) lässt eine laufende Ratte sich
+  aufrichten.
+- **Treffer** `FUN_8c0b7be4` (API[502]): Zähler `_DAT_8c2388e4`++, Zustand 2, Stoß = waagrecht
+  normiert (Ratte − Held).
+- **Zufall**: `FUN_8c0b6cc4(lo, hi)` schließt `hi` aus — `rand(2,3)` ist immer 2, `rand(0,1)`
+  immer 0. Das Laufquieken ist daher immer `RATSWILD3`, das Trefferquieken `RATSWILD1`, und das
+  Quieken beim Aufrichten (`rand(0,1) != 0`) kommt nie. Klanggruppe 0x32 = `Misc\RATSWILD1..4`
+  (`FUN_8c0741b8`), 0,5 / 300…1000.
+
+### Wie der Treffer die Ratte erreicht
+
+`SEWER_RAT.AOB` trägt `ASLF → DSO_Rats`, und `FUN_8c0992fc` (der Rattenerzeuger) ist die Hülle um
+`FUN_8c09934a`, dessen Schwanz die ASLF-Skripte anhängt (`agd_attach_type_scripts`). `DSO_RATS.ASB`
+merkt sich bei Ereignis 1 seinen Objektplatz und ruft bei **0x1d** API[502] damit — und 0x1d feuert
+seit (776) jeder Projektiltreffer.
+
+### Gebaut
+
+`src/rat_pool.{h,c}` (Satz, Takt 30 Hz, Lenkung, Treffer). `positional_audio`:
+`pos_audio_emitter_playing()` (= `FUN_8c0d4bdc`). `morph_anim`: `morph_anim_finished()`.
+`GameObject.hit_off` (= `obj+0x1ec→+4 = 0`), vom Projektilpool geachtet. `asb_api.c` (WIP):
+API[499]/[500]/[502] und der Takt. Abweichungen, benannt: Die Laufklammer hat kein LOOP-Flag und
+`FUN_8c0ca634` ist ungelesen — sie startet hier neu, solange die Ratte läuft; `obj+0x50` (eine
+Positionskopie des Takts) hat keinen bekannten Leser und fehlt. Spur `HH_RAT_TRACE=1`.
+
+### Gemessen, S27_HQ_3 (Index 15)
+
+```
+[rat] t30  rat 0 state 1 pos (-10920, 1007, -220)            <- auf dem Boden, nicht bei y = 0
+[rat] t120 rat 0 state 0 pos (-11092, 1007, -389) yaw 76 turn 3 speed 14
+[rat] t150 rat 0 state 0 pos (-11447, 1007, -570) yaw 48 turn -12
+[rat] t180 rat 0 state 1 ...                                  <- Wand: umgewandt, aufgerichtet
+[pos_audio] source 10: 'Misc\RATSWILD3' at (-11029,1007,-358) r=300..1000
+```
+
+Mit `HH_SHOOT_TEST=200:Sewer_Rat`:
+
+```
+[morph] 'OBJECT\Rat\Sewer_Rat_SHOT.AMA' angehaengt: 8 Spuren x 101 Bilder @ 60 Hz
+[rat] rat 0 shot (total 1): flies away from the hero along (0.20, -0.98)
+[asb] shot hits object 789 'OBJECT\Rat\Sewer_Rat.AOB' for 10: event 0x1d to 1 script(s)
+[rat] t210 rat 0 state 2 ...      [rat] t240 rat 0 state 3 ...   <- tot, bleibt tot
+```
+
+Ein Bild bei Takt 300 zeigt die Ratten nicht (die Kamera steht am Startplatz, die nächste Ratte
+ist ~650 Einheiten entfernt) — die Sichtprüfung steht aus.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 405 → **406/619 (65,6 %)**. `docs/env_vars.md` 245 → 246.

@@ -320,6 +320,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
          * in that tree, so it cannot be hit here either. */
         if (!(obj->flags & OBJ_FLAG_VISIBLE)) continue;
         if (obj->render_mode == 2) continue;
+        if (obj->hit_off) continue;                   /* (777) collider switched off (a dead rat) */
         if (!obj->aob_model || obj->aob_model->vertex_count <= 0) continue;
 
         float c[3];

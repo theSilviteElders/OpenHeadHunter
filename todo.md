@@ -57792,3 +57792,19 @@ dort den Zustand des gescheiterten Versuchs zurück, im Port einen ohnehin frisc
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber.
+
+## (775) Die letzten ungeprüften Absagen mit cd1-Nachfrage — vier halten, eine öffnet ein System
+
+`tools/stale_refusals.py` führte fünf Absagen mit je einem cd1-Aufruf als „ungeprüft“ (--). Jede
+gegen das heute gebaute Modul gehalten:
+
+| API | Absage | Ergebnis |
+|---|---|---|
+| 348 | „No HUD system“ | **hält, falsch begründet.** `indicator.c`/`use_prompt.c` sind genau die zwei Tabellen, die `FUN_8c08188c` füllt; beide bauen ihre Widgets beim ersten Gebrauch selbst, und der einzige Aufrufer ist `HEADHUNTER.ASB`, einmal beim Spielstart. |
+| 530 | „No menu/HUD widget system“ | **hält.** Das Glühen landet in `_DAT_8c30f610`; einziger Leser ist `FUN_8c11d814`, der Renderer des GENERISCHEN Menü-Widgets (Fensterstil 3). Dieses Widget hat der Port nicht; `vr_menu.c`s `W_GLOW` ist ein anderes Modell (`LEILA_LICENCE_GLOW`). |
+| 532 | „No grenade-pool system“ | **hält.** Die „45 call sites“ sind ein Skript (`DSO_GRENADE.ASB`, in 68 Archive kopiert), neben `DSO_MINE.ASB` (API[531], seit `mine_pool.c` in Betrieb). Der Granatenpool `DAT_8c24019c` (6 × 0x30) ist nicht der Projektilpool (30 × 0x38), und im Port wirft niemand eine Granate. |
+| 560 | „No menu/HUD widget system“ | **hält, jetzt gemessen.** Das ist der **Ladebildschirm**: `FUN_8c0954b4` (Levelwechsel) lädt vorher per RNG eines von vier Bildern aus `AHFData_Intermission.AHF` in dieses Modell (`FUN_8c08ec7a` → `FUN_8c08ed64`) und schaltet es nach dem Laden ab (`FUN_8c08ed16`); gezeichnet mit eigener Kamera von `FUN_8c08e9b2`. Es steht so lange, wie das GD-ROM lädt. Der Port lädt einen Level in **50–520 ms** (Index 52/11/12/15/27: 50/192/340/414/521 ms, neue Zeile `[level] level load took` in `game_main.c`, WIP). Ein Aufblitzen; länger stehen lassen wäre erfunden. |
+| 502 | „No Sewer Rat creature system“ | **gealtert, aber einseitig.** Den Vorrat gibt es seit (470) (API[499]/[500]), doch die Ratten stehen als Objekte still: Der Rattentakt `FUN_8c0b7350` (aus der Hauptschleife `FUN_8c04d830`, 211 Zeilen plus `FUN_8c0b7ae0`/`77e8`/`7894`) fehlt, und die vier `.AMA`-Klammern sind nicht geladen. API[502] setzt nur den Zustand 2 („Shot“); ohne Takt käme nie „Dead“. **Nächster Bauabschnitt.** |
+
+Die vier haltenden tragen jetzt `INERT:`-Marken mit diesen Gründen (`asb_api.c`, WIP).
+`stale_refusals.py` führt damit keine ungeprüfte Absage mit cd1-Nachfrage mehr.

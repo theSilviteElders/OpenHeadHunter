@@ -57739,3 +57739,56 @@ Nicht nachgebaut: die sechs KI-Zähler und `DAT_8c14b414`, ohne Gegenstück im P
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 401 → **403/619 (65,1 %)**. `docs/env_vars.md` 243 → 244.
+
+## (774) Unerreichbar heißt stehenbleiben, nicht geradeaus laufen
+
+Offen aus (771): Findet der A* keinen Weg, lief der Port geradeaus aufs Ziel zu — mit der
+Sperrtabelle also genau gegen die geschlossene Tür, die die Sperre abbilden soll.
+
+### Das ROM
+
+`FUN_8c01e5d2` hat sechs Aufrufer; die drei Wege-Ausführer behandeln `-1` gleich:
+
+```
+FUN_8c0dd57c / FUN_8c0dd7f0 / FUN_8c0dda44:
+  knoten = FUN_8c01e5d2(pfad, aktueller Knoten, pos, ziel, 1);
+  if (knoten == -1) { enemy+0x148 = 1; return; }     ; (dd7f0/dda44: nur wenn +0x15c)
+FUN_8c0582f4 (Gegnertakt):
+  if (enemy+0x15c && enemy+0x148) FUN_8c05ba24(enemy);
+FUN_8c05ba24:  +0x4b60[0..3] = 0 (Unterzielstapel), KI-Tempo +0x314/+0x31c = 0,
+               +0x15c = 0, Zielzeiger +0x4b70 freigeben
+FUN_8c05ba96:  +0x148 = 0 beim naechsten Zielwechsel
+```
+
+Kein Geradeauslaufen: Der Gegner bleibt stehen, sein Unterzielstapel wird geleert, und das
+nächste Ziel plant neu.
+
+### Gebaut
+
+`enemy_nav_next()` gibt jetzt `-1` für „unerreichbar“ zurück, getrennt von `0` („Zielknoten ist
+der aktuelle, letztes Stück geradeaus“). `asb_enemy_walk_nav()` (`asb_api.c`, WIP) gibt bei `-1`
+auf (Rückgabe 2, Laufanimation aus) — der Aufgabeweg, den der Port schon für Festlaufen hat,
+samt seiner Zehn-Sekunden-Merkung. Die Merkung prüft `walk_nav` jetzt VOR dem A*, damit er
+nicht jedes Bild neu rechnet. Die Merkung ist eine Port-Zutat (das ROM plant sofort neu), benannt.
+
+### Gemessen, S27_HQ_3 (Index 15)
+
+```
+HH_NAV_BROKEN=1: [ai] nav 'Path_Search_01': goal (-10876, 618) unreachable from node 26
+                 -- walk given up (enemy+0x148)
+HH_NAV_BROKEN=0: keine Meldung
+```
+
+Knoten 26 ist derselbe Gegner, der in (771) ohne Sperre über 26→27→28→64→62→69→49 lief.
+
+### Nebenbei: die offene Frage aus (773)
+
+„Ob das Spiel einen Test ohne Neuladen neu beginnt, habe ich nicht gelesen.“ Es stand schon da:
+`licence_test.c` (677) führt die Retry-/PLAY-AGAIN-Zeile, und `game_main.c` vermerkt, dass der DC
+den Checkpoint zurücksetzt und Ereignis 1 erneut an das Skript feuert — der Port baut dafür die
+Szene neu auf. API[170] läuft also bei JEDEM Neuversuch, über den Init-Pfad; auf dem DC setzt es
+dort den Zustand des gescheiterten Versuchs zurück, im Port einen ohnehin frischen.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber.

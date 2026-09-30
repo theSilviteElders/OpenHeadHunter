@@ -58174,3 +58174,23 @@ Durch den ganzen Titel, kopflos (`--ahf-index 1`, `HH_TITLE_TEST="300:s,340:s,38
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 410 → **411/619 (66,4 %)**.
+
+## (783) API[521] ist nicht die Kamera, sondern der Schadensvorrat des Helden — und ohne Aufrufer
+
+Nachgang zu (781)/(782): Wer außer `FUN_8c1125b0` ruft `FUN_8c112676`, den Vorrat `ctx+0xa0`,
+der Schaden zuerst schluckt? Genau eine Stelle: `FUN_8c029608` = **API[521]**, Etikett
+*„camera_fov_set“*, Kommentar „FUN_8c112676(value, &camera+0xa0), an FOV-interpolation step“.
+Das zweite Argument ist `0x8c2e1a14` — der Heldenkontext, keine Kamera. API[521] **addiert** also
+auf den Vorrat (`vorrat += wert`, unter 0 kommt der Überhang zurück).
+
+Etikett jetzt `add_to_hero_armour_pool`, INERT: `tools/api_corpus_calls.py 521` findet **keinen**
+Aufrufer im ganzen Korpus. Damit ist die Liste der Schreiber vollständig: Neues Spiel (0,
+API[307]), Checkpoint sichern/laden (`FUN_8c0dc9a8`/`FUN_8c0dcb04`/`FUN_8c0dcc50`), Lizenzmodus 3
+(`FUN_8c0941d4`, eine Konstante) — und diese unbenutzte API. Im regulären Spiel wächst der Vorrat
+also nie über das, was ein Lizenztest setzt; sein Fehlen im Port ist dort unsichtbar.
+
+Nebenbei, ohne Ergebnis: zwei Versuche, die Ratten aus (777) ins Bild zu bekommen
+(`HH_HERO_GOTO` neben die Ratten in S27_HQ_3) — Jack landet erhöht, die Ratten liegen hinter
+einer Kante. Die Sichtprüfung steht weiter aus.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — nur der Kommentar geändert, nicht committet.

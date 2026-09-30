@@ -58093,3 +58093,42 @@ fehlende Abdunklung im Laden für einen Portfehler hält.
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
 
 Regression 11/12/27/47 sauber. Balken 3: 408 → **409/619 (66,1 %)**. `docs/env_vars.md` 248 → 249.
+
+## (781) API[267] ändert die Gesundheit des Helden
+
+Die Absage: *„this port has no HP/stat field on GameObject yet“*. Seit (642)/(667) gibt es
+`player_hp.c` — bewusst kein Objektfeld, weil der DC die Werte im Heldenkontext hält, und
+`0x8c2e1a14`, das Ziel von API[267], IST der Heldenkontext.
+
+### Das ROM, aus den Opcodes
+
+```
+FUN_8c1125b0(ctx, a):
+    if (DAT_8c14ada4) return;                 ; API[266]s Immunitaet -- kein Aufrufer im Korpus
+    if (a > 0) hp += a;
+    else       hp -= FUN_8c112676(ctx, a);
+    hp auf [0, ctx+0x98] klemmen
+FUN_8c112676(ctx, a):                         ; PANZERUNG ctx+0xa0 schluckt zuerst
+    ctx+0xa0 += a;  if (ctx+0xa0 < 0) { rest = -(ctx+0xa0); ctx+0xa0 = 0; return rest; }
+```
+
+Etikett jetzt `hero_health_delta(amount)`.
+
+### Korpus und Messung
+
++100 bzw. +10000 an Leveleingängen (voll heilen, geklemmt) und −0,05 in S05_LABs Zeitgeber-
+Handler: Die Init plant Ereignis 0 mit Argument 2 in 3 Takten (API[0]), der Handler zieht 0,05 ab
+und plant sich neu — bei 30 Takten je Sekunde 0,5 HP/s. S05_LAB (Index 11):
+
+```
+[asb] hero health -0.05: 100.00 -> 99.95 of 100 (FUN_8c1125b0)
+[asb] hero health -0.05: 99.95 -> 99.90 of 100 (FUN_8c1125b0)   ...
+```
+
+Benannte Abweichung: Der Port hat keinen Panzerungsvorrat (`ctx+0xa0`, im ROM von mehreren
+Stellen gefüllt und von `hud_ah` gelesen) — ein negativer Betrag trifft die Gesundheit ganz. Mit
+leerem Vorrat, wie beim Levelstart, ist das dasselbe.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+Regression 11/12/27/47 sauber. Balken 3: 409 → **410/619 (66,2 %)**.

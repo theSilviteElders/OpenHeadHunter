@@ -96,25 +96,53 @@ int hero_weapon_magazine_size(int w)
     return c ? (int)(short)(c->flags & 0xffffu) : 0;
 }
 
+/* a level starts loaded: the hero's setup refills (see hero_weapon_reset) */
 static void mag_init(void)
 {
-    if (s_mag_init) return;
-    s_mag_init = 1;
-    for (int w = 0; w < HW_WEAPONS; w++) {
-        int n = hero_weapon_magazine_size(w);
-        s_mag[w] = n < 0 ? -n : n;                     /* a level starts loaded */
-    }
+    if (!s_mag_init) hero_weapon_refill_all();
 }
 
 int hero_weapon_magazine(void) { mag_init(); return s_mag[hero_weapon_current()]; }
 int hero_weapon_reloading(void) { return s_reloading; }
 
-/* the ammo item behind the descriptor (ctx+0x1f8; the port knows only the
- * pistol's row 0) -- desc+0x40 */
-static int ammo_id(void)
+/* (799) the descriptor row behind weapon w -- FUN_8c103034's switch at
+ * 0x8c10307c: the pistols 1, 2 and 10 share row 0, then 3->1 .. 6->4 */
+static int desc_of(int w)
 {
-    const WeaponDesc *d = weapon_desc(0);
+    switch (w) {
+    case 3: return 1;
+    case 4: return 2;
+    case 5: return 3;
+    case 6: return 4;
+    default: return 0;
+    }
+}
+
+/* the ammo item behind weapon w's descriptor -- desc+0x40 */
+static int ammo_id_of(int w)
+{
+    const WeaponDesc *d = weapon_desc(desc_of(w));
     return d ? d->sound : -1;
+}
+
+static int ammo_id(void) { return ammo_id_of(hero_weapon_current()); }
+
+/* DAT_8c14addc (a debug gate, never set in the port) or item 0x5b held */
+static int free_ammo(void) { return inventory_count(0x5b) > 0; }
+
+void hero_weapon_refill_all(void)
+{
+    s_mag_init = 1;
+    for (int i = 0; i < 7; i++) {
+        int w = i < 6 ? i + 1 : 10;                      /* 1..6 and 10 */
+        int size = hero_weapon_magazine_size(w);
+        if (size < 0) { s_mag[w] = -size; continue; }    /* 0x8c1030f2 */
+        s_mag[w] = size;
+        int reserve = inventory_count(ammo_id_of(w));
+        if (s_mag[w] > reserve && !free_ammo()) s_mag[w] = reserve;
+    }
+    if (trace()) fprintf(stderr, "[weapon] refill: 1:%d 2:%d 3:%d 4:%d 5:%d 6:%d 10:%d\n",
+                         s_mag[1], s_mag[2], s_mag[3], s_mag[4], s_mag[5], s_mag[6], s_mag[10]);
 }
 
 int hero_weapon_reload(void)
@@ -125,11 +153,11 @@ int hero_weapon_reload(void)
     if (w == 0 || size == 0) return 0;
     int *mag = &s_mag[w];
     int reserve = inventory_count(ammo_id());
-    int free_ammo = inventory_count(0x5b) > 0;           /* DAT_8c14addc: the cheat, not here */
+    int fa = free_ammo();
     int full = size < 0 ? -size : size;
-    if (!(*mag != reserve || free_ammo) || *mag == full) return 0;
+    if (!(*mag != reserve || fa) || *mag == full) return 0;
     *mag = full;
-    if (size > 0 && reserve < *mag && !free_ammo) *mag = reserve;
+    if (size > 0 && reserve < *mag && !fa) *mag = reserve;
     if (*mag == 0) return 0;
     s_reloading = 1;
     if (trace()) fprintf(stderr, "[weapon] reload %d: magazine -> %d (reserve %d)\n", w, *mag, reserve);
@@ -160,6 +188,9 @@ void hero_weapon_note_reload_key(int held, int shot_pending)
 void hero_weapon_reset(void)
 {
     s_equip = 1;
+    s_reloading = 0;
+    s_reload_armed = 1;
+    hero_weapon_refill_all();                           /* FUN_8c100c7e, 0x8c101f74 */
     s_flame = s_flame_len = 0.0f;
 }
 
@@ -190,7 +221,7 @@ void hero_weapon_shot(void)
     mag_init();
     if (s_mag[w] > 0) s_mag[w]--;                       /* 0x8c1006de */
     int size = hero_weapon_magazine_size(w);
-    if (size > 0 && inventory_count(0x5b) <= 0) inventory_remove(ammo_id(), 1);
+    if (size > 0 && !free_ammo()) inventory_remove(ammo_id(), 1);
 }
 
 void hero_weapon_tick(GameObject *hero, float g)

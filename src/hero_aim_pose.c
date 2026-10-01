@@ -6,6 +6,7 @@
 #include "object.h"
 #include "aoa_loader.h"
 #include "asb_vm.h"
+#include "positional_audio.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -149,8 +150,28 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     if (hero_weapon_reloading()) {
         const AoaClip *rc = find_clip(hero, reload_clip_name());
         s_reload_len = rc ? rc->frame_count : 0;
+        float before = s_reload_f;
         if (s_reload_f < 0.0f) s_reload_f = 0.0f;
         else s_reload_f += g;
+        /* FUN_8c1022c8 0x8c1025d2..: the pistols (1, 2, 3, 10) play
+         * Weapons\RemoveClip at frame 10 and Weapons\InsertClip at frame 24
+         * (0.5 + n * G, G = 0x8c147b38 = 1.0), sound group 0 slots 2/3
+         * (docs/formats.md), through FUN_8c0d5204 with 0.3 -- read here as
+         * the gain is NOT established, the port plays them at 1.0 like the
+         * shot.  Mp5/Spas/launcher have their own frames, not ported. */
+        int w = hero_weapon_current();
+        if (w == 1 || w == 2 || w == 3 || w == 10) {
+            static const struct { int f; const char *n; } k[] = {
+                { 10, "Weapons\\RemoveClip" }, { 24, "Weapons\\InsertClip" } };
+            for (int i = 0; i < 2; i++)
+                if (before < (float)k[i].f && s_reload_f >= (float)k[i].f)
+                {
+                    int h = pos_audio_emitter_start(k[i].n, hero->pos[0], hero->pos[1] + 100.0f, hero->pos[2],
+                                                    0.0f, 0.0f, 1.0f, 0, 0);
+                    if (getenv("HH_WEAPON_TRACE"))
+                        fprintf(stderr, "[weapon] reload frame %d: %s -> source %d\n", k[i].f, k[i].n, h);
+                }
+        }
         if (s_reload_len <= 0 || s_reload_f >= (float)s_reload_len) {
             s_reload_f = -1.0f;
             s_pending = 0;

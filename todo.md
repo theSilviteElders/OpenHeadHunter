@@ -58564,3 +58564,38 @@ der Erfassung binnen ~1 s. Regression 11/12/27/47 unverändert (12: band 8/9 = R
 Offen, benannt: die NACHLADE-Schicht (`ctx+0x130`/`+0x134`, 3 ein/7 aus), WIGGLE, die
 Wurzelverschiebung von `FUN_8c07e924`; **die Pistole steckt beim Zielen zugleich im Holster** —
 die Waffenflächen (`ctx+0x42c`, `FUN_8c1022c8`/`FUN_8c101f9c` → obj+0x1a4) sind nicht portiert.
+
+## (795) Jack trägt seine Waffe — die Waffenflächen und API[319] = Waffenwahl
+
+(794) hob die Arme, aber in den Händen war nichts: der Port blendete beim Spawnen **alle** `Wp_`-
+Flächen aus und zeigte nie eine wieder. Ground truth, Rohdisassemblat:
+
+- **Flächentabelle** `0x8c2e1e3c` (`ctx+0x428`), 11 Sätze à 0x48, Index = Waffe `ctx+0x1ac`, einmal
+  gefüllt von `FUN_8c100c7e` (von Ghidra nie als Funktion erkannt) über `FUN_8c0ca38c(modell, name)`
+  (Fläche) und `FUN_8c0ca314` (Punkt): `+0x04` Waffe, `+0x18` Mündungsflamme, `+0x1c..0x24` Extras,
+  `+0x10` zweites Teil, `+0x28/+0x2c` Mündungs-/Hülsenpunkt. **Waffe 1 = `Wp_BlackGuardian`**
+  (Jacks Pistole), 2 = dieselbe + `_Upgrade`, 3 NeuroStunner + 3 Ladeanzeigen, 4 Mp5, 5 Spas
+  (+ `_Second`), 6 Raketenwerfer, 7 Granate, 9 Mine, 10 `Wp_Gun`; 0 und 8 nichts.
+- `FUN_8c101f9c` blendet alle sieben Flächenfelder aller Sätze aus; `FUN_8c1022c8` rüstet bei
+  `ctx+0x1b0` neu aus: alles aus, dann Waffen 1..5/10 `+0x04` und `+0x1c`, 6..9 nur `+0x04`.
+- Flamme: `FUN_8c1000c8` setzt `ctx+0x140 = ctx+0x144 = 2` (Pistolen, 0x8c10089a), der Heldentick
+  schreibt 255·rest/gesamt (0x8c10aa9e). `Action_Holster` nennt der ROM nirgends: immer an.
+- **`API[319]` war falsch benannt** („select_resource_ui_row", INERT): `0x8c2e1a14` ist der
+  Heldenkontext, `FUN_8c08feb4(id)` wählt die **Waffe** über die Gegenstandsnummer (−1 → 0;
+  sonst Waffe im Inventar + Zeile 1..10 mit passender Nummer `0x8c152140 + w·0x1c`).
+  `NEWGAME.ASB` ruft `API[319](2)` → BlackGuardian; die waffenlosen Level −1.
+- `API[357]` merkt beim Eintritt die Waffe (`0x8c189d2c`), wählt 0 und blendet aus; die Rückgabe
+  macht `FUN_8c01b148` am Ende der Pfadfahrt (0x8c0e007e) — die es im Port nicht gibt, darum
+  bleibt `API[357]` beim bloßen Ausblenden (sonst wäre Jack danach für immer unbewaffnet).
+
+**Gebaut**: `src/hero_weapon.c/.h` (Tabelle, Ausblenden, Ausrüsten, Flamme, Wahl). Vorgabe Waffe 1
+(ein direkt gestarteter Level wie nach NEWGAME), `HH_WEAPON=<w>`, `HH_WEAPON_TRACE=1`.
+`hero_aim_pose.c` nimmt die aktuelle Waffe (7/8/9: keine Schicht). WIP-Anschlüsse: `asb_api.c`
+`api_319`, `game_main.c` (`hero_weapon_reset()` nach dem Spawn-Ausblenden), `player_fire.c`
+(Tick, Flamme beim Schuss, unbewaffnet kein Schuss).
+
+Gemessen: S22_GS `equip 1: Wp_BlackGuardian`, im Bild die Pistole in der rechten Hand, beim Zielen
+in beiden Händen aufs Ziel; LEILA_OFFICE (Katalog 32) `API[319] select weapon by item -1 -> weapon 0`,
+`equip 0: (nothing)`. Regression 11/12/27/47 unverändert (12: band 8/9/10 = Rauschen).
+Offen: Flammendeckkraft (der Port kennt nur sichtbar/unsichtbar), Waffe im Spielstand,
+`DAT_8c150df8` (Zeilenauswahl des Rads), Rückgabe nach `API[357]`.

@@ -89,6 +89,27 @@ void hero_weapon_reload_done(void);
 /* FUN_8c0ffe74 on one field of weapon w's record (0xff = on, 0 = off) */
 void hero_weapon_show_field(struct GameObject *hero, int w, int off, int on);
 
+/* (804) THE NEUROSTUNNER'S CHARGE, the hero tick 0x8c105c78..0x8c10610e,
+ * weapon 3 only, counter ctx+0x120 (30-Hz frames):
+ *   below 30: the fire key (virtual key 2) held -> at 0 FUN_8c0d5204 on the
+ *     emitter ctx+0x3c4 (FUN_8c112378: 3000..10000) with group 2 slot 1 =
+ *     NeuroStunner_Charge (gain 1.0), the counter +1, and WP_NeuroCharge_01..
+ *     03 (record 3 +0x1c/+0x20/+0x24) at 255 * counter / 30; let go ->
+ *     FUN_8c0d4b9c(ctx+0x3c4), counter 0, lights off: no shot;  any press
+ *     while charging clears ctx+0x128 (0x8c105f80);
+ *   from 30: kept while the aim trigger (0x8c23ecb0 > 0.1), not reloading
+ *     and the aim factor ctx+0xfc > 0.6 (and ctx+0x188 == 0 or ctx+0x194 ==
+ *     24, not ported); else discharged as above.  At 30 NeuroStunner_ChargeEnd
+ *     (slot 2, 0.3) on the rotating emitters, at 36 NeuroStunner_Charged_Loop
+ *     (slot 3, 0.3) on ctx+0x3c4; key 2 let go (FUN_8c08d910(pad, 2) == 0)
+ *     -> ctx+0x128 = 1, the shot, and the counter 0.
+ * The shot (FUN_8c1000c8 0x8c1009c2) stops ctx+0x3c4.  HH_CHARGE_TEST=<n>
+ * holds the key n frames, then lets go for 15. */
+void hero_weapon_note_fire_held(int held);
+/* once a frame with weapon 3; 1 = the charged shot is let go now */
+int  hero_weapon_charge_tick(struct GameObject *hero, int aim_ok, float g);
+void hero_weapon_charge_stop(struct GameObject *hero);
+
 /* surface name of field off (0x04, 0x0c, 0x10, 0x18, 0x1c, 0x20, 0x24) */
 const char *hero_weapon_surface(int w, int off);
 

@@ -58351,3 +58351,41 @@ Bruchteil des 30-Hz-Takts als Zwischenzeit. Danach: Bild 0↔1↔2↔3 identisch
 Cutscene-Einstellung steht ruhig. Bestand schon vor (786); die Wandkamera war nicht beteiligt.
 
 Regression 11/12/27/47 sauber.
+
+## (788) Die Rennkamera: Slot 4 hinter Jack, solange er rennt
+
+Nachgang zu (786), Zustand 2 von `FUN_8c036950`. Erst eine Korrektur am eigenen Lesen:
+`_DAT_8c2051dc` ist **Slot 3** (Tabelle 0x8c2051d0 + 4·Slot), nicht Slot 8. Damit lautet die
+Bedingung bei 0x8c036aa0: kein Wandkontakt (`ctx+0x328 == 0`), **Rennfaktor `ctx+0xfc` > 0,5**
+und die lebende Kamera nicht Slot 3 → Zustand 2. Das gilt auch bei angeforderter Bandkamera
+(Slot 8): dann führt der Weg über Slot 3 (Modus 14, `FUN_8c0348a0`), der nur die Überblendung
+zur Zielkamera aus `DAT_8c148850` ist, und landet ebenfalls auf **Slot 4**.
+
+**Slot 4 = Modus 10, `FUN_8c035c08`** (Disassembly). Mit Zielerfassung (`ctx+0x290`, Ziel in
+`DAT_8c1488b4`, Loslassen per X nach 8 Bildern, Abbruch über 40°) eine Schulterkamera Richtung
+Ziel — die hat der Port nicht, weil es `ctx+0x290` nicht gibt. **Ohne Ziel** (0x8c03624e):
+
+- Glättung 25 / 0,2 (Position), 25 / 0,15 (Rotation);
+- Auge E = (X, 100, 160)·Heldenmatrix, X = +30 bei `ctx+0x338 == 1`, sonst −30; der Held blickt
+  lokal −Z, also **160 hinter, 100 über, 30 neben** ihm (160 → 100 bei `ctx+0x158 != 0`);
+- S = (0, −30, 0)·M; _cam S → E: Treffer → E = Trefferpunkt + Normale, und ist S → (E.x,
+  Anker.y + 100, E.z) frei, wird E.y = Anker.y + 100;
+- Blickpunkt (0, 0, −300)·M mit y = Anker.y + 20 — **300 voraus**.
+
+Übergänge: 1→2 `FUN_8c032cbc(4, 0,4 / 0,2 / 0,3 / 0,2)`; 0→2 bei Slot 8 über Slot 3 (hier
+dieselbe Gleitfahrt als Ersatz, benannt), sonst Schnitt; 2→0 Schnitt zurück.
+
+### Gebaut und gemessen
+
+`camera_script.c`: Engine-Satz Slot 4 (Typ 10, Flagge 0x80 — kein gemeinsamer _cam-Durchgang),
+`mode10_step()`, Zustand 2 in `effective_slot()`; `HH_RUNCAM=0` schaltet ab.
+
+Dabei gefunden und behoben: `approach()` prüfte nach dem Schritt nur das Vorzeichen des
+gewickelten Rests. Bei einer Rotationsrate von 25 rad je Bild überschoss der Schritt um mehrere
+Umdrehungen und `lim_rot` lief weg (−200, −450, −700 …). Jetzt wird der Schritt gegen den
+Restabstand gemessen; für die bisherigen kleinen Raten ändert sich nichts.
+
+S22_GS, `HH_WALK_TEST="1500:1800"`: `player camera state 0 -> 2 (run 0.59)`; Auge 100 über den
+Füßen, hinter Jack; an Wänden entlang wechselt es korrekt nach 1 (Wandkontakt) und zurück.
+Folgebilder 0↔1↔2↔3: PSNR 25,9 / 24,4 / 23,3 — fällt gleichmäßig mit dem Abstand, kein
+Wechselbild. Bild: `docs/gs_runcam_788.png`. Regression 11/12/27/47 sauber.

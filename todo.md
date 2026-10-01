@@ -58509,3 +58509,25 @@ Gemessen, S22_GS: Waffe hoch → Biker erfasst (Modus 1) und beschossen; vor den
 (Modus 1 lässt Klasse 4 nicht zu), nach X-Tippen `lock -> record 22 (object 514, mode 2)` und
 Treffer auf die Dose. Laufen per Taste: `aim 0.00 run 1.00`, keine Zielkamera, kein Ziel.
 Regression 11/12/27/47 sauber.
+
+## (793) Nach der Eröffnungsszene sah Jack die Kamera an — der Szenenclip lief weiter
+
+Bildprüfung zu (792): In S22_GS zeigte die Zielkamera (Slot 4) Jack **von vorn**, solange er seit dem
+Levelstart nur stand; nach einem Schritt stimmte es. Sonde auf das Spielerobjekt: keine Weltmatrix
+(`flags=3`), `rot[1]` = 2,79 wie erwartet — aber der laufende Clip war **125**, die Pose, die
+`gas_cut01` per CHCK gestartet hatte, nicht STAND (0). Dessen Wurzel steht ~180° gegen STAND.
+
+ROM: Das Verlassen der Szene (`FUN_8c04b1bc` → `FUN_8c04ad62(.., 0)`) setzt für den Spieler nur
+`_DAT_8c2e1bc4 = 1` (= `ctx+0x1b0`, Waffenflächen neu anlegen, `FUN_8c1022c8` → `FUN_8c102100`/
+`FUN_8c101f9c`) und für jeden Figurenakteur `obj+0x1e7` (Outfit), `+0x1e5`, `+0x1e8`, `+0x1b4`
+zurück — **keine Pose**. Die braucht die DC nicht zurückzusetzen: der Heldenregler
+(`FUN_8c10c266`) und die Gegner-KI mischen ihre Pose jedes Bild selbst. Der Port wählt Jacks Clip
+aber nur beim Wechsel stehen↔gehen.
+
+**Gebaut** (`acm_play.c`): Startet eine CHCK-Spur einem **Spieler**- oder **Gegner**-Akteur eine
+Pose, merkt sich die Szene dessen vorherigen Clip; `acm_play_stop()` blendet dorthin zurück.
+Modelle (3) und Weltobjekte (4) behalten ihre Endpose — sie haben auch auf der DC keinen Regler.
+
+Gemessen: nach `[acm] Ende` läuft Clip 0; Slot 4 erzwungen im Stand und `HH_AIM_TEST=1` zeigen
+Jack beide von hinten. Regression 11/12/27/47 unverändert. Offen: eine eigene Zielpose (die Waffe
+bleibt beim Zielen unten — der Posenmischer `FUN_8c10c266` ist nicht portiert).

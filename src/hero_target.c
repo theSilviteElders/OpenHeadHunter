@@ -25,15 +25,10 @@
 #define HT_YAW_DEG      45.0f          /* 0x8c10de44 */
 #define HT_YAW_POINTS   100.0f         /* 0x8c10de48 */
 
-typedef struct { int rec; int score; int in_chain; } HtEntry;
-
-static HtEntry g_e[HT_MAX];
-static int   g_n;
 static int   g_mode;                   /* ctx+0x264 */
 static int   g_lock = -1;              /* record index */
 static float g_prev_run;               /* ctx+0x100 */
 
-void hero_target_reset(void) { g_n = 0; g_mode = 0; g_lock = -1; g_prev_run = 0.0f; }
 
 int hero_target_enabled(void)
 {
@@ -65,112 +60,253 @@ static GameObject *slot_obj(int slot)
     return (mgr && slot >= 0 && slot < mgr->count) ? mgr->slots[slot] : NULL;
 }
 
+/* ---- the chain (ctx+0x26c + 0x0c: sentinel, +0x14 = ctx+0x280 head) ----
+ * FUN_8c0e630c add: a new node goes in AFTER the head (first node: the head);
+ * FUN_8c0e63e6 remove; FUN_8c0e6438 rotate: the head to the end;
+ * FUN_8c0e6494 make_head(rec, cycle); FUN_8c0e6524 next(rec, cycle). */
+static int g_chain[HT_MAX];
+static int g_chain_n;
+static int g_next = -1;                /* ctx+0x298, a record index */
+static int g_x_prev;                   /* ctx+0x238: X held last frame */
+static float g_x_frames;               /* ctx+0x268: X held, 30-Hz frames */
+static int g_x_now;
+
+void hero_target_note_x(int held)
+{
+    /* HH_XTAP_TEST="<frame>,<frame>,...": X held for two frames from each */
+    static int fr = 0; static const char *t = NULL; static int parsed = 0;
+    if (!parsed) { parsed = 1; t = getenv("HH_XTAP_TEST"); }
+    fr++;
+    if (t) {
+        const char *p = t;
+        while (*p) {
+            int f = atoi(p);
+            if (fr >= f && fr < f + 2) { held = 1; if (fr == f) fprintf(stderr, "[target] test: X down at call %d\n", fr); break; }
+            while (*p && *p != ',') p++;
+            if (*p == ',') p++;
+        }
+    }
+    g_x_now = held ? 1 : 0;
+}
+
+static int chain_find(int rec)
+{
+    for (int i = 0; i < g_chain_n; i++) if (g_chain[i] == rec) return i;
+    return -1;
+}
+static void chain_add(int rec)
+{
+    if (rec < 0 || chain_find(rec) >= 0 || g_chain_n >= HT_MAX) return;
+    if (g_chain_n == 0) { g_chain[g_chain_n++] = rec; return; }
+    for (int i = g_chain_n; i > 1; i--) g_chain[i] = g_chain[i - 1];
+    g_chain[1] = rec; g_chain_n++;
+}
+static void chain_remove(int rec)
+{
+    int i = chain_find(rec);
+    if (i < 0) return;
+    for (; i + 1 < g_chain_n; i++) g_chain[i] = g_chain[i + 1];
+    g_chain_n--;
+}
+static void chain_rotate(void)
+{
+    if (g_chain_n < 2) return;
+    int h = g_chain[0];
+    for (int i = 0; i + 1 < g_chain_n; i++) g_chain[i] = g_chain[i + 1];
+    g_chain[g_chain_n - 1] = h;
+}
+static void chain_make_head(int rec, int cycle)
+{
+    int i = chain_find(rec);
+    if (i < 0) return;
+    if (!cycle || i != 0) {
+        chain_rotate();
+        i = chain_find(rec);
+        if (i == 0) return;
+        for (; i > 0; i--) g_chain[i] = g_chain[i - 1];
+        g_chain[0] = rec;
+    } else if (g_chain_n > 1) chain_rotate();
+}
+static int chain_next(int rec, int cycle)
+{
+    if (rec < 0 || chain_find(rec) < 0) return rec;
+    if (cycle && g_chain[0] == rec) return g_chain_n > 1 ? g_chain[1] : rec;
+    return rec;
+}
+static int rec_class(int rec)
+{
+    int c = -1;
+    if (rec >= 0) asb_target_record_info(rec, NULL, &c, NULL, NULL, NULL, NULL);
+    return c;
+}
+static int head(void) { return g_chain_n > 0 ? g_chain[0] : -1; }
+
+typedef struct { int rec; int score; int flag; } HtScore;
+static HtScore g_s[HT_MAX];
+static int     g_sn;
+
+/* FUN_8c0e6232(list, only_unflagged) */
+static int best_rec(int only_unflagged)
+{
+    int best = -1, bs = 0;
+    for (int k = 0; k < g_sn; k++) {
+        if (only_unflagged && g_s[k].flag) continue;
+        if (bs < g_s[k].score) { bs = g_s[k].score; best = g_s[k].rec; }
+    }
+    return best;
+}
+
+static int g_trace = -1;
+
+/* FUN_8c10dad4: score every entry, keep the chain */
+static void score_pass(const GameObject *hero, float aim)
+{
+    int run_edge = !(g_prev_run > HT_RUN_EDGE) && aim > HT_RUN_EDGE;
+    int plain = hero_wall_side() == 0;                   /* ctx+0x338 == 0, no peek */
+    float E[3] = { hero->pos[0], hero->pos[1] + HT_EYE_Y, hero->pos[2] };
+    float body = hero->rot[1];                           /* ctx+0x88 */
+    Camera *cam = camera_get_active();
+    float far = (cam && cam->far_clip > 0.0f) ? cam->far_clip : 20000.0f;   /* 0x8c23fcc0 */
+    float farm = far - HT_FAR_MARGIN;
+    int alert = hud_radar_get_alert();
+    int found = 0;                                       /* sp+52 */
+    g_sn = 0;
+    int nrec = asb_target_record_count();
+    for (int i = 0; i < nrec && g_sn < HT_MAX; i++) {
+        int owner, cls, en, aud; float hgt, w;
+        if (!asb_target_record_info(i, &owner, &cls, &en, &aud, &hgt, &w)) continue;
+        if (!(aud & 1)) continue;                        /* the player's list */
+        HtScore *e = &g_s[g_sn++];
+        e->rec = i; e->score = 0; e->flag = 0;
+        GameObject *o = slot_obj(owner);
+        int score = 0;
+        int ei = asb_enemy_index_for_object(owner);
+        if (en && o && (o->flags & OBJ_FLAG_VISIBLE) && (o->flags & OBJ_FLAG_ACTIVE) &&
+            !(ei >= 0 && asb_enemy_is_dead(ei))) {       /* 0x8c10dbc4: dying -- here dead */
+            float T[3] = { o->pos[0], o->pos[1] + hgt, o->pos[2] };
+            float r[3];
+            look_at_euler(E, T, r);
+            float pitch = -r[0];
+            float yaw   = wrap_pi(r[1] - body + 3.14159265f);
+            float dx = E[0] - T[0], dy = E[1] - T[1], dz = E[2] - T[2];
+            float d2 = dx * dx + dy * dy + dz * dz;
+            if (g_trace >= 2) {
+                static int fr2 = 0;
+                if ((++fr2 % 120) == 0)
+                    fprintf(stderr, "[target] check rec %d obj %d class %d: pitch %+.2f yaw %+.2f d %.0f body %.2f at (%.0f, %.0f)\n",
+                            i, owner, cls, pitch, yaw, sqrtf(d2), body, hero->pos[0], hero->pos[2]);
+            }
+            if (pitch >= -HT_PITCH_MAX && pitch <= HT_PITCH_MAX &&
+                yaw >= -HT_YAW_MAX && yaw <= HT_YAW_MAX &&
+                d2 < HT_DIST2_MAX && farm * farm > d2) {
+                float sc;
+                if (run_edge && plain) {
+                    float sd = sqrtf(d2);
+                    sd = (sd > HT_DIST_CAP) ? 1.0f : sd * HT_DIST_SCALE;
+                    sc = (1.0f - sd) * HT_DIST_POINTS;
+                } else
+                    sc = (1.0f - fabsf(yaw * 57.29578f) / HT_YAW_DEG) * HT_YAW_POINTS;
+                score = (int)sc;
+                ActHit h;
+                if (asb_collision_query_segment(E, T, &h)) score = 0;   /* 0x8c10de1e */
+            }
+        }
+        if (score < 0) score = 0;
+        if (score > 100) score = 100;
+        if (score && (cls == 1 || cls == 2)) found = 1;
+        /* the flag e[8]: mode 0 -> 1, mode 1 -> class != 1, mode 2 -> 0 */
+        e->flag = (g_mode == 0) ? 1 : (g_mode == 1) ? (cls != 1) : 0;
+        if ((alert == 2 || alert == 3) && (cls == 3 || cls == 4)) score = 0;   /* 0x8c10dee6 */
+        e->score = score;
+    }
+    /* the second loop: who stays in the chain */
+    for (int k = 0; k < g_sn; k++) {
+        HtScore *e = &g_s[k];
+        int cls = rec_class(e->rec);
+        if (g_mode == 2 && found && !(cls == 1 || cls == 2)) e->score = 0;
+        int keep = 0;
+        if (e->score) {
+            if (g_mode == 1) {
+                if (cls == 1) keep = 1;
+                else if (cls == 2 && head() >= 0 && rec_class(head()) == 1) keep = 1;
+            } else if (g_mode == 2) keep = 1;
+        }
+        if (keep) chain_add(e->rec); else chain_remove(e->rec);
+    }
+    /* the gun coming up with no wall side: the best unflagged entry heads */
+    if (plain && run_edge) {
+        int b = best_rec(1);
+        if (b >= 0) chain_make_head(b, 0);
+    }
+}
+
 int hero_target_tick(const GameObject *hero, float dt)
 {
-    (void)dt;
     if (!hero || !hero_target_enabled()) { g_lock = -1; return -1; }
-    float run = hero_run_factor();
-    int wall = hero_wall_end();                                   /* ctx+0x340 */
+    if (g_trace < 0) { const char *t = getenv("HH_TARGET_TRACE"); g_trace = t ? atoi(t) : 0; }
+    float g = dt * 30.0f;
+    float aim = hero_run_factor();                       /* ctx+0xfc, the gun up (792) */
+    int wall = hero_wall_end();                          /* ctx+0x340 */
 
     /* FUN_8c10e0c0's head: the mode */
     if (wall) { if (g_mode == 0) g_mode = 1; }
     else {
-        if (!(g_prev_run > HT_RUN_EDGE) && run > HT_RUN_EDGE) g_mode = 1;
-        if (g_prev_run > HT_RUN_EDGE && !(run > HT_RUN_EDGE)) g_mode = 0;
+        if (!(g_prev_run > HT_RUN_EDGE) && aim > HT_RUN_EDGE) g_mode = 1;
+        if (g_mode == 2 && !(g_prev_run > 0.9f) && aim > 0.9f) g_mode = 1;   /* 0x8c10e1e0 */
+        if (g_prev_run > HT_RUN_EDGE && !(aim > HT_RUN_EDGE)) g_mode = 0;
     }
-    int run_edge = !(g_prev_run > HT_RUN_EDGE) && run > HT_RUN_EDGE &&
-                   hero_wall_side() == 0;
+    score_pass(hero, aim);
 
-    float E[3] = { hero->pos[0], hero->pos[1] + HT_EYE_Y, hero->pos[2] };
-    float body = hero->rot[1];                                    /* ctx+0x88 */
-    Camera *cam = camera_get_active();
-    float far = (cam && cam->far_clip > 0.0f) ? cam->far_clip : 20000.0f;   /* 0x8c23fcc0 */
-    float farm = far + -HT_FAR_MARGIN;
-    int alert = hud_radar_get_alert();
-    static int tr = -1;
-    if (tr < 0) { const char *t = getenv("HH_TARGET_TRACE"); tr = t ? atoi(t) : 0; }
+    /* X: a tap (released within 8 frames, 0x8c10e278) makes the queued
+     * next target (ctx+0x298) the head; holding it is the camera button */
+    int consider = 0;                                    /* sp+116 */
+    if (g_trace >= 3 && (g_x_now || g_x_prev))
+        fprintf(stderr, "[target] tick: x %d prev %d frames %.1f aim %.2f wall %d mode %d next %d\n",
+                g_x_now, g_x_prev, g_x_frames, aim, wall, g_mode, g_next);
+    if (aim > HT_RUN_EDGE || wall) {
+        if (g_x_now) consider = 1;
+        else if (g_x_prev) {
+            int cyc = 0;
+            if (g_x_frames < 8.0f || wall) {
+                if (g_lock >= 0) cyc = 1;
+                g_mode = 2;
+                score_pass(hero, aim);
+            }
+            if (g_next >= 0) {
+                chain_make_head(g_next, cyc);
+                if (g_trace) fprintf(stderr, "[target] X tap: record %d to the front (mode %d)\n", g_next, g_mode);
+            }
+        }
+    } else consider = 1;
 
-    int locked_cls = -1;
-    if (g_lock >= 0) asb_target_record_info(g_lock, NULL, &locked_cls, NULL, NULL, NULL, NULL);
+    int prev_lock = g_lock;
+    g_lock = head();                                     /* ctx+0x290 = 0x294 = head */
 
-    g_n = 0;
-    int nrec = asb_target_record_count();
-    int any_enemy = 0;
-    for (int i = 0; i < nrec && g_n < HT_MAX; i++) {
-        int owner, cls, en, aud; float hgt, w;
-        if (!asb_target_record_info(i, &owner, &cls, &en, &aud, &hgt, &w)) continue;
-        if (!(aud & 1)) continue;                                 /* the player's list */
-        HtEntry *e = &g_e[g_n++];
-        e->rec = i; e->score = 0; e->in_chain = 0;
-        GameObject *o = slot_obj(owner);
-        if (!en || !o || !(o->flags & OBJ_FLAG_VISIBLE) || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
-        /* 0x8c10dbc4: the target's enemy dying -- here: dead */
-        int ei = asb_enemy_index_for_object(owner);
-        if (ei >= 0 && asb_enemy_is_dead(ei)) continue;
-        float T[3] = { o->pos[0], o->pos[1] + hgt, o->pos[2] };
-        float r[3];
-        look_at_euler(E, T, r);
-        float pitch = -r[0];
-        float yaw   = wrap_pi(r[1] - body + 3.14159265f);
-        float dx = E[0] - T[0], dy = E[1] - T[1], dz = E[2] - T[2];
-        float d2 = dx * dx + dy * dy + dz * dz;
-        if (tr >= 2) {
-            static int fr2 = 0;
-            if ((++fr2 % 120) == 0)
-                fprintf(stderr, "[target] check rec %d obj %d class %d: E (%.0f,%.0f,%.0f) T (%.0f,%.0f,%.0f) pitch %+.2f yaw %+.2f d %.0f far %.0f\n",
-                        i, owner, cls, E[0], E[1], E[2], T[0], T[1], T[2], pitch, yaw, sqrtf(d2), far);
-        }
-        if (pitch < -HT_PITCH_MAX || pitch > HT_PITCH_MAX) continue;
-        if (yaw < -HT_YAW_MAX || yaw > HT_YAW_MAX) continue;
-        if (!(d2 < HT_DIST2_MAX)) continue;
-        if (!(farm * farm > d2)) continue;
-        float sc;
-        if (run_edge) {
-            float s = sqrtf(d2);
-            s = (s > HT_DIST_CAP) ? 1.0f : s * HT_DIST_SCALE;
-            sc = (1.0f - s) * HT_DIST_POINTS;
-        } else {
-            sc = (1.0f - fabsf(yaw * 57.29578f) / HT_YAW_DEG) * HT_YAW_POINTS;
-        }
-        int score = (int)sc;
-        ActHit h;
-        if (asb_collision_query_segment(E, T, &h)) {              /* 0x8c10de1e */
-            if (tr >= 2) fprintf(stderr, "[target] rec %d obj %d: world in the way at t %.2f\n", i, owner, h.t);
-            score = 0;
-        }
-        if (score < 0) score = 0;
-        if (score > 100) score = 100;
-        if ((alert == 2 || alert == 3) && (cls == 3 || cls == 4)) score = 0;   /* 0x8c10dee6 */
-        e->score = score;
-        if (score > 0 && (cls == 1 || cls == 2)) any_enemy = 1;
-        if (tr && score > 0) {
-            static int said = 0;
-            if (said < 40) { said++;
-                fprintf(stderr, "[target] rec %d obj %d class %d: pitch %+.2f yaw %+.2f dist %.0f -> score %d\n",
-                        i, owner, cls, pitch, yaw, sqrtf(d2), score); }
-        }
+    if (consider) {
+        if (aim > HT_RUN_EDGE || wall) {
+            int flag = (g_mode == 1 && head() >= 0 && rec_class(head()) == 1);
+            int b = best_rec(flag);
+            if (g_x_frames < 8.0f || wall) {
+                int cand = (g_lock >= 0) ? g_lock : b;
+                g_next = chain_next(cand, 1);
+                if (g_next == g_lock) g_next = -1;
+            } else if (g_mode == 2 || b < 0 || rec_class(b) == 1) {
+                g_next = b; g_lock = b;
+                if (b >= 0) chain_make_head(b, 0);
+            } else g_next = -1;
+        } else g_next = -1;
     }
-    (void)any_enemy;
 
-    /* the chain: mode 0 everything scored, mode 1 class 1 (and class 2
-     * while the head is class 1) */
-    int best = -1, best_score = 0;
-    for (int k = 0; k < g_n; k++) {
-        HtEntry *e = &g_e[k];
-        if (e->score <= 0) continue;
-        int cls = -1;
-        asb_target_record_info(e->rec, NULL, &cls, NULL, NULL, NULL, NULL);
-        if (g_mode == 1 && !(cls == 1 || (cls == 2 && locked_cls == 1))) continue;
-        e->in_chain = 1;
-        if (e->score > best_score) { best_score = e->score; best = e->rec; }   /* FUN_8c0e6232 */
+    /* ctx+0x238 / ctx+0x268, FUN_8c10af24: kept by the input step */
+    if (g_x_now) g_x_frames += g; else g_x_frames = 0.0f;
+    g_x_prev = g_x_now;
+    g_prev_run = aim;
+
+    if (g_trace && g_lock != prev_lock) {
+        int owner = -1; asb_target_record_info(g_lock, &owner, NULL, NULL, NULL, NULL, NULL);
+        fprintf(stderr, "[target] lock -> %s%d (object %d, mode %d, chain %d, next %d)\n",
+                g_lock < 0 ? "none " : "record ", g_lock, owner, g_mode, g_chain_n, g_next);
     }
-    if (best != g_lock && tr) {
-        int owner = -1; asb_target_record_info(best, &owner, NULL, NULL, NULL, NULL, NULL);
-        fprintf(stderr, "[target] lock -> %s%d (object %d, score %d, mode %d)\n",
-                best < 0 ? "none " : "record ", best, owner, best_score, g_mode);
-    }
-    g_lock = best;
-    g_prev_run = run;
     return hero_target_locked();
 }
 
@@ -199,3 +335,10 @@ float hero_target_aim_height(void)
 }
 
 int hero_target_mode(void) { return g_mode; }
+
+void hero_target_reset(void)
+{
+    g_mode = 0; g_lock = -1; g_prev_run = 0.0f;
+    g_chain_n = 0; g_next = -1; g_sn = 0;
+    g_x_prev = g_x_now = 0; g_x_frames = 0.0f;
+}

@@ -164,7 +164,7 @@ void obj_use_tick(const GameObject *hero)
      * dieselbe Gruppe in der Kamerataste wieder. */
     const char *blocked = NULL;
     if (game_mode_get() != 5)      blocked = "Spielmodus nicht 5";
-    else if (hero_run_factor() != 0.0f) blocked = "Jack rennt (ctx+0xfc)";
+    else if (hero_run_factor() != 0.0f) blocked = "Jack zielt (ctx+0xfc, Waffe oben)";
     else if (!player_control_enabled()) blocked = "keine Spielerkontrolle";
     if (blocked) {
         prompt_update();

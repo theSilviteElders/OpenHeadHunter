@@ -32,18 +32,26 @@
  *   0 if the world blocks E -> T (FUN_8c0470da, mode 2) at anything but
  *   the target;  += rec+0x0c (0 from the constructor);  clamped 0..100;
  *   0 for classes 3/4 while the global alert (_DAT_8c235594) is 2 or 3.
- * THE CHAIN, ctx+0x264 the mode: 0 keeps every scored entry lockable, 1
- *   only class 1 (and class 2 while the head is class 1) -- FUN_8c0e630c
- *   adds, FUN_8c0e63e6 removes.  Mode (FUN_8c10e0c0's head): at a wall 0
- *   becomes 1; the run starting (prev <= 0.1 < now) makes 1; the run
- *   ending (prev > 0.1 >= now) makes 0.
- * THE LOCK, FUN_8c0e6232: the entry with the highest score wins.
+ * (792) ctx+0xfc is the GUN RAISED (the R trigger), not running -- see
+ * hero_input.h.  Everything below reads "aim" where it said "run".
+ * THE MODE ctx+0x264 (FUN_8c10e0c0's head): at a wall 0 -> 1; the gun
+ *   coming up (prev <= 0.1 < now) -> 1; mode 2 and the factor crossing 0.9
+ *   -> 1; the gun going down -> 0.
+ * THE CHAIN (ctx+0x26c, head = ctx+0x280; FUN_8c0e630c/63e6/6438/6494/
+ *   6524): a new member goes in AFTER the head, so the head -- the lock,
+ *   ctx+0x290 -- is STICKY until it drops out.  Mode 0 removes everything
+ *   (no lock with the gun down), mode 1 keeps class 1 (and class 2 while
+ *   the head is class 1), mode 2 keeps all.  The gun coming up with no
+ *   wall side makes the best enemy the head.
+ * X (virtual key 4, ctx+0x238 held, ctx+0x268 frames): while it is held
+ *   with the gun up the next member after the head is queued (ctx+0x298);
+ *   a TAP (released within 8 frames) switches to mode 2 -- props become
+ *   lockable -- and puts the queued one in front; held longer it is the
+ *   camera button and the lock goes to the best entry.
+ * The body turns to the lock (hero_turn.h, ctx+0x240) -- game_main.c.
  *
- * Not built, named: the cycle order (FUN_8c0e6494/FUN_8c0e6524 -- the X
- * button walks the chain, ctx+0x298), mode 2 (ctx+0x238/ctx+0x268, a held
- * counter), the peek eye, and the weapon types (the port has the pistol
- * only).  HH_TARGET_TRACE=1 prints the scores, HH_HERO_TARGET=0 brings the
- * old cone back. */
+ * Not built, named: the peek eye (ctx+0x16c), weapon types.
+ * HH_TARGET_TRACE=1/2/3, HH_XTAP_TEST="<call>,...", HH_HERO_TARGET=0. */
 
 struct GameObject;
 
@@ -55,6 +63,8 @@ int  hero_target_locked_class(void);    /* the record's class, -1 */
 float hero_target_aim_height(void);     /* rec+0x14 of the locked record */
 int  hero_target_mode(void);            /* ctx+0x264 */
 void hero_target_reset(void);
+/* (792) the pad's X (virtual key 4) this frame -- a tap cycles the target */
+void hero_target_note_x(int held);
 int  hero_target_enabled(void);
 
 #endif

@@ -58468,3 +58468,44 @@ bei `0x8c2961ac` (`body+0x338`).
 Gemessen, S22_GS kopflos: `[rigid] world 0 '…DSO_X-mustCan.AOB' reset to its creation place
 (26210, 671, 17445) (API[121])`, für alle acht Dosen im Takt des Zeitgebers. Regression
 11/12/27/47 sauber.
+
+## (792) R ist ZIELEN, nicht Rennen — Korrektur von (716)/(788), und die Zielkette des ROM
+
+Beim Lesen der Kettensteuerung `FUN_8c10e0c0` fiel auf: im Modus 0 entfernt `FUN_8c10dad4` **jeden**
+Eintrag aus der Kette — ein Ziel gibt es nur, wenn `ctx+0xfc` hochfährt. Und Feuern verlangt ein
+Ziel. Mit „`ctx+0xfc` = Rennen“ (716) könnte Jack nur im Laufen schießen. Drei unabhängige Leser
+entscheiden es:
+
+1. **0x8c103f7e**: beim Überschreiten von 0,2 nach oben spielt der Controller Gruppe 0x1f Platz 0
+   = `WalkSounds\Jack\ArmWoosh` und — nur mit Schusswaffe (`ctx+0x1ac` ≠ 0/7/8/9) — Gruppe 0
+   Platz 1 = `Weapons\CockHammer`. Das Hochnehmen der Waffe.
+2. **0x8c10c88c**, Posenmischer: die Laufanimation läuft mit `1,5 − 0,5·ctx+0xfc` — bei vollem
+   Faktor **langsamer**.
+3. Kamera (788) und Zielkette (789) greifen nur mit ihm.
+
+`ctx+0xfc` ist der **Zielfaktor**, R = Waffe hoch; (788)s „Rennkamera“ ist die
+**Schulter-Zielkamera**. Die Padbelegung (716) ist korrigiert.
+
+### Die Kette, aus dem Disassemblat (`FUN_8c0e630c/63e6/6438/6398/6494/6524`, `FUN_8c10e0c0`)
+
+- Neue Glieder kommen **hinter** den Kopf; der Kopf (`ctx+0x280` → `ctx+0x290`) ist das Ziel und
+  **klebt**, bis er herausfällt. Modus 0 leert die Kette, Modus 1 hält Klasse 1 (+ Klasse 2 bei
+  Gegner-Kopf), Modus 2 alles. Hochnehmen ohne Wandseite macht den besten Gegner zum Kopf.
+- X (Taste 4): `ctx+0x238` gedrückt, `ctx+0x268` Haltebilder (`FUN_8c10af24`). Gedrückt bei
+  gehobener Waffe wird das Glied hinter dem Kopf vorgemerkt (`ctx+0x298`); **Tippen** (< 8 Bilder)
+  setzt Modus 2 — Requisiten werden erfassbar — und holt es nach vorn (`FUN_8c0e6494`: alter Kopf
+  ans Ende); langes Halten ist die Kamerataste, das Ziel springt aufs beste.
+- Der Körper dreht zum Ziel (`hero_turn.h`, `ctx+0x240`, 4-fache Rate) — jetzt angeschlossen.
+
+### Gebaut
+
+`hero_target.c`: Kette, Modi, X. `game_main.c` (WIP): Zielen = R-Trigger oder **Strg**;
+Rennen bleibt die Port-Belegung (Taste, außer mit Umschalt oder gehobener Waffe), die Gehgeschwindigkeit
+mit Waffe × (1,5 − 0,5f)/1,5; Drehen zum Ziel; `HH_HERO_GOTO` setzt das Drehziel zurück.
+`player_fire.c`/`HH_FIRE_TEST` zielen mit. Kommentare in `hero_input.h`, `camera_script.c`,
+`obj_use.c` berichtigt. Sonde `HH_XTAP_TEST="<aufruf>,…"`.
+
+Gemessen, S22_GS: Waffe hoch → Biker erfasst (Modus 1) und beschossen; vor den Dosen kein Ziel
+(Modus 1 lässt Klasse 4 nicht zu), nach X-Tippen `lock -> record 22 (object 514, mode 2)` und
+Treffer auf die Dose. Laufen per Taste: `aim 0.00 run 1.00`, keine Zielkamera, kein Ziel.
+Regression 11/12/27/47 sauber.

@@ -39,6 +39,14 @@
  * The direction itself is camera-relative -- FUN_8c102d6a =
  * normalise(stick angle + active camera yaw (0x8c148848 + 0x94) + pi)
  * -- which is what the port's forward/right vectors already do. */
+/* (792) CORRECTION to the paragraph above: the factor is not RUNNING but
+ * the GUN BEING RAISED -- the right trigger is the aim button.  Three
+ * readers say so: crossing 0.2 upward plays WalkSounds\Jack\ArmWoosh and,
+ * with a firearm (ctx+0x1ac not 0/7/8/9), Weapons\CockHammer (0x8c103f7e,
+ * groups 0x1f/0x00 of the sound cache, slots 0/1); the pose mixer slows
+ * the walk clip to (1.5 - 0.5 * factor) (0x8c10c88c); and the player
+ * camera (788) and the target chain (789) only engage with it up.  The
+ * names hero_run_factor*() stay to keep the callers; read "aim factor". */
 #ifndef HERO_INPUT_H
 #define HERO_INPUT_H
 

@@ -548,8 +548,8 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
 }
 
 /* (788) slot 4 = the engine's mode-10 camera, FUN_8c035c08 -- with no
- * lock-on target (0x8c1488b4 == 0; the port has no ctx+0x290) the RUNNING
- * camera, read from 0x8c03624e..0x8c036448:
+ * lock-on target (0x8c1488b4 == 0) the AIM camera -- (792): ctx+0xfc is the
+ * gun raised, not running -- read from 0x8c03624e..0x8c036448:
  *   smoothing 25 / 0.2, 25 / 0.15 (0x8c035dc0: no lock-on target);
  *   E = (X, 100, Z) x hero matrix, X = +30 when ctx+0x338 == 1, else -30,
  *   Z = 160 (100 when ctx+0x158 != 0 -- not in the port); the hero faces
@@ -614,8 +614,8 @@ static int effective_slot(int sel)
     int now = 0;
     if (on && ((W >= 1.0f && hero_wall_side() != 0) || (W != 0.0f && hero_wall_end() && sel != 8)))
         now = 1;
-    /* (788) 0x8c036aa0: no wall contact and ctx+0xfc (the run factor)
-     * above 0.5 -> state 2, slot 4 */
+    /* (788) 0x8c036aa0: no wall contact and ctx+0xfc above 0.5 -> state 2,
+     * slot 4 -- (792) the gun up, i.e. the over-the-shoulder aim camera */
     else if (run_on && W == 0.0f && hero_run_factor() > 0.5f)
         now = 2;
     if (now != g_wall_state) {

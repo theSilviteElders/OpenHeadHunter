@@ -4,6 +4,7 @@
 #include "object.h"
 #include "aob_loader.h"
 #include "weapon_table.h"
+#include "asb_level.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,6 +191,22 @@ void hero_weapon_reset(void)
     s_equip = 1;
     s_reloading = 0;
     s_reload_armed = 1;
+    /* (800) FUN_8c100c7e, 0x8c101eec..0x8c101f70, before the refill: Jack
+     * (ctx+0x28 == 0) carrying nothing or Angela's Wp_Gun takes his pistol
+     * back -- item 3 (the upgrade) if held, else 2; Angela (ctx+0x28 == 1)
+     * takes item 12, Wp_Gun.  Each pick goes through FUN_8c08feb4, so an
+     * item not held changes nothing.  Skipped under HH_WEAPON (a test
+     * override must stay what it says). */
+    if (!getenv("HH_WEAPON")) {
+        int w = hero_weapon_current();
+        int angela = asb_get_active_character();
+        if (!angela && (w == 0 || w == 10))
+            hero_weapon_select_item(inventory_count(3) > 0 ? 3 : 2);
+        if (angela == 1)
+            hero_weapon_select_item(12);
+        if (trace()) fprintf(stderr, "[weapon] setup: %s, weapon %d -> %d\n",
+                             angela ? "Angela" : "Jack", w, hero_weapon_current());
+    }
     hero_weapon_refill_all();                           /* FUN_8c100c7e, 0x8c101f74 */
     s_flame = s_flame_len = 0.0f;
 }

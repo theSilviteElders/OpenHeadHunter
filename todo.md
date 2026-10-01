@@ -58707,3 +58707,32 @@ Größen leer, wie auf der DC); LICENCE_A02 (Katalog 34): API[319](1) → Waffe 
 refill. Regression 11/12/27/47: asw/err/fort unverändert, band 12 = 7 (Rauschen).
 Offen, genannt: `FUN_8c100c7e` wählt bei Waffe 10 Gegenstand 3 (falls gehalten, sonst 2) und bei
 `ctx+0x28 == 1` Gegenstand 12 (0x8c101f3e..0x8c101f70) — nicht portiert.
+
+## (800) Die Waffenregel der Heldeinrichtung: Jack bekommt seine Pistole zurück, Angela Wp_Gun
+
+Offen aus (799). `FUN_8c100c7e` prüft vor dem Auffüllen (0x8c101eec..0x8c101f70, Rohdisassemblat;
+die Stelle 0x8c101f2c liegt hinter einem Literalpool, Einsprung per `bra` von 0x8c101ef2):
+
+```
+if ctx+0x28 == 0 (Jack, FUN_8c111f5e / API[242]/[243]):
+    if ctx+0x1ac == 0 or == 10:              ; nichts in der Hand oder Angelas Wp_Gun
+        FUN_8c08feb4(FUN_8c08f608(3) ? 3 : 2)  ; die verbesserte Pistole, sonst die normale
+if ctx+0x28 == 1 (Angela):
+    FUN_8c08feb4(12)                          ; Wp_Gun
+FUN_8c103034(ctx)                             ; (799) alle Magazine
+[0x8c152124] = 0
+```
+
+Jede Wahl läuft über `FUN_8c08feb4`, also nur bei gehaltenem Gegenstand. Ein unbewaffnetes Level
+(API[319](−1), z. B. LEILA_OFFICE) bleibt unbewaffnet, weil sein Skript NACH der Einrichtung wählt;
+das nächste Level gibt Jack die Pistole zurück.
+
+**Gebaut**: in `hero_weapon_reset()` (= Heldeinrichtung im Port) vor `hero_weapon_refill_all()`,
+Figur aus `asb_get_active_character()`. Unter `HH_WEAPON` übersprungen (Testvorgabe bleibt, was
+sie sagt). Spur `[weapon] setup: Jack, weapon a -> b`.
+
+Gemessen: S22_GS/LEILA_OFFICE/LICENCE_A02 `setup: Jack, weapon 1 -> 1` (Direktstart, Gegenstand 2
+nicht im Inventar, also keine Änderung). Kontrolle per vorübergehender Teständerung (zurückgenommen):
+Waffe 0 + Gegenstand 2 → `weapon 0 -> 1`; Waffe 10 + Gegenstände 2 und 3 → `weapon 10 -> 2`,
+`equip 2: Wp_BlackGuardian + Wp_BlackGuardian_Upgrade`. Angela nicht gemessen (nicht nach einem cd1-Level
+mit Angela gesucht). Regression 11/12/27/47 unverändert.

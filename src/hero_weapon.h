@@ -51,6 +51,31 @@ void hero_weapon_hide_all(struct GameObject *hero);
 void hero_weapon_reset(void);
 /* 0x8c152140 + w*0x1c: the inventory item behind weapon row w (-1 for 0) */
 int  hero_weapon_item(int w);
+/* (797) THE MAGAZINE, record +0x00 of the surface table (0x8c2e1e3c +
+ * w*0x48).  Its size is the low short of the clip row's flags word
+ * (0x8c152128 + w*0x1c): -10 Jack's pistol, -16 the upgrade and Wp_Gun,
+ * 1 NeuroStunner and launcher, 30 Mp5, 8 Spas; NEGATIVE = the reserve is
+ * never spent (FUN_8c1000c8 only calls FUN_8c08f460 for a positive size).
+ * A shot takes one round; an empty magazine clicks (FUN_8c0d6462 at
+ * 0x8c10f7d6) and drops the pending shot -- no automatic reload, except a
+ * size-1 weapon right after its fire clip (0x8c10f8c0).
+ * RELOAD, FUN_8c102ef8: only when the magazine differs from the reserve
+ * (or ammo is free) and is not already full; it refills to |size| (a
+ * positive size at most the reserve), sets ctx+0x130, frame ctx+0x134 = 0
+ * and the steadiness ctx+0x114 = 0.  It is asked for by the D-pad LEFT
+ * alone (virtual key 13 without 11/12, 0x8c103886), edge-triggered through
+ * ctx+0x138, and refused while reloading or with a shot pending
+ * (0x8c105952). */
+int  hero_weapon_magazine(void);
+int  hero_weapon_magazine_size(int w);          /* signed, as in the ROM */
+int  hero_weapon_reloading(void);               /* ctx+0x130 */
+/* the pad/keyboard reload key this frame (edge inside) */
+void hero_weapon_note_reload_key(int held, int shot_pending);
+/* FUN_8c102ef8; 1 = a reload started */
+int  hero_weapon_reload(void);
+/* the reload layer finished (FUN_8c10fc30 clears ctx+0x130) */
+void hero_weapon_reload_done(void);
+
 /* surface name of field off (0x04, 0x0c, 0x10, 0x18, 0x1c, 0x20, 0x24) */
 const char *hero_weapon_surface(int w, int off);
 

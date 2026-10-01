@@ -68,7 +68,10 @@ typedef struct {
      * Schusses, vgl. (533)s glow_pool. */
     float    noise_radius_dead; /* +0x24 */
     int      period_frames;     /* +0x3c */
-    int      sound;             /* +0x40 */
+    int      sound;             /* +0x40 -- (797) NOT a sound: the AMMO item id
+                                 * 0x4f..0x53 the pooled categories; FUN_8c102ef8
+                                 * and FUN_8c1000c8 count it with FUN_8c08f608 /
+                                 * spend it with FUN_8c08f460 */
 } WeaponDesc;
 
 /* (732) Die SCHWEREN Waffen: `FUN_8c102100` (der Clip-Tauscher, gerufen

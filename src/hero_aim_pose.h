@@ -47,6 +47,7 @@ void  hero_aim_pose_reset(void);
 /* ctx+0x128, a shot asked for and not yet out: pulls the gun up too */
 void  hero_aim_pose_set_pending(int pending);
 int   hero_aim_pose_enabled(void);
+int   hero_aim_pose_pending(void);           /* ctx+0x128 */
 
 /* object.c, per bone of an animated object: overrides slots 0..14 of the
  * player with the weapon layer.  q = x, y, z, w. */

@@ -26,8 +26,11 @@ static float s_aim;               /* ctx+0xfc of this frame */
 static float s_hold;              /* ctx+0x10c, seconds here */
 static float s_fire_t = -1.0f;    /* ctx+0x118 as time; < 0 = at rest */
 static int   s_pending;           /* ctx+0x128 */
+static float s_reload_f = -1.0f;  /* ctx+0x134 in 30-Hz frames; < 0 = none */
+static int   s_reload_len;        /* the RELOAD clip's frame count (anim+10) */
 
 void hero_aim_pose_set_pending(int p) { s_pending = p; }
+int  hero_aim_pose_pending(void) { return s_pending; }
 
 int hero_aim_pose_enabled(void)
 {
@@ -41,6 +44,7 @@ void hero_aim_pose_reset(void)
     s_v = s_m = s_height = s_aim = s_hold = 0.0f;
     s_fire_t = -1.0f;
     s_pending = 0;
+    s_reload_f = -1.0f;
 }
 
 /* FUN_8c0fef54 */
@@ -58,6 +62,33 @@ void hero_aim_pose_fire(void)
 {
     s_fire_t = 0.0f;
     s_hold = AIM_HOLD_S;
+}
+
+static const AoaClip *find_clip(const GameObject *obj, const char *name)
+{
+    if (!name || !obj || !obj->anim) return NULL;
+    for (int ci = 0; ci < obj->anim->clip_count; ci++)
+        if (strcasecmp(obj->anim->clips[ci].name, name) == 0) return &obj->anim->clips[ci];
+    return NULL;
+}
+
+/* (797) the reload clip of the weapon row, by name (weapon_table.c) */
+static const char *reload_clip_name(void)
+{
+    static const char *const k[] = { NULL, "GUN_RELOAD", "GUN_RELOAD", "GUN_RELOAD",
+        "MP5_RELOAD", "SPAS_RELOAD", "ML_RELOAD", NULL, NULL, NULL, "GUN_RELOAD" };
+    int w = hero_weapon_current();
+    return (w >= 0 && w < 11) ? k[w] : NULL;
+}
+
+/* FUN_8c10fc30 0x8c10fc9c..: the fade of the reload layer */
+static float reload_weight(void)
+{
+    if (s_reload_f < 0.0f || s_reload_len <= 0) return 0.0f;
+    int f = (int)s_reload_f;
+    if (f < 3) return (float)(f + 1) * 0.25f;                       /* 0x8c10fd8c */
+    if (f > s_reload_len - 7) return (float)(s_reload_len - f) * 0.14285715f;   /* 0x8c10fd90 */
+    return 1.0f;
 }
 
 int   hero_aim_pose_up(void)     { return s_v > 0.99f; }
@@ -106,16 +137,34 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
                     break;
                 }
         }
-        if (s_fire_t >= len) s_fire_t = -1.0f;
+        if (s_fire_t >= len) {
+            s_fire_t = -1.0f;
+            int sz = hero_weapon_magazine_size(hero_weapon_current());
+            if (sz == 1 || sz == -1) hero_weapon_reload();   /* 0x8c10f8c0 */
+        }
     }
+
+    /* (797) the reload layer's frame, FUN_8c100b8c: +1 a frame, done at the
+     * clip's length -- then ctx+0x130 and ctx+0x128 are cleared (0x8c110494) */
+    if (hero_weapon_reloading()) {
+        const AoaClip *rc = find_clip(hero, reload_clip_name());
+        s_reload_len = rc ? rc->frame_count : 0;
+        if (s_reload_f < 0.0f) s_reload_f = 0.0f;
+        else s_reload_f += g;
+        if (s_reload_len <= 0 || s_reload_f >= (float)s_reload_len) {
+            s_reload_f = -1.0f;
+            s_pending = 0;
+            hero_weapon_reload_done();
+        }
+    } else s_reload_f = -1.0f;
 
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_AIM_POSE_TRACE") ? 1 : 0;
     if (tr) {
         static int fr = 0;
         if ((++fr % 30) == 0)
-            fprintf(stderr, "[aimpose] aim %.2f lock %d weight %.3f (m %.2f) height %+.2f hold %.2f fire %.2f\n",
-                    aim, locked, s_v, s_m, s_height, s_hold, s_fire_t);
+            fprintf(stderr, "[aimpose] aim %.2f lock %d weight %.3f (m %.2f) height %+.2f hold %.2f fire %.2f reload %.0f/%d (%.2f) mag %d\n",
+                    aim, locked, s_v, s_m, s_height, s_hold, s_fire_t, s_reload_f, s_reload_len, reload_weight(), hero_weapon_magazine());
     }
 }
 
@@ -160,13 +209,31 @@ static int sample(const GameObject *obj, const char *name, int slot, float t, fl
     return 1;
 }
 
+static void aim_layer(const GameObject *obj, int slot,
+                      float *qx, float *qy, float *qz, float *qw);
+
 void hero_aim_pose_bone(const GameObject *obj, int slot,
                         float *qx, float *qy, float *qz, float *qw)
 {
     if (slot < 0 || slot > AIM_BONE_LAST || !hero_aim_pose_enabled()) return;
-    if (s_aim == 0.0f || s_v < AIM_MIN_WEIGHT) return;     /* ctx+0xfc, 0x8c1102b0 */
     int ps = asb_get_player_slot();
     if (ps < 0 || objman_get(objman_get_global(), ps) != obj) return;
+    aim_layer(obj, slot, qx, qy, qz, qw);
+    /* (797) the reload layer over it, 0x8c1103b2..: RELOAD at ctx+0x134 with
+     * the fade -- independent of the aim factor */
+    float rw = reload_weight();
+    float rq[4];
+    if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / 30.0f, rq)) {
+        float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+        slerp4(out, base, rq, rw > 1.0f ? 1.0f : rw);
+        *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+    }
+}
+
+static void aim_layer(const GameObject *obj, int slot,
+                      float *qx, float *qy, float *qz, float *qw)
+{
+    if (s_aim == 0.0f || s_v < AIM_MIN_WEIGHT) return;     /* ctx+0xfc, 0x8c1102b0 */
 
     float t = s_fire_t > 0.0f ? s_fire_t : 0.0f;
     float mid[4], side[4], layer[4];

@@ -107,6 +107,12 @@ typedef struct {
      * put it, whether or not there is a floor under it.  (S22_GS's eight
      * cans stand where the .ACT has no polygon at all.) */
     uint8_t awake;
+    /* (791) body+0x48 / +0x3c: the object's transform at creation --
+     * FUN_8c0a3d48 copies obj+8 into body+0x48 (0x8c0a3f8e), and API[121]
+     * (FUN_8c0a6b04) copies it back.  Kept as position + Euler here, the
+     * form this port's objects carry. */
+    float spawn_pos[3], spawn_rot[3];
+    uint8_t has_spawn;
 } SimWorld;
 
 /* API[110] -- returns a definition handle (index), or -1 when the pool

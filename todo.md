@@ -58826,3 +58826,40 @@ Gemessen, S22_GS, `HH_FIRE_TEST=1 HH_RELOAD_TEST=1470`, vorübergehend Gegenstan
 (zurückgenommen): Waffe 3 `NeuroStunner_Shot`, 4 `Mp5_Shot + Mp5_Shot_Mec`, 5 `ShotGunShot` +
 `fire frame 20: ShotgunReload gain 0.50`, 6 `MissileLauncherFire`, 10 `GunSilenced_Shot`, 1
 `Phat4_Shot` — alle mit gültiger Quelle. Regression 11/12/27/47 unverändert.
+
+## (804) Die Aufladung des NeuroStunners: halten lädt, loslassen schießt
+
+Offen aus (803). Der Heldentick 0x8c105c78..0x8c10610e (Rohdisassemblat), nur Waffe 3, Zähler
+`ctx+0x120` in 30-Hz-Bildern; alle Bildgrenzen als trunc(0,5 + n·G):
+
+```
+Zähler < 30:
+    Feuertaste (virtuelle Taste 2) gehalten:
+        ctx+0x128 = 0                      ; 0x8c105f80: Drücken während des Ladens schießt NICHT
+        Zähler == 0: FUN_8c0d5204(ctx+0x3c4, cache[2], 1, …)  NeuroStunner_Charge, 1,0
+        Zähler += 1
+        WP_NeuroCharge_01..03 (Satz 3 +0x1c/+0x20/+0x24) auf 255·Zähler/30
+    losgelassen (0x8c1060c0): FUN_8c0d4b9c(ctx+0x3c4), Zähler 0, Lichter aus — kein Schuss
+Zähler >= 30:
+    gehalten wird die Ladung nur, solange 0x8c23ecb0 > 0,1 (Zielabzug), (ctx+0x188 == 0 oder
+    ctx+0x194 == 24), ctx+0x130 == 0 und ctx+0xfc > 0,6 — sonst Entladen wie oben (0x8c105d22)
+    Zähler == 30: NeuroStunner_ChargeEnd (2/2, 0,3) auf dem Rundlaufemitter
+    Zähler == 36: NeuroStunner_Charged_Loop (2/3, 0,3) auf ctx+0x3c4
+    30..36: Zähler += 1
+    FUN_8c08d910(pad, 2) == 0 (Taste los): ctx+0x128 = 1, Zähler 0   -> der Schuss
+```
+
+`ctx+0x3c4` legt `FUN_8c112378` wie die vier Rundlaufemitter an (Held, 3000..10000); der Schuss
+(`FUN_8c1000c8` 0x8c1009c2) hält ihn an.
+
+**Gebaut** (`hero_weapon.c`): `hero_weapon_note_fire_held()`, `hero_weapon_charge_tick()`,
+`hero_weapon_charge_stop()`; der Schuss hält die Ladeschleife an. Anschlüsse (WIP):
+`game_main.c` meldet den Haltezustand der Feuertaste, `player_fire.c` ersetzt bei Waffe 3 den
+Tastendruck durch das Loslassen nach voller Ladung (Zielbedingung: `hero_run_factor() > 0,6`).
+Sonde `HH_CHARGE_TEST=<n>` (n Bilder halten, 15 los). Nicht portiert: die Deckkraft der
+Ladelichter (der Port schaltet binär), die Bedingung `ctx+0x188`/`ctx+0x194`.
+
+Gemessen, S22_GS, Waffe 3, vorübergehend Gegenstand 0x5b vor dem Auffüllen (zurückgenommen):
+`HH_CHARGE_TEST=45` → Charge, ChargeEnd, Charged_Loop, `released -> shot`, `NeuroStunner_Shot`,
+`shot at enemy 3`, Selbstnachladen (Größe 1), nächster Zyklus; `HH_CHARGE_TEST=20` (unter 30
+Bildern) → nur Charge, nie ein Schuss. Regression 11/12/27/47 unverändert.

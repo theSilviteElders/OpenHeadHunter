@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 
 #define HW_WEAPONS   11
 #define HW_FIELDS    7
@@ -88,6 +89,9 @@ int hero_weapon_select_item(int id)
 }
 
 static int  s_mag[HW_WEAPONS];
+static float s_charge = 0.0f;       /* (804) ctx+0x120, 30-Hz frames */
+static int   s_charge_snd = -1;     /* the emitter ctx+0x3c4 */
+static int   s_fire_held;
 static int  s_mag_init;
 static int  s_reloading;          /* ctx+0x130 */
 static int  s_reload_armed = 1;   /* ctx+0x138 */
@@ -243,6 +247,10 @@ void hero_weapon_shot(void)
     int w = hero_weapon_current();
     if (w == 0 || (w >= 7 && w <= 9)) return;
     s_flame = s_flame_len = 2.0f;                       /* 0x8c10089a */
+    if (w == 3 && s_charge_snd >= 0) {                  /* 0x8c1009c2: FUN_8c0d4b9c(ctx+0x3c4) */
+        pos_audio_emitter_stop(s_charge_snd);
+        s_charge_snd = -1;
+    }
     mag_init();
     if (s_mag[w] > 0) s_mag[w]--;                       /* 0x8c1006de */
     int size = hero_weapon_magazine_size(w);
@@ -271,6 +279,78 @@ int hero_weapon_shot_sound(const float pos[3])
     if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d\n", w, k[w],
                          w == 4 ? " + Mp5_Shot_Mec" : "", h);
     return h;
+}
+
+/* (804) the NeuroStunner's charge -- see hero_weapon.h */
+
+void hero_weapon_note_fire_held(int held)
+{
+    static int mode = -1; static float t = 0.0f;
+    if (mode < 0) { const char *e = getenv("HH_CHARGE_TEST"); mode = e ? atoi(e) : 0; }
+    if (mode > 0) {                         /* hold for `mode` frames, release 15 */
+        t += 1.0f;
+        held = fmodf(t, (float)(mode + 15) * 2.0f) < (float)mode * 2.0f;   /* calls at 60 Hz */
+    }
+    s_fire_held = held;
+}
+
+static int s_lights;
+static void charge_lights(GameObject *hero, int on)
+{
+    if (s_lights == on) return;
+    s_lights = on;
+    hero_weapon_show_field(hero, 3, 0x1c, on);
+    hero_weapon_show_field(hero, 3, 0x20, on);
+    hero_weapon_show_field(hero, 3, 0x24, on);
+}
+
+void hero_weapon_charge_stop(GameObject *hero)
+{
+    if (s_charge_snd >= 0) pos_audio_emitter_stop(s_charge_snd);   /* FUN_8c0d4b9c(ctx+0x3c4) */
+    s_charge_snd = -1;
+    if (hero) charge_lights(hero, 0);
+    s_charge = 0.0f;
+}
+
+int hero_weapon_charge_tick(GameObject *hero, int aim_ok, float g)
+{
+    if (hero_weapon_current() != 3) { if (s_charge > 0.0f || s_lights) hero_weapon_charge_stop(hero); return 0; }
+    if (!hero) return 0;
+    const float *p = hero->pos;
+    float before = s_charge;
+    if (s_charge < 30.0f) {                                         /* 0x8c105ca4 */
+        if (!s_fire_held) { hero_weapon_charge_stop(hero); return 0; }   /* 0x8c1060c0 */
+        if (s_charge == 0.0f) {                                     /* 0x8c105f8e */
+            if (s_charge_snd >= 0) pos_audio_emitter_stop(s_charge_snd);
+            s_charge_snd = pos_audio_emitter_start("Weapons\\NeuroStunner_Charge", p[0], p[1], p[2],
+                                                   3000.0f, 10000.0f, 1.0f, 0, 1);
+            if (trace()) fprintf(stderr, "[weapon] charge: NeuroStunner_Charge -> source %d\n", s_charge_snd);
+        }
+        s_charge += g;
+        if (s_charge > 30.0f) s_charge = 30.0f;
+        charge_lights(hero, 1);                 /* 255 * charge / 30 -- binary in the port */
+        return 0;
+    }
+    /* charged: kept while aiming (0x8c105cac..0x8c105cec) */
+    if (!aim_ok || s_reloading) { hero_weapon_charge_stop(hero); return 0; }   /* 0x8c105d22 */
+    if (before <= 30.0f) {
+        int h = pos_audio_emitter_start("Weapons\\NeuroStunner_ChargeEnd", p[0], p[1], p[2],
+                                        3000.0f, 10000.0f, 0.3f, 0, 1);
+        if (trace()) fprintf(stderr, "[weapon] charge: full, NeuroStunner_ChargeEnd -> source %d\n", h);
+    }
+    if (before < 36.0f && before + g >= 36.0f) {                    /* 0x8c105e6a */
+        if (s_charge_snd >= 0) pos_audio_emitter_stop(s_charge_snd);
+        s_charge_snd = pos_audio_emitter_start("Weapons\\NeuroStunner_Charged_Loop", p[0], p[1], p[2],
+                                               3000.0f, 10000.0f, 0.3f, 1, 1);
+        if (trace()) fprintf(stderr, "[weapon] charge: NeuroStunner_Charged_Loop -> source %d\n", s_charge_snd);
+    }
+    if (s_charge <= 36.0f) s_charge += g;
+    if (!s_fire_held) {                                             /* 0x8c105f1c: key 2 let go */
+        s_charge = 0.0f;                                            /* the lights stay until the shot */
+        if (trace()) fprintf(stderr, "[weapon] charge: released -> shot\n");
+        return 1;                                                   /* ctx+0x128 = 1 */
+    }
+    return 0;
 }
 
 void hero_weapon_tick(GameObject *hero, float g)

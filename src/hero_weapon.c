@@ -357,6 +357,31 @@ void hero_weapon_tick(GameObject *hero, float g)
 {
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
+    /* (805) FUN_8c1022c8's head, every frame (0x8c1022ce..0x8c10238e):
+     *   Jack (ctx+0x28 == 0) holding item 3, the upgraded BlackGuardian:
+     *     FUN_8c08f460(2, -1) drops the plain one, and weapon 1 becomes
+     *     FUN_8c08feb4(3) -- the upgrade replaces the pistol;
+     *   weapons 7/8/9 (the thrown/placed ones) whose item (clip row +0x18 =
+     *     0x8c152140 + w*0x1c) has run out fall back: Jack to item 2 if held,
+     *     else 3; Angela to 12.  While items are left FUN_8c1020b4(ctx, w)
+     *     re-marks the same weapon every frame (a no-op re-equip, skipped).
+     * Not under HH_WEAPON (a test override stays). */
+    if (!getenv("HH_WEAPON")) {
+        int angela = asb_get_active_character();
+        int w0 = hero_weapon_current();
+        if (!angela && inventory_count(3) > 0) {
+            if (inventory_count(2) > 0) {
+                inventory_remove(2, -1);
+                if (trace()) fprintf(stderr, "[weapon] upgrade held: item 2 dropped\n");
+            }
+            if (w0 == 1) hero_weapon_select_item(3);
+        }
+        if (w0 >= 7 && w0 <= 9 && inventory_count(k_item[w0]) <= 0) {
+            if (!angela) hero_weapon_select_item(inventory_count(2) > 0 ? 2 : 3);
+            else         hero_weapon_select_item(12);
+            if (trace()) fprintf(stderr, "[weapon] weapon %d used up -> %d\n", w0, hero_weapon_current());
+        }
+    }
     int w = hero_weapon_current();
     if (s_equip) {                                      /* FUN_8c1022c8 */
         s_equip = 0;

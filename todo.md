@@ -58863,3 +58863,29 @@ Gemessen, S22_GS, Waffe 3, vorübergehend Gegenstand 0x5b vor dem Auffüllen (zu
 `HH_CHARGE_TEST=45` → Charge, ChargeEnd, Charged_Loop, `released -> shot`, `NeuroStunner_Shot`,
 `shot at enemy 3`, Selbstnachladen (Größe 1), nächster Zyklus; `HH_CHARGE_TEST=20` (unter 30
 Bildern) → nur Charge, nie ein Schuss. Regression 11/12/27/47 unverändert.
+
+## (805) Die Waffenregeln im Kopf von FUN_8c1022c8: Upgrade ersetzt die Pistole, verbrauchte Wurfwaffen fallen zurück
+
+Die Frage „wie wechselt die Waffe im Spiel?“ über die Aufrufer von `FUN_8c08feb4` (19 Stellen im
+Rohdisassemblat). Darunter der Waffentick selbst, `FUN_8c1022c8` 0x8c1022ce..0x8c10238e, jedes Bild:
+
+```
+if ctx+0x28 == 0 (Jack) und FUN_8c08f608(3) (die verbesserte BlackGuardian gehalten):
+    FUN_8c08f460(2, -1)                     ; die normale Pistole fliegt aus dem Inventar
+    if ctx+0x1ac == 1: FUN_8c08feb4(3)      ; und Waffe 1 wird Waffe 2
+if ctx+0x1ac in {7, 9, 8}:
+    if FUN_8c08f608([0x8c152128 + w*0x1c + 0x18]) == 0:   ; Gegenstand der Waffe aufgebraucht
+        Jack:   FUN_8c08feb4(FUN_8c08f608(2) ? 2 : 3)
+        Angela: FUN_8c08feb4(12)
+    else: FUN_8c1020b4(ctx, w)              ; dieselbe Waffe neu markieren (Neuausrüsten)
+```
+
+Gebaut in `hero_weapon_tick()` (vor dem Ausrüsten), unter `HH_WEAPON` übersprungen; das
+Neumarkieren ohne Wechsel ist ein reines Neuausrüsten und ausgelassen.
+
+Gemessen, S22_GS mit vorübergehenden Teständerungen (zurückgenommen): Waffe 1 + Gegenstände 2/3 →
+`upgrade held: item 2 dropped`, `equip 2: Wp_BlackGuardian + Wp_BlackGuardian_Upgrade`; Waffe 7 ohne
+Gegenstand 7, mit 2 → `weapon 7 used up -> 1`; Waffe 7 mit Gegenstand 7 → bleibt `Wp_Grenade`.
+LICENCE_A02 (Waffe 8 über Gegenstand 1) unverändert. Regression 11/12/27/47 unverändert.
+Die übrigen Aufrufer von `FUN_8c08feb4` (0x8c072f96, 0x8c089b9c, 0x8c0ae260, 0x8c1082ce..,
+0x8c119020) sind noch nicht gelesen — darunter vermutlich die Waffenwahl durch den Spieler.

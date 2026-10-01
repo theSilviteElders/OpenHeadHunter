@@ -49,6 +49,8 @@ void hero_weapon_tick(struct GameObject *hero, float g);
 /* FUN_8c101f9c on a model, and mark the hero for re-equipping. */
 void hero_weapon_hide_all(struct GameObject *hero);
 void hero_weapon_reset(void);
+/* 0x8c152140 + w*0x1c: the inventory item behind weapon row w (-1 for 0) */
+int  hero_weapon_item(int w);
 /* surface name of field off (0x04, 0x0c, 0x10, 0x18, 0x1c, 0x20, 0x24) */
 const char *hero_weapon_surface(int w, int off);
 

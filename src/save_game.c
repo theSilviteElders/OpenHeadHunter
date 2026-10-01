@@ -4,10 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdint.h>
 #include <sys/stat.h>
 #include "save_game.h"
 #include "asb_level.h"
 #include "inventory.h"
+#include "hero_weapon.h"
 #include "ui_text.h"
 #include "ahf_manager.h"
 #include "locale.h"
@@ -16,11 +18,18 @@
 
 #define SAVE_MAGIC   "HHSV"
 #define SAVE_VERSION 1
-#define SAVE_DIR     "saves"
+/* (796) HH_SAVE_DIR redirects the directory, so a headless test never
+ * touches the player's own saves/ */
+static const char *save_dir(void)
+{
+    const char *e = getenv("HH_SAVE_DIR");
+    return (e && *e) ? e : "saves";
+}
+#define SAVE_DIR save_dir()
 
 static void slot_path(int slot, char *out, size_t cap)
 {
-    snprintf(out, cap, SAVE_DIR "/H_HUNTER_%03d.sav", slot + 1);     /* s_H_HUNTER_001 */
+    snprintf(out, cap, "%s/H_HUNTER_%03d.sav", SAVE_DIR, slot + 1);     /* s_H_HUNTER_001 */
 }
 
 /* the archive's base name: "AHFDATA_S22_GS.AHF" -> "S22_GS" */
@@ -106,6 +115,9 @@ int save_game_write(int slot)
              fwrite(h.scene, 1, sizeof(h.scene), f) == sizeof(h.scene) &&
              fwrite(&h.ngplus, 4, 1, f) == 1 &&
              asb_state_serialize(f) && inventory_serialize(f);
+    /* (796) FUN_8c0dc9a8: _DAT_8c2d0390 = ctx+0x1ac, the weapon carried.
+     * Appended after the inventory so a file without it still loads. */
+    if (ok) { int32_t w = hero_weapon_current(); ok = fwrite(&w, 4, 1, f) == 1; }
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
     fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s\n", slot + 1, h.scene, h.caption, h.stamp, path);
@@ -132,6 +144,12 @@ int save_game_load(int slot)
     SaveHeader h;
     float pos[3] = { 0, 0, 0 }, yaw = 0.0f;
     int ok = read_header(f, &h) && asb_state_deserialize(f, pos, &yaw) && inventory_deserialize(f);
+    /* (796) FUN_8c0dcb04: the inventory first, then FUN_8c08feb4 with the
+     * saved weapon row's item id -- the pick goes through the bank like a
+     * script's API[319].  Older files end before it: weapon unchanged. */
+    int32_t w = -1;
+    if (ok && fread(&w, 4, 1, f) == 1 && w >= 0)
+        hero_weapon_select_item(hero_weapon_item(w));
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;
@@ -144,7 +162,13 @@ int save_game_load(int slot)
 
 /* ---- H_HUNTER_SYS (683) ---- */
 #define SYS_MAGIC "HHSY"
-#define SYS_PATH  SAVE_DIR "/H_HUNTER_SYS.sav"
+static const char *sys_path(void)
+{
+    static char p[300];
+    snprintf(p, sizeof(p), "%s/H_HUNTER_SYS.sav", SAVE_DIR);
+    return p;
+}
+#define SYS_PATH sys_path()
 
 int save_game_sys_read(unsigned char rec[16])
 {

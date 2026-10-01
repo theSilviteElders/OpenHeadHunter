@@ -6,6 +6,7 @@
 #include "weapon_table.h"
 #include "asb_level.h"
 #include "positional_audio.h"
+#include "quick_select.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,6 +93,7 @@ static int  s_mag[HW_WEAPONS];
 static float s_charge = 0.0f;       /* (804) ctx+0x120, 30-Hz frames */
 static int   s_charge_snd = -1;     /* the emitter ctx+0x3c4 */
 static int   s_fire_held;
+static int   s_lights;
 static int  s_mag_init;
 static int  s_reloading;          /* ctx+0x130 */
 static int  s_reload_armed = 1;   /* ctx+0x138 */
@@ -193,6 +195,7 @@ void hero_weapon_note_reload_key(int held, int shot_pending)
 
 void hero_weapon_reset(void)
 {
+    quick_select_install();                             /* (806) the D-pad wheel */
     s_equip = 1;
     s_reloading = 0;
     s_reload_armed = 1;
@@ -294,7 +297,6 @@ void hero_weapon_note_fire_held(int held)
     s_fire_held = held;
 }
 
-static int s_lights;
 static void charge_lights(GameObject *hero, int on)
 {
     if (s_lights == on) return;
@@ -387,6 +389,8 @@ void hero_weapon_tick(GameObject *hero, float g)
         s_equip = 0;
         hide_all(m);
         if ((w >= 1 && w <= 5) || w == 10) { set_surf(m, w, 0, 1); set_surf(m, w, 4, 1); }
+        if (w == 3) s_lights = 1;   /* (806) +0x1c = WP_NeuroCharge_01 is on: the charge's
+                                     * idle branch (0x8c1060c0) puts it out next frame */
         else if (w >= 6 && w <= 9)           set_surf(m, w, 0, 1);
         if (trace()) fprintf(stderr, "[weapon] equip %d: %s%s%s\n", w,
                              k_surf[w][0][0] ? k_surf[w][0] : "(nothing)",

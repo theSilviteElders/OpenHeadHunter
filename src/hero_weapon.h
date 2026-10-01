@@ -84,6 +84,9 @@ int  hero_weapon_reload(void);
 /* the reload layer finished (FUN_8c10fc30 clears ctx+0x130) */
 void hero_weapon_reload_done(void);
 
+/* FUN_8c0ffe74 on one field of weapon w's record (0xff = on, 0 = off) */
+void hero_weapon_show_field(struct GameObject *hero, int w, int off, int on);
+
 /* surface name of field off (0x04, 0x0c, 0x10, 0x18, 0x1c, 0x20, 0x24) */
 const char *hero_weapon_surface(int w, int off);
 

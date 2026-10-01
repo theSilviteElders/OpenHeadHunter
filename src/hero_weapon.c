@@ -224,6 +224,13 @@ static void hide_all(AOBModel *m)
         for (int f = 0; f < HW_FIELDS; f++) set_surf(m, w, f, 0);
 }
 
+void hero_weapon_show_field(GameObject *hero, int w, int off, int on)
+{
+    if (!hero || !hero->aob_model || w < 0 || w >= HW_WEAPONS) return;
+    for (int f = 0; f < HW_FIELDS; f++)
+        if (k_off[f] == off) set_surf(hero->aob_model, w, f, on);
+}
+
 void hero_weapon_hide_all(GameObject *hero)
 {
     if (hero && hero->aob_model) hide_all(hero->aob_model);

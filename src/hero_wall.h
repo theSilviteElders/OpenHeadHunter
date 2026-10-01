@@ -81,6 +81,12 @@ float hero_wall_weight(void);
 /* Die zuletzt getroffene Wandnormale (ctx+0x32c), waagerecht normiert. */
 const float *hero_wall_normal(void);
 
+/* (786) ctx+0x328: Wandkontakt, +0,3 je Bild an der Wand bis 1, -0,3
+ * ohne (FUN_8c111862, 0x8c111b10).  Liest der Kamerazustand FUN_8c036950. */
+float hero_wall_contact(void);
+/* (786) ctx+0x34c: 1 an der Wand, 0 erst wenn ctx+0x328 unter 0 faellt. */
+int   hero_wall_end(void);
+
 void  hero_wall_reset(void);
 
 #endif

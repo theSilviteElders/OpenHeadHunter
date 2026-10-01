@@ -58292,3 +58292,62 @@ Held bei (25148, 527, 13316): Auge = Held + (−500, 80 + 680, 0), genau. Bild:
 Regression 11/12/27/47 sauber. Balken 3: 412 → **413/619 (66,7 %)**.
 
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+## (786) Die Wandkamera: Slot 6 schaltet ein, wenn Jack an einem Wandende steht
+
+Nachgang zu (785): `FUN_8c036950`, der Zustandsautomat der Spielerkamera (jedes Bild aus
+`FUN_8c04dc12`), wählt über das Zustandswort `0x8c2051cc` zwischen der angeforderten Kamera
+(0), **Slot 6** (1) und Slot 4 (2). Zustand 1 entscheidet sich an Heldenfeldern:
+
+- `ctx+0x328` — gefunden in `FUN_8c111862` (0x8c111b10..0x8c111bc2): an der Wand (`ctx+0x324`)
+  **+0,3 je Bild bis 1**, sonst −0,3 (−0,1 bei `ctx+0x158 == 1`), unter 0 → 0 und `ctx+0x34c = 0`.
+  Ein Wandkontakt-Gewicht.
+- Zustand 1 ⇔ (`ctx+0x328 == 1` **und** `ctx+0x338 != 0`) oder (`ctx+0x328 != 0` und
+  `ctx+0x34c` und angeforderter Slot ≠ 8). `ctx+0x338` ist die Seite, zu der die Wand endet (730).
+- 0→1: `FUN_8c032cbc(6, 0,5 / 0,3 / 0,5 / 0,3)` — gleiten; 1→0: zurück zum angeforderten Slot mit
+  1,0 / 0,6 / 1,0 / 0,6. Das Anforderungsregister `0x8c2055d0` bleibt unberührt.
+
+**Slot 6 = Modus 11, `FUN_8c035568`** (Disassembly): seitlich L = +100 bei Seite −1, −100 bei +1;
+Glättung jedes Bild 25 / 0,2 / 0,2 / 0,15; Gier = `look_at(ctx+0x32c, Ursprung)` = **in die Wand**;
+M = diese Gier an den Füßen (`FUN_8c09acc8` + `FUN_8c011130`, Zeilenvektor); Auge = (L, 80, −250)·M,
+Blickpunkt = (L, 60, −30)·M — also 250 vor der Wand, neben Jack, auf ihn und das Wandende gerichtet.
+_cam (Modus 1): Füße → Füße + 100·n, Treffer verlegt den Start auf Trefferpunkt + Normale; Start →
+Auge, Treffer setzt das Auge dorthin.
+
+### Gebaut und gemessen
+
+- `hero_wall.c`: `hero_wall_contact()` (ctx+0x328) und `hero_wall_end()` (ctx+0x34c). Dazu tastet
+  die Sonde jetzt **wie der DC zuerst entgegen der gemerkten Normalen** und erst dann vorwärts —
+  vorher verlor der Port die Wand, sobald die Gierführung Jack an ihr entlang gedreht hatte, und
+  das Gewicht hätte die 1 nie erreicht. Sonde `HH_WALLEND_FIND=<radius>` sucht Wandenden.
+- `camera_script.c`: Engine-Satz für Slot 6 (Typ 11, Flagge 0x100), `mode11_step()`,
+  `effective_slot()` = der Automat. `HH_WALLCAM=0` schaltet ab.
+- Nicht gebaut, benannt: `ctx+0x158` (−1 erzwingt 1, +1 wählt 1/2), Zustand 2 (Slot 4,
+  Modus 10, `FUN_8c035c08` — rennt der Held bei einer anderen als der Slot-8-Kamera),
+  `FUN_8c033d10` auf dem Rückweg zu Slot 8. Brennweite: der Handler setzt keine, 80° wie Slot 8.
+
+S22_GS, Jack per `HH_HERO_GOTO="300:23872:527:13666:-1.5708"` an ein Wandende gestellt:
+
+```
+[camscript] wall camera ON -> slot 6 (contact 1.00, side -1)
+[camscript] slot 6 eye (23595, 607, 13629) rot (0.09, 1.80) ... hero (23861, 527, 13669)
+```
+
+Nachgerechnet mit n = (−0,97, 0, 0,23): Auge − Held = (−266, 80, −40), erwartet (−243−23, 80,
+58−97) — stimmt. Bild: `docs/gs_wallcam_786.png`. In 11/27/47 schaltet sie in 25 s nie ein.
+
+## (787) S22_GS flimmerte: Cutscene- und Spielkamera wechselten sich Bild für Bild ab
+
+Gemeldet vom Nutzer („als wären mehrere Kamera-Layer übereinander, eine Cutscene und der
+normale View"). Gemessen mit der neuen Sonde `HH_SHOT_COUNT=<n>` (n Bilder hintereinander):
+PSNR Bild 0↔1 **16,7 dB**, 0↔2 **48–70 dB** — zwei Ansichten im Wechsel, bei 60 fps und
+unbegrenzt gleich, nur in S22_GS. Ein Watchpoint auf `g_cam.yaw` fand die beiden Schreiber:
+`level_scene_update` (Verfolger/Skriptkamera) jedes Bild und `acm_play_tick` →
+`cani_apply_to_camera` — die Startszene `gas_cut03` (23 s) läuft mit 30 Hz und setzte ihre
+Kamera nur in Bildern mit Spurschritt, also in jedem zweiten.
+
+Fix (`acm_play.c`): die Fahrt wird nach der Schrittschleife **jedes Bild** gestellt, mit dem
+Bruchteil des 30-Hz-Takts als Zwischenzeit. Danach: Bild 0↔1↔2↔3 identisch (PSNR ∞), die
+Cutscene-Einstellung steht ruhig. Bestand schon vor (786); die Wandkamera war nicht beteiligt.
+
+Regression 11/12/27/47 sauber.

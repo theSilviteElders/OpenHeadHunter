@@ -2,6 +2,7 @@
 #include "hero_aim_pose.h"
 #include "hero_target.h"
 #include "weapon_table.h"
+#include "hero_weapon.h"
 #include "object.h"
 #include "aoa_loader.h"
 #include "asb_vm.h"
@@ -15,8 +16,8 @@
 #define AIM_MIN_WEIGHT  0.01f     /* 0x8c1102b0 */
 #define AIM_HOLD_S      1.0f      /* ctx+0x10c = fps frames */
 #define AIM_PITCH_DECAY 0.7f      /* 0x8c10f740 */
-/* the port has no weapon selection yet: the pistol row, like player_fire.c */
-#define AIM_WEAPON      1
+/* (795) the weapon Jack carries, ctx+0x1ac */
+#define AIM_WEAPON      hero_weapon_current()
 #define AIM_EYE_Y       80.0f     /* hero_target.c's E: ctx+0x50 + (0, 80, 0) */
 
 static float s_v, s_m;            /* ctx+0x104, ctx+0x108 */
@@ -70,7 +71,11 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && locked >= 0 && locked < mgr->count) ? mgr->slots[locked] : NULL;
 
-    if (t) {
+    int w = hero_weapon_current();
+    int blocked = (w == 7 || w == 8 || w == 9);          /* 0x8c10f4cc: no layer for these */
+    if (blocked) {
+        spring(0.0f, 0.2f, 0.2f, g);
+    } else if (t) {
         spring(1.0f, 0.4f, 0.6f, g);
         /* ctx+0x23c: the pitch from the eye to the lock, up positive */
         float E[3] = { hero->pos[0], hero->pos[1] + AIM_EYE_Y, hero->pos[2] };

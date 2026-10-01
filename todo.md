@@ -58599,3 +58599,23 @@ in beiden Händen aufs Ziel; LEILA_OFFICE (Katalog 32) `API[319] select weapon b
 `equip 0: (nothing)`. Regression 11/12/27/47 unverändert (12: band 8/9/10 = Rauschen).
 Offen: Flammendeckkraft (der Port kennt nur sichtbar/unsichtbar), Waffe im Spielstand,
 `DAT_8c150df8` (Zeilenauswahl des Rads), Rückgabe nach `API[357]`.
+
+## (796) Die getragene Waffe überlebt Spielstand und Levelwechsel
+
+Ground truth: Die Heldeninitialisierung (`FUN_8c100c7e`, 0x8c100ffa) setzt `ctx+0x1ac` aus
+`DAT_8c1523c4` — der levelübergreifenden Kopie, die `FUN_8c1020b4` bei jeder Wahl mitschreibt —
+und `ctx+0x1b0 = 1` (neu ausrüsten). Im Port ist `hero_weapon.c`s Zustand ohnehin global, also
+levelübergreifend. Der VMU-Spielstand trägt sie ebenfalls: `FUN_8c0dc9a8` schreibt
+`_DAT_8c2d0390 = ctx+0x1ac`, beide Wiederhersteller (`FUN_8c0dcb04`, `FUN_8c0dcc50`) kopieren erst
+das Inventar zurück und rufen dann `FUN_8c08feb4(Gegenstandsnummer der Zeile)` — die Wahl geht
+also durch die Inventarprüfung wie ein `API[319]`.
+
+**Gebaut** (`save_game.c`, `hero_weapon.c`): das Feld als 4 Byte **hinter** dem Inventar;
+ältere Dateien enden davor und laden unverändert (Waffe bleibt bei der Vorgabe).
+`hero_weapon_item(w)` = Gegenstandsnummer einer Zeile. Neu: `HH_SAVE_DIR=<dir>` lenkt
+Spielstände und `H_HUNTER_SYS` um, damit kopflose Tests `saves/` nie anfassen.
+
+Gemessen (`HH_SAVE_DIR` im Scratchpad): S22_GS mit `HH_WEAPON=0` gespeichert (12 597 Byte),
+über den Titel geladen (`HH_TITLE_TEST="360:s,440:d,500:a,620:a"`, Katalog 1) →
+`select 0`, `equip 0: (nothing)`. Eine Kopie des alten Spielstands (12 593 Byte) lädt weiter,
+Waffe 1. `saves/` unverändert. Regression 11/12/27/47 unverändert (12: band = Rauschen).

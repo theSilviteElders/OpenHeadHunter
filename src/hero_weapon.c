@@ -33,6 +33,11 @@ static const char *const k_surf[HW_WEAPONS][HW_FIELDS] = {
 /* 0x8c152140 + w*0x1c: the inventory item behind each weapon row */
 static const int k_item[HW_WEAPONS] = { -1, 2, 3, 4, 9, 8, 5, 7, 1, 6, 12 };
 
+int hero_weapon_item(int w)
+{
+    return (w >= 0 && w < HW_WEAPONS) ? k_item[w] : -1;
+}
+
 static int   s_weapon = -1;      /* ctx+0x1ac; -1 = not decided yet */
 static int   s_equip  = 1;       /* ctx+0x1b0 */
 static float s_flame, s_flame_len;   /* ctx+0x140 / ctx+0x144, frames */

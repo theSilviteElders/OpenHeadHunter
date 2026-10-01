@@ -30,6 +30,18 @@ static int   g_pos_set, g_cams, g_sound_skipped, g_fx_skipped;
 static int   g_cue_playing;
 static int   g_poses_started;
 
+/* (793) Was die Szene an Figurenposen ueberschrieben hat, zum Zurueckgeben.
+ * Auf der DC setzt nach dem Verlassen (`FUN_8c04ad62(.., 0)`) kein Schritt
+ * die Pose zurueck -- das braucht es dort nicht, weil der Heldenregler
+ * (`FUN_8c10c266`) und die Gegner-KI JEDES Bild ihre Pose selbst mischen.
+ * Der Port waehlt Jacks Clip nur bei einem Wechsel stehen<->gehen; ohne
+ * Rueckgabe lief nach `gas_cut01` (S22_GS) der Szenenclip 125 weiter, und
+ * dessen Wurzel steht um ~180 Grad anders als STAND: Jack sah die Zielkamera
+ * an. Modelle (3) und Weltobjekte (4) haben auch auf der DC keinen Regler
+ * und behalten ihre Endpose. */
+static int   g_prev_clip[ACM_MAX_TRACKS];   /* -1 = Szene hat hier keine Pose gestartet */
+static int   g_prev_playing[ACM_MAX_TRACKS];
+
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
  * `cani_play_start()`s eigenem Zeitgeber. Begruendung in cani_loader.h. */
 static const CaniPath *g_cam_path;
@@ -100,6 +112,7 @@ int acm_play_start(int handle)
      * (`FUN_8c02e43c(3, 0)`) -- hier faellt beides zusammen. */
     g_cue_playing = 0;
     g_poses_started = 0;
+    for (int t = 0; t < ACM_MAX_TRACKS; t++) g_prev_clip[t] = -1;
     for (int t = 0; t < sc->tracks_open; t++) {
         if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
         char path[640];
@@ -127,6 +140,18 @@ void acm_play_stop(void)
             g_frame, g_frame / ACM_PLAY_FPS, g_pos_set, g_poses_started, g_cams,
             g_cue_playing ? "laeuft" : "keiner", g_fx_skipped);
     if (g_cue_playing) { pos_audio_stop_2d(0); g_cue_playing = 0; }  /* FUN_8c02e400(3) */
+    {
+        ObjectManager *mgr = objman_get_global();
+        for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {
+            const AcmTrack *t = &g_scene->tracks[ti];
+            if (g_prev_clip[ti] < 0 || t->kind != ACM_CTCH) continue;
+            if (t->f[0] != ACM_ACTOR_PLAYER && t->f[0] != ACM_ACTOR_ENEMY) continue;
+            GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
+            if (!o || !o->anim || g_prev_clip[ti] >= o->anim->clip_count) continue;
+            obj_blend_to_clip(o, g_prev_clip[ti]);
+            o->anim_playing = g_prev_playing[ti];
+        }
+    }
     g_scene = NULL;
     g_handle = -1;
     g_cam_path = NULL;
@@ -213,6 +238,10 @@ static void acm_play_step(void)
                  * schluessel[0x40])`, wobei `[0x40]` der beim Vorladen
                  * gemerkte Clipplatz ist. */
                 if (k->port_clip >= 0 && o->anim && k->port_clip < o->anim->clip_count) {
+                    if (ti < ACM_MAX_TRACKS && g_prev_clip[ti] < 0) {   /* (793) */
+                        g_prev_clip[ti]    = o->anim_clip;
+                        g_prev_playing[ti] = o->anim_playing;
+                    }
                     o->anim_clip    = k->port_clip;
                     o->anim_time    = 0.0f;
                     o->anim_playing = 1;

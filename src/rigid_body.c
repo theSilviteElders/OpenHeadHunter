@@ -3,6 +3,7 @@
  * the line between what is transcribed and what is this port's own. */
 
 #include "rigid_body.h"
+#include "asw_loader.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -23,9 +24,41 @@
  * ledge that only `_dec` carries, and fell into the void from `_col`. */
 extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
                                         unsigned query_mask, ActHit *out);
+/* (789) ...and, when the .ACT has nothing, the room geometry's ground --
+ * the same second tier FUN_8c046e96 has (695), and the one the port's
+ * character probe already uses.  Measured in S22_GS: under the eight cans
+ * of the opening there is no polygon in _dec NOR in _col (tools/
+ * act_probe.py, 0 over that XZ; the ground at the hero's start is missing
+ * from both layers too) -- the ground is BSPG only.  Without this tier a
+ * kicked can fell for ever (y -400000 by the time the hero arrived).  The
+ * segment counts as hitting the ground when its start is above and its
+ * end below the ground found under its end point. */
+/* The body is placed `surface offset + radius` above a contact; the ground
+ * tier tests against that raised plane, or a resting can sinks back to the
+ * plane every step, falls the whole lift and never slows below the rest
+ * threshold (measured: 12..15 units of endless bounce on S22_GS's ground). */
+static float s_query_lift = 0.0f;
 static int rb_world_query(const float a[3], const float b[3], ActHit *out)
 {
-    return asb_dec_query_segment_masked(a, b, 0x3000u, out);
+    if (asb_dec_query_segment_masked(a, b, 0x3000u, out)) return 1;
+    float gy; int surf = 0;
+    if (!asw_ground_probe(b[0], a[1], b[2], &gy, &surf)) return 0;
+    float plane = gy + s_query_lift;
+    if (!(a[1] >= plane - 0.01f && b[1] < plane)) return 0;
+    float dy = b[1] - a[1];
+    float t = (dy != 0.0f) ? (plane - a[1]) / dy : 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (out) {
+        memset(out, 0, sizeof *out);
+        for (int k = 0; k < 3; k++) out->point[k] = a[k] + (b[k] - a[k]) * t;
+        out->point[1] = gy;
+        out->normal[1] = 1.0f;
+        out->t = t;
+        out->poly_index = -1;
+        out->surface_mask = (uint16_t)(surf & 0x3f);
+        out->material = (unsigned)(surf & 0x3f);
+    }
+    return 1;
 }
 
 static RigidBodyDef s_defs[RB_MAX_DEFS];
@@ -292,6 +325,7 @@ static void step_world(SimWorld *world, float dt)
     float radius = body_radius(def);
 
     world->vel[1] -= RB_GRAVITY * dt;
+    s_query_lift = RB_SURFACE_OFFSET + radius;
 
     /* (636) Event 0x12 = "I hit something".  FUN_8c0a4484, the DC's solver
      * step, keeps two locals across its bounce loop: a hit flag and the

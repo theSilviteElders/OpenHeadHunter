@@ -101,6 +101,14 @@ void asb_enemy_tick(void);
 void asb_emitters_render(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
 int  asb_enemy_is_dead(int idx);
+/* (789) API[330]'s registry, read side (hero_target.c).  Any out pointer
+ * may be NULL; returns 0 for an index out of range. */
+int  asb_target_record_count(void);
+int  asb_target_record_info(int i, int *owner, int *cls, int *enabled,
+                            int *audience, float *range, float *weight);
+/* (789) FUN_8c0e6084's create, for engine-side registrations */
+int  asb_target_record_add(int owner, int cls, int enabled, int audience,
+                           float range, float weight);
 int  asb_enemy_spawn_count(void);
 struct GameObject *asb_enemy_spawn_object(int idx);
 int  asb_enemy_kill_count(void);

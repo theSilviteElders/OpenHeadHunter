@@ -58389,3 +58389,59 @@ S22_GS, `HH_WALK_TEST="1500:1800"`: `player camera state 0 -> 2 (run 0.59)`; Aug
 Füßen, hinter Jack; an Wänden entlang wechselt es korrekt nach 1 (Wandkontakt) und zurück.
 Folgebilder 0↔1↔2↔3: PSNR 25,9 / 24,4 / 23,3 — fällt gleichmäßig mit dem Abstand, kein
 Wechselbild. Bild: `docs/gs_runcam_788.png`. Regression 11/12/27/47 sauber.
+
+## (789) Die Zielerfassung des Helden aus dem ROM — Jack kann die Dosen der Einführung treffen
+
+`player_fire.c` wählte sein Ziel bisher selbst (nächster lebender Gegner in einem Kegel). Der DC
+wählt aus der **Wahrnehmungs-Registratur** von API[330] (`FUN_8c0e6084`), Spielerliste bei
+`ctx+0x26c` (Zielgruppe Bit 1), bewertet in **`FUN_8c10dad4`**, Auswahl `FUN_8c0e6232`, gelesen
+aus dem Disassemblat (Konstanten aus dem Abbild):
+
+- Kandidaten, gezählt in den Erzeugern: **Klasse 1 = jeder Gegner** (`FUN_8c0571f4`, Höhe 40,
+  Gewicht 1,0, 0x8c0576c2), Klasse 2 = Skriptobjekte, Klasse 3 = Ratten (`FUN_8c0b7194`),
+  Klasse 4 = kleine Skriptziele. S22_GS (`HH_TARGET_DUMP=<bild>`): 4 Zapfsäulen + 2 Motorräder
+  (Klasse 2) und die **acht X-must-Dosen** (Klasse 4) — das „target practise … with those cans"
+  der Einführung.
+- Bewertung: 0 bei deaktiviertem Eintrag, unsichtbarem Objekt, Waffe 7/8/9, sterbendem Ziel;
+  Auge = Füße + 80, Ziel = Objekt + (0, `rec+0x14`, 0); Fenster **±35° Neigung, ±45° Gier**
+  (relativ zur Körpergier), Abstand < 6000 und < Fernebene − 1000; Punkte
+  `(1 − |Gier°|/45)·100`, im Bild des Losrennens `(1 − min(1, d·0,0005))·50`; Sichtlinie;
+  Klassen 3/4 bei Alarm 2/3 aus.
+- Kette/Modus `ctx+0x264`: Modus 1 (beim Losrennen, an der Wand) nur Klasse 1, Modus 0 alles.
+
+### Gebaut
+
+`src/hero_target.{h,c}` (neu): Bewertung, Modus, Bestwahl. `asb_api.c` (WIP): Registratur-Zugriffe
+(`asb_target_record_add/_count/_info`, in `asb_level.h`), und jeder Gegner registriert sich bei
+der Erzeugung wie im ROM als Klasse 1. `player_fire.c` (WIP) schießt auf das gewählte **Objekt**
+— Gegner wie bisher auf Brusthöhe, Requisiten auf ihre Eintragshöhe. `HH_HERO_TARGET=0` holt den
+alten Kegel zurück, `HH_TARGET_TRACE=1/2` zeigt Punkte bzw. Ablehnungsgründe.
+
+Nicht gebaut, benannt: Zyklus per X (`FUN_8c0e6494`/`6524`, `ctx+0x298`), Modus 2
+(`ctx+0x238`/`ctx+0x268`), das Späh-Auge (`ctx+0x16c`), Waffentypen.
+
+Gemessen, S22_GS, Jack per `HH_HERO_GOTO` vor die Dosen, `HH_FIRE_TEST=1`:
+
+```
+[target] lock -> record 19 (object 511, score 80, mode 0)
+[fire] shot at object 511 (485 away) -> projectile 12, aim +0.37 clip GUN_FIRE_MID
+[projectile] slot 12 hit object 511 'OBJECT\Misc_Items\DSO_X-mustCan.AOB' for 10 (rigid body kicked)
+```
+
+Bild: `docs/gs_cans_target_789.png` (Zielmarke auf der Dose). Gegner werden weiter erfasst
+(Punkte 96/97 für zwei Biker im Blickfeld).
+
+## (790) Die Dosen fielen durch die Welt — die Starrkörper hatten keine Bodenstufe
+
+Beim Test von (789) lag keine einzige Dose mehr: die Demo-Schützen der Einführung stoßen sie an,
+und `rigid_body.c` fragte nur `_dec` (Maske 0x3000) ab. Gemessen mit `tools/act_probe.py`: über
+den Dosen liegt **weder in `_dec` noch in `_col` ein Polygon** — auch der Boden am Startpunkt des
+Helden fehlt in beiden Schichten; er steckt nur in der BSPG der `.ASW`. Die Dosen fielen bis
+y ≈ −400 000.
+
+Fix: dieselbe zweite Stufe, die `FUN_8c046e96` hat (695) und der Figurenprobe schon nutzt —
+trifft `_dec` nichts, zählt der Boden unter dem Segmentende (`asw_ground_probe`). Dabei ein
+zweiter Fehler: getestet wurde der Mittelpunkt, platziert aber Radius + 0,5 höher; jede Dose
+fiel also jedes Mal diese Höhe zurück und hüpfte endlos 12–15 Einheiten. Die Bodenstufe prüft
+jetzt gegen die angehobene Ebene. Ergebnis: alle acht Dosen `came to rest` bei y = 539,1
+(Boden 527,4); in 11/27/47 fällt nichts aus der Welt. Regression 11/12/27/47 sauber.

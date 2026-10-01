@@ -58669,3 +58669,41 @@ setzt `g_steady` beim Beginn eines Nachladens auf 0.
 Gemessen, S22_GS (`HH_FIRE_TEST`, `HH_RELOAD_TEST=1470`, `HH_EMITTER_TRACE`): `reload frame 10:
 Weapons\RemoveClip -> source 0`, `reload frame 24: Weapons\InsertClip -> source 1`.
 Regression 11/12/27/47 unverändert.
+
+## (799) API[615] füllt die Magazine — und deshalb gehört das Magazin nicht in den Spielstand
+
+Offen aus (797): „Magazin im Spielstand (die DC kopiert die ganze Tabelle `0x8c2e1e3c`)“. Stimmt:
+`FUN_8c0dc9a8` sichert, `FUN_8c0dcb04` stellt sie mit `memcpy(0x8c2e1e3c, 0x8c2cf078, 0x318)`
+(11 × 0x48) zurück. Die Leserjagd auf das Literal `0x8c2e1e3c` (24 Stellen im Rohdisassemblat) fand
+aber den eigentlichen **Füller**: `FUN_8c103034` (0x8c103034..0x8c10315c).
+
+```
+für i = 0..6:  w = i < 6 ? i+1 : 10                 ; Waffen 1..6 und 10, 7..9 nie
+    size = (short) [0x8c152128 + w*0x1c]            ; Magazingröße der Cliptabelle
+    desc = {1,2,10 -> 0; 3->1; 4->2; 5->3; 6->4}    ; Schalter 0x8c10307c
+    size < 0:  mag[w] = -size                       ; Vorrat wird nie verbraucht
+    sonst:     mag[w] = size; wenn mag > FUN_8c08f608(desc+0x40) und weder
+               DAT_8c14addc noch Gegenstand 0x5b: mag = Vorrat
+```
+
+Zwei Aufrufer: **API[615]** (`FUN_8c02af5c`, Selbstzeiger durchgereicht) und das Ende der
+Heldeinrichtung `FUN_8c100c7e` (0x8c101f74, dahinter `[0x8c152124] = 0`). Da jedes Level den Helden
+neu einrichtet, wird ein geladenes Magazin sofort überschrieben — der Port speichert es deshalb
+NICHT (das Ergebnis wäre bitgleich). Neues Spiel (API[307] → `FUN_8c11256a`) nullt die Tabelle, die
+Einrichtung des ersten Levels füllt sie wieder.
+
+**Korrektur** `api_615`: war „recalc_resource_caps“ mit `inventory_reclamp_all()` — die alte Lesart
+hielt die Cliptabelle für einen Bestand und die Magazintabelle für Kappen und kappte so Inventar,
+das die DC hier nie anfasst. Jetzt `refill_all_magazines` → `hero_weapon_refill_all()`; die alte
+Begründung steht als Kommentar daneben.
+
+**Gebaut** (`hero_weapon.c`): `hero_weapon_refill_all()`, aufgerufen aus `hero_weapon_reset()`
+(= Heldeinrichtung im Port) und API[615]; `mag_init()` geht darüber. Die Munitionssorte hängt
+jetzt an der Waffe (`desc_of(w)`), nicht mehr fest an Zeile 0 — Mp5/Spas/Werfer laden aus ihrem
+eigenen Vorrat nach. Nachladezustand wird bei der Einrichtung gelöscht.
+
+Gemessen: S22_GS `refill: 1:10 2:16 3:0 4:0 5:0 6:0 10:16` (ohne Vorrat bleiben die positiven
+Größen leer, wie auf der DC); LICENCE_A02 (Katalog 34): API[319](1) → Waffe 8, danach API[615] →
+refill. Regression 11/12/27/47: asw/err/fort unverändert, band 12 = 7 (Rauschen).
+Offen, genannt: `FUN_8c100c7e` wählt bei Waffe 10 Gegenstand 3 (falls gehalten, sonst 2) und bei
+`ctx+0x28 == 1` Gegenstand 12 (0x8c101f3e..0x8c101f70) — nicht portiert.

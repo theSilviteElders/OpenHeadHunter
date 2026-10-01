@@ -66,6 +66,14 @@ int  hero_weapon_item(int w);
  * alone (virtual key 13 without 11/12, 0x8c103886), edge-triggered through
  * ctx+0x138, and refused while reloading or with a shot pending
  * (0x8c105952). */
+/* (799) FUN_8c103034 = API[615], also the tail of the hero's setup
+ * FUN_8c100c7e (0x8c101f74): every magazine of weapons 1..6 and 10 to its
+ * size -- |size| for the free-reserve pistols, otherwise at most the
+ * reserve of the descriptor's ammo item (unless DAT_8c14addc or item 0x5b).
+ * Weapons 7..9 are left alone.  Since every level's hero setup runs it,
+ * a saved magazine (FUN_8c0dc9a8 copies the table) never survives the load:
+ * the port does not save it. */
+void hero_weapon_refill_all(void);
 int  hero_weapon_magazine(void);
 int  hero_weapon_magazine_size(int w);          /* signed, as in the ROM */
 int  hero_weapon_reloading(void);               /* ctx+0x130 */

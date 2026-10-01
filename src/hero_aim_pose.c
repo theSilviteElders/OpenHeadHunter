@@ -13,6 +13,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* (803) the hero's four rotating emitters ctx+0x39c.. (ctx+0x398 = next),
+ * made in FUN_8c112378 by FUN_8c0d5884(owner = ctx+0x24, flag 1, fr4 =
+ * 3000 -> +0x1c ref, fr5 = 10000 -> +0x20 max): attached to the hero,
+ * full volume to 3000, silent from 10000.  (ctx+0x390/+0x394 are two more,
+ * 300..1000.)  The port starts a world-space source at the hero instead. */
+#define HERO_EMIT(name, h, gain) \
+    pos_audio_emitter_start((name), (h)->pos[0], (h)->pos[1], (h)->pos[2], \
+                            3000.0f, 10000.0f, (gain), 0, 1)
+
 #define AIM_BONE_LAST   14        /* FUN_8c07f258(.., 0, 14): 0..14 inclusive */
 #define AIM_MIN_WEIGHT  0.01f     /* 0x8c1102b0 */
 #define AIM_HOLD_S      1.0f      /* ctx+0x10c = fps frames */
@@ -127,7 +136,17 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 
     /* ctx+0x118: the fire clip runs once on the layer */
     if (s_fire_t >= 0.0f) {
+        float before_t = s_fire_t;
         s_fire_t += g / 30.0f;
+        /* (803) the hero tick 0x8c10a9cc..0x8c10aa68: for the Spas only,
+         * fire frame ctx+0x118 == trunc(0.5 + 20 * G) plays group 5 slot 1
+         * = Weapons\ShotgunReload (the pump) at gain 0.5 on the hero's
+         * emitter -- the other weapons' cases are empty */
+        if (hero_weapon_current() == 5 && before_t < 20.0f / 30.0f && s_fire_t >= 20.0f / 30.0f) {
+            int h = HERO_EMIT("Weapons\\ShotgunReload", hero, 0.5f);
+            if (getenv("HH_WEAPON_TRACE"))
+                fprintf(stderr, "[weapon] fire frame 20: Weapons\\ShotgunReload gain 0.50 -> source %d\n", h);
+        }
         float len = 0.0f;
         if (hero->anim) {
             const char *n = weapon_fire_clip(AIM_WEAPON, 0.0f);
@@ -180,8 +199,7 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         int row = (w == 2 || w == 3 || w == 10) ? 1 : w;
         for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++)
             if (k[i].w == row && before < (float)k[i].f && s_reload_f >= (float)k[i].f) {
-                int h = pos_audio_emitter_start(k[i].n, hero->pos[0], hero->pos[1] + 100.0f, hero->pos[2],
-                                                0.0f, 0.0f, k[i].gain, 0, 0);
+                int h = HERO_EMIT(k[i].n, hero, k[i].gain);
                 if (getenv("HH_WEAPON_TRACE"))
                     fprintf(stderr, "[weapon] reload frame %d: %s gain %.2f -> source %d\n", k[i].f, k[i].n, k[i].gain, h);
             }

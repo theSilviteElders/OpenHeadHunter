@@ -5,6 +5,7 @@
 #include "aob_loader.h"
 #include "weapon_table.h"
 #include "asb_level.h"
+#include "positional_audio.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -246,6 +247,30 @@ void hero_weapon_shot(void)
     if (s_mag[w] > 0) s_mag[w]--;                       /* 0x8c1006de */
     int size = hero_weapon_magazine_size(w);
     if (size > 0 && !free_ammo()) inventory_remove(ammo_id(), 1);
+}
+
+/* (803) FUN_8c1000c8's shot sounds, per weapon (0x8c10082a switch):
+ * FUN_8c0d5204(emitter[ctx+0x398], cache[group], 0, ...) on the hero's
+ * rotating emitters (3000..10000, see hero_aim_pose.c), gain 1.0 (flag
+ * bit 0 clear).  The pistols and the Spas pass flag 2 with a random
+ * -30..30 (FUN_8c0b6cc4, 0x8c100816) for instance +0x3a -- a per-shot
+ * variation of a sequence field, not ported.  The Mp5 adds Mp5_Shot_Mec
+ * through FUN_8c0d6462 (slot 1, gain 1.0, 200..1500).  The NeuroStunner
+ * first stops its charge loop (FUN_8c0d4b9c(ctx+0x3c4)). */
+int hero_weapon_shot_sound(const float pos[3])
+{
+    static const char *const k[HW_WEAPONS] = {
+        NULL, "Weapons\\Phat4_Shot", "Weapons\\Phat4_Shot", "Weapons\\NeuroStunner_Shot",
+        "Weapons\\Mp5_Shot", "Weapons\\ShotGunShot", "Weapons\\MissileLauncherFire",
+        NULL, NULL, NULL, "Weapons\\GunSilenced_Shot" };
+    int w = hero_weapon_current();
+    if (!k[w]) return -1;
+    int h = pos_audio_emitter_start(k[w], pos[0], pos[1], pos[2], 3000.0f, 10000.0f, 1.0f, 0, 1);
+    if (w == 4)
+        pos_audio_emitter_start("Weapons\\Mp5_Shot_Mec", pos[0], pos[1], pos[2], 200.0f, 1500.0f, 1.0f, 0, 1);
+    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d\n", w, k[w],
+                         w == 4 ? " + Mp5_Shot_Mec" : "", h);
+    return h;
 }
 
 void hero_weapon_tick(GameObject *hero, float g)

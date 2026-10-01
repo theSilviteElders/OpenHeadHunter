@@ -58889,3 +58889,43 @@ Gegenstand 7, mit 2 → `weapon 7 used up -> 1`; Waffe 7 mit Gegenstand 7 → bl
 LICENCE_A02 (Waffe 8 über Gegenstand 1) unverändert. Regression 11/12/27/47 unverändert.
 Die übrigen Aufrufer von `FUN_8c08feb4` (0x8c072f96, 0x8c089b9c, 0x8c0ae260, 0x8c1082ce..,
 0x8c119020) sind noch nicht gelesen — darunter vermutlich die Waffenwahl durch den Spieler.
+
+## (806) Das Schnellwahlrad: so wählt der Spieler die Waffe
+
+Offen aus (805): wer ruft `FUN_8c08feb4` außer Skript, Spielstand und Heldeinrichtung? Der Spieler —
+über `FUN_8c0ae260`, das Schnellwahlrad (jedes Bild, nur im Spielmodus 5 = zu Fuß; Ghidras
+Kontrollfluss, Konstanten aus den Literalpools, die FPU-Lesart ist Rauschen):
+
+- **Liste**: je Figur eine nullterminierte Gegenstandsliste — Jack `0x8c151aa4` {2, 3, 4, 9, 8, 5,
+  7, 1, 6, 56, 13}, Angela `0x8c151ad4` {12, 7, 1, 6, 56, 13} —, gefiltert auf „in der Bank, Zahl
+  ≠ 0“ und die Benutzbar-Flagge (Satz +0x10, `DAT_8c14db04`).
+- **Tasten**: virtuelle 11..14 = Kreuz oben/unten/links/rechts; genau eine darf gedrückt sein.
+  Zu: oben/unten/rechts öffnet (`Menu\QuickMenuOpen`), Zeiger auf dem zuletzt bestätigten Eintrag
+  (`_DAT_8c25b088`). Offen: oben = zurück, unten = vor (`Menu\QuickMenuScroll`, nur bei 2+
+  Einträgen), rechts = bestätigen mit Flanke über `DAT_8c151b30` (`Menu\QuickMenuClose`). Links
+  ist das Nachladen und nie Teil des Rads. Klänge Gruppe 0x1f, `FUN_8c0d6a64` mit 0,4.
+- **Bestätigen**: Waffe (`FUN_8c08fb5a`) → `FUN_8c08feb4(id)`, bei `ctx+0x13c == 0` über
+  `_DAT_8c25b07c` aufgeschoben; sonst `FUN_8c08f6b8(id)` = Benutzungstabelle `0x8c150d7c`. Health
+  (13) → `FUN_8c0901d8`: wenn Maximum > HP, heilen um das Maximum, ein Health weg.
+- **Zeit** (Sekunden Spielzeit seit der letzten Taste): 0,2 s einblenden (×1275), voll bis 5,0 s,
+  ausblenden bis 5,2 s, dann zu.
+
+**Fehler gefunden und behoben**: `inventory.c` legte die Benutzbar-Flaggen mit 0 an; die ROM-Vorgabe
+(1 außer 5/8/9) kam erst mit `inventory_reset()`, das ein direkt gestarteter Level nie ruft — jeder
+Gegenstand galt dort als unbenutzbar (Rad leer, ebenso das Ringfenster der ITEM-Seite). Jetzt mit der
+Vorgabe initialisiert.
+
+**Gebaut**: `src/quick_select.c/.h` (Logik, Klänge, Health, Anzeige der drei Namen aus
+`INVENTORY.CSV` mit Ein-/Ausblendung) als Overlay-Haken, eingehängt aus `hero_weapon_reset()`.
+Tastatur 1/2/3 = oben/unten/rechts. Sonden `HH_QUICK_TEST="<aufruf>:<u|d|r>,…"`,
+`HH_QUICK_ITEMS="<id>,…"`, `HH_QUICK_TRACE=1`. Nebenbei: das Ausrüsten des NeuroStunners zeigt
+`+0x1c` = `WP_NeuroCharge_01`; der Leerlaufzweig der Ladung löscht es im nächsten Bild — jetzt auch im
+Port. Nicht portiert: der Aufschub über `ctx+0x13c`, das drehende Symbolrad (der Port zeigt drei
+Namen), die Wiederholrate beim Halten (Port: 0,25 s), die Rückrufe für Filofax/Brille/Adrenalin/
+Sonnenbrille.
+
+Gemessen, S22_GS, `HH_QUICK_ITEMS="2,9,13"`: Rad mit 2 Einträgen (9 = MP5 ist per Vorgabe gesperrt),
+unten → Health, unten → Pistole, rechts → `confirm 2 -> weapon 1`; zweites Öffnen, rechts auf
+Health → `Health used: 93 -> 100`; nach 5,2 s `closed`. Mit `"2,4"`: unten, rechts →
+`select 3 (Wp_NeuroStunner)`; die drei Klänge spielen. Bild: drei Namen rechts unten, die Mitte
+hervorgehoben. Regression 11/12/27/47 unverändert.

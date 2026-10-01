@@ -129,15 +129,20 @@ static void rings_reset(void);   /* defined with the ring block below */
  * id*0x80). Defaults straight out of the image: 1 everywhere except ids
  * 5, 8 and 9. See inventory.h for the two ROM consumers and which one this
  * port mirrors. */
-static const unsigned char g_avail_default[INV_ITEM_COUNT] = {
-    1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1,
-};
-static unsigned char g_avail[INV_ITEM_COUNT];
+#define AVAIL_DEFAULTS { \
+        1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, \
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, \
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, \
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, \
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, \
+        1, \
+    }
+static const unsigned char g_avail_default[INV_ITEM_COUNT] = AVAIL_DEFAULTS;
+/* (806) Starts as the image does: the flag is static item-table data on the
+ * DC, so it holds its defaults before anything resets the inventory.  A
+ * zero-initialised copy made every item "unusable" in a directly started
+ * level (no inventory_reset() there) -- FUN_8c0ae260's wheel stayed empty. */
+static unsigned char g_avail[INV_ITEM_COUNT] = AVAIL_DEFAULTS;
 
 int inventory_is_available(int id)
 {

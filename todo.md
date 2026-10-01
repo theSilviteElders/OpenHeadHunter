@@ -58194,3 +58194,52 @@ Nebenbei, ohne Ergebnis: zwei Versuche, die Ratten aus (777) ins Bild zu bekomme
 einer Kante. Die Sichtprüfung steht weiter aus.
 
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — nur der Kommentar geändert, nicht committet.
+
+## (784) API[227] schaltet ALLE Zonenabfragen ab und wieder an
+
+Das Etikett lautete *„set_flag_8c148d2c(is_zero) (tentative)“*, der Leser des Globals war nie
+verfolgt. `FUN_8c042f5c` setzt `DAT_8c148d2c = (arg == 0)`; das Global hat im ganzen Abbild
+genau **einen Schreiber** (diesen) und **einen Leser**: `FUN_8c0457d8(baum, punkt)`, den dünnen
+Vorbau vor `FUN_8c045818`, der **0** liefert, solange das Flag steht. Dieser Vorbau sitzt vor
+jeder Zonenabfrage des Spiels — fünf Aufrufstellen in vier Funktionen:
+
+| Aufrufer | Baum | Port |
+|---|---|---|
+| `FUN_8c04ec14` | `DAT_8c148cbc` (Ambience, Ereignis 9/10) | `asb_ambience_zone_dispatch_events` |
+| `FUN_8c04ec14` | `DAT_8c148cc0[DAT_8c14d790]` (Kartenregion, 0x23) | `map_hud_region_tick` |
+| `FUN_8c04ec14` | `DAT_8c148ce8` (ActionPoints, 0x17) | `asb_actionpoint_zone_dispatch_events` |
+| `FUN_8c04ec14` | `DAT_8c148cbc` je Gegner (0x1a/0x1b) | Gegnerschleife derselben Funktion |
+| `FUN_8c04ef1c` | Kartenraster (Hörerzonen 0x0b/0x0c) | `asb_listener_zone_dispatch_events` |
+| `FUN_8c06e868`, `FUN_8c071e50` | Raster (Raum-Triggerpunkte) | `asb_trigger_grid_classify` |
+
+Alle 6 Korpusaufrufe stehen in `S22_GS_AS.ASB`, paarweise um die Skriptsequenzen: `0` zusammen
+mit `API[416](0)` am Anfang, `1` am Ende. Der ROM setzt das Flag nie zurück, auch nicht beim
+Levelwechsel — der Port auch nicht.
+
+### Gebaut und gemessen
+
+`act_zone_query()` (`asb_api.c`, WIP) ersetzt `act_classify_point()` an allen genannten Stellen
+und antwortet 0, solange das Flag steht; `api_227` heißt jetzt `set_zone_queries_enabled(on)`.
+Die Sonde `HH_ZONE_FIND` rechnet weiter am Gate vorbei (sie ist Werkzeug, kein Spiel).
+
+Kopflos, S22_GS, Sonde `HH_API227_TEST=600` (API[227](0) bei Bild 600):
+
+```
+[asb] enemy 8 left ambience zone 25: event 0x1b
+[api227-test] frame 600: zone queries OFF
+[asb] enemy 0 left ambience zone 101: event 0x1b
+[asb] enemy 1 left ambience zone 101: event 0x1b
+[map] region 0 of map 0 'GASSTATION_MAP' entered: event 0x23, surface none named for it
+[asb] listener left map zone 1: event 0xc
+```
+
+Genau das tut der ROM bei Antwort 0: Wer in einer Zone war, „verlässt“ sie; danach schweigen
+die Jedes-Bild-Ereignisse. Ohne Sonde erreicht der kopflose Lauf keinen der sechs Aufrufe (sie
+hängen an Flaggen aus `API[273]`).
+
+Regression 11/12/27/47 sauber. Balken 3: 411 → **412/619 (66,6 %)**.
+
+Nebenbei: `API[467]` heißt jetzt `set_actionpoint_group_disabled(group, flag)` (ActionPoint-Pool
++0x2c Gruppe, +0x28 gesperrt), INERT — der Port hat keinen Leser dieser Sperre.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.

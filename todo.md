@@ -58736,3 +58736,31 @@ nicht im Inventar, also keine Änderung). Kontrolle per vorübergehender Testän
 Waffe 0 + Gegenstand 2 → `weapon 0 -> 1`; Waffe 10 + Gegenstände 2 und 3 → `weapon 10 -> 2`,
 `equip 2: Wp_BlackGuardian + Wp_BlackGuardian_Upgrade`. Angela nicht gemessen (nicht nach einem cd1-Level
 mit Angela gesucht). Regression 11/12/27/47 unverändert.
+
+## (801) Die Nachladeklänge aller Waffen und der Modelltausch der Spas
+
+Offen aus (798). `FUN_8c1022c8` 0x8c1025d2..0x8c102c70, per Skript aus dem Rohdisassemblat gelesen
+(je `ftrc` die beiden `mova`-Gleitzahlen 0,5 und n, je `FUN_8c0d5204` Gruppe `cache[g]` =
+`0x8c240084 + g·4` und Platz `r6`). Prüfung je Bild: `ctx+0x134 == trunc(0,5 + n·G)`, G =
+`[0x8c147b38]` = 1,0.
+
+| Waffe | Bild → Klang (Gruppe/Platz) | k |
+|---|---|---|
+| 1, 2, 3, 10 | 10 RemoveClip (0/2), 24 InsertClip (0/3) | 0,3 |
+| 4 Mp5 | 7 RemoveClip, 36 InsertClip, 48 `Mp5_Reload` (3/2) | 0,3 / 0,2 |
+| 5 Spas | 28 **oder** 44 InsertClip (0/3, ein Aufruf, `bt` bei 28), 68 `ShotgunReload` (5/1) | 0,3 / 0,5 |
+| 6 Raketenwerfer | 12 RemoveClip, 51 InsertClip, 65 `CockHammer` (0/1) | 0,3 |
+
+Gruppennamen aus `docs/formats.md` (0 = EmptyFire, CockHammer, RemoveClip, InsertClip, …; 3 =
+Mp5_Shot, Mp5_Shot_Mec, Mp5_Reload; 5 = ShotGunShot, ShotgunReload). Dazu die **Spas**
+(0x8c102a10..0x8c102aa8): bei Bild 1 `FUN_8c0ffe74` Satz 5 `+0x04` (Wp_Spas) auf 0 und `+0x10`
+(Wp_Spas_Second) auf 0xff, bei Bild 69 umgekehrt — die Flinte wird für das Nachladen gegen ihr
+zweites Modell getauscht. k bleibt als Lautstärke unbelegt; der Port spielt mit 1,0.
+
+**Gebaut**: Tabelle in `hero_aim_pose.c` statt des Pistolen-Sonderfalls; `hero_weapon_show_field()`
+(FUN_8c0ffe74 auf ein Feld) in `hero_weapon.c`.
+
+Gemessen, S22_GS mit `HH_FIRE_TEST=1 HH_RELOAD_TEST=1470` und vorübergehend Gegenstand 0x5b (freie
+Munition; Teständerung zurückgenommen): Waffe 1 → 10/24; Waffe 4 → 7/36/48; Waffe 5 → Tausch bei 1,
+28, 44, 68, Rücktausch bei 69; Waffe 6 → 12/51/65, zweimal (Größe 1 lädt nach jedem Schuss nach).
+Regression 11/12/27/47 unverändert.

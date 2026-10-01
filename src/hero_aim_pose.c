@@ -153,24 +153,46 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         float before = s_reload_f;
         if (s_reload_f < 0.0f) s_reload_f = 0.0f;
         else s_reload_f += g;
-        /* FUN_8c1022c8 0x8c1025d2..: the pistols (1, 2, 3, 10) play
-         * Weapons\RemoveClip at frame 10 and Weapons\InsertClip at frame 24
-         * (0.5 + n * G, G = 0x8c147b38 = 1.0), sound group 0 slots 2/3
-         * (docs/formats.md), through FUN_8c0d5204 with 0.3 -- read here as
-         * the gain is NOT established, the port plays them at 1.0 like the
-         * shot.  Mp5/Spas/launcher have their own frames, not ported. */
+        /* (801) FUN_8c1022c8 0x8c1025d2..0x8c102c70: per weapon, the reload
+         * frame ctx+0x134 against trunc(0.5 + n * G) (G = 0x8c147b38 = 1.0),
+         * then FUN_8c0d5204(emitter[ctx+0x398], cache[group], slot, {k}, 1)
+         * with ctx+0x398 stepping round the 4 emitters at ctx+0x39c.  Groups
+         * (docs/formats.md): 0 = EmptyFire, CockHammer, RemoveClip, InsertClip;
+         * 3 = Mp5_Shot, Mp5_Shot_Mec, Mp5_Reload; 5 = ShotGunShot,
+         * ShotgunReload.  k (0.3; 0.2 for Mp5_Reload, 0.5 for ShotgunReload)
+         * is NOT established as a gain -- the port plays at 1.0 like the shot.
+         * The Spas also swaps its model: frame 1 hides Wp_Spas (+0x04) and
+         * shows Wp_Spas_Second (+0x10), frame 69 the reverse (0x8c102a10..,
+         * FUN_8c0ffe74 with 0 / 0xff). */
         int w = hero_weapon_current();
-        if (w == 1 || w == 2 || w == 3 || w == 10) {
-            static const struct { int f; const char *n; } k[] = {
-                { 10, "Weapons\\RemoveClip" }, { 24, "Weapons\\InsertClip" } };
-            for (int i = 0; i < 2; i++)
-                if (before < (float)k[i].f && s_reload_f >= (float)k[i].f)
-                {
-                    int h = pos_audio_emitter_start(k[i].n, hero->pos[0], hero->pos[1] + 100.0f, hero->pos[2],
-                                                    0.0f, 0.0f, 1.0f, 0, 0);
-                    if (getenv("HH_WEAPON_TRACE"))
-                        fprintf(stderr, "[weapon] reload frame %d: %s -> source %d\n", k[i].f, k[i].n, h);
-                }
+        static const struct { int w, f; const char *n; } k[] = {
+            { 1, 10, "Weapons\\RemoveClip" }, { 1, 24, "Weapons\\InsertClip" },   /* 1,2,3,10 */
+            { 4,  7, "Weapons\\RemoveClip" }, { 4, 36, "Weapons\\InsertClip" },
+            { 4, 48, "Weapons\\Mp5_Reload" },
+            { 5, 28, "Weapons\\InsertClip" }, { 5, 44, "Weapons\\InsertClip" },
+            { 5, 68, "Weapons\\ShotgunReload" },
+            { 6, 12, "Weapons\\RemoveClip" }, { 6, 51, "Weapons\\InsertClip" },
+            { 6, 65, "Weapons\\CockHammer" },
+        };
+        int row = (w == 2 || w == 3 || w == 10) ? 1 : w;
+        for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++)
+            if (k[i].w == row && before < (float)k[i].f && s_reload_f >= (float)k[i].f) {
+                int h = pos_audio_emitter_start(k[i].n, hero->pos[0], hero->pos[1] + 100.0f, hero->pos[2],
+                                                0.0f, 0.0f, 1.0f, 0, 0);
+                if (getenv("HH_WEAPON_TRACE"))
+                    fprintf(stderr, "[weapon] reload frame %d: %s -> source %d\n", k[i].f, k[i].n, h);
+            }
+        if (w == 5) {
+            GameObject *ho = (GameObject *)hero;
+            if (before < 1.0f && s_reload_f >= 1.0f) {
+                hero_weapon_show_field(ho, 5, 0x04, 0); hero_weapon_show_field(ho, 5, 0x10, 1);
+            }
+            if (before < 69.0f && s_reload_f >= 69.0f) {
+                hero_weapon_show_field(ho, 5, 0x04, 1); hero_weapon_show_field(ho, 5, 0x10, 0);
+            }
+            if (getenv("HH_WEAPON_TRACE") && ((before < 1.0f && s_reload_f >= 1.0f) || (before < 69.0f && s_reload_f >= 69.0f)))
+                fprintf(stderr, "[weapon] reload frame %d: Wp_Spas %s, Wp_Spas_Second %s\n",
+                        s_reload_f >= 69.0f ? 69 : 1, s_reload_f >= 69.0f ? "on" : "off", s_reload_f >= 69.0f ? "off" : "on");
         }
         if (s_reload_len <= 0 || s_reload_f >= (float)s_reload_len) {
             s_reload_f = -1.0f;

@@ -58531,3 +58531,36 @@ Modelle (3) und Weltobjekte (4) behalten ihre Endpose — sie haben auch auf der
 Gemessen: nach `[acm] Ende` läuft Clip 0; Slot 4 erzwungen im Stand und `HH_AIM_TEST=1` zeigen
 Jack beide von hinten. Regression 11/12/27/47 unverändert. Offen: eine eigene Zielpose (die Waffe
 bleibt beim Zielen unten — der Posenmischer `FUN_8c10c266` ist nicht portiert).
+
+## (794) Die Waffe kommt hoch — die Oberkörperschicht aus FUN_8c10fc30
+
+(720) hatte die Waffentabelle `0x8c152124` gelesen und den Feuerclip als **Ganzkörper**-Wechsel
+gebaut; beim Zielen hingen Jacks Arme. Jetzt die Schicht, wie der ROM sie legt — gelesen am
+Rohdisassemblat, Ghidras FPU-Lesart beider Funktionen ist unbrauchbar.
+
+**Gewicht `ctx+0x104`** (`FUN_8c10ee2c`, 0x8c10f4cc..0x8c10f6d2) über die Feder `FUN_8c0fef54(&v, &m,
+T, S, R)`: m läuft mit S·G auf T zu, v += (m − v)·clamp(R·G). T = 1 (S 0,4, R 0,6) bei Erfassung
+(`ctx+0x290`), ausstehendem Schuss (`ctx+0x128`) oder laufendem Nachhaltezeitgeber `ctx+0x10c`
+(ein Schuss setzt ihn auf fps Bilder = 1 s); sonst T = 0 (S = R = 0,2). Ein Schuss **verlässt den
+Lauf erst bei v > 0,99 und Zielfaktor > 0,9** (0x8c10f77e/0x8c10f78e).
+**Höhe `ctx+0x220`** = −1,637 · Neigung zum Ziel (1/35°), ohne Ziel ×0,7 je Bild.
+**Schicht** (`FUN_8c10fc30`, 0x8c1101e2..0x8c1103b0, nur bei `ctx+0xfc` ≠ 0 und v ≥ 0,01): ein
+Posenstapel (`FUN_8c07f370/f258/f384/f286`, gemischt über `FUN_8c07e924` → `FUN_8c08ef88`) mit dem
+Knochenbereich **0..14 einschließlich** (Wurzel, Becken, Rücken, Kopf, beide Arme; 15..22 = Beine):
+FIRE_MID bei Bild `ctx+0x118`, FIRE_HIGH (Höhe < 0) bzw. FIRE_LOW mit |Höhe| hinein, das Ganze
+mit v über die Laufpose.
+
+**Gebaut**: `src/hero_aim_pose.c/.h` (Feder, Höhe, Feuerbild, Knochenhaken). Angeschlossen in den
+WIP-Dateien `object.c` (Haken vor dem Kopfblick) und `player_fire.c` (Tick nach der Zielerfassung,
+Druck wird vorgemerkt bis die Waffe oben ist, Schuss läuft auf der Schicht statt als Clipwechsel).
+`HH_AIM_POSE=0` schaltet zurück auf (720), `HH_AIM_POSE_TRACE=1`.
+
+Gemessen, S22_GS, `HH_AIM_TEST=1`: Biker erfasst → Gewicht 1,000, Höhe +0,05; Bild mit Schicht:
+beide Arme mit der Waffe aufs Ziel, ohne Schicht hängen sie. Im Gehen bleiben die Arme oben,
+die Beine laufen. Mit `HH_FIRE_TEST` fallen die Schüsse wie zuvor, Gewicht sinkt nach dem Verlust
+der Erfassung binnen ~1 s. Regression 11/12/27/47 unverändert (12: band 8/9 = Rauschen, mit
+`HH_AIM_POSE=0` gleich).
+
+Offen, benannt: die NACHLADE-Schicht (`ctx+0x130`/`+0x134`, 3 ein/7 aus), WIGGLE, die
+Wurzelverschiebung von `FUN_8c07e924`; **die Pistole steckt beim Zielen zugleich im Holster** —
+die Waffenflächen (`ctx+0x42c`, `FUN_8c1022c8`/`FUN_8c101f9c` → obj+0x1a4) sind nicht portiert.

@@ -1,0 +1,56 @@
+/* hero_aim_pose.h -- (794) the hero's weapon layer: the gun comes up.
+ *
+ * Ground truth, read off the raw disassembly (Ghidra's FPU reading of
+ * both functions is unusable):
+ *
+ * THE WEIGHT ctx+0x104, stepped in FUN_8c10ee2c (0x8c10f4cc..0x8c10f6d2)
+ * through the spring FUN_8c0fef54(&v, &m, T, S, R):
+ *     m moves toward T by S*G per frame (clamped at T),
+ *     v += (m - v) * clamp(R*G, 0, 1)            (G = 0x8c147b44, 1.0)
+ * with the target
+ *     T = 1, S 0.4, R 0.6   while a target is LOCKED (ctx+0x290) and no
+ *                           shot is pending, or while the hold timer
+ *                           ctx+0x10c runs (a shot sets it to fps frames =
+ *                           one second, 0x8c10f75c), or a shot is pending;
+ *     T = 0, S 0.2, R 0.2   otherwise, and always for weapons 7/8/9.
+ * A shot only LEAVES the barrel once v > 0.99 and the aim factor ctx+0xfc
+ * > 0.9 (0x8c10f77e / 0x8c10f78e) -- the gun has to be up first.
+ *
+ * THE AIM HEIGHT ctx+0x220 = -1.637 * ctx+0x23c (the pitch to the lock,
+ * 1.637 = 1/35 deg) while locked, else x0.7 per frame (0x8c10f690).
+ *
+ * THE LAYER, FUN_8c10fc30 (0x8c1101e2..0x8c1103b0), only with ctx+0xfc
+ * != 0 and v >= 0.01 (0x8c1102b0): on a pose stack (FUN_8c07f370/f258/
+ * f384/f286, mixed by FUN_8c07e924 -> FUN_8c08ef88) with the bone range
+ * 0..14 INCLUSIVE (root, pelvis, spine, head, both arms -- 15..22 are the
+ * legs) it samples FIRE_MID at frame ctx+0x118, slerps FIRE_HIGH (ctx+0x220
+ * < 0) or FIRE_LOW (>= 0) in by |ctx+0x220|, and slerps that over the
+ * locomotion pose with weight v.  The weapon row is weapon_table.h's.
+ *
+ * Not built, named: the RELOAD layer (ctx+0x130, frame ctx+0x134, fade
+ * 3 in / 7 out), WIGGLE, the root translation lerp of FUN_8c07e924.
+ * HH_AIM_POSE=0 switches the layer off; HH_AIM_POSE_TRACE=1 prints it. */
+#ifndef HERO_AIM_POSE_H
+#define HERO_AIM_POSE_H
+
+struct GameObject;
+
+/* Once a frame, after hero_target_tick: aim = ctx+0xfc, g = 30-Hz frames. */
+void  hero_aim_pose_tick(const struct GameObject *hero, float aim, float g);
+/* A shot was fired: the fire frame (ctx+0x118) runs from 0 and the gun
+ * stays up for a second (ctx+0x10c). */
+void  hero_aim_pose_fire(void);
+/* ctx+0x104 > 0.99 -- the DC's gate for a shot (with aim > 0.9). */
+int   hero_aim_pose_up(void);
+float hero_aim_pose_weight(void);
+void  hero_aim_pose_reset(void);
+/* ctx+0x128, a shot asked for and not yet out: pulls the gun up too */
+void  hero_aim_pose_set_pending(int pending);
+int   hero_aim_pose_enabled(void);
+
+/* object.c, per bone of an animated object: overrides slots 0..14 of the
+ * player with the weapon layer.  q = x, y, z, w. */
+void  hero_aim_pose_bone(const struct GameObject *obj, int slot,
+                         float *qx, float *qy, float *qz, float *qw);
+
+#endif

@@ -58445,3 +58445,26 @@ zweiter Fehler: getestet wurde der Mittelpunkt, platziert aber Radius + 0,5 höh
 fiel also jedes Mal diese Höhe zurück und hüpfte endlos 12–15 Einheiten. Die Bodenstufe prüft
 jetzt gegen die angehobene Ebene. Ergebnis: alle acht Dosen `came to rest` bei y = 539,1
 (Boden 527,4); in 11/27/47 fällt nichts aus der Welt. Regression 11/12/27/47 sauber.
+
+## (791) API[121] stellt einen Starrkörper an seinen Ausgangsort zurück — die Dosen stehen wieder auf
+
+Nachgang zu (789)/(790). Etikett war *„notify_simulation_world_owner (tentative)“*, Rumpf nur
+halb: Welt suchen, dann nichts — `FUN_8c0a6b04` war ungelesen. Aus dem Disassemblat:
+
+- zehn Vektoren des Körpers genullt (`+0x218 … +0x324`, Geschwindigkeiten/Akkumulatoren);
+- die Matrix `body+0x48` (48 Byte) zurück in die Objektmatrix (`obj+8`) und in die zwei
+  Transform-Kopien des Körpers, die Position `+0x3c` ebenso;
+- `body+0x78 = 0` — der Körper schläft wieder bis zum nächsten Stoß.
+
+`body+0x48` schreibt nur `FUN_8c0a3d48` (Erzeugung der Simulationswelt, API[114]) bei
+0x8c0a3f8e aus `obj+8`: es ist der **Erzeugungs-Schnappschuss**. Der einzige Korpusaufrufer ist
+der Zeitgeber von `S22_GS.ASB` (Ereignis 0): ist Jack auf der Übungsseite (z < 15000), stellt er
+alle acht Dosen wieder hin, die die Demo-Schützen umschießen.
+
+Gebaut in `rigid_body.c` (`SimWorld.spawn_pos/spawn_rot`, `rb_world_notify_owner`), Etikett
+`reset_rigid_body_to_spawn` (`asb_api.c`, WIP). Nicht nachgebaut: der letzte Store auf die Liste
+bei `0x8c2961ac` (`body+0x338`).
+
+Gemessen, S22_GS kopflos: `[rigid] world 0 '…DSO_X-mustCan.AOB' reset to its creation place
+(26210, 671, 17445) (API[121])`, für alle acht Dosen im Takt des Zeitgebers. Regression
+11/12/27/47 sauber.

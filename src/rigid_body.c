@@ -192,6 +192,15 @@ int rb_world_create(int def, int object_slot)
     world->lead        = 1;
     world->def         = def_valid(def) ? def : -1;
     world->object_slot = object_slot;
+    {   /* (791) FUN_8c0a3d48, 0x8c0a3f8e: the creation snapshot */
+        ObjectManager *mgr = objman_get_global();
+        GameObject *o = mgr ? objman_get(mgr, object_slot) : NULL;
+        if (o) {
+            memcpy(world->spawn_pos, o->pos, sizeof(world->spawn_pos));
+            memcpy(world->spawn_rot, o->rot, sizeof(world->spawn_rot));
+            world->has_spawn = 1;
+        }
+    }
     if (rb_trace()) {
         ObjectManager *mgr = objman_get_global();
         GameObject *o = mgr ? objman_get(mgr, object_slot) : NULL;
@@ -219,13 +228,39 @@ void rb_world_reset_for_object(int object_slot)
     s_worlds[w].vel[0]  = s_worlds[w].vel[1] = s_worlds[w].vel[2] = 0.0f;
 }
 
-/* API[121].  The DC forwards the world's own +0x24 sub-pointer into
- * FUN_8c0a6b04, which was not read; with one corpus call site
- * (S22_GS.ASB) there is nothing to calibrate an implementation against,
- * so this resolves the world and stops there. */
+/* API[121] -> FUN_8c0a6b04 (791, read from the disassembly): ten vectors
+ * of the body zeroed (+0x218 .. +0x324: the velocities and accumulators),
+ * the creation transform +0x48 copied back into the object's matrix
+ * (obj+8) and into the body's two transform copies, the creation position
+ * +0x3c likewise, and body+0x78 = 0 -- asleep again until the next push.
+ * The one corpus caller is S22_GS.ASB's timer (event 0): whenever Jack is
+ * back on the practice side (z < 15000) it puts all eight cans back where
+ * the script stood them.  The last store of FUN_8c0a6b04 (a slot of the
+ * list at 0x8c2961ac, indexed by body+0x338) has no counterpart here. */
 void rb_world_notify_owner(int object_slot)
 {
-    (void)rb_world_for_object(object_slot);
+    int w = rb_world_for_object(object_slot);
+    if (w < 0) return;
+    SimWorld *world = &s_worlds[w];
+    if (!world->has_spawn) return;
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = mgr ? objman_get(mgr, object_slot) : NULL;
+    if (!o) return;
+    int moved = (o->pos[0] != world->spawn_pos[0] || o->pos[1] != world->spawn_pos[1] ||
+                 o->pos[2] != world->spawn_pos[2]);
+    memcpy(o->pos, world->spawn_pos, sizeof(o->pos));
+    memcpy(o->rot, world->spawn_rot, sizeof(o->rot));
+    world->vel[0] = world->vel[1] = world->vel[2] = 0.0f;
+    world->awake = 0;
+    world->resting = 0;
+    world->fell = 0;
+    world->traced = 0;
+    if (moved) {
+        static int said = 0;
+        if (said < 16) { said++;
+            fprintf(stderr, "[rigid] world %d '%s' reset to its creation place (%.0f, %.0f, %.0f) (API[121])\n",
+                    w, o->name, o->pos[0], o->pos[1], o->pos[2]); }
+    }
 }
 
 int rb_world_impulse(int object_slot, const float v[3])

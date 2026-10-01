@@ -58764,3 +58764,26 @@ Gemessen, S22_GS mit `HH_FIRE_TEST=1 HH_RELOAD_TEST=1470` und vorübergehend Geg
 Munition; Teständerung zurückgenommen): Waffe 1 → 10/24; Waffe 4 → 7/36/48; Waffe 5 → Tausch bei 1,
 28, 44, 68, Rücktausch bei 69; Waffe 6 → 12/51/65, zweimal (Größe 1 lädt nach jedem Schuss nach).
 Regression 11/12/27/47 unverändert.
+
+## (802) Der Parameter k von FUN_8c0d5204 ist die Lautstärke — Nachladeklänge und Leerklick leiser
+
+Offen aus (798)/(801): „die 0,3 an `FUN_8c0d5204` ist als Lautstärke nicht belegt“. Jetzt belegt:
+`FUN_8c0d5204(inst, gruppe, platz, satz, flags)` schreibt bei `flags & 1` den Float `satz+0x10` nach
+`0x8c2c1950 + inst·0x5c` = Instanz **`+0x28`** (Pool `0x8c2c1928`), sonst 1,0. `+0x28` ist die
+Verstärkung, die `FUN_8c0d707c(inst, d, inst+0x24 · inst+0x28)` mit der Entfernungskurve multipliziert
+(`docs/formats.md`, „the distance curve is FUN_8c0d707c“). Die Aufrufer:
+
+- Nachladeklänge `FUN_8c1022c8`: flags 1, k = **0,3** (RemoveClip/InsertClip/CockHammer), **0,2**
+  `Mp5_Reload`, **0,5** `ShotgunReload`.
+- Schüsse `FUN_8c1000c8` (0x8c1008b4 u. a.): flags **2** → Bit 0 aus → Verstärkung 1,0. Der Port
+  spielte den Schuss schon mit 1,0 — richtig.
+- Leerklick 0x8c10f7d4: `FUN_8c0d6462(cache[0], 0, pos, fr4, fr5, fr6)`; im Rumpf geht fr4 →
+  `+0x28`, fr5 → `+0x1c`, fr6 → `+0x20`: Verstärkung **0,15**, Radien **0..1000** (also
+  positional, Zustand 1/2).
+
+**Gebaut**: Verstärkungsspalte in der Nachladetabelle (`hero_aim_pose.c`); `player_fire.c` (WIP)
+klickt mit 0,15, 0..1000, im Weltraum.
+
+Gemessen, S22_GS: `reload frame 10: Weapons\RemoveClip gain 0.30`, `EmptyFire at (...) r=0..1000`.
+Regression 11/12/27/47 unverändert. Offen: die Radien der vier Heldenemitter `ctx+0x39c..`, die
+`FUN_8c0d5204` neu startet (sie stammen aus deren Erzeugung) — der Port spielt sie am Hörer.

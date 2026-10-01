@@ -159,28 +159,31 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
          * with ctx+0x398 stepping round the 4 emitters at ctx+0x39c.  Groups
          * (docs/formats.md): 0 = EmptyFire, CockHammer, RemoveClip, InsertClip;
          * 3 = Mp5_Shot, Mp5_Shot_Mec, Mp5_Reload; 5 = ShotGunShot,
-         * ShotgunReload.  k (0.3; 0.2 for Mp5_Reload, 0.5 for ShotgunReload)
-         * is NOT established as a gain -- the port plays at 1.0 like the shot.
+         * ShotgunReload.  (802) k IS THE GAIN: with flag bit 0 set
+         * FUN_8c0d5204 copies {k}+0x10 into instance +0x28, the gain
+         * FUN_8c0d707c scales by (docs/formats.md); without it +0x28 = 1.0 --
+         * which is the shot's case (flags 2, 0x8c1008b4).  0.3, 0.2 for
+         * Mp5_Reload, 0.5 for ShotgunReload.
          * The Spas also swaps its model: frame 1 hides Wp_Spas (+0x04) and
          * shows Wp_Spas_Second (+0x10), frame 69 the reverse (0x8c102a10..,
          * FUN_8c0ffe74 with 0 / 0xff). */
         int w = hero_weapon_current();
-        static const struct { int w, f; const char *n; } k[] = {
-            { 1, 10, "Weapons\\RemoveClip" }, { 1, 24, "Weapons\\InsertClip" },   /* 1,2,3,10 */
-            { 4,  7, "Weapons\\RemoveClip" }, { 4, 36, "Weapons\\InsertClip" },
-            { 4, 48, "Weapons\\Mp5_Reload" },
-            { 5, 28, "Weapons\\InsertClip" }, { 5, 44, "Weapons\\InsertClip" },
-            { 5, 68, "Weapons\\ShotgunReload" },
-            { 6, 12, "Weapons\\RemoveClip" }, { 6, 51, "Weapons\\InsertClip" },
-            { 6, 65, "Weapons\\CockHammer" },
+        static const struct { int w, f; const char *n; float gain; } k[] = {
+            { 1, 10, "Weapons\\RemoveClip", 0.3f }, { 1, 24, "Weapons\\InsertClip", 0.3f },   /* 1,2,3,10 */
+            { 4,  7, "Weapons\\RemoveClip", 0.3f }, { 4, 36, "Weapons\\InsertClip", 0.3f },
+            { 4, 48, "Weapons\\Mp5_Reload", 0.2f },
+            { 5, 28, "Weapons\\InsertClip", 0.3f }, { 5, 44, "Weapons\\InsertClip", 0.3f },
+            { 5, 68, "Weapons\\ShotgunReload", 0.5f },
+            { 6, 12, "Weapons\\RemoveClip", 0.3f }, { 6, 51, "Weapons\\InsertClip", 0.3f },
+            { 6, 65, "Weapons\\CockHammer", 0.3f },
         };
         int row = (w == 2 || w == 3 || w == 10) ? 1 : w;
         for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++)
             if (k[i].w == row && before < (float)k[i].f && s_reload_f >= (float)k[i].f) {
                 int h = pos_audio_emitter_start(k[i].n, hero->pos[0], hero->pos[1] + 100.0f, hero->pos[2],
-                                                0.0f, 0.0f, 1.0f, 0, 0);
+                                                0.0f, 0.0f, k[i].gain, 0, 0);
                 if (getenv("HH_WEAPON_TRACE"))
-                    fprintf(stderr, "[weapon] reload frame %d: %s -> source %d\n", k[i].f, k[i].n, h);
+                    fprintf(stderr, "[weapon] reload frame %d: %s gain %.2f -> source %d\n", k[i].f, k[i].n, k[i].gain, h);
             }
         if (w == 5) {
             GameObject *ho = (GameObject *)hero;

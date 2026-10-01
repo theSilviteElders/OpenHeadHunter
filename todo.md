@@ -58787,3 +58787,42 @@ klickt mit 0,15, 0..1000, im Weltraum.
 Gemessen, S22_GS: `reload frame 10: Weapons\RemoveClip gain 0.30`, `EmptyFire at (...) r=0..1000`.
 Regression 11/12/27/47 unverändert. Offen: die Radien der vier Heldenemitter `ctx+0x39c..`, die
 `FUN_8c0d5204` neu startet (sie stammen aus deren Erzeugung) — der Port spielt sie am Hörer.
+
+## (803) Die Heldenemitter, der Schussklang je Waffe und das Pumpen der Spas
+
+Offen aus (802): die Radien der vier Heldenemitter `ctx+0x39c..`. `FUN_8c112378` (Klangvorbereitung
+des Helden, Modus 5) legt sie mit `FUN_8c0d5884(besitzer, flagge, fr4, fr5)` an; im Rumpf geht
+r4 → `+0x18` (Besitzer), fr4 → `+0x1c` (ref), fr5 → `+0x20` (max). Für `ctx+0x39c..` (4×):
+Besitzer = `ctx+0x24` (das Heldenobjekt), **3000 / 10000**; `ctx+0x390`/`+0x394`: 300 / 1000.
+Am Helden hängend, bis 3000 voll laut.
+
+Dabei der **Schussklang**: der Port spielte für jede Waffe `Weapons\Phat4_Shot`. `FUN_8c1000c8`
+schaltet bei 0x8c10082a auf die Waffe und ruft `FUN_8c0d5204(emitter, cache[g], 0, …)` (Verstärkung
+1,0):
+
+| Waffe | Klang (Gruppe) |
+|---|---|
+| 1, 2 | `Phat4_Shot` (1) |
+| 10 | `GunSilenced_Shot` (9) |
+| 3 | `NeuroStunner_Shot` (2); vorher `FUN_8c0d4b9c(ctx+0x3c4)` hält die Ladeschleife an |
+| 4 | `Mp5_Shot` (3) + `Mp5_Shot_Mec` per `FUN_8c0d6462` (Platz 1, 1,0, 200..1500) |
+| 5 | `ShotGunShot` (5) |
+| 6 | `MissileLauncherFire` (6) |
+
+Pistolen und Spas geben mit Flagge 2 eine Zufallszahl −30..30 (`FUN_8c0b6cc4`, 0x8c100816) in
+Instanz `+0x3a` — eine Abwandlung je Schuss, nicht portiert.
+
+Und das **Pumpen**: der Heldentick 0x8c10a9cc..0x8c10aa68 spielt nur für die Spas bei Schussbild
+`ctx+0x118` = trunc(0,5 + 20·G) `ShotgunReload` (5/1) mit 0,5; die anderen Fälle sind leer.
+Nebenbefund, nicht portiert: 0x8c105d7e.. schaltet die `WP_NeuroCharge`-Flächen (Satz 3) und spielt
+bei `ctx+0x120` = 30 Gruppe 2 Platz 2 (`NeuroStunner_ChargeEnd`) mit 0,3 — die **Aufladung** des
+NeuroStunners.
+
+**Gebaut**: `hero_weapon_shot_sound(pos)` (`hero_weapon.c`), von `player_fire.c` (WIP) statt des
+festen Phat4-Klangs gerufen; `HERO_EMIT` in `hero_aim_pose.c` (Nachladeklänge jetzt im Raum am
+Helden, 3000..10000); Pumpen bei Schussbild 20.
+
+Gemessen, S22_GS, `HH_FIRE_TEST=1 HH_RELOAD_TEST=1470`, vorübergehend Gegenstand 0x5b
+(zurückgenommen): Waffe 3 `NeuroStunner_Shot`, 4 `Mp5_Shot + Mp5_Shot_Mec`, 5 `ShotGunShot` +
+`fire frame 20: ShotgunReload gain 0.50`, 6 `MissileLauncherFire`, 10 `GunSilenced_Shot`, 1
+`Phat4_Shot` — alle mit gültiger Quelle. Regression 11/12/27/47 unverändert.

@@ -44,6 +44,8 @@ int  hero_weapon_current(void);                 /* ctx+0x1ac */
 void hero_weapon_select(int w);                 /* FUN_8c1020b4 */
 int  hero_weapon_select_item(int item_id);      /* FUN_8c08feb4, 1 = done */
 void hero_weapon_shot(void);                    /* flame on, FUN_8c1000c8 */
+/* (803) the weapon's own shot sound(s) at pos; source handle or -1 */
+int  hero_weapon_shot_sound(const float pos[3]);
 /* Once a frame with the player: re-equip on demand (FUN_8c1022c8), flame. */
 void hero_weapon_tick(struct GameObject *hero, float g);
 /* FUN_8c101f9c on a model, and mark the hero for re-equipping. */

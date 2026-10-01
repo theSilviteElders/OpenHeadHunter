@@ -9,6 +9,7 @@
 #include "asb_vm.h"
 #include "act_loader.h"
 #include "hero_wall.h"
+#include "hero_input.h"
 #include "game_mode.h"
 
 #define CS_SLOTS   256
@@ -367,8 +368,14 @@ static void approach(float *cur, float *lim, float goal, float rate, float smoot
     float k = smooth * G; if (k > 1.0f) k = 1.0f;
     float d = goal - *lim;
     if (angle) d = wrap_pi(d);
-    if (d > 0.0f) { *lim += rate * G; if (angle ? wrap_pi(goal - *lim) < 0.0f : *lim > goal) *lim = goal; }
-    else if (d < 0.0f) { *lim -= rate * G; if (angle ? wrap_pi(goal - *lim) > 0.0f : *lim < goal) *lim = goal; }
+    /* (788) the step against the remaining distance, not a sign test after
+     * the step: with mode 10's rotation rate of 25 rad a frame the step
+     * overshot by several turns, the wrapped sign came out either way and
+     * the limiter wandered off (-200, -450, ...) */
+    float step = rate * G;
+    if (fabsf(d) <= step) *lim = goal;
+    else *lim += d > 0.0f ? step : -step;
+    if (angle) *lim = wrap_pi(*lim);
     float e = *lim - *cur;
     if (angle) e = wrap_pi(e);
     *cur += e * k;
@@ -540,6 +547,50 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
     look_at_euler(P, T, k->goal_rot);
 }
 
+/* (788) slot 4 = the engine's mode-10 camera, FUN_8c035c08 -- with no
+ * lock-on target (0x8c1488b4 == 0; the port has no ctx+0x290) the RUNNING
+ * camera, read from 0x8c03624e..0x8c036448:
+ *   smoothing 25 / 0.2, 25 / 0.15 (0x8c035dc0: no lock-on target);
+ *   E = (X, 100, Z) x hero matrix, X = +30 when ctx+0x338 == 1, else -30,
+ *   Z = 160 (100 when ctx+0x158 != 0 -- not in the port); the hero faces
+ *   local -Z, so E is 160 BEHIND him, 100 up, 30 to the side;
+ *   S = (0, -30, 0) x hero matrix; _cam (mode 2) S -> E: a hit puts E at
+ *   the hit point + its normal, and if S -> (E.x, anchor.y + 100, E.z) is
+ *   clear too, E.y = anchor.y + 100 (anchor = feet + 80);
+ *   T = (0, 0, -300) x hero matrix with T.y = anchor.y + 20 -- 300 ahead;
+ *   goal = E, goal_rot = look_at(E, T).  Flags 0x80: no common _cam pass. */
+static void mode10_step(CsCamera *k, const float hero_pos[3])
+{
+    g_rate_pos = 25.0f; g_smooth_pos = 0.2f; g_rate_rot = 25.0f; g_smooth_rot = 0.15f;
+    float X = hero_wall_side() == 1 ? 30.0f : -30.0f;
+    float yaw = g_hero_yaw;
+    /* the port's object matrix is the DC's: row0 = (cos, 0, -sin), row2 =
+     * (sin, 0, cos) (object.h), which wall_cam_local() applies */
+    float E[3], Sp[3], T[3];
+    wall_cam_local(hero_pos, yaw, X, 100.0f, 160.0f, E);
+    wall_cam_local(hero_pos, yaw, 0.0f, -30.0f, 0.0f, Sp);
+    wall_cam_local(hero_pos, yaw, 0.0f, 0.0f, -300.0f, T);
+    float anchor_y = hero_pos[1] + 80.0f;
+    T[1] = anchor_y + 20.0f;
+    ActHit h;
+    if (asb_camera_query_segment(Sp, E, &h)) {
+        float hn[3] = { h.normal[0], h.normal[1], h.normal[2] };
+        float l = sqrtf(hn[0] * hn[0] + hn[1] * hn[1] + hn[2] * hn[2]);
+        if (l > 1e-6f) { hn[0] /= l; hn[1] /= l; hn[2] /= l; }
+        if (hn[0] * (E[0] - Sp[0]) + hn[1] * (E[1] - Sp[1]) + hn[2] * (E[2] - Sp[2]) > 0.0f) {
+            hn[0] = -hn[0]; hn[1] = -hn[1]; hn[2] = -hn[2];
+        }
+        for (int i = 0; i < 3; i++) E[i] = h.point[i] + hn[i];
+        float B[3] = { E[0], anchor_y + 100.0f, E[2] };
+        if (!asb_camera_query_segment(Sp, B, &h)) E[1] = anchor_y + 100.0f;
+        static int said = 0;
+        if (said < 4 && getenv("HH_CAMSCRIPT_TRACE")) { said++;
+            fprintf(stderr, "[camscript] run camera: _cam hit t %.2f -> eye (%.0f, %.0f, %.0f)\n", h.t, E[0], E[1], E[2]); }
+    }
+    memcpy(k->goal, E, sizeof(k->goal));
+    look_at_euler(E, T, k->goal_rot);
+}
+
 /* (786) FUN_8c036950's state word 0x8c2051cc, the half this port drives:
  *   1 when ctx+0x328 == 1.0 and ctx+0x338 != 0 (fully at a wall that ends
  *     beside Jack), or ctx+0x328 != 0 and ctx+0x34c and the requested slot
@@ -557,16 +608,33 @@ static int effective_slot(int sel)
     if (sel == 5 || game_mode_get() == 14) { g_wall_state = 0; return sel; }
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_WALLCAM"); on = (e && e[0] == '0') ? 0 : 1; }
+    static int run_on = -1;
+    if (run_on < 0) { const char *e = getenv("HH_RUNCAM"); run_on = (e && e[0] == '0') ? 0 : 1; }
     float W = hero_wall_contact();
-    int now = on && ((W >= 1.0f && hero_wall_side() != 0) || (W != 0.0f && hero_wall_end() && sel != 8));
+    int now = 0;
+    if (on && ((W >= 1.0f && hero_wall_side() != 0) || (W != 0.0f && hero_wall_end() && sel != 8)))
+        now = 1;
+    /* (788) 0x8c036aa0: no wall contact and ctx+0xfc (the run factor)
+     * above 0.5 -> state 2, slot 4 */
+    else if (run_on && W == 0.0f && hero_run_factor() > 0.5f)
+        now = 2;
     if (now != g_wall_state) {
-        if (now) camera_script_blend(6, 0.5f, 0.3f, 0.5f, 0.3f);
-        else     camera_script_blend(sel, 1.0f, 0.6f, 1.0f, 0.6f);
-        fprintf(stderr, "[camscript] wall camera %s (contact %.2f, side %d)\n",
-                now ? "ON -> slot 6" : "OFF", W, hero_wall_side());
+        int was = g_wall_state;
+        if (now == 1) camera_script_blend(6, 0.5f, 0.3f, 0.5f, 0.3f);
+        else if (now == 2) {
+            /* 1 -> 2: FUN_8c032cbc(4, 0.4 / 0.2 / 0.3 / 0.2); 0 -> 2 with
+             * slot 8 requested goes through the mode-14 transition camera
+             * (slot 3, FUN_8c0348a0) -- the same glide stands in for it;
+             * 0 -> 2 otherwise is FUN_8c032a72(4), a cut */
+            if (was == 1 || sel == 8) camera_script_blend(4, 0.4f, 0.2f, 0.3f, 0.2f);
+        }
+        else if (was == 1) camera_script_blend(sel, 1.0f, 0.6f, 1.0f, 0.6f);
+        /* 2 -> 0 is FUN_8c032a72(sel): a cut */
+        fprintf(stderr, "[camscript] player camera state %d -> %d (contact %.2f, side %d, run %.2f)\n",
+                was, now, W, hero_wall_side(), hero_run_factor());
         g_wall_state = now;
     }
-    return g_wall_state ? 6 : sel;
+    return g_wall_state == 1 ? 6 : g_wall_state == 2 ? 4 : sel;
 }
 
 void camera_script_set_mode12(int ox, int oy, int oz, int look_h, int fov_deg)
@@ -610,6 +678,7 @@ static void activate(CsCamera *k, const float hero_pos[3])
     if (k->flags & 0x400) band_step(k, hero_pos);
     if (k->flags & 0x200) mode12_step(k, hero_pos);
     if (k->flags & 0x100) mode11_step(k, hero_pos);
+    if (k->flags & 0x080) mode10_step(k, hero_pos);
     int glide = g_blend_pending;
     g_blend_pending = 0;
     if (!(k->flags & 0x4)) {
@@ -655,6 +724,14 @@ int camera_script_frame(float dt, const float hero_pos[3],
         k->used = 1; k->type = 13; k->flags = 0x401;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->attach = 1; k->attach_h = 70.0f;
+        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+    }
+    /* (788) and slot 4: type 10, flags 0x080 (FUN_8c0326fc(10, 4)) */
+    if (!g_cs[4].used) {
+        CsCamera *k = &g_cs[4];
+        memset(k, 0, sizeof(*k));
+        k->used = 1; k->type = 10; k->flags = 0x080;
+        k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->fov_h = 80.0f * 3.14159265f / 180.0f;
     }
     /* (786) and slot 6: type 11, flags 0x100 (FUN_8c0326fc(0xb, 6)) */
@@ -741,6 +818,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (k->flags & 0x400) band_step(k, hero_pos);
     if (k->flags & 0x200) mode12_step(k, hero_pos);
     if (k->flags & 0x100) mode11_step(k, hero_pos);
+    if (k->flags & 0x080) mode10_step(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);

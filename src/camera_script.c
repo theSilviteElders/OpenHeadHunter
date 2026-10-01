@@ -8,6 +8,8 @@
 #include "camera.h"
 #include "asb_vm.h"
 #include "act_loader.h"
+#include "hero_wall.h"
+#include "game_mode.h"
 
 #define CS_SLOTS   256
 #define CS_RATE    25.0f      /* 0x8c032c88: lim -> goal per 30-Hz frame */
@@ -39,6 +41,7 @@ typedef struct {
 } CsCamera;
 
 static CsCamera g_cs[CS_SLOTS];
+static int g_wall_state = 0;          /* (786) 0x8c2051cc, see effective_slot() */
 static int      g_prev_active = -1;
 
 /* (709) slot 8 = the engine's mode-13 camera (FUN_8c033d9c, read in its
@@ -330,6 +333,7 @@ void camera_script_reset(void)
     memset(g_cs, 0, sizeof(g_cs));
     g_prev_active = -1;
     g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0;
+    g_wall_state = 0;
     g_band[0] = 200.0f; g_band[1] = 350.0f; g_band[2] = 50.0f;
 }
 
@@ -485,6 +489,86 @@ void camera_script_blend(int slot, float a, float b, float c, float d)
  * 0/1/2) -- so it is never read. */
 static int g_m12[5] = { -500, 680, 0, 100, 80 };
 
+/* (786) slot 6 = the engine's mode-11 camera, FUN_8c035568: the WALL
+ * camera.  Read from the disassembly:
+ *   lateral L = +100 when ctx+0x338 (the side the wall ends to) is -1,
+ *   -100 when +1, else 0 (DAT_8c14886c; FUN_8c032350 ramps it, then the
+ *   handler overwrites it with the target -- so it is the target);
+ *   live smoothing 25 / 0.2 (position), 0.2 / 0.15 (rotation) -- every
+ *   frame (FUN_8c0324f4, FUN_8c032540);
+ *   yaw = look_at(ctx+0x32c, origin): facing INTO the wall; M = that yaw
+ *   (FUN_8c09acc8) at ctx+0x50, the feet; eye P = (L, 80, -250) x M, look
+ *   point T = (L, 60, -30) x M -- 250 out from the wall, beside Jack;
+ *   _cam (mode 1): feet -> feet + 100 n; a hit moves the start to the
+ *   hit point + its normal; start -> P; a hit puts P there.
+ *   goal = P, goal_rot = look_at(P, T).
+ * The handler sets no focal length; 80 degrees as for slot 8, stated. */
+static void wall_cam_local(const float pos[3], float yaw, float lx, float ly, float lz, float out[3])
+{
+    float s = sinf(yaw), c = cosf(yaw);
+    out[0] = pos[0] + lx * c + lz * s;       /* row vector x RotY (FUN_8c09aee0) */
+    out[1] = pos[1] + ly;
+    out[2] = pos[2] - lx * s + lz * c;
+}
+
+static void mode11_step(CsCamera *k, const float hero_pos[3])
+{
+    int side = hero_wall_side();
+    float L = side == -1 ? 100.0f : side == 1 ? -100.0f : 0.0f;
+    g_rate_pos = 25.0f; g_smooth_pos = 0.2f; g_rate_rot = 0.2f; g_smooth_rot = 0.15f;
+    const float *n = hero_wall_normal();
+    float zero[3] = { 0.0f, 0.0f, 0.0f }, r[3];
+    look_at_euler(n, zero, r);
+    float P[3], T[3];
+    wall_cam_local(hero_pos, r[1], L, 80.0f, -250.0f, P);
+    wall_cam_local(hero_pos, r[1], L, 60.0f, -30.0f, T);
+    float A[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
+    float B[3] = { A[0] + n[0] * 100.0f, A[1] + n[1] * 100.0f, A[2] + n[2] * 100.0f };
+    ActHit h;
+    if (asb_camera_query_segment(A, B, &h)) {
+        float hn[3] = { h.normal[0], h.normal[1], h.normal[2] };
+        float l = sqrtf(hn[0] * hn[0] + hn[1] * hn[1] + hn[2] * hn[2]);
+        if (l > 1e-6f) { hn[0] /= l; hn[1] /= l; hn[2] /= l; }
+        /* the port's polygons carry no reliable winding: face the start */
+        if (hn[0] * (B[0] - A[0]) + hn[1] * (B[1] - A[1]) + hn[2] * (B[2] - A[2]) > 0.0f) {
+            hn[0] = -hn[0]; hn[1] = -hn[1]; hn[2] = -hn[2];
+        }
+        for (int i = 0; i < 3; i++) A[i] = h.point[i] + hn[i];
+    }
+    if (asb_camera_query_segment(A, P, &h)) memcpy(P, h.point, sizeof(P));
+    memcpy(k->goal, P, sizeof(k->goal));
+    look_at_euler(P, T, k->goal_rot);
+}
+
+/* (786) FUN_8c036950's state word 0x8c2051cc, the half this port drives:
+ *   1 when ctx+0x328 == 1.0 and ctx+0x338 != 0 (fully at a wall that ends
+ *     beside Jack), or ctx+0x328 != 0 and ctx+0x34c and the requested slot
+ *     is not 8;
+ *   0 otherwise.
+ * 0 -> 1 glides to slot 6 (FUN_8c032cbc 0.5 / 0.3 / 0.5 / 0.3), 1 -> 0
+ * glides back to the requested slot (1.0 / 0.6 / 1.0 / 0.6).  The
+ * requested register itself is never touched.  Not built: ctx+0x158 (-1
+ * forces 1, +1 picks 1 or 2 by ctx+0x154), state 2 (slot 4, mode 10,
+ * FUN_8c035c08 -- the hero running, ctx+0xfc > 0.5, with a camera other
+ * than slot 8's live) and FUN_8c033d10 on the way back to slot 8.  State
+ * 3 is unreachable in the ROM (see g_m12). */
+static int effective_slot(int sel)
+{
+    if (sel == 5 || game_mode_get() == 14) { g_wall_state = 0; return sel; }
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WALLCAM"); on = (e && e[0] == '0') ? 0 : 1; }
+    float W = hero_wall_contact();
+    int now = on && ((W >= 1.0f && hero_wall_side() != 0) || (W != 0.0f && hero_wall_end() && sel != 8));
+    if (now != g_wall_state) {
+        if (now) camera_script_blend(6, 0.5f, 0.3f, 0.5f, 0.3f);
+        else     camera_script_blend(sel, 1.0f, 0.6f, 1.0f, 0.6f);
+        fprintf(stderr, "[camscript] wall camera %s (contact %.2f, side %d)\n",
+                now ? "ON -> slot 6" : "OFF", W, hero_wall_side());
+        g_wall_state = now;
+    }
+    return g_wall_state ? 6 : sel;
+}
+
 void camera_script_set_mode12(int ox, int oy, int oz, int look_h, int fov_deg)
 {
     g_m12[0] = ox; g_m12[1] = oy; g_m12[2] = oz; g_m12[3] = look_h; g_m12[4] = fov_deg;
@@ -525,6 +609,7 @@ static void activate(CsCamera *k, const float hero_pos[3])
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
     if (k->flags & 0x200) mode12_step(k, hero_pos);
+    if (k->flags & 0x100) mode11_step(k, hero_pos);
     int glide = g_blend_pending;
     g_blend_pending = 0;
     if (!(k->flags & 0x4)) {
@@ -570,6 +655,14 @@ int camera_script_frame(float dt, const float hero_pos[3],
         k->used = 1; k->type = 13; k->flags = 0x401;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->attach = 1; k->attach_h = 70.0f;
+        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+    }
+    /* (786) and slot 6: type 11, flags 0x100 (FUN_8c0326fc(0xb, 6)) */
+    if (!g_cs[6].used) {
+        CsCamera *k = &g_cs[6];
+        memset(k, 0, sizeof(*k));
+        k->used = 1; k->type = 11; k->flags = 0x100;
+        k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->fov_h = 80.0f * 3.14159265f / 180.0f;
     }
     /* (785) slot 7 likewise: type 12, flags 0x200 (FUN_8c032584 ->
@@ -632,8 +725,8 @@ int camera_script_frame(float dt, const float hero_pos[3],
             fprintf(stderr, "[camscript] floor probe (%.0f, %.0f): hero at (%.0f, %.0f, %.0f)\n", px, pz, hero_pos[0], hero_pos[1], hero_pos[2]);
         }
     }
-    int slot = camera_slot_get_active();
-    if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; return 0; }
+    int slot = effective_slot(camera_slot_get_active());
+    if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; g_blend_pending = 0; return 0; }
     CsCamera *k = &g_cs[slot];
     float G = dt * 30.0f;                        /* DAT_8c147b44: frames of the 30-Hz clock */
     if (slot != g_prev_active) {
@@ -647,6 +740,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
     if (k->flags & 0x200) mode12_step(k, hero_pos);
+    if (k->flags & 0x100) mode11_step(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);
@@ -678,7 +772,8 @@ int camera_script_frame(float dt, const float hero_pos[3],
     *out_fov_h = k->fov_h;
     static int trace = -1, n = 0;
     if (trace < 0) trace = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;
-    if (trace && (++n % 60) == 0)
+    static int every = -1; if (every < 0) { const char *e = getenv("HH_CAMSCRIPT_EVERY"); every = e ? atoi(e) : 60; if (every < 1) every = 1; }
+    if (trace && (++n % every) == 0)
         fprintf(stderr, "[camscript] slot %d eye (%.0f, %.0f, %.0f) rot (%.2f, %.2f) goal_rot (%.2f, %.2f) lim_rot (%.2f, %.2f) hero (%.0f, %.0f, %.0f) locks %d/%d scale %.2f/%.2f\n",
                 slot, k->eye[0], k->eye[1], k->eye[2], k->rot[0], k->rot[1], k->goal_rot[0], k->goal_rot[1], k->lim_rot[0], k->lim_rot[1],
                 hero_pos[0], hero_pos[1], hero_pos[2], k->lock_pitch, k->lock_yaw, k->scale[0], k->scale[1]);

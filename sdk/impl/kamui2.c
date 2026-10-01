@@ -1684,10 +1684,17 @@ int kmRender(int flip)
                 }
             }
             if (!shot_off && (long)frame_count >= shot_at) {
-                shot_off = 1;
-                kmySaveScreenshot(shot_path);
-                fprintf(stderr, "[shot] Bild %ld -> %s\n",
-                        (long)frame_count, shot_path);
+                /* HH_SHOT_COUNT=<n>: n aufeinanderfolgende Bilder, der Pfad
+                 * bekommt dann .<k> angehaengt -- fuer Flimmern zwischen
+                 * zwei Bildern, das ein Einzelbild nie zeigt. */
+                static int shot_n = -1, shot_k = 0;
+                if (shot_n < 0) { const char *e = getenv("HH_SHOT_COUNT"); shot_n = e ? atoi(e) : 1; if (shot_n < 1) shot_n = 1; }
+                char path[540];
+                if (shot_n > 1) snprintf(path, sizeof(path), "%s.%d", shot_path, shot_k);
+                else snprintf(path, sizeof(path), "%s", shot_path);
+                kmySaveScreenshot(path);
+                fprintf(stderr, "[shot] Bild %ld -> %s\n", (long)frame_count, path);
+                if (++shot_k >= shot_n) shot_off = 1;
             }
         }
     }

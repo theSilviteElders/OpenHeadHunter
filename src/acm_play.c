@@ -333,4 +333,21 @@ void acm_play_tick(float dt)
             return;
         }
     }
+    /* (786) Und JEDES Bild, nicht nur in denen mit einem Spurschritt: bei
+     * 60 Bildern je Sekunde faellt nur jedes zweite auf einen 30-Hz-Schritt,
+     * und dazwischen hatte die Spielkamera (Verfolger, Skriptkamera) `g_cam`
+     * schon neu gestellt -- in S22_GS sprang das Bild waehrend gas_cut03
+     * 23 s lang Bild fuer Bild zwischen beiden Kameras.  Der Bruchteil des
+     * Takts (g_acc) setzt die Fahrt dabei fort, statt sie 2 Bilder lang
+     * stehen zu lassen. */
+    if (g_cam_path && g_cam_len_frames > 1) {
+        Camera *cam = camera_get_active();
+        if (cam) {
+            float t = ((float)(g_frame - g_cam_start_frame) + g_acc / step) /
+                      (float)(g_cam_len_frames - 1);
+            if (t > 1.0f) t = 1.0f;
+            if (t < 0.0f) t = 0.0f;
+            cani_apply_to_camera(g_cam_path, g_cam_block, t, cam);
+        }
+    }
 }

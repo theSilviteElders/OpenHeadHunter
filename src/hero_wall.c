@@ -10,11 +10,33 @@
 static int   g_side;          /* ctx+0x338 */
 static float g_weight;        /* ctx+0x33c */
 static float g_normal[3];     /* ctx+0x32c */
+static int   g_have_normal;   /* (786) die Normale stammt vom letzten Bild */
+static float g_contact;       /* (786) ctx+0x328 */
+static int   g_end;           /* (786) ctx+0x34c */
 
 void hero_wall_reset(void)
 {
     g_side = 0; g_weight = 0.0f;
     g_normal[0] = g_normal[1] = g_normal[2] = 0.0f;
+    g_have_normal = 0; g_contact = 0.0f; g_end = 0;
+}
+
+float hero_wall_contact(void) { return g_contact; }
+int   hero_wall_end(void)     { return g_end; }
+
+/* (786) ctx+0x328, FUN_8c111862 bei 0x8c111b10..0x8c111bc2: an der Wand
+ * (ctx+0x324) +0,3 je Bild bis 1; sonst -0,3 (-0,1, wenn ctx+0x158 == 1 --
+ * das Feld hat der Port nicht) und unter 0 auf 0, dann auch ctx+0x34c = 0. */
+static void contact_step(int at_wall, float g)
+{
+    if (at_wall) {
+        g_contact += 0.3f * g;
+        if (g_contact > 1.0f) g_contact = 1.0f;
+        g_end = 1;
+    } else {
+        g_contact -= 0.3f * g;
+        if (g_contact < 0.0f) { g_contact = 0.0f; g_end = 0; }
+    }
 }
 
 int   hero_wall_side(void)   { return g_side; }
@@ -82,7 +104,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
     if (on < 0) { const char *e = getenv("HH_HERO_WALL"); on = (e && e[0] == '0') ? 0 : 1; }
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_HERO_WALL_TRACE") ? 1 : 0;
-    if (!on) return yaw;
+    if (!on) { contact_step(0, g); return yaw; }
 
     float fx, fz;
     obj_forward_from_yaw(yaw, &fx, &fz);
@@ -112,13 +134,47 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
         }
     }
 
+    /* (786) HH_WALLEND_FIND=<radius>: einmal (Bild 300) im Raster von 25
+     * um Jack die ersten Stellen, an denen eine Wand 30 vor ihm liegt und
+     * wall_side() != 0 sagt -- ein Wandende fuer die Eckkamera. */
+    {
+        static int done = 0, calls = 0;
+        const char *wf = getenv("HH_WALLEND_FIND");
+        if (wf && !done && ++calls >= 300) {
+            done = 1; int found = 0; float R = (float)atof(wf);
+            for (float x = pos[0] - R; x <= pos[0] + R && found < 8; x += 25.0f)
+                for (float z = pos[2] - R; z <= pos[2] + R && found < 8; z += 25.0f)
+                    for (int d = 0; d < 4 && found < 8; d++) {
+                        float ddx = d == 0 ? 1.0f : d == 1 ? -1.0f : 0.0f, ddz = d == 2 ? 1.0f : d == 3 ? -1.0f : 0.0f;
+                        float p0[3] = { x, pos[1] + 80.0f, z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
+                        ActHit t;
+                        if (!asb_collision_query_segment(p0, p1, &t)) continue;
+                        float q[3] = { x, pos[1], z }, n[3] = { -ddx, 0.0f, -ddz };
+                        int sd = wall_side(q, n);
+                        if (sd) { found++; fprintf(stderr, "[hero_wall] Wandende bei (%.0f, %.0f, %.0f) Normale (%.0f, %.0f) Seite %d\n", x, pos[1], z, n[0], n[2], sd); }
+                    }
+            if (!found) fprintf(stderr, "[hero_wall] kein Wandende im Umkreis %.0f\n", R);
+        }
+    }
+
     /* Die DC-Sonde schiesst von ctx+0x5c aus -- Fuesse+80 (665/666). Der
      * Port nimmt dieselbe Hoehe, aber entlang der Blickrichtung. */
     float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };
     float b[3] = { a[0] + fx * HERO_WALL_REACH, a[1], a[2] + fz * HERO_WALL_REACH };
 
+    /* (786) Wie der DC zuerst entgegen der gemerkten Normalen tasten --
+     * sonst verliert der Port die Wand, sobald die Gierfuehrung Jack an ihr
+     * entlang gedreht hat, und ctx+0x328 erreicht die 1 nie.  Erst wenn das
+     * nichts trifft, der Vorwaertsstrahl als Saat wie bisher. */
     ActHit h;
-    int hit = asb_collision_query_segment(a, b, &h);
+    float dx = fx, dz = fz;
+    int hit = 0;
+    if (g_have_normal) {
+        float bn[3] = { a[0] - g_normal[0] * HERO_WALL_REACH, a[1], a[2] - g_normal[2] * HERO_WALL_REACH };
+        hit = asb_collision_query_segment(a, bn, &h);
+        if (hit) { dx = -g_normal[0]; dz = -g_normal[2]; }
+    }
+    if (!hit) hit = asb_collision_query_segment(a, b, &h);
     if (hit) {
         /* |n.y| < 0.01 der NORMIERTEN Normalen: eine senkrechte Wand. */
         float nl = sqrtf(h.normal[0] * h.normal[0] + h.normal[1] * h.normal[1]
@@ -133,12 +189,14 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
                 /* Die Normale der Kollisionsdaten zeigt in beliebige
                  * Richtung (siehe hero_body.c) -- hier soll sie zu Jack
                  * zurueckzeigen. */
-                if (nx * fx + nz * fz > 0.0f) { nx = -nx; nz = -nz; }
+                if (nx * dx + nz * dz > 0.0f) { nx = -nx; nz = -nz; }
                 g_normal[0] = nx; g_normal[1] = 0.0f; g_normal[2] = nz;
             }
         }
     }
 
+    contact_step(hit, g);
+    g_have_normal = hit;
     if (!hit) {
         g_side = 0;
         ramp(&g_weight, 0.0f, g);

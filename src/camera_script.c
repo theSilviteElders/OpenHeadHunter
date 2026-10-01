@@ -799,6 +799,17 @@ int camera_script_frame(float dt, const float hero_pos[3],
                         px, pz, h.point[1], h.normal[0], h.normal[1], h.normal[2], h.poly_index);
                 a[1] = h.point[1] - 1.0f;
             }
+            {   /* (789) the same vertical through _dec, every mask */
+                extern int asb_dec_query_segment_masked(const float a[3], const float b[3], unsigned m, ActHit *o);
+                float c[3] = { px, 5000.0f, pz }, d[3] = { px, -5000.0f, pz };
+                for (int i = 0; i < 16; i++) {
+                    ActHit h;
+                    if (!asb_dec_query_segment_masked(c, d, 0xffffffffu, &h)) break;
+                    fprintf(stderr, "[camscript] floor probe (%.0f, %.0f): _dec hit y %.0f mask 0x%04x normal (%.2f, %.2f, %.2f)\n",
+                            px, pz, h.point[1], h.surface_mask, h.normal[0], h.normal[1], h.normal[2]);
+                    c[1] = h.point[1] - 1.0f;
+                }
+            }
             fprintf(stderr, "[camscript] floor probe (%.0f, %.0f): hero at (%.0f, %.0f, %.0f)\n", px, pz, hero_pos[0], hero_pos[1], hero_pos[2]);
         }
     }

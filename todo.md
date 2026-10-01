@@ -58652,3 +58652,20 @@ dann `click: magazine empty`. Bild: Arme vor der Brust. Regression 11/12/27/47 u
 Offen: die Nachladeklänge (RemoveClip/InsertClip an festen Bildern, 0x8c102574..), die Ruhe
 `ctx+0x114 = 0` (liegt in `player_fire.c`s `g_steady`), Magazin im Spielstand (die DC kopiert die
 ganze Tabelle `0x8c2e1e3c`, `FUN_8c0dcb04`).
+
+## (798) Die Nachladeklänge und die Ruhe nach dem Nachladen
+
+`FUN_8c1022c8` (0x8c1025d2.., Rohdisassemblat; Ghidras FPU-Lesart unbrauchbar) prüft je Waffe
+das Nachladebild `ctx+0x134` gegen trunc(0,5 + n·G) mit G = `[0x8c147b38]` = 1,0 und ruft bei
+Gleichheit `FUN_8c0d5204(emitter[ctx+0x398], gruppe, platz, {0,3}, 1)` — `ctx+0x398` läuft über
+vier Emitterplätze `ctx+0x39c..`. Pistolen (1, 2, 3, 10): **Bild 10 → Gruppe 0 Platz 2 =
+`Weapons\RemoveClip`, Bild 24 → Platz 3 = `Weapons\InsertClip`** (Gruppe 0 laut
+`docs/formats.md`: EmptyFire, CockHammer, RemoveClip, InsertClip, …). Mp5 (Bild 48 aus Gruppe
+`0x8c240090`, 44), Spas (`0x8c240098`) und Raketenwerfer (69) haben eigene Bilder — nicht portiert.
+Die 0,3 ist ein Parameter von `FUN_8c0d5204`, als Lautstärke NICHT belegt; der Port spielt mit 1,0
+wie den Schuss. Dazu die Ruhe: `FUN_8c102ef8` setzt `ctx+0x114 = 0` — `player_fire.c` (WIP)
+setzt `g_steady` beim Beginn eines Nachladens auf 0.
+
+Gemessen, S22_GS (`HH_FIRE_TEST`, `HH_RELOAD_TEST=1470`, `HH_EMITTER_TRACE`): `reload frame 10:
+Weapons\RemoveClip -> source 0`, `reload frame 24: Weapons\InsertClip -> source 1`.
+Regression 11/12/27/47 unverändert.

@@ -58619,3 +58619,36 @@ Gemessen (`HH_SAVE_DIR` im Scratchpad): S22_GS mit `HH_WEAPON=0` gespeichert (12
 über den Titel geladen (`HH_TITLE_TEST="360:s,440:d,500:a,620:a"`, Katalog 1) →
 `select 0`, `equip 0: (nothing)`. Eine Kopie des alten Spielstands (12 593 Byte) lädt weiter,
 Waffe 1. `saves/` unverändert. Regression 11/12/27/47 unverändert (12: band = Rauschen).
+
+## (797) Magazin und Nachladen — die zweite Schicht aus FUN_8c10fc30
+
+Ground truth (Rohdisassemblat):
+- **Magazin** = Satz `+0x00` der Waffenflächentabelle (`0x8c2e1e3c + w·0x48`). Größe = unteres
+  `short` des Flaggenworts der Cliptabelle (`0x8c152128 + w·0x1c`): Pistole **−10**, Upgrade/Wp_Gun
+  −16, NeuroStunner/Raketenwerfer 1, Mp5 30, Spas 8. **Negativ = Vorrat wird nie verbraucht**
+  (`FUN_8c1000c8` ruft `FUN_8c08f460` nur bei positiver Größe). Ein Schuss nimmt eine Patrone
+  (0x8c1006de).
+- **Leeres Magazin** klickt (`FUN_8c0d6462`, 0x8c10f7d6) und verwirft den ausstehenden Schuss —
+  kein Selbstnachladen, außer Größe 1 direkt nach dem Feuerclip (0x8c10f8c0).
+- **Nachladen** `FUN_8c102ef8`: nur wenn Magazin ≠ Vorrat (oder Munition frei, Gegenstand 0x5b)
+  und nicht voll; füllt auf |Größe| (positiv: höchstens der Vorrat), setzt `ctx+0x130`, Bild
+  `ctx+0x134 = 0`, Ruhe `ctx+0x114 = 0`. Ausgelöst von **Kreuz LINKS allein** (virtuelle Taste 13
+  ohne 11/12, 0x8c103886), flankengesteuert über `ctx+0x138`, nicht bei laufendem Nachladen oder
+  ausstehendem Schuss (0x8c105952). Kein Schuss während des Nachladens (0x8c10f6f2).
+- **Schicht** (0x8c1103b2.., unabhängig vom Zielfaktor): RELOAD bei Bild `ctx+0x134` über die
+  Knochen 0..14, Gewicht Bild<3 → (Bild+1)·0,25, ab Länge−7 → (Länge−Bild)/7, sonst 1;
+  `FUN_8c100b8c` zählt weiter, bei Cliplänge Ende (`ctx+0x130 = ctx+0x128 = 0`, 0x8c110494).
+- **Korrektur** `weapon_table.h`: Deskriptor `+0x40` ist **die Munitionssorte** (0x4f..0x53, die
+  gepoolten Kategorien), kein Klangereignis.
+
+**Gebaut**: `hero_weapon.c` (Magazine je Waffe, Größe, `hero_weapon_reload()`, Taste mit Flanke,
+Sonde `HH_RELOAD_TEST="<aufruf>,…"`), `hero_aim_pose.c` (Nachladeschicht, Bildzähler, Selbstnachladen
+bei Größe 1). WIP-Anschlüsse: `game_main.c` (G / Kreuz links), `player_fire.c` (kein Schuss beim
+Nachladen, Klick `Weapons\EmptyFire` bei leerem Magazin).
+
+Gemessen, S22_GS: 8 Schüsse → Magazin 2 → Nachladen auf 10 (Vorrat 0 ≠ 2), RELOAD 36 Bilder,
+Gewicht 1,00 in der Mitte; volles Magazin → verweigert; Waffe 3 (Größe 1, Vorrat 0): ein Schuss,
+dann `click: magazine empty`. Bild: Arme vor der Brust. Regression 11/12/27/47 unverändert.
+Offen: die Nachladeklänge (RemoveClip/InsertClip an festen Bildern, 0x8c102574..), die Ruhe
+`ctx+0x114 = 0` (liegt in `player_fire.c`s `g_steady`), Magazin im Spielstand (die DC kopiert die
+ganze Tabelle `0x8c2e1e3c`, `FUN_8c0dcb04`).

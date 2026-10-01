@@ -3,6 +3,7 @@
 #include "inventory.h"
 #include "object.h"
 #include "aob_loader.h"
+#include "weapon_table.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,78 @@ int hero_weapon_select_item(int id)
     return 1;                                           /* held, but no weapon row */
 }
 
+static int  s_mag[HW_WEAPONS];
+static int  s_mag_init;
+static int  s_reloading;          /* ctx+0x130 */
+static int  s_reload_armed = 1;   /* ctx+0x138 */
+
+int hero_weapon_magazine_size(int w)
+{
+    const WeaponClips *c = weapon_clips(w);
+    return c ? (int)(short)(c->flags & 0xffffu) : 0;
+}
+
+static void mag_init(void)
+{
+    if (s_mag_init) return;
+    s_mag_init = 1;
+    for (int w = 0; w < HW_WEAPONS; w++) {
+        int n = hero_weapon_magazine_size(w);
+        s_mag[w] = n < 0 ? -n : n;                     /* a level starts loaded */
+    }
+}
+
+int hero_weapon_magazine(void) { mag_init(); return s_mag[hero_weapon_current()]; }
+int hero_weapon_reloading(void) { return s_reloading; }
+
+/* the ammo item behind the descriptor (ctx+0x1f8; the port knows only the
+ * pistol's row 0) -- desc+0x40 */
+static int ammo_id(void)
+{
+    const WeaponDesc *d = weapon_desc(0);
+    return d ? d->sound : -1;
+}
+
+int hero_weapon_reload(void)
+{
+    mag_init();
+    int w = hero_weapon_current();
+    int size = hero_weapon_magazine_size(w);
+    if (w == 0 || size == 0) return 0;
+    int *mag = &s_mag[w];
+    int reserve = inventory_count(ammo_id());
+    int free_ammo = inventory_count(0x5b) > 0;           /* DAT_8c14addc: the cheat, not here */
+    int full = size < 0 ? -size : size;
+    if (!(*mag != reserve || free_ammo) || *mag == full) return 0;
+    *mag = full;
+    if (size > 0 && reserve < *mag && !free_ammo) *mag = reserve;
+    if (*mag == 0) return 0;
+    s_reloading = 1;
+    if (trace()) fprintf(stderr, "[weapon] reload %d: magazine -> %d (reserve %d)\n", w, *mag, reserve);
+    return 1;
+}
+
+void hero_weapon_reload_done(void) { s_reloading = 0; }
+
+void hero_weapon_note_reload_key(int held, int shot_pending)
+{
+    {   /* HH_RELOAD_TEST="<call>,..." -- the key held for that call */
+        static int n = 0; static const char *e = NULL; static int parsed = 0;
+        if (!parsed) { parsed = 1; e = getenv("HH_RELOAD_TEST"); }
+        n++;
+        for (const char *c = e; c && *c; ) {
+            long v = strtol(c, (char **)&c, 10);
+            if (v == n) { held = 1; if (trace()) fprintf(stderr, "[weapon] test reload key at call %d\n", n); }
+            if (*c == ',') c++; else break;
+        }
+    }
+    if (!held) { s_reload_armed = 1; return; }          /* 0x8c1038c8 */
+    if (s_reload_armed && !s_reloading && !shot_pending) {
+        s_reload_armed = 0;
+        hero_weapon_reload();
+    }
+}
+
 void hero_weapon_reset(void)
 {
     s_equip = 1;
@@ -114,6 +187,10 @@ void hero_weapon_shot(void)
     int w = hero_weapon_current();
     if (w == 0 || (w >= 7 && w <= 9)) return;
     s_flame = s_flame_len = 2.0f;                       /* 0x8c10089a */
+    mag_init();
+    if (s_mag[w] > 0) s_mag[w]--;                       /* 0x8c1006de */
+    int size = hero_weapon_magazine_size(w);
+    if (size > 0 && inventory_count(0x5b) <= 0) inventory_remove(ammo_id(), 1);
 }
 
 void hero_weapon_tick(GameObject *hero, float g)

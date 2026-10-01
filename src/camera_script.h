@@ -56,6 +56,10 @@ void camera_script_blend(int slot, float a, float b, float c, float d);
  * API[151]'s placement behind the hero; opt-in with HH_CAM8=1 (the
  * handler's own collision passes are not read), else the chase camera */
 void camera_script_set_band(float a, float b, float c);
+/* (785) slot 7, the engine's mode-12 camera (FUN_8c035974): API[145]'s
+ * five words (offset x/y/z from the hero's anchor, look height, horizontal
+ * FOV in degrees), DAT_8c148874..884 = (-500, 680, 0, 100, 80) at boot */
+void camera_script_set_mode12(int ox, int oy, int oz, int look_h, int fov_deg);
 void camera_script_init_behind(float angle_rad, const float hero_pos[3], float hero_yaw);
 /* the live camera's eye each frame the chase camera owns it (the glide's start) */
 void camera_script_note_eye(const float eye[3]);

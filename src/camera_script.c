@@ -468,6 +468,53 @@ void camera_script_blend(int slot, float a, float b, float c, float d)
     g_blend_pending = 1;
 }
 
+/* (785) slot 7 = the engine's mode-12 camera, FUN_8c035974 (read from the
+ * disassembly; activation passes 1, the per-frame driver FUN_8c036f40 0):
+ *   anchor A = 0x8c2e1a70 (ctx+0x5c, the feet + 80), off = DAT_8c148874..
+ *   87c as floats; focal +0x124 = 0.5 * width / tan(DAT_8c148884 * pi/360)
+ *   -- a horizontal FOV in degrees.  eye = A + off; the _cam layer
+ *   (FUN_8c0470da, mode 2) is asked from A - (0, 100, 0) to the eye: a hit
+ *   starts a bisection in XZ -- halve off.x/off.z, step the eye by them
+ *   toward the anchor while blocked, away again once clear, until the
+ *   first clear position or both halves are within +/-20.  Never clear:
+ *   the eye takes the last hit's height.  goal_rot = look_at(eye, A +
+ *   (0, DAT_8c148880, 0)), goal = eye.  The common pass does the rest.
+ * The SECOND block (DAT_8c148888.., API[146]) is copied over this one only
+ * in FUN_8c036950's state 3, and no instruction ever stores 3 into its
+ * state word 0x8c2051cc (writers: FUN_8c032584 with 0, FUN_8c036950 with
+ * 0/1/2) -- so it is never read. */
+static int g_m12[5] = { -500, 680, 0, 100, 80 };
+
+void camera_script_set_mode12(int ox, int oy, int oz, int look_h, int fov_deg)
+{
+    g_m12[0] = ox; g_m12[1] = oy; g_m12[2] = oz; g_m12[3] = look_h; g_m12[4] = fov_deg;
+}
+
+static void mode12_step(CsCamera *k, const float hero_pos[3])
+{
+    float A[3] = { hero_pos[0], hero_pos[1] + 80.0f, hero_pos[2] };
+    float ox = (float)g_m12[0], oz = (float)g_m12[2];
+    float from[3] = { A[0], A[1] - 100.0f, A[2] };
+    float eye[3]  = { A[0] + ox, A[1] + (float)g_m12[1], A[2] + oz };
+    ActHit h;
+    int found = 1;
+    if (hit_from_lead(from, eye, &h)) {
+        found = 0;
+        float sign = -1.0f;
+        while (ox > 20.0f || ox < -20.0f || oz > 20.0f || oz < -20.0f) {
+            ox *= 0.5f; oz *= 0.5f;
+            eye[0] += ox * sign; eye[2] += oz * sign;
+            if (hit_from_lead(from, eye, &h)) sign = -1.0f;
+            else { found = 1; break; }
+        }
+        if (!found) eye[1] = h.point[1];
+    }
+    float T[3] = { A[0], A[1] + (float)g_m12[3], A[2] };
+    memcpy(k->goal, eye, sizeof(k->goal));
+    look_at_euler(eye, T, k->goal_rot);
+    k->fov_h = (float)g_m12[4] * 3.14159265f / 180.0f;
+}
+
 /* FUN_8c032a72's tail -- or, with API[144]'s arguments pending,
  * FUN_8c032cbc: the eye and rotation start where the previous camera
  * left them (unless b / d are 1.0), and the limiter's rate becomes
@@ -477,6 +524,7 @@ static void activate(CsCamera *k, const float hero_pos[3])
     if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
+    if (k->flags & 0x200) mode12_step(k, hero_pos);
     int glide = g_blend_pending;
     g_blend_pending = 0;
     if (!(k->flags & 0x4)) {
@@ -523,6 +571,15 @@ int camera_script_frame(float dt, const float hero_pos[3],
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->attach = 1; k->attach_h = 70.0f;
         k->fov_h = 80.0f * 3.14159265f / 180.0f;
+    }
+    /* (785) slot 7 likewise: type 12, flags 0x200 (FUN_8c032584 ->
+     * FUN_8c0326fc(0xc, 7)), unless a CAMS record took the slot */
+    if (!g_cs[7].used) {
+        CsCamera *k = &g_cs[7];
+        memset(k, 0, sizeof(*k));
+        k->used = 1; k->type = 12; k->flags = 0x200;
+        k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
+        k->fov_h = (float)g_m12[4] * 3.14159265f / 180.0f;
     }
     /* HH_CAMSCRIPT_FORCE="<frame>:<slot>" -- select a CAMS slot from the
      * outside, for a look at a camera no zone of the test run reaches */
@@ -589,6 +646,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (k->flags & 0x20) rail_step(k, hero_pos);
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
+    if (k->flags & 0x200) mode12_step(k, hero_pos);
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);

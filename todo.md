@@ -58243,3 +58243,52 @@ Nebenbei: `API[467]` heißt jetzt `set_actionpoint_group_disabled(group, flag)` 
 +0x2c Gruppe, +0x28 gesperrt), INERT — der Port hat keinen Leser dieser Sperre.
 
 `src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.
+
+## (785) API[145] stellt die Engine-Kamera in Slot 7 ein — API[146] schreibt ins Leere
+
+Beide Etiketten waren *„set_global_param_block_a/b (tentative, low confidence)“*: je fünf Wörter
+in fünf Globals, kein Leser verfolgt.
+
+**Block A** (`DAT_8c148874..884`, API[145]) liest `FUN_8c035974` — der Handler der Kamera mit
+Flagge 0x200, also Modus 12, den `FUN_8c032584` per `FUN_8c0326fc(0xc, 7)` in **Slot 7** legt.
+Aufgerufen bei der Aktivierung (`FUN_8c032a72`, Argument 1) und jedes Bild (`FUN_8c036f40`,
+Argument 0). Aus der Disassembly (der Dekompilat ist FPU-Rauschen):
+
+- Anker = `0x8c2e1a70` (ctx+0x5c, Füße + 80), Versatz = die ersten drei Wörter als Float;
+- Brennweite `+0x124` = 0,5 · Breite / tan(Wort 5 · π/360) — **horizontales Sichtfeld in Grad**
+  (Konstanten 0,5 und 0,0087266 aus dem Abbild);
+- Auge = Anker + Versatz; `FUN_8c0470da` (_cam, Modus 2) von Anker − (0,100,0) zum Auge. Treffer
+  → Bisektion in XZ: Versatz halbieren, Auge darum zum Anker hin (blockiert) bzw. weg (frei)
+  schieben, bis frei oder beide Hälften in ±20; nie frei → Auge auf die Höhe des letzten Treffers;
+- Blick auf Anker + (0, Wort 4, 0); Ziel und Zielrotation `+0x148`/`+0x154`; die gemeinsame
+  Glättung und der _cam-Durchgang erledigen den Rest.
+
+Startwerte im Abbild: (−500, 680, 0, 100, 80). Nur API[145] schreibt (plus Sichern/Laden
+`0x8c0358cc`/`0x8c035920` nach `DAT_8c14889c..`).
+
+**Block B** (`DAT_8c148888..898`, API[146]) wird an genau einer Stelle gelesen: im Übergang
+von `FUN_8c036950` in seinen **Zustand 3** (B über A kopieren, Slot 7 aktivieren). Das
+Zustandswort `0x8c2051cc` hat laut Literalsuche zwei Schreiber: `FUN_8c032584` (0) und
+`FUN_8c036950` selbst — mit 0, 1 und 2, **nie 3**. Der Zweig ist unerreichbar; API[146] ist
+INERT, die 7 cd1-Aufrufe (S27_HQ_1, S52_BOMB_SEWER_1..6) ändern auf dem DC nichts.
+
+### Gebaut und gemessen
+
+`camera_script.c`: Slot 7 bekommt wie Slot 8 einen Engine-Satz (Typ 12, Flagge 0x200), sofern
+kein CAMS-Satz ihn belegt; `mode12_step()` ist der obige Handler, `camera_script_set_mode12()`
+der Einstieg für `api_145` (WIP). Abweichung, benannt: die _cam-Abfrage geht über
+`hit_from_lead()` (Treffer in den ersten 5 % zählen nicht), wie beim Bandkamera-Durchgang.
+
+S22_GS, `HH_CAMSCRIPT_FORCE="400:7"`, Startwerte:
+
+```
+[camscript] slot 7 (type 12, flags 0x200) active: eye (24648, 1287, 13316) rot (0.86, 1.57) fov 80 deg
+```
+
+Held bei (25148, 527, 13316): Auge = Held + (−500, 80 + 680, 0), genau. Bild:
+`docs/gs_slot7_mode12_785.png` — Jack von schräg oben neben den Kisten. S01_04_MOVIE setzt
+(−200, 150, 0, 120, 60) unmittelbar vor `API[143](7)` — eine Schulterkamera.
+
+Regression 11/12/27/47 sauber. Balken 3: 412 → **413/619 (66,7 %)**.
+
+`src/asb_api.c` ist eine WIP-Datei des Nutzers — bearbeitet, nicht committet.

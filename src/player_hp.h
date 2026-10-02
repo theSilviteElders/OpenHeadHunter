@@ -38,6 +38,23 @@ float player_hp_get(void);
 float player_hp_max(void);
 void  player_hp_set_max(float max_hp);
 
+/* (807) THE ARMOUR POOL ctx+0xa0.  FUN_8c1125b0 (the HP delta behind
+ * API[267] and FUN_8c10e8b6's damage) sends a NEGATIVE amount through
+ * FUN_8c112676 first: pool += a, and only what goes below 0 reaches the
+ * health.  The hero tick drains it by 0.8 / (fps/2) a frame (0x8c1036e2:
+ * -0.8 / 25|30) -- 0.8 per second.  Filled by h_adrenaline (item 56,
+ * FUN_8c090228: if ctx+0xa4 > pool, pool += ctx+0xa4 -- NOT clamped, and
+ * one adrenaline is taken) and by API[521] (no corpus caller).  API[307]
+ * zeroes it; ctx+0xa4 = 50.0.  hud_ah reads it (0x8c07d1dc ..), not drawn
+ * here. */
+float player_hp_armour(void);
+float player_hp_armour_max(void);
+void  player_hp_armour_reset(void);
+/* once a 30-Hz frame step g (1.0 = one frame) */
+void  player_hp_armour_tick(float g);
+/* FUN_8c090228's test and effect; 1 = used (the caller removes the item) */
+int   player_hp_use_adrenaline(void);
+
 /* The label the HP gauge carries -- API[443], which passes "Jack Wade" at all
  * 44 of its corpus call sites. */
 void        player_hp_set_label(const char *label);

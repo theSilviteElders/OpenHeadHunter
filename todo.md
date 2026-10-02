@@ -58929,3 +58929,36 @@ unten → Health, unten → Pistole, rechts → `confirm 2 -> weapon 1`; zweites
 Health → `Health used: 93 -> 100`; nach 5,2 s `closed`. Mit `"2,4"`: unten, rechts →
 `select 3 (Wp_NeuroStunner)`; die drei Klänge spielen. Bild: drei Namen rechts unten, die Mitte
 hervorgehoben. Regression 11/12/27/47 unverändert.
+
+## (807) Adrenalin = Rüstungsvorrat ctx+0xa0: schluckt Schaden zuerst, klingt mit 0,8/s ab
+
+Offen aus (806): die Benutzungsrückrufe außer Health (Tabelle `0x8c150d7c`). Gelesen
+(Rohdisassemblat):
+
+- **h_adrenaline (56) → `FUN_8c090228`**: wenn `ctx+0xa4` > `ctx+0xa0`: `FUN_8c112676(ctx, ctx+0xa4)`
+  und ein Adrenalin weg, Rückgabe 1. `FUN_8c112676` = Vorrat += a; fällt er unter 0, kommt der
+  Überlauf (positiv) zurück und der Vorrat steht auf 0. **Nicht gedeckelt**: bei 49,1 gibt das
+  zweite Adrenalin 99,1.
+- **Der Vorrat im Schaden**: `FUN_8c1125b0` (API[267], der Kern von `FUN_8c10e8b6`) schickt einen
+  negativen Betrag zuerst durch `FUN_8c112676`; nur der Überlauf trifft die Lebensenergie.
+- **Das Abklingen**: der Heldentick ruft bei 0x8c1036e2 `FUN_8c112676(ctx, -0,8 / (fps/2))` —
+  fps 50/60 (`DAT_8c149f5c`), also −0,8 je Sekunde. Adrenalin ist ein Schadensschild für gut eine
+  Minute.
+- API[307] (`FUN_8c026a5c`): `ctx+0xa0 = 0`, `ctx+0xa4 = 50,0`. Weitere Schreiber: API[521]
+  (`FUN_8c029608`, kein Korpusaufrufer), Spielstand. Leser: `hud_ah` (0x8c07d1dc, 0x8c07db80 …),
+  im Port nicht gezeichnet.
+- **h_shades (90) → `FUN_8c0902ae`**: schaltet die Fläche `All_Shades` am Heldenobjekt (`ctx+0x24`)
+  um, Zustand in `ctx+0x424`. **h_goggles (50) → `FUN_8c090262`**: `DAT_8c151490 = 1`,
+  `FUN_8c0dc7e4(-4, 17, 0, 50)`, `DAT_8c147b54 = 0` — nicht weiter gelesen. Beide stehen in keiner
+  Radliste (Jack/Angela), sind also nur über andere Wege benutzbar — nicht portiert.
+
+**Gebaut**: `player_hp.c/.h` — Vorrat, Abklingen (`player_hp_armour_tick`, aus `hero_weapon_tick`
+je Bild), Schadensweg über den Vorrat, `player_hp_use_adrenaline()`; `quick_select.c` benutzt
+Adrenalin; API[307] (WIP `asb_api.c`) setzt den Vorrat zurück und nullt die Magazine
+(`hero_weapon_new_game()` = `FUN_8c11256a`, offen seit (799)). Spur `HH_HP_TRACE=1`.
+
+Gemessen, S22_GS, `HH_QUICK_ITEMS="56,56"`: `adrenaline used: armour 0.0 -> 50.0`, nach ~1 s
+`49.1 -> 99.1` (ungedeckelt, wie die DC). Vorübergehende Teständerung (zurückgenommen), zweimal
+30 Schaden nach dem Adrenalin: `armour 50.00 -> 20.00, health 93`, dann `20.00 -> 0.00, health
+83`. Nebenbefund, nicht untersucht: im Direktstart von S22_GS trifft Jack ohne Zutun mehrmals
+Schaden 7 (`[hp] damage 7.00`). Regression 11/12/27/47 unverändert.

@@ -7,6 +7,7 @@
 #include "asb_level.h"
 #include "positional_audio.h"
 #include "quick_select.h"
+#include "player_hp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,6 +138,12 @@ static int ammo_id(void) { return ammo_id_of(hero_weapon_current()); }
 
 /* DAT_8c14addc (a debug gate, never set in the port) or item 0x5b held */
 static int free_ammo(void) { return inventory_count(0x5b) > 0; }
+
+void hero_weapon_new_game(void)
+{
+    for (int w = 0; w < HW_WEAPONS; w++) s_mag[w] = 0;   /* FUN_8c11256a */
+    s_mag_init = 1;
+}
 
 void hero_weapon_refill_all(void)
 {
@@ -359,6 +366,7 @@ void hero_weapon_tick(GameObject *hero, float g)
 {
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
+    player_hp_armour_tick(g);                           /* (807) the hero tick, 0x8c1036e2 */
     /* (805) FUN_8c1022c8's head, every frame (0x8c1022ce..0x8c10238e):
      *   Jack (ctx+0x28 == 0) holding item 3, the upgraded BlackGuardian:
      *     FUN_8c08f460(2, -1) drops the plain one, and weapon 1 becomes

@@ -1551,13 +1551,24 @@ void pause_menu_tick(float dt)
      * Richtung, und `DAT_8c14b73c` uebernimmt den Wert. Bei einer Breite
      * von 640 sind das genau acht Bilder je Reiterschritt.
      *
-     * Deshalb je AUFRUF ein Schritt, nicht `dt * konstante`: das ROM
-     * zaehlt Bilder. `dt` bleibt in der Signatur, weil der Haken so
-     * gerufen wird. */
-    (void)dt;
+     * Deshalb je BILD ein Schritt, nicht `dt * konstante`: das ROM
+     * zaehlt Bilder... */
     pm_tab_keys();
     pm_data_keys();
-    pm_anchor_step();
+    /* (834) ...and those are DC frames, 30 a second (the title screen's
+     * own note: rate/2): per drawn frame the slide took 4 frames at 60 Hz,
+     * 0.13 s instead of 0.27 s.  HH_TIMER_PER_FRAME=1 = the old way. */
+    static float acc = 0.0f;
+    static int per_frame = -1;
+    if (per_frame < 0) { const char *e = getenv("HH_TIMER_PER_FRAME"); per_frame = (e && e[0] && e[0] != '0') ? 1 : 0; }
+    int steps;
+    if (per_frame) steps = 1;
+    else {
+        acc += dt * 30.0f;
+        steps = (int)acc;
+        if (steps > 4) { steps = 4; acc = 0.0f; } else acc -= (float)steps;
+    }
+    for (int st = 0; st < steps; st++) pm_anchor_step();
 }
 
 /* ------------------------------------------------------------------ */

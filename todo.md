@@ -59625,3 +59625,16 @@ Unterzuständen `DAT_8c14da64` = 1/sonst, die Vorschau und die Textzeilen der
 Seite.
 **Kandidat:** Der Reiterschieber `pm_anchor_step` rechnet 80 Einheiten je
 Aufruf in DC-Bildern; das ist dieselbe Klasse wie (824)–(831).
+
+## (834) Reiterschieber des Pausenmenüs je 30-Hz-Takt
+
+`pm_anchor_step` schiebt um `PM_SLIDE_STEP = 80` Einheiten je DC-Bild
+(`DAT_8c14b748 += 80·DAT_8c14b744`): 640 Einheiten in acht DC-Bildern, also
+0,27 s. Der Port schob je Aufruf, das sind bei 60 Hz 0,13 s. Jetzt hat
+`pause_menu_tick` einen eigenen 30-Hz-Akkumulator aus seinem `dt`, wie das
+Titelbild. Der Logiktakt des Skript-VM taugt hier nicht, weil er am
+Skripttakt hängt. `HH_TIMER_PER_FRAME=1` stellt das alte Verhalten her.
+
+**Gemessen** (Testzeilen, wieder entfernt): Reiterwechsel in Bild 100, der
+Anker steht in Bild 115 auf 0 (16 Bilder); im Kontrollarm in Bild 108
+(8 Bilder). `HH_PAUSEMENU_TEST` ohne Abweichung; Regression 11/12 err=0.

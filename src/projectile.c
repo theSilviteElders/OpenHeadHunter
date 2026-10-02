@@ -2,6 +2,7 @@
  * the DC record layout, and the four places this port knowingly diverges. */
 
 #include "projectile.h"
+#include "kamui2.h"
 #include "rigid_body.h"
 #include "asb_level.h"
 
@@ -677,21 +678,17 @@ static void proj_selftest(void)
 
 void projectile_tick(void)
 {
-    static struct timespec last;
-    static int             have_last;
-
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-
-    float dt = 1.0f / 60.0f;
-    if (have_last) {
-        dt = (float)(now.tv_sec - last.tv_sec)
-           + (float)(now.tv_nsec - last.tv_nsec) * 1e-9f;
-        if (dt < 1.0f/240.0f) dt = 1.0f/240.0f;
-        if (dt > 1.0f/15.0f)  dt = 1.0f/15.0f;   /* a stall must not teleport a bullet */
-    }
-    last      = now;
-    have_last = 1;
+    /* (814) The frame's own dt (kmyGetDeltaTime: fixed under HH_FIXED_DT,
+     * else the clock capped at 0.1 s).  This used to read the wall clock
+     * itself and clamp it to at least 1/240 s: with no frame cap (max_fps=0,
+     * every headless run) a 60-Hz HH_FIXED_DT frame lasted 1/240 s here, so
+     * all fifteen readers of projectile_last_dt() -- enemy AI, the quick-
+     * select fades, armour decay, the perception counters -- ran at a
+     * quarter of the game's time, and a game running faster than 240 fps
+     * would have run them too FAST. */
+    float dt = kmyGetDeltaTime();
+    if (!(dt > 0.0f)) dt = 1.0f / 60.0f;
+    if (dt > 1.0f/15.0f) dt = 1.0f/15.0f;   /* a stall must not teleport a bullet */
     s_last_dt = dt;
 
     proj_selftest();

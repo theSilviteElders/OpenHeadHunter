@@ -59171,3 +59171,35 @@ jeden Schub. Nicht nachgebaut: der Zweig für Zustand 16 (der Port führt
 - Test, Jack in Bild 200 40 neben Gegner 0 (Level 47): `0<->1 40.0 apart,
   each 20.0`, danach „enemy 0 senses the player 2 s after the bump“.
 - Regression 11/12/27/47/32/15 err=0.
+
+## (814) projectile_last_dt() lief auf der Wanduhr: alle Headless-Zeiten bisher 4-fach zu langsam
+
+**Fund** beim Nachmessen von (813): Der Rempelzähler (60 Takte = 2 s) feuerte
+erst nach 480 Bildern. `projectile_tick()` maß seine Bildzeit selbst mit
+`clock_gettime` und klemmte sie auf mindestens 1/240 s. Ohne Bildratenbremse
+(`max_fps=0`, also jeder Headless-Lauf) dauerte ein Bild von `HH_FIXED_DT=60`
+dort 1/240 s statt 1/60 s. `HH_FIXED_DT` (kamui2.c, (556)) wirkte auf diese
+Uhr nie.
+
+**Betroffen** sind alle 15 Leser von `projectile_last_dt()`:
+- Gegnertakt, Ratten, Starrkörper, Minen;
+- Schnellwahlrad (806);
+- Schussanimation, Ruhe und Ziel des Helden;
+- Waffenschicht, Rüstungsabbau (807), NeuroStunner-Aufladung (804);
+- Bemerkzähler (811), Alarmfenster (812), Rempelzähler (813).
+
+Im Spiel mit vsync bei 60 Hz traf es kaum (dt ≈ 1/60); bei mehr als 240
+Bildern je Sekunde wäre die Zeit dort zu schnell gelaufen.
+
+**Fix:** `dt = kmyGetDeltaTime()`, nur die Obergrenze 1/15 s bleibt.
+
+**Gemessen:**
+- Rempeltest (`HH_HERO_GOTO=5:-2330:0:1390`, Level 47): erstes Anrempeln in
+  Bild 4, Sichtung in Bild 124 = 2 s (vorher 484). dt = 0,0167 statt 0,0042.
+- S22_GS: In der Szene 0 Treffer auf Jack, insgesamt 2. Die früheren
+  Trefferzahlen ((808)–(810)) wurden unter der falschen Uhr gemessen.
+- Regression 11/12/27/47/32/15 err=0.
+
+Nebenbefund zum Test aus (813): Dass Jack nicht zurückwich, lag an einer Wand
+bei x ≈ −2364. Seine Wandkollision verwirft Schübe in die Wand, also weicht
+nur der Gegner aus. Das ist kein Fehler.

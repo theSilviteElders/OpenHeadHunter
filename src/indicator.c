@@ -1,6 +1,7 @@
 /* indicator.c -- see indicator.h for the ROM derivation. */
 
 #include "indicator.h"
+#include "asb_level.h"
 #include "hud_sprite.h"
 #include "kamui2.h"
 #include "ui_text.h"
@@ -244,19 +245,25 @@ static void indicator_overlay(void)
 
         /* FUN_8c081af6's own order: advance the counters first, and a slot
          * whose fade-out reaches 0 is released before it can draw again. */
-        if (s->fade == 0) {
-            if (s->life > 0) s->life--;
-            else if (s->life == 0) { indicator_hide(s->id, 15, 1); }
-        } else if (s->fade < 0) {
-            s->fade++;
+        /* (830) once per DC frame (30 Hz), not per drawn frame: life and
+         * fades are in DC frames -- "New objective" stood 2.5 s, not 5 */
+        int gone = 0;
+        for (int st = 0; st < asb_logic_steps() && !gone; st++) {
             if (s->fade == 0) {
-                g_id_to_slot[s->id] = -1;
-                s->id = -1;
-                continue;
+                if (s->life > 0) s->life--;
+                else if (s->life == 0) { indicator_hide(s->id, 15, 1); }
+            } else if (s->fade < 0) {
+                s->fade++;
+                if (s->fade == 0) {
+                    g_id_to_slot[s->id] = -1;
+                    s->id = -1;
+                    gone = 1;
+                }
+            } else {
+                s->fade--;
             }
-        } else {
-            s->fade--;
         }
+        if (gone) continue;
 
         unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
         float px = s->x * sx, py = s->y * sy;

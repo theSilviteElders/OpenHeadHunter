@@ -76,6 +76,9 @@ int  hero_weapon_item(int w);
  * a saved magazine (FUN_8c0dc9a8 copies the table) never survives the load:
  * the port does not save it. */
 void hero_weapon_refill_all(void);
+/* (807) API[307]'s FUN_8c11256a: every magazine 0 (the next level's hero
+ * setup refills them) */
+void hero_weapon_new_game(void);
 int  hero_weapon_magazine(void);
 int  hero_weapon_magazine_size(int w);          /* signed, as in the ROM */
 int  hero_weapon_reloading(void);               /* ctx+0x130 */

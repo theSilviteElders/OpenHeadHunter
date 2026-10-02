@@ -78,6 +78,14 @@ static void use_item(int id)
         } else if (trace()) fprintf(stderr, "[quick] Health refused: already full\n");
         return;
     }
+    if (id == 56) {                                         /* (807) FUN_8c090228 */
+        float a = player_hp_armour();
+        if (player_hp_use_adrenaline()) {
+            inventory_remove(56, 1);
+            if (trace()) fprintf(stderr, "[quick] adrenaline used: armour %.1f -> %.1f\n", a, player_hp_armour());
+        } else if (trace()) fprintf(stderr, "[quick] adrenaline refused: armour %.1f\n", a);
+        return;
+    }
     if (trace()) fprintf(stderr, "[quick] use %d: callback not in the port\n", id);
 }
 

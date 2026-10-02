@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <GL/gl.h>
 #include "player_hp.h"
 #include "hud_gauge.h"
@@ -12,6 +13,39 @@
 static float g_hp      = 100.0f;
 static float g_hp_max  = 100.0f;
 static char  g_label[64] = "";
+/* (807) ctx+0xa0, the armour pool, and ctx+0xa4, its "full" mark (50.0 from
+ * API[307]'s 0x8c026aac) -- see player_hp.h */
+static float g_armour     = 0.0f;
+static float g_armour_max = 50.0f;
+
+float player_hp_armour(void)     { return g_armour; }
+float player_hp_armour_max(void) { return g_armour_max; }
+
+void player_hp_armour_reset(void)
+{
+    g_armour = 0.0f;
+    g_armour_max = 50.0f;
+}
+
+/* FUN_8c112676: pool += a; what goes below 0 comes back (positive) */
+static float armour_add(float a)
+{
+    g_armour += a;
+    if (g_armour < 0.0f) { float over = -g_armour; g_armour = 0.0f; return over; }
+    return 0.0f;
+}
+
+void player_hp_armour_tick(float g)
+{
+    if (g_armour > 0.0f) armour_add(-0.8f / 30.0f * g);     /* 0x8c1036e2: -0.8 / (fps/2) */
+}
+
+int player_hp_use_adrenaline(void)
+{
+    if (!(g_armour_max > g_armour)) return 0;               /* FUN_8c090228 */
+    armour_add(g_armour_max);
+    return 1;
+}
 
 float player_hp_get(void)  { return g_hp; }
 float player_hp_max(void)  { return g_hp_max; }
@@ -26,7 +60,11 @@ void player_hp_set_max(float max_hp)
 float player_hp_damage(float amount)
 {
     if (amount <= 0.0f) return g_hp;
-    g_hp -= amount;
+    float pool = g_armour;
+    g_hp -= armour_add(-amount);              /* (807) FUN_8c1125b0: the pool first */
+    if (getenv("HH_HP_TRACE"))
+        fprintf(stderr, "[hp] damage %.2f: armour %.2f -> %.2f, health -> %.2f\n",
+                (double)amount, (double)pool, (double)g_armour, (double)(g_hp < 0.0f ? 0.0f : g_hp));
     if (g_hp < 0.0f) g_hp = 0.0f;
     return g_hp;
 }

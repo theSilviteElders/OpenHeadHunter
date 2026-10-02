@@ -93,6 +93,16 @@ int quick_select_use_item(int id)
     /* (818) 90/50 are in the use table but in neither wheel list: their
      * real caller is the pause menu's ITEM page (the loop at 0x8c089c12
      * reads the same table), pause_menu.c's pm_item_keys since (833) */
+    if (id == 24) {                                         /* (838) FUN_8c071340 */
+        /* DAT_8c151490 = 0, then FUN_8c08a1c0("filofax", 0x65, 0x8c071310)
+         * -- and FUN_8c08a1c0 is EMPTY in the retail ROM (it spills its
+         * three arguments and returns).  0x8c071310 appears nowhere else as
+         * a literal, so the callback never runs: it would have swapped the
+         * Filofax for a LockerKey (FUN_8c08f460(24, 1); FUN_8c08f2dc(26, 1);
+         * rings, preview).  Using the Filofax does nothing, as on the DC. */
+        if (trace()) fprintf(stderr, "[quick] Filofax used: FUN_8c08a1c0 is empty, nothing happens\n");
+        return 1;
+    }
     if (id == 90) { hero_gear_use_shades(); return 1; }                       /* FUN_8c0902ae, not consumed */
     if (id == 50) { hero_gear_use_goggles(); return 1; }                      /* FUN_8c090262 */
     if (trace()) fprintf(stderr, "[quick] use %d: callback not in the port\n", id);

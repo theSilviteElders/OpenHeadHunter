@@ -59716,3 +59716,20 @@ sind jetzt aus dem Abbild bestimmt (Gegenstandssatz `0x8c14daf4 + id·0x80`):
 **Gemessen:** Filofax öffnet „Use/Cancel“; benutzen meldet „callback not in
 the port“ (FUN_8c071340 fehlt). Waffe 1 in Spalte 1 öffnet „Equip“ und wird
 ausgerüstet. Regression 11/12 err=0.
+
+## (838) Filofax: der Effekt ist in der Verkaufsfassung leer (ROM-belegt)
+
+Der Handler `FUN_8c071340` für ID 24 setzt `DAT_8c151490 = 0`, ruft
+`FUN_8c08a1c0("filofax", 0x65, 0x8c071310)` und liefert 1.
+- `FUN_8c08a1c0` ist auch in den Opcodes leer (0x8c08a1c0..ca: drei
+  Argumente auf den Stapel, `rts`) und hat genau diese eine Aufrufstelle
+  (0x8c071350).
+- Der Rückruf 0x8c071310 steht im ganzen Abbild nur einmal als Literal
+  (0x8c071374), als dieses Argument. Er läuft also nie.
+- Er hätte getauscht: Filofax −1 (`FUN_8c08f460(24, 1)`), **LockerKey** (26)
+  +1 (`FUN_8c08f2dc(26, 1)`), danach Ringe, Vorschau, `FUN_8c083b94`.
+  Gestrichener Inhalt: „im Filofax steckt ein Schlüssel“.
+
+**Port:** `quick_select_use_item(24)` liefert 1 und tut nichts, wie die DC.
+Die Spur `HH_QUICK_TRACE` nennt den Grund. Damit sind alle fünf Handler der
+Nutztabelle `0x8c150d7c` abgebildet. Regression 11 err=0.

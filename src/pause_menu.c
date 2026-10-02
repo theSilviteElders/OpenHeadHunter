@@ -1568,7 +1568,7 @@ static void pm_item_use(int id, int tr)
         if (tr) fprintf(stderr, "[pause-item] use %d (%s): DAT_8c14da50 = 1 (not usable)\n", id, inventory_item_name(id));
         return;
     }
-    int had = quick_select_use_item(id);          /* 0 for 24: FUN_8c071340 not in the port */
+    int had = quick_select_use_item(id);
     if (tr) fprintf(stderr, "[pause-item] use %d (%s): %s, %d left\n", id, inventory_item_name(id),
                     had ? "callback" : "callback not in the port", inventory_count(id));
     if (inventory_count(id) < 1) inventory_rings_rebuild();          /* DAT_8c14d770 */

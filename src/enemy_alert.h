@@ -40,10 +40,8 @@
  * ================= Was dieser Port daraus macht =================
  *
  * `enemy_alert_global_set()` bildet den Schreiber ab, `enemy_alert_deliver()`
- * die zwei Zeilen der Verbraucher. Die **Bedingungen**, unter denen die DC
- * auffrischt, sind hier nicht nachgebaut: der Port setzt das Global je Bild
- * aus der Heldenposition. Das steht so hier, damit niemand es fuer belegt
- * haelt -- es ist eine Vereinfachung, keine Lesung.
+ * die zwei Zeilen der Verbraucher. Die Bedingungen, unter denen die DC
+ * auffrischt, sind seit (812) gelesen und nachgebaut -- siehe unten.
  */
 
 /* Die 80 aus `fmov 0x42a00000` -- an beiden Enden der Kette dieselbe. */
@@ -60,6 +58,24 @@ int  enemy_alert_global(float out[3]);
 int  enemy_alert_deliver(float out[3]);
 
 void enemy_alert_reset(void);
+
+/* (812) DIE BEDINGUNG, unter der die DC auffrischt -- jetzt gelesen
+ * (FUN_8c059384, 0x8c0594a6..0x8c059548 und 0x8c0596b4..0x8c0596ee):
+ *   gesehen (Bit 2):  gegner+0x4bb0 = Held, Y+80; 0x8c235588 = dasselbe;
+ *                     DAT_8c14b0dc = (fps/2)*2 Takte = 2 s; DAT_8c14b0e0 = 0
+ *   jeder Scan:       wenn DAT_8c14b0dc != 0 und Gegnerzustand nicht 7/8:
+ *                     0x8c235588 = Held, Y+80
+ *   FUN_8c0582f4:     DAT_8c14b0dc-- je Gegnertakt (hinter DISABLE ALL)
+ *   FUN_8c0570b4:     DAT_8c14b0dc = 0 (API[170], Levelstart der Gegner)
+ * Die Alarmposition folgt dem Helden also nur bis 2 s nach der letzten
+ * Sichtung und bleibt dann als ZULETZT BEKANNTER ORT stehen.  Nicht
+ * nachgebaut: der Ausschluss der Zustaende 7/8 (der Port fuehrt +0x11c
+ * nicht) -- das Fenster frischt nach jedem Scan auf, einmal je Takt. */
+void enemy_alert_seen(const float hero_pos[3]);     /* gesehen: Fenster auf 2 s */
+void enemy_alert_tick(float dt);                    /* DAT_8c14b0dc-- */
+void enemy_alert_follow(const float hero_pos[3]);   /* auffrischen, solange offen */
+float enemy_alert_window(void);                     /* Restsekunden */
+void enemy_alert_window_reset(void);                /* FUN_8c0570b4 */
 
 /* HH_ENEMY_ALERT_TRACE=1 druckt den Erzeuger (jedes 300. Bild) und jede
  * Auslieferung. HH_ENEMY_ALERT_TEST=1 rechnet die Kette einmal ohne

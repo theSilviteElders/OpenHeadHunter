@@ -59104,3 +59104,33 @@ Gegner (`(DAT_8c14b62c & 7) == (id & 7)`, `FUN_8c01f5a4`); der Port fragt die
 Sichtlinie jedes 3. Bild. Der Seen-Zweig setzt außerdem `0x8c14b0dc = (fps/2)*2`
 und `0x8c14b0e0 = 0` und nullt `+0x4bd8` aller Gegner sowie bei den Zuständen
 2/25/22 `+0x4b78`.
+
+## (812) Die Alarmposition folgt Jack nur 2 s nach der letzten Sichtung
+
+**ROM:** (755) hatte den Schreiber von `0x8c235588` gefunden, die Bedingung
+aber offen gelassen; der Port setzte die Position jedes Bild auf Jack. Jetzt
+gelesen (`FUN_8c059384`):
+- **Gesehen** (0x8c0594a6..0x8c059548): `gegner+0x4bb0` = Held, Y+80; davon
+  12 Byte nach `0x8c235588` und `0x8c14b0d0`; `DAT_8c14b0dc = (fps/2)*2`;
+  `DAT_8c14b0e0 = 0`.
+- **Jeder Scan** (0x8c0596b4..0x8c0596ee): Ist `DAT_8c14b0dc` ungleich 0 und
+  der Gegnerzustand `+0x11c` weder 7 noch 8, dann `0x8c235588` = Held, Y+80.
+- `FUN_8c0582f4` zieht `DAT_8c14b0dc` je Gegnertakt um 1 ab (nach dem
+  DISABLE-ALL-Ausstieg); `FUN_8c0570b4` (API[170]) setzt es auf 0.
+
+`(fps/2)*2` Takte bei `fps/2` Takten je Sekunde sind **2 s**, bei 50 wie bei
+60 Hz. Danach bleibt die Position als zuletzt bekannter Ort stehen. Den
+bekommen API[570] und der Raum-Respawn (662) über `enemy_alert_deliver`.
+Vorher wussten neu gesetzte Gegner im Port immer, wo Jack gerade ist.
+
+**Port:** `enemy_alert_seen/_tick/_follow/_window/_window_reset`
+(`enemy_alert.c`). Beide Wahrnehmungswege rufen beim Sehen `enemy_alert_seen`,
+der Gegnertakt zählt herunter und führt die Position nur bei offenem Fenster
+nach; `asb_enemy_spawns_reset` schließt das Fenster. Der Ausschluss der
+Zustände 7/8 fehlt, weil der Port `+0x11c` nicht führt.
+
+**Gemessen:** `HH_ENEMY_ALERT_TEST=1` druckt nach 1,9 s X=200 (folgt noch) und
+nach 2,1 s X=200 (folgt nicht mehr), Rest 0,00 s. In S22_GS öffnet die erste
+Sichtung das Fenster, und es bleibt offen, solange Gegner Jack sehen. In 47
+sieht niemand Jack, die Position bleibt ungesetzt (vorher jedes Bild Jack).
+Regression 11/12/27/47/32/15 err=0.

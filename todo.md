@@ -59073,3 +59073,34 @@ langsamen Weg, einen Zähler `+0x4bcc` bis `(fps/2)*5`. Sichtlinie und Kugel
 **Projektilplatz** 8. Darum schwankte der Wert für Index 12. Mit dem Halten
 fallen in S22_GS weniger Schüsse, band = 3; das sind genau die drei
 Kamerazeilen, die beide Arme gleich haben.
+
+## (811) Der Bemerkzähler enemy+0x4bcc: fünf Sekunden bemerkt = gesehen
+
+**ROM** (`FUN_8c059384`, 0x8c059468..0x8c05966e, aus den Opcodes):
+- Keine Sichtlinie (+0xe8) oder Debugschalter `DAT_8c14adcc` → Zähler = 0.
+- Kugel (+0xec) **oder** Zähler == `(fps/2)*5` (150 bei 60 Hz, 125 bei 50 Hz;
+  `DAT_8c149f5c`) **oder** Weltalarm 3 → gesehen (Bit 2): letzte Heldenposition
+  +80 nach `+0x4bb0`, `0x8c235588` und `0x8c14b0d0`, Zähler = 0.
+- Sonst: Abstand `+0xd0` nicht unter `(ushort)profil+0x2c` (Bemerkweite) → 0.
+  Bei Weltalarm 0 Höhenunterschied über 250 (0x8c059688) → 0. Winkel zur
+  Blickrichtung (`+0xdc` − `ki+0x74`, `FUN_8c056bfc` gefaltet) unter 0,349 rad
+  (0x8c059690, 20°) → Bit 0x80000, `DAT_8c14b0f4 = 1`, **Zähler + 1**,
+  Heldenposition +80 nach `+0x4bb0`. Passt nur der Winkel nicht, bleibt der
+  Zähler stehen.
+
+**Port:** Das Bit 0x80000 war schon da, ohne Zähler. Jetzt zählt
+`AsbEnemySpawn.notice_ticks` in 30-Hz-Takten (`dt·30`); ab 150 Takten gilt der
+Held als gesehen. Die Bitprüfung nutzt denselben Zweig wie der Zähler.
+`HH_NOTICE_TRACE=1` druckt jede Beförderung. `asb_api.c` ist WIP, daher nicht
+committet.
+
+**Gemessen:** In 12/15/16/47/52 kommt der Zweig ohne Eingriff nie zum Zug: Wer
+bemerkt, sieht in diesen Startlagen sofort, oder niemand bemerkt. Gegenprobe
+mit testweise abgeschalteter Kugel in S22_GS: Gegner 3 befördert nach 5 s
+Bemerken. Regression 11/12/27/47/32/15 err=0.
+
+Nicht nachgebaut: Die DC rechnet Sichtlinie und Kugel nur jedes 8. Bild je
+Gegner (`(DAT_8c14b62c & 7) == (id & 7)`, `FUN_8c01f5a4`); der Port fragt die
+Sichtlinie jedes 3. Bild. Der Seen-Zweig setzt außerdem `0x8c14b0dc = (fps/2)*2`
+und `0x8c14b0e0 = 0` und nullt `+0x4bd8` aller Gegner sowie bei den Zuständen
+2/25/22 `+0x4b78`.

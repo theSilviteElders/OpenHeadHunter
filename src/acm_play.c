@@ -1,5 +1,6 @@
 /* (445) Siehe acm_play.h fuer die Herkunft jedes Schrittes. */
 #include "acm_play.h"
+#include "game_mode.h"
 #include "acm_loader.h"
 #include "object.h"
 #include "cani_loader.h"
@@ -47,6 +48,7 @@ static int   g_prev_playing[ACM_MAX_TRACKS];
 static const CaniPath *g_cam_path;
 static int   g_cam_block, g_cam_start_frame, g_cam_len_frames;
 
+static int g_mode_before;    /* (808) the mode FUN_8c04b1bc restores */
 int acm_play_active(void) { return g_scene != NULL; }
 int acm_play_frame(void)  { return g_frame; }
 
@@ -106,6 +108,11 @@ int acm_play_start(int handle)
     g_pos_set = g_cams = g_sound_skipped = g_fx_skipped = 0;
     g_cam_path = NULL; g_cam_block = -1; g_cam_start_frame = 0; g_cam_len_frames = 0;
     kmySetOverlaySuppress(1);   /* (448) FUN_8c04ad62 beim Betreten */
+    /* (808) FUN_8c04b1bc: FUN_8c073870(0x17) vor der Schleife, danach der
+     * alte Modus zurueck. Im Modus 0x17 ueberspringt der Objekttakt den
+     * HELDENtick FUN_8c103168 (0x8c0f1e16, ebenso 0/18/29). */
+    g_mode_before = game_mode_get();
+    game_mode_set(0x17);
 
     /* (449) Der Tonruf. Die Konsole bereitet ihn in `API[432]` auf Stromplatz 3
      * vor (`FUN_8c02e41c(3, name)`) und startet ihn beim Betreten
@@ -134,6 +141,7 @@ void acm_play_stop(void)
 {
     if (!g_scene) return;
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
+    if (game_mode_get() == 0x17) game_mode_set(g_mode_before);   /* (808) */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
                     "%d Posen gestartet, %d Kamerapfade, Tonruf %s, %d Effektschaltungen "
                     "uebersprungen\n",

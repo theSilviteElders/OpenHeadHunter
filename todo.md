@@ -59332,3 +59332,25 @@ das Menü.
 von `pause_menu.c`. Selbsttest `HH_GEAR_TEST=1`: API[552](1) → 1; Menü auf →
 0 (gesichert 1); zu → 1; auf + API[552](0) in Modus 2 → 0; zu → 0, „ok“.
 Regression 11/27 err=0.
+
+## (820) Schussklänge: Tonhöhe je Schuss −30..29 (Pitch-Feld des Klangexemplars)
+
+**ROM:**
+- `FUN_8c1000c8` zieht bei 0x8c100816 `FUN_8c0b6cc4(−30, 30)` nach
+  `r15+92` und reicht den Wert bei den Pistolen (1/2, 0x8c100892), der
+  schallgedämpften Pistole (10, 0x8c100924) und der Spas (5, 0x8c100a9c)
+  mit Flagge 2 an `FUN_8c0d5204`.
+- Dort ersetzt Flagge 2 den Pitch des .SEQ-Schritts (Schrittbyte 6) durch
+  diesen Wert, und der Klangticker summiert ihn mit `+0x3c` in den
+  Parameterblock des Treibers (0x8c0d3cc0).
+
+**Einheit, erschlossen, nicht bis zum Ende verfolgt:** Der ARM-Treiber führt
+die Kanalfrequenz als 10-Bit-Bruchteil mit Übertrag in ein 4-Bit-Oktavfeld
+(`FUN_00003fa8`, Memory zu AUDIO64). Eine Einheit ist dann 1/1024 Oktave,
+−30..29 also etwa ±35 Cent. Die .SEQ-Dateien nutzen +1..+3 (23 Schritte).
+
+**Port:** `hero_weapon_shot_sound` setzt für 1/2/5/10 die OpenAL-Tonhöhe
+2^(p/1024) mit p = −30 + rand() % 60.
+
+**Gemessen:** S22_GS mit Dauerfeuer: Pitch +8, +15, +5, +5, +18, −22 auf den
+ersten sechs Schüssen. Regression 11/12 err=0.

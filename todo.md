@@ -59492,3 +59492,22 @@ der DC ist `g` im 30-Hz-Takt 1: 60–90 Takte, 2–3 s, wie (477) es beschreibt.
 **Fix:** Der Zähler ist jetzt ein Float in Takten (60 + frand·30), abgezogen
 wird `g` je Bild. **Gemessen** (Level 32, `HH_HEAD_LOOK_TRACE=1`): Blicke über
 81, 73 und 87 Takte. Regression 11/12/32 err=0.
+
+## (827) Sekundenuhr, Spinnentakt und HUD-Blenden zählen 30-Hz-Takte
+
+Fortsetzung von (824)–(826):
+- **Sekundenuhr** `DAT_8c147b28` (`video_clock_advance`): `FUN_8c016df8`
+  erhöht sie je DC-Bild, also 30-mal je Sekunde, und `video_clock()` teilt
+  durch `video_tick_rate()` = 30. Der Port erhöhte je gezeichnetem Bild; bei
+  60 Hz lief die Uhr **doppelt so schnell**. Sie misst unter anderem das
+  Starttor des Rennens (`race_gate.c`).
+  **Gemessen:** nach 600 Bildern bei 1/60 s jetzt 10,00 s; mit
+  `HH_TIMER_PER_FRAME=1` (dem bisherigen Verhalten je Bild) 20,03 s.
+- **Spinnenpool** `spider_pool_tick` (`FUN_8c04d830`, gleicher Tick):
+  jetzt je Logiktakt.
+- **HUD-Anzeigen** `hud_gauge_tick` (`FUN_8c07d200`, „0,1 pro Bild nach der
+  Verzögerung“ in DC-Bildern): jetzt je Logiktakt.
+- Neu: `asb_logic_steps()` (`asb_level.h`) liefert die 30-Hz-Takte des
+  Bildes. `asb_vm.c` und `game_main.c` sind WIP.
+
+Regression 11/12/27/47 err=0.

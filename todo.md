@@ -59511,3 +59511,17 @@ Fortsetzung von (824)–(826):
   Bildes. `asb_vm.c` und `game_main.c` sind WIP.
 
 Regression 11/12/27/47 err=0.
+
+## (828) Scheinsoldaten, Scheinwerfer und Lichtfleck-Pool je 30-Hz-Takt
+
+Direkt neben dem Spinnentakt aus (827) standen drei weitere Ticks, die auf
+der DC im Simulationstakt `FUN_8c04d830` laufen (je DC-Bild, 30 Hz) und im
+Port je gezeichnetem Bild liefen:
+- `fake_soldier_tick` (`FUN_8c0705a0`),
+- `searchlight_tick_all` (Schwenk `value ± rate` je Aufruf),
+- `glow_pool_tick` (`FUN_8c095b08`: `value += rate`, `age++` je Aufruf;
+  der Explosionsschein klang doppelt so schnell ab).
+
+Alle drei laufen jetzt in der Schleife über `asb_logic_steps()`
+(`game_main.c`, WIP). Die Selbsttests `HH_SEARCHLIGHT_TEST`/`HH_GLOW_TEST`
+melden keine Abweichung; Regression 11/12/27/47/15 err=0.

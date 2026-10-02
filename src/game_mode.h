@@ -48,6 +48,8 @@ int game_mode_runs_hero(int mode);
  * indicators also in mode 10.  Not in the pause menu (mode 2). */
 int game_mode_world_hud(void);
 int game_mode_indicators(void);
+/* (842) how often FUN_8c081af6 runs per DC frame: 0, 1 or 2 */
+int game_mode_indicator_passes(void);
 #define GM_TICK_LEVEL   0x002u
 #define GM_TICK_ZONES   0x010u
 #define GM_TICK_AI_ZONE 0x020u

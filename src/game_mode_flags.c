@@ -61,9 +61,21 @@ int game_mode_world_hud(void)
 
 int game_mode_indicators(void)
 {
-    if (world_hud_off_arm()) return 1;
+    return game_mode_indicator_passes() > 0;
+}
+
+/* (842) FUN_8c081af6 (the indicators AND the use prompts, two loops in one
+ * function, neither guarded) is called TWICE by FUN_8c04ddb4 in ordinary
+ * play: once at 0x8c04de04 when (flags & 0x40) || mode == 10, and again at
+ * 0x8c04de20 inside the world-HUD block (flags & 0x40, no letterbox), with
+ * only FUN_8c0b6b34 between.  Every life/fade counter therefore moves 2 per
+ * DC frame there, 1 in mode 10 or under the letterbox. */
+int game_mode_indicator_passes(void)
+{
+    if (world_hud_off_arm()) return 2;
     int m = game_mode_get();
-    return (game_mode_tick_flags(m) & 0x40) || m == 10;
+    int hud = (game_mode_tick_flags(m) & 0x40) != 0;
+    return ((hud || m == 10) ? 1 : 0) + ((hud && !letterbox_on()) ? 1 : 0);
 }
 
 /* (809) The object tick's hero branch (0x8c0f1dfc..0x8c0f1e42) asks

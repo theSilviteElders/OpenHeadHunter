@@ -30,8 +30,12 @@
  *   stamps now, so the first 0.4 s are locked.  A scroll sets the fade
  *   clock to now - 0.2 (fully shown at once), a confirm to now - 5.0 (the
  *   fade-out starts at once).
- * Not ported, named: the ctx+0x13c deferral (the port selects at once),
- * the icon wheel's rotation animation (the port draws the three names;
+ * (817) THE DEFERRAL: a weapon confirmed while ctx+0x13c is 0 waits in
+ *   _DAT_8c25b07c, swallows the keys, and is applied once the hero may
+ *   switch; ctx+0x13c = action weight ctx+0x188 == 0 && no reload && no
+ *   shot pending (0x8c1074ea).  The port asks only the last two.  The close
+ *   sound plays only for a weapon applied at once.  HH_QUICK_BUSY="a-b".
+ * Not ported, named: * the icon wheel's rotation animation (the port draws the three names;
  * _DAT_8c25b098/9c/a0 = 90 on up/down/confirm drive it).
  * Keyboard: 1 = up, 2 = down, 3 = right.  HH_QUICK_TEST="<call>:<u|d|r>,..."
  * holds a key on that overlay call; HH_QUICK_ITEMS="<id>,..." puts items into

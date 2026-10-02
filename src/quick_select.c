@@ -2,6 +2,7 @@
 #include "quick_select.h"
 #include "inventory.h"
 #include "hero_weapon.h"
+#include "hero_aim_pose.h"
 #include "player_hp.h"
 #include "game_mode.h"
 #include "asb_level.h"
@@ -28,6 +29,7 @@ static int   s_cursor;        /* _DAT_8c25b080 */
 static int   s_last = -1;     /* _DAT_8c25b088 */
 static int   s_conf = -1;     /* _DAT_8c25b084 */
 static float s_now, s_t0;     /* DAT_8c147b28 / _DAT_8c25b090, seconds */
+static int   s_deferred = -1;    /* _DAT_8c25b07c: a weapon waiting for ctx+0x13c */
 static float s_press = -1000.0f;  /* _DAT_8c25b094: the last action's time */
 static int   s_list[QS_MAX], s_n;
 
@@ -89,6 +91,22 @@ static void use_item(int id)
     if (trace()) fprintf(stderr, "[quick] use %d: callback not in the port\n", id);
 }
 
+/* (817) ctx+0x13c, written by the hero tick at 0x8c1074ea..0x8c107542:
+ * 1 when the action weight ctx+0x188 is 0.0, no reload (ctx+0x130) and no
+ * shot pending (ctx+0x128).  The port does not keep the action weight (the
+ * hero state machine's blend into special poses, rate ctx+0x184), so only
+ * the other two are asked. */
+static int s_calls;   /* overlay calls, for the probes */
+static int hero_may_switch(void)
+{
+    {   /* HH_QUICK_BUSY="<from>-<to>": the hero counts as busy on those calls */
+        static int parsed = 0, from = 0, to = -1;
+        if (!parsed) { parsed = 1; const char *e = getenv("HH_QUICK_BUSY"); if (e) sscanf(e, "%d-%d", &from, &to); }
+        if (s_calls >= from && s_calls <= to) return 0;
+    }
+    return !hero_weapon_reloading() && !hero_aim_pose_pending();
+}
+
 /* the four D-pad keys, virtual 11..14 */
 static void keys(int *up, int *down, int *left, int *right)
 {
@@ -117,6 +135,17 @@ static void tick(float dt)
     if (game_mode_get() != 5) return;
     int up, down, left, right;
     keys(&up, &down, &left, &right);
+    /* (817) 0x8c0ae2e8..: a deferred weapon swallows the keys and is
+     * applied as soon as the hero may switch (ctx+0x13c) */
+    if (s_deferred != -1) {
+        up = down = left = right = 0;
+        if (hero_may_switch()) {
+            hero_weapon_select_item(s_deferred);
+            if (trace()) fprintf(stderr, "[quick] deferred %d applied at %.2f s -> weapon %d\n",
+                                 s_deferred, s_now, hero_weapon_current());
+            s_deferred = -1;
+        }
+    }
     build_list();
 
     if (!s_open) {
@@ -162,17 +191,24 @@ static void tick(float dt)
     s_armed = 0;
     int id = s_list[s_cursor];
     if (inventory_item_is_weapon(id)) {
-        hero_weapon_select_item(id);
         s_last = s_conf; s_conf = id;
-        if (trace()) fprintf(stderr, "[quick] confirm %d (%s) -> weapon %d\n", id,
-                             inventory_item_name(id), hero_weapon_current());
+        if (hero_may_switch()) {                         /* 0x8c0ae7b0: ctx+0x13c */
+            hero_weapon_select_item(id);
+            sound("Menu\\QuickMenuClose");               /* only here (sound 3) */
+            if (trace()) fprintf(stderr, "[quick] confirm %d (%s) -> weapon %d\n", id,
+                                 inventory_item_name(id), hero_weapon_current());
+        } else {
+            s_deferred = id;                             /* _DAT_8c25b07c */
+            if (trace()) fprintf(stderr, "[quick] confirm %d (%s) deferred: hero busy\n", id,
+                                 inventory_item_name(id));
+        }
     } else use_item(id);
-    sound("Menu\\QuickMenuClose");
     s_t0 = s_now - 5.0f;                                 /* 0x8c0ae87c: the fade-out starts now */
 }
 
 static void overlay(void)
 {
+    s_calls++;
     tick(projectile_last_dt());
     if (!s_open || !s_n) return;
     float t = s_now - s_t0;

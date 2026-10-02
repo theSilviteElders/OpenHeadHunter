@@ -59831,3 +59831,24 @@ nicht für die Standzeit.
 **Gemessen** (S22_GS): Anzeige 109 zählt ab Bild 1403 und ist in Bild 1567
 frei (164 Bilder = 2,7 s; nach (830) waren es 330). Regression 11/12/32
 err=0.
+
+## (843) Nachprüfung der Aufrufzahlen aus (827)/(828); HUD-Blenden nur bei sichtbarem Welt-HUD
+
+Nach (842) habe ich gezählt, wie oft das ROM die umgestellten Ticks je
+DC-Bild aufruft:
+- **`FUN_8c07d200`** (HUD-Blende) steht dreimal in `FUN_8c07d2c2`, einmal
+  je Anzeige. `FUN_8c07d2c2` läuft im Welt-HUD-Block von `FUN_8c04ddb4`:
+  einmal je DC-Bild, aber nur bei Flagge 0x40 ohne Letterbox.
+  **Port:** `hud_gauge_tick` läuft jetzt nur bei `game_mode_world_hud()`
+  (`asb_vm.c`, WIP); vorher blendete es auch im Pausenmenü weiter.
+- **`FUN_8c0705a0`** (Scheinsoldaten): eine Aufrufstelle, in
+  `FUN_8c04d830`.
+- **`FUN_8c04d830`** (Leveltakt): 0x8c04f06a im Hauptablauf, dazu
+  0x8c04bca8 und 0x8c095636 (über die Modustabelle 0x8c14b4a8).
+- **`FUN_8c016df8`** (Sekundenuhr): 0x8c04f19c im Hauptablauf, dazu
+  0x8c09eab0 und 0x8c11f1d2.
+- **`FUN_8c095b08`** (Lichtschein): eine Aufrufstelle, 0x8c0c3b24.
+
+Die Nebenstellen von Leveltakt und Uhr sind Sonderschleifen; im
+gewöhnlichen Spiel läuft jeweils nur die Hauptstelle. Die 1×-Umstellung
+aus (827)/(828) bleibt richtig. Regression 11/12 err=0.

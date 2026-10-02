@@ -1,5 +1,6 @@
 /* hero_weapon.c -- see hero_weapon.h. */
 #include "hero_weapon.h"
+#include "hero_gear.h"
 #include "inventory.h"
 #include "object.h"
 #include "aob_loader.h"
@@ -203,6 +204,7 @@ void hero_weapon_note_reload_key(int held, int shot_pending)
 void hero_weapon_reset(void)
 {
     quick_select_install();                             /* (806) the D-pad wheel */
+    hero_gear_level_reset();                            /* (818) FUN_8c094e6c: goggles off */
     s_equip = 1;
     s_reloading = 0;
     s_reload_armed = 1;
@@ -367,6 +369,7 @@ void hero_weapon_tick(GameObject *hero, float g)
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
     player_hp_armour_tick(g);                           /* (807) the hero tick, 0x8c1036e2 */
+    hero_gear_tick(hero);                               /* (818) the glasses, 0x8c1031ba */
     /* (805) FUN_8c1022c8's head, every frame (0x8c1022ce..0x8c10238e):
      *   Jack (ctx+0x28 == 0) holding item 3, the upgraded BlackGuardian:
      *     FUN_8c08f460(2, -1) drops the plain one, and weapon 1 becomes

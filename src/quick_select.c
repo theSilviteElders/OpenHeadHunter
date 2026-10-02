@@ -2,6 +2,7 @@
 #include "quick_select.h"
 #include "inventory.h"
 #include "hero_weapon.h"
+#include "hero_gear.h"
 #include "hero_aim_pose.h"
 #include "player_hp.h"
 #include "game_mode.h"
@@ -88,6 +89,11 @@ static void use_item(int id)
         } else if (trace()) fprintf(stderr, "[quick] adrenaline refused: armour %.1f\n", a);
         return;
     }
+    /* (818) 90/50 are in the use table but in neither wheel list: their
+     * real caller is the pause menu's ITEM page (FUN_8c087e30 reads the same
+     * table at 0x8c089c94), which this port does not have yet */
+    if (id == 90) { hero_gear_use_shades(); return; }                         /* FUN_8c0902ae, not consumed */
+    if (id == 50) { hero_gear_use_goggles(); return; }                        /* FUN_8c090262 */
     if (trace()) fprintf(stderr, "[quick] use %d: callback not in the port\n", id);
 }
 

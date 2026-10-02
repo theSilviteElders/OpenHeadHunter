@@ -59274,3 +59274,37 @@ Sonde `HH_QUICK_BUSY="<von>-<bis>"`.
 **Gemessen** (Level 11, belegt 360–420): bestätigt bei 370 → „deferred: hero
 busy“, die Tasten bei 390/400 wirkungslos, um 7,02 s (Aufruf 421) „deferred 4
 applied -> weapon 3“. Regression 11/12/27 err=0.
+
+## (818) Sonnen- und Nachtsichtbrille: der Heldentick setzt sie jedes Bild
+
+**ROM:**
+- **Heldentick** `FUN_8c103168`, 0x8c1031ba..0x8c10330e: jedes Bild
+  `All_Shades` = 255 bei `ctx+0x424`, sonst 0. Für Jack (`ctx+0x28 == 0`)
+  zusätzlich `Goggles` und `Goggles_Head` = 255 und `All_Head` = 0, solange
+  `DAT_8c147b54` gesetzt ist, sonst umgekehrt (`FUN_8c0ffe74` auf die
+  Fläche aus `FUN_8c0ca38c`).
+- **`ctx+0x424`** schreibt nur der Rückruf `FUN_8c0902ae` (Gegenstand 90 der
+  Benutzen-Tabelle 0x8c150d7c), und zwar als Umschalter; `find_writers` findet
+  nur diese zwei Stores. Der Wert ist 0 ab dem Start: **Jack trägt die
+  Sonnenbrille anfangs nicht.** Im Port war sie immer sichtbar.
+- **`DAT_8c147b54`** hat fünf Schreiber:
+  - API[552] `FUN_8c029c34` (nicht in Modus 2);
+  - der Rückruf `FUN_8c090262` (Gegenstand 50): Flagge = 0, dazu Ereignis
+    0x11 mit (0, 50) an alle Skripte;
+  - der Levelreset `FUN_8c094e6c`: 0;
+  - Öffnen/Schließen des Pausenmenüs (`FUN_8c08a434`/`FUN_8c08a948`):
+    sichern, nullen, zurückschreiben.
+- **Benutzen-Tabelle:** 13 Health, 56 Adrenalin, 24 Filofax (`FUN_8c071340`,
+  ein eigener Bildschirm), 50 Nachtsichtbrille, 90 Sonnenbrille. 50 und 90
+  stehen in keiner Radliste. Ihr Aufrufer ist die Inventarseite des
+  Pausenmenüs (`FUN_8c087e30` liest die Tabelle bei 0x8c089c94), die der Port
+  noch nicht hat.
+
+**Port:** `hero_gear.c` (neu) führt beide Flaggen und setzt die Flächen im
+Heldentick (`hero_weapon_tick`); `hero_weapon_reset` nimmt die
+Nachtsichtbrille ab; API[552] setzt die Flagge (`asb_api.c`, WIP). Die
+Rückrufe 50/90 sind angeschlossen, aber noch ohne Aufrufer. Nicht nachgebaut:
+das Sichern beim Pausenmenü, `DAT_8c151490`. `HH_GEAR_TRACE=1`.
+
+**Gemessen:** In 11 und 27 findet der erste Tick genau 1 Fläche `All_Shades`
+und verbirgt sie, Nachtsichtbrille 0. Regression 11/12/27/47/32/15 err=0.

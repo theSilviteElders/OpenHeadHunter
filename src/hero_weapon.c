@@ -273,8 +273,13 @@ void hero_weapon_shot(void)
  * FUN_8c0d5204(emitter[ctx+0x398], cache[group], 0, ...) on the hero's
  * rotating emitters (3000..10000, see hero_aim_pose.c), gain 1.0 (flag
  * bit 0 clear).  The pistols and the Spas pass flag 2 with a random
- * -30..30 (FUN_8c0b6cc4, 0x8c100816) for instance +0x3a -- a per-shot
- * variation of a sequence field, not ported.  The Mp5 adds Mp5_Shot_Mec
+ * -30..30 (FUN_8c0b6cc4, 0x8c100816) for instance +0x3a -- (820) the
+ * PITCH field: flag 2 makes FUN_8c0d5204 take this value instead of the
+ * .SEQ step's own pitch (step byte 6, +1..+3 in the 92 files).  The unit
+ * is inferred, not traced to the end: the ARM driver keeps the channel
+ * frequency as a 10-bit fraction with a carry into a 4-bit octave
+ * (FUN_00003fa8), so one unit = 1/1024 octave and -30..29 = about +-35
+ * cents, applied here as 2^(p/1024).  Pistols (1/2), silenced (10), Spas.  The Mp5 adds Mp5_Shot_Mec
  * through FUN_8c0d6462 (slot 1, gain 1.0, 200..1500).  The NeuroStunner
  * first stops its charge loop (FUN_8c0d4b9c(ctx+0x3c4)). */
 int hero_weapon_shot_sound(const float pos[3])
@@ -286,10 +291,15 @@ int hero_weapon_shot_sound(const float pos[3])
     int w = hero_weapon_current();
     if (!k[w]) return -1;
     int h = pos_audio_emitter_start(k[w], pos[0], pos[1], pos[2], 3000.0f, 10000.0f, 1.0f, 0, 1);
+    int pit = 0;
+    if (h >= 0 && (w == 1 || w == 2 || w == 5 || w == 10)) {
+        pit = -30 + rand() % 60;                         /* FUN_8c0b6cc4(-30, 30) */
+        pos_audio_emitter_set_pitch(h, powf(2.0f, (float)pit / 1024.0f));
+    }
     if (w == 4)
         pos_audio_emitter_start("Weapons\\Mp5_Shot_Mec", pos[0], pos[1], pos[2], 200.0f, 1500.0f, 1.0f, 0, 1);
-    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d\n", w, k[w],
-                         w == 4 ? " + Mp5_Shot_Mec" : "", h);
+    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d, pitch %+d\n", w, k[w],
+                         w == 4 ? " + Mp5_Shot_Mec" : "", h, pit);
     return h;
 }
 

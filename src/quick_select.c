@@ -28,7 +28,7 @@ static int   s_cursor;        /* _DAT_8c25b080 */
 static int   s_last = -1;     /* _DAT_8c25b088 */
 static int   s_conf = -1;     /* _DAT_8c25b084 */
 static float s_now, s_t0;     /* DAT_8c147b28 / _DAT_8c25b090, seconds */
-static float s_repeat;
+static float s_press = -1000.0f;  /* _DAT_8c25b094: the last action's time */
 static int   s_list[QS_MAX], s_n;
 
 static int trace(void)
@@ -122,7 +122,8 @@ static void tick(float dt)
     if (!s_open) {
         if (!up && !down && !right) return;
         sound("Menu\\QuickMenuOpen");
-        s_open = 1; s_armed = 0; s_t0 = s_now; s_repeat = 0.25f;
+        s_open = 1; s_armed = 0; s_t0 = s_now;
+        s_press = s_now;                                 /* _DAT_8c25b094 = now: 0.4 s locked */
         s_cursor = 0;
         for (int i = 0; i < s_n; i++) if (s_list[i] == s_last) s_cursor = i;
         if (trace()) fprintf(stderr, "[quick] open: %d entr%s, on %d\n", s_n, s_n == 1 ? "y" : "ies",
@@ -137,20 +138,24 @@ static void tick(float dt)
         return;
     }
     if (!s_n) return;
+    /* (816) 0x8c0ae622..0x8c0ae6a0: right 2, up 3, down 4; within 0.4 s
+     * (0x8c0ae67c) of the last action none counts; with no key the stamp
+     * goes to now - 1 so the next press passes at once; an action stamps
+     * now.  Action 0 -- also a suppressed one -- arms right. */
     int act = right ? 2 : up ? 3 : down ? 4 : 0;
-    if (act == 0) { s_armed = 1; s_repeat = 0.0f; return; }
-    s_t0 = s_now;                                        /* a key keeps it open */
+    if (act && s_now - s_press < 0.4f) act = 0;
+    else if (!act) s_press = s_now - 1.0f;
+    if (act) s_press = s_now;
+    if (act == 0) { s_armed = 1; return; }
     if (act == 3 || act == 4) {
-        s_repeat -= dt;
-        if (s_repeat > 0.0f) return;
-        s_repeat = 0.25f;
         s_armed = 0;
+        s_t0 = s_now - 0.2f;                             /* 0x8c0ae720: fully shown at once */
         s_cursor += (act == 3) ? -1 : 1;
         while (s_cursor < 0) s_cursor += s_n;
         while (s_cursor >= s_n) s_cursor -= s_n;
         if (s_n > 1) sound("Menu\\QuickMenuScroll");
-        if (trace()) fprintf(stderr, "[quick] %s -> %d (%s)\n", act == 3 ? "up" : "down",
-                             s_list[s_cursor], inventory_item_name(s_list[s_cursor]));
+        if (trace()) fprintf(stderr, "[quick] %s -> %d (%s) at %.2f s\n", act == 3 ? "up" : "down",
+                             s_list[s_cursor], inventory_item_name(s_list[s_cursor]), s_now);
         return;
     }
     if (!s_armed) return;
@@ -163,6 +168,7 @@ static void tick(float dt)
                              inventory_item_name(id), hero_weapon_current());
     } else use_item(id);
     sound("Menu\\QuickMenuClose");
+    s_t0 = s_now - 5.0f;                                 /* 0x8c0ae87c: the fade-out starts now */
 }
 
 static void overlay(void)

@@ -59221,3 +59221,28 @@ Fortsetzung von (814): Weitere Uhren für die Spiellogik gesucht
   bleibt unverändert.
 - Messwerkzeuge (`asb_vm.c` `now_seconds`, die FPS-Anzeige in `kamui2.c`,
   `fmv_player.c` mit der Audiouhr) sind zu Recht Wanduhr.
+
+## (816) Schnellwahlrad: Wiederholtor 0,4 s, sofort voll beim Blättern, sofort aus beim Bestätigen
+
+**ROM** (`FUN_8c0ae260`, 0x8c0ae622..0x8c0ae870, aus den Opcodes):
+- **Aktion:** rechts 2, oben 3, unten 4.
+- **Wiederholtor:** Liegt das Jetzt weniger als 0,4 s (0x8c0ae67c) nach
+  `_DAT_8c25b094`, wird die Aktion 0. Ohne Taste setzt die DC den Stempel auf
+  jetzt − 1 (der nächste Druck geht sofort durch); eine Aktion stempelt jetzt.
+  Das Öffnen stempelt ebenfalls jetzt, die ersten 0,4 s sind also gesperrt.
+- **Aktion 0**, auch eine unterdrückte, setzt den Merker `DAT_8c151b30`.
+- **Oben/Unten:** Merker 0, `_DAT_8c25b098/9c = 90` (Drehanimation),
+  Cursor ∓1, Blendenuhr = jetzt − 0,2 (0x8c0ae720, sofort voll sichtbar),
+  Blätterton nur bei mehr als einem Eintrag.
+- **Bestätigen** (rechts, nur mit Merker): Waffe oder Benutzen, dann
+  Schließton und Blendenuhr = jetzt − 5,0 (0x8c0ae87c, das Ausblenden beginnt
+  sofort) und `FUN_8c07cb8e(0)`.
+
+**Port vorher:** eigene Wiederholrate von 0,25 s; jede Taste setzte die Uhr
+auf jetzt, das Rad blendete beim Blättern neu ein und blieb nach dem
+Bestätigen noch 5 s offen.
+
+**Gemessen** (Level 11, Unten ab Aufruf 300 für 90 Aufrufe gehalten, rechts
+bei 420): Öffnen, Schritte bei 5,42 / 5,82 / 6,22 s, also 0,4 s Abstand und
+0,4 s Sperre nach dem Öffnen. Das Bestätigen wählt die Waffe und schließt.
+In 27 dasselbe Muster (0,41/0,42 s wegen der Bildraster).

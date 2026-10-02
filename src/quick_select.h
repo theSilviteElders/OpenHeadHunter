@@ -24,9 +24,15 @@
  * TIMING (seconds of game time since the last key): fade in over 0.2 s
  *   (x1275), full to 5.0 s, fade out to 5.2 s, then closed.
  *
+ * (816) THE REPEAT GATE (0x8c0ae622..0x8c0ae6a0): an action within 0.4 s
+ *   (0x8c0ae67c) of the last one does not count; no key puts the stamp
+ *   _DAT_8c25b094 to now - 1, so the next press passes at once; opening
+ *   stamps now, so the first 0.4 s are locked.  A scroll sets the fade
+ *   clock to now - 0.2 (fully shown at once), a confirm to now - 5.0 (the
+ *   fade-out starts at once).
  * Not ported, named: the ctx+0x13c deferral (the port selects at once),
- * the icon wheel's rotation animation (the port draws the three names),
- * the auto-repeat pacing -- held up/down steps every 0.25 s here.
+ * the icon wheel's rotation animation (the port draws the three names;
+ * _DAT_8c25b098/9c/a0 = 90 on up/down/confirm drive it).
  * Keyboard: 1 = up, 2 = down, 3 = right.  HH_QUICK_TEST="<call>:<u|d|r>,..."
  * holds a key on that overlay call; HH_QUICK_ITEMS="<id>,..." puts items into
  * the bank once; HH_QUICK_TRACE=1 prints. */

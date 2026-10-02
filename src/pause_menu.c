@@ -2,6 +2,8 @@
 
 #include "pause_menu.h"
 #include "hero_gear.h"
+#include "ahf_archive.h"
+#include "paths.h"
 #include "inventory.h"
 #include "quick_select.h"
 #include "hero_weapon.h"
@@ -653,6 +655,8 @@ static int pm_slot_shown(int i)
 static int g_save_cur;          /* (679) DAT_8c14da48 */
 static void pm_save_draw(float a);
 static void pm_item_draw(float a);
+static void pm_item_preview_draw(float a);
+static AOBModel *g_prev_model;     /* (845) _DAT_8c246074's model */
 static int g_item_state;          /* (836) DAT_8c14da60 */
 static int g_item_col;            /* DAT_8c14da5c */
 
@@ -890,6 +894,8 @@ static void pm_draw_text(void)
             pm_save_draw(a);
         }
     }
+    if (g_tab == PM_TAB_ITEM)
+        pm_item_preview_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (845) */
     if (g_tab == PM_TAB_ITEM)
         pm_item_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (836) */
 
@@ -1347,6 +1353,7 @@ static void pm_start_button(void)
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
         inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
         g_item_state = 0;                        /* (836) */
+        g_prev_model = NULL;                     /* (845) FUN_8c08a434: _DAT_8c246074 = 0 */
         {   /* `FUN_8c08a434`: liegt ein Ziel an, wird es beim Oeffnen
              * eingeloest und das Menue springt auf DATA/Objective. Das
              * ist der Weg, auf dem ein Skript (API[302]) den Spieler auf
@@ -1525,6 +1532,145 @@ static const char *pm_item_row_text(int row)
     return locale_table_row("STRING_COLLECTION", n);
 }
 
+/* (845) The 3D preview of the chosen item -- FUN_8c08a1ce builds it,
+ * FUN_8c08529c moves and draws it every call of the ITEM drawer:
+ *   model     OBJECT\HighPoly\<record name>.AOB (HIGHPOLY.AHF), spawned
+ *             through FUN_8c09934a into _DAT_8c246074
+ *   place     x = anchor + 50, y = -20, z = DAT_8c14dab8 (0x8c08534a..62)
+ *   turn      matrix from yaw 0x8c246054 / pitch 0x8c246058 (FUN_8c09ab4a),
+ *             start 0.2 / 0.3, yaw += 0.03 per call (0x8c08543a)
+ *   fly in    DAT_8c14dabc = 1 on opening, distance DAT_8c14dab4 = 2000,
+ *             -100 per call down to 200 (0x8c08536c..e2)
+ *   fly out   DAT_8c14dabc = 0 on leaving the choice (A 0x8c089af0, B
+ *             0x8c089d14): +500 per call; at 5000 the object is destroyed
+ *             (0x8c0853e8..0x8c085422)
+ * NOT read, a fitted stand-in: the camera.  The menu's own slot (set up in
+ * FUN_8c08a434 with -500.0, 0x8c08a67c) is taken as an eye at z = -500
+ * looking down +z; the focal length 574 is what puts x = 50 at depth 700
+ * on the middle panel's centre (DC x 361). */
+static float g_prev_dist, g_prev_yaw, g_prev_pitch;
+static int   g_prev_in;
+#define PM_PREV_FOCAL 574.0f
+
+/* HIGHPOLY.AHF is not the level's archive, and game_ahf_swap_to() would
+ * reload the level archive afterwards -- so the preview reads its models
+ * straight out of that one archive, opened once (the AHF roots of paths.c),
+ * one cached model per name. */
+static AOBModel *pm_highpoly_model(const char *name)
+{
+    static ahf_archive_t *arc; static int tried;
+    static struct { char name[48]; AOBModel *m; } cache[16];
+    static int n;
+    for (int i = 0; i < n; i++) if (strcasecmp(cache[i].name, name) == 0) return cache[i].m;
+    if (!tried) {
+        tried = 1;
+        for (int r = 0; r < paths_ahf_root_count() && !arc; r++) {
+            static const char *f[2] = { "HIGHPOLY.AHF", "AHFDATA_HIGHPOLY.AHF" };
+            for (int k = 0; k < 2 && !arc; k++) {
+                char p[512];
+                snprintf(p, sizeof p, "%s/%s", paths_ahf_root(r), f[k]);
+                FILE *t = fopen(p, "rb");
+                if (t) { fclose(t); arc = ahf_open(p); }
+            }
+        }
+    }
+    if (!arc || n >= 16) return NULL;
+    char path[256];
+    snprintf(path, sizeof path, "HEADHUNTER\\OBJECT\\HIGHPOLY\\%s.AOB", name);
+    ahf_entry_t *e = ahf_find(arc, path);
+    AOBModel *m = NULL;
+    if (e && e->data) {
+        m = (AOBModel *)calloc(1, sizeof *m);
+        if (m && (!aob_load_mem(e->data, (int)e->stored_size, path, m) || m->vertex_count == 0)) {
+            aob_morph_free(m); free(m); m = NULL;
+        }
+        if (m) aob_bind_textures(m);
+    }
+    snprintf(cache[n].name, sizeof cache[n].name, "%s", name);
+    cache[n++].m = m;
+    return m;
+}
+
+static void pm_item_preview_open(int id)
+{
+    g_prev_model = pm_highpoly_model(inventory_item_name(id));
+    g_prev_dist = 2000.0f; g_prev_in = 1; g_prev_yaw = 0.2f; g_prev_pitch = 0.3f;
+}
+
+static void pm_item_preview_draw(float a)
+{
+    if (!g_prev_model) return;
+    {   /* the moves are per DC frame (30 Hz) */
+        static float acc = 0.0f;
+        acc += kmyGetDeltaTime() * 30.0f;
+        int st = (int)acc; if (st > 4) st = 4;
+        acc -= (float)(int)acc;
+        for (int k = 0; k < st; k++) {
+            if (g_prev_in) g_prev_dist = g_prev_dist > 200.0f ? g_prev_dist - 100.0f : 200.0f;
+            else if (g_prev_dist < 5000.0f) g_prev_dist += 500.0f;
+            else { g_prev_model = NULL; return; }
+            g_prev_yaw += 0.03f;
+        }
+    }
+    AOBModel *m = g_prev_model;
+    int vw = 640, vh = 480;
+    float cxp, cyp, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, 320.0f, 240.0f, PM_ALIGN_L, 0.0f, &cxp, &cyp, &sc);
+    float cy = cosf(g_prev_yaw), sy = sinf(g_prev_yaw), cp = cosf(g_prev_pitch), sp = sinf(g_prev_pitch);
+    float tx = a + 50.0f, ty = -20.0f, tz = g_prev_dist;
+
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, 0.0, 10000.0);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
+    glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (int si = 0; si < m->surface_count; si++) {
+        if (!m->surf_visible[si]) continue;
+        int bone = m->surf_bone[si];
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+        const float *W = (bni >= 0 && bni < m->node_count) ? m->nodes[bni].world_matrix : NULL;
+        uint32_t vram = aob_surf_vram_now(m, si);
+        if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
+        uint32_t argb = m->surf_argb[si];
+        glColor4ub((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, (argb >> 24) & 0xff);
+        int c = m->surf_idx_start[si], end = c + m->surf_idx_count[si];
+        for (int k = 0; k < m->surf_strip_count[si]; k++) {
+            int len = m->surf_strip_lens[si][k];
+            if (len < 3 || c + len > end) break;
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int q = 0; q < len; q++, c++) {
+                int vi = m->indices[c];
+                int ui = (c < m->index_count) ? (int)m->uv_indices[c] : -1;
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                float x = m->vertices[vi].x, y = m->vertices[vi].y, z = m->vertices[vi].z;
+                if (W) {
+                    float x2 = W[0]*x + W[1]*y + W[2]*z + W[3];
+                    float y2 = W[4]*x + W[5]*y + W[6]*z + W[7];
+                    float z2 = W[8]*x + W[9]*y + W[10]*z + W[11];
+                    x = x2; y = y2; z = z2;
+                }
+                /* yaw about y, then pitch about x */
+                float x1 = cy * x + sy * z, z1 = -sy * x + cy * z;
+                float y1 = cp * y - sp * z1, z3 = sp * y + cp * z1;
+                float X = x1 + tx, Y = y1 + ty, Z = z3 + tz + 500.0f;
+                if (Z < 1.0f) Z = 1.0f;
+                if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                glVertex3f(cxp + PM_PREV_FOCAL * X / Z * sc, cyp - PM_PREV_FOCAL * Y / Z * sc, -Z);
+            }
+            glEnd();
+        }
+    }
+    glPopAttrib();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
 /* (844) FUN_8c084cc0(x, w, y, h, alpha, rgb): a filled DC-space rectangle */
 static void pm_rect(float x, float w, float y, float h, unsigned alpha, unsigned rgb)
 {
@@ -1621,7 +1767,7 @@ static void pm_item_keys(int left, int right, int next, int use)
         static int tr1 = -1;
         if (tr1 < 0) tr1 = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
         if (left) {                              /* [ = button 3: cancel */
-            g_item_state = 0;
+            g_item_state = 0; g_prev_in = 0;     /* (845) 0x8c089d14 */
             if (tr1) fprintf(stderr, "[pause-item] choice cancelled\n");
         } else if (next) {
             g_item_row = !g_item_row;
@@ -1630,7 +1776,7 @@ static void pm_item_keys(int left, int right, int next, int use)
             int id = inventory_ring_current_id(g_item_col);
             if (g_item_row == 0 && id > 0) pm_item_use(id, tr1);
             else if (tr1) fprintf(stderr, "[pause-item] choice: Cancel\n");
-            g_item_state = 0;
+            g_item_state = 0; g_prev_in = 0;     /* (845) 0x8c089af0 */
         }
         return;
     }
@@ -1650,6 +1796,7 @@ static void pm_item_keys(int left, int right, int next, int use)
         return;
     }
     g_item_state = 1; g_item_row = 0;
+    pm_item_preview_open(id);                     /* (845) FUN_8c08a1ce(1) */
     if (tr) fprintf(stderr, "[pause-item] choice opened for %d (%s): '%s' / '%s'\n", id,
                     inventory_item_name(id), pm_item_row_text(0), pm_item_row_text(1));
 }

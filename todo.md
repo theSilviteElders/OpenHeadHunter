@@ -58962,3 +58962,39 @@ Gemessen, S22_GS, `HH_QUICK_ITEMS="56,56"`: `adrenaline used: armour 0.0 -> 50.0
 30 Schaden nach dem Adrenalin: `armour 50.00 -> 20.00, health 93`, dann `20.00 -> 0.00, health
 83`. Nebenbefund, nicht untersucht: im Direktstart von S22_GS trifft Jack ohne Zutun mehrmals
 Schaden 7 (`[hp] damage 7.00`). Regression 11/12/27/47 unverändert.
+
+## (808) Die Zwischensequenz blockiert ihr Skript, Modus 0x17, Sichtkugel statt Kegel
+
+Anlass, Nebenbefund aus (807): im Direktstart von S22_GS verlor Jack während der 23-s-Szene
+`E2_Gasstation` 42 Lebenspunkte. Drei ROM-belegte Abweichungen, in dieser Reihenfolge gefunden:
+
+1. **Sicht der Gegner.** `FUN_8c059384` (0x8c05945a..0x8c0594a6) setzt Seen_Hero, wenn die freie
+   Sichtlinie (`+0xe8`) steht UND (der Held in der Sichtkugel `+0xec` steht ODER der Weltalarm 3
+   ist). Die Kugel (`FUN_8c01df60`, (231)): Radius 0,5·R (R = `.PPF`-Marke 11), Mittelpunkt
+   Position + Blickrichtung·(0,5·R + 50), bei Weltalarm 0 Höhenfenster ±250. Der Port hatte einen
+   eigenen 120°-Kegel über die volle Reichweite. Jetzt `asb_enemy_in_sight_sphere()` in beiden
+   Wahrnehmungswegen (`asb_enemy_perceive`, `asb_enemy_attack_tick`). Der Wechsel auf Marke 12
+   bei Alarm bleibt eine Portentscheidung (markiert).
+2. **API[433] blockiert.** `FUN_8c04b1bc` läuft die Szene in einer eigenen Runde der Hauptschleife
+   ab und kehrt erst am Ende zurück; der Port startete sie nur und ließ das Skript weiterlaufen. Jetzt
+   über denselben Wartemechanismus wie API[438]s Film (`g_acm_waiter`); Spur `play_cutscene: '…'
+   laeuft nach der Szene weiter`; Kontrollarm `HH_ACM_NOBLOCK=1`.
+3. **Modus 0x17.** `FUN_8c04b1bc` setzt `FUN_8c073870(0x17)` und danach den alten Modus zurück;
+   `acm_play.c` tut das jetzt. 0x17 = 0x0827: Leveltakt ja, Zeitgeber (0x8) nein, Kartenzone des
+   Hörers (0x200, Ereignisse 0xb/0xc) nein — dieses Tor fehlte in
+   `asb_listener_zone_dispatch_events()` und ist ergänzt. Der Objekttakt (0x8c0f1dfc..) überspringt
+   in den Modi 0/18/23/29 den Heldentick `FUN_8c103168` — im Port nicht nachgebaut.
+
+Dabei ein VM-Fehler: ein eingeschobener Handler (Ereignis 0xb jedes Bild) in ein Skript, dessen
+RUMPF blockiert ist, brach nach seinem ersten `CALL_API` ab, weil die Sperrprüfung das Skript als
+blockiert sah — und parkte den Rumpf jedes Bild erneut als Fortsetzung. `FUN_8c0ce44c` prüft keine
+Sperre; jetzt hält ein eingeschobener Handler nur, wenn SEIN Aufruf die Sperre neu setzt
+(`asb_vm.c`, WIP).
+
+Gemessen, S22_GS: vorher 6 Treffer à 7 während der Szene, Skriptbefehle danach (API[272]/[312]/
+[143]/[496]/[432]) beim SZENENSTART; jetzt das Skript erst nach `[acm] Ende` weiter, 0 Meldungen
+„Fortsetzung geparkt" (vorher eine je Bild), 2 Treffer während der Szene. Rest offen: Gegner 3
+sieht Jack schon VOR der Szene (965 Einheiten, in der Kugel) und hebt den Weltalarm auf 3 — ob das
+im regulären Ablauf (nicht Direktstart) auch so ist, nicht geklärt. Regression 11/12/27/47 unverändert,
+32/15 ohne Fehler.
+Committet: `acm_play.c`; die Hälfte in `asb_api.c`/`asb_vm.c` ist WIP des Nutzers.

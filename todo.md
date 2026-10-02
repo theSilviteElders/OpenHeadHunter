@@ -59370,3 +59370,25 @@ ersten sechs Schüssen. Regression 11/12 err=0.
   dasselbe, im Spiel mit mehr als 60 Bildern je Sekunde liefen beide vorher
   zu schnell. `asb_vm.c` ist WIP und darum nicht committet.
 - Regression 11/12/27/47 err=0.
+
+## (822) Zwei Suchen ohne Ergebnis, festgehalten: Leser der Flächendeckkraft, Mündungslicht des Helden
+
+- **Deckkraft je Fläche (`obj+0x1a4`):** `FUN_8c0ffe74(obj, fläche, alpha)`
+  schreibt ein Byte in das Feld, auf das `obj+0x1a4` zeigt (0x8c0ffe90). Ein
+  Scan über 0x8c010000..0x8c130000 nach `mov.w #0x1a4,r0; mov.l
+  @(r0,rX),rY` findet 150 Ladestellen. Davon
+  - liest keine in den folgenden 60 Befehlen ein Byte über `rY` (bis auf
+    0x8c0878c0, Pausenmenü);
+  - reicht keine den Zeiger als Argument an einen Zeichner weiter (die
+    Treffer 0x8c0bb… sind der Modellparser mit einer Stapelvariablen
+    +0x1a4; 0x8c04ad84 ist das Sichern in der Szene).
+
+  Der Leser greift also über einen anderen Weg zu. Weiter offen.
+- **`JackFireLight`:** Die Heldeninitialisierung (0x8c101ec2) holt das Modell
+  `Jack\JackFireLight` und hängt es über `FUN_8c0ffea0` an den dynamischen
+  Lichtpool 0x8c233ff8 ((84)); `ctx+0x148` zeigt auf den Satz, Stärke
+  `+0x40` = 0. Im Heldenbereich 0x8c0f0000..0x8c116000 liest **keine** Stelle
+  `ctx+0x148` (die Treffer bei 0x8c0f2c..0x8c0f4d gehören zu einer anderen
+  Struktur). Wer die Stärke beim Schuss hebt, ist nicht gefunden.
+  Kandidaten: der Pool-Ticker `FUN_8c055c38` oder eine Animation des
+  Lichtmodells.

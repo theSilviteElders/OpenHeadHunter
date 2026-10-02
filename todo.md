@@ -59535,3 +59535,17 @@ gezeichnetem Bild: Türen legten ihren Weg in der halben Zeit zurück. Jetzt
 läuft der Takt `s_logic_steps`-mal je Bild (`asb_vm.c`, WIP).
 `anim_state_tick` arbeitet nur die Clip-Warteschlangen am Clipende ab und
 bleibt je Bild. Regression 11/12/27/47 err=0.
+
+## (830) Bildschirmanzeigen (Indikatoren) zählen DC-Bilder
+
+`indicator.c` zählte Lebensdauer und Blenden (`FUN_8c081af6`: erst die
+Zähler, dann zeichnen) im Overlay-Zeichenaufruf herunter, also je
+gezeichnetem Bild. Die Werte sind DC-Bilder: „New objective“
+(`video_tick_rate()·5` = 150, Anzeige 0x6d) stand 2,5 statt 5 s, und jede
+Ein- und Ausblendung lief doppelt so schnell. Jetzt läuft der Zählerteil
+`asb_logic_steps()`-mal je Zeichenaufruf.
+
+**Gemessen** (S22_GS, Testzeile, wieder entfernt): Anzeige 109 erscheint in
+Bild 3 (während der Szene ist das HUD unterdrückt und zählt nicht), zählt ab
+Bild 1423 und ist in Bild 1753 frei. 330 Bilder = 150 Takte + 15 Takte
+Ausblenden. Regression 11/12/27 err=0.

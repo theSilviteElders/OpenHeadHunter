@@ -59563,3 +59563,20 @@ Weitere Overlay-Haken mit Zählern pro Zeichenaufruf (25 Haken durchgesehen):
   Punktetafel.
 
 Selbsttest `HH_LEILA_HELP_TEST` unverändert; Regression 11/12/32 err=0.
+
+## (832) Prüfung „Zähler je Bild statt je 30-Hz-Takt“ abgeschlossen
+
+Nach (824)–(831) sind alle Abwärtszähler in `src/*.c` und alle 25
+Overlay-Haken durchgesehen. **Schon richtig** (Akkumulator über `dt·30`
+oder Rechnung mit `kmyGetDeltaTime()`): Titelbild, VR-Menü, Lizenztest,
+Radar, Schreibmaschine des Modaldialogs, LOAT-Markierungen, Punktetafel,
+Verfolgerkamera, Bewegungsspuren (`obj_tween_tick(s_logic_steps)`), Musik-
+und Rennuhr. **Ohne Zeitzähler:** Pausenmenü, Karte, `object_type`,
+Heldentod-Menü (nur Cursor), Dokumentbildschirm.
+
+**Wanduhr, absichtlich:** Untertitelspuren (`syTmrGetCount` auf der DC),
+FMV, Ladezeitmessung, die Port-eigene 3-s-Pause der Kamera nach
+Benutzereingabe.
+
+**Offen, bewusst:** API[495] (Einfrieren, der Korpus ruft nur −1, also nie
+ablaufend) und `fire_cooldown` (Port-Wert ohne ROM-Gegenstück).

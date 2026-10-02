@@ -59638,3 +59638,20 @@ Skripttakt hängt. `HH_TIMER_PER_FRAME=1` stellt das alte Verhalten her.
 **Gemessen** (Testzeilen, wieder entfernt): Reiterwechsel in Bild 100, der
 Anker steht in Bild 115 auf 0 (16 Bilder); im Kontrollarm in Bild 108
 (8 Bilder). `HH_PAUSEMENU_TEST` ohne Abweichung; Regression 11/12 err=0.
+
+## (835) ITEM-Seite: Blättern ohne Umlauf, ROM-belegt
+
+Die offene Frage aus (833) ist geklärt. Knopf 14 (Stick 10) setzt den
+Cursor auf `FUN_8c083ab0(0)`: den ersten Platz NACH dem Cursor mit der
+Kategorie der Spalte (Suche bis 256). Knopf 13 (Stick 9) nimmt
+`FUN_8c083ab0(1)`: den letzten Platz DAVOR. Ohne Treffer bleibt der Cursor
+stehen; einen Umlauf gibt es in keiner Richtung (0x8c083ab0..0x8c083b7a).
+Nur bei einer Änderung folgen Menüklang 1 und die Gleitanimation
+(`0x8c14da68 = −60`, `0x8c14da70 = 10`, `0x8c24606c = 10`). Das entspricht
+`inventory_ring_step` mit den Fensterplätzen 2 und 0 aus `FUN_8c083850`,
+also wie in (833) gemessen.
+
+Abweichung, benannt: Der Port prüft für die Ringe zusätzlich die
+Verfügbarkeitsflagge (`slot_cat`, (Rad-Gatter `FUN_8c0ae260`)). Das ROM
+blättert auf der ITEM-Seite nur über die Kategorie. Die Port-Seite hat nur
+„nächster“ (`\`); „voriger“ fehlt mangels einer fünften Taste.

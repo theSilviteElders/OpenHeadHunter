@@ -20,6 +20,9 @@
  * of a per-frame event-9 handler runs once, not every frame. */
 #include "game_mode.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 static const unsigned short k_flags[32] = {
     0xffff, 0x021f, 0x0280, 0x0201, 0x0041, 0xffff, 0xffff, 0xffff,
     0x0241, 0x025f, 0x021f, 0x0259, 0x0000, 0x0000, 0x0a3f, 0x0247,
@@ -31,4 +34,24 @@ unsigned game_mode_tick_flags(int mode)
 {
     if (mode < 0 || mode >= 32) return 0xffff;   /* an unknown mode gates nothing */
     return k_flags[mode];
+}
+
+/* (809) The object tick's hero branch (0x8c0f1dfc..0x8c0f1e42) asks
+ * FUN_8c073980 four times and skips the hero tick FUN_8c103168 in modes
+ * 0, 18, 23 (0x17, the cutscene, (808)) and 29: no move, no fire, no
+ * weapon, no armour decay.  HH_HERO_GATE_TRACE=1 prints each change,
+ * HH_HERO_GATE_OFF=1 is the control arm. */
+int game_mode_runs_hero(int mode)
+{
+    int on = !(mode == 0 || mode == 18 || mode == 23 || mode == 29);
+    static int last = -1;
+    static int tr = -1;
+    static int off = -1;   /* HH_HERO_GATE_OFF=1: the control arm, gate nothing */
+    if (tr < 0) tr = getenv("HH_HERO_GATE_TRACE") ? 1 : 0;
+    if (off < 0) off = getenv("HH_HERO_GATE_OFF") ? 1 : 0;
+    if (off) on = 1;
+    if (tr && on != last)
+        fprintf(stderr, "[hero_gate] Modus %d: Heldentick %s\n", mode, on ? "an" : "AUS");
+    last = on;
+    return on;
 }

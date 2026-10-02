@@ -58998,3 +58998,31 @@ sieht Jack schon VOR der Szene (965 Einheiten, in der Kugel) und hebt den Weltal
 im regulären Ablauf (nicht Direktstart) auch so ist, nicht geklärt. Regression 11/12/27/47 unverändert,
 32/15 ohne Fehler.
 Committet: `acm_play.c`; die Hälfte in `asb_api.c`/`asb_vm.c` ist WIP des Nutzers.
+
+## (809) Während der Zwischensequenz ruht Jack: der Objekttakt überspringt den Heldentick
+
+**ROM:** Der Heldenzweig des Objekttakts (0x8c0f1dfc..0x8c0f1e42) fragt
+`FUN_8c073980` viermal ab und springt in den Modi **0, 18, 23 (0x17) und
+29** an `FUN_8c103168` vorbei; nur sonst ruft er den Heldentick mit
+`0x8c2e1a14` auf. Seit (808) läuft jede Zwischensequenz in 0x17, im Port
+liefen dort aber Gehen, Zielen, Schießen, Wandführung, Angriff,
+Benutzungsgeste und Kopfblick weiter.
+
+**Port:** `game_mode_runs_hero(mode)` (`game_mode_flags.c`) und daraus
+`hero_sim = sim && …` in `level_scene_update`. Alle Heldenteile, die bisher
+an `sim` hingen, hängen jetzt an `hero_sim`; `player_fire_tick` (Zielen,
+Feuer, Waffenschicht, Rüstungsabklingen) läuft nur noch mit `hero_sim`. Der
+Objekttakt (`objman_update_all`) hängt weiter nur an `sim`, die Welt läuft
+also weiter. `HH_HERO_GATE_TRACE=1` druckt jeden Wechsel, `HH_HERO_GATE_OFF=1`
+ist der Kontrollarm.
+
+**Gemessen:**
+- Modus 0 ist die Vorgabe vor dem ersten API[224]; 11/12/27/32/34/47 gehen
+  alle auf 5, Jack hängt also nirgends fest. 12 und 27 wechseln für ihre
+  Szene auf 23 und (27) danach zurück auf 5.
+- S22_GS mit `HH_FIRE_TEST=1`: in der Szene 0 eigene Schüsse, im Kontrollarm 8.
+- Treffer auf Jack in der Szene ohne Feuersonde: 4 (Kontrolle 6); die Zahl
+  schwankt von Lauf zu Lauf (nach (808) einmal 2), sie entscheidet hier nichts.
+- `tools/reg.sh 11 12 27 47 32` unverändert, err=0.
+
+Die Kopplung in `game_main.c` liegt in der WIP-Datei und ist nicht committet.

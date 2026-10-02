@@ -5,6 +5,7 @@
 #include <dirent.h>
 
 #include "leila_help.h"
+#include "asb_level.h"
 #include "paths.h"
 #include "config.h"
 #include "font2d.h"
@@ -164,7 +165,7 @@ int leila_help_tick(int confirm)
     if (!g_active) return 0;
     /* FUN_8c0948d2: erst zaehlen, DANN auf den Knopf hoeren -- in dieser
      * Reihenfolge, sonst liesse sich das Fenster im ersten Bild schliessen. */
-    if (g_hold > 0) { g_hold--; return 0; }
+    if (g_hold > 0) { g_hold -= asb_logic_steps(); return 0; }   /* (831) DC frames */
     if (!confirm) return 0;
     leila_help_dismiss();
     return 1;

@@ -59882,3 +59882,44 @@ angenommen.
 **Bilder:** 3 Bilder nach dem Öffnen klappt Zeile 0 auf; nach dem Wechsel
 auf „Cancel“ stehen zwei Kästen, der gewählte hell mit weißem Rahmen.
 `HH_PAUSEMENU_TEST` ok, Regression 11/32 err=0.
+
+## (845) ITEM-Auswahl: 3D-Vorschau des Gegenstands aus HIGHPOLY.AHF
+
+**ROM.**
+- Aufbau: `FUN_8c08a1ce(1)` beim Öffnen der Auswahl lädt
+  `HighPoly\<Satzname>` (`FUN_8c0bfd46`) und legt über `FUN_8c09934a` das
+  Objekt `_DAT_8c246074` an.
+- Bewegen und Zeichnen: `FUN_8c08529c`, aus dem ITEM-Zeichner, aus den
+  Opcodes 0x8c08529c..0x8c085472 gelesen.
+  - **Lage:** x = Anker + 50, y = −20, z = `DAT_8c14dab8`
+    (0x8c08534a..62).
+  - **Drehung:** Gier `0x8c246054` und Neigung `0x8c246058` über
+    `FUN_8c09ab4a`. Startwerte 0,2 und 0,3 (aus `FUN_8c08a1ce`), Gier
+    +0,03 je Aufruf (0x8c08543a).
+  - **Einflug:** `DAT_8c14dabc = 1`, Abstand `DAT_8c14dab4` ab 2000,
+    −100 je Aufruf bis 200.
+  - **Abflug:** A (0x8c089af0) und B (0x8c089d14) setzen `DAT_8c14dabc = 0`;
+    dann +500 je Aufruf. Bei 5000 wird das Objekt zerstört (0x8c085404).
+  - Licht `FUN_8c09a69c(1; 0,6; 0,3)`; gezeichnet mit `FUN_8c0c3c04` auf
+    einer eigenen Ebene.
+  - Satzfeld +0x18 (`0x8c14db0c`) ist ein optionaler Rückruf je Gegenstand
+    für das Vorschauobjekt. **Nicht gelesen.**
+
+**Port.**
+- `pm_highpoly_model()` öffnet `HIGHPOLY.AHF` einmal selbst über die
+  AHF-Wurzeln aus `paths.c` und `ahf_open`. `game_ahf_swap_to()` hätte
+  danach das Levelarchiv neu geladen.
+- Modelle werden je Name gecacht. Neu ist `aob_load_mem()` in
+  `aob_loader.c`, eine Hülle um den statischen Parser.
+- `pm_item_preview_draw` macht Ein-/Abflug und Drehung je DC-Bild und
+  projiziert die Ecken in Software. Gezeichnet wird mit Tiefenpuffer im
+  Overlay, wie die Widgets.
+- **Nicht belegt, sondern angepasst:** die Kamera. Auge bei z = −500 (die
+  Konstante −500,0 aus `FUN_8c08a434` bei 0x8c08a67c), Blick entlang +z,
+  Brennweite 574. Diese Brennweite legt x = 50 in Tiefe 700 auf die
+  Feldmitte (DC-x 361). Das Licht fehlt; gezeichnet wird in den
+  Oberflächenfarben.
+
+**Bilder:** Die Brille (`H_GOGGLES.AOB`, 320 Ecken, Radius 128) fliegt
+klein ein und steht danach texturiert und drehend mittig im mittleren
+Feld. `HH_PAUSEMENU_TEST` ok, Regression 11/12/32 err=0.

@@ -775,6 +775,8 @@ void aob_walk_tail(int *end_off, int *size, const char **last_tag);
  * live in HEADHUNTER.AHF while a level archive is loaded -- see
  * src/hud_sprite.c. */
 int  aob_load_disk(const char *disk_path, AOBModel *model);
+/* (845) parse an AOB that is already in memory (an archive entry) */
+int  aob_load_mem(const uint8_t *data, int size, const char *name, AOBModel *model);
 
 /* Diagnostic: prints the model's PSYS emitters when HH_PSYS_DEBUG is set. */
 void aob_report_emitters(const AOBModel *model, const char *path);

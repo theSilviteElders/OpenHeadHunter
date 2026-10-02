@@ -2217,6 +2217,14 @@ void aob_report_emitters(const AOBModel *model, const char *path)
             model->emitters[0].name, model->emitters[0].sprite);
 }
 
+/* (845) An AOB already in memory -- an entry of an archive other than the
+ * level's (the pause menu's HIGHPOLY preview). */
+int aob_load_mem(const uint8_t *data, int size, const char *name, AOBModel *model)
+{
+    if (!data || size <= 0) return 0;
+    return aob_load_data(data, size, name, model);
+}
+
 int aob_load_disk(const char *disk_path, AOBModel *model)
 {
     FILE *f = fopen(disk_path, "rb");

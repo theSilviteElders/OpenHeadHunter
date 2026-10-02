@@ -652,6 +652,8 @@ static int pm_slot_shown(int i)
 /* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
 static int g_save_cur;          /* (679) DAT_8c14da48 */
 static void pm_save_draw(float a);
+static void pm_item_draw(float a);
+static int g_item_state;          /* (836) DAT_8c14da60 */
 
 int  pause_menu_data_submode(void) { return g_data_sub; }
 void pause_menu_set_data_submode(int m)
@@ -866,6 +868,8 @@ static void pm_draw_text(void)
             pm_save_draw(a);
         }
     }
+    if (g_tab == PM_TAB_ITEM)
+        pm_item_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (836) */
 
     for (i = 0; i < PM_TEXT_SLOTS; i++) {
         const char *t = g_slot_text[i];
@@ -1320,6 +1324,7 @@ static void pm_start_button(void)
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
         inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
+        g_item_state = 0;                        /* (836) */
         {   /* `FUN_8c08a434`: liegt ein Ziel an, wird es beim Oeffnen
              * eingeloest und das Menue springt auf DATA/Objective. Das
              * ist der Weg, auf dem ein Skript (API[302]) den Spieler auf
@@ -1464,8 +1469,68 @@ static void pm_save_draw(float a)
 static int g_item_col;            /* DAT_8c14da5c */
 int pause_menu_item_column(void) { return g_item_col; }
 
+/* (836) The page has TWO states, DAT_8c14da60 (FUN_8c0854c0 draws by it):
+ *   0  browse -- button 2 (0x8c089954): sound 2; when the record's +0x10
+ *      is set, the 3D preview is built (FUN_8c08a1ce(1)), DAT_8c14da60 = 1,
+ *      DAT_8c14da64 = 0, _DAT_8c246050 = weapon ? 0 : 1.  Otherwise nothing.
+ *   1  the choice -- two rows drawn by FUN_8c084f94(rows, 2, DAT_8c14da64,
+ *      x 233, w, y 238, h 19): row 0 = STRING_COLLECTION 6 "Equip" for a
+ *      weapon; 6/7 "Equip"/"Unequip" for the goggles (50, by the saved flag
+ *      _DAT_8c2444a8) and the shades (90, by ctx+0x424); 19 "Use" for the
+ *      rest.  Row 1 = 2 "Cancel".  Up/down (13/9, 14/10) move the row with
+ *      wrap, sound 1 (0x8c089df4); button 2 on row 0 runs the use path
+ *      above and returns to 0 (0x8c089cb6), on row 1 sound 3 and back to 0
+ *      (0x8c089cc0); button 3 too (0x8c089d00).
+ * The port's "+0x10" is "weapon or a use callback in the port". */
+static int g_item_row;            /* DAT_8c14da64 */
+int pause_menu_item_state(void) { return g_item_state; }
+
+static const char *pm_item_row_text(int row)
+{
+    int id = inventory_ring_current_id(g_item_col);
+    int n = 2;                                           /* Cancel */
+    if (row == 0) {
+        if (inventory_item_is_weapon(id)) n = 6;
+        else if (id == 50) n = hero_gear_goggles_set() ? 7 : 6;
+        else if (id == 90) n = hero_gear_shades() ? 7 : 6;
+        else n = 19;
+    }
+    return locale_table_row("STRING_COLLECTION", n);
+}
+
+static void pm_item_draw(float a)
+{
+    if (g_item_state != 1) return;
+    for (int r = 0; r < 2; r++) {
+        const char *t = pm_item_row_text(r);
+        /* FUN_8c084f94: the chosen row white, the other 0x73c5bb; the
+         * boxes behind them (fill 0x3965a9 / 0x20426b) are not drawn here */
+        if (t) pm_text_at("font_small", a + 233.0f + 60.0f, 238.0f + 19.0f * r + 9.0f,
+                          r == g_item_row ? 0xffffffffu : 0xff73c5bbu, t, PM_ALIGN_C);
+    }
+}
+
+static void pm_item_use(int id, int tr);
+
 static void pm_item_keys(int left, int right, int next, int use)
 {
+    if (g_item_state == 1) {                     /* the choice */
+        static int tr1 = -1;
+        if (tr1 < 0) tr1 = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
+        if (left) {                              /* [ = button 3: cancel */
+            g_item_state = 0;
+            if (tr1) fprintf(stderr, "[pause-item] choice cancelled\n");
+        } else if (next) {
+            g_item_row = !g_item_row;
+            if (tr1) fprintf(stderr, "[pause-item] choice row %d (%s)\n", g_item_row, pm_item_row_text(g_item_row));
+        } else if (use) {
+            int id = inventory_ring_current_id(g_item_col);
+            if (g_item_row == 0 && id > 0) pm_item_use(id, tr1);
+            else if (tr1) fprintf(stderr, "[pause-item] choice: Cancel\n");
+            g_item_state = 0;
+        }
+        return;
+    }
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
     if (inventory_ring_cursor(g_item_col) < 0 && inventory_ring_cursor(!g_item_col) >= 0)
@@ -1477,6 +1542,17 @@ static void pm_item_keys(int left, int right, int next, int use)
     if ((left || right || next) && tr)
         fprintf(stderr, "[pause-item] column %d -> %d (%s)\n", g_item_col, id, inventory_item_name(id));
     if (!use || id <= 0) return;
+    if (!inventory_item_is_weapon(id) && !quick_select_has_use(id)) {
+        if (tr) fprintf(stderr, "[pause-item] %d (%s): not selectable\n", id, inventory_item_name(id));
+        return;
+    }
+    g_item_state = 1; g_item_row = 0;
+    if (tr) fprintf(stderr, "[pause-item] choice opened for %d (%s): '%s' / '%s'\n", id,
+                    inventory_item_name(id), pm_item_row_text(0), pm_item_row_text(1));
+}
+
+static void pm_item_use(int id, int tr)
+{
     if (inventory_item_is_weapon(id)) {
         int ok = hero_weapon_select_item(id);
         if (tr) fprintf(stderr, "[pause-item] equip %d (%s): %s\n", id, inventory_item_name(id), ok ? "done" : "refused");

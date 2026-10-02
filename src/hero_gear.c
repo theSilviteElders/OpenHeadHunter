@@ -20,6 +20,7 @@ static int trace(void)
 
 int hero_gear_shades(void)  { return s_shades; }
 int hero_gear_goggles(void) { return s_goggles; }
+int hero_gear_goggles_set(void) { return s_goggles_set; }
 
 void hero_gear_use_shades(void)
 {

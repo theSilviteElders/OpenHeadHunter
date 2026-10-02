@@ -194,6 +194,8 @@ int pause_menu_start_gate(void);
 int  pause_menu_data_submode(void);
 /* (833) the ITEM page's column DAT_8c14da5c: 0 = items, 1 = weapons */
 int  pause_menu_item_column(void);
+/* (836) DAT_8c14da60: 0 = browse, 1 = the Use|Equip / Cancel choice is open */
+int  pause_menu_item_state(void);
 void pause_menu_set_data_submode(int m);
 
 int  pause_menu_text_slots(void);

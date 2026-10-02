@@ -59308,3 +59308,5 @@ das Sichern beim Pausenmenü, `DAT_8c151490`. `HH_GEAR_TRACE=1`.
 
 **Gemessen:** In 11 und 27 findet der erste Tick genau 1 Fläche `All_Shades`
 und verbirgt sie, Nachtsichtbrille 0. Regression 11/12/27/47/32/15 err=0.
+Gegenprobe am echten Bild: `original_screenshots/jack_front_1st_mission.png`
+zeigt Jack in der ersten Mission ohne Sonnenbrille und ohne Nachtsichtbrille.

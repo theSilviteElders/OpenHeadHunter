@@ -59733,3 +59733,17 @@ Der Handler `FUN_8c071340` für ID 24 setzt `DAT_8c151490 = 0`, ruft
 **Port:** `quick_select_use_item(24)` liefert 1 und tut nichts, wie die DC.
 Die Spur `HH_QUICK_TRACE` nennt den Grund. Damit sind alle fünf Handler der
 Nutztabelle `0x8c150d7c` abgebildet. Regression 11 err=0.
+
+## (839) ITEM-Seite: Name des gewählten Gegenstands bei (481, 352)
+
+`FUN_8c0854c0` zeichnet, sobald einer der beiden Ringe einen Eintrag hat,
+`Font_menu` bei (Anker + 481, 352) mit `&DAT_8c14db34 + id·0x80`, also dem
+Satzfeld +0x40. Gefüllt wird es von `FUN_8c07b210` (0x8c07b300:
+`0x8c14db14 + n·128 + 32`) aus der Sprachspalte von `Locale\Inventory.csv`,
+Zeile n = ID. Die drei Literale von 0x8c14db34 im Abbild gehören zu diesem
+Schreiber, zum ITEM-Zeichner und zu `FUN_8c0253c0`.
+
+**Port:** `pm_fill_value_slots` setzt den Slot (ITEM, 481, 352) auf
+`locale_inventory_row(id)`; das ist die schon vorhandene Zuordnung aus
+`locale.c`. **Bild:** nach dem Blättern von 13 auf 50 steht „Goggles“
+rechtsbündig an der Stelle. `HH_PAUSEMENU_TEST` ok, Regression 11/32 err=0.

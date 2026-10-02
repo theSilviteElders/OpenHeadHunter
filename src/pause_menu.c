@@ -654,6 +654,7 @@ static int g_save_cur;          /* (679) DAT_8c14da48 */
 static void pm_save_draw(float a);
 static void pm_item_draw(float a);
 static int g_item_state;          /* (836) DAT_8c14da60 */
+static int g_item_col;            /* DAT_8c14da5c */
 
 int  pause_menu_data_submode(void) { return g_data_sub; }
 void pause_menu_set_data_submode(int m)
@@ -811,6 +812,17 @@ static int pm_find_slot(int tab, int x, int y)
  * genau das, `+1` eingeschlossen -- nachgeprueft, nicht vorausgesetzt. */
 static void pm_fill_value_slots(void)
 {
+    {   /* (839) FUN_8c0854c0: when either ring has an entry, the chosen
+         * item's name at (481, 352) -- &DAT_8c14db34 + id*0x80, the record's
+         * +0x40, which FUN_8c07b210 fills from Locale\Inventory.csv row id */
+        int j = pm_find_slot(PM_TAB_ITEM, 481, 352);
+        if (j >= 0) {
+            int id = inventory_ring_current_id(g_item_col);
+            const char *t = (inventory_ring_cursor(0) >= 0 || inventory_ring_cursor(1) >= 0) && id > 0
+                          ? locale_inventory_row(id) : NULL;
+            pause_menu_set_slot_text(j, t ? t : "");
+        }
+    }
     int i = pm_find_slot(PM_TAB_STAT, 356, 348);
     if (i >= 0) {
         char buf[48];
@@ -1466,7 +1478,6 @@ static void pm_save_draw(float a)
  *           either way -- inventory_ring_step's window[2]/[0] is the same.
  *           On a change: sound 1, the slide 0x8c14da68 = -60 (835).
  * Keys as on the DATA page: [ ] column, \ next in the ring, ; use. */
-static int g_item_col;            /* DAT_8c14da5c */
 int pause_menu_item_column(void) { return g_item_col; }
 
 /* (836) The page has TWO states, DAT_8c14da60 (FUN_8c0854c0 draws by it):

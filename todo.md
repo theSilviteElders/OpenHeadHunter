@@ -59923,3 +59923,25 @@ auf „Cancel“ stehen zwei Kästen, der gewählte hell mit weißem Rahmen.
 **Bilder:** Die Brille (`H_GOGGLES.AOB`, 320 Ecken, Radius 128) fliegt
 klein ein und steht danach texturiert und drehend mittig im mittleren
 Feld. `HH_PAUSEMENU_TEST` ok, Regression 11/12/32 err=0.
+
+## (846) Pausenkamera aus dem ROM: Auge (0, 0, −500), Brennweite 500; die Schätzung aus (845) fällt weg
+
+Aus den Opcodes von `FUN_8c08a434` (0x8c08a5ca..0x8c08a632) für
+Kameraplatz 1:
+- `FUN_8c033104(1; 0, 0, −500)`: `+0x148`, die Zielposition des Auges
+  (`camera_script.h`);
+- `FUN_8c032f34(1; 0, 0, −500)`: `+0x9c`;
+- `FUN_8c0336c4(1; (0, 0, 0))`: Drehung null;
+- `FUN_8c032a72(1)` aktiviert: Auge = Ziel, Brennweite aus `+0x124`;
+- danach `FUN_8c0324f4` und `FUN_8c032540` mit (100000; 1), also
+  Grenzwerte.
+
+`+0x124` setzt hier niemand. Es bleibt also die Vorgabe des Konstruktors
+**500,0** (0x8c0328ac, Literal 0x8c032914). Damit liegt das Auge bei
+z = −500 mit Blick entlang +z; der Ansatz aus (845) war richtig. Die
+Brennweite ist 500 statt der angepassten 574. Gegenprobe: x = 50 in Tiefe
+700 → DC-x 355,7, auf dem mittleren Feld.
+
+`PM_PREV_FOCAL = 500`. Bild: Die Brille steht etwas kleiner mittig im Feld.
+Regression 11 err=0. Annahme, benannt: kein CAMS-Satz eines Levels
+überschreibt Platz 1.

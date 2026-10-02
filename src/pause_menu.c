@@ -1544,13 +1544,17 @@ static const char *pm_item_row_text(int row)
  *   fly out   DAT_8c14dabc = 0 on leaving the choice (A 0x8c089af0, B
  *             0x8c089d14): +500 per call; at 5000 the object is destroyed
  *             (0x8c0853e8..0x8c085422)
- * NOT read, a fitted stand-in: the camera.  The menu's own slot (set up in
- * FUN_8c08a434 with -500.0, 0x8c08a67c) is taken as an eye at z = -500
- * looking down +z; the focal length 574 is what puts x = 50 at depth 700
- * on the middle panel's centre (DC x 361). */
+ * The camera (846), read from the opcodes of FUN_8c08a434 (0x8c08a5ca..
+ * 0x8c08a632): slot 1 gets FUN_8c033104(1; 0, 0, -500) -- +0x148, the eye's
+ * goal -- and FUN_8c032f34(1; 0, 0, -500), rotation (0, 0, 0) through
+ * FUN_8c0336c4, then FUN_8c032a72(1) activates it (eye = goal, focal from
+ * +0x124).  Nothing sets +0x124 here, so it is the constructor's 500.0
+ * (0x8c0328ac, literal 0x8c032914): eye (0, 0, -500), looking down +z,
+ * focal 500 on the 640-wide screen.  (A level CAMS record for slot 1 could
+ * have changed it; none is assumed.) */
 static float g_prev_dist, g_prev_yaw, g_prev_pitch;
 static int   g_prev_in;
-#define PM_PREV_FOCAL 574.0f
+#define PM_PREV_FOCAL 500.0f      /* (846) the camera constructor's +0x124 */
 
 /* HIGHPOLY.AHF is not the level's archive, and game_ahf_swap_to() would
  * reload the level archive afterwards -- so the preview reads its models

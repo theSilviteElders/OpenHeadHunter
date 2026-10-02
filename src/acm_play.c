@@ -1,6 +1,7 @@
 /* (445) Siehe acm_play.h fuer die Herkunft jedes Schrittes. */
 #include "acm_play.h"
 #include "game_mode.h"
+#include "enemy_freeze.h"
 #include "acm_loader.h"
 #include "object.h"
 #include "cani_loader.h"
@@ -89,6 +90,22 @@ int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
     return 0;
 }
 
+
+/* (810) Gegner-Akteure fuer die Dauer der Szene anhalten (enemy_freeze.h). */
+static void acm_hold_enemies(const AcmScene *sc, int on)
+{
+    int n = 0;
+    if (getenv("HH_ACM_NOHOLD")) return;   /* the control arm */
+    for (int t = 0; t < sc->tracks_open; t++) {
+        const AcmTrack *tr = &sc->tracks[t];
+        if (tr->kind != ACM_CTCH || tr->f[0] != ACM_ACTOR_ENEMY || tr->port_slot < 0) continue;
+        enemy_scene_hold(tr->port_slot, on);
+        n++;
+    }
+    if (n) fprintf(stderr, "[acm] %d Gegner-Akteur%s %s\n", n, n == 1 ? "" : "e",
+                   on ? "ruhen waehrend der Szene (FUN_8c04ad62)" : "wieder aktiv");
+}
+
 int acm_play_start(int handle)
 {
     const AcmScene *sc = asb_get_cutscene(handle);
@@ -113,6 +130,9 @@ int acm_play_start(int handle)
      * HELDENtick FUN_8c103168 (0x8c0f1e16, ebenso 0/18/29). */
     g_mode_before = game_mode_get();
     game_mode_set(0x17);
+    /* (810) FUN_8c04ad62(szene, 1): jeder Gegner-Akteur ruht (Satzwort +0
+     * = 0), bis die Szene endet -- enemy_freeze.h. */
+    acm_hold_enemies(sc, 1);
 
     /* (449) Der Tonruf. Die Konsole bereitet ihn in `API[432]` auf Stromplatz 3
      * vor (`FUN_8c02e41c(3, name)`) und startet ihn beim Betreten
@@ -142,6 +162,7 @@ void acm_play_stop(void)
     if (!g_scene) return;
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
     if (game_mode_get() == 0x17) game_mode_set(g_mode_before);   /* (808) */
+    acm_hold_enemies(g_scene, 0);                                 /* (810) */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
                     "%d Posen gestartet, %d Kamerapfade, Tonruf %s, %d Effektschaltungen "
                     "uebersprungen\n",

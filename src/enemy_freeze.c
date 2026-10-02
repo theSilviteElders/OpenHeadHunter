@@ -20,3 +20,25 @@ int enemy_freeze_step(int *edge)
     if (edge) *edge = e;
     return s_latched;
 }
+
+/* (810) the enemies a cutscene holds -- see enemy_freeze.h */
+#define HOLD_MAX 32
+static int s_held[HOLD_MAX], s_held_n;
+
+void enemy_scene_hold(int obj, int on)
+{
+    for (int i = 0; i < s_held_n; i++)
+        if (s_held[i] == obj) {
+            if (!on) s_held[i] = s_held[--s_held_n];
+            return;
+        }
+    if (on && obj >= 0 && s_held_n < HOLD_MAX) s_held[s_held_n++] = obj;
+}
+
+int enemy_scene_held(int obj)
+{
+    for (int i = 0; i < s_held_n; i++) if (s_held[i] == obj) return 1;
+    return 0;
+}
+
+void enemy_scene_release_all(void) { s_held_n = 0; }

@@ -812,6 +812,16 @@ static int pm_find_slot(int tab, int x, int y)
  * genau das, `+1` eingeschlossen -- nachgeprueft, nicht vorausgesetzt. */
 static void pm_fill_value_slots(void)
 {
+    {   /* (840) every page's drawer (FUN_8c08bdec MAP, FUN_8c0866a4 DATA,
+         * FUN_8c0854c0 ITEM, FUN_8c087998) prints the location caption
+         * 0x8c24766c -- API[237]'s staged line -- fixed at (233, 415) */
+        static const PmTab tabs[4] = { PM_TAB_MAP, PM_TAB_DATA, PM_TAB_ITEM, PM_TAB_STAT };
+        const char *loc = ui_text_subtitle();
+        for (int k = 0; k < 4; k++) {
+            int j = pm_find_slot(tabs[k], 233, 415);
+            if (j >= 0) pause_menu_set_slot_text(j, loc ? loc : "");
+        }
+    }
     {   /* (839) FUN_8c0854c0: when either ring has an entry, the chosen
          * item's name at (481, 352) -- &DAT_8c14db34 + id*0x80, the record's
          * +0x40, which FUN_8c07b210 fills from Locale\Inventory.csv row id */

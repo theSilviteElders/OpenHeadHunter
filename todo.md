@@ -59747,3 +59747,21 @@ Schreiber, zum ITEM-Zeichner und zu `FUN_8c0253c0`.
 `locale_inventory_row(id)`; das ist die schon vorhandene Zuordnung aus
 `locale.c`. **Bild:** nach dem Blättern von 13 auf 50 steht „Goggles“
 rechtsbündig an der Stelle. `HH_PAUSEMENU_TEST` ok, Regression 11/32 err=0.
+
+## (840) Pausenmenü: Ortszeile im unteren Kasten auf allen vier Reitern
+
+Alle Reiterzeichner geben `Font_menu` fest bei (233, 415) aus, mit dem
+Puffer `0x8c24766c`: der Ortszeile, die API[237] setzt und die auch der
+Spielstand als Beschriftung führt (678).
+- MAP: `FUN_8c08bdec`, nur bei stehendem Anker;
+- DATA: `FUN_8c0866a4`;
+- ITEM: `FUN_8c0854c0`, nur bei stehendem Anker;
+- `FUN_8c087998`.
+
+Die vier Slots (233, 415, Zeile −1) blieben im Port leer, also auch der
+blaue Kasten unten. Jetzt füllt `pm_fill_value_slots` sie mit
+`ui_text_subtitle()`.
+
+**Bild** (LEILA_OFFICE, ITEM-Reiter): „L.E.I.L.A. Office“ im Kasten.
+`HH_PAUSEMENU_TEST` ok, Regression 11/32 err=0.
+Offen: Das HP-Widget `FUN_8c07d808`, das MAP und ITEM daneben zeichnen.

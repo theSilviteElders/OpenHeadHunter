@@ -59310,3 +59310,25 @@ das Sichern beim Pausenmenü, `DAT_8c151490`. `HH_GEAR_TRACE=1`.
 und verbirgt sie, Nachtsichtbrille 0. Regression 11/12/27/47/32/15 err=0.
 Gegenprobe am echten Bild: `original_screenshots/jack_front_1st_mission.png`
 zeigt Jack in der ersten Mission ohne Sonnenbrille und ohne Nachtsichtbrille.
+
+## (819) Das Pausenmenü nimmt die Nachtsichtbrille ab und setzt sie beim Schließen wieder auf
+
+**ROM:** `FUN_8c08a434` (Öffnen) sichert `DAT_8c147b54` nach
+`_DAT_8c2444a8` und setzt die Flagge auf 0; `FUN_8c08a948` (Schließen)
+schreibt sie zurück. API[552] schreibt dieselbe Sicherung und die Flagge nur
+außerhalb von Modus 2. Setzt ein Skript die Brille, während das Menü offen
+ist, erscheint sie also erst beim Schließen.
+
+Nebenbefund für die ITEM-Seite (noch nicht im Port): Die Inventarseite liegt
+in der Funktion 0x8c088210..0x8c08a134, die Ghidra nicht angelegt hat (siehe
+(569)). Über einem Gegenstand durchsucht sie bei 0x8c089c12 die
+Benutzen-Tabelle 0x8c150d7c und ruft den Rückruf **direkt** auf; danach
+gilt: Vorrat < 1 → `0x8c14d770 = 1`. Liste
+`_DAT_8c2443f8[cursor 0x8c14da5c]` → Bankindex → `_DAT_8c246340`. Der
+Ausgang 0x8c08a134 ruft bei `0x8c14da50` `FUN_8c09e400(id)` auf und schließt
+das Menü.
+
+**Port:** `hero_gear_pause_open/_close` an der Öffnen- und Schließen-Stelle
+von `pause_menu.c`. Selbsttest `HH_GEAR_TEST=1`: API[552](1) → 1; Menü auf →
+0 (gesichert 1); zu → 1; auf + API[552](0) in Modus 2 → 0; zu → 0, „ok“.
+Regression 11/27 err=0.

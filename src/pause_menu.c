@@ -1,6 +1,7 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
 #include "pause_menu.h"
+#include "hero_gear.h"
 #include "objectives.h"
 #include "document_screen.h"
 #include "menu_options.h"
@@ -1308,11 +1309,13 @@ static void pm_start_button(void)
         return;
     }
     if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+        hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
         game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
         fprintf(stderr, "[pause] zu -- Modus zurueck auf %d\n", game_mode_get());
     } else {
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
+        hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
         {   /* `FUN_8c08a434`: liegt ein Ziel an, wird es beim Oeffnen
              * eingeloest und das Menue springt auf DATA/Objective. Das
              * ist der Weg, auf dem ein Skript (API[302]) den Spieler auf

@@ -43,6 +43,11 @@ unsigned game_mode_tick_flags(int mode);
 /* (809) 0 in the modes whose object tick skips the hero tick FUN_8c103168
  * (0, 18, 23 = cutscene, 29) -- game_mode_flags.c. */
 int game_mode_runs_hero(int mode);
+/* (841) FUN_8c04ddb4: the world HUD (radar, wheel, gauges, bike) is drawn
+ * only while the mode carries tick flag 0x40 and no letterbox is up;
+ * indicators also in mode 10.  Not in the pause menu (mode 2). */
+int game_mode_world_hud(void);
+int game_mode_indicators(void);
 #define GM_TICK_LEVEL   0x002u
 #define GM_TICK_ZONES   0x010u
 #define GM_TICK_AI_ZONE 0x020u

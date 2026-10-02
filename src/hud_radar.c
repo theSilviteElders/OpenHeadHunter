@@ -705,6 +705,7 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
 
 static void hud_radar_draw(void)
 {
+    if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;

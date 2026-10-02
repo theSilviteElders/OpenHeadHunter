@@ -498,6 +498,7 @@ static void hud_text(const char *font, float x, float y, int align, const char *
 
 static void hud_overlay(void)
 {
+    if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     if (!g.hud || !bike_active() || kmyOverlaySuppressed()) return;
     char t[16];
     hud_text("font_estilesmall", 550.0f, 350.0f, PM_ALIGN_L, "GEAR");

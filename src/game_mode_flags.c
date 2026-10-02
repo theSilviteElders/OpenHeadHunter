@@ -9,7 +9,8 @@
  *   0x008  FUN_8c0cef40 (the timer service, event 0)
  *   0x010  FUN_8c04ec14 (zone events 9/10/0x17/0x1a/0x1b/0x23)
  *   0x020  the 0x17 pass inside FUN_8c04ec14
- *   0x040  the HUD/gadget tick is SKIPPED (API[580]'s reading)
+ *   0x040  the WORLD HUD is drawn (FUN_8c04ddb4; the old note "SKIPPED"
+ *          had it backwards, (841) -- see game_mode_world_hud below)
  *   0x080  the pause menu may open (pause_menu.c)
  *   0x200  FUN_8c04ef1c (the LISTENER's map zone, events 0xb/0xc) and
  *          FUN_8c0d5b9e (the sound-emitter table's per-frame step)
@@ -19,6 +20,7 @@
  * pass stops the moment API[536](0) switches modes -- the "CLEARED" branch
  * of a per-frame event-9 handler runs once, not every frame. */
 #include "game_mode.h"
+#include "letterbox.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +36,34 @@ unsigned game_mode_tick_flags(int mode)
 {
     if (mode < 0 || mode >= 32) return 0xffff;   /* an unknown mode gates nothing */
     return k_flags[mode];
+}
+
+/* (841) FUN_8c04ddb4, the per-frame 2D pass: the world HUD -- indicators
+ * FUN_8c081af6, radar FUN_8c0b2758, bike gear FUN_8c030038, gauges
+ * FUN_8c07e598/FUN_8c07d2c2, FUN_8c049420, the gadget wheel FUN_8c0ae260,
+ * the start gate FUN_8c0c9930 -- runs only while the mode's flags carry
+ * 0x40 AND the letterbox DAT_8c14a230 is down.  The pause menu (mode 2 =
+ * 0x0280), the main and VR menus (1, 3) and the cutscene 0x17 have no 0x40.
+ * Indicators alone also run in mode 10 (the modal box) through the branch
+ * just before.  HH_WORLD_HUD_ALWAYS=1 is the control arm. */
+static int world_hud_off_arm(void)
+{
+    static int a = -1;
+    if (a < 0) a = getenv("HH_WORLD_HUD_ALWAYS") ? 1 : 0;
+    return a;
+}
+
+int game_mode_world_hud(void)
+{
+    if (world_hud_off_arm()) return 1;
+    return (game_mode_tick_flags(game_mode_get()) & 0x40) && !letterbox_on();
+}
+
+int game_mode_indicators(void)
+{
+    if (world_hud_off_arm()) return 1;
+    int m = game_mode_get();
+    return (game_mode_tick_flags(m) & 0x40) || m == 10;
 }
 
 /* (809) The object tick's hero branch (0x8c0f1dfc..0x8c0f1e42) asks

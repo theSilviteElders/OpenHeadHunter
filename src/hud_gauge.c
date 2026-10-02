@@ -1,5 +1,6 @@
 /* hud_gauge.c -- see hud_gauge.h for the record layout and the ROM functions. */
 
+#include "game_mode.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -203,6 +204,7 @@ static void draw_bar(const HudGauge *g, float rx, float ry)
 
 static void gauge_overlay(void)
 {
+    if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     if (kmyOverlaySuppressed()) return;
     if (!hud_gauge_drawn(0) && !hud_gauge_drawn(3)) return;
 

@@ -59855,3 +59855,30 @@ aus (827)/(828) bleibt richtig. Regression 11/12 err=0.
 - Nachtrag (843): **`FUN_8c055c38`** (Türbildtakt, (829)) hat eine
   Aufrufstelle, 0x8c0c3b40, in derselben Funktion wie der Lichtschein
   (0x8c0c3b24). Also einmal je DC-Bild; (829) bleibt richtig.
+
+## (844) ITEM-Auswahl: Kästen und Aufklappen wie FUN_8c084f94
+
+`FUN_8c084f94(zeilen, n, gewählt, x, Breite, y, Höhe)`, gelesen aus dem C,
+mit `FUN_8c084cc0(x, w, y, h, alpha, rgb)` als gefülltem Rechteck:
+- **Aufklappen:** sichtbare Höhe = `((h+1)·DAT_8c14dab0)/2`. Der Zähler
+  wächst je Aufruf um 1; der ITEM-Zeichner setzt ihn auf 0, solange
+  `DAT_8c14da60 != 1`. Eine noch aufklappende Zeile bekommt nur die Füllung
+  der sichtbaren Höhe (Alpha `200·sichtbar/h`) und ihren Rahmen, keinen
+  Text, und beendet die Schleife.
+- **Ganze Zeile:** Füllung Alpha 200, Rahmen aus vier 1-Einheit-Linien
+  (Alpha 0xfe). Die obere Linie entfällt unter einer gewählten Zeile, damit
+  deren weiße Unterkante bleibt. Text in `font_small`, mittig; er blendet
+  ein, solange die sichtbare Höhe unter 2h liegt.
+- **Farben:** gewählt Füllung `0x3965a9`, Linie/Text weiß; sonst
+  `0x20426b`/`0x73c5bb`. Zeilen bei `y += h+1`. Die Breite ist die größere
+  `Font_menu`-Breite der Texte (`FUN_8c0e9ab4`).
+
+**Port:** `pm_rect` (neu, DC-Raum → Viewport wie `pm_text_at`) und
+`pm_item_draw`. Der Zähler wächst je DC-Bild (30 Hz).
+Gelesen, nicht belegt: die Operanden der beiden `__divls`. Die
+Text-Einblendung ist als linearer Verlauf über die zweite Zeilenhöhe
+angenommen.
+
+**Bilder:** 3 Bilder nach dem Öffnen klappt Zeile 0 auf; nach dem Wechsel
+auf „Cancel“ stehen zwei Kästen, der gewählte hell mit weißem Rahmen.
+`HH_PAUSEMENU_TEST` ok, Regression 11/32 err=0.

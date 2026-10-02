@@ -1525,15 +1525,91 @@ static const char *pm_item_row_text(int row)
     return locale_table_row("STRING_COLLECTION", n);
 }
 
+/* (844) FUN_8c084cc0(x, w, y, h, alpha, rgb): a filled DC-space rectangle */
+static void pm_rect(float x, float w, float y, float h, unsigned alpha, unsigned rgb)
+{
+    int vw = 640, vh = 480;
+    float px, py, sc;
+    if (w <= 0.0f || h <= 0.0f) return;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, x, y, PM_ALIGN_L, 0.0f, &px, &py, &sc);
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING);
+    glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4ub((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, alpha & 0xff);
+    float x1 = px + w * sc, y1 = py + h * sc;
+    glBegin(GL_QUADS);
+    glVertex2f(px, py); glVertex2f(x1, py); glVertex2f(x1, y1); glVertex2f(px, y1);
+    glEnd();
+    glPopAttrib();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
+/* (844) FUN_8c084f94(rows, n, sel, x, w, y, h) -- read from the C:
+ *   reveal = ((h + 1) * DAT_8c14dab0) / 2, the counter +1 per call (the ITEM
+ *            drawer zeroes it while DAT_8c14da60 != 1): rows unfold top down;
+ *   a row still unfolding gets a fill of the revealed height only, alpha
+ *            200 * reveal / h (the __divls), its frame, no text, and stops
+ *            the loop; a whole row: fill (alpha 200), frame of four 1-unit
+ *            lines (alpha 0xfe) -- the top one left out under a chosen row,
+ *            so its white bottom line survives -- and the text in
+ *            font_small, centred, fading in while reveal < 2h;
+ *   colours: chosen row fill 0x3965a9, lines/text 0xffffff; the others
+ *            0x20426b and 0x73c5bb; rows stack at y += h + 1.
+ * Width: the wider Font_menu measure of the two strings (FUN_8c0e9ab4). */
+static int g_item_reveal;          /* DAT_8c14dab0 */
 static void pm_item_draw(float a)
 {
-    if (g_item_state != 1) return;
-    for (int r = 0; r < 2; r++) {
-        const char *t = pm_item_row_text(r);
-        /* FUN_8c084f94: the chosen row white, the other 0x73c5bb; the
-         * boxes behind them (fill 0x3965a9 / 0x20426b) are not drawn here */
-        if (t) pm_text_at("font_small", a + 233.0f + 60.0f, 238.0f + 19.0f * r + 9.0f,
-                          r == g_item_row ? 0xffffffffu : 0xff73c5bbu, t, PM_ALIGN_C);
+    if (g_item_state != 1) { g_item_reveal = 0; return; }
+    const char *t[2] = { pm_item_row_text(0), pm_item_row_text(1) };
+    const int n = 2, h = 0x13;
+    float x = a + 233.0f, y = 238.0f, w = 0.0f;
+    for (int r = 0; r < n; r++) {
+        float m = t[r] ? ui_text_measure("Font_menu", t[r]) : 0.0f;
+        if (m > w) w = m;
+    }
+    int reveal = ((h + 1) * g_item_reveal) / 2;
+    for (int r = 0; r < n; r++, reveal -= h, y += h + 1) {
+        int chosen = (r == g_item_row);
+        unsigned fill = chosen ? 0x3965a9u : 0x20426bu;
+        unsigned line = chosen ? 0xffffffu : 0x73c5bbu;
+        if (reveal < h) {
+            if (reveal > 0) {
+                pm_rect(x, w, y, (float)reveal, 200u * (unsigned)reveal / (unsigned)h, fill);
+                pm_rect(x - 1, w + 2, y - 1, 1, 0xfe, line);
+                pm_rect(x - 1, 1, y - 1, reveal + 2, 0xfe, line);
+                pm_rect(x + w, 1, y - 1, reveal + 2, 0xfe, line);
+                pm_rect(x - 1, w + 2, y + reveal, 1, 0xfe, line);
+            }
+            break;
+        }
+        pm_rect(x, w, y, h, 200, fill);
+        if (r - 1 != g_item_row) pm_rect(x - 1, w + 2, y - 1, 1, 0xfe, line);
+        pm_rect(x - 1, 1, y - 1, h + 2, 0xfe, line);
+        pm_rect(x + w, 1, y - 1, h + 2, 0xfe, line);
+        pm_rect(x - 1, w + 2, y + h, 1, 0xfe, line);
+        if (t[r]) {
+            /* the __divls operands are not read: a linear ramp over the
+             * second row height is the port's reading */
+            unsigned al = reveal < 2 * h ? 255u * (unsigned)(reveal - h) / (unsigned)h : 255u;
+            float th = ui_text_line_height("font_small");
+            pm_text_at("font_small", x + w * 0.5f, y + h * 0.5f - th * 0.5f,
+                       (al << 24) | line, t[r], PM_ALIGN_C);
+        }
+    }
+    {   /* +1 per DC frame (30 Hz), not per drawn frame */
+        static float acc = 0.0f;
+        acc += kmyGetDeltaTime() * 30.0f;
+        int st = (int)acc; if (st > 4) st = 4;
+        acc -= (float)(int)acc;
+        g_item_reveal += st;
     }
 }
 

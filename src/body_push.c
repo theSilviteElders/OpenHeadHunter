@@ -31,8 +31,8 @@ int body_push_tick(GameObject *hero, GameObject **others, int n, int *bumped, in
             vx *= s; vz *= s;
             acc[i][0] += vx; acc[i][2] += vz;                       /* FUN_8c0a78f0 */
             acc[j][0] -= vx; acc[j][2] -= vz;                       /* FUN_8c0a792c */
-            if (tr) fprintf(stderr, "[body_push] %d<->%d %.1f apart, each %.1f\n",
-                            i, j, d, (80.0f - d) * 0.5f);
+            if (tr) fprintf(stderr, "[body_push] %d<->%d %.1f apart, each %.1f -- %d at (%.1f, %.1f), %d at (%.1f, %.1f)\n",
+                            i, j, d, (80.0f - d) * 0.5f, i, a[0], a[2], j, b[0], b[2]);
             if (i == 0 && hero && nb < max_bumped && bumped)
                 bumped[nb++] = src[j];
         }

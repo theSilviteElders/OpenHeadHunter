@@ -59392,3 +59392,42 @@ ersten sechs Schüssen. Regression 11/12 err=0.
   Struktur). Wer die Stärke beim Schuss hebt, ist nicht gefunden.
   Kandidaten: der Pool-Ticker `FUN_8c055c38` oder eine Animation des
   Lichtmodells.
+
+## (823) Sichtlinie und Sichtkugel nur im eigenen Takt-Schlitz (jedes 8. Objekttakt) — und eine Korrektur zu (811)
+
+**Korrektur:** (811) schrieb, `FUN_8c01f5a4` berechne Sichtlinie und Kugel
+jedes 8. Bild. Das stimmt nicht. `FUN_8c01f5a4` läuft über die *anderen*
+Gegnersätze (`+0x4cf0 != 0`), prüft sie mit `FUN_8c01f6b8` und setzt die Bits
+0x200000/0x20000000. Das ist die Wahrnehmung anderer Gegner, nicht des
+Helden.
+
+**ROM, richtig:** 0x8c059028..0x8c05905e. Ist `(DAT_8c14b62c & 7) ==
+gegner+8` oder der Debugschalter `DAT_8c14ad9c` (ENEMY OPTIONS, `FUN_8c05118a`)
+gesetzt, dann wird `+0xe8 = FUN_8c01dfe8(gegner)` (Sichtlinie) und
+`+0xec = FUN_8c01df60(gegner, Held)` (Kugel) neu bestimmt. Sonst bleiben die
+alten Werte. `DAT_8c14b62c` zählt der Objekttakt `FUN_8c0f1bd8` hoch, 30-mal
+je Sekunde; jeder Gegner sieht also nur alle 0,27 s neu hin.
+`FUN_8c01f5a4` kommt einen Schlitz später an die Reihe
+(`(id + 1) & 7`).
+
+**Port** (`asb_api.c`, WIP):
+- `s_tick30` ist das Gegenstück zu `DAT_8c14b62c`, im Gegnertakt mit `dt·30`
+  hochgezählt.
+- `asb_enemy_scan_due(i)` prüft, ob der Schlitz des Gegners in diesem Bild
+  dran ist.
+- Beide Wahrnehmungswege führen `sphere_cached`/`los_cached` und rechnen sie
+  nur im Schlitz neu. Das ersetzt das „jedes 3. Bild“ aus (654).
+- `HH_SIGHT_EVERY_TICK=1` ist der Kontrollarm (wie der Debugschalter).
+
+**Gemessen, S22_GS:**
+
+| | Staffelung | Kontrollarm |
+|---|---|---|
+| erste Sichtung | Bild 231 (in der Szene) | Bild 3 (vor der Szene) |
+| Treffer in der Szene | 0 | 2 |
+| Treffer insgesamt | 2 | 4 |
+
+Damit ist auch die frühe Sichtung aus (808)/(810) erklärt: Gegner 3 kam im
+Port vor dem Szenenstart zum Hinsehen, auf der DC liegt sein erster Schlitz
+danach, wenn Jack schon an seiner Szenenposition steht.
+Regression 11/12/27/47/32/15 err=0.

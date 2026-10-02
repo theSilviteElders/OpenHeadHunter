@@ -1,5 +1,6 @@
 /* seq_loader.c -- siehe seq_loader.h fuer das Byteformat und seine Herkunft. */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -133,6 +134,11 @@ static void seq_begin_step(SeqVoice *v)
     /* Ein nicht aufloesbares Sample ist im Spiel stumm und sonst folgenlos --
      * aber es einmal zu melden trennt "spielt nichts, weil Pause" von
      * "spielt nichts, weil die Datei in einem anderen Archiv liegt". */
+    /* (821) Der Pitch des Schritts (Byte 6, +1..+3 im Korpus): ohne
+     * Flagge 2 schreibt FUN_8c0d5204 ihn ins Pitch-Feld +0x3a des
+     * Exemplars. Einheit wie (820) erschlossen: 1/1024 Oktave. */
+    if (v->handle >= 0 && (int16_t)e->pitch != 0)
+        pos_audio_emitter_set_pitch(v->handle, powf(2.0f, (float)(int16_t)e->pitch / 1024.0f));
     if (v->handle < 0)
         fprintf(stderr, "[seq] Schritt %d: '%s' nicht aufloesbar\n",
                 v->step, e->sample);

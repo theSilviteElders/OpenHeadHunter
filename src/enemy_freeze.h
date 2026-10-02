@@ -28,4 +28,20 @@ void enemy_freeze_clear(void);          /* API[496] */
 int  enemy_freeze_step(int *edge);
 int  enemy_freeze_frames(void);
 
+/* (810) THE CUTSCENE HOLDS ITS ENEMY ACTORS.  FUN_8c04ad62(scene, 1), on
+ * entering a cutscene (FUN_8c04b1bc), walks the actors; for each enemy
+ * (kind 2, FUN_8c05ced6(label)) it saves the enemy record's word +0 into
+ * actor+0x78 and stores 0; on leaving (.., 0) it writes it back and puts
+ * the enemy where the scene left it (FUN_8c058cfc).  Word +0 is the
+ * record's live flag: the enemy manager FUN_8c0582f4 ticks only records
+ * with +0 != 0, and the alert scan FUN_8c0591ac counts only those.  So
+ * an enemy actor neither perceives, nor shoots, nor raises the alarm
+ * while its scene plays -- the other enemies run on (mode 0x17 keeps the
+ * AI bit 0x20).  Not ported, named: the same entry clears _DAT_8c2355a8,
+ * the event-0x1c latch, which this port does not model.
+ * Keyed by the enemy's object slot. */
+void enemy_scene_hold(int obj, int on);
+int  enemy_scene_held(int obj);
+void enemy_scene_release_all(void);
+
 #endif

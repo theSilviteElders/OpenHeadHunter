@@ -59026,3 +59026,50 @@ ist der Kontrollarm.
 - `tools/reg.sh 11 12 27 47 32` unverändert, err=0.
 
 Die Kopplung in `game_main.c` liegt in der WIP-Datei und ist nicht committet.
+
+## (810) Die Zwischensequenz hält ihre Gegner-Akteure an (FUN_8c04ad62)
+
+**ROM:** `FUN_8c04b1bc` ruft vor der Szenenschleife `FUN_8c04ad62(szene, 1)`
+auf und danach `(.., 0)`. Beim Betreten sichert die Funktion für jeden Akteur
+der Art 2 (Gegner, `FUN_8c05ced6(label)`) das Satzwort +0 nach `akteur+0x78`
+und schreibt 0 hinein; beim Verlassen schreibt sie den Wert zurück und setzt
+den Gegner dorthin, wo die Szene ihn gelassen hat (`FUN_8c058cfc`). Das
+Wort +0 ist das Lebendbit des Satzes: Der Gegnermanager `FUN_8c0582f4` taktet
+nur Sätze mit +0 != 0 (Zeile `if (*(int *)(i * 0x4d3c + DAT_8c14b0bc) != 0)`),
+und der Alarmrundgang `FUN_8c0591ac` zählt nur sie. Ein Gegner-Akteur nimmt
+während seiner Szene also nichts wahr, schießt nicht und hebt keinen Alarm.
+Die übrigen Gegner laufen weiter, denn Modus 0x17 (0x0827) behält das
+KI-Bit 0x20. Dieselbe Stelle nullt `_DAT_8c2355a8`, den Riegel von
+Ereignis 0x1c; der Port bildet dieses Ereignis nicht ab.
+
+**Port:** `enemy_scene_hold/_held/_release_all` (`enemy_freeze.c`), gesetzt
+und gelöst von `acm_play_start/_stop` für die CTCH-Spuren der Art 2.
+`asb_enemy_tick` überspringt gehaltene Gegner (`asb_api.c`, WIP), `alert_max`
+in `hud_radar.c` zählt sie nicht. `HH_ACM_NOHOLD=1` ist der Kontrollarm.
+
+**Gemessen, S22_GS:** gas_cut03 hält 2 Gegner. In der Szene 2 Treffer auf Jack
+statt 6 (Kontrollarm), und die Szene startet 3 statt 1 Posen: Vorher
+überschrieb die KI die Szenenclips ihrer Akteure.
+
+**Der Rest ist kein Portfehler.** Der Pfad zur Szene: Der Hauptrumpf von
+S22_GS.ASB plant den Zeitgeber (Ereignis 0, Argument 2, 1 Takt); dessen
+Handler startet die Funkmeldung und schickt per API[162] Nachricht 100
+(Ereignis 8); S22_GS_AS.ASB spielt darauf gas_cut03, ohne API[495]. Gegner 3
+(Objekt 499) ist kein Akteur, steht bei Gierwinkel 0 (die DC übergibt dem
+Konstruktor `FUN_8c0571f4` nur x, y, z, und S22 ruft API[175] nur für
+Gegner 5) und hat Jack in seiner Sichtkugel. Jack steht am regulären
+Übergangsspawn „from S21_FA“ (25424, 626, 13757). Ein Test, der den Gegnertakt
+bis nach dem Szenenstart aussetzte, ergab dieselbe Sichtung in Bild 4. Auf
+der DC läuft die KI in 0x17 weiter, und die einzige zusätzliche Bedingung in
+`FUN_8c059384` (`DAT_8c14adcc`) ist der Debugschalter „Gegner blind“ aus
+`FUN_8c05118a`. Gegner 3 sähe Jack also auch dort.
+
+Nebenbefund `FUN_8c059384`: Außerhalb der Kugel gibt es einen zweiten,
+langsamen Weg, einen Zähler `+0x4bcc` bis `(fps/2)*5`. Sichtlinie und Kugel
+(`+0xe8`/`+0xec`) rechnet `FUN_8c01f5a4` nur jedes 8. Bild je Gegner
+(`(DAT_8c14b62c & 7) == (id & 7)`). Beides ist im Port nicht nachgebaut.
+
+`tools/reg.sh`: `band` zählt jede Zeile mit „slot 8“, auch Treffer aus
+**Projektilplatz** 8. Darum schwankte der Wert für Index 12. Mit dem Halten
+fallen in S22_GS weniger Schüsse, band = 3; das sind genau die drei
+Kamerazeilen, die beide Arme gleich haben.

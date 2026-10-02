@@ -1,6 +1,7 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "enemy_freeze.h"
 #include "ui_text.h"
 #include "ahf_manager.h"
 #include "object.h"
@@ -216,8 +217,10 @@ static int g_alert_floor;
 static int alert_max(void)
 {
     int m = g_alert_floor;
-    for (int i = 0; i < g_enemy_alert_n; i++)
+    for (int i = 0; i < g_enemy_alert_n; i++) {
+        if (enemy_scene_held(g_enemy_alert[i].ref)) continue;   /* (810) record +0 = 0 */
         if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
+    }
     return m > 3 ? 3 : m;
 }
 

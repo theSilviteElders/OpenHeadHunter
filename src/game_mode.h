@@ -39,6 +39,10 @@ int  game_mode_get(void);
 /* (706) DAT_8c14b498 for a mode -- the tick-stage bits FUN_8c04efe0 tests
  * (game_mode_flags.c has the table and the bit names). */
 unsigned game_mode_tick_flags(int mode);
+
+/* (809) 0 in the modes whose object tick skips the hero tick FUN_8c103168
+ * (0, 18, 23 = cutscene, 29) -- game_mode_flags.c. */
+int game_mode_runs_hero(int mode);
 #define GM_TICK_LEVEL   0x002u
 #define GM_TICK_ZONES   0x010u
 #define GM_TICK_AI_ZONE 0x020u

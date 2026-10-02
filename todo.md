@@ -59354,3 +59354,19 @@ die Kanalfrequenz als 10-Bit-Bruchteil mit Übertrag in ein 4-Bit-Oktavfeld
 
 **Gemessen:** S22_GS mit Dauerfeuer: Pitch +8, +15, +5, +5, +18, −22 auf den
 ersten sechs Schüssen. Regression 11/12 err=0.
+
+## (821) .SEQ-Schritte mit ihrem Pitch; Verkehr und Klangschritte auf der echten Bildzeit
+
+- **Pitch:** `seq_begin_step` setzt jetzt den Pitch des Schritts (Byte 6,
+  vorzeichenbehaftet) mit derselben erschlossenen Einheit wie (820), also
+  2^(p/1024). Das ist der Weg ohne Flagge 2 in `FUN_8c0d5204`. Im Korpus
+  tragen 23 Schritte +1..+3, z. B. LETHROB.SEQ (Leilas Pochen) in den
+  LICENCE-Archiven und BARRELFIRE.SEQ. Testzeile in LICENCE_AA04 (40) und
+  LICENCE_A02 (34): „seq step Leila\LETHROB pitch 1“ je einmal, also greift
+  der Zweig. Die Testzeile ist wieder entfernt.
+- **Bildzeit:** `traffic_tick` und `seq_tick` bekamen in `asb_vm.c` fest
+  1/60 s je Bild, gleich wie schnell gezeichnet wurde. Jetzt gilt
+  `kmyGetDeltaTime()` mit Obergrenze 1/15 s. Unter `HH_FIXED_DT=60` ist das
+  dasselbe, im Spiel mit mehr als 60 Bildern je Sekunde liefen beide vorher
+  zu schnell. `asb_vm.c` ist WIP und darum nicht committet.
+- Regression 11/12/27/47 err=0.

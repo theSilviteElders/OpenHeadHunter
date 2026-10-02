@@ -45,6 +45,7 @@ void hero_gear_level_reset(void) { s_goggles = 0; }
 
 void hero_gear_tick(struct GameObject *hero)
 {
+    hero_gear_selftest();
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
     int n = aob_set_surface_visible_by_name(m, "All_Shades", s_shades);
@@ -56,4 +57,30 @@ void hero_gear_tick(struct GameObject *hero)
     aob_set_surface_visible_by_name(m, "Goggles", s_goggles);
     aob_set_surface_visible_by_name(m, "Goggles_Head", s_goggles);
     aob_set_surface_visible_by_name(m, "All_Head", !s_goggles);
+}
+
+/* (819) FUN_8c08a434 / FUN_8c08a948: the pause menu takes the goggles off
+ * on opening (saving the flag in _DAT_8c2444a8, the same word API[552]
+ * writes) and puts the saved value back on closing. */
+void hero_gear_pause_open(void)  { s_goggles_set = s_goggles; s_goggles = 0; }
+void hero_gear_pause_close(void) { s_goggles = s_goggles_set; }
+
+/* HH_GEAR_TEST=1: the goggles' flag through API[552] and the pause menu,
+ * values printed (feedback_selftest_print_values) */
+void hero_gear_selftest(void)
+{
+    static int done = 0;
+    if (done || !getenv("HH_GEAR_TEST")) return;
+    done = 1;
+    int g0 = s_goggles, s0 = s_goggles_set;
+    hero_gear_set_goggles(1, 5);  int a = s_goggles;
+    hero_gear_pause_open();       int b = s_goggles, bs = s_goggles_set;
+    hero_gear_pause_close();      int c = s_goggles;
+    hero_gear_pause_open();
+    hero_gear_set_goggles(0, 2);  int d = s_goggles;          /* a script in mode 2 */
+    hero_gear_pause_close();      int e = s_goggles;
+    fprintf(stderr, "[gear-test] API[552](1): %d; Menue auf: %d (gesichert %d); zu: %d; "
+                    "auf + API[552](0) in Modus 2: %d; zu: %d -- %s\n", a, b, bs, c, d, e,
+            (a == 1 && b == 0 && bs == 1 && c == 1 && d == 0 && e == 0) ? "ok" : "FALSCH");
+    s_goggles = g0; s_goggles_set = s0;
 }

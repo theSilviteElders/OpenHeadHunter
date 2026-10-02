@@ -15,7 +15,7 @@
  *     and broadcasts event 0x11 (item used) with (0, 50) to every script
  *     (FUN_8c0dc7e4(-4, 17, 0, 50)); the level reset FUN_8c094e6c clears it;
  *     the pause menu saves/clears it on opening (FUN_8c08a434) and puts it
- *     back on closing (FUN_8c08a948) -- not ported, named.
+ *     back on closing (FUN_8c08a948) -- (819).
  *   Both callbacks also clear DAT_8c151490 (not ported). */
 #ifndef HERO_GEAR_H
 #define HERO_GEAR_H
@@ -27,7 +27,10 @@ void hero_gear_use_shades(void);                  /* FUN_8c0902ae */
 void hero_gear_use_goggles(void);                 /* FUN_8c090262 */
 void hero_gear_set_goggles(int on, int mode);     /* API[552] */
 void hero_gear_level_reset(void);                 /* FUN_8c094e6c */
+void hero_gear_pause_open(void);                  /* (819) FUN_8c08a434 */
+void hero_gear_pause_close(void);                 /* (819) FUN_8c08a948 */
 int  hero_gear_shades(void);
 int  hero_gear_goggles(void);
+void hero_gear_selftest(void);                    /* HH_GEAR_TEST=1 */
 
 #endif

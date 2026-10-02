@@ -59203,3 +59203,21 @@ Bildern je Sekunde wäre die Zeit dort zu schnell gelaufen.
 Nebenbefund zum Test aus (813): Dass Jack nicht zurückwich, lag an einer Wand
 bei x ≈ −2364. Seine Wandkollision verwirft Schübe in die Wand, also weicht
 nur der Gegner aus. Das ist kein Fehler.
+
+## (815) Die Bildschirmblende zählt Spielbilder, nicht die Wanduhr
+
+Fortsetzung von (814): Weitere Uhren für die Spiellogik gesucht
+(`SDL_GetTicks`/`clock_gettime`).
+- **`screen_fade.c`** nahm seine Bildzeit von `SDL_GetTicks`. Die DC zählt
+  Blenden in Bildern („in over 17 frames“), jetzt also `kmyGetDeltaTime()`.
+  Gemessen mit `HH_FADE_TEST=240`: Start in Bild 240, volle Deckung in Bild
+  275. Das passt zu 20 DC-Schritten bei 30 Hz ≈ 40 Bilder bei 60 Hz, weil die
+  Rampe sanft anläuft.
+- **`ui_text.c`, Untertitel: bleibt auf der Wanduhr, und das ist richtig.**
+  `FUN_8c0e3dd8` liest beim Start `_syTmrGetCount()`, den Hardware-Timer;
+  die Untertitel laufen mit dem Sprachstrom in Echtzeit.
+- **`game_main.c`**, Verfolgerkamera: Die 3 s nach einer Spielereingabe laufen
+  auf `SDL_GetTicks`. Das betrifft nur die Eingabe, die Datei ist WIP und
+  bleibt unverändert.
+- Messwerkzeuge (`asb_vm.c` `now_seconds`, die FPS-Anzeige in `kamui2.c`,
+  `fmv_player.c` mit der Audiouhr) sind zu Recht Wanduhr.

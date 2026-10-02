@@ -178,11 +178,10 @@ static void screen_fade_overlay(void)
 {
     screen_fade_selftest();
 
-    static uint32_t last_ms = 0;
-    uint32_t now = SDL_GetTicks();
-    if (last_ms == 0) last_ms = now;
-    float dt = (float)(now - last_ms) / 1000.0f;
-    last_ms = now;
+    /* (815) the frame's dt, not the wall clock: the DC steps its fades per
+     * FRAME ("in over 17 frames"), so under HH_FIXED_DT a fade must take
+     * the same number of frames however fast they are drawn. */
+    float dt = kmyGetDeltaTime();
     if (dt > 0.25f) dt = 0.25f;          /* a long stall must not jump the ramp */
     screen_fade_update(dt);
 

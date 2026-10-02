@@ -2,6 +2,9 @@
 
 #include "pause_menu.h"
 #include "hero_gear.h"
+#include "asb_vm.h"
+#include "object.h"
+#include "obj_use.h"
 #include "ahf_archive.h"
 #include "paths.h"
 #include "inventory.h"
@@ -658,6 +661,7 @@ static void pm_item_draw(float a);
 static void pm_item_preview_draw(float a);
 static AOBModel *g_prev_model;     /* (845) _DAT_8c246074's model */
 static int g_item_state;          /* (836) DAT_8c14da60 */
+static int g_item_use_on;         /* (847) DAT_8c14da50: the item to use on an object */
 static int g_item_col;            /* DAT_8c14da5c */
 
 int  pause_menu_data_submode(void) { return g_data_sub; }
@@ -1813,7 +1817,8 @@ static void pm_item_use(int id, int tr)
         return;
     }
     if (!pm_item_usable(id)) {                    /* record +0x14 clear */
-        if (tr) fprintf(stderr, "[pause-item] use %d (%s): DAT_8c14da50 = 1 (not usable)\n", id, inventory_item_name(id));
+        g_item_use_on = id;                       /* (847) DAT_8c14da50 = 1 */
+        if (tr) fprintf(stderr, "[pause-item] use %d (%s): DAT_8c14da50 = 1 -- on an object\n", id, inventory_item_name(id));
         return;
     }
     int had = quick_select_use_item(id);
@@ -1894,6 +1899,31 @@ void pause_menu_tick(float dt)
      * zaehlt Bilder... */
     pm_tab_keys();
     pm_data_keys();
+    if (g_item_use_on) {
+        /* (847) 0x8c08a134, after the menu's own pass: FUN_8c09e400(id)
+         * fires event 17 at the nearest script that takes it; the menu
+         * closes when the handler cleared DAT_8c14b738 (API[300], the
+         * first thing S27_HQ_2_AS's handler does).  The DC's handler runs
+         * nested and then blocks in API[477]; this port's scripts do not
+         * nest, so the order is turned round with the same end state:
+         * with a receiver the menu closes FIRST, then the event goes out --
+         * otherwise closing would overwrite the mode API[477] just set.
+         * With no receiver the menu stays open, as on the DC. */
+        int id = g_item_use_on, arg = -1;
+        g_item_use_on = 0;
+        ObjectManager *om = objman_get_global();
+        int ps = asb_get_player_slot();
+        const GameObject *hero = (om && ps >= 0 && ps < MAX_OBJECTS) ? om->slots[ps] : NULL;
+        int sc = obj_use_item_find(hero, id, &arg);
+        if (sc >= 0) {
+            if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+                hero_gear_pause_close();          /* FUN_8c08a948 */
+                game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
+                fprintf(stderr, "[pause] zu (Gegenstand %d benutzt) -- Modus %d\n", id, game_mode_get());
+            }
+            obj_use_item_fire(sc, arg, id);
+        }
+    }
     /* (834) ...and those are DC frames, 30 a second (the title screen's
      * own note: rate/2): per drawn frame the slide took 4 frames at 60 Hz,
      * 0.13 s instead of 0.27 s.  HH_TIMER_PER_FRAME=1 = the old way. */

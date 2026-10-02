@@ -262,6 +262,66 @@ void obj_use_tick(const GameObject *hero)
     if (list) obj_use_press();
 }
 
+/* (847) FUN_8c09e400(id): an item from the pause menu's ITEM page that is
+ * neither a weapon nor usable on its own (record +0x14 clear -- e.g. the
+ * Medallion, 22) is used ON something.  Read from the opcodes:
+ *   DAT_8c151490 = 1; the objects near the hero (FUN_8c116018, radius 160)
+ *   are walked; each with linked scripts (obj+0x1e0 count, obj+0x18c list)
+ *   that passes the cone FUN_8c09dcf8, and each of its scripts that handles
+ *   event 17 (FUN_8c0ce4c6(script, 0x11)), is measured SPATIALLY
+ *   (FUN_8c01155a) from the hero; the nearest wins (start 1e8);
+ *   then FUN_8c0dc278(script, 17, object, id) when that distance^2 is under
+ *   25600 (0x8c09e5a8), else (script, 17, -1, id).  No script: nothing.
+ * The object's own type byte (== 3) and byte +3 checks are stood in for by
+ * OBJ_FLAG_ACTIVE and a linked script.  Returns the script slot, or -1. */
+int obj_use_item_find(const GameObject *hero, int item_id, int *arg_out)
+{
+    ObjectManager *om = objman_get_global();
+    asb_manager_t *m = asb_get_manager();
+    if (!hero || !om || !m) return -1;
+    float best = 1e8f;
+    int bs = -1, bo = -1;
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_OBJ_USE_TRACE") ? 1 : 0;
+    if (tr) fprintf(stderr, "[use] Gegenstand %d: Held bei (%.0f, %.0f, %.0f)\n", item_id, hero->pos[0], hero->pos[1], hero->pos[2]);
+    for (int i = 0; i < MAX_OBJECTS; i++) {
+        const GameObject *o = om->slots[i];
+        if (!o || o == hero || !(o->flags & OBJ_FLAG_ACTIVE) || o->linked_script_count <= 0) continue;
+        if (tr) fprintf(stderr, "[use] Gegenstand %d: Kandidat %d '%s' %d Skript(e), Kegel %.0f Grad, %.0f Einheiten\n",
+                        item_id, i, o->name, o->linked_script_count, cone_error(hero, o) * 57.2957795f,
+                        sqrtf((o->pos[0]-hero->pos[0])*(o->pos[0]-hero->pos[0]) + (o->pos[2]-hero->pos[2])*(o->pos[2]-hero->pos[2])));
+        if (fabsf(cone_error(hero, o)) >= OBJ_USE_CONE) continue;      /* FUN_8c09dcf8 */
+        for (int k = 0; k < o->linked_script_count; k++) {
+            if (!script_has_handler(o->linked_scripts[k], 0x11)) continue;
+            float dx = o->pos[0] - hero->pos[0], dy = o->pos[1] - hero->pos[1], dz = o->pos[2] - hero->pos[2];
+            float d = dx * dx + dy * dy + dz * dz;
+            if (d < best) { best = d; bs = o->linked_scripts[k]; bo = i; }
+        }
+    }
+    if (bs < 0 || bs >= m->count || !m->scripts[bs]) {
+        fprintf(stderr, "[use] Gegenstand %d: kein Skript mit Ereignis 17 im Kegel\n", item_id);
+        return -1;
+    }
+    if (arg_out) *arg_out = best < OBJ_USE_RANGE2 ? bo : -1;
+    return bs;
+}
+
+void obj_use_item_fire(int script, int arg, int item_id)
+{
+    asb_manager_t *m = asb_get_manager();
+    if (!m || script < 0 || script >= m->count || !m->scripts[script]) return;
+    fprintf(stderr, "[use] Gegenstand %d -> Ereignis 17 (%d, %d) an Skript %d '%s'\n",
+            item_id, arg, item_id, script, m->scripts[script]->name ? m->scripts[script]->name : "?");
+    asb_script_fire(m->scripts[script], 0x11, (uint32_t)arg, (uint32_t)item_id);
+}
+
+int obj_use_item(const GameObject *hero, int item_id)
+{
+    int arg = -1, sc = obj_use_item_find(hero, item_id, &arg);
+    if (sc >= 0) obj_use_item_fire(sc, arg, item_id);
+    return sc;
+}
+
 int obj_use_press(void)
 {
     asb_manager_t *m = asb_get_manager();

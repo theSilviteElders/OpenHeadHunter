@@ -174,6 +174,13 @@ float obj_use_distance(void);
  * -- mit dem Objektplatz, oder mit -1, wenn nichts in Reichweite ist.
  * Rueckgabe: der gemeldete Wert. */
 int  obj_use_press(void);
+/* (847) FUN_8c09e400: use an inventory item on the nearest object whose
+ * script handles event 17 -- the ITEM page's path for e.g. the Medallion */
+int  obj_use_item(const struct GameObject *hero, int item_id);
+/* the two halves: the search (script slot or -1, *arg = object or -1) and
+ * the send, so a caller can act in between */
+int  obj_use_item_find(const struct GameObject *hero, int item_id, int *arg);
+void obj_use_item_fire(int script, int arg, int item_id);
 
 /* API[599] / FUN_8c02aa54 -> DAT_8c151474. Vorgabe: an. */
 void obj_use_set_prompt_enabled(int on);

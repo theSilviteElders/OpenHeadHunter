@@ -59945,3 +59945,54 @@ Brennweite ist 500 statt der angepassten 574. Gegenprobe: x = 50 in Tiefe
 `PM_PREV_FOCAL = 500`. Bild: Die Brille steht etwas kleiner mittig im Feld.
 Regression 11 err=0. Annahme, benannt: kein CAMS-Satz eines Levels
 überschreibt Platz 1.
+
+## (847) ITEM-Seite: Gegenstände AN einem Objekt benutzen (FUN_8c09e400); das Medaillon erreicht die Stanzmaschine
+
+Was ein ausgewählter Gegenstand ohne +0x14 (keine Waffe, nicht selbst
+benutzbar, z. B. das **Medaillon**, ID 22) auf der DC tut:
+- Die ITEM-Seite setzt `DAT_8c14da50 = 1`. Nach dem Menütakt ruft
+  `0x8c08a134` dann `FUN_8c09e400(id)`.
+- Danach schließt es das Menü (`FUN_8c08a948`, Modus zurück), sobald der
+  Handler die Menüflagge `DAT_8c14b738` gelöscht hat. Das tut API[300].
+- `FUN_8c09e400`, aus den Opcodes:
+  - `DAT_8c151490 = 1`; Suche um den Helden (`FUN_8c116018`, Radius 160);
+  - je Objekt mit verknüpften Skripten (`obj+0x1e0`/`+0x18c`), das den
+    Kegel `FUN_8c09dcf8` besteht, und je Skript, das Ereignis 17 behandelt
+    (`FUN_8c0ce4c6`): der räumliche Abstand (`FUN_8c01155a`); der kleinste
+    gewinnt;
+  - `FUN_8c0dc278(skript, 17, objekt, id)`; ab Abstandsquadrat 25600
+    (0x8c09e5a8) wird statt des Objekts −1 übergeben.
+- Auf diesem Weg kommt das Medaillon zum Rätsel: Der Handler in
+  `S27_HQ_2_AS.ASB` (Ereignis 0x11, Anweisung 613) prüft
+  `arg1 == 22 && arg0 == API[28](1)`. DYNO 1 ist `Hq\Punching_machine`,
+  die Stanzmaschine. Danach: API[300], API[477] (Sondermodus), API[427]
+  (gelöst?) → Szene, sonst Meldung API[351] + API[485] (Gitter löschen) →
+  API[478].
+- Nebenbefund: Das 4×4-Gitter `DAT_8c15143c` ist das „Lochmuster“ des
+  Medaillons. Der Vorschau-Rückruf des Medaillons (Satz +0x18 =
+  `0x8c09b8b8`, der einzige im ganzen Satz) blendet je gesetztem Bit i die
+  Oberfläche `BUMP<i+1>` aus.
+
+**Port.**
+- `obj_use_item_find/_fire/obj_use_item` in `obj_use.c`, mit
+  `HH_OBJ_USE_TRACE`.
+- Pausenmenü: `g_item_use_on`. Mit einem Empfänger schließt es das Menü
+  ZUERST und sendet dann. Die DC läuft verschachtelt; der Port könnte sonst
+  den Modus 9, den API[477] eben gesetzt hat, mit dem Menüschließen
+  überschreiben. Ohne Empfänger bleibt das Menü offen.
+- Angenähert: Typbyte 3 / Byte +3 des Objekts über `OBJ_FLAG_ACTIVE` und
+  ein verknüpftes Skript; der Suchradius 160 nur über die Abstandsgrenze.
+
+**Gemessen** (S27_HQ_2, Index 14; `HH_HERO_GOTO` vor die Maschine,
+Medaillon per Testzeile, Menü per Escape):
+`Ereignis 17 (403, 22) an Skript 1 'S27_HQ_2_AS.ASB'` →
+`[imode] Sondermodus: … "Please enter key pattern."`.
+Ohne Versetzung gewinnt der nähere Aufzugsknopf (402), und das Skript
+tut nichts.
+
+**Nächster Schritt:** Das Rätsel selbst. Der Bildschirm `0x8c0800fc` aus
+dem Verteiler `0x8c08e834` (Fall 2) hat Cursor `0x8c243d68/6c`, schaltet
+mit `FUN_8c09b758` um, wartet danach 6 Bilder und zeichnet über
+`FUN_8c07ff4c`. Der Sondermodus des Ports ist dafür noch eine Hülle.
+
+Regression 11/12/14/32 err=0, `HH_PAUSEMENU_TEST` ok.

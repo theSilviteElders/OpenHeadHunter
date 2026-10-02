@@ -59480,3 +59480,15 @@ Fortsetzung von (824): Zähler in DC-Einheiten, die pro gezeichnetem Bild liefen
   `fire_cooldown` (eigener Port-Wert).
 
 `asb_api.c` ist WIP. Regression 11/12/27/47/32/15 err=0.
+
+## (826) Leerlaufblick von Jack und Gegnern: alle 2–3 s, nicht alle 0,5–0,75 s
+
+`head_look.c` (Jack, Feld 0x2c4) und `enemy_head.c` (Gegner, `aiobj+0x2a8`)
+setzten den Zähler des Leerlaufblicks auf `(frand·30 + 60)·g` bzw.
+`60·g + frand·30`, mit `g = dt·30` (0,5 bei 60 Hz), und zogen dann pro Bild 1
+ab. Damit kam ein neuer Blick alle 30–45 Bilder, also alle 0,5–0,75 s. Auf
+der DC ist `g` im 30-Hz-Takt 1: 60–90 Takte, 2–3 s, wie (477) es beschreibt.
+
+**Fix:** Der Zähler ist jetzt ein Float in Takten (60 + frand·30), abgezogen
+wird `g` je Bild. **Gemessen** (Level 32, `HH_HEAD_LOOK_TRACE=1`): Blicke über
+81, 73 und 87 Takte. Regression 11/12/32 err=0.

@@ -25,7 +25,7 @@ typedef struct {
     float pitch, yaw;    /* the current head rotation, relative to the body */
     float weight;        /* aiobj+0x280 */
     /* (721) the idle glance, selector 4 */
-    int   idle_timer;    /* aiobj+0x2a8 */
+    float idle_timer;    /* aiobj+0x2a8, (826) in ticks */
     float idle_pitch;    /* aiobj+0x2ac */
     float idle_yaw;      /* aiobj+0x2b0 */
     float idle_blend;    /* aiobj+0x2a4 */
@@ -114,12 +114,12 @@ void enemy_head_tick(float g)
         else if (h->mode == 4) {
             idle = 1;
             if (h->idle_timer <= 0) {
-                h->idle_timer = (int)(60.0f * g + frand() * 30.0f);
+                h->idle_timer = 60.0f + frand() * 30.0f;   /* (826) ticks, 2-3 s */
                 h->idle_blend = 0.0f;
                 h->idle_pitch = -DEG(20) + frand() * DEG(50);
                 if (rand() & 1) h->idle_yaw = -DEG(80) + frand() * DEG(160);
             }
-            h->idle_timer--;
+            h->idle_timer -= g;
             h->idle_blend += (1.0f - h->idle_blend) * g * 0.1f;
         }
 

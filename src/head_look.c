@@ -21,7 +21,7 @@ static const float *s_ptr;      /* 0x2ac (mode 2) */
 static int   s_obj = -1;        /* 0x2ac (mode 3) */
 static float s_weight;          /* 0x2a4 */
 static float s_idle_blend;      /* 0x2c0 */
-static int   s_idle_timer;      /* 0x2c4 */
+static float   s_idle_timer;      /* 0x2c4 */
 static float s_idle_pitch;      /* 0x2c8 */
 static int   s_shoulder = 1;    /* 0x2bc */
 /* the idle-glance parking (0x8c14b6f8 / 0x8c243600 / 0x8c246134) */
@@ -175,12 +175,15 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
         idle_path = 1;
         if (s_idle_timer <= 0) {
             s_idle_blend = 0.0f;
-            s_idle_timer = (int)(frand() * g * 30.0f + 60.0f * g);
+            /* (826) 60..90 object TICKS, 2-3 s: the DC's g is 1 at its
+             * 30-Hz tick; this used to take g = dt*30 (0.5 at 60 Hz) AND
+             * count down per frame, a new glance every 0.5-0.75 s */
+            s_idle_timer = frand() * 30.0f + 60.0f;
             s_idle_pitch = base + frand() * DEG(40) - DEG(20);
-            if (s_trace) fprintf(stderr, "[head_look] idle: pitch %.1f deg for %d frames\n",
+            if (s_trace) fprintf(stderr, "[head_look] idle: pitch %.1f deg for %.0f ticks\n",
                                  s_idle_pitch * 180.0f / (float)M_PI, s_idle_timer);
         }
-        s_idle_timer--;
+        s_idle_timer -= g;
         s_idle_blend += (1.0f - s_idle_blend) * g * 0.1f;
         tp = s_idle_pitch; ty = 0.0f;
     }

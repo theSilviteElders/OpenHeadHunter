@@ -2,6 +2,9 @@
 
 #include "pause_menu.h"
 #include "hero_gear.h"
+#include "inventory.h"
+#include "quick_select.h"
+#include "hero_weapon.h"
 #include "objectives.h"
 #include "document_screen.h"
 #include "menu_options.h"
@@ -1316,6 +1319,7 @@ static void pm_start_button(void)
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
+        inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
         {   /* `FUN_8c08a434`: liegt ein Ziel an, wird es beim Oeffnen
              * eingeloest und das Menue springt auf DATA/Objective. Das
              * ist der Weg, auf dem ein Skript (API[302]) den Spieler auf
@@ -1439,6 +1443,46 @@ static void pm_save_draw(float a)
         pm_text_at("font_small", a + 320.0f, 338.0f, 0xffffffffu, t, PM_ALIGN_C);
 }
 
+/* (833) The ITEM page's keys -- FUN_8c08821c's tab-2 part, read from the
+ * opcodes (Ghidra has no function there):
+ *   column  DAT_8c14da5c, 0 or 1 = the ring / the item record's +0x08
+ *           category (FUN_8c083850 builds both rings from it); button 11
+ *           (left) goes to 0, button 12 (right) to 1 -- only when the other
+ *           ring is not empty (0x8c089510 / 0x8c0895c4), with menu sound 0.
+ *   use     button 2 (0x8c089ac4), only when the column's ring is not -1:
+ *           a weapon (FUN_8c08fb5a) is equipped (FUN_8c08feb4); otherwise
+ *           an item whose record +0x14 is set runs its callback from the
+ *           table 0x8c150d7c (loop 0x8c089c12) and, at count < 1,
+ *           DAT_8c14d770 = 1 asks for the rings again; anything else sets
+ *           DAT_8c14da50 = 1.
+ * Keys as on the DATA page: [ ] column, \ next in the ring, ; use. */
+static int g_item_col;            /* DAT_8c14da5c */
+int pause_menu_item_column(void) { return g_item_col; }
+
+static void pm_item_keys(int left, int right, int next, int use)
+{
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
+    if (inventory_ring_cursor(g_item_col) < 0 && inventory_ring_cursor(!g_item_col) >= 0)
+        g_item_col = !g_item_col;
+    if (left && g_item_col == 1 && inventory_ring_cursor(0) >= 0) g_item_col = 0;
+    if (right && g_item_col == 0 && inventory_ring_cursor(1) >= 0) g_item_col = 1;
+    if (next && inventory_ring_cursor(g_item_col) >= 0) inventory_ring_step(g_item_col, +1);
+    int id = inventory_ring_current_id(g_item_col);
+    if ((left || right || next) && tr)
+        fprintf(stderr, "[pause-item] column %d -> %d (%s)\n", g_item_col, id, inventory_item_name(id));
+    if (!use || id <= 0) return;
+    if (inventory_item_is_weapon(id)) {
+        int ok = hero_weapon_select_item(id);
+        if (tr) fprintf(stderr, "[pause-item] equip %d (%s): %s\n", id, inventory_item_name(id), ok ? "done" : "refused");
+        return;
+    }
+    int had = quick_select_use_item(id);
+    if (tr) fprintf(stderr, "[pause-item] use %d (%s): %s, %d left\n", id, inventory_item_name(id),
+                    had ? "callback" : "DAT_8c14da50 = 1 (no use)", inventory_count(id));
+    if (had && inventory_count(id) < 1) inventory_rings_rebuild();   /* DAT_8c14d770 */
+}
+
 static void pm_data_keys(void)
 {
     static const int k[4] = {
@@ -1479,6 +1523,9 @@ static void pm_data_keys(void)
             pm_save_keys(now[2] && !g_subkey_prev[2], now[3] && !g_subkey_prev[3], cancel);
         }
     }
+    if (g_tab == PM_TAB_ITEM && g_anchor == 0.0f)
+        pm_item_keys(now[0] && !g_subkey_prev[0], now[1] && !g_subkey_prev[1],
+                     now[2] && !g_subkey_prev[2], now[3] && !g_subkey_prev[3]);
     for (i = 0; i < 4; i++) g_subkey_prev[i] = now[i];
 }
 

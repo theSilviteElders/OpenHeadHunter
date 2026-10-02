@@ -46,5 +46,8 @@
 /* hooks the wheel into the overlay pass; idempotent */
 void quick_select_install(void);
 int  quick_select_open(void);
+/* (833) the use callback of a non-weapon item (table 0x8c150d7c, called by
+ * FUN_8c08f6b8 and the pause menu's ITEM page); 0 = none in the port */
+int  quick_select_use_item(int id);
 
 #endif

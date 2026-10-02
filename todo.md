@@ -59549,3 +59549,17 @@ Ein- und Ausblendung lief doppelt so schnell. Jetzt läuft der Zählerteil
 Bild 3 (während der Szene ist das HUD unterdrückt und zählt nicht), zählt ab
 Bild 1423 und ist in Bild 1753 frei. 330 Bilder = 150 Takte + 15 Takte
 Ausblenden. Regression 11/12/27 err=0.
+
+## (831) Benutzen-Hinweis und Leilas Hilfefenster zählen DC-Bilder
+
+Weitere Overlay-Haken mit Zählern pro Zeichenaufruf (25 Haken durchgesehen):
+- **`use_prompt.c`**: dasselbe Muster wie die Indikatoren (830). Lebensdauer,
+  Blenden und der Gleitschritt beim Ein- und Ausfahren laufen jetzt je
+  Logiktakt.
+- **`leila_help.c`**: die Knopfsperre `LEILA_HELP_HOLD = 10`
+  (`_DAT_8c2d345c`) zählt in Takten.
+- **Schon richtig**, weil sie mit `kmyGetDeltaTime()` rechnen: Radar
+  (Störung, Schwenk), Schreibmaschine des Modaldialogs, LOAT-Markierungen,
+  Punktetafel.
+
+Selbsttest `HH_LEILA_HELP_TEST` unverändert; Regression 11/12/32 err=0.

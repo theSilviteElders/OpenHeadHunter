@@ -1,6 +1,7 @@
 /* use_prompt.c -- see use_prompt.h for the ROM derivation. */
 
 #include "use_prompt.h"
+#include "asb_level.h"
 #include "hud_sprite.h"
 #include "ui_text.h"
 #include "locale.h"
@@ -210,23 +211,29 @@ static void prompt_overlay(void)
 
         int a = alpha_for(s);
 
-        if (s->fade == 0) {
-            if (s->life > 0) s->life--;
-            else if (s->life == 0) use_prompt_hide(s->id, 1);
-        } else if (s->fade < 0) {
-            if (s->mode == 0) {
-                float t = fabsf((float)s->fade + 1.0f) / (float)PROMPT_FADE_FRAMES;
-                s->x -= PROMPT_SLIDE_STEP * cosf((float)M_PI * 0.5f * t);
+        /* (831) life, fades and the slide step are DC frames (30 Hz) --
+         * once per logic tick, not per drawn frame, as indicator.c (830) */
+        int gone = 0;
+        for (int st = 0; st < asb_logic_steps() && !gone; st++) {
+            if (s->fade == 0) {
+                if (s->life > 0) s->life--;
+                else if (s->life == 0) use_prompt_hide(s->id, 1);
+            } else if (s->fade < 0) {
+                if (s->mode == 0) {
+                    float t = fabsf((float)s->fade + 1.0f) / (float)PROMPT_FADE_FRAMES;
+                    s->x -= PROMPT_SLIDE_STEP * cosf((float)M_PI * 0.5f * t);
+                }
+                s->fade++;
+                if (s->fade == 0) { s->id = -1; gone = 1; }
+            } else {
+                if (s->mode == 0) {
+                    float t = (float)s->fade / (float)PROMPT_FADE_FRAMES;
+                    s->x += PROMPT_SLIDE_STEP * sinf((float)M_PI * 0.5f * t);
+                }
+                s->fade--;
             }
-            s->fade++;
-            if (s->fade == 0) { s->id = -1; continue; }
-        } else {
-            if (s->mode == 0) {
-                float t = (float)s->fade / (float)PROMPT_FADE_FRAMES;
-                s->x += PROMPT_SLIDE_STEP * sinf((float)M_PI * 0.5f * t);
-            }
-            s->fade--;
         }
+        if (gone) continue;
 
         /* Centred DC coordinates -> viewport pixels. */
         float px = (s->x + DC_SCREEN_W * 0.5f) * rx;

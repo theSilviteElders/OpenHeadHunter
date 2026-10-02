@@ -59460,3 +59460,23 @@ Dazu kommt `gun_attack_frames`.
 jetzt um 60 je 120 Bilder (58 → 118 → 178 → 238), im Kontrollarm um 120
 (117 → 237 → 357 → 477). S22_GS: in der Szene 1 Treffer, insgesamt 3, err 0.
 Regression 11/12/27/47/32/15 err=0.
+
+## (825) Vier weitere Gegnerzähler in DC-Takten: Trefferfenster, Patrouillenhalt, Reaktion, Zielsperre
+
+Fortsetzung von (824): Zähler in DC-Einheiten, die pro gezeichnetem Bild liefen.
+- **Trefferfenster:** `FUN_8c05b28c` rechnet `(60 >> 1) · 1,5 = 45` Takte
+  (Opcodes 0x8c05b3c6..0x8c05b3e8; 50 Hz: 37). Der Port setzte
+  `1,5 · (video_tick_rate()/2)` = 22 und halbierte damit doppelt, denn
+  `video_tick_rate()` ist schon 30/25. Jetzt `1,5 · video_tick_rate()`.
+- **Patrouillenhalt** `PATROL_HALT_FRAMES = 90` (0x5a in `FUN_8c0635e0`, 3 s):
+  zählt jetzt in Takten. Gemessen in Level 11: Halt von Bild 3 bis Bild 181,
+  also 3 s (vorher 1,5 s).
+- **Reaktion im Angriffspfad** (`seen_frames` gegen die Profil-Reaktion) und
+  **Sperre aufgegebener Ziele** (`fail_frames = 10 · video_tick_rate()`)
+  zählen in Takten.
+- `asb_ai_ticks()` liefert die Objekttakte dieses Bildes. Der Zähler
+  `s_tick30` steht jetzt am Anfang von `asb_enemy_tick`.
+- Unverändert: der Einfrierzähler von API[495] (der Korpus ruft nur −1) und
+  `fire_cooldown` (eigener Port-Wert).
+
+`asb_api.c` ist WIP. Regression 11/12/27/47/32/15 err=0.

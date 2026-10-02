@@ -1455,6 +1455,11 @@ static void pm_save_draw(float a)
  *           table 0x8c150d7c (loop 0x8c089c12) and, at count < 1,
  *           DAT_8c14d770 = 1 asks for the rings again; anything else sets
  *           DAT_8c14da50 = 1.
+ *   step    button 14 (stick 10): cursor = FUN_8c083ab0(0), the first slot
+ *           AFTER it of the column's category (up to 256); button 13
+ *           (stick 9): FUN_8c083ab0(1), the last one BEFORE it.  No wrap
+ *           either way -- inventory_ring_step's window[2]/[0] is the same.
+ *           On a change: sound 1, the slide 0x8c14da68 = -60 (835).
  * Keys as on the DATA page: [ ] column, \ next in the ring, ; use. */
 static int g_item_col;            /* DAT_8c14da5c */
 int pause_menu_item_column(void) { return g_item_col; }

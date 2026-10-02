@@ -59852,3 +59852,6 @@ DC-Bild aufruft:
 Die Nebenstellen von Leveltakt und Uhr sind Sonderschleifen; im
 gewöhnlichen Spiel läuft jeweils nur die Hauptstelle. Die 1×-Umstellung
 aus (827)/(828) bleibt richtig. Regression 11/12 err=0.
+- Nachtrag (843): **`FUN_8c055c38`** (Türbildtakt, (829)) hat eine
+  Aufrufstelle, 0x8c0c3b40, in derselben Funktion wie der Lichtschein
+  (0x8c0c3b24). Also einmal je DC-Bild; (829) bleibt richtig.

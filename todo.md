@@ -59246,3 +59246,31 @@ Bestätigen noch 5 s offen.
 bei 420): Öffnen, Schritte bei 5,42 / 5,82 / 6,22 s, also 0,4 s Abstand und
 0,4 s Sperre nach dem Öffnen. Das Bestätigen wählt die Waffe und schließt.
 In 27 dasselbe Muster (0,41/0,42 s wegen der Bildraster).
+
+## (817) Waffenwechsel wartet, solange Jack beschäftigt ist (ctx+0x13c)
+
+**ROM:**
+- **Wer `ctx+0x13c` schreibt:** Mit einem Scan nach `mov.w #0x13c,r0;
+  mov.l rX,@(r0,rY)` gefunden, `find_writers.py` sah die Stelle nicht. Der
+  Heldentick (0x8c1074ea..0x8c107542) setzt 1, wenn `ctx+0x188 == 0.0` und
+  `ctx+0x130 == 0` (kein Nachladen) und `ctx+0x128 == 0` (kein Schuss
+  ausstehend), sonst 0. Das Setup (0x8c100e9e) setzt 0.
+- **`ctx+0x188`** ist das Aktionsgewicht des Heldenzustandsautomaten: Es
+  wächst jedes Bild um die Rate `ctx+0x184` (über 30 Schreiber, Raten
+  ±0,1..±0,5) und wird bei 1 bzw. 0 gekappt. Der Schaden (0x8c10ecf0) und
+  0x8c102cc0 setzen es auf 0,0001.
+- **Das Rad** (0x8c0ae7b0): Eine bestätigte Waffe wird bei `ctx+0x13c` sofort
+  gewechselt (`FUN_8c08feb4`, dazu Klang 3, der Schließton), sonst in
+  `_DAT_8c25b07c` geparkt. Am Kopf des Rads (Ghidra Z. 76) verschluckt ein
+  geparkter Wechsel alle Tasten und wird gesetzt, sobald `ctx+0x13c` 1 ist.
+  Den Schließton gibt es **nur** beim sofortigen Wechsel, nicht beim
+  Aufschub und nicht beim Benutzen eines Gegenstands.
+
+**Port:** `hero_may_switch()` = kein Nachladen und kein ausstehender Schuss.
+Das Aktionsgewicht führt der Port nicht, diese Lücke ist benannt.
+`s_deferred`, Tasten verschluckt, der Schließton nur beim sofortigen Wechsel.
+Sonde `HH_QUICK_BUSY="<von>-<bis>"`.
+
+**Gemessen** (Level 11, belegt 360–420): bestätigt bei 370 → „deferred: hero
+busy“, die Tasten bei 390/400 wirkungslos, um 7,02 s (Aufruf 421) „deferred 4
+applied -> weapon 3“. Regression 11/12/27 err=0.

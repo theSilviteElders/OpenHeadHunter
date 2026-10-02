@@ -59431,3 +59431,32 @@ Damit ist auch die frühe Sichtung aus (808)/(810) erklärt: Gegner 3 kam im
 Port vor dem Szenenstart zum Hinsehen, auf der DC liegt sein erster Schlitz
 danach, wenn Jack schon an seiner Szenenposition steht.
 Regression 11/12/27/47/32/15 err=0.
+
+## (824) Die Gegner-Direktive läuft im 30-Hz-Objekttakt, nicht pro gezeichnetem Bild
+
+**Befund:** `asb_enemy_directive_frame` rief `enemy_directive_tick` in jedem
+gezeichneten Bild auf. Darin zählen die Wartezeiten der Warteschlangen
+(`busy`), das Zielalter `frames` mit den .PPF-Timeouts („Alerted … for 120
+frames“), die Reaction-Wartezeit (Profil-Tag 10) und das 1,5-s-Trefferfenster
+(`hit_window_frames = 1,5 · fps/2`, ausdrücklich in DC-Takten). Auf der DC läuft
+der Gegnermanager `FUN_8c0582f4` einmal je Objekttakt, also 30-mal je Sekunde.
+Bei 60 Bildern je Sekunde waren im Port alle diese Zeiten **halb so lang**.
+Dazu kommt `gun_attack_frames`.
+
+**Port** (`asb_api.c`, WIP):
+- Die Wahrnehmung läuft weiter jedes Bild und wird per ODER gesammelt
+  (`perc_acc`).
+- Fold und Tick laufen nur in Objekttakten (`s_tick30` aus (823)), einmal je
+  Takt. Fold leert das Postfach und darf darum nur zusammen mit seinem Tick
+  laufen.
+- `hit_window_frames` und `gun_attack_frames` zählen je Takt herunter.
+- Die Zielschranke aus dem letzten Takt gilt bis zum nächsten
+  (`run_goal_last`).
+- `fire_cooldown` bleibt in Bildern, `ENEMY_FIRE_PERIOD` ist ein eigener
+  Port-Wert.
+- `HH_AI_PER_FRAME=1` ist der Kontrollarm.
+
+**Gemessen:** Level 47, Gegner 0 im Ziel „Alerted“: Das Zielalter wächst
+jetzt um 60 je 120 Bilder (58 → 118 → 178 → 238), im Kontrollarm um 120
+(117 → 237 → 357 → 477). S22_GS: in der Szene 1 Treffer, insgesamt 3, err 0.
+Regression 11/12/27/47/32/15 err=0.

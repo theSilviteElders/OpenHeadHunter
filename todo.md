@@ -59655,3 +59655,40 @@ Abweichung, benannt: Der Port prüft für die Ringe zusätzlich die
 Verfügbarkeitsflagge (`slot_cat`, (Rad-Gatter `FUN_8c0ae260`)). Das ROM
 blättert auf der ITEM-Seite nur über die Kategorie. Die Port-Seite hat nur
 „nächster“ (`\`); „voriger“ fehlt mangels einer fünften Taste.
+
+## (836) ITEM-Seite: Auswahl „Use/Equip/Unequip | Cancel“ vor dem Benutzen
+
+Korrektur zu (833): Knopf 2 benutzt nicht sofort. Die Seite hat zwei
+Zustände, `DAT_8c14da60` (der Zeichner `FUN_8c0854c0` verzweigt danach):
+- **0 Blättern.** Knopf 2 (0x8c089954): Menüklang 2. Ist das Satzfeld +0x10
+  (`0x8c14db04`) gesetzt, wird die 3D-Vorschau gebaut (`FUN_8c08a1ce(1)`)
+  und es gilt `DAT_8c14da60 = 1`, `DAT_8c14da64 = 0`,
+  `_DAT_8c246050` = Waffe ? 0 : 1. Sonst passiert nichts.
+- **1 Auswahl,** zwei Zeilen über `FUN_8c084f94(zeilen, 2, DAT_8c14da64,
+  x 233, Breite, y 238, Höhe 19)`; gewählt weiß, sonst `0x73c5bb`.
+  - Zeile 0 aus der STRING_COLLECTION: Waffe → 6 „Equip“; Brille (50)
+    → 6/7 „Equip“/„Unequip“ nach der gesicherten Flagge `_DAT_8c2444a8`;
+    Sonnenbrille (90) → nach `ctx+0x424`; sonst 19 „Use“.
+  - Zeile 1: 2 „Cancel“.
+  - Hoch/runter wechseln die Zeile mit Umlauf, Klang 1 (0x8c089df4).
+  - Knopf 2 auf Zeile 0 führt den Benutzen-Pfad aus (833) aus und geht
+    zurück auf 0 (0x8c089cb6). Auf Zeile 1 und mit Knopf 3: Klang 3,
+    zurück auf 0 (0x8c089cc0 / 0x8c089d00).
+
+**Port:**
+- `pm_item_keys` hat beide Zustände: `;` öffnet bzw. bestätigt, `\`
+  wechselt die Zeile, `[` bricht ab.
+- `pm_item_draw` zeichnet die zwei Zeilen; die Kästen dahinter
+  (Füllung `0x3965a9`/`0x20426b`, Aufwachsanimation `DAT_8c14dab0`) noch
+  nicht.
+- Neu: `hero_gear_goggles_set()`, `quick_select_has_use()`,
+  `pause_menu_item_state()`.
+- Das Satzfeld +0x10 nähert der Port mit „Waffe oder Handler im Port“.
+
+**Gemessen** (Tastenskript, Gegenstände 13/50/90/24):
+- Health → „Use/Cancel“, Cancel ohne Wirkung;
+- Brille → „Equip/Cancel“; `[` bricht ab; „Equip“ führt den Handler aus.
+- Bild: beide Zeilen im mittleren Feld, die gewählte weiß.
+
+Selbsttests `HH_PAUSEMENU_TEST` und `HH_GEAR_TEST` ok; Regression 11/12/32
+err=0.

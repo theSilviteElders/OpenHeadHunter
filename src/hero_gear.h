@@ -31,6 +31,7 @@ void hero_gear_pause_open(void);                  /* (819) FUN_8c08a434 */
 void hero_gear_pause_close(void);                 /* (819) FUN_8c08a948 */
 int  hero_gear_shades(void);
 int  hero_gear_goggles(void);
+int  hero_gear_goggles_set(void);             /* (836) _DAT_8c2444a8, what the pause menu saved */
 void hero_gear_selftest(void);                    /* HH_GEAR_TEST=1 */
 
 #endif

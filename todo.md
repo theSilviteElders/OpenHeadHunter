@@ -59525,3 +59525,13 @@ Port je gezeichnetem Bild liefen:
 Alle drei laufen jetzt in der Schleife über `asb_logic_steps()`
 (`game_main.c`, WIP). Die Selbsttests `HH_SEARCHLIGHT_TEST`/`HH_GLOW_TEST`
 melden keine Abweichung; Regression 11/12/27/47/15 err=0.
+
+## (829) Türen bewegen sich je 30-Hz-Takt
+
+`agd_door_tick` (der Zustandsautomat von `FUN_8c0552c0`/`FUN_8c0553e4`,
+gestartet von API[338]/[339]) addiert je Aufruf `rate` und zieht von
+`duration` 1 ab. Beides sind DC-Bilder (30 Hz), aufgerufen wurde aber je
+gezeichnetem Bild: Türen legten ihren Weg in der halben Zeit zurück. Jetzt
+läuft der Takt `s_logic_steps`-mal je Bild (`asb_vm.c`, WIP).
+`anim_state_tick` arbeitet nur die Clip-Warteschlangen am Clipende ab und
+bleibt je Bild. Regression 11/12/27/47 err=0.

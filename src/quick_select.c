@@ -69,8 +69,9 @@ static void build_list(void)
             s_list[s_n++] = l[i];
 }
 
-/* FUN_8c08f6b8 for the one callback the port carries */
-static void use_item(int id)
+/* FUN_8c08f6b8 for the one callback the port carries; (833) also the
+ * pause menu's ITEM page.  Returns 1 when the id has a use callback. */
+int quick_select_use_item(int id)
 {
     if (id == 13) {                                         /* FUN_8c0901d8 */
         float mx = player_hp_max(), hp = player_hp_get();
@@ -79,7 +80,7 @@ static void use_item(int id)
             inventory_remove(13, 1);
             if (trace()) fprintf(stderr, "[quick] Health used: %.0f -> %.0f\n", hp, player_hp_get());
         } else if (trace()) fprintf(stderr, "[quick] Health refused: already full\n");
-        return;
+        return 1;
     }
     if (id == 56) {                                         /* (807) FUN_8c090228 */
         float a = player_hp_armour();
@@ -87,14 +88,15 @@ static void use_item(int id)
             inventory_remove(56, 1);
             if (trace()) fprintf(stderr, "[quick] adrenaline used: armour %.1f -> %.1f\n", a, player_hp_armour());
         } else if (trace()) fprintf(stderr, "[quick] adrenaline refused: armour %.1f\n", a);
-        return;
+        return 1;
     }
     /* (818) 90/50 are in the use table but in neither wheel list: their
-     * real caller is the pause menu's ITEM page (FUN_8c087e30 reads the same
-     * table at 0x8c089c94), which this port does not have yet */
-    if (id == 90) { hero_gear_use_shades(); return; }                         /* FUN_8c0902ae, not consumed */
-    if (id == 50) { hero_gear_use_goggles(); return; }                        /* FUN_8c090262 */
+     * real caller is the pause menu's ITEM page (the loop at 0x8c089c12
+     * reads the same table), pause_menu.c's pm_item_keys since (833) */
+    if (id == 90) { hero_gear_use_shades(); return 1; }                       /* FUN_8c0902ae, not consumed */
+    if (id == 50) { hero_gear_use_goggles(); return 1; }                      /* FUN_8c090262 */
     if (trace()) fprintf(stderr, "[quick] use %d: callback not in the port\n", id);
+    return 0;
 }
 
 /* (817) ctx+0x13c, written by the hero tick at 0x8c1074ea..0x8c107542:
@@ -208,7 +210,7 @@ static void tick(float dt)
             if (trace()) fprintf(stderr, "[quick] confirm %d (%s) deferred: hero busy\n", id,
                                  inventory_item_name(id));
         }
-    } else use_item(id);
+    } else quick_select_use_item(id);
     s_t0 = s_now - 5.0f;                                 /* 0x8c0ae87c: the fade-out starts now */
 }
 

@@ -59580,3 +59580,48 @@ Benutzereingabe.
 
 **Offen, bewusst:** API[495] (Einfrieren, der Korpus ruft nur −1, also nie
 ablaufend) und `fire_cooldown` (Port-Wert ohne ROM-Gegenstück).
+
+## (833) ITEM-Seite des Pausenmenüs ist bedienbar: Spalte wählen, blättern, benutzen
+
+Die Seite wurde seit (565)–(568) gezeichnet, aber keine Taste wirkte. Damit
+ließen sich Nachtsichtbrille (50) und Sonnenbrille (90) nicht benutzen: Sie
+stehen in keiner Liste des Schnellwahlrads, ihr einziger Aufrufer ist diese
+Seite (siehe (818)).
+
+**ROM** (`FUN_8c08821c`, der Reiter-2-Teil; Ghidra hat dort keine Funktion,
+gelesen aus den Opcodes 0x8c089510..0x8c089cb6):
+- **Spalte** `DAT_8c14da5c` (0/1) ist der Ring aus `FUN_8c083850`, also das
+  Kategoriefeld des Gegenstandssatzes (`0x8c14dafc` = Port-Tabelle +0x08;
+  1 = Waffen). Knopf 11 führt nach 0, Knopf 12 nach 1, aber nur, wenn der
+  andere Ring nicht leer ist; dazu Menüklang 0.
+- **Benutzen** mit Knopf 2, nur wenn der Ring der Spalte nicht −1 ist:
+  - Waffe (`FUN_8c08fb5a`) → ausrüsten (`FUN_8c08feb4`);
+  - sonst, wenn das Satzfeld +0x14 gesetzt ist → Handler aus
+    `0x8c150d7c` (Schleife 0x8c089c12); bei Anzahl < 1 setzt das ROM
+    `DAT_8c14d770 = 1`, damit die Ringe neu gebaut werden;
+  - sonst `DAT_8c14da50 = 1`.
+- Beim Öffnen baut `FUN_8c08a434` die Ringe neu (`FUN_8c083850`).
+- Nebenbei: `FUN_8c08a1ce` baut die 3D-Vorschau `HighPoly\<Name>` des
+  gewählten Gegenstands (Objekt `_DAT_8c246074`). **Nicht portiert.**
+
+**Port:** `pm_item_keys` (`pause_menu.c`) mit den Tasten der DATA-Seite:
+`[`/`]` Spalte, `\` nächster Eintrag im Ring, `;` benutzen. Dazu
+`quick_select_use_item()` (öffentlich, liefert 1, wenn es einen Handler
+gibt), `pause_menu_item_column()`, Ringaufbau beim Öffnen,
+`HH_PM_ITEM_TRACE`.
+
+**Gemessen** mit `HH_PM_KEYS`, erzwungenem ITEM-Reiter und den Gegenständen
+13/50/90:
+- Blättern 13 → 50 → 90, am Ringende bleibt der Cursor stehen.
+- Sonnenbrille schaltet an und aus und wird nicht verbraucht.
+- Health heilt 99 → 100; danach Anzahl 0, Ringe neu gebaut.
+- `]` bleibt bei leerem Waffenring in Spalte 0.
+
+Selbsttest `HH_PAUSEMENU_TEST` ohne Abweichung; Regression 11/12/32 err=0.
+
+**Offen:** Ob der Ring am Ende umläuft, ist nicht aus der ROM-Blätterstelle
+gelesen; `inventory_ring_step` bleibt stehen. Ebenfalls offen: Knopf 2 in den
+Unterzuständen `DAT_8c14da64` = 1/sonst, die Vorschau und die Textzeilen der
+Seite.
+**Kandidat:** Der Reiterschieber `pm_anchor_step` rechnet 80 Einheiten je
+Aufruf in DC-Bildern; das ist dieselbe Klasse wie (824)–(831).

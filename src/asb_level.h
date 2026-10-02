@@ -153,6 +153,10 @@ void asb_broadcast_event_to_object(int handle, uint32_t event,
  * difference, not a translation. */
 void asb_dispatch_level_event(uint32_t event, uint32_t arg0, uint32_t arg1);
 
+/* (827) how many 30-Hz logic ticks this rendered frame is worth (0..4) --
+ * every counter in DC frames counts down by this, not by 1 per frame */
+int  asb_logic_steps(void);
+
 /* (670) FUN_8c0dc7e4(-2, ...): the event goes to the level's own script
  * (DAT_8c151de8) alone -- the title screen's event 8 to MAINMENU.ASB. */
 void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);

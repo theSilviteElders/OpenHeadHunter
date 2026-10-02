@@ -49,7 +49,5 @@ int  quick_select_open(void);
 /* (833) the use callback of a non-weapon item (table 0x8c150d7c, called by
  * FUN_8c08f6b8 and the pause menu's ITEM page); 0 = none in the port */
 int  quick_select_use_item(int id);
-/* (836) whether the port carries a use callback for `id` (no side effect) */
-int  quick_select_has_use(int id);
 
 #endif

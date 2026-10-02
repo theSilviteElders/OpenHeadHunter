@@ -59134,3 +59134,40 @@ nach 2,1 s X=200 (folgt nicht mehr), Rest 0,00 s. In S22_GS öffnet die erste
 Sichtung das Fenster, und es bleibt offen, solange Gegner Jack sehen. In 47
 sieht niemand Jack, die Position bleibt ungesetzt (vorher jedes Bild Jack).
 Regression 11/12/27/47/32/15 err=0.
+
+## (813) Körper schieben sich auseinander; wen Jack anrempelt, der bemerkt ihn nach 2 s
+
+**ROM:** `FUN_8c03fb84` läuft am Ende des Objekttakts `FUN_8c0f1bd8`, wenn
+die Modusflaggen 0x800 tragen (Modus 5 und auch 0x17). Aus den Opcodes
+(0x8c03fb84..0x8c03fe36), mit den Konstanten aus dem Literalpool:
+- **Liste:** Platz 0 ist der Held, dann jeder Gegnersatz mit Wort +0 != 0 und
+  `obj+0x1e3`. Das Flag setzt `FUN_8c058dcc` in jedem Gegnertakt für alle
+  lebenden Gegner, außer bei Byte +0xd == 0x16.
+- **Paare** i < j, beide aus den Positionen vor dem Durchgang:
+  `|Δy| < 100`, Abstand d in der Ebene mit `0,1 < d < 80`,
+  `v = (p_j − p_i)` normiert auf `(d − 80)·0,5`, dann `acc_i += v` und
+  `acc_j −= v`. Jeder Körper weicht um die halbe Überlappung, das Paar endet
+  80 auseinander. Zum Schluss werden alle Positionen geschrieben
+  (`FUN_8c011130`).
+- **Rempeln** (nur i == 0, der Held, und nur bei geschobenem Paar):
+  Gegnerzustand 16 heißt sofort gesehen plus Alarmposition; sonst
+  `gegner+0x4c68 = 60`, sofern es 0 war.
+- **`+0x4c68`** im Kopf von `FUN_8c059384`: Der Wert zählt je Scan herunter.
+  Bei 0 hat der Gegner den Helden gesehen (`FUN_8c05dd9c(gegner, 2)`), auch
+  ohne Sichtlinie, und Held + 80 (0x8c059420) wird zur Alarmposition. 60
+  Takte bei fps/2 sind 2 s.
+
+**Port:** `body_push.c` (neu, Geometrie und Rempelliste);
+`asb_enemy_sense_step` in beiden Wahrnehmungswegen und der Aufruf am Ende von
+`asb_enemy_tick` stehen in `asb_api.c` (WIP). Gegner, die von einer Szene
+gehalten werden ((810)), schieben nicht mit. `HH_BODY_PUSH_TRACE=1` druckt
+jeden Schub. Nicht nachgebaut: der Zweig für Zustand 16 (der Port führt
+`+0x11c` nicht).
+
+**Gemessen:**
+- In S22_GS halten die Schübe Gegner auseinander, die zum selben Punkt laufen;
+  vorher lagen sie übereinander. In 47 rücken zwei Paare bei 78,7 je 0,6
+  auseinander, in 15 ein Paar bei 33.
+- Test, Jack in Bild 200 40 neben Gegner 0 (Level 47): `0<->1 40.0 apart,
+  each 20.0`, danach „enemy 0 senses the player 2 s after the bump“.
+- Regression 11/12/27/47/32/15 err=0.

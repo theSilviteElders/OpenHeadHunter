@@ -59803,3 +59803,31 @@ einmal vor dem Block (bei 0x40 oder Modus 10) und einmal darin. Bei
 gesetzter 0x40 laufen die Indikatorzähler also womöglich zweimal je Bild.
 Der Unterschied steckt vielleicht in einer Ebene (`DAT_8c150dfc+4`-Bits
 davor). Das ist noch nicht gelesen.
+
+## (842) KORREKTUR zu (830)/(831): Indikatoren und Benutzen-Hinweis zählen ZWEIMAL je DC-Bild
+
+`FUN_8c04ddb4` ruft `FUN_8c081af6` zweimal auf:
+- 0x8c04de04, wenn `(flags & 0x40) || Modus == 10`;
+- 0x8c04de20 im Welt-HUD-Block (`flags & 0x40`, kein Letterbox).
+
+Dazwischen steht nur `FUN_8c0b6b34`, keine Ebenenänderung. `FUN_8c081af6`
+enthält beide Systeme: erste Schleife 8 Indikatoren à 0x3c ab 0x8c243ed8,
+zweite Schleife 8 Benutzen-Hinweise à 0x2c. Keine der beiden schützt sich
+gegen einen zweiten Aufruf. Im gewöhnlichen Spiel laufen Lebensdauer und
+Blenden also **2 je DC-Bild = 60 je Sekunde**; in Modus 10 und unter dem
+Letterbox nur 1.
+
+Folge: Vor (830) liefen die Zähler im Port zufällig im DC-Tempo (1 je Bild
+bei 60 Hz). (830) und (831) haben sie auf 30 je Sekunde halbiert. „New
+objective“ (150) steht auf der DC 2,5 s plus Ausblenden, nicht 5 s. Die
+Lesart „5 Sekunden“ im Kommentar von `objectives.c` stimmt nur für den Wert,
+nicht für die Standzeit.
+
+**Port:**
+- `game_mode_indicator_passes()` (0/1/2, `game_mode_flags.c`);
+- `indicator.c` und `use_prompt.c` zählen `asb_logic_steps() × passes`;
+- beide Overlays zeichnen nur bei `game_mode_indicators()`.
+
+**Gemessen** (S22_GS): Anzeige 109 zählt ab Bild 1403 und ist in Bild 1567
+frei (164 Bilder = 2,7 s; nach (830) waren es 330). Regression 11/12/32
+err=0.

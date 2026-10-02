@@ -1,6 +1,7 @@
 /* use_prompt.c -- see use_prompt.h for the ROM derivation. */
 
 #include "use_prompt.h"
+#include "game_mode.h"
 #include "asb_level.h"
 #include "hud_sprite.h"
 #include "ui_text.h"
@@ -169,6 +170,7 @@ static void prompt_selftest(void);
 
 static void prompt_overlay(void)
 {
+    if (!game_mode_indicators()) return;     /* (842) FUN_8c04ddb4: 0x40 or mode 10 */
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;
@@ -214,7 +216,9 @@ static void prompt_overlay(void)
         /* (831) life, fades and the slide step are DC frames (30 Hz) --
          * once per logic tick, not per drawn frame, as indicator.c (830) */
         int gone = 0;
-        for (int st = 0; st < asb_logic_steps() && !gone; st++) {
+        /* (842) x2 in ordinary play: FUN_8c04ddb4 calls FUN_8c081af6 twice */
+        int passes = asb_logic_steps() * game_mode_indicator_passes();
+        for (int st = 0; st < passes && !gone; st++) {
             if (s->fade == 0) {
                 if (s->life > 0) s->life--;
                 else if (s->life == 0) use_prompt_hide(s->id, 1);

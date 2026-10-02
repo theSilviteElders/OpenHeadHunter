@@ -250,7 +250,9 @@ static void indicator_overlay(void)
         /* (830) once per DC frame (30 Hz), not per drawn frame: life and
          * fades are in DC frames -- "New objective" stood 2.5 s, not 5 */
         int gone = 0;
-        for (int st = 0; st < asb_logic_steps() && !gone; st++) {
+        /* (842) x2 in ordinary play: FUN_8c04ddb4 calls FUN_8c081af6 twice */
+        int passes = asb_logic_steps() * game_mode_indicator_passes();
+        for (int st = 0; st < passes && !gone; st++) {
             if (s->fade == 0) {
                 if (s->life > 0) s->life--;
                 else if (s->life == 0) { indicator_hide(s->id, 15, 1); }

@@ -352,6 +352,7 @@ static void skillpoint_overlay(void)
 {
     g_clock += kmyGetDeltaTime();
 
+    if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     if (kmyOverlaySuppressed()) return;
 
     /* FUN_8c049420's own three guards, in its order. */

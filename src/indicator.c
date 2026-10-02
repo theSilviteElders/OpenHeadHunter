@@ -1,5 +1,6 @@
 /* indicator.c -- see indicator.h for the ROM derivation. */
 
+#include "game_mode.h"
 #include "indicator.h"
 #include "asb_level.h"
 #include "hud_sprite.h"
@@ -200,6 +201,7 @@ static void indicator_selftest(void)
 
 static void indicator_overlay(void)
 {
+    if (!game_mode_indicators()) return;     /* (841) FUN_8c04ddb4: 0x40 or mode 10 */
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;

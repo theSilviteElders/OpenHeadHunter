@@ -59765,3 +59765,41 @@ blaue Kasten unten. Jetzt füllt `pm_fill_value_slots` sie mit
 **Bild** (LEILA_OFFICE, ITEM-Reiter): „L.E.I.L.A. Office“ im Kasten.
 `HH_PAUSEMENU_TEST` ok, Regression 11/32 err=0.
 Offen: Das HP-Widget `FUN_8c07d808`, das MAP und ITEM daneben zeichnen.
+
+## (841) Welt-HUD nur bei Modusflagge 0x40: kein Radar und kein Rad im Pausenmenü
+
+`FUN_8c04ddb4`, der 2D-Durchgang je Bild, zeichnet den Welt-HUD nur, wenn
+die Takt-Flaggen des Modus **0x40** tragen und kein Letterbox
+(`DAT_8c14a230`) steht. Zum Welt-HUD gehören:
+- Indikatoren `FUN_8c081af6`,
+- Radar `FUN_8c0b2758` (seine einzige Aufrufstelle, 0x8c04de28),
+- Gangschaltung `FUN_8c030038`,
+- Anzeigen `FUN_8c07e598`/`FUN_8c07d2c2`,
+- `FUN_8c049420`,
+- Schnellwahlrad `FUN_8c0ae260`,
+- Starttor `FUN_8c0c9930`.
+
+Indikatoren laufen über den Zweig davor zusätzlich in Modus 10
+(Modaldialog). Ohne 0x40 sind die Modi 1, 2 (Pause, 0x0280), 3, 10, 12–14,
+18, 20, 22–26, 28–31. Mit 0x40 sind 0, 4–9, 11, 15–17, 19, 21, 27.
+Die Notiz in `game_mode_flags.c` („0x040 = HUD-Takt wird ÜBERSPRUNGEN“)
+war also verkehrt herum: 0x40 heißt, der HUD wird gezeichnet.
+
+**Port:**
+- Neu: `game_mode_world_hud()` und `game_mode_indicators()`, Kontrollarm
+  `HH_WORLD_HUD_ALWAYS=1`.
+- Diese Prüfung steht jetzt am Anfang der Overlays von Radar,
+  Schnellwahlrad (samt seinem Takt, wie auf der DC), HUD-Anzeigen,
+  Motorrad-HUD, Punktetafel und Indikatoren.
+
+**Bilder** (Level 11, Menü per Escape geöffnet, Modus 2):
+- Pausenmenü ohne Radar; Kontrollarm mit Radar über dem Menü.
+- Im Spiel (Modus 5) ist das Radar unverändert da.
+
+Regression 11/12/27/47/32 err=0.
+
+**Nebenbefund, offen:** `FUN_8c081af6` steht in `FUN_8c04ddb4` ZWEIMAL:
+einmal vor dem Block (bei 0x40 oder Modus 10) und einmal darin. Bei
+gesetzter 0x40 laufen die Indikatorzähler also womöglich zweimal je Bild.
+Der Unterschied steckt vielleicht in einer Ebene (`DAT_8c150dfc+4`-Bits
+davor). Das ist noch nicht gelesen.

@@ -227,6 +227,7 @@ static void tick(float dt)
 static void overlay(void)
 {
     s_calls++;
+    if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     tick(projectile_last_dt());
     if (!s_open || !s_n) return;
     float t = s_now - s_t0;

@@ -1481,7 +1481,13 @@ int pause_menu_item_column(void) { return g_item_col; }
  *      wrap, sound 1 (0x8c089df4); button 2 on row 0 runs the use path
  *      above and returns to 0 (0x8c089cb6), on row 1 sound 3 and back to 0
  *      (0x8c089cc0); button 3 too (0x8c089d00).
- * The port's "+0x10" is "weapon or a use callback in the port". */
+ * (837) +0x10 is the AVAILABLE flag (FUN_8c08fad0 / FUN_8c08fa9c write it:
+ * inventory_set_available); +0x14 has no writer, ROM data, set for exactly
+ * the five ids of the use table: 13 Health, 24 Filofax, 50, 56, 90. */
+static int pm_item_usable(int id)               /* record +0x14 */
+{
+    return id == 13 || id == 24 || id == 50 || id == 56 || id == 90;
+}
 static int g_item_row;            /* DAT_8c14da64 */
 int pause_menu_item_state(void) { return g_item_state; }
 
@@ -1542,8 +1548,8 @@ static void pm_item_keys(int left, int right, int next, int use)
     if ((left || right || next) && tr)
         fprintf(stderr, "[pause-item] column %d -> %d (%s)\n", g_item_col, id, inventory_item_name(id));
     if (!use || id <= 0) return;
-    if (!inventory_item_is_weapon(id) && !quick_select_has_use(id)) {
-        if (tr) fprintf(stderr, "[pause-item] %d (%s): not selectable\n", id, inventory_item_name(id));
+    if (!inventory_is_available(id)) {          /* (837) record +0x10 = FUN_8c08fad0's flag */
+        if (tr) fprintf(stderr, "[pause-item] %d (%s): not available\n", id, inventory_item_name(id));
         return;
     }
     g_item_state = 1; g_item_row = 0;
@@ -1558,10 +1564,14 @@ static void pm_item_use(int id, int tr)
         if (tr) fprintf(stderr, "[pause-item] equip %d (%s): %s\n", id, inventory_item_name(id), ok ? "done" : "refused");
         return;
     }
-    int had = quick_select_use_item(id);
+    if (!pm_item_usable(id)) {                    /* record +0x14 clear */
+        if (tr) fprintf(stderr, "[pause-item] use %d (%s): DAT_8c14da50 = 1 (not usable)\n", id, inventory_item_name(id));
+        return;
+    }
+    int had = quick_select_use_item(id);          /* 0 for 24: FUN_8c071340 not in the port */
     if (tr) fprintf(stderr, "[pause-item] use %d (%s): %s, %d left\n", id, inventory_item_name(id),
-                    had ? "callback" : "DAT_8c14da50 = 1 (no use)", inventory_count(id));
-    if (had && inventory_count(id) < 1) inventory_rings_rebuild();   /* DAT_8c14d770 */
+                    had ? "callback" : "callback not in the port", inventory_count(id));
+    if (inventory_count(id) < 1) inventory_rings_rebuild();          /* DAT_8c14d770 */
 }
 
 static void pm_data_keys(void)

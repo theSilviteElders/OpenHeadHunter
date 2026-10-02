@@ -71,8 +71,6 @@ static void build_list(void)
 
 /* FUN_8c08f6b8 for the one callback the port carries; (833) also the
  * pause menu's ITEM page.  Returns 1 when the id has a use callback. */
-int quick_select_has_use(int id) { return id == 13 || id == 56 || id == 90 || id == 50; }
-
 int quick_select_use_item(int id)
 {
     if (id == 13) {                                         /* FUN_8c0901d8 */

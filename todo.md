@@ -59692,3 +59692,27 @@ Zustände, `DAT_8c14da60` (der Zeichner `FUN_8c0854c0` verzweigt danach):
 
 Selbsttests `HH_PAUSEMENU_TEST` und `HH_GEAR_TEST` ok; Regression 11/12/32
 err=0.
+
+## (837) ITEM-Seite: Satzfelder +0x10 und +0x14 aus dem Abbild statt Näherung
+
+(836) hatte „wählbar“ mit „Waffe oder Handler im Port“ angenähert. Die Felder
+sind jetzt aus dem Abbild bestimmt (Gegenstandssatz `0x8c14daf4 + id·0x80`):
+- **+0x10 = Verfügbarkeit.** Die Schreiber sind `FUN_8c08fad0(id, an)` und
+  `FUN_8c08fa9c` (alle an), also das, was der Port als
+  `inventory_set_available` führt. Gelesen wird es auch vom Rad
+  (`FUN_8c0ae260`). Die Auswahl öffnet jetzt genau bei
+  `inventory_is_available`.
+- **+0x14 = benutzbar.** Kein Schreiber, also ROM-Datei. Gesetzt bei genau
+  den fünf IDs der Nutztabelle `0x8c150d7c`: 13 Health (`FUN_8c0901d8`),
+  24 Filofax (`FUN_8c071340`), 50 Brille (`FUN_8c090262`), 56 Adrenalin
+  (`FUN_8c090228`), 90 Sonnenbrille (`FUN_8c0902ae`). `pm_item_usable()`
+  bildet das ab. Alles andere, was keine Waffe ist, setzt `DAT_8c14da50`.
+- **+0x40** (der Text, den `FUN_8c0854c0` bei (481, 352) zeichnet und den
+  `FUN_8c0253c0` liest) ist im Abbild leer, wird also zur Laufzeit
+  geschrieben. Der Schreiber ist noch nicht gefunden.
+
+`quick_select_has_use` aus (836) ist wieder entfernt.
+
+**Gemessen:** Filofax öffnet „Use/Cancel“; benutzen meldet „callback not in
+the port“ (FUN_8c071340 fehlt). Waffe 1 in Spalte 1 öffnet „Equip“ und wird
+ausgerüstet. Regression 11/12 err=0.

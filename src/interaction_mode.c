@@ -12,6 +12,8 @@
 #include "game_mode.h"
 #include "player_control.h"
 #include "kamui2.h"
+#include "punch_grid.h"
+#include "positional_audio.h"
 #include <SDL2/SDL.h>
 
 /* ------------------------------------------------------------------ */
@@ -84,6 +86,9 @@ static struct {
     int   prev_confirm, prev_cancel, prev_left, prev_right, prev_digit;
     int   prev_up, prev_down;
     long  frames;
+    /* Stanzgitter (Sondermodus, 0x8c24613c == 2) */
+    int   px, py;              /* 0x8c243d68 / 0x8c243d6c, y == 4 = START */
+    int   wait;                /* 0x8c243d64, Wartebilder nach einer Eingabe */
 } g_m;
 
 static long  g_auto_frames = -1;   /* HH_IMODE_AUTO, 0 = kein Wachhund */
@@ -264,6 +269,7 @@ int imode_special_begin(asb_script_t *s, const char *target_ref,
     /* FUN_8c07fe70: blockiert und gibt IMMER 1 zurueck. Beendet wird der
      * Modus von aussen -- API[478]. */
     if (!modal_begin(IMODAL_SPECIAL, 9, 1, 1)) return 0;
+    g_m.px = 0; g_m.py = 0;    /* 0x8c243d68 = 0x8c243d6c = 0 */
     snprintf(g_m.message, sizeof(g_m.message), "%s", target_ref ? target_ref : "");
     snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", resource_ref ? resource_ref : "");
     modal_park(s, 1);
@@ -316,7 +322,11 @@ void imode_build_keypad_widgets(void)
  * aber ohne den Zustand gaebe es nichts zu zeichnen. Darum bleibt es hier
  * bei der Nennung. */
 void imode_build_elevator_widgets(void) { build_note("Aufzug", "OBJECT\\INTERFACE\\ELEVATOR\\ELEVATOR_BACK/_SELECT/_KEY_1..4"); }
-void imode_build_punch_widgets(void)    { build_note("Schlagflaeche", "OBJECT\\INTERFACE\\PUNCH\\PUNCH_BACK/_EMPTY/_SELECT/_START_HILIGHT/_FULL01..16"); }
+void imode_build_punch_widgets(void)
+{
+    build_note("Schlagflaeche", "OBJECT\\INTERFACE\\PUNCH\\PUNCH_BACK/_EMPTY/_SELECT/_START_*/_FULL01..16");
+    interaction_ui_build(IMODAL_SPECIAL);   /* (848) */
+}
 
 /* ------------------------------------------------------------------ */
 /* Blockierung + Bildruecklauf                                         */
@@ -423,6 +433,88 @@ static void env_once(void)
     if (a && a[0]) g_force_answer = (int)strtol(a, NULL, 0);
 }
 
+/* Die vier Menueklaenge der Gruppe 0x26 (`*0x8c24011c`), in derselben
+ * Reihenfolge wie in licence_test.c/title_screen.c: 0 waagerecht,
+ * 1 senkrecht, 2 OK, 3 Abbruch. */
+static void punch_sound(int n)
+{
+    static const char *k[4] = { "Menu\\InputHorizontal", "Menu\\InputVertical",
+                                "Menu\\InputOK", "Menu\\InputCancel" };
+    if (n < 0 || n > 3) return;
+    pos_audio_emitter_start(k[n], 0, 0, 0, 0, 0, 1.0f, 0, 0);
+}
+
+/* Ein DC-Bild des Stanzraetsels -- `0x8c0800fc` (nicht in Ghidra), der
+ * Fall 2 des Modus-9-Verteilers `0x8c08e834`. Rueckgabe 0 beendet die
+ * verschachtelte Spielschleife `FUN_8c04efe0(0)`, in der API[477] wartet.
+ *
+ *   Wartezeit 0x8c243d64 > 0: nur herunterzaehlen und zeichnen.
+ *   Analog (FUN_8c08d890 Achsen 8-7 und 9-10, Schwelle +-0,5): x und y in
+ *     DEMSELBEN Bild, jede Bewegung setzt die Wartezeit 6. Klang 0 fuer x
+ *     (nicht in der START-Zeile), 1 fuer y; am Rand kein Klang.
+ *   Dann IMMER: steht der Zeiger in Zeile 4, ist x = 3 (START).
+ *   Digital, ausschliessend in dieser Reihenfolge: 11 x-1, 12 x+1, 13 y-1,
+ *     14 y+1 (Klaenge wie oben, Wartezeit 6); 2 = A: Klang 2, in Zeile 4
+ *     Rueckgabe 0, sonst FUN_8c09b758(x, y) und Wartezeit 6; 3 = B:
+ *     Klang 3, 0x8c2e1c1c = 0, 0x8c243d60 = 0, Rueckgabe 0.
+ *   Danach Wartezeit - 1 -- auch im Bild, das sie eben gesetzt hat.
+ *
+ * Die Pegel sind PEGEL, keine Flanken: gehaltene Tasten wiederholen alle
+ * sechs DC-Bilder. A und B beenden beide; API[477] gibt in jedem Fall 1
+ * zurueck, ob geloest wurde, prueft das Skript danach mit API[427]. */
+static int punch_step(float ax, float ay, int l, int r, int u, int d,
+                      int a, int b)
+{
+    if (g_m.wait > 0) { g_m.wait--; return 1; }
+
+    if (ax < -0.5f) {
+        if (--g_m.px < 0) g_m.px = 0;
+        else if (g_m.py != 4) punch_sound(0);
+        g_m.wait = 6;
+    } else if (ax > 0.5f) {
+        if (++g_m.px > 3) g_m.px = 3;
+        else if (g_m.py != 4) punch_sound(0);
+        g_m.wait = 6;
+    }
+    if (ay < -0.5f) {
+        if (--g_m.py < 0) g_m.py = 0; else punch_sound(1);
+        g_m.wait = 6;
+    } else if (ay > 0.5f) {
+        if (++g_m.py > 4) g_m.py = 4; else punch_sound(1);
+        g_m.wait = 6;
+    }
+    if (g_m.py == 4) g_m.px = 3;
+
+    if (l) {
+        if (--g_m.px < 0) g_m.px = 0;
+        else if (g_m.py != 4) punch_sound(0);
+        g_m.wait = 6;
+    } else if (r) {
+        if (++g_m.px > 3) g_m.px = 3;
+        else if (g_m.py != 4) punch_sound(0);
+        g_m.wait = 6;
+    } else if (u) {
+        if (--g_m.py < 0) g_m.py = 0; else punch_sound(1);
+        g_m.wait = 6;
+    } else if (d) {
+        if (++g_m.py > 4) g_m.py = 4; else punch_sound(1);
+        g_m.wait = 6;
+    } else if (a) {
+        punch_sound(2);
+        if (g_m.py == 4) return 0;
+        punch_grid_toggle(g_m.px, g_m.py);
+        fprintf(stderr, "[imode] Stanze: (%d,%d) umgeschaltet, Gitter=0x%04x%s\n",
+                g_m.px, g_m.py, (unsigned)punch_grid_value(),
+                punch_grid_solved() ? " = LOESUNG" : "");
+        g_m.wait = 6;
+    } else if (b) {
+        punch_sound(3);
+        return 0;
+    }
+    g_m.wait--;
+    return 1;
+}
+
 void interaction_mode_tick(void)
 {
     env_once();
@@ -519,12 +611,35 @@ void interaction_mode_tick(void)
         break;
     }
 
-    case IMODAL_SPECIAL:
-        /* Beendet wird der Sondermodus vom Skript ueber API[478]. Die
-         * Abbruchtaste tut hier dasselbe, damit ein Lauf ohne das passende
-         * Skript nicht feststeckt -- das ist eine Portzugabe. */
-        if (x_edge) { modal_finish(1, "abgebrochen"); return; }
+    case IMODAL_SPECIAL: {
+        /* (848) FUN_8c07fe70 setzt 0x8c24613c = 2 -- API[477] ist IMMER das
+         * Stanzraetsel. Ein Schritt je 30-Hz-Takt (asb_logic_steps(), hier
+         * noch der Wert des vorigen Bildes, weil der Takt erst hinter
+         * diesem Aufruf neu ausgezaehlt wird). Faellt eine eingespielte
+         * Taste auf ein Bild ohne Takt, bleibt sie fuer das naechste
+         * liegen -- sonst ginge sie bei 60 Hz jedes zweite Mal verloren.
+         *
+         * Analog = Stick, digital = Tastatur/Einspielung: die DC hat zwei
+         * Wege (Achsen 7-10 und Knoepfe 11-14), der Port legt den Stick
+         * auf den ersten und alles andere auf den zweiten. */
+        int n = asb_logic_steps();
+        if (n <= 0) {
+            if (g_key_now) g_keys_pos--;
+            break;
+        }
+        int kl = scripted_key('l') || g_input.keys[SDL_SCANCODE_LEFT]  || g_input.keys[SDL_SCANCODE_A];
+        int kr = scripted_key('r') || g_input.keys[SDL_SCANCODE_RIGHT] || g_input.keys[SDL_SCANCODE_D];
+        int ku = scripted_key('u') || g_input.keys[SDL_SCANCODE_UP]    || g_input.keys[SDL_SCANCODE_W];
+        int kd = scripted_key('d') || g_input.keys[SDL_SCANCODE_DOWN]  || g_input.keys[SDL_SCANCODE_S];
+        for (int i = 0; i < n; i++) {
+            if (!punch_step(g_input.gp_left_x, g_input.gp_left_y,
+                            kl, kr, ku, kd, confirm, cancel)) {
+                modal_finish(1, cancel ? "Stanze: B" : "Stanze: START");
+                return;
+            }
+        }
         break;
+    }
     default: break;
     }
 
@@ -547,6 +662,17 @@ void interaction_mode_reset(void)
 
 const char *imode_message(void)  { return g_m.message; }
 const char *imode_display(void)  { return g_m.display; }
+/* FUN_8c07fe70 kopiert sein ERSTES Argument nach 0x8c243d18, und der
+ * Zeichner reicht genau das als Schriftnamen an FUN_8c0e8460 -- das zweite
+ * Argument ist der Meldungsschluessel. Im Korpus: "Font_Estile" und
+ * "Please enter key pattern.". */
+const char *imode_special_font(void) { return g_m.message; }
+const char *imode_special_text(void) { return g_m.prompt; }
+void imode_punch_cursor(int *x, int *y)
+{
+    if (x) *x = g_m.px;
+    if (y) *y = g_m.py;
+}
 int  imode_answer(void)          { return g_m.answer; }
 void imode_force_answer(int a)   { if (g_m.kind) g_m.answer = a; }
 int  imode_keypad_position(void) { return g_m.pos; }

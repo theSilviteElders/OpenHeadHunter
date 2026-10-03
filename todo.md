@@ -59996,3 +59996,80 @@ mit `FUN_8c09b758` um, wartet danach 6 Bilder und zeichnet über
 `FUN_8c07ff4c`. Der Sondermodus des Ports ist dafür noch eine Hülle.
 
 Regression 11/12/14/32 err=0, `HH_PAUSEMENU_TEST` ok.
+
+## (848) Das Medaillon-Stanzrätsel (0x8c0800fc) gebaut; API[427]/[485] echt; Overlay-Grenze 16 → 32
+
+Der Sondermodus von API[477] ist **immer** das Stanzrätsel: `FUN_8c07fe70`
+setzt `0x8c24613c = 2`, und der Modus-9-Verteiler `0x8c08e834` ruft dann
+`0x8c0800fc` (nicht in Ghidra). Danach läuft `FUN_8c04efe0(0)`, eine
+verschachtelte Spielschleife, bis der Takt 0 liefert. API[477] gibt dann
+immer 1 zurück; ob gelöst wurde, prüft das Skript mit API[427].
+
+**Takt `0x8c0800fc`, aus den Opcodes:**
+- Ist die Wartezeit `0x8c243d64` > 0: nur herunterzählen und zeichnen.
+- Analog (`FUN_8c08d890`, Achse 8−7 bzw. 9−10, Schwelle ±0,5): x und y im
+  selben Bild, Wartezeit 6. Klang 0 (waagerecht) nur außerhalb der
+  START-Zeile, Klang 1 (senkrecht), am Rand kein Klang.
+- Danach **immer**: Zeile 4 erzwingt x = 3 (START).
+- Digital, ausschließend: 11 x−1, 12 x+1, 13 y−1, 14 y+1.
+  - A (2): Klang 2; in Zeile 4 Rückgabe 0, sonst `FUN_8c09b758(x, y)`.
+  - B (3): Klang 3, `0x8c2e1c1c = 0`, `0x8c243d60 = 0`, Rückgabe 0.
+- Zum Schluss Wartezeit − 1, auch im Bild, das sie gesetzt hat. Die
+  Eingaben sind Pegel: Gehaltene Tasten wiederholen alle sechs DC-Bilder.
+
+**Zeichner `FUN_8c07ff4c`:** Alle Teile bei (0, 0), Reihenfolge Rückwand,
+leeres Gitter, je gesetztem Bit `FULLnn`. Auf START nur `START_HILIGHT`,
+sonst `START_NOHILIGHT` und die Marke bei (28x, 28y). Zwei Textzeilen:
+- die Meldung in der Schrift aus dem **ersten** Argument (`0x8c243d18`,
+  „Font_Estile“) bei (63, 173), weiß, über `FUN_8c0e8460`;
+- die Ortszeile `0x8c24766c` rechtsbündig bei (574, 394) in
+  Font_EstileSmall, `0xff3f8bc9`.
+
+Die Plätze in `FUN_8c07fabc`: d7c Rückwand, d80 leer, dd8 Marke, d84/d88
+START hell/dunkel (sprachabhängig), d8c.. FULL01..16. Die Modelle tragen
+ihre Lage selbst: FULL01 bei (−222, 14), Schritt 28 nach rechts und 28 nach
+unten; SELECT liegt genau auf FULL01, START bei (−169, −111).
+
+Die Lösung `0x96f9`:
+
+```
+X..X
+XXXX
+.XX.
+X..X
+```
+
+**Port:**
+- `punch_grid.c/.h`: `DAT_8c15143c` mit `FUN_8c09b7a4/7ae/758/7e6/9fc`.
+- `interaction_mode.c` (`punch_step`, `IMODAL_SPECIAL`):
+  - je 30-Hz-Takt (`asb_logic_steps()`, noch der Wert des Vorbilds);
+  - eine eingespielte Taste auf einem Bild ohne Takt bleibt liegen;
+  - Stick = analoger Weg, Tastatur/`HH_IMODE_KEYS` = digitaler;
+  - Klänge `Menu\Input*` (Gruppe 0x26).
+- `interaction_ui.c`: Satz 4 = 21 PUNCH-Teile, `draw_punch`.
+- `hud_sprite`: neu `ox/oy`. Das Laden zentriert jedes Modell auf seine
+  Hülle und warf so die eingebaute Lage weg; die erste Aufnahme zeigte
+  deshalb START mitten im Gitter.
+- API[427] = `punch_grid_solved()`, API[485] löscht. Beide in WIP
+  `asb_api.c`, nicht committet.
+- **Nebenbefund:** `KMY_MAX_EXTRA_OVERLAYS` 16 → 32. Es gibt 22
+  Registrierstellen; der 17. Haken fiel nach dem Rätsel weg
+  („Overlay-Haken … verworfen: 16 ist voll“), vermutlich die Meldungsbox.
+
+**Gemessen** (Index 14, `HH_HERO_GOTO`, Medaillon per Testzeile,
+`HH_PM_KEYS="320:;,330:;"`, `HH_IMODE_KEYS`):
+- Lösungsfolge: zehn Umschaltungen bis `Gitter=0x96f9 = LOESUNG`, START,
+  dann die Münzpressen-Szene (Letterbox, `Coinpress_FX01..03` auf Objekt
+  404, Blenden), API[478], Kameraplatz 61.
+- Falsch (nur (0,0)): `API[427] Stanzgitter 0x0001 -> 0`, die Meldungsbox
+  (mit `HH_MSGBOX_AUTO`), `API[485] … geloescht (war 0x0001)`, API[478].
+- Bild: Muster, Marke und START liegen wie in den Modellen; die Ortszeile
+  steht rechtsbündig.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Offen:**
+- Die Medaillon-Vorschau `0x8c09b8b8` (`BUMP<i+1>` je Bit ausblenden).
+- Ob die Welt-Indikatoren in Modus 9 (Flaggen 0x25f, 0x40 gesetzt)
+  wirklich über dem Rätsel stehen: Rote Dreiecke sind im Bild.
+- `FUN_8c0dcb04` setzt das Gitter aus dem Spielstand; der Port speichert es
+  nicht.

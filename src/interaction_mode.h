@@ -205,6 +205,11 @@ void interaction_mode_reset(void);
 /* Ablesbarer Zustand -- fuer eine Zeichenschicht und fuer Messungen. */
 const char *imode_message(void);     /* der Meldungstext, "" wenn keiner */
 const char *imode_display(void);     /* der Anzeigepuffer des Tastenfelds */
+/* Der Sondermodus (API[477]): Schriftname (0x8c243d18) und Meldungsschluessel
+ * (Quelle von 0x8c243d58), und der Zeiger des Stanzgitters (0x8c243d68/6c). */
+const char *imode_special_font(void);
+const char *imode_special_text(void);
+void        imode_punch_cursor(int *x, int *y);
 int         imode_answer(void);      /* die aktuell gewaehlte Antwort */
 /* Setzt die Antwort ohne den Modalzustand zu beenden -- die DC tut das aus
  * ihrem Ruecklauf heraus (FUN_8c080a84 schreibt 0x8c243e24 bei jedem

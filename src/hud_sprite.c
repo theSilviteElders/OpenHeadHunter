@@ -205,6 +205,7 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
      * origin still lands where the caller asks for it. */
     float cx = (maxx + minx) * 0.5f, cy = (maxy + miny) * 0.5f;
     for (int i = 0; i < sp->count; i++) { sp->verts[i].x -= cx; sp->verts[i].y -= cy; }
+    sp->ox = cx; sp->oy = cy;
 
     sp->ok = 1;
     return 1;

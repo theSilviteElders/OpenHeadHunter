@@ -106,6 +106,7 @@ SRC_OBJS = \
     src/video_mode.o \
     src/interaction_mode.o \
     src/interaction_ui.o \
+    src/punch_grid.o \
     src/puzzle_input.o \
     src/music.o \
     src/object_type.o \

@@ -1302,7 +1302,10 @@ void kmySetOverlayHook(void (*hook)(void))
  * interaction_ui, indicator, player_hp, object_type, loat_marker,
  * use_prompt, pause_menu). Bei 8 fiel der Rest still heraus -- eine
  * Grenze, die nichts sagt, kostet genau so viel Suche wie ein Fehler. */
-#define KMY_MAX_EXTRA_OVERLAYS 16
+/* (848) 16 war wieder zu knapp: 22 Aufrufstellen, und der 17. Haken --
+ * im Medaillon-Raetsel der Meldungsbox nach einem falschen Muster --
+ * fiel weg, sobald er sich spaet anmeldete. */
+#define KMY_MAX_EXTRA_OVERLAYS 32
 static void (*g_extra_overlay_hooks[KMY_MAX_EXTRA_OVERLAYS])(void);
 static int    g_extra_overlay_count = 0;
 

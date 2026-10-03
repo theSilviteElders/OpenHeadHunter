@@ -10,6 +10,11 @@
 #include "ui_text.h"
 #include "config.h"
 #include "kamui2.h"
+#include "punch_grid.h"
+#include "locale.h"
+#include "pause_menu.h"
+#include <ctype.h>
+#include <strings.h>
 #include <GL/gl.h>
 
 #define DC_SCREEN_W 640.0f
@@ -26,8 +31,8 @@ static const char *lang_suffix(void)
     return LANG_SUFFIX[l];
 }
 
-/* Ein Satz pro Modalart. Mehr als sechs Teile hat keine der vier. */
-#define IUI_MAX_PARTS 8
+/* Ein Satz pro Modalart. Die Stanze hat 21 Teile (5 + 16 Loecher). */
+#define IUI_MAX_PARTS 24
 
 typedef struct {
     HudSprite sp[IUI_MAX_PARTS];
@@ -81,8 +86,21 @@ static void set_define(int kind)
         set_add(s, "ELEVATOR_KEY_4",  0);
         break;
     case IMODAL_SPECIAL:
-        /* Der Sondermodus hat keinen eigenen Satz -- er ist die Huelle, in
-         * der ein Skript etwas anderes zeigt. Absichtlich leer. */
+        /* (848) Der Sondermodus IST das Stanzraetsel (FUN_8c07fe70 setzt
+         * 0x8c24613c = 2). Satz und Reihenfolge aus FUN_8c07fabc:
+         * 0x8c243d7c back, d80 empty, dd8 select, d84 start_hilight,
+         * d88 start_nohilight (beide sprachabhaengig), d8c.. full01..16
+         * ("punch_full0%d" fuer 1..9, "punch_full%d" fuer 10..16). */
+        set_add(s, "PUNCH_BACK",            0);
+        set_add(s, "PUNCH_EMPTY",           0);
+        set_add(s, "PUNCH_SELECT",          0);
+        set_add(s, "PUNCH_START_HILIGHT",   1);
+        set_add(s, "PUNCH_START_NOHILIGHT", 1);
+        for (int i = 1; i <= 16; i++) {
+            char nm[32];
+            snprintf(nm, sizeof(nm), "PUNCH_FULL%02d", i);
+            set_add(s, nm, 0);
+        }
         break;
     default: break;
     }
@@ -178,6 +196,68 @@ static const float KEY_MY[10] = { -47.0f,  45.0f, 45.0f, 45.0f,
 
 static void interaction_selftest(void);
 
+/* Text wie licence_test.c's text(): die Estile-Schriften haben keine
+ * Kleinbuchstaben (siehe font_case_folding), also gross. */
+static void iui_text(const char *font, int x, int y, int align,
+                     unsigned int argb, const char *s)
+{
+    if (!s || !s[0]) return;
+    int vw = 640, vh = 480;
+    float px, py, sc, w = 0.0f;
+    char up[160];
+    size_t k = 0;
+    int fold = strncasecmp(font, "Font_Estile", 11) == 0;
+    for (const char *c = s; *c && k + 1 < sizeof(up); c++)
+        up[k++] = fold ? (char)toupper((unsigned char)*c) : *c;
+    up[k] = 0;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    if (align != PM_ALIGN_L) w = ui_text_measure(font, up);
+    pause_menu_place_text(vw, vh, (float)x, (float)y, align, w, &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, argb, up);
+}
+
+/* FUN_8c07ff4c: der Zeichner des Stanzraetsels. Alle Teile stehen auf
+ * (0, 0) -- die Modelle tragen ihre Lage selbst --, nur die Marke wird
+ * auf (28x, 28y) geschoben. Steht der Zeiger auf START (3, 4), wird statt
+ * START_NOHILIGHT + Marke nur START_HILIGHT gezeichnet. Die z-Werte der
+ * DC (1,1 / 1,07 / 1,05 / 1,0) ordnen nur die Tiefe; hier ersetzt sie die
+ * Zeichenreihenfolge. Danach zwei Zeilen: die Meldung in der Schrift aus
+ * API[477]s erstem Argument links bei (63, 173), weiss, und die Ortszeile
+ * (0x8c24766c) rechtsbuendig bei (574, 394) in Font_EstileSmall,
+ * 0xff3f8bc9. */
+static void draw_punch(const IuiSet *s, float rx, float ry)
+{
+    const unsigned int W = 0xFFFFFFFFu;
+    /* hud_sprite_load zentriert jedes Modell auf seine Huelle; die DC
+     * zeichnet alle Teile bei (0, 0) und laesst die Modelle ihre Lage
+     * selbst tragen -- also den abgezogenen Mittelpunkt zurueckgeben. */
+#define PUNCH_PART(i, mx, my) \
+    draw_sprite_off(&s->sp[i], 0.0f, 0.0f, s->sp[i].ox + (mx), \
+                    s->sp[i].oy + (my), 1.0f, rx, ry, W)
+    PUNCH_PART(0, 0.0f, 0.0f);
+    PUNCH_PART(1, 0.0f, 0.0f);
+    for (int i = 0; i < 16; i++)
+        if (punch_grid_bit(i)) PUNCH_PART(5 + i, 0.0f, 0.0f);
+    int cx = 0, cy = 0;
+    imode_punch_cursor(&cx, &cy);
+    if (cx == 3 && cy == 4) {
+        PUNCH_PART(3, 0.0f, 0.0f);
+    } else {
+        PUNCH_PART(4, 0.0f, 0.0f);
+        /* DC-Bildschirm-y zeigt nach UNTEN, die Modellachse nach oben --
+         * daher das Minus. */
+        PUNCH_PART(2, 28.0f * (float)cx, -28.0f * (float)cy);
+    }
+#undef PUNCH_PART
+    const char *font = imode_special_font();
+    const char *key  = imode_special_text();
+    if (key && key[0])
+        iui_text(font && font[0] ? font : "Font_Estile", 63, 173, PM_ALIGN_L,
+                 W, locale_get(key));
+    iui_text("Font_EstileSmall", 574, 394, PM_ALIGN_R, 0xff3f8bc9u,
+             ui_text_subtitle());
+}
+
 static void interaction_overlay(void)
 {
     g_drawn = 0;
@@ -242,6 +322,8 @@ static void interaction_overlay(void)
             ui_text_draw_now("font_big",
                              (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(q) * 4),
                              (int)(DC_SCREEN_H * 0.5f) - 110, W, q);
+    } else if (kind == IMODAL_SPECIAL) {
+        draw_punch(s, rx, ry);
     } else if (kind == IMODAL_KEYPAD) {
         draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
         draw_sprite(&s->sp[1], 0.0f, IUI_OPT_Y,  IUI_PLATE_W, rx, ry, W);
@@ -308,8 +390,9 @@ void interaction_ui_dump(const char *why)
                 }
             }
             fprintf(stderr, "[iui]   Satz %d Teil %d '%s' geladen=%d Dreiecke=%d "
-                            "x[%.1f..%.1f] y[%.1f..%.1f]\n",
-                    k, i, g_set[k].want[i], sp->ok, sp->count, x0, x1, y0, y1);
+                            "x[%.1f..%.1f] y[%.1f..%.1f] Mitte (%.1f, %.1f)\n",
+                    k, i, g_set[k].want[i], sp->ok, sp->count, x0, x1, y0, y1,
+                    sp->ox, sp->oy);
         }
     }
 }

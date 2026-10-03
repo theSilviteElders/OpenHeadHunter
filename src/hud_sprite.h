@@ -41,6 +41,10 @@ typedef struct {
      * bisher ignoriert. */
     int            filter;
     float          hw, hh;   /* half extents in model units */
+    /* (848) Der beim Laden abgezogene Huellenmittelpunkt. Wer die
+     * eingebaute Lage braucht (die Stanzteile liegen alle auf (0, 0) und
+     * tragen ihren Platz selbst), zeichnet um (ox, oy) versetzt. */
+    float          ox, oy;
     int            ok;
     char           name[64];
 

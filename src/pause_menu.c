@@ -8,6 +8,7 @@
 #include "ahf_archive.h"
 #include "paths.h"
 #include "inventory.h"
+#include "punch_grid.h"
 #include "quick_select.h"
 #include "hero_weapon.h"
 #include "objectives.h"
@@ -1599,10 +1600,29 @@ static AOBModel *pm_highpoly_model(const char *name)
     return m;
 }
 
+/* (849) Satz +0x18, der Vorschau-Rueckruf -- im ganzen Gegenstandssatz
+ * nur beim Medaillon (22) belegt: `0x8c09b8b8(?, widget)`. FUN_8c08a1ce
+ * ruft ihn auf jeder FRISCH angelegten Vorschau-Instanz. Er setzt die
+ * Sichtbarkeitsbytes `widget+0x1a4[0..15]` auf 0xff und dann je Bit i von
+ * DAT_8c15143c (`FUN_8c09b878(w, "BUMPnn", i, 1 << i)`) das Byte des
+ * Objekts, dessen Name (`FUN_8c09b814`, strcmp ueber die Objekttabelle,
+ * Name bei +0x90) `BUMP<i+1>` ist, auf 0. MEDALLION.AOB hat genau diese 17
+ * Objekte: INV_ITEM_EMBLEM und BUMP01..16. Das Medaillon zeigt also die
+ * im Stanzgitter gestanzten Stellen als fehlende Noppen. */
+static void pm_medallion_preview(AOBModel *m)
+{
+    char nm[8];
+    for (int i = 0; i < 16; i++) {
+        snprintf(nm, sizeof(nm), "BUMP%02d", i + 1);
+        aob_set_surface_visible_by_name(m, nm, !punch_grid_bit(i));
+    }
+}
+
 static void pm_item_preview_open(int id)
 {
     g_prev_model = pm_highpoly_model(inventory_item_name(id));
     g_prev_dist = 2000.0f; g_prev_in = 1; g_prev_yaw = 0.2f; g_prev_pitch = 0.3f;
+    if (g_prev_model && id == 22) pm_medallion_preview(g_prev_model);
 }
 
 static void pm_item_preview_draw(float a)

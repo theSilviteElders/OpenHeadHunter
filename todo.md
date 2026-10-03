@@ -60073,3 +60073,38 @@ X..X
   wirklich über dem Rätsel stehen: Rote Dreiecke sind im Bild.
 - `FUN_8c0dcb04` setzt das Gitter aus dem Spielstand; der Port speichert es
   nicht.
+
+## (849) Medaillon-Vorschau: gestanzte Stellen fehlen als Noppen (0x8c09b8b8)
+
+Satz +0x18 des Gegenstandssatzes ist nur beim Medaillon (22) belegt:
+`0x8c09b8b8`. `FUN_8c08a1ce` ruft ihn auf jeder frisch angelegten
+Vorschau-Instanz. Aus den Opcodes:
+- `widget+0x1a4[0..15] = 0xff`, also alle sichtbar;
+- `DAT_8c151490 = 0`;
+- je Bit i: `FUN_8c09b878(w, "BUMPnn", i, 1 << i)`. Ist
+  `DAT_8c15143c & (1 << i)` gesetzt, sucht `FUN_8c09b814` das Objekt mit
+  diesem Namen (strcmp über die Objekttabelle, Name bei +0x90) und setzt
+  sein Byte auf 0.
+- Die Namen `BUMP01..16` stehen bei 0x8c13c174, im Abstand 8.
+
+`MEDALLION.AOB` (HIGHPOLY) hat genau 17 Objekte: `INV_ITEM_EMBLEM` und
+`BUMP01..16`, in gemischter Reihenfolge. Das Medaillon zeigt also, was im
+Stanzgitter (848) gestanzt wurde: Jede gestanzte Stelle fehlt als Noppe.
+
+**Port:** `pm_medallion_preview()` in `pause_menu.c` schaltet über
+`aob_set_surface_visible_by_name(m, "BUMPnn", !punch_grid_bit(i))`, beim
+Öffnen der Vorschau (ID 22). Das Modell ist im Port zwischengespeichert;
+weil jede Noppe bei jedem Öffnen neu gesetzt wird, entspricht das der
+frischen DC-Instanz.
+
+**Gemessen** (Index 14, Testzeile: Medaillon, Gitter aus `HH_T_GRID`,
+Escape, `HH_PM_KEYS="320:;"`):
+- Jede `BUMPnn` trifft genau eine Fläche.
+- Bei `0x96f9` sind die zehn Bits 0, 3, 4, 5, 6, 7, 9, 10, 12 und 15
+  unsichtbar; das Bild zeigt das Medaillon mit Lücken. Bei 0 ist die
+  Noppenfläche geschlossen.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Nebenbefund für den nächsten Schritt:** Die roten Dreiecke aus (848)
+stehen auch über dem Pausenmenü. Sie gehören also zu einer Schicht, die
+weder den Rätsel- noch den Menümodus beachtet.

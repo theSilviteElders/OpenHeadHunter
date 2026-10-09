@@ -287,9 +287,10 @@ int obj_use_item_find(const GameObject *hero, int item_id, int *arg_out)
     for (int i = 0; i < MAX_OBJECTS; i++) {
         const GameObject *o = om->slots[i];
         if (!o || o == hero || !(o->flags & OBJ_FLAG_ACTIVE) || o->linked_script_count <= 0) continue;
-        if (tr) fprintf(stderr, "[use] Gegenstand %d: Kandidat %d '%s' %d Skript(e), Kegel %.0f Grad, %.0f Einheiten\n",
+        if (tr) fprintf(stderr, "[use] Gegenstand %d: Kandidat %d '%s' %d Skript(e), Kegel %.0f Grad, %.0f Einheiten, bei (%.0f, %.0f, %.0f)\n",
                         item_id, i, o->name, o->linked_script_count, cone_error(hero, o) * 57.2957795f,
-                        sqrtf((o->pos[0]-hero->pos[0])*(o->pos[0]-hero->pos[0]) + (o->pos[2]-hero->pos[2])*(o->pos[2]-hero->pos[2])));
+                        sqrtf((o->pos[0]-hero->pos[0])*(o->pos[0]-hero->pos[0]) + (o->pos[2]-hero->pos[2])*(o->pos[2]-hero->pos[2])),
+                        o->pos[0], o->pos[1], o->pos[2]);
         if (fabsf(cone_error(hero, o)) >= OBJ_USE_CONE) continue;      /* FUN_8c09dcf8 */
         for (int k = 0; k < o->linked_script_count; k++) {
             if (!script_has_handler(o->linked_scripts[k], 0x11)) continue;

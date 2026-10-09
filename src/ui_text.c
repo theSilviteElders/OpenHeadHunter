@@ -1,6 +1,7 @@
 /* ui_text.c — on-screen subtitles and message boxes. See ui_text.h. */
 
 #include "ui_text.h"
+#include "game_mode.h"
 #include "counter_widget.h"
 #include "font2d.h"
 #include "paths.h"
@@ -45,6 +46,25 @@ static uint32_t                g_track_start = 0;
 static char g_msgbox_font[64];   /* DC: the 0x20-byte name buffer at 0x8c25abb4 */
 static char g_msgbox_body[UI_TEXT_MAX];
 static int  g_msgbox_active = 0;
+/* (852) FUN_8c0a8600: prev = get_mode(); set_mode(10); ...; set_mode(prev).
+ * -1 = kein Modus gemerkt (die Box ist zu). */
+static int  g_msgbox_saved_mode = -1;
+static void msgbox_mode_enter(void)
+{
+    if (g_msgbox_saved_mode >= 0) return;
+    g_msgbox_saved_mode = game_mode_get();
+    game_mode_set(10);
+    fprintf(stderr, "[msgbox] Modus %d -> 10 (Bild %u)\n", g_msgbox_saved_mode, kmyGetFrameCount());
+}
+static void msgbox_close(void)
+{
+    g_msgbox_active = 0;
+    if (g_msgbox_saved_mode >= 0) {
+        if (game_mode_get() == 10) game_mode_set(g_msgbox_saved_mode);
+        fprintf(stderr, "[msgbox] zu, Modus %d (Bild %u)\n", game_mode_get(), kmyGetFrameCount());
+        g_msgbox_saved_mode = -1;
+    }
+}
 
 /* The typewriter reveal counter, DC `_DAT_8c25ac54`.  Ground truth is
  * `FUN_8c0a8740`, the mode-10 per-frame callback `FUN_8c0a8600` installs:
@@ -594,7 +614,7 @@ void ui_text_shutdown(void)
     g_fc_n = 0;
     ui_text_clear_screen_text();
     g_subtitle[0] = '\0';
-    g_msgbox_active = 0;
+    msgbox_close();
     g_track = NULL;
 }
 
@@ -645,14 +665,13 @@ void ui_text_show_message_box(const char *font_name, const char *body_key)
      * font the modal box is drawn in, exactly like API[287]'s screen-text
      * records name theirs. There is no title line at all.
      *
-     * DELIBERATELY NOT MODAL. The DC's API[351] runs a full blocking mode-10
-     * loop that takes over input and stalls the caller until dismissed. This
-     * port has no equivalent mode-switch mechanism, and inventing one would
-     * mean guessing at how it interacts with the script VM's own yield
-     * semantics -- a script that expects to resume after the box closes could
-     * be left running or stalled. Showing the text non-blockingly is the
-     * honest subset: the message is visible and correct, it just does not
-     * pause the game. */
+     * (852) MODE 10 NOW. The calling script was already held (asb_api.c,
+     * 2026-08-22); what was missing is the mode switch itself. The port has
+     * a mode now and its consumers read the DC's flag table: mode 10 =
+     * 0x21f has no 0x20 (the enemy manager FUN_8c0582f4 stops), no 0x40
+     * (the world HUD goes, indicators stay -- game_mode_flags.c) and no
+     * 0x80 (no pause menu). The mode is restored on every way the box can
+     * close, and only if nobody changed it meanwhile. */
     if (font_name && *font_name)
         snprintf(g_msgbox_font, sizeof(g_msgbox_font), "%s", font_name);
     else
@@ -661,16 +680,18 @@ void ui_text_show_message_box(const char *font_name, const char *body_key)
     if (body_key && *body_key) {
         expand_escapes(locale_get(body_key), g_msgbox_body, sizeof(g_msgbox_body));
         g_msgbox_active = g_msgbox_body[0] ? 1 : 0;
+        if (g_msgbox_active) msgbox_mode_enter();
+        else msgbox_close();
         g_msgbox_reveal = 0.0f;      /* DC 0x8c0a8702: _DAT_8c25ac54 = 0 */
         g_msgbox_frames = 0;
         g_msgbox_prev_btn = 1;       /* a button already held must be released first */
     } else {
         g_msgbox_body[0] = '\0';
-        g_msgbox_active = 0;
+        msgbox_close();
     }
 }
 
-void ui_text_dismiss_message_box(void) { g_msgbox_active = 0; }
+void ui_text_dismiss_message_box(void) { msgbox_close(); }
 int  ui_text_message_box_active(void)  { return g_msgbox_active; }
 
 /* Whether the player is asking the box to move on.  The DC reads one specific
@@ -707,7 +728,7 @@ void ui_text_msgbox_tick(void)
     /* Input first, then the advance -- FUN_8c0a8740's own order. */
     int down = msgbox_confirm_down();
     if (down && !g_msgbox_prev_btn) {
-        if ((int)g_msgbox_reveal >= len) { g_msgbox_active = 0; g_msgbox_prev_btn = down; return; }
+        if ((int)g_msgbox_reveal >= len) { msgbox_close(); g_msgbox_prev_btn = down; return; }
         g_msgbox_reveal = (float)len;
     }
     g_msgbox_prev_btn = down;
@@ -722,5 +743,5 @@ void ui_text_msgbox_tick(void)
      * for the whole run -- set HH_MSGBOX_AUTO=<frames> to close it anyway.
      * Left at 0 so the shipped behaviour stays the DC's. */
     if (g_msgbox_auto > 0 && g_msgbox_frames >= g_msgbox_auto)
-        g_msgbox_active = 0;
+        msgbox_close();
 }

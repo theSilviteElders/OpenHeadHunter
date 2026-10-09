@@ -60168,3 +60168,57 @@ muss also den Levelwechsel und den Spielstand überleben.
 
 **Offen:** Der Weg in S27_HQ_3 selbst (DYNO 9, Erfolgszweig) ist nicht
 durchgespielt.
+
+## (852) S27_HQ_3: Medaillon am Emblemleser; Gegnermanager nur bei Modusflagge 0x20; Meldungsbox setzt Modus 10
+
+**Weg in S27_HQ_3** (Index 15, Gitter 0x96f9 per Testzeile):
+- DYNO 9 ist `Hq\Emblemreader` (Objekt 741) bei (−9613, 1134, −1100).
+- Der Held steht dort 130 Einheiten tiefer (y 1004). Die räumliche Grenze
+  160 von `FUN_8c09e400` verlangt deshalb ≤ 93 Einheiten waagerecht. Bei 100
+  kam `Ereignis 17 (-1, 22)` an, und der Handler verwarf es.
+- Mit `HH_HERO_GOTO="295:-9693:1134:-1100:4.712"` (80 Einheiten):
+  `Ereignis 17 (741, 22)` → `API[427] Stanzgitter 0x96f9 -> 1` →
+  Erfolgszweig (Kamera 111, Letterbox, Klangquellen, API[216]) →
+  Meldungsbox → Letterbox aus → Kamera 8.
+- Die Kandidatenspur von `obj_use.c` nennt jetzt auch die Lage.
+
+**Fehler 1, der Held starb in der Meldungsbox.**
+- Ohne Bestätigung blieb die Box offen. Gegner 3 schoss weiter und tötete
+  den Helden (14 Treffer, Game Over, Hauptmenü).
+- ROM: `FUN_8c04d830` (Leveltakt, Bit 0x2) ruft den Gegnermanager
+  `FUN_8c0582f4` nur bei **Bit 0x20** (0x8c04d8a0).
+- Bit 0x20 fehlt in Pause (2), Rätsel und Aufzug (9), Meldungsbox (10,
+  0x21f), Lizenzergebnis (0x1a) und weiteren Modi.
+- Port: Der Manageranteil von `asb_enemy_tick` (ab dem Einfrierkopf,
+  genau wo `FUN_8c0582f4` beginnt) kehrt ohne 0x20 zurück. Ratten,
+  Heldentod und der 30-Hz-Zähler davor laufen weiter. Kontrollarm:
+  `HH_ENEMY_MODE_GATE_OFF=1`. Liegt in **WIP `asb_api.c`, uncommittet**.
+
+**Fehler 2, die Meldungsbox setzte keinen Modus.**
+- `FUN_8c0a8600`: `prev = mode; set_mode(10); FUN_8c04efe0(0); set_mode(prev)`.
+- `ui_text.c`: `msgbox_mode_enter/close`. Zurückgesetzt wird auf jedem
+  Schließweg, und nur, wenn der Modus noch 10 ist. Spur:
+  `[msgbox] Modus 5 -> 10` / `zu, Modus 5`.
+- Damit gilt in der Box die Flaggentabelle: keine Gegner (0x20), kein
+  Welt-HUD (0x40; die Indikatoren bleiben), kein Pausenmenü (0x80).
+- Der alte Kommentar „DELIBERATELY NOT MODAL“ ist ersetzt.
+
+**Gemessen:**
+- Box von Bild 330 bis 479 (`HH_MSGBOX_AUTO=150`): kein Schuss.
+- Davor 2 Schüsse, danach geht es weiter. Vorher waren es 14 Treffer bis
+  zum Tod.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Neuer Befund für (853):** Die Box öffnete in **Bild 330**, im selben Bild
+wie das Benutzen. Die drei `API[426]` davor (40, 90, 30) liefen also nicht
+ab.
+- `FUN_8c028138` → `FUN_8c073a3a(N)`: `set_mode(0x11);
+  FUN_8c04efe0(0); set_mode(prev)`. Das ist eine verschachtelte
+  Spielschleife über N Bilder, also **blockierend, auch in einem
+  gefeuerten Handler**.
+- Die Erklärung in (705), Punkt 2 („API[426] im Handler setzt den Zähler
+  nur“), ist damit falsch. Es gibt keinen Zähler je Skript; der Handler
+  steht.
+- In Modus 0x11 (0x0a67) fehlen 0x10 (Zonenereignisse), 0x08 (Zeitgeber)
+  und 0x80 (Pause). Während der Wartezeit feuert A02s Zonenhandler also
+  gar nicht neu.

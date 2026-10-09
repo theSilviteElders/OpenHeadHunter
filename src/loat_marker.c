@@ -7,6 +7,7 @@
 #include "camera.h"
 #include "kamui2.h"
 #include "hud_sprite.h"
+#include "game_mode.h"
 
 #include <GL/gl.h>
 #include <math.h>
@@ -195,6 +196,18 @@ static void loat_marker_overlay(void)
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;
+    /* (850) Der einzige Aufrufer von FUN_8c082e68 ist FUN_8c07c896, und den
+     * ruft FUN_8c04dc12 (Modusflagge 0x1) nur, wenn
+     * `FUN_8c073980() in {5, 14, 7} && _DAT_8c2e1a34 != 0` -- also zu Fuss,
+     * Modus 14 oder 7, und mit Heldenobjekt (Kontext 0x8c2e1a14 + 0x20, das
+     * prueft reference_point()). In Pause (2), Raetsel/Aufzug (9) und allen
+     * anderen Modi steht die ganze Funktion -- Oszillator eingeschlossen
+     * -- still; vorher lagen die Marker ueber dem Pausenmenue und dem
+     * Stanzraetsel. */
+    {
+        int gm = game_mode_get();
+        if (gm != 5 && gm != 14 && gm != 7) { g_drawn = 0; return; }
+    }
     int n = agd_loat_count();
     g_drawn = 0;
 

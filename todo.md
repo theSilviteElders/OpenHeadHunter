@@ -60108,3 +60108,31 @@ Escape, `HH_PM_KEYS="320:;"`):
 **Nebenbefund für den nächsten Schritt:** Die roten Dreiecke aus (848)
 stehen auch über dem Pausenmenü. Sie gehören also zu einer Schicht, die
 weder den Rätsel- noch den Menümodus beachtet.
+
+## (850) LOAT-Marker nur zu Fuß: FUN_8c07c896 läuft nur in den Modi 5/14/7
+
+Die roten Dreiecke aus (848)/(849) über Stanzrätsel und Pausenmenü sind die
+LOAT-Marker (`Hud\Interact`, `loat_marker.c`). Beleg: Mit
+`HH_LOAT_SUPPRESS=1` verschwinden sie.
+
+**ROM:**
+- `FUN_8c082e68`, der Markerzeichner, hat genau eine Aufrufstelle, bei
+  0x8c07c9ea in `FUN_8c07c896`.
+- `FUN_8c07c896` ruft nur `FUN_8c04dc12` (der Bildteil zu Modusflagge
+  0x1), und das nur unter
+  `FUN_8c073980() ∈ {5, 14, 7} && _DAT_8c2e1a34 != 0`.
+  `_DAT_8c2e1a34` ist Heldenkontext + 0x20, also das Heldenobjekt.
+- In Pause (2), Rätsel und Aufzug (9) und allen anderen Modi steht die
+  ganze Funktion still, der Blinkoszillator eingeschlossen.
+
+**Port:** `loat_marker_overlay` kehrt außerhalb der Modi 5/14/7 sofort
+zurück, ohne Oszillator und ohne Laufzeitwerte anzufassen. Das
+Heldenobjekt prüft `reference_point()` schon.
+
+**Gemessen** (Index 14, Bild 340, Held vor der Maschine):
+- Zu Fuß sind die Marker da.
+- Mit Escape (Pausenmenü) fehlen sie.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Offen:** `FUN_8c07c896` tut vor dem Markeraufruf noch mehr; seine
+Gleitkommaarbeit an `_DAT_8c14b700` ist ungelesen.

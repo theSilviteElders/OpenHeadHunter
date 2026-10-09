@@ -60136,3 +60136,35 @@ Heldenobjekt prüft `reference_point()` schon.
 
 **Offen:** `FUN_8c07c896` tut vor dem Markeraufruf noch mehr; seine
 Gleitkommaarbeit an `_DAT_8c14b700` ist ungelesen.
+
+## (851) Stanzgitter im Spielstand; S27_HQ_3 prüft es ohne eigenes Rätsel
+
+**Warum:** `S27_HQ_3_AS.ASB` hat auch einen Handler für Ereignis 17
+(Anweisung 2001): `arg1 == 22 && arg0 == API[28](9)`, also das Medaillon
+an DYNO 9. Danach folgen API[416], [142], [300], Kamera und API[350](22),
+dann **sofort** API[427] und ohne API[477] der Erfolgszweig (API[272],
+Letterbox, Klangquellen, Drehung über API[216]). Das Gitter aus S27_HQ_2
+muss also den Levelwechsel und den Spielstand überleben.
+
+**ROM:**
+- Checkpoint `FUN_8c0dc9a8`: `_DAT_8c2d0394 = DAT_8c15143c` (Block
+  0x8c2cf0xx).
+- Laden `FUN_8c0dcb04`: `DAT_8c15143c = _DAT_8c2d0394`.
+- „Continue“ `FUN_8c0dcc50` fasst es nicht an. Weitere Schreiber gibt es
+  nicht, also setzt auch ein neues Spiel das Gitter nicht ausdrücklich
+  zurück.
+
+**Port:**
+- `punch_grid_set()`.
+- `save_game.c` hängt das Gitter hinter die Waffe (796) an. Ältere Dateien
+  enden davor; dann bleibt das Gitter, wie es ist.
+- Im laufenden Prozess überlebt das Global den Levelwechsel ohnehin.
+
+**Gemessen** (Index 14; Testzeilen: Bild 200 Gitter = 0x96f9,
+`HH_SAVE_AT=220`, Bild 230 löschen, Bild 240 `save_game_load(0)`):
+- Die Datei endet auf `01000000 f9960000`.
+- Nach dem Laden meldet der Lauf `Gitter=0x96f9`.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Offen:** Der Weg in S27_HQ_3 selbst (DYNO 9, Erfolgszweig) ist nicht
+durchgespielt.

@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <sys/stat.h>
 #include "save_game.h"
+#include "punch_grid.h"
 #include "asb_level.h"
 #include "inventory.h"
 #include "hero_weapon.h"
@@ -118,6 +119,9 @@ int save_game_write(int slot)
     /* (796) FUN_8c0dc9a8: _DAT_8c2d0390 = ctx+0x1ac, the weapon carried.
      * Appended after the inventory so a file without it still loads. */
     if (ok) { int32_t w = hero_weapon_current(); ok = fwrite(&w, 4, 1, f) == 1; }
+    /* (851) FUN_8c0dc9a8: _DAT_8c2d0394 = DAT_8c15143c, das Stanzgitter.
+     * Hinter der Waffe, aus demselben Grund. */
+    if (ok) { uint32_t g = punch_grid_value(); ok = fwrite(&g, 4, 1, f) == 1; }
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
     fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s\n", slot + 1, h.scene, h.caption, h.stamp, path);
@@ -148,8 +152,13 @@ int save_game_load(int slot)
      * saved weapon row's item id -- the pick goes through the bank like a
      * script's API[319].  Older files end before it: weapon unchanged. */
     int32_t w = -1;
-    if (ok && fread(&w, 4, 1, f) == 1 && w >= 0)
+    int have_w = ok && fread(&w, 4, 1, f) == 1;
+    if (have_w && w >= 0)
         hero_weapon_select_item(hero_weapon_item(w));
+    /* (851) FUN_8c0dcb04: DAT_8c15143c = _DAT_8c2d0394. Aeltere Dateien
+     * enden davor; dann bleibt das Gitter, wie es ist. */
+    uint32_t grid;
+    if (have_w && fread(&grid, 4, 1, f) == 1) punch_grid_set(grid);
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;

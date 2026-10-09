@@ -30,3 +30,5 @@ int punch_grid_bit(int i)
 int punch_grid_solved(void) { return g_bits == PUNCH_GRID_SOLUTION; }
 
 uint32_t punch_grid_value(void) { return g_bits; }
+
+void punch_grid_set(uint32_t v) { g_bits = v; }

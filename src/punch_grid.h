@@ -20,8 +20,12 @@
  *     . X X .
  *     X . . X
  *
- * Nicht nachgebaut: `FUN_8c0dcb04` setzt das Global aus `_DAT_8c2d0394`
- * (Spielstandseite, ununtersucht) -- der Port speichert das Gitter nicht. */
+ * Spielstand (851): der Checkpoint `FUN_8c0dc9a8` legt das Global im
+ * Sicherungsblock ab (`_DAT_8c2d0394 = DAT_8c15143c`), das Laden
+ * `FUN_8c0dcb04` setzt es zurueck; "Continue" (`FUN_8c0dcc50`) fasst es
+ * nicht an. Gebraucht wird das in S27_HQ_3: dort prueft API[427] an DYNO 9
+ * ohne eigenes Raetsel das in S27_HQ_2 gestanzte Gitter. save_game.c haengt
+ * es hinter die Waffe an. */
 
 #ifndef PUNCH_GRID_H
 #define PUNCH_GRID_H
@@ -36,5 +40,6 @@ void     punch_grid_toggle(int x, int y);     /* FUN_8c09b758 */
 int      punch_grid_bit(int i);               /* FUN_8c09b7e6 */
 int      punch_grid_solved(void);             /* FUN_8c09b9fc */
 uint32_t punch_grid_value(void);
+void     punch_grid_set(uint32_t v);          /* FUN_8c0dcb04 */
 
 #endif /* PUNCH_GRID_H */

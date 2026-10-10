@@ -60528,3 +60528,45 @@ vorübergehende Spurzeile in API[21]):
 - `HH_CUTSCENE_BEAT_OFF=1`: 0 Ausblendungen.
 - Modusspur: `5 -> 23` (Bild 30), `23 -> 5` (Bild 629).
 - Regression 11 12 27 47 32 15 unauffällig.
+
+## (861) Vorblende vor jeder Cutscene (FUN_8c04b1bc): 20 Takte schwarz in Modus 0x11
+
+**ROM:** `FUN_8c04b1bc(szene)` beginnt mit
+
+```
+if (szene[0xb] == 0) {
+    FUN_8c070114(0, 1, 0x14);    // auf Schwarz, 20 Bilder
+    FUN_8c073a3a(0x14);          // 20 Takte warten, Modus 0x11 (853)
+    FUN_8c070114(0, 0, 0xf);     // einblenden, 15 Bilder
+}
+```
+
+Danach folgen Szenenuhr, Modus 0x17 und Schleife. Nach der Schleife kommt
+noch einmal `if (szene[0xb] == 0) FUN_8c070114(0, 0, 0xf)`.
+`szene[0xb]` (+0x2c) setzt der Lader `FUN_8c049c4c` auf 0, und kein
+anderer Ghidra-Ausdruck schreibt es; die +0x2c-Schreiber in
+`FUN_8c04a6d4` (API[431]) gelten Spursätzen. Also läuft die Vorblende vor
+**jeder** Szene. Die Blende läuft nebenher, die Wartezeit hält das Bild
+20 Takte schwarz, die Szene startet mit dem Einblenden.
+
+**Port (`acm_play.c`):**
+- `acm_play_start` setzt den Zustand. Danach kommen `g_pre = 20`,
+  `game_mode_push(0x11)` und `screen_fade_start(0, 20, 1)`.
+- Den bisherigen Rest von `acm_play_start` (Überlagerung aus, Modus 0x17,
+  Gegner ruhen, Tonruf) übernimmt `acm_begin()`. `acm_play_tick` ruft es
+  nach den 20 Takten auf: Pop, Einblenden über 15.
+- `acm_play_stop` blendet über 15 ein und räumt eine gestoppte Vorphase
+  ab.
+- Kontrollarm: `HH_ACM_PREROLL_OFF=1`. Er reagiert nur auf `1`. Die erste
+  Fassung fragte `getenv(..) ? 1 : 0` ab, und ein leer gesetztes
+  `HH_ACM_PREROLL_OFF=` schaltete schon ab: Beide Arme der ersten Messung
+  waren gleich.
+
+**Gemessen** (Index 32, `HH_FIRE_EVENT=0x13`, `HH_MODE_TRACE=1`):
+
+| Arm | Vorphase | Szene |
+|---|---|---|
+| an | `5 -> 17` Bild 30, `17 -> 5 -> 23` Bild 69 (20 Takte) | Bild 69 bis 669 |
+| `HH_ACM_PREROLL_OFF=1` | – | Bild 30 bis 629 |
+
+Regression 11 12 27 47 32 15 unauffällig.

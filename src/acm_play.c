@@ -11,6 +11,7 @@
 #include "kamui2.h"
 #include "asb_level.h"
 #include "asb_fire.h"
+#include "screen_fade.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,12 @@ static int   g_cam_block, g_cam_start_frame, g_cam_len_frames;
 
 static int g_mode_before;    /* (808) the mode FUN_8c04b1bc restores */
 static int g_mode_handle;    /* (860) on the mode stack (game_mode.h) */
+/* (861) FUN_8c04b1bc's pre-roll: while > 0 the scene is set up but not yet
+ * running -- fade out 20 + FUN_8c073a3a(0x14) in mode 0x11. */
+static int   g_pre;
+static int   g_pre_handle;
+static float g_pre_acc;
+static void  acm_begin(void);
 int acm_play_active(void) { return g_scene != NULL; }
 int acm_play_frame(void)  { return g_frame; }
 
@@ -127,6 +134,29 @@ int acm_play_start(int handle)
     memset(g_cursor, 0, sizeof(g_cursor));
     g_pos_set = g_cams = g_sound_skipped = g_fx_skipped = 0;
     g_cam_path = NULL; g_cam_block = -1; g_cam_start_frame = 0; g_cam_len_frames = 0;
+    /* (861) FUN_8c04b1bc, before anything else: `if (szene[0xb] == 0)
+     * { FUN_8c070114(0, 1, 0x14); FUN_8c073a3a(0x14); FUN_8c070114(0, 0,
+     * 0xf); }` -- fade to black over 20, wait 20 frames in mode 0x11, then
+     * start the fade back in and the scene with it. szene[0xb] is set to 0
+     * by the loader FUN_8c049c4c and written by nothing else, so every
+     * scene does it. HH_ACM_PREROLL_OFF=1 is the control arm. */
+    static int pre_off = -1;
+    if (pre_off < 0) { const char *e = getenv("HH_ACM_PREROLL_OFF"); pre_off = (e && e[0] == '1'); }
+    if (!pre_off) {
+        g_pre = 0x14;
+        g_pre_acc = 0.0f;
+        g_pre_handle = game_mode_push(0x11);
+        screen_fade_start(0u, 0x14, 1);
+        fprintf(stderr, "[acm] Vorblende: 20 Takte schwarz (Modus 0x11), dann Szene\n");
+        return 0;
+    }
+    acm_begin();
+    return 0;
+}
+
+static void acm_begin(void)
+{
+    const AcmScene *sc = g_scene;
     kmySetOverlaySuppress(1);   /* (448) FUN_8c04ad62 beim Betreten */
     /* (808) FUN_8c04b1bc: FUN_8c073870(0x17) vor der Schleife, danach der
      * alte Modus zurueck. Im Modus 0x17 ueberspringt der Objekttakt den
@@ -157,12 +187,20 @@ int acm_play_start(int handle)
     fprintf(stderr, "[acm] Start '%s%s': %u Bilder = %.1f s, %d Spuren\n",
             sc->room_dir ? sc->room_dir : "", sc->room_name ? sc->room_name : "",
             sc->length_frames, acm_duration_seconds(sc), sc->tracks_open);
-    return 0;
 }
 
 void acm_play_stop(void)
 {
     if (!g_scene) return;
+    if (g_pre > 0) {   /* (861) stopped during the pre-roll: nothing began yet */
+        if (g_pre_handle) { game_mode_pop(g_pre_handle); g_pre_handle = 0; }
+        g_pre = 0; g_scene = NULL; g_handle = -1;
+        screen_fade_start(0u, 0xf, 0);
+        return;
+    }
+    /* (861) FUN_8c04b1bc after the loop: `if (szene[0xb] == 0)
+     * FUN_8c070114(0, 0, 0xf)` */
+    screen_fade_start(0u, 0xf, 0);
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
     if (g_mode_handle) { game_mode_pop(g_mode_handle); g_mode_handle = 0; }   /* (808)/(860) */
     acm_hold_enemies(g_scene, 0);                                 /* (810) */
@@ -358,6 +396,15 @@ void acm_play_tick(float dt)
 {
     if (!g_scene) { acm_force_once(); return; }
     if (dt < 0.0f || dt > 1.0f) dt = 1.0f / ACM_PLAY_FPS;   /* Sprung nach einem Ladevorgang */
+    if (g_pre > 0) {   /* (861) the pre-roll, in DC frames */
+        g_pre_acc += dt * ACM_PLAY_FPS;
+        while (g_pre_acc >= 1.0f && g_pre > 0) { g_pre_acc -= 1.0f; g_pre--; }
+        if (g_pre > 0) return;
+        if (g_pre_handle) { game_mode_pop(g_pre_handle); g_pre_handle = 0; }
+        screen_fade_start(0u, 0xf, 0);
+        acm_begin();
+        return;
+    }
     g_acc += dt;
     const float step = 1.0f / ACM_PLAY_FPS;
     int guard = 0;

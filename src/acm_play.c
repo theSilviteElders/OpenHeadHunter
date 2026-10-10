@@ -418,7 +418,7 @@ void acm_play_tick(float dt)
          * blendet bei Bild 0 die Objekte 8 und 7 aus. Darum vor dem
          * Hochzaehlen: das erste Ereignis traegt Bild 0. */
         static int beat_off = -1;   /* HH_CUTSCENE_BEAT_OFF=1: der Kontrollarm */
-        if (beat_off < 0) beat_off = getenv("HH_CUTSCENE_BEAT_OFF") ? 1 : 0;
+        if (beat_off < 0) beat_off = (getenv("HH_CUTSCENE_BEAT_OFF") && getenv("HH_CUTSCENE_BEAT_OFF")[0] == '1');
         if (!beat_off) {
             asb_event_to_level_script(0x14, (uint32_t)g_handle, (uint32_t)g_frame);
             asb_script_t *lg = asb_cue_target_script();

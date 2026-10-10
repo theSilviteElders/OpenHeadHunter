@@ -981,8 +981,8 @@ static int aob_skip_rle_channel(const uint8_t *data, int pos, int end)
  * own UVs (1.0/0.0005, -0.998/0.0005, ...) and roll by 2.0 over 1500
  * frames. The u16 after C is the loop length: 1501/1502/201/52 against
  * key ranges ending at 1500/1501/200/51. */
-static void aob_uvan_keep(AOBModel *m, const uint8_t *data, int off, int next,
-                          int obj_node)
+void aob_uvan_keep(AOBModel *m, const uint8_t *data, int off, int next,
+                   int obj_node)
 {
     if (m->uvan_count >= AOB_MAX_UVAN || next - off < 4) return;
     int len = next - off;

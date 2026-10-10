@@ -60773,3 +60773,38 @@ Zapfsäulen-Explosion erscheint erst beim Explodieren. Weltobjekte sind
 also angebunden, aber im Bild nicht gemessen.
 
 Regression 11 12 27 47 32 15 unauffällig.
+
+## (867) UVAN auch in der `.ASW`-Inline-Geometrie
+
+**Nachfrage:**
+- 54 `.ASW` mit UVAN, darunter E2_HQ_3 (35), VRRANGE08 in LICENCE_C04
+  (41) und die Mall-, Lab- und Schiffslevels (13–28).
+- In E2_HQ_3 sind es Regen (`hard_rain*`), Tropfen (`dripp_dropp_*`),
+  Wasserrohre (`water_pipe_alfa`), Lampenkegel (`greylamp_volume`) und
+  Glühwürmchen (`fire_fly`).
+
+**Port:**
+- `asw_loader.c`: Beide UVVE-Fälle setzen `last_uvve_start`.
+- Der UVAN-Fall in `parse_inline_mesh` ruft das jetzt öffentliche
+  `aob_uvan_keep()`. Ausgewertet wird über denselben
+  `aob_render_with_matrix`-Weg (866).
+- Die Inline-Modelle sind je Objekt eigen (`memset` am Anfang von
+  `parse_inline_mesh`) und gehen per `memcpy` in den Besitz des Objekts
+  über. Freigegeben werden sie über `object.c:50` → `aob_morph_free`.
+  Geteilte Modelle (`model_shared`) werden nicht freigegeben, also auch
+  nicht doppelt.
+
+**Gemessen** (vorübergehende Spuren):
+- Index 15 (S27_HQ_3): **35** und Index 48 (LICENCE_C04): **41** Modelle
+  werden belebt, genau die Zahl der Blöcke in der jeweiligen `.ASW`.
+- `apply` läuft weiter, Bild 50, 100, …; die Werte ändern sich. Index 15,
+  Bild 50: u/v 0,998/−0,007 → 1,022/−0,044 (Schleife 15). Index 48:
+  v 0,017 → 0,012 (Schleife 101).
+- **Im Bild nicht belegt:** A/A = 0, A/B (`HH_UVAN_OFF=1`) = 36 Pixel in
+  Index 15 (Bild 500). Die liegen in der FPS-Anzeige, nicht an einem
+  Effekt. In Index 48 (Bild 400) sind es 3 Pixel. Die Effekte sind klein,
+  durchscheinend oder langsam und stehen in der Startansicht nicht im Bild.
+  Ein Beleg im Bild braucht eine Kamera auf einen Regen- oder
+  Rohrabschnitt; offen.
+
+Regression 11 12 27 47 32 15 unauffällig.

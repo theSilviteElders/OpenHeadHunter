@@ -60616,3 +60616,13 @@ dahin bleiben API[513] und die Sperre aus, siehe (769).
 
 Port (WIP `asb_api.c`): `asb_radio_end` stoppt jetzt Spur und Stimme.
 Nachgemessen mit `HH_RADIO_TEST=1`: wie in (858) `30 -> 5` in Bild 4098.
+
+## (863) Erledigt: Die Sternchen in „*UNFINISHED CUTSCENE*“ fehlen auch auf der DC
+
+Offen aus (859). `FONT2D_CS_ESTILESMALL` (`font2d.c`, aus den
+Zeichensatz-Erklärungen von HEADHUNTER.ASB erzeugt) lautet
+`1234567890,.'!`#´()?-+:A–Z` und einige Akzentbuchstaben. Ein `*` ist nicht
+darunter; `FONT_ESTILE`, `MENU` und `SMALL` haben es. Der Platzhalter
+schreibt mit `Font_EstileSmall` (Literal 0x8c138838), also blieben die
+Sternchen schon auf der DC unsichtbar. Das Bild aus (859) ist treu. Nichts
+geändert.

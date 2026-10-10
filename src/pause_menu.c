@@ -1041,6 +1041,7 @@ static void pause_menu_draw(void)
          * tabs' own index is not read yet -- their first. */
         if ((i >= 40 && i <= 47) && ((i - 40) & 3) != (g_tab == PM_TAB_DATA ? g_data_sub : 0)) continue;
         m = g_model[g_widget_model[i]];
+        aob_uvan_apply((AOBModel *)m);   /* (866) BACK_* rollen */
         if (!m) continue;
         /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
          * fehlte hier -- `pause_menu_slide()` wurde gezaehlt und nie

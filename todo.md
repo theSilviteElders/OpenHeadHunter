@@ -60731,3 +60731,45 @@ Videofon-Modelle werten UVAN aus; Weltobjekte mit UVAN, also die übrigen
 86 Dateien, laden die Blöcke, zeichnen sie aber nicht animiert.
 
 Regression 11 12 27 47 32 15 unauffällig.
+
+## (866) UVAN im Spiel-Renderer: Pausenmenü-Hintergrund rollt, Weltobjekte bereit
+
+**Nachfrage** (89 eindeutige `.AOB` mit UVAN):
+- Die drei Pausenmenü-Hintergründe `BACK_panlayer`, `BACK_Beehive` und
+  `BACK_neurolines_top` (je 1 Block) liegen in fast jedem Level.
+- Weltobjekte: Laser (DOME/ELEVATOR/LAB_BOSS/BANK/BIO), Bildschirme
+  (`FX_COMPUTERSCREEN`, `FX_FLATSCREEN`, `BOSSROOM_UPLINK_DISPLAY`) und
+  `RAINCYLINDER`.
+- Effekte: `GRENADE_EXPLOSION`, `FX_CAR_EXPLOSION`, `FX_FUELPUMP1` (die
+  Explosion der Zapfsäule in S22_GS).
+- Dazu Logo, `STARTBANNER`, `CHECKPOINT` und `GAMEOVER`.
+
+**Port:** `aob_uvan_apply(model)` (`aob_loader.c`) schreibt einmal je
+Renderbild die ausgewerteten UVs **in `model->uvs[]`**. Die Werte sind
+absolut (865), also gibt es nichts zurückzusetzen; so schreibt auch die DC
+in die UV-Reihe des Unterobjekts.
+- Aufgerufen wird es von `aob_render_with_matrix`, `aob_render_skinned`,
+  dem Widgetzeichner in `pause_menu.c` und (WIP) `obj_render_opaque_skinned`
+  in `object.c`.
+- Die Uhr läuft mit 30 Bildern je Sekunde, einmal je Renderbild
+  weitergestellt. Das bleibt die Annahme aus (865).
+- Kontrollarm: `HH_UVAN_OFF=1`.
+- Nicht erfasst: Inline-Geometrie in `.ASW`. `asw_loader.c` hat einen
+  eigenen UVAN-Fall, der nur überspringt.
+
+**Gemessen** (Index 12, `HH_PAUSEMENU_FORCE=1`, Bild 500):
+
+| Vergleich | geänderte Pixel |
+|---|---|
+| A/A | 0 |
+| A/B (`HH_UVAN_OFF=1`) | 2939 |
+| Bild 500 gegen 530, an | 2909 |
+| Bild 500 gegen 530, aus | 1509 (die drehende Gegenstandsvorschau) |
+
+Das Differenzbild liegt auf den Hintergrundlagen links und in der Mitte.
+Eine vorübergehende Spur zeigte, dass die drei BACK-Modelle belebt werden.
+In S22_GS wurde bis Bild 500 kein UVAN-Weltobjekt gezeichnet: Die
+Zapfsäulen-Explosion erscheint erst beim Explodieren. Weltobjekte sind
+also angebunden, aber im Bild nicht gemessen.
+
+Regression 11 12 27 47 32 15 unauffällig.

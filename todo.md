@@ -60313,3 +60313,26 @@ setzte ihn direkt zurück. Damit gab es einen Fehlerfall:
 **Offen:** Das Pausenmenü setzt seinen Modus weiter direkt. Während einer
 Wartezeit öffnet es nicht (0x80 fehlt in 0x11), der Fall entsteht dort
 also nicht.
+
+## (855) Probe: Modus 0x11 hängt in den Regressionsleveln nicht
+
+Das Risiko aus (853): Ein Handler mit Endlos-Warteschleife würde Modus 0x11
+dauerhaft halten. Dann gäbe es keine Zonen und kein Pausenmenü mehr.
+
+Neu ist `HH_MODE_TRACE=1` (`game_mode_set` in WIP `asb_api.c`). Es gibt
+jeden Moduswechsel mit Bildnummer aus.
+
+Gemessen (40 s je Level, `max_fps=0`):
+
+| Index | Eintritte in 0x11 | Wechsel | letzter Wechsel |
+|---|---|---|---|
+| 11 | 0 | 4 | 5 → 1 (Bild 13040, Hauptmenü) |
+| 12 | 0 | 3 | 23 → 5 |
+| 14 | 0 | 1 | 0 → 5 |
+| 15 | 0 | 1 | 0 → 5 |
+| 27 | 0 | 3 | 23 → 5 |
+| 32 | 0 | 1 | 0 → 5 |
+
+Ohne Ereignis wartet niemand. Das deckt sich mit (853), wonach 390 von 400
+Wartezeiten in Handlern stehen. Gemessen mit Wartezeit ist bisher nur
+S27_HQ_3: 0x11 → 10 → 5.

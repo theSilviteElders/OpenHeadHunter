@@ -60397,3 +60397,46 @@ Der Einbau folgt dem Push/Pop-Muster der Meldungsbox, das in (853)
 gemessen ist. Regression 11 12 27 47 32 15 unauffällig.
 
 **Nächste Kandidaten:** API[592] Funkspruch, Modus 0x1e, 12 Aufrufe auf cd1.
+
+## (858) Funkspruch API[592]: blockierende Szene in Modus 30 (FUN_8c0b3a68, Taktstück 0x8c0b3d08)
+
+**ROM** (Opcodes; Ghidra verliert dort die Gleitkommaargumente):
+- **Start:** Blende `FUN_8c070114(0xff000000, 0, 8)` (aus Schwarz herein).
+  Startzeit `0x8c25c074 = DAT_8c147b34`; das sind Sekunden,
+  `FUN_8c016df8` teilt den Bildzähler durch 60 bzw. 50. Dann Modus 0x1e,
+  eigene Kamera (`FUN_8c032f34`, `FUN_8c033104`, `FUN_8c0336c4`, …) und
+  `FUN_8c04efe0(0)`.
+- **Modus 30** hat die Flaggen **0x200**, sonst nichts: kein Leveltakt,
+  keine Gegner, kein HUD, keine Zonen und Zeitgeber, keine Pause. Die Welt
+  steht still.
+- **Taktstück** (Zeile 30 der Modustabelle):
+  - Solange `0x8c151be4 == -1`: Ist `(jetzt − Start) > Satz+0x10` (die
+    Dauer aus API[591]) oder `FUN_8c08d890(pad, 6)` (Start-Knopf), folgt
+    Blende `(.., 1, 8)` hinaus, Zähler = 8.
+  - Danach je Bild −1. Bei 0: Blende `(.., 0, 8)` herein, Abbau
+    `FUN_8c0b3bf0`, Rückgabe 0.
+- Satz+0x0c wählt die Sprecherfigur (0x8c151bdc, gezeichnet über
+  `FUN_8c0f1d84`).
+
+**Port** (WIP `asb_api.c`):
+- `asb_radio_play(s, h)`: Bisher liefen Stimme und Untertitel nebenher.
+  Jetzt kommen Einblenden, `game_mode_push(0x1e)` und die Blockade des
+  rufenden Skripts dazu (`g_radio_waiter` im Blockierprädikat).
+- `asb_radio_tick()`: über `asb_focus_tick`.
+  - Er zählt Sekunden über die Bildzeit.
+  - Abbruch über Start (Pad-Bit 6) oder Return.
+  - 8 Takte Ausblenden, dann Einblenden, Pop, Freigabe.
+- `asb_radio_reset()`: beim Abräumen.
+
+**Gemessen** (Index 10, ANGELA_F1, `HH_RADIO_TEST=1`, `HH_MODE_TRACE=1`):
+- `create_radio_message('Scene32_RL', 1, 67 s)`, Stimme `SCENE32_RL.ADP`.
+- `5 -> 30` in Bild 1, `30 -> 5` in **Bild 4098**. Erwartet: 68 s · 60 +
+  8 Takte · 2 = 4096 Bilder. Das Ende kommt bei „vergangen > 67“, also
+  nach 68,0 s.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Offen:**
+- Die Kamera und die Sprecherfigur fehlen; man sieht das stehende Level.
+- Ob die Stimme beim Abbau (`FUN_8c0b3bf0`) stoppt, ist ungelesen.
+- Gemessen ist nur über den Testhaken (ohne wartendes Skript), nicht über
+  einen echten API[592]-Aufruf.

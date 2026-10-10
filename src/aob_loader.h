@@ -755,7 +755,14 @@ typedef struct {
     AobUvAnim  uvan[AOB_MAX_UVAN];
     uint8_t   *uvan_blob;
     int        uvan_blob_len, uvan_blob_cap;
+    int        uvan_applied;             /* (866) aob_uvan_apply() ran ... */
+    uint32_t   uvan_frame;               /* ... in this render frame */
 } AOBModel;
+
+/* (866) Writes this frame's animated UVs into model->uvs[] (absolute
+ * values, so nothing has to be restored). Once per render frame; the
+ * renderers call it. HH_UVAN_OFF=1 is the control arm. */
+void aob_uvan_apply(AOBModel *m);
 
 /* (865) Writes the animated UVs of block `a` at `frame` (wrapped into the
  * block's own loop length): out[2k], out[2k+1] = (u, v) of global UV index

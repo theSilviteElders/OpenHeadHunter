@@ -1082,6 +1082,40 @@ int aob_uvan_eval_raw(const AobUvAnim *u, const uint8_t *blob, float frame,
     return c;
 }
 
+/* (866) The animation clock: DC frames at 30/s (an ASSUMPTION, see
+ * todo.md 865), advanced once per rendered frame. */
+static float uvan_clock(void)
+{
+    static uint32_t last = 0xffffffffu;
+    static float t = 0.0f;
+    uint32_t f = kmyGetFrameCount();
+    if (f != last) {
+        if (last != 0xffffffffu) t += kmyGetDeltaTime() * 30.0f;
+        last = f;
+    }
+    return t;
+}
+
+void aob_uvan_apply(AOBModel *m)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_UVAN_OFF"); off = (e && e[0] == '1'); }
+    if (off || !m || m->uvan_count <= 0 || !m->uvan_blob) return;
+    uint32_t f = kmyGetFrameCount();
+    if (m->uvan_applied && m->uvan_frame == f) return;   /* once per frame */
+    m->uvan_applied = 1; m->uvan_frame = f;
+    float now = uvan_clock();
+    for (int a = 0; a < m->uvan_count; a++) {
+        float uv[2 * 64]; int idx[64];
+        int n = aob_uvan_eval(m, a, now, uv, idx, 64);
+        for (int k = 0; k < n; k++)
+            if (idx[k] >= 0 && idx[k] < m->uv_count) {
+                m->uvs[idx[k]].u = uv[2 * k];
+                m->uvs[idx[k]].v = uv[2 * k + 1];
+            }
+    }
+}
+
 int aob_skip_uvan(const uint8_t *data, int offset, int end)
 {
     if (offset + 4 > end) return -1;
@@ -2616,6 +2650,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
     /* API[24]'s per-object SUN intensity applies to the vertices this
      * call is about to light -- see lighting.h. */
     hh_light_begin_model(model);
+    aob_uvan_apply((AOBModel *)model);   /* (866) */
 
     if (model->vertex_count == 0) return;
 
@@ -3050,6 +3085,7 @@ void aob_render_skinned(const AOBModel *model)
     /* API[24]'s per-object SUN intensity applies to the vertices this
      * call is about to light -- see lighting.h. */
     hh_light_begin_model(model);
+    aob_uvan_apply((AOBModel *)model);   /* (866) */
 
     if (model->vertex_count == 0) return;
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };

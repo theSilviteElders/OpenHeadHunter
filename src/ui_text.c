@@ -47,22 +47,22 @@ static char g_msgbox_font[64];   /* DC: the 0x20-byte name buffer at 0x8c25abb4 
 static char g_msgbox_body[UI_TEXT_MAX];
 static int  g_msgbox_active = 0;
 /* (852) FUN_8c0a8600: prev = get_mode(); set_mode(10); ...; set_mode(prev).
- * -1 = kein Modus gemerkt (die Box ist zu). */
-static int  g_msgbox_saved_mode = -1;
+ * (853) ueber den Modusstapel (game_mode.h); 0 = die Box ist zu. */
+static int  g_msgbox_mode_handle = 0;
 static void msgbox_mode_enter(void)
 {
-    if (g_msgbox_saved_mode >= 0) return;
-    g_msgbox_saved_mode = game_mode_get();
-    game_mode_set(10);
-    fprintf(stderr, "[msgbox] Modus %d -> 10 (Bild %u)\n", g_msgbox_saved_mode, kmyGetFrameCount());
+    if (g_msgbox_mode_handle) return;
+    int prev = game_mode_get();
+    g_msgbox_mode_handle = game_mode_push(10);
+    fprintf(stderr, "[msgbox] Modus %d -> 10 (Bild %u)\n", prev, kmyGetFrameCount());
 }
 static void msgbox_close(void)
 {
     g_msgbox_active = 0;
-    if (g_msgbox_saved_mode >= 0) {
-        if (game_mode_get() == 10) game_mode_set(g_msgbox_saved_mode);
+    if (g_msgbox_mode_handle) {
+        game_mode_pop(g_msgbox_mode_handle);
+        g_msgbox_mode_handle = 0;
         fprintf(stderr, "[msgbox] zu, Modus %d (Bild %u)\n", game_mode_get(), kmyGetFrameCount());
-        g_msgbox_saved_mode = -1;
     }
 }
 

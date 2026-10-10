@@ -32,6 +32,42 @@ static const unsigned short k_flags[32] = {
     0x020f, 0x020f, 0x0201, 0x0241, 0x0200, 0x0a1f, 0x0200, 0x0006,
 };
 
+/* (853) siehe game_mode.h */
+#define GM_STACK_MAX 16
+static struct { int handle, mode, prev; } s_gm_stack[GM_STACK_MAX];
+static int s_gm_depth = 0, s_gm_next = 1;
+
+int game_mode_push(int mode)
+{
+    if (s_gm_depth >= GM_STACK_MAX) {
+        fprintf(stderr, "[mode] Stapel voll -- Modus %d nicht gesetzt\n", mode);
+        return 0;
+    }
+    int h = s_gm_next++;
+    if (s_gm_next <= 0) s_gm_next = 1;
+    s_gm_stack[s_gm_depth].handle = h;
+    s_gm_stack[s_gm_depth].mode   = mode;
+    s_gm_stack[s_gm_depth].prev   = game_mode_get();
+    s_gm_depth++;
+    game_mode_set(mode);
+    return h;
+}
+
+void game_mode_pop(int handle)
+{
+    int i;
+    for (i = 0; i < s_gm_depth; i++)
+        if (s_gm_stack[i].handle == handle) break;
+    if (i >= s_gm_depth) return;
+    if (i == s_gm_depth - 1) {
+        if (game_mode_get() == s_gm_stack[i].mode) game_mode_set(s_gm_stack[i].prev);
+    } else {
+        s_gm_stack[i + 1].prev = s_gm_stack[i].prev;
+    }
+    for (; i < s_gm_depth - 1; i++) s_gm_stack[i] = s_gm_stack[i + 1];
+    s_gm_depth--;
+}
+
 unsigned game_mode_tick_flags(int mode)
 {
     if (mode < 0 || mode >= 32) return 0xffff;   /* an unknown mode gates nothing */

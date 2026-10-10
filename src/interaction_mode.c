@@ -69,6 +69,7 @@ int interaction_mode_has_tick(int mode)
 static struct {
     int   kind;                /* IMODAL_*                              */
     int   saved_mode;          /* 0x8c243d70 / 0x8c243ec0 / der Lokale  */
+    int   mode_handle;         /* (854) Griff auf dem Modusstapel        */
     int   answer;              /* 0x8c243e24 bzw. 0x8c243ce0            */
     char  message[128];        /* 0x8c243ddc / 0x8c243c98 / 0x8c243d18  */
     char  prompt[64];
@@ -169,7 +170,12 @@ static void modal_finish(int answer, const char *why)
     if (g_m.waiter && g_m.slot >= 0 && g_m.slot < g_m.waiter->stack_top)
         g_m.waiter->stack[g_m.slot] = (uint64_t)(uint32_t)answer;
 
-    game_mode_set(g_m.saved_mode);
+    /* (854) ueber den Modusstapel (game_mode.h): endete waehrend des Modals
+     * die API[426]-Wartezeit eines anderen Skripts, haette das direkte
+     * Zuruecksetzen auf den gemerkten Modus 0x11 diesen fuer immer stehen
+     * lassen -- ohne Pausenmenue und ohne Zonen. */
+    game_mode_pop(g_m.mode_handle);
+    g_m.mode_handle = 0;
     if (g_m.kind != IMODAL_CONFIRM)   /* [470] fasst den Schalter nie an */
         player_control_set(1);
 
@@ -206,7 +212,7 @@ static int modal_begin(int kind, int mode, int default_answer, int take_player)
     g_m.answer     = default_answer;
     g_m.saved_mode = game_mode_get();
     if (take_player) player_control_set(0);
-    game_mode_set(mode);
+    g_m.mode_handle = game_mode_push(mode);
     return 1;
 }
 
@@ -283,8 +289,12 @@ void imode_exit_special(void)
 {
     if (g_m.kind == IMODAL_SPECIAL) { modal_finish(1, "API[478]"); return; }
     /* Kein Sondermodus offen: dann tut die DC trotzdem beides -- Modus aus
-     * 0x8c243d70 zuruecksetzen und den Spieler freigeben. */
-    game_mode_set(g_m.saved_mode);
+     * 0x8c243d70 zuruecksetzen und den Spieler freigeben. (854) Der Port
+     * hat den Modus beim Ende des Modals schon ueber den Stapel
+     * zurueckgenommen; ein zweites direktes Setzen wuerde einen Modus 0x11
+     * ueberschreiben, den gerade ein anderes wartendes Skript haelt. Also
+     * nur, wenn noch Modus 9 steht. */
+    if (game_mode_get() == 9) game_mode_set(g_m.saved_mode);
     player_control_set(1);
     fprintf(stderr, "[imode] API[478] ohne offenen Sondermodus -- Modus %d, "
                     "Spieler frei\n", g_m.saved_mode);
@@ -293,7 +303,7 @@ void imode_exit_special(void)
 void imode_exit_pin(void)
 {
     if (g_m.kind == IMODAL_KEYPAD) { modal_finish(g_m.answer, "API[475]"); return; }
-    game_mode_set(g_m.saved_mode);
+    if (game_mode_get() == 9) game_mode_set(g_m.saved_mode);   /* (854) wie oben */
     player_control_set(1);
     fprintf(stderr, "[imode] API[475] ohne offene PIN-Eingabe -- Modus %d, "
                     "Spieler frei\n", g_m.saved_mode);
@@ -657,6 +667,7 @@ void interaction_mode_reset(void)
 {
     if (g_m.kind)
         fprintf(stderr, "[imode] Ruecksetzung bei laufender Art=%d\n", g_m.kind);
+    if (g_m.mode_handle) game_mode_pop(g_m.mode_handle);
     memset(&g_m, 0, sizeof(g_m));
 }
 

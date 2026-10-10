@@ -60282,3 +60282,34 @@ Auf der DC ist es genauso.
 - Die übrigen Modale (`interaction_mode.c`, Pausenmenü) setzen ihren
   Modus noch direkt statt über den Stapel.
 - Ein Sweep zur Wirkung auf die Benutzen-Sequenzen ist nicht gelaufen.
+
+## (854) Die Interaktionsmodale über den Modusstapel
+
+Folge aus (853). `modal_begin` merkte sich den Vormodus, `modal_finish`
+setzte ihn direkt zurück. Damit gab es einen Fehlerfall:
+1. Ein Modal öffnet, während ein anderes Skript in API[426] wartet; als
+   Vormodus merkt es sich 0x11.
+2. Die Wartezeit endet, während das Modal offen ist. Sie findet Modus 9
+   statt 0x11 vor und lässt ihn stehen.
+3. Das Modal schließt und setzt 0x11 zurück. Diesen Eintrag nimmt niemand
+   mehr zurück: kein Pausenmenü, keine Zonen, für immer.
+
+**Port** (`interaction_mode.c`):
+- `modal_begin` → `game_mode_push(mode)`; `modal_finish` und
+  `interaction_mode_reset` → `game_mode_pop`.
+- Die Ausstiege ohne offenes Modal (API[478]/[475], in S27_HQ_2 der
+  Normalfall nach START) setzen den gemerkten Modus nur noch, wenn
+  noch Modus 9 steht. Sonst würden sie einen gestapelten Modus 0x11
+  überschreiben.
+
+**Gemessen:**
+- `HH_IMODE_TEST=200` (Index 11): Bestätigung 11 → 7, Tastenfeld 9 → 4,
+  Sondermodus 9 → 6, danach wieder 5. Alle „erwartet“-Werte stimmen.
+- Ohne Wachhund bleibt „falscher Ausstieg: Art=1“. Mit `HH_IMODE_AUTO=3`
+  steht dort Art=0, weil der Wachhund das Modal schon drei Bilder vorher
+  aufgelöst hat. Das ist ein Messartefakt.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Offen:** Das Pausenmenü setzt seinen Modus weiter direkt. Während einer
+Wartezeit öffnet es nicht (0x80 fehlt in 0x11), der Fall entsteht dort
+also nicht.

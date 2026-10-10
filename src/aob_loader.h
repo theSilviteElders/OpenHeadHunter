@@ -763,6 +763,10 @@ typedef struct {
  * values, so nothing has to be restored). Once per render frame; the
  * renderers call it. HH_UVAN_OFF=1 is the control arm. */
 void aob_uvan_apply(AOBModel *m);
+/* (867) Keeps the UVAN block data[off..next) for `m` (also used by the
+ * .ASW inline-mesh parser, same format). */
+void aob_uvan_keep(AOBModel *m, const uint8_t *data, int off, int next,
+                   int obj_node);
 
 /* (865) Writes the animated UVs of block `a` at `frame` (wrapped into the
  * block's own loop length): out[2k], out[2k+1] = (u, v) of global UV index

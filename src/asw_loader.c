@@ -218,6 +218,7 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
             { int si = model->surface_count - 1;
               if (si >= 0 && si < AOB_MAX_SURFACES)
                   model->surf_uv_start[si] = model->uv_count; }
+            model->last_uvve_start = model->uv_count;   /* (867) for UVAN */
             for (int i = 0; i < cnt && offset + 8 <= end; i++) {
                 float u = read_float(data, &offset, end);
                 float v = read_float(data, &offset, end);
@@ -625,6 +626,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             { int si = model->surface_count - 1;
               if (si >= 0 && si < AOB_MAX_SURFACES)
                   model->surf_uv_start[si] = model->uv_count; }
+            model->last_uvve_start = model->uv_count;   /* (867) for UVAN */
             for (int i = 0; i < cnt && offset + 8 <= end; i++) {
                 float u, v;
                 memcpy(&u, data + offset, 4); offset += 4;
@@ -818,6 +820,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             if (!uvan_rom) goto done;
             int next = aob_skip_uvan(data, offset, end);
             if (next < 0) goto done;
+            aob_uvan_keep(model, data, offset, next, -1);   /* (867) */
             offset = next;
             break;
         }

@@ -60570,3 +60570,49 @@ anderer Ghidra-Ausdruck schreibt es; die +0x2c-Schreiber in
 | `HH_ACM_PREROLL_OFF=1` | – | Bild 30 bis 629 |
 
 Regression 11 12 27 47 32 15 unauffällig.
+
+## (862) Befund: FUN_8c0ca04c ist ein einmaliges Ausrichten, kein Autopilot; Funkspruch-Abbau
+
+**Nachfrage zuerst.** Die untätigen APIs mit der größten Nachfrage auf cd1
+(`progress_bars.py --verbose`) sind 51 (127), 26 (64), 513 (51), 432 (30),
+511 (17) und 300 (15). Nachgeprüft:
+- **51** schaltet für einen Objekttyp den Empfang von Modifier-Volume-
+  Schatten ab. Der Port hat keinen Modifier-Volume-Zeichenweg; das bestätigt
+  `shadow_volume.h` (d). Die Absage bleibt richtig.
+- **26:** Die Bedeutung von obj+0x1a8 `[+0xc]` ist weiterhin offen.
+- **432** übernimmt `acm_play_start` schon mit. Das passt auch zu (861):
+  API[432] bereitet den Strom vor, gestartet wird er beim Betreten.
+- **300:** Der Port leitet den Menüzustand aus dem Modus ab.
+- **513** hängt am „Fahrzeugziel“ von API[519]. Siehe unten.
+
+**`FUN_8c0ca04c`** (aus den Opcodes; API[519] → `FUN_8c0ca208` ruft es):
+- Die Eingabeachsen 0x8c23ecb0..bc werden auf 0 gesetzt, die
+  Eingabesperre `DAT_8c151d18 = 1`.
+- Das Ziel liest es aus dem **Rahmen des Aufrufers** (r15+12, also
+  API[519]s x/y/z). Dessen y wird durch die Motorradhöhe 0x8c2e1578
+  ersetzt.
+- `FUN_8c011526(ziel, 0x8c2e1574)` liefert die Richtung,
+  `FUN_8c098d44(0x8c23fc74, …)` die Ausrichtung. Die Motorradgier
+  0x8c2e1680 übernimmt ihr Gierfeld.
+
+Es gibt also **keinen Bild für Bild steuernden Autopiloten**. API[519]
+setzt Tempo 100 (0x8c2e1584), richtet das Motorrad aufs Ziel aus und
+sperrt das Pad; das Motorrad rollt dann mit seiner eigenen Physik. Ob es
+die freigebende Zone erreicht, entscheidet die Physik des DC-Fahrzeugtakts
+`FUN_8c041a5c`. Das Tempo schreibt er bei 8c041b9a, 8c041de6 und 8c042240
+(`find_writers.py`); den Tacho 0x8c2e1588 schreibt niemand direkt
+(Gestalt 4). Die Einheit von „100“ ist damit nicht belegt. Der Port fährt
+ein geschätztes Arcade-Modell (`bike.h`). Das Fahrstück ehrlich zu bauen,
+heißt `FUN_8c041a5c` zu portieren; das bleibt ein eigenes Vorhaben. Bis
+dahin bleiben API[513] und die Sperre aus, siehe (769).
+
+**Funkspruch-Abbau `FUN_8c0b3bf0`** (zu (858)):
+- `FUN_8c0e3fb8` (Untertitelspur aus);
+- `FUN_8c032a72(DAT_8c151bd8)` (gemerkte Kamera);
+- `set_mode(gemerkt)`;
+- `FUN_8c02e4be(0..2)` und `FUN_8c02e45c(3)` (Stromplätze, 3 = Stimme);
+- `FUN_8c09fe68` (Musik);
+- `FUN_8c0d7740`, `FUN_8c0d7918(0)` (Stimmen-Prioritätsboden).
+
+Port (WIP `asb_api.c`): `asb_radio_end` stoppt jetzt Spur und Stimme.
+Nachgemessen mit `HH_RADIO_TEST=1`: wie in (858) `30 -> 5` in Bild 4098.

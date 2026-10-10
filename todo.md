@@ -60222,3 +60222,63 @@ ab.
 - In Modus 0x11 (0x0a67) fehlen 0x10 (Zonenereignisse), 0x08 (Zeitgeber)
   und 0x80 (Pause). Während der Wartezeit feuert A02s Zonenhandler also
   gar nicht neu.
+
+## (853) API[426] blockiert auch im Ereignishandler; Modus 0x11 während der Wartezeit; Modusstapel
+
+**ROM:** `FUN_8c028138` → `FUN_8c073a3a(N)`:
+`prev = get(); set(0x11); FUN_8c04efe0(0); set(prev)`. Das Modus-0x11-Taktstück
+(0x8c073a06) zählt bis N. Eine Wartezeit ist also eine verschachtelte
+Spielschleife. Sie blockiert überall, auch in einem von `FUN_8c0dc278`
+gefeuerten Handler; einen Schlafzähler je Skript gibt es nicht.
+- Modus 0x11 = 0x0a67: Leveltakt, Gegner (0x20), Welt-HUD und Lauscher
+  (0x200) laufen weiter.
+- Zeitgeber (0x08), Zonenereignisse (0x10) und Pausenmenü (0x80) stehen.
+
+**(705) war falsch:** Dort hieß es: „Der Handler läuft über den Schlaf,
+der Rumpf erbt ihn.“ Der Port ließ darum jeden Handler ohne Pause
+durchlaufen.
+
+**Nachfrage im Korpus** (217 verschiedene Skripte): 400 Aufrufe von
+API[426], davon **390 in Handlern**. Nach Ereignis aufgeschlüsselt:
+
+| Ereignis | 6 (Benutzen) | 9 (Zone) | 19 | 3 | 0 | 17 | 15 | 30 | 8 | 32 | 29 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Aufrufe | 170 | 67 | 35 | 28 | 27 | 20 | 17 | 11 | 9 | 4 | 2 |
+
+Jede dieser Sequenzen schrumpfte im Port auf ein Bild.
+
+**Port:**
+- `asb_vm.c` (WIP): Der Handler hält an API[426] an. Der vorhandene
+  Fortsetzungsmechanismus in `asb_fire.c` parkt einen unterbrochenen
+  Rumpf. Kontrollarm `HH_SLEEP_RUN_ON=1` (das alte (705)).
+- `asb_api.c` (WIP): `asb_sleep_mode_enter/tick/reset` legen für jedes
+  wartende Skript Modus 0x11 auf den Modusstapel und nehmen ihn nach
+  Ablauf zurück. Kontrollarm `HH_SLEEP_MODE_OFF=1`.
+- `game_mode_push/pop` (`game_mode_flags.c`): Die DC hat hier einen
+  C-Stapel, also strenge LIFO-Ordnung. Im Port enden Wartezustände in
+  beliebiger Reihenfolge. Wer mitten aus dem Stapel geht, gibt seinen
+  Vormodus an den Eintrag darüber weiter. Nur der oberste setzt zurück,
+  und das nur, wenn niemand den Modus inzwischen umgestellt hat.
+- Die Meldungsbox (852) nutzt den Stapel jetzt ebenfalls.
+
+**Warum A02 trotzdem CLEARED wird:** Während der Wartezeit seines
+Zonenhandlers ist Zonenbit 0x10 aus. Er feuert also nicht jedes Bild neu
+und überschreibt sich nicht als Fortsetzung. Daran war (705)
+ursprünglich gescheitert.
+
+**Gemessen:**
+- A02 (Index 34, `HH_LICENCE_GOTO="1500:3598:424:4079"`,
+  `HH_ENEMY_HIT_TEST=all`): `CLEARED: licence 9, 49 s`, wie in (705).
+- S27_HQ_3 (Index 15): Benutzen in Bild 330, Meldungsbox in **Bild 649**
+  (vorher 330). Das sind 319 Bilder = 40 + 90 + 30 Takte bei 60 Hz.
+  `[msgbox] Modus 17 -> 10`, beim Schließen `Modus 5`; der Stapel räumt
+  richtig ab. Danach Letterbox aus.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Folge:** Das Pausenmenü öffnet nicht, solange irgendein Skript wartet.
+Auf der DC ist es genauso.
+
+**Offen:**
+- Die übrigen Modale (`interaction_mode.c`, Pausenmenü) setzen ihren
+  Modus noch direkt statt über den Stapel.
+- Ein Sweep zur Wirkung auf die Benutzen-Sequenzen ist nicht gelaufen.

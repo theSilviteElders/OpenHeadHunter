@@ -40,6 +40,19 @@ int  game_mode_get(void);
  * (game_mode_flags.c has the table and the bit names). */
 unsigned game_mode_tick_flags(int mode);
 
+/* (853) Die DC wechselt den Modus fuer eine verschachtelte Spielschleife
+ * immer gleich: `prev = get(); set(m); FUN_8c04efe0(0); set(prev)` --
+ * API[426] (0x11), die Meldungsbox (10), die Modale (9/11). Dort ist das
+ * ein C-Stapel und damit streng LIFO. Im Port laufen solche Wartezustaende
+ * nebeneinander und enden in beliebiger Reihenfolge; dieser Stapel haelt
+ * die Kette trotzdem richtig: push merkt den Vormodus, pop eines Eintrags
+ * mitten im Stapel reicht dessen Vormodus an den Eintrag darueber weiter,
+ * und nur das Entfernen des obersten setzt den Modus zurueck -- und auch
+ * das nur, wenn ihn inzwischen niemand anders umgestellt hat.
+ * Rueckgabe: ein Griff > 0, oder 0, wenn der Stapel voll ist. */
+int  game_mode_push(int mode);
+void game_mode_pop(int handle);
+
 /* (809) 0 in the modes whose object tick skips the hero tick FUN_8c103168
  * (0, 18, 23 = cutscene, 29) -- game_mode_flags.c. */
 int game_mode_runs_hero(int mode);

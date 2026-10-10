@@ -157,6 +157,14 @@ void asb_dispatch_level_event(uint32_t event, uint32_t arg0, uint32_t arg1);
  * every counter in DC frames counts down by this, not by 1 per frame */
 int  asb_logic_steps(void);
 
+/* (853) API[426]: Modus 0x11 fuer die Dauer der Wartezeit (asb_api.c).
+ * enter aus dem API-Rumpf, tick einmal je Bild nach dem Executor, reset beim
+ * Abraeumen der Skripte. */
+struct asb_script;
+void asb_sleep_mode_enter(struct asb_script *s);
+void asb_sleep_mode_tick(void);
+void asb_sleep_mode_reset(void);
+
 /* (670) FUN_8c0dc7e4(-2, ...): the event goes to the level's own script
  * (DAT_8c151de8) alone -- the title screen's event 8 to MAINMENU.ASB. */
 void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);

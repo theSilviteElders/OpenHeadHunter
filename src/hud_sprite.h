@@ -107,6 +107,7 @@ int  hud_sprite_draw_frame(HudSprite *sp, float cx, float cy, float scale,
 
 typedef struct {
     float         x, y, u, v;
+    float         z;         /* (864) raw model z, for models laid out in XZ */
     unsigned char r, g, b, a;
     int           uvslot;    /* corner's UV index within its own surface */
 } HudSpriteGVert;
@@ -119,6 +120,7 @@ typedef struct {
     int             uv_base;     /* lowest UV index this surface references */
     int             uv_span;     /* how many distinct UV entries it uses */
     char            texname[64];
+    char            objname[64];  /* (864) owning OBJS sub-object, "" if none */
 } HudSpriteGroup;
 
 typedef struct {

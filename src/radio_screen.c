@@ -1,0 +1,110 @@
+/* radio_screen.c -- siehe radio_screen.h. */
+
+#include "radio_screen.h"
+#include "hud_sprite.h"
+#include "ui_text.h"
+#include "kamui2.h"
+#include <GL/gl.h>
+#include <stdio.h>
+
+#define RS_W 640.0f
+#define RS_H 480.0f
+
+static HudSpriteGroups g_face[2];     /* VM_TEMP_ANGELA, VM_TEMP_HAWKE */
+static int g_tried[2];
+static int g_speaker = -1;
+
+static void draw_group(const HudSpriteGroup *g, float sx, float sy)
+{
+    if (!g || g->count < 3) return;
+    if (g->tex) {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, g->tex);
+        glBlendFunc(GL_SRC_ALPHA, g->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glDisable(GL_TEXTURE_2D);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    glBegin(GL_TRIANGLES);
+    for (int i = 0; i < g->count; i++) {
+        const HudSpriteGVert *v = &g->verts[i];
+        glColor4f(v->r / 255.0f, v->g / 255.0f, v->b / 255.0f, v->a / 255.0f);
+        glTexCoord2f(v->u, v->v);
+        /* Das Modell liegt in der XZ-Ebene (y = Ebenentiefe 0..2,5; der
+         * Lader dreht die Knoten nicht ein): z waechst nach oben,
+         * Bildschirm-y nach unten. */
+        glVertex2f((RS_W * 0.5f + v->x) * sx, (RS_H * 0.5f - v->z) * sy);
+    }
+    glEnd();
+}
+
+/* Die Ziffer vor dem Namen des Unterobjekts ("1_bg_black", "4_face_angela"). */
+static int group_layer(const HudSpriteGroup *g)
+{
+    char c = g->objname[0];
+    return (c >= '0' && c <= '9') ? c - '0' : 0;
+}
+
+static void radio_screen_underlay(void)
+{
+    if (g_speaker < 0) return;
+    HudSpriteGroups *f = &g_face[g_speaker];
+    if (!f->ok) return;
+
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sx = (float)vw / RS_W, sy = (float)vh / RS_H;
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    /* Die Gruppen kommen in Dateireihenfolge; die Namen tragen die Ebene
+     * als Ziffer (1_bg_black .. 6_scanline), und bei HAWKE steht
+     * 6_scanline VOR 2_shadow -- also nach der Ziffer sortiert zeichnen. */
+    for (int layer = 0; layer <= 9; layer++)
+        for (int i = 0; i < f->ngroups; i++) {
+            if (group_layer(&f->group[i]) != layer) continue;
+            draw_group(&f->group[i], sx, sy);
+        }
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glEnable(GL_TEXTURE_2D);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void radio_screen_show(int speaker)
+{
+    if (speaker != 0) speaker = 1;
+    if (!g_tried[speaker]) {
+        g_tried[speaker] = 1;
+        const char *name = speaker ? "VM_TEMP_HAWKE" : "VM_TEMP_ANGELA";
+        int ok = hud_sprite_load_groups(&g_face[speaker], name);
+        fprintf(stderr, "[radio] %s: %s, %d Flaechen\n", name, ok ? "geladen" : "FEHLT",
+                g_face[speaker].ngroups);
+        for (int i = 0; ok && i < g_face[speaker].ngroups; i++) {
+            const HudSpriteGroup *g = &g_face[speaker].group[i];
+            float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+            for (int k = 0; k < g->count; k++) {
+                if (g->verts[k].x < x0) x0 = g->verts[k].x;
+                if (g->verts[k].x > x1) x1 = g->verts[k].x;
+                if (g->verts[k].z < y0) y0 = g->verts[k].z;
+                if (g->verts[k].z > y1) y1 = g->verts[k].z;
+            }
+            fprintf(stderr, "[radio]   %d %s '%s' Ebene %d: x %.0f..%.0f z %.0f..%.0f\n",
+                    i, g->objname, g->texname, group_layer(g), x0, x1, y0, y1);
+        }
+    }
+    g_speaker = speaker;
+    ui_text_set_underlay(radio_screen_underlay);
+}
+
+void radio_screen_hide(void) { g_speaker = -1; }
+
+int radio_screen_shown(void) { return g_speaker; }

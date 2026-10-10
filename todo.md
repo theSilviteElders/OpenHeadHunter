@@ -60626,3 +60626,54 @@ darunter; `FONT_ESTILE`, `MENU` und `SMALL` haben es. Der Platzhalter
 schreibt mit `Font_EstileSmall` (Literal 0x8c138838), also blieben die
 Sternchen schon auf der DC unsichtbar. Das Bild aus (859) ist treu. Nichts
 geändert.
+
+## (864) Funkspruch-Videofon: Angela oder Hawke im Vollbild, Untertitel darüber
+
+Offen aus (858): Sprecherfigur.
+
+**ROM:**
+- `FUN_8c0b38a4` (API[591]) legt einmalig `VMSCALL\VM_temp_angela`
+  (DAT_8c151bdc) und `VMSCALL\VM_temp_hawke` (DAT_8c151be0) an, beide im
+  Ursprung (`FUN_8c011498(0,0,0, obj+8)`).
+- Der Funkspruch-Takt `FUN_8c0b3d08` beginnt mit `bsr FUN_8c0b3de6`:
+  ```
+  if (satz[0xc] == 0) { FUN_8c0f1d84(angela); FUN_8c0c3c04(angela); }
+  else                { FUN_8c0f1d84(hawke);  FUN_8c0c3c04(hawke);  }
+  FUN_8c0e4006();   // danach die Untertitel
+  ```
+  Damit ist **`satz[0xc]` der Sprecher**: 0 = Angela, 1 = Hawke. (462)
+  hatte das nur vermutet.
+- Den einzigen weiteren absoluten Aufruf von `FUN_8c0b3de6` gibt es nicht;
+  `0x8c04b934` ruft `FUN_8c0b3d08` und `FUN_8c0b3de6` hintereinander auf,
+  wenn `*0x8c20cccc` gesetzt ist. Das gehört zur Cutscene-Schleife und ist
+  hier nicht gebaut.
+
+**Das Modell ist ein Vollbild in Bildschirmeinheiten:** x −320..320,
+z −271..240, y = Ebenentiefe 0..2,5. Der Lader dreht die Knoten nicht ein,
+deshalb liest der Port z. Es hat 9 Flächen in 8 Unterobjekten; die
+Ziffer im Namen ist die Ebene (`1_bg_black`, `1_bg_panlayer1/2`,
+`2_shadow`, `3_watch`, `4_face_*` mit der Namensleiste `VMS_text`,
+`5_noise`, `6_scanline`). Bei HAWKE steht `6_scanline` in der Datei vor
+`2_shadow`, deshalb wird nach der Ziffer gezeichnet.
+
+**Port:**
+- `src/radio_screen.c/.h`: `radio_screen_show(sprecher)` lädt die Flächen
+  über `hud_sprite_load_groups`; `radio_screen_hide()`.
+- `hud_sprite`: `HudSpriteGroup.objname` (das besitzende Unterobjekt) und
+  `HudSpriteGVert.z` sind neu.
+- `ui_text_set_underlay()`: ein Haken am Anfang des Text-Overlays. So
+  stehen die Untertitel über dem Gesicht, in der Reihenfolge der DC.
+- WIP `asb_api.c`: `asb_radio_play` zeigt das Videofon mit
+  `g_radio[h].a`; `asb_radio_end`/`_reset` blenden es aus.
+
+**Gemessen** (`HH_RADIO_TEST=1`, Bild 400/600):
+- Index 10 (Scene32_RL, Sprecher 1): Uhr „Visual Manager“ mit Hawke,
+  „CHIEF HAWKE“, Untertitel darüber.
+- Index 12 (Scene104_RL, Sprecher 0): Angela, „ANGELA STERN“.
+- Index 32 lädt für Scene20A_RL (Sprecher 0) VM_TEMP_ANGELA.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Nicht gebaut:**
+- Die UV-Animationen (UVAN) der Hintergrundlagen und des Rauschens; der
+  Kandidat ist `FUN_8c0f1d84`, nicht gelesen. Das Bild steht still.
+- Das Videofon innerhalb von Cutscenes (`*0x8c20cccc`).

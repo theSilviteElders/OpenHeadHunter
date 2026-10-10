@@ -60358,3 +60358,42 @@ gewöhnlichen Skriptscheiben weiter, nicht mehr inline. Die Wartezeiten
 galten dort also schon vor (853). Der Fall, in dem der Arm unterscheidet,
 ist ein Handler ohne vorherigen Blocker: S27_HQ_3, Box in Bild 330 (852)
 gegen 649 (853).
+
+## (857) Bestandsaufnahme der verschachtelten Spielschleifen; Fokusfolge API[259]/[260] in Modus 15
+
+`FUN_8c04efe0` hat 25 Aufrufstellen. Jede verschachtelte Schleife setzt
+vorher ihren Modus:
+
+| Funktion | Modus | API | Korpus (cd1) | Port |
+|---|---|---|---|---|
+| FUN_8c073a3a | 0x11 | 426 Warten | 400 (268) | (853) Stapel |
+| FUN_8c0a8600 | 10 | 351/352 Meldungsbox | 409+58 | (852)/(853) Stapel |
+| FUN_8c0a6e7c / 6fc4 | 0xf | **259/260 Fokusfolge** | 142+3 | **(857) Stapel** |
+| FUN_8c0b3a68 | 0x1e | 592 Funkspruch | 15 (12) | offen |
+| FUN_8c0c8130 | 8 | 327 mehrzeilige Meldung | 1 | offen |
+| FUN_8c073a7c | 0x12 | Meldungsbox-Rücklauf (147-Umfeld) | – | offen |
+| FUN_8c092668 | 0x10 | 261 | 1 | offen |
+| FUN_8c0aa138 / acb10 / ad0d4 | variabel | 398/404 Minispiele | 1/2 | offen |
+| FUN_8c04b1bc | 0x17 | Cutscene | – | acm_play (Modus 23) |
+| FUN_8c0d1dbc | 0x1b | – | – | nicht im Port |
+| FUN_8c07fe70 / 07f5bc / 080e58 / 0809ec | 9/9/9/11 | 477/472/474/470 | 1/8/1/9 | (854) Stapel |
+
+**Gebaut:** die Fokusfolge in WIP `asb_api.c`.
+- `asb_focus_mode_enter()` beim Start von API[259] und API[260]
+  (`game_mode_push(15)`).
+- `game_mode_pop` im Abbau `asb_focus_enter_step(n >= count)` und in
+  `asb_sleep_mode_reset` (Levelwechsel mitten in der Folge).
+- Modus 15 = 0x0247: Leveltakt, HUD und Lauscher laufen weiter.
+  Gegner (0x20), Zonen, Zeitgeber und Pausenmenü stehen.
+
+**Korpus:** 138 der 144 Aufrufe von API[259] stehen in Ereignis 6
+(Benutzen), 3 in 30, 1 in 32. API[260] steht einmal in Ereignis 8, einmal
+in Ereignis 6 und einmal im Rumpf von `S27_HQ_3_AS`.
+
+**Nicht im Spiel gemessen.** In S27_HQ_3 hängt der einzige Zweig hinter
+Tür 14 und `API[342](14)`. Ein ungesteuerter Lauf (90 s,
+`HH_FOCUS_TRACE=1`) startet keine Folge; der Held stirbt bei Bild 2737.
+Der Einbau folgt dem Push/Pop-Muster der Meldungsbox, das in (853)
+gemessen ist. Regression 11 12 27 47 32 15 unauffällig.
+
+**Nächste Kandidaten:** API[592] Funkspruch, Modus 0x1e, 12 Aufrufe auf cd1.

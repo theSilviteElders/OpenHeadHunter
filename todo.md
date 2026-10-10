@@ -60440,3 +60440,53 @@ gemessen ist. Regression 11 12 27 47 32 15 unauffällig.
 - Ob die Stimme beim Abbau (`FUN_8c0b3bf0`) stoppt, ist ungelesen.
 - Gemessen ist nur über den Testhaken (ohne wartendes Skript), nicht über
   einen echten API[592]-Aufruf.
+
+## (859) API[429] „*UNFINISHED CUTSCENE*“: blockierende Wartezeit in Modus 0x12 mit Ereignis 0x14
+
+**ROM** (`FUN_8c0281c0` → `FUN_8c073a7c`, Taktstück `LAB_8c073b10`):
+- **Aufruf:** In Push-Reihenfolge `(arg, grenze, abbruch, ohne_text,
+  name)`. Gesetzt werden `0x8c238868 = arg` und `0x8c238864 = grenze`
+  (dasselbe Zählerpaar wie API[426]), `DAT_8c14b4a0 = abbruch` und
+  `DAT_8c14b49c = (ohne_text == 0)`. Danach Modus 0x12 und
+  `FUN_8c04efe0(0)`.
+- **Je Bild:**
+  - Zähler +1, dann `FUN_8c0376d2` (Kamerawarteschlange; im Korpus nie
+    befüllt).
+  - Ereignis 0x14 (Zähler−1, arg) an −2 (`DAT_8c151de8`) und an −1
+    (`DAT_8c151dec`).
+  - Knopf 6 bricht ab, aber nur bei `abbruch`.
+  - Ende bei Zähler > Grenze.
+  - Text nur bei `DAT_8c14b49c`: `FUN_8c073bf6`.
+- **Text:** fünfmal `FUN_8c0e9168` (mittig, x = 320) in
+  `Font_EstileSmall` (0x8c138838).
+  - y 110: `*UNFINISHED CUTSCENE*`, 0xff3f8bc9;
+  - y 170: der Name;
+  - y 240, 260, 280: `PUSH CANCEL TO ABORT` / `OR` / `WAIT!!!`, weiß.
+- **Modus 18 = 0x0827:** Welt und Gegner laufen, der Held steht
+  (`game_mode_runs_hero`).
+
+**Korpus cd1:**
+- S48_HQ_1 ruft `(5, 100, 0, 0, "Fuse box")` aus Ereignis 0x13 Arg 23:
+  sichtbar, 101 Takte.
+- S48_HQ_2 ruft zweimal `(24, 60, 0, 1, …)`: still, 61 Takte.
+- Ereignis 0x14 behandeln 6 Skripte im Korpus.
+
+**Port:**
+- WIP `asb_api.c`: `asb_placeholder_start/tick/reset`; blockiert über das
+  Prädikat, Modusstapel.
+- `asb_placeholder_caption()` ist in `asb_level.h` deklariert;
+  `interaction_ui.c` zeichnet damit die fünf Zeilen.
+- WIP `game_main.c`: `HH_FIRE_EVENT` versteht jetzt
+  `ereignis[:arg0[:arg1]]`.
+
+**Gemessen** (Index 26, `HH_FIRE_EVENT="0x13:23"`):
+- `5 -> 18` (Bild 30), `API[429] 'Fuse box': 101 Takte`.
+- `18 -> 5` (Bild 230), danach die Meldungsbox des Skripts (`5 -> 10`).
+- Bild 100: die fünf Zeilen stehen mittig, die erste blau.
+- Regression 11 12 27 47 32 15 unauffällig.
+
+**Offen:**
+- Die Sternchen fehlen im Bild; prüfen, ob die Schrift ein Zeichen `*`
+  hat.
+- `acm_play` feuert Ereignis 0x14 in echten Cutscenes noch nicht. Die
+  ROM-Erzeuger dafür sind 0x8c04b950/0x8c04b964.

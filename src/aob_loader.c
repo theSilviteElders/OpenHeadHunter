@@ -596,6 +596,7 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             { int si = model->surface_count - 1;
               if (si >= 0 && si < AOB_MAX_SURFACES)
                   model->surf_uv_start[si] = model->uv_count; }
+            model->last_uvve_start = model->uv_count;   /* (865) for UVAN */
             for (int i = 0; i < cnt && offset + 8 <= end; i++) {
                 float u, v;
                 memcpy(&u, data + offset, 4); offset += 4;
@@ -972,6 +973,114 @@ static int aob_skip_rle_channel(const uint8_t *data, int pos, int end)
 
 
 
+
+/* (865) Keep one UVAN block for aob_uvan_eval(). Layout from offset:
+ * u16 C, u16 frames, u16 idx[C], 2*C channels (corner k: 2k = u,
+ * 2k+1 = v). The values are ABSOLUTE UVs, not deltas: VM_TEMP_HAWKE's
+ * noise layer jumps freely, its background corners start at the quad's
+ * own UVs (1.0/0.0005, -0.998/0.0005, ...) and roll by 2.0 over 1500
+ * frames. The u16 after C is the loop length: 1501/1502/201/52 against
+ * key ranges ending at 1500/1501/200/51. */
+static void aob_uvan_keep(AOBModel *m, const uint8_t *data, int off, int next,
+                          int obj_node)
+{
+    if (m->uvan_count >= AOB_MAX_UVAN || next - off < 4) return;
+    int len = next - off;
+    if (m->uvan_blob_len + len > m->uvan_blob_cap) {
+        int cap = m->uvan_blob_cap ? m->uvan_blob_cap * 2 : 4096;
+        while (cap < m->uvan_blob_len + len) cap *= 2;
+        uint8_t *nb = (uint8_t *)realloc(m->uvan_blob, (size_t)cap);
+        if (!nb) return;
+        m->uvan_blob = nb; m->uvan_blob_cap = cap;
+    }
+    memcpy(m->uvan_blob + m->uvan_blob_len, data + off, (size_t)len);
+    AobUvAnim *a = &m->uvan[m->uvan_count++];
+    uint16_t c, fr;
+    memcpy(&c,  data + off,     2);
+    memcpy(&fr, data + off + 2, 2);
+    a->uv_start = m->last_uvve_start;
+    a->count    = c;
+    a->frames   = fr;
+    a->obj_node = obj_node;
+    a->blob_off = m->uvan_blob_len;
+    a->blob_len = len;
+    m->uvan_blob_len += len;
+}
+
+/* One RLE channel at `frame` -- the same reading as aoa_loader.c's
+ * parse_angl_channel(): bit 15 = cubic a0+a1*dt+a2*dt^2+a3*dt^3 with
+ * dt = frame - start, else one raw float per frame. Outside every key the
+ * last value holds. Returns the position after the channel. */
+static int uvan_channel(const uint8_t *b, int pos, int end, float frame, float *out)
+{
+    if (pos + 4 > end) return end;
+    uint32_t n; memcpy(&n, b + pos, 4); pos += 4;
+    float val = 0.0f; int have = 0;
+    for (uint32_t k = 0; k < n && pos + 4 <= end; k++) {
+        uint16_t h0, h1;
+        memcpy(&h0, b + pos, 2); memcpy(&h1, b + pos + 2, 2); pos += 4;
+        int start = h0 & 0x7fff;
+        if (h0 & 0x8000) {
+            float c[4]; if (pos + 16 > end) break;
+            memcpy(c, b + pos, 16); pos += 16;
+            if (!have || frame >= (float)start) {
+                float f = frame;
+                if (f > (float)h1) f = (float)h1;
+                float dt = f - (float)start; if (dt < 0.0f) dt = 0.0f;
+                val = c[0] + dt * (c[1] + dt * (c[2] + dt * c[3]));
+                have = 1;
+            }
+        } else {
+            int rng = (int)h1 - start + 1; if (rng < 0) rng = 0;
+            if (pos + rng * 4 > end) break;
+            if (rng > 0 && (!have || frame >= (float)start)) {
+                int i = (int)frame - start;
+                if (i < 0) i = 0;
+                if (i >= rng) i = rng - 1;
+                memcpy(&val, b + pos + i * 4, 4);
+                have = 1;
+            }
+            pos += rng * 4;
+        }
+    }
+    *out = val;
+    return pos;
+}
+
+int aob_uvan_eval(const AOBModel *m, int a, float frame, float *out,
+                  int *out_index, int cap)
+{
+    if (!m || a < 0 || a >= m->uvan_count || !m->uvan_blob) return 0;
+    return aob_uvan_eval_raw(&m->uvan[a], m->uvan_blob, frame, out, out_index, cap);
+}
+
+int aob_uvan_eval_raw(const AobUvAnim *u, const uint8_t *blob, float frame,
+                      float *out, int *out_index, int cap)
+{
+    if (!u || !blob) return 0;
+    const uint8_t *b = blob + u->blob_off;
+    int end = u->blob_len;
+    int c = u->count;
+    if (c > cap) c = cap;
+    if (u->frames > 0) {
+        frame = fmodf(frame, (float)u->frames);
+        if (frame < 0.0f) frame += (float)u->frames;
+    }
+    int pos = 4 + u->count * 2;
+    for (int k = 0; k < u->count; k++) {
+        float uu, vv;
+        pos = uvan_channel(b, pos, end, frame, &uu);
+        pos = uvan_channel(b, pos, end, frame, &vv);
+        if (k < c) {
+            out[2 * k] = uu; out[2 * k + 1] = vv;
+            if (out_index) {
+                uint16_t idx; memcpy(&idx, b + 4 + k * 2, 2);
+                out_index[k] = u->uv_start + idx;
+            }
+        }
+    }
+    return c;
+}
 
 int aob_skip_uvan(const uint8_t *data, int offset, int end)
 {
@@ -1573,6 +1682,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
             { int si = model->surface_count - 1;
               if (si >= 0 && si < AOB_MAX_SURFACES)
                   model->surf_uv_start[si] = model->uv_count; }
+            model->last_uvve_start = model->uv_count;   /* (865) for UVAN */
             for (int i = 0; i < cnt && offset + 8 <= file_size; i++) {
                 float u, v;
                 memcpy(&u, data + offset, 4); offset += 4;
@@ -1664,6 +1774,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
         case TAG('U','V','A','N'): {
             int next = aob_skip_uvan(data, offset, file_size);
             if (next < 0) goto done;
+            aob_uvan_keep(model, data, offset, next, cur_obj_node);   /* (865) */
             offset = next;
             break;
         }
@@ -3367,6 +3478,9 @@ void aob_morph_free(AOBModel *model)
     model->morph_delta_count = model->morph_delta_cap = 0;
     model->morph_target_count = 0;
     model->morph_rest_mismatch = 0;
+    free(model->uvan_blob);         model->uvan_blob = NULL;   /* (865) */
+    model->uvan_blob_len = model->uvan_blob_cap = 0;
+    model->uvan_count = 0;
 }
 
 int aob_morph_apply(AOBModel *model, const float *weights, int count)

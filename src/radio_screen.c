@@ -6,6 +6,7 @@
 #include "kamui2.h"
 #include <GL/gl.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define RS_W 640.0f
 #define RS_H 480.0f
@@ -13,6 +14,31 @@
 static HudSpriteGroups g_face[2];     /* VM_TEMP_ANGELA, VM_TEMP_HAWKE */
 static int g_tried[2];
 static int g_speaker = -1;
+static float g_frame;                 /* (865) UVAN clock, frames at 30/s */
+
+/* (865) this frame's animated UVs, keyed by global UV index */
+#define RS_MAX_ANIM 128
+static int   g_anim_n;
+static int   g_anim_idx[RS_MAX_ANIM];
+static float g_anim_uv[RS_MAX_ANIM][2];
+
+static void eval_uvan(const HudSpriteGroups *f)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_RADIO_UVAN_OFF"); off = (e && e[0] == '1'); }
+    g_anim_n = 0;
+    if (off) return;
+    for (int a = 0; a < f->uvan_count; a++) {
+        float uv[2 * 64]; int idx[64];
+        int n = aob_uvan_eval_raw(&f->uvan[a], f->uvan_blob, g_frame, uv, idx, 64);
+        for (int k = 0; k < n && g_anim_n < RS_MAX_ANIM; k++) {
+            g_anim_idx[g_anim_n] = idx[k];
+            g_anim_uv[g_anim_n][0] = uv[2 * k];
+            g_anim_uv[g_anim_n][1] = uv[2 * k + 1];
+            g_anim_n++;
+        }
+    }
+}
 
 static void draw_group(const HudSpriteGroup *g, float sx, float sy)
 {
@@ -29,7 +55,11 @@ static void draw_group(const HudSpriteGroup *g, float sx, float sy)
     for (int i = 0; i < g->count; i++) {
         const HudSpriteGVert *v = &g->verts[i];
         glColor4f(v->r / 255.0f, v->g / 255.0f, v->b / 255.0f, v->a / 255.0f);
-        glTexCoord2f(v->u, v->v);
+        float tu = v->u, tv = v->v;
+        int gi = g->uv_base + v->uvslot;
+        for (int a = 0; a < g_anim_n; a++)
+            if (g_anim_idx[a] == gi) { tu = g_anim_uv[a][0]; tv = g_anim_uv[a][1]; break; }
+        glTexCoord2f(tu, tv);
         /* Das Modell liegt in der XZ-Ebene (y = Ebenentiefe 0..2,5; der
          * Lader dreht die Knoten nicht ein): z waechst nach oben,
          * Bildschirm-y nach unten. */
@@ -50,6 +80,8 @@ static void radio_screen_underlay(void)
     if (g_speaker < 0) return;
     HudSpriteGroups *f = &g_face[g_speaker];
     if (!f->ok) return;
+    g_frame += kmyGetDeltaTime() * 30.0f;
+    eval_uvan(f);
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
@@ -86,8 +118,8 @@ void radio_screen_show(int speaker)
         g_tried[speaker] = 1;
         const char *name = speaker ? "VM_TEMP_HAWKE" : "VM_TEMP_ANGELA";
         int ok = hud_sprite_load_groups(&g_face[speaker], name);
-        fprintf(stderr, "[radio] %s: %s, %d Flaechen\n", name, ok ? "geladen" : "FEHLT",
-                g_face[speaker].ngroups);
+        fprintf(stderr, "[radio] %s: %s, %d Flaechen, %d UVAN\n", name, ok ? "geladen" : "FEHLT",
+                g_face[speaker].ngroups, g_face[speaker].uvan_count);
         for (int i = 0; ok && i < g_face[speaker].ngroups; i++) {
             const HudSpriteGroup *g = &g_face[speaker].group[i];
             float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
@@ -102,6 +134,7 @@ void radio_screen_show(int speaker)
         }
     }
     g_speaker = speaker;
+    g_frame = 0.0f;
     ui_text_set_underlay(radio_screen_underlay);
 }
 

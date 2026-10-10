@@ -103,6 +103,8 @@ int  hud_sprite_draw_frame(HudSprite *sp, float cx, float cy, float scale,
 /* FUN_8c048fc8 uses when it rewrites `subobj[slot].uv[i] = base[i] +   */
 /* delta`. */
 
+#include "aob_loader.h"   /* (865) AobUvAnim */
+
 #define HUD_SPRITE_MAX_GROUPS 24
 
 typedef struct {
@@ -132,6 +134,11 @@ typedef struct {
     float         *uv;           /* uv[2*i], uv[2*i+1] */
     int            uv_count;
     char           name[64];
+    /* (865) the model's UVAN blocks, blob moved out of the AOBModel before
+     * it is freed. A corner's global UV index is uv_base + uvslot. */
+    int            uvan_count;
+    AobUvAnim      uvan[AOB_MAX_UVAN];
+    uint8_t       *uvan_blob;
 } HudSpriteGroups;
 
 int  hud_sprite_load_groups(HudSpriteGroups *g, const char *basename);

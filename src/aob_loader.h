@@ -251,6 +251,17 @@ typedef struct {
     uint8_t count;
 } AOBVertexBone;
 
+/* (865) one UVAN block, see AOBModel.uvan */
+#define AOB_MAX_UVAN 32
+typedef struct {
+    int uv_start;     /* global UV index of the owning UVVE's first entry */
+    int count;        /* animated corners C */
+    int frames;       /* loop length, the u16 after C */
+    int obj_node;     /* OBJS node active when parsed, -1 if none */
+    int blob_off;     /* u16 idx[C], then 2*C RLE channels (u, v per corner) */
+    int blob_len;
+} AobUvAnim;
+
 typedef struct AOBNode {
     char name[64];
     float local_matrix[12];
@@ -733,7 +744,28 @@ typedef struct {
      * the corpus passes to those two APIs are emitters of this kind. */
     int        emitter_count;
     AobEmitter emitters[AOB_MAX_EMITTERS];
+
+    /* (865) UVAN -- UV animation of one object's UVVE block. The raw
+     * streams are kept in `uvan_blob` (malloc'd, released by
+     * aob_morph_free() together with the MIXS buffers); aob_uvan_eval()
+     * evaluates them. Corpus: 354 blocks in 87 distinct files, at most 30
+     * per file and 60 corners per block. */
+    int        last_uvve_start;          /* uv_count before the latest UVVE */
+    int        uvan_count;
+    AobUvAnim  uvan[AOB_MAX_UVAN];
+    uint8_t   *uvan_blob;
+    int        uvan_blob_len, uvan_blob_cap;
 } AOBModel;
+
+/* (865) Writes the animated UVs of block `a` at `frame` (wrapped into the
+ * block's own loop length): out[2k], out[2k+1] = (u, v) of global UV index
+ * uvan[a].uv_start + idx[k], for k < uvan[a].count, and the global index
+ * into out_index[k] if given. Returns the count, 0 if nothing. */
+int  aob_uvan_eval(const AOBModel *m, int a, float frame, float *out,
+                   int *out_index, int cap);
+/* Same, for a block whose blob has been moved out of the model. */
+int  aob_uvan_eval_raw(const AobUvAnim *u, const uint8_t *blob, float frame,
+                       float *out, int *out_index, int cap);
 
 void aob_bone_table_sync(const AOBModel *model);
 /* Laengenrechnung fuer `COLA` und `UVAN`, gemeinsam von `.ASW` und `.AOB`

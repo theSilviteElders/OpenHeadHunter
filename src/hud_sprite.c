@@ -295,6 +295,7 @@ void hud_sprite_free_groups(HudSpriteGroups *g)
     if (!g) return;
     for (int i = 0; i < g->ngroups; i++) free(g->group[i].verts);
     free(g->uv);
+    free(g->uvan_blob);   /* (865) */
     memset(g, 0, sizeof(*g));
 }
 
@@ -409,6 +410,10 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
         if (grp->count < 3) { free(grp->verts); memset(grp, 0, sizeof(*grp)); continue; }
         g->ngroups++;
     }
+    /* (865) take the UVAN blocks along before the model goes */
+    g->uvan_count = m->uvan_count;
+    memcpy(g->uvan, m->uvan, sizeof(g->uvan));
+    g->uvan_blob = m->uvan_blob; m->uvan_blob = NULL;
     aob_morph_free(m); free(m);
 
     if (g->ngroups == 0) { hud_sprite_free_groups(g); return 0; }

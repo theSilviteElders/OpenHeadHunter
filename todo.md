@@ -60677,3 +60677,57 @@ Ziffer im Namen ist die Ebene (`1_bg_black`, `1_bg_panlayer1/2`,
 - Die UV-Animationen (UVAN) der Hintergrundlagen und des Rauschens; der
   Kandidat ist `FUN_8c0f1d84`, nicht gelesen. Das Bild steht still.
 - Das Videofon innerhalb von Cutscenes (`*0x8c20cccc`).
+
+## (865) UVAN wird gelesen und ausgewertet; das Videofon rollt und rauscht
+
+Offen aus (864): Das Videofon stand still. Bisher hat `aob_loader.c` UVAN
+nur übersprungen; die Länge war seit (404) belegt, die Werte nicht.
+
+**Inhalt** (an VM_TEMP_HAWKE.AOB dekodiert, vier Blöcke in panlayer1/2,
+scanline und noise):
+- Aufbau: `u16 C`, `u16 Schleifenlänge`, `u16 idx[C]`, dann je Ecke k zwei
+  RLE-Kanäle (2k = u, 2k+1 = v).
+- C = 4: die 4 UV-Ecken des Vierecks, `idx` = 0..3 im eigenen UVVE.
+- Die Schleifenlängen 1501/1502/201/52 passen zu Schlüsselbereichen, die
+  bei 1500/1501/200/51 enden.
+- Die Kanäle sind **absolute** UVs, keine Deltas:
+  - Hintergrund-Ecken beginnen bei den Viereck-UVs (1,0/0,0005,
+    −0,998/0,0005, …) und rollen als Polynom um 0,0013 je Bild (2,0 auf
+    1500 Bilder);
+  - die Bildzeilen laufen in v um −0,003 je Bild;
+  - das Rauschen springt mit 52 Rohwerten je Kanal frei über die Textur.
+- Die Auswertung entspricht `parse_angl_channel` (`aoa_loader.c`): Bit 15
+  bedeutet ein kubisches Polynom in dt = Bild − Start, sonst ein Rohwert
+  je Bild.
+- Korpus: 354 Blöcke in 87 eindeutigen `.AOB`, höchstens 30 je Datei und
+  60 Ecken je Block. 4 Blöcke ließen sich mit dieser Rechnung nicht bis zur
+  nächsten Marke lesen; untersucht ist das nicht.
+
+**Port:**
+- `aob_loader.c/.h`: `AobUvAnim uvan[32]` und `uvan_blob` (mit
+  `realloc` angelegt, freigegeben in `aob_morph_free` wie die
+  MIXS-Puffer). UVVE merkt sich `last_uvve_start` und damit den globalen
+  UV-Start des Blocks. Auswertung über
+  `aob_uvan_eval()`/`aob_uvan_eval_raw()`.
+- `hud_sprite`: `HudSpriteGroups` übernimmt die Blöcke vor der
+  Freigabe des Modells.
+- `radio_screen.c`: ersetzt je Bild die UVs der Ecken
+  (`uv_base + uvslot`). Kontrollarm: `HH_RADIO_UVAN_OFF=1`.
+- **Annahme:** Das Tempo ist 30 Bilder je Sekunde, wie bei den übrigen
+  Objektanimationen. Für UVAN ist das nicht belegt; der ROM-Leser der
+  Kanäle ist nicht gelesen.
+
+**Gemessen** (Index 10, `HH_RADIO_TEST=1`, Bilder 600 und 630,
+`magick compare -metric AE`):
+
+| Arm | geänderte Pixel |
+|---|---|
+| an | 9532 |
+| `HH_RADIO_UVAN_OFF=1` | 4699 (Untertitel) |
+
+Das Differenzbild beider Arme bei Bild 630 liegt genau auf den
+Hintergrundlagen und dem Uhrenbildschirm. Das Bild ist heil. Nur die
+Videofon-Modelle werten UVAN aus; Weltobjekte mit UVAN, also die übrigen
+86 Dateien, laden die Blöcke, zeichnen sie aber nicht animiert.
+
+Regression 11 12 27 47 32 15 unauffällig.

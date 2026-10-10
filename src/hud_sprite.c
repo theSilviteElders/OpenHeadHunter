@@ -351,6 +351,11 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
         grp->uv_base = (uvmin < 0) ? 0 : uvmin;
         grp->uv_span = (uvmax < 0) ? 0 : (uvmax - uvmin + 1);
         snprintf(grp->texname, sizeof(grp->texname), "%s", m->surf_texture[si]);
+        {   /* (864) the sub-object that owns the surface */
+            int on = m->surf_obj_node[si];
+            snprintf(grp->objname, sizeof(grp->objname), "%s",
+                     (on >= 0 && on < m->node_count) ? m->nodes[on].name : "");
+        }
         grp->tex = upload_named_texture(m->surf_texture[si], &grp->additive);
         grp->additive = m->surf_additive[si] ? 1 : 0;   /* (735) ADDI entscheidet */
 
@@ -375,6 +380,7 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
                     if (vi < 0 || vi >= m->vertex_count) { bad = 1; break; }
                     tri[c].x = m->vertices[vi].x;
                     tri[c].y = m->vertices[vi].y;
+                    tri[c].z = m->vertices[vi].z;
                     tri[c].u = tri[c].v = 0.0f;
                     tri[c].uvslot = -1;
                     int ui = m->uv_indices[idx];

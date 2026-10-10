@@ -441,9 +441,13 @@ static void ui_text_selftest_stage(void)
     snprintf(g_subtitle, sizeof(g_subtitle), "%s", "HEADHUNTER TEXT LAYER TEST 0123");
 }
 
+static void (*g_underlay)(void);
+void ui_text_set_underlay(void (*fn)(void)) { g_underlay = fn; }
+
 static void ui_text_overlay(void)
 {
     ui_text_selftest_stage();
+    if (g_underlay) g_underlay();   /* (864) */
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);

@@ -60490,3 +60490,41 @@ gemessen ist. Regression 11 12 27 47 32 15 unauffällig.
   hat.
 - `acm_play` feuert Ereignis 0x14 in echten Cutscenes noch nicht. Die
   ROM-Erzeuger dafür sind 0x8c04b950/0x8c04b964.
+
+## (860) Cutscene-Takt Ereignis 0x14 in echten Szenen; Argumentreihenfolge aus (859) berichtigt
+
+**ROM** (Schleife von `FUN_8c04b1bc`, 0x8c04b940..0x8c04b964):
+- Je Bild `FUN_8c0dc278(slot, 0x14, P, *P)` an −2 (`DAT_8c151de8`) und −1
+  (`DAT_8c151dec`).
+- P = `*0x8c20cc60` ist der Szenensatz, den `FUN_8c04b1bc` dort einträgt.
+  `*P` ist sein Bildzähler, beim Start `*param_1 = 0`.
+- Die Szene läuft in Modus 0x17 (`FUN_8c073870(0x17)`; danach wird der
+  alte Modus zurückgesetzt).
+
+**Berichtigung (859):** Im Platzhalter-Taktstück steht r6 =
+`*0x8c238868` (arg) und r7 = Zähler−1. Ereignis 0x14 trägt also **(arg,
+Bild)**, wie hier (Griff, Bild). Der Port feuerte in (859) (Bild, arg).
+
+**Nachfrage:** 6 Skripte behandeln 0x14: ANGELA_F1_AS, LEILA_OFFICE,
+SXX_LAB_CORRIDOR, SXX_LAB_UGROUND, SXX_LAB_ZWEIBERGS und
+SXX_SHIP_MAIN_F4. LEILA_OFFICE prüft
+`arg0 == a[8]` (den Griff aus API[430]) `&& arg1 == 0` und blendet dann
+DYNO 8 und 7 aus. Im Port kam das Ereignis nie an; beide blieben in der
+Szene sichtbar.
+
+**Port (`acm_play.c`):**
+- Vor jedem `g_frame++` wird `(g_handle, g_frame)` an das Levelskript und
+  an `asb_cue_target_script()` gefeuert. Das erste Ereignis trägt also
+  Bild 0. Beendet ein Handler die Szene, kehrt der Takt sofort zurück.
+- Der Griff ist der Registerindex, den API[430] im Port zurückgibt. Das
+  Skript hat genau diesen Wert in `a[8]`.
+- Kontrollarm: `HH_CUTSCENE_BEAT_OFF=1`.
+- Modus 0x17 läuft jetzt über den Modusstapel.
+
+**Gemessen** (Index 32, `HH_FIRE_EVENT=0x13` startet die Szene,
+vorübergehende Spurzeile in API[21]):
+- Takt an: `[acm] Start 'leila\leila_off'` (300 Bilder), dann in **Bild
+  31** `API[21]` für `LEILA\VR_screen` und `LEILA\VR_handle`.
+- `HH_CUTSCENE_BEAT_OFF=1`: 0 Ausblendungen.
+- Modusspur: `5 -> 23` (Bild 30), `23 -> 5` (Bild 629).
+- Regression 11 12 27 47 32 15 unauffällig.

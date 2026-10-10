@@ -9,6 +9,8 @@
 #include "positional_audio.h"
 #include "paths.h"
 #include "kamui2.h"
+#include "asb_level.h"
+#include "asb_fire.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +52,7 @@ static const CaniPath *g_cam_path;
 static int   g_cam_block, g_cam_start_frame, g_cam_len_frames;
 
 static int g_mode_before;    /* (808) the mode FUN_8c04b1bc restores */
+static int g_mode_handle;    /* (860) on the mode stack (game_mode.h) */
 int acm_play_active(void) { return g_scene != NULL; }
 int acm_play_frame(void)  { return g_frame; }
 
@@ -129,7 +132,7 @@ int acm_play_start(int handle)
      * alte Modus zurueck. Im Modus 0x17 ueberspringt der Objekttakt den
      * HELDENtick FUN_8c103168 (0x8c0f1e16, ebenso 0/18/29). */
     g_mode_before = game_mode_get();
-    game_mode_set(0x17);
+    g_mode_handle = game_mode_push(0x17);   /* (860) */
     /* (810) FUN_8c04ad62(szene, 1): jeder Gegner-Akteur ruht (Satzwort +0
      * = 0), bis die Szene endet -- enemy_freeze.h. */
     acm_hold_enemies(sc, 1);
@@ -161,7 +164,7 @@ void acm_play_stop(void)
 {
     if (!g_scene) return;
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
-    if (game_mode_get() == 0x17) game_mode_set(g_mode_before);   /* (808) */
+    if (g_mode_handle) { game_mode_pop(g_mode_handle); g_mode_handle = 0; }   /* (808)/(860) */
     acm_hold_enemies(g_scene, 0);                                 /* (810) */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
                     "%d Posen gestartet, %d Kamerapfade, Tonruf %s, %d Effektschaltungen "
@@ -360,6 +363,21 @@ void acm_play_tick(float dt)
     int guard = 0;
     while (g_acc >= step && guard++ < 64) {
         g_acc -= step;
+        /* (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild
+         * FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1
+         * (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den
+         * FUN_8c04b1bc auf 0 setzt. Die Skripte vergleichen arg0 mit dem
+         * Griff aus API[430] und arg1 mit einer Bildnummer -- LEILA_OFFICE
+         * blendet bei Bild 0 die Objekte 8 und 7 aus. Darum vor dem
+         * Hochzaehlen: das erste Ereignis traegt Bild 0. */
+        static int beat_off = -1;   /* HH_CUTSCENE_BEAT_OFF=1: der Kontrollarm */
+        if (beat_off < 0) beat_off = getenv("HH_CUTSCENE_BEAT_OFF") ? 1 : 0;
+        if (!beat_off) {
+            asb_event_to_level_script(0x14, (uint32_t)g_handle, (uint32_t)g_frame);
+            asb_script_t *lg = asb_cue_target_script();
+            if (lg) asb_script_fire(lg, 0x14, (uint32_t)g_handle, (uint32_t)g_frame);
+            if (!g_scene) return;   /* ein Handler kann die Szene beenden */
+        }
         g_frame++;
         acm_play_step();
         /* Die Kamera NACH dem Spurschritt stellen -- und damit auch nach

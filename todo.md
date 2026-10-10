@@ -60336,3 +60336,25 @@ Gemessen (40 s je Level, `max_fps=0`):
 Ohne Ereignis wartet niemand. Das deckt sich mit (853), wonach 390 von 400
 Wartezeiten in Handlern stehen. Gemessen mit Wartezeit ist bisher nur
 S27_HQ_3: 0x11 → 10 → 5.
+
+## (856) Messung: Münzpressen-Sequenz in S27_HQ_2 = 165 Takte in Modus 0x11
+
+Der Medaillon-Handler von `S27_HQ_2_AS` (Ereignis 17) wartet nach dem Rätsel
+80 + 60 + 20 + 5 = 165 Takte.
+
+Gemessen mit `HH_MODE_TRACE=1` (Index 14; Gitter 0x96f9 per Testzeile; das
+Rätsel löst der Wachhund `HH_IMODE_AUTO=10`):
+- `9 -> 5` (Bild 340);
+- Letterbox an, `5 -> 17` (Bild 341);
+- `Coinpress_FX01`, Letterbox aus;
+- `17 -> 5` (Bild 671). Das sind 330 Bilder = 165 Takte bei 60 Hz, exakt.
+  Modus 0x11 liegt über alle vier Wartezeiten durchgehend, weil
+  `asb_sleep_mode_tick` erst zurücknimmt, wenn nicht gleich wieder
+  gewartet wird.
+
+**Der Kontrollarm `HH_SLEEP_RUN_ON=1` liefert hier dasselbe.** Das ist
+richtig so: Der Handler blockiert vorher an API[477] und läuft danach in
+gewöhnlichen Skriptscheiben weiter, nicht mehr inline. Die Wartezeiten
+galten dort also schon vor (853). Der Fall, in dem der Arm unterscheidet,
+ist ein Handler ohne vorherigen Blocker: S27_HQ_3, Box in Bild 330 (852)
+gegen 649 (853).

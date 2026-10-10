@@ -11,6 +11,7 @@
 #include "config.h"
 #include "kamui2.h"
 #include "punch_grid.h"
+#include "asb_level.h"
 #include "locale.h"
 #include "pause_menu.h"
 #include <ctype.h>
@@ -262,6 +263,18 @@ static void interaction_overlay(void)
 {
     g_drawn = 0;
 
+    /* (859) API[429]: FUN_8c073bf6s fuenf Zeilen, mittig bei x = 320 in
+     * Font_EstileSmall (Literal 0x8c138838), die erste blau. */
+    {
+        const char *cap = asb_placeholder_caption();
+        if (cap) {
+            iui_text("Font_EstileSmall", 320, 110, PM_ALIGN_C, 0xff3f8bc9u, "*UNFINISHED CUTSCENE*");
+            iui_text("Font_EstileSmall", 320, 170, PM_ALIGN_C, 0xffffffffu, cap);
+            iui_text("Font_EstileSmall", 320, 240, PM_ALIGN_C, 0xffffffffu, "PUSH CANCEL TO ABORT");
+            iui_text("Font_EstileSmall", 320, 260, PM_ALIGN_C, 0xffffffffu, "OR");
+            iui_text("Font_EstileSmall", 320, 280, PM_ALIGN_C, 0xffffffffu, "WAIT!!!");
+        }
+    }
     int kind = interaction_mode_active();
     if (!kind) { interaction_selftest(); return; }
     set_load(kind);

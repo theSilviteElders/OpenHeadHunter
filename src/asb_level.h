@@ -165,6 +165,10 @@ void asb_sleep_mode_enter(struct asb_script *s);
 void asb_sleep_mode_tick(void);
 void asb_sleep_mode_reset(void);
 
+/* (859) API[429]: der Platzhaltertext -- der Name, wenn die Wartezeit laeuft
+ * UND ihr viertes Argument 0 war (FUN_8c073bf6 zeichnet), sonst NULL. */
+const char *asb_placeholder_caption(void);
+
 /* (670) FUN_8c0dc7e4(-2, ...): the event goes to the level's own script
  * (DAT_8c151de8) alone -- the title screen's event 8 to MAINMENU.ASB. */
 void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);

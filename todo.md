@@ -61205,3 +61205,20 @@ sperrt eine Sonderfarbe.
 Die Szene steht von Anfang an auf DANGER (Radar rot), passend zu Zustand 3. Die Gegner
 waren im Bild 900 nicht zu sehen; die Farbe selbst ist im Bild nicht gemessen.
 Regression 11 12 15 35: err=0.
+
+## (876) Offen: VR-Gegnerlicht – die Lichttabelle wird auch beim Objektanlegen gefüllt
+
+Zu (875), `FUN_8c055a68` (Zustandsfarbe → Farbe A, `+0x20`, des Lichts, das dem Gegner
+gehört; Tabelle `0x8c233eb8`/`0x8c233ff8`, Anzahl `DAT_8c14b0a8`).
+- Kein LICENCE-Skript registriert `VRENEMY_BIKER`s Licht per `API[504]`. Nur
+  `LICENCE_B04/DSO_BARREL` ruft 504.
+- Literalsuche nach den Schreibern der Tabelle: `FUN_8c0559ae`, `FUN_8c055b78`,
+  `FUN_8c055ad0`, `FUN_8c055e24`, `FUN_8c055c38`, `FUN_8c0c7216`.
+- `FUN_8c0559ae(obj, typ)` ruft der Erbauer `FUN_8c09934a` für jedes Objekt (gesehen
+  bei (869)). Vermutung, **nicht gelesen**: Objekte mit LGTS im Modell tragen ihre
+  Lichter dort selbst ein. Dann käme das VR-Gegnerlicht ohne Skript in die Tabelle.
+- Der Port trägt Lichter nur über `API[504]` ein.
+
+Nächster Schritt: `FUN_8c0559ae` roh lesen. Bestätigt es sich, Lichter beim Anlegen
+in `g_static_lights` eintragen und in `asb_enemy_texa_tick` die Farbe setzen
+(0 grün, 1/2 gelb, 3 rot).

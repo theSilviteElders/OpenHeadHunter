@@ -251,6 +251,73 @@ int shadow_volume_receives(const GameObject *obj)
     return !(t && t->no_modvol);
 }
 
+/* Ein Modellpunkt unter Matrix 0 des Objekts -- dem Lauf, den
+ * `FUN_8c03eefc` dem Quader gibt (Versatz 0 in `obj+0x180`). Mit Knoten:
+ * Knotenmatrix von Knochenslot 0 bzw. dem Wurzelknoten, im Format von
+ * aob_xform_point(); ohne Knoten: die Objektmatrix wie obj_render_inner(). */
+static void sv_obj_point(const GameObject *obj, const AOBModel *model,
+                         const float p[3], float out[3])
+{
+    if (model && model->node_count > 0) {
+        int ni = model->slot_to_node[0];
+        if (ni < 0 || ni >= model->node_count) ni = 0;
+        aob_xform_point(model->nodes[ni].world_matrix, p[0], p[1], p[2],
+                        &out[0], &out[1], &out[2]);
+        return;
+    }
+    if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+        const float *r = obj->world_matrix;
+        out[0] = r[0] * p[0] + r[1] * p[1] + r[2]  * p[2] + r[3];
+        out[1] = r[4] * p[0] + r[5] * p[1] + r[6]  * p[2] + r[7];
+        out[2] = r[8] * p[0] + r[9] * p[1] + r[10] * p[2] + r[11];
+        return;
+    }
+    {
+        float sc = (obj->scale != 0.0f) ? obj->scale : 1.0f;
+        float sa = sinf(obj->rot[0]), ca = cosf(obj->rot[0]);
+        float sb = sinf(obj->rot[1]), cb = cosf(obj->rot[1]);
+        float ss = sinf(obj->rot[2]), cs = cosf(obj->rot[2]);
+        float m[9] = {
+            cb * cs,                cb * ss,                -sb,
+            sa * sb * cs - ca * ss, sa * sb * ss + ca * cs, sa * cb,
+            ca * sb * cs + sa * ss, ca * sb * ss - sa * cs, ca * cb,
+        };
+        out[0] = (m[0] * p[0] + m[1] * p[1] + m[2] * p[2]) * sc + obj->pos[0];
+        out[1] = (m[3] * p[0] + m[4] * p[1] + m[5] * p[2]) * sc + obj->pos[1];
+        out[2] = (m[6] * p[0] + m[7] * p[1] + m[8] * p[2]) * sc + obj->pos[2];
+    }
+}
+
+/* (871) Netztyp 1: der Quader aus `API[152]` (`FUN_8c03eefc`). Vier Ecken
+ * (x nach Bit 0, z nach Bit 1, y fest), ein Streifen, Matrix 0. Der
+ * Schritt ist die Satzrichtung ROH -- `FUN_8c0c4ce0` springt vor Tor,
+ * Nahgrenze und Drehung ab --, also (0, -L, 0) im KAMERAraum, in dem die
+ * Punkte liegen; L = Satz+0x1a. Eine Scheibe. */
+static int sv_emit_box(const GameObject *obj, const ObjTypeRecord *t, const float view[16])
+{
+    float pts[4][3], step[3], up[3], n, c[3];
+    int k;
+    for (k = 0; k < 4; k++) {
+        float lp[3];
+        lp[0] = (k & 1) ? t->shadow_max[0] : t->shadow_min[0];
+        lp[1] = t->shadow_y;
+        lp[2] = (k & 2) ? t->shadow_max[1] : t->shadow_min[1];
+        sv_obj_point(obj, obj->aob_model, lp, pts[k]);
+    }
+    /* Kamera-y in Weltkoordinaten: die zweite Zeile der Sichtmatrix. */
+    up[0] = view[1]; up[1] = view[5]; up[2] = view[9];
+    n = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (n == 0.0f || t->shadow_tint <= 0) return 0;
+    for (k = 0; k < 3; k++) step[k] = -up[k] / n * (float)t->shadow_tint;
+    for (k = 0; k < 4; k++) {          /* FUN_8c011b28: z < 1 -> nichts */
+        float fp[3] = { pts[k][0] + step[0], pts[k][1] + step[1], pts[k][2] + step[2] };
+        sv_to_cam(view, pts[k], 1, c); if (c[2] < 1.0f) return 0;
+        sv_to_cam(view, fp, 1, c);     if (c[2] < 1.0f) return 0;
+    }
+    sv_prism(pts, 4, step);
+    return 1;
+}
+
 int shadow_volume_emit(const GameObject *obj)
 {
     static int off = -1;
@@ -265,7 +332,48 @@ int shadow_volume_emit(const GameObject *obj)
     if (off < 0) { const char *e = getenv("HH_SHADOW_OFF"); off = (e && e[0] == '1'); }
     if (off || !obj) return 0;
     model = obj->aob_model;
-    if (!model || model->shadow_len <= 0 || model->node_count == 0) return 0;
+    if (!model) return 0;
+    {   /* HH_SV_BOX_PROBE=2: SONDE -- auch Objekte MIT SHAD-Netz (Jack, der
+         * immer im Bild ist) bekommen statt ihres Netzes den Quader. */
+        static int p2 = -1;
+        if (p2 < 0) { const char *e = getenv("HH_SV_BOX_PROBE"); p2 = (e && e[0] == '2'); }
+        if (p2 && model->shadow_len > 0) {
+            static ObjTypeRecord pt;
+            memset(&pt, 0, sizeof(pt));
+            pt.shadow = 1;
+            pt.shadow_min[0] = pt.shadow_min[1] = -60.0f;
+            pt.shadow_max[0] = pt.shadow_max[1] =  60.0f;
+            pt.shadow_y = -50.0f;
+            pt.shadow_tint = 100;
+            if (!camera_get_world_matrices(proj, view)) return 0;
+            return sv_emit_box(obj, &pt, view);
+        }
+    }
+    if (model->shadow_len <= 0) {
+        /* (871) kein SHAD-Netz: vielleicht ein Quader am Typ (API[152]). */
+        const ObjTypeRecord *t = obj->type_handle > 0
+            ? objtype_get(obj->type_handle, obj->type_space) : NULL;
+        /* HH_SV_BOX_PROBE=1: SONDE, nicht das Spiel -- jedes sichtbare
+         * typisierte Objekt ohne eigenes Netz bekommt einen 120x120-Quader
+         * auf Hoehe 0, Laenge 100, damit der Netztyp-1-Weg ohne Verkehr im
+         * Bild pruefbar ist. */
+        static int probe = -1;
+        static ObjTypeRecord pt;
+        if (probe < 0) { const char *e = getenv("HH_SV_BOX_PROBE"); probe = (e && e[0] == '1'); }
+        if (probe && obj->type_handle > 0 && (!t || !t->shadow)) {
+            memset(&pt, 0, sizeof(pt));
+            pt.shadow = 1;
+            pt.shadow_min[0] = pt.shadow_min[1] = -60.0f;
+            pt.shadow_max[0] = pt.shadow_max[1] =  60.0f;
+            pt.shadow_y = 0.0f;
+            pt.shadow_tint = 100;
+            t = &pt;
+        }
+        if (!t || !t->shadow) return 0;
+        if (!camera_get_world_matrices(proj, view)) return 0;
+        return sv_emit_box(obj, t, view);
+    }
+    if (model->node_count == 0) return 0;
     if (!camera_get_world_matrices(proj, view)) return 0;
 
     /* Der Satz bei `obj+0x1b8`: aus der Nebentabelle, wenn ein Skript ihn

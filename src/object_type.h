@@ -43,8 +43,9 @@
  * und ohne Drehung -- im Kameraraum, in dem die Punkte liegen. Das Viereck
  * ist also der Deckel eines Quaders, der um 100 (alle 150 Korpusstellen)
  * nach unten reicht, und abgedunkelt wird mit der globalen Cheap-Shadow-
- * Intensitaet. Der Port zeichnet weiter das flache Viereck mit Alpha =
- * +0x1a/255 (unten); der Umbau auf den Volumenpass ist offen.
+ * Intensitaet. (871) So zeichnet es jetzt auch der Port
+ * (`shadow_volume.c`, `sv_emit_box`); das flache Viereck unten bleibt nur
+ * fuer einen GL-Kontext ohne Stencilpuffer.
  *
  * NICHT hier: das Zeichnen. Der Port hat keinen Schattenrenderer (siehe
  * `API[153]`/`kmSetCheapShadowMode`). Was hier steht, ist die Geometrie --

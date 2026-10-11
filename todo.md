@@ -60988,3 +60988,43 @@ oben geworfen.
 | 32 | 28 | 142 | nach links unter Jack, 152×112 |
 
 Regression 11 12 27 47 32 15: err=0.
+
+## (871) Der Quader aus API[152] als Schattenvolumen (Netztyp 1)
+
+Offen aus (869): `API[152]` (150 Stellen, Verkehrstypen in allen 15 `_FA`-Skripten)
+legt am Typ einen 28-Byte-Satz mit `+0x18 = 1` an. Der Port zeichnete ihn als flaches,
+durchscheinendes Viereck mit Alpha = `+0x1a`/255.
+
+**ROM:**
+- `FUN_8c03eefc` hängt den Satz bei `typ+0x48` ein, also dort, wo bei Figuren das
+  SHAD-Netz liegt.
+- Er hat einen LINK-Lauf mit Matrixversatz 0 (`puVar1[1]`: u16 0, u16 4) und 4 Ecken:
+  x = min/max nach Bit 0, z = min/max nach Bit 1, y = fr6.
+- Die Punkte liegen also im Modellraum und drehen mit dem Objekt (Matrix 0).
+- `FUN_8c09934a` macht daraus `obj+0x1b8` mit Länge `+0x1a` (alle Stellen: 100).
+- `FUN_8c0c4ce0` nimmt bei Netztyp 1 die Richtung **roh** als Schritt: kein Tor, keine
+  Nahgrenze, keine Drehung. Das ergibt (0, −100, 0) im Kameraraum.
+- Plausibilität: Die Autos reichen bis y ≈ −40…−62 (Räder). Der Deckel liegt bei −20,
+  das Volumen reicht bis −120 und schließt die Straße ein.
+- Jedes Skript nimmt den Typ zwei Befehle später mit `API[51]` aus. Sonst läge das
+  Auto in seinem eigenen Quader.
+
+**Port:**
+- `sv_emit_box()` in `shadow_volume.c`: Die Ecken laufen über Matrix 0 (Knotenmatrix
+  von Slot 0 bzw. Wurzel; ohne Knoten die Objektmatrix wie `obj_render_inner`).
+- Schritt = −L · (Kamera-y in Weltkoordinaten, zweite Zeile der Sichtmatrix).
+- `ground_shadow_draw()` (`object_type.c`) zeichnet das Viereck nur noch ohne
+  Stencilpuffer (`kmyShadowVolumesAvailable()`).
+- Sonden: `HH_SV_BOX_PROBE=1` gibt jedem typisierten Objekt ohne Netz einen
+  120×120-Quader, `=2` ersetzt auch Jacks SHAD-Netz durch einen. Beides ist als Sonde
+  beschriftet, nicht als Spielverhalten.
+
+**Gemessen:**
+- Verkehr gibt es in keiner Startszene: `HH_TRAFFIC_TEST=600` in Index 32/34/47 meldet
+  0 Fahrzeuge. Die echten Quader sind also im Bild nicht gemessen.
+- Sonde 1: Index 12 hat 64 statt 39 Volumen und 840 statt 540 Dreiecke, also
+  25 Quader × 12 Dreiecke. In Index 15 sind es 20 Quader.
+- Sonde 2, Index 11, Bild 400 (`HH_SV_SHOW=1`/`4`): Der Deckel liegt mit Jacks Drehung
+  auf Hüfthöhe −50. Abgedunkelt wird ein Rechteck auf Boden und Gitter; der Held selbst
+  bleibt hell.
+Regression 11 12 27 47 32 15: err=0.

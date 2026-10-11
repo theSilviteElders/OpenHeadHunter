@@ -299,6 +299,10 @@ int ground_shadow_drawn(void) { return g_drawn; }
 static void ground_shadow_draw(void)
 {
     g_drawn = 0;
+    /* (871) Der Quader wird seit (871) als Schattenvolumen geworfen
+     * (`shadow_volume_emit`, Netztyp 1). Das flache Viereck hier bleibt nur
+     * fuer einen GL-Kontext ohne Stencilpuffer. */
+    if (kmyShadowVolumesAvailable()) return;
 
     float proj[16], view[16];
     if (!camera_get_world_matrices(proj, view)) return;

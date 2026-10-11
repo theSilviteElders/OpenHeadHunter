@@ -1199,6 +1199,7 @@ void kmyShadowVolumeEnd(void)
 }
 
 int kmyShadowVolumesDrawn(void) { return g_sv_drawn; }
+int kmyShadowVolumesAvailable(void) { return g_have_stencil; }
 
 static void sv_fullscreen_quad(void)
 {
@@ -1276,7 +1277,7 @@ static void shadow_volume_pass(void)
 
     /* HH_SV_SHOW=1: die Volumen rot; =2: Empfaenger (0x80) gruen;
      * =3: im Schatten (0x02) gruen; =4: beides (das, was abgedunkelt wird). */
-    if (getenv("HH_SV_SHOW")) {
+    if (getenv("HH_SV_SHOW") && atoi(getenv("HH_SV_SHOW")) > 0) {
         int mode = atoi(getenv("HH_SV_SHOW"));
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glStencilMask(0x00);

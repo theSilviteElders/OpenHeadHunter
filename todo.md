@@ -60946,3 +60946,45 @@ Hälfte fehlte.
   (`object_type.h` berichtigt). Der Port zeichnet weiter das flache Viereck.
 - Motorrad (BIKEJACK, 200) im Bild nicht gemessen.
 - Durchscheinende Flächen empfangen nicht, wie auf der DC (nur opake Volumen).
+
+## (870) Held und Motorrad werfen den Schatten entlang ihres Lichts
+
+Offen aus (869): Woher kommt `obj+0xfc`, das `FUN_8c03f60c` je Bild in Modus 5 (Held,
+`_DAT_8c2e1a38`) und Modus 6 (Motorrad, `_DAT_8c2e1570`) als Wurfrichtung nach
+`obj+0x1b8` kopiert?
+
+Die Antwort stand seit (75) in dieser Datei. `obj+0xf8` ist ein eingebetteter
+124-Byte-Lichtsatz, +4 ist die Richtung. `FUN_8c0c7054` blendet sie per Slerp aus dem
+gebundenen Licht `obj+0x1b0`. Der Schatten fällt also **entlang des Lichts, an das der
+Held gebunden ist**. Gebunden wird über `API[24]` (308 Stellen, alle SUN-Lichter).
+
+**Port:**
+- `hh_light_bound_dir()` (`lighting.c`) liefert die `dir` des gemerkten Satzes
+  (`hh_light_note_sun_light`, (780)).
+- `bike_vehicle_handle()` (`bike.c`).
+- `shadow_volume_emit()` übernimmt die Richtung für den Spielerslot in Modus 5 und das
+  Fahrzeug in Modus 6. Ohne Bindung bleibt es senkrecht.
+- Abweichung: Die DC blendet die Richtung über 10 Takte; der Port springt.
+- `DAT_8c148cb0` = 2 (`API[156]`, nur SXX_SHIP_DECK_BOSS) kennt der Port nicht.
+
+**Gemessen** (Log, je Level einmal):
+
+| Index | Richtung |
+|---|---|
+| 11 | (0,362, −0,859, −0,362) |
+| 12 | (−0,415, −0,838, 0,355) |
+| 32 | (−0,512, −0,859, 0,000) |
+| 15 | (−0,559, −0,730, −0,393) |
+
+Alle zeigen nach unten (y −0,73 bis −0,86). Das bestätigt die Lesart von
+`AswLight.dir` als Ausbreitungsrichtung: Mit der Gegenrichtung würde der Schatten nach
+oben geworfen.
+
+**Bild** (Bild 400):
+
+| Index | A/A | A/B (`HH_SHADOW_OFF=1`) | Lage |
+|---|---|---|---|
+| 11 | 52 (FPS-Anzeige) | 197 | Fleck seitlich hinter dem linken Fuß, 163×102 |
+| 32 | 28 | 142 | nach links unter Jack, 152×112 |
+
+Regression 11 12 27 47 32 15: err=0.

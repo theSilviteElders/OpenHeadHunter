@@ -142,6 +142,8 @@ void bike_hud_show(int on)
     if (on && !g.hooked) { g.hooked = 1; kmyAddOverlayHook(hud_overlay); }
 }
 
+int bike_vehicle_handle(void) { return g.vehicle; }
+
 int bike_active(void)
 {
     return game_mode_get() == 6 && g.vehicle >= 0 && bike_obj(g.vehicle) != NULL;

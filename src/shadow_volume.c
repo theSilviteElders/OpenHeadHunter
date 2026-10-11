@@ -5,6 +5,10 @@
 #include "aob_loader.h"
 #include "camera.h"
 #include "object_type.h"
+#include "lighting.h"
+#include "game_mode.h"
+#include "bike.h"
+#include "asb_vm.h"
 #include "kamui2.h"
 
 #include <math.h>
@@ -254,7 +258,7 @@ int shadow_volume_emit(const GameObject *obj)
     const ShadowDesc *d;
     ShadowDesc cd;
     float proj[16], view[16], pos[3], pos_cam[3], dir_cam[3], step_cam[3];
-    float step[3], dlen, slen;
+    float step[3], dlen, slen, world_dir[3];
     int slices, si, sl, emitted = 0;
     static const float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
@@ -275,6 +279,27 @@ int shadow_volume_emit(const GameObject *obj)
         cd.slices = 1;
         cd.dir[1] = -1.0f;
     }
+    /* `FUN_8c03f60c`, je Bild aus der Hauptschleife `FUN_8c04d830`: in
+     * Modus 5 bekommt der Held (`_DAT_8c2e1a38`), in Modus 6 das Motorrad
+     * (`_DAT_8c2e1570`) die 12 Byte ab `obj+0xfc` als Wurfrichtung -- die
+     * Richtung seines gebundenen Lichts (`FUN_8c0c7054`, todo (75)). Nur bei
+     * `DAT_8c148cb0` 0 oder 1; die 2 (`API[156]` in SXX_SHIP_DECK_BOSS)
+     * kennt dieser Port nicht. Ohne Bindung bleibt es senkrecht. */
+    {
+        int h = sv_handle_of(obj), mode = game_mode_get(), ok = 0;
+        float ld[3];
+        if (mode == 5 && h >= 0 && h == asb_get_player_slot()) ok = 1;
+        if (mode == 6 && h >= 0 && h == bike_vehicle_handle()) ok = 1;
+        if (ok && hh_light_bound_dir(model, ld)) {
+            static float last[3];
+            if (ld[0] != last[0] || ld[1] != last[1] || ld[2] != last[2]) {
+                fprintf(stderr, "[shadow] Modus %d: Objekt %d wirft entlang seines Lichts "
+                        "(%.3f, %.3f, %.3f)\n", mode, h, ld[0], ld[1], ld[2]);
+                memcpy(last, ld, sizeof(last));
+            }
+            cd.dir[0] = ld[0]; cd.dir[1] = ld[1]; cd.dir[2] = ld[2];
+        }
+    }
 
     if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
         pos[0] = obj->world_matrix[3];
@@ -287,6 +312,7 @@ int shadow_volume_emit(const GameObject *obj)
 
     /* `DAT_8c148cb0` = 1 (gesetzt in `FUN_8c094e6c`): die Richtung wird
      * vor der Rechnung in den Kameraraum gedreht. */
+    world_dir[0] = cd.dir[0]; world_dir[1] = cd.dir[1]; world_dir[2] = cd.dir[2];
     {
         float wd[3] = { cd.dir[0], cd.dir[1], cd.dir[2] };
         sv_to_cam(view, wd, 0, dir_cam);
@@ -299,7 +325,7 @@ int shadow_volume_emit(const GameObject *obj)
      * Richtung bleibt die der Weltrichtung. */
     slen = sqrtf(step_cam[0]*step_cam[0] + step_cam[1]*step_cam[1] + step_cam[2]*step_cam[2]);
     {
-        float wd[3] = { d ? d->dir[0] : 0.0f, d ? d->dir[1] : -1.0f, d ? d->dir[2] : 0.0f };
+        float wd[3] = { world_dir[0], world_dir[1], world_dir[2] };
         dlen = sqrtf(wd[0]*wd[0] + wd[1]*wd[1] + wd[2]*wd[2]);
         if (dlen == 0.0f) return 0;
         step[0] = wd[0] / dlen * slen;

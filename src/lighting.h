@@ -134,6 +134,12 @@ void hh_light_unbind_sun(const void *model_key);
 int   hh_light_blend_sun(const void *model_key, float target, int light);
 void  hh_light_note_sun_light(const void *model_key, int light);
 float hh_light_sun_intensity(const void *model_key);
+/* (869) Die Richtung des gebundenen Lichts (`obj+0x1b0` -> Satz +4), die
+ * `FUN_8c0c7054` nach `obj+0xfc` blendet und `FUN_8c03f60c` dem Helden und
+ * dem Motorrad als Wurfrichtung des Schattens gibt. 0, wenn das Modell an
+ * kein Licht mit Richtung gebunden ist. Ohne die Richtungsblende des DC
+ * (Slerp ueber 10 Takte): die Zielrichtung, sofort. */
+int   hh_light_bound_dir(const void *model_key, float out[3]);
 void hh_light_bindings_reset(void);
 
 /* Select whose binding the following hh_light_vertex() calls use.  NULL,

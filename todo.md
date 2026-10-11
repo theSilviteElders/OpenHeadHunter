@@ -61174,3 +61174,34 @@ Der Bigfoot ebenso: −126−5 / 129+5 (Rand +5). Regression 11 12 27 47 32 15 5
 
 Bildbeleg der Verkehrsquader bleibt offen: Die 10 Fahrzeuge fahren in S14_FA weit
 vom Startpunkt entfernt (x 2400…28800, z −43000…−66600).
+
+## (875) VR-Gegner: Drahtgitterfarbe folgt dem Alarmzustand (FUN_8c09326c)
+
+Offen aus (872): „Wer stellt `Wireframe_colours`?“ Der einzige weitere Leser von
+`enemy+0x4d30` (das `API[26]` setzt) ist `FUN_8c09326c`. Er wird aus `FUN_8c09346c`
+je Takt über die Gegnerliste gerufen und tut für jeden Gegner:
+- Ist `+0x4d30` = 0, gilt Rahmen = Zustand `enemy+0x4c8c`, wobei 2 zu 1 wird. Sonst
+  bleibt der gesperrte Rahmen `[+8][0]`.
+- Hysterese über `+0x4d34`: Ein neuer Rahmen greift erst, wenn er im zweiten Takt noch
+  ansteht.
+- Dann schreibt er `[+8][i]` in jede animierte Fläche, mit derselben
+  `wert ≤ Zahl`-Prüfung wie `API[26]`.
+- Daneben: eine Farbe je Zustand an `FUN_8c055a68` (0 grün, 1/2 gelb, 3 rot) und ein
+  Zeichen über `FUN_8c0959bc`, wenn `DAT_8c150e44` gesetzt ist. Beides ist nicht
+  nachgebaut.
+
+So färben sich die VR-Gegner (`Wireframe_colours`, Flag 1) nach ihrer Wachsamkeit.
+`API[26](gegner, 4)` aus den LICENCE-Ereignishandlern (`API[176](ereignisarg)`)
+sperrt eine Sonderfarbe.
+
+**Port (WIP `asb_api.c`):**
+- `AsbEnemySpawn.texa_locked`/`texa_hold`.
+- `asb_enemy_texa_tick()` je 30-Hz-Takt im Gegnertakt; der Zustand kommt aus
+  `hud_radar_enemy_alert(e->object)`, den der Port aus den Zielen schon führt.
+- `api_026` sperrt über `asb_enemy_lock_texa()`.
+- `aob_texa_index_get()` (`aob_loader.c`). Spur: `HH_ENEMY_TEXA_TRACE=1`.
+
+**Gemessen:** LICENCE_A03 (Katalog 35): `Gegner 0/1/2: Rahmen 0 -> 3 (Zustand 3)`.
+Die Szene steht von Anfang an auf DANGER (Radar rot), passend zu Zustand 3. Die Gegner
+waren im Bild 900 nicht zu sehen; die Farbe selbst ist im Bild nicht gemessen.
+Regression 11 12 15 35: err=0.

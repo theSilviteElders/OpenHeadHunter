@@ -890,6 +890,7 @@ int  aob_texa_select(AOBModel *model, int value);
 /* (872) Nur den Waehler der n-ten animierten Flaeche -- [+8][n], wie
  * FUN_8c0394a6 ([+8][0]) und FUN_8c07d808 ihn setzen. */
 void aob_texa_index_set(AOBModel *model, int nth, int value);
+int  aob_texa_index_get(const AOBModel *model, int nth);   /* -1 = keine solche Flaeche */
 
 /* The surface's current sequence position, and via `out_frame` the frame
  * index it selects. -1 when the surface has no TEXA animation. */

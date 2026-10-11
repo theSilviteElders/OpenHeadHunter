@@ -2714,6 +2714,17 @@ void aob_texa_index_set(AOBModel *model, int nth, int value)
     }
 }
 
+int aob_texa_index_get(const AOBModel *model, int nth)
+{
+    int si, k = 0;
+    if (!model || nth < 0) return -1;
+    for (si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (model->surf_texa[si] < 0) continue;
+        if (k++ == nth) return model->texa_index[si];
+    }
+    return -1;
+}
+
 int aob_texa_select(AOBModel *model, int value)
 {
     int si, n = 0, set = 0;

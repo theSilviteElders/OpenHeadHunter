@@ -88,7 +88,7 @@ int objtype_set_ground_shadow(int type, int space,
     t->shadow_tint   = tint;
     t->shadow_verts  = nverts;
     fprintf(stderr, "[objtype] Typ %d: Schatten x[%.1f..%.1f] z[%.1f..%.1f] "
-                    "auf y=%.1f, Toenung %d, aus %d Vertices "
+                    "auf y=%.1f, Wurflaenge %d (874), aus %d Vertices "
                     "(Rand x=%.1f z=%.1f)\n",
             type, (double)t->shadow_min[0], (double)t->shadow_max[0],
             (double)t->shadow_min[1], (double)t->shadow_max[1],
@@ -269,7 +269,7 @@ void objtype_dump(const char *why)
         if (!t->used) continue;
         if (t->shadow)
             fprintf(stderr, "[objtype]   [%d] Schatten %.1f x %.1f auf y=%.1f, "
-                            "Toenung %d (%d Vertices)\n", i,
+                            "Wurflaenge %d (%d Vertices)\n", i,
                     (double)(t->shadow_max[0] - t->shadow_min[0]),
                     (double)(t->shadow_max[1] - t->shadow_min[1]),
                     (double)t->shadow_y, t->shadow_tint, t->shadow_verts);

@@ -1826,6 +1826,10 @@ static int aob_load_data(const uint8_t *data, int file_size,
             int max_verts = AOB_MAX_VERTICES - model->vertex_count;
             int n = parse_poin_verts(data, offset, file_size,
                                      &model->vertices[model->vertex_count], max_verts, &end_off);
+            if (model->first_poin_count == 0 && n > 0) {     /* (874) */
+                model->first_poin_start = model->vertex_count;
+                model->first_poin_count = n;
+            }
             model->vertex_count += n;
             offset = end_off;
             break;

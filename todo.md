@@ -61096,3 +61096,38 @@ Türleuchten blinkten.
 - `enemy+0x4d30` hat keinen gelesenen Leser.
 - Die Zähl-/Einfrierlogik von `[+0xc]` (Typ 8) hat nur Engine-Schreiber
   (`FUN_8c061e7c` Laserflammen); nicht gebaut.
+
+## (873) API[364]: Musik-Ducking während die Empfangsdame spricht
+
+Offen in `api_364` seit 2026-09-30: „Welche Port-Ströme sind die ADXT-Kanäle 0–2?“ Die
+Antwort stand seit (449) in `positional_audio.h`: Kanal 0/1 ist Musik, 2 die
+Alarmperkussion, 3 der Cutscene-Ruf.
+
+**ROM:**
+- `FUN_8c02b8b8` schreibt den Abzug nach `0x8c1f5284[k]`.
+- `FUN_8c02b804(pegel, k)` rechnet `wirksam = pegel · (1 − abzug[k]) · master`.
+- Die Musik läuft durch genau diese Funktion (`FUN_8c09f1dc` →
+  `FUN_8c02e488(pegel, platz)` → `FUN_8c02b804`). Der Abzug ist also ein weiterer
+  **Faktor** des Musikpegels, wie (749) es für 607/610 festgestellt hat.
+- Einziger Aufrufer ist `LEILA_OFFICE_AS` (12×) im Ereignis-6-Handler (Ansprechen der
+  Empfangsdame): `API[359](3, stella602_xx)`, dann `API[364](0..2, 0,5)`, dann
+  `API[363](3, 1,0)`. Am Ende werden alle drei auf 0 zurückgesetzt.
+
+**Port:**
+- `music_fade_set_duck()`/`music_fade_duck()`: `music_fade_level()` multipliziert mit
+  `1 − max(abzug[0], abzug[1])`.
+  - Benannte Abweichung: Der Port hat einen Musikstrom für die zwei DC-Plätze.
+  - Platz 2 wird gespeichert; der Port spielt keine Alarmperkussion.
+  - Kein Reset: Das Feld liegt im BSS, und das Skript nimmt seinen Abzug selbst
+    zurück.
+- WIP `asb_api.c` `api_364`: setzen, dann `a64SetMusicVolume`.
+- `API[363]` bleibt wirkungslos: Alle 4 Stellen übergeben (3, 1,0), also den vollen
+  Pegel des Rufplatzes.
+
+**Gemessen** (Selbsttest `HH_MUSIC_DUCK_TEST=1`, über WIP `asb_vm.c`): Pegel 255;
+nur Platz 2 auf 0,5 ergibt 255 (Kontrolle, die Musik bleibt); Plätze 0–2 auf 0,5
+ergeben 128; zurückgesetzt wieder 255. 0 Abweichungen.
+
+Im Spiel nicht ausgelöst: Das Ansprechen der Empfangsdame braucht Steuerung bis zum
+Tresen; `HH_OBJ_USE_TEST` listet sie nicht in Reichweite des Startpunkts.
+Regression 11 32: err=0.

@@ -1096,6 +1096,54 @@ static float uvan_clock(void)
     return t;
 }
 
+/* (868) The frame FUN_8c112e14's counter shows after `ticks` object
+ * updates, in closed form: wrap at the loop length, and once `rep` plays
+ * are done (rep > 0) stay on the last frame. */
+static int uvan_frame_for(long ticks, int rep, int len)
+{
+    if (len <= 0) return (int)ticks;
+    if (rep > 0 && ticks >= (long)rep * len) return len - 1;
+    return (int)(ticks % len);
+}
+
+/* HH_UVAN_TEST=1: the closed form against a literal transcription of
+ * FUN_8c112e14 (pos += 1; at len: pos = 0, and with a play count:
+ * plays += 1, if rep <= plays { pos = len - 1; plays -= 1 }). */
+void aob_uvan_selftest(void)
+{
+    const char *e = getenv("HH_UVAN_TEST");
+    if (!e || e[0] != '1') return;
+    int bad = 0, cases = 0;
+    for (int len = 1; len <= 7; len++)
+        for (int rep = 0; rep <= 3; rep++) {
+            int pos = 0, plays = 0;
+            for (long k = 0; k < 60; k++) {
+                int want = pos;
+                int got = uvan_frame_for(k, rep, len);
+                cases++;
+                if (want != got) {
+                    if (bad < 5)
+                        fprintf(stderr, "[uvan-test] ABWEICHUNG len %d rep %d tick %ld: ROM %d, Formel %d\n",
+                                len, rep, k, want, got);
+                    bad++;
+                }
+                pos += 1;                                  /* FUN_8c112e14 */
+                if (pos >= len) {
+                    pos = 0;
+                    if (rep != 0) {
+                        plays += 1;
+                        if (rep <= plays) { pos = len - 1; plays -= 1; }
+                    }
+                }
+            }
+        }
+    fprintf(stderr, "[uvan-test] %d Faelle, %d Abweichungen; Beispiel len 4 rep 1: ", cases, bad);
+    for (long k = 0; k < 8; k++) fprintf(stderr, "%d ", uvan_frame_for(k, 1, 4));
+    fprintf(stderr, "| rep 0: ");
+    for (long k = 0; k < 8; k++) fprintf(stderr, "%d ", uvan_frame_for(k, 0, 4));
+    fprintf(stderr, "\n");
+}
+
 void aob_uvan_apply(AOBModel *m)
 {
     static int off = -1;
@@ -1104,16 +1152,37 @@ void aob_uvan_apply(AOBModel *m)
     uint32_t f = kmyGetFrameCount();
     if (m->uvan_applied && m->uvan_frame == f) return;   /* once per frame */
     m->uvan_applied = 1; m->uvan_frame = f;
-    float now = uvan_clock();
+    /* (868) the DC evaluates at an integer frame, the counter of
+     * FUN_8c112e14 */
+    float ticks = m->uvan_paused ? m->uvan_pause_n : floorf(uvan_clock() - m->uvan_t0);
+    if (ticks < 0.0f) ticks = 0.0f;
     for (int a = 0; a < m->uvan_count; a++) {
         float uv[2 * 64]; int idx[64];
-        int n = aob_uvan_eval(m, a, now, uv, idx, 64);
+        float fr = (float)uvan_frame_for((long)ticks, m->uvan_rep, m->uvan[a].frames);
+        int n = aob_uvan_eval(m, a, fr, uv, idx, 64);
         for (int k = 0; k < n; k++)
             if (idx[k] >= 0 && idx[k] < m->uv_count) {
                 m->uvs[idx[k]].u = uv[2 * k];
                 m->uvs[idx[k]].v = uv[2 * k + 1];
             }
     }
+}
+
+void aob_uvan_play(AOBModel *m, int n)
+{
+    if (!m) return;
+    m->uvan_t0 = uvan_clock();
+    m->uvan_rep = n > 0 ? n : 0;
+    m->uvan_paused = 0;
+    m->uvan_applied = 0;
+}
+
+void aob_uvan_pause(AOBModel *m)
+{
+    if (!m || m->uvan_paused) return;
+    float t = floorf(uvan_clock() - m->uvan_t0);
+    m->uvan_pause_n = t < 0.0f ? 0.0f : t;
+    m->uvan_paused = 1;
 }
 
 int aob_skip_uvan(const uint8_t *data, int offset, int end)

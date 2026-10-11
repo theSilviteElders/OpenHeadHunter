@@ -616,7 +616,15 @@ typedef struct {
     AOBTexAnim texa_anims[AOB_MAX_TEXA_ANIMS];
     int        surf_texa[AOB_MAX_SURFACES];   /* index into texa_anims, -1 = none */
 
-    /* TEXA playback state, driven by API[46]/start_animated_texture and
+    /* (868) KORREKTUR: the ROM state described below belongs to UVAN,
+     * not TEXA. Sub-object +0x94 is the UVAN record (FUN_8c0bdd40 case
+     * 10); FUN_8c112e14/FUN_8c112f1e count obj+0x1f8 against its loop
+     * length and write the UVs; obj+0x200 is a PLAY COUNT, not a hold
+     * delay. API[45]/[46] now drive aob_uvan_pause()/aob_uvan_play(); the
+     * TEXA fields stay as this port's own default-rate playback -- what
+     * starts a TEXA on the DC is not read.
+     *
+     * Old text: TEXA playback state, driven by API[46]/start_animated_texture and
      * API[45]/pause_animated_texture (src/asb_api.c).
      *
      * Ground truth: FUN_8c113016 (start) and FUN_8c112fc4 (pause) both
@@ -757,7 +765,27 @@ typedef struct {
     int        uvan_blob_len, uvan_blob_cap;
     int        uvan_applied;             /* (866) aob_uvan_apply() ran ... */
     uint32_t   uvan_frame;               /* ... in this render frame */
+    /* (868) playback state, ROM: obj+0x1f8 (position), +0x1fc (plays
+     * done), +0x200 (play count, 0 = forever), rec+0 (pause byte) -- see
+     * aob_uvan_play(). Zero = loop forever from load, as FUN_8c09934a's
+     * memset leaves it. */
+    float      uvan_t0;                  /* clock when playback (re)started */
+    int        uvan_rep;
+    int        uvan_paused;
+    float      uvan_pause_n;
 } AOBModel;
+
+/* (868) API[46] FUN_8c021da0 -> FUN_8c113016(obj, n): restart every UVAN
+ * of the model and play it n times, then hold the LAST frame (0 = loop
+ * forever). Transcribed from the counter FUN_8c112e14: +1 per object
+ * update (FUN_8c0f1d84, once per 30 Hz DC frame); at the loop length the
+ * position wraps to 0, and once `n` plays are done it is pinned to
+ * frames-1. All 45 corpus sites pass n = 1 (DSO_BARREL, DSO_CAR_EXPLOSION1,
+ * ...): explosions run their UV animation once.
+ * API[45] FUN_8c021d7c -> FUN_8c112fc4: set the pause byte. */
+void aob_uvan_play(AOBModel *m, int n);
+void aob_uvan_pause(AOBModel *m);
+void aob_uvan_selftest(void);   /* (868) HH_UVAN_TEST=1 */
 
 /* (866) Writes this frame's animated UVs into model->uvs[] (absolute
  * values, so nothing has to be restored). Once per render frame; the

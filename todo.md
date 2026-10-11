@@ -60808,3 +60808,69 @@ Regression 11 12 27 47 32 15 unauffällig.
   Rohrabschnitt; offen.
 
 Regression 11 12 27 47 32 15 unauffällig.
+
+## (868) Der ROM-Weg der UV-Animation: 30/s belegt, API[45]/[46] gehören zu UVAN, nicht zu TEXA
+
+Offen aus (865): das Tempo und der ROM-Leser.
+
+**Ablage** (`FUN_8c0bdd40`):
+- Fall 9 (UVVE) legt die UV-Reihe bei `sub+0x58` an (8 Byte je Eintrag).
+- Fall 10 (UVAN) legt einen 0x18-Satz bei `sub+0x94` an:
+
+| Feld | Inhalt |
+|---|---|
+| `+0` | Pausenbyte |
+| `+2` | C |
+| `+4` | aktuelles Bild |
+| `+6` | Schleifenlänge |
+| `+0xc` | `idx[C]` |
+| `+0x10` | u-Kanäle (je 8 Byte) |
+| `+0x14` | v-Kanäle (je 8 Byte) |
+
+Die Kanäle werden jeweils mit `FUN_8c0bcdd0(.., 1, 1, ..)` gelesen.
+
+**Schreiben:** Der Polygonbauer `FUN_8c0c3fa4` vergleicht `rec+4` mit
+`obj+0x1f8[i]`. Bei einer Änderung übernimmt er den Wert und ruft
+`FUN_8c112f1e`. Das schreibt `sub+0x58[idx[k]] = Kanal(Bild)` für u und v.
+Damit ist **absolut** aus (865) belegt.
+
+**Zähler** `FUN_8c112e14`, gerufen aus der Objektaktualisierung
+`FUN_8c0f1d84`:
+- `obj+0x1f8[i] += 1`, solange das Pausenbyte 0 ist.
+- Bei der Schleifenlänge springt er auf 0. Ist eine Zahl `obj+0x200[i]`
+  gesetzt, zählt `obj+0x1fc[i]` die Durchläufe; nach n Durchläufen bleibt
+  er auf dem letzten Bild stehen.
+- `FUN_8c0f1d84` läuft einmal je Objekt und DC-Bild (Objektdurchlauf
+  `0x8c0f1c1c`; beim Videofon einmal je Funkspruch-Bild aus
+  `FUN_8c0b3de6`). **Das Tempo ist also der 30-Hz-DC-Takt**; die Annahme aus
+  (865) ist bestätigt.
+- `FUN_8c09934a` nullt alle drei Reihen beim Anlegen. Ohne Skript läuft
+  UVAN also endlos ab dem Erscheinen; so verhält sich auch der Port.
+
+**Berichtigung** (`aob_loader.h` und API[45]/[46], seit (281)):
+- API[46] (`FUN_8c113016(obj, n)`) setzt die UVAN-Zähler zurück und
+  schreibt n nach `obj+0x200`, die **Wiederholungszahl**. API[45]
+  (`FUN_8c112fc4`) setzt das UVAN-Pausenbyte.
+- Beides galt als „start/pause_animated_texture“ mit einer **Haltezeit**
+  für TEXA. Bei beidem lag der Port falsch: Der Satz ist UVAN, und die
+  Zahl zählt Durchläufe.
+- Alle 45 Korpusstellen von API[46] übergeben **1** (`asb_stack_sim.py
+  --api 46 --arg 1`), in DSO_BARREL, DSO_BIGCOMPUTER, DSO_CAR_EXPLOSION1
+  und weiteren: Die Explosion läuft einmal ab. Als Haltezeit von 1 Bild
+  hätte der Aufruf nichts bewirkt.
+
+**Port:**
+- `aob_uvan_play(m, n)` und `aob_uvan_pause(m)`. Die Position kommt
+  geschlossen aus der Uhr (`uvan_frame_for`); der Port zählt nicht
+  aufwärts.
+- API[45]/[46] (WIP `asb_api.c`) rufen jetzt diese Funktionen. TEXA bleibt
+  beim Port-eigenen Standardtempo; was auf der DC eine TEXA startet, ist
+  nicht gelesen.
+- Selbsttest `HH_UVAN_TEST=1` (aufgerufen aus WIP `game_main.c`): die
+  Formel gegen eine wörtliche Nachbildung von `FUN_8c112e14`, Länge 1–7,
+  n 0–3, je 60 Takte: **1680 Fälle, 0 Abweichungen**. Ausgabe für Länge 4
+  und n = 1: `0 1 2 3 3 3 3 3`; für n = 0: `0 1 2 3 0 1 2 3`.
+- Gegenprobe mit einer um eins verschobenen Grenze: **18 Abweichungen**.
+
+Im Spiel nicht gemessen: API[46] feuert erst bei einer Explosion.
+Regression 11 12 27 47 32 15 unauffällig.

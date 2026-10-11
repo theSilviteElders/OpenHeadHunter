@@ -2617,6 +2617,15 @@ int aob_bind_textures(AOBModel *model)
 static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
 {
     if (a->seq_len <= 0) return 0;
+    /* (872) Typ 4 (Flag 1) laeuft NICHT: `FUN_8c0ecbb4` nimmt den Waehler
+     * [+8] und kappt ihn auf Laenge-1. Bisher lief hier jede TEXA frei --
+     * die Hondas wechselten staendig die Farbe, Tuerleuchten blinkten. */
+    static int idx_off = -1;
+    if (idx_off < 0) { const char *e = getenv("HH_TEXA_INDEX_OFF"); idx_off = (e && e[0] == '1'); }
+    if (a->flag == 1 && !idx_off) {
+        int idx = model->texa_index[si];
+        return idx >= a->seq_len ? a->seq_len - 1 : idx;
+    }
     if (model->texa_paused[si]) return model->texa_paused_pos[si] % a->seq_len;
 
     uint32_t hold  = model->texa_hold[si] ? model->texa_hold[si] : 1u;
@@ -2691,6 +2700,31 @@ void aob_texa_play(AOBModel *model, int hold_delay)
 
 /* FUN_8c112fc4: set the pause byte.  The position is captured here so the
  * surface freezes on the frame it is actually showing. */
+void aob_texa_index_set(AOBModel *model, int nth, int value)
+{
+    int si, k = 0;
+    if (!model || nth < 0) return;
+    for (si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (model->surf_texa[si] < 0) continue;
+        if (k++ == nth) { model->texa_index[si] = (uint16_t)value; return; }
+    }
+}
+
+int aob_texa_select(AOBModel *model, int value)
+{
+    int si, n = 0, set = 0;
+    if (!model) return 0;
+    for (si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++)
+        if (model->surf_texa[si] >= 0) n++;
+    if (value > n) return 0;            /* der ROM-Vergleich, woertlich */
+    for (si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (model->surf_texa[si] < 0) continue;
+        model->texa_index[si] = (uint16_t)value;
+        set++;
+    }
+    return set;
+}
+
 void aob_texa_pause(AOBModel *model)
 {
     if (!model) return;

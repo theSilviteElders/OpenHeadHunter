@@ -61142,3 +61142,35 @@ ergeben 128; zurückgesetzt wieder 255. 0 Abweichungen.
 Im Spiel nicht ausgelöst: Das Ansprechen der Empfangsdame braucht Steuerung bis zum
 Tresen; `HH_OBJ_USE_TEST` listet sie nicht in Reichweite des Startpunkts.
 Regression 11 32: err=0.
+
+## (874) API[152]-Quader: nur die POIN-Reihe des ersten Unterobjekts
+
+Bei der Suche nach einem Bildbeleg für (871) fielen die Quadermaße auf. Cadillac
+z −462…405, Bigfoot x −196…370: unsymmetrisch und viel größer als ein Auto.
+
+**ROM:** `FUN_8c03eefc` läuft `**(typ+8)` ab, mit +0x3c Anzahl und +0x50 Reihe. Das
+sind genau die Felder, die `FUN_8c0bdd40` Fall 0xf (POIN) im Unterobjektsatz
+beschreibt. Es ist die POIN-Reihe des **ersten Unterobjekts**.
+
+**Port:** `asb_type_model_bounds()` lief über **alle** Vertices des Modells, also auch
+über die Räder und die übrigen Unterobjekte in ihren eigenen, unverschobenen Räumen.
+- Jetzt merkt sich `aob_loader.c` die erste POIN-Reihe
+  (`first_poin_start`/`first_poin_count`), und die Hülle kommt nur aus ihr.
+- An 5 Automodellen (Python, roh) geprüft: Die erste Reihe ist jeweils die Karosserie
+  (`Dodge_van`, `Cadillac`, `Bigfoot`, `Impala`, `body01`), die übrigen 7 sind Räder
+  und Anbauteile.
+- Log-Etikett „Toenung“ → „Wurflaenge“ (siehe (871)).
+
+**Gemessen** (Katalog 52 = S14_FA, Log):
+
+| Typ | vorher | nachher |
+|---|---|---|
+| 7 Cadillac | x −149,3…86,0, z −462,1…404,8 (271 Vertices) | x −92,5…86,0, z −117,6…404,8 (133) |
+| 9 Bigfoot | x −196,3…370,1, z −82,3…542,8 | x −130,9…134,1, z −82,3…495,8 |
+
+Der Cadillac passt genau: −107+15 / 101−15 (Rand x = −15) und z unverändert (Rand 0).
+Der Bigfoot ebenso: −126−5 / 129+5 (Rand +5). Regression 11 12 27 47 32 15 52: err=0
+(52 ist eine reine Skriptszene, asw=0 wie zuvor).
+
+Bildbeleg der Verkehrsquader bleibt offen: Die 10 Fahrzeuge fahren in S14_FA weit
+vom Startpunkt entfernt (x 2400…28800, z −43000…−66600).

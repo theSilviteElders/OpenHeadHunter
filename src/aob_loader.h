@@ -404,6 +404,11 @@ typedef struct {
      * `FUN_8c09934a` legt daraus `obj+0x1b8` an (Laenge, Richtung (0,-L,0),
      * 1 Scheibe). Korpus: 22 Tags, alle an den CHEAPSHADOW-Unterobjekten,
      * Laenge 300 (Jack, Angela, Greywolf) und 200 (BIKEJACK). */
+    /* (874) Die POIN-Reihe des ERSTEN Unterobjekts -- `**(typ+8)` mit +0x3c
+     * Anzahl und +0x50 Reihe (`FUN_8c0bdd40` Fall 0xf). `FUN_8c03eefc`
+     * (API[152]) bildet daraus die XZ-Huelle des Bodenquaders. -1 = kein
+     * POIN gelesen. */
+    int      first_poin_start, first_poin_count;
     int      shadow_len;          /* 0 = kein SHAD */
     int      shadow_node;         /* Knoten des SHAD-Unterobjekts */
     uint8_t  surf_shadow[AOB_MAX_SURFACES];   /* Flaeche gehoert dazu */

@@ -60989,6 +60989,13 @@ oben geworfen.
 
 Regression 11 12 27 47 32 15: err=0.
 
+**Nachtrag Motorrad** (LICENCE_A01 = Katalog **33**; „Index 10“ in (869) ist
+ANGELA_F1, die Villa):
+- `API[215]`-Fahrzeug Griff 11 (`BikeJack.AOB`, `API[154]` 300).
+- Log: `Modus 6: Objekt 11 wirft entlang seines Lichts (0,436, −0,821, 0,369)`.
+- 64 Volumen: Motorrad plus Jack.
+- Bild 600: A/B 476 Pixel; `HH_SV_SHOW=1` zeigt das Volumen unter Fahrer und Maschine.
+
 ## (871) Der Quader aus API[152] als Schattenvolumen (Netztyp 1)
 
 Offen aus (869): `API[152]` (150 Stellen, Verkehrstypen in allen 15 `_FA`-Skripten)

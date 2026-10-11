@@ -146,6 +146,7 @@ void kmyShadowVolumeBegin(void);
 void kmyShadowVolumeTri(const float a[3], const float b[3], const float c[3]);
 void kmyShadowVolumeEnd(void);
 int  kmyShadowVolumesDrawn(void);
+int  kmyShadowVolumesAvailable(void);   /* Stencilpuffer da? */
 /* _kmSetCheapShadowMode: Intensitaet 0..255 und ein/aus (API[153]). */
 void kmySetShadowIntensity(int value, int enabled);
 /* API[51]: folgende Streifen empfangen keinen Schatten (Oberflaechenbit 0x20). */

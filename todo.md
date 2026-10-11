@@ -61091,8 +61091,12 @@ Türleuchten blinkten.
 - Regression 11 12 27 47 32 15 48: err=0.
 
 **Offen:**
-- Wer `Wireframe_colours` (VR-Gegner) und die E3-Lichtwechsel stellt, ist nicht
-  gelesen. Sie stehen jetzt auf Rahmen 0, wie der Erbauer sie anlegt.
+- Wer `Wireframe_colours` (VR-Gegner) stellt, ist nicht gelesen. Die Fläche steht
+  jetzt auf Rahmen 0, wie der Erbauer sie anlegt.
+- **Nachtrag:** Die E3-Lichtwechsel stellt `S48_HQ_2.ASB` selbst: AGD-Objekt 11
+  (`E3_HQ2_LIGHTCHANGE_01`) bekommt `API[26](obj, 1)`, wenn Flagge (96, 36) gesetzt ist,
+  sonst `API[26](obj, 0)`. Im Port gemessen (Katalog 27): `[texa] API[26]: Objekt 979
+  Rahmen 0 -> 1 Flaeche(n)`.
 - `enemy+0x4d30` hat keinen gelesenen Leser.
 - Die Zähl-/Einfrierlogik von `[+0xc]` (Typ 8) hat nur Engine-Schreiber
   (`FUN_8c061e7c` Laserflammen); nicht gebaut.

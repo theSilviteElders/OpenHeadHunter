@@ -136,9 +136,19 @@
  *      nur mit `z > 70` und `b < 0` betreten, also `a < b < 0`, also
  *      `b/a` in (0,1), also Faktor `1 - b/a` in (0,1). Der Selbsttest
  *      misst das ueber das erreichbare Feld statt es zu behaupten.
- *   d) Der Zeichenweg selbst fehlt in diesem Port -- Modifier Volumes sind
- *      PowerVR2-Hardware. Was hier steht, ist die **Rechnung davor**: Tor,
- *      Nahgrenze, Klemmung, Schrittvektor, Intensitaet.
+ *   d) ~~Der Zeichenweg selbst fehlt in diesem Port.~~ **(869) gebaut:**
+ *      `shadow_volume_emit()` wirft die Prismen, `kamui2.c` wertet sie im
+ *      Stencilpuffer per Paritaet aus (wie der PVR2) und verdunkelt nur
+ *      Empfaengerpixel. Was gezeichnet wird, steht jetzt fest: `typ+0x48`
+ *      ist das Netz des `SHAD`-Unterobjekts (CHEAPSHADOW, eine vereinfachte
+ *      Koerperform, mitgeskinnt), `FUN_8c0bdd40` baut daraus beim Laden je
+ *      Streifen Kappe nah/fern und Seitenvierecke, `FUN_8c011b28` legt je
+ *      Ecke nah = M*p + versatz und fern = nah + schritt in den Kameraraum
+ *      und meldet 0, sobald ein Punkt bei z < 1 liegt.
+ *   e) Offen: der Held (Modus 5) und das Motorrad (Modus 6) bekommen ihre
+ *      Wurfrichtung je Bild aus `obj+0xfc` (`FUN_8c03f60c`, kopiert 12 Byte
+ *      nach `obj+0x1b8`). Was `obj+0xfc` beim Helden ist, ist nicht
+ *      gelesen; der Port wirft senkrecht nach unten wie der Erbauer.
  */
 #ifndef HH_SHADOW_VOLUME_H
 #define HH_SHADOW_VOLUME_H
@@ -221,6 +231,27 @@ int shadow_volume_step(const ShadowDesc *d, int mesh_type,
  * zeichnet also bei Versatz 0. Diese Funktion gibt den Versatz VOR
  * Scheibe `slice`, also `slice * step`. */
 void shadow_volume_offset(const float step[3], int slice, float out[3]);
+
+/* ---- (869) Der Zeichenweg ---------------------------------------- *
+ * `FUN_8c0c4ce0` fuer ein Objekt: hat sein Modell ein SHAD-Netz
+ * (`AOBModel.shadow_len`), wird je Streifen und Scheibe ein geschlossenes
+ * Prisma an `kmyShadowVolume*` gegeben -- Kappe nah, Kappe fern, Seiten
+ * entlang der geraden und der ungeraden Eckenkette und an beiden Enden,
+ * genau die Vierecke, die `FUN_8c0bdd40` beim Laden vorbaut. Scheibe i
+ * reicht von p + i*schritt bis p + (i+1)*schritt (`FUN_8c011b28`:
+ * nah = M*p + versatz, fern = nah + schritt; der Versatz waechst je
+ * Scheibe um den Schritt). Gibt die Zahl der geworfenen Volumen zurueck.
+ * Erwartet die Knotenmatrizen des laufenden Bildes (Aufruf aus dem
+ * Objektzeichner). */
+struct GameObject;
+int shadow_volume_emit(const struct GameObject *obj);
+
+/* Empfaengt dieses Objekt Schatten? Nein, wenn sein Typ per `API[51]`
+ * ausgenommen ist -- ODER wenn sein Modell selbst ein Schattennetz traegt:
+ * der Objektlader `FUN_8c0bfd46` ruft nach `FUN_8c0bdd40` bei gesetztem
+ * `typ+0x48` von sich aus `FUN_8c0a16b0(typ)`, dieselbe Funktion wie
+ * `API[51]`. Ein Schattenwerfer liegt nie im eigenen Volumen. */
+int shadow_volume_receives(const struct GameObject *obj);
 
 /* HH_SHADOW_TEST=1 */
 void shadow_volume_selftest(void);

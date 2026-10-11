@@ -60874,3 +60874,75 @@ Damit ist **absolut** aus (865) belegt.
 
 Im Spiel nicht gemessen: API[46] feuert erst bei einer Explosion.
 Regression 11 12 27 47 32 15 unauffällig.
+
+## (869) Schattenvolumen werden gezeichnet; API[51] wirkt (Empfängerbit)
+
+Offen seit (539): Der Port rechnete die Schattenvolumen (`API[153]`–`[155]`), zeichnete
+sie aber nicht. Damit war auch `API[51]` (127 cd1-Stellen, meistgerufene wirkungslose API)
+ohne Wirkung: es schaltet ab, ob eine Fläche Schatten **empfängt**, und die empfangende
+Hälfte fehlte.
+
+**Was gezeichnet wird** (offen in (539)):
+- `FUN_8c0c4ce0` liest das Netz aus `typ+0x48`. Geschrieben wird es von `FUN_8c0bdd40`
+  (Zeile 112), sobald ein Unterobjekt das Tag **`SHAD`** trägt (Fall 3: u16 an, u16
+  Wurflänge). Korpus: 22 SHAD-Tags, genau die 22 CHEAPSHADOW-Unterobjekte; Länge 300
+  (JACK*, ANGELA*, GREYWOLF) und 200 (BIKEJACK).
+- Das Netz ist eine vereinfachte, mitgeskinnte Körperform (bei Jack 39 Streifen).
+  `FUN_8c0bdd40` baut beim Laden je Streifen Kappe nah, Kappe fern und Seitenvierecke
+  (Anfangskante, gerade Kette, ungerade Kette, Endkante).
+- `FUN_8c011b28`, roh disassembliert (Ghidra zeigte nur FPU-Rauschen): je Ecke
+  nah = M·p + Versatz, fern = nah + Schritt. Die Punkte liegen im Kameraraum. Liegt ein
+  Punkt bei z < 1, kommt 0 zurück und die Scheibe entfällt. Der Versatz wächst je Scheibe
+  um den Schritt (`FUN_8c0a78f0`).
+- Erbauer `FUN_8c09934a`: `obj+0x1b8` gibt es nur, wenn `typ+0x48` gesetzt ist. Dann gilt
+  Länge = SHAD-Länge, Richtung (0, −L, 0), 1 Scheibe. `API[154]` überschreibt die Länge.
+- `DAT_8c148cb0` = 1 (gesetzt in `FUN_8c094e6c`): Die Richtung wird in den Kameraraum
+  gedreht. Sie ist also eine Weltrichtung.
+- **Schattenwerfer empfangen nie**: Der Objektlader `FUN_8c0bfd46` ruft nach
+  `FUN_8c0bdd40` bei gesetztem `typ+0x48` von sich aus `FUN_8c0a16b0(typ)`, dieselbe
+  Funktion wie `API[51]`.
+
+**Port:**
+- `kamui2.c`: 8-Bit-Stencil, Löschen je Bild. Opake Kontexte und Durchstanz setzen
+  Bit 0x80 für Empfänger. Nach Durchstanz, vor Durchscheinend läuft
+  `shadow_volume_pass()`:
+  - je Volumen Parität über `GL_INVERT` auf Bit 0x01 (z-pass, wie der PVR2);
+  - danach wird 0x01 in 0x02 umgelegt (Vereinigung statt XOR);
+  - zuletzt wird 0x82 mit Intensität/255 multipliziert (Startwert 0x99).
+  - Neu: `kmyShadowVolumeBegin/Tri/End`, `kmySetStripNoShadow`,
+    `kmySetShadowIntensity` (von `API[153]`).
+- `aob_loader.c`: SHAD liest die Länge (`shadow_len`, `shadow_node`,
+  `surf_shadow[]`).
+- `shadow_volume.c`: `shadow_volume_emit()` (Tor, Nahgrenze 70, Klemmung wie (539);
+  Prisma je Streifen und Scheibe) und `shadow_volume_receives()`.
+- `API[51]` → `objtype_set_no_shadow()`. Der Indexraum wird über `asb_type_space_of()`
+  bestimmt, wie bei `API[152]`.
+- WIP `object.c` `obj_render`: Empfängerbit setzen, nach dem Zeichnen emittieren.
+- Kontrollarm `HH_SHADOW_OFF=1`; Zählung `HH_SHADOW_TRACE=1`; Sicht `HH_SV_SHOW=1..4`
+  (Volumen, Empfänger, Schattenbit, beides).
+
+**Gemessen** (Bild 400, `HH_FIXED_DT=60`):
+
+| Index | A/A | A/B (`HH_SHADOW_OFF=1`) |
+|---|---|---|
+| 11 (Escape) | 0 | 270 Pixel: Bodenfleck an Jacks Füßen |
+| 32 (L.E.I.L.A. Office) | 31 (FPS-Anzeige) | 122; ohne die obersten 30 Zeilen liegt alles in 199×117 Pixeln um Jacks Füße |
+
+- In Index 11 lagen vor der Selbstausnahme 563 Pixel auf Jacks Beinen: Der Held lag im
+  eigenen Volumen. Mit `FUN_8c0bfd46`s Regel bleibt nur der Boden.
+- Index 10 (Villa): Der Boden ist Empfänger, aber die Fußfläche verdeckt Jack selbst
+  (senkrechter Wurf); 54 Pixel in der FPS-Anzeige.
+- Kosten: 339/341 gegen 323/337 Bilder/s (`HH_FPS=10`, Index 11), im Rauschen.
+- Selbsttest `HH_SHADOW_TEST=1`: Prismen n = 3..9 geschlossen (0 offene Kanten,
+  4n−4 Dreiecke). Kontrollarm ohne Endkante: 4 offene Kanten. 0 Abweichungen.
+- Regression 11 12 27 47 32 15 10: err=0.
+
+**Offen:**
+- Held (Modus 5) und Motorrad (Modus 6) bekommen die Wurfrichtung je Bild aus
+  `obj+0xfc` (`FUN_8c03f60c` kopiert 12 Byte nach `obj+0x1b8`; Kopierrichtung r2→r1 am
+  Blockkopierer belegt). Was `obj+0xfc` ist, ist nicht gelesen; der Port wirft
+  senkrecht.
+- `API[152]`s Quader (Netztyp 1): `+0x1a` ist die **Wurflänge**, keine Tönung
+  (`object_type.h` berichtigt). Der Port zeichnet weiter das flache Viereck.
+- Motorrad (BIKEJACK, 200) im Bild nicht gemessen.
+- Durchscheinende Flächen empfangen nicht, wie auf der DC (nur opake Volumen).

@@ -222,6 +222,19 @@ const char *objtype_find_clip_like(const char *model_path, const char *needle)
     return NULL;
 }
 
+/* (869) API[51] -- FUN_8c0a16b0 ODERt 0x1020 in das Wort jeder Oberflaeche
+ * jedes Unterobjekts aller geladenen Varianten des Typs. Der Port fuehrt das
+ * Bit am Typ statt an jeder Flaeche: alle Flaechen bekommen es ohnehin. */
+int objtype_set_no_shadow(int type, int space)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || type <= 0) return 0;
+    t->used = 1;
+    if (space) t->space = space;
+    t->no_modvol = 1;
+    return 1;
+}
+
 const ObjTypeRecord *objtype_get(int type, int space)
 {
     const ObjTypeRecord *t = slot(type);

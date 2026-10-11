@@ -398,6 +398,15 @@ typedef struct {
      * to) can never work, since slot_to_node[] is only ever populated for
      * real CHLD-tag skeleton bones, never for OBJS-created name nodes. */
     int      surf_obj_node[AOB_MAX_SURFACES];
+    /* (869) Das Schattennetz. `SHAD` (Eintrag 3 der 27er-Unterobjekttabelle,
+     * `FUN_8c0bdd40` Fall 3) macht sein Unterobjekt zum Schattenkoerper:
+     * u16 an/aus, dann u16 Wurflaenge -> `typ+0x48` Satz +0x1a, und
+     * `FUN_8c09934a` legt daraus `obj+0x1b8` an (Laenge, Richtung (0,-L,0),
+     * 1 Scheibe). Korpus: 22 Tags, alle an den CHEAPSHADOW-Unterobjekten,
+     * Laenge 300 (Jack, Angela, Greywolf) und 200 (BIKEJACK). */
+    int      shadow_len;          /* 0 = kein SHAD */
+    int      shadow_node;         /* Knoten des SHAD-Unterobjekts */
+    uint8_t  surf_shadow[AOB_MAX_SURFACES];   /* Flaeche gehoert dazu */
 
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];

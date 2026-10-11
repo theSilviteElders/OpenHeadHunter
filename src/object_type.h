@@ -34,6 +34,18 @@
  * Objekttyps an, auf gegebener Hoehe, mit gegebenem Rand und gegebener
  * Toenung** -- ein Schlagschatten.
  *
+ * (869) KORREKTUR "Toenung": `rec+0x1a` ist keine Toenung. Derselbe 28-Byte-
+ * Satz ist das Schattennetz des Typs (`typ+0x48`), und der Objekt-Erbauer
+ * `FUN_8c09934a` macht aus `+0x1a` die WURFLAENGE des Schattenvolumens
+ * (`obj+0x1b8`: Laenge = +0x1a, Richtung (0, -L, 0), 1 Scheibe) -- genau wie
+ * beim SHAD-Netz der Figuren. `+0x18 = 1` ist der "Netztyp 1" in
+ * `FUN_8c0c4ce0`: dort wird die Richtung ROH als Schritt genommen, ohne Tor
+ * und ohne Drehung -- im Kameraraum, in dem die Punkte liegen. Das Viereck
+ * ist also der Deckel eines Quaders, der um 100 (alle 150 Korpusstellen)
+ * nach unten reicht, und abgedunkelt wird mit der globalen Cheap-Shadow-
+ * Intensitaet. Der Port zeichnet weiter das flache Viereck mit Alpha =
+ * +0x1a/255 (unten); der Umbau auf den Volumenpass ist offen.
+ *
  * NICHT hier: das Zeichnen. Der Port hat keinen Schattenrenderer (siehe
  * `API[153]`/`kmSetCheapShadowMode`). Was hier steht, ist die Geometrie --
  * gerechnet aus dem echten Modell, nicht geraten -- und `objtype_dump()`
@@ -188,6 +200,11 @@ typedef struct {
     int   shadow_tint;        /* fr7 als u16, DC-Feld +0x1a                */
     int   shadow_verts;       /* wie viele Vertices die Box gebildet haben */
 
+    /* (869) API[51]: jede Oberflaeche jedes Unterobjekts dieses Typs bekommt
+     * Bit 0x20 (`0x1020` = Grund- und ENVM-Schicht) -- sie EMPFAENGT keinen
+     * Schatten mehr. Gelesen vom Objektzeichner ueber kmySetStripNoShadow. */
+    int   no_modvol;
+
     /* API[82]: die Klammern, die das .AAD-Manifest dieses Typs nennt.
      *
      * `api_082` hat sie bisher geladen, geprueft und **sofort wieder
@@ -241,6 +258,8 @@ int objtype_set_ground_shadow(int type, int space,
                               float y, int tint);
 
 const ObjTypeRecord *objtype_get(int type, int space);
+/* (869) API[51] */
+int  objtype_set_no_shadow(int type, int space);
 int  objtype_count(void);
 void objtype_reset_all(void);
 

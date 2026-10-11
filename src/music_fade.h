@@ -129,6 +129,19 @@ float music_fade_channel(int channel);
 
 void  music_fade_reset(void);
 
+/* (873) API[364] / FUN_8c02b8b8: der ABZUG je ADXT-Platz (0x8c1f5284[k]).
+ * FUN_8c02b804(pegel, k) rechnet wirksam = pegel * (1 - abzug[k]) * master
+ * -- 0 = voll, 0,5 = halb, 1 = stumm. Die Plaetze: 0/1 Musik, 2 Alarm-
+ * perkussion, 3 Cutscene-Ruf (positional_audio.h). Der Port hat EINEN
+ * Musikstrom fuer die Plaetze 0 und 1 und nimmt den groesseren Abzug der
+ * beiden -- benannte Abweichung; im Korpus setzt LEILA_OFFICE_AS beide
+ * immer gleich. Kein Reset: das Feld liegt im BSS, und das Skript nimmt
+ * seinen Abzug selbst zurueck. */
+void  music_fade_set_duck(int slot, float amount);
+float music_fade_duck(int slot);
+/* HH_MUSIC_DUCK_TEST=1: die Rechnung mit Werten, einmal beim Start. */
+void  music_fade_duck_selftest(void);
+
 /* HH_MUSIC_FADE=0 schaltet die Blenden ab (Kontrollarm: der Pegel bleibt
  * dann der von API[607]). HH_MUSIC_FADE_TRACE=1 druckt jeden Start und
  * jedes Erreichen des Ziels. */

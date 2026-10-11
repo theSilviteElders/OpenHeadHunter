@@ -10,6 +10,7 @@ static struct { float cur, target, step; } g_ch[MUSIC_FADE_CHANNELS] = {
 };
 static float g_base        = 1.0f;   /* 0x8c24d854, API[607] */
 static float g_master_base = 1.0f;   /* 0x8c24d850, kein belegter Schreiber */
+static float g_duck[4];              /* (873) 0x8c1f5284, API[364] */
 
 static int enabled(void)
 {
@@ -111,11 +112,24 @@ float music_fade_channel(int channel)
     return g_ch[channel].cur;
 }
 
+void music_fade_set_duck(int slot, float amount)
+{
+    if (slot < 0 || slot >= 4) return;
+    g_duck[slot] = amount;
+}
+
+float music_fade_duck(int slot)
+{
+    return (slot >= 0 && slot < 4) ? g_duck[slot] : 0.0f;
+}
+
 float music_fade_level(void)
 {
     /* FUN_8c09ed38(1) * FUN_8c09ed38(0), die Form jedes Verbrauchers. */
     if (!enabled()) return g_base;
     float v = g_base * g_ch[1].cur * g_master_base * g_ch[0].cur;
+    /* (873) FUN_8c02b804: * (1 - abzug[platz]); Musik = Platz 0 oder 1. */
+    v *= 1.0f - (g_duck[0] > g_duck[1] ? g_duck[0] : g_duck[1]);
     if (v < 0.0f) v = 0.0f;
     if (v > 1.0f) v = 1.0f;
     return v;
@@ -124,4 +138,30 @@ float music_fade_level(void)
 int music_fade_volume255(void)
 {
     return (int)(music_fade_level() * 255.0f + 0.5f);
+}
+
+void music_fade_duck_selftest(void)
+{
+    static int done = 0;
+    float save[4];
+    int k, v0, v2, v01, back, fail = 0;
+    if (done || !getenv("HH_MUSIC_DUCK_TEST")) return;
+    done = 1;
+    for (k = 0; k < 4; k++) save[k] = g_duck[k];
+    for (k = 0; k < 4; k++) g_duck[k] = 0.0f;
+    v0 = music_fade_volume255();
+    music_fade_set_duck(2, 0.5f);           /* Kontrolle: Alarmperkussion */
+    v2 = music_fade_volume255();
+    music_fade_set_duck(0, 0.5f);           /* LEILA_OFFICE_AS: 0, 1, 2 */
+    music_fade_set_duck(1, 0.5f);
+    v01 = music_fade_volume255();
+    for (k = 0; k < 4; k++) music_fade_set_duck(k, 0.0f);
+    back = music_fade_volume255();
+    fprintf(stderr, "[duck-test] Pegel %d, nur Platz 2 -> %d, Plaetze 0-2 auf 0,5 -> %d, "
+            "zurueck -> %d\n", v0, v2, v01, back);
+    if (v2 != v0) { fail++; fprintf(stderr, "[duck-test] ABWEICHUNG: Platz 2 aendert die Musik\n"); }
+    if (v01 != (int)((float)v0 * 0.5f + 0.5f)) { fail++; fprintf(stderr, "[duck-test] ABWEICHUNG: kein halber Pegel\n"); }
+    if (back != v0) { fail++; fprintf(stderr, "[duck-test] ABWEICHUNG: nicht zurueck\n"); }
+    for (k = 0; k < 4; k++) g_duck[k] = save[k];
+    fprintf(stderr, "[duck-test] %s (%d Abweichungen)\n", fail ? "FEHLER" : "in Ordnung", fail);
 }

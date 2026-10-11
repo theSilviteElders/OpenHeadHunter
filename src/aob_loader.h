@@ -661,6 +661,14 @@ typedef struct {
     uint32_t texa_start[AOB_MAX_SURFACES];      /* frame count at start   */
     uint16_t texa_paused_pos[AOB_MAX_SURFACES]; /* obj+0x1f8 when frozen  */
     uint8_t  texa_paused[AOB_MAX_SURFACES];     /* the byte at +0x94      */
+    /* (872) obj+0x1a8 [+8]: der Rahmenwaehler einer INDEXgewaehlten TEXA
+     * (Flag 1 -> Registraturtyp 4, `FUN_8c0c098c`). `FUN_8c0ecbb4` setzt
+     * je Zeichnung cursor = [+8], gekappt auf Laenge-1; der Erbauer
+     * `FUN_8c09934a` legt 0 an. Gestellt von `API[26]` (Tuerleuchten),
+     * von der Engine fuer Waffenicons (`FUN_8c07d808`) und Verkehrsfarben
+     * (`FUN_8c0394a6`). Zeitgesteuerte TEXA (Typ 8) ignorieren ihn, solange
+     * [+0xc] = 0xffff ist -- dann gilt Bildzaehler % Laenge. */
+    uint16_t texa_index[AOB_MAX_SURFACES];
 
     /* ENVM/ENVS environment mapping -- entries 2 and 3 of the same SURF
      * sub-tag table. A surface carrying one of these has TWO texture layers:
@@ -870,6 +878,13 @@ uint32_t aob_surf_vram_now(const AOBModel *model, int si);
  * `hold_delay` <= 0 is stored as 1, the rate playback already ran at. */
 void aob_texa_play(AOBModel *model, int hold_delay);
 void aob_texa_pause(AOBModel *model);
+/* (872) API[26] / FUN_8c0218f4: [+8] = value auf jeder animierten Flaeche,
+ * aber nur, wenn value <= Zahl dieser Flaechen (der ROM vergleicht genau so,
+ * `cmp/gt` gegen obj+0x1a8 [+0]). Gibt die Zahl der gestellten Flaechen. */
+int  aob_texa_select(AOBModel *model, int value);
+/* (872) Nur den Waehler der n-ten animierten Flaeche -- [+8][n], wie
+ * FUN_8c0394a6 ([+8][0]) und FUN_8c07d808 ihn setzen. */
+void aob_texa_index_set(AOBModel *model, int nth, int value);
 
 /* The surface's current sequence position, and via `out_frame` the frame
  * index it selects. -1 when the surface has no TEXA animation. */

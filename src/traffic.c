@@ -94,6 +94,15 @@ static const float s_ride_height[17] = {
     47.200f
 };
 
+/* (872) Feld +0x00 derselben 0x34-Tabelle bei 0x8c148908, Startwerte aus
+ * dem Abbild (kein Schreiber im ROM): der TEXA-RAHMEN, den `FUN_8c0394a6`
+ * beim Indienststellen in `obj+0x1a8 [+8][0]` legt. Nur die vier Honda-
+ * Plaetze 2-5 tragen etwas -- 0, 1, 2, 3, die vier Farbrahmen der Honda-
+ * TEXA (Flag 1, 4 Rahmen). Ohne das liefen die Hondas durch alle Farben. */
+static const int s_colour_frame[17] = {
+    0, 0, 0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+
 /* Das Tor aus der Bildschleife. Anfangswert wie im ROM-Abbild: 1. */
 static int s_enabled = 1;
 
@@ -467,6 +476,8 @@ int traffic_add(int type_handle, int type_space,
             }
             o->type_handle = type_handle;
             o->type_space  = type_space;
+            if (c->slot >= 0)
+                aob_texa_index_set(o->aob_model, 0, s_colour_frame[c->slot]);
             c->obj = o;
         }
     }

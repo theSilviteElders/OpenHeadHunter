@@ -61028,3 +61028,71 @@ durchscheinendes Viereck mit Alpha = `+0x1a`/255.
   auf Hüfthöhe −50. Abgedunkelt wird ein Rechteck auf Boden und Gitter; der Held selbst
   bleibt hell.
 Regression 11 12 27 47 32 15: err=0.
+
+## (872) Index-TEXA stehen still; API[26] stellt Türleuchten; Hondas bekommen ihre Farbe
+
+Offen aus (868): „Was auf der DC eine TEXA startet, ist nicht gelesen.“ Gefunden über
+`API[26]` (64 cd1-Stellen, zweithöchste Nachfrage unter den wirkungslosen APIs).
+
+**ROM:**
+- `obj+0x1a8` ist der **Texturanimations-Zustand** je Objekt. Der Zeichner
+  `FUN_8c0c3c04` ruft je Zeichnung `FUN_8c0ecbb4`, und der setzt den Cursor
+  (`tex+0x16`) jeder animierten Fläche:
+  - **Typ 4** (TEXA mit Flag 1; `FUN_8c0c098c`: Flag≠0 → 4, Flächen-TEXA mit Flag 0
+    → 8): Cursor = `[+8][i]`, gekappt auf Länge−1. Der Erbauer legt 0 an.
+  - **Typ 8**: Cursor = `[+8][i]`, aber bei `[+0xc]` = 0xFFFF (Vorgabe) wird er mit
+    `_DAT_8c14a218 % Länge` überschrieben (`FUN_8c123c94`, roh gelesen). Das ist der
+    freie Lauf, den der Port schon hatte. Mit `[+0xc]` = N gibt es N Durchläufe und
+    danach den letzten Rahmen, mit 0 steht er still.
+- `API[26]` (`FUN_8c0218f4`, roh gelesen): Der erste Pop ist der Rahmen, der zweite das
+  Objekt. Geschrieben wird **`[+8]`** (`mov.l @(8,r0),r0`), nicht `[+0xc]` wie der alte
+  Kommentar sagte, und nur bei `wert ≤ satz[0]`. Dazu kommt `enemy+0x4d30 = 1`, falls
+  der Griff einem Gegner gehört.
+- Die Aufrufstellen sind Türen: `API[345](n)`, dann `API[26](tür, 2/1)` direkt nach
+  `API[339]`/`[340]`. Gestellt wird die Türleuchte (`VR_DOOR_LIGHT`,
+  `Door_new_biostorage`, Flag 1, 3 Rahmen).
+- Verkehr: `FUN_8c0394a6` legt `[+8][0]` = Feld +0 der 0x34-Fahrzeugtabelle bei
+  `0x8c148908`. Dieses Feld hat keinen Schreiber, die Startwerte stehen im Abbild:
+  Slots 2/3/4/5 (Honda) = **0/1/2/3**, alle anderen 0.
+
+**Korpus, TEXA mit Flag 1:**
+
+| Anzahl | TEXA | Modelle |
+|---|---|---|
+| 87 | `InvItems` | HUD; `hud_sprite` wählt schon selbst |
+| 29 | `Honda` | 4 Farben |
+| 19 | `safe` / `safe_select` | Tresor |
+| 6 | `Door_new_biostorage` | Türleuchten |
+| 4 | `Wireframe_colours` | VR-Gegner |
+| 7 | Lichtwechsel-Flächen | E3_HQ* |
+
+Der Port ließ **alle** frei laufen: Hondas wechselten jedes Bild die Farbe,
+Türleuchten blinkten.
+
+**Port:**
+- `AOBModel.texa_index[]` (`[+8]`): `texa_seq_pos()` liefert bei Flag 1 den
+  gekappten Wähler.
+- `aob_texa_select()` (`API[26]`, mit der ROM-Prüfung) und `aob_texa_index_set()`
+  (n-te Fläche).
+- `traffic.c` `s_colour_frame[17]` beim Spawn.
+- WIP `asb_api.c`: `api_026` ruft `aob_texa_select`.
+- Kontrollarm `HH_TEXA_INDEX_OFF=1` (wieder freier Lauf).
+
+**Gemessen:**
+- LICENCE_C04 (Index 48): `API[26]` feuert: Objekt 115, Rahmen 1, 3 Flächen.
+- Vorübergehende Spur, abgetastet je **31** Bilder: Die Türleuchte bleibt auf Rahmen 1
+  (131/131). Im Kontrollarm lief sie 0/1/2 (je 45).
+- Bei Abtastung je 30 Bilder zeigte der Kontrollarm stur Rahmen 0, weil Länge 3 die 30
+  teilt. Wieder die Falle aus der TEXA-Notiz: Eine umlaufende Größe ist ein schlechter
+  Zeuge.
+- `aob_preview S14_FA.AHF HONDA.AOB`, 4 Folgebilder:
+  - mit Fix 0/0/0 Pixel Unterschied;
+  - Kontrollarm 12147/8758/8680 (weiß → weiß → rot → blau).
+- Regression 11 12 27 47 32 15 48: err=0.
+
+**Offen:**
+- Wer `Wireframe_colours` (VR-Gegner) und die E3-Lichtwechsel stellt, ist nicht
+  gelesen. Sie stehen jetzt auf Rahmen 0, wie der Erbauer sie anlegt.
+- `enemy+0x4d30` hat keinen gelesenen Leser.
+- Die Zähl-/Einfrierlogik von `[+0xc]` (Typ 8) hat nur Engine-Schreiber
+  (`FUN_8c061e7c` Laserflammen); nicht gebaut.

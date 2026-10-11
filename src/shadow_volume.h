@@ -145,10 +145,12 @@
  *      Streifen Kappe nah/fern und Seitenvierecke, `FUN_8c011b28` legt je
  *      Ecke nah = M*p + versatz und fern = nah + schritt in den Kameraraum
  *      und meldet 0, sobald ein Punkt bei z < 1 liegt.
- *   e) Offen: der Held (Modus 5) und das Motorrad (Modus 6) bekommen ihre
+ *   e) (870) Der Held (Modus 5) und das Motorrad (Modus 6) bekommen ihre
  *      Wurfrichtung je Bild aus `obj+0xfc` (`FUN_8c03f60c`, kopiert 12 Byte
- *      nach `obj+0x1b8`). Was `obj+0xfc` beim Helden ist, ist nicht
- *      gelesen; der Port wirft senkrecht nach unten wie der Erbauer.
+ *      nach `obj+0x1b8`). `obj+0xfc` ist die Richtung des gebundenen
+ *      Lichts (todo (75): `obj+0xf8` ist ein Lichtsatz, +4 = Richtung,
+ *      `FUN_8c0c7054` blendet sie aus `obj+0x1b0`). Der Port nimmt
+ *      `hh_light_bound_dir()`; ohne Bindung bleibt es senkrecht.
  */
 #ifndef HH_SHADOW_VOLUME_H
 #define HH_SHADOW_VOLUME_H

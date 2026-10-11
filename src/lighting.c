@@ -210,6 +210,16 @@ void hh_light_note_sun_light(const void *model_key, int light)
     if (b) b->light = light;
 }
 
+int hh_light_bound_dir(const void *model_key, float out[3])
+{
+    HhSunBinding *b = model_key ? sun_slot(model_key, 0) : NULL;
+    if (!b || b->light < 0 || b->light >= g_asw_lights.count || !out) return 0;
+    const AswLight *l = &g_asw_lights.lights[b->light];
+    if (!l->has_dir) return 0;
+    out[0] = l->dir[0]; out[1] = l->dir[1]; out[2] = l->dir[2];
+    return 1;
+}
+
 int hh_light_blend_sun(const void *model_key, float target, int light)
 {
     if (!model_key) return 0;

@@ -1916,9 +1916,15 @@ static int aob_load_data(const uint8_t *data, int file_size,
             break;
 
         case TAG('S','H','A','D'): {
-            uint16_t flag = 0;
+            /* (869) FUN_8c0bdd40 Fall 3: u16, und wenn ungleich 0 die
+             * Wurflaenge als u16 -- siehe AOBModel.shadow_len. */
+            uint16_t flag = 0, len = 0;
             buf_read(&flag, 2, 1, data, &offset, file_size);
-            if (flag != 0) offset += 2;
+            if (flag != 0) buf_read(&len, 2, 1, data, &offset, file_size);
+            if (flag != 0 && len != 0) {
+                model->shadow_len  = len;
+                model->shadow_node = cur_obj_node;
+            }
             break;
         }
 
@@ -2328,6 +2334,11 @@ done:
         if (ni < 0 || ni >= model->node_count) continue;
         if (strcasestr(model->nodes[ni].name, "CHEAPSHADOW") != NULL)
             model->surf_visible[si] = 0;
+        /* (869) Das Schattennetz nach der ROM-Regel: die Flaechen des
+         * SHAD-Unterobjekts. Im Korpus deckungsgleich mit der Namensregel
+         * oben (22 SHAD-Tags, 22 CHEAPSHADOW-Unterobjekte). */
+        if (model->shadow_len > 0 && ni == model->shadow_node)
+            model->surf_shadow[si] = 1;
     }
 
     const char *slash = strrchr(dbgname, '\\');

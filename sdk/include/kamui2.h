@@ -139,6 +139,17 @@ void kmChangeStripModifierInstruction(int mode);
  * Point sampling is the DC's default -- see todo.md (51). */
 void kmySetTextureFilter(int bilinear);
 void kmySetBlendAdditive(int additive);
+/* (869) Schattenvolumen (opake Modifier-Volume-Liste), siehe kamui2.c.
+ * Ein Volumen = Begin, beliebig viele Dreiecke in Weltkoordinaten, End;
+ * ausgewertet je Bild nach Opak+Durchstanz, vor Durchscheinend. */
+void kmyShadowVolumeBegin(void);
+void kmyShadowVolumeTri(const float a[3], const float b[3], const float c[3]);
+void kmyShadowVolumeEnd(void);
+int  kmyShadowVolumesDrawn(void);
+/* _kmSetCheapShadowMode: Intensitaet 0..255 und ein/aus (API[153]). */
+void kmySetShadowIntensity(int value, int enabled);
+/* API[51]: folgende Streifen empfangen keinen Schatten (Oberflaechenbit 0x20). */
+void kmySetStripNoShadow(int on);
 /* Debug A/B override: 0 = per-surface (correct), 1 = force bilinear
  * (pre-(51) behaviour), 2 = force point sampling. */
 void kmySaveScreenshotNumbered(void);

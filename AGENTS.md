@@ -12,8 +12,8 @@ _Milestone: all 612 entries have a stack-correct pop/push shape — zero bare `(
 `▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓` **100.0%** (48067/48067)
 
 **3. ASB script-API effect coverage** — CALL_API entries that actually *do* something, not just balance the stack
-`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░` **67.4%** (417/619)
-_The gap between Bar 1 and Bar 3 is the real remaining work: 202 entries are correctly identified and stack-correct, but inert — the DC does something there and this port does not._
+`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░` **67.5%** (418/619)
+_The gap between Bar 1 and Bar 3 is the real remaining work: 201 entries are correctly identified and stack-correct, but inert — the DC does something there and this port does not._
 
 _Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.AAD` `.ABD` `.ACM` `.ACT` `.ADP` `.AGD` `.AIA` `.AMA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.AVQ` `.AVT` `.CSV` `.PPF` `.PVR` `.SEQ` `.TXT`); it measures asset-pipeline ingestion only. Bar 3 counts the same 619 entries as Bar 1, but by whether the handler body contains any statement beyond `asb_pop_*(s);` / `asb_push_*(s, <numeric literal>);` / `for (…) asb_pop_*(s);` / `(void)s;` — i.e. whether the behaviour runs, not whether it is understood. Bars 1 and 2 measure knowledge and ingestion and both saturated; Bar 3 is the one that still has room, and it is deliberately the pessimistic reading. None of the three implies the game is playable at 100%; all are necessary, none is sufficient. Regenerate: `python3 tools/progress_bars.py` (`--verbose` also lists the extension breakdown and the inert API indices). `--verbose` also splits the inert handlers by WHY they are inert; that split reads the handler comments, so a handler whose reason is written in wording the phrase list does not know counts as unexplained and lands back on the work queue. Write a new refusal as an explicit `INERT: <reason>` marker in the comment -- that is recognised outright and needs no phrase to match. Recompute after implementing/relabeling ASB APIs, wiring an existing API to a real subsystem, or adding a new file-format loader.
 
@@ -686,7 +686,7 @@ Extracted from the Dreamcast binary string pool at 0x8C13DBEC (108 bytes of poin
 | 0 |NAME | 0x00 | Object name string |
 | 1 |OBLI | 0x01 | Oblique/transform data |
 | 2 |ALPA | 0x02 | Alpha/transparency (1 byte) |
-| 3 |SHAD | 0x03 | Shadow data (u16 + conditional u16) |
+| 3 |SHAD | 0x03 | Marks the sub-object as the type's **shadow-volume mesh**: u16 on, then u16 throw length (300 Jack/Angela/Greywolf, 200 BIKEJACK; 22 tags = the 22 CHEAPSHADOW sub-objects). See `src/shadow_volume.h`, todo (869) |
 | 4 |2DOB | 0x04 | 2D object |
 | 5 |3DND | 0x05 | 3D node flag clear |
 | 6 |2DND | 0x06 | 2D node flag set |

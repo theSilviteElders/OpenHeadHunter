@@ -1,6 +1,11 @@
 /* shadow_volume.c -- siehe shadow_volume.h fuer die Grundwahrheit. */
 
 #include "shadow_volume.h"
+#include "object.h"
+#include "aob_loader.h"
+#include "camera.h"
+#include "object_type.h"
+#include "kamui2.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -59,6 +64,12 @@ ShadowDesc *shadow_desc_for(int obj_handle)
     memset(&g_desc[free_slot], 0, sizeof(g_desc[free_slot]));
     g_desc[free_slot].obj  = obj_handle;
     g_desc[free_slot].live = 1;
+    /* (869) Wie der Erbauer `FUN_8c09934a`: 1 Scheibe, Richtung senkrecht
+     * nach unten. Die Laenge setzt der Aufrufer (`API[154]`); der DC traegt
+     * hier die SHAD-Laenge ein und richtet (0, -L, 0) aus -- normiert wird
+     * die Richtung ohnehin. */
+    g_desc[free_slot].d.slices = 1;
+    g_desc[free_slot].d.dir[1] = -1.0f;
     return &g_desc[free_slot].d;
 }
 
@@ -87,6 +98,7 @@ void shadow_set_cheap_percent(float percent)
 
     g_cheap_value   = (v < 0x100) ? v : SHADOW_CHEAP_MAX;
     g_cheap_enabled = (v >= 0);
+    kmySetShadowIntensity(g_cheap_value, g_cheap_enabled);   /* (869) */
 }
 
 int shadow_cheap_intensity(void) { return g_cheap_value; }
@@ -158,6 +170,202 @@ void shadow_volume_offset(const float step[3], int slice, float out[3])
     out[2] = step[2] * (float)slice;
 }
 
+/* ---- (869) Der Zeichenweg ---------------------------------------- */
+
+#define SV_STRIP_MAX 512
+
+/* Weltpunkt -> DC-Kameraraum (z nach vorn). GL schaut entlang -z. */
+static void sv_to_cam(const float v[16], const float p[3], int is_point, float out[3])
+{
+    float w = is_point ? 1.0f : 0.0f;
+    out[0] =   v[0] * p[0] + v[4] * p[1] + v[8]  * p[2] + v[12] * w;
+    out[1] =   v[1] * p[0] + v[5] * p[1] + v[9]  * p[2] + v[13] * w;
+    out[2] = -(v[2] * p[0] + v[6] * p[1] + v[10] * p[2] + v[14] * w);
+}
+
+/* Wohin die Dreiecke gehen: der Renderer, oder der Selbsttest. */
+static void (*sv_sink)(const float *, const float *, const float *);
+static int sv_skip_end_edge;   /* nur der Kontrollarm des Selbsttests */
+
+static void sv_tri(const float *a, const float *b, const float *c)
+{
+    if (sv_sink) sv_sink(a, b, c);
+    else         kmyShadowVolumeTri(a, b, c);
+}
+
+static void sv_quad(const float *a, const float *b, const float *a2, const float *b2)
+{
+    /* Ein 4er-Streifen (a, b, a', b') wie in `FUN_8c0bdd40`. */
+    sv_tri(a, b, a2);
+    sv_tri(b, a2, b2);
+}
+
+/* Ein Prisma fuer einen Streifen mit n Ecken (`near`), versetzt um `step`. */
+static void sv_prism(float (*nearp)[3], int n, const float step[3])
+{
+    static float farp[SV_STRIP_MAX][3];
+    int k;
+    for (k = 0; k < n; k++) {
+        farp[k][0] = nearp[k][0] + step[0];
+        farp[k][1] = nearp[k][1] + step[1];
+        farp[k][2] = nearp[k][2] + step[2];
+    }
+    if (!sv_sink) kmyShadowVolumeBegin();
+    /* Die beiden Kappen: der Streifen selbst, nah und fern. */
+    for (k = 0; k + 2 < n; k++) {
+        sv_tri(nearp[k], nearp[k + 1], nearp[k + 2]);
+        sv_tri(farp[k],  farp[k + 1],  farp[k + 2]);
+    }
+    /* Die Seiten: Anfangskante (0,1), gerade Kette, ungerade Kette,
+     * Endkante (n-2, n-1) -- der Rand eines Dreiecksstreifens. */
+    sv_quad(nearp[0], nearp[1], farp[0], farp[1]);
+    for (k = 0; k + 2 < n; k += 2)
+        sv_quad(nearp[k], nearp[k + 2], farp[k], farp[k + 2]);
+    for (k = 1; k + 2 < n; k += 2)
+        sv_quad(nearp[k], nearp[k + 2], farp[k], farp[k + 2]);
+    if (!sv_skip_end_edge)
+        sv_quad(nearp[n - 2], nearp[n - 1], farp[n - 2], farp[n - 1]);
+    if (!sv_sink) kmyShadowVolumeEnd();
+}
+
+static int sv_handle_of(const GameObject *obj)
+{
+    ObjectManager *mgr = objman_get_global();
+    int i;
+    if (!mgr) return -1;
+    for (i = 0; i < mgr->count; i++)
+        if (objman_get(mgr, i) == obj) return i;
+    return -1;
+}
+
+int shadow_volume_receives(const GameObject *obj)
+{
+    const ObjTypeRecord *t;
+    if (!obj) return 1;
+    if (obj->aob_model && obj->aob_model->shadow_len > 0) return 0;
+    t = obj->type_handle > 0 ? objtype_get(obj->type_handle, obj->type_space) : NULL;
+    return !(t && t->no_modvol);
+}
+
+int shadow_volume_emit(const GameObject *obj)
+{
+    static int off = -1;
+    const AOBModel *model;
+    const ShadowDesc *d;
+    ShadowDesc cd;
+    float proj[16], view[16], pos[3], pos_cam[3], dir_cam[3], step_cam[3];
+    float step[3], dlen, slen;
+    int slices, si, sl, emitted = 0;
+    static const float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+
+    if (off < 0) { const char *e = getenv("HH_SHADOW_OFF"); off = (e && e[0] == '1'); }
+    if (off || !obj) return 0;
+    model = obj->aob_model;
+    if (!model || model->shadow_len <= 0 || model->node_count == 0) return 0;
+    if (!camera_get_world_matrices(proj, view)) return 0;
+
+    /* Der Satz bei `obj+0x1b8`: aus der Nebentabelle, wenn ein Skript ihn
+     * angefasst hat (`API[154]`), sonst die Vorgabe des Erbauers. */
+    d = shadow_desc_peek(sv_handle_of(obj));
+    if (d) {
+        cd = *d;
+    } else {
+        shadow_desc_reset(&cd);
+        cd.length = model->shadow_len;
+        cd.slices = 1;
+        cd.dir[1] = -1.0f;
+    }
+
+    if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+        pos[0] = obj->world_matrix[3];
+        pos[1] = obj->world_matrix[7];
+        pos[2] = obj->world_matrix[11];
+    } else {
+        pos[0] = obj->pos[0]; pos[1] = obj->pos[1]; pos[2] = obj->pos[2];
+    }
+    sv_to_cam(view, pos, 1, pos_cam);
+
+    /* `DAT_8c148cb0` = 1 (gesetzt in `FUN_8c094e6c`): die Richtung wird
+     * vor der Rechnung in den Kameraraum gedreht. */
+    {
+        float wd[3] = { cd.dir[0], cd.dir[1], cd.dir[2] };
+        sv_to_cam(view, wd, 0, dir_cam);
+        cd.dir[0] = dir_cam[0]; cd.dir[1] = dir_cam[1]; cd.dir[2] = dir_cam[2];
+    }
+    slices = shadow_volume_step(&cd, 0, pos_cam, step_cam);
+    if (slices <= 0) return 0;
+
+    /* Zurueck in die Welt: die Klemmung aendert nur die LAENGE, die
+     * Richtung bleibt die der Weltrichtung. */
+    slen = sqrtf(step_cam[0]*step_cam[0] + step_cam[1]*step_cam[1] + step_cam[2]*step_cam[2]);
+    {
+        float wd[3] = { d ? d->dir[0] : 0.0f, d ? d->dir[1] : -1.0f, d ? d->dir[2] : 0.0f };
+        dlen = sqrtf(wd[0]*wd[0] + wd[1]*wd[1] + wd[2]*wd[2]);
+        if (dlen == 0.0f) return 0;
+        step[0] = wd[0] / dlen * slen;
+        step[1] = wd[1] / dlen * slen;
+        step[2] = wd[2] / dlen * slen;
+    }
+
+    for (si = 0; si < model->surface_count; si++) {
+        int idx_start, idx_count, idx_end, n_strips, s, idx, bone, bni;
+        const float *m;
+        if (!model->surf_shadow[si]) continue;
+        idx_start = model->surf_idx_start[si];
+        idx_count = model->surf_idx_count[si];
+        if (idx_count < 3) continue;
+        idx_end = idx_start + idx_count;
+        if (idx_end > model->index_count) idx_end = model->index_count;
+
+        bone = model->surf_bone[si];
+        bni  = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+        m    = (bni >= 0 && bni < model->node_count) ? model->nodes[bni].world_matrix : identity;
+
+        n_strips = model->surf_strip_count[si];
+        idx = idx_start;
+        for (s = 0; s < (n_strips > 0 ? n_strips : 1) && idx < idx_end; s++) {
+            static float pts[SV_STRIP_MAX][3];
+            int slen_i = (n_strips > 0) ? (int)model->surf_strip_lens[si][s] : idx_count;
+            int n = 0, k, behind = 0;
+            for (k = 0; k < slen_i && idx < idx_end; k++, idx++) {
+                int vi = model->indices[idx];
+                const float *bm;
+                if (vi < 0 || vi >= model->vertex_count || n >= SV_STRIP_MAX) continue;
+                bm = aob_resolve_vertex_matrix(model, vi, m);
+                aob_xform_point(bm, model->vertices[vi].x, model->vertices[vi].y,
+                                model->vertices[vi].z, &pts[n][0], &pts[n][1], &pts[n][2]);
+                n++;
+            }
+            if (n < 3) continue;
+            for (sl = 0; sl < slices; sl++) {
+                float off3[3], near3[SV_STRIP_MAX][3];
+                shadow_volume_offset(step, sl, off3);
+                behind = 0;
+                for (k = 0; k < n; k++) {
+                    float c[3], fp[3];
+                    near3[k][0] = pts[k][0] + off3[0];
+                    near3[k][1] = pts[k][1] + off3[1];
+                    near3[k][2] = pts[k][2] + off3[2];
+                    /* `FUN_8c011b28` gibt 0 zurueck, sobald ein Punkt (nah
+                     * oder fern) im Kameraraum bei z < 1 liegt; dann
+                     * unterbleiben die echten Dreiecke dieser Scheibe. */
+                    sv_to_cam(view, near3[k], 1, c);
+                    if (c[2] < 1.0f) behind = 1;
+                    fp[0] = near3[k][0] + step[0];
+                    fp[1] = near3[k][1] + step[1];
+                    fp[2] = near3[k][2] + step[2];
+                    sv_to_cam(view, fp, 1, c);
+                    if (c[2] < 1.0f) behind = 1;
+                }
+                if (behind) continue;
+                sv_prism(near3, n, step);
+                emitted++;
+            }
+        }
+    }
+    return emitted;
+}
+
 /* ------------------------------------------------------------------ */
 
 static int g_shadow_fail;
@@ -168,6 +376,44 @@ static void chk(int ok, const char *what)
 }
 
 static int near_eq(float a, float b) { return fabsf(a - b) < 1e-3f; }
+
+#define SV_CAP_MAX 256
+static float g_cap[SV_CAP_MAX][3][3];
+static int   g_cap_n;
+
+static void sv_capture(const float *a, const float *b, const float *c)
+{
+    if (g_cap_n >= SV_CAP_MAX) return;
+    memcpy(g_cap[g_cap_n][0], a, 12);
+    memcpy(g_cap[g_cap_n][1], b, 12);
+    memcpy(g_cap[g_cap_n][2], c, 12);
+    g_cap_n++;
+}
+
+static int sv_same(const float *a, const float *b)
+{
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+/* Kanten, die nicht genau zweimal vorkommen. */
+static int sv_open_edges(void)
+{
+    int t, e, u, f, open = 0;
+    for (t = 0; t < g_cap_n; t++)
+        for (e = 0; e < 3; e++) {
+            const float *p = g_cap[t][e], *q = g_cap[t][(e + 1) % 3];
+            int cnt = 0;
+            if (sv_same(p, q)) continue;
+            for (u = 0; u < g_cap_n; u++)
+                for (f = 0; f < 3; f++) {
+                    const float *r = g_cap[u][f], *w = g_cap[u][(f + 1) % 3];
+                    if ((sv_same(p, r) && sv_same(q, w)) || (sv_same(p, w) && sv_same(q, r)))
+                        cnt++;
+                }
+            if (cnt != 2) open++;
+        }
+    return open;
+}
 
 void shadow_volume_selftest(void)
 {
@@ -358,6 +604,41 @@ void shadow_volume_selftest(void)
             && shadow_desc_for(9999) == NULL, "Ueberlauf meldet sich");
         chk(shadow_desc_peek(4242) == NULL, "peek legt nicht an");
         shadow_desc_clear_all();
+    }
+
+    /* (869) Das Prisma je Streifen ist GESCHLOSSEN: jede Kante gehoert zu
+     * genau zwei Dreiecken. Nur dann zaehlt die Paritaet richtig -- ein
+     * offener Rand liesse Pixel neben dem Schatten kippen. Gerade und
+     * ungerade Eckenzahl, und ein Kontrollarm ohne die Endkante, der
+     * durchfallen MUSS. */
+    {
+        int nn, ctl;
+        for (ctl = 0; ctl < 2; ctl++) {
+            for (nn = 3; nn <= (ctl ? 4 : 9); nn++) {
+                float pts[16][3], step[3] = { 0.0f, -300.0f, 0.0f };
+                int k, open = 0;
+                for (k = 0; k < nn; k++) {           /* ein Zickzack-Band */
+                    pts[k][0] = (float)(k / 2) * 10.0f;
+                    pts[k][1] = 700.0f + (float)k;
+                    pts[k][2] = (k & 1) ? 10.0f : 0.0f;
+                }
+                g_cap_n = 0;
+                sv_sink = sv_capture;
+                sv_skip_end_edge = ctl;
+                sv_prism(pts, nn, step);
+                sv_sink = NULL;
+                sv_skip_end_edge = 0;
+                open = sv_open_edges();
+                if (!ctl)
+                    fprintf(stderr, "[shadow-test] Prisma n=%d: %d Dreiecke, %d offene Kanten\n",
+                            nn, g_cap_n, open);
+                else
+                    fprintf(stderr, "[shadow-test] Kontrolle ohne Endkante n=%d: %d offene Kanten\n",
+                            nn, open);
+                chk(ctl ? open > 0 : (open == 0 && g_cap_n == 2 * (nn - 2) + 2 * (nn + 0)),
+                    ctl ? "Kontrollarm muss offen sein" : "Prisma geschlossen");
+            }
+        }
     }
 
     fprintf(stderr, "[shadow-test] %s (%d Abweichungen)\n",

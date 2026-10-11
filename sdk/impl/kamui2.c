@@ -500,6 +500,10 @@ typedef struct {
      * cannot say it (681).  0 = none; 2 = the mode that matched the
      * un-culled scene pixel for pixel, set by the object renderers. */
     int      cull;
+    /* (869) Bit 5 des Oberflaechenworts (`API[51]`): diese Flaeche EMPFAENGT
+     * keinen Schatten. `FUN_8c0c3fa4` setzt sonst im Polygonkopf Bit 7 von
+     * Obj Control (Modifier-Volume ein). Hier: das Stencilbit 0x80 bleibt 0. */
+    int      no_modvol;
 } RecordedStrip;
 
 typedef struct {
@@ -525,6 +529,11 @@ typedef struct {
 
 static RenderContext g_ctx[CTX_COUNT];
 static int g_active_ctx = CTX_LIST;
+
+/* (869) Schattenvolumen -- siehe kmyShadowVolumeBegin() weiter unten. */
+static int g_no_modvol = 0;
+static int g_have_stencil = 0;
+static int kmy_receiver_ctx(int ctx);
 
 // Post-render hook — called after render_contexts() in kmRender, before swap
 static void (*g_post_render_hook)(void) = NULL;
@@ -596,10 +605,18 @@ int kmyInitializeDriver(void)
         sdl_subsystems |= SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER;
     SDL_Init(sdl_subsystems);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    /* (869) Schattenvolumen brauchen einen Stencilpuffer. */
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     window = SDL_CreateWindow("Headhunter PC",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         init_w, init_h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     ctx = SDL_GL_CreateContext(window);
+    {   GLint sb = 0;
+        glGetIntegerv(GL_STENCIL_BITS, &sb);
+        g_have_stencil = (sb >= 8);
+        fprintf(stderr, "[kamui2] Stencil: %d Bit%s\n", (int)sb,
+                g_have_stencil ? "" : " -- Schattenvolumen AUS");
+    }
     display_w = init_w;
     display_h = init_h;
     glViewport(0, 0, display_w, display_h);
@@ -887,6 +904,20 @@ static void context_flush(int ctx)
 
     /* Der Zustand des laufenden Buendels. -2 heisst "noch keiner". */
     int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2, b_cull = -2;
+    int b_nomv = -2;
+
+    /* (869) Empfaenger markieren: jede opake/Durchstanz-Flaeche, die nicht
+     * per `API[51]` ausgenommen ist, setzt Stencilbit 0x80 dort, wo sie die
+     * Tiefe gewinnt. Der Schattenpass verdunkelt nur Pixel mit diesem Bit --
+     * so wie auf dem PVR2 nur Polygone mit Modifier-Bit vom opaken Volumen
+     * getroffen werden. Durchscheinendes bleibt unberuehrt (das Spiel wirft
+     * nur opake Volumen, `shadow_volume.h` b). */
+    int mark = g_have_stencil && kmy_receiver_ctx(ctx);
+    if (mark) {
+        glEnable(GL_STENCIL_TEST);
+        glStencilMask(0x80);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    }
 
     for (int s = 0; s < rc->strip_count; s++) {
         RecordedStrip *rs = &rc->strips[s];
@@ -898,8 +929,13 @@ static void context_flush(int ctx)
                          (rs->tex_enabled != b_tex) ||
                          (rs->filter_bilinear != b_filt) ||
                          (rs->blend_additive != b_blend) ||
-                         (rs->cull != b_cull);
+                         (rs->cull != b_cull) ||
+                         (mark && rs->no_modvol != b_nomv);
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
+        if (mark && st_changed && rs->no_modvol != b_nomv) {
+            glStencilFunc(GL_ALWAYS, rs->no_modvol ? 0x00 : 0x80, 0x80);
+            b_nomv = rs->no_modvol;
+        }
         /* (708) the per-strip cull, unless HH_CULL overrides the context */
         if (st_changed && rs->cull != b_cull) {
             if (cull_override < 0) switch (rs->cull) {
@@ -1024,6 +1060,10 @@ static void context_flush(int ctx)
     }
 
     batch_flush();
+    if (mark) {
+        glDisable(GL_STENCIL_TEST);
+        glStencilMask(0xff);
+    }
     glDisableClientState(GL_VERTEX_ARRAY);
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -1079,6 +1119,196 @@ static int hh_vtx_probe(void)
     return on;
 }
 
+
+/* ── (869) Schattenvolumen: die opake Modifier-Volume-Liste ────────────
+ *
+ * Auf der DC wirft `FUN_8c0c4ce0` je Objekt mit Schattensatz (`obj+0x1b8`)
+ * Volumen in die Liste 1 (Opaque Modifier Volume), unter Kopf-Instruktion 0
+ * fuer alle Dreiecke und "inside last polygon" fuer das Schlussdreieck
+ * (`shadow_volume.h`). Der PVR2 wertet ein Volumen per PARITAET aus: ein
+ * Pixel liegt drin, wenn ungerade viele Volumenflaechen VOR ihm liegen; die
+ * Volumen werden danach vereinigt. Im Cheap-Shadow-Modus
+ * (`_kmSetCheapShadowMode`) wird jedes getroffene Pixel eines Polygons mit
+ * Modifier-Bit mit der Intensitaet skaliert.
+ *
+ * Hier mit dem Stencilpuffer, Wort fuer Wort dieselbe Regel:
+ *   Bit 0x80  -- Empfaenger (gesetzt von den opaken Kontexten, s. oben)
+ *   Bit 0x01  -- Paritaet des LAUFENDEN Volumens (GL_INVERT je Flaeche,
+ *                die den Tiefentest besteht -- also VOR dem Pixel liegt)
+ *   Bit 0x02  -- im Schatten irgendeines Volumens (die Vereinigung)
+ * Nach jedem Volumen wird Bit 0x01 in Bit 0x02 umgelegt. Ohne diesen
+ * Schritt hoebe sich die Ueberlappung zweier Schatten auf (XOR statt ODER).
+ * Am Ende wird jedes Pixel mit 0x82 abgedunkelt.
+ *
+ * Die Paritaet ist unabhaengig von der Wickelrichtung -- wie auf der
+ * Hardware, die keine kennt. Z-pass, also wie der PVR2: liegt die Kamera im
+ * Volumen, kippt die Zaehlung. Dagegen klemmt `shadow_volume_step()` die
+ * Spitze auf z = 70 (die ROM-Regel). */
+#define KMY_SV_MAX_TRIS 16384
+#define KMY_SV_MAX_VOLS 64
+static float g_sv_tri[KMY_SV_MAX_TRIS][9];
+static int   g_sv_ntri;
+static int   g_sv_vol_start[KMY_SV_MAX_VOLS + 1];
+static int   g_sv_nvol;
+static int   g_sv_open;
+static int   g_sv_lost;
+static int   g_sv_drawn;
+static int   g_cheap_intensity = 0x99;   /* FUN_8c03f256: _kmSetCheapShadowMode(0x99) */
+static int   g_cheap_on = 1;
+
+static int kmy_receiver_ctx(int ctx)
+{
+    return ctx == CTX_OPAQUE0 || ctx == CTX_OPAQUE1 || ctx == CTX_OPAQUE2 ||
+           ctx == CTX_PUNCHTHROUGH;
+}
+
+void kmySetStripNoShadow(int on) { g_no_modvol = on ? 1 : 0; }
+
+void kmySetShadowIntensity(int value, int enabled)
+{
+    g_cheap_intensity = value < 0 ? 0 : value > 255 ? 255 : value;
+    g_cheap_on = enabled ? 1 : 0;
+}
+
+void kmyShadowVolumeBegin(void)
+{
+    if (g_sv_open) kmyShadowVolumeEnd();
+    if (g_sv_nvol >= KMY_SV_MAX_VOLS) { g_sv_lost++; return; }
+    g_sv_vol_start[g_sv_nvol] = g_sv_ntri;
+    g_sv_open = 1;
+}
+
+void kmyShadowVolumeTri(const float a[3], const float b[3], const float c[3])
+{
+    if (!g_sv_open) return;
+    if (g_sv_ntri >= KMY_SV_MAX_TRIS) { g_sv_lost++; return; }
+    float *t = g_sv_tri[g_sv_ntri++];
+    t[0] = a[0]; t[1] = a[1]; t[2] = a[2];
+    t[3] = b[0]; t[4] = b[1]; t[5] = b[2];
+    t[6] = c[0]; t[7] = c[1]; t[8] = c[2];
+}
+
+void kmyShadowVolumeEnd(void)
+{
+    if (!g_sv_open) return;
+    g_sv_open = 0;
+    if (g_sv_ntri > g_sv_vol_start[g_sv_nvol]) {
+        g_sv_nvol++;
+        g_sv_vol_start[g_sv_nvol] = g_sv_ntri;
+    }
+}
+
+int kmyShadowVolumesDrawn(void) { return g_sv_drawn; }
+
+static void sv_fullscreen_quad(void)
+{
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glBegin(GL_QUADS);
+    glVertex3f(-1.0f, -1.0f, 0.0f); glVertex3f( 1.0f, -1.0f, 0.0f);
+    glVertex3f( 1.0f,  1.0f, 0.0f); glVertex3f(-1.0f,  1.0f, 0.0f);
+    glEnd();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
+static void shadow_volume_pass(void)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_SHADOW_OFF"); off = (e && e[0] == '1'); }
+
+    if (g_sv_open) kmyShadowVolumeEnd();
+    g_sv_drawn = 0;
+    if (g_sv_lost) {
+        static int told = 0;
+        if (!told) { told = 1;
+            fprintf(stderr, "[kamui2] Schattenvolumen: Puffer voll, %d verworfen\n", g_sv_lost); }
+    }
+    {   /* HH_SHADOW_TRACE=1: Volumen und Dreiecke je 60 Bilder. */
+        static int tr = -1;
+        if (tr < 0) { const char *e = getenv("HH_SHADOW_TRACE"); tr = (e && e[0] == '1'); }
+        if (tr && frame_count % 60 == 0)
+            fprintf(stderr, "[kamui2] Bild %lu: %d Schattenvolumen, %d Dreiecke%s\n",
+                    (unsigned long)frame_count, g_sv_nvol, g_sv_ntri,
+                    off ? " (HH_SHADOW_OFF)" : "");
+    }
+    if (!g_have_stencil || off || g_sv_nvol == 0) {
+        g_sv_ntri = g_sv_nvol = g_sv_lost = 0;
+        return;
+    }
+
+    context_apply_projection(g_ctx[CTX_OPAQUE0].proj);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, &g_sv_tri[0][0]);
+
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_STENCIL_TEST);
+
+    for (int v = 0; v < g_sv_nvol; v++) {
+        int first = g_sv_vol_start[v], n = g_sv_vol_start[v + 1] - first;
+        /* Paritaet: jede Flaeche VOR dem Pixel kippt Bit 0x01. */
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glStencilMask(0x01);
+        glStencilFunc(GL_ALWAYS, 0, 0xff);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
+        glDrawArrays(GL_TRIANGLES, first * 3, n * 3);
+        /* Umlegen: wo 0x01 steht, 0x02 setzen und 0x01 loeschen.
+         * Test besteht bei (0x02 & 0x01) != (s & 0x01), also bei s&1 == 1;
+         * REPLACE schreibt 0x02 unter Maske 0x03. */
+        glDisable(GL_DEPTH_TEST);
+        glStencilMask(0x03);
+        glStencilFunc(GL_NOTEQUAL, 0x02, 0x01);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        sv_fullscreen_quad();
+        g_sv_drawn++;
+    }
+
+    /* HH_SV_SHOW=1: die Volumen rot; =2: Empfaenger (0x80) gruen;
+     * =3: im Schatten (0x02) gruen; =4: beides (das, was abgedunkelt wird). */
+    if (getenv("HH_SV_SHOW")) {
+        int mode = atoi(getenv("HH_SV_SHOW"));
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glStencilMask(0x00);
+        if (mode == 1) { glDisable(GL_STENCIL_TEST); glEnable(GL_DEPTH_TEST);
+            glColor4f(1,0,0,1); glDrawArrays(GL_TRIANGLES, 0, g_sv_ntri * 3); glEnable(GL_STENCIL_TEST); }
+        else { int ref = mode == 2 ? 0x80 : mode == 3 ? 0x02 : 0x82;
+            glStencilFunc(GL_EQUAL, ref, ref); glColor4f(0,1,0,1); sv_fullscreen_quad(); }
+        glColor4f(1,1,1,1);
+    }
+    /* Abdunkeln: nur Empfaenger (0x80) im Schatten (0x02). */
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (g_cheap_on) {
+        float f = (float)g_cheap_intensity / 255.0f;
+        glStencilMask(0x00);
+        glStencilFunc(GL_EQUAL, 0x82, 0x82);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+        glColor4f(f, f, f, 1.0f);
+        sv_fullscreen_quad();
+        glDisable(GL_BLEND);
+        glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    }
+
+    glDisable(GL_STENCIL_TEST);
+    glStencilMask(0xff);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    g_sv_ntri = g_sv_nvol = g_sv_lost = 0;
+}
 
 static void render_contexts(void)
 {
@@ -1147,8 +1377,13 @@ static void render_contexts(void)
             g_vtx_any[c] = 0;
         }
     }
-    for (int i = 0; i < CTX_COUNT; i++)
+    for (int i = 0; i < CTX_COUNT; i++) {
         context_flush(g_render_order[i]);
+        /* (869) Opak und Durchstanz sind fertig, Durchscheinendes kommt
+         * noch: hier liegt auf dem PVR2 die Auswertung der opaken
+         * Modifier-Volume-Liste. */
+        if (g_render_order[i] == CTX_PUNCHTHROUGH) shadow_volume_pass();
+    }
 }
 
 void kmySetRenderContext(int ctx)
@@ -1247,6 +1482,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].filter_bilinear = rc->current_filter;
         rc->strips[rc->strip_count].blend_additive  = rc->current_blend_additive;
         rc->strips[rc->strip_count].cull            = rc->current_cull;
+        rc->strips[rc->strip_count].no_modvol       = g_no_modvol;
         rc->strip_count++;
     }
 }
@@ -1538,7 +1774,9 @@ int kmRender(int flip)
         g_window_resized = 0;
     }
 
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClearStencil(0);
+    glStencilMask(0xff);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     if (km_phase_win() > 0.0) { kmp_clear += km_now_ms() - kmp_t0; kmp_t0 = km_now_ms(); }
 
     // Reset per-frame stats before drawing so the post-render hook sees

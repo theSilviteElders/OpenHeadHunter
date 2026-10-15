@@ -2648,7 +2648,13 @@ static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
         long t = (long)(uvan_clock() - model->texa_cstart[si]);
         if (t < 0) t = 0;
         int p = texa_count_frame(t, model->texa_index[si], model->texa_rep[si], a->seq_len);
-        return p >= a->seq_len ? a->seq_len - 1 : p;
+        if (p >= a->seq_len) p = a->seq_len - 1;
+        static int tr = -1; static uint32_t last = 0;
+        if (tr < 0) tr = getenv("HH_TEXA_COUNT_TRACE") ? 1 : 0;
+        if (tr && kmyGetFrameCount() / 60 != last) { last = kmyGetFrameCount() / 60;
+            fprintf(stderr, "[texa] Bild %u Flaeche %d Takt %ld Position %d/%d Rahmen %d\n",
+                    kmyGetFrameCount(), si, t, p, a->seq_len, a->seq[p]); }
+        return p;
     }
     static int idx_off = -1;
     if (idx_off < 0) { const char *e = getenv("HH_TEXA_INDEX_OFF"); idx_off = (e && e[0] == '1'); }
@@ -2732,7 +2738,9 @@ void aob_texa_play(AOBModel *model, int hold_delay)
  * surface freezes on the frame it is actually showing. */
 void aob_texa_count_play(AOBModel *model, int n)
 {
-    if (!model) return;
+    static int off = -1;   /* HH_TEXA_COUNT_OFF=1: Kontrollarm, API[42] wirkungslos */
+    if (off < 0) { const char *e = getenv("HH_TEXA_COUNT_OFF"); off = (e && e[0] == '1'); }
+    if (!model || off) return;
     float now = uvan_clock();
     for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
         if (model->surf_texa[si] < 0) continue;
@@ -2740,6 +2748,11 @@ void aob_texa_count_play(AOBModel *model, int n)
         else        { model->texa_rep[si] = 1; }
         model->texa_counted[si] = 1;
         model->texa_cstart[si]  = now;
+        if (getenv("HH_TEXA_COUNT_TRACE")) {
+            const AOBTexAnim *ta = &model->texa_anims[model->surf_texa[si]];
+            fprintf(stderr, "[texa] Zaehlung: Flaeche %d Animation %d flag %d Laenge %d n %d\n",
+                    si, model->surf_texa[si], ta->flag, ta->seq_len, model->texa_rep[si]);
+        }
     }
 }
 

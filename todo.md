@@ -61222,3 +61222,40 @@ gehört; Tabelle `0x8c233eb8`/`0x8c233ff8`, Anzahl `DAT_8c14b0a8`).
 Nächster Schritt: `FUN_8c0559ae` roh lesen. Bestätigt es sich, Lichter beim Anlegen
 in `g_static_lights` eintragen und in `asb_enemy_texa_tick` die Farbe setzen
 (0 grün, 1/2 gelb, 3 rot).
+
+## (877) Objekte bringen ihre Modelllichter selbst mit; VR-Gegnerlicht in Zustandsfarbe
+
+Offen aus (876). `FUN_8c0559ae(obj, typ)` geht die Unterobjekte des Modells ab
+(Anzahl `typ+6`, Reihe `typ+8`). Jedes mit Statusbyte 1, also jeder Lichtsatz, bekommt
+einen Platz in der Lichttabelle mit `obj` als Besitzer (`0x8c233eb8`).
+- Gerufen wird es von `API[504]` **und** vom Objekt-Erbauer `FUN_8c09934a`, dort auf
+  dem Erfolgsweg bedingungslos (Zeile 382, vor dem Skriptstart und `return`).
+- Der Port trug bisher nur über `API[504]` ein. Ein doppelter Eintrag (Erbauer + 504)
+  ist bei der Maximum-Reduktion der Beleuchtung folgenlos und entsteht auf der DC
+  genauso.
+
+**Port (WIP `asb_api.c`, `object.c`; committet `asb_level.h`):**
+- `asb_static_lights_add()` ist aus `api_504` herausgelöst. Neu: `local[]`, der
+  Versatz zum Besitzer.
+- `asb_static_lights_register_object()` ruft `objman_create_from_aob` am Ende.
+  Kontrollarm `HH_SPAWN_LIGHTS=0`.
+- `asb_static_light_at()` setzt die Lage aus der aktuellen Position des Besitzers.
+  `FUN_8c055c38` rechnet je Bild mit der Matrix des Objekts. Die Drehung des Versatzes
+  ist nicht nachgebaut.
+- `FUN_8c055a68`: `asb_enemy_texa_tick()` schreibt die Stufenfarbe in Farbe A aller
+  Lichter des Gegners. Stufe 0 grün, 1/2 gelb, 3 rot, 4 weiß (alle drei per `fldi1`).
+
+**Gemessen (Log):**
+
+| Katalog | Lichter beim Anlegen |
+|---|---|
+| 33 LICENCE_A01 | 16 Checkpoints (Typ 0, rot, Reichweite 558–1211), Start-/Zielbanner (grün, 690–822); 18 von 32 |
+| 48 LICENCE_C04 | Türleuchte, Checkpoint, 7 VR-Biker (grün, 158–200) |
+| 12 S22_GS | die Explosionslichter (FuelPump/Grenade) |
+
+- `HH_ENEMY_TEXA_TRACE=1`: Katalog 48, Biker Stufe 0 → Lichtfarbe (0,1,0);
+  Katalog 35, Gegner Stufe 3 → (1,0,0).
+- **Bild:** A/A 0, A/B (`HH_SPAWN_LIGHTS=0`) 0 in Katalog 33 und 48 (Bild 600). Keine
+  beleuchtbare Fläche lag dort in Reichweite eines dieser Lichter; die Wirkung im Bild
+  ist also **nicht belegt**.
+- Regression 11 12 27 47 32 15 33 48: err=0 (33 ist eine reine Skriptszene).

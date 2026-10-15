@@ -77,6 +77,10 @@ int asb_static_light_count(void);
 const AobLight *asb_static_light_at(int i, float out_world[3]);
 
 void asb_static_lights_reset(void);
+/* (877) FUN_8c09934a -> FUN_8c0559ae: ein frisch angelegtes Objekt traegt
+ * die Lichtsaetze seines Modells selbst ein. HH_SPAWN_LIGHTS=0 = Kontrollarm. */
+struct GameObject;
+void asb_static_lights_register_object(struct GameObject *obj);
 
 /* ------------------------------------------------------------------ */
 /* Enemy noise alerts -- API[197]                                       */

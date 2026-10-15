@@ -61339,3 +61339,7 @@ Nebenbefund: Die Explosionslichter (`FuelPumpExplosionLight`, Reichweite 250–5
 werden beim Anlegen eingetragen und vom Init-Zweig sofort per `API[505]` wieder
 entfernt („1 live“ bei jedem). Das ist auch der Ablauf auf der DC (Erbauer + 505 im
 Init), siehe (877).
+- Nachtrag (880): `HH_OBJ_EVENT_AT=<Bild>` verschiebt den Zeitpunkt der Sonde. Explosion
+  bei Bild 2900, also nach dem Funkspruch: A/B bei Bild 2912 = 70 Pixel. Die Zapfsäulen
+  liegen dort außerhalb der Startkamera; ein Bildbeleg braucht eine Kamera auf die
+  Tankstelle.

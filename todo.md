@@ -61383,3 +61383,43 @@ gezählte auf der 30-Hz-Uhr (`uvan_clock`). Welche Rate die DC für die freie Sc
 ist nicht geprüft (vgl. (842): Aufrufe je DC-Bild zählen).
 
 Regression 11 12 48: err=0.
+
+## (882) Freie TEXA lief auf gezeichneten Bildern: doppelt so schnell bei 60 Bildern/s
+
+Offen aus (881). **ROM** (`FUN_8c0ecbb4`, freier Zweig, roh gelesen):
+- Bei `[+0xc]` = 0xFFFF gilt `cursor = DAT_8c14a218 mod Länge` (`FUN_8c123c94` mit
+  r1 = Zähler, r0 = Länge aus `+0x14`).
+- `DAT_8c14a218` steigt in `FUN_8c04d830` einmal je **DC-Spielbild**. `FUN_8c016df8`
+  teilt ihn im 50-Hz-Modus durch 25 zu Sekunden (`video_mode.h`). Er läuft also mit
+  der Spielrate: 30/s bei 60 Hz.
+- `aob_loader.c` hat seine Rate selbst schon richtig benannt („one sequence entry per
+  rendered frame“). Gemeint ist aber ein DC-Bild, und davon gibt es 30 je Sekunde,
+  siehe (707). Gezählt hat der Port mit `kmyGetFrameCount()`, also mit den
+  gezeichneten Bildern des Ports, bei 60 Bildern/s das Doppelte.
+
+**Port** (`aob_loader.c`, `video_mode.c/.h`):
+- `video_frames()` liefert den Spielbildzähler, den die Logikschleife über
+  `video_clock_advance()` ohnehin schon treibt (siehe (827)).
+- `texa_now()` ersetzt `kmyGetFrameCount()` in `texa_seq_pos`, `aob_texa_steps`,
+  `aob_texa_play` und im Selbsttest.
+- Werkzeuge ohne Logikschleife (aob_preview, scene_preview) treiben den Zähler nicht
+  (`video_frames_driven()` = 0) und behalten den Renderzähler.
+- Kontrollarm: `HH_TEXA_RENDER_CLOCK=1` stellt die alte Uhr wieder her.
+
+**Gemessen** (`HH_TEXA_TEST=1`, Katalog 27, `HH_FIXED_DT=60`, 30 gezeichnete Bilder =
+0,5 s):
+
+| Uhr | hold 6 | hold 1 (Kontrolle) |
+|---|---|---|
+| neu | 2 Schritte | 15 Schritte über 15 Bilder |
+| alt (`HH_TEXA_RENDER_CLOCK=1`) | 4 Schritte | 30 Schritte über 30 Bilder |
+
+Neu sind das 30 Schritte je Sekunde, wie auf der DC. Die gezählte TEXA (878) und
+UVAN liefen schon auf 30 Hz (`uvan_clock`); jetzt laufen alle drei gleich schnell.
+
+Selbsttests `HH_TEXA_COUNT_TEST` (0 Abweichungen) und `HH_VIDEO_TEST` unverändert.
+Regression 11 12 27 48: err=0.
+
+Nicht geprüft: Die DC rechnet ohne Startversatz (`Zähler mod Länge`). Der Port zählt
+ab `texa_start`, das `aob_texa_play` (`FUN_8c113016`) setzt. Ob das zweite System
+(`FUN_8c0eab7e`, Satz `+0x12`) denselben Zähler nimmt, ist offen.

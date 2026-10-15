@@ -1,4 +1,5 @@
 #include "aob_loader.h"
+#include "video_mode.h"
 #include "ama_loader.h"
 #include "paths.h"
 /* For AswLight + lgts_parse_block(): the LGTS block format is shared, so the
@@ -2638,6 +2639,19 @@ static int texa_count_frame(long t, int pos0, int count, int len)
 
 static float uvan_clock(void);
 
+/* (882) Die Uhr der freien TEXA. FUN_8c0ecbb4 nimmt `DAT_8c14a218 mod
+ * Laenge`, und DAT_8c14a218 steigt einmal je DC-Spielbild (FUN_8c04d830),
+ * also 30/s bei 60 Hz. Bisher stand hier kmyGetFrameCount() -- gezeichnete
+ * Bilder, bei 60 Bildern/s doppelt so schnell. Werkzeuge ohne Logikschleife
+ * treiben den Spielbildzaehler nicht; dort bleibt der Renderzaehler. */
+static uint32_t texa_now(void)
+{
+    static int off = -1;   /* HH_TEXA_RENDER_CLOCK=1: Kontrollarm, alte Uhr */
+    if (off < 0) { const char *e = getenv("HH_TEXA_RENDER_CLOCK"); off = (e && e[0] == '1'); }
+    if (!off && video_frames_driven()) return (uint32_t)video_frames();
+    return kmyGetFrameCount();
+}
+
 static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
 {
     if (a->seq_len <= 0) return 0;
@@ -2665,7 +2679,7 @@ static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
     if (model->texa_paused[si]) return model->texa_paused_pos[si] % a->seq_len;
 
     uint32_t hold  = model->texa_hold[si] ? model->texa_hold[si] : 1u;
-    uint32_t now   = kmyGetFrameCount();
+    uint32_t now   = texa_now();
     uint32_t start = model->texa_start[si];
     uint32_t steps = (now - start) / hold;      /* wraps with the counter */
     return (int)(steps % (uint32_t)a->seq_len);
@@ -2686,7 +2700,7 @@ int aob_texa_steps(const AOBModel *model, int si)
     if (model->surf_texa[si] < 0) return -1;
     if (model->texa_paused[si]) return -1;
     uint32_t hold = model->texa_hold[si] ? model->texa_hold[si] : 1u;
-    return (int)((kmyGetFrameCount() - model->texa_start[si]) / hold);
+    return (int)((texa_now() - model->texa_start[si]) / hold);
 }
 
 int aob_texa_position(const AOBModel *model, int si, int *out_frame)
@@ -2724,7 +2738,7 @@ void aob_texa_play(AOBModel *model, int hold_delay)
     if (!model) return;
     uint16_t hold = (hold_delay > 0 && hold_delay < 0xffff)
                   ? (uint16_t)hold_delay : 1;
-    uint32_t now = kmyGetFrameCount();
+    uint32_t now = texa_now();
     for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
         if (model->surf_texa[si] < 0) continue;
         model->texa_paused[si]     = 0;
@@ -3663,7 +3677,7 @@ void aob_texa_selftest(void)
         fprintf(stderr, "[texa] control at hold=1 -> %d step(s) over %u frame(s) "
                         "(pos %d frame %d)\n",
                 aob_texa_steps(target, surf),
-                kmyGetFrameCount() - target->texa_start[surf], pos, f);
+                texa_now() - target->texa_start[surf], pos, f);
     }
     phase = 4;
 }

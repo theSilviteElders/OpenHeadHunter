@@ -80,6 +80,12 @@ static inline int video_tick_rate(void) { return video_60hz() ? 30 : 25; }
  * ein Skalar waere der Faktor 1/30, nicht das Produkt. Und wieder
  * entscheidet der Schreiber, nicht die Zahl der Leser. */
 void  video_clock_advance(void);   /* ein Bild weiter */
+/* (882) Der Bildzaehler selbst: DC-Spielbilder (30/s bei 60 Hz), nicht
+ * gezeichnete Bilder. Das ist `DAT_8c14a218`, aus dem FUN_8c0ecbb4 die freie
+ * TEXA-Position nimmt. `video_frames_driven()` ist 0, solange niemand
+ * video_clock_advance() ruft -- in den Werkzeugen ohne Logikschleife. */
+unsigned video_frames(void);
+int      video_frames_driven(void);
 float video_clock(void);           /* DAT_8c147b28 -- Sekunden */
 int   video_clock_seconds(void);   /* DAT_8c147b30 -- ganze Sekunden */
 void  video_clock_reset(void);

@@ -284,6 +284,10 @@ static inline void obj_forward_from_yaw(float yaw, float *out_x, float *out_z)
 // --- GameObject helpers ---
 void      obj_set_pos(GameObject *obj, float x, float y, float z);
 void      obj_set_rot(GameObject *obj, float rx, float ry, float rz);
+/* (883) Ein Punkt im Modellraum in die Welt -- genau die Abbildung, mit der
+ * obj_render() die (nicht gehaeuteten) Vertices setzt: world_matrix, sonst
+ * die ROM-Eulerterme (0x8c011434) mal Skala plus Position. */
+void      obj_local_to_world(const GameObject *obj, const float in[3], float out[3]);
 void      obj_look_at(GameObject *obj, float tx, float ty, float tz);
 void      obj_render(GameObject *obj);
 

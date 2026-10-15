@@ -61259,3 +61259,36 @@ einen Platz in der Lichttabelle mit `obj` als Besitzer (`0x8c233eb8`).
   beleuchtbare Fläche lag dort in Reichweite eines dieser Lichter; die Wirkung im Bild
   ist also **nicht belegt**.
 - Regression 11 12 27 47 32 15 33 48: err=0 (33 ist eine reine Skriptszene).
+
+## (878) API[42]: Durchlaufzahl der zeitgesteuerten TEXA (obj+0x1a8 [+0xc])
+
+`tools/stale_refusals.py` legte `API[42]` vor: Seine Absage („diese Registratur gibt es
+hier nicht“) verweist auf `api_026`, und das ist seit (872) gebaut.
+
+**ROM** (`FUN_8c021cdc` → `FUN_8c0ecd2c`, roh gelesen):
+- Der zuerst gepoppte Wert ist n, der zweite das Objekt. Je animierter Fläche gilt:
+  - n ≠ 0: `[+8] = 0`, `[+0xc] = n`;
+  - n = 0: nur `[+0xc] = 1`.
+- Der Verbraucher ist `FUN_8c0ecbb4` (siehe (872)), im Zweig „nicht Typ 4“ mit
+  `[+0xc]` ≠ 0xFFFF. Je Zeichnung: `cursor = pos; pos += 1;`. War `cursor ≥ len`, dann
+  `cursor = pos = 0, count -= 1`, und bei count = 0 bleibt `cursor = pos = len−1`.
+- Daraus folgt eine Eigenheit: Nach jedem Rücksprung wird Rahmen 0 **zweimal**
+  gezeigt. Ein Folgelauf dauert len+1 Zeichnungen (0, 0, 1, …, len−1).
+- Korpus: 3 Stellen (DSO_FUELPUMP, DSO_GAS_BIKE, DSO_GAS_BIKE2), alle mit n = 1. Die
+  Explosionstextur läuft einmal ab und bleibt auf dem letzten Rahmen; vorher lief sie
+  endlos weiter.
+
+**Port:**
+- `texa_counted`/`texa_rep`/`texa_cstart` je Fläche.
+- `texa_count_frame()` in geschlossener Form auf der 30-Hz-Uhr von UVAN
+  (`uvan_clock`), dazu `aob_texa_count_play()`.
+- WIP `asb_api.c` `api_042`; Selbsttestaufruf in WIP `game_main.c`.
+
+**Gemessen** (`HH_TEXA_COUNT_TEST=1`):
+- len 1–7, n 1–3, Startwähler 0–len, je 60 Zeichnungen gegen eine wörtliche
+  Nachbildung von `FUN_8c0ecbb4`: 6300 Fälle, 0 Abweichungen.
+- Ausgabe für len 3, n 2: `0 1 2 0 0 1 2 2 2 …`.
+- Kontrollarm (UVAN-Formel ohne die doppelte 0): 75 Abweichungen, alle bei n ≥ 2.
+
+Im Spiel nicht ausgelöst: `API[42]` feuert erst bei der Explosion.
+Regression 11 12 15 48: err=0.

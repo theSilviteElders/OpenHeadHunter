@@ -46,6 +46,8 @@ float bike_speed(void);                     /* units per second */
 void  bike_set_speed(float ups);            /* API[211], FUN_8c0c9930's reset */
 int   bike_kmh(void);
 int   bike_gear(void);
+/* (886) FUN_8c030038: rev-bar segment i (1..16) lit at this rpm */
+int   bike_rev_segment_lit(float rpm, int i);
 
 void bike_reset(void);                      /* level teardown */
 

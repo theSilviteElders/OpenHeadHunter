@@ -97,20 +97,43 @@ static const char FONT2D_CS_OPTIONS_SMALL[] =
 static const char FONT2D_CS_MESSAGE[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ! ";
 
-static const struct { const char *name; const char *charset; } FONT2D_TABLE[] = {
-    { "FONT_ESTILE",        FONT2D_CS_ESTILE        },
-    { "FONT_ESTILESMALL",   FONT2D_CS_ESTILESMALL   },
-    { "FONT_ESTILEOUT",     FONT2D_CS_ESTILEOUT     },
-    { "FONT_MENU",          FONT2D_CS_MENU          },
-    { "FONT_LOCATION",      FONT2D_CS_LOCATION      },
-    { "FONT_BIG",           FONT2D_CS_BIG           },
-    { "FONT_SMALL",         FONT2D_CS_SMALL         },
-    { "FONT_MESSAGE",       FONT2D_CS_MESSAGE       },
-    { "FONT_OPTIONS_BIG",   FONT2D_CS_OPTIONS_BIG   },
-    { "FONT_OPTIONS_SMALL", FONT2D_CS_OPTIONS_SMALL },
-    { "COUNTER30",          FONT2D_CS_COUNTER30     },
-    { NULL, NULL }
+/* (886) The grid is part of the same registration: API[282]'s four ints are
+ * (cols, rows, cell_w, cell_h), read off HEADHUNTER.ASB the same way as the
+ * charsets. Until (886) the grid was only DETECTED from the atlas ink, which
+ * fails on a sparse atlas: FONT_ESTILEOUT holds just 0-9 / H K M P, the
+ * detector saw 10 columns where there are 12, and "KMH" mapped to empty
+ * cells -- the bike HUD's KMH label never drew. */
+static const struct { const char *name; const char *charset; int cols, rows, cw, ch; } FONT2D_TABLE[] = {
+    { "FONT_ESTILE",        FONT2D_CS_ESTILE,        12, 11, 21, 20 },
+    { "FONT_ESTILESMALL",   FONT2D_CS_ESTILESMALL,    9,  8, 14, 16 },
+    { "FONT_ESTILEOUT",     FONT2D_CS_ESTILEOUT,     12,  7, 21, 19 },
+    { "FONT_MENU",          FONT2D_CS_MENU,          11, 12, 23, 17 },
+    { "FONT_LOCATION",      FONT2D_CS_LOCATION,       7,  8, 34, 27 },
+    { "FONT_BIG",           FONT2D_CS_BIG,           12, 10, 19, 25 },
+    { "FONT_SMALL",         FONT2D_CS_SMALL,         18,  7, 14, 21 },
+    { "FONT_MESSAGE",       FONT2D_CS_MESSAGE,        5,  6, 43, 43 },
+    { "FONT_OPTIONS_BIG",   FONT2D_CS_OPTIONS_BIG,    7,  9, 35, 28 },
+    { "FONT_OPTIONS_SMALL", FONT2D_CS_OPTIONS_SMALL, 11,  8, 22, 20 },
+    { "COUNTER30",          FONT2D_CS_COUNTER30,      3,  4, 42, 32 },
+    { NULL, NULL, 0, 0, 0, 0 }
 };
+
+/* (886) the registered grid for a table font, 0 if none */
+static int grid_for(const char *name, int *cols, int *cw, int *ch)
+{
+    if (!name) return 0;
+    const char *bn = strrchr(name, '/');
+    bn = bn ? bn + 1 : name;
+    for (int i = 0; FONT2D_TABLE[i].name; i++) {
+        size_t n = strlen(FONT2D_TABLE[i].name);
+        if (strncasecmp(bn, FONT2D_TABLE[i].name, n) == 0 &&
+            (bn[n] == '\0' || bn[n] == '.')) {
+            *cols = FONT2D_TABLE[i].cols; *cw = FONT2D_TABLE[i].cw; *ch = FONT2D_TABLE[i].ch;
+            return FONT2D_TABLE[i].cols > 0;
+        }
+    }
+    return 0;
+}
 
 /* Every shipped font now has a row, so the fallback should never be reached.
  * It stays for a font this port has not seen (e.g. a level-local one like
@@ -327,9 +350,20 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
      * Fixed at the source, so this compensation would now be the bug.
      * Right-to-left glyph rows were the symptom, not the format. */
 
-    if (detect_grid(rgba, w, h, &out->cell_w, &out->cell_h, &out->cols) != 0) {
-        free(rgba);
-        return -5;
+    {
+        int rc = 0, rw = 0, rh = 0;
+        int have = grid_for(name, &rc, &rw, &rh);
+        int det = detect_grid(rgba, w, h, &out->cell_w, &out->cell_h, &out->cols);
+        if (have) {
+            if (det != 0 || out->cols != rc || out->cell_w != rw || out->cell_h != rh)
+                printf("[font2d] '%s': Raster aus API[282] %dx%d Spalten %d, erkannt %dx%d Spalten %d%s\n",
+                       name, rw, rh, rc, out->cell_w, out->cell_h, out->cols,
+                       det != 0 ? " (Erkennung gescheitert)" : "");
+            out->cell_w = rw; out->cell_h = rh; out->cols = rc;
+        } else if (det != 0) {
+            free(rgba);
+            return -5;
+        }
     }
 
     /* Per-cell tight ink bounds -> proportional advance. This is the same

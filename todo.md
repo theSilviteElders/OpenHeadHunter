@@ -61529,3 +61529,42 @@ konkreten Winkeln.
   - Offen: Welche Skript-APIs obj+8 neu bauen und mit welchem Bauer. Ein Port, der
     beim Anlegen Ex·Ey·Ez nimmt, liegt nur für Neigung+Gier daneben, und das kommt
     in cd1-DYNO nicht vor.
+
+## (885) API[188] Laservisiere: Zeichner entschlüsselt, Schalter `aiobj+0xb0` erst zum Teil
+
+**Nachfrage:** ein Skript, `S37_39_MALL_SHOP` (Katalog 22). Es ruft `API[188]` dreimal
+für die Gegner 6, 7 und 8 seines Gegnerfelds (A+16), direkt nach den
+`API[585]`-Aufrufen. Im Port feuert es (WIP-Protokollzeile `[laser]`, Griffe
+`0x40000006..8`).
+
+**Erzeuger** `FUN_8c092ce8(a, b)`: ein Satz in einer Tabelle mit 10 Plätzen bei
+`0x8c2475f8` (Schrittweite 8, Zähler `DAT_8c150e0c`, Abbruch „Too many laser sights“).
+`API[188]` übergibt a = `aiobj+0x1c8` und b = `aiobj+0xb0`.
+
+**Zeichner** `FUN_8c092d38`, roh gelesen:
+- Puls `DAT_8c150e10`: steigt bzw. fällt um 5 je Aufruf zwischen 5 und 90, Richtung in
+  `DAT_8c150e14`.
+- Je Platz wird nur gezeichnet, wenn `*b ≥ 0,1` (Float bei `0x8c092db8`).
+- Start: `FUN_8c09aeb2(*a)`, die Lage. Richtung: `FUN_8c09ae56(*a)`, die Vorwärtsachse,
+  mal 3000 (`0x8c092e9c`). Ende = Start + Richtung.
+- Ist `DAT_8c148ce0` gesetzt, kürzt `FUN_8c0470da(baum, start, ende, 1, …)` das Ende
+  auf den Treffer.
+- `FUN_8c017230(start, ende, (p<<24)|0xff0000, ((90−p)<<24)|0xff0000, 3,0, 80)`: eine
+  rote Linie, Breite 3, Alpha am Anfang p, am Ende 90−p.
+- `aiobj+0x1c8` ist der Mündungssatz, den auch die Einzelschussroutinen über dasselbe
+  Paar `FUN_8c09aeb2`/`FUN_8c09ae56` lesen (siehe die `FUN_8c06b388`-Zeile oben). Der
+  Laser zeigt also aus dem Lauf.
+
+**Schalter `aiobj+0xb0`, offen.** Schreiber:
+1. Der KI-Takt `FUN_8c0f2ff4` bei `0x8c0f405e`: `+0xb0 = 0,1 · +0xb8`. Dabei ist
+   `+0xb8 = q² · (x / y)` (Stapelwerte 0x134/0x118 aus `aiobj+0x24`), gleichzeitig
+   `+0xbc = 0`, `+0xc8 = 0,4`. Davor liegt eine Kette von Bedingungen (`aiobj+0x9c`,
+   `+0x16c`, `+0x170`, Zeitglobal `0x8c151fd8`).
+2. Ebenda bei `0x8c0f723a`: Nullsetzen zusammen mit `+0x9c/+0xcc/+0xd0/+0xac/+0xb4`.
+3. `FUN_8c0fda3e`, `FUN_8c0fdcfc` (Rücksetzen) und `API[190]` (`+0xb0 = +0xbc =` Wert,
+   im Alarmzweig von S22_GS mit 1). Das Ladenskript ruft `API[190]` **nicht**.
+
+Damit ist +0xb0 ein Wahrnehmungs- bzw. Zielwert, kein Waffenschalter. Ohne seine
+Bedeutung wäre ein Nachbau geraten (erfundenes Gatter). **Nicht gebaut.** Nächster
+Schritt: den Block vor `0x8c0f3fd0` roh lesen (was sind `aiobj+0x24` und `+0x9c`?),
+dann die Linie über `kmy`-Linien zeichnen.

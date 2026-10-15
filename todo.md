@@ -61292,3 +61292,21 @@ hier nicht“) verweist auf `api_026`, und das ist seit (872) gebaut.
 
 Im Spiel nicht ausgelöst: `API[42]` feuert erst bei der Explosion.
 Regression 11 12 15 48: err=0.
+
+## (879) API[30] gibt den Griff zurück: das Explosionsleuchten hing an Objekt 0
+
+`tools/stale_refusals.py` legte `API[30]` vor („Erst beide Enden, dann diese API“).
+- Auf der DC liefert `API[30]` den Zeiger `obj+8` (die Position). Die Absage verlangte,
+  vorher alle Verbraucher zu kennen, weil eine Skriptzelle keinen 64-Bit-Zeiger fasst.
+- Neues Werkzeug dafür, ein Korpuslauf: Er verfolgt die Variable, in der das Ergebnis
+  gespeichert wird, bis zum nächsten `CALL_API`. Ergebnis: 7 Stellen, alle als erstes
+  Argument von `API[239]`, nirgends `API[504]`.
+  - DSO_BARREL, DSO_CAR_EXPLOSION1, DSO_FUELPUMP, DSO_GAS_BIKE, DSO_GAS_BIKE2,
+    DSO_LAB_BARREL_1, DSO_SHIP_BARREL.
+- `glow_pool.c` liest die Leuchtposition über einen **Griff** (`g_pos_fn`). Der Griff
+  ist also der richtige Ersatz.
+- Bisher kam 0 zurück: Das Explosionsleuchten folgte Objekt 0 statt dem Fass.
+
+**Port:** WIP `asb_api.c` `api_030` pusht den gepoppten Griff.
+**Nicht gemessen:** `API[239]` feuert nur bei einer Explosion; in 40 s in Katalog
+11/12/15 kam keine.

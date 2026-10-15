@@ -124,8 +124,15 @@ typedef struct {
      * field that is multiplied by 180/pi at load time is radians being converted
      * to degrees, and nothing else. So the engine's own in-memory rotation unit
      * is degrees; this port keeps radians (GameObject.rot), so the on-disk values
-     * are used as-is. What is NOT verified either way is whether the port's
-     * obj_set_rot() euler order matches the DC's. */
+     * are used as-is.
+     *
+     * (884) Euler order, now verified: FUN_8c09934a stores the triple NEGATED
+     * (times pi/180) into 0x8c23feb8 and builds the matrix with FUN_8c09a1a0,
+     * which composes Ez*Ex*Ey (tools/rom_matrix_emu.py, error 0 over 100
+     * random triples). With the DC's v x M that maps vertices by Ey*Ex*Ez of
+     * the FILE angles; the port's obj_render (0x8c011434 terms, M x v) by
+     * Ex*Ey*Ez. Identical per single axis and whenever pitch or yaw is 0 --
+     * true of all 148 DYNO records measured (todo.md (884)). */
     float    rot[3];
 } AgdDynoInstance;
 

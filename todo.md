@@ -61469,3 +61469,51 @@ ganze Wahrheit.
   „Bild 900“ braucht deshalb > 30 s Laufzeit.
 
 Regression 12 27 48: err=0.
+
+## (884) DYNO-Drehung: Achsenreihenfolge aus dem ROM – der Checkpoint steht auch auf der DC kopf
+
+Offen aus (883) und ausdrücklich offen in `agd_loader.h` („whether obj_set_rot()
+euler order matches the DC's“).
+
+**ROM, roh gelesen:**
+1. Die DYNO-Aufrufstelle `0x8c0c17b4` gibt den Satz (Schrittweite 0x18) so in die
+   FPU-Register:
+
+   | Satzfeld | +0 | +8 | +4 | +12 | +20 | +16 |
+   |---|---|---|---|---|---|---|
+   | Register | fr4 | fr5 | fr6 | fr7 | fr8 | fr9 |
+
+2. `FUN_8c09934a` (Erbauer, Signatur fr4–fr9):
+   - Position: fr4 → obj+0x50, fr6 → +0x54, fr5 → +0x58 (also x, y, z wie in der
+     Datei).
+   - Drehung: `0x8c23feb8` = −fr7·k, `+4` = −fr9·k, `+8` = −fr8·k, mit k = π/180
+     (Float bei `0x8c0993fc`). Die Dateiwinkel 0/1/2 kommen also **negiert** und in
+     ihrer Reihenfolge an. Der Lader `FUN_8c0c1de8` hatte sie vorher mit 180/π in
+     Grad umgerechnet.
+3. Daraus baut `FUN_8c09a1a0(obj+8, 0x8c23feb8)` die Matrix. Das ist **nicht** der
+   Bauer `0x8c011434`: Er rechnet sin/cos (`FUN_8c1246f8`/`FUN_8c1243b8`) einzeln und
+   setzt zusammen.
+
+**Werkzeug:** `tools/rom_matrix_emu.py` emuliert den geradlinigen FPU-Code mit
+konkreten Winkeln.
+- Nullprobe: Winkel 0 ergibt die Einheitsmatrix bei sin = `8c1246f8`. Beide
+  sin/cos-Zuordnungen sind orthonormal, die Nullprobe entscheidet.
+- Je Einzelachse ist `FUN_8c09a1a0` = Port-Bauer (Fehler 0).
+- Zusammengesetzt ist `FUN_8c09a1a0` = **Ez·Ex·Ey** (Fehler 0 über 100 Zufallstripel),
+  der Port-Bauer = Ex·Ey·Ez. Gegenprobe: Alle anderen Reihenfolgen weichen um ~1,9 ab.
+
+**Folgerung:**
+- Die DC wendet v×M an (AGENTS „Matrix format“), der Port in `obj_render` M×v.
+  Zusammen mit der Negierung bildet die DC Vertices mit Ey·Ex·Ez der **Dateiwinkel**
+  ab, der Port mit Ex·Ey·Ez.
+- Gleich ist das, sobald Neigung (x) oder Gier (y) null ist. Das gilt für alle 148
+  DYNO-Sätze aus (883), denn `FREIGHT_KNAPP` (π/2, 0, π) hat y = 0. Am Port ist
+  daher für DYNO nichts zu ändern.
+- `LEILA\Checkpoint` (0, 0, −π) dreht auch auf der DC um π um z. Er steht dort
+  genauso kopf, und sein Licht liegt 148 unter dem Ursprung. Die Frage aus (883) ist
+  damit geschlossen; der Port stimmt.
+- **Nicht geprüft:** ob Skript-Drehungen (`obj_set_rot` aus APIs, `obj_look_at` mit
+  Neigung und Gier) auf der DC ebenfalls über `FUN_8c09a1a0` laufen. Wenn ja,
+  vertauscht der Port dort die x/y-Reihenfolge.
+
+`agd_loader.h`-Kommentar nachgezogen.

@@ -61611,3 +61611,36 @@ Beschriftungen, darunter 16 Segmente, im Leerlauf 3 lit (rpm ~1000 > 866). Vorhe
 fehlte „KMH“.
 
 Regression 11 12 33 48: err=0.
+
+## (887) Verkehrsquader im Bild: kein Schatten – und die Autos stehen über einer Fläche, die nicht ihre Straße ist (offen)
+
+Offen aus (871). Mit `HH_CAM_AT` (881) erstmals im Bild (Katalog 52 = S14_FA).
+
+**Gemessen:**
+- `HH_SV_BOX_TRACE` (vorübergehend): Alle Verkehrstypen (Audi 13, Bigfoot 9,
+  Cadillac 7, …) tragen ihren API[152]-Satz (shadow 1, Länge 100). `sv_emit_box`
+  läuft.
+- Ecken des Audi: Deckel y ≈ 419 (Auto 438, lokal −20), mit Gier 2,40 gedreht,
+  Schritt (0, −98, 17), also bis y ≈ 320.
+- `HH_SV_SHOW=2` (Empfänger): alles grün außer den Autos, wie API[51] es will.
+- `HH_SV_SHOW=3/4` aus der Höhe und aus einer flachen Seitensicht: **kein**
+  Schattenbit am Auto.
+- Gegenprobe in derselben Szene, normale Kamera auf Jack: Das Motorrad wirft
+  Schattenparität auf die Straße. Der Mechanismus läuft also, nur die Autoquader
+  erzeugen keine.
+- `HH_SV_SHOW=1` (Volumen rot, mit Tiefentest): unter dem Auto nichts Rotes.
+
+**Zweiter Befund:**
+- Die ROAS-Punkte der meisten Straßen liegen bei y ≈ 390–400. Das GBSP-Bodennetz
+  darunter liegt bei ≈ 0 (bzw. −199/+299). Eine Straße passt (y ≈ 2, Boden −2,6).
+- In der flachen Seitensicht steht der Audi über einer tieferen Fläche, und unter den
+  Rädern ist Himmel zu sehen.
+- Ob dort eine Hochstraßendecke fehlt (nicht gezeichnet, weggecullt) oder die
+  ROAS-Höhe anders zu lesen ist, ist **nicht entschieden**. Aus der Höhe sehen die
+  Autos auf der Fahrbahn aus.
+- Das hängt vermutlich mit dem Schattenbefund zusammen: Steht unter dem Quader keine
+  Fläche in 320..419, gibt es nichts zu verschatten.
+
+Kein Code geändert (Spuren in `shadow_volume.c`/`traffic.c` zurückgenommen).
+Nächster Schritt: an einer Autoposition senkrecht nach unten gegen die **ASW-Geometrie**
+(nicht GBSP) testen und die Decke suchen.

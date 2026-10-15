@@ -61517,3 +61517,15 @@ konkreten Winkeln.
   vertauscht der Port dort die x/y-Reihenfolge.
 
 `agd_loader.h`-Kommentar nachgezogen.
+- Nachtrag (884), Aufrufer:
+  - `FUN_8c09a1a0` hat 8 Aufrufstellen: den Erbauer `FUN_8c09934a`, den Kameratakt
+    `FUN_8c036f40` (5×) und das Rennen `FUN_8c0b07b8` (2×).
+  - `0x8c011434` hat **keinen** direkten Aufrufer. Laut `asb_api.c` (API[256]) stimmt
+    aber `FUN_8c09acc8` Term für Term mit ihm überein.
+  - Die DC hat also zwei Bauer mit verschiedener Achsenreihenfolge: Anlegen/Kamera/
+    Rennen mit Ez·Ex·Ey, die Spielerdrehung mit Ex·Ey·Ez.
+  - Die laufende Objektmatrix steht bei obj+8; `FUN_8c0cd668` liest sie nur (für das
+    Zeichnen) und baut sie nicht neu.
+  - Offen: Welche Skript-APIs obj+8 neu bauen und mit welchem Bauer. Ein Port, der
+    beim Anlegen Ex·Ey·Ez nimmt, liegt nur für Neigung+Gier daneben, und das kommt
+    in cd1-DYNO nicht vor.

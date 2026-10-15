@@ -674,6 +674,13 @@ typedef struct {
      * (`FUN_8c0394a6`). Zeitgesteuerte TEXA (Typ 8) ignorieren ihn, solange
      * [+0xc] = 0xffff ist -- dann gilt Bildzaehler % Laenge. */
     uint16_t texa_index[AOB_MAX_SURFACES];
+    /* (878) obj+0x1a8 [+0xc] fuer zeitgesteuerte TEXA (Typ 8): 0xffff =
+     * frei auf der Bilduhr (Vorgabe); N = N Durchlaeufe ab [+8], dann der
+     * letzte Rahmen. Gesetzt von API[42] (FUN_8c0ecd2c). Port: Zaehlung in
+     * geschlossener Form ab `texa_cstart` (30-Hz-Uhr wie UVAN). */
+    uint8_t  texa_counted[AOB_MAX_SURFACES];
+    int      texa_rep[AOB_MAX_SURFACES];
+    float    texa_cstart[AOB_MAX_SURFACES];
 
     /* ENVM/ENVS environment mapping -- entries 2 and 3 of the same SURF
      * sub-tag table. A surface carrying one of these has TWO texture layers:
@@ -891,6 +898,11 @@ int  aob_texa_select(AOBModel *model, int value);
  * FUN_8c0394a6 ([+8][0]) und FUN_8c07d808 ihn setzen. */
 void aob_texa_index_set(AOBModel *model, int nth, int value);
 int  aob_texa_index_get(const AOBModel *model, int nth);   /* -1 = keine solche Flaeche */
+/* (878) API[42] / FUN_8c0ecd2c(obj, n): n != 0 -> [+8] = 0, [+0xc] = n;
+ * n == 0 -> nur [+0xc] = 1 (vom aktuellen Waehler einmal zu Ende). */
+void aob_texa_count_play(AOBModel *model, int n);
+/* HH_TEXA_COUNT_TEST=1: geschlossene Form gegen FUN_8c0ecbb4 woertlich. */
+void aob_texa_count_selftest(void);
 
 /* The surface's current sequence position, and via `out_frame` the frame
  * index it selects. -1 when the surface has no TEXA animation. */

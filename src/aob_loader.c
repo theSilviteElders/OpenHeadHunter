@@ -2618,12 +2618,38 @@ int aob_bind_textures(AOBModel *model)
  * how many frames each step is held, so this cannot drift and needs no
  * per-frame update.  A paused surface returns the position it froze at.
  * See AOBModel's texa_* fields for the ROM derivation. */
+/* (878) FUN_8c0ecbb4, Zweig "nicht Typ 4" mit [+0xc] != 0xffff, in
+ * geschlossener Form. Je Zeichnung: cursor = pos; pos += 1; war cursor >=
+ * len, dann cursor = pos = 0 und count -= 1, bei count == 0 cursor = pos =
+ * len-1 fuer immer. Daraus: der erste Lauf zeigt pos0..len-1, danach je
+ * Lauf len+1 Zeichnungen -- 0, 0, 1, ..., len-1 (der Ruecksprung zeigt 0,
+ * die naechste Zeichnung noch einmal 0). `t` = Zeichnungen seit dem Start. */
+static int texa_count_frame(long t, int pos0, int count, int len)
+{
+    if (len <= 0) return 0;
+    if (count <= 0) return pos0 < len ? pos0 : len - 1;   /* [+0xc] = 0: steht */
+    long l1 = (long)len - pos0;
+    if (l1 < 0) l1 = 0;
+    if (t < l1) return pos0 + (int)t;
+    long k = (t - l1) / (len + 1), j = (t - l1) % (len + 1);
+    if (k + 1 >= count) return len - 1;
+    return j == 0 ? 0 : (int)(j - 1);
+}
+
+static float uvan_clock(void);
+
 static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
 {
     if (a->seq_len <= 0) return 0;
     /* (872) Typ 4 (Flag 1) laeuft NICHT: `FUN_8c0ecbb4` nimmt den Waehler
      * [+8] und kappt ihn auf Laenge-1. Bisher lief hier jede TEXA frei --
      * die Hondas wechselten staendig die Farbe, Tuerleuchten blinkten. */
+    if (a->flag == 0 && model->texa_counted[si]) {          /* (878) */
+        long t = (long)(uvan_clock() - model->texa_cstart[si]);
+        if (t < 0) t = 0;
+        int p = texa_count_frame(t, model->texa_index[si], model->texa_rep[si], a->seq_len);
+        return p >= a->seq_len ? a->seq_len - 1 : p;
+    }
     static int idx_off = -1;
     if (idx_off < 0) { const char *e = getenv("HH_TEXA_INDEX_OFF"); idx_off = (e && e[0] == '1'); }
     if (a->flag == 1 && !idx_off) {
@@ -2704,6 +2730,51 @@ void aob_texa_play(AOBModel *model, int hold_delay)
 
 /* FUN_8c112fc4: set the pause byte.  The position is captured here so the
  * surface freezes on the frame it is actually showing. */
+void aob_texa_count_play(AOBModel *model, int n)
+{
+    if (!model) return;
+    float now = uvan_clock();
+    for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (model->surf_texa[si] < 0) continue;
+        if (n != 0) { model->texa_index[si] = 0; model->texa_rep[si] = n; }
+        else        { model->texa_rep[si] = 1; }
+        model->texa_counted[si] = 1;
+        model->texa_cstart[si]  = now;
+    }
+}
+
+void aob_texa_count_selftest(void)
+{
+    const char *e = getenv("HH_TEXA_COUNT_TEST");
+    if (!e || e[0] != '1') return;
+    int bad = 0, cases = 0, naive_bad = 0;
+    for (int len = 1; len <= 7; len++)
+        for (int cnt = 1; cnt <= 3; cnt++)
+            for (int p0 = 0; p0 <= len; p0++) {
+                int pos = p0, c = cnt;
+                for (long t = 0; t < 60; t++) {
+                    int cur = pos;                      /* FUN_8c0ecbb4, woertlich */
+                    if (c != 0) {
+                        pos += 1;
+                        if (len <= cur) {
+                            cur = 0; pos = 0; c -= 1;
+                            if (c == 0) { cur = len - 1; pos = len - 1; }
+                        }
+                    }
+                    int got = texa_count_frame(t, p0, cnt, len);
+                    if (p0 == 0 && uvan_frame_for(t, cnt, len) != cur) naive_bad++;
+                    cases++;
+                    if (got != cur && bad++ < 5)
+                        fprintf(stderr, "[texa-count-test] ABWEICHUNG len %d n %d pos0 %d t %ld: "
+                                "ROM %d, Formel %d\n", len, cnt, p0, t, cur, got);
+                }
+            }
+    fprintf(stderr, "[texa-count-test] len 3, n 2, ab 0: ");
+    for (long t = 0; t < 12; t++) fprintf(stderr, "%d ", texa_count_frame(t, 0, 2, 3));
+    fprintf(stderr, "\n[texa-count-test] %d Faelle, %d Abweichungen; Kontrolle (UVAN-Formel, "
+            "ohne doppelte 0): %d Abweichungen\n", cases, bad, naive_bad);
+}
+
 void aob_texa_index_set(AOBModel *model, int nth, int value)
 {
     int si, k = 0;

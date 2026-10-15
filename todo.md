@@ -61310,3 +61310,32 @@ Regression 11 12 15 48: err=0.
 **Port:** WIP `asb_api.c` `api_030` pusht den gepoppten Griff.
 **Nicht gemessen:** `API[239]` feuert nur bei einer Explosion; in 40 s in Katalog
 11/12/15 kam keine.
+
+## (880) Sonde HH_OBJ_EVENT: Objektskripte kopflos auslösen – Zapfsäulenexplosion belegt (879)/(878)
+
+`HH_FIRE_EVENT` erreicht nur die Levelskripte. Explosionen hängen aber an den
+**Objektskripten** (DSO_*), und mehrere Bauten ließen sich deshalb nie im Spiel prüfen:
+`API[30]`, `[42]`, `[46]`, `[239]`, `[504]`.
+
+**Sonde (WIP `game_main.c`):** `HH_OBJ_EVENT="<namensteil>:<ereignis>[:a0[:a1]]"`.
+- Einmal nach 60 Bildern geht das Ereignis an jedes Objekt, dessen Name den Teil
+  enthält, über `asb_broadcast_event_to_object()`, also den Weg von `API[44]`.
+- Bei 0x1d (Treffer) ohne eigenes `a1` legt die Sonde einen echten Trefferdatensatz
+  an (`hit_record_make(0, 1000, -1)`), denn `DSO_FUELPUMP`s Zweig zieht
+  `API[527](arg1)` von seiner Lebensenergie ab. Mit 0 kam vorher
+  „kein Trefferdatensatz“, und nichts explodierte.
+
+**Gemessen** (Katalog 12 = S22_GS, `HH_OBJ_EVENT="Fuelpump:0x1d"`):
+
+    [probe] Ereignis 0x1d (0, 2113929217) an 12 Objekt(e) '*Fuelpump*'
+    [asb] API[527] Trefferschaden 1000.0
+    [texa] API[42]: Objekt 460 spielt seine TEXA 1-mal
+    [glow] API[239]: Objekt 460, Lightmap 0, r=900 ... -> Platz 0
+
+- Das Leuchten hängt jetzt an der Zapfsäule (460). Vor (879) wäre es Objekt 0 gewesen.
+- Im Bild nicht zu sehen: Bild 66 liegt unter dem Funkspruch-Vollbild (A/B 0).
+
+Nebenbefund: Die Explosionslichter (`FuelPumpExplosionLight`, Reichweite 250–500)
+werden beim Anlegen eingetragen und vom Init-Zweig sofort per `API[505]` wieder
+entfernt („1 live“ bei jedem). Das ist auch der Ablauf auf der DC (Erbauer + 505 im
+Init), siehe (877).

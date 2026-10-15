@@ -61343,3 +61343,43 @@ Init), siehe (877).
   bei Bild 2900, also nach dem Funkspruch: A/B bei Bild 2912 = 70 Pixel. Die Zapfsäulen
   liegen dort außerhalb der Startkamera; ein Bildbeleg braucht eine Kamera auf die
   Tankstelle.
+
+## (881) Kamera-Sonde HH_CAM_AT; Explosionen von (878)–(880) im Bild belegt
+
+**Sonde (WIP `game_main.c`, vor `camera_update` im Renderpfad):**
+- `HH_CAM_AT="ex,ey,ez:tx,ty,tz"` setzt eine feste Kamera.
+- `HH_CAM_AT="obj:<namensteil>[:abstand[:winkel]]"` zielt auf das erste passende Objekt
+  (Ziel = Position + 80 in y, Auge auf Höhe abstand/2, waagrecht unter dem Winkel).
+- Ab `HH_CAM_AT_FROM=<Bild>`.
+- `HH_OBJ_EVENT` nennt jetzt jedes getroffene Objekt mit Lage, Modell und Sichtbarkeit.
+
+Fallen beim Ausrichten: Ein Auge über dem Tankstellendach (y > ~900) zeigt nur das Dach.
+Ein Blick von +z auf die Säulen landet außerhalb der Levelgeometrie (graue Leere).
+
+**Zapfsäule** (Katalog 12, `HH_OBJ_EVENT="Fuelpump:0x1d"` bei Bild 2880,
+`HH_CAM_AT="obj:DSO_Fuelpump_02:450:-135"`):
+- Ab Bild 2882 ist die Säule weg, ein Feuerball steht an ihrer Stelle (A/B 17 036 Pixel).
+- Bild 2910: dunkler Rauch. Ab 2930: das ausgebrannte Wrack aus `FX_FUELPUMP1`.
+- Getroffen werden alle vier Säulen, es explodiert aber nur die erste (459). Die
+  Sperrflagge `ADDR_B 0xe4` liegt im **Klassen**speicher, siehe (636).
+- `FX_FUELPUMP1.AOB` hat **keine** TEXA (PSYS ×4, UVAN, MIXS). `API[42]` ist dort also
+  auch auf der DC wirkungslos. A/B mit dem neuen Kontrollarm `HH_TEXA_COUNT_OFF=1`
+  bei Bild 2930: 0, wie erwartet.
+
+**Gasflaschen-Motorräder** (`HH_OBJ_EVENT="Gas_bike:0x1d"`, `GAS_BIKE1/2.AOB`, je eine
+TEXA mit flag 0 und Länge 199/201 auf Fläche 7):
+- `HH_TEXA_COUNT_TRACE=1` zeigt die gezählte Folge: Rahmen 0→17 in ~70 Takten, ab
+  Takt 199 steht Position 198 (Rahmen 17).
+- Die freie Schleife (Kontrollarm) fängt bei Bild 3390 neu an; bei 3420 zeigt sie
+  Rahmen 9.
+- A/B bei Bild 3420: 1046 Pixel, über 3 % Toleranz 214, PSNR 45 dB. Die Fläche ist ein
+  halbdurchsichtiger Brandfleck am Boden neben dem Wrack. Die Wirkung ist echt, aber
+  schwach.
+- Bei Bild 3330 zeigen beide Arme zufällig Rahmen 17 (A/B 0). Darum wurde der
+  Messzeitpunkt aus der Spur gewählt, nicht geraten.
+
+Nebenbefund: Ohne Zählung läuft die freie TEXA auf `kmyGetFrameCount()` (60/s), die
+gezählte auf der 30-Hz-Uhr (`uvan_clock`). Welche Rate die DC für die freie Schleife hat,
+ist nicht geprüft (vgl. (842): Aufrufe je DC-Bild zählen).
+
+Regression 11 12 48: err=0.

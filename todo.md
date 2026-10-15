@@ -61568,3 +61568,46 @@ Damit ist +0xb0 ein Wahrnehmungs- bzw. Zielwert, kein Waffenschalter. Ohne seine
 Bedeutung wäre ein Nachbau geraten (erfundenes Gatter). **Nicht gebaut.** Nächster
 Schritt: den Block vor `0x8c0f3fd0` roh lesen (was sind `aiobj+0x24` und `+0x9c`?),
 dann die Linie über `kmy`-Linien zeichnen.
+
+## (886) Motorrad-Tacho nach `FUN_8c030038`; `FONT_ESTILEOUT` hatte das falsche Raster
+
+**ROM** (`FUN_8c030038`, roh gelesen; nur in Modus 6 mit `DAT_8c14883c`):
+- Schrifthöhen hC/hS/hO = `FUN_8c0ea1f6`(Counter30 / EstileSmall / EstileOut).
+- Beschriftungen, linksbündig (`FUN_8c0e8460`):
+  - „GEAR“ in EstileSmall bei (550, 370+hC−hS);
+  - „KMH“ in EstileOut bei (550, 370+2hC−hO).
+
+  Sie stehen also auf der Grundlinie ihrer Ziffernzeile.
+- Ziffern **rechtsbündig** (`FUN_8c0e9598`):
+  - Gang `veh+0x2c + 1` bei (545, 370);
+  - Tempo `(int)veh+0x14` bei (545, 370+hC), negativ wird zu 0.
+- **Drehzahlleiste** (fehlte im Port ganz):
+  - Drehzahl = `0x8c2e16b8 + 0x8c2e15ac`, höchstens 13000 (`0x8c0301d0`).
+  - 16 Segmente i = 1..16 bei x = 380 + Breite(EstileOut, „KMH“) + 10·i,
+    y = 370+2hC.
+  - Ein Segment leuchtet weiß, wenn Drehzahl > (i−2)·13000/15, sonst 0xff999999.
+  - `FUN_8c02fe54` zeichnet einen schwarzen Kasten 8×16 und darin, um 1 Pixel
+    eingerückt, die Farbe.
+- Vorher stand im Port alles linksbündig auf geratenen Zeilen (350/370/410/430), ohne
+  Leiste.
+
+**Port** (`bike.c`):
+- `hud_overlay()` nach dem ROM, `hud_box()` (Form von `pm_rect`),
+  `bike_rev_segment_lit()`.
+- Die Drehzahl ist der Ersatzwert `g_rpm` aus (701).
+
+**Nebenfund, der eigentliche Fehler** (`font2d.c`):
+- Das Schriftraster wurde nur aus der Tinte des Atlas **erkannt**.
+- `FONT_ESTILEOUT` enthält nur 0–9, „/“, H, K, M und P (`pvr_to_ppm`). Die Erkennung
+  fand 10 Spalten statt 12, und „KMH“ landete auf leeren Zellen.
+- `API[282]` (HEADHUNTER.ASB) übergibt das Raster aber mit: (Spalten, Zeilen,
+  Zellbreite, Zellhöhe). Es steht jetzt neben den Zeichensätzen in `FONT2D_TABLE` und
+  hat Vorrang. Abweichungen werden protokolliert.
+- In Katalog 11/12/33 weicht nur `FONT_ESTILEOUT` ab (erkannt 10 → registriert 12
+  Spalten, 38 → 44 Zeichen).
+
+**Bild** (Katalog 33, Bild 700): „1 GEAR“, „0 KMH“, die Ziffern rechtsbündig vor den
+Beschriftungen, darunter 16 Segmente, im Leerlauf 3 lit (rpm ~1000 > 866). Vorher
+fehlte „KMH“.
+
+Regression 11 12 33 48: err=0.

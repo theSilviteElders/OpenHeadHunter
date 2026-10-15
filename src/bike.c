@@ -14,6 +14,7 @@
 #include "asb_level.h"
 #include "positional_audio.h"
 
+#include <GL/gl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -485,10 +486,26 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     return 1;
 }
 
-/* FUN_8c030038 (only in mode 6 with DAT_8c14883c set): "GEAR" and the gear
- * digit at x 545..550 / y 370, "KMH" and the speed digits below, all in
- * Counter30 / Font_EstileSmall / Font_EstileOut.  The dial (SpeedMeter,
- * Kph OSD sprites) is not drawn here. */
+/* FUN_8c030038 (only in mode 6 with DAT_8c14883c set), (886) read raw:
+ *
+ *     hC/hS/hO = FUN_8c0ea1f6(Counter30 / Font_EstileSmall / Font_EstileOut)
+ *     FUN_8c0e8460(EstileSmall, 550, 370 + hC - hS, "GEAR")   left-aligned
+ *     FUN_8c0e8460(EstileOut,   550, 370 + 2hC - hO, "KMH")
+ *     FUN_8c0e9598(Counter30,   545, 370,      "%d" gear+1)   RIGHT-aligned
+ *     FUN_8c0e9598(Counter30,   545, 370 + hC, "%d" speed)    (speed < 0 -> 0)
+ *     rpm = min(0x8c2e16b8 + 0x8c2e15ac, 13000)
+ *     for i in 1..16:                                          the rev bar
+ *         x = 380 + width(EstileOut, "KMH") + 10 i,  y = 370 + 2 hC
+ *         FUN_8c02fe54(rpm > (i-2)*13000/15 ? 0xffffffff : 0xff999999, x, y)
+ *
+ * The labels sit on the baselines of the two digit rows (top + own height =
+ * row bottom), the digits end at x 545 and the labels start at 550.
+ * FUN_8c02fe54 is an 8x16 black box with the colour inset by one pixel.
+ * Before (886) the port drew both digit rows LEFT-aligned at guessed rows
+ * (350/370/410/430) and had no rev bar. RPM here is the stand-in g_rpm. */
+#define BK_REV_MAX   13000.0f      /* 0x8c0301d0 */
+#define BK_REV_DIV   15.0f         /* 0x8c030234 */
+#define BK_REV_SEGS  16
 static void hud_text(const char *font, float x, float y, int align, const char *s)
 {
     int vw = 640, vh = 480; float px, py, sc;
@@ -498,15 +515,61 @@ static void hud_text(const char *font, float x, float y, int align, const char *
     ui_text_draw_scaled(font, px, py, sc, 0xffffffffu, s);
 }
 
+/* a filled DC-space box, the shape of pause_menu.c's pm_rect */
+static void hud_box(float x, float y, float w, float h, unsigned argb)
+{
+    int vw = 640, vh = 480; float px, py, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, x, y, PM_ALIGN_L, 0.0f, &px, &py, &sc);
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING);
+    glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4ub((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, (argb >> 24) & 0xff);
+    float x1 = px + w * sc, y1 = py + h * sc;
+    glBegin(GL_QUADS);
+    glVertex2f(px, py); glVertex2f(x1, py); glVertex2f(x1, y1); glVertex2f(px, y1);
+    glEnd();
+    glPopAttrib();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
+/* rev-bar segment i (1..16) lit at this rpm -- FUN_8c030038's test */
+int bike_rev_segment_lit(float rpm, int i)
+{
+    if (rpm > BK_REV_MAX) rpm = BK_REV_MAX;
+    return rpm > (float)(i - 2) * BK_REV_MAX / BK_REV_DIV;
+}
+
 static void hud_overlay(void)
 {
     if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     if (!g.hud || !bike_active() || kmyOverlaySuppressed()) return;
     char t[16];
-    hud_text("font_estilesmall", 550.0f, 350.0f, PM_ALIGN_L, "GEAR");
+    float hC = ui_text_line_height("Counter30");
+    float hS = ui_text_line_height("font_estilesmall");
+    float hO = ui_text_line_height("font_estileout");
+    { static int said = 0; if (!said++) fprintf(stderr, "[bike] Tacho: hC %.0f hS %.0f hO %.0f, Breite KMH %.0f\n",
+        (double)hC, (double)hS, (double)hO, (double)ui_text_measure("font_estileout", "KMH")); }
+    hud_text("font_estilesmall", 550.0f, 370.0f + hC - hS, PM_ALIGN_L, "GEAR");
+    hud_text("font_estileout", 550.0f, 370.0f + 2.0f * hC - hO, PM_ALIGN_L, "KMH");
     snprintf(t, sizeof t, "%d", bike_gear());
-    hud_text("Counter30", 545.0f, 370.0f, PM_ALIGN_L, t);
-    hud_text("font_estilesmall", 550.0f, 410.0f, PM_ALIGN_L, "KMH");
-    snprintf(t, sizeof t, "%d", bike_kmh());
-    hud_text("Counter30", 545.0f, 430.0f, PM_ALIGN_L, t);
+    hud_text("Counter30", 545.0f, 370.0f, PM_ALIGN_R, t);
+    int kmh = bike_kmh(); if (kmh < 0) kmh = 0;
+    snprintf(t, sizeof t, "%d", kmh);
+    hud_text("Counter30", 545.0f, 370.0f + hC, PM_ALIGN_R, t);
+    float bx = 380.0f + ui_text_measure("font_estileout", "KMH");
+    float by = 370.0f + 2.0f * hC;
+    for (int i = 1; i <= BK_REV_SEGS; i++) {
+        float x = bx + 10.0f * (float)i;
+        hud_box(x, by, 8.0f, 16.0f, 0xff000000u);
+        hud_box(x + 1.0f, by + 1.0f, 6.0f, 14.0f,
+                bike_rev_segment_lit(g_rpm, i) ? 0xffffffffu : 0xff999999u);
+    }
 }

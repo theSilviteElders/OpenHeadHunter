@@ -25,7 +25,10 @@ void video_set_60hz(int on)
 /* DAT_8c14a220 -- der Bildzaehler, aus dem FUN_8c016df8 die Uhr rechnet. */
 static int g_frames;
 
-void  video_clock_advance(void) { g_frames++; }
+static int g_driven;
+void  video_clock_advance(void) { g_frames++; g_driven = 1; }
+unsigned video_frames(void)     { return (unsigned)g_frames; }
+int   video_frames_driven(void) { return g_driven; }
 void  video_clock_reset(void)   { g_frames = 0; }
 float video_clock(void)         { return (float)g_frames / (float)video_tick_rate(); }
 int   video_clock_seconds(void) { return g_frames / video_tick_rate(); }

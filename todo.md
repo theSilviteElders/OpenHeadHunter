@@ -61423,3 +61423,49 @@ Regression 11 12 27 48: err=0.
 Nicht geprüft: Die DC rechnet ohne Startversatz (`Zähler mod Länge`). Der Port zählt
 ab `texa_start`, das `aob_texa_play` (`FUN_8c113016`) setzt. Ob das zweite System
 (`FUN_8c0eab7e`, Satz `+0x12`) denselben Zähler nimmt, ist offen.
+
+## (883) Lichtversatz dreht mit dem Besitzer; die VR-Szenen beleuchten doch
+
+Offen aus (877). `FUN_8c055c38` (Lichtpflege je Bild) rechnet jeden Lichtsatz mit der
+Matrix seines Besitzers (`0x8c233eb8`).
+- Satzfeld `+0` = 0: Objektmatrix; sonst eine andere Matrix. Die Gleitkommateile hat
+  Ghidra zerlegt; die Wahl der Matrix ist aus den Aufrufen von `FUN_8c0cd668` /
+  `FUN_8c123e14` abgelesen.
+- Bisher addierte der Port nur die Position.
+
+**Port:**
+- Neu `obj_local_to_world()`: Deklaration im committeten `object.h`, Rumpf im WIP
+  `object.c`. Es ist genau die Abbildung von `obj_render()`, also `world_matrix` bzw.
+  die ROM-Eulerterme (0x8c011434) mal Skala plus Position.
+- `asb_static_light_at()` (WIP `asb_api.c`) setzt damit die Lage je Abfrage.
+  Kontrollarm `HH_LIGHT_NO_ROT=1`, Spur `HH_LIGHT_ROT_TRACE=1`.
+
+**Gemessen** (Bild 500, Abstand zur ungedrehten Lage):
+
+| Licht | Drehung des Besitzers | Abstand |
+|---|---|---|
+| Ziel-/Startbanner (Katalog 33) | 3,14 / 1,57 | 85,9 / 60,7 |
+| VR-Biker (Katalog 48) | gier −1,57 | 2,6 |
+| `LEILA\Checkpoint` (Katalog 48) | (0, 0, −π) | 295,5 |
+
+Beim Checkpoint landet das Licht von +148 auf −148 in y. Das Modell steht im Port
+genauso auf dem Kopf.
+
+**AGD-Drehungen** (148 DYNO-Sätze aus Katalog 48/12/27/11/15/25, vorübergehende Sonde,
+zurückgenommen):
+- 96 ungedreht, 47 nur `rot[1]` (Gier).
+- z ≠ 0 nur bei `LEILA\Checkpoint` (0, 0, −π), `E3_HQ_2_FUSEBOX_SWITCH02`
+  (0, 0, −π/2) und `E2_HQ_3_FREIGHT_KNAPP` (π/2, 0, π).
+- Ob der Checkpoint auf der DC wirklich kopfsteht, ist **offen**. Licht und Modell
+  folgen aber derselben Matrix, wie auf der DC.
+
+**Korrektur zu (877):** „A/B 0 = keine beleuchtbare Fläche in Reichweite“ ist nicht die
+ganze Wahrheit.
+- `HH_PHASE` zeigt für Katalog 48: 11 Lichter, 3,8 je Objekt angeboten. Die
+  Laufzeitlichter werden also eingesammelt.
+- Die VR-Lichter haben aber eine Reichweite von 158–224, und der Messpunkt (Bild 600)
+  lag woanders.
+- Nebenbei: Offscreen laufen ~30 Bilder/s (Rest 30,9 ms je Bild). Eine Sonde auf
+  „Bild 900“ braucht deshalb > 30 s Laufzeit.
+
+Regression 12 27 48: err=0.

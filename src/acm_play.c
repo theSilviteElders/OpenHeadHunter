@@ -262,7 +262,11 @@ void acm_play_stop(void)
  * Ground truth, aus `FUN_8c04b51a`s Zweig fuer Bildart 7 und dem
  * Listenanwender `FUN_8c04b382(ein, objekt, liste)`:
  *
- *   if (schluessel[0xc]) {                       // zweites u32 als Tor
+ *   (893) KORRIGIERT: das Tor ist umgekehrt -- 0x8c04b81c `tst; bf` bindet
+ *   ueber die CTCH-Beschriftung nur bei schluessel[0xc] == 0. Bei != 0 hat
+ *   FUN_8c04ad62 beim Betreten +0x1c schon aus der Weltobjekttabelle gesetzt
+ *   (asb_world_object_by_name). Korpus: Burning_car f1=1, brandslackare f1=0.
+ *   if (schluessel[0xc] == 0) {                  // zweites u32 als Tor
  *       name = schluessel[0x10];                 // s[0]
  *       fuer jede Spur mit Art 0 (CTCH):
  *           if (namensgleich(spur[8] == Beschriftung, name))
@@ -281,17 +285,36 @@ void acm_play_stop(void)
  * Arbeitsstand des Nutzers. Hier wird deshalb bewusst NICHT geschaltet,
  * sondern nur berichtet: zwei Implementierungen desselben Mechanismus
  * nebeneinander waeren die schlechtere Lage. */
-static void acm_report_fx(const AcmKey *k)
+/* (893) FUN_8c04b382(ein, objekt, liste): die Liste NUR an Kommas zerlegen,
+ * jeden Namen am Objekt schalten. */
+static int acm_fx_apply(int slot, const char *list, int on)
+{
+    int n = 0;
+    if (slot < 0 || !list || !*list) return 0;
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", list);
+    for (char *p = buf; p && *p; ) {
+        char *c = strchr(p, ',');
+        if (c) *c = 0;
+        if (*p) n += asb_emitter_named(slot, p, on);
+        p = c ? c + 1 : NULL;
+    }
+    return n;
+}
+
+static int acm_report_fx(const AcmKey *k)
 {
     static int shown = 0;
-    if (shown >= 8) return;
-    shown++;
     const char *obj = k->s[0] ? k->s[0] : "";
     const char *on  = k->s[1] ? k->s[1] : "";
     const char *off = k->s[2] ? k->s[2] : "";
     /* Bindung wie im ROM: die Beschriftung einer CTCH-Spur derselben Szene. */
     int found = 0, bound = -1;
-    for (int i = 0; g_scene && i < g_scene->tracks_open; i++) {
+    if (k->f[1]) {                                   /* (893) Weltobjekt */
+        bound = asb_world_object_by_name(obj);
+        found = 1;
+    }
+    for (int i = 0; !k->f[1] && g_scene && i < g_scene->tracks_open; i++) {
         const AcmTrack *t = &g_scene->tracks[i];
         if (t->kind == ACM_CTCH && t->label && strcasecmp(t->label, obj) == 0) {
             found = 1;
@@ -299,13 +322,25 @@ static void acm_report_fx(const AcmKey *k)
             break;
         }
     }
-    /* Zwei Gruende getrennt: keine Spur dieses Namens ist etwas anderes als
-     * eine Spur, deren Akteur nicht aufgeloest werden konnte. */
-    const char *why = !found ? "keine CTCH-Spur dieses Namens"
-                    : (bound < 0 ? "CTCH-Spur da, Akteur nicht aufgeloest"
-                                 : "Akteur aufgeloest");
-    fprintf(stderr, "[acm] Bild %d: FX an '%s' (%s) -- ein: [%s]  aus: [%s]\n",
-            g_frame, obj, why, on[0] ? on : "-", off[0] ? off : "-");
+    /* (893) und schalten: s[1] EIN, s[2] AUS (FUN_8c04b382(1/0, ...)).
+     * HH_ACM_FX_OFF=1 = Kontrollarm (nur melden, wie vor (893)). */
+    static int fx_off = -1;
+    if (fx_off < 0) { const char *e = getenv("HH_ACM_FX_OFF"); fx_off = (e && e[0] == '1'); }
+    int n_on = 0, n_off = 0;
+    if (!fx_off && bound >= 0) {
+        n_on  = acm_fx_apply(bound, on, 1);
+        n_off = acm_fx_apply(bound, off, 0);
+    }
+    if (shown < 8) {
+        shown++;
+        const char *why = k->f[1] ? (bound >= 0 ? "Weltobjekt aufgeloest" : "Weltobjekt fehlt")
+                        : !found ? "keine CTCH-Spur dieses Namens"
+                        : (bound < 0 ? "CTCH-Spur da, Akteur nicht aufgeloest"
+                                     : "Akteur aufgeloest");
+        fprintf(stderr, "[acm] Bild %d: FX an '%s' (%s) -- ein: [%s]  aus: [%s]  geschaltet %d/%d\n",
+                g_frame, obj, why, on[0] ? on : "-", off[0] ? off : "-", n_on, n_off);
+    }
+    return n_on + n_off;
 }
 
 /* Ein Bild weiter -- das Gegenstueck zu `FUN_8c04b51a`. */
@@ -356,13 +391,31 @@ static void acm_play_step(void)
             case ACM_CACK: {
                 int h = k->s[0] ? asb_camera_path_by_name(k->s[0]) : -1;
                 const CaniPath *p = (h >= 0) ? asb_get_camera_path(h) : NULL;
+                /* (894) FUN_8c04b51a, Bildart 3 (0x8c04b742..): erst +0x14 =
+                 * f[3] -> FUN_8c037c60 (Fahrt AUS, Uhr 0, kein aktiver Pfad),
+                 * dann +0x10 = f[2] -> FUN_8c037d0a (Fahrt AN). Der Start
+                 * UEBERNIMMT die Uhr des laufenden Pfads (0x8c205624 +
+                 * griff*16 = Uhr des alten), nur ohne aktiven Pfad beginnt er
+                 * bei 0. Die Pfade einer Szene laufen also auf EINER Uhr --
+                 * gas_cut09a: beide Pfade 231 Saetze = Szenenlaenge, der
+                 * zweite setzt bei Bild 70 an Satz 70 an, nicht an Satz 0.
+                 * HH_ACM_CAMCLOCK_OFF=1 = Kontrollarm (jeder Start bei 0). */
+                static int clock_off = -1;
+                if (clock_off < 0) { const char *e = getenv("HH_ACM_CAMCLOCK_OFF"); clock_off = (e && e[0] == '1'); }
+                int inherit = 0;
+                if (!clock_off) {
+                    if (k->f[3]) { g_cam_path = NULL; g_cam_len_frames = 0; }
+                    if (!k->f[2]) p = NULL;
+                    inherit = (g_cam_path != NULL);
+                }
+                int prev_start = g_cam_start_frame;
                 if (p) {
                     /* 60 = Videostandard fuer die BLOCKWAHL, nicht die
                      * Abspielrate -- siehe cani_pick_block() und (440). */
                     g_cam_block = cani_pick_block(p, 60);
                     if (g_cam_block >= 0) {
                         g_cam_path = p;
-                        g_cam_start_frame = g_frame;
+                        g_cam_start_frame = inherit ? prev_start : g_frame;
                         g_cam_len_frames = p->blocks[g_cam_block].key_count;
                         g_cams++;
                         fprintf(stderr, "[acm] Bild %d: Kamerafahrt '%s', Block %d, "
@@ -374,7 +427,7 @@ static void acm_play_step(void)
                 break;
             }
             case ACM_STCK: g_sound_skipped++; break;
-            case ACM_FXFK: acm_report_fx(k); g_fx_skipped++; break;
+            case ACM_FXFK: if (!acm_report_fx(k)) g_fx_skipped++; break;
             default: break;
             }
         }

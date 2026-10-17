@@ -61735,3 +61735,30 @@ nicht ausgelesen.“
 Bild 180 bis 240 legt es 2070 Einheiten in z zurück, wie gerechnet; vorher waren es
 400/s (14 km/h).
 Regression 12, 52: err=0.
+
+## (891) Starttor freigeschaltet erreichbar (Sonde HH_NUMFLAG); Szenenname `A+192` bleibt offen
+
+**Sonde** (WIP `game_main.c`): `HH_NUMFLAG="<id>:<wert>[,...]"` setzt nummerierte
+Flaggen einmal nach 20 Bildern, also vor `HH_FIRE_EVENT` (30).
+
+**Messung** (Katalog 52):
+- `HH_NUMFLAG="12:9" HH_FIRE_EVENT="9:151"` liefert `[bike] gate open: race 1`, danach
+  „no scene name from the script“. Ohne Flagge: `gate locked: race 1 beyond the tier`.
+- Der freigeschaltete Zweig des Tors (`race_gate.c`) ist damit kopflos prüfbar.
+
+**Der Szenenname:**
+- S14_FA ruft je Tor `API[234](0, x, y, z, 95)` (Ankunft im nächsten Level), dann
+  `API[516](A+148, x, y, z, Kamera, *(A+192))`.
+- `A+192` (und `A+200`) ist der einzige A-Platz, den **keine** Anweisung beschreibt.
+  Alle anderen von 0 bis 208 werden mit STORE belegt. Der Datenblock d1 der Datei ist
+  vollständig null.
+- Zufall oder Hinweis: Bei d2+0 steht „S14_AP_OUT“. Ein dereferenziertes 0, gelesen
+  als Offset in d2, ergäbe genau dieses plausible Ziel.
+- Der Interpreter schiebt für Zeichenketten aber absolute Zeiger (`ADDR_B` =
+  d2-Basis + Operand, (21)). Auf der DC wäre es also ein Nullzeiger, und
+  `FUN_8c095444` würde `strcmp` auf Adresse 0 ausführen.
+- Wer `A+192` setzt (ein Engine-Schreiber in den Skriptrahmen?), ist **offen**. Der
+  Port wechselt bei leerem Namen nicht, wie bisher. Ein Name wird nicht erfunden.
+
+Die Zeichenschicht des Tors (`FUN_8c0c9930`: gate_back, logo, 24 Anzeigen, „JACK
+WADE“ + Zeit) ist damit erreichbar, aber noch nicht entschlüsselt (FPU-lastig).

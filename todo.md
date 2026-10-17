@@ -61762,3 +61762,46 @@ Flaggen einmal nach 20 Bildern, also vor `HH_FIRE_EVENT` (30).
 
 Die Zeichenschicht des Tors (`FUN_8c0c9930`: gate_back, logo, 24 Anzeigen, „JACK
 WADE“ + Zeit) ist damit erreichbar, aber noch nicht entschlüsselt (FPU-lastig).
+
+## (892) Cutscene-Akteure: Typ-3-Modelle werden angelegt, CHCK-Schlüssel schalten die Sichtbarkeit
+
+Anlass: `[asb] Akteur nicht gefunden: Typ 3 … 'hq\E3_HQ_2_FREIGHT_ELEVATOR_FALLING'` in
+S48_HQ_2 (Katalog 27), obwohl die `.AOB` im Archiv liegt.
+
+**ROM:**
+- `FUN_8c04a6d4` (API[431]) sucht bei **Typ 3** nicht nach Vorhandenem.
+  `FUN_8c0a1914(cat, name)` registriert bzw. lädt den Modelltyp, dann legt
+  `FUN_8c09934a(…, typ, …)` eine **eigene Instanz** an (`spur+0x30`) und macht sie
+  unsichtbar (`obj+3 = 0`).
+- `FUN_8c04b51a` (Bildschritt), Zweig Schlüsselbildart 1 = CHCK, 0x8c04b6be..:
+  - Schlüssel+0x34 ≠ 0 versteckt das Spurobjekt, danach zeigt Schlüssel+0x14 ≠ 0 es.
+  - Die Lage im Satz folgt aus bekannten Ankern: +0x08 = f[0] (Bild), +0x10 = f[2]
+    (Positionstor), +0x40 = Clipplatz. Damit ist +0x14 = **f[3]** und +0x34 = **f[6]**
+    (Unterversion ≥ 2).
+- `FUN_8c04ad62(szene, ein)`: Beim Betreten wird der Held sichtbar. Beim Verlassen wird
+  der Held sichtbar und Typ 3 versteckt.
+
+**Korpus** (60 `.ACM`, Prüfprogramm über `acm_loader.o`):
+
+| Typ | zeigen (f3 = 1) | verstecken (f6 = 1) |
+|---|---|---|
+| 1 Jack | 27 | 29, davon einmal beides |
+| 2 Gegner | 27 | 2 |
+| 3 Modell | 39 (alle) | 0 |
+| 4 Weltobjekt | 25 | 8 |
+
+Jack ist in fast der Hälfte der Szenen ausgeblendet; der Port zeigte ihn bisher immer.
+
+**Port:**
+- WIP `asb_api.c`, `acm_resolve_actor`: Typ 3 ohne Fund legt
+  `OBJECT\<cat><name>.AOB` unsichtbar an.
+- `acm_play.c`: `acm_actor_visibility()` beim Betreten und Verlassen, dazu die
+  CHCK-Schaltung. Kontrollarm `HH_ACM_VIS_OFF=1`.
+
+**Gemessen** (Katalog 27):
+- API[431] löst 7 von 7 Akteuren auf (vorher 5), mit 5 Posen.
+- `HH_ACM_FORCE=cut05 HH_ACM_SHOTS=50`: In Aufnahme 4/5 steht links der Lastenaufzug
+  (Holz/braun), im Kontrollarm hellblaue Leere. A/B rund 71 000 Pixel bei 3 % Toleranz;
+  die übrigen Aufnahmen unterscheiden sich um ≤ 77 Pixel.
+
+Regression 11 12 27 15: err=0.

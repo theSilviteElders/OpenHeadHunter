@@ -154,6 +154,34 @@ int acm_play_start(int handle)
     return 0;
 }
 
+/* (892) Sichtbarkeit der Akteure, wie FUN_8c04ad62 / FUN_8c04b51a sie
+ * schalten (obj+3 = OBJ_FLAG_VISIBLE, derselbe Schalter wie API[21]/[22]).
+ *   Betreten: der Held (Typ 1) wird sichtbar.
+ *   CHCK-Schluessel: +0x34 (f[6]) versteckt, danach +0x14 (f[3]) zeigt --
+ *     in dieser Reihenfolge; Jack wird in 29 Schluesselbildern versteckt.
+ *   Verlassen: der Held wieder sichtbar, Modelle (Typ 3) versteckt.
+ * HH_ACM_VIS_OFF=1 = Kontrollarm. */
+static int acm_vis_off(void)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_ACM_VIS_OFF"); off = (e && e[0] == '1'); }
+    return off;
+}
+
+static void acm_actor_visibility(const AcmScene *sc, int entering)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (acm_vis_off() || !mgr || !sc) return;
+    for (int ti = 0; ti < sc->tracks_open; ti++) {
+        const AcmTrack *t = &sc->tracks[ti];
+        if (t->kind != ACM_CTCH || t->port_slot < 0) continue;
+        GameObject *o = objman_get(mgr, t->port_slot);
+        if (!o) continue;
+        if (t->f[0] == ACM_ACTOR_PLAYER) o->flags |= OBJ_FLAG_VISIBLE;
+        else if (!entering && t->f[0] == ACM_ACTOR_MODEL) o->flags &= ~OBJ_FLAG_VISIBLE;
+    }
+}
+
 static void acm_begin(void)
 {
     const AcmScene *sc = g_scene;
@@ -166,6 +194,7 @@ static void acm_begin(void)
     /* (810) FUN_8c04ad62(szene, 1): jeder Gegner-Akteur ruht (Satzwort +0
      * = 0), bis die Szene endet -- enemy_freeze.h. */
     acm_hold_enemies(sc, 1);
+    acm_actor_visibility(sc, 1);                /* (892) */
 
     /* (449) Der Tonruf. Die Konsole bereitet ihn in `API[432]` auf Stromplatz 3
      * vor (`FUN_8c02e41c(3, name)`) und startet ihn beim Betreten
@@ -204,6 +233,7 @@ void acm_play_stop(void)
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
     if (g_mode_handle) { game_mode_pop(g_mode_handle); g_mode_handle = 0; }   /* (808)/(860) */
     acm_hold_enemies(g_scene, 0);                                 /* (810) */
+    acm_actor_visibility(g_scene, 0);                             /* (892) */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
                     "%d Posen gestartet, %d Kamerapfade, Tonruf %s, %d Effektschaltungen "
                     "uebersprungen\n",
@@ -303,6 +333,10 @@ static void acm_play_step(void)
                 if (k->has_pos) {
                     memcpy(o->pos, k->pos, sizeof(float) * 3);
                     g_pos_set++;
+                }
+                if (!acm_vis_off()) {                   /* (892) 0x8c04b6be.. */
+                    if (k->n_f > 6 && k->f[6]) o->flags &= ~OBJ_FLAG_VISIBLE;
+                    if (k->f[3])               o->flags |=  OBJ_FLAG_VISIBLE;
                 }
                 /* (451) Und die Pose starten -- `FUN_8c04ab9c(objekt,
                  * schluessel[0x40])`, wobei `[0x40]` der beim Vorladen

@@ -1145,7 +1145,10 @@ static int hh_vtx_probe(void)
  * Volumen, kippt die Zaehlung. Dagegen klemmt `shadow_volume_step()` die
  * Spitze auf z = 70 (die ROM-Regel). */
 #define KMY_SV_MAX_TRIS 16384
-#define KMY_SV_MAX_VOLS 64
+/* (889) War 64 -- eine Port-Grenze, keine der DC (der TA zaehlt keine
+ * Volumen). S14_FA fuellte sie mit Jack, Motorrad und Kulissen; die spaeter
+ * ausgegebenen Verkehrsquader (API[152]) fielen still weg. */
+#define KMY_SV_MAX_VOLS 1024
 static float g_sv_tri[KMY_SV_MAX_TRIS][9];
 static int   g_sv_ntri;
 static int   g_sv_vol_start[KMY_SV_MAX_VOLS + 1];

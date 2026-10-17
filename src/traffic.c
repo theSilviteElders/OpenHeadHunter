@@ -8,11 +8,13 @@
 
 #include "traffic.h"
 #include "asw_loader.h"
+#include "video_mode.h"
 #include "asb_vm.h"
 #include "object.h"
 #include "object_type.h"
 #include "ahf_manager.h"
 #include "camera.h"
+#include "kamui2.h"
 
 /* Der DC-Satz ist 0x128 Byte breit und liegt in einem Feld, dessen Groesse
  * `API[103]`s Anzahl bestimmt. Der Korpus fordert hoechstens 10; 32 laesst
@@ -465,10 +467,26 @@ int traffic_add(int type_handle, int type_space,
     c->road  = road;
     c->point = rand() % (g_roas.nodes[road].point_count - 1);
     c->t     = 0.0f;
-    /* Ohne einen ausgelesenen Geschwindigkeitswert: eine feste Rate, damit
-     * die Bewegung sichtbar ist. Das ROM haelt die Geschwindigkeit im
-     * 0x128-Satz, welches Feld, ist nicht ausgelesen. */
-    c->speed = 400.0f;
+    /* (890) FUN_8c03a368, roh gelesen (0x8c03a758..0x8c03a86e):
+     *     rec+0x10 = frand()                       FUN_8c0b6d16
+     *     rec+0x14 = 1 + 0.5 * rec+0x10            (0.5 bei 0x8c03a7c0)
+     *     rec+0x38 = rec+0x3c = (float)strasse+0x2e * rec+0x14
+     * +0x2e ist auf allen gemessenen Strassen 50 (8051ff0), also 50..75.
+     * Der Takt FUN_8c03ae0a beschleunigt +0x3c gegen +0x38 (Felder +0xa4/
+     * +0xbc, nicht portiert). EINHEIT: je Spieltakt -- angenommen wie beim
+     * Motorrad desselben Fahrzeugcodes (API[519]: Tempo 100 = 3000/s), nicht
+     * am Verkehr selbst belegt. Der Port faehrt das Zieltempo sofort.
+     * Bisher: fest 400/s (14 km/h). HH_TRAFFIC_SPEED_OLD=1 = Kontrollarm. */
+    {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_TRAFFIC_SPEED_OLD"); old = (e && e[0] == '1'); }
+        int f2e = traffic_road_field_2e(road);
+        if (old || f2e <= 0) c->speed = 400.0f;
+        else {
+            float fr = (float)rand() / ((float)RAND_MAX + 1.0f);
+            c->speed = (float)f2e * (1.0f + 0.5f * fr) * (float)video_tick_rate();
+        }
+    }
     road_point(road, c->point, c->pos);
     /* Der Slot steckt im Griff (Griff = Slot+1, siehe asb_api.c). */
     c->slot = (type_handle > 0 && type_handle <= 17) ? type_handle - 1 : -1;
@@ -615,6 +633,14 @@ void traffic_tick(float dt)
         } else {
             c->t += (c->speed * dt) / len;
             while (c->t >= 1.0f) { c->t -= 1.0f; c->point++; }
+            {   /* HH_TRAFFIC_TRACE=1: Fahrzeug 0 alle 60 Bilder */
+                static int tr = -1;
+                if (tr < 0) tr = getenv("HH_TRAFFIC_TRACE") ? 1 : 0;
+                if (tr && c == &s_cars[0] && kmyGetFrameCount() % 60 == 0)
+                    fprintf(stderr, "[traffic] Bild %u: Fahrzeug 0 Tempo %.0f/s bei (%.0f,%.0f,%.0f)\n",
+                            kmyGetFrameCount(), (double)c->speed,
+                            (double)c->pos[0], (double)c->pos[1], (double)c->pos[2]);
+            }
         }
 
         if (c->point >= g_roas.nodes[c->road].point_count - 1) {

@@ -61706,3 +61706,32 @@ Antwort auf den Schattenteil von (887)/(888).
 Damit ist (871) im Bild belegt. Beides war nötig: die Bodenhöhe aus (888), sonst
 schloss der Quader keine Fläche ein, und diese Grenze.
 Regression 11 12 48: err=0.
+
+## (890) Verkehrstempo aus `FUN_8c03a368`: 50·(1 + 0,5·frand) je Takt statt fest 400/s
+
+Offen seit 8051ff0: „Das ROM hält die Geschwindigkeit im 0x128-Satz, welches Feld, ist
+nicht ausgelesen.“
+
+**ROM** (`FUN_8c03a368`, roh gelesen, 0x8c03a758..0x8c03a86e):
+
+    rec+0x10 = frand()                         FUN_8c0b6d16
+    rec+0x14 = 1 + 0,5 · rec+0x10              (0,5 bei 0x8c03a7c0)
+    rec+0x38 = rec+0x3c = (float)straße+0x2e · rec+0x14
+
+- Damit ist das „multiplizierte Feld“ aus 8051ff0 beantwortet: Straße +0x2e (überall
+  50) ist ein Grundtempo, das je Wagen mit 1..1,5 gestreut wird.
+- Der Takt `FUN_8c03ae0a` (5687 Zeilen) liest `+0x38` als Ziel und führt `+0x3c` über
+  eine Beschleunigung (`+0xa4`/`+0xbc`, Fahrzeugtabelle `0x8c148934`). Nicht
+  portiert: Der Port fährt das Zieltempo sofort.
+- **Einheit:** je Spieltakt. Das ist **angenommen**, nach dem Motorrad desselben
+  Fahrzeugcodes (API[519]: Tempo 100 = 3000/s), am Verkehr selbst nicht belegt.
+
+**Port** (`traffic.c`):
+- `c->speed = straße+0x2e · (1 + 0,5·rand) · video_tick_rate()`.
+- Kontrollarm `HH_TRAFFIC_SPEED_OLD=1`; Spur `HH_TRAFFIC_TRACE=1` (Fahrzeug 0 alle 60
+  Bilder).
+
+**Gemessen** (Katalog 52, `HH_FIXED_DT=60`): Fahrzeug 0 mit 2070/s (≈ 74 km/h). Von
+Bild 180 bis 240 legt es 2070 Einheiten in z zurück, wie gerechnet; vorher waren es
+400/s (14 km/h).
+Regression 12, 52: err=0.

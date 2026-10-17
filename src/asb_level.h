@@ -102,6 +102,11 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
 int  asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3]);  /* from: shooter/impact origin, may be NULL */
 void asb_enemy_tick(void);
 /* (763) Die laufenden Partikelemitter zeichnen -- aus der 3D-Runde. */
+/* (893) einen benannten Partikelemitter des Objekts schalten (API[408]/[409],
+ * FXFK-Schluessel). 1 = gefunden und geschaltet. */
+int  asb_emitter_named(int handle, const char *name, int on);
+/* (893) Weltobjekt ueber den Namen (FXFK mit +0xc != 0). -1 = keins. */
+int  asb_world_object_by_name(const char *name);
 void asb_emitters_render(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
 int  asb_enemy_is_dead(int idx);

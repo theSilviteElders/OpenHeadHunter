@@ -61805,3 +61805,51 @@ Jack ist in fast der Hälfte der Szenen ausgeblendet; der Port zeigte ihn bisher
   die übrigen Aufnahmen unterscheiden sich um ≤ 77 Pixel.
 
 Regression 11 12 27 15: err=0.
+
+## (893) FXFK-Schlüssel schalten die Partikelemitter (FUN_8c04b382); das Tor aus (450) war umgekehrt
+
+**ROM:**
+- `FUN_8c04b51a`, Bildart 7 (0x8c04b814..): Nur bei `schlüssel+0xc == 0` (f[1]) wird über
+  die CTCH-Beschriftung gebunden (`tst; bf`).
+- Bei f[1] ≠ 0 hat der Schluss von `FUN_8c04ad62` (0x8c04b0c4..0x8c04b15c) beim Betreten
+  +0x1c schon gesetzt: Er sucht in der Weltobjekttabelle `0x8c270df8` (Art-Byte 4) nach
+  dem Namen aus +0x10.
+- Der Lader (`FUN_8c049c4c`, Fall 0xb) schreibt +0x1c nie.
+- Danach `FUN_8c04b382(1, obj, s[1])` und `(0, obj, s[2])`. Ohne gebundenes Objekt
+  passiert nichts; einen Null-Zweig gibt es nicht.
+
+**Korpus:** genau 5 FXFK in einer Szene (GAS_CUT09A, S22_GS):
+- `Burning_car` (f1 = 1, DYNO-Weltobjekt): Feuer aus, Rauch an bei Bild 111.
+- `brandslackare` (f1 = 0, Typ-3-Feuerlöscher aus (892)): Schaum von Bild 29 bis 194.
+
+**Port:**
+- `asb_emitter_named()` (Kern von API[408]/[409]) und `asb_world_object_by_name()`
+  (WIP `asb_api.c`, deklariert in `asb_level.h`).
+- `acm_play.c`: `acm_fx_apply()` zerlegt die Liste nur an Kommas. Kontrollarm
+  `HH_ACM_FX_OFF=1`.
+- Gemessen: alle 5 Schlüssel schalten, `geschaltet 4/1, 0/1, 1/0, 1/4, 0/1`, „0
+  Effektschaltungen übersprungen“.
+- Im Bild nicht belegt: Ab Bild 70 zeigt die Kamera nicht auf das Auto, siehe (894).
+
+## (894) Kamerapfade einer Cutscene laufen auf EINER Uhr (FUN_8c037d0a)
+
+**ROM:**
+- CACK-Satz (`FUN_8c049c4c` Fall 7): +0x10 = f[2] Start, +0x14 = f[3] Stopp,
+  +0x24 = Pfadgriff, +0x20 = f[5].
+- `FUN_8c04b51a`, Bildart 3: zuerst Stopp `FUN_8c037c60(griff)` (Uhr 0,
+  `DAT_8c1488d0 = −1`), dann Start `FUN_8c037d0a(griff)`.
+- Der Start **übernimmt die Uhr** des aktiven Pfads (`0x8c205624 + alt·16`
+  → `+ neu·16`). Nur ohne aktiven Pfad beginnt er bei 0.
+
+**Korpus:** 66 CACK mit Start, 3 mit Stopp. gas_cut09a: beide Pfade haben 231 Sätze,
+also die Szenenlänge. Der zweite setzt bei Bild 70 an Satz 70 an.
+
+**Port:** `acm_play.c`, Fall ACM_CACK. Ein Schlüssel ohne f[2] startet nichts mehr.
+Kontrollarm `HH_ACM_CAMCLOCK_OFF=1`.
+
+**Offen:** In gas_cut09a hat der Blick nach Bild 70 eine Neigung von ≈ −88° (Ziel 1
+Einheit unter dem Auge). Jack steht aber nur ≈ 63° unter der Kamera. Das Bild zeigt
+schräge Flächen vor Himmel. Ein Ausreißer der Regel aus (447) oder ein Fehler in
+`rot_to_target`; ungeklärt.
+
+Regression 11 12 27 15: err=0.

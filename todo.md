@@ -62147,3 +62147,23 @@ Laufliste, und nichts zeichnete ihn mehr.
 werden die Flammen weniger, bis zum Lebensende von 30 Takten. Der weiße Rauch steigt.
 
 Regression 11 12 27 15: err=0.
+
+## (901) Partikel erben die Emitterbewegung (P+0x124 == 0)
+
+**ROM:**
+- `FUN_8c0cced4` legt am Ende jedes Takts den Weltort des Emitters nach `e+0x74`
+  (Knotenmatrix × `P+0x14/0x24/0x34`).
+- Der Ausstoß (`FUN_8c0cae12`, 0x8c0caebe..) bildet `e+0x74 = W.t − e+0x74`, also den Weg
+  seit dem letzten Takt.
+- Bei `P+0x124 == 0` addiert er diesen Weg auf die **Geschwindigkeit** jedes neuen
+  Partikels (0x8c0cb0f8, Ziel `p+0x0c`). In (896) stand „Ort += Versatz“; Ziel ist
+  aber `sp44 = p+0x0c`, die Geschwindigkeit.
+
+**Korpus:** 159 von 302 cd1-Emittern haben `124 == 0`. Bei ruhenden Besitzern ist der
+Weg 0 und nichts ändert sich.
+
+**Port:** `particle_fx.c` mit `prev_t`/`inherit`; der erste Takt hat Weg 0.
+Kopflos ist das nicht im Bild prüfbar, weil kein bewegter Emitter von selbst läuft
+(Katalog 52 startet ohne Partikel).
+
+Regression 11 12 27 15: err=0.

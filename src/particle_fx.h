@@ -139,6 +139,15 @@ int  particle_fx_draw(const struct GameObject *owner, const AobEmitter *e);
  * ihre Summe ist immer noch "nie". */
 int  particle_fx_expired(const AobEmitter *e, int age_frames);
 
+/* (900) FUN_8c0cada8: Emitter abschalten -- die Partikel leben aus und
+ * werden von particle_fx_draw_orphans() weitergezeichnet. finished = 1,
+ * sobald die Simulation selbst aus ist (FUN_8c0cbc2e); sim_active = die
+ * Simulation laeuft ueberhaupt (sonst gilt particle_fx_expired). */
+void particle_fx_stop(const struct GameObject *owner, const AobEmitter *e);
+int  particle_fx_finished(const struct GameObject *owner, const AobEmitter *e);
+int  particle_fx_sim_active(void);
+void particle_fx_draw_orphans(void);
+
 /* Wie viele verschiedene Partikelmodelle geladen sind, und wie viele Namen
  * sich nicht aufloesen liessen -- fuer die Messung. */
 int  particle_fx_loaded(void);

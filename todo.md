@@ -62121,3 +62121,29 @@ Regression 11 12 27 15: err=0.
   8× `3D_SPARK`.
 - Sichtprobe Regen (Katalog 16, S28_30_HQ_4): `Rain`, 14 Partikel, Leben 2. Schräge
   Streifen im Bild.
+
+## (900) Emitter abschalten heißt auslaufen lassen (FUN_8c0cada8)
+
+**ROM** `FUN_8c0cada8`, das AUS von API[409] und der FXFK-Ausliste:
+- Bei `P+0x120 == 0` wird `e+0x54 = P+0x7c` (kein Ausstoß mehr).
+- Sonst `e+0x54 = max(e+0x54, P+0x7c + P+0x80 − P+0x120)`, hinein ins Ausblendfenster.
+- Der Emitter bleibt aktiv, bis `FUN_8c0cbc2e` das letzte Partikel einsammelt.
+- `FUN_8c0cace2` setzt einen auslaufenden Emitter fort (+0x54 = 0, +0x1c = 1) und startet
+  nur einen ganz ausgeschalteten neu.
+
+Im Port verschwanden die Partikel bisher schlagartig. Abschalten nahm den Emitter aus der
+Laufliste, und nichts zeichnete ihn mehr.
+
+**Port:**
+- `particle_fx_stop()`, `particle_fx_draw_orphans()`, `particle_fx_finished()`,
+  `particle_fx_sim_active()`.
+- WIP `asb_api.c`:
+  - `asb_emitter_stop_index`, `asb_emitter_named(aus)` und `api_409` rufen `particle_fx_stop`.
+  - `asb_emitters_render` zeichnet die auslaufenden Systeme weiter.
+  - Das Ende eines laufenden Emitters kommt aus dem Simulationszustand statt aus
+    `particle_fx_expired(e, r->age)`. Diese Regel zählte gezeichnete Bilder statt Spieltakte.
+
+**Gemessen** (gas_cut09a, Aufnahmen bei Bild 110/120/130/140): Nach dem AUS bei Bild 111
+werden die Flammen weniger, bis zum Lebensende von 30 Takten. Der weiße Rauch steigt.
+
+Regression 11 12 27 15: err=0.

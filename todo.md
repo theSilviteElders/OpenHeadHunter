@@ -62038,3 +62038,35 @@ Emitterversatz (+0x124 == 0), Zeichenarten 1..3 (zeichnen wie Art 0), Nahclip
 1024er-Tabelle.
 
 Regression 11 12 27 15: err=0.
+
+## (898) Partikel rollen: Drehung und Ausrichtung an der Bewegung (Zeichenart Bit 1)
+
+**ROM:**
+- `FUN_8c0e3068`, 0x8c0e31fe..32a6: Drehbereiche (min, max) je Achse = (ac, b8), (b0, bc),
+  (b4, c0) in Grad je Bild, × π/180.
+  - `P+0x44` „dreht“: ein Maximum ≠ 0 **und** `P+0x40` aus.
+  - `P+0x48`: Bereich statt fester Wert.
+  - Bei Modell-Byte 1 == 1 nullt die DC ac/b0, es bleibt die z-Achse.
+- Ausstoß 0x8c0cb228..3d4:
+  - `P+0x3c`: zufälliger Startwinkel (Billboard: nur `p+0x40`).
+  - Drehung = min + frand·(max − min).
+  - `P+0x4c`: Zufallsvorzeichen.
+- Takt 0x8c0cc08c: `p+0x38.. += p+0x50..` (`FUN_8c06f7b6`).
+- Bei `P+0x40` (0x8c0cc470..): Geschwindigkeit in Kamerasicht (`FUN_8c0cd028` mit Kamera
+  +0x30). Rollen = atan2(−vx, vy) (`FUN_8c1242b0`); die Sonderfälle ±π/2 / π / 0 aus dem
+  Literalpool bestätigen die Argumentreihenfolge.
+- Zeichner Bit 1 (0x8c0cb8f0..): Die Ecken (Kopie bei `P+0x130`) werden in ihrer Ebene
+  gerollt, x' = x·c − y·s, y' = x·s + y·c, und mit der Größe skaliert.
+
+**Korpus** (302 verschiedene cd1-Emitter, Python über die Dateibytes):
+- `3c` 89-mal, `40` 61-mal
+- `c4` (Zittern) 0-mal, `c8` (Welle) 8-mal
+- `a8` ≠ 0 141-mal, `124 == 0` 159-mal
+
+**Port** (`particle_fx.c`): Rollen in der Billboard-Matrix.
+
+**Offen:** echte 3D-Partikel (`P+4 == 1` bei Modell-Byte 1 == 0, z. B. Trümmer) drehen
+um drei Achsen. Hier werden sie wie Billboards gezeichnet. Wer Modell-Byte 1 setzt, ist
+ungelesen.
+
+Regression 11 12 27 15: err=0.

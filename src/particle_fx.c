@@ -216,9 +216,12 @@ typedef struct {               /* FUN_8c0e3068 */
     int   emit, life, delay, count, art, dc, e0p, f0, f4p, fade;
     float rate, rad, cone, speed, svar, grav, gvar, drag, jit, amp, ampv;
     float s0, s1, s58, s5c, a0, a60, a64;
+    /* (898) Rollen um die Blickachse -- Zeichenart Bit 1 (e+0x50 & 2). */
+    int   rot_any, rot_rand, align, spin_on, spin_rand, sign_rand;
+    float spin_min, spin_max;
 } PfxPrep;
 
-typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs; } PfxP;
+typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs, roll, spin; } PfxP;
 
 typedef struct {
     const GameObject *owner; const AobEmitter *e;
@@ -263,6 +266,21 @@ static void pfx_prep(const AobEmitter *e, PfxPrep *q)
     q->a60 = q->f0 ? (e8 - e4) / (float)q->f0 : 0.0f;
     q->a64 = (q->life != q->f4p && f4) ? (ec - e8) / (float)f4 : 0.0f;
     q->fade = pi_(e, 0x120);
+    /* (898) FUN_8c0e3068 0x8c0e31fe..0x8c0e32a6: Drehbereiche (min,max) je
+     * Achse = (ac,b8) (b0,bc) (b4,c0) in Grad je Bild, * pi/180. P+0x44 =
+     * "dreht", nur wenn ein Maximum != 0 ist UND P+0x40 (an der Bewegung
+     * ausrichten) aus ist; P+0x48 = Bereich statt fester Wert. Fuer
+     * Billboards bleibt nur die z-Achse (die DC nullt ac/b0 bei Modell-Byte
+     * 1 == 1). */
+    q->rot_rand  = e->params[0x3c / 4] != 0;
+    q->align     = e->params[0x40 / 4] != 0;
+    q->sign_rand = e->params[0x4c / 4] != 0;
+    float zmin = pf(e, 0xb4) * 0.017453292f, zmax = pf(e, 0xc0) * 0.017453292f;
+    int any_max = pf(e, 0xb8) != 0.0f || pf(e, 0xbc) != 0.0f || zmax != 0.0f;
+    q->spin_on   = any_max && !q->align;
+    q->spin_rand = zmin != zmax;
+    q->spin_min = zmin; q->spin_max = zmax;
+    q->rot_any = q->rot_rand || q->align || q->spin_on;
 }
 
 /* FUN_8c0b6dec: drei Tabellen (A in [-1,1], B in [0,1], C in [-pi,pi)) und D
@@ -300,6 +318,14 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
         p->amp = q->amp + pfx_a() * q->ampv;
         p->size = q->s0; p->alpha = q->a0;
         p->gs = q->grav + pfx_a() * q->gvar;
+        /* (898) 0x8c0cb228..0x8c0cb3d4 */
+        p->roll = q->rot_rand ? pfx_c() : 0.0f;
+        p->spin = 0.0f;
+        if (q->spin_on) {
+            p->spin = q->spin_rand ? q->spin_min + pfx_b() * (q->spin_max - q->spin_min) : q->spin_min;
+            if (q->sign_rand && (g_pfx_rng = g_pfx_rng * 1664525u + 1013904223u, (g_pfx_rng >> 16) & 1))
+                p->spin = -p->spin;
+        }
     } while (S->acc >= 1.0f && S->alive < q->count);
     S->spawned = 1;
 }
@@ -322,6 +348,7 @@ static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c
             p->pos[0] += p->vel[0] + jx + w;
             p->pos[1] += p->vel[1];
             p->pos[2] += p->vel[2] + jz + w;
+            if (q->spin_on) p->roll += p->spin;               /* FUN_8c06f7b6 */
             if (p->delay) p->delay--;
             else {
                 if (p->age < q->dc) p->size += q->s58;
@@ -445,8 +472,20 @@ static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494,
              * Kameradrehung allein warf die Keulung jedes Partikel weg
              * (gemessen: unsichtbar, mit HH_STRIPCULL=0 da); eine x-Spiegelung
              * aenderte nichts, weil sie Wicklung UND Keulungsmodus kehrt. */
-            mat[0] = mv[0]*s; mat[1] = mv[4]*s; mat[2] = mv[8]*s;
-            mat[4] = mv[1]*s; mat[5] = mv[5]*s; mat[6]  = mv[9]*s;
+            /* (898) Zeichenart Bit 1 (0x8c0cb8f0..): die Ecken in ihrer
+             * Ebene um p+0x40 rollen, x' = x*c - y*s, y' = x*s + y*c. Bei
+             * P+0x40 ist der Winkel die Bewegungsrichtung in Kamerasicht,
+             * atan2(-vx, vy) (0x8c0cc470.., Sonderfaelle +-pi/2, pi, 0). */
+            float roll = p->roll;
+            if (q->align) {
+                float vx = mv[0]*p->vel[0] + mv[4]*p->vel[1] + mv[8]*p->vel[2];
+                float vy = mv[1]*p->vel[0] + mv[5]*p->vel[1] + mv[9]*p->vel[2];
+                roll = (vx != 0.0f || vy != 0.0f) ? atan2f(-vx, vy) : 0.0f;
+            }
+            float c = q->rot_any ? cosf(roll) : 1.0f, sn = q->rot_any ? sinf(roll) : 0.0f;
+            float rx[3] = { mv[0], mv[4], mv[8] }, uy[3] = { mv[1], mv[5], mv[9] };
+            mat[0] = (c*rx[0] + sn*uy[0])*s; mat[1] = (c*rx[1] + sn*uy[1])*s; mat[2] = (c*rx[2] + sn*uy[2])*s;
+            mat[4] = (c*uy[0] - sn*rx[0])*s; mat[5] = (c*uy[1] - sn*rx[1])*s; mat[6] = (c*uy[2] - sn*rx[2])*s;
             mat[8] = -mv[2]*s; mat[9] = -mv[6]*s; mat[10] = -mv[10]*s;
             mat[3] = mat[7] = mat[11] = 0.0f;
             mat[12] = p->pos[0]; mat[13] = p->pos[1]; mat[14] = p->pos[2]; mat[15] = 1.0f;

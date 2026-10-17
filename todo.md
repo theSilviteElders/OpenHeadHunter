@@ -61683,3 +61683,26 @@ richtiger Höhe ist **noch nicht** aufgenommen.
 
 Regression 12, 52: err=0. Katalog 52 meldet in `reg.sh` `asw=0`, mit Kontrollarm
 genauso, also schon vorher so: Die Szene lädt ihre ASW erst nach dem Zeitfenster.
+
+## (889) Die Verkehrsquader fielen an einer Port-Grenze weg: 64 Schattenvolumen je Bild
+
+Antwort auf den Schattenteil von (887)/(888).
+- `kamui2.c` hielt höchstens `KMY_SV_MAX_VOLS = 64` Volumen je Bild. Das ist eine
+  Grenze des Ports, nicht der DC; der TA zählt keine Volumen.
+- In S14_FA füllten Jack, das Motorrad und die Kulissen sie vollständig
+  (`HH_SHADOW_TRACE`: „64 Schattenvolumen“). Die danach ausgegebenen Verkehrsquader
+  fielen weg; die Meldung „Puffer voll“ kommt nur einmal.
+- Nach dem Anheben auf 1024: **73** Volumen. Die neun Autoquader kommen also
+  tatsächlich an.
+
+**Bild** (Katalog 52, flache Seitensicht auf den Audi, Bild 100, `cam2`):
+- `HH_SV_SHOW=3`: ein grünes Schattenband auf der Fahrbahn unter der Karosserie,
+  vorher nichts.
+- A/B gegen `HH_SHADOW_OFF=1`: 657 Pixel über 2 % Toleranz. Der Fahrbahnstreifen
+  zwischen den Rädern ist sichtbar dunkler.
+- Aus der Höhe bleibt der Schatten unsichtbar, so wie es die Form des DC-Quaders
+  vorsieht: Grundfläche plus 5 in x.
+
+Damit ist (871) im Bild belegt. Beides war nötig: die Bodenhöhe aus (888), sonst
+schloss der Quader keine Fläche ein, und diese Grenze.
+Regression 11 12 48: err=0.

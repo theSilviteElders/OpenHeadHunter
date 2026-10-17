@@ -59,8 +59,11 @@ int particle_fx_loaded(void)  { int n = 0; for (int i = 0; i < g_slot_count; i++
 int particle_fx_missing(void) { return g_missing; }
 long particle_fx_draws(void)  { return g_draws; }
 
+static void pfx_sys_reset(void);
+
 void particle_fx_reset(void)
 {
+    pfx_sys_reset();
     /* Die Modelle gehoeren diesem Cache, also gibt er sie frei -- sonst
      * bliebe je Levelwechsel ein AOBModel liegen. */
     for (int i = 0; i < g_slot_count; i++)
@@ -229,11 +232,16 @@ typedef struct {
     PfxPrep q;
     uint32_t last; int seen_tick;
     int active, emitting, spawned, frame, alive, head, tail, wave;
+    /* (900) abgeschaltet (FUN_8c0cada8), laeuft aus, ohne dass die Laufliste
+     * es noch zeichnet; W = letzte Emitter-Weltmatrix fuer den Ausstoss im
+     * Ausblendfenster. */
+    int orphan; float W[12]; const AOBModel *pm;
     float acc;
     PfxP p[PFX_MAXP];
 } PfxSys;
 
 static PfxSys g_sys[PFX_MAXSYS];
+static void pfx_sys_reset(void) { memset(g_sys, 0, sizeof g_sys); }
 
 static void pfx_prep(const AobEmitter *e, PfxPrep *q, int is3d)
 {
@@ -611,6 +619,25 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
          * (FUN_8c0bade4 Fall 10 setzt Byte 1; FUN_8c0e3068 0x8c0e32ac..). */
         int is3d = !(pm->vertex_count > 0 && pm->vert_2d[0]);
         PfxSys *S = pfx_sys(owner, e, now, is3d);
+        /* (900) FUN_8c0cace2: ist der Emitter noch aktiv (auslaufend nach
+         * FUN_8c0cada8), wird nur der Ausstoss fortgesetzt (+0x54 = 0,
+         * +0x1c = 1); ist er aus (alle Partikel eingesammelt), ganz neu. */
+        if (S->orphan) {
+            S->orphan = 0;
+            if (S->active) { S->frame = 0; S->emitting = 1; }
+        }
+        if (!S->active) {
+            const GameObject *o2 = S->owner; const AobEmitter *e2 = S->e;
+            memset(S, 0, sizeof *S);
+            S->owner = o2; S->e = e2;
+            pfx_prep(e, &S->q, is3d);
+            S->active = 1; S->emitting = 1;
+            S->head = S->q.count - 1;
+            S->acc = 1.0f - S->q.rate * 0.5f;
+            S->last = now;
+        }
+        memcpy(S->W, world, sizeof S->W);
+        S->pm = pm;
         int n = (int)(now - S->last);
         if (n > 4) n = 4;                     /* Sprung (Pause, Ladezeit) nicht nachholen */
         for (int t = 0; t < n; t++) pfx_tick(S, world);
@@ -679,4 +706,53 @@ void particle_fx_selftest(void)
     int none = particle_fx_expired(&e, 1000000);
     fprintf(stderr, "[pfx-test] ohne PPAR: %d (erwartet 0) -- %s\n",
             none, none ? "FALSCH" : "ok");
+}
+
+
+/* (900) FUN_8c0cada8 -- den Emitter abschalten, nicht loeschen:
+ *   P+0x120 == 0:  +0x54 = P+0x7c          (kein Ausstoss mehr)
+ *   sonst:         +0x54 = max(+0x54, P+0x7c + P+0x80 - P+0x120)
+ *                  (hinein in das Ausblendfenster)
+ * Die Partikel leben danach aus; particle_fx_draw_orphans() zeichnet sie,
+ * bis FUN_8c0cbc2e den Emitter abschaltet. */
+void particle_fx_stop(const GameObject *owner, const AobEmitter *e)
+{
+    if (!pfx_sim_on()) return;
+    for (int i = 0; i < PFX_MAXSYS; i++) {
+        PfxSys *S = &g_sys[i];
+        if (S->owner != owner || S->e != e || !S->active) continue;
+        const PfxPrep *q = &S->q;
+        if (!q->fade) S->frame = q->emit;
+        else {
+            int f = q->emit + q->life - q->fade;
+            if (S->frame < f) S->frame = f;
+        }
+        S->orphan = 1;
+        return;
+    }
+}
+
+int particle_fx_finished(const GameObject *owner, const AobEmitter *e)
+{
+    for (int i = 0; i < PFX_MAXSYS; i++)
+        if (g_sys[i].owner == owner && g_sys[i].e == e) return !g_sys[i].active;
+    return 0;
+}
+
+int particle_fx_sim_active(void) { return particle_fx_enabled() && pfx_sim_on(); }
+
+void particle_fx_draw_orphans(void)
+{
+    if (!particle_fx_sim_active()) return;
+    uint32_t now = pfx_now();
+    for (int i = 0; i < PFX_MAXSYS; i++) {
+        PfxSys *S = &g_sys[i];
+        if (!S->orphan || !S->active || !S->pm) continue;
+        int n = (int)(now - S->last);
+        if (n > 4) n = 4;
+        for (int t = 0; t < n; t++) pfx_tick(S, S->W);
+        S->last = now;
+        if (S->active) pfx_draw_particles(S->pm, S);
+        else S->orphan = 0;
+    }
 }

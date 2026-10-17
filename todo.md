@@ -62108,3 +62108,16 @@ Regression 11 12 27 15: err=0.
 mit atan2 und noch nicht nachgebaut (61 Emitter mit `40`).
 
 Regression 11 12 27 15: err=0.
+
+**(899) Korrekturen zu (897):**
+- „Farbe (+0x44)“ war falsch gelesen. `P+0x44` ist die Drehflagge, `p+0x50..58` sind die
+  Drehgeschwindigkeiten (`P+0xac..0xc0` = Bereiche, × π/180). Eine Partikelfarbe gibt es
+  in diesem Pfad nicht.
+- Texturrahmen `p+0x44`: Nur **ein** Partikelmodell trägt TEXA (`SPARCLE2`, per Python
+  gezählt). Der Rahmenplan (`P+0x104..0x110`, `FUN_8c0e3068` 0x8c0e3370..3518) bleibt
+  deshalb ungebaut.
+- Die Ausrichtung an der Bewegung (`P+0x40`) hängt an 57 von 61 Emittern mit 2D-Modellen
+  (30× WATER_PARTICLE_2, Funken, Tropfen). Der Fall ist gebaut. Offen bleibt der 3D-Fall:
+  8× `3D_SPARK`.
+- Sichtprobe Regen (Katalog 16, S28_30_HQ_4): `Rain`, 14 Partikel, Leben 2. Schräge
+  Streifen im Bild.

@@ -23,6 +23,17 @@
  * `RAIN.AOB` liegt in `S28_30_HQ_4`, genau dem Archiv, in dem (761) den
  * Emitter `Rain` anlaufen sah.
  *
+ * ================= (897) ÜBERHOLT, was hier unten steht =================
+ *
+ * Die "haelftige Umsetzung" (ein Quad je Emitter) ist ersetzt: die
+ * Bewegung ist inzwischen im ROM GELESEN, nicht geraten -- FUN_8c0e3068
+ * rechnet die Bauplanwoerter beim Laden in Einheiten um (Grad, Prozent,
+ * Daempfung 1-x*0.002), FUN_8c0cae12/FUN_8c0cbd1c/FUN_8c0cbc2e fuehren den
+ * Partikelring, FUN_8c0cb494 zeichnet. particle_fx.c baut das nach (todo
+ * (897)); der Absatz unten bleibt als Geschichte stehen. Zwei Port-Fehler
+ * fielen dabei auf: die 3x4-Matrix ging an eine 4x4-Funktion (Translation
+ * hinter dem Feld gelesen), und das Partikelmodell kam ohne Textur an.
+ *
  * ================= Was dieser Port daraus macht =================
  *
  * Die BEWEGUNG der Partikel steht nicht fest: von den 47 Bauplanwoertern

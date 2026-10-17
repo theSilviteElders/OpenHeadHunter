@@ -7,6 +7,10 @@
 #include "object.h"
 #include "asset_index.h"
 #include "ahf_manager.h"
+#include "video_mode.h"
+#include "kamui2.h"
+#include <math.h>
+#include <GL/gl.h>
 
 /* Ein `AOBModel` ist 0,7 MB. Ein statisches Feld mit 24 davon waeren 17 MB,
  * die ein Level ohne Partikel genauso bezahlt -- also je Name eines anlegen,
@@ -119,6 +123,9 @@ const AOBModel *particle_fx_model(const char *pobj)
         fprintf(stderr, "[pfx] Partikelmodell '%s' nicht gefunden\n", pobj);
         return NULL;
     }
+    /* (897) Ohne das war jedes Partikel weiss: das Modell kam ohne seine
+     * Textur an (objman_create_from_aob ruft es, dieser Lader nicht). */
+    aob_bind_textures(sl->model);
     if (particle_fx_tracing())
         fprintf(stderr, "[pfx] '%s' geladen: %d Vertices, %d Oberflaechen\n",
                 pobj, sl->model->vertex_count, sl->model->surface_count);
@@ -172,6 +179,285 @@ static void owner_matrix(const GameObject *o, float m[12])
     m[0] = (cb*cc) * s;            m[1] = (cb*sc) * s;            m[2]  = (-sb) * s;    m[3]  = o->pos[0];
     m[4] = (sa*sb*cc - ca*sc) * s; m[5] = (sa*sb*sc + ca*cc) * s; m[6]  = (sa*cb) * s;  m[7]  = o->pos[1];
     m[8] = (ca*sb*cc + sa*sc) * s; m[9] = (ca*sb*sc - sa*cc) * s; m[10] = (ca*cb) * s;  m[11] = o->pos[2];
+}
+
+
+/* =====================================================================
+ * (897) Die PARTIKEL selbst -- Ausstoss, Takt, Einsammeln, Zeichnen.
+ *
+ * Bis hier zeichnete der Port je Emitter EIN Quad am Emitterpunkt (763).
+ * Die DC fuehrt je Emitter einen Ring von Partikeln; jedes Stueck ist im
+ * ROM gelesen (todo (896)/(897)):
+ *
+ *   FUN_8c0e3068  bereitet den Bauplan EINMAL auf (Einheiten!):
+ *                 +0x94 *= pi/360, +0x9c/a0/a4 *= 0.01, +0xa8 = 1-a8*0.002,
+ *                 +0xcc..d8 und +0xe4..ec *= 0.01, +0x88 *= +0x84,
+ *                 Rate +0x54, Kurvenschritte +0x58..64, Art P+1 =
+ *                 (c4!=0) | (c8!=0)<<1.
+ *   FUN_8c0cace2  Start: Ring leer, Fuellung 1 - Rate*0.5.
+ *   FUN_8c0cb41c  Takt (30/s): Bild++, Einsammeln (FUN_8c0cbc2e), Ausstoss
+ *                 (FUN_8c0cae12) bis +0x7c, Bewegung (FUN_8c0cbd1c).
+ *   FUN_8c0cb494  Zeichnen, Art 0: je Partikel das POBJ-Modell zur Kamera
+ *                 gedreht, Groesse p+0x28, Alpha p+0x2c * Ausblende * 255
+ *                 (FUN_8c0c3fa4 param4 = model_alpha hier).
+ *
+ * Nicht nachgebaut: Drehung (+0x3c..0x40), Farbe (+0x44..), Texturrahmen
+ * (p+0x44), Emitterversatz (+0x124 == 0), Zeichenart 1..3 -- sie zeichnen
+ * hier wie Art 0. HH_PFX_SIM=0 = Kontrollarm (ein Quad wie vorher).
+ * ===================================================================== */
+
+#define PFX_MAXP   256
+#define PFX_MAXSYS 64
+
+static float pf(const AobEmitter *e, int off) { float f; memcpy(&f, &e->params[off / 4], 4); return f; }
+static int   pi_(const AobEmitter *e, int off) { return (int)(int32_t)e->params[off / 4]; }
+
+typedef struct {               /* FUN_8c0e3068 */
+    int   emit, life, delay, count, art, dc, e0p, f0, f4p, fade;
+    float rate, rad, cone, speed, svar, grav, gvar, drag, jit, amp, ampv;
+    float s0, s1, s58, s5c, a0, a60, a64;
+} PfxPrep;
+
+typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs; } PfxP;
+
+typedef struct {
+    const GameObject *owner; const AobEmitter *e;
+    PfxPrep q;
+    uint32_t last; int seen_tick;
+    int active, emitting, spawned, frame, alive, head, tail, wave;
+    float acc;
+    PfxP p[PFX_MAXP];
+} PfxSys;
+
+static PfxSys g_sys[PFX_MAXSYS];
+
+static void pfx_prep(const AobEmitter *e, PfxPrep *q)
+{
+    memset(q, 0, sizeof *q);
+    int per = pi_(e, 0x84);
+    q->emit = pi_(e, 0x7c); q->life = pi_(e, 0x80); q->delay = pi_(e, 0x8c);
+    q->count = pi_(e, 0x88) * per;
+    if (q->count > PFX_MAXP) q->count = PFX_MAXP;
+    if (q->count < 1) q->count = 1;
+    /* 0x8c0e3518..: Rate je Bild */
+    if (q->life > q->emit) q->rate = q->emit ? (float)per / (float)q->emit : 0.0f;
+    else q->rate = (q->life + q->delay) ? (float)per / (float)(q->life + q->delay) : 0.0f;
+    q->rad   = pf(e, 0x90);
+    q->cone  = pf(e, 0x94) * 0.0087266462f;          /* pi/360 */
+    q->speed = pf(e, 0x98);
+    q->svar  = pf(e, 0x9c) * 0.01f;
+    q->grav  = pf(e, 0xa0) * 0.01f;
+    q->gvar  = pf(e, 0xa4) * 0.01f;
+    q->drag  = 1.0f - pf(e, 0xa8) * 0.002f;
+    q->jit   = pf(e, 0xc4);
+    q->amp   = pf(e, 0xc8);
+    q->ampv  = pf(e, 0xcc) * 0.01f;
+    q->art   = (q->jit != 0.0f) | ((q->amp != 0.0f) << 1);
+    float d0 = pf(e, 0xd0) * 0.01f, d4 = pf(e, 0xd4) * 0.01f, d8 = pf(e, 0xd8) * 0.01f;
+    float e4 = pf(e, 0xe4) * 0.01f, e8 = pf(e, 0xe8) * 0.01f, ec = pf(e, 0xec) * 0.01f;
+    q->dc = pi_(e, 0xdc); int e0 = pi_(e, 0xe0); q->e0p = q->life - e0;
+    q->f0 = pi_(e, 0xf0); int f4 = pi_(e, 0xf4); q->f4p = q->life - f4;
+    q->s0 = d0; q->s1 = d4; q->a0 = e4;
+    q->s58 = q->dc ? (d4 - d0) / (float)q->dc : 0.0f;
+    q->s5c = (q->life != q->e0p && e0) ? (d8 - d4) / (float)e0 : 0.0f;
+    q->a60 = q->f0 ? (e8 - e4) / (float)q->f0 : 0.0f;
+    q->a64 = (q->life != q->f4p && f4) ? (ec - e8) / (float)f4 : 0.0f;
+    q->fade = pi_(e, 0x120);
+}
+
+/* FUN_8c0b6dec: drei Tabellen (A in [-1,1], B in [0,1], C in [-pi,pi)) und D
+ * = Differenzen von sin(2*pi*i/64). Hier unmittelbar gezogen statt aus der
+ * 1024er-Tabelle -- dieselben Verteilungen. */
+static uint32_t g_pfx_rng = 0x12345678u;
+static float pfx_b(void) { g_pfx_rng = g_pfx_rng * 1664525u + 1013904223u; return (float)(g_pfx_rng >> 8) / 16777216.0f; }
+static float pfx_a(void) { return 2.0f * pfx_b() - 1.0f; }
+static float pfx_c(void) { return pfx_b() * 6.2831853f - 3.1415927f; }
+static float pfx_d(int i) { i &= 63; return sinf(6.2831853f * i / 64.0f) - sinf(6.2831853f * (i - 1) / 64.0f); }
+
+static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
+{
+    const PfxPrep *q = &S->q;
+    S->acc += q->rate;
+    if (S->acc < 1.0f || S->alive >= q->count) return;
+    do {
+        S->alive++;
+        S->acc -= 1.0f;
+        S->head++; if (S->head == q->count) S->head = 0;
+        PfxP *p = &S->p[S->head];
+        float th = pfx_c(), st = sinf(th), ct = cosf(th);
+        float r = q->rad * pfx_b();
+        float l[3] = { r * st, -(q->speed * pfx_b()), r * ct };
+        float v = q->speed * (1.0f + q->svar * pfx_a());
+        float phi = q->rad != 0.0f ? r * q->cone / q->rad : 0.0f;
+        float h = v * sinf(phi);
+        float lv[3] = { h * st, v * cosf(phi), h * ct };
+        for (int i = 0; i < 3; i++) {
+            p->pos[i] = W[i*4+0]*l[0] + W[i*4+1]*l[1] + W[i*4+2]*l[2] + W[i*4+3];
+            p->vel[i] = W[i*4+0]*lv[0] + W[i*4+1]*lv[1] + W[i*4+2]*lv[2];
+        }
+        p->age = 0; p->delay = q->delay;
+        p->phase = (int)(pfx_b() * 64.0f) & 0xffff;
+        p->amp = q->amp + pfx_a() * q->ampv;
+        p->size = q->s0; p->alpha = q->a0;
+        p->gs = q->grav + pfx_a() * q->gvar;
+    } while (S->acc >= 1.0f && S->alive < q->count);
+    S->spawned = 1;
+}
+
+static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c */
+{
+    const PfxPrep *q = &S->q;
+    int hz = video_60hz() ? 60 : 50;                             /* DAT_8c149f5c */
+    float g = 982.0f / (float)((hz / 2) * (hz / 2));
+    if (S->alive > 0) {
+        int i = S->tail;
+        for (;;) {
+            PfxP *p = &S->p[i];
+            p->vel[0] *= q->drag;
+            p->vel[1] = (p->vel[1] - p->gs * g) * q->drag;
+            p->vel[2] *= q->drag;
+            float w = 0.0f, jx = 0.0f, jz = 0.0f;
+            if (q->art & 2) w = p->amp * pfx_d(p->phase + S->wave);
+            if (q->art & 1) { jx = pfx_a() * q->jit; jz = pfx_a() * q->jit; }
+            p->pos[0] += p->vel[0] + jx + w;
+            p->pos[1] += p->vel[1];
+            p->pos[2] += p->vel[2] + jz + w;
+            if (p->delay) p->delay--;
+            else {
+                if (p->age < q->dc) p->size += q->s58;
+                else if (p->age > q->e0p) p->size += q->s5c;
+                else p->size = q->s1;
+                if (p->age < q->f0) p->alpha += q->a60;
+                else if (p->age > q->f4p) p->alpha += q->a64;
+                p->age++;
+            }
+            if (i == S->head) break;
+            if (++i == q->count) i = 0;
+        }
+    }
+    S->wave++;
+}
+
+static void pfx_tick(PfxSys *S, const float W[12])              /* FUN_8c0cb41c */
+{
+    const PfxPrep *q = &S->q;
+    if (!S->active) return;
+    S->frame++;
+    while (S->alive > 0) {                                        /* FUN_8c0cbc2e */
+        if (S->p[S->tail].age < q->life) break;
+        if (++S->tail == q->count) S->tail = 0;
+        if (--S->alive == 0 && S->frame >= q->emit) { S->active = 0; S->spawned = 0; return; }
+    }
+    if (S->emitting) {
+        if (S->frame < q->emit) pfx_spawn(S, W);
+        else S->emitting = 0;
+    }
+    if (S->spawned) pfx_move(S);
+}
+
+static uint32_t pfx_now(void)
+{
+    if (video_frames_driven()) return (uint32_t)video_frames();
+    return kmyGetFrameCount();
+}
+
+static PfxSys *pfx_sys(const GameObject *owner, const AobEmitter *e, uint32_t now)
+{
+    PfxSys *free_s = NULL, *oldest = &g_sys[0];
+    for (int i = 0; i < PFX_MAXSYS; i++) {
+        PfxSys *S = &g_sys[i];
+        if (S->owner == owner && S->e == e) {
+            if ((int)(now - S->last) > 8) goto restart;       /* lange nicht gezeichnet: neu gestartet */
+            return S;
+        restart:
+            free_s = S; break;
+        }
+        if (!S->owner && !free_s) free_s = S;
+        if (S->last < oldest->last) oldest = S;
+    }
+    PfxSys *S = free_s ? free_s : oldest;
+    memset(S, 0, sizeof *S);
+    S->owner = owner; S->e = e;
+    pfx_prep(e, &S->q);
+    S->active = 1; S->emitting = 1;                               /* FUN_8c0cace2 */
+    S->head = S->q.count - 1; S->tail = 0;
+    S->acc = 1.0f - S->q.rate * 0.5f;
+    S->last = now;
+    if (particle_fx_tracing())
+        fprintf(stderr, "[pfx] Simulation '%s': %d Partikel, Rate %.3f/Bild, Leben %d, Art %d, "
+                        "Groesse %.2f->%.2f, Daempfung %.3f, Schwere %.3f\n",
+                e->sprite, S->q.count, (double)S->q.rate, S->q.life, S->q.art,
+                (double)S->q.s0, (double)S->q.s1, (double)S->q.drag, (double)S->q.grav);
+    return S;
+}
+
+/* 3x4 zeilenweise (Translation m[3]/m[7]/m[11]) -> die spaltenweise 4x4,
+ * die aob_render_with_matrix() liest (m[12..14] = Translation). */
+static void pfx_to4x4(const float a[12], float m[16])
+{
+    m[0] = a[0]; m[4] = a[1]; m[8]  = a[2];  m[12] = a[3];
+    m[1] = a[4]; m[5] = a[5]; m[9]  = a[6];  m[13] = a[7];
+    m[2] = a[8]; m[6] = a[9]; m[10] = a[10]; m[14] = a[11];
+    m[3] = 0.0f; m[7] = 0.0f; m[11] = 0.0f;  m[15] = 1.0f;
+}
+
+static int pfx_sim_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PFX_SIM"); on = (e && e[0] == '0') ? 0 : 1; }
+    return on;
+}
+
+static long g_pfx_drawn;
+
+static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494, Art 0 */
+{
+    const PfxPrep *q = &S->q;
+    if (!S->active || !S->spawned || S->alive <= 0) return;
+    float fade = 1.0f;
+    if (q->fade) {
+        int x = S->frame - q->emit - q->life + q->fade;
+        if (x > 0) fade = 1.0f - (float)x / (float)q->fade;
+    }
+    float mv[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    AOBModel *m = (AOBModel *)pm;
+    uint8_t keep = m->model_alpha;
+    if (particle_fx_tracing()) {
+        static int said = 0;
+        const PfxP *h = &S->p[S->head];
+        if (++said % 400 == 1)
+            fprintf(stderr, "[pfx]   '%s' Bild %d: %d leben, juengstes bei (%.0f, %.0f, %.0f) "
+                            "Alter %d Groesse %.2f Alpha %.2f Ausblende %.2f\n",
+                    S->e->sprite, S->frame, S->alive, (double)h->pos[0], (double)h->pos[1],
+                    (double)h->pos[2], h->age, (double)h->size, (double)h->alpha, (double)fade);
+    }
+    int i = S->tail;
+    for (;;) {
+        const PfxP *p = &S->p[i];
+        int a = (int)(p->alpha * fade * 255.0f);
+        if (a > 255) a = 255;
+        if (a > 0 && p->size > 0.0f) {
+            float s = p->size, mat[16];
+            /* z gespiegelt (das Quad liegt in xy, z ist geometrisch egal):
+             * das kehrt NUR das Vorzeichen der Determinante, nach dem
+             * aob_cull_for_matrix() die Streifenkeulung waehlt. Mit der
+             * Kameradrehung allein warf die Keulung jedes Partikel weg
+             * (gemessen: unsichtbar, mit HH_STRIPCULL=0 da); eine x-Spiegelung
+             * aenderte nichts, weil sie Wicklung UND Keulungsmodus kehrt. */
+            mat[0] = mv[0]*s; mat[1] = mv[4]*s; mat[2] = mv[8]*s;
+            mat[4] = mv[1]*s; mat[5] = mv[5]*s; mat[6]  = mv[9]*s;
+            mat[8] = -mv[2]*s; mat[9] = -mv[6]*s; mat[10] = -mv[10]*s;
+            mat[3] = mat[7] = mat[11] = 0.0f;
+            mat[12] = p->pos[0]; mat[13] = p->pos[1]; mat[14] = p->pos[2]; mat[15] = 1.0f;
+            m->model_alpha = (uint8_t)a;
+            aob_render_with_matrix(pm, mat);
+            g_pfx_drawn++;
+        }
+        if (i == S->head) break;
+        if (++i == q->count) i = 0;
+    }
+    m->model_alpha = keep;
 }
 
 int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
@@ -244,7 +530,25 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
             fprintf(stderr, "\n");
         }
     }
-    aob_render_with_matrix(pm, world);
+    if (pfx_sim_on()) {                                   /* (897) */
+        uint32_t now = pfx_now();
+        PfxSys *S = pfx_sys(owner, e, now);
+        int n = (int)(now - S->last);
+        if (n > 4) n = 4;                     /* Sprung (Pause, Ladezeit) nicht nachholen */
+        for (int t = 0; t < n; t++) pfx_tick(S, world);
+        S->last = now;
+        pfx_draw_particles(pm, S);
+        static int said = 0;
+        if (particle_fx_tracing() && ++said % 600 == 0)
+            fprintf(stderr, "[pfx] %ld Partikel gezeichnet\n", g_pfx_drawn);
+    } else {
+        /* (897) Der alte Weg -- mit der Matrix in der Form, die
+         * aob_render_with_matrix() wirklich liest (vorher: 3x4 uebergeben,
+         * Translation aus m[12..14] HINTER dem Feld gelesen). */
+        float m4[16];
+        pfx_to4x4(world, m4);
+        aob_render_with_matrix(pm, m4);
+    }
     /* Ohne diesen Zaehler waere "die Emitter werden gezeichnet" nur die
      * Behauptung des Aufrufers; mit ihm hat der Kontrollarm HH_PARTICLE_FX=0
      * eine Zahl, gegen die er sich messen laesst. */

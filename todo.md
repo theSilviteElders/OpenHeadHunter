@@ -61984,3 +61984,57 @@ Zeichner `FUN_8c0cb494`:
   `FUN_8c0cd442`.
 - Nächster Schritt: die Kurvenauswertung (`p+0x24..0x2c`, Wellentabelle D) in diesen
   beiden lesen.
+
+## (897) Partikelsimulation GEBAUT: Feuer und Rauch nach dem ROM, das brennende Auto brennt
+
+**Der fehlende Schlüssel aus (896):** `FUN_8c0e3068` (Aufrufer `FUN_8c070d42`) bereitet den Bauplan beim Laden auf. Gefunden über die Schreiber von P+0x54..0x64 (0x8c0e3566..368a):
+- +0x94 × π/360
+- +0xac/+0xb8 × π/180 (Drehwinkel)
+- +0x9c/a0/a4 × 0,01
+- **+0xa8 = 1 − a8·0,002**: Dämpfung 0 → Faktor 1, *keine* Dämpfung. Das löst den Widerspruch aus (896).
+- +0xcc..d8 und +0xe4..ec × 0,01
+- +0x88 ×= +0x84
+- Rate +0x54 = per/emit bzw. per/(Leben + Verzögerung)
+- Kurvenschritte +0x58..64 aus d0/d4/d8 über dc/e0 und e4/e8/ec über f0/f4
+- Bewegungsart P+1 = (c4 ≠ 0) | (c8 ≠ 0)·2
+
+**Takt gelesen:**
+- Art 1: x/z += A·c4.
+- Art 2: x/z += p+0x24 · D[(Phase + e+0x5c) & 63], mit D = Differenzen von sin(2πi/64)
+  (`FUN_8c1246f8` = sin). e+0x5c steigt je Takt.
+- Größe und Alpha laufen über Alterskurven.
+- Startverzögerung p+0x1c; das Alter steigt erst danach.
+- Start: Füllung 1 − Rate·0,5.
+
+**Zeichner Art 0** (`FUN_8c0cb494`):
+- Je Partikel das POBJ-Modell zur Kamera gedreht, Skalierung = Größe.
+- Alpha = p+0x2c · Ausblende(P+0x120) · 255 → `FUN_8c0c3fa4` param4 (= `model_alpha`).
+
+**Port** (`src/particle_fx.c`):
+- Ring bis 256 je Emitter, bis 64 Emitter.
+- Takt über `video_frames()` (30/s), höchstens 4 Takte je Bild nachholen.
+- Kontrollarm `HH_PFX_SIM=0`.
+
+Zwei Port-Fehler dabei:
+1. `particle_fx_draw` gab ein 3×4-Feld an `aob_render_with_matrix`, das spaltenweise 4×4
+   liest. Die Translation wurde hinter dem Feld gelesen, die Drehung transponiert.
+2. `particle_fx_model` rief `aob_bind_textures` nie, jedes Partikel war weiß.
+
+Dazu die Keulung: Die Kameradrehung allein ergab die verworfene Wicklung. Ich spiegle z (das Quad
+liegt in xy), das kehrt nur die Determinante.
+
+**Gemessen** (gas_cut09a, Katalog 12):
+- Spur: ParticleFire2 32 Partikel, Rate 0,267/Bild, Leben 30, Größe 0,80→3,00. Smoke_3
+  Art 2, Größe 6→12, Schwere −0,1 (steigt).
+- Bild: Flammen und dunkler Rauch am Wrack (Einstellung 1 und 2).
+- Ab Bild 111 ist das Feuer aus und weißer Rauch `Firesmoke_03` steigt auf; das sind die
+  FXFK-Schlüssel aus (893).
+- A/B gegen `HH_PFX_SIM=0`: 1,3 % / 3,3 % / 0,7 % der Pixel. Vorher (ohne Textur,
+  gekeult) ≤ 140 Pixel.
+
+**Nicht gebaut:** Drehung (+0x3c..0x40), Farbe (+0x44), Texturrahmen p+0x44,
+Emitterversatz (+0x124 == 0), Zeichenarten 1..3 (zeichnen wie Art 0), Nahclip
+`*0x8c23fcb8`. Der Zufall ist eine LCG mit denselben Verteilungen, nicht die
+1024er-Tabelle.
+
+Regression 11 12 27 15: err=0.

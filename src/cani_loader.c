@@ -338,6 +338,23 @@ int cani_apply_to_camera(const CaniPath *p, int block, float t, Camera *cam)
     rot_to_target(pos, rot, cam->target);
     cam->yaw   = -rot[2];    /* dasselbe Vorzeichen wie in rot_to_target */
     cam->pitch = rot[1];
+    /* (895) Steht die Kamera auf CAMERA_FOLLOW, rechnet camera_update() in
+     * der Bildrunde das Auge NEU: pos = target + distance * (cp*sy, sp, cp*cy).
+     * Dort meinen yaw/pitch die Lage des AUGES vom Ziel aus, also die
+     * GEGENrichtung zum Blick. Mit der Blickrichtung darin landete das Auge
+     * bei negativer Neigung UNTER dem Ziel und schaute nach oben (gas_cut09a:
+     * -57,5 Grad Pfad, Bild zeigte das Vordach gegen den Himmel). Deshalb
+     * hier: Ziel `distance` voraus, Winkel gespiegelt -- ein Verfolgerdurch-
+     * lauf ergibt dann genau das CANI-Auge. HH_CANI_FOLLOW_OLD=1 = Kontrollarm. */
+    static int follow_old = -1;
+    if (follow_old < 0) { const char *e = getenv("HH_CANI_FOLLOW_OLD"); follow_old = (e && e[0] == '1'); }
+    if (!follow_old && cam->type == CAMERA_FOLLOW) {
+        float d = cam->distance > 1.0f ? cam->distance : 1.0f;
+        float dir[3] = { cam->target[0] - pos[0], cam->target[1] - pos[1], cam->target[2] - pos[2] };
+        for (int i = 0; i < 3; i++) cam->target[i] = pos[i] + dir[i] * d;
+        cam->pitch = -rot[1];
+        cam->yaw   = -rot[2] + 3.14159265f;
+    }
     /* (447) Die Blickmatrix NEU BAUEN. `camera_update()` ist in dieser
      * Bildrunde schon gelaufen -- es setzt `cam->view` per `mat4_look_at`
      * aus `pos`/`target`. Wer danach nur `pos`/`target` schreibt, aendert

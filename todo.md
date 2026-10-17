@@ -61853,3 +61853,39 @@ schräge Flächen vor Himmel. Ein Ausreißer der Regel aus (447) oder ein Fehler
 `rot_to_target`; ungeklärt.
 
 Regression 11 12 27 15: err=0.
+
+## (895) Cutscene-Kamerafahrten blickten falsch: Die Verfolgerkamera las die Winkel als Augenlage
+
+**Befund** (gas_cut09a, Katalog 12):
+- Ab Bild 70 zeigte das Bild ein Vordach gegen den Himmel, obwohl der Pfad
+  `cam_gas_cut09a` −57,5° nach unten auf Jack zeigt (Prüfprogramm über
+  `cani_loader.o`: raw_rot −1,004 / 0,698, ein fester Blick).
+- `HH_CAM_AT` mit demselben Auge und Ziel Jack zeigt Jack am Autowrack. Das Auge
+  stimmte also, nur der Blick nicht.
+
+**Ursache:**
+- `cani_apply_to_camera` setzt pos/target/yaw/pitch und baut die Blickmatrix.
+- In der Bildrunde rechnet `camera_update()` bei `CAMERA_FOLLOW` das Auge neu:
+  `pos = target + distance·(cp·sy, sp, cp·cy)`. Dort meinen yaw/pitch die Lage des
+  **Auges vom Ziel aus**, also die Gegenrichtung zum Blick.
+- Folge: Das Auge stand `distance` vor der Pfadkamera und blickte zurück. Bei
+  negativer Neigung lag es unter dem Ziel und blickte nach oben.
+
+**Fix** (`src/cani_loader.c`): Bei `CAMERA_FOLLOW` liegt das Ziel `distance` voraus,
+pitch = −p, yaw = y + π. Ein Verfolgerdurchlauf ergibt dann genau das CANI-Auge.
+Kontrollarm `HH_CANI_FOLLOW_OLD=1`.
+
+**Gemessen:**
+- gas_cut09a A/B: Aufnahme 1 unterscheidet sich in 11 % der Pixel, Aufnahmen 2–5 in
+  39 %.
+- Neu im Bild: Jack und der Wächter am Wrack (Einstellung 1), Jack von schräg oben
+  am Wrack (Einstellung 2). HQ cut05 blickt jetzt in den Aufzugschacht.
+- Die Messung aus (447) (Blickrichtung gegen Akteure, 88,7 % innerhalb 30°) bleibt
+  gültig, sie lief über `rot_to_target`, nicht über das Bild. Gebrochen war nur
+  der Weg ins Bild.
+
+**Offen:** Das Feuer am `Burning_car` ist in diesen Einstellungen nicht zu sehen,
+obwohl dessen Emitter laufen ((893) und Skriptstart bei Objekt 450). Zu prüfen ist,
+ob Objekt 450 das Wrack im Bild ist.
+
+Regression 11 12 27 15: err=0.

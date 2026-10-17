@@ -222,6 +222,7 @@ typedef struct {               /* FUN_8c0e3068 */
     /* (898) Rollen um die Blickachse -- Zeichenart Bit 1 (e+0x50 & 2). */
     int   rot_any, rot_rand, align, spin_on, spin_rand, sign_rand;
     float spin_min[3], spin_max[3];
+    int   inherit; /* (901) P+0x124 == 0: Partikel erben die Emitterbewegung */
     int   is3d;   /* (899) P+4: POBJ ohne 2DOB -> echtes 3D-Partikel (Zeichenart 1) */
 } PfxPrep;
 
@@ -236,6 +237,7 @@ typedef struct {
      * es noch zeichnet; W = letzte Emitter-Weltmatrix fuer den Ausstoss im
      * Ausblendfenster. */
     int orphan; float W[12]; const AOBModel *pm;
+    float prev_t[3]; int have_prev;   /* (901) e+0x74, FUN_8c0cced4 */
     float acc;
     PfxP p[PFX_MAXP];
 } PfxSys;
@@ -247,6 +249,7 @@ static void pfx_prep(const AobEmitter *e, PfxPrep *q, int is3d)
 {
     memset(q, 0, sizeof *q);
     q->is3d = is3d;
+    q->inherit = e->params[0x124 / 4] == 0;
     int per = pi_(e, 0x84);
     q->emit = pi_(e, 0x7c); q->life = pi_(e, 0x80); q->delay = pi_(e, 0x8c);
     q->count = pi_(e, 0x88) * per;
@@ -312,6 +315,11 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
     const PfxPrep *q = &S->q;
     S->acc += q->rate;
     if (S->acc < 1.0f || S->alive >= q->count) return;
+    /* (901) 0x8c0caebe..: e+0x74 = W.t - e+0x74 (Weg des Emitters seit dem
+     * letzten Takt); bei P+0x124 == 0 kommt er auf die GESCHWINDIGKEIT jedes
+     * neuen Partikels (0x8c0cb0f8, Ziel p+0x0c). */
+    float dlt[3] = { 0.0f, 0.0f, 0.0f };
+    if (S->have_prev) { dlt[0] = W[3] - S->prev_t[0]; dlt[1] = W[7] - S->prev_t[1]; dlt[2] = W[11] - S->prev_t[2]; }
     do {
         S->alive++;
         S->acc -= 1.0f;
@@ -327,6 +335,7 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
         for (int i = 0; i < 3; i++) {
             p->pos[i] = W[i*4+0]*l[0] + W[i*4+1]*l[1] + W[i*4+2]*l[2] + W[i*4+3];
             p->vel[i] = W[i*4+0]*lv[0] + W[i*4+1]*lv[1] + W[i*4+2]*lv[2];
+            if (q->inherit) p->vel[i] += dlt[i];
         }
         p->age = 0; p->delay = q->delay;
         p->phase = (int)(pfx_b() * 64.0f) & 0xffff;
@@ -403,6 +412,8 @@ static void pfx_tick(PfxSys *S, const float W[12])              /* FUN_8c0cb41c 
         else S->emitting = 0;
     }
     if (S->spawned) pfx_move(S);
+    /* (901) FUN_8c0cced4 am Ende des Takts: e+0x74 = Weltort des Emitters */
+    S->prev_t[0] = W[3]; S->prev_t[1] = W[7]; S->prev_t[2] = W[11]; S->have_prev = 1;
 }
 
 static uint32_t pfx_now(void)

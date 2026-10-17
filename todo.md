@@ -62070,3 +62070,41 @@ um drei Achsen. Hier werden sie wie Billboards gezeichnet. Wer Modell-Byte 1 set
 ungelesen.
 
 Regression 11 12 27 15: err=0.
+
+## (899) 3D-Partikel: Zeichenart 1 (POBJ ohne 2DOB) mit Eulerdrehung nach FUN_8c0ccc72
+
+**ROM:**
+- `P+4` (→ e+0x50 Bit 0) setzt `FUN_8c0e3068` bei 0x8c0e32ac auf 1, wenn Byte 1 des ersten
+  Teilobjekts des POBJ 0 ist.
+- Byte 1 setzt `FUN_8c0bade4` Fall 10 = **`2DOB`**.
+- Also gilt: POBJ **ohne** 2DOB ist ein echtes 3D-Partikel.
+- Korpus (Python über die Bytes, 57 Partikelmodelle): **38 mit 2DOB** (Rauch, Feuer, …),
+  **19 ohne**: 3D_SPARK, ROCK, BARK, ARMOR_*, PARTICLE_SHOTGUN_SHELL, DESERT_EAGLE_BULLET,
+  *_HIT_FX, GRASS, PLANT, PAPER_DEBRIS01, SMOKEBURST, SPARK, SPIDER_BONE, FLARE_BLUE_3D.
+- **Falle:** `grep -q 2DOB` auf diesen Dateien findet **nichts**. grep ist hier ugrep, und
+  Binärdateien fallen still durch. Zuerst stand deshalb „0 von 57“ hier.
+
+**Zeichenart 1** (0x8c0cb6ea..):
+- `FUN_8c0ccc72(e+0x20, (p+0x38, +0x3c, +0x40), Größe)`, dann `FUN_8c011130`
+  (Weltort) und `FUN_8c0112c0` (× Kamera).
+- Per FPU-Emulation (Scratch-Emulator mit fsca/ftrc) gegen alle sechs Achsenreihenfolgen
+  bestimmt: **(Ry(a1)·Rx(a0)·Rz(a2))ᵀ · s**. Die Nullprobe ergibt die Diagonale s.
+- Bei 3D: Startwinkel (`P+0x3c`) alle drei zufällig, Drehbereiche aller drei Achsen.
+  Bei 2D: Rollen allein, ac/b0 genullt.
+- Zufallsvorzeichen je Achse (`P+0x4c`, 0x8c0cb380..).
+
+**Port** (`particle_fx.c`):
+- Drei Winkel und drei Drehgeschwindigkeiten je Partikel.
+- 3D = `!vert_2d[0]` des POBJ.
+- Spur „(3D)“.
+
+**Gemessen** (Katalog 12, Zapfsäule `HH_OBJ_EVENT` bei 2880,
+`HH_CAM_AT=obj:DSO_Fuelpump_02:450:-135`, Bild 2892):
+- `3D_Spark (3D)` (20) und `Rock (3D)` (15) entstehen.
+- Im Feuerball sind gelbe Funken und dunkle Brocken zu sehen.
+
+**Offen:** Die Bewegungsausrichtung im 3D-Fall (`P+0x40` bei `P+4 == 1`,
+0x8c0cc0c4..0x8c0cc45a) ist ein Fallbaum über die Achsen der Weltgeschwindigkeit
+mit atan2 und noch nicht nachgebaut (61 Emitter mit `40`).
+
+Regression 11 12 27 15: err=0.

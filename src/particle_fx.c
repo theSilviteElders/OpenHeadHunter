@@ -218,10 +218,11 @@ typedef struct {               /* FUN_8c0e3068 */
     float s0, s1, s58, s5c, a0, a60, a64;
     /* (898) Rollen um die Blickachse -- Zeichenart Bit 1 (e+0x50 & 2). */
     int   rot_any, rot_rand, align, spin_on, spin_rand, sign_rand;
-    float spin_min, spin_max;
+    float spin_min[3], spin_max[3];
+    int   is3d;   /* (899) P+4: POBJ ohne 2DOB -> echtes 3D-Partikel (Zeichenart 1) */
 } PfxPrep;
 
-typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs, roll, spin; } PfxP;
+typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs, rot[3], spin[3]; } PfxP;
 
 typedef struct {
     const GameObject *owner; const AobEmitter *e;
@@ -234,9 +235,10 @@ typedef struct {
 
 static PfxSys g_sys[PFX_MAXSYS];
 
-static void pfx_prep(const AobEmitter *e, PfxPrep *q)
+static void pfx_prep(const AobEmitter *e, PfxPrep *q, int is3d)
 {
     memset(q, 0, sizeof *q);
+    q->is3d = is3d;
     int per = pi_(e, 0x84);
     q->emit = pi_(e, 0x7c); q->life = pi_(e, 0x80); q->delay = pi_(e, 0x8c);
     q->count = pi_(e, 0x88) * per;
@@ -275,11 +277,16 @@ static void pfx_prep(const AobEmitter *e, PfxPrep *q)
     q->rot_rand  = e->params[0x3c / 4] != 0;
     q->align     = e->params[0x40 / 4] != 0;
     q->sign_rand = e->params[0x4c / 4] != 0;
-    float zmin = pf(e, 0xb4) * 0.017453292f, zmax = pf(e, 0xc0) * 0.017453292f;
-    int any_max = pf(e, 0xb8) != 0.0f || pf(e, 0xbc) != 0.0f || zmax != 0.0f;
-    q->spin_on   = any_max && !q->align;
-    q->spin_rand = zmin != zmax;
-    q->spin_min = zmin; q->spin_max = zmax;
+    static const int lo[3] = { 0xac, 0xb0, 0xb4 }, hi[3] = { 0xb8, 0xbc, 0xc0 };
+    int any_max = 0;
+    for (int k = 0; k < 3; k++) {
+        q->spin_min[k] = pf(e, lo[k]) * 0.017453292f;
+        q->spin_max[k] = pf(e, hi[k]) * 0.017453292f;
+        if (q->spin_max[k] != 0.0f) any_max = 1;
+    }
+    if (!is3d) q->spin_min[0] = q->spin_min[1] = 0.0f;   /* 0x8c0e31e2..31fc, Modell-Byte 1 == 1 */
+    q->spin_on = any_max && !q->align;
+    for (int k = 0; k < 3; k++) if (q->spin_min[k] != q->spin_max[k]) q->spin_rand = 1;
     q->rot_any = q->rot_rand || q->align || q->spin_on;
 }
 
@@ -319,13 +326,21 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
         p->size = q->s0; p->alpha = q->a0;
         p->gs = q->grav + pfx_a() * q->gvar;
         /* (898) 0x8c0cb228..0x8c0cb3d4 */
-        p->roll = q->rot_rand ? pfx_c() : 0.0f;
-        p->spin = 0.0f;
-        if (q->spin_on) {
-            p->spin = q->spin_rand ? q->spin_min + pfx_b() * (q->spin_max - q->spin_min) : q->spin_min;
-            if (q->sign_rand && (g_pfx_rng = g_pfx_rng * 1664525u + 1013904223u, (g_pfx_rng >> 16) & 1))
-                p->spin = -p->spin;
+        if (q->rot_rand) {
+            if (q->is3d) { p->rot[0] = pfx_c(); p->rot[1] = pfx_c(); p->rot[2] = pfx_c(); }
+            else { p->rot[0] = p->rot[1] = 0.0f; p->rot[2] = pfx_c(); }
+        } else p->rot[0] = p->rot[1] = p->rot[2] = 0.0f;   /* FUN_8c06f732 */
+        for (int k = 0; k < 3; k++) {
+            p->spin[k] = 0.0f;
+            if (!q->spin_on) continue;
+            p->spin[k] = q->spin_rand ? q->spin_min[k] + pfx_b() * (q->spin_max[k] - q->spin_min[k])
+                                      : q->spin_min[k];
         }
+        if (q->spin_on && q->sign_rand)                       /* 0x8c0cb380.., je Achse */
+            for (int k = 0; k < 3; k++) {
+                g_pfx_rng = g_pfx_rng * 1664525u + 1013904223u;
+                if ((g_pfx_rng >> 16) & 1) p->spin[k] = -p->spin[k];
+            }
     } while (S->acc >= 1.0f && S->alive < q->count);
     S->spawned = 1;
 }
@@ -348,7 +363,7 @@ static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c
             p->pos[0] += p->vel[0] + jx + w;
             p->pos[1] += p->vel[1];
             p->pos[2] += p->vel[2] + jz + w;
-            if (q->spin_on) p->roll += p->spin;               /* FUN_8c06f7b6 */
+            if (q->spin_on) for (int k = 0; k < 3; k++) p->rot[k] += p->spin[k];   /* FUN_8c06f7b6 */
             if (p->delay) p->delay--;
             else {
                 if (p->age < q->dc) p->size += q->s58;
@@ -388,7 +403,7 @@ static uint32_t pfx_now(void)
     return kmyGetFrameCount();
 }
 
-static PfxSys *pfx_sys(const GameObject *owner, const AobEmitter *e, uint32_t now)
+static PfxSys *pfx_sys(const GameObject *owner, const AobEmitter *e, uint32_t now, int pfx_is3d)
 {
     PfxSys *free_s = NULL, *oldest = &g_sys[0];
     for (int i = 0; i < PFX_MAXSYS; i++) {
@@ -405,15 +420,15 @@ static PfxSys *pfx_sys(const GameObject *owner, const AobEmitter *e, uint32_t no
     PfxSys *S = free_s ? free_s : oldest;
     memset(S, 0, sizeof *S);
     S->owner = owner; S->e = e;
-    pfx_prep(e, &S->q);
+    pfx_prep(e, &S->q, pfx_is3d);
     S->active = 1; S->emitting = 1;                               /* FUN_8c0cace2 */
     S->head = S->q.count - 1; S->tail = 0;
     S->acc = 1.0f - S->q.rate * 0.5f;
     S->last = now;
     if (particle_fx_tracing())
-        fprintf(stderr, "[pfx] Simulation '%s': %d Partikel, Rate %.3f/Bild, Leben %d, Art %d, "
+        fprintf(stderr, "[pfx] Simulation '%s'%s: %d Partikel, Rate %.3f/Bild, Leben %d, Art %d, "
                         "Groesse %.2f->%.2f, Daempfung %.3f, Schwere %.3f\n",
-                e->sprite, S->q.count, (double)S->q.rate, S->q.life, S->q.art,
+                e->sprite, S->q.is3d ? " (3D)" : "", S->q.count, (double)S->q.rate, S->q.life, S->q.art,
                 (double)S->q.s0, (double)S->q.s1, (double)S->q.drag, (double)S->q.grav);
     return S;
 }
@@ -464,7 +479,28 @@ static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494,
         const PfxP *p = &S->p[i];
         int a = (int)(p->alpha * fade * 255.0f);
         if (a > 255) a = 255;
-        if (a > 0 && p->size > 0.0f) {
+        if (a > 0 && p->size > 0.0f && q->is3d) {
+            /* (899) Zeichenart 1 (0x8c0cb6ea..): FUN_8c0ccc72 baut aus
+             * (p+0x38, +0x3c, +0x40) und der Groesse die Matrix
+             * (Ry(a1) Rx(a0) Rz(a2))^T * s -- per FPU-Emulation gegen alle
+             * sechs Reihenfolgen bestimmt --, FUN_8c011130 setzt den WELTort,
+             * FUN_8c0112c0 verrechnet mit der Kamera. Keine Billboarddrehung. */
+            float s = p->size, a0 = p->rot[0], a1 = p->rot[1], a2 = p->rot[2];
+            float cx = cosf(a0), sx = sinf(a0), cy = cosf(a1), sy = sinf(a1), cz = cosf(a2), sz = sinf(a2);
+            float Ry[3][3] = {{cy,0,sy},{0,1,0},{-sy,0,cy}}, Rx[3][3] = {{1,0,0},{0,cx,-sx},{0,sx,cx}};
+            float Rz[3][3] = {{cz,-sz,0},{sz,cz,0},{0,0,1}}, T1[3][3], T2[3][3];
+            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) {
+                T1[r][c] = 0.0f; for (int k = 0; k < 3; k++) T1[r][c] += Ry[r][k] * Rx[k][c]; }
+            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) {
+                T2[r][c] = 0.0f; for (int k = 0; k < 3; k++) T2[r][c] += T1[r][k] * Rz[k][c]; }
+            float m3[12], m4[16];
+            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) m3[r*4 + c] = T2[c][r] * s;
+            m3[3] = p->pos[0]; m3[7] = p->pos[1]; m3[11] = p->pos[2];
+            pfx_to4x4(m3, m4);
+            m->model_alpha = (uint8_t)a;
+            aob_render_with_matrix(pm, m4);
+            g_pfx_drawn++;
+        } else if (a > 0 && p->size > 0.0f) {
             float s = p->size, mat[16];
             /* z gespiegelt (das Quad liegt in xy, z ist geometrisch egal):
              * das kehrt NUR das Vorzeichen der Determinante, nach dem
@@ -476,7 +512,7 @@ static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494,
              * Ebene um p+0x40 rollen, x' = x*c - y*s, y' = x*s + y*c. Bei
              * P+0x40 ist der Winkel die Bewegungsrichtung in Kamerasicht,
              * atan2(-vx, vy) (0x8c0cc470.., Sonderfaelle +-pi/2, pi, 0). */
-            float roll = p->roll;
+            float roll = p->rot[2];
             if (q->align) {
                 float vx = mv[0]*p->vel[0] + mv[4]*p->vel[1] + mv[8]*p->vel[2];
                 float vy = mv[1]*p->vel[0] + mv[5]*p->vel[1] + mv[9]*p->vel[2];
@@ -571,7 +607,10 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
     }
     if (pfx_sim_on()) {                                   /* (897) */
         uint32_t now = pfx_now();
-        PfxSys *S = pfx_sys(owner, e, now);
+        /* (899) P+4 = 1, wenn das erste Teilobjekt des POBJ KEIN 2DOB traegt
+         * (FUN_8c0bade4 Fall 10 setzt Byte 1; FUN_8c0e3068 0x8c0e32ac..). */
+        int is3d = !(pm->vertex_count > 0 && pm->vert_2d[0]);
+        PfxSys *S = pfx_sys(owner, e, now, is3d);
         int n = (int)(now - S->last);
         if (n > 4) n = 4;                     /* Sprung (Pause, Ladezeit) nicht nachholen */
         for (int t = 0; t < n; t++) pfx_tick(S, world);

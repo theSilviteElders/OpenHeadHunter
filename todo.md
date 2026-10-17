@@ -61644,3 +61644,42 @@ Offen aus (871). Mit `HH_CAM_AT` (881) erstmals im Bild (Katalog 52 = S14_FA).
 Kein Code geändert (Spuren in `shadow_volume.c`/`traffic.c` zurückgenommen).
 Nächster Schritt: an einer Autoposition senkrecht nach unten gegen die **ASW-Geometrie**
 (nicht GBSP) testen und die Decke suchen.
+
+## (888) Verkehr steht auf dem Boden statt auf der ROAS-Höhe: die Autos schwebten ~400 Einheiten
+
+Antwort auf (887).
+- Die DC rechnet `pos.y = FUN_8c078758(&pos) + Fahrhöhe[slot]` (`FUN_8c03a368`,
+  `traffic.h`), also Boden plus Fahrhöhe.
+- Der Port nahm seit 8051ff0 ersatzweise die y-Koordinate des Straßenpunkts, mit der
+  Annahme „die Straßenpunkte liegen selbst auf der Fahrbahn“. Das stimmt für S14_FA
+  nicht.
+
+**Gemessen** (vorübergehende Sonde, zurückgenommen): Strahl senkrecht durch die
+`.ACT`-Kollision ab Straßenhöhe +300:
+- Unter Autos auf y ≈ 433/438/443 (Straße ≈ 396) liegt der Boden bei −24, −6, −199,
+  1, −203 und 299.
+- Nur eine Straße (y ≈ 2, Boden −2,6) passte.
+- Die GBSP-Probe (`asw_ground_probe`) liefert dieselben Werte.
+- Eine Hochstraßendecke bei ≈ 396 gibt es in der Kollision nicht.
+
+**Port** (`traffic.c`, `car_set_height()` an allen drei Stellen):
+- Senkrechtes Segment ab Straßenhöhe +300 bis −3000 durch die Kollision
+  (`asb_collision_query_segment`). `FUN_8c078758` bekommt die ganze Position, deshalb
+  wird ab der Straßenhöhe gesucht und nicht `asb_ground_height()` genommen, das nur in
+  x/z sucht.
+- Sonst der GBSP-Boden, sonst wie bisher die Straßenhöhe.
+- Kontrollarm `HH_TRAFFIC_ROAD_Y=1`.
+
+**Bild** (Katalog 52, `HH_CAM_AT="obj:Cars\Audi:900:-135"`, Bild 300):
+- Audi und Pickup stehen jetzt auf einer Fahrbahn mit gelber Mittellinie, Audi bei
+  y = −165 statt 438.
+- Vorher sah es aus der Höhe so aus, als stünden sie auf einem grauen Randstreifen. Die
+  flache Seitensicht zeigte sie über einer tieferen Fläche, mit Himmel unter den Rädern.
+
+**Schatten** (die Frage aus (887)): Aus der Höhe weiterhin A/B 0 (nur die FPS-Ziffer),
+auch Modus 4 ohne Grün. Das ist dort zu erwarten, denn der Quader ist die Grundfläche
+plus 5 Einheiten in x und liegt unter der Karosserie. Die flache Seitensicht mit
+richtiger Höhe ist **noch nicht** aufgenommen.
+
+Regression 12, 52: err=0. Katalog 52 meldet in `reg.sh` `asw=0`, mit Kontrollarm
+genauso, also schon vorher so: Die Szene lädt ihre ASW erst nach dem Zeitfenster.

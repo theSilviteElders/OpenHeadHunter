@@ -61960,3 +61960,27 @@ mit eigenem Zähler.
 - Ob der Zeichner `FUN_8c0cb494` (Größe `p+0x24`, Wellentabelle D, Alter) die Bewegung
   trägt, ist ungelesen. **Nächster Schritt:** `FUN_8c0cb494` roh lesen, erst dann
   bauen.
+
+**(896) Nachtrag:**
+- **+0xa8 = 0 steht so in der Datei.** Direkt aus den Bytes von BURNING_CAR.AOB gelesen,
+  alle fünf Emitter. Zur Laufzeit schreibt niemand in P+0xa8 (Scan
+  0x8c0b7000..0x8c0d0000; die Treffer bei 0x8c0c70xx gehören zu einer anderen
+  Struktur, +0x1b0-Mischung).
+- Die DC-Partikel stehen also nach dem Ausstoß still. Sichtbar werden sie über die
+  Kurven im Bauplan:
+  - Feuer: d0/d4/d8 = 80/300/80, e8 = 100
+  - Rauch: d0/d4/d8 = 600/1200/1200, e8 = 75
+  - Licht: d0/d4/d8 = 1000/1000/1000, e8 = 15
+  - Bildzahlen dc/e0, f0..104
+- Ein Feuer-Sprite bis 300 groß ragt über die Karosserie. Das Port-Quad (76, fest)
+  bleibt darin verborgen.
+
+Zeichner `FUN_8c0cb494`:
+- Ohne `e+0x14` passiert nichts.
+- Bei `P+0x120 ≠ 0` Ausblende über die letzten `P+0x120` Bilder:
+  `k = 1 − (e+0x54 − P+0x7c − P+0x80 + P+0x120) / P+0x120`.
+- Verzweigung über das Byte **`e+0x50`** (Zeichenart 0..3, 0x8c0cb538). Die
+  Partikelzeichner sind `FUN_8c0ccae0` (Art 3) und `FUN_8c0ccc72` (Art 1/2?), dazu
+  `FUN_8c0cd442`.
+- Nächster Schritt: die Kurvenauswertung (`p+0x24..0x2c`, Wellentabelle D) in diesen
+  beiden lesen.

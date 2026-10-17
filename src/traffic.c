@@ -8,6 +8,7 @@
 
 #include "traffic.h"
 #include "asw_loader.h"
+#include "asb_vm.h"
 #include "object.h"
 #include "object_type.h"
 #include "ahf_manager.h"
@@ -34,11 +35,10 @@ typedef struct {
  * sich selbst: Slot 8 (Bigfoot, Monstertruck) hat den hoechsten Wert, Slot 7
  * (Cadillac) den niedrigsten. Die DC rechnet
  *     pos.y = FUN_8c078758(&pos) + hoehe[slot]
- * mit `FUN_8c078758` als Bodenabfrage. Dieser Port hat keine Bodenabfrage,
- * also tritt der Y-Wert des Strassenpunkts an ihre Stelle. Das ist ein
- * ERSATZ, kein Nachbau -- die Strassenpunkte liegen aber selbst auf der
- * Fahrbahn, der Fehler ist also die Differenz zwischen Fahrbahn und
- * Kollisionsboden, nicht die ganze Hoehe. */
+ * mit `FUN_8c078758` als Bodenabfrage. (888) Jetzt auch hier: siehe
+ * car_set_height(). Der fruehere Ersatz (Y des Strassenpunkts) nahm an, die
+ * Strassenpunkte laegen auf der Fahrbahn -- in S14_FA liegen die meisten
+ * bei y ~396 ueber einem Boden bei ~0, die Autos schwebten (todo.md 887). */
 /* ---------------------------------------------------------------------
  * Zwei Geometrieprimitive aus dem ROM, byteweise belegt
  * ---------------------------------------------------------------------
@@ -392,6 +392,31 @@ static void road_point(int road, int idx, float out[3])
     out[2] = n->points[idx * 3 + 2];
 }
 
+/* (888) pos.y = FUN_8c078758(&pos) + hoehe[slot] -- the DC puts a car on the
+ * GROUND under its road point, not on the point's own y. The (8051ff0)
+ * stand-in used the road y because the port had no ground query then; the
+ * ROAS y of most S14_FA roads is ~396 while the collision under them is ~0,
+ * so every car hovered ~400 units in the air (todo.md 887). FUN_8c078758 is
+ * handed the whole position, so the query starts at the road's own height:
+ * a vertical segment through the .ACT collision, else the GBSP ground
+ * (FUN_8c077d9c), else the road y as before. HH_TRAFFIC_ROAD_Y=1 = control
+ * arm (the old stand-in). */
+static void car_set_height(TrafficCar *c)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_ROAD_Y"); old = (e && e[0] == '1'); }
+    float ride = c->slot >= 0 ? s_ride_height[c->slot] : 0.0f;
+    if (!old) {
+        float a[3] = { c->pos[0], c->pos[1] + 300.0f,  c->pos[2] };
+        float b[3] = { c->pos[0], c->pos[1] - 3000.0f, c->pos[2] };
+        ActHit h; memset(&h, 0, sizeof(h));
+        if (asb_collision_query_segment(a, b, &h)) { c->pos[1] = h.point[1] + ride; return; }
+        float gy = 0.0f; int surf = 0;
+        if (asw_ground_probe(c->pos[0], c->pos[1], c->pos[2], &gy, &surf)) { c->pos[1] = gy + ride; return; }
+    }
+    c->pos[1] += ride;
+}
+
 int traffic_begin(int count, int radius)
 {
     traffic_reset();
@@ -447,7 +472,7 @@ int traffic_add(int type_handle, int type_space,
     road_point(road, c->point, c->pos);
     /* Der Slot steckt im Griff (Griff = Slot+1, siehe asb_api.c). */
     c->slot = (type_handle > 0 && type_handle <= 17) ? type_handle - 1 : -1;
-    if (c->slot >= 0) c->pos[1] += s_ride_height[c->slot];
+    car_set_height(c);
     c->obj = NULL;
 
     ObjectManager *mgr = objman_get_global();
@@ -507,7 +532,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
     c->point = pt;
     c->t     = t;
     c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
-    if (c->slot >= 0) c->pos[1] += s_ride_height[c->slot];
+    car_set_height(c);
     c->active = 1;
     if (c->obj) {
         c->obj->flags |= OBJ_FLAG_ACTIVE;
@@ -610,7 +635,7 @@ void traffic_tick(float dt)
         c->pos[0] = a[0] + (b[0] - a[0]) * c->t;
         c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
         c->pos[2] = a[2] + (b[2] - a[2]) * c->t;
-        if (c->slot >= 0) c->pos[1] += s_ride_height[c->slot];
+        car_set_height(c);
 
         if (c->obj) {
             obj_set_pos(c->obj, c->pos[0], c->pos[1], c->pos[2]);

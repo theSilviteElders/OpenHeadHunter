@@ -61889,3 +61889,74 @@ obwohl dessen Emitter laufen ((893) und Skriptstart bei Objekt 450). Zu prüfen 
 ob Objekt 450 das Wrack im Bild ist.
 
 Regression 11 12 27 15: err=0.
+
+## (896) Partikelsimulation: Ausstoß und Taktkopf aus dem ROM gelesen (Zwischenstand, noch nicht gebaut)
+
+Anlass: Das Feuer am `Burning_car` ist im Bild unsichtbar, obwohl seine Emitter laufen.
+- A/B `HH_PARTICLE_FX=0`: ≤ 70 Pixel Unterschied.
+- Der Port zeichnet je Emitter **ein** POBJ-Quad (76×76) am Knoten, hier dem
+  Automittelpunkt. Die Karosserie verdeckt es.
+
+**Takt** `FUN_8c0cb41c(e)`:
+1. `e+0x54++` (Bild)
+2. `FUN_8c0cbc2e`: alte Partikel aus dem Ring nehmen (Alter `p+0x18 ≥ P+0x80`).
+   Bei `e+0x54 ≥ P+0x7c` ist der Emitter aus.
+3. Solange `e+0x1c` gesetzt ist und `e+0x54 < P+0x7c`: Ausstoß `FUN_8c0cae12`.
+4. Lebende Partikel: `FUN_8c0cbd1c`.
+5. Ort: `FUN_8c0cced4`.
+
+`e+0x9c` = P = roher 0x138-Bauplan (`FUN_8c0bf76c`/`FUN_8c0b8214`, **keine**
+Umrechnung). Der Ring liegt bei `e+0xa0`, Satz 0x5c, Kopf `e+0x60`, lebende `e+0x58`.
+
+**Zufall:** `FUN_8c0b6dec` füllt `*0x8c151d30` mit drei Tabellen zu je 1024 Werten, jede
+mit eigenem Zähler.
+- A = 2·frand − 1 (`6f24`)
+- B = frand (`6f4e`)
+- C = Winkel in [−π, π) (`6f7c`)
+- Dazu D: 64 Differenzen einer Kurve (2π·i/64) bei +0x300c.
+
+**Ausstoß** `FUN_8c0cae12`:
+- `e+0x68 += P+0x54`, je ganze Einheit ein Partikel, bis `P+0x88`.
+- Weltmatrix W = `P+8` (3×4) × Knotenmatrix (`P+0x50`).
+- θ = C, r = `P+0x90`·B.
+- Ort lokal = (r·sin θ, −v·B, r·cos θ) → W.
+- v = `P+0x98`·(1 + `P+0x9c`·A).
+- Neigung φ = r·`P+0x94`/`P+0x90`. Geschwindigkeit lokal = (v·sin φ·sin θ, v·cos φ,
+  v·sin φ·cos θ) → W rotiert.
+- Ohne `P+0x124`: Ort += Emitterversatz `e+0x74..7c`.
+- Satzfelder:
+  - `p+0x18` = 0 (Alter)
+  - `p+0x1c` = `P+0x8c`
+  - `p+0x20` = u16(B·64), Phase in D
+  - `p+0x24` = `P+0xc8` + A·`P+0xcc`
+  - `p+0x28` = `P+0xd0`
+  - `p+0x2c` = `P+0xe4`
+  - `p+0x30` = `e+0x70`
+  - `p+0x34` = `P+0xa0` + A·`P+0xa4`
+  - bei `P+0x38`: `+0x44/48/4c`
+  - bei `P+0x3c`: Drehwinkel aus C
+  - bei `P+0x44`: Farbe `P+0xac` + frand·(`P+0xb8`−`P+0xac`) je Kanal
+
+**Taktkopf** `FUN_8c0cbd1c`:
+- `v.x *= P+0xa8`
+- `v.y = (v.y − p+0x34 · 982/(Bildrate/2)²) · P+0xa8`
+  (Schwerkraft 982 cm/s²; Bildrate 60/50 nach `DAT_8c149f5c`)
+- `v.z *= P+0xa8`
+- Danach Verzweigung über `P+1` (0..3); Art 0: Ort += v.
+
+**Gemessen** (Spur `HH_PARTICLE_FX_TRACE`, jetzt mit Bauplandump):
+
+| Sprite | Werte |
+|---|---|
+| ParticleFire2 | 7c=9999999, 80=30, 88=4, 90=90, 94=30, 98=4, a0=−10, **a8=0**, d0=80 |
+| Smoke_3 | 80=40, 88=5, 90=70, 94=90, 98=3, 9c=10, a0=−10, a4=10, **a8=0**, c8=8, cc=30, d0=600 |
+
+`P+1` ist nie aus der Datei gesetzt, also Art 0.
+
+**Widerspruch, offen:**
+- Mit `P+0xa8 = 0` wäre die Geschwindigkeit ab dem ersten Takt null, die Partikel
+  stünden auf ihrer Ausstoßscheibe.
+- `P+0x94 = 90/30` sieht nach Grad aus, wird aber roh über `·10430` an `fsca` gegeben.
+- Ob der Zeichner `FUN_8c0cb494` (Größe `p+0x24`, Wellentabelle D, Alter) die Bewegung
+  trägt, ist ungelesen. **Nächster Schritt:** `FUN_8c0cb494` roh lesen, erst dann
+  bauen.

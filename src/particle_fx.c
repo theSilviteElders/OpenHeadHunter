@@ -225,6 +225,25 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
                     (long)(int32_t)e->params[PPAR_LIFE_FRAMES],
                     (long)(int32_t)e->params[0x88 / 4]);
     }
+    if (particle_fx_tracing()) {   /* (896) Bauplanwoerter, die Ausstoss/Takt lesen */
+        static const char *seen[16]; static int nseen = 0;
+        int known = 0;
+        for (int i = 0; i < nseen; i++) if (seen[i] == e->sprite) known = 1;
+        if (!known && nseen < 16) {
+            seen[nseen++] = e->sprite;
+            static const int off[] = { 0x7c, 0x80, 0x88, 0x8c, 0x90, 0x94, 0x98, 0x9c, 0xa0,
+                                       0xa4, 0xa8, 0xac, 0xb8, 0xc8, 0xcc, 0xd0, 0xe4, 0x124 };
+            fprintf(stderr, "[pfx] PPAR '%s' art=%u:", e->sprite, (e->params[0] >> 8) & 0xff);
+            for (unsigned i = 0; i < sizeof off / sizeof off[0]; i++) {
+                uint32_t u = e->params[off[i] / 4];
+                float f; memcpy(&f, &u, 4);
+                int ex = (int)((u >> 23) & 0xff);
+                if (u && ex > 100 && ex < 160) fprintf(stderr, " %x=%g", off[i], f);
+                else fprintf(stderr, " %x=#%d", off[i], (int)u);
+            }
+            fprintf(stderr, "\n");
+        }
+    }
     aob_render_with_matrix(pm, world);
     /* Ohne diesen Zaehler waere "die Emitter werden gezeichnet" nur die
      * Behauptung des Aufrufers; mit ihm hat der Kontrollarm HH_PARTICLE_FX=0

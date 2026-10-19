@@ -62864,3 +62864,30 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - Blick durch ein Volumen: **87 Einträge erhöht, höchstens +0,031** (bei Tiefe 1059/2560).
 - Blick daneben: 0 Einträge.
 - Die Wirkung ist klein (ein paar Prozent mehr Nebel hinter dem Volumen), aber gemessen ungleich null. Mit dem Wellenterm wandert sie mit der Phase.
+
+## (921) API[202] = Gegner-Schalter +0x4d14..+0x4d20: „unbeschießbar“ und „kein Schaden“
+
+**ROM:**
+- **`FUN_8c024948`:** Schub 1 = Wert, Schub 2 = Schalter 0..3, Schub 3 = Gegner. Schreibt `enemy + 0x4d14 + 4·Schalter`.
+- Leser per Literalscan nach den vier `mov.w`-Konstanten (nur diese Stellen):
+
+| Feld | Leser | Wirkung |
+|---|---|---|
+| +0x4d14 | nur `FUN_8c05b28c` (Treffer am lebenden Gegner), 0x8c05b2d0 | gesetzt → sofort `rts`: **kein Ereignis 0x21, kein Schaden, keine Reaktion** |
+| +0x4d18 | `FUN_8c05b1f4` (Schaden) | gesetzt **oder** globale Sperre `0x8c14ada8` → kein Abzug |
+| +0x4d18 | `FUN_8c05b70a` (Explosion) | gesetzt → Abzug **auch bei** globaler Sperre (`bf 0x8c05b72a`); die Bedeutung kehrt sich dort um |
+| +0x4d1c | `FUN_8c0ddda4` (Zielvorhalt) | — |
+| +0x4d20 | `FUN_8c0ddda4` und `FUN_8c067c94` | — |
+
+- **Berichtigung:** Der alte Kommentar nannte +0x4d14 „KI eingefroren, ganzes Update übersprungen“, mit `FUN_8c05b28c` als „Kampf-/Ziel-Updater“. `FUN_8c05b28c` ist aber der Treffer-Handler (siehe (642)). Der Schalter macht den Gegner **unbeschießbar**; er friert ihn nicht ein.
+
+**Port** (alles in **WIP `asb_api.c`, nicht committet**):
+- `AsbEnemySpawn.ai_override[4]`, beim Anlegen 0.
+- `asb_enemy_hit()` kehrt bei Schalter 0 sofort zurück und zieht bei Schalter 1 nichts ab.
+- `asb_enemy_blast()` zieht ab wie zuvor. Der Port kennt die globale Sperre nicht, also macht Schalter 1 dort nichts.
+- Schalter 2/3 werden nur gespeichert, weil der Port keinen Zielvorhalt hat.
+
+**Messung:** S01_04_MOVIE (Katalog 49).
+- Das Skript setzt Schalter 2/3 = 1 auf Gegner 6, Schalter 0 = 1 auf die Gegner 1, 3, 4, 5, 6 und Schalter 0 = 0 auf Gegner 2.
+- `HH_ENEMY_HIT_TEST=1`: Über 40 s **kein einziger** Treffer auf Gegner 1, auch kein 0x21.
+- Kontrolle `HH_ENEMY_HIT_TEST=all` (trifft Gegner 0, ohne Schalter): 25 → 15 → −10 hp, stirbt.

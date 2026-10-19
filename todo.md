@@ -62367,3 +62367,11 @@ Vorarbeit für den Nachbau von Gang und Drehzahl. Bisher ersetzen `bike.c`s `g_r
 - **Schaltschwelle** `satz+0x58`: Sie springt sofort auf max(Gas, Bremse) (`0x8c0f44d4..0x8c0f450a`). Danach läuft sie linear (`FUN_8c0f27f4` = ±Schritt·dt, geklemmt) zum größeren der beiden, Schritt 1/((Hz/2)·10). `satz+0x40` hat die Untergrenze 800.
 - **Tacho** `satz+0x1c` = `FUN_8c011526`(Ort jetzt, Ort davor) · `0x8c2e1540` (1,08), also Strecke je 30-Hz-Takt · 1,08 = km/h (30 · 0,036 = 1,08). Bei negativem Tempo wird sie negiert (`0x8c0f52ea..0x8c0f5316`).
 - **Offen, ein Widerspruch:** Die Bänder (40..999) werden gegen `satz+0x18` verglichen. Ist das Tempo je Takt (API[519]: 100 ≈ 3000 E/s ≈ 108 km/h), passen die Bänder zu km/h. Mit Übersetzung K/(30·C) läge Gang 1 bei Tempo 112 aber weit über 13000 U/min. Entweder trägt `satz+0x18` eine andere Einheit, oder der Drehzahlweg `0x8c0f41b2..` (0,25·(800 + 3·Tempo·Übersetzung) bei Gang = Ziel) ist anders zu lesen. Vor dem Bau ist der Block `0x8c0f3ee0..0x8c0f4180` ganz zu lesen.
+
+**Nachtrag 2 (907): Der Drehzahlwiderspruch ist aufgelöst, und es gibt eine Grenze.**
+- Die Leiste zeigt `0x8c2e16b8 + 0x8c2e15ac` = `satz+0x14c` + `satz+0x40`.
+  - `+0x40` ist nur der Grundanteil, 0,25·(800 + 3·Tempo·Übersetzung) ≈ 800–1000, mit der Untergrenze 800.
+  - Den Großteil trägt `+0x14c` → 13000·`satz+0x148`, mit ±500 je Takt.
+- `satz+0x148` (Last 0..1, `0x8c0f4b78..0x8c0f4d46`) folgt dem Stapelwert 0x248: steigend mit 0,2·Differenz, fallend mit 0,4·Differenz, unter 0,2 → 0, geklemmt über `FUN_8c0f2748`.
+- 0x248 = (`0x8c1520d0` − Tempo·`0x8c1520d4`)/`0x8c1520d8` · (F − F₀) / (`0x8c2e1518` − … ) aus den **Kraftgliedern** des Stapels (0x168..0x17c, u. a. `satz+0x128`·`0x8c2e1a08`). Dazwischen speisen zwei Aufrufe `FUN_8c0528b0(1, "…" @0x8c140340/44, …)` den Motorklang.
+- **Folge:** Gang und Schaltschwelle wären allein nachbaubar. Die Drehzahl hängt aber an der Kräftebilanz der Fahrphysik und ist ohne sie nicht treu zu haben. Der Antriebsstrang gehört deshalb in das Gesamtvorhaben Motorradphysik (`FUN_8c0f2ff4` ab `0x8c0f3000`, `FUN_8c041a5c`) und ist kein eigener Schritt.

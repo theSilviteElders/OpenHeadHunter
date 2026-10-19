@@ -62991,3 +62991,9 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - Die CHEAPSHADOW-Flächen waren schon per Name ausgeblendet (`aob_loader.c`, „shadow INPUT“). ALPA 0 bestätigt das jetzt aus dem Modell selbst.
 
 **Offen:** den ROM-Fall der AOB-Unterobjekttabelle für ALPA (`FUN_8c0bdd40`, Versatz im Unterobjekt) nachlesen. Der Disassembler zeigt dort zu viele Datenbytes als Code.
+
+## (927) API[363] nachgelesen: Pegel je ADXT-Platz. INERT mit Grund
+
+`FUN_8c027508` poppt Pegel und Platz und ruft `FUN_8c02e488(pegel, platz)` → `FUN_8c02b804`. Das ist derselbe Weg wie die Musikblende `FUN_8c09f1dc`. Geschrieben wird der **Pegel** `0x8c1f5274[platz]`; API[364] aus (873) schreibt dagegen den Abzug `0x8c1f5284[platz]`. Eine Literalsuche findet keinen weiteren Schreiber: 0x8c02b4cc ist eine Debugausgabe.
+
+**INERT:** Alle 4 Korpusstellen (LEILA_OFFICE_AS ×2, S28_30_HQ_4_AS ×2) rufen `(Platz 3, 1,0)`, also den Cutscene-Ruf auf vollen Pegel, direkt nach dessen Start mit API[359]. Der Port spielt Platz 3 ohnehin mit vollem Pegel; der einzige vorkommende Wert ändert nichts. Die Begründung steht im Kommentar von `api_363` (**WIP `asb_api.c`**).

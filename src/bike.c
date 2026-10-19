@@ -666,11 +666,31 @@ float bike_impact_damping(float ang)
     return d > 1.0f ? 1.0f : d;
 }
 
+/* (922) API[210] = FUN_8c024c1c: drei Schuebe * pi/180 (DAT_8c024c60)
+ * nach satz+0x118 (Rolle, Schub 1), +0x114 (Kurs, Schub 2), +0x110 (Nick,
+ * Schub 3). Wird im naechsten Takt uebernommen; Nick und Rolle rechnet der
+ * Takt danach ohnehin neu (Radauflagen (913), Lenkung (910)). */
+static struct { int pending; float pitch, yaw, roll; } g_orient;
+
+void bike_set_orientation(float pitch, float yaw, float roll)
+{
+    g_orient.pending = !(getenv("HH_BIKE_API210") && getenv("HH_BIKE_API210")[0] == '0');   /* Kontrollarm */
+    g_orient.pitch = pitch; g_orient.yaw = yaw; g_orient.roll = roll;
+    fprintf(stderr, "[bike] API[210]: Nick %.3f Kurs %.3f Rolle %.3f (rad)%s\n", pitch, yaw, roll,
+            bike_active() ? "" : " -- kein Motorrad, gemerkt");
+}
+
 int bike_tick(GameObject *player, float dt, float throttle, float brake, float steer)
 {
     if (!bike_active() || !player) return 0;
     GameObject *bike = bike_obj(g.vehicle);
     if (!bike) return 0;
+    if (g_orient.pending) {
+        g_orient.pending = 0;
+        player->rot[1] = g_orient.yaw;                    /* satz+0x114, wie RACE_GATE_RESPAWN */
+        g_drv.pitch = g_orient.pitch;
+        g_drv.roll  = g_orient.roll;
+    }
     if (gate_drive(player, dt)) return 1;
     int gate_check = race_gate_check_ms() >= 0;           /* (918) Tor prueft: Pad gesperrt */
     /* HH_BIKE_TEST=1: full throttle from display frame 400, steering

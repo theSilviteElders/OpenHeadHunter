@@ -59,6 +59,15 @@ void kmySetFogEnabled(int on);
 int  kmyFogEnabled(void);
 /* Fog start/end as world distances -- API[166] carries both. */
 void kmySetFogRange(float start, float end);
+/* (919) Die 128er-Nebeltabelle des DC (FUN_8c071618): Nebelanteil `a` bis
+ * zur Tiefe `near`, `b` ab `far`, dazwischen linear -- `b` ist eine
+ * HOECHSTdeckung, nicht 1. Gerendert ueber eine Nebelkoordinate je Vertex;
+ * Kontrollarm HH_FOG_TABLE=0 (altes GL_LINEAR 0..1 zwischen near/far). */
+void kmySetFogCurve(float near_d, float a, float far_d, float b);
+/* Tiefe des Tabelleneintrags i (0 = nah .. 127 = fern), 0x8c071624..65e. */
+float kmyFogTableDepth(int i);
+/* Nebelanteil fuer eine Augentiefe aus der aktuellen Tabelle (-1 = keine). */
+float kmyFogTableLookup(float depth);
 void kmySetLighting(int enabled);
 int  kmyGetLightingEnabled(void);
 void kmySetLightDir(float x, float y, float z);

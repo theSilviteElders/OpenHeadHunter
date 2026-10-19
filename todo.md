@@ -62787,3 +62787,43 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 - Selbsttest `HH_RACEGATE_TEST=1`: in Ordnung (0 Abweichungen).
 
 **Unsicher:** Das Helligkeitsbyte 127/10 nutze ich als Alpha-Byte. Welches Feld des Sprite-Modells es auf der DC ist (+4 → +8 → +4), ist nicht nachgelesen.
+
+## (919) Nebel: die 128er-Tabelle des DC statt GL_LINEAR 0..1. API[166]s „Faktor“ ist die Höchstdeckung
+
+**ROM** (`FUN_8c071618`, mit `tools/sh4_lift.py` gehoben, für i = 0..127):
+- Tiefe `t = 30720 / (2^((127−i)>>4) · (((127−i)&15) + 16) / 16)`. Das ist die Exponent/Mantisse-Form; sie reicht von 123,9 (i 0) bis 30720 (i 127).
+- `tab[i] = a` bis `t ≤ near` (`G_8c14b438`/`_440`), `= b` ab `t ≥ far` (`_43c`/`_444`), dazwischen linear.
+- `FUN_8c090882` dreht die Reihe nur um und ruft `_kmSetFogTable`.
+
+Damit ist geklärt, was (479) offen ließ:
+- **Schub 2 („Dichte“) ist der Nebelanteil bis near.**
+- **Schub 4 („Faktor“) ist der Anteil ab far, also die Höchstdeckung.**
+- Beispiel S14_FA (4000, 0,025, 10000, 0,5): Ab 10000 Einheiten ist der Nebel bei **50 %**.
+
+Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. Ferne Gebäude wurden dadurch zu Flächen in der Nebelfarbe.
+
+**Port:**
+- `kamui2`:
+  - `kmySetFogCurve()` baut die Tabelle.
+  - `kmyFogTableLookup()` kehrt die Tiefenformel über `frexpf` um und interpoliert zwischen den Einträgen.
+  - `batch_flush()` schreibt je Vertex die Augentiefe aus der Modelview (einmal je Kontext gelesen) als **Nebelkoordinate**. Dazu kommen `GL_FOG_COORDINATE_SOURCE` und GL_LINEAR 0..1, sodass f = 1 − Anteil.
+- API[166] ruft `kmySetFogCurve(near, Schub 2, far, Schub 4)` — **WIP `asb_api.c`, nicht committet**.
+- Kontrollarm `HH_FOG_TABLE=0`, das alte GL_LINEAR.
+- Ohne `glFogCoordPointer` fällt der Renderer auf GL_LINEAR zurück und meldet das.
+
+**Messung:**
+- Umkehrprobe der Tiefenformel: 0 Abweichungen über 126 Stützstellen.
+
+| Tiefe | Anteil (Tabelle) | Anteil (linear erwartet) |
+|---|---|---|
+| 500 | 0,025 | 0,025 |
+| 5500 | 0,144 | 0,144 |
+| 7000 | 0,263 | 0,2625 |
+| 8500 | 0,381 | 0,381 |
+| 20000 / 40000 | 0,500 | 0,500 |
+
+  Bei 10000 sind es 0,492 statt 0,5 (Stützstellenabstand).
+- A/B-Bild S14_FA, Bild 300: Im Kontrollarm sind die fernen Gebäude am Straßenende fast ganz beige. Mit der Tabelle bleiben sie halb durchscheinend sichtbar.
+- Bildrate unverändert, 30/30 bei `HH_FIXED_DT=60`.
+
+**Offen** (nächster Schritt): Die Nebelvolumen aus API[167] (`FUN_8c071700`) **addieren** auf genau diese Tabelle. Je Eintrag wird der Punkt Kamera + Blickrichtung(Gier)·t gegen den Volumenradius geprüft. Erst jetzt hat der Port die Tabelle dafür.

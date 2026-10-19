@@ -13,6 +13,7 @@
 #include "screen_fade.h"
 #include "asb_level.h"
 #include "positional_audio.h"
+#include "bike_drive.h"
 
 #include <GL/gl.h>
 #include <math.h>
@@ -78,6 +79,16 @@ static struct {
     int   said;
 } g = { -1, 0, 0.0f, 0.0f, 0, 0 };
 
+/* (908) Die Laengsdynamik des DC (bike_drive.c); HH_BIKE_ROM=0 holt das
+ * Arcade-Modell darunter zurueck (Kontrollarm). */
+static BikeDrive g_drv;
+static int bike_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_ROM"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
 static void hud_overlay(void);
 static float g_expect[2]; static int g_expect_valid;   /* the wall test's memory */
 
@@ -104,7 +115,8 @@ static void engine_tick(const GameObject *player, float throttle)
     float frac = (f - lo[gi]) / (hi[gi] - lo[gi]); if (frac < 0.0f) frac = 0.0f; if (frac > 1.0f) frac = 1.0f;
     float want = 1000.0f + 9000.0f * frac;
     if (f < 0.01f && throttle <= 0.0f) want = 1000.0f;
-    g_rpm += (want - g_rpm) * 0.15f;
+    if (bike_rom()) g_rpm = bike_drive_rpm_display(&g_drv);
+    else g_rpm += (want - g_rpm) * 0.15f;
     int step = 0;
     for (int i = 1; i < 6; i++) if (fabsf(g_rpm - k_rpm_steps[i]) < fabsf(g_rpm - k_rpm_steps[step])) step = i;
     if (step != g_engine_step) {
@@ -127,12 +139,15 @@ void bike_reset(void)
 {
     engine_stop();
     g.vehicle = -1; g.hud = 0; g.speed = 0.0f; g.steer_vis = 0.0f; g.said = 0;
+    bike_drive_reset(&g_drv);
 }
 
 void bike_set_vehicle(int handle)
 {
     g.vehicle = handle;
     g.speed = 0.0f;
+    bike_drive_reset(&g_drv);
+    if (getenv("HH_BIKE_DRIVE_TEST")) bike_drive_selftest();
     GameObject *v = bike_obj(handle);
     fprintf(stderr, "[bike] vehicle: handle %d ('%s')\n", handle, v && v->name[0] ? v->name : "?");
 }
@@ -151,11 +166,16 @@ int bike_active(void)
 }
 
 float bike_speed(void) { return g.speed; }
-void  bike_set_speed(float ups) { g.speed = ups > BK_MAX_SPEED ? BK_MAX_SPEED : (ups < BK_REVERSE ? BK_REVERSE : ups); }
+void  bike_set_speed(float ups)
+{
+    if (bike_rom()) { g_drv.v = ups * BK_KMH_PER_UPS; g.speed = ups; return; }   /* satz+0x18 in km/h */
+    g.speed = ups > BK_MAX_SPEED ? BK_MAX_SPEED : (ups < BK_REVERSE ? BK_REVERSE : ups);
+}
 int   bike_kmh(void)   { int k = (int)(fabsf(g.speed) * BK_KMH_PER_UPS); return k; }
 int   bike_gear(void)
 {
-    /* the DC prints _DAT_8c2e15a0 + 1; here bands of the top speed */
+    /* the DC prints _DAT_8c2e15a0 + 1; the stand-in: bands of the top speed */
+    if (bike_rom()) return g_drv.gear + 1;
     float f = fabsf(g.speed) / BK_MAX_SPEED;
     return f < 0.02f ? 1 : (f < 0.25f ? 1 : (f < 0.45f ? 2 : (f < 0.65f ? 3 : (f < 0.85f ? 4 : 5))));
 }
@@ -404,6 +424,21 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     steer    = steer < -1.0f ? -1.0f : (steer > 1.0f ? 1.0f : steer);
 
     /* speed */
+    if (bike_rom()) {
+        /* (908) Der DC fuehrt Rueckwaerts auf einer eigenen Achse
+         * (0x8c23ecb8, bis -3 km/h); der Port legt sie auf die Bremse im
+         * Stand, damit das Rad von einer Wand wegkommt. */
+        float rev = 0.0f, brk = brake;
+        if (throttle == 0.0f && brake > 0.0f && g_drv.v <= 1.0f) { rev = brake; brk = 0.0f; }
+        g_drv.v = g.speed * BK_KMH_PER_UPS;          /* Wanddaempfung und API[211] wirken auf g.speed */
+        bike_drive_frame(&g_drv, throttle, brk, rev, fabsf(g.steer_vis), dt);
+        g.speed = g_drv.v / BK_KMH_PER_UPS;
+        static int tr = -1, n = 0;
+        if (tr < 0) tr = getenv("HH_BIKE_DRIVE_TRACE") ? 1 : 0;
+        if (tr && (n++ % 30) == 0)
+            fprintf(stderr, "[bike_drive] %.1f km/h Gang %d U/min %.0f Kupplung %.2f Schlupf %.2f Gas %.2f Bremse %.2f\n",
+                    g_drv.v, g_drv.gear + 1, bike_drive_rpm_display(&g_drv), g_drv.clutch, g_drv.slip, throttle, brake);
+    } else {
     if (throttle > 0.0f)      g.speed += BK_ACCEL * throttle * dt;
     if (brake > 0.0f) {
         if (g.speed > 0.0f) { g.speed -= BK_BRAKE * brake * dt; if (g.speed < 0.0f) g.speed = 0.0f; }
@@ -415,6 +450,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     }
     if (g.speed > BK_MAX_SPEED) g.speed = BK_MAX_SPEED;
     if (g.speed < BK_REVERSE)   g.speed = BK_REVERSE;
+    }
 
     /* heading: the yaw rate needs speed, and reverses with it */
     float k = fabsf(g.speed) / BK_YAW_SPEED; if (k > 1.0f) k = 1.0f;
@@ -481,8 +517,10 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         if (!want && skid >= 0) { pos_audio_emitter_free(skid); skid = -1; }
         if (skid >= 0) pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
     }
-    if (!g.said) { g.said = 1; fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",
-                                       BK_MAX_SPEED, (int)(BK_MAX_SPEED * BK_KMH_PER_UPS)); }
+    if (!g.said) { g.said = 1;
+        if (bike_rom()) fprintf(stderr, "[bike] riding (DC-Laengsdynamik FUN_8c0f2ff4, max 274 km/h; Lenkung Stand-in)\n");
+        else fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",
+                     BK_MAX_SPEED, (int)(BK_MAX_SPEED * BK_KMH_PER_UPS)); }
     return 1;
 }
 

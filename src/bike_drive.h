@@ -96,6 +96,12 @@ typedef struct {
     float lock;       /* Stapel 0x12c, Lenkanschlag 2..35 Grad */
     float roll;       /* satz+0x118, Rolle des Fahrzeugs (rad) */
     float lean;       /* satz+0x2c, Neigung fuer die Fahrerposen (rad) */
+    float pose_fwd;   /* satz+0x6c, Vorbeugen (Gerade -> Vorgebeugt) */
+    float foot_r;     /* satz+0x70, rechter Fuss am Boden (Knoten 19..22) */
+    float foot_l;     /* satz+0x74, linker Fuss am Boden (Knoten 15..18) */
+    float ground;     /* satz+0x144, 1 = am Boden, faellt in der Luft (Jump) */
+    float v_prev;     /* satz+0x134, Tempo des letzten Takts */
+    int   airborne;   /* satz+0x170, vom Aufrufer gesetzt */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
 } BikeDrive;
@@ -108,6 +114,10 @@ float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float
 #define BIKE_WHEELBASE 149.5f   /* BikeJack.AOB: Knochenplatz 3 (wheel_front) z -75,5, Platz 5 (wheel_rear) z +74,0 */
 float bike_drive_rpm_display(const BikeDrive *d);   /* min(+0x14c + +0x40, 13000) */
 float bike_drive_torque(float rpm);                  /* FUN_8c0f2cb0 */
-int   bike_drive_selftest(void);                     /* HH_BIKE_DRIVE_TEST */
+int   bike_drive_selftest(void);
+/* (912) Die Gewichte der Fahrer-Posenmischung (0x8c0f8394..0x8c0f8930):
+ * L = +0x2c/35 Grad, K = Tempoanteil * Lenkanteil (beide mit Vorzeichen). */
+float bike_drive_pose_L(const BikeDrive *d);
+float bike_drive_pose_K(const BikeDrive *d);                     /* HH_BIKE_DRIVE_TEST */
 
 #endif

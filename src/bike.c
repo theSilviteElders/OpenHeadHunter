@@ -228,10 +228,66 @@ static void rider_clips(GameObject *rider)
     if (rider->anim && rider->anim->clip_count > 0) { rider->anim_clip = 0; rider->anim_playing = 1; rider->anim_time = 0.0f; }
 }
 
+/* (912) Die Posenmischung des DC, 0x8c0f8394..0x8c0f8930 -- todo.md (911).
+ * Clips in der DC-Reihenfolge von k_bike_poses; je Knochenplatz Bild 0. */
+static const GameObject *g_rider;
+static int bike_posemix(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_POSEMIX"); on = !(e && e[0] == '0'); }
+    return on && bike_rom();
+}
+
+/* FUN_8c01174c: out = a*(1-w) + b*(+-w), Vorzeichen nach dem Skalarprodukt, normiert. */
+static void nlerp4(float o[4], const float a[4], const float b[4], float w)
+{
+    float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    float wb = d > 0.0f ? w : -w, wa = 1.0f - w;
+    float r[4], l = 0.0f;
+    for (int i = 0; i < 4; i++) { r[i] = a[i] * wa + b[i] * wb; l += r[i] * r[i]; }
+    l = l > 1e-12f ? 1.0f / sqrtf(l) : 0.0f;
+    for (int i = 0; i < 4; i++) o[i] = r[i] * l;
+}
+
+static int pose_q(const GameObject *r, int clip, int slot, float q[4])
+{
+    if (!r->anim || clip >= r->anim->clip_count) return 0;
+    const AoaClip *c = &r->anim->clips[clip];
+    if (slot >= c->bone_count || c->frame_count <= 0 || !c->keyframes) return 0;
+    const AoaBoneKeyframe *k = &c->keyframes[slot * c->frame_count];
+    if (k->qx * k->qx + k->qy * k->qy + k->qz * k->qz + k->qw * k->qw < 0.001f) return 0;
+    q[0] = k->qx; q[1] = k->qy; q[2] = k->qz; q[3] = k->qw;
+    return 1;
+}
+
+void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
+{
+    if (!g_rider || obj != g_rider || !bike_posemix() || !bike_active()) return;
+    if (!obj->anim || obj->anim->clip_count < 20) return;
+    float L = bike_drive_pose_L(&g_drv), K = bike_drive_pose_K(&g_drv), V = g_drv.pose_fwd;
+    int c8 = L < 0.0f ? 2 : 1, c4 = L < 0.0f ? 11 : 10, c0, bc, b8, b4;
+    if (K < 0.0f) { c0 = 8; b8 = 17; bc = L < 0.0f ? 6 : 5; b4 = L < 0.0f ? 15 : 14; }
+    else          { c0 = 7; b8 = 16; bc = L < 0.0f ? 4 : 3; b4 = L < 0.0f ? 13 : 12; }
+    L = fabsf(L); K = fabsf(K);
+    float q[20][4];
+    const int need[] = { 0, 9, 18, 19, c8, c4, c0, bc, b8, b4 };
+    for (unsigned i = 0; i < sizeof need / sizeof need[0]; i++)
+        if (!pose_q(obj, need[i], slot, q[need[i]])) return;   /* ein Platz ohne Daten: Clip bleibt */
+    float a[4], b[4], s[4], t[4], p[4];
+    nlerp4(a, q[0], q[c8], L);  nlerp4(b, q[9], q[c4], L);  nlerp4(s, a, b, V);   /* 0x8c0f853a..8664 */
+    nlerp4(a, q[c0], q[bc], L); nlerp4(b, q[b8], q[b4], L); nlerp4(t, a, b, V);   /* 0x8c0f86d2..8808 */
+    nlerp4(p, s, t, K);                                                          /* 0x8c0f8830 */
+    if (slot >= 19 && slot <= 22) nlerp4(p, p, q[18], g_drv.foot_r);             /* 0x8c0f8878 */
+    if (slot >= 15 && slot <= 18) nlerp4(p, p, q[18], g_drv.foot_l);             /* 0x8c0f88c8 */
+    nlerp4(p, q[19], p, g_drv.ground);                                           /* 0x8c0f8900 */
+    *qx = p[0]; *qy = p[1]; *qz = p[2]; *qw = p[3];
+}
+
 /* The rider's pose from the preloaded bike set (API[242]). */
 static void rider_pose(GameObject *rider, float throttle)
 {
     rider_clips(rider);
+    g_rider = rider;
     const char *name;
     float s = g.steer_vis;
     /* in the air (the ground snap's fall) the Jump pose; BIKE_LAND when
@@ -243,6 +299,19 @@ static void rider_pose(GameObject *rider, float throttle)
         pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
         peak_fall = 0.0f;
     } else peak_fall = 0.0f;
+    g_drv.airborne = airborne;
+    if (bike_posemix()) {
+        /* (912) Die Mischung ersetzt die Clipwahl: ein fester Grundclip,
+         * bike_rider_bone() setzt jeden Knochen. */
+        if (rider->anim && rider->anim_clip != 0) { rider->anim_clip = 0; rider->anim_time = 0.0f; }
+        static int tr = -1, n = 0;
+        if (tr < 0) tr = getenv("HH_BIKE_POSE_TRACE") ? 1 : 0;
+        if (tr && (n++ % 30) == 0)
+            fprintf(stderr, "[bike] Posenmischung L %.2f K %.2f Vorbeugen %.2f Fuesse %.2f/%.2f Boden %.2f\n",
+                    bike_drive_pose_L(&g_drv), bike_drive_pose_K(&g_drv), g_drv.pose_fwd,
+                    g_drv.foot_r, g_drv.foot_l, g_drv.ground);
+        return;
+    }
     char buf[64];
     if (airborne)                    name = "Jump";
     else if (fabsf(g.speed) < 30.0f) name = "BothFeetOnGround";

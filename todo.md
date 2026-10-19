@@ -62566,3 +62566,29 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 - Die Wurzelpositionen (`FUN_8c08f004`) wendet der Port bei .AIA nicht an.
 
 **Werkzeug:** `tools/sh4_lift.py` zählt jetzt Pushes für Stapelargumente mit. Vorher las es nach jedem `push` den falschen Stapelplatz, im Fahrertakt an 47 Stellen. Die Hebungen aus (908)–(910) sind davon nicht betroffen: Jede dort genutzte Formel wurde roh gegengelesen.
+
+## (912) Fahrer-Posenmischer gebaut (`bike_rider_bone`)
+
+**Was gebaut ist:** die Kette aus (911), wörtlich.
+- **Mischung:** nlerp wie `FUN_8c01174c`, über Bild 0 der 20 Clips von `k_bike_poses`, je Knochenplatz.
+- **Gewichte:**
+  - L = `+0x2c`/35°.
+  - K = min(1, v/230,8)·Lenkwinkel/Anschlag (`bike_drive_pose_L/K`).
+  - V = `+0x6c`, Füße `+0x70`/`+0x74`, Boden `+0x144`. Diese vier laufen im 30-Hz-Takt in `bike_drive.c`, nach `0x8c0f63c0..65ac`, `0x8c0f4ecc..507c` und `0x8c0f37c4..3836`.
+- `rider_pose` hält im ROM-Arm den Grundclip 0. Die Einzelclipwahl gibt es nur noch im Kontrollarm.
+- **Luft:** `+0x170` ersetzt der Port durch die Fallgeschwindigkeit des Fahrers > 60, wie die bisherige Jump-Wahl.
+
+**Anschluss:**
+- Aufgerufen wird die Mischung aus `object.c` im Knochenhaken, vor `hero_aim_pose_bone` — **WIP, nicht committet**. Ohne diese Zeile tut die committete Funktion nichts.
+- Kontrollarm `HH_BIKE_POSEMIX=0` (alte Einzelclipwahl), Spur `HH_BIKE_POSE_TRACE=1`.
+
+**Messung** (S14_FA, `HH_BIKE_TEST=2`):
+
+| Bild | Gewichte | Bild-Ergebnis |
+|---|---|---|
+| 380 (Stand) | L 0, K 0, V 0,20, Füße 1/1 | beide Arme gleich: beide Füße am Boden, aufrecht |
+| 440 (Rechtskurve, ~31 km/h) | L 0,73, K 0,04, V 0,42 | anderes Bild als der Kontrollarm: Lenker nach rechts, gemischte Haltung, Skelett heil |
+
+**Nicht gebaut:**
+- die Wurzelpositionsmischung (`FUN_8c08f004`), weil der Port .AIA-Positionen nicht anwendet;
+- der Driftzweig der Gewichte (`satz+0xc4`).

@@ -62752,3 +62752,38 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
   - Bei (18212, −51904) liegt das Rad in Zone 157; deren Handler ruft **API[513] → „Eingabesperre gelöst“**.
   - Danach gehört das Rad wieder dem Spieler (Testgas: 105 → 165 km/h).
 - Der Port-Notausgang hat dabei **nicht** gegriffen. Er bleibt als Schutz für Fälle, in denen die Port-Kollision das Rad doch festhält.
+
+## (918) Starttor: die Ausweisprüfung vor dem Tor (Kopf von `FUN_8c0c9930`), API[511]
+
+**ROM** (`0x8c0c9968..0x8c0c9dc0`): t = (int)(1000·Spielzeit `0x8c147b2c`) − `DAT_8c151d28` (die Uhr aus API[518]). Solange t < 5000:
+- **Eingaben:** Gas 0, Bremse 1, Achsen 2/3 = 0, Sperre `0x8c151d18` = 1. Der Fahrzeugort geht nach `0x8c270d4c`, der Bildzähler `DAT_8c151d20` = 0. Die Prüfschleife `RSCHECKL_Loop` spielt (`FUN_8c0d4a32`).
+- **Tafel** (`FUN_8c0c5d1c`, mittenbezogen, (x, y, Größe)):
+  - `gate_back` (0, 0, 1,1), `logo` (0, 20, 1,0);
+  - 24 × `indicator` bei x −152 + 13·i, y 70,1. Ihr Helligkeitsbyte (Modell +4 → +8 → +4) ist 127, sobald t > i·4000/24, sonst 10.
+- **Texte** (`FUN_8c0e8460`, `Font_Estile`, x 155, absolut):
+
+| Zeit | y | Text |
+|---|---|---|
+| ab 0 | 165 | String 40 „ID CHECK...“ |
+| ab 1667 ms | 190 | „JACK WADE“ |
+| ab 3333 ms | 215 | „%s %s“ = String 39 „ACCESS LEVEL“ + Stufe. Tabelle `0x8c13ebdc` = None/C/B/A/AAA/AAA, Index Rennen + 1; Rennen −1 → String 154 „None“. |
+| ab 4000 ms | 255 | frei: String 38 „ACCESS GRANTED“ weiß, sonst String 37 „ACCESS DENIED“ rot (`0xffff0000`) |
+
+- **Klang ab 4000 ms:** Schleife aus (`FUN_8c0d4b9c`), im Takt bei 4000 + 1000/(Hz/2) einmal `RSCHECKP` bzw. `RSCHECKF` (`FUN_8c0d6698(…, 0, 0,3)`).
+- **Ab 5000 ms** folgen die beiden Äste, die `race_gate.c` schon hatte. Der Port begann bisher **sofort** mit ihnen.
+
+**Port:**
+- `race_gate.c`: Phase `RACE_GATE_CHECK` (t < 5000, Zähler = 0) und `race_gate_check_ms()`. Der Selbsttest misst die Astgrenzen weiter ohne Prüfung und löst am Ende die Sperre, die sein Teil 8 über `race_gate_launch` setzt.
+- `bike.c`:
+  - **Eingaben:** Gas 0, Bremse 1, Lenkung 0 während der Prüfung.
+  - **Tafel** als Overlay (`hud_sprite`, Helligkeitsbyte als Alpha). Texte aus `String_Collection`, Klänge über `pos_audio`.
+  - API[511] lädt die Sprites (WIP `asb_api.c`), sonst geschieht das beim ersten Gebrauch.
+- **Fehler gefunden und behoben:** Meine Rückwärts-Belegung aus (908) (Bremse im Stand = rückwärts) ließ das Rad während der Prüfung mit −3 km/h kriechen. Sie gilt jetzt nur am Pad, nicht bei Prüfung oder Fahrstück; dort bleibt die Rückwärtsachse wie im DC 0.
+- Testgeschirr `HH_BIKE_TEST=9[:rennen]` löst API[518] + [516] direkt aus.
+
+**Messung** (S14_FA):
+- **Rennen 0** (Stufe 0 → frei): Bild bei t ≈ 4,2 s zeigt alle 24 Anzeigen hell, „ID CHECK... / JACK WADE / ACCESS LEVEL C / ACCESS GRANTED“, das ACN-Logo („Security Check System“). Danach „gate open“.
+- **Rennen 3** (gesperrt): Bild bei t ≈ 2 s zeigt zwei Zeilen, die erste Hälfte der Anzeigen hell. „ACCESS DENIED“ bei 4033 ms. Das Rad steht während der Prüfung bei 0,0 km/h.
+- Selbsttest `HH_RACEGATE_TEST=1`: in Ordnung (0 Abweichungen).
+
+**Unsicher:** Das Helligkeitsbyte 127/10 nutze ich als Alpha-Byte. Welches Feld des Sprite-Modells es auf der DC ist (+4 → +8 → +4), ist nicht nachgelesen.

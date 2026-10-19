@@ -75,11 +75,21 @@ void race_gate_launch(const float pos[3])
     if (pos) bike_vehicle_target(pos);
 }
 
+static int g_no_check;                   /* Selbsttest: die Ast-Grenzen ohne Pruefung messen */
+
+int race_gate_check_ms(void)
+{
+    if (!g.active || g_no_check) return -1;
+    int t = (int)(RACE_GATE_CLOCK_SCALE * video_clock()) - g.start_ms;   /* 0x8c0c9990 */
+    return t < RACE_GATE_CHECK_MS ? (t < 0 ? 0 : t) : -1;
+}
+
 RaceGatePhase race_gate_step(void)
 {
     int n;
 
     if (!g.active) return RACE_GATE_IDLE;
+    if (race_gate_check_ms() >= 0) { g.frame = 0; return RACE_GATE_CHECK; }   /* 0x8c0c99dc */
     n = ++g.frame;
 
     if (g.unlocked) {
@@ -111,16 +121,17 @@ static const char *phase_name(RaceGatePhase p)
     case RACE_GATE_SCENE:   return "scene";
     case RACE_GATE_DENY:    return "deny";
     case RACE_GATE_RESPAWN: return "respawn";
+    case RACE_GATE_CHECK:   return "check";
     }
     return "?";
 }
 
 /* Zaehlt die Phasen ueber `frames` Bilder und gibt das erste Bild je Phase
  * zurueck, damit der Test die GRENZEN prueft, nicht nur die Namen. */
-static void run_phases(int frames, int first[8], int count[8])
+static void run_phases(int frames, int first[9], int count[9])
 {
     int i;
-    for (i = 0; i < 8; i++) { first[i] = -1; count[i] = 0; }
+    for (i = 0; i < 9; i++) { first[i] = -1; count[i] = 0; }
     for (i = 1; i <= frames; i++) {
         RaceGatePhase p = race_gate_step();
         if (first[p] < 0) first[p] = i;
@@ -130,12 +141,13 @@ static void run_phases(int frames, int first[8], int count[8])
 
 void race_gate_selftest(void)
 {
-    int first[8], count[8], saved_tier;
+    int first[9], count[9], saved_tier;
     float v[3] = { 1.0f, 2.0f, 3.0f };
 
     if (!getenv("HH_RACEGATE_TEST")) return;
     g_rg_fail = 0;
     saved_tier = asb_numbered_flag_query(RACE_GATE_TIER_FLAG);
+    g_no_check = 1;                   /* die Pruefung (918) misst dieser Test nicht */
 
     /* 1 -- Das Tor entscheidet an der Fortschrittsflagge 12. */
     asb_numbered_flag_write(RACE_GATE_TIER_FLAG, 2);
@@ -264,6 +276,8 @@ void race_gate_selftest(void)
 
     race_gate_reset();
     asb_numbered_flag_write(RACE_GATE_TIER_FLAG, saved_tier);
+    g_no_check = 0;
+    bike_input_unlock();              /* Teil 8 hat ueber race_gate_launch die Sperre gesetzt */
     fprintf(stderr, "[racegate-test] %s (%d Abweichungen)\n",
             g_rg_fail ? "FEHLER" : "in Ordnung", g_rg_fail);
 }

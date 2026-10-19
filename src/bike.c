@@ -14,6 +14,8 @@
 #include "asb_level.h"
 #include "positional_audio.h"
 #include "bike_drive.h"
+#include "hud_sprite.h"
+#include "locale.h"
 
 #include <GL/gl.h>
 #include <math.h>
@@ -478,6 +480,103 @@ static void rider_pose(GameObject *rider, float throttle)
     obj_blend_to_clip(rider, idx);
 }
 
+/* (918) Die Ausweispruefung vor dem Tor, FUN_8c0c9930 0x8c0c9968..0x8c0c9dc0:
+ * t = ms seit API[518]. Tafel (FUN_8c0c5d1c, mittenbezogen, w = Groesse):
+ * gate_back (0, 0, 1,1), logo (0, 20, 1,0), 24 Anzeigen bei x -152 + 13 i,
+ * y 70,1, Helligkeitsbyte 127 sobald t > i*4000/24, sonst 10. Texte
+ * (FUN_8c0e8460, Font_Estile, x 155): y 165 "ID CHECK..." (String 40), ab
+ * 1667 ms y 190 "JACK WADE", ab 3333 ms y 215 "%s %s" = String 39 + Stufe
+ * (0x8c13ebdc: None/C/B/A/AAA; Rennen -1 -> String 154), ab 4000 ms y 255
+ * String 38 weiss (frei) bzw. 37 rot (gesperrt). Klang: RSCHECKL-Schleife
+ * waehrend der Pruefung, ab 4000 ms aus und einmal RSCHECKP bzw. RSCHECKF
+ * (FUN_8c0d6698(…, 0, 0,3)). */
+static HudSprite g_gate_back, g_gate_logo, g_gate_ind;
+static int g_gate_assets, g_gate_hooked, g_gate_loop = -1, g_gate_said, g_gate_check_on;
+static const char *const k_gate_level[6] = { "None", "C", "B", "A", "AAA", "AAA" };   /* 0x8c13ebdc */
+
+void bike_gate_assets_init(void)
+{
+    if (g_gate_assets) return;
+    g_gate_assets = 1;
+    int a = hud_sprite_load(&g_gate_back, RACE_GATE_SPRITE_BACK);
+    int b = hud_sprite_load(&g_gate_logo, RACE_GATE_SPRITE_LOGO);
+    int c = hud_sprite_load(&g_gate_ind,  RACE_GATE_SPRITE_IND);
+    fprintf(stderr, "[bike] Torpruefung: Sprites gate_back %s, logo %s, indicator %s\n",
+            a ? "ja" : "FEHLT", b ? "ja" : "FEHLT", c ? "ja" : "FEHLT");
+}
+
+static void gate_text(float x, float y, unsigned argb, const char *s)
+{
+    int vw = 640, vh = 480; float px, py, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, x, y, PM_ALIGN_L, 0.0f, &px, &py, &sc);
+    ui_text_draw_scaled("font_estile", px, py, sc, argb, s);
+}
+
+static void gate_overlay(void)
+{
+    int t = race_gate_check_ms();
+    if (t < 0 || !bike_active()) return;
+    const RaceGate *rg = race_gate_state();
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float rx = (float)vw / 640.0f, ry = (float)vh / 480.0f;
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    hud_sprite_draw(&g_gate_back, 320.0f * rx, 240.0f * ry, 1.1f * ry, 0xffffffffu);
+    hud_sprite_draw(&g_gate_logo, 320.0f * rx, (240.0f + 20.0f) * ry, 1.0f * ry, 0xffffffffu);
+    for (int i = 0; i < RACE_GATE_INDICATORS; i++) {
+        unsigned a = (float)t > (float)i * 4000.0f / 24.0f ? 127u : 10u;   /* 0x8c0c9aca / 0x8c0c9aec */
+        float x = -165.0f + 13.0f * (float)(i + 1);
+        hud_sprite_draw(&g_gate_ind, (320.0f + x) * rx, (240.0f + 70.1f) * ry, 1.0f * ry, (a << 24) | 0x00ffffffu);
+    }
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    const char *s40 = locale_table_row("String_Collection", 40);
+    gate_text(155.0f, 165.0f, 0xffffffffu, s40 ? s40 : "ID CHECK...");
+    if ((float)t > 1666.667f) gate_text(155.0f, 190.0f, 0xffffffffu, "JACK WADE");
+    if ((float)t > 3333.333f) {
+        const char *s39 = locale_table_row("String_Collection", 39);
+        const char *lv = rg->race_index == -1 ? locale_table_row("String_Collection", 154)
+                       : (rg->race_index >= 0 && rg->race_index < 5 ? k_gate_level[rg->race_index + 1] : "?");
+        char buf[96];
+        snprintf(buf, sizeof buf, "%s %s", s39 ? s39 : "ACCESS LEVEL", lv ? lv : "None");
+        gate_text(155.0f, 215.0f, 0xffffffffu, buf);
+    }
+    if ((float)t > 4000.0f) {
+        const char *ok = locale_table_row("String_Collection", rg->unlocked ? 38 : 37);
+        gate_text(155.0f, 255.0f, rg->unlocked ? 0xffffffffu : 0xffff0000u,
+                  ok ? ok : (rg->unlocked ? "ACCESS GRANTED" : "ACCESS DENIED"));
+    }
+}
+
+/* Je Bild der Pruefung: Klaenge und Meldung. */
+static void gate_check_tick(const GameObject *player)
+{
+    int t = race_gate_check_ms();
+    bike_gate_assets_init();
+    if (!g_gate_hooked) { g_gate_hooked = 1; kmyAddOverlayHook(gate_overlay); }
+    if (!g_gate_check_on) {
+        g_gate_check_on = 1; g_gate_said = 0;
+        if (g_gate_loop < 0)
+            g_gate_loop = pos_audio_emitter_start(RACE_GATE_SND_LOOP, player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, 1.0f, 1, 1);
+        fprintf(stderr, "[bike] Torpruefung beginnt (Rennen %d, %s)\n", race_gate_state()->race_index,
+                race_gate_state()->unlocked ? "frei" : "gesperrt");
+    }
+    if (t > 4000 && !g_gate_said) {
+        g_gate_said = 1;
+        if (g_gate_loop >= 0) { pos_audio_emitter_free(g_gate_loop); g_gate_loop = -1; }   /* FUN_8c0d4b9c */
+        pos_audio_emitter_start(race_gate_state()->unlocked ? RACE_GATE_SND_P : RACE_GATE_SND_F,
+                                player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, 0.3f, 0, 1);
+        fprintf(stderr, "[bike] Torpruefung: %s bei %d ms\n", race_gate_state()->unlocked ? "ACCESS GRANTED" : "ACCESS DENIED", t);
+    }
+}
+
 /* (700) The start gate's tick, FUN_8c0c9930 (race_gate.h) driven: the
  * DC steers the vehicle to the gate target itself ("Fahrzeugziel =
  * 0x8c270d58, Ort mitfuehren") and fades before the scene change; locked,
@@ -489,7 +588,17 @@ static int gate_drive(GameObject *player, float dt)
     if (!rg || !rg->active) return 0;
     g_expect_valid = 0;                                   /* the gate moves him: no wall verdict */
     RaceGatePhase ph = race_gate_step();
+    if (ph != RACE_GATE_CHECK && g_gate_check_on) {
+        g_gate_check_on = 0;
+        if (g_gate_loop >= 0) { pos_audio_emitter_free(g_gate_loop); g_gate_loop = -1; }
+    }
     switch (ph) {
+    case RACE_GATE_CHECK:
+        /* (918) die Pruefung: das Rad haelt unter eigener Physik an,
+         * bike_tick setzt Gas 0 / Bremse 1 (0x8c0c9996..0x8c0c99a8) */
+        gate_check_tick(player);
+        g_expect_valid = 1;
+        return 0;
     case RACE_GATE_OPEN: {
         GameObject *gate = bike_obj(rg->gate_obj);
         if (gate) gate->flags &= ~OBJ_FLAG_VISIBLE;          /* FUN_8c0204e8(tor, 0) */
@@ -563,6 +672,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     GameObject *bike = bike_obj(g.vehicle);
     if (!bike) return 0;
     if (gate_drive(player, dt)) return 1;
+    int gate_check = race_gate_check_ms() >= 0;           /* (918) Tor prueft: Pad gesperrt */
     /* HH_BIKE_TEST=1: full throttle from display frame 400, steering
      * left for a second at 700 (a headless ride). */
     {
@@ -618,6 +728,16 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             }
             /* =8: (917) das Fahrstueck aus S14_FA Zone 159 direkt ausloesen
              * (API[519](18142, 173, -51673) ueber race_gate_launch). */
+            /* =9[:rennen]: (918) das Starttor direkt: API[518](rennen, 0) und
+             * API[516](-1, 2000 voraus, 0, "") -- die Ausweispruefung sehen. */
+            if (test == 9 && frame == 300) {
+                int race = 0; sscanf(getenv("HH_BIKE_TEST"), "9:%d", &race);
+                float fx9, fz9; obj_forward_from_yaw(player->rot[1], &fx9, &fz9);
+                float dst[3] = { player->pos[0] + fx9 * 2000.0f, player->pos[1], player->pos[2] + fz9 * 2000.0f };
+                int ok = race_gate_begin(race, 0);
+                race_gate_pass(-1, dst, 0, "");
+                fprintf(stderr, "[bike] test: Tor fuer Rennen %d ausgeloest -> %s\n", race, ok ? "frei" : "gesperrt");
+            }
             if (test == 8 && frame == 300) {          /* vor das Ziel, wo die Strecke frei ist */
                 float y = player->pos[1];
                 if (!asw_ground_probe(18142.0f, 400.0f, -46000.0f, &y, NULL)) asb_ground_height(18142.0f, -46000.0f, &y);
@@ -677,6 +797,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             fprintf(stderr, "[bike] Fahrstueck: %.0f km/h, Gas %.1f Bremse %.1f, Ort (%.0f, %.0f)\n",
                     g_drv.v, throttle, brake, player->pos[0], player->pos[2]);
     }
+    if (gate_check) { throttle = 0.0f; brake = 1.0f; steer = 0.0f; }   /* FUN_8c0c9930: ax0 0, ax1 1 */
     throttle = throttle < 0.0f ? 0.0f : (throttle > 1.0f ? 1.0f : throttle);
     brake    = brake < 0.0f ? 0.0f : (brake > 1.0f ? 1.0f : brake);
     steer    = steer < -1.0f ? -1.0f : (steer > 1.0f ? 1.0f : steer);
@@ -687,7 +808,9 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
          * (0x8c23ecb8, bis -3 km/h); der Port legt sie auf die Bremse im
          * Stand, damit das Rad von einer Wand wegkommt. */
         float rev = 0.0f, brk = brake;
-        if (throttle == 0.0f && brake > 0.0f && g_drv.v <= 1.0f) { rev = brake; brk = 0.0f; }
+        /* nur am Pad: bei Torpruefung und Fahrstueck kommen die Achsen
+         * vom DC selbst, die Rueckwaertsachse bleibt dort 0 (918) */
+        if (!gate_check && !g_veh.lock && throttle == 0.0f && brake > 0.0f && g_drv.v <= 1.0f) { rev = brake; brk = 0.0f; }
         g_drv.v = g.speed * BK_KMH_PER_UPS;          /* Wanddaempfung und API[211] wirken auf g.speed */
         g_rom_yaw = bike_drive_frame(&g_drv, throttle, brk, rev, steer, dt);
         g.speed = g_drv.v / BK_KMH_PER_UPS;

@@ -537,6 +537,8 @@ static int kmy_receiver_ctx(int ctx);
 
 // Post-render hook — called after render_contexts() in kmRender, before swap
 static void (*g_post_render_hook)(void) = NULL;
+static void (*g_scene_overlay_hook)(void) = NULL;   /* (924) */
+void kmySetSceneOverlayHook(void (*hook)(void)) { g_scene_overlay_hook = hook; }
 
 /* Second, independent per-frame hook, drawn right after g_post_render_hook.
  * Exists because that slot is a single pointer already claimed by
@@ -1852,6 +1854,7 @@ int kmRender(int flip)
     render_contexts();
     if (km_phase_win() > 0.0) { kmp_ctx += km_now_ms() - kmp_t0; kmp_t0 = km_now_ms(); }
 
+    if (g_scene_overlay_hook) g_scene_overlay_hook();   /* (924) unter allen 2D-Schichten */
     // User-defined post-render hook (e.g. debug overlays)
     if (km_phase_win() <= 0.0) {
         if (g_post_render_hook) g_post_render_hook();

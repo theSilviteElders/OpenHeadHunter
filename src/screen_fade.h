@@ -49,4 +49,12 @@ void screen_fade_init(void);
  * active fade from an idle one without reaching into module state. */
 int  screen_fade_alpha(void);
 
+/* (924) API[494] = FUN_8c071150: eine Vollbild-Farbflaeche fuer `frames`
+ * Bilder, Deckkraft je Bild t = 0..frames-1 (FUN_8c0711b4, je Bild aus
+ * FUN_8c04dc12):  alpha = a*t*t + b*t + c, auf 0..255 geklemmt, gezeichnet
+ * von FUN_8c090d50 (Setzer 0x8c189a14) als (alpha<<24 | rgb). Ein Satz
+ * (0x8c2371d8), ein neuer Aufruf ersetzt den alten. Der Korpus: die
+ * Blitze auf dem HQ-Dach (S28_30_HQ_4_AS, 0xf0f0f0, c = 240). */
+void screen_flash_start(uint32_t rgb, int frames, float a, float b, float c);
+
 #endif /* HH_SCREEN_FADE_H */

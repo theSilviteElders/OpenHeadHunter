@@ -62925,3 +62925,25 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - Dasselbe gilt für die Prüfungen von `G_8c151fd8` an `0x8c0f40f0`, `0x8c0f6b0c` (`== 0` ist dort also **immer** wahr), `0x8c0f6c74` und `0x8c0f8070`.
 
 **Einordnung:** Die Gestalt „Zähler wird nur heruntergezählt, Vergleich auf den Höchstwert“ ist ein Überbleibsel. Der Setzer (vermutlich eine Taste) wurde entfernt, der Verbraucher blieb.
+
+## (924) API[494] = Vollbild-Farbfläche mit quadratischer Deckkraft: die BLITZE auf dem HQ-Dach (war „geometry_op“)
+
+**ROM:**
+- **`FUN_8c028df6`** poppt 3 Floats und 2 Ints und ruft `FUN_8c071150(farbe, bilder, a, b, c)`: Schub 5 = Farbe, 4 = Bildzahl, 3 = a, 2 = b, 1 = c.
+- `FUN_8c071150` legt den einen Satz bei `0x8c2371d8` an (scharf, Farbe, Bildzahl, t = 0, a, b, c). Ein neuer Aufruf ersetzt den alten.
+- **`FUN_8c0711b4`** läuft je Bild im Welt-Bilddurchgang `FUN_8c04dc12` (0x8c04dcf2):
+  - Deckkraft = a·t² + b·t + c, geklemmt auf 0..255.
+  - Ruft den Setzer `0x8c189a14`; den stellt `0x8c016ffc` auf **`FUN_8c090d50`**.
+  - t++; bei t ≥ Bildzahl wird der Satz entschärft.
+- `FUN_8c090d50(farbe, deckkraft)` zeichnet bei Deckkraft ≠ 0 ein Rechteck über die Bildschirmgröße `G_8c23fca0`/`fca4` in (Deckkraft << 24 | Farbe).
+- **Korpus:** beide Stellen in `S28_30_HQ_4_AS.ASB`, (0xf0f0f0f0, Dauer aus der Skripttabelle A[100+4k], 0, 0, 240), neben `HQ\ThunderRoof1` und dem Regen: **Blitze**.
+
+**Port:**
+- `screen_flash_start()` (`screen_fade.c`) mit einer Deckkraftkurve je DC-Bild (30/s, wie die Blende).
+- Gezeichnet wird über einen **neuen Szenenhaken** `kmySetSceneOverlayHook` (`kamui2`). Er läuft direkt nach den 3D-Kontexten, vor Post-Render und allen 2D-Schichten. Damit liegt der Blitz **unter dem HUD und unter der Blende**, wie `FUN_8c04dc12` vor `FUN_8c04ddb4`.
+- API[494] ruft das auf — **WIP `asb_api.c`, nicht committet**.
+
+**Messung** (S28_30_HQ_4, Katalog 16, 120 s):
+- **Fünf Blitze:** 3 Bilder bei Bild 1 (unter der Startblende 255, also verdeckt; mittlere Helligkeit 5 % statt 0,5 %), 3 Bilder bei Bild 1429, je 1 Bild bei 1447, 1451 und 2053, jeweils Deckkraft 240.
+- **Bild 1427 gegen 1428–1430:** mittlere Helligkeit 11 % → 89 %.
+- Mit dem Szenenhaken liegt der Blitz unter dem HUD: Lebensbalken, Radar und Ortsname bleiben lesbar.

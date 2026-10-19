@@ -226,6 +226,11 @@ void kmySetContextProjection(int ctx, const float *matrix);
 // Post-render hook — called after context flush, before swap (for debug overlays etc.)
 void kmySetPostRenderHook(void (*hook)(void));
 
+/* (924) Der allererste Haken nach den 3D-Kontexten, VOR dem Post-Render-
+ * Haken und allen 2D-Schichten: fuer Vollbildflaechen, die der DC im
+ * Welt-Bilddurchgang (FUN_8c04dc12) zeichnet, also unter dem HUD. */
+void kmySetSceneOverlayHook(void (*hook)(void));
+
 /* Second per-frame hook, run immediately after the post-render hook above.
  * The post-render slot is a single pointer already taken by game_main.c;
  * this one lets an independent module (src/ui_text.c) draw a 2D overlay

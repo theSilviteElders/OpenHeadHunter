@@ -174,6 +174,65 @@ static void screen_fade_selftest(void)
     fprintf(stderr, "[fade] selftest: fade-out started at frame %d\n", frame);
 }
 
+/* (924) API[494], siehe screen_fade.h. */
+static struct { int armed; uint32_t rgb; int frames, t; float a, b, c, acc; } g_flash;
+
+void screen_flash_start(uint32_t rgb, int frames, float a, float b, float c)
+{
+    g_flash.armed = 1;                        /* 0x8c2371d8 */
+    g_flash.rgb = rgb & 0xffffffu;            /* 0x8c2371dc, Alpha kommt aus der Kurve */
+    g_flash.frames = frames;                  /* 0x8c2371e0 */
+    g_flash.t = 0;                            /* 0x8c2371e4 */
+    g_flash.a = a; g_flash.b = b; g_flash.c = c;   /* 0x8c2371e8/ec/f0 */
+    g_flash.acc = 0.0f;
+    fprintf(stderr, "[fade] Blitzflaeche: Farbe %06x, %d Bilder, Deckkraft %.2f t^2 + %.2f t + %.0f\n",
+            (unsigned)g_flash.rgb, frames, a, b, c);
+}
+
+static void flash_quad(uint32_t rgb, int alpha)
+{
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4ub((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, (GLubyte)alpha);
+    glBegin(GL_QUADS);
+        glVertex2f(0.0f, 0.0f); glVertex2f((float)vp[2], 0.0f);
+        glVertex2f((float)vp[2], (float)vp[3]); glVertex2f(0.0f, (float)vp[3]);
+    glEnd();
+    glColor4ub(255, 255, 255, 255);
+    glEnable(GL_TEXTURE_2D);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
+/* FUN_8c0711b4, je DC-Bild (30/s wie die Blende darunter). Sitzt im
+ * Welt-Bilddurchgang FUN_8c04dc12 (0x8c04dcf2), vor dem 2D-Durchgang
+ * FUN_8c04ddb4 -- also UNTER dem HUD und unter der Blende, die FUN_8c04ddb4
+ * zuletzt zeichnet. Daher ein eigener Szenenhaken, nicht die Blendenschicht. */
+static void screen_flash_draw(void)
+{
+    if (!g_flash.armed) return;
+    float dt = kmyGetDeltaTime();
+    if (dt > 0.25f) dt = 0.25f;
+    float v = g_flash.a * (float)(g_flash.t * g_flash.t) + g_flash.b * (float)g_flash.t + g_flash.c;
+    if (v < 0.0f)   v = 0.0f;
+    if (v > 255.0f) v = 255.0f;
+    if ((int)v != 0) flash_quad(g_flash.rgb, (int)v);         /* FUN_8c090d50: 0 -> nichts */
+    if (g_flash.t == 0 && g_flash.acc == 0.0f)
+        fprintf(stderr, "[fade] Blitzflaeche: erstes Bild %u, Deckkraft %d (Blende darueber %d)\n",
+                (unsigned)kmyGetFrameCount(), (int)v, screen_fade_alpha());
+    g_flash.acc += dt * 30.0f;
+    while (g_flash.acc >= 1.0f && g_flash.armed) {
+        g_flash.acc -= 1.0f;
+        if (++g_flash.t >= g_flash.frames) g_flash.armed = 0;   /* 0x8c07122c */
+    }
+}
+
 static void screen_fade_overlay(void)
 {
     screen_fade_selftest();
@@ -251,4 +310,5 @@ void screen_fade_init(void)
      * sat above the radar in one level and below it in the next, with nothing
      * choosing. See kmySetTopOverlayHook. */
     kmySetTopOverlayHook(screen_fade_overlay);
+    kmySetSceneOverlayHook(screen_flash_draw);   /* (924) */
 }

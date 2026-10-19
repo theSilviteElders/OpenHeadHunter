@@ -62592,3 +62592,26 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 **Nicht gebaut:**
 - die Wurzelpositionsmischung (`FUN_8c08f004`), weil der Port .AIA-Positionen nicht anwendet;
 - der Driftzweig der Gewichte (`satz+0xc4`).
+
+## (913) Motorrad-Nickwinkel `satz+0x110` aus den Radauflagen; Hangkraft wirkt
+
+**ROM:**
+- `FUN_8c0f8d9c` rechnet den Nick aus den neuen Auflagepunkten beider Räder (`FUN_8c098b88`) und klemmt ihn auf ±70° (`0x8c0f8ece`).
+- Die Auflage je Rad rechnet `FUN_8c0f9058`. Es legt das Rad als **Kreis** (Radius 27,26 vorn / 30,65 hinten) auf ein Bodenprofil in der Radebene (Liste `0x8c240310`): je Segment die Kreisberührung, dann die höchste. „Kein Boden“ = −9999999 setzt `0x8c2e1a04`.
+- Die Hangkraft nimmt den Nick auf ±0,25 geklemmt (`0x8c0f4a80`).
+
+**Port:**
+- `bike.c` fragt `asw_ground_probe` unter beiden Radpunkten ab (vorn +75,5, hinten −74 entlang des Kurses). Nick = atan2(Höhe vorn − hinten, 149,5).
+- Die Abfrage beginnt an der **Radoberkante** (2 × Radius über dem Fahrer). Mit +100 griff sie Kanten, die der Radkreis nie erreicht: Auf der Rampe ergab das falsche Nickwinkel.
+- Kreisberührung je Segment ist im Port nicht gebaut, also Näherung.
+- Der Nick geht als `g_drv.pitch` in die Hangkraft und als `bike->rot[0]` ins Bild.
+- Spur `HH_BIKE_PITCH_TRACE=1`.
+
+**Messung** (S14_FA, `HH_BIKE_TEST=5:8650:-32600:4.712389`, Rampe fällt in +x):
+- **Gerade:** Nick −0,14…−1,04°.
+- **Rampe:** konstant **−9,18°** (vorn −117 / hinten −93 auf 150).
+- **Hangkraft:** Das Rad rollt ohne Gas von 0,3 auf 5,3 km/h bergab. Im Kontrollarm `HH_BIKE_ROM=0` bleibt es bei 0.
+- **Vorzeichen per Seitenbild** (Kamera z −32050): Mit `rot[0] = −Nick` lag das Vorderrad bergab *höher*, mit `+Nick` tiefer. Gebaut ist `+Nick`.
+- Ein Seitenbild aus z −33150 sah zerrissen aus. Das war **Verdeckung**: Die Kamera stand in einer Wand. Es ist kein Modellfehler; aus z −32050 ist das Rad heil.
+
+**Offen:** die Kreisberührung von `FUN_8c0f9058`; das Auf- und Absetzen der Räder (`satz+0x16c`/`+0x170`, Sprünge); Wheelie/Stoppie.

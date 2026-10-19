@@ -102,6 +102,7 @@ typedef struct {
     float ground;     /* satz+0x144, 1 = am Boden, faellt in der Luft (Jump) */
     float v_prev;     /* satz+0x134, Tempo des letzten Takts */
     int   airborne;   /* satz+0x170, vom Aufrufer gesetzt */
+    float pitch;      /* satz+0x110, Nickwinkel (rad, + = Bug hoch), vom Aufrufer (913) */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
 } BikeDrive;

@@ -587,6 +587,28 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     /* the bike under the rider */
     obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);
     bike->rot[1] = player->rot[1];
+    if (bike_rom()) {
+        /* (913) Nickwinkel satz+0x110 aus den zwei Radauflagen
+         * (FUN_8c0f8d9c -> FUN_8c098b88). Der DC legt jedes Rad als Kreis
+         * (27,26/30,65) auf ein Bodenprofil (FUN_8c0f9058); der Port nimmt
+         * die Bodenhoehe unter dem Radpunkt. +-70 Grad (0x8c0f8ece). */
+        float fx2, fz2; obj_forward_from_yaw(player->rot[1], &fx2, &fz2);
+        float yf = player->pos[1], yr = player->pos[1];
+        /* Abfrage ab der Radoberkante (2 x Radius): hoeher liegende Kanten
+         * erreicht der Radkreis von FUN_8c0f9058 nicht. */
+        int okf = asw_ground_probe(player->pos[0] + fx2 * 75.5f, player->pos[1] + 2.0f * 27.26f, player->pos[2] + fz2 * 75.5f, &yf, NULL);
+        int okr = asw_ground_probe(player->pos[0] - fx2 * 74.0f, player->pos[1] + 2.0f * 30.65f, player->pos[2] - fz2 * 74.0f, &yr, NULL);
+        float p = (okf && okr) ? atan2f(yf - yr, BIKE_WHEELBASE) : 0.0f;
+        if (p > 1.22173f) p = 1.22173f;
+        if (p < -1.22173f) p = -1.22173f;
+        g_drv.pitch = p;
+        bike->rot[0] = p;          /* Vorzeichen per Seitenbild auf der Rampe x 8650 z -32600 belegt (913) */
+        static int tr = -1, n = 0;
+        if (tr < 0) tr = getenv("HH_BIKE_PITCH_TRACE") ? 1 : 0;
+        if (tr && (n++ % 30) == 0)
+            fprintf(stderr, "[bike] Nick %.2f Grad (Boden vorn %.0f / hinten %.0f, %s)\n",
+                    p * 57.29578f, yf, yr, (okf && okr) ? "beide" : "fehlt");
+    }
     bike->rot[2] = bike_rom() ? g_drv.roll                  /* (910) satz+0x118, in die Kurve */
                               : -g.steer_vis * 0.30f * k;          /* the lean */
     player->rot[2] = bike->rot[2];

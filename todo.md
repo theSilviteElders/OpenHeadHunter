@@ -62912,3 +62912,16 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 |---|---|---|
 | ROM | „API[210]: Nick 0 Kurs −1,571 Rolle 0“ | x 18656 → 19866, z bleibt −44795: **+x** |
 | Kontrolle | — | **−z** (18656, −44795 → −46006), die Spawnrichtung |
+
+## (923) Der Driftzweig des Motorrads (satz+0x9c) ist im Verkaufs-ROM tot — der Port ist dort treu
+
+**Geprüft:**
+- `satz+0x9c = 1` setzt nur `0x8c0f408c`. Dazu müssen `G_8c151fd8 == 1,0` gelten, kein Sprung (`+0x16c`) und keine Luftlage (`+0x170`). Erst dann wird der Federsatz +0xac..+0xd4 angelegt; zurückgesetzt wird er bei `0x8c0f6b8a`.
+- **Wer schreibt `G_8c151fd8`?**
+  - `tools/find_writers.py`: genau zwei Speicherstellen, `0x8c0f3f88` (`-= 0,2`) und `0x8c0f3f94` (auf 0 klemmen, wenn negativ).
+  - Literalsuche auf `0x8c151fd8` und die Nachbarn `fd0`/`fd4`/`fdc`: alle Fundstellen liegen im Fahrertakt `FUN_8c0f2ff4`. Die Basen `fd4`/`fdc` werden nur mit Versatz 0 benutzt.
+  - Im Abbild steht der Wert auf 0,0. Kein Datenzeiger (z. B. Debugmenü) verweist auf ihn.
+- **Folgerung:** Der Wert ist immer 0, der Vergleich auf 1,0 nie wahr, Driftzweig und Federsatz laufen nie. Die Zeile „Der Driftzweig fehlt“ in `bike_drive.h` ist berichtigt, es fehlt nichts.
+- Dasselbe gilt für die Prüfungen von `G_8c151fd8` an `0x8c0f40f0`, `0x8c0f6b0c` (`== 0` ist dort also **immer** wahr), `0x8c0f6c74` und `0x8c0f8070`.
+
+**Einordnung:** Die Gestalt „Zähler wird nur heruntergezählt, Vergleich auf den Höchstwert“ ist ein Überbleibsel. Der Setzer (vermutlich eine Taste) wurde entfernt, der Verbraucher blieb.

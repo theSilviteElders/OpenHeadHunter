@@ -62947,3 +62947,22 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - **Fünf Blitze:** 3 Bilder bei Bild 1 (unter der Startblende 255, also verdeckt; mittlere Helligkeit 5 % statt 0,5 %), 3 Bilder bei Bild 1429, je 1 Bild bei 1447, 1451 und 2053, jeweils Deckkraft 240.
 - **Bild 1427 gegen 1428–1430:** mittlere Helligkeit 11 % → 89 %.
 - Mit dem Szenenhaken liegt der Blitz unter dem HUD: Lebensbalken, Radar und Ortsname bleiben lesbar.
+
+## (925) API[179]/[180]: Pfadplätze je Gegner und Umschalten der Patrouille
+
+**Die alte Absage ist veraltet:** „No enemy AI/patrol-path system exists on this port“ gilt seit (648) nicht mehr. Der Port hat `asb_enemy_patrol_tick` mit Neuverankerung am nächsten Punkt (`patrol_idx = -2`).
+
+**ROM:**
+- `enemy+0x38` hält **drei Pfadplätze**. Das Anlegen `FUN_8c0571f4` setzt Platz 0 = Patrouillenpfad (+0x24, 0x8c057320) und Platz 1 = den zweiten Pfad (0x8c057404).
+- `FUN_8c0242d8` (API[179], Schübe Name, Platz, Gegner) löst den Namen über `FUN_8c0a1c68` auf und legt ihn in den Platz.
+- `FUN_8c02432c` (API[180], Schübe Platz, Gegner) wirft bei Platz > 2 einen harten Fehler, sonst ruft es **`FUN_8c05b9a8`**: Ist der Platzpfad nicht schon der aktive (+0x24), wird er aktiv, und `FUN_8c0a1ce4` sucht auf ihm den nächsten Punkt (+0x2c/+0x30; das Ziel geht nach +0x4b80).
+
+**Port** (**WIP `asb_api.c`, nicht committet**):
+- `AsbEnemySpawn.path_slot[3]`, beim Anlegen Platz 0/1 = Patrouillen-/Suchpfad.
+- API[179] belegt einen Platz.
+- API[180] schreibt `patrol_path` um und setzt `patrol_idx = -2`: dieselbe Neuverankerung am nächsten Punkt.
+
+**Messung** (S27_HQ_3, Katalog 15; der einzige Korpusaufruf):
+- „API[179]: Gegner 4 Pfadplatz 2 = 'Path_Elevator'“, dann „API[180]: Gegner 4 patrouilliert jetzt 'Path_Elevator' (Platz 2)“.
+- `Path_Elevator` steht in `E2_HQ_3.AGD`.
+- Gegner 4 ist im Lauf allerdings im Kampfziel FindHero/Alerted_By_Sound. Den neuen Pfad läuft er erst, wenn er wieder patrouilliert; auch auf der DC liest nur das Patrouillenziel +0x24.

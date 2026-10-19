@@ -62730,3 +62730,15 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 - Die Skriptzone 159/157 selbst ist mit `HH_ZONE_FIND`/`HH_ZONE_TRACE` nicht erreichbar: Die Zonenabfrage meldet in S14_FA überall −1. Das ist eine **eigene offene Frage**: Welcher Baum trägt die Zonen 157/159?
 
 **Offen:** warum die Port-Kollision die Rampe bei z −50767 blockiert; die Zonenquelle für S14_FA.
+
+**Nachtrag (917): die echte Kette in S14_FA.**
+- Die Zonen sind da; `HH_ZONE_TRACE` tastet nur alle 60 Bilder ab und hatte sie verpasst. Gelesen mit einem Wegwerf-Leser über `act_load_file` + `act_force_zones` auf `FACTORYAREA/TRIGGERS/FACTORYAREA.ACT` (62 Blätter):
+  - **Zone 159** (Start): x 19309..20012, y 173..677, z −56956..−56423.
+  - **Zone 157** (Freigabe): x 17874..18413, y 173..677, z −51914..−51429. **Das API[519]-Ziel (18142, 173, −51673) liegt darin.**
+- Das Fahrstück fährt also gut 5 km nach Norden in die Zone, deren Handler API[513] ruft. Ziel und Freigabe sind derselbe Ort.
+- **Gemessen** (`HH_BIKE_TEST=5:19660:-56690:3.14159:180`, Rad in Zone 159 abgesetzt):
+  - Der Zonenhandler ruft API[519] (4× beim Durchqueren der Zone).
+  - Der Autopilot fährt mit den ROM-Werten: 100 → 24..29 km/h, Gas 0,2.
+  - Bei (18544, −53055), **1439 vor dem Ziel**, hält ihn eine Fläche mit 3° Aufprallwinkel. Nach 3 s löst der Port-Notausgang.
+- **Bild 620** (Filmkamera): Das Rad steht steil angestellt an einer schrägen Fläche, also an einer **Rampe**. Der DC legt die Räder als Kreise auf den Boden (`FUN_8c0f9058`) und fährt hinauf. Im Port verwirft die Positionsprüfung des Spielerobjekts (`object.c`, WIP) den Schritt als Wand.
+- **Nächster Schritt dafür:** die Höhenführung des Rads aus den Radauflagen statt der Fußgänger-Stufenregel. Ohne sie erreicht das Fahrstück die Freigabezone nicht, und der Notausgang bleibt nötig.

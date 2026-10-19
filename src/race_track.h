@@ -71,5 +71,8 @@ void race_track_draw_strip(void);
 int  race_track_race(void);            /* DAT_8c151b44, -1 = none */
 int  race_track_hits(void);            /* checkpoints hit so far */
 int  race_track_finished(void);        /* 0xf recorded */
+/* (914) Testgeschirr: das naechste offene Ziel (Checkpoint in Reihenfolge,
+ * sonst das Ziel); 0 = kein Rennen oder schon im Ziel. */
+int  race_track_next_target(float out[3]);
 
 #endif /* RACE_TRACK_H */

@@ -62615,3 +62615,22 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 - Ein Seitenbild aus z −33150 sah zerrissen aus. Das war **Verdeckung**: Die Kamera stand in einer Wand. Es ist kein Modellfehler; aus z −32050 ist das Rad heil.
 
 **Offen:** die Kreisberührung von `FUN_8c0f9058`; das Auf- und Absetzen der Räder (`satz+0x16c`/`+0x170`, Sprünge); Wheelie/Stoppie.
+
+## (914) Fahrprobe: Testautopilot `HH_BIKE_TEST=7` auf LICENCE_C01
+
+**Geschirr:**
+- `race_track_next_target()` liefert das nächste offene Ziel (Checkpoint in Reihenfolge, sonst das Ziel).
+- `HH_BIKE_TEST=7` setzt das Rad wie =3 ans Startbanner. Ab Bild 400 lenkt es auf die Luftlinie zum Ziel (Lenkung = 3·Kursabweichung, je Arm mit dem richtigen Vorzeichen) und gibt Vollgas. Über 80 km/h bremst es bei mehr als 0,6 rad Abweichung.
+- Reines Testwerkzeug, kein Spielverhalten.
+
+**Messung LICENCE_C01** (Katalog 45, Rennen 0, 4 Checkpoints, Uhr ab „the race is on“):
+
+| Arm | CP 0 | CP 1 | CP 2 | Spitze | Ende |
+|---|---|---|---|---|---|
+| ROM (908–913) | 11,8 s | 14,4 s | 18,2 s | 226 km/h (Gang 5) | hängt vor CP 3 an einer Wand (−7060, −20308) |
+| `HH_BIKE_ROM=0` | 12,0 s | 15,6 s | – | 151 km/h (Gang 5) | hängt nach CP 1 an einer Wand (−1698, −34612) |
+
+- Auf LICENCE_A01 (Katalog 33, Rennen 3) liegen die Punkte über 30 km auseinander, nur über Straßen erreichbar. Dort bleiben beide Arme an derselben Wand gleich hinter dem Start hängen.
+- **Folgerung:** Mit dem ROM-Modell ist das Rad mindestens so gut fahrbar wie mit dem Stand-in. Die Hänger sind Luftlinien-Grenzen des Autopiloten.
+- Eine Zielzeit ist so nicht messbar, das braucht einen Pfadfolger.
+- **Auffällig:** Am Hindernis kriecht das Rad in beiden Armen mit 2–3 km/h an der Wand entlang (200–1000 Wandtreffer), weil die Wanddämpfung 0,5 jedes Bild greift. Ob der DC hier zurücksetzt, ist ungeprüft.

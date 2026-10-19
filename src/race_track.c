@@ -270,6 +270,16 @@ static void test_drive(GameObject *racer, const RaceTrackDef *d)
     fprintf(stderr, "[race] test: racer to %s (%.0f, %.0f, %.0f)\n", next >= 0 ? "checkpoint" : "finish", p[0], y, p[2]);
 }
 
+int race_track_next_target(float out[3])
+{
+    const RaceTrackDef *d = race_track_def(g.race);
+    if (!d || g.finish_ms) return 0;
+    const float *p = d->finish;
+    for (int i = 0; i < d->count; i++) if (!g.hit_ms[i]) { p = d->cp[i]; break; }
+    out[0] = p[0]; out[1] = p[1]; out[2] = p[2];
+    return 1;
+}
+
 void race_track_tick(int clock_ms)
 {
     const RaceTrackDef *d = race_track_def(g.race);

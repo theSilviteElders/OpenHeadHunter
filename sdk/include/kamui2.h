@@ -68,6 +68,15 @@ void kmySetFogCurve(float near_d, float a, float far_d, float b);
 float kmyFogTableDepth(int i);
 /* Nebelanteil fuer eine Augentiefe aus der aktuellen Tabelle (-1 = keine). */
 float kmyFogTableLookup(float depth);
+/* (920) Nebelvolumen, API[167]/[168] -> FUN_8c071af8/FUN_8c071b78, Pool
+ * 0x8c237590 (100 Saetze zu 0x28). `rec` = die 10 Floats des Satzes:
+ * +0 Mitte xyz, +0xc Winkel, +0x10 Reichweite (gegen das QUADRAT des
+ * XZ-Abstands, FUN_8c011542), +0x14 Staerke, +0x18 Wellenhub, +0x1c Phase,
+ * +0x20 Phasentempo, +0x24 Wellenlaenge. Gibt die Kennung zurueck (0 = voll). */
+int  kmyFogVolumeAdd(const float rec[10]);
+void kmyFogVolumeRemove(int handle);
+void kmyFogVolumesClear(void);              /* FUN_8c071c98, Levelstart */
+int  kmyFogVolumeCount(void);
 void kmySetLighting(int enabled);
 int  kmyGetLightingEnabled(void);
 void kmySetLightDir(float x, float y, float z);

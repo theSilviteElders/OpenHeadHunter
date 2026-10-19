@@ -62827,3 +62827,40 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - Bildrate unverändert, 30/30 bei `HH_FIXED_DT=60`.
 
 **Offen** (nächster Schritt): Die Nebelvolumen aus API[167] (`FUN_8c071700`) **addieren** auf genau diese Tabelle. Je Eintrag wird der Punkt Kamera + Blickrichtung(Gier)·t gegen den Volumenradius geprüft. Erst jetzt hat der Port die Tabelle dafür.
+
+## (920) Nebelvolumen API[167]/[168] auf der Nebeltabelle (`FUN_8c071700`, gehoben)
+
+**ROM:**
+- **`FUN_8c023f9c`** (API[167]) legt 9 Schübe in einen Satz zu 0x28. Schub 1 ist das letzte Skriptargument:
+
+| Schub | Feld | Bedeutung |
+|---|---|---|
+| 1 | +0x20 | Phasentempo |
+| 2 | +0xc | Winkel, **·57,29578** |
+| 3 | +0x24 | Wellenlänge |
+| 4 | +0x18 | Wellenhub |
+| 5 | +0x14 | Stärke |
+| 6 | +0x10 | Reichweite |
+| 7..9 | +8 / +4 / +0 | Mitte |
+| — | +0x1c | Phase = 0 |
+
+- **`FUN_8c071af8`** hängt den Satz an den Pool `0x8c237590` (max. 100) und gibt eine fortlaufende Kennung zurück. `FUN_8c071b78` (API[168]) entfernt und rückt nach. `FUN_8c071c98` leert beim Levelstart.
+- **`FUN_8c071a18`** baut je Bild erst die Grundkurve (`FUN_8c071618`, siehe (919)) und ruft dann je Volumen **`FUN_8c071700`**. Das sind 66 gehobene Zeilen, nicht die „662 Zeilen FPU-Nebel“ der alten Absage.
+- **Rechnung in `FUN_8c071700`:** Ein Punkt läuft von der Kamera (`G_8c148848+0x9c`) in Blickrichtung (sin/cos von +0x94) die 128 Tabellentiefen ab.
+  - Je Schritt: k = 1 − d²/Reichweite, wenn Reichweite > d², sonst 0.
+  - `acc += 0,01·Stärke·Schrittweite·k + Hub·(cos(w0·2°/wl) − cos(w1·2°/wl))·k`; w = Projektion des Punkts auf die Winkelrichtung + Phase.
+  - acc wird auf [0; 0,999] geklemmt, dann gilt `tab[i] += acc` (≤ 0,999).
+  - Danach Phase += Tempo/27,5.
+- **Wörtlich übernommen, obwohl auffällig:** `FUN_8c011542` liefert den **quadrierten** XZ-Abstand, ohne Wurzel. Reichweite 2000 heißt also 44,7 Einheiten. Das Volumen wirkt nur, wo der Blickstrahl an einer Stützstelle so nah an der Mitte vorbeiführt. Was es dort aufnimmt, **trägt es aber über alle ferneren Einträge weiter** (acc ist kumulativ).
+
+**Port:**
+- `kamui2`: `kmyFogVolumeAdd/Remove/Clear`. `fog_volumes_tick()` läuft einmal je Bild im ersten Nebelkontext, mit Auge und Blick aus der Modelview statt aus Winkeln.
+- API[167]/[168] und das Leeren beim Levelstart sind **WIP `asb_api.c`/`asb_vm.c`, nicht committet**.
+- Testgeschirr `HH_CONDFLAG="bank:bit"` (WIP `asb_api.c`) und Spur `HH_FOG_TRACE=1`.
+- Kontrollarm wie (919) `HH_FOG_TABLE=0`.
+
+**Messung:** S37_39_MALL_SHOP (Katalog 22) mit `HH_CONDFLAG=96:32`. Die drei Volumen hängen dort hinter `test_condition_flag(96, 32)`:
+- Die Volumen werden angelegt, Kennungen 1–3, z. B. Mitte (1000, 600, 22500), Reichweite 2000 (r 44,7), Stärke 0,058, Hub 0,093, Wellenlänge 30.
+- Blick durch ein Volumen: **87 Einträge erhöht, höchstens +0,031** (bei Tiefe 1059/2560).
+- Blick daneben: 0 Einträge.
+- Die Wirkung ist klein (ein paar Prozent mehr Nebel hinter dem Volumen), aber gemessen ungleich null. Mit dem Wellenterm wandert sie mit der Phase.

@@ -71,7 +71,12 @@
  * 0,25 je Takt; +0x2c/35 Grad (Stapel 0x150) und Tempo*Lenkanteil (Stapel
  * 0x14c) sind die Gewichte der Posenmischung 0x8c0f8394..0x8c0f8930.
  * Der Driftzweig (satz+0x9c: Neigung aus dem Winkel zwischen Kurs und
- * Bewegungsvektor +0xa0, 0x8c0f684e..) fehlt.
+ * Bewegungsvektor +0xa0, 0x8c0f684e..) fehlt -- und das ist TREU (923):
+ * satz+0x9c = 1 setzt nur 0x8c0f408c, und nur wenn G_8c151fd8 == 1,0.
+ * G_8c151fd8 hat genau zwei Schreiber (0x8c0f3f88 "-= 0,2", 0x8c0f3f94
+ * "auf 0 klemmen"), steht im Abbild auf 0, und alle sieben Literalstellen
+ * liegen in diesem Takt. Es wird nie 1,0; der Zweig samt Federsatz
+ * +0xac..+0xd4 ist im Verkaufs-ROM tot.
  */
 
 typedef struct {

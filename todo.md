@@ -62662,3 +62662,36 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 | Volllast | 7807 | 6000: 0,40/0,45; 8000: 0,80/0,75; 10000: 0,20/0,30 |
 
 **Nicht gebaut:** der zweite Teil von `FUN_8c0f2948` (Rutschen/Schleifen bei Vollbremsung ohne Gas, `satz+0x1a8`/`0x1ac`). Gehört hat den Klang niemand; gemessen sind nur die Werte.
+
+## (916) Motorrad: Haftung/Rollwiderstand je Bodenart und Rutschklang nach dem ROM
+
+**ROM:**
+- **Bodenart:** `0x8c240300` ist die Bodenart unter dem **Hinterrad**. `FUN_8c078758` schreibt sie aus dem getroffenen Bodendreieck, aufgerufen aus dem Fahrertakt bei `0x8c0f52d2` mit dem Hinterradpunkt. Der Port liefert dasselbe Feld (`GbspGroundTri.surface`) über `asw_ground_probe(…, &surface)`.
+- **Weiche `0x8c0f5516..0x8c0f5bfc`:** Sprungtabelle `0x8c0f5548`, Basis `0x8c0f5536`, Bodenart − 1 = 0..11, sonst Vorgabe `0x8c0f5bd2`: 1/0, ohne Flagge.
+
+| Boden | 1/2 | 3 | 4/5 | 6/7/9 | 8 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|
+| Haftung `+0x128` | 1,0 | 0,5 | 0,5 | 0,7 | 0,7 | 0,2 | 0,4 | 0,2 |
+| Rollwiderstand `+0x12c` | 0 | 0,5 | 1,0 | 0 | 0 | 0,2 | 0,3 | 0 |
+| Klangflagge (Stapel 0x2c) | 1 | – | – | 1 | – | – | – | – |
+
+- **Wirkung:**
+  - Haftgrenze = `+0x128`·1518 (beim Schlupf 0,6·…).
+  - Bremse ·`+0x128` (`0x8c0f499c`).
+  - Rollwiderstand += 0,15·`+0x12c`·(1 − v/274)·0,8·151c (`0x8c0f49c6`).
+- Die Fälle erzeugen außerdem Staub- und Splitterpartikel je Boden („PS Grass Debris“ usw. am Rad). Das ist nicht gebaut.
+- **Rutschklang:** Zweiter Teil von `FUN_8c0f2948`, Quelle `satz+0x1ac` = Gruppe 11 = `BIKE_SKID_LOOP`, Lautstärke 0,56.
+  - Ohne Flagge stumm.
+  - Bei Vollbremsung ohne Gas am Boden, unter 50 km/h: −600·(v/50) − 600 Cent, Lautstärke ½·(v/30 unter 20, sonst 1 − (v − 30)/50). Über 150 km/h: (v − 150)/100. Dazwischen stumm.
+  - Sonst Lautstärke = Schlupf, (Schlupf − 1)·800 Cent.
+- **Gruppenreihenfolge**, aus den Aufrufern erschlossen: 12 = Aufprall-Einzelklang (`FUN_8c041a5c`), 13 = Schleifschleife (`satz+0x1b4`, beim Anfahren 0 gesetzt), 14 = `satz+0x1a8` (Landung).
+
+**Port:**
+- `bike_drive_set_surface()` setzt Haftung und Rollwiderstand.
+- `bike.c` fragt die Bodenart am Hinterrad ab, im selben Aufruf wie den Nickwinkel. Der Rutschklang hängt am Motorklang-Satz (`engine_stop` gibt ihn frei).
+- Kontrollarm wie gehabt `HH_BIKE_ROM=0` (alter Rutschklang „Bremse > 0,5 und > 400 E/s“).
+
+**Messung** (LICENCE_C01, `HH_BIKE_TEST=7`, `HH_BIKE_SOUND_TRACE=1`):
+- Bodenarten 1 (40×) und 4 (18×, erst an der Hängerstelle).
+- Rutschklang bei der Autopilot-Vollbremsung über 150 km/h: 0,74 / 0,39.
+- Checkpointzeiten unverändert (11,833 / 14,366 / 18,233 s), weil die Strecke bis CP 2 Boden 1 ist.

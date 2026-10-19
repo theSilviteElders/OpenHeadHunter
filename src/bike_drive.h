@@ -103,6 +103,8 @@ typedef struct {
     float v_prev;     /* satz+0x134, Tempo des letzten Takts */
     int   airborne;   /* satz+0x170, vom Aufrufer gesetzt */
     float pitch;      /* satz+0x110, Nickwinkel (rad, + = Bug hoch), vom Aufrufer (913) */
+    float grip;       /* satz+0x128, Haftung je Bodenart (916), Vorgabe 1 */
+    float soft;       /* satz+0x12c, Rollwiderstand je Bodenart (916), Vorgabe 0 */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
 } BikeDrive;
@@ -116,6 +118,10 @@ float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float
 float bike_drive_rpm_display(const BikeDrive *d);   /* min(+0x14c + +0x40, 13000) */
 float bike_drive_torque(float rpm);                  /* FUN_8c0f2cb0 */
 int   bike_drive_selftest(void);
+/* (916) Bodenart unter dem Hinterrad (0x8c240300, FUN_8c078758) ->
+ * satz+0x128/+0x12c (Weiche 0x8c0f5516..0x8c0f5bfc); liefert die
+ * Klangflagge (Stapel 0x2c) fuer den Rutschklang. */
+int   bike_drive_set_surface(BikeDrive *d, int surface);
 /* (912) Die Gewichte der Fahrer-Posenmischung (0x8c0f8394..0x8c0f8930):
  * L = +0x2c/35 Grad, K = Tempoanteil * Lenkanteil (beide mit Vorzeichen). */
 float bike_drive_pose_L(const BikeDrive *d);

@@ -190,7 +190,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     float brake = brk * s140 * (t_brake() - t_brake() * 0.2f) * (0.75f + 0.5f * s28) * 1.0f; /* * satz+0x128 */
     drive = drive * thr - (1.0f - ax0) * drive * 0.1f;
     float air = t_air() * v * v;
-    float pitch = 0.0f;                                                 /* satz+0x110, im Port 0 */
+    float pitch = clampf(d->pitch, -0.25f, 0.25f);                      /* satz+0x110 ueber FUN_8c0f2748(-0,25, 0,25), 0x8c0f4a80 */
     float carry = 1.0f - pitch * 0.6366197f;
     float grade = g18 * T_GRADE * pitch * 3.819718f;
 

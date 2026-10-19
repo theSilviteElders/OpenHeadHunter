@@ -567,6 +567,13 @@ static float g_fog_mv[16];
 static float *g_batch_fog;
 typedef void (*FogCoordPtrFn)(GLenum, GLsizei, const void *);
 static FogCoordPtrFn p_glFogCoordPointer;
+static float g_fog_base[4];              /* near, a, far, b fuer den Neuaufbau je Bild */
+#define FOG_VOL_MAX 100                  /* FUN_8c071af8: >= 100 -> abgewiesen */
+static float g_fog_vol[FOG_VOL_MAX][10]; /* 0x8c237590 */
+static int   g_fog_vol_id[FOG_VOL_MAX];  /* 0x8c2373f8 */
+static int   g_fog_vol_n, g_fog_vol_next;
+static unsigned g_fog_vol_frame = ~0u;
+static void fog_volumes_tick(void);
 #ifndef GL_FOG_COORDINATE_SOURCE
 #define GL_FOG_COORDINATE_SOURCE 0x8450
 #define GL_FOG_COORDINATE        0x8451
@@ -848,6 +855,10 @@ static void context_flush(int ctx)
         if (g_fog_tab_live) {
             /* Koordinate c = Nebelanteil: f = (1 - c)/(1 - 0) */
             glGetFloatv(GL_MODELVIEW_MATRIX, g_fog_mv);
+            if (g_fog_vol_n > 0 && g_fog_vol_frame != (unsigned)frame_count) {
+                g_fog_vol_frame = (unsigned)frame_count;
+                fog_volumes_tick();
+            }
             glFogi(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
             glFogf(GL_FOG_START, 0.0f);
             glFogf(GL_FOG_END, 1.0f);
@@ -2145,6 +2156,7 @@ float kmyFogTableDepth(int i)
 
 void kmySetFogCurve(float near_d, float a, float far_d, float b)
 {
+    g_fog_base[0] = near_d; g_fog_base[1] = a; g_fog_base[2] = far_d; g_fog_base[3] = b;
     for (int i = 0; i < 128; i++) {
         float t = kmyFogTableDepth(i);
         if (!(t > near_d))      g_fog_tab[i] = a;
@@ -2170,6 +2182,101 @@ float kmyFogTableLookup(float depth)
     int i0 = (int)fi; int i1 = i0 < 127 ? i0 + 1 : 127;
     float w = fi - (float)i0;
     return g_fog_tab[i0] + (g_fog_tab[i1] - g_fog_tab[i0]) * w;
+}
+
+int kmyFogVolumeAdd(const float rec[10])
+{
+    if (g_fog_vol_n >= FOG_VOL_MAX) return 0;
+    memcpy(g_fog_vol[g_fog_vol_n], rec, sizeof(g_fog_vol[0]));
+    g_fog_vol_id[g_fog_vol_n] = ++g_fog_vol_next;
+    return g_fog_vol_id[g_fog_vol_n++];
+}
+
+void kmyFogVolumeRemove(int handle)   /* FUN_8c071b78: suchen, dahinter nachruecken */
+{
+    for (int i = 0; i < g_fog_vol_n; i++)
+        if (g_fog_vol_id[i] == handle) {
+            memmove(&g_fog_vol[i], &g_fog_vol[i + 1], sizeof(g_fog_vol[0]) * (g_fog_vol_n - i - 1));
+            memmove(&g_fog_vol_id[i], &g_fog_vol_id[i + 1], sizeof(int) * (g_fog_vol_n - i - 1));
+            g_fog_vol_n--;
+            return;
+        }
+}
+
+void kmyFogVolumesClear(void) { g_fog_vol_n = 0; }
+int  kmyFogVolumeCount(void)  { return g_fog_vol_n; }
+
+/* FUN_8c071a18 je Bild: Grundkurve neu (FUN_8c071618), dann je Volumen
+ * FUN_8c071700, gehoben (0x8c071700..0x8c0719ee):
+ *   p = Kamera (G_8c148848+0x9c), Blick (sin, cos) des Kamerawinkels +0x94
+ *   acc = 0; t_alt = 0
+ *   fuer i = 0..127:  t = Tiefe(i)
+ *     w0 = -(sin e * p.x) - (cos e * p.z) + e.phase       (vor dem Schritt)
+ *     p.xz += (sin, cos)(gier) * (t - t_alt)
+ *     w1 = dieselbe Projektion nach dem Schritt
+ *     d2 = (p.x - e.x)^2 + (p.z - e.z)^2                  (FUN_8c011542, OHNE Wurzel)
+ *     k  = e.reich > d2 ? 1 - d2/e.reich : 0
+ *     acc += 0.01 * e.staerke * (t - t_alt) * k
+ *     wenn e.hub != 0: acc += e.hub * (cos(w0*2grad/e.wl) - cos(w1*2grad/e.wl)) * k
+ *     acc auf [0, 0.999]; tab[i] += acc, tab[i] <= 0.999
+ *   e.phase += e.tempo / 27.5                              (je DC-Bild)
+ * Die Blickrichtung nimmt der Port aus der Modelview (-Zeile 2 in XZ)
+ * statt aus dem Kamerawinkel -- dieselbe Groesse, ohne Vorzeichenraten. */
+static void fog_volumes_tick(void)
+{
+    kmySetFogCurve(g_fog_base[0], g_fog_base[1], g_fog_base[2], g_fog_base[3]);
+    const float *m = g_fog_mv;
+    /* Augenpunkt = -R^T * t */
+    float cx = -(m[0] * m[12] + m[1] * m[13] + m[2] * m[14]);
+    float cz = -(m[8] * m[12] + m[9] * m[13] + m[10] * m[14]);
+    float fx = -m[2], fz = -m[10];
+    float fl = sqrtf(fx * fx + fz * fz);
+    if (fl < 1e-6f) return;
+    fx /= fl; fz /= fl;
+    static int trace = -1;
+    if (trace < 0) trace = getenv("HH_FOG_TRACE") != NULL;
+    float before[128];
+    if (trace) memcpy(before, g_fog_tab, sizeof before);
+    for (int v = 0; v < g_fog_vol_n; v++) {
+        float *e = g_fog_vol[v];
+        float se = sinf(e[3]), ce = cosf(e[3]);
+        float px = cx, pz = cz, acc = 0.0f, t_old = 0.0f;
+        for (int i = 0; i < 128; i++) {
+            float t = kmyFogTableDepth(i);
+            float w0 = -(se * px) - (ce * pz) + e[7];
+            px += fx * (t - t_old);
+            pz += fz * (t - t_old);
+            float w1 = -(se * px) - (ce * pz) + e[7];
+            float dx = px - e[0], dz = pz - e[2];
+            float d2 = dx * dx + dz * dz;
+            float k = e[4] > d2 ? 1.0f - d2 / e[4] : 0.0f;
+            acc += 0.01f * (e[5] * (t - t_old)) * k;
+            if (e[6] != 0.0f && e[9] != 0.0f)
+                acc += e[6] * (-cosf(w1 * 0.03490659f / e[9]) + cosf(w0 * 0.03490659f / e[9])) * k;
+            if (acc < 0.0f) acc = 0.0f;
+            if (acc > 0.999f) acc = 0.999f;
+            g_fog_tab[i] += acc;
+            if (g_fog_tab[i] > 0.999f) g_fog_tab[i] = 0.999f;
+            t_old = t;
+        }
+        e[7] += e[8] / 27.5f * (kmyGetDeltaTime() * 30.0f);
+    }
+    if (trace && frame_count % 60 == 0) {
+        int n = 0, imax = 0; float dmax = 0.0f;
+        for (int i = 0; i < 128; i++) {
+            float d = g_fog_tab[i] - before[i];
+            if (d > 1e-5f) n++;
+            if (d > dmax) { dmax = d; imax = i; }
+        }
+        float best = 1e30f;
+        for (int v = 0; v < g_fog_vol_n; v++) {
+            float dx = cx - g_fog_vol[v][0], dz = cz - g_fog_vol[v][2];
+            if (dx * dx + dz * dz < best) best = dx * dx + dz * dz;
+        }
+        fprintf(stderr, "[kamui2] Nebelvolumen: %d, Auge (%.0f, %.0f) Blick (%.2f, %.2f), naechste Mitte %.0f entfernt; "
+                        "%d Eintraege erhoeht, groesste +%.4f bei Tiefe %.0f\n",
+                g_fog_vol_n, cx, cz, fx, fz, sqrtf(best), n, dmax, kmyFogTableDepth(imax));
+    }
 }
 
 void kmyUseAnotherList(int on) { (void)on; }

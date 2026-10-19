@@ -62234,3 +62234,38 @@ Antwort auf (885). Dort war der Schalter `aiobj+0xb0` offen geblieben.
 - Regression 11/12/27/15: err=0.
 
 **Nebenbefund:** Der Partikel-Nahclip `*0x8c23fcb8` wird beim Kamera-Aufbau (`0x8c04d5a8`) fest auf 1,0 gesetzt. Der GL-Nahclip deckt das ab, es ist nichts zu bauen.
+
+## (904) Partikel-Texturrahmenplan (P+0xf8..0x110) nach FUN_8c0e3068 / FUN_8c0cbd1c / FUN_8c0cb494
+
+**ROM**, roh gelesen:
+- **Aufbereitung** (`0x8c0e3372..0x8c0e3500`):
+  - `P+0x38 = 0`, wenn Einlauf `P+0x104` = 0, Durchläufe `P+0x108` = 1 und Auslauf `P+0x10c` = 0. Sonst gilt:
+    - Mitte `P+0x74` = life − 104 − 10c.
+    - Schritt `0x68` = f8/104.
+    - Schleife `0x6c` = 108·fc/Mitte. Bei Pingpong (`P+0x110`) erst 108 = 2·108+1, dann (108·fc − 108 + 1)/Mitte.
+    - `0x70` = 100/10c.
+    - Grenzen werden kumuliert (74 += 104, 10c += 74, fc += f8, 100 += fc), dann `P+0x38 = 1`.
+- **Ausstoß** (`0x8c0cb1f0..`): `p+0x44` = −0,5·`0x68`, `p+0x48` = 1, `p+0x4c` = 108 − 1.
+- **Bewegung** (`0x8c0cc68c..0x8c0cc806`), je Takt:
+  - Alter < 104: +`0x68`.
+  - Alter > 74: +`0x70`.
+  - Sonst Schleife mit Rücksprung um (fc − f8), bzw. Pingpong mit ∓(1 + `0x6c`).
+  - Restdurchläufe werden gezählt; der Rückwärtsast prüft sie **nicht**.
+- **Zeichner:** Alle vier Zeichenwege gehen die TEXA-Sätze des Partikelmodells durch (`e+0x34`/`e+0x38`). Sie kappen `p+0x44` auf Länge − 1 (zurückgeschrieben) und setzen die Position `+0x16`. Das gilt auch ohne Plan: Dann steht das Bild auf 0, statt frei zu laufen.
+
+**Korpus:**
+- Nur `SPARCLE2` trägt TEXA (nachgezählt in S22_GS).
+- Alle 18 `sparcle2`-Emitter (ENEMIES.AHF, z. B. `PUBERTBIKER`) haben einen leeren Plan, Durchläufe 0. Auf der DC steht das Funkeln also immer auf Bild 0.
+- Pläne an anderen Emittern (z. B. `ParticleFire2`: 22 Einlaufbilder) bleiben auf der DC wie im Port wirkungslos, deren Modelle haben keine TEXA.
+
+**Port:**
+- `pfx_prep` (Plan), `pfx_tframe` (Takt), `pfx_texa_frame` (Zeichner).
+- `aob_texa_force_pos()` und `aob_texa_first_len()` in `aob_loader.c`; `texa_seq_pos` beachtet die Vorgabe beim Einreichen.
+- Spur: Rahmenplan-Zeile bei `HH_PARTICLE_FX_TRACE=1`.
+
+**Gemessen:**
+- Selbsttest `HH_PFX_TEXA_TEST=1`:
+  - Schleife: Einlauf 0,0,1,1; zwei Durchläufe über 2..5 im Viertelstakt; Auslauf 6,6,7,7.
+  - Pingpong: 5 Durchläufe, 2→5→2→5.
+- In den kopflosen Läufen (Katalog 12, 100 s) zündet kein `sparcle2`-Emitter. Ein Bildbeleg fehlt deshalb.
+- Regression 11/12/27/15: err=0.

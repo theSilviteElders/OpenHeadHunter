@@ -898,6 +898,10 @@ int  aob_texa_select(AOBModel *model, int value);
  * FUN_8c0394a6 ([+8][0]) und FUN_8c07d808 ihn setzen. */
 void aob_texa_index_set(AOBModel *model, int nth, int value);
 int  aob_texa_index_get(const AOBModel *model, int nth);   /* -1 = keine solche Flaeche */
+/* (904) FUN_8c0cb494: Partikel stellen die TEXA-Position je Zeichnung
+ * (Flaeche+0x16); -1 hebt die Vorgabe auf. Laenge des ersten Satzes, 0 = keiner. */
+void aob_texa_force_pos(int pos);
+int  aob_texa_first_len(const AOBModel *model);
 /* (878) API[42] / FUN_8c0ecd2c(obj, n): n != 0 -> [+8] = 0, [+0xc] = n;
  * n == 0 -> nur [+0xc] = 1 (vom aktuellen Waehler einmal zu Ende). */
 void aob_texa_count_play(AOBModel *model, int n);

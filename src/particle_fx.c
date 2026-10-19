@@ -61,6 +61,8 @@ long particle_fx_draws(void)  { return g_draws; }
 
 static void pfx_sys_reset(void);
 
+static void pfx_texa_selftest(void);   /* (904), am Dateiende */
+
 void particle_fx_reset(void)
 {
     pfx_sys_reset();
@@ -94,6 +96,7 @@ static const char *entry_by_suffix(const char *want)
 
 const AOBModel *particle_fx_model(const char *pobj)
 {
+    pfx_texa_selftest();
     if (!pobj || !*pobj) return NULL;
     for (int i = 0; i < g_slot_count; i++)
         if (strcasecmp(g_slot[i].name, pobj) == 0)
@@ -224,9 +227,15 @@ typedef struct {               /* FUN_8c0e3068 */
     float spin_min[3], spin_max[3];
     int   inherit; /* (901) P+0x124 == 0: Partikel erben die Emitterbewegung */
     int   is3d;   /* (899) P+4: POBJ ohne 2DOB -> echtes 3D-Partikel (Zeichenart 1) */
+    /* (904) Texturrahmenplan, FUN_8c0e3068 0x8c0e3372..0x8c0e3500: P+0x38 an,
+     * Grenzen in Takten (P+0x104, +0x74, +0x10c), Rahmengrenzen (f8, fc'),
+     * Schritte je Takt (+0x68/+0x6c/+0x70), Durchlaeufe +0x108, Pingpong +0x110. */
+    int   t_on, t_end1, t_end2, t_f8, t_fc, t_loops, t_pp;
+    float t_r1, t_r2, t_r3;
 } PfxPrep;
 
-typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs, rot[3], spin[3]; } PfxP;
+typedef struct { float pos[3], vel[3]; int age, delay, phase; float amp, size, alpha, gs, rot[3], spin[3];
+                 float tframe; int tdir, tloops; /* (904) p+0x44 / +0x48 / +0x4c */ } PfxP;
 
 typedef struct {
     const GameObject *owner; const AobEmitter *e;
@@ -299,6 +308,24 @@ static void pfx_prep(const AobEmitter *e, PfxPrep *q, int is3d)
     q->spin_on = any_max && !q->align;
     for (int k = 0; k < 3; k++) if (q->spin_min[k] != q->spin_max[k]) q->spin_rand = 1;
     q->rot_any = q->rot_rand || q->align || q->spin_on;
+
+    /* (904) Rahmenplan. Ohne Einlauf, mit genau einem Durchlauf und ohne
+     * Auslauf bleibt P+0x38 = 0 (0x8c0e3390). */
+    int f8 = pi_(e, 0xf8), fc = pi_(e, 0xfc), f100 = pi_(e, 0x100);
+    int t104 = pi_(e, 0x104), t108 = pi_(e, 0x108), t10c = pi_(e, 0x10c);
+    q->t_pp = pi_(e, 0x110) == 1;
+    if (t104 || t108 != 1 || t10c) {
+        int mid = q->life - t104 - t10c;                          /* P+0x74 */
+        q->t_r1 = t104 ? (float)f8 / (float)t104 : 0.0f;          /* P+0x68 */
+        if (mid) {
+            if (q->t_pp) { t108 = t108 * 2 + 1; q->t_r2 = (float)(t108 * fc - t108 + 1) / (float)mid; }
+            else         q->t_r2 = (float)(t108 * fc) / (float)mid;
+        }
+        q->t_r3 = t10c ? (float)f100 / (float)t10c : 0.0f;        /* P+0x70 */
+        q->t_end1 = t104; q->t_end2 = mid + t104;
+        q->t_f8 = f8; q->t_fc = fc + f8;                          /* fc += f8 (0x8c0e34e8) */
+        q->t_loops = t108; q->t_on = 1;
+    }
 }
 
 /* FUN_8c0b6dec: drei Tabellen (A in [-1,1], B in [0,1], C in [-pi,pi)) und D
@@ -338,6 +365,8 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
             if (q->inherit) p->vel[i] += dlt[i];
         }
         p->age = 0; p->delay = q->delay;
+        /* (904) 0x8c0cb1f0..: p+0x44 = -0,5 * P+0x68, Richtung vor, Durchlaeufe P+0x108 - 1 */
+        p->tframe = q->t_on ? -0.5f * q->t_r1 : 0.0f; p->tdir = 1; p->tloops = q->t_loops - 1;
         p->phase = (int)(pfx_b() * 64.0f) & 0xffff;
         p->amp = q->amp + pfx_a() * q->ampv;
         p->size = q->s0; p->alpha = q->a0;
@@ -400,6 +429,36 @@ static void pfx_align3d(PfxP *p)
     }
 }
 
+/* (904) Zeichner 0x8c0cb790.. (alle vier Zeichenwege): je TEXA-Satz des
+ * Modells p+0x44 auf Laenge-1 kappen (zurueckgeschrieben) und als Position
+ * +0x16 setzen -- auch ohne Rahmenplan, dann steht das Bild auf 0. */
+static void pfx_texa_frame(const AOBModel *pm, PfxP *p)
+{
+    int n = aob_texa_first_len(pm);
+    if (n <= 0) { aob_texa_force_pos(-1); return; }
+    if (p->tframe >= (float)n) p->tframe = (float)(n - 1);
+    int f = (int)p->tframe;
+    aob_texa_force_pos(f < 0 ? 0 : f);
+}
+
+/* (904) 0x8c0cc68c..0x8c0cc806: der Rahmen des Partikels je Takt. */
+static void pfx_tframe(const PfxPrep *q, PfxP *p)
+{
+    if (p->age < q->t_end1) { p->tframe += q->t_r1; return; }
+    if (p->age > q->t_end2) { p->tframe += q->t_r3; return; }
+    if (!q->t_pp) {
+        p->tframe += q->t_r2;
+        if ((int)p->tframe >= q->t_fc && p->tloops) { p->tframe -= (float)(q->t_fc - q->t_f8); p->tloops--; }
+    } else if (p->tdir == 1) {
+        p->tframe += q->t_r2;
+        if ((int)p->tframe >= q->t_fc && p->tloops) { p->tframe -= 1.0f + q->t_r2; p->tdir = 0; p->tloops--; }
+    } else {
+        p->tframe -= q->t_r2;
+        /* ohne Pruefung der Durchlaeufe -- der ROM-Ast 0x8c0cc7de hat keine */
+        if ((int)p->tframe < q->t_f8) { p->tframe += 1.0f + q->t_r2; p->tdir = 1; p->tloops--; }
+    }
+}
+
 static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c */
 {
     const PfxPrep *q = &S->q;
@@ -420,6 +479,7 @@ static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c
             p->pos[2] += p->vel[2] + jz + w;
             if (q->spin_on) for (int k = 0; k < 3; k++) p->rot[k] += p->spin[k];   /* FUN_8c06f7b6 */
             if (q->align && q->is3d && pfx_align3d_on()) pfx_align3d(p);
+            if (q->t_on) pfx_tframe(q, p);
             if (p->delay) p->delay--;
             else {
                 if (p->age < q->dc) p->size += q->s58;
@@ -488,6 +548,10 @@ static PfxSys *pfx_sys(const GameObject *owner, const AobEmitter *e, uint32_t no
                         "Groesse %.2f->%.2f, Daempfung %.3f, Schwere %.3f\n",
                 e->sprite, S->q.is3d ? (S->q.align ? " (3D, ausgerichtet)" : " (3D)") : "", S->q.count, (double)S->q.rate, S->q.life, S->q.art,
                 (double)S->q.s0, (double)S->q.s1, (double)S->q.drag, (double)S->q.grav);
+    if (particle_fx_tracing() && S->q.t_on)
+        fprintf(stderr, "[pfx]   Rahmenplan: Einlauf bis %d (%.3f/Takt), Schleife bis %d (%.3f/Takt, Rahmen %d..%d, %d Durchlaeufe%s), Auslauf %.3f/Takt\n",
+                S->q.t_end1, (double)S->q.t_r1, S->q.t_end2, (double)S->q.t_r2, S->q.t_f8, S->q.t_fc,
+                S->q.t_loops, S->q.t_pp ? ", Pingpong" : "", (double)S->q.t_r3);
     return S;
 }
 
@@ -556,6 +620,7 @@ static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494,
             m3[3] = p->pos[0]; m3[7] = p->pos[1]; m3[11] = p->pos[2];
             pfx_to4x4(m3, m4);
             m->model_alpha = (uint8_t)a;
+            pfx_texa_frame(pm, (PfxP *)p);
             aob_render_with_matrix(pm, m4);
             g_pfx_drawn++;
         } else if (a > 0 && p->size > 0.0f) {
@@ -584,6 +649,7 @@ static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494,
             mat[3] = mat[7] = mat[11] = 0.0f;
             mat[12] = p->pos[0]; mat[13] = p->pos[1]; mat[14] = p->pos[2]; mat[15] = 1.0f;
             m->model_alpha = (uint8_t)a;
+            pfx_texa_frame(pm, (PfxP *)p);
             aob_render_with_matrix(pm, mat);
             g_pfx_drawn++;
         }
@@ -591,6 +657,7 @@ static void pfx_draw_particles(const AOBModel *pm, PfxSys *S)   /* FUN_8c0cb494,
         if (++i == q->count) i = 0;
     }
     m->model_alpha = keep;
+    aob_texa_force_pos(-1);
 }
 
 int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
@@ -804,5 +871,28 @@ void particle_fx_draw_orphans(void)
         S->last = now;
         if (S->active) pfx_draw_particles(S->pm, S);
         else S->orphan = 0;
+    }
+}
+
+/* (904) HH_PFX_TEXA_TEST=1: Rahmenplan an zwei kuenstlichen Bauplaenen
+ * (Schleife und Pingpong), Rahmen je Takt ausgedruckt. */
+static void pfx_texa_selftest(void)
+{
+    static int done = 0;
+    if (done || !getenv("HH_PFX_TEXA_TEST")) return;
+    done = 1;
+    for (int pp = 0; pp < 2; pp++) {
+        AobEmitter e; memset(&e, 0, sizeof e);
+        e.params[0x7c/4] = 10; e.params[0x80/4] = 40; e.params[0x84/4] = 1; e.params[0x88/4] = 1;
+        e.params[0xf8/4] = 2; e.params[0xfc/4] = 4; e.params[0x100/4] = 2;
+        e.params[0x104/4] = 4; e.params[0x108/4] = 2; e.params[0x10c/4] = 4; e.params[0x110/4] = pp;
+        PfxPrep q; pfx_prep(&e, &q, 0);
+        PfxP p; memset(&p, 0, sizeof p);
+        p.tframe = -0.5f * q.t_r1; p.tdir = 1; p.tloops = q.t_loops - 1;
+        fprintf(stderr, "[pfx-texa] %s: r1 %.3f r2 %.3f r3 %.3f Grenzen %d/%d Rahmen %d..%d Durchlaeufe %d\n[pfx-texa]  ",
+                pp ? "Pingpong" : "Schleife", (double)q.t_r1, (double)q.t_r2, (double)q.t_r3,
+                q.t_end1, q.t_end2, q.t_f8, q.t_fc, q.t_loops);
+        for (p.age = 0; p.age < 40; p.age++) { pfx_tframe(&q, &p); fprintf(stderr, "%d ", (int)p.tframe); }
+        fprintf(stderr, "\n");
     }
 }

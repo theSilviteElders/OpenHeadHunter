@@ -62269,3 +62269,27 @@ Antwort auf (885). Dort war der Schalter `aiobj+0xb0` offen geblieben.
   - Pingpong: 5 Durchläufe, 2→5→2→5.
 - In den kopflosen Läufen (Katalog 12, 100 s) zündet kein `sparcle2`-Emitter. Ein Bildbeleg fehlt deshalb.
 - Regression 11/12/27/15: err=0.
+
+## (905) Radar-Poolschleife: Punkt- und Nicht-Gegner-Blips in ihrer eigenen Farbe (Rest aus (697))
+
+**ROM**, Poolschleife in `FUN_8c0b2758` (`0x8c0b2ddc..0x8c0b30d2`, roh gelesen):
+- Je Satz (Schritt 0x28 ab `0x8c25ba98`, aktiv `+0x1c`) gibt es zwei Äste.
+- Satz mit Gegner (`+0x18` ≠ 0): Farbe aus der Alarmtabelle `0x8c25ba68[gegner+0x4c8c]`, Zeichner `FUN_8c0b1eec`.
+- Sonst: Farbe `r15+116`, Zeichner `FUN_8c0b1aac(alpha·(1−Störung) | farbe & 0xffffff, +0x20, 1, x, y)`.
+  - Objekt-Blip (`+0x10` ≠ 0): Farbe aus `0x8c25ba64`.
+  - Punkt-Blip: Farbe aus dem eigenen `+0x0c`.
+- `0x8c25ba64` stellt API[420] über `FUN_8c0b22e0` mit r5 = viertem Pop = **c1** des Ports (`0xc0ff0000` rot, in den Lizenzleveln oliv). Die Vorgabe aus `FUN_8c0b1434` ist `0xc0ff9000`.
+- Damit ist die Lesart aus (236) belegt, Platz 2 sei die Farbe der Feinde: Er färbt Nicht-Gegner-Objekte im Pool.
+- Außerdem gemappt: `ba60` = c0, `ba78` = c4; c2/c3 reicht der Wrapper nicht weiter.
+
+**Port** (`hud_radar.c`):
+- In der Poolschleife bekommen Punkt-Blips ihr `kind` (ARGB) und Nicht-Gegner-Objekte `g_colors[1]` (Vorgabe `0xc0ff9000`). Gegner bleiben bei der Alarmfarbe Stufe 0 (weiß).
+- Der Punktpass ohne Pool tönte schon vorher.
+- Kontrollarm `HH_RADAR_POOLCOL_OLD=1`.
+- Spur `HH_RADAR_TRACE=1`: Objekt- und Punkt-Blips beim Anlegen, Farbe je Pool-Blip beim ersten Zeichnen.
+
+**Gemessen:**
+- Der Poolmodus ist aktiv in S22_GS (Gegner 0–8 als Objekt-Blips, dazu zwei orange Punkt-Blips `0xffff7b00`) und in S05_LAB (nur Gegner).
+- Gezeichnet werden in S22_GS nur Gegner (weiß, unverändert). Die Punkte liegen außerhalb der Reichweite, A/B-Bilder sind gleich.
+- Die neue Farbe ist also im Bild noch **nicht** belegt, nur der Pfad.
+- Regression 11/12/27/15: err=0.

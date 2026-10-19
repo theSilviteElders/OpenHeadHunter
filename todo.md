@@ -62167,3 +62167,19 @@ Kopflos ist das nicht im Bild prüfbar, weil kein bewegter Emitter von selbst l�
 (Katalog 52 startet ohne Partikel).
 
 Regression 11 12 27 15: err=0.
+
+## (902) 3D-Partikel richten sich nach der Bewegung aus (P+0x40 bei P+4 == 1)
+
+**ROM** `0x8c0cc0c4..0x8c0cc45a`, in der Bewegung `FUN_8c0cbd1c` direkt nach der Drehung `FUN_8c06f7b6`:
+- Eine Maske aus `(vx, vy, vz) != 0` landet in `0x8c270e48`. Danach werden je Maske `p+0x38` (rot[0]) und `p+0x3c` (rot[1]) neu gesetzt, `p+0x40` bleibt.
+- Zur Berechnung dienen atan2 = `FUN_8c1242b0(fr4, fr5)` und cos = `FUN_8c1243b8`. Liegt das zweite Argument bei 0, gilt ±π/2.
+- Maske 7: Gier = atan2(vx, vz), Nicken = −atan2(vy, vz/cos(Gier)). Die Einzelfälle 1–6 sind wörtlich übernommen, auch die schiefen: Bei Maske 4 kippt nur vz<0, und das um π/2; Maske 3 setzt die Gier immer auf +π/2.
+- Der 2D-Zweig (`0x8c0cc470..`) war schon in (898) im Zeichner gebaut.
+
+**Port:** `pfx_align3d()` in `src/particle_fx.c`. Die Spur meldet „(3D, ausgerichtet)“. Kontrollarm: `HH_PFX_ALIGN3D=0`.
+
+**Messung** (Katalog 12, `HH_OBJ_EVENT="Fuelpump:0x1d"` bei 2880, Bild 2890–2892):
+- `3D_Spark` ist der ausgerichtete Emitter der Zapfsäulenexplosion.
+- A/B unterscheiden sich nur in einem Kasten von 172×73 Pixeln um die Explosion, etwa 870 Byte je Bild.
+- Mit Ausrichtung liegen die Funkenkegel als Streifen in Flugrichtung, ohne liegen sie zufällig gedreht.
+- Regression 11/12/27/15: err=0.

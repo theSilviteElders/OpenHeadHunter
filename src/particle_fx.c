@@ -362,6 +362,44 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
     S->spawned = 1;
 }
 
+/* (902) Ausrichtung an der Bewegung fuer 3D-Partikel (P+0x40 bei P+4 == 1),
+ * 0x8c0cc0c4..0x8c0cc45a: Maske aus (vx,vy,vz) != 0 in 0x8c270e48, dann je
+ * Maske p+0x38 (rot[0]) und p+0x3c (rot[1]); rot[2] bleibt. atan2 =
+ * FUN_8c1242b0(fr4, fr5), cos = FUN_8c1243b8. Die Sonderfaelle sind
+ * woertlich, auch die schiefen (Maske 4: nur vz<0 kippt, und um pi/2;
+ * Maske 3 nimmt immer +pi/2 als Gier). */
+static float pfx_at2(float y, float x)
+{
+    if (x == 0.0f) return y > 0.0f ? (float)M_PI_2 : -(float)M_PI_2;
+    return atan2f(y, x);
+}
+
+static int pfx_align3d_on(void)                 /* Kontrollarm HH_PFX_ALIGN3D=0 */
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_PFX_ALIGN3D"); on = !(v && v[0] == '0'); }
+    return on;
+}
+
+static void pfx_align3d(PfxP *p)
+{
+    const float h = (float)M_PI_2, vx = p->vel[0], vy = p->vel[1], vz = p->vel[2];
+    int m = (vx != 0.0f) | (vy != 0.0f) << 1 | (vz != 0.0f) << 2;
+    switch (m) {
+    case 0: p->rot[0] = p->rot[1] = 0.0f; break;
+    case 1: p->rot[0] = 0.0f; p->rot[1] = vx < 0.0f ? h : -h; break;
+    case 2: p->rot[1] = 0.0f; p->rot[0] = vy < 0.0f ? h : -h; break;
+    case 4: p->rot[1] = 0.0f; p->rot[0] = vz < 0.0f ? h : 0.0f; break;
+    case 3: p->rot[0] = -pfx_at2(vy, vx); p->rot[1] = h; break;
+    case 5: p->rot[0] = 0.0f; p->rot[1] = pfx_at2(vx, vz); break;
+    case 6: p->rot[1] = 0.0f; p->rot[0] = -pfx_at2(vy, vz); break;
+    default:
+        p->rot[1] = pfx_at2(vx, vz);
+        p->rot[0] = -pfx_at2(vy, vz / cosf(p->rot[1]));
+        break;
+    }
+}
+
 static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c */
 {
     const PfxPrep *q = &S->q;
@@ -381,6 +419,7 @@ static void pfx_move(PfxSys *S)                                  /* FUN_8c0cbd1c
             p->pos[1] += p->vel[1];
             p->pos[2] += p->vel[2] + jz + w;
             if (q->spin_on) for (int k = 0; k < 3; k++) p->rot[k] += p->spin[k];   /* FUN_8c06f7b6 */
+            if (q->align && q->is3d && pfx_align3d_on()) pfx_align3d(p);
             if (p->delay) p->delay--;
             else {
                 if (p->age < q->dc) p->size += q->s58;
@@ -447,7 +486,7 @@ static PfxSys *pfx_sys(const GameObject *owner, const AobEmitter *e, uint32_t no
     if (particle_fx_tracing())
         fprintf(stderr, "[pfx] Simulation '%s'%s: %d Partikel, Rate %.3f/Bild, Leben %d, Art %d, "
                         "Groesse %.2f->%.2f, Daempfung %.3f, Schwere %.3f\n",
-                e->sprite, S->q.is3d ? " (3D)" : "", S->q.count, (double)S->q.rate, S->q.life, S->q.art,
+                e->sprite, S->q.is3d ? (S->q.align ? " (3D, ausgerichtet)" : " (3D)") : "", S->q.count, (double)S->q.rate, S->q.life, S->q.art,
                 (double)S->q.s0, (double)S->q.s1, (double)S->q.drag, (double)S->q.grav);
     return S;
 }

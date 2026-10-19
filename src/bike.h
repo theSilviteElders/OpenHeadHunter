@@ -62,6 +62,10 @@ void bike_vehicle_target(const float pos[3]);
 void bike_input_unlock(void);
 int  bike_input_locked(void);
 
+/* (918) API[511] = FUN_8c0c96e4: Tafel-Sprites und Pruefklaenge des
+ * Starttors laden (sonst beim ersten Gebrauch). */
+void bike_gate_assets_init(void);
+
 /* (912) object.c, je Knochenplatz eines animierten Objekts: ersetzt beim
  * Fahrer das Quaternion durch die Posenmischung des DC.  q = x, y, z, w. */
 void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);

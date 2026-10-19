@@ -115,8 +115,17 @@ typedef enum {
     RACE_GATE_WAIT,         /* dazwischen: nichts */
     RACE_GATE_SCENE,        /* n > 60, frei: Szenenwechsel */
     RACE_GATE_DENY,         /* n == 1, gesperrt: Blende */
-    RACE_GATE_RESPAWN       /* n > 10, gesperrt: zuruecksetzen */
+    RACE_GATE_RESPAWN,      /* n > 10, gesperrt: zuruecksetzen */
+    RACE_GATE_CHECK         /* (918) die ersten 5 s: Ausweispruefung, Zaehler steht auf 0 */
 } RaceGatePhase;
+
+/* (918) FUN_8c0c9930, Kopf (0x8c0c9968..0x8c0c9dc0): solange
+ * t = 1000*Spielzeit - DAT_8c151d28 unter 5000 ms liegt, zeigt das Tor die
+ * Pruefungstafel und haelt das Rad an (Gas 0, Bremse 1, Sperre); der
+ * Bildzaehler DAT_8c151d20 wird dabei jedes Bild auf 0 gesetzt. -1 = keine
+ * Pruefung (Tor aus oder vorbei). */
+#define RACE_GATE_CHECK_MS 5000
+int  race_gate_check_ms(void);
 
 typedef struct {
     int   active;           /* DAT_8c151d1c */

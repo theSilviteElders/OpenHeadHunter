@@ -559,6 +559,20 @@ static float g_fog_density  = 0.005f;
 static float g_fog_start    = 30.0f;
 static float g_fog_end      = 400.0f;
 static float g_fog_color[4] = { 0.03f, 0.04f, 0.07f, 1.0f };
+/* (919) die DC-Tabelle 0x8c2371f4 (Index 0 = nah) und ihr Einsatz */
+static float g_fog_tab[128];
+static int   g_fog_tab_valid = 0;
+static int   g_fog_tab_live  = 0;        /* dieser Kontext zeichnet mit der Tabelle */
+static float g_fog_mv[16];
+static float *g_batch_fog;
+typedef void (*FogCoordPtrFn)(GLenum, GLsizei, const void *);
+static FogCoordPtrFn p_glFogCoordPointer;
+#ifndef GL_FOG_COORDINATE_SOURCE
+#define GL_FOG_COORDINATE_SOURCE 0x8450
+#define GL_FOG_COORDINATE        0x8451
+#define GL_FRAGMENT_DEPTH        0x8452
+#define GL_FOG_COORDINATE_ARRAY  0x8457
+#endif
 
 // Simple directional lighting (off by default; toggle with kmySetLighting)
 // Vertex color drives GL_COLOR_MATERIAL diffuse; flat normal per strip computed from first triangle.
@@ -745,7 +759,19 @@ static void batch_flush(void)
     } else {
         glDisableClientState(GL_NORMAL_ARRAY);
     }
+    if (g_fog_tab_live && g_batch_fog) {
+        /* (919) Nebelanteil je Vertex aus der Augentiefe, wie der PVR2 ihn
+         * je Pixel aus 1/w in der Tabelle nachschlaegt */
+        for (int i = 0; i < g_batch_n; i++) {
+            const BatchVertex *bv = &g_batch[i];
+            float ez = g_fog_mv[2] * bv->x + g_fog_mv[6] * bv->y + g_fog_mv[10] * bv->z + g_fog_mv[14];
+            g_batch_fog[i] = kmyFogTableLookup(-ez);
+        }
+        glEnableClientState(GL_FOG_COORDINATE_ARRAY);
+        p_glFogCoordPointer(GL_FLOAT, 0, g_batch_fog);
+    }
     glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
+    if (g_fog_tab_live && g_batch_fog) glDisableClientState(GL_FOG_COORDINATE_ARRAY);
     g_batch_n = 0;
     g_stat_draw_calls++;
 }
@@ -764,7 +790,8 @@ static void batch_add_strip(const BatchVertex *v, int nv,
     if (!g_batch) {
         g_batch = (BatchVertex *)malloc(sizeof(BatchVertex) * KM_BATCH_MAX_VERTS);
         g_batch_nrm = (float (*)[3])malloc(sizeof(float) * 3 * KM_BATCH_MAX_VERTS);
-        if (!g_batch || !g_batch_nrm) return;
+        g_batch_fog = (float *)malloc(sizeof(float) * KM_BATCH_MAX_VERTS);
+        if (!g_batch || !g_batch_nrm || !g_batch_fog) return;
     }
     for (t = 0; t < nv - 2; t++) {
         int a, b, c;
@@ -807,14 +834,33 @@ static void context_flush(int ctx)
          * per-unit density, 0.01 meant exp(-(0.01*d)^2): fully beige at
          * 200 units, and every fogged level was a blank wall of fog colour
          * from the moment API[165] switched it on. */
+        static int tab_arm = -1;
+        if (tab_arm < 0) {
+            const char *e = getenv("HH_FOG_TABLE");
+            p_glFogCoordPointer = (FogCoordPtrFn)SDL_GL_GetProcAddress("glFogCoordPointer");
+            tab_arm = !(e && e[0] == '0') && p_glFogCoordPointer;
+            fprintf(stderr, "[kamui2] Nebel: %s\n", tab_arm ? "DC-Tabelle je Vertex (919)"
+                    : (p_glFogCoordPointer ? "GL_LINEAR (Kontrollarm HH_FOG_TABLE=0)" : "GL_LINEAR (kein glFogCoordPointer)"));
+        }
+        g_fog_tab_live = tab_arm && g_fog_tab_valid;
         glFogi(GL_FOG_MODE, GL_LINEAR);
         glFogf(GL_FOG_DENSITY, g_fog_density);
-        glFogf(GL_FOG_START, g_fog_start);
-        glFogf(GL_FOG_END, g_fog_end);
+        if (g_fog_tab_live) {
+            /* Koordinate c = Nebelanteil: f = (1 - c)/(1 - 0) */
+            glGetFloatv(GL_MODELVIEW_MATRIX, g_fog_mv);
+            glFogi(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+            glFogf(GL_FOG_START, 0.0f);
+            glFogf(GL_FOG_END, 1.0f);
+        } else {
+            if (p_glFogCoordPointer) glFogi(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+            glFogf(GL_FOG_START, g_fog_start);
+            glFogf(GL_FOG_END, g_fog_end);
+        }
         glFogfv(GL_FOG_COLOR, g_fog_color);
         glHint(GL_FOG_HINT, GL_NICEST);
     } else {
         glDisable(GL_FOG);
+        g_fog_tab_live = 0;
     }
 
     // Apply modifier (blend mode) for this context
@@ -2083,6 +2129,47 @@ void kmySetFogRange(float start, float end)
     if (!(end > start)) return;          /* the ROM's own order: near < far */
     g_fog_start = start;
     g_fog_end   = end;
+}
+
+/* (919) FUN_8c071618, gehoben: fuer i = 0..127
+ *     t = 30720 / (2^((127-i)>>4) * (((127-i)&15) + 16) / 16)
+ *     tab[i] = a              wenn t <= near   (G_8c14b438 / _440)
+ *            = b              wenn t >= far    (G_8c14b43c / _444)
+ *            = a + (b-a)(t-near)/(far-near) sonst
+ * FUN_8c090882 dreht die Reihe fuer _kmSetFogTable nur um. */
+float kmyFogTableDepth(int i)
+{
+    int k = 127 - i;
+    return 1.0f / ((ldexpf(1.0f, k >> 4) * (float)((k & 15) + 16) / 16.0f) / 30720.0f);
+}
+
+void kmySetFogCurve(float near_d, float a, float far_d, float b)
+{
+    for (int i = 0; i < 128; i++) {
+        float t = kmyFogTableDepth(i);
+        if (!(t > near_d))      g_fog_tab[i] = a;
+        else if (!(far_d > t))  g_fog_tab[i] = b;
+        else                    g_fog_tab[i] = a + (b - a) * ((t - near_d) / (far_d - near_d));
+    }
+    g_fog_tab_valid = 1;
+}
+
+/* Umkehrung von kmyFogTableDepth: x = 30720/t = 2^e * (16+m)/16, Index
+ * 127 - (16e + m), zwischen den Eintraegen linear. */
+float kmyFogTableLookup(float depth)
+{
+    if (!g_fog_tab_valid) return -1.0f;
+    if (!(depth > 30720.0f / 248.0f)) return g_fog_tab[0];     /* kmyFogTableDepth(0) */
+    if (depth >= 30720.0f) return g_fog_tab[127];               /* kmyFogTableDepth(127) */
+    int e; float x = 30720.0f / depth;
+    float fr = frexpf(x, &e);                /* x = fr * 2^e, fr in [0.5, 1) */
+    float j = (float)(e - 1) * 16.0f + (fr * 2.0f - 1.0f) * 16.0f;
+    float fi = 127.0f - j;
+    if (fi < 0.0f) fi = 0.0f;
+    if (fi > 127.0f) fi = 127.0f;
+    int i0 = (int)fi; int i1 = i0 < 127 ? i0 + 1 : 127;
+    float w = fi - (float)i0;
+    return g_fog_tab[i0] + (g_fog_tab[i1] - g_fog_tab[i0]) * w;
 }
 
 void kmyUseAnotherList(int on) { (void)on; }

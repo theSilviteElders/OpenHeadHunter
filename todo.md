@@ -62307,3 +62307,56 @@ Anschluss an (905).
 - MALL_SHOP mit `HH_HERO_GOTO` zwischen die FindHero-Gegner (Kategorie 2): Der Radar steht auf DANGER (Alarm 3) und ist gestört. Er zeigt dann keine Blips, auf der DC ebenso.
 - Ein Gegner mit Kategorie > 0 in Reichweite bei Alarm < 3 ist kopflos noch **nicht** im Bild belegt.
 - Regression 11/12/27/15: err=0. Ein einmaliges `band=3` bei 15 verschwand beim Wiederholen; es ist Fensterrauschen.
+
+## (907) Motorrad-Antriebsstrang: Tabellen und Konstanten gelesen (Wissen, noch kein Code)
+
+Vorarbeit für den Nachbau von Gang und Drehzahl. Bisher ersetzen `bike.c`s `g_rpm` und die „Bänder der Höchstgeschwindigkeit“ den echten Antriebsstrang.
+
+**Abstimmwerte** aus `FUN_8c0f9654` (API[215]), feste Konstanten:
+
+| Adresse | Wert |
+|---|---|
+| `0x8c2e1500` | 274 |
+| `0x8c2e1504` | 81 |
+| `0x8c2e1508` | 200 |
+| `0x8c2e150c` | 50 |
+| `0x8c2e1510` | 30 |
+| `0x8c2e1514` | 100 |
+| `0x8c2e1518` | 80,69 |
+| `0x8c2e151c` | −400 |
+| `0x8c2e1520` | 2,455 |
+| `0x8c2e1524` | 4 |
+| `0x8c2e1528` | 0,1 |
+| `0x8c2e152c` | 2,455 |
+| `0x8c2e1530` | 4 |
+| `0x8c2e1534` | 2,455 |
+| `0x8c2e1538` | 2,455 |
+| `0x8c2e153c` | 0,6 |
+| `0x8c2e1540` | 1,08 |
+| `0x8c2e1544` | 1 |
+| `0x8c2e1548` | 1 (Faktor Tempo → Drehzahl) |
+| `0x8c2e154c` | 1 |
+| `0x8c2e1550` | 1,08 |
+| `0x8c2e1554` | 10 |
+| `0x8c2e1558` | 0,6109 (35°) |
+| `0x8c2e155c` | 0,6109 (35°) |
+| `0x8c2e1560` | 0,0349 (2°) |
+| `0x8c2e1564` | 0,5236 (30°) |
+| `0x8c2e1568` | 10 |
+
+**Gangtabelle** `0x8c151eac`, 6 × 12 Byte, im Abbild vorbelegt:
+- Schaltbänder (u, o) = (40, 112), (63, 151), (102, 186), (151, 222), (186, 243), (222, 999).
+- Das dritte Feld (Übersetzung) setzt `FUN_8c0f9654` (`0x8c0f98ee..`) auf K/((Hz/2)·C), mit (C, K) je Gang = (31,156; 7600), (43,618; 8400), (56,081; 8700), (64,181; 8800), (72,593; 8900), (80,694; 8500). Hz kommt aus der 50/60-Flagge `0x8c149f5c`.
+- Grenzen im Abbild: `0x8c1520b4` = 13000 (Drehzahlgrenze, wie der Tacho), `0x8c1520b8` = 500 (Änderung je Takt).
+
+**Takt** `FUN_8c0f2ff4` (Satz `0x8c2e156c`), soweit gelesen:
+- Solldrehzahl im Leerlauf bzw. mit Gas: 800 + 13200·Gas (`0x8c23ecb0`, Achse aus `hero_input.h`). Mit eingelegtem Gang (`satz+0x34`) gilt Tempo·`0x8c2e1548`·Übersetzung `satz+0x3c`; bei Gas > 0,5 und Gangwechsel 800 + 13200·Gas.
+- Untergrenze 800. Bei Tempo < 50 im Leerlauf (Gang 0) wird zwischen beiden gemischt (Faktor `satz+0x4c`).
+- `satz+0x14c` folgt `0x8c1520b4·satz+0x148` mit höchstens ±500 je Takt, nie unter 0.
+- **Schalten** (`0x8c0f45b4..0x8c0f47d0`): Für g = 0..5 ist die Schwelle = u + (o − u)·`satz+0x58`. Der kleinste Gang, dessen Schwelle über dem Tempo `satz+0x18` liegt, wird Ziel `satz+0x38`. Abwärts nur, wenn Schwelle − 20·`stapel+0x114` < Tempo.
+  - Ist die Kupplungsrampe `satz+0x50` < 1, läuft sie um 0,2 je Takt hoch, `satz+0x4c` = 1 − (1 − `+0x50`)², `satz+0x54` = 4.
+  - Sonst steigt oder fällt `satz+0x34` um eins Richtung Ziel, nie unter 0.
+  - Danach gilt `satz+0x3c` = Übersetzung[`satz+0x34`].
+- `satz+0x58` (Schaltschwelle 0..1) folgt über `FUN_8c0f27f4` mit Rate 1/((Hz/2)·12 bzw. ·0,15) den Stapelwerten 0x110/0x114. Diese entstehen im Block `0x8c0f3000..0x8c0f4180` und sind **noch ungelesen**.
+
+**Nächster Schritt:** den Block `0x8c0f3000..0x8c0f4180` roh lesen (Herkunft von 0x110/0x114, Tempo → km/h `satz+0x1c`). Dann Gang und Drehzahl in `bike.c` nach dieser Kette rechnen, auf der Geschwindigkeit des Arcade-Modells.

@@ -77,6 +77,7 @@ SRC_OBJS = \
     src/fmv_player.o \
     src/agd_loader.o \
     src/loat_marker.o \
+    src/laser_sight.o \
     src/hud_sprite.o \
     src/skillpoint_hud.o \
     src/inventory.o \

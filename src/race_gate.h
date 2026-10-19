@@ -185,7 +185,13 @@ void race_gate_selftest(void);
  * erreicht Zone 157 NIE. Die halbe Umsetzung waere ein Soft-Lock gewesen,
  * schlechter als gar keine (vgl. (749): einseitiger Bau ist schlechter).
  * Was fehlt, ist `FUN_8c0ca04c`s Fahrzeugziel; erst mit ihm lohnt die
- * Sperre. */
+ * Sperre.
+ *
+ * (917) GEBAUT, mit dem Autopiloten: race_gate_launch() ruft
+ * bike_vehicle_target() (FUN_8c0ca208/FUN_8c0ca04c), bike_tick() faehrt
+ * solange nach FUN_8c0ca0d4, API[513] und das Ende des Tortakts loesen.
+ * Haelt die Port-Kollision das Rad 3 s fest, loest ein ausdruecklich als
+ * Port-Notausgang gemeldeter Schutz die Sperre (kein ROM-Verhalten). */
 
 /* ---- (691) the race clock and its countdown --------------------------
  *

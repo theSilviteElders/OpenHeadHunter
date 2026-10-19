@@ -315,6 +315,10 @@ void hud_radar_blip_add_object(int handle, int id)
     b->handle = handle;
     b->id     = id;
     g_blip_object_seen = 1;
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_RADAR_TRACE") ? 1 : 0;
+    if (tr) fprintf(stderr, "[radar] Objekt-Blip %d: Platz %d, id %d, Gegner %d\n",
+                    g_blip_n - 1, handle, id, asb_enemy_index_for_object(handle));
 }
 
 void hud_radar_blip_add_id(int id, int value)
@@ -338,6 +342,8 @@ int hud_radar_blip_add_point(float x, float z, int kind, int flag)
     b->pos[1] = z;
     b->kind   = kind;
     b->flag   = flag;
+    if (getenv("HH_RADAR_TRACE"))
+        fprintf(stderr, "[radar] Punkt-Blip %d: (%.0f, %.0f) Farbe %08x Art %d\n", g_blip_n - 1, x, z, (unsigned)kind, flag);
     return g_blip_n - 1;
 }
 
@@ -953,6 +959,24 @@ static void hud_radar_draw(void)
          * misses. White is the DC's own unaware colour, so the result is
          * correct today rather than merely visible. */
         uint32_t rgb = BLIP_RGB[0];
+        /* (905) The pool loop (0x8c0b2ddc..0x8c0b30d2) has two branches:
+         * a record with an enemy (+0x18) takes the alert table above, every
+         * other one the colour at r15+116 -- `0x8c25ba64` (API[420]'s second
+         * colour, c1; reset default 0xc0ff9000) for an object blip, the
+         * record's own +0x0c for a point blip -- drawn by FUN_8c0b1aac. */
+        static int old = -1;   /* Kontrollarm HH_RADAR_POOLCOL_OLD=1: alles weiss */
+        if (old < 0) old = getenv("HH_RADAR_POOLCOL_OLD") ? 1 : 0;
+        if (use_pool && !old) {
+            const RadarBlip *b = &g_blips[i];
+            if (b->handle < 0)                                    rgb = b->kind ? (uint32_t)b->kind : 0xffffff00u;
+            else if (asb_enemy_index_for_object(b->handle) < 0)   rgb = g_colors[1] ? g_colors[1] : 0xc0ff9000u;
+            static unsigned char said[RADAR_BLIP_MAX];
+            if (!said[i] && getenv("HH_RADAR_TRACE")) {
+                said[i] = 1;
+                fprintf(stderr, "[radar] Pool-Blip %d gezeichnet: %s, Farbe %06x\n", i,
+                        b->handle < 0 ? "Punkt" : "Objekt", (unsigned)(rgb & 0xffffff));
+            }
+        }
         col[0] = (float)((rgb >> 16) & 0xff) / 255.0f;
         col[1] = (float)((rgb >>  8) & 0xff) / 255.0f;
         col[2] = (float)( rgb        & 0xff) / 255.0f;

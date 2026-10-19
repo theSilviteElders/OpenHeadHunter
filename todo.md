@@ -62966,3 +62966,28 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - „API[179]: Gegner 4 Pfadplatz 2 = 'Path_Elevator'“, dann „API[180]: Gegner 4 patrouilliert jetzt 'Path_Elevator' (Platz 2)“.
 - `Path_Elevator` steht in `E2_HQ_3.AGD`.
 - Gegner 4 ist im Lauf allerdings im Kampfziel FindHero/Alerted_By_Sound. Den neuen Pfad läuft er erst, wenn er wieder patrouilliert; auch auf der DC liest nur das Patrouillenziel +0x24.
+
+## (926) `ALPA` der AOB-Unterobjekte = Deckkraft 0..255, bisher übersprungen
+
+**Befund:** Der AOB-Lader sprang über das ALPA-Byte (`offset += 1`). In (370) war es nur für `.ASW`-Objekte (`model_alpha`) eingelesen worden. In AOBs steht es **je Unterobjekt** (nach `OBJS`/`NAME`).
+
+**Korpus** (1518 verschiedene AOBs): 64 tragen Werte unter 255. Das sind 138 Unterobjekte mit Zwischenwerten und 24 mit 0.
+- **Zwischenwerte:** HUD- und Menüplatten (`Use_bg` 152, `QuickSelect_BG1/2` 160/178, Hauptmenü `TOP_PLATE` 86, `BOTTOM_*` 117/127/221, `BACK_RING` 21) und das Starttor (`GATE_BACK` 147/38/255, `INDICATOR` 38).
+- **Alle 24 Nullen sind unsichtbare Helfer:** `All_CheapShadow` ×4, `CHEAPSHADOW_Angela/_BIKE/_GREYWOLF`, die Trefferkörper `Dummy_Coll_*` (Helm, Körper, Schultern, Schenkel, Schienbeine), `Action_DoorLocked`, `GAS_PUZZLE_BUTTON01/02`, `Dummy_*`. Das ist der stärkste Beleg für die Deutung „Deckkraft“: Die DC zeichnet diese Objekte mit Alpha 0, also gar nicht.
+- **Laufzeitschreiber derselben Stelle:** der Starttor-Takt (918), der 127/10 hineinschreibt.
+
+**Port:**
+- `aob_loader`: ALPA je OBJS-Knoten, nach dem Parsen auf die Oberflächen übertragen (`surf_alpha_cut` = 255 − ALPA).
+- **Fehler im ersten Versuch:** Ich hatte den Wert direkt gespeichert. Modelle, die nicht über `aob_load()` entstehen (die ASW-Inlinegeometrie), sind genullt, und **die ganze Stadt in S14_FA wurde durchsichtig**, im A/B-Bild sofort sichtbar. Seit der Speicherung als Abzug bleiben genullte Modelle deckend.
+- **Zeichnen** in `aob_render_with_matrix`, `aob_render_skinned` und dem Hautpfad von `object.c` (**WIP, nicht committet**): Eine Oberfläche mit ALPA < 255 nimmt den durchscheinenden Weg (wie `FUN_8c0c3fa4`s `param4 != 0xff`), und ihr Vertexalpha wird mit ALPA multipliziert.
+- `hud_sprite`:
+  - Das ALPA steht je Vertex getrennt.
+  - `alpa_set`/`alpa_value` **ersetzen** es; der Torzeichner aus (918) setzt so 127/10 statt die 38 aus der Datei zu überschreiben. Die erste Fassung multiplizierte beides, dadurch waren die Anzeigen doppelt gedimmt.
+  - Gruppen-Sprites backen ALPA ein.
+- Kontrollarm `HH_AOB_ALPA=0`.
+
+**Messung:**
+- S14_FA Starttor (`HH_BIKE_TEST=9`, Bild 560), A/B: Die Welt ist in beiden Armen gleich; die Tafel ist mit ALPA durchscheinender, die Anzeigen stehen auf 127/10.
+- Die CHEAPSHADOW-Flächen waren schon per Name ausgeblendet (`aob_loader.c`, „shadow INPUT“). ALPA 0 bestätigt das jetzt aus dem Modell selbst.
+
+**Offen:** den ROM-Fall der AOB-Unterobjekttabelle für ALPA (`FUN_8c0bdd40`, Versatz im Unterobjekt) nachlesen. Der Disassembler zeigt dort zu viele Datenbytes als Code.

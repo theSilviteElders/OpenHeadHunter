@@ -388,6 +388,7 @@ typedef struct {
      * mit 145 und fuenf Einrichtungsstuecke mit 101. Das Feld ist also echt
      * und selten, und genau deshalb billig zu pruefen. */
     uint8_t  model_alpha;
+#define AOB_SURF_ALPHA(m, si) (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u)
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is
@@ -398,6 +399,18 @@ typedef struct {
      * to) can never work, since slot_to_node[] is only ever populated for
      * real CHLD-tag skeleton bones, never for OBJS-created name nodes. */
     int      surf_obj_node[AOB_MAX_SURFACES];
+    /* (926) `ALPA` je Unterobjekt (OBJS), 0..255 wie `model_alpha` (370):
+     * der Lader sprang bisher darueber. Je Oberflaeche ueber
+     * surf_obj_node[] eingetragen, Vorgabe 255. 64 von 1518 verschiedenen
+     * AOBs tragen Werte < 255 -- HUD-Platten (Use_bg 152, QuickSelect,
+     * Hauptmenue), Gate_Back 147/38, und Unterobjekte mit 0. Laufzeit-
+     * Schreiber desselben Bytes: der Starttor-Takt (918), 127/10.
+     * GESPEICHERT als 255 - ALPA ("Abzug"): Modelle, die nicht ueber
+     * aob_load() entstehen (die ASW-Inlinegeometrie, Partikel), sind
+     * genullt und muessen deckend bleiben -- ein direkt gespeichertes
+     * Alpha machte im ersten Versuch die ganze Stadt durchsichtig. */
+    uint8_t  surf_alpha_cut[AOB_MAX_SURFACES];
+    uint8_t  node_alpha_cut[AOB_MAX_BONES];
     /* (869) Das Schattennetz. `SHAD` (Eintrag 3 der 27er-Unterobjekttabelle,
      * `FUN_8c0bdd40` Fall 3) macht sein Unterobjekt zum Schattenkoerper:
      * u16 an/aus, dann u16 Wurflaenge -> `typ+0x48` Satz +0x1a, und
@@ -1011,6 +1024,9 @@ void hh_shade_const_for_vertex(const AOBModel *model, int vi,
  * obj_render_opaque_skinned — see aob_loader.c for the full derivation of
  * why BWGT is deliberately not consulted here. */
 const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const float *fallback_m);
+
+/* (926) Kontrollarm HH_AOB_ALPA=0: ALPA der Unterobjekte ignorieren. */
+int aob_alpa_enabled(void);
 
 #endif
 

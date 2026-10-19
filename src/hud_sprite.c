@@ -178,6 +178,7 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
                     uint32_t col = (m->has_explicit_argb && ai >= 0 && ai < m->argb_count)
                                  ? m->argb_table[ai] : m->surf_argb[si];
                     tri[c].a = (unsigned char)((col >> 24) & 0xFF);
+                    tri[c].al = (unsigned char)AOB_SURF_ALPHA(m, si);   /* (926) ALPA */
                     tri[c].r = (unsigned char)((col >> 16) & 0xFF);
                     tri[c].g = (unsigned char)((col >>  8) & 0xFF);
                     tri[c].b = (unsigned char)( col        & 0xFF);
@@ -275,8 +276,9 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
     glBegin(GL_TRIANGLES);
     for (int i = 0; i < sp->count; i++) {
         const HudSpriteVert *v = &sp->verts[i];
+        float al = (float)(sp->alpa_set ? sp->alpa_value : v->al) / 255.0f;   /* (926) */
         glColor4f((float)v->r / 255.0f * mr, (float)v->g / 255.0f * mg,
-                  (float)v->b / 255.0f * mb, (float)v->a / 255.0f * ma);
+                  (float)v->b / 255.0f * mb, (float)v->a / 255.0f * ma * al);
         glTexCoord2f(v->u, v->v);
         /* Model Y is up, screen Y is down. */
         glVertex2f(cx + v->x * scale, cy - v->y * scale);
@@ -393,7 +395,7 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
                     int ai = m->argb_indices[idx];
                     uint32_t col = (m->has_explicit_argb && ai >= 0 && ai < m->argb_count)
                                  ? m->argb_table[ai] : m->surf_argb[si];
-                    tri[c].a = (unsigned char)((col >> 24) & 0xFF);
+                    tri[c].a = (unsigned char)((((col >> 24) & 0xFF) * AOB_SURF_ALPHA(m, si)) / 255u);   /* (926) ALPA, eingebacken */
                     tri[c].r = (unsigned char)((col >> 16) & 0xFF);
                     tri[c].g = (unsigned char)((col >>  8) & 0xFF);
                     tri[c].b = (unsigned char)( col        & 0xFF);

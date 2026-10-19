@@ -62183,3 +62183,54 @@ Regression 11 12 27 15: err=0.
 - A/B unterscheiden sich nur in einem Kasten von 172×73 Pixeln um die Explosion, etwa 870 Byte je Bild.
 - Mit Ausrichtung liegen die Funkenkegel als Streifen in Flugrichtung, ohne liegen sie zufällig gedreht.
 - Regression 11/12/27/15: err=0.
+
+## (903) Laservisiere gebaut: `aiobj+0xb0` ist der Entdeckungspegel, nicht ein erfundenes Gatter
+
+Antwort auf (885). Dort war der Schalter `aiobj+0xb0` offen geblieben.
+
+**Berichtigung zu (885):**
+- Die Schreiber 1 und 2 (`FUN_8c0f2ff4` bei `0x8c0f405e`/`0x8c0f723a`) gehören **nicht** zum Gegner.
+- `FUN_8c0f2ff4` hat genau einen Aufrufer (`0x8c0f1de2`). Er übergibt den festen Satz `0x8c2e156c`, das ist dieselbe Feldnummer in einer anderen Struktur (Fahrzeug bzw. Held).
+
+**ROM, Gegnertakt** `FUN_8c0fb6f0` (`0x8c0fc2da..0x8c0fc52e`, roh gelesen):
+- `+0xb8 = 1`, wenn `+0x320` (Zielerfassung), `+0x32c`, `+0xd8` oder `+0xd4` steht.
+- **Mit `+0xb8`:**
+  - Erst `FUN_8c0fa5dc(&ac, 0, 1)` (Klemmung).
+  - Dann die Feder `FUN_8c0fa6f4(&b0, &ac, 1, 0,4, k)`: k = 0,4, solange der Pegel unter 0,4 liegt, danach k = Pegel.
+  - Über 0,99 wird der Pegel 1.
+- **Ohne `+0xb8`:** `+0xb4` = Pegel, Feder `(0, 0,2, 0,2)`. Ist `+0xac == 0` und der Pegel < 0,001, wird er 0.
+- `FUN_8c0fa6f4(val, vel, ziel, a, k)`:
+  - vel läuft mit a·dt aufs Ziel zu und wird dort geklemmt.
+  - val += clamp(k·dt, 0, 1)·(vel − val).
+  - dt = `*0x8c147b44` = 1 je 30-Hz-Takt.
+
+**Wer `+0x320` setzt** (Feldscan nach Literal 0x320 hinter `mov.l @(32,rX)`):
+- Die Zielhandler aus `FUN_8c059f84`:
+  - FindHero 1: über `FUN_8c0ddcb8(e,1)`, das `+0x320` setzt und `(+0xb0 == 1)` zurückgibt, bzw. über das Unterziel `FUN_8c0ddd2c`.
+  - Ziel 2 (`FUN_8c0641cc`).
+  - Avoid_Danger 0x11 (`FUN_8c0658e0 → FUN_8c065754`).
+  - Alerted 0x13 (`FUN_8c065184`).
+  - Alerted_By_Sound 0x2a (`FUN_8c065274`).
+  - Greywolf 0x16/0x19.
+- Einige Unterziele in `0x8c0dd…–0x8c0df…` setzen es ebenfalls; `0x8c0df8e8` und `0x8c0dfea8` löschen es.
+- API[190] (`FUN_8c02463c`) setzt `+0xb0 = +0xbc = +0x320 = +0x324 = Wert`.
+- `+0x32c` hat außer Rücksetzern keinen Schreiber. `+0xd4`/`+0xd8` entstehen erst bei Pegel 1.
+
+**Zeichner** `FUN_8c092d38`, nachgelesen:
+- Puls zwischen 0 und 90 in Fünferschritten je Aufruf.
+- Abfragewort im Treffersatz (+0x28) = `0x1400` für den `_dec`-Strahl `FUN_8c0470da`.
+- `FUN_8c017230` projiziert beide Punkte und zeichnet ein Band von 3 Pixeln.
+
+**Port:**
+- `src/laser_sight.c/.h`: Tabelle, Feder, Puls und Zeichner, alles wörtlich.
+- Die Zielerfassung kommt aus dem Ziel-Stand-in: erfasst, solange das aktive Ziel eines der genannten ist. API[190] hält sie fest.
+- Die Waffenmatrix `aiobj+0x1c8` fehlt im Port. Als Start dient der Mündungspunkt aus `asb_enemy_shoot()` (pos + 120), als Richtung die Blickrichtung.
+- Verdrahtung uncommittet in WIP: `asb_api.c` (API[188]/[190], Gegnertakt, Rückrufe) und `game_main.c` (Post-Render-Haken).
+- Kontrollarm `HH_LASER=0`, Spur `HH_LASER_TRACE=1`.
+
+**Gemessen** (Katalog 22, S37_39_MALL_SHOP):
+- API[188] trägt die Gegner 6/7/8 ein. Alle drei starten in FindHero, der Pegel steigt im ersten Takt von 0 auf 0,160, wie die Feder es vorgibt.
+- Bild 200, A/B gegen `HH_LASER=0`: 9118 Pixel Unterschied, eine rote Linie vom Gegner aus, sonst gleich.
+- Regression 11/12/27/15: err=0.
+
+**Nebenbefund:** Der Partikel-Nahclip `*0x8c23fcb8` wird beim Kamera-Aufbau (`0x8c04d5a8`) fest auf 1,0 gesetzt. Der GL-Nahclip deckt das ab, es ist nichts zu bauen.

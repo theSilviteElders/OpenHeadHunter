@@ -83,6 +83,45 @@ static struct {
  * Arcade-Modell darunter zurueck (Kontrollarm). */
 static BikeDrive g_drv;
 static float g_rom_yaw;
+/* (917) Fahrzeugziel 0x8c270d4c, Eingabesperre 0x8c151d18 und die zwei
+ * Achsen, die FUN_8c0ca0d4 fortschreibt (0x8c23ecb0/b4 behalten ihren Wert,
+ * wo der Ast sie nicht setzt). */
+static struct { int lock, aim; float target[3]; float ax0, ax1; float still_t, still_at[3]; } g_veh;
+
+void bike_vehicle_target(const float pos[3])
+{
+    g_veh.target[0] = pos[0]; g_veh.target[1] = pos[1]; g_veh.target[2] = pos[2];
+    g_veh.ax0 = g_veh.ax1 = 0.0f;                            /* FUN_8c0ca04c: Achsen 0 */
+    g_veh.lock = 1;                                          /* DAT_8c151d18 = 1 */
+    g_veh.aim = 1;                                           /* Kurs aufs Ziel im naechsten Takt */
+    g_veh.still_t = 0.0f; g_veh.still_at[0] = 1e30f;
+    g_drv.v = 100.0f;                                        /* *0x8c2e1584 = 100 */
+    g.speed = 100.0f / BK_KMH_PER_UPS;
+    screen_fade_start(0, 10, 0);                             /* FUN_8c070114(0, 0, 10) */
+    fprintf(stderr, "[bike] Fahrzeugziel (%.0f, %.0f, %.0f), Eingabe gesperrt\n", pos[0], pos[1], pos[2]);
+}
+
+void bike_input_unlock(void)
+{
+    if (g_veh.lock) fprintf(stderr, "[bike] Eingabesperre geloest (API[513])\n");
+    g_veh.lock = 0;
+}
+
+int bike_input_locked(void) { return g_veh.lock; }
+
+/* FUN_8c0ca0d4: je Bild statt des Pads, solange die Sperre steht. */
+static void vehicle_autopilot(const GameObject *player, float *thr, float *brk, float *str)
+{
+    float dx = g_veh.target[0] - player->pos[0], dy = g_veh.target[1] - player->pos[1], dz = g_veh.target[2] - player->pos[2];
+    float d = fabsf(sqrtf(dx * dx + dy * dy + dz * dz));     /* FUN_8c011526 */
+    float v = g_drv.v;                                       /* *0x8c2e1584 */
+    g_veh.ax0 = 1.0f;
+    if (d > 15000.0f)     { g_veh.ax0 = 0.8f; g_veh.ax1 = 0.0f; }
+    else if (d > 4000.0f) { if (v > 150.0f) g_veh.ax1 = 1.0f; g_veh.ax0 = 0.4f; }
+    else if (d > 100.0f)  { g_veh.ax1 = 0.0f; if (v > 30.0f) g_veh.ax1 = 1.0f; g_veh.ax0 = 0.2f; }
+    else                  { g_veh.ax0 = 0.0f; g_veh.ax1 = 0.6f; }
+    *thr = g_veh.ax0; *brk = g_veh.ax1; *str = 0.0f;         /* der Lenkstick wird nicht gelesen */
+}
 static int   g_skid_flag, g_surface;   /* (916) Stapel 0x2c, 0x8c240300 */          /* (909) Kursaenderung des Bilds aus dem Zweipunktmodell */
 static int bike_rom(void)
 {
@@ -220,6 +259,7 @@ void bike_reset(void)
     engine_stop();
     g.vehicle = -1; g.hud = 0; g.speed = 0.0f; g.steer_vis = 0.0f; g.said = 0;
     bike_drive_reset(&g_drv);
+    memset(&g_veh, 0, sizeof g_veh);
 }
 
 void bike_set_vehicle(int handle)
@@ -479,6 +519,7 @@ static int gate_drive(GameObject *player, float dt)
             screen_fade_start(0, 10, 0);
         }
         race_gate_reset();
+        bike_input_unlock();                                  /* FUN_8c0c9930: DAT_8c151d18 = 0 */
         return 1;
     case RACE_GATE_DENY:
         screen_fade_start(0, 10, 1);
@@ -491,6 +532,7 @@ static int gate_drive(GameObject *player, float dt)
         g.speed = 0.0f;
         screen_fade_start(0, 10, 0);
         race_gate_reset();
+        bike_input_unlock();                                  /* FUN_8c0c9930: DAT_8c151d18 = 0 */
         return 1;
     default: break;
     }
@@ -574,6 +616,19 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
                     if (fabsf(dlt) > 0.6f && bike_kmh() > 80) { throttle = 0.0f; brake = 1.0f; }
                 } else { throttle = 0.0f; brake = 1.0f; }
             }
+            /* =8: (917) das Fahrstueck aus S14_FA Zone 159 direkt ausloesen
+             * (API[519](18142, 173, -51673) ueber race_gate_launch). */
+            if (test == 8 && frame == 300) {          /* vor das Ziel, wo die Strecke frei ist */
+                float y = player->pos[1];
+                if (!asw_ground_probe(18142.0f, 400.0f, -46000.0f, &y, NULL)) asb_ground_height(18142.0f, -46000.0f, &y);
+                obj_set_pos(player, 18142.0f, y + 5.0f, -46000.0f);
+                player->rot[1] = 0.0f; player->phys_last_safe_valid = 0;
+            }
+            if (test == 8 && frame == 302) {
+                float tgt[3] = { 18142.0f, 173.0f, -51673.0f };
+                race_gate_launch(tgt);
+            }
+            if (test == 8 && frame >= 400) { throttle = 0.0f; steer = 0.0f; }   /* das Pad zaehlt nicht */
             if ((test == 3 || test == 4 || test == 7) && frame == 300) {
                 const RaceTrackDef *d = race_track_def(race_track_race());
                 if (d) {
@@ -589,6 +644,38 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
                 fprintf(stderr, "[bike] test: frame %d at (%.0f, %.0f, %.0f) %d km/h gear %d\n",
                         frame, player->pos[0], player->pos[1], player->pos[2], bike_kmh(), bike_gear());
         }
+    }
+    /* (917) solange die Sperre steht, liest der DC das Pad nicht
+     * (0x8c04d064): FUN_8c0ca0d4 liefert die Achsen -- auch gegen das
+     * Testgeschirr oben. */
+    if (g_veh.lock && !(getenv("HH_BIKE_AUTOPILOT") && getenv("HH_BIKE_AUTOPILOT")[0] == '0')) {
+        if (g_veh.aim) {                                     /* FUN_8c0ca04c: 0x8c2e1680 = Winkel zum Ziel */
+            g_veh.aim = 0;
+            player->rot[1] = obj_yaw_for_direction(g_veh.target[0] - player->pos[0], g_veh.target[2] - player->pos[2]);
+        }
+        vehicle_autopilot(player, &throttle, &brake, &steer);
+        /* PORT-NOTAUSGANG, nicht ROM: haelt die Kollision des Ports das
+         * gesperrte Rad 3 s lang fest (< 50 Einheiten), erreicht es die
+         * freigebende Zone (API[513]) nie -- ein Soft-Lock (769). Dann
+         * loest der Port die Sperre selbst und sagt es. */
+        {
+            float ex = player->pos[0] - g_veh.still_at[0], ez = player->pos[2] - g_veh.still_at[2];
+            if (ex * ex + ez * ez > 50.0f * 50.0f) {
+                g_veh.still_t = 0.0f;
+                g_veh.still_at[0] = player->pos[0]; g_veh.still_at[2] = player->pos[2];
+            } else if ((g_veh.still_t += dt) > 3.0f) {
+                fprintf(stderr, "[bike] Fahrstueck haengt bei (%.0f, %.0f), %.0f vor dem Ziel -- Port-Notausgang: Sperre geloest\n",
+                        player->pos[0], player->pos[2],
+                        sqrtf((g_veh.target[0] - player->pos[0]) * (g_veh.target[0] - player->pos[0]) +
+                              (g_veh.target[2] - player->pos[2]) * (g_veh.target[2] - player->pos[2])));
+                g_veh.lock = 0;
+            }
+        }
+        static int tr = -1, n = 0;
+        if (tr < 0) tr = getenv("HH_BIKE_TEST") ? 1 : 0;
+        if (tr && (n++ % 60) == 0)
+            fprintf(stderr, "[bike] Fahrstueck: %.0f km/h, Gas %.1f Bremse %.1f, Ort (%.0f, %.0f)\n",
+                    g_drv.v, throttle, brake, player->pos[0], player->pos[2]);
     }
     throttle = throttle < 0.0f ? 0.0f : (throttle > 1.0f ? 1.0f : throttle);
     brake    = brake < 0.0f ? 0.0f : (brake > 1.0f ? 1.0f : brake);

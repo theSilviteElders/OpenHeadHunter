@@ -54,6 +54,14 @@ int   bike_rev_segment_lit(float rpm, int i);
 
 void bike_reset(void);                      /* level teardown */
 
+/* (917) Das geskriptete Fahrstueck: FUN_8c0ca208 (API[519] ueber
+ * race_gate_launch) -- Tempo 100, Blende, Kurs aufs Ziel, Eingabesperre
+ * 0x8c151d18 = 1 (FUN_8c0ca04c); solange gesperrt, faehrt FUN_8c0ca0d4 das
+ * Rad statt des Pads. API[513] loest die Sperre. */
+void bike_vehicle_target(const float pos[3]);
+void bike_input_unlock(void);
+int  bike_input_locked(void);
+
 /* (912) object.c, je Knochenplatz eines animierten Objekts: ersetzt beim
  * Fahrer das Quaternion durch die Posenmischung des DC.  q = x, y, z, w. */
 void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);

@@ -62695,3 +62695,38 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 - Bodenarten 1 (40×) und 4 (18×, erst an der Hängerstelle).
 - Rutschklang bei der Autopilot-Vollbremsung über 150 km/h: 0,74 / 0,39.
 - Checkpointzeiten unverändert (11,833 / 14,366 / 18,233 s), weil die Strecke bis CP 2 Boden 1 ist.
+
+## (917) Geskriptetes Fahrstück: Fahrzeugziel, Eingabesperre und Autopilot (API[519]/[513])
+
+**ROM:**
+- **`FUN_8c0ca208`** (API[519] und Tortakt): `*0x8c2e1584` = 100 km/h, `FUN_8c070114(0, 0, 10)` (Einblendung), Ziel nach `0x8c270d4c`, `FUN_8c0ca04c(0)`.
+- **`FUN_8c0ca04c`:**
+  - Eingabeachsen `0x8c23ecb0..bc` = 0.
+  - **Sperre `0x8c151d18` = 1.**
+  - Kurs `0x8c2e1680` (`satz+0x114`) = Winkel zum Ziel (`FUN_8c098d44`).
+- **Bildtakt `0x8c04d064`:** Steht die Sperre, ruft er **`FUN_8c0ca0d4`** statt das Pad zu lesen (einziger Aufrufer). Abstand d = |Ziel − Rad|:
+
+| Abstand | Gas | Bremse |
+|---|---|---|
+| > 15000 | 0,8 | 0 |
+| > 4000 | 0,4 | 1 ab 150 km/h, sonst unverändert |
+| > 100 | 0,2 | 1 ab 30 km/h, sonst 0 |
+| darunter | 0 | 0,6 |
+
+  Gelenkt wird nicht, der Stick wird nicht gelesen.
+- **Freigabe:** API[513] (`FUN_8c02942c`) und das Ende beider Äste des Tortakts `FUN_8c0c9930`.
+
+**Port:**
+- `bike_vehicle_target()` (aus `race_gate_launch`, also API[519]) setzt Tempo, Blende, Ziel, Sperre und Kurs.
+- `bike_tick()` ersetzt die Eingaben, solange die Sperre steht. Das gilt auch gegen das Testgeschirr: Der Autopilot läuft nach dem Testblock.
+- `gate_drive` löst am Ende von SCENE/RESPAWN.
+- API[513] ruft `bike_input_unlock()` — **WIP `asb_api.c`, nicht committet**.
+- Kontrollarm `HH_BIKE_AUTOPILOT=0`.
+- **Port-Notausgang (kein ROM):** Bewegt sich das gesperrte Rad 3 s lang um weniger als 50 Einheiten, löst der Port die Sperre und meldet es. Grund ist (769): Ohne Ankunft in der Freigabezone wäre es ein Soft-Lock.
+
+**Messung** (S14_FA, `HH_BIKE_TEST=8`: bei (18142, −46000) absetzen, dann API[519](18142, 173, −51673)):
+- Das Rad fährt mit den ROM-Werten an: 100 → 46 km/h (Gas 0,4, dann 0,2 + Bremse über 30), danach 22–30 km/h.
+- **Es bleibt 906 Einheiten vor dem Ziel bei z −50767 hängen.** Das Ziel liegt 380 höher; die Kante/Rampe hält die Port-Kollision fest. Nach 3 s löst der Notausgang.
+- Die Skriptzone 159/157 selbst ist mit `HH_ZONE_FIND`/`HH_ZONE_TRACE` nicht erreichbar: Die Zonenabfrage meldet in S14_FA überall −1. Das ist eine **eigene offene Frage**: Welcher Baum trägt die Zonen 157/159?
+
+**Offen:** warum die Port-Kollision die Rampe bei z −50767 blockiert; die Zonenquelle für S14_FA.

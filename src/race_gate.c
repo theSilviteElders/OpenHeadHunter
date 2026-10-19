@@ -2,6 +2,7 @@
 
 #include "race_track.h"
 #include "race_gate.h"
+#include "bike.h"
 #include "asb_level.h"
 #include "video_mode.h"
 #include "camera.h"
@@ -69,11 +70,9 @@ void race_gate_block(float heading_deg, const float pos[3])
 void race_gate_launch(const float pos[3])
 {
     if (pos) { g.launch[0] = pos[0]; g.launch[1] = pos[1]; g.launch[2] = pos[2]; }
-    /* (769) FUN_8c0ca208 endet mit FUN_8c0ca04c(0) -- Fahrzeugziel setzen,
-     * und damit die Eingabesperre. Beides fehlt hier; warum die Sperre
-     * nicht allein gebaut ist, steht in race_gate.h. */
-    /* `*(float*)0x8c2e1584 = 100.0` und `FUN_8c070114(0,0,10)` gehoeren in
-     * den Fahrzeugsatz bzw. die Blende; beide fehlen hier. */
+    /* (917) FUN_8c0ca208: Tempo 100, Blende, FUN_8c0ca04c -- Fahrzeugziel
+     * und Eingabesperre, mit dem Autopiloten FUN_8c0ca0d4 (bike.c). */
+    if (pos) bike_vehicle_target(pos);
 }
 
 RaceGatePhase race_gate_step(void)

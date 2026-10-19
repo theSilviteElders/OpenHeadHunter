@@ -82,6 +82,7 @@ static struct {
 /* (908) Die Laengsdynamik des DC (bike_drive.c); HH_BIKE_ROM=0 holt das
  * Arcade-Modell darunter zurueck (Kontrollarm). */
 static BikeDrive g_drv;
+static float g_rom_yaw;          /* (909) Kursaenderung des Bilds aus dem Zweipunktmodell */
 static int bike_rom(void)
 {
     static int on = -1;
@@ -431,13 +432,14 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         float rev = 0.0f, brk = brake;
         if (throttle == 0.0f && brake > 0.0f && g_drv.v <= 1.0f) { rev = brake; brk = 0.0f; }
         g_drv.v = g.speed * BK_KMH_PER_UPS;          /* Wanddaempfung und API[211] wirken auf g.speed */
-        bike_drive_frame(&g_drv, throttle, brk, rev, fabsf(g.steer_vis), dt);
+        g_rom_yaw = bike_drive_frame(&g_drv, throttle, brk, rev, steer, dt);
         g.speed = g_drv.v / BK_KMH_PER_UPS;
         static int tr = -1, n = 0;
         if (tr < 0) tr = getenv("HH_BIKE_DRIVE_TRACE") ? 1 : 0;
         if (tr && (n++ % 30) == 0)
-            fprintf(stderr, "[bike_drive] %.1f km/h Gang %d U/min %.0f Kupplung %.2f Schlupf %.2f Gas %.2f Bremse %.2f\n",
-                    g_drv.v, g_drv.gear + 1, bike_drive_rpm_display(&g_drv), g_drv.clutch, g_drv.slip, throttle, brake);
+            fprintf(stderr, "[bike_drive] %.1f km/h Gang %d U/min %.0f Kupplung %.2f Schlupf %.2f Gas %.2f Bremse %.2f Lenkung %.1f/%.1f Grad Kurs %.3f\n",
+                    g_drv.v, g_drv.gear + 1, bike_drive_rpm_display(&g_drv), g_drv.clutch, g_drv.slip, throttle, brake,
+                    g_drv.steer * 57.29578f, g_drv.lock * 57.29578f, player->rot[1]);
     } else {
     if (throttle > 0.0f)      g.speed += BK_ACCEL * throttle * dt;
     if (brake > 0.0f) {
@@ -455,7 +457,8 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     /* heading: the yaw rate needs speed, and reverses with it */
     float k = fabsf(g.speed) / BK_YAW_SPEED; if (k > 1.0f) k = 1.0f;
     float dir = g.speed < 0.0f ? -1.0f : 1.0f;
-    player->rot[1] -= steer * BK_YAW_RATE * k * dir * dt;
+    if (bike_rom()) player->rot[1] -= g_rom_yaw;      /* + = rechts = Gier abwaerts, wie bisher */
+    else player->rot[1] -= steer * BK_YAW_RATE * k * dir * dt;
     g.steer_vis += (steer - g.steer_vis) * (dt * 8.0f > 1.0f ? 1.0f : dt * 8.0f);
 
     /* position along the facing -- and a wall (object.c reverts the
@@ -518,7 +521,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         if (skid >= 0) pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
     }
     if (!g.said) { g.said = 1;
-        if (bike_rom()) fprintf(stderr, "[bike] riding (DC-Laengsdynamik FUN_8c0f2ff4, max 274 km/h; Lenkung Stand-in)\n");
+        if (bike_rom()) fprintf(stderr, "[bike] riding (DC-Fahrdynamik FUN_8c0f2ff4, max 274 km/h, Radstand %.1f; Schraeglage Stand-in)\n", BIKE_WHEELBASE);
         else fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",
                      BK_MAX_SPEED, (int)(BK_MAX_SPEED * BK_KMH_PER_UPS)); }
     return 1;

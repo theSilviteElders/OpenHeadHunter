@@ -39,10 +39,27 @@
  *
  * ================= Was davon fehlt =================
  * Der Nickwinkel (satz+0x110 aus der Fahrzeugmatrix) ist im Port 0 --
- * das Rad folgt dem Boden nicht in der Neigung. Die Schraeglage (Stapel
- * 0x154 = |satz+0x24 / Grenze|) ersetzt der Lenkausschlag. Untergrund
+ * das Rad folgt dem Boden nicht in der Neigung. Untergrund
  * (satz+0x128/0x12c je Bodenart, 0x8c240300) bleibt auf der Vorgabe 1/0.
  * Wheelie/Stoppie (satz+0x9c) und das Rueckrollen am Hang fehlen.
+ *
+ * ================= Querdynamik (909) =================
+ * Lenkung 0x8c0f39de..0x8c0f3e5c:
+ *   s140 = 1 - v/274;  Anschlag = 2 Grad + 33 Grad * s140^4 (1560/1558)
+ *   Achse 0x8c23eca0 -> 0x8c151ff4: +0,05*(a - s), solange sie in dieselbe
+ *     Richtung ueber 0,1 zeigt, sonst +0,25*(a - s)
+ *   satz+0x20 = s * 0,25 * max(0,1, (1 + Tab(v)) * s140), Tab = 0x8c15203c
+ *     in 10-km/h-Schritten linear (0x8c151ff8 = 1, ohne Schreiber)
+ *   satz+0x28 laeuft mit 0,75*Anschlag je Takt auf +0x20,
+ *   satz+0x24 += 0,3*(+0x28 - +0x24), auf +-Anschlag geklemmt.
+ * Kurs: FUN_8c0f8d9c baut die Fahrzeugmatrix aus den zwei Radpunkten
+ *   (FUN_8c098b88). Das Vorderrad faehrt v/1,08 entlang Kurs + satz+0x24
+ *   (FUN_8c09ad5c, 0x8c0f5cc0..), das Hinterrad dieselbe Strecke auf das
+ *   neue Vorderrad zu (Winkel aus FUN_8c098d44, 0x8c0f5f94..); der neue
+ *   Kurs ist die Linie Hinterrad -> Vorderrad, beim Schlupf um
+ *   1,5*satz+0x148*Kursaenderung weitergedreht (0x8c0f8fb4, im Port ohne
+ *   den Zusatz S24*S30).
+ * Die Schraeglage satz+0x2c (Bild) bleibt Stand-in.
  */
 
 typedef struct {
@@ -60,13 +77,21 @@ typedef struct {
     float slip;       /* satz+0x148 */
     float slip_rpm;   /* satz+0x14c */
     float creep;      /* satz+0x158, Rueckwaertskriechen */
+    float stick;      /* 0x8c151ff4, geglaettete Lenkachse */
+    float steer_want; /* satz+0x20 */
+    float steer_cmd;  /* satz+0x28 */
+    float steer;      /* satz+0x24, Lenkwinkel des Vorderrads (rad) */
+    float lock;       /* Stapel 0x12c, Lenkanschlag 2..35 Grad */
+    float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
 } BikeDrive;
 
 void  bike_drive_reset(BikeDrive *d);
-/* Ein Bild: gas/bremse/rueck 0..1, lean 0..1 (Schraeglage), dt in s.
- * Laeuft in ganzen 30-Hz-Takten. */
-void  bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float lean, float dt);
+/* Ein Bild: gas/bremse/rueck 0..1, lenk -1..1 (+ = rechts), dt in s.
+ * Laeuft in ganzen 30-Hz-Takten; liefert die Kursaenderung des Bilds
+ * (rad, + = zur Lenkseite) aus dem Zweipunktmodell (909). */
+float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float lenk, float dt);
+#define BIKE_WHEELBASE 149.5f   /* BikeJack.AOB: Knochenplatz 3 (wheel_front) z -75,5, Platz 5 (wheel_rear) z +74,0 */
 float bike_drive_rpm_display(const BikeDrive *d);   /* min(+0x14c + +0x40, 13000) */
 float bike_drive_torque(float rpm);                  /* FUN_8c0f2cb0 */
 int   bike_drive_selftest(void);                     /* HH_BIKE_DRIVE_TEST */

@@ -62440,3 +62440,41 @@ Im Spiel (S14_FA, Katalog 52, `HH_BIKE_TEST=3`, gleicher Startpunkt):
 Beide Arme prallen danach an dieselbe Wand vor dem Testpunkt. Die Rennzeiten der Lizenzprüfungen sind mit dem neuen Höchsttempo **nicht** nachgemessen.
 
 **Nächstes:** Querdynamik aus demselben Takt, also Schräglage `satz+0x24`/`+0x28`, Lenkachse `0x8c23eca0` über `0x8c151ff4` und Gierrate. Das ersetzt die Stand-in-Lenkung.
+
+## (909) Motorrad-Querdynamik: Lenkung und Kurs aus dem Zweipunktmodell des DC
+
+**Lenkung** (`0x8c0f39de..0x8c0f3e5c`):
+- Mit s140 = 1 − v/274 gilt: **Anschlag** = 2° + 33°·s140⁴, **Lenkrate** = 0,4° + (7° − 0,4°)·s140³.
+- **Achse `0x8c23eca0`** wird in `0x8c151ff4` geglättet: mit 0,05, solange sie in dieselbe Richtung über 0,1 zeigt, sonst mit 0,25.
+- **Ziel** `satz+0x20` = Achse · 0,25 · max(0,1; (1 + Tab(v))·s140). Tab steht in `0x8c15203c`, je 10 km/h linear: 4, 3, 2, 1, 0,5 … −0,2 bei 100 km/h … +0,2 ab 240.
+  - Die Weiche `0x8c151ff8` = 1 hat **keinen Schreiber**, dieser Pfad gilt also immer. Damit ist der zuerst gerechnete Rampenpfad über `satz+0x20` (Rate Stapel 0x128) toter Code.
+- **Folgen:** `satz+0x28` läuft mit 0,75·Anschlag je Takt auf das Ziel. Dann gilt `satz+0x24` += 0,3·(+0x28 − +0x24), geklemmt auf ±Anschlag.
+
+**Kurs:**
+- `FUN_8c0f8d9c` baut die Fahrzeugmatrix über `FUN_8c098b88` aus den zwei Radaufstandspunkten, nicht aus einer Gierrate.
+  - Das **Vorderrad** fährt v/1,08 Einheiten entlang Kurs + Lenkwinkel (Drehmatrix `FUN_8c09ad5c`, `0x8c0f5cc0..`).
+  - Das **Hinterrad** fährt dieselbe Strecke auf das neue Vorderrad zu (Winkel aus `FUN_8c098d44`, `0x8c0f5f94..`).
+  - Der neue Kurs ist die Linie Hinterrad → Vorderrad. Beim Schlupf dreht er um 1,5·`satz+0x148`·Δ weiter (`0x8c0f8fb4`).
+  - Nebenbefund: `satz+0x110`, der Nickwinkel, ist die Differenz der Steigung beider Radpunkte, geklemmt auf ±70°.
+- **Radpunkte:** Die Knoten `wheel_front` (`satz+0x230`) und `wheel_rear` (`satz+0x244`) stammen aus der Namenliste in `FUN_8c0f9654`: Breaklight L/R, Front_fender, wheel_front, Headlight L/R, rear_flap, wheel_rear, Handle. Abgezogen werden die Radradien 27,26/30,65.
+  - In BikeJack.AOB hängen sie an den Knochenplätzen 3 und 5 (LINK). Die Welttranslationen sind z −75,5 / +74,0 und y 28,1 / 32,4. Der **Radstand ist 149,5 cm**; die Höhen passen zu den Radien.
+
+**Berichtigung (908):** `FUN_8c0f9654` setzt `+0x3c` = Übersetzung[0] sowie `+0x40` = `+0x44` = 800 (`0x8c0f9a5e..0x8c0f9ab6`). Der Kommentar „+0x3c bleibt 0 (BSS)“ in `bike_drive_reset` war falsch und ist korrigiert.
+
+**Port:**
+- `bike_drive_frame()` nimmt jetzt die Lenkachse und liefert die Kursänderung des Bilds; `bike.c` dreht damit den Helden.
+- Kontrollarm wie bisher `HH_BIKE_ROM=0`. Die Spur `HH_BIKE_DRIVE_TRACE=1` druckt Lenkwinkel, Anschlag und Kurs.
+- **Stand-in bleiben:** die Schräglage `satz+0x2c` (nur im Bild), der Zusatz S24·S30 im Driftglied und der Nickwinkel.
+
+**Messung** (Selbsttest, Vollausschlag):
+
+| Tempo | Lenkwinkel | Gierrate | Radius |
+|---|---|---|---|
+| 10 km/h | 30,4° | 51°/s | 3,1 m |
+| 30 km/h | 22,8° | 105°/s | 4,5 m |
+| 60 km/h | 12,1° | 98°/s | 9,8 m |
+| 100 km/h | 7,0° | 80°/s | 19,9 m |
+| 150 km/h | 3,4° | 49°/s | 48,8 m |
+| 270 km/h | 1,4° | 26°/s | 167 m |
+
+Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dreht der Kurs um 0,97 rad. Der Lenkwinkel folgt dabei dem tempoabhängigen Anschlag (30,8°/31,6° bei 9 km/h, 17,0°/19,3° bei 43 km/h). Beide Arme enden an derselben Wand vor dem Testpunkt.

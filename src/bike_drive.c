@@ -61,19 +61,57 @@ void bike_drive_reset(BikeDrive *d)
 {
     memset(d, 0, sizeof *d);
     d->rpm = RPM_MIN;
-    /* FUN_8c0f9654 laesst +0x34..+0x58 auf 0 (BSS): eingekuppelt, Gang 1,
-     * Uebersetzung 0 -- erst ein Leerlauftakt (Kupplung auf, Gang
-     * einlegen) setzt +0x3c. Der Port setzt sie gleich, damit ein Start
-     * mit Gas (oder API[519]s Tempo 100) nicht ohne Antrieb bleibt. */
+    /* FUN_8c0f9654 (0x8c0f9a5e..0x8c0f9ab6): Gang 0, +0x3c = Uebersetzung[0],
+     * +0x40 = +0x44 = 800, Kupplung 0 (eingekuppelt), Schwelle 0. */
     d->ratio = ratio_of(0);
+    d->rpm_vel = RPM_MIN;
 }
 
-static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float lean)
+/* 0x8c15203c: Lenkzusatz je 10 km/h */
+static const float k_steer_tab[30] = { 4, 3, 2, 1, 0.5f, 0.25f, 0.125f, 0, -0.1f, -0.15f, -0.2f, -0.15f, -0.1f, -0.05f,
+                                       0, 0, 0, 0, 0, 0, 0.04f, 0.08f, 0.12f, 0.16f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f };
+
+static float steer_tick(BikeDrive *d, float ax, float s140)
+{
+    float s3 = s140 * s140 * s140, s4 = s3 * s140;
+    float lock = 0.03490658f + s4 * (0.6108652f - 0.03490658f);         /* 0x8c0f396e */
+    d->lock = lock;
+    if ((d->stick > 0.0f && ax > 0.1f) || (d->stick < 0.0f && ax < -0.1f))   /* 0x8c0f3b02.. */
+        d->stick += 0.05f * (ax - d->stick);
+    else d->stick += 0.25f * (ax - d->stick);
+    int vi = (int)d->v, i = vi / 10;                                    /* FUN_8c123b38/8c123c94 */
+    if (i < 0) i = 0;
+    if (i > 28) i = 28;
+    float f = (float)(vi % 10) * 0.1f;
+    float k = (k_steer_tab[i] * (1.0f - f) + k_steer_tab[i + 1] * f + 1.0f) * s140;
+    if (k < 0.1f) k = 0.1f;
+    d->steer_want = d->stick * 0.25f * k;                               /* 0x8c0f3c30 */
+    float step = 0.75f * lock;                                          /* 0x8c0f3d18.. */
+    if (d->steer_want > d->steer_cmd) { d->steer_cmd += step; if (d->steer_cmd > d->steer_want) d->steer_cmd = d->steer_want; }
+    else                              { d->steer_cmd -= step; if (d->steer_want > d->steer_cmd) d->steer_cmd = d->steer_want; }
+    d->steer += 0.3f * (d->steer_cmd - d->steer);                       /* 0x8c0f3e4e */
+    d->steer = clampf(d->steer, -lock, lock);                           /* FUN_8c0f2778 */
+    return fabsf(d->steer / lock);                                      /* Stapel 0x154 */
+}
+
+/* Zweipunktmodell: Hinterrad im Ursprung, Kurs entlang +x, Vorderrad bei
+ * (L, 0). Strecke s je Takt. Liefert die Kursaenderung. */
+static float yaw_step(float s, float delta)
+{
+    const float L = BIKE_WHEELBASE;
+    float fx = L + s * cosf(delta), fz = s * sinf(delta);   /* Vorderrad nach dem Takt */
+    float phi = atan2f(fz, fx);                             /* Hinterrad zielt darauf */
+    float rx = s * cosf(phi), rz = s * sinf(phi);
+    return atan2f(fz - rz, fx - rx);
+}
+
+static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
 {
     float v = d->v;
     float thr = ax0, brk = ax1;                                         /* 0x8c0f312c/313a */
     float s140 = 1.0f - v / T_VMAX; if (s140 < 0.0f) s140 = 0.0f;       /* 0x8c0f38a8 */
     float g18 = t_drive1();
+    float lean = steer_tick(d, axs, s140);
 
     /* Gas schwaecher in Schraeglage und beim Bremsen (0x8c0f3f34..0x8c0f3f7c) */
     thr *= 1.0f - (1.0f - s140) * lean * 0.3f;
@@ -176,17 +214,25 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float lean)
     } else d->creep = 0.0f;
 
     /* Tempo 0x8c0f7a74..0x8c0f7ac2 */
+    /* Kurs aus den zwei Radpunkten, mit dem Tempo dieses Takts
+     * (0x8c0f5d72: Strecke = satz+0x18 * 1544) */
+    float dyaw = yaw_step(d->v / 1.08f, d->steer);
+    dyaw *= 1.0f + 1.5f * d->slip;                                      /* 0x8c0f8fb4 */
+    d->yaw_acc += dyaw;
+
     v += (drive * carry - air - grade) / T_MASS;
     if (v > T_VMAX) v = T_VMAX;
     if (v < 0.0f && d->creep == 0.0f) v = 0.0f;
     d->v = v;
 }
 
-void bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float lean, float dt)
+float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float lenk, float dt)
 {
+    d->yaw_acc = 0.0f;
     d->acc += dt * 30.0f;
     if (d->acc > 4.0f) d->acc = 4.0f;
-    while (d->acc >= 1.0f) { tick(d, gas, bremse, rueck, clampf(lean, 0.0f, 1.0f)); d->acc -= 1.0f; }
+    while (d->acc >= 1.0f) { tick(d, gas, bremse, rueck, clampf(lenk, -1.0f, 1.0f)); d->acc -= 1.0f; }
+    return d->yaw_acc;
 }
 
 float bike_drive_rpm_display(const BikeDrive *d)
@@ -212,6 +258,15 @@ int bike_drive_selftest(void)
                     (i + 1) / 30.0f, d.v, d.gear + 1, bike_drive_rpm_display(&d), d.clutch, d.slip);
     }
     float vtop = d.v;
+    /* Wendekreis bei Vollausschlag je Tempo */
+    static const float tv[] = { 10, 30, 60, 100, 150, 200, 270 };
+    for (unsigned j = 0; j < sizeof tv / sizeof tv[0]; j++) {
+        BikeDrive c; bike_drive_reset(&c); c.v = tv[j];
+        for (int i = 0; i < 60; i++) steer_tick(&c, 1.0f, 1.0f - c.v / T_VMAX);
+        float dy = yaw_step(c.v / 1.08f, c.steer);
+        fprintf(stderr, "[bike_drive] %3.0f km/h: Anschlag %.1f Grad, Lenkwinkel %.1f Grad, %.1f Grad/s, Radius %.0f cm\n",
+                c.v, c.lock * 57.29578f, c.steer * 57.29578f, dy * 30.0f * 57.29578f, (c.v / 1.08f) / (dy > 1e-6f ? dy : 1e-6f));
+    }
     int stop = 0;
     for (; stop < 30 * 20 && d.v > 0.0f; stop++) tick(&d, 0.0f, 1.0f, 0.0f, 0.0f);
     fprintf(stderr, "[bike_drive] 0-100 in %.2f s, Endtempo nach 40 s %.1f km/h, Vollbremsung bis 0 in %.2f s\n",

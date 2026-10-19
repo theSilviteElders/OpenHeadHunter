@@ -18,7 +18,10 @@
  * object, its poses the 19 clips API[242] preloads (Straight, Forward,
  * *TurnLeft/Right, *LeanLeft/Right, BothFeetOnGround).
  *
- * What this port does instead, and says so: an arcade model.  Throttle
+ * (908)/(909): Tempo, Gang, Drehzahl und Kurs kommen jetzt aus dem
+ * Fahrertakt des DC (src/bike_drive.c); HH_BIKE_ROM=0 holt das alte
+ * Modell zurueck. Stand-in bleiben Schraeglage, Fahrerpose, Nickwinkel.
+ * The old model, kept as the control arm: an arcade model.  Throttle
  * accelerates along the heading, brake decelerates, the stick steers with
  * a yaw rate that needs speed, drag bleeds speed off; the bike object is
  * kept under the rider, the rider's pose follows throttle and steer.

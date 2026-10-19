@@ -62742,3 +62742,13 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
   - Bei (18544, −53055), **1439 vor dem Ziel**, hält ihn eine Fläche mit 3° Aufprallwinkel. Nach 3 s löst der Port-Notausgang.
 - **Bild 620** (Filmkamera): Das Rad steht steil angestellt an einer schrägen Fläche, also an einer **Rampe**. Der DC legt die Räder als Kreise auf den Boden (`FUN_8c0f9058`) und fährt hinauf. Im Port verwirft die Positionsprüfung des Spielerobjekts (`object.c`, WIP) den Schritt als Wand.
 - **Nächster Schritt dafür:** die Höhenführung des Rads aus den Radauflagen statt der Fußgänger-Stufenregel. Ohne sie erreicht das Fahrstück die Freigabezone nicht, und der Notausgang bleibt nötig.
+
+**Nachtrag 2 (917): BERICHTIGUNG, die Kette läuft vollständig.**
+- Der „Rampenhänger“ aus Nachtrag 1 war **mein Testaufbau**, kein Port-Fehler. Ich hatte das Rad bei y 180 abgesetzt, und die Bodenhaftung fiel auf das ACT-Netz *unter* einer **Hochstraße** (−208). Der Hänger bei z −53011 war die Stützenreihe darunter (ACT-Oberkante 268).
+- Ein Bodenprofil entlang der Fahrlinie zeigt die Fahrbahn: Die GBSP-Bodendreiecke fallen von y 444 (Zone 159) auf 376 (z −52593). Das ACT-Netz kennt die Brücke nicht. Die Segmentabfrage fällt nur dann auf GBSP zurück, wenn das ACT-Netz im Abfragebereich (±500) nichts trifft.
+- **Gemessen** mit Absetzen auf der Fahrbahn (`HH_BIKE_TEST=5:19660:-56690:3.14159:444`):
+  - Zone 159 → API[519] (4×).
+  - Der Autopilot fährt mit 22–30 km/h (Gas 0,2) die Brücke hinab: y 435 → 394 → 268.
+  - Bei (18212, −51904) liegt das Rad in Zone 157; deren Handler ruft **API[513] → „Eingabesperre gelöst“**.
+  - Danach gehört das Rad wieder dem Spieler (Testgas: 105 → 165 km/h).
+- Der Port-Notausgang hat dabei **nicht** gegriffen. Er bleibt als Schutz für Fälle, in denen die Port-Kollision das Rad doch festhält.

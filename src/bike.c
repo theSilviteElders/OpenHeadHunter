@@ -480,7 +480,22 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
                     fprintf(stderr, "[bike] test: tier flag 12 = %d\n", asb_numbered_flag_query(12));
                 }
             }
-            if ((test == 3 || test == 4) && frame == 300) {
+            /* =7: (914) Testautopilot ab Bild 400 -- lenkt auf das naechste
+             * offene Ziel, Vollgas, bremst bei mehr als 0,6 rad Abweichung
+             * ueber 80 km/h. Die Lenkrichtung je Arm: ROM += Kurs, alt -=. */
+            if (test == 7 && frame >= 400) {
+                float t[3];
+                if (race_track_next_target(t)) {
+                    float want = obj_yaw_for_direction(t[0] - player->pos[0], t[2] - player->pos[2]);
+                    float dlt = want - player->rot[1];
+                    while (dlt > 3.14159265f) dlt -= 6.2831853f;
+                    while (dlt < -3.14159265f) dlt += 6.2831853f;
+                    steer = (bike_rom() ? 1.0f : -1.0f) * dlt * 3.0f;
+                    throttle = 1.0f;
+                    if (fabsf(dlt) > 0.6f && bike_kmh() > 80) { throttle = 0.0f; brake = 1.0f; }
+                } else { throttle = 0.0f; brake = 1.0f; }
+            }
+            if ((test == 3 || test == 4 || test == 7) && frame == 300) {
                 const RaceTrackDef *d = race_track_def(race_track_race());
                 if (d) {
                     float y = player->pos[1];

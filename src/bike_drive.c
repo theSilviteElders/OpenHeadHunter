@@ -65,6 +65,7 @@ void bike_drive_reset(BikeDrive *d)
      * +0x40 = +0x44 = 800, Kupplung 0 (eingekuppelt), Schwelle 0. */
     d->ratio = ratio_of(0);
     d->rpm_vel = RPM_MIN;
+    d->ground = 1.0f;                                                   /* FUN_8c0f9654: +0x144 = 1 */
 }
 
 /* 0x8c15203c: Lenkzusatz je 10 km/h */
@@ -206,6 +207,33 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     }
     d->slip += (s248 > d->slip ? 0.2f : 0.4f) * (s248 - d->slip);
     if (d->slip < 0.01f) d->slip = 0.0f;
+
+    /* (912) Fussstuetzen 0x8c0f4ecc..0x8c0f507c */
+    {
+        float aL = fabsf(d->lean / 0.6108652f);
+        if (v < 4.0f) { d->foot_r += 0.15f * (1.0f - d->foot_r); d->foot_l += 0.15f * (1.0f - d->foot_l); }
+        else if ((d->slip > 0.1f && (aL + 0.5f) * 32.0f > v && v * d->slip > 1.08f) ||
+                 (0.1f > d->slip && 8.0f > v)) {
+            if (d->steer < 0.0f) { d->foot_r *= 0.85f; d->foot_l += 0.15f * (1.0f - d->foot_l); }
+            else                 { d->foot_r += 0.15f * (1.0f - d->foot_r); d->foot_l *= 0.85f; }
+        } else { d->foot_r *= 0.85f; d->foot_l *= 0.85f; }
+    }
+    /* (912) Vorbeugen satz+0x6c, 0x8c0f63c0..0x8c0f65ac */
+    {
+        float vv = v > T_VMAX ? T_VMAX : v;                             /* Stapel 0x164 */
+        float s = (thr - brk) * (1.0f - d->clutch) * (1.0f - s248 * 1.428571f);
+        s += clampf((v - 100.0f) / 50.0f, 0.0f, 1.0f) * (1.0f - s);
+        s = 0.2f + 0.8f * clampf(s, 0.0f, 1.0f);
+        float dv = vv - d->v_prev, a;
+        if (dv >= 0.0f) { a = dv * 1.398742f; if (a > 1.0f) a = 1.0f; a *= (1.0f - s) * thr; }
+        else            { a = dv * 1.398742f; if (a < -1.0f) a = -1.0f; a *= (1.0f - s) * brk; }
+        s -= a * 0.2f;
+        d->pose_fwd = clampf(d->pose_fwd + 0.05f * (s - d->pose_fwd), 0.0f, 1.0f);
+        d->v_prev = vv;                                                 /* 0x8c0f8378 */
+    }
+    /* (912) Bodengewicht satz+0x144, 0x8c0f37c4..0x8c0f3836 */
+    if (d->airborne) d->ground *= 0.9f;
+    else d->ground += 0.2f * (1.0f - d->ground);
     drive *= 1.0f - s248 * 0.25f;                                       /* 0x8c0f4d5e */
     drive -= brake * (1.0f - d->slip * 1.3f);                           /* 0x8c0f4d82 */
 
@@ -236,6 +264,15 @@ float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float
     if (d->acc > 4.0f) d->acc = 4.0f;
     while (d->acc >= 1.0f) { tick(d, gas, bremse, rueck, clampf(lenk, -1.0f, 1.0f)); d->acc -= 1.0f; }
     return d->yaw_acc;
+}
+
+float bike_drive_pose_L(const BikeDrive *d) { return d->lean / 0.6108652f; }
+
+float bike_drive_pose_K(const BikeDrive *d)                             /* 0x8c0f3e84..0x8c0f3f12 */
+{
+    float k = d->v / (T_VMAX - 1.08f * 40.0f); if (k > 1.0f) k = 1.0f;
+    k *= d->lock > 0.0f ? fabsf(d->steer / d->lock) : 0.0f;
+    return d->steer < 0.0f ? -k : k;
 }
 
 float bike_drive_rpm_display(const BikeDrive *d)

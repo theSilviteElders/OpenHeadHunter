@@ -54,4 +54,8 @@ int   bike_rev_segment_lit(float rpm, int i);
 
 void bike_reset(void);                      /* level teardown */
 
+/* (912) object.c, je Knochenplatz eines animierten Objekts: ersetzt beim
+ * Fahrer das Quaternion durch die Posenmischung des DC.  q = x, y, z, w. */
+void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);
+
 #endif /* BIKE_H */

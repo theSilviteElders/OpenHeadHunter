@@ -82,7 +82,8 @@ static struct {
 /* (908) Die Laengsdynamik des DC (bike_drive.c); HH_BIKE_ROM=0 holt das
  * Arcade-Modell darunter zurueck (Kontrollarm). */
 static BikeDrive g_drv;
-static float g_rom_yaw;          /* (909) Kursaenderung des Bilds aus dem Zweipunktmodell */
+static float g_rom_yaw;
+static int   g_skid_flag, g_surface;   /* (916) Stapel 0x2c, 0x8c240300 */          /* (909) Kursaenderung des Bilds aus dem Zweipunktmodell */
 static int bike_rom(void)
 {
     static int on = -1;
@@ -117,6 +118,7 @@ static const float k_gain_idle[6] = { 0.7f, 0.42f, 0.42f, 0.35f, 0.42f, 0.42f };
 static const float k_gain_load[5] = { 0.42f, 0.42f, 0.35f, 0.42f, 0.42f };
 static int g_eng_idle[6] = { -1, -1, -1, -1, -1, -1 }, g_eng_load[5] = { -1, -1, -1, -1, -1 };
 static int g_eng_started;
+static int g_eng_skid = -1;            /* (916) satz+0x1ac */
 
 static float engine_mix_weight(int i, float rpm)                 /* 0x8c0f29da..0x8c0f2a72 */
 {
@@ -133,6 +135,8 @@ static void engine_stop(void)
     g_engine = -1; g_engine_step = -1;
     for (int i = 0; i < 6; i++) { if (g_eng_idle[i] >= 0) pos_audio_emitter_free(g_eng_idle[i]); g_eng_idle[i] = -1; }
     for (int i = 0; i < 5; i++) { if (g_eng_load[i] >= 0) pos_audio_emitter_free(g_eng_load[i]); g_eng_load[i] = -1; }
+    if (g_eng_skid >= 0) pos_audio_emitter_free(g_eng_skid);
+    g_eng_skid = -1;
     g_eng_started = 0;
 }
 
@@ -687,7 +691,10 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         /* Abfrage ab der Radoberkante (2 x Radius): hoeher liegende Kanten
          * erreicht der Radkreis von FUN_8c0f9058 nicht. */
         int okf = asw_ground_probe(player->pos[0] + fx2 * 75.5f, player->pos[1] + 2.0f * 27.26f, player->pos[2] + fz2 * 75.5f, &yf, NULL);
-        int okr = asw_ground_probe(player->pos[0] - fx2 * 74.0f, player->pos[1] + 2.0f * 30.65f, player->pos[2] - fz2 * 74.0f, &yr, NULL);
+        int surf = 0;
+        int okr = asw_ground_probe(player->pos[0] - fx2 * 74.0f, player->pos[1] + 2.0f * 30.65f, player->pos[2] - fz2 * 74.0f, &yr, &surf);
+        g_skid_flag = bike_drive_set_surface(&g_drv, okr ? surf : 0);   /* (916) Bodenart unter dem Hinterrad */
+        g_surface = okr ? surf : 0;
         float p = (okf && okr) ? atan2f(yf - yr, BIKE_WHEELBASE) : 0.0f;
         if (p > 1.22173f) p = 1.22173f;
         if (p < -1.22173f) p = -1.22173f;
@@ -705,6 +712,33 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
 
     rider_pose(player, throttle);
     engine_tick(player, throttle);
+    if (bike_rom()) {
+        /* (916) Rutschklang satz+0x1ac (Gruppe 11 = BIKE_SKID_LOOP, 0,56),
+         * zweiter Teil von FUN_8c0f2948 (0x8c0f2ad2..0x8c0f2ca4). */
+        int skid = g_eng_skid;
+        if (skid < 0) skid = g_eng_skid = pos_audio_emitter_start("Bike\\BIKE_SKID_LOOP", player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, 0.56f, 1, 1);
+        float v = g_drv.v, vol = 0.0f, cents = 0.0f;
+        if (!g_skid_flag) { vol = 0.0f; cents = 0.0f; }
+        else if (throttle == 0.0f && brake == 1.0f && !g_drv.airborne) {
+            if (50.0f > v) {
+                cents = (float)(int)(-(v / 50.0f) * 600.0f - 600.0f);
+                vol = 20.0f > v ? v / 30.0f : 1.0f - (v - 30.0f) / 50.0f;
+                vol = (vol < 0.0f ? 0.0f : vol > 1.0f ? 1.0f : vol) * 0.5f;
+            } else if (v > 150.0f) {
+                vol = (v - 150.0f) / 100.0f; vol = vol < 0.0f ? 0.0f : vol > 1.0f ? 1.0f : vol;
+            }
+        } else { vol = g_drv.slip; cents = (float)(int)((g_drv.slip - 1.0f) * 800.0f); }
+        if (skid >= 0) {
+            pos_audio_set_volume(skid, 1, vol);
+            pos_audio_emitter_set_pitch(skid, powf(2.0f, cents / 1200.0f));
+            pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
+        }
+        static int tr = -1, n = 0;
+        if (tr < 0) tr = getenv("HH_BIKE_SOUND_TRACE") ? 1 : 0;
+        if (tr && (n++ % 30) == 0)
+            fprintf(stderr, "[bike] Boden %d (Haftung %.1f, Rollwid. %.1f, Flagge %d) Rutschklang %.2f bei %.0f Cent\n",
+                    g_surface, g_drv.grip, g_drv.soft, g_skid_flag, vol, cents);
+    } else
     {   /* BIKE_SKID_LOOP while braking hard at speed */
         static int skid = -1;
         int want = brake > 0.5f && fabsf(g.speed) > 400.0f;

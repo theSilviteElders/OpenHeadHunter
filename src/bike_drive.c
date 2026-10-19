@@ -66,6 +66,7 @@ void bike_drive_reset(BikeDrive *d)
     d->ratio = ratio_of(0);
     d->rpm_vel = RPM_MIN;
     d->ground = 1.0f;                                                   /* FUN_8c0f9654: +0x144 = 1 */
+    d->grip = 1.0f;                                                     /* FUN_8c0f9654: +0x128 = 1, +0x12c = 0 */
 }
 
 /* 0x8c15203c: Lenkzusatz je 10 km/h */
@@ -187,7 +188,8 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     /* Kraefte 0x8c0f48f0..0x8c0f4aae */
     float drive = trq * d->ratio * (1.0f - d->clutch) * 0.8156607f;
     float s28 = drive / (g18 - 300.0f); if (s28 > 1.0f) s28 = 1.0f;
-    float brake = brk * s140 * (t_brake() - t_brake() * 0.2f) * (0.75f + 0.5f * s28) * 1.0f; /* * satz+0x128 */
+    float brake = brk * s140 * (t_brake() - t_brake() * 0.2f) * (0.75f + 0.5f * s28) * d->grip;   /* 0x8c0f499c */
+    brake += 0.15f * (d->soft * s140 * (t_brake() - t_brake() * 0.2f));                          /* 0x8c0f49c6: Rollwiderstand */
     drive = drive * thr - (1.0f - ax0) * drive * 0.1f;
     float air = t_air() * v * v;
     float pitch = clampf(d->pitch, -0.25f, 0.25f);                      /* satz+0x110 ueber FUN_8c0f2748(-0,25, 0,25), 0x8c0f4a80 */
@@ -196,8 +198,8 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
 
     /* Schlupf 0x8c0f4ab6..0x8c0f4d46 */
     float grip;
-    if (d->slip > 0.05f) grip = v < 10.0f ? 100.0f + (g18 - 100.0f) * (v / 10.0f) : 0.6f * 1.0f * g18;
-    else grip = 1.0f * g18;
+    if (d->slip > 0.05f) grip = v < 10.0f ? 100.0f + (g18 - 100.0f) * (v / 10.0f) : 0.6f * d->grip * g18;
+    else grip = d->grip * g18;
     float net = drive - (air + grade) / carry + brake;
     float s248 = 0.0f;
     if (drive > 0.0f && net > grip && (v < 10.0f || d->slip > 0.0f)) {
@@ -264,6 +266,20 @@ float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float
     if (d->acc > 4.0f) d->acc = 4.0f;
     while (d->acc >= 1.0f) { tick(d, gas, bremse, rueck, clampf(lenk, -1.0f, 1.0f)); d->acc -= 1.0f; }
     return d->yaw_acc;
+}
+
+int bike_drive_set_surface(BikeDrive *d, int surface)
+{
+    /* Bodenart 1..12: (Haftung +0x128, Rollwiderstand +0x12c, Klangflagge) */
+    static const float k[12][3] = {
+        { 1.0f, 0.0f, 1 }, { 1.0f, 0.0f, 1 }, { 0.5f, 0.5f, 0 }, { 0.5f, 1.0f, 0 },
+        { 0.5f, 1.0f, 0 }, { 0.7f, 0.0f, 1 }, { 0.7f, 0.0f, 1 }, { 0.7f, 0.0f, 0 },
+        { 0.7f, 0.0f, 1 }, { 0.2f, 0.2f, 0 }, { 0.4f, 0.3f, 0 }, { 0.2f, 0.0f, 0 },
+    };
+    if (surface < 1 || surface > 12) { d->grip = 1.0f; d->soft = 0.0f; return 0; }   /* 0x8c0f5bd2 */
+    d->grip = k[surface - 1][0];
+    d->soft = k[surface - 1][1];
+    return (int)k[surface - 1][2];
 }
 
 float bike_drive_pose_L(const BikeDrive *d) { return d->lean / 0.6108652f; }

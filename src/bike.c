@@ -102,14 +102,89 @@ static const int k_rpm_steps[6] = { 1000, 2000, 4000, 6000, 8000, 10000 };
 static int   g_engine = -1, g_engine_step = -1;
 static float g_rpm;
 
+/* (915) Der Motorklang des DC: FUN_8c0fa104 legt die Quellen am Motorrad
+ * an (FUN_8c0d5884, Reichweite 2000..10000), der Fahrertakt startet sie
+ * einmal mit festen Lautstaerken (0x8c0f327e..0x8c0f34aa, Gruppe
+ * 0x8c240124: 0..5 ENGINE, 6..10 THROTTLE), und FUN_8c0f2948 mischt sie
+ * je Takt: Tonhoehe 1200*log2(satz+0x40 / Basis) Cent (FUN_8c0d6e94),
+ * Lautstaerke (FUN_8c0d6eb4, Faktor 1) aus der Tabelle 0x8c151f1c. */
+static const float k_mix[6][5] = {      /* Basis, a, b, c, e */
+    { 1000,    0,  800,   800,  3000 }, { 2000,  500, 1500,  3000,  5000 },
+    { 4000, 1000, 3000,  5000,  7000 }, { 6000, 3000, 5000,  7000,  9000 },
+    { 8000, 5000, 7000,  9000, 11000 }, {10000, 7000, 9000, 13000, 14000 },
+};
+static const float k_gain_idle[6] = { 0.7f, 0.42f, 0.42f, 0.35f, 0.42f, 0.42f };
+static const float k_gain_load[5] = { 0.42f, 0.42f, 0.35f, 0.42f, 0.42f };
+static int g_eng_idle[6] = { -1, -1, -1, -1, -1, -1 }, g_eng_load[5] = { -1, -1, -1, -1, -1 };
+static int g_eng_started;
+
+static float engine_mix_weight(int i, float rpm)                 /* 0x8c0f29da..0x8c0f2a72 */
+{
+    const float *t = k_mix[i];
+    if (t[1] > rpm) return 0.0f;
+    if (t[2] > rpm) return (rpm - t[1]) / (t[2] - t[1]);
+    if (!(rpm > t[3])) return 1.0f;
+    return 1.0f - (rpm - t[3]) / (t[4] - t[3]);
+}
+
 static void engine_stop(void)
 {
     if (g_engine >= 0) pos_audio_emitter_free(g_engine);
     g_engine = -1; g_engine_step = -1;
+    for (int i = 0; i < 6; i++) { if (g_eng_idle[i] >= 0) pos_audio_emitter_free(g_eng_idle[i]); g_eng_idle[i] = -1; }
+    for (int i = 0; i < 5; i++) { if (g_eng_load[i] >= 0) pos_audio_emitter_free(g_eng_load[i]); g_eng_load[i] = -1; }
+    g_eng_started = 0;
+}
+
+static void engine_mix_tick(const GameObject *player, float ax0)
+{
+    if (!g_eng_started) {
+        g_eng_started = 1;
+        static const int step[6] = { 1000, 2000, 4000, 6000, 8000, 10000 };
+        char name[64];
+        for (int i = 0; i < 6; i++) {
+            snprintf(name, sizeof name, "Bike\\BIKE_ENGINE_%d_LOOP", step[i]);
+            g_eng_idle[i] = pos_audio_emitter_start(name, player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, k_gain_idle[i], 1, 1);
+            if (i) {
+                snprintf(name, sizeof name, "Bike\\BIKE_THROTTLE_%d_LOOP", step[i]);
+                g_eng_load[i - 1] = pos_audio_emitter_start(name, player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, k_gain_load[i - 1], 1, 1);
+            }
+        }
+        int n = 0;
+        for (int i = 0; i < 6; i++) n += g_eng_idle[i] >= 0;
+        for (int i = 0; i < 5; i++) n += g_eng_load[i] >= 0;
+        fprintf(stderr, "[bike] Motorklang: %d von 11 Schleifen gestartet (FUN_8c0f2948)\n", n);
+    }
+    g_rpm = bike_drive_rpm_display(&g_drv);                      /* Leiste (FUN_8c030038) */
+    float rpm = g_drv.rpm;                                       /* satz+0x40 */
+    float load = ax0 * (1.0f - g_drv.clutch);                    /* Stapel 0x8 */
+    for (int i = 0; i < 6; i++) {
+        float w = engine_mix_weight(i, rpm), p = rpm / k_mix[i][0];
+        int a = g_eng_idle[i], b = i ? g_eng_load[i - 1] : -1;
+        if (a >= 0) {
+            pos_audio_emitter_set_pitch(a, p);
+            pos_audio_set_volume(a, 1, w - load * 0.2f);
+            pos_audio_emitter_set_position(a, player->pos[0], player->pos[1], player->pos[2]);
+        }
+        if (b >= 0) {
+            pos_audio_emitter_set_pitch(b, p);
+            pos_audio_set_volume(b, 1, load * w * 0.75f);
+            pos_audio_emitter_set_position(b, player->pos[0], player->pos[1], player->pos[2]);
+        }
+    }
+    static int tr = -1, n = 0;
+    if (tr < 0) tr = getenv("HH_BIKE_SOUND_TRACE") ? 1 : 0;
+    if (tr && (n++ % 30) == 0) {
+        fprintf(stderr, "[bike] Motorklang U/min %.0f Last %.2f:", rpm, load);
+        for (int i = 0; i < 6; i++) fprintf(stderr, " %d:%.2f/%.2f", (int)k_mix[i][0], engine_mix_weight(i, rpm) - load * 0.2f,
+                                            i ? load * engine_mix_weight(i, rpm) * 0.75f : 0.0f);
+        fprintf(stderr, "\n");
+    }
 }
 
 static void engine_tick(const GameObject *player, float throttle)
 {
+    if (bike_rom()) { engine_mix_tick(player, throttle); return; }
     float f = fabsf(g.speed) / BK_MAX_SPEED;
     static const float lo[5] = { 0.0f, 0.25f, 0.45f, 0.65f, 0.85f }, hi[5] = { 0.25f, 0.45f, 0.65f, 0.85f, 1.0f };
     int gi = bike_gear() - 1; if (gi < 0) gi = 0; if (gi > 4) gi = 4;

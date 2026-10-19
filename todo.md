@@ -62634,3 +62634,31 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 - **Folgerung:** Mit dem ROM-Modell ist das Rad mindestens so gut fahrbar wie mit dem Stand-in. Die Hänger sind Luftlinien-Grenzen des Autopiloten.
 - Eine Zielzeit ist so nicht messbar, das braucht einen Pfadfolger.
 - **Auffällig:** Am Hindernis kriecht das Rad in beiden Armen mit 2–3 km/h an der Wand entlang (200–1000 Wandtreffer), weil die Wanddämpfung 0,5 jedes Bild greift. Ob der DC hier zurücksetzt, ist ungeprüft.
+
+## (915) Motorklang nach dem ROM: 11 Schleifen, Mischer `FUN_8c0f2948`
+
+**ROM:**
+- **Quellen:** `FUN_8c0fa104` legt 15 Klangquellen am Motorrad an (`FUN_8c0d5884(Rad, 1, 2000, 10000)`) und speichert sie in `satz+0x17c..0x1b4`.
+- **Start:** Der Fahrertakt startet sie einmal (`FUN_8c0d5204`, Gruppe `0x8c240124`) mit festen Lautstärken (`0x8c0f327e..0x8c0f34aa`):
+  - Index 0..5 = `BIKE_ENGINE_1000/2000/4000/6000/8000/10000_LOOP`, Lautstärken 0,7 / 0,42 / 0,42 / 0,35 / 0,42 / 0,42.
+  - Index 6..10 = `BIKE_THROTTLE_2000..10000_LOOP`, Lautstärken 0,42 / 0,42 / 0,35 / 0,42 / 0,42.
+- **Mischer `FUN_8c0f2948`** (aus dem Fahrertakt, `0x8c0f8c4a`). Last = Gas · (1 − Kupplung). Je Basis i (Tabelle `0x8c151f1c`, (Basis, a, b, c, e)):
+  - **Gewicht w:** 0 unter a, (U − a)/(b − a) bis b, 1 bis c, darüber 1 − (U − c)/(e − c). U ist `satz+0x40`.
+  - **Tonhöhe:** 1200·log2(U/Basis) Cent über `FUN_8c0d6e94` (Faktor 3986,314 = 1200/log10 2).
+  - **Lautstärke** (`FUN_8c0d6eb4`, Faktor 1): ENGINE w − 0,2·Last, THROTTLE 0,75·Last·w.
+- Die Drehzahl liest außer der Leiste `FUN_8c030038` niemand; der Klang hängt nur an diesem Mischer.
+- Die Zeichenketten der `FUN_8c0528b0`/`FUN_8c0529e6`-Aufrufe im Fahrertakt („Rpm, Vrid“, „Drive“, „Break“, „spin“, „SmokeDelay“) sind **Debug-Kurvenschreiber**, kein Ton.
+
+**Port:**
+- `bike.c` `engine_mix_tick()` im ROM-Arm: 11 Emitter, Reichweite 2000..10000, Tonhöhe U/Basis, Lautstärke über `pos_audio_set_volume(·, 1, ·)`, das wie `FUN_8c0d6eb4` auf 0..1 klemmt und bei 0 anhält.
+- Der Kontrollarm `HH_BIKE_ROM=0` behält die nächstgelegene Einzelschleife. Spur `HH_BIKE_SOUND_TRACE=1`.
+
+**Messung** (LICENCE_C01, `HH_BIKE_TEST=7`): 11 von 11 Schleifen gestartet.
+
+| Lage | Drehzahl | Gewichte (ENGINE/THROTTLE) |
+|---|---|---|
+| Leerlauf | 800 | 1000: 1,00; 2000: 0,30 |
+| Volllast | 5388 | 4000: 0,61/0,60; 6000: 0,80/0,75; 8000: −0,01→0/0,15 |
+| Volllast | 7807 | 6000: 0,40/0,45; 8000: 0,80/0,75; 10000: 0,20/0,30 |
+
+**Nicht gebaut:** der zweite Teil von `FUN_8c0f2948` (Rutschen/Schleifen bei Vollbremsung ohne Gas, `satz+0x1a8`/`0x1ac`). Gehört hat den Klang niemand; gemessen sind nur die Werte.

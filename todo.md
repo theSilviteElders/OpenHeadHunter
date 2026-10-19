@@ -62360,3 +62360,10 @@ Vorarbeit für den Nachbau von Gang und Drehzahl. Bisher ersetzen `bike.c`s `g_r
 - `satz+0x58` (Schaltschwelle 0..1) folgt über `FUN_8c0f27f4` mit Rate 1/((Hz/2)·12 bzw. ·0,15) den Stapelwerten 0x110/0x114. Diese entstehen im Block `0x8c0f3000..0x8c0f4180` und sind **noch ungelesen**.
 
 **Nächster Schritt:** den Block `0x8c0f3000..0x8c0f4180` roh lesen (Herkunft von 0x110/0x114, Tempo → km/h `satz+0x1c`). Dann Gang und Drehzahl in `bike.c` nach dieser Kette rechnen, auf der Geschwindigkeit des Arcade-Modells.
+
+**Nachtrag (907), weiter gelesen:**
+- **Stapel 0x114 = Gas** = Achse `0x8c23ecb0` · `*0x8c15200c` (1,0). **Stapel 0x110 = Bremse** = Achse `0x8c23ecb4` · `*0x8c152010` (1,0); `0x8c0f3120..0x8c0f313a`.
+- **Haltebremse:** Liegt das Tempo unter `*0x8c151fdc` (0), zählt `0x8c151fe0` hoch. Ab 10 wird es auf 20 gesetzt und die Bremse = 1, sonst klingt der Zähler ab. Bei Zeichenweg 2 des Helden (`+0x1e5`) gilt Tempo 0, Gas 0, Bremse 1.
+- **Schaltschwelle** `satz+0x58`: Sie springt sofort auf max(Gas, Bremse) (`0x8c0f44d4..0x8c0f450a`). Danach läuft sie linear (`FUN_8c0f27f4` = ±Schritt·dt, geklemmt) zum größeren der beiden, Schritt 1/((Hz/2)·10). `satz+0x40` hat die Untergrenze 800.
+- **Tacho** `satz+0x1c` = `FUN_8c011526`(Ort jetzt, Ort davor) · `0x8c2e1540` (1,08), also Strecke je 30-Hz-Takt · 1,08 = km/h (30 · 0,036 = 1,08). Bei negativem Tempo wird sie negiert (`0x8c0f52ea..0x8c0f5316`).
+- **Offen, ein Widerspruch:** Die Bänder (40..999) werden gegen `satz+0x18` verglichen. Ist das Tempo je Takt (API[519]: 100 ≈ 3000 E/s ≈ 108 km/h), passen die Bänder zu km/h. Mit Übersetzung K/(30·C) läge Gang 1 bei Tempo 112 aber weit über 13000 U/min. Entweder trägt `satz+0x18` eine andere Einheit, oder der Drehzahlweg `0x8c0f41b2..` (0,25·(800 + 3·Tempo·Übersetzung) bei Gang = Ziel) ist anders zu lesen. Vor dem Bau ist der Block `0x8c0f3ee0..0x8c0f4180` ganz zu lesen.

@@ -91,6 +91,9 @@ static float steer_tick(BikeDrive *d, float ax, float s140)
     else                              { d->steer_cmd -= step; if (d->steer_want > d->steer_cmd) d->steer_cmd = d->steer_want; }
     d->steer += 0.3f * (d->steer_cmd - d->steer);                       /* 0x8c0f3e4e */
     d->steer = clampf(d->steer, -lock, lock);                           /* FUN_8c0f2778 */
+    float maxroll = 0.5235988f * (1.0f - s3);                           /* Stapel 0x130 */
+    d->roll += 0.2f * (d->steer * (maxroll / lock) - d->roll);          /* 0x8c0f7e8a */
+    d->lean += 0.25f * (d->steer - d->lean);                            /* 0x8c0f72ac */
     return fabsf(d->steer / lock);                                      /* Stapel 0x154 */
 }
 
@@ -264,8 +267,8 @@ int bike_drive_selftest(void)
         BikeDrive c; bike_drive_reset(&c); c.v = tv[j];
         for (int i = 0; i < 60; i++) steer_tick(&c, 1.0f, 1.0f - c.v / T_VMAX);
         float dy = yaw_step(c.v / 1.08f, c.steer);
-        fprintf(stderr, "[bike_drive] %3.0f km/h: Anschlag %.1f Grad, Lenkwinkel %.1f Grad, %.1f Grad/s, Radius %.0f cm\n",
-                c.v, c.lock * 57.29578f, c.steer * 57.29578f, dy * 30.0f * 57.29578f, (c.v / 1.08f) / (dy > 1e-6f ? dy : 1e-6f));
+        fprintf(stderr, "[bike_drive] %3.0f km/h: Anschlag %.1f Grad, Lenkwinkel %.1f Grad, Rolle %.1f Grad, %.1f Grad/s, Radius %.0f cm\n",
+                c.v, c.lock * 57.29578f, c.steer * 57.29578f, c.roll * 57.29578f, dy * 30.0f * 57.29578f, (c.v / 1.08f) / (dy > 1e-6f ? dy : 1e-6f));
     }
     int stop = 0;
     for (; stop < 30 * 20 && d.v > 0.0f; stop++) tick(&d, 0.0f, 1.0f, 0.0f, 0.0f);

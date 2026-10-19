@@ -62478,3 +62478,41 @@ Beide Arme prallen danach an dieselbe Wand vor dem Testpunkt. Die Rennzeiten der
 | 270 km/h | 1,4° | 26°/s | 167 m |
 
 Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dreht der Kurs um 0,97 rad. Der Lenkwinkel folgt dabei dem tempoabhängigen Anschlag (30,8°/31,6° bei 9 km/h, 17,0°/19,3° bei 43 km/h). Beide Arme enden an derselben Wand vor dem Testpunkt.
+
+## (910) Motorrad: Rolle `satz+0x118` und Fahrerneigung `+0x2c` nach dem ROM; Lenkrichtung war SEITENVERKEHRT
+
+**ROM:**
+- `FUN_8c09aa16(matrix, satz+0x110)` baut die Fahrzeugmatrix aus Nick `+0x110`, Kurs `+0x114` und **Rolle `+0x118`**.
+  - Am Taktanfang setzt der DC die Rolle auf 0 (`0x8c0f3218`/`322a`), damit die Physik ungerollt rechnet. Am Ende setzt er sie wieder ein.
+- **Rolle** (`0x8c0f7e8a`): +0x118 = alt + 0,2·(Lenkwinkel · Höchstrolle/Anschlag − alt). Die Höchstrolle (Stapel 0x130) ist 30°·(1 − s140³): 0° im Stand, 22° bei 100 km/h, knapp 30° am Ende.
+- **Neigung `+0x2c`** (`0x8c0f72ac`): folgt dem Lenkwinkel mit 0,25 je Takt.
+  - Die Formel bei `0x8c0f684e` (Winkel zwischen Kurs und Bewegungsvektor `+0xa0`) gilt nur im **Driftzustand `satz+0x9c`**.
+- **Nachtrag zu (734):** Die 3×3-Posengewichte des Fahrers entstehen **im Fahrertakt**, `0x8c0f8394..0x8c0f8930`.
+  - Je nach Vorzeichen von Neigung (Stapel 0x150 = `+0x2c`/35°) und Lenkanteil (Stapel 0x14c) werden Clipnummern gewählt, je Seite (1, 10, 7/8, 3–6, 16/17, 12–15).
+  - Gemischt wird mit `FUN_8c08ef88`/`FUN_8c08f004` nach den Gewichten 0x154 (|Lenkwinkel/Anschlag|), 0x150, 0x14c, `+0x6c` und `+0x144`. Den Mischer selbst hat der Port nicht.
+
+**Port:**
+- `bike->rot[2]` = `satz+0x118`.
+- Die Einzelclipwahl in `rider_pose` nimmt jetzt Lenkanteil und `+0x2c`/35° statt des geglätteten Lenkwerts; die Schwellen 0,3/0,5 bleiben Port.
+
+**Seitenverkehrte Lenkung (gemessen, Bildfolge):**
+- `HH_BIKE_TEST=2` lenkt „rechts“ (Achse +1). Die Bilder 405/440/460 zeigten mit dem alten `rot[1] -= …` eine **Linkskurve** gegen das orange L.E.I.L.A.-Haus, im Kontrollarm genauso.
+- Die Rolle mit altem Vorzeichen neigte dabei in diese Linkskurve: in sich stimmig, aber seitenverkehrt zur Eingabe.
+- Im ROM-Arm gilt jetzt `rot[1] += Δ` und `rot[2] = +Rolle`. Die Bilder 405/440/470 zeigen eine Rechtskurve zur Betonwand mit Neigung nach rechts.
+- Der Kontrollarm `HH_BIKE_ROM=0` bleibt bewusst wie er war, also seitenverkehrt. Vermutlich stammt das aus dem Weltspiegel (661).
+
+**Selbsttest** (Rolle bei Vollausschlag nach 2 s):
+
+| Tempo | Rolle |
+|---|---|
+| 10 km/h | 3,2° |
+| 30 km/h | 8,8° |
+| 60 km/h | 13,1° |
+| 100 km/h | 20,9° |
+| 150 km/h | 27,2° |
+| 200 km/h | 29,4° |
+| 270 km/h | 20,4° (Lenkwinkel unter dem Anschlag) |
+
+**Offen:**
+- Der Posenmischer (s. o.), der Driftzustand `+0x9c` samt Auslöser `0x8c151fd8` und der Nickwinkel.
+- Ob andere Stellen des Ports (Starttor, Rennkamera) die alte Seitenrichtung voraussetzen, ist nicht geprüft. Sie lesen `rot[1]` nur.

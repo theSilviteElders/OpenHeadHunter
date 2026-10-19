@@ -529,9 +529,12 @@ static void gate_overlay(void)
     hud_sprite_draw(&g_gate_back, 320.0f * rx, 240.0f * ry, 1.1f * ry, 0xffffffffu);
     hud_sprite_draw(&g_gate_logo, 320.0f * rx, (240.0f + 20.0f) * ry, 1.0f * ry, 0xffffffffu);
     for (int i = 0; i < RACE_GATE_INDICATORS; i++) {
-        unsigned a = (float)t > (float)i * 4000.0f / 24.0f ? 127u : 10u;   /* 0x8c0c9aca / 0x8c0c9aec */
+        /* 0x8c0c9aca / 0x8c0c9aec: das ALPA-Byte des Unterobjekts (926) wird
+         * UEBERSCHRIEBEN -- 127 oder 10 statt der 38 aus der Datei */
+        g_gate_ind.alpa_set = 1;
+        g_gate_ind.alpa_value = (float)t > (float)i * 4000.0f / 24.0f ? 127 : 10;
         float x = -165.0f + 13.0f * (float)(i + 1);
-        hud_sprite_draw(&g_gate_ind, (320.0f + x) * rx, (240.0f + 70.1f) * ry, 1.0f * ry, (a << 24) | 0x00ffffffu);
+        hud_sprite_draw(&g_gate_ind, (320.0f + x) * rx, (240.0f + 70.1f) * ry, 1.0f * ry, 0xffffffffu);
     }
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();

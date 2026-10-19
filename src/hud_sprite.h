@@ -24,6 +24,7 @@ typedef struct {
     float         x, y;      /* model units, origin-centred */
     float         u, v;
     unsigned char r, g, b, a;
+    unsigned char al;        /* (926) ALPA des Unterobjekts, getrennt gehalten */
 } HudSpriteVert;
 
 #define HUD_SPRITE_MAX_FRAMES 72
@@ -46,6 +47,11 @@ typedef struct {
      * tragen ihren Platz selbst), zeichnet um (ox, oy) versetzt. */
     float          ox, oy;
     int            ok;
+    /* (926) alpa_set != 0: alpa_value ersetzt das ALPA aller Unterobjekte
+     * beim Zeichnen -- so wie der Starttor-Takt (918) das Byte im Modell
+     * UEBERSCHREIBT. Genullt = kein Ersatz, also auch fuer HudSprites, die
+     * nicht durch hud_sprite_load() gehen. */
+    int            alpa_set, alpa_value;
     char           name[64];
 
     /* The model's first TEXA block, when it has one.  `IngameMenu\IndicatorItem`

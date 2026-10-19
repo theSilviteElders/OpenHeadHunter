@@ -1222,7 +1222,9 @@ static int aob_load_data(const uint8_t *data, int file_size,
         model->surf_visible[i] = 1;
         model->surf_obj_node[i] = -1;
         model->surf_texa[i] = -1;   /* 0 is a valid animation index */
+        model->surf_alpha_cut[i] = 0; /* (926) deckend */
     }
+    memset(model->node_alpha_cut, 0, sizeof(model->node_alpha_cut));   /* (926) */
     for (int i = 0; i < AOB_MAX_VERTICES; i++) {
         model->vert_owner_bone[i] = -1;
         model->vert_obli[i]       = -1;
@@ -1666,6 +1668,9 @@ static int aob_load_data(const uint8_t *data, int file_size,
         }
 
         case TAG('A','L','P','A'):
+            /* (926) die Deckkraft des offenen Unterobjekts */
+            if (offset < file_size && cur_obj_node >= 0 && cur_obj_node < AOB_MAX_BONES)
+                model->node_alpha_cut[cur_obj_node] = (uint8_t)(255 - data[offset]);
             offset += 1;
             break;
 
@@ -2190,6 +2195,11 @@ done:
     // block's "vertex_count at parse time" base — is known. See
     // AOBModel.sind_block_*'s comment and parse_sind_points() for why this
     // can't be done inline (SIND commonly precedes its own object's POIN).
+    /* (926) ALPA des Unterobjekts auf seine Oberflaechen */
+    for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        int ni = model->surf_obj_node[si];
+        model->surf_alpha_cut[si] = (ni >= 0 && ni < AOB_MAX_BONES) ? model->node_alpha_cut[ni] : 0;
+    }
     for (int b = 0; b < model->n_sind_blocks; b++) {
         int start     = model->sind_block_idx_start[b];
         int base      = model->sind_block_vert_base[b];
@@ -2890,6 +2900,13 @@ static int aob_cull_for_matrix(const float *m)
     return det < 0.0f ? 1 : 2;
 }
 
+int aob_alpa_enabled(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_AOB_ALPA"); on = (e && e[0] == '0') ? 0 : 1; }
+    return on;
+}
+
 void aob_render_with_matrix(const AOBModel *model, const float *m)
 {
     /* API[24]'s per-object SUN intensity applies to the vertices this
@@ -2940,6 +2957,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
            * deckkraft ungleich 255 den durchscheinenden Weg, gleich ob die
            * Textur Alpha hat. Quelle ist `.ASW`s `ALPA` (todo (370)).
            * `HH_ASW_ALPA=0` schaltet es ab. */
+          if (AOB_SURF_ALPHA(model, si) != 255 && amode == 0) amode = 1;   /* (926) */
           if (model->model_alpha && model->model_alpha != 255 && amode == 0) {
               static int on = -1;
               if (on < 0) { const char *e = getenv("HH_ASW_ALPA"); on = (e && e[0]=='0') ? 0 : 1; }
@@ -3031,6 +3049,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                 unsigned va = (vcol >> 24) & 0xFF;
                 if (model->model_alpha && model->model_alpha != 255)
                     va = (va * model->model_alpha) / 255u;
+                va = (va * AOB_SURF_ALPHA(model, si)) / 255u;            /* (926) */
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (uint8_t)va);
                 submitted++;
@@ -3344,6 +3363,7 @@ void aob_render_skinned(const AOBModel *model)
         /* Same list rule as the static path -- see the derivation there. */
         { int amode2 = model->surf_has_alpha[si];
           if (model->surf_additive[si] && amode2 == 0) amode2 = 1;
+          if (AOB_SURF_ALPHA(model, si) != 255 && amode2 == 0) amode2 = 1;   /* (926) */
           kmySetRenderContext(amode2 == 2 ? HH_CTX_PUNCHTHROUGH : amode2 == 1 ? HH_CTX_TRANS0 : base_ctx2); }
         uint32_t surf_col2 = model->surf_argb[si];
         uint32_t surf_fallback2 = vram ? 0xFFFFFFFF : (surf_col2 ? surf_col2 : 0xFFFFFFFF);
@@ -3438,7 +3458,8 @@ void aob_render_skinned(const AOBModel *model)
                     vcol2 = hh_light_vertex(vcol2, wp2, wn2, &sc2);
                 }
                 kmySubmitVertex(tx, ty, tz, u, v,
-                    (vcol2 >> 16) & 0xFF, (vcol2 >> 8) & 0xFF, vcol2 & 0xFF, (vcol2 >> 24) & 0xFF);
+                    (vcol2 >> 16) & 0xFF, (vcol2 >> 8) & 0xFF, vcol2 & 0xFF,
+                    (uint8_t)((((vcol2 >> 24) & 0xFF) * AOB_SURF_ALPHA(model, si)) / 255u));   /* (926) */
                 submitted++;
             }
 

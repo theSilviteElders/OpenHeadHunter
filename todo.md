@@ -62891,3 +62891,24 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - Das Skript setzt Schalter 2/3 = 1 auf Gegner 6, Schalter 0 = 1 auf die Gegner 1, 3, 4, 5, 6 und Schalter 0 = 0 auf Gegner 2.
 - `HH_ENEMY_HIT_TEST=1`: Über 40 s **kein einziger** Treffer auf Gegner 1, auch kein 0x21.
 - Kontrolle `HH_ENEMY_HIT_TEST=all` (trifft Gegner 0, ohne Schalter): 25 → 15 → −10 hp, stirbt.
+
+## (922) API[210] = Ausrichtung des Motorrads (Nick/Kurs/Rolle in Grad), kein „IK-Löser“
+
+**ROM `FUN_8c024c1c`:**
+- Drei Schübe, je mal π/180 (`0x8c024c60` = 0,01745329).
+- Schub 1 → `0x8c2e1684` = satz+0x118 (**Rolle**), Schub 2 → `0x8c2e1680` = satz+0x114 (**Kurs**), Schub 3 → `0x8c2e167c` = satz+0x110 (**Nick**). Das ist der Motorradsatz `0x8c2e156c` aus (908)–(910).
+- Die alte Deutung „Ziel-Override eines 10-Iterationen-IK/Ragdoll-Lösers“ ist zurückgezogen.
+
+**Korpus:** genau 4 Stellen, LICENCE_A01/AA01/B01/C01, alle gleich. Die Startsequenz (Ereignis 1) plant mit `API[0](99, 1)` den Zeitgeber; dessen Ereignis 0 mit Arg 99 ruft `API[210](0, −90, 0)`. Kurs −90° = 3π/2, also die Startrichtung auf Kontrollpunkt 0.
+
+**Port:**
+- `bike_set_orientation()` (`bike.c`) merkt die Werte vor. Der nächste `bike_tick` setzt Kurs → `player->rot[1]` (dieselbe Gleichsetzung wie `RACE_GATE_RESPAWN`), Nick und Rolle → `g_drv`. Beide rechnet der Takt danach ohnehin neu.
+- Der Aufruf in `api_210` steht in **WIP `asb_api.c`, nicht committet**.
+- Kontrollarm `HH_BIKE_API210=0`.
+
+**Messung** (LICENCE_C01, Katalog 45, `HH_BIKE_TEST=1` = Vollgas ab Bild 400):
+
+| Arm | Meldung | Fahrt bis Bild 480 |
+|---|---|---|
+| ROM | „API[210]: Nick 0 Kurs −1,571 Rolle 0“ | x 18656 → 19866, z bleibt −44795: **+x** |
+| Kontrolle | — | **−z** (18656, −44795 → −46006), die Spawnrichtung |

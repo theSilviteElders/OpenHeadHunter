@@ -66,6 +66,9 @@ int  bike_input_locked(void);
  * Starttors laden (sonst beim ersten Gebrauch). */
 void bike_gate_assets_init(void);
 
+/* (922) API[210]: Nick/Kurs/Rolle des Fahrzeugsatzes (rad). */
+void bike_set_orientation(float pitch, float yaw, float roll);
+
 /* (912) object.c, je Knochenplatz eines animierten Objekts: ersetzt beim
  * Fahrer das Quaternion durch die Posenmischung des DC.  q = x, y, z, w. */
 void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);

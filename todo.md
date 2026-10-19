@@ -62293,3 +62293,17 @@ Antwort auf (885). Dort war der Schalter `aiobj+0xb0` offen geblieben.
 - Gezeichnet werden in S22_GS nur Gegner (weiß, unverändert). Die Punkte liegen außerhalb der Reichweite, A/B-Bilder sind gleich.
 - Die neue Farbe ist also im Bild noch **nicht** belegt, nur der Pfad.
 - Regression 11/12/27/15: err=0.
+
+## (906) Radar: Gegner in der Farbe ihrer Alarmkategorie (enemy+0x4c8c)
+
+Anschluss an (905).
+- **ROM:** Der Gegnerast der Poolschleife färbt nach `0x8c25ba68[gegner+0x4c8c]`. Die Vorgaben aus `FUN_8c0b1434` (`0x8c0b1490..14a6`) sind weiß / gelb / gelb / rot, dieselbe Tabelle wie `BLIP_RGB` im Port.
+- **Port:** Bisher galt Stufe 0 für jeden Kontakt, weil nichts ein Objekt seinem Gegner zuordnete. Inzwischen gibt es `asb_enemy_index_for_object()`.
+- Neu ist `asb_enemy_alert_category(idx)`: Es liefert die Kategorie des Direktiven-Stand-ins (`dir.category` = `enemy+0x4c8c`, gesetzt von FUN_8c05ba96 bzw. `22 n`). Die Funktion steht in WIP `asb_api.c`, die Deklaration in `asb_level.h`.
+- Pool- und Rundblickweg (`hud_radar.c`) färben Gegner danach. Kontrollarm `HH_RADAR_ALERTCOL_OLD=1`.
+
+**Gemessen:**
+- S22_GS, Spur `HH_RADAR_TRACE=1`: Die gezeichneten Blips 5/6 sind die Gegner 3/4, Kategorie 0, weiß, wie zuvor.
+- MALL_SHOP mit `HH_HERO_GOTO` zwischen die FindHero-Gegner (Kategorie 2): Der Radar steht auf DANGER (Alarm 3) und ist gestört. Er zeigt dann keine Blips, auf der DC ebenso.
+- Ein Gegner mit Kategorie > 0 in Reichweite bei Alarm < 3 ist kopflos noch **nicht** im Bild belegt.
+- Regression 11/12/27/15: err=0. Ein einmaliges `band=3` bei 15 verschwand beim Wiederholen; es ist Fensterrauschen.

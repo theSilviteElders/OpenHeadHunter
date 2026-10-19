@@ -38,10 +38,12 @@
  * wie in todo.md (907) beschrieben (0x8c0f44d4..0x8c0f48de).
  *
  * ================= Was davon fehlt =================
- * Der Nickwinkel (satz+0x110 aus der Fahrzeugmatrix) ist im Port 0 --
- * das Rad folgt dem Boden nicht in der Neigung. Untergrund
- * (satz+0x128/0x12c je Bodenart, 0x8c240300) bleibt auf der Vorgabe 1/0.
- * Wheelie/Stoppie (satz+0x9c) und das Rueckrollen am Hang fehlen.
+ * Nichts mehr aus dieser Liste (Stand (923)): der Nickwinkel kommt seit
+ * (913) aus den Radauflagen, der Untergrund seit (916) aus der Bodenart
+ * unter dem Hinterrad. "Wheelie/Stoppie" (satz+0x9c) ist der tote
+ * Driftzweig, siehe unten. Rueckrollen am Hang gibt es auch auf der DC
+ * nicht: 0x8c0f7aaa klemmt v < 0 auf 0, ausser beim Kriechen (+0x158) --
+ * genau wie bike_drive.c.
  *
  * ================= Querdynamik (909) =================
  * Lenkung 0x8c0f39de..0x8c0f3e5c:

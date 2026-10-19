@@ -62516,3 +62516,53 @@ Im Spiel (S14_FA, `HH_BIKE_TEST=2`: 56 Bilder Rechtsausschlag unter Vollgas) dre
 **Offen:**
 - Der Posenmischer (s. o.), der Driftzustand `+0x9c` samt Auslöser `0x8c151fd8` und der Nickwinkel.
 - Ob andere Stellen des Ports (Starttor, Rennkamera) die alte Seitenrichtung voraussetzen, ist nicht geprüft. Sie lesen `rot[1]` nur.
+
+## (911) Fahrer-Posenmischer im Fahrertakt vollständig gelesen (Wissen, noch kein Code)
+
+**Ort und Hilfsfunktionen:**
+- Die Mischkette steht in `FUN_8c0f2ff4` bei `0x8c0f8394..0x8c0f8930` und arbeitet auf der Clipliste des Helden (`obj+0x40 → +0x8`).
+- `FUN_8c08ef88(A, B, erster, letzter, w)` mischt je Knoten mit `FUN_8c01174c`. Das ist ein **nlerp**: Bei negativem Skalarprodukt wird das Vorzeichen gedreht, dann gilt (1−w)·A + w·B, normiert über `fipr`/`fsrra`. Ein Slerp ist es nicht.
+- `FUN_8c08f004` mischt die Wurzelposition (Clip+8) linear.
+- **Clipreihenfolge:** wie `k_bike_poses` in `bike.c` (= API[242]). Slot 19 ist **„Jump“**: Das ist die namenlose Konstante `0x8c140b6c` aus `asb_api.c`, die dort noch fehlt.
+
+**Gewichte:**
+- L = |`+0x2c`|/35° (Stapel 0x150, Lenkerhaltung).
+- K = |min(1, v/(274 − 43,2)) · Lenkwinkel/Anschlag| (Stapel 0x14c, Körperneigung).
+- V = `satz+0x6c` (Vorbeugen).
+
+**Seitenwahl:**
+
+| Bedingung | Clips |
+|---|---|
+| `+0x2c` ≥ 0 | c8 = 1, c4 = 10 |
+| `+0x2c` < 0 | c8 = 2, c4 = 11 |
+| Lenkwinkel ≥ 0, `+0x2c` ≥ 0 | c0 = 7, bc = 3, b8 = 16, b4 = 12 |
+| Lenkwinkel ≥ 0, `+0x2c` < 0 | c0 = 7, bc = 4, b8 = 16, b4 = 13 |
+| Lenkwinkel < 0, `+0x2c` ≥ 0 | c0 = 8, bc = 5, b8 = 17, b4 = 14 |
+| Lenkwinkel < 0, `+0x2c` < 0 | c0 = 8, bc = 6, b8 = 17, b4 = 15 |
+
+**Kette:**
+- P_S = mix(mix(0, c8, L), mix(9, c4, L), V)
+- P_T = mix(mix(c0, bc, L), mix(b8, b4, L), V)
+- P = mix(P_S, P_T, K)
+- Knoten 19..22 → Clip 18 (BothFeetOnGround) mit `+0x70`, Knoten 15..18 → Clip 18 mit `+0x74`.
+- Am Ende P = mix(Clip 19 Jump, P, `+0x144`).
+
+**Zustände:**
+- **`+0x6c` (V):**
+  - s = (Gas' − Bremse)·(1 − Kupplung)·(1 − 1,4286·Schlupf).
+  - Dann s += clamp((v − 100)/50, 0, 1)·(1 − s), auf 0..1 klemmen, s = 0,2 + 0,8·s.
+  - d = v − v_alt. Ist d ≥ 0: a = min(1, 1,3987·d)·(1 − s)·Gas', sonst a = max(−1, 1,3987·d)·(1 − s)·Bremse.
+  - s −= 0,2·a; `+0x6c` += 0,05·(s − `+0x6c`), auf 0..1 geklemmt (`0x8c0f63c0..0x8c0f65ac`).
+- **`+0x70`/`+0x74` (Fußstützen, `0x8c0f4ecc..0x8c0f507c`):**
+  - Unter 4 km/h laufen beide mit 0,15 auf 1.
+  - Bei Schlupf > 0,1 und v < (|L| + 0,5)·32 und v·Schlupf > 1,08, oder bei Schlupf < 0,1 und v < 8: Ist der Lenkwinkel ≥ 0, läuft `+0x70` → 1 und `+0x74` ·0,85, sonst umgekehrt.
+  - Sonst beide ·0,85.
+- **`+0x144` (Sprunggewicht):** Am Boden 0,2·(1 − x) dazu, in der Luft (`+0x170`) ·0,9 (`0x8c0f37c4..0x8c0f3836`).
+
+**Bau-Plan:**
+- Ein Knochenhaken wie `hero_aim_pose_bone`: `bike_rider_bone(obj, slot, q)` in `bike.c`, aufgerufen aus `object.c` (WIP, also uncommittet wie die anderen Haken).
+- Die Clips 0..19 werden bei Bild 0 gelesen und gemischt; nlerp liegt in `bike.c`.
+- Die Wurzelpositionen (`FUN_8c08f004`) wendet der Port bei .AIA nicht an.
+
+**Werkzeug:** `tools/sh4_lift.py` zählt jetzt Pushes für Stapelargumente mit. Vorher las es nach jedem `push` den falschen Stapelplatz, im Fahrertakt an 47 Stellen. Die Hebungen aus (908)–(910) sind davon nicht betroffen: Jede dort genutzte Formel wurde roh gegengelesen.

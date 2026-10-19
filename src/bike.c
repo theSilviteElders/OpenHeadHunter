@@ -262,6 +262,13 @@ static void rider_pose(GameObject *rider, float throttle)
          * -- siehe todo.md (734). */
         float kk = fabsf(g.speed) / BK_YAW_SPEED; if (kk > 1.0f) kk = 1.0f;
         float lean = s * kk;
+        if (bike_rom() && g_drv.lock > 0.0f) {
+            /* (910) die Gewichte der DC-Posenmischung: Drehung = Lenkanteil
+             * +0x24/Anschlag (Stapel 0x154), Neigung = +0x2c/35 Grad (0x150).
+             * Die Schwellen 0,3/0,5 der Einzelclipwahl bleiben Port. */
+            s = g_drv.steer / g_drv.lock;
+            lean = g_drv.lean / 0.6108652f;
+        }
         const char *base = (throttle > 0.1f) ? "Forward" : "Straight";
         const char *turn = (s >  0.3f) ? "TurnRight" : (s < -0.3f ? "TurnLeft" : "");
         const char *lnm  = (lean >  0.5f) ? "LeanRight" : (lean < -0.5f ? "LeanLeft" : "");
@@ -457,7 +464,11 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     /* heading: the yaw rate needs speed, and reverses with it */
     float k = fabsf(g.speed) / BK_YAW_SPEED; if (k > 1.0f) k = 1.0f;
     float dir = g.speed < 0.0f ? -1.0f : 1.0f;
-    if (bike_rom()) player->rot[1] -= g_rom_yaw;      /* + = rechts = Gier abwaerts, wie bisher */
+    /* (910) Rechts lenkt im Bild nach RECHTS nur mit +=: die Bildfolge
+     * 405/440/460 von HH_BIKE_TEST=2 zeigte beim alten `-=` (auch im
+     * Kontrollarm) eine Linkskurve -- der Stand-in war seit dem
+     * Weltspiegel (661) seitenverkehrt. */
+    if (bike_rom()) player->rot[1] += g_rom_yaw;
     else player->rot[1] -= steer * BK_YAW_RATE * k * dir * dt;
     g.steer_vis += (steer - g.steer_vis) * (dt * 8.0f > 1.0f ? 1.0f : dt * 8.0f);
 
@@ -507,7 +518,8 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     /* the bike under the rider */
     obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);
     bike->rot[1] = player->rot[1];
-    bike->rot[2] = -g.steer_vis * 0.30f * k;          /* the lean */
+    bike->rot[2] = bike_rom() ? g_drv.roll                  /* (910) satz+0x118, in die Kurve */
+                              : -g.steer_vis * 0.30f * k;          /* the lean */
     player->rot[2] = bike->rot[2];
 
     rider_pose(player, throttle);

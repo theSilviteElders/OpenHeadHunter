@@ -59,7 +59,19 @@
  *   Kurs ist die Linie Hinterrad -> Vorderrad, beim Schlupf um
  *   1,5*satz+0x148*Kursaenderung weitergedreht (0x8c0f8fb4, im Port ohne
  *   den Zusatz S24*S30).
- * Die Schraeglage satz+0x2c (Bild) bleibt Stand-in.
+ *
+ * ================= Rolle und Neigung (910) =================
+ * FUN_8c09aa16(matrix, satz+0x110) baut die Fahrzeugmatrix aus Nick
+ * +0x110, Kurs +0x114 und ROLLE +0x118 (am Taktanfang mit Rolle 0 fuer die
+ * Physik, 0x8c0f3218/322a, am Ende mit Rolle). Die Rolle (0x8c0f7e8a):
+ *   +0x118 = alt + 0,2 * (+0x24 * Stapel 0x124 - alt),
+ *   Stapel 0x124 = 30 Grad * (1 - s140^3) / Anschlag   (0x8c0f3928/39de)
+ * -- also Lenkanteil mal einer Hoechstrolle, die von 0 im Stand auf 30
+ * Grad waechst. Die Neigung +0x2c (0x8c0f72ac) folgt dem Lenkwinkel mit
+ * 0,25 je Takt; +0x2c/35 Grad (Stapel 0x150) und Tempo*Lenkanteil (Stapel
+ * 0x14c) sind die Gewichte der Posenmischung 0x8c0f8394..0x8c0f8930.
+ * Der Driftzweig (satz+0x9c: Neigung aus dem Winkel zwischen Kurs und
+ * Bewegungsvektor +0xa0, 0x8c0f684e..) fehlt.
  */
 
 typedef struct {
@@ -82,6 +94,8 @@ typedef struct {
     float steer_cmd;  /* satz+0x28 */
     float steer;      /* satz+0x24, Lenkwinkel des Vorderrads (rad) */
     float lock;       /* Stapel 0x12c, Lenkanschlag 2..35 Grad */
+    float roll;       /* satz+0x118, Rolle des Fahrzeugs (rad) */
+    float lean;       /* satz+0x2c, Neigung fuer die Fahrerposen (rad) */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
 } BikeDrive;

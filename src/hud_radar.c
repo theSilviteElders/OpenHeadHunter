@@ -948,17 +948,17 @@ static void hud_radar_draw(void)
         float mz = (dx * sy_ + dz * cy_) * g_scale * sy;
         if (mx * mx + mz * mz > radius * radius) continue;   /* out of range */
 
-        /* Level 0 for every contact, deliberately, and NOT a placeholder
-         * that pretends to look anything up: the DC keys this on the
-         * enemy's own +0x4c8c, and this port has no mapping from a
-         * GameObject back to the ASB object reference that
-         * hud_radar_set_enemy_alert() is keyed by -- plus that setter's only
-         * caller, API[186], has zero call sites in the whole corpus (see
-         * (97a)). Two things are missing, not one. Writing a lookup against
-         * a key the objects do not carry would just be plumbing that always
-         * misses. White is the DC's own unaware colour, so the result is
-         * correct today rather than merely visible. */
-        uint32_t rgb = BLIP_RGB[0];
+        /* (906) The DC keys the colour on the enemy's own +0x4c8c (alert
+         * category 0..3, the directive's `category`). This used to be level 0
+         * for every contact because nothing mapped an object back to its
+         * enemy; asb_enemy_index_for_object() does now. Non-enemies keep
+         * level 0 here and get their (905) colour below. Control arm
+         * HH_RADAR_ALERTCOL_OLD=1: every contact white again. */
+        static int alert_old = -1;
+        if (alert_old < 0) alert_old = getenv("HH_RADAR_ALERTCOL_OLD") ? 1 : 0;
+        int slot = use_pool ? g_blips[i].handle : i;
+        int ei   = slot >= 0 ? asb_enemy_index_for_object(slot) : -1;
+        uint32_t rgb = BLIP_RGB[(ei >= 0 && !alert_old) ? asb_enemy_alert_category(ei) : 0];
         /* (905) The pool loop (0x8c0b2ddc..0x8c0b30d2) has two branches:
          * a record with an enemy (+0x18) takes the alert table above, every
          * other one the colour at r15+116 -- `0x8c25ba64` (API[420]'s second
@@ -973,8 +973,9 @@ static void hud_radar_draw(void)
             static unsigned char said[RADAR_BLIP_MAX];
             if (!said[i] && getenv("HH_RADAR_TRACE")) {
                 said[i] = 1;
-                fprintf(stderr, "[radar] Pool-Blip %d gezeichnet: %s, Farbe %06x\n", i,
-                        b->handle < 0 ? "Punkt" : "Objekt", (unsigned)(rgb & 0xffffff));
+                fprintf(stderr, "[radar] Pool-Blip %d gezeichnet: %s, Gegner %d Kategorie %d, Farbe %06x\n", i,
+                        b->handle < 0 ? "Punkt" : "Objekt", ei, ei >= 0 ? asb_enemy_alert_category(ei) : -1,
+                        (unsigned)(rgb & 0xffffff));
             }
         }
         col[0] = (float)((rgb >> 16) & 0xff) / 255.0f;

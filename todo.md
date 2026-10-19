@@ -62375,3 +62375,68 @@ Vorarbeit für den Nachbau von Gang und Drehzahl. Bisher ersetzen `bike.c`s `g_r
 - `satz+0x148` (Last 0..1, `0x8c0f4b78..0x8c0f4d46`) folgt dem Stapelwert 0x248: steigend mit 0,2·Differenz, fallend mit 0,4·Differenz, unter 0,2 → 0, geklemmt über `FUN_8c0f2748`.
 - 0x248 = (`0x8c1520d0` − Tempo·`0x8c1520d4`)/`0x8c1520d8` · (F − F₀) / (`0x8c2e1518` − … ) aus den **Kraftgliedern** des Stapels (0x168..0x17c, u. a. `satz+0x128`·`0x8c2e1a08`). Dazwischen speisen zwei Aufrufe `FUN_8c0528b0(1, "…" @0x8c140340/44, …)` den Motorklang.
 - **Folge:** Gang und Schaltschwelle wären allein nachbaubar. Die Drehzahl hängt aber an der Kräftebilanz der Fahrphysik und ist ohne sie nicht treu zu haben. Der Antriebsstrang gehört deshalb in das Gesamtvorhaben Motorradphysik (`FUN_8c0f2ff4` ab `0x8c0f3000`, `FUN_8c041a5c`) und ist kein eigener Schritt.
+
+## (908) Motorrad-Längsdynamik nach dem ROM gebaut (`src/bike_drive.c`); Abstimmtabelle aus (907) berichtigt
+
+**Werkzeug:** `tools/sh4_lift.py` (uncommittet, `tools/`) hebt einen ROM-Bereich in Pseudo-C. Es verfolgt Ausdrücke über Register, Stapelplätze, `mova`-Literale und `lds/fsts`-Bitmuster. Für `FUN_8c0f2ff4` sind das 1785 Zeilen, statt Ghidras CONCAT44-Rauschen.
+
+**Berichtigung (907):** Die Abstimmtabelle dort ist falsch abgelesen. `FUN_8c0f9654` **rechnet** die Werte (`0x8c0f9e40..0x8c0fa05c`):
+
+| Adresse | Formel | Wert (60 Hz) |
+|---|---|---|
+| `1518` (Antrieb Gang 1) | 81/0,3065 · Übers.[0] · 0,25 | 537,2 |
+| `151c` (Bremse) | (50² − 20²)·π/4/3/0,2726 | 2016,8 |
+| `1520` | 2,455/(Hz/2) · 1508/10 | 1,637 |
+| `1524` (Luft) | 1518 · 0,4/274² | 0,002862 |
+| `152c` | 1518 | |
+| `1530` | 1518 · 0,6 | |
+| `1534` | (1518 − 152c)/30 | 0 |
+| `1538`, `153c` | 1514 · 0,1 | 10 |
+| `1540` | 1,08/dt | |
+| `1544` | 1/1540 | |
+| `1548` (Tempo → U/min) | (Hz/2) · 1544/192,58 · 60 | 8,654 |
+| `154c` | 1/1548 | |
+| `1550` | 1508 · 4,91/800 · 2 | 2,455 |
+| `1554` | 10/dt | |
+| `155c` | 1558 · 2/1554 | |
+| `1568` | 1560 · 2/1554 | |
+
+Fest sind nur 1500 = 274, 1504 = 81, 1508 = 200 (Masse), 150c = 50, 1510 = 30, 1514 = 100, 1528 = 0,1, 1558 = 35°, 1560 = 2°, 1564 = 30°.
+
+**Einheiten:** Das Tempo `satz+0x18` ist **km/h**, die Höchstgrenze ist 274. Je Takt fährt das Rad Tempo/1,08 Einheiten, also 1 Einheit = 1 cm. Damit ist der Widerspruch aus (907) aufgelöst: Gang 1 bei 112 km/h ergibt 112 · 8,654 · 8,131 = 7880 U/min.
+
+**Die Kette** (Adressen in `bike_drive.c`):
+- **Drehmomentkurve** `FUN_8c0f2cb0`: Paare (U/min, Moment) ab `0x8c151ef4` = (100, 20), (3500, 56), (4500, 72), (8500, 81), (13000, 55), linear dazwischen. `FUN_8c0f2d60` (ein Aufrufer, `0x8c051d6a`) multipliziert die Momente mit 1,3 bzw. teilt sie wieder.
+- **Drehzahl:** zwei Federn `FUN_8c0f2860` (dieselbe Gestalt wie beim Laservisier), ausgekuppelt nach 0,25·(800 + 3·Tempo·1548·Übers.) bzw. 800 + 13200·Gas, eingekuppelt nach Tempo·1548·Übers. Gewichtet wird mit (1 − Kupplung)¹², geklemmt auf 800..13000. Der Begrenzer greift bei 13000 und löst unter 12000.
+- **Kräfte:**
+  - Antrieb = M · Übers. · (1 − Kupplung) · 0,8157.
+  - Bremse = Achse · (1 − v/274) · 0,8·151c · (0,75 + 0,5·min(1, Antrieb/(1518 − 300))).
+  - Motorbremse = (1 − Gas) · 0,1 · Antrieb.
+  - Luft = 1524·v².
+  - Hang = 1518 · 0,1 · Nick · 12/π, Träger = 1 − Nick · 2/π.
+- **„Last“ `satz+0x148` ist der RADSCHLUPF**, keine Motorlast. Er steigt, wenn die Reifenkraft (Antrieb − Widerstand + Bremse) über der Haftgrenze 1518 liegt (beim Schlupf 0,6·1518; unter 10 km/h von 100 an eingeblendet). Er senkt den Antrieb um 25 %, die Bremse um 130 % des Schlupfs. Die Drehzahlleiste zeigt 13000·Schlupf zusätzlich.
+- **Tempo:** v += dt · (Antrieb·Träger − Luft − Hang)/200 (`0x8c0f7a74`), v ≤ 274, unter 0 → 0. Ausnahme ist das Rückwärtskriechen über Achse `0x8c23ecb8`: −0,25 je Takt bis −3 km/h.
+
+**Im Port:**
+- `bike_drive_frame()` rechnet in ganzen 30-Hz-Takten.
+- `bike.c` nutzt das Modul für Tempo, Gang (`bike_gear` = `satz+0x34` + 1) und Drehzahl (Motorklang + Leiste). Die Lenkung bleibt Stand-in.
+- Der Nickwinkel ist 0. Die Schräglage wird durch den Lenkausschlag ersetzt. Der Untergrund bleibt auf der Vorgabe (128 = 1, 12c = 0). Wheelie/Stoppie (`satz+0x9c`) fehlen.
+- Rückwärts liegt im Port auf der Bremse im Stand.
+- Kontrollarm `HH_BIKE_ROM=0`, Spur `HH_BIKE_DRIVE_TRACE=1`, Selbsttest `HH_BIKE_DRIVE_TEST=1` (beim Anlegen des Rads).
+
+**Messung:**
+
+| | 0–100 km/h | Höchsttempo | Schaltpunkte | Vollbremsung aus 274 |
+|---|---|---|---|---|
+| Selbsttest | 1,67 s | 274 (nach etwa 15 s) | 114 / 152 / 173 / 216 / 237 km/h, um 7200–8400 U/min | 2,90 s |
+
+Im Spiel (S14_FA, Katalog 52, `HH_BIKE_TEST=3`, gleicher Startpunkt):
+
+| Arm | Bild 480 (80 Bilder Vollgas) | Höchsttempo |
+|---|---|---|
+| ROM | 76 km/h, Gang 1 | 274 km/h |
+| `HH_BIKE_ROM=0` | 76 km/h, Gang 3 | 151 km/h |
+
+Beide Arme prallen danach an dieselbe Wand vor dem Testpunkt. Die Rennzeiten der Lizenzprüfungen sind mit dem neuen Höchsttempo **nicht** nachgemessen.
+
+**Nächstes:** Querdynamik aus demselben Takt, also Schräglage `satz+0x24`/`+0x28`, Lenkachse `0x8c23eca0` über `0x8c151ff4` und Gierrate. Das ersetzt die Stand-in-Lenkung.

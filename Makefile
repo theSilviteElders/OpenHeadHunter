@@ -78,6 +78,7 @@ SRC_OBJS = \
     src/agd_loader.o \
     src/loat_marker.o \
     src/laser_sight.o \
+    src/bike_drive.o \
     src/hud_sprite.o \
     src/skillpoint_hud.o \
     src/inventory.o \

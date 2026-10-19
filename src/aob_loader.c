@@ -2652,9 +2652,27 @@ static uint32_t texa_now(void)
     return kmyGetFrameCount();
 }
 
+/* (904) Partikelzeichner FUN_8c0cb494: Position +0x16 je TEXA-Satz des
+ * Partikelmodells, je Partikel gesetzt. -1 = keine Vorgabe. Die Textur
+ * wird beim Einreichen gewaehlt, also wirkt die Vorgabe genau fuer die
+ * Streifen, die zwischen Setzen und Zuruecksetzen eingereicht werden. */
+static int g_texa_force = -1;
+void aob_texa_force_pos(int pos) { g_texa_force = pos; }
+
+int aob_texa_first_len(const AOBModel *model)
+{
+    if (!model) return 0;
+    for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        int ai = model->surf_texa[si];
+        if (ai >= 0 && ai < model->texa_anim_count) return model->texa_anims[ai].seq_len;
+    }
+    return 0;
+}
+
 static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
 {
     if (a->seq_len <= 0) return 0;
+    if (g_texa_force >= 0) return g_texa_force >= a->seq_len ? a->seq_len - 1 : g_texa_force;
     /* (872) Typ 4 (Flag 1) laeuft NICHT: `FUN_8c0ecbb4` nimmt den Waehler
      * [+8] und kappt ihn auf Laenge-1. Bisher lief hier jede TEXA frei --
      * die Hondas wechselten staendig die Farbe, Tuerleuchten blinkten. */

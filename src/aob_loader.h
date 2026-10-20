@@ -815,6 +815,12 @@ typedef struct {
     int        uvan_rep;
     int        uvan_paused;
     float      uvan_pause_n;
+    /* (954) Typ+0x50: the OR of every COLS block's leading u16
+     * (FUN_8c0bfb48 -> record+2, FUN_8c0bfd48 0x8c0c0318).  The same
+     * surface-mask scheme as .ACT: 0x1000 Shot, 0x2000 Decal, the low bits
+     * the material.  FUN_8c06fd20 takes a blast candidate only with
+     * 0x1000|0x2000, FUN_8c06f978 an enemy only with 0x1000. */
+    uint32_t   col_flags;
 } AOBModel;
 
 /* (868) API[46] FUN_8c021da0 -> FUN_8c113016(obj, n): restart every UVAN

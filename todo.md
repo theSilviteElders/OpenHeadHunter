@@ -63323,3 +63323,27 @@ t = API[49]('Enemies\\', 'LatinoBiker'); API[82](t, 'Enemies\\', 'Enemy_Normal',
 - Wandkontakte 0 in beiden Armen.
 - Die VR-Profile von LICENCE_AA03 antworten auf Treffer mit Ziel 14 Stumble, nicht mit 12.
 - Regression 11/12/15: `err=0`.
+
+## (939) Ziel 14 Stumble: Rückstoß-Clip, dann zurück; vorher stand ein getroffener VR-Gegner für immer
+
+**ROM:**
+- `FUN_8c0656d4` (Ziel 14) schiebt in LIFO-Reihenfolge: Stumble(−1) (`FUN_8c0e1df4`, Warteschlangentyp 0x28), Rückruf `0x8c01bc0a`, Quick_Turn_Towards `+0x4bb0` (letzte Heldenposition), Goal_Completed. Ohne `+0x4cac` löscht es vorher das Zielen.
+- Der Ausführer `FUN_8c0defc0` unterscheidet nach seinem Argument:
+  - ≠ 0: Anim **37 `STUMBLE_BACKWARDS`**;
+  - = 0: Gier nach der Schussrichtung `+0x4bc4` (oder +π, wenn die Abweichung > 90° ist), dann 37 bzw. **50 `STUMBLE_FORWARDS`**.
+  - Überblendung 3, geduckt 10. Fertig, wenn `aiobj+0x12c` (Clip zu Ende).
+
+**Port** (**WIP `asb_api.c`**):
+- Ziel 14: Clip 37 abspielen, auf das Ende warten, zur letzten Heldenposition drehen, Goal_Completed.
+- Unterziel 0x28: Clip 37 statt „SHOT_FRONT“. Die Schussrichtung `+0x4bc4` führt der Port nicht, deshalb immer 37.
+- Kontrollarm wie (938): `HH_DODGE=0`.
+
+**Messung** (LICENCE_AA03, `HH_HIT_ENEMY=300:0`, 50 s, 20 Treffer):
+
+| Arm | Ziel 14 | zurück zu Ziel 2 |
+|---|---|---|
+| ROM | 5× (je `NORMAL_STUMBLE_BACKWARDS`, 27 Takte) | 5× |
+| Kontrolle | 1× | nie |
+
+- In der Kontrolle stand der Gegner nach dem ersten Treffer bis zum Ende: Ziel 14 hat Laufzeit 99999999, und nichts schloss es.
+- Regression 12/27/48: `err=0`.

@@ -3,10 +3,12 @@
 
 #include "mine_pool.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "agd_loader.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "object.h"
@@ -26,6 +28,7 @@ typedef struct {
     int index;       /* +0x0c */
     int mine;        /* +0x10, object handle or -1 */
     int explosion;   /* +0x14, object handle or -1 */
+    float age;       /* (951) the port's +0x08 in seconds */
 } MineSlot;
 
 static MineSlot s_slots[MINE_POOL_SLOTS];
@@ -82,6 +85,13 @@ int mine_pool_init(void)
         /* FUN_8c0c69dc(1.0, mine, "Sunlight") -- the same per-object SUN
          * intensity API[24] sets; see lighting.h. */
         asb_bind_object_to_named_light(sl->mine, "Sunlight", 1.0f);
+        /* (951) the type's scripts (DSO_MINE: event 0x1e laid, 0x1d shot ->
+         * API[531], 0x1f -> API[206] blast with the event's 300/500) come
+         * with the object, as in grenade_pool.c; without them a detonation
+         * hurt nobody. */
+        int missing = 0;
+        int ns = agd_attach_type_scripts(m, "Mine", &missing);
+        if (i == 0) fprintf(stderr, "[mine] slot 0: %d Skript(e)%s\n", ns, missing ? ", fehlende" : "");
     }
 
     s_ready = 1;
@@ -133,6 +143,7 @@ int mine_pool_lay(const float pos[3])
         sl->in_use  = 1;
         sl->state   = 0;
         sl->counter = 0;
+        sl->age     = 0.0f;
         mine_dispatch(sl->mine, MINE_EVENT_LAID, 0x19, 0);
         fprintf(stderr, "[mine] laid in slot %d at (%.0f, %.0f, %.0f)\n",
                 i, pos[0], pos[1], pos[2]);
@@ -159,6 +170,7 @@ int mine_pool_detonate_by_handle(int object_handle)
 
         mine_dispatch(sl->mine, MINE_EVENT_DETONATE, 300, 500);
         sl->state = 3;
+        sl->age   = 0.0f;
 
         if (m) m->flags &= ~OBJ_FLAG_VISIBLE;
         if (e) {
@@ -190,19 +202,139 @@ void mine_pool_reset(void)
     s_ready = 0;
 }
 
-/* The DC runs FUN_8c09d2e8 every frame from FUN_8c04d830 -- the update
- * that includes the proximity trigger.  This port has the hook but not
- * that logic; for now it only carries the self-test.
- *
- * HH_MINE_TEST=1 lays a mine at the player and detonates it one second
+/* (951) FUN_8c09d03c: is `o` a MOVING object within r of the mine with a
+ * free line from the mine?  The DC compares the object's transform with
+ * its last-frame position obj+0x50 against 4*scale^2 (2 units a tick at
+ * 30 ticks a second) -- the port keeps its own last positions and asks
+ * for more than 60 units a second. */
+#define MINE_TRACK 65
+static float s_prev[MINE_TRACK][3];
+static int   s_prev_ok[MINE_TRACK];
+
+static int mine_sees_mover(const GameObject *m, const GameObject *o, int track, float r, float dt)
+{
+    if (!m || !o) return 0;
+    float dx = o->pos[0] - m->pos[0], dy = o->pos[1] - m->pos[1], dz = o->pos[2] - m->pos[2];
+    if (dx*dx + dy*dy + dz*dz > r*r) return 0;
+    if (track < 0 || track >= MINE_TRACK || !s_prev_ok[track] || dt <= 0.0f) return 0;
+    float vx = o->pos[0] - s_prev[track][0], vy = o->pos[1] - s_prev[track][1], vz = o->pos[2] - s_prev[track][2];
+    if (vx*vx + vy*vy + vz*vz < (60.0f*dt) * (60.0f*dt)) return 0;
+    float a[3] = { m->pos[0], m->pos[1] + 20.0f, m->pos[2] };
+    float b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+    return asb_line_of_sight(a, b);
+}
+
+/* FUN_8c09d14c: the hero first, then every live enemy. */
+static int mine_trigger_check(const GameObject *m, float r, float dt)
+{
+    ObjectManager *mgr = objman_get_global();
+    int ps = asb_get_player_slot();
+    GameObject *pl = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
+    if (mine_sees_mover(m, pl, 0, r, dt)) return 1;
+    int n = asb_enemy_spawn_count();
+    for (int i = 0; i < n && i + 1 < MINE_TRACK; i++) {
+        if (asb_enemy_is_dead(i)) continue;
+        if (mine_sees_mover(m, asb_enemy_spawn_object(i), i + 1, r, dt)) return 1;
+    }
+    return 0;
+}
+
+static void mine_track_update(void)
+{
+    ObjectManager *mgr = objman_get_global();
+    int ps = asb_get_player_slot();
+    GameObject *pl = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
+    if (pl) { memcpy(s_prev[0], pl->pos, sizeof(s_prev[0])); s_prev_ok[0] = 1; }
+    int n = asb_enemy_spawn_count();
+    for (int i = 0; i < n && i + 1 < MINE_TRACK; i++) {
+        GameObject *o = asb_enemy_spawn_object(i);
+        if (o) { memcpy(s_prev[i + 1], o->pos, sizeof(s_prev[0])); s_prev_ok[i + 1] = 1; }
+        else s_prev_ok[i + 1] = 0;
+    }
+}
+
+int mine_pool_slot_state(int slot, float pos[3])
+{
+    if (s_ready != 1 || slot < 0 || slot >= MINE_POOL_SLOTS || !s_slots[slot].in_use) return -1;
+    GameObject *m = slot_obj(s_slots[slot].mine);
+    if (pos && m) memcpy(pos, m->pos, 3 * sizeof(float));
+    return s_slots[slot].state;
+}
+
+/* (951) FUN_8c09d2e8, per slot in use, the counter +0x08 in 30-Hz ticks
+ * (fps>>1 = one second), here in seconds:
+ *   0  arming: after 4 s -> 1
+ *   1  armed, blinking (+0x1a4 of the mine, not ported); a mover within
+ *      200 (FUN_8c09d14c) -> 2, the beep FUN_8c0d6462(cache slot 1)
+ *      (name not read -- silent)
+ *   2  triggered, full light; tick 1: FUN_8c09d8c4 (the enemies that see
+ *      it, enemy+0x4cd4 -- asb_api.c); from 0.5 s a mover within 500 ->
+ *      FUN_8c09d6b0, the detonation
+ *   3  exploded: after 1 s the slot is free, the explosion's emitters stop
+ * HH_MINE_TRIGGER=0 keeps (881)'s script-only detonation. */
+static void mine_states_tick(float dt)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_MINE_TRIGGER"); on = !(e && e[0] == '0'); }
+    if (!on || s_ready != 1) return;
+    for (int i = 0; i < MINE_POOL_SLOTS; i++) {
+        MineSlot *sl = &s_slots[i];
+        if (!sl->in_use) continue;
+        GameObject *m = slot_obj(sl->mine);
+        sl->age += dt;
+        switch (sl->state) {
+        case 0:
+            if (sl->age >= 4.0f) { sl->state = 1; sl->age = 0.0f;
+                                   fprintf(stderr, "[mine] slot %d scharf\n", i); }
+            break;
+        case 1:
+            if (sl->age >= 1.0f) {
+                sl->age -= 1.0f;                               /* the blink period */
+                if (getenv("HH_MINE_TRACE") && m) {
+                    float best = 1e9f; int bi = -2;
+                    ObjectManager *mg = objman_get_global();
+                    int ps = asb_get_player_slot();
+                    GameObject *pl = (mg && ps >= 0 && ps < mg->count) ? mg->slots[ps] : NULL;
+                    for (int k = -1; k < asb_enemy_spawn_count(); k++) {
+                        GameObject *o = k < 0 ? pl : asb_enemy_spawn_object(k);
+                        if (!o) continue;
+                        float dx = o->pos[0]-m->pos[0], dy = o->pos[1]-m->pos[1], dz = o->pos[2]-m->pos[2];
+                        float d = sqrtf(dx*dx+dy*dy+dz*dz);
+                        if (d < best) { best = d; bi = k; }
+                    }
+                    fprintf(stderr, "[mine] slot %d: naechster %s %d bei %.0f\n", i, bi < 0 ? "Held" : "Gegner", bi, best);
+                }
+            }
+            if (mine_trigger_check(m, 200.0f, dt)) {
+                sl->state = 2; sl->age = 0.0f;
+                fprintf(stderr, "[mine] slot %d ausgeloest\n", i);
+            }
+            break;
+        case 2:
+            if (sl->age >= 0.5f && mine_trigger_check(m, 500.0f, dt))
+                mine_pool_detonate_by_handle(sl->mine);
+            break;
+        case 3:
+            if (sl->age >= 1.0f) {
+                sl->in_use = 0;
+                GameObject *e = slot_obj(sl->explosion);
+                if (e) e->flags &= ~OBJ_FLAG_VISIBLE;
+            }
+            break;
+        }
+    }
+    mine_track_update();
+}
+
+/* HH_MINE_TEST=1 lays a mine at the player and detonates it one second
  * later, through mine_pool_lay() and the same detonation path API[531]
- * reaches.  It exists because nothing in this port lays a mine: the DC's
- * layer is FUN_8c09d238, whose caller was not found, and DSO_MINE.ASB
- * only calls API[531] from a branch something else has to reach first. */
+ * reaches. */
 void mine_pool_tick(float dt)
 {
     static int   phase;
     static float t;
+
+    mine_states_tick(dt);
 
     if (phase == 3) return;
     if (phase == 0) {

@@ -63443,3 +63443,29 @@ Umsetzung des Plans aus (942).
 - Bewusstseinstabelle `+0x4cbc`: Auf der DC flieht ein Werfer womöglich nicht vor der eigenen Granate. Im Port flieht Gegner 3 vor seiner eigenen, die 460 entfernt noch in der Luft ist.
 - 0,65-s-Sperre `+0x4c8c`, die Sonderfälle von Ziel 17 (`FUN_8c06583c`/`FUN_8c065754`), Licht und Partikel der Explosion, Drall.
 - Ohne `HH_GRENADE_ALWAYS` gilt der ROM-Würfel 1/8 je Eintritt in Ziel 2.
+
+## (944) Ziel 19 Alerted: der 10-s-Nähezähler (Bit 0x4) und der Gang zur Alarmposition
+
+**ROM:**
+- **Auslöser** (`FUN_8c059384`, 0x8c059890..0x8c059926): Ist der Held näher als **200** (`+0xd0`, Literal 0x8c0598d8), zählt `+0x4c64` hoch. Bei (fps/2)·10 = **10 s** setzt die Funktion Bit `0x4`, schreibt die Heldenposition nach `+0x4bb0` und nullt den Zähler. Weiter weg ist der Zähler 0. **Eine Sichtbedingung gibt es nicht.**
+- `0x4` ist die Bedingung des Blocks `Alerted` (Priorität 7) mit der Kette 19 (900) → 1 → 18. Der Port setzte das Bit nie, Ziel 19 war unerreichbar.
+- **Handler** `FUN_8c065184` (LIFO), ausgeführt in dieser Reihenfolge:
+  1. Halt;
+  2. Quick_Turn_Towards zur globalen Alarmposition `0x8c235588`;
+  3. Get_Within_Range 400 mit Tempo **1,55**;
+  4. Set_Focus auf sie;
+  5. Get_To mit Toleranz 50 und Tempo 1,0;
+  6. Goal_Completed.
+
+  Geschossen wird in diesem Ziel nicht. Einen Fehlschlag (`+0x148`) prüft der Handler nicht: Bei unerreichbarem Ziel steht der Gegner bis zum Ablauf.
+
+**Port** (**WIP `asb_api.c`**):
+- Zähler `near_ticks` in der Wahrnehmung.
+- Ziel 19: rennen bis 400, dann gehen bis 50, Ende. Unerreichbar: stehen. Ohne gültige Alarmposition gilt die eigene letzte Sichtung.
+- Kontrollarm `HH_ALERTED=0`: kein Zähler, Ziel 19 wie bisher über den Kampfzweig.
+
+**Messung** (S27_HQ_3, `HH_HERO_GOTO="100:-10702:1080:-536:0"`, Jack 150 hinter der Wache 1 und hinter einer Wand):
+- ROM-Arm: nach 10 s „Held 10 s unter 200 -> Alerted (0x4)“ → Ziel 19. Die Alarmposition ist Jacks Platz und vom Graphen aus nicht erreichbar; die Wache steht.
+- Kontrolle: Gegner 1 bleibt bei 42.
+- Auf der anderen Seite (−11002) sieht die Wache Jack sofort.
+- Regression 11/12/27: `err=0`.

@@ -63635,3 +63635,35 @@ Regression 11/12/27: `err=0`.
 - Regression 11/12/27: `err=0`.
 
 **Als Nächstes:** `FUN_8c09d2e8` (Annäherungszünder, 284 Zeilen). `FUN_8c09d8c4` setzt die Gegnertabelle `+0x4cd4` („Mine gesehen“, Sichtlinie aus Pool-Platz +0x10). `FUN_8c09d7d4` lässt vor gesehenen Minen unter 500 fliehen: Gefahrtyp 2, Ziel 17 mit Sonderfall `FUN_8c06583c`.
+
+## (951) Der Minenzünder: `FUN_8c09d2e8` als Zustandsautomat, `DSO_MINE` hängt jetzt an der Mine
+
+**ROM** `FUN_8c09d2e8` (je Bild aus `FUN_8c04d830`, je belegtem Platz; Zähler `+0x08` in Takten, fps/2 = 1 s):
+
+| Zustand | Verhalten |
+|---|---|
+| 0 | nach 4 s → 1 (scharf) |
+| 1 | Blinken (`Mine+0x1a4` = 32..128 über `FUN_8c09cda4`, Periode 1 s). `FUN_8c09d14c(Platz, 200)` → 2 und Piepton `FUN_8c0d6462(Cache G_8c2400a0, Platz 1)` |
+| 2 | Helligkeit 255. Takt 1: `FUN_8c09d8c4` (Gegner, die sie sehen, `+0x4cd4`). Ab 0,5 s mit `FUN_8c09d14c(Platz, 500)` → `FUN_8c09d6b0` (Zündung) |
+| 3 | nach 1 s Platz frei, Emitter der Explosion aus |
+
+- **`FUN_8c09d14c`** prüft erst den Helden (`G_8c2e1a38`), dann jeden lebenden Gegner mit `FUN_8c09d03c`: Abstand ≤ r, das Objekt **bewegt sich** (Transform gegen `obj+0x50` > 4·scale², 2 Einheiten je Takt) und die Sichtlinie von der Mine ist frei. Stillstehen löst also nicht aus, auch nicht beim Leger.
+- **`FUN_8c09d6b0`** hat keine Zustandsprüfung. Die Kandidaten des Flächenschadens filtert die DC über `Typ+0x50` (Bit `0x1000|0x2000`, 0x8c06fd86, `FUN_8c06fd20`). Den Schreiber für gewöhnliche Typen finde ich nicht: keine API, keine Speicherung im Typcode. Gefunden sind nur Greywolfs Unterziel 0x36 und `FUN_8c01fdb0`.
+
+**Port:**
+- **`mine_pool.c`** (committet):
+  - Zustandsautomat in Sekunden. Bewegungsprüfung über die eigenen letzten Positionen (> 60 Einheiten/s), Sichtlinie +20/+50.
+  - `mine_pool_slot_state()`.
+  - **Die Typskripte hängen jetzt an der Mine** (`agd_attach_type_scripts`, wie im Granatenpool). Vorher zündete eine Mine, ohne jemanden zu verletzen.
+  - Blinken und Piepton fehlen.
+  - Kontrollarm `HH_MINE_TRIGGER=0`, Diagnose `HH_MINE_TRACE=1`.
+- **WIP `asb_api.c`:** API[206] schickt kein 0x1d an das eigene Quellobjekt. Als Ersatz für den ungelesenen Typfilter verhindert das, dass `DSO_MINE` über 0x1d → API[531] ein zweites Mal zündet; vorher gab es 2 Explosionen und Jack nahm 2× 70 Schaden.
+
+**Messung** (S27_HQ_3, `HH_FIRE_TEST=1 HH_WEAPON=9 HH_QUICK_ITEMS=6 HH_WALK_TEST=420:520 HH_HERO_GOTO=20:-10000:1080:720:0`):
+- Mine gelegt → scharf → Jack läuft los → ausgelöst → gezündet.
+- „blast: player at d=50 takes 70.0“, „enemy 5 in blast for 70 -> -30 hp“, eine Explosion.
+- Solange Jack stand, löste nichts aus (Diagnose: „nächster Held bei 40“).
+- Kontrolle `HH_MINE_TRIGGER=0`: gelegt, 0 Auslösungen.
+- Regression 11/12/27: `err=0`.
+
+**Offen:** Gegner bemerken die Mine (`FUN_8c09d8c4`, `+0x4cd4`) und fliehen (`FUN_8c09d7d4`, Gefahrtyp 2, Ziel-17-Sonderfall `FUN_8c06583c`). Außerdem der Schreiber von `Typ+0x50`.

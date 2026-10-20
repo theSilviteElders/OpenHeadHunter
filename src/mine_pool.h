@@ -75,6 +75,9 @@ int  mine_pool_lay(const float pos[3]);
 /* FUN_8c09d640 + FUN_8c09d6b0.  Returns the slot detonated, or -1. */
 int  mine_pool_detonate_by_handle(int object_handle);
 
+/* (951) a slot's state 0..3 and the mine's position; -1 = not in use. */
+int  mine_pool_slot_state(int slot, float pos[3]);
+
 /* FUN_8c09d1ea. */
 int  mine_pool_has_free_slot(void);
 

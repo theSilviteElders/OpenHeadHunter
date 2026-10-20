@@ -63610,3 +63610,28 @@ Danach wie in (943): unter 500, Sichtlinie, Bit `0x800`, `+0x4c7c` = 550², `+0x
 Ohne die Sperren flohen die Werfer schon, während ihre eigene Granate noch beim Abwurf war, und liefen in die Explosion. Die Wurfzahlen schwanken mit dem Würfel (Rauschen), die Richtung des Effekts ist eindeutig.
 
 Regression 11/12/27: `err=0`.
+
+## (950) Jack legt Minen: Heldenzustand 2 ruft den Minenpool — der fehlende Aufrufer von `FUN_8c09d238`
+
+**Aufrufer:** `mine_pool.h` und der alte Tabelleneintrag kannten keinen Aufrufer des Legers `FUN_8c09d238`. Die Literalsuche findet ihn in `FUN_8c103172` (0x8c1079d4; Pool-Wort 0x8c107a98). Außerdem gehört der 5-Platz-„Gefahrenmarker“-Pool 0x8c24d47c der alten Notiz zum **Minenpool**; `FUN_8c09d640` ist API[531].
+
+**ROM:**
+- **Zustand:** `FUN_8c103172` verzweigt über `ctx+0x80` (0x8c103f04, 14 Fälle, Tabelle 0x8c103f2c). Fall 2 (ab 0x8c10784c) spielt den Clip `ctx+0x194`; in JACK.AAD ist das `CROUCH_ADAPT_MINE` mit 46 Bildern.
+- **Bild 18:** `FUN_8c0d6462` (Klangcache `G_8c2400a0`, Platz 2, Lautstärke 0,7, bis 2000).
+- **Bild 31** (0x8c107990): Handpunkt (−24,64, −37,32, −39,61) durch die Matrix des Heldenobjekts, dann `FUN_8c077d9c`, dann `FUN_8c09d238`, dann `FUN_8c0ffe74`; Gegenstand 91 wird gezählt und verbraucht.
+
+**Port:**
+- Committet: **`src/hero_mine.c/.h`**.
+  - Feuer mit Waffe 9 bei vorhandenem `h_mine` (Gegenstand 6) und freiem Minenplatz startet den Clip. Jack steht still (`kmySetPlayerInputSuppressed`), bis der Clip zu Ende ist.
+  - Bei Bild 31 legt `mine_pool_lay()` die Mine, 40 vor die Füße. Den Matrixversatz im Modellraum der DC übertrage ich nicht, `FUN_8c077d9c` ist ungelesen.
+  - Danach wird ein Stück aus dem Inventar genommen.
+  - Der Klang bei Bild 18 (Name hinter Cache-Platz 2) bleibt stumm.
+  - Kontrollarm `HH_HERO_MINE=0`.
+- WIP `player_fire.c`: der Aufruf nach dem Prüfstand-Auto-Feuer.
+
+**Messung** (S27_HQ_3, `HH_FIRE_TEST=1 HH_WEAPON=9 HH_QUICK_ITEMS=6,6`):
+- 2× „Jack: CROUCH_ADAPT_MINE (46 frames)“, dann Minen 0 und 1 gelegt; Bestand 2 → 1 → 0.
+- Bild `docs/hero_lays_mine_950.png`: Jack in der Hocke, Bild 75.
+- Regression 11/12/27: `err=0`.
+
+**Als Nächstes:** `FUN_8c09d2e8` (Annäherungszünder, 284 Zeilen). `FUN_8c09d8c4` setzt die Gegnertabelle `+0x4cd4` („Mine gesehen“, Sichtlinie aus Pool-Platz +0x10). `FUN_8c09d7d4` lässt vor gesehenen Minen unter 500 fliehen: Gefahrtyp 2, Ziel 17 mit Sonderfall `FUN_8c06583c`.

@@ -63695,3 +63695,21 @@ Regression 11/12/27: `err=0`.
 Im Kontrollarm läuft Gegner 5 weiter und ist nach 0,5 s außer Reichweite, darum zündet die Mine nie. Im ROM-Arm erstarrt er, flieht danach und zündet sie als Beweger unter 500 selbst.
 
 Regression 11/12/27: `err=0`.
+
+## (953) Flächenschaden trifft nur SICHTBARE Objekte: Die Ausnahme aus (951) war die Sichtbarkeitsregel des ROM
+
+**ROM** `FUN_8c06fd20` (Knockback und Ereignis 0x1d an Objekte im Radius). Die Kandidatenliste kommt aus `FUN_8c116178`; je Kandidat (0x8c06fd6a..0x8c06fd94):
+- Objektbyte `+3` (Sichtbarkeit, das Byte von API[21]/[22]) = 0 → übersprungen;
+- sonst wird nur geprüft, wenn `Typ+0x50` Bit `0x1000` oder `0x2000` trägt.
+
+Sowohl `DSO_MINE` als auch `DSO_GRENADE` verstecken sich mit API[21], bevor sie API[206] rufen. Die DC schließt die explodierende Quelle also über die Sichtbarkeit aus, nicht über einen Sonderfall.
+
+Einordnung der Leser von `0x1000` (Suche nach `mov #80,r0` mit dem Literal in der Nähe): Mehrere Treffer sind keine Typbits, sondern **Abfragemasken der Kollision** (`0x1000` = Shot, `0x3000` = Shot|Decal), etwa in `FUN_8c09d03c`/`FUN_8c10ee30`. Echte Leser von `Typ+0x50` sind `FUN_8c06fd20` und `FUN_8c06f978` (Gegnerschaden, 0x8c06f9c4). Echte Schreiber sind nur Greywolfs 0x36 und `FUN_8c01fdb0`; der Rest muss mit dem Typ geladen werden (ungefunden).
+
+**Port** (**WIP `asb_api.c`**): Die Quellausnahme aus (951) ist entfernt. API[206] überspringt unsichtbare Objekte. Kontrollarm `HH_BLAST_VISIBLE=0`.
+
+**Messung:**
+- Mine in S27_HQ_3 (Aufbau wie (951)): ROM-Arm 1 Zündung, 1 Helden- und 1 Gegnertreffer. Kontrolle: 2 Zündungen, 2 + 2 Treffer, die Doppelzündung aus (951).
+- Granate in S22_GS (`HH_GRENADE_ALWAYS=1`): „blast: player at d=136 takes 40.0“ wie in (943). Die frühere Zeile „event 0x1d to 1 object, 1 rigid body pushed“ entfällt; das war die versteckte Granate selbst.
+- Die Zapfsäulensonde (`HH_OBJ_EVENT_AT=2880`) erreicht in 80 s ihr Bild nicht: ungemessen.
+- Regression 11/12/27: `err=0`.

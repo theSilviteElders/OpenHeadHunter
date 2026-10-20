@@ -63522,3 +63522,39 @@ Umsetzung des Plans aus (942).
 - Kontrolle `HH_STUN=0`: dieselben 3 Schüsse machen je 10 Schaden (40 → 10 hp), nichts fällt, Jack ist bei Bild 1100 tot (Fortsetzen-Bildschirm).
 - Bild `docs/enemy_stunned_946.png`: der betäubte Gegner am Boden, dahinter ein zweiter im Kniestand.
 - Regression 11/12/27: `err=0`.
+
+## (947) Kameraden bemerken einen betäubt Liegenden: `FUN_8c01f5a4` (0x200000/0x20000000) und Ziel 44 Investigate_Enemy_Down
+
+**ROM:**
+- **Flagge `+0x4cf0`** = „liegt“: Ziel 43 Stun setzt sie auf 1 (`FUN_8c0647b4`, 0x8c0647be), der Zielwechsel `FUN_8c059ae0` nullt sie (0x8c059b20). Im Port heißt das: das Ziel ist 43.
+- **Scan `FUN_8c01f5a4`** (aus der Wahrnehmung 0x8c059448, im 8-Takt-Schlitz): für jeden anderen Gegner mit `+0x4cf0`, der in der eigenen Merkliste `+0x4bc8[j]` noch fehlt, prüft `FUN_8c01f6b8`:
+  - 3D-Abstand;
+  - Sichtkugel `FUN_8c01df60` auf seine Position +50;
+  - zweite Sichtlinie von +70 auf +50.
+
+  Es gilt der letzte Treffer der Schleife. Bei mehr als **250**: Bit `0x200000` (Block `NoticedSomething`, Priorität 4: Kopfmodus, Halt, Reaction 100, dann Ziel 44) und `+0x4bb0` = seine Position. Sonst: `0x20000000` (zweiter Block `Alerted`, Priorität 2 → FindHero) und `+0x4bc8[j] = 1`.
+- **Ziel 43** endet über den Rückruf 0x8c01bbd8 → `FUN_8c05d66e`: Alle Gegner löschen den Liegenden aus ihrer Merkliste.
+- **Ziel 44** = `FUN_8c064e34` (LIFO), in Ausführungsreihenfolge:
+  1. Get_To `+0x4bb0` (laufen, Tempo 1,55, Toleranz 150);
+  2. Remove_Aim;
+  3. UnReady_Weapon;
+  4. Halt;
+  5. Play_Other_Anim 51 (LOOKAROUND);
+  6. Goal_Completed.
+
+  Fehlschlag (`+0x148`): Speech (1, 3, 1) und fertig.
+
+**Port** (**WIP `asb_api.c`**):
+- Felder `seen_down[]` und `down_pos`, Scan in der Wahrnehmung, Löschen beim Ende von Ziel 43, Handler für Ziel 44.
+- Nicht übertragen: die Sperre 0x8c01f63e (`+0x15c` und Ziel 10).
+- Kontrollarm `HH_SEE_DOWN=0`.
+- Prüfstand `HH_HIT_ENEMY=<takt>:<gegner>:3` = einmal betäuben; `HH_NO_NOISE=1` unterdrückt die Lärmmeldung `0x8000000`.
+
+**Messung** (S27_HQ_3, `HH_NO_NOISE=1 HH_HIT_ENEMY=200:1:3`, 60 s):
+- Gegner 3 sieht den liegenden Gegner 1 auf 1003 → 8× NoticedSomething → Reaction → Ziel 44.
+- Die Liegestelle (−10852, −536) ist von Knoten 20 aus nicht erreichbar („walk given up“): Fehlschlagszweig, dann FindHero. Gegner 0 bemerkt ihn auf 1279..1041 im Lauf.
+- Kontrolle: 0 Bemerkungen, kein Ziel 44.
+- Ohne `HH_NO_NOISE` hält Ziel 42 (Priorität 6, Gegner 7 schießt ab Levelstart) die Kameraden fest. Der Block greift dann nicht, wie es die Prioritäten verlangen.
+- Opfer 0/2/4/5 sah niemand.
+- Die Nahbemerkung (≤ 250, `0x20000000`) ist ungemessen.
+- Regression 11/12/27: `err=0`.

@@ -63058,3 +63058,44 @@ Nachtrag zu (928):
 - **Port** (**WIP `asb_api.c`**): `asb_enemy_goal2_tick` nimmt 320 für Profile mit `weapon == 2`.
 - **Korpus** (`tools/api_num_args.py 172 --tuples 60`): Waffe 2 tragen `SyndicateMember_Patrol` (einmal), `LabGuard_Guard` und `Adam2`. Das passt zu (252): Schrotflinten gehen nah heran und nehmen keine Deckung (Typsatz `+0x54` aus `weapon == 2`).
 - **Nicht im Bild gemessen:** Ziel 2 eines Spas-Trägers ließ sich kopflos nicht auslösen. Gebaut ist nur der Zahlenwert.
+
+## (931) Gegnerziel 1 FindHero nach dem ROM: Alarmposition, dann Suchpunkte in Runden
+
+**Zuordnung berichtigt** (die braf-Tabelle von `FUN_8c059f84` rechnet von 0x8c05a022 aus, nicht von 0x8c05a028):
+
+| Ziel | Handler |
+|---|---|
+| 1 FindHero | `FUN_8c064938` |
+| 2 Angriffsplaner | `FUN_8c0641cc` (928) |
+| 5 Patrouille | `FUN_8c0635e0` |
+
+`FUN_8c0635e0` hatte ich zunächst für FindHero gehalten. Es ist die Zufallsstreife über die Nachbarknoten (`FUN_8c01decc`: zufälliger Nachbar, nicht der vorige, bis zu 5 Versuche), und die hat der Port seit (648).
+
+**ROM `FUN_8c064938`** (schon in (108) gelesen, im Port aber nie gebaut):
+- **Phase 1, einmal** (`enemy+0x4bd8`): Ist die Alarmposition gültig (−666-Wächter), dann Get_To dorthin (`0x8c235588`, Toleranz 100), dazu Play_Other_Anim 51, Set_Focus, Remove_Aim, UnReady_Weapon.
+- **Phase 2:** `FUN_8c0cf210` belegt den Suchpunkt aus `Path_SearchPoints` mit kleinster Graphdistanz unter „benutzbar, unbesucht, unbelegt“; unerreichbare fallen heraus. Dann Get_To (Toleranz 50), Play_Other_Anim 51 (Umsehen), Set_Head_Mode, Halt.
+- Ist nichts frei, setzt der Handler `DAT_8c14b0ec`, und `FUN_8c0582f4` löscht alle Belegungen. Die Suche läuft also in Runden und erschöpft sich nie.
+
+**Port** (**WIP `asb_api.c`**):
+- `asb_enemy_findhero_tick()` mit Pool je Level (`g_fh_visited`/`g_fh_claimed`, Neustart beim AGD-Wechsel).
+- Abweichungen vom ROM:
+  - Graphdistanz = Luftlinie; Erreichbarkeit über `enemy_nav_next() != -1`.
+  - „Besucht“ setzt die Ankunft; den ROM-Setzer von `+0x10` habe ich nicht gelesen.
+  - Umsehen dauert 60 Takte, wie jedes Play_Other_Anim im Port.
+  - Bei Sicht schießt der Gegner weiter wie bisher; auf der DC wählt der `.PPF`-Block dann ein anderes Ziel.
+- Ohne `Path_SearchPoints` bleibt der alte Ersatz.
+- Kontrollarm `HH_FINDHERO=0`.
+
+**Messung** (S27_HQ_3, Katalog 15, 60 s):
+- Drei Gegner belegen **verschiedene** Punkte: 9, 0, 7, danach 3, 10, 8, 11. Gegner 3 läuft die Alarmposition an, sobald sie gültig wird; sie ist von seinem Knoten unerreichbar.
+- Im Kontrollarm wird kein Suchpunkt belegt.
+
+| Arm | Suchpunkte belegt | „walk given up“ | Wandkontakte |
+|---|---|---|---|
+| ROM | 10 | 9 | 9 |
+| Kontrolle | 0 | 1 | 0 |
+
+- Die Gegner bewegen sich jetzt wirklich, und dabei bleibt das gerade Endstück des Ports öfter an Wänden hängen. Beispiel: Suchpunkt 7, 127 Einheiten vor dem Ziel.
+- Regression 11/12/27/15: alle `err=0`.
+
+**Offen:** das gerade Endstück von `asb_enemy_walk_nav` (unter 400 Einheiten) gegen den ROM-Ausführer von Get_To (`FUN_8c0dd57c`) prüfen.

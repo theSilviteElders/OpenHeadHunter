@@ -63347,3 +63347,21 @@ t = API[49]('Enemies\\', 'LatinoBiker'); API[82](t, 'Enemies\\', 'Enemy_Normal',
 
 - In der Kontrolle stand der Gegner nach dem ersten Treffer bis zum Ende: Ziel 14 hat Laufzeit 99999999, und nichts schloss es.
 - Regression 12/27/48: `err=0`.
+
+## (940) Ziel 15 Evade_Friendly_Fire: dasselbe Ausweichen, mit Würfel für den kurzen Schritt
+
+**ROM:**
+- `FUN_8c065324`: Fehlt die Sichtlinie (`+0xe8`) oder die Sichtkugel (`+0xec`) zum Helden, gilt der Fehlschlag `+0x148`.
+- Duckt der Gegner (`+0xf4`, ohne `+0x4ca4`, `+0x4c40 ≠ 2`), folgen Rise_from_Crouch und Halt.
+- Sonst ruft er `FUN_8c0645fc(gegner, 1)`. Mit Argument 1 entfällt der 1/2-Abbruch aus (938), und `FUN_8c05db10(gegner, 1)` würfelt `S0 = rand(0, 3)`. Bei `S0 ≠ 0` (2/3) gilt der **kurze** Zweig auch bei zwei freien Seiten.
+- Auslöser ist der Block `Shot_By_Enemy` (Bedingung `0x4000000` = Kameradentreffer, `asb_enemy_hit` mit Art 0), Laufzeit 90. Die Kette lautet 15 → 2 (120) → 1 (900) → 18.
+
+**Port** (**WIP `asb_api.c`**):
+- `asb_enemy_dodge_tick(…, friendly)`.
+- Ziel 15 prüft vorher `los_cached && sphere_cached`; sonst steht der Gegner bis zum Ablauf.
+- Der Duck-Zweig fehlt, weil der Port kein Ducken führt.
+- Prüfstand `HH_HIT_ENEMY=<takt>:<gegner>:0` = Kameradentreffer.
+
+**Messung** (S27_HQ_3, `HH_HIT_ENEMY=1000:7:0`):
+- Ziel 15 4×, Entscheidungen 3 / 2 / 5: kurz rechts (`FAT_MISC_STRAFE_RIGHT`, 19 Bilder), kurz links (`FAT_MISC_STRAFE_LEFT`, 18), lang rechts.
+- Regression 11/15/39: `err=0`.

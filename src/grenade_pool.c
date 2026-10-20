@@ -180,6 +180,12 @@ int grenade_pool_live(int slot, float pos[3])
     return 1;
 }
 
+float grenade_pool_age(int slot)
+{
+    if (s_ready != 1 || slot < 0 || slot >= GRENADE_POOL_SLOTS || !s_slots[slot].active) return -1.0f;
+    return s_slots[slot].age;
+}
+
 void grenade_pool_reset(void)
 {
     memset(s_slots, 0, sizeof(s_slots));

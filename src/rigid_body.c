@@ -263,6 +263,18 @@ void rb_world_notify_owner(int object_slot)
     }
 }
 
+/* (942) world+0x00 directly: FUN_8c07734c writes `*(slot+0x18) = 1` when it
+ * throws a grenade, FUN_8c0779ac writes 0 when the slot is cleaned up --
+ * DSO_GRENADE.ASB's own setup has just zeroed it through API[122]. */
+int rb_world_set_lead(int object_slot, int lead)
+{
+    int w = rb_world_for_object(object_slot);
+    if (w < 0) return 0;
+    s_worlds[w].lead = lead;
+    if (lead) { s_worlds[w].resting = 0; s_worlds[w].vel[0] = s_worlds[w].vel[1] = s_worlds[w].vel[2] = 0.0f; }
+    return 1;
+}
+
 int rb_world_impulse(int object_slot, const float v[3])
 {
     int w = rb_world_for_object(object_slot);

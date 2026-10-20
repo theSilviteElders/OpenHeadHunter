@@ -63289,3 +63289,37 @@ t = API[49]('Enemies\\', 'LatinoBiker'); API[82](t, 'Enemies\\', 'Enemy_Normal',
 - Regression 11/12/27/15/48: `err=0`. Katalog 33 hat `asw=0` in **beiden** Armen, das war schon vorher so.
 
 **Merksatz:** Wenn die Schlussfolgerung „das Argument wird verworfen“ lautet, erst den Stapel **nach** dem letzten `push` neu abzählen. (340) stand drei Einträge lang als ROM-Beleg da, und das falsche Ergebnis kam aus einer einzigen übersehenen Verschiebung um 4.
+
+## (938) Ziel 12 Shot_Response = Ausweichen nach einem Treffer: Seitschritt oder Rolle zur freien Seite
+
+**Auslöser:** Block `Shot_Kill_Hero` (`DEFAULTBIKER.PPF` u. a., Priorität 10). Er gilt bei Bedingung `0x40` (getroffen, `asb_enemy_hit`) und nur während Ziel 2. Die Kette lautet 12 → 2 (120) → 1 (900) → 18.
+
+**ROM:**
+- `FUN_8c0645fc(gegner, 0)`: Mit 1/2 (`FUN_8c0b6cc4(0,1) != 0`) folgt nur Goal_Completed. Sonst entscheidet `FUN_8c05db10(gegner, 0)`.
+- `FUN_8c05db10`: zwei Sonden `(±265, −30, 0)` im Objektrahmen gegen den `_col`-Baum (`FUN_8c0470da(G_8c148cb8, gegner+0x5c, …, 1)`), gemessen als Abstand² zum Treffer (ohne Treffer 9999999).
+
+  | Lage | Ergebnis |
+  |---|---|
+  | beide Seiten < 6400 (80²) | 1 = kein Platz |
+  | beide Seiten < 70225 (265²) | kurz zu einer Seite mit ≥ 80 Platz (2/3, Zufall) |
+  | sonst | lang zur ganz freien Seite (4/5) |
+
+  Duckt der Gegner (`+0x4c40`), werden 2/3 zu 1.
+- Dodge-Unterziel `FUN_8c0e1320`, Ausführer `FUN_8c0de770`:
+  - kurz = Play_Other_Anim **39 `MISC_STRAFE_LEFT`** (Seite ≠ 0) bzw. **40 `RIGHT`**, Überblendung 4 bzw. 10 geduckt;
+  - lang = **53 `CROUCH_ROLL_LEFT`**, nach rechts dieselbe Nummer mit gesetzter Flagge (gespiegelt);
+  - dazu Remove_Previous, 3× Synchronize, Do_Nothing 10.
+- Die `+265`-Seite ist die, deren Clip LINKS heißt.
+
+**Port** (**WIP `asb_api.c`**): `asb_enemy_dodge_tick()`. Abweichungen vom ROM:
+- Die Sonde liegt 50 über den Füßen und verläuft waagrecht. Der `−30`-Strahl aus Fußhöhe träfe im Port den Boden; die DC filtert mit Ebene 1.
+- Die Verschiebung rechnet der Port selbst, weil er keine Wurzelbewegung anwendet: kurz 70, lang 240, verteilt über die Cliplänge, ohne zu drehen.
+- Die gespiegelte Rolle fehlt; „rechts lang“ nimmt Clip 40.
+- Prüfstand `HH_HIT_ENEMY=<takt>:<gegner>` trifft ab dem Takt alle 60 Takte mit 1 Schaden. Kontrollarm `HH_DODGE=0`.
+
+**Messung** (S27_HQ_3, `HH_HIT_ENEMY=1000:7`, 60 s, 13 Treffer):
+- Ziel 12 wird 3× gesetzt. Zweimal fällt die Entscheidung „frei links/rechts ohne Treffer → 5“, Clip `FAT_MISC_STRAFE_RIGHT` (19 Bilder); einmal endet das Ziel per 1/2 sofort.
+- Kontrolle: Ziel 12 1×, nie ein Ausweichen.
+- Wandkontakte 0 in beiden Armen.
+- Die VR-Profile von LICENCE_AA03 antworten auf Treffer mit Ziel 14 Stumble, nicht mit 12.
+- Regression 11/12/15: `err=0`.

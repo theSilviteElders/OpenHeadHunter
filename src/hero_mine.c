@@ -13,6 +13,7 @@
 #include "kamui2.h"
 #include "mine_pool.h"
 #include "object.h"
+#include "positional_audio.h"
 
 #define MINE_WEAPON     9
 #define MINE_CLIP       "CROUCH_ADAPT_MINE"
@@ -21,6 +22,7 @@
 
 static int   s_busy;
 static int   s_laid;
+static int   s_sound;
 static float s_t;
 
 static int find_clip(const GameObject *o, const char *name)
@@ -54,12 +56,19 @@ int hero_mine_tick(GameObject *jack, int pressed, float dt)
         jack->anim_once = 1;
         jack->anim_playing = 1;
         kmySetPlayerInputSuppressed(1);
-        s_busy = 1; s_laid = 0; s_t = 0.0f;
+        s_busy = 1; s_laid = 0; s_sound = 0; s_t = 0.0f;
         fprintf(stderr, "[mine] Jack: %s (%d frames)\n", MINE_CLIP, jack->anim->clips[clip].frame_count);
         return 1;
     }
     s_t += dt;
     int frame = (int)(s_t * 30.0f);
+    if (!s_sound && frame >= 18) {
+        /* (955) FUN_8c0d6462(G_8c2400a0, 2, ...): cache slot 2 is
+         * "Weapons\mine_adapt" (FUN_8c0741b8 0x8c07464c), gain 0.7, to 2000 */
+        s_sound = 1;
+        pos_audio_emitter_start("Weapons\\mine_adapt", jack->pos[0], jack->pos[1], jack->pos[2],
+                                0.0f, 2000.0f, 0.7f, 0, 1);
+    }
     if (!s_laid && frame >= MINE_LAY_FRAME) {
         s_laid = 1;
         float fx = -sinf(jack->rot[1]), fz = -cosf(jack->rot[1]);

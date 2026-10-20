@@ -63733,3 +63733,17 @@ Einordnung der Leser von `0x1000` (Suche nach `mov #80,r0` mit dem Literal in de
 - Mine in S27_HQ_3 (Aufbau wie (951)): unverändert 1 Zündung, Jack −70, Gegner 5 −70 (sein Modell trägt `0x1000`).
 - Regression 11/12/27: `err=0`.
 - Was der Filter künftig ausschließt (Fahrzeuge, Lichter, Modelle ohne COLS), ist nicht einzeln gemessen. Die Dosen der Schießübung in S22_GS sind zu prüfen, ob sie ein COLS mit Shot tragen.
+
+## (955) Minenklänge: Cache `G_8c2400a0` = Waffenbank aus `FUN_8c0741b8`, Platz 1 `BombTick`, Platz 2 `mine_adapt`
+
+**ROM:** Den Cache legt `FUN_8c0741b8` bei 0x8c074618 an (`FUN_8c0d5118(3)`) und belegt ihn mit `FUN_8c0d5180`:
+- Platz 1 = `"Weapons\BombTick"` (0x8c138ad0);
+- Platz 2 = `"Weapons\mine_adapt"` (0x8c138ae4).
+
+Die offenen Klänge aus (950)/(951) sind damit benannt: Der Legeklang spielt bei Clipbild 18 (Lautstärke 0,7, bis 2000), der Piepton beim Auslösen der Mine (`FUN_8c09d2e8` 0x8c09d4ac, Lautstärke 1,0, bis 2000).
+
+**Port** (committet, `hero_mine.c`, `mine_pool.c`): beide über `pos_audio_emitter_start`. Beide `.ADP` liegen in S27_HQ_3 unter `SAMPLES/WEAPONS`.
+
+**Messung** (Aufbau wie (951), `HH_EMITTER_TRACE=1`): „source 4: 'Weapons\mine_adapt' at (-10000,1004,720)“ und „source 18: 'Weapons\BombTick' at (-9977,1004,687)“. Regression 11/12/27: `err=0`.
+
+Weiter offen am Minenpool: das Blinken (`Mine+0x1a4`, 32..128 über `FUN_8c09cda4`, ausgelöst 255).

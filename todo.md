@@ -63365,3 +63365,39 @@ t = API[49]('Enemies\\', 'LatinoBiker'); API[82](t, 'Enemies\\', 'Enemy_Normal',
 **Messung** (S27_HQ_3, `HH_HIT_ENEMY=1000:7:0`):
 - Ziel 15 4×, Entscheidungen 3 / 2 / 5: kurz rechts (`FAT_MISC_STRAFE_RIGHT`, 19 Bilder), kurz links (`FAT_MISC_STRAFE_LEFT`, 18), lang rechts.
 - Regression 11/15/39: `err=0`.
+
+## (941) Ziele 7 Pass_out / 43 Stun / 8 Get_Up: umfallen, liegen, aufstehen; vorher stand ein Explosionsüberlebender für immer
+
+**Auslöser** (`DEFAULTBIKER.PPF`), jeweils Priorität 18:
+
+| Block | Bedingung | Kette |
+|---|---|---|
+| `Explosions` | `0x1000000` (`asb_enemy_blast`) | 7 → 8 → 1 → 18 |
+| `Passed_Out` | `0x10` | 7 → 8 → 1 → 18 |
+| `Stun_Default` / `Stun_Not_Default` | `0x10000000` | 43 → 8 → … |
+
+Alle haben Laufzeit 99999999.
+
+**ROM:**
+- **7** `FUN_8c06473c` (LIFO): Fall_Down(`+0x4c58`), dann Do_Nothing 30·(1 + rand(−20, 20)/100) Takte, dann Goal_Completed.
+- **43** `FUN_8c0647b4`: dasselbe, aber 30·(25 + rand(−2, 2)) Takte (≈ 25 s); dazu `+0x4cf0 = 1` und der Rückruf `0x8c01bbd8`.
+- **8** `FUN_8c064834`: Get_Up-Unterziel, Ready_Weapon (q1), Aim (q2), Goal_Completed, Rückruf `0x8c01bbf4`.
+- Ausführer Fall_Down `FUN_8c0de018`: Ist `|Schussrichtung +0x4bc4 − Blick| > 90°`, dreht er sich um +π und fällt mit 9 `FALL1` bzw. 12 `FALL3`; sonst 15/14 `FALLBACK2B`/`2A`. Gemerkt wird der Clip in `+0x4ba4`.
+- Ausführer Get_Up `FUN_8c0de1a0`: nach 9 → 10 + rand(0, 1) `RISE1A`/`B`; nach 12 → 13 `RISE3A`; sonst 16 `RISE2`.
+
+**Port** (**WIP `asb_api.c`**):
+- Fallclip abspielen, liegen bleiben (`e->lying` sperrt die Rückkehr zum Ruheclip), Liegezeit nach dem ROM, dann Goal_Completed. Ziel 8: passender Aufstehclip, danach Waffe bereit.
+- Ersatz für die Schussrichtung: Letzte Heldenposition vorn → 14 (nach hinten), sonst 12.
+- Wird die Kette von einem anderen Ziel unterbrochen, setzt der Zielwechsel `lying` zurück.
+- Prüfstand `HH_HIT_ENEMY=<takt>:<gegner>:2` = Explosion mit 1 Schaden. Kontrollarm `HH_DODGE=0`.
+
+**Messung** (S27_HQ_3, `HH_HIT_ENEMY=300:1:2`, 50 s, 20 Explosionen):
+
+| Arm | Ziel 7 | Ziel 8 |
+|---|---|---|
+| ROM | 7× | 6× (`FAT_FALLBACK2A` 42 Bilder, liegt 30–34 Takte, `FAT_RISE2` 41 Bilder) |
+| Kontrolle | 1× | 0× – er stand ab der ersten Explosion für immer in Ziel 7 |
+
+- Bildfolge `docs/enemy_pass_out_get_up_941.png` (Bilder 280–480, `HH_CAM_AT=obj:AakeBiker:350:90`): steht, kippt nach hinten, liegt mit angehobenen Beinen, steht wieder.
+- Er kippt teilweise in die Wand: Der Port hat keine Wurzelbewegung und prüft beim Fallen keinen Platz.
+- Regression 12/15/27: `err=0`.

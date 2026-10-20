@@ -63586,3 +63586,27 @@ Umsetzung des Plans aus (942).
 - S28_30_HQ_4: Greywolf (Klasse 1, hp 300) geht in Ziel 20 Wander, und das Level wechselt nach ~30 s per Skript in die Mall. Der Bosskampf mit den Zielen 22–27 kommt auf cd1 nicht vor (`beaten_Greywolf_body`). Darum ist für die Greywolf-Ziele nichts zu bauen.
 - Regression 11/12/27: `err=0`.
 - Ein erster Kontrollarm lief parallel und erreichte Bild 100 nie: Parallelläufe sind kein Vergleich.
+
+## (949) Granatenflucht: die beiden Sperren des Gefahrenscans — der Befund „mit Flucht mehr Schaden“ aus (943) ist erklärt
+
+**ROM** (`FUN_8c07772e`, aus `FUN_8c05d1dc` im 8-Takt-Schlitz der Wahrnehmung, 0x8c059a6c): **Eine Ausnahme für den Werfer gibt es nicht.** Ein Platz zählt aber nur unter zwei Bedingungen:
+1. **Wahrnehmung:** `+0x4cbc[i] ≠ 0` (0x8c0777ac). Das setzt `FUN_8c0778a2` aus dem Gegnertakt (0x8c0584ae): Ist der Platz leer, gilt 0; sonst 1, sobald die Sichtkugel `FUN_8c01df60` die Granatenposition erfasst. `FUN_8c077964` löscht beim Explodieren.
+2. **Kampfsperre:** Bei Kategorie `+0x4c8c > 0` (Kampfziele, etwa Ziel 2) reagiert der Gegner erst ab Granatenalter (fps/2)·1,3 = 39 Bilder = **0,65 s** (0x8c077768..0x8c077796).
+
+Danach wie in (943): unter 500, Sichtlinie, Bit `0x800`, `+0x4c7c` = 550², `+0x4d04` = 1,55.
+
+**Port:**
+- Committet: `grenade_pool_age()` in `grenade_pool.c/h`.
+- **WIP `asb_api.c`:** `gr_seen[]` je Gegner, beide Sperren im Scan. Kontrollarm `HH_GRENADE_LOCKS=0` = (943).
+
+**Messung** (LICENCE_AA03, 50 s, `HH_GRENADE_ALWAYS=1 HH_GRENADE_NOARC=1`; ohne Bahnprüfung, damit dort überhaupt geworfen wird):
+
+| Arm | Würfe | Ziel 17 | Explosionstreffer | Tote |
+|---|---|---|---|---|
+| Sperren an | 5 | 2 | 0 | 0 |
+| `HH_GRENADE_LOCKS=0` | 6 | 16 | 7 | 3 |
+| `HH_AVOID=0` | 3 | 0 | 0 | 0 |
+
+Ohne die Sperren flohen die Werfer schon, während ihre eigene Granate noch beim Abwurf war, und liefen in die Explosion. Die Wurfzahlen schwanken mit dem Würfel (Rauschen), die Richtung des Effekts ist eindeutig.
+
+Regression 11/12/27: `err=0`.

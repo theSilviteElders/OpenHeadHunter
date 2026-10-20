@@ -55,5 +55,8 @@ void grenade_pool_reset(void);
 /* For the danger scan (FUN_8c07772e): slot active and not yet exploded;
  * its position into pos. */
 int  grenade_pool_live(int slot, float pos[3]);
+/* (949) slot +0x08 in seconds (-1 = inactive); the danger scan's
+ * combat lock compares it against (fps/2)*1.3 frames = 0.65 s. */
+float grenade_pool_age(int slot);
 
 #endif /* HH_GRENADE_POOL_H */

@@ -63189,3 +63189,31 @@ Nachtrag zu (928):
 
 - Die Lärmquelle ist Gegner 7 auf der Galerie (y 1478, Knoten bei 1076). Gegner 1–3 erreichen sie von `Path_Search_01` aus nicht. In der Kontrolle fielen sie sofort durch die ganze Kette und lösten beim nächsten Lärm alles erneut aus; jetzt bleiben sie im Alarmzustand stehen.
 - Regression 11/12/27: `err=0`.
+
+## (935) Wachziele 3/4 Guard: zurück zum Posten `+0x4b94`, Blick `+0x4b90`; Get_To-Argumente berichtigt
+
+**ROM:**
+- `FUN_8c0633e0` (3) und `FUN_8c0634e0` (4) sind gleich gebaut. Sie schieben Get_To `gegner+0x4b94` (Toleranz 50, Tempo 1,0), dann Halt und Ausrichten `FUN_8c0e0c38(+0x4b90)`.
+- Ist das Ziel älter als 100 Takte, spielt die Wache mit Wahrscheinlichkeit 1/100 stattdessen eine Ruheanimation: Anim 41 + rand(6) bei Ziel 3, 41 + rand(1) bei Ziel 4.
+- Der Posten `+0x4b94` ist der Spawnort: `FUN_8c0571f4` kopiert ihn bei 0x8c057e52. Neu gesetzt wird er nur vom Unterziel 0x2a „Set Guard Pos here“ (0x8c05adde), das auch die Richtung `+0x4b90` aus `aiobj+0x74` (den aktuellen Blick) übernimmt.
+- Den zweiten Schreiber der Richtung, `FUN_8c05b8a0` (API[175] ohne „> 360“, ebenso das Anlegen), kannte (773) schon als `+0x4c9c`. Er schreibt `+0x4b90` mit demselben Wert.
+
+**Berichtigung zu (934):** Das 4. Argument von Get_To (`FUN_8c0e03bc`, `r7`) ist **keine Lauf-Flagge**:
+- Es wählt zwischen Zeiger auf das Ziel (`subgoal+0x68`, das Ziel läuft mit) und Kopie (`subgoal+0x1c`).
+- Tempo ist `fr4` (1,0 bzw. 1,55 bei 42), Toleranz `fr5`.
+- „42 rennt“ bleibt richtig, belegt ist es aber über das Tempo 1,55.
+
+**Port** (**WIP `asb_api.c`**):
+- Felder `guard_pos`/`guard_yaw` (beim Anlegen und von API[175] gesetzt), Unterziel 0x2a, Ziel 3/4: zurück zum Posten, dann in die Wachrichtung drehen.
+- Das Ruhe-Zufallsspiel fehlt.
+- Kontrollarm `HH_GUARD=0`; Prüfstand `HH_GUARD_SHIFT=d` schiebt jede Wache einmal um (d, d) vom Posten.
+
+**Messung** (S27_HQ_3, Gegner 1 und 2 sind Wachen auf `Path_Search_01`):
+- Ohne Prüfstand stehen sie schon am Posten; Ziel 3 läuft dort nur zu Spielbeginn. Danach führt die Kette 42 → 1 → 18 aus (934) nie zurück: Ziel 18 hat Laufzeit 99999999.
+- `HH_GUARD_SHIFT=-150` (212 vom Posten): Die Wache geht über den Graphen auf 135 heran und steht dann am Knoten, der dem Posten am nächsten liegt. Es gibt kein Endstück (932), und der Posten liegt 135 neben dem Graphen.
+  - Auch das 5. A\*-Argument (`add_first_leg`) erzeugt kein Endstück; es rechnet nur die Länge des ersten Stücks auf die Gesamtlänge `_DAT_8c189ed4`. Nach dem ROM steht eine verschobene Wache also ebenfalls am Knoten und dreht sich nicht, weil Get_To nie fertig wird.
+  - Kontrolle: Sie bleibt bei 212 stehen.
+- `+200` schiebt die Wachen auf einen anderen Teil des Graphen, von dort ist der Posten unerreichbar.
+- Regression 12/15/27: `err=0`.
+
+**Nebenbefund, nicht behoben:** Die `[ai] enemy N goal G '…'`-Zeilen nennen manche Ziele mit Namen aus der **Unterziel**-Tabelle, z. B. „goal 13 'Halt'“ und „goal 18 'Reaction'“. Richtig wären Stumble bzw. Find_hero_lose_interest.

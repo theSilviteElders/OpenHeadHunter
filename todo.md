@@ -62997,3 +62997,39 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 `FUN_8c027508` poppt Pegel und Platz und ruft `FUN_8c02e488(pegel, platz)` → `FUN_8c02b804`. Das ist derselbe Weg wie die Musikblende `FUN_8c09f1dc`. Geschrieben wird der **Pegel** `0x8c1f5274[platz]`; API[364] aus (873) schreibt dagegen den Abzug `0x8c1f5284[platz]`. Eine Literalsuche findet keinen weiteren Schreiber: 0x8c02b4cc ist eine Debugausgabe.
 
 **INERT:** Alle 4 Korpusstellen (LEILA_OFFICE_AS ×2, S28_30_HQ_4_AS ×2) rufen `(Platz 3, 1,0)`, also den Cutscene-Ruf auf vollen Pegel, direkt nach dessen Start mit API[359]. Der Port spielt Platz 3 ohnehin mit vollem Pegel; der einzige vorkommende Wert ändert nichts. Die Begründung steht im Kommentar von `api_363` (**WIP `asb_api.c`**).
+
+## (928) Gegnerziel 2 ist der Angriffsplaner „Normal Attack“/„Action Point“, nicht FindHero
+
+**ROM:**
+- **`FUN_8c0641cc`** (Ziel 2, der Zielhandler aus `FUN_8c059f84`): setzt `aiobj+0x320/+0x324 = 1` (Zielerfassung, vgl. Laservisier (903)) und wählt über `enemy+0x4c84`:
+  - **1 = „Action Point“** (`FUN_8c0638fc`). Gewählt wird es, wenn `FUN_8c018614` einen ActionPoint findet, der Abstand ≥ 100 ist und ein Würfel `FUN_8c0b6cc4(0,5)` unter `5·typ[+0x1c]²` liegt; sonst ist es Modus 2.
+  - **2 = „Normal Attack“** (`FUN_8c064344`), `+0x4b7c = 120`.
+  - Die Namen kopiert er selbst nach `enemy+0x120` (Zeichenketten 0x8c1380dc/ec).
+- **`FUN_8c064344` (Normal Attack)** stapelt Unterziele (LIFO, das zuletzt geschobene läuft zuerst):
+  - **Get_Within_Firing_Range**(q0, 9999 Bilder, **320** bei Waffenart `aiobj+0x160 == 2`, sonst **4000**);
+  - Synchronize q0/q1, FIRE_FOREVER q1, Do_Nothing 10, Halt, Do_Nothing 20, EMPTY_SUBGOAL_QUES.
+  - Sonderwege: Granate (`typ+0x58`, `DAT_8c14b650`, Abstand > 800, 1 zu 8), Deckung (`+0x4ca0`), Hocken (`+0x4c40`).
+- **Ausführer `FUN_8c0dd7f0`:**
+  - **Fertig**, wenn Reichweite (`satz+0x28`) > `enemy+0xd0` (Abstand zum Helden) und `+0xe8` (Sichtlinie), `+0xec` (Sichtkugel) und `+0xf0` stehen.
+  - Sonst A\* (`FUN_8c01e5d2`) zum **aktuellen** Heldenort `0x8c2e1a64`, Knoten für Knoten. Liefert die Suche den eigenen Knoten, endet der Schritt; **ein gerades Endstück gibt es nicht**. Bei −1 gilt der Fehlschlag `+0x148`.
+
+**Port** (**WIP `asb_api.c`, nicht committet**):
+- Bisher lief Ziel 2 im FindHero-Ersatz: Sicht → schießen, sonst zur letzten gesehenen Stelle, mit geradem Endstück unter 400 Einheiten.
+- Neu `asb_enemy_goal2_tick()`:
+  - Unter 4000 mit Sichtlinie und Sichtkugel: stehen, zum Helden drehen, schießen.
+  - Sonst Knotennavigation zum aktuellen Heldenort; am eigenen Knoten oder bei Unerreichbarkeit stehen bleiben.
+  - `+0xf0` und die Waffenart sind nicht modelliert: `+0xf0` gilt als gesetzt, die Reichweite ist immer 4000. Der Zweig „Action Point“ ist nicht gebaut.
+- Kontrollarm `HH_GOAL2=0`.
+
+**Messung** (je 30 s):
+
+| Level | Arm | „walk given up“ | Wandkontakte |
+|---|---|---|---|
+| LICENCE_AA03 (39) | ROM | 0 | 0 |
+| LICENCE_AA03 (39) | Kontrolle | 3 | 9 (Kanzelabsperrung, Polygon 77) |
+
+- **LICENCE_A03 (35):** Die VR-Biker laufen `Path_Alert` bis Knoten 14 und bleiben dort, 891 vor dem Helden, statt gegen die Kanzel zu drücken.
+- In B03 (43) und C03 (47) dasselbe Bild: 0 aufgegeben, 0 Wandkontakte.
+- Geschossen wird in diesen Läufen nicht, weil keine Sichtlinie zum Helden besteht.
+
+Damit ist der alte Punkt „VR-Range-Biker fahren gegen Wände“ aus (703) aufgelöst: Die Absperrung war nie ihr Ziel. Ob sie auf der DC ihre Runde auf `Path_Alert` drehen (Zweig „Action Point“), bleibt offen.

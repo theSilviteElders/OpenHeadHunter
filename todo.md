@@ -63401,3 +63401,13 @@ Alle haben Laufzeit 99999999.
 - Bildfolge `docs/enemy_pass_out_get_up_941.png` (Bilder 280–480, `HH_CAM_AT=obj:AakeBiker:350:90`): steht, kippt nach hinten, liegt mit angehobenen Beinen, steht wieder.
 - Er kippt teilweise in die Wand: Der Port hat keine Wurzelbewegung und prüft beim Fallen keinen Platz.
 - Regression 12/15/27: `err=0`.
+
+## (942) OFFEN, nur gelesen: Gegnergranaten (Pool `0x8c24019c`) als Voraussetzung für Ziel 17 Avoid_Danger und API[532]
+
+- **Wurf:** Der Planer `FUN_8c064344` wirft, wenn `profil+0x58` gesetzt ist (Waffe 5 aus API[172]: `DefaultBiker`, `S22_GS_Outside1`, `ACN_Patrol`, `DockWorker_Patrol`, `Ship_Cargo_Patrol`, `C02_VREnemy01_Alert`), der Pool initialisiert ist (`G_8c14b650`), der Held weiter als 800 entfernt ist und `rand(0, 8) == 0`. Dann folgen THROW_GRENADE und Halt.
+- **Init:** `FUN_8c077094` aus der Spielmodus-Einrichtung `FUN_8c095274` (Modus 5) legt 6 Plätze zu 0x30 an: `Grenades\Grenade`, `WeaponFX\Grenade_Explosion`, `FX\GrenadeExplosionLight` (alle in S22_GS vorhanden), gebunden an „Sunlight“, dazu die Lightmap „lightmap“.
+- **Spawn:** `FUN_8c07734c(pos, impuls4, drall4, arg, werfer)` belegt einen freien Platz, setzt die Position, gibt Impuls (`FUN_8c0a4168` = `rb_world_impulse`) und Drall (`FUN_8c0a41f4`) und schickt **Ereignis 30** an `DSO_GRENADE.ASB`. Der Gegnerwurf `FUN_8c05b61c` übergibt Hand `(−40, 50, −40)`, Richtung `(0, 0,5, −0,5)` mit 5,0 und Drall `(1, 1, 1)` mit 30,0.
+- **Takt:** `FUN_8c07746c` (aus 0x8c04d8c0). Bei Zähler = fps explodiert die Granate (`FUN_8c0775dc`): Ereignis 31 mit dem Werfer an das Skript, Explosionsobjekt sichtbar 60 über der Granate, Licht, Lichtfleck `FUN_8c0959bc(15, 1200, …)`, Partikel; danach setzt `FUN_8c077964` die Gefahrenmerker zurück. Bei 1,5 fps räumt `FUN_8c0779ac` auf. API[532] → `FUN_8c077572` explodiert per Griff.
+- **Schaden** macht das Skript (Ereignis `0x1f`: API[206] 200/500 mit 40/70, API[197] Umkreis 5000); `0x1d` = Treffer auf die Granate, `0x12` = Abprallen.
+- **Gefahr:** `FUN_8c07772e` (aus 0x8c05d1e4): aktive Granate unter 500 und frei sichtbar → `+0x4c70` = Position, Bit `0x800`, Fluchtradius 550² (`+0x4c7c`), Tempo 1,55 → Ziel 17 (`FUN_8c0658e0`, nicht gelesen).
+- **Plan:** neues `src/grenade_pool.c` nach dem Vorbild `mine_pool.c`, die Flugbahn über `rigid_body.c` mit einer Port-Ballistik auf die Heldenposition (der DC-Solver ist nicht übertragen); dann den Planer-Zweig, API[532] und Ziel 17 einbauen.

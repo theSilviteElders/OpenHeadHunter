@@ -63469,3 +63469,29 @@ Umsetzung des Plans aus (942).
 - Kontrolle: Gegner 1 bleibt bei 42.
 - Auf der anderen Seite (−11002) sieht die Wache Jack sofort.
 - Regression 11/12/27: `err=0`.
+
+## (945) Bedingungsbits, die der Port nie setzte, und Bit 0x100000 Fired_At
+
+**Bestandsaufnahme** (`ppfbits` über alle `.PPF`): Bedingungsbits, die die Blöcke verlangen, gegen die Bits, die der Port setzt (`bits |=` / `enemy_directive_post`). **Nie gesetzt** wurden (Zahl der Blöcke im Korpus):
+
+| Bit | Block (Beispiel) | Blöcke |
+|---|---|---|
+| `0x100000` | Fired_At_Search | 261 → jetzt gesetzt |
+| `0x10000000` / `0x10000` | Stun | 175 / 90 |
+| `0x400000` | Hero_Died | 91 |
+| `0x10` | Passed_Out | 91 |
+| `0x200000` | NoticedSomething | 87 |
+| `0x2000000` | ActionObject | 87 |
+| `0x20000000` | Alerted (zweite Art) | 87 |
+| `0x8000` | Script1 | 5 |
+| `0x80` / `0x2000` / `0x4000` | Greywolf (Boss) | 6 / 3 / 6 |
+
+`0x4` ist seit (944) gesetzt. **Jedes fehlende Bit macht ganze Blöcke unerreichbar.** Das ist die Arbeitsliste für die nächsten Schritte.
+
+**`0x100000` Fired_At:**
+- ROM: `FUN_8c059384` bei 0x8c0596f0: Solange `+0x4bd0 ≠ 0`, gilt Bit `0x100000` und die Heldenposition geht nach `+0x4bb0`. `+0x4bd0` = 20 Bilder setzt der Vorbeiflieger-Scan `FUN_8c0d7abc`, wenn die überstrichene Strecke eines Schusses näher als 150 an `+0x5c` vorbeiführt (22500). `FUN_8c058dcc` zählt je Bild herunter (0x8c058e02).
+- Port: `projectile_whiz_near(pos, 150, owner)` in `projectile.c` (committet). Der Port wertet nur Schüsse des Helden, weil seine Gegner über denselben Pool schießen und die der DC nicht. Mittelpunkt +80. Wahrnehmung in **WIP `asb_api.c`** (`whiz_s` = 20/60 s). Kontrollarm `HH_FIRED_AT=0`.
+
+**Messung** (S27_HQ_3, `HH_FIRE_TEST=1`, Jack per `HH_HERO_GOTO` vor der Wache 1): 10 Heldenschüsse → 6× „Fired_At (0x100000)“; Kontrolle 0.
+- Die Blöcke `Fired_At_Search`/`_Investigate` (Priorität 5) gelten nur in den Zielen 1 bzw. 9/10. Die Wache war in Ziel 3, darum blieben die Zielwechsel hier gleich.
+- Regression 11/12/27: `err=0`.

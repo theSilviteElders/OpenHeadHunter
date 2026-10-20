@@ -719,6 +719,29 @@ int projectile_danger_near(const float pos[3], float radius, int max_hits)
     return found;
 }
 
+/* (945) FUN_8c0d7abc for one enemy: a moving projectile fired by `owner`
+ * whose swept segment passes within `radius` of `pos`.  The DC sets
+ * enemy+0x4bd0 = 20 frames on a hit (radius 150, 22500 = 150^2) and the
+ * perception raises 0x100000 (Fired_At) while it runs.  The owner filter
+ * is the port's: its enemies shoot through this pool, the DC's do not. */
+int projectile_whiz_near(const float pos[3], float radius, int owner)
+{
+    for (int i = 0; i < PROJ_MAX; i++) {
+        Projectile *p = &s_pool[i];
+        if (!p->active || p->owner_slot != owner) continue;
+        if (p->pos[0] == p->prev[0] && p->pos[1] == p->prev[1] && p->pos[2] == p->prev[2])
+            continue;
+        float t = closest_t_on_segment(p->prev, p->pos, pos);
+        float q[3];
+        q[0] = p->prev[0] + (p->pos[0]-p->prev[0])*t;
+        q[1] = p->prev[1] + (p->pos[1]-p->prev[1])*t;
+        q[2] = p->prev[2] + (p->pos[2]-p->prev[2])*t;
+        float dx = q[0]-pos[0], dy = q[1]-pos[1], dz = q[2]-pos[2];
+        if (dx*dx + dy*dy + dz*dz < radius*radius) return 1;
+    }
+    return 0;
+}
+
 /* The dt projectile_tick() last measured, so a second per-frame system
  * wired into the same hook steps by the identical amount rather than
  * timing itself independently. */

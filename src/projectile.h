@@ -218,5 +218,7 @@ const Projectile *projectile_get(int slot);
  * current point (both DC functions use the closest point on prev->cur).
  * Returns the number found, capped at `max_hits` (the DC caps at 3). */
 int projectile_danger_near(const float pos[3], float radius, int max_hits);
+/* (945) FUN_8c0d7abc for one enemy, restricted to projectiles of `owner`. */
+int projectile_whiz_near(const float pos[3], float radius, int owner);
 
 #endif /* HH_PROJECTILE_H */

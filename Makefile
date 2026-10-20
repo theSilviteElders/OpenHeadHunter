@@ -64,6 +64,7 @@ SRC_OBJS = \
     src/save_game.o \
     src/player_fire.o \
     src/mine_pool.o \
+    src/grenade_pool.o \
     src/map_hud.o \
     src/push_grid.o \
     src/asset_index.o \

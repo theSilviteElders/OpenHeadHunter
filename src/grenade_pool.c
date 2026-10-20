@@ -1,0 +1,188 @@
+/* The six-slot grenade pool.  See grenade_pool.h for the ROM cluster and
+ * what is and is not ported. */
+
+#include "grenade_pool.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "agd_loader.h"
+#include "asb_level.h"
+#include "glow_pool.h"
+#include "object.h"
+#include "rigid_body.h"
+
+#define GRENADE_AOB   "HEADHUNTER\\OBJECT\\GRENADES\\GRENADE.AOB"
+#define EXPLOSION_AOB "HEADHUNTER\\OBJECT\\WEAPONFX\\GRENADE_EXPLOSION.AOB"
+
+#define GRENADE_EVENT_THROWN   30   /* FUN_8c07734c -> FUN_8c0dc278(.., 30, ..) */
+#define GRENADE_EVENT_EXPLODE  31   /* FUN_8c0775dc -> FUN_8c0dc278(.., 31, ..) */
+
+typedef struct {
+    int   grenade;     /* +0x00, object handle or -1 */
+    int   active;      /* +0x04 */
+    float age;         /* +0x08, frames on the DC -- seconds here */
+    float pos[3];      /* +0x0c */
+    int   owner;       /* +0x2c */
+    int   explosion;   /* +0x20, object handle or -1 */
+    int   exploded;    /* port: the 1-s step has run */
+} GrenadeSlot;
+
+static GrenadeSlot s_slots[GRENADE_POOL_SLOTS];
+static int s_ready;       /* 1 = spawned, -1 = the assets are not in this archive */
+static int s_lightmap = -1;
+
+static int handle_of(ObjectManager *mgr, const GameObject *obj)
+{
+    if (!mgr || !obj) return -1;
+    for (int i = 0; i < mgr->count; i++)
+        if (mgr->slots[i] == obj) return i;
+    return -1;
+}
+
+static GameObject *slot_obj(int handle)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr || handle < 0 || handle >= mgr->count) return NULL;
+    return mgr->slots[handle];
+}
+
+/* FUN_8c077094.  The scripts come with the object: the type's ASLF names
+ * DSO_Grenade, and the constructor hands it event 1, in which the script
+ * builds its rigid body (API[110]-[118]) and its world (API[114]). */
+int grenade_pool_init(void)
+{
+    if (s_ready ==  1) return GRENADE_POOL_SLOTS;
+    if (s_ready == -1) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+
+    for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
+        GrenadeSlot *sl = &s_slots[i];
+        memset(sl, 0, sizeof(*sl));
+        sl->grenade = sl->explosion = -1;
+        GameObject *g = objman_create_from_aob(mgr, GRENADE_AOB, 0.0f, 0.0f, 0.0f, 1.0f);
+        if (!g) {
+            s_ready = -1;
+            fprintf(stderr, "[grenade] Grenades\\Grenade not in this archive -- pool stays empty\n");
+            return 0;
+        }
+        g->flags &= ~OBJ_FLAG_VISIBLE;
+        sl->grenade = handle_of(mgr, g);
+        int missing = 0;
+        int n = agd_attach_type_scripts(g, "Grenade", &missing);
+        GameObject *e = objman_create_from_aob(mgr, EXPLOSION_AOB, 0.0f, 0.0f, 0.0f, 1.0f);
+        if (e) { e->flags &= ~OBJ_FLAG_VISIBLE; sl->explosion = handle_of(mgr, e); }
+        asb_bind_object_to_named_light(sl->grenade, "Sunlight", 1.0f);
+        if (i == 0)
+            fprintf(stderr, "[grenade] slot 0: grenade=%d (%d script(s)%s, world %s) explosion=%d\n",
+                    sl->grenade, n, missing ? ", some missing" : "",
+                    rb_world_for_object(sl->grenade) >= 0 ? "yes" : "NO", sl->explosion);
+    }
+    s_lightmap = glow_lightmap_load("lightmap");
+    s_ready = 1;
+    return GRENADE_POOL_SLOTS;
+}
+
+int grenade_pool_throw(const float pos[3], const float vel[3], int owner)
+{
+    if (grenade_pool_init() <= 0 || !pos || !vel) return -1;
+    for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
+        GrenadeSlot *sl = &s_slots[i];
+        if (sl->active) continue;
+        GameObject *g = slot_obj(sl->grenade);
+        if (!g) continue;
+        memcpy(sl->pos, pos, sizeof(sl->pos));
+        obj_set_pos(g, pos[0], pos[1], pos[2]);
+        sl->active = 1;
+        sl->owner = owner;
+        sl->age = 0.0f;
+        sl->exploded = 0;
+        rb_world_set_lead(sl->grenade, 1);
+        int pushed = rb_world_impulse(sl->grenade, vel);
+        asb_broadcast_event_to_object(sl->grenade, GRENADE_EVENT_THROWN, 0, 0);
+        g->flags |= OBJ_FLAG_VISIBLE;     /* DSO_GRENADE's API[22] does the same */
+        fprintf(stderr, "[grenade] slot %d thrown from (%.0f, %.0f, %.0f) v=(%.0f, %.0f, %.0f)%s\n",
+                i, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2],
+                pushed ? "" : " -- no rigid world, it will not fly");
+        return i;
+    }
+    return -1;
+}
+
+/* FUN_8c0775dc. */
+static void explode(int i)
+{
+    GrenadeSlot *sl = &s_slots[i];
+    if (sl->exploded) return;
+    sl->exploded = 1;
+    sl->age = 1.0f;                                    /* +0x08 = fps */
+    GameObject *g = slot_obj(sl->grenade);
+    if (g) memcpy(sl->pos, g->pos, sizeof(sl->pos));
+    asb_broadcast_event_to_object(sl->grenade, GRENADE_EVENT_EXPLODE, (uint32_t)sl->owner, 0);
+    GameObject *e = slot_obj(sl->explosion);
+    if (e) {
+        obj_set_pos(e, sl->pos[0], sl->pos[1] + 60.0f, sl->pos[2]);
+        e->flags |= OBJ_FLAG_VISIBLE;
+    }
+    if (s_lightmap >= 0)
+        glow_pool_add(sl->explosion >= 0 ? sl->explosion : sl->grenade, s_lightmap,
+                      1200.0f, 0.0005f, 15, 255.0f, -23.0f, 0.0f);
+    fprintf(stderr, "[grenade] slot %d explodes at (%.0f, %.0f, %.0f)\n",
+            i, sl->pos[0], sl->pos[1], sl->pos[2]);
+}
+
+/* FUN_8c0779ac. */
+static void cleanup(int i)
+{
+    GrenadeSlot *sl = &s_slots[i];
+    GameObject *g = slot_obj(sl->grenade), *e = slot_obj(sl->explosion);
+    if (g) g->flags &= ~OBJ_FLAG_VISIBLE;
+    if (e) e->flags &= ~OBJ_FLAG_VISIBLE;
+    sl->active = 0;
+    rb_world_set_lead(sl->grenade, 0);
+}
+
+/* FUN_8c077572 (API[532]). */
+int grenade_pool_explode_by_handle(int object_handle)
+{
+    if (s_ready != 1 || object_handle < 0) return -1;
+    int hit = -1;
+    for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
+        if (s_slots[i].grenade != object_handle || !s_slots[i].active) continue;
+        explode(i);
+        hit = i;
+    }
+    return hit;
+}
+
+/* FUN_8c07746c. */
+void grenade_pool_tick(float dt)
+{
+    if (s_ready != 1) return;
+    for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
+        GrenadeSlot *sl = &s_slots[i];
+        if (!sl->active) continue;
+        GameObject *g = slot_obj(sl->grenade);
+        if (g && !sl->exploded) memcpy(sl->pos, g->pos, sizeof(sl->pos));
+        if (!sl->exploded && sl->age >= 1.0f) explode(i);
+        else if (sl->exploded && sl->age >= 1.5f) { cleanup(i); continue; }
+        sl->age += dt;
+    }
+}
+
+int grenade_pool_live(int slot, float pos[3])
+{
+    if (s_ready != 1 || slot < 0 || slot >= GRENADE_POOL_SLOTS) return 0;
+    const GrenadeSlot *sl = &s_slots[slot];
+    if (!sl->active || sl->exploded) return 0;
+    if (pos) memcpy(pos, sl->pos, sizeof(sl->pos));
+    return 1;
+}
+
+void grenade_pool_reset(void)
+{
+    memset(s_slots, 0, sizeof(s_slots));
+    s_ready = 0;
+    s_lightmap = -1;
+}

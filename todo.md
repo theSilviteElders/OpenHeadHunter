@@ -63411,3 +63411,35 @@ Alle haben Laufzeit 99999999.
 - **Schaden** macht das Skript (Ereignis `0x1f`: API[206] 200/500 mit 40/70, API[197] Umkreis 5000); `0x1d` = Treffer auf die Granate, `0x12` = Abprallen.
 - **Gefahr:** `FUN_8c07772e` (aus 0x8c05d1e4): aktive Granate unter 500 und frei sichtbar → `+0x4c70` = Position, Bit `0x800`, Fluchtradius 550² (`+0x4c7c`), Tempo 1,55 → Ziel 17 (`FUN_8c0658e0`, nicht gelesen).
 - **Plan:** neues `src/grenade_pool.c` nach dem Vorbild `mine_pool.c`, die Flugbahn über `rigid_body.c` mit einer Port-Ballistik auf die Heldenposition (der DC-Solver ist nicht übertragen); dann den Planer-Zweig, API[532] und Ziel 17 einbauen.
+
+## (943) Gegnergranaten GEBAUT: Pool, Wurf, Explosion über DSO_GRENADE, Flucht (Ziel 17), API[532]
+
+Umsetzung des Plans aus (942).
+- **`src/grenade_pool.c/.h`** (neu, committet): 6 Plätze. Granate (`Grenades\Grenade`, die Typskripte kommen über `agd_attach_type_scripts`, also `DSO_Grenade` mit Ereignis 1 und eigenem Starrkörper) und Explosionsobjekt werden beim ersten Bedarf angelegt.
+  - Wurf: Ereignis 30.
+  - Nach 1 s: Ereignis 31 mit dem Werfer, Explosionsobjekt 60 über der Granate, Lichtfleck (1200, 0,0005, 15, 255, −23).
+  - Nach 1,5 s: aufräumen. `grenade_pool_explode_by_handle()` = `FUN_8c077572`.
+- **`rigid_body.c`**: `rb_world_set_lead()` = `*(platz+0x18) = 1/0` aus `FUN_8c07734c`/`FUN_8c0779ac`. `DSO_GRENADE` nullt `lead` bei der Einrichtung (API[122]), ohne diesen Setzer flog keine Granate.
+- **WIP `asb_vm.c`:** Takt neben dem Minenpool, Reset beim Levelabbau.
+- **WIP `asb_api.c`:**
+  - API[532] wirkt jetzt (der Balken 3 zählt +1).
+  - Granatenzweig des Planers: einmal je Eintritt in Ziel 2 gewürfelt, Clip 52 `THROW_GRENADE`, Loslassen bei 60 %.
+  - Gefahrenscan (`FUN_8c07772e`) in der Wahrnehmung: aktive Granate unter 500 mit freier Linie → `+0x4c70`, Bit `0x800`.
+  - Ziel 17 nach `FUN_8c0658e0` (Hauptpfad): außerhalb 550 sicher; sonst zum Nachbarknoten, der am weitesten von der Gefahr weg liegt; unter 200 ohne besseren Knoten ein zufälliger Nachbar.
+
+**Port-Ballistik, kein ROM** (der Bahnrechner `FUN_8c01b404` ist ungelesen):
+- Abwurf aus Handhöhe (+120, 40 vor dem Körper), Flugzeit 0,85 s bis zum Helden (Waagrechte d/T, Senkrechte (Δy + ½gT²)/T, g = 1000 des Port-Integrators), damit die Granate vor dem 1-s-Zünder landet.
+- Die Bahn wird in 12 Abschnitten gegen `_col` geprüft. Ist sie vor 70 % verbaut, folgt 0,95 s; ist auch die verbaut, wirft der Gegner nicht.
+- Erster Versuch mit 45° und $v^2 = g d^2/(d-Δy)$: Die Granaten brauchten für 1300 Einheiten 1,7 s und explodierten in der Luft.
+
+**Schalter:** Kontrollarm `HH_GRENADES=0` (kein Wurf, kein Scan), `HH_AVOID=0` (nur kein Scan). Prüfstand `HH_GRENADE_ALWAYS=1` (jeder Wurf gelingt). Diagnose `HH_ARC_TRACE=1` (Würfeln und Bahntreffer).
+
+**Messung:**
+- **S22_GS** (Katalog 12, 110 s, `HH_GRENADE_ALWAYS=1`): Gegner 3 und 7 (Profil `S22_GS_Outside1`, Waffe 5) werfen 2×. Beide Granaten landen beim Helden: „blast: player at d=136 takes 40.0“, 2 Heldentreffer. Ziel 17 tritt 3× auf. Gegner 7 bekommt zweimal „Wurfbahn verbaut“. Kontrollarm: 0 Würfe, 0 Treffer, 0 Flucht.
+- **LICENCE_AA03:** Alle Bahnen sind verbaut. Jack steht in einer umschlossenen Kanzel (Wände bei z = 341 bis über 1200), neben Gegner 0 steht eine hohe Wand. Ohne die Bahnprüfung prallten die Granaten ab und trafen die Werfer selbst (Explosion bei (−2439, 41, 1360), 100 neben dem Wurfpunkt).
+- Regression 11/15/27: `err=0`.
+
+**Offen:**
+- Bewusstseinstabelle `+0x4cbc`: Auf der DC flieht ein Werfer womöglich nicht vor der eigenen Granate. Im Port flieht Gegner 3 vor seiner eigenen, die 460 entfernt noch in der Luft ist.
+- 0,65-s-Sperre `+0x4c8c`, die Sonderfälle von Ziel 17 (`FUN_8c06583c`/`FUN_8c065754`), Licht und Partikel der Explosion, Drall.
+- Ohne `HH_GRENADE_ALWAYS` gilt der ROM-Würfel 1/8 je Eintritt in Ziel 2.

@@ -149,6 +149,11 @@ void rb_world_notify_owner(int object_slot);
  * up to the (untranscribed) mass scaling. */
 int  rb_world_impulse(int object_slot, const float v[3]);
 
+/* (942) world+0x00 for the world bound to an object (the grenade pool's
+ * throw sets 1, its cleanup 0).  Setting it also clears the velocity and
+ * the resting flag.  Returns 1 when the object has a world. */
+int  rb_world_set_lead(int object_slot, int lead);
+
 /* FUN_8c0cfb88 -- one step for every live world. */
 void rb_step_all(float dt);
 

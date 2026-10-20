@@ -63558,3 +63558,31 @@ Umsetzung des Plans aus (942).
 - Opfer 0/2/4/5 sah niemand.
 - Die Nahbemerkung (≤ 250, `0x20000000`) ist ungemessen.
 - Regression 11/12/27: `err=0`.
+
+## (948) Bedingungsbits, Rest der Inventur: Gesundheit 0x2000/0x4000, Trefferzähler 0x80/0x10080, Unterziele 0x35–0x37; 0x10 und 0x2000000 sind auch auf der DC tot
+
+**Postaufrufe vollständig:** Alle Aufrufe von `FUN_8c05ddcc`/`FUN_8c05dd9c` sind aufgelistet (40 Stellen). Ein `0x10` (Passed_Out, 91 Blöcke) oder `0x2000000` (ActionObject, 87 Blöcke) steht nirgends als Wert.
+- Die drei Stellen mit errechnetem Wert:
+  - 0x8c0581c6 reicht das Postfach `+0x114` weiter;
+  - 0x8c05aae6 ist Unterziel 0x1c Activate_Stimuli (Bits aus dem Eintrag `+0x8c`, nur über `FUN_8c05c234` = API[182]);
+  - 0x8c0242c4 ist API[178].
+- **Korpus:** API[182] hat 0 Aufrufe in allen 456 `.ASB`. Kein `.PPF` reiht Unterziel 28 ein. API[178] bekommt nur 2, 4 und 32768 (`0x8000` Script1, SXX_AQ_MAIN; der Port leitet das schon weiter).
+- **Ergebnis: Passed_Out und ActionObject sind auf cd1 auch im Original unerreichbar.** Nichts zu bauen; die Liste aus (945) ist damit erledigt.
+
+**Gesundheit und Trefferzähler** (`FUN_8c059384`):
+- **Gesundheit** (0x8c0599c2..0x8c059a42): hp > max/2 → `& ~0x6001`; > max/4 → `0x2000` (FeelingPoor); sonst `0x4000` (FeelingBad).
+- **Trefferzähler** (0x8c059840..0x8c05988e): `+0x4be0` (jeder Schadenstreffer +1, 0x8c05b50a) ≥ `.PPF` Tag 9 (`+0x8640`) → `0x80`. Zusätzlich `0x10000`, wenn die Trefferrichtung `+0x4bc4` mehr als 90° vom Blick abweicht. Nur GREYWOLF.PPF liest diese Bits.
+- **Ausführer-Sprungtabelle** 0x8c05a594 (`braf` 0x8c05a580, 71 Fälle): Die drei „stummen“ Unterziele sind
+  - 0x35: Typflag `+0x50 &= ~0x1000`;
+  - 0x36: `|= 0x1000`;
+  - 0x37: `+0x4be0 = 0`.
+
+  Greywolf setzt 0x36 in jedem Block und löscht es nur für Ziel 26 Falldown.
+
+**Port** (**WIP `asb_api.c`**): `hit_count`, dauerhafte Trefferrichtung `hit_dir` (Schadenstreffer und Betäubung), beide Bitgruppen in der Wahrnehmung, Unterziel 0x37. 0x35/0x36 (Bedeutung des Typflags `0x1000` ungelesen) nicht gebaut. Kontrollarm `HH_HEALTH_BITS=0`.
+
+**Messung:**
+- S27_HQ_3 mit `HH_FIRE_TEST=1`: Beide Arme zeigen dieselben Zielwechsel (8×1, 2×3, 3×5, 1×6, 5×42). Normale Gegner bleiben unberührt.
+- S28_30_HQ_4: Greywolf (Klasse 1, hp 300) geht in Ziel 20 Wander, und das Level wechselt nach ~30 s per Skript in die Mall. Der Bosskampf mit den Zielen 22–27 kommt auf cd1 nicht vor (`beaten_Greywolf_body`). Darum ist für die Greywolf-Ziele nichts zu bauen.
+- Regression 11/12/27: `err=0`.
+- Ein erster Kontrollarm lief parallel und erreichte Bild 100 nie: Parallelläufe sind kein Vergleich.

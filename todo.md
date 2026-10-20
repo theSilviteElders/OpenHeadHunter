@@ -63217,3 +63217,10 @@ Nachtrag zu (928):
 - Regression 12/15/27: `err=0`.
 
 **Nebenbefund, nicht behoben:** Die `[ai] enemy N goal G '…'`-Zeilen nennen manche Ziele mit Namen aus der **Unterziel**-Tabelle, z. B. „goal 13 'Halt'“ und „goal 18 'Reaction'“. Richtig wären Stumble bzw. Find_hero_lose_interest.
+
+**Berichtigung zu (934)/(935):** Mein Suchmuster `goal [0-9]+ '` traf auch die Zeilen `subgoal N '…'`.
+- Die Spalte „Ziel 18“ in (934) zählte in Wahrheit das **Unterziel** 18 Reaction (5 gegen 8).
+- Ziel 18 wird in 60 s in keinem Arm erreicht (0/0). Ziel 42 (7 gegen 14) und Ziel 1 (7 gegen 15) bleiben richtig gezählt.
+- Der „Nebenbefund“ über falsche Zielnamen in (935) ist damit zurückgenommen: Die Zielzeilen sind korrekt benannt.
+- Dass die Kette nach 18 nicht zur Wache zurückführt, steht nur im `.PPF` (Laufzeit 99999999), gemessen ist es nicht.
+- Zählen künftig mit `'\] enemy [0-9]* goal N '`.

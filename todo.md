@@ -63224,3 +63224,68 @@ Nachtrag zu (928):
 - Der „Nebenbefund“ über falsche Zielnamen in (935) ist damit zurückgenommen: Die Zielzeilen sind korrekt benannt.
 - Dass die Kette nach 18 nicht zur Wache zurückführt, steht nur im `.PPF` (Laufzeit 99999999), gemessen ist es nicht.
 - Zählen künftig mit `'\] enemy [0-9]* goal N '`.
+
+## (936) Play_Other_Anim spielt den Clip per .AAD-Nummer: Umsehen, Schulterzucken, Ruhegesten
+
+**ROM:**
+- Ausführer von Unterziel-Typ 30 = 0x1e ist `FUN_8c0de9a4`. Den Verteiler der Ausführer, `switch` bei 0x8c05a57c über 71 Typen, habe ich dekodiert. Der Ausführer ruft `FUN_8c0fb460(aiobj, subgoal+0x44, …)`, und das legt die Nummer in `aiobj+0x11c`.
+- `0x8c0fc924` liest daraus `satz->clips[nummer]` (Bildzahl bei `+10`). Den Satz liefert `FUN_8c0208ee(obj, satz)` über `obj+4` (Typ) und `obj+0x1e7`.
+- **Die Nummer ist die Clipnummer im `.AAD` des Typs:**
+
+  | Nummer | Clip in `ENEMY_NORMAL`/`ENEMY_FAT` |
+  |---|---|
+  | 49 | `MISC_SHAKE_SHOULDERS` |
+  | 51 | `LOOKAROUND` |
+  | 41–46 | `MISC_STRETCH_1..3`, `MISC_CHECK_WEAPON`, `SCRATCH_HEAD`, `SCRATCH_ASS` |
+
+  Das sind genau die Ruhegesten aus Guard (41 + rand(6)).
+- In der `.PPF`-Zeile steht die Nummer in `a[0]`; Korpus z. B. `Script1: 0 51 5 5 …`, `0 49 5 5 …`.
+
+**Port:**
+- `objtype_find_clip_index()` in `object_type.c`.
+- `asb_enemy_play_index()` in **WIP `asb_api.c`** spielt den Clip einmal ab und gibt seine Länge in KI-Takten zurück.
+- Verdrahtet:
+  - Unterziel 0x1e/0x3c: der Wartezähler ist jetzt die Cliplänge statt 60.
+  - FindHero am Suchpunkt: 51.
+  - Investigate nach der Ankunft: 51, dann 49.
+  - Ziel 18 beim Setzen: 49.
+  - Guard/Guard2: Ruhegeste nach Alter > 100, je Takt 1/99 (`FUN_8c0b6cc4(0, 99) == 0`).
+- Kontrollarm `HH_ENEMY_ANIM_INDEX=0`.
+
+**Messung:**
+- S27_HQ_3: `Play_Other_Anim 51 -> FAT_LOOKAROUND.AOA (141 Takte)`.
+- LICENCE_C04 (Katalog 48) erst nach (937): 41/42/43/44/46 als Ruhegesten der Wachbiker mit 71 bzw. 301 Bildern zu 30.
+
+## (937) Clips hängen am TYP, nicht am Verzeichnis, und bleiben resident; (340) war ein Lesefehler
+
+**(340) ist falsch.** In `FUN_8c022574` (API[82]) verschiebt der `mov.l r3,@-r15` vor dem Aufruf alle Stapelplätze um 4:
+- `r4` = das **zuerst geschobene** int (der „type“), `r5`/`r6` = Verzeichnis/Name, `r7` = LOD, Stapel = das zuletzt geschobene int.
+- `FUN_8c0209a8` greift mit `r4` in die Typtabelle `G_8c24dab8[r4]` und legt den Clipsatz an `typ+0x44`.
+- Das Objekt bekommt beim Bau denselben Typ: `FUN_8c09934a`, `obj+4 = G_8c24dab8[r4]`, gerufen aus `FUN_8c0571f4` (API[173]).
+
+Das Skript zeigt die Bindung ausdrücklich (S27_HQ_3 Anweisungen 252–287):
+
+```
+t = API[49]('Enemies\\', 'AakeBiker');   API[82](t, 'Enemies\\', 'Enemy_Fat',    0, 0)
+t = API[49]('Enemies\\', 'TeddyBiker');  API[82](t, 'Enemies\\', 'Enemy_Normal', 0, 0)
+t = API[49]('Enemies\\', 'LatinoBiker'); API[82](t, 'Enemies\\', 'Enemy_Normal', 0, 0)
+```
+
+(339)/(340) hatten den Typschlüssel durch einen Verzeichnisvergleich ersetzt. Das gab in S27_HQ_3 **allen** Bikern `FAT_*`, nämlich das zuerst registrierte `.AAD` im Verzeichnis. Den VR-Gegnern der Lizenzlevels gab es **gar nichts**: Ihr Modell liegt in `OBJECT\Leila`, ihre Clips liegen in `OBJECT\Enemies`.
+
+**Zweiter Fehler, derselbe Weg:** Die VR-Gegnerclips stehen in `ENEMIES.AHF`. Dieses Archiv ist nur während der Typregistrierung offen, danach ist wieder das Levelarchiv aktuell. Der Port merkte sich nur den Pfad, und jedes `obj_play_anim` fand den Clip nicht mehr (`o->anim == NULL`). **Die VR-Gegner wurden im Port nie animiert**, auch Gehen und Laufen nicht. Die DC lädt die Clips in API[82] in den Speicher.
+
+**Port:**
+- `object_type.c`: `objtype_find_clip_t`/`_like_t`/`_index_t` suchen erst im Typsatz, dann über das Verzeichnis; dazu `objtype_type_clip*()`. Alle Gegnerstellen in **WIP `asb_api.c`** nehmen `e->res_handle` bzw. `arg2`.
+- **WIP `ahf_manager.c`**: `game_ahf_make_resident()` kopiert die Bytes. `preload_object_clip` (API[82]) ruft es für jeden Clip, und `game_ahf_find_entry()` fällt auf diese Kopien zurück, wenn kein offenes Archiv den Pfad hat (`g_ahf_last_hit_supp = 2`).
+- Kontrollarme `HH_CLIP_BY_TYPE=0`, `HH_AHF_RESIDENT=0`. Prüfschalter `HH_TYPECHK=1` druckt je Gegner Typ, Clipzahl, Fach 0, Verzeichnistreffer und Knochenzahlen.
+
+**Messung:**
+- S27_HQ_3: Aake → `FAT_STAND`, Latino/Teddy → `NORMAL_STAND`; vorher alle `FAT_STAND`. Beide Sätze animieren 23 Knochen (`HH_TYPECHK`), das Skelett ist also dasselbe, nur der Bewegungsstil unterscheidet sich.
+- LICENCE_C04: alle 7 VR-Gegner mit `NORMAL_STAND` (vorher keiner).
+- Bildvergleich (`HH_CAM_AT=obj:VREnemy_biker:500:30`, Bild 400): neu natürliche Standhaltung, Kontrolle die starre Bindepose.
+  - Folgebilder 400 → 439 im Ausschnitt: neu 0 geänderte Pixel (Wache steht). In der Kontrolle überschlägt sich die starre Figur ab etwa Bild 410 (6424 Pixel).
+  - Das Überschlagen ist **nicht erklärt**: Im Kontrollprotokoll steht dazu nichts, und es tritt mit allen neuen Schaltern nicht auf.
+- Regression 11/12/27/15/48: `err=0`. Katalog 33 hat `asw=0` in **beiden** Armen, das war schon vorher so.
+
+**Merksatz:** Wenn die Schlussfolgerung „das Argument wird verworfen“ lautet, erst den Stapel **nach** dem letzten `push` neu abzählen. (340) stand drei Einträge lang als ROM-Beleg da, und das falsche Ergebnis kam aus einer einzigen übersehenen Verschiebung um 4.

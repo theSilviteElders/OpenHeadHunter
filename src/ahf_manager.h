@@ -10,6 +10,8 @@ int game_ahf_load(const char *filename);
 // Find entry by path in loaded AHF — replaces FUN_8c0193c4
 // Returns 1 if found (sets current entry index), 0 if not found
 int game_ahf_find_entry(const char *path);
+// (937) Bytes des Eintrags `path` resident halten (Rueckfall fuer find_entry, wenn das Archiv zu ist).
+int game_ahf_make_resident(const char *path);
 
 // Get current entry's file size — replaces FUN_8c0194c4
 int game_ahf_entry_size(void);

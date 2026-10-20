@@ -63050,3 +63050,11 @@ Damit ist der alte Punkt „VR-Range-Biker fahren gegen Wände“ aus (703) aufg
 - Die 29 `.APT` des Korpus liegen in Leveln, deren Profile die Marke nicht tragen.
 
 **Folgerung:** Normal Attack aus (928) ist auf cd1 der **einzige** Weg von Ziel 2. Der Zweig `FUN_8c0638fc` (6 Taktiken: Hocken, Ausweichpaare, Granate, Gang zum Punkt) braucht keinen Nachbau. Auffällig bleibt, dass die VR-Biker genau den Wert 0,5 tragen, den `FUN_8c0638fc` als Sonderfall prüft. Die Autoren hatten sie für ActionPoints vorgesehen, aber die Punktdatei fehlt im Archiv.
+
+## (930) Schussweite von Ziel 2 nach der Waffe: Spas = 320
+
+Nachtrag zu (928):
+- **ROM:** `FUN_8c064344` liest `aiobj+0x160` (= Typsatz `+0x22`, die Waffe aus API[172]) bei `0x8c0644fa`. Bei Waffe 2 gilt Get_Within_Firing_Range **320** (0x8c06453a), sonst 4000 (0x8c06454e).
+- **Port** (**WIP `asb_api.c`**): `asb_enemy_goal2_tick` nimmt 320 für Profile mit `weapon == 2`.
+- **Korpus** (`tools/api_num_args.py 172 --tuples 60`): Waffe 2 tragen `SyndicateMember_Patrol` (einmal), `LabGuard_Guard` und `Adam2`. Das passt zu (252): Schrotflinten gehen nah heran und nehmen keine Deckung (Typsatz `+0x54` aus `weapon == 2`).
+- **Nicht im Bild gemessen:** Ziel 2 eines Spas-Trägers ließ sich kopflos nicht auslösen. Gebaut ist nur der Zahlenwert.

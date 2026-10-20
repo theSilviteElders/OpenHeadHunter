@@ -63713,3 +63713,23 @@ Einordnung der Leser von `0x1000` (Suche nach `mov #80,r0` mit dem Literal in de
 - Granate in S22_GS (`HH_GRENADE_ALWAYS=1`): „blast: player at d=136 takes 40.0“ wie in (943). Die frühere Zeile „event 0x1d to 1 object, 1 rigid body pushed“ entfällt; das war die versteckte Granate selbst.
 - Die Zapfsäulensonde (`HH_OBJ_EVENT_AT=2880`) erreicht in 80 s ihr Bild nicht: ungemessen.
 - Regression 11/12/27: `err=0`.
+
+## (954) `Typ+0x50` gefunden: das ODER der COLS-Masken eines Modells — der zweite Kandidatenfilter des Flächenschadens
+
+**ROM:**
+- Der Typerzeuger `FUN_8c0bfd48` setzt `+0x50 = 0` (0x8c0c0076). In seiner Tag-Schleife ruft er für jeden COLS-Block `FUN_8c0bfb48` (`ReadDynamicCollision`) und ODERt dessen Satzfeld `+2` hinein: `Typ+0x50 |= Satz->u16@2` (0x8c0c030a..0x8c0c031a).
+- `+2` ist der führende `u16` hinter dem COLS-Tag. Das Schema ist dasselbe wie die `.ACT`-Oberflächenmaske: `0x1000` Shot, `0x2000` Decal, die unteren Bits das Material. Darum fanden die Literalsuchen von (951)/(953) keinen Schreiber: Der Wert kommt aus der Datei.
+- **Korpus** (alle `.AOB`, entdoppelt):
+  - Alle Gegnermodelle tragen `0x1000` (AakeBiker, PubertBiker …; auch `VREnemy_biker`).
+  - Türen meist `0x3fxx` (Shot|Decal), `DSO_WINDOW_*` `0x6849`, Fässer `0x5307`, `MINE.AOB` `0x5007`, `GRENADE.AOB` `0x1007`.
+  - Fahrzeuge (`0x307`/`0x380`) und Lichter (`0x80`) tragen keines von beiden.
+- **Leser:** `FUN_8c06fd20` (Knockback und 0x1d an Objekte; nur `0x1000|0x2000`) und `FUN_8c06f978` (Explosionsschaden an Gegnern; nur `0x1000`, 0x8c06f9c4).
+
+**Port:**
+- Committet: `AOBModel.col_flags` in `aob_loader.c/h`. Vorher wurde COLS übersprungen (`offset += 2`).
+- **WIP `asb_api.c`:** API[206] nimmt nur sichtbare (953) Objekte mit `col_flags & 0x3000` als Kandidaten; Gegnerschaden verlangt `& 0x1000`. Kontrollarm `HH_BLAST_TYPEMASK=0`.
+
+**Messung:**
+- Mine in S27_HQ_3 (Aufbau wie (951)): unverändert 1 Zündung, Jack −70, Gegner 5 −70 (sein Modell trägt `0x1000`).
+- Regression 11/12/27: `err=0`.
+- Was der Filter künftig ausschließt (Fahrzeuge, Lichter, Modelle ohne COLS), ist nicht einzeln gemessen. Die Dosen der Schießübung in S22_GS sind zu prüfen, ob sie ein COLS mit Shot tragen.

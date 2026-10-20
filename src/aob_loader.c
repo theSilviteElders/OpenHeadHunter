@@ -2080,9 +2080,11 @@ static int aob_load_data(const uint8_t *data, int file_size,
          * VERT(handled above) -> FACE(u16 count + count*6, 3 u16 indices
          * per triangle) -> COLE(terminator). COLO is a bare terminator
          * variant seen once. */
-        case TAG('C','O','L','S'):
-            offset += 2;
+        case TAG('C','O','L','S'): {
+            uint16_t cf = 0;
+            if (buf_read(&cf, 2, 1, data, &offset, file_size)) model->col_flags |= cf;
             break;
+        }
 
         case TAG('N','O','D','E'): {
             /* Shared between COLS and PSYS -- a bare u16 either way; only an

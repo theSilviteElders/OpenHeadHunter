@@ -63123,3 +63123,30 @@ Nachtrag zu (928):
 
 - Ein Gegner steht am Knoten 1 von `Path_Search_02`, 241 Einheiten neben dem Suchpunkt (−10575, 427). Nach dem ROM steht er dort ebenfalls. Ob der Punkt auf der DC über einen anderen Graphen (`gegner+0x24`) erreichbar wäre, ist **offen**.
 - Regression 11/12/27/20: Fehler nur die bekannten Fehlalarme („Terrorist1/2“ enthält „error“).
+
+## (933) Der A*-Graph eines Gegners ist `gegner+0x24`, der ERSTE Pfadname; (655) nahm den zweiten
+
+**ROM:**
+- Alle A\*-Aufrufe der Gangausführer (`FUN_8c0dd57c`/`7f0`, `FUN_8c018614`, …) übergeben `gegner+0x24` als Graph.
+- `FUN_8c0571f4` (Anlegen) schreibt dorthin den **ersten** Namen: arg6 = `@(0x130,r15)`, bei 0x8c057314 über `FUN_8c0a1c68`. Der zweite Name (arg7, `@(0x134,r15)`) landet nur in `+0x3c` (Platz 1).
+- `+0x24` ändert sich nur über `FUN_8c05b9a8`. Aufrufer:
+  - API[180] (925);
+  - der Rücksetzer bei 0x8c056fbe (auf Platz 0);
+  - der Ausführer des Unterziels Change_path, `FUN_8c0de450`. Kein `.PPF` stellt dieses Unterziel: Ein Scan aller Blockzeilen mit Marke 8 und Typ 0x0f ergibt 0 Treffer. Die Zeilen „15, 10, 90“ sind Marke 7 = Ziel 15 Evade_Friendly_Fire.
+
+**Korpus (S27_HQ_3):**
+- Wachen werden mit `(Path_Search_01, Path_Search_01)` angelegt, Streifen mit `(Path_Patrol_0x, Path_Search_0x)`.
+- Für Wachen ändert sich also nichts. Streifen navigieren im Kampf und auf der Suche über ihren Patrouillenpfad.
+- Deckung der 18 Suchpunkte (Anteil unter 100 Einheiten neben einem Knoten): `Path_Search_01` 9/18, `_02` 8/18; die Patrouillenpfade 1/18, 0/18, 0/18.
+
+**Port** (**WIP `asb_api.c`**):
+- `asb_enemy_search_path()` sucht jetzt `patrol_path` (= `+0x24`, von API[180] umschreibbar; API[180] setzt dazu den Graph-Cache zurück).
+- Kontrollarm `HH_NAV_GRAPH=search` = der Weg aus (655).
+
+**Messung** (S27_HQ_3, 60 s):
+- Navigiert wird über `Path_Search_01` (16×), `Path_Elevator` (9×; das ist Gegner 4 nach API[179]/[180] aus (925)) und `Path_Patrol_01` (1×).
+- Wandkontakte 0; Suchpunkte belegt 6.
+- Gegner 4 steht am Knoten 1 von `Path_Elevator`, 268 neben seinem Ziel. Nach dem ROM steht er dort ebenfalls.
+- Regression 12/27/32/47: `err=0`.
+
+**Merksatz:** Ein Feld heißt im Port „patrol_path“, weil sein Inhalt so heißt. Welches Feld der A\* liest, entscheidet aber der Literalpool der Ausführer, nicht der Name.

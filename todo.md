@@ -63667,3 +63667,31 @@ Regression 11/12/27: `err=0`.
 - Regression 11/12/27: `err=0`.
 
 **Offen:** Gegner bemerken die Mine (`FUN_8c09d8c4`, `+0x4cd4`) und fliehen (`FUN_8c09d7d4`, Gefahrtyp 2, Ziel-17-Sonderfall `FUN_8c06583c`). Außerdem der Schreiber von `Typ+0x50`.
+
+## (952) Gegner sehen die ausgelöste Mine und erstarren davor (`FUN_8c09d8c4`, `FUN_8c09d7d4`, Ziel-17-Sonderfall `FUN_8c06583c`)
+
+**ROM:**
+- **`FUN_8c09d8c4(Platz)`:** Im Takt 1 des ausgelösten Zustands 2 (0x8c09d53a) setzt es `+0x4cd4[k] = 1` für jeden lebenden Gegner mit freier Linie von der Mine (`FUN_8c046e96` Modus 2). Einen Sichtkegel gibt es nicht. `FUN_8c09d9b4` löscht bei der Zündung (0x8c09d7c8).
+- **`FUN_8c09d7d4`** (Wahrnehmung 0x8c059a74): gesehen und unter 500 → `+0x4c70` = Mine, `+0x4d10` = **2**, Bit `0x800`, `+0x4c7c` = 550², `+0x4d04` = 1,55.
+- **Ziel 17** (`FUN_8c0658e0`): Ist `+0x4d10 == 2` und `+0x4b78 == 0` (Bilder im Ziel, also der erste Aufruf), folgt **`FUN_8c06583c`** statt des Hauptpfads (LIFO):
+  1. Kopf auf die Mine (`FUN_8c05d444(2, +0x4c70)`);
+  2. Quick_Turn zum eigenen Pfadknoten `+0x34`;
+  3. Do_Nothing 30, dann Do_Nothing 15 + rand(−5..5);
+  4. Halt.
+
+  Der Gegner **erstarrt** also gut 1,5 s; erst der nächste Aufruf flieht.
+- Der Granatenscan setzt `+0x4d10 = 0` (0x8c077816).
+- Der Sonderfall `+0x4d08 == 2` → `FUN_8c065754` gehört zur Lenkrakete (`FUN_8c05d794` aus `FUN_8c0d9044`). Der Port hat keine Lenkraketen.
+
+**Port** (**WIP `asb_api.c`**): `danger_kind`, `mine_seen[]`/`mine_asked[]`, Scan über `mine_pool_slot_state()`, Erstarrung als Vorlauf in Ziel 17. Kontrollarm `HH_MINE_AVOID=0`.
+
+**Messung** (S27_HQ_3, Mine an der Patrouille von Gegner 5, Jack geht 420..440):
+
+| Arm | ausgelöst | gesehen | Ziel 17 | erstarrt | Treffer |
+|---|---|---|---|---|---|
+| ROM | 1 (von Gegner 5) | 6 | 1 | 1 (40 Takte) | 1 (Gegner 5, −30 hp) |
+| Kontrolle | 1 | 0 | 0 | 0 | 0 |
+
+Im Kontrollarm läuft Gegner 5 weiter und ist nach 0,5 s außer Reichweite, darum zündet die Mine nie. Im ROM-Arm erstarrt er, flieht danach und zündet sie als Beweger unter 500 selbst.
+
+Regression 11/12/27: `err=0`.

@@ -222,6 +222,97 @@ const char *objtype_find_clip_like(const char *model_path, const char *needle)
     return NULL;
 }
 
+/* (936) Play_Other_Anim (Unterziel 0x1e) nennt den Clip per NUMMER:
+ * FUN_8c0fb460 legt sie in aiobj+0x11c, und FUN_8c0fc924 liest
+ * Satz[obj+0x1e7]->clips[nummer] -- die Reihenfolge des .AAD, in der
+ * objtype_add_clip() die Faecher fuellt (ENEMY_NORMAL: 49 SHAKE_SHOULDERS,
+ * 51 LOOKAROUND, 41..46 die Ruhegesten). */
+/* (937) Die DC haengt das .AAD an G_8c24dab8[typ] (FUN_8c0209a8 r4 = das
+ * ZUERST geschobene Argument von API[82]), und das Objekt bekommt denselben
+ * Typ (FUN_8c09934a: obj+4 = G_8c24dab8[r4]). Rueckgabe: der Clip im Fach
+ * `index` des Typs `type`, NULL wenn der Typ keine Clips hat. */
+const char *objtype_type_clip(int type, int index)
+{
+    const ObjTypeRecord *t = slot(type);
+    if (!t || !t->used || index < 0 || index >= t->clip_count) return NULL;
+    return t->clip_path[index][0] ? t->clip_path[index] : NULL;
+}
+
+const char *objtype_type_clip_name(int type, int index)
+{
+    const ObjTypeRecord *t = slot(type);
+    if (!t || !t->used || index < 0 || index >= t->clip_count) return NULL;
+    return t->clip_name[index];
+}
+
+int objtype_type_clip_count(int type)
+{
+    const ObjTypeRecord *t = slot(type);
+    return (t && t->used) ? t->clip_count : 0;
+}
+
+/* (937) Erst der TYP, dann das Verzeichnis: auf der DC haengt API[82] das
+ * .AAD an den Typ, den API[49]/[50] zurueckgab (S27_HQ_3:
+ * t = API[49]('Enemies\\','AakeBiker'); API[82](t, ..., 'Enemy_Fat')),
+ * und das Objekt traegt diesen Typ (FUN_8c09934a, obj+4). Die Suche ueber
+ * das Verzeichnis gab in S27_HQ_3 allen Bikern FAT_* (das erste .AAD im
+ * Verzeichnis) und den VR-Gegnern (Modell in OBJECT\Leila, Clips in
+ * OBJECT\Enemies) gar nichts. HH_CLIP_BY_TYPE=0 = nur das Verzeichnis. */
+static int type_has_clips(int type)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_CLIP_BY_TYPE"); on = !(e && e[0] == '0'); }
+    const ObjTypeRecord *t = on ? slot(type) : NULL;
+    if (!t || !t->used || type <= 0) return 0;
+    for (int k = 0; k < t->clip_count; k++) if (t->clip_path[k][0]) return 1;
+    return 0;
+}
+
+const char *objtype_find_clip_t(int type, const char *model_path, const char *name)
+{
+    if (type_has_clips(type)) {
+        const ObjTypeRecord *t = slot(type);
+        for (int k = 0; k < t->clip_count; k++)
+            if (t->clip_path[k][0] && (!name || strcasecmp(t->clip_name[k], name) == 0))
+                return t->clip_path[k];
+        return NULL;
+    }
+    return objtype_find_clip(model_path, name);
+}
+
+const char *objtype_find_clip_like_t(int type, const char *model_path, const char *needle)
+{
+    if (type_has_clips(type)) {
+        const ObjTypeRecord *t = slot(type);
+        if (!needle || !*needle) return NULL;
+        for (int k = 0; k < t->clip_count; k++)
+            if (t->clip_path[k][0] && strcasestr(t->clip_name[k], needle))
+                return t->clip_path[k];
+        return NULL;
+    }
+    return objtype_find_clip_like(model_path, needle);
+}
+
+const char *objtype_find_clip_index_t(int type, const char *model_path, int index)
+{
+    if (type_has_clips(type)) return objtype_type_clip(type, index);
+    return objtype_find_clip_index(model_path, index);
+}
+
+const char *objtype_find_clip_index(const char *model_path, int index)
+{
+    char want[96], have[96];
+    path_leaf_dir(model_path, want, sizeof(want));
+    if (!want[0] || index < 0) return NULL;
+    for (int i = 0; i < OBJTYPE_MAX; i++) {
+        const ObjTypeRecord *t = &g_types[i];
+        if (!t->used || index >= t->clip_count || !t->clip_path[index][0]) continue;
+        path_leaf_dir(t->clip_path[index], have, sizeof(have));
+        if (have[0] && strcasecmp(have, want) == 0) return t->clip_path[index];
+    }
+    return NULL;
+}
+
 /* (869) API[51] -- FUN_8c0a16b0 ODERt 0x1020 in das Wort jeder Oberflaeche
  * jedes Unterobjekts aller geladenen Varianten des Typs. Der Port fuehrt das
  * Bit am Typ statt an jeder Flaeche: alle Flaechen bekommen es ohnehin. */

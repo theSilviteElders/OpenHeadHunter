@@ -330,6 +330,13 @@ const char *objtype_clip_path_near(int type, int space, const char *name,
  * zufaellig passender. */
 const char *objtype_find_clip(const char *model_path, const char *name);
 const char *objtype_find_clip_like(const char *model_path, const char *needle);   /* (642) */
+const char *objtype_find_clip_index(const char *model_path, int index);      /* (936) AAD-Reihenfolge */
+const char *objtype_type_clip(int type, int index);          /* (937) Fach des TYPS */
+const char *objtype_type_clip_name(int type, int index);
+int         objtype_type_clip_count(int type);
+const char *objtype_find_clip_t(int type, const char *model_path, const char *name);        /* (937) */
+const char *objtype_find_clip_like_t(int type, const char *model_path, const char *needle);
+const char *objtype_find_clip_index_t(int type, const char *model_path, int index);
 
 /* Haengt den Zeichenhaken ein. Mehrfachaufruf ist harmlos.
  *

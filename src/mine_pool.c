@@ -12,6 +12,7 @@
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "object.h"
+#include "positional_audio.h"
 
 #define MINE_AOB      "HEADHUNTER\\OBJECT\\WEAPONFX\\MINE.AOB"
 #define EXPLOSION_AOB "HEADHUNTER\\OBJECT\\WEAPONFX\\GRENADE_EXPLOSION.AOB"
@@ -308,6 +309,10 @@ static void mine_states_tick(float dt)
             if (mine_trigger_check(m, 200.0f, dt)) {
                 sl->state = 2; sl->age = 0.0f;
                 fprintf(stderr, "[mine] slot %d ausgeloest\n", i);
+                /* (955) cache slot 1 = "Weapons\BombTick" (0x8c07462c),
+                 * FUN_8c0d6462(.., 1.0, 0, 2000) at the mine */
+                if (m) pos_audio_emitter_start("Weapons\\BombTick", m->pos[0], m->pos[1], m->pos[2],
+                                               0.0f, 2000.0f, 1.0f, 0, 1);
             }
             break;
         case 2:

@@ -327,7 +327,12 @@ const char *objtype_clip_path_near(int type, int space, const char *name,
  * Bis der Port den Objekttyp-Indexraum der DC (`_DAT_8c24dab8`) einheitlich
  * fuehrt, ist das VERZEICHNIS der belastbare Bezug: die Klammern eines
  * Gegners liegen bei seinem Modell. Kein Schluessel ist besser als ein
- * zufaellig passender. */
+ * zufaellig passender.
+ *
+ * WIDERRUFEN durch (937): die Raeume sind EINER. `API[82]`s `type` geht als
+ * r4 an FUN_8c0209a8 und indiziert `_DAT_8c24dab8`; das Skript reicht den
+ * Rueckgabewert von `API[49]` durch. Gegner suchen ueber die `_t`-Fassungen
+ * unten (Typ zuerst); diese Verzeichnissuche ist nur noch der Rueckfall. */
 const char *objtype_find_clip(const char *model_path, const char *name);
 const char *objtype_find_clip_like(const char *model_path, const char *needle);   /* (642) */
 const char *objtype_find_clip_index(const char *model_path, int index);      /* (936) AAD-Reihenfolge */

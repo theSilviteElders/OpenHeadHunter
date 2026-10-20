@@ -63033,3 +63033,20 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
 - Geschossen wird in diesen Läufen nicht, weil keine Sichtlinie zum Helden besteht.
 
 Damit ist der alte Punkt „VR-Range-Biker fahren gegen Wände“ aus (703) aufgelöst: Die Absperrung war nie ihr Ziel. Ob sie auf der DC ihre Runde auf `Path_Alert` drehen (Zweig „Action Point“), bleibt offen.
+
+## (929) Der Zweig „Action Point“ des Angriffsplaners läuft auf cd1 nie
+
+**ROM:**
+- **`FUN_8c0641cc`** sucht nur dann einen ActionPoint, wenn der Typsatz `+0x50` trägt (`.PPF`-Marke 20, „uses ActionPoints“) **oder** der Vormodus `+0x4c84` schon gesetzt und `+0x54` (Marke 21) leer ist. Der Vormodus startet bei 0, und ohne Marke 20 setzt der Planer ihn auf 2 (Normal Attack). Also braucht **jeder** Weg zu „Action Point“ die Marke 20.
+- **`FUN_8c018614`** (Wahl) geht die ActionPoints `0x8c189a7c` (Anzahl `G_8c189a78`) durch:
+  - Nur freie Punkte zählen (`ap+0x18 == −1`).
+  - Kosten sind die A\*-Kosten vom Knoten des Gegners zum Punkt (`G_8c189ed4`); der billigste gewinnt.
+  - Ein Punkt scheidet aus, wenn er sowohl vom Gegner (`+0xd4`) als auch vom Helden aus teurer ist.
+  - Der gewählte Punkt wird belegt: `ap+0x18` = Gegnernummer `+0x4d38`, `ap+0x20` = Kosten, und `enemy+0x4cb8` gesetzt, wenn der Gegner näher ist.
+
+**Korpus** (47 verschiedene `.PPF`, mit dem Port-Parser gezählt):
+- Marke 20 tragen genau drei Profile: `S05_LAB_GUARD` (cover 0,15), `C02_VRENEMY01_ALERT` (0,50, die VR-Biker der LICENCE_x03) und `SHIP_CARGO_PATROL` (cd2). Marke 21 trägt eines.
+- Die Archive dieser Profile auf cd1 (S05_LAB, LICENCE_A03/AA03/B03/C03) enthalten **kein einziges `.APT`**. `FUN_8c018614` findet dort nichts, und es bleibt bei Normal Attack.
+- Die 29 `.APT` des Korpus liegen in Leveln, deren Profile die Marke nicht tragen.
+
+**Folgerung:** Normal Attack aus (928) ist auf cd1 der **einzige** Weg von Ziel 2. Der Zweig `FUN_8c0638fc` (6 Taktiken: Hocken, Ausweichpaare, Granate, Gang zum Punkt) braucht keinen Nachbau. Auffällig bleibt, dass die VR-Biker genau den Wert 0,5 tragen, den `FUN_8c0638fc` als Sonderfall prüft. Die Autoren hatten sie für ActionPoints vorgesehen, aber die Punktdatei fehlt im Archiv.

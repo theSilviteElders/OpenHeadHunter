@@ -63150,3 +63150,42 @@ Nachtrag zu (928):
 - Regression 12/27/32/47: `err=0`.
 
 **Merksatz:** Ein Feld heißt im Port „patrol_path“, weil sein Inhalt so heißt. Welches Feld der A\* liest, entscheidet aber der Literalpool der Ausführer, nicht der Name.
+
+## (934) Ziele 9/10 Investigate und 42 Alerted_By_Sound nach dem ROM
+
+**Zieltabelle `FUN_8c059f84` vollständig dekodiert** (braf-Basis 0x8c05a022; Einträge ohne `jsr` sind leere Fälle):
+
+| Ziel | Handler | Ziel | Handler |
+|---|---|---|---|
+| 1 | `FUN_8c064938` | 12 | `FUN_8c0645fc` |
+| 2 | `FUN_8c0641cc` | 13 | `FUN_8c0655fa` |
+| 3 | `FUN_8c0633e0` | 14 | `FUN_8c0656d4` |
+| 4 | `FUN_8c0634e0` | 15 | `FUN_8c065324` |
+| 5 | `FUN_8c0635e0` | 16 | `FUN_8c0653bc` |
+| 6 | `FUN_8c0648a4` | 17 | `FUN_8c0658e0` |
+| 7 | `FUN_8c06473c` | 18 | `FUN_8c0650ec` |
+| 8 | `FUN_8c064834` | 19 | `FUN_8c065184` |
+| 9 | `FUN_8c064b6a` | 20 | `FUN_8c065400` |
+| 10 | `FUN_8c064cd8` | 21 | `FUN_8c065572` |
+| 11 | `FUN_8c064f14` | 42 / 43 / 44 | `FUN_8c065274` / `FUN_8c0647b4` / `FUN_8c064e34` |
+
+**ROM:**
+- **9 Investigate** (`FUN_8c064b6a`): Get_To `gegner+0x4bb0` mit **Toleranz 100**, gehend (Lauf 0, Tempo 1,0). Danach Halt, Play_Other_Anim 51 (Umsehen), Set_Focus, Synchronize, Speech und Play_Other_Anim 49. Zu Beginn prüft der Handler den Fehlschlag `+0x148` (0x8c064b78): Ist er gesetzt, löscht er ihn und `+0x15c` (Ziel aktiv, vgl. `FUN_8c05d2a2`). Das Ziel endet also.
+- **42 Alerted_By_Sound** (`FUN_8c065274`): Get_To `+0x4bb0`, Toleranz 100, **rennend** (Lauf 1, Tempo 1,55), dann Ausrichten und Halt. **Keine Prüfung von `+0x148`:** Ist die Lärmquelle unerreichbar, schiebt der Handler Get_To jedes Mal neu, und der Gegner steht, bis die 900 Bilder des `.PPF` ablaufen.
+- Im Profil ist 42 der erste Schritt einer Kette: `Alerted_By_Sound` = 42 (900) → 1 FindHero (900) → 18 Find_hero_lose_interest.
+
+**Port** (**WIP `asb_api.c`**):
+- Toleranz 100 statt 120; 42 rennt.
+- 9/10 sehen sich nach der Ankunft 120 Takte um (Anim 51 + 49), bevor das Ziel endet.
+- 42 behält bei Unerreichbarkeit die Position und steht. Vorher vergaß der Port sie, und das Ziel endete im nächsten Bild.
+- Kontrollarm `HH_INVESTIGATE=0`.
+
+**Messung** (S27_HQ_3, Katalog 15, 60 s):
+
+| Arm | Ziel 42 gesetzt | Ziel 1 | Ziel 18 | „steht bis zum Ablauf“ | Wandkontakte |
+|---|---|---|---|---|---|
+| ROM | 7 | 7 | 5 | 6 | 0 |
+| Kontrolle | 14 | 15 | 8 | 0 | 0 |
+
+- Die Lärmquelle ist Gegner 7 auf der Galerie (y 1478, Knoten bei 1076). Gegner 1–3 erreichen sie von `Path_Search_01` aus nicht. In der Kontrolle fielen sie sofort durch die ganze Kette und lösten beim nächsten Lärm alles erneut aus; jetzt bleiben sie im Alarmzustand stehen.
+- Regression 11/12/27: `err=0`.

@@ -63099,3 +63099,27 @@ Nachtrag zu (928):
 - Regression 11/12/27/15: alle `err=0`.
 
 **Offen:** das gerade Endstück von `asb_enemy_walk_nav` (unter 400 Einheiten) gegen den ROM-Ausführer von Get_To (`FUN_8c0dd57c`) prüfen.
+
+## (932) Gegnerwege ohne gerades Endstück: Get_To endet am Knoten oder innerhalb der Toleranz
+
+**ROM** (Get_To-Ausführer `FUN_8c0dd57c`, wie Get_Within `FUN_8c0dd7f0` aus (928)):
+- **Fertig** nur über `FUN_8c01de98(gegner, ziel, tol)`: `tol² > XZ-Abstand²` (`FUN_8c011574`, `fcmp/gt`, `movt`).
+- **Gelaufen** wird ausschließlich zum Knotenpunkt `+0x4b80` (`FUN_8c01dae6`).
+- A\* (`FUN_8c01e5d2`) liefert den nächsten Knoten. Ist das der eigene (`== +0x30`), kehrt der Ausführer ohne Wirkung zurück. Bei −1 gilt der Fehlschlag `+0x148`.
+- **Ein Endstück vom letzten Knoten zum Zielpunkt gibt es nicht.** Liegt das Ziel weiter als die Toleranz neben dem Graphen, steht der Gegner am Zielknoten, bis das Ziel abläuft.
+
+**Port** (**WIP `asb_api.c`**, `asb_enemy_walk_nav`):
+- Bisher lief er unter 400 Einheiten und am Zielknoten gerade aufs Ziel. Das war die häufigste Quelle von „walk given up“ und Wandreibung.
+- Jetzt gilt: Ankunft nach `FUN_8c01de98`. Am Zielknoten läuft der Gegner nur noch zum Knotenpunkt und steht dann, mit einer Meldung „kein Endstück“.
+- Ohne Suchgraph bleibt der gerade Weg; das ist der Port-Ersatz.
+- Kontrollarm `HH_NAV_STRAIGHT=1`.
+
+**Messung** (S27_HQ_3, Katalog 15, 60 s, mit FindHero aus (931)):
+
+| Arm | Suchpunkte | „walk given up“ | unerreichbar | Wandkontakte |
+|---|---|---|---|---|
+| ROM | 9 | 3 | 2 | **0** |
+| Kontrolle (mit Endstück) | 10 | 9 | 6 | 9 |
+
+- Ein Gegner steht am Knoten 1 von `Path_Search_02`, 241 Einheiten neben dem Suchpunkt (−10575, 427). Nach dem ROM steht er dort ebenfalls. Ob der Punkt auf der DC über einen anderen Graphen (`gegner+0x24`) erreichbar wäre, ist **offen**.
+- Regression 11/12/27/20: Fehler nur die bekannten Fehlalarme („Terrorist1/2“ enthält „error“).

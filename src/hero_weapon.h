@@ -53,6 +53,8 @@ void hero_weapon_hide_all(struct GameObject *hero);
 void hero_weapon_reset(void);
 /* 0x8c152140 + w*0x1c: the inventory item behind weapon row w (-1 for 0) */
 int  hero_weapon_item(int w);
+/* (946) the descriptor row (0x8c15225c) behind weapon w, FUN_8c103034 */
+int  hero_weapon_desc_row(int w);
 /* (797) THE MAGAZINE, record +0x00 of the surface table (0x8c2e1e3c +
  * w*0x48).  Its size is the low short of the clip row's flags word
  * (0x8c152128 + w*0x1c): -10 Jack's pistol, -16 the upgrade and Wp_Gun,

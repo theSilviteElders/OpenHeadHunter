@@ -128,6 +128,8 @@ static int desc_of(int w)
     }
 }
 
+int hero_weapon_desc_row(int w) { return desc_of(w); }
+
 /* the ammo item behind weapon w's descriptor -- desc+0x40 */
 static int ammo_id_of(int w)
 {

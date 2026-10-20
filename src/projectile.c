@@ -111,6 +111,7 @@ static float rand_signed(void)
 
 /* ------------------------------------------------------------------ */
 
+static ProjStunFn s_stun_cb;   /* (946) asb_enemy_stun_hit, installed by the script layer */
 void projectile_set_hit_callback(ProjHitFn fn) { s_hit_cb = fn; }
 
 /* FUN_8c0d7a34.  The DC also walks each slot's owning entity (+0x30) and
@@ -405,7 +406,14 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
              * no-damage path so bikers do not kill each other. */
             int variant = p->armed ? 1 : 0;
             if (p->owner_slot >= 0 && asb_enemy_index_for_object(p->owner_slot) >= 0) variant = 0;
-            int enemy = asb_enemy_hit(hit->object_slot, p->damage, variant, p->prev);
+            /* (946) 0x8c0d863c: descriptor byte 3 == 2 (the NeuroStunner)
+             * takes FUN_8c05b558 -- the stun message -- INSTEAD of the
+             * damage path.  HH_STUN=0 = the old damage path. */
+            static int stun_on = -1;
+            if (stun_on < 0) { const char *se = getenv("HH_STUN"); stun_on = !(se && se[0] == '0'); }
+            int enemy = (stun_on && s_stun_cb && p->kind == 2 && variant == 1)
+                      ? s_stun_cb(hit->object_slot, p->vel)
+                      : asb_enemy_hit(hit->object_slot, p->damage, variant, p->prev);
             /* (653) FUN_8c0d8410, first branch: an object that owns a
              * rigid-body world (FUN_8c0cfc8c finds it by owner) is KICKED
              * -- FUN_8c0a4168(world, 0, &v) with the shot's velocity, then
@@ -740,6 +748,13 @@ int projectile_whiz_near(const float pos[3], float radius, int owner)
         if (dx*dx + dy*dy + dz*dz < radius*radius) return 1;
     }
     return 0;
+}
+
+void projectile_set_stun_callback(ProjStunFn fn) { s_stun_cb = fn; }
+
+void projectile_set_kind(int slot, int kind)
+{
+    if (slot >= 0 && slot < PROJ_MAX && s_pool[slot].active) s_pool[slot].kind = (uint8_t)kind;
 }
 
 /* The dt projectile_tick() last measured, so a second per-frame system

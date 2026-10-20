@@ -107,6 +107,8 @@ typedef struct {
     uint8_t stopped;    /* +0x37 */
     uint8_t noise_done; /* +0x36 */
     uint8_t bounces;    /* ricochets so far, capped (see PROJ_MAX_BOUNCES) */
+    uint8_t kind;       /* (946) byte 3 of the weapon descriptor at +0x2c:
+                         * 2 = stun (the NeuroStunner row) */
 } Projectile;
 
 /* What a projectile ran into.  PROJ_HIT_NONE means it retired on its
@@ -220,5 +222,11 @@ const Projectile *projectile_get(int slot);
 int projectile_danger_near(const float pos[3], float radius, int max_hits);
 /* (945) FUN_8c0d7abc for one enemy, restricted to projectiles of `owner`. */
 int projectile_whiz_near(const float pos[3], float radius, int owner);
+/* (946) rec+0x2c's descriptor byte 3 for a spawned slot (0 by default). */
+void projectile_set_kind(int slot, int kind);
+/* (946) FUN_8c05b558's port: called instead of asb_enemy_hit for a kind-2
+ * shot; returns 1 when the object is an enemy. */
+typedef int (*ProjStunFn)(int obj_slot, const float vel[3]);
+void projectile_set_stun_callback(ProjStunFn fn);
 
 #endif /* HH_PROJECTILE_H */

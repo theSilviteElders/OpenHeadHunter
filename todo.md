@@ -63495,3 +63495,30 @@ Umsetzung des Plans aus (942).
 **Messung** (S27_HQ_3, `HH_FIRE_TEST=1`, Jack per `HH_HERO_GOTO` vor der Wache 1): 10 Heldenschüsse → 6× „Fired_At (0x100000)“; Kontrolle 0.
 - Die Blöcke `Fired_At_Search`/`_Investigate` (Priorität 5) gelten nur in den Zielen 1 bzw. 9/10. Die Wache war in Ziel 3, darum blieben die Zielwechsel hier gleich.
 - Regression 11/12/27: `err=0`.
+
+## (946) Der NeuroStunner betäubt: Deskriptor-Byte 3 = 2 → `FUN_8c05b558`, Bit 0x10000000, Ziel 43 liegt 25 s
+
+**ROM:**
+- **Weiche** in der Trefferauflösung `FUN_8c0d8410` (0x8c0d863c): Das Projektil trägt bei `+0x2c` die **Waffenzeile** (0x8c15225c, Stride 0x48), nicht die Projektiltabelle; das zeigt der Spawner-Aufruf in `FUN_8c1000c8`, Argument `S[0x2c]`. Ist deren Byte 3 = 2 (nur Zeile 1, der NeuroStunner von Waffe 3: `0x02000101`), geht der Treffer an `FUN_8c05b558` **statt** an den Schadenspfad.
+- **`FUN_8c05b558`:** Ist der Gegner nicht tot (`FUN_8c05d57c`), dann `+0x4bc4 = atan2(v.x, v.z)` der Flugrichtung, Nachricht `0x10000000` und bei globalem Alarm > 1 zusätzlich `0x10000`. Das beantworten die Blöcke `Stun_Default`/`Stun_Not_Default` (Priorität 18) mit der Kette 43 → 8 → (1) → 18. In (945) war `0x10000000` als nie gesetzt notiert (175 Blöcke).
+- **Fallrichtung** (`FUN_8c0de018`, wörtlich): d = `+0x4bc4` − Blick.
+  - |d| > 90°: Clip 9 (wenn `+0x4c58`) oder 12; Blick = `+0x4bc4` + π.
+  - sonst: Clip 15 bzw. 14; Blick = `+0x4bc4`.
+- **`+0x4c58`** = 1 setzt der Explosionspfad (0x8c05b7b8), 0 der Stolperzweig (0x8c05b7e4). Der Ausführer nullt ihn.
+- **Korrektur zu (941):** Dort galt „vorn → 14, sonst 12“ ohne Schussrichtung. Jetzt gilt die ROM-Regel mit der Schussrichtung. Eine Explosion fällt (mit `+0x4c58`) auf 9/15, nach der letzten Heldenposition wie bisher. Die Explosionsbedingung bei 0x8c05b7ac ist nicht gelesen: Der Port setzt `+0x4c58` bei jeder Explosion.
+
+**Port:**
+- Committet:
+  - `projectile.c/h`: Feld `kind` und `projectile_set_kind()`; die Weiche ruft einen eingehängten Rückruf, `projectile_set_stun_callback()`, damit der committete Stand ohne WIP linkt. Kontrollarm `HH_STUN=0`.
+  - `hero_weapon.c/h`: `hero_weapon_desc_row()`.
+  - `asb_level.h`: Deklaration.
+- WIP:
+  - `player_fire.c`: setzt `kind` aus der Zeile der aktuellen Waffe.
+  - `asb_api.c`: `asb_enemy_stun_hit()`, `shot_dir`, `fall_heavy`, Fallregel.
+  - `game_main.c`: Prüfstand `HH_FIRE_TEST=1` mit Waffe 3 hält die Taste 70 Bilder und lässt 20 los, das Magazin wird nachgefüllt.
+
+**Messung** (S27_HQ_3, `HH_FIRE_TEST=1 HH_WEAPON=3 HH_QUICK_ITEMS=80,…`, Jack per `HH_HERO_GOTO` an der Wache 1, 80 s):
+- Arm an: 3 Schüsse, 3× „stunned“, 0 Schaden. Ziel 43 Stun, Fallclip 12, liegt 690 Takte, danach Ziel 8 Get_Up.
+- Kontrolle `HH_STUN=0`: dieselben 3 Schüsse machen je 10 Schaden (40 → 10 hp), nichts fällt, Jack ist bei Bild 1100 tot (Fortsetzen-Bildschirm).
+- Bild `docs/enemy_stunned_946.png`: der betäubte Gegner am Boden, dahinter ein zweiter im Kniestand.
+- Regression 11/12/27: `err=0`.

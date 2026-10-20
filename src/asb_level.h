@@ -100,6 +100,10 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
  * event 0x10, the fall clip, the kill counter, and the room-cleared check
  * (event 0x22).  `variant` is the 0/1 the projectile resolver passes. */
 int  asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3]);  /* from: shooter/impact origin, may be NULL */
+/* (946) FUN_8c05b558: a stun shot (descriptor byte 3 == 2) -- no damage;
+ * +0x4bc4 = the shot's direction, message 0x10000000 (Stun), and 0x10000
+ * too while the global alarm is above 1.  1 = the object is an enemy. */
+int  asb_enemy_stun_hit(int obj_slot, const float vel[3]);
 void asb_enemy_tick(void);
 /* (763) Die laufenden Partikelemitter zeichnen -- aus der 3D-Runde. */
 /* (893) einen benannten Partikelemitter des Objekts schalten (API[408]/[409],

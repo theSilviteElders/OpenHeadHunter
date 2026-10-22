@@ -63883,3 +63883,17 @@ Bisher griff jeder Gegner in Ziel 2 „normal“ an. Der Deckungszweig `FUN_8c06
 - S27_HQ_3 (`HH_AP_ALWAYS=1`, wie (956)): Gegner 0, Punkt 48, 629 entfernt, eigener Knoten. Er läuft feuernd an, steht 500 Takte am Knoten, dann „Get_To nach 500 Takten erledigt“, 100 Takte gerade bis 83 vor dem Punkt, das nahe `Go_To` bringt ihn an. Dann Verhalten 1. 14 Ankünfte, 1 voller Zyklus.
 - S48_HQ_4 (wie (957)): in 100 s 1 Rolle statt 6, weil beide Gegner je einmal die 500 Takte am Knoten abwarten. Das ist das Verhalten der DC, nicht des Ports.
 - Regression 11/12/27: `err=0`.
+
+## (961) Das Skript-`Go_To` (Teilziel 0) läuft gerade
+
+Aus (960): Fall 0 des Teilziel-Ausführers (0x8c05a622) läuft ohne A*. Der Port behandelte `Go_To` und `Get_To` aus den `.PPF`-Blöcken gleich (`case 0x00: case 0x01:` → `asb_enemy_walk_nav`).
+
+- **Zählung** (`tools/ppf_profile.py`, Tag-8-Zeilen):
+  - Teilziel 0 steht in 6 Zeilen: `E2_HQ_1_SleepyBiker`, `S22_GS_Outside1/2`, `S37_39_Mall_Sewer` sowie `Ship_Main_F4_1` (cd2).
+  - Teilziel 1 steht in 27 Zeilen.
+  - Die S22_GS-Profile reihen erst `Get_To` (Toleranz 150) und dann `Go_To` (Toleranz 50) zum selben Punkt ein: das gerade Endstück zum Posten.
+- **Port** (WIP `asb_api.c`): `Go_To` nutzt den Gehmodus 4 = `asb_enemy_step_towards`. Kontrollarm `HH_GOTO_NAV=1`, Spur `HH_WALK_TRACE=1`.
+- **Messung** (S22_GS, 90 s):
+  - Mit `Go_To` gerade: Objekt 496 kommt nach `Get_To` (r=1 bei 108 vom Punkt) bei (25118, 17354) an, 49 vom Punkt; Objekt 497 ebenso (r=1).
+  - Im Kontrollarm meldet keiner der beiden je die Ankunft: Der Graph liefert den eigenen Knoten (932), und das Teilziel steht.
+  - Regression 11/12/27: `err=0`.

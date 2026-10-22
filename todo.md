@@ -63785,3 +63785,36 @@ Bisher griff jeder Gegner in Ziel 2 „normal“ an. Der Deckungszweig `FUN_8c06
 - S22_GS: Jack steht nach dem ersten Bild außerhalb jeder Zone (y 623 auf Erhöhtem), darum 0 gültige Punkte.
 - Kein Bild: Der Punkt liegt zwischen Kisten und ist verdeckt.
 - Regression 11/12/27: `err=0`.
+
+## (957) Ausweichrollen-Deckung (Punkttypen 4–32) und die Spawnhöhe der Gegner
+
+**ROM:**
+- **`FUN_8c063cbc(e, a, b)`** (Verhalten 4 = (1,1), 8 = (1,0), 16 = (0,1), 32 = (0,0)) reiht LIFO ein. Ausgeführt heißt das:
+  1. `Dodge(Seite b, lang, 2)`: die Rolle (Clip 53, `FUN_8c0de770`); der Rückruf `0x8c01b864` setzt danach mit Arg 2 die **Hocke** (`aiobj+0x330 = +0x230 = 1`, `+0x4c40 = 2`), mit Arg 1 den Stand.
+  2. 8× Fire.
+  3. `Dodge(Seite !b, lang, a ? 1 : 2)` zurück.
+  4. Reload, Wait 40..70.
+  - Mit Granaten (`rand(0,1)`, Abstand > 300) stattdessen Sync ×2, THROW_GRENADE, Do_Nothing 60, Wait 50..70. Das fehlt im Port.
+- **Wer rollt überhaupt:** `0x8c0639da` vergleicht Tag 4 (`record+0x1c`) mit **0,5**; bei Gleichheit nur Typ 1/2. Die 45 Profile mit 0,5 (alle Biker in HQ/GS) rollen also nie. Rollen gibt es nur bei Mall/Garage (0,65), Dock (0,6), Lab (0,75) und ACN (1,0, S48_HQ_4).
+  - Im New Game Plus kommt +0,15 je Durchgang dazu (`ppf_loader.h`), dann rollen alle. Der Port hat keinen NG+-Zähler.
+- **Spawnhöhe:** `FUN_8c0571f4` 0x8c0572e2 setzt bei frischem Satz (`enemy+0x20 == 0`) `y = FUN_8c078758(pos)`. Die Bodenabfrage reiht ihre Kandidaten (0x8c078bd4..0x8c078d86) so: die höchste Fläche unter (x, z) innerhalb 100 um y, sonst die höchste unter y, sonst die **niedrigste** überhaupt.
+  - S48_HQ_4 trägt im Skript y 0, der einzige Boden liegt auf 1524. Im Port standen die ACN-Gegner deshalb 1524 unter der Etage im Leeren (der Objekt-Snap sucht nur ±500), ihr Wegegraph lag auf 1656. Sie sahen Jack nie, und die Deckungspunkte (y 1530) waren unerreichbar.
+  - Dasselbe galt für S48_HQ_1 (0 → 495).
+
+**Port** (WIP `asb_api.c`):
+- `asb_ground_height_dc()`: sammelt die Böden über senkrechte Segmente, Normale nach oben. Gegner-Spawn und Objekterzeugung nutzen die so bestimmte Höhe. Kontrollarm `HH_SPAWN_GROUND=0`.
+- Ablauf 40–44 für die Rolle: Rolle 240 über die Cliplänge, rechts mit Clip 40 (der Port hat die gespiegelte Rolle nicht, wie in Ziel 12), Hocke, 8 Schuss, Rolle zurück.
+- Fire in der Deckung: 20 Takte je Schuss wie der Skript-Ausführer (Fall 0x05), gezählt in **Takten** statt Bildern. Vorher 45 Bilder: Die Salve passte nicht in die 200 Bilder des Ziels.
+
+**Messung:**
+- S48_HQ_4, Jack per `HH_HERO_GOTO=100:-10400:1530:-450:0`, ohne Prüfstand: Beide Gegner bemerken ihn jetzt selbst und wählen Verhalten 4 bzw. 8. Ergebnis: 6 Rollen hinaus, 6 Salven, 6 zurück, 4 volle Zyklen, 10 Treffer am Helden.
+  - Vorher (Höhe 0): kein Alarm in 110 s.
+- Bild `docs/enemy_cover_roll_957.png`: ACN-Gegner feuert nach der Rolle aus der Hocke.
+- Spawnhöhe über sechs Level:
+  - 11: 10 → −4;
+  - 12: 624 → 527;
+  - 15: 1100 → ~1003;
+  - 18: 509 → 411 (diese Fälle nahm der alte ±500-Snap ohnehin);
+  - 26: keine Änderung;
+  - 27: 0 → 495, neu.
+- Regression 11/12/27: `err=0`.

@@ -64108,3 +64108,25 @@ In (966) flog nur das unsichtbare Geschoss.
 - Regression 11/12/27: `err=0`.
 
 **Kein Fehler:** Gegner 1 steht im Anlauf zu Punkt 10 500 Takte lang still bei (−9539, 1524, 76), mit `r=0 gerade=0`. Danach schaltet die Get_To-Grenze von `FUN_8c063aac` (≤ 500, aus (960)) auf Go_To gerade. Das ist das ROM-Verhalten aus (932): Get_To läuft nur von Knoten zu Knoten, ohne Endstück. Der Punkt liegt 146 neben dem Graphen, und A\* liefert den eigenen Knoten.
+
+## (971) Raketenneigung (`FUN_8c09ab4a`) und X = ungelenkt
+
+**ROM:**
+- **Ausrichtung je Takt** in `FUN_8c0d9044` (0x8c0d920e): `FUN_8c098b88(out, V, nullvektor 0x8c2388f4)` ergibt Gier = atan2(−Vx, −Vz) und Neigung = asin(Vy/|V|). Danach `FUN_8c09ab4a(rakete+8, neigung, gier)`.
+  - Die Matrix (fsca: fr0 = sin, fr1 = cos; a = Neigung, b = Gier):
+    `[cb, 0, −sb; sb·sa, ca, cb·sa; sb·ca, −sa, cb·ca]`.
+  - Für Rollwinkel 0 ist das Term für Term der Wurzelbau des Ports aus `0x8c011434` (`object.c`). Lokal −Z (die Spitze) zeigt damit genau entlang V.
+  - Ungelenkt (`FUN_8c11cee4 == 0`) springt der Takt zu 0x8c0d9244 und richtet nicht neu aus. Geradeaus ändert sich nichts; der Port richtet trotzdem jeden Takt aus.
+- **X:** Das Heldenfeuer bei Typ 6 (0x8c10045a..0x8c100486) übergibt `FUN_8c11ce98(rakete, 0)`, wenn keine Erfassung besteht (`ctx+0x290 == 0`) **oder** Padtaste 4 = X gehalten ist (`FUN_8c08d910(pad, 4)`). Die Rakete fliegt dann geradeaus.
+
+**Port:**
+- `missile_pool.c`: `rot[0] = asin(vy/|v|)`. Prüfstand `HH_MISSILE_PITCH_TEST=grad`.
+- `hero_target_x_held()` (`hero_target.c/.h`) liest das X, das (792) schon über `hero_target_note_x` mitschreibt. Eine neue Padbelegung braucht es dafür nicht.
+- WIP `player_fire.c`: Bei X gehalten wird das Ziel −1. Prüfstand `HH_MISSILE_X=1`.
+
+**Messung** (S48_HQ_2, Aufbau wie (966)):
+- **X:** Mit 10° verdrehtem Start trifft die gelenkte Rakete (89 Schaden, „explodiert bei (−13880, 113, 744)“). Mit `HH_MISSILE_X=1` geht sie auf „Objekt −1“, fliegt vorbei, keine Explosion.
+- **Vorzeichen:** Bild `docs/missile_pitch_971.png`, Kamera seitlich, feste Neigung +40°.
+  - Bild 821 → 827: Die Rakete wandert nach rechts, der Feuerschweif zieht nach links unten nach. Die vordere Spitze zeigt also nach **oben**, wie die Matrix es verlangt.
+  - Zuerst hatte ich die Flugrichtung aus der Kameralage geraten (falsch, „nach links“) und das Vorzeichen für umgekehrt gehalten. Erst das zweite Bild hat die Richtung belegt.
+- Regression 11/12/27: `err=0`.

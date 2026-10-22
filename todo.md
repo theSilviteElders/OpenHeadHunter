@@ -63960,3 +63960,13 @@ Bisher fehlte das (951 offen): „+0x1a4 of the mine, not ported“.
 - Kontrollarm: 0 Zeilen.
 - Kein Bild: Die Mine liegt unter Jacks Füßen und war aus keiner Kameraposition zu sehen.
 - Regression 11/12/27: `err=0`.
+
+## (965) Die Unterobjektliste `typ+8` folgt der Dateireihenfolge: Die Annahme aus (964) ist belegt
+
+- **ROM:** `FUN_8c0bfd48` (AOB-Lader, Tag-Tabelle `0x8c13de50`, `braf` bei 0x8c0bff72) hängt in **zwei** Fällen an ein Stapelfeld `S+0x160` an, mit `S[0x37a]++`:
+  - Fall 13 `OBJS` → `FUN_8c0bdd40` (0x8c0c033a);
+  - Fall 14 `PSYS` → `FUN_8c0bf76c` (0x8c0c036e).
+- Am Ende: `typ+6 = S[0x37a]` (0x8c0c04b2), `typ+8 = Speicher(4·n)`, und die Schleife 0x8c0c05d4 kopiert der Reihe nach.
+- Die Reihe `obj+0x1a4` aus `FUN_8c09934a` hat also einen Eintrag je `OBJS`/`PSYS` in Dateireihenfolge.
+- `MINE.AOB`: `OBJS Mine` → Eintrag 0, `COLS` (hängt nicht an), `OBJS Flare` → Eintrag 1. Der Puls aus (964) gehört dem **Körper**; das rote Flare behält sein Datei-ALPA. Die Port-Umsetzung stimmt.
+- **Grenze des Ports:** `first_obj_node` zählt nur `OBJS`. Ein Modell mit `PSYS` vor dem ersten `OBJS` hätte auf der DC das `PSYS` als Eintrag 0. Das betrifft heute nichts, weil die Mine der einzige Laufzeitschreiber ist und kein `PSYS` hat.

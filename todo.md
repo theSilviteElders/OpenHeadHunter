@@ -64004,3 +64004,35 @@ Bisher feuerte Waffe 6 (Raketenwerfer) eine gewöhnliche Kugel mit 10 Schaden. `
 | `HH_MISSILE=0` | — | die alte Kugel: „hit object 1004 … for 10“, keine Explosion |
 
 - Regression 11/12/27: `err=0`.
+
+## (967) Gegner weichen der Rakete aus (`FUN_8c05d794`, `FUN_8c065754`)
+
+**ROM:**
+- **`FUN_8c05d794`** wird je Raketentakt aus `FUN_8c0d9044` gerufen. `G_8c14b0b4` = der Gegner, dessen Objekt das Ziel ist (`FUN_8c05b92a`). Für jeden Gegner:
+  - `+0x4d00 == 0` → `+0x4d00 = FUN_8c01df60(gegner, rakete)` (Sichtkugel), sonst nichts in diesem Takt.
+  - **Das Ziel selbst**, einmal (`+0x4d08 == 0`): `rand(0, (int)(5 + 5·(1 − Tag 4)))`.
+    - Ist das ≠ 0, wird `+0x4d08 = 1`.
+    - Ist es 0, folgt `FUN_8c05db10(gegner, 0)` → `+0x4d0c`; Ergebnis ≥ 4 (lange Rolle frei) → 2, sonst 1.
+    - Gefahr = Rakete (`+0x4c70`), Radius² 5000² (`+0x4c7c` = 25000000).
+  - **Andere** näher als 700 am Ziel: Gefahr = das Ziel, Radius² 700² (490000).
+  - **Kein Gegnerziel:** näher als 700 an der Rakete → Gefahr = Rakete, 5000².
+  - Immer `+0x4d10 = 1`, Bit `0x800` (`FUN_8c05ddcc`), `+0x4d04 = 2,0`.
+- **`FUN_8c05d9d4`** (aus dem Aufschlag `FUN_8c0d8d98`) setzt `+0x4d00` und `+0x4d08` überall auf 0.
+- **Avoid_Danger `FUN_8c0658e0`:**
+  - `+0x4d08 == 2` → **`FUN_8c065754`**: Kopf auf die Gefahr. Unter 600 (`FUN_8c011526`, 3D) folgt die lange Rolle (Seite 1 bei `+0x4d0c == 4`, danach Hocke), dann Set_Focus auf die Alarmposition und Goal_Completed.
+  - Hauptpfad: fertig, wenn Abstand² > `+0x4c7c` **oder** (`+0x4d10 == 1` und `+0x4d00 == 0`).
+  - Zufälliger Nachbarknoten nicht nur unter 200, sondern auch solange `+0x4d00` gesetzt ist (0x8c065aec).
+
+**Port** (WIP `asb_api.c`):
+- `missile_seen/mode/dodge` und `danger_r2` (Granate/Mine ausdrücklich 550²).
+- Raketenblock in `asb_enemy_perceive` über `projectile_get()`. Fehlt die lebende Rakete, wird beides zurückgesetzt; das ersetzt `FUN_8c05d9d4`.
+- `asb_enemy_dodge_result()` = `FUN_8c05db10` allein.
+- Der Rollzweig steht in Ziel 17: Clip 53, rechts rückwärts (959).
+- Kontrollarm `HH_MISSILE_AVOID=0`. Prüfstand `HH_MISSILE_ROLL=1` überspringt den Würfel (Probe immer).
+
+**Messung** (S48_HQ_2, Aufbau wie (966)):
+- Gerade gezielt: Die Rakete ist nach 0,33 s da; der Gegner erfasst sie nicht rechtzeitig. Treffer wie in (966).
+- 40° verdreht: „Rakete auf mich → fliehen“, Ziel 17 (350 Bilder), „Gefahr 634 entfernt → flieht zu Knoten 3“, dann Knoten 7.
+- 40° mit `HH_MISSILE_ROLL=1`: Rollzweig gewählt; die Rakete ist beim Erfassen aber schon vorbei (634 → 1188), keine Rolle. ROM-Logik: erst sehen, dann handeln.
+- 30° mit `HH_MISSILE_ROLL=1`: „sieht hin“ bei 352, dann „Rakete unter 600 → rollt rechts“.
+- Regression 11/12/27: `err=0`.

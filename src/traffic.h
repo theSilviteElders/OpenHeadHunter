@@ -140,8 +140,11 @@ int  traffic_begin(int count, int radius);
 /* Ein Fahrzeug auf eine gewuerfelte Strasse setzen. `aob_path` und
  * `archive` kommen aus der Fahrzeugtabelle in `asb_api.c`; `archive` darf
  * NULL sein, wenn das Modell im gemounteten Archiv liegt.
+ * (974) `slot` = der Katalogplatz 0..16 (Farbe, Fahrhoehe), `type_handle`
+ * = die Typnummer aus der Registrierung (>= 95 wie G_8c24dabc), die das
+ * Objekt als obj->type_handle traegt.
  * Rueckgabe: 1 wenn platziert. */
-int  traffic_add(int type_handle, int type_space,
+int  traffic_add(int slot, int type_handle, int type_space,
                  const char *aob_path, const char *archive);
 
 /* Ein Bild weiter entlang der Polylinie. */

@@ -64216,3 +64216,21 @@ In (972) blieb `FX_Basket_Light` (MALL_SHOP) nach dem Treffer unsichtbar. Eine S
 - Bild `docs/basket_fx_visible_973.png`: links Bild 80 vorher (Korb weg, nichts da), rechts Bild 80 jetzt (kippender Korb, fliegender Abfall).
 - Gegenprobe Rakete (966): unverändert, 83 Schaden.
 - Regression 11/12/27: `err=0`.
+
+## (974) Fahrzeugtypen ebenfalls ab 95; Gegenprobe Schaufensterbruch
+
+**Nachtrag (973):** Der Schaufensterbruch in MALL_SHOP (`DSO_WINDOW_HIFI` → `FX_Mallstore_Glassbreak`) läuft mit Effekt, Bild `docs/mallstore_glassbreak_974.png`: links Bild 55 heile Scheibe, rechts Bild 75 fallende Scherben. Dieses FX wird schon beim Start an die Scheibe gesetzt, deshalb traf es der Wandgang-Fehler nicht.
+
+**Restschuld aus (972): die Fahrzeugtypen.**
+- **ROM:** API[104] (`FUN_8c0230e4`) ruft bei 0x8c023124 `FUN_8c0a1914(dir, name)`, dieselbe Registrierung wie API[49], und legt die Nummer nach `0x8c148938[slot·52]`. API[105] (`FUN_8c02316c`) gibt genau diese zurück, also ≥ 95.
+- **Port bisher:** `slot + 1`. In S14_FA lag damit ein Fahrzeug auf **3**, der festen API[50]-Nummer von Jack. Deshalb durfte (972) API[51]/[54]/[55]/[152] nicht umrechnen.
+- **Port jetzt:**
+  - API[104] registriert das Modell auch in der Namensregistrierung (`AsbVehicleType.type_handle`); API[105] gibt diesen Griff zurück.
+  - `traffic_add(slot, type_handle, …)` (`traffic.c/.h`) trennt den Katalogplatz (Farbe, Fahrhöhe) vom Typgriff des Objekts.
+  - `asb_type_from_script()` gilt jetzt auch in API[51]/[54]/[55]/[152].
+  - Kontrollarm `HH_VEH_HANDLE_OLD=1`.
+
+**Messung:**
+- **S14_FA (Katalog 52):** 10 Fahrzeuge in beiden Armen. API[51] meldet die Typen 96–99 (`named_res`) statt 3/7/8/9 (`Fahrzeug`); `Typ 96 -> OBJECT\Cars\Bigfoot.AOB`.
+- **LICENCE_C01 (45):** API[14](3) → JackOnBike, API[14](4) → BikeJack, in beiden Armen (`HH_TYPE_BASE`).
+- Regression 11/12/27: `err=0`.

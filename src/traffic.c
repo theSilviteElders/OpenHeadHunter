@@ -453,7 +453,7 @@ int traffic_begin(int count, int radius)
     return count;
 }
 
-int traffic_add(int type_handle, int type_space,
+int traffic_add(int slot, int type_handle, int type_space,
                 const char *aob_path, const char *archive)
 {
     if (s_count >= s_want || s_count >= TRAFFIC_MAX) return 0;
@@ -489,7 +489,7 @@ int traffic_add(int type_handle, int type_space,
     }
     road_point(road, c->point, c->pos);
     /* Der Slot steckt im Griff (Griff = Slot+1, siehe asb_api.c). */
-    c->slot = (type_handle > 0 && type_handle <= 17) ? type_handle - 1 : -1;
+    c->slot = (slot >= 0 && slot < 17) ? slot : -1;   /* (974) getrennt vom Typgriff */
     car_set_height(c);
     c->obj = NULL;
 

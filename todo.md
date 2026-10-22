@@ -63897,3 +63897,13 @@ Aus (960): Fall 0 des Teilziel-Ausführers (0x8c05a622) läuft ohne A*. Der Port
   - Mit `Go_To` gerade: Objekt 496 kommt nach `Get_To` (r=1 bei 108 vom Punkt) bei (25118, 17354) an, 49 vom Punkt; Objekt 497 ebenso (r=1).
   - Im Kontrollarm meldet keiner der beiden je die Ankunft: Der Graph liefert den eigenen Knoten (932), und das Teilziel steht.
   - Regression 11/12/27: `err=0`.
+
+## (962) Zeitgrenze der Skript-Gänge (`Go_To`/`Get_To` Arg 4)
+
+- **ROM:** Fall 0 (0x8c05a636) und Fall 1 (0x8c05a6d4) zählen `+0x34` je Aufruf hoch. Über `+0x30` (Arg 4 der Tag-8-Zeile) ist das Teilziel **erledigt**, nicht gescheitert.
+- **Port:** Die Grenze fehlte. Ein `Get_To`, dessen A* den eigenen Knoten liefert (932), stand für immer.
+  - Jetzt `walk_limit`/`walk_count` in WIP `asb_api.c`; nach der Grenze meldet `asb_enemy_walk_tick` die Schlange fertig. Andere Gänge (Ziel-Handler) setzen die Grenze auf 0 = keine.
+- **Zählung:**
+  - Grenzen in den Profilen: 99999999 (15 Zeilen), 9999 (14), 999 (4).
+  - 999 steht nur in `SHIP_MAIN_F4_1/2` (cd2); auf cd1 sind es mindestens 333 s.
+  - Auf cd1 ändert sich damit praktisch nichts. Die Regel ist ROM-treu, eine Messung gibt es nicht. Regression 11/12/27: `err=0`.

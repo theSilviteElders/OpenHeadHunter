@@ -63907,3 +63907,31 @@ Aus (960): Fall 0 des Teilziel-Ausführers (0x8c05a622) läuft ohne A*. Der Port
   - Grenzen in den Profilen: 99999999 (15 Zeilen), 9999 (14), 999 (4).
   - 999 steht nur in `SHIP_MAIN_F4_1/2` (cd2); auf cd1 sind es mindestens 333 s.
   - Auf cd1 ändert sich damit praktisch nichts. Die Regel ist ROM-treu, eine Messung gibt es nicht. Regression 11/12/27: `err=0`.
+
+## (963) Der New-Game-Plus-Zähler `0x8c238738` läuft durch
+
+Die Skalierungen waren seit (253) bekannt, aber der Port hatte keinen Zähler: Der Spielstand schrieb `ngplus = 0` und las ihn nie zurück.
+
+**ROM:** Die Literalsuche nach `0x8c238738` ergibt zehn Stellen.
+- **Erhöher** `0x8c072e9c` im Bildschirm-Handler `0x8c072420`, den `FUN_8c07209c` einhängt (`FUN_8c073eba(515, …)`): Das ist der Rumpf von **API[603]** (Endbild-Menü). Danach startet er S05_LAB, also das neue Spiel.
+  - API[603] hat genau eine Aufrufstelle, in einem cd2-Skript. Auf cd1 wird der Zähler im Spiel also nie erhöht; daneben gibt es nur Debugmenü-Eintrag 27 (`0x8c051eb2`).
+  - Ghidra fehlt die Funktion (Prolog `0x8c072420` vor dem vermuteten Start `0x8c072424`).
+- **Nullung:** im Titelaufbau `FUN_8c0f0050` (0x8c0f01fe) und bei `0x8c0eda56`.
+- **Spielstand:** `FUN_8c09c5ec` schreibt den Zähler nach `+0x2c64` und hängt bei N > 0 `strncat(Ort, " V%d" mit N+1, 3)` an. `FUN_8c09c6c2` liest ihn zurück.
+- **Wirkung:** `.PPF` Tag 4 += 0,15 N, Tag 10 −= 5 N (beim Parsen, vor der Skriptvorgabe von API[172]); Raum `+0x444` += 2 N nur bei Budget ≠ 0.
+
+**Port:**
+- `save_game_ngplus()`/`save_game_set_ngplus()` mit Speichern, Laden und der Namensendung (`save_game.c`).
+- Nullung in `title_screen_start`.
+- Profil- und Budgetskalierung in WIP `asb_api.c`.
+- Prüfstand `HH_NGPLUS=<n>`. Er gilt nur ohne Titelbildschirm (`--scene 1`), weil der Titel ROM-treu nullt.
+
+**Messung:**
+- S27_HQ_3: Bei N = 0 Deckung 0,50 und Reaktion 20; bei N = 1 Deckung 0,65 und Reaktion 15.
+- Raum-Budgets N=0 → N=1:
+  - S48_HQ_2: 2/1 → 4/3;
+  - MALL_BAS: 2/1 → 4/3;
+  - S27_HQ_3: 0,0,0,0,1,0 → 0,0,0,0,3,0;
+  - S48_HQ_4: 0 → 0.
+- Verhalten (Jack per `HH_HERO_GOTO` wie (956)): Bei N = 1 nimmt der Biker am Punkt 57 (Typ 4) jetzt Verhalten 4 und rollt 5-mal; bei N = 0 stand er dort nur (Verhalten 0).
+- Regression 11/12/27: `err=0`.

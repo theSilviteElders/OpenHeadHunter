@@ -40,6 +40,16 @@ typedef struct {
     int  ngplus;
 } SaveHeader;
 
+/* (963) 0x8c238738 "NUMBER OF GAMES CLEARED", der New-Game-Plus-Zaehler.
+ * Erhoeht nur das Endbild-Menue (Handler 0x8c072420, 0x8c072e9c, ueber
+ * API[603] -- einzige Aufrufstelle in einem cd2-Skript) und Debugmenue-
+ * Eintrag 27; genullt beim Spielstart (0x8c0eda56, 0x8c0f01fe).  Der
+ * Spielstand traegt ihn bei +0x2c64 (FUN_8c09c5ec schreibt, FUN_8c09c6c2
+ * liest).  Er skaliert .PPF Tag 4 (+0.15 N), Tag 10 (-5 N) und das
+ * Raum-Budget (+2 N).  HH_NGPLUS=<n> setzt den Startwert (Pruefstand). */
+int  save_game_ngplus(void);
+void save_game_set_ngplus(int n);
+
 int  save_game_write(int slot);                      /* FUN_8c1178c0 */
 int  save_game_header(int slot, SaveHeader *h);      /* the directory record */
 int  save_game_count(void);                          /* FUN_8c09c47c(1) */

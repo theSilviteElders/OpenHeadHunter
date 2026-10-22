@@ -51,6 +51,11 @@ int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
  * API[479]/[480] with two points; enemy_nav_nearest() is the DC's
  * FUN_8c01f048 lookup (squared 3D distance, FUN_8c01155a, lowest index
  * on a tie). */
+/* (956) G_8c189ed4: the path length (g at the goal's node, the first leg
+ * from the fine position included) of the last enemy_nav_next() search;
+ * -1 when it found no path.  FUN_8c018614 compares these lengths. */
+float enemy_nav_last_length(void);
+
 void enemy_nav_break_edge(const AgdPath *path, int a, int b);
 void enemy_nav_repair_edge(const AgdPath *path, int a, int b);
 int  enemy_nav_edge_broken(const AgdPath *path, int u, int v);

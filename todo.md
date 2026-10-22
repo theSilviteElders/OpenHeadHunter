@@ -63747,3 +63747,41 @@ Die offenen Klänge aus (950)/(951) sind damit benannt: Der Legeklang spielt bei
 **Messung** (Aufbau wie (951), `HH_EMITTER_TRACE=1`): „source 4: 'Weapons\mine_adapt' at (-10000,1004,720)“ und „source 18: 'Weapons\BombTick' at (-9977,1004,687)“. Regression 11/12/27: `err=0`.
 
 Weiter offen am Minenpool: das Blinken (`Mine+0x1a4`, 32..128 über `FUN_8c09cda4`, ausgelöst 255).
+
+## (956) Gegner gehen in Deckung: die Taktik „Action Point“ des Angriffsplaners (Ziel 2)
+
+Bisher griff jeder Gegner in Ziel 2 „normal“ an. Der Deckungszweig `FUN_8c0638fc` fehlte, obwohl die `.APT`-Punkte seit langem geladen werden (API[468]).
+
+**ROM:**
+- **Entscheider `FUN_8c0641cc`:**
+  - Taktik 1 (`+0x4c84`) bleibt, einmal gewählt.
+  - Ohne Tag 20 ist die **erste** Entscheidung immer Normal Attack. Tag 21 („nie“) und Waffenart 2 (Spas) verbieten Deckung.
+  - Dann der Wähler. Ohne Punkt gilt normal. Bei einem Weg unter 100 Deckung, sonst `rand(0,5) < (Tag 4)²·5` → Deckung, sonst Deckung nur mit Tag 20.
+  - Normal setzt `+0x4b7c = 120`, also eine neue Planung nach 120.
+- **Gültigkeit** (je Bild, `FUN_8c04ec14` bei Modusflagge 0x20): `FUN_8c018424` leert die Liste. Die **Heldenposition** wird gegen den Zonenbaum aus API[464] klassifiziert. `FUN_8c018c60(Zone)` → `FUN_8c018564` je Punkt der Zonenliste (1-basiert = Poolindex): nicht gesperrt → Gültigkeitsliste 0x8c189a7c, höchstens 23.
+- **Wähler `FUN_8c018614`:** Ein belegter Punkt (`+0x4c34`) bleibt. Sonst der freie gültige Punkt mit dem kürzesten A*-Weg (`G_8c189ed4`); keiner, der weiter als der Held und näher am Helden als am Gegner liegt. Er setzt `+0x4cb8`, Besitzer `+0x18` und Weg `+0x20`.
+- **Freigabe `FUN_8c018760`:** alle 90 Bilder für jeden Gegner, der nicht in (Ziel 2 und Taktik 1) ist.
+- **`FUN_8c0638fc`:** Entfernung zum Punkt über `FUN_8c011574` = **Grundriss** quadriert.
+  - > 30: unter 100 Go_To (gehen, Toleranz 10), sonst `FUN_8c063aac` (je zur Hälfte stumm rennen oder rennend mit FIRE_FOREVER). Ziel unbefristet.
+  - Am Punkt: Ziel 200; Verhalten nach den Typbits `+0x1c`. Bei Tag 4 = 0,5 nur Bit 1 bzw. 2, sonst ein zufälliges gesetztes Bit:
+    - **1 (`FUN_8c063eb0`):** Waffe heben, aufstehen (`Rise_from_Crouch(0)`), 8× Fire, senken, hocken (`aiobj+0x330 = 1`), Reload, Wait 40..70.
+    - **2 (`FUN_8c06407c`):** Go_To zum **zweiten Punkt des Satzes** (`+0xc`, 100 daneben — der Port nannte ihn „dir“), 6× Fire, zurück, Reload, Wait 20..70.
+    - Mit Granaten und Abstand > 300 jeweils zu ⅓ bzw. ½ ein Wurf. 4/8/16/32 → `FUN_8c063cbc` (Ausweichrolle).
+- **Haltung `+0x4c40`:** jeden Takt aus `aiobj+0x330` (Hocke) und `+0x230` abgeleitet (`FUN_8c0582f4`): (1,1) → 2, (1,0) → 1, (0,1) → 3, sonst 0. API[195] setzt beide (S27_HQ_3, Gegner 0).
+
+**Port:**
+- Committet: `enemy_nav_last_length()` (`G_8c189ed4`).
+- **WIP `asb_api.c`:** Gültigkeitsliste je Bild, Wähler, Entscheider, Ablauf als Zustandsmaschine; Hocke über den Clip `*_CROUCH`, Aufstehen über `*_CROUCH_STAND`.
+- Abweichungen:
+  - Die Freigabe greift nach 45 Takten außerhalb von Ziel 2.
+  - Liefert A* beim Anlauf den eigenen Knoten und schrumpft der Abstand 2 s nicht, geht der Gegner gerade; sonst stünde er für immer (Zielzeit 99999999).
+  - Die Granatenvarianten fehlen; 4..32 laufen als Typ 1 ohne Hocke.
+- Schalter: Kontrollarm `HH_ACTIONPOINTS=0`, Prüfstand `HH_AP_ALWAYS=1` (jeder gefundene Punkt wird genommen), Spur `HH_AP_TRACE=1`.
+
+**Messung** (S27_HQ_3, Jack per `HH_HERO_GOTO=100:-10600:1080:-236:0` in Zone 31, 5 gültige Punkte):
+- Ohne Prüfstand entscheiden die Profile ROM-treu fast immer normal (Tag 4 = 0,5 → n = 1 → 1/6); ein Deckungsentscheid in 110 s.
+- Mit `HH_AP_ALWAYS=1`: 18 Ankünfte, 4 Salven, 4 Hocken (`NORMAL_CROUCH.AOA`, alle 272 Takte am Punkt 48), 3 volle Zyklen; 4 Treffer am Helden. Kontrolle: 0 / 0 / 0 / 0.
+- Unterbrechungen sind ROM-Verhalten: Ziel 15 Evade_Friendly_Fire, Ziel 12 nach einem Kameradentreffer.
+- S22_GS: Jack steht nach dem ersten Bild außerhalb jeder Zone (y 623 auf Erhöhtem), darum 0 gültige Punkte.
+- Kein Bild: Der Punkt liegt zwischen Kisten und ist verdeckt.
+- Regression 11/12/27: `err=0`.

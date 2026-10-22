@@ -63840,3 +63840,23 @@ Bisher griff jeder Gegner in Ziel 2 „normal“ an. Der Deckungszweig `FUN_8c06
 - Mit zusätzlich `HH_GRENADE_NOARC=1`: Schritte 20 → 50 → 22 → 23 → 0, drei Würfe (`[grenade] slot 0 thrown … explodes`).
 - In S22_GS (vier Granatenprofile) hält eine Skriptszene Jack auf y 623 außerhalb jeder Zone; dort gibt es keine Deckung.
 - Regression 11/12/27: `err=0`.
+
+## (959) Die „gespiegelte“ Rolle ist eine RÜCKWÄRTS gespielte
+
+(938) und (957) nahmen für die lange Rolle nach rechts den kurzen Seitschritt (Clip 40), weil der Port „die gespiegelte Rolle nicht hat“. Die Flagge spiegelt aber gar nicht.
+
+**ROM:**
+- `FUN_8c0de770` reiht für die lange Rolle Play_Other_Anim 53 (`CROUCH_ROLL_LEFT`) über `FUN_8c0e15b0` ein; Seite 0 (rechts) mit Flagge 1, Seite 1 (links) mit 0. Die Flagge landet in Teilziel `+0x5c`.
+- Der Ausführer (0x8c0de9a4) gibt `+0x5c` als 7. Argument an `FUN_8c0fb460`; das legt es in `aiobj+0x128` ab.
+- Der Clipsampler (0x8c0fcad8) reicht `aiobj+0x128` als 6. Argument an `FUN_8c07eb2c` weiter. Dort heißt es: **Bild = Anzahl − 1 − Bild**, und `FUN_8c0a7a48` negiert die drei Komponenten der Wurzelbewegung (`+0x400`).
+- Die Rolle nach rechts ist also die linke Rolle rückwärts. Die .AOA-Clips tragen nur Rotationen (`aoa_loader.h`), also ist die Umkehr der Bildfolge alles, was die Pose braucht.
+
+**Port:**
+- `GameObject.anim_reverse` (`object.h`, committet).
+- Auswertung in WIP `object.c` (`obj_update_anim`: Bild a/b gespiegelt). Jeder Clipstart setzt die Flagge zurück (`obj_play_anim`, `obj_blend_to_clip`).
+- WIP `asb_api.c`: Ziel 12 (lange Rolle rechts) und die Deckungsrolle (957) spielen Clip 53 mit `anim_reverse = 1`.
+
+**Messung** (S48_HQ_4, wie (957)):
+- Gegner 1 rollt bei Takt 204 rückwärts hinaus (Verhalten 8, Seite 0); Gegner 0 rollt bei Takt 593 rückwärts zurück (Verhalten 4).
+- Bild `docs/enemy_roll_reverse_959.png`: Gegner 1 bei Bild 428 mitten in der Rolle am Boden; vorher stand er dort im Seitschritt.
+- Regression 11/12/27: `err=0`.

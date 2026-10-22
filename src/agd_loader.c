@@ -484,6 +484,25 @@ typedef struct {
     char     name[64];        /* not a DC field -- see dyno_handle_still_valid() */
 } AgdDynoRecord;
 
+/* (975) Der Platz des gespawnten Objekts im Verwalter.  Bisher galt
+ * `mgr->count - 1` -- falsch, sobald das Typskript beim Anlegen selbst ein
+ * Objekt erzeugt: DSO_Woodbox legt sein FX (API[14]) sofort an, und der
+ * DYNO-Satz zeigte auf das FX statt auf die Kiste.  API[28](kennung) gab
+ * dann -1 (Namenspruefung), und API[466]/[467] fanden ihre Gruppe nie.
+ * HH_AGD_COUNT_HANDLE=1 = Kontrollarm. */
+static int agd_obj_index(ObjectManager *mgr, const GameObject *obj)
+{
+    if (!getenv("HH_AGD_COUNT_HANDLE"))
+        for (int i = 0; mgr && i < mgr->count; i++)
+            if (mgr->slots[i] == obj) {
+                if (i != mgr->count - 1 && getenv("HH_AGD_HANDLE_DIFF"))
+                    fprintf(stderr, "[agd] Griff %d statt %d ('%s' -> '%s')\n", i, mgr->count - 1,
+                            obj->name, mgr->slots[mgr->count - 1]->name);
+                return i;
+            }
+    return mgr ? mgr->count - 1 : -1;
+}
+
 static AgdDynoRecord *g_dyno_records = NULL;
 static int            g_dyno_count   = 0;
 
@@ -567,7 +586,16 @@ int agd_dyno_object_from_id(int id)
 {
     for (int i = 0; i < g_dyno_count; i++) {
         if (g_dyno_records[i].id != (uint16_t)id) continue;
-        return dyno_handle_still_valid(&g_dyno_records[i]) ? g_dyno_records[i].handle : -1;
+        int ok = dyno_handle_still_valid(&g_dyno_records[i]);
+        if (!ok && getenv("HH_DYNO_TRACE"))
+            fprintf(stderr, "[agd] DYNO-Kennung %d: Satz %d '%s' Griff %d -- nicht mehr gueltig\n", id, i,
+                    g_dyno_records[i].name, g_dyno_records[i].handle);
+        return ok ? g_dyno_records[i].handle : -1;
+    }
+    if (getenv("HH_DYNO_TRACE")) {
+        fprintf(stderr, "[agd] DYNO-Kennung %d nicht unter %d Saetzen:", id, g_dyno_count);
+        for (int i = 0; i < g_dyno_count && i < 60; i++) fprintf(stderr, " %u", (unsigned)g_dyno_records[i].id);
+        fprintf(stderr, "\n");
     }
     return -1;
 }
@@ -859,7 +887,7 @@ int agd_dyno_spawn_all(const AgdFile *file)
          * documents the DC's intent. */
         obj->dc_draw_mode = 0;
 
-        rec->handle = mgr->count - 1;
+        rec->handle = agd_obj_index(mgr, obj);   /* (975) nicht count-1 */
         spawned++;
     }
 
@@ -1115,7 +1143,7 @@ int agd_door_spawn_all(const AgdFile *file)
 
         snprintf(obj->name, sizeof(obj->name), "%s", d->mesh_name);
         snprintf(rec->name, sizeof(rec->name), "%s", d->mesh_name);
-        rec->handle = mgr->count - 1;
+        rec->handle = agd_obj_index(mgr, obj);   /* (975) nicht count-1 */
         spawned++;
 
         /* FUN_8c055084, the DC's per-door post-spawn init, in the parts this
@@ -1247,7 +1275,7 @@ int agd_item_spawn_all(const AgdFile *file)
 
         snprintf(obj->name, sizeof(obj->name), "%s", it->item_name ? it->item_name : "");
         snprintf(rec->name, sizeof(rec->name), "%s", obj->name);
-        rec->handle = mgr->count - 1;
+        rec->handle = agd_obj_index(mgr, obj);   /* (975) nicht count-1 */
         spawned++;
     }
 

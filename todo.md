@@ -64070,3 +64070,17 @@ In (966) flog nur das unsichtbare Geschoss.
 - Bild `docs/missile_flight_explosion_968.png`: links Bild 826, die Rakete im Flug zwischen Jack (Mündungsfeuer) und dem Ziel; rechts Bild 845, der Feuerball am Ziel.
 - Kontrollarm: 0 `[missile]`-Zeilen.
 - Regression 11/12/27: `err=0`.
+
+## (969) Die drei geschätzten Punkte aus (968), nachgelesen
+
+- **Platzwahl:** Das Heldenfeuer ruft bei Waffentyp 6 (`ctx+0x1ac`, 0x8c10040c) `FUN_8c11cd2e`. Das setzt `G_8c30f5b4 = (G_8c30f5b4 + 1) mod 2` und gibt `rocket[platz]` zurück: Die Plätze wechseln sich ab, nach einem freien wird nicht gesucht; ein noch fliegender wird übernommen.
+  - Danach legt es das Geschoss mit der Rakete als `rec+0x30` an (`FUN_8c0d80c8`), richtet sie aus (`FUN_8c098b88`/`FUN_8c09ab4a`) und ruft `FUN_8c11ce98(rakete, ctx+0x290)`.
+  - Ziel ist die Zielerfassung, **außer** Padknopf 4 (X) ist gedrückt (`FUN_8c08d910(…, 4)`) oder keine besteht; dann fliegt sie ungelenkt (Ziel 0).
+  - Port: Wechsel wie im ROM. Den X-Knopf als „ungelenkt“ hat der Port noch nicht.
+- **Standzeit der Explosion:** Niemand außer Aufbau und Explosion liest den Pool. `FUN_8c113016(e, 1)` ist der UVAN-Neustart (868) = `aob_uvan_play(modell, 1)`: Die UV-Animation läuft einmal und hält das letzte Bild, und das ist leer.
+  - Port: Die 1,5-s-Schätzung ist entfernt, dafür läuft `aob_uvan_play`.
+  - Bild `docs/missile_explosion_uvan_969.png`: Bild 845 Feuerball, Bild 1000 leer, ohne jedes Ausblenden.
+- **Lärm:** `FUN_8c05ce84(0, punkt, 1, 5000)`: Modus 0 → `FUN_8c05cd38` (alle im Umkreis). `r6` landet in `S+0x38` und überspringt bei ≠ 0 den Sichtlinienstrahl (0x8c05cdb4).
+  - Port: `asb_alert_enemies_at(at, 5000, 0, 1)`.
+  - Messung: „noise at (−13850, 113, 717) r=5000 all-in-range → 2 enemy(ies) (LOS ignored)“, globaler Alarm 0 → 2 → 3.
+- Regression 11/12/27: `err=0`.

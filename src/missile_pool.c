@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "asb_level.h"
+#include "aob_loader.h"
 #include "glow_pool.h"
 #include "object.h"
 #include "positional_audio.h"
@@ -87,11 +88,17 @@ int missile_pool_attach(int proj_slot)
     if (missile_pool_init() <= 0 || proj_slot < 0) return -1;
     const Projectile *p = projectile_get(proj_slot);
     if (!p || !p->active) return -1;
-    for (int i = 0; i < MISSILE_SLOTS; i++) {
+    /* (969) FUN_8c11cd2e: G_8c30f5b4 = (G_8c30f5b4 + 1) mod 2, IM WECHSEL --
+     * kein Suchen nach einem freien Platz; ein noch fliegender wird
+     * uebernommen */
+    static int next = -1;
+    next = (next + 1) & 1;
+    {
+        int i = next;
         MissileSlot *sl = &s_slots[i];
-        if (sl->proj >= 0) continue;
         GameObject *r = slot_obj(sl->rocket);
-        if (!r) continue;
+        if (!r) return -1;
+        if (sl->jet >= 0) { pos_audio_emitter_stop(sl->jet); sl->jet = -1; }
         sl->proj = proj_slot;
         memcpy(sl->last, p->pos, sizeof(sl->last));
         obj_set_pos(r, p->pos[0], p->pos[1], p->pos[2]);
@@ -112,10 +119,13 @@ static void explode(MissileSlot *sl, int i)
     float at[3] = { sl->last[0] - sl->dir[0] * 100.0f, sl->last[1] - sl->dir[1] * 100.0f,
                     sl->last[2] - sl->dir[2] * 100.0f };
     if (r) r->flags &= ~OBJ_FLAG_VISIBLE;
-    if (e) { obj_set_pos(e, at[0], at[1], at[2]); e->flags |= OBJ_FLAG_VISIBLE; }
+    if (e) {
+        obj_set_pos(e, at[0], at[1], at[2]); e->flags |= OBJ_FLAG_VISIBLE;
+        if (e->aob_model) aob_uvan_play(e->aob_model, 1);   /* (969) FUN_8c113016(e, 1): die UVAN einmal */
+    }
     if (s_lightmap >= 0 && sl->explosion >= 0)
         glow_pool_add(sl->explosion, s_lightmap, 300.0f, 0.002f, 98, 255.0f, -2.0f, 0.0f);
-    asb_alert_enemies_at(at, 5000.0f, 0, 0);                                    /* FUN_8c05ce84(0, .., 1, 5000) */
+    asb_alert_enemies_at(at, 5000.0f, 0, 1);   /* (969) FUN_8c05ce84(0, .., 1, 5000): r6 = 1 ueberspringt die Sichtlinie (0x8c05cdb4) */
     if (sl->jet >= 0) { pos_audio_emitter_stop(sl->jet); sl->jet = -1; }        /* FUN_8c0d4b9c */
     pos_audio_emitter_start("Explosions\\ExplosionMineFull", at[0], at[1], at[2], 2000.0f, 7500.0f, 1.0f, 0, 1);
     pos_audio_emitter_start("Explosions\\ExplosionDynamiteFull", at[0], at[1], at[2], 2000.0f, 7500.0f, 1.0f, 0, 1);
@@ -128,14 +138,9 @@ void missile_pool_tick(float dt)
     if (s_ready != 1) return;
     for (int i = 0; i < MISSILE_SLOTS; i++) {
         MissileSlot *sl = &s_slots[i];
-        if (sl->boom_age >= 0.0f) {
-            sl->boom_age += dt;
-            if (sl->boom_age >= 1.5f) {                 /* the grenade pool's span, not read for the rocket */
-                GameObject *e = slot_obj(sl->explosion);
-                if (e) e->flags &= ~OBJ_FLAG_VISIBLE;
-                sl->boom_age = -1.0f;
-            }
-        }
+        /* (969) die DC versteckt die Explosion nie: ihre UVAN laeuft einmal
+         * und haelt das letzte Bild (FUN_8c112e14) */
+        if (sl->boom_age >= 0.0f) sl->boom_age += dt;
         if (sl->proj < 0) continue;
         const Projectile *p = projectile_get(sl->proj);
         GameObject *r = slot_obj(sl->rocket);

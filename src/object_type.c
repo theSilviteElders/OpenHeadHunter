@@ -506,6 +506,21 @@ int objtype_reserve_clip_slots(int type, int space, int kind, int count)
     return 1;
 }
 
+void objtype_set_aoa_slot_frames(int type, int s, int frames)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || s < 0 || s >= OBJTYPE_CLIP_MAX) return;
+    t->used = 1;
+    t->aoa_slot_frames[s] = (unsigned short)(frames < 0 ? 0 : frames > 0xffff ? 0xffff : frames);
+}
+
+int objtype_aoa_slot_frames(int type, int s)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || !t->used || s < 0 || s >= OBJTYPE_CLIP_MAX) return 0;
+    return t->aoa_slot_frames[s];
+}
+
 int objtype_reserved_clip_slots(int type, int space, int kind)
 {
     const ObjTypeRecord *t = objtype_get(type, space);

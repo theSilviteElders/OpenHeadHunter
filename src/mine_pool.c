@@ -30,7 +30,29 @@ typedef struct {
     int mine;        /* +0x10, object handle or -1 */
     int explosion;   /* +0x14, object handle or -1 */
     float age;       /* (951) the port's +0x08 in seconds */
+    float blink;     /* (964) state 1's own clock, seconds */
 } MineSlot;
+
+/* (964) FUN_8c09d2e8 writes the mine's runtime ALPA, *(obj+0x1a4)[0]:
+ *   state 1: the counter runs modulo fps ticks (2 s, 0x8c09d3cc), s = 1 -
+ *            |2 r - 1| with r its share, FUN_8c09cda4 = 0.5 - 0.5 cos(pi s),
+ *            ALPA = (int)(c * 96) + 32 -- a soft 32..128 pulse;
+ *   state 2: s = 1 - t / (fps/2 ticks = 1 s), ALPA = (int)(s * 224) + 31.
+ * ALPA < 255 takes the translucent path (926).  HH_MINE_BLINK=0 = none. */
+static void mine_set_alpa(GameObject *m, int a)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_MINE_BLINK"); on = !(e && e[0] == '0'); }
+    if (!m || !on) return;
+    if (a < 0) a = 0;
+    if (a > 255) a = 255;
+    m->alpa0_set = 1;
+    m->alpa0 = (uint8_t)a;
+    if (getenv("HH_MINE_TRACE")) {
+        static int n = 0;
+        if ((n++ % 15) == 0) fprintf(stderr, "[mine] ALPA %d\n", a);
+    }
+}
 
 static MineSlot s_slots[MINE_POOL_SLOTS];
 static int      s_ready;      /* 1 = spawned, -1 = tried and the assets are absent */
@@ -145,6 +167,8 @@ int mine_pool_lay(const float pos[3])
         sl->state   = 0;
         sl->counter = 0;
         sl->age     = 0.0f;
+        sl->blink   = 0.0f;
+        m->alpa0_set = 0;                       /* (964) vor dem Scharfwerden: das ALPA der Datei */
         mine_dispatch(sl->mine, MINE_EVENT_LAID, 0x19, 0);
         fprintf(stderr, "[mine] laid in slot %d at (%.0f, %.0f, %.0f)\n",
                 i, pos[0], pos[1], pos[2]);
@@ -288,7 +312,11 @@ static void mine_states_tick(float dt)
             if (sl->age >= 4.0f) { sl->state = 1; sl->age = 0.0f;
                                    fprintf(stderr, "[mine] slot %d scharf\n", i); }
             break;
-        case 1:
+        case 1: {
+            sl->blink = fmodf(sl->blink + dt, 2.0f);
+            float r = sl->blink / 2.0f;
+            float sv = 1.0f - fabsf(2.0f * r - 1.0f);
+            mine_set_alpa(m, (int)((0.5f - 0.5f * cosf(3.14159265f * sv)) * 96.0f) + 32);
             if (sl->age >= 1.0f) {
                 sl->age -= 1.0f;                               /* the blink period */
                 if (getenv("HH_MINE_TRACE") && m) {
@@ -315,10 +343,14 @@ static void mine_states_tick(float dt)
                                                0.0f, 2000.0f, 1.0f, 0, 1);
             }
             break;
-        case 2:
+        }
+        case 2: {
+            float sv = 1.0f - sl->age / 1.0f;
+            mine_set_alpa(m, sv > 0.0f ? (int)(sv * 224.0f) + 31 : 31);
             if (sl->age >= 0.5f && mine_trigger_check(m, 500.0f, dt))
                 mine_pool_detonate_by_handle(sl->mine);
             break;
+        }
         case 3:
             if (sl->age >= 1.0f) {
                 sl->in_use = 0;

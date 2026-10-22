@@ -30,8 +30,11 @@
  * The projectile stays in projectile.c; this pool shows a rocket for it:
  * missile_pool_attach() after the spawn, missile_pool_tick() follows the
  * projectile and runs the explosion when it ends STOPPED (blast_now()).
- * A projectile that only times out hides its rocket silently.  The free
- * slot is the first one (the DC's launcher choice is not read).
+ * A projectile that only times out hides its rocket silently.  (969) The
+ * slot alternates like FUN_8c11cd2e ((G_8c30f5b4 + 1) mod 2, called from
+ * the hero's fire at 0x8c100410); the explosion is never hidden -- its
+ * UVAN plays once (FUN_8c113016(e, 1) = aob_uvan_play) and holds the last,
+ * empty frame; the noise skips the line of sight (r6 = 1).
  * HH_MISSILE_FX=0 = no rocket, no explosion (the bare projectile of 966). */
 
 int  missile_pool_init(void);                /* usable slots, 0 = no assets */

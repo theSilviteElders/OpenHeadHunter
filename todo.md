@@ -63970,3 +63970,37 @@ Bisher fehlte das (951 offen): „+0x1a4 of the mine, not ported“.
 - Die Reihe `obj+0x1a4` aus `FUN_8c09934a` hat also einen Eintrag je `OBJS`/`PSYS` in Dateireihenfolge.
 - `MINE.AOB`: `OBJS Mine` → Eintrag 0, `COLS` (hängt nicht an), `OBJS Flare` → Eintrag 1. Der Puls aus (964) gehört dem **Körper**; das rote Flare behält sein Datei-ALPA. Die Port-Umsetzung stimmt.
 - **Grenze des Ports:** `first_obj_node` zählt nur `OBJS`. Ein Modell mit `PSYS` vor dem ersten `OBJS` hätte auf der DC das `PSYS` als Eintrag 0. Das betrifft heute nichts, weil die Mine der einzige Laufzeitschreiber ist und kein `PSYS` hat.
+
+## (966) Der Raketenwerfer: gelenkte Rakete (`FUN_8c0d9044`) und Explosion beim Aufschlag (`FUN_8c0d8d98`)
+
+Bisher feuerte Waffe 6 (Raketenwerfer) eine gewöhnliche Kugel mit 10 Schaden. `projectile.c` kannte die Bewegungsart 2 nur als Kommentar.
+
+**ROM:**
+- **Waffenzeile 4** (`0x8c15225c`): `0x03010001`, `+0x04` = **2** (Bewegungsart = gelenkt), Schaden 100, Tempo-Feld 20 (×100 = 2000/s), Wirkradius `+0x1c` = 100 und `+0x20` = 300, Munition 83.
+  - Erhältlich ist der Werfer auf cd1 laut `VRRANGE13.AGD` (LICENCE_AA04) und `LEILA_OFF.AGD`.
+- **Lenkung `FUN_8c0d9044`**, einmal je 30-Hz-Takt. Ziel ist `rec+0x30` über `FUN_8c11cee4` (Objekt `+0x10`, Höhe `+0x14`); ohne Ziel fliegt sie gerade.
+  1. `V̂` = normierte Geschwindigkeit, `D̂` = normierte Richtung zum Ziel. `E = D̂ − V̂` (`FUN_8c0a792c` subtrahiert), nur **x und z** auf ±0,03 geklemmt (`FUN_8c0d79b8`). `V = V̂ + E` (`FUN_8c0a78f0`), dann auf Länge `Tempo·100/(fps>>1)` gesetzt (`FUN_8c0114e0`, `fsrra`).
+  2. Senkrecht: `vy = vy_alt + 0,25·(klemm(0,1·Δy, ±20) − vy_alt)`.
+  3. Danach Ausrichtung des Raketenobjekts und `FUN_8c05d794` (Warnung an das Ziel, nächster Schritt).
+  - Konstanten 0,03 / 100 / 0,1 / 20 / 0,25 stehen im Literalpool.
+- **Aufschlag:** `FUN_8c0d9380` 0x8c0d9524 schickt einen Treffer auf eine Fläche mit Kategorie `0x1000` (Shot) an `FUN_8c0d8d98` statt an den Kugelpfad `FUN_8c0d8410`, wenn die Waffenzeile einen Wirkradius hat.
+  - Fall Byte 3 = 3 (Rakete): `FUN_8c06ffbc(Schütze oder Held, Punkt, Maske 7, innen, innen + außen, Schaden)` = der Rumpf von API[206], dazu die Explosion am Raketenobjekt 100 vor dem Punkt (`FUN_8c11cd6c`) und `FUN_8c05d9d4`.
+
+**Port:**
+- `projectile.c/.h`: `projectile_set_guided` und `guided_tick` (Takt-Akkumulator); `projectile_set_blast`; Explosion bei Objekt- oder Kategorie-0x1000-Treffer über `projectile_set_blast_callback`. Gegnermodelle tragen 0x1000 in COLS (954).
+- WIP `asb_api.c`: Der API[206]-Rumpf ist als `asb_area_hazard()` herausgezogen; `asb_projectile_blast` = Maske 7, Radius innen + außen.
+- WIP `player_fire.c`: Zeile mit `+0x04 == 2` → `projectile_spawn(…, PROJ_MOTION_GUIDED, Tempo·100, Schaden)`, Ziel = das erfasste Objekt, Höhe = die Zielhöhe.
+- WIP `game_main.c`: Der Feuertest füllt das Magazin jetzt auch bei Waffe 6.
+- Kontrollarm `HH_MISSILE=0`. Prüfstände `HH_MISSILE_OFFSET=<Grad>` (verdrehter Startkurs) und `HH_MISSILE_TRACE=1`.
+- **Fehlt noch:** das sichtbare Raketenobjekt und seine Explosion (`FUN_8c11cd6c`), `FUN_8c05d794`/`FUN_8c05d9d4` (Fluchtwarnung).
+
+**Messung** (S48_HQ_2, `HH_FIRE_TEST=1 HH_WEAPON=6 HH_QUICK_ITEMS=5,83,83,83 HH_HERO_GOTO=100:-13350:10:700:1.57`, Ziel Gegner 2 in 671):
+
+| Arm | Bahn | Ergebnis |
+|---|---|---|
+| gelenkt, gerade gezielt | — | „explodes at (−13949, 113, 721)“, Gegner 2 nimmt 83 Flächenschaden und stürzt (Ziel 7) |
+| gelenkt, 10° verdreht | Kurs −80,1° / −87,2° / −94,1° folgt der Peilung −88,9° / −92,5° / −97,2° | Explosion am Gegner, 89 Schaden |
+| gelenkt, 40° verdreht | Kurs dreht von −50° auf −68°, verfehlt | hinter dem Ziel kommt die komponentenweise Klemmung nicht mehr herum; ROM-Regel, nicht Port |
+| `HH_MISSILE=0` | — | die alte Kugel: „hit object 1004 … for 10“, keine Explosion |
+
+- Regression 11/12/27: `err=0`.

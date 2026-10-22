@@ -514,6 +514,21 @@ void objtype_set_aoa_slot_frames(int type, int s, int frames)
     t->aoa_slot_frames[s] = (unsigned short)(frames < 0 ? 0 : frames > 0xffff ? 0xffff : frames);
 }
 
+void objtype_set_aoa_slot_path(int type, int s, const char *path)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || !path || s < 0 || s >= OBJTYPE_AOA_PATH_SLOTS) return;
+    t->used = 1;
+    snprintf(t->aoa_slot_path[s], sizeof(t->aoa_slot_path[s]), "%s", path);
+}
+
+const char *objtype_aoa_slot_path(int type, int s)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || !t->used || s < 0 || s >= OBJTYPE_AOA_PATH_SLOTS || !t->aoa_slot_path[s][0]) return NULL;
+    return t->aoa_slot_path[s];
+}
+
 int objtype_aoa_slot_frames(int type, int s)
 {
     ObjTypeRecord *t = slot(type);

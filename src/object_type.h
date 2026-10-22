@@ -240,6 +240,11 @@ typedef struct {
      * prueft der Lader gegen die Knochenzahl typ+4).  API[37] liest sie
      * ueber typ+0x18 -> +8[obj+0x1e7] -> +0xa.  0 = Fach leer. */
     unsigned short aoa_slot_frames[OBJTYPE_CLIP_MAX];
+    /* (973) und der Archivpfad dazu -- API[34] (Zeichenmodus 2) startet
+     * diesen Clip am Objekt (FUN_8c0cda90-Uhr +0x1e4).  Nur die ersten
+     * acht Faecher; der Korpus nutzt Fach 0. */
+#define OBJTYPE_AOA_PATH_SLOTS 8
+    char  aoa_slot_path[OBJTYPE_AOA_PATH_SLOTS][160];
 
     /* API[54] / API[55] */
     int   lod_slots;          /* wie viele Plaetze API[54] angelegt hat    */
@@ -303,6 +308,8 @@ int objtype_reserved_clip_slots(int type, int space, int kind);
 /* (972) Bildzahl des AOA in Fach `slot` (API[88] Art 0), 0 = leer */
 void objtype_set_aoa_slot_frames(int type, int slot, int frames);
 int  objtype_aoa_slot_frames(int type, int slot);
+void objtype_set_aoa_slot_path(int type, int slot, const char *path);
+const char *objtype_aoa_slot_path(int type, int slot);   /* NULL = leer */
 /* HH_CLIPSLOT_TEST=1 */
 void objtype_clip_slot_selftest(void);
 

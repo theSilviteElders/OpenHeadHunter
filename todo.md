@@ -64190,3 +64190,29 @@ Beim Messen entstand das Korb-FX als **`OBJECT\Jack\Jack.AOB`**.
 
 - Zusammen **41 falsche Jacks**; im neuen Arm bleibt genau einer, der echte Held über die feste Nummer 3.
 - Regression 11/12/27: `err=0`.
+
+## (973) Der unsichtbare Korbeffekt: drei Port-Fehler hintereinander, API[20] = Drehung in Grad
+
+In (972) blieb `FX_Basket_Light` (MALL_SHOP) nach dem Treffer unsichtbar. Eine Sonde im Zeichenweg (`HH_RENDER_PROBE=<Namensteil>`, `HH_RENDER_PROBE_POS=<idx>`) und ein gdb-Watchpoint auf `pos[2]` ergaben drei Ursachen:
+
+1. **API[20] lieferte „Position zum Quadrat“** (vorläufiges Etikett „get_object_transform_squared“).
+   - ROM 0x8c021754: `FUN_8c09a43c(out_x, out_y, out_z, obj+8)` zerlegt die Objektmatrix in Euler-Winkel (asin/acos über m[6], m[5], m[10], Vorzeichen aus m[2]/m[4]); dann `× 57,29578` (0x8c0217bc).
+   - Es ist **get_object_rotation_degrees**, das Gegenstück zu API[19]. Der Korb kopiert so seine Drehung auf den Effekt.
+   - Vorher: Drehung (82425, 13353, 8144214) rad; 2173² · π/180 = 82425. Port jetzt: `obj->rot · 57,29578`. Die Matrix baut der Port mit dem DC-Bauer 0x8c011434 aus `rot`, die Umkehrung ist also `rot`. Kontrollarm `HH_API20_OLD=1`.
+2. **Der Skriptsprung wurde als Wandgang zurückgesetzt.**
+   - Das FX entsteht bei (0, 0, 0); API[18] setzt es an den Korb (2173, 875, 21602).
+   - `objman_horizontal_collision_object` sah eine Bewegung durch Wände und setzte zurück auf (…, 0). gdb: Watchpoint auf `pos[2]` → `object.c:727`.
+   - Port: API[18] setzt `phys_last_safe_valid = 0`, denn die DC schreibt die Position schlicht. Kontrollarm `HH_API18_KEEP_SAFE=1`.
+3. **Bodenfang auf die Empore** (y 875 → 1302).
+   - Die Regel aus (659) „Figur = Spieler, Gegner oder mit Animation“ erfasst jedes Requisit, weil `objman_create_from_aob()` das gleichnamige `.AOA` selbst lädt.
+   - Jetzt gilt zusätzlich: ein Typ-Clipset (API[82]) oder ein AAD im Modellverzeichnis. Kontrollarm `HH_PROP_SNAP=1`, Liste `HH_PROP_SNAP_LIST=1`.
+   - Herausgefallen sind z. B. 16× Glasbruch und 13× Korb (MALL_SHOP), Tankstellen-FX (S22_GS), Fenster-Explosionen, Aufzug, Luke und Sicherungskasten (S48_HQ_2), 24× `GATEBOM_BA` (S47_FA), die Rolltreppe.
+   - Greywolf (S27_HQ_3, versteckt bei 0, 0, 0) und `JackHalfAction` (S27_HQ_3, S47_FA) haben in Bild 300 in beiden Armen dieselbe Lage.
+
+**Dazu, ROM:** API[34] (Zeichenmodus 2) startet über die Uhr `+0x1e4` den Clip `typ+0x18 → [obj+0x1e7]` (`FUN_8c0cda90`). Port: API[88] merkt sich auch den Pfad (`objtype_set_aoa_slot_path`, `object_type.c/.h`); API[34] spielt ihn einmal (`obj_play_anim`, `anim_once`). Kontrollarm `HH_API34_ANIM=0`.
+
+**Messung** (MALL_SHOP, Treffer per `HH_OBJ_EVENT` in Bild 60):
+- FX-Position in Bild 61/90: vorher (2174, 1302, 0), jetzt (2173, 875, 21602).
+- Bild `docs/basket_fx_visible_973.png`: links Bild 80 vorher (Korb weg, nichts da), rechts Bild 80 jetzt (kippender Korb, fliegender Abfall).
+- Gegenprobe Rakete (966): unverändert, 83 Schaden.
+- Regression 11/12/27: `err=0`.

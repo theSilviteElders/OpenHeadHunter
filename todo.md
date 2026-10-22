@@ -64084,3 +64084,27 @@ In (966) flog nur das unsichtbare Geschoss.
   - Port: `asb_alert_enemies_at(at, 5000, 0, 1)`.
   - Messung: „noise at (−13850, 113, 717) r=5000 all-in-range → 2 enemy(ies) (LOS ignored)“, globaler Alarm 0 → 2 → 3.
 - Regression 11/12/27: `err=0`.
+
+## (970) Wann plant Ziel 2 neu? Nur bei leeren Schlangen; der Zielstart nullt den Vormodus
+
+(956) plante im Normal-Attack-Zweig alle 120 Takte neu und behielt die Taktik über Zielneustarts. Beides steht so nicht im ROM.
+
+**ROM:**
+- **Verteiler `FUN_8c059f84`** (aus 0x8c0586e0): Er ruft den Zielhandler (`braf`-Tabelle, Ziel 2 → `FUN_8c0641cc` bei 0x8c05a0a8) **nur**, wenn alle vier Teilzielschlangen `+0x4b60[0..3]` leer sind (Schleife 0x8c059fb0..0x8c059fe0).
+- **Normal Attack in Reichweite** reiht über `FUN_8c0e2168(e, 1)` FIRE_FOREVER ein. Dessen Ausführer (0x8c05ae70, Teilziel 0x2e) meldet nie fertig. Es gibt keinen zweiten Plan, bis das Ziel endet.
+- Nur der **Heranlauf-Zweig** (0x8c064556: Halt, dann Get_Within_Firing_Range `FUN_8c0e04d0(e, 0, 9999, 320 bzw. 4000)`) leert sich. Danach plant der Handler erneut, jetzt mit Vormodus 2. Erst dann darf ein Profil **ohne** Marke 20 (`go = uses || !(tactic == 0 || never)`) einen ActionPoint suchen.
+- **Zielstart `FUN_8c05ba9a`**, Fall Ziel 2 (0x8c05bbfa, Sprungtabelle 0x8c05bb4c): `+0x4c84 = 0`, `FUN_8c05b9a8(e, 1)`, `+0x4c8c = 3`. Jeder Neustart beginnt also wieder mit „erste Entscheidung = Normal“.
+
+**Port** (WIP `asb_api.c`):
+- `ap_replan` ist jetzt ein Merker „Schlangen leer, Planer läuft“. Er wird beim Zielstart gesetzt (dort auch `tactic = 0`, ein belegter Punkt wird freigegeben) und beim Übergang Heranlauf → Reichweite (`g2_approach`).
+- Kontrollarm `HH_G2_REPLAN=0`: der alte 120-Takt-Rhythmus. Spur: `[ap] enemy N: Heranlauf fertig`.
+
+**Messung** (je 110 s, `HH_AP_TRACE=1`):
+- **S27_HQ_3** (Aufbau 956): Alle Schützen stehen beim Zielstart schon in Reichweite (Gegner 3 schießt aus 1207). Darum gibt es keinen Heranlauf und 0 Entscheidungen. Die eine Deckungsentscheidung aus (956) kam aus dem erfundenen 120-Takt-Neuplan bei behaltener Taktik.
+- **S48_HQ_4** (Aufbau 957, Tag 4 = 1,0):
+  - Gegner 1: „Heranlauf fertig (978) → plant neu (Taktik 2)“, dann „Punkt 10 (Weg 136)“, Get_To, Rolle (Schritte 40 → 41 → 44).
+  - Gegner 0: Heranlauf fertig (519), Punkt 13.
+  - Kontrollarm: 0 Entscheidungen.
+- Regression 11/12/27: `err=0`.
+
+**Offen:** Gegner 1 steht im Anlauf zu Punkt 10 500 Takte lang still bei (−9539, 1524, 76), mit `r=0 gerade=0`, bis die Get_To-Grenze aus (962) ihn auf Go_To umschaltet. Das ist ein Fehler im Ausführer, älter als (970).

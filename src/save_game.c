@@ -105,6 +105,11 @@ int save_game_write(int slot)
     if (tm) snprintf(h.stamp, sizeof(h.stamp), "%02d/%02d/%d %02d:%02d",       /* 0x8c140f60 */
                      tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900, tm->tm_hour, tm->tm_min);
     snprintf(h.caption, sizeof(h.caption), "%s", ui_text_subtitle() ? ui_text_subtitle() : "");
+    h.ngplus = save_game_ngplus();                                            /* +0x2c64 */
+    if (h.ngplus) {                         /* 0x8c09c62c: strncat(Ort, " V%d" (N+1), 3) */
+        char v[16]; snprintf(v, sizeof(v), " V%d", h.ngplus + 1);
+        if (strlen(h.caption) + 4 <= sizeof(h.caption)) strncat(h.caption, v, 3);
+    }
     h.disc = 1;
     scene_name(h.scene, sizeof(h.scene));
     uint32_t ver = SAVE_VERSION;
@@ -138,6 +143,16 @@ int save_game_delete(int slot)
 
 /* FUN_8c0dcb04's reload path: the state back, then the scene with the
  * saved place as its entry transform. */
+static int s_ngplus = -1;
+
+int save_game_ngplus(void)
+{
+    if (s_ngplus < 0) { const char *e = getenv("HH_NGPLUS"); s_ngplus = e ? atoi(e) : 0; if (s_ngplus < 0) s_ngplus = 0; }
+    return s_ngplus;
+}
+
+void save_game_set_ngplus(int n) { s_ngplus = n < 0 ? 0 : n; }
+
 int save_game_load(int slot)
 {
     char path[256];
@@ -162,6 +177,7 @@ int save_game_load(int slot)
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;
+    save_game_set_ngplus(h.ngplus);                     /* FUN_8c09c6c2 */
     asb_stage_entry_transform(pos, yaw, -1);
     asb_request_level_change(h.scene);
     fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, '%s'\n",

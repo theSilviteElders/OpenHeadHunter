@@ -231,6 +231,7 @@ void title_screen_start(void)
     widgets_show(0);
     set_state(ST_SEGA);
     g.entered = 1;
+    save_game_set_ngplus(0);            /* (963) FUN_8c0f0050 0x8c0f01fe: _DAT_8c238738 = 0 */
     g.a_target = g.b_target = g.start_target = 0;
     /* FUN_8c0f0050: flag 0xbd/4 (back from a game) starts at 5 with the
      * music at once. */

@@ -109,6 +109,11 @@ typedef struct {
     uint8_t bounces;    /* ricochets so far, capped (see PROJ_MAX_BOUNCES) */
     uint8_t kind;       /* (946) byte 3 of the weapon descriptor at +0x2c:
                          * 2 = stun (the NeuroStunner row) */
+    int   target_obj;   /* (966) rec+0x30 -> FUN_8c11cee4: the steered-at object, -1 none */
+    float target_h;     /* (966) the target record's +0x14, added to its y */
+    float blast_inner, blast_outer;   /* (966) weapon row +0x1c/+0x20: > 0 = explodes */
+    float speed_tick;   /* (966) desc+0x14*100/(fps>>1): units per 30-Hz tick */
+    float steer_acc;    /* (966) tick accumulator */
 } Projectile;
 
 /* What a projectile ran into.  PROJ_HIT_NONE means it retired on its
@@ -228,5 +233,17 @@ void projectile_set_kind(int slot, int kind);
  * shot; returns 1 when the object is an enemy. */
 typedef int (*ProjStunFn)(int obj_slot, const float vel[3]);
 void projectile_set_stun_callback(ProjStunFn fn);
+
+/* (966) The missile.  FUN_8c0d9044 (motion type 2) steers once per 30-Hz
+ * tick toward the target: E = dir_to_target - dir, E.x/E.z clamped to
+ * +-0.03, dir += E, |v| = speed per tick; vy -> 0.25 of the way to
+ * clamp(0.1 * dy, +-20).  FUN_8c0d9380 0x8c0d9524: a surface with the Shot
+ * category (0x1000) and a weapon row with a blast radius goes to
+ * FUN_8c0d8d98 -- the blast FUN_8c06ffbc(owner, point, 7, inner,
+ * inner + outer, damage) -- instead of the bullet path. */
+void projectile_set_guided(int slot, int target_obj, float target_h);
+void projectile_set_blast(int slot, float inner, float outer);
+typedef void (*ProjBlastFn)(int owner_slot, const float pos[3], float inner, float radius, float damage);
+void projectile_set_blast_callback(ProjBlastFn fn);
 
 #endif /* HH_PROJECTILE_H */

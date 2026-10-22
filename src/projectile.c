@@ -373,8 +373,15 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
 extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
                                         unsigned query_mask, ActHit *out);
 
+static int  blast_now(int slot, Projectile *p, const float at[3]);   /* (966) */
+static void guided_tick(Projectile *p);
+
 static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
 {
+    /* (966) 0x8c0d9524: Shot category (objects carry 0x1000 in COLS, (954))
+     * and a blast radius -> FUN_8c0d8d98 instead of FUN_8c0d8410 */
+    if ((hit->kind == PROJ_HIT_OBJECT || hit->kind == PROJ_HIT_WORLD_SPECIAL) && blast_now(slot, p, hit->point))
+        return;
     switch (hit->kind) {
     case PROJ_HIT_OBJECT: {
         /* FUN_8c0d8410 compares the struck object against _DAT_8c2e1a38
@@ -475,11 +482,10 @@ static void step_one(int slot, Projectile *p, float dt)
      * freed elsewhere. Lifetime does the freeing here. */
     if (p->stopped) return;
 
-    if (p->motion == PROJ_MOTION_GUIDED) {
-        /* FUN_8c0d9044 steers toward the record's +0x30 entity.  Nothing
-         * in this port hands a projectile a target entity yet, so a
-         * guided projectile flies straight -- stated rather than
-         * silently folded into the straight-line case. */
+    if (p->motion == PROJ_MOTION_GUIDED && p->speed_tick > 0.0f) {
+        /* (966) FUN_8c0d9044, once per 30-Hz tick */
+        p->steer_acc += dt * 30.0f;
+        while (p->steer_acc >= 1.0f) { p->steer_acc -= 1.0f; guided_tick(p); }
     }
 
     if (p->gravity != 0.0f) p->vel[1] -= p->gravity * dt;
@@ -751,6 +757,69 @@ int projectile_whiz_near(const float pos[3], float radius, int owner)
 }
 
 void projectile_set_stun_callback(ProjStunFn fn) { s_stun_cb = fn; }
+
+static ProjBlastFn s_blast_cb;
+void projectile_set_blast_callback(ProjBlastFn fn) { s_blast_cb = fn; }
+
+void projectile_set_guided(int slot, int target_obj, float target_h)
+{
+    if (slot < 0 || slot >= PROJ_MAX || !s_pool[slot].active) return;
+    Projectile *p = &s_pool[slot];
+    p->target_obj = target_obj;
+    p->target_h   = target_h;
+    p->speed_tick = sqrtf(p->vel[0]*p->vel[0] + p->vel[1]*p->vel[1] + p->vel[2]*p->vel[2]) / 30.0f;
+}
+
+void projectile_set_blast(int slot, float inner, float outer)
+{
+    if (slot < 0 || slot >= PROJ_MAX || !s_pool[slot].active) return;
+    s_pool[slot].blast_inner = inner;
+    s_pool[slot].blast_outer = outer;
+}
+
+/* FUN_8c0d8d98, case byte 3 == 3: the blast at the impact point. */
+static int blast_now(int slot, Projectile *p, const float at[3])
+{
+    if (p->blast_outer <= 0.0f && p->blast_inner <= 0.0f) return 0;
+    fprintf(stderr, "[projectile] slot %d explodes at (%.0f, %.0f, %.0f): inner %.0f, radius %.0f, damage %.0f\n",
+            slot, at[0], at[1], at[2], p->blast_inner, p->blast_inner + p->blast_outer, p->damage);
+    if (s_blast_cb) s_blast_cb(p->owner_slot, at, p->blast_inner, p->blast_inner + p->blast_outer, p->damage);
+    p->stopped = 1;
+    p->life = 0.0f;
+    return 1;
+}
+
+/* FUN_8c0d9044, one 30-Hz tick. */
+static void guided_tick(Projectile *p)
+{
+    ObjectManager *mgr = objman_get_global();
+    GameObject *t = (mgr && p->target_obj >= 0) ? objman_get(mgr, p->target_obj) : NULL;
+    if (!t || !(t->flags & OBJ_FLAG_ACTIVE)) return;                  /* FUN_8c11cee4 == 0: straight */
+    float T[3] = { t->pos[0], t->pos[1] + p->target_h, t->pos[2] };
+    float D[3] = { T[0] - p->pos[0], T[1] - p->pos[1], T[2] - p->pos[2] };
+    float V[3] = { p->vel[0], p->vel[1], p->vel[2] };
+    float old_vy = p->vel[1] / 30.0f;
+    if (!v_normalise(V) || !v_normalise(D)) return;
+    float E[3] = { D[0] - V[0], D[1] - V[1], D[2] - V[2] };          /* FUN_8c0a792c */
+    if (E[0] < -0.03f) E[0] = -0.03f; if (E[0] > 0.03f) E[0] = 0.03f; /* FUN_8c0d79b8 */
+    if (E[2] < -0.03f) E[2] = -0.03f; if (E[2] > 0.03f) E[2] = 0.03f;
+    V[0] += E[0]; V[1] += E[1]; V[2] += E[2];                          /* FUN_8c0a78f0 */
+    float l = sqrtf(V[0]*V[0] + V[1]*V[1] + V[2]*V[2]);
+    if (l > 0.0f) { V[0] *= p->speed_tick / l; V[1] *= p->speed_tick / l; V[2] *= p->speed_tick / l; }   /* FUN_8c0114e0 */
+    float vy = (T[1] - p->pos[1]) * 0.1f;
+    if (vy < -20.0f) vy = -20.0f; if (vy > 20.0f) vy = 20.0f;
+    V[1] = old_vy + 0.25f * (vy - old_vy);
+    p->vel[0] = V[0] * 30.0f; p->vel[1] = V[1] * 30.0f; p->vel[2] = V[2] * 30.0f;
+    if (getenv("HH_MISSILE_TRACE")) {
+        static int n = 0;
+        if ((n++ % 4) == 0) {
+            float dx = T[0] - p->pos[0], dz = T[2] - p->pos[2];
+            fprintf(stderr, "[missile] bei (%.0f %.0f %.0f), Kurs %.1f Grad, zum Ziel %.1f Grad, %.0f entfernt\n",
+                    p->pos[0], p->pos[1], p->pos[2], atan2f(p->vel[0], p->vel[2]) * 57.2958f,
+                    atan2f(dx, dz) * 57.2958f, sqrtf(dx*dx + dz*dz));
+        }
+    }
+}
 
 void projectile_set_kind(int slot, int kind)
 {

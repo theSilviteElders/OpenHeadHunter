@@ -64234,3 +64234,22 @@ In (972) blieb `FX_Basket_Light` (MALL_SHOP) nach dem Treffer unsichtbar. Eine S
 - **S14_FA (Katalog 52):** 10 Fahrzeuge in beiden Armen. API[51] meldet die Typen 96–99 (`named_res`) statt 3/7/8/9 (`Fahrzeug`); `Typ 96 -> OBJECT\Cars\Bigfoot.AOB`.
 - **LICENCE_C01 (45):** API[14](3) → JackOnBike, API[14](4) → BikeJack, in beiden Armen (`HH_TYPE_BASE`).
 - Regression 11/12/27: `err=0`.
+
+## (975) API[467] sperrt die Deckung hinter zerbrochenen Kisten; AGD-Sätze zeigten auf das FX statt auf das Objekt
+
+**API[467]** (`FUN_8c028a18` → `FUN_8c0188c0(r4 = gruppe, r5 = flag)`) setzt `+0x28 = flag` bei **allen** ActionPoints mit `+0x2c == gruppe`.
+- Die Absage vom 2026-09-30 („Flag ohne Leser“) ist seit (956) überholt: `FUN_8c018564` nimmt einen Punkt nur bei `+0x28 == 0` in die Gültigkeitsliste (0x8c0185ba); im Port `asb_ap_refresh_valid`.
+- **Korpus S22_GS:**
+  - `API[466](punkt, API[28](kennung))` gibt den Punkten 12/13, 14/15 und 46/47 je eine Holzkiste (DYNO 36/39/40) als Gruppe.
+  - `DSO_WOODBOX1/2` rufen `API[467](self, 0)` beim Start und `API[467](self, 1)` beim Zerbrechen. Deckung hinter einer zerstörten Kiste gilt dann nicht mehr.
+- **Port:** umgesetzt (WIP `asb_api.c`). Kontrollarm `HH_API467=0`, Spur `HH_AP_TRACE=1` (auch API[466]).
+
+**Ein zweiter Fehler darunter:**
+- `API[28](36)` lieferte −1. Der DYNO-Satz 36 („DSO_Woodbox01“) zeigte auf Griff 487, das FX, statt auf 486.
+- Ursache: Alle drei Spawnschleifen in `agd_loader.c` (DOOR/DYNO/ITEM) merkten `mgr->count − 1` als Griff. Das Typskript erzeugt beim Anlegen aber sofort sein FX (API[14]), und dann ist das letzte Objekt das FX. Die Namensprüfung (`dyno_handle_still_valid`) verwarf den falschen Griff.
+- Jetzt gilt der echte Platz des Objekts (`agd_obj_index`). Kontrollarm `HH_AGD_COUNT_HANDLE=1`, Liste `HH_AGD_HANDLE_DIFF=1`, Fehlschläge `HH_DYNO_TRACE=1`.
+
+**Messung:**
+- **Falsche Sätze je Level:** S22_GS 15, S27_HQ_3 10, MALL 15/1, MALL_SHOP 29, BANK 40, S48_HQ_2 4, HQ 5. Zusammen 119 in 10 Leveln: jedes DSO-Objekt mit eigenem Effekt.
+- **S22_GS:** API[466] setzt jetzt die Gruppen 486/492/494 statt −1, und der Start-Aufruf von API[467] findet je 2 Punkte. Treffer auf Kiste 01 (`HH_OBJ_EVENT="dso_woodbox01:0x1d"`) → „Gruppe 486 → gesperrt=1, 2 Punkt(e)“. Fehlgeschlagene `API[28]`-Abfragen: alt 6, neu 0.
+- Regression 11/12/27: `err=0`.

@@ -65,6 +65,9 @@ int  hero_target_mode(void);            /* ctx+0x264 */
 void hero_target_reset(void);
 /* (792) the pad's X (virtual key 4) this frame -- a tap cycles the target */
 void hero_target_note_x(int held);
+/* (971) 1 while X is held -- the hero's rocket fire (0x8c100460,
+ * FUN_8c08d910(pad, 4)) then launches UNGUIDED (target 0) */
+int  hero_target_x_held(void);
 int  hero_target_enabled(void);
 
 #endif

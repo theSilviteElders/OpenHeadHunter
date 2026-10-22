@@ -71,6 +71,8 @@ static int g_x_prev;                   /* ctx+0x238: X held last frame */
 static float g_x_frames;               /* ctx+0x268: X held, 30-Hz frames */
 static int g_x_now;
 
+int hero_target_x_held(void) { return g_x_now; }
+
 void hero_target_note_x(int held)
 {
     /* HH_XTAP_TEST="<frame>,<frame>,...": X held for two frames from each */

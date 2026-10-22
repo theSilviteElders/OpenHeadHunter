@@ -158,7 +158,12 @@ void missile_pool_tick(float dt)
         memcpy(sl->last, p->pos, sizeof(sl->last));
         if (r) {
             obj_set_pos(r, p->pos[0], p->pos[1], p->pos[2]);
-            r->rot[1] = obj_yaw_for_direction(p->vel[0], p->vel[2]);   /* FUN_8c09ab4a: yaw only here */
+            /* (971) FUN_8c098b88(out, V, 0): gier = atan2(-Vx, -Vz),
+             * neigung = asin(Vy/|V|); FUN_8c09ab4a(rakete, neigung, gier) */
+            r->rot[1] = obj_yaw_for_direction(p->vel[0], p->vel[2]);
+            r->rot[0] = vl > 0.0f ? asinf(p->vel[1] / vl) : 0.0f;
+            const char *pt = getenv("HH_MISSILE_PITCH_TEST");      /* Pruefstand: feste Neigung in Grad */
+            if (pt) r->rot[0] = (float)atof(pt) / 57.2958f;
         }
         if (sl->jet >= 0) pos_audio_emitter_set_position(sl->jet, p->pos[0], p->pos[1], p->pos[2]);
     }

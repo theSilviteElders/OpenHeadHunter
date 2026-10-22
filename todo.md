@@ -64036,3 +64036,37 @@ Bisher feuerte Waffe 6 (Raketenwerfer) eine gewöhnliche Kugel mit 10 Schaden. `
 - 40° mit `HH_MISSILE_ROLL=1`: Rollzweig gewählt; die Rakete ist beim Erfassen aber schon vorbei (634 → 1188), keine Rolle. ROM-Logik: erst sehen, dann handeln.
 - 30° mit `HH_MISSILE_ROLL=1`: „sieht hin“ bei 352, dann „Rakete unter 600 → rollt rechts“.
 - Regression 11/12/27: `err=0`.
+
+## (968) Die sichtbare Rakete: Raketenpool `FUN_8c11cbaa`, Explosion `FUN_8c11cd6c`
+
+In (966) flog nur das unsichtbare Geschoss.
+
+**ROM:**
+- **`projectile+0x30`** ist das **Raketenobjekt**, nicht das Ziel: `FUN_8c0d9044` richtet es mit `FUN_8c09ab4a` aus.
+- **`FUN_8c11cee4(rakete)`** wählt den Platz (`rakete == G_8c30f5d8` → 1, sonst 0) und gibt den Zielsatz `G_8c30f5e4[platz]` zurück. Den setzt `FUN_8c11ce9c(rakete, ziel)`, der auch den Schub-Klang des Platzes startet.
+- **`FUN_8c11cbaa`** (kein direkter Aufrufer, über einen Zeiger) legt zwei Plätze an:
+  - je `WeaponFX\Rocket` (`G_8c30f5d4/d8`) und `WeaponFX\Grenade_Explosion` (`G_8c30f5dc/e0`), alle versteckt;
+  - je Rakete den Klang `Weapons\MissileJetBurst_Loop` (`FUN_8c0d44c0`, 0,5, 1000/3000), sofort angehalten;
+  - dazu `Explosions\ExplosionMineFull` und `Explosions\ExplosionDynamiteFull`.
+- **`FUN_8c11cd6c(rakete, punkt)`**, aus `FUN_8c0d8d98` Fall 3 mit dem Punkt **100 zurück entlang der Flugbahn**:
+  - Rakete aus, Explosion an (`FUN_8c113016(e, 1)`) am Punkt;
+  - Lichtfleck `FUN_8c0959bc(e, lightmap, 98, 300, 0,002, 255, −2)`;
+  - Lärm `FUN_8c05ce84(0, punkt, 1, 5000)`;
+  - Schub aus (`FUN_8c0d4b9c`), beide Explosionsklänge (1,0, 2000/7500).
+
+**Port:**
+- Neues Modul `missile_pool.c/.h`: `missile_pool_attach()` nach dem Abschuss (WIP `player_fire.c`), `missile_pool_tick()`/`reset()` neben dem Granatenpool (WIP `asb_vm.c`).
+- Die Rakete folgt dem Geschoss; ausgerichtet wird nur die Gier. Der Schub-Klang wandert mit.
+- Endet das Geschoss **angehalten** (`blast_now()`), läuft die Explosion; ein Geschoss, das nur abläuft, versteckt die Rakete still.
+- **Nicht gelesen:**
+  - die Platzwahl des Werfers (der Port nimmt den ersten freien);
+  - die Standzeit der Explosion (der Port nimmt die 1,5 s des Granatenpools);
+  - das sechste Argument von `FUN_8c05ce84` (der Port: alle in 5000, mit Sichtlinie).
+- Kontrollarm `HH_MISSILE_FX=0`.
+
+**Messung** (S48_HQ_2, Aufbau wie (966)):
+- „pool: rockets 1006/1008, explosions 1007/1009“, „slot 0 fliegt (Bild 817)“, „slot 0 explodiert bei (−13850, 113, 717)“: 100 vor dem Geschosspunkt (−13949).
+- Gegner 2 nimmt 83 Flächenschaden.
+- Bild `docs/missile_flight_explosion_968.png`: links Bild 826, die Rakete im Flug zwischen Jack (Mündungsfeuer) und dem Ziel; rechts Bild 845, der Feuerball am Ziel.
+- Kontrollarm: 0 `[missile]`-Zeilen.
+- Regression 11/12/27: `err=0`.

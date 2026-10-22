@@ -65,6 +65,7 @@ SRC_OBJS = \
     src/player_fire.o \
     src/mine_pool.o \
     src/grenade_pool.o \
+    src/missile_pool.o \
     src/hero_mine.o \
     src/map_hud.o \
     src/push_grid.o \

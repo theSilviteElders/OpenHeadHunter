@@ -63935,3 +63935,28 @@ Die Skalierungen waren seit (253) bekannt, aber der Port hatte keinen Zähler: D
   - S48_HQ_4: 0 → 0.
 - Verhalten (Jack per `HH_HERO_GOTO` wie (956)): Bei N = 1 nimmt der Biker am Punkt 57 (Typ 4) jetzt Verhalten 4 und rollt 5-mal; bei N = 0 stand er dort nur (Verhalten 0).
 - Regression 11/12/27: `err=0`.
+
+## (964) Die Mine blinkt: Laufzeit-ALPA `obj+0x1a4` je Objekt
+
+Bisher fehlte das (951 offen): „+0x1a4 of the mine, not ported“.
+
+**ROM:**
+- **`FUN_8c09d2e8` schreibt `*(obj+0x1a4)[0]`:**
+  - *Scharf (Zustand 1):* Der Zähler läuft modulo `fps` Takte, also 2 s (0x8c09d3cc). Dann `s = 1 − |2r − 1|` mit `r` = Anteil an diesen 2 s, `FUN_8c09cda4(s) = 0,5 − 0,5·cos(π·s)` (Konstanten π und 0,5 im Literalpool), ALPA = `(int)(c·96) + 32`. Das ist ein weiches Pulsieren 32↔128.
+  - *Ausgelöst (Zustand 2):* `s = 1 − t / 1 s`, ALPA = `(int)(s·224) + 31`, von 255 abwärts.
+- **`FUN_8c09934a` baut die Reihe** (0x8c09953e..0x8c0995ac): ein Byte je Eintrag der Unterobjektliste des Typs (`typ+8`, Anzahl `typ+6`). Bei Eintragsbyte 0 = 0 wird es `eintrag+4` (das ALPA der Datei), sonst 0.
+- Byte 0 ist also Unterobjekt 0. `MINE.AOB` hat zwei: `Mine` (3D) und `Flare` (`2DOB`, `ADDI`, `Flare_Red`).
+- **Annahme:** Die Typliste folgt der Dateireihenfolge, dann pulsiert der Körper `Mine`. Den Listenaufbau in `FUN_8c0bdd40` habe ich nicht nachgelesen.
+
+**Port:**
+- `AOBModel.first_obj_node` = das erste **`OBJS`**. Das erste `OBJ_` ist der Wurzelbehälter ohne Oberflächen; die erste Fassung nahm es, und die Kontrolle zeigte 0/2.
+- `GameObject.alpa0_set/alpa0`; `g_aob_alpa0_override` gilt während `obj_render()` (WIP `object.c`, beide Durchgänge).
+- `AOB_SURF_ALPHA` ersetzt das ALPA der Oberflächen von Unterobjekt 0. Der durchscheinende Weg aus (926) greift damit von selbst.
+- `mine_pool.c` schreibt die ROM-Werte; Legen setzt zurück auf das ALPA der Datei. Kontrollarm `HH_MINE_BLINK=0`.
+
+**Messung** (S27_HQ_3, `HH_FIRE_TEST=1 HH_WEAPON=9 HH_QUICK_ITEMS=6 HH_MINE_TRACE=1`):
+- Nach dem Scharfwerden ALPA 32, 47, 82, 115, 127, 112, 77, 44, 32 … (je 15 Bilder).
+- Der Renderer meldet „ALPA 32 auf 1/2 Oberflächen (erstes Unterobjekt 4)“: Der Körper nimmt die Vorgabe, das Flare (Knoten 5) bleibt beim Datei-ALPA.
+- Kontrollarm: 0 Zeilen.
+- Kein Bild: Die Mine liegt unter Jacks Füßen und war aus keiner Kameraposition zu sehen.
+- Regression 11/12/27: `err=0`.

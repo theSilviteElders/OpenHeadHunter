@@ -1225,6 +1225,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
         model->surf_alpha_cut[i] = 0; /* (926) deckend */
     }
     memset(model->node_alpha_cut, 0, sizeof(model->node_alpha_cut));   /* (926) */
+    model->first_obj_node = -1;                                         /* (964) */
     for (int i = 0; i < AOB_MAX_VERTICES; i++) {
         model->vert_owner_bone[i] = -1;
         model->vert_obli[i]       = -1;
@@ -1402,6 +1403,9 @@ static int aob_load_data(const uint8_t *data, int file_size,
             pc.cur = -1;
             aob_node_enter_child(model, &pc);
             cur_obj_node = pc.cur;
+            /* (964) Byte 0 von obj+0x1a4 = das erste UNTERobjekt (OBJS);
+             * OBJ_ ist der Wurzelbehaelter ohne eigene Oberflaechen */
+            if (model->first_obj_node < 0 && tag == TAG('O','B','J','S')) model->first_obj_node = pc.cur;
             cur_obj_2d = 0;
             break;
         }
@@ -2901,6 +2905,8 @@ static int aob_cull_for_matrix(const float *m)
               + m[2] * (m[4] * m[9]  - m[5] * m[8]);
     return det < 0.0f ? 1 : 2;
 }
+
+int g_aob_alpa0_override = -1;   /* (964) */
 
 int aob_alpa_enabled(void)
 {

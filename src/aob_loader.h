@@ -273,6 +273,8 @@ typedef struct AOBNode {
     int bone_slot;
 } AOBNode;
 
+extern int g_aob_alpa0_override;   /* (964) siehe AOB_SURF_ALPHA */
+
 typedef struct {
     int vertex_count;
     int index_count;
@@ -388,7 +390,14 @@ typedef struct {
      * mit 145 und fuenf Einrichtungsstuecke mit 101. Das Feld ist also echt
      * und selten, und genau deshalb billig zu pruefen. */
     uint8_t  model_alpha;
-#define AOB_SURF_ALPHA(m, si) (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u)
+/* (964) Laufzeit-ALPA je OBJEKT: die DC haelt die Reihe in obj+0x1a4 (ein
+ * Byte je Unterobjekt), Schreiber z. B. der Minentakt FUN_8c09d2e8.  Der
+ * Port setzt fuer die Dauer eines obj_render() g_aob_alpa0_override (-1 =
+ * keine), und es ersetzt das ALPA der Oberflaechen des ERSTEN Unterobjekts
+ * (first_obj_node). */
+#define AOB_SURF_ALPHA(m, si) ((g_aob_alpa0_override >= 0 && (m)->first_obj_node >= 0 && \
+                                (m)->surf_obj_node[si] == (m)->first_obj_node) ? (unsigned)g_aob_alpa0_override : \
+                               (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u))
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is
@@ -411,6 +420,7 @@ typedef struct {
      * Alpha machte im ersten Versuch die ganze Stadt durchsichtig. */
     uint8_t  surf_alpha_cut[AOB_MAX_SURFACES];
     uint8_t  node_alpha_cut[AOB_MAX_BONES];
+    int      first_obj_node;   /* (964) das erste OBJS-Unterobjekt (obj+0x1a4 Byte 0), -1 = keins */
     /* (869) Das Schattennetz. `SHAD` (Eintrag 3 der 27er-Unterobjekttabelle,
      * `FUN_8c0bdd40` Fall 3) macht sein Unterobjekt zum Schattenkoerper:
      * u16 an/aus, dann u16 Wurflaenge -> `typ+0x48` Satz +0x1a, und

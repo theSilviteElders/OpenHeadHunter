@@ -64130,3 +64130,63 @@ In (966) flog nur das unsichtbare Geschoss.
   - Bild 821 → 827: Die Rakete wandert nach rechts, der Feuerschweif zieht nach links unten nach. Die vordere Spitze zeigt also nach **oben**, wie die Matrix es verlangt.
   - Zuerst hatte ich die Flugrichtung aus der Kameralage geraten (falsch, „nach links“) und das Vorzeichen für umgekehrt gehalten. Erst das zweite Bild hat die Richtung belegt.
 - Regression 11/12/27: `err=0`.
+
+## (972) API[37] = Bildzahl der Typanimation, und die Typnummern der DC beginnen bei 95: 41 falsche Jacks
+
+### API[37] `FUN_8c021b38`
+
+**ROM:**
+- `r0 = obj[4]` (Typ), `typ[0x18]` (der AOA-Satz aus API[89]/[88] Art 0), `[+8][obj+0x1e7]`, Rückgabe u16 bei `+0xa`.
+- `+0xa` schreibt der AOA-Lader `FUN_8c0bcf24` (0x8c0bd4a8) aus dem **ersten u16 von `NUM_`** (0x8c0bd2aa). Das zweite u16 muss gleich `typ+4` (Knochenzahl) sein, sonst „different number of bones“.
+- Ergebnis: **die Bildzahl** der Typanimation. Das Etikett „anim_frame“ aus (513) ist damit erledigt.
+- API[88] Art 0 → `FUN_8c0bcf24(typ, fach, …)`; Art 1 → `FUN_8c0bdaac`, Art 2 → `FUN_8c0bd5f8`.
+- Korpus: alle 7 Stellen (`DSO_BASKET_*` MALL_SHOP, `DSO_*PLANT` BANK, `DSO_LAB_DUNK_*` cd2) rufen `API[0](1, API[37](fx, 0))`, also Ereignis 0 nach der Länge der Effektanimation.
+  - Beim Korb tauscht Ereignis 0 zurück: heiler Korb an, Effekt aus.
+  - Bei der Pflanze wiederholt Ereignis 0 nur den Tausch; die Verzögerung ist dort unsichtbar.
+
+**Port:**
+- `objtype_set/aoa_slot_frames()` (`object_type.c/.h`). API[88] merkt sich die `NUM_`-Bildzahl je (Typ, Fach).
+- API[37] liest sie über `obj->type_handle` und `outfit_variant` (= `obj+0x1e7`).
+- Kontrollarm `HH_API37=0`, Spur `HH_API37_TRACE=1` (auch show/hide mit Bildnummer).
+
+**Messung:**
+- S41_46_BANK (24): `FX_BigPlant` 51 Bilder. Ereignis 0 kommt in Bild 161 statt 61 (Treffer per `HH_OBJ_EVENT` in Bild 60).
+- S37_39_MALL_SHOP (22): `FX_Basket_Light` 71 Bilder. Der heile Korb kehrt in Bild 201 zurück statt im Trefferbild.
+- Bild `docs/basket_fx_restore_972.png`: Bild 100 Korb weg, Bild 260 Korb wieder da.
+- **Offen:** Das FX-Modell selbst ist in Bild 100 nicht zu sehen (API[34] / Abspielung der Typanimation am Effektobjekt).
+
+### Die Typnummern
+
+Beim Messen entstand das Korb-FX als **`OBJECT\Jack\Jack.AOB`**.
+
+**ROM:**
+- `FUN_8c0a1914` (API[49]) vergibt Nummern aus `G_8c24dabc`, und der **startet bei 95** (0x8c04c206).
+- API[50] (`FUN_8c0a1a1c`) schreibt mit einer festen Nummer in dieselbe Tabelle `G_8c24dab8`. Jack ist in jedem Level 3, JackOnBike/BikeJack sind 3/4.
+- Fahrzeugtypen (API[104] → `FUN_8c0a1914`) kommen ebenfalls aus dem Zähler.
+- Die Räume überschneiden sich also nie.
+
+**Port:**
+- Bisher galt Griff = Index + 1, und API[14] löste eine feste Nummer **zuerst** auf. Der dritte API[49]-Typ jedes Levels (Griff 3) wurde damit zu Jack.
+- Jetzt gilt **Griff = Index + 95**, intern wie im Skript. `asb_named_res_idx()` rechnet zurück, `asb_type_from_script()` bildet eine feste Nummer < 95 auf ihren Griff ab: API[14], [173], [82], [88], [89].
+- **Nicht** in [51]/[54]/[55]/[152]: Dort kommen auch die kleinen Fahrzeuggriffe des Ports (API[105]) an, S14_FA.
+- `OBJTYPE_MAX` 128 → 256.
+- Kontrollarm `HH_TYPE_BASE=1` (alte Vergabe), Spur `HH_TYPE_TRACE=1`.
+
+**Messung** (API[14]-Aufrufe in je 7 s, 11 Level):
+
+| Level | Jack neu | Jack alt | statt Jack jetzt |
+|---|---|---|---|
+| 12 S22_GS | 1 | 3 | 2× FX_Small_Glassbreak |
+| 15 S27_HQ_3 | 1 | 3 | 2 |
+| 17 MALL | 1 | 10 | 9× FX_Survscreen |
+| 18 | 1 | 6 | 5 |
+| 19 | 1 | 2 | 1 |
+| 20 | 1 | 1 | 0 |
+| 21 | 1 | 3 | 2 |
+| 22 MALL_SHOP | 1 | 11 | 10× FX_Basket_Light |
+| 24 BANK | 1 | 8 | 7× FX_Computer |
+| 27 S48_HQ_2 | 1 | 4 | 3× Dummy\ActionObject |
+| 28 | 1 | 2 | 1 |
+
+- Zusammen **41 falsche Jacks**; im neuen Arm bleibt genau einer, der echte Held über die feste Nummer 3.
+- Regression 11/12/27: `err=0`.

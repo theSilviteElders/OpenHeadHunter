@@ -167,7 +167,7 @@
 #ifndef HH_OBJECT_TYPE_H
 #define HH_OBJECT_TYPE_H
 
-#define OBJTYPE_MAX      128      /* wie ASB_NAMED_RES_MAX */
+#define OBJTYPE_MAX      256      /* (972) Griffe = Index + 95 (DC), ASB_NAMED_RES_MAX 128 */
 #define OBJTYPE_LOD_MAX    8
 /* 128, NICHT 64 -- und das ist kein Puffer, sondern eine gemessene Zahl.
  * `aad_loader.h` warnt woertlich vor genau diesem Fehler: "The first draft of
@@ -235,6 +235,11 @@ typedef struct {
      * je Art angemeldet hat, damit `API[88]` gegen die echte Kapazitaet
      * pruefen kann statt gegen `OBJTYPE_CLIP_MAX`. */
     int   clip_slots[3];
+    /* (972) API[88] Art 0 -> FUN_8c0bcf24(typ, fach, ..): der AOA-Satz im
+     * Fach traegt bei +0xa die Bildzahl aus NUM_ (erstes u16; das zweite
+     * prueft der Lader gegen die Knochenzahl typ+4).  API[37] liest sie
+     * ueber typ+0x18 -> +8[obj+0x1e7] -> +0xa.  0 = Fach leer. */
+    unsigned short aoa_slot_frames[OBJTYPE_CLIP_MAX];
 
     /* API[54] / API[55] */
     int   lod_slots;          /* wie viele Plaetze API[54] angelegt hat    */
@@ -295,6 +300,9 @@ void objtype_reset_clips(int type, int space);
 int objtype_reserve_clip_slots(int type, int space, int kind, int count);
 /* 0 = nichts angemeldet. */
 int objtype_reserved_clip_slots(int type, int space, int kind);
+/* (972) Bildzahl des AOA in Fach `slot` (API[88] Art 0), 0 = leer */
+void objtype_set_aoa_slot_frames(int type, int slot, int frames);
+int  objtype_aoa_slot_frames(int type, int slot);
 /* HH_CLIPSLOT_TEST=1 */
 void objtype_clip_slot_selftest(void);
 

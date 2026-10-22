@@ -63860,3 +63860,26 @@ Bisher griff jeder Gegner in Ziel 2 „normal“ an. Der Deckungszweig `FUN_8c06
 - Gegner 1 rollt bei Takt 204 rückwärts hinaus (Verhalten 8, Seite 0); Gegner 0 rollt bei Takt 593 rückwärts zurück (Verhalten 4).
 - Bild `docs/enemy_roll_reverse_959.png`: Gegner 1 bei Bild 428 mitten in der Rolle am Boden; vorher stand er dort im Seitschritt.
 - Regression 11/12/27: `err=0`.
+
+## (960) Der Anlauf zum Deckungspunkt (`FUN_8c063aac`) nach dem ROM; `Go_To` läuft gerade
+
+(956) würfelte den feuernden Anlauf ohne `+0x4cb8` und ließ den Gegner nach 2 s ohne Fortschritt gerade gehen; der `Go_To`-Ausführer war ungelesen.
+
+**ROM:**
+- **Teilziel-Ausführer** (`braf`-Tabelle 0x8c05a594): Fall 0 `Go_To` (0x8c05a622) kopiert das Ziel (Satz `+0x1c` oder den Zeiger `+0x68`) direkt nach `enemy+0x4b80` und läuft mit `FUN_8c01dae6`, also **gerade, ohne A\***. Fall 1 `Get_To` (0x8c05a6c0) ist `FUN_8c0dd57c` mit A*.
+  - Beide zählen `+0x34` hoch; über der Grenze `+0x30` endet das Teilziel als **erledigt**.
+- **`FUN_8c063aac`** (LIFO; die Einreiher sind `FUN_8c0e02b0` = Typ 0, `FUN_8c0e03bc` = Typ 1):
+  - **Feuernd**, wenn `+0x4cb8 == 0` (der Punkt liegt nicht „zwischen“ Gegner und Held) oder `rand(0,1) == 0`: FIRE_FOREVER, Remove_Aim, `Get_To` (Tempo 1,0, Toleranz 30, Grenze **500**, nur bei Abstand² > 900), `Go_To` (1,0, Toleranz 10, Grenze **100**), Halt.
+  - **Still** sonst: `Get_To` (Tempo **1,55**, Toleranz 50, Grenze 500, nur bei Punktweg `+0x20` > 50), Quick_Turn und Set_Focus auf den Helden (`0x8c14b0d0`), Remove_Aim, `Go_To` (1,0, Toleranz 10, Grenze 100).
+- Liefert A* den eigenen Knoten, steht der Gegner also bis zu 500 Takte am Knoten (932) und geht dann gerade.
+
+**Port** (WIP `asb_api.c`):
+- `e->ap_between` aus dem Wähler.
+- Feuernd = gehend, still = rennend.
+- Toleranz 30/50 im Graphenstück; Grenzen 500/100 in Takten; das nahe `Go_To` aus `FUN_8c0638fc` (Abstand < 100) ohne Grenze.
+- Die 2-s-Heuristik ist entfernt.
+
+**Messung:**
+- S27_HQ_3 (`HH_AP_ALWAYS=1`, wie (956)): Gegner 0, Punkt 48, 629 entfernt, eigener Knoten. Er läuft feuernd an, steht 500 Takte am Knoten, dann „Get_To nach 500 Takten erledigt“, 100 Takte gerade bis 83 vor dem Punkt, das nahe `Go_To` bringt ihn an. Dann Verhalten 1. 14 Ankünfte, 1 voller Zyklus.
+- S48_HQ_4 (wie (957)): in 100 s 1 Rolle statt 6, weil beide Gegner je einmal die 500 Takte am Knoten abwarten. Das ist das Verhalten der DC, nicht des Ports.
+- Regression 11/12/27: `err=0`.

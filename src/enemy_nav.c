@@ -23,9 +23,13 @@ int enemy_nav_nearest(const AgdPath *path, const float pos[3])
     return best;
 }
 
+static float s_last_len = -1.0f;   /* (956) G_8c189ed4 */
+float enemy_nav_last_length(void) { return s_last_len; }
+
 int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
                    const float goal[3], float out[3])
 {
+    s_last_len = -1.0f;
     if (!path || path->is_search_points || path->point_count <= 0) return 0;
     int n = path->point_count;
     if (n > NAV_MAX_NODES) n = NAV_MAX_NODES;
@@ -34,7 +38,7 @@ int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
     int target = enemy_nav_nearest(path, goal);
     if (start < 0 || target < 0) return 0;
     if (node_io) *node_io = start;
-    if (start == target) return 0;
+    if (start == target) { s_last_len = dist3(from, path->points[start].pos); return 0; }
 
     static float g[NAV_MAX_NODES], f[NAV_MAX_NODES];
     static short prev[NAV_MAX_NODES];
@@ -52,7 +56,7 @@ int enemy_nav_next(const AgdPath *path, int *node_io, const float from[3],
         for (int i = 0; i < n; i++)
             if (state[i] == 1 && (cur < 0 || f[i] < bf)) { bf = f[i]; cur = i; }
         if (cur < 0) return -1;                        /* (774) unreachable: FUN_8c01e5d2 -> -1 */
-        if (cur == target) break;
+        if (cur == target) { s_last_len = g[target]; break; }
         state[cur] = 2;
         const AgdPathPoint *cp = &path->points[cur];
         for (int k = 0; k < cp->link_count; k++) {

@@ -63818,3 +63818,25 @@ Bisher griff jeder Gegner in Ziel 2 „normal“ an. Der Deckungszweig `FUN_8c06
   - 26: keine Änderung;
   - 27: 0 → 495, neu.
 - Regression 11/12/27: `err=0`.
+
+## (958) Granaten aus der Deckung
+
+**ROM** (alle drei Abläufe aus (956)/(957)): Der Zweig steht unter Profil `+0x58` (Waffe 5 = „Gun + Granaten“), dem Schalter `G_8c14b650` und `enemy+0xd0 > 300`. Der Würfel und die Ersatzhandlung je Ablauf:
+
+| Ablauf | Würfel | Statt der Salve | Danach |
+|---|---|---|---|
+| Typ 1 (`FUN_8c063eb0`) | `rand(0,2) == 0` | THROW_GRENADE(1) + Do_Nothing 70 | Wait 50..70 statt 40..70 |
+| Typ 2 (`FUN_8c06407c`) | `rand(0,1) != 0` | am Austrittspunkt THROW_GRENADE(0) statt 6× Fire | |
+| Rolle (`FUN_8c063cbc`) | `rand(0,1) != 0` | nach der Rolle Sync ×2, THROW_GRENADE, Do_Nothing 60 statt 8× Fire | Wait 50..70 |
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_ap_try_throw()` nutzt den Wurf von Ziel 2 (942): Clip 52, Freigabe bei 60 %, `grenade_pool`. Damit gilt auch dessen Bahnprüfung: Ist die Bahn verbaut, schießt der Gegner wie ohne Granate.
+- Neuer Schritt 50 = Do_Nothing nach dem Wurf, dann weiter im Ablauf.
+- Prüfstände: `HH_GRENADE_ALWAYS=1` überspringt jetzt auch hier den Würfel. Neu ist `HH_HIT_ONCE=1`: `HH_HIT_ENEMY` trifft nur einmal statt alle 60 Takte, die Treffer hatten jeden Ablauf mit Ziel 14 unterbrochen.
+
+**Messung** (S48_HQ_2 = idx 27, ACN_Patrol mit Granaten, Jack per `HH_HERO_GOTO=100:-14100:10:450:1.57` in Zone 25):
+- Gegner 2 nimmt Punkt 31, Verhalten 2.
+- Mit `HH_GRENADE_ALWAYS=1`: Der Zweig greift, aber „kein Wurf (1229 zum Helden, Bahn verbaut)“; er schießt stattdessen.
+- Mit zusätzlich `HH_GRENADE_NOARC=1`: Schritte 20 → 50 → 22 → 23 → 0, drei Würfe (`[grenade] slot 0 thrown … explodes`).
+- In S22_GS (vier Granatenprofile) hält eine Skriptszene Jack auf y 623 außerhalb jeder Zone; dort gibt es keine Deckung.
+- Regression 11/12/27: `err=0`.

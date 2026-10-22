@@ -64107,4 +64107,4 @@ In (966) flog nur das unsichtbare Geschoss.
   - Kontrollarm: 0 Entscheidungen.
 - Regression 11/12/27: `err=0`.
 
-**Offen:** Gegner 1 steht im Anlauf zu Punkt 10 500 Takte lang still bei (−9539, 1524, 76), mit `r=0 gerade=0`, bis die Get_To-Grenze aus (962) ihn auf Go_To umschaltet. Das ist ein Fehler im Ausführer, älter als (970).
+**Kein Fehler:** Gegner 1 steht im Anlauf zu Punkt 10 500 Takte lang still bei (−9539, 1524, 76), mit `r=0 gerade=0`. Danach schaltet die Get_To-Grenze von `FUN_8c063aac` (≤ 500, aus (960)) auf Go_To gerade. Das ist das ROM-Verhalten aus (932): Get_To läuft nur von Knoten zu Knoten, ohne Endstück. Der Punkt liegt 146 neben dem Graphen, und A\* liefert den eigenen Knoten.

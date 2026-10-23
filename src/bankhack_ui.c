@@ -11,9 +11,10 @@
  * ZEICHNEN (989) wie die DC: Tunnel (puzzle_bank_tunnel, Abschnitte entlang
  * z), Kaesten (puzzle_bank_box) in den Farben aus 0x8c1518c8, pulsierender
  * Cursor, Kamera je Stufe aus den Tabellen des Hakenprologs, linear ueber
- * 1,5 s (FUN_8c0a9930).  PORT-ERSATZ bleiben: der HUD-Text (die DC zeichnet
- * Zeitbalken puzzle_bank_bar und Oberflaeche bank_interface, nicht gelesen)
- * und das 2D-Gitter als Rueckfall ohne Modelle (oder HH_BANKHACK_2D=1).
+ * 1,5 s (FUN_8c0a9930).  HUD (990) wie die DC: bank_interface, 20 Stuecke
+ * puzzle_bank_bar als Zeitbalken, die String_Collection-Zeilen 162..168.
+ * PORT-ERSATZ bleibt nur das 2D-Gitter als Rueckfall ohne Modelle (oder
+ * HH_BANKHACK_2D=1) und der fehlende Tickklang (Gruppe G_8c240154, 6).
  *
  * HH_BANKHACK_AUTO=play     spielt fehlerfrei (Laeufe ohne Spieler)
  * HH_BANKHACK_AUTO=<0|1|2>  endet sofort mit diesem Ergebnis
@@ -33,6 +34,7 @@
 #include "ui_text.h"
 #include "positional_audio.h"
 #include "acm_play.h"
+#include "locale.h"
 #include "kamui2.h"
 #include "hud_sprite.h"
 #include <math.h>
@@ -138,7 +140,7 @@ static const float k_board[9][3] = { {0,0,-30000}, {75,-25,-750}, {75,-25,1150},
 /* 0x8c1518c8: Farbe je Wert, 4 = leer */
 static const unsigned k_rgb[5] = { 0xff0000, 0x0000ff, 0xffff00, 0x00ff00, 0xffffff };
 
-static HudSpriteGroups g_box, g_tunnel;
+static HudSpriteGroups g_box, g_tunnel, g_iface, g_bar;
 static int g_models = -1;           /* 1 = geladen, 0 = fehlen */
 static float g_cam_r[3], g_cam_u[3], g_cam_f[3], g_cam_e[3];
 
@@ -194,6 +196,8 @@ static int draw3d(void)
     if (g_models < 0) {
         int a = hud_sprite_load_groups(&g_box, "PUZZLE_BANK_BOX");
         int b = hud_sprite_load_groups(&g_tunnel, "PUZZLE_BANK_TUNNEL");
+        hud_sprite_load_groups(&g_iface, "BANK_INTERFACE");
+        hud_sprite_load_groups(&g_bar, "PUZZLE_BANK_BAR");
         g_models = (a && b && g_box.ngroups > 0 && g_tunnel.ngroups > 0) ? 1 : 0;
         fprintf(stderr, "[bankhack] 3D-Modelle: Kasten %d Gruppen, Tunnel %d Gruppen%s\n",
                 g_box.ngroups, g_tunnel.ngroups, g_models ? "" : " -- 2D-Ersatz");
@@ -270,6 +274,61 @@ static int draw3d(void)
     return 1;
 }
 
+static const char *sc_row(int n)
+{
+    const char *t = locale_table_row("STRING_COLLECTION", n);
+    return t ? t : "";
+}
+
+static void centered(const char *font, int x, int y, unsigned argb, const char *text)
+{
+    if (!text || !*text) return;
+    /* ui_text_draw_now: Ort mal vw/640, Glyphen mal vh/480 -- im 640er-Raum
+     * ist die Zeile also measure * (sy / sx) breit (16:9: drei Viertel). */
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float k = ((float)vh / 480.0f) / ((float)vw / 640.0f);
+    ui_text_draw_now(font, x - (int)(ui_text_measure(font, text) * k * 0.5f), y, argb, text);
+}
+
+/* FUN_8c0c57ec: ein Modell als Bildschirmfigur -- Mitte (320, 240) +
+ * Position + (x, -y), Modell-y nach unten (697).  `skip` laesst es weg. */
+static void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip)
+{
+    if (skip || !m || m->ngroups <= 0) return;
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glEnable(GL_BLEND);
+    for (int gi = 0; gi < m->ngroups; gi++) {
+        const HudSpriteGroup *gr = &m->group[gi];
+        glBlendFunc(GL_SRC_ALPHA, gr->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        if (gr->tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); }
+        else glDisable(GL_TEXTURE_2D);
+        glBegin(GL_TRIANGLES);
+        for (int i = 0; i < gr->count; i++) {
+            const HudSpriteGVert *v = &gr->verts[i];
+            glColor4ub((unsigned char)(v->r * ((argb >> 16) & 0xff) / 255),
+                       (unsigned char)(v->g * ((argb >> 8) & 0xff) / 255),
+                       (unsigned char)(v->b * (argb & 0xff) / 255),
+                       (unsigned char)(v->a * (argb >> 24) / 255));
+            glTexCoord2f(v->u, v->v);
+            glVertex2f((320.0f + px + v->x) * sx, (240.0f + py - v->y) * sy);
+        }
+        glEnd();
+    }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
 /* Port-Ersatz-Zeichnung, 640x480-Raum. */
 static void fill(float x0, float y0, float x1, float y1, float r, float g, float b, float a)
 {
@@ -337,19 +396,27 @@ static void draw(void)
                                      (int)(y0 + (h - 1 - y) * (cell + gap) + cell * 0.3f), 0xffffffffu, lab[v]);
             }
 
-    char line[96];
-    snprintf(line, sizeof line, "LEVEL %d", (st >> 1) + (st & 1));
-    ui_text_draw_now("Font_Options_Small", 400, 35, 0xff7f7f7fu, line);
-    if (show)  ui_text_draw_now("Font_Options_Big", 200, 55, 0xffffffffu, "MEMORIZE THE CODE");
-    if (input) {
-        float left = bankhack_limit() - bankhack_stage_time();
-        if (left < 0.0f) left = 0.0f;
-        snprintf(line, sizeof line, "ENTER THE CODE  %.0f", left);
-        ui_text_draw_now("Font_Options_Big", 200, 55, 0xffffffffu, line);
+    /* HUD, 0x8c0ab16c..0x8c0ab648.  Texte: String_Collection-Zeilen
+     * (Zeiger 0x8c2e2f0c + 4 * Zeile), FUN_8c0e9168 zentriert. */
+    float el = bankhack_stage_time();
+    if (show || input) {
+        float L = input ? bankhack_limit() : 15.0f;
+        hud_model_2d(&g_iface, 0.0f, 0.0f, 0xffffffffu, !input);     /* bank_interface (0, 0) */
+        float fr = L > 0.0f ? floorf(el / L * 20.0f) : 0.0f;
+        for (int i = 0; i < 20; i++)                                   /* puzzle_bank_bar */
+            hud_model_2d(&g_bar, -200.0f + 21.0f * (float)i, -150.0f,
+                         (float)i > fr ? 0x7fffffffu : 0xffffffffu, 0);
+        char line[96];
+        snprintf(line, sizeof line, "%s %i", sc_row(168), input ? (st >> 1) : ((st + 1) >> 1));
+        centered("Font_Options_Small", 400, 35, 0xff7f7f7fu, line);
+        centered("Font_Options_Big", 320, 55, 0xffffffffu, sc_row(input ? 164 : 167));
+        if (input) {
+            centered("Font_EstileSmall", 121, 430, 0xffffffffu, sc_row(165));
+            centered("Font_EstileSmall", 455, 430, 0xffffffffu, sc_row(166));
+        }
     }
-    snprintf(line, sizeof line, "TRIES %d", bankhack_tries());
-    ui_text_draw_now("Font_EstileSmall", 121, 430, 0xffffffffu, line);
-    ui_text_draw_now("Font_EstileSmall", 455, 430, 0xffffffffu, "A B X Y");
+    if (st != tgt && st > tgt) centered("Font_Options_Big", 320, 240, 0xffffffffu, sc_row(162));
+    if (tgt == 7)              centered("Font_Options_Big", 320, 240, 0xffffffffu, sc_row(163));
 }
 
 static void bh_overlay(void)

@@ -65066,3 +65066,31 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Regression 11/12/27: `err=0`.
 
 **Nächster Schritt:** Zustand 10, der Köderwurf (`FUN_8c054d00` + Pool `FUN_8c054be8`, `DECOY.ASB`).
+
+## (1005) Köderpool und Jacks Köderwurf gebaut (Zustand 10, `FUN_8c054d00`): der fehlende Auslöser aus [[project_decoy_pool_discovery]]
+
+**ROM:**
+- **Anlage `FUN_8c054be8`** (einmal aus dem Levelaufbau, 0x8c0952e8):
+  - `G_8c14b098 = 1`, Ringzähler `G_8c14b09c = 0`.
+  - Typ `WeaponFx\` + `Decoy`; drei Plätze ab 0x8c233e3c, Schritt 0x24.
+  - Je Platz: Instanz (+0x00), ans Licht `Sunlight` 1,0 gebunden, versteckt; +0x1c die Welt, die sein Skript gebaut hat; +0x20 deren Körper.
+- **Wurf `FUN_8c054d00(pos, impuls, drall)`:**
+  - Platz = Ringzähler, danach (+1) mod 3, **ohne Belegtprüfung**.
+  - Körper zurücksetzen (`FUN_8c0a6b04`), Position, sichtbar, wach, Weltführung 1, `FUN_8c0a6c64`.
+  - Ein Weltschritt, Impuls, Drall, Ereignis 30 (0, 0).
+  - Kein Zünder, kein Verfall: Der Köder liegt, bis sein Platz wieder dran ist.
+- **Heldenzustand 10:** dieselben Wurfclips wie die Granate (1004). Nach dem Wurf springt er **direkt ans Zustandsende** (0x8c1082fc → 0x8c10830e): **Köder werden nicht verbraucht**.
+
+**Port:**
+- `src/decoy_pool.c/.h`, angelegt beim ersten Wurf statt beim Levelaufbau.
+- `hero_grenade.c` bedient auch Waffe 8 (`h_decoy`).
+- Zurücksetzen beim Levelwechsel in WIP `asb_vm.c`; Sonde `HH_ALERT_TRACE=1` in WIP `asb_api.c` (Lärm auch ohne Hörer melden).
+- Modell und `DECOY.ASB` liegen in 68 Archiven, auch in Jacks Levels.
+
+**Messung** (S48_HQ_2, `HH_WEAPON=8`, quer geworfen):
+- Vier Würfe gehen reihum über die Plätze 0, 1, 2, 0.
+- Der Köder prallt auf; Ereignis 0x12 mit 16, 9, 8, 7, 4 Sim, von `DECOY.ASB` verarbeitet.
+- Bei mehr als 5,5 Sim ruft das Skript API[197] mit Radius 2000: `[alert] noise at (-11839, 606, -265) r=2000 -> nobody` (an dieser Stelle steht kein Gegner).
+- Regression 11/12/27: `err=0`.
+
+**Offen:** ein Lauf mit Gegnern in Hörweite des Köders.

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <strings.h>
 
+#include "decoy_pool.h"
 #include "grenade_pool.h"
 #include "hero_weapon.h"
 #include "inventory.h"
@@ -15,6 +16,7 @@
 #include "video_mode.h"
 
 #define GRENADE_WEAPON  7
+#define DECOY_WEAPON    8     /* (1005) state 10 */
 
 static const struct {
     const char *clip;
@@ -26,7 +28,7 @@ static const struct {
     { "THROW_LONG",   26, { -35.0f, 86.73f, 17.0f },  { 0.0f, 0.1f, -0.5f }, 480.0f },  /* 41 */
 };
 
-static int   s_busy, s_kind, s_thrown;
+static int   s_busy, s_kind, s_thrown, s_weapon;
 static float s_t;
 
 static int find_clip(const GameObject *o, const char *name)
@@ -79,6 +81,15 @@ static void release(GameObject *jack)
     float st = k_throw[s_kind].base + 40.0f * frand();
     float sp = st * 100.0f / (float)video_tick_rate();
     float vel[3] = { dir[0] / l * sp, dir[1] / l * sp, dir[2] / l * sp };
+    if (s_weapon == DECOY_WEAPON) {
+        /* (1005) state 10: FUN_8c054d00, and then straight to the state's
+         * end (0x8c1082fc -> 0x8c10830e) -- no item is spent */
+        const float axis[3] = { 1.0f, 1.0f, 1.0f };
+        int ds = decoy_pool_throw(pos, vel, axis, 30.0f);
+        fprintf(stderr, "[hgren] Jack wirft einen Koeder (%s): Staerke %.0f, v %.0f, Platz %d\n",
+                k_throw[s_kind].clip, st, sp, ds);
+        return;
+    }
     int slot = grenade_pool_throw(pos, vel, 1);   /* r7 = 1 at 0x8c108212 */
     int item = hero_weapon_item(GRENADE_WEAPON);
     if (slot >= 0) inventory_remove(item, 1);
@@ -94,16 +105,19 @@ int hero_grenade_tick(GameObject *jack, int pressed, float dt)
     {   /* HH_HERO_GRENADE_ITEMS=<n>: the test aid, n grenades once */
         static int given = 0;
         const char *e = getenv("HH_HERO_GRENADE_ITEMS");
-        if (!given && e) { given = 1; inventory_add(hero_weapon_item(GRENADE_WEAPON), atoi(e)); }
+        if (!given && e) { given = 1; inventory_add(hero_weapon_item(GRENADE_WEAPON), atoi(e));
+                                       inventory_add(hero_weapon_item(DECOY_WEAPON), 1); }
     }
     if (!s_busy) {
         if (pressed && getenv("HH_HERO_GRENADE_TRACE"))
             fprintf(stderr, "[hgren] Druck: Waffe %d, Gegenstand %d x %d, Pool %d\n", hero_weapon_current(),
                     hero_weapon_item(GRENADE_WEAPON), inventory_count(hero_weapon_item(GRENADE_WEAPON)), grenade_pool_init());
-        if (!pressed || hero_weapon_current() != GRENADE_WEAPON) return 0;
-        int item = hero_weapon_item(GRENADE_WEAPON);
+        int w = hero_weapon_current();
+        if (!pressed || (w != GRENADE_WEAPON && w != DECOY_WEAPON)) return 0;
+        int item = hero_weapon_item(w);
         if (item < 0 || inventory_count(item) <= 0) return 0;
-        if (grenade_pool_init() <= 0) return 0;
+        if ((w == GRENADE_WEAPON ? grenade_pool_init() : decoy_pool_init()) <= 0) return 0;
+        s_weapon = w;
         if (find_clip(jack, k_throw[1].clip) < 0) return 0;
         start_clip(jack, 1);                       /* no crouch on this port: never 39 */
         kmySetPlayerInputSuppressed(1);

@@ -64365,8 +64365,9 @@ Offener Punkt aus (943): „Port-Ballistik, der Bahnrechner `FUN_8c01b404` ist u
 
 **Rechnung:** Für einen Treffer nach 1273 bräuchte der 26,6°-Wurf v ≈ 1120 (Faktor 4,5 statt 3,33). Der Bogenzweig (k = 0,024, ohne −70) käme mit demselben Faktor weit über das Ziel hinaus. Kein einzelner Faktor macht beide Zweige richtig.
 
+**Geklärt:** `Körper[0]` = 1/`def[0]`. API[110] (`FUN_8c022c3c`) gibt das **zuerst geschobene** Float als fr4 an `FUN_8c0c8bf8`, das `def[0]` = fr4 schreibt (0x8c0c8c36); die Weltanlage `FUN_8c0a3d48` setzt `*körper = 1/def[0]` (0x8c0a3ddc). Bei der Granate ist w = 1/1,0 = 1, die Lesart der Messung stimmt.
+
 **Ungeklärt**, also nicht übernommen:
-- ob `Körper[0]` wirklich 1/`def[0]` ist;
 - ob ein Impuls mehrere Teilschritte wirkt;
 - wie weit die Granate nach dem Aufschlag springt und rollt (der Kollisionsteil ist ungelesen; lineare Dämpfung 0,08 erst unter 100 Welt/s).
 

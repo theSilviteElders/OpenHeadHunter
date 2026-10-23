@@ -65094,3 +65094,9 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Regression 11/12/27: `err=0`.
 
 **Offen:** ein Lauf mit Gegnern in Hörweite des Köders.
+
+**(1005) Nachtrag, offener Punkt erledigt:** Jack bei (−12300, 494, −100), quer zu Gegner 3 bei (−12780, 495, −100), kurzer Köderwurf.
+- `[alert] noise at (-13084, 16, -65) r=2000 nearest -> 1 enemy(ies)`.
+- Gegner 3 verlässt seine Wache: Teilziele 23 „Set Head Mode“, 13 „Halt“, 18 „Reaction“, 4 „Quick Turn Towards“, dann **Ziel 9 „Investigate“**.
+- Der Köder lenkt also wie vorgesehen ab.
+- Vorher (Wurf in den Gang) hörte niemand: `DECOY.ASB` ruft API[197] im Modus 1 („nächster mit Sichtlinie“), und die Landestelle lag hinter der ersten Wand.

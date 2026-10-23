@@ -64813,3 +64813,19 @@ Das ist ein Entwicklerdurchlauf „jedes Level einmal laden, dann neu starten“
   - Die `[pos_audio]`-Startmeldung ist auf die ersten Quellen begrenzt und zählt die Ticks deshalb nicht vollständig.
 
 Regression 11/12/27: `err=0`.
+
+## (996) BANKHACK: jeder fünfte Tick 300 Cent höher
+
+Offener Rest aus (992): „jeder fünfte Tick bekommt über `FUN_8c0d6e94(klang, 300)` einen Zusatz, ungedeutet“.
+
+**ROM:**
+- `FUN_8c0d6e94(quelle, cent)` schreibt die **Tonhöhe in Cent** in den Quellensatz (`92 · quelle + 0x8c2c1962`). Dieselbe Funktion nutzt der Motorklang (`bike.c`).
+- Der vermeintliche Rückruf `call r3()` bei 0x8c0ab2c0 ist der Modulo-Helfer `FUN_8c123c94`: `G_8c151a5c = (G_8c151a5c + 1) % 5` (Eingabestufe), `G_8c151a64` ebenso (Zeigestufe, 0x8c0ab51c).
+- Steht der Zähler vor dem Erhöhen auf 0, wird der Tick um 300 Cent angehoben (0x8c0ab2a2).
+- Beide Zähler liegen im BSS und werden nie zurückgesetzt.
+
+**Port:**
+- Der Klangrückruf trägt jetzt die Cent (`bankhack_set_sound_fn`).
+- `bankhack_ui.c` setzt `pos_audio_emitter_set_pitch(h, 2^(cent/1200))`.
+
+**Geprüft ohne Spiellauf** (auf dem Rechner lief ein grafikintensives Spiel): Treiber mit Klangrückruf, 40 s fehlerfreier Spieler. 42 Ticks, davon 9 höher, nämlich Tick 1, 6, 11, 16, … Selbsttest unverändert (71,03 s / 113,37 s). Hörprobe im Spiel steht aus.

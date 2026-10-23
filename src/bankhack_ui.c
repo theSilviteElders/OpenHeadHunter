@@ -114,10 +114,12 @@ static const char *bh_sound_name(int group, int idx)
     return NULL;
 }
 
-static void bh_sound(int group, int idx, float vol)
+static void bh_sound(int group, int idx, float vol, int cents)
 {
     const char *n = bh_sound_name(group, idx);
-    if (n) pos_audio_emitter_start(n, 0, 0, 0, 0, 0, vol, 0, 0);
+    if (!n) return;
+    int h = pos_audio_emitter_start(n, 0, 0, 0, 0, 0, vol, 0, 0);
+    if (h >= 0 && cents) pos_audio_emitter_set_pitch(h, powf(2.0f, (float)cents / 1200.0f));   /* FUN_8c0d6e94 */
 }
 
 static int g_loops[2] = { -1, -1 };   /* drone_loop 0,75 / bankatmos 0,2 (FUN_8c0aa138) */

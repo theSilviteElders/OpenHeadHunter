@@ -64914,3 +64914,32 @@ Der Rechner ist wieder frei (30 Bilder/s).
 **(999)** ist reine ROM-Lesung; S01_04_MOVIE ist headless nicht erreichbar ((977)).
 
 Regression 11/12/27: `err=0`. **Balken 3: 445/619** (mit 261, 264, 288).
+
+## (1001) 5060HZ-Countdown sichtbar: drei Fehler hintereinander
+
+Fortsetzung von (998). Der Countdown war headless nicht erreichbar und danach unsichtbar. Drei Fehler, jeder hinter dem vorigen:
+
+**1. Eingabe (API[92]/[93]).**
+- `5060HZ.ASB` bewegt seine Auswahl mit „Taste 11/12 ODER Achse 7/8 > 0,3“ und bricht mit Taste 3 ab.
+- Der Port bediente nur Taste 2, API[93] schob immer 0.
+- Jetzt gilt die Padbelegung (711): Tasten 11..14 sind das Steuerkreuz (Pfeiltasten), 3 ist Abbruch (Rücktaste/B), Achsen 7..10 der linke Stick als Betrag je Richtung. Alles als Flanke wie Taste 2.
+- Damit erreicht `HH_KEYS="150:Down:3,210:Down:3,270:Return:3"` mit `HH_PAL_REGION=1` den Testlauf: „[video] 50 Hz“, API[288] von Bild 311 bis 671, „5“ bis „0“, je 30 Bilder.
+- Kontrollarm `HH_API92_ONLY2=1`. In WIP `asb_api.c`, nicht committet.
+
+**2. Bildschirmtext flackerte.**
+- Die Lebensdauer (`frames`) zählt DC-Bilder, und ein DC-Bild ist ein Logiktakt (fps >> 1).
+- Das Skript schob die Zahl (frames = 1) nur jedes zweite Bild nach; der Port ließ den Satz ein Bild leben.
+- Jetzt altert ein Satz in den Logiktakten nach seinem Eintrag, vor dem Zeichnen (`ui_text.c`, `asb_logic_steps()`).
+- Gemessen über 4 Folgebilder (Pixel der Ziffer): neu `[453, 453, 453, 453]`, Kontrollarm `HH_SCREEN_TEXT_PER_FRAME=1` `[453, 0, 453, 0]`.
+
+**3. Aufsatz verdeckte den Text.**
+- Das 50/60-Hz-Testbild ist ein Bildschirmaufsatz (API[207], Schlüssel 95) mit deckendem schwarzem Grund.
+- Der Port zeichnete Aufsätze als eigenen Haken **nach** der Textschicht.
+- **ROM:** Der Bildlauf (0x8c04f09e…) ruft erst den 2D-Durchgang `FUN_8c04dc12` mit dem Aufsatzzeichner `FUN_8c0c36b4` (0x8c04dcec), danach `FUN_8c04ddb4` mit dem Bildschirmtext `FUN_8c0e9fe0` (0x8c04de5c).
+- Jetzt hängen sich die Aufsätze als Unterlage in die Textschicht (`ui_text_add_underlay`, kleine Liste neben dem Funkspruch-Platz aus (864)).
+- Die Aufsätze melden sich vor der Textschicht an; der Weg wird daher beim Zeichnen gewählt, ohne Textschicht bleibt der eigene Haken.
+- Gemessen: neu `[453 ×4]`, Kontrollarm `HH_UIMARKER_OVER_TEXT=1` `[0 ×4]`. Bild `docs/5060hz_countdown_1001.png`.
+
+**Gegenprobe LICENCE_A01** (Katalog 33, Startziffer per Aufsatz): beide Arme zeigen die Aufsätze, nur 59 Pixel Unterschied, wo Aufsatz und Text überlappen. Regression 11/12/27: `err=0`. **Balken 3: 446/619.**
+
+**Nebenbefund, offen:** In der reinen Skriptszene 5060HZ setzt der Port Jack ins Bild (ohne Aufsatz sichtbar). Die DC hat dort keinen Helden.

@@ -122,6 +122,23 @@ static int line_of_sight(const GameObject *hero, const GameObject *o)
 static int candidate_script(const GameObject *o)
 {
     if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) return -1;
+    /* (985) 0x8c09deaa: `mov.b @(3,r14)` -- ein VERSTECKTES Objekt (obj+3 = 0,
+     * API[21]) ist kein Kandidat.  Die drei anderen Pruefungen der Schleife
+     * (obj[0] == 3, +0x1e0, +0x1ea) standen schon hier; diese fehlte, und
+     * S27_HQ_2s versteckter Seilpunkt (Objekt 417) blieb benutzbar.
+     * HH_USE_HIDDEN=1 = Kontrollarm. */
+    static int use_hidden = -1;
+    if (use_hidden < 0) { const char *e = getenv("HH_USE_HIDDEN"); use_hidden = (e && e[0] == '1'); }
+    if (!use_hidden && !(o->flags & OBJ_FLAG_VISIBLE)) {
+        if (getenv("HH_USE_HIDDEN_LIST") && o->linked_script_count > 0 && o->state_machine) {
+            static const GameObject *seen[64]; static int ns;
+            int k = 0; while (k < ns && seen[k] != o) k++;
+            if (k == ns && ns < 64) { seen[ns++] = o;
+                fprintf(stderr, "[use] versteckt, kein Kandidat: '%s' bei (%.0f, %.0f, %.0f)\n",
+                        o->name, o->pos[0], o->pos[1], o->pos[2]); }
+        }
+        return -1;
+    }
     if (o->linked_script_count <= 0) return -1;
     if (o->state_machine == 0) return -1;          /* obj+0x1ea */
     for (int k = 0; k < o->linked_script_count; k++)

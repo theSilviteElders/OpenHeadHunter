@@ -64799,3 +64799,17 @@ Nachfrageliste, 1 Aufruf auf cd1: **`HEADHUNTER.ASB`, Befehl 139**, im `RUNLEVEL
 4. API[522].
 
 Das ist ein Entwicklerdurchlauf „jedes Level einmal laden, dann neu starten“, kein Spielweg. Der Port startet `HEADHUNTER.ASB` ohnehin nicht ((493)). Ein `exit()` würde nur Messläufe beenden. Kommentar in WIP `asb_api.c`.
+
+## (995) Nachprüfungen zu (991)/(992), Rechner wieder frei (30 Bilder/s)
+
+- **`choice_menu.c` auf dem Menüraster** (aus (991), bis hierher nicht committet):
+  - Kasten und Text skalieren jetzt gleich. Der Kasten endet hinter „…THE ROPE“, wie das ROM-Maß x0 + 4 + größte Breite verlangt.
+  - Vorher war er auf 16:9 rechts um ein Drittel zu breit, weil Glyphen mit vh/480 und der Kasten mit vw/640 skalierten.
+  - Bild: `docs/choice_menu_991.png`.
+- **Bankhack-Klänge (992), im Spiel:** S41_46_BANK, `HH_BANKHACK_AUTO=play`, 45 s.
+  - `[bankhack] Klangschleifen 3/4`: `drone_loop` und `bankatmos` gestartet;
+  - danach `swoosh` und `Tick`;
+  - kein Name scheitert.
+  - Die `[pos_audio]`-Startmeldung ist auf die ersten Quellen begrenzt und zählt die Ticks deshalb nicht vollständig.
+
+Regression 11/12/27: `err=0`.

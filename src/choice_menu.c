@@ -12,6 +12,7 @@
 #include "game_mode.h"
 #include "player_control.h"
 #include "ui_text.h"
+#include "pause_menu.h"
 #include "kamui2.h"
 
 #define CM_MAX      150                  /* FUN_8c0c8130: 0x96 Stuecke */
@@ -188,9 +189,12 @@ static void cm_tick(void)
 /* FUN_8c0c8490, Zeichenteil. */
 static void cm_draw(void)
 {
+    /* (991) Menueraster (pause_menu_place_text, (589)): Kasten und Text in
+     * derselben Groesse, auch auf 16:9. */
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    float ox, oy, sc;
+    pause_menu_place_text(vw, vh, 0.0f, 0.0f, PM_ALIGN_L, 0.0f, &ox, &oy, &sc);
     int cols = (g_cm.count - 1) / g_cm.per_col + 1;
     float x1 = (float)cols * g_cm.col_w;
 
@@ -205,10 +209,10 @@ static void cm_draw(void)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(0.0f, 0.0f, 0.0f, 128.0f / 255.0f);
     glBegin(GL_QUADS);
-        glVertex2f((CM_X0 - 2) * sx, (CM_Y0 - 2) * sy);
-        glVertex2f(x1 * sx,          (CM_Y0 - 2) * sy);
-        glVertex2f(x1 * sx,          g_cm.height * sy);
-        glVertex2f((CM_X0 - 2) * sx, g_cm.height * sy);
+        glVertex2f(ox + (CM_X0 - 2) * sc, oy + (CM_Y0 - 2) * sc);
+        glVertex2f(ox + x1 * sc,          oy + (CM_Y0 - 2) * sc);
+        glVertex2f(ox + x1 * sc,          oy + g_cm.height * sc);
+        glVertex2f(ox + (CM_X0 - 2) * sc, oy + g_cm.height * sc);
     glEnd();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     glEnable(GL_TEXTURE_2D);
@@ -216,11 +220,12 @@ static void cm_draw(void)
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
 
-    ui_text_draw_now(CM_FONT, CM_X0, CM_Y0, 0xffffffffu, g_cm.title);
+    ui_text_draw_scaled(CM_FONT, ox + CM_X0 * sc, oy + CM_Y0 * sc, sc, 0xffffffffu, g_cm.title);
     for (int i = 0; i < g_cm.count; i++) {
         int row = i % g_cm.per_col, col = i / g_cm.per_col;
-        ui_text_draw_now(CM_FONT, col * (int)g_cm.col_w + CM_X0, (row + 2) * g_cm.lh + CM_Y0,
-                         i == g_cm.cursor ? CM_COL_ON : CM_COL_OFF, g_cm.opt[i]);
+        ui_text_draw_scaled(CM_FONT, ox + (float)(col * (int)g_cm.col_w + CM_X0) * sc,
+                            oy + (float)((row + 2) * g_cm.lh + CM_Y0) * sc, sc,
+                            i == g_cm.cursor ? CM_COL_ON : CM_COL_OFF, g_cm.opt[i]);
     }
 }
 

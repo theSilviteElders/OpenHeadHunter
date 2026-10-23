@@ -26,8 +26,10 @@
  *     t < L              -> Cursor (Kreuz/Stick, an den Rand geklemmt);
  *                           eine der vier Tasten setzt Wert 0..3 ins Feld.
  *                           Gleicht die Eingabe dem Code, springt t auf L
- *                           ("EncriptionCodeVerified_1/_2").
- *     t >= L ungeloest   -> "EncriptionCodeError_1/_2".
+ *                           (Ansage "EncriptionCodeVerified_1/_2").
+ *     t >= L ungeloest   -> Ansage "EncriptionCodeError_1/_2".
+ *   Ansagen sind SPRACHSTROEME (STREAMS/<name>.ADP, Kanal 3): vorbereitet
+ *   beim Loesen bzw. Zeitablauf, gestartet bei der Auswertung L + 3.
  *   Stufe 7: nach 4,5 s Ergebnis 2.
  *   G_8c1518c4 = 0 von aussen -> Ergebnis 0.
  */
@@ -53,7 +55,13 @@ void        bankhack_board(int *w, int *h);
 int         bankhack_code(int cell);       /* 0x8c25ad84 */
 int         bankhack_entry(int cell);      /* 0x8c25adb4 */
 void        bankhack_cursor(int *x, int *y);
-const char *bankhack_message(void);        /* Ortskennung oder NULL */
+const char *bankhack_message(void);        /* vorbereitete Ansage oder NULL */
+/* Die Ansage, die dieses Bild startet (Sprachstrom STREAMS/<name>.ADP,
+ * Kanal 3), einmal; sonst NULL. */
+const char *bankhack_take_cue(void);
+
+/* Ein Spieler, der den Code kennt (Selbsttest, HH_BANKHACK_AUTO=play). */
+void bankhack_perfect_input(BankhackInput *in);
 
 /* HH_BANKHACK_SELFTEST=1: spielt einen fehlerfreien und einen untaetigen
  * Spieler durch und druckt Stufen, Zeiten und Ergebnis. */

@@ -25,7 +25,8 @@ static struct {
     int   queue[40];          /* 0x8c25ade4 */
     int   cx, cy;             /* G_8c25aebc, G_8c25aec0 */
     int   timed_out;          /* Port: Meldung "Error" nur einmal je Runde */
-    const char *msg;
+    const char *msg;          /* vorbereitete Ansage (FUN_8c02e41c(3, name)) */
+    const char *cue;          /* gestartete Ansage (FUN_8c02e43c(3, 0)), einmal abholen */
     int   result;             /* G_8c25aed0 */
 } g;
 
@@ -42,6 +43,7 @@ int bankhack_code(int c)             { return (c >= 0 && c < 9) ? g.code[c] : 4;
 int bankhack_entry(int c)            { return (c >= 0 && c < 9) ? g.entry[c] : 4; }
 void bankhack_cursor(int *x, int *y) { if (x) *x = g.cx; if (y) *y = g.cy; }
 const char *bankhack_message(void)   { return g.msg; }
+const char *bankhack_take_cue(void)  { const char *c = g.cue; g.cue = NULL; return c; }
 
 /* FUN_8c0a9b68 */
 static void setup_board(int k)
@@ -133,6 +135,7 @@ int bankhack_tick(float dt, const BankhackInput *in)
         }
         if (el > L + 3.0f) {                           /* 0x8c0aaa00 */
             if (g.tries == 0) return -1;
+            g.cue = g.msg;                             /* 0x8c0aaa5e / 0x8c0aaa88 */
             if (solved()) {
                 g.target++;
             } else {
@@ -173,7 +176,7 @@ int bankhack_tick(float dt, const BankhackInput *in)
 
 /* Ein Spieler, der den Code kennt: faehrt mit dem Cursor jedes Feld an und
  * setzt den Wert, ein Schritt je Bild. */
-static void perfect_input(BankhackInput *in)
+void bankhack_perfect_input(BankhackInput *in)
 {
     memset(in, 0, sizeof *in);
     in->button = -1;
@@ -197,7 +200,7 @@ static int run(const char *name, int perfect, float *secs)
     float t = 0.0f;
     while (r < 0 && t < 600.0f) {
         BankhackInput in;
-        if (perfect) perfect_input(&in);
+        if (perfect) bankhack_perfect_input(&in);
         else { memset(&in, 0, sizeof in); in.button = -1; }
         r = bankhack_tick(1.0f / 30.0f, &in);
         t += 1.0f / 30.0f;

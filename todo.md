@@ -64253,3 +64253,36 @@ In (972) blieb `FX_Basket_Light` (MALL_SHOP) nach dem Treffer unsichtbar. Eine S
 - **Falsche Sätze je Level:** S22_GS 15, S27_HQ_3 10, MALL 15/1, MALL_SHOP 29, BANK 40, S48_HQ_2 4, HQ 5. Zusammen 119 in 10 Leveln: jedes DSO-Objekt mit eigenem Effekt.
 - **S22_GS:** API[466] setzt jetzt die Gruppen 486/492/494 statt −1, und der Start-Aufruf von API[467] findet je 2 Punkte. Treffer auf Kiste 01 (`HH_OBJ_EVENT="dso_woodbox01:0x1d"`) → „Gruppe 486 → gesperrt=1, 2 Punkt(e)“. Fehlgeschlagene `API[28]`-Abfragen: alt 6, neu 0.
 - Regression 11/12/27: `err=0`.
+
+## (976) API[205] überschreibt Gegnerprofile: S27_HQ_3 schaltet die ActionPoint-Deckung per Skript ein — (929) berichtigt
+
+**ROM** (`FUN_8c024a3c`, roh 0x8c024a44..0x8c024ac2): sechs Pops, `satz = typ · 0x8644 + G_8c235734`.
+
+| Pop | Ziel | `.PPF`-Tag |
+|---|---|---|
+| 1. | `+0x54` | 21 „nie ActionPoints“ |
+| 2. | `+0x50` | 20 „benutzt ActionPoints“ |
+| 3. | `+0x34`, 0 → 1 | 10 Reaktionsdauer |
+| 4. | `+0x1c` = Wert/100 | 4 Deckungsneigung |
+| 5. | `+0x18` (float) | 2 max. Lebenspunkte |
+| 6. | Typ = Index aus API[172] | |
+
+Ohne den NG+-Zuschlag des Parsers.
+
+**Korpus cd1:**
+- **S27_HQ_3:** `DefaultBiker` → 80 HP, 0,70, Marken 0/0. `DefaultSearchBiker` → 250 HP, **1,00**, **Marke 20 = 1**.
+- **LICENCE_AA03:** 70 HP, 0,70, Reaktion 10.
+
+**Berichtigung (929):** „Marke 20 tragen nur drei Profile, deren Archive kein `.APT` haben → der Zweig ‚Action Point‘ läuft auf cd1 nie“ ist falsch. S27_HQ_3 hat 5 gültige Punkte (956) und setzt die Marke per Skript. Der Deckungszweig aus (956)–(960) und (970) ist dort also der **Normalfall** der Suchbiker, nicht nur ein Prüfstand (`HH_AP_ALWAYS`).
+
+**Port** (WIP `asb_api.c`): API[205] schreibt `max_health`, `cover_bias`, `reaction_frames`, `uses/never_action_points` (und `has_tag`) des Profils. Kontrollarm `HH_API205=0`.
+
+**Messung** (S27_HQ_3, Aufbau (956), 110 s, ohne Prüfstand):
+
+| Arm | Entscheidungen | am Punkt | Ablaufschritte | Rollschritte | Schüsse auf Jack |
+|---|---|---|---|---|---|
+| API[205] | 10 | 6 | 39 | 22 | 12 |
+| Kontrolle | 0 | 0 | 0 | 0 | 12 |
+
+- Gegner 3 (Suchbiker): „Tag20 1, Tag4 1,00, 5 gültig → Punkt 57“, Verhalten 4 (Rolle).
+- Regression 11/12/27: `err=0`.

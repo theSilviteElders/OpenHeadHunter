@@ -1,0 +1,225 @@
+/* (987) Das BANKHACK-Raetsel, Logik.  See bankhack.h. */
+#include "bankhack.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* 0x8c1518dc: vier Vorlagen zu 16 Byte; ein 3x3-Brett liest ueber seine
+ * Vorlage hinaus in die naechste -- im ROM so, hier ebenso. */
+static const int k_presets[24] = {
+    0, 1, 1, 0,  3, 2, 0, 2,  0, 2, 1, 3,  3, 2, 2, 3,  0, 3, 3, 3,  0, 1, 0, 1
+};
+/* 0x8c13cc3c: Limit je Stufe in Sekunden. */
+static const float k_limit[9] = { 0, 0, 15, 0, 15, 0, 20, 0, 0 };
+
+static struct {
+    int   active;
+    float t;                  /* G_8c147b28 */
+    int   stage, target;      /* G_8c25aeac, G_8c25aeb0 */
+    float stamp;              /* G_8c25aeb8 */
+    int   tries;              /* G_8c25aecc */
+    int   w, h;               /* G_8c25acf0, G_8c25acec */
+    int   code[9];            /* 0x8c25ad84 */
+    int   entry[9];           /* 0x8c25adb4 */
+    int   queue[40];          /* 0x8c25ade4 */
+    int   cx, cy;             /* G_8c25aebc, G_8c25aec0 */
+    int   timed_out;          /* Port: Meldung "Error" nur einmal je Runde */
+    const char *msg;
+    int   result;             /* G_8c25aed0 */
+} g;
+
+static int dc_rand(int lo, int hi) { return hi <= lo ? lo : lo + rand() % (hi - lo); }
+
+int bankhack_active(void)            { return g.active; }
+int bankhack_stage(void)             { return g.stage; }
+int bankhack_target_stage(void)      { return g.target; }
+float bankhack_stage_time(void)      { return g.t - g.stamp; }
+float bankhack_limit(void)           { return (g.stage >= 0 && g.stage < 9) ? k_limit[g.stage] : 0.0f; }
+int bankhack_tries(void)             { return g.tries; }
+void bankhack_board(int *w, int *h)  { if (w) *w = g.w; if (h) *h = g.h; }
+int bankhack_code(int c)             { return (c >= 0 && c < 9) ? g.code[c] : 4; }
+int bankhack_entry(int c)            { return (c >= 0 && c < 9) ? g.entry[c] : 4; }
+void bankhack_cursor(int *x, int *y) { if (x) *x = g.cx; if (y) *y = g.cy; }
+const char *bankhack_message(void)   { return g.msg; }
+
+/* FUN_8c0a9b68 */
+static void setup_board(int k)
+{
+    static const int dims[3][2] = { { 2, 2 }, { 2, 3 }, { 3, 3 } };   /* (acf0, acec) */
+    if (k < 0) k = 0;
+    if (k > 2) k = 2;
+    g.w = dims[k][0];
+    g.h = dims[k][1];
+    const int *base = &k_presets[dc_rand(0, 3) * 4];
+    for (int c = 0; c < g.w * g.h; c++) {
+        g.code[c]  = base[c];
+        g.entry[c] = 4;
+    }
+}
+
+/* FUN_8c0a9b24 */
+static void roll_queue(void)
+{
+    for (int i = 0; i < 40; i++) g.queue[i] = dc_rand(0, 3);
+}
+
+/* FUN_8c0aa2aa */
+static int solved(void)
+{
+    for (int c = 0; c < g.w * g.h; c++)
+        if (g.entry[c] != g.code[c]) return 0;
+    return 1;
+}
+
+/* FUN_8c0aa034, mit dem Wert, den die Taste in G_8c25ade4 gelegt hat */
+static void place(int value)
+{
+    g.entry[g.cy * g.w + g.cx] = value;
+    for (int i = 0; i < 30; i++) g.queue[i] = g.queue[i + 1];
+    g.queue[20] = dc_rand(0, 3);
+}
+
+void bankhack_start(void)
+{
+    memset(&g, 0, sizeof g);
+    g.active = 1;
+    g.stage  = 0;
+    g.target = 1;
+    g.tries  = 3;
+    g.result = -1;
+    g.w = g.h = 2;
+    for (int c = 0; c < 9; c++) g.code[c] = g.entry[c] = 4;
+}
+
+static void enter_stage(void)
+{
+    g.stamp = g.t;
+    g.msg = NULL;
+    if (g.stage == 1 || g.stage == 3 || g.stage == 5) {
+        setup_board((g.stage - 1) >> 1);
+        g.queue[0] = 5;
+    } else if (g.stage == 2 || g.stage == 4 || g.stage == 6) {
+        g.cx = g.cy = 1;
+        g.timed_out = 0;
+        roll_queue();
+    }
+}
+
+int bankhack_tick(float dt, const BankhackInput *in)
+{
+    if (!g.active) return g.result;
+    static const BankhackInput none = { 0, 0, -1, 0 };
+    if (!in) in = &none;
+    g.t += dt;
+    float el = g.t - g.stamp;
+
+    if (g.stage != g.target) {                         /* Uebergang */
+        if (el > 1.5f || in->press) {
+            g.stage = g.target;
+            enter_stage();
+        }
+        return -1;
+    }
+    switch (g.stage) {
+    case 1: case 3: case 5:                            /* Code zeigen */
+        if (el > 15.0f || in->press) { g.target++; g.stamp = g.t; }
+        return -1;
+    case 2: case 4: case 6: {                          /* eingeben */
+        float L = k_limit[g.stage];
+        if (el > L + 8.0f) {                           /* 0x8c0aa9a6 */
+            g.result = 1; g.active = 0;
+            return g.result;
+        }
+        if (el > L + 3.0f) {                           /* 0x8c0aaa00 */
+            if (g.tries == 0) return -1;
+            if (solved()) {
+                g.target++;
+            } else {
+                if (--g.tries == 0) return -1;
+                g.target = (g.stage == 2) ? 1 : g.stage - 3;
+            }
+            g.stamp = g.t;
+            return -1;
+        }
+        if (el < L) {
+            g.cx += in->dx; g.cy += in->dy;
+            if (g.cx < 0) g.cx = 0;
+            if (g.cy < 0) g.cy = 0;
+            if (g.cx >= g.w) g.cx = g.w - 1;
+            if (g.cy >= g.h) g.cy = g.h - 1;
+            if (in->button >= 0 && in->button <= 3) {
+                place(in->button);
+                if (solved()) {                        /* 0x8c0aad6a */
+                    g.stamp = g.t - L;
+                    g.msg = (g.stage == 6) ? "EncriptionCodeVerified_2" : "EncriptionCodeVerified_1";
+                }
+            }
+        } else if (!g.timed_out && !solved()) {        /* 0x8c0aacb8 */
+            g.timed_out = 1;
+            g.msg = (g.tries - 1 == 0) ? "EncriptionCodeError_2" : "EncriptionCodeError_1";
+        }
+        return -1;
+    }
+    case 7:
+        if (el > 4.5f) { g.result = 2; g.active = 0; return g.result; }
+        return -1;
+    default:
+        return -1;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+
+/* Ein Spieler, der den Code kennt: faehrt mit dem Cursor jedes Feld an und
+ * setzt den Wert, ein Schritt je Bild. */
+static void perfect_input(BankhackInput *in)
+{
+    memset(in, 0, sizeof *in);
+    in->button = -1;
+    if (g.stage != g.target) return;
+    if (g.stage != 2 && g.stage != 4 && g.stage != 6) return;
+    if (bankhack_stage_time() >= k_limit[g.stage]) return;
+    for (int c = 0; c < g.w * g.h; c++) {
+        if (g.entry[c] == g.code[c]) continue;
+        int x = c % g.w, y = c / g.w;
+        if (x != g.cx) { in->dx = x > g.cx ? 1 : -1; return; }
+        if (y != g.cy) { in->dy = y > g.cy ? 1 : -1; return; }
+        in->button = g.code[c];
+        return;
+    }
+}
+
+static int run(const char *name, int perfect, float *secs)
+{
+    bankhack_start();
+    int last = -1, r = -1;
+    float t = 0.0f;
+    while (r < 0 && t < 600.0f) {
+        BankhackInput in;
+        if (perfect) perfect_input(&in);
+        else { memset(&in, 0, sizeof in); in.button = -1; }
+        r = bankhack_tick(1.0f / 30.0f, &in);
+        t += 1.0f / 30.0f;
+        if (g.stage != last) {
+            last = g.stage;
+            fprintf(stderr, "[bankhack] %s: t=%6.2f Stufe %d Brett %dx%d Versuche %d Code",
+                    name, t, g.stage, g.w, g.h, g.tries);
+            for (int c = 0; c < g.w * g.h; c++) fprintf(stderr, " %d", g.code[c]);
+            fprintf(stderr, "\n");
+        }
+    }
+    *secs = t;
+    return r;
+}
+
+void bankhack_selftest(void)
+{
+    const char *e = getenv("HH_BANKHACK_SELFTEST");
+    if (!e || e[0] == '0') return;
+    float a, b;
+    int ra = run("fehlerfrei", 1, &a);
+    int rb = run("untaetig", 0, &b);
+    fprintf(stderr, "[bankhack] SELBSTTEST: fehlerfrei -> Ergebnis %d nach %.2f s; "
+                    "untaetig -> Ergebnis %d nach %.2f s\n", ra, a, rb, b);
+}

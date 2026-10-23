@@ -64585,3 +64585,46 @@ Gefunden beim Durchgehen der Nachfrageliste (API[398], 1 Aufruf auf cd1). Nach d
 4. API[398] blockierend wie API[327] (`choice_menu.c`-Muster), mit `HH_BANKHACK_AUTO=<ergebnis>` für Läufe ohne Spieler; Messung: S41_46_BANK → `S47_BA`.
 
 Bis dahin unverändert, nur der Kommentar an `api_398` (WIP `asb_api.c`) nennt jetzt den Weg und den Plan.
+
+## (987) BANKHACK, Bauplan Schritt 1+2: die Regeln vollständig gelesen, die Logik gebaut (`src/bankhack.c`)
+
+Fortsetzung von (986).
+
+**Die Regeln, ROM:**
+- **Ablauf:** Das Rätsel heißt **„Code merken und nachstellen“**.
+  - Die ungeraden Stufen 1/3/5 **zeigen** den Code eines Bretts: 2×2, dann 2×3, dann 3×3; Werte 0..2.
+  - Die geraden Stufen 2/4/6 verlangen die **Eingabe**: Cursor über Kreuz/Stick, an den Rand geklemmt (0x8c0aab5e..0x8c0aac72, mit Randklängen `G_8c24011c` 0/1); die vier Aktionstasten (Achsen 2/3/4/5) setzen den Wert 0/1/2/3 ins Feld (0x8c0aa4ac..0x8c0aa560, `FUN_8c0aa034`).
+- **Codes:**
+  - Vorlage `0x8c1518dc + rand(0, 3) · 16`. `FUN_8c0b6cc4` schließt hi aus, gezogen werden also nur die Vorlagen 0..2.
+  - Ein 3×3-Brett liest über seine Vorlage hinaus in die nächste.
+  - Gelöst = Eingabe gleicht Code (`FUN_8c0aa2aa`); leere Felder stehen auf 4.
+- **Zeiten:**
+  - Limit je Eingabestufe aus `0x8c13cc3c`: 15/15/20 s.
+  - Zeigestufe: 15 s oder Tastendruck.
+  - Übergang zwischen Stufen: 1,5 s oder Tastendruck.
+- **Bewertung:**
+  - Löst der Spieler vor dem Limit, springt die Uhr auf das Limit (0x8c0aad88), Meldung `EncriptionCodeVerified_1` bzw. `_2` in Stufe 6.
+  - Ist das Limit ungelöst erreicht: `EncriptionCodeError_1`, bzw. `_2` beim letzten Versuch.
+  - 3 s nach dem Limit wird ausgewertet (0x8c0aaa00):
+    - gelöst → nächste Stufe;
+    - sonst Versuch − 1 (`G_8c25aecc`, Start 3) und zurück zum Zeigen mit **neu gewürfeltem Code** (Stufe 2 → 1, sonst Stufe − 3);
+    - ohne Versuch passiert nichts mehr.
+- **Ausgänge:**
+  - 8 s nach dem Limit → **Ergebnis 1** (0x8c0aa9a6).
+  - Stufe 7 nach 4,5 s → **Ergebnis 2** (0x8c0aaf96).
+  - Ergebnis 0 nur, wenn `G_8c1518c4` von außen gelöscht wird (0x8c0d1334). Der zweite 0-Weg (0x8c0ab650, `S[0x290]`) ist tot: `S[0x290]` wird nur auf 0 gesetzt.
+- **HUD** (0x8c0ab16c..0x8c0ab418, für Schritt 3):
+  - `Font_Options_Small` „%s %i“ bei (400, 35) grau mit Stufe/2;
+  - `Font_Options_Big` bei (320, 55) und bei (320, 240) für die Übergangstexte `G_8c2e3194`/`G_8c2e3198`;
+  - `Font_EstileSmall` Tastenhinweise bei (121, 430) und (455, 430);
+  - Zeitbalken über `G_8c151a58 · 20`;
+  - Cursor pulsiert mit 1,4 + 0,2 · sin t.
+- **Meldungen** über Textplatz 3 (`FUN_8c02e41c(3, schlüssel)`); die Schlüssel sind Ortskennungen.
+
+**Port:** `src/bankhack.c/.h`, die reine Logik, Zeitbasis in Sekunden, `BankhackInput` je Bild. Im Makefile, noch ohne Aufrufer.
+
+**Selbsttest** `HH_BANKHACK_SELFTEST=1` (Treiber außerhalb des Spiels):
+- **Fehlerfrei:** Stufen 0→1→…→7 bei t = 1,53 / 18,07 / 22,97 / 39,53 / 44,60 / 61,17 / 66,50, **Ergebnis 2 nach 71,03 s**.
+- **Untätig:** dreimal Stufe 2 → 1 mit Versuchen 3→2→1, **Ergebnis 1 nach 113,37 s**. Nachgerechnet: letzter Eintritt 90,33 + 15 + 8 = 113,33.
+
+**Nächster Schritt (3):** Zeichnen (die vier BANKHACK-Modelle, Kamera, HUD). Dann (4): API[398] blockierend anbinden.

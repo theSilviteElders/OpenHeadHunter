@@ -64858,3 +64858,19 @@ Die Absage aus (526) lautete: „dieser Port hat die verschachtelten Modalzustä
 - `api_261` in WIP `asb_api.c`. Kontrollarm `HH_API261=0`.
 
 **Steht aus:** Lauf in S27_HQ_1 mit Ereignis 17 (Sonde `HH_FIRE_EVENT`). Während dieser Runde lief ein grafikintensives Spiel; siehe [[feedback_check_load_before_headless]].
+
+## (998) API[288] = Bildschirmtext mit einer Zahl (API[287] mit `"%d"`); gebaut, Messung steht aus
+
+Die Absage lautete „No such registry exists on this port“. Den Bildschirmtext-Stapel gibt es aber seit API[287].
+
+**ROM `FUN_8c026488`:**
+- Pops n, Bilder, Farbe, y, x, Schrift.
+- `sprintf(buf, "%d", n)`, Format bei `0x8c132ea8`.
+- Dann `FUN_8c0e9e74(schrift, x, y, farbe, bilder, buf, 0)`, derselbe Allokator wie API[287].
+- Kein Register, sondern der Bildschirmtext mit einer Zahl als Inhalt.
+
+**Korpus:** einziger Aufrufer `5060HZ.ASB`, Befehl 420: (Schrift d2+424, 303, 360, Farbe −1, 1 Bild, Variable 24). Eine Zahl je Bild, der Countdown des 50/60-Hz-Testbilds.
+
+**Port:** `api_288` in WIP `asb_api.c` über `ui_text_push_screen_text()`. Kontrollarm `HH_API288=0`.
+
+**Steht aus:** Lauf im Archiv 5060HZ (lief ein grafikintensives Spiel). Ebenso (997). Die Balken werden nach beiden Messungen neu gesetzt; mit beiden wären es 444/619.

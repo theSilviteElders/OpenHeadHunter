@@ -64628,3 +64628,36 @@ Fortsetzung von (986).
 - **Untätig:** dreimal Stufe 2 → 1 mit Versuchen 3→2→1, **Ergebnis 1 nach 113,37 s**. Nachgerechnet: letzter Eintritt 90,33 + 15 + 8 = 113,33.
 
 **Nächster Schritt (3):** Zeichnen (die vier BANKHACK-Modelle, Kamera, HUD). Dann (4): API[398] blockierend anbinden.
+
+## (988) BANKHACK spielbar: API[398] blockiert, die Bank führt nach S47_BA
+
+Bauplan (986), Schritt 4, vorgezogen vor Schritt 3.
+
+**Port:** `src/bankhack_ui.c/.h` (neu, im Makefile).
+- **Blockieren** wie `choice_menu.c`: Platzhalter auf dem Stapel, Ergebnis `G_8c25aed0` beim Ende hineingeschrieben, Spieler gesperrt.
+- **Eingabe:** Kreuz/Stick (Flanke, wie die Loslass-Sperre `G_8c25aec4`); A/B/X/Y = Werte 0/1/2/3; Tastatur Pfeile und 1–4.
+- **Ansagen berichtigt:** Die „Meldungen“ aus (987) sind **Sprachströme** `STREAMS/ENCRIPTIONCODE{VERIFIED,ERROR}_{1,2}.ADP` auf Kanal 3, keine Texte; die Schlüssel stehen in keiner Ortsdatei.
+  - Vorbereitet werden sie beim Lösen bzw. beim Zeitablauf (`FUN_8c02e400(3)` + `FUN_8c02e41c(3, name)`), gestartet bei der Auswertung L + 3 (`FUN_8c02e43c(3, 0)`, 0x8c0aaa5e/0x8c0aaa88).
+  - Hier über `acm_find_stream_path()` + `pos_audio_play_2d()` (`bankhack_take_cue()`).
+- **Zeichnen ist Port-Ersatz:** ein 2D-Gitter in den DC-Tastenfarben, Zeit, Versuche, „LEVEL n“ (`Font_Options_Small` bei (400, 35) grau wie im ROM). Die 3D-Kästen im Tunnel mit Kamerafahrt sind Schritt 3. Bild: `docs/bankhack_988.png`.
+- `api_398` (WIP `asb_api.c`) ruft das Modul. Schalter:
+  - `HH_BANKHACK_AUTO=play`: fehlerfreier Spieler;
+  - `HH_BANKHACK_AUTO=0|1|2`: Ergebnis sofort;
+  - `HH_API398=0`: alter Stummel.
+
+**Messung** (S41_46_BANK, `HH_FIRE_EVENT="6:634"`; Objekt 634 = das ActionObject bei (−5320, 817, 220)):
+- **Neu, `HH_BANKHACK_AUTO=play`, 200 s:**
+  - Rätsel offen, Ansagen `Verified_1`, `Verified_1`, `Verified_2`;
+  - **Ergebnis 2 nach 4200 Bildern** (70 s, Selbsttest 71 s);
+  - `request_level_change: 'S47_BA'`, dann **`level change: 'S41_46_BANK.AHF' -> 'S47_BA' (archive 69)`**.
+- **Kontrollarm `HH_API398=0`:** der Meldungskasten „Nothing happened.“ (Modus 5 → 10), kein Wechsel.
+
+Regression 11/12/27: `err=0`. **Balken 3: 441/619.**
+
+**Offen (Schritt 3):** die 3D-Darstellung.
+- `puzzle_bank_box` je Feld an den Brettpositionen aus `FUN_8c0a9b68` (drei Anordnungen);
+- `puzzle_bank_tunnel` in Abschnitten zu 20500/16500 entlang z (0x8c0ab042..0x8c0ab14e);
+- Kamera aus `FUN_8c0a9930` über die Stufenpositionen;
+- Cursor pulsierend 1,4 + 0,2 · sin t (0x8c0aaeb4);
+- Zeitbalken `puzzle_bank_bar`, Oberfläche `bank_interface`.
+- Ungelesen: `FUN_8c0a97dc`/`981c`/`98c0`/`9930`/`9990`.

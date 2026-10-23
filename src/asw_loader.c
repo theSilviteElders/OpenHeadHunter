@@ -3087,6 +3087,8 @@ int asw_load(const char *path, ObjectManager *mgr)
                             snprintf(anim_path, sizeof(anim_path), "OBJECT\\%s.AIA", current_name);
                             obj_play_anim(obj, anim_path, 0);
                         }
+                        if (obj->anim && getenv("HH_AUTO_ANIM_TRACE"))
+                            fprintf(stderr, "[auto-anim] asw '%s' <- %s\n", obj->name, anim_path);
                         if (obj->anim)
                             obj->flags &= ~OBJ_FLAG_STATIC; // animated: allow per-frame updates
                         objects_created++;

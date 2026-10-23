@@ -8,10 +8,12 @@
  * Feld, G_8c25aec4 verlangt Loslassen), A/B/X/Y (Achsen 2/3/4/5) setzen
  * die Werte 0/1/2/3.  Tastatur: Pfeile, 1-4.
  *
- * ZEICHNEN IST PORT-ERSATZ.  Die DC zeigt die Felder als 3D-Kaesten
- * (puzzle_bank_box) in einem Tunnel (puzzle_bank_tunnel) mit eigener
- * Kamerafahrt (FUN_8c0a9930/FUN_8c0a981c).  Hier ein 2D-Gitter mit den
- * vier Werten als Tastenfarben, Zeit und Versuchen -- bis zum 3D-Schritt.
+ * ZEICHNEN (989) wie die DC: Tunnel (puzzle_bank_tunnel, Abschnitte entlang
+ * z), Kaesten (puzzle_bank_box) in den Farben aus 0x8c1518c8, pulsierender
+ * Cursor, Kamera je Stufe aus den Tabellen des Hakenprologs, linear ueber
+ * 1,5 s (FUN_8c0a9930).  PORT-ERSATZ bleiben: der HUD-Text (die DC zeichnet
+ * Zeitbalken puzzle_bank_bar und Oberflaeche bank_interface, nicht gelesen)
+ * und das 2D-Gitter als Rueckfall ohne Modelle (oder HH_BANKHACK_2D=1).
  *
  * HH_BANKHACK_AUTO=play     spielt fehlerfrei (Laeufe ohne Spieler)
  * HH_BANKHACK_AUTO=<0|1|2>  endet sofort mit diesem Ergebnis
@@ -32,6 +34,8 @@
 #include "positional_audio.h"
 #include "acm_play.h"
 #include "kamui2.h"
+#include "hud_sprite.h"
+#include <math.h>
 
 static struct {
     int    open;
@@ -77,8 +81,9 @@ static void read_input(BankhackInput *in)
     int dx = 0, dy = 0;
     if (key(SDL_SCANCODE_LEFT)  || pad(SDL_CONTROLLER_BUTTON_DPAD_LEFT)  || g_input.gp_left_x < -0.5f) dx = -1;
     if (key(SDL_SCANCODE_RIGHT) || pad(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || g_input.gp_left_x >  0.5f) dx =  1;
-    if (key(SDL_SCANCODE_UP)    || pad(SDL_CONTROLLER_BUTTON_DPAD_UP)    || g_input.gp_left_y < -0.5f) dy = -1;
-    if (key(SDL_SCANCODE_DOWN)  || pad(SDL_CONTROLLER_BUTTON_DPAD_DOWN)  || g_input.gp_left_y >  0.5f) dy =  1;
+    /* 0x8c0aa450/0x8c0aa482: hoch -> +0x284 = +1, runter -> -1 (Zeile 0 unten) */
+    if (key(SDL_SCANCODE_UP)    || pad(SDL_CONTROLLER_BUTTON_DPAD_UP)    || g_input.gp_left_y < -0.5f) dy =  1;
+    if (key(SDL_SCANCODE_DOWN)  || pad(SDL_CONTROLLER_BUTTON_DPAD_DOWN)  || g_input.gp_left_y >  0.5f) dy = -1;
     int btn = -1;
     if (key(SDL_SCANCODE_1) || pad(SDL_CONTROLLER_BUTTON_A)) btn = 0;
     if (key(SDL_SCANCODE_2) || pad(SDL_CONTROLLER_BUTTON_B)) btn = 1;
@@ -118,6 +123,153 @@ int bankhack_ui_open(struct asb_script *s)
     return 1;
 }
 
+/* ------------------------------------------------------------------ */
+/* (989) 3D wie FUN_8c0aa328: Tunnel, Kaesten, Cursor, eigene Kamera    */
+/* ------------------------------------------------------------------ */
+
+/* Je Stufe 0..8 (Hakenprolog, FUN_8c123eb8 von 0x8c13ca8c/caf8/cb64):
+ * Kameraauge, Blickziel, Brettposition. */
+static const float k_eye[9][3]   = { {0,0,-45000}, {0,0,-1500}, {0,0,500}, {1000,1000,5000},
+    {1000,1000,7000}, {1001,0,13033}, {1001,0,15033}, {0,0,23000}, {0,0,31000} };
+static const float k_look[9][3]  = { {0,0,-30000}, {0,0,0}, {0,0,2000}, {-1000,-1000,7000},
+    {-1000,-1000,9000}, {-1000,0,13000}, {-1000,0,15000}, {0,0,70000}, {0,0,70000} };
+static const float k_board[9][3] = { {0,0,-30000}, {75,-25,-750}, {75,-25,1150}, {780,715,5450},
+    {780,715,7450}, {550,75,13000}, {550,75,15000}, {0,0,70000}, {0,0,70000} };
+/* 0x8c1518c8: Farbe je Wert, 4 = leer */
+static const unsigned k_rgb[5] = { 0xff0000, 0x0000ff, 0xffff00, 0x00ff00, 0xffffff };
+
+static HudSpriteGroups g_box, g_tunnel;
+static int g_models = -1;           /* 1 = geladen, 0 = fehlen */
+static float g_cam_r[3], g_cam_u[3], g_cam_f[3], g_cam_e[3];
+
+static void norm3(float *v) { float l = sqrtf(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]); if (l > 0) { v[0] /= l; v[1] /= l; v[2] /= l; } }
+
+/* Linkshaendig wie die DC: Blick +z -> +x liegt rechts. */
+static void set_camera(const float eye[3], const float look[3])
+{
+    for (int k = 0; k < 3; k++) { g_cam_e[k] = eye[k]; g_cam_f[k] = look[k] - eye[k]; }
+    norm3(g_cam_f);
+    float up[3] = { 0, 1, 0 };
+    g_cam_r[0] = up[1]*g_cam_f[2] - up[2]*g_cam_f[1];
+    g_cam_r[1] = up[2]*g_cam_f[0] - up[0]*g_cam_f[2];
+    g_cam_r[2] = up[0]*g_cam_f[1] - up[1]*g_cam_f[0];
+    norm3(g_cam_r);
+    g_cam_u[0] = g_cam_f[1]*g_cam_r[2] - g_cam_f[2]*g_cam_r[1];
+    g_cam_u[1] = g_cam_f[2]*g_cam_r[0] - g_cam_f[0]*g_cam_r[2];
+    g_cam_u[2] = g_cam_f[0]*g_cam_r[1] - g_cam_f[1]*g_cam_r[0];
+}
+
+static void vtx(float x, float y, float z)
+{
+    float d[3] = { x - g_cam_e[0], y - g_cam_e[1], z - g_cam_e[2] };
+    glVertex3f(d[0]*g_cam_r[0] + d[1]*g_cam_r[1] + d[2]*g_cam_r[2],
+               d[0]*g_cam_u[0] + d[1]*g_cam_u[1] + d[2]*g_cam_u[2],
+               -(d[0]*g_cam_f[0] + d[1]*g_cam_f[1] + d[2]*g_cam_f[2]));
+}
+
+/* FUN_8c0a981c: Skalierung, (Knoten), Verschiebung; Farbe aus FUN_8c0a97dc
+ * (argb != 0 ersetzt die Vertexfarbe). y_to_z = Knoten 0 des Tunnels. */
+static void draw_model(const HudSpriteGroups *m, const float pos[3], const float scl[3],
+                       unsigned argb, int y_to_z)
+{
+    for (int gi = 0; gi < m->ngroups; gi++) {
+        const HudSpriteGroup *gr = &m->group[gi];
+        if (gr->tex && !argb) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); }
+        else glDisable(GL_TEXTURE_2D);
+        glBegin(GL_TRIANGLES);
+        for (int i = 0; i < gr->count; i++) {
+            const HudSpriteGVert *v = &gr->verts[i];
+            if (argb) glColor4ub((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, argb >> 24);
+            else      glColor4ub(v->r, v->g, v->b, v->a);
+            glTexCoord2f(v->u, v->v);
+            float lx = v->x, ly = y_to_z ? v->z : v->y, lz = y_to_z ? v->y : v->z;
+            vtx(pos[0] + lx * scl[0], pos[1] + ly * scl[1], pos[2] + lz * scl[2]);
+        }
+        glEnd();
+    }
+}
+
+static int draw3d(void)
+{
+    if (g_models < 0) {
+        int a = hud_sprite_load_groups(&g_box, "PUZZLE_BANK_BOX");
+        int b = hud_sprite_load_groups(&g_tunnel, "PUZZLE_BANK_TUNNEL");
+        g_models = (a && b && g_box.ngroups > 0 && g_tunnel.ngroups > 0) ? 1 : 0;
+        fprintf(stderr, "[bankhack] 3D-Modelle: Kasten %d Gruppen, Tunnel %d Gruppen%s\n",
+                g_box.ngroups, g_tunnel.ngroups, g_models ? "" : " -- 2D-Ersatz");
+    }
+    if (!g_models || getenv("HH_BANKHACK_2D")) return 0;
+
+    int st = bankhack_stage(), tgt = bankhack_target_stage();
+    float f = 0.0f;
+    if (st != tgt) { f = bankhack_stage_time() / 1.5f; if (f > 1.0f) f = 1.0f; }   /* 0,6665 = 1/1,5 */
+    int a = st < 0 ? 0 : (st > 8 ? 8 : st), b = tgt < 0 ? 0 : (tgt > 8 ? 8 : tgt);
+    float eye[3], look[3];
+    for (int k = 0; k < 3; k++) {                       /* FUN_8c0a9930 */
+        eye[k]  = k_eye[a][k]  + (k_eye[b][k]  - k_eye[a][k])  * f;
+        look[k] = k_look[a][k] + (k_look[b][k] - k_look[a][k]) * f;
+    }
+    set_camera(eye, look);
+
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    const float zn = 20.0f, focal = 500.0f;             /* Brennweite der Vorgabekamera */
+    glFrustum(-320.0f / focal * zn, 320.0f / focal * zn, -240.0f / focal * zn, 240.0f / focal * zn, zn, 200000.0f);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    /* Tunnel, 0x8c0ab018..0x8c0ab14e: Skalierung (2,5; 2,5; 1), Abschnitte
+     * bei z = -20500 (nur Stufe 0), 0, 16500, und ab Stufe 2 33000, 49500. */
+    const float ts[3] = { 2.5f, 2.5f, 1.0f };
+    float tp[3] = { 0, 0, -20500.0f };
+    if (st < 1) draw_model(&g_tunnel, tp, ts, 0, 1);
+    tp[2] = 0.0f;     draw_model(&g_tunnel, tp, ts, 0, 1);
+    tp[2] = 16500.0f; draw_model(&g_tunnel, tp, ts, 0, 1);
+    if (st > 1) { tp[2] = 33000.0f; draw_model(&g_tunnel, tp, ts, 0, 1);
+                  tp[2] = 49500.0f; draw_model(&g_tunnel, tp, ts, 0, 1); }
+
+    /* Kaesten, FUN_8c0a9990: Code in den Zeigestufen, Eingabe in den
+     * Eingabestufen, je an Brettposition + Feldversatz. */
+    int show = (st == tgt) && (st == 1 || st == 3 || st == 5);
+    int input = (st == tgt) && (st == 2 || st == 4 || st == 6);
+    if (show || input) {
+        int w, h;
+        bankhack_board(&w, &h);
+        const float one[3] = { 1, 1, 1 };
+        for (int c = 0; c < w * h; c++) {
+            int v = show ? bankhack_code(c) : bankhack_entry(c);
+            if (v < 0 || v > 4) v = 4;
+            float o[3], p[3];
+            bankhack_cell_pos(c, o);
+            for (int k = 0; k < 3; k++) p[k] = k_board[a][k] + o[k];
+            draw_model(&g_box, p, one, 0xff000000u | k_rgb[v], 0);
+        }
+        if (input) {                                    /* 0x8c0aae16..0x8c0aaf78 */
+            int cx, cy;
+            bankhack_cursor(&cx, &cy);
+            float o[3], p[3], t = (float)g_ui.frames / 60.0f;
+            bankhack_cell_pos(cy * w + cx, o);
+            for (int k = 0; k < 3; k++) p[k] = k_board[a][k] + o[k];
+            float sc[3] = { 1.4f + 0.2f * sinf(t), 1.4f + 0.2f * cosf(t), 1.4f + 0.2f * sinf(t) };
+            glDepthMask(GL_FALSE);
+            draw_model(&g_box, p, sc, 0x6fffffffu, 0);
+            glDepthMask(GL_TRUE);
+        }
+    }
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    return 1;
+}
+
 /* Port-Ersatz-Zeichnung, 640x480-Raum. */
 static void fill(float x0, float y0, float x1, float y1, float r, float g, float b, float a)
 {
@@ -144,6 +296,7 @@ static void draw(void)
     bankhack_board(&w, &h);
     bankhack_cursor(&cx, &cy);
 
+    int is3d = draw3d();
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
@@ -153,16 +306,16 @@ static void draw(void)
     glDisable(GL_TEXTURE_2D);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    fill(0, 0, 640, 480, 0.0f, 0.03f, 0.08f, 0.85f);
+    if (!is3d) fill(0, 0, 640, 480, 0.0f, 0.03f, 0.08f, 0.85f);
     const float cell = 80.0f, gap = 12.0f;
     float bw = w * cell + (w - 1) * gap, bh = h * cell + (h - 1) * gap;
     float x0 = 320.0f - bw * 0.5f, y0 = 250.0f - bh * 0.5f;
-    if (show || input) {
+    if (!is3d && (show || input)) {
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 int c = y * w + x;
                 int v = show ? bankhack_code(c) : bankhack_entry(c);
-                float px = x0 + x * (cell + gap), py = y0 + y * (cell + gap);
+                float px = x0 + x * (cell + gap), py = y0 + (h - 1 - y) * (cell + gap);
                 if (input && x == cx && y == cy)
                     fill(px - 5, py - 5, px + cell + 5, py + cell + 5, 1, 1, 1, 0.9f);
                 if (v >= 0 && v <= 3) fill(px, py, px + cell, py + cell, col[v][0], col[v][1], col[v][2], 1.0f);
@@ -175,13 +328,13 @@ static void draw(void)
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
 
-    if (show || input)
+    if (!is3d && (show || input))
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 int v = show ? bankhack_code(y * w + x) : bankhack_entry(y * w + x);
                 if (v >= 0 && v <= 3)
                     ui_text_draw_now("Font_Options_Big", (int)(x0 + x * (cell + gap) + cell * 0.4f),
-                                     (int)(y0 + y * (cell + gap) + cell * 0.3f), 0xffffffffu, lab[v]);
+                                     (int)(y0 + (h - 1 - y) * (cell + gap) + cell * 0.3f), 0xffffffffu, lab[v]);
             }
 
     char line[96];

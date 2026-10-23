@@ -23,7 +23,8 @@
  *                           falls noch einer bleibt, zurueck zum Zeigen
  *                           (Stufe 2 -> 1, sonst Stufe - 3).  Ohne Versuch
  *                           passiert nichts mehr -- bis L + 8.
- *     t < L              -> Cursor (Kreuz/Stick, an den Rand geklemmt);
+ *     t < L              -> Cursor (Kreuz/Stick, an den Rand geklemmt;
+ *                           "hoch" = Zeile + 1, Zeile 0 liegt unten);
  *                           eine der vier Tasten setzt Wert 0..3 ins Feld.
  *                           Gleicht die Eingabe dem Code, springt t auf L
  *                           (Ansage "EncriptionCodeVerified_1/_2").
@@ -55,6 +56,8 @@ void        bankhack_board(int *w, int *h);
 int         bankhack_code(int cell);       /* 0x8c25ad84 */
 int         bankhack_entry(int cell);      /* 0x8c25adb4 */
 void        bankhack_cursor(int *x, int *y);
+/* Feldversatz zur Brettposition (FUN_8c0a9b68, drei Anordnungen), DC-Welt. */
+void        bankhack_cell_pos(int cell, float out[3]);
 const char *bankhack_message(void);        /* vorbereitete Ansage oder NULL */
 /* Die Ansage, die dieses Bild startet (Sprachstrom STREAMS/<name>.ADP,
  * Kanal 3), einmal; sonst NULL. */

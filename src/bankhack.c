@@ -21,6 +21,7 @@ static struct {
     int   tries;              /* G_8c25aecc */
     int   w, h;               /* G_8c25acf0, G_8c25acec */
     int   code[9];            /* 0x8c25ad84 */
+    float pos[9][3];          /* 0x8c25acf4, Schritt 12 */
     int   entry[9];           /* 0x8c25adb4 */
     int   queue[40];          /* 0x8c25ade4 */
     int   cx, cy;             /* G_8c25aebc, G_8c25aec0 */
@@ -42,6 +43,11 @@ void bankhack_board(int *w, int *h)  { if (w) *w = g.w; if (h) *h = g.h; }
 int bankhack_code(int c)             { return (c >= 0 && c < 9) ? g.code[c] : 4; }
 int bankhack_entry(int c)            { return (c >= 0 && c < 9) ? g.entry[c] : 4; }
 void bankhack_cursor(int *x, int *y) { if (x) *x = g.cx; if (y) *y = g.cy; }
+void bankhack_cell_pos(int c, float out[3])
+{
+    if (c < 0 || c >= 9) { out[0] = out[1] = out[2] = 0.0f; return; }
+    out[0] = g.pos[c][0]; out[1] = g.pos[c][1]; out[2] = g.pos[c][2];
+}
 const char *bankhack_message(void)   { return g.msg; }
 const char *bankhack_take_cue(void)  { const char *c = g.cue; g.cue = NULL; return c; }
 
@@ -54,10 +60,21 @@ static void setup_board(int k)
     g.w = dims[k][0];
     g.h = dims[k][1];
     const int *base = &k_presets[dc_rand(0, 3) * 4];
-    for (int c = 0; c < g.w * g.h; c++) {
-        g.code[c]  = base[c];
-        g.entry[c] = 4;
-    }
+    for (int y = 0; y < g.h; y++)
+        for (int x = 0; x < g.w; x++) {
+            int c = y * g.w + x;
+            float *p = g.pos[c];
+            if (k == 0) {          /* 0x8c0a9c22 */
+                p[0] = (float)(150 * x - 150); p[1] = (float)(200 * y - 100); p[2] = 0.0f;
+            } else if (k == 1) {   /* 0x8c0a9cac */
+                p[0] = (float)(150 * x) - 300.0f; p[1] = (float)(150 * y) - 300.0f;
+                p[2] = (float)(50 * x + 50 * y) - 200.0f;
+            } else {               /* 0x8c0a9d54 */
+                p[0] = -500.0f; p[1] = (float)(200 * y - 300); p[2] = (float)(150 * x - 150);
+            }
+            g.code[c]  = base[c];
+            g.entry[c] = 4;
+        }
 }
 
 /* FUN_8c0a9b24 */

@@ -34,10 +34,19 @@ static struct {
 /* (992) FUN_8c0d6a64(gruppe, nr, 4, 0, lautst.) -- Gruppe 0x34 = Puzzles\Bank\
  * (0 denied, 1 granted, 2 drone_loop, 3 swoosh, 4 zoom, 5 bankatmos, 6 Tick),
  * 0x26 = Menu\Input* (0 Horizontal, 1 Vertical, 2 OK, 3 Cancel). */
-static void (*g_snd)(int group, int idx, float vol);
-void bankhack_set_sound_fn(void (*fn)(int group, int idx, float vol)) { g_snd = fn; }
-static void snd(int group, int idx, float vol) { if (g_snd) g_snd(group, idx, vol); }
+static void (*g_snd)(int group, int idx, float vol, int cents);
+void bankhack_set_sound_fn(void (*fn)(int group, int idx, float vol, int cents)) { g_snd = fn; }
+static void snd(int group, int idx, float vol) { if (g_snd) g_snd(group, idx, vol, 0); }
 static int g_tick_step = -1;   /* G_8c151a58 / G_8c151a60 als Zwanzigstel */
+/* (996) G_8c151a5c (Eingabe) / G_8c151a64 (Zeigen): Fuenferzaehler, nie
+ * zurueckgesetzt (BSS).  Steht er vor dem Erhoehen auf 0, bekommt der Tick
+ * FUN_8c0d6e94(klang, 300) -- 300 Cent hoeher (0x8c0ab2a2..0x8c0ab2c6). */
+static int g_tick5[2];
+static void tick(int which)
+{
+    if (g_snd) g_snd(0x34, 6, 0.1f, g_tick5[which] == 0 ? 300 : 0);
+    g_tick5[which] = (g_tick5[which] + 1) % 5;
+}
 
 static int dc_rand(int lo, int hi) { return hi <= lo ? lo : lo + rand() % (hi - lo); }
 
@@ -154,7 +163,7 @@ int bankhack_tick(float dt, const BankhackInput *in)
     case 1: case 3: case 5:                            /* Code zeigen */
         if (el > 15.0f || in->press) { g.target++; g.stamp = g.t; snd(0x34, 3, 1.0f); return -1; }
         {   int step = (int)(el / 15.0f * 20.0f);       /* 0x8c0ab4da: Tick je Zwanzigstel */
-            if (step != g_tick_step) { g_tick_step = step; snd(0x34, 6, 0.1f); } }
+            if (step != g_tick_step) { g_tick_step = step; tick(1); } }
         return -1;
     case 2: case 4: case 6: {                          /* eingeben */
         float L = k_limit[g.stage];
@@ -177,7 +186,7 @@ int bankhack_tick(float dt, const BankhackInput *in)
         }
         if (el < L) {
             {   int step = (int)(el / L * 20.0f);       /* 0x8c0ab284 */
-                if (step != g_tick_step) { g_tick_step = step; snd(0x34, 6, 0.1f); } }
+                if (step != g_tick_step) { g_tick_step = step; tick(0); } }
             /* 0x8c0aab74..0x8c0aac72: am Rand geklemmt und still, sonst Klang */
             g.cx += in->dx; g.cy += in->dy;
             if (g.cx < 0) g.cx = 0;

@@ -65,7 +65,7 @@ const char *bankhack_take_cue(void);
 
 /* (992) Klaenge: FUN_8c0d6a64(gruppe, nr, ..., lautst.) an den ROM-Stellen.
  * Ohne Rueckruf bleibt die Logik stumm (Selbsttest). */
-void bankhack_set_sound_fn(void (*fn)(int group, int idx, float vol));
+void bankhack_set_sound_fn(void (*fn)(int group, int idx, float vol, int cents));
 
 /* Ein Spieler, der den Code kennt (Selbsttest, HH_BANKHACK_AUTO=play). */
 void bankhack_perfect_input(BankhackInput *in);

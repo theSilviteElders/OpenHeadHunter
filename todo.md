@@ -64874,3 +64874,19 @@ Die Absage lautete „No such registry exists on this port“. Den Bildschirmtex
 **Port:** `api_288` in WIP `asb_api.c` über `ui_text_push_screen_text()`. Kontrollarm `HH_API288=0`.
 
 **Steht aus:** Lauf im Archiv 5060HZ (lief ein grafikintensives Spiel). Ebenso (997). Die Balken werden nach beiden Messungen neu gesetzt; mit beiden wären es 444/619.
+
+## (999) API[264] lieferte den falschen Wert: der ROM pusht immer 1
+
+Die Absage lautete: „`_DAT_8c2e1d4c` nimmt −1/0/1 an …, einen Schreiber hat **dieser Port** dafür nicht.“ Geprüft: **Die DC hat auch keinen.**
+
+**ROM:**
+- Die Literalsuche nach `0x8c2e1d4c` findet fünf Stellen, alle **lesend**: 0x8c025da8 (API[264]), 0x8c035588/98, 0x8c036256, 0x8c036a0c, 0x8c036c74.
+- Über die Basis `0x8c2e1d3c` (+0x10) schreibt ebenfalls niemand; ihre vier Nutzer lesen andere Felder.
+- Das Global liegt im BSS und bleibt **0**. −1/0/1 sind nur die Fälle, die die Kameraleser vergleichen.
+- API[264] pusht `(wert == 0)`, im ROM also **immer 1**.
+
+**Folge:** Der Port schob 0 und nahm in `S01_04_MOVIE.ASB` (Befehl 794, einziger Aufrufer) den Zweig, den die DC nie nimmt: API[202](.., 0, **1**) + API[26](**4**) statt API[202](.., 0, **0**) + API[26](**0**), also einen anderen TEXA-Rahmen.
+
+**Port:** pusht 1 (WIP `asb_api.c`). Kontrollarm `HH_API264_OLD=1`.
+
+**Messung steht aus:** S01_04_MOVIE ist headless in 100 s nicht erreichbar ((977)); außerdem lief ein grafikintensives Spiel. Der Befund selbst ist reine ROM-Lesung.

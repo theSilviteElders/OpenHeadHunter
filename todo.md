@@ -64890,3 +64890,27 @@ Die Absage lautete: „`_DAT_8c2e1d4c` nimmt −1/0/1 an …, einen Schreiber ha
 **Port:** pusht 1 (WIP `asb_api.c`). Kontrollarm `HH_API264_OLD=1`.
 
 **Messung steht aus:** S01_04_MOVIE ist headless in 100 s nicht erreichbar ((977)); außerdem lief ein grafikintensives Spiel. Der Befund selbst ist reine ROM-Lesung.
+
+## (1000) Messungen nachgeholt: Kartenleser (997) gemessen, Countdown (998) headless nicht erreichbar
+
+Der Rechner ist wieder frei (30 Bilder/s).
+
+**(997) AMCO-Kartenleser**, S27_HQ_1 (Katalog 13):
+- **Zuordnung berichtigt:** Der Aufruf liegt nicht im Zweig von Ereignis 17, sondern von **Ereignis 8**, Argument 3 (Befehl 1122). Vorher prüft API[309](14, 1), ob Jack Gegenstand 14 hat.
+- **Sonden:** `HH_QUICK_ITEMS=14 HH_FIRE_EVENT="8:3" HH_MSGBOX_AUTO=25`.
+- **Ergebnis:**
+  - A = Objekt 318 `HQ\DIODGREEN_LUMINOUS2` (anfangs versteckt), B = Objekt 312 `Hq\DiodRED_luminous2` (sichtbar). Die Vignette schaltet also die **rote Leuchtdiode des Lesers auf grün**.
+  - Klänge `AmcoCardInsert` → Quelle 1, `CardScan` → 3, `AccessLight` → 4, `ElecBolt2` → 5. Alle vier lösen auf (`SAMPLES/HQ/AMCO*.ADP`).
+  - „Freigabe: Objekt 312 versteckt, Objekt 318 gezeigt“; **Ende nach 5,87 s** wie berechnet.
+  - Danach läuft das Skript weiter („camera slot -> 8“ aus `S27_HQ_1_AS.ASB`).
+- **Kontrollarm `HH_API261=0`:** keine Vignette.
+- `src/keycard_vignette.c/.h` und die Makefile-Zeile jetzt committet.
+
+**(998) Countdown 5060HZ:** headless nicht erreicht.
+- Der Countdown gehört zum Testlauf (Zustand 3): nach 10 Takten API[533](1), ab Takt 20 die Zahl.
+- Dahin kommt man nur über die Menüwahl. Weder `HH_PAL_REGION=1` noch `HH_KEYS` (Runter, Runter, Eingabe) lösen sie aus; die Eingabe des Bildschirms läuft über einen anderen Weg.
+- Der Rumpf entspricht API[287] bis auf `sprintf("%d")`. **Bleibt ungeprüft.**
+
+**(999)** ist reine ROM-Lesung; S01_04_MOVIE ist headless nicht erreichbar ((977)).
+
+Regression 11/12/27: `err=0`. **Balken 3: 445/619** (mit 261, 264, 288).

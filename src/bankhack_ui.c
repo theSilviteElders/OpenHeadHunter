@@ -14,7 +14,7 @@
  * 1,5 s (FUN_8c0a9930).  HUD (990) wie die DC: bank_interface, 20 Stuecke
  * puzzle_bank_bar als Zeitbalken, die String_Collection-Zeilen 162..168.
  * PORT-ERSATZ bleibt nur das 2D-Gitter als Rueckfall ohne Modelle (oder
- * HH_BANKHACK_2D=1) und der fehlende Tickklang (Gruppe G_8c240154, 6).
+ * HH_BANKHACK_2D=1).  KLAENGE (992): Gruppen 0x34/0x26 an den ROM-Stellen.
  *
  * HH_BANKHACK_AUTO=play     spielt fehlerfrei (Laeufe ohne Spieler)
  * HH_BANKHACK_AUTO=<0|1|2>  endet sofort mit diesem Ergebnis
@@ -62,11 +62,14 @@ static int bh_block_fn(asb_script_t *s)
     return asb_script_is_blocked_chain ? asb_script_is_blocked_chain(s) : 0;
 }
 
+static void bh_loops(int on);
+
 static void bh_finish(int result, const char *why)
 {
     if (!g_ui.open) return;
     if (g_ui.waiter && g_ui.slot >= 0 && g_ui.slot < g_ui.waiter->stack_top)
         g_ui.waiter->stack[g_ui.slot] = (uint64_t)(uint32_t)result;
+    bh_loops(0);                                       /* FUN_8c0d4b9c x2 */
     player_control_set(1);
     fprintf(stderr, "[bankhack] Ende: Ergebnis %d nach %ld Bildern (%s)\n", result, g_ui.frames, why);
     g_ui.open = 0;
@@ -99,6 +102,38 @@ static void read_input(BankhackInput *in)
     g_ui.prev_dx = dx; g_ui.prev_dy = dy; g_ui.prev_btn = btn;
 }
 
+static const char *bh_sound_name(int group, int idx)
+{
+    static const char *bank[7] = { "Puzzles\\Bank\\denied", "Puzzles\\Bank\\granted",
+        "Puzzles\\Bank\\drone_loop", "Puzzles\\Bank\\swoosh", "Puzzles\\Bank\\zoom",
+        "Puzzles\\Bank\\bankatmos", "Puzzles\\Bank\\Tick" };
+    static const char *menu[4] = { "Menu\\InputHorizontal", "Menu\\InputVertical",
+                                   "Menu\\InputOK", "Menu\\InputCancel" };
+    if (group == 0x34 && idx >= 0 && idx < 7) return bank[idx];
+    if (group == 0x26 && idx >= 0 && idx < 4) return menu[idx];
+    return NULL;
+}
+
+static void bh_sound(int group, int idx, float vol)
+{
+    const char *n = bh_sound_name(group, idx);
+    if (n) pos_audio_emitter_start(n, 0, 0, 0, 0, 0, vol, 0, 0);
+}
+
+static int g_loops[2] = { -1, -1 };   /* drone_loop 0,75 / bankatmos 0,2 (FUN_8c0aa138) */
+
+static void bh_loops(int on)
+{
+    if (on) {
+        g_loops[0] = pos_audio_emitter_start(bh_sound_name(0x34, 2), 0, 0, 0, 0, 0, 0.75f, 1, 0);
+        g_loops[1] = pos_audio_emitter_start(bh_sound_name(0x34, 5), 0, 0, 0, 0, 0, 0.2f, 1, 0);
+        fprintf(stderr, "[bankhack] Klangschleifen %d/%d\n", g_loops[0], g_loops[1]);
+    } else {
+        for (int i = 0; i < 2; i++)
+            if (g_loops[i] >= 0) { pos_audio_emitter_stop(g_loops[i]); g_loops[i] = -1; }
+    }
+}
+
 int bankhack_ui_open(struct asb_script *s)
 {
     if (g_ui.open) return 0;
@@ -112,6 +147,8 @@ int bankhack_ui_open(struct asb_script *s)
     g_ui.autoplay = (a && strcmp(a, "play") == 0);
     g_ui.prev_btn = -1;
     bankhack_start();
+    bankhack_set_sound_fn(bh_sound);                   /* (992) */
+    bh_loops(1);
     player_control_set(0);
     g_ui.open = 1;
     g_ui.waiter = s;

@@ -64538,3 +64538,50 @@ Gefunden über die Nachfrageliste (API[327], 1 Aufruf auf cd1). Die Absage laute
 - **Versteckte, bisher benutzbare Objekte:** S22_GS 5 (drei `Dummy\ActionObject`, `DSO_Gas_Bike_1`, …), S27_HQ_2 1, S27_HQ_3 1, S41_46_BANK 2 (darunter `Ramirez_sitting`), S37_39_MALL_MF 0, S48_HQ_2 0.
 
 Regression 11/12/27: `err=0`. **Balken 3: 440/619.**
+
+## (986) API[398] sperrt den Weg aus der Bank: das BANKHACK-Rätsel ist nicht gebaut; Befund und Bauplan
+
+Gefunden beim Durchgehen der Nachfrageliste (API[398], 1 Aufruf auf cd1). Nach der Lehre aus (985) zuerst geprüft, ob es echter Spielweg ist: **ja.**
+
+**Der Aufruf** (`S41_46_BANK_AS.ASB`, Ereignis 6):
+- Auslöser: `Dummy\ActionObject` Nr. 2 bei (−5320, 817, 220). Es ist **sichtbar** und wird nie versteckt; anders als der Seilpunkt aus (985) steht es nicht in der `HH_USE_HIDDEN_LIST`.
+- Ergebnis 0 → Meldung „Nothing happened.“
+- Ergebnis 1 → API[436] Game Over.
+- Ergebnis 2 → API[598], API[438]('38_38A'), sechs Flaggen über API[272], API[5], API[21], dann **API[234] nach `S47_BA`** bei (57400, −378, 44240). `S47_BA.AHF` liegt auf cd1.
+- Der Port gibt immer 0 zurück: **Jack kommt aus der Bank nicht weiter.**
+
+**ROM `FUN_8c0aa138`** (181 Zeilen):
+- **Einrichten:** Modus merken; `G_8c1518c4 = 1`; Kamera `G_8c14884c` merken.
+- **Haken** `FUN_8c073eba(0x200, FUN_8c0aa328)`, Eingabesatz 12 (`FUN_8c08e704`), zwei Klangschleifen (`FUN_8c0d6a64(.., 2|5, 4, 0, 0,75|0,2)`).
+- **Startwerte:** Stufe `G_8c25aeac` = 0, `G_8c25aeb0` = 1, Zeitstempel `G_8c25aeb8` = `G_8c147b28`, `G_8c25aecc` = 3.
+- **Lauf und Abbau:** verschachtelte Hauptschleife `FUN_8c04efe0(0)`. Danach Klänge aus, Eingabesatz, Modus und Kamera zurück. **Rückgabe `G_8c25aed0`.**
+- **Die alte Tabellenzeile irrt:** Sie nennt `0x200`/`FUN_8c0aa328` „bike/vehicle-mode trigger“. Es ist der Haken dieses Rätsels.
+
+**Der Haken `FUN_8c0aa328`** (0x8c0aa328..≈0x8c0ab018), soweit gelesen:
+- **Abbruch:** Ist `G_8c1518c4 == 0`, setzt er `G_8c25aed0 = 0` und endet.
+- **Eingabe:**
+  - Kreuz/Stick als Achsen 11/7, 12/8, 13/9, 14/10 → Cursor ±1 in x (`+0x288`) und y (`+0x284`);
+  - Achse 2 → Aktion 0 mit Druckmerker `+0x28c`; Achsen 3, 4, 5 → Aktion 1, 2, 3 (`G_8c25ade4`);
+  - ein Halbsperrbit `G_8c25aec4` verlangt Loslassen.
+- **Kamera** (`FUN_8c0a9930`, `FUN_8c032f34`/`FUN_8c0336c4`/`FUN_8c0338dc`) gleitet zwischen Stufenpositionen; Fortschritt `G_8c25aeb4` = Stufe + 0,6665 · Δt.
+- **Stufenwechsel** nach 1,5 s oder auf Druck: Klang `(3, 4, 0, 1)`.
+  - Stufe 1/3/5 → `FUN_8c0a9b68((stufe − 1) >> 1)` und `G_8c25ade4 = 5`;
+  - Stufe 2/4/6 → `G_8c25aebc` = `G_8c25aec0` = 1, Zeitstempel, `FUN_8c0a9b24()`;
+  - Stufe 7 → Ende (0x8c0aaf86).
+  - In Stufe 1/3/5 rückt `G_8c25aeb0` nach 15 s oder auf Druck vor.
+- **`FUN_8c0a9b68(k)`, die Bretter:**
+  - k = 0: 2×2, k = 1: 3×2, k = 2: 3×3 (`G_8c25acec` × `G_8c25acf0`).
+  - Feldposition (stride 12 ab `0x8c25acf4`) in drei Anordnungen: flach (150x − 150, 200y − 100, 0); schräg (150x − 300, 150y − 300, 50(x + y) − 200); senkrecht (−500, 200y − 300, 150x − 150).
+  - Startwert je Feld aus einer von vier Vorlagen `0x8c1518dc + rand(0, 3) · 16`, Zielwert `0x8c25adb4` = **4** in jedem Feld.
+  - Gelöst ist das Brett, wenn alle Felder dem Ziel gleichen (`FUN_8c0aa2aa`, 0x8c0aa2b4..0x8c0aa30e).
+- **`FUN_8c0a9b24`:** würfelt 40 Werte 0..3 nach `0x8c25ade4[0..39]`, eine **Tastenfolge** (dasselbe Array, in dessen Platz 0 die Eingabe die Aktion schreibt).
+- **Noch ungelesen:** 0x8c0aa91c..0x8c0ab018 (Felder ändern, Folge prüfen, Fehlschlag = Ergebnis 1, Erfolg = 2) und die Helfer `FUN_8c0a97dc`/`981c`/`98c0`/`9990`/`aa034`.
+- **Umfang:** etwa 6 KB SH-4-Code.
+
+**Bauplan** (mehrere Runden):
+1. Den Rest des Hakens und die fünf Helfer lesen: Regeln, Zeitlimit, Fehlschlag, Ergebnis.
+2. Die Logik als `src/bankhack.c` ohne Grafik, mit Selbsttest (`HH_BANKHACK_SELFTEST`, druckt Bretter und Folge) und Spur.
+3. Ein Overlay mit den vier BANKHACK-Modellen (API[397] lädt sie bereits, `OBJECT/PUZZLE/BANKHACK/`), Kamera nach `FUN_8c0a9930`.
+4. API[398] blockierend wie API[327] (`choice_menu.c`-Muster), mit `HH_BANKHACK_AUTO=<ergebnis>` für Läufe ohne Spieler; Messung: S41_46_BANK → `S47_BA`.
+
+Bis dahin unverändert, nur der Kommentar an `api_398` (WIP `asb_api.c`) nennt jetzt den Weg und den Plan.

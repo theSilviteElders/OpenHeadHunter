@@ -38,6 +38,11 @@ struct GameObject;
  * was actually played. */
 int  hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind);
 
+/* (977) API[265] / DAT_8c15211c: nonzero = every hit is the heavy kind 2
+ * (FUN_8c10e8b6 0x8c10e8ca, before the 25-point threshold).  Only
+ * S01_04_MOVIE sets it (1 for one scripted stretch, 0 around it). */
+void hero_hit_force_heavy(int on);
+
 /* Per frame: gives the clip that was running before back. */
 void hero_hit_tick(struct GameObject *pl, float dt);
 

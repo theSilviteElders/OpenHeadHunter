@@ -64286,3 +64286,26 @@ Ohne den NG+-Zuschlag des Parsers.
 
 - Gegner 3 (Suchbiker): „Tag20 1, Tag4 1,00, 5 gültig → Punkt 57“, Verhalten 4 (Rolle).
 - Regression 11/12/27: `err=0`.
+
+## (977) API[265] erzwingt Jacks schwere Trefferreaktion (`DAT_8c15211c`)
+
+**ROM:**
+- `FUN_8c025dac` schreibt den Wert nach `DAT_8c15211c`.
+- Gelesen wird er als **erster** Test in `FUN_8c10e8b6`, Jacks Schadensprimitiv (0x8c10e8ca): `if (G_8c15211c) art = 2`. Das gilt vor der 25-Punkte-Schwelle aus (722).
+- Danach folgen, nicht gebaut und nur notiert:
+  - `G_8c14adac ≠ 0` → sofortiger Rücksprung, Treffer ohne Wirkung;
+  - Rüttelstärke `±(Schaden/10 + 3)`;
+  - `G_8c14ada4 ≠ 0` überspringt den HP-Abzug;
+  - Flagge (189, 6) → Schaden × 0,75.
+
+Die Absage „Schadensweg des Ports existiert nicht“ war seit (722) überholt (`hero_hit.c`).
+
+**Port:**
+- `hero_hit_force_heavy()` (`hero_hit.c/.h`); API[265] setzt es (WIP `asb_api.c`).
+- Prüfstand `HH_FORCE_HEAVY=1`, als hätte das Skript 1 gesetzt.
+- Korpus: nur S01_04_MOVIE (0, 1, 0, zusammen mit `API[267](10000)`). Der Vorspann erreicht die Aufrufe in 100 s kopflos nicht.
+
+**Messung** (S48_HQ_2, Jack vor Gegner 2, 60 s, `HH_HERO_HIT_TRACE=1`):
+- Ohne Flag: 15 Treffer, die erste schwere Reaktion beim Stand 28 („total 28 → kind 2“).
+- Mit Prüfstand: 15 Treffer, schwer ab dem ersten („total 7 → kind 2“, „total 14 → kind 2“).
+- Regression 11/12/27: `err=0`.

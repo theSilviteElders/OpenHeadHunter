@@ -32,10 +32,18 @@ static int find_clip(const struct GameObject *pl, const char *name)
     return -1;
 }
 
+/* (977) DAT_8c15211c, API[265]: FUN_8c10e8b6's very first test
+ * (0x8c10e8ca) -- set, every hit is kind 2 (the heavy reaction). */
+static int g_force_heavy;
+void hero_hit_force_heavy(int on) { g_force_heavy = on; }
+
 int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind)
 {
     if (g_trace < 0) g_trace = getenv("HH_HERO_HIT_TRACE") ? 1 : 0;
     if (!pl || amount <= 0.0f) return -1;
+    {   static int env = -1;                  /* HH_FORCE_HEAVY=1: Pruefstand, als haette API[265] 1 gesetzt */
+        if (env < 0) env = getenv("HH_FORCE_HEAVY") ? 1 : 0;
+        if (g_force_heavy || env) kind = 2; }
 
     g_total += amount;                       /* ctx+0xa8 */
     if (kind == 1 && g_total > HEAVY_AFTER) kind = 2;

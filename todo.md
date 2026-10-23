@@ -64661,3 +64661,30 @@ Regression 11/12/27: `err=0`. **Balken 3: 441/619.**
 - Cursor pulsierend 1,4 + 0,2 · sin t (0x8c0aaeb4);
 - Zeitbalken `puzzle_bank_bar`, Oberfläche `bank_interface`.
 - Ungelesen: `FUN_8c0a97dc`/`981c`/`98c0`/`9930`/`9990`.
+
+## (989) BANKHACK in 3D: Tunnel, Kästen und Kamerafahrt wie im ROM
+
+Bauplan (986), Schritt 3.
+
+**ROM:**
+- **`FUN_8c0a981c(obj, pos, drehung, skalierung, alpha)`:** sichtbar setzen, Einheitsmatrix, Skalierung auf die Diagonale, Drehung (`FUN_8c09aa3c`), Verschiebung (`FUN_8c011130`), sofort zeichnen (`FUN_8c0c3c04`), wieder verstecken.
+- **`FUN_8c0a97dc(obj, argb)`:** färbt alle Oberflächen.
+- **`FUN_8c0a9990(basis, alpha, werte)`:** je Feld ein Kasten an Basis + Feldversatz in der Farbe aus **`0x8c1518c8`** (0 Rot `0xff0000`, 1 Blau `0x0000ff`, 2 Gelb `0xffff00`, 3 Grün `0x00ff00`, 4 leer Weiß). Das sind die Dreamcast-Tastenfarben A/B/X/Y.
+- **Kamera:** Der Hakenprolog kopiert drei Tabellen zu 9 Stufen auf den Stapel: Auge `0x8c13ca8c`, Blickziel `0x8c13caf8`, Brettposition `0x8c13cb64`; dazu `0x8c13cbd0`, ungedeutet. Zwischen zwei Stufen linear, 0,6665 = 1/1,5 s (`FUN_8c0a9930`). Die Fahrt geht durch den Tunnel von z = −45000 bis 31000.
+- **Tunnel:** Knoten 0 dreht y nach z. Abschnitte mit Skalierung (2,5; 2,5; 1) bei z = −20500 (nur Stufe 0), 0, 16500, ab Stufe 2 auch 33000 und 49500.
+- **Cursor:** der Kasten in `0x6fffffff` (weiß, Alpha 0x6f), Skalierung 1,4 + 0,2 · sin/cos t (0x8c0aae16..0x8c0aaf78).
+- **Zeilenrichtung:** „Hoch“ ist Zeile + 1 (`+0x284`, 0x8c0aa450), Zeile 0 liegt unten. Der 2D-Ersatz aus (988) hatte das umgekehrt und ist berichtigt.
+
+**Port** (`bankhack_ui.c`):
+- Die Modelle kommen über `hud_sprite_load_groups()` (rohe Vertices mit Textur).
+- Eigene Projektion: Brennweite 500 auf 640×480 (Vorgabekamera), linkshändig wie die DC; Blick +z bedeutet +x rechts.
+- Tiefenpuffer im Overlay geleert.
+- Feldpositionen jetzt in der Logik (`bankhack_cell_pos`, drei Anordnungen aus `FUN_8c0a9b68`).
+- **Port-Ersatz bleiben:** der HUD-Text, und das 2D-Gitter als Rückfall (`HH_BANKHACK_2D=1`). Die DC zeichnet Zeitbalken (`puzzle_bank_bar`) und Oberfläche (`bank_interface`); deren Teil 0x8c0ab1c4..0x8c0ab484 ist nicht gelesen.
+
+**Bilder:**
+- `docs/bankhack_989_show.png`: Stufe 1, 2×2-Code im Tunnel;
+- `docs/bankhack_989_input.png`: Stufe 2, Eingabe mit Cursor oben rechts auf (1, 1);
+- `docs/bankhack_989_3x3.png`: Stufe 5, 3×3 an der Tunnelwand, die Kamera blickt nach −x.
+
+Der Durchlauf ist unverändert: Ergebnis 2 → `S47_BA` (988). Regression 11/12/27: `err=0`.

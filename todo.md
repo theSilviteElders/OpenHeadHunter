@@ -64961,3 +64961,62 @@ Die übrigen (363, 245, 8, 147, 116–118) tragen belegte Absagen: DC liest nich
 - Die Tabelle wird kopiert und nie gelesen, ein Überbleibsel. Nicht gebaut, Kommentar in `bankhack_ui.c`.
 
 **Nebenbefund 5060HZ (1001) geklärt:** Modus 24 (0x020f) hat Bit 0x001 (2D-/Weltdurchgang). Das ROM hat keine „kein Held“-Regel für diese Szene. Jack liegt im Port hinter dem deckenden Testbild und ist unsichtbar. Nicht weiter verfolgt.
+
+## (1003) Der DC-Starrkörperlöser ist gebaut und Standard; Granate und Dosen laufen auf ihm
+
+Auftrag des Nutzers: der erste der zwei großen Punkte aus (1002). Gelesen aus den Opcodes (Ghidra ist hier FPU-Rauschen).
+
+**ROM:**
+- **Weltschritt `FUN_8c0a425c`:** einmal je Logiktakt `FUN_8c0a4484(welt, T = 1/(fps>>1))`, danach Objekt = 100·x − R·def+0x20, Drehung = R.
+- **Löserschritt `FUN_8c0a4484`:**
+  - Teilschritte: Kräfte, Integration in den zweiten Puffer, Vertices, Kollision.
+  - Frei: annehmen.
+  - Eindringen: |v| in das Treffermaximum, Zeitbisektion bis 0,005 (0x8c0a470e), Integration bis zum letzten freien Zeitpunkt, Stoßantwort.
+  - Mehr als 10 Teilschritte: Abbruch; mehr als 5: Flag `+0x7c`.
+  - Danach Kraftlisten leeren. Bei Treffer Ereignis 0x12 an das erste Skript mit `(int)` max |v` **in Sim-Einheiten** (Schwellen der Skripte 5,5 / 1 = 550 / 100 Welt/s). Die Port-Annahme „Welt/s ÷ Taktrate“ aus (636) ist damit ersetzt.
+- **Kräfte `FUN_8c0a5f8c`:**
+  - F = g/w + Σ Richtung·s/w (`FUN_8c0a7a12` **teilt**; g = (0, −10, 0), w = 1/def[0]).
+  - Dämpfung: |v| < 1 → −2·k_lin·v, sonst −k_quad·|v|²·v.
+  - τ = Σ Achse·s/w − 2·k_ang·ω.
+- **Integration `FUN_8c0a62fc`:**
+  - x += v dt.
+  - **R += dt·[ω]×·R**: `FUN_8c09b048` baut die Kreuzproduktmatrix, `b0c8` skaliert, `af9c` addiert. Danach orthonormieren (`b166`).
+  - v += F dt w; Notbremse ab |v_i| > 100 → `FUN_8c0a6b04`.
+  - L += τ dt; I⁻¹_welt = R·diag(def+0x14)·Rᵀ; ω = I⁻¹·L.
+- **Vertices** (`FUN_8c0a61fc`): R·lokal + x. **API[113] speichert den Wert ÷ 100** (`FUN_8c0c8ef4`).
+- **Kollision `FUN_8c0a538a`:** je Vertex das Wegstück alt → neu (×100) gegen `_dec`, Maske 0x3000, Modus 0x8004. Der erste Treffer liefert Normale, Vertex und Material.
+- **Antwort `FUN_8c0a5b08`:** die Formel aus (980), ohne Reibung.
+- **Anlage `FUN_8c0a3d48`:** w = 1/def[0], I⁻¹_körper = diag(def+0x14), e = def[0x04], lokale Vertices = Definitionsfeld, x = (Objekt + R·def+0x20)/100.
+- **Wurf `FUN_8c07734c` → `FUN_8c0a6c64`:** nullt v, L, F, τ und ω, Objektmatrix = Einheitsmatrix. Dazu Impuls und Drall; der Gegnerwurf `FUN_8c01b404` gibt normalize(1,1,1)·30.
+- **Einschlafen `FUN_8c0d0096`:** wie (982); d = (R·oben)·oben.
+- **API[116]/[117]/[118] schreiben die Definitionstabelle 0x8c270b5c** (+0x38/+0x3c, +0x40, +0x44/+0x48; `FUN_8c0c9000/9040/9070`), nicht eine „Tabelle ohne Leser“. Pops: 116 erster → +0x3c, zweiter → +0x38; 118 erster → +0x44, zweiter → +0x48. Vorgaben 0,04 / 0,02 / 0,0001 / −0,3 / −0,34 (`FUN_8c0c8bf8`).
+- **API[123] `FUN_8c0c8d3c`:** I = Σ (def[0]/n)·(y²+z², …) über die gespeicherten Sim-Vertices, Kehrwerte. Der Port summierte Welteinheiten ohne Massenanteil: I⁻¹ war 10⁴ zu klein, die Dosen drehten sich nie.
+
+**Port** (`rigid_body.c`, Block vor `dc_step_world()`):
+- Läuft je Logiktakt (`asb_logic_steps()`). Kontrollarm `HH_RB_PORT=1` = alter Punktintegrator.
+- API[116]–[118] verdrahtet (WIP `asb_api.c`).
+- `rb_world_spin()`; `grenade_pool_throw()` gibt den ROM-Drall.
+- Mit DC-Löser ist der DC-Wurf (979) Standard. Kontrollarm `HH_GRENADE_PORTARC=1`.
+- Sonden `HH_RB_DC_TRACE=<welt>` (Bahn je Takt) und `HH_RB_DC_HITS=1`.
+
+**Port-Abweichung, begründet:**
+- Die DC-Blattprüfung ist eine zweiseitige 0,1-Haut ((194)).
+- S27_HQ_3s Dosen stehen mit dem unteren Vertex 2,7 Einheiten **im** Tisch (Port-Normale der Platte zeigt nach unten). Der erste Stoß fing die Platte von unten und schlug die Dose nach unten.
+- Jetzt zeigt die Normale zur Seite des Körperschwerpunkts, und ein Kontakt zählt nur, wenn der Vertex sich auf die Fläche **zu** bewegt.
+- Nicht gebaut: der zweite Kollider `FUN_8c0a492c` (`G_8c2402dc`) und Körper gegen Körper (`FUN_8c0a5d04`). Jede Welt im Korpus hat einen Körper.
+
+**Messung (S22_GS, `HH_GRENADE_ALWAYS=1`, je 110 s):**
+
+| Löser | Wurf | Explosion | Jack |
+|---|---|---|---|
+| DC | DC (neuer Standard) | z 13188 | Treffer bei d = 129 |
+| Port | Port-Bogen (alter Standard) | z 13188 | Treffer bei d = 128 |
+| DC | Port-Bogen | z 13783 | kein Treffer, 600 zu kurz |
+
+- **Bahn des neuen Standards** (`HH_RB_DC_TRACE=8`): Drall |ω| 14 → 2 rad/s im Flug, Aufschlag nach etwa 0,9 s. Danach springt und rutscht die Granate reibungsfrei mit −7,34 Sim/s, prallt bei z 13178 ab und explodiert nach 2 s, wie (980)/(982) es vorhergesagt hatten.
+- **Dosen S27_HQ_3** (`HH_RB_TEST=2`): fliegen, überschlagen sich, landen auf dem Boden (y 1013), Ereignis 0x12 mit 5 → 3 → 2 → 1 Sim.
+- **Kopfüber** liegende Dosen schlafen nie ein: Das Lagefenster ±0,02 aus `DSO_XMUSTCAN.ASB` erlaubt nur aufrecht oder liegend, auch im ROM. Sie zittern dann mit kleinen Einzelpunktstößen weiter (e = 0,4).
+- **R ↔ Euler:** 100 000 Zufallsdrehungen, größte Abweichung 2,3·10⁻⁴.
+- Regression 11/12/27: `err=0`. **Balken 3: 449/619** (116, 117, 118).
+
+**Offen:** die Dosen im Bild zeigen (headless schwer zu treffen); der Drall der drei anderen Wurfaufrufer (0x8c05b6c0, 0x8c0b4d22, Held 0x8c108222).

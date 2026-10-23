@@ -59,6 +59,15 @@
  * that reading is NOT claimed as confirmed, only the arithmetic shape is
  * transcribed).
  *
+ * (1003) SUPERSEDED BY DEFAULT: rigid_body.c now runs the DC's own
+ * solver, read from the SH-4 opcodes -- FUN_8c0a4484 (sub-steps, bisection
+ * to 0.005), FUN_8c0a5f8c (forces), FUN_8c0a62fc (integration),
+ * FUN_8c0a538a (per-vertex swept segments), FUN_8c0a5b08 (frictionless
+ * impulse response), FUN_8c0d0096 (sleep).  See the block above
+ * dc_step_world().  HH_RB_PORT=1 brings back the old point integrator
+ * described in the rest of this paragraph.  (FUN_8c0d2a70 below is the
+ * sound-emitter table, not the solver -- an old misreading.)
+ *
  * The DYNAMICS are NOT the DC's.  FUN_8c0d2a70 (431 lines) is the solver
  * and it is paired-single FPU decompile throughout; transcribing it was
  * not attempted, and inventing the missing constants is exactly the
@@ -86,6 +95,13 @@ typedef struct {
     float  prop_14[3];     /* +0x14, (1,1,1) at creation */
     float  prop_20[3];     /* +0x20, (0,0,0) at creation */
     float  prop_2c[3];     /* +0x2c, (0,0,0) at creation */
+    /* (1003) +0x38..+0x48, FUN_8c0c8bf8's defaults 0.04/0.02/0.0001/-0.3/
+     * -0.34; API[116] (+0x38 linear, +0x3c angular damping), API[117]
+     * (+0x40 quadratic drag), API[118] (+0x44/+0x48 rest-attitude window,
+     * FUN_8c0d0096).  All five write THIS table (0x8c270b5c, FUN_8c0c9000/
+     * 9040/9070) -- the old note "a different, consumer-less table" was
+     * wrong: the solver reads them through body+0x334 = definition. */
+    float  k_lin, k_ang, k_quad, k_up, k_side;
     int    arg4;           /* +0x4c */
 } RigidBodyDef;
 
@@ -113,6 +129,13 @@ typedef struct {
      * form this port's objects carry. */
     float spawn_pos[3], spawn_rot[3];
     uint8_t has_spawn;
+    /* (1003) the DC solver's body (FUN_8c0a4484 and its helpers), used
+     * unless HH_RB_PORT=1.  Simulation units: 1 = 100 world units; the
+     * column convention world = R * local, as obj_local_to_world(). */
+    uint8_t dc_init;
+    float x[3], R[9], v[3], L[3], Iw[9], w[3];
+    float imp[10][4];  int n_imp;   /* body+0x80, +0x1c0: (dir, strength) */
+    float tor[10][4];  int n_tor;   /* body+0x120, +0x1c4 */
 } SimWorld;
 
 /* API[110] -- returns a definition handle (index), or -1 when the pool
@@ -142,6 +165,16 @@ int  rb_world_for_object(int object_slot);
 void rb_world_reset_for_object(int object_slot);   /* zeroes `lead` */
 void rb_world_notify_owner(int object_slot);
 
+/* (1003) API[116] / [117] / [118] -- FUN_8c0c9000 / 9040 / 9070. */
+void rb_def_set_damping(int def, float lin, float ang);
+void rb_def_set_quad_drag(int def, float q);
+void rb_def_set_rest_window(int def, float up, float side);
+
+/* (1003) FUN_8c0a41f4 -- queue a torque (axis, strength) on the body
+ * bound to an object; the DC throw FUN_8c07734c gives a grenade
+ * normalize(1,1,1) x 30.  Returns 1 when the object has a world. */
+int  rb_world_spin(int object_slot, const float axis[3], float strength);
+
 /* FUN_8c0a4168 -- queue an impulse on the body bound to an object, which
  * also wakes it.  Returns 1 when the object has a world.  The DC's queue
  * entry is a force folded into the next step's acceleration; here it is
@@ -153,6 +186,9 @@ int  rb_world_impulse(int object_slot, const float v[3]);
  * throw sets 1, its cleanup 0).  Setting it also clears the velocity and
  * the resting flag.  Returns 1 when the object has a world. */
 int  rb_world_set_lead(int object_slot, int lead);
+
+/* (1003) 1 = the DC solver steps the worlds (default), 0 = HH_RB_PORT=1. */
+int  rb_solver_is_dc(void);
 
 /* FUN_8c0cfb88 -- one step for every live world. */
 void rb_step_all(float dt);

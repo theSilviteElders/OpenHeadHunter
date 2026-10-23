@@ -64688,3 +64688,34 @@ Bauplan (986), Schritt 3.
 - `docs/bankhack_989_3x3.png`: Stufe 5, 3×3 an der Tunnelwand, die Kamera blickt nach −x.
 
 Der Durchlauf ist unverändert: Ergebnis 2 → `S47_BA` (988). Regression 11/12/27: `err=0`.
+
+## (990) BANKHACK-HUD wie im ROM: Oberfläche, Zeitbalken, Texte aus String_Collection
+
+Letzter Ersatzteil aus (989), 0x8c0ab16c..0x8c0ab648 gelesen.
+
+**ROM:**
+- **Eingabestufe** (solange t < L):
+  - `bank_interface` als Bildschirmfigur bei (0, 0), über `FUN_8c0c57ec` (Mitte + Position, Modell-y nach unten, (697));
+  - **Zeitbalken** aus 20 `puzzle_bank_bar` bei x = −200 + 21·i, y = −150: Stück i hell, solange i ≤ ⌊t/L·20⌋, sonst Alpha 127;
+  - Tickklang (Gruppe `G_8c240154`, 6) bei jedem Zwanzigstel.
+- **Zeigestufe:** derselbe Balken über 15 s, **ohne** Oberfläche (0x8c0ab494).
+- **Texte:** Zeiger in die String_Collection-Tabelle `0x8c2e2f0c` + 4 · Zeile (wie `menu_options.c`). `FUN_8c0e9168` zeichnet zentriert.
+
+  | Zeile | Text | wo |
+  |---|---|---|
+  | 168 | „SECURITY LEVEL %i“ | (400, 35) grau; Stufe>>1 bzw. (Stufe+1)>>1 |
+  | 167 | „REMEMBER SEQUENCE“ | Zeigestufe, (320, 55) |
+  | 164 | „ENTER SEQUENCE“ | Eingabestufe, (320, 55) |
+  | 165 / 166 | „Move“ / „Set Color“ | (121, 430) / (455, 430) |
+  | 162 | „ACCESS DENIED“ | Rückfall, (320, 240) |
+  | 163 | „LOGIN SUCCESSFUL“ | Ziel 7, (320, 240) |
+
+**Port** (`bankhack_ui.c`):
+- Oberfläche und Balken aus den Gruppen gezeichnet. `hud_sprite_draw` zentriert neu und hätte den y-Versatz der Oberfläche (−186..−139) verloren.
+- Die erfundenen Texte aus (988) („LEVEL“, „TRIES“, „A B X Y“, „MEMORIZE THE CODE“) sind ersetzt.
+- **Nebenbefund:** Zentrieren mit `ui_text_draw_now` muss die Breite mit (vh/480)/(vw/640) nehmen, weil Ort und Glyphen verschieden skalieren. Auf 16:9 stand die Zeile sonst um ein Viertel ihrer halben Breite links.
+- Port-Ersatz bleiben das 2D-Gitter ohne Modelle und der fehlende Tickklang.
+
+**Bilder:** `docs/bankhack_990_show.png` (Zeigestufe, Balken läuft), `docs/bankhack_990_input.png` (Eingabe mit Oberfläche: Steuerkreuz „MOVE“, A/B/X/Y „SET COLOR“).
+
+Regression 11/12/27: `err=0`.

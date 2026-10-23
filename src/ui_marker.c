@@ -1,6 +1,7 @@
 /* ui_marker.c -- siehe ui_marker.h. */
 
 #include "ui_marker.h"
+#include "ui_text.h"
 #include "hud_sprite.h"
 #include "ahf_manager.h"
 #include "kamui2.h"
@@ -250,9 +251,10 @@ static MarkerSprite *um_sprite_for(int key)
 
 /* FUN_8c0c36b4, as an overlay: (0,0) is the screen centre, y up, model
  * units are DC pixels (the menu meshes' own layout). */
-static void um_overlay(void)
+static void um_draw(void)
 {
     if (kmyOverlaySuppressed()) return;
+
     int any = 0;
     for (int k = 0; k < g_n; k++) if (g_m[k].b == 0) any = 1;
     if (!any) return;
@@ -283,7 +285,24 @@ static void um_overlay(void)
     glMatrixMode(GL_MODELVIEW);
 }
 
+/* (1001) Unter dem Bildschirmtext, wie auf der DC (ui_text.c): FUN_8c0c36b4
+ * laeuft im 2D-Durchgang FUN_8c04dc12, der Text danach in FUN_8c04ddb4.
+ * Ohne Textschicht, oder mit HH_UIMARKER_OVER_TEXT=1, als eigener Haken
+ * nach dem Text -- der alte Weg, auf dem 5060HZ seinen Countdown verdeckte. */
+static int um_over_text(void)
+{
+    static int e = -1;
+    if (e < 0) e = getenv("HH_UIMARKER_OVER_TEXT") ? 1 : 0;
+    return e || !ui_text_installed();
+}
+static void um_under_text(void) { if (!um_over_text()) um_draw(); }
+static void um_overlay(void)    { if (um_over_text())  um_draw(); }
+
 void ui_marker_sync(void)
 {
-    if (!g_hooked) { g_hooked = 1; kmyAddOverlayHook(um_overlay); }
+    if (!g_hooked) {
+        g_hooked = 1;
+        ui_text_add_underlay(um_under_text);
+        kmyAddOverlayHook(um_overlay);
+    }
 }

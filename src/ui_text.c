@@ -10,6 +10,7 @@
 #include "txt_loader.h"
 #include "ahf_manager.h"
 #include "kamui2.h"
+#include "asb_level.h"
 
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
@@ -181,6 +182,7 @@ typedef struct {
     int          x, y;
     unsigned int argb;
     int          frames;            /* <= 0 never expires */
+    unsigned int born;              /* (1001) Bild, in dem der Satz kam */
     char         text[UI_SCREEN_TEXT];
 } UiScreenText;
 
@@ -231,6 +233,7 @@ void ui_text_push_screen_text(const char *font, int x, int y,
         g_screen[i].y = y;
         g_screen[i].argb = argb;
         g_screen[i].frames = frames;
+        g_screen[i].born = (unsigned)kmyGetFrameCount();
         snprintf(g_screen[i].font, sizeof(g_screen[i].font), "%s", font ? font : "");
         snprintf(g_screen[i].text, sizeof(g_screen[i].text), "%s", text);
         return;
@@ -249,10 +252,25 @@ static void draw_screen_text(int vw, int vh)
     /* DC coordinates are 640x480 screen pixels. */
     float sx = (float)vw / 640.0f;
     float sy = (float)vh / 480.0f;
+    static int per_frame = -1;
+    if (per_frame < 0) per_frame = getenv("HH_SCREEN_TEXT_PER_FRAME") ? 1 : 0;
+    int steps = asb_logic_steps();
+    unsigned int now = (unsigned)kmyGetFrameCount();
 
     for (int i = 0; i < UI_SCREEN_SLOTS; i++) {
         if (!g_screen[i].active) continue;
 
+        /* (1001) Die Lebensdauer zaehlt DC-Bilder, und ein DC-Bild ist hier
+         * ein LOGIKtakt (fps >> 1): bei 60 Bildern/s schob 5060HZ.ASB seinen
+         * Countdown (frames = 1) nur jedes zweite Bild nach, und der Satz
+         * lebte ein Bild -- die Zahl flackerte und fehlte auf jedem Foto.
+         * Jetzt altert ein Satz erst in den Takten NACH seinem Eintrag, vor
+         * dem Zeichnen; frames = N bleibt N Takte stehen.
+         * HH_SCREEN_TEXT_PER_FRAME=1 = alter Weg (je Bild, nach dem Zeichnen). */
+        if (!per_frame && g_screen[i].frames > 0 && steps > 0 && g_screen[i].born != now) {
+            g_screen[i].frames -= steps;
+            if (g_screen[i].frames <= 0) { g_screen[i].active = 0; continue; }
+        }
         const Font2DFont *f = screen_font(g_screen[i].font);
         if (f) {
             unsigned int c = g_screen[i].argb;
@@ -268,7 +286,7 @@ static void draw_screen_text(int vw, int vh)
          * field is strictly positive, and clear the slot when it hits 0. A
          * record with a missing font still ages out, so a bad font name
          * cannot wedge a slot forever. */
-        if (g_screen[i].frames > 0 && --g_screen[i].frames == 0)
+        if (per_frame && g_screen[i].frames > 0 && --g_screen[i].frames == 0)
             g_screen[i].active = 0;
     }
 }
@@ -443,10 +461,22 @@ static void ui_text_selftest_stage(void)
 
 static void (*g_underlay)(void);
 void ui_text_set_underlay(void (*fn)(void)) { g_underlay = fn; }
+/* (1001) Weitere Unterlagen in Anmeldereihenfolge -- die Bildschirmaufsaetze
+ * (ui_marker.c): der DC zeichnet sie im 2D-Durchgang FUN_8c04dc12
+ * (FUN_8c0c36b4 bei 0x8c04dcec), den Bildschirmtext erst danach in
+ * FUN_8c04ddb4 (FUN_8c0e9fe0 bei 0x8c04de5c). */
+static void (*g_underlays[4])(void);
+void ui_text_add_underlay(void (*fn)(void))
+{
+    for (int i = 0; i < 4; i++) if (g_underlays[i] == fn) return;
+    for (int i = 0; i < 4; i++) if (!g_underlays[i]) { g_underlays[i] = fn; return; }
+}
+int ui_text_installed(void) { return g_installed; }
 
 static void ui_text_overlay(void)
 {
     ui_text_selftest_stage();
+    for (int i = 0; i < 4; i++) if (g_underlays[i]) g_underlays[i]();   /* (1001) */
     if (g_underlay) g_underlay();   /* (864) */
 
     int vw = 640, vh = 480;

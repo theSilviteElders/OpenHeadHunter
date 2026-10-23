@@ -67,6 +67,9 @@ void ui_text_stop_subtitle_track(void);
  * subtitles -- the DC's radio frame draws the videophone face first and
  * FUN_8c0e4006 (the subtitles) after it. One slot; NULL clears it. */
 void ui_text_set_underlay(void (*fn)(void));
+/* (1001) Zusaetzliche Unterlage unter allem Text, in Anmeldereihenfolge. */
+void ui_text_add_underlay(void (*fn)(void));
+int  ui_text_installed(void);
 int  ui_text_subtitle_track_playing(void);
 
 /* API[254]/set_subtitle_box_position and API[255]/ease_subtitle_box_position.

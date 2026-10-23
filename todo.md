@@ -64787,3 +64787,15 @@ Nachfrageliste, 1 Aufruf auf cd1. Die Absage lautete „global not otherwise ide
 - Name in WIP `asb_api.c`: `is_pal_console`.
 
 Kein Spiellauf nötig (Getter). **Balken 3: 442/619.**
+
+## (994) API[522] (Rücksprung ins BIOS) bleibt wirkungslos, jetzt mit Grund
+
+Nachfrageliste, 1 Aufruf auf cd1: **`HEADHUNTER.ASB`, Befehl 139**, im `RUNLEVELS`-Zweig des Startskripts (Bedingung über API[387](1)).
+
+**Was der Zweig tut:**
+1. Flagge (189, 2) setzen;
+2. API[7]/[8];
+3. **API[233](0, 106)**: alle 107 Szenen einmal registrieren und anwenden ([[project_scene_registry]]);
+4. API[522].
+
+Das ist ein Entwicklerdurchlauf „jedes Level einmal laden, dann neu starten“, kein Spielweg. Der Port startet `HEADHUNTER.ASB` ohnehin nicht ((493)). Ein `exit()` würde nur Messläufe beenden. Kommentar in WIP `asb_api.c`.

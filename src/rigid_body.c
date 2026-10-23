@@ -76,6 +76,8 @@ static int          s_world_count;
 #define RB_REST_FRAMES        2.0f
 #define RB_MAX_BOUNCES        4
 
+static float v_dot(const float a[3], const float b[3]);
+static int rb_use_dc(void);
 static int def_valid(int d) { return d >= 0 && d < RB_MAX_DEFS && s_defs[d].used; }
 
 /* HH_RB_TRACE=1 logs pool activity.  Off by default: DSO_GRENADE.ASB
@@ -113,6 +115,8 @@ int rb_def_create(float f0, float f1, int vertex_capacity, int arg4)
     }
     /* FUN_8c0c8bf8's own defaults. */
     def->prop_14[0] = def->prop_14[1] = def->prop_14[2] = 1.0f;
+    def->k_lin = 0.04f; def->k_ang = 0.02f; def->k_quad = 0.0001f;   /* (1003) 0x8c0c8cd4.. */
+    def->k_up  = -0.3f; def->k_side = -0.34f;
     if (rb_trace())
         fprintf(stderr, "[rigid] definition %d: cap=%d f=(%g, %g) arg4=%d\n",
                 d, vertex_capacity, f0, f1, arg4);
@@ -135,6 +139,23 @@ void rb_def_set_prop2c(int d, float x, float y, float z)
 {
     if (!def_valid(d)) return;
     s_defs[d].prop_2c[0] = x; s_defs[d].prop_2c[1] = y; s_defs[d].prop_2c[2] = z;
+}
+
+/* (1003) FUN_8c0c9000 / FUN_8c0c9040 / FUN_8c0c9070. */
+void rb_def_set_damping(int d, float lin, float ang)
+{
+    if (!def_valid(d)) return;
+    s_defs[d].k_lin = lin; s_defs[d].k_ang = ang;
+}
+void rb_def_set_quad_drag(int d, float q)
+{
+    if (!def_valid(d)) return;
+    s_defs[d].k_quad = q;
+}
+void rb_def_set_rest_window(int d, float up, float side)
+{
+    if (!def_valid(d)) return;
+    s_defs[d].k_up = up; s_defs[d].k_side = side;
 }
 
 /* FUN_8c0c8ef4: the capacity check is `live_count < capacity`, and a
@@ -167,12 +188,18 @@ void rb_def_finalize(int d)
     RigidBodyDef *def = &s_defs[d];
     if (def->vert_count <= 0) return;
 
+    /* (1003) read from the opcodes (0x8c0c8d3c..0x8c0c8e4e): every vertex
+     * carries def[0] / count of the mass, and the vertices are the stored
+     * ones -- FUN_8c0c8ef4 keeps API[113]'s value / 100, simulation units.
+     * The first version summed raw world units without the mass share, an
+     * inverse inertia 10^4 too small: bodies never turned. */
+    float mi = (def->f0 != 0.0f ? def->f0 : 1.0f) / (float)def->vert_count;
     float sx = 0.0f, sy = 0.0f, sz = 0.0f;
     for (int i = 0; i < def->vert_count; i++) {
-        float x = def->verts[i][0], y = def->verts[i][1], z = def->verts[i][2];
-        sx += y*y + z*z;
-        sy += x*x + z*z;
-        sz += x*x + y*y;
+        float x = def->verts[i][0] * 0.01f, y = def->verts[i][1] * 0.01f, z = def->verts[i][2] * 0.01f;
+        sx += mi * (z*z + y*y);
+        sy += mi * (z*z + x*x);
+        sz += mi * (y*y + x*x);
     }
     if (sx > 0.0f) def->prop_14[0] = 1.0f / sx;
     if (sy > 0.0f) def->prop_14[1] = 1.0f / sy;
@@ -251,6 +278,8 @@ void rb_world_notify_owner(int object_slot)
     memcpy(o->pos, world->spawn_pos, sizeof(o->pos));
     memcpy(o->rot, world->spawn_rot, sizeof(o->rot));
     world->vel[0] = world->vel[1] = world->vel[2] = 0.0f;
+    memset(world->v, 0, sizeof world->v); memset(world->L, 0, sizeof world->L);   /* (1003) */
+    memset(world->w, 0, sizeof world->w); world->dc_init = 0;
     world->awake = 0;
     world->resting = 0;
     world->fell = 0;
@@ -272,6 +301,15 @@ int rb_world_set_lead(int object_slot, int lead)
     if (w < 0) return 0;
     s_worlds[w].lead = lead;
     if (lead) { s_worlds[w].resting = 0; s_worlds[w].vel[0] = s_worlds[w].vel[1] = s_worlds[w].vel[2] = 0.0f; }
+    if (lead) {   /* (1003) FUN_8c0a6c64: velocities, momenta and both lists
+                   * cleared, the object's matrix = identity at the throw point */
+        SimWorld *wd = &s_worlds[w];
+        memset(wd->v, 0, sizeof wd->v); memset(wd->L, 0, sizeof wd->L); memset(wd->w, 0, sizeof wd->w);
+        wd->n_imp = wd->n_tor = 0; wd->dc_init = 0;
+        ObjectManager *mgr = objman_get_global();
+        GameObject *o = mgr ? objman_get(mgr, object_slot) : NULL;
+        if (o && rb_use_dc()) o->rot[0] = o->rot[1] = o->rot[2] = 0.0f;
+    }
     return 1;
 }
 
@@ -283,9 +321,33 @@ int rb_world_impulse(int object_slot, const float v[3])
     world->awake   = 1;
     world->resting = 0;
     world->vel[0] += v[0]; world->vel[1] += v[1]; world->vel[2] += v[2];
+    {   /* (1003) FUN_8c0a4168: (direction, strength) into the force list,
+         * at most 10; strength / w as a force over one tick T gives the
+         * caller's velocity change dv (world units) = strength * T * 100. */
+        float l = sqrtf(v_dot(v, v));
+        if (l > 0.0f && world->n_imp < 10) {
+            float *e = world->imp[world->n_imp++];
+            e[0] = v[0] / l; e[1] = v[1] / l; e[2] = v[2] / l;
+            e[3] = l * 0.01f * (float)video_tick_rate();
+        }
+    }
     if (rb_trace())
         fprintf(stderr, "[rigid] world %d impulse (%.0f, %.0f, %.0f) -> awake\n",
                 w, v[0], v[1], v[2]);
+    return 1;
+}
+
+int rb_world_spin(int object_slot, const float axis[3], float strength)
+{
+    int w = rb_world_for_object(object_slot);
+    if (w < 0) return 0;
+    SimWorld *world = &s_worlds[w];
+    float l = sqrtf(v_dot(axis, axis));
+    if (l > 0.0f && world->n_tor < 10) {   /* FUN_8c0a41f4, body+0x120 / +0x1c4 */
+        float *e = world->tor[world->n_tor++];
+        e[0] = axis[0] / l; e[1] = axis[1] / l; e[2] = axis[2] / l; e[3] = strength;
+    }
+    world->awake = 1;
     return 1;
 }
 
@@ -462,6 +524,338 @@ static void step_world(SimWorld *world, float dt)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* (1003) the DC solver, read from the SH-4 disassembly                */
+/* ------------------------------------------------------------------ */
+/*
+ * FUN_8c0a425c (per world, once per LOGIC tick): FUN_8c0a4484(world,
+ * T = 1/(fps>>1)), then the object follows its body --
+ *     obj = 100 * x - R * def+0x20,  obj rotation = R.
+ * FUN_8c0a4484, one tick:
+ *     t0 = 0, tEnd = T; while T > t0:
+ *         ++iter > 10 -> give up (> 5 sets body+0x7c, the body-body skip);
+ *         forces (FUN_8c0a5f8c) on the current buffer, integrate (FUN_8c0a62fc)
+ *         by tEnd - t0 into the other, vertices (FUN_8c0a61fc), collide
+ *         (FUN_8c0a538a);
+ *         clear -> accept, t0 = tEnd, tEnd = T;
+ *         penetrating -> |v| into the hit maximum, bisect [t0, tEnd] down to
+ *         0.005 (0x8c0a470e), integrate to the last clear time, impulse
+ *         response (FUN_8c0a5b08), accept that.
+ *     then both force lists are emptied, and with a hit event 0x12 goes
+ *     to the object's first script with (int)max |v| -- SIMULATION units,
+ *     so the handlers' 5.5 / 1 thresholds are 550 / 100 world units/s.
+ * Forces: F = g/w + sum dir*s/w (g = (0,-10,0), 0x8c13c858; w = body[0] =
+ *     1/def[0]); |v| < 1 -> F -= 2*k_lin*v, else F -= k_quad*|v|^2*v;
+ *     tau = sum axis*s/w - 2*k_ang*omega.
+ * Integrate by dt: x += v dt;  R += dt [omega]x R  (FUN_8c09b048/b0c8/
+ *     af9c, then orthonormalised FUN_8c09b166);  v += F dt w -- any
+ *     |v_i| > 100 resets the body (FUN_8c0a6b04, API[121]'s path);
+ *     L += tau dt;  Iw = R diag(def+0x14) R^T;  omega = Iw L.
+ * Vertices: world = R * (API[113] value / 100) + x (FUN_8c0c8ef4 divides).
+ * Collide: every vertex's swept segment old -> new (x100, world units)
+ *     against the _dec tree, mask 0x3000 / mode 0x8004 (FUN_8c0470da);
+ *     the first hit gives normal, vertex and material (& 0xf).
+ * Response (no friction, e = def[0x04]):
+ *     r = R l;  vn = (v + omega x r) . n;
+ *     j = -(1+e) vn / (w + ((Iw (r x n)) x r) . n);
+ *     v += j n w;  L += r x (j n);  omega = Iw L.
+ * PORT DEVIATIONS: the normal is turned against the vertex velocity (the
+ * .ACT winding gives no side -- the ROM uses it as stored); the room-ground
+ * tier of rb_world_query() stands in where _dec has no polygon (789); the
+ * second collider FUN_8c0a492c (G_8c2402dc) and body-vs-body (FUN_8c0a5d04)
+ * are not built -- every corpus world has one body.
+ */
+#define DC_T_MIN 0.005f
+
+typedef struct { float x[3], R[9], v[3], L[3], Iw[9], w[3]; } DcState;
+typedef struct { float n[3]; int vtx; unsigned mat; } DcHit;
+
+static int rb_use_dc(void)
+{
+    static int c = -1;
+    if (c < 0) c = getenv("HH_RB_PORT") ? 0 : 1;
+    return c;
+}
+int rb_solver_is_dc(void) { return rb_use_dc(); }
+
+static void m3_vec(const float M[9], const float v[3], float o[3])
+{
+    float a = v[0], b = v[1], c = v[2];
+    o[0] = M[0]*a + M[1]*b + M[2]*c;
+    o[1] = M[3]*a + M[4]*b + M[5]*c;
+    o[2] = M[6]*a + M[7]*b + M[8]*c;
+}
+static void v_cross(const float a[3], const float b[3], float o[3])
+{
+    float x = a[1]*b[2] - a[2]*b[1], y = a[2]*b[0] - a[0]*b[2], z = a[0]*b[1] - a[1]*b[0];
+    o[0] = x; o[1] = y; o[2] = z;
+}
+static float v_len(const float a[3]) { return sqrtf(v_dot(a, a)); }
+
+/* obj_local_to_world()'s ROM euler terms (0x8c011434), and back. */
+static void euler_to_R(const float r[3], float R[9])
+{
+    float sa = sinf(r[0]), ca = cosf(r[0]), sb = sinf(r[1]), cb = cosf(r[1]);
+    float sc = sinf(r[2]), cc = cosf(r[2]);
+    R[0] = cb*cc;            R[1] = cb*sc;            R[2] = -sb;
+    R[3] = sa*sb*cc - ca*sc; R[4] = sa*sb*sc + ca*cc; R[5] = sa*cb;
+    R[6] = ca*sb*cc + sa*sc; R[7] = ca*sb*sc - sa*cc; R[8] = ca*cb;
+}
+static void R_to_euler(const float R[9], float r[3])
+{
+    float sb = -R[2];
+    if (sb > 1.0f) sb = 1.0f;
+    if (sb < -1.0f) sb = -1.0f;
+    r[1] = asinf(sb);
+    r[2] = atan2f(R[1], R[0]);
+    r[0] = atan2f(R[5], R[8]);
+}
+static void orthonormalize(float R[9])   /* FUN_8c09b166: rows, Gram-Schmidt */
+{
+    float *a = R, *b = R + 3, *c = R + 6;
+    float l = v_len(a); if (l > 0.0f) { a[0] /= l; a[1] /= l; a[2] /= l; }
+    float d = v_dot(a, b);
+    b[0] -= d*a[0]; b[1] -= d*a[1]; b[2] -= d*a[2];
+    l = v_len(b); if (l > 0.0f) { b[0] /= l; b[1] /= l; b[2] /= l; }
+    v_cross(a, b, c);
+}
+static void inertia_world(const RigidBodyDef *def, const float R[9], float Iw[9])
+{
+    const float d[3] = { def->prop_14[0], def->prop_14[1], def->prop_14[2] };
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            Iw[i*3+j] = R[i*3+0]*d[0]*R[j*3+0] + R[i*3+1]*d[1]*R[j*3+1] + R[i*3+2]*d[2]*R[j*3+2];
+}
+static float inv_mass(const RigidBodyDef *def)   /* body[0] = 1/def[0] (0x8c0a3ddc) */
+{
+    return (def->f0 != 0.0f) ? 1.0f / def->f0 : 1.0f;
+}
+
+static void dc_load(const SimWorld *w, DcState *S)
+{
+    memcpy(S->x, w->x, sizeof S->x); memcpy(S->R, w->R, sizeof S->R);
+    memcpy(S->v, w->v, sizeof S->v); memcpy(S->L, w->L, sizeof S->L);
+    memcpy(S->Iw, w->Iw, sizeof S->Iw); memcpy(S->w, w->w, sizeof S->w);
+}
+static void dc_store(SimWorld *w, const DcState *S)
+{
+    memcpy(w->x, S->x, sizeof S->x); memcpy(w->R, S->R, sizeof S->R);
+    memcpy(w->v, S->v, sizeof S->v); memcpy(w->L, S->L, sizeof S->L);
+    memcpy(w->Iw, S->Iw, sizeof S->Iw); memcpy(w->w, S->w, sizeof S->w);
+}
+
+/* The body takes the object's place (a sleeping body follows its object,
+ * FUN_8c0a425c); velocities are kept, the DC never clears L on sleep. */
+static void dc_begin(SimWorld *w, const RigidBodyDef *def, const GameObject *o)
+{
+    euler_to_R(o->rot, w->R);
+    float off[3]; m3_vec(w->R, def->prop_20, off);
+    for (int k = 0; k < 3; k++) w->x[k] = (o->pos[k] + off[k]) * 0.01f;
+    inertia_world(def, w->R, w->Iw);
+    m3_vec(w->Iw, w->L, w->w);
+    w->dc_init = 1;
+}
+
+static void dc_forces(const SimWorld *wd, const RigidBodyDef *def, const DcState *S,
+                      float F[3], float tau[3])
+{
+    float wm = inv_mass(def);
+    F[0] = 0.0f; F[1] = -10.0f / wm; F[2] = 0.0f;
+    tau[0] = tau[1] = tau[2] = 0.0f;
+    for (int i = 0; i < wd->n_imp; i++)
+        for (int k = 0; k < 3; k++) F[k] += wd->imp[i][k] * wd->imp[i][3] / wm;
+    for (int i = 0; i < wd->n_tor; i++)
+        for (int k = 0; k < 3; k++) tau[k] += wd->tor[i][k] * wd->tor[i][3] / wm;
+    float sp = v_len(S->v);
+    float kd = (sp < 1.0f) ? 2.0f * def->k_lin : def->k_quad * sp * sp;
+    for (int k = 0; k < 3; k++) F[k] -= S->v[k] * kd;
+    for (int k = 0; k < 3; k++) tau[k] -= S->w[k] * 2.0f * def->k_ang;
+}
+
+/* Returns 0, or -1 when the velocity guard (> 100 per axis) fired. */
+static int dc_integrate(const SimWorld *wd, const RigidBodyDef *def, const DcState *S,
+                        float dt, DcState *N)
+{
+    float F[3], tau[3];
+    dc_forces(wd, def, S, F, tau);
+    float wm = inv_mass(def);
+    float W[9] = { 0.0f, -S->w[2], S->w[1],  S->w[2], 0.0f, -S->w[0],  -S->w[1], S->w[0], 0.0f };
+    for (int k = 0; k < 3; k++) N->x[k] = S->x[k] + S->v[k] * dt;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            N->R[i*3+j] = S->R[i*3+j] + dt * (W[i*3+0]*S->R[0*3+j] + W[i*3+1]*S->R[1*3+j] + W[i*3+2]*S->R[2*3+j]);
+    for (int k = 0; k < 3; k++) N->v[k] = S->v[k] + F[k] * dt * wm;
+    if (fabsf(N->v[0]) > 100.0f || fabsf(N->v[1]) > 100.0f || fabsf(N->v[2]) > 100.0f) return -1;
+    for (int k = 0; k < 3; k++) N->L[k] = S->L[k] + tau[k] * dt;
+    orthonormalize(N->R);
+    inertia_world(def, N->R, N->Iw);
+    m3_vec(N->Iw, N->L, N->w);
+    return 0;
+}
+
+static void dc_vertex(const RigidBodyDef *def, const DcState *S, int i, float out[3])
+{
+    float l[3] = { def->verts[i][0] * 0.01f, def->verts[i][1] * 0.01f, def->verts[i][2] * 0.01f };
+    m3_vec(S->R, l, out);
+    for (int k = 0; k < 3; k++) out[k] = (out[k] + S->x[k]) * 100.0f;
+}
+
+/* PORT RULE (1003): the DC's leaf test is a two-sided 0.1 skin (docs/
+ * formats.md, FUN_8c045f7c), and a script-placed prop can stand with its
+ * lowest vertex a few units inside its table (S27_HQ_3's cans: 2.7) -- the
+ * first push then caught the table top from below and slammed the can
+ * down.  Here the normal is turned to the side of the body's centre, and a
+ * crossing counts only when the vertex moves AGAINST it, i.e. into the
+ * surface from the body's own side; leaving it is no contact. */
+static int dc_collide(const RigidBodyDef *def, const DcState *A, const DcState *B, DcHit *h)
+{
+    s_query_lift = 0.0f;
+    const float c[3] = { A->x[0] * 100.0f, A->x[1] * 100.0f, A->x[2] * 100.0f };
+    for (int i = 0; i < def->vert_count; i++) {
+        float a[3], b[3];
+        dc_vertex(def, A, i, a);
+        dc_vertex(def, B, i, b);
+        ActHit hit;
+        if (!rb_world_query(a, b, &hit)) continue;
+        {
+            float n[3] = { hit.normal[0], hit.normal[1], hit.normal[2] };
+            float cp[3] = { c[0] - hit.point[0], c[1] - hit.point[1], c[2] - hit.point[2] };
+            if (v_dot(cp, n) < 0.0f) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
+            float d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+            if (!(v_dot(d, n) < 0.0f)) continue;
+            hit.normal[0] = n[0]; hit.normal[1] = n[1]; hit.normal[2] = n[2];
+        }
+        {
+            static int said = 0;
+            if (getenv("HH_RB_DC_HITS") && said < 12) { said++;
+                fprintf(stderr, "[rbdc] Treffer v%d t %.3f n (%.2f, %.2f, %.2f) a.y %.2f b.y %.2f hit.y %.2f poly %d\n",
+                        i, hit.t, hit.normal[0], hit.normal[1], hit.normal[2], a[1], b[1], hit.point[1], hit.poly_index); }
+        }
+        memcpy(h->n, hit.normal, sizeof h->n);
+        h->vtx = i;
+        h->mat = (unsigned)hit.surface_mask & 0xfu;
+        return 1;
+    }
+    return 0;
+}
+
+static void dc_response(const RigidBodyDef *def, DcState *N, const DcHit *h)
+{
+    float wm = inv_mass(def), e = def->f1;
+    float l[3] = { def->verts[h->vtx][0] * 0.01f, def->verts[h->vtx][1] * 0.01f, def->verts[h->vtx][2] * 0.01f };
+    float r[3], vp[3], n[3] = { h->n[0], h->n[1], h->n[2] };
+    m3_vec(N->R, l, r);
+    v_cross(N->w, r, vp);
+    for (int k = 0; k < 3; k++) vp[k] += N->v[k];
+    float vn = v_dot(vp, n);
+    if (vn > 0.0f) return;       /* already separating along the outward normal */
+    float t[3], u[3], kk[3];
+    v_cross(r, n, t);
+    m3_vec(N->Iw, t, u);
+    v_cross(u, r, kk);
+    float den = wm + v_dot(kk, n);
+    if (!(den > 0.0f)) return;
+    float j = -(1.0f + e) * vn / den;
+    float J[3] = { n[0]*j, n[1]*j, n[2]*j }, rJ[3];
+    for (int k = 0; k < 3; k++) N->v[k] += J[k] * wm;
+    v_cross(r, J, rJ);
+    for (int k = 0; k < 3; k++) N->L[k] += rJ[k];
+    m3_vec(N->Iw, N->L, N->w);
+}
+
+/* FUN_8c0d0096 for one body. */
+static int dc_sleep_test(const RigidBodyDef *def, const SimWorld *w)
+{
+    float v[3] = { w->v[0], w->v[1], w->v[2] };
+    if (v[1] < 0.0f && v[1] > -0.35f) v[1] = 0.0f;
+    if (!(w->x[1] < -200.0f) && !(v_len(w->w) < 0.35f && v_len(v) < 0.25f)) return 0;
+    float d = w->R[4];             /* (R * up) . up, either matrix convention */
+    if (def->k_up > 1.0f - d || 0.01f > 1.0f - d) return 1;
+    return (def->k_up > d && d > def->k_side);
+}
+
+static void dc_step_world(SimWorld *world, float T)
+{
+    if (!world->used || !world->lead || world->object_slot < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    GameObject *obj = mgr ? objman_get(mgr, world->object_slot) : NULL;
+    if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE) || (obj->flags & OBJ_FLAG_STATIC)) return;
+    const RigidBodyDef *def = (world->def >= 0) ? &s_defs[world->def] : NULL;
+    if (!def || def->vert_count <= 0) return;
+    if (!world->awake) { world->dc_init = 0; return; }
+    if (!world->dc_init) dc_begin(world, def, obj);
+
+    DcState cur, nxt, tmp;
+    dc_load(world, &cur);
+    float t0 = 0.0f, tEnd = T, maxsp = 0.0f;
+    int iter = 0, hit_any = 0;
+    unsigned hit_mat = 0;
+    while (T > t0) {
+        if (++iter > 10) break;
+        if (dc_integrate(world, def, &cur, tEnd - t0, &nxt) < 0) goto reset;
+        DcHit h;
+        if (!dc_collide(def, &cur, &nxt, &h)) { cur = nxt; t0 = tEnd; tEnd = T; continue; }
+        float sp = v_len(cur.v);
+        if (sp > maxsp) { maxsp = sp; hit_any = 1; }
+        hit_mat = h.mat;
+        float lo = t0, hi = tEnd;
+        while (hi - lo > DC_T_MIN) {
+            float mid = (lo + hi) * 0.5f;
+            DcHit h2;
+            if (dc_integrate(world, def, &cur, mid - t0, &tmp) < 0) goto reset;
+            if (dc_collide(def, &cur, &tmp, &h2)) { hi = mid; h = h2; }
+            else lo = mid;
+        }
+        if (dc_integrate(world, def, &cur, lo - t0, &nxt) < 0) goto reset;
+        dc_response(def, &nxt, &h);
+        cur = nxt; t0 = lo; tEnd = T;
+    }
+    dc_store(world, &cur);
+    world->n_imp = world->n_tor = 0;
+
+    {   /* FUN_8c0a425c: the object follows */
+        float off[3]; m3_vec(world->R, def->prop_20, off);
+        for (int k = 0; k < 3; k++) obj->pos[k] = 100.0f * world->x[k] - off[k];
+        R_to_euler(world->R, obj->rot);
+    }
+    {   /* HH_RB_DC_TRACE=<world>: one line per tick */
+        static int tw = -2;
+        if (tw == -2) { const char *e = getenv("HH_RB_DC_TRACE"); tw = e ? atoi(e) : -1; }
+        if (tw == (int)(world - s_worlds))
+            fprintf(stderr, "[rbdc] w%d obj (%.0f, %.0f, %.0f) v (%.2f, %.2f, %.2f) |w| %.2f up.y %.2f iter %d\n",
+                    tw, obj->pos[0], obj->pos[1], obj->pos[2], world->v[0], world->v[1], world->v[2],
+                    v_len(world->w), world->R[4], iter);
+    }
+    if (rb_trace() && !world->traced) {
+        world->traced = 1;
+        fprintf(stderr, "[rigid] world %d (DC) first tick: x=(%.2f, %.2f, %.2f) v=(%.2f, %.2f, %.2f) |w|=%.2f\n",
+                (int)(world - s_worlds), world->x[0], world->x[1], world->x[2],
+                world->v[0], world->v[1], world->v[2], v_len(world->w));
+    }
+    if (hit_any && obj->linked_script_count > 0) {
+        int ran = asb_object_fire(obj, 0x12, (uint32_t)(int)maxsp, hit_mat, 1);
+        if (rb_trace() || ran)
+            fprintf(stderr, "[rigid] world %d hit (DC): event 0x12 (speed %d sim = %.0f/s, material %u) -> '%s' %s\n",
+                    (int)(world - s_worlds), (int)maxsp, maxsp * 100.0f, hit_mat,
+                    obj->name[0] ? obj->name : "?", ran ? "handled" : "no handler");
+    }
+    if (dc_sleep_test(def, world)) {
+        world->awake = 0; world->dc_init = 0;
+        world->v[0] = world->v[1] = world->v[2] = 0.0f;
+        world->w[0] = world->w[1] = world->w[2] = 0.0f;
+        if (rb_trace())
+            fprintf(stderr, "[rigid] world %d asleep (DC) at (%.0f, %.0f, %.0f)\n",
+                    (int)(world - s_worlds), obj->pos[0], obj->pos[1], obj->pos[2]);
+    }
+    return;
+reset:
+    fprintf(stderr, "[rigid] world %d: velocity guard (> 100 sim) -> reset (FUN_8c0a6b04)\n",
+            (int)(world - s_worlds));
+    world->n_imp = world->n_tor = 0;
+    memset(world->L, 0, sizeof world->L);
+    rb_world_notify_owner(world->object_slot);
+}
+
 /* HH_RB_TEST=1 loads the real DSO_GRENADE.ASB once a level's collision
  * tree is up.  Nothing in this port throws a grenade yet, and all three
  * scripts that use this family (DSO_GRENADE, DECOY, DSO_XMUSTCAN) are
@@ -529,6 +923,14 @@ static void rb_selftest(void)
 void rb_step_all(float dt)
 {
     rb_selftest();
+    if (rb_use_dc()) {
+        /* (1003) FUN_8c0cfb88 runs in the logic tick: T = 1/(fps>>1) each */
+        int steps = asb_logic_steps();
+        float T = 1.0f / (float)video_tick_rate();
+        for (int st = 0; st < steps; st++)
+            for (int i = 0; i < s_world_count; i++) dc_step_world(&s_worlds[i], T);
+        return;
+    }
     if (dt <= 0.0f) return;
     for (int i = 0; i < s_world_count; i++) step_world(&s_worlds[i], dt);
 }

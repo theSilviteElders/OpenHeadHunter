@@ -101,6 +101,13 @@ int grenade_pool_throw(const float pos[3], const float vel[3], int owner)
         sl->exploded = 0;
         rb_world_set_lead(sl->grenade, 1);
         int pushed = rb_world_impulse(sl->grenade, vel);
+        {   /* (1003) FUN_8c07734c gives the body its spin too (FUN_8c0a41f4):
+             * FUN_8c01b404, the enemy throw, passes normalize(1,1,1) x 30
+             * (0x8c01b7c0..d4).  The other three callers (0x8c05b6c0,
+             * 0x8c0b4d22, 0x8c108222) are not read; they get the same. */
+            const float axis[3] = { 1.0f, 1.0f, 1.0f };
+            rb_world_spin(sl->grenade, axis, 30.0f);
+        }
         asb_broadcast_event_to_object(sl->grenade, GRENADE_EVENT_THROWN, 0, 0);
         g->flags |= OBJ_FLAG_VISIBLE;     /* DSO_GRENADE's API[22] does the same */
         fprintf(stderr, "[grenade] slot %d thrown from (%.0f, %.0f, %.0f) v=(%.0f, %.0f, %.0f)%s\n",

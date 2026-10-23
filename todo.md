@@ -64309,3 +64309,31 @@ Die Absage „Schadensweg des Ports existiert nicht“ war seit (722) überholt 
 - Ohne Flag: 15 Treffer, die erste schwere Reaktion beim Stand 28 („total 28 → kind 2“).
 - Mit Prüfstand: 15 Treffer, schwer ab dem ersten („total 7 → kind 2“, „total 14 → kind 2“).
 - Regression 11/12/27: `err=0`.
+
+## (978) Der Granatwurf der Gegner nachgelesen: `FUN_8c01b404`; Abwurfpunkt und Ziel übernommen
+
+Offener Punkt aus (943): „Port-Ballistik, der Bahnrechner `FUN_8c01b404` ist ungelesen“.
+
+**ROM `FUN_8c01b404(ziel_aufgabe, …)`** (Aufruf über einen Zeiger, `--find-calls` findet keinen):
+- `+0x4c54 ≠ 0` → schon geworfen, Rücksprung. Am Ende `+0x4c54 = 1`.
+- **Abwurfpunkt:** lokal (−40, 120, −90) durch die Matrix des Werfers (`FUN_8c09b2e8`), also 90 vor dem Körper und 40 zur Seite.
+- **Ziel:** Jack (`0x8c2e1a64`) mit **y − 50**.
+- **Bogenwurf-Merker** `S54`:
+  - Der Strahl vom Gegner zu Jack trifft etwas in weniger als 200 vor Jack (`FUN_8c0470da`, 40000), **oder**
+  - der Boden 200 vor Jack (`FUN_8c077d9c`) liegt mehr als 50 über Jacks Boden.
+- **Abstand:** `d = |Jack − Hand| · (1 + c · rand(−7, 7))` (Faktor im Literalpool 0x8c01b680).
+- **Stärke:**
+
+  | | Haltung `+0x4c40 == 2` | sonst |
+  |---|---|---|
+  | normal | (√(0,0025 + 0,0185·d) + 0,05) / 0,01485 − 70 | k = 0,017 |
+  | Bogen | (√(0,0025 + 0,025·d) + 0,05) / 0,01485, ohne −70 | k = 0,024 |
+
+- **Richtung:** fest lokal (0, 0,25 + 0,01·rand(−3, 3), −0,5), normiert und mit dem Werfer gedreht (`FUN_8c09aee0`). Das ergibt 26,6° über der Blickrichtung; gezielt wird nur über die Ausrichtung des Werfers.
+- **Wurf:** `FUN_8c07734c(hand, (richtung, stärke), ((1, 1, 1)/√3, 30), 0, 0)`. Die Stärke geht als **Impuls** in den DC-Starrkörperlöser (`FUN_8c0a4168`), mit dessen Dämpfung (API[116]/[117]) und Schwerkraft (0, −10, 0).
+
+**Port:**
+- **Übernommen**, weil vom Löser unabhängig: Abwurfpunkt und Ziel (`grenade_hand_point()` an allen drei Wurfstellen; Ziel y − 50 statt + 20). Kontrollarm `HH_GRENADE_PORTHAND=1`.
+- **Nicht übernommen:** die Stärkeformel und der feste Winkel. Sie gehören zum DC-Löser mit Dämpfung. Im Ersatzlöser des Ports (g = 1000, ohne Dämpfung) bräuchte ein fester 26,6°-Wurf auf 1300 Einheiten 1,14 s und explodierte vor dem 1-s-Zünder in der Luft, wie der 45°-Versuch in (943). Die Port-Ballistik (Flugzeit 0,85/0,95 s) bleibt.
+
+**Messung** (S22_GS, `HH_GRENADE_ALWAYS=1`, 110 s): beide Arme 2 Würfe, 1 Heldentreffer, 2× verbaut. Einschlag neu 42, alt 136 Einheiten von Jack. Regression 11/12/27: `err=0`.

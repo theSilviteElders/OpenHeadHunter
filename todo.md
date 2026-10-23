@@ -64943,3 +64943,21 @@ Fortsetzung von (998). Der Countdown war headless nicht erreichbar und danach un
 **Gegenprobe LICENCE_A01** (Katalog 33, Startziffer per Aufsatz): beide Arme zeigen die Aufsätze, nur 59 Pixel Unterschied, wo Aufsatz und Text überlappen. Regression 11/12/27: `err=0`. **Balken 3: 446/619.**
 
 **Nebenbefund, offen:** In der reinen Skriptszene 5060HZ setzt der Port Jack ins Bild (ohne Aufsatz sichtbar). Die DC hat dort keinen Helden.
+
+## (1002) Absagen auf cd1 nachgeprüft; Bankhack-Tabelle 0x8c13cbd0 ist tot
+
+**Absagen mit Nachfrage auf cd1** (`progress_bars.py --verbose`, nach Aufrufzahl). Die drei größten geprüft:
+- **API[432] (30):** bleibt; `acm_play_start()` erledigt die Arbeit schon mit, Verdrahten startete den Tonruf doppelt.
+- **API[300] (15):** bleibt; fünf Schreibvorgänge ohne Leser im Port, einzeln begründet.
+- **API[146] (7):** bleibt. Die Begründung „niemand schreibt 3 in 0x8c2051cc“ ist nachgezählt: Schreiber bei 0x8c032660 (0), 0x8c036a38 (1) und 0x8c036ac6 (2). Auch über die Nachbarbasis 0x8c2051c8 schreibt niemand mit Versatz +4.
+
+Die übrigen (363, 245, 8, 147, 116–118) tragen belegte Absagen: DC liest nicht, Warteschlange ohne Füller, einziger Wert ändert nichts, Starrkörperlöser (982). **Auf cd1 ist die Absagenliste damit abgearbeitet.** Die 44 Einträge ohne Grundsatz haben keinen Aufrufer im Korpus.
+
+**Levelläufe** S22_GS, S27_HQ_1, MALL_MF (je 40 s): keine Meldung über Fehlendes. DYNO-Typskripte 4/15/15 verknüpft, 0 fehlen.
+
+**0x8c13cbd0** (offen seit (989)):
+- 9 Punkte = 108 Bytes, im Hakenprolog nach `r15+0x28` kopiert (0x8c0aa376..80).
+- Alle Stapelzugriffe des Hakens 0x8c0aa328..0x8c0ab700 gezählt: +4 (Zeitgrenzen), 0x94/0x100/0x16c (Brett, Blickziel, Auge, je 5×) und Locals ab 0x1d8. **+0x28 kommt nie vor.**
+- Die Tabelle wird kopiert und nie gelesen, ein Überbleibsel. Nicht gebaut, Kommentar in `bankhack_ui.c`.
+
+**Nebenbefund 5060HZ (1001) geklärt:** Modus 24 (0x020f) hat Bit 0x001 (2D-/Weltdurchgang). Das ROM hat keine „kein Held“-Regel für diese Szene. Jack liegt im Port hinter dem deckenden Testbild und ist unsichtbar. Nicht weiter verfolgt.

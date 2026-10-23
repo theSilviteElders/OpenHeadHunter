@@ -24,7 +24,11 @@
 
 #define AIM_BONE_LAST   14        /* FUN_8c07f258(.., 0, 14): 0..14 inclusive */
 #define AIM_MIN_WEIGHT  0.01f     /* 0x8c1102b0 */
-#define AIM_HOLD_S      1.0f      /* ctx+0x10c = fps frames */
+/* (981) ctx+0x10c = (int)((fps>>1) * 2.0 / G) (0x8c10f754..0x8c10f774),
+ * -1 je Takt (0x8c10f5e6): fps Takte zu 1/(fps>>1) s = 2 s, nicht 1 s
+ * (derselbe Lesefehler wie der Granatenzuender, 980).
+ * HH_AIM_HOLD1=1 = Kontrollarm. */
+#define AIM_HOLD_S      (getenv("HH_AIM_HOLD1") ? 1.0f : 2.0f)
 #define AIM_PITCH_DECAY 0.7f      /* 0x8c10f740 */
 /* (795) the weapon Jack carries, ctx+0x1ac */
 #define AIM_WEAPON      hero_weapon_current()
@@ -33,7 +37,7 @@
 static float s_v, s_m;            /* ctx+0x104, ctx+0x108 */
 static float s_height;            /* ctx+0x220 */
 static float s_aim;               /* ctx+0xfc of this frame */
-static float s_hold;              /* ctx+0x10c, seconds here */
+static float s_hold;              /* ctx+0x10c, seconds here (fps Takte = 2 s) */
 static float s_fire_t = -1.0f;    /* ctx+0x118 as time; < 0 = at rest */
 static int   s_pending;           /* ctx+0x128 */
 static float s_reload_f = -1.0f;  /* ctx+0x134 in 30-Hz frames; < 0 = none */

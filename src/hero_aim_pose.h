@@ -10,8 +10,8 @@
  * with the target
  *     T = 1, S 0.4, R 0.6   while a target is LOCKED (ctx+0x290) and no
  *                           shot is pending, or while the hold timer
- *                           ctx+0x10c runs (a shot sets it to fps frames =
- *                           one second, 0x8c10f75c), or a shot is pending;
+ *                           ctx+0x10c runs (a shot sets it to fps frames at
+ *                           1/(fps>>1) s each = TWO seconds, 0x8c10f75c, (981)), or a shot is pending;
  *     T = 0, S 0.2, R 0.2   otherwise, and always for weapons 7/8/9.
  * A shot only LEAVES the barrel once v > 0.99 and the aim factor ctx+0xfc
  * > 0.9 (0x8c10f77e / 0x8c10f78e) -- the gun has to be up first.
@@ -38,7 +38,7 @@ struct GameObject;
 /* Once a frame, after hero_target_tick: aim = ctx+0xfc, g = 30-Hz frames. */
 void  hero_aim_pose_tick(const struct GameObject *hero, float aim, float g);
 /* A shot was fired: the fire frame (ctx+0x118) runs from 0 and the gun
- * stays up for a second (ctx+0x10c). */
+ * stays up for two seconds (ctx+0x10c, fps ticks at 1/(fps>>1) s -- (981)). */
 void  hero_aim_pose_fire(void);
 /* ctx+0x104 > 0.99 -- the DC's gate for a shot (with aim > 0.9). */
 int   hero_aim_pose_up(void);

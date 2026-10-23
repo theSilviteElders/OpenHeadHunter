@@ -64396,3 +64396,20 @@ Port-Ballistik bleibt Standard.
 **Messung** (S22_GS, `HH_GRENADE_ALWAYS=1`, 110 s): 2 Würfe, 1 Heldentreffer in beiden Armen. Die Granate liegt jetzt 1 s länger, bevor sie zündet. Regression 11/12/27: `err=0`.
 
 **Nächster Schritt:** `FUN_8c0d0096` (Ruhekontakt, Reibung). Danach den Port-Löser für Granaten auf Normalrückprall umstellen und den DC-Wurf übernehmen.
+
+## (981) „fps Bilder = 1 s“ war zweimal falsch: auch die Zielhaltung nach dem Schuss dauert 2 s
+
+(980) fand beim Granatenzünder, dass **fps Takte** zu je 1/(fps>>1) s zwei Sekunden sind, nicht eine. Die Suche nach derselben Übersetzung im Port:
+- **`mine_pool.c`:** rechnet richtig („modulo fps ticks (2 s)“).
+- **`hero_aim_pose.c`:** `AIM_HOLD_S 1.0 /* ctx+0x10c = fps frames */`, falsch.
+
+**ROM** (`FUN_8c10ee2c`):
+- Ein Schuss setzt `ctx+0x10c = (int)((fps>>1) · 2,0 / G)` (0x8c10f754..0x8c10f774, `G_8c147b44` = 1,0), also fps Takte.
+- Jeder Takt zieht 1 ab (0x8c10f5e6, nur ohne ausstehenden Schuss `ctx+0x128` und bei `ctx+0x130 == 0`).
+- Solange der Zähler läuft, bleibt die Waffe oben (T = 1 der Feder aus (794)): **2 s**.
+
+**Port:** `AIM_HOLD_S` = 2,0 s (`hero_aim_pose.c/.h`, beide Kommentare berichtigt). Kontrollarm `HH_AIM_HOLD1=1`.
+
+**Messung** (S48_HQ_2, `HH_FIRE_TEST=1`, `HH_AIM_POSE_TRACE=1`, 40 s): höchste Haltezeit 2,00 statt 1,00. Weil der Feuertest laufend nachschießt, ist die Haltung in beiden Armen gleich lange aktiv (11 von 23 Spurzeilen); sichtbar wird der Unterschied erst nach dem letzten Schuss ohne Zielerfassung. Regression 11/12/27: `err=0`.
+
+> **Regel:** Ein ROM-Zähler, der bis `fps` oder `(fps>>1)<<1` läuft, misst **zwei** Sekunden. Der Takt der Spiellogik ist fps>>1 je Sekunde (Weltschritt 1/(fps>>1), Ereigniszeitgeber 30/s).

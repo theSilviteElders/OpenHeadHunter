@@ -64481,3 +64481,27 @@ Offener Punkt: „der Port lädt zu jedem Objekt das gleichnamige `.AOA` und spi
 **Messung Cutscene** (S48_HQ_2, 40 s): beide Arme 5 Posen geladen, dieselben `[acm]`-Zeilen. Regression 11/12/27: `err=0`.
 
 **Nicht geändert:** das automatische Laden selbst in `objman_create_from_aob()`. Es verschiebt nur die Clipnummern um eins (die DC zählt die CHCK-Plätze ab 0), und alle Leser benutzen die gemerkten Nummern. Ein Entfernen wäre DC-treu, aber ohne sichtbare Wirkung, und berührt rund 30 Erzeuger.
+
+## (984) API[434] gebaut: Weltobjekt-Akteure einer Cutscene zurücksetzen (`FUN_8c04bd68`)
+
+Offen seit (561): „welche `.ACM`-Spurart mit `+0xc == 4` gemeint ist, ist offen. Wer es auflöst: `FUN_8c04bd68` lesen und sein `+0xc` gegen den Satzaufbau halten.“
+
+**ROM:**
+- **`FUN_8c04bd68(szene)`** (0x8c04bd68..0x8c04be0a) läuft über die Spuren der Szene (`+0x8`, Zahl `+0x24`). Es nimmt nur Spuren mit `spur[0] == 0` und `spur[+0xc] == 4`.
+- **Dieselben zwei Felder** fragt `FUN_8c04a6d4` (API[431]) ab: `spur[0] == 0` ist dort der CTCH-Zweig (0x8c04a706), `spur[+0xc]` die Akteursart (`== 1`/`== 2` bei 0x8c04a72e/32). Das ist genau `AcmTrack.kind == ACM_CTCH` und `f[0]` (`ACM_ACTOR_WORLD` = 4) dieses Ports. Die Frage aus (561) ist damit beantwortet.
+- **Je Spur:**
+  - Weltobjekt über die Beschriftung `spur[+0x8]` (`FUN_8c056848`);
+  - ohne Treffer: „Error! World Object doesn't exist in world:“;
+  - dann `obj+0x1e7 = 0`, `obj+0x1e5 = 0`, `obj+0x1e8 = 1` (0x8c04bdde..0x8c04bdf2).
+
+**Korpus** (2 Aufrufe auf cd1):
+- **S37_39_MALL_MF:** im Levelstart, solange Flagge (96, 26) nicht gesetzt ist, auf `e3_Mall_cut05`. Diese Szene hat die Weltobjekt-Spur `MF_SHAFT_GATE02` (das Lüftungsgitter, das Jack in der Szene öffnet).
+- **S22_GS:** auf `gas_cutx`. Die Szene hat nur Jack und den Biker, also auch auf der DC ohne Wirkung.
+
+**Port:** `api_434` (WIP `asb_api.c`) über `asb_get_cutscene()` und `asb_world_object_by_name()`. Kontrollarm `HH_API434=0`.
+
+**Messung** (S37_39_MALL_MF, 30 s):
+- Gelöst wird `MF_SHAFT_GATE02` (Objekt 383): Variante 0, Zeichenweg 0, **Zustand 0 → 1**.
+- Kein Skript dieses Levels liest den Zustand zurück (API[32]/[85]/[87]: 0 Aufrufe), und der Port zeichnet nichts nach `obj+0x1e8`. Das Feld ist für den 0xa4-Typsatz von `FUN_8c0f2ff4`. Die Umsetzung ist ROM-treu, aber heute ohne sichtbare Folge.
+
+Regression 11/12/27: `err=0`. **Balken 3: 439/619.**

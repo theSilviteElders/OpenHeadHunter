@@ -64337,3 +64337,37 @@ Offener Punkt aus (943): „Port-Ballistik, der Bahnrechner `FUN_8c01b404` ist u
 - **Nicht übernommen:** die Stärkeformel und der feste Winkel. Sie gehören zum DC-Löser mit Dämpfung. Im Ersatzlöser des Ports (g = 1000, ohne Dämpfung) bräuchte ein fester 26,6°-Wurf auf 1300 Einheiten 1,14 s und explodierte vor dem 1-s-Zünder in der Luft, wie der 45°-Versuch in (943). Die Port-Ballistik (Flugzeit 0,85/0,95 s) bleibt.
 
 **Messung** (S22_GS, `HH_GRENADE_ALWAYS=1`, 110 s): beide Arme 2 Würfe, 1 Heldentreffer, 2× verbaut. Einschlag neu 42, alt 136 Einheiten von Jack. Regression 11/12/27: `err=0`.
+
+## (979) Der freie Flug im DC-Starrkörperlöser: Maßstab 100, g = 10, Impuls = s·dt; der DC-Wurf passt noch nicht
+
+**ROM (freier Flug):**
+- **Weltschritt `FUN_8c0a425c`:** `FUN_8c0a4484(welt, 1/(fps>>1))`. Danach Objektposition = **100 · Körperposition** − R · Versatz (`satz+0x20`), Drehung aus dem Körper.
+  - 1 Simulationseinheit = 100 Welteinheiten. Schwerkraft (0, −10, 0) (`0x8c13c858`) = −1000 Welt/s², genau der Wert des Port-Integrators.
+- **Impuls `FUN_8c0a4168`:** hängt (Richtung, Stärke) an die Kraftliste des Körpers (`+0x80`, Zähler `+0x1c0`, höchstens 10); Drehimpulse an `+0x120`/`+0x1c4`. Beide Listen werden am Ende jedes Schritts geleert (0x8c0a47c8).
+- **Kräfte `FUN_8c0a5f8c`** je wachem Körper (`+0x78`), mit w = Körper`[0]`:
+  - F = g · w + Σ Richtung · Stärke / w;
+  - |v| < 1 → F −= v · 2 · satz[0x38], sonst F −= v · satz[0x40] · |v|²;
+  - Moment −= ω · 2 · satz[0x3c].
+- **Integration `FUN_8c0a62fc`:** pos += v · dt, v += F · dt · w; Drehung über `FUN_8c09b048`/`FUN_8c09b0c8`. Ab |v_i| > 100 Notbremse `FUN_8c0a6b04`.
+- **Kollision:** `FUN_8c0a538a`; bei Treffer Zeitbisektion bis 0,005 (0x8c0a470e), Antwort `FUN_8c0a5d04`/`FUN_8c0a5b08`. Nicht gelesen.
+- **`DSO_GRENADE.ASB`:**
+  - API[110](1,0, 0,5, 10, 0);
+  - API[111](10, 20, 10); API[115](1,5, 0,06, 30);
+  - API[116](0,08 / 0,5): linear und Winkel;
+  - **API[117](0): quadratisch = 0**, also keine Luftdämpfung über 100 Welt/s;
+  - API[118](±0,02).
+
+**Prüfstand `HH_GRENADE_ROMTHROW=1`:** der Wurf aus (978) mit Δv = s/30 Sim/s = 3,33 · s Welt/s, Masse 1 → w = 1.
+
+**Messung** (S22_GS, `HH_GRENADE_ALWAYS=1`): d = 1273 → s = 247, v = 822 Welt/s.
+- DC-Wurf: Explosion bei (25118, 557, 13852), etwa 540 vor Jack.
+- Port-Ballistik: (25149, 561, 13291), bei Jack.
+
+**Rechnung:** Für einen Treffer nach 1273 bräuchte der 26,6°-Wurf v ≈ 1120 (Faktor 4,5 statt 3,33). Der Bogenzweig (k = 0,024, ohne −70) käme mit demselben Faktor weit über das Ziel hinaus. Kein einzelner Faktor macht beide Zweige richtig.
+
+**Ungeklärt**, also nicht übernommen:
+- ob `Körper[0]` wirklich 1/`def[0]` ist;
+- ob ein Impuls mehrere Teilschritte wirkt;
+- wie weit die Granate nach dem Aufschlag springt und rollt (der Kollisionsteil ist ungelesen; lineare Dämpfung 0,08 erst unter 100 Welt/s).
+
+Port-Ballistik bleibt Standard.

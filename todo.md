@@ -64505,3 +64505,36 @@ Offen seit (561): „welche `.ACM`-Spurart mit `+0xc == 4` gemeint ist, ist offe
 - Kein Skript dieses Levels liest den Zustand zurück (API[32]/[85]/[87]: 0 Aufrufe), und der Port zeichnet nichts nach `obj+0x1e8`. Das Feld ist für den 0xa4-Typsatz von `FUN_8c0f2ff4`. Die Umsetzung ist ROM-treu, aber heute ohne sichtbare Folge.
 
 Regression 11/12/27: `err=0`. **Balken 3: 439/619.**
+
+## (985) API[327] ist eine Auswahlabfrage, kein Meldungskasten; dabei gefunden: versteckte Objekte waren benutzbar
+
+Gefunden über die Nachfrageliste (API[327], 1 Aufruf auf cd1). Die Absage lautete „No message-box system exists on this port“ und war doppelt überholt: Den Modaldialog gibt es seit API[351], und API[327] ist gar keiner.
+
+**ROM** (`FUN_8c027094` → `FUN_8c0c83b8` → `FUN_8c0c8130`), Einzelheiten in `src/choice_menu.h`:
+- **Aufbau:** Modus 8. Der Text wird an `:` zerlegt: Titel, dann die Optionen.
+- **Blockieren:** eine **verschachtelte Hauptschleife** `FUN_8c04efe0`, die Bilder zeichnet und den Modusrückruf `FUN_8c0c8490` ruft, bis er 0 liefert.
+- **Rückgabe** `G_8c151cc0`: Bestätigen (Achse 2) = Cursor + 1; Abbrechen (Achse 3) = letzte Option.
+- **Eingabe:** Cursor mit Umlauf, Sperre 10, dann 3 Bilder.
+- **Zeichnen:** Viereck Alpha 128 ab (8, 38); Titel weiß bei (10, 40); Optionen ab Zeile 2, gewählt `0xff00ff00`, sonst `0xffbbbbbb`; Spaltenumbruch über 460.
+- **Schrift:** ein Name bei `0x8c151cd0`, Vorgabe `Font_Estile`. Nur das Debugmenü setzt `DebugFont`; Modus 8 ist dessen Listenzeichner.
+
+**Port:** `src/choice_menu.c/.h` (neu, im Makefile).
+- Statt der verschachtelten Schleife hält das rufende Skript an, nach dem Muster von `interaction_mode.c`: Platzhalter auf dem Stapel, Antwort beim Ende hineingeschrieben. Spieler gesperrt, Modus 8 auf dem Modusstapel.
+- `api_327` in WIP `asb_api.c` ruft das Modul; Blockierer in `asb_script_is_blocked`.
+- Schalter: `HH_CHOICE_AUTO=<bilder>[:<antwort>]`, `HH_API327=0` = alter Stummel.
+- Bild: `docs/choice_menu_985.png`.
+
+**Der einzige Aufrufer ist liegengebliebener Inhalt.**
+- S27_HQ_2 fragt beim Benutzen des `Doors\ActionObject` 417 bei (−11633, 600, −292) „DO YOU WANT TO CLIMB THE ROPE:YES:NO:“ und ruft bei 1 API[229]('E2_HQ_3_Shaft').
+- Das Ziel gibt es nirgends: kein Archiv, kein Skript. Die DC schickt es als Ereignis 0xe an `HEADHUNTER.ASB` → `load_script`.
+- Das Init versteckt Objekt 417 ohne Bedingung (API[21], Befehl 331–333) und zeigt es nie wieder.
+
+**Dabei gefunden: die Benutzungssuche prüfte keine Sichtbarkeit.**
+- Die DC-Schleife verlangt vier Dinge: `obj[0] == 3`, **`obj+3 != 0`** (0x8c09deaa, sichtbar), `+0x1e0`, `+0x1ea`.
+- Der Port prüfte alle außer der Sichtbarkeit. Ergänzt in `obj_use.c` `candidate_script()`. Kontrollarm `HH_USE_HIDDEN=1`, Liste `HH_USE_HIDDEN_LIST=1`.
+- **Messung** (S27_HQ_2, Jack auf dem Seilpunkt, `HH_OBJ_USE_TEST=200`):
+  - Kontrollarm: Objekt 417 Kandidat → Ereignis 6 → Seilfrage offen.
+  - Neu: „Taste ohne Empfänger“.
+- **Versteckte, bisher benutzbare Objekte:** S22_GS 5 (drei `Dummy\ActionObject`, `DSO_Gas_Bike_1`, …), S27_HQ_2 1, S27_HQ_3 1, S41_46_BANK 2 (darunter `Ramirez_sitting`), S37_39_MALL_MF 0, S48_HQ_2 0.
+
+Regression 11/12/27: `err=0`. **Balken 3: 440/619.**

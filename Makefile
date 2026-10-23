@@ -110,6 +110,7 @@ SRC_OBJS = \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \
+    src/choice_menu.o \
     src/interaction_ui.o \
     src/punch_grid.o src/radio_screen.o \
     src/puzzle_input.o \

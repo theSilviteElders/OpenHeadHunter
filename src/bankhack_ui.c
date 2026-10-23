@@ -170,7 +170,12 @@ int bankhack_ui_open(struct asb_script *s)
 /* ------------------------------------------------------------------ */
 
 /* Je Stufe 0..8 (Hakenprolog, FUN_8c123eb8 von 0x8c13ca8c/caf8/cb64):
- * Kameraauge, Blickziel, Brettposition. */
+ * Kameraauge, Blickziel, Brettposition.
+ * (1002) Die vierte Stufentabelle 0x8c13cbd0 (9 Punkte, 108 Bytes nach
+ * r15+0x28 kopiert, 0x8c0aa376..80) liest der Haken NIE: seine Stapelzugriffe
+ * gehen nur ueber +4 (Zeitgrenzen), 0x94/0x100/0x16c (diese drei) und die
+ * Locals ab 0x1d8.  Ein Ueberbleibsel -- die Punkte liegen zwischen Brett und
+ * Blickziel ((0,0,-30000), (-200,0,-800), (200,0,1400), ...). Nicht gebaut. */
 static const float k_eye[9][3]   = { {0,0,-45000}, {0,0,-1500}, {0,0,500}, {1000,1000,5000},
     {1000,1000,7000}, {1001,0,13033}, {1001,0,15033}, {0,0,23000}, {0,0,31000} };
 static const float k_look[9][3]  = { {0,0,-30000}, {0,0,0}, {0,0,2000}, {-1000,-1000,7000},

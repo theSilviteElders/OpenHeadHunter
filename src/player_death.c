@@ -15,6 +15,7 @@
 #include "music.h"
 #include "locale.h"
 #include "ui_text.h"
+#include "pause_menu.h"
 #include <GL/gl.h>
 #include "kamui2.h"
 
@@ -148,6 +149,19 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
  * font_options_small centred at x = 320 (FUN_8c0e9168 centres), the
  * countdown in font_options_big.  Colours as the options menu: the cursor
  * row white, the other grey (0xff828282); the countdown 0xffbababa. */
+/* (990) FUN_8c0e9168 zentriert.  Auf dem verhaeltnistreuen Raster der
+ * Menues (pause_menu_place_text, (589)): ui_text_draw_now() streckt Orte mit
+ * vw/640, Glyphen mit vh/480 -- auf 16:9 stand die Zeile so um ein Achtel
+ * ihrer Breite links von der Mitte. */
+static void pd_text_centered(const char *font, float x, float y, unsigned argb, const char *t)
+{
+    int vw = 640, vh = 480;
+    float px, py, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, x, y, PM_ALIGN_C, ui_text_measure(font, t), &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, argb, t);
+}
+
 static void draw_game_over(void)
 {
     /* Not gated on kmyOverlaySuppressed(): that hides the HUD during a
@@ -183,16 +197,14 @@ static void draw_game_over(void)
         char up[64]; int k = 0;
         for (const char *c = rows[i]; *c && k < 63; c++) up[k++] = (char)toupper((unsigned char)*c);
         up[k] = 0;
-        float w = ui_text_measure("font_options_small", up);
-        ui_text_draw_now("font_options_small", (int)(320.0f - w * 0.5f), y[i],
+        pd_text_centered("font_options_small", 320.0f, (float)y[i],
                          i == g_cursor ? 0xffffffffu : 0xff828282u, up);
     }
     char num[16];
     int left = (int)(GO_TIMEOUT - g_t + 0.999f);
     if (left < 0) left = 0;
     snprintf(num, sizeof(num), "%d", left);
-    float w = ui_text_measure("font_options_big", num);
-    ui_text_draw_now("font_options_big", (int)(320.0f - w * 0.5f), 0x122, 0xffbababau, num);
+    pd_text_centered("font_options_big", 320.0f, (float)0x122, 0xffbababau, num);
 }
 
 void player_death_init(void)

@@ -35,6 +35,7 @@
 #include "positional_audio.h"
 #include "acm_play.h"
 #include "locale.h"
+#include "pause_menu.h"
 #include "kamui2.h"
 #include "hud_sprite.h"
 #include <math.h>
@@ -280,15 +281,17 @@ static const char *sc_row(int n)
     return t ? t : "";
 }
 
+/* FUN_8c0e9168 zentriert -- auf dem verhaeltnistreuen Raster der Menues
+ * (pause_menu_place_text, (589)), nicht mit ui_text_draw_now(), das Ort
+ * und Glyphen verschieden skaliert. */
 static void centered(const char *font, int x, int y, unsigned argb, const char *text)
 {
     if (!text || !*text) return;
-    /* ui_text_draw_now: Ort mal vw/640, Glyphen mal vh/480 -- im 640er-Raum
-     * ist die Zeile also measure * (sy / sx) breit (16:9: drei Viertel). */
     int vw = 640, vh = 480;
+    float px, py, sc;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float k = ((float)vh / 480.0f) / ((float)vw / 640.0f);
-    ui_text_draw_now(font, x - (int)(ui_text_measure(font, text) * k * 0.5f), y, argb, text);
+    pause_menu_place_text(vw, vh, (float)x, (float)y, PM_ALIGN_C, ui_text_measure(font, text), &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, argb, text);
 }
 
 /* FUN_8c0c57ec: ein Modell als Bildschirmfigur -- Mitte (320, 240) +
@@ -298,7 +301,8 @@ static void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned 
     if (skip || !m || m->ngroups <= 0) return;
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    float ox, oy, sc;                     /* dasselbe Raster wie centered() */
+    pause_menu_place_text(vw, vh, 0.0f, 0.0f, PM_ALIGN_L, 0.0f, &ox, &oy, &sc);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
@@ -317,7 +321,7 @@ static void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned 
                        (unsigned char)(v->b * (argb & 0xff) / 255),
                        (unsigned char)(v->a * (argb >> 24) / 255));
             glTexCoord2f(v->u, v->v);
-            glVertex2f((320.0f + px + v->x) * sx, (240.0f + py - v->y) * sy);
+            glVertex2f(ox + (320.0f + px + v->x) * sc, oy + (240.0f + py - v->y) * sc);
         }
         glEnd();
     }

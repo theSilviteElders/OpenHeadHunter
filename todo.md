@@ -64372,3 +64372,27 @@ Offener Punkt aus (943): „Port-Ballistik, der Bahnrechner `FUN_8c01b404` ist u
 - wie weit die Granate nach dem Aufschlag springt und rollt (der Kollisionsteil ist ungelesen; lineare Dämpfung 0,08 erst unter 100 Welt/s).
 
 Port-Ballistik bleibt Standard.
+
+## (980) Der Granatenzünder brennt 2 s, nicht 1 s; die Aufprallantwort der DC ist reibungsfrei
+
+**ROM:**
+- **Zünder `FUN_8c07746c`:** `+0x08` zählt je Takt um 1. Gezündet wird bei `(fps>>1)<<1` = fps Takten (0x8c0774e6), aufgeräumt bei fps + fps/2 (0x8c07754a).
+  - Ein Takt ist 1/(fps>>1) s, derselbe Schritt, den der Weltschritt `FUN_8c0a425c` rechnet.
+  - Also Zündung nach **2,0 s**, Aufräumen nach **3,0 s**, bei 50 und bei 60 Hz. Der Port hatte 1,0/1,5 s aus (943).
+- **Wurf `FUN_8c07734c`:** Position (`FUN_8c0a6c64`), **ein** Weltschritt, dann erst Impuls und Drall. Der Impuls wirkt im nächsten Schritt genau einmal.
+- **Aufprall `FUN_8c0a5b08`** (gegen die Welt) und `FUN_8c0a5d04` (gegen einen bewegten Körper):
+  - j = −(1 + e)(v_rel · n) / (w + n · ((I⁻¹ (r × n)) × r)), v += j · n · w, Drehimpuls += r × j n.
+  - **Keine Reibung**; e = Körper`+0x34` = `def[+0x04]` = 0,5 (zweites Float von API[110]).
+  - Die Tangente bleibt: Eine flach aufschlagende Granate rutscht weiter.
+
+**Zusammen mit (979):** Der DC-Wurf ist auf Aufschlag nach etwa 1 s ausgelegt, danach rutscht die Granate rund 1 s bis zum Zünder. Das erklärt die „zu kurze“ Stärkeformel.
+
+**Prüfstand** `HH_GRENADE_ROMTHROW=1` mit 2-s-Zünder: Explosion bei z 13667, etwa 380 vor Jack (mit 1-s-Zünder 540). Den Rest frisst der Port-Löser: Er multipliziert beim Aufprall die **ganze** Geschwindigkeit mit 0,45 und hält den Körper bei kleiner Normalgeschwindigkeit ganz an (`rigid_body.c`).
+
+**Port:**
+- **Übernommen:** der Zünder, 2,0/3,0 s (`grenade_pool.c`). Eine Zündung über API[532] setzt das Alter auf die neue Zündzeit. Kontrollarm `HH_GRENADE_FUSE1=1`.
+- **Nicht übernommen:** die DC-Aufprallantwort für alle Starrkörper. Die Reibung der DC steckt vermutlich im ungelesenen Ruhekontakt-Löser `FUN_8c0d0096` (Schwellen ±0,02 aus API[118]). Ohne ihn würden Kisten und Dosen endlos rutschen. Die Port-Ballistik bleibt.
+
+**Messung** (S22_GS, `HH_GRENADE_ALWAYS=1`, 110 s): 2 Würfe, 1 Heldentreffer in beiden Armen. Die Granate liegt jetzt 1 s länger, bevor sie zündet. Regression 11/12/27: `err=0`.
+
+**Nächster Schritt:** `FUN_8c0d0096` (Ruhekontakt, Reibung). Danach den Port-Löser für Granaten auf Normalrückprall umstellen und den DC-Wurf übernehmen.

@@ -4,6 +4,7 @@
 #include "grenade_pool.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "agd_loader.h"
@@ -116,7 +117,7 @@ static void explode(int i)
     GrenadeSlot *sl = &s_slots[i];
     if (sl->exploded) return;
     sl->exploded = 1;
-    sl->age = 1.0f;                                    /* +0x08 = fps */
+    if (sl->age < 1.0f) sl->age = getenv("HH_GRENADE_FUSE1") ? 1.0f : 2.0f;   /* +0x08 = fps (API[532] zuendet frueher) */
     GameObject *g = slot_obj(sl->grenade);
     if (g) memcpy(sl->pos, g->pos, sizeof(sl->pos));
     asb_broadcast_event_to_object(sl->grenade, GRENADE_EVENT_EXPLODE, (uint32_t)sl->owner, 0);
@@ -165,8 +166,16 @@ void grenade_pool_tick(float dt)
         if (!sl->active) continue;
         GameObject *g = slot_obj(sl->grenade);
         if (g && !sl->exploded) memcpy(sl->pos, g->pos, sizeof(sl->pos));
-        if (!sl->exploded && sl->age >= 1.0f) explode(i);
-        else if (sl->exploded && sl->age >= 1.5f) { cleanup(i); continue; }
+        /* (980) FUN_8c07746c zaehlt +0x08 je Takt und zuendet bei
+         * (fps>>1)<<1 = fps Takten (0x8c0774e6), raeumt bei fps + fps/2 auf
+         * (0x8c07754a).  Ein Takt ist 1/(fps>>1) s -- derselbe Schritt, den
+         * der Weltschritt rechnet (FUN_8c0a425c) --, der Zuender brennt
+         * also 2,0 s und das Aufraeumen folgt nach 3,0 s.  Bisher 1,0/1,5.
+         * HH_GRENADE_FUSE1=1 = Kontrollarm. */
+        static float fuse = -1.0f, gone;
+        if (fuse < 0.0f) { int old = getenv("HH_GRENADE_FUSE1") != NULL; fuse = old ? 1.0f : 2.0f; gone = old ? 1.5f : 3.0f; }
+        if (!sl->exploded && sl->age >= fuse) explode(i);
+        else if (sl->exploded && sl->age >= gone) { cleanup(i); continue; }
         sl->age += dt;
     }
 }

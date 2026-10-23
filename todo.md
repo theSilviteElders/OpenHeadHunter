@@ -64413,3 +64413,26 @@ Port-Ballistik bleibt Standard.
 **Messung** (S48_HQ_2, `HH_FIRE_TEST=1`, `HH_AIM_POSE_TRACE=1`, 40 s): höchste Haltezeit 2,00 statt 1,00. Weil der Feuertest laufend nachschießt, ist die Haltung in beiden Armen gleich lange aktiv (11 von 23 Spurzeilen); sichtbar wird der Unterschied erst nach dem letzten Schuss ohne Zielerfassung. Regression 11/12/27: `err=0`.
 
 > **Regel:** Ein ROM-Zähler, der bis `fps` oder `(fps>>1)<<1` läuft, misst **zwei** Sekunden. Der Takt der Spiellogik ist fps>>1 je Sekunde (Weltschritt 1/(fps>>1), Ereigniszeitgeber 30/s).
+
+## (982) `FUN_8c0d0096` ist die Einschlaflogik, keine Reibung: der DC-Löser kennt keine Gleitreibung
+
+Offener Punkt aus (980): „die Reibung der DC steckt vermutlich im Ruhekontakt-Löser `FUN_8c0d0096`“. Gelesen: **falsch vermutet.**
+
+**ROM `FUN_8c0d0096`**, am Ende des Weltschritts `FUN_8c0cfb88`, je Körper ohne offene Impulse (`+0x1c0`/`+0x1c4` = 0):
+- **Abwärtsgeschwindigkeit** zwischen −0,35 und 0 (Sim) wird auf 0 gesetzt (0x8c0d01aa).
+- **Einschlafen** (`+0x78` = 0, v und ω genullt, 0x8c0d0280..0x8c0d0296), wenn
+  - |ω| < 0,35 **und** |v| < 0,25 Sim (= 25 Welt/s), oder der Körper tiefer als −200 liegt (`+0x1e0`), **und**
+  - die Lage ruhig ist: Punktprodukt d einer gedrehten Körperachse mit der Achse `0x8c13f028`, mit 1 − d < satz[0x44] **oder** 1 − d < 0,01 **oder** satz[0x48] < d < satz[0x44].
+  - `satz[0x44]`/`[0x48]` sind also **Lagetoleranzen** (API[118]: ±0,02 = flach liegend oder auf der Kante), keine Kraftfaktoren.
+- **Weltgrenze:** Ein schlafender Körper, dessen Objekt sich nicht bewegt hat und dessen Welt-Flagge `+0x33c` = 1 ist, wird über `FUN_8c0a6b04` zurückgesetzt (0x8c0d0352).
+
+**API[116]-Belegung** am Rohdisassemblat (0x8c022e34..0x8c022e38): fr4 = zweiter Pop → `+0x38`, fr5 = erster Pop → `+0x3c`. Für `DSO_GRENADE.ASB` (schiebt 0,5, dann 0,08) also **linear 0,5, Winkel 0,08**.
+
+**Folge für den Granatenflug:**
+- Unter 100 Welt/s gilt dv/dt = −2 · 0,5 · v = −v.
+- Darüber gibt es keine Dämpfung (API[117] = 0).
+- Gleitreibung gibt es nicht. Eine rutschende Granate verliert Tempo nur über den Aufprall (Rückprall 0,5 normal, (980)) und über das **Kippen** des Quaders: Ein Stoß an einer Ecke setzt Schwung in Drehung um, und die Drehung wird mit 0,08 gedämpft.
+
+**Port:** Nicht übernommen. Der Ersatzlöser rechnet einen Punkt ohne Drehung. Mit DC-Aufprall und DC-Dämpfung würde eine Granate über 100 Welt/s auf ebenem Boden ohne Ende rutschen. Erst ein Quader mit Trägheit und Eckkontakt (`FUN_8c0a538a`, 943 Zeilen) gäbe das DC-Verhalten. Das ist ein eigenes, großes Vorhaben, für einen Granatenwurf, dessen Einschlag die Port-Ballistik heute schon trifft.
+
+Der Strang (978)–(982) ist damit bis zur Grenze des Ersatzlösers gelesen. Übernommen sind Abwurfpunkt, Ziel, Zünder 2 s und Zielhaltung 2 s.

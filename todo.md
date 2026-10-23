@@ -64719,3 +64719,17 @@ Letzter Ersatzteil aus (989), 0x8c0ab16c..0x8c0ab648 gelesen.
 **Bilder:** `docs/bankhack_990_show.png` (Zeigestufe, Balken läuft), `docs/bankhack_990_input.png` (Eingabe mit Oberfläche: Steuerkreuz „MOVE“, A/B/X/Y „SET COLOR“).
 
 Regression 11/12/27: `err=0`.
+
+## (991) Zentrierte Texte auf das Menüraster: Bankhack-HUD und Game-Over-Bildschirm
+
+**Nachtrag zu (990):** Mein Faktor (vh/480)/(vw/640) war eine Insellösung. Seit (589) zeichnen die Menüs auf **einem** verhältnistreuen Raster, `pause_menu_place_text()` + `ui_text_draw_scaled()` mit sc = min(vw/640, vh/480), damit Ort und Größe zusammenpassen. Das tun `list_widget`, `licence_test`, `title_screen`, `save_game`, `interaction_ui`, `vr_menu` und `bike`.
+
+**Abweichler gefunden:**
+- **`player_death.c`** (Game-Over-Bildschirm): „CONTINUE“/„EXIT“ und der Zähler mit `ui_text_draw_now(320 − w/2)`. Auf 16:9 stand jede Zeile um ein Achtel ihrer Breite links von der Mitte. Jetzt `pd_text_centered()` auf dem Menüraster.
+- **`bankhack_ui.c`:** `centered()` und die Bildschirmfiguren (`hud_model_2d`: Oberfläche, Balken) ebenfalls auf dem Menüraster. Texte und Bedienhinweise (Steuerkreuz/„MOVE“, Tasten/„SET COLOR“) liegen damit bei jedem Seitenverhältnis übereinander.
+
+**Bilder:**
+- `docs/bankhack_990_input.png`, erneuert;
+- `docs/game_over_991.png` (`HH_DIE_TEST=100`, S22_GS): alle drei Zeilen um x = 320.
+
+Regression 11/12/27: `err=0`.

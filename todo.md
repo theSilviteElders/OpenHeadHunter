@@ -64436,3 +64436,48 @@ Offener Punkt aus (980): „die Reibung der DC steckt vermutlich im Ruhekontakt-
 **Port:** Nicht übernommen. Der Ersatzlöser rechnet einen Punkt ohne Drehung. Mit DC-Aufprall und DC-Dämpfung würde eine Granate über 100 Welt/s auf ebenem Boden ohne Ende rutschen. Erst ein Quader mit Trägheit und Eckkontakt (`FUN_8c0a538a`, 943 Zeilen) gäbe das DC-Verhalten. Das ist ein eigenes, großes Vorhaben, für einen Granatenwurf, dessen Einschlag die Port-Ballistik heute schon trifft.
 
 Der Strang (978)–(982) ist damit bis zur Grenze des Ersatzlösers gelesen. Übernommen sind Abwurfpunkt, Ziel, Zünder 2 s und Zielhaltung 2 s.
+
+## (983) Die DC lädt nie „die gleichnamige Animation“; im Port lief sie nur noch bei Cutscene-Akteuren, jetzt angehalten
+
+Offener Punkt: „der Port lädt zu jedem Objekt das gleichnamige `.AOA` und spielt es in Schleife, die DC tut das nicht“.
+
+**ROM:** Gesucht wurden alle Aufrufer der beiden Clip-Lader.
+- **`FUN_8c0bcf24` (`.aoa`), 10 Stellen:**
+  - API-Handler: 0x8c020fa4, 0x8c02292a = API[88], 0x8c023554;
+  - Gegner 0x8c01ae72;
+  - Cutscene-CHCK 0x8c04a870 in `FUN_8c04a6d4`, Platz = Warteschlangenindex;
+  - AGD 0x8c0c12e4/0x8c0c169a;
+  - Waffen 0x8c11c9c8/0x8c11c9e0/0x8c11cf70.
+- **`FUN_8c0bdaac` (`.aia`), 48 Stellen:** API[89] 0x8c022848/0x8c02293c, die Gegnerklassen 0x8c06…, der Held 0x8c112036…0x8c11233a.
+- **Kein** Aufruf liegt im ASW-Lader (0x8c0ba…–0x8c0bf…) oder im Objekterbauer `FUN_8c09934a`. Jeder Clip wird **benannt** geladen.
+- Das Skript zeigt die Kette, zum Beispiel `DSO_WOODBOX1.ASB`:
+  1. API[49]('FX\\', 'FX_Woodbox_01') → Typ;
+  2. API[89]/API[88] laden den Clip in Platz 0 des Typs;
+  3. API[14] erzeugt das Objekt;
+  4. erst beim Zerbrechen startet API[34](obj, 0) ihn einmal.
+
+**Gemessen** mit `HH_AUTO_ANIM_TRACE=1` (neu: Spur an beiden Ladestellen; meldet, ob ein automatisch geladener Clip später **läuft**), je 15–18 s:
+
+| Katalog | geladen | läuft | was |
+|---|---|---|---|
+| 7 BEACHAREA | 0 | – | |
+| 10 ANGELA_F1 | 3 | 2 | Cutscene-Akteure |
+| 11 S05_LAB | 0 | – | |
+| 12 S22_GS | 25 | 3 | 2 Akteure + Gas_Body3 |
+| 13 S27_HQ_1 | 4 | 0 | |
+| 15 S27_HQ_3 | 26 | 6 | alle Akteure (Funkgeräte, Aufzugstür) |
+| 24 S41_46_BANK | 41 | 1 | Akteur (camscreen) |
+| 27 S48_HQ_2 | 10 | 3 | Akteure (Lastenaufzug, Luke) |
+
+- **ASW-Pfad (`asw_loader.c`):** in allen acht Levels 0 Treffer.
+- **API[14] und der DYNO-Lader:** halten den Clip seit langem an.
+- **Einzige Lücke:** die Typ-3-Akteure aus `acm_resolve_actor()` (892). Der Clip lief **unsichtbar** in Schleife, bis die Szene ihre CHCK-Pose setzte.
+  - Die Pose kommt ohnehin über den CHCK-Schlüssel und ihren gemerkten Platz `port_clip` (451).
+
+**Port:** `acm_resolve_actor()` hält den Clip an wie API[14]/DYNO (WIP `asb_api.c`). Kontrollarm `HH_ACM_ACTOR_AUTOANIM=1`.
+- Danach: S22_GS läuft 1 statt 3, S27_HQ_3 0 statt 6.
+- Übrig ist `Gas_Body3`: Typ mit `.AAD`-Clipsatz (API[82] `CS_GASSTAION_GASBODY.AAD`), dessen Clip läuft regulär.
+
+**Messung Cutscene** (S48_HQ_2, 40 s): beide Arme 5 Posen geladen, dieselben `[acm]`-Zeilen. Regression 11/12/27: `err=0`.
+
+**Nicht geändert:** das automatische Laden selbst in `objman_create_from_aob()`. Es verschiebt nur die Clipnummern um eins (die DC zählt die CHCK-Plätze ab 0), und alle Leser benutzen die gemerkten Nummern. Ein Entfernen wäre DC-treu, aber ohne sichtbare Wirkung, und berührt rund 30 Erzeuger.

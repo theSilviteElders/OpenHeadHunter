@@ -65020,3 +65020,49 @@ Auftrag des Nutzers: der erste der zwei großen Punkte aus (1002). Gelesen aus d
 - Regression 11/12/27: `err=0`. **Balken 3: 449/619** (116, 117, 118).
 
 **Offen:** die Dosen im Bild zeigen (headless schwer zu treffen); der Drall der drei anderen Wurfaufrufer (0x8c05b6c0, 0x8c0b4d22, Held 0x8c108222).
+
+## (1004) Jack wirft Granaten: Heldenzustand 9 gelesen und gebaut
+
+Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
+- **Drall:** 0x8c05b6c0 (Gegner) und 0x8c108222 (Held) geben beide normalize(1,1,1)·30, wie `FUN_8c01b404`. 0x8c0b4d22 nicht gelesen.
+- **Neu:** Der Held wirft, und im Port tat er das bisher nicht.
+
+**ROM:**
+- **Zustände:** Der Heldenautomat `FUN_8c103172` (Sprungtabelle 0x8c103f2c, `braf`-Basis **0x8c103f1c**; Fall 2 = 0x8c10784c bestätigt (950)) schickt **Zustand 9 und 10 nach 0x8c107ea0**.
+  - 9 wirft eine Granate (`FUN_8c07734c`, letzter Wert 1).
+  - 10 ruft `FUN_8c054d00`: der Köderpool `FUN_8c054be8` aus [[project_decoy_pool_discovery]], dessen Auslöser bisher fehlte. Waffe 8 = Gegenstand 1 `h_decoy`.
+- **Clips** (`ctx+0x194`, JACK.AAD):
+
+| Nr. | Clip | Abwurf | Handpunkt | Richtung | Stärke |
+|---|---|---|---|---|---|
+| 39 | CROUCH_THROW | Bild 26 | (−35, 86,73, 15,7) | (0, 0,4, −0,5) | 280 + 40·frand |
+| 40 | THROW_SHORT | Bild 20 | (−35, 19,48, 10,15) | (0, 0,1, −0,5) | 230 + 40·frand |
+| 41 | THROW_LONG | Bild 26 | (−35, 86,73, 17,0) | (0, 0,1, −0,5) | 480 + 40·frand |
+
+- **THROW_SHORT wird zu THROW_LONG**, wenn A bei Bild 10 noch gehalten ist (0x8c107f42).
+- Handpunkt und Richtung gehen durch die Heldenmatrix.
+- **Danach:** Gegenstand 7 wird verbraucht (`FUN_8c08f460(7, 1)`; nicht bei Gegenstand 91 oder Cheat `G_8c14addc`). Ist keiner mehr da, Wechsel auf Gegenstand 2, sonst 3 (12 bei `ctx+0x28`).
+- Zustandsende 4 Bilder vor Clipende (0x8c108352).
+
+**Port:**
+- `src/hero_grenade.c/.h`, nach dem Muster von `hero_mine.c`; Haken in WIP `player_fire.c` nach dem Minenhaken.
+- `hero_weapon_fire_held()` liefert den Tastenpegel.
+- Kein Hocken im Port, also nie Clip 39.
+- Stärke s → Δv = s·100·T Welt/s.
+- Kontrollarm `HH_HERO_GRENADE=0`; Prüfhilfen `HH_HERO_GRENADE_ITEMS=n`, `HH_HERO_GRENADE_TRACE=1`.
+
+**Messung** (S48_HQ_2, `HH_WEAPON=7 HH_HERO_GRENADE_ITEMS=3`, E bei Bild 500 für 40 Bilder gehalten, bei 800 getippt):
+
+| Blickrichtung | Druck | Clip | Stärke | Explosion |
+|---|---|---|---|---|
+| ohne Drehung | gehalten | THROW_LONG | 492 | nach Wandabpraller bei Jack, d = 132 |
+| ohne Drehung | getippt | THROW_SHORT | 266 | nach Wandabpraller bei Jack, d = 112 |
+| quer (90°) | gehalten | THROW_LONG | 492 | 850 weit, kein Heldentreffer |
+| quer (90°) | getippt | THROW_SHORT | 255 | 540 weit, kein Heldentreffer |
+
+- Jack steht dort in einem Gang. Die Wand bei z ≈ −150 (Normale −z, `HH_RB_DC_HITS`) wirft die Granate mit −7,18 statt +16,07 zurück.
+- Je Wurf ein Gegenstand weniger (3 → 2 → 1). Handpunkt bei Gier 90° = (+17, +35) zu Jack, wie berechnet.
+- In S22_GS und BEACHAREA kommt der Feuerweg headless in 50–80 s nicht an; der Held wird dort anfangs nicht gerechnet. Nicht weiter verfolgt.
+- Regression 11/12/27: `err=0`.
+
+**Nächster Schritt:** Zustand 10, der Köderwurf (`FUN_8c054d00` + Pool `FUN_8c054be8`, `DECOY.ASB`).

@@ -307,6 +307,8 @@ int hero_weapon_shot_sound(const float pos[3])
 
 /* (804) the NeuroStunner's charge -- see hero_weapon.h */
 
+int hero_weapon_fire_held(void) { return s_fire_held; }   /* (1004) */
+
 void hero_weapon_note_fire_held(int held)
 {
     static int mode = -1; static float t = 0.0f;

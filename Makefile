@@ -114,6 +114,7 @@ SRC_OBJS = \
     src/bankhack.o \
     src/bankhack_ui.o \
     src/keycard_vignette.o \
+    src/hero_grenade.o \
     src/interaction_ui.o \
     src/punch_grid.o src/radio_screen.o \
     src/puzzle_input.o \

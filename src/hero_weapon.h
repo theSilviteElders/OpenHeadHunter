@@ -111,6 +111,8 @@ void hero_weapon_show_field(struct GameObject *hero, int w, int off, int on);
  * The shot (FUN_8c1000c8 0x8c1009c2) stops ctx+0x3c4.  HH_CHARGE_TEST=<n>
  * holds the key n frames, then lets go for 15. */
 void hero_weapon_note_fire_held(int held);
+/* (1004) the fire key's LEVEL (FUN_8c08d910(pad, 2)) as last noted */
+int  hero_weapon_fire_held(void);
 /* once a frame with weapon 3; 1 = the charged shot is let go now */
 int  hero_weapon_charge_tick(struct GameObject *hero, int aim_ok, float g);
 void hero_weapon_charge_stop(struct GameObject *hero);

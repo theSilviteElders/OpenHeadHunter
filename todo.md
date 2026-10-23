@@ -64829,3 +64829,32 @@ Offener Rest aus (992): „jeder fünfte Tick bekommt über `FUN_8c0d6e94(klang,
 - `bankhack_ui.c` setzt `pos_audio_emitter_set_pitch(h, 2^(cent/1200))`.
 
 **Geprüft ohne Spiellauf** (auf dem Rechner lief ein grafikintensives Spiel): Treiber mit Klangrückruf, 40 s fehlerfreier Spieler. 42 Ticks, davon 9 höher, nämlich Tick 1, 6, 11, 16, … Selbsttest unverändert (71,03 s / 113,37 s). Hörprobe im Spiel steht aus.
+
+## (997) API[261] ist das Einstecken einer AMCO-Zugangskarte: gelesen und gebaut, Messung steht aus
+
+Die Absage aus (526) lautete: „dieser Port hat die verschachtelten Modalzustände nicht“. Inzwischen hat er sie, nach dem Muster von `choice_menu.c` und `bankhack_ui.c`.
+
+**ROM:**
+- **`FUN_8c0254e4`** poppt (C, B, A, p4, text, p6), löst A/B/C bei id ≠ −1 über `FUN_8c0567f8` auf und ruft `FUN_8c092668(p6, text, p4, A, B, C)`:
+  - Block `0x8c247484..0x8c247504`;
+  - Modus 0x10, verschachtelte Schleife `FUN_8c04efe0`, danach der alte Modus;
+  - Rückgabe 1 nur bei `G_8c247504 == 1`. Den schreibt niemand; die Literalsuche über den ganzen Block findet nur Leser. **Immer 0.**
+- **Tick `FUN_8c092726`**, Zähler `G_8c247490`. Bei Bild 21 und A ≠ 0:
+  1. 60 Takte blockierend warten (`FUN_8c073a3a`, Modus 0x11);
+  2. Klang 0x2b/0 an A (Reichweite 0..1000), Hinweissymbol `FUN_8c082b48(p6)`;
+  3. 15 warten, Klang 1;
+  4. 30 warten, Klänge 2 + 3;
+  5. B unsichtbar, A sichtbar.
+  - Bild 71 = Ende. Die Zweige bei Bild 11 und 61 tun nichts.
+- **Gruppe 0x2b** (`G_8c240130`) = `HQ\AmcoCardInsert`, `AmcoCardScan`, `AmcoAccessLight`, `AmcoElecBolt2`. **Karte rein, scannen, Lampe, Freigabe.**
+- **Text, p4 und C** werden gespeichert, aber nie gelesen. Der Text im Korpus lautet „THIS TEXT SHOULDN'T POP UP!!“.
+
+**Korpus:** einziger Aufrufer `S27_HQ_1_AS.ASB`, Ereignis 17 (Gegenstand benutzt), nach dem Modaldialog „An old keycard reader marked 'AMCO Corp'.“: `API[261](14, text, 100, 9, 3, 5)`. Danach API[340](1), API[269](1), API[426](10).
+
+**Port** (gebaut, **nicht committet**):
+- `src/keycard_vignette.c/.h` (im Makefile): Skript angehalten, Modus 0x10 auf dem Stapel, Spieler gesperrt.
+- Zeitplan in Takten zu 1/30 s wie API[426]: Einstecken 2,70 s, Scan 3,20 s, Lampe + Blitz + Tausch 4,20 s, Ende 5,87 s.
+- Ortsklänge über `pos_audio_emitter_start(.., 1000, .., world_space 1)`, Symbol über `use_prompt_show_icon()`.
+- `api_261` in WIP `asb_api.c`. Kontrollarm `HH_API261=0`.
+
+**Steht aus:** Lauf in S27_HQ_1 mit Ereignis 17 (Sonde `HH_FIRE_EVENT`). Während dieser Runde lief ein grafikintensives Spiel; siehe [[feedback_check_load_before_headless]].

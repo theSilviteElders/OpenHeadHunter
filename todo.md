@@ -64767,3 +64767,23 @@ Offener Punkt aus (990): „der fehlende Tickklang (Gruppe `G_8c240154`, 6)“.
 - **Hörtest im Spiel steht aus.** Während dieser Runde lief auf dem Rechner ein anderes Spiel (4,7 s je Bild headless); die Messung wäre wertlos gewesen.
 
 Ebenfalls noch offen aus (991): `choice_menu.c` auf dem Menüraster, gebaut, aber nicht per Bild geprüft, deshalb nicht committet.
+
+## (993) API[534] = „PAL-Gerät?“ (`DAT_8c147b40`)
+
+Nachfrageliste, 1 Aufruf auf cd1. Die Absage lautete „global not otherwise identified“.
+
+**ROM:**
+- Literalsuche nach `0x8c147b40`: zwei Stellen, der Getter `FUN_8c02994c` und die Startroutine bei **0x8c04e81c**.
+- Diese liest die Landeskennung aus dem Flash (`FUN_8c15dedc`, siehe `video_mode.h`):
+  - 0/2 → `DAT_8c147b40 = 0`, 60-Hz-Flagge `DAT_8c149f5c = 1`, `DAT_8c147b38 = 1,0`, Modus `FUN_8c0cdf20(56, 1, 2)`;
+  - 1/3 → `DAT_8c147b40 = 1`, 60-Hz-Flagge 0, Faktor aus dem Literalpool 0x8c04e8ac, Modus 122 (PAL-50).
+- Das Global ist also **„PAL-Gerät“**, unabhängig von der späteren 50/60-Wahl (API[533]).
+
+**Korpus:** einziger Leser ist `5060HZ.ASB`, Befehl 154. PAL → API[0](2, 1), sonst API[0](8, 1).
+
+**Port:**
+- Er verhält sich wie ein NTSC-Gerät (60 Hz ab Start, `video_mode.c`). Die 0 ist also die Antwort des ROM, kein Platzhalter.
+- `HH_PAL_REGION=1` spielt ein PAL-Gerät vor (Prüfstand für den anderen Zweig).
+- Name in WIP `asb_api.c`: `is_pal_console`.
+
+Kein Spiellauf nötig (Getter). **Balken 3: 442/619.**

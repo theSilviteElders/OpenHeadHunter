@@ -64733,3 +64733,37 @@ Regression 11/12/27: `err=0`.
 - `docs/game_over_991.png` (`HH_DIE_TEST=100`, S22_GS): alle drei Zeilen um x = 320.
 
 Regression 11/12/27: `err=0`.
+
+## (992) BANKHACK-Klänge an den ROM-Stellen
+
+Offener Punkt aus (990): „der fehlende Tickklang (Gruppe `G_8c240154`, 6)“.
+
+**ROM:**
+- **Die Gruppen** sind über den Schlüssel `cache[id] = 0x8c240084 + id · 4` aus [[project_sound_group_cache]] benannt:
+  - `G_8c240154` = **0x34**: `Puzzles\Bank\` denied/granted/drone_loop/swoosh/zoom/bankatmos/Tick. Geladen von API[397] (`FUN_8c0741b8(0x34)`).
+  - `G_8c24011c` = **0x26**: `Menu\Input` Horizontal/Vertical/OK/Cancel.
+- **Aufrufe** (`FUN_8c0d6a64(gruppe, nr, 4, 0, lautstärke)`):
+
+  | Anlass | Klang | Stelle |
+  |---|---|---|
+  | Rätsel offen | drone_loop 0,75 und bankatmos 0,2 als Schleifen; Ende: beide aus (`FUN_8c0d4b9c`) | `FUN_8c0aa138` |
+  | Stufenwechsel, Zeigestufe vorbei | swoosh 1,0 | 0x8c0aa7fa / 0x8c0aa918 |
+  | Auswertung L + 3 | zoom 1,0, in beiden Zweigen | 0x8c0aaa7a / 0x8c0aaab4 |
+  | Zeitablauf ungelöst | denied 0,5 | 0x8c0aacf0 |
+  | Gelöst | granted 0,25 | 0x8c0aada2 |
+  | Wert setzen | `Menu\InputOK` | 0x8c0aac8c |
+  | Cursor bewegt | `InputHorizontal`/`Vertical`; am Rand still | 0x8c0aab9c..0x8c0aac72 |
+  | Je Zwanzigstel des Zeitbalkens | Tick 0,1 | 0x8c0ab284 / 0x8c0ab4da |
+
+- **Nicht nachgebaut:** Jeder fünfte Tick bekommt über `FUN_8c0d6e94(klang, 300)` einen Zusatz (`G_8c151a5c`/`G_8c151a64`), ungedeutet.
+
+**Port:**
+- Die Logik meldet die Klänge über `bankhack_set_sound_fn()`; ohne Rückruf bleibt sie stumm.
+- `bankhack_ui.c` spielt sie mit `pos_audio_emitter_start(name, …, world_space 0)` wie das Titelmenü und hält die zwei Schleifen.
+
+**Geprüft:**
+- Selbsttest unverändert (71,03 s / 113,37 s).
+- Alle elf Samples liegen in `S41_46_BANK` (`SAMPLES/PUZZLES/BANK/*.ADP`, `SAMPLES/MENU/INPUT*.ADP`).
+- **Hörtest im Spiel steht aus.** Während dieser Runde lief auf dem Rechner ein anderes Spiel (4,7 s je Bild headless); die Messung wäre wertlos gewesen.
+
+Ebenfalls noch offen aus (991): `choice_menu.c` auf dem Menüraster, gebaut, aber nicht per Bild geprüft, deshalb nicht committet.

@@ -20,7 +20,7 @@ static const AoaClip *clip_of(const GameObject *o)
     return c;
 }
 
-static void frame_delta(const AoaClip *c, int f, float d[3])
+void root_motion_frame_delta(const AoaClip *c, int f, float d[3])
 {
     /* pos_tracks[(slot*3 + channel) * frame_count + frame], slot 0 */
     d[0] = c->pos_tracks[0 * c->frame_count + f];
@@ -33,7 +33,7 @@ int root_motion_clip_total(const AoaClip *c, float out[3])
     out[0] = out[1] = out[2] = 0.0f;
     if (!c || c->pos_slot_count < 1 || !c->pos_tracks) return 0;
     for (int f = 0; f < c->frame_count; f++) {
-        float d[3]; frame_delta(c, f, d);
+        float d[3]; root_motion_frame_delta(c, f, d);
         out[0] += d[0]; out[1] += d[1]; out[2] += d[2];
     }
     return c->frame_count;
@@ -65,16 +65,16 @@ int root_motion_step(GameObject *o, RootMotionState *st, int reverse, int axes)
         /* Played backwards (crate_push's CRATE_GRAB_* back to the grab
          * pose): the frames left behind are taken away again. */
         if (st->clip == o->anim_clip && frame < st->frame)
-            for (int f = st->frame; f > frame; f--) { float d[3]; frame_delta(c, f, d); sum[0] -= d[0]; sum[1] -= d[1]; sum[2] -= d[2]; applied++; }
+            for (int f = st->frame; f > frame; f--) { float d[3]; root_motion_frame_delta(c, f, d); sum[0] -= d[0]; sum[1] -= d[1]; sum[2] -= d[2]; applied++; }
     } else if (st->clip != o->anim_clip) {
         /* A new clip: everything from its frame 0 up to here. */
-        for (int f = 0; f <= frame; f++) { float d[3]; frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
+        for (int f = 0; f <= frame; f++) { float d[3]; root_motion_frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
     } else if (frame > st->frame) {
-        for (int f = st->frame + 1; f <= frame; f++) { float d[3]; frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
+        for (int f = st->frame + 1; f <= frame; f++) { float d[3]; root_motion_frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
     } else if (frame < st->frame) {
         /* The clip looped: the tail of the old pass, then the new one. */
-        for (int f = st->frame + 1; f < c->frame_count; f++) { float d[3]; frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
-        for (int f = 0; f <= frame; f++) { float d[3]; frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
+        for (int f = st->frame + 1; f < c->frame_count; f++) { float d[3]; root_motion_frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
+        for (int f = 0; f <= frame; f++) { float d[3]; root_motion_frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; applied++; }
     }
     int was_clip = st->clip;
     st->clip = o->anim_clip;

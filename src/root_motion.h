@@ -33,6 +33,8 @@ typedef struct {
 } RootMotionState;
 
 void root_motion_reset(RootMotionState *st);
+/* (1007) one frame's POS2 slot-0 delta, in the character's own axes */
+void root_motion_frame_delta(const AoaClip *c, int f, float d[3]);
 
 /* Add the deltas of the frames `obj` advanced since the last call to its
  * position (rotated by rot[1], forward = -Z).  A clip change starts from

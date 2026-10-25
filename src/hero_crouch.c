@@ -7,6 +7,7 @@
 #include <strings.h>
 
 #include "object.h"
+#include "hero_roll.h"
 
 #define CROUCH_CLIP "CROUCH"          /* JACK.AAD 24 */
 
@@ -32,6 +33,8 @@ static int find_clip(const GameObject *o, const char *name)
 }
 
 int   hero_crouch_active(void)      { return s_crouched; }
+int   hero_crouch_busy(void)        { return s_busy; }
+void  hero_crouch_set(int c)        { s_crouched = c ? 1 : 0; s_busy = 0; }
 float hero_crouch_head_height(void) { return s_head; }
 void  hero_crouch_reset(void)       { s_crouched = 0; s_busy = 0; s_frame = 0.0f; s_head = 80.0f; s_acc = 0.0f; }
 
@@ -60,10 +63,11 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
 
     for (int t = 0; t < ticks; t++) {
         /* FUN_8c0ff998: the head point, 0.3 of the way each tick */
-        float want = s_crouched ? 30.0f : 80.0f;
+        float want = (s_crouched || hero_roll_active()) ? 30.0f : 80.0f;   /* (1007) state 3 too */
         s_head += 0.3f * (want - s_head);
 
         if (!s_busy) {
+            if (hero_roll_active()) continue;          /* (1007) state 3 owns him */
             if (held && !s_crouched) {                 /* 0x8c1053a8 */
                 s_busy = 1; s_frame = 0.0f;
                 obj_blend_to_clip(jack, clip);
@@ -77,8 +81,8 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
             }
             continue;
         }
-        if (held) {                                    /* 0x8c1076b0: rate 0.5 forward */
-            s_frame += 0.5f;
+        if (held) {                                    /* 0x8c1076b0: FUN_8c100b8c, frame + 1 a tick */
+            s_frame += 1.0f;
             if (s_frame >= (float)(last - 1)) {        /* count - 2 */
                 s_busy = 0; s_crouched = 1;
                 jack->anim_frozen = 0;

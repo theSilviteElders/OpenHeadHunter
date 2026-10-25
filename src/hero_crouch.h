@@ -11,7 +11,9 @@
  * _FORWARD), not the crouch as (727) said.
  * State 0 (0x8c1053a8..0x8c105502), with ctx+0x188 == 0:
  *   held, standing   -> state 1: clip 24 CROUCH, frame 0, direction +1,
- *                       rate ctx+0x184 = 0.5; sound cache slot 0 (0.2, 1000)
+ *                       ctx+0x184 = 0.5 (a blend speed, NOT the frame rate:
+ *                       FUN_8c100b8c steps the frame by 1 a tick);
+ *                       sound cache slot 0 (0.2, 1000)
  *   released, crouched -> state 1: clip 24 from its last frame, direction -1;
  *                       sound slot 1 (0.3, 1000)
  * State 1 (0x8c107554): still held -> the clip advances (FUN_8c100b8c);
@@ -38,5 +40,8 @@ int   hero_crouch_tick(struct GameObject *jack, int held, float dt);
 int   hero_crouch_active(void);       /* ctx+0x1fc */
 float hero_crouch_head_height(void);  /* ctx+0x60 - feet: 80 .. 30 */
 void  hero_crouch_reset(void);
+/* (1007) state 1 running; and the roll's end writes ctx+0x1fc directly */
+int   hero_crouch_busy(void);
+void  hero_crouch_set(int crouched);
 
 #endif

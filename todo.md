@@ -65149,3 +65149,45 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Kopfhöhe 80 → 30 → 80.
 
 **Steht aus:** Lauf mit `HH_CROUCH_TEST` (Clipwahl, Bewegung, Kamera, CROUCH_THROW), sobald der Rechner frei ist. Danach die Rolle (Zustand 3).
+
+## (1007) Jack rollt: Heldenzustand 3 gelesen und gebaut (B); Korrektur an (1006): `ctx+0x184` ist keine Bildrate
+
+**Korrektur an (1006):** `FUN_8c100b8c` zählt das Bild um **1 je Takt** weiter (mit Umlauf). `ctx+0x184` (0,5 / 0,25 / −0,25) ist also keine Wiedergaberate, vermutlich die Überblendgeschwindigkeit. Das Hinhocken dauert 5 Takte (0,17 s), nicht 10. `hero_crouch.c` ist berichtigt, Selbsttest neu: runter und hoch je 0,17 s.
+
+**ROM, Zustand 3** (0x8c107b18):
+- **Einstieg** in Zustand 0 (0x8c10563e..0x8c1058d6), bei `ctx+0x188 == 0`:
+  - B gedrückt, Modus 5, Sperre `ctx+0x204 == 0` und B seit der letzten Rolle losgelassen (`ctx+0x208`, gesetzt bei 0x8c103a02 solange B oben ist, am Rollenende 0);
+  - **oder** im Hockwechsel vorgemerkt (`ctx+0x20c`, 0x8c107690).
+- **Richtung:**
+
+| Stick | Clip |
+|---|---|
+| x < −0,3 | 37 CROUCH_ROLL_LEFT |
+| x > 0,3 | 37 gespiegelt (`ctx+0x1a0 = 1`: rückwärts abgetastet, Wurzelbewegung negiert, wie (959)) |
+| sonst y ≥ 0 | 38 CROUCH_ROLL_FORWARD |
+| zurückgezogen | keine Rolle |
+
+- **Im Zustand:** Bild +1 je Takt; Klang Gruppe 0x1f Platz 1 = `WalkSounds\BodyFall2` (0,3, bis 1000) bei Bild 4 (37) bzw. 8 (38).
+- **Ende:** 4 Bilder vor Clipende → Zustand 0, Sperre **12 Takte**, `ctx+0x208 = 0`, **`ctx+0x1fc` = L-Auslöser**: Mit gehaltenem L kommt er in der Hocke aus der Rolle.
+- Während der Rolle gleitet der Kopfpunkt auf + 30.
+- Über Wasser (`G_8c2e2154 == 5`) zusätzlich ein Spritzer, Gruppe 0x18 `JackFootsJumpWater1`, und die Flaggen `G_8c152104`/`G_8c15210c` = 5. **Nicht gebaut.**
+
+**Port** (gebaut, **nicht im Spiel gemessen**):
+- `src/hero_roll.c/.h`: Bildzähler von Hand, Wurzelbewegung je Bild über das neu freigegebene `root_motion_frame_delta()`.
+- Taste **Z** oder **Gamepad B**. Mit Held schaltet Gamepad B nicht mehr die Animationspause (die bleibt auf M).
+- WIP `game_main.c` sperrt währenddessen die Bewegung; `hero_crouch.c` überlässt der Rolle den Helden und setzt am Ende `ctx+0x1fc`; Rücksetzen in `agd_loader.c`.
+- Kontrollarm `HH_HERO_ROLL=0`, Prüfhilfe `HH_ROLL_TEST=<bild>[:<x>:<y>]`.
+
+**Selbsttest ohne Spiel** (echte Clips):
+
+| Rolle | Clip | Dauer | Weg |
+|---|---|---|---|
+| vorwärts | CROUCH_ROLL_FORWARD, 21 Bilder | 18 Takte = 0,6 s | 327 nach vorn |
+| links | CROUCH_ROLL_LEFT, 24 Bilder | 21 Takte = 0,7 s | 271 auf lokal +x |
+| rechts | Clip 37 gespiegelt | 21 Takte | 272 auf −x, mit L danach in der Hocke |
+| Stick zurück | – | keine Rolle | – |
+
+**Steht aus** (sobald der Rechner frei ist):
+- Bildprüfung, ob „links“ (+x im DC-Raum) im gespiegelten Port-Bild links liegt ((661)).
+- Wandkollision während der Rolle.
+- Hocke (1006) im Spiel.

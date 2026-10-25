@@ -56,6 +56,8 @@
 #define HERO_STEALTH_REACH   90.0f       /* 0x8c10efac */
 #define HERO_STEALTH_CONE    1.0471976f  /* 0x8c10f0cc = pi/3 */
 #define HERO_STEALTH_DAMAGE  9999.0f     /* FUN_8c01beac setzt Died, kein Schaden */
+#define HERO_PUSH_CLIP       "PUSH_ENEMY"      /* (1009) Zustand 4, Clip 74 */
+#define HERO_PUSH_FRAME      5.0f              /* 0x8c10855c: Bild 5 -> FUN_8c05cb10 */
 #define HERO_STEALTH_CLIP    "STEALTH_ATTACK"  /* Jacks Zustand 75; die Datei liegt in HERO/OBJECT/JACK */
 
 struct GameObject;

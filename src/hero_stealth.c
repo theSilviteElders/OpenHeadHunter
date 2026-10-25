@@ -6,6 +6,7 @@
 #include "hero_stealth.h"
 #include "object.h"
 #include "asb_level.h"
+#include "hero_crouch.h"
 
 /* (733) Der Weg ueber das Postfach braucht `asb_enemy_stealth_attack()`
  * aus `asb_api.c`. Diese Datei gehoert dem Nutzer und wird nicht
@@ -13,31 +14,44 @@
  * deshalb SCHWACH deklariert: fehlt sie, bleibt der Zeiger null und das
  * Modul nimmt den direkten Trefferpfad. */
 int asb_enemy_stealth_attack(int idx) __attribute__((weak));
+int asb_enemy_stumble(int idx) __attribute__((weak));    /* (1009) Postfach 0x400 */
 
 static int g_last = -1;
 static float g_clip_left = 0.0f;     /* Restzeit der Angriffsanimation */
 static int   g_clip_prev = -1;
+static int   g_push_target = -1;      /* (1009) Zustand 4: Gegner, der bei Bild 5 stolpert */
+static float g_push_t = 0.0f;         /* Sekunden seit dem Stoss */
 
 /* (729) Jacks Zustand 75 spielt eine eigene Animation, und sie liegt als
  * Datei da: assets/HERO/OBJECT/JACK/STEALTH_ATTACK.AOA. Abgespielt wie in
  * player_fire.c -- Clip suchen, hineinblenden, nach seiner Laufzeit
  * zurueck. */
-static void attack_anim_start(GameObject *pl)
+static void attack_anim_start_clip(GameObject *pl, const char *name)
 {
     if (!pl->anim) return;
     int idx = -1;
     for (int ci = 0; ci < pl->anim->clip_count; ci++)
-        if (strcasecmp(pl->anim->clips[ci].name, HERO_STEALTH_CLIP) == 0) { idx = ci; break; }
-    if (idx < 0) { fprintf(stderr, "[stealth] Clip '%s' nicht geladen\n", HERO_STEALTH_CLIP); return; }
+        if (strcasecmp(pl->anim->clips[ci].name, name) == 0) { idx = ci; break; }
+    if (idx < 0) { fprintf(stderr, "[stealth] Clip '%s' nicht geladen\n", name); return; }
     if (g_clip_left <= 0.0f) g_clip_prev = pl->anim_clip;
     obj_blend_to_clip(pl, idx);
     const AoaClip *c = &pl->anim->clips[idx];
     g_clip_left = (c->fps > 0) ? (float)c->frame_count / (float)c->fps : 0.7f;
-    fprintf(stderr, "[stealth] %s: Clip %d, %.2f s\n", HERO_STEALTH_CLIP, idx, (double)g_clip_left);
+    fprintf(stderr, "[stealth] %s: Clip %d, %.2f s\n", name, idx, (double)g_clip_left);
 }
+static void attack_anim_start(GameObject *pl) { attack_anim_start_clip(pl, HERO_STEALTH_CLIP); }
 
 void hero_stealth_anim_tick(GameObject *pl, float dt)
 {
+    if (g_push_target >= 0) {          /* (1009) 0x8c10855c: Bild 5 -> FUN_8c05cb10 */
+        g_push_t += dt;
+        if (g_push_t >= HERO_PUSH_FRAME / 30.0f) {
+            int ok = asb_enemy_stumble && asb_enemy_stumble(g_push_target);
+            fprintf(stderr, "[push] Gegner %d gestossen: Stumble (0x400)%s\n",
+                    g_push_target, ok ? " ins Postfach" : " -- keine Direktive");
+            g_push_target = -1;
+        }
+    }
     if (g_clip_left <= 0.0f) return;
     g_clip_left -= dt;
     if (g_clip_left > 0.0f) return;
@@ -56,7 +70,32 @@ static int slot_of(const GameObject *o)
     return -1;
 }
 
-void hero_stealth_reset(void) { g_last = -1; g_clip_left = 0.0f; g_clip_prev = -1; }
+void hero_stealth_reset(void) { g_last = -1; g_clip_left = 0.0f; g_clip_prev = -1; g_push_target = -1; }
+
+/* (1009) Zustand 4: der Gegner vor ihm, der ihn ANSIEHT (0x8c10f06a: in
+ * den Gierwerten des DC, aiobj+0x74 = Blickgier + pi, unter 60 Grad --
+ * in Blickgieren also ueber 120 Grad).  Die Pruefung kommt im ROM VOR dem
+ * lautlosen Angriff und braucht keine Alarmstufe. */
+static float wrap_pi(float a);
+static int push_target(const GameObject *hero)
+{
+    float fx, fz;
+    obj_forward_from_yaw(hero->rot[1], &fx, &fz);
+    int best = -1; float best_d = HERO_STEALTH_REACH;
+    int n = asb_enemy_spawn_count();
+    for (int i = 0; i < n; i++) {
+        if (asb_enemy_is_dead(i)) continue;
+        GameObject *e = asb_enemy_spawn_object(i);
+        if (!e || !(e->flags & OBJ_FLAG_ACTIVE) || e->render_mode == 2) continue;
+        float dx = e->pos[0] - hero->pos[0], dz = e->pos[2] - hero->pos[2];
+        float d = sqrtf(dx * dx + dz * dz);
+        if (d < 1.0f || d > HERO_STEALTH_REACH) continue;
+        if (dx * fx + dz * fz <= 0.0f) continue;
+        if (fabsf(wrap_pi(e->rot[1] - hero->rot[1])) <= 3.14159265f - HERO_STEALTH_CONE) continue;
+        if (d < best_d) { best = i; best_d = d; }
+    }
+    return best;
+}
 
 static float wrap_pi(float a)
 {
@@ -139,7 +178,20 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
         }
     }
     g_last = t;
-    if (t < 0 || !pressed) return -1;
+    if (!pressed || hero_crouch_active()) return -1;     /* 0x8c10f00c: ctx+0x1fc */
+    if (g_clip_left > 0.0f) return -1;                   /* Zustand 4/5 laeuft */
+    {   /* (1009) 0x8c10f06a kommt zuerst: PUSH_ENEMY */
+        static int pon = -1;
+        if (pon < 0) { const char *e = getenv("HH_HERO_PUSH"); pon = !(e && e[0] == '0'); }
+        int p = pon ? push_target(hero) : -1;
+        if (p >= 0) {
+            attack_anim_start_clip((GameObject *)hero, HERO_PUSH_CLIP);
+            g_push_target = p; g_push_t = 0.0f;
+            fprintf(stderr, "[push] Stoss gegen Gegner %d\n", p);
+            return -1;
+        }
+    }
+    if (t < 0) return -1;
 
     GameObject *e = asb_enemy_spawn_object(t);
     if (!e) return -1;

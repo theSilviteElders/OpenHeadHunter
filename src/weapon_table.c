@@ -1,5 +1,6 @@
 /* weapon_table.c -- (720) the ROM's two weapon tables, verbatim.
  * See weapon_table.h for the addresses and what the fields mean. */
+#include "hero_crouch.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -163,6 +164,7 @@ float weapon_shot_spoil(int w)
 /* FUN_8c0ff514: the target ctx+0x114 ramps towards */
 float weapon_steady_target(float move)
 {
+    if (hero_crouch_active()) return 1.0f;   /* (1006) FUN_8c0ff514: ctx+0x1fc -> 1.0 */
     if (move < 0.0f) move = 0.0f;
     if (move > 1.0f) move = 1.0f;
     return 0.9f + move * (0.75f - 0.9f);

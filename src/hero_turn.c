@@ -1,5 +1,6 @@
 /* hero_turn.c -- (718) the hero's body turn and his steer value.
  * See hero_turn.h for the ROM addresses and the decoded rules. */
+#include "hero_crouch.h"
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -66,6 +67,7 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
     /* 0x8c10728c: the step, capped at 15 degrees per 30-Hz frame */
     float step = TURN_GAIN * g * err;
     if (locked) step *= LOCK_MUL;
+    if (hero_crouch_active()) step *= 0.5f;   /* (1006) 0x8c1072da: ctx+0x1fc */
     {
         float cap = TURN_CAP * g;
         if (step >  cap) step =  cap;

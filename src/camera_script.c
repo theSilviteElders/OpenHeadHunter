@@ -1,5 +1,6 @@
 /* camera_script.c -- (708) the AGD CAMS cameras; see camera_script.h. */
 
+#include "hero_crouch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -570,7 +571,9 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
     wall_cam_local(hero_pos, yaw, X, 100.0f, 160.0f, E);
     wall_cam_local(hero_pos, yaw, 0.0f, -30.0f, 0.0f, Sp);
     wall_cam_local(hero_pos, yaw, 0.0f, 0.0f, -300.0f, T);
-    float anchor_y = hero_pos[1] + 80.0f;
+    /* (1006) 0x8c0363c8/0x8c03645c read the hero's head point ctx+0x60
+     * (0x8c2e1a74): feet + 80, easing to + 30 while he crouches */
+    float anchor_y = hero_pos[1] + hero_crouch_head_height();
     T[1] = anchor_y + 20.0f;
     ActHit h;
     if (asb_camera_query_segment(Sp, E, &h)) {
@@ -644,7 +647,8 @@ void camera_script_set_mode12(int ox, int oy, int oz, int look_h, int fov_deg)
 
 static void mode12_step(CsCamera *k, const float hero_pos[3])
 {
-    float A[3] = { hero_pos[0], hero_pos[1] + 80.0f, hero_pos[2] };
+    /* (1006) 0x8c035a9c: ctx+0x60, the head point (hero_crouch.h) */
+    float A[3] = { hero_pos[0], hero_pos[1] + hero_crouch_head_height(), hero_pos[2] };
     float ox = (float)g_m12[0], oz = (float)g_m12[2];
     float from[3] = { A[0], A[1] - 100.0f, A[2] };
     float eye[3]  = { A[0] + ox, A[1] + (float)g_m12[1], A[2] + oz };

@@ -5,6 +5,7 @@
 #include "agd_loader.h"
 #include "head_look.h"
 #include "hero_turn.h"
+#include "hero_crouch.h"
 #include "hero_wall.h"
 #include "hero_stealth.h"
 #include "enemy_head.h"
@@ -1382,6 +1383,7 @@ int agd_loat_register_all(const AgdFile *file)
     agd_loat_reset();
     head_look_reset();          /* (717) a new table: the head's parked point must not outlive it */
     hero_turn_reset();          /* (718) and the body turn starts over with the new level */
+    hero_crouch_reset();        /* (1006) he stands up with the new level */
     hero_wall_reset();          /* (727) the wall guide's side and weight too */
     hero_stealth_reset();       /* (728) and the takedown's remembered target */
     enemy_head_reset();         /* (719) same for the enemies' heads: the slots are new */

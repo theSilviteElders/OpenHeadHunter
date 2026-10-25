@@ -18,8 +18,9 @@
  *
  *   The turn (0x8c1071c0-0x8c107318): err = wrap(target - yaw), then
  *   step = 0.16 * G * err, * 4 while locked on, * 0.5 while CROUCHING
- *   (ctx+0x1fc -- named in (727): the hero controller writes it only on
- *   entering state ctx+0x194 = 24, off the pad's B)
+ *   (ctx+0x1fc -- written at the end of hero state 1, clip 24; (1006)
+ *   CORRECTED: off the pad's L TRIGGER, key 1, not B -- B is the roll;
+ *   hero_crouch.c)
  *   (a mode flag), clamped to +-15 degrees (0.2618) * G, and
  *   yaw += step.  G is the frame time in 30-Hz frames (0x8c147b44).
  *

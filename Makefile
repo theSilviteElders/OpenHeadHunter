@@ -116,6 +116,7 @@ SRC_OBJS = \
     src/keycard_vignette.o \
     src/hero_grenade.o \
     src/decoy_pool.o \
+    src/hero_crouch.o \
     src/interaction_ui.o \
     src/punch_grid.o src/radio_screen.o \
     src/puzzle_input.o \

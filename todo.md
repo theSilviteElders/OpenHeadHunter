@@ -65100,3 +65100,52 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Gegner 3 verlässt seine Wache: Teilziele 23 „Set Head Mode“, 13 „Halt“, 18 „Reaction“, 4 „Quick Turn Towards“, dann **Ziel 9 „Investigate“**.
 - Der Köder lenkt also wie vorgesehen ab.
 - Vorher (Wurf in den Gang) hörte niemand: `DECOY.ASB` ruft API[197] im Modus 1 („nächster mit Sichtlinie“), und die Landestelle lag hinter der ersten Wand.
+
+## (1006) Jack hockt: Heldenzustand 1 und `ctx+0x1fc` gelesen und gebaut (L-Auslöser, nicht B); Messung im Spiel steht aus
+
+**Übersicht der Heldenzustände** (`FUN_8c103172`, Basis 0x8c103f1c; Clips aus JACK.AAD):
+
+| Zustand | Inhalt |
+|---|---|
+| 0 | Fortbewegung |
+| 1 | Hockwechsel, Clip 24 CROUCH |
+| 2 | Mine (950) |
+| 3 | Rolle (37/38) |
+| 4/5, 6/7, 12, 13 | ungelesen |
+| 8 | Kisten (693) |
+| 9/10 | Granate/Köder (1004/1005) |
+| 11 | Fallen, Clip 42 FALL |
+
+**ROM:**
+- **Eingabe:** `FUN_8c08d910(pad, 1)`, also der **L-Auslöser, gehalten** (0x8c1035f4 → `r15+0x70`).
+  - **(727) war falsch:** Taste 3 (B) ist die **Rolle**, Zustand 3, CROUCH_ROLL_LEFT/_FORWARD mit Stickrichtung (0x8c10563e).
+- **Zustand 0** (bei `ctx+0x188 == 0`):
+  - gehalten und stehend → Zustand 1, Clip 24 ab Bild 0, Richtung +1, Rate 0,5, Klang aus Platz 0 (0,2);
+  - losgelassen und gehockt → Zustand 1 ab dem letzten Bild, Richtung −1, Klang aus Platz 1 (0,3).
+- **Zustand 1** (0x8c107554):
+  - gehalten → der Clip läuft vor; bei Bild n−2 Zustand 0 mit `ctx+0x1fc = 1`;
+  - nicht gehalten → ein Bild je Takt zurück; bei Bild 1 Zustand 0 mit `ctx+0x1fc = 0`.
+- **Leser von `ctx+0x1fc`** (Versatzsuche über das ganze Abbild):
+  - keine Rennrampe (0x8c104e30);
+  - Lenkschritt ×0,5 (0x8c1072da), Drehrate 4° statt 6° (0x8c1046ec);
+  - **Zielruhe = 1,0** (`FUN_8c0ff514`);
+  - **Kopfpunkt `ctx+0x60`** gleitet mit 0,3 je Takt auf Füße + 30 statt + 80 (`FUN_8c0ff998`/`FUN_8c0ffb96`; auch in Zustand 3);
+  - Wurf = CROUCH_THROW (0x8c105aba);
+  - außerdem der Posenmischer `FUN_8c10c268` (Wandposen, (727)) und der Feuerweg `FUN_8c1000cc`.
+- **Wer den Kopfpunkt liest** (`0x8c2e1a74` = ctx+0x60, Literalsuche): nur die Kameras `FUN_8c035974` (Slot 7, Modus 12) und `FUN_8c035c08` (Slot 4, Zielkamera). **Die Hocke senkt diese Kameras.**
+
+**Port** (gebaut, **nicht im Spiel gemessen**: es lief ein grafikintensives Spiel):
+- `src/hero_crouch.c/.h`: Übergang mit eigenem Bildzähler (`anim_frozen`), sperrt die Bewegung. Taste **X** oder **L-Auslöser**. Kontrollarm `HH_HERO_CROUCH=0`, Prüfhilfe `HH_CROUCH_TEST=<von>:<bis>`.
+- WIP `game_main.c`: keine Rennrampe in der Hocke, Clips CROUCH_STAND / CROUCH_WALK.
+- `hero_turn.c`: Schritt ×0,5.
+- `weapon_table.c`: Ruheziel 1,0.
+- `hero_grenade.c`: CROUCH_THROW, zurück in die Hocke.
+- `camera_script.c`: mode10/mode12 mit dem Kopfpunkt statt fest + 80.
+- `agd_loader.c`: Rücksetzen beim Levelstart.
+- Nicht gebaut: die 4°-Drehung des zweiten Steuerschemas (`ctx+0xb0`; der Port fährt nur das Stickschema).
+
+**Selbsttest ohne Spiel** (Treiber mit dem echten `CROUCH.AOA`, 7 Bilder, 60 Hz):
+- Runter nach 0,33 s (10 Takte = 5 Bilder bei 0,5), hoch nach 0,17 s (5 Takte).
+- Kopfhöhe 80 → 30 → 80.
+
+**Steht aus:** Lauf mit `HH_CROUCH_TEST` (Clipwahl, Bewegung, Kamera, CROUCH_THROW), sobald der Rechner frei ist. Danach die Rolle (Zustand 3).

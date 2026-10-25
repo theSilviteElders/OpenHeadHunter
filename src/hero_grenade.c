@@ -8,6 +8,7 @@
 #include <strings.h>
 
 #include "decoy_pool.h"
+#include "hero_crouch.h"
 #include "grenade_pool.h"
 #include "hero_weapon.h"
 #include "inventory.h"
@@ -119,7 +120,7 @@ int hero_grenade_tick(GameObject *jack, int pressed, float dt)
         if ((w == GRENADE_WEAPON ? grenade_pool_init() : decoy_pool_init()) <= 0) return 0;
         s_weapon = w;
         if (find_clip(jack, k_throw[1].clip) < 0) return 0;
-        start_clip(jack, 1);                       /* no crouch on this port: never 39 */
+        start_clip(jack, hero_crouch_active() ? 0 : 1);   /* (1006) crouched: CROUCH_THROW (0x8c105aba) */
         kmySetPlayerInputSuppressed(1);
         s_busy = 1; s_thrown = 0; s_t = 0.0f;
         return 1;
@@ -138,7 +139,10 @@ int hero_grenade_tick(GameObject *jack, int pressed, float dt)
     if (frame > frames - 4 || (clip >= 0 && jack->anim_clip != clip && s_thrown)) {   /* 0x8c108352 */
         kmySetPlayerInputSuppressed(0);
         s_busy = 0;
-        obj_blend_to_clip(jack, 0);
+        {   /* (1006) back to the stance he threw from */
+            int back = hero_crouch_active() ? find_clip(jack, "CROUCH_STAND") : 0;
+            obj_blend_to_clip(jack, back < 0 ? 0 : back);
+        }
         jack->anim_once = 0;
     }
     return 1;

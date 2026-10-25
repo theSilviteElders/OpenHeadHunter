@@ -65217,3 +65217,25 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - **Offen:** ob `FUN_8c10e8b6` unter 30 selbst HP abzieht.
 
 **Gebaut, nicht im Spiel gemessen** (grafikintensives Spiel lief). Prüfen mit `HH_GRENADE_ALWAYS=1` in S22_GS oder mit Jacks eigener Granate (1004).
+
+## (1009) Heldenzustand 4 gebaut: Jacks Stoß `PUSH_ENEMY` bringt den Gegner zum Stolpern (Postfach 0x400); Messung steht aus
+
+**ROM** (`FUN_8c10ee30`, 0x8c10efec..0x8c10f0f2, und Zustand 4 bei 0x8c1083b8):
+- **Gemeinsame Vorbedingungen:** dieselbe 90er-Strecke nach vorn wie beim lautlosen Angriff (728), Gegner frei (`aiobj+0x28 == 0`), **nicht gehockt** (`ctx+0x1fc == 0`), `ctx+0x108 == 0`, Taste 2 = A.
+- **Zuerst** (0x8c10f06a): |wrap(aiobj+0x74 − ctx+0x88)| < 60° → Zustand 4, Clip **74 PUSH_ENEMY**. Ohne Alarmbedingung.
+- **Erst sonst:** über 120° → der lautlose Angriff (Zustand 5).
+- **Die Gierachse:** `aiobj+0x74` liegt um π gegen die Blickgier versetzt. Das belegt 0x8c10f1c2: der Held dreht sich beim Angriff auf `aiobj+0x74 + π`, also in die Blickrichtung des Gegners.
+  - In Blickgieren bedeutet das: Stoß, wenn beide einander ansehen (über 120°); lautloser Angriff, wenn beide gleich blicken (unter 60°).
+  - Das stimmt mit der Port-Prüfung aus (728) überein.
+- **Zustand 4:** bei Bild 5 `FUN_8c05cb10(gegner)`:
+  - `FUN_8c05ddcc(gegner, 0x400)` = **Stumble** ins Postfach;
+  - `+0x4c6c = 1`, `+0x4cac = 1`.
+  - Ende 4 Bilder vor Clipende, wie bei der Rolle.
+- **Korpus:** 93 von 100 `.PPF` antworten mit `5 1024 , 2147483647 , 14 , Stumble`.
+
+**Port** (gebaut, **nicht im Spiel gemessen**):
+- `hero_stealth.c`: Stoßprüfung vor dem lautlosen Angriff; Clip PUSH_ENEMY; nach 5 Takten `asb_enemy_stumble()`.
+  - Diese Funktion steht in WIP `asb_api.c` und ist schwach deklariert wie in (733).
+  - Gesperrt in der Hocke und während eines laufenden Angriffs.
+- Taste Q wie bisher. Kontrollarm `HH_HERO_PUSH=0`.
+- `+0x4c6c`/`+0x4cac` sind nicht nachgebaut (ungelesen).

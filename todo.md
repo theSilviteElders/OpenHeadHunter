@@ -65191,3 +65191,29 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Bildprüfung, ob „links“ (+x im DC-Raum) im gespiegelten Port-Bild links liegt ((661)).
 - Wandkollision während der Rolle.
 - Hocke (1006) im Spiel.
+
+## (1008) Heldenzustände 4/5/12 bestimmt; schwere Trefferreaktion gelesen: der STUMBLE-Ersatz aus (722) war für Art 2 richtig, Art 3 ist EXPLOSION_FRONT/BACK
+
+**Die übrigen Zustände** (Schreiber von `ctx+0x198`, Lift über das ganze Abbild):
+- **4:** Nahkampf `PUSH_ENEMY` (74), Ziel innerhalb von 60°, in `FUN_8c10ee30` bei 0x8c10f0dc.
+- **5:** `STEALTH_ATTACK` (75), Ziel über 120° und Alarmstufe 0/1 (0x8c10f1aa; siehe (728), `hero_stealth.c`).
+- **6/7:** Skriptaktion (Ereignis 0x0f, in `asb_api.c` beschrieben).
+- **11:** `FALL` (42).
+- **12:** schwere Trefferreaktion.
+- **13:** Tod (`player_death.c`).
+- Damit sind alle 14 Zustände benannt.
+
+**Zustand 12** (`FUN_8c10e8b6`, 0x8c10eb32..0x8c10edfc), Art 2 oder 3:
+- `ctx+0x2e0` = Gierrichtung zur Trefferquelle (`FUN_8c1242b0`, angenommen atan2(x, z)); über 90° von der Blickrichtung entfernt → `ctx+0x2d8` = von hinten.
+- **HP 0:** Tod mit 77 `EXPLOSION_FRONT` / 78 `EXPLOSION_BACK` (die Explosionstode aus `player_death.h`).
+- **Art 3:** Zustand 12 mit 77 / 78.
+- **Art 2:** Zustand 12 mit 80 `STUMBLE_BACKWARD` (von vorn) / 79 `STUMBLE_FORWARD` (von hinten), Zielruhe 0.
+- Klang Gruppe 0x20 (1,0, bis 1000), höchstens alle 30 Bilder, bei schwerer Art immer, sonst zur Hälfte.
+- **Explosion** (0x8c06fcc0): Schaden über 30 → Art 3, sonst Art 2.
+
+**Port:**
+- `hero_hit.c` spielt für Art 3 jetzt EXPLOSION_FRONT/BACK. Der Kommentar „Ersatz, erfunden“ ist berichtigt: die STUMBLE-Wahl für Art 2 ist ROM-belegt.
+- WIP `asb_api.c` (`asb_area_hazard`) ruft die Reaktion bei jeder Explosion mit Schaden über 0. HP werden weiter nur über 30 abgezogen, wie vorher.
+- **Offen:** ob `FUN_8c10e8b6` unter 30 selbst HP abzieht.
+
+**Gebaut, nicht im Spiel gemessen** (grafikintensives Spiel lief). Prüfen mit `HH_GRENADE_ALWAYS=1` in S22_GS oder mit Jacks eigener Granate (1004).

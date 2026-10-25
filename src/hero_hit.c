@@ -60,8 +60,12 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     }
 
     if (kind >= 2) {
-        /* hit from the front throws him backwards and the other way round */
-        const char *want = from_front ? "STUMBLE_BACKWARD" : "STUMBLE_FORWARD";
+        /* hit from the front throws him backwards and the other way round;
+         * (1008) kind 3, the blast over 30 (0x8c06fcc0), is EXPLOSION_FRONT /
+         * _BACK (0x8c10ed38: 77 / 78 by ctx+0x2d8, "from behind"), kind 2
+         * STUMBLE_BACKWARD / _FORWARD (80 / 79) -- read, no longer invented */
+        const char *want = (kind == 3) ? (from_front ? "EXPLOSION_FRONT" : "EXPLOSION_BACK")
+                                       : (from_front ? "STUMBLE_BACKWARD" : "STUMBLE_FORWARD");
         int idx = find_clip(pl, want);
         if (idx >= 0) {
             if (g_left <= 0.0f) g_prev_clip = pl->anim_clip;

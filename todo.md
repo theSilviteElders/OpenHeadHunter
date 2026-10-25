@@ -65239,3 +65239,23 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
   - Gesperrt in der Hocke und während eines laufenden Angriffs.
 - Taste Q wie bisher. Kontrollarm `HH_HERO_PUSH=0`.
 - `+0x4c6c`/`+0x4cac` sind nicht nachgebaut (ungelesen).
+
+## (1010) Messungen zu (1006)–(1009) nachgeholt (S48_HQ_2, kopflos)
+
+| Prüfung | Aufruf | Ergebnis |
+|---|---|---|
+| Hocke (1006) | `HH_CROUCH_TEST=600:750` | runter → in der Hocke → hoch → steht, Clip 24 mit 7 Bildern |
+| Rolle vorwärts (1007) | `HH_ROLL_TEST=900:0:1` | CROUCH_ROLL_FORWARD, Ende bei Bild 18 von 21 |
+| Rolle links (1007) | `HH_ROLL_TEST=800:-1:0` | CROUCH_ROLL_LEFT von (−11730, 495, −300) nach (−11459, …), also **+271 auf x** bei Gier 0; Ende bei Bild 21 von 24 |
+| Hockwurf (1006/1004) | `HH_WEAPON=7 HH_HERO_GRENADE_ITEMS=3 HH_CROUCH_TEST=600:1600 HH_KEYS=1300:E:6` | Abwurf in Handhöhe y 581 (stehend kurz: 514), v = (0, 587, −733): Verhältnis 0,8 = Richtung (0, 0,4, −0,5) von **CROUCH_THROW** |
+| Explosion (1008) | Granate prallt von der Wand zurück | 40 Schaden bei d = 66 → `kind 3, EXPLOSION_BACK` (Explosion hinter ihm, z −251 gegen −285 bei Blick −z) |
+| Stoß (1009) | Held 80 vor Gegner 3, beide sehen einander an (Gierdiff −179,9°), `HH_HERO_STEALTH_TEST=693` | `PUSH_ENEMY: Clip 110, 0,63 s` → nach 5 Takten Stumble (0x400) → **Gegner 3 Ziel 14 'Stumble' Prio 14**, danach FindHero |
+| Kontrollarm Stoß | `HH_HERO_PUSH=0` | kein Stoß, kein Stumble; auch kein lautloser Angriff, weil sich beide ansehen |
+
+**Links oder rechts:** Die linke Rolle bewegt sich auf lokal **+x**. Das Bild klärt die Seite nicht: Jack ist an der Stelle nicht im Bild, die feste Kamera zeigt nur den Gang. Die Achsenlage spricht für den Port: in einer linkshändigen Welt mit Blick −Z und Y oben ist +X **links** ((661)), und der Port spiegelt das Bild. `root_motion.h` nennt x „right“; das stimmt nur für das Port-Bild, nicht für die DC-Achse.
+
+**Offen:**
+- Zur Bildzählung: `HH_SHOT` zählt Bilder des Renderers, die Prüfhilfen zählen Heldentakte. Rollentakt 800 lag zwischen Renderbild 1000 und 1500.
+- Wasserspritzer bei der Rolle; die 4°-Drehung des zweiten Steuerschemas; `+0x4c6c`/`+0x4cac` beim Stoß.
+
+**Regression** `tools/reg.sh 11 12 27`: err=0 in allen drei.

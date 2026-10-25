@@ -72,7 +72,7 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
                 s_busy = 1; s_frame = 0.0f;
                 obj_blend_to_clip(jack, clip);
                 jack->anim_frozen = 1;
-                fprintf(stderr, "[crouch] runter\n");
+                { static int fr0; (void)fr0; } fprintf(stderr, "[crouch] runter (Clip %d, %d Bilder)\n", clip, last + 1);
             } else if (!held && s_crouched) {          /* 0x8c10546c */
                 s_busy = 1; s_frame = (float)last;     /* ctx+0x1fc stays set until 0x8c107818 */
                 obj_blend_to_clip(jack, clip);

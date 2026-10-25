@@ -23,6 +23,12 @@
  *   and a weight (ctx+0x2ec), which lerps them over the locomotion pose
  *   with FUN_8c08ef88.  See (721) for that pose array.
  *
+ * (1008) READ, the stand-in retired: the heavy kinds go to hero state 12
+ * (0x8c10ec88), kind 2 with STUMBLE_FORWARD (79, hit from behind) /
+ * STUMBLE_BACKWARD (80), kind 3 with EXPLOSION_BACK (78) / _FRONT (77);
+ * at 0 HP the same 77/78 are the death clips.  The blast (0x8c06fcc0)
+ * passes kind 3 above 30 damage, else 2.
+ *
  * Port: the running total and the 25-point threshold are the DC's; the
  * light reaction has no equivalent here (this port switches clips and
  * cannot lay a pose over the walk), so it only traces, while the heavy

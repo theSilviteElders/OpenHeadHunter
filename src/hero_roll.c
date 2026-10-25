@@ -76,7 +76,8 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             jack->anim_frozen = 1;
             jack->anim_reverse = (uint8_t)s_mirror;
             s_busy = 1; s_frame = 0;
-            fprintf(stderr, "[roll] %s%s\n", name, s_mirror ? " (gespiegelt = rechts)" : "");
+            fprintf(stderr, "[roll] %s%s bei (%.0f, %.0f, %.0f) Gier %.2f\n", name, s_mirror ? " (gespiegelt = rechts)" : "",
+                    jack->pos[0], jack->pos[1], jack->pos[2], jack->rot[1]);
             continue;
         }
         const AoaClip *c = &jack->anim->clips[s_clip];
@@ -91,7 +92,8 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             hero_crouch_set(l_held);                             /* ctx+0x1fc = the L trigger */
             int back = l_held ? find_clip(jack, "CROUCH_STAND") : 0;
             obj_blend_to_clip(jack, back < 0 ? 0 : back);
-            fprintf(stderr, "[roll] Ende bei Bild %d von %d -> %s\n", s_frame, c->frame_count, l_held ? "Hocke" : "steht");
+            fprintf(stderr, "[roll] Ende bei Bild %d von %d -> %s, bei (%.0f, %.0f, %.0f)\n", s_frame, c->frame_count,
+                    l_held ? "Hocke" : "steht", jack->pos[0], jack->pos[1], jack->pos[2]);
         }
     }
     if (s_busy) {

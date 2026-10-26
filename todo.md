@@ -65982,3 +65982,12 @@ Regression `reg.sh 11 12 27`: err=0.
 - **Nicht** entfernt, solange nicht gemessen werden kann: Messung mit `HH_HERO_BODY=0` gegen 1, dazu Nahaufnahmen an Wänden ((710) hing an diesem Radius).
 
 **Messplan:** Kiste in S05_LAB wie (1038), dazu eine Kante mit Hindernis 90 seitlich. Mit Arm 1 muss `Ziel zu eng` kommen, mit `HH_PEEK_SPHERE=0` nicht.
+
+**Nachtrag (1039), die Korrektur zu (714) halb zurückgenommen:**
+- Die echte Gehkollision ist gefunden: `FUN_8c044e1c(_col, Held)`, jedes Bild aus dem Weltschritt bei 0x8c04d8bc. `G_8c2e1a38` ist das Heldenobjekt (FUN_8c0339e4 liest `+8` als seine Matrix).
+- Ablauf: von `ctx+0x34` (Körpermitte des letzten Bildes) nach neue Position + `ctx+0x40`, beide −20. Gleitstoß einer **Kugel 40** (Literal 0x8c044eb8), Maske 0x100. Ergebnis +20 → `ctx+0x34`, Ergebnis − `ctx+0x40` → Heldenmatrix.
+- Der **Radius 40 aus (714) stimmt**; falsch war nur die Belegstelle. `hero_body.h` nennt jetzt die richtige.
+- Bleibende Abweichungen, nicht ungemessen geändert:
+  - Der Port drückt mit acht Sonden auf +100 heraus. Die DC stößt die Kugel als Sweep auf etwa +80, wenn `ctx+0x78 == ctx+0x54`.
+  - Ein schneller Schritt durch eine dünne Wand wird im Port nicht abgefangen.
+- Die übrigen Aufrufer von FUN_8c0444e0: 0x8c045000 (Maske 0x400, aus 0x8c0b5ec4/0x8c0b60bc) und 0x8c044f08 (aus 0x8c058e86, Gegnercode).

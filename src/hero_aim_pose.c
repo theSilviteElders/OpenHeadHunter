@@ -5,6 +5,7 @@
 #include "hero_weapon.h"
 #include "object.h"
 #include "aoa_loader.h"
+#include "hero_hit.h"
 #include "asb_vm.h"
 #include "positional_audio.h"
 
@@ -289,6 +290,33 @@ void hero_aim_pose_bone(const GameObject *obj, int slot,
     aim_layer(obj, slot, qx, qy, qz, qw);
     /* (797) the reload layer over it, 0x8c1103b2..: RELOAD at ctx+0x134 with
      * the fade -- independent of the aim factor */
+    /* (1022) the hit flinch, 0x8c110562..0x8c1106a6: the layer moves 15 %
+     * toward the hit poses (lerped by ctx+0x2ec) and goes on with the
+     * envelope ctx+0x2e4 -- FUN_8c08ef88 mode 3 at 0x8c110790 */
+    {
+        int pa, pb; float pw, env;
+        if (hero_hit_pose_state(&pa, &pb, &pw, &env)) {
+            float qa[4], qb[4], x[4], k = 0.15f;
+            int ha = pa && sample(obj, hero_hit_pose_name(pa), slot, 0.0f, qa);
+            int hb = pb && sample(obj, hero_hit_pose_name(pb), slot, 0.0f, qb);
+            int ok = 1;
+            if (ha && hb)  slerp4(x, qa, qb, pw);
+            else if (hb) { memcpy(x, qb, sizeof x); k *= pw; }
+            else if (ha) { memcpy(x, qa, sizeof x); k *= 1.0f - pw; }
+            else ok = 0;
+            if (ok) {
+                float base[4] = { *qx, *qy, *qz, *qw }, layer[4], out[4];
+                slerp4(layer, base, x, k);
+                slerp4(out, base, layer, env > 1.0f ? 1.0f : env);
+                if (slot == 2 && getenv("HH_FLINCH_TRACE")) {
+                    float d = fabsf(base[0]*out[0] + base[1]*out[1] + base[2]*out[2] + base[3]*out[3]);
+                    fprintf(stderr, "[flinch] Posen %d->%d w %.2f Huelle %.2f: Knochen 2 um %.2f Grad\n",
+                            pa, pb, pw, env, 2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f);
+                }
+                *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            }
+        }
+    }
     float rw = reload_weight();
     float rq[4];
     if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / 30.0f, rq)) {

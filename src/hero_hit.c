@@ -12,6 +12,99 @@
 /* 0x8c10ea08: above this running total a light hit becomes a heavy one */
 #define HEAVY_AFTER   25.0f
 
+#include "ahf_manager.h"
+
+/* (1022) the light reaction, a pose sequence: the 32-byte records at
+ * 0x8c1523cc { frames, t1, t2, t3, p1, p2, p3, behind-record } and the
+ * second pose table's slots 10..21 (0x8c112036..: HitFront1_1..3_3,
+ * HitBack1..3).  The sequencer 0x8c10f900..0x8c10fc14, once a hero tick. */
+static const int k_seq[4][7] = {
+    { 7, 0, 2, 4, 10, 11, 12 }, { 7, 0, 3, 5, 13, 14, 15 },
+    { 7, 0, 1, 4, 16, 17, 18 }, { 7, 0, 3, 5, 19, 20, 21 },
+};
+static const char *k_pose[22] = {
+    [10] = "HITFRONT1_1", [11] = "HITFRONT1_2", [12] = "HITFRONT1_3",
+    [13] = "HITFRONT2_1", [14] = "HITFRONT2_2", [15] = "HITFRONT2_3",
+    [16] = "HITFRONT3_1", [17] = "HITFRONT3_2", [18] = "HITFRONT3_3",
+    [19] = "HITBACK1",    [20] = "HITBACK2",    [21] = "HITBACK3",
+};
+static int   s_seq_on;            /* ctx+0x2d4 */
+static int   s_seq_rec;           /* ctx+0x2dc */
+static int   s_seq_n;             /* ctx+0x2e8 */
+static float s_seq_env;           /* ctx+0x2e4 */
+static int   s_pose_a, s_pose_b;  /* ctx+0x2f0, ctx+0x2f4 */
+static float s_pose_w;            /* ctx+0x2ec */
+static float s_seq_acc;
+
+static int light_enabled(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_FLINCH"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static int find_clip(const struct GameObject *pl, const char *name);
+
+/* The DC preloads them with API[242] in mode 5 from the resident HERO
+ * archive (FUN_8c111f9c -> FUN_8c0bdaac); this port has one archive open,
+ * so it swaps HERO in once, like API[95] does, and appends them to Jack. */
+static void load_poses(struct GameObject *pl)
+{
+    if (!pl->anim || find_clip(pl, "HITFRONT1_1") >= 0) return;
+    static int tried;
+    if (tried) return;
+    tried = 1;
+    int swapped = game_ahf_swap_to("HERO");
+    int got = 0;
+    for (int i = 10; i <= 21; i++) {
+        char want[64];
+        snprintf(want, sizeof want, "JACK\\%s.AIA", k_pose[i]);
+        int wl = (int)strlen(want), n = game_ahf_entry_count();
+        for (int e = 0; e < n; e++) {
+            const char *pth = game_ahf_entry_path(e);
+            int pl_ = pth ? (int)strlen(pth) : 0;
+            if (pl_ >= wl && strcasecmp(pth + pl_ - wl, want) == 0) {
+                int before = pl->anim->clip_count;
+                obj_append_anim_clip(pl, pth);
+                if (pl->anim->clip_count > before) {
+                    snprintf(pl->anim->clips[pl->anim->clip_count - 1].name, 64, "%s", k_pose[i]);
+                    got++;
+                }
+                break;
+            }
+        }
+    }
+    if (swapped) game_ahf_swap_restore();
+    fprintf(stderr, "[hero_hit] Trefferposen aus HERO: %d von 12 geladen\n", got);
+}
+
+const char *hero_hit_pose_name(int slot) { return (slot >= 10 && slot <= 21) ? k_pose[slot] : NULL; }
+
+int hero_hit_pose_state(int *a, int *b, float *w, float *env)
+{
+    *a = s_pose_a; *b = s_pose_b; *w = s_pose_w; *env = s_seq_env;
+    return s_seq_env > 0.0f;
+}
+
+/* 0x8c10f900..0x8c10fc14 */
+static void seq_step(void)
+{
+    const int *r = k_seq[s_seq_rec];
+    if (s_seq_on && s_seq_n < r[0]) {
+        int f = s_seq_n;
+        if (f <= r[1])      { s_pose_w = r[1] ? (float)f / r[1] : 0.0f;                      s_pose_a = 0;    s_pose_b = r[4]; }
+        else if (f <= r[2]) { s_pose_w = (r[2] - r[1]) ? (float)(f - r[1]) / (r[2] - r[1]) : 0.0f; s_pose_a = r[4]; s_pose_b = r[5]; }
+        else if (f <= r[3]) { s_pose_w = (r[3] - r[2]) ? (float)(f - r[2]) / (r[3] - r[2]) : 0.0f; s_pose_a = r[5]; s_pose_b = r[6]; }
+        else                { s_pose_w = (r[0] - r[3]) ? (float)(f - r[3]) / (r[0] - r[3]) : 0.0f; s_pose_a = r[6]; s_pose_b = 0; }
+        s_seq_env += 0.3f * (1.0f - s_seq_env);
+        s_seq_n++;
+    } else {
+        s_seq_env *= 0.5f;
+        if (s_seq_env < 0.01f) s_seq_env = 0.0f;
+        s_seq_on = 0;
+    }
+}
+
 static float g_total = 0.0f;
 static int   g_prev_clip = -1;
 static float g_left = 0.0f;
@@ -21,6 +114,7 @@ float hero_hit_total(void) { return g_total; }
 
 void hero_hit_reset(void)
 {
+    s_seq_on = 0; s_seq_env = 0.0f; s_seq_n = 0; s_seq_acc = 0.0f;
     g_total = 0.0f;
     g_prev_clip = -1;
     g_left = 0.0f;
@@ -81,14 +175,39 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
             return kind;
         }
     }
+    /* (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1
+     * FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind",
+     * ctx+0x2d8) the record's own +0x1c = 3, HitBack */
+    if (light_enabled() && (kind == 0 || kind == 1)) {
+        load_poses(pl);
+        s_seq_rec = (kind == 0) ? 0 : rand() % 3;
+        if (!from_front) s_seq_rec = 3;
+        s_seq_on = 1; s_seq_n = 0; s_seq_env = 0.0f;
+    }
     if (g_trace)
-        fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d (the light pose "
-                        "sequence is not reproduced)\n", amount, g_total, kind);
+        fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, Posenfolge %d (%s)\n",
+                amount, g_total, kind, s_seq_rec, from_front ? "vorn" : "hinten");
     return kind;
 }
 
 void hero_hit_tick(struct GameObject *pl, float dt)
 {
+    {   /* (1022) HH_FLINCH_TEST=<bild>[:h] -- ein leichter Treffer (Art 1,
+         * 5 Schaden) von vorn bzw. hinten, ohne Schuetzen */
+        static int at = -2, fr = 0; static char side = 'v';
+        if (at == -2) { const char *e = getenv("HH_FLINCH_TEST"); at = -1;
+                        if (e) { at = atoi(e); const char *c = strchr(e, ':'); if (c) side = c[1]; } }
+        if (pl && at >= 0 && ++fr == at) {
+            float fx, fz; obj_forward_from_yaw(pl->rot[1], &fx, &fz);
+            float sg = side == 'h' ? -1.0f : 1.0f;
+            float from[3] = { pl->pos[0] + sg * fx * 300.0f, pl->pos[1], pl->pos[2] + sg * fz * 300.0f };
+            hero_hit_react(pl, from, 5.0f, 1);
+        }
+    }
+    if (s_seq_on || s_seq_env > 0.0f) {          /* once a hero tick, 30 Hz */
+        s_seq_acc += dt * 30.0f;
+        while (s_seq_acc >= 1.0f) { s_seq_acc -= 1.0f; seq_step(); }
+    }
     if (g_left <= 0.0f || !pl) return;
     g_left -= dt;
     if (g_left > 0.0f) return;

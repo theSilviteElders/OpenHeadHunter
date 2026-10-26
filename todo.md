@@ -65538,3 +65538,33 @@ Damit sind (1009), (1013) und (1014) zusammen bestätigt: von hinten der lautlos
 - **Regression** `tools/reg.sh 11 12 27`: err=0.
 
 **Offen:** der Bonus 0,75 im Spiel; dafür muss (0xbd, 6) gesetzt sein.
+
+## (1022) Jacks leichte Trefferreaktion gebaut: der Posen-Sequenzer mit den zwölf Trefferposen (Art 0/1)
+
+Bis (722) wurde die leichte Reaktion nur ausgegeben. **ROM:**
+- **Sätze** (32 Byte, 0x8c1523cc): `{Bilder, t1, t2, t3, p1, p2, p3, Satz bei Treffer von hinten}`.
+
+| Satz | Zeitpunkte | Posen | Bedeutung |
+|---|---|---|---|
+| 0 | 0/2/4 | 10/11/12 | HitFront1 |
+| 1 | 0/3/5 | 13/14/15 | HitFront2 |
+| 2 | 0/1/4 | 16/17/18 | HitFront3 |
+| 3 | 0/3/5 | 19/20/21 | HitBack |
+
+  Alle Sätze sind 7 Bilder lang, `+0x1c` = 3. Die Plätze stammen aus der zweiten Posentabelle (0x8c112036..: 0 HeadStraight, 1 Ready, … 10–18 HitFront1_1..3_3, 19–21 HitBack1..3), geladen in Modus 5 über API[242].
+- **Wahl** (0x8c10eaf8..0x8c10ec1e): Art 0 → Satz 0, Art 1 → `FUN_8c0b6cc4(0, 2)`; über 90° von der Blickrichtung (`ctx+0x2d8`, von hinten) → Satz 3.
+- **Sequenzer** (0x8c10f900..0x8c10fc14, je Heldentakt): Abschnitte 0 → p1 → p2 → p3 → 0, Gewicht `ctx+0x2ec` = Anteil im Abschnitt; Hülle `ctx+0x2e4 += 0,3 (1 − e)`, danach ×0,5 und unter 0,01 → 0.
+- **Mischung** (`FUN_8c10fc30`, 0x8c110562..0x8c1106a6): Die Oberkörperschicht rückt nur **15 %** zur Trefferpose (`FUN_8c08ef88(…, 14, w·0,15)` bzw. `(1 − w)·0,15` bzw. erst Pose a → b, dann 0,15). Die Schicht wirkt mit Modus 3 und der Hülle (0x8c110790).
+
+**Port:**
+- `hero_hit.c`: Sätze, Wahl, Sequenzer im 30-Hz-Takt.
+- `hero_aim_pose.c`: die 15-%-Schicht je Knochen 0–14 nach der Zielschicht, über `hero_aim_pose_bone()`.
+- Die `.AIA`-Posen liegen **nur in HERO.AHF**. Beim ersten leichten Treffer wechselt der Port einmal per `game_ahf_swap_to("HERO")` (wie API[95]) und hängt sie an Jack an.
+- Kontrollarm `HH_HERO_FLINCH=0`; Prüfhilfe `HH_FLINCH_TEST=<bild>[:h]`; Ausgabe `HH_FLINCH_TRACE=1`.
+
+**Gemessen** (S48_HQ_2):
+- `Trefferposen aus HERO: 12 von 12 geladen`.
+- **Von vorn:** Satz 2, Posen 0→16→17→18→0, Hülle 0,30 → 0,92, danach 0,46 → 0,11 → 0,01. Knochen 2 schlägt um bis zu 2,6° aus; das ist ein leichtes Zucken, wie die 15 % es vorgeben.
+- **Von hinten** (`:h`): Satz 3, Posen 19→20.
+- Nach dem Archivwechsel keine Fehler.
+- **Regression** `tools/reg.sh 11 12 27`: err=0.

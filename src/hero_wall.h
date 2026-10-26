@@ -95,4 +95,16 @@ int   hero_wall_end(void);
 
 void  hero_wall_reset(void);
 
+/* (1025) Die Wand-Deckung (todo (1024)): Y startet sie an einer Wand in
+ * einem der acht 70er-Strahlen, Y erneut, die Wandkante oder eine Rolle
+ * beendet sie.  Jack blickt dann von der Wand weg; vorwaerts/rueckwaerts
+ * ist durch hero_wall_cover_forward() ersetzt, nur seitwaerts geht es
+ * (STRAFE_LEFT_WALL / STRAFE_RIGHT_WALL).  HH_WALL_COVER=0 = alte
+ * Parallelfuehrung mit hero_wall_tick(). */
+int   hero_wall_cover_enabled(void);
+float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g);
+int   hero_wall_cover_active(void);
+float hero_wall_cover_forward(void);     /* ctx+0xe4 an der Wand */
+void  hero_wall_cover_leave(void);
+
 #endif

@@ -19,6 +19,7 @@ void hero_wall_reset(void)
     g_side = 0; g_weight = 0.0f;
     g_normal[0] = g_normal[1] = g_normal[2] = 0.0f;
     g_have_normal = 0; g_contact = 0.0f; g_end = 0;
+    hero_wall_cover_leave();
 }
 
 float hero_wall_contact(void) { return g_contact; }
@@ -233,4 +234,114 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
                     yaw, nyaw, err * 57.2957795f);
     }
     return nyaw;
+}
+
+/* ------------------------------------------------------------------ */
+/* (1025) Die Wand-Deckung, wie FUN_8c111862 sie wirklich fuehrt       */
+/* ------------------------------------------------------------------ */
+
+static int   g_cover;          /* ctx+0x324, die Deckung haelt */
+static float g_cover_ramp;     /* ctx+0x348 */
+static int   g_y_prev;         /* ctx+0x350: Y im Vorbild */
+
+int hero_wall_cover_enabled(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WALL_COVER"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+int  hero_wall_cover_active(void) { return g_cover; }
+void hero_wall_cover_leave(void)  { g_cover = 0; g_cover_ramp = 0.0f; }
+
+/* Vorwaertswert ctx+0xe4 an der Wand (0x8c111bf8..0x8c111c54) */
+float hero_wall_cover_forward(void)
+{
+    float w = g_cover_ramp;
+    return (w > 0.5f) ? (w - 1.0f) * 1.2f : -(w * 0.8f) - 0.2f;
+}
+
+/* Eine senkrechte Wand auf dem Strahl a -> b?  Normale zu Jack hin. */
+static int vertical_hit(const float a[3], const float b[3], float n_out[3])
+{
+    ActHit h;
+    if (!asb_collision_query_segment(a, b, &h)) return 0;
+    float nl = sqrtf(h.normal[0] * h.normal[0] + h.normal[1] * h.normal[1] + h.normal[2] * h.normal[2]);
+    if (nl < 1e-6f || fabsf(h.normal[1] / nl) >= HERO_WALL_FLAT) return 0;
+    float nx = h.normal[0], nz = h.normal[2], hl = sqrtf(nx * nx + nz * nz);
+    if (hl < 1e-6f) return 0;
+    nx /= hl; nz /= hl;
+    float dx = b[0] - a[0], dz = b[2] - a[2];
+    if (nx * dx + nz * dz > 0.0f) { nx = -nx; nz = -nz; }   /* zur Sonde zurueck */
+    n_out[0] = nx; n_out[1] = 0.0f; n_out[2] = nz;
+    return 1;
+}
+
+float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
+{
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_HERO_WALL_TRACE") ? 1 : 0;
+    float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };      /* ctx+0x5c, Fuesse + 80 */
+
+    /* 0x8c104c14: Y neu gedrueckt in der Deckung -> heraus */
+    if (g_cover && !g_y_prev && y_down) {
+        hero_wall_cover_leave();
+        if (tr) fprintf(stderr, "[hero_wall] Deckung verlassen (Y)\n");
+    }
+    /* 0x8c111862..0x8c111b04: ohne Deckung und mit Y -- acht Strahlen zu
+     * 70 im 45-Grad-Raster; eine senkrechte Wand, deren beide Seiten
+     * weitergehen (Seite 0), startet sie.  ctx+0x350 = 1 */
+    else if (!g_cover && y_down && !g_y_prev) {
+        float fx, fz;
+        obj_forward_from_yaw(yaw, &fx, &fz);
+        for (int k = 0; k < 8 && !g_cover; k++) {
+            float ang = (float)k * 0.7853982f, c = cosf(ang), s = sinf(ang);
+            float dx = fx * c - fz * s, dz = fx * s + fz * c;
+            float b[3] = { a[0] + dx * HERO_WALL_REACH, a[1], a[2] + dz * HERO_WALL_REACH };
+            float n[3];
+            if (!vertical_hit(a, b, n)) { if (tr) fprintf(stderr, "[hero_wall]   Strahl %d: keine senkrechte Wand\n", k); continue; }
+            int sd = wall_side(pos, n);
+            if (tr) fprintf(stderr, "[hero_wall]   Strahl %d: Wand n=(%.2f, %.2f), Seite %d\n", k, n[0], n[2], sd);
+            if (sd != 0) continue;                           /* 0x8c1119e0 */
+            g_normal[0] = n[0]; g_normal[1] = 0.0f; g_normal[2] = n[2];
+            g_have_normal = 1; g_cover = 1; g_cover_ramp = 0.0f;
+            if (tr) fprintf(stderr, "[hero_wall] Deckung: Wand n=(%.2f, %.2f) im Strahl %d\n", n[0], n[2], k);
+        }
+    }
+    g_y_prev = y_down;
+
+    /* 0x8c111bc4: in der Deckung rampt ctx+0x348 (der Vorwaertswert folgt) */
+    if (g_cover) { g_cover_ramp += 0.15f * g; if (g_cover_ramp > 1.0f) g_cover_ramp = 1.0f; }
+
+    /* 0x8c111d98: die Sonde entgegen der Normalen haelt die Deckung */
+    int hit = 0;
+    if (g_cover) {
+        float b[3] = { a[0] - g_normal[0] * HERO_WALL_REACH, a[1], a[2] - g_normal[2] * HERO_WALL_REACH };
+        float n[3];
+        hit = vertical_hit(a, b, n);
+        if (hit) { g_normal[0] = n[0]; g_normal[2] = n[2]; }
+        else {
+            hero_wall_cover_leave();
+            if (tr) fprintf(stderr, "[hero_wall] Deckung verlassen (Wand zu Ende)\n");
+        }
+    }
+    contact_step(hit, g);
+    if (!hit) { g_side = 0; ramp(&g_weight, 0.0f, g); return yaw; }
+
+    g_side = wall_side(pos, g_normal);
+    ramp(&g_weight, (float)g_side, g);
+
+    /* 0x8c111d3c/0x8c111dc0: Ziel = atan2(n.x, n.z) + pi in DC-Gier, also
+     * Blick ENTLANG der Normalen -- der Ruecken an der Wand */
+    float target = obj_yaw_for_direction(g_normal[0], g_normal[2]);
+    float err = wrap_pi(target - yaw);
+    float k = HERO_WALL_SLIDE * g;
+    if (k > 1.0f) k = 1.0f;
+    if (tr) {
+        static int n = 0;
+        if ((++n % 30) == 1)
+            fprintf(stderr, "[hero_wall] Deckung n=(%.2f, %.2f) Seite %d Kontakt %.2f vorwaerts %.2f, Fehler %.1f Grad, bei (%.0f, %.0f)\n",
+                    g_normal[0], g_normal[2], g_side, g_contact, hero_wall_cover_forward(), err * 57.2957795f, pos[0], pos[2]);
+    }
+    return yaw + err * k;
 }

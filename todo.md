@@ -65297,3 +65297,39 @@ Damit geht die linke Rolle bei jeder Gier in die Richtung der Taste A. Die gespi
 - Aus (1009) folgt `aiobj+0x74` = Blickgier + π. Dann prüft der Test aus (948) (`atan2(hit) − rot[1]` > 90° → Bit 0x10000) **genau verkehrt herum**, falls `hit_dir` die Flugrichtung ist.
 - Das ist nicht entschieden: Es hängt daran, ob `rot[1]` der Gegner im Port gleich `+0x74` gesetzt wird (API „set_enemy_facing_angle“).
 - Nächster Schritt: in einem Bild prüfen, wohin ein Gegner mit gesetzter Gier blickt.
+
+## (1013) Gierkonvention der Gegner geklärt: (946) und (948) waren vertauscht, berichtigt; Stolperrichtung 37/50 gebaut (WIP `asb_api.c`)
+
+**Beleg aus dem ROM:**
+- **Gegner `aiobj+0x74`/`+0x318`:** Die Zuwendung zu einem Punkt (`FUN_8c01dd0e` → `FUN_8c098b88`) rechnet `atan2(b.x − a.x, b.z − a.z)`. Gier 0 blickt also nach **+z**, Blick = (sin, cos).
+- **Held `ctx+0x88`:** Die Angriffsstrecke dreht (0, 0, −90) mit dieser Gier (0x8c10eef2). Gier 0 blickt also nach **−z**, Blick = (−sin, −cos), wie die Port-Gier `rot[1]`.
+- **Gegenprobe:** `FUN_8c09dcf8` (`obj_use.c`) addiert π, „weil Jacks Modell nach −Z schaut“.
+- **Folgerung:** DC-Blickgier `+0x74` = Port-`rot[1]` − π. `+0x4bc4` = atan2(v.x, v.z), mit v = Projektil+0x18 = **Geschwindigkeit** (`projectile.h`).
+
+**Inhaltliche Gegenprobe:** Mit dieser Lage ist der Stolperzweig von `FUN_8c0defc0` physikalisch stimmig:
+- Schuss von vorn → Blick zum Schützen, STUMBLE_BACKWARDS.
+- Schuss von hinten → Blick in Flugrichtung, STUMBLE_FORWARDS.
+
+In der anderen Lage fiele der Gegner zum Schützen hin.
+
+**Fehler im Port:** (946) und (948) verglichen `atan2(v.x, v.z)` direkt mit `rot[1]`, also um π verdreht.
+- **(946) Sturz:** Ein Schuss von hinten spielte FALL1/FALL3 und drehte falsch herum, ein Schuss von vorn FALLBACK2A/B.
+- **(948) Bit 0x10000** („Treffer von hinten“, nur GREYWOLF.PPF): genau umgekehrt gesetzt.
+
+**Berichtigt** im WIP `asb_api.c`: beide Stellen rechnen jetzt mit `obj_yaw_for_direction(v.x, v.z)`.
+
+**Neu: Stolpern (Fall 0x28):**
+- nach Jacks Stoß (`stumble_push` = `+0x4c6c`) immer Clip 37;
+- sonst nach `hit_dir`: |d| > 90° → Blick = Schuss + π, Clip 37; sonst Blick = Schuss, Clip **50** STUMBLE_FORWARDS (vorher immer 37).
+- Kontrollarm `HH_STUMBLE_DIR=0`.
+
+**Selbsttest** (Gegner Gier 0, Blick −z):
+
+| Fall | neu | alt |
+|---|---|---|
+| Schuss von vorn (fliegt nach +z) | 37, Blick (0, −1) zum Schützen | 50 |
+| Schuss von hinten | 50, Blick (0, −1) | 37 |
+
+**Messung im Spiel steht aus:** Es lief ein anderes Programm mit 130 % CPU.
+
+Alles liegt in der WIP-Datei; hier ist nur dieser Eintrag committet.

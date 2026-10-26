@@ -65381,3 +65381,30 @@ Alles liegt in der WIP-Datei; hier ist nur dieser Eintrag committet.
 - **Abweichung:** `FUN_8c0cace2` ist idempotent, der Port startet einmal statt fünfmal.
 
 **Messung steht aus.** Rechner belegt; dafür ist ein Level mit Wasser unter Jack nötig.
+
+## (1016) Explosion gegen Gegner: über 30 Sturz, sonst nur Stolpern (`FUN_8c05b70a`); der Port warf jeden um (WIP `asb_api.c`); Messung steht aus
+
+**ROM:**
+- **Aufruf:** `FUN_8c06f978` (API[206], Bit 0x2) ruft `FUN_8c05b70a(gegner, v, schaden)` mit:
+  - v = (Gegner − Zentrum) in XZ, normiert (0x8c06fa60..0x8c06fa8e);
+  - Schaden = Abfall wie beim Helden (0x8c06faca).
+- **`FUN_8c05b70a`:**
+  - hp −= Schaden, außer `+0x4d18` und `G_8c14ada8` sperren;
+  - `+0x4bc4` = atan2(v.x, v.z);
+  - Schaden > 30: `+0x4c58 = 1`, Postfach 0x1000000 (Sturz); bei hp ≤ 0 zusätzlich 0x8 (Died);
+  - sonst: `+0x4c58 = 0`, Postfach **0x400 Stumble**.
+- **Wer Stumble 0x400 postet** (`--find-calls FUN_8c05ddcc`): 0x8c05b438 und 0x8c05b49a (Treffer), 0x8c05b7ee (Explosion), 0x8c05cb1c (Jacks Stoß).
+  - Nur die **Explosion** setzt `+0x4cac` nicht. Nur bei ihr schiebt Ziel 14 vorher **Turn_Towards** (Subgoal 3) zu `gegner+0x4bb0`.
+- **`G_8c152108`** (dritter Spritzerzähler aus (1015)) hat außer dem Heldentakt keinen Verweis im Abbild: tot.
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_blast_from(slot, schaden, zentrum)`: setzt die Trefferrichtung (`hit_dir`/`shot_dir`, beides `+0x4bc4`); über 30 Sturz plus Died bei hp ≤ 0, sonst Stumble.
+- Das Stolpern läuft dann mit dem Richtungszweig aus (1013): von der Explosion weg vorwärts oder rückwärts.
+- Die Prüfhilfe `HH_HIT_ENEMY=<takt>:<gegner>:2` schickt jetzt 40 Schaden, damit sie wie in (941) einen Sturz auslöst.
+- Kontrollarm `HH_BLAST_STUMBLE=0`.
+
+**Nicht gebaut:** das Turn_Towards zu `+0x4bb0` vor dem Explosionsstolpern. Der Port belegt dieses Feld doppelt (zuletzt gesehener Held / liegender Kamerad (947)); erst klären, was die DC dort hält.
+
+**Messung steht aus:** Rechner belegt. Zu prüfen sind beide Fälle:
+- Granate mit Gegner im Außenring (unter 30) → `goal 14 'Stumble'`, Clip 37/50;
+- Granate nah am Gegner (über 30) → Sturz.

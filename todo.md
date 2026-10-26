@@ -65855,3 +65855,28 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 - Ist der Eckschwenk eine Port-Erfindung? Wählt er die falsche Ecke? Fehlt die Prüfung gegen die `_cam`-Schicht?
 
 Regression `reg.sh 11 12 27`: err=0.
+
+## (1035) Kamera beim Spähen: Wandplatz, dann Zielkamera (FUN_8c036950, Zweig ctx+0x158); (1028) damit erstmals sichtbar; der Bandkamera-Fehler aus (1034) war eine Folgelücke
+
+**ROM** 0x8c036a08..0x8c036af4 (Zustandswort 0x8c2051cc; `ctx` = 0x8c2e1a14, also 0x8c2e1b6c = `+0x158` und 0x8c2e1b68 = `+0x154`). Die Prüfreihenfolge:
+1. Kontakt == 1 und Seite ≠ 0 → 1
+2. Kontakt ≠ 0, `+0x34c` gesetzt und Platz ≠ 8 → 1
+3. **`+0x158 == −1` → 1**
+4. **`+0x158 == 1`: `+0x154 == 1,0` → 2, sonst 1**
+5. Kontakt 0, `+0xfc` > 0,5 und aktive Kamera nicht die des Platzes 8 → 2
+6. sonst 0
+
+Damit kommt die Bandkamera beim Spähen nie zum Zug. Der Eckschwenk aus (1034) ist also kein eigener Fehler: Er lief nur, weil die Zweige 3 und 4 fehlten. In (786) waren sie als „nicht gebaut“ vermerkt.
+
+**Gebaut:**
+- `camera_script.c` `effective_slot()`, Zweige 3 und 4. Kontrollarm `HH_PEEKCAM=0`.
+- Neue Getter `hero_wall_peek_dir()` und `hero_wall_peek_time()`.
+- In `hero_wall_peek_tick()` setzt der letzte Rückkehrtakt (t = 0) den Kontakt auf 1 und Jack zurück an den Ausgangspunkt. Vorher sprang die Funktion davor heraus; die Kamera rutschte für einen Takt mit Kontakt 0,82 auf die Bandkamera (1 → 0 → 1).
+- `HH_PEEK_SHOT` löst jetzt erst 30 Aufrufe nach voller Spähstellung aus. Im Wechseltakt zeigte Platz 4 noch `rot (0, 0)`.
+
+**Gemessen** (S05_LAB, Lauf wie (1033)):
+- Zustände `0 -> 1` (Deckung), `1 -> 2` (ganz draußen), `2 -> 1` (zurück), sonst nichts.
+- Bild `docs/wall_peek_1035.png`: Die Zielkamera steht dicht hinter Jack, er blickt um die Ecke den Gang entlang, die Pistole in der Hand. Vom Rosa bleibt nur ein kleiner Rest unten am Rand.
+- Kontrollarm `HH_PEEKCAM=0`: Bandkamera hinter der Wand, Bild zu zwei Dritteln rosa wie in (1034).
+
+Regression `reg.sh 11 12 27`: err=0.

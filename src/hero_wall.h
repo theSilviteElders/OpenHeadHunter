@@ -115,5 +115,7 @@ void  hero_wall_cover_leave(void);
 struct GameObject;
 int hero_wall_peek_tick(struct GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g);
 int hero_wall_peek_active(void);
+int hero_wall_peek_dir(void);      /* ctx+0x158: 0, 1 hinaus, -1 zurueck */
+float hero_wall_peek_time(void);   /* ctx+0x154 */
 
 #endif

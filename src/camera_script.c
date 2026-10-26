@@ -603,8 +603,8 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
  *   0 otherwise.
  * 0 -> 1 glides to slot 6 (FUN_8c032cbc 0.5 / 0.3 / 0.5 / 0.3), 1 -> 0
  * glides back to the requested slot (1.0 / 0.6 / 1.0 / 0.6).  The
- * requested register itself is never touched.  Not built: ctx+0x158 (-1
- * forces 1, +1 picks 1 or 2 by ctx+0x154), state 2 (slot 4, mode 10,
+ * requested register itself is never touched.  (1035) built: ctx+0x158
+ * (-1 forces 1, +1 picks 1, or 2 once ctx+0x154 == 1.0).  Not built: state 2 (slot 4, mode 10,
  * FUN_8c035c08 -- the hero running, ctx+0xfc > 0.5, with a camera other
  * than slot 8's live) and FUN_8c033d10 on the way back to slot 8.  State
  * 3 is unreachable in the ROM (see g_m12). */
@@ -615,10 +615,19 @@ static int effective_slot(int sel)
     if (on < 0) { const char *e = getenv("HH_WALLCAM"); on = (e && e[0] == '0') ? 0 : 1; }
     static int run_on = -1;
     if (run_on < 0) { const char *e = getenv("HH_RUNCAM"); run_on = (e && e[0] == '0') ? 0 : 1; }
+    static int peek_on = -1;
+    if (peek_on < 0) { const char *e = getenv("HH_PEEKCAM"); peek_on = (e && e[0] == '0') ? 0 : 1; }
     float W = hero_wall_contact();
     int now = 0;
     if (on && ((W >= 1.0f && hero_wall_side() != 0) || (W != 0.0f && hero_wall_end() && sel != 8)))
         now = 1;
+    /* (1035) 0x8c036a2c..0x8c036a60: peeking back (ctx+0x158 == -1) keeps
+     * the wall camera; peeking out keeps it until ctx+0x154 reaches 1.0,
+     * then the aim camera (state 2, slot 4, Z = 100 by (1028)) */
+    else if (peek_on && hero_wall_peek_dir() == -1)
+        now = 1;
+    else if (peek_on && hero_wall_peek_dir() == 1)
+        now = hero_wall_peek_time() >= 1.0f ? 2 : 1;
     /* (788) 0x8c036aa0: no wall contact and ctx+0xfc above 0.5 -> state 2,
      * slot 4 -- (792) the gun up, i.e. the over-the-shoulder aim camera */
     else if (run_on && W == 0.0f && hero_run_factor() > 0.5f)

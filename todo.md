@@ -65274,3 +65274,26 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Messung (1010) dazu: Rolle links bei Gier 0 → +271 auf x.
 
 Damit geht die linke Rolle bei jeder Gier in die Richtung der Taste A. Die gespiegelte Rolle geht in die Richtung von D.
+
+## (1012) `+0x4c6c`/`+0x4cac` aus dem Stoß gelesen: der Stoß erzwingt STUMBLE_BACKWARDS; der Port stimmt dafür schon
+
+**ROM:**
+- **Subgoal 40 Stumble** (`FUN_8c0e1df4(gegner, q, arg)`):
+  - `arg < 0` → Eintrag+0x7c = `gegner+0x4c6c`, danach `+0x4c6c = 0`; sonst +0x7c = arg.
+  - Immer: Eintrag+0x58 = `gegner+0x4cac`, danach `+0x4cac = 0`.
+- **Ziel 14** (0x8c0656f0): `FUN_8c0e1df4(g, 0, −1)`. Vorher, nur bei `+0x4cac == 0`, `FUN_8c0e0b7c(g, 0, g+0x4bb0, 1)` (ungelesen).
+- **Schreiber von `+0x4c6c`:** nur `FUN_8c05cb10` (Jacks Stoß) setzt 1. `0x8c056ee8`/`0x8c057f3c` nullen.
+- **Schreiber von `+0x4cac`:** der Stoß, und die Treffer (0x8c05b442: nach 4 Treffern ohne Sonderhandlung; 0x8c05b4a4), jeweils zusammen mit Postfach 0x400.
+- **Ausführer `FUN_8c0defc0`** (r5 = +0x7c, r6 = +0x58):
+  - +0x7c ≠ 0 → **Clip 37** STUMBLE_BACKWARDS, +0x58 als 6. Argument an `FUN_8c0fb460`;
+  - sonst: |`+0x4bc4` − `aiobj+0x74`| > 90° → `+0x74 = +0x4bc4 + π`, Clip 37; sonst `+0x74 = +0x4bc4`, **Clip 50** (FORWARDS).
+  - Abspielrate 3, mit `+0x4c40` 10.
+- **`+0x4bc4` = atan2(v.x, v.z)** eines Richtungsvektors (`FUN_8c1242b0`, 0x8c05b376; Sonderfall z = 0 → ±π/2).
+
+**Port:** Der Stoß spielt Clip 37 wie das ROM. Nur der Kommentar im WIP `asb_api.c` (Fall 0x28) ist berichtigt.
+
+**Offen, bewusst nicht gebaut:** der Richtungszweig bei Treffern (37/50).
+- Er hängt an der Lage von `aiobj+0x74` zur Port-Gier `rot[1]`.
+- Aus (1009) folgt `aiobj+0x74` = Blickgier + π. Dann prüft der Test aus (948) (`atan2(hit) − rot[1]` > 90° → Bit 0x10000) **genau verkehrt herum**, falls `hit_dir` die Flugrichtung ist.
+- Das ist nicht entschieden: Es hängt daran, ob `rot[1]` der Gegner im Port gleich `+0x74` gesetzt wird (API „set_enemy_facing_angle“).
+- Nächster Schritt: in einem Bild prüfen, wohin ein Gegner mit gesetzter Gier blickt.

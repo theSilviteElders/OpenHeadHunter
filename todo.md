@@ -65950,3 +65950,35 @@ Regression `reg.sh 11 12 27`: err=0.
 **Damit gemessen:** (1025), (1026), (1028), (1029), (1030) und (1035) an echter Geometrie. (1027) steht in (1032)/(1037): Winkel ±110° gemessen, der Schwenk wirkt nur bei Platz 8.
 
 Regression `reg.sh 11 12 27`: err=0.
+
+## (1039) Freiprüfung des Spähens, Kugel 40 am Ziel, gebaut (Messung steht aus); KORREKTUR zu (714): der Körperradius beim Gehen hat diesen ROM-Beleg nicht
+
+**Eintrittsbedingungen des Blocks 0x8c1040ec..0x8c10439e** (Lift 0x8c104072..0x8c1040e6), alle müssen gelten:
+- `ctx+0x328` ≠ 0, also Wandkontakt
+- `ctx+0x188 == 0`
+- |`ctx+0x338`| == 1 (FUN_8c124110), also an einer Kante
+- `ctx+0x158 == 0`, er späht noch nicht
+
+**Inhalt:**
+1. Ziel `ctx+0x16c` = `ctx+0x178` + 90 · senkrecht zur Normale (0x8c104176/0x8c1041c2).
+2. **Kugel** um Ziel + `ctx+0x40`, Radius 40, Maske 0x100 (`FUN_8c03fef8`, `FUN_8c0440b0`, 0x8c10421e/0x8c104236). Ein Treffer bricht ab.
+3. Strecke `ctx+0x178 → ctx+0x16c`, Modus 2 (0x8c104260).
+4. Erst dann `ctx+0x340 = 1`, Zielgier `ctx+0x160` = atan2(−n) ± π, und nur bei |`0x33c`| == 1, Abzug > 0,1 und Waffe (`+0x12c`): `ctx+0x158 = 1`.
+
+**Körperversatz `ctx+0x40`** hängt vom Clip ab (0x8c10ab9c..0x8c10ae9c, nach `M[404]`):
+- waagrecht −20/−27/−45 · Blickrichtung bzw. 20/27 · Normale
+- y = `ctx+0x78` − `ctx+0x54` + 100; den Schreiber von `+0x78` habe ich nicht gefunden
+
+**Gebaut:** `peek_sphere_blocked()` in `hero_wall.c`.
+- Acht waagrechte Sonden der Länge 40, Mittelpunkt 100 über dem Spähziel, wie die Kugelnäherung in `hero_body.c`. Der Waagrechtversatz fehlt.
+- Kontrollarm `HH_PEEK_SPHERE=0`; Ausgabe `Spaehen: Ziel zu eng (Kugel 40)`.
+
+**Abweichung, unverändert gelassen:** Die ROM-Strecke läuft auf Höhe von `ctx+0x178`. Das ist der Ort, aus dem 0x8c109aea Jacks Stellung überblendet, also vermutlich die Füße. Der Port prüft auf +80. Erst messen, ob eine Strecke auf Fußhöhe im Port am Boden hängen bleibt.
+
+**KORREKTUR zu (714):**
+- `hero_body.h` begründet den 40er-Körperradius beim **Gehen** mit „0x8c1041a4..0x8c10439e, the candidate position“. Dieser Bereich ist aber allein der Spähbeginn.
+- Er ist der **einzige** Aufruf von `FUN_8c0440b0`/`FUN_8c03fef8` aus dem Heldencode. Die übrigen Aufrufer sind 0x8c0441d4..0x8c0442f6 (die Rekursion selbst) und 0x8c04453a.
+- Die Abstoßung aus `hero_body_resolve()` (object.c:638) ist damit eine Port-Erfindung, deren Beleg nicht trägt. Wie die DC Jack beim Gehen von Wänden fernhält, ist offen. Erste Spur: der Aufrufer bei 0x8c04453a.
+- **Nicht** entfernt, solange nicht gemessen werden kann: Messung mit `HH_HERO_BODY=0` gegen 1, dazu Nahaufnahmen an Wänden ((710) hing an diesem Radius).
+
+**Messplan:** Kiste in S05_LAB wie (1038), dazu eine Kante mit Hindernis 90 seitlich. Mit Arm 1 muss `Ziel zu eng` kommen, mit `HH_PEEK_SPHERE=0` nicht.

@@ -124,6 +124,14 @@ int hero_stealth_target(const GameObject *hero)
         if (dx * fx + dz * fz <= 0.0f) continue;
         /* 0x8c10f0cc: beide blicken in dieselbe Richtung, Jack steht hinten. */
         if (fabsf(wrap_pi(e->rot[1] - hero->rot[1])) >= HERO_STEALTH_CONE) continue;
+        /* (1019) 0x8c10f14c..0x8c10f15a: |Heldenboden ctx+0x6c - Boden unter
+         * dem Gegner (FUN_8c077d9c(aiobj+0x34))| < 10 -- dieselbe Ebene.  Im
+         * Port stehen beide mit pos[1] auf dem Boden.  HH_STEALTH_LEVEL=0 = ohne. */
+        {
+            static int lv = -1;
+            if (lv < 0) { const char *le = getenv("HH_STEALTH_LEVEL"); lv = !(le && le[0] == '0'); }
+            if (lv && fabsf(e->pos[1] - hero->pos[1]) >= 10.0f) continue;
+        }
         if (d < best_d) { best = i; best_d = d; }
     }
     return best;
@@ -145,6 +153,24 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
     calls++;
     if (te && !tested && calls >= atoi(te)) {
         tested = 1; pressed = 1;
+        /* (1019) HH_STEALTH_BEHIND=<gegner>[:<abstand>[:v]]: Jack in diesem
+         * Bild hinter (v = vor) den Gegner stellen, gleiche Hoehe, Blick auf
+         * ihn -- ohne Koerperstoss (813) und ohne dass er wegpatrouilliert */
+        const char *bh = getenv("HH_STEALTH_BEHIND");
+        if (bh) {
+            int gi = atoi(bh); float dist = 85.0f; char side = 'h';
+            const char *c1 = strchr(bh, ':');
+            if (c1) { dist = (float)atof(c1 + 1); const char *c2 = strchr(c1 + 1, ':'); if (c2) side = c2[1]; }
+            GameObject *eo = asb_enemy_spawn_object(gi);
+            if (eo) {
+                float ex, ez; obj_forward_from_yaw(eo->rot[1], &ex, &ez);
+                float sg = (side == 'v') ? 1.0f : -1.0f;
+                GameObject *h = (GameObject *)hero;
+                obj_set_pos(h, eo->pos[0] + sg * ex * dist, eo->pos[1], eo->pos[2] + sg * ez * dist);
+                h->rot[1] = (side == 'v') ? eo->rot[1] + 3.14159265f : eo->rot[1];
+                fprintf(stderr, "[stealth] Held %s Gegner %d gestellt (%.0f)\n", side == 'v' ? "vor" : "hinter", gi, dist);
+            }
+        }
         float fx0, fz0; obj_forward_from_yaw(hero->rot[1], &fx0, &fz0);
         fprintf(stderr, "[stealth] Held (%.0f, %.0f, %.0f) Gier %.2f, Reichweite %.0f, Kegel %.0f Grad:\n",
                 hero->pos[0], hero->pos[1], hero->pos[2], hero->rot[1],

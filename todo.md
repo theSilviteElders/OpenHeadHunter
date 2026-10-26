@@ -65710,3 +65710,18 @@ Jeder Schritt mit Kontrollarm, und erst nach einem Lauf, der zeigt, dass Jack ni
 
 **Messung steht aus** (grafikintensives Spiel lief). Plan: S48_HQ_2 wie in (1025), `HH_COVER_SLIDE=60:200:r`, damit Jack an die Wandkante bei x ≈ −11811 kommt, dazu `HH_PEEK_TEST`.
 Zu prüfen: Seite ±1 → `Spaehen: Seite …`, Position 90 seitlich, Drehung um 180°, Rückkehr.
+
+## (1027) Kameraknopf: 110° nur an der Wand (0x8c10351e); der Port schwenkte bei jedem seitlichen Stick
+
+**ROM** (0x8c10351e..0x8c1035d6, im Zweig des Kameraknopfs X, (711)):
+- `ctx+0x328 == 1` (volle Wanddeckung):
+  - `ctx+0xe8 > 0,1` → `FUN_8c0345c4(+1,919862)` (+110°);
+  - `ctx+0xe8 < −0,1` → −110°;
+  - sonst abwechselnd ±110° über das Umschaltglobal `G_8c152464` (`xor #1`).
+- Sonst: `ctx+0xc0 = 4/G` und `FUN_8c0345c4(0)`, die Kamera hinter Jack.
+
+**Port:** Die Anbindung aus (711) im WIP `game_main.c` nahm ±110° nach `gp_left_x`, auch ohne Wand. Der Kommentar in `camera_script.c` nannte die Bedingung, der Code nicht.
+- Jetzt gilt: nur bei `hero_wall_contact() >= 1`, nach dem körperbezogenen Seitenwert (Stick in Welt → Projektion auf Jacks Linke, Vorzeichen wie `ctx+0xe8`), sonst abwechselnd; ohne Wand 0°.
+- Kontrollarm `HH_CAM110_ANYWHERE=1`.
+
+Gebaut, **nicht gemessen** (Spiel des Nutzers lief). Alles im WIP `game_main.c`; hier ist nur dieser Eintrag committet.

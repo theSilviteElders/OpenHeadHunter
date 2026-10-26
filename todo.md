@@ -65416,3 +65416,23 @@ Alles liegt in der WIP-Datei; hier ist nur dieser Eintrag committet.
 - Skript- und Objektpunkte (0x8c05cccc, 0x8c05ce48).
 
 Der Port führt dafür `last_seen` und `down_pos` getrennt; das bleibt so. Das Turn_Towards vor dem Explosionsstolpern lasse ich bewusst weg: `FUN_8c0defc0` setzt die Gier gleich danach hart auf `+0x4bc4` bzw. `+0x4bc4 + π`.
+
+## (1017) Raum-Nachsetzung (`FUN_8c06ec22`) stellte Gegner ebenfalls verdreht auf; berichtigt (WIP `asb_api.c`); dritter Werfer 0x8c0b4d22 gehört dem cd2-Boss
+
+**Alle Aufrufer von `FUN_8c05b8a0`** (schreibt `ki+0x74/+0x318/+0x7c`, Blick +z bei 0, siehe (1013)/(1014)):
+
+| Stelle | Quelle | Port |
+|---|---|---|
+| 0x8c024238 | API[175], Grad | (1014) berichtigt |
+| 0x8c05708c, 0x8c0571bc, 0x8c06f3dc, 0x8c06f4c2 | Heimrichtung `+0x4c9c` | `home_yaw` stammt aus `rot[1]`, ist also schon Port-Konvention |
+| **0x8c06ec22** | Raum-Nachsetzpunkt, Auslöser+0x0c | **setzte `rot[1]` = Winkel ohne π** |
+
+**Port:** `rot[1]` = Auslöserwinkel + π, mit demselben Kontrollarm `HH_API175_RAW=1` wie (1014).
+
+**Drall des dritten Granatwerfers** (0x8c0b4d22, offen seit (1003)/(1004)):
+- Das ist der Werfer im Modul 0x8c0b3f..0x8c0b4f, also die Bossbegegnung `SXX_SHIP_DECK_BOSS` auf **cd2**. Für dieses Projekt außer Reichweite.
+- Er übergibt `FUN_8c07734c` einen Drall mit Betrag **0** (0x8c0b4d08: `fldi0` nach `r15+0x14`), wirft also ohne Drall.
+- Geschwindigkeit: 430, 30° nach oben (0,866 / 0,5), auf Entfernung/3000 verkürzt.
+- `grenade_pool.c` bleibt unverändert; dieser Werfer kommt auf cd1 nicht vor.
+
+**Messung steht aus** (Rechner belegt), zusammen mit (1013), (1014) und (1016).

@@ -386,6 +386,8 @@ static float g_peek_aim;        /* ctx+0x168, +-45 Grad */
 static float g_peek_acc;
 
 int hero_wall_peek_active(void) { return g_peek != 0; }
+int hero_wall_peek_dir(void) { return g_peek; }
+float hero_wall_peek_time(void) { return g_peek_t; }
 
 static float ease(float x) { return 0.5f - 0.5f * cosf(3.14159265f * x); }   /* FUN_8c0fed4c */
 
@@ -437,6 +439,10 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
         } else {                                                     /* 0x8c104bf2 */
             g_peek_t -= 0.1f;
             if (g_peek_t <= 0.0f) { g_peek_t = 0.0f; g_peek = 0; g_peek_aim = 0.0f;
+                                    /* t = 0: Kontakt 1 - 0 / 0,3, und er steht wieder am Ausgangspunkt */
+                                    g_contact = 1.0f;
+                                    jack->pos[0] = g_peek_from[0]; jack->pos[2] = g_peek_from[2];
+                                    jack->rot[1] = g_peek_yaw0;
                                     if (tr) fprintf(stderr, "[hero_wall] Spaehen: wieder in Deckung\n"); }
         }
     }
@@ -447,10 +453,10 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
      * while peeking) must not hold it at 1 */
     g_contact = 1.0f - g_peek_t / 0.3f;
     if (g_contact < 0.0f) g_contact = 0.0f;
-    {   /* HH_PEEK_SHOT=<praefix>: ein Bild, sobald er ganz draussen steht */
-        static int shot = 0;
+    {   /* HH_PEEK_SHOT=<praefix>: ein Bild, kurz nachdem er ganz draussen steht */
+        static int shot = 0, full = 0;   /* 30 Aufrufe danach: die Kamera ist angekommen */
         const char *ps = getenv("HH_PEEK_SHOT");
-        if (ps && !shot && g_peek == 1 && g_peek_t >= 1.0f) {
+        if (ps && !shot && g_peek == 1 && g_peek_t >= 1.0f && ++full >= 30) {
             shot = 1; char p2[512]; snprintf(p2, sizeof p2, "%s_peek.ppm", ps);
             void kmySaveScreenshot(const char *path);
             kmySaveScreenshot(p2);

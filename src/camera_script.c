@@ -71,12 +71,52 @@ void camera_script_set_band(float a, float b, float c)
     g_band[0] = a; g_band[1] = b; g_band[2] = c;
 }
 
+static float dist3(const float a[3], const float b[3]);
+int asb_camera_tree_present(void);
+/* (1036) FUN_8c0339e4, read whole: E = rotY(angle + ctx+0x88) x (0, 0, b)
+ * + the hero (ctx+0x68) + the record's +0x118 offset (y = the look
+ * height); with a _cam tree, one FUN_8c0470da (mode 2, mask 0x80) from
+ * S = hero + 80 + offset to E -- a hit puts E at the hit point + its
+ * normal (0x8c033afc) -- then by d = |S - E| (0x8c033b26..0x8c033c0c):
+ *   d >= 100:      E.y += c
+ *   50 < d < 100:  look height = 70 + 0.8 (100 - d), E.y += c + 0.2 (100 - d)
+ *   d <= 50:       look height = 110 (the ACTIVE camera's +0x11c), E.y += c + 10
+ * The port's anchor carries no look-height offset, so E is built at the
+ * hero's height + the look height and the offset taken back off.  The
+ * port used to stop at E: no query, the anchor b away even through a
+ * wall (S05_LAB, camera button at a wall: the eye outside the room).
+ * HH_RECENTER_CAM=0 = alt. */
 void camera_script_init_behind(float angle_rad, const float hero_pos[3], float hero_yaw)
 {
     float y = hero_yaw + angle_rad;
-    g_anchor[0] = hero_pos[0] + sinf(y) * g_band[1];
-    g_anchor[1] = hero_pos[1] + g_band[2];
-    g_anchor[2] = hero_pos[2] + cosf(y) * g_band[1];
+    float off = g_look_h;
+    float E[3] = { hero_pos[0] + sinf(y) * g_band[1], hero_pos[1] + off, hero_pos[2] + cosf(y) * g_band[1] };
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_RECENTER_CAM"); on = (e && e[0] == '0') ? 0 : 1; }
+    float extra = g_band[2];
+    if (on && asb_camera_tree_present()) {
+        float S[3] = { hero_pos[0], hero_pos[1] + 80.0f + off, hero_pos[2] };
+        ActHit h;
+        if (asb_camera_query_segment(S, E, &h)) {
+            float hn[3] = { h.normal[0], h.normal[1], h.normal[2] };
+            /* the port's polygons carry no reliable winding: face the start */
+            if (hn[0] * (S[0] - E[0]) + hn[1] * (S[1] - E[1]) + hn[2] * (S[2] - E[2]) < 0.0f) {
+                hn[0] = -hn[0]; hn[1] = -hn[1]; hn[2] = -hn[2];
+            }
+            for (int i = 0; i < 3; i++) E[i] = h.point[i] + hn[i];
+        }
+        float d = dist3(S, E);
+        if (d < 100.0f) {
+            float k = 100.0f - d;
+            if (d > 50.0f) { g_look_h = 70.0f + 0.8f * k; extra += 0.2f * k; }
+            else           { g_look_h = 110.0f;           extra += 10.0f; }
+        }
+        if (getenv("HH_CAMSCRIPT_TRACE"))
+            fprintf(stderr, "[camscript] recenter _cam: d %.0f, look height %.0f\n", d, g_look_h);
+    }
+    g_anchor[0] = E[0];
+    g_anchor[1] = E[1] - off + extra;
+    g_anchor[2] = E[2];
     g_anchor_valid = 1;
 }
 

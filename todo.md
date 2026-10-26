@@ -65880,3 +65880,28 @@ Damit kommt die Bandkamera beim Spähen nie zum Zug. Der Eckschwenk aus (1034) i
 - Kontrollarm `HH_PEEKCAM=0`: Bandkamera hinter der Wand, Bild zu zwei Dritteln rosa wie in (1034).
 
 Regression `reg.sh 11 12 27`: err=0.
+
+## (1036) FUN_8c0339e4 (Kameraknopf und API[151]) prüft das neue Auge gegen `_cam` und hebt es bei Nähe an; der Port setzte es blind
+
+**ROM**, ganz gelesen (der Lift lässt 0x8c0339e4..0x8c033a76 aus, daher `sh4_disasm`):
+- E = rotY(Winkel + `ctx+0x88`) · (0, 0, b) + Held (`ctx+0x68`) + Datensatz `+0x118` (y = Blickhöhe).
+- Ist ein `_cam`-Baum da, folgt eine `FUN_8c0470da` (Modus 2, Maske 0x80) von S = Held + 80 + Versatz nach E. Ein Treffer setzt E auf Treffpunkt + Normale (0x8c033afc).
+- Dann nach d = |S − E|, Konstanten aus dem Literalpool (100, 50, 70, 0,8, 0,2, 110, 10; c = `G_8c148864`):
+
+| Fall | Blickhöhe `+0x11c` | E.y |
+|---|---|---|
+| d ≥ 100 | unverändert | + c |
+| 50 < d < 100 | 70 + 0,8·(100 − d) | + c + 0,2·(100 − d) |
+| d ≤ 50 | 110 (in der AKTIVEN Kamera) | + c + 10 |
+
+**Port:** Bisher stand der Anker blind b entfernt, auch durch Wände. Jetzt in `camera_script_init_behind()`; die Normale zeigt wie in den anderen `_cam`-Abfragen zum Startpunkt. Kontrollarm `HH_RECENTER_CAM=0`.
+
+**Gemessen:**
+- S05_LAB beim Levelstart (API[151]): `recenter _cam: d 280`, also ein Treffer (frei wären 359).
+- Die Regression zeigt es: idx 11 `band` 8 → 4, Kontrollarm 8. Vorher lag das Startauge hinter Fläche 279 und musste von der Verdeckungsprüfung eingefangen werden.
+- Kameraknopf an der Wand in S05_LAB (`HH_CAMBTN_TEST=40:l`): −110°, d = 359, kein Treffer. Das Auge bei (−9314, 626) liegt jenseits des Wandendes außerhalb der Raumhülle. `HH_CULL=0` zeigt die Außenseite der Wände, sonst ist das Bild rosa.
+- Das Archiv hat nur diese eine .ASW. **Offen:** Fehlt dort `_cam`-Geometrie auch auf der DC, oder liest der Port die Schicht unvollständig? Zum Vergleich die Polygonzahl der `_cam`-Schicht gegen die Bytes im .ACT prüfen.
+
+**Prüfhilfe** `HH_CAMBTN_TEST` drückt jetzt die Pfeiltasten statt A/D. Die Taste **A lädt im Port die erste .ASW neu**; die Läufe mit `:l` aus (1032) luden dabei nebenher den Level neu. Der gemessene Winkel stammt aus dem Takt davor und gilt. Dazu kommt `HH_CAMBTN_SHOT=<datei>`, ein Bild 30 Deckungstakte danach. Beides steht im WIP `game_main.c`.
+
+Regression `reg.sh 11 12 27`: err=0.

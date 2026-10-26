@@ -65750,3 +65750,19 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 - **Folge:** Jack rutscht nicht mehr über die Wandkante. Die Deckung endet dort nur noch mit Y oder Rolle; das ist anzunehmen, aber offen.
 
 **Messung steht aus** (Spiel des Nutzers). Plan: (1025) mit `HH_COVER_SLIDE=60:300:r`. Erwartet: bei x ≈ −11790 `Wandposen aus HERO: 4 von 4`, Stillstand, kein `Deckung verlassen`.
+
+## (1030) Deckung: Jack dreht sich beim Eintritt schnell (0,32/Takt, max. 30°), erst danach die 0,1-Führung
+
+**ROM:**
+- Die Saat (0x8c111a82..0x8c111ab8) setzt außer `ctx+0x324`/`+0x32c` auch `ctx+0x388` = Wandgier (atan2 + π, gewrappt) und **`ctx+0x37c = 1`**.
+- Der Heldenregler (0x8c106130..0x8c1061e4) dreht, solange `ctx+0x37c` steht und `ctx+0x188 == 0`:
+  - `ctx+0x88 += clamp(0,32 · G · err, ±30° · G)`;
+  - `ctx+0xe0` gleitet mit 0,2 auf clamp(err, ±1);
+  - unter |err| < 0,1 → `ctx+0x37c = 0`.
+- Die Führung mit 0,1 (0x8c111dc0) läuft daneben weiter.
+
+**Port** (`hero_wall.c`): Die schnelle Phase steht vor der 0,1-Führung, das Flag kommt mit der Saat. Kontrollarm `HH_WALL_FASTTURN=0`.
+
+**Rechnung:** Aus 180° ist der Fehler nach **11 Takten (0,37 s)** unter 0,1 rad; dann führt 0,1 weiter. Vorher brauchte der Port rund 2 s ((1025): 180° → 8° nach etwa 1 s).
+
+`ctx+0xe0`, der Lenkwert, ist nicht übernommen; der Port hat dafür keinen Verbraucher in der Deckung. **Messung steht aus.**

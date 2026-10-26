@@ -65725,3 +65725,11 @@ Zu prüfen: Seite ±1 → `Spaehen: Seite …`, Position 90 seitlich, Drehung um
 - Kontrollarm `HH_CAM110_ANYWHERE=1`.
 
 Gebaut, **nicht gemessen** (Spiel des Nutzers lief). Alles im WIP `game_main.c`; hier ist nur dieser Eintrag committet.
+
+## (1028) Zielkamera beim Spähen 100 statt 160 hinter Jack
+
+**ROM:** 0x8c03627e prüft `G_8c2e1b6c` (= `ctx+0x158`, das Spähen aus (1026)). Ist es gesetzt, gilt Z = **100** (0x8c036286), sonst 160 (0x8c0362d2). (788) hatte das als „not in the port“ vermerkt.
+
+**Port:** `camera_script.c` `mode10_step` nimmt jetzt `hero_wall_peek_active() ? 100 : 160`.
+
+Gebaut, nicht gemessen; die Messung kommt mit (1026).

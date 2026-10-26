@@ -553,7 +553,7 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
  * gun raised, not running -- read from 0x8c03624e..0x8c036448:
  *   smoothing 25 / 0.2, 25 / 0.15 (0x8c035dc0: no lock-on target);
  *   E = (X, 100, Z) x hero matrix, X = +30 when ctx+0x338 == 1, else -30,
- *   Z = 160 (100 when ctx+0x158 != 0 -- not in the port); the hero faces
+ *   Z = 160 (100 when ctx+0x158 != 0 -- (1028) built); the hero faces
  *   local -Z, so E is 160 BEHIND him, 100 up, 30 to the side;
  *   S = (0, -30, 0) x hero matrix; _cam (mode 2) S -> E: a hit puts E at
  *   the hit point + its normal, and if S -> (E.x, anchor.y + 100, E.z) is
@@ -568,7 +568,9 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
     /* the port's object matrix is the DC's: row0 = (cos, 0, -sin), row2 =
      * (sin, 0, cos) (object.h), which wall_cam_local() applies */
     float E[3], Sp[3], T[3];
-    wall_cam_local(hero_pos, yaw, X, 100.0f, 160.0f, E);
+    /* (1028) Z = 100 instead of 160 while he peeks round a wall's end
+     * (ctx+0x158 != 0, hero_wall_peek_active(), (1026)) */
+    wall_cam_local(hero_pos, yaw, X, 100.0f, hero_wall_peek_active() ? 100.0f : 160.0f, E);
     wall_cam_local(hero_pos, yaw, 0.0f, -30.0f, 0.0f, Sp);
     wall_cam_local(hero_pos, yaw, 0.0f, 0.0f, -300.0f, T);
     /* (1006) 0x8c0363c8/0x8c03645c read the hero's head point ctx+0x60

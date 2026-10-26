@@ -65333,3 +65333,20 @@ In der anderen Lage fiele der Gegner zum Schützen hin.
 **Messung im Spiel steht aus:** Es lief ein anderes Programm mit 130 % CPU.
 
 Alles liegt in der WIP-Datei; hier ist nur dieser Eintrag committet.
+
+## (1014) API[175] `set_enemy_facing_angle` stellte jeden Gegner um 180° verdreht auf; berichtigt (WIP `asb_api.c`); Messung steht aus
+
+**Folge aus (1013):**
+- `FUN_8c05b8a0` schreibt den Skriptwinkel in `ki+0x74/+0x318/+0x7c`. Diese Gier blickt bei 0 nach **+z** (Zuwendung `FUN_8c098b88` = atan2(dx, dz)).
+- **Direkt belegt:** Die DC baut die Gegnermatrix mit **`ki+0x74 + π`** (`FUN_8c09ab4a(matrix, neigung, ki+0x74 + π)` bei 0x8c06b66a und 0x8c06e1b4).
+- Der Port setzte `rot[1]` = Skriptwinkel. Alle Gegner, die ein Skript ausrichtet, standen also verkehrt herum: 42 Aufrufe auf cd1 in 24 Skripten.
+- Damit auch die Heimrichtung (`home_yaw`/`guard_yaw`), zu der sie zurückkehren.
+
+**Port:** `rot[1]` = Skriptwinkel + 180°. Kontrollarm `HH_API175_RAW=1`.
+
+**Auswirkung auf (1010):** Gegner 3 in S48_HQ_2 (−90°) blickt jetzt nach −x. Die Stoßmessung von (1010) stellte Jack auf die +x-Seite; dort steht er nach der Berichtigung **hinter** dem Gegner. Die Stoßmessung ist also für die neue Lage neu zu machen: Jack auf (−12850, 0, −100) mit Gier −π/2.
+
+**Messung steht aus** (Rechner belegt). Zu prüfen:
+- Bild eines ausgerichteten Wachpostens: blickt er in den Raum oder an die Wand?
+- Stoß und lautloser Angriff mit der neuen Lage.
+- (946) Sturz mit Treffer von vorn und von hinten.

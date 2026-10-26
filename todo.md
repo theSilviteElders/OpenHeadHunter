@@ -65436,3 +65436,42 @@ Der Port führt dafür `last_seen` und `down_pos` getrennt; das bleibt so. Das T
 - `grenade_pool.c` bleibt unverändert; dieser Werfer kommt auf cd1 nicht vor.
 
 **Messung steht aus** (Rechner belegt), zusammen mit (1013), (1014) und (1016).
+
+## (1018) Messungen zu (1013)/(1014)/(1016): ausgerichtete Gegner blicken jetzt in den Raum und zu Jack; Stolpern 37/50 und Explosion gemessen; Ziel 14 hatte einen eigenen, festen Pfad
+
+**Sonde `HH_FACING_PROBE=1`** (WIP `asb_api.c`, in API[175]): misst den freien Blick nach vorn und hinten auf Augenhöhe, bis 3000.
+
+| Level | Gegner | vorn | hinten | Lesart |
+|---|---|---|---|---|
+| S27_HQ_3 | 1 | 861 | **37** | Rücken zur Wand |
+| S27_HQ_3 | 2 | 211 | **40** | Rücken zur Wand |
+| S27_HQ_3 | 4 / 5 | 206 / 994 | 306 / 804 | offen |
+| LICENCE_C04 | 1 / 3 / 6 | 830 / 744 / 1878 | 50 / 136 / 542 | blicken in den Raum |
+| LICENCE_C04 | 2 | 101 | 300 | Deckung zwischen ihm und Jack |
+| LICENCE_C04 | 4 / 5 | 107 / 118 | 1433 / 983 | unklar (andere Ebene, y −301) |
+| S48_HQ_2 | 3 | 133 | 88 | enger Gang, entscheidet nichts |
+
+- In der alten Konvention hätten die beiden Posten in S27_HQ_3 aus 37 bzw. 40 Einheiten auf die Wand gestarrt.
+- In LICENCE_C04 startet Jack bei x = 891. Alle −90°-Posten der oberen Ebene (x 1000–1250) blicken jetzt nach −x, **zu ihm hin**; vorher kehrten sie ihm den Rücken zu.
+- Wahrnehmung (S48_HQ_2, Gegner 3): Jack 130 **vor** dem Gegner wird sofort gesehen und beschossen; 130 **dahinter** erst nach dem Treffer.
+
+**Stolpern (1013), `HH_HIT_ENEMY=700:3`, Jack hinter Gegner 3:**
+- 1. Treffer: `stumble: clip 50 (FORWARDS, Treffer von hinten)`.
+- Danach dreht er sich zu Jack (FindHero); der nächste Treffer kommt von vorn: `clip 37 (BACKWARDS)`.
+
+**Explosion (1016)** über `HH_HIT_ENEMY=700:3:2 HH_HIT_ONCE=1`, Zentrum = Jack dahinter:
+- **40 Schaden:** `(Sturz)` → Ziel 7 Pass_out, **Fallclip 15** (FALLBACK2B; „von hinten → 15/14“ wie `FUN_8c0de018`).
+- **20 Schaden** (neu: `HH_BLAST_TEST_DMG`): `(Stolpern)` → Ziel 14.
+
+**Fund:** Ziel 14 lief im Port über einen eigenen Pfad (`asb_enemy_goal_tick`, (939)) und spielte fest Clip 37; nur Fall 0x28 hatte den Richtungszweig.
+- Laut ROM schiebt Ziel 14 `Stumble(−1)` in denselben Ausführer.
+- Beide rufen jetzt `asb_enemy_stumble_clip()`. Danach ergibt das Explosionsstolpern von hinten `clip 50`.
+
+**Stoß neu** (Jack auf der −x-Seite vor Gegner 3, Gierdiff −180°): PUSH_ENEMY → Stumble → `clip 37 (BACKWARDS)` über `stumble_push`.
+
+**Lautloser Angriff nicht messbar an dieser Stelle:**
+- Unter 80 Einheiten löst der Körperstoß (813) nach 2 s `senses the player` aus; der Gegner dreht sich um. ROM-getreu.
+- Bei 85–92 steht Jack auf einer Stufe (y 286), und die DC verlangt |Δh| < 10 (0x8c10f15a). Diese Höhenprüfung fehlt dem Port noch.
+- Außerdem rutscht Jack nach `HH_HERO_GOTO` um 22–37 Einheiten auf den Gegner zu; ungeklärt.
+
+**Regression** `tools/reg.sh 11 12 27`: err=0.

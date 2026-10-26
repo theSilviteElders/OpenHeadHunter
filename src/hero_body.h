@@ -1,19 +1,25 @@
 /* hero_body.h -- (714) the hero's body sphere against the world.
  *
- * The hero controller (0x8c1041a4..0x8c10439e, unexported by Ghidra) tests
- * the candidate position with a SPHERE, not a point: FUN_8c03fef8(query,
- * hero, 40.0, 0.0, 0x100) builds the query, FUN_8c0440b0(_col, root,
- * centre, 40.0, mask 0x100) walks the BSP on both sides of every plane
- * the centre is within 40 of (its only compare: |n.c + D| < r), and a hit
- * rejects the step (bra 0x8c10439e); a clear sphere is followed by the
- * segment ctx+0x178 -> ctx+0x16c (FUN_8c046e96, mode 2).  So Jack keeps
- * 40 units from every _col wall -- the radius the camera's lead point
- * (710) and the wall close-ups depended on.
+ * (1039) Source corrected: 0x8c1041a4..0x8c10439e, cited here before, is
+ * the PEEK start's free check (hero_wall.c), not the walk.  The walk is
+ * FUN_8c044e1c(_col, hero), called every frame from the world step at
+ * 0x8c04d8bc (G_8c2e1a38 = the hero object), when hero+0x1e3 != 0:
+ *   from = ctx+0x34 (last frame's body centre), to = the hero's new
+ *   matrix translation + ctx+0x40 (the clip-dependent body offset,
+ *   y = ctx+0x78 - ctx+0x54 + 100), both lowered by 20; FUN_8c0444e0
+ *   sweeps a sphere of radius 40 (literal 0x8c044eb8), mask 0x100,
+ *   sliding along the planes it meets; the result + 20 is the new
+ *   ctx+0x34, and result - ctx+0x40 the hero's translation.
+ * So Jack keeps 40 units from every _col wall -- the radius the camera's
+ * lead point (710) and the wall close-ups depended on -- at a centre
+ * about 80 above his feet (if ctx+0x78 == ctx+0x54).
  *
  * The port's object.c moves him as a point and slides on a waist-height
  * segment; this module adds the sphere as a push-out after that step:
- * eight horizontal probes of 40 at waist height, each hit closer than 40
- * pushes him along the polygon normal by the shortfall, twice over. */
+ * eight horizontal probes of 40 at +100 (the DC's centre is ~+80; not
+ * changed unmeasured), each hit closer than 40 pushes him along the
+ * polygon normal by the shortfall, twice over.  Not a sweep: a fast
+ * step through a thin wall is not caught. */
 #ifndef HERO_BODY_H
 #define HERO_BODY_H
 

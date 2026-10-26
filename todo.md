@@ -65408,3 +65408,11 @@ Alles liegt in der WIP-Datei; hier ist nur dieser Eintrag committet.
 **Messung steht aus:** Rechner belegt. Zu prüfen sind beide Fälle:
 - Granate mit Gegner im Außenring (unter 30) → `goal 14 'Stumble'`, Clip 37/50;
 - Granate nah am Gegner (über 30) → Sturz.
+
+**Nachtrag (1016):** `+0x4bb0` ist in der DC **ein** Merkpunkt mit vielen Schreibern:
+- Heldenposition, sobald er gesehen wird (0x8c0594b2, 0x8c059650, 0x8c059714, 0x8c05990c, 0x8c05b4e6);
+- Kamerad am Boden (0x8c01f67c);
+- Alarmposition (0x8c06ec34);
+- Skript- und Objektpunkte (0x8c05cccc, 0x8c05ce48).
+
+Der Port führt dafür `last_seen` und `down_pos` getrennt; das bleibt so. Das Turn_Towards vor dem Explosionsstolpern lasse ich bewusst weg: `FUN_8c0defc0` setzt die Gier gleich danach hart auf `+0x4bc4` bzw. `+0x4bc4 + π`.

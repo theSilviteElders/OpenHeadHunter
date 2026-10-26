@@ -65839,3 +65839,19 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 
 **Bild** `docs/wall_peek_1033.png` (neue Bildsonde `HH_PEEK_SHOT=<präfix>`, bei voller Spähstellung): Jack steht draußen und blickt einen Gang entlang, die Kamera hinter ihm.
 - Das **untere Drittel ist rosa**, dort ist keine Geometrie gezeichnet. Die Kamera liegt dort offenbar unter dem Boden oder an seiner Kante; als Nächstes prüfen.
+
+## (1034) Beim Spähen fällt der Wandkontakt (ROM-belegt); danach steht die Bandkamera hinter der Wand: ihr Eckschwenk ist der offene Fehler
+
+**ROM** (Lift `0x8c104800`/`0x8c104818` hinaus, `0x8c104af4`/`0x8c104b0c` zurück; beide im Zweig `ctx+0x158 == ±1`):
+- `ctx+0x328 = 1 − ctx+0x154 / 0,3` (Wandkontakt aus Spähzeit), ab 0,3 gleich 0.
+- Der Port hielt den Kontakt beim Spähen auf 1, weil der Deckungstakt pausiert. Also blieb er auf dem Wandplatz 6, dessen Auge 250 hinter Jack steht.
+- Jetzt in `hero_wall_peek_tick()`: Bei t = 0,1 meldet die Kamera `state 1 -> 0 (contact 0.67)` und wechselt auf Platz 8. Zurück in der Deckung wieder `0 -> 1`, Platz 6.
+
+**Neues Bild** (S05_LAB, wie (1033)): noch schlechter, nämlich zwei Drittel rosa.
+- Ursache laut Ausgabe: `band: lead (−9204, 146, 188) blocked, swung round the corner -> eye (−9158, 196, 420)`.
+- Die Wand liegt bei x ≈ −9160 mit Normale −x. Das Auge steht also **hinter der Wand**, und Jack (bei z = 100) wird von der falschen Seite gesehen.
+
+**Nächster Schritt:** Den Eckschwenk der Bandkamera (`camera_script.c`, „swung round the corner“) gegen das ROM prüfen, mit der Spähkamera aus (1028) (Z = 100 bei `ctx+0x158`).
+- Ist der Eckschwenk eine Port-Erfindung? Wählt er die falsche Ecke? Fehlt die Prüfung gegen die `_cam`-Schicht?
+
+Regression `reg.sh 11 12 27`: err=0.

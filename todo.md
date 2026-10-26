@@ -65809,3 +65809,19 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 - Ein Bild der Posen.
 
 **Regression** `tools/reg.sh 11 12 27`: err=0.
+
+## (1032) Kameraknopf an der Wand gemessen (1027); in S48_HQ_2 schwenkt er trotzdem nicht, weil ein CAMS-Platz aktiv ist, wie auf der DC
+
+**Neue Prüfhilfe** `HH_CAMBTN_TEST=<n>[:l|r]` (WIP `game_main.c`): drückt V im n-ten Deckungstakt, wahlweise mit A/D. Dazu gibt `HH_CAMSCRIPT_TRACE` den gewählten Winkel aus, bevor die Platzprüfung greift.
+
+**Gemessen** (Deckung wie (1025)):
+
+| Aufruf | Ergebnis |
+|---|---|
+| `60:l` | Wandkontakt 1,00 → **+110°**. A zeigt in Weltkoordinaten auf Jacks Rechte (`ctx+0xe8` > 0), denn er blickt von der Wand zur Kamera. |
+| `60:r` | **−110°** |
+| `60` (kein Stick) | **−110°**, der Beginn des Wechsels |
+
+**Kein Schwenk** in S48_HQ_2: Dort ist der feste CAMS-Platz **61** aktiv (`slot 61 (type 1) active`). `FUN_8c0345c4` verlangt `G_8c2055d0 == 8` (Bandkamera) und tut sonst nichts; `camera_script_recenter()` verhält sich ebenso. Das ist ROM-getreu.
+
+**Offen:** Der Schwenk und (1028) die Zielkamera beim Spähen lassen sich nur dort zeigen, wo die Bandkamera (Platz 8) an einer Wand aktiv ist.

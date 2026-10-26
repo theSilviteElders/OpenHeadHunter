@@ -65766,3 +65766,9 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 **Rechnung:** Aus 180° ist der Fehler nach **11 Takten (0,37 s)** unter 0,1 rad; dann führt 0,1 weiter. Vorher brauchte der Port rund 2 s ((1025): 180° → 8° nach etwa 1 s).
 
 `ctx+0xe0`, der Lenkwert, ist nicht übernommen; der Port hat dafür keinen Verbraucher in der Deckung. **Messung steht aus.**
+
+**Nachtrag (1030), HW-Varianten offen:**
+- Im Wandblock von `FUN_8c10c266` stehen nur die festen Versätze +0x48/+0x50/+0x88 (Clips 18/20/34) und die `.AIA`-Plätze 2/4/6/8.
+- `obj+0x1e7` ist die Kleidungsvariante (API[83]), kein Waffensatz.
+- Keine Stelle setzt `ctx+0x194` auf 18–22 oder 32–35. Die Fortbewegung wählt ihre Clips über berechnete Indizes.
+- Wann STRAFE_*_WALL_HW / StandWall*HW (19/21/33/35, Plätze 3/5/7/9) greifen, ist ungelesen. Vermutung: ein Versatz +1 nach Waffenklasse, an anderer Stelle. Der Port nimmt immer die Variante ohne HW.

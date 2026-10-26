@@ -65629,3 +65629,19 @@ Der Weg aus (1022) (einmal `game_ahf_swap_to("HERO")`, an Jack anhängen) lädt 
 - Wie setzt sich die Führung (+0,1 · Fehler je Bild auf die Normale) gegen die Lenkung durch, die weiter die Stickrichtung als Ziel nimmt (0x8c107142, auch bei `ctx+0x328 ≠ 0`)?
 - Wie verlässt Jack die Wand? (Stick von der Wand weg? Nur über das Ende der Sonde?)
 - Ohne diese Antworten zittert eine Teilfassung an jeder Wand. Deshalb ist **nichts geändert**; `hero_wall.c` bleibt bei der Parallelführung, die Kommentare tragen den Hinweis.
+
+**Nachtrag (1024), Gleichgewicht geklärt** (0x8c106f0a..0x8c10703a):
+- Bei `ctx+0x328 ≠ 0` springt die DC unabhängig vom Steuerschema `ctx+0xb0` in den **Lenkzweig**:
+  - Drehung `ctx+0xfc`-artig um `ctx+0xe0` · (1 − `ctx+0x328`) · 6° (Hocke 4°) je Bild;
+  - **Zielgier = aktuelle Gier** (`ctx+0xb4 = ctx+0x88`, `ctx+0x388 = ctx+0xb4`).
+- Bei vollem Wandkontakt dreht der Stick Jack also nicht mehr. Nur die Führung (+0,1 · Fehler auf die Normale) wirkt; kein Gegeneinander.
+
+**Noch offen: das Verlassen.** Vorwärts ist gesperrt (`ctx+0xe4` überschrieben). Die Sonde läuft nur ohne **Y** (`FUN_8c08d910(pad, 5)` bei 0x8c111d78, außer `ctx+0x350`). Y ist damit ein Ausweg; ob es einen zweiten gibt (Ende der Sonde beim Seitwärtsschieben?), ist ungelesen.
+
+**Bau in dieser Reihenfolge:**
+1. Führung auf die Normale (`hero_wall.c`).
+2. `hero_turn.c`: bei `hero_wall_contact() > 0` Ziel = aktuelle Gier.
+3. WIP `game_main.c`: an der Wand nur der Seitenanteil relativ zum Körper, Clip STRAFE_LEFT/RIGHT_WALL.
+4. Das Verlassen.
+
+Jeder Schritt mit Kontrollarm, und erst nach einem Lauf, der zeigt, dass Jack nicht hängen bleibt.

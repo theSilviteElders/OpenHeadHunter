@@ -66011,3 +66011,64 @@ Clipnamen aus `JACK.AAD` (`inspect_aad.py`). Weitere Schreiber: 0x8c04b09c/0x8c0
 - Beim Überklettern setzt `object.c` die Kollision schon aus (`crate_push_climbing()`, (696)). Das entspricht der DC.
 - Die Türclips 53/54 spielt der Port nicht. Kommt einmal eine Türgeste mit diesen Clips, muss sie die Kollision ebenso aussetzen.
 - Der Belegkommentar in `object.c` (WIP) nennt jetzt FUN_8c044e1c statt FUN_8c0440b0.
+
+## (1041) Skriptgesteuerte Heldenaktionen (API[246]..[253], Heldenzustand 6/7) vollständig aus dem ROM gelesen; Bauvorgabe. Der Port meldet bisher nur das Fertig-Ereignis
+
+**Stand im Port** (`asb_api.c`, `asb_hero_action_begin`): Nach 1 Bild (bzw. 12) kommt Ereignis 0x0f, Jack tut nichts. Betroffen sind 154 Korpus-Aufrufe, 114 davon API[250] = **Tür öffnen**.
+
+### Start: FUN_8c10b000(ctx, posA, posB, obj, Winkel°, Skript, Schema, Modus, Dauer)
+
+**Absagen** mit Rückgabe 0, wenn eines gilt:
+- `ctx+0x128`, `+0xc4` oder `+0x2d4` gesetzt
+- `+0x188` ≠ 0
+- `+0x37c` (schnelle Wanddrehung)
+- `+0xfc` ≠ 0 (Waffe gehoben)
+- Winkel ≠ −99999 (HERO_ANGLE_ANY) und |Winkel − `ctx+0x88`| > 45°
+
+Bei ANY gilt θ = Blick vom Ziel auf Jack (FUN_8c098d44).
+
+**Dann:**
+- `FUN_8c08e704(0)` sperrt die Eingabe.
+- `+0x2f8` = Modus, `+0x308`/`+0x30c` = posB (falls vorhanden).
+- Je Modus Clip, Versatz (a quer, b Abstand) und Bildmarken; Cliptabelle über die Kleidung `obj+0x1e7`. Literale aus dem Pool:
+
+| Modus | Clip | (a, b) | `+0x2fc` Meldung | `+0x300` Anfahrt | `+0x304` Nachgleiten | `+0x184` | `+0x190` | Sonst |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 51 PICK_MID | (4,661, 79,114) | 29 + Dauer | 0 | 20 | 0,2 | 1 | `+0x378` = Dauer |
+| 1 | 50/51/52 nach Höhe (s. u.) | (4,754, 74,426) / (4,661, 69,114) / (4,7, 72) | 11 | 0 | 11 | 0,1 | 1 | |
+| 2, 3 | 53 OPEN_DOOR_ONE | (15,1, 48,1) | Clipbilder − 6 | 0 | 0 | 0,2 | 0 | vorher FUN_8c10bf4c(ctx); Kollision aus |
+| 4 | 54 OPEN_DOOR_WHEEL | (4,661, 69,114) | Clipbilder − 6 | 0 | 0 | 0,2 | 0 | Kollision aus |
+| 5 | 49 CLIMB_LADDER | (0, 42,14) | 59 | 10 | 0 | 0,1 | 1 | `+0x378` = Dauer, Kollision aus, Laut G_8c2400e8 |
+
+**Höhenwahl, Modus 1** (dy = Ziel.y − Jack.y):
+- Ausgang best = dy − 103,189 → Clip 50.
+- Wenn |best| > dy − 18,33: best = dy − 18,33 → Clip 51.
+- Wenn |best| > dy + 99 → Clip 52.
+- Die rechte Seite ist jeweils vorzeichenbehaftet, nicht im Betrag.
+
+**Schluss** (0x8c10b5a4..0x8c10b6b8):
+- `+0x374` = `+0x2fc` − `+0x378`.
+- **Anfahrpunkt** `+0x360`/`+0x364` = posA + b·(sin θ, cos θ) + a·(cos θ, −sin θ). Jack steht b vor dem Ziel und blickt mit θ darauf (Gier wie `ctx+0x88`, 0 = −z).
+- `+0x368` = θ, `+0x35c` = obj, `+0x36c` = Skript, `+0x370` = Schema.
+- `+0xf8`/`+0xfc`/`+0x100` = 0, **`+0x198` = 6**, Bild `+0x18c` = 0, `+0x1a0` = 0.
+- Achtung: `+0x378` setzen nur die Modi 0 und 5. Die anderen erben den Wert der letzten Aktion.
+
+### Takt: Zustand 6/7 (Sprungtabelle 0x8c103f2c, Rumpf 0x8c108636..0x8c108bfc)
+
+1. Solange `+0x300` > 0: herunterzählen. Bei 0 springen Ort und Gier auf Anfahrpunkt und θ; sonst gleiten sie jedes Bild um **0,2** dorthin.
+2. Clip `+0x194` an Bild `+0x18c` (FUN_8c07eb2c). In den ersten `+0x304` Bildern gleitet Jack mit **0,1** nach. Das Bild zählt FUN_8c100b8c.
+3. Nur Leiter (49): Schritte bei den Bildern 15 und 45 (G_8c2400c0, FUN_8c0d6228) sowie 24 und 54 (G_8c2400e8, 0,2).
+4. **Ende**, wenn `+0x300` == 0, Bild ≥ Clipbilder − 5 und Modus ≠ 5:
+   - `+0x184` = −0,25, `+0x80` = `+0x84` = 0, `+0x35c` = 0, **Kollision `+0x1e3` = 1**.
+   - Ist `+0x80` ≠ 6, gibt `FUN_8c08e704(Schema)` die Steuerung zurück.
+5. **Meldung**, wenn `+0x80` == 6 und Bild == `+0x2fc`:
+   - `FUN_8c0dc278(Skript, 0x0f, obj, 0)`, dann `FUN_8c08e704(Schema)`, `+0x35c` = 0.
+   - Falls `+0x308`: `FUN_8c0ff994(ctx, +0x30c)`, Jack wird an posB gesetzt.
+   - Falls Dauer: Blende `FUN_8c070114(0, 0, Dauer)`.
+6. Mit Dauer und bei Bild == `+0x374`: Blende `FUN_8c070114(0, 1, Dauer)`. Das ist `screen_fade_start`, vgl. bike.c. Das Ergebnis ist eine Abblende über die Dauer, an deren Ende der Ortswechsel steht, dann wieder Aufblende.
+
+### Bauplan
+- Neues Modul `hero_action.c/.h` (committbar) mit Start und Takt wie oben, Clips über die vorhandene Heldenwiedergabe.
+- Verdrahtung in `asb_api.c` (WIP) anstelle von `asb_hero_action_begin`, zuerst API[250]. Dessen Vorlauf FUN_8c025850 ist noch zu lesen: Tür-Lage 64 entlang der vom Objektbyte gewählten Achse, ±10 zur Seite des Helden, Jacks eigenes Y, `timed` → Modus 3 mit Dauer 12.
+- Eingabesperre in `game_main.c` (WIP), solange `hero_action_active()`.
+- Messen in einem Level mit Skripttür. Kontrollarm: der alte Weg (nur das Ereignis).

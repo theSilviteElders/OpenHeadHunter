@@ -391,6 +391,29 @@ float hero_wall_peek_time(void) { return g_peek_t; }
 
 static float ease(float x) { return 0.5f - 0.5f * cosf(3.14159265f * x); }   /* FUN_8c0fed4c */
 
+/* (1039) 0x8c1041d4..0x8c10423c: vor dem Spaehen prueft der DC das Ziel
+ * ctx+0x16c (+ der Koerperversatz ctx+0x40) mit einer KUGEL vom Radius 40
+ * gegen _col (FUN_8c03fef8 baut die Abfrage, FUN_8c0440b0 laeuft den Baum,
+ * Maske 0x100); ein Treffer bricht ab (0x8c10423e).  ctx+0x40 ist clip-
+ * abhaengig (0x8c10ab9c..0x8c10ae9c): waagrecht 20..45 entlang Blick oder
+ * Normale, y = ctx+0x78 - ctx+0x54 + 100 -- hier nur die 100, der kleine
+ * Waagrechtversatz fehlt.  Die Kugel wie in hero_body.c: acht waagrechte
+ * Sonden der Laenge 40.  HH_PEEK_SPHERE=0 = alt. */
+static int peek_sphere_blocked(const float to[3])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PEEK_SPHERE"); on = !(e && e[0] == '0'); }
+    if (!on) return 0;
+    float c[3] = { to[0], to[1] + 100.0f, to[2] };
+    for (int i = 0; i < 8; i++) {
+        float ang = (float)i * 3.14159265f / 4.0f;
+        float b[3] = { c[0] + sinf(ang) * 40.0f, c[1], c[2] + cosf(ang) * 40.0f };
+        ActHit h;
+        if (asb_collision_query_segment(c, b, &h)) return 1;
+    }
+    return 0;
+}
+
 int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g)
 {
     static int on = -1, tr = -1;
@@ -415,6 +438,10 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
             float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
             float b[3] = { to[0], to[1] + 80.0f, to[2] };
             ActHit h;
+            if (peek_sphere_blocked(to)) {                          /* 0x8c104236: Kugel 40 am Ziel */
+                if (tr) fprintf(stderr, "[hero_wall] Spaehen: Ziel zu eng (Kugel 40)\n");
+                continue;
+            }
             if (asb_collision_query_segment(a, b, &h)) {          /* 0x8c104260: der Weg muss frei sein */
                 if (tr) fprintf(stderr, "[hero_wall] Spaehen: Weg zur Ecke versperrt\n");
                 continue;

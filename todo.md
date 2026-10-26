@@ -65733,3 +65733,20 @@ Gebaut, **nicht gemessen** (Spiel des Nutzers lief). Alles im WIP `game_main.c`;
 **Port:** `camera_script.c` `mode10_step` nimmt jetzt `hero_wall_peek_active() ? 100 : 160`.
 
 Gebaut, nicht gemessen; die Messung kommt mit (1026).
+
+## (1029) An der Wandkante lehnt Jack sich heraus: StandWall-Posen (Plätze 2/4/6/8) gelesen und gebaut; Messung steht aus
+
+**Geklärt** (Kopf von `FUN_8c10c266`, 0x8c10c294..0x8c10c2c6):
+- `S[0x429c]` = *(*(Typ + 24 + 4 · `obj+0x1e7`) + 8) = die **AAD-Clipliste** des aktuellen Clipsatzes. +0x48/+0x50/+0x88 sind also Clip 18/20/34; (1025) spielt die richtigen Clips.
+- `S[0x20]` = Typ + 0x40 = die **`.AIA`-Posentabelle**. Im Wandblock greift die DC auf `S[0x20][0x8]` + 0x8/0x10/0x18/0x20 zu, also Platz **2 StandWallLeft, 4 StandWallRight, 6 CrouchStandWallLeft, 8 CrouchStandWallRight** (Bestätigung von (727)).
+- Diese Pose wird nach dem Strafe-Clip als eigene Schicht mit Gewicht `S[0x2168] = ease(|ctx+0x33c|)` abgelegt (0x8c10cb4e..0x8c10ccba; rechts 0x8c10ce26..). Das gilt nur im Zweig, in dem die Seite der Stickrichtung entspricht (links: `ctx+0xe8 < 0` und `ctx+0x338 == −1`).
+- Seite −1 ist Jacks Linke: in der Deckung blickt er entlang n, seine Linke ist (−n.z, n.x) = −B; das passt zur Spähseite aus (1026).
+
+**Port:**
+- `hero_poses_from_hero()` in `hero_hit.c` ist jetzt der gemeinsame Lader für Treffer- und Wandposen (einmaliger HERO-Wechsel).
+- WIP `game_main.c`: Drückt Jack in der Deckung zur endenden Seite, wird die Seitwärtsbewegung zurückgenommen und der Clip ist STANDWALLLEFT/RIGHT (gehockt CROUCHSTANDWALL…).
+- Kontrollarm `HH_WALL_EDGE_POSE=0`.
+- **Abweichung:** Der Port blendet den ganzen Clip über `obj_blend_to_clip`, statt die Pose mit ease(|`ctx+0x33c`|) über den Strafe-Clip zu legen.
+- **Folge:** Jack rutscht nicht mehr über die Wandkante. Die Deckung endet dort nur noch mit Y oder Rolle; das ist anzunehmen, aber offen.
+
+**Messung steht aus** (Spiel des Nutzers). Plan: (1025) mit `HH_COVER_SLIDE=60:300:r`. Erwartet: bei x ≈ −11790 `Wandposen aus HERO: 4 von 4`, Stillstand, kein `Deckung verlassen`.

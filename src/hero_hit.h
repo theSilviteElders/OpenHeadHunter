@@ -69,6 +69,8 @@ void hero_hit_tick(struct GameObject *pl, float dt);
  * Returns 1 while it shows. */
 int         hero_hit_pose_state(int *a, int *b, float *w, float *env);
 const char *hero_hit_pose_name(int slot);
+/* (1029) append .AIA poses from HERO.AHF to Jack (swaps the archive once) */
+int         hero_poses_from_hero(struct GameObject *pl, const char *const *names, int n);
 
 /* The running total ctx+0xa8, and the level reset. */
 float hero_hit_total(void);

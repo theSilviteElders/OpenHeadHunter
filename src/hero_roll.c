@@ -12,6 +12,17 @@
 #include "positional_audio.h"
 #include "root_motion.h"
 
+void kmySaveScreenshot(const char *path);
+
+/* HH_ROLL_SHOT=<prefix>: a picture as the roll starts and as it ends */
+static void roll_shot(const char *tag)
+{
+    const char *e = getenv("HH_ROLL_SHOT");
+    if (!e) return;
+    char p[512]; snprintf(p, sizeof p, "%s_%s.ppm", e, tag);
+    kmySaveScreenshot(p);
+}
+
 static int   s_busy, s_mirror, s_frame, s_cool, s_armed = 1, s_booked, s_clip = -1, s_kind;
 static float s_acc;
 
@@ -76,6 +87,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             jack->anim_frozen = 1;
             jack->anim_reverse = (uint8_t)s_mirror;
             s_busy = 1; s_frame = 0;
+            roll_shot("start");
             fprintf(stderr, "[roll] %s%s bei (%.0f, %.0f, %.0f) Gier %.2f\n", name, s_mirror ? " (gespiegelt = rechts)" : "",
                     jack->pos[0], jack->pos[1], jack->pos[2], jack->rot[1]);
             continue;
@@ -88,6 +100,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
                                     0.0f, 1000.0f, 0.3f, 0, 1);
         if (s_frame > c->frame_count - 4) {                      /* 0x8c107dd2 */
             s_busy = 0; s_cool = 12; s_armed = 0;
+            roll_shot("end");
             jack->anim_frozen = 0; jack->anim_reverse = 0;
             hero_crouch_set(l_held);                             /* ctx+0x1fc = the L trigger */
             int back = l_held ? find_clip(jack, "CROUCH_STAND") : 0;

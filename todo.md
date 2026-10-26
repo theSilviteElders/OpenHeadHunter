@@ -65928,3 +65928,25 @@ Regression `reg.sh 11 12 27`: err=0.
 - Laut Datei hat diese Wand innen keine Außenkante, nur Innenecken (z = 146) und eine Verengung (z 408..442).
 
 **Lehre:** Bevor ein Versetzpunkt aus einer Sonde als „echte Geometrie“ gilt, mit `act_probe.py` prüfen, auf welcher Seite der Wände er liegt. `HH_WALLEND_FIND` meldet Wandenden ohne Innen und Außen.
+
+## (1038) Echte Außenkante gefunden, eine Kiste in S05_LAB; Deckung, Kante, Spähen und Spähkamera dort gemessen, mit Bild
+
+**Suche** (`.claude/work/pillars.py`: Gruppen senkrechter `_col`-Flächen mit 40..300 Grundfläche):
+- S05_LAB hat acht Kisten 110 × 110 × 110, S48_HQ_2 einige Pfeiler.
+- Gewählt: die Kiste bei x −5690..−5580, z 408..518. Ihre Nordseite steht 23 vor der Raumwand z = 541. Ein erster Versuch bei z 570 griff deshalb die Raumwand und hielt in deren Ecke x = −5709.
+- Frei ist die Südseite z = 408: `act_box.py` findet in x −5900..−5400, z 150..407 keine Fläche.
+
+**Lauf** `HH_HERO_GOTO=690:-5635:0:350:3.1416 HH_COVER_TEST=700:704 HH_COVER_SLIDE=40:120:l HH_PEEK_TEST=200`:
+1. `Deckung: Wand n=(0, −1)`; Fehler 165° → 2,6°.
+2. Schieben nach +x bis −5624. Die Seitensonde (+45, `0x8c111678`) liegt dort bei x = −5579, knapp jenseits der Kante −5580, und meldet **Seite −1**. `Wandposen aus HERO: 4 von 4`, er hält an ((1029)).
+3. Kamera `0 -> 1`, Wandplatz 6; dessen Auge (−6404, 80, 103) steht weit hinten im Gang.
+4. `Spaehen: Seite -1, nach (−5534, 353)`, 46 jenseits der Kante. Gier 0° → −180°: er blickt nach +z, um die Kiste herum.
+5. Kamera `1 -> 2` bei t = 1. Platz 4 gleitet von (−6404, 103) über (−6027, 249) nach (**−5510, 100, 253**), also 100 hinter Jack ((1028), Z = 100), 24 seitlich, 100 hoch.
+6. Zurück: `2 -> 1`.
+
+**Bild** `docs/wall_peek_1038.png` (`HH_PEEK_SHOT_AFTER=100`, neu; Vorgabe 30): Jack von hinten, links die Kiste, sein Blick geht in den Raum dahinter. Kein Rosa, der Raum ist vollständig gezeichnet.
+- Die widerrufenen Bilder `wall_peek_1033.png` und `wall_peek_1035.png` aus (1037) sind entfernt.
+
+**Damit gemessen:** (1025), (1026), (1028), (1029), (1030) und (1035) an echter Geometrie. (1027) steht in (1032)/(1037): Winkel ±110° gemessen, der Schwenk wirkt nur bei Platz 8.
+
+Regression `reg.sh 11 12 27`: err=0.

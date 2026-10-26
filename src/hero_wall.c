@@ -454,9 +454,11 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
     g_contact = 1.0f - g_peek_t / 0.3f;
     if (g_contact < 0.0f) g_contact = 0.0f;
     {   /* HH_PEEK_SHOT=<praefix>: ein Bild, kurz nachdem er ganz draussen steht */
-        static int shot = 0, full = 0;   /* 30 Aufrufe danach: die Kamera ist angekommen */
+        static int shot = 0, full = 0;   /* HH_PEEK_SHOT_AFTER Aufrufe danach (30) */
         const char *ps = getenv("HH_PEEK_SHOT");
-        if (ps && !shot && g_peek == 1 && g_peek_t >= 1.0f && ++full >= 30) {
+        static int after = -1;
+        if (after < 0) { const char *e = getenv("HH_PEEK_SHOT_AFTER"); after = e ? atoi(e) : 30; }
+        if (ps && !shot && g_peek == 1 && g_peek_t >= 1.0f && ++full >= after) {
             shot = 1; char p2[512]; snprintf(p2, sizeof p2, "%s_peek.ppm", ps);
             void kmySaveScreenshot(const char *path);
             kmySaveScreenshot(p2);

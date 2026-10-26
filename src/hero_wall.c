@@ -441,6 +441,12 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
         }
     }
     if (!g_peek) return 0;
+    /* (1034) 0x8c104818 / 0x8c104b0c: while he steps out or back, the wall
+     * contact ctx+0x328 = 1 - ctx+0x154 / 0.3 (0 from 0.3 on) -- so the
+     * camera state (786) leaves the wall camera, and the cover tick (paused
+     * while peeking) must not hold it at 1 */
+    g_contact = 1.0f - g_peek_t / 0.3f;
+    if (g_contact < 0.0f) g_contact = 0.0f;
     {   /* HH_PEEK_SHOT=<praefix>: ein Bild, sobald er ganz draussen steht */
         static int shot = 0;
         const char *ps = getenv("HH_PEEK_SHOT");

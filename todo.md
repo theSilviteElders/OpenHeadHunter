@@ -65825,3 +65825,17 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 **Kein Schwenk** in S48_HQ_2: Dort ist der feste CAMS-Platz **61** aktiv (`slot 61 (type 1) active`). `FUN_8c0345c4` verlangt `G_8c2055d0 == 8` (Bandkamera) und tut sonst nichts; `camera_script_recenter()` verhält sich ebenso. Das ist ROM-getreu.
 
 **Offen:** Der Schwenk und (1028) die Zielkamera beim Spähen lassen sich nur dort zeigen, wo die Bandkamera (Platz 8) an einer Wand aktiv ist.
+
+## (1033) Deckung, Kante und Spähen an echter Geometrie gemessen (S05_LAB, Bandkamera); Bild
+
+**Ort:** S05_LAB (Katalog 11). Dort ist die Bandkamera (Platz 8) aktiv. `HH_WALL_COVER=0 HH_WALLEND_FIND=500` findet eine Wand mit n = (−1, 0) bei x ≈ −9160, links endend bei z ≈ 185 (Seite −1), rechts bei z ≈ 410 (Seite +1).
+
+**Lauf** `HH_HERO_GOTO=690:-9195:-4:300:-1.5708 HH_COVER_TEST=700:704 HH_COVER_SLIDE=40:120:l HH_PEEK_TEST=200`:
+1. **Eintritt:** `Deckung: Wand n=(−1, 0) im Strahl 0`; Fehler −165° → −2,6° (schnelle Drehung, (1030)).
+2. **Schieben:** z 300 → 241 → 190, also nach −z, Jacks Linke bei Blick −x. Bei z ≈ 190 meldet die **echte Sonde** Seite −1.
+3. **Kantenpose:** `Wandposen aus HERO: 4 von 4`; Jack bleibt bei z = 190 stehen ((1029)).
+4. **Kamera:** Bei vollem Kontakt schaltet sie auf den Wandplatz 6 ((786)).
+5. **Spähen:** `Spaehen: Seite -1, nach (−9204, 100)`. Gier 90° → 73° → 28° → −28° → −73° → −90°, z 190 → 182 → 159 → 131 → 109 → 100. Jack blickt danach entlang −n = +x, also um die Ecke.
+
+**Bild** `docs/wall_peek_1033.png` (neue Bildsonde `HH_PEEK_SHOT=<präfix>`, bei voller Spähstellung): Jack steht draußen und blickt einen Gang entlang, die Kamera hinter ihm.
+- Das **untere Drittel ist rosa**, dort ist keine Geometrie gezeichnet. Die Kamera liegt dort offenbar unter dem Boden oder an seiner Kante; als Nächstes prüfen.

@@ -35,6 +35,12 @@
  * (730) Die Seite ist inzwischen aus dem ROM ganz gelesen, siehe
  * `hero_wall_side()` -- die erste Fassung hatte sie geraten.
  *
+ * (1024) KORREKTUR: die DC-Zielgier ist atan2(ctx+0x32c, ctx+0x334) + pi
+ * = Blick ENTLANG der Normalen, also Ruecken zur Wand (Wand-Deckung:
+ * Vor/Zurueck gesperrt, Seitwaertsschieben mit STRAFE_*_WALL, Spaehen an
+ * der Kante).  Die Parallelfuehrung unten ist eine Abweichung; Bauplan und
+ * offene Fragen in todo.md (1024).
+ *
  * Was der Port anders macht und warum:
  *   - Er merkt sich keine Normale ueber Bilder hinweg, sondern tastet
  *     jedes Bild entlang der BLICKRICHTUNG 70 Einheiten nach vorn. Die

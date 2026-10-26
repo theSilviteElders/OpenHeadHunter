@@ -65645,3 +65645,43 @@ Der Weg aus (1022) (einmal `game_ahf_swap_to("HERO")`, an Jack anhängen) lädt 
 4. Das Verlassen.
 
 Jeder Schritt mit Kontrollarm, und erst nach einem Lauf, der zeigt, dass Jack nicht hängen bleibt.
+
+## (1025) Wand-Deckung gebaut: Y drückt Jack mit dem Rücken an die Wand, seitwärts schiebt er sich mit STRAFE_*_WALL entlang
+
+**Weitere Lesart** (`FUN_8c111862` und Zustand 0):
+- **Eintreten** (0x8c111862..0x8c111b04): nur ohne Deckung, ohne `ctx+0x158`, `ctx+0x358`, und **nur bei gedrücktem Y**.
+  - Acht Strahlen zu 70 im 45°-Raster ab Blickrichtung, gegen `_dec` (Ebene 2).
+  - Eine senkrechte Wand (|n.y| < 0,01), deren Sonde Seite **0** meldet (keine Kante), setzt `ctx+0x350 = 1` und startet die Deckung.
+- **Verlassen:**
+  - Y neu gedrückt (0x8c104c14: `ctx+0x350` = Y im Vorbild war 0, Y jetzt gedrückt → `ctx+0x324 = 0`);
+  - Wandende (die Sonde entgegen der Normalen trifft nicht mehr);
+  - Rolle (0x8c105886).
+- **(727) korrigiert:** Y „schaltet die Führung ab“ war falsch. Y ist der Umschalter der Deckung. `reference_pad_mapping` ist angepasst.
+- **Kamera:** Bei vollem Kontakt schwenkt sie seitlich (`FUN_8c0345c4(±110°)`, 0x8c10351e; Port: Wandkamera (786)).
+- **Schiebetempo** aus der Wurzelbewegung der Clips:
+  - STRAFE_LEFT_WALL +161,5 lokal x in 32 Bildern = **151 u/s** nach links;
+  - STRAFE_RIGHT_WALL −155,1 = **145 u/s** nach rechts;
+  - CROUCH_WALL bewegt nur in y.
+
+**Port:**
+- `hero_wall.c`: `hero_wall_cover_tick()` mit Saat, Halten, Verlassen, Rampe `ctx+0x348` und Vorwärtswert `hero_wall_cover_forward()`. Die Gierführung zielt auf die Normale (Rücken zur Wand).
+- WIP `game_main.c`:
+  - in der Deckung nur der körperbezogene Seitenanteil mit 151/145 u/s, dazu der ROM-Vorwärtswert × 120;
+  - keine Lenkung zum Stick (Ziel = aktuelle Gier);
+  - Clips STRAFE_LEFT/RIGHT_WALL, gehockt CROUCH_WALL / CROUCH_STAND_WALL;
+  - Y = LALT/RALT oder Gamepad-Y; Gamepad-Y schaltet mit Held nicht mehr den Nebel (der bleibt auf F).
+- `hero_roll.c`: die Rolle beendet die Deckung.
+- Kontrollarm `HH_WALL_COVER=0` (alte Parallelführung). Prüfhilfen `HH_COVER_TEST=<von>:<bis>` (Y) und `HH_COVER_SLIDE=<nach>:<dauer>:<l|r>`.
+
+**Gemessen** (S48_HQ_2, Jack 50 vor der Wand bei z ≈ −150, Rücken zu ihr):
+- Y → `Strahl 0: Wand n=(0, −1), Seite 0` → Deckung.
+- Vorwärtswert −0,26 → −0,21 → 0.
+- Drehung zur Normalen: Fehler 180° → 39° → 8° → 0,1° in etwa 2 s.
+- `HH_COVER_SLIDE=60:400:l`: x −11730 → −11432 mit etwa 150 u/s, z bleibt −199 (an der Wand). Bei −11446 hält ihn ein Hindernis; Rückstoß der Kollision ±28.
+- `…:r`: bei x ≈ −11811 `Deckung verlassen (Wand zu Ende)`.
+- **Regression** `tools/reg.sh 11 12 27`: err=0.
+
+**Noch nicht gebaut:**
+- das Spähen an der Kante (`ctx+0x158`/`+0x154`, StandWallLeft/Right über den Posenstapel mit `0,5 − 0,5 cos(π · |ctx+0x33c|)`);
+- die Kamerafahrt ±110°.
+- Ein Bild steht aus; in S48_HQ_2 zeigt die feste Kamera Jack nicht.

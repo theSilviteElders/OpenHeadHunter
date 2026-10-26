@@ -1,5 +1,6 @@
 /* Jack rolls.  See hero_roll.h. */
 
+#include "hero_wall.h"
 #include "hero_roll.h"
 
 #include <math.h>
@@ -89,6 +90,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             jack->anim_frozen = 1;
             jack->anim_reverse = (uint8_t)s_mirror;
             s_busy = 1; s_frame = 0;
+            hero_wall_cover_leave();                             /* (1025) 0x8c105886 */
             roll_shot("start");
             fprintf(stderr, "[roll] %s%s bei (%.0f, %.0f, %.0f) Gier %.2f\n", name, s_mirror ? " (gespiegelt = rechts)" : "",
                     jack->pos[0], jack->pos[1], jack->pos[2], jack->rot[1]);

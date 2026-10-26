@@ -244,6 +244,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
 static int   g_cover;          /* ctx+0x324, die Deckung haelt */
 static float g_cover_ramp;     /* ctx+0x348 */
 static int   g_y_prev;         /* ctx+0x350: Y im Vorbild */
+static int   g_turn_fast;      /* (1030) ctx+0x37c */
 
 int hero_wall_cover_enabled(void)
 {
@@ -254,7 +255,7 @@ int hero_wall_cover_enabled(void)
 
 int  hero_wall_cover_active(void) { return g_cover; }
 static int g_peek;
-void hero_wall_cover_leave(void)  { g_cover = 0; g_cover_ramp = 0.0f; g_peek = 0; }
+void hero_wall_cover_leave(void)  { g_cover = 0; g_cover_ramp = 0.0f; g_peek = 0; g_turn_fast = 0; }
 
 /* Vorwaertswert ctx+0xe4 an der Wand (0x8c111bf8..0x8c111c54) */
 float hero_wall_cover_forward(void)
@@ -307,6 +308,7 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
             if (sd != 0) continue;                           /* 0x8c1119e0 */
             g_normal[0] = n[0]; g_normal[1] = 0.0f; g_normal[2] = n[2];
             g_have_normal = 1; g_cover = 1; g_cover_ramp = 0.0f;
+            g_turn_fast = 1;                                 /* 0x8c111aae: ctx+0x37c = 1 */
             if (tr) fprintf(stderr, "[hero_wall] Deckung: Wand n=(%.2f, %.2f) im Strahl %d\n", n[0], n[2], k);
         }
     }
@@ -337,6 +339,21 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
      * Blick ENTLANG der Normalen -- der Ruecken an der Wand */
     float target = obj_yaw_for_direction(g_normal[0], g_normal[2]);
     float err = wrap_pi(target - yaw);
+    /* (1030) 0x8c106130..0x8c1061e4: right after the seed (ctx+0x37c) the
+     * hero controller turns him fast -- 0.32 * err a tick, at most 30 deg --
+     * until |err| < 0.1; only then the 0.1 guidance below.  HH_WALL_FASTTURN=0 = ohne */
+    {
+        static int ft = -1;
+        if (ft < 0) { const char *fe = getenv("HH_WALL_FASTTURN"); ft = !(fe && fe[0] == '0'); }
+        if (ft && g_turn_fast) {
+            float st = 0.32f * err * g, cap = 0.5235988f * g;
+            if (st >  cap) st =  cap;
+            if (st < -cap) st = -cap;
+            yaw += st;
+            err = wrap_pi(target - yaw);
+            if (fabsf(err) < 0.1f) g_turn_fast = 0;
+        }
+    }
     float k = HERO_WALL_SLIDE * g;
     if (k > 1.0f) k = 1.0f;
     if (tr) {

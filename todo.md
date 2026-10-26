@@ -65350,3 +65350,34 @@ Alles liegt in der WIP-Datei; hier ist nur dieser Eintrag committet.
 - Bild eines ausgerichteten Wachpostens: blickt er in den Raum oder an die Wand?
 - Stoß und lautloser Angriff mit der neuen Lage.
 - (946) Sturz mit Treffer von vorn und von hinten.
+
+## (1015) Rolle im Wasser: Spritzer-Emitter am Heldenmodell gelesen und gebaut; Messung steht aus
+
+**ROM:**
+- **Emitter am Heldenmodell:** `FUN_8c101c..` (0x8c101cb2..0x8c101d52) sucht per `FUN_8c0ca314` acht Emitter und legt ihre Indizes ab:
+
+| Feld | Emitter |
+|---|---|
+| `ctx+0x400` | All_Water_Splash_Left |
+| `ctx+0x404` | _Right |
+| `ctx+0x408` | _Left_Low |
+| `ctx+0x40c` | **_Right_Low** |
+| `ctx+0x410` | **All_Water_Splash_Neck** |
+| `ctx+0x414` | _Stomach |
+| `ctx+0x418` / `+0x41c` / … | Wet_Raindrops_Head / _Shoulder_Left / _Shoulder_Right |
+
+  Sie liegen in `JACKHALFACTION.AOB` und `JACK_WET.AOB`.
+- **Zustand 3, nur im Wasser** (`G_8c2e2154` = Material unter den Füßen = 5; 0x8c107bb4):
+  - Clip 37 bei Bild ⌊n/2⌋ − 3 (Konstanten 0,5 / 3,0) → `G_8c152104 = 5`;
+  - Clip 38 bei Bild ⌊n/2⌋ + 1 → `G_8c15210c = 5`.
+- **Heldentakt** (0x8c10aeb2..0x8c10af20): Solange ein Zähler > 0 ist, wird er heruntergezählt und `FUN_8c0cace2` gerufen.
+  - `G_8c152104` → Emitter `ctx+0x410` (Neck), `G_8c15210c` → `ctx+0x40c` (Right_Low).
+  - `G_8c152108` → ebenfalls `ctx+0x410`; sein Schreiber ist ungelesen.
+- **Klang:** Zum BodyFall2-Bild (4 bzw. 8) kommt im Wasser `FUN_8c0d686c(Gruppe 0x18, 0, 0, 0,28)` dazu = `JackFootsJumpWater1`.
+
+**Port** (`hero_roll.c`):
+- Im Wasser (`phys_ground_material & 0xf == 5`) startet bei Bild 9 (37) bzw. 11 (38) der Emitter über `asb_emitter_named()` (wie API[408]).
+- Dazu JackFootsJumpWater1 mit 0,28.
+- **Abweichung:** `FUN_8c0cace2` ist idempotent, der Port startet einmal statt fünfmal.
+
+**Messung steht aus.** Rechner belegt; dafür ist ein Level mit Wasser unter Jack nötig.

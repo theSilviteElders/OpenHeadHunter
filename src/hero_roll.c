@@ -11,6 +11,8 @@
 #include "object.h"
 #include "positional_audio.h"
 #include "root_motion.h"
+#include "asb_level.h"
+#include "asb_vm.h"
 
 void kmySaveScreenshot(const char *path);
 
@@ -95,9 +97,24 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
         const AoaClip *c = &jack->anim->clips[s_clip];
         s_frame++;                                               /* FUN_8c100b8c */
         if (s_frame < c->frame_count) apply_frame(jack, c, s_frame);
-        if ((s_kind == 37 && s_frame == 4) || (s_kind == 38 && s_frame == 8))
+        int water = (jack->phys_ground_material & 0xfu) == 5u;   /* G_8c2e2154 == 5 */
+        if ((s_kind == 37 && s_frame == 4) || (s_kind == 38 && s_frame == 8)) {
             pos_audio_emitter_start("WalkSounds\\BodyFall2", jack->pos[0], jack->pos[1], jack->pos[2],
                                     0.0f, 1000.0f, 0.3f, 0, 1);
+            if (water)                                    /* FUN_8c0d686c(group 0x18, 0, 0, 0.28) */
+                pos_audio_emitter_start("WalkSounds\\Jack\\JackFootsJumpWater1", jack->pos[0], jack->pos[1],
+                                        jack->pos[2], 0.0f, 1000.0f, 0.28f, 0, 1);
+        }
+        /* (1015) 0x8c107bb4: in water, clip 37 at frame count/2 - 3 starts
+         * All_Water_Splash_Neck (ctx+0x410), clip 38 at count/2 + 1
+         * All_Water_Splash_Right_Low (ctx+0x40c) -- counters set to 5,
+         * FUN_8c0cace2 on each of the next 5 hero ticks (0x8c10aeb2) */
+        if (water && ((s_kind == 37 && s_frame == c->frame_count / 2 - 3) ||
+                      (s_kind == 38 && s_frame == c->frame_count / 2 + 1))) {
+            const char *fx = s_kind == 37 ? "All_Water_Splash_Neck" : "All_Water_Splash_Right_Low";
+            int ok = asb_emitter_named(asb_get_player_slot(), fx, 1);
+            fprintf(stderr, "[roll] Wasser: %s %s\n", fx, ok ? "gestartet" : "nicht am Modell");
+        }
         if (s_frame > c->frame_count - 4) {                      /* 0x8c107dd2 */
             s_busy = 0; s_cool = 12; s_armed = 0;
             roll_shot("end");

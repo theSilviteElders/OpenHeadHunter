@@ -65905,3 +65905,26 @@ Regression `reg.sh 11 12 27`: err=0.
 **Prüfhilfe** `HH_CAMBTN_TEST` drückt jetzt die Pfeiltasten statt A/D. Die Taste **A lädt im Port die erste .ASW neu**; die Läufe mit `:l` aus (1032) luden dabei nebenher den Level neu. Der gemessene Winkel stammt aus dem Takt davor und gilt. Dazu kommt `HH_CAMBTN_SHOT=<datei>`, ein Bild 30 Deckungstakte danach. Beides steht im WIP `game_main.c`.
 
 Regression `reg.sh 11 12 27`: err=0.
+
+## (1037) KORREKTUR zu (1033)–(1036): Die „echte Außenkante“ in S05_LAB lag AUSSERHALB des Raums, an der Rückseite der Westwand
+
+**Belegt aus der Datei** (`_col`/`_cam` mit `tools/act_probe.py` gelesen, Kasten x −9500..−9050, z 100..750; Prüfskript in `.claude/work/act_box.py`):
+- Die Westwand der Nische liegt bei x = −9163 (`_col`) bzw. −9156 (`_cam`), auf z 146..419. Westlich davon gibt es **keine einzige Fläche**; der Raum erstreckt sich nach +x (Hülle bis 7639).
+- Mein Versetzpunkt (−9195, −4, 300) lag also hinter der Wand im Leeren. Die Wandnormale (−1, 0) war die Rückseite, die Kantenseite −1 das Ende der Außenseite.
+
+**Was davon gilt:**
+- Die Logik von Deckung, Kante und Spähen ist geometrieunabhängig gemessen: Drehung, ease-Kurve, Kantenstopp, Rückkehr. Das bleibt richtig.
+- (1035), die Spähkamera nach FUN_8c036950, und (1036), die `_cam`-Prüfung beim Neusetzen, sind aus dem ROM gebaut und bleiben richtig.
+
+**Was falsch war:**
+- Die Bilder `docs/wall_peek_1033.png` und `docs/wall_peek_1035.png` zeigen Jack **außerhalb** des Raums. Den „Gang“ sieht man nur, weil die Rückseitenauswahl die Endwand von hinten ausblendet.
+- Das Rosa in (1033)/(1034) und das Auge „hinter der Wand“ waren Folgen dieser Lage, kein Kamerafehler. Die Folgerung in (1034), der Eckschwenk der Bandkamera sei der offene Fehler, entfällt. Die fehlenden Zweige aus (1035) waren trotzdem eine echte Lücke.
+- Der Kameraknopf-Fall in (1036) bei (−9314, 626) lag ebenfalls draußen. Die offene Frage nach fehlender `_cam`-Geometrie entfällt: Die Schicht ist vollständig gelesen (12923 von 12923 Byte).
+
+**Wiederholt innerhalb** (`HH_HERO_GOTO=690:-9110:0:300:1.5708`, dieselbe Wand von innen):
+- Deckung mit n = (+1, 0), Fehler 165° → 2,6°.
+- Kameraknopf −110°, `recenter _cam: d 359` (frei), Anker (−8985, 50, −32).
+- Bild: Das Auge steht dicht vor Wandflächen der Nische, kein Leerraum.
+- Laut Datei hat diese Wand innen keine Außenkante, nur Innenecken (z = 146) und eine Verengung (z 408..442).
+
+**Lehre:** Bevor ein Versetzpunkt aus einer Sonde als „echte Geometrie“ gilt, mit `act_probe.py` prüfen, auf welcher Seite der Wände er liegt. `HH_WALLEND_FIND` meldet Wandenden ohne Innen und Außen.

@@ -45,36 +45,47 @@ static int light_enabled(void)
 
 static int find_clip(const struct GameObject *pl, const char *name);
 
-/* The DC preloads them with API[242] in mode 5 from the resident HERO
+/* The DC preloads the mode-5 .AIA set with API[242] from the resident HERO
  * archive (FUN_8c111f9c -> FUN_8c0bdaac); this port has one archive open,
- * so it swaps HERO in once, like API[95] does, and appends them to Jack. */
-static void load_poses(struct GameObject *pl)
+ * so it swaps HERO in once per set, like API[95] does, and appends the
+ * poses to Jack under their upper-case names.  (1029) shared with the wall
+ * poses.  Returns how many of them are on Jack afterwards. */
+int hero_poses_from_hero(struct GameObject *pl, const char *const *names, int n)
 {
-    if (!pl->anim || find_clip(pl, "HITFRONT1_1") >= 0) return;
-    static int tried;
-    if (tried) return;
-    tried = 1;
+    if (!pl || !pl->anim) return 0;
+    int have = 0;
+    for (int i = 0; i < n; i++) if (find_clip(pl, names[i]) >= 0) have++;
+    if (have == n) return n;
     int swapped = game_ahf_swap_to("HERO");
-    int got = 0;
-    for (int i = 10; i <= 21; i++) {
+    for (int i = 0; i < n; i++) {
+        if (find_clip(pl, names[i]) >= 0) continue;
         char want[64];
-        snprintf(want, sizeof want, "JACK\\%s.AIA", k_pose[i]);
-        int wl = (int)strlen(want), n = game_ahf_entry_count();
-        for (int e = 0; e < n; e++) {
+        snprintf(want, sizeof want, "JACK\\%s.AIA", names[i]);
+        int wl = (int)strlen(want), ne = game_ahf_entry_count();
+        for (int e = 0; e < ne; e++) {
             const char *pth = game_ahf_entry_path(e);
             int pl_ = pth ? (int)strlen(pth) : 0;
             if (pl_ >= wl && strcasecmp(pth + pl_ - wl, want) == 0) {
                 int before = pl->anim->clip_count;
                 obj_append_anim_clip(pl, pth);
                 if (pl->anim->clip_count > before) {
-                    snprintf(pl->anim->clips[pl->anim->clip_count - 1].name, 64, "%s", k_pose[i]);
-                    got++;
+                    snprintf(pl->anim->clips[pl->anim->clip_count - 1].name, 64, "%s", names[i]);
+                    have++;
                 }
                 break;
             }
         }
     }
     if (swapped) game_ahf_swap_restore();
+    return have;
+}
+
+static void load_poses(struct GameObject *pl)
+{
+    static int tried;
+    if (tried || !pl || !pl->anim) return;
+    tried = 1;
+    int got = hero_poses_from_hero(pl, &k_pose[10], 12);
     fprintf(stderr, "[hero_hit] Trefferposen aus HERO: %d von 12 geladen\n", got);
 }
 

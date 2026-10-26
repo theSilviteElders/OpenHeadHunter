@@ -17,7 +17,8 @@
  *   (WalkSounds\BodyFall2, 0.3, to 1000); 4 frames before the clip's end:
  *   state 0, cooldown 12 ticks, ctx+0x208 = 0, and ctx+0x1fc = the L
  *   trigger -- held, he comes out of the roll crouched.
- *   (Over water, G_8c2e2154 == 5, a splash too -- not built.)
+ *   In water (G_8c2e2154 == 5): JackFootsJumpWater1 (0.28) with the
+ *   thud, and a splash emitter on Jack's model -- (1015).
  * The head point eases to feet + 30 during a roll (FUN_8c0ff998).
  *
  * PORT: the clip's frame by hand (anim_frozen), root motion applied per

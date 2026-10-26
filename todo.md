@@ -65511,3 +65511,30 @@ Damit sind (1009), (1013) und (1014) zusammen bestätigt: von hinten der lautlos
 **Bilder:** In der Kanalisation zeigt die Kamera Jack nicht (`HH_ROLL_SHOT`); belegt ist der Spritzer über die Partikelausgabe.
 
 **Noch nicht gemessen:** (1017), die Raum-Nachsetzung. Dafür braucht es einen nachsetzenden Raum.
+
+## (1021) Explosion gegen Jack: die 30 sind keine Schadensschwelle; `FUN_8c10e8b6` als Ganzes nachgebaut (HP mit Extras-Bonus 0,75)
+
+**ROM** (0x8c06fcb8..0x8c06fd04, Rohcode): Beide Zweige rufen `FUN_8c10e8b6(ctx, 0, art, fr4 = schaden)`; dazu kopiert `FUN_8c123e14` den Richtungsvektor (8 Byte) auf den Stapel.
+- Über 30 → Art 3, sonst Art 2.
+- **Der Port zog bis 30 gar keine HP ab** („the 30.0 floor is the DC's“ war falsch gelesen).
+
+**`FUN_8c10e8b6`** (0x8c10e8b6..0x8c10e9ac):
+- `G_8c15211c` → Art 2 (API[265], (977)); `G_8c14adac` → sofort zurück.
+- Rütteln ±(Schaden/10 + 3).
+- Wenn `G_8c14ada4 == 0` (API[266], tot) und `ctx+0x28 == 0`:
+  - mit Flagge **(0xbd, 6)** `FUN_8c1125b0(ctx, −0,75 · Schaden)`, sonst `−Schaden` (HP über den Rüstungspool);
+  - `ctx+0xa8 += Schaden` (voller Betrag).
+- Dann folgen die Arten wie in (722)/(1008).
+- (0xbd, 6) setzt der Port schon in `document_db.c`: die letzte Extras-Stufe. **Gelesen hat sie bisher niemand.**
+
+**Port:**
+- Neu `hero_hit_damage()` in `hero_hit.c`: HP mit Faktor 0,75 bei (0xbd, 6), danach `hero_hit_react()`.
+- `projectile.c` (Schuss, Art 1) und WIP `asb_api.c` (Explosion, Art 2/3) rufen jetzt diese Funktion.
+- Kontrollarme `HH_HERO_ARMOUR_BONUS=0` und `HH_BLAST_FLOOR30=1` (alte Schwelle).
+
+**Gemessen** (S48_HQ_2, eigene Granate prallt zurück):
+- `[hp] damage 40.00 … health -> 60.00`, `kind 3, EXPLOSION_FRONT`, `blast: player at d=84 takes 40.0`.
+- Ein Fall unter 30 ließ sich kopflos nicht stellen: die Granate prallt in beiden Richtungen in den Innenradius zurück. Für beide Zweige ist es derselbe Aufruf.
+- **Regression** `tools/reg.sh 11 12 27`: err=0.
+
+**Offen:** der Bonus 0,75 im Spiel; dafür muss (0xbd, 6) gesetzt sein.

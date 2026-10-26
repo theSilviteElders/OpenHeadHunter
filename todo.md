@@ -65991,3 +65991,23 @@ Regression `reg.sh 11 12 27`: err=0.
   - Der Port drückt mit acht Sonden auf +100 heraus. Die DC stößt die Kugel als Sweep auf etwa +80, wenn `ctx+0x78 == ctx+0x54`.
   - Ein schneller Schritt durch eine dünne Wand wird im Port nicht abgefangen.
 - Die übrigen Aufrufer von FUN_8c0444e0: 0x8c045000 (Maske 0x400, aus 0x8c0b5ec4/0x8c0b60bc) und 0x8c044f08 (aus 0x8c058e86, Gegnercode).
+
+## (1040) Wann die DC die Gehkollision aussetzt: `Held+0x1e3` = 0 bei den Clips 48, 53 und 54; der Port deckt den einzigen gespielten ab
+
+Die Kollision aus FUN_8c044e1c (1039) läuft nur bei `Held+0x1e3` ≠ 0.
+
+**Schreiber im Heldencode** (Lift):
+
+| Stelle | Wirkung | Clip `ctx+0x194` |
+|---|---|---|
+| 0x8c10b412 | 0 | 53 **OPEN_DOOR_ONE** |
+| 0x8c10b4ae | 0 | 54 **OPEN_DOOR_WHEEL** |
+| 0x8c10b9ea | 0 | 48 **CLIMB_OBSTACLE** |
+| 0x8c108ac8 | wieder 1 | Ende einer Aktion: `+0x184` = −0,25, `+0x80`/`+0x84` = 0 |
+
+Clipnamen aus `JACK.AAD` (`inspect_aad.py`). Weitere Schreiber: 0x8c04b09c/0x8c04b714 (Objekt eines Datensatzes), 0x8c058e2e/0x8c058e40 (Gegner, vgl. body_push.h), 0x8c099440, 0x8c0b0d78.
+
+**Port:**
+- Beim Überklettern setzt `object.c` die Kollision schon aus (`crate_push_climbing()`, (696)). Das entspricht der DC.
+- Die Türclips 53/54 spielt der Port nicht. Kommt einmal eine Türgeste mit diesen Clips, muss sie die Kollision ebenso aussetzen.
+- Der Belegkommentar in `object.c` (WIP) nennt jetzt FUN_8c044e1c statt FUN_8c0440b0.

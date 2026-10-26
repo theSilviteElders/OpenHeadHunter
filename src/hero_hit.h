@@ -44,6 +44,12 @@ struct GameObject;
  * was actually played. */
 int  hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind);
 
+/* (1021) FUN_8c10e8b6 as a whole: the HP loss (FUN_8c1125b0(ctx, -amount),
+ * * 0.75 while condition flag (0xbd, 6) -- the last Extras tier -- is set;
+ * 0x8c10e94e) and then the reaction above.  Every kind takes damage; the
+ * blast's 30 only picks kind 3 over 2.  Returns the HP left. */
+float hero_hit_damage(struct GameObject *pl, const float from[3], float amount, int kind);
+
 /* (977) API[265] / DAT_8c15211c: nonzero = every hit is the heavy kind 2
  * (FUN_8c10e8b6 0x8c10e8ca, before the 25-point threshold).  Only
  * S01_04_MOVIE sets it (1 for one scripted stretch, 0 around it). */

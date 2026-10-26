@@ -389,13 +389,13 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
          * player_hp.h already names -- otherwise it walks the enemy table
          * and notifies the one that was hit. */
         if (hit->object_slot == asb_get_player_slot()) {
-            float left = player_hp_damage(p->damage);
-            /* (722) FUN_8c10e8b6's own job: the running total, the rumble
-             * and the reaction -- kind 1, the ordinary shot. */
+            /* (722)/(1021) FUN_8c10e8b6: the HP (with the 0.75 bonus), the
+             * running total, the rumble and the reaction -- kind 1, the shot. */
+            float left;
             {
                 ObjectManager *mgr = objman_get_global();
                 GameObject *pl = mgr ? objman_get(mgr, hit->object_slot) : NULL;
-                if (pl) hero_hit_react(pl, p->pos, p->damage, 1);
+                left = pl ? hero_hit_damage(pl, p->pos, p->damage, 1) : player_hp_damage(p->damage);
             }
             fprintf(stderr, "[projectile] slot %d hit the player for %.0f (%.0f left)\n",
                     slot, p->damage, left);

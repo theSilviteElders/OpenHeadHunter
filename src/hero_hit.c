@@ -1,4 +1,6 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
+#include "player_hp.h"
+#include "asb_level.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -95,4 +97,16 @@ void hero_hit_tick(struct GameObject *pl, float dt)
         pl->anim_once = 0;
     }
     g_prev_clip = -1;
+}
+
+float hero_hit_damage(struct GameObject *pl, const float from[3], float amount, int kind)
+{
+    float hp = amount;
+    {   static int on = -1;                   /* HH_HERO_ARMOUR_BONUS=0 = ohne */
+        if (on < 0) { const char *e = getenv("HH_HERO_ARMOUR_BONUS"); on = !(e && e[0] == '0'); }
+        if (on && asb_cond_flag_query(0xbd, 6)) hp *= 0.75f;   /* 0x8c10e94e..0x8c10e968 */
+    }
+    float left = player_hp_damage(hp);
+    hero_hit_react(pl, from, amount, kind);   /* ctx+0xa8 counts the full amount (0x8c10e9ac) */
+    return left;
 }

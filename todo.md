@@ -65475,3 +65475,25 @@ Der Port führt dafür `last_seen` und `down_pos` getrennt; das bleibt so. Das T
 - Außerdem rutscht Jack nach `HH_HERO_GOTO` um 22–37 Einheiten auf den Gegner zu; ungeklärt.
 
 **Regression** `tools/reg.sh 11 12 27`: err=0.
+
+## (1019) Lautloser Angriff: Ebenenprüfung |Δh| < 10 nachgebaut; mit neuer Prüfhilfe in der berichtigten Blicklage gemessen
+
+**ROM** (0x8c10f136..0x8c10f15a), nur für den lautlosen Angriff, nicht für den Stoß:
+- `|ctx+0x6c − FUN_8c077d9c(aiobj+0x34)| < 10`;
+- `FUN_8c077d9c` ist die große Bodenabfrage unter einem Punkt. Jack und Gegner müssen also auf derselben Ebene stehen.
+
+**Port** (`hero_stealth.c`):
+- `|gegner.y − held.y| < 10`; im Port stehen beide mit `pos[1]` auf dem Boden. Kontrollarm `HH_STEALTH_LEVEL=0`.
+- **Prüfhilfe `HH_STEALTH_BEHIND=<gegner>[:<abstand>[:v]]`:** stellt Jack im Bild des Tastendrucks (`HH_HERO_STEALTH_TEST`) hinter (bzw. mit `v` vor) den Gegner, gleiche Höhe, Blick auf ihn.
+  - Damit gibt es keinen Körperstoß (813), kein Wegpatrouillieren und kein Nachrutschen wie mit `HH_HERO_GOTO` in (1018).
+
+**Messung** (S48_HQ_2, Gegner 3, Gier nach (1014) berichtigt):
+
+| Aufruf | Ergebnis |
+|---|---|
+| `HH_STEALTH_BEHIND=3` (85 dahinter) | STEALTH_ATTACK, Clip 112 → `Stealth_Attacked (0x1000)` → `enemy 3 died (subgoal 0x29)`, FODDER_FALL1 |
+| `HH_STEALTH_BEHIND=3:85:v` (davor) | PUSH_ENEMY → Stumble → `clip 37 (BACKWARDS)` |
+
+Damit sind (1009), (1013) und (1014) zusammen bestätigt: von hinten der lautlose Angriff, von vorn der Stoß.
+
+**Nicht gemessen:** dass die Ebenenprüfung bei einem Höhenunterschied absagt. Dafür braucht es einen Gegner an einer Stufe.

@@ -29,6 +29,12 @@
  * at 0 HP the same 77/78 are the death clips.  The blast (0x8c06fcc0)
  * passes kind 3 above 30 damage, else 2.
  *
+ * (1022) The light reaction is BUILT: the 4 records at 0x8c1523cc, the
+ * sequencer 0x8c10f900 and the 15 % layer of FUN_8c10fc30 (0x8c110562)
+ * over bones 0..14 through hero_aim_pose_bone(); the 12 HitFront/HitBack
+ * .AIA poses come from HERO (swapped in once).  HH_HERO_FLINCH=0 = off,
+ * HH_FLINCH_TEST=<frame>[:h] fires one, HH_FLINCH_TRACE=1 prints bone 2.
+ *
  * Port: the running total and the 25-point threshold are the DC's; the
  * light reaction has no equivalent here (this port switches clips and
  * cannot lay a pose over the walk), so it only traces, while the heavy
@@ -57,6 +63,12 @@ void hero_hit_force_heavy(int on);
 
 /* Per frame: gives the clip that was running before back. */
 void hero_hit_tick(struct GameObject *pl, float dt);
+
+/* (1022) the light reaction for hero_aim_pose.c: the two pose slots
+ * (0 = none, 10..21), the weight between them and the envelope ctx+0x2e4.
+ * Returns 1 while it shows. */
+int         hero_hit_pose_state(int *a, int *b, float *w, float *env);
+const char *hero_hit_pose_name(int slot);
 
 /* The running total ctx+0xa8, and the level reset. */
 float hero_hit_total(void);

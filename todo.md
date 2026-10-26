@@ -65568,3 +65568,32 @@ Bis (722) wurde die leichte Reaktion nur ausgegeben. **ROM:**
 - **Von hinten** (`:h`): Satz 3, Posen 19→20.
 - Nach dem Archivwechsel keine Fehler.
 - **Regression** `tools/reg.sh 11 12 27`: err=0.
+
+## (1023) Bauplan: Jacks Deckungsposen an der Wand (StandWall*/CrouchStandWall*), jetzt ladbar
+
+**Warum jetzt:** (727) hat sie verworfen („diese Deckungsposen hat der Port nicht“). Sie liegen wie die Trefferposen nur in HERO.AHF, Modus-5-Satz von API[242], Plätze 2–9 der zweiten Posentabelle:
+
+| Platz | Pose |
+|---|---|
+| 2 / 3 | StandWallLeft / …HW |
+| 4 / 5 | StandWallRight / …HW |
+| 6 / 7 | CrouchStandWallLeft / …HW |
+| 8 / 9 | CrouchStandWallRight / …HW |
+
+Der Weg aus (1022) (einmal `game_ahf_swap_to("HERO")`, an Jack anhängen) lädt sie.
+
+**Gelesen** (`FUN_8c10c266`, 0x8c10cab0..0x8c10d0c8):
+- Nur bei Stickrichtung **45° < |a| < 135°** (seitwärts, `S[0x30]`); sonst überspringen.
+- `ctx+0xe8 < 0` → Zweig links (Seite `ctx+0x338 == −1`), sonst rechts (`== +1`).
+- Stehend (`ctx+0x1fc == 0`): `FUN_8c07ec14(stapel, …, Tabelle+0x48 (links) bzw. +0x50 (rechts), 28, t, ctx+0x328)`. Das ist die Wandpose mit dem Wandgewicht `ctx+0x328`.
+- Gehockt: `FUN_8c07eb2c(…, Tabelle+0x88, 0, ctx+0x328)`, ein Clip statt einer Pose.
+- Danach `FUN_8c0fed4c(|ctx+0x33c|)`: Der Seitenwert (Rampe 0,2 je Bild, (727)) setzt ein Mischgewicht `S[0x2168]`.
+- Steht die Seite auf der Gegenseite, nur `S[0x10d8] = ctx+0x328` und der Stapel.
+- Am Ende wird die Fortbewegung mit `(1 − ctx+0x328)` gewichtet (0x8c10d0c8).
+
+**Offen vor dem Bau:**
+- die Stapelbefehle `FUN_8c07f370/f258/f384/f286` und `FUN_8c07ec14` (aus (794) bekannt: Mischen über `FUN_8c07e924` → `FUN_8c08ef88`);
+- wer `ctx+0x328` schreibt (das Wandgewicht; `hero_wall.c` führt es noch nicht);
+- `FUN_8c0fed4c`;
+- welche Tabelleneinträge +0x48/+0x50/+0x88 tatsächlich sind (Plätze 2/4 der Posentabelle oder Clips);
+- die HW-Varianten (vermutlich die schwere Waffe).

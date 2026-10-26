@@ -65772,3 +65772,40 @@ Gebaut, nicht gemessen; die Messung kommt mit (1026).
 - `obj+0x1e7` ist die Kleidungsvariante (API[83]), kein Waffensatz.
 - Keine Stelle setzt `ctx+0x194` auf 18–22 oder 32–35. Die Fortbewegung wählt ihre Clips über berechnete Indizes.
 - Wann STRAFE_*_WALL_HW / StandWall*HW (19/21/33/35, Plätze 3/5/7/9) greifen, ist ungelesen. Vermutung: ein Versatz +1 nach Waffenklasse, an anderer Stelle. Der Port nimmt immer die Variante ohne HW.
+
+## (1031) Messungen zu (1026), (1029), (1030) nachgeholt; Kameraknopf (1027) und Zielkamera (1028) bleiben fürs Spielen offen
+
+**(1030) Schnelle Eintrittsdrehung** (S48_HQ_2, Jack 50 vor der Wand bei z ≈ −150, wie (1025)):
+- Fehler 165° → **2,6°** im ersten Ausgabeschritt (etwa 0,5 s); in (1025) standen dort 38,6°.
+
+**Die rechte Wandseite** dort (x ≈ −11834) ist eine **Innenecke**:
+- Jack hält an der Kollision, die Seite bleibt 0, die Deckung bleibt bestehen.
+- Das „Wand zu Ende“ aus (1025) bei −11811 lag vermutlich daran, dass Jack noch nicht ausgerichtet war; mit der schnellen Drehung tritt es nicht mehr auf.
+
+**Außenkanten** lassen sich kopflos schwer stellen:
+- `HH_WALL_COVER=0 HH_WALLEND_FIND=600` findet Kanten bei (−12280, −700) und (−12230, −750). Diese Wände sind aber so kurz, dass die Deckung keinen Einstieg mit Seite 0 findet; die Saat greift dann die Nachbarwand.
+- Neue Prüfhilfe **`HH_PEEK_FORCE_SIDE=±1`** (`hero_wall.c`): gibt 1 s nach dem Deckungsbeginn die Kantenseite vor. Die Freiprüfung des Wegs zur Ecke bleibt echt.
+
+**(1026) Spähen** (`HH_PEEK_FORCE_SIDE=-1 HH_PEEK_TEST=80`):
+- `Spaehen: Seite -1, nach (−11646, −197)`, also 90 auf +x. Das ist Jacks Linke bei Blick −z.
+
+| t | ease | x | Gier |
+|---|---|---|---|
+| 0,0 | 0,00 | −11736 | 0° |
+| 0,2 | 0,10 | −11728 | −17° |
+| 0,4 | 0,35 | −11705 | −62° |
+| 0,6 | 0,65 | −11678 | −118° |
+| 0,8 | 0,90 | −11655 | −163° |
+| 1,0 | 1,00 | −11646 | −180° |
+
+- Abzug los → `zurueck` → `wieder in Deckung`.
+
+**(1029) Kantenpose** (`HH_PEEK_FORCE_SIDE=-1 HH_COVER_SLIDE=60:200:l`):
+- `Wandposen aus HERO: 4 von 4`; Jack bleibt bei −11736 stehen.
+- Kontrollarm `HH_WALL_EDGE_POSE=0`: keine Posen, er rutscht −11736 → −11507.
+
+**Offen:**
+- (1027) und (1028): `HH_KEYS` zählt Renderbilder, die Deckung Heldentakte; der Kameraknopf V trifft die Deckung so nicht verlässlich. Beim Spielen prüfen: in voller Deckung V mit Stick seitwärts → 110°-Schwenk; Spähen → die Zielkamera rückt heran.
+- Ein Bild der Posen.
+
+**Regression** `tools/reg.sh 11 12 27`: err=0.

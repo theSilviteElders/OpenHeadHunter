@@ -65685,3 +65685,28 @@ Jeder Schritt mit Kontrollarm, und erst nach einem Lauf, der zeigt, dass Jack ni
 - das Spähen an der Kante (`ctx+0x158`/`+0x154`, StandWallLeft/Right über den Posenstapel mit `0,5 − 0,5 cos(π · |ctx+0x33c|)`);
 - die Kamerafahrt ±110°.
 - Ein Bild steht aus; in S48_HQ_2 zeigt die feste Kamera Jack nicht.
+
+## (1026) Spähen an der Wandkante gelesen und gebaut (`ctx+0x158`/`ctx+0x154`); Messung steht aus
+
+**ROM:**
+- **Start** (0x8c1040ec..0x8c10439c), in der Deckung:
+  - Punkt `ctx+0x16c` = Füße + 90 zur offenen Seite: Seite −1 → (−n.z, n.x) · 90, Seite +1 → (n.z, −n.x) · 90.
+  - Objekte (`FUN_8c03fef8`, r = 40) und Geometrie (`FUN_8c0440b0`, r = 40) am Punkt und der Weg `ctx+0x178` → `ctx+0x16c` (`FUN_8c046e96`) müssen frei sein.
+  - Dann mit |`ctx+0x33c`| = 1 (ganz an der Kante), Zielabzug `G_8c23ecb0 > 0,1` und Waffe `ctx+0x12c`: `ctx+0x158 = 1`, `ctx+0x154 = 0`, `ctx+0x164` = Blick von der Wand weg, `ctx+0x160` = dieser ± π (je nach Seite), `ctx+0x168 = 0`.
+- **Hinaus** (0x8c1046c4..0x8c104a44):
+  - `ctx+0x154 += 1/10` je Takt bis 1, dann `ctx+0x15c = 5`;
+  - Waffe `ctx+0x104/0x108 = (0x154 − 0,5) · 2`;
+  - Wandgewicht `ctx+0x328 = 1 − 0x154/0,3`; Neigung `ctx+0x224` als Dreieck;
+  - draußen dreht `ctx+0xe0` (Stick) den Versatz `ctx+0x168` um 6° je Takt (gehockt 4°), begrenzt auf ±45°;
+  - Abzug los → `ctx+0x158 = −1`.
+- **Zurück** (0x8c104a56..0x8c104c08): `ctx+0x154 −= 1/10`; bei 0 `ctx+0x158 = 0`, `ctx+0x324 = 1`, `ctx+0xe8 = 0`.
+- **Ort und Gier** (0x8c109acc..0x8c109b8a): Lerp(`ctx+0x178` → `ctx+0x16c`) und Lerp(`ctx+0x164` → `ctx+0x160`) mit `ease(0x154)` = 0,5 − 0,5 cos(π · x).
+
+**Port:**
+- `hero_wall_peek_tick()` in `hero_wall.c`. Von den Freiprüfungen nur der Weg zur Ecke (Segment auf Hüfthöhe), ohne Kugeln.
+- Die Waffe kommt über die vorhandene Zielschicht (794) hoch, denn `aim_held` ist gesetzt.
+- WIP `game_main.c`: Abzug = R-Trigger oder STRG; während des Spähens pausieren Deckungsbewegung und Wandführung.
+- Kontrollarm `HH_WALL_PEEK=0`; Prüfhilfe `HH_PEEK_TEST=<n>` (Abzug ab n Bildern nach Deckungsbeginn, 150 Bilder lang).
+
+**Messung steht aus** (grafikintensives Spiel lief). Plan: S48_HQ_2 wie in (1025), `HH_COVER_SLIDE=60:200:r`, damit Jack an die Wandkante bei x ≈ −11811 kommt, dazu `HH_PEEK_TEST`.
+Zu prüfen: Seite ±1 → `Spaehen: Seite …`, Position 90 seitlich, Drehung um 180°, Rückkehr.

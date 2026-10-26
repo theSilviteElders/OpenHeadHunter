@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "hero_wall.h"
 #include "object.h"
 #include "asb_vm.h"
@@ -252,7 +253,8 @@ int hero_wall_cover_enabled(void)
 }
 
 int  hero_wall_cover_active(void) { return g_cover; }
-void hero_wall_cover_leave(void)  { g_cover = 0; g_cover_ramp = 0.0f; }
+static int g_peek;
+void hero_wall_cover_leave(void)  { g_cover = 0; g_cover_ramp = 0.0f; g_peek = 0; }
 
 /* Vorwaertswert ctx+0xe4 an der Wand (0x8c111bf8..0x8c111c54) */
 float hero_wall_cover_forward(void)
@@ -344,4 +346,81 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
                     g_normal[0], g_normal[2], g_side, g_contact, hero_wall_cover_forward(), err * 57.2957795f, pos[0], pos[2]);
     }
     return yaw + err * k;
+}
+
+/* ------------------------------------------------------------------ */
+/* (1026) Spaehen an der Wandkante, ctx+0x158 / ctx+0x154              */
+/* ------------------------------------------------------------------ */
+
+/* g_peek (ctx+0x158: 0, 1 hinaus, -1 zurueck) steht oben */
+static float g_peek_t;          /* ctx+0x154 */
+static float g_peek_from[3];    /* ctx+0x178 */
+static float g_peek_to[3];      /* ctx+0x16c */
+static float g_peek_yaw0;       /* ctx+0x164 */
+static float g_peek_yaw1;       /* ctx+0x160 */
+static float g_peek_aim;        /* ctx+0x168, +-45 Grad */
+static float g_peek_acc;
+
+int hero_wall_peek_active(void) { return g_peek != 0; }
+
+static float ease(float x) { return 0.5f - 0.5f * cosf(3.14159265f * x); }   /* FUN_8c0fed4c */
+
+int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g)
+{
+    static int on = -1, tr = -1;
+    if (on < 0) { const char *e = getenv("HH_WALL_PEEK"); on = !(e && e[0] == '0'); }
+    if (tr < 0) tr = getenv("HH_HERO_WALL_TRACE") ? 1 : 0;
+    if (!on || !jack) return 0;
+    {   /* HH_PEEK_TEST=<n>: n Bilder nach Deckungsbeginn den Abzug halten */
+        static int at = -2, n = 0;
+        if (at == -2) { const char *e = getenv("HH_PEEK_TEST"); at = e ? atoi(e) : -1; }
+        if (at >= 0) { if (g_cover || g_peek) n++; else n = 0;
+                       if (n >= at && n < at + 150) { aim_held = 1; has_weapon = 1; } }
+    }
+    g_peek_acc += g;
+    while (g_peek_acc >= 1.0f) {
+        g_peek_acc -= 1.0f;
+        if (g_peek == 0) {
+            /* 0x8c1040ec..0x8c10439c: an der Kante (|ctx+0x33c| == 1), Abzug, Waffe */
+            if (!(g_cover && g_side != 0 && fabsf(g_weight) >= 1.0f && aim_held && has_weapon)) continue;
+            float sx = (g_side < 0) ? -g_normal[2] : g_normal[2];
+            float sz = (g_side < 0) ?  g_normal[0] : -g_normal[0];
+            float to[3] = { jack->pos[0] + sx * 90.0f, jack->pos[1], jack->pos[2] + sz * 90.0f };
+            float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
+            float b[3] = { to[0], to[1] + 80.0f, to[2] };
+            ActHit h;
+            if (asb_collision_query_segment(a, b, &h)) {          /* 0x8c104260: der Weg muss frei sein */
+                if (tr) fprintf(stderr, "[hero_wall] Spaehen: Weg zur Ecke versperrt\n");
+                continue;
+            }
+            memcpy(g_peek_from, jack->pos, sizeof g_peek_from);
+            memcpy(g_peek_to, to, sizeof g_peek_to);
+            g_peek_yaw0 = obj_yaw_for_direction(g_normal[0], g_normal[2]);       /* ctx+0x164 */
+            g_peek_yaw1 = g_peek_yaw0 + (g_side > 0 ? 3.14159265f : -3.14159265f); /* ctx+0x160 */
+            g_peek = 1; g_peek_t = 0.0f; g_peek_aim = 0.0f;
+            if (tr) fprintf(stderr, "[hero_wall] Spaehen: Seite %d, nach (%.0f, %.0f)\n", g_side, to[0], to[2]);
+        } else if (g_peek == 1) {
+            if (g_peek_t < 1.0f) {                                   /* 0x8c104a24: 10 Takte */
+                g_peek_t += 0.1f;
+                if (g_peek_t >= 1.0f) g_peek_t = 1.0f;
+            } else {
+                /* 0x8c1046e0: der Stick dreht den Zielversatz, 6 bzw. 4 Grad */
+                g_peek_aim += (crouched ? 0.06981317f : 0.1047198f) * stick_x;
+                if (g_peek_aim >  0.7853982f) g_peek_aim =  0.7853982f;
+                if (g_peek_aim < -0.7853982f) g_peek_aim = -0.7853982f;
+                if (!aim_held) { g_peek = -1; if (tr) fprintf(stderr, "[hero_wall] Spaehen: zurueck\n"); }
+            }
+        } else {                                                     /* 0x8c104bf2 */
+            g_peek_t -= 0.1f;
+            if (g_peek_t <= 0.0f) { g_peek_t = 0.0f; g_peek = 0; g_peek_aim = 0.0f;
+                                    if (tr) fprintf(stderr, "[hero_wall] Spaehen: wieder in Deckung\n"); }
+        }
+    }
+    if (!g_peek) return 0;
+    /* 0x8c109acc..0x8c109b8a: Ort und Gier gleiten mit ease(ctx+0x154) */
+    float e = ease(g_peek_t);
+    jack->pos[0] = g_peek_from[0] + (g_peek_to[0] - g_peek_from[0]) * e;
+    jack->pos[2] = g_peek_from[2] + (g_peek_to[2] - g_peek_from[2]) * e;
+    jack->rot[1] = g_peek_yaw0 + (g_peek_yaw1 - g_peek_yaw0) * e + g_peek_aim;
+    return 1;
 }

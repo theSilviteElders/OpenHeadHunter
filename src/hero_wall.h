@@ -107,4 +107,13 @@ int   hero_wall_cover_active(void);
 float hero_wall_cover_forward(void);     /* ctx+0xe4 an der Wand */
 void  hero_wall_cover_leave(void);
 
+/* (1026) Spaehen an der Kante (ctx+0x158/+0x154): in der Deckung, ganz an
+ * einem Wandende, mit Abzug und Waffe tritt Jack in 10 Takten 90 zur
+ * offenen Seite und dreht sich um 180 Grad um die Ecke; der Stick dreht
+ * dann +-45 Grad nach; Abzug los = zurueck.  Gibt 1 zurueck, solange es
+ * Ort und Gier selbst setzt.  HH_WALL_PEEK=0 = aus, HH_PEEK_TEST=<n>. */
+struct GameObject;
+int hero_wall_peek_tick(struct GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g);
+int hero_wall_peek_active(void);
+
 #endif

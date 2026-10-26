@@ -65259,3 +65259,18 @@ Anlass: Rest aus (1003), der Drall der übrigen Wurfaufrufer von `FUN_8c07734c`.
 - Wasserspritzer bei der Rolle; die 4°-Drehung des zweiten Steuerschemas; `+0x4c6c`/`+0x4cac` beim Stoß.
 
 **Regression** `tools/reg.sh 11 12 27`: err=0 in allen drei.
+
+## (1011) Rollenseite belegt: die linke Rolle geht dorthin, wohin die Taste A geht
+
+**Bildsonde:** `HH_ROLL_SHOT=<präfix>` schreibt `<präfix>_start.ppm` und `<präfix>_end.ppm` genau bei Beginn und Ende der Rolle. Das löst das Zählproblem aus (1010): `HH_SHOT` zählt Renderbilder, die Prüfhilfe Heldentakte.
+
+**Bilder:** In S27_HQ_1 (13) zeigt das Bild nur Nebelgrau; die Rolle kommt dort an einer Wand nur 47 weit. Auch hier ist Jack nicht zu sehen.
+
+**Beleg aus dem Code** (deterministisch, ohne Bild):
+- Die Kamera hinter Jack hat Gier = Heldengier y. Ihr Vorwärtsvektor ist (−sin y, −cos y), wie bei Jack.
+- Seitwärts mit **A** (WIP `game_main.c` 2466–2509) bei gespiegelter Welt: −rechts = **(cos y, −sin y)**. Diese Taste ist im Spiel links.
+- Die linke Rolle (`hero_roll.c`, `apply_frame`): lokal +x, um y gedreht = d₀·**(cos y, −sin y)**. Das ist derselbe Vektor.
+- Vorwärts ebenso: lokal −z ergibt (−sin y, −cos y)·|d|, gleich der Taste W.
+- Messung (1010) dazu: Rolle links bei Gier 0 → +271 auf x.
+
+Damit geht die linke Rolle bei jeder Gier in die Richtung der Taste A. Die gespiegelte Rolle geht in die Richtung von D.

@@ -441,6 +441,15 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
         }
     }
     if (!g_peek) return 0;
+    {   /* HH_PEEK_SHOT=<praefix>: ein Bild, sobald er ganz draussen steht */
+        static int shot = 0;
+        const char *ps = getenv("HH_PEEK_SHOT");
+        if (ps && !shot && g_peek == 1 && g_peek_t >= 1.0f) {
+            shot = 1; char p2[512]; snprintf(p2, sizeof p2, "%s_peek.ppm", ps);
+            void kmySaveScreenshot(const char *path);
+            kmySaveScreenshot(p2);
+        }
+    }
     /* 0x8c109acc..0x8c109b8a: Ort und Gier gleiten mit ease(ctx+0x154) */
     float e = ease(g_peek_t);
     jack->pos[0] = g_peek_from[0] + (g_peek_to[0] - g_peek_from[0]) * e;

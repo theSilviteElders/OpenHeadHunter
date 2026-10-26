@@ -65597,3 +65597,35 @@ Der Weg aus (1022) (einmal `game_ahf_swap_to("HERO")`, an Jack anhängen) lädt 
 - `FUN_8c0fed4c`;
 - welche Tabelleneinträge +0x48/+0x50/+0x88 tatsächlich sind (Plätze 2/4 der Posentabelle oder Clips);
 - die HW-Varianten (vermutlich die schwere Waffe).
+
+## (1024) KORREKTUR an (727)/(730): die Wandführung dreht Jack mit dem RÜCKEN zur Wand, nicht parallel; gelesen ist die Wand-Deckung, gebaut noch nicht
+
+**Die Zielgier** (`FUN_8c111862`, 0x8c111cb2..0x8c111d3c):
+- Zielgier = `atan2(ctx+0x32c, ctx+0x334) + π`, mit der gemerkten Wandnormalen (x, z).
+- In Heldenkonvention (Blick = (−sin, −cos), belegt über die 90er-Strecke, (1013)) heißt das **Blick = Normale**.
+- Die Normale zeigt von der Wand weg: Die Sonde `FUN_8c1114dc` schießt entgegen ihr auf die Wand zu.
+- `hero_wall.c` nahm die Wandrichtung als die zur Normalen *senkrechte* („dasselbe Ergebnis“, (727)). **Das war falsch:** Jack soll sich umdrehen und mit dem Rücken an die Wand treten.
+
+**Die Wand-Deckung, gelesen:**
+- **Eingabe** (0x8c111bc4..0x8c111c9c), solange die Sonde im Vorbild traf (`ctx+0x324`) und `ctx+0x158 == 0`:
+  - `ctx+0x348 += 0,15` bis 1;
+  - Vorwärtswert `ctx+0xe4` = −0,2 − 0,8 · w (w ≤ 0,5), sonst (w − 1) · 1,2. Jack tritt also rückwärts an die Wand, danach ist vorwärts/rückwärts **0**;
+  - `ctx+0xe0 *= 1 − |ctx+0xe4|`.
+  - Ohne Treffer: `ctx+0x348 = 0` (0x8c111e60).
+- **Wandkontakt `ctx+0x328`:** +0,3 bis 1 an der Wand, sonst −0,3 bzw. −0,1 ((786), Port hat ihn). Zustand 0 überschreibt ihn mit `1 − ctx+0x154/0,3` (0x8c104818).
+- **Bewegungswinkel** `FUN_8c102e00` = atan2(`ctx+0xe8`, `ctx+0xe4` · (1 − `ctx+0x328`)). An der Wand zählt nur der Seitenanteil (±90°).
+- **Posenmischer** (`FUN_8c10c266`, (1023)):
+  - zwischen 45° und 135° und passender Seite AAD-Clip **18 STRAFE_LEFT_WALL** bzw. **20 STRAFE_RIGHT_WALL** (Tabelle +0x48/+0x50, Index = Versatz / 4);
+  - gehockt **34 CROUCH_STAND_WALL** (+0x88).
+  - Die Schicht wirkt mit Gewicht `ctx+0x328`; das Spähgewicht ist `0,5 − 0,5 cos(π · |ctx+0x33c|)` (`FUN_8c0fed4c`; 0x8c1243b8 = Kosinus).
+  - Die Fortbewegung wird mit (1 − `ctx+0x328`) gewichtet.
+- **Posenstapel:** `FUN_8c07f370` leert, `f258` setzt Parameter, `f384` legt eine Schicht ab (0x424 Byte, Gewicht bei +0x420), `f286` mischt von unten nach oben über `FUN_8c07e924`.
+- **Spähen** (`ctx+0x158 = 1`, 0x8c10435e): bei `|ctx+0x33c| == 1` (am Wandende), Zielabzug (`G_8c23ecb0 > 0,1`) und Waffe (`ctx+0x12c`).
+  - Gier = atan2(−n) ± π (`FUN_8c0fecb4`), `ctx+0x154` rampt das Hervortreten.
+  - Zurück mit `ctx+0x158 = −1` (0x8c10492e).
+  - Die Zielkamera nimmt dann Z = 100 statt 160 ((788)).
+
+**Offen vor dem Bau:**
+- Wie setzt sich die Führung (+0,1 · Fehler je Bild auf die Normale) gegen die Lenkung durch, die weiter die Stickrichtung als Ziel nimmt (0x8c107142, auch bei `ctx+0x328 ≠ 0`)?
+- Wie verlässt Jack die Wand? (Stick von der Wand weg? Nur über das Ende der Sonde?)
+- Ohne diese Antworten zittert eine Teilfassung an jeder Wand. Deshalb ist **nichts geändert**; `hero_wall.c` bleibt bei der Parallelführung, die Kommentare tragen den Hinweis.

@@ -333,6 +333,13 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
     if (!hit) { g_side = 0; ramp(&g_weight, 0.0f, g); return yaw; }
 
     g_side = wall_side(pos, g_normal);
+    {   /* HH_PEEK_FORCE_SIDE=<-1|1>: Pruefhilfe -- die Kantenseite vorgeben,
+         * sobald die Deckung 1 s steht (kopflos findet man selten eine
+         * Aussenkante mit freier Mitte daneben) */
+        static int fs = -2, n = 0;
+        if (fs == -2) { const char *e = getenv("HH_PEEK_FORCE_SIDE"); fs = e ? atoi(e) : 0; }
+        if (fs && ++n > 30) g_side = fs;
+    }
     ramp(&g_weight, (float)g_side, g);
 
     /* 0x8c111d3c/0x8c111dc0: Ziel = atan2(n.x, n.z) + pi in DC-Gier, also
@@ -439,5 +446,8 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
     jack->pos[0] = g_peek_from[0] + (g_peek_to[0] - g_peek_from[0]) * e;
     jack->pos[2] = g_peek_from[2] + (g_peek_to[2] - g_peek_from[2]) * e;
     jack->rot[1] = g_peek_yaw0 + (g_peek_yaw1 - g_peek_yaw0) * e + g_peek_aim;
+    if (tr) { static int n = 0; if ((++n % 4) == 1)
+        fprintf(stderr, "[hero_wall]   Spaehen t %.1f ease %.2f: (%.0f, %.0f) Gier %.0f Grad (von %.0f)\n", g_peek_t, e,
+                jack->pos[0], jack->pos[2], jack->rot[1] * 57.29578f, g_peek_yaw0 * 57.29578f); }
     return 1;
 }

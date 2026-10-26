@@ -65497,3 +65497,17 @@ Der Port führt dafür `last_seen` und `down_pos` getrennt; das bleibt so. Das T
 Damit sind (1009), (1013) und (1014) zusammen bestätigt: von hinten der lautlose Angriff, von vorn der Stoß.
 
 **Nicht gemessen:** dass die Ebenenprüfung bei einem Höhenunterschied absagt. Dafür braucht es einen Gegner an einer Stufe.
+
+## (1020) Messung zu (1015): die Rolle im Wasser spritzt (SXX_MALL_SEWER)
+
+**Aufruf:** SXX_MALL_SEWER (Katalog 80), `HH_WALK_TEST=500:900 HH_ROLL_TEST=950:0:1 HH_FOOTSTEP_TRACE=1 HH_PARTICLE_FX_TRACE=1`.
+
+**Ergebnis:**
+- **Untergrund:** Jack geht auf Material **5** (14 von 16 Schrittmeldungen). Das ist der Wert, den 0x8c107bb4 als Wasser prüft.
+- **Rolle:** `CROUCH_ROLL_FORWARD` → bei Bild 11 (⌊21/2⌋ + 1) `Wasser: All_Water_Splash_Right_Low gestartet`.
+- **Partikel:** `[pfx] 'Water_Particle_2' NODE 21` an Jacks Knoten (Welt (1760, −128, 27779), also an den Füßen), Ausstoßdauer 4 Bilder, Lebensdauer 8, 12,5 Partikel je Bild.
+- Die Rolle ist mit 18 Takten unverändert.
+
+**Bilder:** In der Kanalisation zeigt die Kamera Jack nicht (`HH_ROLL_SHOT`); belegt ist der Spritzer über die Partikelausgabe.
+
+**Noch nicht gemessen:** (1017), die Raum-Nachsetzung. Dafür braucht es einen nachsetzenden Raum.

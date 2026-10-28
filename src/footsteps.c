@@ -115,6 +115,43 @@ unsigned hero_ground_material(const GameObject *o, unsigned col_material)
  * clip's normalised time.  Volume (0x8c106940): rate * (fps*120 / 190) *
  * 0.5, at most 1.  Returns 0 when the hero plays no gait clip (the caller
  * then falls back to the distance stride).  HH_FOOTSTEP_STRIDE=1 = alt. */
+/* (1071) The extra step sound, 0x8c106a3a..0x8c106aba: with sound bit 0
+ * set (FUN_8c0d741c(0), API[380] -- only S27_HQ_1 sets it), one step in
+ * five (rand % 10 < 2) adds, at 0.1 and a reach of 1000:
+ *   rand % 3 == 0  slot 0 of the crouch bank S[0x58] (keys 0x19..0x1c):
+ *                  Jack<Material>CrouchDown            (FUN_8c0d6462)
+ *   else           a random entry of S[0x60] (keys 0x11..0x14): concrete
+ *                  JackFootsSCUFFConcrete3/4, water JackWaterStandUp /
+ *                  CrouchDown; wood and metal (0x12/0x13) are never filled,
+ *                  so nothing                          (FUN_8c0d6228)
+ * The banks as FUN_8c0741b8's Jack case fills them (0x8c074b26..0x8c075224).
+ * HH_EXTRA_STEP=0 = alt; HH_EXTRA_STEP=1 forces bit 0 on (a test). */
+static void extra_step(unsigned material, const float pos[3])
+{
+    static int mode = -2;
+    if (mode == -2) { const char *e = getenv("HH_EXTRA_STEP"); mode = e ? atoi(e) : -1; }
+    if (mode == 0) return;
+    {   static int shown = 0;
+        if (shown < 3 && getenv("HH_FOOTSTEP_LOG")) { shown++;
+            fprintf(stderr, "[steps] Klangmaske 0x%x (Bit 0 = Zusatzschritt)\n", pos_audio_group_mask()); } }
+    if (mode != 1 && !pos_audio_group_enabled(0)) return;
+    if ((rand() % 10) >= 2) return;
+    unsigned m = material & 0xfu;
+    const char *mat = m == 6 ? "WOOD" : m == 7 ? "METAL" : m == 5 ? "Water" : "Concrete";
+    char name[96];
+    if (rand() % 3 == 0) {
+        snprintf(name, sizeof name, "WalkSounds\\Jack\\Jack%sCrouchDown", mat);
+    } else if (m == 6 || m == 7) {
+        return;                                       /* banks 0x12/0x13 are empty */
+    } else if (m == 5) {
+        snprintf(name, sizeof name, "WalkSounds\\Jack\\JackWater%s", (rand() & 1) ? "CrouchDown" : "StandUp");
+    } else {
+        snprintf(name, sizeof name, "WalkSounds\\Jack\\JackFootsSCUFFConcrete%d", 3 + (rand() & 1));
+    }
+    int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2], 0.0f, 1000.0f, 0.1f, 0, 1);
+    if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Zusatz %s -> %s\n", name, h >= 0 ? "spielt" : "kein Klang");
+}
+
 static int water_fx_on(void)
 {
     static int on = -1;
@@ -179,6 +216,7 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */
         if (gain > 1.0f) gain = 1.0f;
         play_step(material, o->pos, gain);
+        extra_step(material, o->pos);
         /* (1070) in water (G_8c2e2154 == 5) each footfall also starts a
          * splash on the hero model (0x8c106b46/0x8c106c2c): ctx+0x3fc
          * All_Water_Splash_Left when rate * 3600/190 * 0.4 >= 0.5, else

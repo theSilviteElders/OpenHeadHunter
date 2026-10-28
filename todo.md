@@ -66536,3 +66536,11 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Der Kommentar in `footsteps.h` ist ergänzt.
 
 **Nachtrag (1059), 2026-10-28:** Der Nutzer hat im Spiel bestätigt: „Die Bewegungen sehen gut aus“. Treppe, Türsperre (1055) und Körperkugel (1058) sind damit auch beim Spielen geprüft.
+
+## (1061) Sackgasse festgehalten: Die Fortbewegung mischt das Waffenmodul, und der gefundene Mischzweig ist Seitwärtsgehen, nicht Treppe
+
+- Die Clips 0–23 (STAND/WALK/RUN/STAIRS…) werden **nie** nach `ctx+0x194` geschrieben. Alle 138 Stellen mit 0x194 setzen Aktionsclips ab 24 oder 0.
+- Die Fortbewegung tastet das Waffenmodul selbst ab, über FUN_8c07ec14/FUN_8c07eb2c gegen seine **eigene** Cliptabelle `S[0x3e58]`. Im ersten Modul FUN_8c066550 (aus FUN_8c0feb28) ist das zu sehen. Die Indizes dort sind **nicht** Jacks `.AAD`-Nummern.
+- 0x8c066bf0..0x8c066e54 mischt `[0x10]`/`[0x18]` bzw. `[0x14]`/`[0x1c]` mit Gewicht `ctx+0xa8` und Richtung `ctx+0xa0`/`ctx+0x9c`. Das gilt nur für 45° < |Bewegungswinkel| < 135°, ist also **Seitwärtsgehen**.
+- Ein erster Schluss „[0x18] = Clip 6 = WALK_STAIRS_UP“ war ein Indexirrtum und wurde verworfen.
+- **Offen:** Wo die Treppenclips gewählt werden, bleibt unbekannt. Der nächste Ansatz wäre, die Herkunft von `S[0x3e58]` (Cliptabelle je Waffenmodul) zu suchen und sie gegen die `.AAD`-Namen aufzulösen.

@@ -66415,3 +66415,5 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Typradius statt 600.
 - Hüllen an Knoten ≠ 0 (die Knotenmatrix).
 - Gegner und andere Abfragen mit anderen Masken (0x1000 Schuss) nutzen die Hüllen im Port noch nicht.
+
+**Nachtrag (1055): Typradius statt 600.** `RADI` (Typtabelle `0x8c13de50`, Fall 8 bei 0x8c0c01a8) wird lokal gelesen und am Ende nach **`typ+0xc`** geschrieben (0x8c0c04a8); im Port ist das `model->radius`. FUN_8c03fef8 nimmt ein Objekt nur, wenn der Abstand (FUN_8c011526) vom Startpunkt der Abfrage zur Objektmitte unter `typ+0xc + fr4 + fr5` liegt. Für den Gang ist `fr4` = 40 (Kugel); bei der Späh-Abfrage 0x8c10421e ist es 40.0 mit `fr5` = 0.0. `dyn_hull_hit()` rechnet jetzt so. Messung unverändert: Tür zu −11022, `HH_DYN_HULLS=0` −11328. Regression `err=0`.

@@ -1687,14 +1687,37 @@ void agd_door_tick(void)
      * `_OPEN`/`_DOWN`-Clips. Fuer sie ist die Bewegung vielleicht gar
      * keine Transformation, sondern die Animation -- auch das entscheidet
      * erst der Verteilereintrag. */
+    static int move_on = -1, tr = -1;
+    if (move_on < 0) { const char *e = getenv("HH_DOOR_MOVE"); move_on = !(e && e[0] == '0'); }
+    if (tr < 0) tr = getenv("HH_DOOR_MOVE_TRACE") ? 1 : 0;
     for (int i = 0; i < g_door_count; i++) {
         AgdDoorRecord *rec = &g_door_records[i];
-        if (!rec->busy) continue;
-        rec->value += rec->rate;
-        if (--rec->duration <= 0) {
-            rec->busy     = 0;
-            rec->duration = 0;
+        if (rec->busy) {
+            rec->value += rec->rate;
+            if (--rec->duration <= 0) {
+                rec->busy     = 0;
+                rec->duration = 0;
+            }
         }
+        /* (1048) the transform of (609)/(610), sliding doors only: the place
+         * is the placement + (0, 0, value) x M -- the door's own Z axis,
+         * through the object's matrix.  The port takes that direction from
+         * obj_local_to_world(), the very mapping its renderer uses for the
+         * model, so the door slides along the axis it is drawn with.  Class
+         * 1 (rotating, FUN_8c055630's other branch) is not built. */
+        if (!move_on || rec->klass != 0 || !door_handle_still_valid(rec)) continue;
+        GameObject *obj = objman_get_global()->slots[rec->handle];
+        static const float o0[3] = { 0, 0, 0 }, oz[3] = { 0, 0, 1 };
+        float w0[3], w1[3];
+        float keep[3] = { obj->pos[0], obj->pos[1], obj->pos[2] };
+        obj->pos[0] = rec->pos[0]; obj->pos[1] = rec->pos[1]; obj->pos[2] = rec->pos[2];
+        obj_local_to_world(obj, o0, w0);
+        obj_local_to_world(obj, oz, w1);
+        for (int k = 0; k < 3; k++) obj->pos[k] = rec->pos[k] + (w1[k] - w0[k]) * rec->value;
+        float moved = fabsf(keep[0] - obj->pos[0]) + fabsf(keep[1] - obj->pos[1]) + fabsf(keep[2] - obj->pos[2]);
+        if (tr && moved > 0.5f)
+            fprintf(stderr, "[agd] Tuer %u schiebt: Wert %.1f -> (%.0f, %.0f, %.0f)%s\n", rec->id, rec->value,
+                    obj->pos[0], obj->pos[1], obj->pos[2], rec->busy ? "" : " (Ende)");
     }
 }
 
@@ -1827,8 +1850,9 @@ int agd_door_link_script(int script_slot)
     for (int i = 0; i < g_door_count; i++) {
         AgdDoorRecord *rec = &g_door_records[i];
         if (getenv("HH_DOOR_LINK_TRACE"))
-            fprintf(stderr, "[agd] Tuer %u Slot %d '%s' gueltig %d\n", rec->id, rec->handle, rec->name,
-                    door_handle_still_valid(rec));
+            fprintf(stderr, "[agd] Tuer %u Slot %d '%s' gueltig %d Klasse %u Schub %d..%d Winkel %d Wert %.1f\n",
+                    rec->id, rec->handle, rec->name, door_handle_still_valid(rec), rec->klass,
+                    rec->slide[0], rec->slide[1], rec->angle, rec->value);
         if (!door_handle_still_valid(rec)) continue;
         GameObject *obj = mgr->slots[rec->handle];
         int already = 0;

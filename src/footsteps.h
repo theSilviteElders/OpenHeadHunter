@@ -35,6 +35,11 @@
  * standing), `material` = the `.ACT` material under his feet, `pos` his
  * feet.  Plays a sample when a stride completes. */
 void footsteps_tick(float moved, unsigned material, const float pos[3]);
+/* (1065) The DC's own trigger: steps at 10 % and 60 % of the hero's playing
+ * gait clip (WALK..., RUN..., STRAFE...).  Returns 0 when no gait clip plays -- the
+ * caller then uses footsteps_tick(). */
+struct GameObject;
+int  footsteps_tick_hero(const struct GameObject *o, int moving, unsigned material);
 
 /* Forget the stride (level change). */
 void footsteps_reset(void);

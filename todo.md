@@ -66585,3 +66585,42 @@ Offen aus (1003): Der Drall der drei anderen Aufrufer von `FUN_8c07734c` war ung
 **Offen:** Wie `+0x41c` zur Laufzeit gesetzt wird; denkbar ist ein Funktionszeiger in einer RAM-Tabelle. Ohne Takt bleibt `FOOTSTEP_STRIDE`.
 
 **Nächster Ansatz:** Auf einem Emulator (z. B. Flycast mit Debugger) einen Schreib-Haltepunkt auf `Pose+0x41c` setzen. Statisch ist die Spur erschöpft.
+
+## (1065) Fußschritte: der DC-Auslöser IM ORIGINAL GEMESSEN (Flycast) und nachgebaut. Schritte bei 10 % und 60 % des Gangclips. KORREKTUR zu (1060)
+
+**Korrektur zu (1060)/(1064):** FUN_8c0fb6f0 ist **nicht** Jacks Steuerung. Sein einziger Aufrufer im Spiel (0x8c0586ec) übergibt `Gegner+0x20`, das KI-Objekt. (1060) hat die Schritte der **Gegner** gelesen. Jacks Auslöser steht im Heldencode:
+- 0x8c10682e: `ctx+0x30 = ctx+0x2c`.
+- 0x8c106840: `ctx+0x2c += S[0x4ac]`. Das ist wieder `Pose+0x41c`, für die Pose bei `r15+0x90`, die der Held an seine Waffenmodule übergibt.
+- Umbruch auf [0, 1). Ein Schritt fällt, wenn 0,1 oder 0,6 überschritten wird (0x8c1068be..0x8c1068ee).
+- Lautstärke `S[0x4ac] · (fps·120/190) · 0,5`, höchstens 1 (0x8c106940). Klangbank `0x8c240084[...]`, Ausgabe über FUN_8c0d5640/FUN_8c0d5204 (0x8c106a12/0x8c1069b6).
+
+**Messung im Original:**
+- Flycast 2.7 (Flatpak) mit dem Spiel (Disc 1). Der Speicher wird von außen über `/proc/<pid>/mem` gelesen. Der GDB-Server ist im Flatpak nicht verfügbar.
+- Zuordnung: DC-Adresse A = RAM-Basis aus dem Flycast-Log + (A − 0x8c000000). Probe: 262 141 von 262 144 Wörtern von `1ST_READ.BIN` stimmen.
+- Heldenkontext 0x8c2e1a14: `+0x2c` Phase, `+0x30` Vorwert, `+0x50` Position. Weil das Spiel `Vorwert = Phase` setzt und dann den Takt addiert, ist `Phase − Vorwert` der Takt jedes Bildes.
+- Ergebnis: Level Tankstelle, der Nutzer am Pad, 798 Bilder mit Takt > 0, Bildabstand 33 ms (30-Hz-Logik):
+
+| Bereich | Bilder | Takt je Bild | Weg je Bild | Weg je Gangzyklus |
+|---|---|---|---|---|
+| Rennen | 694 | 0,0493 (Spitze **0,05278**) | 13,1 | 265 |
+| Gehen | 62 | 0,0371 | 4,5 | 120 |
+
+**Deutung:**
+- Der Abtaster rechnet `Bild = Phase · (Bildzahl − 1)` (FUN_8c07ec14).
+- Jacks RUN hat 20 Bilder: 1/19 = 0,0526, also die gemessene Spitze. WALK hat 40 Bilder: 1/39 = 0,0256; die gemessenen Gehwerte liegen zwischen WALK und RUN (Mischung nach Geschwindigkeit). Die Bildzahlen stammen aus der Sonde `HH_HERO_HGT=1`.
+- **Ein Gangzyklus ist also ein Durchlauf des Gangclips, und die Schritte sitzen bei 10 % und 60 % davon.**
+- Die Schrittlänge ist nicht fest: Rennen etwa 133, Gehen etwa 60 Einheiten. Der Port nahm fest 150.
+
+**Port:**
+- `footsteps_tick_hero()` (`footsteps.c`) verfolgt die normierte Zeit von Jacks laufendem Gangclip (WALK…/RUN…/STRAFE…). Beim Überschreiten von 0,1 und 0,6 spielt ein Schritt mit der ROM-Lautstärke `1/(n−1) · 3600/190 · 0,5` (RUN 0,50 statt bisher fest 0,8).
+- Ohne Gangclip gilt weiter die alte Strecke.
+- Kontrollarm `HH_FOOTSTEP_STRIDE=1`. Sonde `HH_FOOTSTEP_LOG=1`.
+- Verdrahtet in `game_main.c` (WIP, nicht committet).
+
+**Messung im Port** (MALL_STAIRS, 300 Bilder Laufen nach −z):
+- ROM-Auslöser: **15 Schritte**, alle mit Lautstärke 0,50.
+- Alte Strecke: 17.
+- Das Original ergibt bei mittlerem Takt 0,0493: 2 · 0,0493 · 30 · 5 s = **14,8**.
+- Regression 11/15/27 `err=0`.
+
+**Offen:** Die Gegnerschritte (FUN_8c0fb6f0, Phase `KI+0x30`) baut der Port noch nicht nach.

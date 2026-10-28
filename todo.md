@@ -66357,3 +66357,23 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - `HH_WALK_TEST` (W, kamerabezogen) läuft vom Ankunftsort zur Rückwand (Gier −69°). Das ist kein Einsperren: In diesem Kamerawinkel führt eine andere Richtungstaste zur Tür.
 
 **Damit widerrufen:** (723) „Jack ist eingemauert“ und (1052) „Tor gehört zur Fahrt aus HQ_2“. Gefehlt hatten der Tür-Skriptverknüpfer und die Türbewegung, (1046)/(1049); beides ist jetzt gebaut.
+
+## (1054) Offene Frage: Sperren GESCHLOSSENE Türen Jack? Die Türhülle (COLS = `ReadDynamicCollision`) liest der Port nur als Flagge; ihr Verbraucher ist noch nicht gefunden (nur ROM-Arbeit, der Nutzer spielte)
+
+**Befund:**
+- In S27_HQ_3 hat die statische `_col`-Schicht in der Öffnung von Tür 7 keine durchgehende senkrechte Fläche (nur Schwelle/Sturz, vgl. (1042)). Sperren kann nur das Türobjekt selbst.
+- Alle Türmodelle bis auf `DOOR_20` tragen einen `COLS`-Block (20 von 21 in S27_HQ_3).
+
+**ROM:**
+- `FUN_8c0bfb48` (`ReadDynamicCollision`) legt je Block einen Satz an: `+2` Flaggen, `+4` NODE, `+6`/`+0xc` VERT (Anzahl, Punkte zu 12 Byte über FUN_8c0b8a06), `+8`/`+0x10` FACE (Anzahl, 3 × u16), `+0x24` NAME.
+- `FUN_8c0bfd48` sammelt sie: **Typ+6** = Anzahl, **Typ+8** = Zeigerliste, Typ+0x50 = ODER der Flaggen ((954)).
+- Der Port (`aob_loader.c`, Tag `COLS`/`FACE`) behält nur die Flaggen und überspringt die Dreiecke.
+
+**Sackgassen:**
+- Die Debug-Menüpunkte „Render Static/Dynamic Collisions“ (Flaggen 0x8c14adf4/0x8c14adf8) haben außer dem Menü (0x8c0502ee..0x8c050766) **keinen Leser**; der Zeichner ist in der Verkaufsfassung entfernt.
+- Musterlauf nach `satz+0x10` mit Schrittweite 6: kein Treffer.
+
+**Nächste Ansätze:**
+1. Die Leser von `Typ+8` über die Typ-Basis suchen ([[reference_find_field_reads]]).
+2. In FUN_8c0444e0 (dem Gleitstoß aus (1039)) die zweite Abfrage `0x8c043e70` bei 0x8c0444a6 lesen; sie könnte die Objekthüllen sein.
+3. Beim Spielen prüfen, ob Jack durch eine geschlossene Tür laufen kann.

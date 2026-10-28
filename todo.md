@@ -66916,3 +66916,14 @@ Jedes Gegnermodell enthält alle Waffen (`Wp_Gun` bzw. `DesertEagle01`/`MainWeap
 **Port** (WIP `asb_api.c`): im Gegnerschuss über `asb_emitter_named()`. Kontrollarm `HH_ENEMY_SHELL_FX=0`.
 
 **Messung S48_HQ_2:** Je Schuss „Huelsenemitter Wp_Gun_Shell_P -> gestartet“. Kontrollarm: 0.
+
+## (1078) Befund, NICHT gebaut: Gegner-Schrotflinte feuert zehn Geschosse
+
+Gegnerschuss im Waffenmodul (0x8c067e44..0x8c067fca):
+- Bei `ai+0x160 == 2` (Spas) ruft er FUN_8c0d80c8 **zehnmal** mit Streuung 100.0 (0x8c067f0c..0x8c067f6a).
+- Sonst einmal mit `S[0x2c]`. Diese Streuung wird aus `fret`, `ai+0xcc` (×0,7) und einem Wert ±0,5·2 geformt und bei `enemy+0x4d20 ≠ 0` auf 0 gesetzt.
+- Die Ballistikzeile ist `ai+0x22c + ai+0x228·0x48`.
+
+Der Port feuert immer **ein** Geschoss (`projectile_spawn_desc(…, 0, ENEMY_FIRE_DAMAGE 7, …, ENEMY_FIRE_SPREAD 0,25)`, Port-Schätzwerte).
+
+**Nächster Schritt:** FUN_8c0d80c8 lesen (Streuungseinheit, Schaden aus der Zeile?). Danach Spas = 10 Geschosse und Streuung/Schaden aus der Zeile statt der Schätzwerte.

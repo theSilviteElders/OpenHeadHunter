@@ -66137,3 +66137,21 @@ Regression `reg.sh 11 15 27`: err=0.
 - Die Blende (Bild 40 aus, Bild 59 ein) ist nicht als Bild geprüft.
 
 **Offen:** API[246]/[248]/[249]/[252]/[253]. Dazu der Leiterzustand 7, falls ein Skript die Leiter ohne Levelwechsel nutzt; die 9 Leiterskripte prüfen.
+
+## (1044) API[248] = Tür öffnen und diesseits bleiben, auf `hero_action_start()` umgestellt; in S05_LAB gemessen
+
+**FUN_8c02559c:**
+- Pop-Reihenfolge `timed`, `m`, Winkel°, Tür-Kennung (FUN_8c055508).
+- posA = Türort P, ohne Versatz.
+- posB = P, auch P.y (memcpy 0x8c025606), dazu entlang der Achse aus `rec+4` **±45 zu Jacks Seite** (Literal 0x8c02564c). Jack bleibt also diesseits.
+- Modus m + 2, Schema 5, Dauer `timed` ? 12 : 0, die die Türmodi wie in (1042) nicht übernehmen.
+
+**Gebaut** in `asb_api.c` (WIP), mit demselben Rückfall wie API[250].
+
+**Gemessen** (Katalog 11; `HH_DOOR_USE_TEST=0:600`):
+- S05_LAB_AS: Ereignis 6 auf Tür 0 → `API[248](0, ANY, 0, 1)`.
+- `Modus 2 OPEN_DOOR_ONE: Ziel (7455, 106, 5925)`.
+- Ende bei Bild 22 auf (7410, 106, 5925) = P.x − 45. Jack stand bei −x; ohne Benutzungsgeste kam er von weit her, ein Artefakt der Sonde.
+- Bodenfang 42 → −4. Ereignis 0x0f → `S05_LAB_AS.ASB`; dessen Handler läuft (API[267] und die `set_fog`-Folge).
+
+Regression (siehe (1043)) unverändert.

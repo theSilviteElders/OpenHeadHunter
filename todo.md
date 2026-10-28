@@ -66269,3 +66269,30 @@ Regression `reg.sh 11 15 27`: err=0.
 - Der Kommentar in `agd_door_tick()` über (607)–(610) beschreibt FUN_8c055c38 und gehört nicht zur Tür. Stehen gelassen, mit diesem Eintrag als Korrektur.
 
 Regression `reg.sh 11 15 27`: err=0.
+
+## (1050) Jack startete in S27_HQ_3 auf dem DACH: zwei Bodenfehler beim Ankommen behoben (FUN_8c077d9c, die GBSP-Bodenliste, als Heldenboden)
+
+**Gemeldet** vom Nutzer: Jack spawnt in S27_HQ_3 auf dem Gebäude.
+
+**Ursache 1, `asb_place_player_on_floor()`:**
+- Die Senkrechte durch die `.ACT` am Ankunftsort (−11700, 1100, 540) trifft nur y 1392 (Normale +1, die Decke bzw. das Dach) und 938 (Normale −1, Plattenunterseite).
+- Die Bodenoberseite 1000 gibt es dort nur in der GBSP-Bodenliste. Gewählt wurde 1392.
+- Neu: zuerst `asw_ground_probe()` = **FUN_8c077d9c**, die Sonde, die FUN_8c10bf4c für den Ankunftsort nutzt ((712)). Die alte Senkrechte bleibt Rückfall. Kontrollarm `HH_SPAWN_GBSP=0`.
+- Ausgabe der Treffer: `HH_SPAWN_FLOOR_TRACE=1`.
+
+**Ursache 2, `objman_ground_snap_object()` (object.c):**
+- Der Strahl begann bei **y + 500** und nahm den ersten Treffer. `drop ≤ 50` ließ dabei jeden Sprung nach OBEN zu.
+- Unter einer `_col`-Decke weniger als 500 über Jack war das die Decke: `Y 1049.7 → 1392.3 (poly 1178)`.
+- Neu nach der Reihenfolge von FUN_8c077d9c: erst ab y + 51 nach unten, erst ohne Treffer von y + 500.
+- Dazu der GBSP-Boden als zweiter Boden: Liegt er höher als der `.ACT`-Treffer und innerhalb der Stufe, gewinnt er. Sonst wäre Jack auf 938 durchgefallen.
+- Kontrollarm `HH_SNAP_FROM_500=1`.
+
+**Gemessen** (Katalog 15):
+- `GBSP ground at Y 1000 (FUN_8c077d9c)` → `ground-snap: Y 1049.7 → 999.7 (poly −2)`.
+- Bild bei Bild 700: Jack steht im Gebäude vor einer Tür.
+
+**Regression** `reg.sh 11 12 15 26 27`: err=0 überall. Index 15: `fort` 1 → 2, `band` 3 → 4, weil jetzt am richtigen Ort zusätzliche Skriptkameras anspringen.
+
+**Beide Änderungen liegen in WIP-Dateien** (`asb_api.c`, `object.c`), nicht committet.
+
+**Offen:** Der Bodenfang betrifft jeden Level. Beim Spielen auf Treppen und Rampen achten, wo der Aufstieg bisher über die +500-Regel lief; dort jetzt Stufe 50, wie auf der DC.

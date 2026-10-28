@@ -66377,3 +66377,8 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 1. Die Leser von `Typ+8` über die Typ-Basis suchen ([[reference_find_field_reads]]).
 2. In FUN_8c0444e0 (dem Gleitstoß aus (1039)) die zweite Abfrage `0x8c043e70` bei 0x8c0444a6 lesen; sie könnte die Objekthüllen sein.
 3. Beim Spielen prüfen, ob Jack durch eine geschlossene Tür laufen kann.
+
+**Nachtrag (1054), zwei weitere Ansätze ausgeschlossen:**
+- `FUN_8c043e70`, die zweite Abfrage im Gleitstoß bei 0x8c0444a6, ist der rekursive Lauf durch den **statischen** BSP-Baum: Ebene `+0x0..+0xc`, Kinder `+0x14`, Blattpolygone `+0x10` zu 12 Byte, Zahl `+0x1a`, Maske `+0x18`. Keine Objekthüllen.
+- Die Meldungen „Too many nodes/points in CollisionTree.c“ (0x8c133c10/0x8c133c34) gehören zum **`.ACT`-Lader** FUN_8c043126, nicht zu einem Einfügen zur Laufzeit.
+- Damit liest die Heldenbewegung (FUN_8c044e1c → FUN_8c0444e0) nachweislich nur statische Bäume. Eine Türhülle müsste anderswo wirken, etwa über Typ+8 an einer Stelle der Objektkollision. Offen bleiben Ansatz 1 und die Beobachtung im Spiel.

@@ -60,6 +60,20 @@ int hero_dyn_hull_hit(const GameObject *self, const float a[3], const float b[3]
         float lx = b[0] - a[0], ly = b[1] - a[1], lz = b[2] - a[2];
         float reach = md->radius + 40.0f + sqrtf(lx * lx + ly * ly + lz * lz);
         if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+        {   /* HH_HULL_DUMP=<Objekt>: Weltausdehnung der Huelle, wenn sie sich bewegt hat */
+            static int want = -2; static float last = 1e9f;
+            if (want == -2) { const char *e = getenv("HH_HULL_DUMP"); want = e ? atoi(e) : -1; }
+            if (want == i && ob->rot[1] != last) {
+                float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+                for (int v = 0; v < md->hull_nverts; v++) {
+                    float w[3]; obj_local_to_world(ob, md->hull_verts[v], w);
+                    for (int j = 0; j < 3; j++) { if (w[j] < lo[j]) lo[j] = w[j]; if (w[j] > hi[j]) hi[j] = w[j]; }
+                }
+                last = ob->rot[1];
+                fprintf(stderr, "[hull] Objekt %d Gier %.0f: x %.0f..%.0f  y %.0f..%.0f  z %.0f..%.0f\n",
+                        i, ob->rot[1] * 57.29578f, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+            }
+        }
         for (int h = 0; h < md->hull_count; h++) {
             if (!(md->hulls[h].flags & 0x100)) continue;          /* the walk's mask */
             for (int k = 0; k < md->hulls[h].ntri; k++) {

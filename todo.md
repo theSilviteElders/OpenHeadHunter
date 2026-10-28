@@ -66434,3 +66434,35 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - **Der sperrende Fall ist ungemessen.** Dafür braucht es eine Außenkante mit einer Tür oder einer dynamischen Kiste in 40 Einheiten Abstand vom Spähziel.
 
 **Nachtrag (1056):** FUN_8c03fef8 hat genau **zwei** Aufrufer: den Gleitstoß 0x8c04453a (aus FUN_8c044e1c, einziger Aufrufer 0x8c04d8bc mit dem Helden `G_8c2e1a38`) und die Späh-Kugel 0x8c10421e. Die COLS-Hüllen mit Maske 0x100 sperren auf der Dreamcast also **nur den Helden**; Gegner laufen auf anderem Weg. Der offene Punkt „Gegner“ aus (1055) ist damit erledigt, und der Port ist in beiden Fällen vollständig.
+
+## (1057) Schwenkrichtung der Drehtüren rechnerisch geprüft: NICHT entscheidbar, Vorzeichen bleibt; zwei neue Sonden
+
+**Frage aus (1049):** Stimmt das Vorzeichen der Drehung in `door_step()` mit der Dreamcast überein? Am Bild ließ sich das nicht prüfen: Bei Tür 7 schaut die Kamera nach dem Öffnen auf eine Wand.
+
+**Sonden (`agd_loader.c`, `hero_body.c`):**
+- `HH_DOOR_SWEEP_TEST=1` setzt jede Drehtür probeweise auf ihr Ende, einmal mit dem Dateiwert (wie der Port) und einmal gespiegelt, und zählt die Hüllenkanten, die die statische Kollision schneiden. Die Kanten liegen dabei auf halber Hüllenhöhe, damit Boden und Sturz nicht zählen. Danach wird alles zurückgesetzt.
+- `HH_DOOR_SWEEP_BOX=1` gibt die Weltausdehnung der Hülle je Stellung aus.
+- `HH_HULL_DUMP=<Objekt>` gibt die Hüllenausdehnung aus, sobald sich die Drehung ändert.
+
+**Tür 7 (S27_HQ_3):**
+- Geschlossen: x −11070..−11062, z −21..75. Angel an der Rahmenkante z ≈ 72.
+- Bei 150°: x −11115..−11060, z 67..155.
+- Die Nachbarwand ist nur 7 dick (x −11069..−11062, z 81..196). Beide Richtungen liegen frei, die Tür entscheidet also nichts.
+
+**Eindeutige Fälle** (eine Richtung 0 Kanten):
+
+| Level | Tür | Achse | a | Ende | Port | gespiegelt |
+|---|---|---|---|---|---|---|
+| S22_GS | 0 | 0 | −25 | −90 | 16 | **0** |
+| S22_GS | 1 | 0 | 64 | 90 | 48 | **0** |
+| S22_GS | 2 | 1 | −45 | 175 | **0** | 12 |
+| S22_GS | 3 | 1 | 45 | 100 | **0** | 16 |
+| S27_HQ_3 | 4 | 0 | −45 | 100, **startet offen** | **0** | 16 |
+| S27_HQ_3 | 15 | 0 | 63 | 120 | **0** | 16 |
+
+- Die meisten anderen Türen schneiden in **beiden** Richtungen etwas. Das ist Rauschen vom Rahmen: Bei 120–150° streift die Rückseite des Blatts die Laibung.
+- **Schluss:** Kein einheitliches Vorzeichen erklärt alle Fälle; Achse 0 widerspricht sich zwischen S22_GS und S27_HQ_3.
+- Der stärkste Einzelbeleg ist Tür 4 in S27_HQ_3: Laut Leveldatei steht sie beim Start offen, und in dieser Stellung ist sie in der Port-Richtung frei.
+- Die Dreamcast prüft Tür gegen Wand nie, Durchdringungen sind dort also möglich.
+- Das Vorzeichen bleibt unverändert.
+- **Offen:** Entscheiden kann nur ein Vergleich mit Bildern vom echten Spiel oder der ROM-Weg der Drehmatrix (FUN_8c01118a gegen die Port-Konvention von `obj_local_to_world`).

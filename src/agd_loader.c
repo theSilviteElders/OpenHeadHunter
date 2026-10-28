@@ -16,6 +16,8 @@
 #include "camera_script.h"
 #include "asb_level.h"
 #include "asb_vm.h"
+#include "act_loader.h"
+#include "aob_loader.h"
 #include "asb_fire.h"
 #include <stdlib.h>
 #include <string.h>
@@ -1860,8 +1862,77 @@ int agd_item_object_handle(int index)
  * at 0x8c0953b8 with G_8c151dec, next to the item and DYNO linkers.  It
  * stamps no state machine: FUN_8c055084 already set the door's 0x37.  Only
  * with it does the use gesture (obj+0x1e0 != 0, 0x8c09deb6) see a door. */
+/* HH_DOOR_SWEEP_TEST=1: every swing door is set to its slide END once
+ * with +value and once with -value, and the edges of its COLS hull are
+ * tested against the static collision.  The right sign should leave the
+ * leaf free; a hinge next to a cross wall decides it.  Restored after. */
+static void door_sweep_test(void)
+{
+    ObjectManager *mgr = objman_get_global();
+    int tot[2] = { 0, 0 };
+    for (int i = 0; i < g_door_count; i++) {
+        AgdDoorRecord *rec = &g_door_records[i];
+        if (rec->klass != 0 || !door_handle_still_valid(rec)) continue;
+        GameObject *obj = mgr->slots[rec->handle];
+        const AOBModel *md = obj->aob_model;
+        if (!md || md->hull_nverts < 2) continue;
+        float keep_pos[3], keep_rot[3], keep_val = rec->value;
+        memcpy(keep_pos, obj->pos, sizeof keep_pos); memcpy(keep_rot, obj->rot, sizeof keep_rot);
+        int hits[3];   /* +end, -end, closed (the frame noise) */
+        for (int sgn = 0; sgn < 3; sgn++) {
+            rec->value = sgn == 2 ? (float)rec->slide[0] : (sgn ? -1.0f : 1.0f) * (float)rec->slide[1];
+            door_step(rec);
+            hits[sgn] = 0;
+            /* all edges at the hull's mid height: floor and lintel do not count */
+            float ylo = 1e9f, yhi = -1e9f;
+            for (int v = 0; v < md->hull_nverts; v++) {
+                float w[3]; obj_local_to_world(obj, md->hull_verts[v], w);
+                if (w[1] < ylo) ylo = w[1];
+                if (w[1] > yhi) yhi = w[1];
+            }
+            float ymid = 0.5f * (ylo + yhi);
+            if (getenv("HH_DOOR_SWEEP_BOX")) {
+                float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+                for (int v = 0; v < md->hull_nverts; v++) {
+                    float w[3]; obj_local_to_world(obj, md->hull_verts[v], w);
+                    for (int j = 0; j < 3; j++) { if (w[j] < lo[j]) lo[j] = w[j]; if (w[j] > hi[j]) hi[j] = w[j]; }
+                }
+                fprintf(stderr, "[agd]   Tuer %u Wert %.0f (a %d): Huelle x %.0f..%.0f z %.0f..%.0f, Objekt (%.0f, %.0f) T0 (%.0f, %.0f)\n",
+                        rec->id, rec->value, rec->angle, lo[0], hi[0], lo[2], hi[2], obj->pos[0], obj->pos[2], rec->pos[0], rec->pos[2]);
+            }
+            for (int h = 0; h < md->hull_count; h++)
+                for (int k = 0; k < md->hulls[h].ntri; k++) {
+                    const uint16_t *tr = md->hull_tris[md->hulls[h].tri0 + k];
+                    for (int e = 0; e < 3; e++) {
+                        int va = tr[e], vb = tr[(e + 1) % 3];
+                        if (va >= md->hulls[h].nvert || vb >= md->hulls[h].nvert) continue;
+                        float wa[3], wb[3];
+                        obj_local_to_world(obj, md->hull_verts[md->hulls[h].vert0 + va], wa);
+                        obj_local_to_world(obj, md->hull_verts[md->hulls[h].vert0 + vb], wb);
+                        /* shrink 10 % at both ends: the hinge edge touches its frame */
+                        float a[3], b[3];
+                        for (int j = 0; j < 3; j++) { a[j] = wa[j] + 0.1f * (wb[j] - wa[j]);
+                                                      b[j] = wb[j] - 0.1f * (wb[j] - wa[j]); }
+                        a[1] = b[1] = ymid;
+                        ActHit ah;
+                        if (asb_collision_query_segment(a, b, &ah)) hits[sgn]++;
+                    }
+                }
+        }
+        rec->value = keep_val;
+        memcpy(obj->pos, keep_pos, sizeof keep_pos); memcpy(obj->rot, keep_rot, sizeof keep_rot);
+        tot[0] += hits[0]; tot[1] += hits[1];
+        fprintf(stderr, "[agd] Schwenktest Tuer %u '%s' Achse %d a %d Gier0 %.0f, %d..%d Grad: zu %d Kanten in Waenden, Port %d, gespiegelt %d\n",
+                rec->id, rec->name, agd_door_axis((int)rec->id), rec->angle, keep_rot[1] * 57.29578f,
+                rec->slide[0], rec->slide[1], hits[2], hits[0], hits[1]);
+    }
+    fprintf(stderr, "[agd] Schwenktest Summe: Port %d, gespiegelt %d\n", tot[0], tot[1]);
+}
+
 int agd_door_link_script(int script_slot)
 {
+    {   static int done_for = -1;
+        if (getenv("HH_DOOR_SWEEP_TEST") && done_for != g_door_count) { done_for = g_door_count; door_sweep_test(); } }
     if (script_slot < 0) return 0;
     ObjectManager *mgr = objman_get_global();
     int linked = 0;

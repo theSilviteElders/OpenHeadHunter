@@ -66544,3 +66544,10 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - 0x8c066bf0..0x8c066e54 mischt `[0x10]`/`[0x18]` bzw. `[0x14]`/`[0x1c]` mit Gewicht `ctx+0xa8` und Richtung `ctx+0xa0`/`ctx+0x9c`. Das gilt nur für 45° < |Bewegungswinkel| < 135°, ist also **Seitwärtsgehen**.
 - Ein erster Schluss „[0x18] = Clip 6 = WALK_STAIRS_UP“ war ein Indexirrtum und wurde verworfen.
 - **Offen:** Wo die Treppenclips gewählt werden, bleibt unbekannt. Der nächste Ansatz wäre, die Herkunft von `S[0x3e58]` (Cliptabelle je Waffenmodul) zu suchen und sie gegen die `.AAD`-Namen aufzulösen.
+
+## (1062) Offener Punkt aus (1036) erledigt: Die `_cam`-Geometrie in S05_LAB fehlt nicht, der Testpunkt lag außerhalb
+
+- `act_probe` auf `E4_LAB_CORRIDOR_STRAIGHT_CAM.ACT`: 246/246 Knoten, 373 Polygone, **Rest 0 Byte**. Der Port liest die Schicht vollständig.
+- Im Kasten x −9600..−9000, z 300..900 liegen 24 `_cam`-Polygone (Maske 0x80). Sie bilden die `_col`-Wände nach: x −9156 bei z 149..419, Schräge bis (−9077, 518), Wand z 578–589.
+- Der Kameraknopf-Test aus (1036) stand bei (−9195, 300), also **westlich** der Wand x −9156. Das ist der Punkt, den (1037) als „außerhalb des Raums“ zurückgezogen hat. Das Auge bei (−9314, 626) lag deshalb draußen, ohne dass etwas dazwischen sein konnte.
+- Kein Lesefehler und keine fehlende DC-Geometrie.

@@ -7,6 +7,7 @@
 #include "object.h"
 #include "asb_vm.h"
 #include "act_loader.h"
+#include "hero_body.h"
 
 static int   g_side;          /* ctx+0x338 */
 static float g_weight;        /* ctx+0x33c */
@@ -399,7 +400,7 @@ static float ease(float x) { return 0.5f - 0.5f * cosf(3.14159265f * x); }   /* 
  * Normale, y = ctx+0x78 - ctx+0x54 + 100 -- hier nur die 100, der kleine
  * Waagrechtversatz fehlt.  Die Kugel wie in hero_body.c: acht waagrechte
  * Sonden der Laenge 40.  HH_PEEK_SPHERE=0 = alt. */
-static int peek_sphere_blocked(const float to[3])
+static int peek_sphere_blocked(const GameObject *jack, const float to[3])
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_PEEK_SPHERE"); on = !(e && e[0] == '0'); }
@@ -410,6 +411,8 @@ static int peek_sphere_blocked(const float to[3])
         float b[3] = { c[0] + sinf(ang) * 40.0f, c[1], c[2] + cosf(ang) * 40.0f };
         ActHit h;
         if (asb_collision_query_segment(c, b, &h)) return 1;
+        float t, n[3];                       /* (1055) and the object hulls */
+        if (hero_dyn_hull_hit(jack, c, b, &t, n)) return 1;
     }
     return 0;
 }
@@ -438,11 +441,13 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
             float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
             float b[3] = { to[0], to[1] + 80.0f, to[2] };
             ActHit h;
-            if (peek_sphere_blocked(to)) {                          /* 0x8c104236: Kugel 40 am Ziel */
+            if (peek_sphere_blocked(jack, to)) {                          /* 0x8c104236: Kugel 40 am Ziel */
                 if (tr) fprintf(stderr, "[hero_wall] Spaehen: Ziel zu eng (Kugel 40)\n");
                 continue;
             }
-            if (asb_collision_query_segment(a, b, &h)) {          /* 0x8c104260: der Weg muss frei sein */
+            if (asb_collision_query_segment(a, b, &h)) {          /* 0x8c104260: der Weg muss frei sein
+                                                                     * (FUN_8c046e96, ein statischer Baum --
+                                                                     * keine Objekthuellen) */
                 if (tr) fprintf(stderr, "[hero_wall] Spaehen: Weg zur Ecke versperrt\n");
                 continue;
             }

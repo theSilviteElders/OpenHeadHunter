@@ -66551,3 +66551,18 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Im Kasten x −9600..−9000, z 300..900 liegen 24 `_cam`-Polygone (Maske 0x80). Sie bilden die `_col`-Wände nach: x −9156 bei z 149..419, Schräge bis (−9077, 518), Wand z 578–589.
 - Der Kameraknopf-Test aus (1036) stand bei (−9195, 300), also **westlich** der Wand x −9156. Das ist der Punkt, den (1037) als „außerhalb des Raums“ zurückgezogen hat. Das Auge bei (−9314, 626) lag deshalb draußen, ohne dass etwas dazwischen sein konnte.
 - Kein Lesefehler und keine fehlende DC-Geometrie.
+
+## (1063) Drall aller Wurfaufrufer gelesen: Auf cd1 werfen alle mit normalize(1, 1, 1) · 30; der Port war schon richtig
+
+Offen aus (1003): Der Drall der drei anderen Aufrufer von `FUN_8c07734c` war ungelesen. Das dritte Argument ist ein Satz {Achse (3 Floats), Betrag}; der Richtungssatz im zweiten Argument hat dieselbe Form.
+
+| Aufrufer | Achse | Betrag |
+|---|---|---|
+| Gegner `FUN_8c01b404` (0x8c01b7ea) | normalize(1,1,1), 0x8c01b7c0 | 30 (0x8c01b838) |
+| Held, Zustand 9/10 (0x8c108222) | normalize(1,1,1), 0x8c108044 | 30 (0x8c1080d4 → `r15+64`) |
+| 0x8c05b6c0 | normalize(1,1,1), 0x8c05b694 | 30 (0x8c05b6f0); Richtungsbetrag 5,0 |
+| Schiffsboss `FUN_8c0b4b60` (0x8c0b4d22, **cd2**) | – | **0** (`S[0x14] = 0.0` bei 0x8c0b4d0c) |
+
+- `grenade_pool_throw()` gab schon allen Würfen (1, 1, 1) · 30. Das ist jetzt für alle cd1-Aufrufer belegt; der Kommentar ist entsprechend korrigiert.
+- Der drallfreie Wurf gehört zum Schiffsboss auf cd2 und liegt außerhalb des Umfangs.
+- Keine Verhaltensänderung.

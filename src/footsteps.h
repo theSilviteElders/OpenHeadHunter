@@ -4,8 +4,9 @@
 /* (658) Jack's footsteps.  Ground truth (docs/formats.md, the sound-group
  * cache FUN_8c0741b8 and the player master tick FUN_8c103168):
  *
- *   - the surface material under the player (u16 at 0x8c240300, the
- *     `.ACT` leaf's low nibble) picks one of four rows -- 2 Concrete,
+ *   - the surface material under the player (u16 at 0x8c240300 -- (1068):
+ *     the GBSP ground triangle's +0x08, NOT the `.ACT` leaf, 0 with no
+ *     triangle) picks one of four rows -- 2 Concrete,
  *     6 Wood, 7 Metal, 5 Water, anything else Concrete (a literal `bra`);
  *   - each row has a walk bank of seven variants numbered 1,2,3,5,6,7,8
  *     (Hero\JackFootsWalk<Material><n>) or, on the levels API[378]

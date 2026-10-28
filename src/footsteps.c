@@ -4,6 +4,7 @@
 #include "ahf_manager.h"
 #include "object.h"
 #include "aoa_loader.h"
+#include "asw_loader.h"
 #include <math.h>
 #include <strings.h>
 #include <stdio.h>
@@ -125,6 +126,18 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
     }
     last_p = p;
     if (step) {
+        /* (1068) the material is the GBSP ground's, not _col's: the hero
+         * tick probes FUN_8c077d9c at his position (0x8c103316) and switches
+         * on G_8c240300 (0x8c10336e..0x8c10337c), which that probe writes
+         * from the triangle's +0x08 (0x8c077f86 / 0x8c0783d0) and clears to
+         * 0 with no triangle under him.  HH_STEP_MATERIAL_COL=1 = alt. */
+        static int col = -1;
+        if (col < 0) { const char *e = getenv("HH_STEP_MATERIAL_COL"); col = (e && e[0] == '1'); }
+        if (!col) {
+            float gy; int surf = 0;
+            if (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, &surf)) surf = 0;
+            material = (unsigned)surf;
+        }
         float rate = 1.0f / (n - 1.0f);                       /* one pass per cycle */
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */
         if (gain > 1.0f) gain = 1.0f;

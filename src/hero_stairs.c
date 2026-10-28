@@ -23,7 +23,7 @@ const char *hero_stairs_tick(const struct GameObject *o, float dt)
 {
     if (!enabled() || !o) return NULL;
     float gy, n[3] = { 0.0f, 1.0f, 0.0f };
-    int surf;
+    int surf = -1;
     float t_steep = 0.0f, t_dir = 0.0f;
     if (asw_ground_probe_normal(o->pos[0], o->pos[1], o->pos[2], &gy, &surf, n)) {
         /* 0x8c10a36e..0x8c10a3d8: acos(n.y), at most 30 degrees, over 30 */
@@ -54,8 +54,8 @@ const char *hero_stairs_tick(const struct GameObject *o, float dt)
     if (tr) {
         static int n_tr = 0;
         if ((n_tr++ % 15) == 0)
-            fprintf(stderr, "[stairs] (%.0f, %.0f, %.0f) Normale (%.2f, %.2f, %.2f) Steil %.2f Richtung %.2f Clip %s\n",
-                    o->pos[0], o->pos[1], o->pos[2], n[0], n[1], n[2], g_steep, g_dir,
+            fprintf(stderr, "[stairs] (%.0f, %.0f, %.0f) Normale (%.2f, %.2f, %.2f) Steil %.2f Richtung %.2f GBSP-Grund %d _col %u Clip %s\n",
+                    o->pos[0], o->pos[1], o->pos[2], n[0], n[1], n[2], g_steep, g_dir, surf, (unsigned)o->phys_ground_material,
                     (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count)
                         ? o->anim->clips[o->anim_clip].name : "-");
     }

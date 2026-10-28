@@ -66683,3 +66683,31 @@ Offen aus (1059)/(1061).
 - Regression 11/15/27 `err=0`.
 
 **Folge:** Jede geneigte GBSP-Fläche ab etwa 0,3° löst auf der DC die Treppenclips aus, auch Rampen. Das ist ROM-treu.
+
+## (1068) Jacks Schrittmaterial kommt aus dem GBSP-Boden, nicht aus `_col`. In S27_HQ_3 war Jack deshalb stumm
+
+**ROM:**
+- Der Heldentakt ruft die GBSP-Bodenabfrage FUN_8c077d9c selbst mit der Heldenposition (`ctx+0x50`) auf (0x8c103316) und verzweigt dann über `G_8c240300` (0x8c10336e..0x8c10337c): 2 Beton, 6 Holz, 7 Metall, 5 Wasser, sonst Beton.
+- Die Abfrage schreibt `G_8c240300` aus dem Feld `+0x08` der Bodendreiecke (`mov.w @(8,r14)` bei 0x8c077f86, `G_8c240300 = S[0x30]` bei 0x8c0783d0). Ohne Dreieck setzt sie 0 (0x8c078714).
+- Der Kommentar in `footsteps.h` („`.ACT`-Blatt“) war falsch und ist korrigiert.
+
+**Vergleich beider Quellen** (Sonde `HH_HERO_STAIRS_TRACE=1`, jetzt mit `GBSP-Grund`/`_col`):
+
+| Level | Bilder | GBSP | `_col` |
+|---|---|---|---|
+| S22_GS | 78 | 2 | 2 |
+| S27_HQ_3 | 77 | **0** | **7** |
+
+**Port:**
+- `footsteps_tick_hero()` nimmt das Material jetzt aus `asw_ground_probe()` an Jacks Position; ohne Dreieck gilt 0.
+- Kontrollarm `HH_STEP_MATERIAL_COL=1` = alte `_col`-Quelle.
+
+**Messung S27_HQ_3** (Gang `HH_WALK_DIR=300:900:0.7:-0.7`):
+- Neu: **11 Betonschritte**.
+- Alt: **0 Schritte**. `_col` meldet Metall (7), und das Level registriert keine Metallbank (API[378]-Stufe 0); `pick_variant` schwieg deshalb.
+- Die DC spielt dort Beton.
+- Regression 11/15/27 `err=0`.
+
+**Offen:**
+- Die Rückfallstrecke `footsteps_tick()` (ohne Gangclip) nimmt weiter das Material des Rufers.
+- Die Gegnerzweige `G_8c240300 == 2/8` aus (1066) sind nicht gebaut.

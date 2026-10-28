@@ -66204,3 +66204,10 @@ Regression `reg.sh 11 15 26`: err=0.
 Regression `reg.sh 11 15 26`: err=0.
 
 **Offen:** Ob mehr Türen jetzt zu früh benutzbar sind, hängt an den Skripten (API[43] setzt das Verb). Beim Spielen beobachten.
+
+## (1047) Messung zu (1039): Die Spähkugel sperrt eine freie Kante nicht; Leitern brauchen auf cd1 keinen Kletterzustand 7
+
+- **Kiste S05_LAB wie (1038):** Arm `HH_PEEK_SPHERE=1` und Kontrollarm 0 spähen beide (`Seite −1, nach (−5534, 353)`). Damit ist gezeigt, dass die Kugel keine Fehlsperre erzeugt.
+- Der Sperrfall, also ein Hindernis neben dem Ziel, aber nicht auf der Strecke, ist **ungemessen**; an dieser Kiste gibt es keins.
+- **Alle 9 Leiterskripte auf cd1** (MALL_SEWER(_B), S52_BOMB_SEWER_1–5, S48_HQ_1) beantworten Ereignis 0x0f mit API[234]/[229], also einem Levelwechsel. Der Leiterzustand 7 bleibt bewusst ungebaut.
+- **API[246]/[252]/[253]** haben auf cd1 keinen Aufrufer. Die Korrektur in (1046) („nur [253] hat einen“) ist falsch; die Zählung ergab für alle drei 0. Die Familie ist damit für cd1 vollständig.

@@ -9,10 +9,18 @@
 #include "positional_audio.h"
 #include "quick_select.h"
 #include "player_hp.h"
+#include "footsteps.h"
+#include "hero_crouch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+
+/* (1069) the shell ring, see shell_tick() */
+#define SHELL_RING 100
+static struct { float due; int snd; } s_shell[SHELL_RING];
+static int   s_shell_head, s_shell_count, s_shell_pending;
+static float s_shell_clock;
 
 #define HW_WEAPONS   11
 #define HW_FIELDS    7
@@ -205,6 +213,7 @@ void hero_weapon_note_reload_key(int held, int shot_pending)
 
 void hero_weapon_reset(void)
 {
+    s_shell_head = s_shell_count = s_shell_pending = 0; /* (1069) */
     quick_select_install();                             /* (806) the D-pad wheel */
     hero_gear_level_reset();                            /* (818) FUN_8c094e6c: goggles off */
     s_equip = 1;
@@ -256,10 +265,55 @@ void hero_weapon_hide_all(GameObject *hero)
     s_equip = 1;
 }
 
+/* (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for
+ * weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a
+ * 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail
+ * G_8c152114, count G_8c152110): the index from the ground material under
+ * the hero G_8c2e2154 (0x8c1005e4: 6 -> 4 ShellWood, 7 -> 6 ShellMetal,
+ * else 5 ShellConcrete -- group 0, Weapons\Shell*), due = the clock
+ * G_8c14a218 + FUN_8c0b6cc4(18, 22), 8 sooner when he crouches (ctx+0x1fc,
+ * 0x8c100674..0x8c100684).  The hero tick (0x8c10a8a0..0x8c10a91e) plays
+ * at most one a frame, at 0.2, once its time has come.  HH_SHELL_SOUND=0
+ * = alt. */
+
+static int shell_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_SHELL_SOUND"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static void shell_tick(GameObject *hero, float g)
+{
+    static const char *const k_name[3] = { "Weapons\\ShellWood", "Weapons\\ShellConcrete", "Weapons\\ShellMetal" };
+    s_shell_clock += g;
+    for (; s_shell_pending > 0; s_shell_pending--) {
+        if (s_shell_count >= SHELL_RING) { s_shell_pending = 0; break; }
+        unsigned mat = hero_ground_material(hero, hero->phys_ground_material & 0xfu) & 0xfu;
+        int snd = mat == 6 ? 0 : mat == 7 ? 2 : 1;
+        float due = s_shell_clock + (float)(18 + rand() % 5);
+        if (hero_crouch_active()) due -= 8.0f;
+        int at = (s_shell_head + s_shell_count) % SHELL_RING;
+        s_shell[at].due = due; s_shell[at].snd = snd;
+        s_shell_count++;
+    }
+    if (s_shell_count > 0 && s_shell_clock >= s_shell[s_shell_head].due) {
+        int snd = s_shell[s_shell_head].snd;
+        s_shell_head = (s_shell_head + 1) % SHELL_RING;
+        s_shell_count--;
+        int h = pos_audio_emitter_start(k_name[snd], hero->pos[0], hero->pos[1], hero->pos[2],
+                                        150.0f, 1500.0f, 0.2f, 0, 1);
+        if (getenv("HH_SHELL_TRACE"))
+            fprintf(stderr, "[shell] %s bei Takt %.0f -> %s\n", k_name[snd], s_shell_clock,
+                    h >= 0 ? "spielt" : "kein Klang im Archiv");
+    }
+}
+
 void hero_weapon_shot(void)
 {
     int w = hero_weapon_current();
     if (w == 0 || (w >= 7 && w <= 9)) return;
+    if (shell_on() && ((w >= 1 && w <= 5) || w == 10)) s_shell_pending++;   /* (1069) */
     s_flame = s_flame_len = 2.0f;                       /* 0x8c10089a */
     if (w == 3 && s_charge_snd >= 0) {                  /* 0x8c1009c2: FUN_8c0d4b9c(ctx+0x3c4) */
         pos_audio_emitter_stop(s_charge_snd);
@@ -425,4 +479,5 @@ void hero_weapon_tick(GameObject *hero, float g)
     int on = s_flame_len > 0.0f && s_flame > 0.0f;
     set_surf(m, w, 3, on);
     if (s_flame > 0.0f) { s_flame -= g; if (s_flame <= 0.0f) { s_flame = 0.0f; s_flame_len = 0.0f; } }
+    if (shell_on()) shell_tick(hero, g);                /* (1069) the shell on the floor */
 }

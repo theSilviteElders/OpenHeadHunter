@@ -66717,3 +66717,26 @@ Offen aus (1059)/(1061).
 - SXX_MALL_SEWER (80): GBSP und `_col` melden beide 5 (78 Bilder). Die Rolle aus (1020) spritzt weiter: „Wasser: All_Water_Splash_Right_Low gestartet“.
 - Regression 11/15/27 `err=0`.
 - **Weitere ROM-Leser von `G_8c2e2154`, im Port nicht geprüft:** 0x8c1005e4..0x8c1005f0 (Weiche 5/2/6/7), 0x8c106b46/0x8c106c2c/0x8c106cec (`== 5`, Fortbewegung), 0x8c107cd6/0x8c107d64 (`== 5`, Zustand 3 Rolle).
+
+## (1069) Patronenhülsen hörbar: Nach jedem Schuss fällt eine Hülse je nach Boden (Holz/Beton/Metall) mit 18–22 Takten Verzögerung
+
+Gefunden über den Leser von `G_8c2e2154` bei 0x8c1005e4 aus (1068).
+
+**ROM, Feuerausführer FUN_8c1000c8:**
+- Für Waffe `ctx+0x1ac` ∈ {1, 2, 3, 4, 5, 10} (0x8c1005a0..0x8c1005dc) reiht er einen Klang in einen Ring mit 100 Plätzen ein: 0x8c2e2158 Fälligkeit, +4 Index; Kopf `G_8c152118`, Schwanz `G_8c152114`, Anzahl `G_8c152110`.
+- Index nach dem Bodenmaterial `G_8c2e2154`: 6 → 4 `Weapons\ShellWood`, 7 → 6 `ShellMetal`, sonst (5/2/…) → 5 `ShellConcrete`. Das ist Klanggruppe 0; die Namen stehen bei 0x8c138930..0x8c13895c.
+- Fälligkeit = Uhr `G_8c14a218` + FUN_8c0b6cc4(18, 22). Bei gehockter Haltung (`ctx+0x1fc`) 8 früher (0x8c100674..0x8c100684).
+
+**Heldentakt** (0x8c10a8a0..0x8c10a91e): höchstens ein Klang je Bild, sobald die Uhr die Fälligkeit des Kopfes erreicht. Ausgabe über FUN_8c0d5204 mit 0,2, Emitter `ctx+0x3ac/+0x3b0` im Wechsel.
+
+**Port:** Bisher gab es Hülsenklänge nur über Skriptereignis 0x12 der Starrkörper (Köder, `rigid_body.c`). Jetzt in `hero_weapon.c`:
+- `hero_weapon_shot()` merkt den Schuss vor.
+- `hero_weapon_tick()` reiht mit dem GBSP-Material ein (`hero_ground_material()`, (1068)) und spielt nach Fälligkeit mit 0,2 an Jacks Position.
+- Kontrollarm `HH_SHELL_SOUND=0`. Sonde `HH_SHELL_TRACE=1`.
+
+**Messung S48_HQ_2** (`HH_FIRE_TEST=1`, Jack bei (−9300, 495, 700), Ziel Gegner 0):
+- 10 Schüsse → 10 × `Weapons\ShellConcrete`, alle gespielt.
+- `HH_SHELL_SOUND=0`: 0.
+- Regression 11/15/27 `err=0`.
+
+**Nicht nachgebaut:** Die Gegnerwaffen werfen auf der DC vermutlich eigene Hülsen; nicht untersucht.

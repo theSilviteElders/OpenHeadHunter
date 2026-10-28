@@ -66516,3 +66516,21 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 **Offen, ohne Befund:**
 - Der Port spielt auf Treppen nicht WALK_STAIRS_UP/DOWN (`HGT_` 138/58).
 - Den ROM-Wähler dieser Clips habe ich nicht gefunden: Die Fortbewegungsclips 0–23 werden nie als Konstante nach `ctx+0x194` geschrieben, sondern berechnet.
+
+## (1060) Fußschritt-Auslöser im ROM gelesen: Gangphase mit Aufsetzern bei 0,1 und 0,6; der Takt ist offen, der Port bleibt bei der Wegstrecke
+
+**FUN_8c0fb6f0** (0x8c0fc546..0x8c0fc8c6), `r4` = erstes Argument:
+- Gangphase `p = r4+0x30`, je Bild `p += Takt` (Stapel 0x450), umgebrochen auf [0, 1).
+- Ein Schritt fällt, wenn `p` die Schwelle **0,1** (Literal 0x8c0fc668) oder **0,6** (0x8c0fc808) gegenüber dem Vorbild (Stapel 0x2598) überschreitet. Das sind **zwei Schritte je Zyklus**. `r4+0x2dc` wechselt den Fuß und wählt den Emitter aus `r4+0x2e0[...]`.
+- `r4+0x28 == 4`: stumm. `== 3`: Zufallsvariante 10..11 (FUN_8c0b6cc4) über FUN_8c0d686c.
+- Material `G_8c240300` 2 bzw. 8 nehmen eigene Zweige, sonst Abstand 1200.
+- Lautstärke = `Takt · (fps·120 / 212,5) · 0,5`.
+
+**Was 212,5 ist:**
+- 212,5/(fps·120) ist die Zeitskala, mit der FUN_8c07ec14 den Gangclip abtastet (0x8c066f04, im Waffenmodul FUN_8c066550). Es ist **keine** Schrittlänge.
+- Eine erste Rechnung „Schritt je 106 Einheiten“ war daher falsch und wurde verworfen.
+
+**Offen:**
+- Den Schreiber des Takts habe ich nicht gefunden. Er läuft über den Zeiger `r15+0x34` in die Waffenmodule, die FUN_8c0feb28 verteilt; ein Direktschreiber von `+0x41c` steht nicht im Lift.
+- Ohne Takt bleibt `FOOTSTEP_STRIDE` (150 Einheiten). Zwei Schritte je Zyklus sind gleichwertig zu einer Schrittlänge, nur die Länge selbst ist unbelegt.
+- Der Kommentar in `footsteps.h` ist ergänzt.

@@ -109,7 +109,7 @@ int hero_body_resolve(GameObject *o)
             for (int c = 0; c < o->anim->clip_count; c++) {
                 const AoaClip *cl = &o->anim->clips[c];
                 if (cl->height_track && cl->frame_count > 0)
-                    fprintf(stderr, "[hero_body] Clip %d %s: HGT_[0] %.1f\n", c, cl->name, cl->height_track[0]);
+                    fprintf(stderr, "[hero_body] Clip %d %s: HGT_[0] %.1f, %d Bilder @ %d fps\n", c, cl->name, cl->height_track[0], cl->frame_count, cl->fps);
                 else
                     fprintf(stderr, "[hero_body] Clip %d %s: kein HGT_\n", c, cl->name);
             }

@@ -1570,7 +1570,11 @@ static int door_arm(int id, int duration, int reverse)
 
     ObjectManager *mgr = objman_get_global();
     if (rec->handle >= 0 && rec->handle < mgr->count && mgr->slots[rec->handle])
-        mgr->slots[rec->handle]->state_machine = 0;   /* DC: `obj[+0x1ea] = 0` */
+        /* (1046) forward FUN_8c0552c0: `obj[+0x1ea] = 0` (0x8c0553d6), reverse
+         * FUN_8c0553e4: `= 0x37` (0x8c0554fc) -- the reversed door is usable
+         * again.  The port used to write 0 for both.  HH_DOOR_VERB_ZERO=1 = alt. */
+        mgr->slots[rec->handle]->state_machine =
+            (reverse && !getenv("HH_DOOR_VERB_ZERO")) ? 0x37 : 0;
     return 1;
 }
 
@@ -1810,6 +1814,33 @@ int agd_item_object_handle(int index)
  * items did not spawn at all. They do now.
  *
  * Returns the number of items linked. */
+/* (1046) FUN_8c0558a0 -- append the level script to every door's linked-
+ * script list (obj+0x18c[obj+0x1e0++] = script), called from FUN_8c095274
+ * at 0x8c0953b8 with G_8c151dec, next to the item and DYNO linkers.  It
+ * stamps no state machine: FUN_8c055084 already set the door's 0x37.  Only
+ * with it does the use gesture (obj+0x1e0 != 0, 0x8c09deb6) see a door. */
+int agd_door_link_script(int script_slot)
+{
+    if (script_slot < 0) return 0;
+    ObjectManager *mgr = objman_get_global();
+    int linked = 0;
+    for (int i = 0; i < g_door_count; i++) {
+        AgdDoorRecord *rec = &g_door_records[i];
+        if (getenv("HH_DOOR_LINK_TRACE"))
+            fprintf(stderr, "[agd] Tuer %u Slot %d '%s' gueltig %d\n", rec->id, rec->handle, rec->name,
+                    door_handle_still_valid(rec));
+        if (!door_handle_still_valid(rec)) continue;
+        GameObject *obj = mgr->slots[rec->handle];
+        int already = 0;
+        for (int k = 0; k < obj->linked_script_count; k++)
+            if (obj->linked_scripts[k] == script_slot) { already = 1; break; }
+        if (already || obj->linked_script_count >= 5) continue;
+        obj->linked_scripts[obj->linked_script_count++] = script_slot;
+        linked++;
+    }
+    return linked;
+}
+
 int agd_item_link_script(int script_slot)
 {
     if (script_slot < 0) return 0;

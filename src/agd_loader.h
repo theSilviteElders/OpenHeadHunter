@@ -384,6 +384,9 @@ int agd_item_object_handle(int index);
  * idempotent, so a caller without a sharp "entered gameplay" edge may retry. */
 int agd_item_link_script(int script_slot);
 
+/* (1046) FUN_8c0558a0 -- the same for every door (no state stamp). */
+int agd_door_link_script(int script_slot);
+
 /* FUN_8c056798 -- (743) dasselbe fuer die DYNO-Saetze mit Flaggenbit 1
  * (Wert 2), den interaktiven. Die DC ruft beide aus FUN_8c095274 heraus.
  * Ohne diesen Aufruf findet obj_use.c nichts: benutzbar ist ein Objekt nur,

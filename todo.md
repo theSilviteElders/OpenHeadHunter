@@ -66417,3 +66417,18 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Gegner und andere Abfragen mit anderen Masken (0x1000 Schuss) nutzen die Hüllen im Port noch nicht.
 
 **Nachtrag (1055): Typradius statt 600.** `RADI` (Typtabelle `0x8c13de50`, Fall 8 bei 0x8c0c01a8) wird lokal gelesen und am Ende nach **`typ+0xc`** geschrieben (0x8c0c04a8); im Port ist das `model->radius`. FUN_8c03fef8 nimmt ein Objekt nur, wenn der Abstand (FUN_8c011526) vom Startpunkt der Abfrage zur Objektmitte unter `typ+0xc + fr4 + fr5` liegt. Für den Gang ist `fr4` = 40 (Kugel); bei der Späh-Abfrage 0x8c10421e ist es 40.0 mit `fr5` = 0.0. `dyn_hull_hit()` rechnet jetzt so. Messung unverändert: Tür zu −11022, `HH_DYN_HULLS=0` −11328. Regression `err=0`.
+
+## (1056) Späh-Kugel prüft auch die Objekthüllen; der Wegtest bleibt statisch
+
+**ROM:**
+- Die Zielkugel beim Spähen (0x8c10421e) ruft dieselbe `FUN_8c03fef8(punkt, …, 0x100, 40.0, 0.0)` wie der Gang. Sie sieht also auch Türen, Kisten usw. aus (1055).
+- Der Wegtest danach (0x8c104260) ist `FUN_8c046e96(G_8c148cb8, …, 2)` gegen **einen** statischen Baum, also ohne Objekthüllen.
+
+**Port:**
+- `hero_body.c` exportiert `hero_dyn_hull_hit()`.
+- `hero_wall.c` `peek_sphere_blocked()` prüft auf ihren acht Strahlen zusätzlich die Hüllen; der Wegtest bleibt bewusst nur statisch (Kommentar).
+- Kontrollarm `HH_DYN_HULLS=0` (gemeinsam mit dem Gang).
+
+**Messung:**
+- S05_LAB-Kiste aus (1038): Beide Arme spähen gleich, Seite −1 nach (−5534, 353), denn dort steht kein Objekt.
+- **Der sperrende Fall ist ungemessen.** Dafür braucht es eine Außenkante mit einer Tür oder einer dynamischen Kiste in 40 Einheiten Abstand vom Spähziel.

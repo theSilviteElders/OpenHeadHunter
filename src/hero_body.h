@@ -29,4 +29,10 @@ struct GameObject;
 /* Returns the number of pushes applied (0 = he stood clear). */
 int hero_body_resolve(struct GameObject *o);
 
+/* (1055) FUN_8c03fef8's dynamic half for one segment a -> b: the COLS hulls
+ * (mask 0x100) of every other object in reach.  Nearest hit as t in [0,1]
+ * plus the (unnormalised) triangle normal; 0 when none. */
+int hero_dyn_hull_hit(const struct GameObject *self, const float a[3], const float b[3],
+                      float *t, float n[3]);
+
 #endif

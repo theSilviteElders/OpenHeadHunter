@@ -17,7 +17,8 @@
  * transform (obj_local_to_world, the renderer's mapping; door hulls hang
  * on the root) and tests the same eight body probes against them; the
  * reach test is the ROM's (type radius + 40 + length).
- * Returns the nearest hit along a <- b, or 0.  HH_DYN_HULLS=0 = alt. */
+ * Returns the nearest hit along a <- b, or 0.  HH_DYN_HULLS=0 = alt.
+ * hero_wall.c's peek sphere (0x8c10421e, the same function) uses it too. */
 static int seg_tri(const float a[3], const float b[3], const float p0[3], const float p1[3],
                    const float p2[3], float *t_out, float n_out[3])
 {
@@ -41,7 +42,7 @@ static int seg_tri(const float a[3], const float b[3], const float p0[3], const 
     return 1;
 }
 
-static int dyn_hull_hit(const GameObject *self, const float a[3], const float b[3], float *t, float n[3])
+int hero_dyn_hull_hit(const GameObject *self, const float a[3], const float b[3], float *t, float n[3])
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_DYN_HULLS"); on = !(e && e[0] == '0'); }
@@ -98,7 +99,7 @@ int hero_body_resolve(GameObject *o)
             ActHit h;
             int st = asb_collision_query_segment(a, b, &h);
             float dt_ = 0.0f, dn[3];
-            if (dyn_hull_hit(o, a, b, &dt_, dn) && (!st || dt_ < h.t)) {   /* (1055) */
+            if (hero_dyn_hull_hit(o, a, b, &dt_, dn) && (!st || dt_ < h.t)) {   /* (1055) */
                 st = 1; h.t = dt_; h.normal[0] = dn[0]; h.normal[1] = dn[1]; h.normal[2] = dn[2];
             }
             if (!st) continue;

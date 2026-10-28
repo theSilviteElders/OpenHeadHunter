@@ -349,6 +349,10 @@ int agd_door_id_from_object(int handle);
 /* FUN_8c055508 + `+0xc` -- door id -> objman slot, or -1.  This is API[345]. */
 int agd_door_object_from_id(int id);
 
+/* (1042) FUN_8c055084's DOOR +0x04: 1 = wider in x than in z (the hero
+ * passes along z), 0 = the other way, -1 = unknown. */
+int agd_door_axis(int id);
+
 /* FUN_8c08ffba -- objman slot -> ITEM-table *index*, or -1.  This is API[320].
  * Note the asymmetry with doors, which is real and not a transcription slip:
  * the door lookup returns a stored id field, the item lookup returns the

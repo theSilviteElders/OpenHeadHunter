@@ -1476,6 +1476,32 @@ int agd_door_object_from_id(int id)
     return -1;
 }
 
+/* (1042) FUN_8c055084, 0x8c0550de..0x8c05518c: the record's +0x04, from
+ * the door model's own points -- the largest |dx| and |dz| over every pair
+ * (= the extents), model space, unrotated; 1 when the door is wider in x
+ * than in z.  The DC walks its first mesh (+0x50 points, +0x3c count);
+ * the port's model is merged, so all of its points.  -1 = no door/model. */
+int agd_door_axis(int id)
+{
+    for (int i = 0; i < g_door_count; i++) {
+        if (g_door_records[i].id != (uint16_t)id) continue;
+        if (!door_handle_still_valid(&g_door_records[i])) return -1;
+        const GameObject *obj = objman_get_global()->slots[g_door_records[i].handle];
+        const AOBModel *m = obj->aob_model;
+        if (!m || m->vertex_count <= 0) return -1;
+        float x0 = m->vertices[0].x, x1 = x0, z0 = m->vertices[0].z, z1 = z0;
+        for (int k = 1; k < m->vertex_count; k++) {
+            const AOBVertex *v = &m->vertices[k];
+            if (v->x < x0) x0 = v->x;
+            if (v->x > x1) x1 = v->x;
+            if (v->z < z0) z0 = v->z;
+            if (v->z > z1) z1 = v->z;
+        }
+        return (x1 - x0) > (z1 - z0) ? 1 : 0;
+    }
+    return -1;
+}
+
 int agd_item_index_from_object(int handle)
 {
     if (handle < 0) return -1;

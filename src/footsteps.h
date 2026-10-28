@@ -41,6 +41,10 @@ void footsteps_tick(float moved, unsigned material, const float pos[3]);
  * caller then uses footsteps_tick(). */
 struct GameObject;
 int  footsteps_tick_hero(const struct GameObject *o, int moving, unsigned material);
+/* (1068) the ground material under the hero as the DC has it (GBSP
+ * triangle +0x08, G_8c240300/G_8c2e2154); HH_STEP_MATERIAL_COL=1 returns
+ * `col_material` (the _col layer's) instead. */
+unsigned hero_ground_material(const struct GameObject *o, unsigned col_material);
 /* (1066) FUN_8c0fb6f0's steps for enemy `slot` (one phase per slot). */
 void footsteps_tick_enemy(int slot, const struct GameObject *o);
 

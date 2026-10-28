@@ -66332,3 +66332,9 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 **Folgerung**, offen und nicht verfolgt: Das Tor öffnet die Aufzugfahrt aus S27_HQ_2 (Modal (740)) bzw. deren Ankunftsereignis. Beim Direktstart des Archivs gibt es diese Fahrt nicht; der Ankunftsort aus `S27_HQ_2_AS` liegt in der Kabine.
 - Für einen Direktstart ist der Registraturpunkt (−13097, 83, −1518) der richtige, dort läuft Jack frei ((723)).
 - Nächster Schritt wäre, den Aufzugsweg HQ_2 → HQ_1 durchzuspielen (`HH_ELEVATOR_TEST`).
+
+**Nachtrag (1052), S27_HQ_2 (Katalog 14):**
+- Jack startet auch dort in der Kabine (−11700, 492, 540).
+- `S27_HQ_2_AS` ruft API[471] (Aufzug-Modal) am **Ende des Ereignis-1-Handlers** (Befehl 340). Der folgende Ereignis-6-Handler (343 ff.) ist aber die gewöhnliche Tür-/Item-Benutzung (API[344]/[320]/[250] auf Tür 0), keine Etagenwahl wie in S48_HQ_2 ((739)).
+- `HH_ELEVATOR_TEST=600:1` bewirkt dort nichts; Jack bleibt stehen.
+- Die S27-Aufzüge hängen also anders zusammen als die in S48. Das ist der in der Aufzug-Notiz vermerkte Sonderfall „ohne YIELD“. Offen: Wie gibt die DC die Etagenwahl in S27 an das Skript zurück?

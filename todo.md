@@ -66711,3 +66711,9 @@ Offen aus (1059)/(1061).
 **Offen:**
 - Die Rückfallstrecke `footsteps_tick()` (ohne Gangclip) nimmt weiter das Material des Rufers.
 - Die Gegnerzweige `G_8c240300 == 2/8` aus (1066) sind nicht gebaut.
+
+**Nachtrag (1068): auch die Wasserprüfung der Rolle liest jetzt den GBSP-Boden; gemeinsame Funktion `hero_ground_material()`**
+- `G_8c2e2154` ist die Kopie von `G_8c240300` im Heldentakt (0x8c103368). `hero_roll.c` prüfte `== 5` (Wasser) bisher gegen `_col` und nimmt jetzt `hero_ground_material()` (`footsteps.c`). Schritte und Rolle teilen sich den Kontrollarm `HH_STEP_MATERIAL_COL=1`.
+- SXX_MALL_SEWER (80): GBSP und `_col` melden beide 5 (78 Bilder). Die Rolle aus (1020) spritzt weiter: „Wasser: All_Water_Splash_Right_Low gestartet“.
+- Regression 11/15/27 `err=0`.
+- **Weitere ROM-Leser von `G_8c2e2154`, im Port nicht geprüft:** 0x8c1005e4..0x8c1005f0 (Weiche 5/2/6/7), 0x8c106b46/0x8c106c2c/0x8c106cec (`== 5`, Fortbewegung), 0x8c107cd6/0x8c107d64 (`== 5`, Zustand 3 Rolle).

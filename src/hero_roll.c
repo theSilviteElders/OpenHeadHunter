@@ -10,6 +10,7 @@
 
 #include "hero_crouch.h"
 #include "object.h"
+#include "footsteps.h"
 #include "positional_audio.h"
 #include "root_motion.h"
 #include "asb_level.h"
@@ -99,7 +100,8 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
         const AoaClip *c = &jack->anim->clips[s_clip];
         s_frame++;                                               /* FUN_8c100b8c */
         if (s_frame < c->frame_count) apply_frame(jack, c, s_frame);
-        int water = (jack->phys_ground_material & 0xfu) == 5u;   /* G_8c2e2154 == 5 */
+        /* G_8c2e2154 == 5 -- (1068) the GBSP ground's material, not _col's */
+        int water = (hero_ground_material(jack, jack->phys_ground_material & 0xfu) & 0xfu) == 5u;
         if ((s_kind == 37 && s_frame == 4) || (s_kind == 38 && s_frame == 8)) {
             pos_audio_emitter_start("WalkSounds\\BodyFall2", jack->pos[0], jack->pos[1], jack->pos[2],
                                     0.0f, 1000.0f, 0.3f, 0, 1);

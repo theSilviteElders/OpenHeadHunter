@@ -89,6 +89,20 @@ static void play_step(unsigned material, const float pos[3], float gain)
                 h >= 0 ? "playing" : "no sample in this archive"); }
 }
 
+/* (1068) G_8c240300 / G_8c2e2154 (0x8c103368): the GBSP ground
+ * triangle's +0x08 under the hero, 0 with none.  `col_material` is what
+ * the caller's _col probe found; HH_STEP_MATERIAL_COL=1 hands that back
+ * instead (the port's old source). */
+unsigned hero_ground_material(const GameObject *o, unsigned col_material)
+{
+    static int col = -1;
+    if (col < 0) { const char *e = getenv("HH_STEP_MATERIAL_COL"); col = (e && e[0] == '1'); }
+    if (col || !o) return col_material;
+    float gy; int surf = 0;
+    if (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, &surf)) surf = 0;
+    return (unsigned)surf;
+}
+
 /* (1065) The DC trigger, hero side (0x8c10682e..0x8c106a12): gait phase
  * ctx+0x2c, last frame's in ctx+0x30, += the pose rate (+0x41c of the pose
  * the weapon module samples) and wrapped to [0,1); a step when it crosses
@@ -131,13 +145,7 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
          * on G_8c240300 (0x8c10336e..0x8c10337c), which that probe writes
          * from the triangle's +0x08 (0x8c077f86 / 0x8c0783d0) and clears to
          * 0 with no triangle under him.  HH_STEP_MATERIAL_COL=1 = alt. */
-        static int col = -1;
-        if (col < 0) { const char *e = getenv("HH_STEP_MATERIAL_COL"); col = (e && e[0] == '1'); }
-        if (!col) {
-            float gy; int surf = 0;
-            if (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, &surf)) surf = 0;
-            material = (unsigned)surf;
-        }
+        material = hero_ground_material(o, material);
         float rate = 1.0f / (n - 1.0f);                       /* one pass per cycle */
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */
         if (gain > 1.0f) gain = 1.0f;

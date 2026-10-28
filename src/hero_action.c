@@ -215,6 +215,17 @@ int hero_action_tick(GameObject *hero, float dt)
     int f = clip_frame(hero);
     /* 0x8c10881e: in the first +0x304 frames he goes on gliding at 0.1 */
     if (f < g.follow) glide(hero, 1.0f - powf(0.9f, ticks));
+    {   /* HH_HERO_ACTION_SHOT=<datei>[:<bild>]: ein Bild bei diesem Clipbild (Vorgabe 12) */
+        static int done = 0;
+        const char *e = getenv("HH_HERO_ACTION_SHOT");
+        if (e && !done) {
+            char path[512]; int at = 12;
+            snprintf(path, sizeof path, "%s", e);
+            char *c = strrchr(path, ':');
+            if (c && c[1] >= '0' && c[1] <= '9') { at = atoi(c + 1); *c = 0; }
+            if (f >= at) { done = 1; void kmySaveScreenshot(const char *p); kmySaveScreenshot(path); }
+        }
+    }
     for (int k = g.last_frame + 1; k <= f; k++) {
         if (g.duration && k == g.fade_from)
             screen_fade_start(0, g.duration, 1);             /* FUN_8c070114(0, 1, d) */

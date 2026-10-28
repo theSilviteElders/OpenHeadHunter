@@ -66740,3 +66740,37 @@ Gefunden über den Leser von `G_8c2e2154` bei 0x8c1005e4 aus (1068).
 - Regression 11/15/27 `err=0`.
 
 **Nicht nachgebaut:** Die Gegnerwaffen werfen auf der DC vermutlich eigene Hülsen; nicht untersucht.
+
+## (1070) Wasser: Spritzer bei jedem Schritt gebaut; KORREKTUR zu (1015): die Rolle startete die falschen Spritzer-Emitter
+
+**Belegung der Emitterfelder** (Einrichtung FUN_8c101c4x, 0x8c101c76..0x8c101d2e). Jedes Paar ist „`r8` = ctx + Versatz, Name, FUN_8c0ca314, Ergebnis nach `@r8`“:
+
+| Feld | Emitter |
+|---|---|
+| `+0x3fc` | `All_Water_Splash_Left` |
+| `+0x400` | `All_Water_Splash_Right` |
+| `+0x404` | `All_Water_Splash_Left_Low` |
+| `+0x408` | `All_Water_Splash_Right_Low` |
+| `+0x40c` | `All_Water_Splash_Neck` |
+| `+0x410` | `All_Water_Splash_Stomach` |
+| `+0x414` | `Wet_Raindrops_Head` |
+| `+0x418` | `Wet_Raindrops_Shoulder_Left` |
+| `+0x41c` | `Wet_Raindrops_Shoulder_Right` |
+
+**Korrektur zu (1015):**
+- Die Rolle setzt bei Clip 37 `G_8c152104 = 5` (0x8c107c4a) und bei Clip 38 `G_8c15210c = 5` (0x8c107c84). Der Heldentakt startet damit `ctx+0x410` bzw. `ctx+0x40c` (0x8c10aed0/0x8c10af20).
+- Das ist **37 = Stomach, 38 = Neck**. (1015) las die Felder einen Platz verschoben und spielte `Neck`/`Right_Low`.
+- `hero_roll.c` ist berichtigt; Kontrollarm `HH_ROLL_SPLASH_OLD=1`.
+
+**Neu, Gehen im Wasser** (`G_8c2e2154 == 5`):
+- Bei jedem Aufsetzer (0,1/0,6) startet `ctx+0x3fc` `All_Water_Splash_Left`, wenn `Takt · 3600/190 · 0,4 ≥ 0,5`, sonst `ctx+0x404` `…_Left_Low` (0x8c106b46/0x8c106c2c). Beide Aufsetzer nehmen den **linken**, wie im ROM. Bei 30 Hz ergibt auch RUN nur 0,40, es spielt also praktisch immer `_Left_Low`.
+- In jedem Bild im Wasser starten die drei `Wet_Raindrops`, sofern `ctx+0x414 ≠ −1` (0x8c106cec..0x8c106d54). FUN_8c0cace2 überspringt laufende Emitter, ebenso der Port.
+- Port: `footsteps_tick_hero()` → Spritzer; `water_drops_tick()` → Tropfen. Kontrollarm `HH_WATER_FX=0`.
+
+**Messung SXX_MALL_SEWER (80):**
+- `HH_WALK_TEST=500:900`: 20 × `All_Water_Splash_Left_Low` gestartet.
+- Die Tropfen sind „nicht am Modell“: Sie gibt es nur an `JACK_WET.AOB` (Regenlevel). Dort greift der Code, sonst ist `ctx+0x414 = −1`, wie auf der DC.
+- Rolle vorwärts (Clip 38): `All_Water_Splash_Neck`. Seitwärts (Clip 37): `All_Water_Splash_Stomach`. Alle vier Spritzer-Emitter gibt es an jedem Jack-Modell (JACK, JACKHALFACTION, JACKACTIONOUTFIT, JACK_WET).
+- Regression 11/15/27 `err=0`.
+
+**Nicht gebaut:** der 20-%-Zusatzklang je Schritt (0x8c106a44..0x8c106aba, Gruppen `S[0x58]`/`S[0x60]`, 0,1).

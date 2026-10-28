@@ -121,6 +121,18 @@ static int line_of_sight(const GameObject *hero, const GameObject *o)
  * Skriptplatz, oder -1. */
 static int candidate_script(const GameObject *o)
 {
+    {   /* HH_USE_WHY=<slot>: die vier Pruefgroessen eines Objekts, einmal */
+        static int why = -2, done = 0; static long seen = 0;
+        if (why == -2) { const char *e = getenv("HH_USE_WHY"); why = e ? atoi(e) : -1; }
+        ObjectManager *mm = objman_get_global();
+        if (why >= 0 && !done && o && why < mm->count && mm->slots[why] == o && ++seen >= 900) {
+            done = 1;
+            fprintf(stderr, "[use] Objekt %d '%s': aktiv %d sichtbar %d Skripte %d Verb 0x%x Handler6 %d\n", why,
+                    o->name, !!(o->flags & OBJ_FLAG_ACTIVE), !!(o->flags & OBJ_FLAG_VISIBLE),
+                    o->linked_script_count, o->state_machine,
+                    o->linked_script_count > 0 ? script_has_handler(o->linked_scripts[0], 6) : -1);
+        }
+    }
     if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) return -1;
     /* (985) 0x8c09deaa: `mov.b @(3,r14)` -- ein VERSTECKTES Objekt (obj+3 = 0,
      * API[21]) ist kein Kandidat.  Die drei anderen Pruefungen der Schleife

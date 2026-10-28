@@ -66176,3 +66176,31 @@ Regression (siehe (1043)) unverändert.
 **Rückfallwege** von 248/249/250 übergeben jetzt ebenfalls das Objekt.
 
 Regression `reg.sh 11 15 26`: err=0.
+
+## (1046) Skripttüren sind jetzt mit der echten Geste benutzbar: zwei fehlende ROM-Stücke (Tür-Skriptverknüpfer FUN_8c0558a0, Verb 0x37 beim Rücklauf); ohne Sonde in S27_HQ_3 gemessen
+
+**Befund:** In S27_HQ_3 fand die Taste E vor Tür 7 kein Ziel. Die Kandidatenprüfung FUN_8c09ddfc (0x8c09dea8..0x8c09debe) verlangt `obj[0] == 3`, `+3`, `+0x1e0` ≠ 0 (angehängte Skripte) und `+0x1ea` ≠ 0 (Verb). Bei Türen fehlte im Port beides.
+
+1. **FUN_8c0558a0(Skript)**, gefunden über die Literalsuche nach der Türtabelle 0x8c14b0a0:
+   - Hängt das Skript an jede Tür (`obj+0x18c[obj+0x1e0++]`).
+   - Aufgerufen bei 0x8c0953b8 in FUN_8c095274 mit `G_8c151dec`, neben dem Item- und dem DYNO-Verknüpfer.
+   - Setzt keine Zustandsmaschine.
+   - Neu: `agd_door_link_script()`, gerufen aus `asb_items_link_level_script()` (WIP `asb_api.c`). Ausgabe: `DOOR: level script (slot 2) linked to 19 door(s)`.
+2. **Verb beim Rücklauf:**
+   - FUN_8c0552c0 (vorwärts) setzt `+0x1ea` = 0 (0x8c0553d6), FUN_8c0553e4 (rückwärts) setzt **0x37** (0x8c0554fc). Der Port schrieb in beiden Fällen 0 (`door_arm`).
+   - `door_post_init` setzt 0x37 und läuft dann die Tür auf ihre Startlage. So blieb jede rückwärts gestellte Tür unbenutzbar.
+   - Kontrollarm `HH_DOOR_VERB_ZERO=1`.
+
+**Gemessen ohne Sonde** (Katalog 15; `HH_HERO_GOTO=500:-11000:1109:27:1.5708 HH_KEYS=700:E:3`):
+- `[use] Ziel: Objekt 707, Skript 2, Verb 55 'Open', 66 Einheiten, Sicht frei`.
+- `Taste → Ereignis 6 (707, 0) an S27_HQ_3_AS.ASB` → `API[250] Tuer 7` → `Modus 2 OPEN_DOOR_ONE`.
+- `repair_path_edge 'Path_Search_01'` → Meldung Objekt 707 → **Ende auf (−11130, 1001, 27)**, jenseits der Tür → `kein Ziel mehr`.
+- Danach Verb 0: die Tür ist vorwärts gelaufen, also offen.
+
+**Prüfhilfen:**
+- `HH_USE_WHY=<slot>` (`obj_use.c`): die vier Prüfgrößen eines Objekts beim 900. Aufruf.
+- `HH_DOOR_LINK_TRACE=1` (`agd_loader.c`).
+
+Regression `reg.sh 11 15 26`: err=0.
+
+**Offen:** Ob mehr Türen jetzt zu früh benutzbar sind, hängt an den Skripten (API[43] setzt das Verb). Beim Spielen beobachten.

@@ -66844,3 +66844,15 @@ Port-Eigenheit aus (1072): In SXX_MALL_SEWER spielte gleich zu Beginn `JackFoots
 - Levelstart: 0 Landungen (vorher 1).
 - Fall aus 300 Höhe (`HH_HERO_GOTO=500:2188:158:27825:0`): Landung bei −142, Klang spielt.
 - Regression 11/15/27 `err=0`.
+
+## (1074) Befund: Gegnerschritte hängen nicht vom Boden ab; die Klassenzweige betreffen nur cd2
+
+Offen aus (1066). FUN_8c0fb6f0, beide Aufsetzer (0x8c0fc5c6.., 0x8c0fc75e..):
+
+- **Material** `G_8c240300 == 2 / 8` (0x8c0fc656, 0x8c0fc7c2): Die drei Zweige sind Befehl für Befehl gleich, nur der Standardzweig schreibt zusätzlich die Reichweite 1200 nach `@(44,r15)`. Alle rufen `FUN_8c0d5640(Emitter, G_8c2400b8, Takt-Lautstärke)`. **Ein Gegner klingt überall nach Beton**; der Port tut das schon.
+- **Verhaltensklasse** `aiobj+0x28`:
+  - Klasse 4 (Adam1) ist beim ersten Aufsetzer still (0x8c0fc620).
+  - Klasse 3 (Gladiator) spielt `FUN_8c0d686c(G_8c240144, FUN_8c0b6cc4(10, 11) bzw. (9, 11), 0, 1.0)`. `G_8c240144` ist Gruppe 0x30, die Gladiator-Bank aus FUN_8c0767b4 mit 13 Plätzen: 0 `AQCry1` … 9/10/11 `AQFOOT1/2/3`, 12 `AQCHEER2` (0x8c0767b4..0x8c076952).
+  - Beide Gegner leben nur auf **cd2** (`SXX_AQ_MAIN`, `SXX_LAB_BOSSROOM`): **nicht gebaut**.
+
+Nebenbefund: Die Gladiator-Clips heißen ohne Typpräfix (`WALK`, `RUN`, `WALK_WOUNDED`). Der Namensfilter von `footsteps_tick_enemy` würde sie übersehen. Das ist für cd2 wichtig, falls sie je kommt.

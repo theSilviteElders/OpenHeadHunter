@@ -66111,3 +66111,8 @@ Regression `reg.sh 11 15 27`: err=0.
 - Ein Bild der Türgeste.
 - Ob posB im Raum liegt, mit `act_probe.py` gegenprüfen.
 - Die echte Benutzungsgeste (Taste E, `obj_use.c`) vor einer Skripttür messen.
+
+**Nachtrag (1042), posB gegengeprüft** (`act_box.py` auf `E2_HQ_3_COL.ACT`, Kasten x −11200..−10950, z −60..110):
+- Die Wand ist eine Scheibe bei x −11060..−11071 mit Türöffnung z −18..72 (Rahmenflächen 3043–3234); deren Mitte z ≈ 27 ist P.z.
+- Auf der −x-Seite liegt eine Decke y 1398 über x −11370..−11071, Boden 1002.
+- posB (−11130, 1002, 27) steht also 60 hinter der Wand im Nachbarraum, auf Bodenhöhe, mitten in der Öffnungsachse. Die Tür führt wirklich hindurch.

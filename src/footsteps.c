@@ -242,6 +242,11 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
  * playing gait clip.  Not modelled: ai+0x28 == 4 (silent) / == 3 (variant
  * 10..11).  `slot` keeps one phase per enemy.  HH_ENEMY_STEPS=0 = alt. */
 #define ENEMY_STEP_SLOTS 64
+/* (1074) The material branches (G_8c240300 == 2 / 8, 0x8c0fc656) are
+ * byte-identical to the default bar the reach store: an enemy steps on
+ * concrete everywhere.  The class branches (aiobj+0x28: 4 Adam1 silent at
+ * 0.1, 3 the Gladiator's AQFOOT1..3 from group 0x30) only concern cd2
+ * (SXX_AQ_MAIN, SXX_LAB_BOSSROOM) and are not built. */
 void footsteps_tick_enemy(int slot, const GameObject *o)
 {
     static int on = -1;

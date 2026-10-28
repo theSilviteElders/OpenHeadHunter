@@ -66296,3 +66296,23 @@ Regression `reg.sh 11 15 27`: err=0.
 **Beide Änderungen liegen in WIP-Dateien** (`asb_api.c`, `object.c`), nicht committet.
 
 **Offen:** Der Bodenfang betrifft jeden Level. Beim Spielen auf Treppen und Rampen achten, wo der Aufstieg bisher über die +500-Regel lief; dort jetzt Stufe 50, wie auf der DC.
+
+## (1051) Nachprüfung zu (1050): der neue Ankunftsboden ändert nur den falschen Fall
+
+Ankunftsorte gegen den Kontrollarm (`HH_SPAWN_GBSP=0`, bei 32/52 zusätzlich `HH_SNAP_FROM_500=1`):
+
+| Katalog | neu | alt | (712) |
+|---|---|---|---|
+| 12 S22_GS | 527 | 527 | −352 |
+| 27 S48_HQ_2 | 492 | – | 492 |
+| 32 | −349 | −349 | – |
+| 52 | −352 | −352 | – |
+| 15 S27_HQ_3 | **1000** | 1392 | 1392 |
+| S48_HQ_4 über die Leiter aus (1043) | 1524 | – | 1525 |
+
+- Bei Katalog 12 sind beide Arme gleich; der Wert −352 aus (712) gehört zu einem früheren Ankunftsort, nicht zum neuen Fix.
+- Die Zuordnung der (712)-Liste zu 32/52 war vermutlich vertauscht.
+- Die Liste in (712) führte **15 → 1392** als richtig. Das war schon damals das Dach.
+- Die `floor … at Y 1734` in der Zeile „level spawn“ ist nur der nächste Flächenmittelpunkt der Eingangswahl, kein Boden.
+
+Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen Boden mit Normale nach oben fand, liefert FUN_8c077d9c denselben.

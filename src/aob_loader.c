@@ -1247,6 +1247,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
     /* The PSYS emitter currently open, or NULL. PSYS/PSYE bracket the block;
      * NAME, PPAR, POBJ and NODE inside it belong to this emitter. */
     AobEmitter *cur_emitter = NULL;
+    int cur_hull = -1;     /* (1055) the COLS record being read */
 
     AOBParseCtx pc;
     aob_parse_ctx_init(&pc);
@@ -1975,7 +1976,15 @@ static int aob_load_data(const uint8_t *data, int file_size,
              * stay aligned. */
             int end_off;
             int n = parse_poin_verts(data, offset, file_size, tmp_scratch, AOB_MAX_VERTICES, &end_off);
-            (void)n;
+            if (cur_hull >= 0) {   /* (1055) inside COLS: the hull's points */
+                for (int k = 0; k < n && model->hull_nverts < AOB_MAX_HULL_VERTS; k++) {
+                    model->hull_verts[model->hull_nverts][0] = tmp_scratch[k].x;
+                    model->hull_verts[model->hull_nverts][1] = tmp_scratch[k].y;
+                    model->hull_verts[model->hull_nverts][2] = tmp_scratch[k].z;
+                    model->hull_nverts++;
+                    model->hulls[cur_hull].nvert++;
+                }
+            }
             offset = end_off;
             break;
         }
@@ -2087,6 +2096,17 @@ static int aob_load_data(const uint8_t *data, int file_size,
         case TAG('C','O','L','S'): {
             uint16_t cf = 0;
             if (buf_read(&cf, 2, 1, data, &offset, file_size)) model->col_flags |= cf;
+            /* (1055) open a hull record */
+            cur_hull = -1;
+            if (model->hull_count < AOB_MAX_HULLS) {
+                cur_hull = model->hull_count++;
+                model->hulls[cur_hull].flags = cf;
+                model->hulls[cur_hull].node  = 0;
+                model->hulls[cur_hull].vert0 = model->hull_nverts;
+                model->hulls[cur_hull].nvert = 0;
+                model->hulls[cur_hull].tri0  = model->hull_ntris;
+                model->hulls[cur_hull].ntri  = 0;
+            }
             break;
         }
 
@@ -2096,18 +2116,29 @@ static int aob_load_data(const uint8_t *data, int file_size,
             uint16_t v = 0;
             if (buf_read(&v, 2, 1, data, &offset, file_size) && cur_emitter)
                 cur_emitter->node = v;
+            if (cur_hull >= 0) model->hulls[cur_hull].node = v;   /* (1055) */
             break;
         }
 
         case TAG('F','A','C','E'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
-            offset += (int)cnt * 6;
+            int face_start = offset;
+            if (cur_hull >= 0) {   /* (1055) keep the hull's triangles */
+                for (int k = 0; k < cnt && model->hull_ntris < AOB_MAX_HULL_TRIS; k++) {
+                    uint16_t t3[3];
+                    if (!buf_read(t3, 2, 3, data, &offset, file_size)) break;
+                    memcpy(model->hull_tris[model->hull_ntris++], t3, sizeof t3);
+                    model->hulls[cur_hull].ntri++;
+                }
+                offset = face_start + (int)cnt * 6;
+            } else offset += (int)cnt * 6;
             break;
         }
 
         case TAG('C','O','L','E'):
         case TAG('C','O','L','O'):
+            cur_hull = -1;
             break;
 
         /* Particle-effect emitter sub-format: PSYS/PSYE bare markers, PPAR

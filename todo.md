@@ -66382,3 +66382,36 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - `FUN_8c043e70`, die zweite Abfrage im Gleitstoß bei 0x8c0444a6, ist der rekursive Lauf durch den **statischen** BSP-Baum: Ebene `+0x0..+0xc`, Kinder `+0x14`, Blattpolygone `+0x10` zu 12 Byte, Zahl `+0x1a`, Maske `+0x18`. Keine Objekthüllen.
 - Die Meldungen „Too many nodes/points in CollisionTree.c“ (0x8c133c10/0x8c133c34) gehören zum **`.ACT`-Lader** FUN_8c043126, nicht zu einem Einfügen zur Laufzeit.
 - Damit liest die Heldenbewegung (FUN_8c044e1c → FUN_8c0444e0) nachweislich nur statische Bäume. Eine Türhülle müsste anderswo wirken, etwa über Typ+8 an einer Stelle der Objektkollision. Offen bleiben Ansatz 1 und die Beobachtung im Spiel.
+
+## (1055) GEBAUT: Türen sperren — die COLS-Hüllen gehen in Jacks Gehkollision ein (FUN_8c03fef8)
+
+**Beobachtung vorher:** Mit der neuen Sonde `HH_WALK_DIR="<von>:<bis>:<dx>:<dz>"` (Gehen in eine feste Weltrichtung, WIP `game_main.c`) lief Jack in S27_HQ_3 von (−11000, 27) ungehindert durch die **geschlossene** Tür 7 bis x −11328. Neben der Öffnung (z 150) blieb er an der Wand hängen (−11023): Die statische Schicht hat in der Öffnung nichts.
+
+**ROM:** `FUN_8c03fef8` ist die dynamische Hälfte der Kollisionsabfrage (der Verbraucher, nach dem (1054) suchte):
+- Lauf über die Registrierung `0x8c2e3518`; nur Typ 3, sichtbar (`+3`), `Typ+0x30 ≠ 0`, nicht der Fragende, `obj+0x1e3 ≠ 0`, Abstand < Typradius + Abfrageweite.
+- Je Hülle (`Typ+8`, Anzahl `+6`) mit `(satz+2 & Maske) ≠ 0` wird die Knotenmatrix gesetzt (FUN_8c010080). Die Punkte werden transformiert, und die FACE-Dreiecke (`satz+0x10`, 3 × u16) gehen als Polygone mit Ebene (Kreuzprodukt + `fsrra`) in den Trefferpuffer `0x8c207a5c`.
+- Jacks Gang fragt mit der Maske 0x100 ((1039)).
+
+**Port:**
+- `aob_loader.c/.h` behält die Hüllen jetzt (`hulls[]`, `hull_verts`, `hull_tris`); vorher nur die Flaggen.
+- `hero_body.c` `dyn_hull_hit()`: Die acht Körpersonden prüfen zusätzlich gegen die Hüllendreiecke aller anderen aktiven, sichtbaren Objekte mit Flagge 0x100, umgerechnet über `obj_local_to_world`. Der nähere Treffer gewinnt.
+- Vereinfachungen: Der Typradius wird durch 600 ersetzt, die Knotenmatrix durch die Objektmatrix (Türhüllen hängen an der Wurzel).
+- Kontrollarm `HH_DYN_HULLS=0`.
+
+**Messung S27_HQ_3, (−11000, 27) nach −x:**
+
+| Arm | Bild 600 |
+|---|---|
+| Hüllen an, Tür zu | x −11022 (gesperrt) |
+| `HH_DYN_HULLS=0` | x −11328 (durch) |
+| Hüllen an, Tür 7 vorher geöffnet (`HH_DOOR_USE_TEST=7:300`) | x −11328 (die Hülle schwenkt mit) |
+| Hüllen an, Öffnen erst bei 9999 | x −11022 |
+
+- S27_HQ_1, Kabinenausgang aus (1053) mit E: unverändert (−11965, 199, 541).
+- Regression 11/15/27: `err=0`.
+- **Zählung:** In den entpackten Archiven tragen 41 von 79 COLS-Blöcken 0x100: Türen, `CRATESMALL`, `CRATEWOODHIGH`, `DSO_HQ2_WINDOW_02/03`, `E3_HQ3_FREIGHTCOLL`, `E3_HQ_2_FREIGHT_ELEVATOR`. Die sperren jetzt ebenfalls.
+
+**Offen:**
+- Typradius statt 600.
+- Hüllen an Knoten ≠ 0 (die Knotenmatrix).
+- Gegner und andere Abfragen mit anderen Masken (0x1000 Schuss) nutzen die Hüllen im Port noch nicht.

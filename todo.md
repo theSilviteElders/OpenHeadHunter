@@ -66316,3 +66316,19 @@ Ankunftsorte gegen den Kontrollarm (`HH_SPAWN_GBSP=0`, bei 32/52 zusätzlich `HH
 - Die `floor … at Y 1734` in der Zeile „level spawn“ ist nur der nächste Flächenmittelpunkt der Eingangswahl, kein Boden.
 
 Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen Boden mit Normale nach oben fand, liefert FUN_8c077d9c denselben.
+
+## (1052) S27_HQ_1: Jack bleibt auch mit beweglichen Türen im Lastenaufzug. Die Aufzugtüren sind dort „defekt“ geskriptet, das Tor gehört zur Fahrt aus HQ_2
+
+**Gemessen** (Katalog 13; `HH_WALK_TEST=400:900`, neue Ortsausgabe `HH_HERO_POS_EVERY=<n>` in WIP `game_main.c`):
+- Start (−11720, 199, 540), auf dem GBSP-Boden wie (1050).
+- Jack kommt beim Gehen nur nach (−11686, 199, 504), etwa 50 Einheiten, und dreht sich auf −69°.
+- (723) maß 34.
+
+**Skript S27_HQ_1_AS:**
+- Die Aufzugtüren sind die AGD-Türen 3/4 (`E2_HQ_1_FREIGHT_ELEVATOR_DOOR_01/02`, Klasse 1 = Schiebetür, Weg 120/−110). Beim Start fahren sie nicht.
+- Benutzt man sie (Ereignis 6, Befehl 517 ff.), meldet das Skript per API[352] „The freight elevator's out of order.“. Nur Tür 0 hat dort `API[250]`.
+- Der Ereignis-1-Handler baut die Kisten (API[14]/[15]/[328]/[329]) und spielt `HQ\LiftOpenGate`. Ein Öffnen von Tür 3/4 kommt darin nicht vor.
+
+**Folgerung**, offen und nicht verfolgt: Das Tor öffnet die Aufzugfahrt aus S27_HQ_2 (Modal (740)) bzw. deren Ankunftsereignis. Beim Direktstart des Archivs gibt es diese Fahrt nicht; der Ankunftsort aus `S27_HQ_2_AS` liegt in der Kabine.
+- Für einen Direktstart ist der Registraturpunkt (−13097, 83, −1518) der richtige, dort läuft Jack frei ((723)).
+- Nächster Schritt wäre, den Aufzugsweg HQ_2 → HQ_1 durchzuspielen (`HH_ELEVATOR_TEST`).

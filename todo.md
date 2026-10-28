@@ -66499,3 +66499,20 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Regression 11/15/27 `err=0`.
 - **Einen sichtbaren Unterschied habe ich bisher nicht gefunden.**
 - Auf Treppen ändert sich `HGT_` (138/58). Der ROM-Versatz schwankt dort also mit dem Clip; der Port hält ihn fest.
+
+## (1059) Treppe nach dem Bodenfang aus (1050) geprüft: auf- und abwärts in Ordnung (S37_39_MALL_STAIRS, Index 23)
+
+**Kollision der Treppe (`E3_MALL_STAIRS_COL.ACT`):**
+- Die Stufen tragen Kategorie 0x0e3 (Boden, Schuss, Decal, Kamera).
+- Etwa 70–90 tiefer liegt eine Schräge 0x021 (Boden + Klang, Masken `0x840`). Das ist die **Unterseite** der Treppe, keine Rampe zum Begehen.
+- Fußpodest bei y 933 (z 21900..21950).
+
+**Abwärts** von (3770, 1194, 21380) nach +z (`HH_WALK_DIR`): Jack folgt den Stufen Bild für Bild. Abweichung zu `act_probe` je 6 Bilder −21..+9, im Mittel etwa die halbe Stufenhöhe von 36. Er landet auf dem Podest bei y 932.
+
+**Aufwärts** vom Podest (3770, 933, 21940) nach −z: y 933 → 979 → 1037 … 1456 in 90 Bildern, etwa 6 je Bild, oben weiter auf 1481.
+
+**Testfalle:** Beim ersten Aufstiegsversuch wich Jack seitlich aus. Das war der Wendebogen: Er stand mit Blick +z und drehte im Gehen um 180°. Der erste Start bei x 3904 lag dadurch neben der Treppe auf dem Gang. Kein Port-Fehler.
+
+**Offen, ohne Befund:**
+- Der Port spielt auf Treppen nicht WALK_STAIRS_UP/DOWN (`HGT_` 138/58).
+- Den ROM-Wähler dieser Clips habe ich nicht gefunden: Die Fortbewegungsclips 0–23 werden nie als Konstante nach `ctx+0x194` geschrieben, sondern berechnet.

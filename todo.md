@@ -66806,3 +66806,28 @@ Offen aus (1070). `api_380` führte die Maske seit (2026-08-26), hatte aber kein
 - Ohne Erzwingen: Maske 0, kein Zusatz.
 - Mit `HH_EXTRA_STEP=1`: 44 Schritte, 3 × `JackWOODCrouchDown` (erwartet 44 · 0,2 · 1/3 ≈ 2,9), gespielt.
 - Regression 11/15/27 `err=0`.
+
+## (1072) Jacks Fall: Schwerkraft aus dem ROM (1800 statt geschätzt 1000) und Landeklang; Rückfall-Schritte mit GBSP-Material
+
+**ROM, Heldentakt 0x8c10a204..0x8c10a338:**
+- Liegt der Boden mehr als 20 unter ihm (nicht in Zustand 11), gilt `ctx+0xc4 = 1`, `ctx+0xc8 = 0`.
+- Je Bild `ctx+0xc8 += 2 · G_8c147b44` (0x8c10a2c6) und `y −= ctx+0xc8` (0x8c10a2de). Das sind **2 Einheiten/Bild² bei 30 Hz = 1800 E/s²**.
+- Beim Aufkommen auf den GBSP-Boden (FUN_8c0791f2): `ctx+0xc4 = 0`, `ctx+0x184 = −0,34` und **immer** `FUN_8c0d686c(G_8c2400e4, 0, 0, 0,28)` (0x8c10a334, ohne Materialprüfung). Das ist Platz 0 von Gruppe 0x18 = `JackFootsJumpWater1`.
+- Diese Gruppe füllt FUN_8c0741b8 nur im Wasserteil (0x8c075234). Das Sample liegt nur in den drei Kanalisationsarchiven (S37_39_MALL_SEWER, …_B, SXX_MALL_SEWER); anderswo bleibt die Landung auch auf der DC still.
+- `S[0x5c]` (Sprunggruppen 21–24) aus der Materialweiche wird im Heldentakt nie gelesen. Leser von 0x15–0x18 gibt es nur bei der Rolle (0x8c107ce6/0x8c107d74) und der Landung.
+
+**Port:**
+- Neues Modul `hero_fall.c/.h`: `hero_fall_gravity()` = 1800 und `hero_fall_landed()` (Klang mit 0,28). Makefile ergänzt.
+- `object.c` (WIP) fällt für den Helden mit dieser Schwerkraft und meldet die Landung, auch dann, wenn die letzten ≤ 50 über den Stufenzweig gefangen werden (`phys_vel_y > 0`).
+- Die Port-Stufe 50 bleibt; die DC-Schwelle 20 passt nicht zu den `_col`-Treppenstufen (~36) des Ports.
+- Kontrollarm `HH_HERO_GRAVITY_OLD=1`. Sonde `HH_HERO_FALL_TRACE=1`.
+
+**Messung SXX_MALL_SEWER** (Jack bei (2188, 158, 27825) abgesetzt, Boden −142, also 300 tief):
+- ROM-Schwerkraft: unten nach **35 Bildern** (60 Hz); √(600/1800) = 0,58 s = 35 Bilder. Landeklang spielt.
+- Kontrollarm: unten nach etwa 45 Bildern (0,77 s), kein Klang.
+- Regression 11/15/27 `err=0`.
+- **Port-Eigenheit:** Auch beim Levelstart kommt ein Landeklang, weil der Port Jack leicht über dem Boden setzt und ihn fallen lässt. Auf der DC steht er sofort.
+
+**Außerdem (WIP `game_main.c`):** Die Rückfallstrecke `footsteps_tick()` (ohne Gangclip, z. B. CROUCH_WALK) bekommt jetzt `hero_ground_material()` statt `_col`. Damit ist der offene Punkt aus (1068) geschlossen.
+
+**Geprüft und verworfen:** Gegner haben im Waffenmodul FUN_8c066550 keine Neigungsfelder und keine Treppenplätze, also keine Treppenclips.

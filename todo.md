@@ -66774,3 +66774,35 @@ Gefunden über den Leser von `G_8c2e2154` bei 0x8c1005e4 aus (1068).
 - Regression 11/15/27 `err=0`.
 
 **Nicht gebaut:** der 20-%-Zusatzklang je Schritt (0x8c106a44..0x8c106aba, Gruppen `S[0x58]`/`S[0x60]`, 0,1).
+
+## (1071) Zusatz-Schrittklang gebaut (API[380] Bit 0): jeder fünfte Schritt schleift oder knickt ein; nur in Zonen von S27_HQ_1
+
+Offen aus (1070). `api_380` führte die Maske seit (2026-08-26), hatte aber keinen Leser.
+
+**ROM 0x8c106a3a..0x8c106aba:** Mit Klangbit 0 (FUN_8c0d741c(0)) und `rand % 10 < 2` kommt hinter dem Schritt ein Zusatz mit 0,1 und Reichweite 1000:
+- `rand % 3 == 0`: Platz 0 der Duckgruppe `S[0x58]` (FUN_8c0d6462).
+- sonst: ein Zufallseintrag der Gruppe `S[0x60]` (FUN_8c0d6228).
+
+**Gruppen je Material** (Weiche 0x8c1033bc..0x8c103426: Beton/Holz/Metall/Wasser → `S[0x64]` 13–16 Gehen, `S[0x60]` 17–20, `S[0x5c]` 21–24 Sprung, `S[0x58]` 25–28 Ducken). Inhalte aus dem Jack-Fall von FUN_8c0741b8:
+
+| Gruppe | Inhalt | Stelle |
+|---|---|---|
+| 0x11 | `JackFootsSCUFFConcrete3/4` | 0x8c074b26 |
+| 0x12/0x13 (Holz/Metall) | leer | – |
+| 0x14 | `JackWaterStandUp`, `JackWaterCrouchDown` | 0x8c0751e6 |
+| 0x19..0x1c | Platz 0 jeweils `Jack<Material>CrouchDown` (Beton 0x8c074c72, Holz 0x8c074eb2, Metall 0x8c0750f6, Wasser 0x8c075262); Platz 1 `…StandUp` | – |
+
+**Port:**
+- `extra_step()` in `footsteps.c` hinter dem Schritt aus `footsteps_tick_hero()`.
+- Kontrollarm `HH_EXTRA_STEP=0`; `HH_EXTRA_STEP=1` erzwingt das Bit (Test).
+- Sonden: `HH_FOOTSTEP_LOG` zeigt die Klangmaske; API[380] meldet sich (WIP `asb_api.c`).
+
+**Korpus:** Nur `S27_HQ_1.ASB` ruft API[380] (4×):
+- `(0, 1)` bei Anweisung 988 im Levelstart und bei Ereignis 8,
+- `(0, 0)` bei Ereignis 12 und Ereignis 15.
+- Im Port geht das Bit beim Start an und gleich wieder aus (Ereignis 12, Startzone). Der Zusatz gilt also nur in bestimmten Bereichen des Levels, wie das Skript es vorgibt.
+
+**Messung S27_HQ_1** (Gang nach −x, Holzboden aus dem GBSP):
+- Ohne Erzwingen: Maske 0, kein Zusatz.
+- Mit `HH_EXTRA_STEP=1`: 44 Schritte, 3 × `JackWOODCrouchDown` (erwartet 44 · 0,2 · 1/3 ≈ 2,9), gespielt.
+- Regression 11/15/27 `err=0`.

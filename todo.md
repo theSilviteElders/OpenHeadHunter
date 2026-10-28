@@ -66648,3 +66648,38 @@ Offen aus (1065). Den ROM-Auslöser hatte (1060) gelesen, damals unter falschem 
 **Nicht nachgebaut:**
 - Die Materialzweige `G_8c240300 == 2`/`== 8` (0x8c0fc656/0x8c0fc65a); sie rufen dieselbe Gruppe mit eigenem Abstand.
 - `KI+0x28 == 4` (still) und `== 3` (Variante 10..11).
+
+## (1067) Treppenclips GEFUNDEN und gebaut: Die DC erkennt keine Treppe, sondern die Neigung des GBSP-Bodens
+
+Offen aus (1059)/(1061).
+
+**Waffenmodul des Helden** FUN_8c10c266 (0x8c10d472..0x8c10d63c):
+- Beim Vorwärtsgehen (`S[0x34]` = Vorwärtsgewicht ≠ 0, `ctx+0x1fc == 0`) und mit `ctx+0xdc ≠ 0` tastet es einen Treppenclip ab.
+- Vorwärts: `ctx+0xd8 < 0` → Tabelle `[0x18]` = **WALK_STAIRS_UP** (Versatz −42), sonst `[0x28]` = **WALK_STAIRS_DOWN** (+42).
+- Rückwärts (`ctx+0xe4 < 0`): die `_AIR`-Varianten `[0x20]`/`[0x30]`.
+
+**Die zwei Werte** (Heldentakt 0x8c10a36e..0x8c10a5e4):
+- `ctx+0xdc` (Steilheit) folgt `min(acos(n.y), 30°) / 30°`.
+- `ctx+0xd8` (Richtung) folgt `asin(n_h · f_h) / (π/2)`.
+- `f` ist die Blickrichtung: FUN_8c09ae84 liefert `m[8..10]`, die z-Zeile, also den **Rückwärts**vektor, und der Code negiert ihn.
+- Rate 0,3, solange das Ziel (dem Betrag nach) größer ist, sonst 0,1, jeweils mal `G_8c147b44` (1 je 30-Hz-Bild). Unter 0,01 wird auf 0 gesetzt (Literale 0x8c10a4f4/0x8c10a6ac).
+
+**Herkunft der Normale:**
+- FUN_8c079230 kopiert sie aus `0x8c2402f0`. Geschrieben wird sie von der GBSP-Bodenabfrage FUN_8c077d9c (memcpy bei 0x8c0783c2/0x8c0786a8/0x8c078a2e/0x8c078cf8, Kreuzprodukt + Normierung), aufgerufen über FUN_8c0791f2.
+- Direkt dahinter liegt das Bodenmaterial `0x8c240300`.
+- **Die Treppe liegt im GBSP als glatte Rampe.** Die `_col`-Stufen sind flach; deshalb fand (1059) die Rampe nicht dort.
+
+**Port:**
+- `asw_ground_probe_normal()` (`asw_loader.c`) liefert zusätzlich die Normale des gewählten Bodendreiecks.
+- Neues Modul `hero_stairs.c/.h`: führt beide Werte nach der ROM-Regel und gibt `WALK_STAIRS_UP`/`_DOWN` oder NULL zurück. Makefile ergänzt.
+- Die Clipwahl in `game_main.c` (WIP) nimmt beim Gehen den Treppenclip und blendet bei einem Wechsel neu über.
+- Kontrollarm `HH_HERO_STAIRS=0`. Sonde `HH_HERO_STAIRS_TRACE=1` (Normale, beide Werte, laufender Clip).
+- Nicht gebaut: die `_AIR`-Varianten beim Rückwärtsgehen; der Port geht nicht rückwärts.
+
+**Messung S37_39_MALL_STAIRS** (Index 23):
+- Aufwärts von (3770, 933, 21940): GBSP-Normale (0, 0,83, 0,56), also 34°, Steilheit 1, Richtung −0,41 → −1, Clip **WALK_STAIRS_UP**. Oben klingt der Wert mit 0,1 ab (0,66 → 0,03), wie im ROM.
+- Abwärts von (3770, 1194, 21380): Richtung +0,35 → +0,99, Clip **WALK_STAIRS_DOWN**.
+- Kontrollarm: 0 Treppenclips. Die Bewegung ist Bild für Bild identisch (z. B. Bild 630: (3904, 1396, 21234) in beiden Armen).
+- Regression 11/15/27 `err=0`.
+
+**Folge:** Jede geneigte GBSP-Fläche ab etwa 0,3° löst auf der DC die Treppenclips aus, auch Rampen. Das ist ROM-treu.

@@ -135,6 +135,9 @@ void                 asw_ground_tris_reset(void);
  * highest triangle at or below y_from (+50), else the lowest above it.
  * Returns 0 when no ground triangle covers the point. */
 int                  asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surface);
+/* (1067) asw_ground_probe plus the triangle's upward unit normal (may be NULL) */
+int                  asw_ground_probe_normal(float x, float y_from, float z, float *out_y,
+                                             int *out_surface, float out_normal[3]);
 #define TAG_OBJS ASW_TAG('O','B','J','S')
 #define TAG_GNDO ASW_TAG('G','N','D','O')
 #define TAG_NAME ASW_TAG('N','A','M','E')

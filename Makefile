@@ -119,6 +119,7 @@ SRC_OBJS = \
     src/hero_crouch.o \
     src/hero_roll.o \
     src/hero_action.o \
+    src/hero_stairs.o \
     src/interaction_ui.o \
     src/punch_grid.o src/radio_screen.o \
     src/puzzle_input.o \

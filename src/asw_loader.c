@@ -2400,8 +2400,19 @@ static int ground_tri_world(const GbspGroundTri *t, float w[3][3])
 
 int asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surface)
 {
+    return asw_ground_probe_normal(x, y_from, z, out_y, out_surface, NULL);
+}
+
+/* (1067) The same probe, also handing out the chosen triangle's normal
+ * (upward, unit): FUN_8c077d9c keeps it in 0x8c2402f0 (memcpy at
+ * 0x8c0783c2/0x8c078a2e, beside the material at 0x8c240300), and the hero
+ * reads it back through FUN_8c079230 for the stair clips (hero_stairs.c). */
+int asw_ground_probe_normal(float x, float y_from, float z, float *out_y, int *out_surface,
+                            float out_normal[3])
+{
     float best_below = -1e30f, best_above = 1e30f;
     int   surf_below = -1, surf_above = -1;
+    float n_below[3] = { 0, 1, 0 }, n_above[3] = { 0, 1, 0 };
     for (int i = 0; i < g_ground_count; i++) {
         const GbspGroundTri *t = &g_ground_tris[i];
         float w[3][3];
@@ -2416,11 +2427,30 @@ int asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surf
         const float eps = -1e-4f;
         if (l1 < eps || l2 < eps || l3 < eps) continue;
         float y = l1 * w[0][1] + l2 * w[1][1] + l3 * w[2][1];
-        if (y <= y_from + 50.0f) { if (y > best_below) { best_below = y; surf_below = t->surface; } }
-        else                     { if (y < best_above) { best_above = y; surf_above = t->surface; } }
+        float n[3] = { 0, 1, 0 };
+        if (out_normal) {
+            float e1[3] = { w[1][0]-w[0][0], w[1][1]-w[0][1], w[1][2]-w[0][2] };
+            float e2[3] = { w[2][0]-w[0][0], w[2][1]-w[0][1], w[2][2]-w[0][2] };
+            n[0] = e1[1]*e2[2] - e1[2]*e2[1]; n[1] = e1[2]*e2[0] - e1[0]*e2[2]; n[2] = e1[0]*e2[1] - e1[1]*e2[0];
+            float l = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+            if (l > 1e-6f) { if (n[1] < 0.0f) l = -l; n[0] /= l; n[1] /= l; n[2] /= l; }
+            else { n[0] = 0; n[1] = 1; n[2] = 0; }
+        }
+        if (y <= y_from + 50.0f) { if (y > best_below) { best_below = y; surf_below = t->surface; memcpy(n_below, n, sizeof n); } }
+        else                     { if (y < best_above) { best_above = y; surf_above = t->surface; memcpy(n_above, n, sizeof n); } }
     }
-    if (surf_below >= 0) { if (out_y) *out_y = best_below; if (out_surface) *out_surface = surf_below; return 1; }
-    if (surf_above >= 0) { if (out_y) *out_y = best_above; if (out_surface) *out_surface = surf_above; return 1; }
+    if (surf_below >= 0) {
+        if (out_y) *out_y = best_below;
+        if (out_surface) *out_surface = surf_below;
+        if (out_normal) memcpy(out_normal, n_below, sizeof n_below);
+        return 1;
+    }
+    if (surf_above >= 0) {
+        if (out_y) *out_y = best_above;
+        if (out_surface) *out_surface = surf_above;
+        if (out_normal) memcpy(out_normal, n_above, sizeof n_above);
+        return 1;
+    }
     return 0;
 }
 

@@ -66474,3 +66474,28 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - **Im Port bleibt der Angel beim Drehen fest:** S22_GS Tür 0 beginnt in beiden Stellungen bei z 15361, Tür 7 bei z ≈ 72. Also benutzt `obj_local_to_world` dieselbe Matrix wie `door_step`.
 - Damit ist die Schwenkrichtung ROM-treu. Die Schnitte in S22_GS (Türen 0/1) stehen so in den Leveldaten; die Dreamcast prüft Tür gegen Wand nie.
 - Die Frage aus (1049) ist erledigt.
+
+## (1058) Höhe der Körperkugel ROM-belegt: Füße + 80; `ctx+0x78` = Fußhöhe
+
+**ROM:**
+- `FUN_8c0ff994` (Positionssetzer, auch Versetzen nach (1041)) kopiert die Position nach `ctx+0x34`, `ctx+0x50..+0x58` und Held+0x50. Danach setzt er **`ctx+0x78 = ctx+0x54 − FUN_8c02026a(clip, 0)`** (0x8c0ffa66).
+- `FUN_8c02026a` tastet den Kanal bei `clip+0xc` ab. Das ist der Platz von **`HGT_`** im `.AOA`-Lader (Tabelle 0x8c13da54, Fall 19 bei 0x8c0bd3e2: Satz zu 8 Byte nach `clip+0xc`, 0x8c0bd3e8).
+- Der Clip kommt über Held+0x24 → Typ+0x18 \[Held+0x1e7\].
+
+**Port-Sonde `HH_HERO_HGT=1`** (`hero_body.c`): `HGT_[0]` von STAND = **98.0**, STAND_HW 95.2, WALK 96.7, WALK_STAIRS_UP 138, WALK_STAIRS_DOWN 58. `HGT_` ist also die Hüfthöhe; der Ursprung des DC-Helden sitzt an der Hüfte.
+
+**Schluss:**
+- `ctx+0x78` = Hüfte − 98 = **Fußhöhe**.
+- Der Versatz aus (1039) `ctx+0x78 − ctx+0x54 + 100` ist Füße − Hüfte + 100. `ctx+0x34` liegt damit bei Füße + 100, der Stoß (20 tiefer) bei **Füße + 80**.
+- Die alte Vermutung „+80, falls ctx+0x78 == ctx+0x54“ stimmte im Ergebnis, nicht in der Begründung.
+
+**Port:**
+- `hero_body_resolve()` prüft bei +80 statt +100. Kontrollarm `HH_BODY_Y=100`.
+- Der Kommentar in `hero_body.h` ist korrigiert.
+
+**Messung:**
+- Tür 7 (1055): beide Arme −11022.
+- Niedrige Theke in S27_HQ_3 (Fläche z 1093, Oberkante 92 über dem Boden), Gang von (−10600, 1000) nach +z: beide Arme halten bei z 1053. Dort sperrt schon die Hüfthöhen-Strecke in `object.c`.
+- Regression 11/15/27 `err=0`.
+- **Einen sichtbaren Unterschied habe ich bisher nicht gefunden.**
+- Auf Treppen ändert sich `HGT_` (138/58). Der ROM-Versatz schwankt dort also mit dem Clip; der Port hält ihn fest.

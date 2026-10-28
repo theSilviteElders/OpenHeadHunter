@@ -12,12 +12,14 @@
  *   ctx+0x34, and result - ctx+0x40 the hero's translation.
  * So Jack keeps 40 units from every _col wall -- the radius the camera's
  * lead point (710) and the wall close-ups depended on -- at a centre
- * about 80 above his feet (if ctx+0x78 == ctx+0x54).
+ * 80 above his feet: (1058) ctx+0x78 = hip - HGT_(clip, 0) is the FEET
+ * (the DC hero's origin is the hip, STAND's HGT_[0] = 98), so ctx+0x34 =
+ * feet + 100 and the sweep, 20 lower, feet + 80.
  *
  * The port's object.c moves him as a point and slides on a waist-height
  * segment; this module adds the sphere as a push-out after that step:
- * eight horizontal probes of 40 at +100 (the DC's centre is ~+80; not
- * changed unmeasured), each hit closer than 40 pushes him along the
+ * eight horizontal probes of 40 at +80 (until (1058) +100; HH_BODY_Y=100
+ * = alt), each hit closer than 40 pushes him along the
  * polygon normal by the shortfall, twice over.  Not a sweep: a fast
  * step through a thin wall is not caught. */
 #ifndef HERO_BODY_H

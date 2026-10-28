@@ -8,6 +8,7 @@
 #include "asb_vm.h"
 #include "act_loader.h"
 #include "aob_loader.h"
+#include "aoa_loader.h"
 
 /* (1055) FUN_8c03fef8, the dynamic half of every collision query: every
  * other object (type 3, visible, obj+0x1e3 set, within its type radius)
@@ -101,6 +102,25 @@ int hero_body_resolve(GameObject *o)
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_HERO_BODY"); on = (e && e[0] == '0') ? 0 : 1; }
     if (!on) return 0;
+    {   /* HH_HERO_HGT=1: HGT_ at frame 0 per clip, once (todo (1058)) */
+        static int done = 0;
+        if (!done && getenv("HH_HERO_HGT") && o->anim) {
+            done = 1;
+            for (int c = 0; c < o->anim->clip_count; c++) {
+                const AoaClip *cl = &o->anim->clips[c];
+                if (cl->height_track && cl->frame_count > 0)
+                    fprintf(stderr, "[hero_body] Clip %d %s: HGT_[0] %.1f\n", c, cl->name, cl->height_track[0]);
+                else
+                    fprintf(stderr, "[hero_body] Clip %d %s: kein HGT_\n", c, cl->name);
+            }
+        }
+    }
+    /* (1058) the sweep runs at ctx+0x34 - 20 = feet + 80: ctx+0x78 = hip -
+     * HGT_(clip, 0) (FUN_8c0ff994 0x8c0ffa66, FUN_8c02026a samples clip+0xc,
+     * HGT_'s slot -- 0x8c0bd3e8), the DC hero's origin is the hip, STAND's
+     * HGT_[0] = 98.  HH_BODY_Y=<h> = alt (the port's old 100). */
+    static float body_y = -1.0f;
+    if (body_y < 0.0f) { const char *e = getenv("HH_BODY_Y"); body_y = e ? (float)atof(e) : 80.0f; }
     int pushes = 0;
     const float r = HERO_BODY_RADIUS;
     for (int pass = 0; pass < 2; pass++) {
@@ -108,7 +128,7 @@ int hero_body_resolve(GameObject *o)
         for (int i = 0; i < 8; i++) {
             float ang = (float)i * 3.14159265f / 4.0f;
             float dx = sinf(ang), dz = cosf(ang);
-            float a[3] = { o->pos[0], o->pos[1] + 100.0f, o->pos[2] };
+            float a[3] = { o->pos[0], o->pos[1] + body_y, o->pos[2] };
             float b[3] = { a[0] + dx * r, a[1], a[2] + dz * r };
             ActHit h;
             int st = asb_collision_query_segment(a, b, &h);

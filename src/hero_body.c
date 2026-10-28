@@ -15,7 +15,8 @@
  * mask -- 0x100 for the hero's walk (FUN_8c044e1c) -- transformed by its
  * node's matrix (FUN_8c010080).  The port takes the object's own
  * transform (obj_local_to_world, the renderer's mapping; door hulls hang
- * on the root) and tests the same eight body probes against them.
+ * on the root) and tests the same eight body probes against them; the
+ * reach test is the ROM's (type radius + 40 + length).
  * Returns the nearest hit along a <- b, or 0.  HH_DYN_HULLS=0 = alt. */
 static int seg_tri(const float a[3], const float b[3], const float p0[3], const float p1[3],
                    const float p2[3], float *t_out, float n_out[3])
@@ -52,8 +53,12 @@ static int dyn_hull_hit(const GameObject *self, const float a[3], const float b[
         if (!ob || ob == self || !(ob->flags & OBJ_FLAG_ACTIVE) || !(ob->flags & OBJ_FLAG_VISIBLE)) continue;
         const AOBModel *md = ob->aob_model;
         if (!md || md->hull_count <= 0) continue;
-        float dx = ob->pos[0] - a[0], dz = ob->pos[2] - a[2];
-        if (dx * dx + dz * dz > 600.0f * 600.0f) continue;       /* stands in for the type radius */
+        /* 0x8c03ffa4/0x8c040004: typ+0xc (RADI, 0x8c0c04a8) + the query's
+         * sphere (40, fr4) + its length (fr5), against the start point */
+        float dx = ob->pos[0] - a[0], dy = ob->pos[1] - a[1], dz = ob->pos[2] - a[2];
+        float lx = b[0] - a[0], ly = b[1] - a[1], lz = b[2] - a[2];
+        float reach = md->radius + 40.0f + sqrtf(lx * lx + ly * ly + lz * lz);
+        if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
         for (int h = 0; h < md->hull_count; h++) {
             if (!(md->hulls[h].flags & 0x100)) continue;          /* the walk's mask */
             for (int k = 0; k < md->hulls[h].ntri; k++) {

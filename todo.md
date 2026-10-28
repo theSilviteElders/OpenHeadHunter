@@ -66856,3 +66856,63 @@ Offen aus (1066). FUN_8c0fb6f0, beide Aufsetzer (0x8c0fc5c6.., 0x8c0fc75e..):
   - Beide Gegner leben nur auf **cd2** (`SXX_AQ_MAIN`, `SXX_LAB_BOSSROOM`): **nicht gebaut**.
 
 Nebenbefund: Die Gladiator-Clips heißen ohne Typpräfix (`WALK`, `RUN`, `WALK_WOUNDED`). Der Namensfilter von `footsteps_tick_enemy` würde sie übersehen. Das ist für cd2 wichtig, falls sie je kommt.
+
+## (1075) Gegner laden nach: Magazin 8/12/30, RELOAD-Clip, Nachladeklänge
+
+Bisher schossen Port-Gegner mit endlosem Magazin.
+
+**ROM:**
+- FUN_8c0fb6f0 0x8c0fbf28..0x8c0fbf96: Ein Schusswunsch (`ai+0x328`/`+0x32c`) mit `ai+0x164 == 0` startet statt des Schusses das Nachladen (`ai+0xd8 = 1`, `ai+0xdc = 0`). Sonst gilt `+0x164 −= 1` und der Schuss geht los (`+0xd4 = 1`).
+- Magazin = erstes u16 des Waffensatzes (Klasse 0: Pistole 8, Schrotflinte 12, MP5 30). Gefüllt wird beim Ziehen (FUN_8c06877c, 0x8c0687b6) und am Ende des Nachladens (0x8c067882).
+- Während `+0xd8` legt das Waffenmodul (0x8c06760c..0x8c06778c) den RELOAD-Clip des Satzes (+0x04) über die Pose: Gewicht `(dc+1)/4` am Anfang, `(n−dc)/7` in den letzten 7 Bildern. FUN_8c0fab18 zählt `+0xdc` (u16) durch. Bei 0 ist das Nachladen fertig: `+0xd8 = +0xd4 = 0`, Magazin voll.
+- Klänge (0x8c0688a4..0x8c068ba8, Bild == trunc(0,5 + n), Reichweite 500):
+
+| Waffe | Bilder und Klänge |
+|---|---|
+| Pistole | 10 `RemoveClip`, 24 `InsertClip` (0,3) |
+| Schrotflinte | 28 und 44 `InsertClip` (0,3), 68 `ShotgunReload` (Gruppe 5 Platz 1, 0,5, 500..2000) |
+| MP5 | 7 `RemoveClip`, 36 `InsertClip` (0,3), 48 `Mp5_Reload` (Gruppe 3 Platz 2, 0,2) |
+
+**Port** (WIP `asb_api.c`): `asb_enemy_reload_gate()` im Gegnerschuss und `asb_enemy_reload_tick()` in der Gegnerschleife. RELOAD läuft als ganzer Clip, wie schon FIRE_MID. Kontrollarm `HH_ENEMY_RELOAD=0`, Sonde `HH_ENEMY_RELOAD_TRACE=1`.
+
+**Messung S48_HQ_2** (Jack bei (−9150, 495, 700) vor Gegner 0, 80 s):
+- Zweimal: 8 Schüsse, dann „Magazin leer“, `FODDER_GUN_RELOAD.AOA` (69 Bilder), Bild 10 `RemoveClip` und 24 `InsertClip` spielen, „nachgeladen, 8 Schuss“.
+- Kontrollarm: 0 Nachladevorgänge.
+- Regression 11/15/27 `err=0`.
+
+## (1076) Gegner tragen nur ihre eigene Waffe: zwölf Waffenteile verborgen, Mündungsfeuer ein Bild
+
+Jedes Gegnermodell enthält alle Waffen (`Wp_Gun` bzw. `DesertEagle01`/`MainWeapon`, `Wp_Spas` + `Wp_Spas02`, `Wp_Mp5`, die Feuer, Partikel). Der Port blendete bei Gegnern nichts aus. Ein Render von `BaldBiker.AOB` ohne Ausblendung (`aob_preview --show-fx`) zeigt Schrotflinte, MP5 und Pistole zugleich, dazu drei dauernd brennende Mündungsfeuer.
+
+**ROM:**
+- Klasse-0-Init FUN_8c065d74 verbirgt über FUN_8c0fb3c0 (gameobject+0x1a4, je Objekt) alle zwölf Namen von 0x8c138120..0x8c1381a4 (0x8c065e9a..0x8c065fd4).
+- Der Konstruktor setzt `ai+0x1b0 = 1` (0x8c0fadbe), also zieht der Gegner im ersten Bild: `+0x168` sichtbar (0x8c0687ea..0x8c068856).
+- Suchketten (FUN_8c065d74, erster Treffer gilt):
+
+| Feld | Pistole | Schrotflinte | MP5 |
+|---|---|---|---|
+| `+0x168` Waffe | `Wp_Gun` → `DesertEagle01` → `MainWeapon` → `Black_Guardian` | `Wp_Spas` | `Wp_Mp5` |
+| `+0x17c` Feuer | `Wp_Flame` → `Flame` → `Wp_Gun_Flame` | `Wp_Spas_Flame` | `Wp_Mp5_Flame` |
+
+- Das Feuer `+0x17c` wird in jedem Gegnerbild verborgen (0x8c0fd99a) und beim Schuss gezeigt (0x8c0680c4): ein Bild lang.
+- Die Schrotflinte zeigt beim Nachladen von Bild 1 bis 68 `Wp_Spas02` statt `Wp_Spas` (0x8c068a18..0x8c068ae2).
+
+**Port** (WIP `asb_api.c`): `asb_enemy_weapon_dress()` nach dem Anlegen, `asb_enemy_weapon_flame()` beim Schuss, 1/30 s; Spas-Tausch in `asb_enemy_reload_tick()`. Kontrollarm `HH_ENEMY_WEAPON_SURF=0`.
+
+**Messung:**
+- S22_GS: Die Biker zeigen `MainWeapon` bzw. `DesertEagle01` (je 1 Fläche); `Wp_Gun` haben Biker-Modelle nicht.
+- S48_HQ_2: `Wp_Gun` (2 Flächen). Gleiches Bild, gezeichnete Dreiecke: Kontrollarm 36976, neu 33510.
+- Ein Bild mit Gegner in der Kamera ist mir nicht gelungen (Funkspruch in S22_GS, Kamera an der Decke in S48_HQ_2).
+
+## (1077) Gegner werfen Hülsen: der Hülsenemitter startet je Schuss
+
+**ROM:**
+- Beim Schuss läuft FUN_8c0cace2 über `ai+0x1b8[1 .. +0x1b4−1]` (0x8c06803c..0x8c0680b0, Schleife ab **1**).
+- Das Ziehen setzt `+0x1b4 = 2` und `+0x1bc = +0x190`, den Hülsen-Emitter: Pistole `Shell_Particle` → `Wp_Gun_Shell_P`, `Wp_Spas_Shell_P`, `Wp_Mp5_Shell_P` (0x8c0661da/0x8c066320/0x8c066444).
+- Eintrag 0 (`+0x18c`, `Particle System01` → `Wp_*_P`, Mündungspartikel) überspringt die Schleife.
+- Ein laufender Emitter bleibt unangetastet (FUN_8c0cace2 prüft `+0x14`).
+- Hülsen-**Klänge** gibt es nur beim Helden (1069). Der Ring `G_8c152110` hat keinen anderen Schreiber, und die Gruppe-0-Plätze 4–6 ruft sonst niemand.
+
+**Port** (WIP `asb_api.c`): im Gegnerschuss über `asb_emitter_named()`. Kontrollarm `HH_ENEMY_SHELL_FX=0`.
+
+**Messung S48_HQ_2:** Je Schuss „Huelsenemitter Wp_Gun_Shell_P -> gestartet“. Kontrollarm: 0.

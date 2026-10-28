@@ -66155,3 +66155,24 @@ Regression `reg.sh 11 15 27`: err=0.
 - Bodenfang 42 → −4. Ereignis 0x0f → `S05_LAB_AS.ASB`; dessen Handler läuft (API[267] und die `set_fog`-Folge).
 
 Regression (siehe (1043)) unverändert.
+
+## (1045) KORREKTUR zu (1042)/(1044): Ereignis 0x0f trägt das TÜROBJEKT, nicht die Kennung; damit laufen die Handler erst. Dazu API[249] umgestellt
+
+**ROM:**
+- API[248]/[249]/[250] rufen FUN_8c10b000 mit r7 = `rec+0xc`, dem Türobjekt (z. B. 0x8c0257fe `mov.l @(12,r7),r7`).
+- Das wird `ctx+0x35c` und damit arg0 von Ereignis 0x0f. Die Handler rechnen es per API[344] (Objekt → Kennung) zurück.
+- Mit der Kennung als Argument lieferte API[344] nichts Passendes, und der Handler sprang vorbei. Das betraf auch den **alten** Port-Weg (`asb_hero_action_begin(s, obj, …)`) seit 2026-08-07.
+
+**Gemessen nach der Korrektur:**
+- S05_LAB, Tür 0: `Meldung: Ereignis 0x0f, Objekt 374` → `request_level_change: 'S06_13_MOVIE'` → Filmszene. Vorher blieb der Wechsel aus.
+- S27_HQ_3, Tür 7: Objekt 707 → `repair_path_edge 'Path_Search_01'`; die Tür öffnet den Suchpfad der Gegner, dazu Kamerawechsel 14/8.
+
+**API[249]** (FUN_8c02573c), in `asb_api.c` (WIP):
+- Pop-Reihenfolge `timed`, `m`, Winkel°, z, y, x, Tür-Kennung.
+- posA = der übergebene Punkt, **kein posB**, r7 = Türobjekt.
+- Modus m + 2, Schema 5, Dauer `timed` ? 12 : 0 (Literale 0,5/12 bei 0x8c0257e8).
+- Ungemessen; die Aufrufer liegen nur in ANGELA_F1, S22_GS, S28_30_HQ_4 und S37_39_MALL_SF(_B).
+
+**Rückfallwege** von 248/249/250 übergeben jetzt ebenfalls das Objekt.
+
+Regression `reg.sh 11 15 26`: err=0.

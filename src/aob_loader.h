@@ -236,6 +236,9 @@ const char *aob_texa_current(const AOBTexAnim *a, int tick);
  * we must defer-rebase into global model->indices[] slots once the whole
  * file is parsed — see AOBModel.sind_block_* and the SIND tag handler. */
 #define AOB_MAX_SIND_BLOCKS 256
+#define AOB_MAX_HULLS       8
+#define AOB_MAX_HULL_VERTS  256
+#define AOB_MAX_HULL_TRIS   256
 
 typedef struct {
     float x, y, z;
@@ -831,6 +834,18 @@ typedef struct {
      * the material.  FUN_8c06fd20 takes a blast candidate only with
      * 0x1000|0x2000, FUN_8c06f978 an enemy only with 0x1000. */
     uint32_t   col_flags;
+    /* (1055) the COLS hulls themselves (FUN_8c0bfb48's record: +2 flags,
+     * +4 NODE, +6/+0xc VERT, +8/+0x10 FACE), model space.  FUN_8c03fef8
+     * turns them into dynamic polygons for every collision query. */
+    int        hull_count;
+    struct {
+        uint16_t flags, node;
+        int      vert0, nvert;   /* into hull_verts */
+        int      tri0,  ntri;    /* into hull_tris (3 indices, hull-local) */
+    } hulls[AOB_MAX_HULLS];
+    int        hull_nverts, hull_ntris;
+    float      hull_verts[AOB_MAX_HULL_VERTS][3];
+    uint16_t   hull_tris[AOB_MAX_HULL_TRIS][3];
 } AOBModel;
 
 /* (868) API[46] FUN_8c021da0 -> FUN_8c113016(obj, n): restart every UVAN

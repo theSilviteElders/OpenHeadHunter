@@ -2,10 +2,79 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "hero_body.h"
 #include "object.h"
 #include "asb_vm.h"
 #include "act_loader.h"
+#include "aob_loader.h"
+
+/* (1055) FUN_8c03fef8, the dynamic half of every collision query: every
+ * other object (type 3, visible, obj+0x1e3 set, within its type radius)
+ * hands in the triangles of its COLS hulls whose flags match the query
+ * mask -- 0x100 for the hero's walk (FUN_8c044e1c) -- transformed by its
+ * node's matrix (FUN_8c010080).  The port takes the object's own
+ * transform (obj_local_to_world, the renderer's mapping; door hulls hang
+ * on the root) and tests the same eight body probes against them.
+ * Returns the nearest hit along a <- b, or 0.  HH_DYN_HULLS=0 = alt. */
+static int seg_tri(const float a[3], const float b[3], const float p0[3], const float p1[3],
+                   const float p2[3], float *t_out, float n_out[3])
+{
+    float e1[3] = { p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2] };
+    float e2[3] = { p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2] };
+    float d[3]  = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
+    float h[3]  = { d[1]*e2[2]-d[2]*e2[1], d[2]*e2[0]-d[0]*e2[2], d[0]*e2[1]-d[1]*e2[0] };
+    float det = e1[0]*h[0] + e1[1]*h[1] + e1[2]*h[2];
+    if (fabsf(det) < 1e-6f) return 0;
+    float inv = 1.0f / det;
+    float sv[3] = { a[0]-p0[0], a[1]-p0[1], a[2]-p0[2] };
+    float u = inv * (sv[0]*h[0] + sv[1]*h[1] + sv[2]*h[2]);
+    if (u < 0.0f || u > 1.0f) return 0;
+    float q[3] = { sv[1]*e1[2]-sv[2]*e1[1], sv[2]*e1[0]-sv[0]*e1[2], sv[0]*e1[1]-sv[1]*e1[0] };
+    float v = inv * (d[0]*q[0] + d[1]*q[1] + d[2]*q[2]);
+    if (v < 0.0f || u + v > 1.0f) return 0;
+    float t = inv * (e2[0]*q[0] + e2[1]*q[1] + e2[2]*q[2]);
+    if (t < 0.0f || t > 1.0f) return 0;
+    *t_out = t;
+    n_out[0] = e1[1]*e2[2]-e1[2]*e2[1]; n_out[1] = e1[2]*e2[0]-e1[0]*e2[2]; n_out[2] = e1[0]*e2[1]-e1[1]*e2[0];
+    return 1;
+}
+
+static int dyn_hull_hit(const GameObject *self, const float a[3], const float b[3], float *t, float n[3])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_DYN_HULLS"); on = !(e && e[0] == '0'); }
+    if (!on) return 0;
+    ObjectManager *m = objman_get_global();
+    int hit = 0; float best = 2.0f;
+    for (int i = 0; i < m->count; i++) {
+        const GameObject *ob = m->slots[i];
+        if (!ob || ob == self || !(ob->flags & OBJ_FLAG_ACTIVE) || !(ob->flags & OBJ_FLAG_VISIBLE)) continue;
+        const AOBModel *md = ob->aob_model;
+        if (!md || md->hull_count <= 0) continue;
+        float dx = ob->pos[0] - a[0], dz = ob->pos[2] - a[2];
+        if (dx * dx + dz * dz > 600.0f * 600.0f) continue;       /* stands in for the type radius */
+        for (int h = 0; h < md->hull_count; h++) {
+            if (!(md->hulls[h].flags & 0x100)) continue;          /* the walk's mask */
+            for (int k = 0; k < md->hulls[h].ntri; k++) {
+                const uint16_t *tr = md->hull_tris[md->hulls[h].tri0 + k];
+                float w[3][3];
+                int ok = 1;
+                for (int j = 0; j < 3; j++) {
+                    if (tr[j] >= md->hulls[h].nvert) { ok = 0; break; }
+                    obj_local_to_world(ob, md->hull_verts[md->hulls[h].vert0 + tr[j]], w[j]);
+                }
+                if (!ok) continue;
+                float tt, nn[3];
+                if (seg_tri(a, b, w[0], w[1], w[2], &tt, nn) && tt < best) {
+                    best = tt; memcpy(n, nn, sizeof nn); hit = 1;
+                }
+            }
+        }
+    }
+    if (hit) *t = best;
+    return hit;
+}
 
 int hero_body_resolve(GameObject *o)
 {
@@ -22,7 +91,12 @@ int hero_body_resolve(GameObject *o)
             float a[3] = { o->pos[0], o->pos[1] + 100.0f, o->pos[2] };
             float b[3] = { a[0] + dx * r, a[1], a[2] + dz * r };
             ActHit h;
-            if (!asb_collision_query_segment(a, b, &h)) continue;
+            int st = asb_collision_query_segment(a, b, &h);
+            float dt_ = 0.0f, dn[3];
+            if (dyn_hull_hit(o, a, b, &dt_, dn) && (!st || dt_ < h.t)) {   /* (1055) */
+                st = 1; h.t = dt_; h.normal[0] = dn[0]; h.normal[1] = dn[1]; h.normal[2] = dn[2];
+            }
+            if (!st) continue;
             float nx = h.normal[0], nz = h.normal[2];
             float nl = sqrtf(nx * nx + nz * nz);
             if (nl < 1e-4f) continue;                      /* a floor/ceiling, not a wall */

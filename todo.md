@@ -66466,3 +66466,11 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Die Dreamcast prüft Tür gegen Wand nie, Durchdringungen sind dort also möglich.
 - Das Vorzeichen bleibt unverändert.
 - **Offen:** Entscheiden kann nur ein Vergleich mit Bildern vom echten Spiel oder der ROM-Weg der Drehmatrix (FUN_8c01118a gegen die Port-Konvention von `obj_local_to_world`).
+
+**Nachtrag (1057): Das Vorzeichen ist aus dem ROM BELEGT. Die Zählung oben entscheidet nichts, weil sie Leveldaten misst.**
+- FUN_8c055630 baut die Drehung mit `FUN_8c011216` (Einheitsmatrix) und `FUN_8c09ad5c(m, Wert · π/180)`. FUN_8c09ad5c schreibt `m[0] = cos` (FUN_8c1243b8), `m[1] = 0`, `m[2] = −sin` (FUN_8c1246f8, `fneg` bei 0x8c09adb2). Das ist genau `door_step`s Zeile 0 `(c, 0, −s)`.
+- `FUN_8c01118a` kopiert danach nur den 3×3-Teil ins Objekt.
+- Angelversatz für Achse 1: `neg r0` bei 0x8c055710, also `(−a, 0, 0)` wie im Port. Das Lift-Werkzeug hatte das `neg` verschluckt; der Lift zeigt `(float)S[0x4c][0xa]` ohne Vorzeichen.
+- **Im Port bleibt der Angel beim Drehen fest:** S22_GS Tür 0 beginnt in beiden Stellungen bei z 15361, Tür 7 bei z ≈ 72. Also benutzt `obj_local_to_world` dieselbe Matrix wie `door_step`.
+- Damit ist die Schwenkrichtung ROM-treu. Die Schnitte in S22_GS (Türen 0/1) stehen so in den Leveldaten; die Dreamcast prüft Tür gegen Wand nie.
+- Die Frage aus (1049) ist erledigt.

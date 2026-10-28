@@ -273,7 +273,7 @@ int agd_dyno_record_count(void);
  *
  * DC DOOR record, 0x2c bytes, base DAT_8c14b0a0, end _DAT_8c233ea8:
  *   +0x00 u16  door id            (the value API[344] returns)
- *   +0x02 u8   motion class       (file `field2`; 0 = sliding, 1 = rotating)
+ *   +0x02 u8   motion class (file `field2`; 0 = SWING, 1 = sliding -- (1048))
  *   +0x03 u8   1 on the first instance of a name group, cleared by
  *              FUN_8c055084 and reused from then on as "motion in progress"
  *   +0x04 u8   axis bool computed at init from the model's own AABB

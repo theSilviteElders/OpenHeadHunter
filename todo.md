@@ -66231,3 +66231,41 @@ Regression `reg.sh 11 15 26`: err=0.
 - Ob das Türobjekt selbst kollidiert (die `.ACT` ist statisch).
 
 Regression `reg.sh 11 15 27`: err=0.
+
+## (1049) KORREKTUR zu (1048): Türbewegung aus dem RICHTIGEN Bildschritt FUN_8c055630 neu gebaut. Klasse 0 ist die DREHtür, Klasse 1 die Schiebetür; der Angel von Tür 7 liegt genau an der Öffnungskante
+
+**Der Fehler in (1048):**
+- Die Transformation aus (609)/(610) stammt aus FUN_8c055c38, einem **anderen** Modul (Tabelle 0x8c234018, Satz 0x7c).
+- Der Bildschritt der Tür ist FUN_8c055630: Er arbeitet mit `rec+3` busy, `rec+0x1c` Dauer und `rec+0x14` += `rec+0x10` (0x8c0556e4). Aufgerufen wird er aus FUN_8c0552c0/FUN_8c0553e4 (Sofort-Start) und aus dem Türtakt.
+- Der Port-Kommentar „0 = sliding, 1 = rotating“ war vertauscht.
+
+**FUN_8c055630, ganz gelesen** (Helfer: FUN_8c01113e **addiert** v zur Translation, FUN_8c01118a **setzt** den 3×3-Teil, FUN_8c0cd164 = Punkt × Matrix):
+
+*Klasse 0 = Drehtür:*
+- p = Achsbyte 1 ? (−a, 0, 0) : (0, 0, a) mit a = `rec+0xa` (±45 usw., die halbe Türbreite).
+- T += p·rotY(Wert°) − p·M_alt, bei unverändertem y (0x8c0557dc). Danach M_rot = rotY(Wert).
+- Aufsummiert ergibt das **Ort = T₀ + p·rotY(Wert) − p**, eine Drehung um den festen Angel T₀ − p. Der „Schub 0..150“ ist der Winkel in **Grad**.
+
+*Klasse 1 = Schiebetür:*
+- Je Schritt kommt die Rate auf die Weltposition x (Achsbyte 1, 0x8c055858) bzw. z (0x8c055876). `rec+0xa` ist der Weg.
+- **Der Rücklauf negiert die Rate** (0x8c0554e6, `-(a / dur)`); der Port tat das nicht.
+
+**Gebaut** (`agd_loader.c`):
+- `door_step()` läuft wie auf der DC nur in Schritten: in jedem laufenden Bild und einmal beim Sofort-Start.
+- Die (1048)-Transformation ist entfernt; die Rücklaufrate wird negiert.
+- Kommentare in `agd_loader.c/.h` berichtigt.
+- Kontrollarm `HH_DOOR_MOVE=0`, Ausgabe `HH_DOOR_MOVE_TRACE=1`.
+
+**Gemessen** (S27_HQ_3, Taste E wie (1046)):
+- `Tuer 7 Klasse 0 Achse 0: Wert 150.0 → (−11088, 1109, 111) Gier 150`.
+- Angel T₀ − p = (−11066, 27) − (0, −45) = **z 72**, genau die Kante der Türöffnung z −18..72 aus (1042). Die Türmitte bleibt 45 vom Angel entfernt (√(22² + 39²)).
+- Die Tür schwingt in den −x-Raum, wohin Jack durchgeht.
+- Tür 4 startet offen: Wert 100 → Gier 100.
+- Türen entstehen ohne Drehung (`objman_create_from_aob` nur mit Ort, wie FUN_8c09934a), also geht durch das absolute Setzen nichts verloren.
+
+**Offen:**
+- Das Drehvorzeichen gegen den Renderer (port `rot[1]` = DC rotY?) als Bild prüfen.
+- Schiebetüren (Klasse 1, in S27_HQ_3 die Türen 8/9/12) wurden in diesem Lauf nicht bewegt.
+- Der Kommentar in `agd_door_tick()` über (607)–(610) beschreibt FUN_8c055c38 und gehört nicht zur Tür. Stehen gelassen, mit diesem Eintrag als Korrektur.
+
+Regression `reg.sh 11 15 27`: err=0.

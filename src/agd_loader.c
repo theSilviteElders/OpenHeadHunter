@@ -918,7 +918,7 @@ int agd_dyno_spawn_all(const AgdFile *file)
 
 typedef struct {
     uint16_t id;            /* DC +0x00 */
-    uint8_t  klass;         /* DC +0x02 -- 0 = sliding, 1 = rotating */
+    uint8_t  klass;         /* DC +0x02 -- 0 = SWING, 1 = sliding ((1048), FUN_8c055630) */
     uint8_t  busy;          /* DC +0x03 -- motion in progress */
     /* Signed on the DC -- FUN_8c0552c0 reads all three through `*(short *)`,
      * and the shipped data uses that: the first door of E2_HQ_3 slides from 0
@@ -1538,6 +1538,44 @@ float agd_door_value(int id)
  * SH-4 paired-single FPU rather than the truth -- a rotating door that opens
  * and closes the same way is not a door -- but it is not visible in the C, so
  * it is transcribed as found rather than "fixed" by guesswork. */
+/* (1048) FUN_8c055630, the door's own frame step, read whole (todo (1048)):
+ *   class 0 = a SWING door: p = axis byte 1 ? (-a, 0, 0) : (0, 0, a), a =
+ *     rec+0xa; the translation gets p x rotY(value) - p x R_old added (y
+ *     kept, 0x8c0557dc) and the rotation is SET to rotY(value)
+ *     (FUN_8c01113e adds, FUN_8c01118a sets) -- summed up: place = T0 +
+ *     p x rotY(value) - p, i.e. a turn about the fixed hinge T0 - p.
+ *   class 1 = a SLIDING door: the rate is added to the world x (axis byte
+ *     1) or z each step (0x8c055858 / 0x8c055876).
+ * (The port's old comment "0 = sliding, 1 = rotating" had them swapped.)
+ * Only stepped while the door runs and once for an instant arm, as on the
+ * DC.  HH_DOOR_MOVE=0 = alt (no transform); HH_DOOR_MOVE_TRACE=1. */
+static void door_step(AgdDoorRecord *rec)
+{
+    static int on = -1, tr = -1;
+    if (on < 0) { const char *e = getenv("HH_DOOR_MOVE"); on = !(e && e[0] == '0'); }
+    if (tr < 0) tr = getenv("HH_DOOR_MOVE_TRACE") ? 1 : 0;
+    if (!on || !door_handle_still_valid(rec)) return;
+    GameObject *obj = objman_get_global()->slots[rec->handle];
+    int axis = agd_door_axis((int)rec->id);
+    if (axis < 0) axis = 0;
+    if (rec->klass == 0) {
+        float a = (float)rec->angle;
+        float px = axis == 1 ? -a : 0.0f, pz = axis == 1 ? 0.0f : a;
+        float th = rec->value * 0.017453292f, c = cosf(th), sn = sinf(th);
+        /* row vector x rotY: row0 = (c, 0, -s), row2 = (s, 0, c) */
+        float rx = px * c + pz * sn, rz = -px * sn + pz * c;
+        obj->pos[0] = rec->pos[0] + rx - px;
+        obj->pos[2] = rec->pos[2] + rz - pz;
+        obj->rot[0] = 0.0f; obj->rot[1] = th; obj->rot[2] = 0.0f;
+    } else if (rec->klass == 1) {
+        obj->pos[axis == 1 ? 0 : 2] += rec->rate;
+    }
+    if (tr)
+        fprintf(stderr, "[agd] Tuer %u Klasse %u Achse %d: Wert %.1f -> (%.0f, %.0f, %.0f) Gier %.0f%s\n",
+                rec->id, rec->klass, axis, rec->value, obj->pos[0], obj->pos[1], obj->pos[2],
+                obj->rot[1] * 57.29578f, rec->busy ? "" : " (Ende)");
+}
+
 static int door_arm(int id, int duration, int reverse)
 {
     AgdDoorRecord *rec = door_by_id(id);
@@ -1559,13 +1597,15 @@ static int door_arm(int id, int duration, int reverse)
         rec->rate  = (b - a) / (float)dur;
         rec->value = a;
     } else if (rec->klass == 1) {
-        rec->rate = (float)rec->angle / (float)dur;
+        /* (1048) reverse negates it (0x8c0554e6) -- the port did not */
+        rec->rate = (reverse ? -1.0f : 1.0f) * (float)rec->angle / (float)dur;
     }
 
     if (duration == 0) {
         /* DC: `FUN_8c055630(rec)` -- apply the whole move at once. */
         rec->value += rec->rate * (float)dur;
         rec->busy   = 0;
+        door_step(rec);
     }
 
     ObjectManager *mgr = objman_get_global();
@@ -1687,37 +1727,15 @@ void agd_door_tick(void)
      * `_OPEN`/`_DOWN`-Clips. Fuer sie ist die Bewegung vielleicht gar
      * keine Transformation, sondern die Animation -- auch das entscheidet
      * erst der Verteilereintrag. */
-    static int move_on = -1, tr = -1;
-    if (move_on < 0) { const char *e = getenv("HH_DOOR_MOVE"); move_on = !(e && e[0] == '0'); }
-    if (tr < 0) tr = getenv("HH_DOOR_MOVE_TRACE") ? 1 : 0;
     for (int i = 0; i < g_door_count; i++) {
         AgdDoorRecord *rec = &g_door_records[i];
-        if (rec->busy) {
-            rec->value += rec->rate;
-            if (--rec->duration <= 0) {
-                rec->busy     = 0;
-                rec->duration = 0;
-            }
+        if (!rec->busy) continue;
+        rec->value += rec->rate;
+        door_step(rec);                          /* (1048) FUN_8c055630's transform */
+        if (--rec->duration <= 0) {
+            rec->busy     = 0;
+            rec->duration = 0;
         }
-        /* (1048) the transform of (609)/(610), sliding doors only: the place
-         * is the placement + (0, 0, value) x M -- the door's own Z axis,
-         * through the object's matrix.  The port takes that direction from
-         * obj_local_to_world(), the very mapping its renderer uses for the
-         * model, so the door slides along the axis it is drawn with.  Class
-         * 1 (rotating, FUN_8c055630's other branch) is not built. */
-        if (!move_on || rec->klass != 0 || !door_handle_still_valid(rec)) continue;
-        GameObject *obj = objman_get_global()->slots[rec->handle];
-        static const float o0[3] = { 0, 0, 0 }, oz[3] = { 0, 0, 1 };
-        float w0[3], w1[3];
-        float keep[3] = { obj->pos[0], obj->pos[1], obj->pos[2] };
-        obj->pos[0] = rec->pos[0]; obj->pos[1] = rec->pos[1]; obj->pos[2] = rec->pos[2];
-        obj_local_to_world(obj, o0, w0);
-        obj_local_to_world(obj, oz, w1);
-        for (int k = 0; k < 3; k++) obj->pos[k] = rec->pos[k] + (w1[k] - w0[k]) * rec->value;
-        float moved = fabsf(keep[0] - obj->pos[0]) + fabsf(keep[1] - obj->pos[1]) + fabsf(keep[2] - obj->pos[2]);
-        if (tr && moved > 0.5f)
-            fprintf(stderr, "[agd] Tuer %u schiebt: Wert %.1f -> (%.0f, %.0f, %.0f)%s\n", rec->id, rec->value,
-                    obj->pos[0], obj->pos[1], obj->pos[2], rec->busy ? "" : " (Ende)");
     }
 }
 

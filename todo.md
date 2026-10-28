@@ -66566,3 +66566,22 @@ Offen aus (1003): Der Drall der drei anderen Aufrufer von `FUN_8c07734c` war ung
 - `grenade_pool_throw()` gab schon allen Würfen (1, 1, 1) · 30. Das ist jetzt für alle cd1-Aufrufer belegt; der Kommentar ist entsprechend korrigiert.
 - Der drallfreie Wurf gehört zum Schiffsboss auf cd2 und liegt außerhalb des Umfangs.
 - Keine Verhaltensänderung.
+
+## (1064) Fußschritt-Takt aus (1060) weiter verfolgt: führt in den Posen-Mischer, Setzer ohne statischen Aufrufer; offen
+
+**Annahme:** Der Takt `S[0x450]` in FUN_8c0fb6f0 liegt bei `(r15+0x34) + 0x41c`. Das passt zum Posensatz des Animationsmischers (Größe 0x424; im Waffenmodul FUN_8c066550 liegt die Pose bei `S[0x1904]`, der Mischer direkt dahinter bei `S[0x1d28]` = 0x1904 + 0x424).
+
+**Felder ab `Pose+0x400`:**
+- `+0x400` Wurzelvektor. FUN_8c020296 schreibt nur x, y, z. FUN_8c0a79e4 skaliert ihn mit ±Rate · Bildzahl (0x8c07ef5c/0x8c07ef82).
+- `+0x418` = `HGT_` des Bildes (FUN_8c02026a, 0x8c07eb80).
+- `+0x41c` = Geschwindigkeit der Pose. Schreiber:
+  - FUN_8c07eb2c setzt sie auf 0 (0x8c07eb88).
+  - FUN_8c07e924 mischt sie linear mit `+0x418` (0x8c07e994).
+  - **FUN_8c07eaa4**(Pose, Ziel, Rate) führt sie per Lerp zum Ziel und skaliert `+0x400` im selben Verhältnis (0x8c07eada). Diese Funktion hat **keinen statischen Aufrufer**: weder `jsr` über den Literalpool noch `bsr` noch eine Zeigertabelle.
+- Die übrigen Fundstellen des Literals 0x41c gehören zu anderen Strukturen: `ctx+0x41c` (Waffenteil, 0x8c101d46), 0x8c0875a8, 0x8c12c76c/88e.
+
+**Die Raten an FUN_8c07ec14** im Waffenmodul sind 90, 126, 146 und 212,5 je (fps·120). Der Abtaster nutzt sie als Zeitskala der normierten Phase (Bild = Phase · `clip+0xa`) und für die Wurzelskalierung.
+
+**Offen:** Wie `+0x41c` zur Laufzeit gesetzt wird; denkbar ist ein Funktionszeiger in einer RAM-Tabelle. Ohne Takt bleibt `FOOTSTEP_STRIDE`.
+
+**Nächster Ansatz:** Auf einem Emulator (z. B. Flycast mit Debugger) einen Schreib-Haltepunkt auf `Pose+0x41c` setzen. Statisch ist die Spur erschöpft.

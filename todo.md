@@ -66072,3 +66072,42 @@ Bei ANY gilt θ = Blick vom Ziel auf Jack (FUN_8c098d44).
 - Verdrahtung in `asb_api.c` (WIP) anstelle von `asb_hero_action_begin`, zuerst API[250]. Dessen Vorlauf FUN_8c025850 ist noch zu lesen: Tür-Lage 64 entlang der vom Objektbyte gewählten Achse, ±10 zur Seite des Helden, Jacks eigenes Y, `timed` → Modus 3 mit Dauer 12.
 - Eingabesperre in `game_main.c` (WIP), solange `hero_action_active()`.
 - Messen in einem Level mit Skripttür. Kontrollarm: der alte Weg (nur das Ereignis).
+
+## (1042) Skriptgesteuerte Heldenaktionen gebaut (`hero_action.c`), zuerst API[250] = Tür öffnen; in S27_HQ_3 gemessen
+
+**Neu gelesen:**
+- **FUN_8c025850 (API[250])**, Literale 64 und 10.
+  - Pop-Reihenfolge `timed`, `m`, Winkel°, `dist`, Tür-**Kennung**. FUN_8c055508 sucht die DOOR-Tabelle nach `rec+0` ab.
+  - P = Ort des Türobjekts. Achsbyte `rec+4` == 0: Steht Jack bei x > P.x, gilt posA = (P.x + 10, P.y, P.z + dist) und posB = (P.x − 64, Jack.y, P.z). Sonst gespiegelt; bei Achse ≠ 0 dasselbe in z, mit `dist` auf x.
+  - Modus m + 2, Schema 5, Dauer `timed` ? 12 : 0.
+  - Die Türmodi übernehmen die Dauer **nicht** (`+0x378` setzen nur die Modi 0/5), also gibt es bei Türen keine Blende.
+- **FUN_8c055084, Achsbyte:** max |dx| > max |dz| über die Modellpunkte → 1 (0x8c05518c). Neu als `agd_door_axis()`. Der Port nimmt alle Modellpunkte, die DC nur das erste Netz.
+- **Türen ohne Hingehen:** Für die Modi 2–4 ist `+0x300` = `+0x304` = 0. Auch der zweite Gleitblock im Fortbewegungszweig (0x8c1062e2..0x8c1064e0, solange `+0x35c` ≠ 0) bewegt Jack dann nicht.
+  - Vorbedingung ist die Benutzungsgeste (160, 50°). Jack öffnet, wo er steht, und wird bei Bild „Clipbilder − 6“ auf posB gesetzt, durch die Tür.
+- FUN_8c10bf4c, Vorlauf der Türmodi: Kollision kurz 1, Bewegungsfelder `+0x80`/`+0x84`/`+0xc4`/`+0xc8`/`+0xcc` = 0. Im Port entfällt das, weil die Aktion die Bewegung ohnehin übernimmt.
+
+**Gebaut:**
+- `src/hero_action.c/.h` (committet): FUN_8c10b000 mit allen 6 Modi und Takt 6/7 nach (1041).
+  - Absagen modelliert: Aktion läuft, Waffe gehoben (`hero_run_factor()` = `ctx+0xfc`), mehr als 45° abgewandt, Clip fehlt.
+  - Leiterzustand 7 nicht gebaut: Jack wird am Clipende freigegeben.
+  - Abweichung: Liegt das Meldebild hinter dem Clipende, meldet der Port trotzdem, damit kein Skript hängt.
+- `Makefile`: `src/hero_action.o`.
+- WIP, nicht committet:
+  - `asb_api.c`: API[250] baut posA/posB und ruft `hero_action_start()`. Bei Absage oder fehlender Tür bleibt der alte Weg (nur Ereignis). Rückruf `asb_hero_action_done()` stellt Ereignis 0x0f zu. Prüfhilfe `HH_DOOR_USE_TEST=<Kennung>:<Bild>`.
+  - `game_main.c`: `hero_action_tick()` übernimmt Jack.
+  - `object.c`: keine Kollision, solange `hero_action_no_collision()`.
+- Kontrollarm `HH_HERO_ACTION=0`, Ausgabe `HH_HERO_ACTION_TRACE=1`.
+
+**Gemessen** (S27_HQ_3, Katalog 15; `HH_HERO_GOTO=500:-10990:1109:-30:-1.5708 HH_DOOR_USE_TEST=7:600`):
+- `API[250] Tuer 7 (Slot 707, Achse 0, Abstand −30, Winkel −99999)`.
+- `Modus 2 OPEN_DOOR_ONE: Ziel (−11056, 1109, −3)`, d. h. P = (−11066, 1109, 27), Jack auf der +x-Seite.
+- Meldung bei Bild 21, **Ende bei Bild 22 von 27 auf (−11130, 1002, 27)** = posB jenseits der Tür. Ereignis 0x0f erreicht `S27_HQ_3_AS.ASB`.
+- Kontrollarm 0: nur das Ereignis, sofort; Jack bleibt stehen.
+
+Regression `reg.sh 11 15 27`: err=0.
+
+**Offen:**
+- API[246]/[248]/[249]/[251]–[253] auf `hero_action_start()` umstellen. Deren Vorläufe sind noch zu lesen.
+- Ein Bild der Türgeste.
+- Ob posB im Raum liegt, mit `act_probe.py` gegenprüfen.
+- Die echte Benutzungsgeste (Taste E, `obj_use.c`) vor einer Skripttür messen.

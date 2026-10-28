@@ -66338,3 +66338,22 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - `S27_HQ_2_AS` ruft API[471] (Aufzug-Modal) am **Ende des Ereignis-1-Handlers** (Befehl 340). Der folgende Ereignis-6-Handler (343 ff.) ist aber die gewöhnliche Tür-/Item-Benutzung (API[344]/[320]/[250] auf Tür 0), keine Etagenwahl wie in S48_HQ_2 ((739)).
 - `HH_ELEVATOR_TEST=600:1` bewirkt dort nichts; Jack bleibt stehen.
 - Die S27-Aufzüge hängen also anders zusammen als die in S48. Das ist der in der Aufzug-Notiz vermerkte Sonderfall „ohne YIELD“. Offen: Wie gibt die DC die Etagenwahl in S27 an das Skript zurück?
+
+## (1053) S27_HQ_1/HQ_2 gelöst: Der Aufzug fährt, und den Ausgang aus der Kabine bildet Tür 0 („Open“), nicht das Lastentor
+
+**S27_HQ_2** (Katalog 14):
+- API[471] baut nur die Widgets; gefragt wird mit **API[472]** (`elevator_ask`).
+- Im Benutzungshandler (Ereignis 6, Befehl 428 ff.) kommt die Frage nur, wenn API[31] = DYNO **5** (Bedienfeld) **und** API[142] = Kameraplatz **61** (Kabine) gilt.
+- Gemessen mit `HH_USE_TEST=600:-5 HH_ELEVATOR_TEST=60:1`:
+  - `[imode] Aufzug: "Go to which floor?" … 3 Etagen, Start 2` → `Antwort=1`.
+  - → `request_level_change: 'S27_HQ_1'` → E2_HQ_1 geladen, Ankunft (−11720, 199, 540) in der Kabine.
+
+**S27_HQ_1** (Katalog 13):
+- Die Lastentore 3/4 sind geskriptet „out of order“ ((1052)). Der Ausgang ist **Tür 0** `E2_HQ_1_DOOR_01` bei (−11891, 304, 511), Klasse 1 (Schiebetür, −90 entlang z), 180 vom Ankunftsort.
+- Gemessen (`HH_HERO_GOTO=500:-11860:199:520:1.5708 HH_KEYS=700:E:3`):
+  - `Ziel: Objekt 299, Verb 55 'Open', 46 Einheiten` → `API[250] Tuer 0` → `OPEN_DOOR_ONE`.
+  - Ende auf (−11965, 199, 541), außerhalb der Kabine. Dabei schiebt die Tür um −90.
+- In der Kabine stehen zwei nähere „Action“-Objekte (316 in 29, 319 in 82); die Geste nimmt das nächste. Man muss also an die Tür herantreten.
+- `HH_WALK_TEST` (W, kamerabezogen) läuft vom Ankunftsort zur Rückwand (Gier −69°). Das ist kein Einsperren: In diesem Kamerawinkel führt eine andere Richtungstaste zur Tür.
+
+**Damit widerrufen:** (723) „Jack ist eingemauert“ und (1052) „Tor gehört zur Fahrt aus HQ_2“. Gefehlt hatten der Tür-Skriptverknüpfer und die Türbewegung, (1046)/(1049); beides ist jetzt gebaut.

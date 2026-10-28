@@ -66116,3 +66116,24 @@ Regression `reg.sh 11 15 27`: err=0.
 - Die Wand ist eine Scheibe bei x −11060..−11071 mit Türöffnung z −18..72 (Rahmenflächen 3043–3234); deren Mitte z ≈ 27 ist P.z.
 - Auf der −x-Seite liegt eine Decke y 1398 über x −11370..−11071, Boden 1002.
 - posB (−11130, 1002, 27) steht also 60 hinter der Wand im Nachbarraum, auf Bodenhöhe, mitten in der Öffnungsachse. Die Tür führt wirklich hindurch.
+
+## (1043) API[251] = Leiter auf `hero_action_start()` umgestellt; in S48_HQ_1 gemessen bis zum Levelwechsel
+
+**FUN_8c025a56:**
+- Winkel pop; bei HERO_ANGLE_ANY die Meldung 0x8c132e60 über FUN_8c04ca44, dann geht es trotzdem weiter.
+- Objekt pop (FUN_8c0dc150), posA = sein Ort, **kein posB**. Modus 5, Schema 5, **Dauer 19** (`(int)(0.5 + 19·G)`).
+- Rückgabe gepusht. Das Skript verwirft sie (POP_INT). Eine Absage heißt also: kein Ereignis, der Spieler kann es noch einmal versuchen. Kein Hänger.
+
+**Skript S48_HQ_1_AS:**
+- Ereignis 6 auf DYNO 8 und Flagge (96, 35) → `API[251](Objekt, 180)`.
+- Ereignis 0x0f auf 8 → `API[234](8, (−11039, 1623, −995), −180)` + `API[229]`, also Wechsel nach S48_HQ_4.
+
+**Gebaut** in `asb_api.c` (WIP): API[251] ruft `hero_action_start(Held, Leiterort, NULL, obj, Winkel, s, 5, 5, 19)` und pusht dessen Rückgabe. Ohne Held/Objekt oder mit `HH_HERO_ACTION=0` bleibt der alte Weg.
+
+**Gemessen** (Katalog 26; `HH_USE_TEST=600:-8:96:35`):
+- `API[251] Leiter Objekt 210 bei (−11227, 192, −1212), Winkel 180`.
+- `Modus 5 CLIMB_LADDER: Anfahrt (−11227, −1254) Gier 180`, also 42,14 vor der Leiter. Die 45°-Prüfung bestand.
+- `Meldung bei Bild 59` → Ereignis 0x0f → `request_level_change: 'S48_HQ_4' staged` → E3_HQ_4 geladen.
+- Die Blende (Bild 40 aus, Bild 59 ein) ist nicht als Bild geprüft.
+
+**Offen:** API[246]/[248]/[249]/[252]/[253]. Dazu der Leiterzustand 7, falls ein Skript die Leiter ohne Levelwechsel nutzt; die 9 Leiterskripte prüfen.

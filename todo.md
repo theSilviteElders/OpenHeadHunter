@@ -66534,3 +66534,5 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 - Den Schreiber des Takts habe ich nicht gefunden. Er läuft über den Zeiger `r15+0x34` in die Waffenmodule, die FUN_8c0feb28 verteilt; ein Direktschreiber von `+0x41c` steht nicht im Lift.
 - Ohne Takt bleibt `FOOTSTEP_STRIDE` (150 Einheiten). Zwei Schritte je Zyklus sind gleichwertig zu einer Schrittlänge, nur die Länge selbst ist unbelegt.
 - Der Kommentar in `footsteps.h` ist ergänzt.
+
+**Nachtrag (1059), 2026-10-28:** Der Nutzer hat im Spiel bestätigt: „Die Bewegungen sehen gut aus“. Treppe, Türsperre (1055) und Körperkugel (1058) sind damit auch beim Spielen geprüft.

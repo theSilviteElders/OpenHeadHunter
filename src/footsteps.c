@@ -133,6 +133,69 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
     return 1;
 }
 
+/* (1066) The enemies' own trigger, FUN_8c0fb6f0 (the AI-object controller,
+ * called from the enemy manager with enemy+0x20; todo (1060)/(1065)):
+ * gait phase ai+0x30 against last frame's, steps at 0.1 and 0.6, the
+ * group G_8c2400b8 = sound-group key 0x0d (Jack's concrete walk bank, for
+ * every enemy), volume rate * (fps*120 / 212.5) * 0.5 (0x8c0fc616), a
+ * reach of 1200 (0x8c0fc68e).  The rate is the gait clip's 1/(frames-1),
+ * as measured for the hero (1065), so the port again takes the enemy's own
+ * playing gait clip.  Not modelled: ai+0x28 == 4 (silent) / == 3 (variant
+ * 10..11).  `slot` keeps one phase per enemy.  HH_ENEMY_STEPS=0 = alt. */
+#define ENEMY_STEP_SLOTS 64
+void footsteps_tick_enemy(int slot, const GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_ENEMY_STEPS"); on = !(e && e[0] == '0'); }
+    static float last_p[ENEMY_STEP_SLOTS]; static int last_clip[ENEMY_STEP_SLOTS], init = 0;
+    if (!init) { init = 1; for (int i = 0; i < ENEMY_STEP_SLOTS; i++) { last_p[i] = -1.0f; last_clip[i] = -1; } }
+    if (!on || slot < 0 || slot >= ENEMY_STEP_SLOTS) return;
+    if (!o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count || o->anim_frozen) {
+        last_p[slot] = -1.0f; return;
+    }
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    {   /* HH_FOOTSTEP_LOG: each enemy's clip, on change */
+        static int lg0 = -1; static int seen[ENEMY_STEP_SLOTS];
+        if (lg0 < 0) { lg0 = getenv("HH_FOOTSTEP_LOG") ? 1 : 0; for (int i = 0; i < ENEMY_STEP_SLOTS; i++) seen[i] = -1; }
+        static int listed = 0;
+        if (lg0 && !listed) { listed = 1;
+            for (int k = 0; k < o->anim->clip_count; k++)
+                fprintf(stderr, "[steps] Gegnerclip %d %s (%d Bilder)\n", k, o->anim->clips[k].name, o->anim->clips[k].frame_count); }
+        if (lg0 && seen[slot] != o->anim_clip) { seen[slot] = o->anim_clip;
+            fprintf(stderr, "[steps] Gegner %d Clip %s (%d Bilder) bei (%.0f, %.0f, %.0f)\n", slot, c->name, c->frame_count, o->pos[0], o->pos[1], o->pos[2]); }
+    }
+    /* enemy gait clips carry their type prefix: FODDER_WALK, .._WALK_WEAPON,
+     * .._RUN (the port picks them so, asb_api.c's enemy animation) */
+    if (!(strstr(c->name, "_WALK") || strstr(c->name, "_RUN") || strstr(c->name, "_STRAFE")) ||
+        c->frame_count < 2 || c->fps <= 0) {
+        last_p[slot] = -1.0f; return;
+    }
+    float n = (float)c->frame_count;
+    float p = fmodf(o->anim_time * (float)c->fps, n) / n;
+    if (p < 0.0f) p += 1.0f;
+    if (o->anim_clip != last_clip[slot] || last_p[slot] < 0.0f) {
+        last_clip[slot] = o->anim_clip; last_p[slot] = p; return;
+    }
+    float lp = last_p[slot]; int step = 0;
+    static const float k_at[2] = { 0.1f, 0.6f };
+    for (int i = 0; i < 2; i++) {
+        float t = k_at[i];
+        if (p >= lp ? (lp < t && t <= p) : (t > lp || t <= p)) step = 1;
+    }
+    last_p[slot] = p;
+    if (!step) return;
+    float gain = (1.0f / (n - 1.0f)) * (30.0f * 120.0f / 212.5f) * 0.5f;
+    if (gain > 1.0f) gain = 1.0f;
+    static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
+    char name[96];
+    snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rand() % 7]);
+    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 150.0f, 1200.0f, gain, 0, 1);
+    static int lg = -1;
+    if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;
+    if (lg) fprintf(stderr, "[steps] Gegner %d Schritt %s gain %.2f clip %s -> %s\n", slot, name, gain,
+                    c->name, h >= 0 ? "playing" : "no sample");
+}
+
 void footsteps_tick(float moved, unsigned material, const float pos[3])
 {
     if (moved <= 0.0f) { if (s_walked > FOOTSTEP_STRIDE * 0.5f) s_walked = FOOTSTEP_STRIDE * 0.5f; return; }

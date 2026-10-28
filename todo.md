@@ -66624,3 +66624,27 @@ Offen aus (1003): Der Drall der drei anderen Aufrufer von `FUN_8c07734c` war ung
 - Regression 11/15/27 `err=0`.
 
 **Offen:** Die Gegnerschritte (FUN_8c0fb6f0, Phase `KI+0x30`) baut der Port noch nicht nach.
+
+## (1066) Gegnerschritte gebaut (FUN_8c0fb6f0): Schritte bei 10 %/60 % des Gegner-Gangclips, Gruppe 0x0d
+
+Offen aus (1065). Den ROM-Auslöser hatte (1060) gelesen, damals unter falschem Namen:
+- FUN_8c0fb6f0 wird mit `Gegner+0x20` aufgerufen (0x8c0586ec).
+- Gangphase `KI+0x30`, Vorwert auf dem Stapel. Schritt beim Überschreiten von 0,1 und 0,6.
+- Klanggruppe `G_8c2400b8` = Schlüssel **0x0d**, Jacks Beton-Gehbank, für jeden Gegner.
+- Lautstärke `Takt · (fps·120/212,5) · 0,5` (0x8c0fc616), Reichweite 1200 (0x8c0fc68e).
+- Der Takt ist wie beim Helden ((1065), im Original gemessen) `1/(Bildzahl − 1)` des Gangclips.
+
+**Port:**
+- `footsteps_tick_enemy(slot, obj)` in `footsteps.c`, mit einer Phase je Gegnerplatz.
+- Erkennt die Gangclips der Gegner an `_WALK`/`_RUN`/`_STRAFE`; Gegnerclips tragen den Typvorsatz, z. B. `FODDER_WALK`.
+- Verdrahtet am Kopf von `asb_enemy_tick()` (WIP `asb_api.c`) für lebende Gegner. Eingefrorene (`anim_frozen`) sind still.
+- Kontrollarm `HH_ENEMY_STEPS=0`. Sonde `HH_FOOTSTEP_LOG=1` (je Gegner Clipwechsel mit Position, einmal die Clipliste, jeder Schritt).
+
+**Messung S48_HQ_2** (Index 27, Jack bei (−9700, 495, 700) neben Gegner 0, 70 s):
+- 117 Gegnerschritte (Gegner 0/1/2: 35/41/41), alle `FODDER_WALK`, Lautstärke 0,17 (26 Bilder → 1/25 · 8,47).
+- `HH_ENEMY_STEPS=0`: 0 Schritte.
+- Regression 11/15/27 `err=0`.
+
+**Nicht nachgebaut:**
+- Die Materialzweige `G_8c240300 == 2`/`== 8` (0x8c0fc656/0x8c0fc65a); sie rufen dieselbe Gruppe mit eigenem Abstand.
+- `KI+0x28 == 4` (still) und `== 3` (Variante 10..11).

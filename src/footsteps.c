@@ -5,6 +5,8 @@
 #include "object.h"
 #include "aoa_loader.h"
 #include "asw_loader.h"
+#include "asb_level.h"
+#include "asb_vm.h"
 #include <math.h>
 #include <strings.h>
 #include <stdio.h>
@@ -113,8 +115,35 @@ unsigned hero_ground_material(const GameObject *o, unsigned col_material)
  * clip's normalised time.  Volume (0x8c106940): rate * (fps*120 / 190) *
  * 0.5, at most 1.  Returns 0 when the hero plays no gait clip (the caller
  * then falls back to the distance stride).  HH_FOOTSTEP_STRIDE=1 = alt. */
+static int water_fx_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WATER_FX"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+/* (1070) 0x8c106cec..0x8c106d54: every hero frame in water (G_8c2e2154 ==
+ * 5, and the model has ctx+0x414) FUN_8c0cace2 runs the three
+ * Wet_Raindrops emitters (ctx+0x414/+0x418/+0x41c: head, left and right
+ * shoulder).  Called once a frame by footsteps_tick_hero. */
+static void water_drops_tick(const GameObject *o)
+{
+    if (!water_fx_on()) return;
+    if ((hero_ground_material(o, 0) & 0xfu) != 5u) return;
+    static const char *const k_drops[3] = { "Wet_Raindrops_Head", "Wet_Raindrops_Shoulder_Left",
+                                            "Wet_Raindrops_Shoulder_Right" };
+    int slot = asb_get_player_slot();
+    static int shown = 0;
+    for (int i = 0; i < 3; i++) {
+        int ok = asb_emitter_named(slot, k_drops[i], 1);
+        if (shown < 3 && getenv("HH_FOOTSTEP_LOG")) { shown++;
+            fprintf(stderr, "[steps] Wasser: %s %s\n", k_drops[i], ok ? "laeuft" : "nicht am Modell"); }
+    }
+}
+
 int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
 {
+    if (o) water_drops_tick(o);
     static int alt = -1;
     if (alt < 0) { const char *e = getenv("HH_FOOTSTEP_STRIDE"); alt = (e && e[0] == '1'); }
     static float last_p = -1.0f; static int last_clip = -1;
@@ -150,6 +179,17 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */
         if (gain > 1.0f) gain = 1.0f;
         play_step(material, o->pos, gain);
+        /* (1070) in water (G_8c2e2154 == 5) each footfall also starts a
+         * splash on the hero model (0x8c106b46/0x8c106c2c): ctx+0x3fc
+         * All_Water_Splash_Left when rate * 3600/190 * 0.4 >= 0.5, else
+         * ctx+0x404 ..._Left_Low -- both footfalls the LEFT one, as in the
+         * ROM.  HH_WATER_FX=0 = alt. */
+        if ((material & 0xfu) == 5u && water_fx_on()) {
+            const char *fx = rate * (30.0f * 120.0f / 190.0f) * 0.4f >= 0.5f
+                           ? "All_Water_Splash_Left" : "All_Water_Splash_Left_Low";
+            int ok = asb_emitter_named(asb_get_player_slot(), fx, 1);
+            if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Wasser: %s %s\n", fx, ok ? "gestartet" : "nicht am Modell");
+        }
     }
     return 1;
 }

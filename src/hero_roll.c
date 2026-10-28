@@ -109,13 +109,20 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
                 pos_audio_emitter_start("WalkSounds\\Jack\\JackFootsJumpWater1", jack->pos[0], jack->pos[1],
                                         jack->pos[2], 0.0f, 1000.0f, 0.28f, 0, 1);
         }
-        /* (1015) 0x8c107bb4: in water, clip 37 at frame count/2 - 3 starts
-         * All_Water_Splash_Neck (ctx+0x410), clip 38 at count/2 + 1
-         * All_Water_Splash_Right_Low (ctx+0x40c) -- counters set to 5,
-         * FUN_8c0cace2 on each of the next 5 hero ticks (0x8c10aeb2) */
+        /* (1015) 0x8c107bb4: in water, clip 37 at frame count/2 - 3 sets
+         * G_8c152104 = 5, clip 38 at count/2 + 1 G_8c15210c = 5; the hero
+         * tick (0x8c10aeb2) runs FUN_8c0cace2 on ctx+0x410 / ctx+0x40c for
+         * the next 5 ticks.  (1070) CORRECTED: FUN_8c101c4x stores the names
+         * one slot further on than (1015) read them -- +0x3fc Left, +0x400
+         * Right, +0x404 Left_Low, +0x408 Right_Low, +0x40c Neck, +0x410
+         * Stomach -- so 37 is All_Water_Splash_Stomach and 38 ..._Neck, not
+         * Neck / Right_Low.  HH_ROLL_SPLASH_OLD=1 = the (1015) names. */
         if (water && ((s_kind == 37 && s_frame == c->frame_count / 2 - 3) ||
                       (s_kind == 38 && s_frame == c->frame_count / 2 + 1))) {
-            const char *fx = s_kind == 37 ? "All_Water_Splash_Neck" : "All_Water_Splash_Right_Low";
+            static int old_names = -1;
+            if (old_names < 0) { const char *e = getenv("HH_ROLL_SPLASH_OLD"); old_names = (e && e[0] == '1'); }
+            const char *fx = old_names ? (s_kind == 37 ? "All_Water_Splash_Neck" : "All_Water_Splash_Right_Low")
+                                       : (s_kind == 37 ? "All_Water_Splash_Stomach" : "All_Water_Splash_Neck");
             int ok = asb_emitter_named(asb_get_player_slot(), fx, 1);
             fprintf(stderr, "[roll] Wasser: %s %s\n", fx, ok ? "gestartet" : "nicht am Modell");
         }

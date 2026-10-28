@@ -18,7 +18,18 @@
  * FUN_8c0fb6f0 turns that into the step; the constants there are
  * hard-coded per behaviour class (todo.md's overlay-animation row).  The
  * port steps by distance walked -- FOOTSTEP_STRIDE units -- which is
- * what a cadence from speed amounts to. */
+ * what a cadence from speed amounts to.
+ *
+ * (1060) The trigger itself, read in FUN_8c0fb6f0 (0x8c0fc546..0x8c0fc8c6):
+ * a gait phase p = r4+0x30 (r4 = the function's first argument) advances
+ * by a rate (stack 0x450, filled through the struct at r15+0x34 by the
+ * weapon-class modules FUN_8c0feb28 dispatches to -- writer not found) and
+ * wraps into [0, 1).  A step fires when p crosses 0.1 (literal 0x8c0fc668)
+ * or 0.6 (0x8c0fc808) against last frame's p, i.e. TWO per cycle, and
+ * r4+0x2dc flips the foot.  r4+0x28 == 4 is silent, == 3 picks a random
+ * 10..11 variant.  Volume = rate * (fps*120 / 212.5) * 0.5 -- 212.5/(fps*120)
+ * is the time scale FUN_8c07ec14 samples the gait clip with (0x8c066f04),
+ * not a stride.  Without the rate the distance stride stays. */
 
 /* Per frame: `moved` = distance the player covered this frame (0 when
  * standing), `material` = the `.ACT` material under his feet, `pos` his

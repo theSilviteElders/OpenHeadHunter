@@ -66432,3 +66432,5 @@ Damit ist (1050) gegen (712) gedeckt: Wo die Senkrechte durch die `.ACT` einen B
 **Messung:**
 - S05_LAB-Kiste aus (1038): Beide Arme spähen gleich, Seite −1 nach (−5534, 353), denn dort steht kein Objekt.
 - **Der sperrende Fall ist ungemessen.** Dafür braucht es eine Außenkante mit einer Tür oder einer dynamischen Kiste in 40 Einheiten Abstand vom Spähziel.
+
+**Nachtrag (1056):** FUN_8c03fef8 hat genau **zwei** Aufrufer: den Gleitstoß 0x8c04453a (aus FUN_8c044e1c, einziger Aufrufer 0x8c04d8bc mit dem Helden `G_8c2e1a38`) und die Späh-Kugel 0x8c10421e. Die COLS-Hüllen mit Maske 0x100 sperren auf der Dreamcast also **nur den Helden**; Gegner laufen auf anderem Weg. Der offene Punkt „Gegner“ aus (1055) ist damit erledigt, und der Port ist in beiden Fällen vollständig.

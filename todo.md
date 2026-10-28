@@ -66211,3 +66211,23 @@ Regression `reg.sh 11 15 26`: err=0.
 - Der Sperrfall, also ein Hindernis neben dem Ziel, aber nicht auf der Strecke, ist **ungemessen**; an dieser Kiste gibt es keins.
 - **Alle 9 Leiterskripte auf cd1** (MALL_SEWER(_B), S52_BOMB_SEWER_1–5, S48_HQ_1) beantworten Ereignis 0x0f mit API[234]/[229], also einem Levelwechsel. Der Leiterzustand 7 bleibt bewusst ungebaut.
 - **API[246]/[252]/[253]** haben auf cd1 keinen Aufrufer. Die Korrektur in (1046) („nur [253] hat einen“) ist falsch; die Zählung ergab für alle drei 0. Die Familie ist damit für cd1 vollständig.
+
+## (1048) Schiebetüren bewegen sich jetzt (Transformation aus (609)/(610) gebaut); Tür 7 in S27_HQ_3 schiebt um 150
+
+**Gebaut** in `agd_door_tick()` (`agd_loader.c`), nur für Klasse 0 (Schiebetür):
+- Ort = Platzierung `rec->pos` + (0, 0, Wert) × M. Die Richtung kommt aus `obj_local_to_world()`, derselben Abbildung, mit der der Renderer das Türmodell setzt. Die Tür schiebt also entlang ihrer gezeichneten Z-Achse.
+- Klasse 1 (Drehtür, der andere Zweig von FUN_8c055630) ist **nicht** gebaut.
+- Kontrollarm `HH_DOOR_MOVE=0`, Ausgabe `HH_DOOR_MOVE_TRACE=1`.
+- `HH_DOOR_LINK_TRACE` nennt jetzt auch Klasse, Schub, Winkel und Wert.
+
+**S27_HQ_3** (Katalog 15):
+- 19 Türen, davon 16 Schiebetüren mit Schub 90..180 (Vorzeichen gemischt) und 3 Drehtüren (Winkel ±80/100).
+- Tür 4 startet offen (Wert 100, FUN_8c055084 fährt sie mit Dauer 0 sofort hin): `(−9004, 1109, 1074)`.
+- Ablauf mit Taste E (wie (1046)): Ereignis 0x0f → Handler `API[338](7, 0)` → `Tuer 7 schiebt: Wert 150.0 → (−11066, 1109, 177)`. Von der Öffnungsmitte z 27 aus sind das 150 entlang +z.
+
+**Offen:**
+- Das **Vorzeichen** ist nicht belegt. Die Wand reicht auf beiden Seiten der Öffnung (z 81..196 und −111..−26, (1042)), die Tasche lässt sich so nicht zuordnen. Prüfen mit einem Bild, in dem die Tür sichtbar ist, oder mit einer Tür, bei der nur eine Seite eine Tasche hat.
+- Drehtüren.
+- Ob das Türobjekt selbst kollidiert (die `.ACT` ist statisch).
+
+Regression `reg.sh 11 15 27`: err=0.

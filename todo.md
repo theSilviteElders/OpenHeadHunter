@@ -66831,3 +66831,16 @@ Offen aus (1070). `api_380` führte die Maske seit (2026-08-26), hatte aber kein
 **Außerdem (WIP `game_main.c`):** Die Rückfallstrecke `footsteps_tick()` (ohne Gangclip, z. B. CROUCH_WALK) bekommt jetzt `hero_ground_material()` statt `_col`. Damit ist der offene Punkt aus (1068) geschlossen.
 
 **Geprüft und verworfen:** Gegner haben im Waffenmodul FUN_8c066550 keine Neigungsfelder und keine Treppenplätze, also keine Treppenclips.
+
+## (1073) Kein falscher Landeklang mehr beim Levelstart
+
+Port-Eigenheit aus (1072): In SXX_MALL_SEWER spielte gleich zu Beginn `JackFootsJumpWater1`.
+
+**Ursache:** Vor dem Absetzen auf den Startpunkt fiel Jack einige Bilder lang von der geschätzten Startposition. `asb_place_player_on_floor()` versetzte ihn dann mit `obj_set_pos` auf GBSP-Boden + 50, ließ aber `phys_vel_y` stehen. Der Stufenzweig von `objman_ground_snap_object()` sah `phys_vel_y > 0` und meldete eine Landung.
+
+**Behebung** (WIP `asb_api.c`, nicht committet): An allen vier Absetzstellen in `asb_place_player_on_floor()` wird jetzt `phys_vel_y = 0` gesetzt, neben `phys_last_safe_valid = 0`. Die DC setzt den Helden über FUN_8c0ff994/FUN_8c10bf4c direkt auf den Boden, ohne Restfall.
+
+**Messung SXX_MALL_SEWER:**
+- Levelstart: 0 Landungen (vorher 1).
+- Fall aus 300 Höhe (`HH_HERO_GOTO=500:2188:158:27825:0`): Landung bei −142, Klang spielt.
+- Regression 11/15/27 `err=0`.

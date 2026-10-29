@@ -67255,3 +67255,26 @@ Offen aus (1092). Die dynamische Phase der DC sieht nur Objekte mit Kollisionspo
 Der Decal-Zeichner ruft `G_8c1899f4` = FUN_8c091050 (Setzer-Tabelle, reference_render_setter_table). FUN_8c091050 kopiert Ecken (64 B), UVs (32 B) und die Farbe (`S[0x58] | Deckkraft << 24`) und baut den PowerVR-Polygonkopf (0x8c09116a..0x8c091216, Mischbits aus der Vorlage). Dann reicht sie per FUN_8c010744 (TA-Vertexprimitiv, `project_pvr2_ta_vertex_submission`) ein Viereck ein.
 
 Eine Beleuchtung gibt es nicht. Die Wände sind auf der DC über ihre eingebackenen Vertexfarben dunkel, das Loch moduliert die Textur mit **Weiß**. Es erscheint also auch im Original in voller Texturhelligkeit; die in (1089) notierte Abweichung ist keine. Ob der Kopf Nebel einschaltet, ist nicht ausgezählt.
+
+## (1096) Feuerrate der Gegner aus dem ROM: ein Schuss je Feuerclip (Pistole 5 Takte, Schrotflinte 40), MP5 in Zehnerstößen
+
+**ROM:**
+- FUN_8c0fb6f0 löst den Schusswunsch `ai+0x328`/`+0x32c` nur bei `+0xb0 == 1` (volle Entdeckung) und `+0xbc == 1` (Zielhaltung oben) ein (0x8c0fbf02..0x8c0fbf96).
+- Den Wunsch setzen die Unterziel-Ausführer (0x8c0ddf12, 0x8c0df7a6, 0x8c0dfb4a), sobald sie an der Reihe sind. Ein „Fire“-Unterziel (FUN_8c0e0820, Typ 5) ergibt **einen** Schuss.
+- Es endet, wenn das Waffenmodul `ai+0xd0` durch den FIRE_MID-Clip (Zeile+0x0c) gezählt hat: letztes Bild → `+0xd4 = +0x328 = 0` (0x8c06864a..0x8c068668).
+- Der gewöhnliche Angriff (Ziel 2, „Normal Attack“) reiht auf Schlange 1 **FIRE_FOREVER** ein. Dessen Ausführer 0x8c05ae70 legt bei jedem Lauf ein neues „Fire“ nach. Bei einem MP5-Profil (`typerec+0x22 == 3`) ruft er FUN_8c01f97a: n = 10 (Pistole 4, Schrotflinte 2; geteilt durch 1 bei `r6 = 0`, sonst 2) × „Fire“, danach (LIFO) `Do_Nothing rand(5, 15)` (nicht bei der Schrotflinte).
+- Die Sechsersalve FUN_8c0655fa (6 × „Fire“, `Set_Focus`, `Halt`; ein Ziel im Verteiler 0x8c05a186) und die geskriptete Sonderszene 0x8c01d2c2 (feste Koordinaten) sind Sonderfälle.
+
+**Feuerclips** (gemessen): `FODDER_GUN_FIRE_MID` 6 Bilder, `FODDER_SPAS_FIRE_MID` 41 Bilder bei 30 fps. Ein Schuss also alle 5 bzw. 40 Takte, dazu Nachladen alle 8 bzw. 12 Schuss.
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_fire_forever_step()` ersetzt an beiden FIRE_FOREVER-Stellen (Ziel-2-Ersatz „in Reichweite“ und der `fire_forever`-Zweig der Direktivenmaschine) die pauschalen 45 Bilder durch: Bildzahl des Feuerclips − 1 in 30-Hz-Takten, MP5-Pause nach 10 Schuss, ein vom Nachladen verschluckter Schuss wird im nächsten Takt neu versucht.
+- Das Direktiven-„Fire“ (`case 0x05`) belegt seine Schlange ebenfalls nur noch für die Cliplänge statt 20 Takten.
+- Kontrollarm `HH_ENEMY_FIRE_CADENCE=0`. Sonde unter `HH_ENEMY_RELOAD_TRACE`.
+
+**Messung S48_HQ_2** (Gegner 0, Pistole, 445 entfernt, Jack still):
+- Neu: „nächster Schuss in 5 Takten“, ein Nachladen, Tod bei Bild 600 (erster Treffer bei Bild 390), also **3,5 s**.
+- Kontrollarm: Tod bei Bild 1290, also 15 s.
+- Regression 11/15/27 `err=0`. Index 15 meldet jetzt `band=6` statt 4 (vermutlich die Alarmstufe bei dichterem Feuer).
+
+**Nicht nachgebaut, und das bremst auf der DC:** Die Bedingungen `+0xb0 == 1` (Entdeckungspegel voll, (903)) und `+0xbc == 1` (Zielhaltung ganz oben) nimmt der Port als „sieht den Helden“. Auf der DC vergeht bis zum ersten Schuss, und nach jeder Unterbrechung, die Zeit des Hochziehens. **Wird es beim Spielen zu schwer, ist das die nächste Stelle.**

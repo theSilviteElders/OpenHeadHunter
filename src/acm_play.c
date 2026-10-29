@@ -51,7 +51,7 @@ static int   g_prev_clip[ACM_MAX_TRACKS];   /* -1 = Szene hat hier keine Pose ge
 static RootMotionState g_rm[ACM_MAX_TRACKS];
 static int   g_rm_clip[ACM_MAX_TRACKS];         /* -1 = keine Pose dieser Spur laeuft */
 static int   g_rm_last[ACM_MAX_TRACKS];
-static float g_rm_off[ACM_MAX_TRACKS][2];       /* angewandte x/z-Verschiebung, am Szenenende zurueck */
+static float g_rm_off[ACM_MAX_TRACKS][3];       /* angewandter Versatz x, z, y -- am Szenenende zurueck */
 static int   g_prev_playing[ACM_MAX_TRACKS];
 
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
@@ -209,7 +209,7 @@ static void acm_begin(void)
     g_cue_playing = 0;
     g_poses_started = 0;
     for (int t = 0; t < ACM_MAX_TRACKS; t++) {
-        g_prev_clip[t] = -1; g_rm_clip[t] = -1; g_rm_off[t][0] = g_rm_off[t][1] = 0.0f;   /* (1105) */
+        g_prev_clip[t] = -1; g_rm_clip[t] = -1; g_rm_off[t][0] = g_rm_off[t][1] = g_rm_off[t][2] = 0.0f;   /* (1105) */
     }
     for (int t = 0; t < sc->tracks_open; t++) {
         if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
@@ -241,13 +241,13 @@ void acm_play_stop(void)
         for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {
             const AcmTrack *t = &g_scene->tracks[ti];
             GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
-            if (o && (g_rm_off[ti][0] != 0.0f || g_rm_off[ti][1] != 0.0f)) {
-                o->pos[0] -= g_rm_off[ti][0]; o->pos[2] -= g_rm_off[ti][1];
+            if (o && (g_rm_off[ti][0] != 0.0f || g_rm_off[ti][1] != 0.0f || g_rm_off[ti][2] != 0.0f)) {
+                o->pos[0] -= g_rm_off[ti][0]; o->pos[2] -= g_rm_off[ti][1]; o->pos[1] -= g_rm_off[ti][2];
                 if (getenv("HH_ACM_ROOT_TRACE"))
                     fprintf(stderr, "[acm] Wurzel Spur %d: Versatz (%.0f, %.0f) zurueck -> (%.0f, %.0f, %.0f)\n",
                             ti, g_rm_off[ti][0], g_rm_off[ti][1], o->pos[0], o->pos[1], o->pos[2]);
             }
-            g_rm_off[ti][0] = g_rm_off[ti][1] = 0.0f;
+            g_rm_off[ti][0] = g_rm_off[ti][1] = g_rm_off[ti][2] = 0.0f;
         }
     }
     /* (861) FUN_8c04b1bc after the loop: `if (szene[0xb] == 0)
@@ -391,7 +391,7 @@ static void acm_play_step(void)
                 if (k->has_pos) {
                     memcpy(o->pos, k->pos, sizeof(float) * 3);
                     g_pos_set++;
-                    if (ti < ACM_MAX_TRACKS) g_rm_off[ti][0] = g_rm_off[ti][1] = 0.0f;   /* (1105) neue Grundlage */
+                    if (ti < ACM_MAX_TRACKS) g_rm_off[ti][0] = g_rm_off[ti][1] = g_rm_off[ti][2] = 0.0f;   /* (1105) neue Grundlage */
                 }
                 if (!acm_vis_off()) {                   /* (892) 0x8c04b6be.. */
                     if (k->n_f > 6 && k->f[6]) o->flags &= ~OBJ_FLAG_VISIBLE;
@@ -534,9 +534,14 @@ static void acm_root_motion(void)
         int f = (int)(o->anim_time * (float)c->fps);
         if (f < g_rm_last[ti]) { g_rm_clip[ti] = -1; continue; }   /* umgelaufen: fertig */
         g_rm_last[ti] = f;
-        float bx = o->pos[0], bz = o->pos[2];
-        int n = root_motion_step(o, &g_rm[ti], 0, RM_X | RM_Z);
+        /* Figuren (Typ 1 Spieler, 2 Gegner) fallen mit der Schwerkraft des
+         * Ports; Modelle und Weltobjekte (3, 4) haben keine -- dort traegt
+         * die Spur auch y: E3_HQ_2_FREIGHT_ELEVATOR_FALLING sinkt um 975 */
+        int figure = t->f[0] == 1 || t->f[0] == 2;
+        float bx = o->pos[0], by = o->pos[1], bz = o->pos[2];
+        int n = root_motion_step(o, &g_rm[ti], 0, figure ? (RM_X | RM_Z) : (RM_X | RM_Y | RM_Z));
         g_rm_off[ti][0] += o->pos[0] - bx; g_rm_off[ti][1] += o->pos[2] - bz;
+        g_rm_off[ti][2] += o->pos[1] - by;
         if (n && getenv("HH_ACM_ROOT_TRACE"))
             fprintf(stderr, "[acm] Wurzel Spur %d '%s' Bild %d: (%.0f, %.0f, %.0f)\n",
                     ti, c->name, f, o->pos[0], o->pos[1], o->pos[2]);

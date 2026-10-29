@@ -67457,3 +67457,5 @@ Auf Balken 3 steckt bei den Spitzenreitern keine sichtbare Wirkung mehr; der Res
 - Regression 11/15/27 `err=0`.
 
 **Folge für (1104):** Nach der Szene steht Jack auch auf der DC wieder an seiner Lage. Der Versatz erklärt die Kabinenkamera also **nicht**. Unverifiziert bleibt, ob die x-Achse von `root_motion.h` (bisher nur z/y geprüft) das Vorzeichen der DC trifft; das Bild spricht dafür (Kabinenmitte statt Wand).
+
+**Nachtrag (1105): y für Modelle und Weltobjekte.** Figuren (Akteurstyp 1/2, `spur.f[0]`) fallen mit der Schwerkraft des Ports und bekommen nur x/z. Modelle und Weltobjekte (3/4) haben keine Schwerkraft und tragen auch die y-Spur. Gemessen: `E3_HQ_2_FREIGHT_ELEVATOR_FALLING` (Akteur „Hiss“) sinkt während der Szene von y = 670 auf −305 (Bild 100, Summe −975), wie im Clip. Vorher stand die Kabine still. Am Szenenende wird der Versatz mit der Pose wieder abgezogen (der Port stellt den alten Clip zurück, (793)). Regression `err=0`.

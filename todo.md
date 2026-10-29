@@ -67159,3 +67159,30 @@ FUN_8c054058 speichert je Vorlage w, h und den Radius² `(w/2)² + (h/2)²` (0x8
 - Viereck ±w/2 × ±h/2 in der Ebene, Basis aus der Normale (FUN_8c098b88), zufällig gedreht (FUN_8c09ab4a, FUN_8c011130), vier Ecken transformiert (FUN_8c09b3de).
 
 **Für den Bau fehlt im Port:** ein Weg, texturierte Dreiecke im Weltraum einzureichen. Der Lichtfleck-Pool (`glow_pool.c`) führt nur Logik und zeichnet nicht; Partikel zeichnen eigene AOB-Sprite-Modelle. Nötig wäre ein kleiner Decal-Zeichenweg in `kamui2` mit Tiefenversatz gegen Z-Fighting.
+
+## (1089) Einschusslöcher gebaut: Weltpool 60, fünf Atlasvorlagen nach Material, GL-Vierecke in der Flächenebene
+
+Offen aus (1088).
+
+**Ergänzt:**
+- Zuordnung (0x8c0d8c44..0x8c0d8c9e, Literale ausgezählt): 2/12 → `9a4` Beton, 9 → `99c` Glas (20×20), 7/11 → `9a0` Metallring, 6 → `9a8` Holz, 8 → `9ac` dunkles Loch.
+- Atlas `DECALS_1.PVR` (256², mit `pvr_to_ppm` dekodiert): Die 6×6-Zellen sind ein Viertel der Breite, die übrigen die Hälfte. Das passt zu den Versätzen.
+- Der Zeichner (0x8c054a04..0x8c054a66) transformiert die vier Ecken und ruft den Renderer-Setzer `G_8c1899f4` mit Farbe 0xffffffff und Deckkraft `+0x41`. Mit Fehlersuch-Flagge `0x8c147b54` ist die Farbe 0xff00ff00.
+
+**Port:**
+- Neues Modul `src/decal.c/.h`, Makefile ergänzt.
+- `decal_add()` aus `projectile.c`: bei Bit 0x1000, Flächenbit 0x2000 und Zeilenbyte 3 = 0, auch nach einem Abpraller, weil das ROM-Ende erreicht wird.
+- Stapeltest über den Radius, freier Platz bzw. Ring % 60, Basis aus der Normale, zufällige Drehung, 0,3 vor der Fläche.
+- `decal_draw()` zeichnet GL-Vierecke wie `laser_sight_draw`: Alpha-Mischung, Tiefentest ohne Tiefenschreiben, `glPolygonOffset`.
+- Beim Archivwechsel werden die Löcher verworfen; die Textur lädt einmal aus dem Archiv.
+- **Aufruf in `level_post_render_hook()` von `game_main.c` (WIP, nicht committet)**: Ohne diese Zeile entstehen die Löcher, werden aber nicht gezeichnet.
+- Kontrollarm `HH_DECALS=0`, Sonde `HH_DECAL_TRACE=1`.
+
+**Messung S48_HQ_2** (Sonde `HH_RICOCHET_TEST="200:-9100:622:732:1:0:0"`, Kamera `HH_CAM_AT="-9120,640,732:-9008,622,732"`, Bild 260):
+- Loch #0 Material 2 bei (−9008, 622, 732), 10×10, UV (0,5, 0). Der graue Betonabplatzer ist im Bild auf der Graffitiwand zu sehen.
+- Kontrollarm: kein Loch.
+- Regression 11/15/27 `err=0`.
+
+**Abweichung:** Das Loch wirkt heller als die beleuchtete Wand. Ob der DC-Setzer `G_8c1899f4` Licht oder Nebel anwendet, ist nicht verfolgt.
+
+**Nicht gebaut:** der Objektpool (40, FUN_8c0545e8), Löcher an beweglichen Objekten.

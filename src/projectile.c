@@ -19,6 +19,7 @@
 #include "hero_hit.h"
 #include "positional_audio.h"
 #include "impact_fx.h"
+#include "decal.h"
 
 /* FUN_8c0d9380's inner do-while re-runs the sweep after every ricochet
  * until the step is used up.  It has no explicit iteration cap -- the loop
@@ -609,6 +610,10 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
          * API[206]'s blast dispatcher, which this port does not have as a
          * callable primitive -- the callback is the handover. */
         if (p->kind == 0) impact_fx_world(hit->material, hit->point);   /* (1086) 0x8c0d881e: row byte 3 == 0 */
+        /* (1089) the bullet hole, FUN_8c0d8410's end (0x8c0d8bee..): every
+         * bit-0x1000 hit gets there, the ricochet included -- on a surface
+         * with bit 0x2000 and row byte 3 == 0 */
+        if (p->kind == 0 && (hit->surface_mask & 0x2000u)) decal_add(hit->material, hit->point, hit->normal);
         /* (1087) THE RICOCHET, 0x8c0d88ae..0x8c0d8a0c: row byte 3 == 0,
          * material 2 or 7, a grazing hit (|dir . n| < 0.2, 0x8c0d88ce), not
          * ricocheted yet (+0x36, here: no bounce yet) and outside VR (flag

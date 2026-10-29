@@ -67415,4 +67415,4 @@ Hüllenflags im Korpus (COLS-Kopf):
 - sonst Ziel `min(2·(+0x240), 1)` (bei `+0x240 > 0`), steigend um 0,3 je Takt bis zum Ziel, fallend mit `0,3·(Ziel − x)`, unter 0,01 auf 0.
 - `+0x240` ist ein Wert dieses Takts (`S[0x30]`), Quelle ungelesen.
 
-Vermutlich eine Bewegungsmischung (Stand ↔ Gang), keine Waffenhaltung. **Nicht gebaut.**
+Nachgelesen: `+0x240` kommt aus `ai+0x314` (positiv halbiert, 0x8c0fb85a..0x8c0fb872). `+0x314`/`+0x31c` sind die Bewegungsanteile vorwärts/seitwärts. Ihr Schreiber 0x8c0fea32/0x8c0fea48 normiert Diagonalen mit `1 + 0,4142·…` (√2), die Feuer-Ausführer nullen sie. Die Vorschicht ist also eine **stufenlose Stand↔Gang-Mischung nach Vorwärtstempo** (zweite Tabelle = Gangvarianten); der Port überblendet stattdessen zwischen Clips. Sichtbarer Unterschied gering. **Nicht gebaut.**

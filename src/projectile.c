@@ -523,7 +523,7 @@ take:
  *   the hero hit:  slot 4, 0.2, reach 1000, lock 2  (0x8c0d85d0..0x8c0d85f4)
  *   an enemy hit:  slot 4, 1.0, reach 1000, lock 2  (0x8c0d86ae..0x8c0d86d2)
  *   the world, outside VR (flag 0xbd/1 clear) and on material 2 or 7: a
- *     random BulletRicohet1..4 (group 10, G_8c2400ac), 1.0, 1000..2000,
+ *     random BulletRicohet1..8 (group 10, G_8c2400ac: 8 slots, (1099)), 1.0, 1000..2000,
  *     lock 2 (0x8c0d8a16..0x8c0d8a5c); then by material
  *       2      ConcreteImpact1, 1.0, 1000..2000, lock 5   (0x8c0d8ac8)
  *       7, 11  MetalImpact1,    0.5,  500..2000, lock 5   (0x8c0d8b02)
@@ -553,7 +553,7 @@ static void impact_world(const ProjHit *hit)
     unsigned m = hit->material & 0x3fu;
     if ((m == 2 || m == 7) && !asb_cond_flag_query(0xbd, 1)) {
         char rn[40];
-        snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 4);
+        snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 8);
         impact_play(&s_lock_rico, 2, rn, hit->point, 1.0f, 1000.0f, 2000.0f);
     }
     if (m == 2)                impact_play(&s_lock_conc,  5, "Weapons\\ConcreteImpact1", hit->point, 1.0f, 1000.0f, 2000.0f);
@@ -611,10 +611,12 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
              * 1 while the projectile is still armed, 0 once it is not). */
             /* (653) FUN_8c05b28c's last argument: 1 = the damage path
              * (Shot 0x40, the hit counter), 0 = event 0x21 plus the
-             * Shot_By_Enemy message only.  The DC's enemies do not shoot
-             * through this pool (Gun_Attack deals direct damage), so a
-             * pool shot from an enemy is this port's; it takes the DC's
-             * no-damage path so bikers do not kill each other. */
+             * Shot_By_Enemy message only.  (1099) Corrected reason: the
+             * DC's enemies DO shoot through this pool ((1079), FUN_8c067c94
+             * -> FUN_8c0d80c8), and record +0x24 is the SHOOTER's enemy
+             * record (r6 at spawn), not an "armed" flag -- 0x8c0d861e takes
+             * the no-damage path for +0x24 != 0.  An enemy's bullet never
+             * hurts another enemy; the owner test below is exactly that. */
             int variant = p->armed ? 1 : 0;
             if (p->owner_slot >= 0 && asb_enemy_index_for_object(p->owner_slot) >= 0) variant = 0;
             /* (946) 0x8c0d863c: descriptor byte 3 == 2 (the NeuroStunner)
@@ -685,7 +687,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             if (rico_on && p->kind == 0 && (m == 2 || m == 7) && graze < 0.2f && p->bounces == 0 &&
                 !asb_cond_flag_query(0xbd, 1)) {
                 char rn[40];
-                snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 4);
+                snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 8);
                 /* 0x8c0d8902..0x8c0d8930: on metal, rand % 10 < 3 first adds
                  * MetalImpact1 (group 33 slot 3) at 0.5, 500..2000, under the
                  * same lock */
@@ -889,10 +891,56 @@ static void step_one(int slot, Projectile *p, float dt)
     }
 }
 
+/* (1099) FUN_8c0d7c1a, the hero-side scan: an ENEMY's bullet (record
+ * +0x24 = the shooter's enemy record, non-zero) whose swept segment
+ * prev->cur passes the ACTIVE CAMERA (DAT_8c148848 + 0x9c) -- the
+ * projection must fall inside the segment (FUN_8c097b7e returns 1 only for
+ * 0 <= t <= 1, the point unclamped) and closer than 200 (40000 = 200^2) --
+ * plays FUN_8c0d6228(11, point, 0.4, 100, 200): a random BulletBy1..6, the
+ * cache's group 11 (FUN_8c0741b8 case 0xb, G_8c2400b0).  Lock
+ * G_8c151db8 = 2 after a whiz; FUN_8c0d9380 scans only at lock 0 and else
+ * counts it down (0x8c0d938e..0x8c0d93a4).  At most 3 per scan, over the
+ * 30 slots.  Open: the 11 is a literal, the cache's allocation number, not
+ * G_8c2400b0 -- equal only if group 11 was the twelfth allocated.  Port:
+ * the camera is pos_audio_listener().  HH_WHIZ=0 = alt. */
+static float s_whiz_lock;
+static void projectile_whiz_by_camera(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WHIZ"); on = !(e && e[0] == '0'); }
+    if (!on || !(s_impact_clock > s_whiz_lock)) return;
+    const float *cam = pos_audio_listener();
+    if (!cam) return;
+    int found = 0;
+    for (int i = 0; i < PROJ_MAX && found < 3; i++) {
+        Projectile *p = &s_pool[i];
+        if (!p->active || p->owner_slot < 0 || asb_enemy_index_for_object(p->owner_slot) < 0) continue;
+        if (p->pos[0] == p->prev[0] && p->pos[1] == p->prev[1] && p->pos[2] == p->prev[2]) continue;
+        float ab[3] = { p->pos[0]-p->prev[0], p->pos[1]-p->prev[1], p->pos[2]-p->prev[2] };
+        float ac[3] = { cam[0]-p->prev[0], cam[1]-p->prev[1], cam[2]-p->prev[2] };
+        float den = v_dot(ab, ab);
+        if (den < 1e-9f) continue;
+        float t = v_dot(ac, ab) / den;
+        if (t < 0.0f || t > 1.0f) continue;
+        float q[3] = { p->prev[0] + ab[0]*t, p->prev[1] + ab[1]*t, p->prev[2] + ab[2]*t };
+        float dx = q[0]-cam[0], dy = q[1]-cam[1], dz = q[2]-cam[2];
+        if (!(40000.0f > dx*dx + dy*dy + dz*dz)) continue;
+        char name[32];
+        snprintf(name, sizeof name, "Weapons\\BulletBy%d", 1 + rand() % 6);
+        int h = pos_audio_emitter_start(name, q[0], q[1], q[2], 100.0f, 200.0f, 0.4f, 0, 1);
+        s_whiz_lock = s_impact_clock + 2.0f;
+        found++;
+        if (getenv("HH_IMPACT_TRACE"))
+            fprintf(stderr, "[impact] Vorbeipfeifen %s, Geschoss %d %.0f an der Kamera vorbei -> %s\n",
+                    name, i, sqrtf(dx*dx + dy*dy + dz*dz), h >= 0 ? "spielt" : "kein Klang");
+    }
+}
+
 void projectile_update_all(float dt)
 {
     if (dt <= 0.0f) return;
     s_impact_clock += dt * 30.0f;                          /* (1085) G_8c14a220 */
+    projectile_whiz_by_camera();                           /* (1099) */
     {   /* (1087) HH_RICOCHET_TEST="<frame>:x:y:z:dx:dy:dz" -- one shot, nobody's */
         static int n = 0, done = 0;
         const char *e = done ? NULL : getenv("HH_RICOCHET_TEST");

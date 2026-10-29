@@ -36,8 +36,14 @@
  *   +0x00  float[3]  current position
  *   +0x0c  float[3]  previous position (the swept segment is prev->cur)
  *   +0x18  float[3]  velocity
- *   +0x24  int       "armed" -- read by BOTH proximity scans; a grenade
- *                    that has not armed yet raises no danger reaction
+ *   +0x24  ptr       (1099) the SHOOTER's enemy record (r6 at spawn,
+ *                    G_8c14b0bc + 0x4d3c * index), 0 for the hero, fake
+ *                    soldiers and traps -- not an "armed" flag.  Enemies
+ *                    react only to shots with 0 (FUN_8c0d7abc), the hero's
+ *                    whiz only to shots with non-zero (FUN_8c0d7c1a), and a
+ *                    hit on an enemy takes the no-damage path for non-zero
+ *                    (0x8c0d861e).  The port's field `armed` is not this:
+ *                    the shooter is owner_slot.
  *   +0x28  (pair)    copied from descriptor+0x18 at spawn
  *   +0x2c  ptr       descriptor: +1 trail flag, +2/+3 state, +4 motion
  *                    type, +0x14 speed, +0x18 the pair above

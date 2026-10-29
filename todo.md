@@ -67225,3 +67225,19 @@ Offen aus (1090). Metallwand im `_dec` von S48_HQ_2 gesucht (`act_probe.parse`):
 - Regression 11/15/27 `err=0`.
 
 **Verdacht, offen:** Ein Licht-Wechselobjekt mit einer Kugel von r = 1258 fängt Geschosse. Ob die DC solche Objekte in der dynamischen Phase hat (BSPT, Kollisionspolygone, (643)), ist zu prüfen.
+
+## (1093) Requisiten sind nur über ihre COLS-Hüllen treffbar; Objekte ohne Hülle fangen keine Schüsse mehr
+
+Offen aus (1092). Die dynamische Phase der DC sieht nur Objekte mit Kollisionspolygonen ((643), Blattbedingung FUN_8c116178), also mit COLS-Hüllen. Stichprobe: `E3_HQ2_LIGHTCHANGE_01` hat 0 COLS (Port-Kugel r = 1258!), `FX_WOODBOX_01` und die Aufzugskabinen ebenfalls 0. `DSO_X-mustCan`, `CrateSmall` und `GAS_BIKE1` haben je 1–2 Hüllen, die Türen eine.
+
+**Port** (`projectile.c` `prop_hull_hit()`):
+- Für Nicht-Figuren dient die Kugel nur noch als Grobtest.
+- Getroffen wird erst, wenn das Segment ein Hüllendreieck schneidet; die Ecken liegen objektlokal, `obj_local_to_world`, wie bei den Türen in `hero_body.c`.
+- Ohne Hülle ist das Objekt nicht treffbar.
+- Kontrollarm `HH_PROJ_PROP_HULLS=0`. Sonde `HH_PROJ_BOX_TRACE=1` mit Weltausdehnung der Hülle.
+
+**Messung S48_HQ_2:**
+- Schrotflinten-Aufbau (60 s), Kontrollarm: 14 Requisitentreffer (6 × `DYNAMIC_ELEVATOR_1`, je 2 × `SPAK`, `FIRELADDER_ROOF01`, `LIGHTCHANGE_01`, 1 × `FREIGHT_ELEVATOR`, 1 × `DOOR_20`), alles Kugeltreffer aus der Ferne. Neu: 0. Die Hüllen liegen im oberen Stockwerk (z. B. Türen y 495..707), die Schüsse bei y 120.
+- Positivprobe: Sonde von (−8965, 600, 100) nach −z trifft `E3_HQ_2_DOOR_13` an der Hülle (z = −130).
+- Regression 11/15/27 `err=0`.
+- Die Dosen in S22_GS ließen sich nicht prüfen: Dort hält ein Spielmodus die Levelsimulation headless an (kein Geschosstakt).

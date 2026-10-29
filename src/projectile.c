@@ -288,6 +288,51 @@ static int seg_tri(const float a[3], const float b[3], const float p0[3], const 
     *t_out = t;
     return 1;
 }
+/* (1093) A PROP is hittable only through its COLS hulls: the DC's dynamic
+ * phase sees just objects registered into the BSPT with collision polygons
+ * ((643), FUN_8c116178's leaf gate) -- Hq\E3_HQ2_LIGHTCHANGE_01 (no COLS,
+ * sphere r = 1258) caught shots in the port, the cans/crates/bikes all
+ * carry hulls.  The hull corners are object-local (as the doors', hero_body
+ * .c).  -1 = no hulls (not hittable), 0 = missed, 1 = hit.
+ * HH_PROJ_PROP_HULLS=0 = alt (the sphere for every prop). */
+static int prop_hulls_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PROJ_PROP_HULLS"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[3], float *t_out)
+{
+    const AOBModel *m = obj->aob_model;
+    if (!m || m->hull_count <= 0) return -1;
+    int any = 0; float best = 2.0f;
+    for (int h = 0; h < m->hull_count; h++)
+        for (int k = 0; k < m->hulls[h].ntri; k++) {
+            const uint16_t *tr = m->hull_tris[m->hulls[h].tri0 + k];
+            float w[3][3]; int ok = 1;
+            for (int j = 0; j < 3; j++) {
+                int vi = m->hulls[h].vert0 + tr[j];
+                if (tr[j] >= m->hulls[h].nvert || vi >= m->hull_nverts) { ok = 0; break; }
+                obj_local_to_world(obj, m->hull_verts[vi], w[j]);
+            }
+            float t;
+            if (ok && seg_tri(a, b, w[0], w[1], w[2], &t) && t < best) { best = t; any = 1; }
+        }
+    if (any) *t_out = best;
+    if (getenv("HH_PROJ_BOX_TRACE")) {
+        static int n = 0;
+        if (n++ < 40) {
+            float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+            for (int v = 0; v < m->hull_nverts; v++) { float w[3]; obj_local_to_world(obj, m->hull_verts[v], w);
+                for (int k = 0; k < 3; k++) { if (w[k] < lo[k]) lo[k] = w[k]; if (w[k] > hi[k]) hi[k] = w[k]; } }
+            fprintf(stderr, "[projectile] Huelle '%s' (%d): %s; Welt x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f, Strecke (%.0f,%.0f,%.0f)->(%.0f,%.0f,%.0f)\n",
+                    obj->name, m->hull_count, any ? "Treffer" : "vorbei", lo[0], hi[0], lo[1], hi[1], lo[2], hi[2],
+                    a[0], a[1], a[2], b[0], b[1], b[2]);
+        }
+    }
+    return any;
+}
+
 /* -1 = the object has no hit boxes (use the sphere), 0 = missed, 1 = hit */
 static int hit_boxes(const GameObject *obj, const float a[3], const float b[3], float *t_out)
 {
@@ -430,6 +475,15 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
             int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0;
             float sx = a[0]-c[0], sy = a[1]-c[1], sz = a[2]-c[2];
             int inside = sx*sx + sy*sy + sz*sz < r*r;
+            if (!figure && prop_hulls_on()) {             /* (1093) props: the hulls decide */
+                if (!inside && dx*dx + dy*dy + dz*dz > r*r) continue;   /* the sphere as broad phase */
+                float tp;
+                if (prop_hull_hit(obj, a, b, &tp) != 1) continue;
+                t = tp;
+                q[0] = a[0] + (b[0]-a[0])*t; q[1] = a[1] + (b[1]-a[1])*t; q[2] = a[2] + (b[2]-a[2])*t;
+                dx = dy = dz = 0.0f;
+                goto take;
+            }
             if (inside && (skip_all || !figure)) continue;
             /* (1084) a figure with hit boxes: the boxes decide, inside or not */
             float tb;
@@ -450,7 +504,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
             fprintf(stderr, "[projectile]   sweep near '%s': t=%.2f miss=%.0f r=%.0f\n",
                     obj->name, t, sqrtf(dx*dx + dy*dy + dz*dz), r);
         if (dx*dx + dy*dy + dz*dz > r*r) continue;
-
+take:
         if (t < best_t) {
             best_t = t;
             best   = i;

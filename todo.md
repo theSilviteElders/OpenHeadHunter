@@ -67404,4 +67404,10 @@ Hüllenflags im Korpus (COLS-Kopf):
 - Tod bei Bild 780 in **beiden** Armen (erster Treffer 390). Die Verschiebung gegenüber 630 in (1097)/(1098) stammt nicht von hier; vermutlich hat (1100) zwei `rand()`-Aufrufe (Zufallsdrehung von Loch und Effekt) entfernt und den Zufallsstrom der Streuung verschoben.
 - Regression 11/15/27 `err=0`.
 
-**Offen:** das Vorzeichen HIGH/LOW. Gegner 0 steht auf Jacks Höhe, das Bild prüft es nicht. Das Feld `+0x9c` der Vorschicht.
+**Vorzeichen HIGH/LOW, nachgetragen:** Die Satztabelle der Klasse 0 (`ai+0x1ac` = 0x8c14b218, 28 B je Waffe) hat für die Pistole die Clipnummern +0x04 = 19, +0x08 = 20, +0x0c = 21, +0x10 = 22, +0x14 = 23. Im Manifest `FODDER.AAD` (Zeile 0 = Kopf `ASEQNUMA6`) sind das `GUN_RELOAD`, **`GUN_FIRE_HIGH`**, `GUN_FIRE_MID`, **`GUN_FIRE_LOW`**, `GUN_WIGGLE`; MP5 24..28 und Spas 29..33 genauso.
+- Die DC nimmt also bei `+0x23c < 0` HIGH, sonst LOW.
+- Mit der nach unten zeigenden y-Achse der DC (697) ist der negierte Nickwinkel nach oben positiv und `+0x23c` für ein tieferes Ziel positiv.
+- Ergebnis: Ziel höher → HIGH, tiefer → LOW, wie im Port gebaut (h = Höhenwinkel nach oben, h < 0 → LOW).
+- (Der Bildversuch mit Gegner 3 scheiterte: aus 80 Nahkampf, aus 300 bemerkt der Wachposten Jack nicht.)
+
+**Offen:** das Feld `+0x9c` der Vorschicht.

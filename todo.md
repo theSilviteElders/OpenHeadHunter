@@ -67438,3 +67438,22 @@ Auf Balken 3 steckt bei den Spitzenreitern keine sichtbare Wirkung mehr; der Res
 **Deutung, ungeprüft:** Die Kamera ist für einen festen Ausschnitt um (−11616, …, −198) gebaut. Entweder steht Jack auf der DC nach der Szene woanders (die Endlage der Szene, vgl. (738) „Cutscene gewinnt“), oder die Gier ist in dieser Kameraart anders umzurechnen. Das ROM allein entscheidet es nicht. **Nächster Schritt:** live am Original (reference_flycast_live_memory) Jacks Lage und das Bild nach der S48_HQ_2-Einstiegsszene ablesen.
 
 **Nachtrag:** Nach (1053) ist Kameraplatz 61 die **Aufzugskabine**: In S27_HQ_2 kommt die Etagenfrage nur bei aktivem Platz 61 und DYNO 5 (Bedienfeld). Jack steht in S48_HQ_2 nach der Szene also richtig in der Kabine, und 61 ist die richtige Kamera. Die Startlage ist damit kaum die Ursache. Verdächtig bleiben die Dämpfung des Nickwinkels (`scale[0]` 0,46 gegen `rot_snap`, FUN_8c03679c) und die Umrechnung der gesperrten Gier aus `vec_b`. Jack liegt 69° unter dem Auge und 66° neben der Blickrichtung, die Kamera neigt sich aber nur auf 39°.
+
+## (1105) Szenenposen verschieben ihren Akteur beim Zeichnen (POS2), nur während der Szene
+
+**Anlass (1104):** Die Einstiegsszene `E3_HQ_CUT03` (S48_HQ_2) startet Jack bei (−11730, 948, −300) mit `cut03_jack_elevatorkick`. Die Kabine (Akteur „Hiss“) steht bei x = −11646. Ein Prüfprogramm über `aoa_loader.o` (`.claude/work/aoapos.c`) summiert POS2 Spur 0 des Clips zu **(+90,8; −412,4; 0)**: Die −412 sind genau der Fall der Höhenspur 945 → 533, die +91 der Weg in die Kabinenmitte. Luke und Kabine tragen keine waagerechte Spur.
+
+**ROM:**
+- Der Posenstart FUN_8c04ab9c setzt `obj+0x1d8` = Clip, `+0x1da` = Bild, `+0x1e5 = 2` (Posenweg), `+0x1e8 = 5`.
+- Der Objekttakt (0x8c0f23a6..0x8c0f2536) nimmt für `+0x1e5 == 2` den Clip bei Bild `+0x1da`. FUN_8c020296(aus, clip, Platz, Bild) liest je Kanal die POS2-Spur (`clip+0x10`, dekodiert von FUN_8c020158).
+- FUN_8c011130/FUN_8c01139a/FUN_8c0110ca legen das als Verschiebung auf die **Zeichenmatrix**. Die Lage (0x8c2e1a64) ändert nur Zustand 6 (0x8c0f2446..0x8c0f24da); der Szenenstart setzt 5. Bodenhöhe (FUN_8c0791f2) gilt außer in 5/6.
+- Der Clipleser FUN_8c0bcf24 legt POS2 bei `clip+0x10`, HGT bei `+0x0c`, ANGL bei `+0x18` ab (0x8c0bd3c6..0x8c0bd404).
+
+**Port** (`src/acm_play.c`, `acm_root_motion()`): Je Spur, deren Pose die Szene gestartet hat, x/z nach `root_motion_step` (Achsen aus `root_motion.h`; y macht die Schwerkraft), bis zum Clipende ohne zweiten Durchgang. Der angewandte Versatz wird mitgezählt und in `acm_play_stop()` wieder abgezogen, denn außerhalb von Zustand 6 bleibt die Lage der DC unverändert. Kontrollarm `HH_ACM_ROOT=0`, Sonde `HH_ACM_ROOT_TRACE=1`.
+
+**Messung S48_HQ_2:**
+- Während der Szene steht Jack bei x = −11663 (statt −11754); am Ende „Versatz (91, 0) zurück“ → −11754.
+- Bild 420 aus der Szenenkamera: Mit Versatz landet Jack in der Schachtmitte vor der Kamera, sein Schatten liegt unter ihm. Im Kontrollarm steht er weiter hinten an der Rückwand.
+- Regression 11/15/27 `err=0`.
+
+**Folge für (1104):** Nach der Szene steht Jack auch auf der DC wieder an seiner Lage. Der Versatz erklärt die Kabinenkamera also **nicht**. Unverifiziert bleibt, ob die x-Achse von `root_motion.h` (bisher nur z/y geprüft) das Vorzeichen der DC trifft; das Bild spricht dafür (Kabinenmitte statt Wand).

@@ -30,7 +30,7 @@ static int enabled(void)
     return on;
 }
 
-void impact_fx_world(unsigned material, const float point[3])
+void impact_fx_world(unsigned material, const float point[3], const float normal[3])
 {
     if (!enabled()) return;
     int k = -1;
@@ -54,7 +54,28 @@ void impact_fx_world(unsigned material, const float point[3])
         o->flags &= ~(OBJ_FLAG_ACTIVE | OBJ_FLAG_VISIBLE);
     }
     obj_set_pos(o, point[0], point[1], point[2]);
-    o->rot[1] = (float)rand() / (float)RAND_MAX * 6.2831853f;   /* FUN_8c09ab4a: a random turn */
+    /* (1100) CORRECTED: not a random turn.  0x8c0d87f4..0x8c0d8814:
+     * FUN_8c098b88(&G_8c23fc74, v, zero) with v = the hit normal (glass,
+     * material 9: -normal), i.e. the direction d = -v -- into the surface,
+     * out of it for glass; FUN_8c09ab4a turns the object's local z onto it
+     * (roll 0).  Port: obj_local_to_world maps local z to (-sin b,
+     * sin a cos b, cos a cos b), so b = asin(-dx), a = atan2(dy, dz).
+     * HH_IMPACT_FX_RANDOM=1 = the (1086) random yaw. */
+    static int rnd = -1;
+    if (rnd < 0) { const char *e = getenv("HH_IMPACT_FX_RANDOM"); rnd = (e && e[0] == '1'); }
+    float nl = normal ? sqrtf(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]) : 0.0f;
+    if (rnd || nl < 1e-6f) {
+        o->rot[0] = 0.0f; o->rot[2] = 0.0f;
+        o->rot[1] = (float)rand() / (float)RAND_MAX * 6.2831853f;
+    } else {
+        float sg = (material & 0x3fu) == 9 ? 1.0f : -1.0f;
+        float d[3] = { sg * normal[0] / nl, sg * normal[1] / nl, sg * normal[2] / nl };
+        if (d[0] > 1.0f) d[0] = 1.0f;
+        if (d[0] < -1.0f) d[0] = -1.0f;
+        o->rot[1] = asinf(-d[0]);
+        o->rot[0] = atan2f(d[1], d[2]);
+        o->rot[2] = 0.0f;
+    }
     int started = 0;
     for (int e = 0; e < o->aob_model->emitter_count; e++) {
         started += asb_emitter_named(s_ring[k][j].slot, o->aob_model->emitters[e].name, 1);

@@ -301,6 +301,11 @@ static int prop_hulls_on(void)
     if (on < 0) { const char *e = getenv("HH_PROJ_PROP_HULLS"); on = !(e && e[0] == '0'); }
     return on;
 }
+/* (1100) the struck hull's flags (FUN_8c0bfb48 record+2: 0x1000 Shot,
+ * 0x2000 Decal, the low bits the material) and the triangle's world normal
+ * facing the shooter -- the frame's +0x2a / +0x0c for an object hit */
+static unsigned s_hull_flags;
+static float    s_hull_normal[3];
 static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[3], float *t_out)
 {
     const AOBModel *m = obj->aob_model;
@@ -316,7 +321,17 @@ static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[
                 obj_local_to_world(obj, m->hull_verts[vi], w[j]);
             }
             float t;
-            if (ok && seg_tri(a, b, w[0], w[1], w[2], &t) && t < best) { best = t; any = 1; }
+            if (ok && seg_tri(a, b, w[0], w[1], w[2], &t) && t < best) {
+                best = t; any = 1;
+                float e1[3] = { w[1][0]-w[0][0], w[1][1]-w[0][1], w[1][2]-w[0][2] };
+                float e2[3] = { w[2][0]-w[0][0], w[2][1]-w[0][1], w[2][2]-w[0][2] };
+                float n[3] = { e1[1]*e2[2] - e1[2]*e2[1], e1[2]*e2[0] - e1[0]*e2[2], e1[0]*e2[1] - e1[1]*e2[0] };
+                float d[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
+                float nl = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+                if (nl > 0.0f) { if (n[0]*d[0] + n[1]*d[1] + n[2]*d[2] > 0.0f) nl = -nl;
+                                 for (int k = 0; k < 3; k++) s_hull_normal[k] = n[k] / nl; }
+                s_hull_flags = m->hulls[h].flags;
+            }
         }
     if (any) *t_out = best;
     if (getenv("HH_PROJ_BOX_TRACE")) {
@@ -423,6 +438,8 @@ static float object_sphere(const GameObject *obj, int slot, float centre[3])
     return PROJ_DEFAULT_OBJ_RADIUS;
 }
 
+static unsigned s_sweep_flags;      /* (1100) the best hit's hull flags, 0 = no hull */
+static float    s_sweep_normal[3];
 static int sweep_objects(const float a[3], const float b[3], float proj_radius,
                          int exclude_slot, float *out_t, float out_point[3])
 {
@@ -430,6 +447,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
     if (!mgr) return -1;
 
     int   best      = -1;
+    int   best_hull = 0; unsigned best_flags = 0; float best_n[3] = { 0, 0, 0 };   /* (1100) */
     float best_t    = 2.0f;
 
     for (int i = 0; i < mgr->count; i++) {
@@ -447,6 +465,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
         if (obj->hit_off) continue;                   /* (777) collider switched off (a dead rat) */
         if (!obj->aob_model || obj->aob_model->vertex_count <= 0) continue;
 
+        int hull_now = 0;                              /* (1100) */
         float c[3];
         float r = object_sphere(obj, i, c) + proj_radius;
         if (r <= 0.0f) continue;
@@ -479,6 +498,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
                 if (!inside && dx*dx + dy*dy + dz*dz > r*r) continue;   /* the sphere as broad phase */
                 float tp;
                 if (prop_hull_hit(obj, a, b, &tp) != 1) continue;
+                hull_now = 1;
                 t = tp;
                 q[0] = a[0] + (b[0]-a[0])*t; q[1] = a[1] + (b[1]-a[1])*t; q[2] = a[2] + (b[2]-a[2])*t;
                 dx = dy = dz = 0.0f;
@@ -508,10 +528,14 @@ take:
         if (t < best_t) {
             best_t = t;
             best   = i;
+            best_hull = hull_now;
+            if (hull_now) { best_flags = s_hull_flags; memcpy(best_n, s_hull_normal, sizeof best_n); }
             if (out_point) { out_point[0]=q[0]; out_point[1]=q[1]; out_point[2]=q[2]; }
         }
     }
     if (best >= 0 && out_t) *out_t = best_t;
+    s_sweep_flags = (best >= 0 && best_hull) ? best_flags : 0;
+    memcpy(s_sweep_normal, best_n, sizeof s_sweep_normal);
     return best;
 }
 
@@ -534,6 +558,17 @@ static float s_impact_clock;
 static float s_lock_hero, s_lock_enemy, s_lock_rico, s_lock_conc, s_lock_metal, s_lock_glass;
 static float s_lock_rico2;      /* (1087) G_8c151dc4, the ricochet's own lock */
 static int   s_dc_ricochet;     /* (1087) set by resolve_hit: reflect without damping */
+/* (1100) the world sounds' locks (G_8c151dc4/dc8/dcc/dd0/dd4) are re-armed
+ * only for a shot WITHOUT a shooter (+0x24 == 0, 0x8c0d894a, 0x8c0d8a4e,
+ * 0x8c0d8acc, 0x8c0d8b06, 0x8c0d8bcc): an enemy's bullet checks them but
+ * leaves them as they are.  HH_IMPACT_LOCK_ALL=1 = alt. */
+static int   s_lock_keep;
+static void  lock_keep_for(const Projectile *p)
+{
+    static int all = -1;
+    if (all < 0) { const char *e = getenv("HH_IMPACT_LOCK_ALL"); all = (e && e[0] == '1'); }
+    s_lock_keep = !all && p->owner_slot >= 0 && asb_enemy_index_for_object(p->owner_slot) >= 0;
+}
 
 static void impact_play(float *lock, int n, const char *name, const float at[3],
                         float gain, float ref, float reach)
@@ -541,7 +576,7 @@ static void impact_play(float *lock, int n, const char *name, const float at[3],
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_IMPACT_SOUND"); on = !(e && e[0] == '0'); }
     if (!on || !(s_impact_clock > *lock)) return;
-    *lock = s_impact_clock + (float)n;
+    if (!s_lock_keep) *lock = s_impact_clock + (float)n;
     int h = pos_audio_emitter_start(name, at[0], at[1], at[2], ref, reach, gain, 0, 1);
     if (getenv("HH_IMPACT_TRACE"))
         fprintf(stderr, "[impact] %s %.1f bei (%.0f, %.0f, %.0f) -> %s\n", name, gain, at[0], at[1], at[2],
@@ -649,6 +684,30 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
                     (obj && obj->name[0]) ? obj->name : "?", p->damage,
                     enemy ? " (enemy)" : kicked ? " (rigid body kicked)" : "", c[0], c[1], c[2], r,
                     hit->point[0], hit->point[1], hit->point[2]);
+            /* (1100) every object hit of FUN_8c0d8410 -- the kick, the hero,
+             * the enemy walk -- jumps to 0x8c0d8702 and runs the SAME tail as
+             * a world hit, with the material from the struck hull (frame
+             * +0x2a): the particle effect (0x8c0d881e), the impact sounds
+             * (0x8c0d8a16..), and at 0x8c0d8bee the hole -- for frame +0x1c
+             * == 0 into the OBJECT pool, FUN_8c0545e8.  Port: props hit
+             * through their COLS hulls ((1093)); the figures' hit boxes carry
+             * no flags.  The ricochet is not taken over for objects.
+             * HH_PROP_IMPACT=0 = alt. */
+            static int pi_on = -1;
+            if (pi_on < 0) { const char *e = getenv("HH_PROP_IMPACT"); pi_on = !(e && e[0] == '0'); }
+            if (pi_on && !enemy && hit->surface_mask && p->kind == 0) {
+                if (hit->surface_mask & 0x1000u) {
+                    impact_fx_world(hit->material, hit->point, hit->normal);
+                    lock_keep_for(p);
+                    impact_world(hit);
+                    s_lock_keep = 0;
+                }
+                if (hit->surface_mask & 0x2000u)
+                    decal_add_object(hit->object_slot, hit->material, hit->point, hit->normal);
+                if (getenv("HH_IMPACT_TRACE"))
+                    fprintf(stderr, "[impact] Objekttreffer '%s': Huelle 0x%04x, Material %u\n",
+                            (obj && obj->name[0]) ? obj->name : "?", hit->surface_mask, hit->material);
+            }
         }
         p->stopped = 1;
         break;
@@ -665,7 +724,8 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
          * different bitmask (5 and 7 are the two read out).  That is
          * API[206]'s blast dispatcher, which this port does not have as a
          * callable primitive -- the callback is the handover. */
-        if (p->kind == 0) impact_fx_world(hit->material, hit->point);   /* (1086) 0x8c0d881e: row byte 3 == 0 */
+        lock_keep_for(p);                                  /* (1100) */
+        if (p->kind == 0) impact_fx_world(hit->material, hit->point, hit->normal);   /* (1086) 0x8c0d881e: row byte 3 == 0 */
         /* (1089) the bullet hole, FUN_8c0d8410's end (0x8c0d8bee..): every
          * bit-0x1000 hit gets there, the ricochet included -- on a surface
          * with bit 0x2000 and row byte 3 == 0 */
@@ -700,12 +760,14 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
                 }
                 impact_play(&s_lock_rico2, 2, rn, hit->point, 1.0f, 1000.0f, 2000.0f);
                 s_dc_ricochet = 1;
+                s_lock_keep = 0;
                 if (getenv("HH_IMPACT_TRACE"))
                     fprintf(stderr, "[impact] Abpraller: Einfall %.2f, Material %u\n", graze, m);
                 break;
             }
         }
         impact_world(hit);                                 /* (1085) */
+        s_lock_keep = 0;
         fprintf(stderr, "[projectile] slot %d hit special surface (mask 0x%04x, material %u)\n",
                 slot, hit->surface_mask, hit->material);
         p->stopped = 1;
@@ -787,6 +849,9 @@ static void step_one(int slot, Projectile *p, float dt)
             hit.kind = PROJ_HIT_OBJECT;
             v_copy(hit.point, obj_pt);
             hit.object_slot = obj_slot;
+            hit.surface_mask = s_sweep_flags;              /* (1100) the hull's, 0 without */
+            hit.material     = s_sweep_flags & 0x3fu;
+            v_copy(hit.normal, s_sweep_normal);
             v_copy(p->pos, obj_pt);
             resolve_hit(slot, p, &hit);
             return;
@@ -1108,6 +1173,30 @@ int projectile_whiz_near(const float pos[3], float radius, int owner)
         q[2] = p->prev[2] + (p->pos[2]-p->prev[2])*t;
         float dx = q[0]-pos[0], dy = q[1]-pos[1], dz = q[2]-pos[2];
         if (dx*dx + dy*dy + dz*dz < radius*radius) return 1;
+    }
+    return 0;
+}
+
+/* (1100) FUN_8c0d7abc as the ROM has it: a moving shot WITHOUT a shooter
+ * (+0x24 == 0 -- the hero, fake soldiers, traps; port: no enemy owner), not
+ * a stun shot (descriptor byte 3 == 2, 0x8c0d7b34), whose segment passes
+ * `pos` with the projection INSIDE it (FUN_8c097b7e: 0 <= t <= 1,
+ * unclamped) and closer than `radius`. */
+int projectile_fired_at_near(const float pos[3], float radius)
+{
+    for (int i = 0; i < PROJ_MAX; i++) {
+        Projectile *p = &s_pool[i];
+        if (!p->active || p->kind == 2) continue;
+        if (p->owner_slot >= 0 && asb_enemy_index_for_object(p->owner_slot) >= 0) continue;
+        if (p->pos[0] == p->prev[0] && p->pos[1] == p->prev[1] && p->pos[2] == p->prev[2]) continue;
+        float ab[3] = { p->pos[0]-p->prev[0], p->pos[1]-p->prev[1], p->pos[2]-p->prev[2] };
+        float ac[3] = { pos[0]-p->prev[0], pos[1]-p->prev[1], pos[2]-p->prev[2] };
+        float den = v_dot(ab, ab);
+        if (den < 1e-9f) continue;
+        float t = v_dot(ac, ab) / den;
+        if (t < 0.0f || t > 1.0f) continue;
+        float dx = p->prev[0] + ab[0]*t - pos[0], dy = p->prev[1] + ab[1]*t - pos[1], dz = p->prev[2] + ab[2]*t - pos[2];
+        if (radius * radius > dx*dx + dy*dy + dz*dz) return 1;
     }
     return 0;
 }

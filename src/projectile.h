@@ -136,8 +136,8 @@ typedef struct {
     float point[3];
     float normal[3];
     int   object_slot;     /* PROJ_HIT_OBJECT only, else -1 */
-    unsigned material;     /* world hits only */
-    unsigned surface_mask; /* world hits only */
+    unsigned material;     /* world hits; (1100) objects: the struck hull's */
+    unsigned surface_mask; /* world hits; (1100) objects: hull flags, 0 = none */
 } ProjHit;
 
 /* Installed by whoever owns the level's script manager; see divergence 4.
@@ -235,6 +235,9 @@ const Projectile *projectile_get(int slot);
  * current point (both DC functions use the closest point on prev->cur).
  * Returns the number found, capped at `max_hits` (the DC caps at 3). */
 int projectile_danger_near(const float pos[3], float radius, int max_hits);
+/* (1100) FUN_8c0d7abc as the ROM has it: any moving non-stun shot without
+ * an enemy shooter, projection inside its segment, closer than radius. */
+int projectile_fired_at_near(const float pos[3], float radius);
 /* (945) FUN_8c0d7abc for one enemy, restricted to projectiles of `owner`. */
 int projectile_whiz_near(const float pos[3], float radius, int owner);
 /* (946) rec+0x2c's descriptor byte 3 for a spawned slot (0 by default). */

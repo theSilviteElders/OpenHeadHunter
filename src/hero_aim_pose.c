@@ -344,3 +344,23 @@ static void aim_layer(const GameObject *obj, int slot,
     slerp4(out, base, layer, s_v > 1.0f ? 1.0f : s_v);
     *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
 }
+
+/* (1101) the same reload layer for an ENEMY: the class-0 weapon module
+ * 0x8c06760c..0x8c06778c -- FUN_8c07f258(ctx, 0, 14, 0) picks slots
+ * 0..14, FUN_8c07eb2c samples the RELOAD clip at frame +0xdc and the
+ * weight is (f + 1) / 4 at the start, (n - f) / 7 in the last 7 frames
+ * (0x8c06769a / 0x8c0676d4), else 1 -- FUN_8c10fc30's rule. */
+int pose_reload_layer(const GameObject *obj, int slot, const char *clip, float frame, int len,
+                      float *qx, float *qy, float *qz, float *qw)
+{
+    if (slot < 0 || slot > AIM_BONE_LAST || !clip || len <= 0 || frame < 0.0f) return 0;
+    int f = (int)frame;
+    float w = f < 3 ? (float)(f + 1) * 0.25f : f > len - 7 ? (float)(len - f) * 0.14285715f : 1.0f;
+    if (w <= 0.0f) return 0;
+    float rq[4];
+    if (!sample(obj, clip, slot, frame / 30.0f, rq)) return 0;
+    float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+    slerp4(out, base, rq, w > 1.0f ? 1.0f : w);
+    *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+    return 1;
+}

@@ -39,6 +39,8 @@
 int  acm_play_start(int handle);
 void acm_play_stop(void);
 int  acm_play_active(void);
+/* (1106) 1 when object `slot` is an actor of the running scene */
+int  acm_play_is_actor(int slot);
 
 /* Einmal je Bild aufrufen. Der Bildzaehler laeuft mit 30 Hz, wie der
  * `_DAT_8c20cc74` der Konsole auf NTSC (siehe todo (440)). */

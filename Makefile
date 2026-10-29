@@ -123,6 +123,7 @@ SRC_OBJS = \
     src/hero_fall.o \
     src/impact_fx.o \
     src/decal.o \
+    src/pose_root.o \
     src/interaction_ui.o \
     src/punch_grid.o src/radio_screen.o \
     src/puzzle_input.o \

@@ -67459,3 +67459,29 @@ Auf Balken 3 steckt bei den Spitzenreitern keine sichtbare Wirkung mehr; der Res
 **Folge für (1104):** Nach der Szene steht Jack auch auf der DC wieder an seiner Lage. Der Versatz erklärt die Kabinenkamera also **nicht**. Unverifiziert bleibt, ob die x-Achse von `root_motion.h` (bisher nur z/y geprüft) das Vorzeichen der DC trifft; das Bild spricht dafür (Kabinenmitte statt Wand).
 
 **Nachtrag (1105): y für Modelle und Weltobjekte.** Figuren (Akteurstyp 1/2, `spur.f[0]`) fallen mit der Schwerkraft des Ports und bekommen nur x/z. Modelle und Weltobjekte (3/4) haben keine Schwerkraft und tragen auch die y-Spur. Gemessen: `E3_HQ_2_FREIGHT_ELEVATOR_FALLING` (Akteur „Hiss“) sinkt während der Szene von y = 670 auf −305 (Bild 100, Summe −975), wie im Clip. Vorher stand die Kabine still. Am Szenenende wird der Versatz mit der Pose wieder abgezogen (der Port stellt den alten Clip zurück, (793)). Regression `err=0`.
+
+## (1106) Objekte im Posenweg tragen die Wurzelspur ihres Clips, Hüllen eingeschlossen
+
+**ROM** (wie (1105)): Der Objekttakt 0x8c0f23a6.. multipliziert für `obj+0x1e5 == 2` die POS2-Spur des laufenden Clips auf die **Objektmatrix selbst** (`obj+8`, FUN_8c0110ca). An ihr hängen auch die Kollisionshüllen (FUN_8c03fef8). Bei Objekten ist die Bewegung also dauerhaft; nur der Held baut seine Matrix jedes Bild aus der Lage neu. Posenweg setzen API[34] (122 Aufrufe in 63 Skripten), API[83] (Variante ≠ 0), API[84](2) und der Szenenstart.
+
+**Nachfrage** (Prüfprogramm `aoapos`, 252 Objektclips außerhalb von Figuren und Szenen): bewegte Bauteile mit Spur, z. B.:
+- S22_GS: `GARAGEDOOR_PART01..05` (bis 300), `ENGINE`;
+- S48_HQ_2: `E3_HQ2_FIRELADDER_ROOF01` (y −204);
+- S27_HQ_3: `E2_HQ_3_DOOR_07`/`DOOR_CUT03_KNOCK` (−126/−144, −101);
+- `CROWBAR`;
+- auf cd2 Laborregal, Geheimaufzugstüren, Schiffscontainer.
+
+In den ersten 25 s der Level 11/13/14/15/27 und in LEILA_OFFICE läuft keiner davon; sie hängen an Handlungen.
+
+**Port:**
+- `src/pose_root.c/.h`: `pose_root_tick()` im Objekttakt (Aufruf in WIP `object.c` hinter `obj_update_anim`). Für `dc_draw_mode == 2` legt es die POS2-Deltas der vergangenen Bilder in Objektachsen (`root_motion.h`) auf `obj->pos`, alle drei Achsen. Beim Ersetzen des Clipsatzes setzt es zurück; rückwärts gespielt zieht es ab.
+- Ausgenommen sind Held, Gegner und Akteure der laufenden Szene (`acm_play_is_actor()`, neu in `acm_play.c`).
+- Kontrollarm `HH_POSE_ROOT=0`, Sonde `HH_POSE_ROOT_TRACE=1`.
+- Prüfsonde `HH_POSE_TEST="<Bild>:<Name>:<AOA>"`: macht mit dem Objekt, was API[34] tut (Posenweg, Clip einmal), auch bei bis dahin statischen ASW-Objekten.
+
+**Messung:**
+- S48_HQ_2, `HH_POSE_TEST="100:FIRELADDER_ROOF01:HQ\E3_HQ2_FIRELADDER_ROOF01.AOA"`: Die Leiter fährt von y = 411 auf 207 und bleibt am Clipende unten. Kontrollarm: bleibt bei 411.
+- S27_HQ_3, Tür 7: Lage (−10809, 1109, 138) → (−10936, 1009, 138), die Hüllenecke 0 wandert mit nach (−10933, 900, 185).
+- Regression 11/15/27 `err=0`.
+
+**Offen:** Ein echter Auslöser auf cd1 ist im Spiel noch nicht beobachtet. Die automatische Animationsladung des ASW-Laders (Port, (983): „DC lädt nie automatisch“) spielt Clips ohne Posenweg und bleibt davon unberührt.

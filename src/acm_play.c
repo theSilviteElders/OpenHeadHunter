@@ -68,6 +68,15 @@ static int   g_pre_handle;
 static float g_pre_acc;
 static void  acm_begin(void);
 int acm_play_active(void) { return g_scene != NULL; }
+/* (1106) is object `slot` an actor of the running scene (pose_root.c leaves
+ * those to acm_root_motion) */
+int acm_play_is_actor(int slot)
+{
+    if (!g_scene || slot < 0) return 0;
+    for (int ti = 0; ti < g_scene->tracks_open; ti++)
+        if (g_scene->tracks[ti].kind == ACM_CTCH && g_scene->tracks[ti].port_slot == slot) return 1;
+    return 0;
+}
 int acm_play_frame(void)  { return g_frame; }
 
 /* (449) Den Tonruf einer Szene aufloesen. Die Konsole ruft

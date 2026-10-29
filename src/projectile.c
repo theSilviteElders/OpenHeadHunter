@@ -18,6 +18,7 @@
 #include "player_hp.h"
 #include "hero_hit.h"
 #include "positional_audio.h"
+#include "impact_fx.h"
 
 /* FUN_8c0d9380's inner do-while re-runs the sweep after every ricochet
  * until the step is used up.  It has no explicit iteration cap -- the loop
@@ -606,6 +607,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
          * API[206]'s blast dispatcher, which this port does not have as a
          * callable primitive -- the callback is the handover. */
         impact_world(hit);                                 /* (1085) */
+        if (p->kind == 0) impact_fx_world(hit->material, hit->point);   /* (1086) 0x8c0d881e: row byte 3 == 0 */
         fprintf(stderr, "[projectile] slot %d hit special surface (mask 0x%04x, material %u)\n",
                 slot, hit->surface_mask, hit->material);
         p->stopped = 1;

@@ -67089,3 +67089,29 @@ Material 11 spielt zusätzlich `Lab\LBCold2` (`G_8c240164`, cd2): nicht gebaut.
 - Die Schrotkugeln treffen dort Material 6, für das das ROM keinen Klang hat.
 
 **Offen:** Was die DC mit Flächen OHNE Bit 0x1000 macht (FUN_8c0d8410 tut nichts). Der Port lässt dort Geschosse abprallen oder weiterfliegen.
+
+## (1086) Einschlageffekte: Staub/Funken/Splitter aus `ParticleSystem\*_Hit_FX` am Einschlagpunkt
+
+**ROM:**
+- Die Einschlag-Initialisierung (FUN_8c0d7e40..) lädt fünf Partikelobjekte über `FUN_8c0a1914("ParticleSystem\\", Name)`: `Metal_Hit_FX`, `Concrete_Hit_FX`, `Wood_Hit_FX`, `Glass_Hit_FX`, `SmokeBurst` (`G_8c2ce85c..86c`).
+- Von jedem legt sie **15 Exemplare** an (FUN_8c0992fc, 0x8c0d7f8a..) und hält sie in fünf Zeigerringen (0x8c2ce870/8ac/8e8/924/960).
+- FUN_8c0d82ee(Material) gibt das nächste Exemplar eines Rings aus (Zähler `G_8c151da4..db4 = (n+1) % 15`): 7 Metall, 2 Beton, 6 Holz, 9 Glas, 11 SmokeBurst, sonst nichts.
+- FUN_8c0d8410 (0x8c0d881e..0x8c0d8878) setzt es bei Zeilenbyte 3 = 0 an den Einschlag, mit zufälliger Lage (FUN_8c09ab4a, FUN_8c011130), und startet jeden seiner Emitter (FUN_8c0cace2; laufende bleiben unangetastet).
+- Daneben gibt es eine Decal-Textur `decals_1` (FUN_8c054058, 6×6, zweimal): die Einschusslöcher, **nicht gebaut**.
+
+**Port:**
+- Neues Modul `src/impact_fx.c/.h`, Makefile ergänzt.
+- 15 Objekte je Art, bei Bedarf aus dem Archiv angelegt (`OBJECT\ParticleSystem\…AOB`, in 69 cd1-Archiven vorhanden), reihum vergeben, Levelwechsel über Zeigervergleich erkannt.
+- Die Objekte sind unsichtbar und inaktiv: Der 8-Ecken-Hilfskasten `*_Hit_Dummy` soll weder zeichnen noch Geschosse fangen. Der Partikeldurchlauf zeichnet laufende Emitter unabhängig von den Flaggen.
+- Lage: nur eine zufällige Gierdrehung; die Ausrichtung an der Flächennormale ist nicht nachgebaut.
+- Kontrollarm `HH_IMPACT_FX=0`. Sonde `HH_IMPACT_TRACE=1`.
+
+**Messung S48_HQ_2:**
+- Fehlschuss in Beton bei (−9008, 622, 680): `Concrete_Hit_FX` #0, 4/4 Emitter gestartet.
+- `Concrete_Debris` simuliert 21 Partikel, Leben 18.
+- Regression 11/15/27 `err=0`.
+
+**Auch gefunden, nicht gebaut — echte ABPRALLER** (0x8c0d88b8..0x8c0d8a0c):
+- Bedingungen: Material 2/7, streifender Einfall (`|Richtung·Normale| < 0,2`), noch kein Abpraller (`Geschoss+0x36`), außerhalb des VR.
+- Dann wird die Richtung gespiegelt, das Tempo bleibt (`Zeile+0x14 · 100/(fps>>1)`), `+0x36 = 1`, und das Geschoss fliegt weiter.
+- Abprallklang mit Sperre 2. Auf Metall in 30 % (`rand % 10 < 3`) ein Zusatzaufruf.

@@ -67047,3 +67047,45 @@ Offen aus (1082). 0x8c067e50..0x8c067f00:
 - Schrotflinte auf 80: Tod nach ≥ 12 Schüssen bei 22 Treffern, etwa 1,5–1,8 von 10 Kugeln je Schuss.
 - Jacks Dauerfeuer auf Gegner 0: 10 von 10 treffen.
 - Regression 11/15/27 `err=0`.
+
+## (1085) Einschlagklänge: Fleisch, Abpraller, Beton/Metall/Glas; KORREKTUR: Bit 0x1000 ist der GEWÖHNLICHE Treffer, nicht der Sonderfall
+
+**ROM, FUN_8c0d8410:** Gruppe 33 (`G_8c240108`, gefüllt bei 0x8c0762de):
+
+| Platz | Klang |
+|---|---|
+| 0 | `PunchGun` |
+| 1 | `PunchGun2` |
+| 2 | `ConcreteImpact1` |
+| 3 | `MetalImpact1` |
+| 4 | `FleshImpact1` |
+| 5 | `GlassImpact1` |
+
+Jede Verwendung hat eine eigene Sperre auf der Uhr `G_8c14a220` (30-Hz-Takte): Gespielt wird nur, wenn die Uhr die Sperre überschritten hat; dann gilt Sperre = Uhr + n.
+
+| Fall | Klang | Lautstärke, Reichweite | Sperre | Stelle |
+|---|---|---|---|---|
+| Held getroffen | Platz 4 | 0,2, 1000 | 2 | 0x8c0d85d0..0x8c0d85f4 |
+| Gegner getroffen | Platz 4 | 1,0, 1000 | 2 | 0x8c0d86ae..0x8c0d86d2 |
+| Welt, Material 2 oder 7, nicht im VR (Flagge 0xbd/1 gelöscht) | zufällig `BulletRicohet1..4` (Gruppe 10, `G_8c2400ac`) | 1,0, 1000..2000 | 2 | 0x8c0d8a16..0x8c0d8a5c |
+| Welt, Material 2 | `ConcreteImpact1` | 1,0, 1000..2000 | 5 | 0x8c0d8ac8 |
+| Welt, Material 7/11 | `MetalImpact1` | 0,5, 500..2000 | 5 | 0x8c0d8b02 |
+| Welt, Material 9 | `GlassImpact1` | 1,0, 1000..2000 | – | 0x8c0d8bc8 |
+
+Material 11 spielt zusätzlich `Lab\LBCold2` (`G_8c240164`, cd2): nicht gebaut.
+
+**KORREKTUR zur Leitung (`projectile.c`):**
+- FUN_8c0d9380 (0x8c0d9524..0x8c0d9576) schickt einen Treffer mit Bit 0x1000 nur dann an FUN_8c0d8d98, wenn Zeile `+0x1c` oder `+0x20` > 0 ist (Sprenggeschosse; bei den drei Kugelzeilen 0). Sonst geht er an FUN_8c0d8410.
+- FUN_8c0d8410 arbeitet **nur** bei gesetztem Bit (0x8c0d843c..0x8c0d8442: gelöscht → Ende).
+- Der Port-Zweig `PROJ_HIT_WORLD_SPECIAL` (Bit gesetzt) ist also der gewöhnliche Einschlag. Alle Betonwände in S48_HQ_2 tragen Maske 0x37c2. Kommentar berichtigt, Klänge dort angehängt.
+
+**Port:** `impact_play()`/`impact_world()` in `projectile.c`. Kontrollarm `HH_IMPACT_SOUND=0`, Sonde `HH_IMPACT_TRACE=1`.
+
+**Messung S48_HQ_2** (Pistolenschütze, 445 entfernt):
+- 10 × `FleshImpact1` an Jack.
+- Ein Fehlschuss in Beton: `BulletRicohet` + `ConcreteImpact1`.
+- Kontrollarm: 0.
+- Regression 11/15/27 `err=0`.
+- Die Schrotkugeln treffen dort Material 6, für das das ROM keinen Klang hat.
+
+**Offen:** Was die DC mit Flächen OHNE Bit 0x1000 macht (FUN_8c0d8410 tut nichts). Der Port lässt dort Geschosse abprallen oder weiterfliegen.

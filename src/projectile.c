@@ -17,6 +17,7 @@
 #include "object.h"
 #include "player_hp.h"
 #include "hero_hit.h"
+#include "positional_audio.h"
 
 /* FUN_8c0d9380's inner do-while re-runs the sweep after every ricochet
  * until the step is used up.  It has no explicit iteration cap -- the loop
@@ -458,6 +459,50 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
     return best;
 }
 
+/* (1085) THE IMPACT SOUNDS of FUN_8c0d8410.  Group 33 (G_8c240108,
+ * filled at 0x8c0762de): 0 PunchGun, 1 PunchGun2, 2 ConcreteImpact1,
+ * 3 MetalImpact1, 4 FleshImpact1, 5 GlassImpact1.  Each use has its own
+ * lock on the clock G_8c14a220 (30-Hz ticks): it plays only once the clock
+ * has passed the lock, then the lock = clock + n.
+ *   the hero hit:  slot 4, 0.2, reach 1000, lock 2  (0x8c0d85d0..0x8c0d85f4)
+ *   an enemy hit:  slot 4, 1.0, reach 1000, lock 2  (0x8c0d86ae..0x8c0d86d2)
+ *   the world, outside VR (flag 0xbd/1 clear) and on material 2 or 7: a
+ *     random BulletRicohet1..4 (group 10, G_8c2400ac), 1.0, 1000..2000,
+ *     lock 2 (0x8c0d8a16..0x8c0d8a5c); then by material
+ *       2      ConcreteImpact1, 1.0, 1000..2000, lock 5   (0x8c0d8ac8)
+ *       7, 11  MetalImpact1,    0.5,  500..2000, lock 5   (0x8c0d8b02)
+ *       9      GlassImpact1,    1.0, 1000..2000           (0x8c0d8bc8)
+ *     (material 11 also plays Lab\LBCold2, a cd2 sound -- not built).
+ * HH_IMPACT_SOUND=0 = alt. */
+static float s_impact_clock;
+static float s_lock_hero, s_lock_enemy, s_lock_rico, s_lock_conc, s_lock_metal, s_lock_glass;
+
+static void impact_play(float *lock, int n, const char *name, const float at[3],
+                        float gain, float ref, float reach)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_IMPACT_SOUND"); on = !(e && e[0] == '0'); }
+    if (!on || !(s_impact_clock > *lock)) return;
+    *lock = s_impact_clock + (float)n;
+    int h = pos_audio_emitter_start(name, at[0], at[1], at[2], ref, reach, gain, 0, 1);
+    if (getenv("HH_IMPACT_TRACE"))
+        fprintf(stderr, "[impact] %s %.1f bei (%.0f, %.0f, %.0f) -> %s\n", name, gain, at[0], at[1], at[2],
+                h >= 0 ? "spielt" : "kein Klang");
+}
+
+static void impact_world(const ProjHit *hit)
+{
+    unsigned m = hit->material & 0x3fu;
+    if ((m == 2 || m == 7) && !asb_cond_flag_query(0xbd, 1)) {
+        char rn[40];
+        snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 4);
+        impact_play(&s_lock_rico, 2, rn, hit->point, 1.0f, 1000.0f, 2000.0f);
+    }
+    if (m == 2)                impact_play(&s_lock_conc,  5, "Weapons\\ConcreteImpact1", hit->point, 1.0f, 1000.0f, 2000.0f);
+    else if (m == 7 || m == 11) impact_play(&s_lock_metal, 5, "Weapons\\MetalImpact1",    hit->point, 0.5f,  500.0f, 2000.0f);
+    else if (m == 9)           impact_play(&s_lock_glass, 5, "Weapons\\GlassImpact1",    hit->point, 1.0f, 1000.0f, 2000.0f);
+}
+
 /* ------------------------------------------------------------------ */
 /* hit resolution -- FUN_8c0d8410 / FUN_8c0d8d98                        */
 /* ------------------------------------------------------------------ */
@@ -499,6 +544,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             }
             fprintf(stderr, "[projectile] slot %d hit the player for %.0f (%.0f left)\n",
                     slot, p->damage, left);
+            impact_play(&s_lock_hero, 2, "Weapons\\FleshImpact1", hit->point, 0.2f, 0.0f, 1000.0f);   /* (1085) */
         } else {
             ObjectManager *mgr = objman_get_global();
             GameObject *obj = mgr ? objman_get(mgr, hit->object_slot) : NULL;
@@ -521,6 +567,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             int enemy = (stun_on && s_stun_cb && p->kind == 2 && variant == 1)
                       ? s_stun_cb(hit->object_slot, p->vel)
                       : asb_enemy_hit(hit->object_slot, p->damage, variant, p->prev);
+            if (enemy) impact_play(&s_lock_enemy, 2, "Weapons\\FleshImpact1", hit->point, 1.0f, 0.0f, 1000.0f);   /* (1085) */
             /* (653) FUN_8c0d8410, first branch: an object that owns a
              * rigid-body world (FUN_8c0cfc8c finds it by owner) is KICKED
              * -- FUN_8c0a4168(world, 0, &v) with the shot's velocity, then
@@ -547,10 +594,18 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
         break;
     }
     case PROJ_HIT_WORLD_SPECIAL:
-        /* FUN_8c0d8d98's four branches each call FUN_8c06ffbc with a
+        /* (1085) CORRECTED: bit 0x1000 is not the special case, it is the
+         * ORDINARY hittable surface.  FUN_8c0d9380 (0x8c0d9524..0x8c0d9576)
+         * sends a bit-0x1000 hit to FUN_8c0d8d98 only when the row's +0x1c
+         * or +0x20 is > 0 (not so for the three bullet rows), else to
+         * FUN_8c0d8410 -- and FUN_8c0d8410 works ONLY on bit-0x1000 hits
+         * (0x8c0d843c..0x8c0d8442: clear -> straight to its end).  So this
+         * is where the impact sounds and the decal belong.
+         * FUN_8c0d8d98's four branches each call FUN_8c06ffbc with a
          * different bitmask (5 and 7 are the two read out).  That is
          * API[206]'s blast dispatcher, which this port does not have as a
          * callable primitive -- the callback is the handover. */
+        impact_world(hit);                                 /* (1085) */
         fprintf(stderr, "[projectile] slot %d hit special surface (mask 0x%04x, material %u)\n",
                 slot, hit->surface_mask, hit->material);
         p->stopped = 1;
@@ -699,6 +754,7 @@ static void step_one(int slot, Projectile *p, float dt)
 void projectile_update_all(float dt)
 {
     if (dt <= 0.0f) return;
+    s_impact_clock += dt * 30.0f;                          /* (1085) G_8c14a220 */
     for (int i = 0; i < PROJ_MAX; i++) {
         if (s_pool[i].active) step_one(i, &s_pool[i], dt);
     }

@@ -67134,3 +67134,28 @@ Offen aus (1086).
 - Danach Weiterflug gespiegelt bis zur Stirnwand (−9066, 622, 1092): Steigung −58/360 = 0,16, also unverändert. Dort Einschlag mit `ConcreteImpact1`.
 - Kontrollarm: Halt an der ersten Wand.
 - Regression 11/15/27 `err=0`.
+
+## (1088) Befund, NICHT gebaut: Einschusslöcher (Decals) vollständig gelesen
+
+**Vorlagen:** Die Einschlag-Initialisierung (0x8c0d7dd2..0x8c0d7e90) legt mit `FUN_8c054058("decals_1", w, h, u, v)` fünf Vorlagen an, Ausschnitte der Textur `TEXTURE\DECALS\DECALS_1.PVR` (in fast jedem Archiv):
+
+| Vorlage | Größe | UV-Versatz |
+|---|---|---|
+| `G_8c2ce99c` | 20×20 | (0,5, 0,5) |
+| `G_8c2ce9a8` | 10×10 | (0, 0,5) |
+| `G_8c2ce9a4` | 10×10 | (0,5, 0) |
+| `G_8c2ce9a0` | 6×6 | (0,25, 0) |
+| `G_8c2ce9ac` | 6×6 | (0, 0) |
+
+FUN_8c054058 speichert je Vorlage w, h und den Radius² `(w/2)² + (h/2)²` (0x8c05414c..0x8c0541d8).
+
+**Wahl:** FUN_8c0d8410, Ende (0x8c0d8bee..0x8c0d8ce6): nur bei Flächenbit **0x2000** (Decal) und Zeilenbyte 3 = 0. Nach Material: 2/12 → `9a4`; 9 / 7 / 6 / 8 / 11 jeweils eigene Vorlage (Sprungziele 0x8c0d8c4c/54/5c/64/9c, Zuordnung im Einzelnen noch auszuzählen); sonst keine.
+- Welt: FUN_8c054268(Trefferrahmen, Punkt).
+- Objekt (`Rahmen+0x1c ≠ 0`): FUN_8c0545e8(…, Objekt), eigener Pool von 40 (0x8c232740).
+
+**Weltpool FUN_8c054268:**
+- 60 Einträge zu 68 Byte (0x8c23170c), `+0x40` aktiv, `+0x41` Deckkraft 255.
+- Liegt ein aktives Decal näher als dessen Radius, entsteht **kein** neues (0x8c0542ce..0x8c054302). Sonst der erste freie Platz, bei vollem Pool reihum `G_8c14b08c = (n+1) % 60`.
+- Viereck ±w/2 × ±h/2 in der Ebene, Basis aus der Normale (FUN_8c098b88), zufällig gedreht (FUN_8c09ab4a, FUN_8c011130), vier Ecken transformiert (FUN_8c09b3de).
+
+**Für den Bau fehlt im Port:** ein Weg, texturierte Dreiecke im Weltraum einzureichen. Der Lichtfleck-Pool (`glow_pool.c`) führt nur Logik und zeichnet nicht; Partikel zeichnen eigene AOB-Sprite-Modelle. Nötig wäre ein kleiner Decal-Zeichenweg in `kamui2` mit Tiefenversatz gegen Z-Fighting.

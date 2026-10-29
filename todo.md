@@ -67549,3 +67549,12 @@ Der Port ging mit allen Gegnern 140 und lief mit dem 2,2-Fachen. Aus den Clips f
 - `FODDER_FALLBACK2B` trägt ihn von x = −9600 nach −9357, weg von Jack (der weit westlich steht). Er steht mit `RISE2` bei −9273 wieder auf und läuft (`FODDER_RUN`, 357/s) zurück.
 - Kontrollarm: Sturz und Aufstehen auf der Stelle (−9580).
 - Regression 11/15/27 `err=0`.
+
+## (1110) Anwendungsweg aus (1107) gefunden: Der KI-Takt multipliziert die gemischte Wurzelbewegung auf die Gegnermatrix
+
+**ROM:**
+- **Absicht statt Schritt:** Die Gehausführer (z. B. FUN_8c0dd7f0) rufen FUN_8c01dae6(Gegner, Tempo). Er setzt `ai+0x314` = Tempoabsicht und wählt über FUN_8c0fb41e die Gangclips: über 1,5 die Laufclips (Typsatz +0x40/+0x44), sonst die Gehclips (+0x38/+0x3c). FUN_8c01de60 dreht zum Ziel (FUN_8c011574). Eine eigene Verschiebung gibt es dort **nicht**.
+- `+0x314` steuert die Stand↔Gang-Mischung `+0x9c` der Vorschicht ((1102), 0x8c0fb85a).
+- **Anwendung** im KI-Takt FUN_8c0fb6f0 (0x8c0fd2d8..0x8c0fd35a): Die Gegnermatrix `obj+8` (`S[0x2590]`, Objekt bei `ai+0x2c`) bekommt die Drehung `ai+0x74 − π` (FUN_8c09acc8/FUN_8c01118a). Dann wird die Verschiebung `S[0x434]`, der Wurzelwert der gemischten Pose, aufmultipliziert (FUN_8c011130 → FUN_8c01139a → FUN_8c0110ca), danach folgt der Bodenfang (FUN_8c0791f2). Der Knochen-0-Versatz geht getrennt nach `S[0x440]` (0x8c0fd2c4).
+
+**Folge:** Ein Gegner bewegt sich je Takt um die POS2-Verschiebung seiner gemischten Pose, in seinen Achsen. Gehtempo = Tempo des Gangclips (gewichtet mit der Mischung), Stürze und Stolperer versetzen ihn um ihren Weg. Das bestätigt (1108)/(1109). Offen bleibt nur die stufenlose Mischung selbst (Stand↔Gang nach `+0x314`); der Port schaltet die Clips um.

@@ -67416,3 +67416,13 @@ Hüllenflags im Korpus (COLS-Kopf):
 - `+0x240` ist ein Wert dieses Takts (`S[0x30]`), Quelle ungelesen.
 
 Nachgelesen: `+0x240` kommt aus `ai+0x314` (positiv halbiert, 0x8c0fb85a..0x8c0fb872). `+0x314`/`+0x31c` sind die Bewegungsanteile vorwärts/seitwärts. Ihr Schreiber 0x8c0fea32/0x8c0fea48 normiert Diagonalen mit `1 + 0,4142·…` (√2), die Feuer-Ausführer nullen sie. Die Vorschicht ist also eine **stufenlose Stand↔Gang-Mischung nach Vorwärtstempo** (zweite Tabelle = Gangvarianten); der Port überblendet stattdessen zwischen Clips. Sichtbarer Unterschied gering. **Nicht gebaut.**
+
+## (1103) Balken 3: die meistgerufenen leeren APIs nachgeprüft, alle Absagen halten
+
+Die fünf cd1-Spitzenreiter unter den 170 leeren APIs (`progress_bars.py --verbose`): 432 (30 Aufrufe), 300 (15), 146 (7), 363 (4), 147 (3).
+- **API[432]:** Bindet die Szene und startet ihre Tonspur. `acm_play_start()` macht das schon mit; ein Verdrahten startete den Ton doppelt.
+- **API[300]:** Sechs Schreibbefehle auf Pausemenü-Zustand ohne Leser im Port (560/564).
+- **API[146]:** Die Absage aus (785) („kein Befehl schreibt 3 nach `0x8c2051cc`“) stützte sich nur auf die Literalpool-Suche. **Nachgeprüft mit `find_writers.py`**: genau 7 Schreiber (0x8c032660, 0x8c036a38/54/5e, 0x8c036ac6/aea/af4), Werte nur 0/1/2. Der Zustand 3, der den Block lesen würde, wird nie gesetzt. Die Absage hält.
+- **API[147]:** Die Warteschlange füllt nur API[148], 0 Aufrufer im Korpus (473).
+
+Auf Balken 3 steckt bei den Spitzenreitern keine sichtbare Wirkung mehr; der Rest hat je 1–2 Aufrufe.

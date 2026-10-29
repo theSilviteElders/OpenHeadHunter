@@ -12,6 +12,7 @@
 #include "asb_level.h"
 #include "asb_fire.h"
 #include "screen_fade.h"
+#include "root_motion.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +46,12 @@ static int   g_poses_started;
  * an. Modelle (3) und Weltobjekte (4) haben auch auf der DC keinen Regler
  * und behalten ihre Endpose. */
 static int   g_prev_clip[ACM_MAX_TRACKS];   /* -1 = Szene hat hier keine Pose gestartet */
+/* (1105) die Wurzelbewegung der Szenenposen: je Spur der Clip, den die Szene
+ * gestartet hat, und was davon schon angewandt ist */
+static RootMotionState g_rm[ACM_MAX_TRACKS];
+static int   g_rm_clip[ACM_MAX_TRACKS];         /* -1 = keine Pose dieser Spur laeuft */
+static int   g_rm_last[ACM_MAX_TRACKS];
+static float g_rm_off[ACM_MAX_TRACKS][2];       /* angewandte x/z-Verschiebung, am Szenenende zurueck */
 static int   g_prev_playing[ACM_MAX_TRACKS];
 
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
@@ -201,7 +208,9 @@ static void acm_begin(void)
      * (`FUN_8c02e43c(3, 0)`) -- hier faellt beides zusammen. */
     g_cue_playing = 0;
     g_poses_started = 0;
-    for (int t = 0; t < ACM_MAX_TRACKS; t++) g_prev_clip[t] = -1;
+    for (int t = 0; t < ACM_MAX_TRACKS; t++) {
+        g_prev_clip[t] = -1; g_rm_clip[t] = -1; g_rm_off[t][0] = g_rm_off[t][1] = 0.0f;   /* (1105) */
+    }
     for (int t = 0; t < sc->tracks_open; t++) {
         if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
         char path[640];
@@ -226,6 +235,20 @@ void acm_play_stop(void)
         g_pre = 0; g_scene = NULL; g_handle = -1;
         screen_fade_start(0u, 0xf, 0);
         return;
+    }
+    {   /* (1105) der Zeichenversatz der Posen endet mit der Szene */
+        ObjectManager *mgr = objman_get_global();
+        for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {
+            const AcmTrack *t = &g_scene->tracks[ti];
+            GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
+            if (o && (g_rm_off[ti][0] != 0.0f || g_rm_off[ti][1] != 0.0f)) {
+                o->pos[0] -= g_rm_off[ti][0]; o->pos[2] -= g_rm_off[ti][1];
+                if (getenv("HH_ACM_ROOT_TRACE"))
+                    fprintf(stderr, "[acm] Wurzel Spur %d: Versatz (%.0f, %.0f) zurueck -> (%.0f, %.0f, %.0f)\n",
+                            ti, g_rm_off[ti][0], g_rm_off[ti][1], o->pos[0], o->pos[1], o->pos[2]);
+            }
+            g_rm_off[ti][0] = g_rm_off[ti][1] = 0.0f;
+        }
     }
     /* (861) FUN_8c04b1bc after the loop: `if (szene[0xb] == 0)
      * FUN_8c070114(0, 0, 0xf)` */
@@ -368,6 +391,7 @@ static void acm_play_step(void)
                 if (k->has_pos) {
                     memcpy(o->pos, k->pos, sizeof(float) * 3);
                     g_pos_set++;
+                    if (ti < ACM_MAX_TRACKS) g_rm_off[ti][0] = g_rm_off[ti][1] = 0.0f;   /* (1105) neue Grundlage */
                 }
                 if (!acm_vis_off()) {                   /* (892) 0x8c04b6be.. */
                     if (k->n_f > 6 && k->f[6]) o->flags &= ~OBJ_FLAG_VISIBLE;
@@ -385,6 +409,11 @@ static void acm_play_step(void)
                     o->anim_time    = 0.0f;
                     o->anim_playing = 1;
                     g_poses_started++;
+                    if (ti < ACM_MAX_TRACKS) {             /* (1105) */
+                        root_motion_reset(&g_rm[ti]);
+                        g_rm_clip[ti] = k->port_clip;
+                        g_rm_last[ti] = -1;
+                    }
                 }
                 break;
             }
@@ -479,9 +508,45 @@ static void acm_force_once(void)
     }
 }
 
+/* (1105) Szenenposen tragen ihren Akteur mit -- als ZEICHENversatz.
+ * ROM: der Objekttakt FUN_8c0f2380.. nimmt fuer ein Objekt im Posenweg
+ * (+0x1e5 == 2, vom Szenenstart FUN_8c04ab9c gesetzt) den Clip +0x1d8 bei
+ * Bild +0x1da, FUN_8c020296 liest daraus die POS2-Spur (clip+0x10), und
+ * FUN_8c011130/FUN_8c01139a/FUN_8c0110ca verschieben die ZEICHENMATRIX
+ * damit.  Die Lage selbst (0x8c2e1a64) aendert nur Zustand 6 (0x8c0f2446);
+ * der Szenenstart setzt 5.  CUT03_JACK_ELEVATORKICK (S48_HQ_2) summiert
+ * (+90,8; -412,4; 0): Jack rueckt sichtbar in die Kabinenmitte und steht
+ * nach der Szene wieder an seiner Lage.  Port: x/z nach root_motion.h auf
+ * die Lage (y macht die Schwerkraft), am Szenenende zurueck.  Kein zweiter
+ * Durchgang, wenn der Clip umlaeuft.  HH_ACM_ROOT=0 = alt. */
+static void acm_root_motion(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_ACM_ROOT"); on = !(e && e[0] == '0'); }
+    if (!on || !g_scene) return;
+    ObjectManager *mgr = objman_get_global();
+    for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {
+        if (g_rm_clip[ti] < 0) continue;
+        const AcmTrack *t = &g_scene->tracks[ti];
+        GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
+        if (!o || !o->anim || o->anim_clip != g_rm_clip[ti]) { g_rm_clip[ti] = -1; continue; }
+        const AoaClip *c = &o->anim->clips[o->anim_clip];
+        int f = (int)(o->anim_time * (float)c->fps);
+        if (f < g_rm_last[ti]) { g_rm_clip[ti] = -1; continue; }   /* umgelaufen: fertig */
+        g_rm_last[ti] = f;
+        float bx = o->pos[0], bz = o->pos[2];
+        int n = root_motion_step(o, &g_rm[ti], 0, RM_X | RM_Z);
+        g_rm_off[ti][0] += o->pos[0] - bx; g_rm_off[ti][1] += o->pos[2] - bz;
+        if (n && getenv("HH_ACM_ROOT_TRACE"))
+            fprintf(stderr, "[acm] Wurzel Spur %d '%s' Bild %d: (%.0f, %.0f, %.0f)\n",
+                    ti, c->name, f, o->pos[0], o->pos[1], o->pos[2]);
+    }
+}
+
 void acm_play_tick(float dt)
 {
     if (!g_scene) { acm_force_once(); return; }
+    acm_root_motion();                                     /* (1105) */
     if (dt < 0.0f || dt > 1.0f) dt = 1.0f / ACM_PLAY_FPS;   /* Sprung nach einem Ladevorgang */
     if (g_pre > 0) {   /* (861) the pre-roll, in DC frames */
         g_pre_acc += dt * ACM_PLAY_FPS;

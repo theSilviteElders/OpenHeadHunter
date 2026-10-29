@@ -67401,7 +67401,7 @@ Hüllenflags im Korpus (COLS-Kopf):
 
 **Messung S48_HQ_2** (Gegner 0, Pistole):
 - Bild 420, seitlich: Mit Schicht hält er die Pistole im Anschlag, das Mündungsfeuer sitzt vorn an der Waffe. Im Kontrollarm ist der kurze FIRE_MID-Clip längst durch, die Arme hängen, und das Feuer zeigt aus der Hüfte nach unten. Bisher schoss er also die meiste Zeit aus der Ruhehaltung.
-- Tod bei Bild 780 in **beiden** Armen (erster Treffer 390). Die Verschiebung gegenüber 630 in (1097)/(1098) stammt nicht von hier; vermutlich hat (1100) zwei `rand()`-Aufrufe (Zufallsdrehung von Loch und Effekt) entfernt und den Zufallsstrom der Streuung verschoben.
+- Tod bei Bild 780 in **beiden** Armen (erster Treffer 390). Die Verschiebung gegenüber 630 in (1097)/(1098) stammt nicht von hier. **Bestätigt:** Mit `HH_DECAL_RANDOM_TURN=1 HH_IMPACT_FX_RANDOM=1` (die beiden in (1100) entfernten `rand()`-Aufrufe zurück) stirbt Jack wieder bei Bild 630. Die Todeszeit hängt am Zufallsstrom der Streuung, sie ist kein Verhaltensmaß.
 - Regression 11/15/27 `err=0`.
 
 **Vorzeichen HIGH/LOW, nachgetragen:** Die Satztabelle der Klasse 0 (`ai+0x1ac` = 0x8c14b218, 28 B je Waffe) hat für die Pistole die Clipnummern +0x04 = 19, +0x08 = 20, +0x0c = 21, +0x10 = 22, +0x14 = 23. Im Manifest `FODDER.AAD` (Zeile 0 = Kopf `ASEQNUMA6`) sind das `GUN_RELOAD`, **`GUN_FIRE_HIGH`**, `GUN_FIRE_MID`, **`GUN_FIRE_LOW`**, `GUN_WIGGLE`; MP5 24..28 und Spas 29..33 genauso.

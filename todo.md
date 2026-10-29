@@ -67426,3 +67426,13 @@ Die fünf cd1-Spitzenreiter unter den 170 leeren APIs (`progress_bars.py --verbo
 - **API[147]:** Die Warteschlange füllt nur API[148], 0 Aufrufer im Korpus (473).
 
 Auf Balken 3 steckt bei den Spitzenreitern keine sichtbare Wirkung mehr; der Rest hat je 1–2 Aufrufe.
+
+## (1104) Beobachtung S48_HQ_2: Nach der Einstiegsszene zeigt die Levelkamera an Jack vorbei — offen, braucht einen Vergleich mit dem Original
+
+**Ablauf** (`HH_MODE_TRACE`, `HH_CAMSCRIPT_TRACE`, `HH_HERO_POS_EVERY`):
+- Zwischensequenz in Modus 23 von Bild 44 bis 488. Jack springt durch die Deckenluke in den Aufzug (Bild 60: y = 909); die Fallpose im Bild gehört dazu.
+- Danach steht er bei (−11754, 495, −300).
+- Ab Bild 540 rendert Kameraplatz 61 (CAMS): Auge (−11758, 928, −135), Ziel (−11616, 802, −198), `rot`/`goal_rot` (0,68; 1,99), **`locks 0/1`** (Gier gesperrt auf den Dateiwert, Nickwinkel folgt Jack, gedämpft mit `scale` 0,46).
+- Jack steht fast senkrecht unter dem Auge, 165 Einheiten in −z. Die gesperrte Gier (114°) blickt nach +x. Im Bild ist nur Boden und Wand zu sehen, Jack nicht.
+
+**Deutung, ungeprüft:** Die Kamera ist für einen festen Ausschnitt um (−11616, …, −198) gebaut. Entweder steht Jack auf der DC nach der Szene woanders (die Endlage der Szene, vgl. (738) „Cutscene gewinnt“), oder die Gier ist in dieser Kameraart anders umzurechnen. Das ROM allein entscheidet es nicht. **Nächster Schritt:** live am Original (reference_flycast_live_memory) Jacks Lage und das Bild nach der S48_HQ_2-Einstiegsszene ablesen.

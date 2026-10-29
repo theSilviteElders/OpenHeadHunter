@@ -67309,3 +67309,27 @@ Offen aus (1097). Der Schreiber läuft über einen Zeiger: Das Waffenmodul der K
 **Messung S48_HQ_2** (Gegner 0, Pistole, 445): unverändert Tod bei Bild 630. Die 5 Takte laufen parallel zum Anstieg des Entdeckungspegels (1097). Regression 11/15/27 `err=0`.
 
 **Folgerung:** Die DC hat keine große Feuerbremse. Ein gut sichtbarer, still stehender Jack stirbt vor einem Pistolenschützen auch im Original nach wenigen Sekunden. Was Jack auf der DC schützt, sind Deckung, Bewegung und die Streukurve (1082)/(1083), nicht eine Wartezeit.
+
+## (1099) Geschoss+0x24 ist der SCHÜTZE, nicht „armed“; Vorbeipfeifen gegnerischer Kugeln an der Kamera gebaut
+
+**Befund:** Der Spawner FUN_8c0d80c8 legt sein drittes Argument r6 nach `+0x24` (0x8c0d812e). Gegnerschüsse übergeben dort ihren eigenen Gegnersatz `G_8c14b0bc + 0x4d3c · Index` (0x8c067f58/0x8c067fca, ebenso 0x8c06062c, 0x8c06b64a, 0x8c06e194). Held, Scheinsoldaten und Fallen (0x8c0709aa, 0x8c0b4896, 0x8c0c31ba, 0x8c1003e0) übergeben 0. Die drei Leser:
+- 0x8c0d861e: Treffer auf einen Gegner bei `+0x24 != 0` → `FUN_8c05b28c(…, 0)`, der schadlose Zweig. Gegnerkugeln verletzen keine Gegner.
+- FUN_8c0d7abc (Gegner-Scan, Fired_At (945)) überspringt Schüsse mit Schütze. Gegner reagieren nur auf Schüsse ohne Schütze.
+- FUN_8c0d7c1a (Helden-Scan) nimmt **nur** Schüsse mit Schütze.
+
+Der Port-Kommentar (653) („die DC-Gegner schießen nicht über den Pool“) und die Deutung „armed“ in `projectile.h` waren falsch. Das Verhalten stimmte trotzdem: Der Port prüft den Schützen über `owner_slot`. Beide Texte sind korrigiert.
+
+**FUN_8c0d7c1a, bisher ungebaut:**
+- Bezugspunkt ist die **aktive Kamera** (`DAT_8c148848+0x9c`).
+- Für jeden der 30 Plätze mit Schütze, der sich bewegt hat: Projektion der Kamera auf die Strecke prev → cur, nur wenn 0 ≤ t ≤ 1 (FUN_8c097b7e, ungeklemmt). Abstand unter 200 (40000).
+- Dann `FUN_8c0d6228(11, Punkt, 0,4, 100, 200)`, Sperre `G_8c151db8 = 2`, höchstens 3 je Durchlauf.
+- FUN_8c0d9380 scannt nur bei Sperre 0 und zählt sonst herunter (0x8c0d938e..0x8c0d93a4).
+- Gruppe 11 des Klangcaches (FUN_8c0741b8 Fall 0xb, `G_8c2400b0`): `Weapons_BulletBy1..6` (8 Plätze, 6 belegt).
+
+**Port** (`src/projectile.c`, `projectile_whiz_by_camera()` am Kopf von `projectile_update_all`): Kamera = `pos_audio_listener()`, zufälliges `BulletBy1..6`, Sperre 2 Takte. Kontrollarm `HH_WHIZ=0`. Ausgabe unter `HH_IMPACT_TRACE`.
+
+**Messung S48_HQ_2** (Gegner 0 schießt auf den stehenden Jack, 30 s): 2 × Vorbeipfeifen (`BulletBy6`/`BulletBy5`, 137/138 an der Kamera, beide spielen), 10 Treffer. Mit `HH_WHIZ=0`: 0. Regression 11/15/27 `err=0`.
+
+**Offen:**
+1. Die 11 ist ein **Literal**, und FUN_8c0d6228 erwartet die **Belegungsnummer** einer Gruppe (FUN_8c0d5118 zählt `G_8c2c18a4` fortlaufend, genullt bei 0x8c0d286a), nicht die Gruppennummer. Gleich sind beide nur, wenn Gruppe 11 als zwölfte belegt wurde. Prüfbar live am Original (reference_flycast_live_memory): Eintrag 11 der Tabelle `0x8c2c1690` gegen die Klang-IDs von `BulletBy`.
+2. ~~Gruppe 10 (Abpraller) hat **8** Varianten, der Port wählte seit (1085) nur 1..4.~~ **Behoben:** `BulletRicohet1..8` an beiden Stellen in `projectile.c`.

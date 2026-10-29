@@ -67115,3 +67115,22 @@ Material 11 spielt zusätzlich `Lab\LBCold2` (`G_8c240164`, cd2): nicht gebaut.
 - Bedingungen: Material 2/7, streifender Einfall (`|Richtung·Normale| < 0,2`), noch kein Abpraller (`Geschoss+0x36`), außerhalb des VR.
 - Dann wird die Richtung gespiegelt, das Tempo bleibt (`Zeile+0x14 · 100/(fps>>1)`), `+0x36 = 1`, und das Geschoss fliegt weiter.
 - Abprallklang mit Sperre 2. Auf Metall in 30 % (`rand % 10 < 3`) ein Zusatzaufruf.
+
+## (1087) Echte Abpraller: streifende Treffer auf Beton/Metall prallen einmal mit vollem Tempo ab
+
+Offen aus (1086).
+
+**ROM, FUN_8c0d8410** (0x8c0d88ae..0x8c0d8a0c), nach dem Einschlageffekt:
+- Bei Zeilenbyte 3 ≠ 0 ist Schluss.
+- Bei Material 2 oder 7, `|Richtung·Normale| < 0,2` (0x8c0d88ce), `Geschoss+0x36 == 0` und gelöschter Flagge 0xbd/1 (kein VR):
+  - Abprallklang mit eigener Sperre `G_8c151dc4` (2 Takte); auf Metall in 30 % ein Zusatzaufruf (nicht gebaut).
+  - Richtung gespiegelt, Tempo = Zeilentempo (**keine Dämpfung**), `+0x36 = 1`.
+  - Das Geschoss fliegt weiter; die Einschlagklänge aus (1085) entfallen.
+
+**Port** (`projectile.c`): im Zweig mit Bit 0x1000. „Noch nicht abgeprallt“ = `bounces == 0`. Der Schritt läuft mit der Restzeit weiter. Kontrollarm `HH_RICOCHET=0`. Sonde `HH_RICOCHET_TEST="<Bild>:x:y:z:dx:dy:dz"` (ein herrenloser Schuss).
+
+**Messung S48_HQ_2** (Sonde von (−9030, 622, 600), Richtung (0,164, 0, 0,986) gegen die Betonwand x = −9008):
+- Abpraller bei (−9008, 622, 732), Einfall 0,16, `BulletRicohet2`.
+- Danach Weiterflug gespiegelt bis zur Stirnwand (−9066, 622, 1092): Steigung −58/360 = 0,16, also unverändert. Dort Einschlag mit `ConcreteImpact1`.
+- Kontrollarm: Halt an der ersten Wand.
+- Regression 11/15/27 `err=0`.

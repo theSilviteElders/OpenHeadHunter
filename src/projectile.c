@@ -477,6 +477,8 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
  * HH_IMPACT_SOUND=0 = alt. */
 static float s_impact_clock;
 static float s_lock_hero, s_lock_enemy, s_lock_rico, s_lock_conc, s_lock_metal, s_lock_glass;
+static float s_lock_rico2;      /* (1087) G_8c151dc4, the ricochet's own lock */
+static int   s_dc_ricochet;     /* (1087) set by resolve_hit: reflect without damping */
 
 static void impact_play(float *lock, int n, const char *name, const float at[3],
                         float gain, float ref, float reach)
@@ -606,8 +608,32 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
          * different bitmask (5 and 7 are the two read out).  That is
          * API[206]'s blast dispatcher, which this port does not have as a
          * callable primitive -- the callback is the handover. */
-        impact_world(hit);                                 /* (1085) */
         if (p->kind == 0) impact_fx_world(hit->material, hit->point);   /* (1086) 0x8c0d881e: row byte 3 == 0 */
+        /* (1087) THE RICOCHET, 0x8c0d88ae..0x8c0d8a0c: row byte 3 == 0,
+         * material 2 or 7, a grazing hit (|dir . n| < 0.2, 0x8c0d88ce), not
+         * ricocheted yet (+0x36, here: no bounce yet) and outside VR (flag
+         * 0xbd/1): the ricochet sound (its own lock G_8c151dc4, 2 ticks),
+         * the direction mirrored at FULL speed (+0x18 = reflected * row
+         * speed), and the shot flies on -- the impact sounds below are
+         * skipped.  HH_RICOCHET=0 = alt. */
+        {
+            static int rico_on = -1;
+            if (rico_on < 0) { const char *e = getenv("HH_RICOCHET"); rico_on = !(e && e[0] == '0'); }
+            unsigned m = hit->material & 0x3fu;
+            float vl = v_len(p->vel);
+            float graze = vl > 0.0f ? fabsf(v_dot(p->vel, hit->normal)) / vl : 1.0f;
+            if (rico_on && p->kind == 0 && (m == 2 || m == 7) && graze < 0.2f && p->bounces == 0 &&
+                !asb_cond_flag_query(0xbd, 1)) {
+                char rn[40];
+                snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 4);
+                impact_play(&s_lock_rico2, 2, rn, hit->point, 1.0f, 1000.0f, 2000.0f);
+                s_dc_ricochet = 1;
+                if (getenv("HH_IMPACT_TRACE"))
+                    fprintf(stderr, "[impact] Abpraller: Einfall %.2f, Material %u\n", graze, m);
+                break;
+            }
+        }
+        impact_world(hit);                                 /* (1085) */
         fprintf(stderr, "[projectile] slot %d hit special surface (mask 0x%04x, material %u)\n",
                 slot, hit->surface_mask, hit->material);
         p->stopped = 1;
@@ -711,8 +737,19 @@ static void step_one(int slot, Projectile *p, float dt)
 
         /* Restart the next sweep just off the surface, not on it. */
         v_mad(p->pos, wh.point, n, PROJ_SURFACE_OFFSET);
+        s_dc_ricochet = 0;
         resolve_hit(slot, p, &hit);
         if (p->stopped) return;
+        if (s_dc_ricochet) {                              /* (1087) full speed, once */
+            p->vel[0] -= 2.0f * vn * n[0];
+            p->vel[1] -= 2.0f * vn * n[1];
+            p->vel[2] -= 2.0f * vn * n[2];
+            if (p->bounces < 255) p->bounces++;
+            float used = wh.t * remaining;
+            remaining -= used;
+            if (used <= 0.0f) return;
+            continue;
+        }
 
         /* Ricochet: reflect the velocity about the hit normal and carry
          * on with whatever fraction of the step is left -- the shape of
@@ -757,6 +794,16 @@ void projectile_update_all(float dt)
 {
     if (dt <= 0.0f) return;
     s_impact_clock += dt * 30.0f;                          /* (1085) G_8c14a220 */
+    {   /* (1087) HH_RICOCHET_TEST="<frame>:x:y:z:dx:dy:dz" -- one shot, nobody's */
+        static int n = 0, done = 0;
+        const char *e = done ? NULL : getenv("HH_RICOCHET_TEST");
+        int f; float o[3], d[3];
+        if (e && ++n >= 1 && sscanf(e, "%d:%f:%f:%f:%f:%f:%f", &f, &o[0], &o[1], &o[2], &d[0], &d[1], &d[2]) == 7 && n >= f) {
+            done = 1;
+            int sl = projectile_spawn_desc(o, d, 0, 10.0f, 3.0f, 1, 0.0f, -1);
+            fprintf(stderr, "[impact] Abprall-Sonde: Geschoss %d von (%.0f, %.0f, %.0f)\n", sl, o[0], o[1], o[2]);
+        }
+    }
     for (int i = 0; i < PROJ_MAX; i++) {
         if (s_pool[i].active) step_one(i, &s_pool[i], dt);
     }

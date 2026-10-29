@@ -66983,3 +66983,33 @@ Offen aus (1079).
 - Regression 11/15/27 `err=0`.
 
 **Offen:** Die Streuung der Einzelschüsse `S[0x2c]` (0x8c067e44..0x8c067f00). Der Port nimmt noch 0,25 rad; bei 445 Einheiten traf nur einer von fünf Schüssen.
+
+## (1082) Treffsicherheit der Gegner aus dem ROM: Streukurve über die Entfernung (FUN_8c067b88)
+
+Offen aus (1081).
+
+**ROM:** `S[0x2c] = FUN_8c067b88(Mündung, Ziel)` (0x8c067e3e) ist stückweise linear in der Entfernung d, in Welteinheiten am Ziel. FUN_8c065bd0 = klemm((d−lo)/(hi−lo), 0, 1):
+
+| Entfernung | Streuung | Stelle |
+|---|---|---|
+| 0..500 | 0 → 40 | 0x8c067c30 |
+| 500..1000 | 60 → 80 | 0x8c067c0e |
+| 1000..2000 | 80 → 130 | 0x8c067bd2 |
+| ab 2000 | 130 | 0x8c067bac |
+
+Angewandt wie bei der Schrotflinte (1079): Das Ziel wird quer und senkrecht um ±s versetzt.
+
+**Nicht nachgebaut:** die Faktoren danach (0x8c067e50..0x8c067f00):
+- `1 − ai+0xcc · 0,7`, wenn `rec+0xc < 0`
+- `· |rec+0xc|`
+- `(Ziel+0x18→+0x1c − 0,5) · 2` als Faktor zwischen ½ und 2
+- 0 bei `enemy+0x4d20 ≠ 0`, also `ai_override[3]`, Zielvorhalt (921)
+
+**Port** (WIP `asb_api.c`): ersetzt die Port-Streuung von 0,25 rad. Kontrollarm `HH_ENEMY_AIM_CURVE=0`.
+
+**Messung S48_HQ_2** (Gegner 0, Pistole, 445 entfernt, Jack steht still, 60 s):
+- Neu: 10 Treffer zu 10, Jack stirbt („hero down: clip DIE“).
+- Kontrollarm: 5 Treffer.
+- Regression 11/15/27 `err=0`.
+
+**Vorsicht:** Jacks Trefferkugel (r = 100, Port) ist großzügiger als der Netztest der DC, und die Faktoren fehlen. Gegner treffen daher eher zu oft. Wird es beim Spielen zu schwer, sind das die beiden Stellschrauben.

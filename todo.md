@@ -67333,3 +67333,51 @@ Der Port-Kommentar (653) („die DC-Gegner schießen nicht über den Pool“) un
 **Offen:**
 1. Die 11 ist ein **Literal**, und FUN_8c0d6228 erwartet die **Belegungsnummer** einer Gruppe (FUN_8c0d5118 zählt `G_8c2c18a4` fortlaufend, genullt bei 0x8c0d286a), nicht die Gruppennummer. Gleich sind beide nur, wenn Gruppe 11 als zwölfte belegt wurde. Prüfbar live am Original (reference_flycast_live_memory): Eintrag 11 der Tabelle `0x8c2c1690` gegen die Klang-IDs von `BulletBy`.
 2. ~~Gruppe 10 (Abpraller) hat **8** Varianten, der Port wählte seit (1085) nur 1..4.~~ **Behoben:** `BulletRicohet1..8` an beiden Stellen in `projectile.c`.
+
+## (1100) Objekttreffer bekommen Effekt, Klang und Loch; Decal-Ring, Ausrichtung, Klangsperren und Fired_At nach dem ROM
+
+**ROM, FUN_8c0d8410:** Jeder Objekttreffer (Starrkörper-Stoß, Held, Gegnertabelle) springt nach 0x8c0d8702 und läuft durch **dieselben** Blöcke wie ein Weltreffer: Partikeleffekt (0x8c0d881e), Abpraller und Einschlagklang (0x8c0d88b8..), Loch (0x8c0d8bee). Material und Maske kommen aus der getroffenen Hülle (Trefferrahmen `+0x2a`). Bei `+0x1c == 0` (Objekttreffer) geht das Loch in den **Objektpool** FUN_8c0545e8 (40 Plätze, 0x8c2326fc, 72 B): Punkt und Ecken in Objektkoordinaten (FUN_8c0cd0c6), `+0x40` = Objekt. Das Loch wandert mit.
+
+Hüllenflags im Korpus (COLS-Kopf):
+- `0x1000`: Figuren, Material 0, kein Effekt.
+- `0x1007`: Dosen, Granaten (Metall, kein Decal-Bit).
+- `0x3f87`/`0x3f86`: Türen, Holzkisten (Schuss + Decal, Metall/Holz).
+- `0x7009`: Glasbildschirme.
+
+**Port** (`src/projectile.c`): `prop_hull_hit` meldet Flags und Dreiecksnormale, der Objekttreffer trägt sie. Mit Schussbit laufen `impact_fx_world` und `impact_world`, mit Decal-Bit `decal_add_object()` (`src/decal.c`). Kontrollarm `HH_PROP_IMPACT=0`.
+
+**Decal-Ring** (FUN_8c054268/FUN_8c0545e8): Beide Schleifen machen nur den Stapeltest und enden immer bei N. Das Loch kommt also **immer** an den Ringzeiger, der dann vorrückt; danach werden 6 Plätze ab dem neuen Zeiger geleert (0x8c05451a.., 0x8c05490e..). Höchstens 54 bzw. 34 Löcher sind sichtbar. (1089) hatte einen ersten freien Platz gesucht. Kontrollarm `HH_DECAL_RING=0`. Der Stapeltest des Objektpools fragt nicht nach dem Objekt; das ist übernommen.
+
+**Ausrichtung, korrigiert:**
+- (1086)/(1089) waren falsch: Eine Zufallsdrehung gibt es nicht. FUN_8c098b88(out, A, B) liefert Gier `atan2(dx, dz)` und Nickwinkel von `B − A`, FUN_8c09ab4a baut daraus die Matrix (Rollung 0).
+- **Loch:** lokale z-Achse auf die Normale, Kante u waagerecht `(nz, 0, −nx)/h`, v = n × u. Kontrollarm `HH_DECAL_RANDOM_TURN=1`.
+- **Effekt** (0x8c0d87f4..0x8c0d8814): lokales z auf **−n**, bei Glas auf **+n**. Die Spiegelung `v + 2|v·n|n` dient nur dem Streiftest. Kontrollarm `HH_IMPACT_FX_RANDOM=1`.
+
+**Klangsperren:** Die fünf Weltklang-Sperren (`G_8c151dc4/dc8/dcc/dd0/dd4`) werden nur bei Schüssen ohne Schützen neu gesetzt (0x8c0d894a, 0x8c0d8a4e, 0x8c0d8acc, 0x8c0d8b06, 0x8c0d8bcc). Die Fleischsperren gelten immer. Kontrollarm `HH_IMPACT_LOCK_ALL=1`.
+
+**Fired_At (FUN_8c0d7abc):**
+- Jeder Schuss ohne Gegner-Schützen löst es aus, also auch Scheinsoldaten und Fallen, nicht nur der Held. Betäubungsschüsse (Byte 3 == 2) nicht.
+- Die Projektion muss innerhalb der Strecke liegen (`projectile_fired_at_near()`). Kontrollarm `HH_FIRED_AT_ROM=0` (Aufruf in WIP `asb_api.c`).
+- Nicht übernommen: Die DC bricht nach dem ersten Gegner ab und überspringt Gegner mit gesetztem Wahrnehmungsbit 0x100000.
+
+**Messungen:**
+- **S48_HQ_2, Tür 13** (Sonde `200:-8965:600:100:0:0:-1`): Hülle `0x3f86`, Holz. `Wood_Hit_FX` (3/3), Objektloch #0 in Türkoordinaten, kein Klang (Holz hat auf der DC keinen). Kontrollarm: nichts. Bild (Kamera vor der Tür, nur Loch, Effekte aus) zeigt den Holzsplitter auf der Tür; im Kontrollarm ist die Tür leer.
+- **S22_GS, Dose** (Sonde `200:26210:678:17400:0:0:1`): Hülle `0x1007`. `Metal_Hit_FX` (4/4), `MetalImpact1` 0,5, kein Loch, wie aus den Flags vorhergesagt.
+- **Fired_At:** Sonde ohne Schützen 100 an Gegner 3 vorbei (`200:-12680:100:-30:0:0:-1`) → „Schuss vorbei → Fired_At“. Mit `HH_FIRED_AT_ROM=0` nicht.
+- **Klangsperren:** im Aufbau „Gegner 3 schießt auf Jack“ 5 : 5 Klänge. Die Schrotkugeln treffen fast nur Jack, der Versuch trennt die Regeln nicht. **Ungemessen.**
+- Regression 11/15/27 `err=0`.
+
+## (1101) Gegner laden mit dem Oberkörper nach: RELOAD als Schicht über die Knochen 0..14
+
+**ROM:** Das Klasse-0-Waffenmodul (0x8c06760c..0x8c06778c) spielt RELOAD nicht ab. FUN_8c07f258(ctx, 0, 14, 0) wählt die Knochen 0..14, FUN_8c07eb2c tastet den Clip bei Bild `+0xdc` ab. Gewicht: `(f + 1)/4` am Anfang, `(n − f)/7` in den letzten 7 Bildern, sonst 1 (0x8c06769a/0x8c0676d4), dieselbe Regel wie Jacks FUN_8c10fc30.
+
+**Port:**
+- `pose_reload_layer()` in `src/hero_aim_pose.c` nutzt dieselben Helfer wie Jacks Schicht.
+- In WIP `asb_api.c`: `asb_enemy_pose_bone()`, gerufen aus WIP `object.c` neben `hero_aim_pose_bone`.
+- Der RELOAD-Clip wird per `obj_append_anim_clip` neben den laufenden Clipsatz geladen (die Objekte halten nur ihre aktuellen Clips, Namen ohne Pfad und Endung) und nach einem Clipwechsel erneut angehängt.
+- Kontrollarm `HH_ENEMY_RELOAD_LAYER=0` = (1075).
+
+**Messung S48_HQ_2** (Gegner 0):
+- Nachladebild 20: Grundclip `FODDER_STAND` läuft weiter, die Schicht griff in 40 Bildern auf Knochen 2.
+- Bild 545 seitlich: Mit Schicht stehen die Beine, die Arme laden vor der Brust nach. Im Kontrollarm machen die Beine die Schrittpose des RELOAD-Clips mit.
+- „nachgeladen, 8 Schuss“ wie zuvor. Regression `err=0`.

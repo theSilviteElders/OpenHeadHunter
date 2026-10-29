@@ -54,4 +54,10 @@ int   hero_aim_pose_pending(void);           /* ctx+0x128 */
 void  hero_aim_pose_bone(const struct GameObject *obj, int slot,
                          float *qx, float *qy, float *qz, float *qw);
 
+/* (1101) an enemy's reload layer over bone slots 0..14: `clip` sampled at
+ * `frame` (30-Hz frames), faded by FUN_8c10fc30's rule over `len` frames.
+ * Returns 1 when it changed the quaternion. */
+int   pose_reload_layer(const struct GameObject *obj, int slot, const char *clip, float frame, int len,
+                        float *qx, float *qy, float *qz, float *qw);
+
 #endif

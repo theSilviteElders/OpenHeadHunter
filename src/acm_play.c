@@ -250,7 +250,12 @@ void acm_play_stop(void)
         for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {
             const AcmTrack *t = &g_scene->tracks[ti];
             GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
-            if (o && (g_rm_off[ti][0] != 0.0f || g_rm_off[ti][1] != 0.0f || g_rm_off[ti][2] != 0.0f)) {
+            /* (1106) nur Figuren: der Held baut seine Matrix jedes Bild aus der
+             * Lage neu, ein Objekt behaelt die Verschiebung in seiner Matrix
+             * (obj+8) -- das Garagentor aus GAS_CUTX bleibt offen, die
+             * Kabine aus E3_HQ_CUT03 unten */
+            int figure = t->f[0] == 1 || t->f[0] == 2;
+            if (o && figure && (g_rm_off[ti][0] != 0.0f || g_rm_off[ti][1] != 0.0f || g_rm_off[ti][2] != 0.0f)) {
                 o->pos[0] -= g_rm_off[ti][0]; o->pos[2] -= g_rm_off[ti][1]; o->pos[1] -= g_rm_off[ti][2];
                 if (getenv("HH_ACM_ROOT_TRACE"))
                     fprintf(stderr, "[acm] Wurzel Spur %d: Versatz (%.0f, %.0f) zurueck -> (%.0f, %.0f, %.0f)\n",

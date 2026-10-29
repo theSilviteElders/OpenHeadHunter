@@ -67249,3 +67249,9 @@ Offen aus (1092). Die dynamische Phase der DC sieht nur Objekte mit Kollisionspo
 - Erst danach läuft die Levelsimulation (`GM_TICK_LEVEL`). Die in (1076)/(1093) beobachtete „Pause“ ist dieser gut einminütige Einstieg. Headless läuft er langsamer als in Echtzeit, daher reichten 90–100 s Laufzeit nicht. **Kein Fehler.**
 
 **Nachmessung zu (1093):** Sonde `HH_RICOCHET_TEST="200:26210:678:17400:0:0:1"` (≈ 115 s Laufzeit) trifft `DSO_X-mustCan` an seiner COLS-Hülle (z = 17440, Kugel r = 15) und stößt sie um („rigid body kicked“). Von z = 17200 aus fängt eine Metallfläche bei z = 17291 den Schuss vorher ab.
+
+## (1095) Nachtrag (1089): die hellen Einschusslöcher sind DC-treu
+
+Der Decal-Zeichner ruft `G_8c1899f4` = FUN_8c091050 (Setzer-Tabelle, reference_render_setter_table). FUN_8c091050 kopiert Ecken (64 B), UVs (32 B) und die Farbe (`S[0x58] | Deckkraft << 24`) und baut den PowerVR-Polygonkopf (0x8c09116a..0x8c091216, Mischbits aus der Vorlage). Dann reicht sie per FUN_8c010744 (TA-Vertexprimitiv, `project_pvr2_ta_vertex_submission`) ein Viereck ein.
+
+Eine Beleuchtung gibt es nicht. Die Wände sind auf der DC über ihre eingebackenen Vertexfarben dunkel, das Loch moduliert die Textur mit **Weiß**. Es erscheint also auch im Original in voller Texturhelligkeit; die in (1089) notierte Abweichung ist keine. Ob der Kopf Nebel einschaltet, ist nicht ausgezählt.

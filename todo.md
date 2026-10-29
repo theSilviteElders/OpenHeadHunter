@@ -67585,3 +67585,16 @@ Der Port ging mit allen Gegnern 140 und lief mit dem 2,2-Fachen. Aus den Clips f
 - Das ROM nimmt in FUN_8c03fef8 ohnehin nur Typ-3-Objekte (0x8c03ff7e). Der Port filtert nicht nach Typ, die Maske hat hier dieselbe Wirkung.
 
 Kein Umbau. Wer künftig `obj_local_to_world` auf eine Figur anwendet, bekommt links und rechts vertauscht.
+
+## (1113) Zu (1099) Punkt 1: Der Vorbeizischer des Originals greift sehr wahrscheinlich in die falsche Klanggruppe
+
+**ROM:**
+- FUN_8c0d6228 nimmt sein erstes Argument als **Belegungsnummer**: Es indiziert damit die Belegungstabelle `0x8c2c1690` (8 Byte: Anzahl, Zeiger; 0x8c0d62da).
+- FUN_8c0d5118 vergibt die Nummern fortlaufend (`G_8c2c18a4`, +1 je Belegung). Genullt wird der Zähler im Levelabbau FUN_8c04c00c (0x8c04c336 → FUN_8c0d2814) sowie bei 0x8c0950e4 und 0x8c0d5bf4.
+- Der Gruppenschalter FUN_8c0741b8 legt die Nummer im Platz `0x8c240084 + 4·Gruppe` ab; für Gruppe 11 (Fall 0xb, 0x8c0747b4, 8 Plätze `BulletBy`) ist das `G_8c2400b0`.
+- **Alle** anderen Rufer von FUN_8c0d6228 übergeben diese Variable: der Abpraller `G_8c2400ac` (Gruppe 10, 0x8c0d8946/0x8c0d8a4a), dazu `G_8c24010c`, `G_8c2400c0`, `G_8c240104` und die indizierten Leser des Helden (Gruppen 13..28, 0x8c1033c0..). **`G_8c2400b0` liest niemand.**
+- Nur der Zischer (0x8c0d7ce0) lädt `mov #11,r4`.
+
+**Schluss:** Das Original spielt Belegung 11, also die Gruppe, die der Level als zwölfte gebaut hat. Allein die Heldeninit FUN_8c11237a lädt 31, 0, 33, 10, 11, 49, 2, 6, 1, 3, 5, (9, 29, 30); davor und dazwischen kommen Waffen- und Gegnerklassenmodule. Gruppe 11 ist dort früh dran und bekommt daher kaum die Nummer 11. Der Zischer klingt auf der DC je Level anders und vermutlich nicht nach `BulletBy`.
+
+**Port:** bleibt bei der beabsichtigten Gruppe `BulletBy1..6`; Kommentar in `projectile.c` ergänzt. Welche Gruppe das Original tatsächlich trifft, bleibt live prüfbar (Flycast: Eintrag 11 von `0x8c2c1690` gegen `G_8c2400b0`), ist für den Port aber keine Vorlage.

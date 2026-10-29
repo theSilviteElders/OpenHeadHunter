@@ -967,9 +967,15 @@ static void step_one(int slot, Projectile *p, float dt)
  * cache's group 11 (FUN_8c0741b8 case 0xb, G_8c2400b0).  Lock
  * G_8c151db8 = 2 after a whiz; FUN_8c0d9380 scans only at lock 0 and else
  * counts it down (0x8c0d938e..0x8c0d93a4).  At most 3 per scan, over the
- * 30 slots.  Open: the 11 is a literal, the cache's allocation number, not
- * G_8c2400b0 -- equal only if group 11 was the twelfth allocated.  Port:
- * the camera is pos_audio_listener().  HH_WHIZ=0 = alt. */
+ * 30 slots.  (1113) The 11 is a literal ALLOCATION number (FUN_8c0d6228
+ * indexes 0x8c2c1690 with it; FUN_8c0d5118 hands out a running counter
+ * reset per level by FUN_8c0d2814), while every other caller passes its
+ * group's variable (the ricochet G_8c2400ac = 0x8c240084 + 4*10) -- and
+ * G_8c2400b0, group 11's, is written and never read.  Most likely a DC
+ * bug: allocation 11 is whichever group the level built twelfth (the hero
+ * init alone loads 31,0,33,10,11,49,2,6,1,3,5,...).  The port plays the
+ * intended group, BulletBy.  The camera is pos_audio_listener().
+ * HH_WHIZ=0 = alt. */
 static float s_whiz_lock;
 static void projectile_whiz_by_camera(void)
 {

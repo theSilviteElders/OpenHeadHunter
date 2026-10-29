@@ -67291,3 +67291,21 @@ Eine Beleuchtung gibt es nicht. Die Wände sind auf der DC über ihre eingebacke
 - Der Pegel steigt in drei Takten über 0,16 → 0,42 → 0,66 auf 1.
 - Tod bei Bild 630 statt 600 (erster Treffer weiter bei 390). Die Bremse ist also klein; die große Verzögerung der DC steckt vermutlich in `+0xbc`.
 - Regression 11/15/27 `err=0`.
+
+## (1098) Zweite Hälfte der Feuerbremse: die Zielhaltung `+0xbc` gefunden; sie bremst nur 5 Takte
+
+Offen aus (1097). Der Schreiber läuft über einen Zeiger: Das Waffenmodul der Klasse 0 ruft `FUN_8c065cd0(&ai+0xbc, &ai+0xc0, Ziel, 0,2, 1,0)` (0x8c0684f0/0x8c06851e/0x8c06855e). (Die Annäherung bei 0x8c0f6abc aus (1097) gehört zu einem anderen Satz.)
+
+**Feder FUN_8c065cd0:** Die Geschwindigkeit `+0xc0` läuft mit 0,2 je Takt aufs Ziel und rastet exakt darauf ein (0x8c065d40..0x8c065d50). `+0xbc += 1,0 · (v − x)` folgt sofort. **Oben nach genau 5 Takten**, ebenso schnell wieder unten.
+
+**Ziele:**
+- `ai+0x310 == 0` → 0 (dabei `+0xd4 = 0`).
+- Sonst `ai+0x324` (Zielwunsch, gesetzt vom „Fire“-Ausführer, z. B. 0x8c0ddea4, zusammen mit `+0x320`) → 1.
+- Sonst ohne laufenden Schuss (`+0xd4 == 0`) → 0.
+- Gelöscht wird `+0x324` erst beim Rücksetzen (FUN_8c01a908, `+0x320/+0x324/+0x328 = 0`). Während FIRE_FOREVER bleibt die Waffe also oben.
+
+**Port** (WIP `asb_api.c`): `aim_up` steigt in `asb_enemy_fire_forever_step` um 0,2 je Takt; geschossen wird erst bei 1,0. Ohne Sicht sinkt es mit 0,2 je Takt. Kontrollarm `HH_ENEMY_FIRE_AIM=0`.
+
+**Messung S48_HQ_2** (Gegner 0, Pistole, 445): unverändert Tod bei Bild 630. Die 5 Takte laufen parallel zum Anstieg des Entdeckungspegels (1097). Regression 11/15/27 `err=0`.
+
+**Folgerung:** Die DC hat keine große Feuerbremse. Ein gut sichtbarer, still stehender Jack stirbt vor einem Pistolenschützen auch im Original nach wenigen Sekunden. Was Jack auf der DC schützt, sind Deckung, Bewegung und die Streukurve (1082)/(1083), nicht eine Wartezeit.

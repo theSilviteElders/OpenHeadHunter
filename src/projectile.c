@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "act_loader.h"
@@ -20,6 +21,7 @@
 #include "positional_audio.h"
 #include "impact_fx.h"
 #include "decal.h"
+#include "hull_world.h"
 
 /* FUN_8c0d9380's inner do-while re-runs the sweep after every ricochet
  * until the step is used up.  It has no explicit iteration cap -- the loop
@@ -318,7 +320,7 @@ static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[
             for (int j = 0; j < 3; j++) {
                 int vi = m->hulls[h].vert0 + tr[j];
                 if (tr[j] >= m->hulls[h].nvert || vi >= m->hull_nverts) { ok = 0; break; }
-                obj_local_to_world(obj, m->hull_verts[vi], w[j]);
+                obj_hull_point_world(obj, h, m->hull_verts[vi], w[j]);   /* (1111) through the node */
             }
             float t;
             if (ok && seg_tri(a, b, w[0], w[1], w[2], &t) && t < best) {
@@ -1001,8 +1003,57 @@ static void projectile_whiz_by_camera(void)
     }
 }
 
+/* HH_HULL_NODE_CHECK=<frame>: once, for every object with hulls and no
+ * animation, the hull centre the port uses (object matrix only) against the
+ * one with the hull node's model matrix first (FUN_8c03fef8 0x8c0400e8:
+ * obj+0x184 + node*48).  Prints objects whose centres differ by > 5. */
+static void hull_node_check(void)
+{
+    static int at = -2, fr = 0;
+    if (at == -2) { const char *e = getenv("HH_HULL_NODE_CHECK"); at = e ? atoi(e) : -1; }
+    if (at < 0 || ++fr != at) return;
+    ObjectManager *mgr = objman_get_global();
+    int n = 0, off = 0;
+    for (int i = 0; mgr && i < mgr->count; i++) {
+        GameObject *o = mgr->slots[i];
+        const AOBModel *m = o ? o->aob_model : NULL;
+        if (!m || m->hull_count <= 0) continue;
+        n++;
+        for (int h = 0; h < m->hull_count; h++) {
+            int slot = m->hulls[h].node;
+            int ni = (slot >= 0 && slot < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[slot] : -1;
+            float a[3] = {0,0,0}, b[3] = {0,0,0}; int cnt = 0;
+            for (int v = 0; v < m->hulls[h].nvert; v++) {
+                int vi = m->hulls[h].vert0 + v;
+                if (vi >= m->hull_nverts) break;
+                float w0[3], mv[3], w1[3];
+                obj_local_to_world(o, m->hull_verts[vi], w0);
+                /* A: the node chain into model space, then the object */
+                memcpy(mv, m->hull_verts[vi], sizeof mv);
+                for (int nn = ni, g = 0; nn >= 0 && nn < m->node_count && g < 64; nn = m->nodes[nn].parent, g++) {
+                    float t[3]; bone_point(m->nodes[nn].local_matrix, mv, t); memcpy(mv, t, sizeof mv);
+                }
+                obj_local_to_world(o, mv, w0);
+                /* B: the renderer's node world matrix (current for non-static objects) */
+                if (ni >= 0 && ni < m->node_count) bone_point(m->nodes[ni].world_matrix, m->hull_verts[vi], w1);
+                else memcpy(w1, w0, sizeof w1);
+                for (int k = 0; k < 3; k++) { a[k] += w0[k]; b[k] += w1[k]; }
+                cnt++;
+            }
+            if (!cnt) continue;
+            float d = 0; for (int k = 0; k < 3; k++) { a[k] /= cnt; b[k] /= cnt; d += (a[k]-b[k])*(a[k]-b[k]); }
+            d = sqrtf(d);
+            if (d > 5.0f && !(o->flags & OBJ_FLAG_STATIC)) { off++;
+                if (off <= 25) fprintf(stderr, "[hullnode] '%s' Gier %.2f Huelle %d Knoten %d (Index %d): A (%.0f, %.0f, %.0f) B (%.0f, %.0f, %.0f), %.0f auseinander%s\n",
+                                       o->name, o->rot[1], h, slot, ni, a[0], a[1], a[2], b[0], b[1], b[2], d, o->anim ? " [animiert]" : ""); }
+        }
+    }
+    fprintf(stderr, "[hullnode] %d Objekte mit Huellen, %d Huellen weichen ab\n", n, off);
+}
+
 void projectile_update_all(float dt)
 {
+    hull_node_check();
     if (dt <= 0.0f) return;
     s_impact_clock += dt * 30.0f;                          /* (1085) G_8c14a220 */
     projectile_whiz_by_camera();                           /* (1099) */

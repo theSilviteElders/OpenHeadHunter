@@ -124,6 +124,7 @@ SRC_OBJS = \
     src/impact_fx.o \
     src/decal.o \
     src/pose_root.o \
+    src/hull_world.o \
     src/interaction_ui.o \
     src/punch_grid.o src/radio_screen.o \
     src/puzzle_input.o \

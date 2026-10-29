@@ -364,3 +364,22 @@ int pose_reload_layer(const GameObject *obj, int slot, const char *clip, float f
     *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
     return 1;
 }
+
+/* (1102) an enemy's aim layer: FIRE_MID at `frame`, mixed by `h` with
+ * `other` (HIGH/LOW), laid on with weight `w` -- the class-0 weapon module
+ * 0x8c067372..0x8c0675fe, the shape of aim_layer above. */
+int pose_aim_layer(const GameObject *obj, int slot, const char *mid, const char *other, float h,
+                   float frame, float w, float *qx, float *qy, float *qz, float *qw)
+{
+    if (slot < 0 || slot > AIM_BONE_LAST || !mid || w <= 0.0f) return 0;
+    float qm[4], qo[4], layer[4];
+    if (!sample(obj, mid, slot, frame / 30.0f, qm)) return 0;
+    if (other && h > 0.0f && sample(obj, other, slot, frame / 30.0f, qo))
+        slerp4(layer, qm, qo, h > 1.0f ? 1.0f : h);
+    else
+        memcpy(layer, qm, sizeof layer);
+    float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+    slerp4(out, base, layer, w > 1.0f ? 1.0f : w);
+    *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+    return 1;
+}

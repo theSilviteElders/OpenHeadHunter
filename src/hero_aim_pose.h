@@ -60,4 +60,9 @@ void  hero_aim_pose_bone(const struct GameObject *obj, int slot,
 int   pose_reload_layer(const struct GameObject *obj, int slot, const char *clip, float frame, int len,
                         float *qx, float *qy, float *qz, float *qw);
 
+/* (1102) an enemy's aim layer over slots 0..14: `mid` at `frame` (30-Hz
+ * frames), mixed by h (0..1) with `other`, weight w. */
+int   pose_aim_layer(const struct GameObject *obj, int slot, const char *mid, const char *other, float h,
+                     float frame, float w, float *qx, float *qy, float *qz, float *qw);
+
 #endif

@@ -67576,3 +67576,12 @@ Der Port ging mit allen Gegnern 140 und lief mit dem 2,2-Fachen. Aus den Clips f
 - Die Fensterhülle (Sonde bei y = 600) meldet jetzt einen Treffer, vorher keinen (der Schuss endet am näheren Rahmen).
 - Tür 13 (1100) wird weiter getroffen (`0x3f86`, Holz).
 - Regression 11/15/27 `err=0`.
+
+## (1112) Nachprüfung zu (1111): Die gespiegelte Abbildung bei Figuren trifft keine Stelle
+
+`obj_local_to_world` rechnet `M·v` (wie `obj_render` für Requisiten), die Skelettwurzel in `object.c` `v·M`. Bei reiner Gier drehen beide gegensinnig, daher die spiegelbildlichen Abweichungen bei gedrehten `ACN_Swat` in `HH_HULL_NODE_CHECK`.
+- Alle Aufrufer von `obj_local_to_world`/`obj_hull_point_world` arbeiten auf Requisiten: Hüllen, Objekt-Einschusslöcher (1100), Lichter, `pose_root`. Requisiten zeichnet der Port mit derselben Matrix.
+- Figuren-COLS (`ACN_SWAT.AOB`, Jack) tragen nur `0x1000` (Schuss). Jacks Körperprobe verlangt `0x100` und schließt sie deshalb aus; der Schuss nimmt für Figuren `hit_boxes()` über `bone_table` (1084).
+- Das ROM nimmt in FUN_8c03fef8 ohnehin nur Typ-3-Objekte (0x8c03ff7e). Der Port filtert nicht nach Typ, die Maske hat hier dieselbe Wirkung.
+
+Kein Umbau. Wer künftig `obj_local_to_world` auf eine Figur anwendet, bekommt links und rechts vertauscht.

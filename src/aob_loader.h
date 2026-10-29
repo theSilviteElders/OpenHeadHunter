@@ -236,7 +236,7 @@ const char *aob_texa_current(const AOBTexAnim *a, int tick);
  * we must defer-rebase into global model->indices[] slots once the whole
  * file is parsed — see AOBModel.sind_block_* and the SIND tag handler. */
 #define AOB_MAX_SIND_BLOCKS 256
-#define AOB_MAX_HULLS       8
+#define AOB_MAX_HULLS       16   /* (1084) figures carry 10 bone hit boxes */
 #define AOB_MAX_HULL_VERTS  256
 #define AOB_MAX_HULL_TRIS   256
 

@@ -242,6 +242,80 @@ static float closest_t_on_segment(const float a[3], const float b[3], const floa
     return t;
 }
 
+/* (1084) THE FIGURES' HIT BOXES.  The DC hits a figure through the
+ * collision query's dynamic phase, i.e. through its COLS hulls -- on Jack
+ * and the enemies ten 8-corner, 12-triangle boxes, each in its bone's local
+ * frame (NODE = bone slot: 6 head, 3 torso about 61 x 40 x 27, the limbs
+ * 0..55 along +x).  bone_table[slot] holds the bone's WORLD matrix once the
+ * animation has run (object.c, root included), so a corner in the world
+ * is v x bone_table[node].  Returns 1 and the segment parameter of the
+ * nearest triangle the segment a->b crosses.  HH_PROJ_HIT_BOXES=0 = alt
+ * (the sphere alone). */
+static int hit_boxes_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PROJ_HIT_BOXES"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static void bone_point(const float m[12], const float v[3], float w[3])
+{
+    w[0] = v[0]*m[0] + v[1]*m[4] + v[2]*m[8]  + m[3];
+    w[1] = v[0]*m[1] + v[1]*m[5] + v[2]*m[9]  + m[7];
+    w[2] = v[0]*m[2] + v[1]*m[6] + v[2]*m[10] + m[11];
+}
+/* Moeller-Trumbore on the segment a->b; t in [0, 1] */
+static int seg_tri(const float a[3], const float b[3], const float p0[3], const float p1[3],
+                   const float p2[3], float *t_out)
+{
+    float d[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
+    float e1[3] = { p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2] };
+    float e2[3] = { p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2] };
+    float h[3] = { d[1]*e2[2]-d[2]*e2[1], d[2]*e2[0]-d[0]*e2[2], d[0]*e2[1]-d[1]*e2[0] };
+    float det = e1[0]*h[0] + e1[1]*h[1] + e1[2]*h[2];
+    if (fabsf(det) < 1e-9f) return 0;
+    float inv = 1.0f / det;
+    float s[3] = { a[0]-p0[0], a[1]-p0[1], a[2]-p0[2] };
+    float u = inv * (s[0]*h[0] + s[1]*h[1] + s[2]*h[2]);
+    if (u < 0.0f || u > 1.0f) return 0;
+    float q[3] = { s[1]*e1[2]-s[2]*e1[1], s[2]*e1[0]-s[0]*e1[2], s[0]*e1[1]-s[1]*e1[0] };
+    float v = inv * (d[0]*q[0] + d[1]*q[1] + d[2]*q[2]);
+    if (v < 0.0f || u + v > 1.0f) return 0;
+    float t = inv * (e2[0]*q[0] + e2[1]*q[1] + e2[2]*q[2]);
+    if (t < 0.0f || t > 1.0f) return 0;
+    *t_out = t;
+    return 1;
+}
+/* -1 = the object has no hit boxes (use the sphere), 0 = missed, 1 = hit */
+static int hit_boxes(const GameObject *obj, const float a[3], const float b[3], float *t_out)
+{
+    const AOBModel *m = obj->aob_model;
+    if (!hit_boxes_on() || !m || m->hull_count <= 0 || !obj->anim) return -1;
+    int any = 0; float best = 2.0f;
+    for (int h = 0; h < m->hull_count; h++) {
+        int slot = m->hulls[h].node;
+        if (slot < 0 || slot >= AOB_MAX_BONE_SLOTS) continue;
+        const float *bm = m->bone_table[slot];
+        for (int k = 0; k < m->hulls[h].ntri; k++) {
+            const uint16_t *tr = m->hull_tris[m->hulls[h].tri0 + k];
+            float w[3][3]; int ok = 1;
+            for (int j = 0; j < 3; j++) {
+                int vi = m->hulls[h].vert0 + tr[j];
+                if (tr[j] >= m->hulls[h].nvert || vi >= m->hull_nverts) { ok = 0; break; }
+                bone_point(bm, m->hull_verts[vi], w[j]);
+            }
+            float t;
+            if (ok && seg_tri(a, b, w[0], w[1], w[2], &t) && t < best) { best = t; any = 1; }
+        }
+    }
+    if (any) *t_out = best;
+    if (getenv("HH_PROJ_BOX_TRACE")) {
+        static int n = 0;
+        if (n++ < 2000) fprintf(stderr, "[projectile] Trefferquader '%s': %d Huellen -> %s\n",
+                              obj->name, m->hull_count, any ? "Treffer" : "vorbei");
+    }
+    return any;
+}
+
 /* Nearest object whose bounding sphere the segment a->b enters.  Returns
  * the slot index and writes the parametric distance, or -1.
  *
@@ -352,8 +426,17 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
             if (skip_all < 0) { const char *e = getenv("HH_PROJ_INSIDE_SKIP_ALL"); skip_all = (e && e[0] == '1'); }
             int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0;
             float sx = a[0]-c[0], sy = a[1]-c[1], sz = a[2]-c[2];
-            if (sx*sx + sy*sy + sz*sz < r*r) {
-                if (skip_all || !figure) continue;
+            int inside = sx*sx + sy*sy + sz*sz < r*r;
+            if (inside && (skip_all || !figure)) continue;
+            /* (1084) a figure with hit boxes: the boxes decide, inside or not */
+            float tb;
+            int hb = figure ? hit_boxes(obj, a, b, &tb) : -1;
+            if (hb == 0) continue;
+            if (hb == 1) {
+                t = tb;
+                q[0] = a[0] + (b[0]-a[0])*t; q[1] = a[1] + (b[1]-a[1])*t; q[2] = a[2] + (b[2]-a[2])*t;
+                dx = dy = dz = 0.0f;
+            } else if (inside) {
                 float core = 0.4f * (r - proj_radius);
                 if (dx*dx + dy*dy + dz*dz > core*core) continue;   /* passes beside the torso */
                 t = 0.0f; q[0] = a[0]; q[1] = a[1]; q[2] = a[2];

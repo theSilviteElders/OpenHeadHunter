@@ -67025,3 +67025,25 @@ Offen aus (1082). 0x8c067e50..0x8c067f00:
 **Port** (WIP `asb_api.c`): die drei Faktoren hinter der Kurve aus (1082).
 
 **Messung S48_HQ_2** (Gegner 0, `ACN_Patrol`, x = 1,00, 445 entfernt): 10 Treffer, Jack stirbt (Streuung jetzt ±18 am Ziel). Regression 11/15/27 `err=0`.
+
+## (1084) Treffer an Figuren über ihre KNOCHEN-TREFFERQUADER statt über eine Kugel mit r = 100
+
+**Befund:** Die DC trifft Figuren über die dynamische Phase der Kollisionsabfrage (Trefferrahmen `+0x20`, 0x8c0d8532), also über ihre COLS-Hüllen.
+- Jack (`JACKHALFACTION.AOB`, `All_Coll_Head/Torso/…`) und die Gegner (`SYNDICATE_MEMBER` u. a.) tragen **zehn Quader zu 8 Ecken/12 Dreiecken**, jeder im lokalen Raum seines Knochens.
+- `NODE` = Knochenplatz: 6 Kopf, 3 Rumpf (−24..37 × ±20 × −11..16, also etwa 61 × 40 × 27), 8/9/12/13 Arme, 15/16/19/20 Beine (bis 55 lang entlang +x).
+- Biker haben nur `Collision01..04`.
+- Die Port-Kugel (r = 100, 200 breit) war um ein Vielfaches zu großzügig.
+
+**Port:**
+- `aob_loader.h`: `AOB_MAX_HULLS` 8 → 16. Jack hat 10 Hüllen, die letzten zwei fielen bisher weg.
+- `projectile.c` `hit_boxes()`: Nachdem die Kugel als Grobtest bestanden ist, prüft der Port für Held und Gegner das Segment gegen jedes Hüllendreieck. Weltlage = `v × bone_table[node]`; `bone_table` ist nach dem Animationstakt die Knochen-Weltmatrix (`object.c`, Wurzel eingerechnet).
+- Ohne Hüllen oder Animation gilt die Kugel bzw. der Rumpf-Notbehelf aus (1080) weiter.
+- Kontrollarm `HH_PROJ_HIT_BOXES=0`. Sonde `HH_PROJ_BOX_TRACE=1`.
+- **Ohne Header-Abhängigkeiten im Makefile** waren nach der Strukturänderung alle Objektdateien neu zu bauen (`rm src/*.o sdk/impl/*.o`).
+
+**Messung S48_HQ_2:**
+- Jacks Quader entscheiden („10 Huellen -> Treffer/vorbei“).
+- Pistole auf 445: Tod nach 9–16 Schüssen bei 10 Treffern. Beide Arme liegen hier gleich, weil ±18 Streuung auch den 40 breiten Rumpf trifft.
+- Schrotflinte auf 80: Tod nach ≥ 12 Schüssen bei 22 Treffern, etwa 1,5–1,8 von 10 Kugeln je Schuss.
+- Jacks Dauerfeuer auf Gegner 0: 10 von 10 treffen.
+- Regression 11/15/27 `err=0`.

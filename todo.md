@@ -67512,3 +67512,25 @@ Der Port bewegt Gegner mit festem Tempo und lässt Fall- und Stolperclips auf de
 Wie die Klassenmodule den gemischten Wert auf `enemy+0x5c` legen, ist **nicht gefunden**. Die Feldsuche nach `ctx+0x2990..0x299c` trifft nur gleichnamige Stapelvariablen anderer Funktionen.
 
 **Nächster Schritt:** den Rücksprungweg von FUN_8c07ec14 im Klassen-0-Takt (0x8c067372..) verfolgen, also was nach FUN_8c07f286/FUN_8c08ef88 mit dem Kontext `S[0x86c]` geschieht. Erst danach bauen: Fall-, Stolper- und Rollclips mit Weg und Gehtempo aus dem Clip.
+
+## (1108) Gegner gehen im Tempo ihres Gangclips statt pauschal 140
+
+**Grundlage:** Laut (648) kommt das Tempo der DC aus der Wurzelbewegung der Animation; (1107) bestätigt, dass die Klassenmodule POS2 für Gegner lesen. Den genauen Anwendungsweg kennt der Port noch nicht, das Tempo aber folgt aus dem Clip selbst: |Summe der POS2-Deltas in XZ| / Bilder · fps.
+
+| Clip | Bilder | Weg | Tempo |
+|---|---|---|---|
+| `FODDER_WALK` | 50 | 118 | 70,5 |
+| `FODDER_WALK_WEAPON` | 40 | 110 | 82,6 |
+| `FODDER_RUN` | 24 | 286 | 357 |
+| `NORMAL_WALK` / `FAT_WALK` / `DOCKWORKER_WALK` | 50 | | 66,9 / 56,5 / 69,8 |
+
+Der Port ging mit allen Gegnern 140 und lief mit dem 2,2-Fachen. Aus den Clips folgt für den Lauf das 4,3-Fache des Gehens mit Waffe.
+
+**Port** (WIP `asb_api.c`): `asb_enemy_gait_speed(o)` liest das Tempo aus dem laufenden Clip (unter 10 = Standclip → altes Tempo). Die drei Schrittstellen nutzen es: `asb_enemy_step_towards` (alle Wege der Direktivenmaschine und der Ziel-Ersatze, skaliert mit `speed / ENEMY_WALK_SPEED`, sodass Profilprozente bleiben), Patrouille und Nachforschen. Kontrollarm `HH_ENEMY_GAIT_SPEED=0`; neue Sonde `HH_ENEMY_POS_EVERY=<n>` (Lage, Clip, Tempo je Gegner).
+
+**Messung S48_HQ_2** (Gegner 0, Patrouille, `FODDER_WALK`):
+- je 60 Bilder ≈ 70 Einheiten (Bild 600 → 840: z 612 → 331);
+- Kontrollarm 140 (Bild 420 → 600: z 551 → 131);
+- Regression 11/15/27 `err=0`.
+
+**Folge:** Gegner patrouillieren halb so schnell wie bisher. Zeiten im Spiel (wann eine Wache wo steht) verschieben sich entsprechend, wie auf der DC.

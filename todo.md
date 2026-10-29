@@ -67492,3 +67492,23 @@ In den ersten 25 s der Level 11/13/14/15/27 und in LEILA_OFFICE läuft keiner da
 - Nach der Szene liegen sie oben (y = 858, x 23696..23932) und **bleiben** dort. Der Biker (Typ 2) bekommt seinen Versatz (1, 0) zurück. Die abgestürzte Kabine in S48_HQ_2 bleibt unten (y = −305).
 - Der stimmige Torablauf ist zugleich der erste Beleg für die **x-Achse** von `root_motion.h` bei einem Weltobjekt (Gier 0).
 - Regression `err=0`.
+
+## (1107) Gegner und die Wurzelspur: Die DC liest POS2 auch für Gegner; wie sie es auf die Lage legt, ist nicht gefunden — offen, nicht gebaut
+
+**Nachfrage:** Die Gegnerclips (`FODDER_*`) tragen erhebliche Wege:
+- Umfallen: `FALL1` z +247, `FALLBACK2A/2B` −102/−259 (y −88..−94);
+- Stolpern: `STUMBLE_BACKWARDS/FORWARDS` ±102;
+- Ausweichrolle: `CROUCH_ROLL_LEFT` x 310;
+- `STEALTH_ATTACKED` (−24, −88, 59);
+- Gehen und Laufen: `WALK` −118 auf 40 Bilder, `RUN` −286.
+
+Der Port bewegt Gegner mit festem Tempo und lässt Fall- und Stolperclips auf der Stelle laufen (`asb_api.c` nutzt `root_motion` nur für eine Sonde).
+
+**ROM:** Der POS2-Leser FUN_8c020296 hat 12 Aufrufer:
+- Neun sitzen im Posenmischer der Gegner-Klassenmodule (FUN_8c07eb2e, FUN_8c07ec14, FUN_8c07efac). Sie lesen **beide** POS2-Plätze und schreiben in den Mischkontext.
+- FUN_8c0e4588 (Unterziel-Ausführer) läuft einen Clip voraus und **summiert POS2 Bild für Bild** (0x8c0e4738/0x8c0e4746, FUN_8c0a78f0), um das Bild zu finden, an dem der Wurzelweg einem Zielpunkt der Tabelle 0x8c2d3498 am nächsten kommt. Das ist zugleich der Beleg „POS2 = Verschiebung je Bild“.
+- Dazu der Objekttakt FUN_8c0f1d86 ((1105)/(1106)) und der Heldentakt FUN_8c103172.
+
+Wie die Klassenmodule den gemischten Wert auf `enemy+0x5c` legen, ist **nicht gefunden**. Die Feldsuche nach `ctx+0x2990..0x299c` trifft nur gleichnamige Stapelvariablen anderer Funktionen.
+
+**Nächster Schritt:** den Rücksprungweg von FUN_8c07ec14 im Klassen-0-Takt (0x8c067372..) verfolgen, also was nach FUN_8c07f286/FUN_8c08ef88 mit dem Kontext `S[0x86c]` geschieht. Erst danach bauen: Fall-, Stolper- und Rollclips mit Weg und Gehtempo aus dem Clip.

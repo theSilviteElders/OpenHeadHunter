@@ -67381,3 +67381,27 @@ Hüllenflags im Korpus (COLS-Kopf):
 - Nachladebild 20: Grundclip `FODDER_STAND` läuft weiter, die Schicht griff in 40 Bildern auf Knochen 2.
 - Bild 545 seitlich: Mit Schicht stehen die Beine, die Arme laden vor der Brust nach. Im Kontrollarm machen die Beine die Schrittpose des RELOAD-Clips mit.
 - „nachgeladen, 8 Schuss“ wie zuvor. Regression `err=0`.
+
+## (1102) Gegner zielen mit dem Oberkörper: FIRE_MID/HIGH/LOW als Schicht, Gewicht = Zielhaltung `+0xbc`
+
+**ROM** (Klasse-0-Waffenmodul 0x8c067372..0x8c0675fe, vor dem Nachladeblock aus (1101)):
+- FUN_8c07f258(ctx, 0, 14, 0): Knochen 0..14.
+- FUN_8c07eb2c: Waffensatz +0x0c (`*_FIRE_MID`) bei Bild `ai+0xd0`. Mit `|ai+0x23c|` gemischt mit +0x10 (`*_FIRE_HIGH`) bzw. bei `+0x23c < 0` mit +0x08 (`*_FIRE_LOW`) (0x8c0674ae..0x8c0675ba).
+- Gewicht `S[0x868] = ai+0xbc`, die Zielhaltung aus (1098) (0x8c0675e4).
+- **Zielhöhe** `+0x23c = −(+0x258 · 1,637022)` (0x8c06858a; 1,637 = 1/35°). `+0x258` ist eine Kopie von `+0x264` (0x8c0fdf44).
+- `+0x264` füllt FUN_8c061256 (KI-Takt 0x8c0fde84), solange die Zielerfassung `+0x320` steht: FUN_8c01dd58 von der Weltlage des Knotens `+0x1c8` zum Helden 0x8c2e1a64, bei anderen Waffen als der Schrotflinte plus FUN_8c077d9c(). Winkel per FUN_8c098b88, Nickwinkel negiert. Ergibt: Höhenwinkel zum Ziel / 35°.
+- `+0xd0` läuft, solange ein Schuss läuft, und fällt am letzten Clipbild auf 0 (0x8c06864a).
+- Davor (0x8c067438..0x8c067470) liegt eine weitere Schicht mit Gewicht `ai+0x9c`, nicht untersucht.
+
+**Port:**
+- Im Schichtmodus spielt der Gegnerschuss FIRE_MID nicht mehr als ganzen Clip (WIP `asb_api.c`). `asb_enemy_aim_clips()` hängt LOW/MID/HIGH per `obj_append_anim_clip` an, der Schuss startet `fire_frame` (= `+0xd0`).
+- `asb_enemy_aim_tick()` zählt `fire_frame` und hebt `aim_up` bei laufendem Schuss (FIRE_FOREVER hebt weiter in `asb_enemy_fire_forever_step`). Die Zielhöhe: von 120 über den Füßen zu Jacks Füßen + 120, bei der Schrotflinte zu den Füßen.
+- `asb_enemy_pose_bone()` legt erst die Zielschicht (`pose_aim_layer()` in `src/hero_aim_pose.c`), dann die Nachladeschicht auf.
+- Kontrollarm `HH_ENEMY_AIM_LAYER=0`.
+
+**Messung S48_HQ_2** (Gegner 0, Pistole):
+- Bild 420, seitlich: Mit Schicht hält er die Pistole im Anschlag, das Mündungsfeuer sitzt vorn an der Waffe. Im Kontrollarm ist der kurze FIRE_MID-Clip längst durch, die Arme hängen, und das Feuer zeigt aus der Hüfte nach unten. Bisher schoss er also die meiste Zeit aus der Ruhehaltung.
+- Tod bei Bild 780 in **beiden** Armen (erster Treffer 390). Die Verschiebung gegenüber 630 in (1097)/(1098) stammt nicht von hier; vermutlich hat (1100) zwei `rand()`-Aufrufe (Zufallsdrehung von Loch und Effekt) entfernt und den Zufallsstrom der Streuung verschoben.
+- Regression 11/15/27 `err=0`.
+
+**Offen:** das Vorzeichen HIGH/LOW. Gegner 0 steht auf Jacks Höhe, das Bild prüft es nicht. Das Feld `+0x9c` der Vorschicht.

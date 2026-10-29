@@ -67278,3 +67278,16 @@ Eine Beleuchtung gibt es nicht. Die Wände sind auf der DC über ihre eingebacke
 - Regression 11/15/27 `err=0`. Index 15 meldet jetzt `band=6` statt 4 (vermutlich die Alarmstufe bei dichterem Feuer).
 
 **Nicht nachgebaut, und das bremst auf der DC:** Die Bedingungen `+0xb0 == 1` (Entdeckungspegel voll, (903)) und `+0xbc == 1` (Zielhaltung ganz oben) nimmt der Port als „sieht den Helden“. Auf der DC vergeht bis zum ersten Schuss, und nach jeder Unterbrechung, die Zeit des Hochziehens. **Wird es beim Spielen zu schwer, ist das die nächste Stelle.**
+
+## (1097) Erste Hälfte der Feuerbremse: kein Schuss auf den Helden vor vollem Entdeckungspegel; die Zielhaltung `+0xbc` bleibt offen
+
+**ROM:** FUN_8c0fb6f0 löst einen Schusswunsch nur bei `aiobj+0xb0 == 1,0` und `+0xbc == 1,0` ein (0x8c0fbf10/0x8c0fbf1c).
+
+**`+0xb0`** ist der Entdeckungspegel aus (903). Der Port führt ihn in `laser_sight.c`; die Feder rastet über 0,99 auf genau 1,0 ein. Port (WIP `asb_api.c`, Kopf von `asb_enemy_shoot_spread`): ein Schuss auf den Helden fällt erst bei Pegel 1,0, sonst Neuversuch im nächsten Takt. Skriptschüsse auf Punkte (die Dosen in S22_GS) sind ausgenommen, weil die Zielflagge des Ports sie nicht treibt. Kontrollarm `HH_ENEMY_FIRE_DETECT=0`.
+
+**`+0xbc` nicht gebaut:** Der einzige glatte Schreiber mit diesem Versatz (0x8c0f6abc, `x += 0,1 · (Ziel − x)`) kann 1,0 als Gleitkommazahl nie exakt erreichen; die Restlücke von 1 ulp rundet weg. Er gehört also kaum zum Satz, den FUN_8c0fb6f0 prüft (der Bereich 0x8c0f4000.. ist eher Held oder Kamera). Ein Einrasten auf 1 ist nicht gefunden. Nächster Ansatz: Schreiber über den Basiszeiger suchen (reference_find_field_reads / find_writers).
+
+**Messung S48_HQ_2** (Gegner 0, Pistole, 445):
+- Der Pegel steigt in drei Takten über 0,16 → 0,42 → 0,66 auf 1.
+- Tod bei Bild 630 statt 600 (erster Treffer weiter bei 390). Die Bremse ist also klein; die große Verzögerung der DC steckt vermutlich in `+0xbc`.
+- Regression 11/15/27 `err=0`.

@@ -66948,3 +66948,19 @@ Offen aus (1078).
 - Regression 11/15/27 `err=0`.
 
 **Offen, ALT (kein Fehler dieses Schritts):** In diesem Aufbau trifft kein Gegnergeschoss Jack, auch nicht im Kontrollarm mit Einzelschuss (kein `[hp] damage`). Vermutlich beginnt das Geschoss bei 80 Einheiten Abstand (Mündung `pos + 120` vor der Brust) schon innerhalb von Jacks Trefferkugel, und der Segmenttest übersieht es. Zu prüfen in `projectile.c`.
+
+## (1080) Nahschüsse treffen Figuren wieder: die Ausnahme „Segment beginnt in der Kugel“ aus (654) gilt nur für Requisiten
+
+Offen aus (1079).
+
+**Ursache:** `sweep_objects()` (`projectile.c`) ließ jedes Segment durch, das in der Trefferkugel eines Objekts beginnt. Eingeführt wurde das in (654) für überzogene Requisitenkugeln: ein Biker neben dem brennenden Auto, r = 313. Figuren haben im Port aber eine Kugel 90 über den Füßen mit r = 100. Ein Gegner, der aus 80 Einheiten schießt (Mündung `pos + 120`), beginnt also in Jacks Kugel: **kein einziger Nahschuss traf.**
+
+**Behebung:** Bei Held und Gegnern gilt der Innenfall als Treffer bei t = 0, sofern der Strahl innerhalb von 0,4·r an der Kugelmitte vorbeigeht (Rumpf). Das ist ein Port-Näherungswert für den Netztest der DC, damit eine um 50° versprühte Schrotkugel weiter vorbeigeht. Requisiten bleiben bei (654). Kontrollarm `HH_PROJ_INSIDE_SKIP_ALL=1`.
+
+**Messung S48_HQ_2** (Gegner 3, Schrotflinte, 80 Einheiten vor Jack):
+- Vorher: 0 Treffer.
+- Jetzt: 16 Treffer zu je 7 bei 8 protokollierten Schüssen, also etwa zwei von zehn Kugeln je Schuss.
+- Einzelschuss (`HH_ENEMY_SPAS_PELLETS=0`): trifft etwa 3 von 4 Mal (Rest = Port-Streuung 0,25 rad).
+- Regression 11/15/27 `err=0`.
+
+**Achtung beim Spielen:** Nahe Gegner sind jetzt gefährlich, wie es sein soll. Der Schaden je Geschoss (7) bleibt der Port-Schätzwert `ENEMY_FIRE_DAMAGE`; der DC-Wert steht in der Ballistikzeile (`ai+0x22c`) und ist ungelesen.

@@ -339,9 +339,26 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
          * from within a prop's over-approximating bounds (a biker next
          * to S22_GS's burning car, r=313): the DC tests the mesh, which
          * is not there; the sphere is.  Let it out. */
+        /* (1080) ...but only for props.  A figure's sphere (hero, enemy:
+         * 90 up, r=100) is no over-approximation -- the mesh IS there, and an
+         * enemy firing from 80 units away started inside Jack's sphere, so
+         * not one point-blank shot hit him (todo (1079)).  A figure the
+         * segment starts in is hit at t = 0 when the shot passes within 0.4 r
+         * of its centre -- the torso, a port stand-in for the DC's mesh test,
+         * so that a pellet sprayed 50 degrees off still misses.
+         * HH_PROJ_INSIDE_SKIP_ALL=1 = alt. */
         {
+            static int skip_all = -1;
+            if (skip_all < 0) { const char *e = getenv("HH_PROJ_INSIDE_SKIP_ALL"); skip_all = (e && e[0] == '1'); }
+            int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0;
             float sx = a[0]-c[0], sy = a[1]-c[1], sz = a[2]-c[2];
-            if (sx*sx + sy*sy + sz*sz < r*r) continue;
+            if (sx*sx + sy*sy + sz*sz < r*r) {
+                if (skip_all || !figure) continue;
+                float core = 0.4f * (r - proj_radius);
+                if (dx*dx + dy*dy + dz*dz > core*core) continue;   /* passes beside the torso */
+                t = 0.0f; q[0] = a[0]; q[1] = a[1]; q[2] = a[2];
+                dx = dy = dz = 0.0f;
+            }
         }
         if (proj_trace() && dx*dx + dy*dy + dz*dz < 4.0f*r*r)
             fprintf(stderr, "[projectile]   sweep near '%s': t=%.2f miss=%.0f r=%.0f\n",

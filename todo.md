@@ -67534,3 +67534,18 @@ Der Port ging mit allen Gegnern 140 und lief mit dem 2,2-Fachen. Aus den Clips f
 - Regression 11/15/27 `err=0`.
 
 **Folge:** Gegner patrouillieren halb so schnell wie bisher. Zeiten im Spiel (wann eine Wache wo steht) verschieben sich entsprechend, wie auf der DC.
+
+## (1109) Gegner werden auch von Sturz-, Stolper- und Rollclips versetzt
+
+**Grundlage** wie (1107)/(1108): Die DC bewegt Gegner nach der Wurzelspur ihrer Clips. Die Nicht-Gangclips tragen erhebliche Wege (`FALL1` 247 zurück, `FALLBACK2B` 259, `STUMBLE_*` 102, `CROUCH_ROLL_LEFT` 310 seitwärts, `STEALTH_ATTACKED`). Im Port liefen sie auf der Stelle.
+
+**Port** (WIP `asb_api.c`): `asb_enemy_clip_root()` legt in der Gegnerschleife je Bild die POS2-Deltas des laufenden Clips in Gegnerachsen auf die Lage, nur XZ (y macht der Bodenfang).
+- Gangclips (`WALK`, `_RUN`, `STRAFE`) bewegen die Schrittfunktionen (1108); für sie läuft nur der Zustand mit, damit beim Wechsel nichts springt.
+- Es läuft vor der Abfrage `e->dead`, also auch beim Todessturz; nicht unter einer Szene ((810), der Gegner ruht).
+- Wände: Die Schrittfunktionen prüfen selbst nicht, das macht der allgemeine Kollisionsdurchlauf der dynamischen Objekte, und der erfasst auch diese Verschiebung.
+- Kontrollarm `HH_ENEMY_CLIP_ROOT=0`, Sonde `HH_ENEMY_CLIP_ROOT_TRACE=1`.
+
+**Messung S48_HQ_2** (`HH_HIT_ENEMY=200:0:2 HH_HIT_ONCE=1 HH_BLAST_TEST_DMG=40`, eine Explosion mit Sturz auf Gegner 0, `HH_ENEMY_POS_EVERY=30`):
+- `FODDER_FALLBACK2B` trägt ihn von x = −9600 nach −9357, weg von Jack (der weit westlich steht). Er steht mit `RISE2` bei −9273 wieder auf und läuft (`FODDER_RUN`, 357/s) zurück.
+- Kontrollarm: Sturz und Aufstehen auf der Stelle (−9580).
+- Regression 11/15/27 `err=0`.

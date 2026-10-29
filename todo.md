@@ -67241,3 +67241,11 @@ Offen aus (1092). Die dynamische Phase der DC sieht nur Objekte mit Kollisionspo
 - Positivprobe: Sonde von (−8965, 600, 100) nach −z trifft `E3_HQ_2_DOOR_13` an der Hülle (z = −130).
 - Regression 11/15/27 `err=0`.
 - Die Dosen in S22_GS ließen sich nicht prüfen: Dort hält ein Spielmodus die Levelsimulation headless an (kein Geschosstakt).
+
+## (1094) S22_GS: kein angehaltener Spielmodus, sondern ein langer Einstieg; Dosentreffer über die Hülle nachgemessen
+
+**Befund** (`HH_MODE_TRACE=1`):
+- Modus 0 → 5 (Bild 1) → **30** (Bild 3, der Funkspruch `Scene104_RL`, 41 s laut Skript) → 5 (Bild 2542) → 17 → 5 → **23** (Bild 2582, die Zwischensequenz `cam_gas_cut01`, 23,0 s).
+- Erst danach läuft die Levelsimulation (`GM_TICK_LEVEL`). Die in (1076)/(1093) beobachtete „Pause“ ist dieser gut einminütige Einstieg. Headless läuft er langsamer als in Echtzeit, daher reichten 90–100 s Laufzeit nicht. **Kein Fehler.**
+
+**Nachmessung zu (1093):** Sonde `HH_RICOCHET_TEST="200:26210:678:17400:0:0:1"` (≈ 115 s Laufzeit) trifft `DSO_X-mustCan` an seiner COLS-Hülle (z = 17440, Kugel r = 15) und stößt sie um („rigid body kicked“). Von z = 17200 aus fängt eine Metallfläche bei z = 17291 den Schuss vorher ab.

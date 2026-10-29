@@ -66964,3 +66964,22 @@ Offen aus (1079).
 - Regression 11/15/27 `err=0`.
 
 **Achtung beim Spielen:** Nahe Gegner sind jetzt gefährlich, wie es sein soll. Der Schaden je Geschoss (7) bleibt der Port-Schätzwert `ENEMY_FIRE_DAMAGE`; der DC-Wert steht in der Ballistikzeile (`ai+0x22c`) und ist ungelesen.
+
+## (1081) Gegnerschaden aus der Waffenzeile: Pistole 10, Schrotkugel 5, MP5 5; KORREKTUR: der Deskriptor trägt den Schaden
+
+**ROM:**
+- Klasse 0 setzt `ai+0x22c = 0x8c14b288` (0x8c065e98), dieselbe Tabelle, die der Port als Geschossdeskriptoren führt. Die Zeile ist `ai+0x228 = Waffe − 1`.
+- FUN_8c0d80c8 legt den Zeilenzeiger bei `Geschoss+0x2c` ab (0x8c0d827a).
+- Der Treffer am Helden ruft `FUN_8c10e8b6(Held, …, 2 bzw. 1, Zeile+0x08)` (0x8c0d8576/0x8c0d85c0). **`+0x08` ist der Schaden:** 10 / 5 / 5.
+- Weitere Felder: `+0x0c` 1/4/2, `+0x10` 0,15/0,15/0,5, `+0x14` Tempo 210/100/400, `+0x18` 13000.
+
+**Korrektur:** `projectile.h` behauptete, Schaden stehe nicht im Deskriptor. Berichtigt; `ProjDescriptor.damage` ergänzt.
+
+**Port:** Gegnerschüsse nehmen Zeile und Schaden ihrer Waffe statt Zeile 0 und des Schätzwerts 7 (WIP `asb_api.c`). Damit fliegen jetzt auch Tempo 100 für die Schrotflinte und 400 für die MP5. Kontrollarm `HH_ENEMY_DESC_DAMAGE=0`.
+
+**Messung S48_HQ_2:**
+- Gegner 3 (Schrotflinte, 80 entfernt): Treffer zu 5.
+- Gegner 0 (Pistole, 445 entfernt): Treffer zu 10.
+- Regression 11/15/27 `err=0`.
+
+**Offen:** Die Streuung der Einzelschüsse `S[0x2c]` (0x8c067e44..0x8c067f00). Der Port nimmt noch 0,25 rad; bei 445 Einheiten traf nur einer von fünf Schüssen.

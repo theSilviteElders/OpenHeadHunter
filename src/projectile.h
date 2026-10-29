@@ -169,9 +169,12 @@ int projectile_spawn(const float origin[3], const float dir[3],
 /*                                                                      */
 /* So the descriptor supplies exactly THREE things at spawn: the speed  */
 /* (times a fixed **100.0**, the constant at 0x8c0d82a0), the trail     */
-/* flag, and the +0x18 float. Damage, gravity and lifetime are NOT in   */
-/* it -- they belong to the per-frame motion dispatch, and the values   */
-/* this port passes for them remain the port's own.                     */
+/* flag, and the +0x18 float. Gravity and lifetime are NOT in it.      */
+/* (1081) CORRECTED: the DAMAGE is -- spawn keeps the row pointer at    */
+/* record +0x2c (0x8c0d827a) and the hit hands +0x2c->+0x08 to the hero */
+/* damage FUN_8c10e8b6 (0x8c0d8576/0x8c0d85c0): 10 / 5 / 5.  The rows   */
+/* are class 0's weapon rows (ai+0x22c = 0x8c14b288 at 0x8c065e98, row  */
+/* = weapon - 1): 0 Wp_Gun, 1 Wp_Spas (per pellet, ten of them), 2 Mp5. */
 /*                                                                      */
 /* Because the DC stores units per FRAME and divides by (fps >> 1) = 30,*/
 /* while this port integrates against a real dt in units per SECOND,    */
@@ -191,6 +194,7 @@ typedef struct {
     unsigned char motion;   /* +0x04 -- 0 in all three shipped rows */
     float speed;            /* +0x14 -- multiplied by 100 at spawn */
     float pair;             /* +0x18 -- copied to record +0x28 */
+    float damage;           /* +0x08 -- (1081) the HIT's damage, see below */
 } ProjDescriptor;
 
 #define PROJ_DESC_COUNT 3

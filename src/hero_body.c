@@ -9,6 +9,7 @@
 #include "act_loader.h"
 #include "aob_loader.h"
 #include "aoa_loader.h"
+#include "hull_world.h"
 
 /* (1055) FUN_8c03fef8, the dynamic half of every collision query: every
  * other object (type 3, visible, obj+0x1e3 set, within its type radius)
@@ -83,7 +84,7 @@ int hero_dyn_hull_hit(const GameObject *self, const float a[3], const float b[3]
                 int ok = 1;
                 for (int j = 0; j < 3; j++) {
                     if (tr[j] >= md->hulls[h].nvert) { ok = 0; break; }
-                    obj_local_to_world(ob, md->hull_verts[md->hulls[h].vert0 + tr[j]], w[j]);
+                    obj_hull_point_world(ob, h, md->hull_verts[md->hulls[h].vert0 + tr[j]], w[j]);   /* (1111) */
                 }
                 if (!ok) continue;
                 float tt, nn[3];

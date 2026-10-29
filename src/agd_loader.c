@@ -2,6 +2,7 @@
 // "AGD" section for the confirmed byte layout and discovery/verification
 // writeup.
 
+#include "hull_world.h"
 #include "agd_loader.h"
 #include "head_look.h"
 #include "hero_turn.h"
@@ -1907,8 +1908,8 @@ static void door_sweep_test(void)
                         int va = tr[e], vb = tr[(e + 1) % 3];
                         if (va >= md->hulls[h].nvert || vb >= md->hulls[h].nvert) continue;
                         float wa[3], wb[3];
-                        obj_local_to_world(obj, md->hull_verts[md->hulls[h].vert0 + va], wa);
-                        obj_local_to_world(obj, md->hull_verts[md->hulls[h].vert0 + vb], wb);
+                        obj_hull_point_world(obj, h, md->hull_verts[md->hulls[h].vert0 + va], wa);   /* (1111) */
+                        obj_hull_point_world(obj, h, md->hull_verts[md->hulls[h].vert0 + vb], wb);
                         /* shrink 10 % at both ends: the hinge edge touches its frame */
                         float a[3], b[3];
                         for (int j = 0; j < 3; j++) { a[j] = wa[j] + 0.1f * (wb[j] - wa[j]);

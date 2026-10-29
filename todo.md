@@ -67558,3 +67558,21 @@ Der Port ging mit allen Gegnern 140 und lief mit dem 2,2-Fachen. Aus den Clips f
 - **Anwendung** im KI-Takt FUN_8c0fb6f0 (0x8c0fd2d8..0x8c0fd35a): Die Gegnermatrix `obj+8` (`S[0x2590]`, Objekt bei `ai+0x2c`) bekommt die Drehung `ai+0x74 − π` (FUN_8c09acc8/FUN_8c01118a). Dann wird die Verschiebung `S[0x434]`, der Wurzelwert der gemischten Pose, aufmultipliziert (FUN_8c011130 → FUN_8c01139a → FUN_8c0110ca), danach folgt der Bodenfang (FUN_8c0791f2). Der Knochen-0-Versatz geht getrennt nach `S[0x440]` (0x8c0fd2c4).
 
 **Folge:** Ein Gegner bewegt sich je Takt um die POS2-Verschiebung seiner gemischten Pose, in seinen Achsen. Gehtempo = Tempo des Gangclips (gewichtet mit der Mischung), Stürze und Stolperer versetzen ihn um ihren Weg. Das bestätigt (1108)/(1109). Offen bleibt nur die stufenlose Mischung selbst (Stand↔Gang nach `+0x314`); der Port schaltet die Clips um.
+
+## (1111) Kollisionshüllen hängen an ihrem KNOTEN: Fenster, Türen und die Kabinenschwelle lagen falsch
+
+**ROM:** FUN_8c03fef8 (die dynamische Hälfte jeder Kollisionsabfrage, 0x8c0400c4..0x8c040102) berechnet bei leerem `obj+0x184` die Knotenmatrizen (FUN_8c0cd668), lädt `obj+0x184 + Knoten·48` (FUN_8c010f70) und rechnet die Hüllenpunkte damit um (FUN_8c010080). Die Punkte stehen also im Rahmen ihres **Knotens**. Im Korpus hängt keine der 985 Hüllen an Knoten 0 (Knoten 1: 472, 5: 308, 2..12: der Rest). Offen seit (1055).
+
+**Sonde** `HH_HULL_NODE_CHECK=<Bild>` (`projectile.c`): vergleicht die Hüllenmitte nach Port-Art (nur Objektmatrix) mit (A) Knotenkette in den Modellraum, dann `obj_local_to_world`, und (B) der Knoten-Weltmatrix des Zeichners.
+- S48_HQ_2, Port-Art gegen Knoten: `DSO_HQ2_Window_02` 83 zu hoch, `E3_HQ_2_DOOR_20` 118 zu hoch, `E3_HQ3_FREIGHTCOLL` **1196 zu tief**.
+- A gegen B: Bei allen Requisiten stimmen sie überein. Abweichungen zeigen nur animierte Gegnerfiguren, dort spiegelbildlich; für Figuren gilt weiter `bone_table` (`hit_boxes()`, (1084)).
+
+**Port:** `src/hull_world.c/.h`, `obj_hull_point_world(obj, hülle, v, aus)` nach (A). Das funktioniert auch bei statischen Objekten, deren Weltmatrizen der Objekttakt nie erneuert. Eingesetzt in `projectile.c` (`prop_hull_hit`: Schuss), `hero_body.c` (Körper, Türsperre, Späh-Kugel) und `agd_loader.c` (Tür-Schwenksonde). Kontrollarm `HH_HULL_NODE=0`.
+
+**Messung S48_HQ_2:**
+- `E3_HQ3_FREIGHTCOLL` ist ein einzelnes Dreieck mit den Flags `0x0f80` (Gehen eingeschlossen) an der Kabinenschwelle. Mit Knoten liegt es auf Bodenhöhe (y 501), ohne bei −694.
+- Gehtest `HH_WALK_TEST=600:900`: Jack verlässt die Kabine bis x = −11094. Im Kontrollarm bleibt er an der Schwelle bei −11441 stehen.
+- Die Aufzugstüren liegen in beiden Rechnungen gleich (Mitte −11345).
+- Die Fensterhülle (Sonde bei y = 600) meldet jetzt einen Treffer, vorher keinen (der Schuss endet am näheren Rahmen).
+- Tür 13 (1100) wird weiter getroffen (`0x3f86`, Holz).
+- Regression 11/15/27 `err=0`.

@@ -67013,3 +67013,15 @@ Angewandt wie bei der Schrotflinte (1079): Das Ziel wird quer und senkrecht um �
 - Regression 11/15/27 `err=0`.
 
 **Vorsicht:** Jacks Trefferkugel (r = 100, Port) ist großzügiger als der Netztest der DC, und die Faktoren fehlen. Gegner treffen daher eher zu oft. Wird es beim Spielen zu schwer, sind das die beiden Stellschrauben.
+
+## (1083) Die Faktoren nach der Streukurve: MP5 ×2, PPF-Tag 4 ist die TREFFSICHERHEIT, Zielvorhalt = genau
+
+Offen aus (1082). 0x8c067e50..0x8c067f00:
+- **`rec` ist die Waffenzeile** selbst (`@(52,r15)` = `ai+0x22c + ai+0x228·0x48`, 0x8c067cca..0x8c067ce0). Ihr `+0x0c` ist 1 / 4 / 2 und für Klasse 0 nie negativ. Der Zweig `1 − ai+0xcc·0,7` ist damit tot, und es gilt `s ·= |+0x0c|`: **Die MP5 streut doppelt so weit.**
+- **Zielfaktor:** Profilsatz (`enemy+0x18 = Typ·0x8644 + G_8c235734`, 0x8c057478) `+0x1c`. Das ist der PPF-Wert Tag 4 /100 bzw. die Skript-Überschreibung aus API[172] (FUN_8c06bf28), im Port `cover_bias`. Mit f = (x − 0,5)·2: bei f < 0 wird s mit (1 − f) multipliziert, sonst durch (1 + f) geteilt. x = 1 halbiert, x = 0 verdoppelt.
+- **Namensbefund:** Tag 4 wirkt hier als **Treffsicherheit**. New Game Plus erhöht ihn um 0,15 je Durchgang (`asb_api.c` Zeile ~9525), was dazu passt. Der Port-Name `cover_bias` ist mindestens unvollständig; seine Deckungs-Nutzung (Zeile ~11163) bleibt unberührt.
+- **`enemy+0x4d20`** (`ai_override[3]`, API[202]) ≠ 0 setzt s = 0.
+
+**Port** (WIP `asb_api.c`): die drei Faktoren hinter der Kurve aus (1082).
+
+**Messung S48_HQ_2** (Gegner 0, `ACN_Patrol`, x = 1,00, 445 entfernt): 10 Treffer, Jack stirbt (Streuung jetzt ±18 am Ziel). Regression 11/15/27 `err=0`.

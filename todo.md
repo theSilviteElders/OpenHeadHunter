@@ -67410,4 +67410,9 @@ Hüllenflags im Korpus (COLS-Kopf):
 - Ergebnis: Ziel höher → HIGH, tiefer → LOW, wie im Port gebaut (h = Höhenwinkel nach oben, h < 0 → LOW).
 - (Der Bildversuch mit Gegner 3 scheiterte: aus 80 Nahkampf, aus 300 bemerkt der Wachposten Jack nicht.)
 
-**Offen:** das Feld `+0x9c` der Vorschicht.
+**Vorschicht, angelesen** (0x8c067428..0x8c067470): Sie tastet eine zweite Cliptabelle (`S[0x29a4]`) mit dem Index des Grundclips ab und legt sie mit Gewicht `ai+0x9c` auf. `+0x9c` führt FUN_8c0fb6f0 (0x8c0fb916..0x8c0fba48):
+- bei `ai+0xa4 != 0` fest 1,0;
+- sonst Ziel `min(2·(+0x240), 1)` (bei `+0x240 > 0`), steigend um 0,3 je Takt bis zum Ziel, fallend mit `0,3·(Ziel − x)`, unter 0,01 auf 0.
+- `+0x240` ist ein Wert dieses Takts (`S[0x30]`), Quelle ungelesen.
+
+Vermutlich eine Bewegungsmischung (Stand ↔ Gang), keine Waffenhaltung. **Nicht gebaut.**

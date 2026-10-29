@@ -635,7 +635,9 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
                 /* 0x8c0d8902..0x8c0d8930: on metal, rand % 10 < 3 first adds
                  * MetalImpact1 (group 33 slot 3) at 0.5, 500..2000, under the
                  * same lock */
-                if (m == 7 && s_impact_clock > s_lock_rico2 && rand() % 10 < 3) {
+                int roll = (m == 7 && s_impact_clock > s_lock_rico2) ? rand() % 10 : 99;
+                if (getenv("HH_IMPACT_TRACE") && roll != 99) fprintf(stderr, "[impact] Metallwurf %d (< 3 = Zusatzklang)\n", roll);
+                if (roll < 3) {
                     float keep = s_lock_rico2;
                     impact_play(&s_lock_rico2, 0, "Weapons\\MetalImpact1", hit->point, 0.5f, 500.0f, 2000.0f);
                     s_lock_rico2 = keep;

@@ -67192,3 +67192,13 @@ Offen aus (1088).
 Bei 0x8c0d8902..0x8c0d8930, innerhalb der Abprall-Sperre `G_8c151dc4`: auf Material 7 bei `rand % 10 < 3` zuerst `FUN_8c0d6462(Gruppe 33, Platz 3 = MetalImpact1, Geschoss, 0,5, 500, 2000)` (Literale 0x8c0d899c..0x8c0d89a4: 2000, 500, 0,5). In `projectile.c` ergänzt.
 
 **Messung steht aus:** Ich kenne keine Metallwand für den Sondenschuss. Regression 11/15/27 `err=0`.
+
+## (1091) Metall gemessen: Abpraller, Funken-Effekt und Metallring-Loch; der 30-%-Wurf läuft
+
+Offen aus (1090). Metallwand im `_dec` von S48_HQ_2 gesucht (`act_probe.parse`): Ebene x = −13217, y 0..250, z 568..833, Maske 0x3407 (Material 7, Bit 0x1000 und 0x2000). Im Baum: 1513 Metallflächen mit Decal-Bit, 353 ohne.
+
+**Sonde** `HH_RICOCHET_TEST="<Bild>:-13180:120:500:-0.164:0:0.986"`:
+- Abpraller bei (−13217, 120, 722), Einfall 0,16: `Metal_Hit_FX` (4/4 Emitter), Loch #0 6×6 Metallring UV (0,25, 0), `BulletRicohet`.
+- Danach Stirnwand (−13197, 120, 836): gewöhnlicher Einschlag mit `MetalImpact1` 0,5 und zweitem Loch.
+- Der Zusatzwurf `rand % 10` läuft (Sonde „Metallwurf“). In fünf Läufen mit verschobenem Schussbild fiel er 4/7/7/… und damit nie unter 3. Das ist bei 30 % mit Wahrscheinlichkeit 0,17 zu erwarten; der Zweig selbst ist verknüpft und erreichbar.
+- Regression 11/15/27 `err=0`.

@@ -67202,3 +67202,26 @@ Offen aus (1090). Metallwand im `_dec` von S48_HQ_2 gesucht (`act_probe.parse`):
 - Danach Stirnwand (−13197, 120, 836): gewöhnlicher Einschlag mit `MetalImpact1` 0,5 und zweitem Loch.
 - Der Zusatzwurf `rand % 10` läuft (Sonde „Metallwurf“). In fünf Läufen mit verschobenem Schussbild fiel er 4/7/7/… und damit nie unter 3. Das ist bei 30 % mit Wahrscheinlichkeit 0,17 zu erwarten; der Zweig selbst ist verknüpft und erreichbar.
 - Regression 11/15/27 `err=0`.
+
+## (1092) Flächen OHNE Schussbit werden durchschossen statt abgeprallt; ihr Decal-Bit gilt trotzdem
+
+**ROM, FUN_8c0d9380:**
+- Nach dem Trefferaufruf (0x8c0d957e..): mit Abpraller-Flagge Weiterflug mit dem Rest.
+- Sonst bei Bit 0x1000 Tod des Geschosses (0x8c0d965a..0x8c0d96c6: angehängte Emitter aus via FUN_8c0cada8, `+0x37 = 1`).
+- **Ohne Bit 0x1000** (0x8c0d96dc..0x8c0d9702) beginnt die Schleife vom Trefferpunkt aus neu, in Flugrichtung: Das Geschoss fliegt **durch**.
+
+**KORREKTUR zu (1085):** Der Frühausstieg von FUN_8c0d8410 bei gelöschtem Bit (0x8c0d8442) springt nicht ans Funktionsende, sondern **auf den Decal-Teil 0x8c0d8bee**. Eine Fläche mit Bit 0x2000 ohne 0x1000 bekommt also ihr Loch, sonst nichts.
+
+**Port** (`projectile.c`):
+- Im Zweig `PROJ_HIT_WORLD` (Bit gelöscht) wird `decal_add` aufgerufen.
+- In `step_one` wird statt des gedämpften Port-Abpralls durchgeflogen, für Geschosse ohne Schwerkraft. Die geworfenen Port-Sonden behalten ihren Abprall.
+- Kontrollarm `HH_PROJ_PASS_THROUGH=0`.
+
+**Werkzeugfalle:** `proj_trace()` hängt an `HH_PROJ_TEST` (das zugleich eine Testsalve feuert), **nicht** an `HH_PROJ_TRACE`. Meine ersten Messungen sahen deshalb keine Spurzeilen. Die Durchschusszeile gibt es jetzt auch unter `HH_IMPACT_TRACE`. Neue Sondenzeile: `_dec-Abfrage` bei `HH_RICOCHET_TEST`.
+
+**Messung S48_HQ_2** (Sonde von (−11790, 540, −300) nach +z durch die Scheibe z −141..−135, Maske 0x2300, Bits 0x0300 und 0x2000):
+- Neu: „passes through (mask 0x2300, material 0)“, dann Einschlag in Beton bei z = −135 (`Concrete_Hit_FX`).
+- Kontrollarm: Abprall bei −141 zurück. Das Geschoss trifft dann die Kugel von `Hq\E3_HQ2_LIGHTCHANGE_01` (r = 1258).
+- Regression 11/15/27 `err=0`.
+
+**Verdacht, offen:** Ein Licht-Wechselobjekt mit einer Kugel von r = 1258 fängt Geschosse. Ob die DC solche Objekte in der dynamischen Phase hat (BSPT, Kollisionspolygone, (643)), ist zu prüfen.

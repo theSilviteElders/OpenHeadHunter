@@ -656,6 +656,11 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
         break;
     case PROJ_HIT_WORLD:
     default:
+        /* (1092) a surface WITHOUT bit 0x1000: FUN_8c0d8410's early exit
+         * (0x8c0d8442) jumps straight to its decal part at 0x8c0d8bee, so a
+         * bit-0x2000 surface still gets its hole; FUN_8c0d9380 then carries
+         * the shot on through it (0x8c0d96dc..0x8c0d9702), see step_one. */
+        if (p->kind == 0 && (hit->surface_mask & 0x2000u)) decal_add(hit->material, hit->point, hit->normal);
         if (proj_trace())
             fprintf(stderr, "[projectile] slot %d hit world at (%.1f, %.1f, %.1f) "
                             "material %u mask 0x%04x bounce %u\n",
@@ -756,6 +761,30 @@ static void step_one(int slot, Projectile *p, float dt)
         s_dc_ricochet = 0;
         resolve_hit(slot, p, &hit);
         if (p->stopped) return;
+        /* (1092) FUN_8c0d9380, 0x8c0d96dc..0x8c0d9702: a shot that met a
+         * surface without bit 0x1000 neither stops nor bounces -- the loop
+         * restarts from the hit point along the flight and it passes
+         * through.  Only the straight-flying pool shots (gravity 0); the
+         * port's thrown probes keep their bounce.  HH_PROJ_PASS_THROUGH=0
+         * = alt (the port's damped bounce). */
+        {
+            static int pass_on = -1;
+            if (pass_on < 0) { const char *e = getenv("HH_PROJ_PASS_THROUGH"); pass_on = !(e && e[0] == '0'); }
+            if (pass_on && hit.kind == PROJ_HIT_WORLD && p->gravity <= 0.0f) {
+                float vl = v_len(p->vel);
+                if (vl > 0.0f) {
+                    float dirn[3] = { p->vel[0]/vl, p->vel[1]/vl, p->vel[2]/vl };
+                    v_mad(p->pos, wh.point, dirn, PROJ_SURFACE_OFFSET);
+                }
+                if (proj_trace() || getenv("HH_IMPACT_TRACE"))
+                    fprintf(stderr, "[projectile] slot %d passes through (mask 0x%04x, material %u)\n",
+                            slot, wh.surface_mask, wh.material);
+                float used = wh.t * remaining;
+                remaining -= used;
+                if (used <= 0.0f) return;
+                continue;
+            }
+        }
         if (s_dc_ricochet) {                              /* (1087) full speed, once */
             p->vel[0] -= 2.0f * vn * n[0];
             p->vel[1] -= 2.0f * vn * n[1];
@@ -818,6 +847,10 @@ void projectile_update_all(float dt)
             done = 1;
             int sl = projectile_spawn_desc(o, d, 0, 10.0f, 3.0f, 1, 0.0f, -1);
             fprintf(stderr, "[impact] Abprall-Sonde: Geschoss %d von (%.0f, %.0f, %.0f)\n", sl, o[0], o[1], o[2]);
+            {   ActHit qh; float b2[3] = { o[0] + d[0]*350.0f, o[1] + d[1]*350.0f, o[2] + d[2]*350.0f };
+                int r = asb_dec_query_segment_masked(o, b2, PROJ_WORLD_QUERY_MASK, &qh);
+                fprintf(stderr, "[impact]   _dec-Abfrage: %d bei (%.1f, %.1f, %.1f) Maske 0x%04x\n", r,
+                        r ? qh.point[0] : 0.0f, r ? qh.point[1] : 0.0f, r ? qh.point[2] : 0.0f, r ? qh.surface_mask : 0u); }
         }
     }
     for (int i = 0; i < PROJ_MAX; i++) {

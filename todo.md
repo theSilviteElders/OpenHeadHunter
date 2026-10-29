@@ -67485,3 +67485,10 @@ In den ersten 25 s der Level 11/13/14/15/27 und in LEILA_OFFICE läuft keiner da
 - Regression 11/15/27 `err=0`.
 
 **Offen:** Ein echter Auslöser auf cd1 ist im Spiel noch nicht beobachtet. Die automatische Animationsladung des ASW-Laders (Port, (983): „DC lädt nie automatisch“) spielt Clips ohne Posenweg und bleibt davon unberührt.
+
+**Nachtrag (1106) → Korrektur an (1105):**
+- Am Szenenende wird der Versatz nur noch bei **Figuren** (Akteurstyp 1/2) abgezogen. Modelle und Weltobjekte (3/4) behalten ihn, denn er steckt bei der DC in ihrer Matrix (siehe oben).
+- **Gemessen mit `HH_ACM_FORCE=GAS_CUTX`** (S22_GS, ≈ 100 s Lauf): Die fünf `GARAGEDOOR_PART`-Teile steigen nacheinander bis y ≈ 858 und laufen dann waagerecht in +x weiter, wie die Glieder eines Sektionaltors auf der Deckenschiene (Teil 1 bei Bild 30 (23663, 856), Bild 60 (23735, 858)).
+- Nach der Szene liegen sie oben (y = 858, x 23696..23932) und **bleiben** dort. Der Biker (Typ 2) bekommt seinen Versatz (1, 0) zurück. Die abgestürzte Kabine in S48_HQ_2 bleibt unten (y = −305).
+- Der stimmige Torablauf ist zugleich der erste Beleg für die **x-Achse** von `root_motion.h` bei einem Weltobjekt (Gier 0).
+- Regression `err=0`.

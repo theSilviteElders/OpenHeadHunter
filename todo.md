@@ -66927,3 +66927,24 @@ Gegnerschuss im Waffenmodul (0x8c067e44..0x8c067fca):
 Der Port feuert immer **ein** Geschoss (`projectile_spawn_desc(…, 0, ENEMY_FIRE_DAMAGE 7, …, ENEMY_FIRE_SPREAD 0,25)`, Port-Schätzwerte).
 
 **Nächster Schritt:** FUN_8c0d80c8 lesen (Streuungseinheit, Schaden aus der Zeile?). Danach Spas = 10 Geschosse und Streuung/Schaden aus der Zeile statt der Schätzwerte.
+
+## (1079) Gegner-Schrotflinte feuert zehn Geschosse; die Streuung ist ein Versatz AM ZIEL in Welteinheiten
+
+Offen aus (1078).
+
+**ROM, FUN_8c0d80c8** (0x8c0d815c..0x8c0d81f0):
+- Richtung = Ziel − Ursprung (FUN_8c0a7968).
+- FUN_8c0a7f8c(−dz, dx) baut die waagrechte Normale. FUN_8c0a805c setzt ihre Länge auf `a = (2·frand−1)·s` (0x8c0a8066..0x8c0a808a: Faktor `a/|v|`).
+- Das Ziel wird um diese Normale verschoben, sein y um `b = (2·frand−1)·s`. Dann wird auf das verschobene Ziel gezielt.
+- `s` ist also **ein Versatz in Welteinheiten am Ziel**, kein Winkel. Der Held rechnete schon so (`player_fire.c` `atan2(dev, len)`).
+- Die Schrotflinte nimmt `s = 100`, **zehnmal** (0x8c067f0c..0x8c067f6a). Die anderen Waffen nehmen `S[0x2c]` aus 0x8c067e44..0x8c067f00 (noch ungelesen: `fret`, `ai+0xcc`·0,7, ein ±1-Glied, 0 bei `enemy+0x4d20`).
+
+**Port** (WIP `asb_api.c`, `asb_enemy_shoot_spread`): Bei Waffe 2 zehn Geschosse auf je verschobene Ziele, ohne Port-Winkelstreuung. Andere Waffen unverändert (Port-Schätzwert 0,25 rad). Kontrollarm `HH_ENEMY_SPAS_PELLETS=0`.
+
+**Messung S48_HQ_2**, Gegner 3 (`ACN_Guard`, Waffe 2), Jack daneben bei (−12730, 0, −100), bemerkt nach der Berührung (813):
+- „Schrotschuss: 10 Geschosse“; Geschossnummern 0 → 10 je Schuss.
+- Hülsenemitter `Wp_Spas_Shell_P` gestartet.
+- Nachladen nach 12 Schuss: `FODDER_SPAS_RELOAD.AOA` (81 Bilder), Bild 28/44 `InsertClip`, 68 `ShotgunReload`, „nachgeladen, 12 Schuss“.
+- Regression 11/15/27 `err=0`.
+
+**Offen, ALT (kein Fehler dieses Schritts):** In diesem Aufbau trifft kein Gegnergeschoss Jack, auch nicht im Kontrollarm mit Einzelschuss (kein `[hp] damage`). Vermutlich beginnt das Geschoss bei 80 Einheiten Abstand (Mündung `pos + 120` vor der Brust) schon innerhalb von Jacks Trefferkugel, und der Segmenttest übersieht es. Zu prüfen in `projectile.c`.

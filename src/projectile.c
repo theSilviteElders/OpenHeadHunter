@@ -141,9 +141,9 @@ const Projectile *projectile_get(int slot)
 /* Read out of 1ST_READ.BIN at 0x8C14B288, stride 0x48. See projectile.h.
  * Authored constants, so the exact bits are kept. */
 static const ProjDescriptor s_desc[PROJ_DESC_COUNT] = {
-    { 1, 0, 210.0f, 13000.0f },
-    { 0, 0, 100.0f, 13000.0f },
-    { 1, 0, 400.0f, 13000.0f },
+    { 1, 0, 210.0f, 13000.0f, 10.0f },   /* (1081) +0x08 damage */
+    { 0, 0, 100.0f, 13000.0f,  5.0f },
+    { 1, 0, 400.0f, 13000.0f,  5.0f },
 };
 
 const ProjDescriptor *projectile_descriptor(int idx)

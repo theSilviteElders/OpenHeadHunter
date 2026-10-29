@@ -617,7 +617,8 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
         /* (1087) THE RICOCHET, 0x8c0d88ae..0x8c0d8a0c: row byte 3 == 0,
          * material 2 or 7, a grazing hit (|dir . n| < 0.2, 0x8c0d88ce), not
          * ricocheted yet (+0x36, here: no bounce yet) and outside VR (flag
-         * 0xbd/1): the ricochet sound (its own lock G_8c151dc4, 2 ticks),
+         * 0xbd/1): the ricochet sound (its own lock G_8c151dc4, 2 ticks; on
+         * metal 30 % add MetalImpact1 at 0.5 first),
          * the direction mirrored at FULL speed (+0x18 = reflected * row
          * speed), and the shot flies on -- the impact sounds below are
          * skipped.  HH_RICOCHET=0 = alt. */
@@ -631,6 +632,14 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
                 !asb_cond_flag_query(0xbd, 1)) {
                 char rn[40];
                 snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 4);
+                /* 0x8c0d8902..0x8c0d8930: on metal, rand % 10 < 3 first adds
+                 * MetalImpact1 (group 33 slot 3) at 0.5, 500..2000, under the
+                 * same lock */
+                if (m == 7 && s_impact_clock > s_lock_rico2 && rand() % 10 < 3) {
+                    float keep = s_lock_rico2;
+                    impact_play(&s_lock_rico2, 0, "Weapons\\MetalImpact1", hit->point, 0.5f, 500.0f, 2000.0f);
+                    s_lock_rico2 = keep;
+                }
                 impact_play(&s_lock_rico2, 2, rn, hit->point, 1.0f, 1000.0f, 2000.0f);
                 s_dc_ricochet = 1;
                 if (getenv("HH_IMPACT_TRACE"))

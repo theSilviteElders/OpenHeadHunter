@@ -67186,3 +67186,9 @@ Offen aus (1088).
 **Abweichung:** Das Loch wirkt heller als die beleuchtete Wand. Ob der DC-Setzer `G_8c1899f4` Licht oder Nebel anwendet, ist nicht verfolgt.
 
 **Nicht gebaut:** der Objektpool (40, FUN_8c0545e8), Löcher an beweglichen Objekten.
+
+## (1090) Nachtrag (1087): der 30-%-Zusatz beim Metall-Abpraller ist `MetalImpact1`
+
+Bei 0x8c0d8902..0x8c0d8930, innerhalb der Abprall-Sperre `G_8c151dc4`: auf Material 7 bei `rand % 10 < 3` zuerst `FUN_8c0d6462(Gruppe 33, Platz 3 = MetalImpact1, Geschoss, 0,5, 500, 2000)` (Literale 0x8c0d899c..0x8c0d89a4: 2000, 500, 0,5). In `projectile.c` ergänzt.
+
+**Messung steht aus:** Ich kenne keine Metallwand für den Sondenschuss. Regression 11/15/27 `err=0`.

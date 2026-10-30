@@ -68118,3 +68118,18 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 **Port** (WIP `game_main.c`): Im Seitwärtsmodus mit Sektor „hinten“ (WALK rückwärts) und Treppenwert aus `hero_stairs.c` nimmt die Clipwahl den passenden `_AIR`-Clip, rückwärts gespielt. Kontrollarm `HH_HERO_STAIRS_AIR=0`.
 
 **Messung S37_39_MALL_STAIRS** (Index 23, `HH_HERO_GOTO=100:3770:1440:21180:0 HH_AIM_TEST=1 HH_WALK_DIR=150:350:0:1`): Jack geht mit Blick bergauf rückwärts hinunter (y 1432 → 1271, Gier bleibt 0). Clip `WALK_STAIRS_UP_AIR` statt `WALK` (Kontrollarm). Bild `.claude/work/air_cmp.png`: Stufenhaltung statt Flachgang. Regression 11/15/27 `err=0`.
+
+## (1136) Mit schwerer Waffe nimmt Jack die `_HW`-Clips (gelesen in (732), nie angeschlossen)
+
+(732) hat FUN_8c102100 gelesen: Wechselt die Waffe auf Typ 4/5/6 (MP5, Spas, Raketenwerfer), schreibt es die 16 Steh-, Geh- und Deckungsplätze mit ihren `_HW`-Zwillingen um. `weapon_clip_variant()` gibt es seitdem, aber Jacks Clipwahl in `game_main.c` rief es nie auf. Mit der MP5 stand und lief Jack deshalb wie mit der Pistole, die Arme unten. Benutzt wurde es nur in der Drehpose (1131).
+
+**Port** (WIP `game_main.c`):
+- `jack_clip_index()` löst jeden Basisnamen der Clipwahl über `weapon_clip_variant(…, hero_weapon_current())` auf, mit Rückfall auf den Basisnamen. Das gilt für Wand, Hocke, Gang, Lauf, Treppe einschließlich `_AIR` und Stand.
+- Ein Wechsel leicht ↔ schwer blendet neu über; das ist das Merkerbit `ctx+0x1b0` des ROM.
+- Seitwärtsclips haben keine `_HW`-Fassung und bleiben.
+- Kontrollarm `HH_JACK_HW=0`.
+
+**Messung S05_LAB** (`HH_WEAPON=4`, `HH_WALK_DIR=150:250:0:1`):
+- Clips `WALK_HW` → `RUN_HW` → `STAND_HW` statt `WALK`/`RUN`/`STAND`.
+- Bild `.claude/work/hw_cmp.png`: Jack hält die MP5 beidhändig vor dem Körper, im Kontrollarm hängen die Arme herab.
+- Kampftest S48 (Pistole): 10 Treffer. Regression 11/15/27 `err=0`.

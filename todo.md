@@ -67720,3 +67720,31 @@ Auf cd1 hörbar ist davon nur MA_CUT08, ein leiser Anlauf (Effektivwert in den e
 - Jetzt legt `asb_enemy_clip_root` den Weg nur im **ersten Durchlauf** an: Läuft das Bild zurück, ist der Clip umgelaufen und bewegt nichts mehr, bis ein anderer beginnt (`clip_rm_done`).
 - Messung: Der Gegner bleibt hockend bei z 133 (Bild 90..270), vorher 144 → 180 in 2 s. Der Explosionssturz in S48 (1109) trägt weiter (FALL1, x −9600 → −9691).
 - Regression 11/15/27 `err=0`.
+
+## (1119) Gegner tragen die Waffe in Bereitschaft und lassen sie im Schritt wippen (WIGGLE-Schicht); Berichtigung (1102): es gibt keine zweite Cliptabelle
+
+**Berichtigung (1102):** Die „zweite Cliptabelle `S[0x29a4]`“ der Vorschicht war ein Lesefehler des Lifters. Bei 0x8c067428 steht vorher ein `push`, also ist `@(0x29a4,r15)` dieselbe Tabelle `S[0x29a0]` (Typ+0x18+4·`obj+0x1e7`, dann +8). Der Index `@(20,r15)` ist Zeile+0x14 des Waffensatzes, also **WIGGLE** (Pistole 23).
+
+**ROM, Waffenmodul der Klasse 0** (0x8c067100..0x8c067b5c), Posenstapel über die Knochen 0..14 (`FUN_8c07f258(.., 0, 14)`):
+- Das Modul läuft nur bei `ai+0xb0 ≠ 0` (Entdeckungspegel, 0x8c0671fc). Das Ergebnis legt sich mit dem Gewicht **`+0xb0`** über die Fortbewegungspose (0x8c0678a0, `FUN_8c08ef88(pose, schicht, 0, 14, +0xb0)`).
+- **Schicht** = WIGGLE → darüber `slerp(·, FIRE_MID/HIGH/LOW, +0xbc)` (0x8c0675d6..fe) → darüber RELOAD mit seiner Blende (0x8c0676fa..6c).
+- **WIGGLE** ist ein Satz aus drei Posen (`FUN_8c07eb2c` mit ganzer Bildnummer): Bild 1 Bereitschaft, 0/2 die Ausschläge. Mit der Phase `c = +0xc8` (= Gangphase `+0x30` + 0,25 modulo 1, 0x8c0fbe94):
+  - `c < 0,25`: Bild 2, u = 1 − 4c; `< 0,5`: Bild 2, u = 4(c − 0,25); `< 0,75`: Bild 0, u = 1 − 4(c − 0,5); sonst Bild 0, u = 4(c − 0,75).
+  - s = (1 − u²) · (`+0x9c` < 0 ? 0,5 : 0,75 − 0,25·`+0xa4`) (Literale 0,5/0,25/0,75 bei 0x8c06731c/740c/7410).
+  - wipp = slerp(Bild 1, Bild k, s); WIGGLE = slerp(Bild 1, wipp, `+0x9c`) (0x8c067438..70, Gewicht nach `S[0x868]` = Gewichtsfeld +0x420 des Puffers 0x448).
+- `+0x9c` (FUN_8c0fb6f0 0x8c0fb93a..0x8c0fba4a): bei `+0xa4 ≠ 0` fest 1; sonst Ziel `min(2·(+0x240), 1)` für `+0x240 > 0`, sonst `+0x240` (rückwärts negativ); steigt um 0,3 je Takt, fällt um 0,3·(Ziel − x), rastet unter 0,01 auf 0.
+
+**Daten:** `FODDER_GUN_WIGGLE` hat 11 Bilder (ab 3 gleich Bild 2), MP5/Spas 3. Bild 1 gegen `FODDER_STAND_WEAPON`: Knochen 3/5/6/7 auf 4,3/0,7/4,3/0,5° gleich, gegen `FODDER_STAND` 30/5/42/6°. WIGGLE Bild 1 **ist** also die Bereitschaftshaltung; die Ausschläge betragen 4–17° je Knochen.
+
+**Port:**
+- `hero_aim_pose.c`: `pose_wiggle()` (Formel oben) und `pose_slerp()`.
+- WIP `asb_api.c`: `asb_enemy_wiggle_tick()` sucht `<Präfix>WIGGLE` und hängt den Clip nach jedem `obj_play_anim` wieder an. Es führt `+0x9c` (Vorwärtsanteil 1 auf WALK/RUN-Clips, sonst 0) und `+0xa4` (RUN-Clip, 0,3 je Takt) und nimmt die Phase aus dem Gangclip wie `footsteps_tick_enemy`.
+- `asb_enemy_pose_bone()` baut Schicht = WIGGLE → Zielen (`aim_up`) → Nachladen und legt sie mit `laser_detect_level(i)` auf.
+- Ohne Clip oder bei Pegel 0 gilt der alte Weg. Kontrollarm `HH_ENEMY_WIGGLE=0`, Sonde `HH_ENEMY_WIGGLE_TRACE=1`.
+
+**Messung:**
+- S48_HQ_2, Kampftest (`HH_HERO_GOTO`): `FODDER_GUN_WIGGLE` gefunden, 10 Treffer wie im Kontrollarm. Beim Zielen bleibt die Pose dieselbe (Ziel 1,0 überdeckt WIGGLE). Ohne Zielen hebt der Gegner im `FODDER_STAND` die Waffe: Knochen 8 liegt 59° neben der Standpose.
+- MALL_SHOP: Bei alarmierten Gegnern steigt das Gehgewicht beim Losgehen auf 1 und fällt beim Anhalten über 0,52 → 0,10 → 0,02 ab. Laufen setzt es fest auf 1.
+- Regression 11/15/27 `err=0`.
+
+**Nicht gebaut:** Jacks WIGGLE (FUN_8c10fc30, gleiche Gestalt, `hero_aim_pose.h` „nicht gebaut“); die Schichten `+0x13c` und `+0x2c8`/`+0x2d4` (0x8c067912..0x8c067a24) und der Matrixteil 0x8c067a38..0x8c067b14 (Knochen 3..14, Gewicht `S[0x20]` = max(`+0xb0`, `+0x13c`, `+0x2d4`)).

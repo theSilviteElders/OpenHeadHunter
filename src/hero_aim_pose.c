@@ -365,6 +365,57 @@ int pose_reload_layer(const GameObject *obj, int slot, const char *clip, float f
     return 1;
 }
 
+/* (1119) out = slerp(a, b, t) for a layer stack outside this file */
+void pose_slerp(float out[4], const float a[4], const float b[4], float t)
+{
+    slerp4(out, a, b, t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t);
+}
+
+/* one keyframe of a clip by its frame index (FUN_8c07eb2c with a whole
+ * frame and no fraction) */
+static int sample_frame(const GameObject *obj, const char *name, int slot, int frame, float q[4])
+{
+    if (!name || !obj->anim) return 0;
+    for (int ci = 0; ci < obj->anim->clip_count; ci++) {
+        const AoaClip *c = &obj->anim->clips[ci];
+        if (strcasecmp(c->name, name) != 0) continue;
+        if (!c->keyframes || slot >= c->bone_count || c->frame_count <= 0) return 0;
+        int f = frame < c->frame_count ? frame : c->frame_count - 1;
+        const AoaBoneKeyframe *k = &c->keyframes[slot * c->frame_count + f];
+        q[0] = k->qx; q[1] = k->qy; q[2] = k->qz; q[3] = k->qw;
+        return q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3] >= 0.001f;
+    }
+    return 0;
+}
+
+/* (1119) THE WIGGLE POSE, class-0 weapon module 0x8c067202..0x8c067470.
+ * The clip is a set of three poses: frame 1 the gun held ready, 0 and 2
+ * the swing to either side (FODDER_GUN_WIGGLE has 11 frames, 3.. repeat 2).
+ * With the phase c = ai+0xc8 (gait phase ai+0x30 + 0.25, wrapped,
+ * 0x8c0fbe94):
+ *     c < 0.25: frame 2, u = 1 - 4c       c < 0.5:  frame 2, u = 4(c - 0.25)
+ *     c < 0.75: frame 0, u = 1 - 4(c-0.5) else:     frame 0, u = 4(c - 0.75)
+ *     s = (1 - u^2) * (walk < 0 ? 0.5 : 0.75 - 0.25 * run)   (+0x9c, +0xa4)
+ *     bob = slerp(frame 1, frame k, s)                         (0x8c0673c6)
+ *     q   = slerp(frame 1, bob, walk)                          (0x8c067438..70)
+ * so the gun swings once per step and only as far as the enemy walks. */
+int pose_wiggle(const GameObject *obj, int slot, const char *clip, float c, float walk, float run, float q[4])
+{
+    if (slot < 0 || slot > AIM_BONE_LAST || !clip) return 0;
+    float q1[4], qk[4], bob[4];
+    if (!sample_frame(obj, clip, slot, 1, q1)) return 0;
+    int k; float u;
+    if      (c < 0.25f) { k = 2; u = 1.0f - 4.0f * c; }
+    else if (c < 0.5f)  { k = 2; u = (c - 0.25f) * 4.0f; }
+    else if (c < 0.75f) { k = 0; u = 1.0f - (c - 0.5f) * 4.0f; }
+    else                { k = 0; u = (c - 0.75f) * 4.0f; }
+    float s = (1.0f - u * u) * (walk < 0.0f ? 0.5f : 0.75f - 0.25f * run);
+    if (!sample_frame(obj, clip, slot, k, qk)) { memcpy(q, q1, sizeof q1); return 1; }
+    slerp4(bob, q1, qk, s < 0.0f ? 0.0f : s > 1.0f ? 1.0f : s);
+    slerp4(q, q1, bob, walk < 0.0f ? 0.0f : walk > 1.0f ? 1.0f : walk);
+    return 1;
+}
+
 /* (1102) an enemy's aim layer: FIRE_MID at `frame`, mixed by `h` with
  * `other` (HIGH/LOW), laid on with weight `w` -- the class-0 weapon module
  * 0x8c067372..0x8c0675fe, the shape of aim_layer above. */

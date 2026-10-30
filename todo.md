@@ -67797,3 +67797,10 @@ Offen aus (1119). FUN_8c10fc30 hat dieselbe Gestalt wie das Gegnermodul:
 - Regression 11/15/27 `err=0`.
 
 **Offen:** Jacks Trefferzuckung (1022) und das Nachladen liegen im Port weiter auf 0..14 und hinter dem Stapel. Auf der DC sitzen sie im Puffer und gehen mit durch den Schluss, wirken also auf 0/1 gar nicht.
+
+**Nachtrag (1121), Jacks Gesamtgewicht `S[0x10]`** (roh 0x8c10fc88..0x8c10fcd6, 0x8c10fe66..0x8c10fee2):
+- `S[0x10] = max(ctx+0xfc · (1 − ctx+0x328), ctx+0x2e4)` (Zuckungshülle).
+- Nur an der Wand (`ctx+0x328 ≠ 0`) zusätzlich max mit der Nachladeblende und mit `ctx+0xfc`.
+- Danach mal `(1 − ctx+0x188)`, außer bei `ctx+0x194 == 24`. Bei 0 wird alles übersprungen (0x8c10feec).
+
+Folge: Bei gesenkter Waffe (`ctx+0xfc` = 0) und ohne Wand zeigt die DC das Nachladen nicht; die Zuckung trägt sich über `ctx+0x2e4` selbst. Der Port legt das Nachladen unabhängig vom Zielfaktor auf. Ob Jack auf der DC mit gesenkter Waffe überhaupt nachlädt, ist nicht geprüft. Nicht umgebaut.

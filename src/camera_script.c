@@ -903,8 +903,8 @@ int camera_script_frame(float dt, const float hero_pos[3],
         if (asb_camera_query_segment(a, k->eye, &hit) && hit.t > 0.05f) {
             static int said = 0;
             if (said < 6) { said++;
-                fprintf(stderr, "[camscript] slot %d: the _cam layer between hero (%.0f, %.0f, %.0f) and the eye (%.0f, %.0f, %.0f): hit t %.2f at (%.0f, %.0f, %.0f), poly %d\n",
-                        slot, a[0], a[1], a[2], k->eye[0], k->eye[1], k->eye[2], hit.t, hit.point[0], hit.point[1], hit.point[2], hit.poly_index); }
+                fprintf(stderr, "[camscript] slot %d: the _cam layer between hero (%.0f, %.0f, %.0f) and the eye (%.0f, %.0f, %.0f): hit t %.2f at (%.0f, %.0f, %.0f) n (%.2f, %.2f, %.2f), poly %d\n",
+                        slot, a[0], a[1], a[2], k->eye[0], k->eye[1], k->eye[2], hit.t, hit.point[0], hit.point[1], hit.point[2], hit.normal[0], hit.normal[1], hit.normal[2], hit.poly_index); }
             memcpy(k->goal, hit.point, sizeof(k->goal));
             memcpy(k->lim,  hit.point, sizeof(k->lim));
             memcpy(k->eye,  hit.point, sizeof(k->eye));

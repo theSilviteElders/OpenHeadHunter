@@ -68184,3 +68184,23 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 - Erreichbar ist die Nachtsicht nur auf Disc 2 (SXX_LAB_UGROUND/_CATHEDRAL, außerhalb des Rahmens). Der Port-Einbau aus (1137) bleibt richtig, wirkt auf cd1 aber nur über die Sonden.
 
 **Nachtrag (1070)/(1114), überholte „offen“-Zeilen:** Der Zusatzschrittklang (0x8c106a44..0x8c106aba) aus (1070) ist seit (1071) gebaut (`footsteps.c` `extra_step()`, `HH_EXTRA_STEP`). Der Bogenlauf der Gegner aus (1114) ist seit (1116) gebaut (`asb_enemy_move_dir()`, `HH_ENEMY_ARC`). Beide „Offen“-Zeilen standen ohne Rückverweis da und haben zwei Untersuchungen ausgelöst, die nur den Quelltext hätten lesen müssen.
+
+## (1138) Befund, nicht gebaut: Am Garageneingang von MALL_STAIRS kriecht die Kamera in Jack, das Bild wird schwarz
+
+Gefunden über Bilder aus vier Leveln (Bild 700). S22, S05_LAB und S27_HQ_3 sind unauffällig. **S37_39_MALL_STAIRS (23) ist schwarz.**
+
+**Hergang:**
+- Beim direkten Laden wählt `level_spawn_pick()` aus zwei echten Skripteingängen den aus der Garage: (4350, 540, 22191), Gier 90, Kameraplatz 8, `S37_39_MALL_GAR_AS`. Der andere ist der Kellereingang (4191, 430, 22233), `S37_39_MALL_BAS_AS`.
+- Das Wunschauge von Platz 8 (Band, Flaggen 0x401) liegt bei (4700, 633, 22191), jenseits der Wand bei x ≈ 4364.
+- Der gemeinsame `_cam`-Durchgang (`camera_script.c`, nach den Schrittfunktionen) setzt bei einem Treffer **Ziel, Grenze und Auge** auf den Trefferpunkt. Der Band-Schritt baut das Ziel nicht neu. Deshalb trifft die nächste Prüfung vom eingezogenen Punkt aus wieder (t 0,9), und das Auge kriecht 10 % je Bild an Jack heran: z 22029 → 22048 → 22063 → … → (4367, 537, 22191), 17 Einheiten neben ihm.
+- **Gegenproben:**
+  - `HH_CAMCOL=0`: Die Kamera steht außerhalb des Gebäudes in der weißen Leere, Jack ist ebenfalls nicht zu sehen.
+  - Jack am Kellereingang (`HH_HERO_GOTO=10:4191:430:22233:0`): Bild in Ordnung.
+
+**Versucht und zurückgenommen:** Nur das Auge auf Trefferpunkt + Normale zu setzen und das Ziel zu behalten (Vorbild FUN_8c0339e4, (1036)). Das Auge landete trotzdem neben Jack, denn das Wunschauge liegt hinter der Wand. Die zuständige DC-Routine (Aufrufer von FUN_8c0470da im Modus 1 für die aktive Kamera) ist nicht gelesen; ohne sie wäre jede Änderung geraten.
+
+**Nächster Schritt:**
+- Den DC-Kameratakt für Platz 8 lesen: Wird das Wunschauge des Bands jedes Bild aus der Lage des Helden neu gebaut? Wie zieht die DC bei einem `_cam`-Treffer?
+- Prüfen, ob die DC beim Eintreffen aus der Garage überhaupt Platz 8 nimmt oder das Skript gleich umschaltet.
+
+`camera_script.c`: Die Kollisionsmeldung druckt jetzt auch die Normale des Treffers.

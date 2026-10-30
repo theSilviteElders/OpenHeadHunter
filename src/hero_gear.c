@@ -1,6 +1,8 @@
 /* hero_gear.c -- see hero_gear.h. */
 #include "hero_gear.h"
 #include "object.h"
+#include "kamui2.h"
+#include <stdlib.h>
 #include "aob_loader.h"
 #include "asb_level.h"
 
@@ -47,6 +49,12 @@ void hero_gear_level_reset(void) { s_goggles = 0; }
 void hero_gear_tick(struct GameObject *hero)
 {
     hero_gear_selftest();
+    {   /* (1137) what the goggles DO: the green, unlit picture (kamui2.h).
+         * HH_NIGHT_VISION=0 = alt, =1 forces it on (a test). */
+        static int nv = -2;
+        if (nv == -2) { const char *e = getenv("HH_NIGHT_VISION"); nv = e ? atoi(e) : -1; }
+        kmySetNightVision(nv == 0 ? 0 : (nv == 1 || s_goggles));
+    }
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
     int n = aob_set_surface_visible_by_name(m, "All_Shades", s_shades);

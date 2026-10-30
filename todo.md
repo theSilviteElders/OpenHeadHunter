@@ -68135,3 +68135,27 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 - Kampftest S48 (Pistole): 10 Treffer. Regression 11/15/27 `err=0`.
 
 **Nachtrag (1025), beantwortet:** „Wann STRAFE_*_WALL_HW / StandWall*HW greifen, ist ungelesen“ (Zeile im (1025)-Eintrag): nach (732) bei Waffentyp 4/5/6, eingesetzt an denselben Plätzen. Gebaut seit (1136) über `jack_clip_index()`.
+
+## (1137) Die Nachtsichtbrille wirkt jetzt: grünes, unbeleuchtetes Bild
+
+(818)/(819) führten die Flagge `DAT_8c147b54` mit Setzern, Pausenmenü und Brillenflächen. Was die Brille **zeigt**, hatte niemand gelesen. Im Port las außer `hero_gear.c` niemand die Flagge.
+
+**ROM**, 14 Literalstellen von 0x8c147b54. Die Leser in den Zeichenwegen:
+- 0x8c0c48c2: Modellfarbe `& 0xff00ff00`;
+- 0x8c0c53b0: Vertexfarbfeld, nur der Grünanteil (`& 0xff00`);
+- 0x8c0f1ab0: Linien;
+- 0x8c0549e8: Einschusslöcher (sonst `0xffffffff`, siehe unten).
+- Dazu 0x8c0c434c..0x8c0c43b8: Mit Brille schreibt der Modellrenderer 1,0 als Lichtwert jedes Vertex statt ihn zu beleuchten.
+- **Nachtsicht = volle Helligkeit, nur Grün.** Das HUD ist nicht betroffen.
+
+**Wer sie aufsetzt (cd1):** `S37_39_MALL_SHOP.ASB` ruft `API[552](1)` und später `(0)`, beide hinter `API[166]` (Nebel). Die übrigen sechs Aufrufer liegen in SXX_LAB (cd2). In 60 s ohne Eingabe erreicht das Skript den Zweig nicht; der Auslöser ist ein Spielereignis, das ich nicht gesucht habe.
+
+**Port:**
+- `kmySetNightVision()` in `kamui2.c/.h`: maskiert beim Flush die 3D-Kontexte (alle außer `CTX_LIST`) auf Grün. Vorher werden Rot und Blau des Bildes einmal auf 0 gelöscht; sonst blieb die Löschfarbe stehen (in MALL_SHOP Rot 154, das erste Bild war rot).
+- WIP `game_main.c`: Levelgeometrie und Löcher im Nachzeichen-Haken ebenso.
+- `hh_lighting_active()` (`lighting.c`) gibt mit Brille 0 zurück: unbeleuchtet, Farbe unverändert.
+- `hero_gear_tick` setzt den Schalter aus der Flagge. Kontrollarm `HH_NIGHT_VISION=0`, `=1` erzwingt die Brille.
+
+**Messung S37_39_MALL_SHOP** (Index 22, `HH_NIGHT_VISION=1`, Bild 300, `.claude/work/nv_cmp.png`): Grünkanal je Pixel gleich dem Normalbild (50/9/24/23), Rot und Blau 0. HUD (Radar, „DANGER“, Ortsname) unverändert. Regression 11/15/27 `err=0`.
+
+**Nebenbefund zu (1089):** Das Einschussloch zeichnet die DC mit fester Farbe `0xffffffff`, unbeleuchtet (Setzer FUN_8c091050, Farbe als Stapelargument, 0x8c0549de). Die „Abweichung, heller als die beleuchtete Wand“ ist also DC-treu.

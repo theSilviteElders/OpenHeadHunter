@@ -334,12 +334,80 @@ static int sample(const GameObject *obj, const char *name, int slot, float t, fl
 static void aim_layer(const GameObject *obj, int slot,
                       float *qx, float *qy, float *qz, float *qw);
 
+/* (1124) THE HERO'S STACK AS THE ROM BUILDS IT (FUN_8c10fc30):
+ *     L   = WIGGLE -> aim (ctx+0x104) -> RELOAD (fade)     0x8c10fef2..0x8c11046a
+ *     buf = slerp(pose, L, fc * max(1 - wall, reload, fire))     0x8c110552
+ *     buf = 15 % toward the hit poses                       0x8c110562..0x8c1106a6
+ *     pose: pose_split_upper with S[0x10] = max(fc * (1 - wall), ctx+0x2e4),
+ *           at a wall also max with the reload fade and fc  0x8c10fc88..0x8c10fee2
+ * The reload and the flinch sit IN the buffer: with the gun down (fc = 0)
+ * the reload does not show, the flinch carries itself by its envelope,
+ * and neither turns root or pelvis.  The port laid both on after the stack,
+ * on slots 0..14.  HH_HERO_STACK=0 = alt. */
+static int hero_flinch_target(const GameObject *obj, int slot, float x[4], float *k, float *env)
+{
+    int pa, pb; float pw;
+    if (!hero_hit_pose_state(&pa, &pb, &pw, env)) return 0;
+    float qa[4], qb[4];
+    int ha = pa && sample(obj, hero_hit_pose_name(pa), slot, 0.0f, qa);
+    int hb = pb && sample(obj, hero_hit_pose_name(pb), slot, 0.0f, qb);
+    *k = 0.15f;
+    if (ha && hb)  slerp4(x, qa, qb, pw);
+    else if (hb) { memcpy(x, qb, 4 * sizeof(float)); *k *= pw; }
+    else if (ha) { memcpy(x, qa, 4 * sizeof(float)); *k *= 1.0f - pw; }
+    else return 0;
+    return 1;
+}
+static void hero_stack_split(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
+{
+    float base[4] = { *qx, *qy, *qz, *qw }, buf[4], L[4], out[4];
+    memcpy(buf, base, sizeof buf);
+    float wall = hero_wall_contact(), rw = reload_weight();
+    float s0 = 1.0f - wall;
+    if (rw > s0) s0 = rw;
+    if (s_pending && s0 < 1.0f) s0 = 1.0f;
+    if (s_aim > 0.0f) {
+        const char *wc = weapon_wiggle_clip(AIM_WEAPON);
+        float side = 0.5f * s_wig_side, ww = sqrtf(s_wig_fwd * s_wig_fwd + side * side);
+        if (!(wc && pose_wiggle(obj, slot, wc, s_wig_phase, s_wig_fwd, s_wig_run, ww > 1.0f ? 1.0f : ww, L)))
+            memcpy(L, base, sizeof L);
+        aim_layer(obj, slot, &L[0], &L[1], &L[2], &L[3]);
+        float rq[4];
+        if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / 30.0f, rq))
+            slerp4(L, L, rq, rw > 1.0f ? 1.0f : rw);
+        pose_slerp(buf, base, L, s_aim * s0);
+    }
+    float x[4], k = 0.0f, env = 0.0f;
+    if (hero_flinch_target(obj, slot, x, &k, &env)) slerp4(buf, buf, x, k);
+    float w2 = s_aim * (1.0f - wall);
+    if (env > w2) w2 = env;
+    if (wall != 0.0f) { if (rw > w2) w2 = rw; if (s_aim > w2) w2 = s_aim; }
+    static float cache[4][4];
+    pose_split_upper(slot, base, buf, 1.0f, w2 > 1.0f ? 1.0f : w2, cache, out);
+    if (slot == 8 && getenv("HH_HERO_WIGGLE_TRACE")) {
+        static int n = 0;
+        if (n++ % 30 == 0) {
+            float d = fabsf(base[0]*out[0] + base[1]*out[1] + base[2]*out[2] + base[3]*out[3]);
+            fprintf(stderr, "[aim] Jack Stapel: Zielfaktor %.2f Wand %.2f Nachladen %.2f Huelle %.2f vor %.2f Phase %.2f Ziel %.2f -> Knochen 8 um %.1f Grad\n",
+                    s_aim, wall, rw, env, s_wig_fwd, s_wig_phase, s_v, 2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f);
+        }
+    }
+    *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+}
+static int hero_stack_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_HERO_STACK"); on = !(v && v[0] == '0'); }
+    return on && pose_split_on() && hero_wiggle_on();
+}
+
 void hero_aim_pose_bone(const GameObject *obj, int slot,
                         float *qx, float *qy, float *qz, float *qw)
 {
     if (slot < 0 || slot > AIM_BONE_LAST || !hero_aim_pose_enabled()) return;
     int ps = asb_get_player_slot();
     if (ps < 0 || objman_get(objman_get_global(), ps) != obj) return;
+    if (hero_stack_on()) { hero_stack_split(obj, slot, qx, qy, qz, qw); return; }   /* (1124) */
     {   /* (1119) WIGGLE under the aim layer, the stack by ctx+0xfc */
         const char *wc = weapon_wiggle_clip(AIM_WEAPON);
         float L[4], base[4] = { *qx, *qy, *qz, *qw };

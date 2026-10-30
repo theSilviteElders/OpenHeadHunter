@@ -1373,6 +1373,10 @@ static void shadow_volume_pass(void)
     g_sv_ntri = g_sv_nvol = g_sv_lost = 0;
 }
 
+static int g_km_night;
+void kmySetNightVision(int on) { g_km_night = on ? 1 : 0; }
+int  kmyNightVision(void) { return g_km_night; }
+
 static void render_contexts(void)
 {
     if (hh_vtx_probe()) {
@@ -1440,8 +1444,23 @@ static void render_contexts(void)
             g_vtx_any[c] = 0;
         }
     }
+    int rb_cleared = 0;
     for (int i = 0; i < CTX_COUNT; i++) {
+        int green = g_km_night && g_render_order[i] != CTX_LIST;   /* (1137) */
+        if (green && !rb_cleared) {
+            /* the mask keeps whatever red/blue lies underneath -- the clear
+             * colour (a red 154 in S37_39_MALL_SHOP) and the 2D list: zero
+             * them once, so only green remains, as on the DC */
+            GLfloat cc[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
+            glColorMask(GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
+            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glClearColor(cc[0], cc[1], cc[2], cc[3]);
+            rb_cleared = 1;
+        }
+        if (green) glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
         context_flush(g_render_order[i]);
+        if (green) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         /* (869) Opak und Durchstanz sind fertig, Durchscheinendes kommt
          * noch: hier liegt auf dem PVR2 die Auswertung der opaken
          * Modifier-Volume-Liste. */

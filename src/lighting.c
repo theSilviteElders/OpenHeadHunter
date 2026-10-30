@@ -287,7 +287,9 @@ void hh_light_begin_model(const void *model_key)
 
 int hh_lighting_active(void)
 {
-    return g_lighting_enabled && g_asw_lights.count > 0;
+    /* (1137) the night goggles: 0x8c0c434c..0x8c0c43b8 writes 1.0 to every
+     * vertex's light value instead of lighting it -- unlit, full colour */
+    return g_lighting_enabled && g_asw_lights.count > 0 && !kmyNightVision();
 }
 
 /* (654) Candidate lights for the object being drawn.  The ROM gathers a

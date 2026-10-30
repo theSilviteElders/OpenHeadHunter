@@ -225,6 +225,12 @@ void kmySetContextProjection(int ctx, const float *matrix);
 
 // Post-render hook — called after context flush, before swap (for debug overlays etc.)
 void kmySetPostRenderHook(void (*hook)(void));
+/* (1137) the night goggles (DAT_8c147b54): the DC masks every model / strip
+ * vertex colour with 0xff00ff00 -- only green survives (0x8c0c48c2,
+ * 0x8c0c53b0, 0x8c0f1ab0, the decals 0x8c0549e8).  The port masks the
+ * 3D contexts' colour writes to green; the 2D list stays as it is. */
+void kmySetNightVision(int on);
+int  kmyNightVision(void);
 
 /* (924) Der allererste Haken nach den 3D-Kontexten, VOR dem Post-Render-
  * Haken und allen 2D-Schichten: fuer Vollbildflaechen, die der DC im

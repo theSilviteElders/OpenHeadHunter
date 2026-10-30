@@ -67772,3 +67772,28 @@ Offen aus (1119). FUN_8c10fc30 hat dieselbe Gestalt wie das Gegnermodul:
 - Regression 11/15/27 `err=0`.
 
 **Nicht gebaut:** der Faktor `1 − ctx+0x188` (außer bei `ctx+0x194 == 24`); die Feuerblende ist als „Wunsch steht → 1“ vereinfacht.
+
+## (1121) Waffenschichten drehen nur den Oberkörper: Wurzel und Becken behalten den Gang; Berichtigung (1022): FUN_8c08ef88 kennt keinen „Modus 3“
+
+**ROM FUN_8c08ef88(a, b, lo, hi, w, out)** (roh 0x8c08ef88..0x8c08effa): Für die Slots lo..hi gilt `out[i] = slerp(a[i], b[i], w)` (FUN_8c01174c, 16 B je Slot); `out` ist das fünfte Argument auf dem Stapel. Die „3“ in (1022) war die **Untergrenze des Slotbereichs**, kein Modus.
+
+**Schluss beider Waffenschichten** (Gegner 0x8c067a2a..0x8c067b28, Jack 0x8c1106ba..0x8c1107a4):
+- `buf = slerp(Pose, Schicht, w1)` über 0..14 (Gegner w1 = `+0xb0`, 0x8c0678a0; Jack w1 = `ctx+0xfc`·max(…), 0x8c110552).
+- `q = slerp(P2·P1·P0·qo⁻¹, B2·B1·B0·qo⁻¹, w2)`. Die Produkte bilden FUN_8c011616/FUN_8c0115b2; qo ist die Quaternion der Objektmatrix (FUN_8c0ada90, w negiert).
+- `Pose[3..14] = slerp(Pose, buf, w2)`, danach `Pose[2] = q` (16-B-Kopie, 0x8c067b28). w2 = `S[0x20]` = max(`+0xb0`, `+0x13c`, `+0x2d4`), bei Jack `S[0x10]` ≈ `ctx+0xfc`.
+- **Slots 0/1 behalten also die Gangpose.** Die Beine hängen an Slot 1 (Kette 0 → 1 → 2 → 3, Beine ab 15, aus `ACN_SWAT` exportiert). Der Hüftschwung des Gangs bleibt, und die Wirbelsäule übernimmt die ganze 0..2-Ausrichtung der Schicht. Slots 3..14 bekommen insgesamt `w1·w2`.
+
+**Daten:** Wurzel (Slot 0) von WALK gegen die Schichtclips: FODDER WALK_WEAPON/GUN_WIGGLE 14°, Jack WALK/GUN_WIGGLE 20°, WALK/GUN_FIRE_MID 12°. Becken (Slot 1) ≤ 0,7°. Bisher fror der Port mit der Schicht auch das Hüftwiegen ein.
+
+**Port** (`hero_aim_pose.c`):
+- `pose_split_upper()`: Slot 0/1 → Gangpose, merkt sich Pose und buf.
+- Slot 2 → T·(M1·M0)⁻¹ mit T = slerp der beiden Kettenorientierungen, in derselben Reihenfolge, in der `object.c` verkettet (Kind zuerst, `mul_3x4(welt, lokal, eltern)`; qo kürzt sich heraus).
+- Slots 3.. → slerp mit w1·w2.
+- Genutzt im WIGGLE-Stapel von Gegnern (w1 = w2 = Pegel) und Jack (w1 = Zielfaktor·k, w2 = Zielfaktor). Kontrollarm `HH_POSE_SPLIT=0`.
+
+**Messung:**
+- S05_LAB, Bild 330 (Abzug, Gehen): Das Becken dreht sich mit dem Gang, der Oberkörper hält die Waffe nach vorn, kein Knick (gegen das Bild aus (1120)).
+- S48_HQ_2-Kampftest: 10 Treffer, keine NaN.
+- Regression 11/15/27 `err=0`.
+
+**Offen:** Jacks Trefferzuckung (1022) und das Nachladen liegen im Port weiter auf 0..14 und hinter dem Stapel. Auf der DC sitzen sie im Puffer und gehen mit durch den Schluss, wirken also auf 0/1 gar nicht.

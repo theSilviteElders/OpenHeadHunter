@@ -68097,3 +68097,10 @@ Die Richtungen bestätigen die Namen: +x = links, −x = rechts, −z = vorn.
 - **Mit Waffe oben** gilt: X gehalten → kein Seitwärtsmodus (`S[0x78] = 1`, `ctx+0xb0 = 0`). Nur wenn X und die Hocktaste zusammen gedrückt sind (nicht hockend), schiebt der Zeitgeber `ctx+0x218` (5/G Takte) den Wechsel auf.
 - **Ohne Waffe:** X → `S[0x78]`, sonst `ctx+0xb0 = 1` ohne `S[0x74]`; diesen zweiten Zweig liest (718) als die zweite Steuerart.
 - **Port:** `jack_strafe_mode()` verlangt zusätzlich `!hero_target_x_held()`. Die Schonfrist ist nicht gebaut. Regression 11/15/27 `err=0`; mit X gehalten ist nicht gemessen.
+
+**Nachtrag (1134), Raten im Mischer** (FUN_8c10c266):
+- Seitwärtsclips: `S[0x24]` = 170/((fps>>1)·120), gesetzt bei 0x8c10c33c, **ohne** Zielfaktor.
+- Gangclip: 238·(1,5 − 0,5·`ctx+0xfc`)/((fps>>1)·120), bei 0x8c10c8b6.
+- Ob und wie diese Raten Jacks Weg bestimmen, bleibt offen. Den Phasentakt liefert `Pose+0x41c`, dessen Setzer statisch nicht gefunden ist (1065).
+- Im Original gemessen (1065): Gehen 4,5 E je Bild, ein Gangzyklus 120 E. Die Summe von WALK-POS2 ist 160; der Clip läuft also nicht 1:1 mit seiner Wurzelspur.
+- Das Seitwärtstempo des Ports (Faktor 1,25 auf das Tempo mit Waffe) bleibt eine Schätzung aus POS2. Prüfen ließe es sich nur mit Flycast (Phase `ctx+0x2c` und Lage `ctx+0x50` beim Seitwärtsgehen mit R gehalten, Nutzer am Pad).

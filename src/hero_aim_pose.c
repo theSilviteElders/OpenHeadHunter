@@ -556,6 +556,12 @@ static int sample_frame(const GameObject *obj, const char *name, int slot, int f
     return 0;
 }
 
+/* (1122) one clip frame for a slot, for layers outside this file */
+int pose_clip_frame(const GameObject *obj, int slot, const char *clip, int frame, float q[4])
+{
+    return sample_frame(obj, clip, slot, frame, q);
+}
+
 /* (1119) THE WIGGLE POSE, class-0 weapon module 0x8c067202..0x8c067470.
  * The clip is a set of three poses: frame 1 the gun held ready, 0 and 2
  * the swing to either side (FODDER_GUN_WIGGLE has 11 frames, 3.. repeat 2).

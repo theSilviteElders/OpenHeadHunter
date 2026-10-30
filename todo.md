@@ -67804,3 +67804,37 @@ Offen aus (1119). FUN_8c10fc30 hat dieselbe Gestalt wie das Gegnermodul:
 - Danach mal `(1 − ctx+0x188)`, außer bei `ctx+0x194 == 24`. Bei 0 wird alles übersprungen (0x8c10feec).
 
 Folge: Bei gesenkter Waffe (`ctx+0xfc` = 0) und ohne Wand zeigt die DC das Nachladen nicht; die Zuckung trägt sich über `ctx+0x2e4` selbst. Der Port legt das Nachladen unabhängig vom Zielfaktor auf. Ob Jack auf der DC mit gesenkter Waffe überhaupt nachlädt, ist nicht geprüft. Nicht umgebaut.
+
+## (1122) Gegner zucken bei Treffern 0,2 s mit halber Kraft, statt den ganzen SHOT-Clip zu spielen; Schmerzlaut `Enemies\Hit1..5` gebaut; Berichtigung (644)
+
+**ROM:**
+- FUN_8c05b28c (Treffer am Gegner) endet bei jedem Treffer mit **FUN_8c0fdf52(ai, Flugrichtung, 1)** (0x8c05b52c).
+- **Setzer** (0x8c0fdf52..0x8c0fe1a0): Läuft schon eine Zuckung (`ai+0x2c8`), passiert nichts. Sonst `+0x2c8 = 1`, `+0x2d4 = 0`, `+0x2d8 = 1` (steigend).
+  - `+0x2d0` = atan2(x, z) der Flugrichtung. Bei |`+0x2d0` − `+0x74`| < 90° gilt `+0x2cc = 1` (Clip 18 SHOT_BACK), sonst 0 (Clip 17 SHOT_FRONT).
+  - Danach `FUN_8c0faf9c(ai, 0,15, 0)` (ungelesen).
+- **Schmerzlaut** für die Klassen 0..2: Gruppe `G_8c24010c` = `Enemies\Hit1..5` (FUN_8c076420, Strings 0x8c139b94..d4). Er spielt per FUN_8c0d6228 am Gegner mit Lautstärke 1,0 und Reichweite 100..1000, wenn drei Bedingungen gelten:
+  - Flagge 0x84/255 ist aus (FUN_8c07100c),
+  - `FUN_8c0b6cc4(0, 1) == 0` (50 %),
+  - `G_8c14a220 > G_8c152100`.
+  
+  Danach gilt eine Sperre von 30 Takten (Literale 0,5/30,0 bei 0x8c0fe18c/190), **global** für alle Gegner.
+- **Hülle** im Waffenmodul (0x8c068694..0x8c06875c), je Takt:
+  - Steigend: `+0xa4 = 0` (kein Laufen), `+0x2d4 += 0,8·(1 − x)`; über 0,9 kippt sie.
+  - Fallend: `x *= 0,5`; unter 0,1 ist sie aus (`+0x2c8 = 0`).
+- **Pose** (0x8c06797e..0x8c067a24): Bild 0 von Clip 17/18 kommt mit `0,5·+0x2d4` auf den Waffenpuffer. `+0x2d4` geht in das Schlussgewicht max(`+0xb0`, `+0x13c`, `+0x2d4`) ein (1121). Bei Pegel 0 kopiert 0x8c0678aa die Pose in den Puffer, und die Zuckung wirkt trotzdem.
+
+**Berichtigung (644):** Die DC spielt `GUN_SHOT_FRONT/BACK` nie als ganzen Clip. Ein Treffer ist ein Ruck des Oberkörpers über 6 Takte mit halber Kraft. Die eigentliche Trefferreaktion ist das Stolpern (Postfach 0x400, (653)/(1012)) oder die Antwort des Profils auf Shot 0x40; beides baut der Port schon.
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_flinch_start()` wird in `asb_enemy_hit` gerufen. Die Vorne/hinten-Wahl nimmt die Port-Geometrie aus (644): Schütze vor dem Gegner → FRONT.
+- `asb_enemy_flinch_tick()` steppt die Hülle in ganzen 30-Hz-Takten (`asb_ai_ticks`) und hängt den Clip nach Clipwechseln wieder an. Ohne das warf das gleichzeitige Stolpern die Zuckung hinaus.
+- Der Knochenhaken legt die Zuckung auf den Puffer und mischt über `pose_split_upper()`. Neu in `hero_aim_pose.c`: `pose_clip_frame()`.
+- Kontrollarm `HH_ENEMY_FLINCH=0` (oder `HH_POSE_SPLIT=0`): der ganze Clip wie bisher. Sonde `HH_ENEMY_FLINCH_TRACE=1`.
+
+**Messung S48_HQ_2:**
+- `HH_HIT_ENEMY=200:0:1 HH_HIT_ONCE=1`: Gegner 0 zuckt (`FODDER_GUN_SHOT_FRONT`), Hülle 0 → 0,80 → 0,96 → 0,48 → 0,24 → 0,12 → aus. Gleichzeitig stolpert er aus seinem Profil (`STUMBLE_BACKWARDS`), und die Zuckung bleibt darüber erhalten.
+- Dauertreffer: 9 Treffer → 9 Zuckungen, 3 Schmerzlaute (`Hit4`, `Hit4`, `Hit1`, alle „spielt“).
+- Kampftest: 10 Treffer.
+- Regression 11/15/27 `err=0`.
+
+**Nicht gebaut:** FUN_8c0faf9c(ai, 0,15, 0); die Schicht `+0x13c` (Clip `+0x14c` bei Bild `+0x148`, 0x8c067912..0x8c06796e).

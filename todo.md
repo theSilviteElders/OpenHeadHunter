@@ -68176,3 +68176,9 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 - `.claude/work/nv_script.png`. Regression 11/15/27 `err=0`.
 
 **Offen:** Wer 96/23 setzt. Im ganzen Korpus gibt es keinen Literal-Setzer (`API[272](96, 23, 1)`), nur Löscher in S37_39_MALL_SF/_SF_B. In Frage kommen berechnete Argumente, AGD-Schalter oder das ROM.
+
+**Nachtrag (1137), wer 96/23 setzt: niemand.**
+- Bank 0x60 ist rein skriptseitig; kein ROM-Code nennt sie (Flaggenzensus, Gedächtnis „Flaggen: EIN Array“).
+- Im ganzen Korpus (einschließlich der SXX-Level von Disc 2) gibt es nur zwei `API[272]`-Aufrufe mit berechneten Operanden, keinen in der Mall. Literal kommt 96/23 nur als Löschen vor (S37_39_MALL_SF/_SF_B) und als Abfrage in MALL_SHOP.
+- **Der Brillenzweig in MALL_SHOP ist also im fertigen Spiel nicht erreichbar.** Benutzt der Spieler dort die Brille, wechselt nur der Nebel nach (200, 250, 200) bzw. zurück (Zweig ohne 96/23).
+- Erreichbar ist die Nachtsicht nur auf Disc 2 (SXX_LAB_UGROUND/_CATHEDRAL, außerhalb des Rahmens). Der Port-Einbau aus (1137) bleibt richtig, wirkt auf cd1 aber nur über die Sonden.

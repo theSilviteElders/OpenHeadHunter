@@ -68072,3 +68072,21 @@ Folge aus (1132), beim Aufbau des Tests gefunden. **Spielfehler im Port:** Beweg
 - S48_HQ_2 (`HH_HERO_GOTO=600:-9400:495:650:-1.5708 HH_AIM_TEST=650:900 HH_WALK_DIR=680:780:0:1`): Aufschaltung auf Gegner 0. Jack geht in +z von z 650 nach 759 (vorher lief er in +x auf den Gegner zu) und blickt dabei zum Ziel (Gier −73° → −46°). Clips: `STRAFE_RIGHT` rückwärts (Weg 107° links), danach `STRAFE_RIGHT_FORWARD` rückwärts (130° links hinten).
 - S05_LAB ohne Aufschaltung (`HH_AIM_TEST=1`): Weg +x, fast vorwärts → WALK, Gier bleibt −80°. Weg +z → `STRAFE_RIGHT` rückwärts, Gier bleibt −80°.
 - Kampftest S48 (Waffe unten): 10 Treffer. Regression 11/15/27 `err=0`.
+
+## (1134) Jacks Seitwärtstempo aus POS2: 150 statt 120 E/s
+
+POS2 Slot 0 ist die Geschwindigkeit je Bild in Körperachsen (Blick −z), `.claude/work/aoapos`:
+
+| Clip | Slot 0 je Bild | Tempo bei 30 fps |
+|---|---|---|
+| WALK | (0, −4,0) | 120 (= Port-Gang) |
+| STRAFE_LEFT_FORWARD | (+3,6, −3,5) | 150 |
+| STRAFE_RIGHT_FORWARD | (−3,6, −3,6) | 153 |
+| STRAFE_RIGHT | (−5,0, 0) | 150 |
+| STRAFE_RIGHT_BACKWARD | (−3,8, +3,3) | 151 |
+
+Die Richtungen bestätigen die Namen: +x = links, −x = rechts, −z = vorn.
+
+**Port** (WIP `game_main.c`, Seitwärtsmodus aus (1133)): Ein Seitwärtssektor geht mit dem 1,25-fachen Gangtempo. Der Waffenfaktor (1,5 − 0,5·f)/1,5 bleibt darauf; ob er auf der DC auch die Seitwärtsclips bremst, ist nicht gelesen. Kontrollarm `HH_JACK_STRAFE_PACE=0`.
+
+**Messung S05_LAB** (`HH_AIM_TEST=1 HH_WALK_DIR=150:250:0:1`): 33 Einheiten je 20 Bilder statt 27 (Verhältnis 1,22–1,25). Regression 11/15/27 `err=0`.

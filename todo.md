@@ -67653,3 +67653,22 @@ Kein Umbau. Wer künftig `obj_local_to_world` auf eine Figur anwendet, bekommt l
 - 60 s, alle Gegner: höchstens 3 Clips je Objekt; die Liste wächst nicht.
 - Kampf (`HH_HERO_GOTO` vor Gegner 0, 30 s): je 10 Treffer mit und ohne.
 - Regression 11/15/27 `err=0`.
+
+## (1116) Gegner gehen in Blickrichtung und wenden im Bogen
+
+**ROM:**
+- Die DC multipliziert die Wurzelspur auf die Gegnermatrix (1110), und die ist um `ai+0x74` gedreht, das der Drehfilter (1114) dem Ziel hinterherführt.
+- FUN_8c01dae6(Gegner, Toleranz, Tempo) setzt die Zielgier bei jedem Aufruf neu auf das Ziel (0x8c01dc1e/0x8c01dc22). Ankunft heißt Abstand² < Toleranz² (FUN_8c01de60).
+- Die Toleranz kommt aus dem Goal-Satz (`+0x2c`, Rufer 0x8c0dd6fc/0x8c05a6b2), also aus dem Skript, das Tempo aus `+0x70`.
+- Eine Wende ist damit eine Verfolgungskurve und kein Drehen auf der Stelle mit seitlichem Schieben.
+
+**Port** (WIP `asb_api.c`): `asb_enemy_move_dir()`. Die drei Schrittstellen (`asb_enemy_step_towards`, Patrouille, Nachforschen) gehen entlang `e->yaw_cur`, der gefilterten Gier des letzten Bilds.
+- **Schutz des Ports:** Innerhalb von Toleranz + 60 (etwa drei Wenderadien beim Gehen) geht der Schritt wieder gerade aufs Ziel. Die Ankunftsradien der eigenen Port-Wege sind nicht die der DC, und ohne den Schutz könnte ein Gegner ums Ziel kreisen.
+- Kontrollarm `HH_ENEMY_ARC=0`; ohne Drehfilter (`HH_ENEMY_TURN=0`) ist der Bogen ebenfalls aus.
+
+**Messung:**
+- S48_HQ_2, Gegner 0 an der Wende von +x nach −z (`HH_ENEMY_POS_EVERY=6`):
+  - mit Bogen x −9163 → −9120, z 669 → 630 über Bild 582..636, bei Gier −1,57 → −0,27; er läuft rund 50 über den Knick hinaus;
+  - Kontrollarm: rechtwinkliger Knick bei x −9172, die Gier läuft nach (seitliches Schieben).
+- 60 s ohne Wegabbruch (`makes no progress`): S48_HQ_2 0; S37_39_MALL_SHOP (22) 0, mit 9 Gegnern, davon 6 auf Streife mit je 2200–5700 Weg.
+- Regression 11/15/27 `err=0`.

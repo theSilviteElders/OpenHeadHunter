@@ -67748,3 +67748,27 @@ Auf cd1 hörbar ist davon nur MA_CUT08, ein leiser Anlauf (Effektivwert in den e
 - Regression 11/15/27 `err=0`.
 
 **Nicht gebaut:** Jacks WIGGLE (FUN_8c10fc30, gleiche Gestalt, `hero_aim_pose.h` „nicht gebaut“); die Schichten `+0x13c` und `+0x2c8`/`+0x2d4` (0x8c067912..0x8c067a24) und der Matrixteil 0x8c067a38..0x8c067b14 (Knochen 3..14, Gewicht `S[0x20]` = max(`+0xb0`, `+0x13c`, `+0x2d4`)).
+
+## (1120) Jacks WIGGLE: Mit gehaltenem Abzug hält er die Waffe in Bereitschaft, und sie wippt im Schritt
+
+Offen aus (1119). FUN_8c10fc30 hat dieselbe Gestalt wie das Gegnermodul:
+- **Wackelclip** aus der Waffenzeile +24 (Tabelle 0x8c15213c, `weapon_wiggle_clip()`), Phase `ctx+0x110` = `ctx+0x2c` + 0,25 (0x8c1058ea). Ausschlag mal `ctx+0xe4` < 0 ? 0,5 : 0,75 − 0,25·`ctx+0xec` (0x8c10fef2..0x8c110050).
+- Auf Bild 1 gelegt mit **min(1, √(e4² + (e8/2)²))**, also Vorwärts- und Seitenanteil (0x8c11014a..0x8c110194), statt `+0x9c` wie beim Gegner.
+- Darüber liegt die Zielschicht mit `ctx+0x104` (0x8c110386..ae). Der Stapel kommt mit **`ctx+0xfc` · max(1 − `ctx+0x328`, Nachladeblende, Feuerblende)** auf die Fortbewegungspose (0x8c110514..0x8c110552). Bei `ctx+0xfc` = 0 gibt es gar keine Schicht (0x8c10feec).
+- `ctx+0xe4`/`+0xe8`/`+0xec` steigen um 0,3 je Takt (0x8c104d34.., 0x8c104e84..).
+
+`ctx+0xfc` ist der Zielfaktor des Abzugs (792). Hält Jack den Abzug ohne Aufschaltung, zeigt die DC also die Bereitschaftshaltung; der Port zeigte bis zur Aufschaltung nur den Gehclip.
+
+**Port** (`hero_aim_pose.c`):
+- `wiggle_tick()` führt die drei Gewichte nach dem eigenen Gangclip (WALK* vorwärts, RUN vorwärts + Lauf, STRAFE* seitwärts) und die Phase.
+- `hero_aim_pose_bone()` baut WIGGLE → Zielen und legt es mit Zielfaktor · max(1 − Wandkontakt, Nachladen, Wunsch) auf. Nachladen und Zuckung laufen wie bisher danach.
+- `pose_wiggle()` hat dafür ein eigenes Schlussgewicht bekommen.
+- Kontrollarm `HH_HERO_WIGGLE=0`, Sonde `HH_HERO_WIGGLE_TRACE=1`.
+
+**Messung S05_LAB** (`HH_AIM_TEST=1 HH_WALK_TEST=150:450`):
+- Stehend mit Abzug: Knochen 8 liegt 43° neben der Grundpose.
+- Gehend wippt er im Schritttakt zwischen 44° und 59° (Phase 0,05 → 56,6°, 0,26 → 59,5°, 0,64 → 45,5°). Nach dem Anhalten fällt der Vorwärtsanteil über 0,52 auf 0.
+- Bild 330: Jack hält die Waffe vor dem Körper; im Kontrollarm hängen die Arme mit der Pistole an der Seite.
+- Regression 11/15/27 `err=0`.
+
+**Nicht gebaut:** der Faktor `1 − ctx+0x188` (außer bei `ctx+0x194 == 24`); die Feuerblende ist als „Wunsch steht → 1“ vereinfacht.

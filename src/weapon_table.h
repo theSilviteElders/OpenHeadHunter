@@ -113,6 +113,9 @@ float weapon_aim_height(float pitch);
 /* The fire clip for Jack: "GUN_FIRE_MID" and its high/low siblings.
  * aim = weapon_aim_height(); NULL when the weapon has no clips. */
 const char *weapon_fire_clip(int weapon, float aim);
+/* (1119) the row's wiggle clip (+24): GUN_WIGGLE / HW_WIGGLE / GRENADE_WIGGLE;
+ * NULL when the weapon has none */
+const char *weapon_wiggle_clip(int weapon);
 
 /* (724) FUN_8c0fffbe: the aim-assist radius the DC allows at a given
  * distance between the shooter and the target -- a piecewise ramp with

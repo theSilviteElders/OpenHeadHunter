@@ -65,4 +65,13 @@ int   pose_reload_layer(const struct GameObject *obj, int slot, const char *clip
 int   pose_aim_layer(const struct GameObject *obj, int slot, const char *mid, const char *other, float h,
                      float frame, float w, float *qx, float *qy, float *qz, float *qw);
 
+/* (1119) out = slerp(a, b, t), t clamped to [0,1] */
+void  pose_slerp(float out[4], const float a[4], const float b[4], float t);
+
+/* (1119) an enemy's WIGGLE pose (the gun held ready, swinging with the
+ * steps) for slot 0..14: phase c = gait phase + 0.25, walk = ai+0x9c,
+ * run = ai+0xa4.  Returns 1 with q filled. */
+int   pose_wiggle(const struct GameObject *obj, int slot, const char *clip, float c, float walk, float run,
+                  float q[4]);
+
 #endif

@@ -190,6 +190,7 @@ typedef struct GameObject {
     int   blend_prev_clip;
     float blend_prev_time;
     float blend_alpha;              /* 0 = fully old clip, 1 = fully new clip (done) */
+    float blend_dur;                /* (1115) seconds for this blend; 0 = ANIM_BLEND_DURATION */
 
     /* Horizontal-collision state (objman_horizontal_collision_object,
      * object.c) — the last XZ position confirmed clear of wall geometry.

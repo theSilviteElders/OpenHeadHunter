@@ -67633,3 +67633,23 @@ Kein Umbau. Wer künftig `obj_local_to_world` auf eine Figur anwendet, bekommt l
 - Regression 11/15/27 `err=0`.
 
 **Offen:** Auf der DC geht der Gegner in Blickrichtung (Wurzelspur in Gegnerachsen, (1110)) und läuft daher in einem Bogen. Im Port gehen die Schrittfunktionen weiter gerade aufs Ziel, er dreht sich also während der Wende im Gehen nach. Den Bogen habe ich nicht gebaut, denn die Ankunftsradien des Ports sind nicht die der DC: Bei Toleranz 10 könnte er ums Ziel kreisen.
+
+## (1115) Stand ↔ Gang ↔ Lauf blenden über 0,11 s statt hart zu schneiden
+
+**ROM** (KI-Takt FUN_8c0fb6f0, 0x8c0fb85a..0x8c0fbb3e): `+0x240` = Wunschtempo `+0x314` / 2.
+- Das Gewicht Stand → Gang `+0x9c` steigt linear um 0,3 je Logiktakt auf min(2·`+0x240`, 1) und fällt um 0,3·(Ziel − w) je Takt (unter 0,01 → 0).
+- Erst bei `+0x9c == 1` und `+0x240 > 0,5` mischt `+0xa4` (Gang → Lauf) auf (`+0x240` − 0,5)·2.
+- Ein Wechsel dauert also etwa 3,3 Takte, 0,11 s. Der Port schnitt mit `obj_play_anim` hart, und das gab das alte `AoaAnim` dabei frei.
+
+**Port:**
+- `asb_enemy_blend_clip()` (WIP `asb_api.c`) wird in `asb_enemy_set_walk` statt `obj_play_anim` aufgerufen. Der neue Clip kommt an die Clipliste des Objekts (oder wird dort beim Namen wiedergefunden), und `obj_blend_to_clip()` blendet über.
+- Neues Feld `GameObject.blend_dur` (`object.h`, 0 = `ANIM_BLEND_DURATION` 0,25 s; WIP `object.c` liest es).
+- Ab 12 Clips fällt es auf den harten Wechsel zurück.
+- Nicht nachgebaut ist die dauerhafte Mischung bei einem Wunschtempo zwischen den Stufen.
+- Kontrollarm `HH_ENEMY_GAIT_BLEND=0`; `HH_ENEMY_POS_EVERY` druckt Blendstand und Clipzahl.
+
+**Messung S48_HQ_2:**
+- Gegner 0, `STAND → WALK` bei Bild 183: Blende 0,15 → 1,00 über 7 Bilder.
+- 60 s, alle Gegner: höchstens 3 Clips je Objekt; die Liste wächst nicht.
+- Kampf (`HH_HERO_GOTO` vor Gegner 0, 30 s): je 10 Treffer mit und ohne.
+- Regression 11/15/27 `err=0`.

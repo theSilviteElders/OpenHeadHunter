@@ -67884,3 +67884,20 @@ Kontrollarm `HH_HERO_STACK=0`; die Sonde `HH_HERO_WIGGLE_TRACE=1` druckt jetzt a
 - S05_LAB mit Abzug und Gehen: Knochen 8 bei 43,1° im Stand, 44,8 → 55,6 → 51,9° im Gehen. Das Bild bei Bild 330 gleicht dem aus (1121).
 - S48-Kampftest: 10 Treffer, keine NaN. Eine Zuckung bei Zielfaktor 0 ist sichtbar (Hülle 0,11).
 - Regression 11/15/27 `err=0`.
+
+## (1125) Ganzkörper-Animationen blenden die Waffenschicht aus (`ai+0x108`); hockende Gegner behalten sie
+
+**ROM:**
+- **FUN_8c0fb460** (`Play_Other_Anim`: Stolpern, Stürze, Rollen, Aufstehen) setzt `ai+0x108 = 0,0001`, `+0x10c = 1/n_ein`, `+0x110 = 1/n_aus`, `+0x11c` = Clip (0x8c0fb49c..0x8c0fb530). Der KI-Takt steppt `+0x108` (0x8c0fc164..0x8c0fc1f0).
+- **Waffenmodul** (roh 0x8c06719a..0x8c0671e0): Das Schlussgewicht `S[0x20]` = max(`+0xb0`, `+0x13c`, `+0x2d4`) wird mit **(1 − `+0x108`)** multipliziert, außer wenn `+0x11c` gleich `+0x234` (u16) ist.
+- `+0x234` ist der **Hockclip**: Bei `+0x330` setzt der Takt `+0x11c = +0x234` (0x8c0fbdc2, die Hocke aus (1118)).
+- **Folge:** Während einer Ganzkörper-Einmalanimation weichen Waffenhaltung, Zielen, Zuckung und Wurfeinblendung ihr. Ein hockender Gegner behält sie.
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_other_tick()` steppt `other_w` mit 1/3 je Takt zu `e->reacting` hin. Stolpern übergibt n_ein = 3 (1012); `reacting` setzen die Einmalclips, die Hockruhe nicht.
+- Der Knochenhaken multipliziert w2 damit.
+- Kontrollarm `HH_ENEMY_BODY_MASK=0`. Die Zuckungssonde druckt jetzt auch das Ganzkörpergewicht.
+
+**Messung S48_HQ_2** (`HH_HIT_ENEMY=200:0:1 HH_HIT_ONCE=1`): Die Zuckung steigt 0 → 0,80, gleichzeitig beginnt das Stolpern. Sichtbar bleiben 0,80 → 0,64 → 0,16 → 0, weil das Ganzkörpergewicht über 0,33 und 0,67 auf 1 steigt. Kampftest 10 Treffer, Regression 11/15/27 `err=0`.
+
+**Nebenbefund:** Die Gangblende aus (1115) fällt ab 12 Clips auf harte Schnitte zurück. Im Kampf erreicht Gegner 0 genau 12, aber `WALK` steht dann schon in der Liste, also gibt es keinen Schnitt. Eine Grenze von 24 änderte nichts und ist zurückgenommen.

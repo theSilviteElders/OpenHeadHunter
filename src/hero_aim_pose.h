@@ -65,6 +65,14 @@ int   pose_reload_layer(const struct GameObject *obj, int slot, const char *clip
 int   pose_aim_layer(const struct GameObject *obj, int slot, const char *mid, const char *other, float h,
                      float frame, float w, float *qx, float *qy, float *qz, float *qw);
 
+/* (1121) the weapon layer's end, FUN_8c08ef88 + the slot-2 product: slots
+ * 0/1 keep `base` (store into cache), slot 2 gets the layer's 0..2 chain
+ * orientation, slots 3.. slerp(base, layer, w1 * w2).  Call in slot order
+ * 0, 1, 2, ... with one cache per object. */
+int   pose_split_on(void);
+void  pose_split_upper(int slot, const float base[4], const float layer[4], float w1, float w2,
+                       float cache[4][4], float out[4]);
+
 /* (1119) out = slerp(a, b, t), t clamped to [0,1] */
 void  pose_slerp(float out[4], const float a[4], const float b[4], float t);
 

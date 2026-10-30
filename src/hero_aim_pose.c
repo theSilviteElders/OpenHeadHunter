@@ -351,7 +351,9 @@ void hero_aim_pose_bone(const GameObject *obj, int slot,
             if (rw > k) k = rw;
             if (s_pending && k < 1.0f) k = 1.0f;
             float out[4];
-            pose_slerp(out, base, L, s_aim * k);
+            static float split_cache[4][4];
+            if (pose_split_on()) pose_split_upper(slot, base, L, s_aim * k, s_aim, split_cache, out);   /* (1121) */
+            else pose_slerp(out, base, L, s_aim * k);
             if (slot == 8 && getenv("HH_HERO_WIGGLE_TRACE")) {
                 static int n = 0;
                 if (n++ % 30 == 0) {
@@ -452,6 +454,89 @@ int pose_reload_layer(const GameObject *obj, int slot, const char *clip, float f
 void pose_slerp(float out[4], const float a[4], const float b[4], float t)
 {
     slerp4(out, a, b, t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t);
+}
+
+/* (1121) THE UPPER-BODY SPLIT.  FUN_8c08ef88(a, b, lo, hi, w, out) is
+ * `out[i] = slerp(a[i], b[i], w)` for slots lo..hi (FUN_8c01174c, 16 bytes
+ * a slot; not a "mode" -- (1022) read the 3 that way).  Both weapon layers
+ * end the same way (enemy 0x8c067a2a..0x8c067b28, hero 0x8c1106ba..
+ * 0x8c1107a4):
+ *     buf     = slerp(pose, layer, w1)          slots 0..14 (0x8c0678a0)
+ *     q       = slerp(P2 P1 P0 qo^-1, B2 B1 B0 qo^-1, w2)   (FUN_8c011616 /
+ *               FUN_8c0115b2 products, qo = the object matrix's quaternion,
+ *               w negated)
+ *     pose    = slerp(pose, buf, w2)            slots 3..14 only
+ *     pose[2] = q                               (the 16-byte copy at 0x8c067b28)
+ * Slots 0 and 1 keep the locomotion: root and pelvis carry the legs (15..
+ * hang off slot 1), so the walk's hip sway stays; the spine takes the
+ * layer's whole 0..2 orientation.  The port's skeleton is the same chain
+ * 0 -> 1 -> 2 -> 3, so slot 2 becomes T (M1 M0)^-1 with T the slerp of the
+ * two chain orientations (row vectors, child first, as object.c composes;
+ * qo cancels).  w1 * w2 is the slots 3..14 weight.  HH_POSE_SPLIT=0 = alt
+ * (the layer on 0..14 with one weight). */
+static void q_to_m3(const float q[4], float m[9])
+{
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    m[0] = 1 - 2*(y*y + z*z); m[1] = 2*(x*y - w*z);     m[2] = 2*(x*z + w*y);
+    m[3] = 2*(x*y + w*z);     m[4] = 1 - 2*(x*x + z*z); m[5] = 2*(y*z - w*x);
+    m[6] = 2*(x*z - w*y);     m[7] = 2*(y*z + w*x);     m[8] = 1 - 2*(x*x + y*y);
+}
+static void m3_to_q(const float m[9], float q[4])
+{
+    float tr = m[0] + m[4] + m[8];
+    if (tr > 0.0f) {
+        float s = sqrtf(tr + 1.0f) * 2.0f;
+        q[3] = 0.25f * s; q[0] = (m[7] - m[5]) / s; q[1] = (m[2] - m[6]) / s; q[2] = (m[3] - m[1]) / s;
+    } else if (m[0] > m[4] && m[0] > m[8]) {
+        float s = sqrtf(1.0f + m[0] - m[4] - m[8]) * 2.0f;
+        q[3] = (m[7] - m[5]) / s; q[0] = 0.25f * s; q[1] = (m[1] + m[3]) / s; q[2] = (m[2] + m[6]) / s;
+    } else if (m[4] > m[8]) {
+        float s = sqrtf(1.0f + m[4] - m[0] - m[8]) * 2.0f;
+        q[3] = (m[2] - m[6]) / s; q[0] = (m[1] + m[3]) / s; q[1] = 0.25f * s; q[2] = (m[5] + m[7]) / s;
+    } else {
+        float s = sqrtf(1.0f + m[8] - m[0] - m[4]) * 2.0f;
+        q[3] = (m[3] - m[1]) / s; q[0] = (m[2] + m[6]) / s; q[1] = (m[5] + m[7]) / s; q[2] = 0.25f * s;
+    }
+}
+static void m3_mul(const float a[9], const float b[9], float o[9])
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            o[r*3+c] = a[r*3]*b[c] + a[r*3+1]*b[3+c] + a[r*3+2]*b[6+c];
+}
+int pose_split_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_POSE_SPLIT"); on = !(v && v[0] == '0'); }
+    return on;
+}
+void pose_split_upper(int slot, const float base[4], const float layer[4], float w1, float w2,
+                      float cache[4][4], float out[4])
+{
+    if (slot == 0 || slot == 1) {                       /* the locomotion stays */
+        memcpy(cache[slot * 2], base, 4 * sizeof(float));
+        slerp4(cache[slot * 2 + 1], base, layer, w1 < 0.0f ? 0.0f : w1 > 1.0f ? 1.0f : w1);   /* buf */
+        memcpy(out, base, 4 * sizeof(float));
+        return;
+    }
+    if (slot == 2) {
+        float b2[4], m0[9], m1[9], m2[9], t01[9], pc[9], bc[9], qp[4], qb[4], qt[4], mt[9], inv[9], x[9];
+        slerp4(b2, base, layer, w1 < 0.0f ? 0.0f : w1 > 1.0f ? 1.0f : w1);
+        q_to_m3(cache[2], m1); q_to_m3(cache[0], m0); m3_mul(m1, m0, t01);
+        q_to_m3(base, m2); m3_mul(m2, t01, pc);                         /* P2 P1 P0 */
+        {   float n1[9], n0[9], u[9];
+            q_to_m3(cache[3], n1); q_to_m3(cache[1], n0); m3_mul(n1, n0, u);
+            q_to_m3(b2, m2); m3_mul(m2, u, bc); }                       /* B2 B1 B0 */
+        m3_to_q(pc, qp); m3_to_q(bc, qb);
+        slerp4(qt, qp, qb, w2 < 0.0f ? 0.0f : w2 > 1.0f ? 1.0f : w2);
+        q_to_m3(qt, mt);
+        for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) inv[r*3+c] = t01[c*3+r];
+        m3_mul(mt, inv, x);
+        m3_to_q(x, out);
+        return;
+    }
+    float w = w1 * w2;
+    slerp4(out, base, layer, w < 0.0f ? 0.0f : w > 1.0f ? 1.0f : w);
 }
 
 /* one keyframe of a clip by its frame index (FUN_8c07eb2c with a whole

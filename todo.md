@@ -68012,3 +68012,22 @@ Gegenstück zu (1125), nach dem Nachtrag dort. FUN_8c10fc30 0x8c10febe..0x8c10fe
 - Während `CROUCH_ROLL_LEFT`: Körper 1,00, Knochen 8 bei 3,3°.
 - Nach dem Ende (Bild 21 von 24): wieder 42,5–44,0°.
 - Kampftest S48: 10 Treffer. Regression 11/15/27 `err=0`.
+
+## (1131) Jack tritt beim Drehen auf der Stelle (Gegenstück zu (1126))
+
+**ROM** FUN_8c10c266:
+- **Bedingung** (0x8c10c6a8..0x8c10c8d4): `|ctx+0xe4| < 0,9` und Lenkwert `ctx+0xe0 ≠ 0`.
+- **Drehpose stehend:** `STAND` Bild 0 (Zeile 0), darauf `WALK` (Zeile 4) mit **0,45**, Phase je Takt um 170/((fps>>1)·120). Literale 0,45/120/170 bei 0x8c10c73c/7d4/7d8.
+- **Hockend** (`ctx+0x1fc`): `CROUCH_STAND` (Zeile 26) und `CROUCH_STAND_ROTATE`, bei `ctx+0xe0 ≥ 0` rückwärts (Flagge `S[0x1c]`, 0x8c10c82c).
+- **Auflage** auf die Gangpose mit **1 − (1 − |`ctx+0xe0`|)³** (0x8c10d83e..0x8c10d868).
+- `ctx+0xe0` ist der aus der Drehung abgeleitete Lenkwert aus (718), den `hero_turn_steer()` schon führt.
+
+**Port** (`hero_aim_pose.c`):
+- `hero_turn_step_bone()` greift in `hero_aim_pose_bone()` vor der Waffenschicht für **alle** Slots, die Beine eingeschlossen.
+- Die HW-Fassungen kommen über `weapon_clip_variant`, `ctx+0xe4` = Vorwärtsanteil aus `wiggle_tick` (1120).
+- Kontrollarm `HH_HERO_TURN_STEP=0`, Sonde `HH_HERO_TURN_TRACE=1` (`=2`: jede Zeile).
+
+**Messung S05_LAB** (`HH_WALK_DIR=150:200:0:1`, Wende um 180°):
+- Lenkwert −0,25 → −0,44 → −0,58 → −0,68 → −0,76 → −0,82 in sechs Bildern, Gewicht 0,58 → 0,99.
+- Danach geht Jack los, der Lenkwert fällt auf −0,03, das Gewicht auf ≤ 0,1.
+- Kampftest S48: 10 Treffer. Regression 11/15/27 `err=0`.

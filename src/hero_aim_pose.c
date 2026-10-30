@@ -624,6 +624,12 @@ static int sample_frame(const GameObject *obj, const char *name, int slot, int f
     return 0;
 }
 
+/* (1126) a clip at time t (seconds, frame-interpolated) for a slot */
+int pose_clip_time(const GameObject *obj, int slot, const char *clip, float t, float q[4])
+{
+    return sample(obj, clip, slot, t, q);
+}
+
 /* (1122) one clip frame for a slot, for layers outside this file */
 int pose_clip_frame(const GameObject *obj, int slot, const char *clip, int frame, float q[4])
 {

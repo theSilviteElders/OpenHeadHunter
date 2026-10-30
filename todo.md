@@ -67906,3 +67906,27 @@ Kontrollarm `HH_HERO_STACK=0`; die Sonde `HH_HERO_WIGGLE_TRACE=1` druckt jetzt a
 - Jacks Schlussgewicht wird mit `(1 − ctx+0x188)` multipliziert, außer bei `ctx+0x194 == 24` (0x8c10febe..0x8c10fee2). `ctx+0x188` ist das Gewicht der Ganzkörper-Aktion (obj_use.h), `ctx+0x194` ihre `JACK.AAD`-Zeile, und Zeile 24 ist **CROUCH**. Gleiche Regel wie beim Gegner: Die Hocke behält die Waffenschicht.
 - Im Port fehlt ein gemeinsames Merkmal dafür. Nur `hero_action`, `hero_grenade`, `hero_hit` und `hero_mine` setzen `anim_once`; Rolle, Hockwechsel und Lautlos-Angriff haben je eigene Abfragen (`hero_roll_active`, `hero_crouch_busy`, …).
 - Sichtbar wäre der Unterschied nur mit gehaltenem Abzug während einer solchen Aktion.
+
+## (1126) Gegner treten beim Drehen auf der Stelle, statt sich wie eine Statue zu drehen
+
+**ROM:**
+- **Drehwert** `ai+0x98` = (Giermschritt)/(G·6°), geklemmt auf ±1 (KI-Takt 0x8c0fc0e4..0x8c0fc156, Literal 0,1047198).
+- **Fortbewegungsmischer der Klasse 0** (0x8c066802..0x8c0669e4). Er läuft nur bei **|`+0x9c`| < 0,9** (0x8c066816: Stand, Anlaufen, Anhalten) und `+0x98 ≠ 0` und baut eine Drehpose:
+  - `STAND` Bild 0 (Clip 0),
+  - darauf `WALK` (Clip 2) mit 0,45, Phase je Takt um 126/((fps>>1)·120),
+  - darauf `WALK_WEAPON` (Clip 3) mit 0,45·`+0xb0`, Phase um 146/((fps>>1)·120).
+  - Literale 0,45/120/126/146 bei 0x8c06698c/994/998/9a8. Hockend (`+0x230`) nimmt er stattdessen den Clip `+0x8c` (CROUCH).
+- Die Drehpose legt er mit **1 − (1 − |`+0x98`|)³** auf die Gangpose, über den ganzen Körper (0x8c066fd8..0x8c067000).
+- Lift-Falle wie in (1119): „`S[0x3e5c]`“ ist nach dem `push` die Cliptabelle `S[0x3e58]`.
+
+**Im selben Mischer gelesen, nicht gebaut:** der richtungsabhängige Gang (0x8c066d30..0x8c066e7c). Je nach Winkel zwischen Bewegung und Blick mischt er die Seitwärtsclips (Satz +0x14/+0x18/+0x1c) mit dem Faktor 4/π. Der Port lässt Gegner nie quer zur Blickrichtung gehen; gemessen im S48-Kampf: alle Schritte < 30° zur Blickrichtung. Ohne zielendes Seitwärtsgehen gibt es dafür keinen Anlass.
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_turn_step_tick()` liest den Gierschritt je 30-Hz-Takt aus `rot[1]` (Filter aus (1114)), steppt die zwei Phasen und hängt die Clips 0/2/3 bei Bedarf an.
+- Die Gehsperre nimmt `wig_walk` (1119), ohne Wackelclip den Clipnamen.
+- `asb_enemy_turn_pose()` baut die Pose, die der Knochenhaken vor allen Waffenschichten auf **alle** Slots legt; die Beine ab 15 gehören dazu. Neu in `hero_aim_pose.c`: `pose_clip_time()`.
+- Kontrollarm `HH_ENEMY_TURN_STEP=0`, Sonde `HH_ENEMY_TURN_TRACE=1`.
+
+**Messung S48_HQ_2-Kampftest:**
+- Ohne Gehsperre griff die Schicht 935-mal, auch im Gehen. Mit Sperre greift sie in 94 Takten im Stand: |t| < 0,2: 81, 0,2..0,4: 5, 0,4..0,6: 2, darüber 6 (bis ±1,0 bei 6°/Takt).
+- 10 Treffer, keine NaN. Regression 11/15/27 `err=0`.

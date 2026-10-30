@@ -68050,3 +68050,25 @@ Der Port nimmt für Jack immer `WALK`/`RUN`/`CROUCH_WALK`, auch wenn er aufgesch
 - Zeile 16 `STRAFE_RIGHT` (reine Seite) taucht in diesem Abschnitt nicht auf; JACK.AAD hat kein `STRAFE_LEFT`.
 
 **Für den Bau nötig:** ein sauberer Aufschalt-Test. In S48 läuft bis Bild 400 noch der Cutscene-Clip `CUT03_JACK_ELEVATORKICK_1`, die Bewegung dort stammt aus der Szene. Dazu kommen Vorwärts- und Seitenanteil aus Weg minus Blick, die Sektorwahl in der Clipwahl von `game_main.c` (WIP) und die Umschaltregel für `ctx+0xf0`.
+
+## (1133) Mit erhobener Waffe geht Jack seitwärts statt aufs Ziel zu: der Seitwärtsmodus `ctx+0xb0`
+
+Folge aus (1132), beim Aufbau des Tests gefunden. **Spielfehler im Port:** Bewegt wurde nach (718) immer entlang der Blickrichtung. Aufgeschaltet zeigt der Blick aufs Ziel, also lief Jack bei jeder Stickrichtung auf den Gegner zu. Ohne Aufschaltung drehte er sich mit Waffe zum Stick.
+
+**ROM** FUN_8c103172:
+- **Moduswahl** (0x8c103770..0x8c10384c): Bei `ctx+0xfc > 0,5` (Waffe oben) gilt `S[0x74] = 1`, `ctx+0xb0 = 1`. Der Sonderfall `S[0x6c]`/`S[0x70]` mit dem Zeitgeber `ctx+0x218` (5/G Takte) ist nicht gelesen.
+- **Stick in Körperachsen** (0x8c103a48..0x8c103b4e): FUN_8c0a824c dreht den Stick um die Körpergier. Die Seite geht nach `ctx+0xe8` (`S[0x25f8] = &ctx+0xe8`, Schritt 0,6·(Ziel − x) je Takt, 0x8c1044ba), vorwärts geht er nach `ctx+0x224` → `ctx+0xe4`. Ohne Modus verfällt `ctx+0xe8` mit 0,8 je Takt.
+- **Zielgier** (0x8c107108..0x8c1071be): Im Modus nicht die Stickrichtung. Sie bleibt die laufende Gier (solange `G_8c23ecb0` ≤ 0,1), bei Aufschaltung `ctx+0x240` (zum Ziel).
+- **Clips** (1132): rechts vorn 15, rechts hinten 17, links vorn 14, links hinten 15 rückwärts.
+
+**Port** (WIP `game_main.c`):
+- `jack_strafe_mode()` gilt bei Zielfaktor > 0,5, nicht hockend. Dann wird Jack entlang der Stickrichtung bewegt statt entlang der Blickrichtung (ohne Deckelung), und `hero_turn_tick` bekommt keine Stickrichtung (Gier bleibt, Aufschaltung dreht).
+- `jack_strafe_clip()` wählt nach dem Sektor des Weges zum Blick: bis 22,5° WALK; reine Seite (67,5..112,5°) 16 `STRAFE_RIGHT`, links rückwärts (JACK.AAD hat kein `STRAFE_LEFT`); hinten WALK rückwärts; sonst die vier Diagonalen nach dem ROM. Ein Sektorwechsel blendet neu über.
+- Nicht gebaut: der `ctx+0xf0`-Wechsel (1132), die 4/π-Faltung, die Tempi der Seitwärtsclips (Jack geht mit dem Waffentempo von WALK).
+- Neu für Tests: `HH_AIM_TEST="<von>:<bis>"` hält den Abzug nur im Fenster. Aufgeschaltet wird nur, wenn die Waffe hochkommt; ein durch die Einstiegsszene gehaltener Abzug schaltet nie auf.
+- Kontrollarm `HH_JACK_STRAFE=0`.
+
+**Messung:**
+- S48_HQ_2 (`HH_HERO_GOTO=600:-9400:495:650:-1.5708 HH_AIM_TEST=650:900 HH_WALK_DIR=680:780:0:1`): Aufschaltung auf Gegner 0. Jack geht in +z von z 650 nach 759 (vorher lief er in +x auf den Gegner zu) und blickt dabei zum Ziel (Gier −73° → −46°). Clips: `STRAFE_RIGHT` rückwärts (Weg 107° links), danach `STRAFE_RIGHT_FORWARD` rückwärts (130° links hinten).
+- S05_LAB ohne Aufschaltung (`HH_AIM_TEST=1`): Weg +x, fast vorwärts → WALK, Gier bleibt −80°. Weg +z → `STRAFE_RIGHT` rückwärts, Gier bleibt −80°.
+- Kampftest S48 (Waffe unten): 10 Treffer. Regression 11/15/27 `err=0`.

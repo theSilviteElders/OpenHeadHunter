@@ -13,6 +13,7 @@
 #include "hero_crouch.h"
 #include "hero_action.h"
 #include "hero_stealth.h"
+#include "hero_turn.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -52,6 +53,7 @@ static float s_wig_phase;         /* (1119) ctx+0x110 = gait phase ctx+0x2c + 0.
 static float s_wig_fwd, s_wig_side, s_wig_run;   /* ctx+0xe4 / +0xe8 / +0xec */
 static float s_body;              /* (1130) ctx+0x188, the full-body action weight */
 static int   s_body_crouch;       /* ctx+0x194 == 24: the CROUCH idle keeps the layer */
+static float s_turn_ph;           /* (1131) phase of the turning step's gait clip */
 
 void hero_aim_pose_set_pending(int p) { s_pending = p; }
 int  hero_aim_pose_pending(void) { return s_pending; }
@@ -173,6 +175,8 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     if (g <= 0.0f || !hero) return;
     s_aim = aim;
     wiggle_tick(hero, g);                                /* (1119) */
+    s_turn_ph += 170.0f / (30.0f * 120.0f) * g;          /* (1131) 170 / ((fps>>1) * 120) a tick */
+    s_turn_ph -= floorf(s_turn_ph);
     {   /* (1130) THE FULL-BODY MASK, FUN_8c10fc30 0x8c10febe..0x8c10fee2:
          * S[0x10] *= 1 - ctx+0x188 unless ctx+0x194 == 24 (JACK.AAD row 24 =
          * CROUCH) -- ctx+0x188 is the weight of a full-body action (obj_use.h),
@@ -426,12 +430,55 @@ static int hero_stack_on(void)
     return on && pose_split_on() && hero_wiggle_on();
 }
 
+/* (1131) THE HERO'S TURNING STEP, FUN_8c10c266 0x8c10c6a8..0x8c10c8d4 and
+ * 0x8c10d83e..0x8c10d868 -- the twin of the enemy's (1126): while
+ * |ctx+0xe4| < 0.9 and the steer value ctx+0xe0 is not 0, a pose
+ *     STAND frame 0 (row 0) + WALK (row 4) by 0.45, phase 170 / ((fps>>1)*120)
+ *     crouched (ctx+0x1fc): CROUCH_STAND (row 26) + CROUCH_STAND_ROTATE,
+ *     reversed for a positive steer
+ * goes on the gait pose with 1 - (1 - |ctx+0xe0|)^3, the whole body.  So
+ * Jack treads round when he turns on the spot.  The steer value is
+ * hero_turn.h's (the DC derivation); ctx+0xe4 is wiggle_tick's forward
+ * share.  HH_HERO_TURN_STEP=0 = alt. */
+static void hero_turn_step_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_HERO_TURN_STEP"); on = !(v && v[0] == '0'); }
+    float e0 = hero_turn_steer();
+    if (!on || e0 == 0.0f || fabsf(s_wig_fwd) >= 0.9f) return;
+    int cr = hero_crouch_active();
+    char b0[32], b1[32];
+    const char *n0 = weapon_clip_variant(cr ? "CROUCH_STAND" : "STAND", AIM_WEAPON, b0, sizeof b0);
+    const char *n1 = weapon_clip_variant(cr ? "CROUCH_STAND_ROTATE" : "WALK", AIM_WEAPON, b1, sizeof b1);
+    float q[4], qs[4];
+    if (!sample(obj, n0, slot, 0.0f, q)) return;
+    const AoaClip *c = NULL;
+    for (int ci = 0; obj->anim && ci < obj->anim->clip_count; ci++)
+        if (strcasecmp(obj->anim->clips[ci].name, n1) == 0) { c = &obj->anim->clips[ci]; break; }
+    if (c && c->frame_count > 1 && c->fps > 0) {
+        float ph = (cr && e0 > 0.0f) ? 1.0f - s_turn_ph : s_turn_ph;
+        if (sample(obj, n1, slot, ph * (float)(c->frame_count - 1) / (float)c->fps, qs))
+            slerp4(q, q, qs, 0.45f);
+    }
+    float a = 1.0f - fabsf(e0 > 1.0f ? 1.0f : e0 < -1.0f ? -1.0f : e0);
+    float w = 1.0f - a * a * a;
+    float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+    slerp4(out, base, q, w);
+    if (slot == 15 && getenv("HH_HERO_TURN_TRACE")) {
+        static int n = 0;
+        if (n++ % (getenv("HH_HERO_TURN_TRACE")[0] == '2' ? 1 : 10) == 0) fprintf(stderr, "[aim] Jack Drehschritt: Lenkwert %.2f vor %.2f Gewicht %.2f (%s + %s)\n", e0, s_wig_fwd, w, n0, n1);
+    }
+    *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+}
+
 void hero_aim_pose_bone(const GameObject *obj, int slot,
                         float *qx, float *qy, float *qz, float *qw)
 {
-    if (slot < 0 || slot > AIM_BONE_LAST || !hero_aim_pose_enabled()) return;
+    if (slot < 0 || !hero_aim_pose_enabled()) return;
     int ps = asb_get_player_slot();
     if (ps < 0 || objman_get(objman_get_global(), ps) != obj) return;
+    hero_turn_step_bone(obj, slot, qx, qy, qz, qw);      /* (1131) every slot, under the weapon layer */
+    if (slot > AIM_BONE_LAST) return;
     if (hero_stack_on()) { hero_stack_split(obj, slot, qx, qy, qz, qw); return; }   /* (1124) */
     {   /* (1119) WIGGLE under the aim layer, the stack by ctx+0xfc */
         const char *wc = weapon_wiggle_clip(AIM_WEAPON);

@@ -230,6 +230,27 @@ static ALuint buffer_for(const char *adp_path)
  * Umgebungston verdraengt. */
 static ALuint s_stream_src = 0;
 
+static float s_2d_gain = 1.0f;     /* (1117) 0x8c1f5274[3] */
+static int   s_2d_paused;
+
+void pos_audio_2d_set_gain(float gain)
+{
+    if (gain < 0.0f) gain = 0.0f;
+    if (gain > 1.0f) gain = 1.0f;
+    s_2d_gain = gain;
+    if (s_stream_src) alSourcef(s_stream_src, AL_GAIN, s_2d_gain);
+}
+float pos_audio_2d_gain(void) { return s_2d_gain; }
+
+void pos_audio_2d_pause(int on)
+{
+    if (!s_stream_src) { s_2d_paused = 0; return; }
+    ALint st = 0;
+    alGetSourcei(s_stream_src, AL_SOURCE_STATE, &st);
+    if (on && st == AL_PLAYING) { alSourcePause(s_stream_src); s_2d_paused = 1; }
+    else if (!on && s_2d_paused) { if (st == AL_PAUSED) alSourcePlay(s_stream_src); s_2d_paused = 0; }
+}
+
 int pos_audio_play_2d(const char *adp_path)
 {
     if (!adp_path || !*adp_path) return -1;
@@ -270,7 +291,8 @@ int pos_audio_play_2d(const char *adp_path)
     alSourcei(s_stream_src, AL_SOURCE_RELATIVE, AL_TRUE);
     alSource3f(s_stream_src, AL_POSITION, 0.0f, 0.0f, 0.0f);
     alSourcei(s_stream_src, AL_LOOPING, AL_FALSE);
-    alSourcef(s_stream_src, AL_GAIN, 1.0f);
+    alSourcef(s_stream_src, AL_GAIN, s_2d_gain);   /* (1117) der gespeicherte Pegel */
+    s_2d_paused = 0;
     alSourcePlay(s_stream_src);
     return 0;
 }

@@ -479,6 +479,7 @@ static void bh_overlay(void)
     if (cue) {                                   /* FUN_8c02e400(3) + 43c(3, 0) */
         char path[640] = "";
         pos_audio_stop_2d(0);
+        pos_audio_2d_set_gain(1.0f);             /* (1117) FUN_8c02e488(3, 1.0), 0x8c0aaa68 */
         if (acm_find_stream_path(cue, path, sizeof path)) pos_audio_play_2d(path);
         fprintf(stderr, "[bankhack] Ansage '%s'%s\n", cue, path[0] ? "" : " (nicht gefunden)");
     }

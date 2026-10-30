@@ -67672,3 +67672,32 @@ Kein Umbau. Wer künftig `obj_local_to_world` auf eine Figur anwendet, bekommt l
   - Kontrollarm: rechtwinkliger Knick bei x −9172, die Gier läuft nach (seitliches Schieben).
 - 60 s ohne Wegabbruch (`makes no progress`): S48_HQ_2 0; S37_39_MALL_SHOP (22) 0, mit 9 Gegnern, davon 6 auf Streife mit je 2200–5700 Weg.
 - Regression 11/15/27 `err=0`.
+
+## (1117) Cutscene-Tonspur: Pegel- und Pausenschlüssel (STCK) gebaut; API[363] setzt den Pegel von Stromplatz 3
+
+**ROM:**
+- In der ACM-Ereignisbehandlung FUN_8c04b51c gehört Schlüsseltyp 5 (STCK, Spur CTST) zum Zweig 0x8c04b7c2. Wert −1 pausiert Platz 3 (FUN_8c02e4a8) und merkt das in Spur+0x18. Sonst hebt der Schlüssel eine Pause auf (FUN_8c02e4be) und setzt den Pegel Wert/100 (FUN_8c02e488, 0x8c04b7fa).
+- FUN_8c02e4a8/e4be rufen dieselbe ADXT-Funktion FUN_8c1591c8 mit 1 bzw. 0 (0x8c02b9c0/0x8c02b9f4): Pause und Fortsetzen.
+- FUN_8c02e488 → FUN_8c02b804 speichert den Pegel in `0x8c1f5274[platz]` (BSS, kein anderer Schreiber) und gibt ihn als ADXT-Dämpfung 20·log10 weiter, also linear in der Amplitude. Der Pegel **bleibt stehen**, und die Startfunktion FUN_8c02b39e wendet den gespeicherten an.
+- Platz 3 setzen nur: die Cutscene (STCK), die Bankhack-Ansage (0x8c0aaa68/92, fest 1,0 vor FUN_8c02e43c(3, 0)) und **API[363]**. Die Musik schreibt jedes Bild nur die Plätze 0–2 (0x8c09f120..).
+- **API[363]** = `set_stream_level(platz, pegel)` (FUN_8c027508 → FUN_8c02e488). Im Korpus 4× (3; 1,0) in LEILA_OFFICE_AS und S28_30_HQ_4_AS, jeweils zwischen API[359](3, Name) und API[353](3) — nach den Dämpfungen der Kanäle 0–2 durch API[364].
+
+**Korpus** (STCK-Schlüssel aller 60 .ACM, Bild/Prozent): 46× (0, 100). Abweichend:
+- E2_HQ_CUT10: Pause, ab Bild 40 voll;
+- E3_SHIP_CUT05: Pause, ab Bild 20;
+- LAB_CUT19: Pause, ab Bild 30 mit 50 %;
+- E3_MALL_CUT08: 0 % bis Bild 90.
+
+Auf cd1 hörbar ist davon nur MA_CUT08, ein leiser Anlauf (Effektivwert in den ersten 3 s 23–38, danach 158–495). `opengate` (CUT10) liegt nicht unter `STREAMS/`, LB_CUT19 und SH_CUT05 nur auf cd2.
+
+**Port:**
+- `positional_audio`: `pos_audio_2d_set_gain()` und `pos_audio_2d_pause()`, ein beständiger Pegel für die 2D-Quelle (= Platz 3), den `pos_audio_play_2d()` anwendet; ein neuer Start hebt die Pause auf.
+- `acm_play.c`: STCK in `acm_play_step` (statt gezählt und übergangen), Kontrollarm `HH_ACM_STCK=0`.
+- `bankhack_ui.c`: Pegel 1,0 vor der Ansage, wie 0x8c0aaa68.
+- WIP `asb_api.c`: API[363] für Platz 3. Der Funkspruch des Ports (`asb_radio_play`) setzt 1,0, damit ein Pegel von 50 % aus einer Cutscene ihn nicht trifft; das ist ein Port-Weg ohne DC-Gegenstück.
+
+**Messung:**
+- S37_39_MALL_MF (Katalog 17), `HH_ACM_FORCE=CUT08`: Strom geladen (14,0 s), „Bild 1 Tonpegel 0 %“, „Bild 90 Tonpegel 100 %“.
+- S27_HQ_3 (15), CUT10: „Bild 1 Pause“, „Bild 40 100 %“.
+- API[363] ungemessen: Die Empfangsdame in LEILA_OFFICE spricht im passiven Lauf nicht (40 s).
+- Regression 11/15/27 `err=0`.

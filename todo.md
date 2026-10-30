@@ -68090,3 +68090,10 @@ Die Richtungen bestätigen die Namen: +x = links, −x = rechts, −z = vorn.
 **Port** (WIP `game_main.c`, Seitwärtsmodus aus (1133)): Ein Seitwärtssektor geht mit dem 1,25-fachen Gangtempo. Der Waffenfaktor (1,5 − 0,5·f)/1,5 bleibt darauf; ob er auf der DC auch die Seitwärtsclips bremst, ist nicht gelesen. Kontrollarm `HH_JACK_STRAFE_PACE=0`.
 
 **Messung S05_LAB** (`HH_AIM_TEST=1 HH_WALK_DIR=150:250:0:1`): 33 Einheiten je 20 Bilder statt 27 (Verhältnis 1,22–1,25). Regression 11/15/27 `err=0`.
+
+**Nachtrag (1133), Moduswahl gelesen** (0x8c103440..0x8c10388c):
+- `S[0x6c]` = virtuelle Taste 4 (**X**, Kamera und Zielwechsel, `hero_target.h`) über FUN_8c08d910 (0x8c103464). Bei laufendem `ctx+0xc0` wird es wieder gelöscht (0x8c1035e0).
+- `S[0x70]` = Taste 1 (Hocktaste, 0x8c1035fc).
+- **Mit Waffe oben** gilt: X gehalten → kein Seitwärtsmodus (`S[0x78] = 1`, `ctx+0xb0 = 0`). Nur wenn X und die Hocktaste zusammen gedrückt sind (nicht hockend), schiebt der Zeitgeber `ctx+0x218` (5/G Takte) den Wechsel auf.
+- **Ohne Waffe:** X → `S[0x78]`, sonst `ctx+0xb0 = 1` ohne `S[0x74]`; diesen zweiten Zweig liest (718) als die zweite Steuerart.
+- **Port:** `jack_strafe_mode()` verlangt zusätzlich `!hero_target_x_held()`. Die Schonfrist ist nicht gebaut. Regression 11/15/27 `err=0`; mit X gehalten ist nicht gemessen.

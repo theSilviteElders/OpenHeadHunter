@@ -67910,7 +67910,7 @@ Kontrollarm `HH_HERO_STACK=0`; die Sonde `HH_HERO_WIGGLE_TRACE=1` druckt jetzt a
 ## (1126) Gegner treten beim Drehen auf der Stelle, statt sich wie eine Statue zu drehen
 
 **ROM:**
-- **Drehwert** `ai+0x98` = (Giermschritt)/(G·6°), geklemmt auf ±1 (KI-Takt 0x8c0fc0e4..0x8c0fc156, Literal 0,1047198).
+- **Drehwert** `ai+0x98` = (Gierschritt)/(G·6°), geklemmt auf ±1 (KI-Takt 0x8c0fc0e4..0x8c0fc156, Literal 0,1047198).
 - **Fortbewegungsmischer der Klasse 0** (0x8c066802..0x8c0669e4). Er läuft nur bei **|`+0x9c`| < 0,9** (0x8c066816: Stand, Anlaufen, Anhalten) und `+0x98 ≠ 0` und baut eine Drehpose:
   - `STAND` Bild 0 (Clip 0),
   - darauf `WALK` (Clip 2) mit 0,45, Phase je Takt um 126/((fps>>1)·120),

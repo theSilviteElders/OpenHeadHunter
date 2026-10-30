@@ -67701,3 +67701,22 @@ Auf cd1 hörbar ist davon nur MA_CUT08, ein leiser Anlauf (Effektivwert in den e
 - S27_HQ_3 (15), CUT10: „Bild 1 Pause“, „Bild 40 100 %“.
 - API[363] ungemessen: Die Empfangsdame in LEILA_OFFICE spricht im passiven Lauf nicht (40 s).
 - Regression 11/15/27 `err=0`.
+
+## (1118) API[195] ist „Gegner hockt sofort“, nicht „Angriff abbrechen“; Berichtigung (1109): Wege legen nur den ersten Durchlauf eines Clips
+
+**ROM:**
+- FUN_8c0247b0 schreibt `enemy+0x4c40 = 2`, `ai+0x330 = 1` und `ai+0x230 = 1`.
+- `ai+0x330` = „in die Hocke“: Goal-Ausführer FUN_8c0dea4c (0x8c0deb2c/0x8c0deb98); im Port `ap_crouched` (956).
+- `ai+0x230` = „unten angekommen“: Der KI-Takt spielt bei `+0x330` den Abtauchclip bis zum vorletzten Bild und setzt dann 1 (0x8c0fcfaa..0x8c0fd070).
+- `enemy+0x4c40` bildet der Takt jedes Bild daraus (0x8c0584c0..0x8c05853e): beide → 2, nur +0x330 → 1, nur +0x230 → 3, keiner → 0. Ist es ≠ 0, brechen die Geh-Goals ab (0x8c0dd6c4/0x8c0dd9f0/0x8c0ddc6a → FUN_8c0e1980).
+- API[195] setzt den Endzustand 2 auf einmal: Der Gegner **hockt sofort**, ohne Abtauchclip. Der alte Name `cancel_enemy_attack` und die Begründung „kein KI-Satz im Port“ waren beide überholt.
+
+**Korpus:** einziger Aufruf in S27_HQ_3.ASB, Ereignis 9 mit Argument 200 (nach API[309](19, 1), um die Cutscene API[433]/[432] herum). Gegner 0 wird mit API[570] zurückgesetzt, mit API[181] nach (−10912, 1075, 128) versetzt, mit API[175] auf 180° gedreht, dann API[195].
+
+**Port** (WIP `asb_api.c`): `api_195` → `asb_enemy_ap_crouch(e, o, 1)` (CROUCH-Haltung als Standclip). Gemessen mit `HH_FIRE_EVENT=0x9:200` in S27_HQ_3 (15): „API[195]: Gegner 0 hockt (…NORMAL_CROUCH.AOA)“.
+
+**Dabei gefunden, Fehler aus (1109):** Der hockende Gegner wanderte mit 18 Einheiten/s. `NORMAL_CROUCH` ist ein Übergang (9 Bilder, Wurzel y −42,6 = Höhe 87,3 → 44,7, z −5,5), den der Port als **geschleiften** Standclip spielt, und (1109) legte den Weg in jedem Durchlauf neu an.
+- Die Ruheclips der DC (`STAND`, `LOOKAROUND`) summieren zu 0; Wege tragen nur Einmalclips (Sturz, Stolpern, Rolle, Abtauchen).
+- Jetzt legt `asb_enemy_clip_root` den Weg nur im **ersten Durchlauf** an: Läuft das Bild zurück, ist der Clip umgelaufen und bewegt nichts mehr, bis ein anderer beginnt (`clip_rm_done`).
+- Messung: Der Gegner bleibt hockend bei z 133 (Bild 90..270), vorher 144 → 180 in 2 s. Der Explosionssturz in S48 (1109) trägt weiter (FALL1, x −9600 → −9691).
+- Regression 11/15/27 `err=0`.

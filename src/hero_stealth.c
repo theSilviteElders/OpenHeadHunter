@@ -241,3 +241,6 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
             t, killed ? "" : ", nicht angekommen");
     return killed ? t : -1;
 }
+
+/* (1130) for the weapon layer's full-body mask (hero_aim_pose.c) */
+int hero_stealth_busy(void) { return g_clip_left > 0.0f; }

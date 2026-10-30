@@ -9,6 +9,10 @@
 #include "asb_vm.h"
 #include "positional_audio.h"
 #include "hero_wall.h"
+#include "hero_roll.h"
+#include "hero_crouch.h"
+#include "hero_action.h"
+#include "hero_stealth.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -46,6 +50,8 @@ static float s_reload_f = -1.0f;  /* ctx+0x134 in 30-Hz frames; < 0 = none */
 static int   s_reload_len;        /* the RELOAD clip's frame count (anim+10) */
 static float s_wig_phase;         /* (1119) ctx+0x110 = gait phase ctx+0x2c + 0.25 */
 static float s_wig_fwd, s_wig_side, s_wig_run;   /* ctx+0xe4 / +0xe8 / +0xec */
+static float s_body;              /* (1130) ctx+0x188, the full-body action weight */
+static int   s_body_crouch;       /* ctx+0x194 == 24: the CROUCH idle keeps the layer */
 
 void hero_aim_pose_set_pending(int p) { s_pending = p; }
 int  hero_aim_pose_pending(void) { return s_pending; }
@@ -61,6 +67,7 @@ void hero_aim_pose_reset(void)
 {
     s_v = s_m = s_height = s_aim = s_hold = 0.0f;
     s_wig_phase = s_wig_fwd = s_wig_side = s_wig_run = 0.0f;   /* (1119) */
+    s_body = 0.0f; s_body_crouch = 0;                    /* (1130) */
     s_fire_t = -1.0f;
     s_pending = 0;
     s_reload_f = -1.0f;
@@ -166,6 +173,23 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     if (g <= 0.0f || !hero) return;
     s_aim = aim;
     wiggle_tick(hero, g);                                /* (1119) */
+    {   /* (1130) THE FULL-BODY MASK, FUN_8c10fc30 0x8c10febe..0x8c10fee2:
+         * S[0x10] *= 1 - ctx+0x188 unless ctx+0x194 == 24 (JACK.AAD row 24 =
+         * CROUCH) -- ctx+0x188 is the weight of a full-body action (obj_use.h),
+         * the twin of the enemy's ai+0x108 (1125).  The port has no single
+         * field: the roll, the crouch transition, a scripted action, the
+         * stealth attack and every anim_once clip (grenade, mine, heavy hit)
+         * count; stepped 1/3 a tick like the enemy's.  HH_HERO_BODY_MASK=0 = alt. */
+        static int on = -1;
+        if (on < 0) { const char *v = getenv("HH_HERO_BODY_MASK"); on = !(v && v[0] == '0'); }
+        const char *cn = (hero->anim && hero->anim_clip >= 0 && hero->anim_clip < hero->anim->clip_count)
+                       ? hero->anim->clips[hero->anim_clip].name : "";
+        s_body_crouch = strcmp(cn, "CROUCH") == 0 || strcmp(cn, "CROUCH_HW") == 0;
+        int busy = on && (hero_roll_active() || hero_crouch_busy() || hero_action_active() || hero_stealth_busy() ||
+                          (hero->anim_once && !s_body_crouch));
+        s_body += (busy ? 1.0f : -1.0f) * g / 3.0f;
+        s_body = s_body < 0.0f ? 0.0f : s_body > 1.0f ? 1.0f : s_body;
+    }
     int locked = hero_target_locked();
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && locked >= 0 && locked < mgr->count) ? mgr->slots[locked] : NULL;
@@ -382,14 +406,15 @@ static void hero_stack_split(const GameObject *obj, int slot, float *qx, float *
     float w2 = s_aim * (1.0f - wall);
     if (env > w2) w2 = env;
     if (wall != 0.0f) { if (rw > w2) w2 = rw; if (s_aim > w2) w2 = s_aim; }
+    if (!s_body_crouch) w2 *= 1.0f - s_body;             /* (1130) */
     static float cache[4][4];
     pose_split_upper(slot, base, buf, 1.0f, w2 > 1.0f ? 1.0f : w2, cache, out);
     if (slot == 8 && getenv("HH_HERO_WIGGLE_TRACE")) {
         static int n = 0;
         if (n++ % 30 == 0) {
             float d = fabsf(base[0]*out[0] + base[1]*out[1] + base[2]*out[2] + base[3]*out[3]);
-            fprintf(stderr, "[aim] Jack Stapel: Zielfaktor %.2f Wand %.2f Nachladen %.2f Huelle %.2f vor %.2f Phase %.2f Ziel %.2f -> Knochen 8 um %.1f Grad\n",
-                    s_aim, wall, rw, env, s_wig_fwd, s_wig_phase, s_v, 2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f);
+            fprintf(stderr, "[aim] Jack Stapel: Zielfaktor %.2f Wand %.2f Nachladen %.2f Huelle %.2f Koerper %.2f vor %.2f Phase %.2f Ziel %.2f -> Knochen 8 um %.1f Grad\n",
+                    s_aim, wall, rw, env, s_body, s_wig_fwd, s_wig_phase, s_v, 2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f);
         }
     }
     *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];

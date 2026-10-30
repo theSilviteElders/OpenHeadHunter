@@ -119,6 +119,17 @@ void pos_audio_emitter_attach(int handle, int obj_handle);
  * `AHFDATA/`, nicht in einem `.AHF`. */
 int  pos_audio_play_2d(const char *adp_path);
 void pos_audio_stop_2d(int handle);
+/* (1117) Stromplatz 3, Pegel und Pause.  FUN_8c02e488(3, pegel) ->
+ * FUN_8c02b804 speichert den Pegel in 0x8c1f5274[3] und gibt ihn als
+ * ADXT-Daempfung 20*log10(pegel) dB weiter -- linear in der Amplitude, wie
+ * AL_GAIN.  Der Pegel BLEIBT bis zum naechsten Setzen; die Startfunktion
+ * FUN_8c02b39e wendet den gespeicherten an.  FUN_8c02e4a8/e4be(3) = ADXT
+ * Pause 1/0 (FUN_8c1591c8 ueber 0x8c02b9c0/0x8c02b9f4).  Setzer: die
+ * Cutscene-Tonspur (STCK, acm_play.c), API[363], die Bankhack-Ansage.
+ * Ein neuer Start hebt die Pause auf. */
+void  pos_audio_2d_set_gain(float gain);
+float pos_audio_2d_gain(void);
+void  pos_audio_2d_pause(int on);
 
 void pos_audio_tick(void);
 

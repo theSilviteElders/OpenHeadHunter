@@ -391,6 +391,23 @@ static void acm_play_step(void)
             if ((int)k->f[0] > g_frame) break;      /* cmp/ge gegen den Bildzaehler */
             g_cursor[ti]++;
             switch (k->kind) {
+            case ACM_STCK: {
+                /* (1117) FUN_8c04b51c Schluesseltyp 5 (0x8c04b7c2..): Wert
+                 * -1 pausiert Platz 3 (FUN_8c02e4a8) und merkt es sich
+                 * (Spur+0x18); sonst hebt er eine Pause auf (FUN_8c02e4be) und
+                 * setzt den Pegel Wert/100 (FUN_8c02e488, 0x8c04b7fa).  Im
+                 * Korpus: 46x (0, 100); E2_HQ_CUT10 und E3_SHIP_CUT05 starten
+                 * den Ruf erst bei Bild 40/20, LAB_CUT19 bei 30 mit 50 %,
+                 * E3_MALL_CUT08 laeuft 90 Bilder stumm.  HH_ACM_STCK=0 = alt. */
+                static int on = -1;
+                if (on < 0) { const char *e = getenv("HH_ACM_STCK"); on = !(e && e[0] == '0'); }
+                if (!on || k->n_f < 2) { g_sound_skipped++; break; }
+                int v = (int)k->f[1];
+                if (v == -1) pos_audio_2d_pause(1);
+                else { pos_audio_2d_pause(0); pos_audio_2d_set_gain((float)v * 0.01f); }
+                fprintf(stderr, "[acm] Bild %d Tonpegel %d%s\n", g_frame, v, v == -1 ? " (Pause)" : " %");
+                break;
+            }
             case ACM_CHCK: {
                 GameObject *o = (mgr && t->port_slot >= 0)
                               ? objman_get(mgr, t->port_slot) : NULL;
@@ -469,7 +486,6 @@ static void acm_play_step(void)
                 }
                 break;
             }
-            case ACM_STCK: g_sound_skipped++; break;
             case ACM_FXFK: if (!acm_report_fx(k)) g_fx_skipped++; break;
             default: break;
             }

@@ -73,6 +73,9 @@ int   pose_split_on(void);
 void  pose_split_upper(int slot, const float base[4], const float layer[4], float w1, float w2,
                        float cache[4][4], float out[4]);
 
+/* (1122) frame `frame` of `clip` for slot `slot` (FUN_8c07eb2c, no fraction) */
+int   pose_clip_frame(const struct GameObject *obj, int slot, const char *clip, int frame, float q[4]);
+
 /* (1119) out = slerp(a, b, t), t clamped to [0,1] */
 void  pose_slerp(float out[4], const float a[4], const float b[4], float t);
 

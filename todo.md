@@ -67901,3 +67901,8 @@ Kontrollarm `HH_HERO_STACK=0`; die Sonde `HH_HERO_WIGGLE_TRACE=1` druckt jetzt a
 **Messung S48_HQ_2** (`HH_HIT_ENEMY=200:0:1 HH_HIT_ONCE=1`): Die Zuckung steigt 0 → 0,80, gleichzeitig beginnt das Stolpern. Sichtbar bleiben 0,80 → 0,64 → 0,16 → 0, weil das Ganzkörpergewicht über 0,33 und 0,67 auf 1 steigt. Kampftest 10 Treffer, Regression 11/15/27 `err=0`.
 
 **Nebenbefund:** Die Gangblende aus (1115) fällt ab 12 Clips auf harte Schnitte zurück. Im Kampf erreicht Gegner 0 genau 12, aber `WALK` steht dann schon in der Liste, also gibt es keinen Schnitt. Eine Grenze von 24 änderte nichts und ist zurückgenommen.
+
+**Nachtrag (1125), Jacks Gegenstück, nicht gebaut:**
+- Jacks Schlussgewicht wird mit `(1 − ctx+0x188)` multipliziert, außer bei `ctx+0x194 == 24` (0x8c10febe..0x8c10fee2). `ctx+0x188` ist das Gewicht der Ganzkörper-Aktion (obj_use.h), `ctx+0x194` ihre `JACK.AAD`-Zeile, und Zeile 24 ist **CROUCH**. Gleiche Regel wie beim Gegner: Die Hocke behält die Waffenschicht.
+- Im Port fehlt ein gemeinsames Merkmal dafür. Nur `hero_action`, `hero_grenade`, `hero_hit` und `hero_mine` setzen `anim_once`; Rolle, Hockwechsel und Lautlos-Angriff haben je eigene Abfragen (`hero_roll_active`, `hero_crouch_busy`, …).
+- Sichtbar wäre der Unterschied nur mit gehaltenem Abzug während einer solchen Aktion.

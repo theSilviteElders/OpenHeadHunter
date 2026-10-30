@@ -68133,3 +68133,5 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 - Clips `WALK_HW` → `RUN_HW` → `STAND_HW` statt `WALK`/`RUN`/`STAND`.
 - Bild `.claude/work/hw_cmp.png`: Jack hält die MP5 beidhändig vor dem Körper, im Kontrollarm hängen die Arme herab.
 - Kampftest S48 (Pistole): 10 Treffer. Regression 11/15/27 `err=0`.
+
+**Nachtrag (1025), beantwortet:** „Wann STRAFE_*_WALL_HW / StandWall*HW greifen, ist ungelesen“ (Zeile im (1025)-Eintrag): nach (732) bei Waffentyp 4/5/6, eingesetzt an denselben Plätzen. Gebaut seit (1136) über `jack_clip_index()`.

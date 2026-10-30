@@ -68104,3 +68104,17 @@ Die Richtungen bestätigen die Namen: +x = links, −x = rechts, −z = vorn.
 - Ob und wie diese Raten Jacks Weg bestimmen, bleibt offen. Den Phasentakt liefert `Pose+0x41c`, dessen Setzer statisch nicht gefunden ist (1065).
 - Im Original gemessen (1065): Gehen 4,5 E je Bild, ein Gangzyklus 120 E. Die Summe von WALK-POS2 ist 160; der Clip läuft also nicht 1:1 mit seiner Wurzelspur.
 - Das Seitwärtstempo des Ports (Faktor 1,25 auf das Tempo mit Waffe) bleibt eine Schätzung aus POS2. Prüfen ließe es sich nur mit Flycast (Phase `ctx+0x2c` und Lage `ctx+0x50` beim Seitwärtsgehen mit R gehalten, Nutzer am Pad).
+
+## (1135) Rückwärts auf der Treppe: die `_AIR`-Clips (offen seit (1067))
+
+Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erreichbar.
+
+**ROM** FUN_8c10c266, 0x8c10d590..0x8c10d5e4: Bei Steilheit `ctx+0xdc ≠ 0` und Vorwärtsanteil `ctx+0xe4 < 0` werden die Tabellenplätze **rückwärts** (`push 1`) abgetastet:
+- `[0x20]` = Zeile 8 `WALK_STAIRS_UP_AIR`, Synchronnummer 32, bei `ctx+0xd8 < 0` (Blick bergauf);
+- sonst `[0x30]` = Zeile 12 `WALK_STAIRS_DOWN_AIR`, Synchronnummer 35.
+
+**Die Clips** (`aoapos`): Bewegung und Wurzelspur sind dieselben wie bei `WALK_STAIRS_UP`/`_DOWN` (45 Bilder, Spur 1 gleich). Nur HGT_ ist flach: 98 statt 138 (aufwärts) bzw. 58 (abwärts). Die Hüfte steht beim Rückwärtsgehen also nicht um eine Stufe versetzt.
+
+**Port** (WIP `game_main.c`): Im Seitwärtsmodus mit Sektor „hinten“ (WALK rückwärts) und Treppenwert aus `hero_stairs.c` nimmt die Clipwahl den passenden `_AIR`-Clip, rückwärts gespielt. Kontrollarm `HH_HERO_STAIRS_AIR=0`.
+
+**Messung S37_39_MALL_STAIRS** (Index 23, `HH_HERO_GOTO=100:3770:1440:21180:0 HH_AIM_TEST=1 HH_WALK_DIR=150:350:0:1`): Jack geht mit Blick bergauf rückwärts hinunter (y 1432 → 1271, Gier bleibt 0). Clip `WALK_STAIRS_UP_AIR` statt `WALK` (Kontrollarm). Bild `.claude/work/air_cmp.png`: Stufenhaltung statt Flachgang. Regression 11/15/27 `err=0`.

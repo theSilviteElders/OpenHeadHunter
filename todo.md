@@ -67949,3 +67949,26 @@ Ein Gegner, der mit FIRE_FOREVER zu einem Deckungspunkt geht ((960) „feuernd�
 - (c) Vorwärts- und Seitenanteil aus Weg minus Blick;
 - (d) der Richtungsmischer mit den Seitwärtsclips;
 - (e) die Seitentempi aus POS2 der STRAFE-Clips wie in (1108).
+
+## (1128) Gebaut: Gegner blicken beim feuernden Anlauf auf Jack und gehen seitwärts (Fokus und Sektorclips nach (1127))
+
+**Port** (WIP `asb_api.c`, `asb_enemy_focus_gait()` im Direktivenpfad vor der Drehfilterung):
+- **Fokus** an, solange FIRE_FOREVER (Unterziel 0x2e) oder der feuernde Anlauf zur Deckung ((956) `ap_firing_run`) läuft, der Gegner Jack sieht, geht und keinen Einmalclip spielt. Das entspricht dem Feuer-Ausführer, der bei freier Sicht `+0x44 = 2` setzt.
+- **Blickziel:** `rot[1]` zeigt vor der Drehfilterung (1114) auf Jack (`ai+0x318`). Der Bogengang aus (1116) geht bei Fokus gerade den Weg entlang.
+- **Sektor** = Winkel des Weges zum gefilterten Blick:
+  - |w| ≤ 22,5° vorwärts (normaler Gang),
+  - ≤ 67,5° `STRAFE_LEFT/RIGHT_FORWARD`,
+  - ≤ 135° `STRAFE_LEFT/RIGHT`,
+  - dahinter rückwärts als `STRAFE_RIGHT/LEFT_FORWARD` rückwärts gespielt. So spielt der DC-Mischer die hinteren Sektoren mit Umkehrflagge (die `push 1` vor FUN_8c07ec14).
+- Die Sektoren wechseln mit der 0,11-s-Blende aus (1115) statt der 4/π-Mischung der DC. Das Tempo kommt aus POS2 des Seitwärtsclips (1108).
+- Kontrollarm `HH_ENEMY_FOCUS=0`, Sonde `HH_ENEMY_FOCUS_TRACE=1`.
+
+**Messung S27_HQ_3** (`HH_HERO_GOTO=100:-10600:1080:-236:0 HH_AP_ALWAYS=1`, wie (956)/(960)):
+- Gegner 3 läuft feuernd zu Deckungspunkt 54.
+- Bild 870..930: `NORMAL_STRAFE_LEFT_FORWARD`, Tempo 78,7 (Gang 70,5). Weg 50–58° links vom Blick.
+- Gier 2,69–2,74; die Richtung zu Jack ist 2,71.
+- Bild 905: Er blickt Jack an und hält die Waffe auf ihn. Im Kontrollarm blickt er in Wegrichtung und zielt mit den Armen seitlich vorbei.
+- **Nebenbefund**, auch im Kontrollarm: Der Gegner steht bei y 1003 knietief im Boden dieser Stelle. Das ist nicht untersucht.
+- Kampftest S48 (kein Anlauf dort): 10 Treffer. Regression 11/15/27 `err=0`.
+
+**Vereinfacht:** die 4/π-Mischung benachbarter Sektoren; die Seiten-Synchronnummern 5/7/10/12; der Gewichtsanteil `+0xa8`.

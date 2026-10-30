@@ -68031,3 +68031,22 @@ Gegenstück zu (1125), nach dem Nachtrag dort. FUN_8c10fc30 0x8c10febe..0x8c10fe
 - Lenkwert −0,25 → −0,44 → −0,58 → −0,68 → −0,76 → −0,82 in sechs Bildern, Gewicht 0,58 → 0,99.
 - Danach geht Jack los, der Lenkwert fällt auf −0,03, das Gewicht auf ≤ 0,1.
 - Kampftest S48: 10 Treffer. Regression 11/15/27 `err=0`.
+
+## (1132) Befund, nicht gebaut: Jacks Seitwärtsgang (Zeilen 14–17) beim Aufschalten
+
+Der Port nimmt für Jack immer `WALK`/`RUN`/`CROUCH_WALK`, auch wenn er aufgeschaltet zum Ziel blickt und quer oder rückwärts geht (718).
+
+**ROM** FUN_8c10c266, 0x8c10d0d6..0x8c10d290. `e8` ist der Seitenanteil (`ctx+0xe8`, ≥ 0 = rechts), `e4` der Vorwärtsanteil; „r“ heißt rückwärts gespielt (`push 1` vor FUN_8c07ec14). Rate `S[0x24]`, Synchronnummer 8:
+
+| Sektor | Clips |
+|---|---|
+| rechts vorn (`e8 ≥ 0`, `e4 ≥ 0`) | 15 `STRAFE_RIGHT_FORWARD` |
+| rechts hinten | 17 `STRAFE_RIGHT_BACKWARD`, gemischt zu 14 `STRAFE_LEFT_FORWARD` r mit `ctx+0xf0` |
+| links vorn | 14 `STRAFE_LEFT_FORWARD` (Gewicht `S[0x2c]`), gemischt zu 17 `STRAFE_RIGHT_BACKWARD` r mit `ctx+0xf0` |
+| links hinten | 15 `STRAFE_RIGHT_FORWARD` r |
+
+- Danach (0x8c10d29a..0x8c10d2d2) faltet er den Bewegungswinkel `S[0x30]` auf 0..45° und multipliziert mit 4/π. Daraus entsteht das Mischgewicht zur Gangpose; auf den Diagonalen ist es am größten.
+- **`ctx+0xf0`** (Heldentakt 0x8c104fe2..0x8c1051b2) wählt zwischen den zwei Fassungen der Diagonalen. Es springt auf 0 (Winkel 0..90°) bzw. 1 (−180..−90°). Sonst wechselt es phasensynchron: Bei Gangphase `ctx+0x30` < 0,3 läuft es mit (Phase·3,33) zum Ziel, das `ctx+0xf4` nach Winkelfenster (−45..135°) setzt. Ein Seitenwechsel greift so erst beim Aufsetzen.
+- Zeile 16 `STRAFE_RIGHT` (reine Seite) taucht in diesem Abschnitt nicht auf; JACK.AAD hat kein `STRAFE_LEFT`.
+
+**Für den Bau nötig:** ein sauberer Aufschalt-Test. In S48 läuft bis Bild 400 noch der Cutscene-Clip `CUT03_JACK_ELEVATORKICK_1`, die Bewegung dort stammt aus der Szene. Dazu kommen Vorwärts- und Seitenanteil aus Weg minus Blick, die Sektorwahl in der Clipwahl von `game_main.c` (WIP) und die Umschaltregel für `ctx+0xf0`.

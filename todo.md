@@ -67972,3 +67972,24 @@ Ein Gegner, der mit FIRE_FOREVER zu einem Deckungspunkt geht ((960) „feuernd�
 - Kampftest S48 (kein Anlauf dort): 10 Treffer. Regression 11/15/27 `err=0`.
 
 **Vereinfacht:** die 4/π-Mischung benachbarter Sektoren; die Seiten-Synchronnummern 5/7/10/12; der Gewichtsanteil `+0xa8`.
+
+## (1129) Biker standen knietief: Die Wurzelhöhe der Figuren kommt jetzt aus HGT_ (DC-Ursprung = Hüfte)
+
+Nebenbefund aus (1128) geklärt.
+- **Messung:** Der Kollisionsboden unter Gegner 3 in S27_HQ_3 liegt bei 1003, der Gegner auch, und Jack steht an derselben Höhe sauber. Die Render-Sonde (`HH_RENDER_PROBE`) zeigt den Wurzelknoten der Biker nur **20–33** über `pos.y`, beim ACN-Swat in S48 sind es 102.
+- **Modelle** (Vorabexport, lokale Wurzel-t): Alle zwölf Biker (`AAKE`, `BALD`, `CRIM`, `HUBERT`, `LATINO`, `MAGNUS`, `MATTE`, `NURD`, `PUBERT`, `TEDDY`) haben 19,9 oder 33,2. Swat, Gasmaske, Lab- und Aqua-Wache, Syndikat haben 102, die Hafenarbeiter 101, Jack 99,1.
+- **HGT_** (Hüfthöhe, (1058)): NORMAL_STAND 98,5, NORMAL_WALK 95,9..98,6, FODDER_STAND 102,0, Jack STAND 98,0. Die Biker laufen auf NORMAL/FAT-Clips, also fehlten ihnen 65–78 Einheiten.
+- **ROM:** Der Objektursprung der DC ist die Hüfte, Füße = Position − HGT_(Bild) (FUN_8c0ff994 0x8c0ffa66), und der Wurzelknochen hängt am Ursprung. Die Wurzel-t der Modelle trägt dort also nichts. Bei den übrigen Rigs stimmt sie nur zufällig mit HGT_ überein.
+
+**Port** (WIP `object.c`, Knochenschleife nach `kf_to_matrix`):
+- Bei Slot 0 ohne Eltern wird die y-Translation der Wurzel = HGT_ des Clipbilds, interpoliert und bei Clipblenden gemischt.
+- Nur für Clips mit mindestens 20 Knochen (Menschen-Rigs 23). Requisiten haben auch HGT_-Spuren, aber Wurzel 0 und 1–2 Knochen (MESS_FAN04 389, CAPTAIN_LOCKER 458, GATEBOM_BA −96); dort ist es keine Hüfthöhe.
+- Kontrollarm `HH_ROOT_HGT=0`.
+
+**Messung S27_HQ_3:**
+- Biker-Wurzel 84,4 (Hockclip) bzw. 96,6 statt 19,9/33,2.
+- Bild 905 (Fokus-Szene aus (1128)): Der Biker steht in voller Größe auf dem Teppich, die Stiefel sind sichtbar. Vorher steckte er bis über die Knie im Boden, ebenso im Kontrollarm von (1128).
+- Jack verliert 1,1 Einheiten (99,1 → 98,0) und wippt im Gang mit HGT_ (±1,5).
+- Kampftest S48: 10 Treffer. Regression 11/15/27 `err=0`.
+
+Betroffen waren alle Biker-Level: S27_HQ_1..3, S22_GS und die übrigen HQ-Teile mit Bikern.

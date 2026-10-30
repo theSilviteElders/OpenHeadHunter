@@ -67930,3 +67930,22 @@ Kontrollarm `HH_HERO_STACK=0`; die Sonde `HH_HERO_WIGGLE_TRACE=1` druckt jetzt a
 **Messung S48_HQ_2-Kampftest:**
 - Ohne Gehsperre griff die Schicht 935-mal, auch im Gehen. Mit Sperre greift sie in 94 Takten im Stand: |t| < 0,2: 81, 0,2..0,4: 5, 0,4..0,6: 2, darüber 6 (bis ±1,0 bei 6°/Takt).
 - 10 Treffer, keine NaN. Regression 11/15/27 `err=0`.
+
+## (1127) Befund, nicht gebaut: Gegner zielen im Gehen über einen FOKUS und gehen dann seitwärts; die Kette ist gelesen
+
+Folge aus (1126); der Port lässt Gegner nie quer zur Blickrichtung gehen. Die Kette der DC:
+1. **Fokus setzen:** Der Feuer-Ausführer (0x8c0de6ac..0x8c0de6f6) prüft die Sicht von `gegner+0x28` zur letzten Heldenposition `+0x4bb0` (FUN_8c04769a gegen den `.ACT`-Baum `G_8c148ce0`). Ist sie frei, setzt er `+0x44 = 2` (Fokus auf ein Ziel), `+0x54 = &gegner+0x4bb0` und `ai+0x324 = 1` (Zielhaltung, (1098)). `Set_Focus` (0x8c0e1622/0x8c0e16f4) setzt `+0x44` aus seinem Argument.
+2. **Blickziel aus dem Fokus**, je Takt (0x8c058a7c..0x8c058ce4): Bei `+0x44 == 2` setzt FUN_8c098b88 die Richtung zu `+0x54` (ab 150 Abstand, 22500 = 150²; `aiobj+0x28 != 0` hat eigene Wege), bei `+0x44 == 1` die zu `+0x48`. Das Ergebnis geht nach **`ai+0x318`**. Ohne Fokus übernimmt `+0x318` die Wegrichtung (0x8c0de316, 0x8c0faf0c).
+3. **Zerlegen:** Der Gehausführer (FUN_8c01dae6) ruft **FUN_8c0fe930(ai, Wegrichtung, Tempo)** (0x8c01dbde). Mit dem Winkel w = Weg − `+0x318` gilt `+0x31c` = Tempo·k·sin w (seitwärts), `+0x314` = Tempo·k·cos w (vorwärts), k = 1 + 0,4142·(Diagonalanteil). Beide werden auf [−1, 1] geklemmt (FUN_8c0fa60c).
+4. **Mischen:** Der Fortbewegungsmischer (0x8c066c14..0x8c066e7c) wählt nach `+0x9c`/`+0xa0` (aus `+0x314`/`+0x31c`) Vorwärtsgang oder Seitwärtsclips (Satz +0x10/+0x14/+0x18/+0x1c, Synchronnummern 5/7/10/12) und mischt nach dem Winkel mit 4/π.
+
+Ein Gegner, der mit FIRE_FOREVER zu einem Deckungspunkt geht ((960) „feuernd“), blickt also den Helden an und geht seitwärts oder rückwärts dorthin. Im Port blickt er in Wegrichtung und schießt seitlich (Geschosse zielen ohnehin auf Jack).
+
+**Der seitliche Ausweichschritt** bei 0x8c01d258 (`FUN_8c0fe930(ai, +0x74 − π/2, 0,8)`) gehört zum Zielfall 0x8c01d0f4 im Verteiler 0x8c05a202, der geskripteten Sonderszene aus (1096). Er ist kein allgemeines Verhalten.
+
+**Für den Bau nötig:**
+- (a) ein Fokus je Gegner, gesetzt vom Port-Feuer bei freier Sicht und gelöscht beim Ende;
+- (b) das Blickziel der Drehfilterung aus (1114) vom Fokus statt vom Weg;
+- (c) Vorwärts- und Seitenanteil aus Weg minus Blick;
+- (d) der Richtungsmischer mit den Seitwärtsclips;
+- (e) die Seitentempi aus POS2 der STRAFE-Clips wie in (1108).

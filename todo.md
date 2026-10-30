@@ -68159,3 +68159,20 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 **Messung S37_39_MALL_SHOP** (Index 22, `HH_NIGHT_VISION=1`, Bild 300, `.claude/work/nv_cmp.png`): Grünkanal je Pixel gleich dem Normalbild (50/9/24/23), Rot und Blau 0. HUD (Radar, „DANGER“, Ortsname) unverändert. Regression 11/15/27 `err=0`.
 
 **Nebenbefund zu (1089):** Das Einschussloch zeichnet die DC mit fester Farbe `0xffffffff`, unbeleuchtet (Setzer FUN_8c091050, Farbe als Stapelargument, 0x8c0549de). Die „Abweichung, heller als die beleuchtete Wand“ ist also DC-treu.
+
+**Nachtrag (1137): der Skriptweg in MALL_SHOP, gemessen**
+
+**Kette:** Gegenstand 50 benutzen (Rückruf FUN_8c090262: Flagge 0, Ereignis 0x11 (0, 50) an alle Skripte) → `S37_39_MALL_SHOP_AS.ASB` Handler 0x11 (Befehl 447): bei Argument 1 == 50 `API[162](-2, 15, 100, 0)`, also Ereignis 15 mit 100 ans Levelskript → `S37_39_MALL_SHOP.ASB` Handler 0x0f (1413): bei Argument 100 wird Raumflagge 96/29 umgeschaltet.
+- **Einschalten** mit 96/23 gesetzt: Nebel 2000..10000, 0,2, Farbe (220, 220, 250), dann `API[552](1)`.
+- **Ausschalten** mit 96/23: dichter Nebel 0..50, 0,85→0,9, Farbe (0, 19, 41), dann `API[552](0)`.
+- **Ohne 96/23:** nur der Nebelwechsel (200, 250, 200), keine Brille.
+- Die Brille macht die Szene also sichtbar; ohne sie liegt dunkelblauer Nebel. (1137) hatte fälschlich vermutet, das Ereignis 0x0f sei eine Helden-Aktion. Es kommt hier per `API[162]` aus dem Begleitskript.
+
+**Sonde** `HH_GEAR_USE="<Tick>:<Gegenstand>,…"` (`hero_gear.c`): benutzt einen Gegenstand über denselben Verteiler `quick_select_use_item()` wie Schnellwahl und ITEM-Seite. 50 steht in keiner Radliste.
+
+**Messung** (Index 22, `HH_USE_TEST=150:0:96:23 HH_GEAR_USE=300:50,500:50`):
+- Tick 300: heller Nebel und `API[552] goggles 1`; Bild Tick 400 grün, Jack trägt die Brille am Kopf.
+- Tick 500: dunkler Nebel, `goggles 0`; Bild Tick 600 dunkelblau.
+- `.claude/work/nv_script.png`. Regression 11/15/27 `err=0`.
+
+**Offen:** Wer 96/23 setzt. Im ganzen Korpus gibt es keinen Literal-Setzer (`API[272](96, 23, 1)`), nur Löscher in S37_39_MALL_SF/_SF_B. In Frage kommen berechnete Argumente, AGD-Schalter oder das ROM.

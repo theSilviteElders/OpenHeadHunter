@@ -2,6 +2,7 @@
 #include "hero_gear.h"
 #include "object.h"
 #include "kamui2.h"
+#include "quick_select.h"
 #include <stdlib.h>
 #include "aob_loader.h"
 #include "asb_level.h"
@@ -54,6 +55,23 @@ void hero_gear_tick(struct GameObject *hero)
         static int nv = -2;
         if (nv == -2) { const char *e = getenv("HH_NIGHT_VISION"); nv = e ? atoi(e) : -1; }
         kmySetNightVision(nv == 0 ? 0 : (nv == 1 || s_goggles));
+    }
+    {   /* HH_GEAR_USE="<frame>:<item>,...": use an item through the same
+         * callback table the quick select and the pause menu's ITEM page
+         * call (50 goggles, 90 shades) -- a test; frames = hero ticks */
+        static const char *e = (const char *)1; static long n = 0;
+        if (e == (const char *)1) e = getenv("HH_GEAR_USE");
+        n++;
+        for (const char *c = e; c && *c; ) {
+            long f = strtol(c, (char **)&c, 10), id = 0;
+            if (*c == ':') id = strtol(c + 1, (char **)&c, 10);
+            if (f == n && id > 0) {
+                fprintf(stderr, "[gear] HH_GEAR_USE: Gegenstand %ld in Tick %ld\n", id, n);
+                quick_select_use_item((int)id);
+            }
+            while (*c && *c != ',') c++;
+            if (*c == ',') c++; else break;
+        }
     }
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;

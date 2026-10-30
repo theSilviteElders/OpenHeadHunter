@@ -27,8 +27,8 @@
  * < 0) or FIRE_LOW (>= 0) in by |ctx+0x220|, and slerps that over the
  * locomotion pose with weight v.  The weapon row is weapon_table.h's.
  *
- * Not built, named: the RELOAD layer (ctx+0x130, frame ctx+0x134, fade
- * 3 in / 7 out), WIGGLE, the root translation lerp of FUN_8c07e924.
+ * Not built, named: the root translation lerp of FUN_8c07e924.  (The
+ * RELOAD layer came in (797), WIGGLE in (1119).)
  * HH_AIM_POSE=0 switches the layer off; HH_AIM_POSE_TRACE=1 prints it. */
 #ifndef HERO_AIM_POSE_H
 #define HERO_AIM_POSE_H
@@ -72,6 +72,6 @@ void  pose_slerp(float out[4], const float a[4], const float b[4], float t);
  * steps) for slot 0..14: phase c = gait phase + 0.25, walk = ai+0x9c,
  * run = ai+0xa4.  Returns 1 with q filled. */
 int   pose_wiggle(const struct GameObject *obj, int slot, const char *clip, float c, float walk, float run,
-                  float q[4]);
+                  float w, float q[4]);
 
 #endif

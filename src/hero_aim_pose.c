@@ -8,6 +8,7 @@
 #include "hero_hit.h"
 #include "asb_vm.h"
 #include "positional_audio.h"
+#include "hero_wall.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -43,6 +44,8 @@ static float s_fire_t = -1.0f;    /* ctx+0x118 as time; < 0 = at rest */
 static int   s_pending;           /* ctx+0x128 */
 static float s_reload_f = -1.0f;  /* ctx+0x134 in 30-Hz frames; < 0 = none */
 static int   s_reload_len;        /* the RELOAD clip's frame count (anim+10) */
+static float s_wig_phase;         /* (1119) ctx+0x110 = gait phase ctx+0x2c + 0.25 */
+static float s_wig_fwd, s_wig_side, s_wig_run;   /* ctx+0xe4 / +0xe8 / +0xec */
 
 void hero_aim_pose_set_pending(int p) { s_pending = p; }
 int  hero_aim_pose_pending(void) { return s_pending; }
@@ -57,6 +60,7 @@ int hero_aim_pose_enabled(void)
 void hero_aim_pose_reset(void)
 {
     s_v = s_m = s_height = s_aim = s_hold = 0.0f;
+    s_wig_phase = s_wig_fwd = s_wig_side = s_wig_run = 0.0f;   /* (1119) */
     s_fire_t = -1.0f;
     s_pending = 0;
     s_reload_f = -1.0f;
@@ -109,10 +113,59 @@ static float reload_weight(void)
 int   hero_aim_pose_up(void)     { return s_v > 0.99f; }
 float hero_aim_pose_weight(void) { return s_v; }
 
+/* (1119) THE HERO'S WIGGLE.  FUN_8c10fc30 0x8c10fef2..0x8c1101ce builds,
+ * over slots 0..14, the WIGGLE pose of the weapon row (+24, table
+ * 0x8c15213c) with pose_wiggle's formula: phase ctx+0x110 (= ctx+0x2c +
+ * 0.25, 0x8c1058ea), the swing scaled by ctx+0xe4 < 0 ? 0.5 : 0.75 - 0.25 *
+ * ctx+0xec, laid on frame 1 by min(1, sqrt(e4^2 + (e8/2)^2)).  The aim
+ * layer goes over it with ctx+0x104 (0x8c110386..ae), and the whole stack
+ * over the locomotion pose with ctx+0xfc * max(1 - ctx+0x328, reload fade,
+ * fire fade) (0x8c110514..0x8c110552) -- nothing at all while ctx+0xfc
+ * is 0 (0x8c10feec).  So with the trigger held and no lock the gun comes
+ * to the ready and swings with the steps; the port showed the walk clip
+ * alone until a lock pulled the aim pose up.  ctx+0xe4/+0xe8/+0xec step
+ * 0.3 a tick (0x8c104d34.., 0x8c104e84..); the port sets their targets
+ * from its gait clip: WALK* 1 forward, RUN 1 forward and run, STRAFE* 1
+ * side.  HH_HERO_WIGGLE=0 = alt. */
+static int hero_wiggle_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_HERO_WIGGLE"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void wig_step(float *x, float t, float g)
+{
+    float k = 0.3f * g;
+    if (*x > t) { *x += (k > 1.0f ? 1.0f : k) * (t - *x); if (t == 0.0f && *x < 0.01f) *x = 0.0f; }
+    else        { *x += k; if (*x > t) *x = t; }
+}
+static void wiggle_tick(const GameObject *hero, float g)
+{
+    const AoaClip *c = (hero->anim && hero->anim_clip >= 0 && hero->anim_clip < hero->anim->clip_count)
+                     ? &hero->anim->clips[hero->anim_clip] : NULL;
+    float tf = 0.0f, ts = 0.0f, tr = 0.0f;
+    if (c && !hero->anim_frozen) {
+        if (strncmp(c->name, "STRAFE", 6) == 0)      ts = 1.0f;
+        else if (strncmp(c->name, "RUN", 3) == 0)    { tf = 1.0f; tr = 1.0f; }
+        else if (strstr(c->name, "WALK"))            tf = 1.0f;
+        if ((tf > 0.0f || ts > 0.0f) && c->frame_count > 1 && c->fps > 0) {
+            float n = (float)c->frame_count;
+            float p = fmodf(hero->anim_time * (float)c->fps, n) / n;
+            if (p < 0.0f) p += 1.0f;
+            p += 0.25f;
+            s_wig_phase = p >= 1.0f ? p - 1.0f : p;
+        }
+    }
+    wig_step(&s_wig_fwd, tf, g);
+    wig_step(&s_wig_side, ts, g);
+    wig_step(&s_wig_run, tr, g);
+}
+
 void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 {
     if (g <= 0.0f || !hero) return;
     s_aim = aim;
+    wiggle_tick(hero, g);                                /* (1119) */
     int locked = hero_target_locked();
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && locked >= 0 && locked < mgr->count) ? mgr->slots[locked] : NULL;
@@ -287,7 +340,37 @@ void hero_aim_pose_bone(const GameObject *obj, int slot,
     if (slot < 0 || slot > AIM_BONE_LAST || !hero_aim_pose_enabled()) return;
     int ps = asb_get_player_slot();
     if (ps < 0 || objman_get(objman_get_global(), ps) != obj) return;
-    aim_layer(obj, slot, qx, qy, qz, qw);
+    {   /* (1119) WIGGLE under the aim layer, the stack by ctx+0xfc */
+        const char *wc = weapon_wiggle_clip(AIM_WEAPON);
+        float L[4], base[4] = { *qx, *qy, *qz, *qw };
+        float side = 0.5f * s_wig_side, ww = sqrtf(s_wig_fwd * s_wig_fwd + side * side);
+        if (hero_wiggle_on() && s_aim > 0.0f && wc &&
+            pose_wiggle(obj, slot, wc, s_wig_phase, s_wig_fwd, s_wig_run, ww > 1.0f ? 1.0f : ww, L)) {
+            aim_layer(obj, slot, &L[0], &L[1], &L[2], &L[3]);
+            float k = 1.0f - hero_wall_contact(), rw = reload_weight();
+            if (rw > k) k = rw;
+            if (s_pending && k < 1.0f) k = 1.0f;
+            float out[4];
+            pose_slerp(out, base, L, s_aim * k);
+            if (slot == 8 && getenv("HH_HERO_WIGGLE_TRACE")) {
+                static int n = 0;
+                if (n++ % 30 == 0) {
+                    float d = fabsf(base[0]*out[0] + base[1]*out[1] + base[2]*out[2] + base[3]*out[3]);
+                    fprintf(stderr, "[aim] Jack Wackeln %s: Zielfaktor %.2f vor %.2f seit %.2f Lauf %.2f Phase %.2f Ziel %.2f -> Knochen 8 um %.1f Grad\n",
+                            wc, s_aim, s_wig_fwd, s_wig_side, s_wig_run, s_wig_phase, s_v,
+                            2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f);
+                }
+            }
+            *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+        } else {
+            if (slot == 8 && getenv("HH_HERO_WIGGLE_TRACE") && s_aim > 0.0f) {
+                static int m = 0;
+                if (m++ % 60 == 0) fprintf(stderr, "[aim] Jack Wackeln aus: Clip %s %s\n", wc ? wc : "(keiner)",
+                                           wc && !obj->anim ? "ohne Animation" : "nicht geladen?");
+            }
+            aim_layer(obj, slot, qx, qy, qz, qw);
+        }
+    }
     /* (797) the reload layer over it, 0x8c1103b2..: RELOAD at ctx+0x134 with
      * the fade -- independent of the aim factor */
     /* (1022) the hit flinch, 0x8c110562..0x8c1106a6: the layer moves 15 %
@@ -397,9 +480,12 @@ static int sample_frame(const GameObject *obj, const char *name, int slot, int f
  *     c < 0.75: frame 0, u = 1 - 4(c-0.5) else:     frame 0, u = 4(c - 0.75)
  *     s = (1 - u^2) * (walk < 0 ? 0.5 : 0.75 - 0.25 * run)   (+0x9c, +0xa4)
  *     bob = slerp(frame 1, frame k, s)                         (0x8c0673c6)
- *     q   = slerp(frame 1, bob, walk)                          (0x8c067438..70)
+ *     q   = slerp(frame 1, bob, w)    w = +0x9c for an enemy (0x8c067438..70);
+ *           for the hero min(1, sqrt(e4^2 + (e8/2)^2)), forward and side
+ *           (FUN_8c10fc30 0x8c11014a..0x8c110194)
  * so the gun swings once per step and only as far as the enemy walks. */
-int pose_wiggle(const GameObject *obj, int slot, const char *clip, float c, float walk, float run, float q[4])
+int pose_wiggle(const GameObject *obj, int slot, const char *clip, float c, float walk, float run, float w,
+                float q[4])
 {
     if (slot < 0 || slot > AIM_BONE_LAST || !clip) return 0;
     float q1[4], qk[4], bob[4];
@@ -412,7 +498,7 @@ int pose_wiggle(const GameObject *obj, int slot, const char *clip, float c, floa
     float s = (1.0f - u * u) * (walk < 0.0f ? 0.5f : 0.75f - 0.25f * run);
     if (!sample_frame(obj, clip, slot, k, qk)) { memcpy(q, q1, sizeof q1); return 1; }
     slerp4(bob, q1, qk, s < 0.0f ? 0.0f : s > 1.0f ? 1.0f : s);
-    slerp4(q, q1, bob, walk < 0.0f ? 0.0f : walk > 1.0f ? 1.0f : walk);
+    slerp4(q, q1, bob, w < 0.0f ? 0.0f : w > 1.0f ? 1.0f : w);
     return 1;
 }
 

@@ -137,6 +137,13 @@ const char *weapon_fire_clip(int w, float aim)
     return k_name[idx];
 }
 
+const char *weapon_wiggle_clip(int w)
+{
+    const WeaponClips *c = weapon_clips(w);
+    if (!c || c->wiggle <= 0 || c->wiggle >= (int)(sizeof k_name / sizeof k_name[0])) return NULL;
+    return k_name[c->wiggle];
+}
+
 /* FUN_8c0fffbe with FUN_8c0fed88's clamped inverse lerp inlined. */
 float weapon_aim_assist_radius(float d)
 {

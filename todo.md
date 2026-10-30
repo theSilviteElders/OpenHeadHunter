@@ -67088,7 +67088,7 @@ Material 11 spielt zusätzlich `Lab\LBCold2` (`G_8c240164`, cd2): nicht gebaut.
 - Regression 11/15/27 `err=0`.
 - Die Schrotkugeln treffen dort Material 6, für das das ROM keinen Klang hat.
 
-**Offen:** Was die DC mit Flächen OHNE Bit 0x1000 macht (FUN_8c0d8410 tut nichts). Der Port lässt dort Geschosse abprallen oder weiterfliegen.
+**Beantwortet in (1092):** Was die DC mit Flächen OHNE Bit 0x1000 macht (FUN_8c0d8410 tut nichts). Der Port lässt dort Geschosse abprallen oder weiterfliegen.
 
 ## (1086) Einschlageffekte: Staub/Funken/Splitter aus `ParticleSystem\*_Hit_FX` am Einschlagpunkt
 

@@ -68182,3 +68182,5 @@ Seit (1133) geht Jack mit erhobener Waffe rückwärts; damit wird der Zweig erre
 - Im ganzen Korpus (einschließlich der SXX-Level von Disc 2) gibt es nur zwei `API[272]`-Aufrufe mit berechneten Operanden, keinen in der Mall. Literal kommt 96/23 nur als Löschen vor (S37_39_MALL_SF/_SF_B) und als Abfrage in MALL_SHOP.
 - **Der Brillenzweig in MALL_SHOP ist also im fertigen Spiel nicht erreichbar.** Benutzt der Spieler dort die Brille, wechselt nur der Nebel nach (200, 250, 200) bzw. zurück (Zweig ohne 96/23).
 - Erreichbar ist die Nachtsicht nur auf Disc 2 (SXX_LAB_UGROUND/_CATHEDRAL, außerhalb des Rahmens). Der Port-Einbau aus (1137) bleibt richtig, wirkt auf cd1 aber nur über die Sonden.
+
+**Nachtrag (1070)/(1114), überholte „offen“-Zeilen:** Der Zusatzschrittklang (0x8c106a44..0x8c106aba) aus (1070) ist seit (1071) gebaut (`footsteps.c` `extra_step()`, `HH_EXTRA_STEP`). Der Bogenlauf der Gegner aus (1114) ist seit (1116) gebaut (`asb_enemy_move_dir()`, `HH_ENEMY_ARC`). Beide „Offen“-Zeilen standen ohne Rückverweis da und haben zwei Untersuchungen ausgelöst, die nur den Quelltext hätten lesen müssen.

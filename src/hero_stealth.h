@@ -74,5 +74,7 @@ int  hero_stealth_tick(const struct GameObject *hero, int pressed);
 void hero_stealth_anim_tick(struct GameObject *hero, float dt);
 
 void hero_stealth_reset(void);
+/* (1130) the attack clip is still running */
+int  hero_stealth_busy(void);
 
 #endif

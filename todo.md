@@ -67993,3 +67993,22 @@ Nebenbefund aus (1128) geklärt.
 - Kampftest S48: 10 Treffer. Regression 11/15/27 `err=0`.
 
 Betroffen waren alle Biker-Level: S27_HQ_1..3, S22_GS und die übrigen HQ-Teile mit Bikern.
+
+**Nachtrag (1129), Treppe:** Der Heldentakt setzt `Matrix.y = Boden + S[0x4a8]` (0x8c10a29c..0x8c10a30e). `S[0x4a8]` ist `+0x418` der gemischten Pose, also HGT_ des Bildes (FUN_8c02026a, 0x8c07eb80). Auf der Treppe (Steilheit 1) liegt die Hüfte damit bei Boden + 138 (`WALK_STAIRS_UP`) bzw. + 58, wie jetzt im Port. Ein „Versatz ±42“ aus (1067) steht in 0x8c10d472..0x8c10d63c nicht. Dort sind 32/35 die Synchronnummern der `_AIR`-Abtastung.
+**Bild S37_39_MALL_STAIRS** (Bild 200, aufwärts): Jack steht mit gestreckten Beinen auf den Stufenkanten. Im Kontrollarm (`HH_ROOT_HGT=0`, Hüfte 99) sind die Knie stärker gebeugt, und der untere Fuß steckt in der Stufe.
+
+## (1130) Jacks Ganzkörper-Maske gebaut: Rolle, Hockwechsel, Aktionen und Einmalclips blenden die Waffenschicht aus
+
+Gegenstück zu (1125), nach dem Nachtrag dort. FUN_8c10fc30 0x8c10febe..0x8c10fee2: `S[0x10] *= 1 − ctx+0x188`, außer bei `ctx+0x194 == 24` (CROUCH).
+
+**Port** (`hero_aim_pose.c`):
+- `s_body` folgt mit 1/3 je Takt dem Zustand „Einmalaktion“. Dazu zählen `hero_roll_active()`, `hero_crouch_busy()`, `hero_action_active()`, das neue `hero_stealth_busy()` (`hero_stealth.c`, Angriffsclip läuft) und jeder `anim_once`-Clip (Granate, Mine, schwerer Treffer).
+- `CROUCH`/`CROUCH_HW` als laufender Clip sind ausgenommen.
+- `hero_stack_split()` multipliziert w2 mit `1 − s_body`.
+- Kontrollarm `HH_HERO_BODY_MASK=0`; die Sonde `HH_HERO_WIGGLE_TRACE` zeigt „Koerper“.
+
+**Messung S05_LAB** (`HH_AIM_TEST=1 HH_ROLL_TEST=200:1:0`):
+- Vor der Rolle: Körper 0, Knochen 8 bei 42,5–44,0° (Bereitschaft).
+- Während `CROUCH_ROLL_LEFT`: Körper 1,00, Knochen 8 bei 3,3°.
+- Nach dem Ende (Bild 21 von 24): wieder 42,5–44,0°.
+- Kampftest S48: 10 Treffer. Regression 11/15/27 `err=0`.

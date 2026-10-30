@@ -67598,3 +67598,38 @@ Kein Umbau. Wer künftig `obj_local_to_world` auf eine Figur anwendet, bekommt l
 **Schluss:** Das Original spielt Belegung 11, also die Gruppe, die der Level als zwölfte gebaut hat. Allein die Heldeninit FUN_8c11237a lädt 31, 0, 33, 10, 11, 49, 2, 6, 1, 3, 5, (9, 29, 30); davor und dazwischen kommen Waffen- und Gegnerklassenmodule. Gruppe 11 ist dort früh dran und bekommt daher kaum die Nummer 11. Der Zischer klingt auf der DC je Level anders und vermutlich nicht nach `BulletBy`.
 
 **Port:** bleibt bei der beabsichtigten Gruppe `BulletBy1..6`; Kommentar in `projectile.c` ergänzt. Welche Gruppe das Original tatsächlich trifft, bleibt live prüfbar (Flycast: Eintrag 11 von `0x8c2c1690` gegen `G_8c2400b0`), ist für den Port aber keine Vorlage.
+
+## (1114) Gegner drehen sich mit begrenzter Rate und Glättung statt schlagartig; Berichtigung zu (1110): FUN_8c0fb41e setzt die Drehparameter
+
+**ROM:**
+- Die KI setzt nur die **Zielgier** `ai+0x318` (FUN_8c01dae6 bei 0x8c01dc22, Goal-Ausführer). FUN_8c0fa798 im KI-Takt (0x8c0fc042, 0x8c0fcdf0, 0x8c0fd18a) dreht `ai+0x74` hinterher:
+  1. Eine Zwischenrichtung `ai+0x7c` läuft mit höchstens a·T je Takt aufs Ziel zu, sonst rastet sie ein.
+  2. Die Gier folgt ihr mit k = b·T (begrenzt auf 0..1), beides gewickelt auf ±π (FUN_8c0fa63a); Vorzeichen per FUN_8c0fa5a8.
+  - T = 30 / (fps >> 1) (`0x8c147b44`, Schreiber 0x8c016ed2), also 1 je Logiktakt.
+- **FUN_8c0fb41e ist kein Clipwähler** ((1110) berichtigt): Es schreibt `+0x84` = Skalar·T und `+0x80` = Winkel·T·π/180 (Konstante 0x8c0fb45c).
+  - FUN_8c01dae6 füttert es beim Gehen mit dem Profilsatz `+0x38/+0x3c`, ab Tempo > 1,5 mit `+0x40/+0x44`.
+  - Die Klassenmodule im Kampf nehmen (0,3; 33°) (0x8c062248, 0x8c06a1c6, 0x8c06d11e, 0x8c05f226).
+  - Ein Sonderfall (Gegnersatz +0x44 ≠ 0) nimmt fest (0,3; 13°), einer (+19588 == 1) rastet sofort ein (1,0; 1,0).
+- **Vorgaben** im Profillader FUN_8c06c05c (0x8c06c0ee..0x8c06c178), überschreibbar durch die .PPF-Tags 16/17/18:
+
+| Satz | Tag | Skalar | Winkel |
+|---|---|---|---|
+| Gehen `+0x38/+0x3c` | 16 | 0,07 | 8° |
+| Laufen `+0x40/+0x44` | 17 | 0,3 | 13° |
+| `+0x48/+0x4c` | 18 | 0,3 | 27° |
+
+  94 der 100 cd1-Profile tragen keinen der Tags; 6 tragen (0,3; 13) / (0,6; 26) / (0,3; 30). Der Port parste die Paare (`PpfProfile.pair`), benutzte sie aber nirgends.
+- Ein gehender Gegner dreht also mit höchstens 240°/s, und seine Gier folgt mit einer Zeitkonstante von etwa 0,5 s.
+
+**Port** (WIP `asb_api.c`): `asb_enemy_turn()` läuft am Ende jedes Gegnerbilds (nach der Direktivenmaschine bzw. Patrouille, Nachforschen und Angriff). Es filtert, was die KI des Ports in `o->rot[1]` geschrieben hat, als Zielgier nach FUN_8c0fa798.
+- Parameter: Gehen, Laufen (`walking == 2` / `run`) und stehend im Kampf (0,3; 33°); Profilpaare, wo vorhanden.
+- Ein Lagesprung über 150 (Skript versetzt den Gegner) und das Ende einer Szene rasten ein.
+- Kontrollarm `HH_ENEMY_TURN=0`; `HH_ENEMY_POS_EVERY` druckt jetzt auch die Gier.
+
+**Messung S48_HQ_2** (Gegner 0, Wende am Patrouillenpunkt um 85°, `HH_ENEMY_POS_EVERY=6`):
+- Gier −1,51 → −0,22 über Bild 546..618 (≈ 1,2 s).
+- Kontrollarm: Sprung in einem Bild (552: −0,05).
+- Kampf (`HH_HERO_GOTO` vor Gegner 0, 30 s): je 10 Treffer auf Jack mit und ohne.
+- Regression 11/15/27 `err=0`.
+
+**Offen:** Auf der DC geht der Gegner in Blickrichtung (Wurzelspur in Gegnerachsen, (1110)) und läuft daher in einem Bogen. Im Port gehen die Schrittfunktionen weiter gerade aufs Ziel, er dreht sich also während der Wende im Gehen nach. Den Bogen habe ich nicht gebaut, denn die Ankunftsradien des Ports sind nicht die der DC: Bei Toleranz 10 könnte er ums Ziel kreisen.

@@ -67838,3 +67838,49 @@ Folge: Bei gesenkter Waffe (`ctx+0xfc` = 0) und ohne Wand zeigt die DC das Nachl
 - Regression 11/15/27 `err=0`.
 
 **Nicht gebaut:** FUN_8c0faf9c(ai, 0,15, 0); die Schicht `+0x13c` (Clip `+0x14c` bei Bild `+0x148`, 0x8c067912..0x8c06796e).
+
+**Nachtrag (1122):** FUN_8c0faf9c(ai, d, u) senkt `ai+0xcc` um d·G, aber nicht unter u (roh 0x8c0faf9c..0x8c0fafe0). Ein Treffer kostet also 0,15. `ai+0xcc` liest nur der Streuungszweig `1 − ai+0xcc·0,7`, und der ist für Klasse 0 tot (1082). Keine sichtbare Wirkung, nicht gebaut.
+
+## (1123) Gegnergranaten verlassen die Hand auf Bild 54 statt bei 60 %; der Wurf ist eine Oberkörper-Einblendung
+
+**ROM:**
+- **Starter** FUN_8c0fb572(ai, Clip, n_ein, n_aus, …, Ereigniszahl, Bildtabelle, Rückruf), roh 0x8c0fb572..0x8c0fb608. Er startet nur bei `+0x13c == 0` und setzt `+0x140 = 1/n_ein`, `+0x144 = 1/n_aus`, `+0x148 = 0`, `+0x14c` = Clip, `+0x154..+0x15c` = Ereignisse.
+- **Takt** (0x8c0fc230..0x8c0fc2b4, 0x8c0fc9a0..0x8c0fca68):
+  - `+0x13c += +0x140`, höchstens 1; bei `+0x140 < 0` noch einmal, mindestens 0.
+  - Danach, solange `+0x13c ≠ 0`: hinter Bild n − n_aus gilt `+0x140 = −+0x144`.
+  - Rückrufe feuern, wenn `+0x148` gleich einem Tabelleneintrag ist; dann zählt das Bild weiter (FUN_8c0fab18).
+- **Pose** (0x8c067912..0x8c06796e): Der Clip liegt bei diesem Bild mit `+0x13c` auf dem Waffenpuffer, `+0x13c` geht ins Schlussgewicht ein (1121). Die Beine behalten so die Gangpose.
+- **Aufrufer auf cd1:** nur FUN_8c0df28a (Unterziel 0x31) mit Clip 52 `THROW_GRENADE`, Blende 4/4, 1 Ereignis aus 0x8c151df4 = **54**, Rückruf FUN_8c01b404 (der Wurf, (978)). Die zwei anderen Aufrufer (0x8c0df3dc/0x8c0df4a2) nutzen die Gladiator-Bank `G_8c240144` und gelten nur für cd2.
+- `THROW_GRENADE` hat bei allen vier Klasse-0-Modellen 71 Bilder bei 30 fps. Die Granate fliegt also auf Bild 54, 17 Takte vor dem Ende. Der Port ließ bei 60 % los (Bild ≈ 43), mitten im Ausholen.
+
+**Port** (WIP `asb_api.c`):
+- `asb_enemy_throw_release()`: Rest = Takte − 54. Kontrollarm `HH_THROW_FRAME54=0`.
+- `asb_enemy_overlay_start/_tick()` bilden den Starter und den Takt nach. Beide Wurfstellen (Ziel 2 und Deckung) spielen den Clip als Einblendung über die Standpose statt als ganzen Clip.
+- `asb_enemy_extra_layers()` legt Einblendung und Zuckung (1122) auf den Puffer.
+- Kontrollarm `HH_ENEMY_OVERLAY=0`, Sonde `HH_ENEMY_OVERLAY_TRACE=1`.
+
+**Messung S22_GS** (`HH_GRENADE_ALWAYS=1`, 115 s):
+- Zwei Würfe von Gegner 3 (1262 zum Helden).
+- Einblendung: Bild 1..4 Gewicht 0,25/0,50/0,75/1,00, bis Bild 69 bei 1, dann 0,50 und 0.
+- Die Granate geht nach Bild 54 los („Bild 54 … thrown from (25079, 647, 14576)“).
+- Regression 11/15/27 `err=0`.
+
+## (1124) Jacks Schichtstapel in ROM-Reihenfolge: Nachladen und Trefferzuckung liegen im Puffer
+
+Folge aus dem Nachtrag zu (1121). `hero_stack_split()` (`hero_aim_pose.c`) baut FUN_8c10fc30 nach:
+- L = WIGGLE → Zielen (`ctx+0x104`) → RELOAD mit Blende.
+- buf = slerp(Pose, L, fc·max(1 − Wand, Nachladen, Feuerwunsch)) (0x8c110552).
+- buf = 15 % zu den Trefferposen (0x8c110562..0x8c1106a6).
+- Schluss über `pose_split_upper` mit `S[0x10]` = max(fc·(1 − Wand), `ctx+0x2e4`), an der Wand zusätzlich max mit Nachladen und fc.
+
+Folgen:
+- Bei gesenkter Waffe (fc = 0) ist das Nachladen unsichtbar.
+- Die Zuckung trägt sich über ihre Hülle selbst.
+- Weder Nachladen noch Zuckung drehen Wurzel oder Becken. Vorher lagen beide hinter dem Stapel auf 0..14.
+
+Kontrollarm `HH_HERO_STACK=0`; die Sonde `HH_HERO_WIGGLE_TRACE=1` druckt jetzt auch Wand, Nachladen und Hülle.
+
+**Messung:**
+- S05_LAB mit Abzug und Gehen: Knochen 8 bei 43,1° im Stand, 44,8 → 55,6 → 51,9° im Gehen. Das Bild bei Bild 330 gleicht dem aus (1121).
+- S48-Kampftest: 10 Treffer, keine NaN. Eine Zuckung bei Zielfaktor 0 ist sichtbar (Hülle 0,11).
+- Regression 11/15/27 `err=0`.

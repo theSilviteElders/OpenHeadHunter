@@ -68422,3 +68422,18 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
 - das Waffenmodell (G_8c243888, (x−285, y−208), TEXA-Rahmen aus 0x8c152128+0x18);
 - die Munitionszahl `%d` (≤ 999) in Font_EstileOut, rechtsbündig an x+170, y+17;
 - die Sprites für Trenner und ∞ (G_8c24388c/G_8c243890).
+
+## (1150) HP-Leiste vollständig: A/H-Spalte, Waffensymbol, Magazin, Trenner, Reserve/∞ (FUN_8c07d808, Waffenteil)
+
+- **Modelle** aus FUN_8c07cca0 Modus 1: `IngameMenu\IndicatorItem` (G_8c243888, TEXA-Bild = Gegenstand der Waffe), `hud\hud_ammo` (G_8c24388c, Trenner), `hud\hud_ah` (G_8c243894), `hud\infinite` (G_8c243890). FUN_8c0c57ec setzt sie bei (320, 240) + Lage.
+- **Lagen** (x, y = Datensatz 1):
+  - hud_ah bei (x−315, y−233), die Literale 0x8c07e068/0x8c07e070;
+  - ∞ bei (x−185, y−215);
+  - Trenner bei (x−s−10−150, y−217);
+  - Waffe bei (x−285, y−208).
+- **Text** in Font_EstileOut weiß, mit s = Breite("999") + 2:
+  - Waffe mit Munitionsgegenstand (FUN_8c08fb8e = Tabelle 0x8c150dac: 2/3/12 → 79, 4 → 80, 9 → 82, 8 → 81, 5 → 83): Reserve = Pool − Magazin, linksbündig bei x+170−s, oder ∞ bei negativer Magazingröße bzw. Gegenstand 0x5b; dann s += 10, Trenner, s += 8, Magazin rechtsbündig bei x+170−s.
+  - Sonst: s += 18, Anzahl des Waffengegenstands rechtsbündig, oder ∞.
+  - Waffe 0: nur hud_ah.
+- **Bild** (Index 27, Pistole): „JACK WADE“, A/H-Spalte, Pistole, „10“, Trenner, ∞, wie in `original_screenshots/bar_adrenaline_health_weapon.png`. Mit MP5 (`HH_WEAPON=4`): MP5-Symbol, „0“ und „0“ (Direktstart ohne Munition). Kampftest 10.
+- **Nicht gebaut:** DAT_8c14addc (Prüfschalter, im Port nie gesetzt).

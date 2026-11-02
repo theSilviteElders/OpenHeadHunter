@@ -10,6 +10,9 @@
 #include "hud_gauge.h"
 #include "kamui2.h"
 #include "ui_text.h"
+#include "hud_sprite.h"
+#include "hero_weapon.h"
+#include "inventory.h"
 
 static float g_hp      = 100.0f;
 static float g_hp_max  = 100.0f;
@@ -173,6 +176,92 @@ static void rom_label(float ga)
                      (int)(hud_gauge_y(1) - lh * 0.5f - 8.0f), argb, lb);
 }
 
+/* (1150) The weapon part of FUN_8c07d808 (0x8c07df66..0x8c07e4da).  Model
+ * positions go through FUN_8c0c57ec: screen = (320, 240) + pos.
+ *   hud_ah         (x-315, y-233): the A/H letter column
+ *   weapon == 0    nothing more (0x8c07dfd0)
+ *   W = width("999") in Font_EstileOut, s = W + 2
+ *   ammo weapon (FUN_8c08fb8e: the item has a row in 0x8c150dac):
+ *     reserve = pool - magazine, "%d" <= 999, LEFT-aligned (FUN_8c0e8460)
+ *       at (x+170-s, y+17) -- or, with a negative clip size, item 0x5b or
+ *       DAT_8c14addc, the `infinite` model at (x-185, y-215);
+ *     s += 10: `hud_ammo` (the separator) at (x-s-10-150, y-217); s += 8;
+ *     magazine, RIGHT-aligned (FUN_8c0e9598) at (x+170-s, y+17)
+ *   other weapon: s += 18; its item count right-aligned at (x+170-s, y+17),
+ *     or `infinite` at (x-185, y-215)
+ *   `IndicatorItem`, TEXA frame = the weapon's item, at (x-285, y-208).
+ * All white at the gauge alpha. */
+static const int k_ammo_of[][2] = { {2,79},{3,79},{4,80},{9,82},{8,81},{5,83},{12,79} };   /* 0x8c150dac */
+static int ammo_item_of(int item)
+{
+    for (unsigned i = 0; i < sizeof k_ammo_of / sizeof k_ammo_of[0]; i++)
+        if (k_ammo_of[i][0] == item) return k_ammo_of[i][1];
+    return 0;
+}
+
+static void rom_ammo(float ga, float sx, float sy)
+{
+    static HudSprite sp_ah, sp_sep, sp_inf, sp_item; static int loaded = 0;
+    if (!loaded) {
+        loaded = 1;
+        hud_sprite_load(&sp_ah, "HUD_AH");
+        hud_sprite_load(&sp_sep, "HUD_AMMO");
+        hud_sprite_load(&sp_inf, "INFINITE");
+        hud_sprite_load(&sp_item, "INDICATORITEM");
+    }
+    float x = hud_gauge_x(1), y = hud_gauge_y(1);
+    unsigned argb = ((unsigned)(ga * 255.0f) << 24) | 0x00ffffffu;
+#define AT(sp, px, py) do { if ((sp).ok) hud_sprite_draw(&(sp), (320.0f + (px)) * sx, (240.0f + (py)) * sy, sy, argb); } while (0)
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    AT(sp_ah, x - 315.0f, y - 233.0f);
+    int w = hero_weapon_current();
+    if (w <= 0) return;
+    int item = hero_weapon_item(w);
+    int size = hero_weapon_magazine_size(w);
+    int endless = size < 0 || inventory_count(0x5b) > 0;
+    const char *F = "font_estileout";
+    float W = ui_text_measure(F, "999");          /* atlas units = the 640x480 grid at size 1 */
+    float s = W + 2.0f;
+    int ammo = item >= 0 ? ammo_item_of(item) : 0;
+    /* text is drawn after the sprites: collect it */
+    char t1[16] = "", t2[16] = ""; float x1 = 0, x2 = 0;
+    if (ammo) {
+        if (!endless) {
+            int r = inventory_count(ammo) - hero_weapon_magazine();
+            if (r > 999) r = 999;
+            snprintf(t1, sizeof t1, "%d", r);
+            x1 = x + 170.0f - s;                                     /* left-aligned */
+        } else AT(sp_inf, x - 185.0f, y - 215.0f);
+        s += 10.0f;
+        AT(sp_sep, x - s - 10.0f - 150.0f, y - 217.0f);
+        s += 8.0f;
+        int m = hero_weapon_magazine();
+        if (m > 999) m = 999;
+        snprintf(t2, sizeof t2, "%d", m);
+        x2 = x + 170.0f - s - ui_text_measure(F, t2);              /* right-aligned */
+    } else {
+        s += 18.0f;
+        if (!endless && item >= 0) {
+            int c = inventory_count(item);
+            if (c > 999) c = 999;
+            snprintf(t2, sizeof t2, "%d", c);
+            x2 = x + 170.0f - s - ui_text_measure(F, t2);
+        } else AT(sp_inf, x - 185.0f, y - 215.0f);
+    }
+    if (sp_item.ok && item >= 0)
+        hud_sprite_draw_frame(&sp_item, (320.0f + x - 285.0f) * sx, (240.0f + y - 208.0f) * sy, sy, argb, item, NULL);
+#undef AT
+    glDisable(GL_TEXTURE_2D);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    if (t1[0]) ui_text_draw_now(F, (int)x1, (int)(y + 17.0f), argb, t1);
+    if (t2[0]) ui_text_draw_now(F, (int)x2, (int)(y + 17.0f), argb, t2);
+    glMatrixMode(GL_PROJECTION); glPushMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix();
+}
+
 static void player_hp_overlay(void)
 {
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
@@ -216,6 +305,7 @@ static void player_hp_overlay(void)
     float sx = (float)vp[2] / 640.0f, sy = (float)vp[3] / 480.0f;
     if (anchored && hud_gauge_rom_rules()) {
         rom_widget(ga, sx, sy);
+        rom_ammo(ga, sx, sy);
         glColor4ub(255, 255, 255, 255);
         glEnable(GL_TEXTURE_2D);
         glMatrixMode(GL_MODELVIEW);

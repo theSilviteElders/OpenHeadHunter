@@ -68229,3 +68229,24 @@ Folge aus (1138).
   - Ob die DC an dieser Stelle dasselbe zeigt oder der Eingang beim Eintreffen anders angelegt wird (Gier, Kamera, Tür), ist ungeklärt; im Spiel kommt man nur von der Garage dorthin.
 - S05_LAB Bild 700: praktisch gleiches Bild, die Kamera steht minimal anders.
 - Regression 11/15/27 `err=0`. `band` sinkt von 4 auf 2/3, weil die Meldungen des wegfallenden Durchgangs mitgezählt wurden.
+
+## (1140) Die graue Kollisionsdarstellung verdeckte echte Geometrie: abgeschaltet
+
+Gefunden über die Levelbilder (Bild 700). **S37_39_MALL_SEWER** zeigte links eine flache graue Fläche, **S27_HQ_1** ein ganz graues Bild, **S27_HQ_3** eine helle Platte hinter Jack.
+
+**Ursache:**
+- `render_bspg_geometry()` (`asw_loader.c`, aus dem Nachzeichen-Haken) zeichnete nach dem Hintergrund die **GBSP-Kollisionspolygone** als graue, beleuchtete Flächen (`0xFFB8BDC7`), mit Tiefentest und Tiefenschreiben, **nach** allen Renderkontexten.
+- Das stammt aus der Zeit, bevor der Port die echte Levelgeometrie zeichnete (`1f7062d`). Meist lag es verdeckt unter der echten Geometrie.
+- Wo eine Kollisionshülle aber ein grober Kasten um ein feines Modell ist, lag sie davor und übermalte das Modell: Gitter und Rohre an der Leiter im Abwasserkanal, Aufzugkabine in HQ_1, Scherengitter des Aufzugs in HQ_3.
+- Die DC zeichnet ihr Kollisionsnetz nie.
+
+**Gefunden mit** der neuen Sonde `HH_SKIP_CTX=<n>` (`kamui2.c`: verwirft die Streifen von Kontext n). Ohne OPAQUE0 verschwand die Welt, die grauen Flächen blieben; sie kamen also aus keinem Kontext.
+
+**Port:** Die Kollisionsdarstellung ist standardmäßig aus; `HH_BSPG_SOLID=1` = alt (als Ansicht der GBSP-Hüllen). Der Hintergrund (BCOL-Verlauf, Panorama) bleibt.
+
+**Messung:**
+- SEWER: links Gitter und Rohr statt grauer Fläche.
+- HQ_1: Jack in der Kabine mit Bedienfeld statt grauer Wand. Damit erledigt sich die Vermutung aus der Untersuchung davor, die Kamera blicke auf die geschlossene Kabinentür.
+- HQ_3: das Scherengitter mit Durchblick.
+- S05_LAB: unverändert.
+- Regression 11/15/27 `err=0`, Kampftest S48: 10 Treffer.

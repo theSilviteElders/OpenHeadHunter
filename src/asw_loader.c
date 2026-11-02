@@ -4685,6 +4685,17 @@ void render_bspg_geometry(void)
     render_backdrop_geometry();
 
     if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys) return;
+    /* (1140) The DC never draws its collision mesh.  This solid grey pass
+     * dates from before the port drew the real level geometry (1f7062d);
+     * since then it sits under the visual mesh -- and where a collision
+     * hull is a coarse box round a detailed model (S37_39_MALL_SEWER: the
+     * grating by the ladder) it is drawn AFTER the contexts with depth
+     * writes and covers the real model in flat grey.  Off by default;
+     * HH_BSPG_SOLID=1 = alt (and a debugging view of the GBSP hulls). */
+    {   static int solid = -1;
+        if (solid < 0) { const char *e = getenv("HH_BSPG_SOLID"); solid = (e && e[0] == '1'); }
+        if (!solid) return;
+    }
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);

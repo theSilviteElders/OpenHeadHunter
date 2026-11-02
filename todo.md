@@ -68326,3 +68326,32 @@ Folge aus (1142). Dort stand die Frage, ob fehlende Lightmaps die Level dunkel m
 1. Die LMAP-Sätze im ASW-/AOB-Lader behalten statt überspringen; Tripelbedeutung wie SIND (Vertex/UV/Farbe) prüfen.
 2. In FUN_8c010e1e vor der Schleife die XMTRX-Belegung lesen (UV-Skala `Platz+0x18`, Achsen) und die Bedeutung von `r13[0xc]`/`r13[0x14]` (Radius/Wert im Platz).
 3. Zeichnen als additives Overlay mit der registrierten Glühtextur (Lightmap-Registratur API[238], `glow_pool.h`). Testen mit `HH_GRENADE_ALWAYS=1` an einer LMAP-Wand in S48_HQ_2.
+
+## (1144) Das Glühen wird gezeichnet: LMAP-Empfänger + FUN_8c010e1e, `glow_draw.c`
+
+Bau nach dem Plan aus (1143). Die Projektion ist im Disassemblat vollständig gelesen (0x8c010e1e..0x8c010f44, Literale −200 bei 0x8c010f6c und 0,5 bei 0x8c010f68):
+- Belegung: r5 = `obj+0x24` (POIN), r6 = LMAP-Behälter, r7 = Platz+8, also r13+0xc = Radius, +0x10 = UV-Skala, +0x14 = Wert; fv12 = (Position, 1).
+- Abstand, Alpha, Fußpunkt Q und UV stehen genau so in `glow_project`/`glow_project_uv` (`glow_pool.c`, seit (534)). Die 4×4 in der zweiten FP-Bank ist ausmultipliziert dieselbe Formel.
+- Ebene · POIN ist auf dem eigenen POIN des Objekts exakt 0 (E2_GASSTATION, Eintrag 0: (0, 1, 0, −677,4) gegen die Vertizes 5/7/4/6). Die Ebenen liegen im POIN-Raum, die Indizes sind objektlokal.
+- Weil der DC-Zeichenweg ASW-Vertizes ohne Objektmatrix zeichnet ((364)) und die Platzposition eine Weltposition ist, sind die **rohen POIN-Werte Weltkoordinaten**.
+
+**Port:**
+- **`glow_draw.c/.h` (neu):** `glow_recv_add()` liest einen LMAP-Block (Format wie `asw_skip_lmap`) und legt je Fläche Ebene, U/V, Hüllkugel und die Streifeneckpunkte aus den rohen POIN-Werten ab.
+- **`glow_draw()`:**
+  - je aktivem Platz der Kugeltest von FUN_8c095ba8 (Radius + Flächenradius), dann `glow_project` und Streifen mit `glow_project_uv`;
+  - Farbe `glow_pool_color()` (mit Brille grün), additiv (`SRC_ALPHA, ONE`), Tiefe lesen statt schreiben, Polygonversatz wie die Löcher;
+  - Lightmap-Textur aus der Registratur, `HEADHUNTER\TEXTURE\LIGHTMAPS\<Name>.PVR`, aus dem gemounteten Archiv oder über `asset_index_find` (`LIGHTMAP.PVR` liegt in HERO.AHF), mit Randklemmung: ein radialer Verlauf mit schwarzem Rand.
+- **`asw_loader.c`:** Der Inline-Parser merkt sich rohe POIN-Werte und LMAP-Lage je Objekt und übergibt sie am Objektende; `asw_load` setzt die Empfänger zurück.
+- **Aufruf:** im Nachzeichen-Haken nach `decal_draw()` (WIP `game_main.c`).
+- **Schalter:** Kontrollarm `HH_GLOW_DRAW=0`. Sonden: `HH_GLOW_TRACE=1`, `HH_GLOW_AT="<Bild>:x:y:z"` (fester Platz mit den API[239]-Werten), `HH_GLOW_SIZE="<Radius>:<UV>"`.
+
+**Messung S48_HQ_2** (Index 27):
+- 5786 Empfängerflächen geladen.
+- `HH_GLOW_AT=300:-9150:600:700`: 959 Flächen beleuchtet; der Gang ist orange erhellt (Bild `.claude/work/glow_cmp.png`, Kontrollarm dunkel). Radius 900 überdeckt den ganzen Gang; im Spiel klingt der Wert mit −23 je Bild ab.
+- `HH_GLOW_SIZE=300:0.002` (Rakete): runder Lichtfleck mit weichem Rand auf Boden und Wand (`glow_s.png`).
+- Regression 11/15/27 `err=0`, Kampftest 10 Treffer.
+
+**Offen:**
+- LMAP in `.AOB`-Requisiten (aob_loader) ist nicht angebunden, nur ASW-Inlinegeometrie.
+- Der genaue PVR2-Polygonkopf aus FUN_8c095ba8 (Mischart) ist nicht gelesen; additiv ist angenommen.
+- Ein echter Granaten-/Raketenblitz im Spiel ist noch nicht im Bild festgehalten; `HH_GRENADE_ALWAYS` warf in diesem Aufbau keine Granate.

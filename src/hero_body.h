@@ -36,5 +36,9 @@ int hero_body_resolve(struct GameObject *o);
  * plus the (unnormalised) triangle normal; 0 when none. */
 int hero_dyn_hull_hit(const struct GameObject *self, const float a[3], const float b[3],
                       float *t, float n[3]);
+/* (1139) the same with the query's own category mask -- the camera's
+ * mode-2 queries ask the dynamic phase with 0x80 (FUN_8c0470da). */
+int dyn_hull_hit_mask(const struct GameObject *self, const float a[3], const float b[3], unsigned mask,
+                      float *t, float n[3]);
 
 #endif

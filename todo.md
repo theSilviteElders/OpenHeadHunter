@@ -68262,3 +68262,20 @@ Gefunden über die Levelbilder (Bild 700). **S37_39_MALL_SEWER** zeigte links ei
 - Sonst Vorwärtsgewicht `S[0x34]` = e4 · (0,7 + 0,3 · (1 − `S[0x2c]`)) bzw. rückwärts −0,7 · e4 mit Rückwärtsflagge (0x8c10c918..0x8c10c9a4).
 - **Faltgewicht** (0x8c10d29a..0x8c10d310, nur stehend): a = |θ|; über 90° minus 90°; über 45° gilt a = 90° − a; w = a · 4/π, also 0 bei 0°/90°/180° und 1 auf den Diagonalen. w geht als Gewicht an den Puffer `S[0x10dc]`, danach werden `S[0xcb8]` (Seitwärtsclips) und `S[0x10dc]` über FUN_8c07f384/FUN_8c07f286 zusammengeführt. In der Hocke ist w = 0.
 - **Offen vor dem Bau:** Welcher der beiden Puffer die Grundlage ist und was `S[0x10dc]` zu diesem Zeitpunkt enthält (Gang oder Treppe). Dazu die Stapelsemantik von FUN_8c07f384/FUN_8c07f286 aus (794) gegenlesen. Der Port blendet die Sektoren bis dahin hart über.
+
+## (1141) Falsche Dauerschleifen: die Ambient-Heuristik des Ports ist abgeschaltet
+
+Gefunden im Log der Stern Mansion: `[audio] Ambient loop: …NEUROSTUNNER_CHARGED_LOOP / MISSILEJETBURST_LOOP / CRATEWOOD_LOOP / OPTIONATMOS_LOOP`.
+
+**Ursache:** `start_ambient_loops()` (WIP `game_main.c`) startete beim Laden die ersten vier Dateien des Archivs, deren Name auf `_LOOP.ADP` endet, als endlose 2D-Schleifen (nur `\BIKE\` war ausgenommen). Das ist eine Port-Heuristik ohne ROM-Grundlage. Ergebnis über 26 aufgenommene Level:
+- **Bank:** Mechanik- und Beinklänge von Ramirez' Spinne (`SPMECH1/SPPOV/SPLEGS1_Loop`) dauerhaft.
+- **Motorradlevel** (S14/S21/S36/S47/S52_FA/BA, S47_FA, AP_OUT): `Menu\OptionAtmos_Loop`.
+- **Viele Level:** Raketentriebwerk, Holzkiste, Neurostunner.
+
+**ROM/Korpus:** Kein Archiv-Durchsuchen nach `_Loop`. Die Schleifen stehen mit festen Namen im Code ihrer Besitzer: `Weapons\NeuroStunner_Charged_Loop` (Waffe), `Menu\OptionAtmos_Loop` (Menü), `Bike\Bike_Engine_*_Loop` (Antrieb). Die Atmosphäre eines Levels startet sein Skript über die Klangquellen-APIs 366–377 (`positional_audio.c`). Beispiel Bank: `S41_46_BANK.ASB` nennt `Leila\LOATMOS1_Loop` und `Menu\MAIN_ATMOS_Loop`; die Spinnenklänge gehören zu `DSO_SPIDER.ASB`, also an die Spinne selbst.
+
+**Port:** Die Heuristik ist standardmäßig aus, `HH_AMBIENT_SCAN=1` = alt.
+
+**Messung:** Bank: keine `Ambient loop`-Zeile mehr, die Skriptquellen (`LOATMOS1_Loop`, `MAIN_ATMOS_Loop`) laufen weiter. Regression 11/15/27 `err=0`.
+
+**Offen, zur Stern Mansion:** Die Originalbilder `original_screenshots/stern_mansion*.png` sind im Mittel 70–77 hell (Graustufen), das Port-Bild bei Bild 700 nur 41. Der Blickwinkel ist ein anderer; für einen Vergleich muss die Kamera des Originals nachgestellt werden. Dann wäre zu prüfen: Beleuchtung (LGTS: 1 Spot, 1 Sonne) gegen Vertexfarben.

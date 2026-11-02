@@ -422,6 +422,9 @@ static void acm_play_step(void)
                 if (k->has_pos) {
                     memcpy(o->pos, k->pos, sizeof(float) * 3);
                     g_pos_set++;
+                    if (getenv("HH_ACM_ROOT_TRACE"))
+                        fprintf(stderr, "[acm] Bild %d Spur %d '%s' Lage <- (%.0f, %.0f, %.0f)\n",
+                                g_frame, ti, o->name, k->pos[0], k->pos[1], k->pos[2]);
                     if (ti < ACM_MAX_TRACKS) g_rm_off[ti][0] = g_rm_off[ti][1] = g_rm_off[ti][2] = 0.0f;   /* (1105) neue Grundlage */
                 }
                 if (!acm_vis_off()) {                   /* (892) 0x8c04b6be.. */

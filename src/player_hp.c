@@ -10,6 +10,7 @@
 #include "hud_gauge.h"
 #include "kamui2.h"
 #include "ui_text.h"
+#include "game_mode.h"
 #include "hud_sprite.h"
 #include "hero_weapon.h"
 #include "inventory.h"
@@ -267,6 +268,11 @@ static void player_hp_overlay(void)
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;
+    /* (1151) FUN_8c07d2c2 (gauges incl. FUN_8c07d808) runs from 0x8c04de44
+     * only with mode flag 0x40 and no letterbox -- game_mode_world_hud(),
+     * as hud_gauge.c's own overlay; without it the HP bar stayed up over
+     * the game-over screen (mode 28) */
+    if (hud_gauge_rom_rules() && !game_mode_world_hud()) return;
     /* (1148) the DC's FUN_8c07d808 has no full-health rule; only the
      * old fallback (no record 1) keeps it */
     if (!hud_gauge_enabled(1) && g_hp >= g_hp_max) return;

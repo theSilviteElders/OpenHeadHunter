@@ -1,4 +1,5 @@
 #include "asw_loader.h"
+#include "glow_draw.h"
 #include "ahf_manager.h"
 #include "aob_loader.h"
 #include "morph_anim.h"
@@ -400,11 +401,19 @@ static int asw_skip_lmap(const uint8_t *data, int offset, int end)
 }
 
 
+/* (1144) for glow_draw.c: this object's POIN as it stands in the file (the
+ * DC's world coordinates) and where its LMAP block(s) lie */
+static float   g_raw_poin[AOB_MAX_VERTICES * 3];
+static int     g_raw_n;
+static const uint8_t *g_lmap_at[8];
+static int     g_lmap_len[8], g_lmap_n;
+
 static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               AOBModel *model, float pos_out[3], int *is_billboard_out,
                               int *alpha_out)
 {
     memset(model, 0, sizeof(*model));
+    g_raw_n = 0; g_lmap_n = 0;
     model->cola_group = -1;
     model->cola_level = -1;
     g_argb_dst_count  = 0;
@@ -506,6 +515,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             if (use_rom) {
                 int next = asw_skip_lmap(data, offset, end);
                 if (next < 0) goto done;
+                if (g_lmap_n < 8) { g_lmap_at[g_lmap_n] = data + offset; g_lmap_len[g_lmap_n++] = next - offset; }
                 offset = next;
             } else {
                 uint16_t cnt = 0;
@@ -687,6 +697,10 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 memcpy(&y, data + offset + 4, 4);
                 memcpy(&z, data + offset + 8, 4);
                 offset += 12;
+                if (g_raw_n < AOB_MAX_VERTICES) {
+                    g_raw_poin[3 * g_raw_n] = x; g_raw_poin[3 * g_raw_n + 1] = y; g_raw_poin[3 * g_raw_n + 2] = z;
+                    g_raw_n++;
+                }
                 /* `HH_ASW_NOMATR=1`: die MATR-Drehung NICHT anwenden. Grund
                  * zum Messen: der DC-Zeichenpfad (FUN_8c0c3b34 -> FUN_8c0cb494
                  * -> FUN_8c0c3fa4) enthaelt **null** `ftrv` und **null**
@@ -1070,6 +1084,9 @@ done:
         g_lmap_entries = g_lmap_verts = g_lmap_idx = 0;
         g_argb_total = g_slen_total = 0;
     }
+    for (int k = 0; k < g_lmap_n; k++)                   /* (1144) */
+        glow_recv_add(g_lmap_at[k], g_lmap_len[k], g_raw_poin, g_raw_n);
+    g_lmap_n = 0;
     if (model->vertex_count > 0 && model->index_count == 0) {
         for (int i = 0; i < model->vertex_count; i++)
             model->indices[model->index_count++] = i;
@@ -2812,6 +2829,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
     asw_registry_reset();
+    glow_recv_reset();                                   /* (1144) */
     g_sunl_pending = g_sunl_skipped = 0;
     free(g_lodo); g_lodo = NULL; g_lodo_count = g_lodo_cap = 0;
     free(g_lodm); g_lodm = NULL; g_lodm_count = g_lodm_cap = 0;

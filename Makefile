@@ -92,6 +92,7 @@ SRC_OBJS = \
     src/spider_pool.o \
     src/searchlight.o \
     src/glow_pool.o \
+    src/glow_draw.o \
     src/vr_status.o \
     src/shadow_volume.o \
     src/race_gate.o \

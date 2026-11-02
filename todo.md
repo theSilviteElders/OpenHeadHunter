@@ -68250,3 +68250,8 @@ Gefunden über die Levelbilder (Bild 700). **S37_39_MALL_SEWER** zeigte links ei
 - HQ_3: das Scherengitter mit Durchblick.
 - S05_LAB: unverändert.
 - Regression 11/15/27 `err=0`, Kampftest S48: 10 Treffer.
+
+**Nachtrag (1139), Nachfrage und Gegenprobe:**
+- **CAMS-Typen** in allen .AGD-Dateien (Satz 120 Bytes, Typ = Feld 7 + 1): Typ 1: 566, 2: 192, 3: 3, 4: 2, 7: 101, 8: 19. **Kein Typ 10, kein Typ 14.** Die nicht gebaute 0x800-Abfrage (Typ 14) hat also keine Nachfrage aus den Leveldaten. Den gemeinsamen Durchgang bekommt nur die Engine-Rennkamera (Platz 4, Typ 10). Alle 883 Skriptkameras laufen wie auf der DC ohne ihn.
+- **Konstruktor** FUN_8c0326fc (0x8c032920..0x8c032a1e): `or #128` steht nur im Zweig `cmp/eq #10`. 0x100/0x200/0x401/0x801 gehören zu Typ 11..14. Die Zuordnung von `mode_flags()` stimmt also, nur die Abfrage stand verkehrt.
+- **Sondenartefakt, kein Fehler:** Nach `HH_HERO_GOTO` in S48_HQ_2 bleibt Kamera 61 (Aufzug) aktiv, weil Jack an einem Punkt ohne Triggerzone landet. Ereignis 9 kommt nur in Zonen ≠ 0, und die Kamerawechsel des Skripts hängen daran (Zone 8/16 → Kamera 8). Wer Kampfbilder braucht, setzt `HH_CAM_AT`.

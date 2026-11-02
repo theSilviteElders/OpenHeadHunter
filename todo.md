@@ -68255,3 +68255,10 @@ Gefunden über die Levelbilder (Bild 700). **S37_39_MALL_SEWER** zeigte links ei
 - **CAMS-Typen** in allen .AGD-Dateien (Satz 120 Bytes, Typ = Feld 7 + 1): Typ 1: 566, 2: 192, 3: 3, 4: 2, 7: 101, 8: 19. **Kein Typ 10, kein Typ 14.** Die nicht gebaute 0x800-Abfrage (Typ 14) hat also keine Nachfrage aus den Leveldaten. Den gemeinsamen Durchgang bekommt nur die Engine-Rennkamera (Platz 4, Typ 10). Alle 883 Skriptkameras laufen wie auf der DC ohne ihn.
 - **Konstruktor** FUN_8c0326fc (0x8c032920..0x8c032a1e): `or #128` steht nur im Zweig `cmp/eq #10`. 0x100/0x200/0x401/0x801 gehören zu Typ 11..14. Die Zuordnung von `mode_flags()` stimmt also, nur die Abfrage stand verkehrt.
 - **Sondenartefakt, kein Fehler:** Nach `HH_HERO_GOTO` in S48_HQ_2 bleibt Kamera 61 (Aufzug) aktiv, weil Jack an einem Punkt ohne Triggerzone landet. Ereignis 9 kommt nur in Zonen ≠ 0, und die Kamerawechsel des Skripts hängen daran (Zone 8/16 → Kamera 8). Wer Kampfbilder braucht, setzt `HH_CAM_AT`.
+
+**Nachtrag (1132), Lesestand der stufenlosen Seitwärtsmischung, nicht gebaut** (FUN_8c10c266):
+- θ = FUN_8c102e00(ctx), der Winkel der Bewegung zum Blick (0x8c10c8e8).
+- Bei 45° < |θ| < 135° geht es direkt in den Seitwärtsteil (0x8c10cab0).
+- Sonst Vorwärtsgewicht `S[0x34]` = e4 · (0,7 + 0,3 · (1 − `S[0x2c]`)) bzw. rückwärts −0,7 · e4 mit Rückwärtsflagge (0x8c10c918..0x8c10c9a4).
+- **Faltgewicht** (0x8c10d29a..0x8c10d310, nur stehend): a = |θ|; über 90° minus 90°; über 45° gilt a = 90° − a; w = a · 4/π, also 0 bei 0°/90°/180° und 1 auf den Diagonalen. w geht als Gewicht an den Puffer `S[0x10dc]`, danach werden `S[0xcb8]` (Seitwärtsclips) und `S[0x10dc]` über FUN_8c07f384/FUN_8c07f286 zusammengeführt. In der Hocke ist w = 0.
+- **Offen vor dem Bau:** Welcher der beiden Puffer die Grundlage ist und was `S[0x10dc]` zu diesem Zeitpunkt enthält (Gang oder Treppe). Dazu die Stapelsemantik von FUN_8c07f384/FUN_8c07f286 aus (794) gegenlesen. Der Port blendet die Sektoren bis dahin hart über.

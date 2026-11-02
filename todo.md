@@ -68370,3 +68370,19 @@ Bau nach dem Plan aus (1143). Die Projektion ist im Disassemblat vollständig ge
 
 - S26_FA (57), S31_FA (59), S36_FA (62) sind die Außenlevels vor LEILA (Motorrad, „North District"). Bild 400 bzw. 2900, je ohne Fehlerzeile im Protokoll; Geometrie, Himmel (59 Abendhimmel), HUD, Radar und Tacho sind stimmig. 59/62 zeigen bis über Bild 1100 den Funkspruch (Hawke/Angela) – der hängt an der Sprechdauer, für Bilder daher Bild ≥ 2900 nehmen.
 - Damit sind alle spielbaren cd1-Levels durchgesehen; die Methode fand insgesamt (1140) und (1141).
+
+## (1147) (1104) geklärt: Kamera 61 nach der S48_HQ_2-Einstiegsszene ist ein Artefakt des Direktstarts; API[228] hat einen zweiten ROM-Schreiber
+
+**Kette:**
+- Platz 61 (CAMS Typ 1, Merkmal 0x002) ist eine **feste Einstellung**: kein `look_at`, `rot = (−vb[1], −vb[2])` = (0,68; 1,99), Auge (−11891, 727, 609). Die Umrechnung der Gier stimmt: Bei Typ-1-Kameras in 13 und 15 steht Jack −7° bzw. −4° neben der Bildmitte (Messung über `HH_CAMSCRIPT_TRACE`). `vec_c` ist im ganzen Korpus nur einmal belegt (Typ 7).
+- Das Levelskript schaltet Kamera 61 im Ereignis-9-Handler bei **Zone 61**, die am Aufzug 2 liegt (`HH_ZONE_FIND=61` → (−11869, 492, 498)).
+- Der Port setzt Jack beim Direktstart auf den **Aufzugseingang** (−11719, 522, 548), Zone 61. cut03 setzt ihn bei Bild 1 auf (−11730, 948, −300) (Datei, richtig); er landet in **Zone 120**. Die Zonensäule über dem Landepunkt (neue Sonde `HH_ZONE_COLUMN="x:z"`) enthält nur 120. Zone 120 hat keinen Kamerafall, Zonen laufen in Szenenmodi nicht (706), und FUN_8c04b1bc stellt am Ende nur den gesicherten Kamerazustand zurück (FUN_8c037c60). Darum bleibt 61 stehen.
+- S48_HQ_3_AS stellt **drei** Eingänge bereit: Objekt 18 (die Luke) → (−11550, 594, −290), Kamera 8; zwei Aufzugseingänge mit Etagenfrage. Die Geschichte betritt S48_HQ_2 über die Luke. Der Nähewähler des Ports nahm den Aufzug.
+- **Gegentest** `HH_SPAWN_PICK=0` (neu, `asb_api.c`): Nach cut03 bleibt Kamera 8, Jack ist im Bild (Bild 700).
+
+**Zweiter Schreiber für DAT_8c14a160 (API[228]):** FUN_8c04ec14 schreibt es bei 0x8c04eca2 (Zonenwechsel) **und** bei 0x8c04ed04 nach der Ereignis-9-Schleife in jedem Bild mit Zone ≠ 0. Der Port hatte nur den ersten, und sein Kommentar sagte ausdrücklich „genau ein Schreiber“. Gebaut, Kontrollarm `HH_ZONE_LAST_OLD=1`. 13 Skripte lesen API[228]. Beim Levelstart von S22_GS sind A und B gleich. Wirkung hat es nur, wenn eine Zone aus Zone 0 betreten wird.
+
+**Nebenbefund:** Der Zweig „Zone 120 → Ereignis 19/21“ im S48_HQ_2-Levelskript (Befehle 951–972) hängt an Ereignis 0 mit Argument 0. Das ROM versendet Ereignis 0 nur aus dem Zeitgeber (0x8c0cefa6), und kein Skript des Levels reiht Argument 0 ein. Der Zweig ist im ausgelieferten Skript tot; cut05 läuft über Zone 100.
+
+- **Geändert:** `asb_api.c` (WIP, uncommittet): zweiter Schreiber, `HH_ZONE_COLUMN`, `HH_SPAWN_PICK`. `acm_play.c`: `HH_ACM_ROOT_TRACE` druckt auch gesetzte Lagen. Regression 11/15/27 err=0.
+- **Offen:** Der Direktstart wählt in S48_HQ_2 weiter den Aufzug. Ein Wähler „nimm den Eingang nächst der Szenenlage“ wäre denkbar, ist aber ungebaut.

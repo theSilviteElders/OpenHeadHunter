@@ -18,6 +18,7 @@
 #include "pause_menu.h"
 #include <GL/gl.h>
 #include "kamui2.h"
+#include "hud_sprite.h"
 
 enum { ST_ALIVE = 0, ST_DYING, ST_GAMEOVER, ST_DONE, ST_LICENCE };
 
@@ -166,25 +167,58 @@ static void draw_game_over(void)
 {
     /* Not gated on kmyOverlaySuppressed(): that hides the HUD during a
      * cutscene, and mode 0x1c is a screen of its own. */
-    if (g_state != ST_GAMEOVER || g_t < GO_MENU_DELAY) return;
+    if (g_state != ST_GAMEOVER) return;
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_GAMEOVER_ROM"); rom = !(e && e[0] == '0'); }
+    if (!rom && g_t < GO_MENU_DELAY) return;
 
     GLint vp[4];
     glGetIntegerv(GL_VIEWPORT, vp);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vp[2], vp[3], 0, -1, 1);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
-    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING); glDisable(GL_FOG);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColor4ub(0, 0, 0, 150);                    /* FUN_8c070114(0,0,0): the fade */
+    /* (1152) FUN_8c073190's FUN_8c070114(0, 0, 0) cuts to black at once;
+     * the port's 150/255 left the world showing.  HH_GAMEOVER_ROM=0 = alt. */
+    glColor4ub(0, 0, 0, rom ? 255 : 150);
     glBegin(GL_QUADS);
         glVertex2f(0, 0); glVertex2f((float)vp[2], 0);
         glVertex2f((float)vp[2], (float)vp[3]); glVertex2f(0, (float)vp[3]);
     glEnd();
+    if (rom) {
+        /* (1152) the `Menu\gameover` model (FUN_8c073128 -> 0x8c238754:
+         * a 640x480 black quad, the GAME OVER logo, the blue glow) drawn by
+         * FUN_8c0c5d1c every tick of mode 0x1c (0x8c0733f6) around the
+         * screen centre, model y down; its alpha 0 while the 60-tick delay
+         * 0x8c238758 is above 30, then 1 - delay/30 (0x8c073364..0x8c0733ca) */
+        static HudSpriteGroups m; static int tried = 0;
+        if (!tried) { tried = 1; hud_sprite_load_groups(&m, "GAMEOVER"); }
+        float left = GO_MENU_DELAY - g_t;
+        float a = left > 0.5f ? 0.0f : (left <= 0.0f ? 1.0f : 1.0f - left / 0.5f);
+        float sx = (float)vp[2] / 640.0f, sy = (float)vp[3] / 480.0f;
+        for (int gi = 0; gi < m.ngroups && a > 0.0f; gi++) {
+            const HudSpriteGroup *gr = &m.group[gi];
+            glBlendFunc(GL_SRC_ALPHA, gr->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+            if (gr->tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); }
+            else glDisable(GL_TEXTURE_2D);
+            glBegin(GL_TRIANGLES);
+            for (int i = 0; i < gr->count; i++) {
+                const HudSpriteGVert *v = &gr->verts[i];
+                glColor4ub(v->r, v->g, v->b, (unsigned char)(v->a * a));
+                glTexCoord2f(v->u, v->v);
+                glVertex2f((320.0f + v->x) * sx, (240.0f - v->y) * sy);
+            }
+            glEnd();
+        }
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
     glColor4ub(255, 255, 255, 255);
     glEnable(GL_TEXTURE_2D);
     glMatrixMode(GL_MODELVIEW); glPopMatrix();
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
+    if (g_t < GO_MENU_DELAY) return;
 
     const char *rows[2] = { locale_table_row("STRING_COLLECTION", 140),
                             locale_table_row("STRING_COLLECTION", 141) };
@@ -197,8 +231,16 @@ static void draw_game_over(void)
         char up[64]; int k = 0;
         for (const char *c = rows[i]; *c && k < 63; c++) up[k++] = (char)toupper((unsigned char)*c);
         up[k] = 0;
-        pd_text_centered("font_options_small", 320.0f, (float)y[i],
-                         i == g_cursor ? 0xffffffffu : 0xff828282u, up);
+        /* (1152) 0x8c073432..0x8c07349c: both rows 0xff808080, the cursor
+         * row a grey pulsing 120..255 over 40 ticks */
+        unsigned c = i == g_cursor ? 0xffffffffu : 0xff828282u;
+        if (rom) {
+            int k = (int)(g_t * 30.0f) % 40;
+            float f = (float)(k > 20 ? 40 - k : k) / 20.0f;
+            unsigned gv = (unsigned)(120.0f + 135.0f * f);
+            c = i == g_cursor ? (0xff000000u | gv << 16 | gv << 8 | gv) : 0xff808080u;
+        }
+        pd_text_centered("font_options_small", 320.0f, (float)y[i], c, up);
     }
     char num[16];
     int left = (int)(GO_TIMEOUT - g_t + 0.999f);

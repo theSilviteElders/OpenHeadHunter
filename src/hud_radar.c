@@ -1,6 +1,8 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "hud_gauge.h"
+#include "hero_input.h"
 #include "enemy_freeze.h"
 #include "ui_text.h"
 #include "ahf_manager.h"
@@ -242,6 +244,16 @@ void hud_radar_alert_frame(void)
          * handlers in the corpus. */
         int old = g_alert;
         g_alert = m;
+        /* (1148) BERICHTIGT: FUN_8c07cba8/FUN_8c07cac4 are not a music
+         * crossfade -- they hide/show HUD gauge record 1, the HP widget
+         * (0x8c059290..0x8c0592d4, 0x8c059300..0x8c059326): level 2 or 3
+         * shows it, 1 or 0 hides it unless the gun is raised past 0.6
+         * (ctx+0xfc = 0x8c2e1b10 > 0.6 skips the hide).  The 60 passed to
+         * the hide never arrives (FUN_8c07cc50 stores r5, never reads it). */
+        if (hud_gauge_rom_rules()) {
+            if (m == 2 || m == 3) hud_gauge_show(1, 0);
+            else if (!(hero_run_factor() > 0.6f)) hud_gauge_hide(1, 0);
+        }
         asb_dispatch_level_event(0x16, (uint32_t)old, (uint32_t)m);
         fprintf(stderr, "[radar] global alert level %d -> %d: event 0x16\n", old, m);
     }

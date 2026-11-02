@@ -92,7 +92,9 @@ static void player_hp_overlay(void)
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;
-    if (g_hp >= g_hp_max) return;
+    /* (1148) the DC's FUN_8c07d808 has no full-health rule; only the
+     * old fallback (no record 1) keeps it */
+    if (!hud_gauge_enabled(1) && g_hp >= g_hp_max) return;
     /* (623) The gauge record behind `hud_ah` is slot 1 of hud_gauge.c. Once a
      * script has activated it (API[439] mode 1/2), its anchor, fade alpha and
      * shown/hidden state come from there -- API[441](1, 2, 0) is how the

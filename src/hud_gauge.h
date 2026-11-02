@@ -47,7 +47,9 @@ void hud_gauge_set_value(float value, float max, int slot);           /* API[442
 void hud_gauge_show(int sel, int snap);                               /* API[440] */
 void hud_gauge_hide(int sel, int snap);                               /* API[441] */
 void hud_gauge_deactivate_boss(void);                                 /* FUN_8c07d000 */
-void hud_gauge_tick(void);                                            /* FUN_8c07d200 x3 */
+void hud_gauge_tick(void);
+void hud_gauge_level_reset(void);                                      /* (1148) FUN_8c094e6c */
+int  hud_gauge_rom_rules(void);                                         /* (1148) HH_HUD_AH_ROM */                                            /* FUN_8c07d200 x3 */
 
 /* Read side, by script slot (0, 1, 3). */
 int         hud_gauge_enabled(int slot);

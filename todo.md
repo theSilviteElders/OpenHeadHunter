@@ -68447,3 +68447,21 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
   - Danach das Menü: beide Zeilen 0xff808080, die Auswahlzeile pulsiert als Grau 120..255 über 40 Takte (0x8c073432..0x8c07349c).
   - Grund ist FUN_8c070114(0,0,0), sofort schwarz.
   - **Gebaut** in `player_death.c`; Kontrollarm `HH_GAMEOVER_ROM=0`. Bild mit `HH_DIE_TEST=200`, Index 11, Bild 700: wie das Original.
+
+## (1153) Ladeliste war türkis zugeschmiert: der Objektrenderer nahm die Eckfarbe nicht aus dem SIND-Tripel; ROM-Beleg Modulate
+
+- **Befund** gegen `original_screenshots/03_start_game_load_save.png`:
+  - Das Original zeigt eine dunkelblaue Tabelle mit türkisem Gitter, 4 Spalten × 9 Zeilen. Der Port zeigte ein gleichmäßig türkis gefülltes Feld (25,130,157), auf dem die Schrift kaum lesbar war.
+  - Das Modell `loadgame_frame.AOB` ist untexturiert, ADDI, mit 3 Eckfarben: türkis 25,130,150; dunkeltürkis; dunkelblau 15,29,60. `aob_viewer` und `aob_preview` zeichnen es richtig.
+  - Fehler in `object.c`, `obj_render_opaque_skinned` (der Weg der Titel-Widgets): Die Farbe kam aus `vert_argb[vi]`, der alten Zuordnung „ARGB-Eintrag i = Ecke i“. Bei 3 Einträgen und 454 Ecken bekamen 451 Ecken 0 und damit den Rückfall Farbe 0, also Türkis. `aob_loader.c` nimmt die Farbe schon über den SIND-Farbindex.
+- **ROM:**
+  - FUN_8c010744 schreibt je Ecke 32 Byte (Rohcode 0x8c0107b0..0x8c0107c4): PCW, x, y, z, u, v, **die Eckfarbe aus dem Tripel (r0, `mov.l @r3+`) als Grundfarbe**, zuletzt 1,0f.
+  - FUN_8c0c3fa4 setzt den TSP-Shading-Befehl immer auf 0x40 bzw. 0xc0 (Modulate / Modulate Alpha, Dekompilat Zeilen 468–474, 525–531, 632–638). Die Eckfarben multiplizieren also auch bei Objekten die Textur.
+- **Gebaut** in `object.c` (WIP, uncommittet): Farbe über `argb_indices[idx]` → `argb_table`, vorerst **nur für Ecken ohne Normale**. Kontrollarm `HH_OBJ_ARGB_OLD=1`.
+- **Wirkung:**
+  - Die Ladeliste stimmt (Zelle 15,29,64).
+  - Auch unbeleuchtete Requisiten ändern sich. Die HQ-Aufzüge (E3_HQ3_ELEVATOR_DEVICE_3: Eckfarben um 0xff040911) werden deutlich dunkler; das ist nach dem ROM richtig, im Bild aber auffällig.
+  - Regression 11/15/27 err=0, Kampftest 10.
+- **Offen:**
+  - Beleuchtete Ecken: Ob der Lichtpfad der DC (FUN_8c0c7216) die SIND-Farbe als Grundfarbe nimmt, ist ungelesen.
+  - Bezug zu (1142): Die Eckfarben verdunkeln auf der DC wirklich. Die zu dunkle Villa erklärt das nicht.

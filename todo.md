@@ -68365,3 +68365,8 @@ Bau nach dem Plan aus (1143). Die Projektion ist im Disassemblat vollständig ge
   - `uVar5 = tex[5] | 1` ist nie 0, der „undurchsichtige" Zweig ist tot.
 - **Geändert:** `glow_draw.c` schaltet GL_FOG beim Zeichnen ab; sonst unverändert. Regression 11/15/27 err=0.
 - **LMAP in .AOB:** 0 von allen .AOB-Dateien tragen LMAP – die Lücke aus (1144) hat keine Nachfrage, erledigt.
+
+## (1146) Levelbild-Durchsicht abgeschlossen: 57/59/62 ohne Befund
+
+- S26_FA (57), S31_FA (59), S36_FA (62) sind die Außenlevels vor LEILA (Motorrad, „North District"). Bild 400 bzw. 2900, je ohne Fehlerzeile im Protokoll; Geometrie, Himmel (59 Abendhimmel), HUD, Radar und Tacho sind stimmig. 59/62 zeigen bis über Bild 1100 den Funkspruch (Hawke/Angela) – der hängt an der Sprechdauer, für Bilder daher Bild ≥ 2900 nehmen.
+- Damit sind alle spielbaren cd1-Levels durchgesehen; die Methode fand insgesamt (1140) und (1141).

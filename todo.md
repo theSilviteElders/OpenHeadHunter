@@ -68355,3 +68355,13 @@ Bau nach dem Plan aus (1143). Die Projektion ist im Disassemblat vollständig ge
 - LMAP in `.AOB`-Requisiten (aob_loader) ist nicht angebunden, nur ASW-Inlinegeometrie.
 - Der genaue PVR2-Polygonkopf aus FUN_8c095ba8 (Mischart) ist nicht gelesen; additiv ist angenommen.
 - Ein echter Granaten-/Raketenblitz im Spiel ist noch nicht im Bild festgehalten; `HH_GRENADE_ALWAYS` warf in diesem Aufbau keine Granate.
+
+## (1145) Glühen: echter Granatenblitz im Bild + Polygonkopf aus dem ROM
+
+- **Echter Blitz:** `HH_FIRE_TEST=1 HH_WEAPON=7 HH_HERO_GRENADE_ITEMS=5` auf Index 27 (S48_HQ_2, `HH_HERO_GOTO="100:-9150:495:700:1.5708"`): Jack wirft fünf Granaten, jede Explosion beleuchtet 540–1900 der 5786 LMAP-Flächen. Bildfolge `HH_SHOT=620:… HH_SHOT_COUNT=50`, Kontrollarm `HH_GLOW_DRAW=0`: Bild 17 (größter Unterschied) zeigt das Gangende orange erleuchtet, ohne Zeichnung bleibt es dunkel. Das scheinbar „orange Radar" ist kein Fehler: Das Radar ist halbdurchsichtig und wird erst danach gezeichnet (`kmyAddOverlayHook`), man sieht durch.
+- **Polygonkopf FUN_8c095ba8** aus dem Merkmalsfeld `f` des Lightmap-Satzes (u16 bei 0x8c248564 + i·16, immer 0x54):
+  - TSP SRC = 4 (SRC_ALPHA); DST = `(~f & 0x10) ? INV_SRC_ALPHA : ONE` → 0x54 hat 0x10 → **ONE, additiv** (die Annahme aus (1144) ist damit belegt).
+  - Nebelsteuerung Bit 23 aus `f & 0x40` → **kein Nebel**; UV-Klemmung `~f & 3` → beide Achsen; Filter `f & 0xc` → bilinear; use alpha, MODULATE_ALPHA.
+  - `uVar5 = tex[5] | 1` ist nie 0, der „undurchsichtige" Zweig ist tot.
+- **Geändert:** `glow_draw.c` schaltet GL_FOG beim Zeichnen ab; sonst unverändert. Regression 11/15/27 err=0.
+- **LMAP in .AOB:** 0 von allen .AOB-Dateien tragen LMAP – die Lücke aus (1144) hat keine Nachfrage, erledigt.

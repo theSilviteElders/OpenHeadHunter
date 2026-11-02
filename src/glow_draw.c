@@ -149,12 +149,19 @@ void glow_draw(void)
     }
     if (!on || s_nface == 0 || glow_pool_active_count() == 0) return;
 
+    /* (1145) The polygon header FUN_8c095ba8 builds, from the lightmap
+     * record's u16 at 0x8c248564 + i*16 (always 0x54, GLOW_LIGHTMAP_TYPE):
+     *   TSP SRC = 4 (SRC_ALPHA); DST = (~f & 0x10) ? INV_SRC_ALPHA : ONE
+     *       -> 0x54 has 0x10: DST = ONE, additive;
+     *   fog bit 23 from f & 0x40 -> "no fog";  clamp UV = ~f & 3 -> both;
+     *   filter = f & 0xc -> bilinear;  use alpha, shading MODULATE_ALPHA. */
     glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_CURRENT_BIT | GL_POLYGON_BIT);
     glEnable(GL_TEXTURE_2D);
     glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);                            /* fog control 2 */
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);            /* a glow adds light */
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);            /* DST = ONE, see above */
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glEnable(GL_POLYGON_OFFSET_FILL);

@@ -231,12 +231,42 @@ static void gauge_overlay(void)
     glMatrixMode(GL_MODELVIEW);
 }
 
+/* (1148) HH_HUD_AH_ROM=0: the old port (record 1 only after a script's
+ * API[439], no level-reset hide, no alert show/hide, HP bar only below
+ * full health). */
+int hud_gauge_rom_rules(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HUD_AH_ROM"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
 void hud_gauge_init(void)
 {
     static int done = 0;
     if (done) return;
     done = 1;
     kmyAddOverlayHook(gauge_overlay);
+    /* (1148) The boot script HEADHUNTER.ASB (instr 105..109) does
+     * API[439](1, 421, 403, "JACK WADE") once at start-up; this port never
+     * runs that script, so record 1 -- the HP widget -- was never active.
+     * Activated here, stably hidden, as after the first level reset. */
+    if (hud_gauge_rom_rules()) {
+        activate(1, 421, 403, "JACK WADE");
+        g_rec[1].cur = g_rec[1].target = GAUGE_HIDDEN;
+    }
+}
+
+/* (1148) FUN_8c094e6c's two gauge calls: FUN_8c07e698 (all three records
+ * current = target = 3, record 1 re-activated at its own x/y/label -- the
+ * re-activation FUN_8c07d138 leaves the state alone and zeroes the alpha),
+ * then FUN_8c07cba8(1, 0, 0) (target 3 again). */
+void hud_gauge_level_reset(void)
+{
+    if (!hud_gauge_rom_rules()) return;
+    for (int r = 0; r < 3; r++) g_rec[r].cur = g_rec[r].target = GAUGE_HIDDEN;
+    g_rec[1].alpha = 0.0f;
+    g_rec[1].delay = 0;
 }
 
 /* ---- self-test --------------------------------------------------------- */

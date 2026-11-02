@@ -68386,3 +68386,23 @@ Bau nach dem Plan aus (1143). Die Projektion ist im Disassemblat vollständig ge
 
 - **Geändert:** `asb_api.c` (WIP, uncommittet): zweiter Schreiber, `HH_ZONE_COLUMN`, `HH_SPAWN_PICK`. `acm_play.c`: `HH_ACM_ROOT_TRACE` druckt auch gesetzte Lagen. Regression 11/15/27 err=0.
 - **Offen:** Der Direktstart wählt in S48_HQ_2 weiter den Aufzug. Ein Wähler „nimm den Eingang nächst der Szenenlage“ wäre denkbar, ist aber ungebaut.
+
+## (1148) HP-Leiste nach dem ROM sichtbar: Boot-Aktivierung, Alarmregel, Levelreset; „nur unter voller Gesundheit" war erfunden
+
+**Anlass:** `original_screenshots/bar_adrenaline_health_weapon.png` zeigt die Leiste (Name, A-/H-Balken, Waffe, Munition) bei etwa 95 % Gesundheit. Der Port zeichnete sie nur unter voller Gesundheit, in einer festen Ecke (24, 24).
+
+**ROM:**
+- **Aktivierung** nur durch das Boot-Skript HEADHUNTER.ASB (Befehle 105–109): `API[439](1, 421, 403, "JACK WADE")`. Dieses Skript läuft im Port nie; Datensatz 1 war darum nie aktiv.
+- **Levelreset FUN_8c094e6c:** FUN_8c07e698 setzt alle drei Datensätze auf Zustand = Ziel = 3 und aktiviert Datensatz 1 neu. FUN_8c07d138 lässt dabei den Zustand stehen und nullt die Deckkraft. Danach `FUN_8c07cba8(1, 0, 0)`.
+- **Zeigen/Verbergen aus dem Code** (Schreiber von Ziel +0x40 über FUN_8c07cac4/cba8):
+  - **FUN_8c0591ac** (Alarmpegel, im Port `hud_radar_alert_frame`): Stufe 2/3 zeigt; Stufe 1/0 verbirgt, außer `ctx+0xfc` (0x8c2e1b10, Waffe gehoben) > 0,6 (0x8c0592a8/0x8c059316). Der Port-Kommentar hielt beide Aufrufe für einen „Musik-Überblender“; berichtigt.
+  - **FUN_8c0582f4** zeigt sie je Bild, solange ein Gegner `ai+0x28 ≠ 0` hat. Das ist die Klasse: 4 Adam, 3 Gladiator, nur cd2, nicht gebaut.
+  - **FUN_8c0b4306** (Heilgegenstand, dreht sich, Klang) zeigt sie, wenn die HP steigen. Nicht gebaut.
+  - Das dritte Argument von FUN_8c07cba8 (60) kommt nie an: FUN_8c07cc50 speichert r5 und liest es nie (Rohcode 0x8c07cc50..0x8c07cc7c).
+- **FUN_8c07d808** (Zeichner) prüft nur „Zustand = Ziel = 3“, keine Gesundheit.
+
+**Gebaut:** `hud_gauge.c/.h` (Boot-Aktivierung in `hud_gauge_init`, `hud_gauge_level_reset`), `hud_radar.c` (Alarmregel), `player_hp.c` (Vollregel nur noch ohne Datensatz 1), Aufruf im Levelreset in WIP `asb_vm.c`. Kontrollarm `HH_HUD_AH_ROM=0`.
+
+**Gemessen** (Index 27, `HH_HERO_GOTO`): Bild 560 liegt nach Alarm 0→3 und vor dem ersten Treffer (volle HP). Neu: 4800 rote Pixel am ROM-Ort (421, 403); alt: 0. Bild 900 nach Treffern: neu unten rechts, alt oben links. In 11 und 15 steigt der Alarm sofort (11: 0→3, 15: 0→2), dort ist die Leiste richtig sichtbar; eine Ruheprobe mit Alarm 0 hatte keiner der drei Regressionslevel. Regression err=0, Kampftest 10 Treffer.
+
+**Offen:** Das Widget selbst ist weiter der Platzhalter (roter Balken 160×10). Name, A-Balken, Farbverlauf, Waffensymbol und Munition aus FUN_8c07d808 (1461 Zeilen) sind nicht gebaut.

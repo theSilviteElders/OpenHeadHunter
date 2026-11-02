@@ -4,6 +4,7 @@
  * function in 1ST_READ.BIN; everything marked "stand-in" is not. */
 
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include "lighting.h"
 #include "aob_loader.h"   /* AobLight */
@@ -289,7 +290,9 @@ int hh_lighting_active(void)
 {
     /* (1137) the night goggles: 0x8c0c434c..0x8c0c43b8 writes 1.0 to every
      * vertex's light value instead of lighting it -- unlit, full colour */
-    return g_lighting_enabled && g_asw_lights.count > 0 && !kmyNightVision();
+    static int model = -1;                 /* HH_LIGHTMODEL=0: unlit, a control arm */
+    if (model < 0) { const char *e = getenv("HH_LIGHTMODEL"); model = !(e && e[0] == '0'); }
+    return model && g_lighting_enabled && g_asw_lights.count > 0 && !kmyNightVision();
 }
 
 /* (654) Candidate lights for the object being drawn.  The ROM gathers a

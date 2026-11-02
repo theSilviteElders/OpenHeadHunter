@@ -1459,6 +1459,12 @@ static void render_contexts(void)
             rb_cleared = 1;
         }
         if (green) glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+        {   /* HH_SKIP_CTX=<n>: drop context n's strips this frame (a probe:
+             * which list draws a surface) */
+            static int skip = -2;
+            if (skip == -2) { const char *e = getenv("HH_SKIP_CTX"); skip = e ? atoi(e) : -1; }
+            if (skip == g_render_order[i]) { g_ctx[skip].vert_count = 0; g_ctx[skip].strip_count = 0; }
+        }
         context_flush(g_render_order[i]);
         if (green) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         /* (869) Opak und Durchstanz sind fertig, Durchscheinendes kommt

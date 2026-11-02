@@ -68437,3 +68437,13 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
   - Waffe 0: nur hud_ah.
 - **Bild** (Index 27, Pistole): „JACK WADE“, A/H-Spalte, Pistole, „10“, Trenner, ∞, wie in `original_screenshots/bar_adrenaline_health_weapon.png`. Mit MP5 (`HH_WEAPON=4`): MP5-Symbol, „0“ und „0“ (Direktstart ohne Munition). Kampftest 10.
 - **Nicht gebaut:** DAT_8c14addc (Prüfschalter, im Port nie gesetzt).
+
+## (1151)/(1152) Game-Over-Schirm wie im Original; HP-Leiste weg im Game Over
+
+- **(1151)** Das ROM zeichnet die Leisten (FUN_8c07d2c2, also auch FUN_8c07d808) bei 0x8c04de44 nur mit Modusflagge 0x40 und ohne Letterbox. Der Port zeichnete die HP-Leiste seit (1148) auch über dem Game-Over-Schirm (Modus 28). `player_hp.c` fragt jetzt `game_mode_world_hud()` ab.
+- **(1152)** Vergleich mit `original_screenshots/game_over.png`. Der Port zeigte die Welt mit 150/255 abgedunkelt und nur Menü und Zähler.
+  - **ROM:** FUN_8c073190 legt das Modell `Menu\gameover` an (FUN_8c073128 → 0x8c238754). Es besteht aus einem schwarzen 640×480-Grund, dem GAME-OVER-Logo und dem blauen Leuchtfeld (Texturen GAME_OVER/GAMEOVER_BG2) und liegt in jedem Level-Archiv.
+  - Der Modus-0x1c-Takt zeichnet es jeden Takt mit FUN_8c0c5d1c (0x8c0733f6). Deckkraft 0, solange der 60-Takt-Verzug 0x8c238758 über 30 liegt, dann 1 − Verzug/30.
+  - Danach das Menü: beide Zeilen 0xff808080, die Auswahlzeile pulsiert als Grau 120..255 über 40 Takte (0x8c073432..0x8c07349c).
+  - Grund ist FUN_8c070114(0,0,0), sofort schwarz.
+  - **Gebaut** in `player_death.c`; Kontrollarm `HH_GAMEOVER_ROM=0`. Bild mit `HH_DIE_TEST=200`, Index 11, Bild 700: wie das Original.

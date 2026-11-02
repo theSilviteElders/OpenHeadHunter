@@ -68279,3 +68279,25 @@ Gefunden im Log der Stern Mansion: `[audio] Ambient loop: …NEUROSTUNNER_CHARGE
 **Messung:** Bank: keine `Ambient loop`-Zeile mehr, die Skriptquellen (`LOATMOS1_Loop`, `MAIN_ATMOS_Loop`) laufen weiter. Regression 11/15/27 `err=0`.
 
 **Offen, zur Stern Mansion:** Die Originalbilder `original_screenshots/stern_mansion*.png` sind im Mittel 70–77 hell (Graustufen), das Port-Bild bei Bild 700 nur 41. Der Blickwinkel ist ein anderer; für einen Vergleich muss die Kamera des Originals nachgestellt werden. Dann wäre zu prüfen: Beleuchtung (LGTS: 1 Spot, 1 Sonne) gegen Vertexfarben.
+
+## (1142) Befund, nichts geändert: Der Port wirkt dunkler als die Originalbilder; neuer Kontrollarm `HH_LIGHTMODEL=0`
+
+Verglichen mit `original_screenshots/` (Aufnahmen vom echten Spiel).
+
+**Stern Mansion** (`stern_mansion*.png` gegen ANGELA_F1, Index 10, Bild 700):
+- Mittelwert in Graustufen 70–77 gegen 41. Holzboden im Original (167, 112, 64), im Port (30, 21, 15).
+- Der Blickwinkel ist ein anderer.
+- `E1_ANGELA_INDOOR.ASW` hat **kein** LMAP und **kein** COLA; fehlende Lightmaps scheiden dort also aus.
+- Mit `HH_LIGHTMODEL=0` (neu, `lighting.c`: das ROM-Lichtmodell aus) ist der Boden pixelgleich. Das Dunkel steckt in Textur mal Vertexfarbe der Levelgeometrie, nicht im Lichtmodell.
+
+**Jack, erste Mission** (`jack_back_1st_mission.png` gegen S05_LAB): Im Original ist Jack sichtbar beleuchtet (blaugraues Shirt mit Glanz, blaue Jeans), im Port fast schwarz. Ohne Lichtmodell ist die Jeans doppelt so hell (43 gegen 19); das Lichtmodell dunkelt Figuren also ab.
+
+**Warum nicht geändert:**
+- Die Originale zeigen andere Stellen (die Szene der ersten Mission spielt in einem rot beleuchteten Gang).
+- Sie haben eine unbekannte Aufnahmekette (Gamma).
+- Die Ausschnitte sind klein.
+- Ein Faktor auf Verdacht verfälscht alle Level. Das Lichtmodell gilt seit (57)–(71) als ROM-belegt.
+
+**Nächster Schritt:** Dieselbe Stelle im Original aufnehmen (Flycast, Nutzer am Pad), zum Beispiel die Bar der Villa und Jack am Start von S05_LAB. Dann Pixel gegen Pixel vergleichen mit `HH_CAM_AT` auf der Port-Seite. Erst danach entscheiden, ob Vertexfarben, Texturmodulation (PVR2-Schattierungsmodus, Offsetfarbe) oder die Untergrenze des Lichtmodells abweichen.
+
+Nebenbei: LMAP (FUN_8c0b9790, echte Lightmap-Geometrie, 5043 Blöcke in 66 Dateien) überspringt der Port weiterhin. Das ist ein eigener offener Baustein für die Level, die LMAP tragen.

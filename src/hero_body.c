@@ -46,6 +46,12 @@ static int seg_tri(const float a[3], const float b[3], const float p0[3], const 
 
 int hero_dyn_hull_hit(const GameObject *self, const float a[3], const float b[3], float *t, float n[3])
 {
+    return dyn_hull_hit_mask(self, a, b, 0x100u, t, n);
+}
+
+int dyn_hull_hit_mask(const GameObject *self, const float a[3], const float b[3], unsigned mask,
+                      float *t, float n[3])
+{
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_DYN_HULLS"); on = !(e && e[0] == '0'); }
     if (!on) return 0;
@@ -77,7 +83,7 @@ int hero_dyn_hull_hit(const GameObject *self, const float a[3], const float b[3]
             }
         }
         for (int h = 0; h < md->hull_count; h++) {
-            if (!(md->hulls[h].flags & 0x100)) continue;          /* the walk's mask */
+            if (!(md->hulls[h].flags & mask)) continue;           /* 0x100 the walk's, 0x80 the camera's */
             for (int k = 0; k < md->hulls[h].ntri; k++) {
                 const uint16_t *tr = md->hull_tris[md->hulls[h].tri0 + k];
                 float w[3][3];

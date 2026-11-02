@@ -68204,3 +68204,28 @@ Gefunden über Bilder aus vier Leveln (Bild 700). S22, S05_LAB und S27_HQ_3 sind
 - Prüfen, ob die DC beim Eintreffen aus der Garage überhaupt Platz 8 nimmt oder das Skript gleich umschaltet.
 
 `camera_script.c`: Die Kollisionsmeldung druckt jetzt auch die Normale des Treffers.
+
+## (1139) Der gemeinsame `_cam`-Durchgang lief für die falschen Kameras; Kamera-Modus 2 fragt jetzt auch Objekthüllen
+
+Folge aus (1138).
+
+**ROM, Kameratakt 0x8c0371f6..0x8c03733c:** `tst #128,r0` / `bf 0x8c037206` → 0x8c037254.
+- **Flagge 0x80 gesetzt:** Die Abfrage im Modus 1 läuft vom Helden (0x8c2e1a70) + 100 zum Auge. Ein Treffer schreibt Auge, Grenze `cam+0x148` und das globale Ziel 0x8c2055e4.
+- **0x80 gelöscht:** 0x8c037330 prüft 0x800. Ist sie gesetzt, läuft eine eigene Abfrage im Modus 2 (0x8c03735a..0x8c0373d8, nicht gebaut); sonst gar keine (0x8c037420).
+- Nach `mode_flags()` trägt nur Typ 10 (die Rennkamera, Platz 4) 0x80 und nur Typ 14 0x800.
+- **Der Port hatte die Bedingung umgekehrt:** Durchgang bei `!(0x80) && !(0x800)`, also für alle CAMS-Typen außer 10 und 14. Die Notiz „Flagge 0x80: kein gemeinsamer Durchgang“ (bei `mode10_step`) war dieselbe Verwechslung.
+- **Folge:** Die Band-Kamera (Typ 13, Platz 8) wurde zusätzlich zu ihrer eigenen Kollision (FUN_8c033d9c, (710)) vom Helden aus nachgezogen. In MALL_STAIRS kroch sie so in Jack (1138).
+- **Port:** Bedingung nach dem ROM, Kontrollarm `HH_CAMCOL_DC=0`. Kommentar bei `mode10_step` berichtigt.
+
+**Modus 2 = statisch + dynamisch** (todo (387): FUN_8c116800/FUN_8c116980, also die COLS-Hüllen beweglicher Objekte):
+- `cam_query_mode2()` (`camera_script.c`) fragt zusätzlich `dyn_hull_hit_mask(Held, a, b, 0x80)`; das ist die verallgemeinerte Form von `hero_dyn_hull_hit` in `hero_body.c`, Maske 0x100.
+- Eingesetzt bei den belegten Modus-2-Abfragen: Ankern hinter dem Helden (FUN_8c0339e4) und die drei Band-Abfragen.
+- Kontrollarm `HH_CAM_DYN=0`.
+
+**Messung:**
+- S37_39_MALL_STAIRS, Garageneingang: Die Kamera kriecht nicht mehr und steht wie mit `HH_CAMCOL=0` hinter Jack bei (4700, 633, 22191), jenseits des Türrahmens. Dort ist sie in der Garage, die dieses Level nicht enthält, das Bild zeigt weiße Leere statt Schwarz. **Das bleibt offen.**
+  - In 600 Einheiten Umkreis gibt es kein Objekt mit Hülle, nur den statischen Rahmen `list_door11` (4388, 539, 22199).
+  - Die `_cam`-Schicht hat zwischen x 4350 und 4700 auf Kopfhöhe keine Fläche.
+  - Ob die DC an dieser Stelle dasselbe zeigt oder der Eingang beim Eintreffen anders angelegt wird (Gier, Kamera, Tür), ist ungeklärt; im Spiel kommt man nur von der Garage dorthin.
+- S05_LAB Bild 700: praktisch gleiches Bild, die Kamera steht minimal anders.
+- Regression 11/15/27 `err=0`. `band` sinkt von 4 auf 2/3, weil die Meldungen des wegfallenden Durchgangs mitgezählt wurden.

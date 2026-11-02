@@ -6,6 +6,8 @@
 #include <string.h>
 #include <math.h>
 #include "camera_script.h"
+#include "hero_body.h"
+#include "object.h"
 #include "camera.h"
 #include "asb_vm.h"
 #include "act_loader.h"
@@ -71,6 +73,44 @@ void camera_script_set_band(float a, float b, float c)
     g_band[0] = a; g_band[1] = b; g_band[2] = c;
 }
 
+
+/* (1139) FUN_8c0470da MODE 2 = the static _cam tree AND the dynamic phase
+ * (FUN_8c116800/FUN_8c116980, todo (387)): the COLS hulls of moving
+ * objects -- doors -- with mask 0x80, the hero excluded.  The port asked
+ * the static tree only, so a closed door did not stop the camera: at the
+ * garage entrance of S37_39_MALL_STAIRS the anchor went through the door
+ * into the garage, which that level does not contain (a white void).
+ * HH_CAM_DYN=0 = alt. */
+static int cam_query_mode2(const float a[3], const float b[3], ActHit *h)
+{
+    int got = asb_camera_query_segment(a, b, h);
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_CAM_DYN"); on = !(e && e[0] == '0'); }
+    if (!on) return got;
+    ObjectManager *m = objman_get_global();
+    int ps = asb_get_player_slot();
+    const GameObject *hero = (m && ps >= 0) ? objman_get(m, ps) : NULL;
+    float t, n[3];
+    if (dyn_hull_hit_mask(hero, a, b, 0x80u, &t, n) && (!got || t < h->t)) {
+        float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        for (int i = 0; i < 3; i++) {
+            h->point[i] = a[i] + (b[i] - a[i]) * t;
+            h->normal[i] = l > 0.0f ? n[i] / l : 0.0f;
+        }
+        /* the normal must face the segment's start */
+        float d = 0.0f; for (int i = 0; i < 3; i++) d += h->normal[i] * (b[i] - a[i]);
+        if (d > 0.0f) for (int i = 0; i < 3; i++) h->normal[i] = -h->normal[i];
+        h->t = t; h->poly_index = -1; h->surface_mask = 0;
+        if (getenv("HH_CAMSCRIPT_TRACE")) {
+            static int said = 0;
+            if (said++ < 4) fprintf(stderr, "[camscript] mode 2: object hull hit t %.2f at (%.0f, %.0f, %.0f)\n",
+                                    t, h->point[0], h->point[1], h->point[2]);
+        }
+        return 1;
+    }
+    return got;
+}
+
 static float dist3(const float a[3], const float b[3]);
 int asb_camera_tree_present(void);
 /* (1036) FUN_8c0339e4, read whole: E = rotY(angle + ctx+0x88) x (0, 0, b)
@@ -97,7 +137,7 @@ void camera_script_init_behind(float angle_rad, const float hero_pos[3], float h
     if (on && asb_camera_tree_present()) {
         float S[3] = { hero_pos[0], hero_pos[1] + 80.0f + off, hero_pos[2] };
         ActHit h;
-        if (asb_camera_query_segment(S, E, &h)) {
+        if (cam_query_mode2(S, E, &h)) {
             float hn[3] = { h.normal[0], h.normal[1], h.normal[2] };
             /* the port's polygons carry no reliable winding: face the start */
             if (hn[0] * (S[0] - E[0]) + hn[1] * (S[1] - E[1]) + hn[2] * (S[2] - E[2]) < 0.0f) {
@@ -172,7 +212,7 @@ static int side_of(const float p[3], const float q[3], const float r[3])
  * occluder */
 static int hit_from_lead(const float a[3], const float b[3], ActHit *h)   /* also the bisection's M -> B */
 {
-    return asb_camera_query_segment(a, b, h) && h->t > 0.05f;
+    return cam_query_mode2(a, b, h) && h->t > 0.05f;
 }
 
 static void band_collide(CsCamera *k, const float L[3], const float old_anchor[3])
@@ -183,7 +223,7 @@ static void band_collide(CsCamera *k, const float L[3], const float old_anchor[3
     float B[3] = { old_anchor[0], C[1], old_anchor[2] };
     ActHit h;
     if (asb_camera_tree_present()) {
-        if (dist_xz_(A, C) > dist_xz_(A, B) && asb_camera_query_segment(B, C, &h)) {
+        if (dist_xz_(A, C) > dist_xz_(A, B) && cam_query_mode2(B, C, &h)) {
             for (int i = 0; i < 3; i++) C[i] = h.point[i] + 0.01f * h.normal[i];
             C[1] = B[1];
         }
@@ -599,7 +639,8 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
  *   the hit point + its normal, and if S -> (E.x, anchor.y + 100, E.z) is
  *   clear too, E.y = anchor.y + 100 (anchor = feet + 80);
  *   T = (0, 0, -300) x hero matrix with T.y = anchor.y + 20 -- 300 ahead;
- *   goal = E, goal_rot = look_at(E, T).  Flags 0x80: no common _cam pass. */
+ *   goal = E, goal_rot = look_at(E, T).  Flags 0x80: the common _cam pass
+ *   runs for this camera ONLY -- (1139), the old note had it inverted. */
 static void mode10_step(CsCamera *k, const float hero_pos[3])
 {
     g_rate_pos = 25.0f; g_smooth_pos = 0.2f; g_rate_rot = 25.0f; g_smooth_rot = 0.15f;
@@ -892,7 +933,18 @@ int camera_script_frame(float dt, const float hero_pos[3],
         for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], g_rate_rot, g_smooth_rot, G, 1);
     static int camcol = -1;                    /* HH_CAMCOL=0: the common pass off, for a look at what a camera was placed to see */
     if (camcol < 0) { const char *e = getenv("HH_CAMCOL"); camcol = (e && e[0] == '0') ? 0 : 1; }
-    if (camcol && !(k->flags & 0x80) && !(k->flags & 0x800)) {
+    /* (1139) FUN_8c037xxx 0x8c0371f6..0x8c03733c: `tst #128` / `bf` -- the
+     * mode-1 query from the hero (0x8c2e1a70) + 100 to the eye runs only
+     * WITH flag 0x80 (type 10, the race camera); without it, flag 0x800
+     * (type 14) runs a mode-2 query of its own (0x8c03735a..0x8c0373d8, not
+     * built) and every other camera none.  The port had the test the wrong
+     * way round: all CAMS types but 10 and 14 were pulled in -- the band
+     * camera (type 13, slot 8) of S37_39_MALL_STAIRS crept into the hero
+     * and showed black, (1138).  HH_CAMCOL_DC=0 = alt. */
+    static int dc_cond = -1;
+    if (dc_cond < 0) { const char *e = getenv("HH_CAMCOL_DC"); dc_cond = !(e && e[0] == '0'); }
+    int common = dc_cond ? (k->flags & 0x80) != 0 : (!(k->flags & 0x80) && !(k->flags & 0x800));
+    if (camcol && common) {
         float a[3] = { hero_pos[0], hero_pos[1] + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
         /* PORT DEVIATION, stated: a hit within the first 2 % of the

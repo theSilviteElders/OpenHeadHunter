@@ -68406,3 +68406,19 @@ Bau nach dem Plan aus (1143). Die Projektion ist im Disassemblat vollständig ge
 **Gemessen** (Index 27, `HH_HERO_GOTO`): Bild 560 liegt nach Alarm 0→3 und vor dem ersten Treffer (volle HP). Neu: 4800 rote Pixel am ROM-Ort (421, 403); alt: 0. Bild 900 nach Treffern: neu unten rechts, alt oben links. In 11 und 15 steigt der Alarm sofort (11: 0→3, 15: 0→2), dort ist die Leiste richtig sichtbar; eine Ruheprobe mit Alarm 0 hatte keiner der drei Regressionslevel. Regression err=0, Kampftest 10 Treffer.
 
 **Offen:** Das Widget selbst ist weiter der Platzhalter (roter Balken 160×10). Name, A-Balken, Farbverlauf, Waffensymbol und Munition aus FUN_8c07d808 (1461 Zeilen) sind nicht gebaut.
+
+## (1149) Die HP-Leiste sieht aus wie im Original: Rahmen, A- und H-Balken, Name (FUN_8c07d808)
+
+Nachbau aus FUN_8c07d808 (Lift 0x8c07d850..0x8c07df66, 0x8c07e4e0..0x8c07e584), im 640×480-Raster ab Datensatz 1 (421, 403):
+- **Rahmen** (x+10, y)..(x+170, y+15): 170 bzw. 15 sind die Literale 0x8c07d914/0x8c07d91c, +10 bei 0x8c07d8be. Füllung schwarz mit 102/255 der Leistendeckkraft (G_8c1899f4), Umriss schwarz 254/255 (FUN_8c017850 ×4), Trennlinie bei y+7.
+- **A-Balken** y..y+6, rechter Rand x+9+160·Rampe/`ctx+0xa4`. Die Rampe ist +0x4c, der Rüstungspool `ctx+0xa0`, 1 Einheit je Bild. Eckfarben (3,86,166), (27,139,246), (27,139,246), (3,86,166) ×k. Solange der Pool > 0 ist, pulsiert k über 60 Bilder als Dreieck 0,7..1,0 (0x8c07db08..0x8c07db56).
+- **H-Balken** y+7..y+14, rechter Rand x+9+160·HP/max. Links (180,34,10). Rechts FUN_8c047992 = Rot·(1−t) + (255,152,26)·t, Rohcode 0x8c047992: r5·(1−t) + r4·t.
+- **Name** in Font_EstileSmall bei (x, y − lh/2 − 8), weiß (0x8c07e564/0x8c07e584).
+
+Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orangen Balken, wie in `original_screenshots/bar_adrenaline_health_weapon.png`; nach Treffern ein kurzer dunkelroter Rest. Kontrollarm `HH_HUD_AH_ROM=0` (alter Platzhalter). Kampftest 10 Treffer.
+
+**Nicht gebaut** (0x8c07dfc6..0x8c07e4da):
+- das HUD-Modell `hud_ah` mit der A/H-Buchstabenspalte (G_8c243894, Lage x/y −233);
+- das Waffenmodell (G_8c243888, (x−285, y−208), TEXA-Rahmen aus 0x8c152128+0x18);
+- die Munitionszahl `%d` (≤ 999) in Font_EstileOut, rechtsbündig an x+170, y+17;
+- die Sprites für Trenner und ∞ (G_8c24388c/G_8c243890).

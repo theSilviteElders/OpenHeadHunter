@@ -9,6 +9,7 @@
 #include "player_hp.h"
 #include "hud_gauge.h"
 #include "kamui2.h"
+#include "ui_text.h"
 
 static float g_hp      = 100.0f;
 static float g_hp_max  = 100.0f;
@@ -87,6 +88,91 @@ const char *player_hp_label(void) { return g_label; }
 /* A plain filled rectangle, drawn only once the player has actually taken a
  * hit -- at full health it stays out of the way, since this is a debug-grade
  * stand-in for `hud_ah` rather than the real widget. */
+/* (1149) FUN_8c07d808, the hud_ah widget, as far as it is not the weapon
+ * part: in the DC's 640x480 grid, record 1 at (x, y) = (421, 403) --
+ *   frame  (x+10, y)..(x+170, y+15): black at 102/255 of the gauge alpha
+ *          (G_8c1899f4), black outline 254/255 (FUN_8c017850 x4), divider
+ *          at y+7;
+ *   A bar  y..y+6, right edge x+9+160*ramp/ctx+0xa4 (ramp = +0x4c, the
+ *          armour pool ctx+0xa0 one unit a frame), corners (3,86,166),
+ *          (27,139,246), (27,139,246), (3,86,166), all times k: k = 1, or
+ *          while the pool is > 0 a 60-frame triangle 0.7..1.0 (0x8c07db08);
+ *   H bar  y+7..y+14, right edge x+9+160*hp/max, left corners (180,34,10),
+ *          right ones FUN_8c047992: red*(1-t) + (255,152,26)*t, t = hp/max;
+ *   label  Font_EstileSmall at (x, y - lh/2 - 8), white (0x8c07e584).
+ * Not built: the weapon model, the ammunition count in Font_EstileOut and
+ * the infinity / separator sprites (0x8c07dfc6..0x8c07e4da). */
+static void rom_quad(float x0, float y0, float x1, float y1, const unsigned c[4], float a, float sx, float sy)
+{
+    const float xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
+    glBegin(GL_QUADS);
+    for (int i = 0; i < 4; i++) {
+        glColor4ub((c[i] >> 16) & 0xff, (c[i] >> 8) & 0xff, c[i] & 0xff, (GLubyte)(254.0f * a));
+        glVertex2f(xs[i] * sx, ys[i] * sy);
+    }
+    glEnd();
+}
+
+static void rom_widget(float ga, float sx, float sy)
+{
+    static float ramp = -1.0f; static unsigned pulse = 0;
+    if (ramp < 0.0f) ramp = (float)(int)g_armour;
+    if (ramp < g_armour) ramp = (ramp + 1.0f > g_armour) ? g_armour : ramp + 1.0f;
+    else if (ramp > g_armour) ramp = (ramp - 1.0f < g_armour) ? g_armour : ramp - 1.0f;
+    float x = hud_gauge_x(1), y = hud_gauge_y(1);
+
+    glColor4f(0.0f, 0.0f, 0.0f, 102.0f / 255.0f * ga);
+    glBegin(GL_QUADS);
+        glVertex2f((x + 10) * sx, y * sy);        glVertex2f((x + 170) * sx, y * sy);
+        glVertex2f((x + 170) * sx, (y + 15) * sy); glVertex2f((x + 10) * sx, (y + 15) * sy);
+    glEnd();
+
+    float k = 1.0f;
+    if (g_armour > 0.0f) {
+        float c = (float)(++pulse % 60);
+        if (c > 30.0f) c = 60.0f - c;
+        k = 0.7f + 0.3f * (c / 30.0f);
+    }
+#define K(r, g, b) ((unsigned)((int)(k * r) << 16 | (int)(k * g) << 8 | (int)(k * b)))
+    float fa = g_armour_max > 0.0f ? ramp / g_armour_max : 0.0f;
+    if (fa > 1.0f) fa = 1.0f;
+    if (fa > 0.0f) {
+        unsigned ca[4] = { K(3, 86, 166), K(27, 139, 246), K(27, 139, 246), K(3, 86, 166) };
+        rom_quad(x + 10, y, x + 9 + 160.0f * fa, y + 6, ca, ga, sx, sy);
+    }
+#undef K
+    float t = g_hp_max > 0.0f ? g_hp / g_hp_max : 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    if (t > 0.0f) {
+        int r = (int)(255.0f * (0.7058824f * (1 - t) + 1.0f * t));
+        int g = (int)(255.0f * (0.1333333f * (1 - t) + 0.5960785f * t));
+        int b = (int)(255.0f * (0.03921569f * (1 - t) + 0.1019608f * t));
+        unsigned rc = (unsigned)(r << 16 | g << 8 | b);
+        unsigned ch[4] = { 0xb4220a, rc, rc, 0xb4220a };
+        rom_quad(x + 10, y + 7, x + 9 + 160.0f * t, y + 14, ch, ga, sx, sy);
+    }
+
+    glColor4f(0.0f, 0.0f, 0.0f, 254.0f / 255.0f * ga);
+    glBegin(GL_LINE_LOOP);
+        glVertex2f((x + 10) * sx, y * sy);        glVertex2f((x + 170) * sx, y * sy);
+        glVertex2f((x + 170) * sx, (y + 15) * sy); glVertex2f((x + 10) * sx, (y + 15) * sy);
+    glEnd();
+    glBegin(GL_LINES);
+        glVertex2f((x + 10) * sx, (y + 7) * sy);  glVertex2f((x + 170) * sx, (y + 7) * sy);
+    glEnd();
+}
+
+static void rom_label(float ga)
+{
+    const char *lb = hud_gauge_label(1);
+    if (!lb || !lb[0]) return;
+    float lh = ui_text_line_height("font_estilesmall");
+    unsigned argb = ((unsigned)(ga * 255.0f) << 24) | 0x00ffffffu;
+    ui_text_draw_now("font_estilesmall", (int)hud_gauge_x(1),
+                     (int)(hud_gauge_y(1) - lh * 0.5f - 8.0f), argb, lb);
+}
+
 static void player_hp_overlay(void)
 {
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
@@ -128,6 +214,18 @@ static void player_hp_overlay(void)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     float sx = (float)vp[2] / 640.0f, sy = (float)vp[3] / 480.0f;
+    if (anchored && hud_gauge_rom_rules()) {
+        rom_widget(ga, sx, sy);
+        glColor4ub(255, 255, 255, 255);
+        glEnable(GL_TEXTURE_2D);
+        glMatrixMode(GL_MODELVIEW);
+        glPopMatrix();
+        glMatrixMode(GL_PROJECTION);
+        glPopMatrix();
+        glMatrixMode(GL_MODELVIEW);
+        rom_label(ga);
+        return;
+    }
     float x = 24.0f * sx, y = 24.0f * sy;
     float w = 160.0f * sx, h = 10.0f * sy;
     if (anchored) { x = hud_gauge_x(1) * sx; y = hud_gauge_y(1) * sy; }

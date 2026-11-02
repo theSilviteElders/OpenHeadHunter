@@ -68301,3 +68301,28 @@ Verglichen mit `original_screenshots/` (Aufnahmen vom echten Spiel).
 **Nächster Schritt:** Dieselbe Stelle im Original aufnehmen (Flycast, Nutzer am Pad), zum Beispiel die Bar der Villa und Jack am Start von S05_LAB. Dann Pixel gegen Pixel vergleichen mit `HH_CAM_AT` auf der Port-Seite. Erst danach entscheiden, ob Vertexfarben, Texturmodulation (PVR2-Schattierungsmodus, Offsetfarbe) oder die Untergrenze des Lichtmodells abweichen.
 
 Nebenbei: LMAP (FUN_8c0b9790, echte Lightmap-Geometrie, 5043 Blöcke in 66 Dateien) überspringt der Port weiterhin. Das ist ein eigener offener Baustein für die Level, die LMAP tragen.
+
+## (1143) Befund, nicht gebaut: LMAP ist die EMPFÄNGERgeometrie des Glühpools, und der Port zeichnet das Glühen nie
+
+Folge aus (1142). Dort stand die Frage, ob fehlende Lightmaps die Level dunkel machen. **Nein:** LMAP ist keine statische Lightmap.
+
+**ROM:**
+- **Lader** FUN_8c0b9790 (Tag-Tabelle) legt je Modellobjekt einen Behälter an `obj+0x38` (`mov.l r3,@(56,r1)`, 0x8c0b9a18):
+  - `[0]` Anzahl, `[4]` je Eintrag 4 Floats (eine **Ebenengleichung**), `[8]` Sätze zu 40 Byte.
+  - Satz: +0 Vec3, +12 Vec3 (die **UV-Achsen**), +0x18 u16 Indexzahl, +0x1a u16 Streifenzahl, +0x1c Indizes (beim Laden ×12 = POIN-Versatz), +0x20 Streifenlängen (u8), +0x24 Vertex-Tripel (6 Byte, beim Laden <<4/<<3/<<2).
+- **Zeichner:** Am Ende des Modellrenderers (0x8c0c577c) steht: bei `obj+0x38 ≠ 0` das Zustandsbit 0x04000000 in `G_8c150dfc+4` setzen, **FUN_8c095ba8(·, obj)** aufrufen, Bit löschen.
+- **FUN_8c095ba8:** Schleife über die 10 Plätze des Glühpools 0x8c2483ac (`glow_pool.c`, (533)). Ein Platz wird genommen bei Kugelüberlappung (`radius + obj+0x18 > |pos − obj+0x0c|`). Dann folgen der Polygonkopf (wie bei den Löchern, (1089)/(1137)), `G_8c189a00`, **FUN_8c010e1e(·, obj+0x24, obj+0x38, Platz+8)** und `G_8c189a04`. Farbe `G_8c151434` = 0x80ffffff (mit Brille 0x8000ff00).
+- **FUN_8c010e1e** (handgeschrieben, `fipr`/`ftrv`), je LMAP-Eintrag:
+  - Abstand d = Ebene · (Platzposition, 1).
+  - Gezeichnet wird bei −200 < d ≤ 0 oder 0 < d ≤ `r13[0xc]` (Radius).
+  - Alphabyte = (int)(Wert − d/Radius · Wert), geschrieben bei 0x8c010ea2.
+  - Die zwei Vec3 werden mit der Position verrechnet (`fipr fv0,fv8`/`fv12`) zum UV-Ursprung. Danach geht jeder Vertex (Index → POIN) per `ftrv xmtrx` nach UV.
+  - Abgabe über das TA-Primitiv FUN_8c010744 mit Streifenlängen `+0x20`, Tripeln `+0x24` und Streifenzahl `+0x1a`.
+- **Port:** `glow_pool.c` simuliert die Plätze. Granaten, Raketen und Scheinwerfer schreiben hinein (`glow_pool_add`/`_write`), aber **niemand ruft `glow_pool_select()` auf**, und LMAP wird beim Laden übersprungen (`asw_skip_lmap`). Explosionen erhellen keine Wände, Scheinwerfer werfen keinen Lichtkreis.
+
+**Nachfrage:** LMAP in 69 Dateien, 5124 Vorkommen (S48_HQ_2 474, S27_HQ_3 309, S48_HQ_3 222, Mall-Keller 153/184 …). Erzeuger: API[239] (16 Stellen in Explosivrequisiten), Granaten, Raketen, Scheinwerfer (FUN_8c0e4ac6).
+
+**Für den Bau:**
+1. Die LMAP-Sätze im ASW-/AOB-Lader behalten statt überspringen; Tripelbedeutung wie SIND (Vertex/UV/Farbe) prüfen.
+2. In FUN_8c010e1e vor der Schleife die XMTRX-Belegung lesen (UV-Skala `Platz+0x18`, Achsen) und die Bedeutung von `r13[0xc]`/`r13[0x14]` (Radius/Wert im Platz).
+3. Zeichnen als additives Overlay mit der registrierten Glühtextur (Lightmap-Registratur API[238], `glow_pool.h`). Testen mit `HH_GRENADE_ALWAYS=1` an einer LMAP-Wand in S48_HQ_2.

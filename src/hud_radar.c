@@ -976,10 +976,16 @@ static void hud_radar_draw(void)
             glDisable(GL_TEXTURE_2D);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             for (int si = 0; si < mm->surface_count; si++) {
-                if (!mm->surf_visible[si]) continue;
+                /* (1162) FUN_8c0b253c: revealed 160 x 200, whole-plan-only
+                 * 80 x 100, else 0.  The 15-tick fade-in on a fresh reveal
+                 * (G_8c25b3c4/c8) has no writer anywhere on cd1 -- dead. */
+                int st = map_hud_active_region_state(si);
+                if (st == 0) continue;
+                float al = st == 2 ? (160.0f / 255.0f) * (200.0f / 255.0f)
+                                   : ( 80.0f / 255.0f) * (100.0f / 255.0f);
                 uint32_t argb = mm->surf_argb[si];
                 glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f,
-                          (float)(argb & 0xff) / 255.0f, (160.0f / 255.0f) * (200.0f / 255.0f));
+                          (float)(argb & 0xff) / 255.0f, al);
                 int c = mm->surf_idx_start[si], end = c + mm->surf_idx_count[si];
                 for (int k = 0; k < mm->surf_strip_count[si]; k++) {
                     int len = mm->surf_strip_lens[si][k];

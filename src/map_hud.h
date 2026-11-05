@@ -129,6 +129,8 @@ void map_hud_set_active(int index);
 int  map_hud_active(void);   /* -1 = keiner; siehe map_hud_reset (559) */
 /* (1159) the active map's model (world-space floor plan), for the radar */
 const AOBModel *map_hud_active_model(void);
+/* (1162) 2 revealed, 1 known through the whole-plan bit, 0 hidden */
+int map_hud_active_region_state(int si);
 
 void map_hud_reset(void);
 int  map_hud_count(void);

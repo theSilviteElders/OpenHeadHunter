@@ -68600,3 +68600,19 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - `hud_radar_set_static()`/`hud_radar_static()`; das Menü schaltet nur noch diesen Schalter.
   - `hud_radar_init` übernimmt `opt_radar` aus `headhunter.cfg` wie der ROM-Reset.
 - **Gemessen** (S48_HQ_2, Bild 700, `opt_radar=0` in einer Kopie der Testkonfiguration): Raumplan achsenparallel, Radar sichtbar; mit 1 kamerafest wie (1160). Regression err=0.
+
+## (1162) Radarkarte: drei Zustände je Fläche aus FUN_8c0b253c; das Einblenden ist toter Code
+
+- **ROM** FUN_8c0b253c je Teilobjekt i des aktiven Plans (Bank `G_8c245f6c`):
+  - Bit i gesetzt (aufgedeckt): ALPA 160, Eckalpha 200;
+  - sonst Bit `Anzahl` gesetzt (ganzer Plan bekannt): 80 / 100;
+  - sonst 0.
+- **Das Einblenden** über 15 Takte (`G_8c25b3c4`/`G_8c25b3c8`) hat im ganzen cd1-Abbild keinen Schreiber. Absolut gibt es je ein Literal, nur beim Leser; Basiszeiger 0x8c25b380..c8 kommen nicht vor; der einzige Schreiber ist das Herunterzählen. Der Zähler bleibt 0, der Zweig läuft nie. Nicht gebaut.
+- **Port bisher:** `surf_visible` fasste Fall 1 und 2 zusammen; im Radar war alles gleich kräftig.
+- **Gebaut:**
+  - `map_hud_active_region_state(si)` liefert 2/1/0; das Radar nimmt die Alphas daraus.
+  - `HH_MAP_TRACE=1` druckt Kartennummer, Name und Bank bei der Erzeugung (S48_HQ_2: HQ_2_MAP = Bank 0x89, 5 Flächen).
+- **Gemessen** S48_HQ_2 Bild 700:
+  - ohne Bit: zwei aufgedeckte Flächen;
+  - mit `HH_CONDFLAG=137:5`: zusätzlich die übrigen Räume schwach, die aufgedeckten weiter kräftig.
+  - Regression err=0.

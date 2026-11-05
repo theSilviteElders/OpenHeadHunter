@@ -68511,3 +68511,10 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
 - Regression err=0, Kampftest 10.
 
 **Zu (1142):** Der Hauptteil des „Port ist dunkler“ war diese Doppelbeleuchtung. Der Restabstand der Villa (etwa Faktor 1,7 am Boden) braucht weiterhin dieselbe Stelle im Original.
+
+## (1156) Restabstand Jack in der Villa: Textur vermessen, Lichtwerte gemessen, keine Änderung
+
+- **Jacks Shirt:** Port (24,24,25), Original `stern_mansion.png` (67,62,61). Die Textur JACK_BODY_NEW_ACTION.PVR (HERO) liegt am Shirt bei (54..79), an der Jeans bei (31,31,34). Das Original entspricht also einem Lichtwert ≈ 1,0, der Port etwa 0,35.
+- **Messspur** `HH_LIGHT_STATS=1` (neu, `lighting.c`): In der Villa liegt der Lichtwert je Ecke im Mittel bei 0,61 (0,20..2,00), mit einem Licht je Ecke und Tönung 1,0. Die OBLI-Sätze sind teils Untergrenze 0,5 / Diffus 0,5 / Intensität 0,5, teils 0,2 / 1,5 / 0,5. Die Villa hat 2 Lichter: Sonne I 0,5 und Spot I 1,17, Farbe A weiß, B null.
+- Die Richtung des Sonnenlichts (`-rec[0x04]`) ist ROM-belegt. Die Spiegelung (661) betrifft nur die Projektion, die Lichtrechnung läuft im DC-Raum.
+- **Nicht geändert:** Das Originalbild zeigt Jack näher an Bar und Spot, mit anderem Blickwinkel. Bei Diffus 1,5 / Untergrenze 0,2 entscheidet die Stellung zum Licht zwischen 0,2 und 2,0. Ohne dieselbe Stelle wäre jede Anpassung geraten.

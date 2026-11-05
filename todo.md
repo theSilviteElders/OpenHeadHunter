@@ -68529,3 +68529,17 @@ Die Originalbilder der ersten Mission stammen aus zwei Phasen des S05_LAB-Nebelv
 | rot (`jack_scope_1st_mission.png` ↔ Bild 2400) | Shirt (75,40,46) | Shirt (80,33,37) |
 
 Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft jetzt auf wenige Einheiten; die Jeans ist im Port etwas heller (Textur 31,31,34). In (1142) ist damit der Jack-Teil erledigt; offen bleibt nur die Villa, wo es keine gleiche Stelle gibt.
+
+## (1158) Befund, nicht gebaut: Das Radar zeichnet auf der DC die Raumkarte, im Port fehlt sie
+
+- **Vergleich:** `original_screenshots/map_alert.png` zeigt im roten Alarm-Radar eine **blaue Raumform** mit Jack-Dreieck und Sichtkegel. Das Port-Radar zeigt nur Rot (S05_LAB Bild 500, S48_HQ_2), obwohl die Region aufgedeckt wird (`[map] region 1 … surface revealed`).
+- **ROM:** Der Radarzeichner FUN_8c0b2758 (1980 Zeilen) läuft über die Teilobjekte des aktiven Kartenobjekts `_DAT_8c245f68` (FUN_8c08c47c: `= 0x8c245f74[DAT_8c14d790]`; Liste `+4 → +8`, Anzahl `+6`). Er zeichnet jedes mit FUN_8c0c5d5a (Dekompilat Z. 551–606), mit eigener Lage und Drehung (`_DAT_8c25bffc/c000`).
+- **Alpha je Teilobjekt:** FUN_8c0b253c (0x8c0b259a..0x8c0b26ae), über FUN_8c010514 auf die ARGB-Tabelle:
+  - 200 im Normalfall;
+  - beim Einblenden (15 − `G_8c25b3c4`)/15 · 200;
+  - 160 bzw. 80 in den anderen Zuständen;
+  - FUN_8c07100c mit `G_8c245f6c`.
+- **Port:** `hud_radar.c` kennt die Karte nicht. `map_hud.c` zeichnet sie nur als Vollbildkarte des Pausenmenüs (`map_hud_draw`, ungedreht, eigene Farben).
+- **Bauplan:**
+  - Im Radar die sichtbaren Flächen des aktiven Kartenmodells (`map_model(g_map_active)`, `surf_visible`) relativ zu Jack zeichnen, gedreht mit seiner Gier, mit dem Radarmaßstab aus API[421], auf das Radarrechteck beschnitten, in Modellfarbe mit Alpha 200/255.
+  - Vorher die genaue Transformation aus Z. 551–606 lesen: Mittelpunkt, Drehsinn, Maßstab.

@@ -68543,3 +68543,28 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
 - **Bauplan:**
   - Im Radar die sichtbaren Flächen des aktiven Kartenmodells (`map_model(g_map_active)`, `surf_visible`) relativ zu Jack zeichnen, gedreht mit seiner Gier, mit dem Radarmaßstab aus API[421], auf das Radarrechteck beschnitten, in Modellfarbe mit Alpha 200/255.
   - Vorher die genaue Transformation aus Z. 551–606 lesen: Mittelpunkt, Drehsinn, Maßstab.
+
+## (1159) Das Radar zeichnet die Raumkarte (Bauplan aus (1158))
+
+- **ROM**, FUN_8c0b2758 0x8c0b2aba..0x8c0b2cc0:
+  - Liegt ein aktives Kartenobjekt vor (`G_8c245f68`), läuft zuerst FUN_8c0b253c (Alpha).
+  - Winkel = 2π − Gier der aktiven Kamera (`G_8c148848[0x94]`), solange `G_8c25bfb4 == 0`, sonst 0.
+  - Die Lage ist −Jack·Maßstab (`G_8c25ba94`), gedreht und um die Radarmitte versetzt.
+  - Beim ersten Mal (`G_8c244410`) werden die Ecken jedes Teilobjekts von XZ in die Bildebene gekippt (y ← −z … Tausch bei +0x50).
+  - Dann FUN_8c0c5d5a(Teilobjekt, Lage, Maßstab, Winkel), **vor** den Kontaktpunkten (0x8c0b2ddc).
+- **Alpha** FUN_8c0b253c:
+  - aufgedeckt (FUN_8c07100c(Bank `G_8c245f6c`, i)): ALPA 160 × Eckalpha 200; frisch aufgedeckt über 15 Takte (15 − `G_8c25b3c4`)/15 · 200;
+  - sonst, wenn das Bit „Anzahl“ gesetzt ist (ganzer Plan bekannt): 80 × 100;
+  - sonst 0.
+- **Gebaut:**
+  - `hud_radar.c` zeichnet die sichtbaren Flächen des aktiven Kartenmodells (`map_hud_active_model()`, neu in `map_hud.c/.h`) in Weltkoordinaten relativ zu Jack, mit derselben Drehung und demselben Maßstab wie die Kontakte.
+  - Beschnitten auf das Radarrechteck (glScissor), Modellfarbe mit Alpha 160/255 · 200/255.
+  - Kontrollarm `HH_RADAR_MAP=0`.
+- **Gemessen** (Bild 700):
+  - S05_LAB: Der Gang erscheint blau-violett über dem roten Alarmgrund, wie in `original_screenshots/map_alert.png`.
+  - S48_HQ_2: Die aufgedeckten Räume erscheinen als blaue Rechtecke.
+  - Ohne den Arm nur der Grund. Regression 11/15/27 err=0.
+- **Nicht gebaut:**
+  - das Einblenden über 15 Takte;
+  - der Zweig „ganzer Plan bekannt“ (80/100);
+  - die Drehung nach der Kamera statt nach Jack (der Port nimmt für Karte und Kontakte gleichermaßen Jacks Gier).

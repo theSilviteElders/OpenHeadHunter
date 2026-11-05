@@ -1,6 +1,7 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "map_hud.h"
 #include "hud_gauge.h"
 #include "hero_input.h"
 #include "enemy_freeze.h"
@@ -928,6 +929,52 @@ static void hud_radar_draw(void)
      * whichever source is active. The removal condition is explicit:
      * when API[417]'s argument is wired, g_blip_object_seen goes true by
      * itself and the sweep stops being used, with no further edit here. */
+    /* (1159) The floor plan, FUN_8c0b2758 0x8c0b2aba..0x8c0b2cc0, drawn
+     * before the contacts: every sub-object of the active map object
+     * (_DAT_8c245f68) through FUN_8c0c5d5a, shifted by the player's position
+     * and scaled by the radar scale G_8c25ba94, turned with the view; its
+     * vertices tipped once from XZ into the screen plane (G_8c244410).
+     * Alpha per sub-object, FUN_8c0b253c: revealed -> ALPA 160 x vertex
+     * alpha 200 (0.49); the reveal fades in over 15 ticks (not built);
+     * unrevealed -> 0 (the "whole map known" branch, 80 x 100, is not
+     * built).  Same rotation as the contacts below, clipped to the rect.
+     * HH_RADAR_MAP=0 = without it. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *e = getenv("HH_RADAR_MAP"); on = !(e && e[0] == '0'); }
+        const AOBModel *mm = on ? map_hud_active_model() : NULL;
+        if (mm && mm->vertex_count > 0) {
+            GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor((GLint)rx, (GLint)(vp[3] - (ry + rh)), (GLsizei)rw, (GLsizei)rh);
+            glDisable(GL_TEXTURE_2D);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            for (int si = 0; si < mm->surface_count; si++) {
+                if (!mm->surf_visible[si]) continue;
+                uint32_t argb = mm->surf_argb[si];
+                glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f,
+                          (float)(argb & 0xff) / 255.0f, (160.0f / 255.0f) * (200.0f / 255.0f));
+                int c = mm->surf_idx_start[si], end = c + mm->surf_idx_count[si];
+                for (int k = 0; k < mm->surf_strip_count[si]; k++) {
+                    int len = mm->surf_strip_lens[si][k];
+                    if (len < 3 || c + len > end) break;
+                    glBegin(GL_TRIANGLE_STRIP);
+                    for (int i = 0; i < len; i++, c++) {
+                        int vi = mm->indices[c];
+                        if (vi < 0 || vi >= mm->vertex_count) continue;
+                        float dx = mm->vertices[vi].x - player->pos[0];
+                        float dz = mm->vertices[vi].z - player->pos[2];
+                        glVertex2f(cx + (dx * cy_ - dz * sy_) * g_scale * sx,
+                                   cy + (dx * sy_ + dz * cy_) * g_scale * sy);
+                    }
+                    glEnd();
+                }
+            }
+            glDisable(GL_SCISSOR_TEST);
+            glEnable(GL_TEXTURE_2D);
+        }
+    }
+
     int use_pool = g_blip_object_seen;
     int n_contacts = use_pool ? hud_radar_blip_count() : mgr->count;
 

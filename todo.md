@@ -68518,3 +68518,14 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
 - **Messspur** `HH_LIGHT_STATS=1` (neu, `lighting.c`): In der Villa liegt der Lichtwert je Ecke im Mittel bei 0,61 (0,20..2,00), mit einem Licht je Ecke und Tönung 1,0. Die OBLI-Sätze sind teils Untergrenze 0,5 / Diffus 0,5 / Intensität 0,5, teils 0,2 / 1,5 / 0,5. Die Villa hat 2 Lichter: Sonne I 0,5 und Spot I 1,17, Farbe A weiß, B null.
 - Die Richtung des Sonnenlichts (`-rec[0x04]`) ist ROM-belegt. Die Spiegelung (661) betrifft nur die Projektion, die Lichtrechnung läuft im DC-Raum.
 - **Nicht geändert:** Das Originalbild zeigt Jack näher an Bar und Spot, mit anderem Blickwinkel. Bei Diffus 1,5 / Untergrenze 0,2 entscheidet die Stellung zum Licht zwischen 0,2 und 2,0. Ohne dieselbe Stelle wäre jede Anpassung geraten.
+
+## (1157) Gegenprobe zu (1155) an DERSELBEN Stelle: Jacks Helligkeit in S05_LAB stimmt mit dem Original
+
+Die Originalbilder der ersten Mission stammen aus zwei Phasen des S05_LAB-Nebelverlaufs (API[166], rosa → rot über etwa 2000 Bilder):
+
+| Phase | Original | Port nach (1155) |
+|---|---|---|
+| früh, kaum Nebel (`jack_back_1st_mission.png` ↔ Bild 500) | Shirt (27,32,41), Jeans (24,27,32) | Shirt (26,29,36), Jeans (40,51,56) |
+| rot (`jack_scope_1st_mission.png` ↔ Bild 2400) | Shirt (75,40,46) | Shirt (80,33,37) |
+
+Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft jetzt auf wenige Einheiten; die Jeans ist im Port etwas heller (Textur 31,31,34). In (1142) ist damit der Jack-Teil erledigt; offen bleibt nur die Villa, wo es keine gleiche Stelle gibt.

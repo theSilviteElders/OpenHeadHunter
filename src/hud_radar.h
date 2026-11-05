@@ -56,6 +56,10 @@ void hud_radar_set_colors(unsigned int c0, unsigned int c1, unsigned int c2,
  * selector (0 hides the radar) since that is the only reading consistent
  * with every corpus call site. */
 void hud_radar_set_mode(int mode);
+/* (1161) 0x8c0b2510 / 0x8c0b2526: G_8c25bfb4, the options page's RADAR row.
+ * 0 = rotating (turns with the camera), 1 = static (north up). */
+void hud_radar_set_static(int on);
+int  hud_radar_static(void);
 void hud_radar_set_state(int state);
 
 /* Global alert level 0..3 (_DAT_8c235594): 0 = none, 1 = WARNING yellow,

@@ -1,6 +1,7 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "config.h"
 #include "camera.h"
 #include "map_hud.h"
 #include "hud_gauge.h"
@@ -723,6 +724,13 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
     return 1;
 }
 
+/* (1161) G_8c25bfb4: copied from the persistent option 0x8c151bd4 by the
+ * radar reset (0x8c0b15c6), so it survives a level change -- here simply a
+ * file static that no reset touches. */
+static int g_static;
+void hud_radar_set_static(int on) { g_static = on ? 1 : 0; }
+int  hud_radar_static(void)       { return g_static; }
+
 static void hud_radar_draw(void)
 {
     if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
@@ -841,7 +849,8 @@ static void hud_radar_draw(void)
     float yaw = player->rot[1];
     static int camup = -1;
     if (camup < 0) { const char *e = getenv("HH_RADAR_CAMUP"); camup = !(e && e[0] == '0'); }
-    if (camup) {
+    if (g_static) yaw = 0.0f;              /* 0x8c0b2b00: angle 0, north up */
+    else if (camup) {
         Camera *cam = camera_get_active();
         if (cam) {
             float ddx = cam->target[0] - cam->pos[0], ddz = cam->target[2] - cam->pos[2];
@@ -1193,6 +1202,8 @@ void hud_radar_set_floor_label(const char *label)
 
 void hud_radar_init(void)
 {
+    /* (1161) 0x8c0b15c6: G_8c25bfb4 = the stored option (opt_radar 1 = rotating) */
+    g_static = g_config.opt_radar ? 0 : 1;
     int found = 0;
     int heur[SPR_COUNT];
     for (int i = 0; i < SPR_COUNT; i++) {

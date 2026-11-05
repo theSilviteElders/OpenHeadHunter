@@ -68586,3 +68586,17 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - S48_HQ_2 (feste Aufzugkamera): Karte gedreht, Pfeil schräg.
   - Regression 11/15/27 err=0, Kampftest 10.
 - **Offen:** der nordfeste Zweig (`G_8c25bfb4`, Schreiber nicht gesucht) und der Motorradzweig.
+
+## (1161) Optionszeile RADAR „rotierend/statisch“ = Nordschalter G_8c25bfb4, NICHT der Radarmodus
+
+- **ROM:**
+  - Setzer 0x8c0b2510 schreibt `G_8c25bfb4` und die bleibende Kopie `0x8c151bd4`; Leser 0x8c0b2526.
+  - Aufrufer: Optionsseite 0x8c0891f2..0x8c08920a (Umschalten), Zeichnen 0x8c086ea4, Standardwerte 0x8c04c48c (`(0)`).
+  - Der Radar-Reset 0x8c0b15c6 kopiert die bleibende Kopie zurück.
+  - Zeile y=300: Wert a (CSV 31 „rotating“) wird gedimmt, wenn der Leser ≠ 0 liefert; Wert b (CSV 32 „static“), wenn = 0.
+  - Also 0 = rotierend (kamerafest, (1160)), 1 = statisch: Winkel 0, Norden oben (0x8c0b2b00); Jacks Pfeil dreht dann mit seiner eigenen Gier.
+- **Port-Fehler:** `menu_options.c` rief `hud_radar_set_mode(on)`, und Modus 0 blendet das Radar aus. „Statisch“ hat das Radar also abgeschaltet.
+- **Gebaut:**
+  - `hud_radar_set_static()`/`hud_radar_static()`; das Menü schaltet nur noch diesen Schalter.
+  - `hud_radar_init` übernimmt `opt_radar` aus `headhunter.cfg` wie der ROM-Reset.
+- **Gemessen** (S48_HQ_2, Bild 700, `opt_radar=0` in einer Kopie der Testkonfiguration): Raumplan achsenparallel, Radar sichtbar; mit 1 kamerafest wie (1160). Regression err=0.

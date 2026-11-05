@@ -1,3 +1,5 @@
+#include <AL/alext.h>
+#include "config.h"
 #include "positional_audio.h"
 #include "audio64.h"
 #include "ahf_manager.h"
@@ -105,6 +107,30 @@ static const char *find_adp_for_hint(const char *wsnd_name)
     return NULL;
 }
 
+/* (1163) Mono for OpenAL: ALC_SOFT_output_mode asks the device to render to
+ * one channel (OpenAL Soft >= 1.20).  Without the extension it stays stereo
+ * and says so once. */
+void pos_audio_set_mono(int mono)
+{
+    acSystemSetStereoOrMono(mono);
+    if (!s_device) return;
+    if (!alcIsExtensionPresent(s_device, "ALC_SOFT_output_mode") ||
+        !alcIsExtensionPresent(s_device, "ALC_SOFT_HRTF")) {
+        static int said = 0;
+        if (!said++) fprintf(stderr, "[pos_audio] kein ALC_SOFT_output_mode -- 3D-Ton bleibt stereo\n");
+        return;
+    }
+    LPALCRESETDEVICESOFT reset = (LPALCRESETDEVICESOFT)alcGetProcAddress(s_device, "alcResetDeviceSOFT");
+    if (!reset) return;
+    ALCint attr[] = { ALC_OUTPUT_MODE_SOFT, mono ? ALC_MONO_SOFT : ALC_STEREO_SOFT, 0 };
+    ALCboolean ok = reset(s_device, attr);
+    if (getenv("HH_AUDIO_TRACE")) {
+        ALCint mode = 0;
+        alcGetIntegerv(s_device, ALC_OUTPUT_MODE_SOFT, 1, &mode);
+        fprintf(stderr, "[pos_audio] Ausgabe %s (Reset %d, Modus 0x%x)\n", mono ? "mono" : "stereo", ok, mode);
+    }
+}
+
 void pos_audio_init(void)
 {
     if (s_device) return;
@@ -122,6 +148,8 @@ void pos_audio_init(void)
         return;
     }
     alcMakeContextCurrent(s_context);
+    /* (1163) the stored AUDIO option, as the DC applies it at boot */
+    pos_audio_set_mono(!g_config.opt_audio);
 
     /* LINEAR, nicht die Voreinstellung. `FUN_8c0d707c` rechnet
      * `gain * (max - d) / (max - ref)`, innen und aussen geklemmt -- das ist

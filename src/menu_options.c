@@ -7,6 +7,7 @@
 
 #include "asb_level.h"
 #include "hud_radar.h"
+#include "positional_audio.h"
 #include "kamui2.h"
 #include "locale.h"
 #include "pause_menu.h"
@@ -27,10 +28,9 @@ static const struct { short y, label, a, b; } k_rows[MO_ROWS] = {
 };
 
 /* Die Untertitelzeile haengt an einer echten Flagge: `FUN_8c07100c(0xbd, 9)`.
- * Die anderen drei haben im ROM eigene Abfragen (`FUN_8c0d7514`,
- * `FUN_8c115560`, `FUN_8c0b2526`), fuer die dieser Port keine Entsprechung
- * hat; sie liegen hier lokal. Das ist eine BENANNTE Luecke, keine
- * stillschweigende: wer sie schliesst, ersetzt genau diese vier Zeilen. */
+ * AUDIO (`FUN_8c0d7514`) wirkt seit (1163) ueber pos_audio_set_mono, RADAR
+ * (`FUN_8c0b2526`) seit (1161) ueber hud_radar_set_static. Nur VIBRATION
+ * (`FUN_8c115560`) bleibt lokal -- der Port hat kein Ruettelpaket. */
 #define MO_SUBTITLE_BANK 0xbd
 #define MO_SUBTITLE_BIT  9
 
@@ -63,6 +63,7 @@ static void menu_options_load(void)
             asb_cond_flag_write(MO_SUBTITLE_BANK, MO_SUBTITLE_BIT, g_val[r]);
             ui_text_set_subtitles_enabled(g_val[r]);
         } else if (r == MO_RADAR) hud_radar_set_static(!g_val[r]);   /* (1161) */
+        else if (r == MO_AUDIO) pos_audio_set_mono(!g_val[r]);        /* (1163) */
     }
 }
 
@@ -86,6 +87,10 @@ void menu_options_set_value(int row, int on)
     if (row == MO_SUBTITLE) {
         asb_cond_flag_write(MO_SUBTITLE_BANK, MO_SUBTITLE_BIT, on ? 1 : 0);
         ui_text_set_subtitles_enabled(on ? 1 : 0);
+    } else if (row == MO_AUDIO) {
+        /* (1163) FUN_8c0d74da -> FUN_8c02e0c8: 1 = stereo
+         * (_acSystemSetStereoOrMono(0)), 0 = mono. */
+        pos_audio_set_mono(on ? 0 : 1);
     } else if (row == MO_RADAR) {
         /* (1161) ROM 0x8c0891f2..0x8c08920a: the row toggles G_8c25bfb4
          * through 0x8c0b2510 -- 0 = "rotating" (camera-up), 1 = "static"

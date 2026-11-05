@@ -68616,3 +68616,23 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - ohne Bit: zwei aufgedeckte Flächen;
   - mit `HH_CONDFLAG=137:5`: zusätzlich die übrigen Räume schwach, die aufgedeckten weiter kräftig.
   - Regression err=0.
+
+## (1163) Optionszeile AUDIO „Stereo/Mono“ wirkt
+
+- **ROM:**
+  - FUN_8c0d74da(v) setzt `DAT_8c151d9c` (Leser FUN_8c0d7514) und ruft FUN_8c02e0c8.
+  - FUN_8c02e0c8: `_syCfgSetSoundMode` (bleibende Systemkonfiguration) und `_acSystemSetStereoOrMono(v == 0)`.
+  - Zuordnung: CSV 66 „stereo“ = Wert a = 1, CSV 65 „mono“ = 0. Die Standardwerte 0x8c04c464/470 setzen je nach Kabel 1 oder 0.
+- **Port bisher:** Die Zeile wurde nur gespeichert; `acSystemSetStereoOrMono` war ein leerer Stub.
+- **Gebaut:**
+  - `audio64.c`: echter Schalter; am Ende der SDL-Mischung tragen beide Seiten bei Mono den Mittelwert.
+  - `fmv_player.c`: dasselbe für den Cutscene-Ton.
+  - `positional_audio.c`: `pos_audio_set_mono()` setzt die OpenAL-Ausgabe über ALC_SOFT_output_mode auf ALC_MONO_SOFT (ohne die Erweiterung eine Meldung) und übernimmt `opt_audio` beim Start.
+  - `menu_options.c` schaltet beides.
+  - Spur `HH_AUDIO_TRACE=1`.
+- **Gemessen** (S05_LAB, 20 s, SDL-Disk-Treiber):
+  - Stereo: |L−R| im Mittel 1710 bei Pegel 1871;
+  - Mono (`opt_audio=0` in einer Kopie der Testkonfiguration): |L−R| 0, Pegel 1665;
+  - OpenAL meldet Modus 0x1500 (ALC_MONO_SOFT).
+  - Regression err=0.
+- **Offen:** Nur VIBRATION bleibt eine benannte Lücke; der Port hat kein Rüttelpaket.

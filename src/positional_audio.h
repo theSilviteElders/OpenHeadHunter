@@ -6,6 +6,8 @@
    SDL audio (audio64) continues to handle 2D ambient loops in parallel. */
 
 void pos_audio_init(void);
+/* (1163) options page AUDIO row: 1 = mono (also folds audio64/FMV) */
+void pos_audio_set_mono(int mono);
 void pos_audio_shutdown(void);
 
 /* Update listener transform — call each frame after camera_apply().

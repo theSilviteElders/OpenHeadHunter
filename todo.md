@@ -68476,3 +68476,7 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
 - **Gebaut:** `aob_corner_argb()` in `aob_loader.h` gibt für beleuchtete Ecken 0 zurück, dann gilt die Flächenfarbe (Weiß bei Textur). Eingesetzt an beiden Zeichenstellen von `aob_loader.c` und in `object.c` (WIP). Kontrollarm `HH_CORNER_ARGB_OLD=1`. Bild in HQ_3 Bild 600: 1 Pixel Unterschied, also optisch kaum sichtbar. Regression err=0, Kampftest 10.
 - **Zu (1142):** Die Level-ASWs haben **keine** NVER (Villa 0 von 337 POIN-Blöcken, HQ_2 0 von 843). Ihre vorberechneten Eckfarben gelten auf der DC also wirklich (Median 101/255 Villa, 41/255 HQ_2). Die zu dunkle Villa ist damit nicht erklärt.
 - **Offen:** die Flächenfarbe des Intensitätskopfs aus der Kopfvorlage `_DAT_8c247358` (angenommen Weiß; der ENVM-Zweig setzt 0xffffff mit Alpha).
+- **Nachtrag (1154):**
+  - FUN_8c010514 (0x8c010514..0x8c01051e) schreibt nur das Alpha-Byte jedes Tabelleneintrags; RGB bleibt.
+  - Alle Schwesterrenderer (FUN_8c0c503c, FUN_8c0c5d5a, FUN_8c0d0c12) setzen ebenfalls Modulate (0x40/0xc0).
+  - Die Farbkette des Ports (Textur × Eckfarbe bei unbeleuchteter Levelgeometrie) ist damit ROM-gleich. Für (1142) bleiben Texturdekodierung, Aufnahme-Gamma und Nebel; nur ein Bild derselben Stelle im Original entscheidet.

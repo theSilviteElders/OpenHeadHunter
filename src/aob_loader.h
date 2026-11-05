@@ -2,6 +2,7 @@
 #define HH_AOB_LOADER_H
 
 #include <stdint.h>
+#include <stdlib.h>
 #include "lighting.h"   /* HhShadeConst, for hh_shade_const_for_vertex below */
 
 #define AOB_MAX_VERTICES 4096
@@ -1058,6 +1059,28 @@ const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const floa
 
 /* (926) Kontrollarm HH_AOB_ALPA=0: ALPA der Unterobjekte ignorieren. */
 int aob_alpa_enabled(void);
+
+/* (1154) Where the DC takes a strip corner's colour from, FUN_8c0c3fa4
+ * (0x8c0c3fa4 decompile l. 368-430): a model WITHOUT a normal array
+ * (+0x54 == 0) hands FUN_8c010744 its ARGB table (+0x5c) -- the SIND
+ * triple's colour is the base colour, modulated with the texture; a model
+ * WITH normals gets FUN_8c0c7216's light values in the intensity format
+ * (DAT_8c151c80 = 1) and the corner colour is never read.  Per vertex here,
+ * since vert_normals[] is (0,0,0) where NVER is absent.
+ * Returns the corner colour to use, 0 = "none, take the face colour". */
+static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CORNER_ARGB_OLD"); old = (e && e[0] == '1'); }
+    int lit = vi >= 0 && vi < AOB_MAX_VERTICES &&
+              (m->vert_normals[vi][0] != 0.0f || m->vert_normals[vi][1] != 0.0f ||
+               m->vert_normals[vi][2] != 0.0f);
+    if (lit && !old) return 0;
+    int ci = m->has_explicit_argb ? m->argb_indices[idx] : AOB_ARGB_NONE;
+    if (ci != AOB_ARGB_NONE && ci < m->argb_count) return m->argb_table[ci];
+    if (vi >= 0 && vi < AOB_MAX_VERTICES) return m->vert_argb[vi];
+    return 0;
+}
 
 #endif
 

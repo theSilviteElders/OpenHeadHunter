@@ -68300,6 +68300,8 @@ Verglichen mit `original_screenshots/` (Aufnahmen vom echten Spiel).
 
 **Nächster Schritt:** Dieselbe Stelle im Original aufnehmen (Flycast, Nutzer am Pad), zum Beispiel die Bar der Villa und Jack am Start von S05_LAB. Dann Pixel gegen Pixel vergleichen mit `HH_CAM_AT` auf der Port-Seite. Erst danach entscheiden, ob Vertexfarben, Texturmodulation (PVR2-Schattierungsmodus, Offsetfarbe) oder die Untergrenze des Lichtmodells abweichen.
 
+**Nachtrag (1154):** Der Schattierungsmodus ist geklärt: Modulate in FUN_8c0c3fa4 und allen Schwesterrenderern. Die Levelgeometrie hat keine Normalen, ihre SIND-Eckfarben sind die Grundfarbe. Der Port rechnet hier also ROM-gleich. Offen bleiben die Offsetfarbe (letztes Vertexwort 0x3f800000; ob das Offset-Bit im Kopf gesetzt ist, ist ungelesen), die Texturdekodierung und das Aufnahme-Gamma.
+
 Nebenbei: LMAP (FUN_8c0b9790, echte Lightmap-Geometrie, 5043 Blöcke in 66 Dateien) überspringt der Port weiterhin. Das ist ein eigener offener Baustein für die Level, die LMAP tragen.
 
 ## (1143) Befund, nicht gebaut: LMAP ist die EMPFÄNGERgeometrie des Glühpools, und der Port zeichnet das Glühen nie

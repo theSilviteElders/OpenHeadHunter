@@ -111,6 +111,9 @@ int  kmSetVertex(int *buf, int data);
 void kmContinuePass(int *pass);
 void kmySubmitVertex(float x, float y, float z, float u, float v,
                      uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+/* (1155) the face offset colour added after texturing to the strips that
+ * follow (0,0,0 = none) -- lit objects, lighting.c */
+void kmySetOffsetColor(uint8_t r, uint8_t g, uint8_t b);
 
 // --- Input ---
 typedef struct {

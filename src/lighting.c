@@ -369,6 +369,7 @@ void hh_light_begin_object(const float bounds[4])
         else {
             /* the full record, as hh_light_vertex's own rebuild would make it */
             const AobLight *sl = asb_static_light_at(i - n_asw, NULL);
+            memset(&s_cand_light[n], 0, sizeof(s_cand_light[n]));   /* (1155) colour_b = 0 */
             memcpy(s_cand_light[n].colour, sl->colour, sizeof(tmp.colour));
             s_cand_light[n].type = sl->type;
             memcpy(s_cand_light[n].pos, tmp.pos, sizeof(tmp.pos));
@@ -382,11 +383,57 @@ void hh_light_begin_object(const float bounds[4])
     }
     s_cand_count = n;
     s_cand_stats_obj++; s_cand_stats_in += n; s_cand_stats_all += n_asw + n_static;
+
+    /* (1155) The face OFFSET colour: FUN_8c0c7216's second accumulator --
+     * colour B (light record +0x2c) weighted by each accepted light's
+     * scalar, divided by their sum (frame[0x138], (82)) -- published to the
+     * header's +0x30 and added after texturing (PCW 0x42E has the offset
+     * bit; every vertex carries offset intensity 1.0).  One value per
+     * gather, so per object here, evaluated at the object's centre with
+     * the same <= 4 lights the vertex kernel would take.
+     * HH_LIGHT_OFFSET=0 = without it, the old port. */
+    static int off_on = -1;
+    if (off_on < 0) { const char *e = getenv("HH_LIGHT_OFFSET"); off_on = !(e && e[0] == '0'); }
+    if (off_on) {
+        float sc[HH_MAX_ACTIVE_LIGHTS], cb[HH_MAX_ACTIVE_LIGHTS][3]; int na = 0;
+        for (int k = 0; k < n; k++) {
+            const AswLight *l = &s_cand_light[k];
+            if (l->intensity <= 0.0f) continue;
+            float d[3];
+            float s = light_at(l, bounds, d);
+            if (l->type == ASW_LIGHT_SUN && s_sun_current_on) s = s_sun_current;
+            if (!(s > 0.0f)) continue;
+            int slot = na;
+            if (na >= HH_MAX_ACTIVE_LIGHTS) {
+                int w = 0;
+                for (int j = 1; j < HH_MAX_ACTIVE_LIGHTS; j++) if (sc[j] < sc[w]) w = j;
+                if (sc[w] >= s) continue;
+                slot = w;
+            } else na++;
+            sc[slot] = s; cb[slot][0] = l->colour_b[0]; cb[slot][1] = l->colour_b[1]; cb[slot][2] = l->colour_b[2];
+        }
+        float sum = 0.0f, acc[3] = { 0.0f, 0.0f, 0.0f };
+        for (int k = 0; k < na; k++) { sum += sc[k]; for (int j = 0; j < 3; j++) acc[j] += cb[k][j] * sc[k]; }
+        uint8_t o[3] = { 0, 0, 0 };
+        if (sum > 1e-4f)
+            for (int j = 0; j < 3; j++) {
+                float v = acc[j] / sum * 255.0f;
+                o[j] = (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v + 0.5f);
+            }
+        if (getenv("HH_LIGHT_OFFSET_TRACE") && (o[0] | o[1] | o[2])) {
+            static int shown = 0;
+            if (shown++ < 12) fprintf(stderr, "[light] Offset (%d %d %d) aus %d Licht(ern) bei (%.0f %.0f %.0f)\n",
+                                      o[0], o[1], o[2], na, bounds[0], bounds[1], bounds[2]);
+        }
+        if (getenv("HH_LIGHT_OFFSET_PROBE")) { o[0] = 255; o[1] = 0; o[2] = 255; }   /* (1155) sichtbar machen */
+        kmySetOffsetColor(o[0], o[1], o[2]);
+    }
 }
 
 void hh_light_end_object(void)
 {
     s_cand_count = -1;
+    kmySetOffsetColor(0, 0, 0);    /* (1155) */
 }
 
 void hh_light_candidate_stats(long *objects, long *offered, long *total)

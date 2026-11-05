@@ -6,6 +6,7 @@
 #include "config.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
+#include <GL/glext.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -472,6 +473,13 @@ typedef struct {
 /* See kmySetFilterOverride() below. Declared here because the flush loop
  * reads it long before the accessors are defined. */
 static int g_filter_override = 0;
+static uint32_t g_offset_rgb = 0;   /* (1155) kmySetOffsetColor */
+int hh_lighting_active(void);       /* src/lighting.c */
+/* (1155) GL 1.4, through the context like glFogCoordPointer -- a directly
+ * linked call does not reach it here */
+typedef void (*SecColor3ubFn)(GLubyte, GLubyte, GLubyte);
+static SecColor3ubFn p_glSecondaryColor3ub;
+static int           p_sec_tried;
 
 typedef struct {
     int      start_vert;
@@ -500,6 +508,9 @@ typedef struct {
      * cannot say it (681).  0 = none; 2 = the mode that matched the
      * un-culled scene pixel for pixel, set by the object renderers. */
     int      cull;
+    /* (1155) the PVR2 face OFFSET colour (0x00RRGGBB, 0 = none): lit
+     * objects add it after texturing -- see kmySetOffsetColor() */
+    uint32_t offset_rgb;
     /* (869) Bit 5 des Oberflaechenworts (`API[51]`): diese Flaeche EMPFAENGT
      * keinen Schatten. `FUN_8c0c3fa4` setzt sonst im Polygonkopf Bit 7 von
      * Obj Control (Modifier-Volume ein). Hier: das Stencilbit 0x80 bleibt 0. */
@@ -938,7 +949,15 @@ static void context_flush(int ctx)
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
 
-    int use_lighting = g_lighting_enabled && (ctx != CTX_LIST);
+    /* (1155) The fixed GL sun (asw_loader.c switches it on for every level
+     * with a SUN light, from before the ROM lighting model) used to light
+     * the objects a SECOND time on top of hh_light_vertex: back faces kept
+     * 30 % ambient, and GL lighting replaced the secondary colour, so the
+     * face offset colour never showed.  (78) had turned it off for BSPG
+     * only.  Off while the ROM model runs; HH_GL_SUN=1 = the old way. */
+    static int gl_sun = -1;
+    if (gl_sun < 0) { const char *e = getenv("HH_GL_SUN"); gl_sun = (e && e[0] == '1'); }
+    int use_lighting = g_lighting_enabled && (ctx != CTX_LIST) && (gl_sun || !hh_lighting_active());
     if (use_lighting) {
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
@@ -963,6 +982,7 @@ static void context_flush(int ctx)
 
     /* Der Zustand des laufenden Buendels. -2 heisst "noch keiner". */
     int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2, b_cull = -2;
+    uint32_t b_off = 0xffffffffu;   /* (1155) */
     int b_nomv = -2;
 
     /* (869) Empfaenger markieren: jede opake/Durchstanz-Flaeche, die nicht
@@ -989,6 +1009,7 @@ static void context_flush(int ctx)
                          (rs->filter_bilinear != b_filt) ||
                          (rs->blend_additive != b_blend) ||
                          (rs->cull != b_cull) ||
+                         (rs->offset_rgb != b_off) ||
                          (mark && rs->no_modvol != b_nomv);
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
         if (mark && st_changed && rs->no_modvol != b_nomv) {
@@ -1044,6 +1065,14 @@ static void context_flush(int ctx)
             glDisable(GL_TEXTURE_2D);
         }
 
+        if (st_changed && rs->offset_rgb != b_off) {   /* (1155) */
+            if (!p_sec_tried) { p_sec_tried = 1; p_glSecondaryColor3ub = (SecColor3ubFn)SDL_GL_GetProcAddress("glSecondaryColor3ub"); }
+            if (rs->offset_rgb && p_glSecondaryColor3ub) {
+                glEnable(GL_COLOR_SUM);
+                p_glSecondaryColor3ub((GLubyte)(rs->offset_rgb >> 16), (GLubyte)(rs->offset_rgb >> 8), (GLubyte)rs->offset_rgb);
+            } else glDisable(GL_COLOR_SUM);
+            b_off = rs->offset_rgb;
+        }
         b_vram = (int)rs->vram_addr; b_tex = rs->tex_enabled;
         b_filt = rs->filter_bilinear; b_blend = rs->blend_additive;
 
@@ -1119,6 +1148,7 @@ static void context_flush(int ctx)
     }
 
     batch_flush();
+    glDisable(GL_COLOR_SUM);           /* (1155) never leak the offset */
     if (mark) {
         glDisable(GL_STENCIL_TEST);
         glStencilMask(0xff);
@@ -1570,9 +1600,21 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].filter_bilinear = rc->current_filter;
         rc->strips[rc->strip_count].blend_additive  = rc->current_blend_additive;
         rc->strips[rc->strip_count].cull            = rc->current_cull;
+        rc->strips[rc->strip_count].offset_rgb      = g_offset_rgb;
         rc->strips[rc->strip_count].no_modvol       = g_no_modvol;
         rc->strip_count++;
     }
+}
+
+/* (1155) The intensity-mode polygon header of a lit object (PCW 0x42E from
+ * the template 0x8c247358, FUN_8c090b7e) has the OFFSET bit set, and the
+ * gather FUN_8c0c7216 writes the weighted mean of the lights' colour B into
+ * the header's face offset colour (+0x30); every vertex carries offset
+ * intensity 1.0 (FUN_8c010744's last word).  So the DC adds that colour
+ * after texturing, once per object.  Set by lighting.c per object. */
+void kmySetOffsetColor(uint8_t r, uint8_t g, uint8_t b)
+{
+    g_offset_rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
 }
 
 void kmySubmitVertex(float x, float y, float z, float u, float v,

@@ -10,6 +10,11 @@ int  a64FileRead(int fd, void *buf, int size);
 
 // --- CD audio ---
 void acCdSetPan(int pan);
+/* (1163) The DC library call FUN_8c02e0c8 makes for the options page's AUDIO
+ * row: 0 = stereo, 1 = mono.  Mono folds L and R together at the end of the
+ * mix (audio64, FMV); hh_audio_mono() reports it for the other outputs. */
+void acSystemSetStereoOrMono(int mono);
+int  hh_audio_mono(void);
 
 // --- Digital sound ---
 int  acDigiClose(int ch);

@@ -1,6 +1,7 @@
 /* fmv_player.c -- see fmv_player.h. The pipe/clock design is the one from
  * tools/asset_debug.c (todo.md 597/598), reduced to one movie at a time. */
 
+#include "audio64.h"   /* (1163) hh_audio_mono */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -234,6 +235,11 @@ static void pump_audio(void)
     while (SDL_GetQueuedAudioSize(g_dev) < want_bytes) {
         ssize_t r = read(g_aproc.fd, chunk, sizeof(chunk));
         if (r > 0) {
+            if (AUDIO_CH == 2 && hh_audio_mono()) {   /* (1163) */
+                int16_t *pc = (int16_t *)chunk;
+                for (ssize_t k = 0; k + 1 < r / 2; k += 2)
+                    pc[k] = pc[k + 1] = (int16_t)(((int32_t)pc[k] + pc[k + 1]) / 2);
+            }
             SDL_QueueAudio(g_dev, chunk, (Uint32)r);
             g_audio_queued += (Uint64)r;
             if (SDL_GetTicks() - t0 >= 4) break;

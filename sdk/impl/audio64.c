@@ -54,6 +54,10 @@ static struct {
 } g_audio;
 
 // ------------------------------------------------------------------
+static volatile int g_mono;   /* (1163) _acSystemSetStereoOrMono */
+void acSystemSetStereoOrMono(int mono) { g_mono = mono ? 1 : 0; }
+int  hh_audio_mono(void)              { return g_mono; }
+
 // SDL audio callback — mix all active channels to stereo output
 // ------------------------------------------------------------------
 static void audio_callback(void *userdata, uint8_t *stream, int len)
@@ -112,6 +116,11 @@ static void audio_callback(void *userdata, uint8_t *stream, int len)
             out[idx + 1] = (int16_t)(out[idx + 1] + s * pan_r);
         }
     }
+    if (g_mono)   /* (1163) mono: both sides carry the mean */
+        for (int i = 0; i < samples; i++) {
+            int16_t m = (int16_t)(((int32_t)out[i * 2] + out[i * 2 + 1]) / 2);
+            out[i * 2] = out[i * 2 + 1] = m;
+        }
 }
 
 // ------------------------------------------------------------------
@@ -431,7 +440,7 @@ int  acSystemGetFirstFreeSoundMemory(void) { return 0x80000; }
 int  acSystemGetIntArray(int idx) { (void)idx; return 0; }
 int  acSystemGetIntArrayLength(void) { return 0; }
 int  acSystemGetIntArrayStartPtr(void) { return 0; }
-void acSystemSetStereoOrMono(int m) { (void)m; }
+/* acSystemSetStereoOrMono: real since (1163), next to the mixer above */
 
 // ------------------------------------------------------------------
 // AM (sound management)

@@ -757,3 +757,9 @@ void map_hud_reset_selftest(void)
     fprintf(stderr, "[mapreset-test] %s (%d Abweichungen)\n",
             fail ? "FEHLER" : "in Ordnung", fail);
 }
+
+/* (1159) for the radar: the active map's model, NULL when there is none */
+const AOBModel *map_hud_active_model(void)
+{
+    return map_model(g_map_active);
+}

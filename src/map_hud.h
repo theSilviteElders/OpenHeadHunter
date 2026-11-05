@@ -32,6 +32,7 @@
  */
 #ifndef HH_MAP_HUD_H
 #define HH_MAP_HUD_H
+#include "aob_loader.h"   /* (1159) AOBModel */
 
 /* The DC's pool has no compile-time bound; it grows DAT_8c14d78c without a
  * check and only FUN_8c08cd08 range-checks, with the assertion string
@@ -126,6 +127,8 @@ void map_hud_set_visible(int on);
 int  map_hud_visible(void);
 void map_hud_set_active(int index);
 int  map_hud_active(void);   /* -1 = keiner; siehe map_hud_reset (559) */
+/* (1159) the active map's model (world-space floor plan), for the radar */
+const AOBModel *map_hud_active_model(void);
 
 void map_hud_reset(void);
 int  map_hud_count(void);

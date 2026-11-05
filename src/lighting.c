@@ -598,6 +598,15 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
     }
     (void)best_idx;
 
+    static int stats_on = -1;
+    if (stats_on < 0) stats_on = getenv("HH_LIGHT_STATS") ? 1 : 0;
+    if (stats_on) {   /* (1156) Messspur: Lichtwert je Ecke, gemittelt */
+        static long n = 0; static double sb = 0, st = 0; static float mn = 9, mx = 0; static int na_sum = 0;
+        n++; sb += best; st += (tr + tg + tb) / 3.0; if (best < mn) mn = best; if (best > mx) mx = best; na_sum += n_active;
+        if (n % 200000 == 0) { fprintf(stderr, "[light] %ld Ecken: Licht mittel %.2f (%.2f..%.2f), Toenung %.2f, Lichter je Ecke %.2f, Boden %.2f diff %.2f int %.2f\n",
+                                       n, sb / 200000, mn, mx, st / 200000, na_sum / 200000.0, sc->floor, sc->diffuse, sc->intensity);
+                               sb = st = 0; mn = 9; mx = 0; na_sum = 0; }
+    }
     float r = (float)((argb >> 16) & 0xFF) * best * tr;
     float g = (float)((argb >>  8) & 0xFF) * best * tg;
     float b = (float)((argb      ) & 0xFF) * best * tb;

@@ -68568,3 +68568,21 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - das Einblenden über 15 Takte;
   - der Zweig „ganzer Plan bekannt“ (80/100);
   - die Drehung nach der Kamera statt nach Jack (der Port nimmt für Karte und Kontakte gleichermaßen Jacks Gier).
+
+## (1160) Das Radar ist KAMERAfest, nicht heldenfest; Jacks Pfeil dreht sich
+
+- **ROM** FUN_8c0b2758:
+  - Raumkarte: Winkel 2π − Gier der aktiven Kamera (`G_8c148848[0x94]`, 0x8c0b2ade).
+  - Kontakte: derselbe Winkel über FUN_8c0b2240 (0x8c0b2e76).
+  - **Nur Jacks Pfeil** bekommt (Heldengier − Kameragier) + π (0x8c0b31b0; im Motorradmodus 6 über `G_8c2e1570`).
+  - Mit `G_8c25bfb4 ≠ 0` ist alles nordfest (Winkel 0).
+- **Port bisher:** Karte und Kontakte drehten mit Jacks Gier, der Pfeil stand immer oben. Unter der Verfolgerkamera ist das gleich. Unter einer festen CAMS-Kamera (Aufzug S48_HQ_2) zeigte das Radar die falsche Richtung zum Bild.
+- **Gebaut** (`hud_radar.c`):
+  - Blickgier = −atan2(Ziel − Auge) der aktiven Kamera. Gemessen hinter Jack: Held −1,571, Kamera-atan2 +1,571.
+  - Jacks Pfeil zeigt seine eigene Vorwärtsrichtung durch dieselbe Drehung.
+  - Kontrollarm `HH_RADAR_CAMUP=0`.
+- **Gemessen** (Bild 700):
+  - S05_LAB (Verfolger): Pfeil oben, Karte unverändert.
+  - S48_HQ_2 (feste Aufzugkamera): Karte gedreht, Pfeil schräg.
+  - Regression 11/15/27 err=0, Kampftest 10.
+- **Offen:** der nordfeste Zweig (`G_8c25bfb4`, Schreiber nicht gesucht) und der Motorradzweig.

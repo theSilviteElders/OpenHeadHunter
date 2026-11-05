@@ -1,6 +1,7 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "camera.h"
 #include "map_hud.h"
 #include "hud_gauge.h"
 #include "hero_input.h"
@@ -829,8 +830,24 @@ static void hud_radar_draw(void)
     g_sweep += 0.05f * (kmyGetDeltaTime() * 30.0f);
     while (g_sweep > 6.283185482f) g_sweep -= 6.283185482f;
 
-    /* Radar is heading-up: rotate the world into the player's frame. */
+    /* (1160) The DC's radar is CAMERA-up, not hero-up: the floor plan and
+     * the contacts turn with 2*pi - camera[0x94] (0x8c0b2ade; contacts via
+     * FUN_8c0b2240 with the same angle), and Jack's arrow alone gets
+     * (hero yaw - camera yaw) + pi (0x8c0b31b0).  Under the chase camera the
+     * two agree; under a fixed CAMS camera the plan stays put and the arrow
+     * turns.  The view yaw in the hero's convention is -atan2(target - eye)
+     * (measured: hero -1.571, camera atan2 1.571 behind him).
+     * HH_RADAR_CAMUP=0 = hero-up, the old way. */
     float yaw = player->rot[1];
+    static int camup = -1;
+    if (camup < 0) { const char *e = getenv("HH_RADAR_CAMUP"); camup = !(e && e[0] == '0'); }
+    if (camup) {
+        Camera *cam = camera_get_active();
+        if (cam) {
+            float ddx = cam->target[0] - cam->pos[0], ddz = cam->target[2] - cam->pos[2];
+            if (ddx * ddx + ddz * ddz > 1e-4f) yaw = -atan2f(ddx, ddz);
+        }
+    }
     float cy_ = cosf(-yaw), sy_ = sinf(-yaw);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
@@ -1075,8 +1092,18 @@ static void hud_radar_draw(void)
 
     unpack_color(g_colors[3] ? g_colors[3] : 0xff40ff40u, col);
     if (col[3] <= 0.0f) col[3] = 1.0f;
-    if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, 0.0f, col, 0))
-        quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, 0.0f, col);
+    /* (1160) Jack's arrow: his own forward, (sin j, -cos j) in the plane the
+     * transform above maps to "up" for yaw == j, run through the view
+     * rotation; the mesh's +Y rotated by a lands on (-sin a, -cos a). */
+    float jack_ang = 0.0f;
+    {
+        float j = player->rot[1];
+        float fx = sinf(j), fz = -cosf(j);
+        float mx = fx * cy_ - fz * sy_, mz = fx * sy_ + fz * cy_;
+        if (mx * mx + mz * mz > 1e-6f) jack_ang = atan2f(-mx, -mz);
+    }
+    if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, jack_ang, col, 0))
+        quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, jack_ang, col);
 
     /* Jamming. The DC order is fade update (0x8c0b3560), jam sprite
      * (0x8c0b3644), then the text overlay (0x8c0b3692) -- so the text

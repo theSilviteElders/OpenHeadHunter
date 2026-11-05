@@ -62,7 +62,7 @@ static void menu_options_load(void)
         if (r == MO_SUBTITLE) {
             asb_cond_flag_write(MO_SUBTITLE_BANK, MO_SUBTITLE_BIT, g_val[r]);
             ui_text_set_subtitles_enabled(g_val[r]);
-        } else if (r == MO_RADAR) hud_radar_set_mode(g_val[r]);
+        } else if (r == MO_RADAR) hud_radar_set_static(!g_val[r]);   /* (1161) */
     }
 }
 
@@ -87,7 +87,11 @@ void menu_options_set_value(int row, int on)
         asb_cond_flag_write(MO_SUBTITLE_BANK, MO_SUBTITLE_BIT, on ? 1 : 0);
         ui_text_set_subtitles_enabled(on ? 1 : 0);
     } else if (row == MO_RADAR) {
-        hud_radar_set_mode(on ? 1 : 0);
+        /* (1161) ROM 0x8c0891f2..0x8c08920a: the row toggles G_8c25bfb4
+         * through 0x8c0b2510 -- 0 = "rotating" (camera-up), 1 = "static"
+         * (north-up). It used to call hud_radar_set_mode(), and mode 0
+         * HIDES the radar: "static" switched the radar off. */
+        hud_radar_set_static(on ? 0 : 1);
     }
 }
 

@@ -68465,3 +68465,14 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
 - **Offen:**
   - Beleuchtete Ecken: Ob der Lichtpfad der DC (FUN_8c0c7216) die SIND-Farbe als Grundfarbe nimmt, ist ungelesen.
   - Bezug zu (1142): Die Eckfarben verdunkeln auf der DC wirklich. Die zu dunkle Villa erklärt das nicht.
+
+## (1154) Woher die DC die Eckfarbe nimmt: nur Modelle OHNE Normalen; beleuchtete Ecken bekommen Licht × Flächenfarbe
+
+- **ROM** FUN_8c0c3fa4 (Dekompilat Z. 355–430) wählt die Farbbasis für FUN_8c010744 am Modellfeld +0x54, dem Normalenzeiger:
+  - **ohne Normalen:** die ARGB-Tabelle +0x5c, mit dem Alpha des Objekts gepatcht (FUN_8c010514). `DAT_8c151c80 = 0`, also gepacktes ARGB; die SIND-Eckfarbe ist die Grundfarbe, Modulate.
+  - **mit Normalen:** FUN_8c0c7216 schreibt die Lichtwerte in einen Puffer, `DAT_8c151c80 = 1` (Intensitätsformat, ein Float je Ecke). Die SIND-Eckfarbe wird **nicht gelesen**.
+  - **Nachtsicht** (DAT_8c147b54): ohne Normalen Grün = (G² & 0xff00), mit Normalen konstant 0xff00ff00.
+- **Folgerung:** Die Begrenzung aus (1153) („nur Ecken ohne Normale“) ist genau die ROM-Regel. Für beleuchtete Ecken nahm der Port aber noch Eckfarben als Grundfarbe: `object.c` über die alte Zuordnung `vert_argb[i]` (bei Jack 10 Ecken, eine schwarz), `aob_loader.c` sogar die SIND-Farbe.
+- **Gebaut:** `aob_corner_argb()` in `aob_loader.h` gibt für beleuchtete Ecken 0 zurück, dann gilt die Flächenfarbe (Weiß bei Textur). Eingesetzt an beiden Zeichenstellen von `aob_loader.c` und in `object.c` (WIP). Kontrollarm `HH_CORNER_ARGB_OLD=1`. Bild in HQ_3 Bild 600: 1 Pixel Unterschied, also optisch kaum sichtbar. Regression err=0, Kampftest 10.
+- **Zu (1142):** Die Level-ASWs haben **keine** NVER (Villa 0 von 337 POIN-Blöcken, HQ_2 0 von 843). Ihre vorberechneten Eckfarben gelten auf der DC also wirklich (Median 101/255 Villa, 41/255 HQ_2). Die zu dunkle Villa ist damit nicht erklärt.
+- **Offen:** die Flächenfarbe des Intensitätskopfs aus der Kopfvorlage `_DAT_8c247358` (angenommen Weiß; der ENVM-Zweig setzt 0xffffff mit Alpha).

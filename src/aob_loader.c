@@ -3057,13 +3057,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                  * FUN_8c010744, see argb_table[] in aob_loader.h. The
                  * per-vertex table is only the fallback for geometry that
                  * carries no SIND ARGB stream. */
-                uint32_t vcol = 0;
-                int ci = model->has_explicit_argb ? model->argb_indices[idx]
-                                                  : AOB_ARGB_NONE;
-                if (ci != AOB_ARGB_NONE && ci < model->argb_count)
-                    vcol = model->argb_table[ci];
-                else if (vi < AOB_MAX_VERTICES)
-                    vcol = model->vert_argb[vi];
+                uint32_t vcol = aob_corner_argb(model, idx, vi);   /* (1154) */
                 if (!vcol) vcol = surf_fallback;
                 /* The level's real LGTS lights, via the ROM's own shading model
                  * (see lighting.h). The normal is rotated by the same matrix as
@@ -3469,13 +3463,7 @@ void aob_render_skinned(const AOBModel *model)
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
                 /* Keep in sync with the rigid draw site above. */
-                uint32_t vcol2 = 0;
-                int ci2 = model->has_explicit_argb ? model->argb_indices[idx]
-                                                   : AOB_ARGB_NONE;
-                if (ci2 != AOB_ARGB_NONE && ci2 < model->argb_count)
-                    vcol2 = model->argb_table[ci2];
-                else if (vi < AOB_MAX_VERTICES)
-                    vcol2 = model->vert_argb[vi];
+                uint32_t vcol2 = aob_corner_argb(model, idx, vi);  /* (1154) */
                 if (!vcol2) vcol2 = surf_fallback2;
                 /* Same lighting as the rigid path, with the vertex's OWN bone
                  * matrix (`bm`) rotating the normal -- the engine skins the

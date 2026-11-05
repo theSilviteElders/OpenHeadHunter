@@ -159,6 +159,8 @@ int map_hud_create(const char *name, int bank, int tag)
     mi->bank   = bank;
     mi->tag    = tag;
     snprintf(mi->name, sizeof(mi->name), "%s", name);
+    if (getenv("HH_MAP_TRACE"))
+        fprintf(stderr, "[map] Karte %d '%s' Bank 0x%x\n", idx, name, bank);   /* (1162) */
 
     /* `if (strlen(name) < 4) pool[count] = 0;` -- the DC registers the slot
      * without an object. Transcribed rather than tidied away: a script that
@@ -762,4 +764,17 @@ void map_hud_reset_selftest(void)
 const AOBModel *map_hud_active_model(void)
 {
     return map_model(g_map_active);
+}
+
+/* (1162) FUN_8c0b253c's three cases for one sub-object of the active map:
+ * 2 = revealed (bank bit i), 1 = only the "whole plan" bit (bank bit
+ * count) is set, 0 = neither. */
+int map_hud_active_region_state(int si)
+{
+    const AOBModel *m = map_model(g_map_active);
+    if (!m || si < 0 || si >= m->surface_count) return 0;
+    int bank = g_maps[g_map_active].bank;
+    if (asb_cond_flag_query(bank, si)) return 2;
+    if (asb_cond_flag_query(bank, m->surface_count)) return 1;
+    return 0;
 }

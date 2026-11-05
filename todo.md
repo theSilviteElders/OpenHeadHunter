@@ -68622,7 +68622,7 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
 - **ROM:**
   - FUN_8c0d74da(v) setzt `DAT_8c151d9c` (Leser FUN_8c0d7514) und ruft FUN_8c02e0c8.
   - FUN_8c02e0c8: `_syCfgSetSoundMode` (bleibende Systemkonfiguration) und `_acSystemSetStereoOrMono(v == 0)`.
-  - Zuordnung: CSV 66 „stereo“ = Wert a = 1, CSV 65 „mono“ = 0. Die Standardwerte 0x8c04c464/470 setzen je nach Kabel 1 oder 0.
+  - Zuordnung: CSV 66 „stereo“ = Wert a = 1, CSV 65 „mono“ = 0. Die Standardwerte 0x8c04c45e..470 übernehmen die BIOS-Einstellung der Konsole: `_syCfgGetSoundMode` (0x8c15e63a) == 0 → Stereo (1), sonst Mono (0). Der Port nimmt dafür `opt_audio` (Vorgabe Stereo).
 - **Port bisher:** Die Zeile wurde nur gespeichert; `acSystemSetStereoOrMono` war ein leerer Stub.
 - **Gebaut:**
   - `audio64.c`: echter Schalter; am Ende der SDL-Mischung tragen beide Seiten bei Mono den Mittelwert.

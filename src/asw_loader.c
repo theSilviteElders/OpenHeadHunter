@@ -4236,6 +4236,12 @@ int asw_load_to_global(const char *path)
         }
         fprintf(stderr, "[asw] LGTS lights: %d (omni %d, spot %d, direct %d, sun %d)\n",
                 g_asw_lights.count, by_type[0], by_type[1], by_type[2], by_type[3]);
+        if (getenv("HH_LIGHT_DUMP"))   /* (1155) both colours of every light */
+            for (int i = 0; i < g_asw_lights.count; i++) {
+                const AswLight *l = &g_asw_lights.lights[i];
+                fprintf(stderr, "[asw] Licht %2d Typ %d I %.2f A (%.2f %.2f %.2f) B (%.2f %.2f %.2f)\n", i, l->type,
+                        l->intensity, l->colour[0], l->colour[1], l->colour[2], l->colour_b[0], l->colour_b[1], l->colour_b[2]);
+            }
     }
     if (n > 0) asw_load_backdrop_fallback();
     return n;

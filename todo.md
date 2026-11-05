@@ -68482,3 +68482,32 @@ Bild (Index 27): bei voller HP „JACK WADE“ über einem durchgehend rot-orang
   - FUN_8c010514 (0x8c010514..0x8c01051e) schreibt nur das Alpha-Byte jedes Tabelleneintrags; RGB bleibt.
   - Alle Schwesterrenderer (FUN_8c0c503c, FUN_8c0c5d5a, FUN_8c0d0c12) setzen ebenfalls Modulate (0x40/0xc0).
   - Die Farbkette des Ports (Textur × Eckfarbe bei unbeleuchteter Levelgeometrie) ist damit ROM-gleich. Für (1142) bleiben Texturdekodierung, Aufnahme-Gamma und Nebel; nur ein Bild derselben Stelle im Original entscheidet.
+
+## (1155) Figuren und Requisiten wurden doppelt beleuchtet: das alte GL-Sonnenlicht lag über dem ROM-Lichtmodell. Dazu die Offsetfarbe der beleuchteten Objekte
+
+**Anlass:** (1142). Im Original ist Jack im roten Gang von S05_LAB gut erkennbar (`jack_back_1st_mission.png`); im Port war er eine dunkle Silhouette.
+
+**ROM, Farbe beleuchteter Objekte:**
+- Die Kopfvorlage `0x8c247358` (angelegt bei 0x8c090b7e) hat zwei Parameterwörter: `[0] = 0x42E`, `[1] = 0x10A`. FUN_8c0c3fa4 nimmt bei beleuchteten Modellen (`DAT_8c151c80 = 1`) `[0]`.
+- 0x42E = Farbtyp 2 (Intensitätsmodus 1: Flächenfarbe aus dem Kopf), Textur, Gouraud, **Offset**. 0x10A = gepackt, ohne Offset.
+- Die Lichtsammlung FUN_8c0c7216 veröffentlicht das gewichtete Mittel von Farbe A nach `0x8c150dfc+0x20` (Flächenfarbe) und von **Farbe B** (Lichtsatz +0x2c) nach `+0x30` (Flächen-Offsetfarbe). FUN_8c010744 schreibt je Ecke Offsetintensität 1,0.
+- Auf der DC gilt also: **Textur × A × Licht + B**, B einmal je Objekt.
+- Farbe B ist in S05_LAB, der Villa und FACTORYAREA überall 0; in HQ_3 bei 26 von 55 Lichtern 0,04–0,21.
+
+**Port-Fehler, gefunden beim Einbau:**
+- `asw_loader.c` schaltet für jeden Level mit SUN-Licht das feste GL-Richtungslicht ein (`kmySetLighting(1)`, Umgebung 0,30). `kamui2.c` hat damit **jeden** Objektkontext ein zweites Mal beleuchtet, zusätzlich zu `hh_light_vertex`. Abgewandte Seiten blieben auf 30 %, und GL-Licht ersetzte die Sekundärfarbe.
+- (78) hatte das nur für die BSPG-Geometrie abgeschaltet.
+
+**Gebaut:**
+- `kamui2.c`: kein GL-Licht, solange `hh_lighting_active()` gilt (Kontrollarm `HH_GL_SUN=1`). Offsetfarbe je Strip (`kmySetOffsetColor`, GL_COLOR_SUM, `glSecondaryColor3ub` über `SDL_GL_GetProcAddress`; der direkt gelinkte Aufruf wirkte nicht).
+- `lighting.c`: `hh_light_begin_object` berechnet B an der Objektmitte mit denselben ≤ 4 Lichtern und setzt es; `hh_light_end_object` nullt es. Kontrollarm `HH_LIGHT_OFFSET=0`, Sichtprobe `HH_LIGHT_OFFSET_PROBE=1` (Magenta), Spur `HH_LIGHT_OFFSET_TRACE=1`.
+- `asw_loader.c`: `HH_LIGHT_DUMP=1` druckt A und B jedes Lichts.
+
+**Gemessen** (je zwei Läufe, `HH_GL_SUN=0/1`):
+- HQ_3 Bild 600: Bildmittel 34,1 → 77,7. Holzboden, Bedienfeld „AMCO“, Jacks Gesicht und Haare werden erkennbar.
+- S05_LAB Bild 2400 (roter Gang): Jack von hinten mit Haaren, Shirtfalten und Gürtel, Boden rosa beleuchtet, wie im Original.
+- Villa Bild 700: Bildmittel 40,6 → 83,3, Boden (27,23,22) → (91,76,68); im Original (167,112,64), anderer Blickwinkel.
+- Magenta-Probe: 171 053 Pixel, der Offset wirkt.
+- Regression err=0, Kampftest 10.
+
+**Zu (1142):** Der Hauptteil des „Port ist dunkler“ war diese Doppelbeleuchtung. Der Restabstand der Villa (etwa Faktor 1,7 am Boden) braucht weiterhin dieselbe Stelle im Original.

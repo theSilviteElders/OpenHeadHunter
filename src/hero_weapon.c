@@ -444,6 +444,18 @@ void hero_weapon_tick(GameObject *hero, float g)
 {
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
+    {   /* (1173) HH_HERO_SURF_DUMP=<frame>: Jack's surfaces, node name, texture, visible */
+        static long at = -2; static long fr = 0;
+        if (at == -2) { const char *e = getenv("HH_HERO_SURF_DUMP"); at = e ? atol(e) : -1; }
+        if (at >= 0 && ++fr == at) {
+            fprintf(stderr, "[hero] Waffe %d, Flaechen:\n", s_weapon);
+            for (int si = 0; si < m->surface_count; si++) {
+                int ni = m->surf_obj_node[si];
+                fprintf(stderr, "[hero]   %2d %-28s %-24s %s\n", si, (ni >= 0 && ni < m->node_count) ? m->nodes[ni].name : "-",
+                        m->surf_texture[si], m->surf_visible[si] ? "sichtbar" : "aus");
+            }
+        }
+    }
     player_hp_armour_tick(g);                           /* (807) the hero tick, 0x8c1036e2 */
     hero_gear_tick(hero);                               /* (818) the glasses, 0x8c1031ba */
     /* (805) FUN_8c1022c8's head, every frame (0x8c1022ce..0x8c10238e):

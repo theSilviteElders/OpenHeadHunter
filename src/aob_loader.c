@@ -193,6 +193,7 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
          * UVVE range the viewer assigns that object. */
         model->sind_block_uv_base[blk] = model->uv_count;
         model->sind_block_argb_base[blk] = model->argb_count;
+        model->sind_block_nver_base[blk] = model->nver_count;   /* (1182) */
     }
 
     int n = 0;
@@ -204,6 +205,7 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
         model->indices[model->index_count++] = vidx;
         model->uv_indices[model->index_count - 1] = uidx;
         model->argb_indices[model->index_count - 1] = cidx;
+        model->nrm_indices[model->index_count - 1] = cidx;   /* (1182) raw, rebased below */
     }
     /* SIND carries a real per-corner UV index, so the renderers must stop
      * falling back to "walk the UV table sequentially". This flag was
@@ -1974,6 +1976,20 @@ static int aob_load_data(const uint8_t *data, int file_size,
             int end_off;
             int n = parse_poin_verts(data, offset, file_size, tmp_scratch,
                                      AOB_MAX_VERTICES, &end_off);
+            /* (1182) and the table as the file has it -- see nver_tab */
+            if (n > 0 && model->nver_count + n > model->nver_cap) {
+                int cap = model->nver_cap ? model->nver_cap * 2 : 1024;
+                while (cap < model->nver_count + n) cap *= 2;
+                float *t = realloc(model->nver_tab, (size_t)cap * 3 * sizeof(float));
+                if (t) { model->nver_tab = t; model->nver_cap = cap; }
+            }
+            if (model->nver_tab && model->nver_count + n <= model->nver_cap)
+                for (int i = 0; i < n; i++) {
+                    model->nver_tab[3 * model->nver_count + 0] = tmp_scratch[i].x;
+                    model->nver_tab[3 * model->nver_count + 1] = tmp_scratch[i].y;
+                    model->nver_tab[3 * model->nver_count + 2] = tmp_scratch[i].z;
+                    model->nver_count++;
+                }
             for (int i = 0; i < n; i++) {
                 int vi = model->last_vert_start + i;
                 if (vi < 0 || vi >= AOB_MAX_VERTICES) break;
@@ -2260,6 +2276,7 @@ done:
         int base      = model->sind_block_vert_base[b];
         int uv_base   = model->sind_block_uv_base[b];
         int argb_base = model->sind_block_argb_base[b];
+        int nver_base = model->sind_block_nver_base[b];   /* (1182) */
         int cnt       = model->sind_block_count[b];
         for (int k = 0; k < cnt; k++) {
             int ii = start + k;
@@ -2279,6 +2296,10 @@ done:
              * sites to the per-surface fallback instead. Measured on a real
              * level load: every ordinary model rebases with ZERO
              * out-of-range corners; only the collision meshes hit this. */
+            {   /* (1182) the corner's normal entry, +1 (0 = none) */
+                int nk = (int)model->nrm_indices[ii] + nver_base;
+                model->nrm_indices[ii] = (uint16_t)((nk >= 0 && nk < model->nver_count && nk < 0xFFFF) ? nk + 1 : 0);
+            }
             int ci = (int)model->argb_indices[ii] + argb_base;
             model->argb_indices[ii] =
                 (ci >= 0 && ci < model->argb_count) ? (uint16_t)ci : AOB_ARGB_NONE;
@@ -3084,7 +3105,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                  * so they must travel together. */
                 if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
                     HhShadeConst sc; hh_shade_const_for_vertex(model, vi, &sc);
-                    const float *nrm = model->vert_normals[vi];
+                    const float *nrm = aob_corner_normal(model, idx, vi);   /* (1182) */
                     float wn[3] = {
                         m[0]*nrm[0] + m[4]*nrm[1] + m[8]*nrm[2],
                         m[1]*nrm[0] + m[5]*nrm[1] + m[9]*nrm[2],
@@ -3274,7 +3295,7 @@ void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
                 float ty = bm[1]*x + bm[5]*y + bm[9]*z  + t1;
                 float tz = bm[2]*x + bm[6]*y + bm[10]*z + t2;
 
-                const float *nrm = model->vert_normals[vi];
+                const float *nrm = aob_corner_normal(model, idx, vi);   /* (1182) */
                 float wn[3] = {
                     bm[0]*nrm[0] + bm[4]*nrm[1] + bm[8]*nrm[2],
                     bm[1]*nrm[0] + bm[5]*nrm[1] + bm[9]*nrm[2],
@@ -3490,7 +3511,7 @@ void aob_render_skinned(const AOBModel *model)
                  * posed limb by its bind-pose facing. */
                 if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
                     HhShadeConst sc2; hh_shade_const_for_vertex(model, vi, &sc2);
-                    const float *nrm2 = model->vert_normals[vi];
+                    const float *nrm2 = aob_corner_normal(model, idx, vi);   /* (1182) */
                     /* Rotation indices must match aob_xform_point's exactly
                      * (m[0],m[4],m[8] / ...), NOT the transpose -- getting this
                      * backwards is the bug that once laid Jack on his side. */
@@ -3826,6 +3847,8 @@ void aob_morph_free(AOBModel *model)
     model->morph_target_count = 0;
     model->morph_rest_mismatch = 0;
     free(model->uvan_blob);         model->uvan_blob = NULL;   /* (865) */
+    free(model->nver_tab);          model->nver_tab = NULL;    /* (1182) */
+    model->nver_count = model->nver_cap = 0;
     model->uvan_blob_len = model->uvan_blob_cap = 0;
     model->uvan_count = 0;
 }

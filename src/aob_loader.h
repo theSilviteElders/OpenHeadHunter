@@ -301,6 +301,18 @@ typedef struct {
      * todo.md (58)) rather than handing normals to the hardware, and that
      * computation is not implemented yet. */
     float     vert_normals[AOB_MAX_VERTICES][3];
+    /* (1182) The NVER entries as the file has them, one table for the whole
+     * model (heap, freed in aob_morph_free), and per strip corner the entry
+     * it uses (+1, 0 = none). Ground truth: an object's NVER count is NOT its
+     * POIN count -- JACK.AOB's All_Head has 360 positions and 521 normals --
+     * because a lit model hands FUN_8c010744 FUN_8c0c7216's light values IN
+     * PLACE OF its ARGB table, indexed by the SIND triple's third member.
+     * Measured on that head: through the third index 89.6 % of the normals
+     * lie within 45 deg of their triangle's, through the vertex index 36.7 %
+     * (random) -- the patchy white "mask" on Jack's face. */
+    float    *nver_tab;
+    int       nver_count, nver_cap;
+    uint16_t  nrm_indices[AOB_MAX_INDICES];
     uint16_t indices[AOB_MAX_INDICES];
     AOBUV uvs[AOB_MAX_UVS];
 
@@ -612,6 +624,7 @@ typedef struct {
     /* argb_idx is object-local exactly like vertex_idx and uv_idx, and needs
      * the same deferred rebase (argb_count snapshotted at SIND-parse time). */
     int      sind_block_argb_base[AOB_MAX_SIND_BLOCKS];
+    int      sind_block_nver_base[AOB_MAX_SIND_BLOCKS];   /* (1182) */
     int      n_sind_blocks;
 
     /* Which surface is currently being filled, and which one the next SURS
@@ -1068,6 +1081,23 @@ int aob_alpa_enabled(void);
  * (DAT_8c151c80 = 1) and the corner colour is never read.  Per vertex here,
  * since vert_normals[] is (0,0,0) where NVER is absent.
  * Returns the corner colour to use, 0 = "none, take the face colour". */
+/* (1182) The normal a strip corner is lit with: the NVER entry its SIND
+ * third index names (see nver_tab), for a vertex of an object that carries
+ * NVER at all; else the old per-vertex slot. HH_CORNER_NORMAL_OLD=1 = always
+ * the per-vertex slot. */
+static inline const float *aob_corner_normal(const AOBModel *m, int idx, int vi)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CORNER_NORMAL_OLD"); old = (e && e[0] == '1'); }
+    const float *vn = m->vert_normals[vi];
+    if (!old && m->nver_tab && idx >= 0 && idx < AOB_MAX_INDICES &&
+        (vn[0] != 0.0f || vn[1] != 0.0f || vn[2] != 0.0f)) {
+        int k = (int)m->nrm_indices[idx] - 1;
+        if (k >= 0 && k < m->nver_count) return m->nver_tab + 3 * k;
+    }
+    return vn;
+}
+
 static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
 {
     static int old = -1;

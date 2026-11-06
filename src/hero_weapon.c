@@ -1,4 +1,5 @@
 /* hero_weapon.c -- see hero_weapon.h. */
+#include <string.h>
 #include "rumble.h"
 #include "hero_weapon.h"
 #include "hero_gear.h"
@@ -451,13 +452,24 @@ void hero_weapon_tick(GameObject *hero, float g)
             fprintf(stderr, "[hero] Waffe %d, Flaechen:\n", s_weapon);
             for (int si = 0; si < m->surface_count; si++) {
                 int ni = m->surf_obj_node[si];
-                fprintf(stderr, "[hero]   %2d %-28s %-24s %s\n", si, (ni >= 0 && ni < m->node_count) ? m->nodes[ni].name : "-",
-                        m->surf_texture[si], m->surf_visible[si] ? "sichtbar" : "aus");
+                int nz = 0, nn = 0;
+                for (int c = m->surf_idx_start[si]; c < m->surf_idx_start[si] + m->surf_idx_count[si]; c++) {
+                    int vi = m->indices[c]; if (vi < 0 || vi >= m->vertex_count) continue;
+                    nn++; if (m->vert_normals[vi][0] == 0.0f && m->vert_normals[vi][1] == 0.0f && m->vert_normals[vi][2] == 0.0f) nz++;
+                }
+                fprintf(stderr, "[hero]   %2d %-28s %-24s %s  Ecken ohne Normale %d/%d\n", si, (ni >= 0 && ni < m->node_count) ? m->nodes[ni].name : "-",
+                        m->surf_texture[si], m->surf_visible[si] ? "sichtbar" : "aus", nz, nn);
             }
         }
     }
     player_hp_armour_tick(g);                           /* (807) the hero tick, 0x8c1036e2 */
     hero_gear_tick(hero);                               /* (818) the glasses, 0x8c1031ba */
+    {   /* (1182) HH_HERO_SURF_HIDE=<i>,<j>,...: keep those surfaces off (a probe; after the glasses, which rewrite All_Head) */
+        static int nh = -1, hide[16];
+        if (nh < 0) { nh = 0; const char *e = getenv("HH_HERO_SURF_HIDE");
+            while (e && *e && nh < 16) { hide[nh++] = atoi(e); e = strchr(e, ','); if (e) e++; } }
+        for (int k = 0; k < nh; k++) if (hide[k] >= 0 && hide[k] < m->surface_count) m->surf_visible[hide[k]] = 0;
+    }
     /* (805) FUN_8c1022c8's head, every frame (0x8c1022ce..0x8c10238e):
      *   Jack (ctx+0x28 == 0) holding item 3, the upgraded BlackGuardian:
      *     FUN_8c08f460(2, -1) drops the plain one, and weapon 1 becomes

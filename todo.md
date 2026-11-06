@@ -68862,3 +68862,22 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - S05_LAB beim Gehen entlang +x: Pfeil oben, Gang senkrecht wie in `map_alert.png`.
   - Regression err=0.
 - **Offen:** Im Original zeigt die Villa-Karte dunkle Möbelformen (runder Tisch, Sessel) und einen hellen Rand; der Port zeichnet nur die blaue Fläche. Vermutlich weitere Teilflächen des Kartenmodells mit eigener Farbe oder eigenem Zustand.
+
+## (1176) Radarkarte: Eckfarben je SIND-Ecke (Möbel sichtbar) und Alpha 200 statt 160 × 200
+
+- **Befund** (Villa, gleiche Stelle): Das Original zeigt in der Raumkarte dunkle Möbelformen (runder Tisch, Sessel, Bogen) und ein kräftigeres Blau. Der Port zeichnete eine einfarbige, blassere Fläche.
+- **Modell** `ANGELAS_PLACE_INDOOR.AOB`:
+  - 3 Teilobjekte mit je einer Fläche; map03 hat 81 Streifen.
+  - Jedes Teilobjekt hat eine eigene ARGB-Tabelle: Hellblau (98,189,247), Dunkelblau (24,80,143), noch dunkler (15,50,90).
+  - Welche Farbe gilt, entscheidet die SIND-Ecke. Der Port nahm je Fläche nur `surf_argb`.
+- **ROM** FUN_8c0b253c:
+  - `obj+4 = 160/80` und FUN_8c010514(ARGB-Tabelle `+0x5c`, Anzahl `+0x40`, 200/100), die nur das Alphabyte jeder Tabellenfarbe setzt.
+  - `obj+4` prüft FUN_8c0c5d5a nur auf ≠ 0 (0x8c0c5dc8): ein Zeichenschalter, kein zweiter Alphafaktor.
+  - Der Port multiplizierte 160/255 · 200/255 = 0,49.
+- **Gebaut** (`hud_radar.c`):
+  - RGB je Ecke über `aob_corner_argb` (Kontrollarm `HH_RADAR_CORNER_RGB=0`).
+  - Alpha 200/255 bzw. 100/255 (Kontrollarm `HH_RADAR_ALPHA_OLD=1`).
+- **Gemessen:**
+  - Median der blauen Kartenpixel: Original (28,72,121), Port (28,72,121); vorher (34,63,94). Pixelzahl 2766 zu 2738.
+  - Möbelformen sichtbar wie im Original.
+  - Regression err=0.

@@ -68946,3 +68946,16 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Gegenprobe: 606 nur als Hülle oder Emitter vorkommende Namen gegen alle ASB-Zeichenketten. Die Treffer (`PS_*`, `Fire_*`, `Loc_Armor_*` …) gehen an Emitter-APIs (API[408]/[409], suchen in der Emitterliste) oder an Stubs (API[604]).
   - Knotennamen liest im Port nur die Flächensuche nach Namen und die CHEAPSHADOW-Erkennung.
 - **Nicht angepasst:** der eigene Parser von `aob_viewer` (`sdk/external/aob_viewer/aob_parser.c`).
+
+## (1180) Villa-Gesamtvergleich nach (1169)–(1179): Wände treffen; Tischmarken = Spielstandfrage; Sonde HH_LOAT_TRACE
+
+- **Wände, Decke, Boden** (gleiche Stelle, 8 Messfelder): Port und Original liegen innerhalb von 1–8 Einheiten, z. B. linke Wand unten (167,146,92) zu (171,149,94), Boden (216,153,70) zu (218,157,71). Der Eindruck „Original wärmer links“ kam vom verkleinerten Ausschnitt.
+- **Zielmarken:**
+  - Der Port zeigt drei: 1 am Bilderrahmen (227 Einheiten), 3 und 4 am Tisch (340 bzw. 274).
+  - Das Original zeigt nur die am Rahmen.
+  - ROM FUN_8c082e68: Freigabe = Flagge (Bank 48, FUN_8c094de2(i) = i + `0x8c151154[*0x8c150e60]`), Abstand² ≤ 250000, auf dem Bildschirm. Der Port bildet die Basis als 0 ab, in sich stimmig für Setzer und Leser.
+  - `E1_ANGELA_INDOOR.AGD` gibt alle 7 Punkte als freigegeben vor. Die DC hätte die Tischmarken also beim ersten Betreten ebenfalls.
+  - Gelöscht werden sie, wenn das zugehörige Objekt fehlt (API[269], FUN_8c025e34). Das Original stammt aus einem fortgeschrittenen Spielstand; vermutlich hatte der Nutzer die Tischobjekte schon genommen.
+  - **Nicht entscheidbar** ohne die Flaggen aus dem Spielstand (Bank 48/64 live in Flycast lesen).
+- **Neue Sonde** `HH_LOAT_TRACE=<Bild>`: jede gezeichnete Marke mit Index, Lage, Abstand, Bildort und Laufwert.
+- **Offener Strukturpunkt:** Die Init-Wache (Bank 0x40) und die Freigaben (0x30) laufen im Port ohne die Basis je Level. Räume verschiedener Levels teilen sich so dieselben Bits. Ein Raum, der nach einem anderen mit LOAT geladen wird, übernimmt dessen Zustand statt der Dateivorgabe (`agd_loader.c` ~Z. 1415).

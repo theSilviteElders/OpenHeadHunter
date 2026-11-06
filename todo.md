@@ -68959,3 +68959,24 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - **Nicht entscheidbar** ohne die Flaggen aus dem Spielstand (Bank 48/64 live in Flycast lesen).
 - **Neue Sonde** `HH_LOAT_TRACE=<Bild>`: jede gezeichnete Marke mit Index, Lage, Abstand, Bildort und Laufwert.
 - **Offener Strukturpunkt:** Die Init-Wache (Bank 0x40) und die Freigaben (0x30) laufen im Port ohne die Basis je Level. Räume verschiedener Levels teilen sich so dieselben Bits. Ein Raum, der nach einem anderen mit LOAT geladen wird, übernimmt dessen Zustand statt der Dateivorgabe (`agd_loader.c` ~Z. 1415).
+
+## (1181) Levelbasis der AGD-Flaggenbanken: Türen, Gegenstände und Blickpunkte teilten sich über alle Levels dieselben Bits
+
+- **Befund aus (1180):** Die Flaggen überleben Levelwechsel und stehen im Spielstand; nur Boot und Neues Spiel löschen sie (FUN_8c070f60). Der Port indizierte die AGD-Banken aber mit der rohen Nummer. Eine in Level A geöffnete Tür k, ein genommener Gegenstand i oder ein abgearbeiteter Blickpunkt galt deshalb auch in jedem anderen Level als erledigt; die Init-Wachen (0x20, 0x40) verhinderten dort zudem die Vorgabe aus der AGD.
+- **ROM:**
+  - Levelnummer: API[231] = FUN_8c025fac. Er gibt die Zahl an FUN_8c094e6c (Level-Vollreset), der sie in `0x8c150e60` ablegt. Der Port hielt den Wert für „unused“.
+  - Drei Auflöser, alle Aufrufstellen mit ihrer Bank geprüft:
+    - FUN_8c094d98, Tabelle `0x8c150e74`: Türen, Banken 0/0x10 (API[340]–[343], 0x8c0552f4/0x8c055418/…), Schlüssel einmal bei 0x8c055090 für alle drei Türbanken.
+    - FUN_8c094db6, Tabelle `0x8c150fe4`: Gegenstände, Bank 0x50 (Aufsammeln 0x8c0a7464, Spawn 0x8c0c1b62, API[322]/[323], API[247]).
+    - FUN_8c094de2, Tabelle `0x8c151154`: Blickpunkte, Banken 0x30 und 0x40 (Lader FUN_8c0c1864 0x8c0c193c/52/6c, Zeichnen 0x8c082ea8, API[268]/[269]).
+  - Je 92 Einträge.
+- **Gebaut:**
+  - `src/level_flags.c/.h` (neu, Tabellen aus dem ROM; Kontrollarm `HH_LEVEL_FLAG_BASE=0`, Sonde `HH_LEVEL_FLAG_TRACE=1`).
+  - `agd_loader.c`: Türschlüssel, Gegenstandsklassen, LOAT-Init, -Freigabe, -Löschen.
+  - **WIP `asb_api.c` (nicht committet):** API[231] setzt die Levelnummer. `asb_level_flag_bit` → Tür, `_alt` → Gegenstand. API[268] und die Sichtbarkeits-API (bisher über den Türauflöser) und Aufsammeln → passender Auflöser.
+  - Ohne die WIP-Zeile in API[231] bleibt die Levelnummer 0, also jede Basis 0; der committete Stand ist damit in sich stimmig.
+- **Gemessen:**
+  - Villa Level 1 (Basis 0/0/0), S05_LAB Level 55 (1040/1080/1350), HQ_3 Level 6 (100/100/125), S48_HQ_2 Level 9 (160/160/200). Alle Bits bleiben in ihrer Bankfamilie (`rec = bank + bit>>8`, höchstens +8).
+  - Innerhalb eines Levels sind die AGD-Ausgaben mit und ohne Basis gleich (HQ_3, S48_HQ_2, S05_LAB: 0 Unterschiede).
+  - Regression err=0, Kampftest 10.
+- **Folge für alte Port-Spielstände:** In Levels mit Basis ≠ 0 lesen sie Tür-, Gegenstands- und Blickpunktzustände jetzt an anderen Bits. Dort gelten also wieder die AGD-Vorgaben (Türen zu, Gegenstände wieder da).

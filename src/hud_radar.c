@@ -304,6 +304,8 @@ typedef struct {
     int   handle;   /* DC +0x18 as an objman slot, -1 = a fixed point */
     int   active;   /* DC +0x1c */
     int   flag;     /* DC +0x20 */
+    int   pulse;    /* DC +0x24 -- (1187) the record's own 0..20 pulse counter */
+    float pulse_acc;/* port: DC frames not yet counted */
 } RadarBlip;
 
 static RadarBlip g_blips[RADAR_BLIP_MAX];
@@ -1176,7 +1178,22 @@ void hud_radar_draw(void)
         col[0] = (float)((rgb >> 16) & 0xff) / 255.0f;
         col[1] = (float)((rgb >>  8) & 0xff) / 255.0f;
         col[2] = (float)( rgb        & 0xff) / 255.0f;
-        col[3] = s_rom_alpha ? g_jam * s_pulse * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b2f74 */
+        float pf = s_pulse;
+        {   /* (1187) 0x8c0b2e9a..0x8c0b2efc: the counter lives in the record and
+             * starts at 0 when the record is made (blip_claim's memset) -- each
+             * contact pulses in its own phase. HH_RADAR_PULSE_GLOBAL=1 = one
+             * shared phase (1178). */
+            static int glob = -1;
+            if (glob < 0) { const char *e = getenv("HH_RADAR_PULSE_GLOBAL"); glob = (e && e[0] == '1'); }
+            if (use_pool && !glob && g_blips[i].handle >= 0) {
+                RadarBlip *wb = &g_blips[i];
+                wb->pulse_acc += kmyGetDeltaTime() * 30.0f;
+                while (wb->pulse_acc >= 1.0f) { wb->pulse_acc -= 1.0f; if (++wb->pulse > 20) wb->pulse = 0; }
+                float c = (float)wb->pulse;
+                pf = c < 10.0f ? c / 10.0f : 1.0f - (c - 10.0f) / 10.0f;
+            }
+        }
+        col[3] = s_rom_alpha ? g_jam * pf * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b2f74 */
 
         if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);

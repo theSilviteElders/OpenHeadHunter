@@ -68677,3 +68677,9 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - **Falle:** Port-Aufnahmen sind 1280 × 720; wer sie auf 640 × 480 verkleinert, staucht sie. Zum Vergleich x 160..1120 ausschneiden.
 - **Auswahlmenü** (`02_start_game_menu.png`, `HH_TITLE_TEST="300:s,360:s"`, Bild 2300, `language=1`): „NEUES SPIEL / SPIEL LADEN / LEILA / OPTIONEN“, A/B-Knöpfe und Bänder liegen innerhalb weniger Pixel gleich. Das cyanfarbene Schaltbild links ist eine Drehscheibe und steht in einer anderen Phase.
 - Keine Änderung.
+
+## (1167) Offene Frage aus (661) beantwortet: Uhr links, Pistole rechts, wie im Original
+
+- `original_screenshots/jack_left_1st_mission.png`: Jack blickt nach links, die Kamera sieht seine **linke** Seite, dort die Uhr.
+- `jack_right_1st_mission.png`: Blick nach rechts, die Pistole in der kameranahen, also **rechten** Hand.
+- Port S05_LAB Bild 500 von hinten (`.claude/work/jk/ec.png`): Uhr am linken Bildrand (Jacks linke Hand), Pistole rechts. Die Spiegelungskorrektur (661) stimmt also auch an der Figur; die Notiz „Uhr jetzt am rechten Handgelenk, offen ob so modelliert“ ist erledigt.

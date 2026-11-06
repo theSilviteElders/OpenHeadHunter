@@ -68683,3 +68683,39 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
 - `original_screenshots/jack_left_1st_mission.png`: Jack blickt nach links, die Kamera sieht seine **linke** Seite, dort die Uhr.
 - `jack_right_1st_mission.png`: Blick nach rechts, die Pistole in der kameranahen, also **rechten** Hand.
 - Port S05_LAB Bild 500 von hinten (`.claude/work/jk/ec.png`): Uhr am linken Bildrand (Jacks linke Hand), Pistole rechts. Die Spiegelungskorrektur (661) stimmt also auch an der Figur; die Notiz „Uhr jetzt am rechten Handgelenk, offen ob so modelliert“ ist erledigt.
+
+## (1168) Original live gemessen (Flycast, Stern Mansion, dieselbe Stelle): die Sonne zählt für Objekte mit 1,0, nicht mit ihrer eigenen Stärke
+
+**Messung am echten Spiel:**
+- Flycast-RAM über `/proc/<pid>/mem`, RAM-Basis über die 1ST_READ.BIN-Signatur im 32-MB-Block gefunden.
+- Spielstand des Nutzers an der Stelle gesichert: `.claude/work/flycast/villa_1156_start.state`.
+- Jack (Kontext 0x8c2e1a64) steht bei (25734, 640, 57365); der Port startet bei (25741, 542, 57380), also dieselbe Stelle.
+- **Jacks Objekt** (`*0x8c2e1a38` = 0x8c8b3fd0):
+  - +0x1b0 Bindung = Satz 0x8c26edc8: Lage (27471, 2917, 56094), Richtung (−0,095, −0,945, 0,314), A weiß, B 0, Werte 6623,3/6625,3. Das ist die **`SunLight`** des Ports (Licht 0).
+  - +0x1c4/+0x1c8/+0x1cc = 1/**1,0**/1.
+- **Alle 27 Objekte**, die an diesen Satz gebunden sind, tragen 1/1/1.
+- 310 weitere Einträge (Einheitsmatrix, Verschiebung 0, also die genullt angelegten ASW-Weltmodelle aus (926)) tragen 1/0/0. Sie laufen aber nicht durch diese Sammlung (siehe unten).
+- In der Villa ruft kein Skript API[24] auf. 0x8c08a7ae/0x8c08aa28 sind nur Sichern/Wiederherstellen beim Pausenmenü. Die 1,0 ist also die Vorgabe der Objektanlage.
+
+**Port-Fehler:**
+- Ohne API[24]-Bindung nahm `lighting.c` für eine Sonne die eigene Stärke des Lichts (Villa: 0,5).
+- Laut FUN_8c0c7216 (`lighting.h`) setzt die DC dort aber **immer** `obj+0x1c8` ein, und das ist für Objekte 1,0.
+
+**Gebaut:**
+- `hh_light_begin_model` setzt für ungebundene Modelle den Sonnenskalar 1,0. Kontrollarm `HH_SUN_OBJ_OLD=1`.
+- Messhilfen:
+  - `HH_SUN_FORCE=<s>` erzwingt jeden Sonnenskalar und zeigt so, was dieses Modell überhaupt beleuchtet.
+  - `HH_LIGHT_STATS` zählt jetzt angebotene/behaltene Lichter je Typ, den mittleren Winkel und wie oft ein Licht die Untergrenze schlägt.
+  - `HH_LIGHT_DUMP` druckt zusätzlich HOTS, FALL, FASR, FAER, NAER, Lage, Richtung und Namen.
+
+**Befunde dabei:**
+- Mit `HH_SUN_FORCE=10` ändert sich in der Villa **nur der Bereich um Jack**. Die Weltgeometrie bringt ihre Farbe aus der COLA-Bank mit und sammelt keine Lichter; der Wert 0 der Weltmodelle ist damit folgenlos.
+- Der zweite Villa-Lichtsatz `Spotlight_BAR_04` (Lage 25273/786/57370, FASR 305, FAER 426) verfehlt Jack zu Recht: Seine Mitte liegt etwa 490 Einheiten entfernt. In der Statistik wird er 200 000-mal angeboten und nie behalten.
+- **Jacks Shirtrücken liegt in der Villa sowohl mit 0,5 als auch mit 1,0 unter der Untergrenze** (Bild unverändert, Shirt 24,24,25). Die Sonne (von oben, waagerechter Anteil 0,33) trifft im Port seine Vorderseite.
+- Im Villa-Original ist der Rücken hell (`stern_mansion.png`, andere Stelle). Ob die DC die Sonne an dieser Stelle von hinten bringt (Vorzeichen) oder nur die Lage verschieden ist, entscheidet das Bild des Nutzers von **derselben** Stelle.
+
+**Gemessen:**
+- Villa Bild 700: Jack unverändert.
+- HQ_3 Bild 600: Jacks Schultern, Arm und die Wache dahinter heller.
+- S05_LAB Bild 500: unverändert, Shirt (26,29,36) wie in (1157).
+- Regression 11/15/27 err=0, Kampftest 10.

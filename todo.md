@@ -69015,3 +69015,18 @@ Gleiche Stelle wie (1169), Radar oben rechts:
 - **Nebenbefund:** `NLNK` ist der Knochen-Lauf-Index der **Normalen** (vom Viewer gelesen, nicht genutzt). Die Normalen haben also auch eine eigene Knochenzuordnung. Beide Port-Wege drehen eine Normale weiter mit dem Knochen ihrer Ecke; für einknochige Teile wie den Kopf ist das gleich. Offen für Nähte über Knochengrenzen.
 - **(1183) API[219]** (Mitnahmevolumen Aufzug/Plattform, FUN_8c024de8): einzige Aufrufer in SXX_LAB_ELEVATOR, das nur auf cd2 liegt. `INERT:`-Begründung im Kommentar (WIP `asb_api.c`).
 - **(1183) `jack_scope_1st_mission.png`:** Das Original hält die Pistole senkrecht neben dem Kopf; der Port mit `HH_AIM_TEST` streckt die Arme nach vorn. Welche Eingabe zum Originalbild führte (Bereitschaft, Seitwärtsmodus aus (1133), Zielen), ist unbekannt. Nicht entscheidbar ohne diese Angabe.
+
+## (1184) Beleuchtet ist ein OBJEKT, nicht eine Ecke: NVER/SIND über den Objektknoten zugeordnet
+
+- **Folgefrage aus (1182):** Die Pistole (`Wp_BlackGuardian`) hatte 55 von 302 Ecken ohne eigene Normale. Ihr Objekt hat mehr POIN als NVER, die hinteren Ecken behielten (0,0,0) und wurden unbeleuchtet mit Eckfarbe gezeichnet, der Rest beleuchtet. Die DC entscheidet je Modell bzw. Objekt (FUN_8c010744 bekommt die Lichtwerte an Stelle der ARGB-Tabelle).
+- **Gebaut** (`aob_loader.c/.h`):
+  - Jeder SIND-Block merkt sich seinen OBJS-Knoten (`sind_block_node`), jeder NVER-Block Basis und Anzahl je Knoten (`node_nver_base/count`).
+  - Der Nachpass vergibt den Normalenindex nur an Ecken eines Objekts mit NVER und nur innerhalb seiner Anzahl. Das ersetzt den Basis-Schnappschuss aus (1182).
+  - `aob_corner_normal` verlangt keine Ecken-Normale ≠ 0 mehr. `aob_corner_argb` gilt als „beleuchtet“, sobald die Ecke einen Normalenindex hat.
+  - Kontrollarm unverändert `HH_CORNER_NORMAL_OLD=1`.
+- **Gemessen:**
+  - S05_LAB, Jack schräg von vorn: Der fleckige orangerote Schimmer am linken Arm ist weg, die Arme sind gleichmäßig. Das Gesicht ist wie nach (1182).
+  - Regression err=0, Kampftest 10.
+- **Geprüft und unauffällig:** Die Gesichtsnormalen sind sauber gespiegelt; über die Symmetrieachse y zeigen 790 von 980 nach außen auf ihre Seite.
+- **Offen:** Die scharfe Lichtkante auf der Gesichtsmitte (links hell, rechts dunkler) kommt also nicht aus den Daten. Kandidaten: Lichtlage im Gang, NLNK-Knochen der Normalen, Spiegelung (661). Ohne Originalbild mit neutralem Licht nicht entscheidbar.
+- **Header-Struktur geändert:** alle `.o` löschen.

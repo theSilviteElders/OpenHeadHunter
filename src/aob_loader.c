@@ -1780,7 +1780,13 @@ static int aob_load_data(const uint8_t *data, int file_size,
         }
 
         case TAG('S','I','N','D'): {
-            offset = parse_sind_points(data, offset, file_size, model);
+            {
+                int nb0 = model->n_sind_blocks;
+                offset = parse_sind_points(data, offset, file_size, model);
+                if (model->n_sind_blocks > nb0)   /* (1182) the owning object */
+                    model->sind_block_node[model->n_sind_blocks - 1] =
+                        (cur_obj_node >= 0 && cur_obj_node < AOB_MAX_BONES) ? cur_obj_node + 1 : 0;
+            }
             break;
         }
 
@@ -1982,6 +1988,11 @@ static int aob_load_data(const uint8_t *data, int file_size,
                 while (cap < model->nver_count + n) cap *= 2;
                 float *t = realloc(model->nver_tab, (size_t)cap * 3 * sizeof(float));
                 if (t) { model->nver_tab = t; model->nver_cap = cap; }
+            }
+            if (model->nver_tab && model->nver_count + n <= model->nver_cap) {
+                int nd = (cur_obj_node >= 0 && cur_obj_node < AOB_MAX_BONES) ? cur_obj_node + 1 : 0;
+                if (model->node_nver_count[nd] == 0) model->node_nver_base[nd] = model->nver_count;
+                model->node_nver_count[nd] += n;
             }
             if (model->nver_tab && model->nver_count + n <= model->nver_cap)
                 for (int i = 0; i < n; i++) {
@@ -2296,8 +2307,13 @@ done:
              * sites to the per-surface fallback instead. Measured on a real
              * level load: every ordinary model rebases with ZERO
              * out-of-range corners; only the collision meshes hit this. */
-            {   /* (1182) the corner's normal entry, +1 (0 = none) */
-                int nk = (int)model->nrm_indices[ii] + nver_base;
+            {   /* (1182) the corner's normal entry, +1 (0 = none): only for a
+                 * corner of an object that carries NVER, within its count */
+                int nd = model->sind_block_node[b], raw = (int)model->nrm_indices[ii], nk = -1;
+                if (nd >= 0 && nd <= AOB_MAX_BONES && model->node_nver_count[nd] > 0 &&
+                    raw < model->node_nver_count[nd])
+                    nk = model->node_nver_base[nd] + raw;
+                (void)nver_base;
                 model->nrm_indices[ii] = (uint16_t)((nk >= 0 && nk < model->nver_count && nk < 0xFFFF) ? nk + 1 : 0);
             }
             int ci = (int)model->argb_indices[ii] + argb_base;

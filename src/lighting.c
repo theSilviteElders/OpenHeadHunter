@@ -562,6 +562,17 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
                 + sc->intensity * scal[k];
         if (d > best) { best = d; best_idx = k; }
     }
+    /* (1185) FUN_8c01047c stores the maximum unclamped (fmov fr4,@r4 at
+     * 0x8c0104d2), and FUN_8c010744 hands it to the TA as the vertex's
+     * Base Intensity (float, intensity colour type). The TA saturates that
+     * float to 0..1 when it builds the 8-bit vertex colour (face colour x
+     * intensity) -- the hardware cannot make a vertex brighter than its face
+     * colour. The port let 1..2 through and so lit up to twice as bright.
+     * HH_LIGHT_NO_SAT=1 = unclamped. */
+    {   static int nosat = -1;
+        if (nosat < 0) { const char *e = getenv("HH_LIGHT_NO_SAT"); nosat = (e && e[0] == '1'); }
+        if (!nosat && best > 1.0f) best = 1.0f;
+    }
     {   static int st = -1; if (st < 0) st = getenv("HH_LIGHT_STATS") ? 1 : 0;
         if (st) {   /* (1168) the dot of each kept light, and who won */
             static long cnt = 0, win = 0, pos = 0; static double sdot = 0;

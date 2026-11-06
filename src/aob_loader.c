@@ -1537,6 +1537,8 @@ static int aob_load_data(const uint8_t *data, int file_size,
                     np++; total += (int)b;
                 }
             }
+            if (keep && np > 0)   /* (1185) the owning object */
+                model->nolk_block_node[blk] = (cur_obj_node >= 0 && cur_obj_node < AOB_MAX_BONES) ? cur_obj_node + 1 : 0;
             if (keep && np > 0) {
                 int base = model->vertex_count - total;
                 if (base < 0) base = 0;
@@ -2364,6 +2366,29 @@ done:
         }
     }
 
+    /* (1185) ...and per NORMAL: the runs walk the owning object's NVER range */
+    if (model->nver_count > 0) {
+        int16_t *t = realloc(model->nver_obli, (size_t)model->nver_count * sizeof(int16_t));
+        if (t) {
+            model->nver_obli = t;
+            for (int k = 0; k < model->nver_count; k++) t[k] = -1;
+            for (int b = 0; b < model->n_nolk_blocks; b++) {
+                int nd = model->nolk_block_node[b];
+                if (nd < 0 || nd > AOB_MAX_BONES || model->node_nver_count[nd] <= 0) continue;
+                int cursor = 0, nbase = model->node_nver_base[nd], ncount = model->node_nver_count[nd];
+                int obase = model->nolk_block_obli_base[b];
+                for (int i = 0; i < model->nolk_block_n_pairs[b]; i++) {
+                    int idx = obase + (int)model->nolk_block_pairs[b][i][0];
+                    int n   = (int)model->nolk_block_pairs[b][i][1];
+                    if (idx < 0 || idx >= model->n_obli) idx = -1;
+                    for (int j = 0; j < n; j++, cursor++)
+                        if (cursor < ncount && nbase + cursor < model->nver_count)
+                            t[nbase + cursor] = (int16_t)idx;
+                }
+            }
+        }
+    }
+
     // Compute world transforms from the scene-graph hierarchy
     aob_compute_world(model);
 
@@ -3120,7 +3145,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                  * with the identical routine it skins POIN with (todo.md (57)),
                  * so they must travel together. */
                 if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
-                    HhShadeConst sc; hh_shade_const_for_vertex(model, vi, &sc);
+                    HhShadeConst sc; hh_shade_const_for_corner(model, idx, vi, &sc);   /* (1185) */
                     const float *nrm = aob_corner_normal(model, idx, vi);   /* (1182) */
                     float wn[3] = {
                         m[0]*nrm[0] + m[4]*nrm[1] + m[8]*nrm[2],
@@ -3526,7 +3551,7 @@ void aob_render_skinned(const AOBModel *model)
                  * positions, so using the surface matrix here would light a
                  * posed limb by its bind-pose facing. */
                 if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
-                    HhShadeConst sc2; hh_shade_const_for_vertex(model, vi, &sc2);
+                    HhShadeConst sc2; hh_shade_const_for_corner(model, idx, vi, &sc2);   /* (1185) */
                     const float *nrm2 = aob_corner_normal(model, idx, vi);   /* (1182) */
                     /* Rotation indices must match aob_xform_point's exactly
                      * (m[0],m[4],m[8] / ...), NOT the transpose -- getting this
@@ -3691,6 +3716,25 @@ int aob_render_named(const char *path)
  * corpus files) or when no LGLI pair covered this vertex.
  *
  * Declared in lighting.h but defined here, where AOBModel is complete. */
+void hh_shade_const_for_corner(const AOBModel *model, int idx, int vi, HhShadeConst *out)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_OBLI_VERTEX"); old = (e && e[0] == '1'); }
+    if (!old && model && model->nver_obli && idx >= 0 && idx < AOB_MAX_INDICES) {
+        int k = (int)model->nrm_indices[idx] - 1;
+        if (k >= 0 && k < model->nver_count) {
+            int o = model->nver_obli[k];
+            *out = HH_SHADE_DEFAULT;
+            if (o >= 0 && o < model->n_obli) {
+                const float *r = model->obli_records[o];
+                out->diffuse = r[1]; out->intensity = r[2]; out->floor = r[3];
+            }
+            return;
+        }
+    }
+    hh_shade_const_for_vertex(model, vi, out);
+}
+
 void hh_shade_const_for_vertex(const AOBModel *model, int vi, HhShadeConst *out)
 {
     *out = HH_SHADE_DEFAULT;
@@ -3864,6 +3908,7 @@ void aob_morph_free(AOBModel *model)
     model->morph_rest_mismatch = 0;
     free(model->uvan_blob);         model->uvan_blob = NULL;   /* (865) */
     free(model->nver_tab);          model->nver_tab = NULL;    /* (1182) */
+    free(model->nver_obli);         model->nver_obli = NULL;   /* (1185) */
     model->nver_count = model->nver_cap = 0;
     model->uvan_blob_len = model->uvan_blob_cap = 0;
     model->uvan_count = 0;

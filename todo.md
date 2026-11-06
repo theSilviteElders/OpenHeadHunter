@@ -69032,3 +69032,20 @@ Gleiche Stelle wie (1169), Radar oben rechts:
 - **Header-Struktur geändert:** alle `.o` löschen.
 
 **Nachtrag (1184) — Villa-Stelle nach (1182)/(1184):** Jack ist heller als das Original: Shirt (60,59,57) zu (45,44,42), Jeans (42,33,29) zu (29,23,18), Arm (121,97,62) zu (106,90,59), also etwa +30 %. Vor (1182) war das Shirt bei (54,53,50). Die richtigen Eckennormalen zeigen im Mittel mehr zum Licht; die bisherige Abstimmung aus (1155)/(1157) beruhte auf falschen Normalen. **Nächster Schritt:** Lichtstärke bzw. Sonnenskalar (`obj+0x1c8`, (1168)) und Umgebungsanteil gegen Villa und S05_LAB neu abgleichen, mit `HH_LIGHT_STATS`.
+
+## (1185) OBLI-Schattiersätze gehören zu den Normalen (NOLK läuft über NVER); TA-Sättigung der Intensität
+
+- **NOLK** (Zuordnung der OBLI-Sätze: diffus, Intensität, Boden):
+  - Die Laufsummen sind in **jedem** JACK.AOB-Objekt gleich der **NVER**-Anzahl (Kopf 521, Körperteile 219/141/233 …), nie gleich POIN; in der Stichprobe aus S27_HQ_2 genauso, 6/6.
+  - Der Port verteilte sie über die Ecken, mit der Basis `vertex_count − Summe`. Das ist bei NVER ≠ POIN verschoben.
+  - **Gebaut** (`aob_loader.c/.h`): `nolk_block_node`, `nver_obli[]` parallel zu `nver_tab` (Heap, freigegeben in `aob_morph_free`), `hh_shade_const_for_corner()` über den Normalenindex der Ecke. Die Lichtstellen in `aob_loader.c` sind umgestellt; **WIP `object.c`**: die gehäutete Stelle. Kontrollarm `HH_OBLI_VERTEX=1`.
+  - **Reichweite:** 90 von 650 Modellen mit OBLI haben mehrere verschiedene Sätze (Autos, ANGELA, DOCKWORKER2 …). JACK.AOB hat nur einen (0, 1,5, 0,5, 0,2), daher an Jack keine Änderung.
+- **Sättigung:**
+  - FUN_8c01047c legt das Maximum unbegrenzt ab (`fmov fr4,@r4` bei 0x8c0104d2); FUN_8c010744 reicht es als Base Intensity (float) an den TA.
+  - Der Port ließ Werte bis 2,0 durch. Jetzt wird auf 1,0 begrenzt (Kontrollarm `HH_LIGHT_NO_SAT=1`).
+  - **Beleg nur aus Hardware-Wissen** (der TA wandelt die Float-Intensität sättigend in 8 Bit; so emuliert es auch Flycast). `dreamcast-docs/POWERVR/DOCS/ta-intro.txt` sagt dazu nichts.
+  - An der Villa-Stelle ändert sich nichts; Jacks Werte liegen dort unter 1.
+- **Jacks Helligkeit (+30 %) bleibt offen** und kommt also weder aus der OBLI-Zuordnung noch aus der Sättigung.
+  - Ohne Sonne fast unverändert, er hängt an den Raumlampen (Typ 1): rechnerisch Lichtwert etwa 0,95 im Port gegen 0,71 im Original.
+  - Nächster Kandidat: Abschwächung und Skalar der Lampen (`scal`) im Gather (FUN_8c0c7216 0x8c0c756a: `light[0x40] · FUN_8c0c6b28(...)`) gegen den Port.
+- Regression err=0, Kampftest 10.

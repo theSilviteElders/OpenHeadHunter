@@ -593,6 +593,13 @@ typedef struct {
     int      n_nolk_blocks;
     int      nolk_block_base[AOB_MAX_LINK_BLOCKS];
     int      nolk_block_obli_base[AOB_MAX_LINK_BLOCKS];
+    /* (1185) NOLK runs over the NVER entries, not the vertices: in every
+     * JACK.AOB object (and 6/6 sampled S27_HQ_2 ones) the run counts sum to
+     * the NVER count (All_Head 521), never to POIN (360). So each OBLI
+     * shading record belongs to a NORMAL, reached through the corner's third
+     * SIND member like the normal itself. nver_obli[] parallels nver_tab. */
+    int      nolk_block_node[AOB_MAX_LINK_BLOCKS];
+    int16_t *nver_obli;
     uint16_t nolk_block_pairs[AOB_MAX_LINK_BLOCKS][AOB_MAX_NOLK_PAIRS][2];
     int      nolk_block_n_pairs[AOB_MAX_LINK_BLOCKS];
 
@@ -1065,6 +1072,9 @@ void aob_render_wireframe_gl(const AOBModel *model);
  * assigns it, or the corpus modes when the model has no OBLI table. Defined in
  * aob_loader.c; declared here rather than in lighting.h because AOBModel is an
  * anonymous typedef and cannot be forward-declared there. */
+/* (1185) the OBLI record of a strip corner: through its normal entry when it
+ * has one (nver_obli), else the per-vertex fallback. HH_OBLI_VERTEX=1 = old. */
+void hh_shade_const_for_corner(const AOBModel *model, int idx, int vi, HhShadeConst *out);
 void hh_shade_const_for_vertex(const AOBModel *model, int vi,
                                HhShadeConst *out);
 

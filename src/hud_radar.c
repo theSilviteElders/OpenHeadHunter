@@ -732,7 +732,9 @@ static int g_static;
 void hud_radar_set_static(int on) { g_static = on ? 1 : 0; }
 int  hud_radar_static(void)       { return g_static; }
 
-static void hud_radar_draw(void)
+static float s_my = 1.0f;   /* (1175) */
+static int   s_rom2d;
+void hud_radar_draw(void)
 {
     if (!game_mode_world_hud()) return;      /* (841) FUN_8c04ddb4: flag 0x40, no letterbox */
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
@@ -857,10 +859,54 @@ static void hud_radar_draw(void)
         Camera *cam = camera_get_active();
         if (cam) {
             float ddx = cam->target[0] - cam->pos[0], ddz = cam->target[2] - cam->pos[2];
-            if (ddx * ddx + ddz * ddz > 1e-4f) yaw = -atan2f(ddx, ddz);
+            /* (1175) atan2(view) - pi, not -atan2(view): the two agree only
+             * at +-pi/2, which is where (1160) measured (S05_LAB, view along
+             * +x). Stern Mansion live from the DC: hero 0.160, camera 3.031
+             * behind him; -atan2 turned the plan by pi there and put Jack's
+             * arrow upside down. HH_RADAR_VIEW_OLD=1 = -atan2. */
+            static int vold = -1;
+            if (vold < 0) { const char *e = getenv("HH_RADAR_VIEW_OLD"); vold = (e && e[0] == '1'); }
+            if (ddx * ddx + ddz * ddz > 1e-4f)
+                yaw = vold ? -atan2f(ddx, ddz) : atan2f(ddx, ddz) - 3.14159265f;
         }
     }
     float cy_ = cosf(-yaw), sy_ = sinf(-yaw);
+    /* (1175) The DC's own 2D transform, FUN_8c0b2758 0x8c0b2ade..0x8c0b2cc0
+     * with FUN_8c0c5d5a 0x8c0c5dd4..0x8c0c5e90 (sin = 0x8c1246f8, cos =
+     * 0x8c1243b8): corners as (x, z), theta = 2*pi - camera[0x94] with
+     * camera[0x94] = atan2(view x, view z) (Stern Mansion live: 3.031 for
+     * view (38, -345)), screen = centre + k * (dx cos + dz sin, dx sin -
+     * dz cos), y down. Against the port's (dx cy - dz sy, dx sy + dz cy)
+     * that is cy = cos theta, sy = -sin theta and the y row negated (s_my).
+     * The old transform put the floor plan mirrored around Jack (he sat on
+     * the left of the Stern Mansion room instead of the right).
+     * HH_RADAR_ROM2D=0 = the old transform. */
+    {
+        static int r2 = -1;
+        if (r2 < 0) { const char *e = getenv("HH_RADAR_ROM2D"); r2 = !(e && e[0] == '0'); }
+        s_my = 1.0f;
+        if (r2) {
+            float c = 0.0f;
+            if (g_static) c = 0.0f;
+            else if (camup) {
+                Camera *cam = camera_get_active();
+                float ddx = cam ? cam->target[0] - cam->pos[0] : 0.0f, ddz = cam ? cam->target[2] - cam->pos[2] : 0.0f;
+                c = (ddx * ddx + ddz * ddz > 1e-4f) ? atan2f(ddx, ddz) : player->rot[1] + 3.14159265f;
+            } else c = player->rot[1] + 3.14159265f;        /* hero-up: a camera behind him */
+            float th = (g_static ? 0.0f : 6.283185307f - c);
+            cy_ = cosf(th); sy_ = -sinf(th); s_my = -1.0f;
+            s_rom2d = 1;
+        } else s_rom2d = 0;
+    }
+    {   /* HH_RADAR_YAW_TRACE=1: the view angle against the hero's, every 60 frames */
+        static int tr = -1, n = 0;
+        if (tr < 0) tr = getenv("HH_RADAR_YAW_TRACE") ? 1 : 0;
+        Camera *c = camera_get_active();
+        if (tr && (++n % 60) == 0)
+            fprintf(stderr, "[radar] Ansicht %.3f Held %.3f Kamera %p pos (%.0f,%.0f,%.0f) Ziel (%.0f,%.0f,%.0f)\n",
+                    yaw, player->rot[1], (void *)c, c ? c->pos[0] : 0.0f, c ? c->pos[1] : 0.0f, c ? c->pos[2] : 0.0f,
+                    c ? c->target[0] : 0.0f, c ? c->target[1] : 0.0f, c ? c->target[2] : 0.0f);
+    }
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
@@ -1000,7 +1046,7 @@ static void hud_radar_draw(void)
                         float dx = mm->vertices[vi].x - player->pos[0];
                         float dz = mm->vertices[vi].z - player->pos[2];
                         glVertex2f(cx + (dx * cy_ - dz * sy_) * g_scale * sx,
-                                   cy + (dx * sy_ + dz * cy_) * g_scale * sy);
+                                   cy + s_my * (dx * sy_ + dz * cy_) * g_scale * sy);
                     }
                     glEnd();
                 }
@@ -1048,7 +1094,7 @@ static void hud_radar_draw(void)
         float dx = wx - player->pos[0];
         float dz = wz - player->pos[2];
         float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
-        float mz = (dx * sy_ + dz * cy_) * g_scale * sy;
+        float mz = s_my * (dx * sy_ + dz * cy_) * g_scale * sy;
         if (mx * mx + mz * mz > radius * radius) continue;   /* out of range */
 
         /* (906) The DC keys the colour on the enemy's own +0x4c8c (alert
@@ -1104,7 +1150,7 @@ static void hud_radar_draw(void)
             float dx = b->pos[0] - player->pos[0];
             float dz = b->pos[1] - player->pos[2];
             float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
-            float mz = (dx * sy_ + dz * cy_) * g_scale * sy;
+            float mz = s_my * (dx * sy_ + dz * cy_) * g_scale * sy;
             if (mx * mx + mz * mz > radius * radius) continue;
 
             uint32_t argb = b->kind ? (uint32_t)b->kind : 0xffffff00u;
@@ -1152,7 +1198,8 @@ static void hud_radar_draw(void)
     {
         float j = player->rot[1];
         float fx = sinf(j), fz = -cosf(j);
-        float mx = fx * cy_ - fz * sy_, mz = fx * sy_ + fz * cy_;
+        if (s_rom2d) { fx = -sinf(j); fz = -cosf(j); }  /* (1175) his real forward (S05_LAB walk +x at j = -pi/2) */
+        float mx = fx * cy_ - fz * sy_, mz = s_my * (fx * sy_ + fz * cy_);
         if (mx * mx + mz * mz > 1e-6f) jack_ang = atan2f(-mx, -mz);
     }
     if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, jack_ang, col, 0))

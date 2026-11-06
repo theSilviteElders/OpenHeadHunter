@@ -68840,3 +68840,25 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - HP-Leiste (S48_HQ_2): Name, Balken, Waffe und Munition im Verhältnis wie `bar_adrenaline_health_weapon.png`.
   - Regression err=0, Kampftest 10.
 - **Offen, beim Vergleich gesehen:** Jacks Pfeil im Radar zeigt im Port nach UNTEN, im Original nach OBEN (Villa, gleiche Stelle); die Kartenneigung weicht ebenfalls ab. Nächster Schritt.
+
+## (1175) Radar: die 2D-Transformation des ROMs; Karte lag gespiegelt um Jack, Pfeil zeigte nach unten
+
+- **Befund** (Villa, gleiche Stelle wie (1169)):
+  - Jacks Radarpfeil zeigte im Port nach UNTEN, im Original nach oben; die Karte war entgegengesetzt geneigt.
+  - Nach dem ersten Fix lag Jack in der Karte links statt rechts.
+- **Ursache 1:** Die Blickgier aus (1160), `−atan2(Blick)`, war nur bei ±π/2 gemessen (S05_LAB, Blick entlang +x). Dort fällt sie mit `atan2 − π` zusammen.
+  - Live-Werte der DC in der Villa: Jack 0,160, Kamera `[0x94]` 3,031 = atan2(38, −345) des Blicks.
+  - Dazu Gehen in S05_LAB entlang +x bei Gier −π/2. Daraus folgt: Jacks echte Vorwärtsrichtung ist (−sin j, −cos j), und `[0x94]` = atan2(Blick x, Blick z).
+- **Ursache 2:** Die Port-Formel war gegenüber dem ROM senkrecht gespiegelt.
+  - ROM FUN_8c0b2758 0x8c0b2ade..0x8c0b2cc0 und FUN_8c0c5d5a 0x8c0c5dd4..0x8c0c5e90 (sin = 0x8c1246f8, cos = 0x8c1243b8): Ecken als (x, z) (Kippung y ← z, z ← −y bei 0x8c0b2c60/84), θ = 2π − `[0x94]`.
+  - Bild = Mitte + k·(dx·cos θ + dz·sin θ, dx·sin θ − dz·cos θ), y nach unten. Die Lage (−Jack·k) wird im selben Ausdruck gedreht.
+- **Gebaut** (`hud_radar.c`):
+  - Karte, Kontakte und Pfeil laufen über genau diese Formel (`cy_ = cos θ`, `sy_ = −sin θ`, y-Zeile negiert).
+  - Der Pfeil nimmt Jacks echte Vorwärtsrichtung durch dieselbe Abbildung.
+  - Statisch: θ = 0. Heldenfest (`HH_RADAR_CAMUP=0`): eine Kamera hinter ihm.
+  - Kontrollarme: `HH_RADAR_ROM2D=0` = alte Abbildung, `HH_RADAR_VIEW_OLD=1` = alte Blickgier. Sonde `HH_RADAR_YAW_TRACE=1`.
+- **Gemessen:**
+  - Villa: Pfeil oben. Neigung (Oberkante nach rechts), Kartenumriss (Kerben links) und Jacks Lage (etwa 65 % von links, 55 % von oben) wie im Original.
+  - S05_LAB beim Gehen entlang +x: Pfeil oben, Gang senkrecht wie in `map_alert.png`.
+  - Regression err=0.
+- **Offen:** Im Original zeigt die Villa-Karte dunkle Möbelformen (runder Tisch, Sessel) und einen hellen Rand; der Port zeichnet nur die blaue Fläche. Vermutlich weitere Teilflächen des Kartenmodells mit eigener Farbe oder eigenem Zustand.

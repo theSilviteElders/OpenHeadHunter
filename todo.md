@@ -68881,3 +68881,8 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Median der blauen Kartenpixel: Original (28,72,121), Port (28,72,121); vorher (34,63,94). Pixelzahl 2766 zu 2738.
   - Möbelformen sichtbar wie im Original.
   - Regression err=0.
+
+**Nachtrag (1176) — Gegenprobe Alarm (S05_LAB gegen `map_alert.png`):**
+- Gangfarbe passt: Median (116,66,116) zu Original (134,69,119).
+- **Offen, nächster Schritt:** Der rote Alarmgrund des Radars ist im Port viel dunkler und durchscheinender. Median (111,6,6) zu Original (203,28,28), dort deckend.
+- Anfangen bei der Füllfläche `hud_radar.c` ~Z. 924 (`g_colors[0]`, Vorgabe 0x6030a030) und beim Rot der Gefahrenstufe: die Farbe, die das ROM über `G_8c189a3c` mit c0 (0x8c0b2a1c) bei Alarm 3 zeichnet, und deren Alpha.

@@ -68668,3 +68668,12 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
 - **Modul:** Setzer von `G_8c151be8` sind nur 0x8c0b3fcc (1), 0x8c0b42aa/0x8c0b4d74 (0), also der Block 0x8c0b3f..0x8c0b4f. Laut `asb_api.c` (537) ist das der Regisseur der Bossbegegnung `SXX_SHIP_DECK_BOSS` („Boss_Flag“, „Font_Big“); er liegt nur auf cd2 und ist **außerhalb des Rahmens**.
 - **Folge:** Für cd1 bleiben als Zeiger der HP-Leiste nur die Alarmregel (gebaut, (1148)) und der Levelreset. Kein Bau.
 - Dabei kam auch `DAT_8c14adac` aus (1164) vor: Sein Schreiber 0x8c0b42c0 liegt im selben Block, also ist es ein Bossschalter. Auf cd1 ist es nie gesetzt; die Rüttelregel am Treffer gilt dort immer.
+
+## (1166) Gegenprobe: Titel und Auswahlmenü decken sich mit den Originalbildern
+
+- **Titel** (`00_start_game_intro.png`):
+  - Die Originalaufnahme ist **waagerecht gestreckt** (1840 × 1111, Seitenverhältnis 1,66) und oben beschnitten. Umgerechnet über „START-TASTE DRÜCKEN“ sitzen Logo, Band, Kinn und Schrift wie im Port.
+  - Der Port zeichnet den 4:3-Inhalt (±320 Einheiten bei Brennweite 500) mittig im 16:9-Fenster. Die Bandkanten bei 75 % der Breite sind die Ränder des Modells, kein Fehler.
+  - **Falle:** Port-Aufnahmen sind 1280 × 720; wer sie auf 640 × 480 verkleinert, staucht sie. Zum Vergleich x 160..1120 ausschneiden.
+- **Auswahlmenü** (`02_start_game_menu.png`, `HH_TITLE_TEST="300:s,360:s"`, Bild 2300, `language=1`): „NEUES SPIEL / SPIEL LADEN / LEILA / OPTIONEN“, A/B-Knöpfe und Bänder liegen innerhalb weniger Pixel gleich. Das cyanfarbene Schaltbild links ist eine Drehscheibe und steht in einer anderen Phase.
+- Keine Änderung.

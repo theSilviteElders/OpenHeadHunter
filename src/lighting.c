@@ -97,6 +97,37 @@ static float light_at(const AswLight *l, const float wp[3], float out_dir[3])
         break;
 
     case ASW_LIGHT_DIRE: {
+        /* (1190) ROM FUN_8c0c6b28 type 2 (0x8c0c6cf2..0x8c0c6da2) via
+         * FUN_8c097254: the common distance ramp (FASR/FAER/NAER, measured
+         * from the light's POSITION) applies like for every non-sun light;
+         * t = dir . (P - pos) with the unit NOPO direction, t < 0 -> 0 (no
+         * clamp to the segment); r = |pos + t*dir - P| against HOTS/FALL as
+         * beam radii; the direction handed on is (pos - P)/d -- toward the
+         * source, not toward the beam axis. The old port code clamped t to
+         * [0,1] on a unit axis, i.e. measured the radius from the source
+         * point. Control arm HH_DIRE_OLD=1. */
+        static int dire_old = -1;
+        if (dire_old < 0) { const char *e = getenv("HH_DIRE_OLD"); dire_old = (e && e[0] == '1'); }
+        if (!dire_old) {
+            to_light[0] = l->pos[0] - wp[0];
+            to_light[1] = l->pos[1] - wp[1];
+            to_light[2] = l->pos[2] - wp[2];
+            float d = sqrtf(dot3(to_light, to_light));
+            att = distance_atten(l, d);
+            if (att <= 0.0f) return 0.0f;
+            if (d < 1.0f) d = 1.0f;
+            float t = -dot3(to_light, l->dir);
+            if (t < 0.0f) return 0.0f;
+            float rv[3] = { l->pos[0] + l->dir[0]*t - wp[0],
+                            l->pos[1] + l->dir[1]*t - wp[1],
+                            l->pos[2] + l->dir[2]*t - wp[2] };
+            float r = sqrtf(dot3(rv, rv));
+            if (r > l->falloff) return 0.0f;
+            if (r > l->hotspot && l->falloff - l->hotspot != 0.0f)
+                att *= (l->falloff - r) / (l->falloff - l->hotspot);
+            out_dir[0] = to_light[0]/d; out_dir[1] = to_light[1]/d; out_dir[2] = to_light[2]/d;
+            break;
+        }
         /* 3ds Max "Direct": a parallel beam of finite cross-section. ROM takes
          * the closest point on the segment (pos .. pos + axis) and reuses
          * HOTS/FALL as the inner/outer beam RADII -- not as cone angles, which

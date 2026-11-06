@@ -692,8 +692,8 @@ void roas_free(RoasData *rd);
 // the OMNI blocks, and NOPO/HOTS/FALL on precisely the other three.
 typedef enum {
     ASW_LIGHT_OMNI = 0,   // point light, positioned by POSI
-    ASW_LIGHT_SPOT = 1,   // cone; HOTS/FALL are inner/outer angles
-    ASW_LIGHT_DIRE = 2,   // 3ds Max "Direct": parallel beam, HOTS/FALL are radii
+    ASW_LIGHT_SPOT = 1,   // cone; HOTS/FALL are thresholds on u = 1 + dir.(to light), 0 on the axis (1189)
+    ASW_LIGHT_DIRE = 2,   // 3ds Max "Direct": half-infinite beam from pos along dir, HOTS/FALL radii (1190)
     ASW_LIGHT_SUN  = 3    // infinite directional, no distance attenuation at all
 } AswLightType;
 

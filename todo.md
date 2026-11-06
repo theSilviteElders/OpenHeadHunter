@@ -69130,3 +69130,23 @@ Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchte
 - die Vermutung „Pose als Hauptverdacht“ aus (1188): nur die Restabweichung kommt von der Pose.
 
 **Lehre:** Eine Formel, die Glied für Glied gleich ist (1186), schließt keinen Fehler in einer **Bedingung** davor aus. Den Ausschlag gab die gemessene Zwischengröße (Intensität je Normale), nicht das Endbild.
+
+## (1190) Typ-2-Licht („Direct“) nach ROM: Halbstrahl ab der Lage, Abstandsrampe, Richtung zur Quelle
+
+- **ROM** FUN_8c0c6b28, Typ 2 (0x8c0c6cf2..0x8c0c6da2):
+  - Die gemeinsame Abstandsrampe FASR/FAER/NAER (Abstand zur **Lage**) gilt wie für jedes Nicht-Sonnenlicht.
+  - FUN_8c097254: `t = dir·(P − Lage)` mit der Einheitsrichtung aus NOPO, ohne Division, ohne Obergrenze. Bei `t < 0` verwirft der Test.
+  - `r = |Lage + t·dir − P|` wird gegen HOTS/FALL als Strahlradien geprüft (`r > FALL` → 0, `r > HOTS` → `(FALL − r)/(FALL − HOTS)`).
+  - Übergeben wird die Richtung **zur Quelle** `(Lage − P)/d` (0x8c0c6d94), nicht zur Strahlachse.
+  - Rückgabe ist nur die Abschwächung; die Stärke multipliziert der Gather (`light[0x40]`). Im Port gleichwertig.
+- **Port-Fehler:**
+  - `t` wurde auf [0, 1] begrenzt, bei Einheitsachse also der Radius praktisch **vom Lichtpunkt** gemessen.
+  - Keine Abstandsrampe, Richtung quer zum Strahl.
+  - S48_HQ_2: `FDirect01` (Radius 194/309, FAER 618) wurde **nie** behalten (0 von 32 946).
+- **Gebaut** (`lighting.c`): ROM-Zweig, Kontrollarm `HH_DIRE_OLD=1`. In `asw_loader.h` die Beschreibungen von SPOT/DIRE berichtigt.
+- **Gemessen** (S48_HQ_2):
+  - Typ 2 behalten 0 → 1558.
+  - Unter `FDirect01` werden die Objektkörper heller (Fläche rechts (16,17,16) → (16,25,30)). Ein Originalbild dieser Stelle fehlt, der Beleg ist das ROM.
+  - Regression err=0, Kampftest 10.
+- **Korpus:** 49 Typ-2-Lichter in 13 Archiven (S22_GS, S27_HQ_1/3, S41_46_BANK, S48_HQ_1/2/3, S52_BOMB_SEWER_1, fünf SXX_LAB-Räume); 103 Spots, 1129 OMNI, 104 SUN_.
+- **Punktlicht (Typ 0)** geprüft: Rampe wie im ROM (Fern-Rampe, `NAER > d` → `d/NAER`), Richtung `(Lage − P)/d`. Gleich, soweit `NAER ≤ FASR`.

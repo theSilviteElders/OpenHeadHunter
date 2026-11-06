@@ -68912,3 +68912,17 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Der RIFF-Palettenleser FUN_8c0b8cd0 („Palette file not RIFF format!“) hat keinen Aufrufer, er ist tot.
   - ROM 0x8c0b2f74: Kontakte bekommen Alpha `G_8c25bf54 · … · 200`, verblassen also mit der Störschicht. Im Port nicht geprüft.
   - Der rote Alarmgrund (1176-Nachtrag) ist ohne Aufnahme an derselben Stelle nicht entscheidbar: Die Störschicht ist additiv, und `map_alert.png` hat einen anderen, helleren Hintergrund. Modell (ARGB 0xffff0000, ADDI, UVAN) und Pegel stimmen.
+
+## (1178) Radar: Kontakte pulsieren und verblassen mit der Störschicht; Ortsmarken ebenso
+
+- **ROM** FUN_8c0b2758:
+  - **Kontakte** (0x8c0b2e9a..0x8c0b2f74): Zähler je Satz (+0x24) 0..20, +1 je Bild. Faktor `c/10` unter 10, sonst `1 − (c−10)/10` (Konstanten 10.0/−10.0/10.0 bei 0x8c0b2edc/0x8c0b2fb8/0x8c0b2fbc), also ein Dreieckspuls.
+  - Kontakt-Alpha = `G_8c25bf54` (Störpegel, in Ruhe 1) · Faktor · 200.
+  - **Ortsmarken** (0x8c0b3242): Alpha = Störpegel · 200.
+  - Bei voller Störung (Alarm 3, Pegel → 0) verschwinden also beide.
+- **Port bisher:** beide mit festem Alpha 1.
+- **Gebaut** (`hud_radar.c`):
+  - Puls in DC-Bildern (`kmyGetDeltaTime()·30`), eine gemeinsame Phase für alle Kontakte (die DC startet die Zähler je Satz).
+  - Alpha wie im ROM. Kontrollarm `HH_RADAR_BLIP_ALPHA_OLD=1`.
+- **Gemessen:** S48_HQ_2 Bild 496/500: Die Kontaktpunkte sind gedämpft und pulsieren, alt deckend. Regression err=0.
+- **Messfalle:** Die Zählung „orange Pixel“ aus (1172) erfasst vor allem den DANGER/WARNING-Schriftzug unter dem Radar, nicht die Kontakte. Für Kontakte nur innerhalb des Radarrechtecks zählen.

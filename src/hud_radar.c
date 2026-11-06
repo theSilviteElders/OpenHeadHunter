@@ -732,6 +732,8 @@ static int g_static;
 void hud_radar_set_static(int on) { g_static = on ? 1 : 0; }
 int  hud_radar_static(void)       { return g_static; }
 
+static int   s_rom_alpha;   /* (1178) */
+static float s_pulse = 1.0f, s_pulse_c;
 static float s_my = 1.0f;   /* (1175) */
 static int   s_rom2d;
 void hud_radar_draw(void)
@@ -943,6 +945,24 @@ void hud_radar_draw(void)
     glEnd();
     glEnable(GL_TEXTURE_2D);
 
+    /* (1178) Contact and marker alpha, FUN_8c0b2758:
+     *   contacts 0x8c0b2e9a..0x8c0b2f74: a counter per record (+0x24) runs
+     *     0..20, +1 a frame; factor c/10 below 10, else 1 - (c - 10)/10 (a
+     *     triangle pulse); alpha = G_8c25bf54 (the jam level, 1 at rest)
+     *     * factor * 200;
+     *   location markers 0x8c0b3242: alpha = G_8c25bf54 * 200.
+     * So under full jamming (alert 3) both fade out. One phase for all
+     * contacts here -- the DC's counters start per record.
+     * HH_RADAR_BLIP_ALPHA_OLD=1 = solid. */
+    {
+        static int ra = -1;
+        if (ra < 0) { const char *e = getenv("HH_RADAR_BLIP_ALPHA_OLD"); ra = !(e && e[0] == '1'); }
+        s_rom_alpha = ra;
+        s_pulse_c += kmyGetDeltaTime() * 30.0f;
+        while (s_pulse_c > 21.0f) s_pulse_c -= 21.0f;
+        float c = floorf(s_pulse_c);
+        s_pulse = c < 10.0f ? c / 10.0f : 1.0f - (c - 10.0f) / 10.0f;
+    }
     static int order_new = -1;
     if (order_new < 0) { const char *e = getenv("HH_RADAR_ORDER_OLD"); order_new = !(e && e[0] == '1'); }
     if (!order_new) {
@@ -1156,7 +1176,7 @@ void hud_radar_draw(void)
         col[0] = (float)((rgb >> 16) & 0xff) / 255.0f;
         col[1] = (float)((rgb >>  8) & 0xff) / 255.0f;
         col[2] = (float)( rgb        & 0xff) / 255.0f;
-        col[3] = 1.0f;
+        col[3] = s_rom_alpha ? g_jam * s_pulse * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b2f74 */
 
         if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
@@ -1183,7 +1203,7 @@ void hud_radar_draw(void)
             col[0] = (float)((argb >> 16) & 0xff) / 255.0f;
             col[1] = (float)((argb >>  8) & 0xff) / 255.0f;
             col[2] = (float)( argb        & 0xff) / 255.0f;
-            col[3] = 1.0f;
+            col[3] = s_rom_alpha ? g_jam * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b3242 */
             if (!draw_mesh(SPR_LOCATION, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
                 quad(SPR_LOCATION, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
         }

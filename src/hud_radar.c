@@ -943,9 +943,13 @@ void hud_radar_draw(void)
     glEnd();
     glEnable(GL_TEXTURE_2D);
 
-    col[3] = 0.35f;   /* the grain is texture, not signal -- keep it faint */
-    if (!draw_mesh(SPR_SCAN, 0, cx, cy, radius, g_sweep, col, 0))
-        quad(SPR_SCAN, cx, cy, radius, radius, g_sweep, col);
+    static int order_new = -1;
+    if (order_new < 0) { const char *e = getenv("HH_RADAR_ORDER_OLD"); order_new = !(e && e[0] == '1'); }
+    if (!order_new) {
+        col[3] = 0.35f;   /* the grain is texture, not signal -- keep it faint */
+        if (!draw_mesh(SPR_SCAN, 0, cx, cy, radius, g_sweep, col, 0))
+            quad(SPR_SCAN, cx, cy, radius, radius, g_sweep, col);
+    }
 
     /* Contact blips. GROUND-TRUTHED 2026-08-06, and this was a real defect:
      * the port drew every contact with the model's own colour, and
@@ -1185,6 +1189,37 @@ void hud_radar_draw(void)
         }
     }
 
+    if (order_new) {
+    unpack_color(g_colors[3] ? g_colors[3] : 0xff40ff40u, col);
+    if (col[3] <= 0.0f) col[3] = 1.0f;
+    /* (1160) Jack's arrow: his own forward, (sin j, -cos j) in the plane the
+     * transform above maps to "up" for yaw == j, run through the view
+     * rotation; the mesh's +Y rotated by a lands on (-sin a, -cos a). */
+    float jack_ang = 0.0f;
+    {
+        float j = player->rot[1];
+        float fx = sinf(j), fz = -cosf(j);
+        if (s_rom2d) { fx = -sinf(j); fz = -cosf(j); }  /* (1175) his real forward (S05_LAB walk +x at j = -pi/2) */
+        float mx = fx * cy_ - fz * sy_, mz = s_my * (fx * sy_ + fz * cy_);
+        if (mx * mx + mz * mz > 1e-6f) jack_ang = atan2f(-mx, -mz);
+    }
+    if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, jack_ang, col, 0))
+        quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, jack_ang, col);
+    }
+    /* (1177) The sweep, FUN_8c0b2758 0x8c0b32c2: after the map, the
+     * contacts and Jack (0x8c0b31da), before the frame -- additive OVER
+     * the plan, not under it (where the map's alpha ate it).
+     * HH_RADAR_ORDER_OLD=1 = sweep under the map, arrow after the frame. */
+    if (order_new) {
+        unpack_color(g_colors[0] ? g_colors[0] : 0x6030a030u, col);
+        /* No alpha setter runs before 0x8c0b32c2, so the wedge keeps its
+         * corners' alpha 0xff; its colours are dark (up to 0x1b1e22) and
+         * added, which is what makes it a faint glow -- +15..20 on the
+         * Stern Mansion wall in the original, +2..10 with the old 0.35. */
+        col[3] = 1.0f;
+        if (!draw_mesh(SPR_SCAN, 0, cx, cy, radius, g_sweep, col, 0))
+            quad(SPR_SCAN, cx, cy, radius, radius, g_sweep, col);
+    }
     /* (1172) The frame, FUN_8c0b2758 0x8c0b32ce..0x8c0b3560: four 2-unit
      * bars along the radar rect's edges (left, right, top, bottom), each
      * through G_8c1899f4 in 0xff000000 -- after the map, the contacts and
@@ -1211,6 +1246,7 @@ void hud_radar_draw(void)
         }
     }
 
+    if (!order_new) {
     unpack_color(g_colors[3] ? g_colors[3] : 0xff40ff40u, col);
     if (col[3] <= 0.0f) col[3] = 1.0f;
     /* (1160) Jack's arrow: his own forward, (sin j, -cos j) in the plane the
@@ -1226,6 +1262,7 @@ void hud_radar_draw(void)
     }
     if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, jack_ang, col, 0))
         quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, jack_ang, col);
+    }
 
     /* Jamming. The DC order is fade update (0x8c0b3560), jam sprite
      * (0x8c0b3644), then the text overlay (0x8c0b3692) -- so the text
@@ -1259,7 +1296,9 @@ void hud_radar_draw(void)
             quad(SPR_TEXT, cx, ry + rh + radius * 0.45f, radius * 0.8f, radius * 0.4f, 0.0f, col);
     }
 
-    /* HUD_RADAR_JAM is deliberately NOT drawn.
+    /* (1177) STALE, kept for the history: HUD_RADAR_JAM IS drawn now, above,
+     * with alpha (1 - g_jam) -- the fade float this note asked for.
+     * Original note: HUD_RADAR_JAM is deliberately NOT drawn.
      *
      * Its model is understood -- one 126x126 quad sampling u 0..0.180 of the
      * *radar_scan* sheet (it has no .PVR of its own, which is why the old
@@ -1447,6 +1486,8 @@ void hud_radar_set_colors(unsigned int c0, unsigned int c1, unsigned int c2,
 {
     g_colors[0] = c0; g_colors[1] = c1; g_colors[2] = c2;
     g_colors[3] = c3; g_colors[4] = c4;
+    if (getenv("HH_RADAR_COLOR_TRACE"))
+        fprintf(stderr, "[radar] Farben %08x %08x %08x %08x %08x\n", c0, c1, c2, c3, c4);
 }
 
 void hud_radar_set_mode(int mode)   { g_mode  = mode;  }

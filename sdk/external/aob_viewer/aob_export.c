@@ -171,7 +171,7 @@ int aob_export_split(const aob_model_t *model, const char *out_dir)
             strip_cursor[oi][si] = running_strip;
 
             for (int k = 0; k < surf->n_indices; k++) {
-                uint16_t triple[3] = { surf->indices[k], surf->uv_indices[k], surf->argb_indices[k] };
+                uint16_t triple[3] = { surf->indices[k], surf->uv_indices[k], (uint16_t)aob_surf_argb_abs(model, obj, surf->argb_indices[k]) };   /* (1182) still global */
                 fwrite(triple, sizeof(uint16_t), 3, fi);
             }
             running_index += surf->n_indices;

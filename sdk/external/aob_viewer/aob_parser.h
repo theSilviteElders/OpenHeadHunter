@@ -142,6 +142,13 @@ typedef struct {
     int           argb_base;
     int           argb_count;
 
+    /* (1182) nver_table[] range of this object's own NVER block. An
+     * object's NVER count is not its POIN count (JACK.AOB All_Head: 360 / 521):
+     * the SIND triple's third member indexes the normals of a lit object the
+     * way it indexes the ARGB table of an unlit one. */
+    int           nver_base;
+    int           nver_count;
+
     /* LINK is a run-length-encoded PER-VERTEX bone table, not "one bone per
      * SURF" as earlier sessions assumed — ground truth from the real
      * engine's skin-transform code (FUN_8c0105ac): each raw u32 entry packs
@@ -308,6 +315,8 @@ typedef struct {
      * LINK run table. Normals are real, per-vertex and bone-skinned.
      * (0,0,0) means the object carried no NVER block. */
     float        vert_normals[AOB_MAX_VERTICES * 4][3];
+    float        nver_table[AOB_MAX_VERTICES * 4][3];   /* (1182) as the file has them */
+    int          n_nver;
     float        draw_vert_normals[24576][3];
     uint32_t     draw_indices[AOB_MAX_INDICES * 4];
     int          n_draw_indices;
@@ -410,4 +419,12 @@ void aob_apply_bwgt_blend(aob_model_t *model);
 /*
  * aob_print_info  — dump a human-readable summary to stdout.
  */
-void aob_print_info(const aob_model_t *model);
+void aob_print_info(const aob_model_t *model);/* (1182) the absolute ARGB index of a corner's raw third SIND member, as
+ * the old post-parse rebase computed it (0 when out of range). */
+static inline int aob_surf_argb_abs(const aob_model_t *m, const aob_object_t *o, int raw)
+{
+    int ai = raw + o->argb_base;
+    return (ai >= 0 && ai < m->n_argb) ? ai : 0;
+}
+
+

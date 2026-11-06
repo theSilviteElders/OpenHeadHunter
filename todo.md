@@ -69005,3 +69005,13 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Der eigene Parser von `aob_viewer` ist nicht angepasst.
   - `aob_corner_argb`'s „lit“-Prüfung nimmt weiter `vert_normals[vi]`.
 - **Header-Struktur geändert:** nach dem Wechsel alle `.o` löschen.
+
+**Nachtrag (1182) — `aob_viewer` ebenso, (1183) API[219]:**
+- `sdk/external/aob_viewer/aob_parser.c/.h`: `nver_table` und je Objekt `nver_base`/`nver_count`. `argb_indices[]` bleibt roh (objektlokal); die ARGB-Basis rechnet `aob_surf_argb_abs()` an den beiden Leserstellen ein (Eckenaufbau, `aob_export.c`).
+  - Die Eckennormale kommt aus dem dritten Index (`HH_CORNER_NORMAL_OLD=1` = alt).
+  - `--export-split` von JACK.AOB ist byteidentisch zu vorher (`surf_indices.bin`).
+  - Die Viewer-Animation rechnet keine Normalen neu.
+  - Der Namensfehler aus (1179) betrifft den Viewer nicht: dort beginnt jedes NAME ein eigenes Objekt.
+- **Nebenbefund:** `NLNK` ist der Knochen-Lauf-Index der **Normalen** (vom Viewer gelesen, nicht genutzt). Die Normalen haben also auch eine eigene Knochenzuordnung. Beide Port-Wege drehen eine Normale weiter mit dem Knochen ihrer Ecke; für einknochige Teile wie den Kopf ist das gleich. Offen für Nähte über Knochengrenzen.
+- **(1183) API[219]** (Mitnahmevolumen Aufzug/Plattform, FUN_8c024de8): einzige Aufrufer in SXX_LAB_ELEVATOR, das nur auf cd2 liegt. `INERT:`-Begründung im Kommentar (WIP `asb_api.c`).
+- **(1183) `jack_scope_1st_mission.png`:** Das Original hält die Pistole senkrecht neben dem Kopf; der Port mit `HH_AIM_TEST` streckt die Arme nach vorn. Welche Eingabe zum Originalbild führte (Bereitschaft, Seitwärtsmodus aus (1133), Zielen), ist unbekannt. Nicht entscheidbar ohne diese Angabe.

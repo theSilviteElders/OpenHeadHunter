@@ -946,6 +946,15 @@ static void parse_tagstream(aob_model_t *model,
              * measured over a 400-file sample, 0 of 74 NVER blocks appear
              * before their own POIN, so no deferral is needed (unlike SIND
              * and BWGT, which genuinely do come early). */
+            /* (1182) the table as the file has it, see aob_object_t.nver_base */
+            if (cur_obj && cur_obj->nver_count == 0) cur_obj->nver_base = model->n_nver;
+            for (int i = 0; i < n && model->n_nver < AOB_MAX_VERTICES * 4; i++) {
+                model->nver_table[model->n_nver][0] = tmp_verts[i][0];
+                model->nver_table[model->n_nver][1] = tmp_verts[i][1];
+                model->nver_table[model->n_nver][2] = tmp_verts[i][2];
+                model->n_nver++;
+                if (cur_obj) cur_obj->nver_count++;
+            }
             for (int i = 0; i < n && i < last_poin_n; i++) {
                 int vi = last_poin_base + i;
                 if (vi < 0 || vi >= AOB_MAX_VERTICES * 4) break;
@@ -1115,8 +1124,10 @@ static void parse_tagstream(aob_model_t *model,
                 int ui = (int)surf->uv_indices[k] + obj->uv_base;
                 surf->uv_indices[k] = (uint16_t)((ui >= 0 && ui < model->n_uv) ? ui : 0);
 
-                int ai = (int)surf->argb_indices[k] + obj->argb_base;
-                surf->argb_indices[k] = (uint16_t)((ai >= 0 && ai < model->n_argb) ? ai : 0);
+                /* (1182) argb_indices[] stays RAW (object-local): the same
+                 * third member also names the normal of a lit object, so the
+                 * ARGB base is added where the colour is read
+                 * (aob_surf_argb_abs) instead of here. */
             }
         }
     }
@@ -1313,7 +1324,8 @@ static void build_draw_verts(aob_model_t *model)
 
                     int uv_idx = surf->uv_indices[idx];
                     if (uv_idx >= model->n_uv) uv_idx = 0;
-                    int argb_idx = surf->argb_indices[idx];
+                    int argb_raw = surf->argb_indices[idx];
+                    int argb_idx = aob_surf_argb_abs(model, obj, argb_raw);   /* (1182) */
                     uint32_t argb = (model->n_argb > 0 && argb_idx < model->n_argb)
                                     ? model->argb_table[argb_idx]
                                     : model->all_vertices[poin_idx].argb;
@@ -1400,6 +1412,12 @@ static void build_draw_verts(aob_model_t *model)
                          * and subtract the transformed origin. */
                         {
                             const float *nsrc = model->vert_normals[poin_idx];
+                            /* (1182) a lit object's corner names its normal
+                             * through the SIND third member, not its vertex */
+                            if (obj->nver_count > 0 && argb_raw < obj->nver_count &&
+                                obj->nver_base + argb_raw < model->n_nver &&
+                                !getenv("HH_CORNER_NORMAL_OLD"))
+                                nsrc = model->nver_table[obj->nver_base + argb_raw];
                             float ox, oy, oz, tx, ty, tz;
                             aob_transform_point_rigid(model, 0, 0, 0,
                                                       rigid_bone, &ox, &oy, &oz);

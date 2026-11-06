@@ -1,4 +1,5 @@
 /* bike.c -- see bike.h.  A stand-in, not a port. */
+#include "rumble.h"
 #include "bike.h"
 #include "game_mode.h"
 #include "asb_vm.h"
@@ -900,6 +901,15 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (ang < BK_HIT_GRAZE && fabsf(g.speed) > 1000.0f)   /* BIKE_CRASH_1 nur frontal */
                 pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
             float before = g.speed;
+            /* (1164) the hard branch's rumble, 0x8c041ddc: FUN_8c1154c0(9.5*x, 2)
+             * for dv > 40 with x = clamp(.., 0.1..1). The port has no dv per
+             * substep: km/h of the speed lost and the sev formula from (731). */
+            if (ang < BK_HIT_GRAZE) {
+                float dv = fabsf(before) * (1.0f - damp) * BK_KMH_PER_UPS;
+                float x = 0.7f * (dv - 10.0f) / 190.0f;
+                if (x > 1.0f) x = 1.0f;
+                if (dv > 40.0f && x > 0.1f) rumble_request((int)(x * 9.5f), 2);
+            }
             g.speed *= damp;
             if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Wand: Winkel %.2f (%.0f Grad), Daempfung %.2f, Tempo %.0f -> %.0f\n",
                                                  ang, ang * 90.0, damp, before, g.speed);

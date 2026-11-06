@@ -68658,3 +68658,13 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - mit `opt_vibration=0` keine.
   - Kampftest 10, Regression 11/15/27 err=0.
   - Am echten Pad nicht geprüft (headless kein Gerät).
+
+## (1165) Berichtigung zu (1148): FUN_8c0b4306 ist kein Heilgegenstand, sondern der Bossregisseur des Schiffsdecks (cd2)
+
+- **Lift** 0x8c0b4328..: Solange `G_8c151be8` gesetzt ist und die HP (`0x8c2e1ab0`) > 0 sind, zeigt die Funktion **in jedem Bild** die HP-Leiste (`FUN_8c07cac4(1, 0)`).
+  - Fallen die HP unter die beim Start gemerkte Schwelle `G_8c25c0f4` (0x8c0b412e: `= HP`), setzt sie die Schwelle auf −1000 und zeigt einmal einen Modaldialog (FUN_8c0a8600, `Font_Big`, Text `G_8c2e31bc`).
+  - Dann folgen eine Drehung mit sin · 30° (FUN_8c09acc8) und eine Lage an Jacks Fußpunkt (0x8c2e1a64 → `G_8c2e1a38[0x1b8]`).
+  - „Steigende HP“ kommt nicht vor.
+- **Modul:** Setzer von `G_8c151be8` sind nur 0x8c0b3fcc (1), 0x8c0b42aa/0x8c0b4d74 (0), also der Block 0x8c0b3f..0x8c0b4f. Laut `asb_api.c` (537) ist das der Regisseur der Bossbegegnung `SXX_SHIP_DECK_BOSS` („Boss_Flag“, „Font_Big“); er liegt nur auf cd2 und ist **außerhalb des Rahmens**.
+- **Folge:** Für cd1 bleiben als Zeiger der HP-Leiste nur die Alarmregel (gebaut, (1148)) und der Levelreset. Kein Bau.
+- Dabei kam auch `DAT_8c14adac` aus (1164) vor: Sein Schreiber 0x8c0b42c0 liegt im selben Block, also ist es ein Bossschalter. Auf cd1 ist es nie gesetzt; die Rüttelregel am Treffer gilt dort immer.

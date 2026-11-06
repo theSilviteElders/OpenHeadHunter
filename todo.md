@@ -69071,3 +69071,10 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - `NLNK` (Knochen der Normalen) nennt in jedem JACK.AOB-Objekt dieselben Knochen wie `LINK` (Kopf 6/6, Körper 1..6/1..6); die Lauflängen zählen etwas anderes. Die Lichtkante auf Jacks Gesichtsmitte kommt also nicht von falschen Knochen. Bei niedrig aufgelöstem Gesicht und Seitenlicht ist sie plausibel.
   - Motorradzweig des Radarpfeils (0x8c0b3104, Modus 6: Gier aus der Matrix von `G_8c2e1570`): gleichwertig, solange Jack mit dem Motorrad dreht.
   - Angela (AngelaAtBar) und Lab_Guard haben je nur einen OBLI-Satz; (1185) ändert an ihnen nichts. Betroffen sind vor allem die Verkehrsautos (S27_HQ_1, Index 13); die Sondenkamera fand sie bis Bild 400 nicht.
+
+**Nachtrag (1186) — Lichtkern gegen den Port, Glied für Glied gleich:**
+- FUN_8c0c6dd8 (einziger Aufrufer von FUN_8c01047c, 0x8c0c6fca), je NOLK-Lauf (0x8c0c6f24..0x8c0c6fb4): OBLI-Satz `r11 = Basis + idx·16`, `fr15 = rec+4` (diffus), `fr14 = rec+8` (Intensität), `fr13 = rec+12` (Boden).
+- Je Licht k die Matrixzeile (`dir_k·fr15`, `fr14·skalar_k`) mit `dir_k` vorher per Zeilen-Skalarprodukt in den Knochenraum gedreht (0x8c0c6ec0..ef0) und `skalar_k` aus der Liste bei `S[0xc4]`; übrige Zeilen 0.
+- Der Kern: `(n, 1)·Zeile`, Maximum über vier Bahnen und `fr13`.
+- Das ist exakt `lighting.c`s `d = diffuse·dot + intensity·scal`, max mit `floor`. Der fehlende Faktor 0,75 an Jacks Rücken steckt also in den **Eingängen** (Richtung, Skalar oder Normale), nicht in der Formel.
+- **Für die Live-Messung:** Haltepunkt bzw. Lesung am Ziel `r4` des Aufrufs 0x8c0c6fca (`S[0x94]` von FUN_8c0c6dd8) für Jacks Objekt, dazu die Zeilen bei `r15+16` (vier Lichter × (x, y, z, w)). Damit lassen sich Richtung und Skalar der Sonne im Original direkt mit dem Port vergleichen.

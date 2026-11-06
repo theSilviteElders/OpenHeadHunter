@@ -445,6 +445,23 @@ void hero_weapon_tick(GameObject *hero, float g)
 {
     if (!hero || !hero->aob_model) return;
     AOBModel *m = hero->aob_model;
+    {   /* (1188) HH_HERO_BONE_DUMP=<frame>: object matrix and, per bone slot,
+         * the node's world matrix -- the port side of the Flycast read in
+         * jack_bones.py (obj+0x180) */
+        static long at = -2; static long fr = 0;
+        if (at == -2) { const char *e = getenv("HH_HERO_BONE_DUMP"); at = e ? atol(e) : -1; }
+        if (at >= 0 && ++fr == at) {
+            fprintf(stderr, "[bone] Held Lage (%.1f, %.1f, %.1f) Gier %.3f\n", hero->pos[0], hero->pos[1], hero->pos[2], hero->rot[1]);
+            for (int sl = 0; sl < AOB_MAX_BONE_SLOTS; sl++) {
+                int ni = m->slot_to_node[sl];
+                if (ni < 0 || ni >= m->node_count) continue;
+                const float *w = m->nodes[ni].world_matrix;
+                fprintf(stderr, "[bone] Platz %2d %-20s", sl, m->nodes[ni].name);
+                for (int k = 0; k < 12; k++) fprintf(stderr, " %8.3f", w[k]);
+                fprintf(stderr, "\n");
+            }
+        }
+    }
     {   /* (1173) HH_HERO_SURF_DUMP=<frame>: Jack's surfaces, node name, texture, visible */
         static long at = -2; static long fr = 0;
         if (at == -2) { const char *e = getenv("HH_HERO_SURF_DUMP"); at = e ? atol(e) : -1; }

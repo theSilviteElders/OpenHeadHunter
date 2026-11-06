@@ -69061,3 +69061,13 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Nur `SunLight` und `Spotlight_BAR_04` (FAER 426); der Spot verfehlt Jack, siehe (1168). Jack hängt an Sonne und Untergrenze: `d = 1,5·dot + 0,5·1,0` (OBLI (0; 1,5; 0,5; 0,2)), Flächenfarbe Weiß (texturiert), Tönung 1.
   - Seit (1182) trifft die Sonne seinen Rücken über die richtigen Normalen (Shirt 24 → 60). Das Original zeigt 45, es fehlt also ein Faktor von etwa 0,75.
   - Aus dem ROM nicht weiter einzugrenzen. **Nächster Schritt:** live in Flycast (Spielstand `villa_1156_mansion2.state`) die Intensitäten lesen, die FUN_8c01047c für Jacks Rückenecken ablegt. Das Ziel ist `r4` des Aufrufs, also ein Haltepunkt bzw. eine Speicherlesung am Puffer.
+
+## (1187) Radar: Pulszähler je Kontakt-Satz (DC +0x24) statt einer gemeinsamen Phase; Kleinbefunde
+
+- **ROM** 0x8c0b2e9a..0x8c0b2efc: Der Zähler steht im Pool-Satz selbst (+0x24, 0..20, +1 je Bild, über 20 → 0) und beginnt bei 0, wenn der Satz angelegt wird. Jeder Kontakt pulsiert also in eigener Phase. Point-Blips (+0x18 = 0) laufen über einen anderen Zweig (0x8c0b3068).
+- **Gebaut** (`hud_radar.c`): `RadarBlip.pulse`/`pulse_acc` (genullt in `blip_claim`), gezählt in DC-Bildern, nur für Objekt-Sätze des Pools. Der Ersatzweg ohne Pool behält die gemeinsame Phase aus (1178). Kontrollarm `HH_RADAR_PULSE_GLOBAL=1`.
+- **Gemessen:** S48_HQ_2 nutzt den Pool (Sonde `HH_RADAR_TRACE`: Pool-Blip 3, Gegner 3). Regression err=0.
+- **Geprüft, kein Handlungsbedarf:**
+  - `NLNK` (Knochen der Normalen) nennt in jedem JACK.AOB-Objekt dieselben Knochen wie `LINK` (Kopf 6/6, Körper 1..6/1..6); die Lauflängen zählen etwas anderes. Die Lichtkante auf Jacks Gesichtsmitte kommt also nicht von falschen Knochen. Bei niedrig aufgelöstem Gesicht und Seitenlicht ist sie plausibel.
+  - Motorradzweig des Radarpfeils (0x8c0b3104, Modus 6: Gier aus der Matrix von `G_8c2e1570`): gleichwertig, solange Jack mit dem Motorrad dreht.
+  - Angela (AngelaAtBar) und Lab_Guard haben je nur einen OBLI-Satz; (1185) ändert an ihnen nichts. Betroffen sind vor allem die Verkehrsautos (S27_HQ_1, Index 13); die Sondenkamera fand sie bis Bild 400 nicht.

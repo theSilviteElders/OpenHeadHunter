@@ -124,6 +124,7 @@ static int      g_argb_dst_count;
 static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
 /* (406) Wie oft wurde ein externes Prop gesucht, und wie oft vergeblich? */
 static int      g_prop_tries, g_prop_missing;
+static int      g_corner_argb_objs, g_corner_argb_rejected;   /* (1169) */
 static int      g_no_uv_objs;
 static int      g_inma_inline, g_inma_empty, g_inma_seen, g_inma_nogate;
 static int      g_inma_noname, g_inma_nomatr;
@@ -242,6 +243,8 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
                   for (int i = 0; i < cnt && offset + 4 <= end; i++) {
                       uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
                       if (i == 0) model->surf_argb[si] = col;
+                      if (model->argb_count < AOB_MAX_ARGB)        /* (1169) the ROM's table */
+                          model->argb_table[model->argb_count++] = col;
                       int vi = vbase + i;
                       if (vi >= 0 && vi < AOB_MAX_VERTICES)
                           model->vert_argb[vi] = col;
@@ -575,15 +578,18 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 store = AOB_MAX_INDICES - model->index_count;
             if (store < 0) store = 0;
             for (int i = 0; i < store; i++) {
-                uint16_t vi, uv_idx;
+                uint16_t vi, uv_idx, argb_idx;
                 memcpy(&vi, data + offset + i * 6,     2);
                 memcpy(&uv_idx, data + offset + i * 6 + 2, 2);
+                memcpy(&argb_idx, data + offset + i * 6 + 4, 2);   /* (1169) FUN_8c0b935c: the corner's ARGB index */
                 model->uv_indices[model->index_count] = uv_idx;
+                model->argb_indices[model->index_count] = argb_idx;
                 model->indices[model->index_count++] = vi;
             }
             offset += payload;
             if (offset > end) offset = end;
             model->has_explicit_uvs = 1;
+            model->has_explicit_argb = 2;   /* (1169) provisional, validated at the object's end */
             if (model->surface_count > 0)
                 model->surf_idx_count[model->surface_count - 1] = store;
             break;
@@ -662,6 +668,8 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                   for (int i = 0; i < cnt && offset + 4 <= end; i++) {
                       uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
                       if (i == 0) model->surf_argb[si] = col;
+                      if (model->argb_count < AOB_MAX_ARGB)        /* (1169) the ROM's table */
+                          model->argb_table[model->argb_count++] = col;
                       int vi = vbase + i;
                       if (vi >= 0 && vi < AOB_MAX_VERTICES)
                           model->vert_argb[vi] = col;
@@ -1030,6 +1038,23 @@ done:
      * COLA-Fall. Passt die Laenge nicht, wird die Bank verworfen statt
      * halb angewandt: eine falsch zugeordnete Farbe waere schlimmer als
      * gar keine. */
+    /* (1169) The strip corners' colours by their own ARGB index, as the ROM
+     * reads them (FUN_8c0b935c) -- not the ARGB entries laid onto the
+     * vertices in file order, which put Stern Mansion's baked wall light on
+     * the wrong corners (hard yellow columns instead of the soft gradient of
+     * the original). Valid only if every index lands in the table; else the
+     * old per-vertex colours stay. HH_ASW_CORNER_ARGB=0 = the old way. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *e = getenv("HH_ASW_CORNER_ARGB"); on = !(e && e[0] == '0'); }
+        if (model->has_explicit_argb == 2) {
+            int ok = on && model->argb_count > 0;
+            for (int i = 0; ok && i < model->index_count; i++)
+                if (model->argb_indices[i] >= model->argb_count) ok = 0;
+            model->has_explicit_argb = ok ? 1 : 0;
+            if (ok) g_corner_argb_objs++; else if (model->argb_count > 0) g_corner_argb_rejected++;
+        }
+    }
     if (g_argb_dst_count > 0) {
         int *sl = (int *)malloc(sizeof(int) * (size_t)g_argb_dst_count);
         if (sl) {
@@ -2287,6 +2312,7 @@ int asw_saturate_vertex_colors(float percent)
                              | ((uint32_t)ch[0] << 16)
                              | ((uint32_t)ch[1] <<  8)
                              |  (uint32_t)ch[2];
+            if (k < m->argb_count) m->argb_table[k] = m->vert_argb[vi];   /* (1169) */
         }
         touched++;
     }
@@ -2321,6 +2347,7 @@ int asw_shift_vertex_colors(float delta)
                              | ((uint32_t)ch[0] << 16)
                              | ((uint32_t)ch[1] <<  8)
                              |  (uint32_t)ch[2];
+            if (k < m->argb_count) m->argb_table[k] = m->vert_argb[vi];   /* (1169) */
         }
         touched++;
     }
@@ -2346,6 +2373,7 @@ int asw_apply_color_state(int group, int level)
             int vi = m->argb_slots[k];
             if (vi >= 0 && vi < AOB_MAX_VERTICES)
                 m->vert_argb[vi] = src[k];
+            if (k < m->argb_count) m->argb_table[k] = src[k];   /* (1169) */
         }
         m->cola_level = level;
         touched++;
@@ -4204,6 +4232,9 @@ done:
                         "LMAP-Objekte insgesamt %d\n",
                 g_cola_objs, g_cola_match, g_cola_with_lmap,
                 g_cola_kept, g_cola_mismatch, g_lmap_objs);
+    fprintf(stderr, "[asw] Eckfarben nach ARGB-Index (1169): %d Objekte, %d verworfen (Index ausserhalb)\n",
+            g_corner_argb_objs, g_corner_argb_rejected);
+    g_corner_argb_objs = g_corner_argb_rejected = 0;
     g_cola_objs = g_cola_match = g_cola_with_lmap = g_lmap_objs = 0;
     g_cola_kept = g_cola_mismatch = 0;
     fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
@@ -4228,6 +4259,41 @@ int asw_load_to_global(const char *path)
     int n = asw_load(path, mgr);
     if (n > 0 && path)
         snprintf(g_asw_current_path, sizeof(g_asw_current_path), "%s", path);
+    {   /* (1169) HH_HIDE_OBJ=<name part>: hide matching objects -- a probe to
+         * find which object draws something on screen */
+        const char *h = getenv("HH_HIDE_OBJ");
+        for (int i = 0; h && h[0] && i < mgr->count; i++) {
+            GameObject *o = mgr->slots[i];
+            if (o && o->name[0] && strcasestr(o->name, h)) {
+                if (getenv("HH_HIDE_OBJ_DUMP") && o->aob_model) {
+                    const AOBModel *m = o->aob_model;
+                    fprintf(stderr, "[asw]   COLA Zustaende %d Breite %d Gruppe %d Stufe %d, Ecken %d, vert_argb[0..3] %08x %08x %08x %08x\n",
+                            m->cola_states, m->cola_width, m->cola_group, m->cola_level, m->vertex_count,
+                            m->vert_argb[0], m->vert_argb[1], m->vert_argb[2], m->vert_argb[3]);
+                    for (int si = 0; si < m->surface_count; si++)
+                        fprintf(stderr, "[asw]   Flaeche %d Tex '%s' Env '%s' argb %08x add %d alpha %d Idx %d\n", si,
+                                m->surf_texture[si], m->surf_env_texture[si], m->surf_argb[si],
+                                m->surf_additive[si], m->surf_has_alpha[si], m->surf_idx_count[si]);
+                    continue;
+                }
+                o->flags &= ~OBJ_FLAG_VISIBLE;
+                fprintf(stderr, "[asw] HH_HIDE_OBJ: '%s' ausgeblendet\n", o->name);
+            }
+        }
+    }
+    if (getenv("HH_WORLD_NORMALS_DUMP")) {   /* (1169) which world objects carry normals (= get lit) */
+        for (int i = 0; i < mgr->count; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o || !o->aob_model) continue;
+            const AOBModel *m = o->aob_model;
+            int nn = 0;
+            for (int v = 0; v < m->vertex_count && v < AOB_MAX_VERTICES; v++)
+                if (m->vert_normals[v][0] != 0 || m->vert_normals[v][1] != 0 || m->vert_normals[v][2] != 0) nn++;
+            fprintf(stderr, "[asw] OBJ %4.4s %3d '%s' Ecken %d mit Normalen %d ARGB %d expl %d Mitte (%.0f %.0f %.0f) r %.0f\n",
+                    (const char *)&o->data_tag, i, o->name, m->vertex_count, nn, m->argb_count, m->has_explicit_argb,
+                    o->bounds[0], o->bounds[1], o->bounds[2], o->bounds[3]);
+        }
+    }
     if (g_asw_lights.count > 0) {
         int by_type[4] = {0,0,0,0};
         for (int i = 0; i < g_asw_lights.count; i++) {

@@ -69089,3 +69089,44 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - `HH_HERO_BONE_DUMP=<Bild>` (`hero_weapon.c`): Jacks Lage, Gier und je Knochenplatz die Weltmatrix (3×4).
   - Villa-Stelle Bild 500: Platz 4/5 kippen deutlich nach vorn (z-Spalte −0,25/−0,55).
 - **Gegenstück für Flycast:** `.claude/work/jack_bones.py <1ST_READ.BIN> [n]`. Es findet Prozess und RAM-Basis selbst und druckt Heldenlage, `obj+8`, `obj+0x1c4..0x1cc`, die Lichtbindung `obj+0x1b0`, den Knochenblock hinter `obj+0x180` (je 12 Floats; das Layout ist noch zu bestätigen) und die aktive Kamera.
+
+## (1189) Jacks +30 % GELÖST: der Spot-Kegeltest war umgedreht. Live-Messung der DC-Intensitäten bestätigt es
+
+**Messung am Original** (Flycast, Spielstand Villa, Jack an der same_spot-Stelle):
+- `obj+0x180` ist bei Jack 0. Die Knochenmatrizen kommen bei den übrigen Aufrufern von FUN_8c0c3fa4 aus `0x8c270e18` (Sichtraum, 48 Byte je Matrix) oder aus `Satz + 32`.
+- Die Intensitäten legt FUN_8c0c3fa4 (0x8c0c42b4) über FUN_8c0c7216 → FUN_8c0c6dd8 → FUN_8c01047c in den Puffer **`0x8c25f3a0`**:
+  - erst die gehäuteten Punkte (Schritt **16**, `POIN·16`);
+  - danach eine 1,0 (Farbsatz-Kopf);
+  - danach je NVER-Eintrag ein Float.
+- Werkzeug `.claude/work/dc_inten.py <1ST_READ.BIN> <POIN> <NVER>` fängt den Puffer ab, wenn ein Objekt mit passender Länge hineingeschrieben wurde. Normal_Body: 483/499, 13 Treffer in 6000 Lesungen, Ablage `.claude/work/dc_inten_villa_body.txt`.
+- Die veröffentlichte Flächenfarbe `*0x8c150dfc + 0x20` steht konstant auf Basis (1, 1, 1, 1), Offset (1, 0, 0, 0).
+
+**Vergleich je Normale** (Port-Sonde `HH_INTEN_DUMP=<Bild>[:<Knoten>]` in WIP `object.c`, Datei `.claude/work/port_inten.txt` mit Wert und Weltnormale; `lighting.c` legt dafür `hh_light_last_best` ab):
+
+| | Mittel | an der Untergrenze |
+|---|---|---|
+| DC | 0,596 | 190 von 499 |
+| Port vorher | 0,803 | 43 von 499 |
+
+- Die DC-Werte passen mit den **Port-Normalen** auf 0,014 genau zu `1,5·(n·L) + 0,5` (`.claude/work/fit_light.py`) mit L = (−0,02; 0,93; −0,35), der Gegenrichtung der Sonne. Original und Port verwenden also dieselben Normalen, und im Original beleuchtet **nur die Sonne** Jack.
+- Die Port-Werte passen zu **keinem** einzelnen Richtungslicht (0,315).
+
+**Ursache, ROM** FUN_8c0c6b28, 0x8c0c6c84..0x8c0c6cd8 (Typ 1 = Spot), mit `c = dir · normiert(Licht − Ecke)`:
+- `c > 0` → 0, die Ecke liegt hinter dem Spot;
+- `u = c + 1` (0 auf der Achse, 1 bei 90°); `u > FALL (+0x3c)` → 0;
+- `u > HOTS (+0x38)` → Stärke · `(FALL − u)/(FALL − HOTS)`.
+
+Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchtete jeder Spot den ganzen Halbraum vor sich aus. In der Villa stand Jack 78° neben der Achse von `Spotlight_BAR_04` und wurde mit voller Stärke beleuchtet.
+
+**Gebaut** (`lighting.c`): ROM-Kegeltest, Kontrollarm `HH_SPOT_CONE_OLD=1`.
+
+**Gemessen:**
+- Normal_Body im Mittel **0,594** (DC 0,596), Untergrenze 184 (DC 190). Die Restabweichung je Normale von 0,069 entspricht der Pose (Port im Schritt, Original stehend).
+- Villa-Bildausschnitt: Shirtrücken alt 36 → neu 21, Original 19. Oberarm alt 116 → 53. Jeans 7 zu 13 im Original (Pose).
+- S05_LAB hat keinen Spot und bleibt bitgleich. Regression err=0, Kampftest 10.
+
+**Damit erledigt:**
+- das „+30 %“ aus (1184)–(1188);
+- die Vermutung „Pose als Hauptverdacht“ aus (1188): nur die Restabweichung kommt von der Pose.
+
+**Lehre:** Eine Formel, die Glied für Glied gleich ist (1186), schließt keinen Fehler in einer **Bedingung** davor aus. Den Ausschlag gab die gemessene Zwischengröße (Intensität je Normale), nicht das Endbild.

@@ -68719,3 +68719,38 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
 - HQ_3 Bild 600: Jacks Schultern, Arm und die Wache dahinter heller.
 - S05_LAB Bild 500: unverändert, Shirt (26,29,36) wie in (1157).
 - Regression 11/15/27 err=0, Kampftest 10.
+
+## (1169) Levelgeometrie nahm die Eckfarben in Dateireihenfolge statt nach dem ARGB-Index der Streifenecke: vorgebackenes Licht an den falschen Ecken. Gegenprobe an derselben Stelle im Original
+
+**Vergleichsbild:**
+- `original_screenshots/stern_mansion_same_spot.png` (Nutzer, Flycast, 1920 × 1440).
+- Jack, Kamera und Ziel live gelesen: Jack (25400,5, 640, 57067,9) Gier 0,160; Kamera (25361,8, 741,7, 57415,8) Gier 3,031 Nick 0,142.
+- Spielstand: `.claude/work/flycast/villa_1156_mansion2.state`.
+- Port mit identischer Kamera: `HH_HERO_GOTO="100:25400.5:560:57067.9:0.160" HH_CAM_AT="25361.8,741.7,57415.8:25400.0,692.2,57071.4" HH_CAM_AT_FROM=100 HH_CAM_FOV=51.28` (neu: `HH_CAM_FOV`, `sdk/impl/camera.c`; Brennweite 500 ↔ 51,28° senkrecht).
+
+**Befund:**
+- Der Teppich stimmt auf die Einheit (193,133,85 / 192,134,85), Kamera und Farbbank sind also gleich.
+- Die Raumwand `L022Lounge_Roomwallr` (Textur `house_wall_tile128`, keine Normalen, unbeleuchtet) zeigte im Port harte gelbe Lichtsäulen. Im Original ist es ein weicher Verlauf. Gefunden mit den neuen Sonden `HH_HIDE_OBJ=<Name>` (und `HH_HIDE_OBJ_DUMP=1`: Flächen, COLA, Eckfarben) sowie `HH_WORLD_NORMALS_DUMP=1`.
+- **Ursache:** Der ASW-Lader legte die ARGB-Einträge der Reihe nach auf die Ecken (`vbase + i`), und der zweite SIND-Leser warf das dritte Glied des Tripels weg („u16 pad“). FUN_8c0b935c liest es aber als ARGB-Index der Streifenecke; so macht es der AOB-Leser seit (1154) auch.
+
+**Gebaut** (`asw_loader.c`):
+- ARGB-Einträge zusätzlich in `argb_table` (Dateireihenfolge = Tabellenindex).
+- Das dritte SIND-Glied nach `argb_indices`; `has_explicit_argb` erst am Objektende, wenn alle Indizes in die Tabelle fallen.
+- Die drei Farbschreiber (API[406] Kontrast, API[407] Helligkeit, COLA-Zeile) halten `argb_table[k]` mit `vert_argb[argb_slots[k]]` gleich.
+- Kontrollarm `HH_ASW_CORNER_ARGB=0`. Logzeile `[asw] Eckfarben nach ARGB-Index`: Villa 336/336, S05_LAB 365, HQ_3 689 Objekte, keines verworfen.
+
+**Gemessen** (Villa, gleiche Stelle):
+
+| Fläche | Original | neu | alt |
+|---|---|---|---|
+| Wand rechts | 63,63,57 | 62,62,56 | 102,93,64 |
+| Wand links | 65,64,57 | 66,64,57 | 71,67,57 |
+| Holzboden | 54,52,44 | 52,50,43 | 47,49,49 |
+
+- S05_LAB: Gitterschatten kräftiger. HQ_3: kaum verändert.
+- Regression 11/15/27 err=0, Kampftest 10.
+
+**Offen an dieser Stelle:**
+- Die Birnen des Kronleuchters (`L051Lounge_52Flare..`) leuchten im Original, im Port bleiben sie dunkel.
+- Jack ist im Port etwa 23 % dunkler (Shirt 36 gegen 47).
+- Im Port schweben rote Zielmarken.

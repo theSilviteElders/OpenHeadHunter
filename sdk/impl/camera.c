@@ -237,6 +237,21 @@ void camera_update(Camera *cam, float dt)
 
 void camera_apply(Camera *cam)
 {
+    /* (1169) HH_CAM_FOV=<deg>: force the vertical field of view -- a probe
+     * for same-camera comparisons with the original (focal 500 at 480 lines
+     * = 51.28 deg); the script's camera slot otherwise overrides the cfg. */
+    {
+        static float fov = -2.0f;
+        if (fov == -2.0f) { const char *e = getenv("HH_CAM_FOV"); fov = e ? (float)atof(e) : -1.0f; }
+        if (fov > 0.0f) {
+            float r = fov * 3.14159265f / 180.0f;
+            int win_w0, win_h0; kmyGetDisplayRegionSize(&win_w0, &win_h0);
+            float asp = (win_w0 > 0 && win_h0 > 0) ? (float)win_w0 / (float)win_h0 : cam->aspect;
+            cam->fov_y = cam->target_fov = r;
+            mat4_perspective(cam->proj, r, asp, cam->near_clip, cam->far_clip);
+            cam->aspect = asp;
+        }
+    }
     // Sync viewport and aspect ratio to the actual window size each frame
     int win_w, win_h;
     kmyGetDisplayRegionSize(&win_w, &win_h);

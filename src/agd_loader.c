@@ -2,6 +2,7 @@
 // "AGD" section for the confirmed byte layout and discovery/verification
 // writeup.
 
+#include "level_flags.h"
 #include "hull_world.h"
 #include "agd_loader.h"
 #include "head_look.h"
@@ -1020,7 +1021,7 @@ static void door_post_init(AgdDoorRecord *rec, GameObject *obj)
     asb_bind_object_to_named_light(rec->handle, "SunLight", 1.0f);
     obj->state_machine = 0x37;
 
-    int key = (int)rec->id;
+    int key = level_flag_door((int)rec->id);   /* (1181) FUN_8c094d98 at 0x8c055090 */
     uint16_t f = rec->flags;
     if (f & 2) f |= 1;
     if (!asb_cond_flag_query(0x20, key)) {
@@ -1233,10 +1234,10 @@ int agd_item_spawn_all(const AgdFile *file)
 
         int any_clear_before = 0;
         for (int k = group_start; k < i; k++)
-            if (!asb_cond_flag_query(0x50, k)) { any_clear_before = 1; break; }
+            if (!asb_cond_flag_query(0x50, level_flag_item(k))) { any_clear_before = 1; break; }   /* (1181) FUN_8c094db6 */
 
         uint8_t cls;
-        if (!asb_cond_flag_query(0x50, i)) cls = any_clear_before ? 4 : 7;
+        if (!asb_cond_flag_query(0x50, level_flag_item(i))) cls = any_clear_before ? 4 : 7;
         else if (i == group_end && !any_clear_before) cls = 3;
         else cls = 0;
 
@@ -1361,13 +1362,13 @@ float agd_loat_radius_sq(int i)
 int agd_loat_enabled(int i)
 {
     if (i < 0 || i >= g_loat_count) return 0;
-    return asb_cond_flag_query(0x30, i) ? 1 : 0;
+    return asb_cond_flag_query(0x30, level_flag_loat(i)) ? 1 : 0;   /* (1181) FUN_8c094de2 */
 }
 
 void agd_loat_set_enabled(int i, int on)
 {
     if (i < 0 || i >= g_loat_count) return;
-    asb_cond_flag_write(0x30, i, on ? 1 : 0);
+    asb_cond_flag_write(0x30, level_flag_loat(i), on ? 1 : 0);
 }
 
 float agd_loat_runtime(int i)
@@ -1414,12 +1415,13 @@ int agd_loat_register_all(const AgdFile *file)
 
         /* Bank 0x40 is the one-shot init guard: a room re-entered keeps the
          * enabled state it was left in, instead of resetting to the file's. */
-        if (!asb_cond_flag_query(0x40, i)) {
-            asb_cond_flag_write(0x40, i, 1);
-            asb_cond_flag_write(0x30, i, p->flag ? 1 : 0);
+        int lb = level_flag_loat(i);   /* (1181) FUN_8c0c1864: 0x8c0c193c/52/6c */
+        if (!asb_cond_flag_query(0x40, lb)) {
+            asb_cond_flag_write(0x40, lb, 1);
+            asb_cond_flag_write(0x30, lb, p->flag ? 1 : 0);
             inited++;
         }
-        if (asb_cond_flag_query(0x30, i)) enabled++;
+        if (asb_cond_flag_query(0x30, lb)) enabled++;
     }
 
     fprintf(stderr, "[agd] LOAT: %d point(s), %d newly initialised, %d enabled\n",
@@ -1455,7 +1457,7 @@ int agd_loat_verify_taken(int idx)
             return 0;                    /* still there -- leave the flag alone */
     }
 
-    asb_cond_flag_write(0x30, idx, 0);
+    asb_cond_flag_write(0x30, level_flag_loat(idx), 0);   /* (1181) FUN_8c07ba44 */
     return 1;
 }
 
@@ -1585,7 +1587,7 @@ static int door_arm(int id, int duration, int reverse)
     if (!rec) return 0;
     if (rec->busy) return 0;                     /* DC: `if (rec[+3] != 0) return;` */
 
-    int key = (int)rec->id;
+    int key = level_flag_door((int)rec->id);     /* (1181) */
     int flag = asb_cond_flag_query(0x00, key);
     if (reverse) { if (flag == 1) return 0; asb_cond_flag_write(0x00, key, 1); }
     else         { if (flag == 0) return 0; asb_cond_flag_write(0x00, key, 0); }

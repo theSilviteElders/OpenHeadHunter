@@ -625,6 +625,12 @@ typedef struct {
      * the same deferred rebase (argb_count snapshotted at SIND-parse time). */
     int      sind_block_argb_base[AOB_MAX_SIND_BLOCKS];
     int      sind_block_nver_base[AOB_MAX_SIND_BLOCKS];   /* (1182) */
+    /* (1182) which object (OBJS node, +1; 0 = none open) each SIND block and
+     * each NVER block belongs to -- a lit object lights ALL its corners
+     * through the third index, also those past its NVER count's POIN range */
+    int      sind_block_node[AOB_MAX_SIND_BLOCKS];
+    int      node_nver_base[AOB_MAX_BONES + 1];
+    int      node_nver_count[AOB_MAX_BONES + 1];
     int      n_sind_blocks;
 
     /* Which surface is currently being filled, and which one the next SURS
@@ -1090,8 +1096,7 @@ static inline const float *aob_corner_normal(const AOBModel *m, int idx, int vi)
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_CORNER_NORMAL_OLD"); old = (e && e[0] == '1'); }
     const float *vn = m->vert_normals[vi];
-    if (!old && m->nver_tab && idx >= 0 && idx < AOB_MAX_INDICES &&
-        (vn[0] != 0.0f || vn[1] != 0.0f || vn[2] != 0.0f)) {
+    if (!old && m->nver_tab && idx >= 0 && idx < AOB_MAX_INDICES) {
         int k = (int)m->nrm_indices[idx] - 1;
         if (k >= 0 && k < m->nver_count) return m->nver_tab + 3 * k;
     }
@@ -1105,6 +1110,9 @@ static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
     int lit = vi >= 0 && vi < AOB_MAX_VERTICES &&
               (m->vert_normals[vi][0] != 0.0f || m->vert_normals[vi][1] != 0.0f ||
                m->vert_normals[vi][2] != 0.0f);
+    /* (1182) lit is a property of the OBJECT: a corner whose object has NVER
+     * is lit even where its vertex lies past the NVER count */
+    if (idx >= 0 && idx < AOB_MAX_INDICES && m->nrm_indices[idx]) lit = 1;
     if (lit && !old) return 0;
     int ci = m->has_explicit_argb ? m->argb_indices[idx] : AOB_ARGB_NONE;
     if (ci != AOB_ARGB_NONE && ci < m->argb_count) return m->argb_table[ci];

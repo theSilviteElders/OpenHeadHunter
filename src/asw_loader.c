@@ -450,6 +450,8 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     model->model_alpha = 255;
     int has_matr = 0;
     float matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}; /* 3×4 row-major, translation at [3][7][11] */
+    float sub_used[3] = { 0, 0, 0 };   /* (1169) what the POIN subtraction took off */
+    int   sub_from = -1, sub_to = -1;
 
     // Scan forward to first known mesh tag, skipping count bytes /
     // alignment padding / unknown leading metadata.
@@ -768,6 +770,11 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                     model->vertices[model->vertex_count].x = subpos ? x - pos_out[0] : x;
                     model->vertices[model->vertex_count].y = subpos ? y - pos_out[1] : y;
                     model->vertices[model->vertex_count].z = subpos ? z - pos_out[2] : z;
+                    if (subpos) {
+                        if (sub_from < 0) sub_from = model->vertex_count;
+                        sub_to = model->vertex_count + 1;
+                        sub_used[0] = pos_out[0]; sub_used[1] = pos_out[1]; sub_used[2] = pos_out[2];
+                    }
                 }
                 model->vertex_count++;
             }
@@ -1012,6 +1019,22 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
 
 done:
+    /* (1169) A billboard's file vertices are already LOCAL around its
+     * position (Stern Mansion's chandelier flares: (11,18,0)-sized quads);
+     * the subtraction above turned them into (-25455,-889,-56629) and the
+     * billboard turn then drew the bulbs far outside the room. The DC turns
+     * a billboard about its position, so the vertices must stay local.
+     * HH_ASW_BILLBOARD_SUB=1 = the old way. */
+    if (is_billboard_out && *is_billboard_out && !has_matr && sub_from >= 0) {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_ASW_BILLBOARD_SUB"); old = (e && e[0] == '1'); }
+        if (!old)
+            for (int v = sub_from; v < sub_to && v < model->vertex_count; v++) {
+                model->vertices[v].x += sub_used[0];
+                model->vertices[v].y += sub_used[1];
+                model->vertices[v].z += sub_used[2];
+            }
+    }
     /* (423) Der DC macht nach dem Laden einen Durchgang, der bei Objekten
      * OHNE UV-Daten jeden SIND-UV-Index auf 0 setzt und sie auf einen
      * gemeinsamen Ersatzeintrag zeigen laesst (FUN_8c0bc854, Schleife am
@@ -4267,6 +4290,15 @@ int asw_load_to_global(const char *path)
             if (o && o->name[0] && strcasestr(o->name, h)) {
                 if (getenv("HH_HIDE_OBJ_DUMP") && o->aob_model) {
                     const AOBModel *m = o->aob_model;
+                    fprintf(stderr, "[asw]   Flags 0x%x render_mode %d asw_alpha %d tag %.4s pos (%.1f %.1f %.1f) scale %.2f\n",
+                            (unsigned)o->flags, (int)o->render_mode, (int)o->asw_alpha, (const char *)&o->data_tag,
+                            o->pos[0], o->pos[1], o->pos[2], o->scale);
+                    fprintf(stderr, "[asw]   expl_argb %d argb_count %d Indizes %d: argb_idx %u %u %u %u  vert %u %u %u %u\n",
+                            m->has_explicit_argb, m->argb_count, m->index_count,
+                            m->argb_indices[0], m->argb_indices[1], m->argb_indices[2], m->argb_indices[3],
+                            (unsigned)m->indices[0], (unsigned)m->indices[1], (unsigned)m->indices[2], (unsigned)m->indices[3]);
+                    for (int v = 0; v < m->vertex_count && v < 4; v++)
+                        fprintf(stderr, "[asw]   Ecke %d (%.1f %.1f %.1f)\n", v, m->vertices[v].x, m->vertices[v].y, m->vertices[v].z);
                     fprintf(stderr, "[asw]   COLA Zustaende %d Breite %d Gruppe %d Stufe %d, Ecken %d, vert_argb[0..3] %08x %08x %08x %08x\n",
                             m->cola_states, m->cola_width, m->cola_group, m->cola_level, m->vertex_count,
                             m->vert_argb[0], m->vert_argb[1], m->vert_argb[2], m->vert_argb[3]);

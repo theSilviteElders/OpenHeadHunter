@@ -68754,3 +68754,20 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
 - Die Birnen des Kronleuchters (`L051Lounge_52Flare..`) leuchten im Original, im Port bleiben sie dunkel.
 - Jack ist im Port etwa 23 % dunkler (Shirt 36 gegen 47).
 - Im Port schweben rote Zielmarken.
+
+## (1170) Die Kronleuchterbirnen der Villa leuchten: Billboards behielten den Lageabzug und zeigten der Kamera die Rückseite
+
+An derselben Stelle wie (1169): Im Original leuchten die Birnen des Kronleuchters als helle Scheiben, im Port blieb der Ring dunkel.
+
+- **Objekte:** `L0xxLounge_..FlareNN`, 20 Stück. Je ein Viereck mit Radius 21, Textur `Lounge_flare` (32 × 32, Alpha bis 170), ein ARGB-Eintrag `ffffffff`, als **Billboard** markiert (Flag 0x10).
+- **Fehler 1** (`asw_loader.c`):
+  - Für OBJE ohne MATR zieht der Lader die Lage von den Ecken ab, weil die Datei sie meist in Weltkoordinaten hält.
+  - Bei Billboards stehen sie aber schon **lokal** (11, 18, 0); nach dem Abzug lagen sie bei (−25455, −889, −56629).
+  - Die Billboard-Drehung um `pos` warf sie damit weit aus dem Raum. Der riesige Radius hielt sie zugleich immer „sichtbar“.
+  - Jetzt nimmt der Lader den Abzug am Objektende für Billboards ohne MATR zurück (der abgezogene Wert wird gemerkt). Kontrollarm `HH_ASW_BILLBOARD_SUB=1`.
+  - Folge: Die Begrenzungskugeln der Billboards stimmen; Dreiecke in der Villa-Ansicht 25 858 → 13 195, weil die falsch weit gefassten Billboards nicht mehr immer gezeichnet werden.
+- **Fehler 2** (`object.c`, WIP des Nutzers, **nicht committet**):
+  - Der Billboard-Zweig übernahm die Kameraachsen aus der GL-Blickmatrix. Bei gespiegelter Welt (661) zeigte das Viereck der Kamera so die Rückseite, und das einseitige Culling verwarf es (mit `HH_CULL=0` erschienen die Flares).
+  - Jetzt wird die Rechts-Achse negiert, wie es `aob_sprite_matrix` für 2D-Sprites schon tut. Kontrollarm `HH_BB_MIRROR_OLD=1`.
+- **Gemessen** (gleiche Stelle wie (1169)): ein Ring heller Birnen wie im Original. Regression 11/15/27 err=0, Kampftest 10.
+- `HH_HIDE_OBJ_DUMP` druckt jetzt zusätzlich Flags, Zeichenart, Lage, die ersten Ecken und die Eckfarbindizes.

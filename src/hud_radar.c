@@ -1030,8 +1030,24 @@ void hud_radar_draw(void)
                  * (G_8c25b3c4/c8) has no writer anywhere on cd1 -- dead. */
                 int st = map_hud_active_region_state(si);
                 if (st == 0) continue;
+                /* (1176) The corners carry their own colours (SIND triple ->
+                 * ARGB table): the furniture in Stern Mansion's plan is darker
+                 * strips of the same surface. FUN_8c0b253c only rewrites the
+                 * alpha (ALPA x corner alpha), the RGB stays per corner.
+                 * HH_RADAR_CORNER_RGB=0 = one surface colour. */
+                static int corner_rgb = -1;
+                if (corner_rgb < 0) { const char *e = getenv("HH_RADAR_CORNER_RGB"); corner_rgb = !(e && e[0] == '0'); }
                 float al = st == 2 ? (160.0f / 255.0f) * (200.0f / 255.0f)
                                    : ( 80.0f / 255.0f) * (100.0f / 255.0f);
+                /* (1176) obj+4 (160/80) is only the draw switch FUN_8c0c5d5a
+                 * tests at 0x8c0c5dc8, not a second alpha: the alpha is the
+                 * ARGB table's byte FUN_8c010514 writes (200/100).
+                 * HH_RADAR_ALPHA_OLD=1 = the product. */
+                {
+                    static int aold = -1;
+                    if (aold < 0) { const char *e = getenv("HH_RADAR_ALPHA_OLD"); aold = (e && e[0] == '1'); }
+                    if (!aold) al = st == 2 ? 200.0f / 255.0f : 100.0f / 255.0f;
+                }
                 uint32_t argb = mm->surf_argb[si];
                 glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f,
                           (float)(argb & 0xff) / 255.0f, al);
@@ -1043,6 +1059,12 @@ void hud_radar_draw(void)
                     for (int i = 0; i < len; i++, c++) {
                         int vi = mm->indices[c];
                         if (vi < 0 || vi >= mm->vertex_count) continue;
+                        if (corner_rgb) {
+                            uint32_t ca = aob_corner_argb(mm, c, vi);
+                            if (!ca) ca = argb;
+                            glColor4f((float)((ca >> 16) & 0xff) / 255.0f, (float)((ca >> 8) & 0xff) / 255.0f,
+                                      (float)(ca & 0xff) / 255.0f, al);
+                        }
                         float dx = mm->vertices[vi].x - player->pos[0];
                         float dz = mm->vertices[vi].z - player->pos[2];
                         glVertex2f(cx + (dx * cy_ - dz * sy_) * g_scale * sx,

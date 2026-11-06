@@ -69049,3 +69049,15 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Ohne Sonne fast unverändert, er hängt an den Raumlampen (Typ 1): rechnerisch Lichtwert etwa 0,95 im Port gegen 0,71 im Original.
   - Nächster Kandidat: Abschwächung und Skalar der Lampen (`scal`) im Gather (FUN_8c0c7216 0x8c0c756a: `light[0x40] · FUN_8c0c6b28(...)`) gegen den Port.
 - Regression err=0, Kampftest 10.
+
+## (1186) Befund: FUN_8c0c6b28 (Abschwächung) gegen den Port; Jacks +30 % lassen sich ohne Live-Messung nicht weiter eingrenzen
+
+- **Frühausstieg:**
+  - ROM 0x8c0c6bdc..0x8c0c6bea: `d = max(|L − P|, 1)`; ist **nicht** `far_end (rec+0x4c) > d`, gibt die Funktion `fldi0 fr0` = 0 zurück, also auch bei `far_end = 0`.
+  - Der Port (`distance_atten`) behandelt `far_end = 0` als „ohne Abschwächung“, also mit voller Stärke.
+  - **Folgenlos für die Spieldaten:** Alle 1385 FAER-Werte im Korpus sind > 0. Deshalb nicht geändert.
+- **Fern- und Nahzweig:** Im ROM ein Entweder-oder (`d > far_start` → Fernrampe, sonst `near_end > d` → `d/near_end`); der Port wendet die Nahrampe zusätzlich an. Gleich, solange `near_end ≤ far_start`.
+- **Jack an der Villa-Stelle**, Lichtlage:
+  - Nur `SunLight` und `Spotlight_BAR_04` (FAER 426); der Spot verfehlt Jack, siehe (1168). Jack hängt an Sonne und Untergrenze: `d = 1,5·dot + 0,5·1,0` (OBLI (0; 1,5; 0,5; 0,2)), Flächenfarbe Weiß (texturiert), Tönung 1.
+  - Seit (1182) trifft die Sonne seinen Rücken über die richtigen Normalen (Shirt 24 → 60). Das Original zeigt 45, es fehlt also ein Faktor von etwa 0,75.
+  - Aus dem ROM nicht weiter einzugrenzen. **Nächster Schritt:** live in Flycast (Spielstand `villa_1156_mansion2.state`) die Intensitäten lesen, die FUN_8c01047c für Jacks Rückenecken ablegt. Das Ziel ist `r4` des Aufrufs, also ein Haltepunkt bzw. eine Speicherlesung am Puffer.

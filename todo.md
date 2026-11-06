@@ -68886,3 +68886,29 @@ Gleiche Stelle wie (1169), Radar oben rechts:
 - Gangfarbe passt: Median (116,66,116) zu Original (134,69,119).
 - **Offen, nächster Schritt:** Der rote Alarmgrund des Radars ist im Port viel dunkler und durchscheinender. Median (111,6,6) zu Original (203,28,28), dort deckend.
 - Anfangen bei der Füllfläche `hud_radar.c` ~Z. 924 (`g_colors[0]`, Vorgabe 0x6030a030) und beim Rot der Gefahrenstufe: die Farbe, die das ROM über `G_8c189a3c` mit c0 (0x8c0b2a1c) bei Alarm 3 zeichnet, und deren Alpha.
+
+## (1177) Radar: Zeichenreihenfolge des ROMs (Scanstrahl über der Karte, Pfeil vor dem Rahmen); Strahl mit Modell-Alpha
+
+- **ROM-Reihenfolge** FUN_8c0b2758:
+  1. Füllfläche (0x8c0b2a1c);
+  2. Karte (0x8c0b2cc0);
+  3. Kontakte (0x8c0b2e76..0x8c0b30b4);
+  4. Jacks Pfeil (0x8c0b31da, `G_8c25bf68`);
+  5. Ortsmarken (0x8c0b3242);
+  6. **Scanstrahl** (0x8c0b32c2, `G_8c25bf70`, Winkel `G_8c25bf74`);
+  7. Rahmen (0x8c0b32ce..0x8c0b3560);
+  8. Störschicht (0x8c0b368e);
+  9. Text.
+- **Port bisher:** Füllfläche, Strahl, Karte, Kontakte, Rahmen, Pfeil, Störschicht. Der additive Strahl lag UNTER der Karte und wurde von ihrem Alpha 200/255 geschluckt.
+- **Alpha des Strahls:** Vor 0x8c0b32c2 läuft kein Alphasetzer. Die Modellecken von `RADAR_SCAN.AOB` tragen Alpha 0xff, dunkle Farben (bis 0x1b1e22) und ADDI. Der Port erzwang 0,35 („keep it faint“) und kam damit auf +2..10.
+  - Im Original hellt der Strahl die Villa-Wand um etwa +15..20 auf, passend zu Alpha 1 (+5..27).
+- **Gebaut** (`hud_radar.c`):
+  - Pfeil und Strahl in ROM-Reihenfolge vor dem Rahmen, Strahl mit Alpha 1.
+  - Kontrollarm `HH_RADAR_ORDER_OLD=1`.
+  - Der Kommentar „HUD_RADAR_JAM is deliberately NOT drawn“ ist als veraltet markiert; die Schicht wird seit dem Pegel `g_jam` gezeichnet.
+- **Gemessen:** Villa, gleiche Stelle: Der Strahl ist über Karte und Wand sichtbar wie im Original. Regression err=0.
+- **Nebenbefunde:**
+  - **Korrektur zu meiner Zählung in diesem Schritt:** Die „palettierten“ Texturen sind keine. Byte 8 des PVR-Kopfs ist das Pixelformat (5 = RGB555), Byte 9 der Typ (3 = VQ); `RADAR_SCAN.PVR` ist VQ/RGB555 mit grauem Codebuch.
+  - Der RIFF-Palettenleser FUN_8c0b8cd0 („Palette file not RIFF format!“) hat keinen Aufrufer, er ist tot.
+  - ROM 0x8c0b2f74: Kontakte bekommen Alpha `G_8c25bf54 · … · 200`, verblassen also mit der Störschicht. Im Port nicht geprüft.
+  - Der rote Alarmgrund (1176-Nachtrag) ist ohne Aufnahme an derselben Stelle nicht entscheidbar: Die Störschicht ist additiv, und `map_alert.png` hat einen anderen, helleren Hintergrund. Modell (ARGB 0xffff0000, ADDI, UVAN) und Pegel stimmen.

@@ -68771,3 +68771,9 @@ An derselben Stelle wie (1169): Im Original leuchten die Birnen des Kronleuchter
   - Jetzt wird die Rechts-Achse negiert, wie es `aob_sprite_matrix` für 2D-Sprites schon tut. Kontrollarm `HH_BB_MIRROR_OLD=1`.
 - **Gemessen** (gleiche Stelle wie (1169)): ein Ring heller Birnen wie im Original. Regression 11/15/27 err=0, Kampftest 10.
 - `HH_HIDE_OBJ_DUMP` druckt jetzt zusätzlich Flags, Zeichenart, Lage, die ersten Ecken und die Eckfarbindizes.
+
+**Nachtrag (1170) → (1156) geschlossen:**
+- An derselben Stelle (Kamera und Brennweite gleich) liegt Jack jetzt bei Shirt 53,48,41 / Jeans 47,41,35, das Original bei 47,43,37 / 57,48,36: ±12–18 % in beide Richtungen, keine einseitige Abdunklung mehr.
+- Wand (62,62,56 / 63,63,57) und Teppich (193,134,85 / 193,133,85) treffen.
+- Die „zu dunkle Villa“ aus (1142)/(1156) bestand aus drei Fehlern: Doppelbeleuchtung (1155), Eckfarben der Levelgeometrie (1169), unsichtbare Billboards (1170).
+- Offen an dieser Stelle: die roten Zielmarken, die im Port im Raum schweben.

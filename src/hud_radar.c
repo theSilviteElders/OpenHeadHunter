@@ -1030,6 +1030,15 @@ static void hud_radar_draw(void)
             GameObject *o = mgr->slots[i];
             if (!o || o == player) continue;
             if (o->flags & OBJ_FLAG_STATIC) continue;   /* scenery is not a contact */
+            /* (1172) Only enemies: the DC plots nothing but its blip pool, and
+             * the sweep put every animated prop on the radar -- 8 orange dots
+             * at Stern Mansion's same-spot shot, where the original shows
+             * none. HH_RADAR_SWEEP_ALL=1 = every non-static object again. */
+            {
+                static int all = -1;
+                if (all < 0) { const char *e = getenv("HH_RADAR_SWEEP_ALL"); all = (e && e[0] == '1'); }
+                if (!all && asb_enemy_index_for_object(i) < 0) continue;
+            }
             wx = o->pos[0]; wz = o->pos[2];
         }
 
@@ -1102,6 +1111,32 @@ static void hud_radar_draw(void)
             col[3] = 1.0f;
             if (!draw_mesh(SPR_LOCATION, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
                 quad(SPR_LOCATION, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
+        }
+    }
+
+    /* (1172) The frame, FUN_8c0b2758 0x8c0b32ce..0x8c0b3560: four 2-unit
+     * bars along the radar rect's edges (left, right, top, bottom), each
+     * through G_8c1899f4 in 0xff000000 -- after the map, the contacts and
+     * the sweep, before Jack's arrow. HH_RADAR_FRAME=0 = without it. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *e = getenv("HH_RADAR_FRAME"); on = !(e && e[0] == '0'); }
+        if (on) {
+            float bw = 2.0f * sx, bh = 2.0f * sy;
+            glDisable(GL_TEXTURE_2D);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glColor4f(0.0f, 0.0f, 0.0f, 1.0f);
+            glBegin(GL_QUADS);
+                glVertex2f(rx, ry);                glVertex2f(rx + bw, ry);
+                glVertex2f(rx + bw, ry + rh);      glVertex2f(rx, ry + rh);
+                glVertex2f(rx + rw - bw, ry);      glVertex2f(rx + rw, ry);
+                glVertex2f(rx + rw, ry + rh);      glVertex2f(rx + rw - bw, ry + rh);
+                glVertex2f(rx, ry);                glVertex2f(rx + rw, ry);
+                glVertex2f(rx + rw, ry + bh);      glVertex2f(rx, ry + bh);
+                glVertex2f(rx, ry + rh - bh);      glVertex2f(rx + rw, ry + rh - bh);
+                glVertex2f(rx + rw, ry + rh);      glVertex2f(rx, ry + rh);
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
         }
     }
 

@@ -68980,3 +68980,28 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Innerhalb eines Levels sind die AGD-Ausgaben mit und ohne Basis gleich (HQ_3, S48_HQ_2, S05_LAB: 0 Unterschiede).
   - Regression err=0, Kampftest 10.
 - **Folge für alte Port-Spielstände:** In Levels mit Basis ≠ 0 lesen sie Tür-, Gegenstands- und Blickpunktzustände jetzt an anderen Bits. Dort gelten also wieder die AGD-Vorgaben (Türen zu, Gegenstände wieder da).
+
+## (1182) NVER-Normalen gehören zum dritten SIND-Index, nicht zur Ecke: die fleckige weiße „Maske“ auf Jacks Gesicht
+
+- **Befund:** Vergleich mit `jack_front_1st_mission.png`. Jacks Gesicht trug im Port grau-weiße Flecken um Stirn, Augen und Nase (wie eine Maske), dazu eine Mittelnaht; das Original ist glatt. Älter als (1173), mit JackHalfAction gleich.
+- **Eingegrenzt:**
+  - Die Flecken sitzen in Fläche 43 (`Facemap_hero3(J)`) selbst; neue Sonde `HH_HERO_SURF_HIDE=<i,…>` (nach dem Brillen-Tick, der `All_Head` jedes Bild neu setzt).
+  - Keine Ecke greift ins Weiß der Textur. Ohne Sonne werden die Flecken dunkel, sie sind also ein Lichtfehler.
+  - `aob_preview` (statisch) zeigt das Gesicht sauber.
+- **Ursache:** Das Kopfobjekt hat **360 POIN, aber 521 NVER**. Der Lader schrieb die Normalen der Reihe nach auf die Ecken (`vert_normals[vi]`); die letzten 161 verfielen, die übrigen trafen fremde Ecken.
+  - Gemessen an der Datei: Über den **dritten SIND-Index** liegen 89,6 % der Normalen innerhalb von 45° zu ihrem Dreieck, über den Eckenindex 36,7 % (Zufall). Größter dritter Index 520 = NVER − 1.
+  - Das passt zum ROM-Bild aus (1154): Ein beleuchtetes Modell gibt FUN_8c010744 die Lichtwerte von FUN_8c0c7216 **an Stelle** seiner ARGB-Tabelle, und dieselbe dritte Ecken-Komponente indiziert sie.
+- **Gebaut:**
+  - `aob_loader.c/.h`: `nver_tab` (Heap, freigegeben in `aob_morph_free`), `nrm_indices[]` je Ecke mit Basis-Schnappschuss je SIND-Block (`sind_block_nver_base`; SIND steht vor dem eigenen NVER), Helfer `aob_corner_normal()`. Er gilt nur für Ecken eines Objekts mit NVER und fällt sonst auf `vert_normals` zurück.
+  - Die drei Lichtstellen in `aob_loader.c` sind umgestellt. **WIP `object.c` (nicht committet):** die gehäutete Stelle (`obj_render_opaque_skinned`), über die Jack und die Gegner gezeichnet werden.
+  - Kontrollarm `HH_CORNER_NORMAL_OLD=1`.
+- **Gemessen:**
+  - Jacks Gesicht (S05_LAB, von vorn) ist glatt, einseitig beleuchtet; die Maske ist weg.
+  - ACN_Swat (S48_HQ_2): Die hellen Flecken an Ärmeln und Beinen sind weg.
+  - Villa-Stelle: Körperwerte nahezu gleich (Shirt +6, sonst ±2).
+  - Regression err=0, Kampftest 10.
+- **Offen:**
+  - Die feine helle Mittelnaht bleibt (alt wie neu). Vermutung: Bilinearer Filter mischt an u = 0,293 den weißen Leerstreifen der Textur hinein; prüfen gegen `FILT`.
+  - Der eigene Parser von `aob_viewer` ist nicht angepasst.
+  - `aob_corner_argb`'s „lit“-Prüfung nimmt weiter `vert_normals[vi]`.
+- **Header-Struktur geändert:** nach dem Wechsel alle `.o` löschen.

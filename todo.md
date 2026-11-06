@@ -69078,3 +69078,14 @@ Gleiche Stelle wie (1169), Radar oben rechts:
 - Der Kern: `(n, 1)·Zeile`, Maximum über vier Bahnen und `fr13`.
 - Das ist exakt `lighting.c`s `d = diffuse·dot + intensity·scal`, max mit `floor`. Der fehlende Faktor 0,75 an Jacks Rücken steckt also in den **Eingängen** (Richtung, Skalar oder Normale), nicht in der Formel.
 - **Für die Live-Messung:** Haltepunkt bzw. Lesung am Ziel `r4` des Aufrufs 0x8c0c6fca (`S[0x94]` von FUN_8c0c6dd8) für Jacks Objekt, dazu die Zeilen bei `r15+16` (vier Lichter × (x, y, z, w)). Damit lassen sich Richtung und Skalar der Sonne im Original direkt mit dem Port vergleichen.
+
+## (1188) Messvorbereitung: Jacks Pose als Hauptverdacht für die +30 %; Sonde HH_HERO_BONE_DUMP
+
+- **Eingänge geprüft:**
+  - Sonnenfarbe laut `E1_ANGELA_INDOOR.ASW` (1, 1, 1), `INTE` 0,5; die DC setzt für Objekte `obj+0x1c8` = 1,0 ein (1168). Port gleich.
+  - OBLI und Formel gleich (1185)/(1186).
+- **Folgerung:** Das Licht kommt fast senkrecht von oben und leicht von vorn. Bei aufrechter Haltung bleibt Jacks Rücken knapp unter der Untergrenze (Port vor (1182): 24). Das Original zeigt 45, der Port jetzt 60. Ausschlaggebend ist also, wie weit Schultern und Rücken nach oben gekippt sind, also die **Pose** (Leerlaufclip, Bild, Vorneigung), nicht die Lichtrechnung.
+- **Gebaut:**
+  - `HH_HERO_BONE_DUMP=<Bild>` (`hero_weapon.c`): Jacks Lage, Gier und je Knochenplatz die Weltmatrix (3×4).
+  - Villa-Stelle Bild 500: Platz 4/5 kippen deutlich nach vorn (z-Spalte −0,25/−0,55).
+- **Gegenstück für Flycast:** `.claude/work/jack_bones.py <1ST_READ.BIN> [n]`. Es findet Prozess und RAM-Basis selbst und druckt Heldenlage, `obj+8`, `obj+0x1c4..0x1cc`, die Lichtbindung `obj+0x1b0`, den Knochenblock hinter `obj+0x180` (je 12 Floats; das Layout ist noch zu bestätigen) und die aktive Kamera.

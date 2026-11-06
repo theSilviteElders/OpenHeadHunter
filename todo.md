@@ -68815,3 +68815,12 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - `possess_as_player` (API[241], `asb_api.c`) behandelt jedes `Jack.AOB` als „accessories_only“, behält den Platzhalter `JackHalfAction` aus `game_main.c` und legt den Skript-Helden still.
   - **Versucht und zurückgenommen:** Die Regel nur bei < 1000 Ecken anwenden. Dann übernimmt der Port zwar `JACK.AOB` (Fläche `Normal_Body`, kein Holster), aber Jack **liegt auf der Seite**: Der Skript-Held bekommt die Einrichtung des Platzhalters (Matrizen, Clips, Waffenausblendung aus `game_main.c`) nicht.
 - **Richtiger Bauweg:** Der Platzhalter-Spawn in `game_main.c` (WIP) muss das Modell nehmen, das das Skript als Typ 3 registriert hat (`asb_named_res_ahf(3)`), statt fest `JACKHALFACTION.AOB`. Dann gelten alle Einrichtungsschritte weiter. Dafür muss die Reihenfolge stimmen (das Skript registriert, bevor der Platzhalter entsteht), und der Name `JackHalfAction` dient anderen Stellen als Kennung (Kampftest-grep, `game_main.c`).
+
+**Nachtrag (1173) — GEBAUT, in WIP `asb_api.c` (nicht committet):**
+- `possess_as_player` tauscht beim „accessories_only“-Fall das Modell: Der Platzhalter bekommt das vom Skript registrierte Outfit (≥ 1000 Ecken), behält aber seine Einrichtung (Clips, Matrizen, Name `JackHalfAction`). Die Waffenflächen werden danach ausgeblendet wie beim Spawn.
+- Kontrollarm `HH_OUTFIT_SWAP=0`.
+- **Gemessen:**
+  - Villa: Zivil-Jack ohne Holster und Gürtel wie im Original (Fläche `Normal_Body`).
+  - S05_LAB Bild 500: Zivil-Jack mit Pistole in der rechten Hand, wie `jack_back_1st_mission.png`.
+  - Gehen läuft (S05_LAB, `HH_WALK_DIR`). Kampftest 10, Regression 11/15/27 err=0.
+- **Hinweis:** `JACK.AOB` enthält alle Waffenflächen (`Wp_BlackGuardian` … `Wp_Spas_Shell_P`) und die `All_*`-Gruppen.

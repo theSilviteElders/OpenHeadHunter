@@ -68801,3 +68801,17 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Villa: Rahmen sichtbar, 0 orange Pixel. S48_HQ_2 (Gegner): 183 orange Pixel, weiter sichtbar.
   - Regression err=0, Kampftest 10.
 - **Bewusst nicht geändert:** Der Port streckt die Radarlage über das 16:9-Fenster (Rechteck breiter als hoch); im 4:3-Original ist sie quadratisch. Das ist eine Breitbildfrage, keine ROM-Abweichung.
+
+## (1173) Befund, nicht gebaut: In der Villa trägt Jack das ZIVIL-Outfit (JACK.AOB); der Port zeigt immer JackHalfAction mit Holster
+
+- **Gleiche Stelle wie (1169):** Im Original trägt Jack nur Shirt, Gürtel und Jeans. Im Port hängen Holster und Pistole am Oberschenkel, dazu der Ausrüstungsgürtel. Mit der neuen Sonde `HH_HERO_SURF_DUMP=<Bild>` (`hero_weapon.c`) sind die Flächen `Action_Holster`, `Action_Belt` und `HalfAction_Body` sichtbar.
+- **Skript** `ANGELA_F1.ASB` 47..164, ebenso in fast allen Levels: Die Bedingungsflaggen wählen das Outfit, das API[50] als Typ 3 registriert und API[14] erzeugt, bevor API[241] es übernimmt:
+  - (189, 6) → `JackActionOutfit`;
+  - sonst (189, 5) → `JackHalfAction`;
+  - sonst → **`Jack`**.
+- **`HERO\OBJECT\JACK\JACK.AOB` ist das vollständige Zivil-Outfit:** 195 KB, 3250 Ecken, 54 Knoten, Knoten `Normal_Body`. **Nicht** „22 KB, nur Zubehör“, wie `CLAUDE.md` und frühere Notizen sagen; das ist veraltet.
+- Die Körpernamen im ROM (0x8c140658..): `Normal_Body`, `HalfAction_Body`, `Action_Body`, `Wet_Body`, `Body_Angela`. FUN bei 0x8c10135a sucht in dieser Reihenfolge den Körperknoten für Anbauten.
+- **Port:**
+  - `possess_as_player` (API[241], `asb_api.c`) behandelt jedes `Jack.AOB` als „accessories_only“, behält den Platzhalter `JackHalfAction` aus `game_main.c` und legt den Skript-Helden still.
+  - **Versucht und zurückgenommen:** Die Regel nur bei < 1000 Ecken anwenden. Dann übernimmt der Port zwar `JACK.AOB` (Fläche `Normal_Body`, kein Holster), aber Jack **liegt auf der Seite**: Der Skript-Held bekommt die Einrichtung des Platzhalters (Matrizen, Clips, Waffenausblendung aus `game_main.c`) nicht.
+- **Richtiger Bauweg:** Der Platzhalter-Spawn in `game_main.c` (WIP) muss das Modell nehmen, das das Skript als Typ 3 registriert hat (`asb_named_res_ahf(3)`), statt fest `JACKHALFACTION.AOB`. Dann gelten alle Einrichtungsschritte weiter. Dafür muss die Reihenfolge stimmen (das Skript registriert, bevor der Platzhalter entsteht), und der Name `JackHalfAction` dient anderen Stellen als Kennung (Kampftest-grep, `game_main.c`).

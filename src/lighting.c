@@ -46,6 +46,7 @@ int g_lighting_enabled = 1;
  * These defaults are the corpus modes, used only for geometry with no OBLI
  * record of its own; models that have one now get their real values through
  * hh_shade_const_for_vertex(). */
+float hh_light_last_best;   /* (1189) */
 const HhShadeConst HH_SHADE_DEFAULT = { 1.0f, 0.5f, 0.5f };
 
 static float dot3(const float a[3], const float b[3])
@@ -141,16 +142,32 @@ static float light_at(const AswLight *l, const float wp[3], float out_dir[3])
         }
 
         if (l->type == ASW_LIGHT_SPOT) {
-            /* ROM: the cone test is on `t = dot + 1` against HOTS/FALL, i.e.
-             * the comparison runs on a value biased into 0..2 rather than on
-             * the raw -1..1 cosine. Reproduced literally rather than
-             * "simplified" to a cosine compare -- the bias is what makes the
-             * stored HOTS/FALL numbers mean what they mean. */
-            float axis_dot = -(l->dir[0]*out_dir[0] + l->dir[1]*out_dir[1] + l->dir[2]*out_dir[2]);
-            float t = axis_dot + 1.0f;
-            if (t <= l->falloff) return 0.0f;
-            if (l->hotspot > l->falloff && t < l->hotspot)
-                att *= (t - l->falloff) / (l->hotspot - l->falloff);
+            /* (1189) ROM FUN_8c0c6b28 0x8c0c6c84..0x8c0c6cd8, with c = dir . (unit
+             * vector vertex->light) and dir the direction the spot SHINES:
+             *   c > 0            -> 0   (vertex behind the spot)
+             *   u = c + 1        -> 0 at the axis, 1 at 90 degrees
+             *   u > FALL (+0x3c) -> 0
+             *   u > HOTS (+0x38) -> att *= (FALL - u) / (FALL - HOTS)
+             * The old port test used 1 - c and only cut at t <= FALL, which
+             * lit the whole half-space in front of the spot (Villa: Jack 78
+             * degrees off Spotlight_BAR_04's axis, lit at full strength; the
+             * DC intensities read live from 0x8c25f3a0 fit the sun ALONE to
+             * 0.014). Control arm HH_SPOT_CONE_OLD=1. */
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_SPOT_CONE_OLD"); old = (e && e[0] == '1'); }
+            float c = l->dir[0]*out_dir[0] + l->dir[1]*out_dir[1] + l->dir[2]*out_dir[2];
+            if (!old) {
+                if (c > 0.0f) return 0.0f;
+                float u = c + 1.0f;
+                if (u > l->falloff) return 0.0f;
+                if (u > l->hotspot && l->falloff - l->hotspot != 0.0f)
+                    att *= (l->falloff - u) / (l->falloff - l->hotspot);
+            } else {
+                float t = -c + 1.0f;
+                if (t <= l->falloff) return 0.0f;
+                if (l->hotspot > l->falloff && t < l->hotspot)
+                    att *= (t - l->falloff) / (l->hotspot - l->falloff);
+            }
         }
         break;
     }
@@ -562,6 +579,7 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
                 + sc->intensity * scal[k];
         if (d > best) { best = d; best_idx = k; }
     }
+    hh_light_last_best = best;   /* (1189) probe: the intensity before saturation */
     /* (1185) FUN_8c01047c stores the maximum unclamped (fmov fr4,@r4 at
      * 0x8c0104d2), and FUN_8c010744 hands it to the TA as the vertex's
      * Base Intensity (float, intensity colour type). The TA saturates that

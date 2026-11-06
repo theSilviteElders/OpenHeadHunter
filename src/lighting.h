@@ -155,4 +155,5 @@ void hh_light_bindings_reset(void);
  * or a key with no binding, restores the light's own attenuation. */
 void hh_light_begin_model(const void *model_key);
 
+extern float hh_light_last_best;   /* (1189) the last vertex's intensity, pre-saturation (probe) */
 #endif /* HH_LIGHTING_H */

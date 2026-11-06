@@ -69030,3 +69030,5 @@ Gleiche Stelle wie (1169), Radar oben rechts:
 - **Geprüft und unauffällig:** Die Gesichtsnormalen sind sauber gespiegelt; über die Symmetrieachse y zeigen 790 von 980 nach außen auf ihre Seite.
 - **Offen:** Die scharfe Lichtkante auf der Gesichtsmitte (links hell, rechts dunkler) kommt also nicht aus den Daten. Kandidaten: Lichtlage im Gang, NLNK-Knochen der Normalen, Spiegelung (661). Ohne Originalbild mit neutralem Licht nicht entscheidbar.
 - **Header-Struktur geändert:** alle `.o` löschen.
+
+**Nachtrag (1184) — Villa-Stelle nach (1182)/(1184):** Jack ist heller als das Original: Shirt (60,59,57) zu (45,44,42), Jeans (42,33,29) zu (29,23,18), Arm (121,97,62) zu (106,90,59), also etwa +30 %. Vor (1182) war das Shirt bei (54,53,50). Die richtigen Eckennormalen zeigen im Mittel mehr zum Licht; die bisherige Abstimmung aus (1155)/(1157) beruhte auf falschen Normalen. **Nächster Schritt:** Lichtstärke bzw. Sonnenskalar (`obj+0x1c8`, (1168)) und Umgebungsanteil gegen Villa und S05_LAB neu abgleichen, mit `HH_LIGHT_STATS`.

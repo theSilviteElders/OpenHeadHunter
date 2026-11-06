@@ -1,4 +1,5 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
+#include "rumble.h"
 #include "player_hp.h"
 #include "asb_level.h"
 #include <math.h>
@@ -151,6 +152,11 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     {   static int env = -1;                  /* HH_FORCE_HEAVY=1: Pruefstand, als haette API[265] 1 gesetzt */
         if (env < 0) env = getenv("HH_FORCE_HEAVY") ? 1 : 0;
         if (g_force_heavy || env) kind = 2; }
+
+    /* (1164) FUN_8c10e8b6 0x8c10e8fa: FUN_8c1154c0(+-(amount/10 + 3), 1),
+     * sign from FUN_8c0b6cc4(0,1); skipped while DAT_8c14adac is set (only
+     * a nested dispatcher at 0x8c0b42c0 writes it, default 0). */
+    rumble_request((rand() & 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
 
     g_total += amount;                       /* ctx+0xa8 */
     if (kind == 1 && g_total > HEAVY_AFTER) kind = 2;

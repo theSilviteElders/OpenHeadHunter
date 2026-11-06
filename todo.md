@@ -68636,3 +68636,25 @@ Vor (1155) war Jack an derselben Stelle eine dunkle Silhouette. Das Shirt trifft
   - OpenAL meldet Modus 0x1500 (ALC_MONO_SOFT).
   - Regression err=0.
 - **Offen:** Nur VIBRATION bleibt eine benannte Lücke; der Port hat kein Rüttelpaket.
+
+## (1164) Rüttelpaket: Optionszeile VIBRATION wirkt, über SDL-Gamepad-Rumpeln
+
+- **ROM:**
+  - Schalter `DAT_8c15250c` (FUN_8c115560/574, Optionsseite; Standard 1 bei 0x8c04c478).
+  - Anforderung **FUN_8c1154c0(Stärke, Dauer)**: ersetzt die laufende nur, wenn |Stärke| größer ist (FUN_8c124110 = abs) oder diese abgelaufen ist (Ablauf Dauer·15/2 Bilder bei 30/s = Dauer × 250 ms).
+  - Bildtick FUN_8c115414 → FUN_8c1153a8: `_pdVibMxSetStopTime` + `_pdVibMxStart` {1, 1, Stärke, Frequenz 0x14, 0}. Danach Grundstärke `0x8c152504` (ohne Schreiber, 0). Im Modus 0xd ausgesetzt.
+- **Aufrufer**, alle drei im Port nachgebaut:
+  - **Schuss** FUN_8c1000c8, Verteiler 0x8c10082a nach Waffentyp: Pistolen 1/2, Schalldämpfer 10 und NeuroStunner 3 → (5, 1); MP5 → (3, 1); Spas 5 und Raketenwerfer 6 → (7, 2). Haken in `hero_weapon_shot_sound`.
+  - **Treffer am Helden** FUN_8c10e8b6 0x8c10e8fa: ±(Schaden/10 + 3), Dauer 1, Vorzeichen per Zufall; nicht, wenn `DAT_8c14adac` gesetzt ist (nur ein verschachtelter Verteiler bei 0x8c0b42c0 schreibt es). Haken in `hero_hit_react`.
+  - **Motorrad-Aufprall** FUN_8c041a5c 0x8c041ddc: (9,5·x, 2) im harten Zweig ab dv > 40. Der Port hat kein dv je Teilschritt und nimmt den Tempoverlust in km/h mit der sev-Formel aus (731) — **Näherung**.
+- **Gebaut:**
+  - `src/rumble.c/.h`: `SDL_GameControllerRumble` mit |Stärke|/7 für Dauer × 250 ms, nur auf bereits geöffneten Pads. Kein Bildtick nötig, weil SDL die Dauer selbst trägt.
+  - Optionszeile VIBRATION → `rumble_set_enabled`; beim Start aus `opt_vibration`.
+  - Spur `HH_RUMBLE_TRACE=1`.
+  - Damit wirken alle vier Zeilen der Optionsseite.
+- **Gemessen** (S48_HQ_2, Kampfposition, `HH_FIRE_TEST=1`):
+  - 10 Schussanforderungen Stärke 5 / 250 ms;
+  - 3 Trefferanforderungen Stärke 4 (+4, +4, −4) bei 3 gezählten Treffern;
+  - mit `opt_vibration=0` keine.
+  - Kampftest 10, Regression 11/15/27 err=0.
+  - Am echten Pad nicht geprüft (headless kein Gerät).

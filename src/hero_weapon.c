@@ -1,4 +1,5 @@
 /* hero_weapon.c -- see hero_weapon.h. */
+#include "rumble.h"
 #include "hero_weapon.h"
 #include "hero_gear.h"
 #include "inventory.h"
@@ -345,6 +346,13 @@ int hero_weapon_shot_sound(const float pos[3])
         "Weapons\\Mp5_Shot", "Weapons\\ShotGunShot", "Weapons\\MissileLauncherFire",
         NULL, NULL, NULL, "Weapons\\GunSilenced_Shot" };
     int w = hero_weapon_current();
+    /* (1164) FUN_8c1000c8's rumble, same switch (0x8c10082a): pistols,
+     * silenced and NeuroStunner 5/1, Mp5 3/1, Spas and launcher 7/2. */
+    {
+        static const signed char rp[HW_WEAPONS] = { 0, 5, 5, 5, 3, 7, 7, 0, 0, 0, 5 };
+        static const signed char rd[HW_WEAPONS] = { 0, 1, 1, 1, 1, 2, 2, 0, 0, 0, 1 };
+        if (w >= 0 && w < HW_WEAPONS && rp[w]) rumble_request(rp[w], rd[w]);
+    }
     if (!k[w]) return -1;
     int h = pos_audio_emitter_start(k[w], pos[0], pos[1], pos[2], 3000.0f, 10000.0f, 1.0f, 0, 1);
     int pit = 0;

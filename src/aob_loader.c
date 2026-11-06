@@ -1657,6 +1657,24 @@ static int aob_load_data(const uint8_t *data, int file_size,
                 // Apply name to current node if active, else to model
                 char *dst = model->name;
                 int max_dst = (int)sizeof(model->name);
+                /* (1179) A collision hull's NAME (COLS ... COLE/COLO) names
+                 * the hull, not the node that happens to be open: JACK.AOB
+                 * lists its ten All_Coll_* hulls right after the last OBJS
+                 * (WP_NeuroCharge_02), and each NAME renamed that node in
+                 * turn, ending as All_Coll_RU_Leg -- so the weapon table's
+                 * name lookup never hid it and its NeuroShot glow showed on
+                 * Jack's thigh. HH_AOB_COLS_NAME_OLD=1 = rename the node. */
+                static int cols_old = -1;
+                if (cols_old < 0) { const char *e = getenv("HH_AOB_COLS_NAME_OLD"); cols_old = (e && e[0] == '1'); }
+                /* Same for an open particle emitter (PSYS ... PSYE): its
+                 * NAME is the emitter's (copied above). JACK.AOB's six
+                 * All_Water_Splash_* / All_Breath emitters renamed whatever
+                 * node was open. Object names always follow their OBJS
+                 * directly, before any PSYS or COLS. */
+                if ((cur_hull >= 0 || cur_emitter) && !cols_old) {
+                    offset += len;
+                    break;
+                }
                 if (pc.cur >= 0) {
                     dst = model->nodes[pc.cur].name;
                     max_dst = (int)sizeof(model->nodes[pc.cur].name);

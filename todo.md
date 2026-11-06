@@ -68926,3 +68926,23 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - Alpha wie im ROM. Kontrollarm `HH_RADAR_BLIP_ALPHA_OLD=1`.
 - **Gemessen:** S48_HQ_2 Bild 496/500: Die Kontaktpunkte sind gedämpft und pulsieren, alt deckend. Regression err=0.
 - **Messfalle:** Die Zählung „orange Pixel“ aus (1172) erfasst vor allem den DANGER/WARNING-Schriftzug unter dem Radar, nicht die Kontakte. Für Kontakte nur innerhalb des Radarrechtecks zählen.
+
+## (1179) AOB-Lader: Hüllen- und Emitternamen überschrieben den offenen Objektknoten; Neuro-Leuchten an Jacks Hand
+
+- **Befund:** Vergleich mit `jack_crouch_1st_mission.png` (erstmals). Die Hockpose stimmt in den Grundzügen (Knie am Boden, Pistole vorgestreckt; die rote Tönung des Originals ist die S05_LAB-Nebelphase aus (1157)). Der Port zeigt aber ein **blaues Leuchten an Hand und Oberschenkel**, das im Original fehlt.
+- **Sonde** `HH_HERO_SURF_DUMP`: Fläche 31 (Textur `NeuroShot_1`) hing am Knoten „`All_Coll_RU_Leg`“, sichtbar. Davor in der Villa an „`All_Coll_RL_Leg`“.
+- **Ursache:** In JACK.AOB folgen nach dem letzten Objekt (`OBJS NAME WP_NeuroCharge_02 … 2DOB … SURF`) zehn Kollisionshüllen (`COLS NAME All_Coll_* … COLE`) und sechs Partikel-Emitter (`PSYS … POBJ NAME All_Water_Splash_* … PSYE`), jeweils ohne eigenes `OBJS`.
+  - Der `NAME`-Fall des Laders schrieb jeden dieser Namen auf den gerade offenen Knoten, also auf `WP_NeuroCharge_02`.
+  - Die Waffentabelle (`hero_weapon.c`, FUN_8c101f9c) blendet nach Namen aus und fand das Ladungs-Sprite deshalb nie.
+- **Gebaut** (`aob_loader.c`, NAME-Fall):
+  - Bei offener Hülle (`cur_hull`, COLS … COLE/COLO) oder offenem Emitter (`cur_emitter`, PSYS … PSYE) bleibt der Knotenname unberührt; der Emitter bekommt seinen Namen wie bisher.
+  - Objektnamen stehen in allen Fällen direkt hinter `OBJS`, vor jedem PSYS oder COLS.
+  - Kontrollarm `HH_AOB_COLS_NAME_OLD=1`.
+- **Gemessen:**
+  - Fläche 31 heißt `WP_NeuroCharge_02` und ist aus; das blaue Leuchten an der Hand ist weg (S05_LAB hockend).
+  - Regression err=0, Kampftest 10.
+- **Reichweite:**
+  - 1438 AOB-Dateien (437 verschiedene) haben solche Namen; vor allem Effektmodelle, deren Emittername bisher den Objektnamen ersetzte.
+  - Gegenprobe: 606 nur als Hülle oder Emitter vorkommende Namen gegen alle ASB-Zeichenketten. Die Treffer (`PS_*`, `Fire_*`, `Loc_Armor_*` …) gehen an Emitter-APIs (API[408]/[409], suchen in der Emitterliste) oder an Stubs (API[604]).
+  - Knotennamen liest im Port nur die Flächensuche nach Namen und die CHEAPSHADOW-Erkennung.
+- **Nicht angepasst:** der eigene Parser von `aob_viewer` (`sdk/external/aob_viewer/aob_parser.c`).

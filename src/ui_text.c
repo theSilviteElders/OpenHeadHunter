@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hud_space.h"
 
 #define UI_TEXT_MAX 512
 
@@ -250,8 +251,8 @@ void ui_text_clear_screen_text(void)
 static void draw_screen_text(int vw, int vh)
 {
     /* DC coordinates are 640x480 screen pixels. */
-    float sx = (float)vw / 640.0f;
-    float sy = (float)vh / 480.0f;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
     static int per_frame = -1;
     if (per_frame < 0) per_frame = getenv("HH_SCREEN_TEXT_PER_FRAME") ? 1 : 0;
     int steps = asb_logic_steps();
@@ -274,7 +275,7 @@ static void draw_screen_text(int vw, int vh)
         const Font2DFont *f = screen_font(g_screen[i].font);
         if (f) {
             unsigned int c = g_screen[i].argb;
-            font2d_draw(f, (float)g_screen[i].x * sx, (float)g_screen[i].y * sy, sy,
+            font2d_draw(f, hox + (float)g_screen[i].x * sx, hoy + (float)g_screen[i].y * sy, sy,
                         (unsigned char)((c >> 16) & 0xff),
                         (unsigned char)((c >>  8) & 0xff),
                         (unsigned char)( c        & 0xff),
@@ -350,8 +351,8 @@ static void draw_subtitle_track(int vw, int vh)
     if (r < 0) { g_track = NULL; return; }   /* FUN_8c0e3fb8 */
     if (r == 0) return;
 
-    float sx = (float)vw / 640.0f;
-    float sy = (float)vh / 480.0f;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
 
     /* DC defaults, set by FUN_8c0e3dd8 at playback start. */
     const Font2DFont *font = g_small_ok ? &g_font_small : NULL;
@@ -371,8 +372,8 @@ static void draw_subtitle_track(int vw, int vh)
             if (lf) width += font2d_text_width(lf, g_track->cues[i].text, sy);
         }
 
-        float x = g_sub_org[0] * sx - width * 0.5f;
-        float y = (g_sub_org[1] - (float)(lines - l - 1) * 28.0f) * sy;
+        float x = hox + g_sub_org[0] * sx - width * 0.5f;
+        float y = hoy + (g_sub_org[1] - (float)(lines - l - 1) * 28.0f) * sy;
 
         for (int i = start; i < start + n; i++) {
             if (g_track->cues[i].font) {
@@ -599,10 +600,10 @@ void ui_text_draw_now(const char *font, int x, int y,
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / 640.0f;
-    float sy = (float)vh / 480.0f;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
 
-    font2d_draw(f, (float)x * sx, (float)y * sy, sy,
+    font2d_draw(f, hox + (float)x * sx, hoy + (float)y * sy, sy,
                 (unsigned char)((argb >> 16) & 0xff),
                 (unsigned char)((argb >>  8) & 0xff),
                 (unsigned char)( argb        & 0xff),

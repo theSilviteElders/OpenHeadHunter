@@ -7,6 +7,7 @@
 #include <GL/gl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "hud_space.h"
 
 #define RS_W 640.0f
 #define RS_H 480.0f
@@ -40,6 +41,7 @@ static void eval_uvan(const HudSpriteGroups *f)
     }
 }
 
+static float s_hox, s_hoy;   /* (1174) */
 static void draw_group(const HudSpriteGroup *g, float sx, float sy)
 {
     if (!g || g->count < 3) return;
@@ -63,7 +65,7 @@ static void draw_group(const HudSpriteGroup *g, float sx, float sy)
         /* Das Modell liegt in der XZ-Ebene (y = Ebenentiefe 0..2,5; der
          * Lader dreht die Knoten nicht ein): z waechst nach oben,
          * Bildschirm-y nach unten. */
-        glVertex2f((RS_W * 0.5f + v->x) * sx, (RS_H * 0.5f - v->z) * sy);
+        glVertex2f(s_hox + (RS_W * 0.5f + v->x) * sx, s_hoy + (RS_H * 0.5f - v->z) * sy);
     }
     glEnd();
 }
@@ -85,7 +87,8 @@ static void radio_screen_underlay(void)
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / RS_W, sy = (float)vh / RS_H;
+    float sx, sy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &s_hox, &s_hoy);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);

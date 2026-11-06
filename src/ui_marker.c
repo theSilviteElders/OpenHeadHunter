@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hud_space.h"
 
 /* `HH_UIMARKER_LOG=1` -- jeden Aufsatz und jedes Entfernen melden.
  *
@@ -260,7 +261,8 @@ static void um_draw(void)
     if (!any) return;
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
@@ -276,7 +278,7 @@ static void um_draw(void)
         /* (697) FUN_8c0c57ec adds the POSITION's y as is (screen down) and
          * negates only the model's own vertices (0x8c0c58a6..b0) -- the
          * "y up" this drawer assumed in (692) held for y == 0 alone. */
-        float px = (320.0f + m->pos[0]) * sx, py = (240.0f + m->pos[1]) * sy;
+        float px = hox + (320.0f + m->pos[0]) * sx, py = hoy + (240.0f + m->pos[1]) * sy;
         hud_sprite_draw(&ms->sp, px, py, (m->e > 0.0f ? m->e : 1.0f) * sy, mod);
     }
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);

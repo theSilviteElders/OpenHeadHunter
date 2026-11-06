@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "hud_space.h"
 
 /* the objman slot behind a script handle */
 static GameObject *bike_obj(int handle)
@@ -521,10 +522,12 @@ static void gate_overlay(void)
     const RaceGate *rg = race_gate_state();
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float rx = (float)vw / 640.0f, ry = (float)vh / 480.0f;
+    float rx, ry, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &rx, &ry, &hox, &hoy);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glTranslatef(hox, hoy, 0.0f);
     glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     hud_sprite_draw(&g_gate_back, 320.0f * rx, 240.0f * ry, 1.1f * ry, 0xffffffffu);

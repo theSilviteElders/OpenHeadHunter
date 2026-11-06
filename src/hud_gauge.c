@@ -8,6 +8,7 @@
 #include "hud_gauge.h"
 #include "ui_text.h"
 #include "kamui2.h"
+#include "hud_space.h"
 
 #define GAUGE_SHOWN   2
 #define GAUGE_HIDDEN  3
@@ -172,11 +173,12 @@ const char *hud_gauge_label(int slot) { const HudGauge *g = rec(slot); return g 
 
 /* ---- drawing: records 0 and 2 --------------------------------------- */
 
+static float s_hox, s_hoy;   /* (1174) */
 static void draw_bar(const HudGauge *g, float rx, float ry)
 {
     float a = g->alpha;
     if (a <= 0.0f) return;
-    float x = g->x * rx, y = g->y * ry;
+    float x = s_hox + g->x * rx, y = s_hoy + g->y * ry;
     float w = GAUGE_LEN * rx, h = GAUGE_HEIGHT * ry;
     float frac = g->max > 0.0f ? g->value / g->max : 0.0f;
     if (frac < 0.0f) frac = 0.0f;
@@ -210,7 +212,8 @@ static void gauge_overlay(void)
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float rx = (float)vw / 640.0f, ry = (float)vh / 480.0f;
+    float rx, ry;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &rx, &ry, &s_hox, &s_hoy);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);

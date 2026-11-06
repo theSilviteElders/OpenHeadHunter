@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hud_space.h"
 
 #define DC_SCREEN_W 640.0f
 #define DC_SCREEN_H 480.0f
@@ -225,7 +226,8 @@ static void indicator_overlay(void)
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / DC_SCREEN_W, sy = (float)vh / DC_SCREEN_H;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
     /* The widgets are authored in DC screen units, so the scale that keeps
      * them the right size is the same viewport ratio, not a perspective one. */
     float scale = sy;
@@ -270,7 +272,7 @@ static void indicator_overlay(void)
         if (gone) continue;
 
         unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
-        float px = s->x * sx, py = s->y * sy;
+        float px = hox + s->x * sx, py = hoy + s->y * sy;
         /* The id IS the icon: FUN_8c0822cc writes it as a u16 into the
          * widget at *(w+0x1a8)+8, which is the TEXA frame selector, and
          * IndicatorItem's TEXA block is `InvItems` -- one frame per inventory

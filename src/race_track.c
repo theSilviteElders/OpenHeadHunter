@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hud_space.h"
 
 /* FUN_8c0afc80, the five definitions.  x/z are the 16-bit immediates
  * (sign-extended by mov.w), y is always 400 (FUN_8c0afc4c's constant). */
@@ -209,7 +210,8 @@ void race_track_draw_strip(void)
     pause_menu_place_text(vw, vh, 40.0f, 120.0f, PM_ALIGN_L, 0.0f, &px, &py, &sc);
     ui_text_draw_scaled("font_estilesmall", px, py, sc, 0xffffffffu, "CHECKPOINTS");
     if (g.sp_state != 1) return;
-    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
@@ -219,7 +221,7 @@ void race_track_draw_strip(void)
         /* FUN_8c0c57ec's position is centre-relative, y DOWN (0x8c0c58a6:
          * the model's own y is negated, the position's is added). */
         float x = (float)((i & 7) * 20 - 272), y = (float)((i >> 3) * 20 - 98);
-        hud_sprite_draw(g.hit_ms[i] ? &g.sp_on : &g.sp_off, (320.0f + x) * sx, (240.0f + y) * sy, sy, 0xffffffffu);
+        hud_sprite_draw(g.hit_ms[i] ? &g.sp_on : &g.sp_off, hox + (320.0f + x) * sx, hoy + (240.0f + y) * sy, sy, 0xffffffffu);
     }
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();

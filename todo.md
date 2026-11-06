@@ -68824,3 +68824,19 @@ Gleiche Stelle wie (1169), Radar oben rechts:
   - S05_LAB Bild 500: Zivil-Jack mit Pistole in der rechten Hand, wie `jack_back_1st_mission.png`.
   - Gehen läuft (S05_LAB, `HH_WALK_DIR`). Kampftest 10, Regression 11/15/27 err=0.
 - **Hinweis:** `JACK.AOB` enthält alle Waffenflächen (`Wp_BlackGuardian` … `Wp_Spas_Shell_P`) und die `All_*`-Gruppen.
+
+## (1174) Breitbild-HUD: eine gleichmäßige Skalierung in die mittige 4:3-Fläche statt Strecken über das Fenster
+
+- **Befund:** Die 3D-Sicht behält den senkrechten Bildwinkel der DC, also ist das Originalbild im 16:9-Fenster der mittige 4:3-Kern. Das HUD rechnete aber `x·vw/640`, `y·vh/480`.
+  - Radar breiter als hoch; die rote Alarmfläche füllte den Rahmen nicht.
+  - Elemente rutschten relativ zur Szene nach außen.
+  - Nur die Menütexte (`pause_menu_place_text`, (589)) nutzten schon den Kern.
+- **Gebaut** (Wahl des Nutzers: „4:3-Fläche mittig“): neuer Helfer `src/hud_space.h` (`hud_space2`: `s = min(vw/640, vh/480)`, Ränder links und rechts).
+  - Umgestellt: `hud_radar`, `hud_gauge`, `player_hp` (als `glTranslatef`), `player_death`, `ui_marker`, `race_track`, `bike` (Starttor), `indicator`, `interaction_ui`, `use_prompt`, `skillpoint_hud`, `radio_screen`, `ui_text` (Bildschirmtexte, Untertitel, `ui_text_draw_now`).
+  - Kontrollarm `HH_HUD_STRETCH=1` = altes Strecken.
+- **Gemessen:**
+  - Villa (gleiche Stelle): Radar quadratisch, an derselben Stelle wie im Original.
+  - S05_LAB-Alarm: Die rote Fläche füllt den Rahmen.
+  - HP-Leiste (S48_HQ_2): Name, Balken, Waffe und Munition im Verhältnis wie `bar_adrenaline_health_weapon.png`.
+  - Regression err=0, Kampftest 10.
+- **Offen, beim Vergleich gesehen:** Jacks Pfeil im Radar zeigt im Port nach UNTEN, im Original nach OBEN (Villa, gleiche Stelle); die Kartenneigung weicht ebenfalls ab. Nächster Schritt.

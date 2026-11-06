@@ -328,6 +328,13 @@ static void loat_marker_overlay(void)
             draw_marker_fallback(px, py, r, alpha);
         }
         g_drawn++;
+        {   /* HH_LOAT_TRACE=<frame>: every drawn marker of that frame */
+            static long at = -2;
+            if (at == -2) { const char *e = getenv("HH_LOAT_TRACE"); at = e ? atol(e) : -1; }
+            if (at >= 0 && (long)kmyGetFrameCount() == at)
+                fprintf(stderr, "[loat] Marke %d bei (%.0f,%.0f,%.0f) Abstand %.0f Bild (%.0f,%.0f) rt %.2f\n",
+                        i, p[0], p[1], p[2], sqrtf(dx*dx + dy*dy + dz*dz), sx, sy, rt);
+        }
     }
 
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);

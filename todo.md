@@ -68784,3 +68784,20 @@ An derselben Stelle wie (1169): Im Original leuchten die Birnen des Kronleuchter
 - **Ursache:** `loat_marker.c` projiziert selbst mit `cam->proj`. Die Spiegelung der Welt (661) steckt aber nur in `kmySetContextProjection` (X-Zeile negiert), nicht in `cam->proj`. Andere eigene Bildschirmprojektionen gibt es im Port nicht (grep `proj[0]`/`m[0]*cx`).
 - **Gebaut:** `clip_x` wird negiert, wenn `kmyWorldMirrored()` gilt. Kontrollarm `HH_LOAT_MIRROR_OLD=1`.
 - **Gemessen:** Rahmen 71 rote Pixel (Original 25; die Blinkphase ist verschieden), Wand 0. Regression 11/15/27 err=0.
+
+## (1172) Radar: schwarzer 2er-Rahmen aus dem ROM; der Ersatzweg der Kontakte zeigt nur noch Gegner
+
+Gleiche Stelle wie (1169), Radar oben rechts:
+
+- **Rahmen:**
+  - Das Original zeigt einen schwarzen Umriss (0,0,0), etwa 2 DC-Pixel breit.
+  - ROM FUN_8c0b2758 0x8c0b32ce..0x8c0b3560: vier Balken über `G_8c1899f4` (FUN_8c091050), jeweils 0xff000000, links `x..x+2`, rechts `x+w−2..x+w`, oben `y..y+2`, unten `y+h−2..y+h` (Rechteck `G_8c25ba7c/80/84/88` = API[421]). Gezeichnet nach Karte, Kontakten und Scanstrahl (0x8c0b32c2), vor Jacks Pfeil (0x8c0b368e).
+  - Die Füllfläche davor ist `G_8c189a3c` (FUN_8c09127c) mit c0 bei 0x8c0b2a1c, im Port schon vorhanden.
+  - Gebaut in `hud_radar.c`, Kontrollarm `HH_RADAR_FRAME=0`.
+- **Kontakte:**
+  - Das Original zeigt hier keinen. Der Port zeigte 8 orange Punkte aus dem Ersatzweg „jedes nicht-statische Objekt“, der gilt, solange API[417] kein Objekt liefert.
+  - Die DC zeichnet nur ihren Kontaktpool; der Ersatzweg nimmt jetzt nur Gegner (`asb_enemy_index_for_object`). Kontrollarm `HH_RADAR_SWEEP_ALL=1`.
+- **Gemessen:**
+  - Villa: Rahmen sichtbar, 0 orange Pixel. S48_HQ_2 (Gegner): 183 orange Pixel, weiter sichtbar.
+  - Regression err=0, Kampftest 10.
+- **Bewusst nicht geändert:** Der Port streckt die Radarlage über das 16:9-Fenster (Rechteck breiter als hoch); im 4:3-Original ist sie quadratisch. Das ist eine Breitbildfrage, keine ROM-Abweichung.

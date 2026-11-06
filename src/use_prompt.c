@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hud_space.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -196,7 +197,8 @@ static void prompt_overlay(void)
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float rx = (float)vw / DC_SCREEN_W, ry = (float)vh / DC_SCREEN_H;
+    float rx, ry, hox, hoy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &rx, &ry, &hox, &hoy);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
@@ -240,8 +242,8 @@ static void prompt_overlay(void)
         if (gone) continue;
 
         /* Centred DC coordinates -> viewport pixels. */
-        float px = (s->x + DC_SCREEN_W * 0.5f) * rx;
-        float py = (s->y + DC_SCREEN_H * 0.5f) * ry;
+        float px = hox + (s->x + DC_SCREEN_W * 0.5f) * rx;
+        float py = hoy + (s->y + DC_SCREEN_H * 0.5f) * ry;
         unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
 
         /* The plate: IndicatorBG in mode 0, Use_bg in mode 1. */

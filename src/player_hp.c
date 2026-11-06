@@ -14,6 +14,7 @@
 #include "hud_sprite.h"
 #include "hero_weapon.h"
 #include "inventory.h"
+#include "hud_space.h"
 
 static float g_hp      = 100.0f;
 static float g_hp_max  = 100.0f;
@@ -308,7 +309,9 @@ static void player_hp_overlay(void)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    float sx = (float)vp[2] / 640.0f, sy = (float)vp[3] / 480.0f;
+    float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core, as a translate */
+    hud_space2(vp[2], vp[3], &sx, &sy, &hox, &hoy);
+    glTranslatef(hox, hoy, 0.0f);
     if (anchored && hud_gauge_rom_rules()) {
         rom_widget(ga, sx, sy);
         rom_ammo(ga, sx, sy);

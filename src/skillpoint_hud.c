@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hud_space.h"
 
 #define DC_SCREEN_W 640.0f
 #define DC_SCREEN_H 480.0f
@@ -79,6 +80,7 @@ void skillpoint_hud_reset(void)
     g_loaded = g_tried = g_have_base = 0;
 }
 
+static float s_hox, s_hoy;   /* (1174) */
 static void capture_base_uv(void)
 {
     /* Digit wheel 0 is the first group; its own UV window starts at
@@ -279,7 +281,7 @@ static void draw_group(const HudSpriteGroup *g, float ox, float oy,
         glTexCoord2f(u, w);
         /* Model Y is up, screen Y is down -- same convention as
          * hud_sprite.c's draw_geometry(). */
-        glVertex2f((ox + v->x) * sx, (oy - v->y) * sy);
+        glVertex2f(s_hox + (ox + v->x) * sx, s_hoy + (oy - v->y) * sy);
     }
     glEnd();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -382,7 +384,8 @@ static void skillpoint_overlay(void)
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float sx = (float)vw / DC_SCREEN_W, sy = (float)vh / DC_SCREEN_H;
+    float sx, sy;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &sx, &sy, &s_hox, &s_hoy);
 
     /* Model space is centred on the screen; the widgets' own coordinates
      * carry the layout (x -320..-102, so the panel lives bottom-left), and

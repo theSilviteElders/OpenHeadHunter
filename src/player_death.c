@@ -19,6 +19,7 @@
 #include <GL/gl.h>
 #include "kamui2.h"
 #include "hud_sprite.h"
+#include "hud_space.h"
 
 enum { ST_ALIVE = 0, ST_DYING, ST_GAMEOVER, ST_DONE, ST_LICENCE };
 
@@ -196,7 +197,8 @@ static void draw_game_over(void)
         if (!tried) { tried = 1; hud_sprite_load_groups(&m, "GAMEOVER"); }
         float left = GO_MENU_DELAY - g_t;
         float a = left > 0.5f ? 0.0f : (left <= 0.0f ? 1.0f : 1.0f - left / 0.5f);
-        float sx = (float)vp[2] / 640.0f, sy = (float)vp[3] / 480.0f;
+        float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
+        hud_space2(vp[2], vp[3], &sx, &sy, &hox, &hoy);
         for (int gi = 0; gi < m.ngroups && a > 0.0f; gi++) {
             const HudSpriteGroup *gr = &m.group[gi];
             glBlendFunc(GL_SRC_ALPHA, gr->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
@@ -207,7 +209,7 @@ static void draw_game_over(void)
                 const HudSpriteGVert *v = &gr->verts[i];
                 glColor4ub(v->r, v->g, v->b, (unsigned char)(v->a * a));
                 glTexCoord2f(v->u, v->v);
-                glVertex2f((320.0f + v->x) * sx, (240.0f - v->y) * sy);
+                glVertex2f(hox + (320.0f + v->x) * sx, hoy + (240.0f - v->y) * sy);
             }
             glEnd();
         }

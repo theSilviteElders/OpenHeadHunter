@@ -1,6 +1,7 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "hud_space.h"
 #include "config.h"
 #include "camera.h"
 #include "map_hud.h"
@@ -818,8 +819,10 @@ static void hud_radar_draw(void)
 
     /* The script's rect is in the DC's 640x480 space; scale it to whatever
      * the window actually is rather than pinning it to 640x480. */
-    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
-    float rx = g_x * sx, ry = g_y * sy;
+    /* (1174) one uniform scale into the centred 4:3 core (hud_space.h) */
+    float sx, sy, hox, hoy;
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
+    float rx = hox + g_x * sx, ry = hoy + g_y * sy;
     float rw = g_w * sx, rh = g_h * sy;
     float cx = rx + rw * 0.5f, cy = ry + rh * 0.5f;
     float radius = (rw < rh ? rw : rh) * 0.5f;

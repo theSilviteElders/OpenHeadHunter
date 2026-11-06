@@ -17,6 +17,7 @@
 #include <ctype.h>
 #include <strings.h>
 #include <GL/gl.h>
+#include "hud_space.h"
 
 #define DC_SCREEN_W 640.0f
 #define DC_SCREEN_H 480.0f
@@ -167,14 +168,15 @@ void interaction_ui_build(int kind)
  * `rx` und `ry` sind auf einem nicht-4:3-Fenster verschieden. Wer einen
  * Zeiger in DC-Einheiten auf ein Gitter setzt, das in Modelleinheiten
  * gezeichnet wird, trifft es nur bei 640x480. */
+static float s_hox, s_hoy;   /* (1174) */
 static void draw_sprite_off(const HudSprite *sp, float dcx, float dcy,
                             float mx, float my, float w,
                             float rx, float ry, unsigned int argb)
 {
     if (!sp->ok || sp->count <= 0) return;
     float s = w * ry;
-    float px = (dcx + DC_SCREEN_W * 0.5f) * rx + mx * s;
-    float py = (dcy + DC_SCREEN_H * 0.5f) * ry - my * s;
+    float px = s_hox + (dcx + DC_SCREEN_W * 0.5f) * rx + mx * s;
+    float py = s_hoy + (dcy + DC_SCREEN_H * 0.5f) * ry - my * s;
     if (hud_sprite_draw(sp, px, py, s, argb)) g_drawn++;
 }
 
@@ -281,7 +283,8 @@ static void interaction_overlay(void)
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    float rx = (float)vw / DC_SCREEN_W, ry = (float)vh / DC_SCREEN_H;
+    float rx, ry;   /* (1174) the centred 4:3 core */
+    hud_space2(vw, vh, &rx, &ry, &s_hox, &s_hoy);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);

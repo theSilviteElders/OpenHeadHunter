@@ -4241,6 +4241,9 @@ int asw_load_to_global(const char *path)
                 const AswLight *l = &g_asw_lights.lights[i];
                 fprintf(stderr, "[asw] Licht %2d Typ %d I %.2f A (%.2f %.2f %.2f) B (%.2f %.2f %.2f)\n", i, l->type,
                         l->intensity, l->colour[0], l->colour[1], l->colour[2], l->colour_b[0], l->colour_b[1], l->colour_b[2]);
+                fprintf(stderr, "[asw]          HOTS %.3f FALL %.3f FASR %.1f FAER %.1f NAER %.1f Lage (%.1f %.1f %.1f) Richtung (%.3f %.3f %.3f) '%s'\n",
+                        l->hotspot, l->falloff, l->far_start, l->far_end, l->near_end, l->pos[0], l->pos[1], l->pos[2],
+                        l->dir[0], l->dir[1], l->dir[2], l->name);   /* (1168) */
             }
     }
     if (n > 0) asw_load_backdrop_fallback();

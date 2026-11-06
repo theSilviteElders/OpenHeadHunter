@@ -142,6 +142,15 @@ float hh_light_sun_intensity(const void *model_key);
 int   hh_light_bound_dir(const void *model_key, float out[3]);
 void hh_light_bindings_reset(void);
 
+/* (1168) The DC's SUN scalar for an object without an API[24] binding is
+ * its own obj+0x1c8, and that is 1.0 for every placed object (Flycast, Stern
+ * Mansion: Jack and all 27 objects bound to the SunLight record) -- not the
+ * light's own intensity, which the port used (0.5 there). The inline world
+ * models read 0, but they do not go through this gather at all (their colour
+ * is the level's COLA bank). HH_SUN_OBJ_OLD=1 = the old port rule;
+ * HH_SUN_FORCE=<s> = every SUN scalar forced, a probe for what this model
+ * lights at all. */
+
 /* Select whose binding the following hh_light_vertex() calls use.  NULL,
  * or a key with no binding, restores the light's own attenuation. */
 void hh_light_begin_model(const void *model_key);

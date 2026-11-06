@@ -4,6 +4,7 @@
  * function in 1ST_READ.BIN; everything marked "stand-in" is not. */
 
 #include <string.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "lighting.h"
@@ -275,8 +276,12 @@ void hh_light_bindings_reset(void)
 
 void hh_light_begin_model(const void *model_key)
 {
+    static int obj_old = -1;
+    if (obj_old < 0) { const char *e = getenv("HH_SUN_OBJ_OLD"); obj_old = (e && e[0] == '1'); }
     s_sun_current_on = 0;
     if (!model_key) return;
+    /* (1168) no API[24] binding: the object's own obj+0x1c8, 1.0 */
+    if (!obj_old) { s_sun_current = 1.0f; s_sun_current_on = 1; }
     for (int i = 0; i < s_sun_count; i++) {
         if (s_sun[i].key != model_key) continue;
         sun_fade_step(&s_sun[i]);            /* (780) */
@@ -310,6 +315,7 @@ static int      s_cand[HH_MAX_CANDIDATES];
 static AswLight s_cand_light[HH_MAX_CANDIDATES];   /* resolved once per object, not per vertex */
 static int s_cand_count = -1;        /* -1 = no object scope: offer all */
 static long s_cand_stats_obj, s_cand_stats_in, s_cand_stats_all;
+static long s_type_seen[4], s_type_kept[4];   /* (1168) HH_LIGHT_STATS */
 
 static float seg_point_dist2(const float a[3], const float ab[3], const float p[3])
 {
@@ -513,8 +519,13 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
          * `s <= 0` filter, because that filter is testing the value the
          * ROM would actually have put in the slot. */
         if (l->type == ASW_LIGHT_SUN && s_sun_current_on) s = s_sun_current;
+        {   static float force = -2.0f;
+            if (force == -2.0f) { const char *e = getenv("HH_SUN_FORCE"); force = e ? (float)atof(e) : -1.0f; }
+            if (force >= 0.0f && l->type == ASW_LIGHT_SUN) s = force; }
 
+        s_type_seen[l->type & 3]++;
         if (s <= 0.0f) continue;
+        s_type_kept[l->type & 3]++;
 
         int slot = n_active;
         if (n_active >= HH_MAX_ACTIVE_LIGHTS) {
@@ -550,6 +561,15 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
         float d = sc->diffuse * dot3(n, dirs[k])
                 + sc->intensity * scal[k];
         if (d > best) { best = d; best_idx = k; }
+    }
+    {   static int st = -1; if (st < 0) st = getenv("HH_LIGHT_STATS") ? 1 : 0;
+        if (st) {   /* (1168) the dot of each kept light, and who won */
+            static long cnt = 0, win = 0, pos = 0; static double sdot = 0;
+            for (int k = 0; k < n_active; k++) { float dd = dot3(n, dirs[k]); sdot += dd; pos += dd > 0; cnt++; }
+            win += best_idx >= 0;
+            if (cnt && cnt % 200000 == 0) { fprintf(stderr, "[light]   Winkel mittel %.2f, positiv %.0f%%, Licht schlaegt Untergrenze %ld\n",
+                                                sdot / 200000, 100.0 * pos / 200000, win); sdot = 0; pos = 0; win = 0; }
+        }
     }
 
     /* Colour: a WEIGHTED SUM over the accepted lights, not the winner's tint.
@@ -605,6 +625,10 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
         n++; sb += best; st += (tr + tg + tb) / 3.0; if (best < mn) mn = best; if (best > mx) mx = best; na_sum += n_active;
         if (n % 200000 == 0) { fprintf(stderr, "[light] %ld Ecken: Licht mittel %.2f (%.2f..%.2f), Toenung %.2f, Lichter je Ecke %.2f, Boden %.2f diff %.2f int %.2f\n",
                                        n, sb / 200000, mn, mx, st / 200000, na_sum / 200000.0, sc->floor, sc->diffuse, sc->intensity);
+                               fprintf(stderr, "[light]   je Typ angeboten/behalten: 0:%ld/%ld 1:%ld/%ld 2:%ld/%ld 3:%ld/%ld\n",
+                                       s_type_seen[0], s_type_kept[0], s_type_seen[1], s_type_kept[1],
+                                       s_type_seen[2], s_type_kept[2], s_type_seen[3], s_type_kept[3]);
+                               memset(s_type_seen, 0, sizeof s_type_seen); memset(s_type_kept, 0, sizeof s_type_kept);
                                sb = st = 0; mn = 9; mx = 0; na_sum = 0; }
     }
     float r = (float)((argb >> 16) & 0xFF) * best * tr;

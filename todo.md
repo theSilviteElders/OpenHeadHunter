@@ -68777,3 +68777,10 @@ An derselben Stelle wie (1169): Im Original leuchten die Birnen des Kronleuchter
 - Wand (62,62,56 / 63,63,57) und Teppich (193,134,85 / 193,133,85) treffen.
 - Die „zu dunkle Villa“ aus (1142)/(1156) bestand aus drei Fehlern: Doppelbeleuchtung (1155), Eckfarben der Levelgeometrie (1169), unsichtbare Billboards (1170).
 - Offen an dieser Stelle: die roten Zielmarken, die im Port im Raum schweben.
+
+## (1171) LOAT-Blickpunktmarken lagen spiegelverkehrt: die eigene Projektion kannte die Spiegelung aus (661) nicht
+
+- **Gleiche Stelle wie (1169):** Im Original sitzt die rote Dreiecksmarke am Bilderrahmen auf dem Kaminsims (25 rote Pixel in x 470–530). Im Port schwebte sie an der gegenüberliegenden Wand (153 Pixel in x 90–170), also genau um die Bildmitte gespiegelt (495 ↔ 145).
+- **Ursache:** `loat_marker.c` projiziert selbst mit `cam->proj`. Die Spiegelung der Welt (661) steckt aber nur in `kmySetContextProjection` (X-Zeile negiert), nicht in `cam->proj`. Andere eigene Bildschirmprojektionen gibt es im Port nicht (grep `proj[0]`/`m[0]*cx`).
+- **Gebaut:** `clip_x` wird negiert, wenn `kmyWorldMirrored()` gilt. Kontrollarm `HH_LOAT_MIRROR_OLD=1`.
+- **Gemessen:** Rahmen 71 rote Pixel (Original 25; die Blinkphase ist verschieden), Wand 0. Regression 11/15/27 err=0.

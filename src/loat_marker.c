@@ -99,6 +99,17 @@ static int project(const Camera *cam, const float p[3],
 
     if (clip_w <= 0.0001f) return 0;
 
+    /* (1171) The world is left-handed and the drawn projection mirrors X
+     * (661, kmySetContextProjection negates the X row) -- cam->proj itself
+     * does not. Without this the markers landed mirrored about the screen
+     * centre: Stern Mansion's marker on the mantel picture frame floated at
+     * the opposite wall. HH_LOAT_MIRROR_OLD=1 = the old way. */
+    {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_LOAT_MIRROR_OLD"); old = (e && e[0] == '1'); }
+        if (!old && kmyWorldMirrored()) clip_x = -clip_x;
+    }
+
     *out_x = (clip_x / clip_w * 0.5f + 0.5f) * DC_SCREEN_W;
     *out_y = (0.5f - clip_y / clip_w * 0.5f) * DC_SCREEN_H;
     *out_w = clip_w;

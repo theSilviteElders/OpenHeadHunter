@@ -69297,3 +69297,20 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
   - API[34] folgt seit (1196)/(1197) dem Byte.
   - Offen bleibt der allgemeine Weg (API[36] `play_clip` → `obj_blend_to_clip`): ohne Manifest müsste er halten statt wiederholen.
   - Gemessen: In den ersten 40 s von Villa, S05_LAB, HQ_3, S48_HQ_2 und S27_HQ_1 ruft kein Skript API[36] auf (Spur `HH_API36_TRACE=1`, WIP `asb_api.c`). Deshalb nicht umgebaut. Es trifft DYNO-Requisiten, die ein Skript später anstößt.
+
+## (1199) API[36] auf DYNO-Objekte hält am Clipende (Regel aus (1198)); LOAT-Dreiecke an der Bar = Spielstand
+
+- **Gebaut** (WIP `asb_api.c`):
+  - `api_036` setzt für AGD-DYNO-Objekte (`OBJ_FLAG_ORIGIN_IS_ROOT`) `anim_once = !(Typ hat .aad) && !Schleifenflagge`.
+  - Die Schleifenflagge aus API[34] merkt sich `api34_loop_set/get` je (Objekt, Clip); auf der DC hängt sie am Clipsatz `+1`.
+  - Die eigenen Figuren des Ports bleiben auf Schleife: Jacks Clips hängen im Port teils ohne Typ, die Regel dort einzusetzen wäre ungedeckt.
+  - Kontrollarm `HH_API36_HOLD=0`, Spur `HH_API36_TRACE=1`.
+- **Gemessen:**
+  - S36_BA (Index 61) und S47_BA (Index 69): `S36_BA.ASB` Anweisungen 688–691 = API[28](20) → API[36](obj, 0) auf `Beacharea\RNG_Bandana` (Typ 0, ohne Manifest), jetzt „halten“.
+  - Angela bleibt in Schleife.
+  - Regression err=0, Kampftest 10.
+- **Korpus:** API[36] kommt nur etwa 20-mal vor (SXX_LAB_DOME/_BOSS mit Servern und Konsole, S28_30_HQ_4_AS, S36_BA, S41_46_BANK, S47_BA, S52_BA, SXX_SHIP_BIOSTORAGE, SXX_SHIP_DECK_BOSS).
+- **Bar-Vergleich** (`stern_mansion.png`, nach (1196)): Angela, Theke, Regal, Kamin mit Scheiten und Bodenspiegelung stimmen.
+  - Die drei roten Dreiecke an der Theke sind LOAT-Hinweismarken: Umkreis 500, Freigabe Bank 0x30.
+  - Sie fehlen im Original, weil dessen Spielstand weiter ist (die Punkte sind abgehakt), nicht wegen eines Portfehlers.
+  - Klären ließe es sich über die Bank-0x30-Bits des Spielstands in Flycast.

@@ -621,6 +621,10 @@ typedef struct {
     WpedPath *paths;
 } WpedData;
 
+// (1208) DEAD ON CD1: the DC loader creates the paths only when a pedestrian
+// TYPE is registered (G_8c151880 != 0, 0x8c0ba83e); types come only from
+// API[102] -> FUN_8c0a2bf8, which has 0 call sites on cd1, and the spawner
+// FUN_8c0a2c2c has no caller at all.  Kept parsed for format fidelity.
 // Global pedestrian-path data — filled by TAG_WPED handler, cleared on next asw_load
 extern WpedData g_wped;
 void asw_clear_wped(void);

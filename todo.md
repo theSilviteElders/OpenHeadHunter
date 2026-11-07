@@ -69520,3 +69520,15 @@ Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels ni
 | S36_BA | **0** / 11 | 0,15 / 0,59 rad | 0,55 rad, 158 Fahrzeugbilder > 5° (Knicke bis 34° drehen über ≈ 0,23 s ein) |
 
 Regression err=0, Kampftest 10.
+
+## (1208) Fußgänger (WPED) sind auf cd1 tote Inhalte -- geprüft, nicht gebaut
+
+**Anlass:** Nach dem Verkehr fehlte dem Port nur noch das Fußgängersystem, dessen Pfade (WPED, 22–25 je Datei in BEACHAREA/FACTORYAREA*) der Lader liest.
+
+**ROM:**
+- **Pfade:** Der WPED-Lader FUN_8c0ba7ac legt sie über FUN_8c0a28e4/FUN_8c0a29e4 an, **aber nur bei `G_8c151880 ≠ 0`** (0x8c0ba83e).
+- **Typen:** `G_8c151880` ist die Zahl der registrierten Fußgängertypen (Liste 0x8c25ab1c, bis 10). Der einzige Eintrager ist FUN_8c0a2bf8, erreichbar nur über **API[102]** (FUN_8c022c14). API[102] hat auf cd1 **0 Aufrufstellen** (Zählung bei (342)). Der einzige andere Schreiber ist das Nullsetzen in 0x8c0a29ca.
+- **Setzer:** FUN_8c0a2c2c (bis 10 Läufer zu 0x44 Byte, Modell zufällig aus der Typenliste, Start an Pfad 0 im Abstand 50) hat **keinen Aufrufer** (kein Literal, kein `bsr`, keiner im Ghidra-Export) und bricht ohnehin bei `G_8c151880 = 0` ab.
+- **Takt:** FUN_8c0a3006 (Hauptschleife 0x8c04d848) bricht bei `G_8c151880 = 0` ebenfalls sofort ab.
+
+**Folge:** Auf der DC laufen in keinem cd1-Level Fußgänger. Der Port tut nichts, das ist richtig. Vermerk in `asw_loader.h` am `g_wped`.

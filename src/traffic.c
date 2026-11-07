@@ -138,6 +138,7 @@ static int ring_mode(void)
  * abgeworfen wurde. */
 static int s_spawned, s_dropped;
 static long s_succ_used, s_succ_random;   /* (1204) */
+static unsigned s_placed_frame[TRAFFIC_MAX];   /* (1205) Diagnose */
 int traffic_spawn_count(void) { return s_spawned; }
 int traffic_drop_count(void)  { return s_dropped; }
 
@@ -645,6 +646,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
     c->road  = road;
     c->point = pt;
     c->t     = t;
+    c->in_jct = 0;   /* (1205) a car dropped mid-junction kept its old junction segment */
     car_pick_lane(c);
     c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
     if (car_spot_taken(c)) return;   /* (1201) stays inactive -> back to the free list */
@@ -655,6 +657,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
         obj_set_pos(c->obj, c->pos[0], c->pos[1], c->pos[2]);
     }
     s_spawned++;
+    if (c - s_cars >= 0 && c - s_cars < TRAFFIC_MAX) s_placed_frame[c - s_cars] = kmyGetFrameCount();
 }
 
 /* Der Ring, ein Bild. Reihenfolge wie im Tick der DC: erst `FUN_8c039d90`
@@ -862,11 +865,19 @@ void traffic_tick(float dt)
                             kmyGetFrameCount(), i, j, (double)d, a->road, a->point, b->point, (double)a->t, (double)b->t,
                             (double)a->speed, (double)b->speed); }
             }
-            static long any_hits = 0, slow = 0, jumps = 0;
+            static long any_hits = 0, slow = 0, jumps = 0, jumps_placed = 0;
             static float lastp[TRAFFIC_MAX][3]; static int lastact[TRAFFIC_MAX];
             for (int i = 0; i < s_count; i++) {
                 TrafficCar *a = &s_cars[i];
-                if (a->active && lastact[i] && hh_dist2d(a->pos, lastp[i]) > 400.0f) jumps++;
+                if (a->active && lastact[i] && hh_dist2d(a->pos, lastp[i]) > 400.0f) {
+                    jumps++;
+                    if (s_placed_frame[i] == kmyGetFrameCount()) jumps_placed++;
+                    else {
+                        static int said_j = 0;
+                        if (said_j < 6) { said_j++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d springt %.0f (Strasse %d Punkt %d t %.2f jct %d)\n",
+                            kmyGetFrameCount(), i, (double)hh_dist2d(a->pos, lastp[i]), a->road, a->point, (double)a->t, a->in_jct); }
+                    }
+                }
                 lastact[i] = a->active; lastp[i][0] = a->pos[0]; lastp[i][1] = a->pos[1]; lastp[i][2] = a->pos[2];
             }
             for (int i = 0; i < s_count; i++) if (s_cars[i].active && s_cars[i].speed < 100.0f) {
@@ -880,8 +891,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld; Strassenende Nachfolger %ld / Zufall %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, s_succ_used, s_succ_random);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random);
         }
     }
 

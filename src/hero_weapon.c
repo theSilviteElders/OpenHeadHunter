@@ -452,6 +452,10 @@ void hero_weapon_tick(GameObject *hero, float g)
         if (at == -2) { const char *e = getenv("HH_HERO_BONE_DUMP"); at = e ? atol(e) : -1; }
         if (at >= 0 && ++fr == at) {
             fprintf(stderr, "[bone] Held Lage (%.1f, %.1f, %.1f) Gier %.3f\n", hero->pos[0], hero->pos[1], hero->pos[2], hero->rot[1]);
+            if (hero->anim && hero->anim_clip >= 0 && hero->anim_clip < hero->anim->clip_count)
+                fprintf(stderr, "[bone] Clip %d '%s' Zeit %.3f Mischung %.2f (von %d)\n", hero->anim_clip,
+                        hero->anim->clips[hero->anim_clip].name, hero->anim_time, hero->blend_alpha, hero->blend_prev_clip),
+                fprintf(stderr, "[bone] Clip-Bilder %d fps %d\n", hero->anim->clips[hero->anim_clip].frame_count, hero->anim->clips[hero->anim_clip].fps);
             for (int sl = 0; sl < AOB_MAX_BONE_SLOTS; sl++) {
                 int ni = m->slot_to_node[sl];
                 if (ni < 0 || ni >= m->node_count) continue;

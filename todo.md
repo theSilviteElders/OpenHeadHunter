@@ -69199,3 +69199,14 @@ Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchte
 - Der linke Oberschenkel bleibt dunkler (6 zu 14). Pose: Im Port ist Jack im Schritt; die Intensitäten sind gleich.
 - S05_LAB: Bodengitter und Wandplatten schärfer.
 - Regression err=0, Kampftest 10.
+
+## (1194) Befund: Jacks „Schrittstellung“ im Stand ist die Pose aus STAND.AOA selbst; Spielweg = aob_viewer
+
+- **Verdacht:** An der Villa-Stelle und seitlich aufgenommen setzt Jack im Port ein Bein vor (`STAND`, Clip 0, 20 Bilder bei 30 fps, Zeit läuft sauber). Im Original-Rückenbild stehen die Beine parallel.
+- **Schichten ausgeschlossen:** `HH_HERO_STAIRS=0`, `HH_AIM_POSE=0`, `HH_POSE_SPLIT=0`, `HH_HERO_TURN_STEP=0`, `HH_HERO_ACTION=0`. Fahrer- und Gegnerpose greifen beim Helden nicht. Das Bild bleibt gleich.
+- **Gegenprobe mit dem unabhängigen Leser:** `aob_viewer --anim-test STAND.AOA 0.333` gegen `HH_HERO_BONE_DUMP=420` (dieselbe Clipzeit), Knochenlagen relativ zur Wurzel im Wurzelrahmen.
+  - Durchgehend gilt Spiel (a, b, c) = Viewer (c, b, −a), eine reine 90°-Drehung der Bezugsrahmen. Die Abweichungen liegen bei höchstens 2–3 Einheiten (Fuß L (17,3; −96,8; −27,4) zu (17,4; −97,5; −24,7)).
+  - **Die Füße stehen in beiden Lesern etwa 24 Einheiten vor bzw. hinter einander.** Das ist die Pose in den Daten; von hinten (Originalbild) fällt der Versatz kaum auf.
+- `kf_to_matrix` und `mul_3x4` sind in Spiel und Viewer gleich, ebenso die Zuordnung `slot_to_node[bi]`.
+- **Sonde:** `HH_HERO_BONE_DUMP` druckt jetzt auch Clip, Name, Zeit, Mischung und Bildzahl.
+- **Folge für (1193):** Der dunklere linke Oberschenkel kommt also aus der Clipphase (bei Bild 500 Zeit 0,333), nicht aus einer falschen Pose. Die DC-Messung war ein anderer Zeitpunkt im selben 0,67-s-Zyklus.

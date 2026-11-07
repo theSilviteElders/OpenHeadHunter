@@ -36,6 +36,8 @@ typedef struct {
     int   cat, lane;      /* (1204) Kategorie eintrag+0x40, Spur +0x80    */
     int   in_jct;         /* (1204) faehrt ueber die Kreuzung (+0x84)     */
     float jfrom[3];       /* (1204) Ende der alten Strasse                */
+    float bz[3][2];       /* (1206) Kurve: Start +0x88, Kontroll +0x90, Ziel +0x98 (x,z) */
+    float jlen;           /* (1206) Kurvenlaenge, 0 = gerade (alt)        */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -647,6 +649,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
     c->point = pt;
     c->t     = t;
     c->in_jct = 0;   /* (1205) a car dropped mid-junction kept its old junction segment */
+    c->jlen = 0.0f;
     car_pick_lane(c);
     c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
     if (car_spot_taken(c)) return;   /* (1201) stays inactive -> back to the free list */
@@ -835,6 +838,74 @@ static void traffic_follow(float dt)
     }
 }
 
+/* (1206) FUN_8c03a1d0: quadratic Bezier by de Casteljau in the ground plane */
+static void bez_eval(const float bz[3][2], float u, float out[2])
+{
+    float ax = bz[0][0] + (bz[1][0] - bz[0][0]) * u, az = bz[0][1] + (bz[1][1] - bz[0][1]) * u;
+    float bx = bz[1][0] + (bz[2][0] - bz[1][0]) * u, bzz = bz[1][1] + (bz[2][1] - bz[1][1]) * u;
+    out[0] = ax + (bx - ax) * u; out[1] = az + (bzz - az) * u;
+}
+/* point p offset sideways by off along (dz,-dx) of the segment a->b, xz */
+static void lane_shift(const float a[3], const float b[3], float off, float out[2], const float p[3])
+{
+    float dx = b[0] - a[0], dz = b[2] - a[2], l = sqrtf(dx * dx + dz * dz);
+    out[0] = p[0]; out[1] = p[2];
+    if (l > 1e-3f) { out[0] += dz / l * off; out[1] += -dx / l * off; }
+}
+static int curve_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_CURVE"); on = !(e && e[0] == '0'); }
+    return on;
+}
+/* (1206) FUN_8c03ae0a 0x8c03c04e..0x8c03c2d8: control point = intersection
+ * of the lane-shifted last segment of the old road (old lane) with the
+ * lane-shifted first segment of the new road (new lane), FUN_8c0963de; kept
+ * only when its projection onto old end -> new start (FUN_8c097a9a) lies in
+ * [0,1], else the midpoint (0x8c03c29a, * 0.5).  Start = the car (+0x18),
+ * end = new road point 0 shifted by the new lane.  Called after the road and
+ * lane switched; old_off = the old lane offset. */
+static void car_build_curve(TrafficCar *c, int old_road, float old_off, const float start[3])
+{
+    c->jlen = 0.0f;
+    if (!curve_on()) return;
+    const RoasNode *on = &g_roas.nodes[old_road], *nn = &g_roas.nodes[c->road];
+    if (on->point_count < 2 || nn->point_count < 2) return;
+    float a0[3], a1[3], b0[3], b1[3], A0[2], A1[2], B0[2], B1[2];
+    road_point(old_road, on->point_count - 2, a0); road_point(old_road, on->point_count - 1, a1);
+    road_point(c->road, 0, b0); road_point(c->road, 1, b1);
+    lane_shift(a0, a1, old_off, A0, a0); lane_shift(a0, a1, old_off, A1, a1);
+    lane_shift(b0, b1, c->lane_off, B0, b0); lane_shift(b0, b1, c->lane_off, B1, b1);
+    c->bz[0][0] = start[0]; c->bz[0][1] = start[2];
+    c->bz[2][0] = B0[0];    c->bz[2][1] = B0[1];
+    float rx = A1[0] - A0[0], rz = A1[1] - A0[1], sx = B1[0] - B0[0], sz = B1[1] - B0[1];
+    float den = rx * sz - rz * sx;
+    int ok = 0;
+    if (fabsf(den) > 1e-6f) {
+        float t = ((B0[0] - A0[0]) * sz - (B0[1] - A0[1]) * sx) / den;
+        float X = A0[0] + rx * t, Z = A0[1] + rz * t;
+        float ex = B0[0] - A1[0], ez = B0[1] - A1[1], ee = ex * ex + ez * ez;
+        if (ee > 1e-6f) {
+            float u = ((X - A1[0]) * ex + (Z - A1[1]) * ez) / ee;
+            if (u >= 0.0f && u <= 1.0f) { c->bz[1][0] = X; c->bz[1][1] = Z; ok = 1; }
+        }
+    }
+    if (!ok) { c->bz[1][0] = (c->bz[0][0] + c->bz[2][0]) * 0.5f; c->bz[1][1] = (c->bz[0][1] + c->bz[2][1]) * 0.5f; }
+    float prev[2] = { c->bz[0][0], c->bz[0][1] }, len = 0.0f;
+    for (int k = 1; k <= 16; k++) {
+        float q[2]; bez_eval(c->bz, (float)k / 16.0f, q);
+        len += sqrtf((q[0] - prev[0]) * (q[0] - prev[0]) + (q[1] - prev[1]) * (q[1] - prev[1]));
+        prev[0] = q[0]; prev[1] = q[1];
+    }
+    c->jlen = len;
+    if (getenv("HH_TRAFFIC_CURVE_TRACE")) {
+        static int said = 0;
+        if (said < 6) { said++; fprintf(stderr, "[traffic] Kurve %d->%d: Start (%.0f,%.0f) Kontroll (%.0f,%.0f)%s Ziel (%.0f,%.0f) Laenge %.0f (gerade %.0f)\n",
+            old_road, c->road, c->bz[0][0], c->bz[0][1], c->bz[1][0], c->bz[1][1], ok ? "" : " [Mitte]",
+            c->bz[2][0], c->bz[2][1], len, sqrtf((c->bz[2][0]-c->bz[0][0])*(c->bz[2][0]-c->bz[0][0])+(c->bz[2][1]-c->bz[0][1])*(c->bz[2][1]-c->bz[0][1]))); }
+    }
+}
+
 /* (1204) the segment the car is on: across the junction (old end -> first
  * point of the new road) or between two points of its road */
 static void car_segment(const TrafficCar *c, float a[3], float b[3])
@@ -865,7 +936,7 @@ void traffic_tick(float dt)
                             kmyGetFrameCount(), i, j, (double)d, a->road, a->point, b->point, (double)a->t, (double)b->t,
                             (double)a->speed, (double)b->speed); }
             }
-            static long any_hits = 0, slow = 0, jumps = 0, jumps_placed = 0;
+            static long any_hits = 0, slow = 0, jumps = 0, jumps_placed = 0, yawjumps = 0; static float maxyaw = 0.0f;
             static float lastp[TRAFFIC_MAX][3]; static int lastact[TRAFFIC_MAX];
             for (int i = 0; i < s_count; i++) {
                 TrafficCar *a = &s_cars[i];
@@ -877,6 +948,22 @@ void traffic_tick(float dt)
                         if (said_j < 6) { said_j++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d springt %.0f (Strasse %d Punkt %d t %.2f jct %d)\n",
                             kmyGetFrameCount(), i, (double)hh_dist2d(a->pos, lastp[i]), a->road, a->point, (double)a->t, a->in_jct); }
                     }
+                }
+                {   static float lastyaw[TRAFFIC_MAX]; static int haveyaw[TRAFFIC_MAX];
+                    if (a->active && a->obj) {
+                        float y = a->obj->rot[1];
+                        if (haveyaw[i] && kmyGetFrameCount() - s_placed_frame[i] > 1 && kmyGetFrameCount() > 10) {
+                            float dy = fabsf(y - lastyaw[i]); while (dy > 3.14159265f) dy = fabsf(dy - 6.2831853f);
+                            if (dy > maxyaw) maxyaw = dy;
+                            if (dy > 0.2f) {
+                                yawjumps++;
+                                static int said_y = 0;
+                                if (said_y < 10 && dy > 2.0f) { said_y++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d dreht %.2f (Strasse %d Punkt %d/%d t %.2f jct %d Tempo %.0f)\n",
+                                    kmyGetFrameCount(), i, (double)dy, a->road, a->point, g_roas.nodes[a->road].point_count, (double)a->t, a->in_jct, (double)a->speed); }
+                            }
+                        }
+                        lastyaw[i] = y; haveyaw[i] = 1;
+                    } else haveyaw[i] = 0;
                 }
                 lastact[i] = a->active; lastp[i][0] = a->pos[0]; lastp[i][1] = a->pos[1]; lastp[i][2] = a->pos[2];
             }
@@ -891,8 +978,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps);
         }
     }
 
@@ -916,7 +1003,8 @@ void traffic_tick(float dt)
             len3d = (e && e[0] == '1') ? 1 : 0;
         }
         float len;
-        if (len3d) {
+        if (c->in_jct && c->jlen > 1e-3f) len = c->jlen;   /* (1206) along the curve */
+        else if (len3d) {
             float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
             len = sqrtf(dx * dx + dy * dy + dz * dz);
         } else {
@@ -961,8 +1049,11 @@ void traffic_tick(float dt)
             int nx = (succ_on && c->cat >= 0 && c->cat < 3) ? traffic_road_header_u16(c->road, 1 + c->cat) : -1;
             if (nx >= 0 && nx < g_roas.node_count && road_usable(nx)) {
                 road_point(c->road, g_roas.nodes[c->road].point_count - 1, c->jfrom);
+                int old_road = c->road; float old_off = c->lane_off;
+                float start[3] = { c->pos[0], c->pos[1], c->pos[2] };
                 c->road = nx; c->point = 0; c->t = 0.0f; c->in_jct = 1;
                 car_pick_lane(c);
+                car_build_curve(c, old_road, old_off, start);   /* (1206) */
                 s_succ_used++;
             } else {
                 int r = pick_road();
@@ -983,7 +1074,14 @@ void traffic_tick(float dt)
         c->pos[0] = a[0] + (b[0] - a[0]) * c->t;
         c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
         c->pos[2] = a[2] + (b[2] - a[2]) * c->t;
-        if (c->lane_off != 0.0f) {   /* (1201) */
+        if (c->in_jct && c->jlen > 1e-3f) {   /* (1206) on the curve, no extra shift */
+            float q[2], q2[2];
+            bez_eval(c->bz, c->t, q);
+            bez_eval(c->bz, c->t + 0.02f > 1.0f ? 1.0f : c->t + 0.02f, q2);
+            if (c->t + 0.02f > 1.0f) { float q0[2]; bez_eval(c->bz, c->t - 0.02f, q0); a[0] = q0[0]; a[2] = q0[1]; b[0] = q[0]; b[2] = q[1]; }
+            else { a[0] = q[0]; a[2] = q[1]; b[0] = q2[0]; b[2] = q2[1]; }
+            c->pos[0] = q[0]; c->pos[2] = q[1];
+        } else if (c->lane_off != 0.0f) {   /* (1201) */
             float dx = b[0] - a[0], dz = b[2] - a[2], l = sqrtf(dx * dx + dz * dz);
             if (l > 1e-3f) { c->pos[0] += dz / l * c->lane_off; c->pos[2] += -dx / l * c->lane_off; }
         }

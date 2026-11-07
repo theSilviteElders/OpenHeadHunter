@@ -69466,3 +69466,31 @@ Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels ni
 - S36_BA: 13/13 und 29/29 Neusetzungen; Straßenenden 7 bzw. 17, alle über den Nachfolger.
 - Überlappungen 0. Kleinster Abstand gleicher Spur in S36_BA über 3600 Bilder 274 (Bremszone der ROM-Regel, 200..3000).
 - Regression err=0, Kampftest 10.
+
+## (1206) Verkehr: Kurve über die Kreuzung (quadratische Bézierkurve nach dem ROM)
+
+**ROM:**
+- **Aufbau** (FUN_8c03ae0a, 0x8c03c04e..0x8c03c2d8, beim Straßenwechsel):
+  - Start `+0x88/+0x8c` = Autoposition.
+  - Ziel `+0x98/+0x9c` = Punkt 0 der neuen Straße samt neuem Spurversatz (FUN_8c0391fc).
+  - Kontrollpunkt `+0x90/+0x94` = Schnitt (FUN_8c0963de) der versetzten letzten Strecke der alten Straße mit der versetzten ersten Strecke der neuen. Er gilt nur, wenn seine Projektion auf altes Ende → neuer Anfang (FUN_8c097a9a) in [0, 1] liegt; sonst Mittelpunkt (`* 0.5`, 0x8c03c29a).
+  - `+0xa0 = 0`.
+- **Fahrt** (0x8c03afaa..0x8c03b100, solange `+0x84 = 1`): FUN_8c03ab88 sucht die Schrittweite `+0xa4` iterativ, bis die Sehne je Takt ≈ Tempo · 0,926 ist. Die Position kommt aus FUN_8c03a1d0 = **quadratische Bézierkurve, de Casteljau** in x/z. Bei `+0xa0 > 1`: `+0x84 = 0`, Punkt 1 der neuen Straße.
+
+**Gebaut** (`traffic.c`):
+- `car_build_curve` (Kontrollpunkt wie oben), `bez_eval`; Ausrichtung aus der Kurventangente.
+- Kontrollarm `HH_TRAFFIC_CURVE=0` (gerades Stück aus 1204), Spur `HH_TRAFFIC_CURVE_TRACE=1`.
+- **Port-Vereinfachung:** Fortschritt nach der einmal gemessenen Kurvenlänge (16 Sehnen) statt der Sehnen-Iteration je Takt.
+
+**Diagnose:** `HH_TRAFFIC_GAP_TRACE` misst den größten Gierwinkelsprung je Bild und zählt Sprünge > 0,2 rad. Ausgenommen sind die ersten 10 Bilder (Startausrichtung) sowie Bild und Folgebild eines Neusetzens: Die Gierung folgt erst im nächsten Fahrschritt. Die Wenden um π an festen Stellen (S27 Straße 5 bei t 0,69, S36 Straße 23 bei t 0,58) waren genau diese Neusetzungen an der Ringgrenze.
+
+**Gemessen** (3600 Bilder, Kurve / gerade):
+
+| Level | Drehsprünge > 0,2 rad | größter Sprung |
+|---|---|---|
+| S27_HQ_1 | **0** / 4 | 0,05 / 0,89 rad |
+| S36_BA | **11** / 37 | 0,59 / 0,59 rad |
+
+- Der Rest in S36_BA sind Knicke innerhalb der Straßenpolylinien. Das ROM dreht dort über `+0x44/+0x48`/`+0xc0`; das ist nicht portiert.
+- Beispiele (S36_BA): Ecke 23→22 mit Kontrollpunkt im Schnitt, Länge 1573 statt 1493 gerade; parallele Anschlüsse (41→13) nehmen die Mitte, also eine Gerade.
+- Überlappungen 0. Regression err=0, Kampftest 10.

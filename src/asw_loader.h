@@ -128,6 +128,19 @@ int                asw_registry_count(void);
 const AswRegEntry *asw_registry_entry(int i);
 void               asw_registry_reset(void);
 
+/* (1203) TL2W/TL3W/TL4W: the lamp objects of a junction TYPE (group 0/1/2 =
+ * 2/3/4 ways), per direction the registry indices of its red / yellow /
+ * green lamps (FUN_8c0ba5b8: u32 count, then count/3 u16 per colour).
+ * Switched by the traffic-light phases (traffic.c, FUN_8c0f0ce0/0db0). */
+#define ASW_TL_MAX_LAMPS 16
+typedef struct {
+    int      ndir;
+    int      n[4];
+    uint16_t lamp[4][3][ASW_TL_MAX_LAMPS];   /* [dir][0 red,1 yellow,2 green][k] */
+} AswTlGroup;
+const AswTlGroup  *asw_tl_group(int g);      /* NULL = this level has none */
+void               asw_tl_reset(void);
+
 int                  asw_ground_tri_count(void);
 const GbspGroundTri *asw_ground_tri(int i);
 void                 asw_ground_tris_reset(void);

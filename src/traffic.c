@@ -36,6 +36,10 @@ typedef struct {
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
+/* (1202)/(1203) traffic-light phases, see traffic_lights_tick */
+static int   s_tl_phase[3] = { 0, 0, 0 }, s_tl_next[3] = { 1, 1, 1 };
+static float s_tl_timer[3] = { 0.0f, 0.0f, 0.0f };
+static int   s_tl_prev_green[3] = { 0, 0, 0 };   /* (1203) */
 
 /* Die Fahrzeughoehen aus der ROM-Tabelle 0x8c148920 (+0x00, Schrittweite
  * 0x34, 17 Eintraege), byteweise ausgelesen -- nicht gefittet. Sie benennen
@@ -150,6 +154,9 @@ static float      s_radius;    /* radius*100, wie *0x8c2070c4 */
 
 void traffic_reset(void)
 {
+    for (int g = 0; g < 3; g++) {   /* (1203) FUN_8c0f0e80: phase 0, timer 1 */
+        s_tl_phase[g] = 0; s_tl_next[g] = 1; s_tl_timer[g] = 0.0f; s_tl_prev_green[g] = 0;
+    }
     memset(s_cars, 0, sizeof(s_cars));
     memset(s_free, 0, sizeof(s_free));
     s_free_top = 0;
@@ -669,13 +676,37 @@ static void ring_tick(void)
  * remaining road length - 300; 1 % of drivers (car+0x10 >= 0.99) run it.
  * The lamp meshes (byte +5 in G_8c2d3030 via FUN_8c0f0ce0/0db0) are not
  * drawn here.  HH_TRAFFIC_LIGHTS=0 = no lights (old). */
-static int   s_tl_phase[3] = { 0, 0, 0 }, s_tl_next[3] = { 1, 1, 1 };
-static float s_tl_timer[3] = { 0.0f, 0.0f, 0.0f };
 static int traffic_lights_on(void)
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_TRAFFIC_LIGHTS"); on = !(e && e[0] == '0'); }
     return on;
+}
+/* (1203) FUN_8c0f0ce0 (on) / FUN_8c0f0db0 (off): byte +5 of every lamp of
+ * one colour of one direction in the object register G_8c2d3030 -- the
+ * OBJS reader starts every static object at +5 = 1 (0x8c0baecc), so all
+ * lamps show until their direction first switches, as on the DC.  The port
+ * maps +5 to OBJ_FLAG_VISIBLE.  HH_TRAFFIC_LAMPS=0 = lamps left alone. */
+static void tl_lamps(int g, int dir, int col, int on)
+{
+    static int en = -1;
+    if (en < 0) { const char *e = getenv("HH_TRAFFIC_LAMPS"); en = !(e && e[0] == '0'); }
+    const AswTlGroup *t = asw_tl_group(g);
+    if (!en || !t || dir < 0 || dir >= t->ndir) return;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+    for (int k = 0; k < t->n[dir]; k++) {
+        int ri = t->lamp[dir][col][k];
+        const AswRegEntry *re = (ri < asw_registry_count()) ? asw_registry_entry(ri) : NULL;
+        GameObject *o = (re && re->obj_index >= 0) ? objman_get(mgr, re->obj_index) : NULL;
+        if (getenv("HH_TRAFFIC_LIGHT_TRACE")) {
+            static int said = 0;
+            if (said < 6) { said++; fprintf(stderr, "[traffic] Lampe Gruppe %d Richtung %d Farbe %d: Register %d -> %s%s\n",
+                g, dir, col, ri, o ? o->name : "(kein Objekt)", on ? " an" : " aus"); }
+        }
+        if (!o) continue;
+        if (on) o->flags |= OBJ_FLAG_VISIBLE; else o->flags &= ~OBJ_FLAG_VISIBLE;
+    }
 }
 static void traffic_lights_tick(float dt)
 {
@@ -684,11 +715,17 @@ static void traffic_lights_tick(float dt)
         s_tl_timer[g] -= dt;
         if (s_tl_timer[g] > 0.0f) continue;
         if (s_tl_phase[g] != 100) {
-            s_tl_next[g]  = (s_tl_phase[g] + 1) % (g + 2);
+            int p = s_tl_phase[g];
+            tl_lamps(g, p, 1, 1); tl_lamps(g, p, 2, 0);          /* this way: amber on, green off */
+            s_tl_next[g]  = (p + 1) % (g + 2);
+            s_tl_prev_green[g] = p;
             s_tl_phase[g] = 100;
             s_tl_timer[g] = 4.0f;
         } else {
-            s_tl_phase[g] = s_tl_next[g];
+            int p = s_tl_prev_green[g], q = s_tl_next[g];
+            tl_lamps(g, p, 0, 1); tl_lamps(g, p, 1, 0);          /* old way: red on, amber off */
+            tl_lamps(g, q, 2, 1); tl_lamps(g, q, 0, 0);          /* next way: green on, red off */
+            s_tl_phase[g] = q;
             s_tl_timer[g] = 5.0f;
         }
         if (getenv("HH_TRAFFIC_LIGHT_TRACE"))

@@ -69415,3 +69415,25 @@ Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels ni
 - Fahrzeugbilder unter 100/s: 738 (ohne Ampeln 0). Fahrzeug 3 hält bei Bild 743 an Straße 5.
 - Kleinster Abstand gleicher Spur 697, Überlappungen 0.
 - Regression err=0, Kampftest 10.
+
+## (1203) Ampellampen schalten: TL2W/TL3W/TL4W gelesen, Lampenobjekte nach der Phase sichtbar/unsichtbar
+
+**ROM:**
+- **TL-Spurleser** FUN_8c0ba5b8: je Richtung ein 20-Byte-Satz, `u32` Anzahl, dann je Drittel `u16`-Registerindizes für **Rot** (`+8`), **Gelb** (`+0xc`), **Grün** (`+0x10`); `[2]` = Anzahl/3. TL2W/TL3W/TL4W füllen die Gruppen 0/1/2 (Sätze ab 0x8c2dfd84/0x8c2dfdac/0x8c2dfde8).
+- **Schalter:** FUN_8c0f0ce0 (an) und FUN_8c0f0db0 (aus) setzen Byte `+5` der Lampen-Objekte in `G_8c2d3030`. Der OBJS-Leser setzt `+5 = 1` für jedes statische Objekt (0x8c0baecc), also leuchten anfangs alle Lampen, bis ihre Richtung zum ersten Mal schaltet.
+- **Folge** (FUN_8c0f1020):
+  - Grün läuft ab: diese Richtung Gelb an, Grün aus.
+  - Gelb läuft ab: dieselbe Richtung Rot an, Gelb aus; nächste Richtung Grün an, Rot aus.
+
+**Korpus:**
+- Lampen gibt es nur in BEACHAREA.ASW (TL3W + TL4W, 2–6 Lampen je Farbe und Richtung; Welt von S36_BA, Index 61) und FACTORYAREA(_NIGHT/_ONLINE_RACE).ASW (TL2W + TL3W, bis 10 je Farbe).
+- E2_HQ_1/E3_HQ_1 haben Ampelbytes an den Straßen, aber keine Lampen.
+
+**Gebaut:**
+- `asw_loader.c/.h`: `AswTlGroup`, `asw_tl_group()`, `asw_tl_reset()` beim Levelwechsel.
+- `traffic.c`: `tl_lamps()` über `asw_registry_entry(i)->obj_index` auf `OBJ_FLAG_VISIBLE`; die Phasen beginnen mit `traffic_reset` neu (FUN_8c0f0e80). Kontrollarm `HH_TRAFFIC_LAMPS=0`, Spur `HH_TRAFFIC_LIGHT_TRACE=1`.
+
+**Gemessen** (S36_BA):
+- Registerindizes der Gelbliste lösen sich zu `AMEXTL_YEL_*` auf, die der Grünliste zu `AMEXTL_GRE_*`.
+- Frontansicht der Ampel bei (12414, 186, 10940): Bild 120 Gelb hell, Bild 400 Gelb dunkel (die Richtung steht auf Rot).
+- Regression err=0, Kampftest 10. Header geändert, alle `.o` neu gebaut.

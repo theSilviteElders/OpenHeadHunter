@@ -1019,7 +1019,12 @@ void traffic_tick(float dt)
             if (c->in_jct) c->in_jct = 0; else c->point++;
             c->t = 0.0f;
         } else {
-            c->t += (c->speed * dt) / len;
+            /* (1209) the DC moves +0x38 * 0.9259259 per tick, on the road
+             * (0x8c03b69c, FUN_8c0a812a on the heading) and on the junction
+             * curve (FUN_8c03ab88's chord target).  HH_TRAFFIC_926=0 = old. */
+            static float k926 = -1.0f;
+            if (k926 < 0.0f) { const char *e = getenv("HH_TRAFFIC_926"); k926 = (e && e[0] == '0') ? 1.0f : 0.9259259f; }
+            c->t += (c->speed * k926 * dt) / len;
             while (c->t >= 1.0f) {
                 c->t -= 1.0f;
                 if (c->in_jct) { c->in_jct = 0; c->t = 0.0f; break; }   /* (1204) on the new road */

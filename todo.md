@@ -69532,3 +69532,15 @@ Regression err=0, Kampftest 10.
 - **Takt:** FUN_8c0a3006 (Hauptschleife 0x8c04d848) bricht bei `G_8c151880 = 0` ebenfalls sofort ab.
 
 **Folge:** Auf der DC laufen in keinem cd1-Level Fußgänger. Der Port tut nichts, das ist richtig. Vermerk in `asw_loader.h` am `g_wped`.
+
+## (1209) Verkehr: Weg je Takt = Tempo · 0,9259 wie im ROM
+
+**ROM:** Auf der Straße skaliert 0x8c03b69c (FUN_8c0a812a) den Richtungsvektor der Gierung mit `+0x38 · 0.9259259`. In der Kreuzung sucht FUN_8c03ab88 die Schrittweite so, dass die Sehne `+0x38 · 0.9259259` lang ist (0x8c03aba2). Der Port bewegte um das volle Tempo, also 8 % zu schnell. Tempoziele und Folgeregel rechnen weiter mit `+0x38`; skaliert wird nur der Weg.
+
+**Gebaut:** Faktor im Fahrschritt (`traffic.c`), Kontrollarm `HH_TRAFFIC_926=0`.
+
+**Gemessen** (3600 Bilder):
+- S27_HQ_1: kleinster Abstand gleicher Spur 691, Überlappungen 0, Drehsprünge 0.
+- S36_BA: Abstand 422, Überlappungen 0, alle 25 Sprünge Neusetzungen.
+- **Offen:** In S36_BA tritt ein Drehsprung von 0,35 rad auf (vorher 0; die Fahrverläufe sind durch das Tempo verschoben). Stelle nicht untersucht.
+- Regression err=0, Kampftest 10.

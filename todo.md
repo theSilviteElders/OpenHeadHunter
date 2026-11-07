@@ -69282,3 +69282,18 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
 - Naheliegende Lesart: `END_` = am Ende wiederholen, `NONE` = halten. Das passt dazu, dass Angelas `NONE` erst das API[34]-Byte 1 zur Schleife macht.
 - **Aber** auch Dauer-Clips von Figuren tragen `NONE`: `FAT_STAND`, `FODDER_STAND`, Ramirez' `STAND`/`WALK`, Jacks `CROUCH`. Auf der DC laufen sie weiter, also wirkt der zweite Schleifengrund `[obj+4][0x44]` (Ressourcensatz des Objekts, `S[0x4c] = obj[4]` in FUN_8c0f1d86) oder ein Neustart durch die KI.
 - Den Schreiber von `+0x44` erst finden. `find_writers.py` sucht nur Globale; die Spur führt über den Satz hinter `obj+4`, dessen Clipzeiger bei +24 liegen. Erst danach `LOOP` nach `Clip[+1]` übernehmen, sonst frieren Gegner ein.
+
+## (1198) Die Schleifenregel der DC ist vollständig: Typ mit .AAD-Manifest ODER API[34]-Byte; das LOOP-Tag der .AOA wirkt nicht
+
+- **Zweiter Schleifengrund `[obj+4][0x44]`:** `obj+4` ist der Typsatz. `Typ+0x44` schreibt **FUN_8c0209aa**, der `.aad`-Manifestlader: Pfad aus `Object\` + Verzeichnis + Name + `.aad`, öffnen mit `rb`; bei 0x8c020ade..0x8c020af4 wird bei Bedarf ein 24-Byte-Block angelegt und nach `Typ+0x44` gehängt.
+- **Jeder Typ mit Manifest wiederholt also alle seine Clips:** Jack (JACK.AAD), Gegner, Angela als Heldin. Darum laufen `FAT_STAND`, Ramirez' `STAND`/`WALK` usw. trotz `NONE` weiter.
+- **`LOOP`-Tag:**
+  - FUN_8c0b8958 (aufgerufen aus dem AOA-Lader bei 0x8c0bd252) liest die 4-Byte-Marke und vergleicht sie mit der Tabelle 0x8c13d5e4 = [`END_`, `NONE`]. Bei `END_`, `NONE` und allem anderen gibt sie **1** zurück.
+  - Das Tag wird nur verbraucht und setzt nichts. `Clip[+1]` beginnt bei 0; gesetzt wird es nur von API[34] (FUN_8c0ca764).
+  - Damit ist auch der Nachtrag (1197) beantwortet: Gegner frieren nicht ein, die Sorge war unbegründet.
+- **Vollständige Regel** (FUN_8c0f1d86): Am Clipende wiederholen, wenn der Typ ein Manifest hat **oder** API[34] den Clip mit Byte 1 gestartet hat; sonst das letzte Bild halten.
+- **Port:**
+  - Manifest-Figuren wiederholen bereits.
+  - API[34] folgt seit (1196)/(1197) dem Byte.
+  - Offen bleibt der allgemeine Weg (API[36] `play_clip` → `obj_blend_to_clip`): ohne Manifest müsste er halten statt wiederholen.
+  - Gemessen: In den ersten 40 s von Villa, S05_LAB, HQ_3, S48_HQ_2 und S27_HQ_1 ruft kein Skript API[36] auf (Spur `HH_API36_TRACE=1`, WIP `asb_api.c`). Deshalb nicht umgebaut. Es trifft DYNO-Requisiten, die ein Skript später anstößt.

@@ -69376,3 +69376,12 @@ Kein Darsteller schwebt oder versinkt mehr. Die Spanne 15–113 bei Jack entsteh
 - Tempo von Fahrzeug 0 bleibt bei 1800–2000/s.
 - Im Bild fahren Audi und Limousine auf verschiedenen Spuren mit sauberen Rädern.
 - Regression err=0, Kampftest 10.
+
+**Nachtrag (1201) — zweites Level und alle Straßen:** `HH_TRAFFIC_GAP_TRACE` zählt jetzt zusätzlich die Bildmomente, in denen zwei Autos beliebiger Straßen näher als 150 stehen (sicher ineinander).
+
+| Level | kleinster Abstand gleiche Spur (mit / ohne) | Paarbilder < 150, alle Straßen (mit / ohne) |
+|---|---|---|
+| S27_HQ_1 (13) | 701 / 0 | 0 / 634 |
+| S36_BA (61, 61 Straßen) | 754 / 1 | 0 / 476 |
+
+Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels nicht.

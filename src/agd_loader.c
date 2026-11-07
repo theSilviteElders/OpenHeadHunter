@@ -850,6 +850,11 @@ int agd_dyno_spawn_all(const AgdFile *file)
          * run it on spawn. */
         obj->anim_playing = 0;
         obj->anim_time    = 0.0f;
+        /* (1196) the record's position is the DC origin (the figure's root):
+         * AngelasPlace\AngelaAtBar sits at y 638.4 and her model's root node
+         * carries the same absolute 638.4 -- added twice she floated 638 units
+         * above the bar. */
+        obj->flags |= OBJ_FLAG_ORIGIN_IS_ROOT;
 
         linked += agd_attach_type_scripts(obj, d->object_name, &linked_missing);
 

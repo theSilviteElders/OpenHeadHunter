@@ -961,7 +961,7 @@ void traffic_tick(float dt)
                             if (dy > 0.2f) {
                                 yawjumps++;
                                 static int said_y = 0;
-                                if (said_y < 10 && dy > 2.0f) { said_y++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d dreht %.2f (Strasse %d Punkt %d/%d t %.2f jct %d Tempo %.0f)\n",
+                                if (said_y < 10) { said_y++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d dreht %.2f (Strasse %d Punkt %d/%d t %.2f jct %d Tempo %.0f)\n",
                                     kmyGetFrameCount(), i, (double)dy, a->road, a->point, g_roas.nodes[a->road].point_count, (double)a->t, a->in_jct, (double)a->speed); }
                             }
                         }

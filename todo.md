@@ -69544,3 +69544,7 @@ Regression err=0, Kampftest 10.
 - S36_BA: Abstand 422, Überlappungen 0, alle 25 Sprünge Neusetzungen.
 - **Offen:** In S36_BA tritt ein Drehsprung von 0,35 rad auf (vorher 0; die Fahrverläufe sind durch das Tempo verschoben). Stelle nicht untersucht.
 - Regression err=0, Kampftest 10.
+
+**Nachtrag (1209) — der Drehsprung von 0,35 rad:**
+- Ort: S36_BA Bild 1344, Eintritt in die Kreuzung 42→37. Kein Schnittpunkt, also Mitte (Gerade). Das Auto wechselt dabei die Spur (Ziel (10410, 11163) statt (10411, 11613) in einem früheren Lauf); die Gerade läuft schräg, und die Ausrichtung rastet beim Eintritt auf sie ein.
+- Wie die DC `+0x30` in der Kreuzung führt, ist **nicht gelesen**: Der Kreuzungsblock 0x8c03afaa..0x8c03b100 schreibt `+0x30` nicht sichtbar. Die Objektmatrix entsteht ab 0x8c03c6f2 (FUN_8c098b88 mit 0x8c2070cc und der Position). Erst diese Stelle entscheidet, ob die DC hier auch springt oder die Gierung aus der Bewegung nachführt.

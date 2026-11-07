@@ -69452,3 +69452,17 @@ Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels ni
 - S36_BA: Nachfolger 6 / Zufall 0 (ohne 0 / 7).
 - Überlappungen weiterhin 0, kleinster Abstand gleicher Spur 697 / 741; über 3600 Bilder 691, Halten an Rot bei Bild 4108 (Straße 5).
 - Regression err=0, Kampftest 10.
+
+## (1205) Verkehr: Sprünge geprüft -- ein Fehler aus (1204), Kreuzungszustand beim Neusetzen nicht zurückgesetzt
+
+**Prüfung der offenen Annahme aus (1204)** („restliche Sprünge = Ring-Nachsetzungen“): `HH_TRAFFIC_GAP_TRACE` trennt jetzt Sprünge > 400 je Bild danach, ob das Auto in diesem Bild von `car_place_at` neu gesetzt wurde (`s_placed_frame`), und druckt die übrigen.
+- S27_HQ_1: 29/29 Neusetzungen -- Annahme stimmte.
+- S36_BA: 13 von 15; die zwei übrigen (Bild 464: 8903, Bild 1352: 2997) lagen in der Kreuzungsfahrt (`in_jct = 1`, Straße 21).
+
+**Ursache:** `car_place_at` setzte `in_jct` nicht zurück. Ein Auto, das während der Kreuzungsfahrt abgeworfen wurde, rechnete nach dem Neusetzen auf dem alten Kreuzungsstück (`jfrom` → Punkt 0 der neuen Straße) weiter. Behoben: `in_jct = 0` vor `car_pick_lane` (dort entschied der Wert zudem, ob die alte Kategorie erhalten bleibt).
+
+**Gemessen** (1800 / 3600 Bilder):
+- S27_HQ_1: Sprünge 29/29 und 55/55 Neusetzungen.
+- S36_BA: 13/13 und 29/29 Neusetzungen; Straßenenden 7 bzw. 17, alle über den Nachfolger.
+- Überlappungen 0. Kleinster Abstand gleicher Spur in S36_BA über 3600 Bilder 274 (Bremszone der ROM-Regel, 200..3000).
+- Regression err=0, Kampftest 10.

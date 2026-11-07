@@ -69150,3 +69150,18 @@ Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchte
   - Regression err=0, Kampftest 10.
 - **Korpus:** 49 Typ-2-Lichter in 13 Archiven (S22_GS, S27_HQ_1/3, S41_46_BANK, S48_HQ_1/2/3, S52_BOMB_SEWER_1, fünf SXX_LAB-Räume); 103 Spots, 1129 OMNI, 104 SUN_.
 - **Punktlicht (Typ 0)** geprüft: Rampe wie im ROM (Fern-Rampe, `NAER > d` → `d/NAER`), Richtung `(Lage − P)/d`. Gleich, soweit `NAER ≤ FASR`.
+
+## (1191) Lichter einmal je Objekt am Ursprung (der Figurenwurzel) auswerten statt je Ecke
+
+- **ROM** FUN_8c0c7216, 0x8c0c7510..0x8c0c756a: FUN_8c0c6b28 wird je Licht **einmal** aufgerufen, mit dem Punkt `obj[0x22c]` +0x14/+0x24/+0x34. Das ist die Verschiebung der Objektmatrix `obj+8`. Richtung und Skalar gelten im Kern (FUN_8c0c6dd8, in den Knochenraum gedreht) für alle Ecken.
+- **Ursprung = Figurenwurzel:** Flycast, Villa: Jacks `obj+8` y = 639,68, gleich dem Port-Knoten auf Platz 0 (Sonde (1188)); `obj->pos` des Ports liegt dagegen an den Füßen (541,7).
+- **Port:** Er wertete jedes Licht an jeder Ecke aus (`light_at(l, wp, …)`), mit eigener Richtung und Abschwächung je Ecke.
+- **Gebaut:**
+  - `lighting.c/.h`: `hh_light_set_origin()`, zurückgesetzt in `hh_light_begin_object`/`hh_light_end_object`. Ist ein Ursprung gesetzt, werten Gather und Flächenfarbe (Offset) dort aus. Kontrollarm `HH_LIGHT_PER_VERTEX=1`.
+  - **WIP `object.c`** (`obj_render`, Zweig für gespawnte Objekte ohne ASW-Hülle): Ursprung = Weltlage des Wurzelknotens aus der letzten Pose, sonst `obj->pos` bzw. `world_matrix`. Sonde `HH_LIGHT_ORIGIN_TRACE=1`.
+  - ASW-Weltmodelle behalten die Auswertung je Ecke; sie laufen laut (1168) auf der DC gar nicht durch diesen Gather. **Ohne die WIP-Änderung in `object.c` wirkt (1191) nicht.**
+- **Gemessen:**
+  - Villa: Ursprung (25400,5; 639,7; 57067,9), Intensitäten unverändert (nur Sonne, Mittel 0,594 zu DC 0,596).
+  - S05_LAB: Jack höchstens 1 Grauwert anders (Punktlichter weit weg).
+  - Regression err=0, Kampftest 10.
+- **Sichtbar wird der Unterschied** bei Punktlichtern und Spots dicht an einer Figur. Je Ecke bekam sie einen Verlauf über den Körper, den die DC nicht hat; ein Spot schnitt sie mitten durch, statt sie ganz oder gar nicht zu treffen.

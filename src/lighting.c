@@ -396,8 +396,26 @@ static int light_reaches_sphere(const AswLight *l, const float bounds[4])
     }
 }
 
+/* (1191) FUN_8c0c7216 0x8c0c7510..0x8c0c756a: every light is attenuated ONCE
+ * per object, at the object's origin (obj[0x22c] +0x14/+0x24/+0x34 = the
+ * translation of the matrix at obj+8), and the kernel then uses that one
+ * direction and scalar for every vertex. NULL / not set = per vertex (the
+ * old port, still used for ASW world models, which on the DC do not take
+ * this gather at all -- (1168)). Control arm HH_LIGHT_PER_VERTEX=1. */
+static float s_origin[3];
+static int   s_origin_on;
+
+void hh_light_set_origin(const float origin[3])
+{
+    static int pv = -1;
+    if (pv < 0) { const char *e = getenv("HH_LIGHT_PER_VERTEX"); pv = (e && e[0] == '1'); }
+    s_origin_on = (origin && !pv);
+    if (s_origin_on) { s_origin[0] = origin[0]; s_origin[1] = origin[1]; s_origin[2] = origin[2]; }
+}
+
 void hh_light_begin_object(const float bounds[4])
 {
+    s_origin_on = 0;
     s_cand_count = -1;
     if (!hh_lighting_active() || !bounds || !(bounds[3] > 0.0f)) return;
     int n_asw = g_asw_lights.count, n_static = asb_static_light_count();
@@ -454,7 +472,7 @@ void hh_light_begin_object(const float bounds[4])
             const AswLight *l = &s_cand_light[k];
             if (l->intensity <= 0.0f) continue;
             float d[3];
-            float s = light_at(l, bounds, d);
+            float s = light_at(l, s_origin_on ? s_origin : bounds, d);
             if (l->type == ASW_LIGHT_SUN && s_sun_current_on) s = s_sun_current;
             if (!(s > 0.0f)) continue;
             int slot = na;
@@ -487,6 +505,7 @@ void hh_light_begin_object(const float bounds[4])
 void hh_light_end_object(void)
 {
     s_cand_count = -1;
+    s_origin_on = 0;   /* (1191) */
     kmySetOffsetColor(0, 0, 0);    /* (1155) */
 }
 
@@ -560,7 +579,7 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
         if (l->intensity <= 0.0f) continue;
 
         float d[3];
-        float s = light_at(l, wp, d);
+        float s = light_at(l, s_origin_on ? s_origin : wp, d);
 
         /* FUN_8c0c7216: a SUN light's scalar comes from the object, not
          * from the attenuation -- see lighting.h.  Applied before the

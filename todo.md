@@ -69210,3 +69210,28 @@ Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchte
 - `kf_to_matrix` und `mul_3x4` sind in Spiel und Viewer gleich, ebenso die Zuordnung `slot_to_node[bi]`.
 - **Sonde:** `HH_HERO_BONE_DUMP` druckt jetzt auch Clip, Name, Zeit, Mischung und Bildzahl.
 - **Folge für (1193):** Der dunklere linke Oberschenkel kommt also aus der Clipphase (bei Bild 500 Zeit 0,333), nicht aus einer falschen Pose. Die DC-Messung war ein anderer Zeitpunkt im selben 0,67-s-Zyklus.
+
+## (1195) Befund: S05_LAB nach den Lichtkorrekturen weiter wie das Original; Nebeldichte ROM-belegt (FOG_DENSITY 0xF00E = 30720)
+
+**Jack nach (1182)–(1193), Standardkamera:**
+
+| Stelle | Port | Original |
+|---|---|---|
+| Bild 500, Shirtrücken | (26,31,37) | `jack_back` (27,32,41) |
+| Bild 500, rechtes Hosenbein | (27,32,39) | (28,30,35) |
+| Bild 2400, Shirt | (83,34,38) | `jack_scope` (75,40,46) |
+| Bild 3200 (Nebelrampe zu Ende), frontal, Shirt | (78,38,44) | `jack_front` (90,43,49) |
+
+Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige Kasten maß teils Boden.
+
+**Nebelverlauf S05_LAB** (`HH_FOG_TRACE`): von `2000..10000, 0 → 0,20, (255,222,252)` in Schritten bis `20..1000, 0,20 → 0,80, (195,52,52)`.
+
+**Nebeldichte im ROM:**
+- FUN_8c090882 (dreht die Tabelle und ruft `_kmSetFogTable`) ruft vorher **FUN_8c159720(0xF00E)**.
+- FUN_8c159720 legt den Wert nach `_DAT_8c31ed8c` (Flagge 2); `_kmyUpdateFogParameter` schreibt ihn ins Holly-Register **0xB8 = FOG_DENSITY**. Registerkarte: 0xB0 FOG_COL_RAM, 0xB4 FOG_COL_VERT; 0xB4 = 0x7F7F7F setzt FUN_8c16a640 beim Start.
+- 0xF00E = Mantisse 0xF0/128 = 1,875 mal 2^14 = **30720**: genau die Konstante in `kmyFogTableDepth`. Tabelle und Tiefenabbildung des Ports sind damit bis aufs Register belegt.
+
+**Offen:** Im Frontbild ist der Hintergrund im Original nahezu reine Nebelfarbe (162,49,50), im Port (104,47,51).
+- Gegenprobe mit Nebel je Pixel (`HH_FOG_TABLE=0`): ebenfalls (105,47,51). Die Interpolation je Vertex ist es also nicht.
+- Wahrscheinlich ist eine andere Kameralage, also eine fernere Fläche im Ausschnitt.
+- Klären lässt sich das nur an derselben Stelle (Flycast-Lesung von Lage und Kamera wie in (1169)).

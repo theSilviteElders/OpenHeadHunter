@@ -69494,3 +69494,29 @@ Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels ni
 - Der Rest in S36_BA sind Knicke innerhalb der Straßenpolylinien. Das ROM dreht dort über `+0x44/+0x48`/`+0xc0`; das ist nicht portiert.
 - Beispiele (S36_BA): Ecke 23→22 mit Kontrollpunkt im Schnitt, Länge 1573 statt 1493 gerade; parallele Anschlüsse (41→13) nehmen die Mitte, also eine Gerade.
 - Überlappungen 0. Regression err=0, Kampftest 10.
+
+## (1207) Verkehr: Lenkgesetz an den Knicken innerhalb der Straßen
+
+**ROM** (FUN_8c03ae0a, 0x8c03b4b4..0x8c03b670, nur bei `+0x84 = 0`; in der Kreuzung springt 0x8c03b3aa darüber hinweg):
+- Zielgierung `+0x34` = Richtung vom Auto (`+0x18`) zum nächsten Straßenpunkt samt Spurversatz (FUN_8c098d44).
+- Differenz auf ±π gebracht; `k = min(|Δ|/(π/2), 1)`.
+- Gierung `+0x30` dreht je Takt um `1° · (0,5 + 10·k)` darauf zu, unter 1° rastet sie ein.
+- Danach fährt das Auto entlang `+0x30` mit Tempo · 0,926 (FUN_8c038f10, FUN_8c0a812a).
+
+**Gebaut** (`traffic.c`):
+- `TrafficCar.yaw`: das Lenkgesetz je Logiktakt (`dt · video_tick_rate()`, Teiltakte anteilig).
+- Einrasten beim Neusetzen, nach Pausen > 2 Bilder und in der Kreuzung (dort folgt die Ausrichtung der Kurventangente).
+- Kontrollarm `HH_TRAFFIC_STEER=0`.
+- `HH_TRAFFIC_GAP_TRACE` misst zusätzlich den Lenkverzug (größte Abweichung von der Fahrtrichtung, Fahrzeugbilder > 5°).
+- **Port-Vereinfachung:** Die Position bleibt auf der versetzten Spurlinie. Die DC fährt entlang ihrer Gierung und schneidet die Knicke dabei etwas. Der Faktor 0,926 auf das Tempo ist nicht übernommen.
+
+**Erste Fassung falsch:** Das Lenkgesetz galt auch in der Kreuzungskurve und erzeugte dort 0,48 rad Verzug (327 Fahrzeugbilder > 5° in S27_HQ_1, wo innerhalb der Straßen keine Knicke liegen). Der Blick ins ROM (Sprung bei 0x8c03b3aa) zeigte, dass die Kreuzungsfahrt den Lenkblock auslässt. Korrigiert.
+
+**Gemessen** (3600 Bilder):
+
+| Level | Drehsprünge > 0,2 rad (mit / ohne Lenkung) | größter Sprung | Lenkverzug |
+|---|---|---|---|
+| S27_HQ_1 | 0 / 0 | 0,05 rad | 0,02 rad, 0 Bilder > 5° |
+| S36_BA | **0** / 11 | 0,15 / 0,59 rad | 0,55 rad, 158 Fahrzeugbilder > 5° (Knicke bis 34° drehen über ≈ 0,23 s ein) |
+
+Regression err=0, Kampftest 10.

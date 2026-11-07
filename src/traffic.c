@@ -38,6 +38,8 @@ typedef struct {
     float jfrom[3];       /* (1204) Ende der alten Strasse                */
     float bz[3][2];       /* (1206) Kurve: Start +0x88, Kontroll +0x90, Ziel +0x98 (x,z) */
     float jlen;           /* (1206) Kurvenlaenge, 0 = gerade (alt)        */
+    float yaw;            /* (1207) Gierung eintrag+0x30 (Portkonvention) */
+    unsigned yaw_frame;   /* (1207) Bild der letzten Lenkung, 0 = neu     */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -141,6 +143,7 @@ static int ring_mode(void)
 static int s_spawned, s_dropped;
 static long s_succ_used, s_succ_random;   /* (1204) */
 static unsigned s_placed_frame[TRAFFIC_MAX];   /* (1205) Diagnose */
+static float s_lag_max; static long s_lag_frames;   /* (1207) Diagnose */
 int traffic_spawn_count(void) { return s_spawned; }
 int traffic_drop_count(void)  { return s_dropped; }
 
@@ -978,8 +981,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames);
         }
     }
 
@@ -1090,8 +1093,42 @@ void traffic_tick(float dt)
         if (c->obj) {
             obj_set_pos(c->obj, c->pos[0], c->pos[1], c->pos[2]);
             float fx = b[0] - a[0], fz = b[2] - a[2];
-            if (fx * fx + fz * fz > 1e-6f)
-                c->obj->rot[1] = obj_yaw_for_direction(fx, fz);
+            if (fx * fx + fz * fz > 1e-6f) {
+                float tgt = obj_yaw_for_direction(fx, fz);
+                /* (1207) FUN_8c03ae0a 0x8c03b4b4..0x8c03b670: yaw +0x30 turns
+                 * toward the target +0x34 (direction to the next lane-shifted
+                 * point) by 1 deg * (0.5 + 10*k) per logic tick, k =
+                 * min(|d|/(pi/2), 1); under 1 deg it snaps.  Port: only the
+                 * heading follows this law -- the position stays on the
+                 * lane line (the DC drives along +0x30 and cuts corners a
+                 * little).  Snap on placement.  HH_TRAFFIC_STEER=0 = old. */
+                static int steer = -1;
+                if (steer < 0) { const char *e = getenv("HH_TRAFFIC_STEER"); steer = !(e && e[0] == '0'); }
+                unsigned now = kmyGetFrameCount();
+                if (!steer || c->in_jct || c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now)
+                    c->yaw = tgt;   /* in the junction the DC skips this block (0x8c03b3aa) */
+                else {
+                    float ticks = dt * (float)video_tick_rate(), y = c->yaw;
+                    const float DEG = 0.01745329f, PI = 3.14159265f;
+                    for (int it = 0; it < 8 && ticks > 1e-4f; it++) {
+                        float f = ticks > 1.0f ? 1.0f : ticks; ticks -= f;
+                        float d = tgt - y; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI;
+                        float k = fabsf(d) > PI * 0.5f ? 1.0f : fabsf(d) * 0.6366197f;
+                        float step = DEG * (0.5f + 10.0f * k) * f;
+                        if (fabsf(d) < DEG || fabsf(d) <= step) y = tgt;
+                        else y += d > 0 ? step : -step;
+                    }
+                    while (y > PI) y -= 2 * PI;
+                    while (y < -PI) y += 2 * PI;
+                    c->yaw = y;
+                    float lag = fabsf(tgt - y);
+                    if (lag > PI) lag = 2 * PI - lag;
+                    if (lag > s_lag_max) s_lag_max = lag;
+                    if (lag > 5.0f * DEG) s_lag_frames++;
+                }
+                c->yaw_frame = now;
+                c->obj->rot[1] = c->yaw;
+            }
         }
     }
 }

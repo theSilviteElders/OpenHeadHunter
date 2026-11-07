@@ -69332,3 +69332,16 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
   - Regression err=0, Kampftest 10 (Spielclips `HGT_` ≈ 98 unberührt).
 - **Sonde:** `HH_ACM_ROOT_TRACE` (`acm_play.c`) druckt jetzt je Darsteller die Weltlage des Knotens 0 und das `HGT_` des Bildes.
 - 72 Szenenclips im Korpus; vermutlich tragen alle Figuren-Szenenclips absolutes `HGT_`, nicht einzeln geprüft.
+
+**Nachtrag (1200) — Gegenprobe aller Sequenzen in Villa, HQ_3 und S48_HQ_2** (`HH_ACM_FORCE` je Szene, `HH_ACM_ROOT_TRACE`; Wurzel über Lage = Knoten0-y − pos.y):
+
+| Darsteller | Wurzel über Lage | HGT_ |
+|---|---|---|
+| Jack / Biker (CUT02/03/07A/08/09, BIKER_KNOCKDOOR) | 15–113 | 1033–1114, absolut |
+| Greywolf, Funkgeräte, Aufzugstür (Typ 3) | 0 (Ursprung = Wurzel) | ≈1100 |
+| Gegner mit NORMAL_GUN_WIGGLE | 87 | 87, relativ, unberührt |
+| Lastenaufzug / Luke (Requisiten unter 20 Knoten) | 0–168 | Spur |
+| STILL_JACK_1 (Jack geparkt) | 98 | −1920, alte und neue Regel gleich |
+| Villa CutX_* (6) | unauffällig | |
+
+Kein Darsteller schwebt oder versinkt mehr. Die Spanne 15–113 bei Jack entsteht, weil sich seine Lage während der Szene ändert; die Hüfte bleibt auf `HGT_`.

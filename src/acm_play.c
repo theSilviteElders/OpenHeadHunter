@@ -575,9 +575,13 @@ static void acm_root_motion(void)
         int n = root_motion_step(o, &g_rm[ti], 0, figure ? (RM_X | RM_Z) : (RM_X | RM_Y | RM_Z));
         g_rm_off[ti][0] += o->pos[0] - bx; g_rm_off[ti][1] += o->pos[2] - bz;
         g_rm_off[ti][2] += o->pos[1] - by;
-        if (n && getenv("HH_ACM_ROOT_TRACE"))
-            fprintf(stderr, "[acm] Wurzel Spur %d '%s' Bild %d: (%.0f, %.0f, %.0f)\n",
-                    ti, c->name, f, o->pos[0], o->pos[1], o->pos[2]);
+        if (n && getenv("HH_ACM_ROOT_TRACE")) {
+            float wy = -1.0f, hg = -1.0f;
+            if (o->aob_model && o->aob_model->node_count > 0) wy = o->aob_model->nodes[0].world_matrix[7];
+            if (c->height_track && f >= 0 && f < c->frame_count) hg = c->height_track[f];
+            fprintf(stderr, "[acm] Wurzel Spur %d '%s' Bild %d: (%.0f, %.0f, %.0f) Knoten0-y %.0f HGT_ %.1f\n",
+                    ti, c->name, f, o->pos[0], o->pos[1], o->pos[2], wy, hg);
+        }
     }
 }
 

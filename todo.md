@@ -69314,3 +69314,21 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
   - Die drei roten Dreiecke an der Theke sind LOAT-Hinweismarken: Umkreis 500, Freigabe Bank 0x30.
   - Sie fehlen im Original, weil dessen Spielstand weiter ist (die Punkte sind abgehakt), nicht wegen eines Portfehlers.
   - Klären ließe es sich über die Bank-0x30-Bits des Spielstands in Flycast.
+
+## (1200) Zwischensequenzen: Darsteller schwebten (Angela: doppelte Wurzel; Jack: absolutes HGT_ als Hüfthöhe gelesen)
+
+**Angelas_CutY (Villa, Schlüsselkarte; erzwungen mit `HH_ACM_FORCE=Angelas_CutY`):**
+- Angela fehlte im Bild, und von oben schwebten beide Darsteller.
+- **Angela** (`cutY_angela_cutonly`, Typ-3-Darsteller): Die Spur setzt Lage y = 638 (Hüfte), die Modellwurzel trägt absolut 638,4. Gleiche Ursache wie (1196).
+  - **Gebaut** (WIP `asb_api.c`): Typ-3-Darsteller mit mindestens 20 Knoten bekommen `OBJ_FLAG_ORIGIN_IS_ROOT`.
+  - Unter den Szenenmodellen trägt nur dieses eine Wurzelverschiebung (KEYCARD_RTCUT, FREIGHT_ELEVATOR_E3HQCUT05 und ADAM_GUN_FINAL_CUT haben 0).
+- **Jack:** Der Szenenclip `CUTY_JACK_1` trägt `HGT_` = **640,5**, die absolute Welthöhe der Hüfte (Boden 542 + 98,5).
+  - Die (1129)-Regel setzt die Wurzel auf `pos + HGT_` = 1182, also 540 zu hoch.
+  - Auf der DC hängt die Wurzel am Ursprung; `HGT_` geht nur in die Fußrechnung ein.
+  - **Gebaut** (WIP `object.c`): Ein `HGT_` über 250 oder unter 0 (keine Hüfthöhe über den Füßen; Menschen 98–102, Biker 20–33, Adam 155) gilt als Welthöhe der Hüfte, die Wurzel kommt lokal auf `HGT_ − pos.y`. Kontrollarm `HH_HGT_ABS=0`.
+- **Gemessen:**
+  - Angelas_CutY: Jacks Wurzel y 1182 → 641. Angela steht hinter der Theke und reicht Jack die Karte über den Tresen.
+  - Gegenprobe S48_HQ_2 `CUT03_JACK_ELEVATORKICK` (Boden 495): `HGT_` 937 → 533. Wurzel neu 937 → 533 (Sprung aus der Kabinendecke bis zur Landung), vorher 1431 → 1027.
+  - Regression err=0, Kampftest 10 (Spielclips `HGT_` ≈ 98 unberührt).
+- **Sonde:** `HH_ACM_ROOT_TRACE` (`acm_play.c`) druckt jetzt je Darsteller die Weltlage des Knotens 0 und das `HGT_` des Bildes.
+- 72 Szenenclips im Korpus; vermutlich tragen alle Figuren-Szenenclips absolutes `HGT_`, nicht einzeln geprüft.

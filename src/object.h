@@ -33,6 +33,12 @@
 #define OBJ_FLAG_NO_SHADOW        (1u << 3)
 #define OBJ_FLAG_BILLBOARD        (1u << 4)  /* rotate to face camera each frame */
 #define OBJ_FLAG_USE_WORLD_MATRIX (1u << 5)  /* use world_matrix (3×4 row-major) instead of pos/rot/scale */
+/* (1196) pos is the DC object origin = the figure's ROOT (hip), as for AGD DYNO
+ * placements: the root node's own translation is not added. The DC hangs the
+ * root at the origin for every object ((1129); Flycast: Jack's obj+8 y 639.68 =
+ * port feet 541.7 + root 98). The port's hero/enemies keep pos at the feet and
+ * need the root height, so this is opt-in per object. */
+#define OBJ_FLAG_ORIGIN_IS_ROOT   (1u << 6)
 
 // Object draw types (matches Ghidra SubObject field at +1)
 typedef enum {

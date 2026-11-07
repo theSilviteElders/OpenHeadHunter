@@ -69235,3 +69235,32 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
 - Gegenprobe mit Nebel je Pixel (`HH_FOG_TABLE=0`): ebenfalls (105,47,51). Die Interpolation je Vertex ist es also nicht.
 - Wahrscheinlich ist eine andere Kameralage, also eine fernere Fläche im Ausschnitt.
 - Klären lässt sich das nur an derselben Stelle (Flycast-Lesung von Lage und Kamera wie in (1169)).
+
+## (1196) Angela an der Bar fehlte: doppelte Wurzelhöhe (schwebte 638 Einheiten über der Theke) und kein Clip (Bindpose liegt auf der Seite)
+
+**Anlass:** `original_screenshots/stern_mansion.png` zeigt Angela hinter der Theke. Im Port war dort niemand. Eine Draufsicht fand sie hoch über der Bar; perspektivisch erschien sie „am Pool“.
+
+**1. Wurzelhöhe doppelt:**
+- DYNO-Satz `AngelasPlace\AngelaAtBar` (E1_ANGELA_INDOOR.AGD): Lage (25280,9; **638,4**; 57446,4), Drehung (0,0014; −1,604; 0,0036). Die Wurzel des Modells trägt lokal ebenfalls (0; **638,4**; 0), einen absoluten Exportdrehpunkt. Der Port addierte beides.
+- **DC-Regel:** Der Objektursprung ist die Wurzel (Hüfte); die Verschiebung des Wurzelknotens zählt nicht. Belege:
+  - (1129);
+  - Flycast: Jacks `obj+8` y 639,68 = Port-Füße 541,7 + Wurzel 98;
+  - Angela steht im Original.
+- Der Port legt beim Helden und bei Gegnern die Lage an die Füße und braucht dort die Wurzelhöhe. Deshalb gilt die Regel pro Objekt:
+  - `OBJ_FLAG_ORIGIN_IS_ROOT` (`object.h`), gesetzt für jedes DYNO-Objekt (`agd_loader.c`);
+  - WIP `object.c` nullt dann die Verschiebung des Wurzelknotens;
+  - Kontrollarm `HH_ROOT_ORIGIN_OLD=1`.
+- **Reichweite:** Von 428 DYNO-Modellnamen auf cd1 hat nur AngelaAtBar eine Wurzelverschiebung über 1. Außerhalb der DYNO-Sätze haben nur CUTY_ANGELA_CUTONLY (638,4) und ADAM1–3 (154,8) eine große.
+
+**2. Kein Clip:**
+- Angelas Bindpose-Wurzel vertauscht x und y, sie lag auf der Seite. Aufrecht macht sie erst `ANGELAATBAR.AOA` (501 Bilder, 22 Knochen, HGT_).
+- **Auslöser:** `ANGELA_F1_AS.ASB` Anweisungen 174–195: API[28](7) → API[19](0,0,0) → **API[34](obj, 1)** → API[15] → API[24].
+- API[34] (Modus 2, einmalige Uhr startet den Objektclip) startete im Port nur eine Typanimation. DYNO-Objekte haben keinen Typ, wohl aber ihren gleichnamigen, geladenen `.AOA`.
+- **Gebaut** (WIP `asb_api.c`): ohne Typclip den eigenen Clip 0 starten. Das gepoppte Byte (ROM: nach `+1` des Clipsatzes) gilt als Schleifenflagge: 1 hier, 0 an 53 von 57 Stellen (Fässer, Tore = einmalige Reaktionen). **Annahme, nicht ROM-verfolgt.** Kontrollarm `HH_API34_OWNCLIP=0`, Spur `HH_API37_TRACE=1`.
+
+**Gemessen:**
+- Villa: Angela steht hinter der Theke und räumt Gläser, wie im Original.
+- S48_HQ_2: kein weiterer eigener Clip über API[34].
+- Regression err=0, Kampftest 10.
+
+**Nicht committet:** Beide Teile wirken erst mit den WIP-Änderungen in `object.c` und `asb_api.c`; committet sind nur die Flagge und das Setzen im AGD-Lader.

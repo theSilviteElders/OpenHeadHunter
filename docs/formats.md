@@ -4479,9 +4479,9 @@ table address). The header is not opaque; the reader's field-by-field destinatio
 | On-disk | Size | Runtime offset | Meaning |
 |---|---|---|---|
 | leading | `u16` | — | gates the rest of the read; **constant `24` in all 335 real nodes** |
-| 1 | `u8` | `+0x24` | bounds the post-read summary loop; only `1` (62×) and `2` (273×) occur |
-| 2–6 | 5 × `u16` | `+0x26`…`+0x2e` | undecoded |
-| 7–9 | 3 × `u8` | `+0x30`…`+0x32` | undecoded |
+| 1 | `u8` | `+0x24` | **lane count** (1 or 2) -- bounds the post-read summary loop; lateral offset `(lane-(n-1)/2)*width` (FUN_8c0391fc, todo 1201) |
+| 2–6 | 5 × `u16` | `+0x26`…`+0x2e` | `+0x26` **lane width**; `+0x2e` base speed (50 on all measured roads, todo 890); others undecoded |
+| 7–9 | 3 × `u8` | `+0x30`…`+0x32` | **traffic light**: `+0x30` has light, `+0x31` junction type = phase group (u16 at 0x8c2dfd7c), `+0x32` this road's green phase (FUN_8c03ae0a / FUN_8c0f1020, todo 1202) |
 | 10–24 | 15 × `u8` | `+0x5c`…`+0x6a` | **5 slots × 3 bytes**, each slot written back-to-front (`+2`, `+1`, `+0`) |
 
 After the read, the ROM loops `i < header[0]` over those slots and ORs each of the three bytes

@@ -33,6 +33,9 @@ typedef struct {
     float lane_off;       /* (1201) Seitenversatz der Spur, eintrag+0x80 */
     float cruise;         /* (1201) Reisetempo eintrag+0x3c, Welteinheiten/s */
     float rnd;            /* (1202) eintrag+0x10, frand() beim Setzen     */
+    int   cat, lane;      /* (1204) Kategorie eintrag+0x40, Spur +0x80    */
+    int   in_jct;         /* (1204) faehrt ueber die Kreuzung (+0x84)     */
+    float jfrom[3];       /* (1204) Ende der alten Strasse                */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -134,6 +137,7 @@ static int ring_mode(void)
 /* Zaehler fuer die Messung: wie oft in diesem Level nachgesetzt und
  * abgeworfen wurde. */
 static int s_spawned, s_dropped;
+static long s_succ_used, s_succ_random;   /* (1204) */
 int traffic_spawn_count(void) { return s_spawned; }
 int traffic_drop_count(void)  { return s_dropped; }
 
@@ -462,6 +466,24 @@ int traffic_begin(int count, int radius)
     }
     s_want   = count;
     s_radius = (float)radius * 100.0f;   /* *0x8c2070c4 */
+    if (getenv("HH_TRAFFIC_ROADS")) {   /* (1204) successor fields +0x28/+0x2a/+0x2c */
+        for (int i = 0; i < g_roas.node_count; i++) {
+            const RoasNode *n = &g_roas.nodes[i];
+            if (n->point_count < 1) continue;
+            const float *e = n->points + 3 * (n->point_count - 1);
+            fprintf(stderr, "[traffic] Strasse %d (%d Punkte) Ende (%.0f,%.0f) Nachfolger:", i, n->point_count, e[0], e[2]);
+            for (int c = 0; c < 3; c++) {
+                int nx = traffic_road_header_u16(i, 1 + c);
+                if (nx >= 0 && nx < g_roas.node_count && g_roas.nodes[nx].point_count > 0) {
+                    const float *b = g_roas.nodes[nx].points;
+                    fprintf(stderr, " %d(%.0f)", nx, hh_dist2d(e, b));
+                } else fprintf(stderr, " %d(-)", nx);
+            }
+            {   const uint8_t *h = n->header; fprintf(stderr, "  Spuren %d Kat-Bytes:", h[0]);
+                for (int q = 0; q < h[0] && q < 5; q++) fprintf(stderr, " [%d %d %d]", h[14+3*q], h[15+3*q], h[16+3*q]); }
+            fprintf(stderr, "\n");
+        }
+    }
     return count;
 }
 
@@ -566,7 +588,8 @@ int traffic_add(int slot, int type_handle, int type_space,
 /* (1201) Lane choice, ROM FUN_8c03a368 0x8c03a902..0x8c03a9b2, and the
  * lateral offset FUN_8c0391fc 0x8c039288..0x8c0392ca.  ROAS header (raw 29
  * bytes): [0] u8 lane count -> road+0x24; [1..2] u16 lane width -> +0x26;
- * [14..28] 5 lanes x 3 category bytes, written back-to-front to +0x5c.  The
+ * [14..28] 5 lanes x 3 category bytes (byte c in FILE order = successor
+ * slot c, road+0x28+2c -- checked on all 9 E2_HQ_1 roads, (1204)).  The
  * loader groups the first [0] lanes by category (+0x33.. present, +0x37+c
  * count, +0x3a+5c lanes).  A car takes a random present category, then a
  * random lane in it; offset = (lane - (lanes-1)/2) * width, along (dz, -dx)
@@ -585,12 +608,16 @@ static void car_pick_lane(TrafficCar *c)
     int list[3][5], cnt[3] = { 0, 0, 0 };
     for (int i = 0; i < nl; i++)
         for (int cat = 0; cat < 3; cat++)
-            if (h[14 + 3 * i + (2 - cat)]) list[cat][cnt[cat]++] = i;
+            if (h[14 + 3 * i + cat]) list[cat][cnt[cat]++] = i;   /* (1204) file order = successor slot */
     int present[3], np = 0;
     for (int cat = 0; cat < 3; cat++) if (cnt[cat]) present[np++] = cat;
     if (np == 0) return;
     int cat = present[rand() % np];
+    if (c->cat >= 0 && c->cat < 3 && cnt[c->cat] && c->in_jct) cat = c->cat;   /* (1204) keep the category */
     int lane = list[cat][rand() % cnt[cat]];
+    if (c->in_jct && c->cat == cat)   /* (1204) keep the lane when it serves the category */
+        for (int k = 0; k < cnt[cat]; k++) if (list[cat][k] == c->lane) lane = c->lane;
+    c->cat = cat; c->lane = lane;
     c->lane_off = ((float)lane - (float)(nl - 1) * 0.5f) * width;
 }
 
@@ -805,6 +832,15 @@ static void traffic_follow(float dt)
     }
 }
 
+/* (1204) the segment the car is on: across the junction (old end -> first
+ * point of the new road) or between two points of its road */
+static void car_segment(const TrafficCar *c, float a[3], float b[3])
+{
+    if (c->in_jct) { a[0] = c->jfrom[0]; a[1] = c->jfrom[1]; a[2] = c->jfrom[2]; road_point(c->road, 0, b); return; }
+    road_point(c->road, c->point,     a);
+    road_point(c->road, c->point + 1, b);
+}
+
 void traffic_tick(float dt)
 {
     if (!s_enabled || s_count <= 0 || dt <= 0.0f) return;
@@ -826,7 +862,13 @@ void traffic_tick(float dt)
                             kmyGetFrameCount(), i, j, (double)d, a->road, a->point, b->point, (double)a->t, (double)b->t,
                             (double)a->speed, (double)b->speed); }
             }
-            static long any_hits = 0, slow = 0;
+            static long any_hits = 0, slow = 0, jumps = 0;
+            static float lastp[TRAFFIC_MAX][3]; static int lastact[TRAFFIC_MAX];
+            for (int i = 0; i < s_count; i++) {
+                TrafficCar *a = &s_cars[i];
+                if (a->active && lastact[i] && hh_dist2d(a->pos, lastp[i]) > 400.0f) jumps++;
+                lastact[i] = a->active; lastp[i][0] = a->pos[0]; lastp[i][1] = a->pos[1]; lastp[i][2] = a->pos[2];
+            }
             for (int i = 0; i < s_count; i++) if (s_cars[i].active && s_cars[i].speed < 100.0f) {
                 slow++;
                 static int said_slow = 0;
@@ -838,8 +880,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld\n",
-                        at, (double)mn, any_hits, slow);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld; Strassenende Nachfolger %ld / Zufall %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, s_succ_used, s_succ_random);
         }
     }
 
@@ -848,8 +890,7 @@ void traffic_tick(float dt)
         if (!c->active || !road_usable(c->road)) continue;
 
         float a[3], b[3];
-        road_point(c->road, c->point,     a);
-        road_point(c->road, c->point + 1, b);
+        car_segment(c, a, b);   /* (1204) */
 
         /* Die Laenge misst das ROM in der BODENEBENE (`FUN_8c0a8198`,
          * zwei `fsub` und ein `fmul`+`fmac`), nicht dreidimensional. Die
@@ -873,11 +914,15 @@ void traffic_tick(float dt)
         if (len < 1e-3f) {
             /* Doppelter Punkt: einen weiter, sonst steht das Fahrzeug fuer
              * immer auf der Nullstrecke. */
-            c->point++;
+            if (c->in_jct) c->in_jct = 0; else c->point++;
             c->t = 0.0f;
         } else {
             c->t += (c->speed * dt) / len;
-            while (c->t >= 1.0f) { c->t -= 1.0f; c->point++; }
+            while (c->t >= 1.0f) {
+                c->t -= 1.0f;
+                if (c->in_jct) { c->in_jct = 0; c->t = 0.0f; break; }   /* (1204) on the new road */
+                c->point++;
+            }
             {   /* HH_TRAFFIC_TRACE=1: Fahrzeug 0 alle 60 Bilder */
                 static int tr = -1;
                 if (tr < 0) tr = getenv("HH_TRAFFIC_TRACE") ? 1 : 0;
@@ -891,22 +936,39 @@ void traffic_tick(float dt)
             }
         }
 
-        if (c->point >= g_roas.nodes[c->road].point_count - 1) {
-            /* Ende der Strasse: neu wuerfeln, wie das ROM es bei jedem
-             * Nachsetzen tut. */
-            int r = pick_road();
-            if (r < 0) { c->active = 0; continue; }
-            c->road  = r;
-            c->point = 0;
-            c->t     = 0.0f;
-            car_pick_lane(c);
+        if (!c->in_jct && c->point >= g_roas.nodes[c->road].point_count - 1) {
+            /* (1204) FUN_8c03ae0a 0x8c03be34..0x8c03c04e: at the road's end
+             * the next road is road+0x28/+0x2a/+0x2c by the car's category
+             * (+0x40, kept), the lane is remapped and +0x84 = 1 marks the
+             * drive across the junction.  ROAS header [3..8]; 16 / out of
+             * range = none.  Port: a straight segment from the old end to
+             * the new road's first point; lane kept when it serves the
+             * category, else a random one of it.  Without a successor (or
+             * HH_TRAFFIC_SUCC=0) the old port jump to a random road. */
+            static int succ_on = -1;
+            if (succ_on < 0) { const char *e = getenv("HH_TRAFFIC_SUCC"); succ_on = !(e && e[0] == '0'); }
+            int nx = (succ_on && c->cat >= 0 && c->cat < 3) ? traffic_road_header_u16(c->road, 1 + c->cat) : -1;
+            if (nx >= 0 && nx < g_roas.node_count && road_usable(nx)) {
+                road_point(c->road, g_roas.nodes[c->road].point_count - 1, c->jfrom);
+                c->road = nx; c->point = 0; c->t = 0.0f; c->in_jct = 1;
+                car_pick_lane(c);
+                s_succ_used++;
+            } else {
+                int r = pick_road();
+                if (r < 0) { c->active = 0; continue; }
+                c->road  = r;
+                c->point = 0;
+                c->t     = 0.0f;
+                c->in_jct = 0;
+                car_pick_lane(c);
+                s_succ_random++;
+            }
         }
 
         /* Erst JETZT die Strecke bestimmen -- nach jedem moeglichen Wechsel
          * von Strasse und Punkt. Die Fassung davor hat Position und Blick
          * aus der alten Strecke gebaut. */
-        road_point(c->road, c->point,     a);
-        road_point(c->road, c->point + 1, b);
+        car_segment(c, a, b);   /* (1204) */
         c->pos[0] = a[0] + (b[0] - a[0]) * c->t;
         c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
         c->pos[2] = a[2] + (b[2] - a[2]) * c->t;

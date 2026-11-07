@@ -522,6 +522,28 @@ unsigned int pvr_upload_texture(const uint8_t *data, int data_len)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     glGenerateMipmap(GL_TEXTURE_2D);
+    {   /* (1193) The PowerVR only mip-maps a texture whose PVR carries the mip
+         * chain (texture type 2/4/6/8/0x11/0x12 -- header byte 9 after
+         * 'PVRT'). Corpus: 4066 of 4151 PVRs are type 3 (VQ, no mips), 85 are
+         * type 4 -- every Jack texture is type 3. The DC therefore samples
+         * almost everything from the full-size image; the port averaged it
+         * through generated mips into a blur (Villa: Jack's jeans lost their
+         * seams and pockets). Clamping to level 0 keeps whatever MIPMAP min
+         * filter kamui2 sets per surface on the base image.
+         * HH_TEX_MIP_ALL=1 = mips for every texture again. */
+        static int mip_all = -1;
+        if (mip_all < 0) { const char *e = getenv("HH_TEX_MIP_ALL"); mip_all = (e && e[0] == '1'); }
+        int has_mips = 1;
+        if (!is_avq && data) {
+            for (int k = 0; k + 10 <= (int)data_len && k < 64; k++)
+                if (memcmp(data + k, "PVRT", 4) == 0) {
+                    unsigned t = data[k + 9];
+                    has_mips = (t == 2 || t == 4 || t == 6 || t == 8 || t == 0x11 || t == 0x12);
+                    break;
+                }
+        }
+        if (!has_mips && !mip_all) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);

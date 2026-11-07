@@ -69176,3 +69176,26 @@ Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchte
 - **Leser gesucht**, drei Muster über das ganze Abbild: `mov #56,r0` + `fmov @(r0,rX)` mit 60/64; `add #56,rX` + `fmov @rX`; `add #56,r4..r7` vor einem Aufruf. Nur Fehltreffer: Stapel, Dateileser 0x8c0a2388, Zeichenlisten-Sätze bei 0x8c06f732/0x8c06f7b6.
 - **Der Heldenschatten** nimmt laut FUN_8c03f60c `obj+0xfc` (Richtung des gebundenen Lichts, FUN_8c0c7054), nicht dieses Feld. Port gleich (`shadow_volume.c`).
 - **Folgerung:** Im Port fehlt nichts Sichtbares. Taucht ein Verbraucher auf, ist die Rechnung hier beschrieben.
+
+## (1193) Texturfilter wie auf der DC: ASW-Flächen bilinear (FILT/BILI wurde nie gelesen), Mipmaps nur für PVRs mit Mipmap-Kette
+
+**Anlass:** Restabweichung der Jeans an der Villa-Stelle (7 zu 13).
+- Die Intensitäten je Normale stimmen auch an den Beinen: nach Höhe aufgeteilt Port 0,462 zu DC 0,456 (y 560–650) und 0,403 zu 0,401 (Fußbereich), Sonde `HH_INTEN_DUMP` jetzt mit Weltlage.
+- NLNK taugt dafür nicht, seine Läufe sind alle 1.
+- Im Vergrößerungsbild fiel dagegen auf: Teppich und Jeansstruktur sind im Port blockig bzw. verwaschen.
+
+**1. ASW-Flächen wurden mit Nearest abgetastet:**
+- `asw_loader.c` verbrauchte `FILT` samt geschachtelter Marke (51 929 × `BILI`, 12 × `NONE`), setzte aber nie `surf_filter`. Jede Weltfläche blieb bei 0 = `GL_NEAREST`.
+- **Gebaut:** `asw_record_filt()` an beiden Stellen (`parse_ind4_subtags`, Inline-Leser), nach ENVM/ENVS für die Umgebungsschicht wie in `aob_loader.c`. Kontrollarm `HH_ASW_FILT_OLD=1`.
+- Villa: Der Teppich ist jetzt weich wie im Original.
+
+**2. Mipmaps nur, wenn die PVR sie mitbringt:**
+- Der Port erzeugte für **jede** Textur Mipmaps (`glGenerateMipmap` + `LINEAR_MIPMAP_LINEAR`).
+- Korpus: **4066 von 4151 PVRs sind Typ 3 (VQ ohne Mipmaps)**, 85 sind Typ 4; alle Jack-Texturen sind Typ 3. Die PowerVR tastet sie also immer aus der vollen Auflösung ab.
+- **Gebaut** (`sdk/impl/pvr_texture.c`): Typ aus Byte 9 hinter `PVRT`; ohne Mipmap-Typ (2/4/6/8/0x11/0x12) `GL_TEXTURE_MAX_LEVEL = 0`. Kontrollarm `HH_TEX_MIP_ALL=1`.
+
+**Gemessen:**
+- Villa: Jeanstaschen deutlicher; Gesäß 8 zu 8 im Original.
+- Der linke Oberschenkel bleibt dunkler (6 zu 14). Pose: Im Port ist Jack im Schritt; die Intensitäten sind gleich.
+- S05_LAB: Bodengitter und Wandplatten schärfer.
+- Regression err=0, Kampftest 10.

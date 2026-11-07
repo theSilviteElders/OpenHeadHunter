@@ -136,6 +136,26 @@ static int      g_sunl_pending;
 static int      g_sunl_skipped;
 static int      g_cola_kept, g_cola_mismatch;
 
+/* (1193) FILT carries a nested mode FourCC, BILI or NONE (FUN_8c0b8e80
+ * strcmp's exactly those two) -- the per-surface texture filter, the same
+ * field the AOB reader fills (aob_loader.c). This reader consumed the tag but
+ * never recorded it, so every ASW surface -- the level's floors, walls,
+ * carpets -- kept surf_filter = 0 and was sampled NEAREST (Villa: the carpet
+ * blocky against the original's smooth one). After ENVM/ENVS the flag belongs
+ * to the environment layer, as in aob_loader.c. HH_ASW_FILT_OLD=1 = old. */
+static void asw_record_filt(AOBModel *model, const uint8_t *data, int offset, int end)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ASW_FILT_OLD"); old = (e && e[0] == '1'); }
+    if (old || offset + 4 > end) return;
+    int si = model->surface_count - 1;
+    if (si < 0 || si >= AOB_MAX_SURFACES) return;
+    uint32_t mode; memcpy(&mode, data + offset, 4);
+    int bil = (mode == TAG_BILI) ? 1 : 0;
+    if (model->surf_env_mode[si]) model->surf_env_filter[si] = (uint8_t)bil;
+    else                          model->surf_filter[si]     = (uint8_t)bil;
+}
+
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
 {
     while (offset + 4 <= end) {
@@ -145,7 +165,10 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
 
         switch (tag) {
         case TAG_SURS: case TAG_SURE:
-        case TAG_FILT: case TAG_BILI:
+        case TAG_BILI:
+            continue;
+        case TAG_FILT:
+            asw_record_filt(model, data, offset, end);
             continue;
 
         case TAG_ENVM:
@@ -813,6 +836,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
          * (gegen 51 929 `BILI`), und dort brach der Inline-Leser ab.
          * Jetzt wird die geschachtelte Marke verbraucht, egal welche. */
         case TAG_FILT:
+            asw_record_filt(model, data, offset, end);
             offset += 4;
             break;
         case TAG_BILI:

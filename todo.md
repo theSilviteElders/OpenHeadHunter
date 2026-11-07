@@ -69437,3 +69437,18 @@ Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels ni
 - Registerindizes der Gelbliste lösen sich zu `AMEXTL_YEL_*` auf, die der Grünliste zu `AMEXTL_GRE_*`.
 - Frontansicht der Ampel bei (12414, 186, 10940): Bild 120 Gelb hell, Bild 400 Gelb dunkel (die Richtung steht auf Rot).
 - Regression err=0, Kampftest 10. Header geändert, alle `.o` neu gebaut.
+
+## (1204) Verkehr: Straßenende führt auf die Nachfolgerstraße statt auf eine Zufallsstraße; Kategoriebytes in Dateireihenfolge
+
+**ROM** (FUN_8c03ae0a, 0x8c03be34..0x8c03c04e): Am Straßenende merkt sich das Auto die alte Straße/Spur (`+0xb0`/`+0xb4`), nimmt als neue Straße `road+0x28/+0x2a/+0x2c` nach seiner Kategorie (`car+0x40`, bleibt erhalten), bildet die Spur auf die Spuren dieser Kategorie ab (Zufall innerhalb des passenden Anteils) und setzt `+0x84 = 1` (Fahrt über die Kreuzung). Nachfolger = ROAS-Kopf `[3..8]` (3 × u16), 16 bzw. ≥ Straßenzahl = keiner.
+
+**Korrektur zu (1201):** Kategoriebyte c einer Spur (Kopf `[14 + 3·Spur + c]`) gehört in **Dateireihenfolge** zum Nachfolger c, nicht rückwärts. Korpus: jedes gesetzte Byte zeigt in Dateireihenfolge auf einen gültigen Nachfolger, **749/749**; rückwärts nur 684/749. (1201) hatte `2 − c` genommen -- die Spurwahl beim Spawn war damit für Straßen mit gemischten Kategorien falsch.
+
+**Gebaut** (`traffic.c`): `TrafficCar.cat/lane/in_jct/jfrom`; am Straßenende Nachfolger der eigenen Kategorie, gerades Kreuzungsstück vom alten Ende zum ersten Punkt der neuen Straße (`car_segment`), Spur bleibt wenn sie die Kategorie bedient. Ohne gültigen Nachfolger das alte Zufallsverhalten. Kontrollarm `HH_TRAFFIC_SUCC=0`; `HH_TRAFFIC_ROADS=1` druckt Nachfolger + Kategoriebytes je Straße; `HH_TRAFFIC_GAP_TRACE` zählt jetzt auch Sprünge > 400 je Bild und Straßenenden (Nachfolger/Zufall).
+**Port-Vereinfachung:** Kreuzungsstück gerade statt der DC-Kurve (`+0x88/+0x8c`, nicht gelesen).
+
+**Gemessen** (1800 Bilder; mit / ohne):
+- S27_HQ_1: Straßenenden Nachfolger 3 / Zufall 0 (ohne: 0 / 8); Sprünge 29 (ohne 33 -- der Rest sind Ring-Nachsetzungen außer Sicht).
+- S36_BA: Nachfolger 6 / Zufall 0 (ohne 0 / 7).
+- Überlappungen weiterhin 0, kleinster Abstand gleicher Spur 697 / 741; über 3600 Bilder 691, Halten an Rot bei Bild 4108 (Straße 5).
+- Regression err=0, Kampftest 10.

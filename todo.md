@@ -69345,3 +69345,34 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
 | Villa CutX_* (6) | unauffällig | |
 
 Kein Darsteller schwebt oder versinkt mehr. Die Spanne 15–113 bei Jack entsteht, weil sich seine Lage während der Szene ändert; die Hüfte bleibt auf `HGT_`.
+
+## (1201) Verkehr: Autos fuhren durcheinander hindurch -- Spurwahl und Auffahren nach dem ROM
+
+**Anlass:** In S27_HQ_1 (Index 13) wirkte ein Vorderrad schwarz. Es war ein MitsubishiJeep, der im Volvo steckte; Jeep, Volvo und Chevrolet standen bei Bild 300 innerhalb von 180 Einheiten in derselben Spur (Sonde `HH_TRAFFIC_TRACE=2`). Der Port fuhr jedes Auto auf der Mittellinie mit eigenem Zufallstempo, also schnellere durch langsamere hindurch.
+
+**1. Spurwahl:**
+- **Spawn** FUN_8c03a368, 0x8c03a902..0x8c03a9b2: zufällige vorhandene Kategorie (`road+0x33..0x35`, Anzahl `+0x36`), darin eine zufällige Spur (`+0x37+c` Anzahl, `+0x3a+5c` Liste) → `car+0x64`/`+0x80`.
+- **Versatz** FUN_8c0391fc, 0x8c039288..0x8c0392ca: `car+0x44 + (Spur − (road+0x24 − 1)/2) · road+0x26`, entlang `(dz, −dx)` des Abschnitts.
+- **ROAS-Kopf (roh):** `[0]` Spurzahl (1 oder 2), `[1..2]` Breite (u16), `[14..28]` 5 Spuren × 3 Kategoriebytes (rückwärts nach `+0x5c`).
+- **Gebaut** (`traffic.c`): `car_pick_lane` bei Spawn, Ring-Nachsetzen und Straßenwechsel; Seitenversatz im Fahrschritt. Kontrollarm `HH_TRAFFIC_LANE=0`.
+
+**2. Auffahren** (FUN_8c03ae0a, 0x8c03cdbc..0x8c03da74):
+- Der nächste Vordermann gleicher Straße und Spur bestimmt das Ziel:
+  - Lücke > 3000 frei;
+  - 200..3000: Mischung Vordermann → eigenes Reisetempo;
+  - ≤ 200: halbes Tempo des Vordermanns;
+  - < 50 und schneller: sofort gleich schnell.
+- Bremsschritt 10 je Takt.
+- Fahrzeugtabelle `0x8c148914 + 52·Code`: +0 vorne (95–124), +4 Länge (448–585), +8 Breite (177–261).
+- **Gebaut:** `traffic_follow()`, `TrafficCar.cruise`. Kontrollarm `HH_TRAFFIC_FOLLOW=0`.
+- **Vereinfachungen des Ports:**
+  - Lücke = Mittenabstand − halbe Längen; die DC misst zu den vier Eckpunkten des Vordermanns.
+  - Kein Vorausblick auf die Anschlussstraße (`+0xb0`/`+0xb4`).
+  - Beschleunigen mit demselben Schritt.
+- **Portbedingung:** Kein neues Auto näher als 700 an einem anderen derselben Straße und Spur (`car_spot_taken`; Spawn würfelt bis zu achtmal neu, das Ring-Nachsetzen lässt den Platz frei). Fahrzeug 0 und 4 waren auf denselben Punkt gewürfelt und blieben unter der Folgeregel aneinander kleben. Die Spawnprüfung der DC ist nicht gelesen.
+
+**Gemessen** (S27_HQ_1, `HH_TRAFFIC_GAP_TRACE=1800`):
+- Kleinster Abstand zweier Autos gleicher Spur über 1800 Bilder: **701** (vorher 0).
+- Tempo von Fahrzeug 0 bleibt bei 1800–2000/s.
+- Im Bild fahren Audi und Limousine auf verschiedenen Spuren mit sauberen Rädern.
+- Regression err=0, Kampftest 10.

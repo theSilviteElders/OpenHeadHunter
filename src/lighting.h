@@ -85,6 +85,9 @@ int hh_lighting_active(void);
  * the result is pixel-identical (see lighting.c) and, in S22_GS, five
  * times fewer attenuation kernels. */
 void hh_light_begin_object(const float bounds[4]);
+/* (1191) after hh_light_begin_object: evaluate every light once at this
+ * point (the object's origin, as FUN_8c0c7216 does). */
+void hh_light_set_origin(const float origin[3]);
 void hh_light_end_object(void);
 void hh_light_candidate_stats(long *objects, long *offered, long *total);
 

@@ -69264,3 +69264,15 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
 - Regression err=0, Kampftest 10.
 
 **Nicht committet:** Beide Teile wirken erst mit den WIP-Änderungen in `object.c` und `asb_api.c`; committet sind nur die Flagge und das Setzen im AGD-Lader.
+
+## (1197) API[34]-Byte = Schleifenflagge des Clips, ROM-belegt; auch der Typclip-Zweig folgt ihm
+
+- **Schreiber:** FUN_8c0ca764 (hinter API[34]): `obj+0x1e5 = 2`, `+0x1d8 = 0`, `+0x1da = 0`, und `Clip[+1] = Byte`, mit `Clip = *(*(Typ+24)[obj+0x1e7] + 8)`.
+- **Leser:** der Animationstakt FUN_8c0f1d86, 0x8c0f258a..0x8c0f2608. Der Cursor `obj+0x1da` läuft um 1 weiter. Bei `≥ Clip[+0xa]` (Bildzahl):
+  - `Clip[+1] ≠ 0` oder `[S+0x4c][0x44] ≠ 0` → zurückwickeln (`− Bildzahl`) = **Schleife**;
+  - sonst `Bildzahl − 1` = letztes Bild halten.
+- Damit ist die Annahme aus (1196) belegt.
+- **Gebaut** (WIP `asb_api.c`): Auch der Typclip-Zweig von API[34] setzt `anim_once = !Byte`; bisher immer „einmal“. Kontrollarm `HH_API34_LOOP_OLD=1`. Spur `HH_API37_TRACE` nennt Schleife/einmal.
+- **Korrektur zu (1196):** Im Korpus gibt es **29** API[34]-Stellen mit Byte 1, in 12 Skripten: ANGELA_F1_AS, LICENCE_A04, S37_39_MALL_SF/_SHOP, S69_DN, SXX_LAB_CORRIDOR/_ELEVATOR, SXX_SHIP_BIOSTORAGE/_DECK_WATER/_MAIN_F2/_MAIN_F2_B/_MAIN_F3. Die Angabe „4 von 57“ stammte aus einer alten Zählung im Kommentar.
+- **Offen:** Der zweite Schleifengrund `[S+0x4c][0x44]` ist nicht zugeordnet.
+- Regression err=0, Kampftest 10. Die Testlevels rufen API[34] nicht.

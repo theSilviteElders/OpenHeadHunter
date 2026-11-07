@@ -69385,3 +69385,33 @@ Kein Darsteller schwebt oder versinkt mehr. Die Spanne 15–113 bei Jack entsteh
 | S36_BA (61, 61 Straßen) | 754 / 1 | 0 / 476 |
 
 Der fehlende Vorausblick auf die Anschlussstraße zeigt sich in beiden Levels nicht.
+
+## (1202) Ampeln: Phasentakt je Kreuzungsart und Halten an Rot, nach dem ROM
+
+**ROM:**
+- **Phasentakt** FUN_8c0f1020 (Hauptschleife 0x8c04d834, ein Aufruf je Logiktakt) mit drei Phasenautomaten, je **Kreuzungsart**: u16-Feld bei 0x8c2dfd7c, Index = `road+0x31`.
+  - Gruppe g hat g + 2 Richtungen, Phasen 0..g+1, dazwischen jeweils 100 (Gelb).
+  - Grün `(Takt/2)·5` = 150 Takte = **5 s**, Gelb `(Takt/2)·4` = 120 = **4 s** (Takt 60/50 nach der 60-Hz-Flagge).
+  - Startwerte FUN_8c0f0e80: alle Phasen 0, Zeitgeber 1, also sofort Gelb.
+- **Lampen:** FUN_8c0f0ce0/FUN_8c0f0db0 schalten Byte `+5` in Einträgen von `G_8c2d3030` (Indexlisten des Kreuzungssatzes `+8`/`+0xc`/`+0x10`, Anzahl `+2`). Die Sätze 0x8c2dfd84.. füllt der TL-Leser (0x8c0ba770).
+- **Halten** (Verkehrstakt FUN_8c03ae0a, 0x8c03d70e..0x8c03d812):
+  - Bedingung: Straße mit `road+0x30 ≠ 0` (ROAS-Kopfbyte `[11]`), Gruppenphase ≠ `road+0x32` (Byte `[13]`, Grünphase dieser Straße).
+  - Haltelinie: `stop` = Reststrecke − 300.
+  - Bei 0 < `stop` < 4000 und `stop` < Lücke: Ziel = `stop`/4000 · Reisetempo.
+  - **1 % der Fahrer** (`car+0x10` ≥ 0,99) fahren durch.
+- Kopfbytes `[11..13]` → `+0x30..+0x32` sind damit gedeutet (bisher „undecoded“ in docs/formats.md).
+
+**Korpus:** S27_HQ_1 und S48_HQ_1 haben je 5 Ampelstraßen, Gruppe 0 (Grün 0/1) und Gruppe 1 (Grün 0/1/2); S36_BA, S22_GS und S14_FA haben keine.
+
+**Gebaut** (`traffic.c`):
+- `traffic_lights_tick` (Phasen, Zeit in Sekunden);
+- Halteregel in `traffic_follow`;
+- `TrafficCar.rnd`, Reststrecke `car_road_left`;
+- Kontrollarm `HH_TRAFFIC_LIGHTS=0`, Spur `HH_TRAFFIC_LIGHT_TRACE=1`.
+- Die Lampen an den Masten (Byte `+5`) zeichnet der Port noch nicht um.
+
+**Gemessen** (S27_HQ_1, 1800 Bilder):
+- Phasen: Gelb ab Bild 2, Grün 1 ab 243, Gelb 543, Grün 0 784 (241/300 Bilder bei 60 fps).
+- Fahrzeugbilder unter 100/s: 738 (ohne Ampeln 0). Fahrzeug 3 hält bei Bild 743 an Straße 5.
+- Kleinster Abstand gleicher Spur 697, Überlappungen 0.
+- Regression err=0, Kampftest 10.

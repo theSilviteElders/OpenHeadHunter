@@ -32,6 +32,7 @@ typedef struct {
     int   slot;           /* Fahrzeugslot 0..16, -1 unbekannt          */
     float lane_off;       /* (1201) Seitenversatz der Spur, eintrag+0x80 */
     float cruise;         /* (1201) Reisetempo eintrag+0x3c, Welteinheiten/s */
+    float rnd;            /* (1202) eintrag+0x10, frand() beim Setzen     */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -492,6 +493,7 @@ int traffic_add(int slot, int type_handle, int type_space,
             c->speed = (float)f2e * (1.0f + 0.5f * fr) * (float)video_tick_rate();
         }
         c->cruise = c->speed;
+        c->rnd = (float)rand() / ((float)RAND_MAX + 1.0f);   /* (1202) */
     }
     road_point(road, c->point, c->pos);
     for (int tries = 0; tries < 8 && car_spot_taken(c); tries++) {   /* (1201) */
@@ -655,6 +657,58 @@ static void ring_tick(void)
     }
 }
 
+/* (1202) Traffic lights.  FUN_8c0f1020 (main loop 0x8c04d834, one call per
+ * logic tick) runs three phase machines, one per junction TYPE -- the u16
+ * array at 0x8c2dfd7c, index = road+0x31 (ROAS header byte [12]): group g
+ * has g+2 directions, phases 0..g+1 with 100 (amber) between them; green
+ * lasts (rate/2)*5 ticks = 5 s, amber (rate/2)*4 = 4 s; FUN_8c0f0e80 starts
+ * every group at phase 0 with timer 1 (straight to amber).  The traffic tick
+ * (FUN_8c03ae0a 0x8c03d70e..0x8c03d812): a road with road+0x30 != 0 (byte
+ * [11]) whose group phase != road+0x32 (byte [13], its green phase) makes a
+ * car with 0 < stop < 4000 and stop < gap slow to (stop/4000)*cruise, stop =
+ * remaining road length - 300; 1 % of drivers (car+0x10 >= 0.99) run it.
+ * The lamp meshes (byte +5 in G_8c2d3030 via FUN_8c0f0ce0/0db0) are not
+ * drawn here.  HH_TRAFFIC_LIGHTS=0 = no lights (old). */
+static int   s_tl_phase[3] = { 0, 0, 0 }, s_tl_next[3] = { 1, 1, 1 };
+static float s_tl_timer[3] = { 0.0f, 0.0f, 0.0f };
+static int traffic_lights_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_LIGHTS"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static void traffic_lights_tick(float dt)
+{
+    if (!traffic_lights_on()) return;
+    for (int g = 0; g < 3; g++) {
+        s_tl_timer[g] -= dt;
+        if (s_tl_timer[g] > 0.0f) continue;
+        if (s_tl_phase[g] != 100) {
+            s_tl_next[g]  = (s_tl_phase[g] + 1) % (g + 2);
+            s_tl_phase[g] = 100;
+            s_tl_timer[g] = 4.0f;
+        } else {
+            s_tl_phase[g] = s_tl_next[g];
+            s_tl_timer[g] = 5.0f;
+        }
+        if (getenv("HH_TRAFFIC_LIGHT_TRACE"))
+            fprintf(stderr, "[traffic] Ampelgruppe %d -> Phase %d (Bild %u)\n", g, s_tl_phase[g], kmyGetFrameCount());
+    }
+}
+/* remaining road length from the car (ground plane, like FUN_8c0a8198) */
+static float car_road_left(const TrafficCar *c)
+{
+    const RoasNode *n = &g_roas.nodes[c->road];
+    float a[3], b[3], left = 0.0f;
+    road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+    left += hh_dist2d(a, b) * (1.0f - c->t);
+    for (int k = c->point + 1; k + 1 < n->point_count; k++) {
+        road_point(c->road, k, a); road_point(c->road, k + 1, b);
+        left += hh_dist2d(a, b);
+    }
+    return left;
+}
+
 /* (1201) Car following, ROM FUN_8c03ae0a 0x8c03cdbc..0x8c03da74: the nearest
  * car ahead on the same road and lane (gap minus the vehicle table at
  * 0x8c148914 + 52*code: +0 front, +4 length, +8 width) sets the target --
@@ -688,6 +742,19 @@ static void traffic_follow(float dt)
             float gap = hh_dist2d(o->pos, c->pos) - 0.5f * (li + lj);
             if (gap < best) { best = gap; vlead = o->speed; }
         }
+        if (traffic_lights_on() && c->road >= 0 && c->road < g_roas.node_count) {   /* (1202) red light */
+            const uint8_t *h = g_roas.nodes[c->road].header;
+            if (h[11] && h[12] < 3 && s_tl_phase[h[12]] != (int)h[13] && c->rnd < 0.99f) {
+                float stop = car_road_left(c) - 300.0f;
+                if (stop > 0.0f && stop < 4000.0f && stop < best) {
+                    float tgt = (stop / 4000.0f) * c->cruise;
+                    float step = 10.0f * rate * (dt * rate);
+                    if (c->speed > tgt) { c->speed -= step; if (c->speed < tgt) c->speed = tgt; }
+                    else if (c->speed < tgt) { c->speed += step; if (c->speed > tgt) c->speed = tgt; }
+                    continue;
+                }
+            }
+        }
         float target = c->cruise;
         if (best <= 3000.0f) {
             if (best > 200.0f) target = vlead + (c->cruise - vlead) * ((best - 200.0f) / 2800.0f);
@@ -705,6 +772,7 @@ void traffic_tick(float dt)
 {
     if (!s_enabled || s_count <= 0 || dt <= 0.0f) return;
     if (ring_mode()) ring_tick();
+    traffic_lights_tick(dt);   /* (1202) */
     traffic_follow(dt);   /* (1201) */
     {   /* (1201) HH_TRAFFIC_GAP_TRACE=<frame>: smallest centre distance of two
          * cars on the same road and lane, over the run so far */
@@ -721,14 +789,20 @@ void traffic_tick(float dt)
                             kmyGetFrameCount(), i, j, (double)d, a->road, a->point, b->point, (double)a->t, (double)b->t,
                             (double)a->speed, (double)b->speed); }
             }
-            static long any_hits = 0;
+            static long any_hits = 0, slow = 0;
+            for (int i = 0; i < s_count; i++) if (s_cars[i].active && s_cars[i].speed < 100.0f) {
+                slow++;
+                static int said_slow = 0;
+                if (said_slow < 3) { said_slow++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d steht bei (%.0f,%.0f,%.0f), Strasse %d\n",
+                    kmyGetFrameCount(), i, (double)s_cars[i].pos[0], (double)s_cars[i].pos[1], (double)s_cars[i].pos[2], s_cars[i].road); }
+            }
             for (int i = 0; i < s_count; i++) for (int j = i + 1; j < s_count; j++) {
                 TrafficCar *a = &s_cars[i], *b = &s_cars[j];
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld\n",
-                        at, (double)mn, any_hits);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld\n",
+                        at, (double)mn, any_hits, slow);
         }
     }
 

@@ -69276,3 +69276,9 @@ Die Jeans-Abweichung aus (1157) ((40,51,56) zu (24,27,32)) ist weg; der damalige
 - **Korrektur zu (1196):** Im Korpus gibt es **29** API[34]-Stellen mit Byte 1, in 12 Skripten: ANGELA_F1_AS, LICENCE_A04, S37_39_MALL_SF/_SHOP, S69_DN, SXX_LAB_CORRIDOR/_ELEVATOR, SXX_SHIP_BIOSTORAGE/_DECK_WATER/_MAIN_F2/_MAIN_F2_B/_MAIN_F3. Die Angabe „4 von 57“ stammte aus einer alten Zählung im Kommentar.
 - **Offen:** Der zweite Schleifengrund `[S+0x4c][0x44]` ist nicht zugeordnet.
 - Regression err=0, Kampftest 10. Die Testlevels rufen API[34] nicht.
+
+**Nachtrag (1197) — `LOOP`-Tag der .AOA, bewusst NICHT ausgewertet:**
+- Die geschachtelte Marke ist **`END_`** (169 Clips; alle Dauer-Clips Jacks: STAND, WALK, RUN, STAND_HW) oder **`NONE`** (989; darunter ANGELAATBAR, Türen, Laser, Garagentor). 64 Clips haben kein `LOOP`.
+- Naheliegende Lesart: `END_` = am Ende wiederholen, `NONE` = halten. Das passt dazu, dass Angelas `NONE` erst das API[34]-Byte 1 zur Schleife macht.
+- **Aber** auch Dauer-Clips von Figuren tragen `NONE`: `FAT_STAND`, `FODDER_STAND`, Ramirez' `STAND`/`WALK`, Jacks `CROUCH`. Auf der DC laufen sie weiter, also wirkt der zweite Schleifengrund `[obj+4][0x44]` (Ressourcensatz des Objekts, `S[0x4c] = obj[4]` in FUN_8c0f1d86) oder ein Neustart durch die KI.
+- Den Schreiber von `+0x44` erst finden. `find_writers.py` sucht nur Globale; die Spur führt über den Satz hinter `obj+4`, dessen Clipzeiger bei +24 liegen. Erst danach `LOOP` nach `Clip[+1]` übernehmen, sonst frieren Gegner ein.

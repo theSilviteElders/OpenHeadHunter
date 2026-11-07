@@ -2436,6 +2436,11 @@ const AswRegEntry *asw_registry_entry(int i)
     return &g_registry[i];
 }
 
+static AswTlGroup s_tl[3];
+static int        s_tl_have[3];
+const AswTlGroup *asw_tl_group(int g) { return (g >= 0 && g < 3 && s_tl_have[g]) ? &s_tl[g] : NULL; }
+void asw_tl_reset(void) { memset(s_tl, 0, sizeof s_tl); memset(s_tl_have, 0, sizeof s_tl_have); }
+
 void asw_registry_reset(void)
 {
     free(g_registry);
@@ -2904,6 +2909,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
     asw_registry_reset();
+    asw_tl_reset();   /* (1203) */
     glow_recv_reset();                                   /* (1144) */
     g_sunl_pending = g_sunl_skipped = 0;
     free(g_lodo); g_lodo = NULL; g_lodo_count = g_lodo_cap = 0;
@@ -3642,14 +3648,24 @@ gbsp_done:
             int lane_count = (tag == TAG_TL2W) ? 2 : (tag == TAG_TL3W) ? 3 : 4;
             int pos = offset;
             int ok = 1;
+            int grp = lane_count - 2;
+            AswTlGroup tlg; memset(&tlg, 0, sizeof tlg); tlg.ndir = lane_count;
             for (int lane = 0; lane < lane_count; lane++) {
                 if (pos + 4 > file_size) { ok = 0; break; }
                 uint32_t elem_count;
                 memcpy(&elem_count, data + pos, 4);
                 int lane_bytes = 4 + (int)elem_count * 2;
                 if (pos + lane_bytes > file_size) { ok = 0; break; }
+                {   /* (1203) FUN_8c0ba5b8: count/3 per colour, red, yellow, green */
+                    int k = (int)elem_count / 3, kk = k < ASW_TL_MAX_LAMPS ? k : ASW_TL_MAX_LAMPS;
+                    tlg.n[lane] = kk;
+                    for (int col = 0; col < 3; col++)
+                        for (int q = 0; q < kk; q++)
+                            memcpy(&tlg.lamp[lane][col][q], data + pos + 4 + 2 * (col * k + q), 2);
+                }
                 pos += lane_bytes;
             }
+            if (ok) { s_tl[grp] = tlg; s_tl_have[grp] = 1; }
             offset = ok ? pos : offset;
             break;
         }

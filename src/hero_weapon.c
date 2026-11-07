@@ -455,7 +455,7 @@ void hero_weapon_tick(GameObject *hero, float g)
             if (hero->anim && hero->anim_clip >= 0 && hero->anim_clip < hero->anim->clip_count)
                 fprintf(stderr, "[bone] Clip %d '%s' Zeit %.3f Mischung %.2f (von %d)\n", hero->anim_clip,
                         hero->anim->clips[hero->anim_clip].name, hero->anim_time, hero->blend_alpha, hero->blend_prev_clip),
-                fprintf(stderr, "[bone] Clip-Bilder %d fps %d\n", hero->anim->clips[hero->anim_clip].frame_count, hero->anim->clips[hero->anim_clip].fps);
+                fprintf(stderr, "[bone] Clip-Bilder %d fps %d HGT_[0] %.1f\n", hero->anim->clips[hero->anim_clip].frame_count, hero->anim->clips[hero->anim_clip].fps, hero->anim->clips[hero->anim_clip].height_track ? hero->anim->clips[hero->anim_clip].height_track[0] : -1.0f);
             for (int sl = 0; sl < AOB_MAX_BONE_SLOTS; sl++) {
                 int ni = m->slot_to_node[sl];
                 if (ni < 0 || ni >= m->node_count) continue;

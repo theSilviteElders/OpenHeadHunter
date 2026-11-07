@@ -721,8 +721,14 @@ void traffic_tick(float dt)
                             kmyGetFrameCount(), i, j, (double)d, a->road, a->point, b->point, (double)a->t, (double)b->t,
                             (double)a->speed, (double)b->speed); }
             }
+            static long any_hits = 0;
+            for (int i = 0; i < s_count; i++) for (int j = i + 1; j < s_count; j++) {
+                TrafficCar *a = &s_cars[i], *b = &s_cars[j];
+                if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
+            }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f\n", at, (double)mn);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld\n",
+                        at, (double)mn, any_hits);
         }
     }
 

@@ -69165,3 +69165,14 @@ Der Port rechnete `t = 1 − c` und verwarf erst bei `t ≤ FALL`. Damit leuchte
   - S05_LAB: Jack höchstens 1 Grauwert anders (Punktlichter weit weg).
   - Regression err=0, Kampftest 10.
 - **Sichtbar wird der Unterschied** bei Punktlichtern und Spots dicht an einer Figur. Je Ecke bekam sie einen Verlauf über den Körper, den die DC nicht hat; ein Spot schnitt sie mitten durch, statt sie ganz oder gar nicht zu treffen.
+
+## (1192) Befund: Gather-Ende FUN_8c0c7216 (0x8c0c7708..0x8c0c7940) gegen den Port; obj+0x38 = gemittelte Lichteinfallsrichtung ohne gefundenen Leser
+
+- **Tönung:** `Σ Farbe_k · scal_k / Σ scal_k` (0x8c0c7808..7840), Grundfarbe/Alpha `S[0x20c]` = 1. Entspricht `lighting.c`.
+- **Neu erkannt:** `obj+0x38..0x40` (direkt hinter der Objektmatrix `obj+8`).
+  - Der Gather nullt es (FUN_8c0a78d4) und summiert für jedes behaltene Licht mit `light[0x1d] ≠ 0` dessen Richtung-zum-Licht (normiert, wenn keine Komponente 0 ist) mal `scal_k / Σ scal`.
+  - Bei Länge > 0,001 normiert er, danach negiert er (FUN_8c0a7a48).
+  - Ergebnis: die mittlere **Einfallsrichtung** des Lichts je Objekt.
+- **Leser gesucht**, drei Muster über das ganze Abbild: `mov #56,r0` + `fmov @(r0,rX)` mit 60/64; `add #56,rX` + `fmov @rX`; `add #56,r4..r7` vor einem Aufruf. Nur Fehltreffer: Stapel, Dateileser 0x8c0a2388, Zeichenlisten-Sätze bei 0x8c06f732/0x8c06f7b6.
+- **Der Heldenschatten** nimmt laut FUN_8c03f60c `obj+0xfc` (Richtung des gebundenen Lichts, FUN_8c0c7054), nicht dieses Feld. Port gleich (`shadow_volume.c`).
+- **Folgerung:** Im Port fehlt nichts Sichtbares. Taucht ein Verbraucher auf, ist die Rechnung hier beschrieben.

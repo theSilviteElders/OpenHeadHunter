@@ -632,6 +632,63 @@ static int t_bspg(const char *assets, const char *dump)
     return report("FUN_8c0bbaa0 BSPG-Kollisionspolygone", bad + pdiff, 0, ex);
 }
 
+/* (1219) ROAS: ROM FUN_8c0ba8d8(record, handle) against the port's
+ * roas_parse_node (HH_ROAS_DUMP).  Record (108 bytes): +0x00 u16 point
+ * count, +0x04 points, +0x08..+0x14 2BOX; header bytes in file order go to
+ * +0x24 (u8), +0x26..+0x2e (5 x u16), +0x30..+0x32 (u8), then the 5 x 3
+ * lane-category bytes to 92 + 3*lane + (2 - c).  The ROM then sets the
+ * category flags +0x33+k from record byte 92+3l+(2-k) = FILE byte k, and
+ * +0x36 = how many -- checked against the port's reading in (1204):
+ * category c = file byte c of each lane. */
+static int t_roas(const char *assets, const char *dump)
+{
+    FILE *df = fopen(dump, "r");
+    if (!df) { printf("ROAS-Leser                         UEBERSPRUNGEN (%s fehlt; HH_ROAS_DUMP im Spiel erzeugen)\n", dump); return 1; }
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    static const int hoff[29] = { 0x24, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32,
+        94, 93, 92, 97, 96, 95, 100, 99, 98, 103, 102, 101, 106, 105, 104 };
+    const uint32_t REC = 0x8c270000u;
+    char line[1024], cur[300] = ""; uint8_t *buf = NULL; long len = 0;
+    int nodes = 0, d_end = 0, d_head = 0, d_pts = 0, d_box = 0, d_cat = 0; char ex[300] = "";
+    while (fgets(line, sizeof line, df)) {
+        char *q = strstr(line, " off "); if (!q) continue;
+        long off, end; int np, hb; unsigned ph; float bb[4];
+        if (sscanf(q, " off %ld ende %ld punkte %d hash %x box %d %f %f %f %f", &off, &end, &np, &ph, &hb, &bb[0], &bb[1], &bb[2], &bb[3]) != 9) continue;
+        unsigned hd[29]; char *k = strstr(q, " kopf"); if (!k) continue; k += 5;
+        int ok = 1; for (int i = 0; i < 29; i++) { int used; if (sscanf(k, " %u%n", &hd[i], &used) != 1) { ok = 0; break; } k += used; }
+        if (!ok) continue;
+        char arch[300]; snprintf(arch, sizeof arch, "%.*s", (int)(q - line), line);
+        if (strcmp(arch, cur)) { free(buf); buf = asw_bytes_glob(assets, arch, &len); snprintf(cur, sizeof cur, "%s", arch); }
+        if (!buf) continue;
+        g_rd = buf; g_rd_len = len; g_rd_pos = off + (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1' ? 2 : 0);
+        g_heap = 0x8c900000u;
+        for (int i = 0; i < 108; i++) WR8(&C, REC + (uint32_t)i, 0);
+        nodes++;
+        uint32_t sp_save = C.r[15];
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; d_end++;
+            if (!ex[0]) snprintf(ex, sizeof ex, "ROM-Leser meldet Fehler: %s", g_rom_err_msg); continue; }
+        uint32_t ia[2] = { REC, 1 }; rom_call(0x8c0ba8d8u, ia, 2, 0, 0); g_rom_err_armed = 0;
+        if (g_rd_pos != end) { d_end++; if (!ex[0]) snprintf(ex, sizeof ex, "Ende ROM %ld Port %ld", g_rd_pos, end); }
+        for (int i = 0; i < 29; i++) if (RD8(&C, REC + (uint32_t)hoff[i]) != hd[i]) {
+            d_head++; if (!ex[0]) snprintf(ex, sizeof ex, "Kopfbyte %d (+0x%02x): ROM %u Port %u", i, hoff[i], RD8(&C, REC + (uint32_t)hoff[i]), hd[i]); break; }
+        int rnp = RD16(&C, REC); uint32_t pp = RD32(&C, REC + 4), h = 2166136261u;
+        for (int w = 0; w < rnp * 3; w++) { uint32_t b = RD32(&C, pp + 4u * (uint32_t)w); for (int y = 0; y < 4; y++) { h ^= (b >> (8 * y)) & 0xffu; h *= 16777619u; } }
+        if (rnp != np || (np && h != ph)) { d_pts++; if (!ex[0]) snprintf(ex, sizeof ex, "Punkte ROM %d Port %d", rnp, np); }
+        if (hb) for (int i = 0; i < 4; i++) if (sh4_rf(REC + 8 + 4u * (uint32_t)i) != bb[i]) { d_box++; if (!ex[0]) snprintf(ex, sizeof ex, "2BOX[%d] ROM %g Port %g", i, sh4_rf(REC + 8 + 4u * (uint32_t)i), bb[i]); break; }
+        /* the port's reading (1204): category c present when file byte 14+3l+c != 0 for some lane l < nl */
+        int nl = (int)hd[0], pc[3] = { 0, 0, 0 }, npres = 0;
+        for (int l = 0; l < nl && l < 5; l++) for (int c = 0; c < 3; c++) if (hd[14 + 3 * l + c]) pc[c] = 1;
+        for (int c = 0; c < 3; c++) npres += pc[c];
+        for (int c = 0; c < 3; c++) if ((RD8(&C, REC + 0x33u + (uint32_t)c) != 0) != pc[c]) {
+            d_cat++; if (!ex[0]) snprintf(ex, sizeof ex, "Kategorie %d: ROM-Flagge %u, Port-Lesart %d", c, RD8(&C, REC + 0x33u + (uint32_t)c), pc[c]); break; }
+        if (RD8(&C, REC + 0x36) != npres) { d_cat++; if (!ex[0]) snprintf(ex, sizeof ex, "Kategoriezahl ROM %u Port %d", RD8(&C, REC + 0x36), npres); }
+    }
+    fclose(df); free(buf);
+    printf("   ROAS: %d Knoten; verschieden: Ende %d, Kopf %d, Punkte %d, 2BOX %d, Kategorien %d\n", nodes, d_end, d_head, d_pts, d_box, d_cat);
+    return report("FUN_8c0ba8d8 ROAS-Strassenknoten", d_end + d_head + d_pts + d_box + d_cat, 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -651,6 +708,7 @@ int main(int argc, char **argv)
     bad += !t_lgts(argc > 2 ? argv[2] : "../assets", argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
     bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
     bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
+    bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;

@@ -3669,6 +3669,24 @@ gbsp_done:
             // above), silently corrupting/skipping real subsequent data in
             // every WROA-bearing level.
             int used = roas_parse_node(data + offset, file_size - offset, &g_roas);
+            {   /* (1219) HH_ROAS_DUMP=<file>: raw header, points (count + FNV-1a over
+                 * the float bits), 2BOX -- for recomp/bench */
+                const char *dp = getenv("HH_ROAS_DUMP");
+                FILE *df = (dp && used > 0 && g_roas.node_count > 0) ? fopen(dp, "a") : NULL;
+                if (df) {
+                    const RoasNode *rn = &g_roas.nodes[g_roas.node_count - 1];
+                    uint32_t h = 2166136261u;
+                    for (int q = 0; q < rn->point_count * 3; q++) {
+                        uint32_t b; memcpy(&b, &rn->points[q], 4);
+                        for (int y = 0; y < 4; y++) { h ^= (b >> (8 * y)) & 0xffu; h *= 16777619u; }
+                    }
+                    fprintf(df, "%s off %d ende %d punkte %d hash %08x box %d %.9g %.9g %.9g %.9g kopf", path, offset, offset + used,
+                            rn->point_count, h, rn->has_bbox, rn->bbox[0], rn->bbox[1], rn->bbox[2], rn->bbox[3]);
+                    for (int q = 0; q < 29; q++) fprintf(df, " %u", rn->header[q]);
+                    fprintf(df, "\n");
+                    fclose(df);
+                }
+            }
             if (used > 0)
                 offset += used;
             else

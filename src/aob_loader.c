@@ -2611,6 +2611,22 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
     size_t got = fread(buf, 1, (size_t)n, f);
     fclose(f);
     int ok = (got == (size_t)n) ? aob_load_data(buf, (int)n, disk_path, model) : 0;
+    /* (1221) HH_AOB_SUM: what the parser KEPT, per array, as count + FNV-1a
+     * over the raw 32-bit words in file order -- compared by recomp's
+     * BENCH_AOB trace against the bytes the ROM loader reads per tag. */
+    if (ok && getenv("HH_AOB_SUM")) {
+        uint32_t h[4] = { 2166136261u, 2166136261u, 2166136261u, 2166136261u };
+#define HH_FNV(hh, p, nb) do { const uint8_t *q_ = (const uint8_t *)(p); for (size_t k_ = 0; k_ < (size_t)(nb); k_++) { hh ^= q_[k_]; hh *= 16777619u; } } while (0)
+        for (int i = 0; i < model->vertex_count; i++) { HH_FNV(h[0], &model->vertices[i].x, 4); HH_FNV(h[0], &model->vertices[i].y, 4); HH_FNV(h[0], &model->vertices[i].z, 4); }
+        for (int i = 0; i < model->uv_count; i++) { HH_FNV(h[1], &model->uvs[i].u, 4); HH_FNV(h[1], &model->uvs[i].v, 4); }
+        HH_FNV(h[2], model->argb_table, (size_t)model->argb_count * 4);
+        if (model->nver_tab) HH_FNV(h[3], model->nver_tab, (size_t)model->nver_count * 12);
+#undef HH_FNV
+        const char *b = strrchr(disk_path, '/'); b = b ? b + 1 : disk_path;
+        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x\n", b,
+               model->vertex_count * 12, h[0], model->uv_count * 8, h[1],
+               model->argb_count * 4, h[2], model->nver_count * 12, h[3]);
+    }
     if (ok) aob_report_emitters(model, disk_path);
     if (!ok) memset(model, 0, sizeof(*model));
     free(buf);

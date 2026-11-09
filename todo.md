@@ -70100,3 +70100,22 @@ Regression err=0.
 - Kamera aufs Objekt (`HH_CAM_AT`), Bild 2800: 13 450 Pixel verschieden. Neu fliegen die Scherben auseinander und liegen bei Bild 2830 am Boden; alt blieben sie als Haufen an der Scheibe.
 
 Regression err=0, Kampftest 10.
+
+## (1232) Der zweite ANIM-Block einer .AOA ist die 50-Hz-Fassung -- das ROM springt bei 50 Hz über den ersten
+
+**ROM:** Der `AOA_`-Fall von FUN_8c0bcf24 liest das u32 hinter der Marke und ruft `fseek(h, wert, SEEK_CUR)` auf, wenn `DAT_8c149f5c == 0` ist (0x8c0bd1c4..0x8c0bd1da). Das ist die 60-Hz-Flagge aus API[533] (`video_mode.h`). Der Wert zeigt auf das erste EOA_ minus 4 (CLIMB_LADDER: 8585 + 4 = 8589); es ist dasselbe Sprungfeld wie bei CANI.
+
+**Korpus** (612 Nicht-Kamera-.AOA):
+- 465 mit zwei Blöcken. Bildzahl-Verhältnis erster/zweiter Block: 1,20 bei 267, 1,21 bei 85, sonst 1,18 bis 1,27. Ausreißer gibt es nur bei sehr kurzen Clips (4:3, 24:19).
+- Das sind 30 zu 25 Clipbilder je Sekunde: dieselbe Bewegung, je einmal für den 60-Hz- und den 50-Hz-Betrieb.
+- Damit ist (1230) beantwortet: Der zweite Block ist nicht tot, er ist die PAL-Fassung.
+
+**Gebaut (WIP `aoa_loader.c`, nicht committet):**
+- `aoa_parse` tauscht bei `!video_60hz()` die ersten beiden Clips, denn Namenssuchen nehmen `clips[0]`.
+- Die PAL-Fassung bekommt `fps = 25`.
+- Kontrollarm `HH_AOA_PAL=0`.
+
+**Prüfstand:** `BENCH_PAL=1` setzt `DAT_8c149f5c = 0` im ROM und `video_60hz() = 0` im eingebundenen Port-Leser.
+- Alle 81 Jack-Clips: 221 444 Gelenkwerte und 16 849 Wurzel-/Höhenwerte gleich.
+- Mit `HH_AOA_PAL=0` stimmt bei 43 Dateien schon der Kopf nicht (Bildzahl).
+- Im 60-Hz-Betrieb (Vorgabe) ändert sich nichts. Regression err=0.

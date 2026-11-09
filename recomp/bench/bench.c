@@ -924,6 +924,7 @@ int game_ahf_find_entry(const char *path)
 }
 int game_ahf_entry_size(void) { return (int)g_disk_len; }
 void *game_ahf_entry_data(void) { return g_disk_buf; }
+int video_60hz(void) { return !(getenv("BENCH_PAL") && getenv("BENCH_PAL")[0] == '1'); }   /* (1232) aoa_parse picks the take */
 static uint32_t g_first36;
 static void hk_alloc_track(SH4 *c)
 {
@@ -956,6 +957,7 @@ static int t_aoa_values(const char *list)
         for (long k = 0; fb && k + 8 <= fl; k++) if (!memcmp(fb + k, "NUM_", 4)) { uint16_t nn; memcpy(&nn, fb + k + 6, 2); WR16(&C, 0x8ccf8004u, nn); break; }
         free(fb);
         g_heap = 0x8c320000u; g_first36 = 0; g_trace_on = 0;
+        WR32(&C, 0x8c149f5cu, (uint32_t)video_60hz());   /* (1232) DAT_8c149f5c: 0 = 50 Hz -> second ANIM block */
         uint32_t sp_save = C.r[15]; g_rom_err_armed = 1;
         if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; skipped++; if (getenv("BENCH_AOA_TRACE")) printf("   %s: ROM-Fehler %s\n", name, g_rom_err_msg); aoa_anim_free(&pa); continue; }
         uint32_t ia[4] = { 0x8ccf8000u, SCR, SCR + 0x40, 0 };

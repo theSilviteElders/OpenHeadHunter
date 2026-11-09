@@ -69638,3 +69638,21 @@ Regression err=0, Kampftest 10.
 **Zeitfaktor G_8c147b44:** Rampe und Feder multiplizieren ihre Raten mit diesem Global (Abbildwert 1,0). Sein Schreiber 0x8c016ed2 setzt **30 / (Takt/2)**, das ergibt 1,0 bei 60 Hz und 1,2 im 50-Hz-Zweig (0x8c016ebc `mov #50`). Die Annahme `dt = 1` im Port gilt also für 60 Hz; im PAL-Betrieb wären Rampe und Feder 20 % zu langsam. **Offen**, vermerkt.
 
 **Gemessen:** Prüfstand 16 Prüfungen, 0 Abweichungen. Regression err=0, Kampftest 10.
+
+## (1213) Gierkonvention ROM gegen Port: π daneben, und trotzdem richtig -- im Bild belegt, im Prüfstand gesichert
+
+**ROM:** FUN_8c098d44(out, von, nach) (der Verkehr nimmt daraus seine Zielgierung `+0x34`) schreibt `out = (0, atan2(dx, dz), 0)`, bei dz = 0 ±π/2. Der Port richtet Objekte mit `obj_yaw_for_direction = atan2(−dx, −dz)` aus, also genau π daneben.
+
+**Fehler oder Konvention?** Entscheidet das Bild, nicht die Formel.
+- ChevyPickup in S27_HQ_1 fährt nach −X (Spur im selben Lauf).
+- Kamera vor dem Auto (`HH_CAM_AT=obj:ChevyPickup:800:180`, Winkel in Grad): Man sieht die **Front** (Grill, Scheinwerfer).
+- Kamera dahinter (`:0`): Man sieht das Dach von hinten.
+- Die Autos fahren im Port also vorwärts. Die π liegt im Matrixbaustein (`object.h`: Blick entlang −Z). Das passt zur älteren Notiz „Gegner atan2(dx, dz) = rot − π“.
+- Für das Lenkgesetz (1207) zählen nur Winkeldifferenzen; dort ist die π ohne Wirkung.
+
+**Prüfstand:** Neue Prüfung „FUN_8c098d44 Gier = Port + π“, 20 000 Richtungen inklusive dz = 0, größte Abweichung 5e-7; Kontrollarm schlägt an.
+- Die Port-Formel steht ausnahmsweise im Prüfstand selbst, weil `object.h` den ganzen Port nachzieht.
+- `make bench` prüft per `grep`, dass sie in `object.h` unverändert ist, und bricht sonst ab.
+- Stand: 17 Prüfungen, 0 Abweichungen.
+
+**Messhinweis:** Der Verkehrsring setzt Autos relativ zur Kamera. Eine versetzte Kamera ändert den ganzen Verkehr; Spur und Bild müssen deshalb aus demselben Lauf stammen. `HH_CAM_AT=obj:` löst das Objekt bei `HH_CAM_AT_FROM` einmal auf.

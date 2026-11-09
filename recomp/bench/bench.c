@@ -13,6 +13,9 @@
 #include "../../src/traffic_geom.h"
 #include "../../src/dc_rng.h"
 #include "../../src/bike_drive_math.h"
+/* object.h pulls the whole port in; its yaw helper is one line, restated here
+ * by NAME so a change there breaks this file (checked: grep below in Makefile) */
+static inline float obj_yaw_for_direction(float dx, float dz) { return atan2f(-dx, -dz); }
 
 #define SCR 0x8ce00000u   /* argument scratch area, well below the stack */
 
@@ -263,6 +266,27 @@ static int t_bike(void)
     return ok;
 }
 
+/* (1213) FUN_8c098d44(out, from, to): out = (0, atan2(dx, dz), 0), +-pi/2 for
+ * dz == 0.  The port's obj_yaw_for_direction is atan2(-dx, -dz): the SAME
+ * direction in the port's rotation convention, which is the ROM's + pi (the
+ * cars drive forward on screen, todo 1213).  Checked: ROM == port + pi. */
+static int t_yaw(void)
+{
+    double mx = 0; char ex[200] = "";
+    for (int k = 0; k < 20000; k++) {
+        float a[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) }, b[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) };
+        if (k % 50 == 0) b[2] = a[2];   /* the dz == 0 branch */
+        put3(SCR + 0x10, a); put3(SCR + 0x20, b);
+        uint32_t ia[3] = { SCR, SCR + 0x10, SCR + 0x20 };
+        rom_call(0x8c098d44u, ia, 3, 0, 0);
+        float r = sh4_rf(SCR + 4);
+        double p = brk(obj_yaw_for_direction(b[0] - a[0], b[2] - a[2])) + 3.14159265358979;
+        double d = fmod(fabs(r - p), 6.283185307179586); if (d > 3.14159265358979) d = 6.283185307179586 - d;
+        if (d > mx) { mx = d; snprintf(ex, sizeof ex, "d=(%.1f,%.1f): ROM %.6f Port+pi %.6f", b[0] - a[0], b[2] - a[2], r, p); }
+    }
+    return report("FUN_8c098d44 Gier = Port + pi", mx, 2e-6, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -278,6 +302,7 @@ int main(int argc, char **argv)
     bad += !t_rng();
     bad += !t_dcrng();
     bad += !t_bike();
+    bad += !t_yaw();
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

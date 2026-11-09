@@ -7,6 +7,9 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <glob.h>
+#include <setjmp.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <math.h>
 #include <fenv.h>
@@ -380,6 +383,141 @@ static int t_tl(const char *assets, const char *dump)
     return report("FUN_8c0ba5b8 TL-Lampenlisten", diff, 0, ex);
 }
 
+/* FUN_8c04ca44(msg): the game's error report (it then calls a print hook
+ * that is not set here).  The bench prints the ROM's message and leaves the
+ * reader by longjmp; the caller counts it as a difference. */
+static jmp_buf g_rom_err; static int g_rom_err_armed; static char g_rom_err_msg[160];
+static void hk_error(SH4 *c)
+{
+    int k = 0; for (; k < 159; k++) { g_rom_err_msg[k] = (char)RD8(c, c->r[4] + (uint32_t)k); if (!g_rom_err_msg[k]) break; }
+    g_rom_err_msg[k] = 0;
+    if (g_rom_err_armed) longjmp(g_rom_err, 1);
+    fprintf(stderr, "[bench] ROM-Fehlermeldung ausserhalb eines Lesers: %s\n", g_rom_err_msg);
+    exit(2);
+}
+
+/* "HEADHUNTER\\OBJECT\\DIR\\FILE.ASW" -> <assets>/STAR/OBJECT/DIR/FILE.ASW (glob) */
+static uint8_t *asw_bytes_glob(const char *assets, const char *arch, long *len)
+{
+    char tmp[256]; snprintf(tmp, sizeof tmp, "%s", arch);
+    for (char *q = tmp; *q; q++) if (*q == '\\') *q = '/';
+    const char *obj = strstr(tmp, "OBJECT/"); if (!obj) return NULL;
+    char pat[512]; snprintf(pat, sizeof pat, "%s/*/%s", assets, obj);
+    glob_t g; uint8_t *b = NULL;
+    if (glob(pat, 0, NULL, &g) == 0 && g.gl_pathc > 0) b = slurp(g.gl_pathv[0], len);
+    globfree(&g);
+    return b;
+}
+
+/* (1216) LGTS: ROM FUN_8c0b9df8 (124-byte record) against the port's
+ * lgts_parse_block (HH_LGTS_DUMP).  The record offsets of most fields are
+ * not known in advance: each non-zero port value is searched in the ROM
+ * record; a field is MAPPED when every light finds it at the same offset. */
+static int t_lgts(const char *assets, const char *dump)
+{
+    FILE *df = fopen(dump, "r");
+    if (!df) { printf("LGTS-Leser                         UEBERSPRUNGEN (%s fehlt; HH_LGTS_DUMP im Spiel erzeugen)\n", dump); return 1; }
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    static const char *fn[] = { "colA", "colB", "P", "D", "HOTS", "FALL", "INTE", "CONT", "FASR", "FAER", "NAER" };
+    static const int nv[]   = { 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1 };
+    enum { NF = 11 };
+    int hist[NF][3][32]; memset(hist, 0, sizeof hist);
+    int miss[NF][3]; memset(miss, 0, sizeof miss);
+    int nz[NF][3]; memset(nz, 0, sizeof nz);
+    /* strict pass: the offsets found above (CONT +0x44, colB[2] +0x34 assumed by position) */
+    static const int strict_off[NF][3] = { {0x20,0x24,0x28}, {0x2c,0x30,0x34}, {0x10,0x14,0x18}, {0x04,0x08,0x0c},
+        {0x38}, {0x3c}, {0x40}, {0x44}, {0x48}, {0x4c}, {0x50} };
+    int strict_bad = 0; char sex[300] = ""; int typ_ok = 0, name_ok = 0, anim_ok = 0;
+    unsigned long nonzero_unmapped[31]; memset(nonzero_unmapped, 0, sizeof nonzero_unmapped);
+    float unmapped_ex[31]; memset(unmapped_ex, 0, sizeof unmapped_ex);
+    int lights = 0, typediff = 0, flagdiff = 0; char ex[300] = "", cur[300] = ""; uint8_t *buf = NULL; long len = 0;
+    char line[2048];
+    const uint32_t REC = 0x8c26edc8u;
+    while (fgets(line, sizeof line, df)) {
+        char *q = strstr(line, " off "); if (!q) continue;
+        long off; int typ; unsigned f1d, f1e;
+        if (sscanf(q, " off %ld typ %d f1d %u f1e %u", &off, &typ, &f1d, &f1e) != 4) continue;
+        char arch[300]; snprintf(arch, sizeof arch, "%.*s", (int)(q - line), line);
+        if (strcmp(arch, cur)) { free(buf); buf = asw_bytes_glob(assets, arch, &len); snprintf(cur, sizeof cur, "%s", arch);
+                                 if (!buf) printf("   Datei fehlt: %s\n", arch); }
+        if (!buf) continue;
+        g_rd = buf; g_rd_len = len; g_rd_pos = off + (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1' ? 4 : 0);
+        for (int k = 0; k < 124; k++) WR8(&C, REC + (uint32_t)k, 0);
+        uint32_t ia[4] = { 0, 1, REC, 1 };
+        lights++;
+        uint32_t sp_save = C.r[15];
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) {
+            g_rom_err_armed = 0; C.r[15] = sp_save;
+            strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "ROM-Leser meldet Fehler: %s (%s +%ld)", g_rom_err_msg, arch, off);
+            continue;
+        }
+        rom_call(0x8c0b9df8u, ia, 4, 0, 0);
+        g_rom_err_armed = 0;
+        if (RD8(&C, REC + 0x1d) != f1d || RD8(&C, REC + 0x1e) != f1e) { flagdiff++; if (!ex[0]) snprintf(ex, sizeof ex, "Flaggen ROM %u/%u Port %u/%u", RD8(&C, REC + 0x1d), RD8(&C, REC + 0x1e), f1d, f1e); }
+        for (int fi = 0; fi < NF; fi++) {
+            char key[16]; snprintf(key, sizeof key, " %s ", fn[fi]);
+            char *v = strstr(line, key); if (!v) continue; v += strlen(key);
+            for (int c = 0; c < nv[fi]; c++) {
+                float x; int used; if (sscanf(v, "%f%n", &x, &used) != 1) break; v += used;
+                {   float r = sh4_rf(REC + (uint32_t)strict_off[fi][c]);
+                    if (r != x) { strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "%s[%d] +0x%02x: ROM %.6g Port %.6g (%s +%ld)", fn[fi], c, strict_off[fi][c], r, x, arch, off); } }
+                if (x == 0.0f) continue;
+                int found = 0;
+                for (int o = 0; o + 4 <= 124; o += 4) if (sh4_rf(REC + (uint32_t)o) == x) { hist[fi][c][o / 4]++; found = 1; }
+                nz[fi][c]++;
+                if (!found) { miss[fi][c]++; if (!ex[0]) snprintf(ex, sizeof ex, "%s[%d] = %.6g nicht im ROM-Satz (%s +%ld)", fn[fi], c, x, arch, off); }
+            }
+        }
+        {   /* +0x00 type, +0x70 NAME text, +0x74 LGAN block vs the port */
+            int rtyp = (int)RD8(&C, REC + 0x1c);   /* +0x00 = the caller's r7 (1) */
+            if (RD32(&C, REC) != 1) { strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "+0x00 = %u, erwartet r7 = 1", RD32(&C, REC)); }
+            char rname[96] = ""; uint32_t np = RD32(&C, REC + 0x70);
+            for (int k = 0; np && k < 95; k++) { rname[k] = (char)RD8(&C, np + (uint32_t)k); if (!rname[k]) break; }
+            char *nq = strstr(line, " name "); char pname[96] = "";
+            if (nq) { sscanf(nq + 6, "%95s", pname); if (!strcmp(pname, "-")) pname[0] = 0; }
+            int anim = 0; char *aq = strstr(line, " anim "); if (aq) sscanf(aq + 6, "%d", &anim);
+            int ranim = RD32(&C, REC + 0x74) != 0;
+            if (rtyp != typ) { strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "Typ ROM %d Port %d (%s)", rtyp, typ, pname); }
+            if (strcasecmp(rname, pname)) { strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "Name ROM '%s' Port '%s'", rname, pname); }
+            if (ranim != anim) { strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "LGAN ROM %d Port %d (%s)", ranim, anim, pname); }
+            if (getenv("BENCH_LGTS_VEC") && RD32(&C, REC + 0x58)) {
+                printf("   %-14s Typ %d  +04 (%.4g %.4g %.4g) +10 (%.6g %.6g %.6g) +58 (%.4g %.4g %.4g) +64 (%.6g %.6g %.6g)\n", pname, rtyp,
+                    sh4_rf(REC+4), sh4_rf(REC+8), sh4_rf(REC+12), sh4_rf(REC+16), sh4_rf(REC+20), sh4_rf(REC+24),
+                    sh4_rf(REC+0x58), sh4_rf(REC+0x5c), sh4_rf(REC+0x60), sh4_rf(REC+0x64), sh4_rf(REC+0x68), sh4_rf(REC+0x6c));
+            }
+            if (RD32(&C, REC + 0x58) || RD32(&C, REC + 0x64))   /* NOPO keeps a copy of dir/pos (base values) */
+                for (int k = 0; k < 12; k += 4)
+                    if (RD32(&C, REC + 0x58 + k) != RD32(&C, REC + 0x04 + k) || RD32(&C, REC + 0x64 + k) != RD32(&C, REC + 0x10 + k)) {
+                        strict_bad++; if (!sex[0]) snprintf(sex, sizeof sex, "Kopie +0x58/+0x64 weicht von +0x04/+0x10 ab (%s)", pname); break; }
+            typ_ok += rtyp == typ; name_ok += !strcasecmp(rname, pname); anim_ok += ranim == anim;
+        }
+        for (int o = 0; o < 31; o++) {
+            int mapped = (o * 4 <= 0x50) || o == 7 || (o * 4 >= 0x58 && o * 4 <= 0x74);   /* 0x58..0x6c = copies, checked below */   /* 0x04..0x50 fields, 0x1c..0x1f bytes */
+            uint32_t w = RD32(&C, REC + 4u * (uint32_t)o);
+            if (!mapped && w) { nonzero_unmapped[o]++; unmapped_ex[o] = sh4_f(w); }
+        }
+    }
+    fclose(df); free(buf);
+    int bad = flagdiff;
+    printf("   LGTS: %d Lichter; Feld -> Satzversatz (Anzahl), fehlend:\n", lights);
+    for (int fi = 0; fi < NF; fi++) for (int c = 0; c < nv[fi]; c++) {
+        if (!nz[fi][c]) continue;
+        int best = -1, bn = 0;
+        for (int o = 0; o < 31; o++) if (hist[fi][c][o] > bn) { bn = hist[fi][c][o]; best = o; }
+        /* the field's offset is the one EVERY light with a non-zero value hits */
+        int off_ok = (bn == nz[fi][c]);
+        printf("     %-5s[%d]  +0x%02x  %d/%d Lichter%s\n", fn[fi], c, best * 4, bn, nz[fi][c], off_ok ? "" : "  <- nicht alle an derselben Stelle");
+        bad += nz[fi][c] - bn;
+    }
+    printf("   Typ +0x1c gleich %d/%d, NAME (+0x70) gleich %d/%d, LGAN (+0x74) gleich %d/%d\n", typ_ok, lights, name_ok, lights, anim_ok, lights);
+    printf("   streng (alle Lichter, auch Nullen, an diesen Versaetzen): %d verschieden%s%s\n", strict_bad, sex[0] ? "  z.B. " : "", sex);
+    for (int o = 0; o < 31; o++) if (nonzero_unmapped[o])
+        printf("   ROM-Satz +0x%02x ist in %lu Lichtern != 0 (z.B. Wort %08x / %.6g), kein Port-Feld\n", o * 4, nonzero_unmapped[o], sh4_b(unmapped_ex[o]), unmapped_ex[o]);
+    bad += strict_bad;
+    return report("FUN_8c0b9df8 LGTS-Lichter", bad, 0, ex[0] ? ex : sex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -396,6 +534,7 @@ int main(int argc, char **argv)
     bad += !t_dcrng();
     bad += !t_bike();
     bad += !t_yaw();
+    bad += !t_lgts(argc > 2 ? argv[2] : "../assets", argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;

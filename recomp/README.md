@@ -40,3 +40,10 @@ HH_TL_DUMP=$PWD/.claude/work/tl_dump.txt ./headhunter ... --ahf-index 61   # (un
 recomp/build/bench <rom> assets .claude/work/tl_dump.txt
 ```
 Kontrollarm: `BENCH_BREAK=1` verschiebt den Leseversatz um 4 Byte.
+
+**Lichter (1216):** `HH_LGTS_DUMP=<datei>` im Spiel (Archive 10, 11, 61), dann
+`recomp/build/bench <rom> assets <tl_dump> <lgts_dump>`. Felder ohne bekannten Satzversatz
+werden ueber den WERT gesucht (jede Treffstelle zaehlt, die Stelle aller Lichter gewinnt), danach
+prueft ein strenger Durchgang alle Lichter inklusive Nullen. `FUN_8c04ca44` (Fehlermeldung des
+Spiels) ist ein Haken, der per `longjmp` aus dem Leser springt und die ROM-Meldung zeigt.
+Sprungtabellen: neben `mov.l @(r0,rX)`+`jmp` jetzt auch `mova T,r0`+`mov.w @(r0,rX),rN`+`braf rN`.

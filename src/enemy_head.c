@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "enemy_head.h"
+#include "dc_rng.h"   /* (1211) */
 #include "object.h"
 
 #ifndef M_PI
@@ -31,7 +32,7 @@ typedef struct {
     float idle_blend;    /* aiobj+0x2a4 */
 } EnemyHead;
 
-static float frand(void) { return (float)rand() / ((float)RAND_MAX + 1.0f); }
+#define frand dc_frand   /* FUN_8c0b6d16, (1211) */
 
 static EnemyHead s_h[ENEMY_HEAD_MAX];
 static int s_count = 0;

@@ -54,6 +54,7 @@ SRC_OBJS = \
     src/enemy_freeze.o \
     src/hit_record.o \
     src/rat_pool.o \
+    src/dc_rng.o \
     src/footsteps.o \
     src/player_death.o \
     src/title_screen.o \

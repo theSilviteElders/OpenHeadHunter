@@ -1,6 +1,7 @@
 /* fake_soldier.c -- siehe fake_soldier.h fuer die Grundwahrheit. */
 
 #include "fake_soldier.h"
+#include "dc_rng.h"   /* (1211) */
 
 #include <stdio.h>
 #include <string.h>
@@ -288,7 +289,7 @@ void fake_soldier_tick(void)
             if (old == 0) {
                 s->f94 = FAKE_SOLDIER_AIM_TICKS;
                 for (int k = 0; k < 3; k++) {
-                    int r = (rand() % 10) - 5;          /* FUN_8c0b6cc4(-5, 5) */
+                    int r = dc_rand_range(-5, 5);       /* FUN_8c0b6cc4(-5, 5); (1211) was -5..4 */
                     s->zero[k] += (float)r * FAKE_SOLDIER_WANDER;
                     if (s->zero[k] >  FAKE_SOLDIER_WANDER_MAX)
                         s->zero[k] =  FAKE_SOLDIER_WANDER_MAX;

@@ -13,8 +13,8 @@ build/entries.txt:
 build/rom_funcs.c: sh4rec.py build/entries.txt extra_entries.txt Makefile
 	$(PY) sh4rec.py --rom $(ROM) --entries-file build/entries.txt --extra extra_entries.txt --out $@ $(ENTRIES)
 
-build/bench: bench/bench.c build/rom_funcs.c sh4rt.c sh4rt.h ../src/traffic_geom.h
-	$(CC) $(CFLAGS) -o $@ bench/bench.c build/rom_funcs.c sh4rt.c -lm
+build/bench: bench/bench.c build/rom_funcs.c sh4rt.c sh4rt.h ../src/traffic_geom.h ../src/dc_rng.c ../src/dc_rng.h
+	$(CC) $(CFLAGS) -o $@ bench/bench.c build/rom_funcs.c sh4rt.c ../src/dc_rng.c -lm
 
 bench: build/bench
 	./build/bench $(ROM)

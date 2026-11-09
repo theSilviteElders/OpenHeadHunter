@@ -1,6 +1,7 @@
 /* spider_pool.c -- siehe spider_pool.h fuer die Grundwahrheit. */
 
 #include "spider_pool.h"
+#include "dc_rng.h"   /* (1211) */
 #include "object.h"
 #include "video_mode.h"
 
@@ -393,7 +394,11 @@ static int next_path_point(const SpiderSlot *s)
 
     int next = p->links[0];
     for (int tries = 0; tries < 16; tries++) {
-        next = p->links[rand() % p->link_count];    /* FUN_8c0b6cc4(0, n) */
+        /* FUN_8c0b6cc4(0, n), n = the link count (0x8c0b55de mov.w @(16,r14)):
+         * hi is INCLUDED, so the DC reads one u16 PAST the list with
+         * chance 1/(n+1) -- whatever follows in memory (1211, recomp/bench).
+         * The port keeps to the list. */
+        next = p->links[dc_rand_range(0, p->link_count - 1)];
         if (next != s->prev_pt) break;
     }
     return next;

@@ -11,6 +11,7 @@
 #include <fenv.h>
 #include "../sh4rt.h"
 #include "../../src/traffic_geom.h"
+#include "../../src/dc_rng.h"
 
 #define SCR 0x8ce00000u   /* argument scratch area, well below the stack */
 
@@ -163,10 +164,12 @@ static int t_rng(void)
             int v = (int32_t)C.r[0];
             if (v < mn) mn = v; if (v > mxv) mxv = v;
         }
-        int pmn = lo, pmx = hi - 1;   /* port: lo + rand() % (hi - lo) */
+        int pmn = 1 << 30, pmx = -(1 << 30);   /* (1211) port: dc_rand_range */
+        dc_srand(1);
+        for (int i = 0; i < 50000; i++) { int v = dc_rand_range(lo, hi); if (v < pmn) pmn = v; if (v > pmx) pmx = v; }
         int same = (mn == pmn && mxv == pmx);
         ok_all &= same;
-        printf("FUN_8c0b6cc4(%d, %d)                %s  ROM-Bereich [%d, %d], Port dc_rand [%d, %d]\n",
+        printf("FUN_8c0b6cc4(%d, %d)                %s  ROM-Bereich [%d, %d], Port dc_rand_range [%d, %d]\n",
                lo, hi, same ? "GLEICH " : "ANDERS ", mn, mxv, pmn, pmx);
     }
     float fmn = 1e9f, fmx = -1e9f;
@@ -177,6 +180,38 @@ static int t_rng(void)
     for (int i = 0; i < 6; i++) { uint32_t ia[2] = { 0, 1000000 }; rom_call(0x8c0b6cc4u, ia, 2, 0, 0); printf(" %u", RD32(&C, 0x8c25c208u)); }
     printf("\n");
     return ok_all;
+}
+
+/* (1211) src/dc_rng.c against the ROM generator: bit-exact sequences */
+static int t_dcrng(void)
+{
+    static const uint32_t seeds[] = { 1, 12345, 0x7ffffffeu, 987654321, 42 };
+    long diff = 0, n = 0; char ex[200] = "";
+    for (unsigned k = 0; k < sizeof seeds / sizeof seeds[0]; k++) {
+        WR32(&C, 0x8c25c208u, seeds[k]); dc_srand(seeds[k]);
+        for (int i = 0; i < 200000; i++, n++) {
+            int lo = (i % 7) - 3, hi = lo + (i % 50);
+            uint32_t ia[2] = { (uint32_t)lo, (uint32_t)hi };
+            rom_call(0x8c0b6cc4u, ia, 2, 0, 0);
+            int r = (int32_t)C.r[0], p = dc_rand_range(lo, hi);
+            if (r != p || RD32(&C, 0x8c25c208u) != dc_rng_state()) {
+                if (!diff) snprintf(ex, sizeof ex, "Saat %u Schritt %d (%d,%d): ROM %d Port %d", seeds[k], i, lo, hi, r, p);
+                diff++;
+            }
+        }
+    }
+    report("dc_rand_range gegen FUN_8c0b6cc4", diff, 0, ex);
+    printf("   %ld Ziehungen, %ld verschieden\n", n, diff);
+    double mx = 0; ex[0] = 0;
+    WR32(&C, 0x8c25c208u, 777); dc_srand(777);
+    for (int i = 0; i < 200000; i++) {
+        rom_call(0x8c0b6d16u, 0, 0, 0, 0);
+        float r = fr0(), p = dc_frand();
+        double e = fabs(r - p);
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "ROM %.9g Port %.9g", r, p); }
+    }
+    report("dc_frand gegen FUN_8c0b6d16", mx, 1.2e-7, ex);
+    return diff == 0 && mx <= 1.2e-7;
 }
 
 int main(int argc, char **argv)
@@ -192,6 +227,7 @@ int main(int argc, char **argv)
     bad += !t_trig(0x8c124170u, "FUN_8c124170 acos (API[79])", acosf);
     bad += !t_trig(0x8c124210u, "FUN_8c124210 asin (API[80])", asinf);
     bad += !t_rng();
+    bad += !t_dcrng();
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

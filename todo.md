@@ -69656,3 +69656,32 @@ Regression err=0, Kampftest 10.
 - Stand: 17 Prüfungen, 0 Abweichungen.
 
 **Messhinweis:** Der Verkehrsring setzt Autos relativ zur Kamera. Eine versetzte Kamera ändert den ganzen Verkehr; Spur und Bild müssen deshalb aus demselben Lauf stammen. `HH_CAM_AT=obj:` löst das Objekt bei `HH_CAM_AT_FROM` einmal auf.
+
+## (1214) Verkehr: Die Karosserie folgt einem nachgezogenen Hinterpunkt -- die offene Frage aus (1209) beantwortet
+
+**ROM** (FUN_8c03ae0a, 0x8c03b994..0x8c03bcbe, **hinter** dem Straßen- und dem Kreuzungszweig, also immer):
+- `auto+0x24` ist ein **Hinterpunkt**. Je Takt wird er auf den festen Abstand L zur Autoposition `+0x18` gezogen: `hinten = pos + normiert(hinten − pos) · L` (FUN_8c0a792c, FUN_8c0114e0).
+- L stammt aus der Fahrzeugtabelle 0x8c14890c + 52·Code: 305, 353, 319 (×4), 298, 340, 340, 369, 275, 327, 310, 338, 278, 280, 310.
+- Die Objektmatrix (0x8c03c6f2) nimmt ihre Gierung aus FUN_8c098b88(out, `+0x18`, `+0x24`), der Richtung zwischen Hinterpunkt und Auto, dazu einen Nickwinkel aus den Höhen.
+- Die Gierung `+0x30` aus (1207) ist demnach die **Fahrtrichtung**. Die Karosserie folgt ihr wie ein Anhänger und dreht in jeder Kurve und über jede Kreuzung weich.
+- **Antwort auf (1209):** Die DC springt beim Kreuzungseintritt nicht.
+
+**Gebaut** (`traffic.c`):
+- `TrafficCar.rear`; nach jedem Fahrschritt nachgezogen. Beim Setzen liegt er um L entgegen der Fahrtrichtung.
+- `rot[1]` = Richtung Hinterpunkt → Auto.
+- Kontrollarm `HH_TRAFFIC_TRAIL=0` (Karosserie = `+0x30`, Stand 1207).
+- Diagnose in `HH_TRAFFIC_GAP_TRACE`: Abweichung der Karosserie von der Fahrtrichtung; `HH_TRAFFIC_BODY_TRACE=1` druckt die Stellen.
+- **Nicht übernommen:** der Nickwinkel aus den Höhen von Hinterpunkt und Auto.
+
+**Gemessen** (3600 Bilder):
+
+| | Drehsprung je Bild max | Karosserie > 10° neben der Fahrtrichtung |
+|---|---|---|
+| S27_HQ_1, mit / ohne | 0,04 / 0,04 rad | 190 / 0 von 17 966 Fahrzeugbildern |
+| S36_BA, mit / ohne | 0,12 / 0,14 rad | 1536 / 96 von 17 990 |
+
+- In S36_BA stehen die Abweichungen unmittelbar **nach den Knicken** der Straßenlinie (Punkt 1, t ≈ 0) und klingen über ≈ 8 Bilder ab (0,50 → 0,30 rad). Das ist das Anhängerverhalten über eine Achslänge. S36_BA hat viele Knicke, S27_HQ_1 kaum.
+- Im Port knickt die Position mit der Linie, auf der DC fährt sie entlang `+0x30` und schneidet die Ecke. Die Abweichung ist im Port deshalb eher etwas größer als auf der DC.
+- Regression err=0, Kampftest 10.
+
+**Am Rande (1212):** `bike_drive.c` rechnet durchgehend mit 60 Hz (`HZ_HALF 30`). Der Zeitfaktor G_8c147b44 = 1,0 passt dazu; eine 50-Hz-Umstellung müsste beides gemeinsam ändern.

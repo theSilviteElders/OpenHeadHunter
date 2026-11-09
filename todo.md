@@ -70042,3 +70042,26 @@ Regression err=0.
 **Stand des Weltvergleichs:** S05_LAB 366, E2_HQ_1 290, FACTORYAREA 4810 Objekte. Die Geometrie, die der Port aus .ASW liest, ist dieselbe wie die des ROMs.
 
 Regression err=0.
+
+## (1230) Prüfstand: ROM-Animationslader FUN_8c0bcf24 läuft (BENCH_AOA) -- er liest je Aufruf nur den ERSTEN ANIM-Block einer .AOA
+
+**Prüfstand:** `BENCH_AOA=<datei.AOA>[:…]` ruft FUN_8c0bcf24(satz, verz, name, 0) auf.
+- Pfad wird `Object\<verz><name>.aoa` (0x8c0bd060..0x8c0bd0a8).
+- Haken FUN_8c0203cc (Clip-Zwischenspeicher) → 0, also „nicht geladen“.
+- Der Elternsatz braucht bei +4 (u16) die Knotenzahl: Vergleich gegen das zweite u16 von NUM_ bei 0x8c0bd2c4..0x8c0bd2d2. Sonst kommt „An animation was read into a ParentObject which has different number of nodes!“. Der Prüfstand nimmt die Zahl aus der Datei selbst.
+- Tagbilanz CLIMB_LADDER: AOA_ ANIM DYNA VERS 0201 RADI APOS NO__ LOOP NONE COMP NUM_ ALPA DATA ANGL(8040) POS2(384) HGT_(84) EOA_.
+
+**Befund:** Das ROM liest 8 593 von 17 081 Byte und hört nach dem ersten `EOA_` auf.
+- Der EOA_-Fall erhöht die Abbruchflagge S[0x93] (0x8c0bd524..0x8c0bd52c, Prüfung 0x8c0bd552), danach fclose.
+- Die Datei wird bei jedem Aufruf neu geöffnet. Ein zweiter Aufruf liest also wieder den ersten Block.
+- Der ANIM-Fall benennt den Clip mit `verz + name` (0x8c0bd436..0x8c0bd474), für jeden Block der Datei gleich.
+
+**Korpus:**
+- In 960 von 1222 .AOA stehen Daten hinter dem ersten EOA_, zusammen 8 MB.
+- Bei Jack: 43 Dateien mit 2 ANIM, 35 mit 1. Die Blöcke sind verschieden; CLIMB_LADDER hat 61 und 50 Bilder bei je 23 Knoten.
+
+**Port:** `aoa_loader.c` (WIP) liest ALLE Blöcke als eigene Clips. Gesucht wird nach Namen (`anim_state.c`, `bike.c`), und der Treffer ist der erste. Der zweite Block ist damit auch im Port praktisch unerreichbar. Damit stimmen Port und ROM im Ergebnis überein.
+
+**Offen:**
+- Ob irgendein ROM-Weg den zweiten Block liest. In Frage kommen die zwei anderen `.aoa`-Nutzer FUN_8c03782a und FUN_8c0c0d4e (Object-Verbund).
+- Ein Datenvergleich ANGL/POS2/HGT_ gegen den Port-Clip; die Port-Seite liegt in WIP-Dateien.

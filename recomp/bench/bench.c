@@ -6,6 +6,7 @@
  * a word.  Build and run: make -C recomp bench && recomp/build/bench <rom>
  */
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <math.h>
 #include <fenv.h>
@@ -287,6 +288,98 @@ static int t_yaw(void)
     return report("FUN_8c098d44 Gier = Port + pi", mx, 2e-6, ex);
 }
 
+/* ---- (1215) file-reading hooks: run the ROM's own format readers ----------
+ * FUN_8c0a2388(dst, elem_size, count, handle) = the game's fread: served from
+ * a host buffer; FUN_8c09bf34(pool, size) = its allocator: a bump allocator
+ * in RAM.  With these two, ROM loaders run on real files. */
+static const uint8_t *g_rd; static long g_rd_len, g_rd_pos;
+static uint32_t g_heap = 0x8c900000u;
+static void hk_fread(SH4 *c)
+{
+    uint32_t dst = c->r[4], sz = c->r[5], n = c->r[6];
+    long want = (long)sz * n;
+    if (g_rd_pos + want > g_rd_len) want = g_rd_len - g_rd_pos;
+    for (long k = 0; k < want; k++) WR8(c, dst + (uint32_t)k, g_rd[g_rd_pos + k]);
+    g_rd_pos += want;
+    c->r[0] = sz ? (uint32_t)(want / sz) : 0;
+}
+static void hk_alloc(SH4 *c)
+{
+    uint32_t sz = (c->r[5] + 31) & ~31u;
+    c->r[0] = sz ? g_heap : 0;
+    g_heap += sz;
+}
+static uint8_t *slurp(const char *path, long *len)
+{
+    FILE *f = fopen(path, "rb"); if (!f) return NULL;
+    fseek(f, 0, SEEK_END); *len = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *b = malloc(*len); if (fread(b, 1, *len, f) != (size_t)*len) { fclose(f); free(b); return NULL; }
+    fclose(f); return b;
+}
+
+/* (1215) TL2W/TL3W/TL4W: ROM FUN_8c0ba718 -> FUN_8c0ba5b8 against the port's
+ * asw_loader.c (HH_TL_DUMP output of the game) */
+/* "HEADHUNTER\\OBJECT\\X\\X.ASW" -> "<assets>/X/OBJECT/X/X.ASW" */
+static uint8_t *asw_bytes(const char *assets, const char *arch, long *len, char *name, size_t nn)
+{
+    const char *b = strrchr(arch, '\\'); b = b ? b + 1 : arch;
+    char base[128]; snprintf(base, sizeof base, "%s", b);
+    char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+    char path[512]; snprintf(path, sizeof path, "%s/%s/OBJECT/%s/%s.ASW", assets, base, base, base);
+    snprintf(name, nn, "%s", base);
+    return slurp(path, len);
+}
+
+static int t_tl(const char *assets, const char *dump)
+{
+    long len = 0; uint8_t *buf = NULL; char cur[160] = "", nm[128];
+    FILE *df = fopen(dump, "r");
+    if (!df) { printf("TL-Leser                           UEBERSPRUNGEN (%s fehlt; HH_TL_DUMP im Spiel erzeugen)\n", dump); return 1; }
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc);
+    static const uint32_t base[3] = { 0x8c2dfd84u, 0x8c2dfdacu, 0x8c2dfde8u };
+    char line[4096]; int groups = 0, lists = 0, diff = 0; char ex[300] = "";
+    while (fgets(line, sizeof line, df)) {
+        long off; int g, nd;
+        char *q = strstr(line, " off ");
+        if (!q || sscanf(q, " off %ld gruppe %d richtungen %d", &off, &g, &nd) != 3) continue;
+        *q = 0;
+        if (strcmp(cur, line)) {
+            free(buf); buf = asw_bytes(assets, line, &len, nm, sizeof nm);
+            snprintf(cur, sizeof cur, "%s", line);
+            if (!buf) { printf("   %s: Datei fehlt unter %s\n", nm, assets); continue; }
+            printf("   Datei %s\n", nm);
+        }
+        if (!buf) continue;
+        g_rd = buf; g_rd_len = len;
+        g_rd_pos = off + (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1' ? 4 : 0);
+        uint32_t ia[2] = { (uint32_t)g, 1 };
+        rom_call(0x8c0ba718u, ia, 2, 0, 0);
+        groups++;
+        for (int d = 0; d < nd; d++) {
+            if (!fgets(line, sizeof line, df)) break;
+            uint32_t rec = base[g] + 20u * (uint32_t)d;
+            int rn = RD16(&C, rec + 2);
+            char *p = line; int pn; sscanf(p, " r%*d n %d", &pn);
+            if (rn != pn) { diff++; if (!ex[0]) snprintf(ex, sizeof ex, "Gruppe %d Richtung %d: n ROM %d Port %d", g, d, rn, pn); }
+            p = strchr(p, '|');
+            for (int col = 0; col < 3 && p; col++) {
+                uint32_t lst = RD32(&C, rec + 8 + 4u * (uint32_t)col);
+                p++;
+                for (int k = 0; k < pn; k++) {
+                    unsigned v; int used; if (sscanf(p, " %u%n", &v, &used) != 1) break; p += used;
+                    unsigned r = RD16(&C, lst + 2u * (uint32_t)k);
+                    lists++;
+                    if (r != v) { diff++; if (!ex[0]) snprintf(ex, sizeof ex, "Gruppe %d Richtung %d Farbe %d [%d]: ROM %u Port %u", g, d, col, k, r, v); }
+                }
+                p = strchr(p, '|');
+            }
+        }
+    }
+    fclose(df); free(buf);
+    printf("   TL-Leser: %d Gruppen, %d Lampeneintraege verglichen, %d verschieden\n", groups, lists, diff);
+    return report("FUN_8c0ba5b8 TL-Lampenlisten", diff, 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -303,6 +396,7 @@ int main(int argc, char **argv)
     bad += !t_dcrng();
     bad += !t_bike();
     bad += !t_yaw();
+    bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

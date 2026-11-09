@@ -69685,3 +69685,19 @@ Regression err=0, Kampftest 10.
 - Regression err=0, Kampftest 10.
 
 **Am Rande (1212):** `bike_drive.c` rechnet durchgehend mit 60 Hz (`HZ_HALF 30`). Der Zeitfaktor G_8c147b44 = 1,0 passt dazu; eine 50-Hz-Umstellung müsste beides gemeinsam ändern.
+
+## (1215) Prüfstand: ROM-Formatleser laufen auf echten Dateien -- erster Fall der TL-Leser
+
+**Weg:** Der ASW-Lader des Ports braucht Archiv- und Objektmanager. Ihn im Prüfstand hochzufahren wäre zerbrechlich. Deshalb ist die Prüfung entkoppelt:
+- **Port-Seite:** `HH_TL_DUMP=<datei>` (`asw_loader.c`, nur mit gesetzter Variable) schreibt aus dem laufenden Spiel Archivpfad, Nutzdatenversatz, Gruppe und alle Lampenlisten.
+- **ROM-Seite:** Der Prüfstand ersetzt `FUN_8c0a2388` (fread des Spiels) durch einen Host-Puffer und `FUN_8c09bf34` (Zuteiler) durch Zuteilung ab 0x8c900000. Dann ruft er den echten Leser `FUN_8c0ba718(gruppe, handle)` ab demselben Versatz und liest die Sätze ab 0x8c2dfd84/0x8c2dfdac/0x8c2dfde8.
+- Die Übersetzung zieht 132 ROM-Funktionen nach sich; fread und Zuteiler ersetzen die Haken.
+- Nebenbefund: Der ganze Port bindet ohne `main.o` (`xargs`; zsh teilt `$VAR` nicht auf). Port-Funktionen sind damit auch direkt in einen Prüfstand einbindbar, wenn es nötig wird.
+
+**Ergebnis:**
+- BEACHAREA (TL3W, TL4W) und FACTORYAREA (TL2W, TL3W): 6 Gruppen, **270 Lampeneinträge, 0 verschieden**.
+- Kontrollarm `BENCH_BREAK=1` (Versatz +4) ergibt 287 Abweichungen.
+- Der Prüfstand umfasst 18 Prüfungen, 0 Abweichungen. Regression err=0.
+- Anleitung in `recomp/README.md`.
+
+**Nächste Kandidaten mit demselben Muster:** ROAS-Kopf und Punkte (Straßen), WPED, GBSP-Bodendreiecke, LGTS-Lichtleser (FUN_8c0b9df8). Je Leser ist eine Port-Ausgabe nötig.

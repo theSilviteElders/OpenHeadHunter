@@ -26,3 +26,17 @@ SZ=1 (`SH4_DPAIR`); alle bisherigen Pruefungen sind in beiden Reihenfolgen gleic
 **Modell:** `rts` = C-`return`; Verzoegerungsschlitz nach dem Erfassen von Bedingung/Ziel/PR;
 `bra` auf einen anderen Einsprung = Endaufruf; unbekannte `jmp`/`braf`-Ziele ueber ein `switch`
 der Koerperadressen, sonst Dispatcher.
+
+## ROM-Formatleser auf echten Dateien (1215)
+
+Zwei Haken in `bench/bench.c` machen die Leser des Spiels lauffaehig: `FUN_8c0a2388` (fread des
+Spiels) liest aus einem Host-Puffer, `FUN_8c09bf34` (Zuteiler) teilt aus RAM ab 0x8c900000 zu.
+Die Port-Seite schreibt ihr Parse-Ergebnis per Umgebungsvariable aus dem laufenden Spiel
+(`HH_TL_DUMP=<datei>`, mit dem Nutzdatenversatz in der Datei); der Pruefstand laesst den ROM-Leser
+ab demselben Versatz ueber dieselben Bytes laufen und vergleicht.
+
+```sh
+HH_TL_DUMP=$PWD/.claude/work/tl_dump.txt ./headhunter ... --ahf-index 61   # (und 57: FACTORYAREA)
+recomp/build/bench <rom> assets .claude/work/tl_dump.txt
+```
+Kontrollarm: `BENCH_BREAK=1` verschiebt den Leseversatz um 4 Byte.

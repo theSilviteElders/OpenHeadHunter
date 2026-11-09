@@ -3666,6 +3666,19 @@ gbsp_done:
                 pos += lane_bytes;
             }
             if (ok) { s_tl[grp] = tlg; s_tl_have[grp] = 1; }
+            {   /* (1215) HH_TL_DUMP=<file>: the parsed lamp lists, for recomp/bench */
+                const char *dp = getenv("HH_TL_DUMP");
+                FILE *df = (ok && dp) ? fopen(dp, "a") : NULL;
+                if (df) {
+                    fprintf(df, "%s off %d gruppe %d richtungen %d\n", path, offset, grp, tlg.ndir);
+                    for (int dd = 0; dd < tlg.ndir; dd++) {
+                        fprintf(df, " r%d n %d", dd, tlg.n[dd]);
+                        for (int col = 0; col < 3; col++) { fprintf(df, " |"); for (int q = 0; q < tlg.n[dd]; q++) fprintf(df, " %u", tlg.lamp[dd][col][q]); }
+                        fprintf(df, "\n");
+                    }
+                    fclose(df);
+                }
+            }
             offset = ok ? pos : offset;
             break;
         }

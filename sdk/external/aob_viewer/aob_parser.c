@@ -367,7 +367,12 @@ static size_t parse_bwgt_block(aob_model_t *model, const uint8_t *data, size_t p
         float    weight      = rf (data, p);   p += 4;
         uint16_t child_cnt   = r16(data, p);   p += 2;
 
-        int vi = (vert_base >= 0) ? vert_base + i : -1;
+        /* (1234) The FIRST u16 is the TARGET, not a source: FUN_8c0bdd40
+         * case 0x11 stores it as a pointer into the transform buffer, and
+         * FUN_8c0102d0 writes w0*target + sum(w*bpnt) back INTO it.  Writing
+         * to vert_base + i instead (the old reading) moved the wrong vertices
+         * -- that was the "BWGT makes it worse" regression. */
+        int vi = (vert_base >= 0) ? vert_base + primary_idx : -1;
         aob_vertex_bone_t *vb = (vi >= 0 && vi < AOB_MAX_VERTICES * 4)
                                ? &model->vert_bones[vi] : NULL;
         if (vb) {

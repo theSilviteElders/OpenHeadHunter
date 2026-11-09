@@ -70162,3 +70162,8 @@ Regression err=0, Kampftest 10.
 **Offen:** Die falsche Deutung im `aob_viewer` (`aob_apply_bwgt_blend`, dort standardmäßig aus) ist noch nicht berichtigt.
 
 Regression err=0, Kampftest 10.
+
+## (1235) aob_viewer: BWGT-Ziel berichtigt (erstes u16 = Zielvertex)
+
+- `sdk/external/aob_viewer/aob_parser.c` `parse_bwgt_block`: Das Ziel ist jetzt `vert_base + primary_idx`, nicht mehr `vert_base + i`. Damit gilt dieselbe Regel wie im ROM (FUN_8c0102d0) und im Spielweg (1234).
+- `AOB_APPLY_BWGT=1` (Vorgabe aus) in der Ruhepose von JACKHALFACTION: 0 Pixel Unterschied. In der Bindungspose fallen Ziel und BPNT-Mischung zusammen; sichtbar wird es erst bei gebeugten Gelenken (siehe die Spielmessung in (1234)).

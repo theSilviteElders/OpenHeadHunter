@@ -642,6 +642,11 @@ typedef struct {
     int      sind_block_node[AOB_MAX_SIND_BLOCKS];
     int      node_nver_base[AOB_MAX_BONES + 1];
     int      node_nver_count[AOB_MAX_BONES + 1];
+    /* (1224) the same per owning object for ARGB: a SIND colour index is local
+     * to its OWN object's ARGB table (ROM per-object arrays).  The global
+     * rebase alone let an object without ARGB borrow the NEXT object's colours. */
+    int      node_argb_base[AOB_MAX_BONES + 1];
+    int      node_argb_count[AOB_MAX_BONES + 1];
     int      n_sind_blocks;
 
     /* Which surface is currently being filled, and which one the next SURS

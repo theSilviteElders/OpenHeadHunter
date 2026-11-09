@@ -596,7 +596,11 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         }
 
         if (tag == TAG('S','I','N','D')) {
+            int nb0 = model->n_sind_blocks;
             offset = parse_sind_points(data, offset, end, model);
+            if (model->n_sind_blocks > nb0)   /* (1224) owning object, as in the main path */
+                model->sind_block_node[model->n_sind_blocks - 1] =
+                    (obj_node >= 0 && obj_node < AOB_MAX_BONES) ? obj_node + 1 : 0;
             continue;
         }
 
@@ -631,6 +635,12 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             int si = model->surface_count - 1;
             int vbase = (si >= 0 && si < AOB_MAX_SURFACES)
                         ? model->surf_vert_start[si] : -1;
+            {   /* (1224) owning object's own range */
+                int nd = (obj_node >= 0 && obj_node < AOB_MAX_BONES) ? obj_node + 1 : 0;
+                if (model->node_argb_count[nd] == 0) model->node_argb_base[nd] = model->argb_count;
+                int add = cnt; if (model->argb_count + add > AOB_MAX_ARGB) add = AOB_MAX_ARGB - model->argb_count;
+                if (add > 0) model->node_argb_count[nd] += add;
+            }
             for (int i = 0; i < cnt && offset + 4 <= end; i++) {
                 uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
                 if (i == 0 && si >= 0 && si < AOB_MAX_SURFACES)
@@ -1872,6 +1882,12 @@ static int aob_load_data(const uint8_t *data, int file_size,
             buf_read(&cnt, 2, 1, data, &offset, file_size);
             /* Keep in sync with the other ARGB handler above -- including
              * the unconditional table fill; see its comment. */
+            {   /* (1224) owning object's own range */
+                int nd = (cur_obj_node >= 0 && cur_obj_node < AOB_MAX_BONES) ? cur_obj_node + 1 : 0;
+                if (model->node_argb_count[nd] == 0) model->node_argb_base[nd] = model->argb_count;
+                int add = cnt; if (model->argb_count + add > AOB_MAX_ARGB) add = AOB_MAX_ARGB - model->argb_count;
+                if (add > 0) model->node_argb_count[nd] += add;
+            }
             int si = model->surface_count - 1;
             int vbase = (si >= 0 && si < AOB_MAX_SURFACES)
                         ? model->surf_vert_start[si] : -1;
@@ -2349,7 +2365,14 @@ done:
                 (void)nver_base;
                 model->nrm_indices[ii] = (uint16_t)((nk >= 0 && nk < model->nver_count && nk < 0xFFFF) ? nk + 1 : 0);
             }
-            int ci = (int)model->argb_indices[ii] + argb_base;
+            static int argb_own = -1;
+            if (argb_own < 0) { const char *e = getenv("HH_ARGB_OWN"); argb_own = !(e && e[0] == '0'); }
+            int ci;
+            if (argb_own) {   /* (1224) only within the owning object's own ARGB */
+                int nd = model->sind_block_node[b], raw = (int)model->argb_indices[ii];
+                ci = (nd >= 0 && nd <= AOB_MAX_BONES && raw < model->node_argb_count[nd])
+                     ? model->node_argb_base[nd] + raw : -1;
+            } else ci = (int)model->argb_indices[ii] + argb_base;
             model->argb_indices[ii] =
                 (ci >= 0 && ci < model->argb_count) ? (uint16_t)ci : AOB_ARGB_NONE;
         }
@@ -2649,12 +2672,18 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
         /* (1223) the node matrices as read (raw 48 bytes, node order) */
         uint32_t hm = 2166136261u; long nm = 0;
         for (int i = 0; i < model->node_count; i++) if (model->nodes[i].has_matrix) { HH_FNV(hm, model->nodes[i].local_matrix, 48); nm += 48; }
+        uint32_t hcol = 2166136261u;   /* (1224) every corner's colour after the rebase */
+        for (int ii = 0; ii < model->index_count; ii++) {
+            int ci = model->argb_indices[ii];
+            if (ci != AOB_ARGB_NONE && ci < model->argb_count) HH_FNV(hcol, &model->argb_table[ci], 4);
+            else { uint8_t m = 0xEE; HH_FNV(hcol, &m, 1); }
+        }
         uint32_t he = 2166136261u; long ne = 0;   /* (1223) emitter matrices, emitter order */
         for (int i = 0; i < model->emitter_count; i++) if (model->emitters[i].have_matrix) { HH_FNV(he, model->emitters[i].matrix, 48); ne += 48; }
         const char *b = strrchr(disk_path, '/'); b = b ? b + 1 : disk_path;
-        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x\n", b,
+        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", b,
                model->vertex_count * 12, h[0], model->uv_count * 8, h[1],
-               model->argb_count * 4, h[2], model->nver_count * 12, h[3], nc, hc, nm, hm, ne, he);
+               model->argb_count * 4, h[2], model->nver_count * 12, h[3], nc, hc, nm, hm, ne, he, nc, hcol);
 #undef HH_FNV
     }
     if (ok) aob_report_emitters(model, disk_path);

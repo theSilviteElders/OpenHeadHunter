@@ -3304,6 +3304,7 @@ int asw_load(const char *path, ObjectManager *mgr)
         }
 
         case TAG_GBSP: {
+            const int gbsp_start = offset;   /* (1217) for HH_GBSP_DUMP */
             // GBSP: DFS-serialized BSP tree (FUN_8c0bc3c0 + FUN_8c0bc294).
             // u16 node_count, then DFS traversal:
             //   each node: u16 flag at struct+0xc
@@ -3373,6 +3374,18 @@ gbsp_done:
                         }
                     }
                     offset += tail_bytes;
+                }
+            }
+            {   /* (1217) HH_GBSP_DUMP=<file>: start/end offset, node count and the
+                 * ground list, for recomp/bench */
+                const char *dp = getenv("HH_GBSP_DUMP");
+                FILE *df = dp ? fopen(dp, "a") : NULL;
+                if (df) {
+                    fprintf(df, "%s off %d ende %d knoten %u dreiecke %d\n", path, gbsp_start, offset, node_count, g_ground_count);
+                    for (int k = 0; k < g_ground_count; k++)
+                        fprintf(df, " %u %u %u %u %u\n", g_ground_tris[k].obj_index, g_ground_tris[k].v[0],
+                                g_ground_tris[k].v[1], g_ground_tris[k].v[2], g_ground_tris[k].surface);
+                    fclose(df);
                 }
             }
             {

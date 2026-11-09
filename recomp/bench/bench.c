@@ -518,6 +518,57 @@ static int t_lgts(const char *assets, const char *dump)
     return report("FUN_8c0b9df8 LGTS-Lichter", bad, 0, ex[0] ? ex : sex);
 }
 
+/* (1217) GBSP: ROM FUN_8c0bc3c0 (tree via FUN_8c0bc294, then the ground list
+ * at *0x8c2402ec) against the port (HH_GBSP_DUMP).  Three checks per block:
+ * the ROM reader ends where the port continues (the tree walk consumed the
+ * same bytes), the counts, and every ground triangle field. */
+static int t_gbsp(const char *assets, const char *dump)
+{
+    FILE *df = fopen(dump, "r");
+    if (!df) { printf("GBSP-Leser                         UEBERSPRUNGEN (%s fehlt; HH_GBSP_DUMP im Spiel erzeugen)\n", dump); return 1; }
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    char line[512], cur[300] = ""; uint8_t *buf = NULL; long len = 0;
+    int blocks = 0, bad = 0; long tris = 0, tri_diff = 0; char ex[300] = "";
+    while (fgets(line, sizeof line, df)) {
+        char *q = strstr(line, " off "); if (!q) continue;
+        long off, end; unsigned knoten; int n;
+        if (sscanf(q, " off %ld ende %ld knoten %u dreiecke %d", &off, &end, &knoten, &n) != 4) continue;
+        char arch[300]; snprintf(arch, sizeof arch, "%.*s", (int)(q - line), line);
+        if (strcmp(arch, cur)) { free(buf); buf = asw_bytes_glob(assets, arch, &len); snprintf(cur, sizeof cur, "%s", arch); }
+        if (!buf) { printf("   Datei fehlt: %s\n", arch); for (int k = 0; k < n; k++) if (!fgets(line, sizeof line, df)) break; continue; }
+        g_rd = buf; g_rd_len = len; g_rd_pos = off + (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1' ? 2 : 0);
+        g_heap = 0x8c900000u;
+        blocks++;
+        uint32_t sp_save = C.r[15]; int failed = 0;
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; failed = 1;
+            bad++; if (!ex[0]) snprintf(ex, sizeof ex, "ROM-Leser meldet Fehler: %s", g_rom_err_msg); }
+        if (!failed) {
+            uint32_t ia[1] = { 1 };
+            rom_call(0x8c0bc3c0u, ia, 1, 0, 0);
+            g_rom_err_armed = 0;
+        }
+        unsigned rk = RD16(&C, 0x8c2402d8u); int rn = RD16(&C, 0x8c2402e8u);
+        const char *nm = strrchr(arch, '\\'); nm = nm ? nm + 1 : arch;
+        printf("   %-28s Knoten ROM %u Port %u; Dreiecke ROM %d Port %d; Ende ROM %ld Port %ld\n", nm, rk, knoten, rn, n, g_rd_pos, end);
+        if (failed || rk != knoten || rn != n || g_rd_pos != end) { bad++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kopf/Ende verschieden", nm); }
+        uint32_t lst = RD32(&C, 0x8c2402ecu);
+        for (int k = 0; k < n; k++) {
+            if (!fgets(line, sizeof line, df)) break;
+            unsigned v[5]; if (sscanf(line, " %u %u %u %u %u", &v[0], &v[1], &v[2], &v[3], &v[4]) != 5) continue;
+            tris++;
+            if (failed || k >= rn) { tri_diff++; continue; }
+            for (int f = 0; f < 5; f++) {
+                unsigned r = RD16(&C, lst + 10u * (uint32_t)k + 2u * (uint32_t)f);
+                if (r != v[f]) { tri_diff++; if (!ex[0]) snprintf(ex, sizeof ex, "%s Dreieck %d Feld %d: ROM %u Port %u", nm, k, f, r, v[f]); break; }
+            }
+        }
+    }
+    fclose(df); free(buf);
+    printf("   GBSP: %d Bloecke, %ld Bodendreiecke verglichen, %ld verschieden\n", blocks, tris, tri_diff);
+    return report("FUN_8c0bc3c0 GBSP-Baum + Bodenliste", bad + tri_diff, 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -535,6 +586,7 @@ int main(int argc, char **argv)
     bad += !t_bike();
     bad += !t_yaw();
     bad += !t_lgts(argc > 2 ? argv[2] : "../assets", argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
+    bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;

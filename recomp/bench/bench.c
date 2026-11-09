@@ -912,11 +912,118 @@ static int t_mat(void)
     return report("FUN_8c011236 Matrixprodukt a(x)b", worst, 1e-5, ex);
 }
 
+/* ---- (1231) .AOA channel values: ROM sampler FUN_8c020158(segs, frame)
+ * on the clip FUN_8c0bcf24 built, against the port's aoa_parse() (src/
+ * aoa_loader.c, linked in; the three AHF calls are served from disk). */
+#include "../src/aoa_loader.h"
+static uint8_t *g_disk_buf; static long g_disk_len;
+int game_ahf_find_entry(const char *path)
+{
+    free(g_disk_buf); g_disk_buf = slurp(path, &g_disk_len);
+    return g_disk_buf != NULL;
+}
+int game_ahf_entry_size(void) { return (int)g_disk_len; }
+void *game_ahf_entry_data(void) { return g_disk_buf; }
+static uint32_t g_first36;
+static void hk_alloc_track(SH4 *c)
+{
+    uint32_t want = c->r[5];
+    hk_alloc(c);
+    if (want == 36 && !g_first36) g_first36 = c->r[0];
+}
+static int t_aoa_values(const char *list)
+{
+    static char lst[1 << 20]; snprintf(lst, sizeof lst, "%s", list);
+    long files = 0, vals = 0, bad = 0, skipped = 0; double worst = 0; char ex[300] = "";
+    long pvals = 0, pmiss = 0; double pworst = 0; char pex[300] = "";
+    for (char *file = strtok(lst, ":"); file; file = strtok(NULL, ":")) {
+        AoaAnim pa; memset(&pa, 0, sizeof pa);
+        if (aoa_parse(file, &pa) < 0 || pa.clip_count < 1) { skipped++; if (getenv("BENCH_AOA_TRACE")) printf("   %s: Port-Leser lieferte keinen Clip\n", file); aoa_anim_free(&pa); continue; }
+        const AoaClip *pc = &pa.clips[0];
+        /* ROM side */
+        char dir[512]; snprintf(dir, sizeof dir, "%s", file);
+        char *sl = strrchr(dir, '/'); if (!sl) { aoa_anim_free(&pa); continue; } *sl = 0;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%s", dir);
+        char name[128]; snprintf(name, sizeof name, "%s", sl + 1); char *dot = strrchr(name, '.'); if (dot) *dot = 0;
+        sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc_track); sh4_hook(0x8c04ca44u, hk_error);
+        sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a25e4u, hk_fseek); sh4_hook(0x8c0203ccu, hk_ret0);
+        sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
+        sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
+        WR8(&C, SCR, 0);
+        for (int k = 0; ; k++) { WR8(&C, SCR + 0x40 + (uint32_t)k, (uint8_t)name[k]); if (!name[k]) break; }
+        for (uint32_t k = 0; k < 0x400; k += 4) WR32(&C, 0x8ccf8000u + k, 0);
+        long fl = 0; uint8_t *fb = slurp(file, &fl);
+        for (long k = 0; fb && k + 8 <= fl; k++) if (!memcmp(fb + k, "NUM_", 4)) { uint16_t nn; memcpy(&nn, fb + k + 6, 2); WR16(&C, 0x8ccf8004u, nn); break; }
+        free(fb);
+        g_heap = 0x8c320000u; g_first36 = 0; g_trace_on = 0;
+        uint32_t sp_save = C.r[15]; g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; skipped++; if (getenv("BENCH_AOA_TRACE")) printf("   %s: ROM-Fehler %s\n", name, g_rom_err_msg); aoa_anim_free(&pa); continue; }
+        uint32_t ia[4] = { 0x8ccf8000u, SCR, SCR + 0x40, 0 };
+        rom_call(0x8c0bcf24u, ia, 4, 0, 0); g_rom_err_armed = 0;
+        uint32_t clip = g_first36;
+        if (!clip) { skipped++; aoa_anim_free(&pa); continue; }
+        int rb = RD16(&C, clip + 8), rf = RD16(&C, clip + 0xa);   /* +8 Knochen, +0xa Bilder */
+        static int aoff = -1;
+        if (aoff < 0) { const char *e = getenv("BENCH_AOA_ANGL_OFF"); aoff = e ? (int)strtol(e, NULL, 0) : 0x18; }   /* +0x18 ANGL, +0x10 POSI/POS2, +0xc HGT_ */
+        uint32_t angl = RD32(&C, clip + (uint32_t)aoff);
+        if (getenv("BENCH_AOA_TRACE")) { printf("   Satz:"); for (int k = 0; k < 36; k += 4) printf(" +%02x=%08x", k, RD32(&C, clip + (uint32_t)k)); printf("\n"); }
+        if (getenv("BENCH_AOA_TRACE")) printf("   %s: ROM Bilder %d Knochen %d / Port %d %d\n", name, rf, rb, pc->frame_count, pc->bone_count);
+        if (rf != pc->frame_count || rb != pc->bone_count || !angl || !pc->keyframes) {
+            bad++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kopf ROM %d/%d Port %d/%d", name, rf, rb, pc->frame_count, pc->bone_count);
+            aoa_anim_free(&pa); continue; }
+        files++;
+        int brk = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+        for (int bn = 0; bn < rb; bn++) for (int ch = 0; ch < 4; ch++) {
+            uint32_t segs = RD32(&C, angl + (uint32_t)bn * 32u + (uint32_t)ch * 8u + 4u);
+            if (!segs) continue;
+            for (int f = 0; f < rf; f++) {
+                uint32_t ja[2] = { segs, (uint32_t)(brk && f + 1 < rf ? f + 1 : f) };
+                rom_call(0x8c020158u, ja, 2, 0, 0);
+                float r = sh4_f(C.fr[0]);
+                const AoaBoneKeyframe *k = &pc->keyframes[(size_t)bn * pc->frame_count + f];
+                float p = ch == 0 ? k->qx : ch == 1 ? k->qy : ch == 2 ? k->qz : k->qw;
+                double d = fabs((double)r - p); vals++;
+                if (d > 1e-5 && getenv("BENCH_AOA_TRACE")) {
+                    uint32_t cnt = RD32(&C, angl + (uint32_t)bn * 32u + (uint32_t)ch * 8u);
+                    uint16_t lastend = cnt ? RD16(&C, segs + (cnt - 1) * 8 + 2) : 0;
+                    printf("   ABW %s K%d C%d B%d ROM %.6g Port %.6g Segmente %u letztes Ende %u\n", name, bn, ch, f, r, p, cnt, lastend);
+                }
+                if (d > worst) { worst = d; snprintf(ex, sizeof ex, "%s Knochen %d Kanal %d Bild %d: ROM %.7g Port %.7g", name, bn, ch, f, r, p); }
+            }
+        }
+        /* root motion (+0x10, slot stride 32, channel stride 8) and height (+0xc) */
+        uint32_t posp = RD32(&C, clip + 0x10), hgtp = RD32(&C, clip + 0xc);   /* 0x8c0bd3da: +0x10 = POSI/POS2 (Plaetze = Byte 0, 3 Achsen); 0x8c0bd404: +0xc = HGT_ */
+        int rslots = RD8(&C, clip + 0);   /* 0x8c0bd3da: slot count = record byte 0 */
+        if (posp && rslots != pc->pos_slot_count) { pmiss++; if (getenv("BENCH_AOA_TRACE")) printf("   PLAETZE %s ROM %d Port %d\n", name, rslots, pc->pos_slot_count);
+            if (!pex[0]) snprintf(pex, sizeof pex, "%s: Wurzelplaetze ROM %d Port %d", name, rslots, pc->pos_slot_count); }
+        if (posp && pc->pos_tracks && pc->pos_slot_count > 0) for (int sl = 0; sl < pc->pos_slot_count && sl < rslots; sl++) for (int ch = 0; ch < 3; ch++) {
+            uint32_t segs = RD32(&C, posp + (uint32_t)sl * 32u + (uint32_t)ch * 8u + 4u); if (!segs) continue;
+            for (int f = 0; f < rf; f++) { uint32_t ja[2] = { segs, (uint32_t)f }; rom_call(0x8c020158u, ja, 2, 0, 0);
+                float r = sh4_f(C.fr[0]), p = pc->pos_tracks[((size_t)sl * 3 + ch) * pc->frame_count + f];
+                double d = fabs((double)r - p); pvals++;
+                if (d > 1e-3 && getenv("BENCH_AOA_TRACE")) { uint32_t cnt = RD32(&C, posp + (uint32_t)sl * 32u + (uint32_t)ch * 8u);
+                    printf("   PABW %s P%d A%d B%d/%d ROM %.6g Port %.6g Segmente %u letztes Ende %u\n", name, sl, ch, f, rf, r, p, cnt, cnt ? RD16(&C, segs + (cnt - 1) * 8 + 2) : 0); }
+                if (d > pworst) { pworst = d; snprintf(pex, sizeof pex, "%s POS Platz %d Achse %d Bild %d: ROM %.7g Port %.7g", name, sl, ch, f, r, p); } } }
+        else if (posp || (pc->pos_tracks && pc->pos_slot_count)) { pmiss++; if (!pex[0]) snprintf(pex, sizeof pex, "%s: POS nur auf einer Seite (ROM %08x, Port %d Plaetze)", name, posp, pc->pos_slot_count); }
+        if (hgtp && pc->height_track) { uint32_t segs = RD32(&C, hgtp + 4u);
+            for (int f = 0; segs && f < rf; f++) { uint32_t ja[2] = { segs, (uint32_t)f }; rom_call(0x8c020158u, ja, 2, 0, 0);
+                float r = sh4_f(C.fr[0]), p = pc->height_track[f];
+                double d = fabs((double)r - p); pvals++; if (d > pworst) { pworst = d; snprintf(pex, sizeof pex, "%s HGT Bild %d: ROM %.7g Port %.7g", name, f, r, p); } } }
+        else if (hgtp || pc->height_track) { pmiss++; if (!pex[0]) snprintf(pex, sizeof pex, "%s: HGT_ nur auf einer Seite", name); }
+        aoa_anim_free(&pa);
+    }
+    printf("   Wurzel/Hoehe: %ld Werte, %ld nur einseitig\n", pvals, pmiss);
+    report("FUN_8c020158 Wurzelbewegung + Hoehenspur", pworst + (pmiss ? 1e9 : 0), 1e-3, pex);
+    printf("   AOA-Kanaele: %ld Dateien, %ld Werte, %ld mit anderem Kopf, %ld uebersprungen\n", files, vals, bad, skipped);
+    return report("FUN_8c020158 Animationskanaele vs aoa_parse", worst + (bad ? 1e9 : 0), 1e-5, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
     if (sh4_init(rom)) { fprintf(stderr, "ROM %s nicht lesbar\n", rom); return 1; }
     sh4_reset_cpu(&C);
+    if (getenv("BENCH_AOA_VALUES")) return !t_aoa_values(getenv("BENCH_AOA_VALUES"));
     if (getenv("BENCH_AOA") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bcf24u; setenv("BENCH_AOB", getenv("BENCH_AOA"), 1); }
     if (getenv("BENCH_ASW") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bc854u; setenv("BENCH_AOB", getenv("BENCH_ASW"), 1); }
     if (getenv("BENCH_AOB")) {   /* (1220) BENCH_AOB=<file.AOB>[:<file2>...]: ROM tag trace only */

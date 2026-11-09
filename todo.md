@@ -70065,3 +70065,38 @@ Regression err=0.
 **Offen:**
 - Ob irgendein ROM-Weg den zweiten Block liest. In Frage kommen die zwei anderen `.aoa`-Nutzer FUN_8c03782a und FUN_8c0c0d4e (Object-Verbund).
 - Ein Datenvergleich ANGL/POS2/HGT_ gegen den Port-Clip; die Port-Seite liegt in WIP-Dateien.
+
+## (1231) Prüfstand: Animationskanäle des ROMs Wert für Wert gegen aoa_parse -- 1,27 Mio. Werte gleich; APOS YES_ gefunden: eine Positionsspur JE KNOCHEN (Scherben, Trümmer)
+
+**Prüfstand:**
+- `BENCH_AOA_VALUES=<dateien>` lädt jede .AOA mit dem ROM-Lader FUN_8c0bcf24 und liest jeden Kanal mit dem ROM-Auswerter **FUN_8c020158(segmente, bild)** aus. Verglichen wird mit `aoa_parse()` aus `src/aoa_loader.c`; der Prüfstand bindet den Port-Leser direkt ein und bedient die drei AHF-Aufrufe von der Platte.
+- **ROM-Clipsatz** (36 Byte, erste 36-Byte-Anforderung):
+  - +0 Platzzahl der Wurzelspuren (u8);
+  - +8 Knochen, +0xa Bilder;
+  - +0xc HGT_ (1 × 1, Aufruf bei 0x8c0bd404);
+  - +0x10 POSI/POS2 (Plätze × 3 Achsen, 0x8c0bd3da);
+  - +0x18 ANGL (Knochen × 4).
+- Kanalsatz je Platz 32 Byte: 4 × {u32 Segmentzahl, Zeiger}. FUN_8c0bcdd0 speichert die Segmente unausgewertet (Kopf u16 Start|0x8000-Kubik, u16 Ende, Daten). Ausgewertet wird erst beim Abspielen.
+
+**Ergebnis:**
+- Alle 81 Jack-Clips: 249 136 Gelenkwerte bis 3e-7 gleich; Wurzel und Höhe 18 956 Werte bis 4,6e-5 (Rundung bei Werten um 130).
+- Jede 8. .AOA des Korpus: 146 Dateien, 1 266 664 Gelenkwerte gleich, 217 075 Wurzel- und Höhenwerte gleich.
+- 7 Dateien übersprungen, weil der Port-Leser keinen Clip liefert.
+- Kontrollarm (`BENCH_BREAK=1`, Bild + 1) ergibt 1,79 Abweichung.
+
+**Befund APOS YES_:**
+- ROM: Der Flag S[0x91] wird von `APOS YES_` gesetzt. Im POS2-Fall ist die Platzzahl dann die KNOCHENzahl statt 2 (0x8c0bd390..0x8c0bd3a8).
+- Der ROM-Posenbauer FUN_8c0ca488 schreibt Spur k in die Verschiebung von Knochen k für 0 < k < Platzzahl (0x8c0ca544..0x8c0ca592, Matrix +12/+28/+44); Knochen 0 bekommt keine.
+- Bei den üblichen POS2-Clips (2 Plätze) ist Platz 1 die feste Bindungsverschiebung (0,05; 0; 0); dort ändert sich sichtbar nichts.
+- **Korpus:** 112 ANIM-Blöcke mit APOS YES_, alle mit POS2: DSO_BARREL_EXPLOSION, FX_WOODBOX*, FX_BIG/SMALL_GLASSBREAK, FIRE_EXTINGUISHER, FX_FUELPUMP1, GAS_BIKE*, JACK_VR_UNIT … Der Port las immer 2 Plätze, die übrigen Knochenspuren gingen verloren.
+
+**Gebaut (WIP-Dateien, nicht committet):**
+- `aoa_loader.c`: Bei APOS YES_ ist die Platzzahl = Knochenzahl. Der Prüfstand bestätigt danach u. a. DSO_BARREL_EXPLOSION Platz 3 (266 Einheiten Weg) bis 9e-5.
+- `object.c`: Für Clips mit mehr als 2 Plätzen setzt der Posenbau die Verschiebung von Knochen k (0 < k < Plätze) aus Spur k, zwischen zwei Bildern interpoliert.
+- Kontrollarm `HH_AOA_APOS=0`, Spur `HH_AOA_APOS_TRACE=1`.
+
+**Messung S22_GS** (Index 12, `HH_GRENADE_ALWAYS=1`):
+- FX_BIG_GLASSBREAK (72 Knochenspuren) startet bei Spielbild 2770, FX_SMALL_GLASSBREAK (61) bei 2783.
+- Kamera aufs Objekt (`HH_CAM_AT`), Bild 2800: 13 450 Pixel verschieden. Neu fliegen die Scherben auseinander und liegen bei Bild 2830 am Boden; alt blieben sie als Haufen an der Scheibe.
+
+Regression err=0, Kampftest 10.

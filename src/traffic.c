@@ -42,6 +42,8 @@ typedef struct {
     float jlen;           /* (1206) Kurvenlaenge, 0 = gerade (alt)        */
     float yaw;            /* (1207) Gierung eintrag+0x30 (Portkonvention) */
     unsigned yaw_frame;   /* (1207) Bild der letzten Lenkung, 0 = neu     */
+    float rear[2];        /* (1214) nachgezogener Hinterpunkt +0x24 (x, z) */
+    int   rear_ok;        /* (1214) 0 = beim naechsten Schritt neu setzen */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -127,6 +129,7 @@ static int s_spawned, s_dropped;
 static long s_succ_used, s_succ_random;   /* (1204) */
 static unsigned s_placed_frame[TRAFFIC_MAX];   /* (1205) Diagnose */
 static float s_lag_max; static long s_lag_frames;   /* (1207) Diagnose */
+static float s_body_max; static long s_body_frames, s_body_n;   /* (1214) Diagnose */
 int traffic_spawn_count(void) { return s_spawned; }
 int traffic_drop_count(void)  { return s_dropped; }
 
@@ -639,6 +642,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
     c->t     = t;
     c->in_jct = 0;   /* (1205) a car dropped mid-junction kept its old junction segment */
     c->jlen = 0.0f;
+    c->rear_ok = 0;   /* (1214) */
     car_pick_lane(c);
     c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
     if (car_spot_taken(c)) return;   /* (1201) stays inactive -> back to the free list */
@@ -958,8 +962,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n);
         }
     }
 
@@ -1110,6 +1114,42 @@ void traffic_tick(float dt)
                 }
                 c->yaw_frame = now;
                 c->obj->rot[1] = c->yaw;
+                /* (1214) FUN_8c03ae0a 0x8c03b994..0x8c03bcbe, after BOTH the road
+                 * and the junction branch: the rear point +0x24 is dragged to
+                 * a fixed distance L behind the car (rear = pos + norm(rear -
+                 * pos) * L, FUN_8c0a792c / FUN_8c0114e0; L = table 0x8c14890c
+                 * + 52*code, 275..369), and the BODY faces from the rear point
+                 * to the car (FUN_8c098b88 at 0x8c03c6f2).  +0x30 (1207) is the
+                 * direction of travel; the body follows it like a trailer, so
+                 * it turns smoothly in every bend and across junctions -- the
+                 * answer to (1209)'s open question.  HH_TRAFFIC_TRAIL=0 = the
+                 * body takes +0x30 directly (1207). */
+                static int trail = -1;
+                if (trail < 0) { const char *e = getenv("HH_TRAFFIC_TRAIL"); trail = !(e && e[0] == '0'); }
+                static const float k_wheelbase[17] = { 305, 353, 319, 319, 319, 319, 298, 340, 340, 369, 275, 327, 310, 338, 278, 280, 310 };
+                float L = (c->slot >= 0 && c->slot < 17) ? k_wheelbase[c->slot] : 310.0f;
+                if (!c->rear_ok || s_placed_frame[i] + 1 >= now) {
+                    float fx_ = 0, fz_ = 0; obj_forward_from_yaw(tgt, &fx_, &fz_);
+                    c->rear[0] = c->pos[0] - fx_ * L; c->rear[1] = c->pos[2] - fz_ * L; c->rear_ok = 1;
+                } else {
+                    float rx = c->rear[0] - c->pos[0], rz = c->rear[1] - c->pos[2], rl = sqrtf(rx * rx + rz * rz);
+                    if (rl > 1e-3f) { c->rear[0] = c->pos[0] + rx / rl * L; c->rear[1] = c->pos[2] + rz / rl * L; }
+                }
+                if (trail) {
+                    float bx = c->pos[0] - c->rear[0], bz = c->pos[2] - c->rear[1];
+                    if (bx * bx + bz * bz > 1e-6f) c->obj->rot[1] = obj_yaw_for_direction(bx, bz);
+                }
+                {   float dv = fabsf(c->obj->rot[1] - tgt);
+                    while (dv > 6.2831853f) dv -= 6.2831853f;
+                    if (dv > 3.14159265f) dv = 6.2831853f - dv;
+                    s_body_n++;
+                    if (dv > s_body_max) s_body_max = dv;
+                    if (dv > 0.1745f) s_body_frames++;
+                    if (dv > 0.3f && getenv("HH_TRAFFIC_BODY_TRACE")) {
+                        static int said_b = 0;
+                        if (said_b < 25) { said_b++; fprintf(stderr, "[traffic] Bild %u: Fahrzeug %d Karosserie %.2f rad daneben (Strasse %d Punkt %d/%d t %.2f jct %d Tempo %.0f)\n",
+                            now, i, (double)dv, c->road, c->point, g_roas.nodes[c->road].point_count, (double)c->t, c->in_jct, (double)c->speed); }
+                    } }
             }
         }
     }

@@ -676,13 +676,26 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
      * eines Objekts auf denselben Punkt gelegt. Siehe particle_fx.h. */
     const char *woher;
     const AOBModel *om = owner->aob_model;
-    if (e->node > 0 && om && e->node < om->node_count) {
+    /* (1225) NODE ist ein KNOCHENPLATZ: FUN_8c0cd668/FUN_8c0cd9de fuellen
+     * besitzer+0x184 in TREE-Reihenfolge (Eintrag k = TREE-Kind k, Matrix
+     * model[0x14] + k*48, Kinderzahl model[0x10] + k*2) -- dieselbe Reihe,
+     * die die Kollisionshuellen lesen (1111, hull_world.c). Hier stand der
+     * Knotenindex; korpusweit loesen 1734 von 1993 Emittern verschieden auf,
+     * Platz 0 (der Wurzelknochen) war ganz ausgeschlossen.
+     * HH_PFX_NODE_SLOT=0 = alte Lesart. */
+    static int slot_rd = -1;
+    if (slot_rd < 0) { const char *se = getenv("HH_PFX_NODE_SLOT"); slot_rd = !(se && se[0] == '0'); }
+    int enode = -1;
+    if (om && slot_rd) {
+        if (e->node >= 0 && e->node < AOB_MAX_BONE_SLOTS) enode = om->slot_to_node[e->node];
+    } else if (om && e->node > 0) enode = e->node;
+    if (enode >= 0 && om && enode < om->node_count) {
         /* Zwei Fehlversuche stehen in particle_fx.h: erst `world_matrix`
          * NOCHMALS mit der Objektmatrix multipliziert (doppelte Lage), dann
          * `world_matrix` allein (nie gefuellt -- reine Modellkoordinaten).
          * Richtig ist: die lokale Kette selbst bilden, dann das Objekt. */
         float nl[12];
-        node_local_chain(om, e->node, nl);
+        node_local_chain(om, enode, nl);
         if (e->have_matrix) {   /* (1223) ROM: emitter 3DTM (x) node (FUN_8c0cae12 0x8c0caeba) */
             float en[12];
             mul_3x4_local(en, e->matrix, nl);
@@ -707,9 +720,9 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
                             "Knoten lokal (%.0f, %.0f, %.0f) -> Welt (%.0f, %.0f, %.0f) [%s]\n",
                     e->sprite, e->node,
                     (double)ow[3], (double)ow[7], (double)ow[11],
-                    (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[3] : 0),
-                    (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[7] : 0),
-                    (double)(om && e->node < om->node_count ? om->nodes[e->node].local_matrix[11] : 0),
+                    (double)(enode >= 0 ? om->nodes[enode].local_matrix[3] : 0),
+                    (double)(enode >= 0 ? om->nodes[enode].local_matrix[7] : 0),
+                    (double)(enode >= 0 ? om->nodes[enode].local_matrix[11] : 0),
                     (double)world[3], (double)world[7], (double)world[11], woher);
         if (said <= 6)
             fprintf(stderr, "[pfx]   Ausstossdauer %ld Bilder, Lebensdauer %ld, "

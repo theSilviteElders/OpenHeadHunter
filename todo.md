@@ -70213,3 +70213,40 @@ Danach prüft ein Geometrietest die vier Ecken des anderen gegen meine Fahrtlini
 | FACTORYAREA (57) | 0 / 151 / 7377 | 0 / **746** / 7176 |
 
 Regression err=0.
+
+## (1238) Verkehr: Lücke zum Vordermann als Strahl gegen die vier Ecken (ROM-Regel), alle Kandidatenfälle inklusive Querverkehr
+
+**ROM** (FUN_8c03ae0a):
+- **Kandidaten** 0x8c03cde0..0x8c03cf32. S[0x54] = der andere, S[0x58] = ich.
+  - Der andere ist nicht in der Kreuzung: gleiche Straße und Spur. Dazu gleiche Straße mit `+0x50 != 0`; dieser Fall ist nicht gebaut, das Feld ist nicht gedeutet.
+  - Der andere ist in der Kreuzung, ich nicht: seine alte Straße (`+0xb0`) ist eine **andere** als meine (Querverkehr), oder es ist meine Straße **und** meine Spur (`+0xb4`).
+  - Beide sind in der Kreuzung: verschiedene alte Straßen, oder gleiche alte Straße und gleiche alte Spur.
+- **Ecken** FUN_8c039300 → `+0xd8`: Die Maße kommen aus der Tabelle 0x8c148908 + 52·Code (`+0xc` front, `+0x10` Länge, `+0x14` Breite), gedreht mit sin/cos von `+0xd4` (FUN_8c1246f8 = sin, FUN_8c1243b8 = cos).
+  - Die Ecken liegen bei `front` vor dem Ursprung und `Länge − front` dahinter, jeweils ± Breite/2. Der Ursprung ist also die Vorderachse; das passt zum Hinterpunkt aus (1214).
+- **Prüfung** 0x8c03cf92..0x8c03d2ba:
+  - Seitenflaggen: Kreuzprodukte meiner Blickrichtung (Objektmatrix) gegen die vier Ecken.
+  - Je Ecke: `t` = Projektion auf meine Richtung (FUN_8c097a9a). Ist `t ≤ 0`, wird die Ecke übergangen.
+  - Lücke = max(0, t − eigenes front), höchstens 3000.
+  - Angenommen, wenn die Ecken auf beiden Seiten meiner Linie liegen oder der Lotabstand unter meiner halben Breite bleibt (FUN_8c0a81d0).
+  - Das Tempo des Vordermanns zählt mit **Tempo · cos²** des Winkels zwischen den Karosserien (FUN_8c0a7fae = Skalarprodukt). Kommt er entgegen, zählt es als 0.
+
+**Gebaut** (`traffic.c`):
+- `car_box_gap()` und die Tabellen `s_veh_front`/`s_veh_width`.
+- Die Kandidatenfälle wie oben, ohne den `+0x50`-Fall.
+- Kontrollarm `HH_TRAFFIC_BOX=0`: Mittelpunktabstand und die Regel aus (1237).
+- Spuren `HH_TRAFFIC_BOX_TRACE` (Zählung nach Fall) und `HH_TRAFFIC_BOX_WHO` (wer hält ein stehendes Auto: Vordermann oder Ampel).
+
+**Messung** (Paarbilder unter 150 / kleinster Abstand gleicher Spur / langsame Fahrzeugbilder):
+
+| Level, Bilder | (1237) | neu |
+|---|---|---|
+| S36_BA, 2000 | 0 / 642 / 1613 | 0 / 709 / 1650 |
+| S36_BA, **4000** | **158** / 89 / 4028 | **0** / 704 / 4774 |
+| E2_HQ_1, 2000 | 0 / 701 / 528 | 0 / 685 / 528 |
+| FACTORYAREA, 2000 | 0 / 746 / 7176 | 0 / 625 / 7342 |
+
+- Die Regel aus (1237) allein ließ über 4000 Bilder wieder Auffahren zu; der Eckentest nicht.
+- Fallzählung S36_BA bis Bild 5500: gleiche Straße 7141, Kreuzung mit gleicher Herkunft 3059, Querverkehr 0. Die Querverkehrsfälle sind gebaut, kamen in diesem Lauf aber nicht vor.
+- **Stehende Autos geprüft:** Auto 0 steht ab Bild 3335 etwa 700 Bilder in der Kreuzung zu S55. `[redwho]` zeigt, dass es die rote Ampel der Gruppe 0 ist (Phase 1 → 100, grün = 0). Ein Zyklus dauert etwa 18 s; das ist kein Patt.
+
+Regression err=0.

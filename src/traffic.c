@@ -786,6 +786,52 @@ static float car_road_left(const TrafficCar *c)
 static const float s_veh_len[17] = {
     499, 557, 490, 490, 490, 490, 490, 570, 570, 559, 448, 502, 517, 585, 517, 508, 505
 };
+/* (1238) Vehicle table 0x8c148908 + 52*code: +0xc front overhang ahead of the
+ * origin, +0x10 length, +0x14 width (0x8c148914/18/1c). */
+static const float s_veh_front[17] = { 95, 110, 82, 82, 82, 82, 103, 82, 82, 79, 99, 86, 103, 98, 123, 124, 88 };
+static const float s_veh_width[17] = { 205, 224, 214, 214, 214, 214, 198.5f, 222, 261, 230, 177, 208, 208, 231, 209, 223, 237 };
+
+/* (1238) ROM FUN_8c03ae0a 0x8c03cf92..0x8c03d2ba: the gap to another car is
+ * a ray along MY body heading against ITS four corners (FUN_8c039300:
+ * front ahead of the origin, length-front behind, +/- width/2).  Per corner:
+ * t = projection on my heading (FUN_8c097a9a); t <= 0 skip; gap = max(0,
+ * t - my front); gap <= 3000; accepted when the corners lie on both sides
+ * of my line, else when the corner is within my half width of it
+ * (FUN_8c0a81d0).  The leader's speed counts as speed * cos^2 of the angle
+ * between the bodies, 0 when it comes towards me (0x8c03d23c..0x8c03d2a6).
+ * Returns 1 and the gap / effective speed when the box is in my way. */
+static int car_box_gap(const TrafficCar *c, const TrafficCar *o, float *gap_out, float *v_out)
+{
+    if (!c->obj || !o->obj) return 0;
+    float fx, fz, ox, oz;
+    obj_forward_from_yaw(c->obj->rot[1], &fx, &fz);
+    obj_forward_from_yaw(o->obj->rot[1], &ox, &oz);
+    int cs = (c->slot >= 0 && c->slot < 17) ? c->slot : 0, os = (o->slot >= 0 && o->slot < 17) ? o->slot : 0;
+    float of = s_veh_front[os], ob = s_veh_len[os] - of, ow = 0.5f * s_veh_width[os];
+    float cx[4], cz[4];
+    const float lz[4] = { of, of, -ob, -ob }, lx[4] = { -ow, ow, ow, -ow };
+    for (int k = 0; k < 4; k++) { cx[k] = o->pos[0] + ox * lz[k] + oz * lx[k]; cz[k] = o->pos[2] + oz * lz[k] - ox * lx[k]; }
+    int left = 0, right = 0;
+    for (int k = 0; k < 4; k++) { float cr = fx * (cz[k] - c->pos[2]) - fz * (cx[k] - c->pos[0]); if (cr > 0) left = 1; else right = 1; }
+    float hw = 0.5f * s_veh_width[cs], best = 1e10f; int hit = 0;
+    for (int k = 0; k < 4; k++) {
+        float t = (cx[k] - c->pos[0]) * fx + (cz[k] - c->pos[2]) * fz;
+        if (t <= 0.0f) continue;
+        float g = t - s_veh_front[cs]; if (g < 0.0f) g = 0.0f;
+        if (g >= best || g > 3000.0f) continue;
+        if (!(left && right)) {
+            float qx = c->pos[0] + t * fx - cx[k], qz = c->pos[2] + t * fz - cz[k];
+            if (qx * qx + qz * qz >= hw * hw) continue;
+        }
+        best = g; hit = 1;
+    }
+    if (!hit) return 0;
+    float d = fx * ox + fz * oz;
+    *gap_out = best;
+    *v_out = d < 0.0f ? 0.0f : o->speed * d * d;
+    return 1;
+}
+
 static void traffic_follow(float dt)
 {
     static int on = -1;
@@ -798,6 +844,34 @@ static void traffic_follow(float dt)
         if (c->cruise <= 0.0f) c->cruise = c->speed;
         float prog = (float)c->point + c->t, best = 1e10f, vlead = 0.0f;
         float li = (c->slot >= 0 && c->slot < 17) ? s_veh_len[c->slot] : 500.0f;
+        static int boxr = -1;
+        if (boxr < 0) { const char *e = getenv("HH_TRAFFIC_BOX"); boxr = !(e && e[0] == '0'); }
+        if (boxr) {   /* (1238) ROM candidate cases 0x8c03cde0..0x8c03cf32 + box gap */
+            for (int j = 0; j < s_count; j++) {
+                TrafficCar *o = &s_cars[j];
+                if (j == i || !o->active) continue;
+                int cand;
+                if (!o->in_jct) cand = (o->road == c->road && fabsf(o->lane_off - c->lane_off) <= 1.0f);
+                else if (!c->in_jct) cand = (o->old_road != c->road) || fabsf(o->old_off - c->lane_off) <= 1.0f;
+                else cand = (o->old_road != c->old_road) || fabsf(o->old_off - c->old_off) <= 1.0f;
+                if (!cand) continue;
+                float g, v;
+                if (getenv("HH_TRAFFIC_BOX_WHO") && c->speed < 5.0f && kmyGetFrameCount() % 100 == 0) {
+                    int hit2 = car_box_gap(c, o, &g, &v);
+                    fprintf(stderr, "[boxwho] Bild %u: #%d (S%d jct %d alt S%d) sieht #%d (S%d jct %d alt S%d bei %.0f,%.0f v %.0f): %s Luecke %.0f v_eff %.0f\n",
+                            kmyGetFrameCount(), i, c->road, c->in_jct, c->old_road, j, o->road, o->in_jct, o->old_road,
+                            (double)o->pos[0], (double)o->pos[2], (double)o->speed, hit2 ? "TREFFER" : "frei", hit2 ? (double)g : 0.0, hit2 ? (double)v : 0.0);
+                }
+                if (car_box_gap(c, o, &g, &v) && g < best) { best = g; vlead = v;
+                    static long nk[4]; static int said_k = 0; static const char *bt = (const char *)1;
+                    if (bt == (const char *)1) bt = getenv("HH_TRAFFIC_BOX_TRACE");
+                    if (bt) { int k = !o->in_jct ? 0 : (!c->in_jct ? (o->old_road != c->road ? 1 : 2) : (o->old_road != c->old_road ? 3 : 2));
+                        nk[k]++; if (kmyGetFrameCount() % 500 == 0 && said_k < 20) { said_k++;
+                        fprintf(stderr, "[box] Bild %u: Vordermann-Wahlen gleiche Strasse %ld, Kreuzung quer %ld, Kreuzung gleiche Herkunft %ld, beide quer %ld\n",
+                                kmyGetFrameCount(), nk[0], nk[1], nk[2], nk[3]); } } }
+            }
+            goto have_leader;
+        }
         static int jlook = -1;
         if (jlook < 0) { const char *e = getenv("HH_TRAFFIC_JCT_LEAD"); jlook = !(e && e[0] == '0'); }
         for (int j = 0; j < s_count; j++) {
@@ -828,10 +902,14 @@ static void traffic_follow(float dt)
             float gap = hh_dist2d(o->pos, c->pos) - 0.5f * (li + lj);
             if (gap < best) { best = gap; vlead = o->speed; }
         }
+    have_leader:
         if (traffic_lights_on() && c->road >= 0 && c->road < g_roas.node_count) {   /* (1202) red light */
             const uint8_t *h = g_roas.nodes[c->road].header;
             if (h[11] && h[12] < 3 && s_tl_phase[h[12]] != (int)h[13] && c->rnd < 0.99f) {
                 float stop = car_road_left(c) - 300.0f;
+                if (getenv("HH_TRAFFIC_BOX_WHO") && c->speed < 5.0f && kmyGetFrameCount() % 100 == 0)
+                    fprintf(stderr, "[redwho] Bild %u: #%d S%d jct %d Ampelgruppe %d Phase %d gruen %d Rest %.0f stop %.0f\n", kmyGetFrameCount(), i, c->road, c->in_jct,
+                            h[12], s_tl_phase[h[12]], h[13], (double)car_road_left(c), (double)stop);
                 if (stop > 0.0f && stop < 4000.0f && stop < best) {
                     float tgt = (stop / 4000.0f) * c->cruise;
                     float step = 10.0f * rate * (dt * rate);

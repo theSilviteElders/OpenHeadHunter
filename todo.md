@@ -70119,3 +70119,10 @@ Regression err=0, Kampftest 10.
 - Alle 81 Jack-Clips: 221 444 Gelenkwerte und 16 849 Wurzel-/Höhenwerte gleich.
 - Mit `HH_AOA_PAL=0` stimmt bei 43 Dateien schon der Kopf nicht (Bildzahl).
 - Im 60-Hz-Betrieb (Vorgabe) ändert sich nichts. Regression err=0.
+
+## (1233) Prüfstand: ROM-Quaternion→Matrix FUN_8c0117b8 = `kf_to_matrix` des Ports, bitgleich
+
+- FUN_8c0117b8(ziel, quat) ist die Umrechnung, die der Posenbauer FUN_8c0ca488 je Knochen aufruft (0x8c0ca520). Sie ist handgeschriebenes Assembler mit vorab dekrementierenden Speicherzugriffen.
+- 2000 zufällige Einheitsquaternionen (x, y, z, w in Kanalreihenfolge 0..3 von ANGL), verglichen mit `kf_to_matrix` aus `object.c` (Zeilen 0..2, Spalten 0..2): **größte Abweichung 0**. Gegen die transponierte Lesart wären es 1,99; die Prüfung trennt also beide.
+- Zusammen mit (1231) ist die Kette Datei → Kanalwert → Knochendrehung bis zur Matrix gegen das ROM belegt.
+- Prüfstand: 24 Prüfungen, 0 Abweichungen.

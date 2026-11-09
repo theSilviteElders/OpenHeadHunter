@@ -1020,6 +1020,42 @@ static int t_aoa_values(const char *list)
     return report("FUN_8c020158 Animationskanaele vs aoa_parse", worst + (bad ? 1e9 : 0), 1e-5, ex);
 }
 
+/* (1233) FUN_8c0117b8(dst, quat): the pose builder's quaternion -> matrix
+ * (FUN_8c0ca488 0x8c0ca520), against object.c's kf_to_matrix (row-major 3x4,
+ * rotation in m[0..2], m[4..6], m[8..10]).  Reports which of "same" and
+ * "transposed" the ROM's 4x4 rows match. */
+static void port_kf_to_matrix(float *m, float x, float y, float z, float w)
+{
+    float xx = x*x, yy = y*y, zz = z*z, xy = x*y, xz = x*z, yz = y*z, wx = w*x, wy = w*y, wz = w*z;
+    m[0] = 1 - 2*(yy + zz); m[1] = 2*(xy - wz);     m[2] = 2*(xz + wy);
+    m[4] = 2*(xy + wz);     m[5] = 1 - 2*(xx + zz); m[6] = 2*(yz - wx);
+    m[8] = 2*(xz - wy);     m[9] = 2*(yz + wx);     m[10] = 1 - 2*(xx + yy);
+}
+static int t_quat(void)
+{
+    const uint32_t Q = SCR + 0x200, M = SCR + 0x240;
+    double wsame = 0, wtr = 0; char ex[200] = "";
+    dc_srand(4242);
+    for (int t = 0; t < 2000; t++) {
+        float q[4], n = 0;
+        for (int i = 0; i < 4; i++) { q[i] = (float)(dc_frand() * 2 - 1); n += q[i] * q[i]; }
+        n = sqrtf(n); for (int i = 0; i < 4; i++) q[i] /= n;
+        for (int i = 0; i < 4; i++) sh4_wf(Q + 4u * (uint32_t)i, q[i]);
+        for (int i = 0; i < 16; i++) sh4_wf(M + 4u * (uint32_t)i, 0);
+        uint32_t ia[2] = { M, Q }; rom_call(0x8c0117b8u, ia, 2, 0, 0);
+        float r[16]; for (int i = 0; i < 16; i++) r[i] = sh4_rf(M + 4u * (uint32_t)i);
+        float p[12]; port_kf_to_matrix(p, q[0], q[1], q[2], q[3]);
+        for (int row = 0; row < 3; row++) for (int col = 0; col < 3; col++) {
+            double ds = fabs((double)r[row * 4 + col] - p[row * 4 + col]);
+            double dt = fabs((double)r[row * 4 + col] - p[col * 4 + row]);
+            if (ds > wsame) { wsame = ds; if (t < 1) snprintf(ex, sizeof ex, "ROM-Zeilen: (%.3f %.3f %.3f %.3f)(%.3f %.3f %.3f %.3f)", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]); }
+            if (dt > wtr) wtr = dt;
+        }
+    }
+    printf("   Quaternion->Matrix: groesste Abweichung gleich %.3g, transponiert %.3g\n", wsame, wtr);
+    return report("FUN_8c0117b8 Quaternion->Matrix vs kf_to_matrix", wsame, 1e-5, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1050,6 +1086,7 @@ int main(int argc, char **argv)
     bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
     bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
     bad += !t_mat();
+    bad += !t_quat();
     bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);

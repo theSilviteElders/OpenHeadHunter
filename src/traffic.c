@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "traffic.h"
+#include "dc_rng.h"   /* (1211) */
 #include "traffic_geom.h"
 #include "asw_loader.h"
 #include "video_mode.h"
@@ -506,11 +507,14 @@ int traffic_add(int slot, int type_handle, int type_space,
         int f2e = traffic_road_field_2e(road);
         if (old || f2e <= 0) c->speed = 400.0f;
         else {
-            float fr = (float)rand() / ((float)RAND_MAX + 1.0f);
+            float fr = dc_frand();   /* (1211) FUN_8c0b6d16 */
             c->speed = (float)f2e * (1.0f + 0.5f * fr) * (float)video_tick_rate();
         }
         c->cruise = c->speed;
-        c->rnd = (float)rand() / ((float)RAND_MAX + 1.0f);   /* (1202) */
+        /* (1211) the SAME frand as the speed: rec+0x10 is both the speed
+         * factor (rec+0x14 = 1 + 0.5 * rec+0x10) and the red-light test
+         * (>= 0.99) -- so the fastest 1 % are the ones that run red. */
+        c->rnd = (old || f2e <= 0) ? dc_frand() : (c->speed / ((float)f2e * (float)video_tick_rate()) - 1.0f) * 2.0f;
     }
     road_point(road, c->point, c->pos);
     for (int tries = 0; tries < 8 && car_spot_taken(c); tries++) {   /* (1201) */

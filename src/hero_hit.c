@@ -1,5 +1,6 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
 #include "rumble.h"
+#include "dc_rng.h"   /* (1211) */
 #include "player_hp.h"
 #include "asb_level.h"
 #include <math.h>
@@ -156,7 +157,7 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     /* (1164) FUN_8c10e8b6 0x8c10e8fa: FUN_8c1154c0(+-(amount/10 + 3), 1),
      * sign from FUN_8c0b6cc4(0,1); skipped while DAT_8c14adac is set (only
      * a nested dispatcher at 0x8c0b42c0 writes it, default 0). */
-    rumble_request((rand() & 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
+    rumble_request(dc_rand_range(0, 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
 
     g_total += amount;                       /* ctx+0xa8 */
     if (kind == 1 && g_total > HEAVY_AFTER) kind = 2;
@@ -197,7 +198,7 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
      * ctx+0x2d8) the record's own +0x1c = 3, HitBack */
     if (light_enabled() && (kind == 0 || kind == 1)) {
         load_poses(pl);
-        s_seq_rec = (kind == 0) ? 0 : rand() % 3;
+        s_seq_rec = (kind == 0) ? 0 : dc_rand_range(0, 2);
         if (!from_front) s_seq_rec = 3;
         s_seq_on = 1; s_seq_n = 0; s_seq_env = 0.0f;
     }

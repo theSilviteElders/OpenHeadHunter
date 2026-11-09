@@ -69586,3 +69586,38 @@ Regression err=0, Kampftest 10.
 - Die Speicherreihenfolge der zwei Hälften bei `fmov` mit SZ=1 (`SH4_DPAIR`); jede bisherige Prüfung ist in beiden gleich.
 - Die Näherungen für `fsca`/`fsrra`/`fipr`/`ftrv` sind in `sh4rt.h` benannt.
 - **Nächster Schritt:** die Zufallsstellen des Ports auf den ROM-Bereich [lo, hi] bringen, Stelle für Stelle gegen die Argumente der jeweiligen ROM-Aufrufstelle.
+
+## (1211) Zufallsgenerator bitgenau nach dem ROM (`src/dc_rng.c`); die Bereichsgrenzen des Ports berichtigt
+
+**Erster Fund des Prüfstands (1210):** FUN_8c0b6cc4(lo, hi) liefert [lo, hi] **einschließlich** hi. Der Port nahm `lo + rand() % (hi − lo)`.
+
+**Gebaut:**
+- `src/dc_rng.c/.h`:
+  - `dc_lcg` = FUN_8c0b6c4c mit den vermischten Konstanten;
+  - `dc_rand_range` = FUN_8c0b6cc4;
+  - `dc_frand` = FUN_8c0b6d16 (÷ 2147483648, Konstante 0x8c0b6d34);
+  - `dc_srand` = FUN_8c0b6c14.
+  - Startwert 12345: FUN_8c094e6c sät ihn beim Levelstart. **Noch nicht an den Levelstart gehängt**, der liegt in WIP-Dateien.
+- **Prüfstand:** 1 000 000 Ziehungen aus 5 Saaten bitgleich mit dem ROM (Wert und Zustand), `dc_frand` bitgleich.
+
+**Umgestellt** (Argumente aus den Port-Kommentaren, die zwei strittigen im ROM nachgelesen):
+
+| Stelle | ROM | vorher | jetzt |
+|---|---|---|---|
+| `rat_pool.c` (alle `dc_rand`) | FUN_8c0b6cc4 | ohne hi | mit hi. **Das Quieken beim Aufstehen (0x8c0b782c, `(0, 1)`) kommt in 50 % der Fälle**; der Port-Kommentar „never“ beruhte auf dem falschen Bereich. |
+| `hero_weapon.c` Ladenickwinkel | (−30, 30) | −30..29 | −30..30 |
+| `hero_weapon.c` Hülsenuhr | (18, 22) | gleicher Bereich | `dc_rand_range` |
+| `fake_soldier.c` | (−5, 5) | −5..4 | −5..5 |
+| `hero_hit.c` Rüttelvorzeichen, Trefferfolge | (0, 1), (0, 2) | gleicher Bereich | `dc_rand_range` |
+| `hero_grenade.c`, `enemy_head.c` frand | FUN_8c0b6d16 | `rand()/RAND_MAX` | `dc_frand` |
+| `traffic.c` Tempo und `+0x10` | **ein** frand (`rec+0x14 = 1 + 0,5·rec+0x10`) | zwei unabhängige Zufallszahlen | ein Wert: Die schnellsten 1 % sind die, die bei Rot durchfahren (vgl. 1202) |
+
+**Spinnen** (`spider_pool.c`, FUN_8c0b55b2): `FUN_8c0b6cc4(0, n)` mit n = Nachbarzahl (0x8c0b55de `mov.w @(16,r14)`). Das ROM liest also mit Wahrscheinlichkeit 1/(n+1) ein u16 **hinter** der Nachbarliste, und was dort steht, hängt am Speicherlayout. Der Port bleibt bei [0, n − 1]; vermerkt am Code.
+
+**Nicht angefasst:**
+- `projectile.c` (bewusst `rand()`, Begründung am Code);
+- `traffic.c` Straßen- und Spurwahl (ROM-Argumente nicht gelesen);
+- `enemy_head.c` Münzwurf `rand() & 1` (genaue ROM-Form nicht gelesen);
+- `asb_api.c` api_048 (WIP-Datei).
+
+**Gemessen:** Prüfstand 0 Abweichungen, Regression err=0, Kampftest 10, Verkehr S27_HQ_1 über 3600 Bilder 0 Überlappungen, 0 Drehsprünge.

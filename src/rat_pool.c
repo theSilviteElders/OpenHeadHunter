@@ -1,5 +1,6 @@
 /* (777) The sewer rats -- see rat_pool.h for the ground truth. */
 #include "rat_pool.h"
+#include "dc_rng.h"   /* (1211) */
 #include "object.h"
 #include "asb_level.h"
 #include "asb_vm.h"
@@ -40,8 +41,9 @@ static int   s_count, s_cap, s_shots;
 static int   s_walk_snd = -1, s_shot_snd = -1;   /* _DAT_8c25c220 / _DAT_8c25c21c */
 static float s_acc;
 
-/* FUN_8c0b6cc4 */
-static int dc_rand(int lo, int hi) { return hi <= lo ? lo : lo + rand() % (hi - lo); }
+/* FUN_8c0b6cc4 -- (1211) dc_rng.c, hi INCLUDED like the ROM (the old
+ * lo + rand() % (hi - lo) left hi out, see recomp/bench) */
+#define dc_rand dc_rand_range
 
 static GameObject *robj(const Rat *r)
 {
@@ -123,7 +125,7 @@ static void stand_up(Rat *r)
     play_clip(r, 1);
     r->stand = RAT_STAND_TICKS;
     r->turn = 0;
-    if (!pos_audio_emitter_playing(s_walk_snd) && dc_rand(0, 1) != 0)   /* never: rand(0,1) = 0 */
+    if (!pos_audio_emitter_playing(s_walk_snd) && dc_rand(0, 1) != 0)   /* (1211) 0x8c0b782c: half the time (was "never" under the old exclusive range) */
         s_walk_snd = squeak(dc_rand(2, 3), r->pos);
 }
 

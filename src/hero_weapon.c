@@ -1,6 +1,7 @@
 /* hero_weapon.c -- see hero_weapon.h. */
 #include <string.h>
 #include "rumble.h"
+#include "dc_rng.h"   /* (1211) */
 #include "hero_weapon.h"
 #include "hero_gear.h"
 #include "inventory.h"
@@ -293,7 +294,7 @@ static void shell_tick(GameObject *hero, float g)
         if (s_shell_count >= SHELL_RING) { s_shell_pending = 0; break; }
         unsigned mat = hero_ground_material(hero, hero->phys_ground_material & 0xfu) & 0xfu;
         int snd = mat == 6 ? 0 : mat == 7 ? 2 : 1;
-        float due = s_shell_clock + (float)(18 + rand() % 5);
+        float due = s_shell_clock + (float)dc_rand_range(18, 22);
         if (hero_crouch_active()) due -= 8.0f;
         int at = (s_shell_head + s_shell_count) % SHELL_RING;
         s_shell[at].due = due; s_shell[at].snd = snd;
@@ -358,7 +359,7 @@ int hero_weapon_shot_sound(const float pos[3])
     int h = pos_audio_emitter_start(k[w], pos[0], pos[1], pos[2], 3000.0f, 10000.0f, 1.0f, 0, 1);
     int pit = 0;
     if (h >= 0 && (w == 1 || w == 2 || w == 5 || w == 10)) {
-        pit = -30 + rand() % 60;                         /* FUN_8c0b6cc4(-30, 30) */
+        pit = dc_rand_range(-30, 30);                    /* FUN_8c0b6cc4(-30, 30); (1211) was -30..29 */
         pos_audio_emitter_set_pitch(h, powf(2.0f, (float)pit / 1024.0f));
     }
     if (w == 4)

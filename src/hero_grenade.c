@@ -1,6 +1,7 @@
 /* Jack throws a grenade.  See hero_grenade.h. */
 
 #include "hero_grenade.h"
+#include "dc_rng.h"   /* (1211) */
 
 #include <math.h>
 #include <stdio.h>
@@ -47,7 +48,7 @@ static int enabled(void)
     return on;
 }
 
-static float frand(void) { return (float)rand() / ((float)RAND_MAX + 1.0f); }   /* FUN_8c0b6d16 */
+#define frand dc_frand   /* FUN_8c0b6d16, (1211) */
 
 void hero_grenade_reset(void) { s_busy = 0; s_thrown = 0; s_t = 0.0f; }
 

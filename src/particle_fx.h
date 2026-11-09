@@ -69,6 +69,12 @@
  * Rueckfall hat alle Emitter eines Objekts auf denselben Punkt gelegt --
  * in S05_LAB waren das vier `Smoke_Red` auf einem Fleck.
  *
+ * (1225) ENTSCHIEDEN: KNOCHENPLATZ. FUN_8c0cd668 -> FUN_8c0cd9de fuellt
+ * besitzer+0x184 rekursiv in TREE-Reihenfolge: Eintrag k = TREE-Kind k
+ * (Matrix model[0x14] + k*0x30, Kinderzahl model[0x10] + k*2). Die 48 Byte
+ * unten sprechen also nicht fuer den Knotenindex. 1734/1993 Emitter loesten
+ * verschieden auf (fuehrendes OBJ_ belegt Knoten 0). Wie hull_world.c.
+ *
  * `NODE` (u16, korpusweit 0..63) ist der Ort. Ob es ein Knotenindex oder
  * ein KNOCHENPLATZ ist, kann der Korpus nicht entscheiden: **beide Lesarten
  * sind fuer alle 1993 gueltig** (1993 im Knotenfeld, 1993 mit gueltigem

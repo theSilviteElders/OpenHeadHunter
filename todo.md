@@ -69926,3 +69926,29 @@ Regression err=0.
 - Die geliehenen Farben waren also bisher tot. Die Korrektur verhindert, dass ein künftiger Leser (HUD-Modelle `hud_sprite.c`/`hud_radar.c`, unbeleuchtete Wege) sie aufgreift.
 
 Regression err=0.
+
+## (1225) Partikel-NODE ist ein KNOCHENPLATZ, kein Knotenindex -- 1734 von 1993 Emittern saßen um einen Knoten verschoben
+
+**Frage aus (764):** Ist NODE ein Knotenindex oder ein Knochenplatz? Damals wurde das über „0x30 = eine Matrix“ zugunsten des Knotenindex entschieden. Die Größe trennt die beiden Lesarten aber nicht: Auch eine Platzreihe hat 48 Byte je Eintrag.
+
+**ROM:** Die Ausstoßfunktion liest `besitzer+0x184 + NODE*48` (FUN_8c0cae12, FUN_8c0cced4). Gefüllt wird diese Reihe von FUN_8c0cd668:
+- Eintrag 0 = `model[0x14]`[0] (Matrix des ersten TREE-Kinds) × Objekt, abgelegt per FUN_8c09b5d0.
+- Danach ruft FUN_8c0cd9de rekursiv `model[0x10][0]` Kinder auf. Jeder Aufruf erhöht den Zähler `G_8c270e58` und legt `model[0x14] + k*0x30` × Eltern ab (FUN_8c011236, FUN_8c09b640). Die Kinderzahl kommt aus `model[0x10] + k*2`.
+- Eintrag k ist also das k-te TREE-Kind, und das ist der **Knochenplatz** (die flachen Felder des Skelettlesers FUN_8c0bfa3c, (600)).
+- Dieselbe Reihe lesen die Kollisionshüllen. `hull_world.c` (1111) nahm dort schon `slot_to_node[]`.
+
+**Korpus** (`HH_AOB_EMIT_SLOT=1` unter `aob_walk`):
+- 1734 von 1993 Emittern lösen als Platz anders auf als als Index; 0 Plätze sind ohne Knoten.
+- Es betrifft alle Effektmodelle mit führendem `OBJ_`: *_HIT_FX, SMOKEBURST, ROCKET, GRENADE_EXPLOSION (je ~69), BIKEJACK, DSO_BARREL_EXPLOSION …
+- Bei den Figuren beginnt die Datei mit TREE, Platz = Index. Jacks Hülse liegt in beiden Lesarten gleich (−9547, 590, 653).
+
+**Gebaut:**
+- `particle_fx.c`: `enode = slot_to_node[NODE]`. Platz 0 (Wurzelknochen) ist jetzt gültig; vorher war er mit `node > 0` ausgeschlossen.
+- Kontrollarm `HH_PFX_NODE_SLOT=0`.
+
+**Messung S05_LAB `Smoke_Red`** (6 Emitter, NODE 1..6):
+- Alte Lesart: NODE 1 auf dem Objektursprung (0,0,0), die übrigen je einen Hilfspunkt zu früh; der letzte Hilfspunkt (9852, 0, 6334) unbenutzt.
+- Neu: Jeder der 6 Emitter sitzt auf einem eigenen Hilfspunkt, keiner im Ursprung. Das ist der „vier Smoke_Red auf einem Fleck“-Befund aus (764), jetzt vollständig aufgelöst.
+- Bild 400 unverändert (der Rauch ist nicht im Blick).
+
+Kampftest 10 Treffer, Regression err=0.

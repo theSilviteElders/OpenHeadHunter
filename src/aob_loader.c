@@ -2678,6 +2678,15 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
             if (ci != AOB_ARGB_NONE && ci < model->argb_count) HH_FNV(hcol, &model->argb_table[ci], 4);
             else { uint8_t m = 0xEE; HH_FNV(hcol, &m, 1); }
         }
+        if (getenv("HH_AOB_EMIT_SLOT")) {   /* (1225) emitters whose NODE differs as slot vs node index */
+            int diff = 0, bad = 0;
+            for (int i = 0; i < model->emitter_count; i++) {
+                int nd = model->emitters[i].node;
+                int sn = (nd >= 0 && nd < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[nd] : -1;
+                if (sn < 0) bad++; else if (sn != nd) diff++;
+            }
+            if (model->emitter_count) printf("EMIT %s %d Emitter, Platz!=Index %d, Platz ohne Knoten %d\n", strrchr(disk_path, '/') ? strrchr(disk_path, '/') + 1 : disk_path, model->emitter_count, diff, bad);
+        }
         uint32_t he = 2166136261u; long ne = 0;   /* (1223) emitter matrices, emitter order */
         for (int i = 0; i < model->emitter_count; i++) if (model->emitters[i].have_matrix) { HH_FNV(he, model->emitters[i].matrix, 48); ne += 48; }
         const char *b = strrchr(disk_path, '/'); b = b ? b + 1 : disk_path;

@@ -736,6 +736,12 @@ typedef struct {
     uint8_t flag_1e;       // header byte 2 (record +0x1e)
     uint8_t rogr;          // ROGR
     uint8_t has_pos, has_dir, has_anim;   // has_anim: an LGAN block was present
+    /* (1226) NODE: the bone SLOT the light hangs on.  FUN_8c055c38 places an
+     * attached light each frame at its record pos (x) owner+0x184 + node*48
+     * (the TREE-order matrices, see particle_fx.h (1225)).  31 of 115 .AOB
+     * lights carry a non-zero NODE (CHECKPOINT, CARGO_ALARM_ON, VR_DOOR_LIGHT,
+     * SPOTLIGHT_*, START/FINISHBANNER). */
+    uint16_t node;
 } AswLight;
 
 typedef struct {

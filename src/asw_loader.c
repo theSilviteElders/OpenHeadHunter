@@ -1375,7 +1375,11 @@ int lgts_parse_block(const uint8_t *data, int offset, int size, AswLight *out)
             offset += 24;
             break;
 
-        case TAG_NODE:  offset += 2; break;  /* bone/node index */
+        case TAG_NODE:                       /* (1226) bone slot, see AswLight.node */
+            if (offset + 2 > size) return -1;
+            memcpy(&out->node, data + offset, 2);
+            offset += 2;
+            break;
         case TAG_ROGR:
             if (offset + 1 > size) return -1;
             out->rogr = data[offset];

@@ -40,6 +40,7 @@ typedef struct {
     float far_start;
     float far_end;
     float near_end;
+    int   node;          /* (1226) bone SLOT the light hangs on (LGTS NODE) */
 } AobLight;
 
 /* A PSYS particle emitter.

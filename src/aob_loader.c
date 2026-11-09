@@ -1491,6 +1491,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
                 d->far_start = l.far_start;
                 d->far_end   = l.far_end;
                 d->near_end  = l.near_end;
+                d->node      = l.node;   /* (1226) */
             }
             offset = next;
             break;

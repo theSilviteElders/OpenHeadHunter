@@ -69952,3 +69952,31 @@ Regression err=0.
 - Bild 400 unverändert (der Rauch ist nicht im Blick).
 
 Kampftest 10 Treffer, Regression err=0.
+
+## (1226) Angehängte Lichter hängen an einem KNOCHENPLATZ (LGTS-NODE) -- der Port überlas das Feld
+
+**Anlass:** (1225). Von den 19 ROM-Nutzern der Platzreihe `besitzer+0x184` (Aufrufer von FUN_8c0cd668) ist FUN_8c055c38 der Bildtakt der per API[504] angehängten Lichter (Tabelle 0x8c233eb8 / 0x8c23404c).
+- Er rechnet `besitzer+0x184 + satz[+2]·48`, bei 0x8c055cd0..0x8c055ce4: `mov.w @(2,r3)` → ×48 → `+ [obj+0x184]`.
+- Damit transformiert er Lage und Richtung des Satzes.
+- `satz[+2]` kommt per memcpy aus dem LGTS-Satz des Modells (FUN_8c0559ae, Filter Byte 0 == 1). Dort steht es über den LGTS-Untertag **NODE** (19er-Tabelle: … SUN_, NODE, POSI, NOPO …).
+
+**Port:** `lgts_parse_block` überlas NODE (`offset += 2`), und `asb_static_light_at` nahm nur die Objektmatrix.
+
+**Korpus:** 115 LGTS-Blöcke in .AOB, davon 31 mit NODE ≠ 0.
+- CHECKPOINT (13 Kopien, NODE 1), CARGO_ALARM_ON (NODE 22..29), VR_DOOR_LIGHT (NODE 4), SPOTLIGHT_*, START/FINISHBANNER.
+- Die 84 mit NODE 0 hängen am Wurzelknochen, nicht am Objektursprung (Platz 0 = TREE-Kind 0, (1225)).
+
+**Gebaut:**
+- Committet:
+  - `AswLight.node` / `AobLight.node`, gelesen und übernommen.
+  - `obj_slot_point_world()` in `hull_world.c`: dieselbe Platzkette wie bei den Hüllen (1111), jetzt allgemein. Die Hüllen rufen sie auf.
+- **WIP `asb_api.c`** (nicht committet): `asb_static_light_at` setzt die Lage über `obj_slot_point_world(o, light.node, local)`. Kontrollarm `HH_LIGHT_NODE=0`.
+
+**Messung LICENCE_C04 (Index 48)**, `HH_LIGHT_ROT_TRACE`, Abstand zur ungedrehten Lage:
+- VREnemy_biker-Lichter (NODE 0, pos y = 13.7): 98 statt 2.6. Das Licht sitzt jetzt auf Hüfthöhe des Wurzelknochens statt an den Füßen.
+- Checkpoint (NODE 1, y = 147.8): 443 statt 296.
+- VR_DOOR_LIGHT (NODE 4): 7 statt 0.
+
+**Nicht umgesetzt:** Die Lichtrichtung (ROM: Satz+0x58 durch die Knochendrehung) dreht der Port weiterhin nicht. Animierte Knochen (CARGO_ALARM_ON liegt auf cd2) gehen über die Ruhematrizen.
+
+Regression err=0, Kampftest 10.

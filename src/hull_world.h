@@ -19,5 +19,8 @@
 #include "object.h"
 
 void obj_hull_point_world(const GameObject *obj, int hull, const float v[3], float out[3]);
+/* (1226) the same for any record that names a bone SLOT (obj+0x184 + slot*48
+ * on the DC): attached lights, emitters.  slot < 0 = object only. */
+void obj_slot_point_world(const GameObject *obj, int slot, const float v[3], float out[3]);
 
 #endif

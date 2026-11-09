@@ -708,9 +708,52 @@ static struct { char tag[5]; long bytes, hits; } g_tagstat[MAXTAGS]; static int 
 static const char *g_sum_tags[4] = { "POIN", "UVVE", "ARGB", "NVER" };
 static long g_sum_n[4]; static uint32_t g_sum_h[4]; static int g_sum_cur = -1, g_sum_skip;
 static void sum_reset(void) { for (int i = 0; i < 4; i++) { g_sum_n[i] = 0; g_sum_h[i] = 2166136261u; } g_sum_cur = -1; }
+/* (1222) SIND corners resolved the ROM way: each corner's (vertex, uv)
+ * index is local to its OWN object (OBJS..OBJE, as the ROM loader reads it).
+ * Collected per object from the bytes the ROM reads, hashed per corner in
+ * file order: position (12 bytes) + uv (8 bytes), 0xEE-marker if outside. */
+static uint8_t *g_ob_poin, *g_ob_uv, *g_ob_sind; static long g_ob_np, g_ob_nu, g_ob_ns, g_ob_cap;
+static uint8_t g_first_uv[8]; static int g_have_first_uv;
+static int g_ob_tag = -1, g_ob_skip; static uint32_t g_crn_h; static long g_crn_n, g_crn_vbad, g_crn_ubad;
+static void ob_push(uint8_t **buf, long *len, const uint8_t *b, long n)
+{
+    if (!*buf) { g_ob_cap = 1 << 22; g_ob_poin = malloc(g_ob_cap); g_ob_uv = malloc(g_ob_cap); g_ob_sind = malloc(g_ob_cap); }
+    if (*len + n <= g_ob_cap) { memcpy(*buf + *len, b, n); *len += n; }
+}
+static void crn_byte(uint8_t v) { g_crn_h ^= v; g_crn_h *= 16777619u; }
+static void ob_flush(void)
+{
+    for (long k = 0; k + 6 <= g_ob_ns; k += 6) {
+        uint16_t v, u; memcpy(&v, g_ob_sind + k, 2); memcpy(&u, g_ob_sind + k + 2, 2);
+        if ((long)v * 12 + 12 <= g_ob_np) for (int y = 0; y < 12; y++) crn_byte(g_ob_poin[v * 12 + y]);
+        else { crn_byte(0xEE); g_crn_vbad++; }
+        if ((long)u * 8 + 8 <= g_ob_nu) for (int y = 0; y < 8; y++) crn_byte(g_ob_uv[u * 8 + y]);
+        else { for (int y = 0; y < 8; y++) crn_byte(g_first_uv[y]); g_crn_ubad++; }   /* the port's clamp to uv 0 */
+        g_crn_n++;
+    }
+    g_ob_np = g_ob_nu = g_ob_ns = 0;
+}
+static void crn_reset(void) { memset(g_first_uv, 0, 8); g_have_first_uv = 0; g_ob_np = g_ob_nu = g_ob_ns = 0; g_ob_tag = -1; g_crn_h = 2166136261u; g_crn_n = g_crn_vbad = g_crn_ubad = 0; }
+static void ob_account(const uint8_t *b, long n, int is_tag)
+{
+    if (is_tag) {
+        if (!memcmp(b, "OBJS", 4) || !memcmp(b, "OBJE", 4)) { ob_flush(); g_ob_tag = -1; return; }
+        g_ob_tag = !memcmp(b, "POIN", 4) ? 0 : !memcmp(b, "UVVE", 4) ? 1 : !memcmp(b, "SIND", 4) ? 2 : -1;
+        g_ob_skip = 2; return;
+    }
+    if (g_ob_tag < 0) return;
+    long k = 0; while (g_ob_skip && k < n) { g_ob_skip--; k++; }
+    if (k >= n) return;
+    if (g_ob_tag == 0) ob_push(&g_ob_poin, &g_ob_np, b + k, n - k);
+    else if (g_ob_tag == 1) { ob_push(&g_ob_uv, &g_ob_nu, b + k, n - k);
+        if (!g_have_first_uv && g_ob_nu >= 8) { memcpy(g_first_uv, g_ob_uv, 8); g_have_first_uv = 1; } }
+    else ob_push(&g_ob_sind, &g_ob_ns, b + k, n - k);
+}
 static void tag_account(const uint8_t *b, long n)
 {
     if (!g_trace_on) return;
+    { int ist = (n == 4); if (ist) for (int k = 0; k < 4; k++) { uint8_t ch = b[k]; if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) ist = 0; }
+      ob_account(b, n, ist); }
     if (g_sum_cur >= 0 && !(n == 4 && b[0] >= '0' && b[0] <= 'Z' && b[1] >= '0' && b[1] <= 'Z' && b[2] >= '0' && b[2] <= 'Z' && b[3] >= '0' && b[3] <= 'Z')) {
         for (long k = 0; k < n; k++) { if (g_sum_skip) { g_sum_skip--; continue; }
             g_sum_h[g_sum_cur] ^= b[k]; g_sum_h[g_sum_cur] *= 16777619u; g_sum_n[g_sum_cur]++; }
@@ -774,21 +817,25 @@ static int t_aob(const char *file)
     WR8(&C, SCR, 0);                                   /* empty directory */
     for (int k = 0; name[k] || !k; k++) { WR8(&C, SCR + 0x40 + (uint32_t)k, (uint8_t)name[k]); if (!name[k]) break; }
     WR8(&C, SCR + 0x40 + (uint32_t)strlen(name), 0);
-    g_heap = 0x8c900000u; g_trace_on = 1; g_tag_cur[0] = 0; sum_reset();
+    g_heap = 0x8c900000u; g_trace_on = 1; g_tag_cur[0] = 0; sum_reset(); crn_reset();
     uint32_t sp_save = C.r[15];
     g_rom_err_armed = 1;
     if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; g_trace_on = 0;
         for (char *q = g_rom_err_msg; *q; q++) if (*q == '\n') *q = ' ';
         printf("   %s: ROM-Fehlermeldung: %s (bei Byte %ld von %ld)\n", name, g_rom_err_msg, g_rd_pos, g_rd_len);
-        printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x\n", name,
-               g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3]);
+        ob_flush();
+        printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x\n", name,
+               g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h);
+        if (g_crn_vbad || g_crn_ubad) printf("   %s: Ecken ausserhalb des eigenen Objekts: Position %ld, UV %ld\n", name, g_crn_vbad, g_crn_ubad);
         return g_rd_pos >= g_rd_len - 64; }
     uint32_t ia[3] = { SCR, SCR + 0x40, 0 };
     rom_call(0x8c0bfd46u, ia, 3, 0, 0);
     g_rom_err_armed = 0; g_trace_on = 0;
     printf("   %s: ROM las %ld von %ld Bytes (Nullzeiger-Aufrufe mit 0 beantwortet: %lu)\n", name, g_rd_pos, g_rd_len, sh4_null_calls);
-    printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x\n", name,
-           g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3]);
+    ob_flush();
+    printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x\n", name,
+           g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h);
+    if (g_crn_vbad || g_crn_ubad) printf("   %s: Ecken ausserhalb des eigenen Objekts: Position %ld, UV %ld\n", name, g_crn_vbad, g_crn_ubad);
     return g_rd_pos == g_rd_len;
 }
 

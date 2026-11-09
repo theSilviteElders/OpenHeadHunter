@@ -2621,11 +2621,21 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
         for (int i = 0; i < model->uv_count; i++) { HH_FNV(h[1], &model->uvs[i].u, 4); HH_FNV(h[1], &model->uvs[i].v, 4); }
         HH_FNV(h[2], model->argb_table, (size_t)model->argb_count * 4);
         if (model->nver_tab) HH_FNV(h[3], model->nver_tab, (size_t)model->nver_count * 12);
-#undef HH_FNV
+        /* (1222) every SIND corner as the renderer resolves it: position +
+         * uv after the rebase -- compared with the ROM's own-object rule */
+        uint32_t hc = 2166136261u; long nc = 0;
+        for (int ii = 0; ii < model->index_count; ii++, nc++) {
+            int v = model->indices[ii], u = model->uv_indices[ii];
+            if (v < model->vertex_count) { HH_FNV(hc, &model->vertices[v].x, 4); HH_FNV(hc, &model->vertices[v].y, 4); HH_FNV(hc, &model->vertices[v].z, 4); }
+            else { uint8_t m = 0xEE; HH_FNV(hc, &m, 1); }
+            if (u < model->uv_count) { HH_FNV(hc, &model->uvs[u].u, 4); HH_FNV(hc, &model->uvs[u].v, 4); }
+            else { uint8_t m = 0xEE; HH_FNV(hc, &m, 1); }
+        }
         const char *b = strrchr(disk_path, '/'); b = b ? b + 1 : disk_path;
-        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x\n", b,
+        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x ECKE %ld %08x\n", b,
                model->vertex_count * 12, h[0], model->uv_count * 8, h[1],
-               model->argb_count * 4, h[2], model->nver_count * 12, h[3]);
+               model->argb_count * 4, h[2], model->nver_count * 12, h[3], nc, hc);
+#undef HH_FNV
     }
     if (ok) aob_report_emitters(model, disk_path);
     if (!ok) memset(model, 0, sizeof(*model));

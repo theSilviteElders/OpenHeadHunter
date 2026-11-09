@@ -703,9 +703,19 @@ static int  g_trace_on;
 static char g_tag_cur[5];
 #define MAXTAGS 128
 static struct { char tag[5]; long bytes, hits; } g_tagstat[MAXTAGS]; static int g_ntag;
+/* (1221) per-file sums of the data the ROM reads for POIN/UVVE/ARGB/NVER
+ * (the 2-byte count after each tag skipped), same form as HH_AOB_SUM */
+static const char *g_sum_tags[4] = { "POIN", "UVVE", "ARGB", "NVER" };
+static long g_sum_n[4]; static uint32_t g_sum_h[4]; static int g_sum_cur = -1, g_sum_skip;
+static void sum_reset(void) { for (int i = 0; i < 4; i++) { g_sum_n[i] = 0; g_sum_h[i] = 2166136261u; } g_sum_cur = -1; }
 static void tag_account(const uint8_t *b, long n)
 {
     if (!g_trace_on) return;
+    if (g_sum_cur >= 0 && !(n == 4 && b[0] >= '0' && b[0] <= 'Z' && b[1] >= '0' && b[1] <= 'Z' && b[2] >= '0' && b[2] <= 'Z' && b[3] >= '0' && b[3] <= 'Z')) {
+        for (long k = 0; k < n; k++) { if (g_sum_skip) { g_sum_skip--; continue; }
+            g_sum_h[g_sum_cur] ^= b[k]; g_sum_h[g_sum_cur] *= 16777619u; g_sum_n[g_sum_cur]++; }
+    }
+    if (n == 4) { g_sum_cur = -1; for (int i = 0; i < 4; i++) if (!memcmp(b, g_sum_tags[i], 4)) { g_sum_cur = i; g_sum_skip = 2; } }
     if (n == 4) {
         int ok = 1; for (int k = 0; k < 4; k++) { uint8_t ch = b[k]; if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) ok = 0; }
         if (ok) { memcpy(g_tag_cur, b, 4); g_tag_cur[4] = 0;
@@ -764,17 +774,21 @@ static int t_aob(const char *file)
     WR8(&C, SCR, 0);                                   /* empty directory */
     for (int k = 0; name[k] || !k; k++) { WR8(&C, SCR + 0x40 + (uint32_t)k, (uint8_t)name[k]); if (!name[k]) break; }
     WR8(&C, SCR + 0x40 + (uint32_t)strlen(name), 0);
-    g_heap = 0x8c900000u; g_trace_on = 1; g_tag_cur[0] = 0;
+    g_heap = 0x8c900000u; g_trace_on = 1; g_tag_cur[0] = 0; sum_reset();
     uint32_t sp_save = C.r[15];
     g_rom_err_armed = 1;
     if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; g_trace_on = 0;
         for (char *q = g_rom_err_msg; *q; q++) if (*q == '\n') *q = ' ';
         printf("   %s: ROM-Fehlermeldung: %s (bei Byte %ld von %ld)\n", name, g_rom_err_msg, g_rd_pos, g_rd_len);
+        printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x\n", name,
+               g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3]);
         return g_rd_pos >= g_rd_len - 64; }
     uint32_t ia[3] = { SCR, SCR + 0x40, 0 };
     rom_call(0x8c0bfd46u, ia, 3, 0, 0);
     g_rom_err_armed = 0; g_trace_on = 0;
     printf("   %s: ROM las %ld von %ld Bytes (Nullzeiger-Aufrufe mit 0 beantwortet: %lu)\n", name, g_rd_pos, g_rd_len, sh4_null_calls);
+    printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x\n", name,
+           g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3]);
     return g_rd_pos == g_rd_len;
 }
 

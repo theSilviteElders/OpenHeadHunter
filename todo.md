@@ -69834,3 +69834,23 @@ Regression err=0, Kampftest 10.
 **Nicht im Bild gemessen:** NFOG selbst. Auf cd1 trägt nur E2_HQ_4 eine statische NFOG-Fläche; sonst sind es Explosionen und Raketen in einem Nebellevel. In zwei Standardläufen erschien keine nebelfreie Streifengruppe. Prüfen mit `HH_NFOG_TRACE=1` und einer Granate in einem Nebellevel.
 
 Regression err=0, Kampftest 10 Treffer, Prüfstand 22/22 gleich.
+
+## (1221) Prüfstand: Modelldaten des Ports gegen die vom ROM-Lader gelesenen Bytes -- 299 Modelle, Ecken/UVs/Farben/Normalen bitgleich
+
+**Frage:** (1220) zeigte nur, dass der ROM-Lader die Modelle vollständig liest. Behält der Port aus diesen Bytes dieselben Daten?
+
+**Gebaut:**
+- **ROM-Seite** (`BENCH_AOB`): Je Datei werden die Bytes gezählt und per FNV-1a gehasht, die der ROM-Lader FUN_8c0bfd46 nach den Tags POIN/UVVE/ARGB/NVER liest. Die 2-Byte-Anzahl nach dem Tag wird ausgelassen. Ausgabe als Zeile `ROMSUM`.
+- **Port-Seite:** `HH_AOB_SUM=1` in `aob_load_disk()` (läuft also unter `aob_walk`). Gehasht werden die behaltenen Felder in Dateireihenfolge: `vertices[].x/y/z`, `uvs[].u/v`, `argb_table`, `nver_tab`. Ausgabe als Zeile `SUM`.
+- Vergleich: `recomp/aob_cmp.py <port_sum> <rom_sum>`.
+
+**Ergebnis** (jede 35. Datei des Korpus, 299 Modelle; dazu alle 15 Modelle von HERO):
+- POIN 299/299, UVVE 299/299, ARGB 299/299, NVER 299/299 gleich.
+- Die Grenzen `AOB_MAX_VERTICES`/`AOB_MAX_UVS`/`AOB_MAX_ARGB` = 4096 kappen in dieser Stichprobe nichts.
+- Der flache Tag-Lauf des Ports mit seinen Vorwärtssuchen verliert und erfindet keine Ecke.
+
+**Kontrollarm:** Ein gekipptes Bit in einem POIN-Float von JACKHALFACTION auf der Port-Seite ergibt genau 1 Abweichung (POIN, gleiche Länge 42 072 Byte, anderer Hash).
+
+**Offen:** SIND (Tripel und Streifenlängen) und die Knotenmatrizen (3DTM) sind noch nicht gegengeprüft. SIND speichert der Port umgeformt (Tripel → Zeichenecken), daher braucht der Vergleich dort eine eigene Form.
+
+Regression err=0.

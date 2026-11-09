@@ -500,6 +500,34 @@ typedef struct {
      * JACKHALFACTION the two WP_NeuroCharge glows).  Recorded per LINK
      * block (one per sub-object) and resolved per vertex like the bone. */
     uint8_t  link_block_2d[AOB_MAX_LINK_BLOCKS];
+
+    /* (1234) BWGT -- the joint smoothing of the figures (23 models: Jack,
+     * Angela, Adam, Greywolf, Ramirez, SWAT, guards ...).  ROM: FUN_8c0bdd40
+     * case 0x10 BPNT (+0x46 count, +0x4c points), 0x12 BLNK (+0x22, +0x30,
+     * the same u16 slot | u16 run reader FUN_8c0ba380 as LINK), 0x11 BWGT
+     * (+0x44 count, +0x48 entries {target -> buffer + idx*16, w0, n, children
+     * -> buffer + (POINcount + bpnt)*16 with weights}).  The renderer
+     * (FUN_8c0c3fa4 0x8c0c4292..0x8c0c4310) transforms POIN and BPNT by their
+     * bones into 0x8c25f3a0, then FUN_8c0102d0 rewrites each TARGET vertex in
+     * place: target = w0*target + sum(w_j * bpnt_j). */
+#define AOB_MAX_BPNT     2048
+#define AOB_MAX_BWGT     2048
+#define AOB_MAX_BWGT_CH  8192
+#define AOB_MAX_BLNK_BLOCKS 64
+    float    bpnt[AOB_MAX_BPNT][3];
+    int16_t  bpnt_owner_bone[AOB_MAX_BPNT];   /* bone SLOT, -1 = none */
+    int      bpnt_count, last_bpnt_start;
+    int      blnk_base[AOB_MAX_BLNK_BLOCKS];
+    uint32_t blnk_runs[AOB_MAX_BLNK_BLOCKS][AOB_MAX_LINK_RUNS];
+    int      blnk_n_runs[AOB_MAX_BLNK_BLOCKS];
+    int      n_blnk_blocks;
+    int      bwgt_count, bwgt_ch_count;
+    int      bwgt_target[AOB_MAX_BWGT];       /* global vertex index */
+    float    bwgt_w0[AOB_MAX_BWGT];
+    int      bwgt_ch_start[AOB_MAX_BWGT], bwgt_ch_n[AOB_MAX_BWGT];
+    int      bwgt_ch_bpnt[AOB_MAX_BWGT_CH];   /* global BPNT index */
+    float    bwgt_ch_w[AOB_MAX_BWGT_CH];
+    uint16_t vert_bwgt[AOB_MAX_VERTICES];     /* entry + 1, 0 = none */
     uint8_t  vert_2d[AOB_MAX_VERTICES];
 
     /* OBLI -- the model's own shading constants, and LGLI, which says which
@@ -1095,6 +1123,10 @@ void hh_shade_const_for_vertex(const AOBModel *model, int vi,
  * obj_render_opaque_skinned — see aob_loader.c for the full derivation of
  * why BWGT is deliberately not consulted here. */
 const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const float *fallback_m);
+/* (1234) If vertex vi is a BWGT target, write its blended world position
+ * (the ROM's FUN_8c0102d0 rule) to out and return 1; else 0.  `fallback_m`
+ * as for aob_resolve_vertex_matrix.  HH_BWGT=0 turns it off. */
+int aob_bwgt_world(const AOBModel *model, int vi, const float *fallback_m, float out[3]);
 
 /* (926) Kontrollarm HH_AOB_ALPA=0: ALPA der Unterobjekte ignorieren. */
 int aob_alpa_enabled(void);

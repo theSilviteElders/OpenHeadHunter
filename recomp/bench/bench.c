@@ -798,6 +798,7 @@ static void hk_fopen(SH4 *c)
     g_rd = g_open_buf; g_rd_len = len; g_rd_pos = 0; c->r[0] = 1;
 }
 static void hk_fclose(SH4 *c) { c->r[0] = 0; }
+static void hk_ret0(SH4 *c) { c->r[0] = 0; }   /* (1230) FUN_8c0203cc: clip cache lookup -> "not loaded" */
 /* (1227) FUN_8c0a25e4(handle, offset, whence): fseek -- the .ASW static
  * object reader skips BBOX (24 bytes) with it.  0 = SET, 1 = CUR, 2 = END. */
 static void hk_fseek(SH4 *c)
@@ -835,7 +836,7 @@ static int t_aob(const char *file)
     char name[128]; snprintf(name, sizeof name, "%s", sl + 1);
     char *dot = strrchr(name, '.'); if (dot) *dot = 0;
     sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
-    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a25e4u, hk_fseek);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a25e4u, hk_fseek); sh4_hook(0x8c0203ccu, hk_ret0);
     sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
     sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
     sh4_hook(0x8c09bfa0u, hk_alloc); sh4_hook(0x8c09c008u, hk_alloc); sh4_hook(0x8c09c074u, hk_alloc);   /* sibling pool allocators */
@@ -855,16 +856,25 @@ static int t_aob(const char *file)
         for (char *q = g_rom_err_msg; *q; q++) if (*q == '\n') *q = ' ';
         printf("   %s: ROM-Fehlermeldung: %s (bei Byte %ld von %ld)\n", name, g_rom_err_msg, g_rd_pos, g_rd_len);
         ob_flush();
-        printf("ROMSUM %s.%s POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", name, g_load_entry == 0x8c0bfd46u ? "AOB" : "ASW",
+        printf("ROMSUM %s.%s POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", name, g_load_entry == 0x8c0bfd46u ? "AOB" : g_load_entry == 0x8c0bcf24u ? "AOA" : "ASW",
                g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h, g_sum_n[4], g_sum_h[4], g_sum_n[5], g_sum_h[5], g_crn_n, g_col_h);
         if (g_crn_vbad || g_crn_ubad || g_col_bad) printf("   %s: Ecken ausserhalb des eigenen Objekts: Position %ld, UV %ld, Farbe %ld\n", name, g_crn_vbad, g_crn_ubad, g_col_bad);
         return g_rd_pos >= g_rd_len - 64; }
-    uint32_t ia[3] = { SCR, SCR + 0x40, 0 };
-    rom_call(g_load_entry, ia, g_load_entry == 0x8c0bfd46u ? 3 : 2, 0, 0);
+    uint32_t ia[4] = { SCR, SCR + 0x40, 0, 0 };
+    if (g_load_entry == 0x8c0bcf24u) {   /* (1230) .AOA: (record, dir, name, 0) */
+        for (uint32_t k = 0; k < 0x400; k += 4) WR32(&C, 0x8ccf8000u + k, 0);
+        ia[0] = 0x8ccf8000u; ia[1] = SCR; ia[2] = SCR + 0x40; ia[3] = 0;
+        /* the parent object's node count (record+4, u16) must equal NUM_'s
+         * second u16 (0x8c0bd2c4..d2d2) -- take it from the file itself */
+        long fl = 0; uint8_t *fb = slurp(file, &fl);
+        for (long k = 0; fb && k + 8 <= fl; k++) if (!memcmp(fb + k, "NUM_", 4)) { uint16_t nn; memcpy(&nn, fb + k + 6, 2); WR16(&C, 0x8ccf8004u, nn); break; }
+        free(fb);
+    }
+    rom_call(g_load_entry, ia, g_load_entry == 0x8c0bfd46u ? 3 : g_load_entry == 0x8c0bcf24u ? 4 : 2, 0, 0);
     g_rom_err_armed = 0; g_trace_on = 0;
     printf("   %s: ROM las %ld von %ld Bytes (Nullzeiger-Aufrufe mit 0 beantwortet: %lu)\n", name, g_rd_pos, g_rd_len, sh4_null_calls);
     ob_flush();
-    printf("ROMSUM %s.%s POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", name, g_load_entry == 0x8c0bfd46u ? "AOB" : "ASW",
+    printf("ROMSUM %s.%s POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", name, g_load_entry == 0x8c0bfd46u ? "AOB" : g_load_entry == 0x8c0bcf24u ? "AOA" : "ASW",
            g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h, g_sum_n[4], g_sum_h[4], g_sum_n[5], g_sum_h[5], g_crn_n, g_col_h);
     if (g_crn_vbad || g_crn_ubad || g_col_bad) printf("   %s: Ecken ausserhalb des eigenen Objekts: Position %ld, UV %ld, Farbe %ld\n", name, g_crn_vbad, g_crn_ubad, g_col_bad);
     return g_rd_pos == g_rd_len;
@@ -907,6 +917,7 @@ int main(int argc, char **argv)
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
     if (sh4_init(rom)) { fprintf(stderr, "ROM %s nicht lesbar\n", rom); return 1; }
     sh4_reset_cpu(&C);
+    if (getenv("BENCH_AOA") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bcf24u; setenv("BENCH_AOB", getenv("BENCH_AOA"), 1); }
     if (getenv("BENCH_ASW") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bc854u; setenv("BENCH_AOB", getenv("BENCH_ASW"), 1); }
     if (getenv("BENCH_AOB")) {   /* (1220) BENCH_AOB=<file.AOB>[:<file2>...]: ROM tag trace only */
         static char lst[1 << 20]; snprintf(lst, sizeof lst, "%s", getenv("BENCH_AOB"));

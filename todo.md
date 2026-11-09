@@ -69903,3 +69903,26 @@ Regression err=0.
 - S05_LAB Bild 400: Nur der FPS-Text ändert sich. Das Überschreiben der Objektknoten war für Jacks Bild folgenlos.
 
 Regression err=0.
+
+## (1224) Prüfstand: Eckfarben je SIND-Ecke -- der Port lieh Objekten ohne eigene ARGB-Tabelle die Farben des NÄCHSTEN Objekts; behoben, 299/299 gleich, ohne sichtbare Wirkung
+
+**Vergleich:** Spalte `FARB` in `recomp/aob_cmp.py`.
+- ROM-Regel: Der dritte SIND-Index ist lokal zur ARGB-Tabelle des eigenen Objekts (OBJS..OBJE); außerhalb gilt „keine Farbe“.
+- Port: `argb_table[argb_indices[i]]` nach der Umrechnung, `AOB_ARGB_NONE` gilt als „keine Farbe“.
+
+**Befund:** 286/299 gleich. 13 Modelle wichen ab, darunter JACKHALFACTION, TEDDYBIKER, H_GAMMA, DECOY, FX_WOODBOXBLUE und Autos (AUDI, CADILLAC, CHEVYPICKUP_LOW, VOLVO_LOW …).
+- Die Umrechnung `roh + argb_count zur SIND-Zeit` prüfte nur gegen die GESAMTtabelle.
+- Ein Objekt ohne eigenes ARGB, dem ein Objekt mit ARGB folgt, griff damit in dessen Farben.
+- ROM-seitig liegen diese Ecken außerhalb des eigenen Objekts (Jack: 9 946 von 10 698 Ecken).
+
+**Gebaut:**
+- `node_argb_base/count[]` je besitzendem Objekt, wie `node_nver_*` aus (1182). Gesetzt in beiden Lesewegen.
+- `sind_block_node` wird jetzt auch im IND4-Weg (`parse_surf_subtags`) gesetzt.
+- Die Umrechnung nimmt nur `roh < eigene Anzahl`, sonst `AOB_ARGB_NONE`.
+- Kontrollarm `HH_ARGB_OWN=0`: wieder 286/299.
+
+**Wirkung im Bild:** 0 Pixel in S05_LAB (Index 11) und S27_HQ_1 (Index 13), Bild 400. Ebenfalls 0 Pixel in `aob_preview` für AUDI, JACKHALFACTION und TEDDYBIKER.
+- Grund: Die betroffenen Ecken gehören Objekten mit NVER. Dort ist der dritte Index der NORMALENindex, und `aob_corner_argb()` liest für beleuchtete Ecken keine Farbe (1182).
+- Die geliehenen Farben waren also bisher tot. Die Korrektur verhindert, dass ein künftiger Leser (HUD-Modelle `hud_sprite.c`/`hud_radar.c`, unbeleuchtete Wege) sie aufgreift.
+
+Regression err=0.

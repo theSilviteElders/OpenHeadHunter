@@ -1,0 +1,3 @@
+# Einspruenge, die Ghidra nicht als Funktion kennt (nur ueber Zeiger erreicht).
+# Eine pro Zeile, hex; der Dispatcher meldet fehlende mit Adresse.
+8c12896c   # libm-Polynom, jsr @r14 aus __in_acoss (0x8c126296)

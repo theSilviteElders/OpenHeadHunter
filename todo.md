@@ -69548,3 +69548,41 @@ Regression err=0, Kampftest 10.
 **Nachtrag (1209) — der Drehsprung von 0,35 rad:**
 - Ort: S36_BA Bild 1344, Eintritt in die Kreuzung 42→37. Kein Schnittpunkt, also Mitte (Gerade). Das Auto wechselt dabei die Spur (Ziel (10410, 11163) statt (10411, 11613) in einem früheren Lauf); die Gerade läuft schräg, und die Ausrichtung rastet beim Eintritt auf sie ein.
 - Wie die DC `+0x30` in der Kreuzung führt, ist **nicht gelesen**: Der Kreuzungsblock 0x8c03afaa..0x8c03b100 schreibt `+0x30` nicht sichtbar. Die Objektmatrix entsteht ab 0x8c03c6f2 (FUN_8c098b88 mit 0x8c2070cc und der Position). Erst diese Stelle entscheidet, ob die DC hier auch springt oder die Gierung aus der Bewegung nachführt.
+
+## (1210) Eigener SH-4→C-Recompiler als Referenz (`recomp/`) und Prüfstand Port gegen ROM
+
+**Anlass:** Der Nutzer zeigte Voldorium (SoulCalibur per statischer Rekompilation, github.com/enrique363/voldorium) und wünschte beides: (1) einen Prüfstand, der unsere Handportierungen gegen das ROM laufen lässt, (2) einen eigenen kleinen Recompiler als Referenz. Voldorium hat **keine freie Lizenz** („personal, non-commercial use“) und kopiert FPU-Semantik aus Flycast (GPL-2). Deshalb ist alles hier Eigenbau nach dem SH-4-Handbuch; übernommen ist nur die Methode.
+
+**Gebaut** (`recomp/`, Anleitung in `recomp/README.md`):
+- **`sh4rec.py`**:
+  - Dekodierer für rohe Opcodes (Ganzzahl, System, FPU).
+  - Funktionskörper per Durchlauf ab dem Einsprung; Aufrufziele rekursiv, auch über Literale bekannter Einsprünge.
+  - Sprungtabellen in der Gestalt `mov.l @(r0,rX)` + `jmp`. Der Blockkopierer FUN_8c123e14 springt so in seine entrollte Folge.
+  - Verzögerungsschlitze nach dem Erfassen von Bedingung, Ziel und PR; Literale aus dem ROM gefaltet.
+- **`sh4rt.h/.c`**:
+  - CPU-Zustand, 16 MB RAM, Dispatcher mit Haken.
+  - FPU mit PR/SZ/FR zur Laufzeit, RM (das Spiel rechnet mit FPSCR 0x00040001 = **Rundung gegen Null**) und DN (Denormale = 0).
+- **`extra_entries.txt`**: Einsprünge, die Ghidra fehlen (erster: 0x8c12896c, libm-Polynom).
+- **`bench/bench.c`**:
+  - Gleiche Zufallseingaben an ROM und Port; die Port-Seite rechnet mit Rundung zum Nächsten wie das Spiel.
+  - Kontrollarm `BENCH_BREAK=1`: Der verfälschte Port muss „ANDERS“ ergeben, und er tut es in allen Geometrieprüfungen.
+- `src/traffic_geom.h`: die Geometriehelfer des Verkehrs, ausgelagert, damit Spiel und Prüfstand denselben Code rufen. Verkehr danach unverändert: S27_HQ_1 über 3600 Bilder 691 / 0 Überlappungen / 0 Drehsprünge, wie (1209).
+
+**Ergebnisse** (`make -C recomp bench`):
+
+| ROM-Funktion | Port | Ergebnis |
+|---|---|---|
+| FUN_8c0a8198 Bodenabstand | `hh_dist2d` | gleich, 1e-7 relativ (Rundungsmodus), 20 000 Fälle |
+| FUN_8c097a9a Projektion | `hh_seg_t` | bitgleich |
+| FUN_8c03a1d0 Bézier | `bez_eval` | bitgleich |
+| FUN_8c0963de Linienschnitt | `hh_line_isect` | bitgleich, Rückgabe in 20 000/20 000 gleich. Das ROM schreibt den Schnitt in Argument 1. Damit ist die Lesart aus (1206) bestätigt. |
+| FUN_8c124170 / FUN_8c124210 acos/asin | `acosf`/`asinf` | gleich bis 7e-7 |
+| **FUN_8c0b6cc4(lo, hi)** | `dc_rand` (rat_pool.c) und `rand() % n`-Stellen | **ANDERS**: Das ROM liefert **[lo, hi] einschließlich hi** (Modul `hi − lo + 1`), der Port [lo, hi − 1]. |
+
+- **Zufallsgenerator** FUN_8c0b6c4c (Saat 0x8c25c208): Park-Miller nach Schrage, aber mit **vermischten Konstanten**, Multiplikator 48271 und q = 127773, r = 2836 (die Zerlegung für 16807). Die Folge ab Saat 1 lautet 48271, **182605792** (MINSTD-48271 ergäbe 182605794), 873272781, …
+- `frand` FUN_8c0b6d16 liefert Werte in [0,000025, 0,99998].
+
+**Offen:**
+- Die Speicherreihenfolge der zwei Hälften bei `fmov` mit SZ=1 (`SH4_DPAIR`); jede bisherige Prüfung ist in beiden gleich.
+- Die Näherungen für `fsca`/`fsrra`/`fipr`/`ftrv` sind in `sh4rt.h` benannt.
+- **Nächster Schritt:** die Zufallsstellen des Ports auf den ROM-Bereich [lo, hi] bringen, Stelle für Stelle gegen die Argumente der jeweiligen ROM-Aufrufstelle.

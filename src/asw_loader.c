@@ -859,9 +859,27 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
          * 0x8c13d674", FUN_8c0b8f2e) -- nur nicht hier: `ADDI` liess
          * parse_inline_mesh in `default: goto done` laufen, und der Hauptlauf
          * lief danach in 4-Byte-Schritten ueber den Rest des Objekts. */
-        case TAG_ADDI:
-        case TAG_NFOG:
+        /* (1220) Und wirkungslos waren sie danach immer noch: beide setzen auf
+         * der DC ein Bit im Flaechenwort der zuletzt angelegten Flaeche
+         * (FUN_8c0b935c: ADDI `or #16`, NFOG `or #64`), genau wie FILT oben.
+         * ADDI = additiv + durchscheinend, NFOG = TSP "kein Nebel"
+         * (FUN_8c0c3fa4). 1651 ADDI / 1442 NFOG in den .ASW des Korpus.
+         * HH_ASW_ADDI_OLD=1 / HH_NFOG=0 = Kontrollarme. */
+        case TAG_ADDI: {
+            static int addi_old = -1;
+            if (addi_old < 0) { const char *e = getenv("HH_ASW_ADDI_OLD"); addi_old = (e && e[0] == '1'); }
+            int si = model->surface_count - 1;
+            if (!addi_old && si >= 0 && si < AOB_MAX_SURFACES) {
+                if (model->surf_env_mode[si]) model->surf_env_additive[si] = 1;
+                else                          model->surf_additive[si] = 1;
+            }
             break;
+        }
+        case TAG_NFOG: {
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) model->surf_nofog[si] = 1;
+            break;
+        }
 
         case TAG_UVAN: {
             /* HH_ASW_UVAN=0 stellt das alte Aussteigen her. */

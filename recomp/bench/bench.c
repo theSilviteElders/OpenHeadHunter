@@ -9,6 +9,7 @@
 #include <string.h>
 #include <glob.h>
 #include <setjmp.h>
+#include <ctype.h>
 #include <strings.h>
 #include <stdlib.h>
 #include <math.h>
@@ -296,13 +297,16 @@ static int t_yaw(void)
  * a host buffer; FUN_8c09bf34(pool, size) = its allocator: a bump allocator
  * in RAM.  With these two, ROM loaders run on real files. */
 static const uint8_t *g_rd; static long g_rd_len, g_rd_pos;
+static void tag_account(const uint8_t *b, long n);
 static uint32_t g_heap = 0x8c900000u;
 static void hk_fread(SH4 *c)
 {
     uint32_t dst = c->r[4], sz = c->r[5], n = c->r[6];
     long want = (long)sz * n;
     if (g_rd_pos + want > g_rd_len) want = g_rd_len - g_rd_pos;
+    if (want < 0) want = 0;
     for (long k = 0; k < want; k++) WR8(c, dst + (uint32_t)k, g_rd[g_rd_pos + k]);
+    tag_account(g_rd + g_rd_pos, want);
     g_rd_pos += want;
     c->r[0] = sz ? (uint32_t)(want / sz) : 0;
 }
@@ -689,11 +693,103 @@ static int t_roas(const char *assets, const char *dump)
     return report("FUN_8c0ba8d8 ROAS-Strassenknoten", d_end + d_head + d_pts + d_box + d_cat, 0, ex);
 }
 
+/* ---- (1220) .AOB: run the ROM model loader FUN_8c0bfd46(dir, name, type)
+ * on a real file and record, per tag, how many bytes the ROM reads.  Hooks:
+ * FUN_8c0a1ff8 (open: path from RAM -> a file found by its NAME under
+ * assets/), FUN_8c0a22ec (close).  The fread hook attributes bytes to the
+ * last 4-byte read that looked like a tag. */
+static char g_aob_dir[512];
+static int  g_trace_on;
+static char g_tag_cur[5];
+#define MAXTAGS 128
+static struct { char tag[5]; long bytes, hits; } g_tagstat[MAXTAGS]; static int g_ntag;
+static void tag_account(const uint8_t *b, long n)
+{
+    if (!g_trace_on) return;
+    if (n == 4) {
+        int ok = 1; for (int k = 0; k < 4; k++) { uint8_t ch = b[k]; if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) ok = 0; }
+        if (ok) { memcpy(g_tag_cur, b, 4); g_tag_cur[4] = 0;
+            int i = 0; for (; i < g_ntag; i++) if (!strcmp(g_tagstat[i].tag, g_tag_cur)) break;
+            if (i == g_ntag && g_ntag < MAXTAGS) { snprintf(g_tagstat[i].tag, 5, "%s", g_tag_cur); g_ntag++; }
+            if (i < g_ntag) g_tagstat[i].hits++;
+            return; }
+    }
+    for (int i = 0; i < g_ntag; i++) if (!strcmp(g_tagstat[i].tag, g_tag_cur)) { g_tagstat[i].bytes += n; return; }
+}
+static uint8_t *g_open_buf;
+static void hk_fopen(SH4 *c)
+{
+    char path[256]; int k = 0;
+    for (; k < 255; k++) { path[k] = (char)RD8(c, c->r[4] + (uint32_t)k); if (!path[k]) break; }
+    path[k] = 0;
+    const char *b = strrchr(path, '\\'); b = b ? b + 1 : path;
+    char ub[256]; int ui = 0; for (; b[ui] && ui < 255; ui++) ub[ui] = (char)toupper((unsigned char)b[ui]); ub[ui] = 0;
+    char pat[700]; snprintf(pat, sizeof pat, "%s/%s", g_aob_dir, ub);
+    long len = 0; free(g_open_buf); g_open_buf = slurp(pat, &len);
+    if (getenv("BENCH_OPEN_TRACE")) fprintf(stderr, "[bench] Oeffnen '%s' -> %s %s\n", path, pat, g_open_buf ? "gefunden" : "FEHLT");
+    if (!g_open_buf) { c->r[0] = 0; return; }
+    g_rd = g_open_buf; g_rd_len = len; g_rd_pos = 0; c->r[0] = 1;
+}
+static void hk_fclose(SH4 *c) { c->r[0] = 0; }
+/* the game's string builder (FUN_8c0dd362 clear, FUN_8c0dd2f2 append,
+ * FUN_8c0dd390 c-string): one host-side buffer mirrored into RAM */
+#define SB_RAM 0x8ce80000u
+static char g_sb[1024];
+static void sb_sync(SH4 *c) { size_t n = strlen(g_sb); for (size_t k = 0; k <= n; k++) WR8(c, SB_RAM + (uint32_t)k, (uint8_t)g_sb[k]); }
+static void hk_sb_clear(SH4 *c)  { g_sb[0] = 0; sb_sync(c); c->r[0] = SB_RAM; }
+static void hk_sb_append(SH4 *c)
+{
+    size_t n = strlen(g_sb);
+    for (int k = 0; n + 1 < sizeof g_sb; k++) { char ch = (char)RD8(c, c->r[5] + (uint32_t)k); if (!ch) break; g_sb[n++] = ch; }
+    g_sb[n] = 0; sb_sync(c); c->r[0] = SB_RAM;
+}
+static void hk_sb_str(SH4 *c)    { sb_sync(c); c->r[0] = SB_RAM; }
+/* FUN_8c0a1ec0(size): malloc wrapper (counts at 0x8c151870, then the library
+ * malloc through an unset pointer) -> the bump allocator */
+static void hk_free(SH4 *c) { (void)c; }   /* FUN_8c0a1ef4: free wrapper */
+static void hk_malloc(SH4 *c) { uint32_t sz = (c->r[4] + 31) & ~31u; c->r[0] = sz ? g_heap : 0; g_heap += sz; }
+
+static int t_aob(const char *file)
+{
+    char dir[512]; snprintf(dir, sizeof dir, "%s", file);
+    char *sl = strrchr(dir, '/'); if (!sl) return 1; *sl = 0;
+    snprintf(g_aob_dir, sizeof g_aob_dir, "%s", dir);
+    char name[128]; snprintf(name, sizeof name, "%s", sl + 1);
+    char *dot = strrchr(name, '.'); if (dot) *dot = 0;
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose);
+    sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
+    sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
+    sh4_hook(0x8c09bfa0u, hk_alloc); sh4_hook(0x8c09c008u, hk_alloc); sh4_hook(0x8c09c074u, hk_alloc);   /* sibling pool allocators */
+    WR8(&C, SCR, 0);                                   /* empty directory */
+    for (int k = 0; name[k] || !k; k++) { WR8(&C, SCR + 0x40 + (uint32_t)k, (uint8_t)name[k]); if (!name[k]) break; }
+    WR8(&C, SCR + 0x40 + (uint32_t)strlen(name), 0);
+    g_heap = 0x8c900000u; g_trace_on = 1; g_tag_cur[0] = 0;
+    uint32_t sp_save = C.r[15];
+    g_rom_err_armed = 1;
+    if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; g_trace_on = 0;
+        for (char *q = g_rom_err_msg; *q; q++) if (*q == '\n') *q = ' ';
+        printf("   %s: ROM-Fehlermeldung: %s (bei Byte %ld von %ld)\n", name, g_rom_err_msg, g_rd_pos, g_rd_len);
+        return g_rd_pos >= g_rd_len - 64; }
+    uint32_t ia[3] = { SCR, SCR + 0x40, 0 };
+    rom_call(0x8c0bfd46u, ia, 3, 0, 0);
+    g_rom_err_armed = 0; g_trace_on = 0;
+    printf("   %s: ROM las %ld von %ld Bytes (Nullzeiger-Aufrufe mit 0 beantwortet: %lu)\n", name, g_rd_pos, g_rd_len, sh4_null_calls);
+    return g_rd_pos == g_rd_len;
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
     if (sh4_init(rom)) { fprintf(stderr, "ROM %s nicht lesbar\n", rom); return 1; }
     sh4_reset_cpu(&C);
+    if (getenv("BENCH_AOB")) {   /* (1220) BENCH_AOB=<file.AOB>[:<file2>...]: ROM tag trace only */
+        static char lst[1 << 20]; snprintf(lst, sizeof lst, "%s", getenv("BENCH_AOB"));
+        for (char *t = strtok(lst, ":"); t; t = strtok(NULL, ":")) t_aob(t);
+        printf("   Tag            Treffer      Bytes\n");
+        for (int i = 0; i < g_ntag; i++) printf("   %-6s %14ld %10ld\n", g_tagstat[i].tag, g_tagstat[i].hits, g_tagstat[i].bytes);
+        return 0;
+    }
     int bad = 0;
     bad += !t_dist();
     bad += !t_seg();

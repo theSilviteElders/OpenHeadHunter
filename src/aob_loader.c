@@ -486,6 +486,14 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             continue;
         }
 
+        if (tag == TAG('N','F','O','G')) {   /* (1220) bare marker: no fog on this surface */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) model->surf_nofog[si] = 1;
+            continue;
+        }
+
         if (tag == TAG('E','N','V','M') || tag == TAG('E','N','V','S')) {
             /* One payload byte: the reflection strength. Everything after
              * this tag in the same SURS belongs to the surface's SECOND
@@ -1319,6 +1327,14 @@ static int aob_load_data(const uint8_t *data, int file_size,
                     else                          model->surf_filter[si] = bil;
                 }
             }
+            break;
+        }
+
+        case TAG('N','F','O','G'): {   /* (1220) keep in sync with the other parse path */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) model->surf_nofog[si] = 1;
             break;
         }
 
@@ -3110,6 +3126,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
              * the deferred renderer snapshots it per strip. */
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
+            kmySetStripNoFog(model->surf_nofog[si]);   /* (1220) */
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -3182,6 +3199,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 
     aob_render_env_pass(model, m, 0);
     kmySetStripCull(0);
+    kmySetStripNoFog(0);   /* (1220) */
 }
 
 /* ---------------------------------------------------------------------------
@@ -3513,6 +3531,7 @@ void aob_render_skinned(const AOBModel *model)
              * the deferred renderer snapshots it per strip. */
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
+            kmySetStripNoFog(model->surf_nofog[si]);   /* (1220) */
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -3586,6 +3605,7 @@ void aob_render_skinned(const AOBModel *model)
      * row-major layout aob_resolve_vertex_matrix expects. */
     aob_render_env_pass(model, identity, 1);
     kmySetStripCull(0);
+    kmySetStripNoFog(0);   /* (1220) */
 }
 
 void aob_render(const AOBModel *model)

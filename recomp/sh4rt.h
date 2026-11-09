@@ -48,6 +48,7 @@ void sh4_unimpl(SH4 *c, uint32_t addr, uint32_t op);
 uint32_t sh4_other_read(uint32_t a, int size);
 void     sh4_other_write(uint32_t a, uint32_t v, int size);
 extern unsigned long sh4_other_reads, sh4_other_writes;
+extern unsigned long sh4_null_calls;   /* calls to an unset pointer answered with 0 (SH4_NULL_CALL_RET=1) */
 
 static inline int sh4_in_ram(uint32_t a) { return (a & 0x1f000000u) == 0x0c000000u; }
 static inline uint8_t RD8(SH4 *c, uint32_t a)

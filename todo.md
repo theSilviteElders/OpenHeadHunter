@@ -69781,3 +69781,24 @@ Regression err=0, Kampftest 10.
 - Merke: Erst mit diesen Fehlern stimmten Bytes und Anzahlen schon, die Einzelwerte aber nicht. Die drei Prüfebenen trennen Prüfstand- von Port-Fehlern.
 
 **Stand:** 21 Prüfungen, 0 Abweichungen. Regression err=0.
+
+## (1219) Prüfstand: ROAS-Straßenknoten des ROMs gegen den Port -- 154 Knoten gleich; die Kategorie-Lesart aus (1204) durch Ausführen bestätigt
+
+**ROM:** FUN_8c0ba8d8(satz, handle), 108-Byte-Satz.
+- `+0x00` Punktzahl, `+0x04` Punkte (FUN_8c0b8a06), `+0x08..+0x14` 2BOX.
+- Kopfbytes in Dateireihenfolge nach `+0x24` (u8), `+0x26..+0x2e` (5 × u16), `+0x30..+0x32` (u8).
+- Die 5 × 3 Spur-Kategoriebytes liegen an **92 + 3·Spur + (2 − c)**, innerhalb jeder Spur rückwärts.
+- Danach setzt der Leser die Kategorieflaggen `+0x33+k` aus Satzbyte `92 + 3l + (2 − k)`, also aus **Datei-Byte k**, und `+0x36` = ihre Anzahl.
+
+**Port-Seite:** `HH_ROAS_DUMP=<datei>` (`asw_loader.c`): Versätze, 29 Kopfbytes, Punktzahl + FNV-1a über die Punkte, 2BOX.
+
+**Ergebnis** (S27_HQ_1 9, BEACHAREA 61, FACTORYAREA 84 Knoten):
+- Ende 0, Kopf 0, Punkte 0, 2BOX 0 verschieden.
+- **Kategorien 0 verschieden:** Die Flaggen des ROMs stimmen mit der Port-Lesart „Kategorie c = Datei-Byte c“ überein.
+- (1204) hatte das über die Gültigkeit der Nachfolger erschlossen (749/749 gegen 684/749); jetzt ist es durch Ausführen des ROMs belegt.
+- Der Rückwärts-Eindruck aus (1201) kam von der Ablage im Satz, nicht von der Bedeutung.
+- Kontrollarm (Versatz +2): alle 154 Knoten in den Fehlerpfad.
+
+**Stand:** 22 Prüfungen, 0 Abweichungen. Regression err=0.
+
+**Damit nachweislich gleich gelesen:** TL (1215), LGTS (1216), GBSP (1217), BSPG (1218), ROAS (1219).

@@ -2,7 +2,7 @@
 ROM     ?= ../../dump_v2/cd1/1ST_READ.BIN
 PY      ?= python3
 CFLAGS  ?= -O1 -g -w -std=gnu11 -frounding-math -I.
-ENTRIES  = 8c0b6cc4 8c0b6d16 8c0a8198 8c097a9a 8c0963de 8c03a1d0 8c124170 8c124210 8c0f2cb0 8c0f2748 8c0f27f4 8c0f2860 8c098d44 8c0ba718 8c0b9df8 8c0bc3c0 8c0bbaa0
+ENTRIES  = 8c0b6cc4 8c0b6d16 8c0a8198 8c097a9a 8c0963de 8c03a1d0 8c124170 8c124210 8c0f2cb0 8c0f2748 8c0f27f4 8c0f2860 8c098d44 8c0ba718 8c0b9df8 8c0bc3c0 8c0bbaa0 8c0ba8d8
 
 all: bench
 

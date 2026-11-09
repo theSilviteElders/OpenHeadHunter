@@ -1,5 +1,6 @@
 /* hero_gear.c -- see hero_gear.h. */
 #include "hero_gear.h"
+#include "dc_rng.h"
 #include "object.h"
 #include "kamui2.h"
 #include "quick_select.h"
@@ -45,7 +46,11 @@ void hero_gear_set_goggles(int on, int mode)
     if (trace()) fprintf(stderr, "[gear] API[552] goggles %d (mode %d) -> %d\n", on, mode, s_goggles);
 }
 
-void hero_gear_level_reset(void) { s_goggles = 0; }
+void hero_gear_level_reset(void)
+{
+    s_goggles = 0;
+    dc_srand(DC_RNG_LEVEL_SEED);   /* (1212) FUN_8c094e6c also seeds the RNG: FUN_8c0b6c14(0x3039) */
+}
 
 void hero_gear_tick(struct GameObject *hero)
 {

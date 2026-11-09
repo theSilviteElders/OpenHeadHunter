@@ -12,6 +12,7 @@
 #include "../sh4rt.h"
 #include "../../src/traffic_geom.h"
 #include "../../src/dc_rng.h"
+#include "../../src/bike_drive_math.h"
 
 #define SCR 0x8ce00000u   /* argument scratch area, well below the stack */
 
@@ -214,6 +215,54 @@ static int t_dcrng(void)
     return diff == 0 && mx <= 1.2e-7;
 }
 
+/* (1212) bike drivetrain helpers: src/bike_drive_math.h + bike_drive_torque */
+static int t_bike(void)
+{
+    int ok = 1; double mx; char ex[200];
+    mx = 0; ex[0] = 0;
+    for (int k = 0; k <= 30000; k++) {
+        float rpm = -500.0f + 14500.0f * (float)k / 30000.0f;
+        rom_call(0x8c0f2cb0u, 0, 0, &rpm, 1);
+        float r = fr0(), p = brk(bike_torque_curve(rpm));
+        double e = fabs(r - p);
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "rpm %.1f: ROM %.7g Port %.7g", rpm, r, p); }
+    }
+    ok &= report("FUN_8c0f2cb0 Drehmomentkurve", mx, 1e-4, ex);
+    mx = 0; ex[0] = 0;
+    for (int k = 0; k < 20000; k++) {
+        float v = urand(-3, 3), lo = urand(-2, 1), hi = urand(-1, 2), fa[2] = { lo, hi };
+        sh4_wf(SCR, v); uint32_t ia[1] = { SCR };
+        rom_call(0x8c0f2748u, ia, 1, fa, 2);
+        float r = sh4_rf(SCR), p = brk(clampf(v, lo, hi));
+        double e = fabs(r - p);
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "v %.4g lo %.4g hi %.4g: ROM %.4g Port %.4g", v, lo, hi, r, p); }
+    }
+    ok &= report("FUN_8c0f2748 Klemmen (in-place)", mx, 0, ex);
+    mx = 0; ex[0] = 0;
+    for (int k = 0; k < 20000; k++) {
+        float v = urand(-100, 100), tg = urand(-100, 100), rate = urand(0, 20), fa[2] = { tg, rate };
+        sh4_wf(SCR, v); uint32_t ia[1] = { SCR };
+        rom_call(0x8c0f27f4u, ia, 1, fa, 2);
+        float r = sh4_rf(SCR), p = v; ramp(&p, tg, rate); p = brk(p);
+        double e = fabs(r - p);
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "v %.4g Ziel %.4g Rate %.4g: ROM %.6g Port %.6g", v, tg, rate, r, p); }
+    }
+    ok &= report("FUN_8c0f27f4 Rampe", mx, 1e-5, ex);
+    mx = 0; ex[0] = 0;
+    for (int k = 0; k < 20000; k++) {
+        float val = urand(-100, 100), vel = urand(-100, 100), tg = urand(-100, 100), rate = urand(0, 20), kk = urand(-0.5f, 1.5f);
+        float fa[3] = { tg, rate, kk };
+        sh4_wf(SCR, val); sh4_wf(SCR + 4, vel); uint32_t ia[2] = { SCR, SCR + 4 };
+        rom_call(0x8c0f2860u, ia, 2, fa, 3);
+        float r0v = sh4_rf(SCR), r1v = sh4_rf(SCR + 4), p0 = val, p1 = vel;
+        spring(&p0, &p1, tg, rate, kk); p0 = brk(p0);
+        double e = fmax(fabs(r0v - p0), fabs(r1v - p1));
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "ROM (%.6g,%.6g) Port (%.6g,%.6g)", r0v, r1v, p0, p1); }
+    }
+    ok &= report("FUN_8c0f2860 Feder", mx, 1e-4, ex);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -228,6 +277,7 @@ int main(int argc, char **argv)
     bad += !t_trig(0x8c124210u, "FUN_8c124210 asin (API[80])", asinf);
     bad += !t_rng();
     bad += !t_dcrng();
+    bad += !t_bike();
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

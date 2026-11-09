@@ -70167,3 +70167,14 @@ Regression err=0, Kampftest 10.
 
 - `sdk/external/aob_viewer/aob_parser.c` `parse_bwgt_block`: Das Ziel ist jetzt `vert_base + primary_idx`, nicht mehr `vert_base + i`. Damit gilt dieselbe Regel wie im ROM (FUN_8c0102d0) und im Spielweg (1234).
 - `AOB_APPLY_BWGT=1` (Vorgabe aus) in der Ruhepose von JACKHALFACTION: 0 Pixel Unterschied. In der Bindungspose fallen Ziel und BPNT-Mischung zusammen; sichtbar wird es erst bei gebeugten Gelenken (siehe die Spielmessung in (1234)).
+
+## (1236) NLNK = Knochen je NOLK-Gruppe; Normalenknochen = Vertexknochen bei jeder Ecke -- als Ursache der Lichtkante (1184) ausgeschlossen
+
+- **Format:** NLNK ist keine Lauftabelle über Normalen. Seine Einträge sind (Knochenplatz, **Zahl der NOLK-Gruppen**).
+  - Belege: All_Head (6, 59) bei 59 NOLK-Einträgen; HalfAction_Body 20 Einträge mit der Summe 25 = NOLK-Zahl 25.
+  - NOLK läuft über die NVER-Normalen: In 134 von 134 Objekten (Jack + 60 Gegnermodelle) ist die Summe der NOLK-Anzahlen gleich der NVER-Zahl. Das bestätigt (1185).
+  - Jede Normale hat damit einen eigenen Knochen: Normale → NOLK-Gruppe → NLNK-Knochen.
+- **Der Port** dreht die Normale einer Ecke mit dem Knochen ihres Vertex (`bm` aus LINK).
+- **Gemessen** (`.claude/work/nlnk_check2.py`): Bei JACKHALFACTION haben 9946 von 9946 Ecken denselben Knochen für Vertex und Normale; bei allen ENEMIES-Modellen ebenfalls (siehe Ausgabe oben).
+- Die Vereinfachung ist also gleichwertig, und NLNK erklärt die Lichtkante auf der Gesichtsmitte nicht. Es bleiben die übrigen Kandidaten aus (1184): Lichtlage, Spiegelung (661).
+- Am ROM-Weg gelesen: FUN_8c0c7aa0 dreht für ENVM alle Normalen mit einer Matrix (G_8c26f2a0); FUN_8c0c7216 bringt die Lichter in den Modellraum.

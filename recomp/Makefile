@@ -1,0 +1,25 @@
+# recomp/ -- static SH-4 -> C reference and test bench (1210)
+ROM     ?= ../../dump_v2/cd1/1ST_READ.BIN
+PY      ?= python3
+CFLAGS  ?= -O1 -g -w -std=gnu11 -frounding-math -I.
+ENTRIES  = 8c0b6cc4 8c0b6d16 8c0a8198 8c097a9a 8c0963de 8c03a1d0 8c124170 8c124210
+
+all: bench
+
+build/entries.txt:
+	mkdir -p build
+	ls ../../ghidra_output/cd1/1ST_READ.BIN/ | sed -n 's/^FUN_\(8c[0-9a-f]*\)\.c$$/\1/p' | sort -u > $@
+
+build/rom_funcs.c: sh4rec.py build/entries.txt extra_entries.txt Makefile
+	$(PY) sh4rec.py --rom $(ROM) --entries-file build/entries.txt --extra extra_entries.txt --out $@ $(ENTRIES)
+
+build/bench: bench/bench.c build/rom_funcs.c sh4rt.c sh4rt.h ../src/traffic_geom.h
+	$(CC) $(CFLAGS) -o $@ bench/bench.c build/rom_funcs.c sh4rt.c -lm
+
+bench: build/bench
+	./build/bench $(ROM)
+
+clean:
+	rm -rf build
+
+.PHONY: all bench clean

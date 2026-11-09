@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "traffic.h"
+#include "traffic_geom.h"
 #include "asw_loader.h"
 #include "video_mode.h"
 #include "asb_vm.h"
@@ -85,26 +86,7 @@ static int   s_tl_prev_green[3] = { 0, 0, 0 };   /* (1203) */
  * Die Klemmung unten ist deshalb als ZUTAT beschriftet -- dieser Port
  * braucht sie, das ROM hat sie nicht. */
 
-/* FUN_8c0a8198: Abstand zweier Punkte in der Bodenebene. */
-static float hh_dist2d(const float a[3], const float b[3])
-{
-    float dx = a[0] - b[0], dz = a[2] - b[2];
-    return sqrtf(dx * dx + dz * dz);
-}
-
-/* FUN_8c097a9a: Parameter des naechsten Punktes auf der Strecke A->B,
- * in XZ. Rueckgabe ungeklemmt wie im ROM. `out_ok` meldet die
- * Nullstrecke, gegen die das ROM nicht sichert -- der Aufrufer hier muss. */
-static float hh_seg_t(const float A[3], const float B[3], const float P[3],
-                      int *out_ok)
-{
-    float dx = B[0] - A[0], dz = B[2] - A[2];
-    float px = P[0] - A[0], pz = P[2] - A[2];
-    float dd = dx * dx + dz * dz;
-    if (dd < 1e-9f) { if (out_ok) *out_ok = 0; return 0.0f; }
-    if (out_ok) *out_ok = 1;
-    return (px * dx + pz * dz) / dd;
-}
+/* FUN_8c0a8198 / FUN_8c097a9a / FUN_8c03a1d0 / FUN_8c0963de: src/traffic_geom.h (1210) */
 
 static const float s_ride_height[17] = {
     37.000f, 34.400f, 34.500f, 34.500f, 34.500f, 34.500f, 37.000f, 32.600f,
@@ -841,13 +823,6 @@ static void traffic_follow(float dt)
     }
 }
 
-/* (1206) FUN_8c03a1d0: quadratic Bezier by de Casteljau in the ground plane */
-static void bez_eval(const float bz[3][2], float u, float out[2])
-{
-    float ax = bz[0][0] + (bz[1][0] - bz[0][0]) * u, az = bz[0][1] + (bz[1][1] - bz[0][1]) * u;
-    float bx = bz[1][0] + (bz[2][0] - bz[1][0]) * u, bzz = bz[1][1] + (bz[2][1] - bz[1][1]) * u;
-    out[0] = ax + (bx - ax) * u; out[1] = az + (bzz - az) * u;
-}
 /* point p offset sideways by off along (dz,-dx) of the segment a->b, xz */
 static void lane_shift(const float a[3], const float b[3], float off, float out[2], const float p[3])
 {
@@ -881,12 +856,10 @@ static void car_build_curve(TrafficCar *c, int old_road, float old_off, const fl
     lane_shift(b0, b1, c->lane_off, B0, b0); lane_shift(b0, b1, c->lane_off, B1, b1);
     c->bz[0][0] = start[0]; c->bz[0][1] = start[2];
     c->bz[2][0] = B0[0];    c->bz[2][1] = B0[1];
-    float rx = A1[0] - A0[0], rz = A1[1] - A0[1], sx = B1[0] - B0[0], sz = B1[1] - B0[1];
-    float den = rx * sz - rz * sx;
     int ok = 0;
-    if (fabsf(den) > 1e-6f) {
-        float t = ((B0[0] - A0[0]) * sz - (B0[1] - A0[1]) * sx) / den;
-        float X = A0[0] + rx * t, Z = A0[1] + rz * t;
+    float X_[2];
+    if (hh_line_isect(A0, A1, B0, B1, X_)) {
+        float X = X_[0], Z = X_[1];
         float ex = B0[0] - A1[0], ez = B0[1] - A1[1], ee = ex * ex + ez * ez;
         if (ee > 1e-6f) {
             float u = ((X - A1[0]) * ex + (Z - A1[1]) * ez) / ee;

@@ -1,0 +1,197 @@
+/* bench.c -- run port functions against the recompiled ROM functions (1210).
+ *
+ * Every test feeds the same random inputs to the ROM function (through
+ * recomp/sh4rec.py's C) and to the port's implementation, and prints the
+ * largest deviation together with one example, so a pass is a number, not
+ * a word.  Build and run: make -C recomp bench && recomp/build/bench <rom>
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <fenv.h>
+#include "../sh4rt.h"
+#include "../../src/traffic_geom.h"
+
+#define SCR 0x8ce00000u   /* argument scratch area, well below the stack */
+
+static SH4 C;
+static uint32_t s_rng = 12345;
+static float urand(float lo, float hi)
+{
+    s_rng = s_rng * 1103515245u + 12345u;
+    return lo + (hi - lo) * (float)((s_rng >> 8) & 0xffffff) / 16777216.0f;
+}
+
+/* call a ROM function with int args r4..r7 and float args fr4..fr11 */
+static void rom_call(uint32_t fn, const uint32_t *ia, int ni, const float *fa, int nf)
+{
+    uint32_t sp = C.r[15];
+    for (int i = 0; i < ni; i++) C.r[4 + i] = ia[i];
+    for (int i = 0; i < nf; i++) C.fr[4 + i] = sh4_b(fa[i]);
+    C.pr = 0xdeadbeefu;
+    sh4_call(&C, fn);
+    if (C.r[15] != sp) { fprintf(stderr, "Stapel nach %08x verschoben: %08x -> %08x\n", fn, sp, C.r[15]); exit(1); }
+    fesetround(FE_TONEAREST);   /* the port side runs as the game does, not in the ROM's round-to-zero */
+}
+
+/* control arm: BENCH_BREAK=1 perturbs every port result by 1e-3 (relative),
+ * so a bench that cannot tell them apart shows itself */
+static float brk(float v)
+{
+    static int b = -1;
+    if (b < 0) { const char *e = getenv("BENCH_BREAK"); b = e && e[0] == '1'; }
+    return b ? v * 1.001f + 0.01f : v;
+}
+static float fr0(void) { return sh4_f(C.fr[0]); }
+
+static void put3(uint32_t a, const float v[3]) { for (int i = 0; i < 3; i++) sh4_wf(a + 4 * i, v[i]); }
+static void put2(uint32_t a, const float v[2]) { sh4_wf(a, v[0]); sh4_wf(a + 4, v[1]); }
+
+static int report(const char *name, double maxerr, double tol, const char *ex)
+{
+    int ok = maxerr <= tol;
+    printf("%-34s %s  groesste Abweichung %.3g (Grenze %.3g)%s%s\n", name, ok ? "GLEICH " : "ANDERS ",
+           maxerr, tol, ex[0] ? "  z.B. " : "", ex);
+    return ok;
+}
+
+static int t_dist(void)
+{
+    double mx = 0; char ex[160] = "";
+    for (int k = 0; k < 20000; k++) {
+        float a[3] = { urand(-2e4f, 2e4f), urand(-500, 500), urand(-2e4f, 2e4f) };
+        float b[3] = { urand(-2e4f, 2e4f), urand(-500, 500), urand(-2e4f, 2e4f) };
+        float a2[2] = { a[0], a[2] }, b2[2] = { b[0], b[2] };
+        put2(SCR, a2); put2(SCR + 0x10, b2);
+        uint32_t ia[2] = { SCR, SCR + 0x10 };
+        rom_call(0x8c0a8198u, ia, 2, 0, 0);
+        float r = fr0(), p = brk(hh_dist2d(a, b));
+        double e = fabs(r - p) / fmax(1.0, fabs(r));
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "ROM %.6g Port %.6g", r, p); }
+    }
+    return report("FUN_8c0a8198 Bodenabstand", mx, 1e-6, ex);
+}
+
+static int t_seg(void)
+{
+    double mx = 0; char ex[160] = "";
+    for (int k = 0; k < 20000; k++) {
+        float A[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) }, B[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) };
+        float P[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) };
+        put3(SCR, A); put3(SCR + 0x10, B); put3(SCR + 0x20, P);
+        uint32_t ia[3] = { SCR, SCR + 0x10, SCR + 0x20 };
+        rom_call(0x8c097a9au, ia, 3, 0, 0);
+        int ok; float r = fr0(), p = brk(hh_seg_t(A, B, P, &ok));
+        if (!ok) continue;
+        double e = fabs(r - p) / fmax(1.0, fabs(r));
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "ROM %.6g Port %.6g", r, p); }
+    }
+    return report("FUN_8c097a9a Projektion auf A->B", mx, 1e-5, ex);
+}
+
+static int t_bez(void)
+{
+    double mx = 0; char ex[160] = "";
+    for (int k = 0; k < 20000; k++) {
+        float bz[3][2];
+        for (int i = 0; i < 3; i++) { bz[i][0] = urand(-3e4f, 3e4f); bz[i][1] = urand(-3e4f, 3e4f); }
+        float u = urand(0, 1);
+        put2(SCR + 0x10, bz[0]); put2(SCR + 0x20, bz[1]); put2(SCR + 0x30, bz[2]);
+        uint32_t ia[4] = { SCR, SCR + 0x10, SCR + 0x20, SCR + 0x30 };
+        rom_call(0x8c03a1d0u, ia, 4, &u, 1);
+        float r[2] = { sh4_rf(SCR), sh4_rf(SCR + 4) }, p[2];
+        bez_eval(bz, u, p); p[0] = brk(p[0]);
+        double e = fmax(fabs(r[0] - p[0]), fabs(r[1] - p[1])) / 3e4;
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "ROM (%.6g,%.6g) Port (%.6g,%.6g)", r[0], r[1], p[0], p[1]); }
+    }
+    return report("FUN_8c03a1d0 Bezier (de Casteljau)", mx, 1e-6, ex);
+}
+
+static int t_isect(void)
+{
+    double mx = 0; char ex[200] = ""; int disagree = 0, n = 0;
+    for (int k = 0; k < 20000; k++) {
+        float A0[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) }, A1[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) };
+        float B0[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) }, B1[3] = { urand(-1e4f, 1e4f), 0, urand(-1e4f, 1e4f) };
+        put3(SCR, A0); put3(SCR + 0x10, A1); put3(SCR + 0x20, B0); put3(SCR + 0x30, B1);
+        uint32_t ia[4] = { SCR, SCR + 0x10, SCR + 0x20, SCR + 0x30 };
+        rom_call(0x8c0963deu, ia, 4, 0, 0);
+        int rok = (int)C.r[0];
+        float r[2] = { sh4_rf(SCR), sh4_rf(SCR + 8) };
+        float a0[2] = { A0[0], A0[2] }, a1[2] = { A1[0], A1[2] }, b0[2] = { B0[0], B0[2] }, b1[2] = { B1[0], B1[2] }, p[2];
+        int pok = hh_line_isect(a0, a1, b0, b1, p); p[0] = brk(p[0]);
+        n++;
+        if ((rok != 0) != pok) {
+            if (!disagree) snprintf(ex, sizeof ex, "Rueckgabe ROM %d Port %d", rok, pok);
+            disagree++; continue;
+        }
+        if (!pok) continue;
+        double e = fmax(fabs(r[0] - p[0]), fabs(r[1] - p[1])) / fmax(1e4, fmax(fabs(p[0]), fabs(p[1])));
+        if (e > mx && !disagree) { mx = e; snprintf(ex, sizeof ex, "ROM (%.6g,%.6g) Port (%.6g,%.6g)", r[0], r[1], p[0], p[1]); }
+    }
+    printf("   Linienschnitt: Rueckgabe verschieden in %d von %d Faellen\n", disagree, n);
+    return report("FUN_8c0963de Linienschnitt", disagree ? 1.0 : mx, 1e-4, ex);
+}
+
+/* API[79]/[80]: FUN_8c124170 (acos) / FUN_8c124210 (asin) against the
+ * port's acosf/asinf (asb_api.c api_079/api_080) */
+static int t_trig(uint32_t fn, const char *name, float (*port)(float))
+{
+    double mx = 0; char ex[160] = "";
+    for (int k = 0; k <= 20000; k++) {
+        float x = -1.0f + 2.0f * (float)k / 20000.0f;
+        rom_call(fn, 0, 0, &x, 1);
+        float r = fr0(), p = brk(port(x));
+        double e = fabs(r - p);
+        if (e > mx) { mx = e; snprintf(ex, sizeof ex, "x %.6f: ROM %.9g Port %.9g", x, r, p); }
+    }
+    return report(name, mx, 2e-6, ex);
+}
+
+static int t_rng(void)
+{
+    /* FUN_8c0b6cc4(lo, hi) -- compare the RANGE with the port's dc_rand
+     * (rat_pool.c: lo + rand() % (hi - lo)) */
+    static const int cases[][2] = { { 0, 10 }, { -5, 5 }, { -30, 30 }, { 0, 1 } };
+    int ok_all = 1;
+    WR32(&C, 0x8c25c208u, 1);
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        int lo = cases[k][0], hi = cases[k][1], mn = 1 << 30, mxv = -(1 << 30);
+        for (int i = 0; i < 50000; i++) {
+            uint32_t ia[2] = { (uint32_t)lo, (uint32_t)hi };
+            rom_call(0x8c0b6cc4u, ia, 2, 0, 0);
+            int v = (int32_t)C.r[0];
+            if (v < mn) mn = v; if (v > mxv) mxv = v;
+        }
+        int pmn = lo, pmx = hi - 1;   /* port: lo + rand() % (hi - lo) */
+        int same = (mn == pmn && mxv == pmx);
+        ok_all &= same;
+        printf("FUN_8c0b6cc4(%d, %d)                %s  ROM-Bereich [%d, %d], Port dc_rand [%d, %d]\n",
+               lo, hi, same ? "GLEICH " : "ANDERS ", mn, mxv, pmn, pmx);
+    }
+    float fmn = 1e9f, fmx = -1e9f;
+    for (int i = 0; i < 50000; i++) { rom_call(0x8c0b6d16u, 0, 0, 0, 0); float f = fr0(); if (f < fmn) fmn = f; if (f > fmx) fmx = f; }
+    printf("FUN_8c0b6d16 frand()                     ROM-Bereich [%.6f, %.6f]\n", fmn, fmx);
+    uint32_t seed = 1; WR32(&C, 0x8c25c208u, seed);
+    printf("   LCG-Folge ab Saat 1 (Speicher 0x8c25c208):");
+    for (int i = 0; i < 6; i++) { uint32_t ia[2] = { 0, 1000000 }; rom_call(0x8c0b6cc4u, ia, 2, 0, 0); printf(" %u", RD32(&C, 0x8c25c208u)); }
+    printf("\n");
+    return ok_all;
+}
+
+int main(int argc, char **argv)
+{
+    const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
+    if (sh4_init(rom)) { fprintf(stderr, "ROM %s nicht lesbar\n", rom); return 1; }
+    sh4_reset_cpu(&C);
+    int bad = 0;
+    bad += !t_dist();
+    bad += !t_seg();
+    bad += !t_bez();
+    bad += !t_isect();
+    bad += !t_trig(0x8c124170u, "FUN_8c124170 acos (API[79])", acosf);
+    bad += !t_trig(0x8c124210u, "FUN_8c124210 asin (API[80])", asinf);
+    bad += !t_rng();
+    printf("%d Pruefung(en) mit Abweichung\n", bad);
+    return 0;
+}

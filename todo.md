@@ -70250,3 +70250,8 @@ Regression err=0.
 - **Stehende Autos geprüft:** Auto 0 steht ab Bild 3335 etwa 700 Bilder in der Kreuzung zu S55. `[redwho]` zeigt, dass es die rote Ampel der Gruppe 0 ist (Phase 1 → 100, grün = 0). Ein Zyklus dauert etwa 18 s; das ist kein Patt.
 
 Regression err=0.
+
+**Nachtrag (1238) — Feld `+0x50`:** Es ist die **Spurwechselflagge** (FUN_8c03ae0a 0x8c03b770..0x8c03b882).
+- Ist der Seitenabstand zur Spurlinie größer als 10, wird `+0x50 = 1` gesetzt, und der Lenkanteil rampt hoch: `+0x58` zählt bis 10, `+0x5c` += 0,1·(…). Darunter wird die Flagge wieder 0 (dabei `+0xf8 = 0`).
+- Ein Auto im Spurwechsel ist damit für alle Autos seiner Straße ein Kandidat, ganz gleich welche Spur.
+- Der Port setzt die Spur sofort (`car_pick_lane`, kein seitliches Einfädeln). Der Fall kann im Port nicht auftreten und bleibt ungebaut, bis das Einfädeln gebaut ist.

@@ -70178,3 +70178,38 @@ Regression err=0, Kampftest 10.
 - **Gemessen** (`.claude/work/nlnk_check2.py`): Bei JACKHALFACTION haben 9946 von 9946 Ecken denselben Knochen für Vertex und Normale; bei allen ENEMIES-Modellen ebenfalls (siehe Ausgabe oben).
 - Die Vereinfachung ist also gleichwertig, und NLNK erklärt die Lichtkante auf der Gesichtsmitte nicht. Es bleiben die übrigen Kandidaten aus (1184): Lichtlage, Spiegelung (661).
 - Am ROM-Weg gelesen: FUN_8c0c7aa0 dreht für ENVM alle Normalen mit einer Matrix (G_8c26f2a0); FUN_8c0c7216 bringt die Lichter in den Modellraum.
+
+## (1237) Verkehr: Vordermann über die Kreuzung nach ROM -- S36_BA 468 Überlappungsbilder → 0; Drehsprung aus (1209) ist seit (1214) weg
+
+**Drehsprung (1209):** `HH_TRAFFIC_GAP_TRACE=2000` in S36_BA: Drehung je Bild höchstens 0,12 rad mit Hinterpunkt-Körper (1214), 0,14 ohne; kein Bild über 0,2. Erledigt.
+
+**Neu gefunden:** S36_BA hatte bis Bild 2000 **468 Paarbilder unter 150** (Autos ineinander), kleinster Abstand gleicher Spur 61. In (1205) waren es 0 bzw. 274; das Szenario hat sich seither verschoben (Zufallsgenerator (1211), Tempo (1209)).
+- Neue Spur `HH_TRAFFIC_WATCH=<von>:<bis>`.
+- Ablauf: Auto 1 fährt bei Bild 1405 von Straße 23 in die Kreuzung zu Straße 22. Dort steht Auto 3; die Regel „Abstand < 50 → Tempo des Vordermanns“ setzt Auto 1 auf 93.
+- Auto 2 fährt auf Straße 23 mit 2175 hinterher. Es sah Auto 1 nicht mehr, weil der Port nur „gleiche Straße, gleiche Spur“ prüfte, und fuhr hinein.
+
+**ROM** (FUN_8c03ae0a 0x8c03cde0..0x8c03cf32; S[0x54] = der andere, S[0x58] = ich; +0x84 Kreuzung, +0x78 Straße, +0x80 Spur, +0xb0/+0xb4 Straße/Spur vor der Kreuzung). Ein anderer zählt als Kandidat, wenn:
+1. er nicht in der Kreuzung ist, auf meiner Straße fährt und `+0x50 != 0` (Feld nicht gedeutet);
+2. er nicht in der Kreuzung ist, auf meiner Straße und meiner Spur fährt;
+3. **er in der Kreuzung ist, ich nicht, und seine alte Straße meine ist** (0x8c03ce44..0x8c03ceb8, mit Spurvergleich alte Spur);
+4. beide in der Kreuzung sind und von **verschiedenen** alten Straßen kommen (Querverkehr);
+5. beide in der Kreuzung sind und dieselbe alte Straße und Spur haben.
+
+Danach prüft ein Geometrietest die vier Ecken des anderen gegen meine Fahrtlinie (Kreuzprodukte 0x8c03cff8..0x8c03d07c).
+
+**Gebaut** (`traffic.c`):
+- `TrafficCar.old_road/old_off` werden beim Kreuzungseintritt gesetzt.
+- Die Folgelogik nimmt die Fälle 3 (mit gleicher alter Spur) und 5 dazu.
+- Ein Auto in der Kreuzung, das in meine Straße einbiegt, gilt nicht mehr als Vordermann.
+- Fall 4 (Querverkehr) braucht den Eckentest und ist nicht gebaut.
+- Kontrollarm `HH_TRAFFIC_JCT_LEAD=0`.
+
+**Messung** (bis Bild 2000; Paarbilder unter 150 / kleinster Abstand gleicher Spur / langsame Fahrzeugbilder):
+
+| Level | alt | neu |
+|---|---|---|
+| S36_BA (61) | 468 / 61 / 1928 | **0 / 642 / 1613** |
+| E2_HQ_1 (13) | 0 / 701 / 528 | 0 / 701 / 528 |
+| FACTORYAREA (57) | 0 / 151 / 7377 | 0 / **746** / 7176 |
+
+Regression err=0.

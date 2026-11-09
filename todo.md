@@ -70007,3 +70007,20 @@ Regression err=0, Kampftest 10.
 **Nicht geändert**, weil das ohne sichtbaren Gewinn Kugeln, Sortierung und Lichtauswahl je Objekt anfassen würde.
 
 Regression err=0.
+
+## (1228) Nachtrag zu (1227): Die 2DOB-Regel gilt korpusweit; E2_HQ_1 ist im Weltlader-Vergleich objektgleich
+
+**Korpus** (72 verschiedene .ASW, alle Objekte mit POS_ und POIN, ohne MATR; Rohvertex-Schwerpunkt c, Objektradius r):
+- 2DOB: 5504 lokal (|c| ≤ r und näher an 0 als an POS_). Dazu 26, die das Maß als „Welt“ einstuft: hängende Billboards wie Lampen (c = (0, −615, 0) bei POS_ (−57 959, 739, 31 749)), also ebenfalls lokal mit Höhenversatz. **5530/5530 lokal.**
+- 3D: 31 910 in Weltkoordinaten. 69 sind uneindeutig: riesige Objekte, deren Radius den Ursprung einschließt und deren POS_ nicht beim Schwerpunkt liegt (FACTORYAREA). Kein klar lokales 3D-Objekt.
+- Die Regel „2DOB = lokale Vertizes um den Drehpunkt POS_, sonst Weltkoordinaten“ steht damit korpusweit. Der Kommentar „pro Objekt verschieden, nicht ausgelesen“ in `asw_loader.c` ist überholt; der Port erreicht das Ergebnis über Abzug + (1169).
+- Ein früher Lauf hing in einer Endlosschleife (`find('OBJE')` = −1 → `i = 3`). Das Skript bricht jetzt dort ab.
+
+**Weltlader-Vergleich E2_HQ_1** (Index 13, `HH_ASW_SUBPOS=0`, objektweise `BENCH_OBJ_TRACE`/`HH_AOB_SUM_OBJ`):
+- 290 von 290 Geometrieobjekten gleich (Positionshash und Eckenzahl).
+- Unterschiede gibt es nur dort, wo der Port etwas hinzufügt oder der Prüfstand mitzählt:
+  - `Ground Object`: der Port erfindet 55 Indizes;
+  - 22 POIN nach dem letzten OBJE, also kein Geometrieobjekt; der ROM-Zähler des Prüfstands rechnet sie mit.
+- UVVE und ARGB bitgleich.
+
+**FACTORYAREA** ist im Prüfstand noch nicht prüfbar: Der ROM-Lader bricht bei Byte 598 407 mit „Not enough entries in animation texture list“ ab, weil ihm die Texturanimationsliste fehlt, die das Spiel vorher füllt.

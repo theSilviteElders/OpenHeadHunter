@@ -1989,13 +1989,34 @@ static int aob_load_data(const uint8_t *data, int file_size,
          * aligned, without storing anything (nothing reads vert_bones[]
          * anymore). */
         case TAG('B','W','G','T'): {
+            /* (1234) stored now -- see AOBModel.bwgt_* */
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, file_size)) break;
+            int vbase = model->last_vert_start, pbase = model->last_bpnt_start;
             for (uint16_t i = 0; i < cnt; i++) {
-                offset += 2 + 4; /* primary_idx + weight */
-                uint16_t child_cnt = 0;
+                uint16_t tgt = 0; float w0 = 0; uint16_t child_cnt = 0;
+                if (!buf_read(&tgt, 2, 1, data, &offset, file_size)) break;
+                if (!buf_read(&w0, 4, 1, data, &offset, file_size)) break;
                 if (!buf_read(&child_cnt, 2, 1, data, &offset, file_size)) break;
-                offset += (int)child_cnt * (2 + 4);
+                int e = (model->bwgt_count < AOB_MAX_BWGT) ? model->bwgt_count++ : -1;
+                if (e >= 0) {
+                    model->bwgt_target[e] = vbase + tgt;
+                    model->bwgt_w0[e] = w0;
+                    model->bwgt_ch_start[e] = model->bwgt_ch_count;
+                    model->bwgt_ch_n[e] = 0;
+                    if (vbase + tgt < AOB_MAX_VERTICES) model->vert_bwgt[vbase + tgt] = (uint16_t)(e + 1);
+                }
+                for (uint16_t j = 0; j < child_cnt; j++) {
+                    uint16_t bp = 0; float w = 0;
+                    if (!buf_read(&bp, 2, 1, data, &offset, file_size)) break;
+                    if (!buf_read(&w, 4, 1, data, &offset, file_size)) break;
+                    if (e >= 0 && model->bwgt_ch_count < AOB_MAX_BWGT_CH) {
+                        model->bwgt_ch_bpnt[model->bwgt_ch_count] = pbase + bp;
+                        model->bwgt_ch_w[model->bwgt_ch_count] = w;
+                        model->bwgt_ch_count++;
+                        model->bwgt_ch_n[e]++;
+                    }
+                }
             }
             break;
         }
@@ -2071,6 +2092,16 @@ static int aob_load_data(const uint8_t *data, int file_size,
              * stay aligned. */
             int end_off;
             int n = parse_poin_verts(data, offset, file_size, tmp_scratch, AOB_MAX_VERTICES, &end_off);
+            if (tag == TAG('B','P','N','T')) {   /* (1234) keep the bone points */
+                model->last_bpnt_start = model->bpnt_count;
+                for (int k = 0; k < n && model->bpnt_count < AOB_MAX_BPNT; k++) {
+                    model->bpnt[model->bpnt_count][0] = tmp_scratch[k].x;
+                    model->bpnt[model->bpnt_count][1] = tmp_scratch[k].y;
+                    model->bpnt[model->bpnt_count][2] = tmp_scratch[k].z;
+                    model->bpnt_owner_bone[model->bpnt_count] = -1;
+                    model->bpnt_count++;
+                }
+            }
             if (cur_hull >= 0) {   /* (1055) inside COLS: the hull's points */
                 for (int k = 0; k < n && model->hull_nverts < AOB_MAX_HULL_VERTS; k++) {
                     model->hull_verts[model->hull_nverts][0] = tmp_scratch[k].x;
@@ -2090,6 +2121,14 @@ static int aob_load_data(const uint8_t *data, int file_size,
         case TAG('B','L','N','K'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
+            if (tag == TAG('B','L','N','K') && model->n_blnk_blocks < AOB_MAX_BLNK_BLOCKS) {   /* (1234) */
+                int bb = model->n_blnk_blocks++;
+                model->blnk_base[bb] = model->last_bpnt_start;
+                int nr = 0;
+                for (int i = 0; i < (int)cnt && offset + 4 * (i + 1) <= file_size; i++)
+                    if (nr < AOB_MAX_LINK_RUNS) memcpy(&model->blnk_runs[bb][nr++], data + offset + 4 * i, 4);
+                model->blnk_n_runs[bb] = nr;
+            }
             offset += (int)cnt * 4;
             break;
         }
@@ -2396,6 +2435,18 @@ done:
                     model->vert_2d[vi] = model->link_block_2d[b];
                 }
             }
+        }
+    }
+
+    /* (1234) BLNK runs -> bpnt_owner_bone[], exactly like LINK above */
+    for (int b = 0; b < model->n_blnk_blocks; b++) {
+        int cursor = 0, base = model->blnk_base[b];
+        for (int i = 0; i < model->blnk_n_runs[b]; i++) {
+            uint32_t raw = model->blnk_runs[b][i];
+            int slot = (int)(raw & 0xFFFF), run_len = (int)((raw >> 16) & 0xFFFF);
+            for (int j = 0; j < run_len; j++, cursor++)
+                if (base + cursor >= 0 && base + cursor < model->bpnt_count)
+                    model->bpnt_owner_bone[base + cursor] = (int16_t)slot;
         }
     }
 
@@ -3571,6 +3622,50 @@ const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const floa
     return m;
 }
 
+int aob_bwgt_world(const AOBModel *model, int vi, const float *fallback_m, float out[3])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BWGT"); on = !(e && e[0] == '0'); }
+    if (!on || vi < 0 || vi >= AOB_MAX_VERTICES || vi >= model->vertex_count) return 0;
+    int e = (int)model->vert_bwgt[vi] - 1;
+    if (e < 0 || e >= model->bwgt_count) return 0;
+    const float *bm = aob_resolve_vertex_matrix(model, vi, fallback_m);
+    float t[3];
+    aob_xform_point(bm, model->vertices[vi].x, model->vertices[vi].y, model->vertices[vi].z, &t[0], &t[1], &t[2]);
+    float w0 = model->bwgt_w0[e];
+    out[0] = w0 * t[0]; out[1] = w0 * t[1]; out[2] = w0 * t[2];
+    for (int c = 0; c < model->bwgt_ch_n[e]; c++) {
+        int k = model->bwgt_ch_start[e] + c;
+        int bp = model->bwgt_ch_bpnt[k];
+        if (bp < 0 || bp >= model->bpnt_count) continue;
+        int slot = model->bpnt_owner_bone[bp];
+        int ni = (slot >= 0 && slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+        const float *pm = (ni >= 0 && ni < model->node_count) ? model->nodes[ni].world_matrix : fallback_m;
+        float p[3];
+        aob_xform_point(pm, model->bpnt[bp][0], model->bpnt[bp][1], model->bpnt[bp][2], &p[0], &p[1], &p[2]);
+        float w = model->bwgt_ch_w[k];
+        out[0] += w * p[0]; out[1] += w * p[1]; out[2] += w * p[2];
+    }
+    if (getenv("HH_BWGT_TRACE")) {   /* (1234) one line per model: entries, weight sums, shift */
+        static const AOBModel *said[8]; static int ns = 0; static double maxd[8]; static int cnt[8];
+        int k2 = 0; for (; k2 < ns; k2++) if (said[k2] == model) break;
+        if (k2 == ns && ns < 8) { said[ns] = model; maxd[ns] = 0; cnt[ns] = 0; ns++; }
+        if (k2 < 8) {
+            double d = sqrt((out[0]-t[0])*(out[0]-t[0]) + (out[1]-t[1])*(out[1]-t[1]) + (out[2]-t[2])*(out[2]-t[2]));
+            if (d > maxd[k2]) maxd[k2] = d;
+            if (++cnt[k2] == 20000) {
+                double ws_min = 9, ws_max = -9;
+                for (int q = 0; q < model->bwgt_count; q++) { double ws = model->bwgt_w0[q];
+                    for (int c2 = 0; c2 < model->bwgt_ch_n[q]; c2++) ws += model->bwgt_ch_w[model->bwgt_ch_start[q] + c2];
+                    if (ws < ws_min) ws_min = ws; if (ws > ws_max) ws_max = ws; }
+                fprintf(stderr, "[bwgt] Modell %p: %d Eintraege, %d BPNT, Gewichtssumme %.4f..%.4f, groesste Verschiebung %.2f\n",
+                        (const void *)model, model->bwgt_count, model->bpnt_count, ws_min, ws_max, maxd[k2]);
+            }
+        }
+    }
+    return 1;
+}
+
 void aob_render_skinned(const AOBModel *model)
 {
     /* API[24]'s per-object SUN intensity applies to the vertices this
@@ -3646,6 +3741,8 @@ void aob_render_skinned(const AOBModel *model)
                 const float *bm = aob_resolve_vertex_matrix(model, vi, m);
                 float tx, ty, tz;
                 aob_xform_point(bm, bx, by, bz, &tx, &ty, &tz);
+                { float bw[3];   /* (1234) BWGT joint smoothing, ROM FUN_8c0102d0 */
+                  if (aob_bwgt_world(model, vi, m, bw)) { tx = bw[0]; ty = bw[1]; tz = bw[2]; } }
 
                 float u = 0, v = 0;
                 /* uv_indices[] is already rebased to a global UV index in
@@ -3809,6 +3906,8 @@ void aob_render_wireframe_gl(const AOBModel *model)
                 const float *bm = aob_resolve_vertex_matrix(model, vi, m);
                 float tx, ty, tz;
                 aob_xform_point(bm, bx, by, bz, &tx, &ty, &tz);
+                { float bw[3];   /* (1234) BWGT joint smoothing, ROM FUN_8c0102d0 */
+                  if (aob_bwgt_world(model, vi, m, bw)) { tx = bw[0]; ty = bw[1]; tz = bw[2]; } }
                 glVertex3f(tx, ty, tz);
             }
             glEnd();

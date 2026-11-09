@@ -70126,3 +70126,39 @@ Regression err=0, Kampftest 10.
 - 2000 zufällige Einheitsquaternionen (x, y, z, w in Kanalreihenfolge 0..3 von ANGL), verglichen mit `kf_to_matrix` aus `object.c` (Zeilen 0..2, Spalten 0..2): **größte Abweichung 0**. Gegen die transponierte Lesart wären es 1,99; die Prüfung trennt also beide.
 - Zusammen mit (1231) ist die Kette Datei → Kanalwert → Knochendrehung bis zur Matrix gegen das ROM belegt.
 - Prüfstand: 24 Prüfungen, 0 Abweichungen.
+
+## (1234) BWGT = Gelenkglättung der Figuren, nach ROM-Regel gebaut: Ziel = w0·Ziel + Σ wj·BPNTj, Gewichtssumme exakt 1
+
+**Anlass:** Notiz „BWGT blending disabled … applying it regresses rendering“. Der Zweck von BWGT galt seit (Juli) als ungeklärt.
+
+**ROM:**
+- FUN_8c0bdd40, Fall 0x10 BPNT: Zahl +0x46, Punkte +0x4c über FUN_8c0b8a06.
+- Fall 0x12 BLNK: Zahl +0x22, Tabelle +0x30, **derselbe Leser FUN_8c0ba380 wie LINK** (u16 Platz | u16 Lauflänge).
+- Fall 0x11 BWGT: Zahl +0x44, Einträge +0x48 zu 16 Byte. Je Eintrag:
+  - Zielzeiger = 0x8c25f3a0 + idx·16;
+  - w0;
+  - n;
+  - Kinderfeld zu 8 Byte {0x8c25f3a0 + (POIN-Zahl + bpnt)·16, w}.
+- Renderer FUN_8c0c3fa4 (0x8c0c4292..0x8c0c4310):
+  1. FUN_8c0105ac transformiert POIN (Knochen aus LINK) nach 0x8c25f3a0.
+  2. Ein zweiter Aufruf transformiert BPNT (Knochen aus BLNK) dahinter.
+  3. **FUN_8c0102d0(einträge, n)** rechnet je Eintrag `ziel = w0·ziel + Σ wj·kindj` und schreibt das in den ZIELvertex zurück (`fmov fr5/fr4/fr6,@-r0`).
+- Der `aob_viewer` (aob_parser.c) hatte die Rolle des ersten u16 verdreht. Er schrieb nach Vertex `vert_base + i` und las das Ziel als Quelle. Daher kam die Verschlechterung.
+
+**Korpus:** 23 Modelle mit BWGT: alle Jack-Fassungen, ANGELA (3), ADAM1..3, GREYWOLF (6), RAMIREZ (5), GLADIATOR, ACN_SWAT(+GASMASK), AQUA/LAB_GUARD, SYNDICATE_MEMBER, DOCKWORKER1/2, LEILA_CLERK, REDWOOD, CUTY_ANGELA_CUTONLY, JACKONBIKE.
+
+**Gebaut:**
+- Committet in `aob_loader.c/.h`:
+  - `bpnt[]` mit `bpnt_owner_bone[]` (aus BLNK, Basis = BPNT-Beginn des Objekts);
+  - BWGT-Einträge: Ziel = POIN-Beginn des Objekts + idx, Kinder = BPNT-Beginn + idx;
+  - `vert_bwgt[]` und `aob_bwgt_world()`.
+  - Eingesetzt an den zwei Figurenwegen von `aob_loader.c`.
+- WIP `object.c` (nicht committet): Einsatz im Figurenweg des Spiels.
+- Kontrollarm `HH_BWGT=0`, Statistik `HH_BWGT_TRACE=1`.
+
+**Messung JACKHALFACTION** (S05_LAB): 243 Einträge, 313 BPNT, **Gewichtssumme 1,0000..1,0000 bei allen** (eine konvexe Mischung, die Deutung passt), größte Verschiebung im Stand 6,8 Einheiten.
+- Bild 400: 1873 Pixel verschieden, an Schulteransätzen und Bund. Kampftest nah an Jack: 1219 Pixel, kein Zerfall, keine Ausreißer.
+
+**Offen:** Die falsche Deutung im `aob_viewer` (`aob_apply_bwgt_blend`, dort standardmäßig aus) ist noch nicht berichtigt.
+
+Regression err=0, Kampftest 10.

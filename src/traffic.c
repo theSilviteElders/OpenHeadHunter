@@ -44,6 +44,8 @@ typedef struct {
     unsigned yaw_frame;   /* (1207) Bild der letzten Lenkung, 0 = neu     */
     float rear[2];        /* (1214) nachgezogener Hinterpunkt +0x24 (x, z) */
     int   rear_ok;        /* (1214) 0 = beim naechsten Schritt neu setzen */
+    int   old_road;       /* (1237) eintrag+0xb0: Strasse vor der Kreuzung  */
+    float old_off;        /* (1237) eintrag+0xb4: Spur vor der Kreuzung     */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -796,11 +798,32 @@ static void traffic_follow(float dt)
         if (c->cruise <= 0.0f) c->cruise = c->speed;
         float prog = (float)c->point + c->t, best = 1e10f, vlead = 0.0f;
         float li = (c->slot >= 0 && c->slot < 17) ? s_veh_len[c->slot] : 500.0f;
+        static int jlook = -1;
+        if (jlook < 0) { const char *e = getenv("HH_TRAFFIC_JCT_LEAD"); jlook = !(e && e[0] == '0'); }
         for (int j = 0; j < s_count; j++) {
             TrafficCar *o = &s_cars[j];
-            if (j == i || !o->active || o->road != c->road) continue;
-            if (fabsf(o->lane_off - c->lane_off) > 1.0f) continue;
-            if ((float)o->point + o->t <= prog) continue;
+            if (j == i || !o->active) continue;
+            /* (1237) ROM 0x8c03cde0..0x8c03cf32: besides "same road, same
+             * lane", a car IN the junction (+0x84) counts for a car not in
+             * it when its old road (+0xb0) is my road and its old lane
+             * (+0xb4) my lane -- it has just left my road ahead of me; and
+             * two cars in the junction from the same old road and lane
+             * follow each other.  Without these, a car behind ran into one
+             * that had turned off (S36_BA, 468 overlap frames). */
+            int junction_lead = 0;
+            if (jlook && o->in_jct && !c->in_jct && o->old_road == c->road && fabsf(o->old_off - c->lane_off) <= 1.0f)
+                junction_lead = 1;
+            else if (jlook && o->in_jct && c->in_jct && o->old_road == c->old_road && fabsf(o->old_off - c->old_off) <= 1.0f) {
+                if (o->road == c->road && (float)o->point + o->t <= prog) continue;
+                if (o->road != c->road) continue;
+                junction_lead = 1;
+            }
+            if (!junction_lead) {
+                if (o->road != c->road) continue;
+                if (fabsf(o->lane_off - c->lane_off) > 1.0f) continue;
+                if ((float)o->point + o->t <= prog) continue;
+                if (o->in_jct && !c->in_jct) continue;   /* it is behind me in the junction leading here */
+            }
             float lj = (o->slot >= 0 && o->slot < 17) ? s_veh_len[o->slot] : 500.0f;
             float gap = hh_dist2d(o->pos, c->pos) - 0.5f * (li + lj);
             if (gap < best) { best = gap; vlead = o->speed; }
@@ -901,6 +924,15 @@ static void car_segment(const TrafficCar *c, float a[3], float b[3])
 
 void traffic_tick(float dt)
 {
+    {   /* HH_TRAFFIC_WATCH=<von>:<bis>: every car's road/point/t/lane/jct each frame in the window */
+        static long w0 = -2, w1 = 0;
+        if (w0 == -2) { const char *e = getenv("HH_TRAFFIC_WATCH"); w0 = -1; if (e) { w0 = atol(e); const char *c2 = strchr(e, ':'); w1 = c2 ? atol(c2 + 1) : w0 + 100; } }
+        long fr = (long)kmyGetFrameCount();
+        if (w0 >= 0 && fr >= w0 && fr <= w1 && fr % 5 == 0)
+            for (int i = 0; i < s_count; i++) { const TrafficCar *c = &s_cars[i]; if (!c->active) continue;
+                fprintf(stderr, "[watch] %ld #%d S%d P%d t%.2f Spur %.0f jct %d v %.0f bei (%.0f,%.0f) gesetzt %u\n", fr, i, c->road, c->point, (double)c->t,
+                        (double)c->lane_off, c->in_jct, (double)c->speed, (double)c->pos[0], (double)c->pos[2], s_placed_frame[i]); }
+    }
     if (!s_enabled || s_count <= 0 || dt <= 0.0f) return;
     if (ring_mode()) ring_tick();
     traffic_lights_tick(dt);   /* (1202) */
@@ -1039,6 +1071,7 @@ void traffic_tick(float dt)
             if (nx >= 0 && nx < g_roas.node_count && road_usable(nx)) {
                 road_point(c->road, g_roas.nodes[c->road].point_count - 1, c->jfrom);
                 int old_road = c->road; float old_off = c->lane_off;
+                c->old_road = old_road; c->old_off = old_off;   /* (1237) */
                 float start[3] = { c->pos[0], c->pos[1], c->pos[2] };
                 c->road = nx; c->point = 0; c->t = 0.0f; c->in_jct = 1;
                 car_pick_lane(c);

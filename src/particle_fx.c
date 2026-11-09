@@ -683,8 +683,15 @@ int particle_fx_draw(const GameObject *owner, const AobEmitter *e)
          * Richtig ist: die lokale Kette selbst bilden, dann das Objekt. */
         float nl[12];
         node_local_chain(om, e->node, nl);
-        mul_3x4_local(world, nl, ow);
-        woher = "Knoten";
+        if (e->have_matrix) {   /* (1223) ROM: emitter 3DTM (x) node (FUN_8c0cae12 0x8c0caeba) */
+            float en[12];
+            mul_3x4_local(en, e->matrix, nl);
+            mul_3x4_local(world, en, ow);
+            woher = "3DTM x Knoten";
+        } else {
+            mul_3x4_local(world, nl, ow);
+            woher = "Knoten";
+        }
     } else if (e->have_matrix) {
         mul_3x4_local(world, e->matrix, ow);
         woher = "3DTM";

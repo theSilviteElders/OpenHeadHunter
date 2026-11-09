@@ -1627,6 +1627,21 @@ static int aob_load_data(const uint8_t *data, int file_size,
         }
 
         case TAG('3','D','T','M'): {
+            /* (1223) Inside PSYS..PSYE the matrix is the EMITTER's: ROM
+             * FUN_8c0bf76c case 4 reads it to record+8, and FUN_8c0cae12
+             * places the emitter at record+8 (x) node world matrix
+             * (FUN_8c011236).  It used to land on pc.cur -- the enclosing
+             * object's node -- and overwrote that node's matrix (JACKHALF-
+             * ACTION: 15 emitter matrices, 6 object nodes hit).  (764)'s
+             * "no emitter carries a 3DTM" counted have_matrix, which this
+             * case never set.  HH_PFX_3DTM=0 = old behaviour. */
+            static int pfx3 = -1;
+            if (pfx3 < 0) { const char *e = getenv("HH_PFX_3DTM"); pfx3 = !(e && e[0] == '0'); }
+            if (pfx3 && cur_emitter) {
+                if (offset + 48 <= file_size) { memcpy(cur_emitter->matrix, data + offset, 48); cur_emitter->have_matrix = 1; }
+                offset += 48;
+                break;
+            }
             // 48 bytes = 12 floats, row-major 3x4 local transform
             int ni = pc.cur;
             if (ni < 0) {
@@ -2631,10 +2646,15 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
             if (u < model->uv_count) { HH_FNV(hc, &model->uvs[u].u, 4); HH_FNV(hc, &model->uvs[u].v, 4); }
             else { uint8_t m = 0xEE; HH_FNV(hc, &m, 1); }
         }
+        /* (1223) the node matrices as read (raw 48 bytes, node order) */
+        uint32_t hm = 2166136261u; long nm = 0;
+        for (int i = 0; i < model->node_count; i++) if (model->nodes[i].has_matrix) { HH_FNV(hm, model->nodes[i].local_matrix, 48); nm += 48; }
+        uint32_t he = 2166136261u; long ne = 0;   /* (1223) emitter matrices, emitter order */
+        for (int i = 0; i < model->emitter_count; i++) if (model->emitters[i].have_matrix) { HH_FNV(he, model->emitters[i].matrix, 48); ne += 48; }
         const char *b = strrchr(disk_path, '/'); b = b ? b + 1 : disk_path;
-        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x ECKE %ld %08x\n", b,
+        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x\n", b,
                model->vertex_count * 12, h[0], model->uv_count * 8, h[1],
-               model->argb_count * 4, h[2], model->nver_count * 12, h[3], nc, hc);
+               model->argb_count * 4, h[2], model->nver_count * 12, h[3], nc, hc, nm, hm, ne, he);
 #undef HH_FNV
     }
     if (ok) aob_report_emitters(model, disk_path);

@@ -19,7 +19,7 @@ for n in both:
         if (pb, ph) != (rb, rh):
             bad.setdefault(t, []).append((n, rb, pb))
 print(f'{len(both)} Modelle auf beiden Seiten')
-for t in ('POIN', 'UVVE', 'ARGB', 'NVER', 'ECKE'):
+for t in ('POIN', 'UVVE', 'ARGB', 'NVER', 'ECKE', '3DTM', 'E3DT'):
     b = bad.get(t, [])
     print(f'  {t}: {len(both)-len(b)} gleich, {len(b)} verschieden' + (''.join(f'\n     {n}: ROM {r} Byte, Port {p}' for n, r, p in b[:6])))
 sys.exit(1 if bad else 0)

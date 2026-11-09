@@ -69876,3 +69876,30 @@ Regression err=0.
 **Kontrollarm:** Ein gekipptes POIN-Bit in JACKHALFACTION ergibt 1 Abweichung in POIN und 1 in ECKE.
 
 **Offen:** 3DTM (Knotenmatrizen; der Port transponiert sie, daher braucht der Vergleich die Rückrichtung) und die Farbindizes der Ecken.
+
+## (1223) Prüfstand fand: Emitter-3DTM landete auf dem Objektknoten -- 259 Mündungsfeuer/Hülsen-Emitter saßen am Knochen statt am Lauf
+
+**Befund:** Der 3DTM-Vergleich (ROM-gelesene Bytes gegen `has_matrix`-Knoten des Ports) zeigte 297/299. JACKHALFACTION hatte 38 3DTM im ROM, der Port nur 29 Knotenmatrizen; TEDDYBIKER 29 gegen 28.
+- Die fehlenden stehen **innerhalb PSYS..PSYE** (POBJ, NAME, NODE, 3DTM, PSYE).
+- Der Port schrieb sie auf `pc.cur`, also den Knoten des umgebenden Objekts. Dessen Matrix wurde überschrieben (Jack: 15 Emitter-Matrizen trafen 6 Objektknoten: Goggles, CasioWatch, Mp5, Mp5_Flame, NeuroStunner_Flame, NeuroCharge_02).
+- Der Emitter selbst bekam nie eine Matrix (`have_matrix` blieb 0).
+- Daher die falsche Zählung in (764): „kein einziger Emitter trägt ein 3DTM“.
+
+**ROM:**
+- FUN_8c0bf76c (PSYS-Leser): Fall 4 liest die 48 Byte nach Satz+8. Fall 3 liest NODE nach Satz+0x50. Ohne 3DTM bleibt Satz+8 = Einheit (FUN_8c011216).
+- FUN_8c0cae12 (Ausstoß) bei 0x8c0caeba: `FUN_8c011236(tmp, satz+8, obj[0x98][0x184] + node*48)`.
+- **FUN_8c011236 = a (x) b**, im Prüfstand gegen das Zeilenvektor-Produkt des Ports (`mul_3x4`): 2000 Zufallspaare, größte Abweichung 9.5e-7. Kontrollarm (a und b vertauscht) ergibt 14.6 Abweichung.
+
+**Korpus:** 259 von 1993 Emittern tragen ein 3DTM, in 30 Figurenmodellen (Jack, Angela, Adam, Biker, SWAT, …). Keiner davon hat eine Einheitsdrehung; Versatz im Median 28, höchstens 142 Einheiten.
+
+**Gebaut:**
+- `aob_loader.c`: Ein 3DTM in einem offenen Emitter geht nach `emitter.matrix`/`have_matrix`, der Knoten bleibt unberührt.
+- `particle_fx.c`: Lage = 3DTM (x) Knotenkette (x) Objekt.
+- Kontrollarm `HH_PFX_3DTM=0`.
+
+**Prüfstand:** Neue Spalte `E3DT` (Emitter-3DTM, ROM: 3DTM innerhalb PSYS). Damit 3DTM 299/299 und E3DT 299/299 gleich; mit dem alten Arm je 297/299.
+
+**Messung Kampftest** (Index 27): Die Desert-Eagle-Hülse startet bei (−9547, 590, 653) statt (−9558, 593, 655), also rund 11 Einheiten weiter am Lauf. Treffer 10 in beiden Armen (zweimal wiederholt). Ein Einzellauf mit Spurausgabe zeigte 7: Rauschen.
+- S05_LAB Bild 400: Nur der FPS-Text ändert sich. Das Überschreiben der Objektknoten war für Jacks Bild folgenlos.
+
+Regression err=0.

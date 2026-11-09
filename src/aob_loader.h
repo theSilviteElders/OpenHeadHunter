@@ -1123,6 +1123,13 @@ static inline const float *aob_corner_normal(const AOBModel *m, int idx, int vi)
     return vn;
 }
 
+/* (1227) HH_AOB_SUM accumulator, see aob_loader.c */
+#define AOB_SUM_N 8
+typedef struct { uint32_t h[AOB_SUM_N]; long n[AOB_SUM_N]; } AobSum;
+void aob_sum_init(AobSum *s);
+void aob_sum_accum(AobSum *s, const AOBModel *model);
+void aob_sum_print(const AobSum *s, const char *name);
+
 static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
 {
     static int old = -1;

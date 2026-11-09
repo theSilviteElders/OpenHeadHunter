@@ -2637,6 +2637,46 @@ int aob_load_mem(const uint8_t *data, int size, const char *name, AOBModel *mode
     return aob_load_data(data, size, name, model);
 }
 
+/* (1221)-(1224), (1227) HH_AOB_SUM: what the parser KEPT, per array, as a
+ * count + FNV-1a in file order -- compared by recomp's BENCH_AOB/BENCH_ASW
+ * trace against the bytes the ROM loader reads (recomp/aob_cmp.py).
+ * Streaming: several models (an .ASW's objects) accumulate in file order. */
+#define HH_FNV(hh, p, nb) do { const uint8_t *q_ = (const uint8_t *)(p); for (size_t k_ = 0; k_ < (size_t)(nb); k_++) { hh ^= q_[k_]; hh *= 16777619u; } } while (0)
+void aob_sum_init(AobSum *s) { for (int i = 0; i < AOB_SUM_N; i++) { s->h[i] = 2166136261u; s->n[i] = 0; } }
+void aob_sum_accum(AobSum *s, const AOBModel *model)
+{
+    for (int i = 0; i < model->vertex_count; i++) { HH_FNV(s->h[0], &model->vertices[i].x, 4); HH_FNV(s->h[0], &model->vertices[i].y, 4); HH_FNV(s->h[0], &model->vertices[i].z, 4); }
+    s->n[0] += model->vertex_count * 12;
+    for (int i = 0; i < model->uv_count; i++) { HH_FNV(s->h[1], &model->uvs[i].u, 4); HH_FNV(s->h[1], &model->uvs[i].v, 4); }
+    s->n[1] += model->uv_count * 8;
+    HH_FNV(s->h[2], model->argb_table, (size_t)model->argb_count * 4); s->n[2] += model->argb_count * 4;
+    if (model->nver_tab) HH_FNV(s->h[3], model->nver_tab, (size_t)model->nver_count * 12);
+    s->n[3] += model->nver_count * 12;
+    /* (1222) every SIND corner as the renderer resolves it */
+    for (int ii = 0; ii < model->index_count; ii++) {
+        int v = model->indices[ii], u = model->uv_indices[ii];
+        if (v < model->vertex_count) { HH_FNV(s->h[4], &model->vertices[v].x, 4); HH_FNV(s->h[4], &model->vertices[v].y, 4); HH_FNV(s->h[4], &model->vertices[v].z, 4); }
+        else { uint8_t m = 0xEE; HH_FNV(s->h[4], &m, 1); }
+        if (u < model->uv_count) { HH_FNV(s->h[4], &model->uvs[u].u, 4); HH_FNV(s->h[4], &model->uvs[u].v, 4); }
+        else { uint8_t m = 0xEE; HH_FNV(s->h[4], &m, 1); }
+        /* (1224) and its colour */
+        int ci = model->argb_indices[ii];
+        if (ci != AOB_ARGB_NONE && ci < model->argb_count) HH_FNV(s->h[7], &model->argb_table[ci], 4);
+        else { uint8_t m = 0xEE; HH_FNV(s->h[7], &m, 1); }
+    }
+    s->n[4] += model->index_count; s->n[7] += model->index_count;
+    /* (1223) node matrices (raw, node order) and emitter matrices */
+    for (int i = 0; i < model->node_count; i++) if (model->nodes[i].has_matrix) { HH_FNV(s->h[5], model->nodes[i].local_matrix, 48); s->n[5] += 48; }
+    for (int i = 0; i < model->emitter_count; i++) if (model->emitters[i].have_matrix) { HH_FNV(s->h[6], model->emitters[i].matrix, 48); s->n[6] += 48; }
+}
+#undef HH_FNV
+void aob_sum_print(const AobSum *s, const char *name)
+{
+    printf("SUM %s POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", name,
+           s->n[0], s->h[0], s->n[1], s->h[1], s->n[2], s->h[2], s->n[3], s->h[3],
+           s->n[4], s->h[4], s->n[5], s->h[5], s->n[6], s->h[6], s->n[7], s->h[7]);
+}
+
 int aob_load_disk(const char *disk_path, AOBModel *model)
 {
     FILE *f = fopen(disk_path, "rb");
@@ -2654,31 +2694,6 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
      * over the raw 32-bit words in file order -- compared by recomp's
      * BENCH_AOB trace against the bytes the ROM loader reads per tag. */
     if (ok && getenv("HH_AOB_SUM")) {
-        uint32_t h[4] = { 2166136261u, 2166136261u, 2166136261u, 2166136261u };
-#define HH_FNV(hh, p, nb) do { const uint8_t *q_ = (const uint8_t *)(p); for (size_t k_ = 0; k_ < (size_t)(nb); k_++) { hh ^= q_[k_]; hh *= 16777619u; } } while (0)
-        for (int i = 0; i < model->vertex_count; i++) { HH_FNV(h[0], &model->vertices[i].x, 4); HH_FNV(h[0], &model->vertices[i].y, 4); HH_FNV(h[0], &model->vertices[i].z, 4); }
-        for (int i = 0; i < model->uv_count; i++) { HH_FNV(h[1], &model->uvs[i].u, 4); HH_FNV(h[1], &model->uvs[i].v, 4); }
-        HH_FNV(h[2], model->argb_table, (size_t)model->argb_count * 4);
-        if (model->nver_tab) HH_FNV(h[3], model->nver_tab, (size_t)model->nver_count * 12);
-        /* (1222) every SIND corner as the renderer resolves it: position +
-         * uv after the rebase -- compared with the ROM's own-object rule */
-        uint32_t hc = 2166136261u; long nc = 0;
-        for (int ii = 0; ii < model->index_count; ii++, nc++) {
-            int v = model->indices[ii], u = model->uv_indices[ii];
-            if (v < model->vertex_count) { HH_FNV(hc, &model->vertices[v].x, 4); HH_FNV(hc, &model->vertices[v].y, 4); HH_FNV(hc, &model->vertices[v].z, 4); }
-            else { uint8_t m = 0xEE; HH_FNV(hc, &m, 1); }
-            if (u < model->uv_count) { HH_FNV(hc, &model->uvs[u].u, 4); HH_FNV(hc, &model->uvs[u].v, 4); }
-            else { uint8_t m = 0xEE; HH_FNV(hc, &m, 1); }
-        }
-        /* (1223) the node matrices as read (raw 48 bytes, node order) */
-        uint32_t hm = 2166136261u; long nm = 0;
-        for (int i = 0; i < model->node_count; i++) if (model->nodes[i].has_matrix) { HH_FNV(hm, model->nodes[i].local_matrix, 48); nm += 48; }
-        uint32_t hcol = 2166136261u;   /* (1224) every corner's colour after the rebase */
-        for (int ii = 0; ii < model->index_count; ii++) {
-            int ci = model->argb_indices[ii];
-            if (ci != AOB_ARGB_NONE && ci < model->argb_count) HH_FNV(hcol, &model->argb_table[ci], 4);
-            else { uint8_t m = 0xEE; HH_FNV(hcol, &m, 1); }
-        }
         if (getenv("HH_AOB_EMIT_SLOT")) {   /* (1225) emitters whose NODE differs as slot vs node index */
             int diff = 0, bad = 0;
             for (int i = 0; i < model->emitter_count; i++) {
@@ -2688,13 +2703,9 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
             }
             if (model->emitter_count) printf("EMIT %s %d Emitter, Platz!=Index %d, Platz ohne Knoten %d\n", strrchr(disk_path, '/') ? strrchr(disk_path, '/') + 1 : disk_path, model->emitter_count, diff, bad);
         }
-        uint32_t he = 2166136261u; long ne = 0;   /* (1223) emitter matrices, emitter order */
-        for (int i = 0; i < model->emitter_count; i++) if (model->emitters[i].have_matrix) { HH_FNV(he, model->emitters[i].matrix, 48); ne += 48; }
-        const char *b = strrchr(disk_path, '/'); b = b ? b + 1 : disk_path;
-        printf("SUM %s POIN %d %08x UVVE %d %08x ARGB %d %08x NVER %d %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x FARB %ld %08x\n", b,
-               model->vertex_count * 12, h[0], model->uv_count * 8, h[1],
-               model->argb_count * 4, h[2], model->nver_count * 12, h[3], nc, hc, nm, hm, ne, he, nc, hcol);
-#undef HH_FNV
+        AobSum sm; aob_sum_init(&sm); aob_sum_accum(&sm, model);
+        const char *b = strrchr(disk_path, '/');
+        aob_sum_print(&sm, b ? b + 1 : disk_path);
     }
     if (ok) aob_report_emitters(model, disk_path);
     if (!ok) memset(model, 0, sizeof(*model));

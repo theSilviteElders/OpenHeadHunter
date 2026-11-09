@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include "asw_loader.h"
 #include "glow_draw.h"
 #include "ahf_manager.h"
@@ -2922,8 +2923,15 @@ static int asw_read_prop_header(const uint8_t *data, int offset, int end,
     return offset;
 }
 
+/* (1227) HH_AOB_SUM for a world: every static object's parsed geometry in
+ * file order, against recomp's BENCH_ASW (ROM FUN_8c0bc854). */
+static AobSum g_asw_sum;
+static int g_asw_sum_on;
+
 int asw_load(const char *path, ObjectManager *mgr)
 {
+    g_asw_sum_on = getenv("HH_AOB_SUM") != NULL;
+    if (g_asw_sum_on) aob_sum_init(&g_asw_sum);
     if (!game_ahf_find_entry(path)) {
         fprintf(stderr, "[asw] not found: %s\n", path);
         return -1;
@@ -3144,6 +3152,15 @@ int asw_load(const char *path, ObjectManager *mgr)
             int inline_alpha = 255;
             int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos,
                                           &is_billboard, &inline_alpha);
+            if (g_asw_sum_on) { aob_sum_accum(&g_asw_sum, &model);   /* (1227) */
+                if (getenv("HH_AOB_SUM_OBJ") && (model.vertex_count || model.index_count)) {
+                    static int on = 0; uint32_t hp = 2166136261u;
+                    int addb = getenv("HH_AOB_SUM_OBJ")[0] == '2';   /* 2: Abzug wieder addieren */
+                    for (int i = 0; i < model.vertex_count; i++) { float w[3] = { model.vertices[i].x, model.vertices[i].y, model.vertices[i].z };
+                        if (addb) { w[0] += tmp_pos[0]; w[1] += tmp_pos[1]; w[2] += tmp_pos[2]; }
+                        const uint8_t *q = (const uint8_t *)w; for (int k = 0; k < 12; k++) { hp ^= q[k]; hp *= 16777619u; } }
+                    printf("OBJ %d POIN %d %08x ECKEN %d '%s'\n", on++, model.vertex_count, hp, model.index_count, current_name);
+                } }
 
             /* (395) Verschluckt dieser Aufruf Marken? Alles zwischen `offset`
              * und `after` hat der Hauptlauf nie gesehen. Zaehlen, was dort an
@@ -3501,6 +3518,7 @@ gbsp_done:
                     float tmp_pos[3]; int bb = 0, ia = 255;
                     int after = parse_inline_mesh(data, offset, file_size,
                                                   &model, tmp_pos, &bb, &ia);
+                    if (g_asw_sum_on) aob_sum_accum(&g_asw_sum, &model);   /* (1227) */
                     if (model.vertex_count > 0) {
                         loaded = 1;
                         g_inma_inline++;
@@ -4404,6 +4422,11 @@ done:
     g_cola_objs = g_cola_match = g_cola_with_lmap = g_lmap_objs = 0;
     g_cola_kept = g_cola_mismatch = 0;
     fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
+    if (g_asw_sum_on) {
+        const char *b = strrchr(path, '\\'); b = b ? b + 1 : path;
+        char up[128]; int k = 0; for (; b[k] && k < 127; k++) up[k] = (char)toupper((unsigned char)b[k]); up[k] = 0;
+        aob_sum_print(&g_asw_sum, up);
+    }
     return objects_created;
 }
 

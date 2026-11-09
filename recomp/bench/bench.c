@@ -569,6 +569,69 @@ static int t_gbsp(const char *assets, const char *dump)
     return report("FUN_8c0bc3c0 GBSP-Baum + Bodenliste", bad + tri_diff, 0, ex);
 }
 
+/* (1218) BSPG: ROM FUN_8c0bbaa0 (36-byte polygon records at *0x8c152514,
+ * count 0x8c2e3510; +0x04 sub-polygon count, +0x0c pointer array, each
+ * pointing at a u32 vertex count followed by the vertices) against the
+ * port's bspg_parse (HH_BSPG_DUMP): end offset, counts and an FNV-1a hash
+ * over the raw vertex bits per polygon. */
+static int t_bspg(const char *assets, const char *dump)
+{
+    FILE *df = fopen(dump, "r");
+    if (!df) { printf("BSPG-Leser                         UEBERSPRUNGEN (%s fehlt; HH_BSPG_DUMP im Spiel erzeugen)\n", dump); return 1; }
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    char line[512], cur[300] = ""; uint8_t *buf = NULL; long len = 0;
+    int blocks = 0, bad = 0; long polys = 0, pdiff = 0, verts = 0; char ex[300] = "";
+    while (fgets(line, sizeof line, df)) {
+        char *q = strstr(line, " off "); if (!q) continue;
+        long off, end; int n;
+        if (sscanf(q, " off %ld ende %ld polygone %d", &off, &end, &n) != 3) continue;
+        char arch[300]; snprintf(arch, sizeof arch, "%.*s", (int)(q - line), line);
+        if (strcmp(arch, cur)) { free(buf); buf = asw_bytes_glob(assets, arch, &len); snprintf(cur, sizeof cur, "%s", arch); }
+        if (!buf) { for (int k = 0; k < n; k++) if (!fgets(line, sizeof line, df)) break; continue; }
+        g_rd = buf; g_rd_len = len; g_rd_pos = off + (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1' ? 2 : 0);
+        g_heap = 0x8c900000u; blocks++;
+        uint32_t sp_save = C.r[15]; int failed = 0;
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; failed = 1; bad++;
+            if (!ex[0]) snprintf(ex, sizeof ex, "ROM-Leser meldet Fehler: %s", g_rom_err_msg); }
+        if (!failed) { uint32_t ia[1] = { 1 }; rom_call(0x8c0bbaa0u, ia, 1, 0, 0); g_rom_err_armed = 0; }
+        int rn = RD16(&C, 0x8c2e3510u);
+        uint32_t base = RD32(&C, 0x8c152514u);
+        const char *nm = strrchr(arch, '\\'); nm = nm ? nm + 1 : arch;
+        printf("   %-28s Polygone ROM %d Port %d; Ende ROM %ld Port %ld\n", nm, rn, n, g_rd_pos, end);
+        if (failed || rn != n || g_rd_pos != end) { bad++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kopf/Ende verschieden", nm); }
+        for (int k = 0; k < n; k++) {
+            if (!fgets(line, sizeof line, df)) break;
+            int pns; long pnv; unsigned ph;
+            if (sscanf(line, " %d %ld %x", &pns, &pnv, &ph) != 3) continue;
+            polys++;
+            if (failed || k >= rn) { pdiff++; continue; }
+            uint32_t P = base + 36u * (uint32_t)k;   /* ((k<<3)+k)<<2 */
+            if (k == 0 && getenv("BENCH_BSPG_RAW")) {
+                printf("   Satz 0 von %s:", nm); for (int w = 0; w < 11; w++) printf(" %08x", RD32(&C, P + 4u * (uint32_t)w)); printf("\n");
+                uint32_t a0 = RD32(&C, P + 0xc); printf("   *(+0x0c):"); for (int w = 0; w < 4; w++) printf(" %08x", RD32(&C, a0 + 4u * (uint32_t)w)); printf("\n");
+                uint32_t v0 = RD32(&C, a0); printf("   *(*(+0x0c)) -8..: "); for (int w = -2; w < 4; w++) printf(" %08x", RD32(&C, v0 + 4u * (uint32_t)w)); printf("  Port: Teile %d Ecken %ld\n", pns, pnv);
+            }
+            int ns = RD16(&C, P + 4); uint32_t arr = RD32(&C, P + 0xc);
+            uint32_t h = 2166136261u; long nv = 0;
+            for (int sp = 0; sp < ns; sp++) {
+                uint32_t vp = RD32(&C, arr + 4u * (uint32_t)sp);
+                long cnt = (long)RD32(&C, vp); vp += 4;   /* the array points AT the u32 count */
+                if (cnt < 0 || cnt > 4096) { nv = -1; break; }
+                nv += cnt;
+                for (long w = 0; w < cnt * 3; w++) { uint32_t b = RD32(&C, vp + 4u * (uint32_t)w);
+                    for (int y = 0; y < 4; y++) { h ^= (b >> (8 * y)) & 0xffu; h *= 16777619u; } }
+            }
+            verts += nv;
+            if (ns != pns || nv != pnv || h != ph) { pdiff++;
+                if (!ex[0]) snprintf(ex, sizeof ex, "%s Polygon %d: Teile ROM %d Port %d, Ecken ROM %ld Port %ld, Hash %08x/%08x", nm, k, ns, pns, nv, pnv, h, ph); }
+        }
+    }
+    fclose(df); free(buf);
+    printf("   BSPG: %d Bloecke, %ld Polygone (%ld Ecken) verglichen, %ld verschieden\n", blocks, polys, verts, pdiff);
+    return report("FUN_8c0bbaa0 BSPG-Kollisionspolygone", bad + pdiff, 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -587,6 +650,7 @@ int main(int argc, char **argv)
     bad += !t_yaw();
     bad += !t_lgts(argc > 2 ? argv[2] : "../assets", argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
     bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
+    bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;

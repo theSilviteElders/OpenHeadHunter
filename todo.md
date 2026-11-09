@@ -69854,3 +69854,25 @@ Regression err=0, Kampftest 10 Treffer, Prüfstand 22/22 gleich.
 **Offen:** SIND (Tripel und Streifenlängen) und die Knotenmatrizen (3DTM) sind noch nicht gegengeprüft. SIND speichert der Port umgeformt (Tripel → Zeichenecken), daher braucht der Vergleich dort eine eigene Form.
 
 Regression err=0.
+
+## (1222) Prüfstand: jede SIND-Ecke so aufgelöst wie im ROM -- 299 Modelle gleich; die nachgelagerte Umrechnung („SIND steht vor seinem POIN“) ist damit belegt
+
+**Frage:** Der Port verschiebt die objektlokalen SIND-Indizes erst nach dem Lesen der ganzen Datei, mit dem Stand von `vertex_count`/`uv_count` zur SIND-Zeit (`sind_block_*_base`). Bisher war das nur an Jack von Hand belegt.
+
+**ROM-Seite:**
+- Aus den Bytes, die der ROM-Lader liest, werden je Objekt (OBJS..OBJE) POIN, UVVE und SIND gesammelt.
+- Jede Ecke wird nach der ROM-Regel aufgelöst, „Index lokal zum eigenen Objekt“ (FUN_8c0b935c): Position (12 Byte) + UV (8 Byte), gehasht in Dateireihenfolge.
+
+**Port-Seite:** `HH_AOB_SUM` hasht für jede Ecke `vertices[indices[i]]` + `uvs[uv_indices[i]]` nach der Umrechnung. Spalte `ECKE` in `recomp/aob_cmp.py`.
+
+**Ergebnis:** 299/299 Modelle gleich, zusammen alle Ecken. Bei JACKHALFACTION sind es allein 10 698.
+
+**Einzige Ausnahme:** Ecken mit UV-Index außerhalb des eigenen Objekts.
+- In der Stichprobe gibt es genau eine solche Stelle: `All_CheapShadow` in JACKHALFACTION.
+- Das Objekt hat keinen UVVE. Seine 174 Ecken tragen Müll-UV-Indizes (bis 45 064).
+- Der Port klemmt sie auf UV 0. Der Vergleich bildet das ab und meldet sie getrennt als „außerhalb“.
+- Das ist unschädlich: Der Schattenprojektor ist untexturiert, (CHEAPSHADOW = Projektor).
+
+**Kontrollarm:** Ein gekipptes POIN-Bit in JACKHALFACTION ergibt 1 Abweichung in POIN und 1 in ECKE.
+
+**Offen:** 3DTM (Knotenmatrizen; der Port transponiert sie, daher braucht der Vergleich die Rückrichtung) und die Farbindizes der Ecken.

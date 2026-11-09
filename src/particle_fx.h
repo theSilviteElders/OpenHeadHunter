@@ -58,6 +58,13 @@
  *                         nur NODE  1990
  *                         weder noch   3
  *
+ * (1223) KORREKTUR: falsch gezaehlt. 259 der 1993 Emitter tragen ein 3DTM
+ * (30 Figurenmodelle, Muendungsfeuer/Huelsen; nie Einheitsdrehung, Versatz
+ * Median 28). Gezaehlt wurde `have_matrix`, und das setzte der Leser nie --
+ * er schrieb die Matrix auf den Objektknoten. ROM: Emitter = 3DTM (x)
+ * Knotenmatrix (FUN_8c0cae12 0x8c0caeba, FUN_8c011236 = a(x)b, Pruefstand).
+ * Der alte Text folgt:
+ *
  * **Kein einziger** traegt ein `3DTM`. Der Zweig war toter Code, und der
  * Rueckfall hat alle Emitter eines Objekts auf denselben Punkt gelegt --
  * in S05_LAB waren das vier `Smoke_Red` auf einem Fleck.

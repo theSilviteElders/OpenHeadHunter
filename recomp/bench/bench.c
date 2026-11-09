@@ -705,9 +705,9 @@ static char g_tag_cur[5];
 static struct { char tag[5]; long bytes, hits; } g_tagstat[MAXTAGS]; static int g_ntag;
 /* (1221) per-file sums of the data the ROM reads for POIN/UVVE/ARGB/NVER
  * (the 2-byte count after each tag skipped), same form as HH_AOB_SUM */
-static const char *g_sum_tags[4] = { "POIN", "UVVE", "ARGB", "NVER" };
-static long g_sum_n[4]; static uint32_t g_sum_h[4]; static int g_sum_cur = -1, g_sum_skip;
-static void sum_reset(void) { for (int i = 0; i < 4; i++) { g_sum_n[i] = 0; g_sum_h[i] = 2166136261u; } g_sum_cur = -1; }
+static const char *g_sum_tags[5] = { "POIN", "UVVE", "ARGB", "NVER", "3DTM" };
+static long g_sum_n[6]; static uint32_t g_sum_h[6]; static int g_in_psys;   /* [5] = 3DTM inside PSYS..PSYE */ static int g_sum_cur = -1, g_sum_skip;
+static void sum_reset(void) { g_in_psys = 0; for (int i = 0; i < 6; i++) { g_sum_n[i] = 0; g_sum_h[i] = 2166136261u; } g_sum_cur = -1; }
 /* (1222) SIND corners resolved the ROM way: each corner's (vertex, uv)
  * index is local to its OWN object (OBJS..OBJE, as the ROM loader reads it).
  * Collected per object from the bytes the ROM reads, hashed per corner in
@@ -758,7 +758,8 @@ static void tag_account(const uint8_t *b, long n)
         for (long k = 0; k < n; k++) { if (g_sum_skip) { g_sum_skip--; continue; }
             g_sum_h[g_sum_cur] ^= b[k]; g_sum_h[g_sum_cur] *= 16777619u; g_sum_n[g_sum_cur]++; }
     }
-    if (n == 4) { g_sum_cur = -1; for (int i = 0; i < 4; i++) if (!memcmp(b, g_sum_tags[i], 4)) { g_sum_cur = i; g_sum_skip = 2; } }
+    if (n == 4) { g_sum_cur = -1; for (int i = 0; i < 5; i++) if (!memcmp(b, g_sum_tags[i], 4)) { g_sum_cur = (i == 4 && g_in_psys) ? 5 : i; g_sum_skip = i == 4 ? 0 : 2; }
+        if (!memcmp(b, "PSYS", 4)) g_in_psys = 1; else if (!memcmp(b, "PSYE", 4)) g_in_psys = 0; }
     if (n == 4) {
         int ok = 1; for (int k = 0; k < 4; k++) { uint8_t ch = b[k]; if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) ok = 0; }
         if (ok) { memcpy(g_tag_cur, b, 4); g_tag_cur[4] = 0;
@@ -824,8 +825,8 @@ static int t_aob(const char *file)
         for (char *q = g_rom_err_msg; *q; q++) if (*q == '\n') *q = ' ';
         printf("   %s: ROM-Fehlermeldung: %s (bei Byte %ld von %ld)\n", name, g_rom_err_msg, g_rd_pos, g_rd_len);
         ob_flush();
-        printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x\n", name,
-               g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h);
+        printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x\n", name,
+               g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h, g_sum_n[4], g_sum_h[4], g_sum_n[5], g_sum_h[5]);
         if (g_crn_vbad || g_crn_ubad) printf("   %s: Ecken ausserhalb des eigenen Objekts: Position %ld, UV %ld\n", name, g_crn_vbad, g_crn_ubad);
         return g_rd_pos >= g_rd_len - 64; }
     uint32_t ia[3] = { SCR, SCR + 0x40, 0 };
@@ -833,10 +834,42 @@ static int t_aob(const char *file)
     g_rom_err_armed = 0; g_trace_on = 0;
     printf("   %s: ROM las %ld von %ld Bytes (Nullzeiger-Aufrufe mit 0 beantwortet: %lu)\n", name, g_rd_pos, g_rd_len, sh4_null_calls);
     ob_flush();
-    printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x\n", name,
-           g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h);
+    printf("ROMSUM %s.AOB POIN %ld %08x UVVE %ld %08x ARGB %ld %08x NVER %ld %08x ECKE %ld %08x 3DTM %ld %08x E3DT %ld %08x\n", name,
+           g_sum_n[0], g_sum_h[0], g_sum_n[1], g_sum_h[1], g_sum_n[2], g_sum_h[2], g_sum_n[3], g_sum_h[3], g_crn_n, g_crn_h, g_sum_n[4], g_sum_h[4], g_sum_n[5], g_sum_h[5]);
     if (g_crn_vbad || g_crn_ubad) printf("   %s: Ecken ausserhalb des eigenen Objekts: Position %ld, UV %ld\n", name, g_crn_vbad, g_crn_ubad);
     return g_rd_pos == g_rd_len;
+}
+
+/* (1223) FUN_8c011236(out, a, b): the matrix product the particle emitter
+ * uses for "emitter 3DTM x node world matrix" (FUN_8c0cae12 0x8c0caeba).
+ * Checked against the port's row-vector 3x4 product (particle_fx.c
+ * mul_3x4_local, aob_loader.c/object.c mul_3x4): out = a (x) b. */
+static void port_mul34(float o[12], const float a[12], const float b[12])
+{
+    o[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];   o[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];   o[2]  = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    o[4]  = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];   o[5]  = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];   o[6]  = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
+    o[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];  o[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];  o[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    o[3]  = a[3]*b[0] + a[7]*b[4] + a[11]*b[8]  + b[3];
+    o[7]  = a[3]*b[1] + a[7]*b[5] + a[11]*b[9]  + b[7];
+    o[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
+}
+static int t_mat(void)
+{
+    const uint32_t A = SCR + 0x100, B = SCR + 0x140, O = SCR + 0x180;
+    double worst = 0; char ex[200] = "";
+    dc_srand(777);
+    for (int t = 0; t < 2000; t++) {
+        float a[12], b[12], o[12], r[12];
+        for (int i = 0; i < 12; i++) { a[i] = (float)(dc_frand() * 4 - 2); b[i] = (float)(dc_frand() * 4 - 2); }
+        if (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1') { float tq[12]; memcpy(tq, a, sizeof tq); memcpy(a, b, sizeof tq); memcpy(b, tq, sizeof tq); }
+        for (int i = 0; i < 12; i++) { sh4_wf(A + 4u * i, a[i]); sh4_wf(B + 4u * i, b[i]); sh4_wf(O + 4u * i, 0); }
+        if (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1') { float tq[12]; memcpy(tq, a, sizeof tq); memcpy(a, b, sizeof tq); memcpy(b, tq, sizeof tq); }
+        uint32_t ia[3] = { O, A, B }; rom_call(0x8c011236u, ia, 3, 0, 0);
+        for (int i = 0; i < 12; i++) r[i] = sh4_rf(O + 4u * i);
+        port_mul34(o, a, b);
+        for (int i = 0; i < 12; i++) { double d = fabs((double)r[i] - o[i]); if (d > worst) { worst = d; snprintf(ex, sizeof ex, "Element %d: ROM %g Port %g", i, r[i], o[i]); } }
+    }
+    return report("FUN_8c011236 Matrixprodukt a(x)b", worst, 1e-5, ex);
 }
 
 int main(int argc, char **argv)
@@ -865,6 +898,7 @@ int main(int argc, char **argv)
     bad += !t_lgts(argc > 2 ? argv[2] : "../assets", argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
     bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
     bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
+    bad += !t_mat();
     bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     printf("%d Pruefung(en) mit Abweichung\n", bad);

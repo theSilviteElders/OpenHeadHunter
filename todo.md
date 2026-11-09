@@ -69737,3 +69737,29 @@ Regression err=0, Kampftest 10.
 - Ein Haken fängt sie ab und springt per `longjmp` aus dem Leser; vorher brach das ganze Programm ab. 77/77 verschieden.
 
 **Stand:** 19 Prüfungen, 0 Abweichungen. Regression err=0.
+
+## (1217) Prüfstand: GBSP-Baum und Bodendreiecke des ROMs gegen den Port -- 5 Welten, 17 254 Dreiecke gleich
+
+**ROM:** FUN_8c0bc3c0(handle):
+- Knotenzahl nach 0x8c2402d8, 24-Byte-Knoten ab `*0x8c2402dc`, Baumlauf FUN_8c0bc294.
+- Danach die Dreieckszahl nach 0x8c2402e8 und die 10-Byte-Liste nach `*0x8c2402ec`. `fread` mit (Anzahl, 10), also vertauschten Argumenten, aber gleichen Bytes; die Liste liest das Spiel über das globale Handle 0x8c238938.
+- Am Ende Tor `*0x8c2402d4 = 1`.
+
+**Port-Seite:** `HH_GBSP_DUMP=<datei>` (`asw_loader.c`): Anfangs- und Endversatz, Knotenzahl, alle Dreiecke.
+
+**Drei Prüfungen je Welt:**
+1. Der ROM-Leser endet dort, wo der Port weiterliest. Der Port überspringt den Baum nur; diese Prüfung belegt, dass sein Baumlauf genau dieselben Bytes verbraucht.
+2. Knoten- und Dreieckszahl.
+3. Jedes Dreieck in allen fünf Feldern (Objektindex, drei Ecken, Untergrundart).
+
+| Welt | Knoten | Dreiecke | Ende (Byte) |
+|---|---|---|---|
+| LAB-Korridor | 8 | 2 | gleich |
+| Villa innen | 1700 | 433 | gleich |
+| BEACHAREA | 58 527 | 9053 | gleich (4 282 281) |
+| HQ_1 | 1088 | 163 | gleich |
+| FACTORYAREA | 51 234 | 7603 | gleich |
+
+- **17 254 Dreiecke, 0 verschieden.**
+- Kontrollarm (Versatz +2): alle fünf Welten scheitern, Knotenzahl 65535, 17 254/17 254 verschieden.
+- **Stand:** 20 Prüfungen, 0 Abweichungen. Regression err=0.

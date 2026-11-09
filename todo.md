@@ -69621,3 +69621,20 @@ Regression err=0, Kampftest 10.
 - `asb_api.c` api_048 (WIP-Datei).
 
 **Gemessen:** Prüfstand 0 Abweichungen, Regression err=0, Kampftest 10, Verkehr S27_HQ_1 über 3600 Bilder 0 Überlappungen, 0 Drehsprünge.
+
+## (1212) Prüfstand: Motorrad-Antrieb gegen das ROM; Saat 12345 am Levelstart verdrahtet
+
+**Saat** (offen aus 1211): `hero_gear_level_reset()` steht im Port ausdrücklich für FUN_8c094e6c, die Levelstart-Funktion, die auch `FUN_8c0b6c14(0x3039)` ruft. Dort ruft der Port jetzt `dc_srand(12345)`. Damit beginnt jedes Level mit derselben Zufallsfolge wie auf der DC (die Reihenfolge der Ziehungen weicht im Port natürlich noch ab).
+
+**Prüfstand, neue Prüflinge** (`src/bike_drive_math.h`, ausgelagert aus `bike_drive.c` wie zuvor `traffic_geom.h`):
+
+| ROM | Port | Ergebnis |
+|---|---|---|
+| FUN_8c0f2cb0 Drehmomentkurve (Tabelle 0x8c151ef4, im Abbild) | `bike_torque_curve` | bitgleich über −500..14000 U/min |
+| FUN_8c0f2748 Klemmen (im ROM in-place über einen Zeiger) | `clampf` | **wich ab bei lo > hi**: Das ROM prüft erst unten, dann oben, also gewinnt hi; der Port ließ lo gewinnen. Auf die ROM-Reihenfolge umgestellt, jetzt bitgleich. |
+| FUN_8c0f27f4 Rampe | `ramp` | bitgleich |
+| FUN_8c0f2860 Feder | `spring` | bitgleich |
+
+**Zeitfaktor G_8c147b44:** Rampe und Feder multiplizieren ihre Raten mit diesem Global (Abbildwert 1,0). Sein Schreiber 0x8c016ed2 setzt **30 / (Takt/2)**, das ergibt 1,0 bei 60 Hz und 1,2 im 50-Hz-Zweig (0x8c016ebc `mov #50`). Die Annahme `dt = 1` im Port gilt also für 60 Hz; im PAL-Betrieb wären Rampe und Feder 20 % zu langsam. **Offen**, vermerkt.
+
+**Gemessen:** Prüfstand 16 Prüfungen, 0 Abweichungen. Regression err=0, Kampftest 10.

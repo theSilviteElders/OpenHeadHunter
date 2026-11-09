@@ -1,5 +1,6 @@
 /* (908) Laengsdynamik des Motorrads -- siehe bike_drive.h fuer die ROM-Grundlage. */
 #include "bike_drive.h"
+#include "bike_drive_math.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,35 +28,10 @@ static float t_v2rpm(void)  { return HZ_HALF * ((1.0f / 1.08f) / 192.5796f) * 60
 #define RPM_MAX 13000.0f          /* 0x8c1520b4 */
 #define RPM_STEP  500.0f          /* 0x8c1520b8 */
 
-/* FUN_8c0f2cb0: (Drehzahl, Moment) ab 0x8c151ef4, 5 Paare (0x8c151fc8). */
-static const float k_torque[5][2] = { {100,20}, {3500,56}, {4500,72}, {8500,81}, {13000,55} };
+/* FUN_8c0f2cb0: bike_torque_curve in src/bike_drive_math.h (1212) */
+float bike_drive_torque(float rpm) { return bike_torque_curve(rpm); }
 
-float bike_drive_torque(float rpm)
-{
-    for (int i = 0; i < 4; i++)
-        if (!(rpm > k_torque[i + 1][0]))
-            return k_torque[i][1] + (rpm - k_torque[i][0]) / (k_torque[i + 1][0] - k_torque[i][0])
-                                    * (k_torque[i + 1][1] - k_torque[i][1]);
-    return 0.0f;
-}
-
-static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }   /* FUN_8c0f2748 */
-
-/* FUN_8c0f2860(val, vel, ziel, rate, k), dt = 1. */
-static void spring(float *val, float *vel, float target, float rate, float k)
-{
-    k = clampf(k, 0.0f, 1.0f);
-    if (target > *vel) { *vel += rate; if (*vel > target) *vel = target; }
-    else               { *vel -= rate; if (target > *vel) *vel = target; }
-    *val += k * (*vel - *val);
-}
-
-/* FUN_8c0f27f4(val, ziel, rate), dt = 1. */
-static void ramp(float *val, float target, float rate)
-{
-    if (target > *val) { *val += rate; if (*val > target) *val = target; }
-    else               { *val -= rate; if (target > *val) *val = target; }
-}
+/* FUN_8c0f2748 / FUN_8c0f2860 / FUN_8c0f27f4: src/bike_drive_math.h (1212) */
 
 void bike_drive_reset(BikeDrive *d)
 {

@@ -69980,3 +69980,30 @@ Kampftest 10 Treffer, Regression err=0.
 **Nicht umgesetzt:** Die Lichtrichtung (ROM: Satz+0x58 durch die Knochendrehung) dreht der Port weiterhin nicht. Animierte Knochen (CARGO_ALARM_ON liegt auf cd2) gehen über die Ruhematrizen.
 
 Regression err=0, Kampftest 10.
+
+## (1227) Prüfstand: der ROM-Weltlader (.ASW) gegen den Port -- Positionen/UV/Farben bitgleich, der Positionsabzug folgt einer scharfen Regel (2DOB)
+
+**Prüfstand:**
+- `BENCH_ASW=<welt.ASW>[:…]` führt FUN_8c0bc854(verzeichnis, name) aus (Weltlader, setzt `Object\<dir><name>.asw` zusammen) und erzeugt dieselben `ROMSUM`-Zeilen wie `BENCH_AOB`.
+- Neuer Haken FUN_8c0a25e4 = **fseek**(handle, versatz, woher). Der Static-Object-Leser (27er-Tabelle 0x8c13d8c4: INMA INOB LODM LODO NAME GNDO RADI **BBOX** OBLI ALPA 2DOB MATR POS_ UVVE UVAN ARGB NVER NOLK POIN SURF SURS OBJE LMAP ASLF COLA VALP VISA) überspringt BBOX mit `fseek(h, 24, SEEK_CUR)`, Fall 7 bei 0x8c0bb330. Ohne Haken las er die Box als nächste Marke und brach mit „In the StaticObject: Object05“ ab.
+- `BENCH_OBJ_TRACE=1` / `HH_AOB_SUM_OBJ=1|2` geben je Objekt eine Zeile aus.
+
+**Port-Seite:**
+- Die Summen sind ein Akkumulator (`AobSum`, `aob_sum_accum/print` in `aob_loader.c`).
+- `asw_load` summiert jedes per `parse_inline_mesh` gelesene Objekt in Dateireihenfolge (`HH_AOB_SUM=1`).
+
+**Ergebnis E4_LAB_CORRIDOR_STRAIGHT** (S05_LAB, 366 Objekte; das ROM liest bis Byte 468 545 von 468 575, dann „Texture not found“):
+- UVVE (38 608 Byte) und ARGB (17 472 Byte) sind bitgleich.
+- POIN: Gleich lang. Mit `HH_ASW_SUBPOS=0` auch **bitgleich**; mit dem Abzug-Vorgabewert sind alle 366 Objekte verschieden.
+- ECKE/FARB: Der Port hat 13 960 statt 13 956 Ecken. Der Unterschied ist das `Ground Object` (OBJS GNDO NAME POIN, ohne SURF/SIND): Der Port erfindet dort eine fortlaufende Indexliste (`asw_loader.c` „index_count == 0“). Gezeichnet wird sie nicht, es gibt keine Fläche.
+
+**Der Abzug, im Code seit (362) „pro Objekt verschieden, nicht ausgelesen“:**
+- Schwerpunkt der ROHvertizes gegen POS_ je Objekt dieser Welt:
+  - 321 Objekte liegen um POS_ (Weltkoordinaten). Keines davon trägt 2DOB.
+  - 44 Objekte liegen um 0 (lokal). **Alle 44 tragen 2DOB** (Billboards: Rectangle*, Downunder_object*).
+- Regel: **2DOB = lokale Vertizes am Drehpunkt POS_, sonst Weltkoordinaten.**
+- Der Port erreicht das im Ergebnis schon: Er zieht immer ab und addiert für Billboards in (1169) wieder auf. Ein Abzug mit anschließender Addition ist aber nicht bitgenau; 69 der 366 Objekte weichen in den letzten Bits ab.
+
+**Nicht geändert**, weil das ohne sichtbaren Gewinn Kugeln, Sortierung und Lichtauswahl je Objekt anfassen würde.
+
+Regression err=0.

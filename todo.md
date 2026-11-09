@@ -69763,3 +69763,21 @@ Regression err=0, Kampftest 10.
 - **17 254 Dreiecke, 0 verschieden.**
 - Kontrollarm (Versatz +2): alle fünf Welten scheitern, Knotenzahl 65535, 17 254/17 254 verschieden.
 - **Stand:** 20 Prüfungen, 0 Abweichungen. Regression err=0.
+
+## (1218) Prüfstand: BSPG-Kollisionspolygone des ROMs gegen den Port -- 1792 Polygone, 58 246 Ecken bitgleich
+
+**ROM:** FUN_8c0bbaa0(handle):
+- Polygonzahl nach 0x8c2e3510, **36-Byte**-Sätze ab `*0x8c152514`.
+- `+0x04`: Teilpolygonzahl. `+0x0c`: Zeigerfeld; jeder Zeiger zeigt **auf** eine u32-Eckenzahl, dahinter die Ecken (xyz). `+0x10`: die u16-Anhänge.
+- Die Objektverweislisten löst das ROM über das Register G_8c2d3030 gleich in Zeiger auf.
+
+**Port-Seite:** `HH_BSPG_DUMP=<datei>` (`asw_loader.c`): Anfangs- und Endversatz, Polygonzahl, je Polygon Teilzahl, Eckenzahl und FNV-1a über die rohen Float-Bits aller Ecken. Ein Hash statt Millionen Zahlen; die ROM-Seite rechnet ihn aus ihrem Satz nach.
+
+**Ergebnis:** In 5 Welten (LAB, Villa, Strand, HQ_1, Fabrik) enden ROM und Port am selben Byte, haben gleich viele Polygone, und **1792 Polygone mit 58 246 Ecken sind bitgleich**. Kontrollarm (Versatz +2): 1677 verschieden.
+
+**Zwei Fehler im Prüfstand, nicht im Port:**
+1. Satzgröße zuerst 44 angenommen. Der Index-Ausdruck `((k<<2)<<1 + k)<<2` ist 36·k, und die Zuteilung `((n<<3)+n)<<2` sagt dasselbe.
+2. Die Zeiger zeigen auf die Eckenzahl, nicht dahinter. Mit der falschen Lesart lief die Hash-Schleife über eine riesige Scheinzahl und hing; unter gdb mit SIGINT gefunden.
+- Merke: Erst mit diesen Fehlern stimmten Bytes und Anzahlen schon, die Einzelwerte aber nicht. Die drei Prüfebenen trennen Prüfstand- von Port-Fehlern.
+
+**Stand:** 21 Prüfungen, 0 Abweichungen. Regression err=0.

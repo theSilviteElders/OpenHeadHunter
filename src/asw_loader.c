@@ -3279,6 +3279,28 @@ int asw_load(const char *path, ObjectManager *mgr)
             // bspg_parse() returns the exact byte count consumed.
             asw_clear_bspg();
             int used = bspg_parse(data + offset, file_size - offset, &g_bspg);
+            {   /* (1218) HH_BSPG_DUMP=<file>: per collision polygon its sub-polygon
+                 * count, vertex count and an FNV-1a hash over the raw float bits */
+                const char *dp = getenv("HH_BSPG_DUMP");
+                FILE *df = dp ? fopen(dp, "a") : NULL;
+                if (df) {
+                    fprintf(df, "%s off %d ende %d polygone %d\n", path, offset, used > 0 ? offset + used : -1, g_bspg.coll_poly_count);
+                    for (int k = 0; k < g_bspg.coll_poly_count; k++) {
+                        const BspgCollPoly *cp = &g_bspg.coll_polys[k];
+                        uint32_t h = 2166136261u; long nv = 0;
+                        for (int sp = 0; sp < cp->n_sub_polys; sp++) {
+                            const BspgSubPoly *su = &cp->sub_polys[sp];
+                            nv += su->vert_count;
+                            for (int q = 0; q < su->vert_count * 3; q++) {
+                                uint32_t b; memcpy(&b, &su->verts[q], 4);
+                                for (int y = 0; y < 4; y++) { h ^= (b >> (8 * y)) & 0xffu; h *= 16777619u; }
+                            }
+                        }
+                        fprintf(df, " %d %ld %08x\n", cp->n_sub_polys, nv, h);
+                    }
+                    fclose(df);
+                }
+            }
             if (used > 0)
                 offset += used;
             else

@@ -69802,3 +69802,35 @@ Regression err=0, Kampftest 10.
 **Stand:** 22 Prüfungen, 0 Abweichungen. Regression err=0.
 
 **Damit nachweislich gleich gelesen:** TL (1215), LGTS (1216), GBSP (1217), BSPG (1218), ROAS (1219).
+
+## (1220) ROM-Modelllader im Prüfstand: 299 Modelle bis ans Dateiende gelesen; daraus NFOG gefunden (nie ausgewertet) und ADDI/NFOG in .ASW-Welten wirksam gemacht
+
+**Prüfstand:** Neue Betriebsart `BENCH_AOB=<datei.AOB>[:…]`. Sie führt den echten Lader des ROMs aus, FUN_8c0bfd46(verzeichnis, name, typ), und zählt je Tag, wie viele Bytes er liest.
+- Neue Haken:
+  - Öffnen FUN_8c0a1ff8: Dateiname in Großbuchstaben, gesucht neben der angegebenen Datei.
+  - Schließen FUN_8c0a22ec.
+  - String-Baukasten FUN_8c0dd362/2f2/390.
+  - malloc/free-Hüllen FUN_8c0a1ec0/1ef4.
+  - Geschwister-Zuteiler FUN_8c09bfa0/c008/c074.
+- `SH4_NULL_CALL_RET=1` beantwortet Aufrufe über ungesetzte Funktionszeiger mit 0 und zählt sie (`sh4_null_calls`).
+- Ergebnis: Jede 35. Datei des Korpus (299 Modelle) wird bis ans Dateiende gelesen. Abbrüche gibt es nur bei der Texturauflösung danach (`Texture not found`).
+
+**Tag-Bilanz gegen den Port:** Alle Tags mit Nutzdaten kennt der Port. Ein einziger Marker mit Wirkung fehlte: **NFOG** (SURF-Tag 14).
+- Der Fall bei 0x8c0b974c setzt `or #64` im u16-Flächenwort.
+- FUN_8c0c3fa4 macht daraus TSP FogControl = 10b, also „kein Nebel“: 0x8c0c4630 `tst #64` → `or #1`, danach `shll8`/`shll2·2`/`shll8 shll2 shll` = Bit 23.
+- Vorkommen: 177 Modelle mit 271 Flächen (GRENADE_EXPLOSION, ROCKET, DSO_BARREL_EXPLOSION, FX_*-Bildschirme, die *_NIGHT-Autos) und 1442 Flächen in .ASW-Welten (davon 1390 in FACTORYAREA_NIGHT auf cd2).
+
+**Gebaut:**
+- `surf_nofog[]` in `aob_loader.h`, gesetzt in beiden Lesewegen von `aob_loader.c` und in `asw_loader.c`.
+- `kmySetStripNoFog()`: je Streifen in `kamui2.c`. Innerhalb eines Nebelkontexts wird GL_FOG pro Streifengruppe ab- und wieder angeschaltet.
+- Gesetzt an den zwei Zeichenstellen von `aob_loader.c` und im Hautweg von `object.c` (WIP-Datei, nicht committet).
+- Kontrollarm `HH_NFOG=0`. Zähler `HH_NFOG_TRACE=1`.
+
+**Dabei gefunden:** `asw_loader.c` verbrauchte ADDI und NFOG seit (395) nur, wertete sie aber nicht aus.
+- Die DC setzt beide wie FILT auf die zuletzt angelegte Fläche.
+- In den .ASW des Korpus sind es 1651 ADDI-Flächen in 62 Welten. Jetzt sind sie additiv und durchscheinend. Kontrollarm `HH_ASW_ADDI_OLD=1`.
+- **Messung S05_LAB (Index 11, 99 ADDI im Korridor):** Bild 400, 83 460 von 921 600 Pixeln ändern sich. Die roten Warnleuchten an Decke und Wand leuchten jetzt additiv (wie im Originalbild `jack_back_1st_mission.png`: rosa Wandschein) statt als dunkle, deckende Fläche.
+
+**Nicht im Bild gemessen:** NFOG selbst. Auf cd1 trägt nur E2_HQ_4 eine statische NFOG-Fläche; sonst sind es Explosionen und Raketen in einem Nebellevel. In zwei Standardläufen erschien keine nebelfreie Streifengruppe. Prüfen mit `HH_NFOG_TRACE=1` und einer Granate in einem Nebellevel.
+
+Regression err=0, Kampftest 10 Treffer, Prüfstand 22/22 gleich.

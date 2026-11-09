@@ -6,7 +6,7 @@
 #include <stdlib.h>
 
 uint8_t *sh4_ram;
-unsigned long sh4_other_reads, sh4_other_writes;
+unsigned long sh4_other_reads, sh4_other_writes, sh4_null_calls;
 
 /* 64-bit FPU memory order.  0: FR(n) at the lower address (pair order),
  * 1: FR(n) at the higher address (the upper half of a little-endian double).
@@ -59,6 +59,11 @@ void sh4_call(SH4 *c, uint32_t addr)
         int mid = (lo + hi) / 2;
         if (sh4_funcs[mid].addr == addr) { sh4_funcs[mid].fn(c); return; }
         if (sh4_funcs[mid].addr < addr) lo = mid + 1; else hi = mid - 1;
+    }
+    if (addr == 0x80000000u) {   /* a call through an unset function pointer */
+        static int allow = -1;
+        if (allow < 0) { const char *e = getenv("SH4_NULL_CALL_RET"); allow = e && e[0] == '1'; }
+        if (allow) { sh4_null_calls++; c->r[0] = 0; return; }
     }
     fprintf(stderr, "[sh4rt] Aufruf von 0x%08x: weder uebersetzt noch Haken (PR %08x)\n", addr, c->pr);
     exit(2);

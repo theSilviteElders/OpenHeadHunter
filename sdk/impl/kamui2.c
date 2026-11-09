@@ -515,6 +515,11 @@ typedef struct {
      * keinen Schatten. `FUN_8c0c3fa4` setzt sonst im Polygonkopf Bit 7 von
      * Obj Control (Modifier-Volume ein). Hier: das Stencilbit 0x80 bleibt 0. */
     int      no_modvol;
+    /* (1220) NFOG: SURF tag 14 (FUN_8c0b935c 0x8c0b974c `or #64`) sets bit
+     * 0x40 of the surface word; FUN_8c0c3fa4 turns it into TSP FogControl
+     * = 10b ("no fog", bit 23 via `or #1` at 0x8c0c4638 and 8+4+11 shifts),
+     * else 00b (table fog).  Explosions, rockets, muzzle FX carry it. */
+    int      no_fog;
 } RecordedStrip;
 
 typedef struct {
@@ -543,6 +548,7 @@ static int g_active_ctx = CTX_LIST;
 
 /* (869) Schattenvolumen -- siehe kmyShadowVolumeBegin() weiter unten. */
 static int g_no_modvol = 0;
+static int g_no_fog = 0;   /* (1220) kmySetStripNoFog */
 static int g_have_stencil = 0;
 static int kmy_receiver_ctx(int ctx);
 
@@ -984,6 +990,10 @@ static void context_flush(int ctx)
     int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2, b_cull = -2;
     uint32_t b_off = 0xffffffffu;   /* (1155) */
     int b_nomv = -2;
+    int b_nofog = -2;   /* (1220) */
+    static int nfog_arm = -1;
+    if (nfog_arm < 0) { const char *e = getenv("HH_NFOG"); nfog_arm = !(e && e[0] == '0'); }
+    const int fog_ctx = g_fog_enabled && ctx != CTX_LIST && nfog_arm;
 
     /* (869) Empfaenger markieren: jede opake/Durchstanz-Flaeche, die nicht
      * per `API[51]` ausgenommen ist, setzt Stencilbit 0x80 dort, wo sie die
@@ -1010,8 +1020,17 @@ static void context_flush(int ctx)
                          (rs->blend_additive != b_blend) ||
                          (rs->cull != b_cull) ||
                          (rs->offset_rgb != b_off) ||
-                         (mark && rs->no_modvol != b_nomv);
+                         (mark && rs->no_modvol != b_nomv) ||
+                         (fog_ctx && rs->no_fog != b_nofog);
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
+        if (fog_ctx && st_changed && rs->no_fog != b_nofog) {   /* (1220) NFOG */
+            if (rs->no_fog) glDisable(GL_FOG); else glEnable(GL_FOG);
+            b_nofog = rs->no_fog;
+            if (rs->no_fog && getenv("HH_NFOG_TRACE")) {
+                static unsigned long n_nf; n_nf++;
+                if (n_nf == 1 || n_nf % 500 == 0) fprintf(stderr, "[nfog] Streifengruppe ohne Nebel gezeichnet: %lu (ctx %d)\n", n_nf, ctx);
+            }
+        }
         if (mark && st_changed && rs->no_modvol != b_nomv) {
             glStencilFunc(GL_ALWAYS, rs->no_modvol ? 0x00 : 0x80, 0x80);
             b_nomv = rs->no_modvol;
@@ -1146,6 +1165,7 @@ static void context_flush(int ctx)
             prev_blend = rs->blend_additive;
         }
     }
+    if (fog_ctx && b_nofog == 1) { batch_flush(); glEnable(GL_FOG); }   /* (1220) leave fog as the context set it */
 
     batch_flush();
     glDisable(GL_COLOR_SUM);           /* (1155) never leak the offset */
@@ -1255,6 +1275,7 @@ static int kmy_receiver_ctx(int ctx)
 }
 
 void kmySetStripNoShadow(int on) { g_no_modvol = on ? 1 : 0; }
+void kmySetStripNoFog(int on) { g_no_fog = on ? 1 : 0; }   /* (1220) */
 
 void kmySetShadowIntensity(int value, int enabled)
 {
@@ -1602,6 +1623,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].cull            = rc->current_cull;
         rc->strips[rc->strip_count].offset_rgb      = g_offset_rgb;
         rc->strips[rc->strip_count].no_modvol       = g_no_modvol;
+        rc->strips[rc->strip_count].no_fog          = g_no_fog;
         rc->strip_count++;
     }
 }

@@ -391,6 +391,10 @@ typedef struct {
      * (39%), 5543 occurrences -- not a rare case. JACKHALFACTION.AOB alone
      * has 14 of its 52 surfaces marked additive. todo.md (54). */
     uint8_t  surf_additive[AOB_MAX_SURFACES];
+    /* (1220) NFOG (SURF tag 14): this surface is drawn WITHOUT fog -- bit
+     * 0x40 of the surface word, TSP FogControl "no fog" in FUN_8c0c3fa4.
+     * 177 of 10443 corpus models, 271 surfaces (explosions, rockets, FX). */
+    uint8_t  surf_nofog[AOB_MAX_SURFACES];
 
     /* Deckkraft des GANZEN Modells, 0..255, Vorgabe 255.
      *

@@ -70024,3 +70024,21 @@ Regression err=0.
 - UVVE und ARGB bitgleich.
 
 **FACTORYAREA** ist im Prüfstand noch nicht prüfbar: Der ROM-Lader bricht bei Byte 598 407 mit „Not enough entries in animation texture list“ ab, weil ihm die Texturanimationsliste fehlt, die das Spiel vorher füllt.
+
+## (1229) Prüfstand: FACTORYAREA (4,9 MB) komplett durch den ROM-Weltlader -- alle 4810 Geometrieobjekte bitgleich
+
+**Zwei Prüfstand-Lücken geschlossen:**
+1. **Texturanimationsliste.** FUN_8c0eab48 hängt an eine Liste an: Kapazität `0x8c2dfb40`, Zähler `0x8c2dfb44`, Feld `0x8c2dfb48`. Ohne Einrichtung: „Not enough entries in animation texture list“ bei Byte 598 407. Jetzt 8192 Plätze bei 0x8cd00000.
+2. **Zuteiler.** Er begann bei 0x8c900000 und lief bei einer ganzen Welt in die Argumentfläche SCR (0x8ce00000) hinein. Folge: der Weltname wurde überschrieben, Meldung „In World file: <Müll>“. Er beginnt jetzt über dem höchsten ROM-Global (0x8c311020) bei 0x8c320000 und bricht laut ab, wenn er 0x8ccf0000 erreicht.
+
+**Ergebnis FACTORYAREA:**
+- Das ROM liest 4 922 408 von 4 922 436 Byte; danach folgt nur noch „Texture not found“.
+- UVVE (691 640 Byte) und ARGB (87 692 Byte) bitgleich.
+- Objektweise (`HH_AOB_SUM_OBJ` jetzt auch im INMA-Weg, `BENCH_OBJ_TRACE`): 4812 Port- gegen 4813 ROM-Zeilen, **4810 Geometrieobjekte gleich** in Positionshash und Eckenzahl. Darunter 223 INMA-Requisiten mit MATR, teils LODO/LODM.
+- Es bleiben nur die zwei bekannten Zählartefakte: `Ground Object` (der Port erfindet 1088 Indizes) und 422 POIN nach dem letzten OBJE (keine Geometrie).
+- Positionen gleich bei `HH_ASW_SUBPOS=0` (siehe (1227)/(1228)).
+- `HH_ASW_NOMATR=1` ändert kein einziges Objekt: Der MATR der INMA-Sätze verbraucht schon `asw_read_prop_header`, `parse_inline_mesh` sieht ihn nie. Die Vorab-Drehung in `parse_inline_mesh` ist im Korpusweg also tot.
+
+**Stand des Weltvergleichs:** S05_LAB 366, E2_HQ_1 290, FACTORYAREA 4810 Objekte. Die Geometrie, die der Port aus .ASW liest, ist dieselbe wie die des ROMs.
+
+Regression err=0.

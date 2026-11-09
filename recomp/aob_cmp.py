@@ -4,7 +4,7 @@ BENCH_AOB): per model and array, byte count + FNV-1a of the data."""
 import sys
 def load(p, key):
     d = {}
-    for l in open(p):
+    for l in open(p, errors='replace'):
         f = l.split()
         if f and f[0] == key:
             d[f[1].upper()] = {f[i]: (int(f[i+1]), f[i+2]) for i in range(2, len(f), 3)}

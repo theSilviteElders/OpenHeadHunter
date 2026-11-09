@@ -313,6 +313,7 @@ static void hk_fread(SH4 *c)
 static void hk_alloc(SH4 *c)
 {
     uint32_t sz = (c->r[5] + 31) & ~31u;
+    if (g_heap + sz > 0x8ccf0000u) { fprintf(stderr, "[bench] Zuteiler voll (%08x + %u)\n", g_heap, sz); exit(3); }
     c->r[0] = sz ? g_heap : 0;
     g_heap += sz;
 }
@@ -823,7 +824,7 @@ static void hk_sb_str(SH4 *c)    { sb_sync(c); c->r[0] = SB_RAM; }
 /* FUN_8c0a1ec0(size): malloc wrapper (counts at 0x8c151870, then the library
  * malloc through an unset pointer) -> the bump allocator */
 static void hk_free(SH4 *c) { (void)c; }   /* FUN_8c0a1ef4: free wrapper */
-static void hk_malloc(SH4 *c) { uint32_t sz = (c->r[4] + 31) & ~31u; c->r[0] = sz ? g_heap : 0; g_heap += sz; }
+static void hk_malloc(SH4 *c) { uint32_t sz = (c->r[4] + 31) & ~31u; if (g_heap + sz > 0x8ccf0000u) { fprintf(stderr, "[bench] Zuteiler voll\n"); exit(3); } c->r[0] = sz ? g_heap : 0; g_heap += sz; }
 
 static uint32_t g_load_entry = 0x8c0bfd46u;   /* (1227) BENCH_ASW: FUN_8c0bc854 */
 static int t_aob(const char *file)
@@ -841,7 +842,13 @@ static int t_aob(const char *file)
     WR8(&C, SCR, 0);                                   /* empty directory */
     for (int k = 0; name[k] || !k; k++) { WR8(&C, SCR + 0x40 + (uint32_t)k, (uint8_t)name[k]); if (!name[k]) break; }
     WR8(&C, SCR + 0x40 + (uint32_t)strlen(name), 0);
-    g_heap = 0x8c900000u; g_trace_on = 1; g_tag_cur[0] = 0; sum_reset(); crn_reset();
+    /* (1229) whole worlds need ~10 MB: start above the ROM's highest global
+     * (0x8c311020) instead of 0x8c900000, which ran into SCR on FACTORYAREA */
+    g_heap = 0x8c320000u; g_trace_on = 1; g_tag_cur[0] = 0; sum_reset(); crn_reset();
+    /* (1229) the texture-animation registry FUN_8c0eab48 appends to
+     * (capacity 0x8c2dfb40, count 0x8c2dfb44, array 0x8c2dfb48) -- the game
+     * sets it up at start; without it FACTORYAREA stops at byte 598 407. */
+    WR32(&C, 0x8c2dfb40u, 8192); WR32(&C, 0x8c2dfb44u, 0); WR32(&C, 0x8c2dfb48u, 0x8cd00000u);
     uint32_t sp_save = C.r[15];
     g_rom_err_armed = 1;
     if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; g_trace_on = 0;

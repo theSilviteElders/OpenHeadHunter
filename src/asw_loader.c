@@ -3518,7 +3518,12 @@ gbsp_done:
                     float tmp_pos[3]; int bb = 0, ia = 255;
                     int after = parse_inline_mesh(data, offset, file_size,
                                                   &model, tmp_pos, &bb, &ia);
-                    if (g_asw_sum_on) aob_sum_accum(&g_asw_sum, &model);   /* (1227) */
+                    if (g_asw_sum_on) { aob_sum_accum(&g_asw_sum, &model);   /* (1227) */
+                        if (getenv("HH_AOB_SUM_OBJ") && (model.vertex_count || model.index_count)) {
+                            uint32_t hp = 2166136261u;
+                            for (int i = 0; i < model.vertex_count; i++) { const uint8_t *q = (const uint8_t *)&model.vertices[i]; for (int k = 0; k < 12; k++) { hp ^= q[k]; hp *= 16777619u; } }
+                            printf("OBJ i POIN %d %08x ECKEN %d 'INMA %s'\n", model.vertex_count, hp, model.index_count, prop_name);
+                        } }
                     if (model.vertex_count > 0) {
                         loaded = 1;
                         g_inma_inline++;

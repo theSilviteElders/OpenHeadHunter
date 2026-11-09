@@ -3001,6 +3001,21 @@ int asw_load(const char *path, ObjectManager *mgr)
                 fprintf(stderr, "[asw] malformed LGTS at %d\n", offset - 4);
                 goto done_lights;
             }
+            {   /* (1216) HH_LGTS_DUMP=<file>: the parsed light, for recomp/bench */
+                const char *dp = getenv("HH_LGTS_DUMP");
+                FILE *df = dp ? fopen(dp, "a") : NULL;
+                if (df) {
+                    fprintf(df, "%s off %d typ %d f1d %u f1e %u rogr %u pos %d dir %d anim %d"
+                                " colA %.9g %.9g %.9g colB %.9g %.9g %.9g P %.9g %.9g %.9g D %.9g %.9g %.9g"
+                                " HOTS %.9g FALL %.9g INTE %.9g CONT %.9g FASR %.9g FAER %.9g NAER %.9g name %s\n",
+                            path, offset, l.type, l.flag_1d, l.flag_1e, l.rogr, l.has_pos, l.has_dir, l.has_anim,
+                            l.colour[0], l.colour[1], l.colour[2], l.colour_b[0], l.colour_b[1], l.colour_b[2],
+                            l.pos[0], l.pos[1], l.pos[2], l.dir[0], l.dir[1], l.dir[2],
+                            l.hotspot, l.falloff, l.intensity, l.contrast, l.far_start, l.far_end, l.near_end,
+                            l.name[0] ? l.name : "-");
+                    fclose(df);
+                }
+            }
             offset = next;
             asw_add_light(&l);
 

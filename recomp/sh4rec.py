@@ -355,6 +355,8 @@ def explore(rom, entry, known_entries):
     fn.labels.add(entry)
     consts = {}
     tables = {}
+    tables16 = {}
+    movas = {}
     while work:
         a = work.pop()
         while True:
@@ -369,8 +371,12 @@ def explore(rom, entry, known_entries):
             fn.insns[a] = (name, f)
             # constant tracking for jsr @rn targets (straight-line only)
             tbl_hit = None
+            tbl16_hit = None
             if name == "movl_l0" and f["m"] in consts:
                 tbl_hit = (f["n"], consts[f["m"]])
+            # (1216) -O0 switch: mova T,r0 ; mov.w @(r0,rX),rN ; braf rN
+            if name == "movw_l0" and 0 in movas:
+                tbl16_hit = (f["n"], movas[0])
             if name == "movl_pc":
                 ad = (a & ~3) + 4 + f["d"] * 4
                 if rom.inside(ad):
@@ -382,8 +388,29 @@ def explore(rom, entry, known_entries):
                                             "cmphi", "cmpgt", "cmpstr"):
                 consts.pop(f["n"], None)
                 tables.pop(f["n"], None)
+                tables16.pop(f["n"], None)
+            if name == "mova":
+                movas[0] = (a & ~3) + 4 + f["d"] * 4
+            elif "n" in f and f["n"] == 0 or name in ("movl_pc", "movw_pc") and f.get("n") == 0:
+                movas.pop(0, None)
             if tbl_hit:
                 tables[tbl_hit[0]] = tbl_hit[1]
+            if tbl16_hit:
+                tables16[tbl16_hit[0]] = tbl16_hit[1]
+            if name == "braf" and f["m"] in tables16:
+                base = tables16[f["m"]]
+                for k in range(256):
+                    ad = base + 2 * k
+                    if not rom.inside(ad):
+                        break
+                    e = rom.u16(ad); e = e - 0x10000 if e & 0x8000 else e
+                    v = a + 4 + e
+                    if v & 1 or not (entry - 0x2000 <= v <= entry + 0x4000) or not rom.inside(v) or decode(rom.u16(v))[0] is None:
+                        break
+                    if v not in fn.labels:
+                        fn.labels.add(v)
+                        work.append(v)
+                fn.jtables.append(base)
             if name == "jmp" and f["m"] in tables:
                 # jump table: code addresses near this function, read until one is not
                 base = tables[f["m"]]
@@ -429,6 +456,8 @@ def explore(rom, entry, known_entries):
                 a += 4
                 consts.clear()
                 tables.clear()
+                tables16.clear()
+                movas.clear()
                 continue
             if name in ("bt", "bf"):
                 consts.clear()

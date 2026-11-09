@@ -69701,3 +69701,39 @@ Regression err=0, Kampftest 10.
 - Anleitung in `recomp/README.md`.
 
 **Nächste Kandidaten mit demselben Muster:** ROAS-Kopf und Punkte (Straßen), WPED, GBSP-Bodendreiecke, LGTS-Lichtleser (FUN_8c0b9df8). Je Leser ist eine Port-Ausgabe nötig.
+
+## (1216) Prüfstand: der LGTS-Lichtleser des ROMs gegen den Port -- 77 Lichter, alle Felder gleich; Satzaufbau vollständig belegt
+
+**Weg** wie in (1215):
+- `HH_LGTS_DUMP=<datei>` (`asw_loader.c`, nur mit gesetzter Variable) schreibt je Licht Archivpfad, Nutzdatenversatz und alle Felder des Ports.
+- Der Prüfstand ruft FUN_8c0b9df8 wie das ROM bei 0x8c0bca84: r5 = Handle, r6 = Zielsatz (124 Byte), r7 = 1.
+- Datensatz: LAB (17 Lichter), Villa (2), Strand (58) = 77 Lichter.
+
+**Recompiler:** Der Lichtleser verteilt seine 19 Unter-Tags über eine `switch`-Tabelle der -O0-Gestalt `mova T,r0; mov.w @(r0,rX),r0; braf r0`. `sh4rec.py` erkennt diese zweite Sprungtabellen-Gestalt jetzt (16-Bit-Einträge relativ zu `braf` + 4).
+
+**Satzaufbau, durch Ausführen belegt** (Versätze, die vorher im Port nicht alle bekannt waren):
+
+| Versatz | Inhalt | Prüfung |
+|---|---|---|
+| +0x00 | das Aufrufargument r7 (= 1) | 77/77 |
+| +0x04/08/0c | Richtung (NOPO, 1. Vektor) | 5/5 (Werte ≠ 0) |
+| +0x10/14/18 | Position (POSI / NOPO, 2. Vektor) | 77/77 |
+| +0x1c | **Typ** (OMNI/SPOT/DIRE/SUN) | 77/77 |
+| +0x1d, +0x1e | Kopfbytes | 77/77 |
+| +0x20/24/28, +0x2c/30/34 | Farbe A, Farbe B | 77/77 |
+| +0x38, +0x3c, +0x40, +0x44 | HOTS, FALL, INTE, CONT | gleich |
+| +0x48, +0x4c, +0x50 | FASR, FAER, NAER | gleich |
+| +0x58.., +0x64.. | **Kopie** von Richtung/Position, beim Lesen von NOPO gesichert (Ausgangswerte, vermutlich für LGAN) | 5/5 exakt |
+| +0x70 | Zeiger auf den NAME-Text | 77/77 Namen gleich |
+| +0x74 | Zeiger auf den LGAN-Block | 77/77 = `has_anim` |
+
+- **Methode:** Ohne bekannten Versatz wird jeder Port-Wert ≠ 0 im ROM-Satz gesucht. Gezählt wird jede Treffstelle; es gewinnt die Stelle, die alle Lichter treffen. Die erste Fassung nahm nur den ersten Treffer und meldete deshalb Scheinabweichungen, wo Farbkomponenten oder Intensität 1 gleich waren.
+- Danach prüft ein **strenger Durchgang** alle Lichter an diesen Versätzen, auch die Nullen: 0 verschieden.
+- Kein Satzbyte ist ≠ 0, ohne einem Port-Feld oder einer belegten Kopie zuzugehören.
+- Dem Port fehlt also nichts aus dem Lichtsatz, und er liest nichts falsch.
+
+**Kontrollarm:**
+- `BENCH_BREAK=1` (Versatz +4) lässt den ROM-Leser auf seine eigene Fehlermeldung laufen: „ERROR: In Light part of file!“ (FUN_8c04ca44).
+- Ein Haken fängt sie ab und springt per `longjmp` aus dem Leser; vorher brach das ganze Programm ab. 77/77 verschieden.
+
+**Stand:** 19 Prüfungen, 0 Abweichungen. Regression err=0.

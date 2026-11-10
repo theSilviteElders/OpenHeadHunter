@@ -32,6 +32,8 @@ int  hero_walk_sweep_on(void);
 void hero_walk_sweep(struct GameObject *o);   /* (1273) FUN_8c044e1c */
 int  enemy_walk_sweep_on(void);
 void enemy_walk_sweep(struct GameObject *o);  /* (1274) FUN_8c044f08 */
+int  walk_sweep_point(const struct GameObject *self, const float from[3], const float to[3], float r,
+                      unsigned mask, float out[3]);   /* (1275) FUN_8c045000 */
 /* Returns the number of pushes applied (0 = he stood clear). */
 int hero_body_resolve(struct GameObject *o);
 

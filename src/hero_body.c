@@ -132,7 +132,7 @@ static float s_sw_r = 40.0f;          /* 40 hero/enemy, 15 spider (FUN_8c045000)
 #define SW_R      s_sw_r
 static unsigned s_sw_mask = 0x100u;   /* 0x100 hero (FUN_8c044e1c), 0x200 enemies (FUN_8c044f08) */
 #define SW_MASK   s_sw_mask
-#define SW_MAXC   48
+#define SW_MAXC   128
 typedef struct { float v[8][3]; int n; } SwPoly;
 
 static int sw_hull_polys(const GameObject *self, const float c[3], float r, SwPoly *out, int max)

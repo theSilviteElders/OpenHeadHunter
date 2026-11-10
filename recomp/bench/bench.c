@@ -2083,8 +2083,12 @@ static int t_actq(const char *assets)
  * against act_query_sphere_rom.  Spheres near random polygons (offset along
  * the normal by up to 1.5 r, sideways jitter) and free ones in the box;
  * radius 10..80; mask 0x100 (the hero's) or 0xffff. */
+static uint32_t g_ct_poly[64]; static int g_ct_n;
+static void hk_contact(SH4 *c) { if (g_ct_n < 64) g_ct_poly[g_ct_n] = c->r[5]; g_ct_n++; c->r[0] = 0; }
 static int t_acts(const char *assets)
 {
+    int contacts = getenv("BENCH_ACTS_CONTACTS") != NULL;
+    if (contacts) sh4_hook(0x8c03e0d8u, hk_contact);
     sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
     const char *files_env = getenv("BENCH_ACTQ_FILES");
     char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%%d==1'", assets, files_env ? atoi(files_env) : 8);
@@ -2112,8 +2116,32 @@ static int t_acts(const char *assets)
             } else for (int k = 0; k < 3; k++) c[k] = urand(lo[k], hi[k]);
             put3(SCR + 0x740u, c);
             uint32_t ia[4] = { root, RD32(&C, root + 12), SCR + 0x740u, mask };
-            rom_call(0x8c0440b0u, ia, 4, &r, 1);
-            int rr = C.r[0] != 0, p = act_query_sphere_rom(&pt, c, r, mask);
+            int rr, p;
+            if (contacts) {   /* FUN_8c043e70: how many polygons, and which */
+                WR32(&C, 0x8c148d30u, 0); g_ct_n = 0;
+                rom_call(0x8c043e70u, ia, 4, &r, 1);
+                int idx[256]; int pn = act_sphere_contacts(&pt, c, r, mask, idx, 256);
+                rr = g_ct_n; p = pn;
+                if (rr == p) {   /* same set? ROM poly address -> index via the tree's poly array */
+                    uint32_t pbase = 0; (void)pbase;
+                }
+                if (rr != p) {
+                    static int shown = 0;
+                    if (getenv("BENCH_ACTQ_TRACE") && shown++ < 6) {
+                        printf("   Kontakte ROM %d Port %d bei (%.1f %.1f %.1f) r %.1f m %#x:", rr, p, c[0], c[1], c[2], r, mask);
+                        for (int k = 0; k < p && k < 8; k++) printf(" P%d", idx[k]);
+                        printf(" | ROM-Polyadr:");
+                        uint32_t pbase = RD32(&C, RD32(&C, root + 12) ? root + 16 : root + 16);
+                        (void)pbase;
+                        for (int k = 0; k < rr && k < 8; k++) printf(" %08x", g_ct_poly[k]);
+                        printf("\n");
+                    }
+                    rr = 1; p = 0;
+                } else { rr = p = (rr > 0); }
+            } else {
+                rom_call(0x8c0440b0u, ia, 4, &r, 1);
+                rr = C.r[0] != 0; p = act_query_sphere_rom(&pt, c, r, mask);
+            }
             if (rr && p) both++; else if (!rr && !p) none++;
             else { if (rr) rom_only++; else port_only++;
                    if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kugel (%.1f %.1f %.1f) r %.1f Maske %#x: ROM %d Port %d", bn, c[0], c[1], c[2], r, mask, rr, p);

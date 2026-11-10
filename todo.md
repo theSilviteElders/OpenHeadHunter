@@ -70723,3 +70723,19 @@ Regression err=0.
 - FUN_8c05cbbe/FUN_8c05cd38: `_col`, Modus 1.
 
 Regression err=0.
+
+## (1262) Rattenabfragen auf die ROM-Läufe: Lenkung einseitig mit 0x100, Flug zweiseitig mit 0x200
+
+**ROM** (`docs/act_query_dispatch_masks.txt`):
+- Lenkung `steer` = FUN_8c0b7894, 0x8c0b79a8: `FUN_8c0470da(_col, ., ., 2, rec)` mit rec+0x28 = 0x100, also **einseitig**.
+- Flug nach Beschuss = FUN_8c0b7352, 0x8c0b7694: Modus 1, Maske 0x200, also **zweiseitig**. RAT_WALL_STOP (0x8c0b7744) gehört zu dieser Funktion.
+- Die Bodenabfrage `ground_under` bleibt: Ihr Strecken-Rückfall ist eine Port-Ergänzung zu FUN_8c077d9c.
+
+**Gebaut:** `rat_q()` in `rat_pool.c`; `HH_RAT_ROM=0` = alt (`_col` ohne Maske, mit GBSP-Rückfall).
+
+**Gemessen** S27_HQ_3 (Index 15, `HH_RAT_TRACE=1`):
+- Bis t90 gleich. Ab t120 kehren im alten Weg zwei Ratten sofort um (Gier 180), im neuen laufen sie weiter. Danach weichen die Zufallsgeschwindigkeiten ab, weil der Zufall anders verbraucht wird.
+- Aufenthaltsbereich: neu x −11500..−10920 / z −1356..421, alt x −11924..−10892 / z −1357..417. Keine Ratte verlässt den Raum.
+- Der alte Weg traf offenbar eine Fläche ohne Kategorie 0x100 oder eine Rückseite. Welche, ist nicht nachgemessen.
+
+Regression err=0.

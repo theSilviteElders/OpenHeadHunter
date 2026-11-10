@@ -265,13 +265,29 @@ int hero_walk_sweep_on(void)
  * position (phys_last_safe_*). */
 static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
 {
-    float lift = 80.0f - 20.0f;
-    float to[3] = { o->pos[0], o->pos[1] + lift, o->pos[2] };
+    /* (1277) the hero's body offset ctx+0x40, measured in the running
+     * original (3952 samples, two areas): |xz| = 20 (27 in state 1), along
+     * the facing (cos to the walking direction: median 0.99).  ctx+0x34
+     * keeps the body point WITH the offset, so a turn is swept too.
+     * Enemies (ai+0x64) are not measured: offset 0.  HH_BODY_OFFSET=0 = off. */
+    static int use_off = -1;
+    if (use_off < 0) { const char *e = getenv("HH_BODY_OFFSET"); use_off = !(e && e[0] == '0'); }
+    static int bvalid = 0; static float bprev[2];
+    float ox = 0.0f, oz = 0.0f;
+    int hero = (mask == 0x100u);
+    if (hero && use_off) { obj_forward_from_yaw(o->rot[1], &ox, &oz); ox *= 20.0f; oz *= 20.0f; }
+    /* (1277) measured in the running original (Flycast, S05_LAB): ctx+0x40 =
+     * (-13.1, 2.0, -15.1), hip 94, feet -4 -> sphere centre = hip + 2 - 20 =
+     * feet + 80 (was guessed as feet + 60) */
+    float lift = 80.0f;
+    float to[3] = { o->pos[0] + ox, o->pos[1] + lift, o->pos[2] + oz };
     /* a placement, not a step: FUN_8c0ff994 sets ctx+0x34 itself (the port's
      * teleports clear phys_last_safe_valid); a jump beyond any walk/run
      * speed (200 per frame) is one too */
-    float jx = to[0] - o->phys_last_safe_x, jz = to[2] - o->phys_last_safe_z;
-    float from[3] = { o->phys_last_safe_x, to[1], o->phys_last_safe_z };   /* the height is the ground snap's */
+    float px = o->phys_last_safe_x + ox, pz = o->phys_last_safe_z + oz;
+    if (hero && use_off && bvalid) { px = bprev[0]; pz = bprev[1]; }
+    float jx = to[0] - px, jz = to[2] - pz;
+    float from[3] = { px, to[1], pz };   /* the height is the ground snap's */
     if (!o->phys_last_safe_valid || jx*jx + jz*jz > 200.0f * 200.0f) { from[0] = to[0]; from[2] = to[2]; }
     float res[3]; int slid = 0;
     s_sw_mask = mask;
@@ -295,8 +311,9 @@ static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
         if (said++ < 60) fprintf(stderr, "[sweep] %s '%s' (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n", tag, o->name,
                                  from[0], from[2], to[0], to[2], slid ? "geglitten" : "gestoppt", res[0], res[2]);
     }
-    o->pos[0] = res[0]; o->pos[2] = res[2];
-    o->phys_last_safe_x = res[0]; o->phys_last_safe_z = res[2]; o->phys_last_safe_valid = 1;
+    if (hero) { bprev[0] = res[0]; bprev[1] = res[2]; bvalid = 1; }
+    o->pos[0] = res[0] - ox; o->pos[2] = res[2] - oz;
+    o->phys_last_safe_x = o->pos[0]; o->phys_last_safe_z = o->pos[2]; o->phys_last_safe_valid = 1;
 }
 
 /* (1275) FUN_8c045000(tree, obj, from, r, mask): sweep from -> to, return

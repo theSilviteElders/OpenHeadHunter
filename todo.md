@@ -70987,3 +70987,34 @@ Kampftest 10 = 10, Regression err=0.
 - **Danach 2 verschieden** = die bekannten Rundungsfälle aus (1256).
 - Die Kontaktgrenze im Spiel `SW_MAXC` ist von 48 auf 128 angehoben.
 - Lauftest Labor unverändert, Regression err=0.
+
+## (1277) Laufkugel AM LAUFENDEN ORIGINAL gemessen: Radius 40, Maske 0x100 und Kugelmitte bestätigt; Körperversatz 20 nach vorn ergänzt
+
+**Aufnahme:**
+- Der Nutzer spielte das Original in Flycast. `.claude/work/flycast_walk/dcrec.py` las Jacks Kontext alle 1/60 s aus dem Emulatorspeicher (`/proc/<pid>/mem`, ungepuffert; RAM-Basis über den 32-MB-Block mit 1ST_READ.BIN): ctx+0x50 (Hüfte), ctx+0x34 (Körperpunkt der Laufkugel), ctx+0x40 (Versatz), ctx+0x198 (Zustand).
+- 3952 Proben, fünf angesagte Manöver: frontal gegen die Wand, schräg entlang, Außenecke, Innenecke, Tür. Schritt 1 im Labor (E4_LAB_CORRIDOR_STRAIGHT), 2–5 in E1_ANGELA_INDOOR. Daten und Marken: `.claude/work/flycast_walk/`.
+
+**Auswertung** `walldist.c` (Port-ACT-Lader, Abstand zur nächsten Fläche mit Blattmaske 0x100): Die Kugel des Originals (Mitte = ctx+0x34 − 20 in y) liegt
+
+| Abschnitt | min. Abstand | Proben 39,9–40,5 | unter 39,9 |
+|---|---|---|---|
+| Schritt 1 | **40,00** | 785 von 1335 | 0 |
+| Schritt 2 | 40,01 | 200 von 364 | 0 |
+| Schritt 3 | 40,00 | 251 von 1061 | 0 |
+| Schritt 4 | 40,00 | 410 von 785 | 0 |
+| Schritt 5 | 40,01 | 59 von 297 | 0 |
+
+- Radius 40, Maske 0x100, Halbierung auf 0,1 und „Körperpunkt − 20" sind damit am echten Spiel belegt.
+- Die bisherige Port-Mitte (Hüfte in XZ, Füße + 80) käme auf 34–36: Ihr fehlte der waagrechte Versatz.
+
+**Versatz ctx+0x40** (gemessen):
+- |xz| = 20 in 3858 Proben, 27 in Zustand 1.
+- Richtung nach vorn: cos zur Laufrichtung, Median 0,99.
+- y: Körper = Hüfte + 0..5, also Kugelmitte ≈ Füße + 80. (1273) hatte Füße + 60 geschätzt; korrigiert.
+
+**Gebaut** (`hero_body.c`):
+- Kugelmitte = Füße + 80.
+- Für Jack Versatz = 20 · vorn (`obj_forward_from_yaw`). Der letzte Körperpunkt wird **mit** Versatz gemerkt, wie ctx+0x34, sodass eine Drehung mitgefegt wird. Ergebnis − Versatz = Position.
+- `HH_BODY_OFFSET=0` = ohne Versatz. Gegner (KI+0x64) sind nicht gemessen und bleiben ohne Versatz.
+
+**Lauftest Labor:** geradeaus (−6232, −70), jetzt 31 Gleitvorgänge (bisher 0); mit a (−6965, 487); mit d (−9043, −143). Kampftest 10, Regression err=0.

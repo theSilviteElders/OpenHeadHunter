@@ -1709,6 +1709,66 @@ static int t_acm(const char *root)
     return report("FUN_8c049c4c Cutscenes (ACM)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1247) Subtitles (Locale\<lang>\SubTitle\<name>.txt): ROM FUN_8c0e3d6c ->
+ * FUN_8c0e38a4 on every cd1 subtitle file (4 languages) against the port's
+ * txt_subtitle_parse().  Node (24 B, FUN_8c0e37bc): +0 text, +4 font,
+ * +8 ARGB, +0xc next, +0x10 time (minutes*60 + seconds), +0x14 line break.
+ * The ROM reads at most 0x2000 bytes and always leaves a trailing empty
+ * node. */
+#include "../../src/txt_loader.h"
+static int t_sub(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*SUBTITLE*' -iname '*.TXT' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("Untertitel", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, big = 0; long n_cue = 0, diff = 0, n_cr = 0;
+    const char *bk = getenv("BENCH_SUB_BREAK");
+#define SUB_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); if (getenv("BENCH_SUB_TRACE") && diff < 30) { printf("   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        char rel[200]; { const char *q = strstr(path, "LOCALE/"); snprintf(rel, sizeof rel, "%s", q ? q + 7 : bn); }
+        if (len > 0x2000) big++;
+        static TxtSubtitleTrack tt; memset(&tt, 0, sizeof tt);
+        if (!txt_subtitle_parse(&tt, (const char *)buf, (size_t)len)) { SUB_BAD("Port-Leser lehnt %s ab", rel); free(buf); continue; }
+        free(buf); files++;
+        if (bk && tt.count) { if (!strcmp(bk, "time")) tt.cues[tt.count - 1].time++; if (!strcmp(bk, "text") && tt.cues[0].text[0]) tt.cues[0].text[0] ^= 0x20; if (!strcmp(bk, "argb")) tt.cues[0].argb ^= 1; }
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; SUB_BAD("ROM-Fehler %s in %s", g_rom_err_msg, rel); txt_subtitle_free(&tt); g_heap = heap0; continue; }
+        { uint32_t ia[1] = { SCR + 0x400u }; rom_call(0x8c0e3d6cu, ia, 1, 0, 0); }
+        g_rom_err_armed = 0;
+        uint32_t N = C.r[0]; int i = 0;
+        for (; N && i < tt.count; N = RD32(&C, N + 0xc), i++, n_cue++) {
+            const TxtCue *q = &tt.cues[i];
+            char rt[512] = "", rf[64] = "";
+            if (RD32(&C, N)) rd_cstr(&C, RD32(&C, N), rt, sizeof rt);
+            if (RD32(&C, N + 4)) rd_cstr(&C, RD32(&C, N + 4), rf, sizeof rf);
+            { size_t L = strlen(rt); if (L && rt[L - 1] == '\r') { rt[--L] = 0; n_cr++; } }   /* TXT_SUBTITLE_KEEPS_CR: the port drops it on purpose */
+            if (strcmp(rt, q->text ? q->text : "") || strcmp(rf, q->font ? q->font : "") || RD32(&C, N + 8) != q->argb
+                || (int32_t)RD32(&C, N + 0x10) != q->time || (int32_t)RD32(&C, N + 0x14) != q->line_break) {
+                if (getenv("BENCH_SUB_TRACE") && diff < 2) { printf("   ROM  [%zu] ", strlen(rt)); for (char *c2 = rt; *c2; c2++) printf((unsigned char)*c2 < 32 ? "\\x%02x" : "%c", (unsigned char)*c2); printf("\n   Port [%zu] ", strlen(q->text)); for (const char *c2 = q->text; *c2; c2++) printf((unsigned char)*c2 < 32 ? "\\x%02x" : "%c", (unsigned char)*c2); printf("\n"); }
+                SUB_BAD("%s Knoten %d: ROM '%.30s' Schrift '%s' %08x t %d z %d / Port '%.30s' Schrift '%s' %08x t %d z %d", rel, i, rt, rf, RD32(&C, N + 8),
+                        (int32_t)RD32(&C, N + 0x10), (int32_t)RD32(&C, N + 0x14), q->text ? q->text : "", q->font ? q->font : "", q->argb, q->time, q->line_break);
+                break;
+            }
+        }
+        /* the ROM's trailing empty node: count how many nodes remain */
+        int rest = 0; for (uint32_t M = N; M; M = RD32(&C, M + 0xc)) { if (RD32(&C, M)) rest += 100; rest++; }
+        if (i == tt.count && rest > 1) SUB_BAD("%s: ROM hat %d Knoten mehr (Port %d)", rel, rest, tt.count);
+        if (i < tt.count && !N) SUB_BAD("%s: ROM endet nach %d Knoten, Port %d", rel, i, tt.count);
+        txt_subtitle_free(&tt); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   Untertitel: %d Dateien (%d ueber 0x2000 Byte), %ld Knoten verglichen, davon %ld mit abschliessendem CR im ROM (Port entfernt es, TXT_SUBTITLE_KEEPS_CR)\n", files, big, n_cue, n_cr);
+    return report("FUN_8c0e38a4 Untertitel (.TXT)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1719,6 +1779,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
@@ -1765,6 +1826,7 @@ int main(int argc, char **argv)
     bad += !t_aad(argc > 2 ? argv[2] : "../assets");
     bad += !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

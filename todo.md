@@ -70299,3 +70299,33 @@ Regression err=0.
   - Flagge gesetzt: Klasse 3, wenn letzte Instanz der Gruppe und keine gelöschte; sonst 0.
 - **Port** `agd_item_spawn_all()` (seit (1181)): dieselbe Regel. Der Kommentar in `agd_loader.h` („not implemented yet“) war veraltet und ist berichtigt.
 - **Gruppengrenzen:** Das ROM zählt sie aus der Datei, der Port vergleicht Namen. Ein Korpusscan über alle ITEM- und DYNO-Abschnitte (788 Gruppen) findet **keine** zwei aufeinanderfolgenden Gruppen gleichen Namens. Die Namensregel ist auf cd1 also gleichwertig.
+
+## (1241) Prüfstand: .ACT-Lader des ROMs gegen den Port -- 564 Dateien, Baum/Polygone/Punkte gleich; die ROM-Normale ist die NEGIERTE Port-Normale; Kantenwahl des ROMs übernommen
+
+**ROM** (FUN_8c043124):
+- **Kopf:** COLL, VERS, 0002; Knotenzahl ≤ 65534; Knotenfeld zu 32 B an Wurzel+0xc.
+- **FUN_8c0433bc** liest rekursiv (Zähler Wurzel+8, also Dateireihenfolge).
+  - Innerer Knoten: +0..+0xc Ebene, +0x14/+0x16 Kinder.
+  - Blatt (`+0x1b & 4`): Bits 2/1 = die zwei Flaggenbytes, +0x18 Oberflächenwort, +0x1c Zone (bei Argument r6 ≠ 0 und Zone 0 → 1, Bit 8), +0x1a Polygonzahl, +0x10 Polygone zu 24 B (Normale, d, +0x10 Indexzeiger, +0x14 Eckzahl).
+- **FUN_8c043330:** Punkte (Wurzel+0 Zahl, +4 Daten).
+- **FUN_8c04366c → FUN_8c04370c:** die Normale je Polygon.
+
+**Prüfstand** `t_act` (`BENCH_ACT=1`; `BENCH_VEC=1` prüft die Vektorhilfen mit bekannten Werten):
+- **564 .ACT, 705 107 Knoten (239 684 Blätter), 951 866 Polygone, 1 379 972 Punkte: alles gleich**, 0 ROM-Fehler.
+- Kontrollarme `BENCH_ACT_BREAK=plane|point|index|zone|normal`.
+
+**Normalen:**
+- Das ROM rechnet `n = unit(unit(v0 − v_i) × unit(v_j − v_{j−1}))`; FUN_8c0a7968(out, a, b) = b − a, im Prüfstand nachgemessen.
+  - v_i ist der erste Punkt mit Abstand > 0.
+  - v_j gehört zur nächsten Kante ungleich 0 mit |e1·e2| < 1, sonst zur Schlusskante v_last → v0.
+  - Ohne Paar gilt (0, −1, 0). Danach `d = −n·v0`.
+- Das ist **genau die negierte Normale** des Ports: Bei 951 793 von 951 866 Polygonen ist ROM = −Port.
+- In den Kollisionsbäumen zeigen waagerechte Flächen nach Port-Rechnung etwa hälftig nach +y (Böden) und −y (Decken); die Wicklung ist also durchgehend nach außen. Die Port-Konvention „Boden = normal[1] > 0“, auf der `asb_api.c`, `hero_body.c`, `camera_script.c` usw. aufbauen, ist in sich richtig.
+- **Ein aus dem ROM übernommener Verwender muss das Vorzeichen drehen**; vermerkt in `act_loader.h/.c`.
+
+**Gebaut** (`act_loader.c`):
+- Die Kantenwahl des ROMs, in Port-Konvention (negiert; Ersatz (0, 1, 0)).
+- Kontrollarm `HH_ACT_NORMAL_OLD=1` (alte Regel „erstes nicht entartetes Folgetripel“).
+- Abweichungen über 1e-3: **470 → 144**. Die restlichen 144 sind Splitterpolygone mit fast parallelen Anfangskanten (Skalarprodukt 0,99999996). Das ROM nimmt die Kante, weil seine genäherte Normierung knapp unter 1 bleibt; der Port rundet auf 1,0. Das hängt an der Hardware-Näherung und wird nicht weiter verfolgt.
+
+Regression err=0, Kampftest 10, Spielerplatzierung in S22_GS unverändert (Y 527).

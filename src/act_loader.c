@@ -149,9 +149,61 @@ int act_load(ActTree *tree, const uint8_t *data, size_t size)
     }
     if (offset > total) { free(nodes); free(polys.data); free(points); return 0; }
 
-    // Post-load: compute each polygon's normal + plane distance (FUN_8c04370c)
-    // from the first non-degenerate vertex triple.
-    for (int i = 0; i < polys.count; i++) {
+    // (1241) Post-load normal + plane d by the ROM's own rule (FUN_8c04370c),
+    // measured in recomp/bench against all 951 866 polygons on cd1:
+    //   e1 = unit(v_i - v0), v_i the first vertex at distance > 0 from v0;
+    //   e2 = unit(v_j - v_{j-1}) for the next j with a non-zero edge and
+    //        |e1.e2| < 1, else the closing edge unit(v0 - v_last);
+    //   n  = unit(e1 x e2), d = -n.v0; no such pair: n = (0, 1, 0).
+    // The ROM itself stores the NEGATED vector -- its e1 is v0 - v_i (FUN_8c0a7968
+    // computes b - a) and its fallback (0, -1, 0) -- so in ROM memory floors face
+    // -y.  The port keeps its own convention (floors +y, what every consumer here
+    // tests); a consumer ported from the ROM must flip the sign.
+    // HH_ACT_NORMAL_OLD=1 = the old "first non-degenerate consecutive triple".
+    static int old_rule = -1;
+    if (old_rule < 0) { const char *e = getenv("HH_ACT_NORMAL_OLD"); old_rule = e && e[0] == '1'; }
+    for (int i = 0; !old_rule && i < polys.count; i++) {
+        ActPolygon *poly = &polys.data[i];
+        int vc = poly->vert_count, ok = 1;
+        for (int v = 0; v < vc; v++) if (poly->indices[v] >= point_count) ok = 0;
+        poly->normal[0] = 0.0f; poly->normal[1] = 1.0f; poly->normal[2] = 0.0f;
+        if (!ok || vc < 1) { poly->plane_d = 0.0f; continue; }
+        const float *v0 = points[poly->indices[0]];
+        #define ACT_D2(a_, b_) (((a_)[0]-(b_)[0])*((a_)[0]-(b_)[0]) + ((a_)[1]-(b_)[1])*((a_)[1]-(b_)[1]) + ((a_)[2]-(b_)[2])*((a_)[2]-(b_)[2]))
+        float e1[3], e2[3]; int s = 1, have1 = 0, have2 = 0;
+        for (; s < vc; s++) {
+            const float *vi = points[poly->indices[s]];
+            if (ACT_D2(vi, v0) > 0.0f) {
+                float l = sqrtf(ACT_D2(vi, v0));
+                for (int k = 0; k < 3; k++) e1[k] = (vi[k] - v0[k]) / l;
+                have1 = 1; break;
+            }
+        }
+        for (s = s + 1; have1 && s < vc; s++) {
+            const float *a_ = points[poly->indices[s - 1]], *b_ = points[poly->indices[s]];
+            if (ACT_D2(a_, b_) > 0.0f) {
+                float l = sqrtf(ACT_D2(a_, b_));
+                for (int k = 0; k < 3; k++) e2[k] = (b_[k] - a_[k]) / l;
+                if (fabsf(e1[0]*e2[0] + e1[1]*e2[1] + e1[2]*e2[2]) < 1.0f) { have2 = 1; break; }
+            }
+        }
+        if (have1 && !have2 && s >= vc) {
+            const float *vl = points[poly->indices[vc - 1]];
+            if (ACT_D2(vl, v0) > 0.0f) {
+                float l = sqrtf(ACT_D2(vl, v0));
+                for (int k = 0; k < 3; k++) e2[k] = (v0[k] - vl[k]) / l;
+                if (fabsf(e1[0]*e2[0] + e1[1]*e2[1] + e1[2]*e2[2]) < 1.0f) have2 = 1;
+            }
+        }
+        #undef ACT_D2
+        if (have1 && have2) {
+            float n[3] = { e1[1]*e2[2] - e1[2]*e2[1], e1[2]*e2[0] - e1[0]*e2[2], e1[0]*e2[1] - e1[1]*e2[0] };
+            float l = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+            if (l > 0.0f) for (int k = 0; k < 3; k++) poly->normal[k] = n[k] / l;
+        }
+        poly->plane_d = -(poly->normal[0]*v0[0] + poly->normal[1]*v0[1] + poly->normal[2]*v0[2]);
+    }
+    for (int i = 0; old_rule && i < polys.count; i++) {
         ActPolygon *poly = &polys.data[i];
         poly->normal[0] = poly->normal[1] = poly->normal[2] = 0.0f;
         poly->plane_d = 0.0f;

@@ -70817,3 +70817,16 @@ Regression err=0.
   - **Keine** ACT-Abfrage, keine BSP-Kugel.
   - Wenn das der Held ist, hält ihn der DC womöglich nur über die GBSP-Bodenliste: Kein Bodendreieck heißt kein Schritt. Das ist **unbelegt**; prüfbar, indem man klärt, wessen Kontext ctx+0x2c ist, oder live in Flycast.
 - Bis dahin bleiben `hero_body.c` (acht Sonden, Herausschieben) und das Wandrutschen in `object.c` Port-Konstruktionen.
+
+## (1270) FUN_8c0fb6f0 ist der Körpertakt der GEGNER, nicht Jacks; weder er noch der allgemeine Objekttakt fragen ACT-Wände
+
+- **FUN_8c0fb6f0** (echter Anfang mit `mov.l r8,@-r15`, nicht 0x8c0fb6f2) hat zwei Aufrufer:
+  - 0x8c0586ea: `r4 = *(gegner + 0x20)`, das KI-Objekt (memory `project_enemy_ai_object`);
+  - 0x8c0246a4: API[191] `tick_enemy_ai_now`.
+- Ihr Kontext ist also das Gegner-KI-Objekt; +0x2c ist das Gegnerobjekt. Er fragt nur den GBSP-Boden (FUN_8c0791f2, FUN_8c077d9c) und die Bodenneigung (FUN_8c079230). **Keine ACT-Strecke, keine BSP-Kugel.**
+- **FUN_8c0f1d84** (allgemeiner Objekttakt; Aufrufer 0x8c04bc5c, 0x8c087e50/68): ebenfalls nur FUN_8c0791f2.
+- **FUN_8c0791f2(matrix)** = FUN_8c077d9c auf (m[3], m[7], m[11]), den Boden unter der Matrixposition.
+- **Folgerung für den Port:**
+  - DC-Gegner werden beim Gehen nicht gegen ACT-Wände geprüft; sie folgen ihren Pfaden (A*, Patrouillenpunkte) und dem Boden.
+  - Die ACT-Abfragen der Port-Gegnerbewegung (Patrouille 11828, Wegsuche 12790) dienen nur der Höhe; das passt dazu.
+  - Für Jack bleibt offen, wo er an Wänden anhält. Die Laufschritte des Controllers enthalten keine Wandabfrage (1257/1269).

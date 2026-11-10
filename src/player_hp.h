@@ -33,6 +33,7 @@ float player_hp_damage(float amount);
 
 /* Heal (positive), clamped at the maximum. */
 float player_hp_heal(float amount);
+void  player_hp_kill(void);   /* (1272) health = 0, past the armour */
 
 float player_hp_get(void);
 float player_hp_max(void);

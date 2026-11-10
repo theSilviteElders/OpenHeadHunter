@@ -2,7 +2,7 @@
 ROM     ?= ../../dump_v2/cd1/1ST_READ.BIN
 PY      ?= python3
 CFLAGS  ?= -O1 -g -w -std=gnu11 -frounding-math -I.
-ENTRIES  = 8c020158 8c0b6cc4 8c0b6d16 8c0a8198 8c097a9a 8c0963de 8c03a1d0 8c124170 8c124210 8c0f2cb0 8c0f2748 8c0f27f4 8c0f2860 8c098d44 8c0ba718 8c0b9df8 8c0bc3c0 8c0bbaa0 8c0ba8d8 8c0bfd46 8c011236 8c0bc854 8c0bcf24 8c0117b8 8c0c25a8 8c0c1c10 8c0c19d0 8c0c1864 8c0c1de8
+ENTRIES  = 8c020158 8c0b6cc4 8c0b6d16 8c0a8198 8c097a9a 8c0963de 8c03a1d0 8c124170 8c124210 8c0f2cb0 8c0f2748 8c0f27f4 8c0f2860 8c098d44 8c0ba718 8c0b9df8 8c0bc3c0 8c0bbaa0 8c0ba8d8 8c0bfd46 8c011236 8c0bc854 8c0bcf24 8c0117b8 8c0c25a8 8c0c1c10 8c0c19d0 8c0c1864 8c0c1de8 8c0433bc 8c043330 8c04366c
 
 all: bench
 
@@ -13,8 +13,8 @@ build/entries.txt:
 build/rom_funcs.c: sh4rec.py build/entries.txt extra_entries.txt Makefile
 	$(PY) sh4rec.py --rom $(ROM) --entries-file build/entries.txt --extra extra_entries.txt --out $@ $(ENTRIES)
 
-build/bench: bench/bench.c build/rom_funcs.c sh4rt.c sh4rt.h ../src/traffic_geom.h ../src/dc_rng.c ../src/dc_rng.h ../src/bike_drive_math.h ../src/aoa_loader.c ../src/aoa_loader.h ../src/agd_parse.c ../src/agd_loader.h
-	$(CC) $(CFLAGS) -o $@ bench/bench.c build/rom_funcs.c sh4rt.c ../src/dc_rng.c ../src/aoa_loader.c ../src/agd_parse.c -lm
+build/bench: bench/bench.c build/rom_funcs.c sh4rt.c sh4rt.h ../src/traffic_geom.h ../src/dc_rng.c ../src/dc_rng.h ../src/bike_drive_math.h ../src/aoa_loader.c ../src/aoa_loader.h ../src/agd_parse.c ../src/agd_loader.h ../src/act_loader.c ../src/act_loader.h
+	$(CC) $(CFLAGS) -o $@ bench/bench.c build/rom_funcs.c sh4rt.c ../src/dc_rng.c ../src/aoa_loader.c ../src/agd_parse.c ../src/act_loader.c -lm
 
 bench: build/bench
 	@grep -q 'return atan2f(-dx, -dz);' ../src/object.h || { echo 'object.h: obj_yaw_for_direction geaendert -- bench.c nachziehen'; exit 1; }

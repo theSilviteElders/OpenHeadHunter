@@ -26,7 +26,8 @@
 typedef struct {
     uint8_t  vert_count;
     uint16_t indices[ACT_MAX_POLY_VERTS];
-    float    normal[3];   // computed post-load (first non-degenerate cross product)
+    float    normal[3];   // computed post-load by the ROM rule (FUN_8c04370c), but NEGATED:
+                          // the ROM stores -normal/-plane_d (floors face -y there). (1241)
     float    plane_d;     // computed post-load
 } ActPolygon;
 

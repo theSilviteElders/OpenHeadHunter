@@ -1228,6 +1228,104 @@ static int t_agd(const char *assets)
     return report("FUN_8c0c0d4c AGD-Tagleser", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1241) .ACT (BSP collision/trigger trees): ROM FUN_8c043124's body --
+ * header (COLL VERS 0002, node count), FUN_8c0433bc (recursive node reader,
+ * 32-byte nodes at root+0xc), FUN_8c043330 (points: root+0 count, +4 data),
+ * FUN_8c04366c/FUN_8c04370c (polygon normal + plane d) -- on every shipped
+ * .ACT, against the port's act_load().  ROM node: internal +0..+0xc plane,
+ * +0x14/+0x16 children; leaf (+0x1b & 4) +0x10 polys (24 B: normal, d,
+ * +0x10 index ptr, +0x14 count), +0x18 surface word, +0x1a poly count,
+ * +0x1b bits 2/1 = the two flag bytes, +0x1c zone. */
+#include "../../src/act_loader.h"
+static int t_act(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.ACT' | sort", assets);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("ACT-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = "", nex[400] = ""; int files = 0, rom_fail = 0;
+    long n_node = 0, n_leaf = 0, n_poly = 0, n_pt = 0, diff = 0, ndiff = 0, degen_rom = 0, degen_port = 0;
+    double nmax = 0, dmax = 0; long n_same_sign = 0, n_rom_down = 0, n_rom_up = 0;
+    const char *bk = getenv("BENCH_ACT_BREAK");
+#define ACT_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len)) { ACT_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        if (bk && pt.node_count) {
+            if (!strcmp(bk, "plane")) pt.nodes[0].plane[3] += 1.0f;
+            if (!strcmp(bk, "point") && pt.point_count) pt.points[pt.point_count - 1][1] += 0.5f;
+            if (!strcmp(bk, "index") && pt.poly_count) pt.polys[pt.poly_count - 1].indices[0]++;
+            if (!strcmp(bk, "zone")) for (int i = 0; i < pt.node_count; i++) if (pt.nodes[i].is_leaf) { pt.nodes[i].zone_id ^= 1; break; }
+            if (!strcmp(bk, "normal") && pt.poly_count) pt.polys[0].normal[0] += 0.01f;
+        }
+        files++;
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        g_rd = buf; g_rd_len = len; g_rd_pos = 12;
+        uint32_t cnt = buf[12] | buf[13] << 8 | buf[14] << 16 | (uint32_t)buf[15] << 24; g_rd_pos = 16;
+        uint32_t root = g_heap; g_heap += 32; for (int k = 0; k < 16; k++) WR8(&C, root + (uint32_t)k, 0);
+        uint32_t nodes = g_heap; g_heap += (32u * cnt + 31) & ~31u; WR32(&C, root + 12, nodes);
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; ACT_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); act_free(&pt); free(buf); g_heap = heap0; continue; }
+        { uint32_t ia[3] = { root, 1, 0 }; rom_call(0x8c0433bcu, ia, 3, 0, 0); }
+        { uint32_t ia[2] = { root, 1 }; rom_call(0x8c043330u, ia, 2, 0, 0); }
+        if (cnt) { uint32_t ia[2] = { root, nodes }; rom_call(0x8c04366cu, ia, 2, 0, 0); }
+        g_rom_err_armed = 0;
+        if ((int)RD32(&C, root + 8) != pt.node_count) ACT_BAD("%s Knoten ROM %u Port %d", bn, RD32(&C, root + 8), pt.node_count);
+        if ((int)RD32(&C, root) != pt.point_count) ACT_BAD("%s Punkte ROM %u Port %d", bn, RD32(&C, root), pt.point_count);
+        uint32_t pts = RD32(&C, root + 4);
+        for (int i = 0; i < pt.point_count && i < (int)RD32(&C, root); i++, n_pt++)
+            for (int k = 0; k < 3; k++) if (sh4_rf(pts + 12u * (uint32_t)i + 4u * (uint32_t)k) != pt.points[i][k]) { ACT_BAD("%s Punkt %d[%d]", bn, i, k); i = pt.point_count; break; }
+        for (int i = 0; i < pt.node_count && i < (int)cnt; i++, n_node++) {
+            const ActNode *nd = &pt.nodes[i]; uint32_t r = nodes + 32u * (uint32_t)i;
+            int rleaf = (RD8(&C, r + 0x1b) & 4) != 0;
+            if (rleaf != nd->is_leaf) { ACT_BAD("%s Knoten %d Blatt ROM %d Port %d", bn, i, rleaf, nd->is_leaf); continue; }
+            if (!rleaf) {
+                if ((int16_t)RD16(&C, r + 0x14) != nd->left_child || (int16_t)RD16(&C, r + 0x16) != nd->right_child) ACT_BAD("%s Knoten %d Kinder", bn, i);
+                for (int k = 0; k < 4; k++) if (sh4_rf(r + 4u * (uint32_t)k) != nd->plane[k]) { ACT_BAD("%s Knoten %d Ebene[%d] ROM %g Port %g", bn, i, k, sh4_rf(r + 4u * (uint32_t)k), nd->plane[k]); break; }
+                continue;
+            }
+            n_leaf++;
+            uint8_t fl = RD8(&C, r + 0x1b);
+            if (RD16(&C, r + 0x18) != nd->surface_mask || RD8(&C, r + 0x1c) != nd->zone_id || ((fl & 2) != 0) != (nd->flag_a != 0) || ((fl & 1) != 0) != (nd->flag_b != 0))
+                ACT_BAD("%s Blatt %d: Wort %04x/%04x Zone %u/%u Flaggen %x/%u,%u", bn, i, RD16(&C, r + 0x18), nd->surface_mask, RD8(&C, r + 0x1c), nd->zone_id, fl, nd->flag_a, nd->flag_b);
+            int rpc = RD8(&C, r + 0x1a);
+            if (rpc != nd->poly_count) { ACT_BAD("%s Blatt %d Polygone ROM %d Port %d", bn, i, rpc, nd->poly_count); continue; }
+            uint32_t pp = RD32(&C, r + 0x10);
+            for (int q = 0; q < rpc; q++, n_poly++) {
+                const ActPolygon *po = &pt.polys[nd->poly_start + q]; uint32_t e = pp + 24u * (uint32_t)q;
+                int vc = RD8(&C, e + 0x14); uint32_t ix = RD32(&C, e + 0x10);
+                if (vc != po->vert_count) { ACT_BAD("%s Polygon: Ecken ROM %d Port %d", bn, vc, po->vert_count); continue; }
+                for (int v = 0; v < vc; v++) if (RD16(&C, ix + 2u * (uint32_t)v) != po->indices[v]) { ACT_BAD("%s Polygon-Index", bn); break; }
+                float rn[3] = { sh4_rf(e), sh4_rf(e + 4), sh4_rf(e + 8) }, rd = sh4_rf(e + 12);
+                int rdeg = rn[0] == 0 && rn[1] == -1.0f && rn[2] == 0, pdeg = (po->normal[0] == 0 && po->normal[1] == 0 && po->normal[2] == 0) || (rdeg && po->normal[0] == 0 && po->normal[1] == 1.0f && po->normal[2] == 0);
+                degen_port += pdeg;
+                if (pdeg) { if (rdeg) degen_rom++; else { ndiff++; if (!nex[0]) snprintf(nex, sizeof nex, "%s: Port entartet, ROM (%g %g %g)", bn, rn[0], rn[1], rn[2]); } continue; }
+                /* (1241) the ROM's normal is the NEGATED port normal (measured: 951 793 of
+                 * 951 866); compare against -n / -d and count how floors face */
+                double dn = 0; for (int k = 0; k < 3; k++) dn = fmax(dn, fabs(rn[k] + po->normal[k]));
+                double dd = fabs(rd + po->plane_d) / (1.0 + fabs(po->plane_d));
+                { double dsame = 0; for (int k = 0; k < 3; k++) dsame = fmax(dsame, fabs(rn[k] - po->normal[k])); if (dsame < 1e-3) n_same_sign++; }
+                if (fabs(rn[1]) > 0.9) { if (rn[1] < 0) n_rom_down++; else n_rom_up++; }
+                if (dn > nmax) nmax = dn; if (dd > dmax) dmax = dd;
+                if ((dn > 1e-3 || dd > 1e-3) && getenv("BENCH_ACT_TRACE") && ndiff < 3) {
+                    printf("   %s Polygon %d Ecken, ROM n (%.7g %.7g %.7g) d %.7g, Port n (%.7g %.7g %.7g) d %.7g\n", bn, vc, rn[0], rn[1], rn[2], rd, po->normal[0], po->normal[1], po->normal[2], po->plane_d);
+                    for (int v = 0; v < vc; v++) { int q2 = po->indices[v]; printf("      v%d [%d] %.9g %.9g %.9g\n", v, q2, pt.points[q2][0], pt.points[q2][1], pt.points[q2][2]); }
+                }
+                if (dn > 1e-3 || dd > 1e-3) { ndiff++; if (!nex[0]) snprintf(nex, sizeof nex, "%s: ROM (%g %g %g | %g) Port (%g %g %g | %g), %d Ecken", bn, rn[0], rn[1], rn[2], rd, po->normal[0], po->normal[1], po->normal[2], po->plane_d, vc); }
+            }
+        }
+        act_free(&pt); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   ACT: %d Dateien; %ld Knoten (%ld Blaetter), %ld Polygone, %ld Punkte; ROM-Fehler %d\n", files, n_node, n_leaf, n_poly, n_pt, rom_fail);
+    printf("   Normalen: groesste Abweichung %.3g, Ebenenabstand rel. %.3g; Port entartet %ld (ROM dort (0,-1,0): %ld); ueber 1e-3: %ld%s%s\n",
+           nmax, dmax, degen_port, degen_rom, ndiff, nex[0] ? "  z.B. " : "", nex);
+    printf("   Vorzeichen: ROM = -Port bei allen ausser %ld gleichgerichteten; waagerechte Flaechen (|ny|>0.9) im ROM: %ld nach -y, %ld nach +y\n", n_same_sign, n_rom_down, n_rom_up);
+    report("FUN_8c04370c ACT-Normalen (= -Port)", (double)ndiff, 0, nex);
+    return report("FUN_8c0433bc ACT-Baum, Polygone, Punkte", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1235,6 +1333,18 @@ int main(int argc, char **argv)
     sh4_reset_cpu(&C);
     if (getenv("BENCH_AOA_VALUES")) return !t_aoa_values(getenv("BENCH_AOA_VALUES"));
     if (getenv("BENCH_AGD")) return !t_agd(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
+        float A[3] = { 1, 0, 0 }, B[3] = { 0, 1, 0 }, V[3] = { 3, 0, 4 };
+        put3(SCR, A); put3(SCR + 16, B); put3(SCR + 48, V);
+        { uint32_t ia[3] = { SCR + 32, SCR, SCR + 16 }; rom_call(0x8c0a7a78u, ia, 3, 0, 0); }
+        printf("FUN_8c0a7a78(out, x, y) = %g %g %g\n", sh4_rf(SCR + 32), sh4_rf(SCR + 36), sh4_rf(SCR + 40));
+        { uint32_t ia[1] = { SCR + 48 }; rom_call(0x8c011508u, ia, 1, 0, 0); }
+        printf("FUN_8c011508((3,0,4)) = %g %g %g\n", sh4_rf(SCR + 48), sh4_rf(SCR + 52), sh4_rf(SCR + 56));
+        { uint32_t ia[3] = { SCR + 64, SCR, SCR + 16 }; rom_call(0x8c0a7968u, ia, 3, 0, 0); }
+        printf("FUN_8c0a7968(out, x, y) = %g %g %g\n", sh4_rf(SCR + 64), sh4_rf(SCR + 68), sh4_rf(SCR + 72));
+        return 0;
+    }
     if (getenv("BENCH_AOA") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bcf24u; setenv("BENCH_AOB", getenv("BENCH_AOA"), 1); }
     if (getenv("BENCH_ASW") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bc854u; setenv("BENCH_AOB", getenv("BENCH_ASW"), 1); }
     if (getenv("BENCH_AOB")) {   /* (1220) BENCH_AOB=<file.AOB>[:<file2>...]: ROM tag trace only */
@@ -1263,6 +1373,7 @@ int main(int argc, char **argv)
     bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     bad += !t_agd(argc > 2 ? argv[2] : "../assets");
+    bad += !t_act(argc > 2 ? argv[2] : "../assets");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

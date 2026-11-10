@@ -2632,6 +2632,20 @@ int asb_line_of_sight(const float a[3], const float b[3])
  * docs/formats.md, surface_mask bit 10) run against the `_dec` tree with
  * query category 0x400 "Visibility": only leaves carrying that bit block
  * sight.  Without the `_dec` tree the `_col` test above stands in. */
+/* (1264) The mine/grenade sight lines: FUN_8c09d03c (0x8c09d102), FUN_8c09d8c4
+ * (0x8c09d95a), FUN_8c06f978/FUN_8c06fb7c (0x8c06fa20/0x8c06fbea) all call
+ * FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 2 or 5, rec) with rec+0x28 = 0x1000
+ * -- the ONE-SIDED walk against shot geometry.  Returns 1 when clear.
+ * HH_LOS_ROM=0 = the old asb_line_of_sight (_col, every category). */
+int asb_shot_line_clear(const float a[3], const float b[3])
+{
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_LOS_ROM"); rom = !(e && e[0] == '0'); }
+    if (!rom) return asb_line_of_sight(a, b);
+    ActHit h;
+    return !asb_dec_query_segment_rom(a, b, 2, 0x1000u, &h);
+}
+
 int asb_enemy_sight_line(const float a[3], const float b[3])
 {
     if (!g_dec_collision_loaded) return asb_line_of_sight(a, b);
@@ -12079,7 +12093,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
             if (!e->mine_asked[k]) {
                 e->mine_asked[k] = 1;
                 float a[3] = { mp[0], mp[1] + 20.0f, mp[2] }, b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
-                if (asb_line_of_sight(a, b)) e->mine_seen[k] = 1;
+                if (asb_shot_line_clear(a, b)) e->mine_seen[k] = 1;
             }
             if (!mav || !e->mine_seen[k]) continue;
             float mx = mp[0] - o->pos[0], my = mp[1] - o->pos[1], mz = mp[2] - o->pos[2];
@@ -12106,7 +12120,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
             float gx = gp[0] - o->pos[0], gy = gp[1] - o->pos[1], gz = gp[2] - o->pos[2];
             if (gx*gx + gy*gy + gz*gz >= 250000.0f) continue;
             float a[3] = { gp[0], gp[1] + 20.0f, gp[2] }, b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
-            if (!asb_line_of_sight(a, b)) continue;
+            if (!asb_shot_line_clear(a, b)) continue;
             memcpy(e->danger_pos, gp, sizeof(gp));
             e->danger_kind = 0;                         /* 0x8c077816: +0x4d10 = 0 */
             e->danger_r2 = 302500.0f;
@@ -16489,7 +16503,7 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
                 (!tmask || (cflags & 0x1000u))) {            /* (954) FUN_8c06f978 0x8c06f9c4 */
                 float eye[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
                 float at[3]  = { bx, by, bz };
-                if (asb_line_of_sight(at, eye)) {
+                if (asb_shot_line_clear(at, eye)) {
                     float dmg = asb_blast_damage(d, inner, outer, max_damage);
                     if (dmg > 0.0f) asb_enemy_blast_from(i, dmg, at);   /* (1016) mit Richtung */
                 }

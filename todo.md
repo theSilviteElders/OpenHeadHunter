@@ -70512,3 +70512,34 @@ Regression err=0, Kampftest 10.
 - Spiel nach dem Rückbau: Bild gleich dem alten Weg (0 Pixel), Regression err=0.
 
 **Nächster Schritt:** Die rund 20 Port-Aufrufer von `asb_collision_query_segment`/`act_query_segment` (Kamera, Wandschub, Geschosse, Sichtlinie, Bodenanhaftung, Scheinwerfer, Ton) je ihrem ROM-Gegenstück zuordnen (Dispatcher, Modus, Maske) und dann einzeln auf `act_query_segment_rom` umstellen.
+
+## (1253) Alle 65 ROM-Aufrufe der .ACT-Strecke mit Modus erfasst; Gegner-Sichtlinie auf den ROM-Lauf (Modus 1) umgestellt
+
+**Aufstellung** (`docs/act_query_dispatch_modes.txt`):
+- Jede Aufrufstelle von FUN_8c046e96 (25) und FUN_8c0470da (40) mit umgebender Funktion und Modus (r7, rückwärts vom `jsr` gesucht; Literale aufgelöst, z. B. 0x8001/0x8002/0x8004 mit Bit 15).
+- Der gültige Baumlauf je Aufruf ergibt sich aus der Dispatcher-Tabelle in (1252). Die wichtigsten:
+
+| ROM-Funktion | Zweck | Dispatcher, Modus | Lauf |
+|---|---|---|---|
+| 0x8c019598, 0x8c01bce0, 0x8c01dfe8, 0x8c01f6ba, 0x8c07ba44 | Gegner-Sichtprüfungen | 46e96, 1 | zweiseitig |
+| 0x8c0b4d9c | Gegner-Sichtprüfung | 46e96, 2 | einseitig |
+| 0x8c09d03c | Entdeckung (Maske 0x1000) | 46e96, 2 | einseitig |
+| 0x8c01e0c6 | Schussbahn der Gegner | 46e96, 0x8001 | zweiseitig + Objektliste |
+| 0x8c0e4aca | Scheinwerfer | 470da, 3 | zweiseitig |
+| 0x8c0d2a84 | Tonverdeckung | 470da, 0x8002 | einseitig |
+| 0x8c033…–0x8c038… | Kamera | 470da, überwiegend 2 | einseitig (wenige 1) |
+| 0x8c10…/0x8c111… | Held | 46e96/470da, 2 | einseitig |
+
+**Umgestellt:** `asb_enemy_sight_line` (`_dec`-Baum, Maske 0x400) nimmt jetzt `act_query_segment_rom(…, 1)`; abschaltbar mit `HH_SIGHT_ROM=0`.
+- Neue Spur `HH_SIGHT_STATS=<bild>` zählt Prüfungen, Blockierungen und Fälle, in denen der jeweils andere Weg anders urteilt.
+- Kampftest bis Bild 800: 200 Sichtprüfungen, 156 blockiert, **0** mit anderem Ergebnis. S22_GS und HQ_4 bis Bild 1500: ebenfalls 0. Treffer auf Jack 10 = 10.
+- Die Umstellung ist originalgetreu, ohne messbare Verhaltensänderung in diesen Szenen; das erwartet man bei 8 von 22 000 Abweichungen im Prüfstand.
+
+**Nächste Kandidaten** (Wirkung zu erwarten, weil **einseitig** und der alte Weg dort in mehr als der Hälfte der Strecken anders urteilt):
+- Kamera (`camera_script.c`, `_cam`-Baum);
+- Held (`hero_wall.c`, `hero_body.c`);
+- Tonverdeckung (`positional_audio.c`, das schon in beide Richtungen fragt, vermutlich als Ersatz für die Einseitigkeit).
+
+Jeweils zuerst die genaue ROM-Stelle und Maske des Port-Aufrufers bestimmen.
+
+Regression err=0.

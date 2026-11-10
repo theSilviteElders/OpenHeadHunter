@@ -106,6 +106,197 @@ int dyn_hull_hit_mask(const GameObject *self, const float a[3], const float b[3]
     return hit;
 }
 
+/* ------------------------------------------------------------------
+ * (1273) THE HERO'S WALK, as the ROM does it: FUN_8c044e1c (called from the
+ * object loop FUN_8c04bb68 via FUN_8c04d830, right after the object tick
+ * FUN_8c0f1d84) sweeps a sphere of radius 40, mask 0x100, from the last
+ * resolved body point ctx+0x34 to the new one (object translation +
+ * ctx+0x40), both lowered by 20, through FUN_8c0444e2:
+ *   FUN_8c044380(from -> to, collect = 1): if the sphere is clear at `to`,
+ *     take it; else if it touches at `from`, stay; else bisect between from (clear) and to until they
+ *     are <= 0.1 apart -- the result is the clear end; with `collect`, the
+ *     polygons touching the sphere at the blocked end become contacts
+ *     (FUN_8c043e70 static, FUN_8c0405e4 hulls; records of normal, D and
+ *     corners, FUN_8c03e0d8).
+ *   |result - to| <= 0.1: done.  Else for each contact i: N_i = unit(
+ *     nearest point of polygon i (FUN_8c03e646) - result); P = to moved onto
+ *     the plane through `result` normal to N_i; dir = unit(P - result); if
+ *     no other contact j has N_j . dir > 0, move result -> P (collect = 0)
+ *     and stop; else try the next i.
+ * "Touches" = FUN_8c044312: the static walk FUN_8c0440b0 or a COLS hull
+ * triangle (FUN_8c0404bc), both with FUN_8c043c42's sphere/polygon test.
+ * PORT: the sweep runs at feet + 80 - 20 (the port's body height, see the
+ * HGT_ note below) and only its XZ result is applied -- the ground snap
+ * keeps the height.  HH_HERO_SWEEP=0 = the old probes + wall slide. */
+#define SW_R      40.0f
+#define SW_MASK   0x100u
+#define SW_MAXC   48
+typedef struct { float v[8][3]; int n; } SwPoly;
+
+static int sw_hull_polys(const GameObject *self, const float c[3], float r, SwPoly *out, int max)
+{
+    int n = 0;
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_DYN_HULLS"); on = !(e && e[0] == '0'); }
+    if (!on) return 0;
+    ObjectManager *m = objman_get_global();
+    for (int i = 0; i < m->count && n < max; i++) {
+        const GameObject *ob = m->slots[i];
+        if (!ob || ob == self || !(ob->flags & OBJ_FLAG_ACTIVE) || !(ob->flags & OBJ_FLAG_VISIBLE)) continue;
+        const AOBModel *md = ob->aob_model;
+        if (!md || md->hull_count <= 0) continue;
+        float dx = ob->pos[0] - c[0], dy = ob->pos[1] - c[1], dz = ob->pos[2] - c[2];
+        float reach = md->radius + r;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+        for (int h = 0; h < md->hull_count && n < max; h++) {
+            if (!(md->hulls[h].flags & SW_MASK)) continue;
+            for (int k = 0; k < md->hulls[h].ntri && n < max; k++) {
+                const uint16_t *tr = md->hull_tris[md->hulls[h].tri0 + k];
+                int ok = 1;
+                for (int j = 0; j < 3; j++) {
+                    if (tr[j] >= md->hulls[h].nvert) { ok = 0; break; }
+                    obj_hull_point_world(ob, h, md->hull_verts[md->hulls[h].vert0 + tr[j]], out[n].v[j]);
+                }
+                if (!ok) continue;
+                out[n].n = 3;
+                if (act_sphere_touches((const float (*)[3])out[n].v, 3, c, r)) n++;
+            }
+        }
+    }
+    return n;
+}
+
+static int sw_touches(const GameObject *self, const float c[3])
+{
+    const ActTree *t = asb_collision_tree();
+    if (t && act_query_sphere_rom(t, c, SW_R, SW_MASK)) return 1;
+    SwPoly one;
+    return sw_hull_polys(self, c, SW_R, &one, 1) > 0;
+}
+
+static int sw_contacts(const GameObject *self, const float c[3], SwPoly *out, int max)
+{
+    int n = 0;
+    const ActTree *t = asb_collision_tree();
+    if (t) {
+        int idx[SW_MAXC];
+        int k = act_sphere_contacts(t, c, SW_R, SW_MASK, idx, max);
+        for (int i = 0; i < k; i++) {
+            const ActPolygon *po = &t->polys[idx[i]];
+            int m = po->vert_count > 8 ? 8 : po->vert_count;
+            for (int j = 0; j < m; j++) memcpy(out[n].v[j], t->points[po->indices[j]], sizeof out[n].v[j]);
+            out[n].n = m; n++;
+        }
+    }
+    if (n < max) n += sw_hull_polys(self, c, SW_R, out + n, max - n);
+    return n;
+}
+
+/* FUN_8c044380 */
+static void sw_move(const GameObject *self, const float from[3], const float to[3], float out[3],
+                    SwPoly *contacts, int *nc)
+{
+    if (nc) *nc = 0;
+    /* 0x8c0443a0: the TARGET first -- clear means take it, no bisection
+     * (the lifter dropped this call; read from the raw opcodes) */
+    if (!sw_touches(self, to)) { memcpy(out, to, sizeof(float) * 3); return; }
+    if (sw_touches(self, from)) { memcpy(out, from, sizeof(float) * 3); return; }   /* 0x8c0443ca */
+    float A[3], B[3];
+    memcpy(A, from, sizeof A); memcpy(B, to, sizeof B);
+    for (int it = 0; it < 40; it++) {
+        float dx = A[0]-B[0], dy = A[1]-B[1], dz = A[2]-B[2];
+        if (!(dx*dx + dy*dy + dz*dz > 0.01f)) break;
+        float M[3] = { (A[0]+B[0])*0.5f, (A[1]+B[1])*0.5f, (A[2]+B[2])*0.5f };
+        if (sw_touches(self, M)) memcpy(B, M, sizeof B); else memcpy(A, M, sizeof A);
+    }
+    if (contacts && nc) *nc = sw_contacts(self, B, contacts, SW_MAXC);
+    memcpy(out, A, sizeof A);
+}
+
+/* FUN_8c0444e2 */
+static void sw_sweep(const GameObject *self, const float from[3], const float to[3], float out[3], int *slid)
+{
+    static SwPoly con[SW_MAXC];
+    int nc = 0;
+    *slid = 0;
+    sw_move(self, from, to, out, con, &nc);
+    float dx = out[0]-to[0], dy = out[1]-to[1], dz = out[2]-to[2];
+    if (!(dx*dx + dy*dy + dz*dz > 0.01f) || nc <= 0) return;
+    float N[SW_MAXC][3];
+    for (int i = 0; i < nc; i++) {
+        float q[3]; act_polygon_nearest((const float (*)[3])con[i].v, con[i].n, out, q);
+        float l = 0.0f;
+        for (int k = 0; k < 3; k++) { N[i][k] = q[k] - out[k]; l += N[i][k] * N[i][k]; }
+        l = sqrtf(l);
+        for (int k = 0; k < 3; k++) N[i][k] = l > 0.0f ? N[i][k] / l : 0.0f;
+    }
+    for (int i = 0; i < nc; i++) {
+        float d1 = N[i][0]*to[0] + N[i][1]*to[1] + N[i][2]*to[2];
+        float d2 = N[i][0]*out[0] + N[i][1]*out[1] + N[i][2]*out[2];
+        float P[3] = { to[0] - N[i][0]*(d1-d2), to[1] - N[i][1]*(d1-d2), to[2] - N[i][2]*(d1-d2) };
+        float dir[3] = { P[0]-out[0], P[1]-out[1], P[2]-out[2] };
+        float l = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
+        if (l > 0.0f) for (int k = 0; k < 3; k++) dir[k] /= l;
+        int j;
+        for (j = 0; j < nc; j++) {
+            if (j == i) continue;
+            if (N[j][0]*dir[0] + N[j][1]*dir[1] + N[j][2]*dir[2] > 0.0f) break;
+        }
+        if (j < nc) continue;
+        float cur[3]; memcpy(cur, out, sizeof cur);
+        sw_move(self, cur, P, out, NULL, NULL);
+        *slid = 1;
+        return;
+    }
+}
+
+int hero_walk_sweep_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_SWEEP"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+/* FUN_8c044e1c for the port's hero */
+void hero_walk_sweep(GameObject *o)
+{
+    static int valid = 0; static float prev[3];
+    float lift = 80.0f - 20.0f;
+    float to[3] = { o->pos[0], o->pos[1] + lift, o->pos[2] };
+    /* a placement, not a step: FUN_8c0ff994 sets ctx+0x34 itself (the port's
+     * teleports clear phys_last_safe_valid); a jump beyond any walk/run
+     * speed (200 per frame) is one too */
+    float jx = to[0]-prev[0], jz = to[2]-prev[2];
+    if (!valid || !o->phys_last_safe_valid || jx*jx + jz*jz > 200.0f * 200.0f) { memcpy(prev, to, sizeof prev); valid = 1; }
+    float from[3] = { prev[0], to[1], prev[2] };          /* the height is the ground snap's */
+    float res[3]; int slid = 0;
+    if (getenv("HH_HERO_SWEEP_WHY")) {   /* what the sphere touches at `from`, by height */
+        static int said = 0;
+        if (said < 3 && sw_touches(o, from)) {
+            said++;
+            const ActTree *t = asb_collision_tree();
+            for (float hy = 20.0f; hy <= 160.0f; hy += 20.0f) {
+                float c[3] = { from[0], o->pos[1] + hy, from[2] };
+                int st = t ? act_query_sphere_rom(t, c, SW_R, SW_MASK) : 0;
+                SwPoly one; int dy = sw_hull_polys(o, c, SW_R, &one, 1);
+                int idx[4]; int nc = t ? act_sphere_contacts(t, c, SW_R, SW_MASK, idx, 4) : 0;
+                fprintf(stderr, "[sweep] steckt: Mitte Fuesse+%.0f statisch %d Huelle %d", hy, st, dy);
+                for (int k = 0; k < nc; k++) fprintf(stderr, " poly %d n(%.2f %.2f %.2f)", idx[k], t->polys[idx[k]].normal[0], t->polys[idx[k]].normal[1], t->polys[idx[k]].normal[2]);
+                fprintf(stderr, "\n");
+            }
+        }
+    }
+    sw_sweep(o, from, to, res, &slid);
+    if (getenv("HH_HERO_SWEEP_TRACE") && (fabsf(res[0]-to[0]) > 0.15f || fabsf(res[2]-to[2]) > 0.15f)) {
+        static int said = 0;
+        if (said++ < 40) fprintf(stderr, "[sweep] (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n",
+                                 from[0], from[2], to[0], to[2], slid ? "geglitten" : "gestoppt", res[0], res[2]);
+    }
+    o->pos[0] = res[0]; o->pos[2] = res[2];
+    prev[0] = res[0]; prev[1] = res[1]; prev[2] = res[2];
+    o->phys_last_safe_x = res[0]; o->phys_last_safe_z = res[2]; o->phys_last_safe_valid = 1;
+}
+
 int hero_body_resolve(GameObject *o)
 {
     static int on = -1;

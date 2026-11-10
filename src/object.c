@@ -710,8 +710,12 @@ void objman_update_all(ObjectManager *mgr, float dt)
         int character = (i == player_slot) || asb_enemy_index_for_object(i) >= 0;
         asb_collision_room_tier(character);
         objman_ground_snap_object(obj, dt);
-        objman_horizontal_collision_object(obj);
-        if (i == player_slot) hero_body_resolve(obj);   /* (714)/(1039) the 40-unit body sphere, FUN_8c044e1c */
+        if (i == player_slot && hero_walk_sweep_on())
+            hero_walk_sweep(obj);                       /* (1273) FUN_8c044e1c, the ROM's swept body */
+        else {
+            objman_horizontal_collision_object(obj);
+            if (i == player_slot) hero_body_resolve(obj);   /* (714)/(1039) the 40-unit body sphere */
+        }
         asb_collision_room_tier(1);
     }
 

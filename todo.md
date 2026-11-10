@@ -70880,3 +70880,57 @@ Kampftest 10 = 10, Regression err=0.
 - Gegentest S22_GS, Jack per `HH_HERO_GOTO` auf (−30000, 495, −30000): nach 0,50 s die Meldung „Sturz ins Leere", dann Sterbeclip und Game Over (Bild 266). Mit `HH_FALL_DEATH=0` keine Meldung.
 - **Fehlauslösungen:** Index 10–30 (21 Level) je 30 s Standardlauf: keine.
 - Kampftest 10 = 10, Regression err=0.
+
+## (1273) JACKS LAUFKOLLISION GEFUNDEN UND NACHGEBAUT: FUN_8c044e1c, eine wandernde Kugel mit Gleiten
+
+**Weg dorthin:**
+- FUN_8c03fef8 (dynamische Hüllen) hat genau zwei Aufrufer: die Spähprüfung und FUN_8c0444e2.
+- FUN_8c0444e0/e2 wird von FUN_8c044e1c, FUN_8c044f08 (Gegner, 0x8c058e84) und FUN_8c045000 (Spinnen) gerufen.
+- FUN_8c044e1c ruft FUN_8c04d830, und das ruft die **Objektschleife** FUN_8c04bb68 auf, gleich nach dem Objekttakt FUN_8c0f1d84 (0x8c04bc5c). `hero_body.c`/`object.c` nannten FUN_8c044e1c schon als „Laufkörper"; jetzt ist der ganze Ablauf gelesen.
+
+**ROM:**
+- **FUN_8c044e1c**(baum, held), nur wenn held+0x1e3 gesetzt ist:
+  - von = ctx+0x34 (0x8c2e1a48, die letzte aufgelöste Körperposition);
+  - nach = Objekttranslation + ctx+0x40 (0x8c2e1a54);
+  - beide y − 20, dann `FUN_8c0444e0(out, baum, held, von, 40,0, [nach, 0x100])`;
+  - Ergebnis y + 20 → ctx+0x34; Ergebnis − ctx+0x40 → Objekttranslation (FUN_8c011130).
+- **FUN_8c0444e2:** G_8c148d30 = 0; FUN_8c03fef8 sammelt die Hüllen nahe der Strecke; FUN_8c044380 mit Sammeln = 1; danach:
+  - |out − nach| ≤ 0,1 → fertig.
+  - Sonst je Kontakt i: N_i = unit(FUN_8c03e646(Kontakt, out) − out), also Richtung zum nächsten Polygonpunkt. P = nach auf die Ebene durch out mit Normale N_i projiziert; dir = unit(P − out).
+  - Hat kein anderer Kontakt j N_j · dir > 0, folgt FUN_8c044380(out → P, Sammeln = 0), dann Schluss. Sonst der nächste Kontakt.
+  - Aufräumen über FUN_8c03e1f8 und FUN_8c040390.
+- **FUN_8c044380**(out, baum, obj, von, r, [nach, sammeln, maske]), aus den **rohen Opcodes**. Der Lifter verschluckte den ersten `bsr`:
+  1. 0x8c0443a0: `nach` frei → out = nach;
+  2. 0x8c0443ca: Kugel steckt bei `von` → out = von;
+  3. sonst halbieren zwischen von (frei) und nach (blockiert), bis Abstand ≤ 0,1; out = freies Ende;
+  4. mit Sammeln: FUN_8c043e70 (statisch) und FUN_8c0405e4 (Hüllen) am blockierten Ende.
+- **FUN_8c044312** = FUN_8c0440b0 (statisch, (1256)) **oder** FUN_8c0404bc (Hüllen).
+- **FUN_8c043e70** = derselbe Baumlauf wie FUN_8c0440b0, aber **alle** berührenden Polygone, ohne Abbruch und ohne Vorfilter FUN_8c0a0834. Sätze zu 20 Bytes ab 0x8c208404 (FUN_8c03e0d8: Normale, D, Eckenkopie).
+
+**Gebaut:**
+- `act_loader.c/.h`: `act_sphere_touches` (FUN_8c043c42 für beliebige Ecken), `act_polygon_nearest` (FUN_8c03e646), `act_sphere_contacts` (FUN_8c043e70).
+- `asb_collision_tree()`.
+- `hero_body.c`: `sw_touches`/`sw_contacts` (statisch + COLS-Hüllen, Maske 0x100, r 40), `sw_move` (FUN_8c044380), `sw_sweep` (FUN_8c0444e2), `hero_walk_sweep` (FUN_8c044e1c).
+- `object.c`: Für den Spieler ersetzt `hero_walk_sweep` das Wandrutschen und die acht Sonden; `HH_HERO_SWEEP=0` = alt.
+- **Port-Abweichungen, benannt:**
+  - Die Kugel liegt bei Füße + 60 (Körper + 80 − 20).
+  - Nur XZ wird übernommen; die Höhe bleibt beim Bodenfang.
+  - Platzierungen (`phys_last_safe_valid = 0`, Sprung > 200 je Bild) setzen `von` neu, wie FUN_8c0ff994 ctx+0x34 setzt.
+- Spuren: `HH_HERO_SWEEP_TRACE` und `HH_HERO_SWEEP_WHY` (was die Kugel bei `von` berührt).
+
+**Gemessen** (`HH_WALK_TEST`, Position Bild ~450):
+
+| Level | Lauf | neu | alt | Gleitvorgänge neu |
+|---|---|---|---|---|
+| S05_LAB | geradeaus | (−6232, −70) | (−6223, −71) | 0 |
+| S05_LAB | mit a | (−7005, 501) | (−6975, 501) | 40 |
+| S05_LAB | mit d | (−9062, −79) | (−9062, −69) | 40 |
+| HQ_1 | geradeaus | (−11686, 504) | (−11686, 504) | 26 (14 gestoppt) |
+| S41_46_BANK | geradeaus | (−3313, 1590) | (−3314, 1590) | 24 |
+
+- **Gegenprobe zur Startprüfung:** Ohne den ersten Schritt (Ziel zuerst) blieb Jack in S41_46_BANK für immer stehen. Er startet dort 0–40 vor einer senkrechten Wand (Polygon 2281).
+- S22_GS: Jack steht 28 Einheiten anders als bisher. Die alten Sonden **schoben** ihn von der Wand; das ROM schiebt nie, es blockiert nur.
+- Bildkontrolle Labor mit d: Jack steht vor der Ecke, nicht darin.
+- Kampftest 10, Regression err=0.
+
+**Korrektur zu (1256):** „Für die Laufkugel gibt es keinen ROM-Beleg mehr" war falsch. FUN_8c0440b0 hat außer der Spähprüfung keinen *direkten* weiteren Aufrufer, wird aber über FUN_8c044312 aus dem Laufkörper erreicht. Ich hatte nur Literale und `bsr` auf FUN_8c0440b0 selbst gezählt, nicht die Hüllfunktionen.

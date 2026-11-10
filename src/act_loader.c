@@ -540,6 +540,104 @@ static int act_sphere_walk(const ActTree *t, int ni, const float c[3], unsigned 
     if (act_sphere_walk(t, n->left_child, c, mask, r)) return 1;
     return act_sphere_walk(t, n->right_child, c, mask, r);
 }
+/* (1273) FUN_8c043c42 for any polygon given by its world corners: normal and
+ * D from FUN_8c03e0d8's convention (n = unit((v2-v1) x (v0-v1)), D = -n.v0;
+ * |d| makes the sign irrelevant). */
+int act_sphere_touches(const float (*v)[3], int n, const float c[3], float r)
+{
+    if (n < 3) return 0;
+    float u[3], w[3], nn[3];
+    act_vsub(u, v[2], v[1]); act_vsub(w, v[0], v[1]); act_cross(nn, u, w);
+    float l = sqrtf(act_dot(nn, nn));
+    if (!(l > 0.0f)) return 0;
+    for (int k = 0; k < 3; k++) nn[k] /= l;
+    float d = act_dot(nn, c) - act_dot(nn, v[0]);
+    if (d > r || -r > d) return 0;
+    for (int i = 0, j = n - 1; i < n; j = i, i++) {
+        float e[3], q[3];
+        act_vsub(q, c, v[i]); act_vsub(e, v[j], v[i]);
+        float k = act_dot(q, e) / act_dot(e, e);
+        if (0.0f > k || k > 1.0f) continue;
+        for (int t = 0; t < 3; t++) q[t] -= e[t] * k;
+        if (act_dot(q, q) > r * r) continue;
+        return 1;
+    }
+    float P[3] = { c[0] - nn[0]*d, c[1] - nn[1]*d, c[2] - nn[2]*d }, ref[3], cur[3];
+    act_vsub(u, P, v[0]); act_vsub(w, v[n - 1], v[0]); act_cross(ref, u, w);
+    for (int jj = 1; jj < n; jj++) {
+        act_vsub(u, P, v[jj]); act_vsub(w, v[jj - 1], v[jj]); act_cross(cur, u, w);
+        if (0.0f > act_dot(ref, cur)) return 0;
+    }
+    return 1;
+}
+
+/* (1273) FUN_8c03e646: the polygon point nearest to p -- the foot point when
+ * it lies inside, else the nearest point on an edge. */
+void act_polygon_nearest(const float (*v)[3], int n, const float p[3], float out[3])
+{
+    float u[3], w[3], nn[3];
+    memcpy(out, v[0], sizeof(float) * 3);
+    if (n < 1) return;
+    if (n >= 3) {
+        act_vsub(u, v[2], v[1]); act_vsub(w, v[0], v[1]); act_cross(nn, u, w);
+        float l = sqrtf(act_dot(nn, nn));
+        if (l > 0.0f) {
+            for (int k = 0; k < 3; k++) nn[k] /= l;
+            float d = act_dot(nn, p) - act_dot(nn, v[0]);
+            float P[3] = { p[0] - nn[0]*d, p[1] - nn[1]*d, p[2] - nn[2]*d }, ref[3], cur[3];
+            int inside = 1;
+            act_vsub(u, P, v[0]); act_vsub(w, v[n - 1], v[0]); act_cross(ref, u, w);
+            for (int jj = 1; jj < n && inside; jj++) {
+                act_vsub(u, P, v[jj]); act_vsub(w, v[jj - 1], v[jj]); act_cross(cur, u, w);
+                if (0.0f > act_dot(ref, cur)) inside = 0;
+            }
+            if (inside) { memcpy(out, P, sizeof P); return; }
+        }
+    }
+    float best = 1e30f;
+    for (int i = 0, j = n - 1; i < n; j = i, i++) {
+        float e[3], q[3], x[3];
+        act_vsub(e, v[j], v[i]); act_vsub(q, p, v[i]);
+        float ee = act_dot(e, e), k = ee > 0.0f ? act_dot(q, e) / ee : 0.0f;
+        if (k < 0.0f) k = 0.0f; if (k > 1.0f) k = 1.0f;
+        for (int t = 0; t < 3; t++) x[t] = v[i][t] + e[t] * k;
+        float dd[3]; act_vsub(dd, p, x);
+        float q2 = act_dot(dd, dd);
+        if (q2 < best) { best = q2; memcpy(out, x, sizeof x); }
+    }
+}
+
+/* (1273) FUN_8c043e70: EVERY polygon of a matching leaf the sphere touches
+ * (no early exit, no FUN_8c0a0834 pre-filter), both children while the
+ * centre is within r of a split plane. */
+static void act_contacts_walk(const ActTree *t, int ni, const float c[3], unsigned mask, float r,
+                              int *idx, int *n, int max)
+{
+    if (ni < 0 || ni >= t->node_count) return;
+    const ActNode *nd = &t->nodes[ni];
+    if (nd->is_leaf) {
+        if (!nd->flag_a || ((unsigned)nd->surface_mask & mask) == 0u) return;
+        for (int i = 0; i < nd->poly_count && *n < max; i++) {
+            const ActPolygon *po = &t->polys[nd->poly_start + i];
+            float v[16][3]; int m = po->vert_count > 16 ? 16 : po->vert_count;
+            for (int k = 0; k < m; k++) memcpy(v[k], t->points[po->indices[k]], sizeof v[k]);
+            if (act_sphere_touches((const float (*)[3])v, m, c, r)) idx[(*n)++] = nd->poly_start + i;
+        }
+        return;
+    }
+    float d = nd->plane[0]*c[0] + nd->plane[1]*c[1] + nd->plane[2]*c[2] + nd->plane[3];
+    if (d > r) { act_contacts_walk(t, nd->left_child, c, mask, r, idx, n, max); return; }
+    if (-r > d) { act_contacts_walk(t, nd->right_child, c, mask, r, idx, n, max); return; }
+    act_contacts_walk(t, nd->left_child, c, mask, r, idx, n, max);
+    act_contacts_walk(t, nd->right_child, c, mask, r, idx, n, max);
+}
+int act_sphere_contacts(const ActTree *tree, const float c[3], float r, unsigned mask, int *idx, int max)
+{
+    int n = 0;
+    if (tree && tree->nodes && tree->node_count > 0) act_contacts_walk(tree, 0, c, mask, r, idx, &n, max);
+    return n;
+}
+
 int act_query_sphere_rom(const ActTree *tree, const float c[3], float r, unsigned mask)
 {
     if (!tree->nodes || tree->node_count == 0) return 0;

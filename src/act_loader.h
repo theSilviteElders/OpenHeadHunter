@@ -281,6 +281,11 @@ int act_query_segment(const ActTree *tree, const float a[3], const float b[3], A
 /* (1256) ROM FUN_8c0440b0: does a sphere (centre c, radius r) touch any
  * polygon of a leaf whose category word shares a bit with `mask`?  Boolean,
  * like the ROM (first hit). */
+/* (1273) the hero's swept body (FUN_8c044e1c family) */
+int  act_sphere_touches(const float (*v)[3], int n, const float c[3], float r);      /* FUN_8c043c42 */
+void act_polygon_nearest(const float (*v)[3], int n, const float p[3], float out[3]); /* FUN_8c03e646 */
+int  act_sphere_contacts(const ActTree *tree, const float c[3], float r, unsigned mask, int *idx, int max); /* FUN_8c043e70 */
+
 int act_query_sphere_rom(const ActTree *tree, const float c[3], float r, unsigned mask);
 
 int act_query_segment_rom(const ActTree *tree, const float a[3], const float b[3],

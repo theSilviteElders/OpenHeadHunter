@@ -1,6 +1,7 @@
 /* hero_body.c -- see hero_body.h. */
 #include <math.h>
 #include <stdio.h>
+#include "asw_loader.h"
 #include "kamui2.h"   /* kmyGetFrameCount (HH_SPHERE_CMP) */
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +148,26 @@ int hero_body_resolve(GameObject *o)
             }
             fprintf(stderr, "[sphere_cmp] Bild %ld bei (%.0f %.0f %.0f): %d Punkte, Kugel %d, Sonden %d, nur Kugel %d, nur Sonden %d\n",
                     (long)kmyGetFrameCount(), o->pos[0], o->pos[1], o->pos[2], n, sp, pr, only_s, only_p);
+        }
+    }
+    {   /* (1271) HH_GROUND_CMP=<frame>: brute-force ground list vs the DC's
+         * GBSP descent on an 81x81 grid (step 25) around the hero */
+        static long at = -2;
+        if (at == -2) { const char *e = getenv("HH_GROUND_CMP"); at = e ? atol(e) : -1; }
+        if (at >= 0 && (long)kmyGetFrameCount() >= at) {
+            at = -1; int n = 0, both = 0, onlyb = 0, onlyt = 0, ydiff = 0, notree = 0;
+            for (int gx = -40; gx <= 40; gx++) for (int gz = -40; gz <= 40; gz++) {
+                float x = o->pos[0] + gx * 25.0f, z = o->pos[2] + gz * 25.0f, y1 = 0, y2 = 0;
+                int s1, s2;
+                int a1 = asw_ground_probe_all(x, o->pos[1], z, &y1, &s1);
+                int a2 = asw_ground_probe_tree(x, o->pos[1], z, &y2, &s2);
+                n++;
+                if (a2 < 0) { notree++; continue; }
+                if (a1 && a2) { both++; if (fabsf(y1 - y2) > 1.0f) ydiff++; }
+                else if (a1) onlyb++; else if (a2) onlyt++;
+            }
+            fprintf(stderr, "[ground_cmp] Bild %ld bei (%.0f %.0f %.0f): %d Punkte, beide %d (Hoehe anders %d), nur Liste %d, nur Baum %d, kein Baum %d\n",
+                    (long)kmyGetFrameCount(), o->pos[0], o->pos[1], o->pos[2], n, both, ydiff, onlyb, onlyt, notree);
         }
     }
     int pushes = 0;

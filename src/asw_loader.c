@@ -2219,6 +2219,15 @@ static void lod_cull_pass(ObjectManager *mgr, int start)
  * Bodenabfrage prueft, bevor sie ueberhaupt sucht. */
 static GbspGroundTri *g_ground_tris;
 static int            g_ground_count;
+/* (1271) The GBSP tree itself, kept for the DC's own ground descent
+ * (FUN_8c077d9c 0x8c077e18..0x8c077e94): 24-byte runtime nodes at
+ * *0x8c2402dc, plane in XZ (d = p0*x + p1*z + p2), d < 0 -> +0x16 (right),
+ * else +0x14 (left); a leaf (+0xc != -1) lists ground-triangle indices. */
+typedef struct { float p[3]; uint16_t left, right; int leaf, start, count; } GbspNode;
+static GbspNode *g_gbsp_nodes;
+static int       g_gbsp_node_count;
+static uint16_t *g_gbsp_refs;
+static int       g_gbsp_ref_count;
 
 /* Das gemeinsame Objektregister, siehe AswRegEntry in asw_loader.h. */
 static int g_gap_calls, g_gap_bad, g_gap_lost_objs;
@@ -2484,6 +2493,8 @@ void asw_ground_tris_reset(void)
 {
     free(g_ground_tris);
     g_ground_tris = NULL;
+    free(g_gbsp_nodes); g_gbsp_nodes = NULL; g_gbsp_node_count = 0;
+    free(g_gbsp_refs);  g_gbsp_refs = NULL;  g_gbsp_ref_count = 0;
     g_ground_count = 0;
 }
 
@@ -2527,13 +2538,63 @@ int asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surf
  * (upward, unit): FUN_8c077d9c keeps it in 0x8c2402f0 (memcpy at
  * 0x8c0783c2/0x8c078a2e, beside the material at 0x8c240300), and the hero
  * reads it back through FUN_8c079230 for the stair clips (hero_stairs.c). */
+static int ground_probe_core(float x, float y_from, float z, float *out_y, int *out_surface,
+                             float out_normal[3], const uint16_t *list, int list_n);
 int asw_ground_probe_normal(float x, float y_from, float z, float *out_y, int *out_surface,
                             float out_normal[3])
+{
+    /* (1271) the DC's own descent (FUN_8c077d9c) by default; HH_GROUND_TREE=0
+     * = every ground triangle, the old way */
+    static int tree = -1;
+    if (tree < 0) { const char *e = getenv("HH_GROUND_TREE"); tree = !(e && e[0] == '0'); }
+    if (tree && g_gbsp_nodes && g_gbsp_node_count > 0) {
+        int ni = 0, guard = 0;
+        while (ni >= 0 && ni < g_gbsp_node_count && guard++ < 4096) {
+            const GbspNode *n = &g_gbsp_nodes[ni];
+            if (n->leaf)
+                return (g_gbsp_refs && n->count > 0)
+                     ? ground_probe_core(x, y_from, z, out_y, out_surface, out_normal, g_gbsp_refs + n->start, n->count) : 0;
+            float d = n->p[0] * x + n->p[1] * z + n->p[2];
+            ni = (0.0f > d) ? n->right : n->left;
+        }
+        return 0;
+    }
+    return ground_probe_core(x, y_from, z, out_y, out_surface, out_normal, NULL, g_ground_count);
+}
+
+/* (1271) every ground triangle, for comparisons (HH_GROUND_CMP) */
+int asw_ground_probe_all(float x, float y_from, float z, float *out_y, int *out_surface)
+{
+    return ground_probe_core(x, y_from, z, out_y, out_surface, NULL, NULL, g_ground_count);
+}
+
+/* (1271) The DC's descent: down the GBSP tree in XZ to ONE leaf, then only
+ * that leaf's triangles.  Returns -1 when the level has no tree. */
+int asw_ground_probe_tree(float x, float y_from, float z, float *out_y, int *out_surface)
+{
+    if (!g_gbsp_nodes || g_gbsp_node_count <= 0) return -1;
+    int ni = 0, guard = 0;
+    while (ni >= 0 && ni < g_gbsp_node_count && guard++ < 4096) {
+        const GbspNode *n = &g_gbsp_nodes[ni];
+        if (n->leaf) {
+            if (!g_gbsp_refs || n->count <= 0) return 0;
+            return ground_probe_core(x, y_from, z, out_y, out_surface, NULL, g_gbsp_refs + n->start, n->count);
+        }
+        float d = n->p[0] * x + n->p[1] * z + n->p[2];
+        ni = (0.0f > d) ? n->right : n->left;
+    }
+    return 0;
+}
+
+static int ground_probe_core(float x, float y_from, float z, float *out_y, int *out_surface,
+                             float out_normal[3], const uint16_t *list, int list_n)
 {
     float best_below = -1e30f, best_above = 1e30f;
     int   surf_below = -1, surf_above = -1;
     float n_below[3] = { 0, 1, 0 }, n_above[3] = { 0, 1, 0 };
-    for (int i = 0; i < g_ground_count; i++) {
+    for (int ii = 0; ii < list_n; ii++) {
+        int i = list ? (int)list[ii] : ii;
+        if (i < 0 || i >= g_ground_count) continue;
         const GbspGroundTri *t = &g_ground_tris[i];
         float w[3][3];
         if (!ground_tri_world(t, w)) continue;
@@ -3381,10 +3442,15 @@ int asw_load(const char *path, ObjectManager *mgr)
             // Dynamically allocated stack (node_count can exceed 50000 for large levels)
             int *gbsp_stack = (int *)malloc((size_t)node_count * sizeof(int));
             int sp = 0;
+            free(g_gbsp_nodes); free(g_gbsp_refs);
+            g_gbsp_nodes = (GbspNode *)calloc(node_count ? node_count : 1, sizeof(GbspNode));
+            g_gbsp_node_count = node_count; g_gbsp_refs = NULL; g_gbsp_ref_count = 0;
+            int ref_cap = 0;
             if (gbsp_stack) {
                 gbsp_stack[sp++] = 0; // root node
                 while (sp > 0 && nodes_consumed < (int)node_count) {
-                    (void)gbsp_stack[--sp];
+                    int cur = gbsp_stack[--sp];   /* (1271) the node's array index */
+                    GbspNode *gn = (g_gbsp_nodes && cur >= 0 && cur < (int)node_count) ? &g_gbsp_nodes[cur] : NULL;
                     if (offset + 2 > file_size) goto gbsp_done;
                     uint16_t flag;
                     memcpy(&flag, data + offset, 2); offset += 2;
@@ -3395,6 +3461,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         uint16_t left, right;
                         memcpy(&left,  data + offset + 12, 2);
                         memcpy(&right, data + offset + 14, 2);
+                        if (gn) { memcpy(gn->p, data + offset, 12); gn->left = left; gn->right = right; gn->leaf = 0; }
                         offset += 16;
                         if (right != sentinel) gbsp_stack[sp++] = right;
                         if (left  != sentinel) gbsp_stack[sp++] = left;
@@ -3402,6 +3469,17 @@ int asw_load(const char *path, ObjectManager *mgr)
                         // Leaf: flag = polygon count, then flag×u16 polygon refs
                         int poly_bytes = (int)flag * 2;
                         if (offset + poly_bytes > file_size) goto gbsp_done;
+                        if (gn) {
+                            if (g_gbsp_ref_count + (int)flag > ref_cap) {
+                                ref_cap = (g_gbsp_ref_count + (int)flag) * 2 + 64;
+                                uint16_t *nr = (uint16_t *)realloc(g_gbsp_refs, (size_t)ref_cap * sizeof(uint16_t));
+                                if (!nr) goto gbsp_done;
+                                g_gbsp_refs = nr;
+                            }
+                            memcpy(g_gbsp_refs + g_gbsp_ref_count, data + offset, poly_bytes);
+                            gn->leaf = 1; gn->start = g_gbsp_ref_count; gn->count = flag;
+                            g_gbsp_ref_count += flag;
+                        }
                         offset += poly_bytes;
                     }
                 }

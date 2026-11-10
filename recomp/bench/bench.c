@@ -1935,6 +1935,63 @@ static int t_avt(const char *root)
     return report("FUN_8c0cf654 Schattenvolumen (.AVT)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1251) Sound sequences (.SEQ): ROM FUN_8c0d4c90(i) -- name slot 0x8c2cd768
+ * + 64*i, file HeadHunter\Samples\<name>.seq -- against seq_parse().  Head
+ * at 0x8c2cd128 + 12*i: +0 count, +2 loop flag (restart > 0), +4 restart,
+ * +8 steps (12 B: +0 sample id from FUN_8c02c58e(name), +2 duration, +4
+ * sample loop, +6 pitch, +8 volume).  FUN_8c02c58e is hooked: it records the
+ * name (".wav" already cut by the ROM) and returns its index. */
+#include "../../src/seq_loader.h"
+void pos_audio_emitter_attach(void) {}   /* playback half of seq_loader.c: link-only */
+void pos_audio_emitter_free(void) {}
+void pos_audio_emitter_set_pitch(void) {}
+void pos_audio_emitter_start(void) {}
+static char g_seq_names[128][64]; static int g_seq_nn;
+static void hk_seq_sample(SH4 *c) { if (g_seq_nn < 128) rd_cstr(c, c->r[4], g_seq_names[g_seq_nn], 64); c->r[0] = (uint32_t)g_seq_nn++; }
+static int t_seq(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c04c9f8u, hk_error);
+    sh4_hook(0x8c02c58eu, hk_seq_sample);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.SEQ' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("SEQ-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0; long steps = 0, diff = 0;
+#define SEQ_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        static SeqSound sq; memset(&sq, 0, sizeof sq);
+        if (seq_parse(buf, (int)len, &sq) < 0) { SEQ_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        free(buf); files++;
+        if (getenv("BENCH_SEQ_BREAK") && sq.entry_count) sq.entries[0].duration++;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[64]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k < 64; k++) WR8(&C, 0x8c2cd768u + (uint32_t)k, k < (int)strlen(base) ? (uint8_t)base[k] : 0);
+        for (int k = 0; k < 12; k += 4) WR32(&C, 0x8c2cd128u + (uint32_t)k, 0);
+        uint32_t heap0 = g_heap, sp_save = C.r[15]; g_seq_nn = 0;
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; SEQ_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); g_heap = heap0; continue; }
+        { uint32_t ia[1] = { 0 }; rom_call(0x8c0d4c90u, ia, 1, 0, 0); }
+        g_rom_err_armed = 0;
+        uint32_t H = 0x8c2cd128u, E = RD32(&C, H + 8);
+        if ((int)RD16(&C, H) != sq.entry_count || RD16(&C, H + 4) != (sq.loop_restart > 0 ? sq.loop_restart : 0) || RD16(&C, H + 2) != (sq.loop_restart > 0))
+            SEQ_BAD("%s Kopf ROM %u/%u/%u Port %d/%u", bn, RD16(&C, H), RD16(&C, H + 2), RD16(&C, H + 4), sq.entry_count, sq.loop_restart);
+        for (int i = 0; i < sq.entry_count; i++, steps++) {
+            const SeqEntry *e = &sq.entries[i]; uint32_t S = E + 12u * (uint32_t)i;
+            int id = RD16(&C, S);
+            if (id >= g_seq_nn || strcasecmp(g_seq_names[id], e->sample) || RD16(&C, S + 2) != e->duration || RD16(&C, S + 4) != e->sample_loop
+                || RD16(&C, S + 6) != e->pitch || sh4_rf(S + 8) != e->volume) {
+                SEQ_BAD("%s Schritt %d: ROM '%s' %u %u %u %g / Port '%s' %u %u %u %g", bn, i, id < g_seq_nn ? g_seq_names[id] : "?", RD16(&C, S + 2), RD16(&C, S + 4), RD16(&C, S + 6), sh4_rf(S + 8),
+                        e->sample, e->duration, e->sample_loop, e->pitch, e->volume); break; }
+        }
+        g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   SEQ: %d Dateien, %ld Schritte verglichen\n", files, steps);
+    return report("FUN_8c0d4c90 Klangsequenzen (.SEQ)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1945,6 +2002,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_HINT")) return !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
@@ -1999,6 +2057,7 @@ int main(int argc, char **argv)
     bad += !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

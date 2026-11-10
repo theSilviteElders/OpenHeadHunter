@@ -70291,3 +70291,11 @@ Regression err=0.
 **Nicht verglichen:**
 - CAMS (der ROM-Leser braucht die Kameralaufzeit). Die Lesereihenfolge des ROMs passt aber zur Feldfolge des Ports: Ziel, Vektor b, Platz, Typ, vec_c → FUN_8c0336c4, f11/f12 → FUN_8c0338dc.
 - Die ITEM-Platzierungsklasse (+7), die im Port nicht abgebildet ist.
+
+## (1240) ITEM-Platzierungsklasse: Port-Regel = ROM-Regel; Gruppen über den Namen sind auf cd1 gleichwertig
+
+- **ROM** FUN_8c0c19d0, 0x8c0c1b64..0x8c0c1bd0, je Gruppe (Zähler `S[0x14]` beim Gruppenbeginn auf 0):
+  - Flagge `FUN_8c07100c(0x50, FUN_8c094db6(i))` gelöscht: Klasse 7, falls in der Gruppe noch keine gelöschte war (danach `S[0x14] = 1`), sonst 4.
+  - Flagge gesetzt: Klasse 3, wenn letzte Instanz der Gruppe und keine gelöschte; sonst 0.
+- **Port** `agd_item_spawn_all()` (seit (1181)): dieselbe Regel. Der Kommentar in `agd_loader.h` („not implemented yet“) war veraltet und ist berichtigt.
+- **Gruppengrenzen:** Das ROM zählt sie aus der Datei, der Port vergleicht Namen. Ein Korpusscan über alle ITEM- und DYNO-Abschnitte (788 Gruppen) findet **keine** zwei aufeinanderfolgenden Gruppen gleichen Namens. Die Namensregel ist auf cd1 also gleichwertig.

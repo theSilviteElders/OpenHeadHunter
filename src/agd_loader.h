@@ -72,9 +72,9 @@ typedef struct {
     uint8_t  field1;        /* 0 in every real sample seen */
     uint16_t field2;         /* 1 in every real sample seen */
     float    pos[3];
-    /* placement_class intentionally omitted: on the DC it's not read from the file at
-       all, it's computed at load time from a license/progress-flag check
-       (FUN_8c094db6 -> FUN_8c07100c(0x50,...)) this port doesn't implement yet. */
+    /* placement_class is not a file field: the DC computes it while reading
+       (FUN_8c0c19d0, flag bank 0x50 via FUN_8c094db6). The port computes it at
+       spawn time in agd_item_spawn_all() -- same rule, checked in (1240). */
 } AgdItemInstance;
 
 typedef struct {

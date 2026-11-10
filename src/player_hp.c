@@ -75,6 +75,14 @@ float player_hp_damage(float amount)
     return g_hp;
 }
 
+/* (1272) the DC's own kill: `fmov 0,@(ctx+0x9c)` -- health straight to 0,
+ * past the armour pool (0x8c103348) */
+void player_hp_kill(void)
+{
+    g_hp = 0.0f;
+    if (getenv("HH_HP_TRACE")) fprintf(stderr, "[hp] kill: health -> 0\n");
+}
+
 float player_hp_heal(float amount)
 {
     if (amount <= 0.0f) return g_hp;

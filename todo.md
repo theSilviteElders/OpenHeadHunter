@@ -70860,3 +70860,23 @@ Regression err=0.
 Kampftest 10 = 10, Regression err=0.
 
 **Für die Laufkollision:** In E2_HQ_1 haben nur 2139 von 6561 Rasterpunkten Boden. Die Bodenfläche endet an den Wänden. Ob der DC einen Schritt ohne Boden verwirft, ist die nächste Frage; zu prüfen am Controller-Block 0x8c103316 (−9999999 → 15-Bilder-Zähler).
+
+## (1272) Sturz ins Leere: ohne GBSP-Boden länger als 15 Takte → HP = 0 (Heldencontroller 0x8c10330e..0x8c10335e)
+
+**ROM**, aus der Disassembly:
+- `FUN_8c077d9c(ctx + 0x50)`, also Jacks Position. Ist das Ergebnis −9999999 (Literal 0x8c1033a0, kein Bodendreieck):
+  - Solange `trunc(0.5 + 15,0 · G_8c147b38)` (G = 1,0, also 15) > Zähler G_8c152460: Zähler + 1.
+  - Sonst `ctx+0x9c = 0` (0x8c103348). ctx+0x9c ist die **Gesundheit** ((667), 0x8c026a9c), gesetzt an der Panzerung vorbei.
+- Jeder Takt mit Boden setzt den Zähler auf 0.
+- Damit ist auch geklärt: Der fehlende Boden ist im DC **keine Wand**, sondern der Sturztod.
+
+**Gebaut:**
+- `player_hp_kill()` (`player_hp.c/.h`).
+- Der Zähler steckt in `player_death_tick` (`player_death.c`): Zeit ohne Boden über 15/30 s (Logiktakt 30/s) → `player_hp_kill()`. Den Rest erledigt der bestehende Ablauf (Sterbeclip, HeroDied, Game Over).
+- Nur zu Fuß (nicht `bike_active()`) und nur in Leveln mit Bodendreiecken.
+- `HH_FALL_DEATH=0` = aus.
+
+**Gemessen:**
+- Gegentest S22_GS, Jack per `HH_HERO_GOTO` auf (−30000, 495, −30000): nach 0,50 s die Meldung „Sturz ins Leere", dann Sterbeclip und Game Over (Bild 266). Mit `HH_FALL_DEATH=0` keine Meldung.
+- **Fehlauslösungen:** Index 10–30 (21 Level) je 30 s Standardlauf: keine.
+- Kampftest 10 = 10, Regression err=0.

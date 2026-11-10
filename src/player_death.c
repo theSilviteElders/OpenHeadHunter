@@ -9,6 +9,8 @@
 #include <ctype.h>
 #include "player_death.h"
 #include "player_hp.h"
+#include "asw_loader.h"
+#include "bike.h"
 #include "asb_vm.h"
 #include "asb_level.h"
 #include "game_mode.h"
@@ -111,6 +113,31 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
     frames = ++*pframes;
     if (frames == test_frame && g_state == ST_ALIVE) player_hp_damage(player_hp_get() + 1.0f);
     if (frames == pick_frame) confirm = 1;
+
+    /* (1272) The fall into the void, hero controller 0x8c10330e..0x8c10335e:
+     * FUN_8c077d9c(ctx+0x50) == -9999999 (no GBSP ground triangle under him)
+     * counts G_8c152460 up once per controller tick; once it is no longer
+     * below trunc(0.5 + 15 * G_8c147b38 (1.0)) = 15, ctx+0x9c (health) = 0.
+     * Any tick WITH ground resets it.  On foot only (the bike has its own
+     * controller); a level without ground triangles is skipped (the probe
+     * there says "nothing" everywhere).  Ticks at 30/s (fps>>1, feedback
+     * memory).  HH_FALL_DEATH=0 = off. */
+    if (g_state == ST_ALIVE && jack) {
+        static int on = -1; static float acc = 0.0f;
+        if (on < 0) { const char *e = getenv("HH_FALL_DEATH"); on = !(e && e[0] == '0'); }
+        if (on && !bike_active() && asw_ground_tri_count() > 0) {
+            float gy; int surf;
+            if (asw_ground_probe(jack->pos[0], jack->pos[1], jack->pos[2], &gy, &surf)) acc = 0.0f;
+            else {
+                acc += dt;
+                if (acc > 15.0f / 30.0f && player_hp_get() > 0.0f) {
+                    fprintf(stderr, "[death] kein GBSP-Boden unter Jack (%.0f, %.0f, %.0f) seit %.2f s -- Sturz ins Leere, HP = 0 (0x8c103348)\n",
+                            jack->pos[0], jack->pos[1], jack->pos[2], acc);
+                    player_hp_kill();
+                }
+            }
+        } else acc = 0.0f;
+    }
 
     switch (g_state) {
     case ST_ALIVE:

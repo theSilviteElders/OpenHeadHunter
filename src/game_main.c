@@ -1779,13 +1779,23 @@ static void level_spawn_enemies(void)
  * auf eine feste Laenge gestreckt. SEARCHLIGHT_RAY_LEN ist gewaehlt, nicht
  * gemessen -- der DC wirft einen echten Strahl. */
 #define SEARCHLIGHT_RAY_LEN 20000.0f
-static float searchlight_ray(const float from[3], const float dir[3])
+/* (1257) Beide Abfragen in FUN_8c0e4aca (0x8c0e52fa, 0x8c0e5408) sind
+ * FUN_8c0470da(*0x8c148ce0 = _dec, Lichtpunkt +0x38, ENDE, 3, rec) mit
+ * rec+0x28 = 0x1000 (Schuss); Modus 3 = der zweiseitige Lauf.  Das Ende
+ * ist bei der Erfassung der Held selbst, bei der Reichweite Lichtpunkt +
+ * Blick * (+0x68 * 1300) (Matrix 0x8c2d39b4, Versatz bei 0x8c0e5188).
+ * HH_SEARCHLIGHT_ROM=0 = alt (_col, alle Kategorien, Laenge 20000). */
+static float searchlight_ray(const float from[3], const float dir[3], float len)
 {
-    float to[3] = { from[0] + dir[0] * SEARCHLIGHT_RAY_LEN,
-                    from[1] + dir[1] * SEARCHLIGHT_RAY_LEN,
-                    from[2] + dir[2] * SEARCHLIGHT_RAY_LEN };
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_SEARCHLIGHT_ROM"); rom = !(e && e[0] == '0'); }
+    if (!rom) len = SEARCHLIGHT_RAY_LEN;
+    float to[3] = { from[0] + dir[0] * len,
+                    from[1] + dir[1] * len,
+                    from[2] + dir[2] * len };
     ActHit hit;
-    if (!asb_collision_query_segment(from, to, &hit)) return -1.0f;
+    if (rom ? !asb_dec_query_segment_rom(from, to, 1, 0x1000u, &hit)
+            : !asb_collision_query_segment(from, to, &hit)) return -1.0f;
     float dx = hit.point[0] - from[0];
     float dy = hit.point[1] - from[1];
     float dz = hit.point[2] - from[2];
@@ -1891,8 +1901,17 @@ static void searchlight_tick_all(const float hero[3])
         if (!lp) continue;
         float dir[3];
         searchlight_aim_direction(i, dir);
-        float hit = searchlight_ray(lp, dir);
-        searchlight_update_reach(i, hit < 0.0f ? SEARCHLIGHT_RAY_LEN : hit);
+        static int rom_len = -1;
+        if (rom_len < 0) { const char *e = getenv("HH_SEARCHLIGHT_ROM"); rom_len = !(e && e[0] == '0'); }
+        float L = rom_len ? searchlight_reach_max(i) * SEARCHLIGHT_REACH_SCALE : SEARCHLIGHT_RAY_LEN;
+        float hit = searchlight_ray(lp, dir, L);
+        searchlight_update_reach(i, hit < 0.0f ? L : hit);
+        {   static int ev = -2; static long nfr = 0;   /* HH_SEARCHLIGHT_REACH=<n>: every n-th call */
+            if (ev == -2) { const char *e = getenv("HH_SEARCHLIGHT_REACH"); ev = e ? atoi(e) : -1; }
+            if (ev > 0 && (nfr++ % ev) == 0)
+                fprintf(stderr, "[searchlight] Platz %d: Strecke %.0f, Treffer %.0f, Reichweite %.3f / max %.2f\n",
+                        i, L, hit, searchlight_reach(i), searchlight_reach_max(i));
+        }
 
         if (searchlight_detect(i, hero, dir))
             searchlight_capture(i, now, hero, 1);

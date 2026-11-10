@@ -70610,3 +70610,33 @@ Regression err=0, Kampftest 10.
 **Befund zu (714):** (714) hielt 0x8c10421e/0x8c104236 für den Laufschritt des Helden und begründete damit `hero_body.c` (acht Sonden, Herausschieben). (1039) ordnete dieselbe Stelle der Spähprüfung zu, und FUN_8c0440b0 hat **keinen weiteren** Aufrufer. Die Körperkugel beim Laufen hat damit keinen ROM-Beleg mehr; wie der DC Jack beim Laufen von Wänden fernhält, ist offen und der nächste Kandidat.
 
 Regression err=0, Kampftest 10.
+
+## (1257) Scheinwerfer: beide Abfragen wie im ROM (`_dec`, Maske 0x1000, zweiseitig, Länge reach_max·1300); dazu eine Korrektur zu (1252) und die offene Laufkollision
+
+**ROM** FUN_8c0e4aca, Satz 0x88 ab 0x8c2d3460, Lichtpunkt +0x38. Beide Aufrufe gehen an `FUN_8c0470da(*0x8c148ce0 = _dec, Lichtpunkt, ENDE, 3, rec)` mit rec+0x28 = **0x1000** (Schuss); Modus 3 = zweiseitig.
+- **Erfassung** (0x8c0e52fa): ENDE = Heldenposition (Block-Kopie aus 0x8c2e1a64 = ctx+0x50), rec+0x20 = Heldenobjekt (ausgeschlossen). Erfasst, wenn |Held − P| ≤ |Treffer − P| (0x8c0e5338). Der Rückgabewert wird **nicht** geprüft; bei keinem Treffer liest der DC einen unbeschriebenen Stapelsatz. Der Port nimmt dort weiter „frei", wie bisher.
+- **Reichweite** (0x8c0e5408):
+  - ENDE = P + Drehmatrix(+0x4c/+0x50) · (0, −(+0x68 · 1300), 0); Matrix 0x8c2d39b4, Versatz bei 0x8c0e5188.
+  - Die Strecke ist also **reach_max · 1300** lang; der Port nahm eine gewählte Länge von 20 000.
+  - Bei einem Treffer wird ENDE durch den Trefferpunkt ersetzt; |ENDE − P| ergibt die Reichweite (0x8c0e544e).
+
+**Gebaut:**
+- `SearchlightRayFn` hat jetzt eine Länge. Die Erfassung übergibt |Held − P|, endet also am Helden wie im ROM; die Reichweite übergibt `searchlight_reach_max(i) · 1300`.
+- `searchlight_ray` (`game_main.c`) fragt `asb_dec_query_segment_rom(…, 1, 0x1000)` (neu in `asb_api.c`/`asb_vm.h`). `HH_SEARCHLIGHT_ROM=0` = alt (`_col`, alle Kategorien, 20 000).
+- Neue Spur `HH_SEARCHLIGHT_REACH=<n>`: druckt jede n-te Reichweitenabfrage.
+
+**Gemessen** LICENCE_A04 (Index 36, das einzige Skript mit SCANCAM): Strecke 5850 statt 20 000, Treffer beide bei 1407 / 1408, Reichweite gleich (1,020 → 1,338), keine Erfassung in beiden. Der Lichtkegel trifft den Boden weit innerhalb beider Längen.
+
+**Korrektur zu (1252):** Dort stand, die 6900 anderen Pixel in S05_LAB bei global erzwungenem ROM-Lauf kämen von `searchlight_ray`. **Falsch: S05_LAB hat keinen Scheinwerfer** (keine `[searchlight]`-Zeile).
+- Die Abweichung beginnt um Bild 85 und liegt im pulsierenden roten Alarmlicht und im Sichtkegel auf dem Radar.
+- Gegenprobe: alter Weg mit und ohne Zusatzlast → nur 59 Pixel (die FPS-Ziffer). Die Änderung kommt also wirklich vom Abfrageweg, und zwar über Gegner, Radar oder Alarm.
+- Welcher der rund 20 übrigen Aufrufer es ist, ist nicht eingegrenzt.
+
+**Laufkollision des Helden (offen):** Gesucht, wie der DC Jack beim Laufen von Wänden fernhält.
+- Im Heldencontroller 0x8c103172..0x8c107000 steht genau **eine** ACT-Strecke (0x8c104260, Spähweg) und genau ein Kugeltest (Spähprüfung).
+- FUN_8c10c266 und FUN_8c1108de, die (710) als Kandidaten nannte, sind Animationsmischung (FUN_8c07f384/FUN_8c07ec14) bzw. Zufall und Steuerung, keine Kollision.
+- FUN_8c111862 fragt `_col` nur im Y-Modus (710).
+- Die Bodenabfrage FUN_8c077d9c bei 0x8c103316 ist die Fallprüfung (−9999999 → 15-Bilder-Zähler).
+- Nächste Spur: die Zustandsfunktionen 0x8c1112a0/0x8c111428/0x8c112676/0x8c1126e2 und der Schreiber von ctx+0x50. Ghidras Ausgabe ist dort FPU-Rauschen; das braucht `tools/sh4_lift.py` mit genauen Funktionsgrenzen oder eine Live-Messung in Flycast.
+
+Regression err=0, Kampftest 10.

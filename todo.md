@@ -70463,3 +70463,17 @@ Regression err=0, Kampftest 10.
 
 - `t_avt` (`BENCH_AVT=1`): Satz an `_DAT_8c296130` mit [0] Kopfebenen (20 B) und [1] Gruppen (8 B: u16 Zahl, s8 a/b beim Laden negiert, Zeiger auf Unterebenen).
 - Alle 5 Schattenvolumen-Dateien (BEACHAREA, FACTORYAREA, GASSTATION, E2_HQ1, MALL_SHOP): 935 Ebenen mit Normale, d und den rohen vier Endbytes **gleich**. Die Gruppenbytes stimmen mit der Negation überein. Kontrollarm `BENCH_AVT_BREAK=1` wird erkannt (5).
+
+## (1251) Prüfstand: der .SEQ-Leser des ROMs (FUN_8c0d4c90) gegen `seq_parse` -- 78 Klangsequenzen, 204 Schritte gleich
+
+- **ROM** FUN_8c0d4c90(i):
+  - Name aus 0x8c2cd768 + 64·i, Datei `HeadHunter\Samples\<name>.seq`.
+  - Kopf bei 0x8c2cd128 + 12·i: +0 Zahl, +2 Schleifenflagge (= Neustart > 0), +4 Neustart, +8 Schritte.
+  - Schritt (12 B): +0 Samplekennung aus FUN_8c02c58e(name), nachdem „.wav“ ohne Groß-/Kleinschreibung abgeschnitten ist; +2 Dauer, +4 Sampleschleife, +6 Tonhöhe, +8 Lautstärke.
+- **Prüfstand** `t_seq` (`BENCH_SEQ=1`): FUN_8c02c58e ist abgefangen; es schreibt den Namen mit und gibt dessen Index zurück. Die Wiedergabehälfte von `seq_loader.c` braucht nur zum Linken Stellvertreter für `pos_audio_*`.
+- **Ergebnis:** 78 Dateien (cd1), 204 Schritte mit Samplename, Dauer, Schleife, Tonhöhe und Lautstärke **gleich**. Kontrollarm `BENCH_SEQ_BREAK=1` wird erkannt (78).
+
+**Damit hat jeder Formatleser des Ports, der in eigenen Strukturen ablegt, einen ROM-Vergleich im Prüfstand:**
+- AOB, ASW mit BSPG/GBSP/LGTS/ROAS/TL, AOA, AGD, ACT, PPF, AAD, CANI, ACM, Untertitel, Leila-Hinweise, AMA, AVT und SEQ;
+- alle gleich bis auf die dokumentierten, bewussten Abweichungen (Vorzeichen der ACT-Normale, 143 Splitterpolygone, `\r` in Untertiteln, Tag-19-Pseudozeile).
+- Offen bleibt nur das .TXT-Dokumentformat, das das ROM erst beim Zeichnen deutet.

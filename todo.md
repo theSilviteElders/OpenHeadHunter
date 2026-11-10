@@ -70558,3 +70558,23 @@ Regression err=0.
 - **Deutung:** Vom begehbaren Raum aus sind ein- und zweiseitig gleich. Die Wände zeigen ihre ROM-Vorderseite in den Raum. Unterschiede entstehen nur bei Strecken, die hinter einer Fläche beginnen; dort verhält sich der Port jetzt wie das Original.
 
 Regression err=0.
+
+## (1255) Tonverdeckung auf den einseitigen ROM-Lauf umgestellt -- 56 000 Abfragen, Faktor unverändert
+
+- **ROM** FUN_8c0d2a84: zwei Proben, vorn (Quelle → Hörer) und hinten (Hörer → Quelle), jeweils `FUN_8c0470da(*0x8c148cb8 = _col, ., ., 0x8002, rec)` mit Maske 0x800 (0x8c0d2d1a/0x8c0d2d44). Modus 2 = **einseitig** (FUN_8c046664); Bit 15 betrifft nur die Ausschlussliste der dynamischen Phase. Die Wanddicke ist der Abstand der beiden Eintrittspunkte; der Port bildete das schon so nach.
+- **Gebaut:**
+  - `asb_collision_query_segment_rom(a, b, modus, maske, out)` (`asb_api.c`, `asb_vm.h`);
+  - `occlusion_factor` (`positional_audio.c`) nimmt beide Proben im Modus 2, abschaltbar mit `HH_OCCL_ROM=0`.
+- **Messung** `HH_OCCL_STATS=1` (berechnet den Faktor auch im anderen Weg): E2_HQ_1 20 000, HQ_4 16 000, S36_BA 20 000 Abfragen, **0** mit anderem Faktor (Schwelle 0,01). S05_LAB fragt nicht.
+- Wie bei Kamera und Sichtlinie: Quelle und Hörer stehen im begehbaren Raum, von dort sind ein- und zweiseitig gleich.
+
+**Stand der Umstellung** (Aufstellung `docs/act_query_dispatch_modes.txt`):
+- **ROM-Lauf:** Gegnersicht (1253), Kameraanker (1254), Tonverdeckung (1255).
+- **Noch alter Weg:**
+  - Wandkamera und Rennkamera (Masken offen);
+  - Scheinwerfer (der Port wirft dafür eine gewählte Strahllänge);
+  - Held: `hero_wall.c` und `hero_body.c` (laut Port-Kommentar über FUN_8c03fef8/FUN_8c0440b0, einen dritten Baumlauf, der noch nicht gelesen ist);
+  - Geschosse, Starrkörper (`_dec`, Masken 0x700f/0x3000);
+  - Bodenanhaftung.
+
+Regression err=0, Kampftest 10.

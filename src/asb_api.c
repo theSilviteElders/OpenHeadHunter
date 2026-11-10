@@ -2621,7 +2621,24 @@ int asb_enemy_sight_line(const float a[3], const float b[3])
 {
     if (!g_dec_collision_loaded) return asb_line_of_sight(a, b);
     ActHit hit;
-    return !act_query_segment_masked(&g_dec_collision_tree, a, b, 0x400u, &hit);
+    /* (1253) five of the six ROM sight checks call FUN_8c046e96 with MODE 1
+     * (0x8c019660, 0x8c01bd5a, 0x8c01e07e, 0x8c01f77c, 0x8c07baf0; only
+     * FUN_8c0b4d9c uses mode 2) -> the two-sided walk FUN_8c045f7c, rebuilt
+     * as act_query_segment_rom (todo (1252)).  HH_SIGHT_ROM=0 = old ray test. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_SIGHT_ROM"); rom = !(e && e[0] == '0'); }
+    int clear = rom ? !act_query_segment_rom(&g_dec_collision_tree, a, b, 0x400u, 1, &hit)
+                    : !act_query_segment_masked(&g_dec_collision_tree, a, b, 0x400u, &hit);
+    {   static long at = -2, n = 0, blocked = 0, differ = 0;   /* HH_SIGHT_STATS=<frame> */
+        if (at == -2) { const char *e = getenv("HH_SIGHT_STATS"); at = e ? atol(e) : -1; }
+        if (at >= 0) {
+            ActHit h2; int other = rom ? !act_query_segment_masked(&g_dec_collision_tree, a, b, 0x400u, &h2)
+                                       : !act_query_segment_rom(&g_dec_collision_tree, a, b, 0x400u, 1, &h2);
+            n++; blocked += !clear; differ += other != clear;
+            if ((long)kmyGetFrameCount() >= at) { fprintf(stderr, "[sight] bis Bild %ld: %ld Sichtpruefungen, %ld blockiert, %ld mit anderem Ergebnis im jeweils anderen Weg\n", at, n, blocked, differ); at = 1L << 40; }
+        }
+    }
+    return clear;
 }
 
 /* (656) The `_cam` tree (API[221], DAT_8c148ce4 -- FUN_8c036f40 and the

@@ -2,34 +2,92 @@
  * 619 entries matching DC function pointer table at 0x8C147D58.
  * Known implementations are marked; the rest are stubs. */
 
+#include "level_flags.h"
 #include "asb_vm.h"
+#include "hull_world.h"   /* (1226) obj_slot_point_world */
 #include "lighting.h"
 #include "mine_pool.h"
+#include "grenade_pool.h"
 #include "rigid_body.h"
 #include "object.h"
 #include "aoa_loader.h"
+#include "glow_pool.h"
+#include "vr_status.h"
+#include "licence_test.h"
+#include "shadow_volume.h"
+#include "race_gate.h"
 #include "ahf_manager.h"
 #include "asw_loader.h"
 #include "game.h"
+#include <SDL2/SDL.h>   /* API[92]: Tastenleser (629) */
 #include "aob_loader.h"
+#include "obj_by_name.h"
 #include "camera.h"
 #include "config.h"
 #include "paths.h"
 #include "kamui2.h"
+#include "hero_hit.h"
 #include "act_loader.h"
 #include "apt_loader.h"
 #include "ppf_loader.h"
+#include "enemy_directive.h"
+#include "enemy_nav.h"
+#include "save_game.h"
+#include "enemy_freeze.h"
+#include "body_push.h"
+#include "hero_gear.h"
+#include "hit_record.h"
+#include "rat_pool.h"
+
+
+static void asb_reset_all_enemies(void);   /* (773) API[170] */
+static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "txt_loader.h"
+#include "objectives.h"
 #include "aad_loader.h"
 #include "asb_level.h"
 #include "screen_fade.h"
 #include "player_hp.h"
+#include "title_screen.h"
+#include "vr_menu.h"
 #include "agd_loader.h"
+#include "hero_action.h"
+#include "race_track.h"
+#include "camera_script.h"
+#include "hero_target.h"
+#include "hero_weapon.h"
+#include "footsteps.h"
+#include "head_look.h"
+#include "enemy_head.h"
+#include "bike.h"
+#include "crate_push.h"
+#include "anim_state.h"
 #include "inventory.h"
 #include "document_db.h"
 #include "counter_widget.h"
 #include "seq_puzzle.h"
+#include "spider_pool.h"
+#include "searchlight.h"
+#include "fake_soldier.h"
+#include "projectile.h"
+static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit);   /* (776) */
 #include "interaction_mode.h"
+#include "choice_menu.h"
+#include "bankhack_ui.h"
+#include "keycard_vignette.h"
+#include "radio_screen.h"
+#include "punch_grid.h"
+#include "obj_use.h"
+#include "music_fade.h"
+#include "patrol_halt.h"
+#include "obj_tween.h"
+#include "enemy_alert.h"
+#include "leila_help.h"
+#include "room_spawn.h"
+#include "particle_fx.h"
+#include "laser_sight.h"
+#include "hero_aim_pose.h"
+#include "root_motion.h"
 #include "interaction_ui.h"
 #include "music.h"
 #include "object_type.h"
@@ -39,19 +97,33 @@
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "acm_loader.h"
+#include "avt_loader.h"
+#include "ama_loader.h"
+#include "follow_job.h"
+#include "ui_marker.h"
+#include "pause_menu.h"
 #include "acm_play.h"
 #include "audio64.h"
 #include "ui_text.h"
 #include "indicator.h"
+#include "skillpoint_hud.h"
 #include "use_prompt.h"
 #include "player_control.h"
 #include "font2d.h"
 #include "locale.h"
 #include "positional_audio.h"
+#include "video_mode.h"
 #include "hud_radar.h"
 #include "map_hud.h"
+#include "hud_gauge.h"
+#include "letterbox.h"
+#include "fmv_player.h"
+#include "asb_fire.h"
+
+static int asb_event_send(asb_script_t *s, uint32_t ev, uint32_t a0, uint32_t a1);
 #include "push_grid.h"
-#include "level_spawns.h"   /* generated -- tools/gen_level_spawns.py */
+#include "level_spawns.h"
+#include "scene_registry.h"   /* generated -- tools/gen_level_spawns.py */
 #include "game_mode.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +168,10 @@ static int asb_ref_in_script(const asb_script_t *s, const void *p, size_t need)
     if (s->raw_data && c >= (const char *)s->raw_data &&
         c + need <= (const char *)s->raw_data + s->raw_size)
         return 1;
+    /* (636) An instance's ADDR_B block lives in the template's buffer. */
+    if (s->frame_b && c >= (const char *)s->frame_b &&
+        c + need <= (const char *)s->frame_b + s->data2_size)
+        return 1;
     return 0;
 }
 
@@ -103,7 +179,7 @@ static int asb_ref_in_script(const asb_script_t *s, const void *p, size_t need)
 static const char *asb_pop_str(asb_script_t *s)
 {
     const char *p = (const char *)asb_pop_ref(s);
-    if (!p) return NULL;
+    if (!p || !s) return NULL;        /* siehe asb_pop_int in asb_vm.c */
     if (asb_ref_in_script(s, p, 1)) return p;
 
     fprintf(stderr, "[asb] '%s': argument %p is not a string reference "
@@ -389,6 +465,15 @@ static int                g_focus_doors[ASB_FOCUS_MAX_STEPS];
 static int                g_focus_door_count = 0;
 static int                g_focus_icon     = -1;
 static int                g_focus_prev_cam = -1;
+/* (857) FUN_8c0a6e7c / FUN_8c0a6fc4: `prev = get(); set(0xf);
+ * FUN_8c04efe0(0); set(prev)` -- Modus 15 = 0x0247 fuer die ganze Folge:
+ * keine Gegner (0x20), keine Zonen/Zeitgeber, kein Pausenmenue. Griff auf
+ * dem Modusstapel, 0 = keine Folge offen. */
+static int                g_focus_mode_handle = 0;
+static void asb_focus_mode_enter(void)
+{
+    if (!g_focus_mode_handle) g_focus_mode_handle = game_mode_push(15);
+}
 
 /* The sequence's teardown, and it must NOT live inside the block predicate.
  *
@@ -400,15 +485,42 @@ static int                g_focus_prev_cam = -1;
  * waiter. So the teardown runs once per frame, from asb_focus_tick(), and the
  * predicate only answers questions. */
 
+static asb_script_t *g_fmv_waiter = NULL;   /* API[438]: the script inside a movie (630) */
+static asb_script_t *g_acm_waiter = NULL;   /* API[433]: the script inside a cutscene (808) */
+/* (858) der Funkspruch, API[592] -- Definitionen bei api_591/592 */
+static asb_script_t *g_radio_waiter;
+static void asb_radio_tick(void);
+static void asb_radio_reset(void);
+static int  asb_placeholder_blocks(asb_script_t *s);
+static void asb_placeholder_tick(void);
+static void asb_placeholder_reset(void);
+
 static int asb_script_is_blocked(struct asb_script *s)
 {
+    if (g_fmv_waiter) {
+        if (!fmv_player_playing()) g_fmv_waiter = NULL;
+        else if (s == g_fmv_waiter) return 1;
+    }
+    if (g_acm_waiter) {
+        if (!acm_play_active()) {
+            fprintf(stderr, "[asb] play_cutscene: '%s' laeuft nach der Szene weiter\n",
+                    g_acm_waiter->name ? g_acm_waiter->name : "?");
+            g_acm_waiter = NULL;
+        }
+        else if (s == g_acm_waiter) return 1;
+    }
     /* Die Interaktionsmodi API[470]/[472]/[474]/[477]: dieselbe Blockierung
      * wie bei der Meldungsbox, nur fuer den Modalzustand aus
      * interaction_mode.c. Vor den anderen Faellen, weil ein Modalzustand
      * das Skript unabhaengig von einer laufenden Fokusfolge anhaelt. */
     if (interaction_mode_blocks(s)) return 1;
+    if (choice_menu_blocks(s)) return 1;                    /* (985) */
+    if (bankhack_ui_blocks(s)) return 1;                    /* (988) */
+    if (keycard_vignette_blocks(s)) return 1;               /* (997) */
     if (g_focus_waiter && g_focus_step >= 0 && s == g_focus_waiter)
         return 1;
+    if (g_radio_waiter && s == g_radio_waiter) return 1;   /* (858) */
+    if (asb_placeholder_blocks(s)) return 1;                /* (859) */
     if (g_modal_waiter_count == 0) return 0;
     if (!ui_text_message_box_active()) {
         g_modal_waiter_count = 0;
@@ -418,6 +530,14 @@ static int asb_script_is_blocked(struct asb_script *s)
     for (int i = 0; i < g_modal_waiter_count; i++)
         if (g_modal_waiters[i] == s) return 1;
     return 0;
+}
+
+/* (742) Die Kette fuer interaction_mode.c. Ein Modalzustand registriert den
+ * Blockierungshaken selbst -- er darf aber die drei Gruppen hier nicht
+ * verlieren, also haengt er sich davor und ruft diese Huelle danach. */
+int asb_script_is_blocked_chain(struct asb_script *s)
+{
+    return asb_script_is_blocked(s);
 }
 
 static int asb_script_is_waiting(const asb_script_t *s)
@@ -455,13 +575,20 @@ static void asb_ensure_ui_text(void)
      * is safe to call on every archive change alongside ui_text_init(). */
     screen_fade_init();
     player_hp_init();
+    hud_gauge_init();
     indicator_init();
+    skillpoint_hud_init();
     use_prompt_init();
     interaction_ui_init();
     ground_shadow_init();
 
     if (strcmp(cur, last_archive) == 0) return;
     snprintf(last_archive, sizeof(last_archive), "%s", cur);
+
+    /* The two skill-point widgets are per-level assets (every AP_OUT archive
+     * ships its own COUNTER_SKILLPOINT pair), so drop them with the archive
+     * rather than keeping the first level's copy for the rest of the run. */
+    skillpoint_hud_reset();
 
     /* Try the archive's own name first (the per-level convention), then the
      * 3 global tables, which is where most shared UI strings live. */
@@ -892,6 +1019,42 @@ typedef struct {
 static AsbNamedRes g_named_res[ASB_NAMED_RES_MAX];
 static int         g_named_res_count = 0;
 
+/* (972) DIE NUMMERIERUNG DER DC.  FUN_8c0a1914 (API[49]) vergibt Typnummern
+ * aus dem Zaehler G_8c24dabc, und der startet bei **95** (0x8c04c206);
+ * API[50] (FUN_8c0a1a1c) schreibt mit einer FESTEN Nummer in dieselbe Tabelle
+ * G_8c24dab8 -- Jack in jedem Level mit 3, JackOnBike/BikeJack mit 3/4.  Die
+ * beiden Raeume ueberschneiden sich also nie.  Der Port vergab bisher
+ * Index+1 und loeste in API[14] eine feste Nummer ZUERST auf: der dritte
+ * API[49]-Typ jedes Levels (Griff 3) wurde zu Jack (MALL_SHOP: die
+ * FX_Basket-Effekte entstanden als OBJECT\Jack\Jack.AOB).  Jetzt ist der
+ * Griff Index + 95, intern wie im Skript; asb_type_from_script() bildet
+ * eine feste API[50]-Nummer (< 95) auf ihren Griff ab.  HH_TYPE_BASE=1 =
+ * Kontrollarm (die alte Vergabe Index+1). */
+static int asb_type_base(void)
+{
+    static int b = -1;
+    if (b < 0) { const char *e = getenv("HH_TYPE_BASE"); b = e ? atoi(e) : 95; if (b < 1) b = 1; }
+    return b;
+}
+static int asb_named_res_idx(int handle)
+{
+    int i = handle - asb_type_base();
+    return (i >= 0 && i < g_named_res_count) ? i : -1;
+}
+static int asb_type_from_script(int v)
+{
+    if (v <= 0) return v;
+    if (asb_type_base() == 1) {                    /* Kontrollarm: die alte Regel */
+        for (int i = 0; i < g_named_res_count; i++)
+            if (g_named_res[i].slot == v) return i + 1;
+        return v;
+    }
+    if (v >= asb_type_base()) return v;            /* API[49]-Griff */
+    for (int i = 0; i < g_named_res_count; i++)    /* feste API[50]-Nummer */
+        if (g_named_res[i].slot == v) return i + asb_type_base();
+    return v;
+}
+
 
 /* The on-disk path this cache stores is a filesystem path
  * (assets/<ARCHIVE>/OBJECT/<dir>/<name>.AOB) but every loader in this port
@@ -942,7 +1105,7 @@ static int asb_named_res_register(const char *path, const char *dir,
     for (int i = 0; i < g_named_res_count; i++)
         if (strcasecmp(g_named_res[i].path, path) == 0) {
             if (slot >= 0) g_named_res[i].slot = slot;
-            return i + 1;
+            return i + asb_type_base();
         }
     if (g_named_res_count >= ASB_NAMED_RES_MAX) return 0;
     AsbNamedRes *r = &g_named_res[g_named_res_count];
@@ -953,28 +1116,161 @@ static int asb_named_res_register(const char *path, const char *dir,
     if (g_named_res_count < 12)
         fprintf(stderr, "[asb] named_res[%d] role=%d <- %s\n",
                 g_named_res_count, slot, path);
-    return ++g_named_res_count;
+    return g_named_res_count++ + asb_type_base();
 }
 
 const char *asb_named_res_path(int handle)
 {
-    if (handle <= 0 || handle > g_named_res_count) return NULL;
-    return g_named_res[handle - 1].path;
+    int ix = asb_named_res_idx(handle);
+    return ix < 0 ? NULL : g_named_res[ix].path;
 }
 
 /* Archive path for a handle, or NULL when the handle names something that is
  * not a loadable model (a texture, an .ACT, an unresolved pair). */
 static const char *asb_named_res_ahf(int handle)
 {
-    if (handle <= 0 || handle > g_named_res_count) return NULL;
-    const char *p = g_named_res[handle - 1].ahf;
-    return p[0] ? p : NULL;
+    int ix = asb_named_res_idx(handle);
+    if (ix < 0) return NULL;
+    AsbNamedRes *r = &g_named_res[ix];
+    if (!r->ahf[0] && r->path[0]) {
+        /* (699) Registered while another archive was open (JackOnBike,
+         * BikeJack: RACE.AHF under a LICENCE_* level): the in-archive
+         * path is the file path behind "assets/<ARCHIVE>/", with the
+         * archive itself swapped in by the loader (asb_named_res_swap_in). */
+        const char *a = strchr(r->path, '/');
+        const char *b = a ? strchr(a + 1, '/') : NULL;
+        if (b && b[1]) {
+            snprintf(r->ahf, sizeof(r->ahf), "%s", b + 1);
+            for (char *q = r->ahf; *q; q++) if (*q == '/') *q = '\\';
+        }
+    }
+    return r->ahf[0] ? r->ahf : NULL;
+}
+
+/* (692) ui_marker.c's drawer resolves its keys through this. */
+const char *asb_named_res_model_path(int handle) { return asb_named_res_ahf(handle); }
+
+/* (692) The handle's model may live in another archive (RACE.AHF for the
+ * countdown digits): swap it in for a load, 1 = the caller restores. */
+static int asb_named_res_archive(int handle, char *out, size_t n);
+int asb_named_res_swap_in(int handle)
+{
+    char arch[64];
+    const char *cur = game_ahf_get_name();
+    if (asb_named_res_archive(handle, arch, sizeof(arch)) && (!cur || strcasecmp(arch, cur) != 0))
+        return game_ahf_swap_to(arch);
+    return 0;
 }
 
 void asb_reset_rat_pool(void);
 
+/* ------------------------------------------------------------------ */
+/* API[96]/[97] -- Ressourcen-Geltungsbereiche                          */
+/*                                                                      */
+/* FUN_8c09baec legt 0x48 Byte an, kopiert siebzehn Registraturzaehler  */
+/* hinein und haengt den Satz vor DAT_8c151440; FUN_8c09bbfc holt sie   */
+/* alle zurueck und `memset`t den Arenaspeicher zwischen der gemerkten  */
+/* und der aktuellen Marke (`_DAT_8c24a510`) -- also: **gib alles frei,  */
+/* was innerhalb des Bereichs angelegt wurde**.                          */
+/*                                                                      */
+/* Zwei der siebzehn sind genau die Zaehler, die dieser Port fuehrt:     */
+/* `_DAT_8c24dabc` und `DAT_8c151864` sind die beiden Zaehler von        */
+/* FUN_8c0a1914, und deren Portfassung ist `asb_named_res_register()`    */
+/* (siehe object_type.h). Die uebrigen fuenfzehn zeigen auf Pools, die   */
+/* es hier nicht gibt.                                                   */
+/*                                                                      */
+/* WARUM DAS ZAEHLT: die Lebensdauer dieser Tabelle stand bisher an      */
+/* `asb_manager_clear()`, also je Levelskript -- eine Naeherung, die     */
+/* todo.md (239) schon einmal korrigieren musste (an das ARCHIV zu       */
+/* haengen war falsch). Die richtige Grenze steht in den Skripten        */
+/* selbst: MAINMENU.ASB klammert seinen GANZEN Rumpf in ein Paar         */
+/* (Anweisung 0 und 96), GAMEEND.ASB genauso, und HEADHUNTER.ASB dreht   */
+/* an einer Levelgrenze den Bereich um (`pop` bei 174, `push` bei 175).  */
+/* Das ist die Antwort auf die Frage, die (239) offen gelassen hat.      */
+
+#define ASB_RES_SCOPE_MAX 8
+static int g_res_scope[ASB_RES_SCOPE_MAX];
+static int g_res_scope_depth = 0;
+
+void asb_res_scope_push(void)
+{
+    if (g_res_scope_depth >= ASB_RES_SCOPE_MAX) {
+        fprintf(stderr, "[asb] res_scope: mehr als %d Ebenen, ignoriert\n",
+                ASB_RES_SCOPE_MAX);
+        return;
+    }
+    g_res_scope[g_res_scope_depth++] = g_named_res_count;
+    fprintf(stderr, "[asb] res_scope push (Ebene %d) bei named_res=%d\n",
+            g_res_scope_depth, g_named_res_count);
+}
+
+void asb_res_scope_pop(void)
+{
+    if (g_res_scope_depth <= 0) {
+        /* Der DC laeuft hier in eine Nullzeigerkette; hier bleibt es
+         * folgenlos, aber es ist eine Meldung wert -- ein `pop` ohne
+         * `push` heisst, dass ein Skript anders laeuft als gedacht. */
+        fprintf(stderr, "[asb] res_scope pop ohne push -- ignoriert\n");
+        return;
+    }
+    int mark = g_res_scope[--g_res_scope_depth];
+    if (mark < 0 || mark > g_named_res_count) return;
+    int freed = g_named_res_count - mark;
+    if (freed > 0) {
+        memset(&g_named_res[mark], 0,
+               sizeof(g_named_res[0]) * (size_t)freed);
+        g_named_res_count = mark;
+        /* Griffe sind 1-basiert, der erste freigegebene Typdatensatz ist
+         * also `mark + 1`. */
+        objtype_truncate(mark + asb_type_base());   /* (972) Griff = Index + Basis */
+    }
+    fprintf(stderr, "[asb] res_scope pop (Ebene %d): %d Eintraege frei, "
+                    "named_res=%d objtype=%d\n",
+            g_res_scope_depth + 1, freed, g_named_res_count, objtype_count());
+}
+
+/* HH_RES_SCOPE_TEST=1 -- der Geltungsbereich an der einen Stelle geprueft,
+ * an der die Tabelle nachweislich leer ist: unmittelbar nach ihrem eigenen
+ * Loeschen. Die drei Skripte, die API[96]/[97] wirklich rufen (MAINMENU,
+ * GAMEEND, HEADHUNTER), fuehrt dieser Port nicht aus -- ohne diese Sonde
+ * gaebe es also keinen Lauf, der die Umsetzung zeigt. */
+static void asb_res_scope_selftest(void)
+{
+    const char *env = getenv("HH_RES_SCOPE_TEST");
+    if (!env || !*env || env[0] == '0') return;
+
+    int before = g_named_res_count;
+    asb_named_res_register("PROBE\\AUSSEN", "", "AUSSEN", -1);
+    int outer = g_named_res_count;
+
+    asb_res_scope_push();
+    asb_named_res_register("PROBE\\INNEN1", "", "INNEN1", -1);
+    int h = asb_named_res_register("PROBE\\INNEN2", "", "INNEN2", -1);
+    objtype_init_lod_chain(h, OBJTYPE_SPACE_NONE, 2, 100.0f);
+    int inner = g_named_res_count, inner_types = objtype_count();
+
+    asb_res_scope_pop();
+
+    fprintf(stderr, "[res-test] aussen=%d innen=%d (Typdatensaetze %d) "
+                    "nach pop=%d (Typdatensaetze %d)  %s\n",
+            outer, inner, inner_types, g_named_res_count, objtype_count(),
+            (g_named_res_count == outer && objtype_count() == 0)
+                ? "GRENZE HAELT" : "ABWEICHUNG");
+
+    /* Kontrolle: der Eintrag VOR dem push muss ueberlebt haben. */
+    fprintf(stderr, "[res-test] Griff 1 nach pop: %s  %s\n",
+            asb_named_res_path(asb_type_base()) ? asb_named_res_path(asb_type_base()) : "(weg)",
+            (asb_named_res_path(asb_type_base()) != NULL) ? "aeusserer Eintrag bleibt"
+                                            : "AEUSSERER EINTRAG VERLOREN");
+
+    memset(g_named_res, 0, sizeof(g_named_res));
+    g_named_res_count = before;
+    objtype_reset_all();
+}
+
 void asb_named_res_reset(void)
 {
+    g_res_scope_depth = 0;
     memset(g_named_res, 0, sizeof(g_named_res));
     g_named_res_count = 0;
 
@@ -984,6 +1280,7 @@ void asb_named_res_reset(void)
      * apart. The DC's own re-entry guard is per level ("Only call
      * Rats_Initialize once per level"), which is the same boundary. */
     asb_reset_rat_pool();
+    asb_res_scope_selftest();
 }
 
 /* The categories a (directory, name) pair can name, most specific first.
@@ -1294,13 +1591,27 @@ void asb_enemy_profiles_reset(void)
     g_asb_enemy_profile_count = 0;
 }
 
+/* (784) DAT_8c148d2c, written only by API[227] (FUN_8c042f5c: flag =
+ * (arg == 0)) and read only by FUN_8c0457d8 -- the wrapper in front of
+ * EVERY zone query in the game (ambience 9/10, map regions 0x23, listener
+ * zones 0x0b/0x0c, ActionPoints 0x17, the enemies' 0x1a zones, room
+ * trigger points).  While set, each of those answers 0, as if the hero
+ * stood in no zone at all.  S22_GS_AS is the only user: 0 when a scripted
+ * sequence starts (next to API[416](0)), 1 when it ends.  Never reset by
+ * the ROM -- not on a level load either -- so not here. */
+static int g_act_zones_off = 0;
+static int act_zone_query(const ActTree *tree, const float pos[3])
+{
+    return g_act_zones_off ? 0 : act_classify_point(tree, pos);
+}
+
 /* Query hook for the currently loaded ambience-zone tree (API[226]'s
  * result). Returns -1 if no tree is loaded, else act_classify_point()'s
  * leaf value. */
 int asb_ambience_zone_classify(const float pos[3])
 {
     if (!g_ambience_zone_loaded) return -1;
-    return act_classify_point(&g_ambience_zone_tree, pos);
+    return act_zone_query(&g_ambience_zone_tree, pos);
 }
 
 /* Per-frame ambience-zone event dispatcher (asb_ambience_zone_dispatch_events)
@@ -1321,9 +1632,9 @@ int asb_ambience_zone_classify(const float pos[3])
  * at enemy+0x5c, previous zone per slot at _DAT_8c23054c) against this same
  * tree, dispatching event 0x1a (26) every frame an enemy is in a non-zero
  * zone -- with the enemy record as arg1 -- and event 0x1b (27) with the old
- * zone id when it leaves. Neither is dispatched anywhere on this port, so a
- * script reacting to an enemy entering a zone never fires. See
- * docs/formats.md, "The trigger driver FUN_8c04ec14 and its six events". */
+ * zone id when it leaves. Both are dispatched since (639), the enemy loop
+ * at the end of asb_ambience_zone_dispatch_events.  See docs/formats.md,
+ * "The trigger driver FUN_8c04ec14 and its six events". */
 
 /* A 4th .ACT tree handle, DAT_8c148ce8, loaded by API[464] (FUN_8c02894c --
  * an exact structural sibling of API[226]/FUN_8c02503c: same 2-popped-
@@ -1349,7 +1660,7 @@ static int     g_actionpoint_zone_loaded = 0;
 int asb_actionpoint_zone_classify(const float pos[3])
 {
     if (!g_actionpoint_zone_loaded) return -1;
-    return act_classify_point(&g_actionpoint_zone_tree, pos);
+    return act_zone_query(&g_actionpoint_zone_tree, pos);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1431,7 +1742,7 @@ int asb_trigger_grid_classify(int grid_index, const float pos[3])
 {
     if (grid_index < 0 || grid_index >= ASB_MAX_TRIGGER_GRIDS) return -1;
     if (!g_trigger_grid_loaded[grid_index]) return -1;
-    return act_classify_point(&g_trigger_grids[grid_index], pos);
+    return act_zone_query(&g_trigger_grids[grid_index], pos);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1554,7 +1865,18 @@ static int level_name_from_script(const char *script_name, char *out, size_t n)
  * picker and the placement pass below so both mean the same thing by "floor".
  * Returns the squared XZ distance, or -1.0f if the mesh has no walkable
  * polygon at all; fills *out_c (3 floats) with the winner's centroid. */
+/* (655) Optional height for the search: with `has_y` the distance is 3D.
+ * S27_HQ_3's anchor (-11700, -479, 540) lies under a roof whose polygons
+ * are nearer in XZ than the floor 1871 units below them -- the XZ-only
+ * search put Jack on the roof and the camera above the building. */
+static float nearest_walkable_centroid_y(float cx, float cy, float cz, int has_y, float *out_c);
+
 static float nearest_walkable_centroid(float cx, float cz, float *out_c)
+{
+    return nearest_walkable_centroid_y(cx, 0.0f, cz, 0, out_c);
+}
+
+static float nearest_walkable_centroid_y(float cx, float cy, float cz, int has_y, float *out_c)
 {
     int   best = -1;
     float best_d2 = 0.0f;
@@ -1575,8 +1897,8 @@ static float nearest_walkable_centroid(float cx, float cz, float *out_c)
         if (n < 3) continue;
         c[0] /= (float)n; c[1] /= (float)n; c[2] /= (float)n;
 
-        float dx = c[0] - cx, dz = c[2] - cz;
-        float d2 = dx * dx + dz * dz;
+        float dx = c[0] - cx, dz = c[2] - cz, dy = has_y ? (c[1] - cy) : 0.0f;
+        float d2 = dx * dx + dz * dz + dy * dy;
         if (best < 0 || d2 < best_d2) {
             best = i; best_d2 = d2;
             out_c[0] = c[0]; out_c[1] = c[1]; out_c[2] = c[2];
@@ -1615,6 +1937,21 @@ static float nearest_walkable_centroid(float cx, float cz, float *out_c)
 static const LevelSpawn *level_spawn_pick(const char *level)
 {
     if (!level || !*level || !g_collision_tree_loaded) return NULL;
+
+    {   /* (1147) HH_SPAWN_PICK=<n>: the level's n-th table row (0-based),
+         * for a direct start through a chosen entrance -- the proximity
+         * pick cannot know which way the story enters (S48_HQ_2: hatch,
+         * not elevator) */
+        const char *e = getenv("HH_SPAWN_PICK");
+        if (e) {
+            int want = atoi(e), k = 0;
+            for (int i = 0; i < HH_LEVEL_SPAWN_COUNT; i++)
+                if (strcasecmp(g_level_spawns[i].level, level) == 0 && k++ == want) {
+                    fprintf(stderr, "[asb] level spawn: HH_SPAWN_PICK=%d -> row %d\n", want, i);
+                    return &g_level_spawns[i];
+                }
+        }
+    }
 
     const LevelSpawn *best = NULL;
     float best_d = 0.0f, best_floor_y = 0.0f;
@@ -1661,6 +1998,54 @@ static const LevelSpawn *level_spawn_pick(const char *level)
         return best;
     }
 
+    /* Third source, todo.md (493): the engine's OWN master scene registry.
+     * `API[233]` -- labelled `scroll_mainmenu_items` purely from its table
+     * position -- is a sweep that registers the 107-entry table at
+     * 0x8C14A250, one authored default transform per scene (see
+     * scene_registry.h). It is an independent derivation of the same
+     * information g_level_spawns reconstructs from the scripts, and the two
+     * agree EXACTLY on 37 of the 76 names both carry; where they differ the
+     * script rows are per-door entrances and this is the authored default.
+     *
+     * It is consulted last, not first, for that reason -- a door the player
+     * actually came through beats a default. What it adds is the 18 scenes
+     * the script table has no row for at all: sixteen of them are the
+     * LICENCE_* races, which are entered from Leila's Office rather than by
+     * an API[229] level change, so no API[234] ever staged an entrance.
+     *
+     * Same proximity gate as above; a default that is nowhere near this
+     * room's floor is still not this room's entrance. */
+    static LevelSpawn s_from_registry;
+    for (int i = 0; i < SCENE_REGISTRY_COUNT; i++) {
+        const SceneRegistryEntry *r = &g_scene_registry[i];
+        if (strcasecmp(r->name, level) != 0) continue;
+        if (!r->x && !r->y && !r->z && !r->yaw_deg) break;  /* menu or movie */
+
+        float c[3];
+        float d2 = nearest_walkable_centroid(r->x, r->z, c);
+        if (d2 < 0.0f) break;
+        float d = sqrtf(d2);
+        if (d > LEVEL_SPAWN_MAX_FLOOR_DIST) {
+            fprintf(stderr, "[asb] level spawn: '%s' registry default is %.0f "
+                            "units from any floor -- not used\n", level, d);
+            break;
+        }
+
+        s_from_registry.level       = r->name;
+        s_from_registry.camera_slot = r->camera_slot;
+        s_from_registry.x           = r->x;
+        s_from_registry.y           = r->y;
+        s_from_registry.z           = r->z;
+        s_from_registry.yaw_deg     = r->yaw_deg;
+        s_from_registry.source      = "ROM scene registry";
+        s_from_registry.debug_skip  = 0;
+        fprintf(stderr, "[asb] level spawn: '%s' -> (%.0f, %.0f, %.0f) yaw %.0f "
+                        "(no scripted entrance, floor %.0f units away at Y %.0f, "
+                        "cam slot %d, from the ROM scene registry)\n",
+                level, r->x, r->y, r->z, r->yaw_deg, d, c[1], r->camera_slot);
+        return &s_from_registry;
+    }
+
     if (candidates) {
         /* Worth seeing rather than silently falling back: it says the room
          * loaded here is not the one those entrances lead into. */
@@ -1675,6 +2060,19 @@ static const LevelSpawn *level_spawn_pick(const char *level)
  * preference to the "first actor placed at real coordinates" guess. Called
  * once the collision tree is up, which is also what level_spawn_pick() needs
  * to tell the candidates apart. */
+/* (710) FUN_8c09568c's tail: after the hero (mode 5) or the bike (mode 6)
+ * is placed on the arrival transform, FUN_8c0339e4(slot 8, 0) puts the
+ * mode-13 camera's anchor straight behind him, then FUN_8c037520 selects
+ * the record's camera slot (8 for 65 of the 107 registry rows). */
+static void spawn_arrival_camera(const float pos[3], float yaw_rad, int slot)
+{
+    camera_script_init_behind(0.0f, pos, yaw_rad);
+    if (slot >= 0) camera_slot_set_active(slot);
+    if (getenv("HH_CAMSCRIPT_TRACE"))
+        fprintf(stderr, "[camscript] arrival: anchor behind (%.0f, %.0f, %.0f) yaw %.2f, camera slot %d\n",
+                pos[0], pos[1], pos[2], yaw_rad, slot);
+}
+
 static void asb_apply_level_spawn(const asb_script_t *s)
 {
     char level[64];
@@ -1691,6 +2089,143 @@ static void asb_apply_level_spawn(const asb_script_t *s)
 
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (player) player->rot[1] = e->yaw_deg * 3.14159265f / 180.0f;
+    { float p[3] = { e->x, e->y, e->z }; spawn_arrival_camera(p, e->yaw_deg * 3.14159265f / 180.0f, e->camera_slot); }
+}
+
+/* (646) The entry transform API[234] staged in the PREVIOUS level, applied
+ * after the new one is built: the same anchor + yaw asb_apply_level_spawn()
+ * sets from the registry, only from the staged record. */
+static int g_entry_camera_slot = -1;   /* (710) handed out with the pending level, consumed below */
+
+void asb_set_entry_transform(const float pos[3], float yaw_rad)
+{
+    g_asb_scripted_anchor[0] = pos[0];
+    g_asb_scripted_anchor[1] = pos[1];
+    g_asb_scripted_anchor[2] = pos[2];
+    g_asb_scripted_anchor_valid = 1;
+    g_asb_player_anchored = 0;
+    GameObject *player = asb_resolve_obj(g_asb_player_slot);
+    if (player) player->rot[1] = yaw_rad;
+    asb_place_player_on_floor();
+    spawn_arrival_camera(pos, yaw_rad, g_entry_camera_slot);
+    g_entry_camera_slot = -1;
+}
+
+/* (957) FUN_8c078758 mit dem Rang seiner drei Kandidaten (0x8c078bd4..
+ * 0x8c078d86): von allen Bodenflaechen unter (x, z) zuerst die HOECHSTE
+ * innerhalb 100 um y (S+0x1c4), sonst die hoechste UNTER y (S+0x1c8),
+ * sonst die NIEDRIGSTE ueberhaupt (S+0x1cc).  Port: die Boeden ueber
+ * senkrechte Segmente durch die .ACT-Kollision eingesammelt (Normale nach
+ * oben).  0 = kein Boden. */
+int asb_ground_height_dc(float x, float y, float z, float *out_y)
+{
+    if (!g_collision_tree_loaded || g_collision_tree.poly_count <= 0) return 0;
+    float near_hi = -1e7f, below_hi = -1e7f, lowest = 1e7f;
+    int n = 0;
+    float top = 30000.0f;
+    for (int k = 0; k < 32; k++) {
+        float a[3] = { x, top, z }, b[3] = { x, -30000.0f, z };
+        ActHit h;
+        if (!asb_collision_query_segment(a, b, &h)) break;
+        float hy = h.point[1];
+        if (h.normal[1] > 0.3f) {
+            n++;
+            if (fabsf(y - hy) < 100.0f && hy > near_hi) near_hi = hy;
+            if (y - hy > 0.0f && hy > below_hi) below_hi = hy;
+            if (hy < lowest) lowest = hy;
+        }
+        top = hy - 1.0f;
+    }
+    if (!n) return 0;
+    if (out_y) *out_y = near_hi > -1e7f ? near_hi : below_hi > -1e7f ? below_hi : lowest;
+    return 1;
+}
+
+/* todo.md (505) -- siehe asb_level.h. Duenner Export um
+ * nearest_walkable_centroid(), damit Teilsysteme ausserhalb dieser Datei
+ * eine Bodenhoehe bekommen, ohne g_collision_tree zu kennen. */
+int asb_ground_height(float x, float z, float *out_y)
+{
+    if (!g_collision_tree_loaded || g_collision_tree.poly_count <= 0) return 0;
+    float c[3];
+    if (nearest_walkable_centroid(x, z, c) < 0.0f) return 0;
+    if (out_y) *out_y = c[1];
+    return 1;
+}
+
+/* todo.md (494) -- see asb_level.h. */
+void asb_apply_registry_spawn(const char *archive_name)
+{
+    if (g_asb_scripted_anchor_valid) return;      /* API[226] got there first */
+    if (!archive_name || !*archive_name) return;
+
+    /* "AHFDATA_S52_AP_OUT.AHF" -> "S52_AP_OUT". */
+    char level[64];
+    const char *base = archive_name;
+    if (strncasecmp(base, "AHFDATA_", 8) == 0) base += 8;
+    size_t len = strlen(base);
+    if (len > 4 && strcasecmp(base + len - 4, ".AHF") == 0) len -= 4;
+    if (len == 0 || len >= sizeof(level)) return;
+    for (size_t i = 0; i < len; i++) level[i] = (char)toupper((unsigned char)base[i]);
+    level[len] = '\0';
+
+    const SceneRegistryEntry *r = NULL;
+    for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)
+        if (strcasecmp(g_scene_registry[i].name, level) == 0) { r = &g_scene_registry[i]; break; }
+    if (!r) return;
+    if (!r->x && !r->y && !r->z && !r->yaw_deg) return;   /* menu or movie */
+
+    /* With an .ACT mesh that HAS a floor, apply the same proximity gate the
+     * scripted rows get -- a default nowhere near this room's floor is not
+     * its entrance. Two other cases exist and are reported separately rather
+     * than folded together, because they say different things:
+     *   - no .ACT at all (the LICENCE races: their collision comes from the
+     *     .ASW), and
+     *   - an .ACT with no upward-facing polygon (VRRange02_col has 259 polys
+     *     and not one of them is a floor).
+     * In both, there is nothing to check against, and the DC never checked:
+     * FUN_8c04f74c hands the transform straight to FUN_8c0957b4. */
+    const char *how = "no .ACT mesh to check against";
+    if (g_collision_tree_loaded && g_collision_tree.poly_count > 0) {
+        float c[3];
+        float d2 = nearest_walkable_centroid(r->x, r->z, c);
+        if (d2 < 0.0f) {
+            how = "the loaded .ACT has no upward-facing polygon";
+        } else {
+            float d = sqrtf(d2);
+            if (d > LEVEL_SPAWN_MAX_FLOOR_DIST) {
+                fprintf(stderr, "[asb] registry spawn: '%s' default is %.0f units "
+                                "from any floor -- not used\n", level, d);
+                return;
+            }
+            static char buf[64];
+            snprintf(buf, sizeof(buf), "floor %.0f units away", d);
+            how = buf;
+        }
+    }
+
+    fprintf(stderr, "[asb] registry spawn: '%s' -> (%.0f, %.0f, %.0f) yaw %.0f "
+                    "(cam slot %d, %s)\n",
+            level, r->x, r->y, r->z, r->yaw_deg, r->camera_slot, how);
+
+    g_asb_scripted_anchor[0] = r->x;
+    g_asb_scripted_anchor[1] = r->y;
+    g_asb_scripted_anchor[2] = r->z;
+    g_asb_scripted_anchor_valid = 1;
+
+    /* This runs AFTER the level's scripts, so asb_place_player_on_floor() has
+     * already had its turn -- setting the anchor alone would leave nobody to
+     * act on it. Move the player here. The registry position is the floor
+     * position; that is what the table stores. */
+    GameObject *player = asb_resolve_obj(g_asb_player_slot);
+    if (player) {
+        player->pos[0] = r->x;
+        player->pos[1] = r->y;
+        player->pos[2] = r->z;
+        player->rot[1] = r->yaw_deg * 3.14159265f / 180.0f;
+        g_asb_player_anchored = 1;
+        spawn_arrival_camera(player->pos, player->rot[1], r->camera_slot);
+    }
 }
 
 static void asb_place_player_on_floor(void)
@@ -1716,8 +2251,70 @@ static void asb_place_player_on_floor(void)
         if (act_query_segment(&g_collision_tree, a, b, &hit)) return;
     }
 
+    /* (712) the DC never searches sideways: FUN_8c09568c hands the arrival
+     * transform to FUN_8c0ff994 and FUN_8c10bf4c probes the ground under it
+     * (FUN_8c077d9c).  So first the vertical ray at the anchor's own XZ --
+     * only when nothing is under (or just above) it does the centroid search
+     * below take over.  Before this, HQ_4's arrival was dragged 172 units
+     * across a wall to the nearest polygon CENTRE although the floor lay
+     * 111 units above the staged point. */
+    if (g_asb_scripted_anchor_valid) {
+        /* walk the vertical through ceilings and walls: every floor hit
+         * (normal up) is a candidate, the one nearest the staged height wins */
+        float sy = g_asb_scripted_anchor[1], best_y = 0.0f, best_dy = -1.0f;
+        /* (1050) FUN_8c10bf4c's own probe is FUN_8c077d9c = asw_ground_probe()
+         * (the GBSP ground list: the highest triangle at or below y + 50,
+         * else the lowest above).  The .ACT vertical below misses floors that
+         * only the ground list has and takes a ceiling for a floor when its
+         * winding points up -- S27_HQ_3: hits at 1392 (n.y +1, the ceiling)
+         * and 938 (n.y -1) for an arrival at 1100, floor 1002, so Jack stood
+         * on the roof.  HH_SPAWN_GBSP=0 = alt. */
+        {
+            static int gb = -1;
+            if (gb < 0) { const char *e = getenv("HH_SPAWN_GBSP"); gb = !(e && e[0] == '0'); }
+            float gy; int surf = 0;
+            if (gb && asw_ground_probe(cx, sy, cz, &gy, &surf)) {
+                fprintf(stderr, "[asb] place_player_on_floor: scripted anchor (%.0f, %.0f, %.0f) -> GBSP ground "
+                                "at Y %.0f (FUN_8c077d9c)\n", cx, sy, cz, gy);
+                g_asb_player_anchored = 1;
+                obj_set_pos(player, cx, gy + 50.0f, cz);
+                player->phys_last_safe_valid = 0;
+                player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */
+                return;
+            }
+        }
+        float a[3] = { cx, sy + 3000.0f, cz };
+        float b[3] = { cx, sy - 3000.0f, cz };
+        for (int pass = 0; pass < 12; pass++) {
+            ActHit hit;
+            /* the .ACT first, then the room's GBSP ground (FUN_8c046e96's
+             * second tier): HQ_4's arrival floor is only in the latter */
+            if (!asb_collision_query_segment(a, b, &hit)) break;
+            if (getenv("HH_SPAWN_FLOOR_TRACE"))
+                fprintf(stderr, "[asb] place_player_on_floor: Treffer y %.0f Normale y %.2f\n",
+                        hit.point[1], hit.normal[1]);
+            if (hit.normal[1] > 0.5f) {
+                float dy = fabsf(hit.point[1] - sy);
+                if (best_dy < 0.0f || dy < best_dy) { best_dy = dy; best_y = hit.point[1]; }
+            }
+            a[1] = hit.point[1] - 1.0f;
+            if (a[1] <= b[1]) break;
+        }
+        if (best_dy >= 0.0f) {
+            fprintf(stderr, "[asb] place_player_on_floor: scripted anchor (%.0f, %.0f, %.0f) -> floor "
+                            "straight below at Y %.0f\n", cx, g_asb_scripted_anchor[1], cz, best_y);
+            g_asb_player_anchored = 1;
+            obj_set_pos(player, cx, best_y + 50.0f, cz);
+            player->phys_last_safe_valid = 0;
+            player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */
+            camera_script_init_behind(0.0f, player->pos, player->rot[1]);
+            return;
+        }
+    }
+
     float best_c[3] = { 0, 0, 0 };
-    float best_d2 = nearest_walkable_centroid(cx, cz, best_c);
+    float best_d2 = nearest_walkable_centroid_y(cx, g_asb_scripted_anchor[1], cz,
+                                                g_asb_scripted_anchor_valid, best_c);
 
     if (best_d2 < 0.0f) {
         fprintf(stderr, "[asb] place_player_on_floor: no upward-facing polygon in the "
@@ -1725,6 +2322,24 @@ static void asb_place_player_on_floor(void)
         return;
     }
 
+    /* (646) A scripted anchor that is nowhere near any walkable polygon is
+     * not a bad anchor -- it is a position the `_col` tree does not cover.
+     * S23_MOVIE stages (25250, -2200, 12755) for S26_FA, a motorbike level
+     * whose F_HILLS_col has no polygon within 22884 units of it: the road
+     * lives elsewhere (the bike physics, FUN_8c0f2ff4, is untranscribed).
+     * Dragging Jack 22884 units to the nearest floor is worse than leaving
+     * him where the script put him, so past the same gate the registry
+     * placement uses, the anchor stands as given. */
+    if (g_asb_scripted_anchor_valid && sqrtf(best_d2) > LEVEL_SPAWN_MAX_FLOOR_DIST) {
+        fprintf(stderr, "[asb] place_player_on_floor: scripted anchor (%.0f, %.0f, %.0f) is "
+                        "%.0f units from the nearest floor polygon (> %.0f) -- kept as staged\n",
+                cx, g_asb_scripted_anchor[1], cz, sqrtf(best_d2), (double)LEVEL_SPAWN_MAX_FLOOR_DIST);
+        g_asb_player_anchored = 1;
+        obj_set_pos(player, cx, g_asb_scripted_anchor[1], cz);
+        player->phys_last_safe_valid = 0;
+        player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */
+        return;
+    }
     fprintf(stderr, "[asb] place_player_on_floor: %s (%.0f, %.0f, %.0f) -> "
                     "(%.0f, %.0f, %.0f), %.0f units away\n",
             g_asb_scripted_anchor_valid ? "scripted anchor" : "estimate",
@@ -1736,7 +2351,10 @@ static void asb_place_player_on_floor(void)
        object.c settle the exact height -- it already handles slopes and the
        model's own foot offset, which this has no business duplicating. */
     obj_set_pos(player, best_c[0], best_c[1] + 50.0f, best_c[2]);
-    player->phys_last_safe_valid = 0;   /* the old "safe" XZ is meaningless now */
+    player->phys_last_safe_valid = 0;
+    player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */   /* the old "safe" XZ is meaningless now */
+    /* (710) the anchor follows the placed hero (the DC places him once) */
+    if (g_asb_scripted_anchor_valid) camera_script_init_behind(0.0f, player->pos, player->rot[1]);
 }
 
 static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_resource(arg1, arg2) */
@@ -1812,10 +2430,121 @@ static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_res
 /* Query hook: real ray/segment-vs-tree collision test against the loaded
  * world-collision mesh (act_query_segment -- see act_loader.h). Returns 0
  * if no tree is loaded or nothing is hit. */
+/* (696) The tops of the push-grid crates as footing: the DC registers
+ * every crate in the BSPT (cell+0x14, FUN_8c1156cc) and the second tier
+ * of FUN_8c046e96 finds it; here the crates are asked directly, each
+ * with its model's vertex box (push_grid_entry_box). */
+static int crate_top_under(float x, float z, float top, float bot, float *out_y)
+{
+    float best = -1e30f; int found = 0;
+    for (int gi = 0; gi < push_grid_count(); gi++) {
+        if (!push_grid_is_active(gi)) continue;
+        for (int e = 0; e < PUSH_GRID_MAX_ENTRIES; e++) {
+            const GameObject *c = push_grid_entry_object(gi, e);
+            float mn[3], mx[3];
+            if (!c || !push_grid_entry_box(gi, e, mn, mx)) continue;
+            if (x < mn[0] || x > mx[0] || z < mn[2] || z > mx[2]) continue;
+            /* the crate's own footing probe runs from its own origin */
+            if (fabsf(x - c->pos[0]) < 0.5f && fabsf(z - c->pos[2]) < 0.5f) continue;
+            float ty = mx[1];
+            if (ty > top || ty < bot) continue;
+            /* footing only from (nearly) on it: the probe is feet +/- 500,
+             * and a top more than a step above the feet is a wall (698) */
+            if (ty > (top + bot) * 0.5f + 50.0f) continue;
+            if (ty > best) { best = ty; found = 1; }
+        }
+    }
+    if (found && out_y) *out_y = best;
+    return found;
+}
+
+/* (698) The crates as walls: the segment against every crate's box (slab
+ * test), the nearest entry point wins.  Returns the parametric t or -1. */
+static float crate_wall_hit(const float a[3], const float b[3], float pt[3], float nrm[3])
+{
+    float best_t = 2.0f;
+    for (int gi = 0; gi < push_grid_count(); gi++) {
+        if (!push_grid_is_active(gi)) continue;
+        for (int e = 0; e < PUSH_GRID_MAX_ENTRIES; e++) {
+            float mn[3], mx[3];
+            const GameObject *c = push_grid_entry_object(gi, e);
+            if (!c || c == crate_push_held() || !push_grid_entry_box(gi, e, mn, mx)) continue;
+            float t0 = 0.0f, t1 = 1.0f; int axis = -1, sign = 0;
+            int ok = 1;
+            for (int k = 0; k < 3 && ok; k++) {
+                float d = b[k] - a[k];
+                if (fabsf(d) < 1e-6f) { if (a[k] < mn[k] || a[k] > mx[k]) ok = 0; continue; }
+                float ta = (mn[k] - a[k]) / d, tb = (mx[k] - a[k]) / d;
+                int sgn = -1;
+                if (ta > tb) { float t = ta; ta = tb; tb = t; sgn = 1; }
+                if (ta > t0) { t0 = ta; axis = k; sign = sgn; }
+                if (tb < t1) t1 = tb;
+                if (t0 > t1) ok = 0;
+            }
+            if (!ok || axis < 0 || t0 >= best_t) continue;
+            /* the start inside the box is not a wall hit (t0 == 0 with no axis) */
+            best_t = t0;
+            for (int k = 0; k < 3; k++) { pt[k] = a[k] + (b[k] - a[k]) * t0; nrm[k] = 0.0f; }
+            nrm[axis] = (float)sign;
+        }
+    }
+    return best_t <= 1.0f ? best_t : -1.0f;
+}
+
+/* (699) The room-geometry tier below is for the characters (hero, enemies,
+ * the bike): a scenery prop with a clip set (a gate boom, a sign) used to
+ * get no ground from the .ACT and stayed where the level put it; with the
+ * GBSP fallback it was snapped to whatever lay under it.  object.c turns
+ * the tier on for the objects it moves as characters. */
+static int g_room_tier = 1;
+void asb_collision_room_tier(int on) { g_room_tier = on; }
+
 int asb_collision_query_segment(const float a[3], const float b[3], ActHit *out)
 {
-    if (!g_collision_tree_loaded) return 0;
-    return act_query_segment(&g_collision_tree, a, b, out);
+    int act_hit = g_collision_tree_loaded && act_query_segment(&g_collision_tree, a, b, out);
+    if (!g_room_tier) return act_hit;
+    /* (695) FUN_8c046e96's second tier: a miss in the .ACT falls through
+     * to the room geometry.  Here for the vertical probes only (ground
+     * snap, footing): the GBSP ground list -- the race world's .ACT covers
+     * its spawn area, the road is GBSP ground -- and (696) the crate tops. */
+    float dx = b[0] - a[0], dz = b[2] - a[2], dy = b[1] - a[1];
+    if (fabsf(dx) > 1.0f || fabsf(dz) > 1.0f || fabsf(dy) < 1.0f) {
+        /* (698) not a footing probe: the crates are walls */
+        float pt[3], nrm[3];
+        float t = crate_wall_hit(a, b, pt, nrm);
+        if (t < 0.0f || (act_hit && out && out->t <= t)) return act_hit;
+        if (out) {
+            memset(out, 0, sizeof *out);
+            memcpy(out->point, pt, sizeof pt); memcpy(out->normal, nrm, sizeof nrm);
+            out->t = t; out->poly_index = -1;
+            out->surface_mask = 6; out->material = 6;          /* wood */
+        }
+        return 1;
+    }
+    float top = a[1] > b[1] ? a[1] : b[1], bot = a[1] > b[1] ? b[1] : a[1];
+    float y = 0.0f; int surf = 0, hit = 0;
+    if (crate_top_under(a[0], a[2], top, bot, &y)) hit = 1;
+    if (act_hit) {
+        if (!hit || out->point[1] >= y) return 1;       /* the world above the crate */
+    } else if (!hit) {
+        /* from the FEET (the probe's midpoint), not the segment's top:
+         * "the highest triangle up to a step above the feet, else the
+         * lowest above" -- from the top it lifted LICENCE_AA03's bikers
+         * onto a roof 340 units up */
+        float feet = (top + bot) * 0.5f;
+        if (!asw_ground_probe(a[0], feet, a[2], &y, &surf)) return 0;
+        if (y > top || y < bot) return 0;
+    }
+    if (out) {
+        memset(out, 0, sizeof *out);
+        out->point[0] = a[0]; out->point[1] = y; out->point[2] = a[2];
+        out->normal[1] = 1.0f;
+        out->t = (dy != 0.0f) ? (y - a[1]) / dy : 0.0f;
+        out->poly_index = -1;
+        out->surface_mask = (uint16_t)(surf & 0x3f);
+        out->material = (unsigned)(surf & 0x3f);
+    }
+    return 1;
 }
 
 /* Dieselbe Abfrage mit der Kategorienschranke der DC. Absichtlich NICHT in
@@ -1881,6 +2610,46 @@ int asb_line_of_sight(const float a[3], const float b[3])
 {
     ActHit hit;
     return !asb_collision_query_segment(a, b, &hit);
+}
+
+/* (652) An ENEMY's sight line.  The DC's six enemy sight checks
+ * (FUN_8c019598, 8c01bce0, 8c01dfe8, 8c01f6b8, 8c07ba44, 8c0b4d9c --
+ * docs/formats.md, surface_mask bit 10) run against the `_dec` tree with
+ * query category 0x400 "Visibility": only leaves carrying that bit block
+ * sight.  Without the `_dec` tree the `_col` test above stands in. */
+int asb_enemy_sight_line(const float a[3], const float b[3])
+{
+    if (!g_dec_collision_loaded) return asb_line_of_sight(a, b);
+    ActHit hit;
+    return !act_query_segment_masked(&g_dec_collision_tree, a, b, 0x400u, &hit);
+}
+
+/* (656) The `_cam` tree (API[221], DAT_8c148ce4 -- FUN_8c036f40 and the
+ * main camera FUN_8c037f24 query it through FUN_8c0470da): the camera's
+ * own collision layer.  Returns 0 when no `_cam` is loaded. */
+int asb_camera_query_segment(const float a[3], const float b[3], ActHit *out)
+{
+    if (!g_camera_collision_loaded) return 0;
+    return act_query_segment(&g_camera_collision_tree, a, b, out);
+}
+
+/* (710) DAT_8c148ce4 != 0 -- the mode-13 camera skips its own pass without it */
+int asb_camera_tree_present(void)
+{
+    return g_camera_collision_loaded;
+}
+
+/* (654) The `_dec` tree with a category mask, for the two systems whose
+ * DC query goes there (docs/formats.md: 16 of 22 raycast sites use
+ * DAT_8c148ce0): the projectile (FUN_8c0d9380, mask 0x700f) and the
+ * rigid body (FUN_8c0a538a, mask 0x3000).  A level without a `_dec` --
+ * the bike levels -- falls back to `_col` unmasked, as the sight line
+ * above does. */
+int asb_dec_query_segment_masked(const float a[3], const float b[3],
+                                 unsigned query_mask, ActHit *out)
+{
+    if (!g_dec_collision_loaded) return asb_collision_query_segment(a, b, out);
+    return act_query_segment_masked(&g_dec_collision_tree, a, b, query_mask, out);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2046,6 +2815,10 @@ static int asb_cond_flag_get(int bank, int bit)
 {
     int rec = bank + (bit >> 8);
     if (rec < 0 || rec >= ASB_COND_RECORDS) return 0;
+    {   /* (920) Testgeschirr: HH_CONDFLAG="bank:bit" gilt als gesetzt */
+        const char *cf = getenv("HH_CONDFLAG"); int cb, ci;
+        if (cf && sscanf(cf, "%d:%d", &cb, &ci) == 2 && cb == bank && ci == bit) return 1;
+    }
     return (int)((g_asb_cond_flags[rec][(bit & 0xff) >> 5] >> (bit & 0x1f)) & 1u);
 }
 
@@ -2053,6 +2826,11 @@ static void asb_cond_flag_set(int bank, int bit, int value)
 {
     int rec = bank + (bit >> 8);
     if (rec < 0 || rec >= ASB_COND_RECORDS) return;
+    /* (757) HH_COND_FLAG_TRACE=1 -- gebaut, um zu belegen, dass API[202]
+     * nach der Korrektur keine Flaggen mehr schreibt. Ein Schreiber ohne
+     * Spur laesst sich nicht abzaehlen. */
+    if (getenv("HH_COND_FLAG_TRACE"))
+        fprintf(stderr, "[flagge] Bank 0x%x Bit %d <- %d\n", bank, bit, value);
     uint32_t mask = 1u << (bit & 0x1f);
     if (value) g_asb_cond_flags[rec][(bit & 0xff) >> 5] |=  mask;
     else       g_asb_cond_flags[rec][(bit & 0xff) >> 5] &= ~mask;
@@ -2061,8 +2839,9 @@ static void asb_cond_flag_set(int bank, int bit, int value)
 /* FUN_8c094d98 / FUN_8c094db6 — per-level base + index. Base is 0 here, see
  * above; kept as named functions so a later pass that recovers the base
  * tables has exactly one place to change. */
-static int asb_level_flag_bit(int index)     { return index; }
-static int asb_level_flag_bit_alt(int index) { return index; }
+/* (1181) the real per-level bases now: level_flags.c (tables from the ROM). */
+static int asb_level_flag_bit(int index)     { return level_flag_door(index); }   /* FUN_8c094d98 */
+static int asb_level_flag_bit_alt(int index) { return level_flag_item(index); }   /* FUN_8c094db6 */
 
 /* Public wrappers -- see asb_level.h.  g_asb_cond_flags and its two accessors
  * are static so that every ASB-visible flag write stays inside this file; the
@@ -2199,8 +2978,8 @@ static uint32_t asb_flag_bit_mask(int bit)
     return (bit < 0) ? 0u : (1u << (bit & 0x1f));
 }
 
-/* DAT_8c14a160, read by API[228]. Written by FUN_8c04ec14 under exactly the
- * condition that fires the ambience-zone *leave* event — see
+/* DAT_8c14a160, read by API[228]. Written by FUN_8c04ec14 twice: on a
+ * zone-to-zone change and every frame in a non-zero zone (1147) — see
  * asb_ambience_zone_dispatch_events near the end of this file. */
 static int g_asb_zone_transition = 0;
 
@@ -2246,6 +3025,23 @@ void asb_set_manager(asb_manager_t *m) { g_asb_manager = m; }
 void asb_dispatch_level_event(uint32_t event, uint32_t arg0, uint32_t arg1)
 {
     if (g_asb_manager) asb_manager_dispatch_all(g_asb_manager, event, arg0, arg1);
+}
+
+/* (670) FUN_8c0dc7e4(-2, ...): the ONE level script, DAT_8c151de8 -- what
+ * the title screen fires event 8 at. */
+static int asb_level_script_slot(void);
+void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1)
+{
+    int slot = asb_level_script_slot();
+    if (!g_asb_manager || slot < 0 || slot >= g_asb_manager->count) {
+        fprintf(stderr, "[asb] event %u to the level script: no level script (slot %d, archive '%s')\n",
+                event, slot, game_ahf_get_name() ? game_ahf_get_name() : "");
+        return;
+    }
+    int handled = asb_event_send(g_asb_manager->scripts[slot], event, arg0, arg1);
+    fprintf(stderr, "[asb] event %u (%u, %u) to the level script '%s': %s\n", event, arg0, arg1,
+            g_asb_manager->scripts[slot]->name ? g_asb_manager->scripts[slot]->name : "?",
+            handled ? "handled" : "no handler");
 }
 
 void asb_set_player_visible(int visible)
@@ -2531,7 +3327,15 @@ static void api_008(asb_script_t *s)   /* [  8] FUN_8c0211d4  advance_cursor_pai
      * (`DAT_8c147c54 += 0x10; DAT_8c147c50 = 0;`), no stack pops at all.
      * Ground-truthed via FUN_8c0211d4 — correct empty shape already
      * (nothing to pop/push); the cursor pair itself isn't modeled here
-     * since its consumer/purpose is still unresolved (see API[6]). */
+     * since its consumer/purpose is still unresolved (see API[6]).
+     *
+     * (985) INERT, und die DC selbst ebenso: eine Literalsuche ueber das
+     * Rohabbild nach 0x8c147c50/0x8c147c54 findet genau vier Stellen --
+     * 0x8c0211cc/0x8c0211d0 (API[6]) und 0x8c021204/0x8c021208 (hier),
+     * alle in den Literalpools der beiden SCHREIBER. Kein Leser im
+     * ausgelieferten Abbild; dieselbe Gestalt wie API[245] (todo.md 524).
+     * Der Schritt 0x10 bei Spalte 0 sieht nach dem Zeilenvorschub eines
+     * entfernten Debugtext-Cursors aus -- das bleibt Vermutung. */
     (void)s;
 }
 
@@ -2548,6 +3352,14 @@ static void api_009(asb_script_t *s)   /* [  9] FUN_8c021210  format_debug_float
 
 static void api_010(asb_script_t *s)   /* [ 10] FUN_8c0211ec  pop_int_discard */
 {
+    /* NICHT untaetig -- VOLLSTAENDIG (todo.md 490). FUN_8c0211ec ist zehn
+     * Instruktionen: Prolog, ein `jsr FUN_8c0dc150` (Ganzzahl-Pop), das
+     * Ergebnis in den EIGENEN Stapelrahmen (tote lokale Variable, das
+     * uebliche Compilerbild fuer `int unused = pop();`), Epilog. Kein
+     * Speicherschreibvorgang, kein zweiter Aufruf -- der Wert wird
+     * weggeworfen. Mehr tut die DC-Funktion nicht, diese Zeile IST die
+     * Umsetzung. Stand nur auf der Arbeitsliste, weil Balken 3 einen
+     * reinen Pop grundsaetzlich als Platzhalter wertet. */
     asb_pop_int(s);
 }
 
@@ -2644,10 +3456,26 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
     (void)flag_a; (void)flag_b;
 
     ObjectManager *mgr = objman_get_global();
+    /* (699) API[50](dir, name, id) registers a type under an EXPLICIT id --
+     * LICENCE_C01: JackOnBike as 3, BikeJack as 4 -- and the script spawns
+     * by that id; API[49]'s types go by their handle.  A slot match wins. */
+    int type_raw = type_id;
+    type_id = asb_type_from_script(type_id);   /* (972) feste Nummer < 95 -> Griff */
     const char *model = asb_named_res_ahf(type_id);
+    if (getenv("HH_TYPE_TRACE"))
+        fprintf(stderr, "[type] API[14] %d -> Griff %d -> %s\n", type_raw, type_id, model ? model : "(kein Modell)");
+    /* (699) The type's model may sit in another archive than the open one
+     * (JackOnBike / BikeJack in RACE.AHF for the licence levels): swap it
+     * in for the load, as ui_marker.c and race_track.c do. */
+    int swapped = model ? asb_named_res_swap_in(type_id) : 0;
     GameObject *obj = model
         ? objman_create_from_aob(mgr, model, x, y, z, 1.0f)
         : objman_alloc(mgr);
+    if (swapped) game_ahf_swap_restore();
+    if (obj && !obj->aob_model && getenv("HH_SPAWN_TRACE"))
+        fprintf(stderr, "[asb] spawn_object: type %d model '%s' did not load (archive swap %d, path '%s')\n",
+                type_id, model ? model : "(none)", swapped,
+                asb_named_res_idx(type_id) >= 0 ? g_named_res[asb_named_res_idx(type_id)].path : "-");
     if (!obj) {
         asb_push_int(s, -1);
         return;
@@ -2663,6 +3491,29 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
          * -- so it is loaded but left stopped for a script to trigger. */
         obj->anim_playing = 0;
         obj->anim_time    = 0.0f;
+        obj->type_handle  = type_id;                 /* obj+4 = the type descriptor */
+        obj->type_space   = OBJTYPE_SPACE_NAMEDRES;  /* asb_named_res_ahf's space */
+
+        /* (636) FUN_8c09934a is one constructor for both spawn paths, and
+         * its tail instantiates the type's script list (the .AOB's ASLF
+         * tag) and hands each instance event 1 with the object. The DYNO
+         * loop had this since (264); this path did not, so a script-spawned
+         * prop -- S22_GS's eight DSO_X-mustCan, placed by S22_GS.ASB via
+         * this very call -- never got its DSO_XMUSTCAN. */
+        int missing = 0;
+        int n = agd_attach_type_scripts(obj, model, &missing);
+        if (n || missing)
+            fprintf(stderr, "[asb] spawn_object: %d type script(s) attached to '%s'%s at (%.0f, %.0f, %.0f)\n",
+                    n, obj->name[0] ? obj->name : model, missing ? " (some missing)" : "",
+                    obj->pos[0], obj->pos[1], obj->pos[2]);
+        if (getenv("HH_SPAWN_TRACE"))
+            fprintf(stderr, "[asb]   flags 0x%x render_mode %d bounds r=%.0f model r=%.0f centre (%.0f,%.0f,%.0f) verts %d\n",
+                    (unsigned)obj->flags, obj->render_mode, obj->bounds[3],
+                    obj->aob_model ? obj->aob_model->radius : -1.0f,
+                    obj->aob_model ? obj->aob_model->center[0] : 0.0f,
+                    obj->aob_model ? obj->aob_model->center[1] : 0.0f,
+                    obj->aob_model ? obj->aob_model->center[2] : 0.0f,
+                    obj->aob_model ? obj->aob_model->vertex_count : -1);
     }
 
     /* First actor this level places at real world coordinates becomes the
@@ -2685,6 +3536,9 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
         asb_place_player_on_floor();
     }
 
+    if (getenv("HH_TYPE_TRACE"))
+        fprintf(stderr, "[type] API[14] -> Objekt %d '%s' bei (%.0f, %.0f, %.0f)\n", mgr->count - 1,
+                obj->name, obj->pos[0], obj->pos[1], obj->pos[2]);
     asb_push_int(s, mgr->count - 1);
 }
 
@@ -2808,10 +3662,16 @@ static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c  set_object_positio
         obj->pos[0] = x;
         obj->pos[1] = y;
         obj->pos[2] = z;
+        /* (973) Ein Skriptsprung ist keine Bewegung: die Wandpruefung des
+         * Ports (objman_horizontal_collision_object) hielt den Sprung eines
+         * FX-Objekts von (0,0,0) an seinen Platz fuer einen Gang durch
+         * Waende und setzte es zurueck (z = 0).  Die DC schreibt die
+         * Position schlicht.  HH_API18_KEEP_SAFE=1 = Kontrollarm. */
+        if (!getenv("HH_API18_KEEP_SAFE")) obj->phys_last_safe_valid = 0;
     }
 }
 
-static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_orientation_basis (tentative) */
+static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_rotation_degrees(obj, ax, ay, az) */
 {
     /* DC: pops 3 floats + 1 object ref; scales the 3 values (each
      * multiplied by a shared constant, `DAT_8c02174c`) and forwards
@@ -2831,15 +3691,39 @@ static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_orienta
      * on the same `obj+8` transform sub-struct. 49 real corpus call
      * sites across 45 scripts. Ground-truthed via FUN_8c0216ec/
      * FUN_8c09a69c/FUN_8c1246f8/FUN_8c1243b8 (structure, not full
-     * field-by-field math). No such object-transform system exists on
-     * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * field-by-field math).
+     *
+     * VERDRAHTET 2026-09-12, todo.md (626). „No such object-transform
+     * system" war seit object.c's ROM-Drehung (0x8c011434, das
+     * Euler->3x4 des Objektmanagers) veraltet. DAT_8c02174c ist
+     * 0.017453292 = pi/180: die drei Skriptwerte sind GRAD, FUN_8c09a69c
+     * baut daraus die 3x4 bei obj+8 -- dieselbe Matrix, die object.c je
+     * Bild aus obj->rot baut. Also obj_set_rot() mit den drei Winkeln im
+     * Bogenmass.
+     *
+     * Reihenfolge: Schub (obj, ax, ay, az), Pops az, ay, ax, handle --
+     * wie API[18]. Belegt durch den Korpus: die einzigen Werte ungleich
+     * 0 sitzen im ZWEITEN Winkel (180, 90, 121 = Gierwinkel), dazu einmal
+     * (180, 0, 0). Alle 14 Literalstellen sind EINachsig; ob FUN_8c09a69c
+     * und 0x8c011434 bei kombinierten Winkeln dieselbe Reihenfolge nehmen,
+     * ist damit nicht gemessen -- fuer die Korpusstellen ist es
+     * gleichgueltig. 63 der 77 Stellen rechnen die Winkel (Variablen). */
+    float az19 = asb_pop_float(s);
+    float ay19 = asb_pop_float(s);
+    float ax19 = asb_pop_float(s);
+    int   h19  = asb_pop_int(s);
+    GameObject *o19 = asb_resolve_obj(h19);
+    if (o19) {
+        const float d2r = 0.017453292f;              /* DAT_8c02174c */
+        obj_set_rot(o19, ax19 * d2r, ay19 * d2r, az19 * d2r);
+        static int said19 = 0;
+        if (said19 < 6) { said19++;
+            fprintf(stderr, "[asb] set_object_rotation_degrees: obj %d '%s' <- (%.1f, %.1f, %.1f)\n",
+                    h19, o19->name, ax19, ay19, az19); }
+    }
 }
 
-static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_transform_squared (tentative) */
+static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_rotation_degrees (973; war: get_object_transform_squared) */
 {
     /* DC: pops 4 by-ref slots (3 value output refs + 1 object ref);
      * forwards them to **FUN_8c09a43c(out3,out2,out1,obj+8,obj)** --
@@ -2893,12 +3777,24 @@ static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_transfo
 
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) {
-        float sq[3] = { obj->pos[0] * obj->pos[0],
-                        obj->pos[1] * obj->pos[1],
-                        obj->pos[2] * obj->pos[2] };
-        if (ref_x) memcpy(ref_x, &sq[0], 4);
-        if (ref_y) memcpy(ref_y, &sq[1], 4);
-        if (ref_z) memcpy(ref_z, &sq[2], 4);
+        /* (973) KORRIGIERT: nicht "Position zum Quadrat".  0x8c021754 ruft
+         * FUN_8c09a43c(out_x, out_y, out_z, obj+8) -- die Zerlegung der
+         * Objektmatrix in Euler-Winkel (asin/acos ueber m[6], m[5], m[10],
+         * Vorzeichen aus m[2]/m[4]) -- und multipliziert alle drei mit
+         * 57.29578 (0x8c0217bc): get_object_rotation_DEGREES, das Gegenstueck
+         * zu API[19].  Der Port baut die Matrix mit dem DC-Bauer 0x8c011434
+         * aus obj->rot; die Umkehrung ist also obj->rot in Grad.  Die alte
+         * Fassung gab DSO_BASKET-Effekten eine Drehung von 4,7 Mio. Grad.
+         * HH_API20_OLD=1 = Kontrollarm. */
+        float v[3];
+        if (getenv("HH_API20_OLD")) {
+            v[0] = obj->pos[0] * obj->pos[0]; v[1] = obj->pos[1] * obj->pos[1]; v[2] = obj->pos[2] * obj->pos[2];
+        } else {
+            v[0] = obj->rot[0] * 57.29578f; v[1] = obj->rot[1] * 57.29578f; v[2] = obj->rot[2] * 57.29578f;
+        }
+        if (ref_x) memcpy(ref_x, &v[0], 4);
+        if (ref_y) memcpy(ref_y, &v[1], 4);
+        if (ref_z) memcpy(ref_z, &v[2], 4);
     }
 }
 
@@ -2933,6 +3829,8 @@ static void api_021(asb_script_t *s)   /* [ 21] hide_object (tentative, correcte
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) obj->flags &= ~OBJ_FLAG_VISIBLE;
+    if (obj && getenv("HH_API37_TRACE"))   /* (972) */
+        fprintf(stderr, "[asb] hide_object %d '%s' in Bild %u\n", handle, obj->name, (unsigned)kmyGetFrameCount());
 }
 
 static void api_022(asb_script_t *s)   /* [ 22] show_object (tentative, corrected) — FUN_8c0217e4 */
@@ -2947,12 +3845,69 @@ static void api_022(asb_script_t *s)   /* [ 22] show_object (tentative, correcte
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) obj->flags |= OBJ_FLAG_VISIBLE;
+    if (obj && getenv("HH_API37_TRACE"))   /* (972) */
+        fprintf(stderr, "[asb] show_object %d '%s' in Bild %u bei (%.0f,%.0f,%.0f) Massstab %.2f flags 0x%x rm %d dt %d\n", handle, obj->name,
+                (unsigned)kmyGetFrameCount(), obj->pos[0], obj->pos[1], obj->pos[2], obj->scale, (unsigned)obj->flags, obj->render_mode, obj->draw_type);
 }
 
-static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
+/* [ 23] FUN_8c021802 -- set_submesh_visibility_by_mask(obj, mask)
+ *
+ * NOT "set_anim_flags".  That label was never anything but the shape of
+ * the pops.  Decoded byte-for-byte at 0x8c021802:
+ *
+ *     mov.w  @(6,r3),r0     ; r3 = *(obj+4) = model  -> submesh count
+ *     mov    #1,r2
+ *     shad   r1,r2          ; r2 = 1 << (i & 0x1f)   [SH-4 SHLD masks to 5 bits]
+ *     tst    r1,r2          ; r1 = the popped mask
+ *     mov.w  0x8c021862,r1  ; = 0x00ff
+ *     mov.b  r1,@(r0,r3)    ; r0 = *(obj+0x1a4) + i
+ *
+ * The two word literals read 0x01a4 and 0x00ff.  obj+0x1a4 is this
+ * project's already-confirmed per-submesh visibility row (FUN_8c0fb3c0 and
+ * FUN_8c0ffe74 are both one-line setters into it; API[39] writes the same
+ * row, selecting by tag instead of by bit).  So API[23] rewrites the whole
+ * row from a 32-bit mask: bit i set -> submesh i visible.
+ *
+ * NOT IMPLEMENTED, and deliberately.  Two facts decide it:
+ *
+ *   - It has no caller anywhere.  Scanning all 456 shipped .ASB files (217
+ *     after de-duplicating archive copies -- 112 cd1-only, 79 cd2-only, 26
+ *     on both discs) finds zero CALL_API 23 sites.  The same scan finds
+ *     API[39] at 24 sites in 10 scripts and API[29] at exactly one, so it
+ *     does detect single-site cases; this zero is a result, not a method
+ *     failure.
+ *   - Its key is a bit INDEX, and this port's surface array is not proven
+ *     index-aligned with the DC's model+8 array.  API[39] and FUN_8c056848
+ *     both skip records whose first byte is non-zero, i.e. the DC array
+ *     holds records this port may not carry at all -- and the two AOB
+ *     readers in this tree are already known to differ by exactly one node
+ *     in some models (todo.md (599)/(600)).  A name-keyed sibling like
+ *     API[29] is immune to that; a bit-keyed one is not.
+ *
+ * Writing the loop anyway would produce a mapping nothing can validate,
+ * because nothing calls it.  The pops below are the correct shape; the
+ * open question is recorded in todo.md (619) instead. */
+static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_surface_visibility_mask(objekt, maske) */
 {
-    asb_pop_int(s);  /* bitmask */
-    asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr) */
+    /* (747) Bisher ohne Namen und ohne Kommentar. `FUN_8c021802` ist zwoelf
+     * Zeilen und laesst nichts offen:
+     *
+     *     maske = pop();  obj = pop();
+     *     n = *(u16*)(*(int*)(obj + 4) + 6);   // Oberflaechenzahl des Modells
+     *     for (i = 0; i < n; i++)
+     *         *(u8*)(*(int*)(obj + 0x1a4) + i) = (maske & (1 << i)) ? 0xff : 0;
+     *
+     * Also ein Sichtbarkeits-Bitfeld je Oberflaeche: Bit i schaltet
+     * Oberflaeche i auf 0xff oder 0. `obj+0x1a4` ist dabei eine eigene
+     * Byte-Reihe, NICHT der Zustandssatz `obj+0x1a8` aus (564) -- die
+     * beiden liegen nur nebeneinander.
+     *
+     * INERT: kein Aufrufer im Korpus. `tools/api_corpus_calls.py` zaehlt
+     * 0 Aufrufe in allen 456 `.ASB`-Dateien. Gebaut wird es deshalb nicht;
+     * gebaut wuerde es eine Sichtbarkeitsmaske JE OBJEKT brauchen (der
+     * Port fuehrt `surf_visible[]` am MODELL, also je Typ). */
+    asb_pop_int(s);  /* visibility bitmask, bit i -> submesh i */
+    asb_pop_ref(s);  /* object (DC: pop_int used directly as a pointer) */
 }
 
 /* ------------------------------------------------------------------ */
@@ -3017,11 +3972,13 @@ void asb_bind_object_ptr_to_named_light(GameObject *obj, const char *name, float
 
     for (int i = 0; i < g_asw_lights.count; i++) {
         if (strcasecmp(g_asw_lights.lights[i].name, name) != 0) continue;
-        hh_light_bind_sun(obj->aob_model, value);
-        fprintf(stderr, "[light] bind '%s' (%s) -> '%s' intensity %g\n",
-                g_asw_lights.lights[i].name,
-                g_asw_lights.lights[i].type == ASW_LIGHT_SUN ? "SUN" : "non-SUN",
-                obj->name[0] ? obj->name : "?", value);
+        int bound_new = hh_light_bind_sun(obj->aob_model, value);
+        hh_light_note_sun_light(obj->aob_model, i);      /* (780) obj+0x1b0 */
+        if (bound_new)
+            fprintf(stderr, "[light] bind '%s' (%s) -> '%s' intensity %g\n",
+                    g_asw_lights.lights[i].name,
+                    g_asw_lights.lights[i].type == ASW_LIGHT_SUN ? "SUN" : "non-SUN",
+                    obj->name[0] ? obj->name : "?", value);
         return;
     }
     /* Kein solches Licht in diesem Level. Der DC-Durchlauf faellt ebenfalls
@@ -3124,11 +4081,43 @@ static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  blend_object_to_na
      *
      * This port has no named-light system (see API[24], which is a
      * documented no-op for the same reason), so pop the correct shape and
-     * do nothing rather than start an animation the DC never starts. */
-    (void)asb_pop_float(s);   /* blend weight -> object+0x1cc */
-    (void)asb_pop_str(s);     /* light name, matched against record +0x70 */
-    (void)asb_pop_int(s);     /* object receiving the transition           */
+     * do nothing rather than start an animation the DC never starts.
+     *
+     * BUILT (780).  The reason had aged: API[24] binds since (278), through
+     * hh_light_bind_sun().  And one word above is wrong: the float is not
+     * a blend WEIGHT but the TARGET intensity (+0x1cc) -- the weight
+     * (+0x1c4) starts at 0 and FUN_8c0c7054, run from the light gather
+     * FUN_8c0c7216 for every drawn object, steps it by 0.1 (0x8c0c71f4) and
+     * sets +0x1c8 = w*to + (1-w)*from.  The corpus: S22_GS's event-9
+     * handler fades the HERO to Sunlight02 at 0.1 when he walks into zone
+     * 13/14 -- the store -- and he darkens inside.  See lighting.h. */
+    float to025 = asb_pop_float(s);          /* target intensity -> object+0x1cc */
+    const char *nm025 = asb_pop_str(s);      /* light name, matched against record +0x70 */
+    int h025 = asb_pop_int(s);               /* object receiving the transition */
+    GameObject *o025 = asb_resolve_obj(h025);
+    if (!o025 || !o025->aob_model || !nm025 || !nm025[0]) return;
+    /* FUN_8c0c6a78 scans the WHOLE table and does not stop at a match:
+     * with two records of that name, each one rebinds (the last wins, and
+     * the guard compares against the one just bound).  No such light: the
+     * scan falls through without a write -- S22_GS's "Sunlight02" is one
+     * such, it exists in no light record of that level. */
+    int hit025 = 0;
+    for (int i = 0; i < g_asw_lights.count; i++) {
+        if (strcasecmp(g_asw_lights.lights[i].name, nm025) != 0) continue;
+        hit025 = 1;
+        float from025 = hh_light_sun_intensity(o025->aob_model);
+        if (hh_light_blend_sun(o025->aob_model, to025, i))
+            fprintf(stderr, "[light] fade '%s' -> '%s' #%d: intensity %g -> %g over 10 steps (FUN_8c0c6a78)\n",
+                    o025->name[0] ? o025->name : "?", g_asw_lights.lights[i].name, i,
+                    (double)from025, (double)to025);
+    }
+    static int said025 = 0;
+    if (!hit025 && said025 < 4) { said025++;
+        fprintf(stderr, "[light] fade '%s' -> '%s': no such light in this level -- nothing, as on the DC\n",
+                o025->name[0] ? o025->name : "?", nm025); }
 }
+
+static void asb_enemy_lock_texa(int handle);   /* (875), bei g_enemy_spawns */
 
 static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4  set_enemy_flag_and_fill_subarray (tentative) */
 {
@@ -3155,9 +4144,77 @@ static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4  set_enemy_flag_and
      * within specific scripts. Ground-truthed via FUN_8c0218f4/
      * FUN_8c05b92a. No such enemy-record/sub-array system exists on
      * this port, so pop the 2 values to keep the stack balanced
-     * (previous stub already did this correctly -- label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * (previous stub already did this correctly -- label-only fix).
+     *
+     * **WAS `obj+0x1a8` IST, todo.md (564) -- die offene Frage oben ist
+     * beantwortet.** Der ERBAUER sagt es: `FUN_8c09934a`, der generische
+     * Objektspawner, legt es beim Anlegen an (Zeilen 278-296):
+     *
+     *     fuer jedes Unterobjekt des Modells mit Statusbyte 0
+     *       fuer jeden seiner Oberflaechensaetze (Zahl bei +100,
+     *                                             Reihe bei +0x68, 0x10 breit)
+     *         wenn textur_tabelle[ oberflaeche+0xc ][0] != 1:  mitzaehlen
+     *     obj[0x1a8] = FUN_8c0ecb30(zahl)
+     *     und je Eintrag:  [+4] = der Texturssatz
+     *                      [+8] = 0        [+0xc] = 0xffff
+     *
+     * `FUN_8c0ecb30(n)` legt genau `{n, ptr[n], u16[n], u16[n]}` an --
+     * die Anzahl bei +0x00, die Zeigerreihe bei +0x04, zwei u16-Reihen
+     * bei +0x08 und +0x0c.
+     *
+     * Die Tabelle `_DAT_8c238930` (Zahl in `_DAT_8c238928`) ist die
+     * TEXTURREGISTRATUR: `FUN_8c0ecff8(maske, name)` durchsucht sie nach
+     * `satz[0] & maske` UND einem Namensvergleich, und ihre Nutzer sind
+     * der AOB-Unterobjektleser `FUN_8c0bdd40` ("ERROR: In Object file:",
+     * "In the SubObject:") sowie die Schrift- und Texturladepfade
+     * (`FUN_8c0e79ba` mit `Fonts\`, `FUN_8c08ed64` mit
+     * `AHFData/Intermission.AHF`).
+     *
+     * Also: **`obj+0x1a8` ist ein Zustandssatz JE OBERFLAECHE**, angelegt
+     * nur fuer die Oberflaechen, deren Texturssatz nicht vom Typ 1 ist.
+     * `[+8]` wird aus `texturssatz+0x14` gefuellt (`FUN_8c061e7c`) und von
+     * `FUN_8c055630` gelesen, das auf `== 2` verzweigt. `[+0xc]` ist der
+     * skriptseitige Wert -- 0xffff beim Anlegen, 0 oder 1 von Gegner-KI
+     * (`ki+0x20 -> +0x2c -> +0x1a8`) und von genau diesen zwei APIs.
+     *
+     * INERT: jetzt aus einem genauen Grund -- dieser Port hat keine
+     * Texturregistratur dieser Gestalt (Satz mit Typmaske, Name und einem
+     * u16 bei +0x14) und legt folglich keinen Zustandssatz je Oberflaeche
+     * an. Was `[+0xc]`s Werte BEDEUTEN, ist weiter offen -- 0xffff heisst
+     * "keiner", 0 und 1 sind gesetzt, mehr sagt der Korpus nicht. */
+    /* (872) GEBAUT, und zwei Saetze oben sind falsch.
+     *
+     * 1. Das Rohdisassemblat (0x8c021934-0x8c021964) schreibt nicht
+     *    [+0xc], sondern `mov.l @(8,r0),r0` -> **[+8]**: den RAHMENWAEHLER.
+     *    Der zuerst gepoppte Wert ist der Rahmen, der zweite das Objekt;
+     *    geschrieben wird nur bei `wert <= satz[0]` (`cmp/gt`).
+     * 2. `obj+0x1a8` ist der **Texturanimations-Zustand** je Objekt: der
+     *    Zeichner `FUN_8c0c3c04` ruft je Bild `FUN_8c0ecbb4`, und der setzt
+     *    den Cursor jeder animierten Flaeche (`tex+0x16`) -- bei Typ 4
+     *    (TEXA mit Flag 1, `FUN_8c0c098c`) auf [+8], gekappt; bei Typ 8 auf
+     *    [+8], ueberschrieben von Bildzaehler % Laenge solange [+0xc] = -1,
+     *    sonst mit [+0xc] Durchlaeufen. "[+0xc] = 0/1 von Gegner-KI" ist
+     *    `FUN_8c061e7c`, das Laserflammen-Ende: letzter Rahmen, eingefroren.
+     *
+     * Die Aufrufstellen sind Tueren: `API[345](n)` liefert Tuer n, und
+     * direkt nach `API[339]` (sperren) / `API[340]` (entsperren) stellt
+     * `API[26](tuer, 2/1)` die Tuerleuchte (`VR_DOOR_LIGHT`: TEXA
+     * `Door_new_biostorage`, Flag 1, 3 Rahmen). Korpus: 0 x5, 1 x21, 2 x18,
+     * 4 x20.
+     *
+     * Nicht nachgebaut: `enemy+0x4d30 = 1`, wenn der Griff zu einem Gegner
+     * gehoert (`FUN_8c05b92a`) -- sein Leser ist nicht gelesen. */
+    int value  = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    int set = (obj && obj->aob_model) ? aob_texa_select(obj->aob_model, value) : 0;
+    asb_enemy_lock_texa(handle);                        /* (875) enemy+0x4d30 = 1 */
+    static int quiet = 0;
+    if (quiet < 16) {
+        quiet++;
+        fprintf(stderr, "[texa] API[26]: Objekt %d Rahmen %d -> %d Flaeche(n)%s\n",
+                handle, value, set, obj ? "" : " (kein Objekt)");
+    }
 }
 
 static void api_027(asb_script_t *s)   /* [ 27] is_object_visible (tentative, closed) — FUN_8c021970 */
@@ -3248,10 +4305,18 @@ static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_by_game
     asb_push_int(s, agd_dyno_object_from_id(id));
 }
 
-static void api_029(asb_script_t *s)   /* [ 29] FUN_8c0219d4  get_object_ref */
+/* [ 29] FUN_8c0219d4 -- find_object_by_submesh_name(name) -> handle
+ *
+ * Der alte Name "get_object_ref" beschrieb nur die Form der Pops. Was der
+ * Handler wirklich tut, die eine Aufrufstelle im Korpus, die Belege von der
+ * Datenseite und die zwei Einschraenkungen (der Aufrufer liegt auf cd2, und
+ * die feste 0 bedeutete fuer das Skript "nicht gefunden") stehen vollstaendig
+ * in src/obj_by_name.c -- hier nur die Verdrahtung. */
+static void api_029(asb_script_t *s)
 {
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+    const char *name = asb_pop_str(s);
+    int idx = obj_find_by_submesh_name(name);
+    asb_push_int(s, idx >= 0 ? idx : 0);
 }
 
 static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c  get_object_transform_ptr(handle) -> ptr (tentative) */
@@ -3270,9 +4335,29 @@ static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c  get_object_transfo
      * scripts as API[504]/[505]/[239]. Ground-truthed via FUN_8c021a0c.
      * No such transform pointer exists on this port, so pop the handle
      * and push a placeholder (previous stub already had the correct
-     * shape — label-only fix). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * shape — label-only fix).
+     *
+     * INERT: geprueft 2026-09-08 (todo.md 564), und der Grund ist
+     * genauer als "gibt es nicht". Ein `GameObject` mit einer Matrix bei
+     * `+8` hat dieser Port sehr wohl. Was er nicht kann, ist einen ZEIGER
+     * darauf durch das Skript reichen: eine Skriptzelle ist 32 Bit, ein
+     * Zeiger hier 64 -- genau die Gefahr, die `asb_pop_out()` weiter oben
+     * beschreibt und aus der am 2026-07-29 ein Absturz wurde. Ein
+     * Ersatzwert (etwa der Griff selbst) waere nur dann richtig, wenn
+     * JEDER Verbraucher ihn wieder als Griff deutet; die Aufrufstellen
+     * geben ihn an `API[504]`/`API[239]` weiter. Erst beide Enden, dann
+     * diese API. */
+    /* (879) BEIDE ENDEN GEPRUEFT -- die Bedingung oben ist erfuellt. Ein
+     * Korpuslauf ueber alle Skripte verfolgt die Variable, in die das
+     * Ergebnis gespeichert wird, bis zum naechsten CALL_API: 7 Stellen
+     * (DSO_BARREL, DSO_CAR_EXPLOSION1, DSO_FUELPUMP, DSO_GAS_BIKE,
+     * DSO_GAS_BIKE2, DSO_LAB_BARREL_1, DSO_SHIP_BARREL), und JEDE geht als
+     * erstes Argument an API[239] -- nirgends an API[504]. Dort ist es auf
+     * der DC `obj+8`, die Position, und `glow_pool.c` liest die Position
+     * ueber einen GRIFF. Der Griff selbst ist also der richtige Ersatz.
+     * Bisher kam 0 zurueck: das Explosionsleuchten hing an Objekt 0. */
+    int handle = asb_pop_int(s);
+    asb_push_int(s, handle);
 }
 
 static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34  find_dyno_object_by_handle (tentative) */
@@ -3335,6 +4420,27 @@ static void api_033(asb_script_t *s)   /* [ 33] FUN_8c021a88  set_obj_state (obj
     if (obj) obj->state = (uint8_t)value;
 }
 
+/* (1199) DC: API[34]'s byte is the CLIP RECORD's loop flag (clip[+1],
+ * (1197)) and stays with the clip. Per (object, clip) here. */
+#define API34_LOOP_MAX 64
+static struct { const void *obj; int clip; } s_api34_loop[API34_LOOP_MAX];
+static int s_api34_loop_n;
+static void api34_loop_set(const void *obj, int clip, int on)
+{
+    for (int k = 0; k < s_api34_loop_n; k++)
+        if (s_api34_loop[k].obj == obj && s_api34_loop[k].clip == clip) {
+            if (!on) s_api34_loop[k] = s_api34_loop[--s_api34_loop_n];
+            return;
+        }
+    if (on && s_api34_loop_n < API34_LOOP_MAX) { s_api34_loop[s_api34_loop_n].obj = obj; s_api34_loop[s_api34_loop_n].clip = clip; s_api34_loop_n++; }
+}
+static int api34_loop_get(const void *obj, int clip)
+{
+    for (int k = 0; k < s_api34_loop_n; k++)
+        if (s_api34_loop[k].obj == obj && s_api34_loop[k].clip == clip) return 1;
+    return 0;
+}
+
 static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_mode_2 -- was mislabeled "kill_object" */
 {
     /* CORRECTED 2026-07-31. This was `kill_object`, and it set
@@ -3368,8 +4474,52 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
     (void)variant_byte;                 /* no per-clip sub-record on PC yet */
     if (!obj) return;
     obj->dc_draw_mode = 2;
+    api34_loop_set(obj, 0, variant_byte != 0);   /* (1199) */
     obj->anim_clip    = 0;              /* DC obj+0x1d8 = 0 */
     obj->anim_time    = 0.0f;           /* DC obj+0x1da = 0 */
+    /* (973) Modus 2 = die einmalige Uhr +0x1e4 startet den Clip
+     * typ+0x18 -> [obj+0x1e7] (FUN_8c0cda90): die Typanimation aus API[88]
+     * Art 0.  Bisher hing am Objekt gar keine -- das FX-Modell stand
+     * unbewegt.  HH_API34_ANIM=0 = Kontrollarm. */
+    const char *e34 = getenv("HH_API34_ANIM");
+    const char *clip = objtype_aoa_slot_path(obj->type_handle, obj->outfit_variant);
+    if (clip && !(e34 && e34[0] == '0')) {
+        obj_play_anim(obj, clip, 0);
+        /* (1197) the popped byte is the clip record's LOOP flag: FUN_8c0f1d86
+         * 0x8c0f25c4..0x8c0f2608 wraps the cursor when clip[+1] != 0 and
+         * holds the last frame otherwise. Was always "once".
+         * HH_API34_LOOP_OLD=1 = always once. */
+        {   const char *lo = getenv("HH_API34_LOOP_OLD");
+            obj->anim_once = (lo && lo[0] == '1') ? 1 : (variant_byte ? 0 : 1); }
+        if (getenv("HH_API37_TRACE"))
+            fprintf(stderr, "[asb] API[34]: Objekt %d '%s' spielt '%s' (Bild %u, %s)\n", handle, obj->name, clip,
+                    (unsigned)kmyGetFrameCount(), obj->anim_once ? "einmal" : "Schleife");
+        if (getenv("HH_POSE_ROOT_TRACE") && obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count) {
+            float tot[3] = { 0, 0, 0 };
+            int n = root_motion_clip_total(&obj->anim->clips[obj->anim_clip], tot);
+            fprintf(stderr, "[pose] API[34] '%s' Clip '%s': %d Bilder, Wurzelsumme (%.0f, %.0f, %.0f)\n",
+                    obj->name, obj->anim->clips[obj->anim_clip].name, n, tot[0], tot[1], tot[2]);
+        }
+    } else if (obj->anim && obj->anim->clip_count > 0) {
+        /* (1196) No type clip: the object's OWN clip -- an AGD DYNO object
+         * carries its same-named .AOA (agd_loader keeps it loaded, unplayed).
+         * ANGELA_F1_AS.ASB: API[28](7) = AngelasPlace\AngelaAtBar, then
+         * API[19](0,0,0), API[34](obj, 1), API[15]. Without this Angela stood
+         * in her bind pose, whose root lies on its side. The popped byte goes
+         * to the clip record's +1; it is 1 here and 0 at 53 of 57 sites
+         * (barrels, gates: one-shot reactions) -- the LOOP flag, ROM-traced
+         * in (1197) (FUN_8c0f1d86 wraps on clip[+1]). HH_API34_OWNCLIP=0 = old. */
+        const char *eo = getenv("HH_API34_OWNCLIP");
+        if (!(eo && eo[0] == '0')) {
+            obj->anim_clip    = 0;
+            obj->anim_time    = 0.0f;
+            obj->anim_playing = 1;
+            obj->anim_once    = variant_byte ? 0 : 1;
+            if (getenv("HH_API37_TRACE"))
+                fprintf(stderr, "[asb] API[34]: Objekt %d '%s' spielt eigenen Clip 0 '%s' (%s)\n", handle, obj->name,
+                        obj->anim->clips[0].name, variant_byte ? "Schleife" : "einmal");
+        }
+    }
 }
 
 static void api_035(asb_script_t *s)   /* [ 35] FUN_8c021ae4  set_object_draw_mode_0 -- was mislabeled "show_object" */
@@ -3389,9 +4539,25 @@ static void api_036(asb_script_t *s)   /* [ 36] FUN_8c021b08  play_clip */
     int handle   = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) obj_blend_to_clip(obj, clip_idx);
+    if (obj && (obj->flags & OBJ_FLAG_ORIGIN_IS_ROOT)) {
+        /* (1199) FUN_8c0f1d86: at the clip's end the DC wraps only when the
+         * type carries an .aad manifest (type+0x44, FUN_8c0209aa) or the clip
+         * record's loop flag (API[34]) is set -- otherwise it HOLDS the last
+         * frame. Applied to AGD DYNO objects, the case it is needed for (a
+         * prop a script animates); the port's own figures keep looping.
+         * HH_API36_HOLD=0 = always loop (old). */
+        const char *eh = getenv("HH_API36_HOLD");
+        if (!(eh && eh[0] == '0')) {
+            const ObjTypeRecord *t = obj->type_handle > 0 ? objtype_get(obj->type_handle, obj->type_space) : NULL;
+            int has_aad = t && t->aad_dir[0];
+            obj->anim_once = (!has_aad && !api34_loop_get(obj, clip_idx)) ? 1 : 0;
+        }
+    }
+    if (obj && getenv("HH_API36_TRACE"))
+        fprintf(stderr, "[asb] API[36]: Objekt %d '%s' Clip %d (Typ %d, %s)\n", handle, obj->name, clip_idx, obj->type_handle, obj->anim_once ? "halten" : "Schleife");
 }
 
-static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38  get_variant_clip_count */
+static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38  get_variant_anim_frame (war: get_variant_clip_count) */
 {
     /* DC: pops 2 ints (the first genuinely unused by the DC body itself),
      * indexes the object type's per-variant array via obj+0x1e7
@@ -3405,10 +4571,44 @@ static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38  get_variant_clip_c
      * neither, same bug class as API[397] etc.). 0 is a safe default:
      * any script loop bounded by this count (e.g. "for i in 0..count:
      * play_clip(i)") simply never iterates rather than reading garbage
-     * clip indices. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * clip indices.
+     *
+     * ETIKETT KORRIGIERT (todo.md 513). "clip_count" war aus der
+     * Tabellenposition geraten. `API[38]` liest DENSELBEN Ausdruck --
+     * `type->+0x18 -> +8 -> [variante*4] -> +10` -- als Vorgabewert und
+     * schreibt ihn nach `obj+0x1da`. Und `obj+0x1da` ist kein Zaehler von
+     * Klammern, sondern das ANIMATIONSBILD: `FUN_8c0207f8` (der
+     * Animations-Reset, den jeder Zustandsblock der Spinne vor
+     * `FUN_8c0204e8` ruft) setzt es auf 0, `FUN_8c09934a` setzt es beim
+     * Anlegen auf 0, kopiert es nach `+0x1d4` und reicht es als
+     * Bildargument an `FUN_8c0ca484`. Acht Nutzer im ganzen Abbild, kein
+     * einziger behandelt es wie eine Anzahl.
+     *
+     * INERT: die Varianten-Tabelle des DC-Typsatzes (`+0x18`) ist hier
+     * nicht geparst -- `object_type.c` fuehrt seit (326) Klammern und LOD
+     * je Typ, aber nicht diese Kette. Der Grund ist also enger als
+     * "kein Typtabelle": es fehlt EIN Feld, nicht das Konzept. */
+    /* (972) UMGESETZT.  0x8c021b38..: r0 = obj; r0 = obj[4] (Typ);
+     * r0 = typ[0x18] (der AOA-Satz aus API[89]/[88] Art 0); r2 =
+     * obj[0x1e7] * 4; satz = r0[8][r2]; push u16 satz[+0xa].  Und +0xa
+     * schreibt der AOA-Lader FUN_8c0bcf24 (0x8c0bd4a8) aus dem ersten u16
+     * von NUM_ (0x8c0bd2aa; das zweite muss = typ+4 Knochen sein) -- es ist
+     * die BILDZAHL.  Alle 7 Korpusstellen (DSO_LAB_DUNK_*, DSO_BASKET_*,
+     * DSO_*PLANT) rufen API[0](1, API[37](fx, 0)): Ereignis 1 nach der
+     * Laenge der Effektanimation, das den Effekt wieder versteckt.  Mit der
+     * alten 0 kam es im selben Takt.  HH_API37=0 = Kontrollarm. */
+    asb_pop_int(s);                                   /* r4 der DC, ungenutzt */
+    int h = asb_pop_int(s);
+    int frames = 0;
+    ObjectManager *m37 = objman_get_global();
+    GameObject *o37 = (m37 && h >= 0 && h < m37->count) ? m37->slots[h] : NULL;
+    const char *e37 = getenv("HH_API37");
+    if (o37 && !(e37 && e37[0] == '0'))
+        frames = objtype_aoa_slot_frames(o37->type_handle, o37->outfit_variant);
+    if (getenv("HH_API37_TRACE"))
+        fprintf(stderr, "[asb] API[37]: Objekt %d '%s' Typ %d Fach %d -> %d Bilder\n", h,
+                o37 ? o37->name : "?", o37 ? o37->type_handle : -1, o37 ? o37->outfit_variant : -1, frames);
+    asb_push_int(s, frames);
 }
 
 static void api_038(asb_script_t *s)   /* [ 38] FUN_8c021b84  set_variant_clip_index */
@@ -3423,10 +4623,35 @@ static void api_038(asb_script_t *s)   /* [ 38] FUN_8c021b84  set_variant_clip_i
      * obj->anim model (see todo.md's outfit-variant row), so
      * deliberately not added here. Pop the 2 values and push 0 to match
      * the DC's stack shape (previous stub did neither, same bug class
-     * as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * as API[397] etc.).
+     *
+     * UMGESETZT (todo.md 513), und die Begruendung oben war zu breit.
+     * `obj+0x1da` ist das **Animationsbild**, nicht ein Geschwister von
+     * `outfit_variant`: acht Nutzer im Abbild, und jeder behandelt es so
+     * -- `FUN_8c0207f8` nullt es beim Klammerwechsel, `FUN_8c09934a`
+     * nullt es beim Anlegen und reicht es als Bildargument weiter, und
+     * `FUN_8c0b5738`s Sprungblock vergleicht es gegen 12 (todo.md 509).
+     * Dieser Port fuehrt den Stand in Sekunden (`obj->anim_time`), also
+     * ist der Port dieser Zeile eine SUCHE: Bild -> Zeit.
+     *
+     * Der `-1`-Zweig (Vorgabe aus der Variantentabelle) bleibt offen, aus
+     * demselben engen Grund wie bei `API[37]` -- dann passiert nichts,
+     * statt eine Zahl zu erfinden. */
+    int value  = asb_pop_int(s);      /* zuletzt geschoben */
+    int handle = asb_pop_int(s);
+    asb_push_int(s, 0);               /* der DC schiebt immer 0 */
+
+    if (value < 0) return;            /* Vorgabe aus der Variantentabelle: offen */
+    GameObject *o = asb_resolve_obj(handle);
+    if (!o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return;
+    const AoaClip *cl = &o->anim->clips[o->anim_clip];
+    if (cl->frame_count <= 0 || cl->fps <= 0) return;
+    int frame = value;
+    if (frame >= cl->frame_count) frame = cl->frame_count - 1;
+    o->anim_time = (float)frame / (float)cl->fps;
+    fprintf(stderr, "[asb] set_anim_frame: Objekt %d, Klammer %d '%s' auf Bild %d "
+                    "von %d (t=%.3f s)\n",
+            handle, o->anim_clip, cl->name, frame, cl->frame_count, o->anim_time);
 }
 
 static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visible_by_tag */
@@ -3444,7 +4669,7 @@ static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visi
         aob_set_surface_visible_by_name(obj->aob_model, tag, visible);
 }
 
-static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84  enqueue_struct_copy_job(src) -> job_id (tentative) */
+static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84  object_follows_camera(obj) -> job_id */
 {
     /* DC: pops 1 int (src), forwards it to FUN_8c0a1278(0x8c24d8a8, src,
      * 0) — enqueues a job onto the same generic deferred struct-copy
@@ -3453,12 +4678,42 @@ static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84  enqueue_struct_cop
      * new job's index. Ground-truthed via FUN_8c021c84. That queue
      * isn't modeled on this port, so pop the value and push a 0
      * sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * API[397] etc.).
+     *
+     * WAS DIE WARTESCHLANGE TUT, gelesen in todo.md (523).
+     * `FUN_8c0a1340` laeuft je Bild aus `FUN_8c0c3b34` ueber alle
+     * `DAT_8c151860` Eintraege (Schrittweite 0xc: {typ, src, dst}) und
+     * kopiert bei `typ == 0`
+     *
+     *     dst[0x14] = src[0x0c];  dst[0x24] = src[0x1c];  dst[0x34] = src[0x2c];
+     *
+     * Das sind die drei Translationszellen einer 3x4-Matrix (+0x0c/+0x1c/
+     * +0x2c) -- gelesen aus `src+0`, geschrieben nach `dst+8`, und `+8`
+     * ist genau der Ort, an dem ein GameObject seine Matrix haelt. Also
+     * ein **Positions-Folgeauftrag**: dst uebernimmt je Bild die Position
+     * von src.
+     *
+     * INERT: das ZIEL ist unbestimmbar. `0x8c24d8a8` hat im ganzen Abbild
+     * **zwei Literalverweise** -- diesen hier und den Literalpool des
+     * Anwenders -- und keinen erkennbaren Leser. Es liegt vermutlich als
+     * Feld in einer groesseren Struktur, deren Nutzer ueber die Basis
+     * zugreifen (dieselbe Lage wie in [[reference_find_field_reads]]).
+     * Ein Folgeauftrag auf ein Ziel, von dem niemand weiss, wer es liest,
+     * waere geraten, nicht nachgebaut. Eine Aufrufstelle, ein Skript.
+     *
+     * **VERDRAHTET 2026-09-07, todo.md (553) -- die Praemisse war falsch.**
+     * `0x8c24d8a8` ist kein einzelnes Wort ohne Leser, sondern ein
+     * 48-Byte-Puffer, den derselbe Anwender `FUN_8c0a1340` je Bild aus
+     * `[0x8c148848]` fuellt -- und das ist die AKTIVE KAMERA (73
+     * Literalverweise; `FUN_8c0236b8` vergleicht sie gegen die
+     * Kameraslottabelle `0x8c2051d0`). `API[40]` heisst also: **dieses
+     * Objekt uebernimmt je Bild die Position der aktiven Kamera.**
+     * Vollstaendige Ableitung in `src/follow_job.h`. */
+    int fj_obj = asb_pop_int(s);
+    asb_push_int(s, follow_job_add(fj_obj));
 }
 
-static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  NOT play_sound — see below */
+static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  cancel_follow_job(idx) -- NICHT play_sound */
 {
     /* Previously labeled "play_sound" from its API-table position alone. Ground
      * truth: FUN_8c021cac pops one int and calls FUN_8c0a12dc(idx), which loops
@@ -3469,8 +4724,25 @@ static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  NOT play_sound —
      * queue's fields (dst ptr, src ptr, an int "type" 0/1/2 selecting a 3- or
      * 8-field struct copy) is audio-specific — it looks like a generic
      * "cancel N scheduled struct-copy jobs" call, not a sound trigger. The real
-     * ASB->audio API is still unidentified; do not wire this to audio64.c. */
-    asb_pop_int(s);
+     * ASB->audio API is still unidentified; do not wire this to audio64.c.
+     *
+     * INERT: die Warteschlange ist bekannt, ihr Ziel nicht (todo.md 523).
+     * Genauer: die
+     * Warteschlange ist ein **Positions-Folgeauftrag** -- `FUN_8c0a1340`
+     * kopiert je Bild die Matrixtranslation von `src` nach `dst+8`, siehe
+     * die Ableitung bei `api_040`. Nachgebaut ist sie trotzdem nicht,
+     * weil ihr einziges bekanntes Ziel (`0x8c24d8a8`, aus `API[40]`) im
+     * ganzen Abbild nur zwei Literalverweise und keinen Leser hat. Ohne
+     * Ziel ist ein Abbruchbefehl fuer Auftraege, die es nicht gibt, eine
+     * leere Geste. Zwei Aufrufstellen, ein Skript.
+     *
+     * **VERDRAHTET 2026-09-07, todo.md (553).** Das Ziel ist gefunden
+     * (siehe `api_040` und `src/follow_job.h`), also gibt es jetzt
+     * Auftraege zum Abbrechen. `FUN_8c0a12dc(idx)` entfernt genau einen
+     * Eintrag und rueckt den Rest NACH -- nicht "den letzten in die
+     * Luecke schieben"; `follow_job_cancel()` bildet das so ab, und ein
+     * Testarm prueft die Reihenfolge, nicht nur den Zaehler. */
+    follow_job_cancel(asb_pop_int(s));
 }
 
 static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc  set_broadcast_subarray_flags(object_handle, mode) (tentative) */
@@ -3487,9 +4759,25 @@ static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc  set_broadcast_suba
      * real corpus call sites (`DSO_FUELPUMP.ASB`/`DSO_GAS_BIKE.ASB`).
      * Ground-truthed via FUN_8c021cdc/FUN_8c0ecd2c. No such sub-array
      * system exists on this port, so pop the 2 values (previous stub
-     * already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * already did this correctly — label-only fix).
+     *
+     * INERT: siehe `api_026` -- `obj+0x1a8` ist seit todo.md (564) benannt
+     * (ein Zustandssatz je Oberflaeche, angelegt vom Objektspawner aus der
+     * Texturregistratur `_DAT_8c238930`), und der Grund ist derselbe: diese
+     * Registratur gibt es hier nicht. */
+    /* (878) GEBAUT. `obj+0x1a8` ist seit (872) der TEXA-Zustand, [+0xc] die
+     * Durchlaufzahl der zeitgesteuerten Animationen. FUN_8c0ecd2c(obj, n),
+     * roh gelesen: n != 0 -> [+8] = 0, [+0xc] = n; n == 0 -> [+0xc] = 1.
+     * Der zuerst gepoppte Wert ist n, der zweite das Objekt. Alle 3 Stellen
+     * (DSO_FUELPUMP, DSO_GAS_BIKE, DSO_GAS_BIKE2) uebergeben 1: die
+     * Explosionstextur laeuft einmal ab und bleibt auf dem letzten Rahmen. */
+    int n      = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj && obj->aob_model) {
+        aob_texa_count_play(obj->aob_model, n);
+        fprintf(stderr, "[texa] API[42]: Objekt %d spielt seine TEXA %d-mal\n", handle, n ? n : 1);
+    }
 }
 
 static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c  set_state_machine_byte */
@@ -3516,7 +4804,7 @@ void asb_broadcast_event_to_object(int handle, uint32_t event,
     for (int i = 0; i < obj->linked_script_count; i++) {
         int slot = obj->linked_scripts[i];
         if (slot >= 0 && slot < g_asb_manager->count && g_asb_manager->scripts[slot])
-            asb_script_dispatch(g_asb_manager->scripts[slot], event, arg0, arg1);
+            asb_event_send(g_asb_manager->scripts[slot], event, arg0, arg1);
     }
 }
 
@@ -3550,8 +4838,11 @@ static void api_044(asb_script_t *s)   /* [ 44] broadcast_event_to_linked_script
                                   (uint32_t)arg3, (uint32_t)arg4);
 }
 
-static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_texture */
+static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_uv_animation -- was "pause_animated_texture" */
 {
+    /* (868) KORREKTUR: FUN_8c112fc4 setzt das Pausenbyte des UVAN-Satzes
+     * bei sub+0x94 (FUN_8c0bdd40 Fall 10 = UVAN), nicht einer TEXA. Der
+     * Text unten ist in diesem Punkt ueberholt. */
     /* DC: pops 1 int (handle), forwards to FUN_8c112fc4. Ground-truthed
      * via FUN_8c021d7c. Stack-imbalance fix (previous stub popped
      * nothing — same bug class as API[397] etc.) — see todo.md "animated
@@ -3566,11 +4857,17 @@ static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_tex
      * walk over the object's sub-objects, same guard, and it sets the
      * byte at sub_object+0x94 to 1 where the other clears it. */
     GameObject *obj = asb_resolve_obj(asb_pop_int(s));
-    if (obj && obj->aob_model) aob_texa_pause(obj->aob_model);
+    if (obj && obj->aob_model) aob_uvan_pause(obj->aob_model);   /* (868) */
 }
 
-static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_texture(object, hold_delay) */
+static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  play_uv_animation(object, times) -- was "start_animated_texture(object, hold_delay)" */
 {
+    /* (868) KORREKTUR: FUN_8c113016 nullt die UVAN-Zaehler obj+0x1f8/
+     * +0x1fc und schreibt die Zahl nach obj+0x200 -- die WIEDERHOLUNGSZAHL
+     * von FUN_8c112e14 (nach n Laeufen bleibt das letzte Bild stehen, 0 =
+     * endlos), keine Haltezeit; der Satz ist UVAN, nicht TEXA. Alle 45
+     * Korpusstellen uebergeben 1 (Explosionen laufen einmal ab). Der Text
+     * unten ist in diesem Punkt ueberholt. */
     /* IMPLEMENTED 2026-08-20 (todo.md (281)).
      *
      * FUN_8c021da0 pops two ints and calls FUN_8c113016(object, hold) --
@@ -3596,10 +4893,10 @@ static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_tex
      * frame from it for some time -- free-running, because nothing could
      * set a rate or stop it.  That is what these two APIs do.
      * See AOBModel's texa_* fields. */
-    int hold   = asb_pop_int(s);
+    int times  = asb_pop_int(s);
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
-    if (obj && obj->aob_model) aob_texa_play(obj->aob_model, hold);
+    if (obj && obj->aob_model) aob_uvan_play(obj->aob_model, times);   /* (868) */
 }
 
 static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_script_slot_4 (tentative, low confidence) */
@@ -3721,6 +5018,8 @@ static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resourc
     asb_named_res_register(path, dir, name, role);
 }
 
+static int asb_type_space_of(int handle);   /* (869), bei asb_type_model_bounds */
+
 static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  exclude_object_type_from_modifier_volumes */
 {
     /* DC: pops 1 int (type_id), forwards to FUN_8c0a16b0, a sibling of
@@ -3799,8 +5098,33 @@ static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  exclude_object_typ
      * `sdk/impl/kamui2.c`'s `modifier_inst` is the blend-mode field, not a
      * volume, and `src/object_type.c`'s ground shadow is a flat blended
      * quad on the floor with no receiver test to switch off. Wiring this
-     * would mean inventing the receiving half. */
-    asb_pop_int(s);
+     * would mean inventing the receiving half.
+     *
+     * INERT: die EMPFANGENDE Haelfte fehlt. Geprueft 2026-09-08 (todo.md
+     * 560) gegen `tools/stale_refusals.py`s Treffer auf `object_type`: das
+     * Modul gibt es, aber es hat keinen Empfaengertest zum Abschalten --
+     * `object_type.c`s Bodenschatten ist ein flaches Viereck auf dem Boden,
+     * kein projiziertes Volumen. Ein Flag zu speichern, das niemand liest,
+     * hoebe Balken 3 ohne Wirkung. */
+    /* (869) GEBAUT -- die empfangende Haelfte gibt es jetzt. `kamui2.c`
+     * wertet die Schattenvolumen (`shadow_volume_emit`, der Zeichenweg von
+     * `FUN_8c0c4ce0`) im Stencilpuffer aus und verdunkelt nur Pixel von
+     * Flaechen mit gesetztem Empfaengerbit; dieses Bit ist das Gegenstueck
+     * zu Obj-Control-Bit 7, das `FUN_8c0c3fa4` bei gesetztem 0x20 weglaesst.
+     * Warum das Skript es braucht, zeigt LICENCE_A01: der Motorradtyp wird
+     * hier ausgenommen und bekommt zwei Befehle spaeter `API[154](obj, 300)`
+     * -- ohne Ausnahme laege das Motorrad im eigenen Schattenvolumen.
+     *
+     * Indexraum: wie `asb_type_model_bounds()` -- erst die Namens-
+     * registrierung (`API[49]`), dann die Fahrzeugtypen (`API[105]`); der
+     * DC hat nur einen. */
+    int type = asb_pop_int(s);
+    type = asb_type_from_script(type);   /* (974) Fahrzeuggriffe sind jetzt >= 95 */
+    int space = asb_type_space_of(type);
+    if (objtype_set_no_shadow(type, space))
+        fprintf(stderr, "[shadow] API[51]: Typ %d (%s) empfaengt keinen Schatten\n",
+                type, space == OBJTYPE_SPACE_VEHICLE ? "Fahrzeug" :
+                      space == OBJTYPE_SPACE_NAMEDRES ? "named_res" : "?");
 }
 
 static void api_052(asb_script_t *s)   /* [ 52] scale_object_type_byte_field(type_id, factor) (tentative) — FUN_8c0213d4 -> FUN_8c0a172c */
@@ -3893,6 +5217,7 @@ static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_ch
     float threshold = asb_pop_float(s);
     int   slots     = asb_pop_int(s);
     int   type      = asb_pop_int(s);
+    type = asb_type_from_script(type);   /* (974) Fahrzeuggriffe sind jetzt >= 95 */
     int sp = OBJTYPE_SPACE_NONE;
     { float b0[2], b1[2]; int nv;
       asb_type_model_bounds(type, b0, b1, &nv, &sp); }
@@ -3947,6 +5272,7 @@ static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_lev
      * Typ und die Entfernungsschwelle. */
     float threshold = asb_pop_float(s);
     int   type      = asb_pop_int(s);
+    type = asb_type_from_script(type);   /* (974) Fahrzeuggriffe sind jetzt >= 95 */
     const char *name = asb_pop_str(s);
     const char *dir  = asb_pop_str(s);
     char full[128];
@@ -4011,7 +5337,13 @@ static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
     const char *cur = asw_current_path();
     if (cur && strcasecmp(cur, entry) == 0)
         fprintf(stderr, "[asb] load_static_asw: '%s' (already loaded)\n", entry);
-    else
+    else if (!cur) {
+        /* (691) A script-only archive (the bike licences: LICENCE_x01 has
+         * no .ASW, the world sits in RACE.AHF, opened by the script) --
+         * nothing to tear down, so this IS the level's world: load it. */
+        int n = asw_load_to_global(entry);
+        fprintf(stderr, "[asb] load_static_asw: '%s' loaded now (%d objects) -- the archive had none\n", entry, n);
+    } else
         fprintf(stderr, "[asb] load_static_asw: script wants '%s', loaded is '%s'\n",
                 entry, cur ? cur : "(none)");
 }
@@ -4077,15 +5409,46 @@ static void api_058(asb_script_t *s)   /* [ 58] save_checkpoint_snapshot (tentat
      * switchable resource-limit table (`_DAT_8c246340`'s two bases,
      * `API[313]`/`get_resource_limit`'s underlying data). Reads as a
      * **full engine-state checkpoint/save snapshot** — no return value.
-     * Ground-truthed via FUN_8c02ab84 -> FUN_8c0dc9a8. No save/checkpoint
-     * system exists on this port, so this stays a no-op. Correct empty
-     * shape already. */
+     * Ground-truthed via FUN_8c02ab84 -> FUN_8c0dc9a8.
+     *
+     * (668) Now the port's checkpoint: asb_checkpoint_save() keeps the
+     * flags, the numbered bytes, the inventory and the entry transform,
+     * and the Game Over screen's "Continue" (player_death.c) puts them
+     * back through asb_checkpoint_restore() -- see there for what the DC
+     * block holds beyond that.  12 corpus call sites in 11 archives. */
     (void)s;
+    asb_checkpoint_save();
 }
 
-static void api_059(asb_script_t *s)   /* [ 59] FUN_8c02ab98  set_global_script_id */
+static void api_059(asb_script_t *s)   /* [ 59] FUN_8c02ab98  set_alert_floor (war: set_global_script_id) */
 {
-    asb_pop_int(s);
+    /* Dieser Handler hatte KEINEN Kommentar -- dasselbe Signal wie bei
+     * `api_533`, und dasselbe Ergebnis: das Etikett war aus der
+     * Tabellenposition geraten. Gelesen (todo.md 525):
+     *
+     *     _DAT_8c235598 = pop_int();
+     *
+     * und `_DAT_8c235598` hat im Abbild drei Literalstellen: diese hier
+     * (Schreiber), `0x8c094f90` (Levelaufbau) und `0x8c0591d0` -- den
+     * LESER, in `FUN_8c0591ac`:
+     *
+     *     hoechst = _DAT_8c235598;
+     *     fuer jeden lebenden Gegner (Schrittweite 0x4d3c):
+     *         hoechst = max(hoechst, gegner[0x1323]);
+     *     if (hoechst != _DAT_8c235594) { ...; _DAT_8c235594 = hoechst; ... }
+     *
+     * Der Rundgang faengt also **nicht bei 0 an**, sondern bei diesem
+     * Wert: `API[59]` setzt die **Untergrenze des globalen Alarmlevels**.
+     * Ein Skript kann den Alarm damit auf eine Mindeststufe heben, die
+     * kein Gegner mehr unterschreiten kann.
+     *
+     * NEBENBEFUND: derselbe Rundgang meldet **Ereignis 0x1c**, wenn kein
+     * Gegner mehr lebt -- einmalig, durch `_DAT_8c2355a8` gesperrt. Das
+     * ist ein weiterer nicht-skriptgesteuerter Ereigniserzeuger.
+     *
+     * UMGESETZT ueber `hud_radar_set_alert_floor()`; dieser Port bildet
+     * das Maximum ueber die Gegner bereits nach (siehe hud_radar.h). */
+    hud_radar_set_alert_floor(asb_pop_int(s));
 }
 
 static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc  get_resource_squared_components (tentative) */
@@ -4371,6 +5734,14 @@ static void api_071(asb_script_t *s)   /* [ 71] FUN_8c0223ac  forward_second_arg
 
 static void api_072(asb_script_t *s)   /* [ 72] FUN_8c02243e  pop_discard */
 {
+    /* NICHT untaetig -- VOLLSTAENDIG (todo.md 490). FUN_8c02243e ist zehn
+     * Instruktionen: Prolog, ein `jsr FUN_8c0dc150` (Ganzzahl-Pop), das
+     * Ergebnis in den EIGENEN Stapelrahmen (tote lokale Variable, das
+     * uebliche Compilerbild fuer `int unused = pop();`), Epilog. Kein
+     * Speicherschreibvorgang, kein zweiter Aufruf -- der Wert wird
+     * weggeworfen. Mehr tut die DC-Funktion nicht, diese Zeile IST die
+     * Umsetzung. Stand nur auf der Arbeitsliste, weil Balken 3 einen
+     * reinen Pop grundsaetzlich als Platzhalter wertet. */
     asb_pop_int(s);
 }
 
@@ -4414,6 +5785,12 @@ static void api_075(asb_script_t *s)   /* [ 75] FUN_8c022420  push_zero_discard_
 
 static void api_076(asb_script_t *s)   /* [ 76] FUN_8c022466  push_null */
 {
+    /* VOLLSTAENDIG, nicht untaetig (todo.md 489). FUN_8c022466 ist zehn
+     * Instruktionen: Prolog, `mov #0,r4`, `jsr FUN_8c0dc18a` (der
+     * Ganzzahl-Push), Epilog. Keine Speicherzugriffe, kein zweiter Aufruf.
+     * Mehr tut die DC-Funktion nicht -- diese Zeile IST die Umsetzung.
+     * Sie stand nur deshalb auf der Arbeitsliste, weil Balken 3 einen
+     * Push mit Zahlenliteral grundsaetzlich als Platzhalter wertet. */
     asb_push_int(s, 0);
 }
 
@@ -4435,9 +5812,26 @@ static void api_077(asb_script_t *s)   /* [ 77] FUN_8c022480  cos_deg */
      * pair, so a real risk if this call's own convention actually
      * differs (e.g. native SDK radians). Ground-truthed via
      * FUN_8c022480/FUN_8c1243b8. See API[78] below for the matching
-     * sine. */
-    float deg = asb_pop_float(s);
-    asb_push_float(s, cosf(deg * ((float)M_PI / 180.0f)));
+     * sine.
+     *
+     * (616) EINHEIT BERICHTIGT -- das Argument ist BOGENMASS, nicht Grad.
+     * `__in_coss` (0x8c1264d0) reduziert den Betrag mit
+     * `__in_fmods(|x|, *0x8c14545c)`, und dort steht **0.785398185 = pi/4**
+     * (der Nachbar im selben Pool ist `0.693147 = ln 2`, ein libm-Pool).
+     * Eine Bereichsreduktion mit pi/4 ist Bogenmass, Punkt. Dazu: eine
+     * Grad-Konstante (pi/180 oder 180/pi) kommt WEDER in den Handlern
+     * 77-80 (0x8c022400-0x8c022600) NOCH in den Huellen und Kernen
+     * (0x8c124000-0x8c129000) vor -- der Weg vom Skript bis in den
+     * SDK-Kern rechnet nirgends um.
+     *
+     * Die vorherige Fassung rechnete `deg * pi/180` und lieferte damit
+     * `cos(x * 0.01745)` statt `cos(x)`. 138 Aufrufstellen in 3 Skripten.
+     *
+     * Der Kommentar oben hatte den Zweifel selbst notiert: "not
+     * independently re-verified ... a real risk if this call's own
+     * convention actually differs (e.g. native SDK radians)". Er war
+     * berechtigt. */
+    asb_push_float(s, cosf(asb_pop_float(s)));
 }
 
 static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0  sin_deg */
@@ -4450,8 +5844,10 @@ static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0  sin_deg */
      * using the C library `sinf()`, same degrees assumption as
      * API[77] above -- see that entry's comment for the caveat.
      * Ground-truthed via FUN_8c0224b0/FUN_8c1246f8. */
-    float deg = asb_pop_float(s);
-    asb_push_float(s, sinf(deg * ((float)M_PI / 180.0f)));
+    /* (616) Bogenmass, nicht Grad -- siehe die Begruendung bei API[77]:
+     * `__in_sins` haengt an demselben libm-Pool, und der Weg vom Skript
+     * bis in den Kern rechnet nirgends um. */
+    asb_push_float(s, sinf(asb_pop_float(s)));
 }
 
 static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0  float_transform_0x124170 (tentative) */
@@ -4461,16 +5857,26 @@ static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0  float_transform_0x
      * (FUN_8c022480/FUN_8c0224b0) — same unresolved sub-call pattern, same
      * 0.0f placeholder choice for consistency. Ground-truthed via
      * FUN_8c0224e0. */
-    asb_pop_float(s);
-    asb_push_float(s, 0.0f);
+    /* (616) IMPLEMENTIERT: `FUN_8c124170` ist eine Fehlerpruefhuelle um
+     * `__in_acoss` (0x8c126014) -- also **acos**, im Bogenmass wie die
+     * uebrigen der Familie. Das Etikett "float_transform_0x124170
+     * (tentative)" ist damit erledigt.
+     *
+     * Kein Skript im Korpus ruft [79] oder [80] auf (0 Aufrufstellen),
+     * die Umsetzung aendert also nichts Beobachtbares -- sie nimmt nur
+     * einen Platzhalter aus der Liste. */
+    asb_push_float(s, acosf(asb_pop_float(s)));
 }
 
 static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510  float_transform_0x124210 (tentative) */
 {
     /* DC: pop_float -> FUN_8c124210 -> push_float(result), same shape as
-     * API[77]/[78]/[79] above. Ground-truthed via FUN_8c022510. */
-    asb_pop_float(s);
-    asb_push_float(s, 0.0f);
+     * API[77]/[78]/[79] above. Ground-truthed via FUN_8c022510.
+     *
+     * (616) IMPLEMENTIERT: `FUN_8c124210` huellt `__in_asins`
+     * (0x8c126030) -- also **asin**, Bogenmass. Wie [79]: null
+     * Aufrufstellen im Korpus. */
+    asb_push_float(s, asinf(asb_pop_float(s)));
 }
 
 static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  trigger_animation_transition(object, target_clip) */
@@ -4504,9 +5910,15 @@ static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  trigger_animation_
      * `STAT`-Ueberblendgraph: dieser Port fuehrt zwar `.AAD`-Manifeste
      * samt `STAT`-Knoten, hat aber kein Blendgraph-Modell in
      * `obj->anim`, in das eine gefundene Route muendete.
-     */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     *
+     * (688) GEBAUT: src/anim_state.c ist FUN_8c0204e8 -- die Knoten aus
+     * dem .AAD neben dem Modell, die Warteschlange je Objekt, die Clips
+     * am Objekt nach NAMEN (agd_attach_manifest_clips haengt sie an). */
+    int state81 = asb_pop_int(s);
+    int h81     = asb_pop_int(s);
+    GameObject *o81 = asb_resolve_obj(h81);
+    if (!o81) return;
+    anim_state_transition(o81, state81);
 }
 
 /* Resolve `<dir><name>.aoa` in the current archive and parse it.  The .AAD
@@ -4531,6 +5943,7 @@ static int preload_object_clip(const char *dir, const char *name,
     memset(&anim, 0, sizeof(anim));
     if (aoa_parse(found, &anim) != 0) return 0;
     aoa_anim_free(&anim);
+    game_ahf_make_resident(found);   /* (937) wie die DC: der Clip bleibt im Speicher */
     if (out_path && out_size) snprintf(out_path, out_size, "%s", found);
     return 1;
 }
@@ -4575,6 +5988,7 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
     const char *name1 = asb_pop_str(s);
     const char *name2 = asb_pop_str(s);
     int   type  = asb_pop_int(s);
+    type = asb_type_from_script(type);   /* (972) */
     (void)slot; (void)lod;
 
     if (!name1 || !name2) return;
@@ -4654,6 +6068,7 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
 
     /* Ein Manifest ERSETZT den Satz dieses Fachs, es ergaenzt ihn nicht. */
     objtype_reset_clips(type, space);
+    anim_state_register(type, space, &m);          /* (688) the STAT nodes */
 
     int loaded = 0, kept = 0;
     for (int i = 0; i < m.clip_count; i++) {
@@ -4747,10 +6162,10 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
      * with "ERROR: {I}Animation file not found!"/"ERROR: In Animation file format!"
      * on failure — not object-spawn logic). The extension picks the container:
      * kind=0 -> .aoa (AOA_, see aoa_parse), kind=1 -> .aia (IANI, aoa_parse_iani),
-     * kind=2 -> .ama (a 3rd container format, now partially ground-truthed —
-     * see docs/formats.md's "AMA" section: real files are the Sewer_Rat clips,
-     * container/tag structure fully mapped, per-track payload only partially
-     * decoded — still not supported by aoa_loader.c). The parsed clip is stored
+     * kind=2 -> .ama (der dritte Container, seit todo.md (546)
+     * GELESEN -- `src/ama_loader.c`, Grundwahrheit `FUN_8c0bd5f8`; die Notiz
+     * "per-track payload only partially decoded" ist damit ueberholt, und die
+     * Nutzdaten sind RLE-Kanaele derselben Gestalt wie `ANGL`). Der geparste Klammersatz wird abgelegt
      * into object-type
      * `type`'s clip-slot array at index `slot` (`_DAT_8c24dab8[type]`, offset
      * 0x20/0x40 depending on kind) — i.e. this preloads a named clip into a
@@ -4789,17 +6204,24 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
     const char *dir  = asb_pop_str(s);
     int         slot = asb_pop_int(s);
     int         type = asb_pop_int(s);
+    type = asb_type_from_script(type);   /* (972) */
     int         kind = asb_pop_int(s);
 
-    if (kind == 2) {
-        fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d kind=.ama "
-                "(unsupported container format, skipping)\n", type, slot);
-        return;
+    /* (560) `API[89]` hat fuer diesen Typ und diese Art eine feste Zahl
+     * Plaetze angemeldet; der DC alloziert genau so viele Zeiger. Ein
+     * `slot` jenseits davon schriebe dort ueber das Ende der Reihe --
+     * hier ist es eine Meldung statt eines stillen Fehlers. Ohne
+     * Anmeldung (0) gibt es nichts zu pruefen. */
+    {
+        int reserved = objtype_reserved_clip_slots(type, OBJTYPE_SPACE_NONE, kind);
+        if (reserved > 0 && slot >= reserved)
+            fprintf(stderr, "[objtype] API[88]: Typ %d Art %d -- Platz %d, aber "
+                    "nur %d angemeldet (API[89])\n", type, kind, slot, reserved);
     }
 
     char want[256];
     snprintf(want, sizeof(want), "%s%s%s", dir ? dir : "", name ? name : "",
-             kind == 1 ? ".aia" : ".aoa");
+             kind == 2 ? ".ama" : kind == 1 ? ".aia" : ".aoa");
 
     const char *found = NULL;
     int n = game_ahf_entry_count();
@@ -4813,6 +6235,28 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
     if (!found) {
         fprintf(stderr, "[asb] load_object_type_anim: '%s' not found in current AHF "
                 "(type=%d slot=%d)\n", want, type, slot);
+        return;
+    }
+
+    /* kind == 2: der dritte Container, `.AMA` (todo.md 546). Der DC-Leser
+     * `FUN_8c0bd5f8` waehlt ueber `DAT_8c149f5c` zwischen den ZWEI
+     * Bildratenfassungen, die eine `.AMA` nebeneinander traegt -- also
+     * gibt `video_60hz()` hier genau das, was die Flagge dort gibt. */
+    if (kind == 2) {
+        AmaClip c;
+        if (!ama_load(found, video_60hz(), &c)) {
+            fprintf(stderr, "[asb] load_object_type_anim: '%s' liess sich nicht "
+                    "als .AMA lesen (type=%d slot=%d)\n", found, type, slot);
+            return;
+        }
+        fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d <- '%s' "
+                "(.AMA, %d Hz: %d Knoten, erster: Nr. %d mit %d Spuren x %d Bildern, "
+                "loop=%d, comp=%d)\n",
+                type, slot, found, video_60hz() ? 60 : 50, c.node_count,
+                c.node_count ? c.nodes[0].node : -1,
+                c.node_count ? c.nodes[0].track_count : 0,
+                ama_frame_count(&c), c.loop, c.comp);
+        ama_free(&c);
         return;
     }
 
@@ -4837,12 +6281,16 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
                 "(type=%d slot=%d)\n", found, type, slot);
         return;
     }
-    fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d <- '%s' (%d clip(s))\n",
-            type, slot, found, anim.clip_count);
+    fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d <- '%s' (%d clip(s), %d Bilder)\n",
+            type, slot, found, anim.clip_count, anim.clip_count ? anim.clips[0].frame_count : 0);
+    if (kind == 0 && anim.clip_count > 0) {               /* (972) rec+0xa fuer API[37] */
+        objtype_set_aoa_slot_frames(type, slot, anim.clips[0].frame_count);
+        objtype_set_aoa_slot_path(type, slot, found);     /* (973) fuer API[34] */
+    }
     aoa_anim_free(&anim);
 }
 
-static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860  set_item_visibility_state (tentative) */
+static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860  reserve_object_type_clip_slots(type, count, kind) */
 {
     /* DC: pops 3 ints (id, value, mode) and dispatches on `mode`
      * (`0`/`1`/`2`) to one of `FUN_8c099200(value,id,0)`/
@@ -4862,13 +6310,52 @@ static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860  set_item_visibilit
      * FUN_8c099160/FUN_8c0991b0/FUN_8c099200. No such item-visibility
      * system exists on this port, so pop the 3 values to keep the
      * stack balanced (previous stub already did this correctly --
-     * label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * label-only fix).
+     *
+     * **UMBENANNT UND VERDRAHTET 2026-09-08, todo.md (560). Es ist keine
+     * Sichtbarkeit.** Die drei Zielfunktionen setzen nichts, sie
+     * ALLOZIEREN -- jede haengt einen `{Anzahl, Zeigerreihe}`-Satz an den
+     * Objekttyp-Deskriptor:
+     *
+     *     FUN_8c099200 -> objtype+0x18   (FUN_8c0200ee: count, array)
+     *     FUN_8c0991b0 -> objtype+0x40   (FUN_8c07e7cc: count, array)
+     *     FUN_8c099160 -> objtype+0x20   (FUN_8c09e664: count, array)
+     *
+     * Und diese drei Felder sind genau die, aus denen die drei
+     * Klammerleser lesen -- nachgelesen, nicht geraten:
+     *
+     *     kind 0 (.AOA)  FUN_8c0bcf24  liest objtype+0x18
+     *     kind 1 (.AIA)  FUN_8c0bdaac  liest objtype+0x40
+     *     kind 2 (.AMA)  FUN_8c0bd5f8  liest objtype+0x20   (todo.md 546)
+     *
+     * `mode` ist also dasselbe `kind` wie in `API[88]`, 1:1. Der Aufruf
+     * heisst: **melde `value` Klammerplaetze der Art `mode` fuer Typ `id`
+     * an.** `API[88]` fuellt sie danach.
+     *
+     * Das Etikett "set_item_visibility_state" war geraten -- dieselbe
+     * Gestalt wie die fuenf Faelle aus dem Etikettensweep. Die Begruendung
+     * dafuer ("dieselben Aufrufe wie die AGD-ITEM-Schleife") stimmt sogar:
+     * die Schleife meldet fuer jedes Item Klammerplaetze an. Nur heisst
+     * das nicht Sichtbarkeit.
+     *
+     * Dieser Port fuehrt EINE flache Klammerliste je Typ statt dreier
+     * Reihen; vermerkt wird die angemeldete Zahl je Art, damit `API[88]`
+     * gegen die echte Kapazitaet pruefen kann statt gegen
+     * `OBJTYPE_CLIP_MAX`. Benannte Abweichung. */
+    {
+        int mode  = asb_pop_int(s);
+        int value = asb_pop_int(s);
+        int id    = asb_pop_int(s);
+    id = asb_type_from_script(id);   /* (972) */
+        objtype_reserve_clip_slots(id, OBJTYPE_SPACE_NONE, mode, value);
+        if (getenv("HH_CLIPSLOT_LOG"))
+            fprintf(stderr, "[objtype] API[89]: Typ %d meldet %d Plaetze der Art %d "
+                    "(%s) an\n", id, value, mode,
+                    mode == 0 ? ".AOA" : mode == 1 ? ".AIA" : mode == 2 ? ".AMA" : "?");
+    }
 }
 
-static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac  registry_manager_query(mode, value) -> result (tentative) */
+static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac  bind_virtual_key(mode, value) -> ok -- war "registry_manager_query" */
 {
     /* DC: pops 2 ints (mode, value); mode==0 forwards to FUN_8c08d59c,
      * else FUN_8c08d648 — both via the shared manager handle
@@ -4877,6 +6364,17 @@ static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac  registry_manager_q
      * particle-system) — and pushes 1 int result either way. Ground-
      * truthed via FUN_8c0226ac. That manager isn't modeled on this port,
      * so pop the 2 values and push a 0 sentinel instead of leaving the
+     * INERT: 0 Aufrufstellen im ganzen Korpus -- geprueft 2026-09-12 gegen
+     * `tools/stale_refusals.py` (Treffer „inventory" war nur das Stichwort
+     * im Kommentar), todo.md (623)/(625).
+     *
+     * Der Verwalter ist inzwischen benannt: `_DAT_8c20cd44` ist das PAD --
+     * derselbe Zeiger, den `FUN_8c08d890(pad, achse)` und `FUN_8c08d910(pad,
+     * taste)` in puzzle_input.h/acm_play.h/pause_menu.c lesen. FUN_8c08d648
+     * (mode != 0) haengt `value` an die Liste der virtuellen Taste `mode`
+     * (legt den Tastensatz per FUN_8c09155c an, wenn er fehlt); FUN_8c08d59c
+     * (mode == 0) haengt ihn wieder aus. Also: **bind/unbind_virtual_key** --
+     * eine Belegungsaenderung, die kein Skript je vornimmt.
      * stack unbalanced (previous stub did neither — same bug class as
      * API[397] etc.). */
     asb_pop_int(s);
@@ -4897,7 +6395,7 @@ static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714  registry_manager_c
     asb_pop_int(s);
 }
 
-static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_registry_item_active (tentative) */
+static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pressed(taste) -- war "is_registry_item_active" */
 {
     /* DC: pops 1 int (item id), forwards it to FUN_8c08d910(_DAT_8c20cd44,
      * id, id), pushes the bool result. FUN_8c08d910 walks the same
@@ -4914,12 +6412,55 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_registry_item_a
      * reads as a generic "is virtual key/registry item N active" bool
      * query (25 corpus calls across 11 scripts, incl. 5060HZ.ASB display-
      * settings and 6 level *_FA scripts). Push a 0 sentinel — this port
-     * has no equivalent registry-driven virtual-key active state. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * has no equivalent registry-driven virtual-key active state.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (629). `_DAT_8c20cd44` ist das PAD
+     * (625), FUN_8c08d910(pad, taste) der Tastenleser, den acm_play.h
+     * (Taste 6 = Abbruch) und pause_menu.c (Taste 0x20) schon zitieren.
+     * API[92] ist also **is_virtual_key_pressed(taste)**. Der Korpus fragt
+     * zu 95 % Taste 2 -- dieselbe, die ui_text.c und interaction_mode.c
+     * als BESTAETIGEN lesen (Meldungsbox, Dialoge) -- und zwar im Muster
+     * `API[346] Anzeiger ; API[92](2) ; JMP_IF_Z` : "Symbol zeigen, auf
+     * den Knopf warten". Belegung wie dort: Eingabe/Keypad-Enter und
+     * Gamepad A. FLANKE, nicht Pegel: das Skript fragt je Bild, und ein
+     * gehaltener Knopf loeste sonst jede Runde neu aus. Andere Tasten
+     * (eine Stelle mit 11, eine Steuerkreuzachse) bleiben 0 und werden
+     * einmal gemeldet. Die Zeitstempel-Nebenwirkung (DAT_8c151d34 =
+     * Leerlaufuhr) hat hier keinen Leser. */
+    {
+        int key92 = asb_pop_int(s);
+        int down = 0;
+        static int prev2 = 0, said = 0;
+        /* (1001) 5060HZ.ASB fragt auch 3 (Abbruch) und 11/12 (Steuerkreuz
+         * hoch/runter, Padbelegung (711): 11..14 = oben/unten/links/rechts);
+         * Flanke je Taste wie bei 2.  HH_API92_ONLY2=1 = Kontrollarm. */
+        static int prevk[16];
+        int k = key92, now = -1;
+        if (k == 3 || (k >= 11 && k <= 14)) {
+            const int sc[5] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0 };
+            const int gb[5] = { SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+                                SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0 };
+            if (k == 3) now = (g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B))) ? 1 : 0;
+            else        now = (g_input.keys[sc[k - 11]] || (g_input.gp_buttons & (1u << gb[k - 11]))) ? 1 : 0;
+            if (getenv("HH_API92_ONLY2")) now = -1;
+        }
+        if (now >= 0) {
+            down = now && !prevk[k];
+            prevk[k] = now;
+        } else if (key92 == 2) {
+            int now = (g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER]
+                       || (g_input.gp_buttons & (1u << 0))) ? 1 : 0;
+            down = now && !prev2;
+            prev2 = now;
+        } else if (said < 3) {
+            said++;
+            fprintf(stderr, "[asb] is_virtual_key_pressed: Taste %d hier nicht belegt -> 0\n", key92);
+        }
+        asb_push_int(s, down);
+    }
 }
 
-static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac  get_setting_value_by_id(id) -> value (tentative) */
+static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac  get_control_axis(id) -> float -- war "get_setting_value_by_id" */
 {
     /* DC: pops 1 int (an id), forwards it to FUN_8c08d890 — walks a
      * linked list (up to `*(_DAT_8c20cd44+8)` entries, `+0x1c` next-
@@ -4938,9 +6479,45 @@ static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac  get_setting_value_
      * pattern, same class as API[77]-[80]/[151], where a 0.0f
      * placeholder was already chosen for consistency. Ground-truthed
      * via FUN_8c0227ac/FUN_8c08d890. Pop the value and push 0.0f
-     * (previous stub already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_push_float(s, 0.0f);
+     * (previous stub already did this correctly — label-only fix).
+     *
+     * KORRIGIERT (todo.md 499). Die verkettete Liste ist die
+     * **Eingabegeraeteliste**, nicht eine Einstellungstabelle. Das zeigt
+     * die Schwesterfunktion, die dieselbe Liste laeuft:
+     *
+     *     FUN_8c08d890(geraet, id)  ->  float bei +0x08   Analogwert
+     *     FUN_8c08d910(geraet, id)  ->  int   bei +0x0c   gedrueckt?
+     *
+     * Gleicher Kopf (`+0x0c`), gleiche Anzahl (`+0x08`), gleicher
+     * next-Zeiger (`+0x1c`), gleiche Suche ueber `+0x04 == id`, und beide
+     * merken sich dieselbe "zuletzt betaetigt"-Zeit in `DAT_8c151d34`. Ein
+     * Satz je Steuerelement: id, Analogwert, digitaler Zustand.
+     *
+     * Unabhaengig bestaetigt: `FUN_8c04ceac`, der Start-Knopf-Check des
+     * Pausenmenues, ruft genau dieses Paar -- `FUN_8c08d890` mit Achse 6
+     * und `FUN_8c08d910` mit Knopf 0x20 (todo.md (207)). Von den elf
+     * Aufrufern ist keiner ein Einstellungskontext.
+     *
+     * Der alte Name kam daher, dass der einzige SKRIPT-Aufrufer
+     * `5060HZ.ASB` ist, der 50/60-Hz-Bildschirm -- geschlossen wurde vom
+     * Aufrufer auf die Bedeutung, nicht vom Rumpf. Der Bildschirm fragt
+     * schlicht die Achse ab, um seine Auswahl zu bewegen.
+     *
+     * INERT: dieser Port fuehrt keine DC-Geraeteliste (seine Eingabe geht
+     * direkt ueber SDL, siehe player_control.h), und `5060HZ.ASB` fuehrt
+     * er ohnehin nicht aus. Vier Aufrufstellen in einem Skript.
+     *
+     * (1001) VERDRAHTET. Der Port fuehrt 5060HZ.ASB inzwischen aus (Archiv
+     * 5060HZ, Katalog 31), und das Skript verknuepft je Richtung "Taste
+     * 11/12 ODER Achse 7/8 > 0,3". Achsen 7..10 = linker Stick hoch/runter/
+     * links/rechts (Padbelegung (711)), als Betrag 0..1 je Richtung. */
+    int id = asb_pop_int(s);
+    float v = 0.0f;
+    if (id == 7)  v =  -g_input.gp_left_y;
+    if (id == 8)  v =   g_input.gp_left_y;
+    if (id == 9)  v =  -g_input.gp_left_x;
+    if (id == 10) v =   g_input.gp_left_x;
+    asb_push_float(s, v > 0.0f ? v : 0.0f);
 }
 
 static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970  reload_ahf_archive(path) -- was "vtable_cleanup_dispatch" */
@@ -5050,8 +6627,12 @@ static void api_096(asb_script_t *s)   /* [ 96] FUN_8c022abe  push_engine_state_
      * *not* the ASB VM's script value stack, so there's genuinely nothing
      * to pop/push here — correct empty shape already. The previous
      * "update_game" label was an unverified guess from an earlier, less
-     * rigorous pass; corrected per the ground-truthed finding. */
+     * rigorous pass; corrected per the ground-truthed finding.
+     *
+     * UMGESETZT (todo.md 492): siehe asb_res_scope_push() oben. Zwei der
+     * siebzehn gesicherten Zaehler sind die dieses Ports. */
     (void)s;
+    asb_res_scope_push();
 }
 
 static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0  pop_engine_state_context */
@@ -5060,8 +6641,15 @@ static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0  pop_engine_state_c
      * DAT_8c151440 context stack, restores all ~18 globals from the
      * popped snapshot, and frees the record back to the memory pool.
      * Ground-truthed via FUN_8c022af0/FUN_8c09bbfc. Also takes no VM
-     * operand at all — correct empty shape already. */
+     * operand at all — correct empty shape already.
+     *
+     * UMGESETZT (todo.md 492). Der `memset` am Ende von FUN_8c09bbfc --
+     * von der gemerkten Arenamarke bis zur aktuellen -- ist der Kern der
+     * Sache: der Bereich gibt ALLES frei, was in ihm angelegt wurde. Hier
+     * ist das die `asb_named_res`-Tabelle samt der an denselben Griffen
+     * haengenden Typdatensaetze. */
     (void)s;
+    asb_res_scope_pop();
 }
 
 static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14  create_pedestrian_path(capacity, b) -> index */
@@ -5139,6 +6727,7 @@ typedef struct {
     char  ahf[256];   /* archive path, empty when the model is not in the mount */
     float weight;     /* API[106]'s per-type spawn weight */
     int   registered;
+    int   type_handle;  /* (974) FUN_8c0a1914's number (>= 95), what API[105] returns */
 } AsbVehicleType;
 
 static AsbVehicleType g_vehicle_types[ASB_VEHICLE_SLOTS];
@@ -5232,7 +6821,8 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
                 arch[len] = 0;
             }
         }
-        traffic_add(pick + 1, OBJTYPE_SPACE_VEHICLE,
+        traffic_add(pick, g_vehicle_types[pick].type_handle > 0 ? g_vehicle_types[pick].type_handle : pick + 1,
+                    g_vehicle_types[pick].type_handle > 0 ? OBJTYPE_SPACE_NAMEDRES : OBJTYPE_SPACE_VEHICLE,
                     g_vehicle_types[pick].ahf, arch[0] ? arch : NULL);
     }
 
@@ -5353,6 +6943,17 @@ static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_res
     snprintf(v->name, sizeof(v->name), "%s", name ? name : "");
     asb_named_res_ahf_build(v->dir, v->name, v->ahf, sizeof(v->ahf));
     v->registered = 1;
+    /* (974) 0x8c023124: FUN_8c0a1914(dir, name) -- dieselbe Registrierung wie
+     * API[49] -- und deren Nummer nach 0x8c148938[slot*52]; API[105] gibt
+     * genau diese zurueck (>= 95).  Der Port gab slot+1, und diese kleinen
+     * Zahlen kollidierten mit den festen API[50]-Nummern (Jack = 3).
+     * HH_VEH_HANDLE_OLD=1 = Kontrollarm. */
+    v->type_handle = 0;
+    if (!getenv("HH_VEH_HANDLE_OLD")) {
+        char path[512];
+        if (asb_resolve_named(dir, name, path, sizeof(path)))
+            v->type_handle = asb_named_res_register(path, dir, name, -1);
+    }
 
     fprintf(stderr, "[asb] vehicle[%d] = '%s%s'%s\n", slot, v->dir, v->name,
             v->ahf[0] ? "" : "  (not in the mounted archive)");
@@ -5407,7 +7008,7 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_object_type_ha
         asb_push_int(s, 0);
         return;
     }
-    asb_push_int(s, slot + 1);
+    asb_push_int(s, g_vehicle_types[slot].type_handle > 0 ? g_vehicle_types[slot].type_handle : slot + 1);   /* (974) */
 }
 
 static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_traffic_type_weight(type_idx, 1, weight) */
@@ -5570,24 +7171,41 @@ static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0  bind_named_light_t
             cn ? cn : "?", cv, bound, n);
 }
 
-static void api_108(asb_script_t *s)   /* [108] FUN_8c023214  spawn_skillpoint_hud_counter */
+static void api_108(asb_script_t *s)   /* [108] FUN_8c023214  spawn_skillpoint_odometer */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into FUN_8c049270, which cross-confirms the
-     * already-documented HUD skill-point-counter spawn finding (no new
-     * info): resolves and spawns the confirmed literal-named widgets
-     * "counter_skillpoint"/"counter_skillpoint_back" (both verbatim
-     * strings recovered from 1ST_READ.BIN's rodata). 17 real corpus call
-     * sites, 17 different scripts (1 per script — a one-time per-level
-     * spawn). Ground-truthed via FUN_8c023214/FUN_8c049270. Correct
-     * empty shape already (header name added for consistency, no
-     * behavior change). */
+    /* DC: takes no VM operand -- forwards the calling script's own pointer
+     * into FUN_8c049270. Read out of the SH-4 this pass (Ghidra's rendering
+     * of FUN_8c049270/FUN_8c049420/FUN_8c049130/FUN_8c048fc8 is FPU noise),
+     * and the old comment here understated it: this is not a generic "HUD
+     * skill-point counter", it is the BIKE LICENCE score panel.
+     *
+     * FUN_8c049270 spawns `Hud\counter_skillpoint` (eight digit wheels, 64
+     * verts, texture `skill_point`) plus `Hud\counter_skillpoint_back`,
+     * copies wheel 0's eight UVs to 0x8c20c3d4 as the shared base template,
+     * clears the goal flag API[109] returns, and sets the target from the
+     * five-entry table at 0x8c149f40 indexed by progression tier + 1:
+     * 250/500/800/1300/1300. Its per-frame half, FUN_8c049420 (called from
+     * FUN_8c04ddb4, the 2D pass), draws only in game mode 6 (MOTORBIKE),
+     * with condition flag (0xbd,1) clear and the tier not already the last.
+     *
+     * 17 real corpus call sites in 17 different scripts, one per script.
+     * Implemented in src/skillpoint_hud.c -- see its header for the digit
+     * odometer and the slide timestamp. */
     (void)s;
+    skillpoint_hud_spawn();
 }
 
-static void api_109(asb_script_t *s)   /* [109] FUN_8c023228  get_env_value */
+static void api_109(asb_script_t *s)   /* [109] FUN_8c023228  skillpoint_goal_reached -- was mislabeled get_env_value */
 {
-    asb_push_int(s, 0);
+    /* FUN_8c023228 is two calls: FUN_8c049a9e, which returns _DAT_8c20c3d0,
+     * and FUN_8c0dc18a, which pushes it. _DAT_8c20c3d0 belongs to API[108]'s
+     * skill-point odometer -- FUN_8c049270 clears it at spawn, FUN_8c049420
+     * clears it again on every frame the displayed value is still below the
+     * tier target and raises it to 1 once it is not. So this is "has the
+     * bike licence score target been reached", nothing to do with an
+     * environment value; the old name came from the table position alone.
+     * 6 call sites across 6 scripts. */
+    asb_push_int(s, skillpoint_hud_goal_reached());
 }
 
 static void api_110(asb_script_t *s)   /* [110] FUN_8c022c3c  create_rigid_body_definition */
@@ -5808,7 +7426,42 @@ static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_simulation_wor
      * Beim ersten Anlauf hatte ich den Bereich auf 50 Saetze geraten und
      * bekam 177 Treffer -- darunter 0x8c270df8 aus ueber 60 Funktionen.
      * Ein Physikparameterfeld wird nicht aus dem halben Spiel geladen; das
-     * war der Kontrollpunkt, der den geratenen Bereich umwarf. */
+     * war der Kontrollpunkt, der den geratenen Bereich umwarf.
+     *
+     * **GEFUNDEN 2026-09-07, todo.md (549). Die Grenze war keine.** (478)
+     * schloss "jeder Zugriff rechnet Basis + index*0x50 + Offset zur
+     * Laufzeit, ohne Emulation nicht aufloesbar". Der Schwanzleser rechnet
+     * gar nicht: `FUN_8c0a3d48` legt den SATZZEIGER im Weltobjekt ab --
+     * `welt[0x334] = satz` -- und jeder Leser holt ihn dort. Und `0x334`
+     * ist in Ghidras Ausgabe ganz gewoehnlich greppbar. Drei Leser, und
+     * die Felderteilung ist exakt die der drei Schreiber:
+     *
+     *     FUN_8c0a5f8c  <- +0x38, +0x3c, +0x40   (API[116], API[117])
+     *     FUN_8c0d0096  <- +0x44, +0x48          (API[118])
+     *     FUN_8c0cfe3c  <- +0x2c, +0x30, +0x34   (Kopffelder)
+     *
+     * `FUN_8c0a5f8c` ist der DAEMPFUNGSSCHRITT (Aufrufer FUN_8c0a4484),
+     * per `tools/sh4_disasm.py` gelesen, weil Ghidras FPU-Ausgabe hier
+     * unbrauchbar ist:
+     *
+     *     laenge = |welt_teil[+0x3c]|                 (FUN_8c0114c2)
+     *     s = (laenge < 1.0) ? 2.0 * satz[0x38]
+     *                        : satz[0x40] * laenge * laenge
+     *     welt_teil[+0x54] -= welt_teil[+0x3c] * s
+     *     welt_teil[+0x60] -= welt_teil[+0x9c] * (2.0 * satz[0x3c])
+     *
+     * Also: `satz[0x38]` = LINEARE Daempfung unter Einheitsgeschwindigkeit,
+     * `satz[0x40]` = QUADRATISCHE darueber, `satz[0x3c]` = die
+     * Winkeldaempfung, die ohne Fallunterscheidung wirkt. Die Schwerkraft
+     * steht als ROM-Literal daneben: `0x8c13c858` = (0, -10, 0).
+     * `satz[0x44]`/`[0x48]` benutzt `FUN_8c0d0096` als VERGLEICHSschwellen
+     * im Starrkoerperloeser, nicht als Faktoren.
+     *
+     * Damit haben die drei APIs echte Namen: [116] setzt das Daempfungspaar
+     * (linear, winkel), [117] den quadratischen Term, [118] die zwei
+     * Schwellen des Loesers. Gebaut ist hier weiterhin nichts -- dieser
+     * Port hat keine Simulationswelt --, aber "kein Verbraucher gefunden"
+     * gilt nicht mehr. */
     /* DC: pops (float, float, index) and forwards to FUN_8c0c9000,
      * which writes the 2 floats verbatim into offsets `+0`/`+4` of a
      * `0x50`-byte-stride table entry selected by `index`. Sibling of
@@ -5826,9 +7479,13 @@ static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_simulation_wor
      * Ground-truthed via FUN_8c022e14/FUN_8c0c9000. No such record
      * table exists on this port, so pop shape was already correct
      * (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* (1003) VERDRAHTET: FUN_8c0c9000 schreibt DIESE Definitionstabelle
+     * (0x8c270b5c): erster Pop -> +0x3c (Winkeldaempfung), zweiter ->
+     * +0x38 (linear). Der neue DC-Loeser in rigid_body.c liest beide. */
+    float ang = asb_pop_float(s);
+    float lin = asb_pop_float(s);
+    int   def = asb_pop_int(s);
+    rb_def_set_damping(def, lin, ang);
 }
 
 static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58  set_simulation_world_param_b(index, ...) */
@@ -5841,8 +7498,10 @@ static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58  set_simulation_wor
      * (no consumer found, purpose unresolved). Ground-truthed via
      * FUN_8c022e58/FUN_8c0c9040. No such record table exists on this
      * port, so pop shape was already correct (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* (1003) VERDRAHTET: FUN_8c0c9040 -> +0x40, quadratischer Luftwiderstand. */
+    float q   = asb_pop_float(s);
+    int   def = asb_pop_int(s);
+    rb_def_set_quad_drag(def, q);
 }
 
 static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c  set_simulation_world_param_c(index, ...) */
@@ -5855,9 +7514,12 @@ static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c  set_simulation_wor
      * writeup (no consumer found, purpose unresolved). Ground-truthed
      * via FUN_8c022e8c/FUN_8c0c9070. No such record table exists on
      * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* (1003) VERDRAHTET: FUN_8c0c9070, erster Pop -> +0x44, zweiter ->
+     * +0x48 -- das Lagefenster der Einschlaflogik FUN_8c0d0096. */
+    float up   = asb_pop_float(s);
+    float side = asb_pop_float(s);
+    int   def  = asb_pop_int(s);
+    rb_def_set_rest_window(def, up, side);
 }
 
 static void api_119(asb_script_t *s)   /* [119] FUN_8c022ed0  add_effect_marker_a(x,y,z,w, object) (tentative) */
@@ -5887,7 +7549,7 @@ static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78  add_effect_marker_
     asb_pop_int(s);
 }
 
-static void api_121(asb_script_t *s)   /* [121] FUN_8c023020  notify_simulation_world_owner(object_handle) (tentative) */
+static void api_121(asb_script_t *s)   /* [121] FUN_8c023020  reset_rigid_body_to_spawn(object_handle) */
 {
     /* DC: pops 1 int (object handle), forwards to FUN_8c0cfc8c — the
      * EXACT SAME rigid-body simulation-world pool scanner `API[122]`'s
@@ -5903,10 +7565,10 @@ static void api_121(asb_script_t *s)   /* [121] FUN_8c023020  notify_simulation_
      * system exists on this port, so pop the handle (previous stub
      * already did this correctly — label-only fix).
      *
-     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- but
-     * only halfway: this resolves the world and stops there. FUN_8c0a6b04
-     * was not read, and one corpus call site is nothing to calibrate an
-     * implementation against. */
+     * (791) FUN_8c0a6b04 is read: it puts the body back to its creation
+     * transform (body+0x48, snapshotted by FUN_8c0a3d48), zeroes its
+     * velocities and sends it to sleep -- S22_GS's timer re-stands the
+     * eight practice cans with it.  See rb_world_notify_owner(). */
     rb_world_notify_owner(asb_pop_int(s));
 }
 
@@ -6342,8 +8004,18 @@ static void api_139(asb_script_t *s)   /* [139] FUN_8c023794  set_camera_globals
     /* DC: pops 4 floats -- and the real DC function is a confirmed
      * genuine no-op: each popped value is passed straight through a
      * chain of 4 nested `FUN_8c0dc178` (pop-float helper) calls with
-     * no store, no side-effect global write, and no other function
-     * call anywhere in the body. Sits directly before `API[140]`/
+     * no side-effect global write and no other function call anywhere
+     * in the body.
+     *
+     * (768) PRAEZISIERT am Rohcode: "no store" stimmt im Wortlaut NICHT.
+     * Die vier Floats WERDEN gespeichert -- `fmov fr0,@r15`,
+     * `fmov fr0,@(r0,r15)` mit r0 = 4/8/12 --, aber in den EIGENEN
+     * Stapelrahmen, den `add #20,r15; rts` sofort verwirft. Das Dekompilat
+     * zeigte keine Speicher; der Schluss "genuine no-op" war richtig, sein
+     * Grund aber ein anderer. "Ghidra hat die Speicher verschluckt" (das
+     * Verzeichnis kennt den Fall) und "die Speicher gehen in einen toten
+     * Rahmen" sehen im Dekompilat gleich aus. `tools/rom_hollow.py` prueft
+     * genau diesen Unterschied. Sits directly before `API[140]`/
      * `get_squared_camera_globals` above (the confirmed 4-way getter
      * for the shared "no dedicated camera" global block, `_DAT_
      * 8c20596c`-`0x205978`) -- structurally this reads like it *should*
@@ -6360,33 +8032,29 @@ static void api_139(asb_script_t *s)   /* [139] FUN_8c023794  set_camera_globals
     asb_pop_float(s);
 }
 
-static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc  get_squared_camera_globals */
+static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc  get_follow_camera_params(&radius, &elev_deg, &azim_deg, &height) */
 {
-    /* DC: pops 4 ints; 2 of them are used as *output* pointers passed to
-     * FUN_8c0389c4, then the DC squares whatever that function wrote
-     * through them in place — same shape as API[130] above. Re-traced
-     * 2026-07-17: FUN_8c0389c4 itself is a plain 4-way getter, copying 4
-     * FIXED shared globals (`_DAT_8c20596c`/`0x205970`/`0x205974`/
-     * `0x205978`) into its 4 output pointers, unconditionally — no
-     * per-call selection logic at all. These addresses are the exact
-     * continuation of the already-documented shared "no dedicated
-     * camera" global block (`DAT_8c205950`-`968`, written when a camera's
-     * `+0xa8` bit `0x4`/mode `0` is set — see the "Third-person follow
-     * camera" row). **Correction**: this and its neighbors were
-     * previously described as all "forwarding to sibling functions in
-     * the `0x8c0335xx`-`0x8c0338xx` range" (the per-camera-instance
-     * parameter-setter cluster) — `API[140]` does NOT: `FUN_8c0389c4`
-     * lives at `0x8c0389c4`, a different range entirely, and it's a
-     * getter of shared globals, not a setter of a per-instance camera
-     * struct — so this API is better described as reading 2 of the 4
-     * shared "no-camera" fallback values (squared, e.g. for a
-     * distance-squared comparison) rather than a camera-instance
-     * parameter setter. Which 2 of the 4 fields specifically (FOV?
-     * near/far planes? a fog distance?) wasn't identified — no string
-     * literal or other confirming evidence. Ground-truthed via
-     * FUN_8c0237cc/FUN_8c0389c4; pop the 4 values only (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* (666) Read in the opcode (sh4_disasm.py 0x8c0237cc): four pops
+     * via FUN_8c0dc150, passed to FUN_8c0389c4 as r4..r7 = 4th, 3rd,
+     * 2nd, 1st popped -- the plain getter of the follow-camera registers
+     * 0x8c20596c (radius) / 0x8c205970 (elevation) / 0x8c205974
+     * (azimuth) / 0x8c205978 (height), which FUN_8c037e54 fills with
+     * 200 / 0.17453 / 0 / 72 on foot and 300 / 30 deg / 0 / 100 on the
+     * bike and FUN_8c03897c (API-less, bike code FUN_8c0f2904) sets.
+     * Then `fmul` by the literal at 0x8c023824 = 57.29578 on the 2nd and
+     * 3rd pointer: elevation and azimuth come back in DEGREES.  The
+     * "squares them in place" that stood here was Ghidra's FPU noise
+     * (`x*x` for `x*fr3`, see project_sh4_rom_ground_truth).  No cd1
+     * script calls 140 or 141 (corpus grep 2026-09-15). */
+    float *ph  = (float *)asb_pop_ref(s);
+    float *paz = (float *)asb_pop_ref(s);
+    float *pel = (float *)asb_pop_ref(s);
+    float *pr  = (float *)asb_pop_ref(s);
+    const float RAD2DEG = 57.29578f;   /* 0x8c023824 */
+    if (pr)  *pr  = 200.0f;              /* 0x8c20596c */
+    if (pel) *pel = 0.17453f * RAD2DEG;  /* 0x8c205970 */
+    if (paz) *paz = 0.0f * RAD2DEG;      /* 0x8c205974 */
+    if (ph)  *ph  = 72.0f;               /* 0x8c205978 */
 }
 
 static void api_141(asb_script_t *s)   /* [141] FUN_8c023828  set_camera_param_i(a,b,x,y,z,idx) (tentative) */
@@ -6431,14 +8099,28 @@ static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_active_camera_
      * That also closes camera.h's own "slot 0 is hardcoded as the main
      * camera" limitation: the selector existed all along, behind this name.
      *
-     * Not modeled: FUN_8c037520's extra work for slots 7 and 8, and its
-     * refusal to switch while the global mode is 0xe. Both need subsystems
-     * this port does not have, and guessing at them is what produced the
-     * behaviour being removed here. */
+     * **todo.md (541): die Modus-0xe-Sperre ist jetzt gebaut.** Der Satz
+     * unten stimmte, als er geschrieben wurde -- inzwischen gibt es
+     * `game_mode_get()`, und `FUN_8c037520` ist gelesen. Was der Wechsel
+     * mitbringt: der DC hat ZWEI Slotregister (angefordert `_DAT_8c2055d0`,
+     * angewendet `DAT_8c14884c`) und drei Ausgaenge, wo dieser Port einen
+     * Wahrheitswert hatte. Siehe `camera.h`.
+     *
+     * Nicht umgesetzt bleibt die Sonderarbeit fuer Slot 7 und 8
+     * (`FUN_8c035974`/`FUN_8c0339e4`+`FUN_8c033d9c`, die grossen
+     * Kameramodushandler aus (306)) -- und `FUN_8c0238a8`s Eigenheit, in
+     * Modus 14 das ANGEWENDETE Register trotzdem zu setzen, ohne
+     * umzuschalten; das Register wuerde hier gegen die lebende Kamera
+     * luegen. Beides steht als Befund in `camera.h`, nicht als Code. */
     int slot = asb_pop_int(s);
-    if (camera_slot_set_active(slot))
+    CameraSwitchResult r = camera_slot_request(slot, game_mode_get());
+    if (r == CAMERA_SWITCH_APPLIED)
         fprintf(stderr, "[asb] camera slot -> %d  (%s)\n",
                 slot, s->name ? s->name : "?");
+    else if (r == CAMERA_SWITCH_MODE_BLOCKED)
+        fprintf(stderr, "[asb] camera slot %d: Spielmodus 14 laesst nur Slot %d "
+                        "(%s)\n", slot, CAMERA_SLOT_MODE14_ONLY,
+                s->name ? s->name : "?");
 }
 
 static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_active_camera_slot_blended -- was mislabeled "set_scene_flag_with_fade" */
@@ -6454,40 +8136,46 @@ static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_active_camera_
      * simplification (a cut instead of an ease) and is stated rather than
      * papered over -- but it puts the camera where the script asked for it,
      * which flashing the screen never did. */
-    float blend = asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    float d = asb_pop_float(s);
+    float c = asb_pop_float(s), b = asb_pop_float(s), a = asb_pop_float(s);
     int slot = asb_pop_int(s);
-    if (camera_slot_set_active(slot))
-        fprintf(stderr, "[asb] camera slot -> %d (blend=%.2f, applied as a cut)"
-                "  (%s)\n", slot, (double)blend, s->name ? s->name : "?");
+    /* (708) FUN_8c032cbc: the glide from the previous camera's eye --
+     * rate a * distance, smoothing b; c / d for the rotation. */
+    camera_script_blend(slot, a, b, c, d);
+    /* Wie API[143]: ueber `FUN_8c037520`s Tor, seit todo.md (541). */
+    if (camera_slot_request(slot, game_mode_get()) == CAMERA_SWITCH_APPLIED)
+        fprintf(stderr, "[asb] camera slot -> %d (glide %.2f %.2f %.2f %.2f)"
+                "  (%s)\n", slot, (double)a, (double)b, (double)c, (double)d, s->name ? s->name : "?");
 }
 
-static void api_145(asb_script_t *s)   /* [145] FUN_8c023998  set_global_param_block_a(a, b, c, d, e) (tentative, low confidence) */
+static void api_145(asb_script_t *s)   /* [145] FUN_8c023998  set_mode12_camera_params(ox, oy, oz, look_h, fov_deg) */
 {
-    /* DC: pops 5 ints, forwards them to FUN_8c035844 — now traced: a
-     * trivial unconditional 5-field flat store into 5 adjacent globals
-     * (`DAT_8c148874`/`878`/`87c`/`880`/`884`), no computation, no
-     * consumer traced this pass. `API[146]` below is a near-identical
-     * sibling writing into the very next 5 globals (`DAT_8c148888`
-     * onward) — likely a paired settings block (e.g. 2 related config
-     * sets), but not confirmed. 7 real corpus call sites e.g.
-     * `S01_04_MOVIE.ASB`/`S41_46_BANK.ASB`. Ground-truthed via
-     * FUN_8c023998/FUN_8c035844. Pop the correct count to keep the
-     * stack balanced (previous stub already did this correctly —
-     * label-only fix); the target globals aren't modeled on this port. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* (785) FUN_8c035844 stores the five popped words into DAT_8c148874..
+     * 884 -- read by FUN_8c035974, the handler of the engine camera in slot
+     * 7 (mode 12, flag 0x200): offset from the hero's anchor (x, y, z),
+     * look height above the anchor, horizontal FOV in degrees.  Integers,
+     * converted to float by the reader.  Corpus (cd1): S01_04_MOVIE five
+     * times (-200,150,0 / 0,150,-200, 120, 60) before API[143](7), S41_46_BANK
+     * (100, 300, 0, 100, 80), SXX_AQ_MAIN.  See camera_script.c. */
+    int fov  = asb_pop_int(s);
+    int look = asb_pop_int(s);
+    int oz   = asb_pop_int(s);
+    int oy   = asb_pop_int(s);
+    int ox   = asb_pop_int(s);
+    camera_script_set_mode12(ox, oy, oz, look, fov);
+    fprintf(stderr, "[asb] API[145] slot-7 camera: offset (%d, %d, %d), look +%d, fov %d deg\n",
+            ox, oy, oz, look, fov);
 }
 
-static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec  set_global_param_block_b(a, b, c, d, e) (tentative, low confidence) */
+static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec  set_mode12_camera_params_alt(ox, oy, oz, look_h, fov_deg) */
 {
-    /* DC: pops 5 ints, forwards them to FUN_8c035888 — now traced: the
-     * exact same shape as `API[145]` above (trivial 5-field flat store,
-     * no computation), writing into the 5 globals immediately following
-     * `API[145]`'s own target (`DAT_8c148888`/`88c`/`890`/`894`/`898`).
-     * See `API[145]`'s comment for the paired-block framing. Ground-
-     * truthed via FUN_8c0239ec/FUN_8c035888. Pop the correct count
-     * (previous stub already did this correctly — label-only fix); the
-     * target globals aren't modeled on this port. */
+    /* (785) FUN_8c035888: the same five words into the next block,
+     * DAT_8c148888..898.  INERT: that block is read in exactly one place,
+     * FUN_8c036950's transition into its state 3 (copy it over API[145]'s
+     * block, activate slot 7) -- and no instruction ever stores 3 into the
+     * state word 0x8c2051cc (literal pool: FUN_8c032584 stores 0,
+     * FUN_8c036950 stores 0/1/2).  The DC never reads what this writes; the
+     * 7 cd1 calls (S27_HQ_1, S52_BOMB_SEWER_1..6) change nothing there. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -6624,6 +8312,7 @@ static void api_150(asb_script_t *s)   /* [150] set_camera_track_target (tentati
     g_cam_track_target[1] = y;
     g_cam_track_target[2] = z;
     g_cam_track_valid     = 1;
+    camera_script_set_band(x, y, z);          /* (709) the mode-13 band: [a, b] and height c */
 }
 
 static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (tentative) — FUN_8c023b18 -> FUN_8c0339e4 */
@@ -6660,6 +8349,10 @@ static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (te
      * Does nothing until API[150] has actually set a target, so a stray
      * call cannot drag the camera to the origin. */
     float rate = asb_pop_float(s);
+    {   /* (709) FUN_8c0339e4: slot 8's anchor b behind the hero at this angle (degrees) */
+        GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+        if (pl) camera_script_init_behind(rate * 0.01745329f, pl->pos, pl->rot[1]);
+    }
 
     if (!g_cam_track_valid) return;
     Camera *cam = camera_get_active();
@@ -6728,6 +8421,7 @@ static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground
     float pad_x = asb_pop_float(s);   /* fr5 */
     float pad_z = asb_pop_float(s);   /* fr4 */
     int   type  = asb_pop_int(s);
+    type = asb_type_from_script(type);   /* (974) Fahrzeuggriffe sind jetzt >= 95 */
 
     float bmin[2], bmax[2]; int nv = 0, space = OBJTYPE_SPACE_NONE;
     if (asb_type_model_bounds(type, bmin, bmax, &nv, &space))
@@ -6738,102 +8432,127 @@ static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground
                         "Schatten nicht berechenbar\n", type);
 }
 
-static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0  set_cheap_shadow_mode */
+static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0  set_cheap_shadow_intensity(prozent) */
 {
-    /* DC: pops 1 float and forwards a scaled value to the real named SDK
-     * call r10_libkamui2_a__kmSetCheapShadowMode (cheap/simplified shadow
-     * rendering toggle). Ground-truthed via FUN_8c023bb0 (todo.md's "Deep
-     * re-pass 9" find). This port's renderer has no shadow-rendering
-     * system at all (see kamui2.c), so there's nothing to call — pop the
-     * float to keep the stack balanced (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
-    asb_pop_float(s);
+    /* DC, aus dem Disassemblat von `FUN_8c023bb0` (todo.md 539):
+     *
+     *     f = pop_float();
+     *     _kmSetCheapShadowMode((int)(f * 2.55f));       ; DAT_8c023bdc
+     *
+     * KORREKTUR an der eigenen Doku: todo.md Zeile 371 las das als "pops
+     * a float, **squares** it". Das war Ghidras PR=1-Zweig, also der tote
+     * Doppelpraezisions-Pfad; der lebende multipliziert mit der Konstante
+     * 2.55. Damit uebergibt das Skript **Prozent**: 0..100 wird 0..255.
+     *
+     * `_kmSetCheapShadowMode` (0x8c15b1e0) setzt `_DAT_8c3208cc =
+     * min(v, 0xff)` und `_DAT_8c3208c8 = (v >= 0)` -- also Intensitaet
+     * und Ein/Aus. `FUN_8c03f256` ruft es beim Aufbau mit 0x99 = 153,
+     * das entspricht 60 %.
+     *
+     * cd1-Korpus: **null** Aufrufstellen -- die Intensitaet bleibt im
+     * Spiel auf dem Startwert. Der Handler ist trotzdem gebaut, weil die
+     * Rechnung belegt ist. */
+    shadow_set_cheap_percent(asb_pop_float(s));
 }
 
-static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_draw_gate_and_scale(obj, value) -- kein HUD, s.u. */
+static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_shadow_length(obj, laenge) */
 {
-    /* DC: pops (short value, obj handle), and if the object's
-     * `obj+0x1b8` sub-record pointer is non-null, writes the popped
-     * `u16` into `sub_record+0xe` -- the sibling field to `API[155]`
-     * below, which writes a byte into `sub_record+0xc` of the exact
-     * same HUD/marker-adjacent sub-record (allocated in `FUN_8c09934a`,
-     * per this project's earlier tracing). 54 real corpus call sites
-     * across 52 different scripts. Ground-truthed via FUN_8c023be4.
-     * This port's `GameObject` doesn't model that DC-only sub-record,
-     * so pop the 2 values to keep the stack balanced (previous stub
-     * popped nothing — same bug class as API[397] etc.).
+    /* DC: `FUN_8c023be4` popt (u16 wert, obj) und schreibt, falls
+     * `obj+0x1b8` nicht null ist, `*(u16*)(rec + 0xe) = wert`.
      *
-     * **2026-09-03, todo.md (483): der Leser ist gefunden, und "HUD" im
-     * Etikett ist falsch.** Nichts an diesem Feld beruehrt eine Anzeige.
-     * `FUN_8c0c4ce0` liest `obj[0x1b8]` und benutzt beide Felder:
+     * **todo.md (539): der Verbraucher ist gelesen, und beide frueheren
+     * Etiketten fallen.** Weder "HUD" (das Feld beruehrt keine Anzeige)
+     * noch "Torwert und Skala" (das beschrieb die Gestalt, nicht die
+     * Sache). `FUN_8c0c4ce0` zeichnet mit diesen Feldern **Modifier
+     * Volumes**, also Schattenvolumen: die sechs Strip-Koepfe, die
+     * `FUN_8c03f256` dafuer anlegt, tragen die PowerVR2-Listennummern 1
+     * und 3 (Opaque/Translucent **Modifier Volume**) und die Volumen-
+     * Schlussinstruktion 0x20000000; die Vertex-Vorlage traegt das PCW
+     * 0xf0000000. Die ganze Herleitung steht in `shadow_volume.h`.
      *
-     *     rec = obj[0x1b8]
-     *     v = (short)rec[0xe]          <- DIESE API
-     *     if (v == 0) return;          <- 0 heisst: gar nicht zeichnen
-     *     ... etwas / (char)rec[0xc]   <- API[155]s Feld, als Teiler
-     *     for (i = 0; i < (char)rec[0xc]; i++)
-     *         ... 0x20-Byte-Pakete an _DAT_8c240048 (die TA-Warteschlange)
+     * `+0xe` ist die **Wurflaenge**; 0 heisst: kein Schatten. Korpus,
+     * 63 cd1-Stellen: nur die Werte 0 und 300 -- 300 fuer Held und
+     * Motorrad, 0 fuer Requisiten.
      *
-     * Also: `+0xe` ist ein **Torwert** (0 = nichts zeichnen) und geht
-     * danach in die Rechnung ein; `+0xc` ist die **Anzahl der
-     * Wiederholungen** und zugleich ihr Teiler. Gezeichnet werden N
-     * gleich grosse 32-Byte-Pakete -- die Gestalt einer wiederholten
-     * Flaeche, nicht einer Anzeige.
-     *
-     * Korpus, 54 cd1-Stellen in 52 Skripten, also eine je Skript:
-     *   ANGELA_F1      API[95]('Hero') -> API[154](held, **300**)
-     *   ANGELA_F1_AS   ein Skriptobjekt   -> API[154](obj, **0**)
-     *   LICENCE_A01    API[14](Typ 2), API[51], API[215]
-     *                  -> API[154](obj, **300**), gleich darauf
-     *                     `OSD\SpeedMeter` -- also das Motorrad
-     *
-     * 300 fuer Held und Fahrzeug, 0 fuer eine Requisite.
-     *
-     * OFFEN, und ausdruecklich nicht behauptet: **was** gezeichnet wird.
-     * Die Nachbarschaft legt Schatten nahe -- `API[153]` direkt davor ist
-     * `set_cheap_shadow_mode`, und die Motorradstelle ruft zwei Befehle
-     * vorher `API[51]`, das den Objekttyp aus den Modifier-Volumes nimmt
-     * (todo.md (469)). Aber Nachbarschaft ist in
-     * diesem Projekt schon oft danebengegangen, und eine
-     * Modifier-Volume-Abschaltung *und* ein Schattenwert am selben Objekt
-     * waere erklaerungsbeduerftig. Der Name bleibt deshalb offen statt
-     * geraten -- das Etikett heisst jetzt nach dem, was belegt ist.
-     *
-     * Nicht umgesetzt: dieser Port modelliert `obj+0x1b8` nicht, und was
-     * die Schleife zeichnet, ist nicht benannt. */
-    asb_pop_int(s); asb_pop_int(s);
+     * Gebaut ist die Rechnung davor (Tor, Nahgrenze 70, Klemmung der
+     * Schattenspitze, Schrittvektor) und seit (869) auch der Zeichenweg:
+     * `shadow_volume_emit()` + Stencilpass in `kamui2.c`. Ohne Skript
+     * gilt die SHAD-Laenge des Modells (300/200), wie im Erbauer
+     * `FUN_8c09934a`; 0 schaltet ab. */
+    int laenge = asb_pop_int(s);
+    int obj    = asb_pop_int(s);
+    ShadowDesc *d = shadow_desc_for(obj);
+    if (!d) return;
+    shadow_desc_set_length(d, laenge);
+    fprintf(stderr, "[shadow] API[154]: Objekt %d Wurflaenge %d%s\n",
+            obj, d->length, d->length ? "" : " (kein Schatten)");
 }
 
-static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c  set_draw_repeat_count(obj, count) -- kein HUD, siehe API[154] */
+static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c  set_shadow_slices(obj, n) */
 {
-    /* DC: pops (byte value, obj handle), and if the object's obj+0x1b8
-     * sub-record pointer is non-null, writes the byte into
-     * sub_record+0xc. Ground-truthed via FUN_8c023c1c. This port's
-     * GameObject doesn't model that DC-only sub-record (same one seen
-     * allocated in FUN_8c09934a, tied to a HUD/marker-adjacent object per
-     * todo.md), so pop the 2 values to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* DC: `FUN_8c023c1c` popt (u8 wert, obj) und schreibt
+     * `*(u8*)(rec + 0xc) = wert`. `FUN_8c0c4ce0` liest das Feld als
+     * `mov.b`, also **vorzeichenbehaftet**, und benutzt es zweimal: als
+     * Teiler der Wurflaenge und als Zahl der Schleifendurchlaeufe. Es ist
+     * die Zahl der **Scheiben**, in die das Schattenvolumen extrudiert
+     * wird -- siehe `shadow_volume.h` und `API[154]`.
+     *
+     * cd1-Korpus: **null** Aufrufstellen. Die Scheibenzahl kommt also
+     * nicht aus den Skripten; wer sie sonst setzt, ist offen. Der DC
+     * teilt bei 0 ungeprueft -- dieser Port meldet den Fall und zeichnet
+     * nichts (benannte Abweichung). */
+    int n   = asb_pop_int(s);
+    int obj = asb_pop_int(s);
+    ShadowDesc *d = shadow_desc_for(obj);
+    if (d) shadow_desc_set_slices(d, n);
 }
 
 static void api_156(asb_script_t *s)   /* [156] FUN_8c023c54  set_global_8c148cb0 (tentative, low confidence) */
 {
     /* DC: pops 1 int, stores it verbatim into a trivial global
-     * (DAT_8c148cb0) with no traced reader. Ground-truthed via
-     * FUN_8c023c54. Pop to keep the stack balanced (previous stub popped
-     * nothing — same bug class as API[397] etc.); nothing to store it
-     * into since no consumer of that global has been found. */
+     * (DAT_8c148cb0). Ground-truthed via FUN_8c023c54.
+     *
+     * **todo.md (539): "no traced reader" gilt nicht mehr.** Der Leser
+     * ist `FUN_8c0c4ce0` bei 0x8c0c4d5e: er entscheidet, ob die
+     * Wurfrichtung des Schattens vor der Rechnung in den Kamerraum
+     * gedreht wird (`FUN_8c0cd028`) oder in Weltkoordinaten bleibt. Das
+     * Global ist also eine **Raumwahl fuer die Schattenrichtung**. Ein
+     * Literalscan findet keinen weiteren Leser.
+     *
+     * Nicht umgesetzt: dieser Port rechnet die Richtung nicht selbst um;
+     * `shadow_volume_step` erwartet Richtung und Position im selben
+     * Raum. Der Wert wird gepoppt und benannt, nicht gespeichert. */
     asb_pop_int(s);
 }
 
-static void api_157(asb_script_t *s)   /* [157] FUN_8c023c6e  pop_ref_push_null */
+/* [157]/[158] -- ZWEI EINTRAEGE, EINE FUNKTION, und beide schon in der ROM hohl.
+ *
+ * Die Kommentare hier nannten sie verschieden ("pop_ref_push_null" gegen
+ * "pop_ref_push_zero"), als waeren es zwei Dinge. Byteweise verglichen
+ * unterscheiden sich `FUN_8c023c6e` und `FUN_8c023c9c` in **genau 4 Bytes**,
+ * und das sind die zwei Literalpool-Verweise; die Zielandressen dahinter
+ * sind beide Male dieselben:
+ *
+ *     sts.l  pr,@-r15 ; add #-4,r15 ; mov.l r4,@r15
+ *     jsr    FUN_8c0dc162      <- pop (Referenz)
+ *     mov    #0,r4
+ *     jsr    FUN_8c0dc18a      <- push (0)
+ *     add    #4,r15 ; lds.l @r15+,pr ; rts
+ *
+ * Der Rahmen ist 4 Byte gross -- genau die Ablage des Skriptzeigers, kein
+ * Byte mehr. Anders als bei API[549] (36 Byte Rahmen, sofort wieder
+ * freigegeben = entfernter Code) gibt es hier **kein Fossil**: diese beiden
+ * hatten nie einen Rumpf. Aufrufstellen im Korpus: keine.
+ *
+ * Die Umsetzung unten ist damit vollstaendig, nicht ausstehend. */
+static void api_157(asb_script_t *s)
 {
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }
 
-static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c  pop_ref_push_zero (confirmed) */
+/* [158] FUN_8c023c9c -- der Zwilling von API[157], siehe dort. */
+static void api_158(asb_script_t *s)
 {
     /* DC: near-no-op — pops and discards 1 ref, always pushes 0.
      * Ground-truthed via FUN_8c023c9c. */
@@ -6906,7 +8625,19 @@ int asb_load_script_instance(const char *name)
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
     int size = game_ahf_entry_size();
     if (!data || size <= 0) return -1;
-    if (!asb_manager_load(g_asb_manager, data, (size_t)size, search)) return -1;
+    {
+        asb_script_t *ns = asb_manager_load(g_asb_manager, data, (size_t)size, search);
+        if (!ns) return -1;
+        /* (637) FUN_8c0ceab8 instantiates and registers -- it runs nothing.
+         * The instance sits until someone fires event 1 at it: the level
+         * script does that itself right after load_script (50 of 51 corpus
+         * sites push `handle, 1, obj, 0` into API[162] next), and the
+         * spawner does it for a type script (agd_attach_type_scripts).
+         * The port's loader starts every script at instruction 0 on its
+         * own, which is right for the level loader's scripts and, with
+         * inline delivery, would run these inits TWICE. */
+        ns->yielded = 1;
+    }
     return g_asb_manager->count - 1;
 }
 
@@ -6926,7 +8657,19 @@ int asb_load_script_by_name(const char *name)
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
     int size = game_ahf_entry_size();
     if (!data || size <= 0) return -1;
-    if (!asb_manager_load(g_asb_manager, data, (size_t)size, search)) return -1;
+    {
+        asb_script_t *ns = asb_manager_load(g_asb_manager, data, (size_t)size, search);
+        if (!ns) return -1;
+        /* (637) FUN_8c0ceab8 instantiates and registers -- it runs nothing.
+         * The instance sits until someone fires event 1 at it: the level
+         * script does that itself right after load_script (50 of 51 corpus
+         * sites push `handle, 1, obj, 0` into API[162] next), and the
+         * spawner does it for a type script (agd_attach_type_scripts).
+         * The port's loader starts every script at instruction 0 on its
+         * own, which is right for the level loader's scripts and, with
+         * inline delivery, would run these inits TWICE. */
+        ns->yielded = 1;
+    }
     return g_asb_manager->count - 1;
 }
 
@@ -7069,7 +8812,7 @@ static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48  set_script_slot_ne
     int slot = asb_pop_int(s);
     g_asb_current_script_neg3 = slot;
     if (g_asb_manager && slot >= 0 && slot < g_asb_manager->count)
-        asb_script_dispatch(g_asb_manager->scripts[slot], 4, 0, 0);
+        asb_event_send(g_asb_manager->scripts[slot], 4, 0, 0);
 }
 
 /* The "-2" dispatch slot: the level's own main script. See the comment at
@@ -7094,10 +8837,16 @@ static int asb_level_script_slot(void)
     for (int i = 0; i < g_asb_manager->count; i++) {
         const char *n = g_asb_manager->scripts[i] ? g_asb_manager->scripts[i]->name : NULL;
         if (!n) continue;
-        if (strcasecmp(n, level) == 0) { cached_slot = i; break; }
-        size_t nl = strlen(n), ll = strlen(level);
-        if (nl == ll + 4 && strncasecmp(n, level, ll) == 0 &&
-            strcasecmp(n + ll, ".ASB") == 0) { cached_slot = i; break; }
+        /* (670) The pool names a script by its archive path
+         * ('HEADHUNTER\SCRIPT\MAINMENU.ASB'); the level base is bare.
+         * Compare the leaf -- the title screen's event 8 found no level
+         * script at all before this. */
+        const char *leaf = n;
+        for (const char *c = n; *c; c++) if (*c == '\\' || *c == '/') leaf = c + 1;
+        if (strcasecmp(leaf, level) == 0) { cached_slot = i; break; }
+        size_t nl = strlen(leaf), ll = strlen(level);
+        if (nl == ll + 4 && strncasecmp(leaf, level, ll) == 0 &&
+            strcasecmp(leaf + ll, ".ASB") == 0) { cached_slot = i; break; }
     }
     return cached_slot;
 }
@@ -7112,13 +8861,22 @@ static int asb_level_script_slot(void)
  * API[163] (a corpus scan in 2026-07 found only 26 of 297 scripts do). */
 void asb_items_link_level_script(void)
 {
-    if (agd_item_record_count() <= 0) return;
+    if (agd_item_record_count() <= 0 && agd_dyno_record_count() <= 0 && agd_door_record_count() <= 0) return;
     int slot = g_asb_current_script_neg1;
     if (slot < 0) slot = asb_level_script_slot();
     if (slot < 0) return;
 
     int n = agd_item_link_script(slot);
     if (n > 0) fprintf(stderr, "[agd] ITEM: level script linked to %d item(s)\n", n);
+
+    /* (743) FUN_8c056798, der DYNO-Gegenpart. Die DC ruft beide aus
+     * FUN_8c095274 heraus; hier haengen sie am selben Bildhaken. */
+    int d = agd_dyno_link_script(slot);
+    if (d > 0) fprintf(stderr, "[agd] DYNO: level script linked to %d record(s)\n", d);
+
+    /* (1046) FUN_8c0558a0, the door linker, 0x8c0953b8 in the same sequence */
+    int t = agd_door_link_script(slot);
+    if (t > 0) fprintf(stderr, "[agd] DOOR: level script (slot %d) linked to %d door(s)\n", slot, t);
 }
 
 /* ------------------------------------------------------------------ */
@@ -7202,6 +8960,43 @@ static void asb_hero_action_begin(asb_script_t *s, int32_t obj, int frames)
  * run, so a handler started by event 0x0f gets to execute the same frame. */
 void asb_hero_action_tick(void)
 {
+    /* (741) HH_USE_TEST="<Bild>:<Objektnummer>" -- Ereignis 6 ist der Kanal
+     * "ein Objekt wurde BENUTZT"; ohne eine Benutzungsgeste im Port gibt es
+     * keinen anderen Weg, den Handler bei instr 190 wirklich laufen zu
+     * lassen. Nur eine Sonde, kein Spielweg. */
+    {
+        static int ut = -1, ut_frame = 0, ut_obj = 0, ut_bank = -1, ut_bit = -1;
+        static long ut_n = 0;
+        if (ut < 0) {
+            const char *e = getenv("HH_USE_TEST");
+            ut = (e && sscanf(e, "%d:%d:%d:%d", &ut_frame, &ut_obj,
+                              &ut_bank, &ut_bit) >= 2) ? 1 : 0;
+        }
+        if (ut == 1 && ++ut_n >= ut_frame) {
+            ut = 2;
+            /* Negativ = DYNO-Nummer statt Objektnummer. */
+            if (ut_bank >= 0 && ut_bit >= 0) {
+                asb_cond_flag_set(ut_bank, ut_bit, 1);
+                fprintf(stderr, "[asb] HH_USE_TEST: Flagge %d/%d gesetzt\n",
+                        ut_bank, ut_bit);
+            }
+            if (ut_obj == 0) return;   /* 0 = NUR die Flagge, kein Ereignis */
+            int h = ut_obj < 0 ? agd_dyno_object_from_id(-ut_obj) : ut_obj;
+            fprintf(stderr, "[asb] HH_USE_TEST: Ereignis 6 (%d, 0)\n", h);
+            asb_dispatch_level_event(6, (uint32_t)h, 0);
+        }
+    }
+    {   /* (1042) HH_DOOR_USE_TEST=<Tuerkennung>:<Bild> -- Ereignis 6 an das
+         * Tuerobjekt, wie die Benutzungsgeste es schickt */
+        static int dt_id = -2, dt_frame = 0; static long dt_n = 0;
+        if (dt_id == -2) { const char *e = getenv("HH_DOOR_USE_TEST");
+                           dt_id = (e && sscanf(e, "%d:%d", &dt_id, &dt_frame) == 2) ? dt_id : -1; }
+        if (dt_id >= 0 && ++dt_n == dt_frame) {
+            int h = agd_door_object_from_id(dt_id);
+            fprintf(stderr, "[asb] HH_DOOR_USE_TEST: Tuer %d = Objekt %d, Ereignis 6\n", dt_id, h);
+            if (h >= 0) asb_dispatch_level_event(6, (uint32_t)h, 0);
+        }
+    }
     for (int i = 0; i < ASB_HERO_ACTION_MAX; i++) {
         asb_hero_action_t *a = &g_hero_actions[i];
         if (!a->script) continue;
@@ -7209,14 +9004,25 @@ void asb_hero_action_tick(void)
         asb_script_t *s = a->script;
         int32_t obj = a->obj;
         a->script = NULL;
-        int handled = asb_script_dispatch(s, 0x0f, (uint32_t)obj, 0);
+        int handled = asb_event_send(s, 0x0f, (uint32_t)obj, 0);
         printf("[asb] hero_action done: event 0x0f -> '%s' obj=%d%s\n",
                s->name ? s->name : "?", obj, handled ? "" : " (no handler)");
     }
 }
 
+/* (1042) hero_action.c's report frame: event 0x0f to the requester */
+static void asb_hero_action_done(void *script, int obj)
+{
+    asb_script_t *sc = (asb_script_t *)script;
+    int handled = asb_event_send(sc, 0x0f, (uint32_t)obj, 0);
+    printf("[asb] hero_action done (hero_action.c): event 0x0f -> '%s' obj=%d%s\n",
+           sc->name ? sc->name : "?", obj, handled ? "" : " (no handler)");
+}
+
 void asb_hero_action_reset(void)
 {
+    hero_action_set_done_cb(asb_hero_action_done);
+    hero_action_reset();
     memset(g_hero_actions, 0, sizeof(g_hero_actions));
 }
 
@@ -7254,55 +9060,20 @@ void asb_hero_action_reset(void)
  * changing it would change every script in the corpus, not just the ones
  * that talk to themselves.
  */
-static int g_self_dispatch_depth = 0;
-
+/* (636) The save/run/restore body moved to asb_fire.c as asb_script_fire(),
+ * so producers outside this file (the rigid-body solver, the hit test)
+ * deliver events the same way. */
 static void asb_dispatch_self(asb_script_t *s, uint32_t ev, uint32_t a0, uint32_t a1)
 {
-    /* A handler that fires at itself again would otherwise recurse without
-     * bound. The DC has no such guard -- it has a real call stack and the
-     * content never does this -- so the cap is a port-side safety net, and
-     * it says so when it bites. */
-    if (g_self_dispatch_depth >= 8) {
-        fprintf(stderr, "[asb] fire_event(self): Schachtelung 8 erreicht in '%s' "
-                        "-- Ereignis %u verworfen\n", s->name ? s->name : "?", ev);
-        return;
-    }
+    asb_script_fire(s, ev, a0, a1);
+}
 
-    uint8_t *saved_pc    = s->pc;
-    int      saved_act   = s->active;
-    int      saved_yld   = s->yielded;
-    uint32_t saved_arg0  = s->event_arg0;
-    uint32_t saved_arg1  = s->event_arg1;
-    int      saved_top   = s->stack_top;
-
-    if (!asb_script_dispatch(s, ev, a0, a1)) {
-        /* No handler for this event. asb_script_dispatch() writes
-         * event_arg0 unconditionally before it looks, so put it back. */
-        s->event_arg0 = saved_arg0;
-        return;
-    }
-
-    g_self_dispatch_depth++;
-    asb_script_execute(s);
-    g_self_dispatch_depth--;
-
-    s->pc         = saved_pc;
-    s->active     = saved_act;
-    s->yielded    = saved_yld;
-    s->event_arg0 = saved_arg0;
-    s->event_arg1 = saved_arg1;
-
-    /* The DC runs every script on one shared value stack, so an unbalanced
-     * handler would corrupt its caller there too. Here each script has its
-     * own stack, which makes the imbalance both detectable and cheap to
-     * undo -- and a silent one is exactly the class of bug this entry is
-     * about, so it gets a line. */
-    if (s->stack_top != saved_top) {
-        fprintf(stderr, "[asb] fire_event(self): Handler fuer Ereignis %u in '%s' "
-                        "liess %d Wert(e) auf dem Stapel -- zurueckgesetzt\n",
-                ev, s->name ? s->name : "?", s->stack_top - saved_top);
-        s->stack_top = saved_top;
-    }
+/* (637) Every producer in this file delivers the ROM's way -- run now,
+ * restore the body -- unless HH_EVENT_DEFERRED=1 asks for the old model. */
+static int asb_event_send(asb_script_t *s, uint32_t ev, uint32_t a0, uint32_t a1)
+{
+    if (asb_event_deferred()) return asb_script_dispatch(s, ev, a0, a1);
+    return asb_script_fire(s, ev, a0, a1);
 }
 
 static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
@@ -7356,8 +9127,7 @@ static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
     if (dst == s)
         asb_dispatch_self(s, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
     else
-        asb_script_dispatch(dst, (uint32_t)event_type,
-                            (uint32_t)arg0, (uint32_t)arg1);
+        asb_event_send(dst, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
 }
 
 static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script */
@@ -7412,7 +9182,7 @@ static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8  get_first_linked_s
     asb_push_int(s, -1000);
 }
 
-static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4  set_pooled_effect_param (tentative) */
+static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4  set_fog_enabled(on) -- war "set_pooled_effect_param" */
 {
     /* DC: pops 1 int and writes it directly to `DAT_8c14b428` --
      * confirmed part of the same pooled line/trail/marker effect
@@ -7427,9 +9197,33 @@ static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4  set_pooled_effect_
      * pool (a count override? default duration/width?) not confirmed.
      * 64 real corpus call sites across 62 scripts. Ground-truthed via
      * FUN_8c023ee4/FUN_8c071c98/FUN_8c08a434/FUN_8c08a948; see API[167]
-     * above for the shared pool writeup. No such effect pool exists on
-     * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_int(s);
+     * above for the shared pool writeup.
+     *
+     * GEKLAERT 2026-09-12, todo.md (625): Ghidra kennt keinen Leser von
+     * DAT_8c14b428, weil er in Code liegt, den Ghidra nie als Funktion
+     * angelegt hat -- die Literalsuche im ROM findet ihn bei 0x8c090cf8,
+     * in der Bildende-Routine 0x8c090c9c (_kmEndPass, _kmRender,
+     * _kmEndScene, dann):
+     *
+     *     if (DAT_8c14b428 || DAT_8c14b42c) (*0x8c189a28)();   // Tabelle anwenden
+     *     if (DAT_8c14b428 == 0) {
+     *         for (i = 0; i < 127; i++) ...;                   // flache Tabelle
+     *         FUN_8c159720(0xf00e); _kmSetFogTable(&flach);
+     *     }
+     *
+     * 0x8c189a28 liegt neben 0x8c189a24, dem installierten Setzer der
+     * 128er-Nebeltabelle aus API[166]s Kette. DAT_8c14b428 ist also der
+     * NEBELSCHALTER: 1 = die Leveltabelle gilt, 0 = jede Bild eine flache
+     * Tabelle. FUN_8c071c98 setzt ihn beim Levelstart auf 0, das Skript auf
+     * 1 -- 93 von 93 Korpusstellen uebergeben 1, direkt nach API[166].
+     * Das Sichern/Wiederherstellen um den Moduswechsel (FUN_8c08a434/948)
+     * ist „Nebel aus im Menue, danach zurueck".
+     *
+     * VERDRAHTET: kmySetFogEnabled(). API[166] schaltet seither nicht mehr
+     * selbst ein. */
+    int on165 = asb_pop_int(s);
+    kmySetFogEnabled(on165);
+    fprintf(stderr, "[asb] set_fog_enabled: %d\n", on165);
 }
 
 static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  set_fog(near, density, far, factor, r, g, b) */
@@ -7483,8 +9277,9 @@ static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  set_fog(near, dens
      * [0,1], dazu eine Farbe. 63 Skripte setzen das je einmal oder
      * zweimal -- der Nebel des Levels.
      *
-     * VERDRAHTET. Was Schub 4 bedeutet (Hoechstdeckung? Mischanteil?), ist
-     * NICHT belegt und wird deshalb nur protokolliert, nicht benutzt. */
+     * VERDRAHTET. (919) Schub 4 ist BELEGT: FUN_8c071618 fuellt die Tabelle
+     * mit Schub 2 bis `near`, Schub 4 ab `far`, linear dazwischen -- die
+     * HOECHSTdeckung (0,5 in S14_FA). kmySetFogCurve baut genau das. */
     int   b     = asb_pop_int(s);
     int   g     = asb_pop_int(s);
     int   r     = asb_pop_int(s);
@@ -7493,10 +9288,15 @@ static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  set_fog(near, dens
     float density = asb_pop_float(s);
     float near_d  = asb_pop_float(s);
 
-    kmySetFog(1, density, (float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
+    /* (625): der SCHALTER ist API[165], nicht dieser Handler -- hier werden
+     * nur die Parameter abgelegt, der Nebel bleibt, wie er ist. */
+    kmySetFog(kmyFogEnabled(), density, (float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
     kmySetFogRange(near_d, far_d);
-    fprintf(stderr, "[asb] set_fog: %.0f..%.0f Dichte %.4f Farbe (%d,%d,%d) "
-                    "[Faktor %.2f unbenutzt]\n", near_d, far_d, density, r, g, b, factor);
+    /* (919) FUN_8c071618: Schub 2 = Nebelanteil bis near, Schub 4 = ab far */
+    kmySetFogCurve(near_d, density, far_d, factor);
+    fprintf(stderr, "[asb] set_fog: %.0f..%.0f Anteil %.4f -> %.2f Farbe (%d,%d,%d) "
+                    "(Schalter: %s)\n", near_d, far_d, density, factor, r, g, b,
+            kmyFogEnabled() ? "an" : "aus, wartet auf API[165]");
 }
 
 static void api_167(asb_script_t *s)   /* [167] add_fog_volume(9 floats) -> handle — FUN_8c023f9c -> FUN_8c071af8 */
@@ -7547,9 +9347,34 @@ static void api_167(asb_script_t *s)   /* [167] add_fog_volume(9 floats) -> hand
      * das globale GL-Nebelmodell mit einer Farbe und zwei Entfernungen.
      * Ein ortsabhaengiges Nebelvolumen liesse sich nur erfinden, nicht
      * portieren. Was die neun Felder einzeln bedeuten, ist ohnehin nicht
-     * belegt -- `FUN_8c071700` sind 662 Zeilen FPU-Nebel. */
-    for (int i = 0; i < 9; i++) asb_pop_float(s);
-    asb_push_int(s, 0);
+     * belegt -- `FUN_8c071700` sind 662 Zeilen FPU-Nebel.
+     *
+     * (920) GEBAUT, beide Saetze oben sind ueberholt: seit (919) hat der
+     * Port die 128er-Tabelle, und FUN_8c071700 ist gehoben (66 Zeilen, nicht
+     * 662). FUN_8c023f9c legt die Schuebe so ab (Schub 1 = letztes Argument):
+     * 1 -> +0x20 Phasentempo, 2 -> +0xc Winkel (* 57,29578), 3 -> +0x24
+     * Wellenlaenge, 4 -> +0x18 Wellenhub, 5 -> +0x14 Staerke, 6 -> +0x10
+     * Reichweite, 7/8/9 -> +8/+4/+0 Mitte; +0x1c Phase = 0. Die Rechnung
+     * steht bei fog_volumes_tick() in kamui2.c. Auffaellig und wortgetreu
+     * uebernommen: die Reichweite wird gegen das QUADRAT des XZ-Abstands
+     * verglichen (FUN_8c011542 zieht keine Wurzel) -- 1200 heisst 34,6
+     * Einheiten, nicht 1200. */
+    float rec[10];
+    rec[8] = asb_pop_float(s);                 /* +0x20 */
+    rec[3] = asb_pop_float(s) * 57.29578f;     /* +0x0c, 0x8c02400c */
+    rec[9] = asb_pop_float(s);                 /* +0x24 */
+    rec[6] = asb_pop_float(s);                 /* +0x18 */
+    rec[5] = asb_pop_float(s);                 /* +0x14 */
+    rec[4] = asb_pop_float(s);                 /* +0x10 */
+    rec[2] = asb_pop_float(s);
+    rec[1] = asb_pop_float(s);
+    rec[0] = asb_pop_float(s);
+    rec[7] = 0.0f;                             /* +0x1c, 0x8c023fa6 */
+    int h = kmyFogVolumeAdd(rec);
+    fprintf(stderr, "[asb] add_fog_volume: Mitte (%.0f, %.0f, %.0f) Reichweite %.0f (r %.1f) Staerke %.3f "
+                    "Hub %.3f Wellenlaenge %.0f Winkel %.2f Tempo %.0f -> Kennung %d\n",
+            rec[0], rec[1], rec[2], rec[4], sqrtf(rec[4] > 0 ? rec[4] : 0), rec[5], rec[6], rec[9], rec[3], rec[8], h);
+    asb_push_int(s, h);
 }
 
 static void api_168(asb_script_t *s)   /* [168] remove_fog_volume / remove_pooled_effect(handle) (tentative) — FUN_8c024038 -> FUN_8c071b78 */
@@ -7562,9 +9387,18 @@ static void api_168(asb_script_t *s)   /* [168] remove_fog_volume / remove_poole
      * decrements the live count. No return value. Ground-truthed via
      * FUN_8c024038 -> FUN_8c071b78. Pop the value (previous stub popped
      * nothing — same bug class as API[397] etc.); no such pool exists
-     * on this port. */
-    asb_pop_int(s);
+     * on this port.
+     *
+     * (920) GEBAUT: kmyFogVolumeRemove(), dieselbe Suche und dasselbe
+     * Nachruecken. */
+    kmyFogVolumeRemove(asb_pop_int(s));
 }
+
+/* API[169] / Enemy_InitializeSystem: DAT_8c14b0c8, the roster capacity the
+ * level asked for; API[196]: DAT_8c14b3e4, the type-table capacity. -1 = not
+ * asked yet (the DC would have no table at all). Reset with the roster. */
+static int g_enemy_capacity = -1;
+static int g_enemy_type_capacity = -1;
 
 static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c  init_enemy_system */
 {
@@ -7588,8 +9422,15 @@ static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c  init_enemy_system 
      * init machinery, not an edge case. No enemy-roster system exists
      * on this port, so pop the value to keep the stack balanced
      * (previous stub already had the correct 1-int pop shape). Ground-
-     * truthed via FUN_8c02418c/FUN_8c056c4c. */
-    asb_pop_int(s);
+     * truthed via FUN_8c02418c/FUN_8c056c4c.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (628): die Liste gibt es seit
+     * API[173]s Objekten; was hier fehlte, war ihre KAPAZITAET. Die Zahl
+     * geht nach g_enemy_capacity, und API[173] weist ab, was darueber
+     * liegt -- mit der Fehlermeldung des ROM. Der Korpus fragt 1..7 an. */
+    g_enemy_capacity = asb_pop_int(s);
+    if (g_enemy_capacity > 64) g_enemy_capacity = 64;   /* ASB_MAX_ENEMY_SPAWNS, defined below */
+    fprintf(stderr, "[asb] Enemy_InitializeSystem: capacity %d\n", g_enemy_capacity);
 }
 
 static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  reset_all_enemies_and_alert -- was "scene_advance" */
@@ -7621,8 +9462,17 @@ static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  reset_all_enemies_
      * NOT wired: this port has no enemy record, no room registry and no
      * global alert level to reset -- `src/object.c`'s GameObject carries
      * none of those fields.  Correct empty shape already; the value of
-     * this pass is the name, not an implementation. */
+     * this pass is the name, not an implementation.
+     *
+     * BUILT (773).  The refusal had aged: the port has the enemy records
+     * (g_enemy_spawns), the room registry (g_asb_rooms) and the alert
+     * level (hud_radar).  Where the corpus calls it: all 17 sites are in
+     * the LICENCE levels -- at level start just before enter_room, and in
+     * LICENCE_AA02/A04/B04/C04's event-0x1e handler (the alarm): spotted
+     * -> reset, then API[181]/[175] put four guards back and the test
+     * starts over.  See asb_reset_all_enemies(). */
     (void)s;
+    asb_reset_all_enemies();
 }
 
 static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc  reset_enemy */
@@ -7755,6 +9605,21 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profi
     p->ballistics = p->weapon - 1;
 
     p->ppf_loaded = ppf_resolve_and_load(name, &p->ppf);
+    if (p->ppf_loaded && save_game_ngplus() > 0) {
+        /* (963) FUN_8c06c05c: Tag 4 += 0.15 N (0x8c06c272), Tag 10 =
+         * atoi - 5 N (0x8c06c2d6), N = 0x8c238738 -- beim PARSEN, also vor
+         * der Skriptvorgabe von API[172] */
+        int n = save_game_ngplus();
+        if (PPF_HAS(&p->ppf, 4))  p->ppf.cover_bias += 0.15f * (float)n;
+        if (PPF_HAS(&p->ppf, 10)) p->ppf.reaction_frames -= 5 * n;
+        /* (1243) Tag 2 (Lebenspunkte) += 15 N -- 0x8c06c0f8 `(float)(N*0xf)`,
+         * im Pruefstand bei N = 1/3/5 ueber alle 100 Profile bestaetigt.
+         * HH_NGPLUS_HP_OLD=1 = ohne. */
+        if (PPF_HAS(&p->ppf, 2) && !getenv("HH_NGPLUS_HP_OLD")) p->ppf.max_health += 15.0f * (float)n;
+    }
+    /* (1243) FUN_8c06c05c Fall 10: ergibt atoi - 5N genau 0, wird +1 daraus
+     * (Tag-10-Werte 10/15/20 treffen das bei NG+ 2/3/4) */
+    if (p->ppf_loaded && PPF_HAS(&p->ppf, 10) && p->ppf.reaction_frames == 0) p->ppf.reaction_frames = 1;
     if (p->ppf_loaded) {
         /* Both second sources the DC applies AFTER parsing the file. */
         if (cover_ovr != -1)
@@ -7821,6 +9686,202 @@ typedef struct {
     /* Der objman-Platz des gespawnten Modells, -1 = keines. Das ist die
      * DC-Entsprechung von `enemy+0x1c`, was API[176] zurueckgibt. */
     int   object;
+    /* (639) `_DAT_8c23054c[i]`: die Ambientezone, in der dieser Gegner im
+     * letzten Bild stand (0 = keine) -- FUN_8c04ec14s Gegnerschleife. */
+    int   zone;
+    /* (642) enemy+0x10, die Gesundheit -- beim Spawn aus .PPF-Tag 2
+     * (`max_health`); `dead` = Zustandsbyte +0xd == 5 nach dem Ziel
+     * `Die` (FUN_8c0648a4), das auch +0x4c5c ("aus dem Spiel") setzt. */
+    float hp;
+    int   dead;
+    /* (644) Trefferreaktion: die Ruheklammer, zu der der Gegner nach der
+     * einmaligen Reaktionsklammer zurueckkehrt, und ob eine laeuft. */
+    char  idle_clip[128];
+    int   reacting;
+    /* (645) Gun_Attack, port-side: frames the player has been in sight
+     * (reaction_frames gate), frames until the next shot. */
+    int   sees_player;
+    int   seen_frames;
+    int   fire_cooldown;
+    /* (648) Patrol along the AGD path API[173] named: path index in the
+     * level's .AGD (-2 = not looked up yet, -1 = none), the point being
+     * walked to and the one just left, and whether the walk clip runs. */
+    int   patrol_idx;
+    int   patrol_node;
+    int   patrol_prev;
+    int   walking;
+    /* (652)/(653) Switched off.  (652) read `8 31` at the head of a
+     * Default block as subgoal "Deactivate" -- wrong vocabulary: 31 =
+     * 0x1f is Set_Focus in FUN_8c05c234's switch; Deactivate is 0x1d and
+     * its argument picks Deactivate (0) / Activate.  Now only that
+     * subgoal sets or clears the flag; the sleeper sleeps because his
+     * Default block walks him to the bed and sits him down (goal 16
+     * Sit_and_Sleep), and he wakes the DC way: Noticed_Hero outranks it. */
+    int   inactive;
+    int   fh_went;              /* (931) enemy+0x4bd8: FindHero war schon an der Alarmposition */
+    int   fh_point;             /* (931) enemy+0x58: der belegte Suchpunkt, -1 = keiner */
+    int   fh_look;              /* (931) Rest des Umsehens am Suchpunkt (KI-Takte) */
+    int   fh_then49;            /* (936) Investigate: bei diesem Rest folgt Anim 49 */
+    int   dodge_state;          /* (938) Ziel 12: 0 = noch nicht entschieden, 1 = weicht aus, 2 = fertig */
+    int   dodge_ticks;          /* (938) Rest des Ausweichclips (KI-Takte) */
+    float dodge_step[2];        /* (938) XZ-Verschiebung je KI-Takt */
+    int   lying;                /* (941) liegt nach Fall_Down: kein Rueckfall auf den Ruheclip */
+    float shot_dir[3];          /* (946) +0x4bc4: Flugrichtung des letzten Betaeubungsschusses */
+    int   shot_dir_valid;
+    int   fall_heavy;           /* (946) +0x4c58: 1 nach einer Explosion (0x8c05b7b8), 0 sonst */
+    unsigned char seen_down[ASB_MAX_ENEMY_SPAWNS];  /* (947) +0x4bc8[j]: Kamerad j liegend schon bemerkt */
+    float down_pos[3];          /* (947) +0x4bb0 fuer Ziel 44: wo der Kamerad liegt */
+    int   hit_count;            /* (948) +0x4be0: Treffer seit dem letzten Unterziel 0x37 */
+    float hit_dir[3];           /* (948) +0x4bc4 dauerhaft: Flugrichtung des letzten Treffers */
+    int   hit_dir_valid;
+    int   stumble_push;         /* (1013) +0x4c6c: Jacks Stoss -> immer Clip 37 */
+    int   g2_rolled;            /* (942) Ziel 2: der Granatenwurf ist fuer diesen Eintritt gewuerfelt */
+    int   throw_ticks;          /* (942) Rest des Wurfclips; > 0 = wirft gerade */
+    int   throw_release;        /* (942) bei diesem Rest geht die Granate los */
+    float danger_pos[3];        /* (943) enemy+0x4c70: die Granate, vor der er flieht */
+    int   danger_kind;          /* (952) +0x4d10: 0 Granate, 2 Mine, (967) 1 Rakete */
+    float danger_r2;            /* (967) +0x4c7c: Fluchtradius^2 (Granate/Mine 550^2) */
+    int   missile_seen;         /* (967) +0x4d00: FUN_8c01df60 hat die Rakete erfasst */
+    int   missile_mode;         /* (967) +0x4d08: 0 offen, 1 fliehen, 2 ausrollen (FUN_8c065754) */
+    int   missile_dodge;        /* (967) +0x4d0c: FUN_8c05db10s Ergebnis */
+    unsigned char mine_seen[MINE_POOL_SLOTS];   /* (952) +0x4cd4[k] */
+    unsigned char mine_asked[MINE_POOL_SLOTS];  /* port: FUN_8c09d8c4 fuer diesen Ausloeser schon gefragt */
+    int   flee_node;            /* (943) der Nachbarknoten, zu dem er gerade flieht, -1 = keiner */
+    float near_ticks;           /* (944) enemy+0x4c64: Takte mit dem Helden unter 200 */
+    unsigned char gr_seen[GRENADE_POOL_SLOTS];  /* (949) +0x4cbc[i]: Granate i gesehen */
+    int   tactic;               /* (956) +0x4c84: 0 unentschieden, 1 Action Point, 2 Normal Attack */
+    int   ap;                   /* (956) +0x4c34: Pool-Index des belegten Deckungspunkts, -1 */
+    int   ap_step;              /* (956) Port: Schritt im Deckungsablauf */
+    int   ap_kind;              /* (956) gewaehltes Verhalten 1/2/4/8/16/32 */
+    int   ap_ticks;
+    int   ap_shots;
+    int   ap_fire_cd;
+    int   ap_firing_run;        /* (956) FUN_8c063aac: Anlauf mit FIRE_FOREVER */
+    int   ap_replan;            /* (970) 1 = der Planer FUN_8c0641cc laeuft (alle Schlangen leer) */
+    int   g2_approach;          /* (970) Normal Attack laeuft heran (Get_Within_Firing_Range) */
+    int   ap_step_straight;
+    int   ap_go_cap;            /* (960) Zeitgrenze des laufenden Go_To, 0 = keine */
+    int   ap_stuck;
+    int   ap_away;
+    float ap_roll[2];           /* (957) Schritt je Takt der Ausweichrolle */
+    int   ap_next;              /* (958) Schritt nach Wurf + Do_Nothing */
+    int   ap_between;           /* (960) +0x4cb8 aus dem Waehler */
+    int   walk_limit, walk_count;   /* (962) Teilziel +0x30 / +0x34 */
+    int   ap_crouched;          /* (956) aiobj+0x330 */
+    char  ap_saved_idle[128];
+    float whiz_s;               /* (945) enemy+0x4bd0: Rest des Vorbeiflieger-Fensters (s) */
+    int   fall_clip;            /* (941) enemy+0x4ba4: der Fallclip, Get_Up waehlt danach */
+    /* (653) The directive machine (enemy_directive.h) and the state the
+     * port's subgoal executors keep: a walk target (subgoals Go To /
+     * Get To / Get Within Firing Range / Get To Last Seen), an aim point
+     * (Turn Towards), the hero's last-known position (enemy+0x4bb0),
+     * the hit window for the Stumble message, and firing modes. */
+    EnemyDirective dir;
+    int   has_dir;
+    float walk_target[3];
+    int   walk_active;          /* 0 none, 1 point, 2 player range, 3 last seen */
+    int   walk_hold;            /* (702) frames a given-up walk still counts as busy */
+    int   walk_queue;
+    float walk_tol;
+    float walk_speed;
+    float aim_point[3];
+    int   aim_point_set;
+    int   aim_at_player;
+    float last_seen[3];
+    int   last_seen_valid;
+    int   hit_window_frames;
+    int   hit_window_count;
+    int   fire_forever;
+    int   gun_attack_frames;
+    int   sit_clip;             /* Sit Down / Sleep: the idle clip is a sit/sleep clip now */
+    int   weapon_ready;         /* (664) subgoal 7 Ready Weapon: STAND_WEAPON / WALK_WEAPON clips */
+    int   run;                  /* (664) combat goals run (_RUN clip) instead of walking */
+    char  stand_clip[128];      /* the idle clip from the spawn, to come back to after sitting */
+    int   los_cached;           /* (823) enemy+0xe8, the sight line, refreshed on the enemy's 8-tick slot */
+    int   sphere_cached;        /* (823) enemy+0xec, the sight sphere, same slot */
+    uint32_t perc_acc;          /* (824) perception ORed over the frames between two AI ticks */
+    int   run_goal_last;        /* (824) the last tick's goal gate */
+    /* (655) Navigation over the search-path graph (enemy+0x30 on the DC):
+     * the path index (-2 = not looked up), the node counted as reached,
+     * and the waypoint being walked to. */
+    int   search_idx;
+    int   nav_node;
+    float nav_wp[3];
+    int   nav_wp_valid;
+    float stuck_pos[3];         /* straight-line walks have no A*: a wall ends them */
+    int   stuck_frames;
+    float stuck_best;           /* best distance to the target so far, and that target */
+    float patrol_best; int patrol_best_node; int patrol_stuck;
+    int   patrol_halt;          /* (751) Restbilder des Halts */
+    int   patrol_halted_here;   /* schon an DIESEM Knoten gehalten */
+    float fail_tgt[3]; int fail_frames;   /* a target given up on, and for how long */
+    float stuck_best_tgt[3];
+    float home_yaw;             /* (773) enemy+0x4c9c: API[175] without the >360 flag writes it */
+    float guard_pos[3];         /* (935) enemy+0x4b94: Spawnort (0x8c057e52), Unterziel 0x2a schreibt ihn neu */
+    float guard_yaw;            /* (935) enemy+0x4b90: FUN_8c05b8a0 schreibt ihn mit +0x4c9c, 0x2a mit dem Blick */
+    float notice_ticks;         /* (811) enemy+0x4bcc: noticed for this many 30-Hz ticks */
+    float sense_ticks;          /* (813) enemy+0x4c68: bumped by the hero, senses him at 0 */
+    /* (875) enemy+0x4d30 (API[26] sperrt die Farbe) und +0x4d34 (die
+     * 2-Takt-Hysterese von FUN_8c09326c). Beim Anlegen 0 (FUN_8c056dd8). */
+    int   texa_locked;
+    int   texa_hold;
+    /* (921) enemy+0x4d14/18/1c/20, API[202] (FUN_8c024948): 0 = Treffer
+     * ganz ueberhoeren (FUN_8c05b28c), 1 = kein Schaden im Trefferweg
+     * (FUN_8c05b1f4), im Explosionsweg dagegen Schaden TROTZ globaler
+     * Sperre (FUN_8c05b70a); 2/3 = Zielvorhalt (FUN_8c0ddda4), hier nur
+     * gespeichert. Beim Anlegen 0. */
+    int   ai_override[4];
+    /* (925) enemy+0x38: drei Pfadplaetze. Das Anlegen (FUN_8c0571f4)
+     * setzt Platz 0 = Patrouillenpfad (+0x24, 0x8c057320) und Platz 1 =
+     * zweiter Pfad (0x8c057404); API[179] belegt einen Platz, API[180]
+     * schaltet die Patrouille darauf um. */
+    char  path_slot[3][32];
+    /* (1075) aiobj+0x164 the rounds left, +0xd8/+0xdc reloading and its
+     * frame (asb_enemy_reload_*) -- 0 at creation: the magazine is filled
+     * when the weapon is drawn (FUN_8c06877c), here on the first shot. */
+    int   mag_drawn, ammo, reload_on, reload_n;
+    float reload_f;
+    char  reload_clip[64];      /* (1101) the RELOAD clip, layered over slots 0..14 */
+    int   reload_layered, reload_layer_hits;
+    char  reload_path[128];     /* (1101) re-appended when a clip change replaced the set */
+    float flame_t;              /* (1076) seconds the muzzle flame still shows */
+    int   fire_clip_ticks;      /* (1096) the FIRE_MID clip's frames - 1 (ai+0xd0 runs through it) */
+    int   burst_shots;          /* (1096) shots of the running Mp5 burst */
+    float fire_wait;            /* (1096) 30-Hz ticks until FIRE_FOREVER's next Fire may run */
+    long  fire_wait_tick;       /* (1096) s_tick30 of the last countdown */
+    float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
+    RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
+    int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
+    float yaw_cur, yaw_mid;     /* (1114) FUN_8c0fa798's ai+0x74 / ai+0x7c */
+    float yaw_pos[2];           /* position at the last filter step (teleport test) */
+    int   yaw_init;
+    float fire_frame;           /* (1102) aiobj+0xd0 through FIRE_MID, < 0 = no shot running */
+    float aim_height;           /* (1102) aiobj+0x23c: elevation to the target / 35 deg */
+    int   aim_layered;          /* (1102) FIRE_* clips appended, the shot is a layer */
+    char  aim_clip[3][48];      /* LOW, MID, HIGH (weapon rows +0x08/+0x0c/+0x10) */
+    char  wiggle_clip[48];      /* (1119) weapon row +0x14 (WIGGLE), bare name; "" = none */
+    char  wiggle_path[160];
+    int   wiggle_tried;
+    float wig_walk, wig_run;    /* (1119) ai+0x9c / ai+0xa4 */
+    float wig_phase;            /* (1119) ai+0xc8 = gait phase ai+0x30 + 0.25 */
+    float split_cache[4][4];    /* (1121) slots 0/1: locomotion and buf */
+    int   flinch_on, flinch_up; /* (1122) ai+0x2c8 / +0x2d8 > 0 */
+    float flinch_w;             /* (1122) ai+0x2d4 */
+    char  flinch_clip[48];      /* SHOT_FRONT / SHOT_BACK (clip 17/18), bare */
+    char  flinch_path[160];
+    int   ov_on, ov_n, ov_frame, ov_n_out;  /* (1123) the upper-body overlay ai+0x13c: on, clip frames, +0x148 */
+    float ov_w, ov_rate;        /* +0x13c, +0x140 */
+    float other_w;              /* (1125) ai+0x108, the full-body Play_Other_Anim weight */
+    float turn_t, turn_last;    /* (1126) ai+0x98 = yaw step / 6 deg, last tick's yaw */
+    float turn_ph[2];           /* the two gait phases of the turning step */
+    int   turn_init, turn_walking;  /* turn_walking: |ai+0x9c| >= 0.9 (0x8c066816) */
+    char  turn_clip[3][48];     /* STAND, WALK, WALK_WEAPON (clips 0, 2, 3) */
+    char  turn_path[3][160];
+    int   focus_on;             /* (1127) gegner+0x44 = 2: facing the hero while walking */
+    int   focus_clip;           /* the sector clip in use: 0 none (forward), 1..6 */
+    float focus_prev[2];        /* last frame's position (the walk direction) */
+    char  ov_clip[48], ov_path[160];
+    int   fire_wait_seen;
 } AsbEnemySpawn;
 
 /* Gegnergriffe liegen in einem EIGENEN Zahlenbereich, weit oberhalb jedes
@@ -7835,8 +9896,9 @@ typedef struct {
  * Eintrag im gemounteten Archiv wirklich existiert. */
 static const char *asb_named_res_ahf_path(int handle)
 {
-    if (handle <= 0 || handle > g_named_res_count) return NULL;
-    const char *p = g_named_res[handle - 1].ahf;
+    int ix = asb_named_res_idx(handle);
+    if (ix < 0) return NULL;
+    const char *p = g_named_res[ix].ahf;
     return (p && p[0]) ? p : NULL;
 }
 
@@ -7848,8 +9910,9 @@ static const char *asb_named_res_ahf_path(int handle)
  * entstuende ein Objekt ganz ohne Geometrie -- gemessen, nicht vermutet. */
 static int asb_named_res_archive(int handle, char *out, size_t n)
 {
-    if (handle <= 0 || handle > g_named_res_count) return 0;
-    const char *p = g_named_res[handle - 1].path;
+    int ix = asb_named_res_idx(handle);
+    if (ix < 0) return 0;
+    const char *p = g_named_res[ix].path;
     if (!p || !p[0]) return 0;
     const char *a = strchr(p, '/');
     if (!a) return 0;
@@ -7861,6 +9924,17 @@ static int asb_named_res_archive(int handle, char *out, size_t n)
     memcpy(out, a, len);
     out[len] = 0;
     return 1;
+}
+
+/* (869) Aus welchem Indexraum ein Typgriff stammt -- dieselbe Reihenfolge
+ * wie asb_type_model_bounds() unten, ohne das Modell zu laden. */
+static int asb_type_space_of(int handle)
+{
+    if (asb_named_res_ahf_path(handle)) return OBJTYPE_SPACE_NAMEDRES;
+    if (handle > 0 && handle <= ASB_VEHICLE_SLOTS &&
+        g_vehicle_types[handle - 1].registered)
+        return OBJTYPE_SPACE_VEHICLE;
+    return OBJTYPE_SPACE_NONE;
 }
 
 /* Die XZ-Huellbox des Modells hinter einem Typgriff -- die Portfassung von
@@ -7901,17 +9975,24 @@ static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
     int ok = aob_load(path, m);
     if (swapped) game_ahf_swap_restore();
 
-    if (ok && m->vertex_count > 0) {
-        bmin[0] = bmax[0] = m->vertices[0].x;
-        bmin[1] = bmax[1] = m->vertices[0].z;
-        for (int i = 1; i < m->vertex_count; i++) {
+    /* (874) Nur die POIN-Reihe des ERSTEN Unterobjekts, wie FUN_8c03eefc
+     * (`**(typ+8)`, +0x3c/+0x50). Vorher lief diese Schleife ueber ALLE
+     * Vertices -- die Raeder und uebrigen Unterobjekte in ihren eigenen,
+     * unverschobenen Raeumen --, und die Quader wurden unsymmetrisch und zu
+     * gross (Cadillac z -462..405 statt -118..405). */
+    int v0 = m->first_poin_count > 0 ? m->first_poin_start : 0;
+    int v1 = m->first_poin_count > 0 ? v0 + m->first_poin_count : m->vertex_count;
+    if (ok && v1 > v0) {
+        bmin[0] = bmax[0] = m->vertices[v0].x;
+        bmin[1] = bmax[1] = m->vertices[v0].z;
+        for (int i = v0 + 1; i < v1; i++) {
             float x = m->vertices[i].x, z = m->vertices[i].z;
             if (x < bmin[0]) bmin[0] = x;
             if (x > bmax[0]) bmax[0] = x;
             if (z < bmin[1]) bmin[1] = z;
             if (z > bmax[1]) bmax[1] = z;
         }
-        if (out_verts) *out_verts = m->vertex_count;
+        if (out_verts) *out_verts = v1 - v0;
     } else {
         ok = 0;
     }
@@ -7923,10 +10004,151 @@ static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
 static AsbEnemySpawn g_enemy_spawns[ASB_MAX_ENEMY_SPAWNS];
 static int           g_enemy_spawn_count = 0;
 
+/* (875) FUN_8c0218f4 nach FUN_8c05b92a: gehoert der Griff einem Gegner,
+ * enemy+0x4d30 = 1 -- seine Farbe folgt nicht mehr dem Zustand. */
+static void asb_enemy_lock_texa(int handle)
+{
+    for (int i = 0; i < g_enemy_spawn_count; i++)
+        if (g_enemy_spawns[i].object == handle) g_enemy_spawns[i].texa_locked = 1;
+}
+
+/* (668) The CHECKPOINT.  FUN_8c0dc9a8 (API[58]'s body, also run by the
+ * level change FUN_8c0954b4 after event 0xe) copies into a save block:
+ * HP/armour (0x8c2e1ab0/b4), the entry transform (0x8c248374/364), the
+ * condition-flag banks (0x8c235958, 0x1840), the numbered bytes
+ * (0x8c237198, 0x40), the LOAT-side coordinate table (0x8c242200,
+ * 0x1400), the ammo pool and both item halves (0x8c247344 / 0x8c246344 /
+ * 0x8c246b44), the weapon records (0x8c2e1e3c, 0x318) and the current
+ * weapon -- refused while bank 0xbc bit 0 (the S52 bomb countdown) is set.
+ * FUN_8c0dcc50 (the Game Over screen's "Continue") puts them back IN
+ * PLACE: HP = max, the entry transform re-staged, every dynamic object to
+ * its placement (FUN_8c055294 over the 0x2c records) and re-lit, every
+ * object's byte +3 = 1, the enemy/door/item subsystems reset, then
+ * event 7 to every script (FUN_8c0dc7e4(-4, 7, 0, 0)) -- the same
+ * "level is here, build it up" broadcast a fresh load gets -- and the
+ * scripts keep their state.  FUN_8c0dcb04 is the variant that also
+ * reloads the scene (only "S52_FA" under the bomb flag).
+ *
+ * Port: flags, bytes, inventory and the entry transform travel; HP comes
+ * back full; the enemies are reset to their spawn records; rigid bodies
+ * and doors are NOT reset (no per-placement copy of them is kept). */
+static uint32_t    g_ck_cond[ASB_COND_RECORDS][8];
+static signed char g_ck_numbered[ASB_NUMBERED_FLAGS];
+static float       g_ck_pos[3], g_ck_yaw;
+static int         g_ck_valid;
+
+void asb_checkpoint_save(void)
+{
+    if (asb_cond_flag_get(0xbc, 0)) {
+        fprintf(stderr, "[checkpoint] refused: bank 0xbc bit 0 (bomb countdown) is set\n");
+        return;
+    }
+    memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
+    memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
+    inventory_checkpoint_save();
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    if (g_asb_scripted_anchor_valid) {
+        g_ck_pos[0] = g_asb_scripted_anchor[0]; g_ck_pos[1] = g_asb_scripted_anchor[1]; g_ck_pos[2] = g_asb_scripted_anchor[2];
+    } else if (pl) {
+        g_ck_pos[0] = pl->pos[0]; g_ck_pos[1] = pl->pos[1]; g_ck_pos[2] = pl->pos[2];
+    }
+    g_ck_yaw = pl ? pl->rot[1] : 0.0f;
+    g_ck_valid = 1;
+    fprintf(stderr, "[checkpoint] saved: flags, %d items, entry (%.0f, %.0f, %.0f)\n",
+            inventory_slot_count(), g_ck_pos[0], g_ck_pos[1], g_ck_pos[2]);
+}
+
+static int           g_enemy_kill_count  = 0;   /* _DAT_8c2388e0 (642) */
+int asb_checkpoint_restore(void)
+{
+    if (!g_ck_valid) return 0;
+    memcpy(g_asb_cond_flags, g_ck_cond, sizeof(g_ck_cond));
+    memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
+    inventory_checkpoint_restore();
+    player_hp_heal(player_hp_max());                 /* _DAT_8c2e1ab0 = _DAT_8c2e1aac */
+    /* The enemies: back to their spawn records, full health, in play. */
+    int reset = 0;
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        GameObject *o = asb_resolve_obj(e->object);
+        if (!o) continue;
+        obj_set_pos(o, e->pos[0], e->pos[1], e->pos[2]);
+        o->phys_last_safe_valid = 0;
+        o->render_mode = 0;
+        o->flags |= OBJ_FLAG_VISIBLE | OBJ_FLAG_ACTIVE;
+        e->dead = 0;
+        e->hp = 40.0f;
+        if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+            g_asb_enemy_profiles[e->profile].ppf_loaded &&
+            g_asb_enemy_profiles[e->profile].ppf.max_health > 0.0f)
+            e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
+        e->reacting = 0; o->anim_once = 0;
+        e->mag_drawn = 0; e->reload_on = 0;              /* (1075) a fresh weapon */
+        if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
+        if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
+        e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
+        e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
+        e->fail_frames = 0; e->stuck_best = 0.0f; e->last_seen_valid = 0;
+        if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
+        reset++;
+    }
+    asb_enemy_alerts_reset();
+    hud_radar_set_alert(0);
+    /* (687) the DOOR and ITEM table walks, after the flag memcpy */
+    int doors = agd_door_reinit_all();
+    int items = agd_item_revive_all();
+    /* and of the six subsystem resets that follow: FUN_8c073ee4 (the kill
+     * counters), FUN_8c0d7a34 (the projectile pool), FUN_8c0ced40 (every
+     * script's timer queue emptied -- a delay armed before the death does
+     * not fire into the restored level).  FUN_8c0570b4/06f50c are the
+     * enemy tables (above), FUN_8c048724 the push grids (push_grid_restore). */
+    g_enemy_kill_count = 0;
+    projectile_reset_all();
+    crate_push_reset();                               /* (693) before the crates move back */
+    int crates = push_grid_restore();                 /* FUN_8c048724 */
+    int timers = 0;
+    if (g_asb_manager)
+        for (int i = 0; i < g_asb_manager->count; i++)
+            if (g_asb_manager->scripts[i]) { asb_script_cancel_scheduled(g_asb_manager->scripts[i]); timers++; }
+    fprintf(stderr, "[checkpoint] %d doors re-initialised, %d items back in view, %d crates on their start cells, projectiles cleared, timers of %d scripts dropped\n",
+            doors, items, crates, timers);
+    g_entry_camera_slot = -1;
+    asb_set_entry_transform(g_ck_pos, g_ck_yaw);
+    {
+        extern void asb_manager_request_level_start(asb_manager_t *m);
+        if (g_asb_manager) asb_manager_request_level_start(g_asb_manager);   /* event 7 to every script */
+    }
+    fprintf(stderr, "[checkpoint] restored: flags, inventory, %d enemies reset, entry (%.0f, %.0f, %.0f), event 7 requested\n",
+            reset, g_ck_pos[0], g_ck_pos[1], g_ck_pos[2]);
+    return 1;
+}
+
+/* (667) FUN_8c05cb68: one mailbox message to every live enemy (the hero's
+ * death posts HeroDied 0x400000 this way). */
+void asb_enemy_post_all(uint32_t bits)
+{
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->dead || !e->has_dir) continue;
+        enemy_directive_post(&e->dir, bits);
+    }
+}
+
+GameObject *asb_enemy_spawn_object(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return NULL;
+    return asb_resolve_obj(g_enemy_spawns[idx].object);
+}
+
 void asb_enemy_spawns_reset(void)
 {
     memset(g_enemy_spawns, 0, sizeof(g_enemy_spawns));
     g_enemy_spawn_count = 0;
+    laser_sight_reset();           /* (903) Tabelle 0x8c2475f8 + aiobj+0xb0 */
+    enemy_alert_window_reset();    /* (812) FUN_8c0570b4: DAT_8c14b0dc = 0 */
+    g_enemy_kill_count  = 0;    /* FUN_8c073ee4 */
+    g_enemy_capacity = -1;
+    g_enemy_type_capacity = -1;
 }
 
 int asb_enemy_spawn_count(void) { return g_enemy_spawn_count; }
@@ -7939,6 +10161,4326 @@ int asb_enemy_spawn_at(int i, float out_pos[3], int *behaviour, int *profile)
     if (behaviour) *behaviour = e->behaviour;
     if (profile)   *profile   = e->profile;
     return 1;
+}
+
+/* (642) Enemy health and death -- the chain the ROM runs from a projectile
+ * hit to a cleared room:
+ *
+ *   FUN_8c0d8410  projectile hit -> enemy whose +0x1c is the struck object
+ *   FUN_8c05b28c  "living enemy hit": FUN_8c05d57c(enemy) == 0 (state +0xd
+ *                 not 4/5/0x18), broadcast 0x21(enemy, variant), alert bits,
+ *                 then FUN_8c05b1f4(enemy, damage)
+ *   FUN_8c05b1f4  enemy+0x10 -= damage; if !(+0x10 > 0): under two boss
+ *                 conditions clamp to 1.0, else FUN_8c05dd9c(enemy, 0x8) --
+ *                 the Died bit
+ *   FUN_8c0648a4  goal Die: state +0xd = 5, broadcast 0x10(enemy, 0),
+ *                 kill counter _DAT_8c2388e0++  (FUN_8c0df116 is the second
+ *                 way in, subgoal 0x29, and passes arg1 = 1)
+ *   FUN_8c0e66c4  enemy+0x4c5c = 1: out of play for the room scanner
+ *   FUN_8c06f1e8  every member of the current room out of play -> flag bank
+ *                 0xbe, broadcast 0x22(room)  (respawn budget: none here)
+ *
+ * The death clip: the goal plays the type's fall animation; this port
+ * picks the manifest clip whose name contains "FALL" and holds its last
+ * frame (object.c, anim_once). */
+
+int asb_enemy_index_for_object(int obj_slot)
+{
+    if (obj_slot < 0) return -1;
+    for (int i = 0; i < g_enemy_spawn_count; i++)
+        if (g_enemy_spawns[i].object == obj_slot) return i;
+    return -1;
+}
+
+/* (906) enemy+0x4c8c, die Alarmkategorie 0..3, nach der FUN_8c0b2758 den
+ * Radarpunkt aus 0x8c25ba68 faerbt. */
+int asb_enemy_alert_category(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    int c = g_enemy_spawns[idx].dir.category;
+    return (c >= 0 && c <= 3) ? c : 0;
+}
+
+static void asb_room_note_enemy_down(int enemy_handle);
+void asb_room_respawn_tick(float dt);
+void asb_api570_probe(void);   /* (755) */
+void asb_room_replace_probe(void);   /* (770) */
+void asb_api170_probe(void);         /* (773) */
+void asb_shoot_probe(void);          /* (776) */
+void asb_api185_probe(void);         /* (779) */
+static void asb_enemy_reset_home(AsbEnemySpawn *e);
+
+static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage);   /* (966) */
+static void asb_enemy_die(int idx, int variant)
+{
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->dead) return;
+    e->dead = 1;
+    e->hp   = 0.0f;
+    int handle = ASB_ENEMY_HANDLE_BASE + idx;
+    GameObject *o = asb_resolve_obj(e->object);
+    const char *clip = NULL;
+    if (o) {
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        if (model) clip = objtype_find_clip_like_t(e->res_handle, model, "FALL");
+        if (clip) { obj_play_anim(o, clip, 0); o->anim_once = 1; }
+        else       obj_stop_anim(o);
+        hud_radar_set_enemy_alert(e->object, 0);
+    }
+    g_enemy_kill_count++;
+    hud_radar_blip_remove(handle);      /* the contact goes with the enemy */
+    fprintf(stderr, "[asb] enemy %d died (%s): event 0x10, kill %d, clip %s\n",
+            idx, variant ? "subgoal 0x29" : "goal Die", g_enemy_kill_count,
+            clip ? clip : "none");
+    asb_manager_dispatch_all(g_asb_manager, 0x10, (uint32_t)handle, (uint32_t)variant);
+    asb_room_note_enemy_down(handle);
+}
+
+int asb_enemy_stun_hit(int obj_slot, const float vel[3])
+{
+    int idx = asb_enemy_index_for_object(obj_slot);
+    if (idx < 0) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->dead) return 1;                     /* FUN_8c05d57c: kein Treffer im Zustand 5 */
+    if (vel) { memcpy(e->shot_dir, vel, sizeof(e->shot_dir)); e->shot_dir_valid = 1;
+               memcpy(e->hit_dir, vel, sizeof(e->hit_dir)); e->hit_dir_valid = 1; }
+    e->fall_heavy = 0;
+    if (e->has_dir) {
+        enemy_directive_post(&e->dir, 0x10000000u);
+        if (hud_radar_get_alert() > 1) enemy_directive_post(&e->dir, 0x10000u);
+    }
+    fprintf(stderr, "[asb] enemy %d stunned (Alarm %d)\n", idx, hud_radar_get_alert());
+    return 1;
+}
+
+static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front);   /* (1122) */
+static int  asb_enemy_flinch_on(void);
+int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
+{
+    int idx = asb_enemy_index_for_object(obj_slot);
+    if (idx < 0) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->dead) return 0;                     /* FUN_8c05d57c: state 5 takes no hits */
+    if (e->ai_override[0]) return 1;           /* (921) FUN_8c05b28c 0x8c05b2d0: +0x4d14 -> rts */
+    int handle = ASB_ENEMY_HANDLE_BASE + idx;
+    asb_manager_dispatch_all(g_asb_manager, 0x21, (uint32_t)handle, (uint32_t)variant);
+    if (variant == 0) {
+        /* FUN_8c05b28c, param_7 == 0: no damage, the Shot_By_Enemy message
+         * (0x4000000) -- the profile answers with Evade_Friendly_Fire. */
+        if (e->has_dir) enemy_directive_post(&e->dir, 0x4000000u);
+        return 1;
+    }
+    if (e->ai_override[1]) damage = 0.0f;      /* (921) FUN_8c05b1f4 0x8c05b206: +0x4d18 -> kein Abzug */
+    e->hp -= damage;
+    fprintf(stderr, "[asb] enemy %d hit for %.0f -> %.0f hp%s\n", idx, (double)damage, (double)e->hp,
+            e->ai_override[1] ? " (API[202] Schalter 1: kein Schaden)" : "");
+    if (e->has_dir) {
+        /* (653) FUN_8c05b28c: every hit posts Shot (0x40); the 4th hit
+         * inside 1.5 * (rate/2) frames (DAT_8c05b408) posts Stumble
+         * (0x400) too.  The hero's position becomes the last-known one.
+         * Death is not decided here: hp <= 0 raises Died (0x8) in the
+         * perception scan and the profile's Died block answers it. */
+        enemy_directive_post(&e->dir, 0x40u);
+        e->hit_count++;                                  /* (948) 0x8c05b50a: +0x4be0 += 1 */
+        if (from) {
+            GameObject *ho = objman_get(objman_get_global(), e->object);
+            if (ho) { e->hit_dir[0] = ho->pos[0] - from[0]; e->hit_dir[1] = 0.0f;
+                      e->hit_dir[2] = ho->pos[2] - from[2]; e->hit_dir_valid = 1; }
+        }
+        if (e->hit_window_frames > 0) e->hit_window_count++;
+        else { e->hit_window_count = 1; }
+        e->hit_window_frames = (int)(1.5f * (float)video_tick_rate());   /* (825) (60>>1)*1.5 = 45, 0x8c05b3c6 */
+        if (e->hit_window_count > 3) {
+            enemy_directive_post(&e->dir, 0x400u);
+            e->hit_window_count = 0; e->hit_window_frames = 0;
+        }
+        if (from) { memcpy(e->last_seen, from, sizeof(e->last_seen)); e->last_seen_valid = 1; }
+    } else {
+        e->inactive = 0;
+        if (!(e->hp > 0.0f)) { asb_enemy_die(idx, 0); return 1; }
+    }
+
+    /* (644) FUN_8c05b28c raises the 0x400 hit-reaction bit (and caches the
+     * hit direction at +0x4bc4); the goal that answers it, Shot_Response,
+     * plays the type's GUN_SHOT_FRONT / GUN_SHOT_BACK clip -- front when
+     * the shooter is in front of the enemy.  Played once here, the idle
+     * clip comes back in asb_enemy_tick() when it has run out. */
+    GameObject *o = asb_resolve_obj(e->object);
+    if (o && from) {
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
+        float dx = from[0] - o->pos[0], dz = from[2] - o->pos[2];
+        int front = (dx*fx + dz*fz) >= 0.0f;
+        const char *clip = model ? objtype_find_clip_like_t(e->res_handle, model, front ? "SHOT_FRONT" : "SHOT_BACK") : NULL;
+        if (asb_enemy_flinch_on() && pose_split_on()) asb_enemy_flinch_start(idx, e, o, front);   /* (1122) */
+        else if (clip) { obj_play_anim(o, clip, 0); o->anim_once = 1; e->reacting = 1; }
+        static int shown = 0;
+        if (shown < 6) { shown++;
+            fprintf(stderr, "[asb]   reaction: shot from %s -> %s\n", front ? "front" : "back",
+                    clip ? clip : "(no SHOT_FRONT/BACK clip for this type)"); }
+    }
+    return 1;
+}
+
+/* (645) The enemy's own shot.  On the DC the Gun_Attack subgoal
+ * executors (FUN_8c0dff86/FUN_8c0e00dc, project_weapon_use.md Follow-up
+ * 5) play a fire clip whose completion callback range-checks the target
+ * and calls FUN_8c10e8b6(target, ..., hit type 2/3) -- direct damage --
+ * then a muzzle cue.  The goal machine that decides WHEN to attack (54
+ * states, 70 subgoals) is not in this port; what stands in for it:
+ *
+ *   sees   = line of sight from the enemy's eyes to the player's chest
+ *            and distance < sight_range (.PPF tag 11, default 1200)
+ *   after  reaction_frames (.PPF tag 10, default 20) of seeing:
+ *            face the player, play GUN_FIRE_MID once and fire one
+ *            projectile at the chest every ENEMY_FIRE_PERIOD frames
+ *
+ * The shot itself goes through the same pool the fake soldiers use, with
+ * their damage (7 -- todo.md (519) again: not in any table) and a wider
+ * spread than the player's, so a stationary player is hit but not every
+ * time.  Seeing the player raises the enemy's alert to 2 (DANGER yellow
+ * on the radar, event 0x16 via the reduction) -- FUN_8c0591ac's roster
+ * max, fed here by sight rather than by the AI's perception scorer. */
+#define ENEMY_FIRE_PERIOD   45
+#define ENEMY_FIRE_DAMAGE    7.0f
+#define ENEMY_FIRE_SPREAD    0.25f   /* port value: about every second shot at 450 units */
+#define ENEMY_EYE_Y        150.0f
+
+static void asb_enemy_shoot(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what);
+static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread);
+
+
+/* (808) FUN_8c01df60: the hero in the enemy's SIGHT SPHERE (+0xec), the
+ * test FUN_8c059384 pairs with the free line of sight (+0xe8) for
+ * Seen_Hero (0x8c05945a..0x8c0594a6: LOS and (sphere or the world alarm
+ * == 3)).  r = 0.5 * R (R = .PPF tag 11, enemy+0x4cb4), the centre
+ * enemy+0x4cf4 = position + facing * (0.5*R + 50) (FUN_8c05d6ec, the
+ * facing flattened to the ground) -- a cone approximated by ONE sphere,
+ * reaching 50..R+50 ahead and 0.5*R to each side.  While the world alarm
+ * is 0 a height difference beyond 250 says no.  It replaces the port's
+ * own 120-degree cone over the full range, which let enemy 2 of S22_GS see
+ * Jack at 2419 units from the first second. */
+/* (813) FUN_8c059384's head, enemy+0x4c68 (body_push.h): set to 60 when
+ * the hero bumps into the enemy, counted down once per scan; reaching 0 the
+ * enemy has SEEN the hero, line of sight or not, and the hero + 80 becomes
+ * the alarm position.  Returns 1 on that scan. */
+static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
+{
+    if (e->sense_ticks <= 0.0f) return 0;
+    e->sense_ticks -= projectile_last_dt() * 30.0f;
+    if (e->sense_ticks > 0.0f) return 0;
+    e->sense_ticks = 0.0f;
+    if (!pl) return 0;
+    enemy_alert_global_set(pl->pos);                   /* 0x8c235588 = hero + 80 */
+    memcpy(e->last_seen, pl->pos, sizeof(e->last_seen));
+    e->last_seen_valid = 1;
+    fprintf(stderr, "[asb] enemy %d senses the player 2 s after the bump (enemy+0x4c68)\n", i);
+    return 1;
+}
+
+/* (823) 0x8c059028..0x8c05905e: the sight line (+0xe8, FUN_8c01dfe8) and
+ * the sphere (+0xec, FUN_8c01df60) are recomputed only when
+ * (DAT_8c14b62c & 7) == enemy+8 -- one enemy slot of eight per object tick
+ * (30 a second), so every 0.27 s, the old answers in between (the debug
+ * switch DAT_8c14ad9c, ENEMY OPTIONS, forces every tick).  s_tick30 is the
+ * port's DAT_8c14b62c, advanced in asb_enemy_tick. */
+static uint32_t s_tick30, s_tick30_prev;
+/* (825) object ticks since the last frame (0, 1, rarely 2) -- what every
+ * counter in DC units has to count down by, not 1 per drawn frame */
+static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
+static int asb_enemy_scan_due(int i)
+{
+    static int every = -1;
+    if (every < 0) every = getenv("HH_SIGHT_EVERY_TICK") ? 1 : 0;   /* the control arm */
+    for (uint32_t t = s_tick30_prev + 1; t <= s_tick30; t++)
+        if (every || (t & 7u) == ((uint32_t)i & 7u)) return 1;
+    return 0;
+}
+
+static int asb_enemy_in_sight_sphere(const GameObject *o, const GameObject *pl, float R)
+{
+    float r = 0.5f * R;
+    float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
+    float c[3] = { o->pos[0] + fx * (r + 50.0f), o->pos[1], o->pos[2] + fz * (r + 50.0f) };
+    float dx = pl->pos[0] - c[0], dy = pl->pos[1] - c[1], dz = pl->pos[2] - c[2];
+    if (hud_radar_get_alert() == 0 && fabsf(o->pos[1] - pl->pos[1]) > 250.0f) return 0;
+    return r * r > dx*dx + dy*dy + dz*dz;
+}
+
+static void asb_enemy_attack_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    const PpfProfile *pp = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+                            g_asb_enemy_profiles[e->profile].ppf_loaded)
+                           ? &g_asb_enemy_profiles[e->profile].ppf : NULL;
+    float sight  = (pp && pp->sight_range  > 0) ? (float)pp->sight_range  : 1200.0f;
+    /* .PPF tag 12: the sight range once alerted -- an enemy the noise alarm
+     * (API[197], the player's shot) has already woken looks further. */
+    if (hud_radar_enemy_alert(e->object) >= 2 && pp && pp->sight_range_alert > 0)
+        sight = (float)pp->sight_range_alert;
+    /* NOT .PPF tag 14 ("attack_range", 300 in every biker profile next to
+     * a charge range of 200 -- those are melee distances): a gun enemy
+     * fires at anything it sees.  Which subgoal decides the firing
+     * distance on the DC (Get_Within_Firing_Range, id 2) was not read. */
+    float attack = sight;
+    int   react  = (pp && pp->reaction_frames > 0) ? pp->reaction_frames : 20;
+
+    if (e->inactive) {
+        /* Woken by the noise alarm (alert >= 2) -- a shot, a decoy -- or by
+         * being hit (asb_enemy_hit clears the flag); nothing else. */
+        if (hud_radar_enemy_alert(e->object) < 2) return;
+        e->inactive = 0;
+        fprintf(stderr, "[asb] enemy %d activated by the alarm\n", i);
+    }
+    float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+    float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+    int sees = 0;
+    /* A view cone in front of the enemy: 120 degrees, this port's number
+     * (the .PPF pair tags 16/17/18 are (0,0) in every GS/HQ profile, so
+     * the cone is not there; the DC's sight test is the perception block
+     * enemy+0xc8.., project_enemy_perception_block.md, not transcribed).
+     * Without it a patrol walking away from Jack "saw" him through the
+     * back of its head. */
+    /* (808) the sight sphere, not a cone (asb_enemy_in_sight_sphere);
+     * (823) both answers only on the enemy's tick slot */
+    if (asb_enemy_scan_due(i)) {
+        float eye[3]   = { o->pos[0], o->pos[1] + ENEMY_EYE_Y, o->pos[2] };
+        float chest[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
+        e->los_cached    = asb_enemy_sight_line(eye, chest);
+    }
+    int in_cone = e->sphere_cached || hud_radar_get_alert() == 3;
+    if (in_cone) sees = e->los_cached;
+    if (asb_enemy_sense_step(i, e, pl)) sees = 1;      /* (813) */
+    if (sees != e->sees_player) {
+        e->sees_player = sees;
+        static int shown = 0;
+        if (shown < 10) { shown++;
+            fprintf(stderr, "[asb] enemy %d %s the player (%.0f away)\n", i,
+                    sees ? "sees" : "lost", d); }
+        if (sees) hud_radar_set_enemy_alert(e->object, 2);
+    }
+    if (!sees) { e->seen_frames = 0; return; }
+    enemy_alert_seen(pl->pos);                   /* (812) FUN_8c059384's seen branch */
+    e->seen_frames += asb_ai_ticks();               /* (825) the profile's reaction is in ticks */
+    if (e->seen_frames < react) return;
+    if (e->fire_cooldown > 0) { e->fire_cooldown--; return; }
+    if (d > attack) return;
+
+    e->fire_cooldown = ENEMY_FIRE_PERIOD;
+    o->rot[1] = obj_yaw_for_direction(dx, dz);
+    float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+    asb_enemy_shoot(i, e, o, at, "the player");
+}
+
+/* One shot from the enemy's chest at `at`: the fire clip once, a
+ * projectile through the pool, the muzzle sound. */
+static void asb_enemy_shoot(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what)
+{
+    asb_enemy_shoot_spread(i, e, o, at, what, ENEMY_FIRE_SPREAD);
+}
+
+/* (664) The enemy's weapon, record+0x22 from API[172] (project_enemy_ai_object
+ * (248)/(249)): 1 = Wp_Gun (clips GUN_*, 8 rounds), 2 = Wp_Spas (SPAS_*, 12),
+ * 3 = Wp_Mp5 (MP5_*, 30), 0 = unarmed.  The .AAD's clip names carry the
+ * prefix; the sample names are the sound-group cache's. */
+static int asb_enemy_weapon(const AsbEnemySpawn *e)
+{
+    if (e->profile < 0 || e->profile >= g_asb_enemy_profile_count) return 1;
+    int w = g_asb_enemy_profiles[e->profile].weapon;
+    return (w >= 1 && w <= 3) ? w : 1;
+}
+static const char *asb_enemy_weapon_prefix(const AsbEnemySpawn *e)
+{
+    switch (asb_enemy_weapon(e)) { case 2: return "SPAS_"; case 3: return "MP5_"; default: return "GUN_"; }
+}
+static const char *asb_enemy_weapon_sound(const AsbEnemySpawn *e)
+{
+    switch (asb_enemy_weapon(e)) {
+    case 2:  return "Weapons\\ShotGunShot";
+    case 3:  return "Weapons\\Mp5_Shot";
+    default: return "Weapons\\GunSilenced_Shot";
+    }
+}
+
+/* (1075) THE ENEMY RELOADS.  FUN_8c0fb6f0 0x8c0fbf28..0x8c0fbf96: a shot
+ * asked for (ai+0x328 / +0x32c) with ai+0x164 == 0 rounds left starts the
+ * reload instead -- ai+0xd8 = 1, ai+0xdc = 0, no shot -- else +0x164 -= 1
+ * and the shot leaves (+0xd4 = 1).  The magazine is the weapon row's first
+ * u16 (row = ai+0x1ac + 28 * ai+0x160; class 0: Gun 8, Spas 12, Mp5 30,
+ * project_enemy_ai_object (248)), filled on drawing the weapon
+ * (FUN_8c06877c, 0x8c0687b6) and at the reload's end (0x8c067882).
+ * While +0xd8 is set the weapon module (0x8c06760c..0x8c06778c) lays the
+ * row's RELOAD clip (+0x04) over the pose and FUN_8c0fab18 runs +0xdc
+ * through its frames; back at 0 it ends: +0xd8 = +0xd4 = 0, full magazine.
+ * Its sounds (0x8c0688a4..0x8c068ba8, frame == trunc(0.5 + n), gain, ref 0,
+ * reach 500): Gun 10 RemoveClip / 24 InsertClip (0.3); Spas 28 and 44
+ * InsertClip (0.3), 68 ShotgunReload (group 5 slot 1, 0.5, 500..2000);
+ * Mp5 7 RemoveClip / 36 InsertClip (0.3), 48 Mp5_Reload (group 3 slot 2,
+ * 0.2).  The port plays RELOAD as a whole clip, as it does FIRE_MID.
+ * HH_ENEMY_RELOAD=0 = alt (endless magazine). */
+/* (1076) THE ENEMY'S WEAPON SURFACES.  Every enemy model carries all
+ * three weapons (Wp_Gun, Wp_Spas + Wp_Spas02, Wp_Mp5, their _Flame).  Class
+ * 0's init FUN_8c065d74 (0x8c065e9a..0x8c065fd4) hides all twelve names of
+ * 0x8c138120..0x8c1381a4 through FUN_8c0fb3c0 (gameobject+0x1a4, per
+ * object); the constructor sets aiobj+0x1b0 = 1 (0x8c0fadbe), so the first
+ * frame draws the weapon (FUN_8c06877c): +0x168 = Wp_Gun / Wp_Spas /
+ * Wp_Mp5 shown (0x8c0687ea..0x8c068856).  The flame +0x17c is hidden every
+ * enemy frame (0x8c0fd99a) and shown by the shot (0x8c0680c4): one frame.
+ * The Spas' reload shows Wp_Spas02 instead of Wp_Spas from frame 1 to 68
+ * (0x8c068a18..0x8c068ae2).  HH_ENEMY_WEAPON_SURF=0 = alt (all shown). */
+static int asb_enemy_weapon_surf_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_WEAPON_SURF"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static int asb_enemy_weapon_raw(const AsbEnemySpawn *e)
+{
+    if (e->profile < 0 || e->profile >= g_asb_enemy_profile_count) return 1;
+    int w = g_asb_enemy_profiles[e->profile].weapon;
+    return w == 5 ? 1 : w;                               /* 5 = Wp_Gun + grenades */
+}
+/* the lookups of FUN_8c065d74, first hit wins: the Gun falls back
+ * 0x8c066028..0x8c06608e (+0x168), 0x8c06611a..0x8c066160 (+0x17c) and
+ * 0x8c0661de..0x8c066236 (+0x190) -- the bikers' pistol is DesertEagle01,
+ * their flame `flame` */
+static const char *const k_enemy_main[4][4] = {
+    { NULL }, { "Wp_Gun", "DesertEagle01", "MainWeapon", "Black_Guardian" },
+    { "Wp_Spas" }, { "Wp_Mp5" } };
+static const char *const k_enemy_flame[4][3] = {
+    { NULL }, { "Wp_Flame", "Flame", "Wp_Gun_Flame" }, { "Wp_Spas_Flame" }, { "Wp_Mp5_Flame" } };
+static const char *const k_enemy_shell[4][2] = {
+    { NULL }, { "Shell_Particle", "Wp_Gun_Shell_P" }, { "Wp_Spas_Shell_P" }, { "Wp_Mp5_Shell_P" } };
+static void asb_enemy_weapon_dress(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    if (!asb_enemy_weapon_surf_on() || !o || !o->aob_model) return;
+    static const char *const k_all[] = {
+        "Wp_Gun", "DesertEagle01", "MainWeapon", "Black_Guardian", "Wp_Flame", "Flame",
+        "Wp_Gun_Flame", "Wp_Spas", "Wp_Spas02", "Wp_Spas_Flame", "Wp_Mp5", "Wp_Mp5_Flame",
+    };
+    for (size_t k = 0; k < sizeof(k_all) / sizeof(k_all[0]); k++)
+        aob_set_surface_visible_by_name(o->aob_model, k_all[k], 0);
+    int w = asb_enemy_weapon_raw(e);
+    int n = 0; const char *got = "keine";
+    if (w >= 1 && w <= 3)
+        for (int k = 0; k < 4 && k_enemy_main[w][k] && !n; k++)
+            if ((n = aob_set_surface_visible_by_name(o->aob_model, k_enemy_main[w][k], 1)) > 0) got = k_enemy_main[w][k];
+    e->flame_t = 0.0f;
+    static int lg = 0;
+    if (lg < 6) { lg++; fprintf(stderr, "[asb] Gegner %d: Waffenteile verborgen, zeigt %s (%d Flaechen)\n", i, got, n); }
+}
+static void asb_enemy_weapon_flame(AsbEnemySpawn *e, GameObject *o, int on)
+{
+    if (!asb_enemy_weapon_surf_on() || !o || !o->aob_model) return;
+    int w = asb_enemy_weapon_raw(e);
+    if (w < 1 || w > 3) return;
+    for (int k = 0; k < 3 && k_enemy_flame[w][k]; k++)
+        if (aob_set_surface_visible_by_name(o->aob_model, k_enemy_flame[w][k], on) > 0) break;
+    e->flame_t = on ? 1.0f / 30.0f : 0.0f;               /* one DC frame */
+}
+
+static int asb_enemy_reload_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_RELOAD"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static int asb_enemy_magazine(const AsbEnemySpawn *e)
+{
+    switch (asb_enemy_weapon(e)) { case 2: return 12; case 3: return 30; default: return 8; }
+}
+/* returns 1 when the shot must not leave */
+static int asb_enemy_reload_gate(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    if (!asb_enemy_reload_on()) return 0;
+    if (!e->mag_drawn) { e->mag_drawn = 1; e->ammo = asb_enemy_magazine(e); }
+    if (e->reload_on) return 1;
+    if (e->ammo > 0) { e->ammo--; return 0; }
+    /* 0x8c0fbf56: the empty magazine -- reload */
+    e->reload_on = 1; e->reload_f = 0.0f; e->reload_n = 0;
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    char needle[32];
+    snprintf(needle, sizeof(needle), "%sRELOAD", asb_enemy_weapon_prefix(e));
+    const char *clip = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+    /* (1101) the DC does not PLAY the RELOAD clip: its weapon module lays it
+     * over bone slots 0..14 of the running pose (0x8c06760c..0x8c06778c),
+     * so the legs keep walking, standing or crouching.
+     * HH_ENEMY_RELOAD_LAYER=0 = (1075)'s whole clip. */
+    static int layer = -1;
+    if (layer < 0) { const char *v = getenv("HH_ENEMY_RELOAD_LAYER"); layer = !(v && v[0] == '0'); }
+    e->reload_layered = 0; e->reload_clip[0] = 0;
+    if (clip && layer && o->anim) {
+        /* the objects' clips carry the bare name: "...\FODDER_GUN_RELOAD.AOA" -> FODDER_GUN_RELOAD */
+        const char *b = clip;
+        for (const char *q = clip; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+        char bare[64];
+        snprintf(bare, sizeof bare, "%s", b);
+        char *dot = strrchr(bare, '.');
+        if (dot) *dot = 0;
+        for (int pass = 0; pass < 2 && e->reload_n <= 0; pass++) {
+            for (int ci = 0; ci < o->anim->clip_count; ci++)
+                if (strcasecmp(o->anim->clips[ci].name, bare) == 0) { e->reload_n = o->anim->clips[ci].frame_count; break; }
+            if (e->reload_n <= 0 && pass == 0) obj_append_anim_clip(o, clip);   /* load it beside the running clip */
+        }
+        if (e->reload_n > 0) { snprintf(e->reload_path, sizeof e->reload_path, "%s", clip); }
+        if (e->reload_n > 0) { snprintf(e->reload_clip, sizeof e->reload_clip, "%s", bare); e->reload_layered = 1; }
+        else if (getenv("HH_ENEMY_RELOAD_TRACE"))
+            fprintf(stderr, "[asb] enemy %d: Clip '%s' nicht im Objekt (%d Clips) -- ganzer Clip\n", i, bare, o->anim->clip_count);
+    }
+    if (clip && !e->reload_layered) {
+        obj_play_anim(o, clip, 0); o->anim_once = 1; e->reacting = 1;
+        if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count)
+            e->reload_n = o->anim->clips[o->anim_clip].frame_count;
+    }
+    if (e->reload_n <= 0) e->reload_n = 40;
+    if (getenv("HH_ENEMY_RELOAD_TRACE"))
+        fprintf(stderr, "[asb] enemy %d: Magazin leer -> Nachladen, Clip %s (%d Bilder)\n", i, clip ? clip : "-", e->reload_n);
+    return 1;
+}
+static void asb_enemy_reload_tick(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    if (!e->reload_on) return;
+    float before = e->reload_f;
+    e->reload_f += projectile_last_dt() * 30.0f;
+    static const struct { int w, f; const char *n; float gain, ref, reach; } k[] = {
+        { 1, 10, "Weapons\\RemoveClip",    0.3f,   0.0f,  500.0f }, { 1, 24, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
+        { 2, 28, "Weapons\\InsertClip",    0.3f,   0.0f,  500.0f }, { 2, 44, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
+        { 2, 68, "Weapons\\ShotgunReload", 0.5f, 500.0f, 2000.0f },
+        { 3,  7, "Weapons\\RemoveClip",    0.3f,   0.0f,  500.0f }, { 3, 36, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
+        { 3, 48, "Weapons\\Mp5_Reload",    0.2f,   0.0f,  500.0f },
+    };
+    int w = asb_enemy_weapon(e);
+    if (w == 2 && asb_enemy_weapon_surf_on() && o->aob_model) {   /* (1076) 0x8c068a18 / 0x8c068aae */
+        if (before < 1.0f && e->reload_f >= 1.0f) {
+            aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas", 0);
+            aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas02", 1);
+        }
+        if ((before < 68.0f && e->reload_f >= 68.0f) || e->reload_f >= (float)e->reload_n) {
+            aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas", 1);
+            aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas02", 0);
+        }
+    }
+    for (unsigned j = 0; j < sizeof(k) / sizeof(k[0]); j++)
+        if (k[j].w == w && before < (float)k[j].f && e->reload_f >= (float)k[j].f) {
+            int h = pos_audio_emitter_start(k[j].n, o->pos[0], o->pos[1] + 100.0f, o->pos[2],
+                                            k[j].ref, k[j].reach, k[j].gain, 0, 1);
+            if (getenv("HH_ENEMY_RELOAD_TRACE"))
+                fprintf(stderr, "[asb] enemy %d Nachladebild %d: %s -> %s\n", i, k[j].f, k[j].n, h >= 0 ? "spielt" : "kein Klang");
+        }
+    if (e->reload_layered && o->anim && e->reload_path[0]) {   /* (1101) still in the set? */
+        int have = 0;
+        for (int ci = 0; ci < o->anim->clip_count && !have; ci++)
+            have = strcasecmp(o->anim->clips[ci].name, e->reload_clip) == 0;
+        if (!have) obj_append_anim_clip(o, e->reload_path);
+    }
+    if (getenv("HH_ENEMY_RELOAD_TRACE") && before < 20.0f && e->reload_f >= 20.0f)
+        fprintf(stderr, "[asb] enemy %d Nachladebild 20: Grundclip '%s', Schicht %s (%d Knochen-2-Treffer)\n", i,
+                (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "-",
+                e->reload_layered ? "an" : "aus", e->reload_layer_hits);
+    if (e->reload_f >= (float)e->reload_n) {          /* 0x8c06778c: +0xdc back at 0 */
+        e->reload_on = 0;
+        e->ammo = asb_enemy_magazine(e);              /* 0x8c067882 */
+        if (getenv("HH_ENEMY_RELOAD_TRACE"))
+            fprintf(stderr, "[asb] enemy %d: nachgeladen, %d Schuss\n", i, e->ammo);
+    }
+}
+
+/* (1102) THE AIM LAYER.  The class-0 weapon module (0x8c067372..
+ * 0x8c0675fe) does not play FIRE_MID either: over bone slots 0..14 it
+ * samples the weapon row's +0x0c clip (FIRE_MID) at frame aiobj+0xd0,
+ * mixes it by |+0x23c| with +0x10 (FIRE_HIGH) or, for +0x23c < 0, +0x08
+ * (FIRE_LOW), and lays that on with the weight +0xbc -- the aim pose of
+ * (1098).  +0x23c = -(+0x258 * 1/35deg) (0x8c06858a); +0x258 is a copy of
+ * +0x264 (0x8c0fdf44), which FUN_8c061256 fills while the target lock
+ * +0x320 stands: FUN_8c01dd58 from the world position of node +0x1c8 to
+ * the hero (0x8c2e1a64; with a gun other than the Spas plus an aim height),
+ * the pitch negated.  So: the elevation to the target over 35 degrees.
+ * +0xd0 runs while a shot is on (+0xd4) and drops to 0 at the clip's
+ * last frame (0x8c06864a).  Port: elevation from 120 above the feet to the
+ * hero's feet + 120 (Spas: the feet).  HH_ENEMY_AIM_LAYER=0 = the whole
+ * FIRE_MID clip as before. */
+static int asb_enemy_aim_layer_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_AIM_LAYER"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static int asb_enemy_clip_index(const GameObject *o, const char *bare)
+{
+    if (!o->anim) return -1;
+    for (int ci = 0; ci < o->anim->clip_count; ci++)
+        if (strcasecmp(o->anim->clips[ci].name, bare) == 0) return ci;
+    return -1;
+}
+/* append FIRE_LOW/MID/HIGH beside the running set; mid_path is FIRE_MID's */
+static int asb_enemy_aim_clips(AsbEnemySpawn *e, GameObject *o, const char *mid_path)
+{
+    if (!o || !mid_path) return 0;
+    static const char *k_tail[3] = { "FIRE_LOW", "FIRE_MID", "FIRE_HIGH" };
+    const char *b = mid_path;
+    for (const char *q = mid_path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    const char *at = strstr(b, "FIRE_MID");
+    if (!at) return 0;
+    for (int k = 0; k < 3; k++) {
+        char bare[48], path[160];
+        snprintf(bare, sizeof bare, "%.*s%s", (int)(at - b), b, k_tail[k]);
+        snprintf(path, sizeof path, "%.*s%s.AOA", (int)(at - mid_path), mid_path, k_tail[k]);
+        if (asb_enemy_clip_index(o, bare) < 0) obj_append_anim_clip(o, path);
+        snprintf(e->aim_clip[k], sizeof e->aim_clip[k], "%s", asb_enemy_clip_index(o, bare) >= 0 ? bare : "");
+    }
+    int mid = asb_enemy_clip_index(o, e->aim_clip[1]);
+    if (!e->aim_clip[1][0] || mid < 0) { e->aim_layered = 0; return 0; }
+    e->fire_clip_ticks = o->anim->clips[mid].frame_count - 1;   /* (1096) */
+    e->aim_layered = 1;
+    return 1;
+}
+/* (1119) THE WIGGLE LAYER.  The class-0 weapon module builds the weapon
+ * pose bottom-up over bone slots 0..14 (FUN_8c07f258(.., 0, 14)) and lays
+ * the whole of it on the locomotion pose with the DETECTION level
+ * ai+0xb0 (0x8c0678a0, FUN_8c08ef88(pose, layer, 0, 14, +0xb0); nothing at
+ * all while +0xb0 == 0, 0x8c0671fc):
+ *     layer = WIGGLE (hero_aim_pose.c pose_wiggle, weapon row +0x14)
+ *     layer = slerp(layer, FIRE_MID/HIGH/LOW, +0xbc)      (0x8c0675d6..0x8c0675fe)
+ *     layer = RELOAD over it with its fade                 (0x8c0676fa..0x8c06776c)
+ * (the second clip table "S[0x29a4]" of (1102) was the same table, read
+ * one push off).  The weights, FUN_8c0fb6f0 0x8c0fb850..0x8c0fba4a:
+ * +0x9c rises 0.3 a tick to min(2 * +0x240, 1) (+0x240 = forward share
+ * +0x314 / 2), falls by 0.3 * (target - x), snaps to 1 while +0xa4 (run)
+ * is on; +0xc8 = +0x30 + 0.25 (0x8c0fbe94).  Port: the forward share is 1
+ * on a WALK/RUN clip, else 0; run = an _RUN clip, stepped at the same
+ * 0.3; the phase is the gait clip's like footsteps_tick_enemy.  So an
+ * alerted enemy carries his gun up and it swings with his steps; the port
+ * showed the bare walk clip.  HH_ENEMY_WIGGLE=0 = alt. */
+static int asb_enemy_wiggle_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_WIGGLE"); on = !(v && v[0] == '0'); }
+    return on;
+}
+/* (1122) THE HIT FLINCH.  FUN_8c05b28c ends every hit with
+ * FUN_8c0fdf52(ai, flight direction, 1) (0x8c05b52c): unless one is running
+ * (+0x2c8), +0x2c8 = 1, +0x2d4 = 0, +0x2d8 = 1 (rising); +0x2cc = 1 (clip
+ * 18, SHOT_BACK) when the flight direction lies within 90 degrees of the
+ * facing +0x74, else 0 (clip 17, SHOT_FRONT) (0x8c0fe02e..0x8c0fe0ae);
+ * FUN_8c0faf9c(ai, 0.15, 0); for classes 0..2 Enemies\Hit1..5 (group
+ * G_8c24010c, FUN_8c076420) at the enemy, gain 1, reach 100..1000, when
+ * flag 0x84/255 is clear, rand(0,1) == 0 and the global lock G_8c152100
+ * has passed -- then locked for 30 ticks (0x8c0fe102..0x8c0fe156).
+ * The weapon module (0x8c068694..0x8c06875c) steps it each tick: rising,
+ * +0xa4 (run) = 0 and +0x2d4 += 0.8 * (1 - x), over 0.9 it turns; falling,
+ * x *= 0.5, under 0.1 it ends.  The pose (0x8c06797e..0x8c067a24) lays
+ * frame 0 of that clip on the weapon buffer with 0.5 * +0x2d4, and +0x2d4
+ * joins the final weight max(+0xb0, +0x13c, +0x2d4) -- so a 6-tick, half-
+ * strength jolt of the upper body.  The full SHOT clip of (644) was the
+ * port's guess; the DC's real hit reaction is the stumble (0x400 after 4
+ * hits, (653)/(1012)).  HH_ENEMY_FLINCH=0 = alt (the whole clip). */
+static int asb_enemy_flinch_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_FLINCH"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front)
+{
+    if (e->flinch_on) return;                            /* 0x8c0fdf5e */
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model ? objtype_find_clip_like_t(e->res_handle, model, front ? "SHOT_FRONT" : "SHOT_BACK") : NULL;
+    if (!path || !o) return;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { e->flinch_clip[n] = (char)toupper((unsigned char)b[n]); n++; }
+    e->flinch_clip[n] = 0;
+    snprintf(e->flinch_path, sizeof e->flinch_path, "%s", path);
+    if (asb_enemy_clip_index(o, e->flinch_clip) < 0) obj_append_anim_clip(o, path);
+    if (asb_enemy_clip_index(o, e->flinch_clip) < 0) { e->flinch_clip[0] = 0; return; }
+    e->flinch_on = 1; e->flinch_up = 1; e->flinch_w = 0.0f;
+    /* the grunt, 0x8c0fe102..0x8c0fe156 */
+    static uint32_t lock = 0;
+    if (!asb_cond_flag_get(0x84, 255) && (rand() & 1) == 0 && s_tick30 > lock) {
+        char name[32];
+        snprintf(name, sizeof name, "Enemies\\Hit%d", 1 + rand() % 5);
+        int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 100.0f, 1000.0f, 1.0f, 0, 1);
+        lock = s_tick30 + 30;
+        if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d Schmerzlaut %s -> %s\n", idx, name, h >= 0 ? "spielt" : "kein Klang");
+    }
+    if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d zuckt (%s)\n", idx, e->flinch_clip);
+}
+static void asb_enemy_flinch_tick(AsbEnemySpawn *e, GameObject *o)
+{
+    if (!e->flinch_on) return;
+    if (e->flinch_clip[0] && o && o->anim && asb_enemy_clip_index(o, e->flinch_clip) < 0)
+        obj_append_anim_clip(o, e->flinch_path);         /* a clip change (the stumble) dropped it */
+    if (!e->flinch_clip[0] || !o || asb_enemy_clip_index(o, e->flinch_clip) < 0) { e->flinch_on = 0; e->flinch_w = 0.0f; return; }
+    if (getenv("HH_ENEMY_FLINCH_TRACE") && asb_ai_ticks() > 0)
+        fprintf(stderr, "[asb] Zuckung %s %.2f, Ganzkoerper %.2f -> sichtbar %.2f\n", e->flinch_up ? "steigt" : "faellt", e->flinch_w,
+                e->other_w, e->flinch_w * (1.0f - e->other_w));
+    for (int t = asb_ai_ticks(); t > 0 && e->flinch_on; t--) {
+        if (e->flinch_up) {
+            e->wig_run = 0.0f;                           /* +0xa4 = 0 */
+            e->flinch_w += 0.8f * (1.0f - e->flinch_w);
+            if (e->flinch_w > 0.9f) e->flinch_up = 0;
+        } else {
+            e->flinch_w *= 0.5f;
+            if (e->flinch_w < 0.1f) { e->flinch_w = 0.0f; e->flinch_on = 0; }
+        }
+    }
+}
+
+/* (1123) THE UPPER-BODY OVERLAY ai+0x13c.  FUN_8c0fb572(ai, clip, n_in,
+ * n_out, ...) starts it only while +0x13c == 0: +0x140 = 1/n_in, +0x144 =
+ * 1/n_out, frame +0x148 = 0, clip +0x14c, event table/callback +0x154..
+ * +0x15c (0x8c0fb59a..0x8c0fb5fa).  Each tick (0x8c0fc230..0x8c0fc2b4,
+ * 0x8c0fc9a0..0x8c0fca68): +0x13c += +0x140, at most 1; while +0x140 < 0
+ * once more, at least 0; then, while +0x13c != 0: past frame n - 1/+0x144
+ * +0x140 = -+0x144; callbacks on their frames; the frame counts on
+ * (FUN_8c0fab18, wraps at n).  The weapon module lays the clip at that
+ * frame on the buffer with +0x13c (0x8c067912..0x8c06796e) and +0x13c
+ * joins the final weight -- slots 0..14, through the upper-body split, so
+ * the legs keep the locomotion.  cd1 caller: THROW_GRENADE (52, 4/4,
+ * FUN_8c0df28a); the other two (0x8c0df3dc / 0x8c0df4a2) are the
+ * Gladiator's (cd2).  The port played the throw as a whole clip.
+ * HH_ENEMY_OVERLAY=0 = alt. */
+static int asb_enemy_overlay_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_OVERLAY"); on = !(v && v[0] == '0'); }
+    return on && pose_split_on();
+}
+/* returns the overlay's length in ticks, 0 = not started */
+static int asb_enemy_overlay_start(AsbEnemySpawn *e, GameObject *o, int index, int n_in, int n_out)
+{
+    if (!asb_enemy_overlay_on() || !o || e->ov_w != 0.0f) return 0;   /* 0x8c0fb59a */
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, index) : NULL;
+    if (!path) return 0;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { e->ov_clip[n] = (char)toupper((unsigned char)b[n]); n++; }
+    e->ov_clip[n] = 0;
+    snprintf(e->ov_path, sizeof e->ov_path, "%s", path);
+    if (asb_enemy_clip_index(o, e->ov_clip) < 0) obj_append_anim_clip(o, path);
+    int ci = asb_enemy_clip_index(o, e->ov_clip);
+    if (ci < 0 || o->anim->clips[ci].frame_count <= 0) { e->ov_clip[0] = 0; return 0; }
+    e->ov_n = o->anim->clips[ci].frame_count;
+    e->ov_frame = 0; e->ov_on = 1;
+    e->ov_rate = 1.0f / (float)(n_in > 0 ? n_in : 1);
+    e->ov_n_out = n_out > 0 ? n_out : 1;
+    return e->ov_n;
+}
+static void asb_enemy_overlay_tick(AsbEnemySpawn *e, GameObject *o)
+{
+    if (!e->ov_on) return;
+    if (e->ov_clip[0] && o && o->anim && asb_enemy_clip_index(o, e->ov_clip) < 0) obj_append_anim_clip(o, e->ov_path);
+    if (!e->ov_clip[0] || !o || asb_enemy_clip_index(o, e->ov_clip) < 0) { e->ov_on = 0; e->ov_w = 0.0f; return; }
+    for (int t = asb_ai_ticks(); t > 0 && e->ov_on; t--) {
+        e->ov_w += e->ov_rate;
+        if (e->ov_w > 1.0f) e->ov_w = 1.0f;
+        if (e->ov_rate < 0.0f) { e->ov_w += e->ov_rate; if (e->ov_w <= 0.0f) e->ov_w = 0.0f; }
+        if (e->ov_w == 0.0f) { e->ov_on = 0; break; }
+        if (e->ov_frame > e->ov_n - e->ov_n_out) e->ov_rate = -1.0f / (float)e->ov_n_out;
+        if (++e->ov_frame >= e->ov_n) e->ov_frame = 0;
+    }
+    if (getenv("HH_ENEMY_OVERLAY_TRACE") && asb_ai_ticks() > 0)
+        fprintf(stderr, "[asb] Einblendung %s Bild %d Gewicht %.2f\n", e->ov_clip, e->ov_frame, e->ov_w);
+}
+/* (1125) THE FULL-BODY MASK.  FUN_8c0fb460 (Play_Other_Anim: stumble,
+ * falls, rolls, standing up) starts ai+0x108 at 0.0001 with +0x10c =
+ * 1/n_in, +0x110 = 1/n_out, clip +0x11c (0x8c0fb49c..0x8c0fb530); the AI
+ * tick steps it (0x8c0fc164..0x8c0fc1f0).  The weapon module multiplies
+ * its final weight by (1 - +0x108) unless +0x11c is the crouch clip
+ * +0x234 (0x8c06719a..0x8c0671e0; +0x11c = +0x234 at 0x8c0fbdc2, the
+ * crouch of (1118)) -- so while a one-shot body clip plays, the gun pose,
+ * the aim, the flinch and the throw overlay give way to it; a crouching
+ * enemy keeps them.  Port: the one-shots run with e->reacting (the crouch
+ * idle does not), stepped at 1/3 a tick both ways (the stumble passes
+ * n_in 3, (1012)).  HH_ENEMY_BODY_MASK=0 = alt. */
+static void asb_enemy_other_tick(AsbEnemySpawn *e)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_BODY_MASK"); on = !(v && v[0] == '0'); }
+    if (!on) { e->other_w = 0.0f; return; }
+    for (int t = asb_ai_ticks(); t > 0; t--) {
+        e->other_w += (e->reacting ? 1.0f : -1.0f) / 3.0f;
+        e->other_w = e->other_w < 0.0f ? 0.0f : e->other_w > 1.0f ? 1.0f : e->other_w;
+    }
+}
+
+static float asb_wrap_pi(float a);
+/* (1126) THE TURNING STEP.  The AI tick sets ai+0x98 = (yaw step) /
+ * (G * 6 deg), clamped to +-1 (0x8c0fc0e4..0x8c0fc156).  While it is not 0
+ * the class-0 locomotion mixer (0x8c06682a..0x8c0669e4) builds a pose
+ *     STAND frame 0 (clip 0)
+ *     + WALK (clip 2) by 0.45, its phase stepped 126 / ((fps>>1) * 120) a tick
+ *     + WALK_WEAPON (clip 3) by 0.45 * +0xb0, phase step 146 / ((fps>>1) * 120)
+ * (a crouching enemy, +0x230, takes the CROUCH clip +0x8c instead) and lays
+ * it on the gait pose with 1 - (1 - |+0x98|)^3 (0x8c066fd8..0x8c067000),
+ * the whole body -- the enemy treads round instead of turning like a
+ * statue.  (The tables read S[0x3e5c] in the lift; one push off, it is
+ * the clip table S[0x3e58] again.)  Port: the yaw step from rot[1] per
+ * 30-Hz tick (the filter of (1114)), the clips by AAD index.
+ * HH_ENEMY_TURN_STEP=0 = alt. */
+static int asb_enemy_turn_step_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_TURN_STEP"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_turn_step_tick(AsbEnemySpawn *e, GameObject *o)
+{
+    if (!asb_enemy_turn_step_on() || !o || !o->anim) { e->turn_t = 0.0f; return; }
+    int ticks = asb_ai_ticks();
+    if (!e->turn_init) {
+        e->turn_init = 1; e->turn_last = o->rot[1];
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        static const int k_idx[3] = { 0, 2, 3 };
+        for (int k = 0; k < 3; k++) {
+            const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, k_idx[k]) : NULL;
+            e->turn_clip[k][0] = 0;
+            if (!path) continue;
+            snprintf(e->turn_path[k], sizeof e->turn_path[k], "%s", path);
+            const char *b = path;
+            for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+            int n = 0;
+            while (b[n] && b[n] != '.' && n < 47) { e->turn_clip[k][n] = (char)toupper((unsigned char)b[n]); n++; }
+            e->turn_clip[k][n] = 0;
+        }
+        return;
+    }
+    if (ticks <= 0) return;
+    float d = asb_wrap_pi(o->rot[1] - e->turn_last) / (float)ticks;
+    e->turn_last = o->rot[1];
+    {   /* 0x8c066816: only while |+0x9c| < 0.9 -- standing, starting, stopping */
+        const AoaClip *c = (o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
+        int gait = c && (strstr(c->name, "WALK") || strstr(c->name, "_RUN") || strstr(c->name, "STRAFE"));
+        e->turn_walking = e->wiggle_clip[0] ? fabsf(e->wig_walk) >= 0.9f : gait;
+    }
+    float t = d / 0.1047198f;
+    e->turn_t = t > 1.0f ? 1.0f : t < -1.0f ? -1.0f : t;
+    if (e->turn_t == 0.0f) return;
+    for (int k = 0; k < 3; k++)                          /* obj_play_anim drops appended clips */
+        if (e->turn_clip[k][0] && asb_enemy_clip_index(o, e->turn_clip[k]) < 0) obj_append_anim_clip(o, e->turn_path[k]);
+    float rate = 1.0f / ((float)(video_tick_rate()) * 120.0f);
+    for (int k = 0; k < 2; k++) {
+        e->turn_ph[k] += (k ? 146.0f : 126.0f) * rate * (float)ticks;
+        e->turn_ph[k] -= floorf(e->turn_ph[k]);
+    }
+    if (getenv("HH_ENEMY_TURN_TRACE") && !e->turn_walking)
+        fprintf(stderr, "[asb] Drehschritt %.2f (%.1f Grad/Takt) Gewicht %.2f\n", e->turn_t, d * 57.29578f,
+                1.0f - powf(1.0f - fabsf(e->turn_t), 3.0f));
+}
+/* the turning pose for one slot; 0 = none */
+static int asb_enemy_turn_pose(const GameObject *obj, int slot, const AsbEnemySpawn *e, float b0, float q[4], float *w)
+{
+    if (e->turn_t == 0.0f || !e->turn_clip[0][0] || e->turn_walking) return 0;
+    if (!pose_clip_frame(obj, slot, e->turn_clip[0], 0, q)) return 0;
+    for (int k = 1; k < 3; k++) {
+        if (!e->turn_clip[k][0]) continue;
+        int ci = asb_enemy_clip_index(obj, e->turn_clip[k]);
+        if (ci < 0) continue;
+        const AoaClip *c = &obj->anim->clips[ci];
+        if (c->frame_count < 2 || c->fps <= 0) continue;
+        float qs[4];
+        if (pose_clip_time(obj, slot, e->turn_clip[k], e->turn_ph[k - 1] * (float)(c->frame_count - 1) / (float)c->fps, qs))
+            pose_slerp(q, q, qs, k == 1 ? 0.45f : 0.45f * b0);
+    }
+    float a = 1.0f - fabsf(e->turn_t);
+    *w = 1.0f - a * a * a;
+    return 1;
+}
+
+/* (1122)/(1123) the flinch and the overlay on the weapon buffer */
+static void asb_enemy_extra_layers(const GameObject *obj, int slot, const AsbEnemySpawn *e, float buf[4], float *w2)
+{
+    float qs[4];
+    if (e->ov_on && e->ov_w > 0.0f && pose_clip_frame(obj, slot, e->ov_clip, e->ov_frame, qs)) {
+        pose_slerp(buf, buf, qs, e->ov_w);
+        if (e->ov_w > *w2) *w2 = e->ov_w;
+    }
+    if (e->flinch_on && pose_clip_frame(obj, slot, e->flinch_clip, 0, qs)) {
+        pose_slerp(buf, buf, qs, 0.5f * e->flinch_w);
+        if (e->flinch_w > *w2) *w2 = e->flinch_w;
+    }
+}
+
+static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
+{
+    if (!asb_enemy_wiggle_on() || !o || !o->anim) return;
+    if (!e->wiggle_tried) {
+        e->wiggle_tried = 1;
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        char needle[32];
+        snprintf(needle, sizeof needle, "%sWIGGLE", asb_enemy_weapon_prefix(e));
+        const char *path = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+        if (path) {
+            snprintf(e->wiggle_path, sizeof e->wiggle_path, "%s", path);
+            const char *b = path;
+            for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+            int n = 0;
+            while (b[n] && b[n] != '.' && n < 47) { e->wiggle_clip[n] = (char)toupper((unsigned char)b[n]); n++; }
+            e->wiggle_clip[n] = 0;
+        }
+        if (getenv("HH_ENEMY_WIGGLE_TRACE"))
+            fprintf(stderr, "[asb] Wackelclip %s (%s)\n", e->wiggle_clip[0] ? e->wiggle_clip : "(keiner)", needle);
+    }
+    if (!e->wiggle_clip[0]) return;
+    if (asb_enemy_clip_index(o, e->wiggle_clip) < 0) {    /* obj_play_anim dropped the list */
+        obj_append_anim_clip(o, e->wiggle_path);
+        if (asb_enemy_clip_index(o, e->wiggle_clip) < 0) { e->wiggle_clip[0] = 0; return; }
+    }
+    const AoaClip *c = (o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
+    int gait = c && (strstr(c->name, "WALK") || strstr(c->name, "_RUN")) && !o->anim_frozen;
+    int run  = gait && strstr(c->name, "_RUN") != NULL;
+    if (gait && c->frame_count > 1 && c->fps > 0) {      /* ai+0x30, then +0.25 */
+        float n = (float)c->frame_count;
+        float p = fmodf(o->anim_time * (float)c->fps, n) / n;
+        if (p < 0.0f) p += 1.0f;
+        p += 0.25f;
+        e->wig_phase = p >= 1.0f ? p - 1.0f : p;
+    }
+    /* +0xa4, then +0x9c */
+    e->wig_run += (run ? 0.3f : -0.3f) * ticks;
+    e->wig_run = e->wig_run < 0.0f ? 0.0f : e->wig_run > 1.0f ? 1.0f : e->wig_run;
+    float t = gait ? 1.0f : 0.0f;
+    if (e->wig_run > 0.0f) e->wig_walk = 1.0f;
+    else if (e->wig_walk > t) {
+        float k = 0.3f * ticks; if (k > 1.0f) k = 1.0f;
+        e->wig_walk += k * (t - e->wig_walk);
+        if (e->wig_walk < 0.01f && t < 0.01f) e->wig_walk = 0.0f;
+    } else {
+        e->wig_walk += 0.3f * ticks;
+        if (e->wig_walk > t) e->wig_walk = t;
+    }
+}
+
+/* per frame: +0xd0, the aim pose spring and +0x23c */
+static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    (void)i;
+    float ticks = projectile_last_dt() * 30.0f;
+    if (e->fire_frame >= 0.0f) {
+        e->fire_frame += ticks;
+        if (e->fire_frame >= (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5)) e->fire_frame = -1.0f;
+    }
+    /* FIRE_FOREVER raises it in asb_enemy_fire_forever_step (once a tick) */
+    if (e->aim_layered && !e->fire_forever && e->fire_frame >= 0.0f && e->sees_player) {
+        e->aim_up += 0.2f * ticks;                       /* 0x8c06851e: +0x324 holds it up */
+        if (e->aim_up > 1.0f) e->aim_up = 1.0f;
+    }
+    if (pl && e->sees_player) {
+        float fy = o->pos[1] + 120.0f;
+        float ty = pl->pos[1] + (asb_enemy_weapon(e) == 2 ? 0.0f : 120.0f);
+        float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+        float el = atan2f(ty - fy, sqrtf(dx*dx + dz*dz));
+        float h = el / 0.6108652f;                        /* 1.637022 = 1/35 deg */
+        e->aim_height = h > 1.0f ? 1.0f : h < -1.0f ? -1.0f : h;
+    }
+    if (e->aim_layered && o->anim) {                     /* a clip change replaced the set */
+        for (int k = 0; k < 3; k++)
+            if (e->aim_clip[k][0] && asb_enemy_clip_index(o, e->aim_clip[k]) < 0) { e->aim_layered = 0; break; }
+    }
+    asb_enemy_wiggle_tick(e, o, ticks);                  /* (1119) */
+    asb_enemy_flinch_tick(e, o);                         /* (1122) */
+    asb_enemy_overlay_tick(e, o);                        /* (1123) */
+    asb_enemy_other_tick(e);                             /* (1125) */
+    asb_enemy_turn_step_tick(e, o);                      /* (1126) */
+}
+
+/* (1109) The non-gait clips carry the enemy too: FALL1 247 back, FALLBACK2B
+ * 259, STUMBLE_* 102, CROUCH_ROLL_LEFT 310 sideways, STEALTH_ATTACKED --
+ * the DC moves its enemies by their clips' root motion (1107)/(1108), and
+ * the port let these run on the spot.  XZ only (the ground snap keeps y),
+ * in the enemy's axes (root_motion.h).  Gait clips (WALK, _RUN, STRAFE) are
+ * the step functions' (1108): for them the state only follows along, so
+ * a switch does not jump.  Runs for dead enemies too -- the death fall.
+ * HH_ENEMY_CLIP_ROOT=0 = alt. */
+static void asb_enemy_clip_root(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_CLIP_ROOT"); on = !(v && v[0] == '0'); }
+    if (!on || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { root_motion_reset(&e->clip_rm); return; }
+    const char *n = o->anim->clips[o->anim_clip].name;
+    if (strstr(n, "WALK") || strstr(n, "_RUN") || strstr(n, "STRAFE")) {
+        const AoaClip *c = &o->anim->clips[o->anim_clip];
+        int f = (int)(o->anim_time * (float)c->fps);
+        e->clip_rm.clip = o->anim_clip;
+        e->clip_rm.frame = f < c->frame_count ? f : c->frame_count - 1;
+        return;
+    }
+    /* (1118) Only the first pass.  The clips with a path are one-shots on the
+     * DC (falls, stumbles, rolls, the crouch going DOWN); the port loops some
+     * of them as stand clips -- NORMAL_CROUCH (9 frames, z -5.5) as the
+     * crouch idle walked the enemy 18 units/s.  The DC's rest clips (STAND,
+     * LOOKAROUND) sum to 0.  Once the frame runs backwards the clip has
+     * wrapped and lays no more path until another clip starts. */
+    {
+        const AoaClip *c = &o->anim->clips[o->anim_clip];
+        int f = (int)(o->anim_time * (float)c->fps);
+        if (f >= c->frame_count) f = c->frame_count - 1;
+        if (e->clip_rm.clip != o->anim_clip) e->clip_rm_done = 0;
+        else if (f < e->clip_rm.frame && !o->anim_reverse) e->clip_rm_done = 1;
+        if (e->clip_rm_done) { e->clip_rm.clip = o->anim_clip; e->clip_rm.frame = f; return; }
+    }
+    float b[3] = { o->pos[0], o->pos[1], o->pos[2] };
+    int k = root_motion_step(o, &e->clip_rm, o->anim_reverse ? 1 : 0, RM_X | RM_Z);
+    if (k && getenv("HH_ENEMY_CLIP_ROOT_TRACE")) {
+        static int shown = 0;
+        if (shown++ < 60) fprintf(stderr, "[ai] enemy %d Clip %s: (%.0f, %.0f) -> (%.0f, %.0f)\n",
+                                  i, n, b[0], b[2], o->pos[0], o->pos[2]);
+    }
+}
+
+/* (1114) THE TURN.  The port's AI writes o->rot[1] straight at its target
+ * every step; the DC only sets the target ai+0x318 (FUN_8c01dae6 0x8c01dc22
+ * and the goal executors) and FUN_8c0fa798 in the AI tick (0x8c0fc042,
+ * 0x8c0fcdf0, 0x8c0fd18a) turns ai+0x74 after it: an intermediate heading
+ * ai+0x7c runs towards the target at most a*T rad per tick (else snaps
+ * onto it), the yaw follows it by k = b*T, both wrapped to +-pi
+ * (FUN_8c0fa63a); T = 30 / (fps >> 1) (0x8c016ed2), 1 per logic tick.
+ * a and b come from FUN_8c0fb41e: +0x80 = angle * T * pi/180, +0x84 =
+ * scalar * T, fed with the profile's pairs -- walk record+0x38/0x3c
+ * (.PPF tag 16), run (> 1.5, FUN_8c01dae6) +0x40/+0x44 (tag 17); defaults
+ * from the loader FUN_8c06c05c 0x8c06c0ee..: (0.07, 8 deg), (0.3, 13 deg),
+ * tag 18 (0.3, 27 deg).  94 of the 100 cd1 profiles carry no tag 16/17.
+ * The class modules' combat tick passes (0.3, 33 deg) (0x8c062248, ...).
+ * The port filters whatever its AI wrote this frame: the target is
+ * o->rot[1] after the AI ran, the yaw goes back filtered.  A jump of the
+ * position (> 150, a script placing the enemy) snaps.  Not under a cutscene
+ * (the loop skips those; the state restarts afterwards).
+ * HH_ENEMY_TURN=0 = alt (instant). */
+static float asb_wrap_pi(float a)
+{
+    while (a >  3.14159265f) a -= 6.28318531f;
+    while (a < -3.14159265f) a += 6.28318531f;
+    return a;
+}
+/* (1127) THE FOCUS AND THE SIDEWAYS GAIT.  The fire executor sets the
+ * focus on the hero's last position when the line is clear (0x8c0de6ac:
+ * gegner+0x44 = 2, +0x54 = &+0x4bb0); the focus tick turns the facing goal
+ * ai+0x318 toward it (0x8c058a7c..0x8c058ce4); the walk executor splits the
+ * path direction against that facing into forward / side shares
+ * (FUN_8c0fe930, 0x8c01dbde) and the locomotion mixer plays the STRAFE
+ * clips for them (0x8c066c14..0x8c066e7c: table +0x10/+0x14/+0x18/+0x1c =
+ * clips 4..7, the backward sectors reversed).  Port: the focus is on while
+ * FIRE_FOREVER (or the firing run to cover) runs and the enemy sees the
+ * hero; the turn filter aims at the hero, the step goes straight along the
+ * path, and the gait clip is picked by the sector of the walk direction
+ * against the facing -- the DC blends neighbouring sectors by 4/pi, the
+ * port crossfades between them (1115).  HH_ENEMY_FOCUS=0 = alt. */
+static int asb_enemy_focus_on_env(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_FOCUS"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_blend_clip(GameObject *o, const char *path);
+static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking);
+static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObject *pl)
+{
+    float mx = o->pos[0] - e->focus_prev[0], mz = o->pos[2] - e->focus_prev[1];
+    e->focus_prev[0] = o->pos[0]; e->focus_prev[1] = o->pos[2];
+    int was = e->focus_on;
+    e->focus_on = asb_enemy_focus_on_env() && pl && e->sees_player && (e->fire_forever || e->ap_firing_run) &&
+                  e->walking > 0 && !e->reacting;
+    if (!e->focus_on) {
+        if (was && e->focus_clip) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); }
+        e->focus_clip = 0;
+        return;
+    }
+    o->rot[1] = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]);   /* ai+0x318 */
+    float m = sqrtf(mx*mx + mz*mz);
+    if (m < 0.5f || m > 150.0f) return;
+    float y = e->yaw_init ? e->yaw_cur : o->rot[1];
+    float fx = -sinf(y), fz = -cosf(y);                  /* port forward */
+    float lx = cosf(y), lz = -sinf(y);                   /* left (1011) */
+    float a = atan2f(mx*lx + mz*lz, mx*fx + mz*fz) * 57.29578f;   /* > 0 = to the left */
+    /* sectors: 1 LEFT_FORWARD, 2 LEFT, 3 back-left (RIGHT_FORWARD reversed),
+     * 4 RIGHT_FORWARD, 5 RIGHT, 6 back-right (LEFT_FORWARD reversed) */
+    int sec = 0;
+    float aa = fabsf(a);
+    if (aa > 22.5f) sec = aa <= 67.5f ? 1 : aa <= 135.0f ? 2 : 3;
+    if (sec && a < 0.0f) sec += 3;
+    static const char *k_needle[7] = { NULL, "STRAFE_LEFT_FORWARD", "STRAFE_LEFT", "STRAFE_RIGHT_FORWARD",
+                                       "STRAFE_RIGHT_FORWARD", "STRAFE_RIGHT", "STRAFE_LEFT_FORWARD" };
+    if (sec == e->focus_clip) {                          /* still playing it? (set_walk may have replaced it) */
+        if (!sec) return;
+        const char *cn = (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "";
+        size_t ln = strlen(cn), lk = strlen(k_needle[sec]);
+        if (ln >= lk && strcmp(cn + ln - lk, k_needle[sec]) == 0) return;
+    }
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    if (sec == 0) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); e->focus_clip = 0; return; }
+    const char *clip = model ? objtype_find_clip_like_t(e->res_handle, model, k_needle[sec]) : NULL;
+    if (clip && (sec == 2 || sec == 5)) {               /* STRAFE_LEFT must not match ..._FORWARD */
+        const char *b = strrchr(clip, '\\'); b = b ? b + 1 : clip;
+        if (strstr(b, "FORWARD")) clip = NULL;
+    }
+    if (!clip) return;
+    asb_enemy_blend_clip(o, clip);
+    o->anim_once = 0;
+    o->anim_reverse = (sec == 3 || sec == 6);
+    e->focus_clip = sec;
+    if (getenv("HH_ENEMY_FOCUS_TRACE"))
+        fprintf(stderr, "[asb] Fokus: Weg %.0f Grad zum Blick -> %s%s\n", a, clip, o->anim_reverse ? " rueckwaerts" : "");
+}
+
+static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_TURN"); on = !(v && v[0] == '0'); }
+    float tgt = o->rot[1];
+    float jx = o->pos[0] - e->yaw_pos[0], jz = o->pos[2] - e->yaw_pos[1];
+    e->yaw_pos[0] = o->pos[0]; e->yaw_pos[1] = o->pos[2];
+    if (!on || !e->yaw_init || jx*jx + jz*jz > 150.0f * 150.0f || dt <= 0.0f) {
+        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1;
+        return;
+    }
+    float sc = 0.07f, deg = 8.0f;                       /* walk, record+0x38/0x3c */
+    int set = 0;
+    if (e->walking == 2 || e->run) set = 1;             /* run, +0x40/+0x44 */
+    if (!e->walking && (e->sees_player || e->weapon_ready)) { sc = 0.3f; deg = 33.0f; set = -1; }
+    else if (set == 1) { sc = 0.3f; deg = 13.0f; }
+    if (set >= 0 && e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[e->profile].ppf_loaded &&
+        g_asb_enemy_profiles[e->profile].ppf.pair[set][1] > 0.0f) {
+        sc  = g_asb_enemy_profiles[e->profile].ppf.pair[set][0];
+        deg = g_asb_enemy_profiles[e->profile].ppf.pair[set][1];
+    }
+    float T = dt * 30.0f;                               /* logic ticks this frame */
+    float k = sc * T; if (k < 0.0f) k = 0.0f; if (k > 1.0f) k = 1.0f;
+    float rate = deg * T * 0.01745329f;
+    float d = asb_wrap_pi(tgt - e->yaw_mid);
+    if (fabsf(d) > rate) e->yaw_mid = asb_wrap_pi(e->yaw_mid + (d > 0.0f ? rate : -rate));
+    else e->yaw_mid = tgt;
+    e->yaw_cur = asb_wrap_pi(e->yaw_cur + asb_wrap_pi(e->yaw_mid - e->yaw_cur) * k);
+    o->rot[1] = e->yaw_cur;
+}
+
+/* (1116) THE ARC.  The DC walks an enemy along its own axes -- the root
+ * motion is multiplied onto its matrix (1110), the matrix turned by
+ * ai+0x74, which (1114)'s filter lags behind the target -- so a turn is a
+ * pursuit curve, not a pivot plus a sideways slide.  The step functions
+ * move along e->yaw_cur (last frame's filtered yaw) instead of straight at
+ * the target.  The DC's arrival radii are the scripts' (goal +0x2c,
+ * FUN_8c01dae6 -> FUN_8c01de60), the port's own walks have their own; so,
+ * the port's guard: within the tolerance + 60 (about three turning radii
+ * at walking pace) the step goes straight at the target again and cannot
+ * circle it.  HH_ENEMY_ARC=0 = alt (straight). */
+static void asb_enemy_move_dir(const AsbEnemySpawn *e, float d, float tol, float dx, float dz,
+                               float *ux, float *uz)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_ARC"); on = !(v && v[0] == '0'); }
+    static int turn_on = -1;
+    if (turn_on < 0) { const char *v = getenv("HH_ENEMY_TURN"); turn_on = !(v && v[0] == '0'); }
+    *ux = dx / d; *uz = dz / d;
+    if (e->focus_on) return;                             /* (1127) facing the focus: the path goes straight */
+    if (!on || !turn_on || !e->yaw_init || d <= tol + 60.0f) return;
+    obj_forward_from_yaw(e->yaw_cur, ux, uz);
+}
+
+/* (1101) object.c's per-bone hook: the reload layer of the enemy this
+ * object is (asb_vm.h) */
+void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
+{
+    if (slot < 0 || !obj) return;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->object < 0 || objman_get(mgr, e->object) != obj) continue;
+        {   /* (1126) the turning step on the gait pose, every slot */
+            float tq[4], tw = 0.0f;
+            if (asb_enemy_turn_step_on() && asb_enemy_turn_pose(obj, slot, e, laser_detect_level(i), tq, &tw)) {
+                float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+                pose_slerp(out, base, tq, tw);
+                *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            }
+        }
+        if (slot > 14) return;
+        if (asb_enemy_wiggle_on() && e->wiggle_clip[0]) {   /* (1119) the weapon layer stack */
+            float base[4] = { *qx, *qy, *qz, *qw }, L[4], out[4];
+            float b0 = laser_detect_level(i);
+            if (b0 <= 0.0f || !pose_wiggle(obj, slot, e->wiggle_clip, e->wig_phase, e->wig_walk, e->wig_run, e->wig_walk, L))
+                goto old_stack;
+            if (e->aim_layered && e->aim_up > 0.01f) {
+                float h = e->aim_height;
+                const char *other = h < 0.0f ? e->aim_clip[0] : e->aim_clip[2];
+                pose_aim_layer(obj, slot, e->aim_clip[1], other[0] ? other : NULL, fabsf(h),
+                               e->fire_frame > 0.0f ? e->fire_frame : 0.0f, e->aim_up, &L[0], &L[1], &L[2], &L[3]);
+            }
+            if (e->reload_on && e->reload_layered &&
+                pose_reload_layer(obj, slot, e->reload_clip, e->reload_f, e->reload_n, &L[0], &L[1], &L[2], &L[3]) && slot == 2)
+                e->reload_layer_hits++;
+            if (pose_split_on()) {                          /* (1121) */
+                float buf[4], w2 = b0, qs[4];
+                pose_slerp(buf, base, L, b0);
+                (void)qs;
+                asb_enemy_extra_layers(obj, slot, e, buf, &w2);   /* (1122)/(1123) */
+                w2 *= 1.0f - e->other_w;                           /* (1125) */
+                pose_split_upper(slot, base, buf, 1.0f, w2, e->split_cache, out);
+            } else pose_slerp(out, base, L, b0);
+            if (slot == 8 && getenv("HH_ENEMY_WIGGLE_TRACE")) {
+                static int n = 0;
+                if (n++ % 30 == 0) {
+                    float d = fabsf(base[0]*out[0] + base[1]*out[1] + base[2]*out[2] + base[3]*out[3]);
+                    fprintf(stderr, "[asb] Gegner %d Wackeln: Pegel %.2f Gang %.2f Lauf %.2f Phase %.2f Ziel %.2f -> Knochen 8 um %.1f Grad\n",
+                            i, b0, e->wig_walk, e->wig_run, e->wig_phase, e->aim_up, 2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f);
+                }
+            }
+            *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            return;
+        }
+    old_stack:
+        if (e->aim_layered && e->aim_up > 0.01f) {        /* (1102) the aim layer first */
+            float h = e->aim_height;
+            const char *other = h < 0.0f ? e->aim_clip[0] : e->aim_clip[2];
+            pose_aim_layer(obj, slot, e->aim_clip[1], other[0] ? other : NULL, fabsf(h),
+                           e->fire_frame > 0.0f ? e->fire_frame : 0.0f, e->aim_up, qx, qy, qz, qw);
+        }
+        if (e->reload_on && e->reload_layered &&
+            pose_reload_layer(obj, slot, e->reload_clip, e->reload_f, e->reload_n, qx, qy, qz, qw) && slot == 2)
+            e->reload_layer_hits++;
+        if ((e->flinch_on || e->ov_on) && pose_split_on()) {   /* (1122)/(1123) without the weapon layer */
+            float base[4] = { *qx, *qy, *qz, *qw }, buf[4], out[4], w2 = 0.0f;
+            memcpy(buf, base, sizeof buf);
+            asb_enemy_extra_layers(obj, slot, e, buf, &w2);
+            w2 *= 1.0f - e->other_w;                               /* (1125) */
+            pose_split_upper(slot, base, buf, 1.0f, w2, e->split_cache, out);
+            *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+        }
+        return;
+    }
+}
+
+static int asb_enemy_aim_curve_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_AIM_CURVE"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread)
+{
+    /* (1097) FUN_8c0fb6f0 0x8c0fbf10: no shot before the detection level
+     * aiobj+0xb0 is FULL (== 1.0; laser_sight.c's spring snaps to 1 above
+     * 0.99).  Only for shots at the hero: script shots at points (S22_GS's
+     * cans) are not driven by the port's target flag.  The second gate,
+     * +0xbc == 1.0, is not built (its writer is not pinned down).
+     * HH_ENEMY_FIRE_DETECT=0 = alt. */
+    {
+        static int det = -1;
+        if (det < 0) { const char *v = getenv("HH_ENEMY_FIRE_DETECT"); det = !(v && v[0] == '0'); }
+        if (det && what && strcmp(what, "the player") == 0 && laser_detect_level(i) < 1.0f) {
+            if (getenv("HH_ENEMY_RELOAD_TRACE")) {
+                static int n = 0;
+                if (n++ < 6) fprintf(stderr, "[asb] enemy %d: Pegel %.2f < 1 -- noch kein Schuss\n", i, laser_detect_level(i));
+            }
+            return;
+        }
+    }
+    if (asb_enemy_reload_gate(i, e, o)) return;           /* (1075) */
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    char needle[32];
+    snprintf(needle, sizeof(needle), "%sFIRE_MID", asb_enemy_weapon_prefix(e));
+    const char *clip  = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+    if (!clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "GUN_FIRE_MID");
+    if (clip && asb_enemy_aim_layer_on() && asb_enemy_aim_clips(e, o, clip)) {
+        e->fire_frame = 0.0f;                              /* (1102) +0xd0 from the start */
+    } else
+    if (clip && !e->reacting) { obj_play_anim(o, clip, 0); o->anim_once = 1; e->reacting = 1;
+        if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count)
+            e->fire_clip_ticks = o->anim->clips[o->anim_clip].frame_count - 1;   /* (1096) */
+        static int lgc = 0;
+        if (lgc < 4 && getenv("HH_ENEMY_RELOAD_TRACE") && o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) { lgc++;
+            fprintf(stderr, "[asb] enemy %d Feuerclip %s: %d Bilder bei %d fps\n", i, clip,
+                    o->anim->clips[o->anim_clip].frame_count, o->anim->clips[o->anim_clip].fps); } }
+
+    float muzzle[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
+    float dir[3]    = { at[0] - muzzle[0], at[1] - muzzle[1], at[2] - muzzle[2] };
+    float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
+    int ps;
+    /* (1079) The Spas fires TEN pellets (0x8c067f0c..0x8c067f6a: FUN_8c0d80c8
+     * x10 with s = 100.0).  FUN_8c0d80c8 (0x8c0d815c..0x8c0d81f0) moves the
+     * TARGET, not the angle: a = (2*frand-1)*s along the horizontal normal
+     * of the aim (FUN_8c0a7f8c(-dz, dx), FUN_8c0a805c sets its length to a),
+     * b = (2*frand-1)*s straight up, then aims at the moved point -- s is in
+     * world units at the target.  The other weapons' s (S[0x2c] of
+     * 0x8c067e44..0x8c067f00) is read since (1082)/(1083), the branch
+     * below.  HH_ENEMY_SPAS_PELLETS=0 = alt (one shot). */
+    /* (1081) class 0's weapon row (ai+0x22c = 0x8c14b288, row = weapon - 1,
+     * 0x8c065e98) and its damage +0x08 (10 / 5 / 5, FUN_8c10e8b6's argument
+     * at 0x8c0d8576) instead of desc 0 and the port's 7.
+     * HH_ENEMY_DESC_DAMAGE=0 = alt. */
+    static int desc_on = -1;
+    if (desc_on < 0) { const char *v = getenv("HH_ENEMY_DESC_DAMAGE"); desc_on = !(v && v[0] == '0'); }
+    int wrow = asb_enemy_weapon_raw(e) - 1;
+    if (wrow < 0 || wrow > 2 || !desc_on) wrow = 0;
+    float wdmg = (desc_on && projectile_descriptor(wrow)) ? projectile_descriptor(wrow)->damage : ENEMY_FIRE_DAMAGE;
+    static int pellets_on = -1;
+    if (pellets_on < 0) { const char *v = getenv("HH_ENEMY_SPAS_PELLETS"); pellets_on = !(v && v[0] == '0'); }
+    if (pellets_on && asb_enemy_weapon_raw(e) == 2) {
+        float hl = sqrtf(dir[0]*dir[0] + dir[2]*dir[2]);
+        float nx = hl > 1e-3f ? -dir[2] / hl : 1.0f, nz = hl > 1e-3f ? dir[0] / hl : 0.0f;
+        ps = -1;
+        for (int k = 0; k < 10; k++) {
+            float a = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * 100.0f;
+            float b = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * 100.0f;
+            float dk[3] = { dir[0] + nx * a, dir[1] + b, dir[2] + nz * a };
+            int q = projectile_spawn_desc(muzzle, dk, wrow, wdmg, 3.0f, 1, 0.0f, e->object);
+            if (ps < 0) ps = q;
+        }
+        static int lgp = 0;
+        if (lgp < 3 && getenv("HH_ENEMY_RELOAD_TRACE")) { lgp++;
+            fprintf(stderr, "[asb] enemy %d Schrotschuss: 10 Geschosse, Streuung 100 am Ziel (%.0f entfernt)\n", i, d); }
+    } else if (asb_enemy_aim_curve_on()) {
+        /* (1082) the single shot's spread s = FUN_8c067b88(muzzle, target):
+         * piecewise linear in the distance d, in world units at the target
+         * -- 0..500: 0 -> 40, 500..1000: 60 -> 80, 1000..2000: 80 -> 130,
+         * beyond 130 (0x8c067ba4..0x8c067c6a, FUN_8c065bd0 = clamp((d-lo) /
+         * (hi-lo), 0, 1)) -- applied as FUN_8c0d80c8 does (see the Spas).
+         * The factors after it: (1083) below.  HH_ENEMY_AIM_CURVE=0 = alt
+         * (0.25 rad). */
+        float lo, hi, s0, s1;
+        if (d >= 2000.0f)      { lo = 2000.0f; hi = 2000.0f; s0 = 130.0f; s1 = 130.0f; }
+        else if (d >= 1000.0f) { lo = 1000.0f; hi = 2000.0f; s0 =  80.0f; s1 = 130.0f; }
+        else if (d >=  500.0f) { lo =  500.0f; hi = 1000.0f; s0 =  60.0f; s1 =  80.0f; }
+        else                   { lo =    0.0f; hi =  500.0f; s0 =   0.0f; s1 =  40.0f; }
+        float f = hi > lo ? (d - lo) / (hi - lo) : 1.0f;
+        if (f < 0.0f) f = 0.0f;
+        if (f > 1.0f) f = 1.0f;
+        float sp = s0 + (s1 - s0) * f;
+        /* (1083) the factors after it, 0x8c067e50..0x8c067f00.  rec is the
+         * weapon row itself (@(52,r15) = ai+0x22c + ai+0x228*0x48): its +0x0c
+         * is 1 / 4 / 2, never negative for class 0, so the 1 - ai+0xcc*0.7
+         * branch is dead and s *= |+0x0c| (the Mp5 scatters twice as wide).
+         * Then the profile record (enemy+0x18 = type*0x8644 + G_8c235734,
+         * 0x8c057478) +0x1c -- the .PPF tag-4 value /100 or the script's
+         * override, this port's `cover_bias` -- as f = (x - 0.5) * 2: f < 0
+         * widens s by (1 - f), else narrows it by 1 / (1 + f).  Last,
+         * enemy+0x4d20 (ai_override[3], API[202]) != 0 aims dead on. */
+        {
+            static const float k_row_c[3] = { 1.0f, 4.0f, 2.0f };
+            sp *= k_row_c[wrow];
+            if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+                g_asb_enemy_profiles[e->profile].ppf_loaded) {
+                float x = g_asb_enemy_profiles[e->profile].ppf.cover_bias;
+                float fx = (x - 0.5f) * 2.0f;
+                if (fx < 0.0f) sp *= 1.0f - fx; else sp /= 1.0f + fx;
+            }
+            if (e->ai_override[3] != 0) sp = 0.0f;
+        }
+        float hl = sqrtf(dir[0]*dir[0] + dir[2]*dir[2]);
+        float nx = hl > 1e-3f ? -dir[2] / hl : 1.0f, nz = hl > 1e-3f ? dir[0] / hl : 0.0f;
+        float a = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * sp;
+        float b = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * sp;
+        float dk[3] = { dir[0] + nx * a, dir[1] + b, dir[2] + nz * a };
+        ps = projectile_spawn_desc(muzzle, dk, wrow, wdmg, 3.0f, 1, 0.0f, e->object);
+    } else
+    ps = projectile_spawn_desc(muzzle, dir, wrow, wdmg, 3.0f, 1,
+                               spread, e->object);
+    pos_audio_emitter_start(asb_enemy_weapon_sound(e), muzzle[0], muzzle[1], muzzle[2],
+                            200.0f, 4000.0f, 1.0f, 0, 1);
+    asb_enemy_weapon_flame(e, o, 1);                       /* (1076) 0x8c0680c4 */
+    {   /* (1077) the shot starts the weapon's shell emitter: FUN_8c06801a..
+         * 0x8c0680b0 runs FUN_8c0cace2 over aiobj+0x1b8[1 .. +0x1b4-1], and
+         * the draw (FUN_8c06877c) set +0x1b4 = 2, +0x1bc = +0x190 =
+         * Wp_Gun_Shell_P / Wp_Spas_Shell_P / Wp_Mp5_Shell_P (FUN_8c065d74
+         * 0x8c066232/0x8c066320/0x8c066444; the Gun takes Shell_Particle
+         * first and Wp_Gun_Shell_P where the model lacks it, 0x8c0661da).  Index 0, the
+         * Wp_*_P muzzle emitter, is skipped.  A running emitter is left as it
+         * is, as FUN_8c0cace2 does.  HH_ENEMY_SHELL_FX=0 = alt. */
+        static int fx = -1;
+        if (fx < 0) { const char *v = getenv("HH_ENEMY_SHELL_FX"); fx = !(v && v[0] == '0'); }
+        int w = asb_enemy_weapon_raw(e);
+        if (fx && w >= 1 && w <= 3) {
+            int ok = 0; const char *nm = k_enemy_shell[w][0];
+            for (int k = 0; k < 2 && k_enemy_shell[w][k] && !ok; k++)
+                if ((ok = asb_emitter_named(e->object, k_enemy_shell[w][k], 1))) nm = k_enemy_shell[w][k];
+            static int lg = 0;
+            if (lg < 6 && getenv("HH_ENEMY_RELOAD_TRACE")) { lg++;
+                fprintf(stderr, "[asb] enemy %d Huelsenemitter %s -> %s\n", i, nm, ok ? "gestartet" : "nicht am Modell"); }
+        }
+    }
+    static int shots = 0;
+    if (shots < 12) { shots++;
+        fprintf(stderr, "[asb] enemy %d fires at %s (%.0f away) -> projectile %d [from (%.0f,%.0f,%.0f) to (%.0f,%.0f,%.0f)]\n",
+                i, what, d, ps, muzzle[0], muzzle[1], muzzle[2], at[0], at[1], at[2]); }
+}
+
+/* (645) The player's death.  FUN_8c10e8b6 hands a stat that reached 0.0
+ * to FUN_8c102c98: state +0x198 = 0xd, the death clip through the mode
+ * switch FUN_8c08e704(0), FUN_8c05cb68.  What follows on the DC -- the
+ * ContinueMenu scene, requested through FUN_8c095444 once the state runs
+ * out -- has no scene here; the port's stand-in is a reload of the
+ * current level after the clip, through the same pending-level request
+ * API[229] uses, so the level scene's own consumer does the work. */
+static int g_player_dead_frames = -1;
+static char g_pending_level[64];      /* defined with API[229] below */
+static int  g_pending_level_set;
+
+static void asb_player_death_tick(GameObject *pl)
+{
+    /* (667) Superseded by src/player_death.c (DIE clip, HeroDied to the
+     * enemies, mode 0x1c Game Over screen with Continue / EXIT and the
+     * 15 s countdown), ticked from game_main.c.  Kept for reference. */
+    if (pl) return;
+    if (player_hp_max() <= 0.0f) return;
+    if (player_hp_get() > 0.0f) { g_player_dead_frames = -1; return; }
+    if (g_player_dead_frames < 0) {
+        g_player_dead_frames = 0;
+        obj_play_anim(pl, "OBJECT\\JACK\\DIE.AOA", 0);
+        pl->anim_once = 1;
+        fprintf(stderr, "[player] dead (FUN_8c102c98: state 0xd, DIE.AOA) -- the DC would go to "
+                        "ContinueMenu; this port reloads the level in 4 s\n");
+        return;
+    }
+    if (++g_player_dead_frames == 4 * video_tick_rate() * 2) {
+        char level[128] = "";
+        const char *ahf = game_ahf_get_name();
+        if (ahf) {
+            const char *b = ahf;
+            if (strncasecmp(b, "AHFDATA_", 8) == 0) b += 8;
+            snprintf(level, sizeof(level), "%s", b);
+            size_t ll = strlen(level);
+            if (ll > 4 && strcasecmp(level + ll - 4, ".AHF") == 0) level[ll - 4] = '\0';
+        }
+        if (level[0] && !g_pending_level_set) {
+            snprintf(g_pending_level, sizeof(g_pending_level), "%s", level);
+            g_pending_level_set = 1;
+            fprintf(stderr, "[player] continue: reloading '%s'\n", level);
+        }
+    }
+}
+
+/* (648) Patrol.  The DC's Patrol goal walks the enemy along the AGD PATH
+ * graph API[173] named (patrol_path -> the list at DAT_8c24fa04, see
+ * project_agd_path_consumer.md) through Go To subgoals, point to point,
+ * the walk clip playing; the graph is bidirectional, so at each point the
+ * next link that is not the one just walked is taken.  Speed and the
+ * arrival radius are this port's; the DC's come from the animation's
+ * root motion, which the port parses but does not apply (AGENTS.md). */
+#define ENEMY_WALK_SPEED   140.0f
+
+/* (1108) The DC walks its enemies by the gait clip's root motion (the
+ * class modules' mixer FUN_8c07eb2e.. reads POS2, todo (1107); the note
+ * above already said so).  The tempo is the clip's: |sum of the POS2
+ * slot-0 deltas in XZ| / frames * fps -- FODDER_WALK 70.5, WALK_WEAPON
+ * 82.6, RUN 357 units/s, NORMAL 66.9, FAT 56.5, DOCKWORKER 69.8, where the
+ * port walked everyone at 140 (and ran at 2.2x).  Callers keep passing
+ * ENEMY_WALK_SPEED-based speeds (the profile's percent included); the step
+ * scales them by clip tempo / ENEMY_WALK_SPEED.  0 = no usable gait clip.
+ * HH_ENEMY_GAIT_SPEED=0 = alt. */
+static float asb_enemy_gait_speed(const GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_GAIT_SPEED"); on = !(v && v[0] == '0'); }
+    if (!on || !o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return 0.0f;
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    float tot[3] = { 0, 0, 0 };
+    int n = root_motion_clip_total(c, tot);
+    if (n <= 0 || c->fps <= 0) return 0.0f;
+    float v = sqrtf(tot[0]*tot[0] + tot[2]*tot[2]) / (float)n * (float)c->fps;
+    return v > 10.0f ? v : 0.0f;                       /* a stand clip: keep the old tempo */
+}
+#define ENEMY_ARRIVE_DIST   40.0f
+#define ENEMY_INVESTIGATE_DIST 120.0f
+/* (934) Kontrollarm HH_INVESTIGATE=0: Toleranz 120, gehendes 42, kein Umsehen. */
+static int asb_investigate_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_INVESTIGATE"); on = !(e && e[0] == '0'); }
+    return on;
+}
+#define ENEMY_INVESTIGATE_TOL (asb_investigate_rom() ? 100.0f : ENEMY_INVESTIGATE_DIST)
+
+static void asb_enemy_alert_clear(int handle);
+int asb_enemy_alert_pos(int handle, float out[3]);
+
+/* (651) Investigate: an enemy the noise alarm reached (API[197]: the
+ * player's shot, a thrown decoy, a grenade) walks to the noise -- the
+ * DC's Alerted_By_Sound reaction (.PPF block 0x8000000 -> goal 6, then
+ * Get To Last Seen Hero Position) -- and picks its patrol up again when
+ * it gets there.  Returns 1 while investigating. */
+static int asb_enemy_investigate_tick(AsbEnemySpawn *e, GameObject *o, float dt)
+{
+    float at[3];
+    if (!asb_enemy_alert_pos(e->object, at)) return 0;
+    float dx = at[0] - o->pos[0], dz = at[2] - o->pos[2];
+    float d = sqrtf(dx*dx + dz*dz);
+    if (d <= ENEMY_INVESTIGATE_DIST) {
+        asb_enemy_alert_clear(e->object);
+        e->patrol_idx = -2;             /* re-anchor the patrol at the nearest point */
+        return 0;
+    }
+    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float step = (gait > 0.0f ? gait : ENEMY_WALK_SPEED) * dt;
+    if (step > d) step = d;
+    {   float ux, uz; asb_enemy_move_dir(e, d, ENEMY_INVESTIGATE_DIST, dx, dz, &ux, &uz);   /* (1116) */
+        o->pos[0] += ux * step;
+        o->pos[2] += uz * step; }
+    o->rot[1] = obj_yaw_for_direction(dx, dz);
+    return 1;
+}
+
+const AgdFile *level_agd_file(void);
+
+/* (1115) The DC never cuts between stand, walk and run: the AI tick mixes
+ * them (FUN_8c0fb6f0 0x8c0fb85a..0x8c0fbb3e).  +0x240 = intent +0x314 / 2;
+ * the stand->walk weight +0x9c rises 0.3 per logic tick towards
+ * min(2 * +0x240, 1) and falls by 0.3 * (target - w) per tick, a third
+ * weight +0xa4 (walk->run) only once +0x9c is 1.  A switch takes some 3.3
+ * ticks, 0.11 s.  The port switches clips; this crossfades over those
+ * 0.11 s instead of cutting: the new clip joins the object's clip list
+ * (or is found there again by name) and obj_blend_to_clip() fades.  Not
+ * the DC's continuous mix of the two clips while the intent sits between.
+ * HH_ENEMY_GAIT_BLEND=0 = alt (cut). */
+static void asb_enemy_blend_clip(GameObject *o, const char *path)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_GAIT_BLEND"); on = !(v && v[0] == '0'); }
+    if (!on || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { obj_play_anim(o, path, 0); return; }
+    const char *bn = strrchr(path, '\\');
+    if (!bn) bn = strrchr(path, '/');
+    bn = bn ? bn + 1 : path;
+    char want[64]; int n = 0;
+    while (bn[n] && bn[n] != '.' && n < 63) { want[n] = (char)toupper((unsigned char)bn[n]); n++; }
+    want[n] = 0;
+    int idx = -1;
+    for (int c = 0; c < o->anim->clip_count; c++)
+        if (strcasecmp(o->anim->clips[c].name, want) == 0) { idx = c; break; }
+    if (idx < 0) {
+        if (o->anim->clip_count >= 12 || aoa_append_clip_from_path(o->anim, path) != 0) { obj_play_anim(o, path, 0); return; }
+        idx = o->anim->clip_count - 1;
+    }
+    if (idx == o->anim_clip) return;
+    obj_blend_to_clip(o, idx);
+    o->blend_dur = 0.11f;
+}
+
+static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking)
+{
+    if (e->walking == walking || e->reacting) return;
+    e->walking = walking;
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip  = NULL;
+    /* (664) walking 1 = walk, 2 = run (FindHero and the combat goals);
+     * with the weapon readied the _WEAPON variants (NORMAL_WALK_WEAPON). */
+    if (walking == 2 && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_RUN");
+    if (walking && !clip && model && e->weapon_ready) clip = objtype_find_clip_like_t(e->res_handle, model, "WALK_WEAPON");
+    if (walking && !clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_WALK");
+    if (!walking) clip = e->idle_clip[0] ? e->idle_clip : NULL;
+    if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }     /* (1115) */
+}
+
+static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float dt)
+{
+    const AgdFile *agd = level_agd_file();
+    if (e->patrol_idx == -2) {
+        e->patrol_idx = -1;
+        if (agd && e->patrol_path[0]) {
+            for (int k = 0; k < agd->path_count; k++) {
+                const AgdPath *ap = &agd->paths[k];
+                if (!ap->name || ap->is_search_points || ap->point_count <= 0) continue;
+                if (strcasecmp(ap->name, e->patrol_path) == 0) { e->patrol_idx = k; break; }
+            }
+            /* Start at the nearest point of the path. */
+            if (e->patrol_idx >= 0) {
+                const AgdPath *ap = &agd->paths[e->patrol_idx];
+                int best = 0; float bd = 1e30f;
+                for (int k = 0; k < ap->point_count; k++) {
+                    float dx = ap->points[k].pos[0] - o->pos[0], dz = ap->points[k].pos[2] - o->pos[2];
+                    float d = dx*dx + dz*dz;
+                    if (d < bd) { bd = d; best = k; }
+                }
+                e->patrol_node = best; e->patrol_prev = -1;
+                static int shown = 0;
+                if (shown < 8) { shown++;
+                    fprintf(stderr, "[asb] enemy %d patrols '%s' (%d points), starting at point %d\n",
+                            i, e->patrol_path, ap->point_count, best); }
+            }
+        }
+    }
+    if (e->patrol_idx < 0 || !agd || e->patrol_idx >= agd->path_count) return;
+    const AgdPath *ap = &agd->paths[e->patrol_idx];
+    if (e->patrol_node < 0 || e->patrol_node >= ap->point_count) return;
+    const AgdPathPoint *pt = &ap->points[e->patrol_node];
+
+    float dx = pt->pos[0] - o->pos[0], dz = pt->pos[2] - o->pos[2];
+    float d = sqrtf(dx*dx + dz*dz);
+    /* (660) No progress toward the point for two seconds (a link through
+     * a closed door or a wall the `_col` hull has and the graph has not):
+     * count the point as reached and go on -- archive 20's two Path_Search
+     * patrols stood 1690 frames against one wall. */
+    int stuck = 0;
+    if (e->patrol_best <= 0.0f || e->patrol_best_node != e->patrol_node) {
+        e->patrol_best = d; e->patrol_best_node = e->patrol_node; e->patrol_stuck = 0;
+    } else if (d < e->patrol_best - 20.0f) {
+        e->patrol_best = d; e->patrol_stuck = 0;
+    } else if (++e->patrol_stuck >= 2 * video_tick_rate()) {
+        stuck = 1; e->patrol_best = 0.0f; e->patrol_stuck = 0;
+        static int shown = 0;
+        if (shown < 6) { shown++;
+            fprintf(stderr, "[ai] enemy %d cannot reach patrol point %d of '%s' (%.0f short): skipped\n",
+                    i, e->patrol_node, ap->name, d); }
+    }
+    if (d <= ENEMY_ARRIVE_DIST || stuck) {
+        /* (751) FUN_8c0635e0: an einer SACKGASSE oder einem registrierten
+         * HALTEPUNKT haelt der Patrouillierende erst 0x5a = 90 Bilder an,
+         * bevor er weitergeht. `stuck` ist davon ausgenommen -- das ist
+         * kein Ankommen, sondern ein Aufgeben. */
+        if (!stuck && e->patrol_halt <= 0 && !e->patrol_halted_here &&
+            (pt->link_count == 1 || patrol_halt_is(e->patrol_idx, e->patrol_node))) {
+            e->patrol_halt = PATROL_HALT_FRAMES;
+            e->patrol_halted_here = 1;
+            if (patrol_halt_tracing())
+                fprintf(stderr, "[patrol] Gegner %d haelt an Knoten %d von '%s' "
+                                "(%s), %d Bilder\n",
+                        i, e->patrol_node, ap->name ? ap->name : "?",
+                        pt->link_count == 1 ? "Sackgasse" : "Haltepunkt",
+                        PATROL_HALT_FRAMES);
+        }
+        if (e->patrol_halt > 0) {
+            e->patrol_halt -= asb_ai_ticks();            /* (825) 90 ticks = 3 s, not frames */
+            asb_enemy_set_walk(e, o, 0);
+            return;
+        }
+        e->patrol_halted_here = 0;
+        /* Next: a linked point other than the one we came from; a dead end
+         * turns around; a point without links (a one-point path) stands. */
+        int next = -1;
+        for (int k = 0; k < pt->link_count; k++) {
+            int cand = pt->links[k];
+            if (cand == e->patrol_prev) continue;
+            if (cand >= 0 && cand < ap->point_count) { next = cand; break; }
+        }
+        if (next < 0 && pt->link_count > 0 && pt->links[0] < ap->point_count) next = pt->links[0];
+        if (next < 0 && ap->point_count > 1) next = (e->patrol_node + 1) % ap->point_count;
+        e->patrol_prev = e->patrol_node;
+        if (next >= 0) e->patrol_node = next;
+        else { asb_enemy_set_walk(e, o, 0); return; }
+        return;
+    }
+    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float step = (gait > 0.0f ? gait : ENEMY_WALK_SPEED) * dt;
+    if (step > d) step = d;
+    {   float ux, uz; asb_enemy_move_dir(e, d, ENEMY_ARRIVE_DIST, dx, dz, &ux, &uz);   /* (1116) */
+        o->pos[0] += ux * step;
+        o->pos[2] += uz * step; }
+    /* (660) Height from the ground snap, not from the path: the points
+     * of archive 20's Path_Search sit at y = -11 under a floor at 67, and
+     * following them walked the patrol inside the slab -- 1690 "blocked,
+     * reverting" frames.  A real height is only followed when close. */
+    if (fabsf(pt->pos[1] - o->pos[1]) < 120.0f) {
+        /* (701) and only without ground under him -- see the nav walk */
+        float a[3] = { o->pos[0], o->pos[1] + 500.0f, o->pos[2] }, b[3] = { o->pos[0], o->pos[1] - 500.0f, o->pos[2] };
+        ActHit hit;
+        if (!asb_collision_query_segment(a, b, &hit))
+            o->pos[1] += (pt->pos[1] - o->pos[1]) * (step / d);
+    }
+    o->rot[1] = obj_yaw_for_direction(dx, dz);
+    asb_enemy_set_walk(e, o, 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* (653) The directive-driven enemy                                    */
+/* ------------------------------------------------------------------ */
+
+/* FUN_8c059384, the perception scan -- the CONTINUOUS condition bits of
+ * this frame, from what the port can see.  Also keeps the hero's
+ * last-known position (enemy+0x4bb0) while he is in view.
+ *
+ *   0x2      Seen_Hero      LOS from the eyes to the chest and the hero
+ *                           in the sight SPHERE (808, FUN_8c01df60; R = tag
+ *                           11, tag 12 once the world alarm is up -- the
+ *                           tag-12 switch is the port's), or world alarm 3
+ *   0x80000  Noticed_Hero   as above but inside the notice range (tag 15)
+ *                           and a +-20-degree cone (0x8c059690 = 0.349 rad);
+ *                           while the world alarm is 0 also within +-250
+ *                           height (0x8c059688)
+ *   0x8      Died           hp <= 0 (fldi0 compare, 0x8c059818)
+ *   0x100    Charge         LOS distance < tag 13
+ *   0x200    Attack         LOS distance < tag 14
+ *   0x800000 Close_Combat   LOS distance < 300 (DAT_8c059978) */
+static int asb_grenades_on(void);
+static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    const PpfProfile *pp = e->dir.profile;
+    uint32_t bits = 0;
+    if (!(e->hp > 0.0f)) bits |= 0x8u;
+    if (!pl || e->inactive) { e->sees_player = 0; return bits; }
+    int sensed = asb_enemy_sense_step(i, e, pl);        /* (813) the head of the scan */
+
+    float sight  = (pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;
+    if (hud_radar_get_alert() > 1 && pp->sight_range_alert > 0) sight = (float)pp->sight_range_alert;
+    float notice = (pp->notice_range > 0) ? (float)pp->notice_range : 2200.0f;
+
+    float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+    float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+    float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
+    float cosang = (d > 1.0f) ? (dx*fx + dz*fz) / d : 1.0f;
+    int los = 0;
+    /* (808) Seen_Hero = LOS and (the sight sphere or world alarm 3); the LOS
+     * is only asked where one of the two tests could use it */
+    /* (823) the DC's stagger, not the port's every-third-frame of (654):
+     * line and sphere on the enemy's 8-tick slot, cached in between */
+    if (asb_enemy_scan_due(i)) {
+        float eye[3]   = { o->pos[0], o->pos[1] + ENEMY_EYE_Y, o->pos[2] };
+        float chest[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
+        e->los_cached    = asb_enemy_sight_line(eye, chest);
+    }
+    los = e->los_cached;
+    int in_sphere = e->sphere_cached || hud_radar_get_alert() == 3;
+    /* (811) enemy+0x4bcc, 0x8c059468..0x8c05966e: outside the sphere a
+     * NOTICED hero counts a tick up (hero in notice range, within +-250 in
+     * height while the world alarm is 0, within +-20 degrees of the
+     * facing); range or height failing resets it, the angle alone only
+     * holds it; no LOS resets it.  At (fps/2)*5 = 150 ticks -- five
+     * seconds -- the hero counts as SEEN on the next scan, and seeing
+     * resets the counter.  HH_NOTICE_TRACE=1 prints the promotions. */
+    int noticed = 0;
+    if (!los) e->notice_ticks = 0.0f;
+    else if (!in_sphere && e->notice_ticks < 150.0f) {
+        if (d < notice && (hud_radar_get_alert() > 0 || fabsf(dy) <= 250.0f)) {
+            if (cosang >= 0.9397f) {                      /* 0x8c059690 = 0.349 rad */
+                noticed = 1;
+                e->notice_ticks += projectile_last_dt() * 30.0f;
+            }
+        } else e->notice_ticks = 0.0f;
+    }
+    int promoted = los && !in_sphere && e->notice_ticks >= 150.0f;
+    int sees = (los && (in_sphere || promoted)) || sensed;
+    if (sees) {
+        if (promoted) {
+            static int tr = -1;
+            if (tr < 0) tr = getenv("HH_NOTICE_TRACE") ? 1 : 0;
+            if (tr) fprintf(stderr, "[asb] enemy %d: noticed for 5 s -> sees the player (%.0f away)\n", i, d);
+        }
+        e->notice_ticks = 0.0f;
+        enemy_alert_seen(pl->pos);               /* (812) DAT_8c14b0dc = 2 s */
+    }
+    if (sees != e->sees_player) {
+        e->sees_player = sees;
+        static int shown = 0;
+        if (shown < 10) { shown++;
+            fprintf(stderr, "[asb] enemy %d %s the player (%.0f away)\n", i,
+                    sees ? "sees" : "lost", d); }
+    }
+    if (los) { memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1; }
+    if (sees) {
+        bits |= 0x2u;
+        if (d < 300.0f) bits |= 0x800000u;
+        if (pp->charge_range > 0 && d < (float)pp->charge_range) bits |= 0x100u;
+        if (pp->attack_range > 0 && d < (float)pp->attack_range) bits |= 0x200u;
+    }
+    if (noticed) bits |= 0x80000u;                  /* (811) the same branch as the counter */
+    /* (948) FUN_8c059384, 0x8c059840..0x8c05988e: +0x4be0 (Treffer) >=
+     * .PPF Tag 9 (+0x8640) -> 0x80 (Hitcounter), dazu 0x10000, wenn die
+     * Trefferrichtung +0x4bc4 mehr als 90 Grad vom Blick abweicht.
+     * 0x8c0599c2..0x8c059a42: hp > max/2 -> 0x2000/0x4000 geloescht
+     * (& ~0x6001), > max/4 -> 0x2000 (FeelingPoor), sonst 0x4000 (Bad).
+     * Gelesen nur von GREYWOLF.PPF.  HH_HEALTH_BITS=0 schaltet beides ab. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *he = getenv("HH_HEALTH_BITS"); on = !(he && he[0] == '0'); }
+        if (on) {
+            if (e->hit_count >= pp->hits_before_react) {
+                uint32_t hb = 0x80u;
+                if (e->hit_dir_valid) {
+                    /* (1013) +0x4bc4 = atan2(v.x, v.z) sieht nach (sin, cos), die
+                     * Port-Gier nach (-sin, -cos): erst umrechnen -- vorher stand
+                     * hier atan2(v) - rot[1], der Test war genau vertauscht */
+                    float d = obj_yaw_for_direction(e->hit_dir[0], e->hit_dir[2]) - o->rot[1];
+                    while (d >  3.14159265f) d -= 6.28318531f;
+                    while (d < -3.14159265f) d += 6.28318531f;
+                    if (fabsf(d) > 1.5707963f) hb |= 0x10000u;
+                }
+                bits |= hb;
+            }
+            float mx = pp->max_health > 0.0f ? pp->max_health : 40.0f;
+            if (e->hp > mx * 0.5f) ;
+            else if (e->hp > mx * 0.25f) bits |= 0x2000u;
+            else bits |= 0x4000u;
+        }
+    }
+    /* (947) FUN_8c01f5a4 (von 0x8c059448, im 8-Takt-Schlitz): jeder andere
+     * Gegner mit +0x4cf0 (liegt in Ziel 43, FUN_8c0647b4 setzt 1, der
+     * Zielwechsel FUN_8c059ae0 nullt), den dieser noch nicht bemerkt hat
+     * (+0x4bc8[j]) und den FUN_8c01f6b8 sieht: Abstand (der letzte
+     * Treffer der Schleife gilt), Sichtkugel FUN_8c01df60 auf seine
+     * Position +50 und eine Sichtlinie von +70 auf +50.  Weiter als 250 ->
+     * 0x200000 (NoticedSomething -> Reaction, Ziel 44) und +0x4bb0 = seine
+     * Position; sonst 0x20000000 (Alerted -> FindHero) und +0x4bc8[j] = 1.
+     * Nicht uebertragen: die Sperre 0x8c01f63e (+0x15c und Ziel 10).
+     * HH_SEE_DOWN=0 schaltet es ab. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *de = getenv("HH_SEE_DOWN"); on = !(de && de[0] == '0'); }
+        if (on && asb_enemy_scan_due(i)) {
+            ObjectManager *mg = objman_get_global();
+            float best = -1.0f; int bj = -1; GameObject *bo = NULL;
+            for (int j = 0; j < g_enemy_spawn_count && mg; j++) {
+                AsbEnemySpawn *c = &g_enemy_spawns[j];
+                if (j == i || c->dead || !c->has_dir || c->dir.goal != 43 || e->seen_down[j]) continue;
+                GameObject *co = (c->object >= 0 && c->object < mg->count) ? mg->slots[c->object] : NULL;
+                if (!co) continue;
+                float ddx = co->pos[0] - o->pos[0], ddy = co->pos[1] - o->pos[1], ddz = co->pos[2] - o->pos[2];
+                float dd = sqrtf(ddx*ddx + ddy*ddy + ddz*ddz);
+                GameObject probe = *co; probe.pos[1] += 50.0f;
+                if (!asb_enemy_in_sight_sphere(o, &probe, sight)) continue;
+                float a[3] = { o->pos[0], o->pos[1] + 70.0f, o->pos[2] };
+                float b[3] = { co->pos[0], co->pos[1] + 50.0f, co->pos[2] };
+                if (!asb_enemy_sight_line(a, b)) continue;
+                best = dd; bj = j; bo = co;
+            }
+            if (bj >= 0) {
+                static int said = 0;
+                if (best > 250.0f) {
+                    bits |= 0x200000u;
+                    memcpy(e->down_pos, bo->pos, sizeof(e->down_pos));
+                } else {
+                    bits |= 0x20000000u;
+                    e->seen_down[bj] = 1;
+                }
+                if (said < 8) { said++;
+                    fprintf(stderr, "[asb] enemy %d bemerkt den liegenden Gegner %d (%.0f entfernt) -> %s\n",
+                            i, bj, best, best > 250.0f ? "NoticedSomething (0x200000)" : "Alerted (0x20000000)"); }
+            }
+        }
+    }
+    /* (945) 0x8c0596f0: +0x4bd0 != 0 -> Bit 0x100000 (Fired_At) und die
+     * Heldenposition nach +0x4bb0.  +0x4bd0 = 20 Bilder setzt FUN_8c0d7abc
+     * bei einem Schuss naeher als 150 an +0x5c, FUN_8c058dcc zaehlt je
+     * Bild herunter.  Port: nur Schuesse des Helden, Mittelpunkt +80.
+     * HH_FIRED_AT=0 schaltet es ab. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *fe = getenv("HH_FIRED_AT"); on = !(fe && fe[0] == '0'); }
+        float c[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+        /* (1100) the ROM's filter: every shot without an enemy shooter
+         * (fake soldiers, traps too), stun shots excepted, the projection
+         * inside the segment.  HH_FIRED_AT_ROM=0 = (945)'s hero-only scan. */
+        static int rom = -1;
+        if (rom < 0) { const char *fe = getenv("HH_FIRED_AT_ROM"); rom = !(fe && fe[0] == '0'); }
+        int fired_at = rom ? projectile_fired_at_near(c, 150.0f)
+                           : projectile_whiz_near(c, 150.0f, asb_get_player_slot());
+        if (on && fired_at) e->whiz_s = 20.0f / 60.0f;
+        if (e->whiz_s > 0.0f) {
+            e->whiz_s -= projectile_last_dt();
+            bits |= 0x100000u;
+            memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1;
+            static int said = 0;
+            if (said < 6) { said++; fprintf(stderr, "[asb] enemy %d: Schuss vorbei -> Fired_At (0x100000)\n", i); }
+        }
+    }
+    /* (944) FUN_8c059384, 0x8c059890..0x8c059926: Abstand +0xd0 unter 200
+     * -> +0x4c64 + 1, bei (fps/2)*10 = 10 s Bit 0x4 (Block "Alerted" ->
+     * Ziel 19), die Heldenposition nach +0x4bb0 und der Zaehler auf 0;
+     * sonst Zaehler 0.  Ohne Sichtbedingung.  HH_ALERTED=0 schaltet es ab. */
+    {
+        static int on = -1;
+        if (on < 0) { const char *ae = getenv("HH_ALERTED"); on = !(ae && ae[0] == '0'); }
+        if (on && d < 200.0f) {
+            e->near_ticks += projectile_last_dt() * 30.0f;
+            if (e->near_ticks >= 300.0f) {
+                bits |= 0x4u; e->near_ticks = 0.0f;
+                memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1;
+                static int said = 0;
+                if (said < 6) { said++; fprintf(stderr, "[asb] enemy %d: Held 10 s unter 200 -> Alerted (0x4)\n", i); }
+            }
+        } else e->near_ticks = 0.0f;
+    }
+    /* (943) FUN_8c07772e (aus 0x8c05d1e4): eine aktive Granate des Pools
+     * unter 500 (250000) mit freier Linie Granate -> Gegner
+     * (FUN_8c0476e0) -> +0x4c70 = ihre Position, Bit 0x800 (Danger),
+     * Fluchtradius 550^2 (+0x4c7c = 302500), Tempo 1,55 (+0x4d04). Die
+     * Bewusstseinstabelle +0x4cbc und die 0,65-s-Sperre fuer +0x4c8c fuehrt
+     * der Port nicht. HH_GRENADES=0 schaltet mit dem Wurf auch das ab. */
+    /* (949) die beiden Sperren: FUN_8c0778a2 (Gegnertakt 0x8c0584ae) setzt
+     * +0x4cbc[i] = 1, sobald die Sichtkugel FUN_8c01df60 die Granate i
+     * erfasst, und 0, solange der Platz leer ist (FUN_8c077964 loescht beim
+     * Explodieren); der Scan 0x8c0777ac verlangt es.  0x8c077768: bei
+     * Kategorie +0x4c8c > 0 erst ab Granatenalter (fps/2)*1,3 Bilder =
+     * 0,65 s.  HH_GRENADE_LOCKS=0 = (943) ohne beide. */
+    static int locks = -1;
+    if (locks < 0) { const char *le = getenv("HH_GRENADE_LOCKS"); locks = !(le && le[0] == '0'); }
+    for (int g = 0; g < GRENADE_POOL_SLOTS; g++) {
+        float gp[3];
+        if (!grenade_pool_live(g, gp)) { e->gr_seen[g] = 0; continue; }
+        if (!e->gr_seen[g]) {
+            GameObject probe = *o; memcpy(probe.pos, gp, sizeof(gp));
+            if (asb_enemy_in_sight_sphere(o, &probe, sight)) e->gr_seen[g] = 1;
+        }
+    }
+    /* (952) Minen: FUN_8c09d8c4 (Takt 1 des ausgeloesten Zustands 2,
+     * 0x8c09d53a) setzt +0x4cd4[k] = 1 fuer jeden lebenden Gegner mit
+     * freier Linie von der Mine (Modus 2); FUN_8c09d9b4 loescht bei der
+     * Zuendung.  FUN_8c09d7d4 (Wahrnehmung 0x8c059a74): gesehen und unter
+     * 500 -> +0x4c70 = Mine, +0x4d10 = 2, Bit 0x800, 550^2, Tempo 1,55.
+     * HH_MINE_AVOID=0 schaltet beides ab. */
+    {
+        static int mav = -1;
+        if (mav < 0) { const char *me = getenv("HH_MINE_AVOID"); mav = !(me && me[0] == '0'); }
+        for (int k = 0; k < MINE_POOL_SLOTS; k++) {
+            float mp[3];
+            int st = mine_pool_slot_state(k, mp);
+            if (st != 2) { e->mine_seen[k] = 0; e->mine_asked[k] = 0; continue; }
+            if (!e->mine_asked[k]) {
+                e->mine_asked[k] = 1;
+                float a[3] = { mp[0], mp[1] + 20.0f, mp[2] }, b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+                if (asb_line_of_sight(a, b)) e->mine_seen[k] = 1;
+            }
+            if (!mav || !e->mine_seen[k]) continue;
+            float mx = mp[0] - o->pos[0], my = mp[1] - o->pos[1], mz = mp[2] - o->pos[2];
+            if (mx*mx + my*my + mz*mz >= 250000.0f) continue;
+            memcpy(e->danger_pos, mp, sizeof(mp));
+            e->danger_kind = 2; e->danger_r2 = 302500.0f;
+            bits |= 0x800u;
+            static int said = 0;
+            if (said < 6) { said++; fprintf(stderr, "[asb] enemy %d: Mine %d gesehen, %.0f entfernt -> Danger (0x800)\n",
+                                            i, k, sqrtf(mx*mx + my*my + mz*mz)); }
+            break;
+        }
+    }
+    static int avoid = -1;
+    if (avoid < 0) { const char *ae = getenv("HH_AVOID"); avoid = !(ae && ae[0] == '0'); }
+    if (asb_grenades_on() && avoid) {
+        for (int g = 0; g < GRENADE_POOL_SLOTS; g++) {
+            float gp[3];
+            if (!grenade_pool_live(g, gp)) continue;
+            if (locks) {
+                if (!e->gr_seen[g]) continue;
+                if (e->has_dir && e->dir.category > 0 && grenade_pool_age(g) < 0.65f) continue;
+            }
+            float gx = gp[0] - o->pos[0], gy = gp[1] - o->pos[1], gz = gp[2] - o->pos[2];
+            if (gx*gx + gy*gy + gz*gz >= 250000.0f) continue;
+            float a[3] = { gp[0], gp[1] + 20.0f, gp[2] }, b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+            if (!asb_line_of_sight(a, b)) continue;
+            memcpy(e->danger_pos, gp, sizeof(gp));
+            e->danger_kind = 0;                         /* 0x8c077816: +0x4d10 = 0 */
+            e->danger_r2 = 302500.0f;
+            bits |= 0x800u;
+            break;
+        }
+    }
+    /* (967) FUN_8c05d794, je Raketentakt aus FUN_8c0d9044, hier je Bild
+     * fuer jede lebende gelenkte Rakete:
+     *   +0x4d00 == 0: = FUN_8c01df60 (Sichtkugel), weiter;
+     *   Ziel ist ein Gegner: das Ziel selbst wuerfelt einmal rand(0,
+     *   (int)(5 + 5 (1 - Tag 4))) -- != 0: +0x4d08 = 1, sonst FUN_8c05db10
+     *   (+0x4d0c) >= 4 -> 2, sonst 1; Gefahr = Rakete, 5000^2.  Andere unter
+     *   700 am Ziel: Gefahr = das Ziel, 700^2.  Kein Gegnerziel: unter 700
+     *   an der Rakete -> Gefahr = Rakete, 5000^2.  Immer +0x4d10 = 1, Bit
+     *   0x800, Tempo 2,0.  FUN_8c05d9d4 (Explosion) loescht +0x4d00/+0x4d08.
+     * HH_MISSILE_AVOID=0 schaltet es ab. */
+    {
+        static int mav = -1;
+        if (mav < 0) { const char *me = getenv("HH_MISSILE_AVOID"); mav = !(me && me[0] == '0'); }
+        int live = 0;
+        for (int k = 0; mav && k < PROJ_MAX; k++) {
+            const Projectile *p = projectile_get(k);
+            if (!p || !p->active || p->stopped || p->motion != PROJ_MOTION_GUIDED || p->target_obj < 0) continue;
+            live = 1;
+            if (!e->missile_seen) {
+                GameObject probe = *o; memcpy(probe.pos, p->pos, sizeof(probe.pos));
+                e->missile_seen = asb_enemy_in_sight_sphere(o, &probe, sight);
+                continue;
+            }
+            int tgt_enemy = asb_enemy_index_for_object(p->target_obj);
+            GameObject *t = asb_resolve_obj(p->target_obj);
+            if (tgt_enemy >= 0 && t) {
+                if (tgt_enemy == i) {
+                    if (e->missile_mode == 0) {
+                        const AsbEnemyProfile *pr = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count)
+                                                  ? &g_asb_enemy_profiles[e->profile] : NULL;
+                        int n = (int)(5.0f + 5.0f * (1.0f - (pr ? pr->ppf.cover_bias : 0.5f)));
+                        if (n < 0) n = 0;
+                        if (!getenv("HH_MISSILE_ROLL") && rand() % (n + 1) != 0) e->missile_mode = 1;   /* Pruefstand: immer die Probe */
+                        else {
+                            int asb_enemy_dodge_result(GameObject *o);
+                            e->missile_dodge = asb_enemy_dodge_result(o);
+                            e->missile_mode = e->missile_dodge >= 4 ? 2 : 1;
+                        }
+                        fprintf(stderr, "[asb] enemy %d: Rakete auf mich -> %s\n", i,
+                                e->missile_mode == 2 ? "ausrollen (FUN_8c065754)" : "fliehen");
+                    }
+                    memcpy(e->danger_pos, p->pos, sizeof(e->danger_pos));
+                    e->danger_r2 = 25000000.0f;
+                } else {
+                    float dx = o->pos[0]-t->pos[0], dy = o->pos[1]-t->pos[1], dz = o->pos[2]-t->pos[2];
+                    if (dx*dx + dy*dy + dz*dz >= 490000.0f) continue;
+                    memcpy(e->danger_pos, t->pos, sizeof(e->danger_pos));
+                    e->danger_r2 = 490000.0f;
+                }
+            } else {
+                float dx = o->pos[0]-p->pos[0], dy = o->pos[1]-p->pos[1], dz = o->pos[2]-p->pos[2];
+                if (dx*dx + dy*dy + dz*dz >= 490000.0f) continue;
+                memcpy(e->danger_pos, p->pos, sizeof(e->danger_pos));
+                e->danger_r2 = 25000000.0f;
+            }
+            e->danger_kind = 1;
+            bits |= 0x800u;
+            break;
+        }
+        if (!live) { e->missile_seen = 0; e->missile_mode = 0; }
+    }
+    return bits;
+}
+
+/* ---- the port's subgoal executors (FUN_8c05c234's push functions) ---- */
+
+static void asb_enemy_walk_to(AsbEnemySpawn *e, int mode, int queue, const float at[3],
+                              float tol, float speed_pct)
+{
+    if (at) memcpy(e->walk_target, at, sizeof(e->walk_target));
+    e->walk_active = mode;
+    e->walk_queue  = queue;
+    e->walk_limit  = 0;                         /* (962) */
+    e->walk_count  = 0;
+    e->walk_tol    = tol > 0.0f ? tol : ENEMY_ARRIVE_DIST;
+    e->walk_speed  = ENEMY_WALK_SPEED * (speed_pct > 0.0f ? speed_pct / 100.0f : 1.0f);
+}
+
+static void asb_enemy_face_point(GameObject *o, const float at[3])
+{
+    float dx = at[0] - o->pos[0], dz = at[2] - o->pos[2];
+    if (dx*dx + dz*dz > 1.0f) o->rot[1] = obj_yaw_for_direction(dx, dz);
+}
+
+static void asb_enemy_play_like(AsbEnemySpawn *e, GameObject *o, const char *needle, int once)
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip  = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+    if (!clip) return;
+    obj_play_anim(o, clip, 0);
+    o->anim_once = once;
+    if (once) e->reacting = 1;
+    else { snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", clip); e->sit_clip = 1; }
+}
+
+/* Make the clip whose name contains `needle` the idle clip (played when
+ * nothing else runs); with `now` it starts at once.  Returns 1 if found. */
+static int asb_enemy_set_idle_like(AsbEnemySpawn *e, GameObject *o, const char *needle, int now)
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip  = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+    if (!clip) return 0;
+    snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", clip);
+    if (now && !e->reacting) { obj_play_anim(o, clip, 0); o->anim_once = 0; }
+    return 1;
+}
+
+/* Frames a one-shot clip takes, for a subgoal that waits for it. */
+static int asb_enemy_clip_frames(AsbEnemySpawn *e, const char *needle)
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip  = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+    (void)clip;
+    return 45;                      /* port value: the sit-down clips run about 1.5 s */
+}
+
+/* (936) Play_Other_Anim: Clip per .AAD-NUMMER (FUN_8c0fb460 -> aiobj+0x11c,
+ * FUN_8c0fc924 liest Satz->clips[nummer]), einmal abgespielt. Rueckgabe =
+ * seine Laenge in KI-Takten (30/s), 0 = keiner unter der Nummer.
+ * Kontrollarm HH_ENEMY_ANIM_INDEX=0. */
+/* (1123) THE RELEASE FRAME.  FUN_8c0df28a (subgoal 0x31) starts the
+ * upper-body overlay FUN_8c0fb572(ai, clip 52, fade in 4, fade out 4,
+ * 0, 1 event, frames 0x8c151df4, callback FUN_8c01b404): the overlay tick
+ * (0x8c0fca08..0x8c0fca32) calls the callback when its frame counter
+ * +0x148 equals a table entry -- 0x8c151df4 holds 54.  THROW_GRENADE has
+ * 71 frames at 30 (all four class-0 models), so the grenade leaves at frame
+ * 54, 17 ticks before the end.  The port let go at 60 % (frame ~43), in
+ * the middle of the wind-up.  Returns the remaining ticks at which the
+ * release falls.  HH_THROW_FRAME54=0 = alt (60 %). */
+static int asb_enemy_throw_release(int t)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_THROW_FRAME54"); on = !(v && v[0] == '0'); }
+    if (on && t > 54) return t - 54;
+    return (t * 4) / 10;
+}
+
+static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
+{
+    static int on = -1;
+    if (on < 0) { const char *ge = getenv("HH_ENEMY_ANIM_INDEX"); on = !(ge && ge[0] == '0'); }
+    if (!on || !o) return 0;
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip  = model ? objtype_find_clip_index_t(e->res_handle, model, index) : NULL;
+    if (!clip) return 0;
+    obj_play_anim(o, clip, 0);
+    o->anim_once = 1;
+    e->reacting = 1;
+    int ticks = 60;
+    if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+        const AoaClip *c = &o->anim->clips[o->anim_clip];
+        if (c->frame_count > 0 && c->fps > 0) ticks = (c->frame_count * 30 + c->fps - 1) / c->fps;
+    }
+    static int said = 0;
+    if (said < 12) { said++;
+        const char *leaf = strrchr(clip, '\\'); leaf = leaf ? leaf + 1 : clip;
+        fprintf(stderr, "[ai] Play_Other_Anim %d -> %s (%d Takte, %d Bilder @ %d)\n", index, leaf, ticks,
+                o->anim && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].frame_count : -1,
+                o->anim && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].fps : -1); }
+    return ticks;
+}
+
+typedef struct { int idx; AsbEnemySpawn *e; GameObject *o; GameObject *pl; } EnemyCtx;
+
+/* (1013) FUN_8c0defc0, der Stolper-Ausfuehrer, fuer Fall 0x28 und Ziel 14
+ * (FUN_8c0656d4 schiebt Stumble(-1)): nach Jacks Stoss (+0x4c6c) Clip 37;
+ * sonst |+0x4bc4 - Blick| > 90 Grad (Treffer von vorn) -> Blick = Schuss + pi
+ * (zum Schuetzen), 37; sonst Blick = Schussrichtung, 50 STUMBLE_FORWARDS.
+ * HH_STUMBLE_DIR=0 = immer 37. */
+static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    int clip = 37;
+    static int dir_on = -1;
+    if (dir_on < 0) { const char *de = getenv("HH_STUMBLE_DIR"); dir_on = !(de && de[0] == '0'); }
+    if (e->stumble_push) {
+        e->stumble_push = 0;                       /* +0x4c6c, von FUN_8c0e1df4 genullt */
+    } else if (dir_on && e->hit_dir_valid) {
+        float a = obj_yaw_for_direction(e->hit_dir[0], e->hit_dir[2]);
+        float d = a - o->rot[1];
+        while (d >  3.14159265f) d -= 6.28318531f;
+        while (d < -3.14159265f) d += 6.28318531f;
+        if (fabsf(d) > 1.5707963f) { o->rot[1] = a + 3.14159265f; clip = 37; }
+        else                       { o->rot[1] = a;               clip = 50; }
+    }
+    static int said = 0;
+    if (said < 8) { said++; fprintf(stderr, "[ai] enemy %d stumble: clip %d (%s)\n", idx, clip,
+                                    clip == 50 ? "FORWARDS, Treffer von hinten" : "BACKWARDS"); }
+    return clip;
+}
+
+static int enemy_op_push(void *vctx, const PpfBlockRow *row)
+{
+    EnemyCtx *c = (EnemyCtx *)vctx;
+    AsbEnemySpawn *e = c->e; GameObject *o = c->o; GameObject *pl = c->pl;
+    int type  = row->count > 0 ? row->values[0] : -1;
+    int queue = row->count > 1 ? row->values[1] : 0;
+    const int32_t *a = row->values + 2;        /* the subgoal's own arguments */
+    int na = row->count - 2;
+    static int shown = 0;
+    if (shown < 40) { shown++;
+        fprintf(stderr, "[ai] enemy %d subgoal %d '%s' q%d (%d args)\n", c->idx, type,
+                enemy_subgoal_name(type), queue, na > 0 ? na : 0); }
+    float pos[3] = {0,0,0};
+    if (na >= 3) { pos[0] = (float)a[0]; pos[1] = (float)a[1]; pos[2] = (float)a[2]; }
+
+    switch (type) {
+    case 0x00: case 0x01:                      /* Go To / Get To (x, y, z, speed%, timeout, tol) */
+        if (na < 3) return 0;
+        {   /* (960) Fall 0 des Ausfuehrers (0x8c05a622) legt das Ziel nach
+             * +0x4b80 und laeuft GERADE (FUN_8c01dae6); nur Get_To (Fall 1,
+             * FUN_8c0dd57c) sucht mit A*.  HH_GOTO_NAV=1 = beide ueber den
+             * Graphen (alt). */
+            static int nav = -1;
+            if (nav < 0) { const char *ge = getenv("HH_GOTO_NAV"); nav = (ge && ge[0] == '1'); }
+            asb_enemy_walk_to(e, (type == 0x00 && !nav) ? 4 : 1, queue, pos,
+                              na >= 6 ? (float)a[5] : 0.0f, na >= 4 ? (float)a[3] : 0.0f);
+            /* (962) Satz +0x30 = Arg 4: ueber der Grenze ist das Teilziel
+             * ERLEDIGT (0x8c05a636 / 0x8c05a6d4) -- 999/9999/99999999 */
+            e->walk_limit = (na >= 5 && a[4] > 0) ? a[4] : 0;
+        }
+        return -1;
+    case 0x02:                                 /* Turn Towards (x, y, z) */
+        if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1; e->aim_at_player = 0;
+                       asb_enemy_face_point(o, pos); }
+        return 15;
+    case 0x03:                                 /* Quick Turn Towards (x, y, z) */
+        if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1; e->aim_at_player = 0;
+                       asb_enemy_face_point(o, pos); }
+        return 0;
+    case 0x04:                                 /* Quick Turn Towards the hero's last-known position */
+        if (e->last_seen_valid) asb_enemy_face_point(o, e->last_seen);
+        e->aim_at_player = 1;
+        return 0;
+    case 0x05: {                               /* Fire */
+        float at[3];
+        if (pl && (e->aim_at_player || e->sees_player)) {
+            at[0] = pl->pos[0]; at[1] = pl->pos[1] + 120.0f; at[2] = pl->pos[2];
+            asb_enemy_face_point(o, pl->pos);
+            asb_enemy_shoot(c->idx, e, o, at, "the player");
+        } else if (e->aim_point_set) {
+            /* The profile's points carry y = 0 where the floor is at 624
+             * (S22_GS) -- ppf_find_spawn's "needs a floor snap" -- and the
+             * cans stand 44 units above the biker's feet.  What the point
+             * names is the OBJECT there: the nearest dynamic object within
+             * 150 units in XZ is the target, aimed at the middle of its
+             * sphere; with none, the point at the enemy's own height. */
+            ObjectManager *mgr = objman_get_global();
+            int best = -1; float bd = 150.0f * 150.0f;
+            for (int k = 0; mgr && k < mgr->count; k++) {
+                GameObject *t = mgr->slots[k];
+                if (!t || k == e->object || !(t->flags & OBJ_FLAG_ACTIVE) || (t->flags & OBJ_FLAG_STATIC)) continue;
+                if (!(t->flags & OBJ_FLAG_VISIBLE) || t->render_mode == 2 || !t->aob_model) continue;
+                float dx = t->pos[0] - e->aim_point[0], dz = t->pos[2] - e->aim_point[2];
+                if (dx*dx + dz*dz < bd) { bd = dx*dx + dz*dz; best = k; }
+            }
+            if (best >= 0) {
+                GameObject *t = mgr->slots[best];
+                at[0] = t->pos[0] + t->aob_model->center[0];
+                /* half a radius above the middle: the shot must clear the
+                 * shelf top the can stands on (a line at the middle grazed
+                 * it 22 units short) */
+                at[1] = t->pos[1] + t->aob_model->center[1] + t->aob_model->radius * 1.3f;
+                at[2] = t->pos[2] + t->aob_model->center[2];
+            } else {
+                float ay = (fabsf(e->aim_point[1] - o->pos[1]) > 300.0f) ? o->pos[1] : e->aim_point[1];
+                at[0] = e->aim_point[0]; at[1] = ay + 15.0f; at[2] = e->aim_point[2];
+            }
+            asb_enemy_shoot_spread(c->idx, e, o, at, best >= 0 ? mgr->slots[best]->name : "the aim point", 0.005f);
+        } else {
+            at[0] = o->pos[0] - sinf(o->rot[1]) * 1000.0f; at[1] = o->pos[1] + 120.0f;
+            at[2] = o->pos[2] - cosf(o->rot[1]) * 1000.0f;
+            asb_enemy_shoot(c->idx, e, o, at, "ahead");
+        }
+        {   /* (1096) the Fire subgoal ends with the FIRE_MID clip (0x8c06864a:
+             * ai+0xd0 at its last frame clears +0x328), not after 20 ticks.
+             * HH_ENEMY_FIRE_CADENCE=0 = alt. */
+            static int cad = -1;
+            if (cad < 0) { const char *v = getenv("HH_ENEMY_FIRE_CADENCE"); cad = !(v && v[0] == '0'); }
+            if (cad && e->fire_clip_ticks > 0) return e->fire_clip_ticks;
+        }
+        return 20;
+    }
+    case 0x06: return 30;                      /* Reload */
+    case 0x07: {                               /* UnReady (0) / Ready Weapon: FUN_8c0e06a8's argument */
+        int ready = na >= 1 && a[0] != 0;
+        if (ready != e->weapon_ready) {
+            e->weapon_ready = ready;
+            if (!e->sit_clip) {
+                if (ready) { if (!asb_enemy_set_idle_like(e, o, "STAND_WEAPON", !e->walking)) {} }
+                else if (e->stand_clip[0]) {
+                    snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
+                    if (!e->walking && !e->reacting) obj_play_anim(o, e->idle_clip, 0);
+                }
+                int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w);   /* re-pick the walk clip */
+            }
+        }
+        return 0;
+    }
+    case 0x08:                                 /* Remove Aim (0) / Aim (nonzero) */
+        e->aim_at_player = (na >= 1 && a[0] != 0) ? 1 : 0;
+        return 0;
+    case 0x09:                                 /* Get Within Firing Range */
+        asb_enemy_walk_to(e, 2, queue, NULL, 0.0f, 0.0f);
+        e->run = 1;
+        return -1;
+    case 0x0b: asb_enemy_play_like(e, o, "GET_UP", 1); return 30;
+    case 0x0c: asb_enemy_play_like(e, o, "FALL", 1);   return 30;
+    case 0x0d: e->walk_active = 0; asb_enemy_set_walk(e, o, 0); return 0;   /* Halt */
+    case 0x11: case 0x2f:                      /* Do Nothing (frames) */
+        return na >= 1 && a[0] > 0 ? a[0] : 0;
+    case 0x12: {                               /* Reaction (frames; 0 = the profile's tag 10) */
+        int f = na >= 1 && a[0] > 0 ? a[0] : e->dir.profile->reaction_frames;
+        return f > 0 ? f : 20;
+    }
+    case 0x13: {                               /* Alert others: FUN_8c0de4aa, 2000 units */
+        float at[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+        asb_alert_enemies_at(at, 2000.0f, 0, 1);
+        return 0;
+    }
+    case 0x14:                                 /* Gun Attack: engage for a while */
+        e->gun_attack_frames = 90;
+        e->aim_at_player = 1;
+        return 90;
+    case 0x1a: asb_enemy_play_like(e, o, "DODGE", 1); return 30;
+    case 0x1b: return 0;                       /* Goal Completed: the engine marks it */
+    case 0x1d:                                 /* Deactivate (0) / Activate */
+        e->inactive = !(na >= 1 && a[0] != 0);
+        fprintf(stderr, "[ai] enemy %d %s\n", c->idx, e->inactive ? "deactivated" : "activated");
+        return 0;
+    case 0x1e: case 0x3c: {                    /* Play/Start Other Anim: a[0] = .AAD-Nummer (936) */
+        int t = na >= 1 ? asb_enemy_play_index(e, o, a[0]) : 0;
+        return t > 0 ? t : 60;
+    }
+    case 0x1f:                                 /* Set Focus (FUN_8c05d444) */
+        /* (719) the DC's mode comes from subgoal+124 with a point at
+         * subgoal+28 or an object at subgoal+104: the head follows it. */
+        e->aim_at_player = 0; e->aim_point_set = 0;
+        if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1;
+                       enemy_head_set(e->object, 1, pos, -1); }
+        else enemy_head_set(e->object, 0, NULL, -1);
+        return 0;
+    case 0x24:                                 /* Stand up (0) / Sit Down (nonzero) */
+        if (na >= 1 && a[0] != 0) {
+            /* ENEMY_NORMAL_SLEEP.AAD: NORMAL_SIT_DOWN once, then the
+             * SITTING_SLEEPING loop as the idle; WAKEUP on standing up. */
+            asb_enemy_play_like(e, o, "SIT_DOWN", 1);
+            if (!asb_enemy_set_idle_like(e, o, "SITTING_SLEEPING", 0))
+                asb_enemy_set_idle_like(e, o, "SIT", 0);
+            e->sit_clip = 1;
+            return asb_enemy_clip_frames(e, "SIT_DOWN");
+        }
+        if (e->sit_clip) {
+            e->sit_clip = 0;
+            asb_enemy_play_like(e, o, "WAKEUP", 1);
+            if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
+            return asb_enemy_clip_frames(e, "WAKEUP");
+        }
+        return 0;
+    case 0x25: asb_enemy_set_idle_like(e, o, "SLEEP", 1); e->sit_clip = 1; return 0;
+    case 0x28: {                               /* Stumble: (939) Ausfuehrer FUN_8c0defc0 */
+        /* Eintrag+0x7c != 0: Anim 37 STUMBLE_BACKWARDS; 0: nach der
+         * Trefferrichtung +0x4bc4 gedreht, 37 oder 50 (FORWARDS).
+         * (1012) Ziel 14 schiebt -1, und -1 heisst: +0x7c = gegner+0x4c6c
+         * (FUN_8c0e1df4, danach genullt) -- 1 nur nach Jacks STOSS
+         * (FUN_8c05cb10), also nach dem Stoss immer 37, nach Treffern der
+         * Richtungszweig.  Der Port spielt immer 37: fuer den Stoss richtig,
+         * fuer Treffer offen (Gierkonvention von +0x4bc4, todo (1012)). */
+        int clip = asb_enemy_stumble_clip(c->idx, e, o);
+        int t = asb_enemy_play_index(e, o, clip);
+        if (t > 0) return t;
+        asb_enemy_play_like(e, o, "SHOT_FRONT", 1); return 30;
+    }
+    case 0x29: asb_enemy_die(c->idx, 1); return 0;                     /* Stealth Attacked */
+    case 0x2a:                                 /* (935) Set Guard Pos here: 0x8c05adde */
+        memcpy(e->guard_pos, o->pos, sizeof e->guard_pos);
+        e->guard_yaw = o->rot[1];
+        return 0;
+    case 0x2b:                                 /* Get To Last Seen Hero Position */
+        if (!e->last_seen_valid) return 0;
+        asb_enemy_walk_to(e, 3, queue, NULL, 0.0f, 0.0f);
+        return -1;
+    case 0x2c: o->flags &= ~OBJ_FLAG_VISIBLE; return 0;                /* DISSAPEAR */
+    case 0x2d: asb_enemy_die(c->idx, 0); return 0;                     /* DIE */
+    case 0x2e: e->fire_forever = 1; e->aim_at_player = 1; return -1;   /* FIRE FOREVER */
+    case 0x33: e->walk_active = 0; e->fire_forever = 0; e->gun_attack_frames = 0; return 0;
+    case 0x37: e->hit_count = 0; return 0;     /* (948) Ausfuehrer 0x8c05af68: +0x4be0 = 0 */
+    default:   return 0;
+    }
+}
+
+static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int category)
+{
+    EnemyCtx *c = (EnemyCtx *)vctx;
+    static int shown = 0;
+    if (shown < 40) { shown++;
+        fprintf(stderr, "[ai] enemy %d goal %d '%s' prio %d for %d frames (category %d)\n",
+                c->idx, goal, enemy_goal_name(goal), prio, timeout, category); }
+    if (category >= 0) {
+        /* FUN_8c05ba96 cases 8/9/10 only RAISE the level. */
+        if (goal >= 8 && goal <= 10) {
+            if (category > hud_radar_enemy_alert(c->e->object))
+                hud_radar_set_enemy_alert(c->e->object, category);
+        } else {
+            hud_radar_set_enemy_alert(c->e->object, category);
+        }
+    }
+    if (goal == 6) asb_enemy_die(c->idx, 0);                           /* Die */
+    if (goal == 5) { c->e->walk_active = 0; }                          /* Patrol picks its own path */
+    c->e->gun_attack_frames = 0;
+    /* (664) FindHero, Alerted, Wander, GetToLastSeen and the combat goals
+     * move at a run; investigation and patrol walk. */
+    c->e->run = (goal == 1 || goal == 2 || goal == 11 || goal == 12 || goal == 13 ||
+                 goal == 19 || goal == 20 || goal == 21 ||
+                 (goal == 42 && asb_investigate_rom())) ? 1 : 0;   /* (934) 42 rennt */
+    c->e->fh_look = 0; c->e->fh_then49 = 0;
+    c->e->dodge_state = 0; c->e->dodge_ticks = 0;
+    if (goal != 7 && goal != 43 && goal != 8) c->e->lying = 0;   /* (941) unterbrochen: aufstehen lassen */
+    c->e->g2_rolled = 0; c->e->throw_ticks = 0;                   /* (942) */
+    c->e->flee_node = -1;                                         /* (943) */
+    /* (936) Ziel 18 Find_hero_lose_interest (FUN_8c0650ec): Play_Other_Anim
+     * 49 (SHAKE_SHOULDERS), Synchronize, Halt, UnReady_Weapon -- dann steht er. */
+    if (goal == 18) { asb_enemy_set_walk(c->e, c->o, 0); asb_enemy_play_index(c->e, c->o, 49); }
+}
+
+static void enemy_op_set_category(void *vctx, int category)
+{
+    EnemyCtx *c = (EnemyCtx *)vctx;
+    hud_radar_set_enemy_alert(c->e->object, category);
+}
+
+static void enemy_op_cleanup(void *vctx)
+{
+    EnemyCtx *c = (EnemyCtx *)vctx;
+    if (c->e->dir.goal == 16 && c->e->sit_clip) {       /* Sit_and_Sleep ends: get up */
+        c->e->sit_clip = 0;
+        asb_enemy_play_like(c->e, c->o, "WAKEUP", 1);
+        if (c->e->stand_clip[0]) snprintf(c->e->idle_clip, sizeof(c->e->idle_clip), "%s", c->e->stand_clip);
+    }
+    c->e->walk_active = 0;
+    c->e->fire_forever = 0;
+    c->e->gun_attack_frames = 0;
+    c->e->nav_wp_valid = 0;
+}
+
+static const EnemyDirectiveOps k_enemy_ops = {
+    enemy_op_set_goal, enemy_op_push, enemy_op_set_category, enemy_op_cleanup
+};
+
+/* (875) FUN_8c09326c, je Gegner und Takt: der TEXA-Rahmen seines Modells
+ * folgt dem Zustand enemy+0x4c8c (2 wird 1) -- die Drahtgitterfarbe der
+ * VR-Gegner (`Wireframe_colours`, Flag 1). Gesperrt (API[26], +0x4d30)
+ * bleibt der Rahmen, den das Skript gesetzt hat. Ein Wechsel greift erst,
+ * wenn er im zweiten Takt noch ansteht (+0x4d34). Geschrieben wird in
+ * jede animierte Flaeche, mit derselben `wert <= Zahl`-Pruefung wie
+ * API[26]. Die Farbe fuer FUN_8c055a68 und das Zeichen ueber
+ * FUN_8c0959bc (nur bei DAT_8c150e44) sind nicht nachgebaut. */
+static void asb_static_lights_set_colour(int owner, const float rgb[3]);   /* (877) */
+
+static void asb_enemy_texa_tick(AsbEnemySpawn *e, GameObject *o)
+{
+    if (!o || !o->aob_model) return;
+    int cur = aob_texa_index_get(o->aob_model, 0);
+    if (cur < 0) return;                       /* keine animierte Flaeche */
+    int want;
+    if (e->texa_locked) {
+        want = cur;
+    } else {
+        want = hud_radar_enemy_alert(e->object);
+        if (want == 2) want = 1;
+    }
+    if (cur == want) {
+        e->texa_hold = 0;
+    } else if (++e->texa_hold < 2) {
+        want = cur;
+    } else {
+        e->texa_hold = 0;
+    }
+    if (want != cur) {
+        static int tr = -1, shown = 0;
+        if (tr < 0) tr = getenv("HH_ENEMY_TEXA_TRACE") ? 1 : 0;
+        if (tr && shown < 40) { shown++;
+            fprintf(stderr, "[texa] Gegner %d (Objekt %d): Rahmen %d -> %d (Zustand %d%s)\n",
+                    (int)(e - g_enemy_spawns), e->object, cur, want,
+                    hud_radar_enemy_alert(e->object), e->texa_locked ? ", gesperrt" : ""); }
+    }
+    aob_texa_select(o->aob_model, want);
+    /* (877) FUN_8c055a68(obj, rgb): dieselbe Stufe faerbt die Lichter des
+     * Gegners (Farbe A). 0 gruen, 1/2 gelb, 3 rot, 4 weiss (fldi1 in alle
+     * drei); andere Werte laesst der DC unbestimmt -- hier unveraendert. */
+    {
+        float rgb[3]; int ok = 1;
+        switch (want) {
+        case 0:          rgb[0] = 0; rgb[1] = 1; rgb[2] = 0; break;
+        case 1: case 2:  rgb[0] = 1; rgb[1] = 1; rgb[2] = 0; break;
+        case 3:          rgb[0] = 1; rgb[1] = 0; rgb[2] = 0; break;
+        case 4:          rgb[0] = 1; rgb[1] = 1; rgb[2] = 1; break;
+        default:         ok = 0; break;
+        }
+        if (ok) {
+            asb_static_lights_set_colour(e->object, rgb);
+            static int tr = -1, shown = 0;
+            if (tr < 0) tr = getenv("HH_ENEMY_TEXA_TRACE") ? 1 : 0;
+            if (tr && shown < 6 && !e->texa_hold) { shown++;
+                fprintf(stderr, "[texa] Gegner %d (Objekt %d): Stufe %d -> Lichtfarbe (%.0f,%.0f,%.0f)\n",
+                        (int)(e - g_enemy_spawns), e->object, want,
+                        (double)rgb[0], (double)rgb[1], (double)rgb[2]); }
+        }
+    }
+}
+
+/* One frame of a straight-line walk towards `tgt` in XZ (the DC walks
+ * its A* path; this port has none for enemies).  Returns 0 while walking,
+ * 1 on arrival (within tol), 2 when a wall has held the enemy for a
+ * second -- the caller treats that as arrival, or the enemy would push
+ * against the wall for the goal's whole 900 frames. */
+static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float tgt[3],
+                                  float tol, float speed, int follow_height, float dt)
+{
+    float dx = tgt[0] - o->pos[0], dz = tgt[2] - o->pos[2];
+    float d = sqrtf(dx*dx + dz*dz);
+    if (d <= tol) { e->stuck_frames = 0; e->stuck_best = 0.0f; asb_enemy_set_walk(e, o, 0); return 1; }
+    /* A target that was given up on stays given up for ten seconds unless
+     * it moves 200 units: S35's bikers re-ran their Seen_Hero block every
+     * few seconds and pushed against the same wall each time. */
+    if (e->fail_frames > 0) {
+        e->fail_frames -= asb_ai_ticks();               /* (825) 10 * video_tick_rate() = ticks */
+        float fx = tgt[0] - e->fail_tgt[0], fz = tgt[2] - e->fail_tgt[2];
+        if (fx*fx + fz*fz < 200.0f * 200.0f) { asb_enemy_set_walk(e, o, 0); return 2; }
+    }
+    /* Progress, not motion: a wall slide moves the enemy without bringing
+     * him closer (S35: 2304 blocked frames, the slide every sixth frame
+     * kept a motion-based counter from ever firing).  No 20 units of
+     * progress in two seconds ends the walk. */
+    if (e->stuck_best <= 0.0f || fabsf(e->stuck_best_tgt[0] - tgt[0]) + fabsf(e->stuck_best_tgt[2] - tgt[2]) > 50.0f) {
+        e->stuck_best = d; e->stuck_frames = 0;
+        e->stuck_best_tgt[0] = tgt[0]; e->stuck_best_tgt[2] = tgt[2];
+    }
+    if (d < e->stuck_best - 20.0f) { e->stuck_best = d; e->stuck_frames = 0; }
+    else if (++e->stuck_frames >= 2 * video_tick_rate()) {
+        e->stuck_frames = 0; e->stuck_best = 0.0f; asb_enemy_set_walk(e, o, 0);
+        e->fail_frames = 10 * video_tick_rate();
+        e->fail_tgt[0] = tgt[0]; e->fail_tgt[2] = tgt[2];
+        static int shown = 0;
+        if (shown < 6) { shown++;
+            fprintf(stderr, "[ai] enemy at (%.0f, %.0f) makes no progress toward (%.0f, %.0f), "
+                            "%.0f short: walk given up\n", o->pos[0], o->pos[2], tgt[0], tgt[2], d); }
+        return 2;
+    }
+    memcpy(e->stuck_pos, o->pos, sizeof(e->stuck_pos));
+    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float step = (gait > 0.0f ? gait * (speed / ENEMY_WALK_SPEED)
+                              : (e->run ? speed * 2.2f : speed)) * dt;    /* NORMAL_RUN covers ~2.2x the walk */
+    if (step > d) step = d;
+    {   float ux, uz; asb_enemy_move_dir(e, d, tol, dx, dz, &ux, &uz);   /* (1116) */
+        o->pos[0] += ux * step;
+        o->pos[2] += uz * step; }
+    if (follow_height) o->pos[1] += (tgt[1] - o->pos[1]) * (step / d);
+    o->rot[1] = obj_yaw_for_direction(dx, dz);
+    asb_enemy_set_walk(e, o, e->run ? 2 : 1);
+    return 0;
+}
+
+/* (655) The same walk over the level's search-path graph -- the DC's
+ * FUN_8c01e5d2 called per step (enemy_nav.h).  Waypoint by waypoint to
+ * the node nearest the goal, then the last leg straight; without a
+ * search path the straight walk above.  Same return values. */
+/* (933) WELCHER Graph: alle A*-Aufrufe der Gangausfuehrer (FUN_8c0dd57c/
+ * 7f0, FUN_8c018614, ...) nehmen gegner+0x24. Das Anlegen FUN_8c0571f4
+ * schreibt dorthin den ERSTEN Pfadnamen (arg6, @(0x130,r15), 0x8c057314),
+ * den zweiten nur nach +0x3c (Platz 1); umgeschaltet wird +0x24 einzig
+ * durch FUN_8c05b9a8 (API[180], den Ruecksetzer 0x8c056fbe auf Platz 0, und
+ * das Unterziel Change_path, das kein .PPF benutzt). Im Port ist der erste
+ * Name `patrol_path` (API[180] schreibt ihn um). (655) hatte ohne Beleg den
+ * zweiten genommen. Wachen bekommen in S27_HQ_3 beide Namen gleich
+ * (Path_Search_01), dort aendert sich nichts; Streifen navigieren jetzt
+ * ueber ihren Patrouillenpfad. HH_NAV_GRAPH=search = der alte Weg. */
+static const AgdPath *asb_enemy_search_path(AsbEnemySpawn *e)
+{
+    const AgdFile *agd = level_agd_file();
+    if (e->search_idx == -2) {
+        static int old = -1;
+        if (old < 0) { const char *ge = getenv("HH_NAV_GRAPH"); old = (ge && strcmp(ge, "search") == 0); }
+        const char *want = old ? e->search_path : e->patrol_path;
+        e->search_idx = -1;
+        if (agd && want[0]) {
+            for (int k = 0; k < agd->path_count; k++) {
+                const AgdPath *ap = &agd->paths[k];
+                if (!ap->name || ap->is_search_points || ap->point_count <= 0) continue;
+                if (strcasecmp(ap->name, want) == 0) { e->search_idx = k; break; }
+            }
+        }
+    }
+    if (!agd || e->search_idx < 0 || e->search_idx >= agd->path_count) return NULL;
+    return &agd->paths[e->search_idx];
+}
+
+static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[3],
+                              float tol, float speed, float dt)
+{
+    const AgdPath *path = asb_enemy_search_path(e);
+    if (!path) return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
+    /* (932) ROM-Ausfuehrer von Get_To/Get_Within (FUN_8c0dd57c/7f0): fertig
+     * nur ueber FUN_8c01de98 = tol^2 > XZ-Abstand^2 zum Ziel; gelaufen wird
+     * ausschliesslich zum Knotenpunkt (+0x4b80, FUN_8c01dae6). Liefert A*
+     * den eigenen Knoten, tut der Schritt nichts -- ein gerades Endstueck
+     * zum Ziel gibt es nicht. HH_NAV_STRAIGHT=1 = das alte Endstueck unter
+     * 400 Einheiten (Kontrollarm). */
+    static int straight = -1;
+    if (straight < 0) { const char *se = getenv("HH_NAV_STRAIGHT"); straight = (se && se[0] == '1'); }
+    float gx = goal[0] - o->pos[0], gz = goal[2] - o->pos[2];
+    if (!straight && gx*gx + gz*gz < tol * tol) {            /* FUN_8c01de98 */
+        e->nav_wp_valid = 0; asb_enemy_set_walk(e, o, 0); return 1;
+    }
+    /* Close enough to go straight: no graph detour for the last stretch. */
+    if (straight && gx*gx + gz*gz <= 400.0f * 400.0f) {
+        e->nav_wp_valid = 0;
+        return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
+    }
+    if (!e->nav_wp_valid && e->fail_frames > 0) {     /* (774) the memo, before the A* */
+        float fx = goal[0] - e->fail_tgt[0], fz = goal[2] - e->fail_tgt[2];
+        if (fx*fx + fz*fz < 200.0f * 200.0f) { e->fail_frames--; asb_enemy_set_walk(e, o, 0); return 2; }
+    }
+    if (!e->nav_wp_valid) {
+        float wp[3];
+        int nr = enemy_nav_next(path, &e->nav_node, o->pos, goal, wp);
+        if (nr < 0) {
+            /* (774) Unreachable (a broken edge, (771)): the DC sets
+             * enemy+0x148 and FUN_8c05ba24 stops him -- no straight walk
+             * into the closed door.  Given up the port's way, with its
+             * ten-second memo so the A* does not rerun every frame. */
+            asb_enemy_set_walk(e, o, 0);
+            e->fail_frames = 10 * video_tick_rate();
+            e->fail_tgt[0] = goal[0]; e->fail_tgt[2] = goal[2];
+            static int said774 = 0;
+            if (said774 < 6) { said774++;
+                fprintf(stderr, "[ai] nav '%s': goal (%.0f, %.0f) unreachable from node %d -- "
+                                "walk given up (enemy+0x148)\n", path->name, goal[0], goal[2], e->nav_node); }
+            return 2;
+        }
+        if (nr == 0) {
+            if (straight) return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
+            /* (932) eigener Knoten = Zielknoten: zum Knotenpunkt, dann stehen */
+            if (e->nav_node >= 0 && e->nav_node < path->point_count) {
+                const float *np = path->points[e->nav_node].pos;
+                float nx = np[0] - o->pos[0], nz = np[2] - o->pos[2];
+                if (nx*nx + nz*nz > ENEMY_ARRIVE_DIST * ENEMY_ARRIVE_DIST)
+                    return asb_enemy_step_towards(e, o, np, ENEMY_ARRIVE_DIST, speed, 0, dt) == 2 ? 2 : 0;
+            }
+            asb_enemy_set_walk(e, o, 0);
+            static int said932 = 0;
+            if (said932 < 8) { said932++;
+                fprintf(stderr, "[ai] nav '%s': am Zielknoten %d, Ziel (%.0f, %.0f) noch %.0f entfernt -- steht (kein Endstueck)\n",
+                        path->name, e->nav_node, goal[0], goal[2], sqrtf(gx*gx + gz*gz)); }
+            return 0;
+        }
+        memcpy(e->nav_wp, wp, sizeof(wp));
+        e->nav_wp_valid = 1;
+        static int shown = 0;
+        if (shown < (getenv("HH_NAV_LOG") ? 100000 : 12)) { shown++;
+            fprintf(stderr, "[ai] nav '%s': node %d -> waypoint (%.0f, %.0f, %.0f) toward (%.0f, %.0f, %.0f)\n",
+                    path->name, e->nav_node, wp[0], wp[1], wp[2], goal[0], goal[1], goal[2]); }
+    }
+    /* Follow the node's height only when it is a real one -- HQ_1's
+     * search points carry y = 0 like the profile's, and the floor is at
+     * 94; the ground snap keeps the height otherwise. */
+    int follow = fabsf(e->nav_wp[1] - o->pos[1]) < 120.0f;
+    /* (701) ... and only where the ground snap has nothing: with the room
+     * tier (GBSP ground) most spots have ground now, and a node 30 units
+     * above it would otherwise lift the enemy against the snap every
+     * frame (S22_GS's bikers, 5-10 units of jitter). */
+    if (follow) {
+        float a[3] = { o->pos[0], o->pos[1] + 500.0f, o->pos[2] }, b[3] = { o->pos[0], o->pos[1] - 500.0f, o->pos[2] };
+        ActHit hit;
+        if (asb_collision_query_segment(a, b, &hit)) follow = 0;
+    }
+    int r = asb_enemy_step_towards(e, o, e->nav_wp, ENEMY_ARRIVE_DIST, speed, follow, dt);
+    if (r == 1) {                                  /* waypoint reached: next one */
+        e->nav_node = enemy_nav_nearest(path, e->nav_wp);
+        e->nav_wp_valid = 0;
+        return 0;
+    }
+    if (r == 2) { e->nav_wp_valid = 0; e->nav_node = -1; }
+    return r;
+}
+
+/* The walk a subgoal started (queue-bound), one frame. */
+static void asb_enemy_walk_tick(AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
+{
+    if (!e->walk_active) return;
+    float tgt[3];
+    float tol = e->walk_tol;
+    if (e->walk_active == 2) {
+        if (!pl) { e->walk_active = 0; enemy_directive_queue_done(&e->dir, e->walk_queue); return; }
+        memcpy(tgt, pl->pos, sizeof(tgt));
+        const PpfProfile *pp = e->dir.profile;
+        tol = pp->sight_range > 0 ? (float)pp->sight_range * 0.5f : 600.0f;
+        if (e->sees_player) tol = 1e9f;            /* in view: that is firing range */
+    } else if (e->walk_active == 3) {
+        memcpy(tgt, e->last_seen, sizeof(tgt));
+        if (tol < ENEMY_INVESTIGATE_DIST) tol = ENEMY_INVESTIGATE_DIST;
+    } else {
+        memcpy(tgt, e->walk_target, sizeof(tgt));
+    }
+    /* No height following: the profile's points carry y = 0 where the
+     * floor is at 624 (S22_GS) -- following them walked the target-practice
+     * bikers 400 units underground.  The floor snap keeps the height. */
+    if (e->walk_hold > 0) {
+        /* (702) a walk that gave up (blocked, no progress) stays "busy" for
+         * a second: reported done at once, the directive re-selected the
+         * same goal every frame -- LICENCE_AA03's VR bikers flipped the
+         * global alert 3 -> 1 -> 3 sixty times a second (3724 events in
+         * 90 s), the DC's own sequencer never sees an instant failure. */
+        if (--e->walk_hold > 0) return;
+        e->walk_active = 0;
+        enemy_directive_queue_done(&e->dir, e->walk_queue);
+        e->patrol_idx = -2;
+        return;
+    }
+    if (e->walk_limit > 0 && (e->walk_count += asb_ai_ticks()) > e->walk_limit) {
+        if (getenv("HH_WALK_TRACE"))
+            fprintf(stderr, "[walk] Objekt %d: Grenze %d Takte erreicht -- erledigt\n", e->object, e->walk_limit);
+        e->walk_active = 0; e->walk_limit = 0;
+        asb_enemy_set_walk(e, o, 0);
+        enemy_directive_queue_done(&e->dir, e->walk_queue);
+        e->patrol_idx = -2;
+        return;
+    }
+    int r = (e->walk_active == 4) ? asb_enemy_step_towards(e, o, tgt, tol, e->walk_speed, 0, dt)   /* (960) Go_To */
+                                  : asb_enemy_walk_nav(e, o, tgt, tol, e->walk_speed, dt);
+    if (getenv("HH_WALK_TRACE")) {
+        static int cnt = 0;
+        if (r || (cnt++ % 120) == 0)
+            fprintf(stderr, "[walk] Objekt %d Modus %d bei (%.0f %.0f %.0f) -> (%.0f %.0f %.0f) tol %.0f r=%d\n", e->object,
+                    e->walk_active, o->pos[0], o->pos[1], o->pos[2], tgt[0], tgt[1], tgt[2], tol, r);
+    }
+    if (r == 2) { e->walk_hold = 60; asb_enemy_set_walk(e, o, 0); return; }
+    if (r) {
+        e->walk_active = 0;
+        enemy_directive_queue_done(&e->dir, e->walk_queue);
+        e->patrol_idx = -2;                        /* a later Patrol re-anchors */
+    }
+}
+
+/* (903) Ziele, deren Handler die Zielerfassung aiobj+0x320 setzen:
+ * FindHero 1 (FUN_8c0ddcb8(e,1) / FUN_8c0ddd2c), 2 (FUN_8c0641cc),
+ * Avoid_Danger 0x11 (FUN_8c065754), Alerted 0x13, Greywolf 0x16/0x19,
+ * Alerted_By_Sound 0x2a. */
+static int asb_enemy_goal_targets(int goal)
+{
+    switch (goal) {
+    case 1: case 2: case 0x11: case 0x13: case 0x16: case 0x19: case 0x2a: return 1;
+    default: return 0;
+    }
+}
+
+/* (903) Muendung fuer das Laservisier: derselbe Punkt, aus dem
+ * asb_enemy_shoot() schiesst, Richtung = Blickrichtung (der DC nimmt
+ * Zeile 1 der Waffenmatrix aiobj+0x1c8, die der Port nicht hat). */
+static int asb_laser_muzzle(int i, float pos[3], float dir[3])
+{
+    if (i < 0 || i >= g_enemy_spawn_count || g_enemy_spawns[i].dead) return 0;
+    GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
+    if (!o) return 0;
+    pos[0] = o->pos[0]; pos[1] = o->pos[1] + 120.0f; pos[2] = o->pos[2];
+    obj_forward_from_yaw(o->rot[1], &dir[0], &dir[2]);
+    dir[1] = 0.0f;
+    return 1;
+}
+
+static int asb_laser_trim(const float a[3], const float b[3], unsigned mask, float hit[3])
+{
+    ActHit h;
+    if (!asb_dec_query_segment_masked(a, b, mask, &h)) return 0;
+    memcpy(hit, h.point, sizeof(h.point));
+    return 1;
+}
+
+void asb_laser_render(void)
+{
+    laser_sight_draw(asb_laser_muzzle, asb_laser_trim);
+}
+
+/* FUN_8c059f84: the goal handler, run while a goal is active and all
+ * queues are idle.  What the port's stand-in makes of each goal. */
+/* (928) Ziel 2 = FUN_8c0641cc, der ANGRIFFSPLANER (kein FindHero): er
+ * waehlt per enemy+0x4c84 zwischen "Action Point" (FUN_8c0638fc) und
+ * "Normal Attack" (FUN_8c064344, +0x4b7c = 120). Normal Attack stapelt
+ * (LIFO, zuerst ausgefuehrt unten) Get_Within_Firing_Range(q0, 9999,
+ * 320 bei Waffenart aiobj+0x160 == 2, sonst 4000), Synchronize q0/q1,
+ * FIRE_FOREVER q1, Do_Nothing 10, Halt, Do_Nothing 20.
+ * Ausfuehrer FUN_8c0dd7f0: FERTIG, wenn Reichweite > enemy+0xd0 (Abstand
+ * zum Helden) und +0xe8 (Sichtlinie), +0xec (Sichtkugel), +0xf0 stehen;
+ * sonst A* (FUN_8c01e5d2) zum AKTUELLEN Heldenort 0x8c2e1a64 -- von Knoten
+ * zu Knoten; liefert die Suche den eigenen Knoten, endet der Schritt (kein
+ * gerades Endstueck), bei -1 Fehlschlag +0x148.
+ * Im Port: +0xf0 ist nicht modelliert (als gesetzt genommen). Die
+ * Waffenart ist record+0x22 aus API[172] (asb_enemy_weapon): 2 = Wp_Spas,
+ * die Schrotflinte, bekommt 320 (930). Kontrollarm HH_GOAL2=0 = der alte
+ * FindHero-Ersatz. */
+#define ENEMY_FIRING_RANGE       4000.0f   /* 0x8c06454e */
+#define ENEMY_FIRING_RANGE_SPAS   320.0f   /* 0x8c06453a, aiobj+0x160 == 2 */
+static int asb_goal2_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_GOAL2"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+/* (942) Der Granatenzweig von FUN_8c064344: profil+0x58 (Waffe 5),
+ * G_8c14b650 (Pool initialisiert), Abstand zum Helden +0xd0 > 800 und
+ * FUN_8c0b6cc4(0, 8) == 0 -> THROW_GRENADE (Unterziel 0x31, Ausfuehrer
+ * FUN_8c0df28a: Anim 52 THROW_GRENADE, Loslassen am Clipereignis) und
+ * Halt. Der Port wuerfelt einmal je Eintritt in Ziel 2 (die DC bei jeder
+ * leeren Warteschlange, also je Planung) und laesst bei 60 % des Clips
+ * los. Die Flugbahn ist Port-Ballistik (grenade_arc_t): aus Handhoehe
+ * (+120, 40 vor dem Koerper) so, dass sie nach 0,85 s beim Helden ist,
+ * der Zuender zuendet nach 1 s; gedeckelt bei d = 3000; eine verbaute
+ * Bahn (Kollision vor 70 %) heisst kein Wurf -- der DC-Rechner im
+ * Clip-Rueckruf FUN_8c01b404 ist nicht uebertragen. Kontrollarm HH_GRENADES=0;
+ * HH_GRENADE_ALWAYS=1 laesst jeden Wurf gelingen (Pruefstand). */
+static int asb_grenades_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *ge = getenv("HH_GRENADES"); on = !(ge && ge[0] == '0'); }
+    return on;
+}
+
+/* Port: die Parabel in 12 Abschnitten gegen die Weltkollision; ein Treffer
+ * vor 70 % der Strecke = kein Wurf.  Der DC-Rechner FUN_8c01b404 prueft die
+ * Bahn ebenfalls (FUN_8c0470da) und waehlt dann andere Konstanten -- die
+ * sind nicht gelesen, also wirft der Port in dem Fall nicht. */
+static int grenade_arc_clear(const float start[3], const float vel[3], float dist, float h)
+{
+    float T = dist / (h > 1.0f ? h : 1.0f);          /* Flugzeit bis zur Zielweite */
+    float prev[3] = { start[0], start[1], start[2] };
+    for (int k = 1; k <= 12; k++) {
+        float t = T * (float)k / 12.0f;
+        float p[3] = { start[0] + vel[0]*t, start[1] + vel[1]*t - 500.0f*t*t, start[2] + vel[2]*t };
+        ActHit hit;
+        if (asb_collision_query_segment(prev, p, &hit)) {
+            if (getenv("HH_ARC_TRACE"))
+                fprintf(stderr, "[arc] Abschnitt %d/12 trifft (%.0f, %.0f, %.0f) Normale (%.2f, %.2f, %.2f) Material %u\n",
+                        k, hit.point[0], hit.point[1], hit.point[2], hit.normal[0], hit.normal[1], hit.normal[2], hit.material);
+            return (float)k / 12.0f >= 0.7f;
+        }
+        memcpy(prev, p, sizeof(prev));
+    }
+    return 1;
+}
+
+/* Port: die Granate soll kurz vor dem Zuender (1 s, FUN_8c07746c) am Ziel
+ * sein -- Flugzeit T, Waagrechte d/T, Senkrechte (dy + g/2 T^2)/T.  Erst
+ * T = 0,85 s, ist die Bahn verbaut 0,95 s (hoeher); sonst kein Wurf. */
+static int grenade_port_hand(void);
+static int grenade_arc_t(const float start[3], const float tgt[3], float T,
+                         float vel[3], float *dist_out, float *h_out)
+{
+    float dx = tgt[0] - start[0], dz = tgt[2] - start[2];
+    float d = sqrtf(dx*dx + dz*dz);
+    if (d < 1.0f) return 0;
+    float dc = d > 3000.0f ? 3000.0f : d;
+    float h = dc / T;
+    vel[0] = dx / d * h; vel[2] = dz / d * h;
+    vel[1] = ((tgt[1] + (grenade_port_hand() ? 20.0f : -50.0f) - start[1]) + 500.0f * T * T) / T;   /* (978) */
+    *dist_out = dc; *h_out = h;
+    return 1;
+}
+
+/* (978) FUN_8c01b404: der Abwurfpunkt ist lokal (-40, 120, -90) in der
+ * Matrix des Werfers (0x8c01b482, FUN_8c09b2e8) -- 90 vor dem Koerper, 40
+ * zur Seite -- und das Ziel Jack mit y - 50 (0x8c01b4b2).  Stand vorher:
+ * +120 und 40 vor, Ziel y + 20.  HH_GRENADE_PORTHAND=1 = Kontrollarm. */
+static int grenade_port_hand(void)
+{
+    static int v = -1;
+    if (v < 0) v = getenv("HH_GRENADE_PORTHAND") ? 1 : 0;
+    return v;
+}
+static void grenade_hand_point(const GameObject *o, float yaw, float out[3])
+{
+    float sb = sinf(yaw), cb = cosf(yaw);
+    if (grenade_port_hand()) {
+        out[0] = o->pos[0] - sb * 40.0f; out[1] = o->pos[1] + 120.0f; out[2] = o->pos[2] - cb * 40.0f;
+        return;
+    }
+    /* Zeilen des DC-Bauers fuer reine Gier: x -> (cb, 0, -sb), z -> (sb, 0, cb) */
+    out[0] = o->pos[0] + (-40.0f) * cb + (-90.0f) * sb;
+    out[1] = o->pos[1] + 120.0f;
+    out[2] = o->pos[2] + (-40.0f) * (-sb) + (-90.0f) * cb;
+}
+
+static int grenade_arc_pick(const float start[3], const float tgt[3], float vel[3])
+{
+    static const float ts[2] = { 0.85f, 0.95f };
+    for (int k = 0; k < 2; k++) {
+        float dc, h;
+        if (!grenade_arc_t(start, tgt, ts[k], vel, &dc, &h)) continue;
+        if (getenv("HH_GRENADE_NOARC") || grenade_arc_clear(start, vel, dc, h)) return 1;
+    }
+    return 0;
+}
+
+static void asb_enemy_release_grenade(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    float start[3];
+    grenade_hand_point(o, o->rot[1], start);   /* (978) */
+    float vel[3];
+    if (!grenade_arc_pick(start, pl->pos, vel)) return;
+    float d = sqrtf((pl->pos[0]-start[0])*(pl->pos[0]-start[0]) + (pl->pos[2]-start[2])*(pl->pos[2]-start[2]));
+    /* (1003) Mit dem DC-Loeser ist der DC-Wurf der Standard: beide Paare
+     * (DC-Loeser + DC-Wurf, Port-Loeser + Port-Bogen) explodieren bei z 13188
+     * in S22_GS, die Mischung DC-Loeser + Port-Bogen 600 zu kurz.
+     * HH_GRENADE_PORTARC=1 = Kontrollarm. */
+    if (getenv("HH_GRENADE_ROMTHROW") || (rb_solver_is_dc() && !getenv("HH_GRENADE_PORTARC"))) {
+        /* (979) Pruefstand: der DC-Wurf FUN_8c01b404 im Port-Loeser.
+         * d = 3D-Abstand Hand->Ziel (y-50), Staerke s, Richtung lokal
+         * (0, 0.25, -0.5) normiert in Gier des Werfers, dv = s/30 Sim =
+         * s*100/30 Welt (Masse 1.0 aus API[110], dt = 1/30). */
+        float tg[3] = { pl->pos[0], pl->pos[1] - 50.0f, pl->pos[2] };
+        float dd = sqrtf((tg[0]-start[0])*(tg[0]-start[0]) + (tg[1]-start[1])*(tg[1]-start[1]) + (tg[2]-start[2])*(tg[2]-start[2]));
+        int crouch = 0;
+        float k = crouch ? 0.0185f : 0.017f;
+        float st = (sqrtf(0.0025f + k * dd) + 0.05f) / 0.01485f - 70.0f;
+        float yaw = obj_yaw_for_direction(tg[0] - start[0], tg[2] - start[2]);
+        float n = sqrtf(0.25f*0.25f + 0.5f*0.5f);
+        float fx = -sinf(yaw), fz = -cosf(yaw);
+        float sp = st * 100.0f / 30.0f;
+        vel[0] = fx * (0.5f / n) * sp; vel[1] = (0.25f / n) * sp; vel[2] = fz * (0.5f / n) * sp;
+        fprintf(stderr, "[arc] DC-Wurf: d %.0f -> Staerke %.0f, v %.0f\n", dd, st, sp);
+    }
+    int slot = grenade_pool_throw(start, vel, e->object);
+    static int said = 0;
+    if (said < 8) { said++;
+        fprintf(stderr, "[ai] enemy %d wirft eine Granate (Platz %d), %.0f zum Helden\n", i, slot, d); }
+}
+
+/* (956) die Deckungspunkte -- Helfer hinter dem Pool (API[461]..) */
+int   asb_ap_point(int idx, float a[3], float b[3], int *type);
+float asb_ap_path_len(int idx);
+void  asb_ap_release(int idx);
+int   asb_ap_choose(int enemy_idx, const AgdPath *path, const float from[3], const float hero[3],
+                    float hero_path_len, int *between);
+
+static int asb_ap_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_ACTIONPOINTS"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static void asb_enemy_ap_crouch(AsbEnemySpawn *e, GameObject *o, int on)
+{
+    if (on == e->ap_crouched) return;
+    if (on) {
+        snprintf(e->ap_saved_idle, sizeof(e->ap_saved_idle), "%s", e->idle_clip);
+        int ok = asb_enemy_set_idle_like(e, o, "CROUCH", 1);
+        if (getenv("HH_AP_TRACE")) fprintf(stderr, "[ap] hockt: %s (Takt %u, Bild ~%u) bei (%.0f %.0f %.0f)\n",
+                                           ok ? e->idle_clip : "(kein CROUCH-Clip)", s_tick30, s_tick30 * 2, o->pos[0], o->pos[1], o->pos[2]);
+    } else {
+        asb_enemy_play_like(e, o, "CROUCH_STAND", 1);
+        if (e->ap_saved_idle[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->ap_saved_idle);
+    }
+    e->ap_crouched = on;
+}
+
+/* Gibt den Punkt frei (FUN_8c018760 fuer diesen Gegner). */
+static void asb_enemy_ap_leave(AsbEnemySpawn *e, GameObject *o)
+{
+    if (e->ap > 0) asb_ap_release(e->ap);
+    e->ap = 0; e->ap_step = 0;
+    if (o) asb_enemy_ap_crouch(e, o, 0);
+}
+
+/* FUN_8c0641cc, der Entscheider.  Taktik 1 bleibt; ohne Tag 20 ist die
+ * ERSTE Entscheidung immer Normal Attack, Tag 21 verbietet Deckung immer;
+ * Waffenart 2 (Spas) nie; ohne Punkt Normal; Weg < 100 -> Deckung; sonst
+ * rand(0,5) < (Tag 4)^2*5 -> Deckung, sonst Deckung nur mit Tag 20. */
+static void asb_enemy_ap_decide(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    if (e->tactic == 1) {
+        /* Port: ohne Punkt (nach der Freigabe) neu waehlen -- die DC liest
+         * dann +0x4c34 == 0 */
+        if (e->ap <= 0) {
+            const AgdPath *path = asb_enemy_search_path(e);
+            float wp[3]; int node = -1; float hl = 999999.0f;
+            if (path && enemy_nav_next(path, &node, o->pos, pl->pos, wp) >= 0 && enemy_nav_last_length() >= 0.0f)
+                hl = enemy_nav_last_length();
+            int between = 0;
+            e->ap = asb_ap_choose(i, path, o->pos, pl->pos, hl, &between);
+            if (e->ap > 0) e->ap_between = between;
+            if (e->ap <= 0) e->tactic = 2;
+        }
+        return;
+    }
+    const AsbEnemyProfile *pr = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count)
+                              ? &g_asb_enemy_profiles[e->profile] : NULL;
+    int t = 2;
+    if (pr) {
+        const PpfProfile *pp = &pr->ppf;
+        int uses = pp->uses_action_points, never = pp->never_action_points;
+        int go = uses || !(e->tactic == 0 || never);
+        if (go && pr->weapon != 2) {
+            const AgdPath *path = asb_enemy_search_path(e);
+            float wp[3]; int node = -1;
+            float hl = 999999.0f;
+            if (path && enemy_nav_next(path, &node, o->pos, pl->pos, wp) >= 0 && enemy_nav_last_length() >= 0.0f)
+                hl = enemy_nav_last_length();                         /* enemy+0xd4 */
+            int between = 0;
+            if (e->ap <= 0) { e->ap = asb_ap_choose(i, path, o->pos, pl->pos, hl, &between);
+                              if (e->ap > 0) e->ap_between = between; }
+            if (getenv("HH_AP_TRACE")) {
+                int asb_ap_valid_count(void);
+                fprintf(stderr, "[ap] enemy %d entscheidet: Taktik %d, Tag20 %d Tag21 %d Tag4 %.2f, %d gueltig, Weg zum Helden %.0f -> Punkt %d (Weg %.0f)\n",
+                        i, e->tactic, uses, never, (double)pp->cover_bias, asb_ap_valid_count(), hl, e->ap,
+                        e->ap > 0 ? asb_ap_path_len(e->ap) : -1.0);
+            }
+            if (e->ap > 0) {
+                int n = (int)(pp->cover_bias * pp->cover_bias * 5.0f);
+                if (asb_ap_path_len(e->ap) < 100.0f || getenv("HH_AP_ALWAYS")) t = 1;   /* HH_AP_ALWAYS: Pruefstand */
+                else if (rand() % 6 < n) t = 1;
+                else t = uses ? 1 : 2;
+            }
+        }
+    }
+    if (t == 2 && e->ap > 0) { asb_ap_release(e->ap); e->ap = 0; }
+    e->tactic = t;
+    static int said = 0;
+    if (said < 10 || getenv("HH_AP_TRACE")) { said++;
+        fprintf(stderr, "[ai] enemy %d Ziel 2: %s%s\n", i, t == 1 ? "Action Point" : "Normal Attack",
+                t == 1 ? "" : (e->ap > 0 ? "" : " (kein Deckungspunkt)")); }
+}
+
+/* FUN_8c0638fc mit FUN_8c063aac (Anlauf), FUN_8c063eb0 (Typ 1) und
+ * FUN_8c06407c (Typ 2).  Port-Zustandsmaschine; (958) Granatenzweige ueber
+ * asb_enemy_ap_try_throw(); (957) Typen 4..32 = FUN_8c063cbc (Ausweichrolle
+ * hinaus, 8 Schuss, zurueck).  Der Ablauf ist asb_enemy_ap_tick() unten. */
+/* (957) ein Fire-Teilziel (FUN_8c0e0820) -- dieselbe Dauer wie im
+ * Skript-Ausfuehrer des Ports (Fall 0x05: 20 Takte) */
+#define AP_FIRE_TICKS 20
+
+/* (958) Die Granatenzweige der drei Deckungsablaeufe: Profil +0x58,
+ * Schalter G_8c14b650, ein Wurf (rand(0,2) == 0 bei Typ 1, sonst
+ * rand(0,1) != 0) und enemy+0xd0 > 300.  Der Wurf selbst ist der von
+ * Ziel 2 (942): THROW_GRENADE, Freigabe bei 60 %.  Liefert 1, wenn er
+ * begonnen hat; die Bahn muss frei sein, sonst schiesst er. */
+static int asb_enemy_ap_try_throw(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int one_in)
+{
+    const AsbEnemyProfile *pr = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count)
+                              ? &g_asb_enemy_profiles[e->profile] : NULL;
+    if (!pr || !pr->grenades || !asb_grenades_on()) return 0;
+    static int always = -1;
+    if (always < 0) { const char *ge = getenv("HH_GRENADE_ALWAYS"); always = (ge && ge[0] == '1'); }
+    if (!always && (one_in == 3 ? (rand() % 3 != 0) : (rand() % 2 == 0))) return 0;
+    float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+    float d = sqrtf(dx*dx + dy*dy + dz*dz);
+    float yaw = obj_yaw_for_direction(dx, dz);
+    float st0[3];
+    grenade_hand_point(o, yaw, st0);   /* (978) */
+    float v0[3];
+    int clear = d > 300.0f && grenade_arc_pick(st0, pl->pos, v0);
+    if (getenv("HH_AP_TRACE") && !clear)
+        fprintf(stderr, "[ap] enemy %d: kein Wurf (%.0f zum Helden%s)\n", i, d, d > 300.0f ? ", Bahn verbaut" : "");
+    if (!clear || grenade_pool_init() <= 0) return 0;
+    int t = asb_enemy_overlay_start(e, o, 52, 4, 4);          /* (1123) THROW_GRENADE als Einblendung */
+    if (t <= 0) t = asb_enemy_play_index(e, o, 52);           /* THROW_GRENADE */
+    if (t <= 0) t = 40;
+    e->throw_ticks = t;
+    e->throw_release = asb_enemy_throw_release(t);          /* (1123) Bild 54 */
+    o->rot[1] = yaw;
+    if (getenv("HH_AP_TRACE")) fprintf(stderr, "[ap] enemy %d wirft aus der Deckung (Verhalten %d)\n", i, e->ap_kind);
+    return 1;
+}
+
+static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
+{
+    float A[3], B[3]; int type = 0;
+    if (!asb_ap_point(e->ap, A, B, &type)) { asb_enemy_ap_leave(e, o); e->tactic = 2; return; }
+    float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+    {
+        static int last_step[ASB_MAX_ENEMY_SPAWNS];
+        if (getenv("HH_AP_TRACE") && i < ASB_MAX_ENEMY_SPAWNS && last_step[i] != e->ap_step) {
+            fprintf(stderr, "[ap] enemy %d Schritt %d -> %d (Takt %u%s, Punkt %d, %.0f entfernt)\n", i, last_step[i], e->ap_step,
+                    s_tick30, o->anim_reverse ? ", rueckwaerts" : "", e->ap,
+                    sqrtf((A[0]-o->pos[0])*(A[0]-o->pos[0]) + (A[2]-o->pos[2])*(A[2]-o->pos[2])));
+            last_step[i] = e->ap_step;
+        }
+    }
+    switch (e->ap_step) {
+    case 0: {
+        float ax = A[0] - o->pos[0], az = A[2] - o->pos[2];
+        float d2 = ax*ax + az*az;                            /* FUN_8c011574: Grundriss, quadriert */
+        if (d2 > 900.0f) {                                   /* 30^2, 0x8c06394e */
+            /* (960) unter 100: Halt + Go_To (gerade, Toleranz 10).  Ab 100
+             * FUN_8c063aac: feuernd, wenn der Punkt nicht "zwischen" liegt
+             * (+0x4cb8 == 0) oder rand(0,1) == 0 -- FIRE_FOREVER, Get_To
+             * GEHEND (1.0, Toleranz 30, <= 500 Takte), Go_To (Toleranz 10,
+             * <= 100); sonst still: Get_To RENNEND (1.55, Toleranz 50,
+             * <= 500, nur bei Weg > 50), Blick zum Helden, Go_To. */
+            int far = d2 >= 10000.0f;
+            e->ap_firing_run = far && (!e->ap_between || rand() % 2 == 0);
+            e->run = far && !e->ap_firing_run;
+            e->dir.goal_timeout = 99999999;
+            e->ap_step = 1;
+            e->ap_step_straight = !far || (!e->ap_firing_run && asb_ap_path_len(e->ap) <= 50.0f);
+            e->ap_stuck = 0;                                 /* Takte im laufenden Teilziel */
+            e->ap_go_cap = far ? 100 : 0;                    /* Go_To von FUN_8c063aac: 100; der nahe: ohne */
+            static int said = 0;
+            if (said < 10 || getenv("HH_AP_TRACE")) { said++; fprintf(stderr, "[ai] enemy %d: zum Deckungspunkt %d (Typ %d), %.0f entfernt%s\n",
+                                             i, e->ap, type, sqrtf(d2), e->ap_firing_run ? ", feuernd" : ""); }
+            return;
+        }
+        e->dir.goal_timeout = e->dir.frames + 200;           /* +0x4b7c = 200 */
+        int kind = 0;
+        const AsbEnemyProfile *pr = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count)
+                                  ? &g_asb_enemy_profiles[e->profile] : NULL;
+        if (pr && pr->ppf.cover_bias == 0.5f) kind = (type & 1) ? 1 : (type & 2) ? 2 : 0;
+        else if (type & 0x3f) { do { kind = 1 << (rand() % 6); } while (!(type & kind)); }
+        e->ap_kind = kind;
+        e->ap_next = 0;
+        /* Verhalten 0 (Tag 4 = 0,5 und weder Bit 1 noch 2): die DC reiht
+         * nichts ein -- der Gegner steht bis zum Ablauf der 200 Bilder */
+        e->ap_step = kind == 0 ? 30 : kind == 2 ? 20 : kind == 1 ? 10 : 40;
+        e->ap_shots = kind == 2 ? 6 : 8;
+        e->ap_fire_cd = 0;
+        static int said2 = 0;
+        if (said2 < 10 || getenv("HH_AP_TRACE")) { said2++; fprintf(stderr, "[ai] enemy %d: am Deckungspunkt %d, Verhalten %d\n", i, e->ap, kind); }
+        return;
+    }
+    case 1: {                                                /* Anlauf */
+        if (e->ap_firing_run && e->los_cached && e->sphere_cached) {
+            if (e->ap_fire_cd > 0) e->ap_fire_cd -= asb_ai_ticks();
+            else { e->ap_fire_cd = ENEMY_FIRE_PERIOD;
+                   float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+                   asb_enemy_shoot(i, e, o, at, "the player"); }
+        }
+        /* (960) Get_To ueber den Graphen, dann Go_To gerade: Fall 0 des
+         * Teilzielausfuehrers (0x8c05a622) legt das Ziel direkt nach
+         * +0x4b80 und laeuft mit FUN_8c01dae6 -- kein A*.  Beide enden nach
+         * ihrer Zeitgrenze als ERLEDIGT (Zaehler +0x34 > +0x30). */
+        int r;
+        e->ap_stuck += asb_ai_ticks();
+        if (e->ap_step_straight) {
+            e->run = 0;                                      /* Go_To mit 1.0 */
+            r = asb_enemy_step_towards(e, o, A, 10.0f, ENEMY_WALK_SPEED, 0, dt);
+            if (r == 0 && e->ap_go_cap > 0 && e->ap_stuck > e->ap_go_cap) r = 1;   /* Zeitgrenze: erledigt */
+        } else {
+            r = asb_enemy_walk_nav(e, o, A, e->ap_firing_run ? 30.0f : 50.0f, ENEMY_WALK_SPEED, dt);
+            if (r == 1 || e->ap_stuck > 500) {               /* fertig oder Zeitgrenze 500 */
+                if (getenv("HH_AP_TRACE") && r != 1)
+                    fprintf(stderr, "[ap] enemy %d: Get_To nach 500 Takten erledigt, weiter mit Go_To\n", i);
+                e->ap_step_straight = 1; e->ap_stuck = 0; e->ap_go_cap = 100; r = 0;
+            }
+        }
+        if (getenv("HH_AP_TRACE")) {
+            static int cnt[ASB_MAX_ENEMY_SPAWNS];
+            if (i < ASB_MAX_ENEMY_SPAWNS && (cnt[i]++ % 60) == 0)
+                fprintf(stderr, "[ap] enemy %d Anlauf: bei (%.0f %.0f %.0f), Punkt (%.0f %.0f %.0f), r=%d gerade=%d\n", i,
+                        o->pos[0], o->pos[1], o->pos[2], A[0], A[1], A[2], r, e->ap_step_straight);
+        }
+        if (r == 1) { e->run = 0; e->ap_step_straight = 0; asb_enemy_set_walk(e, o, 0); e->ap_step = 0; }
+        else if (r == 2) { e->run = 0; e->ap_step_straight = 0; asb_enemy_ap_leave(e, o); e->tactic = 2; }
+        return;
+    }
+    case 10:                                                 /* Typ 1: aufstehen, zielen */
+        asb_enemy_ap_crouch(e, o, 0);
+        e->weapon_ready = 1;
+        e->ap_step = 11;
+        if (asb_enemy_ap_try_throw(i, e, o, pl, 3)) {        /* Wurf + Do_Nothing 70, Wait 50..70 */
+            e->ap_ticks = 70; e->ap_next = 51; e->ap_step = 50;
+        }
+        return;
+    case 11: case 21:                                        /* Fire x n */
+        asb_enemy_set_walk(e, o, 0);
+        o->rot[1] = obj_yaw_for_direction(dx, dz);
+        if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
+        e->ap_fire_cd = AP_FIRE_TICKS;
+        { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+          asb_enemy_shoot(i, e, o, at, "the player"); }
+        if (--e->ap_shots > 0) return;
+        if (e->ap_step == 11) {
+            if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
+            e->ap_ticks = 30 + 40 + rand() % 31;             /* Reload, Wait(40..70) */
+            e->ap_step = 12;
+        } else e->ap_step = 22;
+        return;
+    case 12: case 23:                                        /* nachladen + warten */
+        asb_enemy_set_walk(e, o, 0);
+        e->ap_ticks -= asb_ai_ticks();
+        if (e->ap_ticks <= 0) e->ap_step = 0;                /* naechste Planung */
+        return;
+    case 20: case 22: {                                      /* Typ 2: hinaus / zurueck */
+        int r = asb_enemy_step_towards(e, o, e->ap_step == 20 ? B : A, 20.0f, ENEMY_WALK_SPEED, 0, dt);
+        if (r == 0) return;
+        asb_enemy_set_walk(e, o, 0);
+        if (e->ap_step == 20) {
+            e->ap_step = 21; e->ap_fire_cd = 0;
+            if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = 0; e->ap_next = 22; e->ap_step = 50; }
+        }
+        else { e->ap_ticks = 30 + 20 + rand() % 51; e->ap_step = 23; }   /* Reload, Wait(20..70) */
+        return;
+    }
+    /* (957) Verhalten 4/8/16/32 = FUN_8c063cbc(e, a, b), LIFO eingereiht:
+     * Dodge(Seite b, lang, Haltung 2) -- die Rolle (Clip 53) endet in der
+     * Hocke (Rueckruf 0x8c01b864: 2 = +0x330/+0x230 = 1) --, 8x Fire,
+     * Dodge(Seite !b, lang, a ? 1 : 2) zurueck, Reload, Wait 40..70.
+     * 4 = (1,1), 8 = (1,0), 16 = (0,1), 32 = (0,0); Seite 1 = die
+     * +265-Seite (LEFT-Clip), wie in Ziel 12.  Granatenvariante fehlt. */
+    case 40: case 42: {
+        int out = e->ap_step == 40;
+        int b = (e->ap_kind == 4 || e->ap_kind == 16);
+        int side = out ? b : !b;
+        float yaw = obj_yaw_for_direction(dx, dz);
+        o->rot[1] = yaw;
+        float left[2] = { -cosf(yaw), sinf(yaw) };
+        float d[2] = { side ? left[0] : -left[0], side ? left[1] : -left[1] };
+        if (e->ap_crouched) { snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->ap_saved_idle); e->ap_crouched = 0; }
+        int t = asb_enemy_play_index(e, o, 53);
+        if (t > 0 && !side) o->anim_reverse = 1;            /* (959) rechts = Clip 53 rueckwaerts */
+        if (t <= 0) t = 30;
+        e->ap_roll[0] = d[0] * 240.0f / (float)t;
+        e->ap_roll[1] = d[1] * 240.0f / (float)t;
+        e->ap_ticks = t;
+        e->ap_step = out ? 41 : 43;
+        return;
+    }
+    case 41: case 43: {                                      /* rollt */
+        int k = asb_ai_ticks();
+        if (k > e->ap_ticks) k = e->ap_ticks;
+        o->pos[0] += e->ap_roll[0] * (float)k;
+        o->pos[2] += e->ap_roll[1] * (float)k;
+        e->ap_ticks -= k;
+        if (e->ap_ticks > 0) return;
+        if (e->ap_step == 41) {
+            asb_enemy_ap_crouch(e, o, 1);                    /* Haltung 2 */
+            e->ap_shots = 8; e->ap_fire_cd = 0; e->ap_step = 44;
+            if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = 60; e->ap_next = 42; e->ap_step = 50; }
+        } else {
+            int a = (e->ap_kind == 4 || e->ap_kind == 8);
+            asb_enemy_ap_crouch(e, o, !a);
+            e->ap_ticks = 30 + (e->ap_next == 42 ? 50 + rand() % 21     /* nach dem Wurf Wait(50..70) */
+                                                 : 40 + rand() % 31);   /* Reload, Wait(40..70) */
+            e->ap_step = 12;
+        }
+        return;
+    }
+    case 44:                                                 /* 8x Fire aus der Hocke */
+        asb_enemy_set_walk(e, o, 0);
+        o->rot[1] = obj_yaw_for_direction(dx, dz);
+        if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
+        e->ap_fire_cd = AP_FIRE_TICKS;
+        { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+          asb_enemy_shoot(i, e, o, at, "the player"); }
+        if (--e->ap_shots <= 0) e->ap_step = 42;
+        return;
+    case 50:                                                 /* (958) nach dem Wurf: Do_Nothing */
+        asb_enemy_set_walk(e, o, 0);
+        e->ap_ticks -= asb_ai_ticks();
+        if (e->ap_ticks > 0) return;
+        if (e->ap_next == 51) {                              /* Typ 1: senken, hocken, Reload, Wait 50..70 */
+            if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
+            e->ap_ticks = 30 + 50 + rand() % 21;
+            e->ap_step = 12;
+        } else e->ap_step = e->ap_next;
+        return;
+    case 30:                                                 /* Verhalten 0: stehen */
+        asb_enemy_set_walk(e, o, 0);
+        o->rot[1] = obj_yaw_for_direction(dx, dz);
+        return;
+    default: e->ap_step = 0; return;
+    }
+}
+
+/* (1096) FIRE_FOREVER's cadence.  Its executor 0x8c05ae70 pushes one Fire
+ * (FUN_8c0e0820) each time it runs -- for an Mp5 profile (typerec+0x22 ==
+ * 3) FUN_8c01f97a instead: 10 Fire, then Do_Nothing rand(5, 15) (LIFO: run
+ * after them).  A Fire ends when the weapon module's ai+0xd0 reaches the
+ * FIRE_MID clip's last frame (0x8c06864a: +0xd4 = +0x328 = 0), so one shot
+ * per clip length -- Gun 5 ticks, Spas 40.  The port counted 45 frames.
+ * HH_ENEMY_FIRE_CADENCE=0 = alt. */
+static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    static int cad = -1;
+    if (cad < 0) { const char *v = getenv("HH_ENEMY_FIRE_CADENCE"); cad = !(v && v[0] == '0'); }
+    float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+    if (!cad) {
+        if (e->fire_cooldown > 0) e->fire_cooldown--;
+        else { e->fire_cooldown = ENEMY_FIRE_PERIOD; asb_enemy_shoot(i, e, o, at, "the player"); }
+        return;
+    }
+    if (e->fire_wait_tick != s_tick30) {               /* once per frame, whichever site runs */
+        e->fire_wait -= (float)asb_ai_ticks();
+        e->fire_wait_tick = s_tick30;
+        /* (1098) the aim pose: FUN_8c065cd0(&+0xbc, &+0xc0, 1.0, 0.2, 1.0)
+         * while the Fire executor's aim request +0x324 stands -- +0xc0
+         * steps 0.2 a tick and snaps onto 1.0, +0xbc follows it at once:
+         * up in exactly 5 ticks (0x8c06851e).  FUN_8c0fb6f0 fires only at
+         * +0xbc == 1.0 (0x8c0fbf1c).  HH_ENEMY_FIRE_AIM=0 = alt. */
+        e->aim_up += 0.2f * (float)asb_ai_ticks();
+        if (e->aim_up > 1.0f) e->aim_up = 1.0f;
+    } else if (e->fire_wait_seen) return;
+    e->fire_wait_seen = 1;
+    if (e->fire_wait > 0.0f) return;
+    {
+        static int aim = -1;
+        if (aim < 0) { const char *v = getenv("HH_ENEMY_FIRE_AIM"); aim = !(v && v[0] == '0'); }
+        if (aim && e->aim_up < 1.0f) return;               /* still raising */
+    }
+    int ammo_before = e->ammo, rl_before = e->reload_on;
+    asb_enemy_shoot(i, e, o, at, "the player");
+    int fired = !rl_before && !e->reload_on && (e->ammo != ammo_before || !asb_enemy_reload_on());
+    if (!fired) { e->fire_wait = 1.0f; return; }        /* the reload swallowed it */
+    e->fire_wait = (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5);
+    if (asb_enemy_weapon_raw(e) == 3 && ++e->burst_shots >= 10) {   /* FUN_8c01f97a */
+        e->burst_shots = 0;
+        e->fire_wait += (float)(5 + rand() % 11);
+    }
+    if (getenv("HH_ENEMY_RELOAD_TRACE")) {
+        static int n = 0;
+        if (n++ < 12) fprintf(stderr, "[asb] enemy %d FIRE_FOREVER: naechster Schuss in %.0f Takten\n", i, e->fire_wait);
+    }
+}
+
+static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
+{
+    if (!pl || player_hp_get() <= 0.0f) { asb_enemy_set_walk(e, o, 0); return; }
+    if (asb_ap_on() && e->throw_ticks <= 0) {
+        /* (970) Der Verteiler FUN_8c059f84 ruft den Zielhandler nur bei vier
+         * LEEREN Schlangen (+0x4b60[q]).  Normal Attack in Reichweite reiht
+         * FIRE_FOREVER in Schlange 1 ein (FUN_8c0e2168(e, 1)), dessen
+         * Ausfuehrer 0x8c05ae70 nie fertig meldet: kein zweiter Plan, das
+         * Ziel endet nach 120 und sein Neustart (0x8c05bc02) setzt +0x4c84
+         * auf 0.  Nur der Heranlauf-Zweig (0x8c064556: Halt +
+         * Get_Within_Firing_Range) leert sich -- dann plant er erneut, mit
+         * Taktik 2, und erst DANN darf ein Profil ohne Marke 20 einen
+         * Deckungspunkt suchen.  Port: Planen beim Zielstart und beim
+         * Uebergang Heranlauf -> Reichweite. */
+        static int old = -1;   /* HH_G2_REPLAN=0: Kontrollarm, der alte 120-Takt-Rhythmus (956) */
+        if (old < 0) { const char *v = getenv("HH_G2_REPLAN"); old = (v && v[0] == '0'); }
+        if (old) {
+            if (e->ap_step == 0 && e->ap_replan <= 0) {
+                asb_enemy_ap_decide(i, e, o, pl);
+                if (e->tactic == 2) e->ap_replan = 120;
+            }
+            if (e->ap_replan > 0) e->ap_replan -= asb_ai_ticks();
+        } else if (e->ap_step == 0 && e->ap_replan) {
+            e->ap_replan = 0;
+            asb_enemy_ap_decide(i, e, o, pl);
+        }
+        if (e->tactic == 1 && e->ap > 0) { asb_enemy_ap_tick(i, e, o, pl, dt); return; }
+    }
+    float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+    float d = sqrtf(dx*dx + dz*dz);
+    if (e->throw_ticks > 0) {                      /* (942) wirft gerade */
+        int before = e->throw_ticks;
+        e->throw_ticks -= asb_ai_ticks();
+        asb_enemy_set_walk(e, o, 0);
+        o->rot[1] = obj_yaw_for_direction(dx, dz);
+        if (before > e->throw_release && e->throw_ticks <= e->throw_release)
+            asb_enemy_release_grenade(i, e, o, pl);
+        return;
+    }
+    if (!e->g2_rolled && asb_grenades_on()) {
+        e->g2_rolled = 1;
+        int has = e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+                  g_asb_enemy_profiles[e->profile].grenades;
+        if (getenv("HH_ARC_TRACE"))
+            fprintf(stderr, "[arc] enemy %d Ziel 2: Profil %d Granaten %d, %.0f zum Helden\n", i, e->profile, has, d);
+        static int always = -1;
+        if (always < 0) { const char *ge = getenv("HH_GRENADE_ALWAYS"); always = (ge && ge[0] == '1'); }
+        float st0[3];
+        grenade_hand_point(o, obj_yaw_for_direction(dx, dz), st0);   /* (978) */
+        float v0[3];
+        int clear = has && d > 800.0f && grenade_arc_pick(st0, pl->pos, v0);
+        if (has && d > 800.0f && !clear) {
+            static int said = 0;
+            if (said < 6) { said++; fprintf(stderr, "[ai] enemy %d: Wurfbahn verbaut -- keine Granate\n", i); }
+        }
+        if (clear && (always || rand() % 8 == 0) && grenade_pool_init() > 0) {
+            int t = asb_enemy_overlay_start(e, o, 52, 4, 4); /* (1123) als Einblendung */
+            if (t <= 0) t = asb_enemy_play_index(e, o, 52);  /* THROW_GRENADE */
+            if (t <= 0) t = 40;
+            e->throw_ticks = t;
+            e->throw_release = asb_enemy_throw_release(t);  /* (1123) Bild 54 */
+            o->rot[1] = obj_yaw_for_direction(dx, dz);
+            return;
+        }
+    }
+    float range = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+                   g_asb_enemy_profiles[e->profile].weapon == 2) ? ENEMY_FIRING_RANGE_SPAS : ENEMY_FIRING_RANGE;
+    if (d < range && e->los_cached && e->sphere_cached) {
+        if (e->g2_approach) {                      /* (970) Get_Within fertig: die Schlangen sind leer */
+            e->g2_approach = 0;
+            if (getenv("HH_AP_TRACE"))
+                fprintf(stderr, "[ap] enemy %d: Heranlauf fertig (%.0f) -> Schlangen leer, plant neu (Taktik %d)\n", i, d, e->tactic);
+            if (asb_ap_on() && !getenv("HH_G2_REPLAN")) { e->ap_replan = 1; asb_enemy_set_walk(e, o, 0); return; }
+        }
+        /* in Reichweite: Halt, dann FIRE_FOREVER */
+        asb_enemy_set_walk(e, o, 0);
+        e->nav_wp_valid = 0;
+        o->rot[1] = obj_yaw_for_direction(dx, dz);
+        asb_enemy_fire_forever_step(i, e, o, pl);   /* (1096) */
+        return;
+    }
+    e->g2_approach = 1;                            /* (970) */
+    const AgdPath *path = asb_enemy_search_path(e);
+    if (!path) {                                   /* kein Graph: der alte Weg */
+        asb_enemy_walk_nav(e, o, pl->pos, ENEMY_INVESTIGATE_DIST, ENEMY_WALK_SPEED, dt);
+        return;
+    }
+    if (!e->nav_wp_valid) {
+        float wp[3];
+        int nr = enemy_nav_next(path, &e->nav_node, o->pos, pl->pos, wp);
+        if (nr <= 0) {                             /* eigener Knoten (0) oder unerreichbar (-1): stehen */
+            asb_enemy_set_walk(e, o, 0);
+            static int said = 0;
+            if (said < 6) { said++;
+                fprintf(stderr, "[ai] enemy %d (Normal Attack): %s, %.0f vom Helden -- bleibt am Knoten %d\n",
+                        i, nr < 0 ? "Held unerreichbar" : "naechster Knoten erreicht", d, e->nav_node); }
+            return;
+        }
+        memcpy(e->nav_wp, wp, sizeof(wp));
+        e->nav_wp_valid = 1;
+    }
+    int r = asb_enemy_step_towards(e, o, e->nav_wp, ENEMY_ARRIVE_DIST, ENEMY_WALK_SPEED, 0, dt);
+    if (r == 1) { e->nav_node = enemy_nav_nearest(path, e->nav_wp); e->nav_wp_valid = 0; }
+    else if (r == 2) e->nav_wp_valid = 0;
+}
+
+/* (931) Ziel 1 FindHero = FUN_8c064938, nach todo.md (108) und
+ * docs/formats.md ("Runtime side of Path_SearchPoints"):
+ *   Phase 1, einmal (enemy+0x4bd8): Get_To die globale Alarmposition
+ *     0x8c235588 (Toleranz 100), wenn sie gueltig ist (-666-Waechter).
+ *   Phase 2: FUN_8c0cf210 belegt den Suchpunkt mit kleinster Graphdistanz
+ *     unter "benutzbar, nicht besucht, nicht belegt", unerreichbare fallen
+ *     heraus; Get_To dorthin (Toleranz 50), Play_Other_Anim 51 (Umsehen),
+ *     Set_Head_Mode, Halt. Findet sich keiner, setzt es DAT_8c14b0ec und
+ *     FUN_8c0582f4 loescht im naechsten Bild alle Belegungen (FUN_8c0cf1b2):
+ *     die Suche laeuft in RUNDEN, sie erschoepft sich nie.
+ * Im Port: Graphdistanz = Luftlinie, Erreichbarkeit = enemy_nav_next() != -1
+ * auf dem Suchgraphen des Gegners; "besucht" setzt die Ankunft (den Setzer
+ * von +0x10 habe ich nicht gelesen); Umsehen 60 Takte wie jedes
+ * Play_Other_Anim im Port. Schiessen bei Sicht bleibt wie bisher -- auf der
+ * DC loest die Sicht ueber den .PPF-Block ein anderes Ziel aus.
+ * Kontrollarm HH_FINDHERO=0. */
+#define FH_MAX_POINTS 256
+static const AgdFile *g_fh_agd;
+static int g_fh_path = -1;
+static unsigned char g_fh_visited[FH_MAX_POINTS], g_fh_claimed[FH_MAX_POINTS];
+
+static int asb_findhero_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_FINDHERO"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static const AgdPath *fh_pool(void)
+{
+    const AgdFile *agd = level_agd_file();
+    if (agd != g_fh_agd) {                      /* neuer Level: neue Runde, Pool suchen */
+        g_fh_agd = agd; g_fh_path = -1;
+        memset(g_fh_visited, 0, sizeof g_fh_visited); memset(g_fh_claimed, 0, sizeof g_fh_claimed);
+        for (int k = 0; agd && k < agd->path_count; k++)
+            if (agd->paths[k].is_search_points && agd->paths[k].point_count > 0) { g_fh_path = k; break; }
+    }
+    return (agd && g_fh_path >= 0) ? &agd->paths[g_fh_path] : NULL;
+}
+
+static int fh_claim(AsbEnemySpawn *e, GameObject *o)      /* FUN_8c0cf210 */
+{
+    const AgdPath *pool = fh_pool();
+    if (!pool) return -1;
+    const AgdPath *nav = asb_enemy_search_path(e);
+    int n = pool->point_count < FH_MAX_POINTS ? pool->point_count : FH_MAX_POINTS;
+    int best = -1; float bd = 1e10f;                 /* 0x8c0cf28c */
+    for (int k = 0; k < n; k++) {
+        if (g_fh_visited[k] || g_fh_claimed[k]) continue;
+        const float *p = pool->search_pos[k];
+        if (nav) {
+            int node = e->nav_node; float wp[3];
+            if (enemy_nav_next(nav, &node, o->pos, p, wp) < 0) continue;   /* unerreichbar */
+        }
+        float dx = p[0] - o->pos[0], dy = p[1] - o->pos[1], dz = p[2] - o->pos[2];
+        float d = dx*dx + dy*dy + dz*dz;
+        if (d < bd) { bd = d; best = k; }
+    }
+    if (best >= 0) g_fh_claimed[best] = 1;
+    return best;
+}
+
+static void asb_enemy_findhero_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
+{
+    if (pl && e->sees_player && player_hp_get() > 0.0f) {      /* wie bisher: Sicht -> schiessen */
+        asb_enemy_set_walk(e, o, 0);
+        float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+        o->rot[1] = obj_yaw_for_direction(dx, dz);
+        if (e->fire_cooldown > 0) e->fire_cooldown--;
+        else {
+            e->fire_cooldown = ENEMY_FIRE_PERIOD;
+            float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+            asb_enemy_shoot(i, e, o, at, "the player");
+        }
+        return;
+    }
+    float alarm[3];
+    if (!e->fh_went && enemy_alert_global(alarm)) {             /* Phase 1 */
+        int r = asb_enemy_walk_nav(e, o, alarm, 100.0f, ENEMY_WALK_SPEED, dt);
+        if (r) {
+            e->fh_went = 1;
+            fprintf(stderr, "[ai] enemy %d (FindHero): Alarmposition (%.0f, %.0f) %s\n", i, alarm[0], alarm[2],
+                    r == 1 ? "erreicht" : "nicht erreichbar");
+        }
+        return;
+    }
+    if (e->fh_look > 0) {                                       /* Umsehen (Play_Other_Anim 51) */
+        e->fh_look -= asb_ai_ticks();
+        asb_enemy_set_walk(e, o, 0);
+        return;
+    }
+    const AgdPath *pool = fh_pool();
+    if (!pool) { asb_enemy_set_walk(e, o, 0); return; }
+    if (e->fh_point < 0) {
+        e->fh_point = fh_claim(e, o);
+        if (e->fh_point < 0) {                                  /* DAT_8c14b0ec -> FUN_8c0cf1b2 */
+            memset(g_fh_claimed, 0, sizeof g_fh_claimed);
+            memset(g_fh_visited, 0, sizeof g_fh_visited);
+            static int said = 0;
+            if (said < 4) { said++; fprintf(stderr, "[ai] FindHero: keine Suchpunkte frei -- neue Runde\n"); }
+            asb_enemy_set_walk(e, o, 0);
+            return;
+        }
+        static int shown = 0;
+        if (shown < 12) { shown++;
+            fprintf(stderr, "[ai] enemy %d (FindHero): Suchpunkt %d (%.0f, %.0f) belegt\n", i, e->fh_point,
+                    pool->search_pos[e->fh_point][0], pool->search_pos[e->fh_point][2]); }
+    }
+    int r = asb_enemy_walk_nav(e, o, pool->search_pos[e->fh_point], 50.0f, ENEMY_WALK_SPEED, dt);
+    if (r) {
+        if (e->fh_point < FH_MAX_POINTS) { g_fh_visited[e->fh_point] = 1; g_fh_claimed[e->fh_point] = 0; }
+        e->fh_point = -1;
+        int t = asb_enemy_play_index(e, o, 51);          /* (936) NORMAL_LOOKAROUND */
+        e->fh_look = t > 0 ? t : 60;
+    }
+}
+
+/* (938) Ziel 12 Shot_Response = FUN_8c0645fc(gegner, 0):
+ *   mit 1/2 (FUN_8c0b6cc4(0,1) != 0) nur Goal_Completed;
+ *   sonst FUN_8c05db10(gegner, 0): zwei Sonden (+-265, -30, 0) im
+ *   Objektrahmen gegen den _col-Baum (FUN_8c0470da), Abstand^2 zum Treffer
+ *   (kein Treffer = 9999999):
+ *     beide < 6400 (80^2)                      -> 1 = kein Platz, fertig
+ *     beide < 70225 (265^2)                    -> kurz: 1/2 zur einen, 1/2
+ *                                                 zur anderen, je die Seite
+ *                                                 mit >= 80 Platz (2/3)
+ *     sonst                                    -> lang zur ganz freien Seite (4/5)
+ *   2/3/4/5 -> Dodge(seite, lang): FUN_8c0e1320. Ausfuehrer FUN_8c0de770:
+ *   kurz = Play_Other_Anim 39 (MISC_STRAFE_LEFT, Seite != 0) bzw. 40
+ *   (RIGHT); lang = Anim 53 (CROUCH_ROLL_LEFT), fuer rechts gespiegelt.
+ * Die +265-Seite ist die, deren Clip LINKS heisst. Port: Sonde 50 ueber den
+ * Fuessen waagrecht (der -30-Strahl aus der Fusshoehe traefe hier den
+ * Boden; der DC-Aufruf filtert mit Ebene 1), Verschiebung selbst gerechnet
+ * (der Port wendet keine Wurzelbewegung an): kurz 70, lang 240 ueber die
+ * Cliplaenge; (959) rechts lang = Clip 53 RUECKWAERTS (die Flagge ist keine
+ * Spiegelung, FUN_8c07eb2c liest Bild count-1-f). Kontrollarm HH_DODGE=0. */
+static int asb_dodge_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_DODGE"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static float dodge_probe(const GameObject *o, const float side[2])
+{
+    float a[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+    float b[3] = { o->pos[0] + side[0] * 265.0f, o->pos[1] + 50.0f, o->pos[2] + side[1] * 265.0f };
+    ActHit h;
+    if (!asb_collision_query_segment(a, b, &h)) return 9999999.0f;
+    float dx = h.point[0] - a[0], dz = h.point[2] - a[2];
+    return dx*dx + dz*dz;
+}
+
+/* (967) FUN_8c05db10(gegner, 0) allein: 1 kein Platz, 2/3 kurz, 4/5 lang
+ * (4 = die +265-Seite). */
+int asb_enemy_dodge_result(GameObject *o)
+{
+    float yaw = o->rot[1];
+    float left[2]  = { -cosf(yaw),  sinf(yaw) };
+    float right[2] = { -left[0], -left[1] };
+    float L = dodge_probe(o, left), Rr = dodge_probe(o, right);
+    if (L < 6400.0f && Rr < 6400.0f) return 1;
+    if (L < 70225.0f && Rr < 70225.0f) {
+        if (rand() % 2) return (L < 6400.0f) ? 3 : 2;
+        return (Rr < 6400.0f) ? 2 : 3;
+    }
+    if (rand() % 2) return (L < 70225.0f) ? 5 : 4;
+    return (Rr < 70225.0f) ? 4 : 5;
+}
+
+static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int friendly)
+{
+    if (e->dodge_state == 0) {
+        e->dodge_state = 2;
+        /* (940) Ziel 15 ruft FUN_8c0645fc(gegner, 1): kein 1/2-Abbruch, und
+         * FUN_8c05db10(gegner, 1) wuerfelt S0 = rand(0,3) -- S0 != 0 erzwingt
+         * den kurzen Zweig auch bei freien Seiten. */
+        int s0 = friendly ? rand() % 3 : 0;
+        if (!friendly && rand() % 2 != 0) { enemy_directive_goal_completed(&e->dir); return; }
+        float yaw = o->rot[1];
+        float left[2]  = { -cosf(yaw),  sinf(yaw) };       /* forward = (-sin, -cos) */
+        float right[2] = { -left[0], -left[1] };
+        float L = dodge_probe(o, left), Rr = dodge_probe(o, right);
+        int res;
+        if (L < 6400.0f && Rr < 6400.0f) res = 1;
+        else if ((L < 70225.0f && Rr < 70225.0f) || s0 != 0) {
+            if (rand() % 2) res = (L < 6400.0f) ? 3 : 2;
+            else            res = (Rr < 6400.0f) ? 2 : 3;
+        } else {
+            if (rand() % 2) res = (L < 70225.0f) ? 5 : 4;
+            else            res = (Rr < 70225.0f) ? 4 : 5;
+        }
+        static int said = 0;
+        if (said < 10) { said++;
+            fprintf(stderr, "[ai] enemy %d (Shot_Response): frei links %.0f rechts %.0f -> %d\n", i,
+                    L >= 9999999.0f ? -1.0f : sqrtf(L), Rr >= 9999999.0f ? -1.0f : sqrtf(Rr), res); }
+        if (res == 1) { enemy_directive_goal_completed(&e->dir); return; }
+        int to_left = (res == 2 || res == 4);              /* Dodge(1, .) = die +265-Seite */
+        int longd   = (res == 4 || res == 5);
+        int clip    = longd ? 53 : (to_left ? 39 : 40);
+        int t = asb_enemy_play_index(e, o, clip);
+        if (t > 0 && longd && !to_left) o->anim_reverse = 1;   /* (959) FUN_8c0de770: Flagge 1 = rueckwaerts */
+        if (t <= 0) t = 30;
+        float dist = longd ? 240.0f : 70.0f;
+        const float *dir = to_left ? left : right;
+        e->dodge_step[0] = dir[0] * dist / (float)t;
+        e->dodge_step[1] = dir[1] * dist / (float)t;
+        e->dodge_ticks = t;
+        e->dodge_state = 1;
+    }
+    if (e->dodge_state == 1) {
+        int k = asb_ai_ticks();
+        if (k > e->dodge_ticks) k = e->dodge_ticks;
+        o->pos[0] += e->dodge_step[0] * (float)k;
+        o->pos[2] += e->dodge_step[1] * (float)k;
+        e->dodge_ticks -= k;
+        if (e->dodge_ticks <= 0) { e->dodge_state = 2; enemy_directive_goal_completed(&e->dir); }
+    }
+}
+
+static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
+{
+    int goal = e->dir.goal;
+    if (goal == 12 && asb_dodge_on()) { asb_enemy_dodge_tick(i, e, o, 0); return; }
+    if (goal == 15 && asb_dodge_on()) {
+        /* (940) Evade_Friendly_Fire = FUN_8c065324: ohne Sichtlinie (+0xe8)
+         * oder Sichtkugel (+0xec) zum Helden Fehlschlag (+0x148), sonst --
+         * ausser im Duck-Zweig (+0xf4, den der Port nicht hat) --
+         * FUN_8c0645fc(gegner, 1). */
+        if (e->dodge_state == 0 && !(e->los_cached && e->sphere_cached)) {
+            e->dodge_state = 2; asb_enemy_set_walk(e, o, 0); return;
+        }
+        if (e->dodge_state != 2) asb_enemy_dodge_tick(i, e, o, 1);
+        return;
+    }
+    if ((goal == 7 || goal == 43 || goal == 8) && asb_dodge_on()) {
+        /* (941) Pass_out FUN_8c06473c / Stun FUN_8c0647b4 / Get_Up FUN_8c064834.
+         * 7/43 (LIFO): Fall_Down (Ausfuehrer FUN_8c0de018: |Schussrichtung
+         * +0x4bc4 - Blick| > 90 Grad -> 9 FALL1 / 12 FALL3, sonst 15/14
+         * FALLBACK2B/2A, gemerkt in +0x4ba4), dann Do_Nothing -- 7:
+         * 30*(1+rand(-20,20)/100), 43: 30*(25+rand(-2,2)) -- dann
+         * Goal_Completed. 8 (Ausfuehrer FUN_8c0de1a0): nach 9 -> 10+rand(0,1)
+         * RISE1A/B, nach 12 -> 13 RISE3A, sonst 16 RISE2; dazu Ready_Weapon,
+         * Aim. Port: die Schussrichtung fuehrt er nicht -- Ersatz ist die
+         * letzte Heldenposition: vorn -> 14 (nach hinten), sonst 12. */
+        if (e->dodge_state == 0) {
+            e->dodge_state = 1;
+            asb_enemy_set_walk(e, o, 0);
+            if (goal == 8) {
+                int rise = e->fall_clip == 9 ? 10 + rand() % 2 : e->fall_clip == 12 ? 13 : 16;
+                e->lying = 0;
+                int t = asb_enemy_play_index(e, o, rise);
+                e->dodge_ticks = t > 0 ? t : 30;
+            } else {
+                /* (946) FUN_8c0de018 woertlich: d = +0x4bc4 - Blick; |d| > 90 Grad
+                 * -> 9 (+0x4c58) / 12, Blick = +0x4bc4 + pi; sonst 15 / 14,
+                 * Blick = +0x4bc4.  +0x4bc4 = atan2(v.x, v.z) des Schusses
+                 * (FUN_8c05b558).  Ohne Schussrichtung (Explosion im Port):
+                 * die letzte Heldenposition wie in (941). */
+                int heavy = e->fall_heavy; e->fall_heavy = 0;
+                if (e->shot_dir_valid) {
+                    /* (1013) in Port-Gier: die DC-Gier atan2(v.x, v.z) + pi
+                     * (Blick (sin, cos) gegen (-sin, -cos), obj_use.c) */
+                    float a = obj_yaw_for_direction(e->shot_dir[0], e->shot_dir[2]);
+                    float d = a - o->rot[1];
+                    while (d >  3.14159265f) d -= 6.28318531f;
+                    while (d < -3.14159265f) d += 6.28318531f;
+                    if (fabsf(d) > 1.5707963f) { e->fall_clip = heavy ? 9 : 12; o->rot[1] = a + 3.14159265f; }
+                    else                       { e->fall_clip = heavy ? 15 : 14; o->rot[1] = a; }
+                    e->shot_dir_valid = 0;
+                } else {
+                    int front = 1;
+                    if (e->last_seen_valid) {
+                        float dx = e->last_seen[0] - o->pos[0], dz = e->last_seen[2] - o->pos[2];
+                        float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
+                        front = (dx*fx + dz*fz) >= 0.0f;
+                    }
+                    e->fall_clip = front ? (heavy ? 15 : 14) : (heavy ? 9 : 12);
+                }
+                int t = asb_enemy_play_index(e, o, e->fall_clip);
+                int lie = goal == 7 ? (int)(30.0f * (1.0f + (float)(rand() % 41 - 20) / 100.0f))
+                                    : 30 * (25 + rand() % 5 - 2);
+                e->dodge_ticks = (t > 0 ? t : 30) + lie;
+                e->lying = 1;
+                static int said = 0;
+                if (said < 8) { said++;
+                    fprintf(stderr, "[ai] enemy %d (%s): Fallclip %d, liegt %d Takte\n", i,
+                            goal == 7 ? "Pass_out" : "Stun", e->fall_clip, lie); }
+            }
+        } else if (e->dodge_state == 1) {
+            e->dodge_ticks -= asb_ai_ticks();
+            if (e->dodge_ticks <= 0) {
+                e->dodge_state = 2;
+                if (goal == 8) e->weapon_ready = 1;
+                if (goal == 43) {
+                    /* (947) Rueckruf 0x8c01bbd8 -> FUN_8c05d66e: jeder vergisst, dass er diesen liegen sah */
+                    for (int j = 0; j < g_enemy_spawn_count; j++) g_enemy_spawns[j].seen_down[i] = 0;
+                }
+                enemy_directive_goal_completed(&e->dir);
+            }
+        }
+        return;
+    }
+    if (goal == 17 && asb_grenades_on()) {
+        /* (943) Avoid_Danger = FUN_8c0658e0, Hauptpfad (die Sonderfaelle
+         * +0x4d10 == 2 / +0x4d08 == 2 -> FUN_8c06583c / FUN_8c065754 sind
+         * nicht gelesen): weiter als der Fluchtradius 550 -> Goal_Completed,
+         * Quick_Turn_Towards +0x4bb0, Halt. Sonst unter den Nachbarn des
+         * eigenen Knotens (gesperrte Kanten nicht, FUN_8c01f2ba) den mit dem
+         * groessten Abstand zur Gefahr, wenn er groesser ist als der eigene
+         * -> Get_To dorthin. Keiner, aber naeher als 200 -> ein zufaelliger
+         * Nachbar (Toleranz 50); sonst wie sicher. Port: gerannt. */
+        /* (952) +0x4d10 == 2 (Mine) und +0x4b78 == 0, also beim ersten
+         * Aufruf des Ziels: FUN_8c06583c -- Kopf auf die Mine
+         * (FUN_8c05d444(2, +0x4c70)), Quick_Turn zum eigenen Knoten, 30
+         * und 15+rand(-5,5) Takte warten, Halt; erst danach der Hauptpfad. */
+        if (e->danger_kind == 2 && e->dodge_state == 0) {
+            e->dodge_state = 1; e->run = 0; e->flee_node = -1;
+            asb_enemy_set_walk(e, o, 0);
+            asb_enemy_face_point(o, e->danger_pos);
+            e->dodge_ticks = 30 + 15 + (rand() % 11 - 5);
+            static int said = 0;
+            if (said < 6) { said++; fprintf(stderr, "[ai] enemy %d (Avoid_Danger): erstarrt %d Takte vor der Mine\n", i, e->dodge_ticks); }
+            return;
+        }
+        if (e->danger_kind == 2 && e->dodge_state == 1) {
+            e->dodge_ticks -= asb_ai_ticks();
+            if (e->dodge_ticks > 0) return;
+            e->dodge_state = 2;
+        }
+        /* (967) +0x4d08 == 2 -> FUN_8c065754: den Kopf auf die Rakete, und
+         * unter 600 (3D, FUN_8c011526) die lange Rolle -- Seite 1 bei
+         * +0x4d0c == 4, sonst 0; Haltung danach 2 (Hocke) -- dann
+         * Set_Focus auf die Alarmposition und Goal_Completed. */
+        if (e->missile_mode == 2 || e->dodge_state == 5) {
+            if (e->dodge_state == 0) {
+                asb_enemy_set_walk(e, o, 0);
+                asb_enemy_face_point(o, e->danger_pos);
+                float mx = o->pos[0]-e->danger_pos[0], my = o->pos[1]-e->danger_pos[1], mz = o->pos[2]-e->danger_pos[2];
+                if (getenv("HH_MISSILE_TRACE")) {
+                    static int n = 0;
+                    if ((n++ % 10) == 0) fprintf(stderr, "[ai] enemy %d (Avoid_Danger): Rakete %.0f entfernt, sieht hin\n",
+                                                 i, sqrtf(mx*mx + my*my + mz*mz));
+                }
+                if (mx*mx + my*my + mz*mz >= 360000.0f) return;
+                int side = e->missile_dodge == 4;
+                float yaw = o->rot[1];
+                float left[2] = { -cosf(yaw), sinf(yaw) };
+                float d[2] = { side ? left[0] : -left[0], side ? left[1] : -left[1] };
+                int t = asb_enemy_play_index(e, o, 53);
+                if (t > 0 && !side) o->anim_reverse = 1;
+                if (t <= 0) t = 30;
+                e->dodge_step[0] = d[0] * 240.0f / (float)t;
+                e->dodge_step[1] = d[1] * 240.0f / (float)t;
+                e->dodge_ticks = t;
+                e->dodge_state = 5;
+                fprintf(stderr, "[ai] enemy %d (Avoid_Danger): Rakete unter 600 -> rollt %s\n", i, side ? "links" : "rechts");
+                return;
+            }
+            int k = asb_ai_ticks();
+            if (k > e->dodge_ticks) k = e->dodge_ticks;
+            o->pos[0] += e->dodge_step[0] * (float)k;
+            o->pos[2] += e->dodge_step[1] * (float)k;
+            e->dodge_ticks -= k;
+            if (e->dodge_ticks <= 0) { e->dodge_state = 2; e->missile_mode = 1; enemy_directive_goal_completed(&e->dir); }
+            return;
+        }
+        float ddx = o->pos[0] - e->danger_pos[0], ddy = o->pos[1] - e->danger_pos[1], ddz = o->pos[2] - e->danger_pos[2];
+        float d2 = ddx*ddx + ddy*ddy + ddz*ddz;
+        const AgdPath *path = asb_enemy_search_path(e);
+        if (e->flee_node >= 0 && path && e->flee_node < path->point_count) {
+            e->run = 1;
+            int r = asb_enemy_step_towards(e, o, path->points[e->flee_node].pos, 50.0f, ENEMY_WALK_SPEED, 0, dt);
+            if (r == 1) { e->nav_node = e->flee_node; e->flee_node = -1; }
+            else if (r == 2) e->flee_node = -1;
+            return;
+        }
+        float r2 = e->danger_r2 > 0.0f ? e->danger_r2 : 302500.0f;          /* (967) +0x4c7c */
+        int done = d2 > r2 || (e->danger_kind == 1 && !e->missile_seen);   /* 0x8c06598a..0x8c06599e */
+        if (!done && path) {
+            if (e->nav_node < 0 || e->nav_node >= path->point_count) e->nav_node = enemy_nav_nearest(path, o->pos);
+            const AgdPathPoint *pt = e->nav_node >= 0 ? &path->points[e->nav_node] : NULL;
+            float best = d2; int pick = -1;
+            for (int k = 0; pt && k < pt->link_count; k++) {
+                int nb = pt->links[k];
+                if (nb < 0 || nb >= path->point_count || enemy_nav_edge_broken(path, e->nav_node, nb)) continue;
+                const float *np = path->points[nb].pos;
+                float x = np[0] - e->danger_pos[0], y = np[1] - e->danger_pos[1], z = np[2] - e->danger_pos[2];
+                float nd = x*x + y*y + z*z;
+                if (nd > best) { best = nd; pick = nb; }
+            }
+            if (pick < 0 && (d2 < 40000.0f || e->missile_seen) && pt && pt->link_count > 0)   /* (967) 0x8c065aec */
+                pick = pt->links[rand() % pt->link_count];
+            if (pick >= 0) {
+                e->flee_node = pick;
+                static int said = 0;
+                if (said < 8) { said++;
+                    fprintf(stderr, "[ai] enemy %d (Avoid_Danger): Gefahr %.0f entfernt -> flieht zu Knoten %d\n", i, sqrtf(d2), pick); }
+                return;
+            }
+            done = 1;
+        }
+        if (done || !path) {
+            e->run = 0; asb_enemy_set_walk(e, o, 0);
+            if (e->last_seen_valid) asb_enemy_face_point(o, e->last_seen);
+            enemy_directive_goal_completed(&e->dir);
+        }
+        return;
+    }
+    if (goal == 44) {
+        /* (947) Investigate_Enemy_Down = FUN_8c064e34 (LIFO): Get_To +0x4bb0
+         * (Laufen, Tempo 1,55, Toleranz 150), Remove_Aim, UnReady_Weapon,
+         * Halt, Play_Other_Anim 51 (LOOKAROUND), Goal_Completed; ein
+         * Fehlschlag (+0x148) -> Speech (1, 3, 1) und fertig.  Kontrollarm
+         * HH_SEE_DOWN=0 = nie Ziel 44. */
+        if (e->dodge_state == 0) {
+            e->run = 1;
+            int r = asb_enemy_walk_nav(e, o, e->down_pos, 150.0f, ENEMY_WALK_SPEED, dt);
+            if (r == 1) {
+                e->run = 0; asb_enemy_set_walk(e, o, 0); e->weapon_ready = 0;
+                int t = asb_enemy_play_index(e, o, 51);
+                e->dodge_ticks = t > 0 ? t : 60;
+                e->dodge_state = 1;
+                static int said = 0;
+                if (said < 6) { said++; fprintf(stderr, "[ai] enemy %d (Investigate_Enemy_Down): beim Liegenden, sieht sich um\n", i); }
+            } else if (r) {
+                e->run = 0; asb_enemy_set_walk(e, o, 0);
+                static int said2 = 0;
+                if (said2 < 6) { said2++; fprintf(stderr, "[ai] enemy %d (Investigate_Enemy_Down): (%.0f, %.0f, %.0f) nicht erreichbar -- Speech, fertig\n",
+                                                  i, e->down_pos[0], e->down_pos[1], e->down_pos[2]); }
+                enemy_directive_goal_completed(&e->dir);
+            }
+        } else if (e->dodge_state == 1) {
+            e->dodge_ticks -= asb_ai_ticks();
+            if (e->dodge_ticks <= 0) { e->dodge_state = 2; enemy_directive_goal_completed(&e->dir); }
+        }
+        return;
+    }
+    if (goal == 19) {
+        /* (944) Alerted = FUN_8c065184 (LIFO): Halt, Quick_Turn_Towards
+         * 0x8c235588 (die globale Alarmposition), Get_Within_Range 400 mit
+         * Tempo 1,55, Set_Focus darauf, Get_To mit Toleranz 50 und Tempo 1,0,
+         * Goal_Completed. Kein Schuss in diesem Ziel -- Sicht waehlt ueber
+         * den .PPF-Block Ziel 2. Ohne gueltige Alarmposition (-666) die
+         * eigene letzte Sichtung. Kontrollarm HH_ALERTED=0 = der alte
+         * Kampfzweig (zielen/schiessen, zur letzten Sichtung). */
+        static int on = -1;
+        if (on < 0) { const char *ge = getenv("HH_ALERTED"); on = !(ge && ge[0] == '0'); }
+        if (on) {
+            float at[3];
+            int have = enemy_alert_global(at);
+            if (!have && e->last_seen_valid) { memcpy(at, e->last_seen, sizeof(at)); have = 1; }
+            if (!have) { asb_enemy_set_walk(e, o, 0); enemy_directive_goal_completed(&e->dir); return; }
+            float ax = at[0] - o->pos[0], az = at[2] - o->pos[2];
+            e->run = (ax*ax + az*az > 400.0f * 400.0f);
+            int r = asb_enemy_walk_nav(e, o, at, 50.0f, ENEMY_WALK_SPEED, dt);
+            if (r) {
+                e->run = 0; asb_enemy_set_walk(e, o, 0);
+                static int said = 0;
+                if (said < 6) { said++;
+                    fprintf(stderr, "[ai] enemy %d (Alerted): Alarmposition (%.0f, %.0f) %s\n", i, at[0], at[2],
+                            r == 1 ? "erreicht" : "nicht erreichbar"); }
+                if (r == 1) enemy_directive_goal_completed(&e->dir);   /* unerreichbar: steht bis 900 (wie 42) */
+            }
+            return;
+        }
+    }
+    if (goal == 14 && asb_dodge_on()) {
+        /* (939) Ziel 14 Stumble = FUN_8c0656d4: (LIFO) Stumble(-1) ->
+         * Rueckruf 0x8c01bc0a -> Quick_Turn_Towards +0x4bb0 (letzte
+         * Heldenposition) -> Goal_Completed. */
+        if (e->dodge_state == 0) {
+            int t = asb_enemy_play_index(e, o, asb_enemy_stumble_clip(i, e, o));   /* (1013) 37 / 50 */
+            e->dodge_ticks = t > 0 ? t : 30;
+            e->dodge_state = 1;
+            asb_enemy_set_walk(e, o, 0);
+        } else if (e->dodge_state == 1) {
+            e->dodge_ticks -= asb_ai_ticks();
+            if (e->dodge_ticks <= 0) {
+                e->dodge_state = 2;
+                if (e->last_seen_valid) asb_enemy_face_point(o, e->last_seen);
+                enemy_directive_goal_completed(&e->dir);
+            }
+        }
+        return;
+    }
+    /* (956) FUN_8c018760: wer nicht in Ziel 2 ist, gibt seinen Deckungspunkt
+     * frei; ein neu begonnenes Ziel plant neu (die DC leert die Schlangen). */
+    if (goal != 2 && e->ap > 0) {
+        /* die DC prueft das im 90-Bild-Takt: kurze Unterbrechungen (ein
+         * Ausweichschritt, Ziel 15) behalten den Punkt */
+        if ((e->ap_away += asb_ai_ticks()) >= 45) { asb_enemy_ap_leave(e, o); e->ap_away = 0; }
+        else if (e->ap_crouched) asb_enemy_ap_crouch(e, o, 0);
+    } else e->ap_away = 0;
+    if (goal == 2 && e->dir.frames == 0) {
+        /* (970) Zielstart 0x8c05bc02: +0x4c84 = 0, und der Planer laeuft */
+        if (e->ap > 0) asb_enemy_ap_leave(e, o);
+        e->ap_step = 0; e->ap_replan = 1; e->tactic = 0; e->g2_approach = 0;
+    }
+    if (goal == 2 && asb_goal2_on()) { asb_enemy_goal2_tick(i, e, o, pl, dt); return; }
+    if (goal == 1 && asb_findhero_on() && fh_pool()) { asb_enemy_findhero_tick(i, e, o, pl, dt); return; }
+    switch (goal) {
+    case 1: case 2: case 11: case 12: case 13: case 19: case 20: case 21: {
+        /* FindHero and the combat goals: face and fire while he is in
+         * view, else walk to where he was last seen; there, done. */
+        if (pl && e->sees_player && player_hp_get() > 0.0f) {
+            asb_enemy_set_walk(e, o, 0);
+            float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+            o->rot[1] = obj_yaw_for_direction(dx, dz);
+            if (e->fire_cooldown > 0) e->fire_cooldown--;
+            else {
+                e->fire_cooldown = ENEMY_FIRE_PERIOD;
+                float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+                asb_enemy_shoot(i, e, o, at, "the player");
+            }
+        } else if (e->last_seen_valid) {
+            int r = asb_enemy_walk_nav(e, o, e->last_seen, ENEMY_INVESTIGATE_DIST, ENEMY_WALK_SPEED, dt);
+            if (r == 2) {
+                /* (702) unreachable: forget the spot and stay alert where he
+                 * is.  Completing here re-selected the Alerted block every
+                 * other frame (LICENCE_AA03's bikers behind poly 77). */
+                e->last_seen_valid = 0;
+            } else if (r) {
+                e->last_seen_valid = 0;
+                enemy_directive_goal_completed(&e->dir);
+            }
+        } else {
+            asb_enemy_set_walk(e, o, 0);
+        }
+        break;
+    }
+    case 9: case 10: case 42: {               /* Investigate / Sighting / Alerted_By_Sound */
+        float at[3];
+        int have = asb_enemy_alert_pos(e->object, at);
+        if (!have && e->last_seen_valid) { memcpy(at, e->last_seen, sizeof(at)); have = 1; }
+        if (!have) { enemy_directive_goal_completed(&e->dir); break; }
+        /* (934) FUN_8c064b6a (9 Investigate) / FUN_8c065274 (42): Get_To
+         * enemy+0x4bb0 mit Toleranz 100 (0x8c064c96 / 0x8c0652c8) -- 9/10
+         * gehend (Lauf-Flagge 0, Tempo 1,0), 42 rennend (1, Tempo 1,55).
+         * Danach bei 9/10 erst Halt, Play_Other_Anim 51 (Umsehen), Set_Focus,
+         * Synchronize, Speech, Play_Other_Anim 49, dann Goal_Completed;
+         * 42 schliesst direkt nach der Ankunft. Die zwei Anims im Port je 60
+         * Takte wie jedes Play_Other_Anim (fh_look als Uhr). */
+        if (e->fh_look > 0 && goal != 42) {
+            e->fh_look -= asb_ai_ticks();
+            if (e->fh_then49 > 0 && e->fh_look <= e->fh_then49) {   /* (936) dann 49 */
+                e->fh_then49 = 0; asb_enemy_play_index(e, o, 49);
+            }
+            asb_enemy_set_walk(e, o, 0);
+            if (e->fh_look <= 0) { e->fh_look = 0; enemy_directive_goal_completed(&e->dir); }
+            break;
+        }
+        int r = asb_enemy_walk_nav(e, o, at, ENEMY_INVESTIGATE_TOL, ENEMY_WALK_SPEED, dt);
+        if (r == 2 && goal == 42 && asb_investigate_rom()) {
+            /* (934) FUN_8c065274 prueft enemy+0x148 nicht (anders als
+             * FUN_8c064b6a mit 0x8c064b78): Get_To wird neu geschoben, A*
+             * scheitert wieder -- der Gegner steht, bis die 900 Bilder des
+             * .PPF ablaufen. Die Position bleibt. */
+            asb_enemy_set_walk(e, o, 0);
+            static int said = 0;
+            if (said < 6) { said++;
+                fprintf(stderr, "[ai] enemy %d (Alerted_By_Sound): Laermquelle (%.0f, %.0f) unerreichbar -- steht bis zum Ablauf\n",
+                        i, at[0], at[2]); }
+        }
+        else if (r == 2) { asb_enemy_alert_clear(e->object); e->last_seen_valid = 0; }   /* (702) unreachable: stay */
+        else if (r) {
+            asb_enemy_alert_clear(e->object); e->last_seen_valid = 0;
+            if (goal == 42 || !asb_investigate_rom()) enemy_directive_goal_completed(&e->dir);
+            else {                                 /* (936) Anim 51, dann Anim 49 */
+                int t51 = asb_enemy_play_index(e, o, 51);
+                int t49 = t51 > 0 ? 60 : 0;
+                if (t51 > 0) {
+                    const char *model = asb_named_res_ahf_path(e->res_handle);
+                    if (!model || !objtype_find_clip_index_t(e->res_handle, model, 49)) t49 = 0;
+                }
+                e->fh_look   = (t51 > 0 ? t51 : 60) + (t49 > 0 ? t49 : (t51 > 0 ? 0 : 60));
+                e->fh_then49 = t49;
+            }
+        }
+        break;
+    }
+    case 5:                                   /* Patrol */
+        asb_enemy_patrol_tick(i, e, o, dt);
+        break;
+    case 3: case 4: {                         /* (935) Guard FUN_8c0633e0 / Guard2 FUN_8c0634e0 */
+#define ASB_MAX_ENEMY_SPAWNS_GUARD 256
+        /* Get_To +0x4b94 (Toleranz 50, Tempo 1,0), Halt, Ausrichten auf
+         * +0x4b90 (FUN_8c0e0c38). Das Ruhe-Zufallsspiel (Alter > 100, 1/100:
+         * Anim 41+rand(6) bzw. 41+rand(1)) laesst der Port weg.
+         * Kontrollarm HH_GUARD=0 = stehen, wo er ist. */
+        static int on = -1;
+        if (on < 0) { const char *ge = getenv("HH_GUARD"); on = !(ge && ge[0] == '0'); }
+        if (!on) { asb_enemy_set_walk(e, o, 0); break; }
+        if (e->fh_look > 0) { e->fh_look -= asb_ai_ticks(); break; }   /* (936) Geste laeuft */
+        float gx = e->guard_pos[0] - o->pos[0], gz = e->guard_pos[2] - o->pos[2];
+        static int shifted[ASB_MAX_ENEMY_SPAWNS_GUARD];
+        const char *sh = getenv("HH_GUARD_SHIFT");     /* Pruefstand: Wache einmal vom Posten schieben */
+        if (sh && i < ASB_MAX_ENEMY_SPAWNS_GUARD && !shifted[i]) {
+            shifted[i] = 1; o->pos[0] += (float)atof(sh); o->pos[2] += (float)atof(sh);
+            fprintf(stderr, "[ai] enemy %d (Guard): Pruefstand verschiebt um %s\n", i, sh);
+            gx = e->guard_pos[0] - o->pos[0]; gz = e->guard_pos[2] - o->pos[2];
+        }
+        if (gx*gx + gz*gz >= 50.0f * 50.0f) {
+            int r = asb_enemy_walk_nav(e, o, e->guard_pos, 50.0f, ENEMY_WALK_SPEED, dt);
+            static int said = 0;
+            if (r && said < 8) { said++;
+                fprintf(stderr, "[ai] enemy %d (Guard): Posten (%.0f, %.0f) %s\n", i, e->guard_pos[0], e->guard_pos[2],
+                        r == 1 ? "erreicht" : "nicht erreichbar"); }
+            if (!r) break;
+        }
+        asb_enemy_set_walk(e, o, 0);
+        o->rot[1] = e->guard_yaw;
+        /* (936) Alter > 100, je Takt 1/100: Anim 41+rand(6) bzw. 41+rand(1) */
+        for (int k = 0; k < asb_ai_ticks(); k++)
+            if (e->dir.frames > 100 && rand() % 99 == 0) {
+                int t = asb_enemy_play_index(e, o, 41 + rand() % (goal == 3 ? 6 : 1));
+                if (t > 0) { e->fh_look = t; break; }
+            }
+        break;
+    }
+    default:                                  /* Guard, sleep, stun, bosses ...: stand */
+        asb_enemy_set_walk(e, o, 0);
+        break;
+    }
+}
+
+static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
+{
+    EnemyCtx ctx = { i, e, o, pl };
+    static int trace = -1; static unsigned tick = 0;
+    if (trace < 0) trace = getenv("HH_AI_TRACE") ? 1 : 0;
+    if (trace && i == 0) tick++;
+    if (trace && (tick % 120) == 0) {
+        const PpfBlock *b = e->dir.cur >= 0 ? &e->dir.profile->blocks[e->dir.cur] : NULL;
+        fprintf(stderr, "[ai-trace] enemy %d at (%.0f,%.0f,%.0f) rot %.2f block '%s' step %d/%d goal %d '%s' %s frames %d walk %d(q%d) patrol %d/%d nav %d busy %d,%d,%d,%d\n",
+                i, o->pos[0], o->pos[1], o->pos[2], o->rot[1], b ? b->name : "-", e->dir.cursor, b ? b->row_count : 0,
+                e->dir.goal, enemy_goal_name(e->dir.goal), e->dir.goal_active ? "active" : "idle", e->dir.frames,
+                e->walk_active, e->walk_queue, e->patrol_idx, e->patrol_node, e->nav_wp_valid,
+                e->dir.busy[0], e->dir.busy[1], e->dir.busy[2], e->dir.busy[3]);
+    }
+    /* (824) FUN_8c0582f4 runs once per OBJECT TICK, 30 a second (s_tick30,
+     * (823)); the directive's queues (busy), the goal age and every frame
+     * count in it (.PPF timeouts, Reaction, the 1.5-s hit window) are in
+     * those ticks.  This ran per drawn frame: at 60 Hz every enemy wait
+     * and goal timeout took half its time.  The perception is still taken
+     * every frame and ORed up, so a bit seen between two ticks is not lost,
+     * and fold (which empties the mailbox) only runs with its tick.
+     * HH_AI_PER_FRAME=1 is the control arm. */
+    static int per_frame = -1;
+    if (per_frame < 0) per_frame = getenv("HH_AI_PER_FRAME") ? 1 : 0;
+    int ticks = per_frame ? 1 : (int)(s_tick30 - s_tick30_prev);
+    uint32_t perception = asb_enemy_perceive(i, e, o, pl);
+    e->perc_acc |= perception;
+    int run_goal = e->run_goal_last;
+    for (int k = 0; k < ticks; k++) {
+        enemy_directive_fold(&e->dir, k == 0 ? e->perc_acc : perception);
+        run_goal = enemy_directive_tick(&e->dir, &k_enemy_ops, &ctx);
+        asb_enemy_texa_tick(e, o);                       /* (875) FUN_8c09326c */
+        laser_detect_tick(i, asb_enemy_goal_targets(e->dir.goal));   /* (903) */
+        if (e->hit_window_frames > 0) e->hit_window_frames--;
+        if (e->gun_attack_frames > 0) e->gun_attack_frames--;
+    }
+    if (ticks > 0) e->perc_acc = 0;
+    e->run_goal_last = run_goal;
+    if (e->dead) return;
+    asb_enemy_walk_tick(e, o, pl, dt);
+    /* FIRE FOREVER / Gun Attack: a shot every ENEMY_FIRE_PERIOD frames at
+     * the hero while he is in view. */
+    if ((e->fire_forever || e->gun_attack_frames > 0) && pl && player_hp_get() > 0.0f) {
+        if (e->sees_player) {
+            float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+            o->rot[1] = obj_yaw_for_direction(dx, dz);
+            asb_enemy_fire_forever_step(i, e, o, pl);   /* (1096) */
+        }
+    }
+    if (run_goal && !e->walk_active) asb_enemy_goal_tick(i, e, o, pl, dt);
+    /* (719) Alerted (FUN_8c05d444 mode 4) and Gun_Attack look at the hero;
+     * an enemy that lost him keeps the focus his Set_Focus subgoal set. */
+    if (pl && (e->sees_player || e->aim_at_player))
+        enemy_head_set(e->object, 3, NULL, g_asb_player_slot);
+    else if (!e->aim_point_set)
+        enemy_head_set(e->object, 0, NULL, -1);
+}
+
+/* (644) Per frame: an enemy whose one-shot reaction clip has run out goes
+ * back to its idle clip (Shot_Response ends, the previous goal resumes);
+ * (645) and every live enemy runs its attack step.  (653) An enemy with a
+ * profile runs its directive machine instead of the hard-coded rules;
+ * the rules stay for enemies whose .PPF was not found. */
+/* (772) HH_ENEMY_FREEZE_TEST="start:len" -- API[495](-1) in tick `start`,
+ * API[496] in tick `start+len`; prints the first live enemy's position and
+ * animation time before, during and after. */
+static void asb_enemy_freeze_probe(void)
+{
+    static int parsed = 0, t0 = -1, len = 0, tick = 0;
+    if (!parsed) {
+        parsed = 1;
+        const char *e = getenv("HH_ENEMY_FREEZE_TEST");
+        if (e && sscanf(e, "%d:%d", &t0, &len) != 2) t0 = -1;
+    }
+    if (t0 < 0) return;
+    tick++;
+    if (tick == t0 - 30 || tick == t0 + len / 2 || tick == t0 + len - 1 || tick == t0 + len + 60) {
+        for (int i = 0; i < g_enemy_spawn_count; i++) {
+            GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
+            if (!o || g_enemy_spawns[i].dead) continue;
+            fprintf(stderr, "[freeze-test] tick %d: enemy %d pos=(%.1f, %.1f) anim_time=%.3f playing=%d clip=%d frozen=%d frames=%d\n",
+                    tick, i, o->pos[0], o->pos[2], o->anim_time, o->anim_playing, o->anim_clip, o->anim_frozen, enemy_freeze_frames());
+        }
+    }
+    if (tick == t0)       enemy_freeze_set(-1);
+    if (tick == t0 + len) enemy_freeze_clear();
+}
+
+void asb_enemy_tick(void)
+{
+    {   /* (823) the object tick counter DAT_8c14b62c, 30 a second; (825) first
+         * thing, so every counter below sees this frame's ticks */
+        static float acc = 0.0f;
+        s_tick30_prev = s_tick30;
+        acc += projectile_last_dt() * 30.0f;
+        while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
+    }
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    if (pl) asb_player_death_tick(pl);
+    {   /* (956) FUN_8c018424 + FUN_8c018c60: die Gueltigkeitsliste der
+         * Deckungspunkte aus der Zone, in der der Held steht */
+        void asb_ap_refresh_valid_pub(const float hero[3]);
+        asb_ap_refresh_valid_pub(pl ? pl->pos : NULL);
+    }
+    {   /* (776) the object-hit notification, once */
+        static int installed = 0;
+        if (!installed) { installed = 1; projectile_set_hit_callback(asb_projectile_hit);
+                          projectile_set_stun_callback(asb_enemy_stun_hit);
+                          projectile_set_blast_callback(asb_projectile_blast); }
+    }
+    /* (777) The rats tick from the main loop (FUN_8c04d830), not from the
+     * enemy manager, so DISABLE ALL ENEMIES below does not stop them. */
+    if (pl) rat_pool_tick(projectile_last_dt(), pl->pos);
+    /* (852) Ab hier ist es FUN_8c0582f4, der Gegnermanager -- und den ruft
+     * FUN_8c04d830 nur bei Modusflagge 0x20 (0x8c04d8a0). Die fehlt in
+     * Pause (2), Raetsel/Aufzug (9), Meldungsbox (10), Lizenzergebnis und
+     * anderen: dort stehen die Gegner. Vorher schossen sie den Helden
+     * waehrend der Meldungsbox von S27_HQ_3 tot. HH_ENEMY_MODE_GATE_OFF=1
+     * ist der Kontrollarm. */
+    {
+        static int off = -1;
+        if (off < 0) off = (getenv("HH_ENEMY_MODE_GATE_OFF") && getenv("HH_ENEMY_MODE_GATE_OFF")[0] == '1');
+        if (!off && !(game_mode_tick_flags(game_mode_get()) & 0x20)) return;
+    }
+    /* (1066) FUN_8c0fb6f0's footsteps, per live enemy (footsteps.c) */
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        GameObject *so = asb_resolve_obj(g_enemy_spawns[i].object);
+        footsteps_tick_enemy(i, (so && !g_enemy_spawns[i].dead) ? so : NULL);
+    }
+    /* (772) FUN_8c0582f4's head: DISABLE ALL ENEMIES (enemy_freeze.h).
+     * The flag goes on/off on the EDGE, for the enemies alive then. */
+    asb_enemy_freeze_probe();
+    {
+        int edge = 0, frozen = enemy_freeze_step(&edge);
+        if (edge) {
+            int n = 0;
+            for (int i = 0; i < g_enemy_spawn_count; i++) {
+                GameObject *fo = asb_resolve_obj(g_enemy_spawns[i].object);
+                if (!fo || g_enemy_spawns[i].dead) continue;
+                fo->anim_frozen = (edge > 0);
+                n++;
+            }
+            fprintf(stderr, "[ai] enemies %s (%d objects)\n", edge > 0 ? "frozen" : "thawed", n);
+        }
+        if (frozen) return;
+    }
+    /* (755) 0x8c235588 -- die letzte Alarmposition. Die DC frischt sie im
+     * Gegnertakt unter zwei Bedingungen auf (DAT_8c14b0dc gesetzt, Zustand
+     * nicht 7/8); dieser Port setzt sie je Bild. Siehe enemy_alert.h. */
+    enemy_alert_tick(projectile_last_dt());     /* (812) DAT_8c14b0dc-- */
+    float dt = projectile_last_dt();
+    asb_room_respawn_tick(dt);
+    asb_api570_probe();          /* (755) HH_API570_TEST */
+    asb_room_replace_probe();    /* (770) HH_ROOM_REPLACE_TEST */
+    asb_api170_probe();          /* (773) HH_API170_TEST */
+    asb_shoot_probe();           /* (776) HH_SHOOT_TEST */
+    int asb_enemy_blast(int obj_slot, float damage);
+    int asb_enemy_blast_from(int obj_slot, float damage, const float centre[3]);
+    {   /* (938) HH_HIT_ENEMY=<takt>:<gegner> -- ab dem Takt alle 60 Takte ein
+         * Treffer (1 Schaden) vom Helden ueber asb_enemy_hit(): fuer Ziel 12. */
+        static int parsed = 0, at = -1, who = 0, tick = 0, variant = 1;   /* :0 = Kameradentreffer (940) */
+        if (!parsed) { parsed = 1; const char *he = getenv("HH_HIT_ENEMY");
+                       if (he) { at = atoi(he); const char *c = strchr(he, ':'); if (c) { who = atoi(c + 1);
+                                 const char *c2 = strchr(c + 1, ':'); if (c2) variant = atoi(c2 + 1); } } }
+        if (at >= 0 && ++tick >= at && (tick - at) % 60 == 0 && who < g_enemy_spawn_count &&
+            !((variant == 3 || getenv("HH_HIT_ONCE")) && tick != at)) {               /* :3 / HH_HIT_ONCE: nur einmal */
+            GameObject *hp = asb_resolve_obj(g_asb_player_slot);
+            if (hp && variant == 3) {                                                 /* (947) Betaeubung */
+                GameObject *eo = objman_get(objman_get_global(), g_enemy_spawns[who].object);
+                float v[3] = { 0.0f, 0.0f, 0.0f };
+                if (eo) { v[0] = eo->pos[0] - hp->pos[0]; v[2] = eo->pos[2] - hp->pos[2]; }
+                asb_enemy_stun_hit(g_enemy_spawns[who].object, v);
+            } else
+            if (hp && variant == 2) asb_enemy_blast_from(g_enemy_spawns[who].object, getenv("HH_BLAST_TEST_DMG") ? (float)atof(getenv("HH_BLAST_TEST_DMG")) : 40.0f, hp->pos);   /* (941) Explosion; (1016) > 30 = Sturz */
+            else if (hp) asb_enemy_hit(g_enemy_spawns[who].object, 1.0f, variant, hp->pos);
+        }
+    }
+    asb_api185_probe();          /* (779) HH_API185_TEST */
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        {
+            GameObject *ro = asb_resolve_obj(e->object);
+            if (ro && !enemy_scene_held(e->object)) asb_enemy_clip_root(i, e, ro);   /* (1109) */
+            if (enemy_scene_held(e->object)) e->yaw_init = 0;                       /* (1114) */
+        }
+        if (e->dead) continue;
+        GameObject *o = asb_resolve_obj(e->object);
+        if (!o) continue;
+        if (enemy_scene_held(e->object)) continue;   /* (810) record +0 = 0 under a cutscene */
+        asb_enemy_reload_tick(i, e, o);                  /* (1075) */
+        {   /* (1108) HH_ENEMY_POS_EVERY=<n>: each enemy's position and clip every n frames */
+            static int every = -1, fr = 0;
+            if (every < 0) { const char *v = getenv("HH_ENEMY_POS_EVERY"); every = v ? atoi(v) : 0; }
+            if (i == 0) fr++;
+            if (every > 0 && fr % every == 0)
+                fprintf(stderr, "[enemypos] Bild %d Gegner %d (%.0f, %.0f, %.0f) Gier %.2f Blende %.2f/%d Clip %s Tempo %.1f\n", fr, i,
+                        o->pos[0], o->pos[1], o->pos[2], o->rot[1], o->blend_alpha, o->anim ? o->anim->clip_count : 0,
+                        (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "-",
+                        asb_enemy_gait_speed(o));
+        }
+        asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
+        if (!e->sees_player && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
+            e->aim_up -= 0.2f * projectile_last_dt() * 30.0f;
+            if (e->aim_up < 0.0f) e->aim_up = 0.0f;
+        }
+        if (e->flame_t > 0.0f) {                         /* (1076) 0x8c0fd99a */
+            e->flame_t -= projectile_last_dt();
+            if (e->flame_t <= 0.0f) asb_enemy_weapon_flame(e, o, 0);
+        }
+        if (e->reacting && !o->anim_playing && !e->lying) {
+            e->reacting = 0;
+            o->anim_once = 0;
+            if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
+        }
+        if (!(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2) continue;
+        if (e->has_dir) {
+            asb_enemy_directive_frame(i, e, o, (pl && player_hp_get() > 0.0f) ? pl : NULL, dt);
+            asb_enemy_focus_gait(e, o, (pl && player_hp_get() > 0.0f) ? pl : NULL);   /* (1127) */
+            asb_enemy_turn(e, o, dt);                    /* (1114) */
+            continue;
+        }
+        if (pl && player_hp_get() > 0.0f)
+            asb_enemy_attack_tick(i, e, o, pl);
+        /* (648) Patrol while nothing is in sight; stand and face while
+         * engaging (the attack step turns the enemy itself). */
+        if (e->inactive)                                                { /* switched off: stands */ }
+        else if (e->sees_player)                                        asb_enemy_set_walk(e, o, 0);
+        else if (asb_enemy_investigate_tick(e, o, dt))                  asb_enemy_set_walk(e, o, 1);
+        else                                                            asb_enemy_patrol_tick(i, e, o, dt);
+        /* (719) the enemies without a profile look at the hero too */
+        if (!e->has_dir) {
+            if (pl && e->sees_player) enemy_head_set(e->object, 3, NULL, g_asb_player_slot);
+            else if (!e->aim_point_set) enemy_head_set(e->object, 0, NULL, -1);
+        }
+        asb_enemy_turn(e, o, dt);                        /* (1114) */
+    }
+    if (pl) enemy_alert_follow(pl->pos);  /* (812) 0x8c0596b4: only while the window is open */
+    /* (813) FUN_8c03fb84 at the end of the object tick, mode bit 0x800:
+     * the bodies push apart; whom the hero bumps senses him in 2 s. */
+    if (game_mode_tick_flags(game_mode_get()) & 0x800u) {
+        GameObject *bodies[BODY_PUSH_MAX]; int idx[BODY_PUSH_MAX], nb = 0, bumped[BODY_PUSH_MAX];
+        for (int k = 0; k < g_enemy_spawn_count && nb < BODY_PUSH_MAX; k++) {
+            AsbEnemySpawn *e = &g_enemy_spawns[k];
+            if (e->dead || enemy_scene_held(e->object)) continue;
+            GameObject *o = asb_resolve_obj(e->object);
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2) continue;
+            bodies[nb] = o; idx[nb++] = k;
+        }
+        GameObject *hero = (pl && player_hp_get() > 0.0f) ? pl : NULL;
+        int hit = body_push_tick(hero, bodies, nb, bumped, BODY_PUSH_MAX);
+        for (int k = 0; k < hit; k++) {
+            AsbEnemySpawn *e = &g_enemy_spawns[idx[bumped[k]]];
+            if (e->sense_ticks <= 0.0f) e->sense_ticks = 60.0f;   /* enemy+0x4c68 = 60 */
+        }
+    }
+    enemy_head_tick(dt * 30.0f);        /* (719) one solver step for every head */
+}
+
+/* (733) Der lautlose Angriff auf dem Weg des DC: `FUN_8c05cb50` setzt im
+ * Postfach enemy+0x114 das Bit 0x1000 = `Stealth_Attacked`, und die 87
+ * `.PPF`-Bloecke mit genau dieser Maske schieben Subgoal 41, das oben in
+ * `asb_enemy_push_subgoal()` als `case 0x29` den Gegner toetet.  Gibt 1
+ * zurueck, wenn der Gegner eine Direktive hat und das Postfach also greift
+ * -- sonst 0, und `hero_stealth.c` nimmt den direkten Trefferpfad.
+ * (728) hatte behauptet, der Port fuehre Subgoals gar nicht aus; das war
+ * falsch (der Verteiler steht in dieser Datei). */
+int asb_enemy_stealth_attack(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->dead || !e->has_dir) return 0;
+    enemy_directive_post(&e->dir, 0x1000u);
+    fprintf(stderr, "[asb] enemy %d: Stealth_Attacked (0x1000) ins Postfach\n", idx);
+    return 1;
+}
+
+/* (1009) FUN_8c05cb10, Jacks Stoss (Heldenzustand 4, Bild 5):
+ * FUN_8c05ddcc(gegner, 0x400) = Stumble ins Postfach, dazu +0x4c6c = 1 und
+ * +0x4cac = 1 (nicht nachgebaut). */
+int asb_enemy_stumble(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->dead || !e->has_dir) return 0;
+    enemy_directive_post(&e->dir, 0x400u);
+    e->stumble_push = 1;                       /* (1013) +0x4c6c */
+    return 1;
+}
+
+int asb_enemy_kill_count(void) { return g_enemy_kill_count; }
+int asb_enemy_is_dead(int idx)
+{
+    return (idx >= 0 && idx < g_enemy_spawn_count) ? g_enemy_spawns[idx].dead : 1;
+}
+
+/* FUN_8c05b70a, the blast's own entry (FUN_8c06f978): enemy+0x10 -= damage
+ * with the hit-reaction bits, no 0x21 broadcast.  Same death path. */
+/* (1016) FUN_8c05b70a(gegner, v, schaden), von FUN_8c06f978 mit v =
+ * (gegner - zentrum) in XZ, normiert:
+ *   hp -= schaden;  +0x4bc4 = atan2(v.x, v.z);
+ *   schaden > 30:  +0x4c58 = 1, Postfach 0x1000000 (Sturz), hp <= 0 -> 8 (Died)
+ *   sonst:         +0x4c58 = 0, Postfach 0x400 (Stumble) -- OHNE +0x4cac, also
+ *                  mit Turn_Towards vor dem Stolpern (Ziel 14, 0x8c065702).
+ * Vorher schickte der Port jede Explosion in den schweren Sturz.
+ * HH_BLAST_STUMBLE=0 = alt. */
+int asb_enemy_blast_from(int obj_slot, float damage, const float centre[3])
+{
+    int idx = asb_enemy_index_for_object(obj_slot);
+    if (idx < 0) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->dead) return 0;
+    static int rom = -1;
+    if (rom < 0) { const char *be = getenv("HH_BLAST_STUMBLE"); rom = !(be && be[0] == '0'); }
+    e->hp -= damage;
+    GameObject *o = asb_resolve_obj(obj_slot);
+    if (o && centre) {
+        float v[3] = { o->pos[0] - centre[0], 0.0f, o->pos[2] - centre[2] };
+        if (fabsf(v[0]) < 0.01f && fabsf(v[2]) < 0.01f) v[0] = 1.0f;
+        float l = sqrtf(v[0] * v[0] + v[2] * v[2]);
+        v[0] /= l; v[2] /= l;
+        memcpy(e->hit_dir, v, sizeof e->hit_dir);  e->hit_dir_valid = 1;
+        memcpy(e->shot_dir, v, sizeof e->shot_dir); e->shot_dir_valid = 1;
+    }
+    int heavy = !rom || damage > 30.0f;
+    fprintf(stderr, "[asb] enemy %d in blast for %.0f -> %.0f hp (%s)\n", idx, (double)damage, (double)e->hp,
+            heavy ? "Sturz" : "Stolpern");
+    if (e->has_dir) {
+        if (heavy) {
+            enemy_directive_post(&e->dir, 0x1000000u); e->fall_heavy = 1;   /* (653); (946) +0x4c58 = 1 */
+            if (rom && !(e->hp > 0.0f)) enemy_directive_post(&e->dir, 0x8u);
+        } else {
+            enemy_directive_post(&e->dir, 0x400u); e->fall_heavy = 0; e->stumble_push = 0;
+        }
+    }
+    else if (!(e->hp > 0.0f)) asb_enemy_die(idx, 0);
+    return 1;
+}
+
+int asb_enemy_blast(int obj_slot, float damage) { return asb_enemy_blast_from(obj_slot, damage, NULL); }
+
+/* HH_ENEMY_HIT_TEST=N: from frame 120 on, one 25-point hit per second on
+ * enemy N (default 0) until it dies -- the whole chain above without a
+ * shot being fired, since nothing in this port shoots at enemies yet. */
+void asb_enemy_hit_selftest(void)
+{
+    static int want = -2, frames = 0, next = 120;
+    if (want == -2) {
+        const char *e = getenv("HH_ENEMY_HIT_TEST");
+        want = (e && *e) ? (strcmp(e, "all") == 0 ? -3 : (int)strtol(e, NULL, 0)) : -1;
+    }
+    if (want == -1) return;
+    if (++frames < next) return;
+    next = frames + 30;
+    int i = want;
+    if (want == -3) {                  /* "all": the first one still standing */
+        i = -1;
+        for (int k = 0; k < g_enemy_spawn_count; k++)
+            if (!g_enemy_spawns[k].dead && g_enemy_spawns[k].object >= 0) { i = k; break; }
+        if (i < 0) { want = -1; return; }
+    }
+    if (i < 0 || i >= g_enemy_spawn_count) { want = -1; return; }
+    if (g_enemy_spawns[i].dead) { want = -1; return; }
+    asb_enemy_hit(g_enemy_spawns[i].object, 25.0f, 1, NULL);
 }
 
 static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
@@ -8016,17 +14558,60 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     int y          = asb_pop_int(s);
     int x          = asb_pop_int(s);
     int arg2       = asb_pop_int(s);
+    arg2 = asb_type_from_script(arg2);   /* (972) */
     int profile    = asb_pop_int(s);
     (void)arg8;
 
     if (g_enemy_spawn_count >= ASB_MAX_ENEMY_SPAWNS) { asb_push_int(s, 0); return; }
+    /* (628) FUN_8c0571f4's own gate: past DAT_8c14b0c8 it raises "Too many
+     * enemies! Allocate more enemies with Enemy_InitializeSystem" through
+     * FUN_8c04ca44 and returns 0. Measured first, refused second -- see the
+     * todo entry for the levels this was checked against. */
+    if (g_enemy_capacity >= 0 && g_enemy_spawn_count >= g_enemy_capacity) {
+        fprintf(stderr, "[asb] Too many enemies! Allocate more enemies with "
+                        "Enemy_InitializeSystem (capacity %d, API[169])\n", g_enemy_capacity);
+        asb_push_int(s, 0);
+        return;
+    }
 
     AsbEnemySpawn *e = &g_enemy_spawns[g_enemy_spawn_count];
+    memset(e->ai_override, 0, sizeof(e->ai_override));   /* (921) FUN_8c056dd8 */
+    e->fh_went = 0; e->fh_point = -1; e->fh_look = 0;     /* (931) */
     e->profile   = profile;
     e->behaviour = behaviour;
     e->pos[0] = (float)x; e->pos[1] = (float)y; e->pos[2] = (float)z;
+    {   /* (957) FUN_8c0571f4 0x8c0572e2: ohne KI-Objekt (enemy+0x20 == 0, der
+         * frische Satz) y = FUN_8c078758(pos) -- in S48_HQ_4 steht y 0 im
+         * Skript und der einzige Boden auf 1530.  HH_SPAWN_GROUND=0 = alt. */
+        static int on = -1;
+        if (on < 0) { const char *ge = getenv("HH_SPAWN_GROUND"); on = !(ge && ge[0] == '0'); }
+        float gy;
+        int asb_ground_height_dc(float x, float y, float z, float *out_y);
+        if (on && asb_ground_height_dc(e->pos[0], e->pos[1], e->pos[2], &gy)) {
+            if (fabsf(gy - e->pos[1]) > 1.0f)
+                fprintf(stderr, "[asb] enemy spawn: Boden y %.0f -> %.0f (FUN_8c078758)\n", e->pos[1], gy);
+            e->pos[1] = gy;
+        }
+    }
     snprintf(e->patrol_path, sizeof(e->patrol_path), "%s", patrol_path ? patrol_path : "");
     snprintf(e->search_path, sizeof(e->search_path), "%s", search_path ? search_path : "");
+    memset(e->path_slot, 0, sizeof(e->path_slot));                       /* (925) */
+    e->mag_drawn = 0; e->ammo = 0; e->reload_on = 0; e->reload_n = 0; e->reload_f = 0.0f;   /* (1075) */
+    e->flame_t = 0.0f;                                                    /* (1076) */
+    e->fire_clip_ticks = 0; e->burst_shots = 0; e->fire_wait = 0.0f;   /* (1096) */
+    e->aim_up = 0.0f;                                                     /* (1098) */
+    e->fire_frame = -1.0f; e->aim_height = 0.0f; e->aim_layered = 0;     /* (1102) */
+    e->wiggle_clip[0] = 0; e->wiggle_path[0] = 0; e->wiggle_tried = 0;  /* (1119) */
+    e->wig_walk = e->wig_run = e->wig_phase = 0.0f;
+    e->flinch_on = e->flinch_up = 0; e->flinch_w = 0.0f; e->flinch_clip[0] = 0;   /* (1122) */
+    e->ov_on = 0; e->ov_w = 0.0f; e->ov_clip[0] = 0;                     /* (1123) */
+    e->other_w = 0.0f;                                                    /* (1125) */
+    e->turn_t = 0.0f; e->turn_init = 0; e->turn_ph[0] = e->turn_ph[1] = 0.0f;   /* (1126) */
+    e->turn_clip[0][0] = e->turn_clip[1][0] = e->turn_clip[2][0] = 0;
+    root_motion_reset(&e->clip_rm);                                       /* (1109) */
+    e->yaw_init = 0;                                                      /* (1114) */
+    snprintf(e->path_slot[0], sizeof(e->path_slot[0]), "%s", e->patrol_path);
+    snprintf(e->path_slot[1], sizeof(e->path_slot[1]), "%s", e->search_path);
 
     /* 2026-08-24: DAS MODELL. `arg2` war bis hierher `(void)arg2;`.
      *
@@ -8052,6 +14637,30 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
      * dass es ein Laufzeitgriff ist und kein Stringliteral. */
     e->res_handle = arg2;
     e->object     = -1;
+    /* (642) FUN_8c0571f4 resets enemy+0x10 from the profile's .PPF tag 2.
+     * A spawn without a loaded profile keeps a nominal 40 -- the value the
+     * DefaultBiker profiles carry -- and says so once. */
+    e->hp   = 40.0f;
+    e->dead = 0;
+    e->patrol_idx = -2;
+    e->patrol_node = e->patrol_prev = -1;
+    e->inactive = 0;
+    e->has_dir  = 0;
+    e->walk_active = 0; e->aim_point_set = 0; e->aim_at_player = 0;
+    e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
+    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0;
+    e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;
+    if (profile >= 0 && profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[profile].ppf_loaded &&
+        g_asb_enemy_profiles[profile].ppf.block_count > 0) {
+        /* (653) The profile's blocks drive this enemy from here on. */
+        enemy_directive_init(&e->dir, &g_asb_enemy_profiles[profile].ppf);
+        e->has_dir = 1;
+    }
+    if (profile >= 0 && profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[profile].ppf_loaded &&
+        g_asb_enemy_profiles[profile].ppf.max_health > 0.0f)
+        e->hp = g_asb_enemy_profiles[profile].ppf.max_health;
 
     /* ABSCHALTBAR, standardmaessig AN.
      *
@@ -8088,10 +14697,18 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
             swapped = game_ahf_swap_to(arch);
 
         GameObject *o = objman_create_from_aob(mgr, model,
-                                               (float)x, (float)y, (float)z, 1.0f);
+                                               e->pos[0], e->pos[1], e->pos[2], 1.0f);   /* (957) y vom Boden */
         if (swapped) game_ahf_swap_restore();
         if (o) {
             e->object = mgr->count - 1;
+            e->home_yaw = o->rot[1];          /* (773) until API[175] sets one */
+            memcpy(e->guard_pos, o->pos, sizeof e->guard_pos);   /* (935) +0x4b94 */
+            e->guard_yaw = o->rot[1];
+            /* (789) FUN_8c0571f4 registers every enemy as the player's
+             * target: class 1, enabled, audience 1, height 40, weight 1
+             * (0x8c0576c2..0x8c0576d4) -- what hero_target.c aims at. */
+            asb_target_record_add(e->object, 1, 1, 1, 40.0f, 1.0f);
+            asb_enemy_weapon_dress(g_enemy_spawn_count, e, o);   /* (1076) FUN_8c065d74 + FUN_8c06877c */
             /* Die Rueckverweisung auf den Typ -- siehe object.h. */
             o->type_handle = arg2;
             o->type_space  = OBJTYPE_SPACE_NAMEDRES;
@@ -8102,18 +14719,38 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
              * also nimmt er die erste Klammer, die wirklich eine Datei hat
              * -- in allen Manifesten ist das die Ruhehaltung. Ohne das
              * stehen die Gegner in ihrer Bindepose. */
-            /* Ohne Schluessel gesucht -- siehe objtype_find_clip(). Der
-             * frueher hier benutzte Griff `arg2` traf die Rollen aus
-             * `API[82]` nur zufaellig (todo.md (339)). */
-            const char *clip = objtype_find_clip(model, NULL);
+            /* (937) Doch ueber den Griff: `arg2` IST der Typ, an den
+             * `API[82]` das .AAD haengt (FUN_8c0209a8 r4, FUN_8c09934a
+             * obj+4). (339)/(340) hatten das als Zufall verworfen -- ein
+             * Abzaehlfehler. Das Verzeichnis bleibt nur der Rueckfall. */
+            const char *clip = objtype_find_clip_t(arg2, model, NULL);
             if (clip) {
                 obj_play_anim(o, clip, 0);
+                snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", clip);
+                snprintf(e->stand_clip, sizeof(e->stand_clip), "%s", clip);
                 fprintf(stderr, "[asb] Gegner %d: Klammer '%s'\n",
                         g_enemy_spawn_count, clip);
             }
         }
     }
 
+    if (getenv("HH_TYPECHK")) {      /* (937) Pruefung: Typgriff gegen Verzeichnis */
+        const char *model = asb_named_res_ahf_path(arg2);
+        const char *bydir = model ? objtype_find_clip(model, NULL) : NULL;
+        fprintf(stderr, "[typechk] Gegner %d: Typ %d (%d Clips, Fach0 '%s') Modell '%s' | Verzeichnis -> %s\n",
+                g_enemy_spawn_count, arg2, objtype_type_clip_count(arg2),
+                objtype_type_clip_name(arg2, 0) ? objtype_type_clip_name(arg2, 0) : "-",
+                model ? model : "-", bydir ? bydir : "-");
+        const char *bytype = objtype_type_clip(arg2, 0);
+        for (int w = 0; w < 2; w++) {
+            const char *c = w ? bydir : bytype;
+            if (!c) continue;
+            AoaAnim an; memset(&an, 0, sizeof an);
+            if (aoa_parse(c, &an) == 0 && an.clip_count > 0)
+                fprintf(stderr, "[typechk]   %s: %s animiert %d Knochen\n", w ? "Verzeichnis" : "Typ", c, an.clips[0].bone_count);
+            aoa_anim_free(&an);
+        }
+    }
     if (g_enemy_spawn_count < 6)
         fprintf(stderr, "[asb] enemy spawn[%d]: class=%d profile=%d at (%d,%d,%d) "
                 "patrol='%s' search='%s' res=%d modell='%s' objekt=%d\n",
@@ -8159,9 +14796,63 @@ static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8  set_enemy_facing_a
      * its own 2nd arg) wasn't individually confirmed this pass. No
      * enemy-roster system exists on this port, so pop the 2 values to
      * keep the stack balanced (previous stub already had the correct
-     * shape). Ground-truthed via FUN_8c0241f8/FUN_8c05b8a0. */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * shape). Ground-truthed via FUN_8c0241f8/FUN_8c05b8a0.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (626). Die Absage ist seit API[173]s
+     * Objekten (2026-08-24) veraltet: ein Gegnergriff loest sich wie in
+     * API[176] ueber g_enemy_spawns[].object auf. Der Rumpf, genau:
+     *
+     *     winkel = pop_int();  gegner = pop_int();
+     *     ueber = winkel > 360;  if (ueber) winkel -= 360;
+     *     FUN_8c05b8a0(winkel * (pi/180), gegner, !ueber);
+     *         ki = gegner+0x20;  ki+0x74 = ki+0x318 = ki+0x7c = rad;   // Blick
+     *         if (!ueber) gegner+0x4b90 = gegner+0x4c9c = rad;          // Heimrichtung
+     *
+     * Das "2nd popped value" oben war also nie eine Dauer -- das dritte
+     * Argument ist ein Bool aus dem Winkel selbst: ein Wert ueber 360 Grad
+     * heisst "nur den Blick, nicht die Heimrichtung". Hier: der Gierwinkel
+     * des Gegnerobjekts (obj->rot[1], dieselbe Konvention wie API[19] und
+     * 0x8c011434); eine Heimrichtung hat der Port nicht. Alle 57
+     * Korpusstellen rechnen den Winkel. */
+    int deg175 = asb_pop_int(s);
+    int h175   = asb_pop_int(s);
+    int over175 = deg175 > 360;
+    if (over175) deg175 -= 360;
+    if (h175 >= ASB_ENEMY_HANDLE_BASE) {
+        int i = h175 - ASB_ENEMY_HANDLE_BASE;
+        if (i >= 0 && i < g_enemy_spawn_count) {
+            GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
+            if (o) {
+                /* (1014) ki+0x74 blickt bei 0 nach +z (atan2(dx, dz),
+                 * FUN_8c098b88); die Objektmatrix baut die DC mit +0x74 + pi
+                 * (FUN_8c09ab4a bei 0x8c06b66a/0x8c06e1b4) -- die Port-Gier
+                 * ist also der Skriptwinkel + 180 Grad.  HH_API175_RAW=1 = alt. */
+                static int raw175 = -1;
+                if (raw175 < 0) { const char *re = getenv("HH_API175_RAW"); raw175 = (re && re[0] == '1'); }
+                obj_set_rot(o, o->rot[0], (float)deg175 * 0.017453292f + (raw175 ? 0.0f : 3.14159265f), o->rot[2]);
+                if (!over175) g_enemy_spawns[i].home_yaw = g_enemy_spawns[i].guard_yaw = o->rot[1];   /* (773) +0x4c9c, (935) +0x4b90 */
+                /* (1018) HH_FACING_PROBE=1: wie weit ist der Blick frei -- vorn
+                 * (Port-Gier) und hinten, auf Augenhoehe, bis 3000 */
+                if (getenv("HH_FACING_PROBE")) {
+                    float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]), free_d[2];
+                    for (int k = 0; k < 2; k++) {
+                        float sg = k ? -1.0f : 1.0f;
+                        float a3[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
+                        float b3[3] = { a3[0] + sg * fx * 3000.0f, a3[1], a3[2] + sg * fz * 3000.0f };
+                        ActHit hh;
+                        free_d[k] = asb_collision_query_segment(a3, b3, &hh) ? hh.t * 3000.0f : 3000.0f;
+                    }
+                    fprintf(stderr, "[facing] Gegner %d bei (%.0f, %.0f, %.0f) Skript %d Grad: frei vorn %.0f, hinten %.0f\n",
+                            i, o->pos[0], o->pos[1], o->pos[2], deg175, free_d[0], free_d[1]);
+                }
+                static int said175 = 0;
+                if (said175 < 6) { said175++;
+                    fprintf(stderr, "[asb] set_enemy_facing_angle: Gegner %d (Objekt %d) <- %d Grad%s\n",
+                            i, g_enemy_spawns[i].object, deg175,
+                            over175 ? " (nur Blick, Heimrichtung bleibt)" : ""); }
+            }
+        }
+    }
 }
 
 static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_enemy_object(enemy) */
@@ -8331,9 +15022,17 @@ static void api_178(asb_script_t *s)   /* [178] FUN_8c0242a8  set_enemy_alert_fl
      * not player-initiated alert propagation. Ground-truthed via
      * FUN_8c0242a8. No AI/alert system exists on this port, so pop the 2
      * values to keep the stack balanced (previous stub popped nothing --
-     * same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * same bug class as API[397] etc.).
+     *
+     * (653) WIRED: the bits go into the enemy's mailbox
+     * (enemy_directive_post), which the profile's blocks answer. */
+    int flag_bits = asb_pop_int(s);
+    int enemy_ref = asb_pop_int(s);
+    int ei = enemy_ref - ASB_ENEMY_HANDLE_BASE;
+    if (ei >= 0 && ei < g_enemy_spawn_count && g_enemy_spawns[ei].has_dir) {
+        enemy_directive_post(&g_enemy_spawns[ei].dir, (uint32_t)flag_bits);
+        fprintf(stderr, "[ai] API[178]: enemy %d <- message 0x%x\n", ei, (unsigned)flag_bits);
+    }
 }
 
 static void api_179(asb_script_t *s)   /* [179] FUN_8c0242d8  register_named_patrol_path */
@@ -8347,10 +15046,21 @@ static void api_179(asb_script_t *s)   /* [179] FUN_8c0242d8  register_named_pat
      * change_enemy_path below. Ground-truthed via FUN_8c0242d8. No enemy
      * AI/patrol-path system exists on this port, so pop the 3 values to
      * keep the stack balanced (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * class as API[397] etc.). *
+     * (925) GEBAUT -- "no patrol-path system" ist seit (648) falsch. Der
+     * Name landet im Pfadplatz; der einzige Korpusaufruf (S27_HQ_3) legt
+     * 'Path_Elevator' in Platz 2 von Gegner 7 und schaltet mit API[180]
+     * sofort darauf um. */
+    const char *name = asb_pop_str(s);
+    int slot   = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    int idx = handle - ASB_ENEMY_HANDLE_BASE;
+    if (idx < 0 || idx >= g_enemy_spawn_count || slot < 0 || slot > 2) {
+        fprintf(stderr, "[asb] API[179]: Gegner 0x%x Platz %d ignoriert\n", (unsigned)handle, slot);
+        return;
+    }
+    snprintf(g_enemy_spawns[idx].path_slot[slot], sizeof(g_enemy_spawns[idx].path_slot[slot]), "%s", name ? name : "");
+    fprintf(stderr, "[asb] API[179]: Gegner %d Pfadplatz %d = '%s'\n", idx, slot, name ? name : "");
 }
 
 static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path */
@@ -8361,9 +15071,27 @@ static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path 
      * patrol path. Ground-truthed via FUN_8c02432c — a clean,
      * high-confidence, string-named find. No enemy AI/patrol-path system
      * exists on this port, so pop the 2 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * (previous stub popped nothing — same bug class as API[397] etc.). *
+     * (925) GEBAUT. FUN_8c05b9a8(gegner, platz): ist der Pfad des Platzes
+     * nicht schon der aktive (+0x24), wird er aktiv, und FUN_8c0a1ce4
+     * sucht auf ihm den naechsten Punkt (+0x2c/+0x30, Ziel nach +0x4b80).
+     * Im Port: patrol_path umschreiben und patrol_idx = -2 -- genau die
+     * Neuverankerung am naechsten Punkt, die asb_enemy_patrol_tick schon
+     * macht. Platz > 2 ist auf der DC ein harter Fehler. */
+    int slot   = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    int idx = handle - ASB_ENEMY_HANDLE_BASE;
+    if (idx < 0 || idx >= g_enemy_spawn_count || slot < 0 || slot > 2) {
+        fprintf(stderr, "[asb] API[180]: Gegner 0x%x Platz %d ignoriert%s\n", (unsigned)handle, slot,
+                slot > 2 ? " (DC: harter Fehler)" : "");
+        return;
+    }
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (!e->path_slot[slot][0] || strcasecmp(e->path_slot[slot], e->patrol_path) == 0) return;
+    snprintf(e->patrol_path, sizeof(e->patrol_path), "%s", e->path_slot[slot]);
+    e->patrol_idx = -2;
+    e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;   /* (933) +0x24 ist auch der A*-Graph */
+    fprintf(stderr, "[asb] API[180]: Gegner %d patrouilliert jetzt '%s' (Platz %d)\n", idx, e->patrol_path, slot);
 }
 
 static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_nearest_path_point */
@@ -8386,8 +15114,32 @@ static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_near
      * roster/pathfinding system exists on this port, so pop the 4
      * values to keep the stack balanced (previous stub popped nothing
      * -- same bug class as API[397] etc.). Ground-truthed via
-     * FUN_8c024374/FUN_8c058cfc/FUN_8c0a1ce4. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * FUN_8c024374/FUN_8c058cfc/FUN_8c0a1ce4.
+     *
+     * BUILT (773), together with API[170] -- the LICENCE retry calls it
+     * right after the reset.  From the opcodes: three FUN_8c0dc150 pops,
+     * each `float`-converted and stored at r15+0/+4/+8, loaded as fr6/fr5/
+     * fr4, then the handle into r4; FUN_8c058cfc stores fr4/fr5/fr6 as
+     * x/y/z.  So with the push order (handle, a, b, c) the point is
+     * (a, b, c).  FUN_8c058cfc: nearest node of the enemy's path into
+     * +0x2c and +0x30, the point into +0x4b80 and the object position. */
+    int z181 = asb_pop_int(s), y181 = asb_pop_int(s), x181 = asb_pop_int(s);
+    int h181 = asb_pop_int(s);
+    int i181 = h181 - ASB_ENEMY_HANDLE_BASE;
+    if (i181 >= 0 && i181 < g_enemy_spawn_count) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i181];
+        GameObject *o = asb_resolve_obj(e->object);
+        if (o) {
+            obj_set_pos(o, (float)x181, (float)y181, (float)z181);
+            o->phys_last_safe_valid = 0;
+            e->patrol_idx = -2;            /* nearest node again, from the new place */
+            e->nav_node = -1; e->nav_wp_valid = 0;
+            e->walk_active = 0; e->walking = 0;
+            static int said181 = 0;
+            if (said181 < 8) { said181++;
+                fprintf(stderr, "[asb] warp_enemy: Gegner %d -> (%d, %d, %d)\n", i181, x181, y181, z181); }
+        }
+    }
 }
 
 static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push(enemy_ref, subgoal_type, arg2..arg9) */
@@ -8489,7 +15241,9 @@ static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push
     for (int i = 0; i < 11; i++) asb_pop_int(s);
 }
 
-static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect */
+GameObject *asb_enemy_spawn_object(int idx);   /* defined next to g_enemy_spawns (635) */
+
+static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect -- enemy in-play mark (635) */
 {
     /* DC: pops (value, dest_ref) and writes *dest_ref = value — a script
      * "out parameter" write via an ADDR_A-computed pointer into the
@@ -8505,7 +15259,32 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
      * opcode (asb_vm.c) always pushes a valid frame_a-relative pointer,
      * and frame_a is sized to fit every ADDR_A offset the script uses. */
     int32_t value = asb_pop_int(s);
-    void   *dest  = asb_pop_out(s);
+    /* (635) The call sites do not pass a frame slot at all: S05_LAB pushes
+     * `*(frame_a+84+i*4)` -- the ENEMY handle API[173] returned -- and 0 or
+     * 1. On the DC that pointer is the enemy record, and its first int is
+     * the in-play mark (FUN_8c0571f4 = 1 on spawn, FUN_8c04ad62 = 0 for a
+     * cutscene, FUN_8c06ed68 on room activation -- todo (176)/(177)). So
+     * `store_int_indirect(enemy, 0)` takes an enemy out of play and `(…, 1)`
+     * puts it back; the warning this used to print ("out-parameter
+     * 0x40000003 is not inside the script") was that handle. Deactivated
+     * here the way the room system does it: hidden (render_mode 2). */
+    {
+        uint64_t raw = s->stack_top > 0 ? s->stack[s->stack_top - 1] : 0;
+        if (raw >= 0x40000000ull && raw < 0x40000000ull + 4096) {
+            asb_pop_int(s);
+            int idx = (int)(raw - 0x40000000ull);
+            GameObject *o = asb_enemy_spawn_object(idx);
+            if (o) {
+                o->render_mode = value ? 0 : 2;
+                static int said183 = 0;
+                if (said183 < 8) { said183++;
+                    fprintf(stderr, "[asb] enemy %d %s (field 0 = %d, API[183])\n",
+                            idx, value ? "in play" : "OUT of play", value); }
+            }
+            return;
+        }
+    }
+    void *dest = asb_pop_out(s);
     if (dest) memcpy(dest, &value, 4);
 }
 
@@ -8525,11 +15304,70 @@ static void api_184(asb_script_t *s)   /* [184] FUN_8c024458  set_enemy_flags_0x
      * meaning this pass. No enemy-flags system exists on this port,
      * so pop the 3 values to keep the stack balanced (previous stub
      * already had the correct shape). Ground-truthed via
-     * FUN_8c024458. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * FUN_8c024458.
+     *
+     * (653) WIRED: enemy+0x118 is the SUPPRESSION mask the per-frame fold
+     * subtracts from the condition word (project_enemy_flag_mailbox);
+     * a script that sets it blinds the enemy to those stimuli. */
+    int enable    = asb_pop_int(s);
+    int mask      = asb_pop_int(s);
+    int enemy_ref = asb_pop_int(s);
+    int ei = enemy_ref - ASB_ENEMY_HANDLE_BASE;
+    if (ei >= 0 && ei < g_enemy_spawn_count && g_enemy_spawns[ei].has_dir) {
+        EnemyDirective *d = &g_enemy_spawns[ei].dir;
+        if (enable) d->suppress |= (uint32_t)mask; else d->suppress &= ~(uint32_t)mask;
+        fprintf(stderr, "[ai] API[184]: enemy %d suppression %s 0x%x -> 0x%x\n", ei,
+                enable ? "|=" : "&= ~", (unsigned)mask, (unsigned)d->suppress);
+    }
 }
 
-static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8  broadcast_alert_position_to_enemies */
+/* (779) FUN_8c05d30c's per-enemy half -- see api_185. */
+static int asb_tell_enemies_hero_at(int use_hero, const float at[3])
+{
+    float v[3] = { at[0], at[1], at[2] };
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    if (use_hero && pl) memcpy(v, pl->pos, sizeof v);
+    int n = 0;
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->dead) continue;
+        memcpy(e->last_seen, v, sizeof v);
+        e->last_seen_valid = 1;
+        n++;
+    }
+    fprintf(stderr, "[asb] tell_enemies_hero_position: (%.0f, %.0f, %.0f)%s -> %d enemies (FUN_8c05d30c)\n",
+            v[0], v[1], v[2], use_hero ? " = the hero" : "", n);
+    return n;
+}
+
+/* (779) HH_API185_TEST=<tick>:<x>:<z> -- tells every enemy the hero stands
+ * at (x, floor, z) and prints each enemy's distance to it then and 300
+ * ticks later. */
+void asb_api185_probe(void);
+void asb_api185_probe(void)
+{
+    static int parsed = 0, at = -1, tick = 0; static float px, pz;
+    if (!parsed) {
+        parsed = 1;
+        const char *e = getenv("HH_API185_TEST");
+        if (e && sscanf(e, "%d:%f:%f", &at, &px, &pz) != 3) at = -1;
+    }
+    if (at < 0) return;
+    tick++;
+    if (tick != at && tick != at + 300) return;
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    float p[3] = { px, pl ? pl->pos[1] : 0.0f, pz };
+    if (tick == at && !getenv("HH_API185_NOTELL")) asb_tell_enemies_hero_at(0, p);   /* the control: HH_API185_NOTELL=1 */
+    for (int i = 0; i < g_enemy_spawn_count && i < 8; i++) {
+        GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
+        if (!o || g_enemy_spawns[i].dead) continue;
+        float dx = o->pos[0] - px, dz = o->pos[2] - pz;
+        fprintf(stderr, "[185-test] tick %d: enemy %d %.0f from the point, last_seen_valid=%d\n",
+                tick, i, sqrtf(dx*dx + dz*dz), g_enemy_spawns[i].last_seen_valid);
+    }
+}
+
+static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8  tell_enemies_hero_position(use_hero, x, y, z) -- was broadcast_alert_position_to_enemies */
 {
     /* DC: pops 4 values (a flag/mode int, then 3 floats forming a position
      * vector) into a stack buffer, then calls FUN_8c05d30c(&vec) -- which
@@ -8546,11 +15384,29 @@ static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8  broadcast_alert_po
      * name, then tell every enemy where to converge. Ground-truthed via
      * FUN_8c0244a8; the inner per-enemy call itself is NOT resolved. No
      * AI/alert system exists on this port, so pop the 4 values to keep
-     * the stack balanced (previous stub popped nothing). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * the stack balanced (previous stub popped nothing).
+     *
+     * BUILT (779).  The "unrecovered per-iteration call" is FUN_8c123e20,
+     * the 12-byte block copier -- read in the opcodes, FUN_8c05d30c is
+     *     *(vec3*)0x8c14b0d0 = v;     the hero's last-known position
+     *     *(vec3*)0x8c235588 = v;     the alert position
+     *     every enemy: *(vec3*)(e + 0x4bb0) = v;   its last-known position
+     * and FUN_8c0244a8 pops z, y, x (each int, `float`-converted) and a
+     * flag -- non-zero replaces the point by the hero's own position
+     * (0x8c2e1a64).  Unlike its neighbours FUN_8c02af7c/FUN_8c05da66 (the
+     * alarm broadcasts) it raises NO alert flag and adds no 80: it only
+     * tells everyone where the hero is.  The port's enemies keep +0x4bb0
+     * as last_seen, read by exactly the goals that read it on the DC
+     * (FindHero and the combat goals, subgoal 0x2b, Investigate).  The two
+     * globals are not written: 0x8c235588 is refreshed from the hero every
+     * frame here (enemy_alert.h), and 0x8c14b0d0 has no port copy. */
+    float z185 = (float)asb_pop_int(s), y185 = (float)asb_pop_int(s), x185 = (float)asb_pop_int(s);
+    int use_hero = asb_pop_int(s);
+    /* Corpus note: S27_HQ_3.ASB pushes (1,0,0,0) twice -- the hero -- and
+     * (0,0,0,1) once, which by the opcodes is the point (0, 0, 1) with no
+     * flag.  Reproduced as read, not "fixed". */
+    float v185[3] = { x185, y185, z185 };
+    asb_tell_enemies_hero_at(use_hero, v185);
 }
 
 static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state(enemy, state_id, arg3, detect_radius) */
@@ -8676,12 +15532,17 @@ static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state
         /* 54 Adam2_FireWeapon_Random   */ -1,
     };
 
-    /* LIFO: the last value pushed pops first. */
-    int detect_radius = asb_pop_int(s);
-    int arg3          = asb_pop_int(s);
-    int state_id      = asb_pop_int(s);
-    int enemy_ref     = asb_pop_int(s);
-    (void)detect_radius; (void)arg3;
+    /* LIFO: the last value pushed pops first.
+     * (653) CORRECTION: FUN_8c05ba96's 3rd argument is the goal's
+     * PRIORITY (enemy+0x140) and the 4th its TIMEOUT in frames
+     * (enemy+0x4b7c, scaled by DAT_8c147b38 = 1.0; FUN_8c05d1f8 ends the
+     * goal once enemy+0x4b78 reaches it) -- not a "detect radius".  The
+     * .PPF's `7 goal, prio, timeout` rows are exactly this call. */
+    int timeout_frames = asb_pop_int(s);
+    int priority       = asb_pop_int(s);
+    int state_id       = asb_pop_int(s);
+    int enemy_ref      = asb_pop_int(s);
+    (void)timeout_frames; (void)priority;
 
     if (state_id >= 1 && state_id <= 54) {
         int lvl = ALERT_BY_STATE[state_id];
@@ -8712,7 +15573,22 @@ static void api_187(asb_script_t *s)   /* [187] FUN_8c024550  set_dynamic_head_m
      * tracking system exists on this port, so pop the 5 values to keep
      * the stack balanced (previous stub popped nothing — same bug class
      * as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* (719) WIRED: the head-look system now exists (enemy_head.c).  Pop
+     * order from FUN_8c024550: z, y, x, mode, enemy ref.  FUN_8c05d444
+     * maps the mode to a selector: 0 = off, 1/2 = that point, 3 = the
+     * idle glance (selector 4), 4 = selector 5, 5 = the last-known hero
+     * position enemy+0x4bb0.  (721) the idle glance is built too. */
+    float z = (float)asb_pop_int(s), y = (float)asb_pop_int(s), x = (float)asb_pop_int(s);
+    int mode = asb_pop_int(s);
+    int enemy_ref = asb_pop_int(s);
+    int ei = enemy_ref - ASB_ENEMY_HANDLE_BASE;
+    if (ei >= 0 && ei < g_enemy_spawn_count) {
+        float pt[3] = { x, y, z };
+        if (mode == 1 || mode == 2) enemy_head_set(g_enemy_spawns[ei].object, 1, pt, -1);
+        else if (mode == 3)         enemy_head_set(g_enemy_spawns[ei].object, 4, NULL, -1);
+        else                        enemy_head_set(g_enemy_spawns[ei].object, 0, NULL, -1);
+        fprintf(stderr, "[ai] API[187]: enemy %d head mode %d (%.0f, %.0f, %.0f)\n", ei, mode, x, y, z);
+    }
 }
 
 static void api_188(asb_script_t *s)   /* [188] FUN_8c0245c4  add_laser_sight */
@@ -8728,12 +15604,46 @@ static void api_188(asb_script_t *s)   /* [188] FUN_8c0245c4  add_laser_sight */
      * exists on this port, so pop the value to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397] etc.);
      * behavior not implemented. */
-    asb_pop_int(s);
+    /* (903) aiobj+0xb0 ist der Entdeckungspegel (laser_sight.h); der
+     * Zeichner FUN_8c092d38 ist laser_sight_draw(). */
+    int ref = asb_pop_int(s);
+    int ei = ref - ASB_ENEMY_HANDLE_BASE;
+    if (ei >= 0 && ei < g_enemy_spawn_count) laser_sight_add(ei);
 }
 
-static void api_189(asb_script_t *s)   /* [189] FUN_8c0245ee  get_owner_id */
+/* [189] FUN_8c0245ee -- get_enemy_ai_state(enemy) -> Zustands-ID, sonst -1.
+ *
+ * "get_owner_id" war geraten. Die ROM ist eine Verzweigung:
+ *
+ *     enemy = pop_int()
+ *     if (*(int*)(enemy + 0x15c) == 0) push(-1)
+ *     else                             push(*(int*)(enemy + 0x11c))
+ *
+ * Beide Feldnummern sind in diesem Projekt seit Langem belegt, und zwar
+ * ZUSAMMEN: `FUN_8c05ba96` -- der Rumpf von API[186]/`set_enemy_ai_state` --
+ * schreibt auf demselben Zeiger
+ *
+ *     *(enemy + 0x15c) = 1;          <- scharfschalten
+ *     *(enemy + 0x11c) = state_id;   <- die Zustands-/Zielnummer 1..0x36
+ *
+ * `+0x11c` ist die Zustands-ID des Gegner-Zustandsautomaten (54 Faelle,
+ * vollstaendig benannt), `+0x15c` die Flagge, auf die der Zielverteiler
+ * wartet, bevor er ueberhaupt laeuft.
+ *
+ * Damit ist API[189] genau der GETTER zu API[186]: dieselben zwei Felder,
+ * derselbe Satz, andere Richtung -- und das -1 ist nicht "Fehler", sondern
+ * "dieser Gegner hat noch keinen Zustand".
+ *
+ * Die Antwort stand die ganze Zeit in der eigenen Doku dieses Projekts;
+ * gesucht wurde sie erst, als das Etikett angezweifelt wurde.
+ *
+ * Aufrufstellen im Korpus: keine (alle 456 .ASB, 217 verschieden). Dieser
+ * Port hat den Gegner-Zustandsautomaten nicht, also bleibt -1 -- was hier
+ * die richtige Antwort ist, nicht eine ausweichende: kein Gegner dieses
+ * Ports hat je einen Zustand gesetzt bekommen. */
+static void api_189(asb_script_t *s)
 {
-    asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr at +0x15c/+0x11c) */
+    asb_pop_ref(s);
     asb_push_int(s, -1);
 }
 
@@ -8751,10 +15661,13 @@ static void api_190(asb_script_t *s)   /* [190] FUN_8c02463c  set_enemy_detect_s
      * setting a named enemy's alert flag -- plausibly a detection-state
      * reset (e.g. "fully alert" sensor values) paired with the alert flag
      * set just before it, not confirmed further. Ground-truthed via
-     * FUN_8c02463c. No AI/alert system exists on this port; correct pop
-     * shape already, comment-only. */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * FUN_8c02463c.
+     * (903) +0xb0 ist der Entdeckungspegel, +0x320 die Zielerfassung
+     * (laser_sight.h); beide stellt laser_detect_set(). */
+    int v   = asb_pop_int(s);
+    int ref = asb_pop_int(s);
+    int ei  = ref - ASB_ENEMY_HANDLE_BASE;
+    if (ei >= 0 && ei < g_enemy_spawn_count) laser_detect_set(ei, (float)v);
 }
 
 static void api_191(asb_script_t *s)   /* [191] FUN_8c024694  tick_enemy_ai_now */
@@ -8847,18 +15760,33 @@ static void api_194(asb_script_t *s)   /* [194] FUN_8c024788  despawn_enemy(enem
     asb_pop_int(s);
 }
 
-static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0  cancel_enemy_attack */
+static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0  set_enemy_crouched -- war "cancel_enemy_attack" */
 {
     /* DC: pops 1 int (enemy ref); the 3 field writes (enemy+0x4c40=2,
      * object+0x330=1, object+0x230=1) are fixed constants, no further VM
-     * operands. The same two object-relative fields are cleared to 0 by
-     * the enemy behavior-class weapon-fire logic when starting an attack
-     * cycle (per todo.md), so this reads as "interrupt/cancel the
-     * enemy's current attack cycle". Ground-truthed via FUN_8c0247b0. No
-     * per-enemy AI record is modeled on this port, so pop the ref to
-     * keep the stack balanced (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_int(s);
+     * operands. Ground-truthed via FUN_8c0247b0.
+     *
+     * (1118) BERICHTIGT und GEBAUT.  Die drei Felder sind die HOCKE:
+     * ai+0x330 = "in die Hocke" (Goal-Ausfuehrer FUN_8c0dea4c, 0x8c0deb2c/
+     * 0x8c0deb98; Port: `ap_crouched`, (956)), ai+0x230 = "unten
+     * angekommen" (KI-Takt 0x8c0fcfaa..0x8c0fd070: Abtauchclip bis zum
+     * vorletzten Bild, dann 1).  enemy+0x4c40 bildet der Takt jedes Bild
+     * daraus (0x8c0584c0..0x8c05853e): beide 2, nur +0x330 1, nur +0x230
+     * 3, keiner 0; != 0 laesst die Geh-Goals abbrechen (0x8c0dd6c4,
+     * 0x8c0dd9f0, 0x8c0ddc6a).  API[195] setzt den Endzustand 2 auf einmal
+     * -- der Gegner HOCKT sofort, ohne Abtauchclip.  Einziger Aufruf:
+     * S27_HQ_3.ASB, direkt nach API[181] (versetzen) und API[175] (drehen)
+     * derselben Figur.  Port: asb_enemy_ap_crouch(e, o, 1), das die
+     * CROUCH-Haltung als Standclip setzt. */
+    int h = asb_pop_int(s);
+    if (h < ASB_ENEMY_HANDLE_BASE) return;
+    int i = h - ASB_ENEMY_HANDLE_BASE;
+    if (i < 0 || i >= g_enemy_spawn_count) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[i];
+    GameObject *o = asb_resolve_obj(e->object);
+    if (!o) return;
+    asb_enemy_ap_crouch(e, o, 1);
+    fprintf(stderr, "[ai] API[195]: Gegner %d hockt (%s)\n", i, e->idle_clip);
 }
 
 static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec  init_enemy_type_table */
@@ -8877,8 +15805,14 @@ static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec  init_enemy_type_ta
      * consistent with a one-time per-level init call. Ground-truthed
      * via FUN_8c0247ec/FUN_8c06bec8. No such enemy-type system exists
      * on this port, so pop shape was already correct (label-only
-     * fix). */
-    asb_pop_int(s);
+     * fix).
+     *
+     * (628): wie API[169] eine Kapazitaet -- hier die der Gegner-TYPEN
+     * (DAT_8c14b3e4). API[172]/create_enemy_profile legt die Typen an;
+     * die Zahl wird gemerkt und beim Ueberschreiten gemeldet, nicht
+     * abgewiesen: den Typtabellen-Fehlerpfad hat der Port nicht gelesen. */
+    g_enemy_type_capacity = asb_pop_int(s);
+    fprintf(stderr, "[asb] enemy type table: capacity %d\n", g_enemy_type_capacity);
 }
 
 /* ------------------------------------------------------------------ */
@@ -8921,6 +15855,16 @@ static void alert_store(int handle, const float pos[3])
     s_alert_count++;
 }
 
+/* (651) The alert has been walked to: forget it. */
+static void asb_enemy_alert_clear(int handle)
+{
+    for (int i = 0; i < s_alert_count; i++) {
+        if (s_alert[i].handle != handle) continue;
+        s_alert[i] = s_alert[--s_alert_count];
+        return;
+    }
+}
+
 int asb_enemy_alert_pos(int handle, float out[3])
 {
     for (int i = 0; i < s_alert_count; i++) {
@@ -8929,6 +15873,24 @@ int asb_enemy_alert_pos(int handle, float out[3])
         return 1;
     }
     return 0;
+}
+
+/* (653) An alert reaches an enemy: with a directive machine the message
+ * goes into its mailbox (FUN_8c05ddcc) and the noise position becomes
+ * the last-known hero position (enemy+0x4bb0, FUN_8c05cd38 copies it);
+ * without one the (651) stand-in: alert level 2 and the stored position. */
+static void alert_post(int obj_slot, const float at[3], uint32_t bits)
+{
+    int ei = asb_enemy_index_for_object(obj_slot);
+    alert_store(obj_slot, at);
+    if (ei >= 0 && g_enemy_spawns[ei].has_dir) {
+        AsbEnemySpawn *e = &g_enemy_spawns[ei];
+        enemy_directive_post(&e->dir, bits);
+        memcpy(e->last_seen, at, sizeof(e->last_seen));
+        e->last_seen_valid = 1;
+        return;
+    }
+    hud_radar_set_enemy_alert(obj_slot, 2);
 }
 
 /* Which objects count as enemies.  This port has no enemy table and no
@@ -8942,6 +15904,12 @@ static int alert_is_enemy(const GameObject *obj, int slot, int player_slot)
     if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) return 0;
     if (obj->flags & OBJ_FLAG_STATIC) return 0;
     if (!obj->aob_model || obj->aob_model->node_count == 0) return 0;
+    /* (651) The DC scans the enemy ROSTER (DAT_8c14b0bc, `*rec != 0`).
+     * Until (642) this port had no roster with objects, so every live
+     * model counted -- 107 "enemies" for one noise in S22_GS, crates
+     * among them.  Now: the spawned enemies, alive. */
+    int ei = asb_enemy_index_for_object(slot);
+    if (ei < 0 || asb_enemy_is_dead(ei)) return 0;
     return 1;
 }
 
@@ -8965,6 +15933,8 @@ static int alert_is_enemy(const GameObject *obj, int slot, int player_slot)
  *   - FUN_8c05cd38's second LOS bypass (the ray only runs when
  *     enemy+0xd4 >= 700) has no analogue for the same reason.
  * The +80 chest-height offset on the LOS ray IS the DC's own. */
+static uint32_t s_alert_bits_override;   /* (653) API[616]: message 2 instead of the scan's own */
+
 void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_los)
 {
     ObjectManager *mgr = objman_get_global();
@@ -8990,8 +15960,8 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
         }
 
         if (mode == 0) {
-            hud_radar_set_enemy_alert(i, 2);
-            alert_store(i, at);
+            if (!getenv("HH_NO_NOISE"))                                    /* (947) Pruefschalter */
+            alert_post(i, at, s_alert_bits_override ? s_alert_bits_override : 0x8000000u);   /* FUN_8c05cd38: Alerted_By_Sound */
             n_alerted++;
         } else if (best < 0 || d2 < best_d2) {
             best = i; best_d2 = d2;
@@ -8999,16 +15969,22 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
     }
 
     if (mode != 0 && best >= 0) {
-        hud_radar_set_enemy_alert(best, 2);
-        alert_store(best, at);
+        alert_post(best, at, 0x20u);                 /* FUN_8c05cbbe: HeardSound */
         n_alerted = 1;
     }
 
-    if (n_alerted > 0)
-        fprintf(stderr, "[alert] noise at (%.0f, %.0f, %.0f) r=%.0f %s -> %d enemy(ies)%s\n",
+    /* LICENCE_A03 calls API[616] every frame of its update loop: the first
+     * few and then one in 300, or the log is nothing but this line. */
+    static int logged = 0;
+    if (n_alerted == 0 && getenv("HH_ALERT_TRACE"))   /* (1005) Sonde: auch ohne Hoerer */
+        fprintf(stderr, "[alert] noise at (%.0f, %.0f, %.0f) r=%.0f -> nobody\n", at[0], at[1], at[2], radius);
+    if (n_alerted > 0 && (logged < 8 || logged % 300 == 0))
+        fprintf(stderr, "[alert] noise at (%.0f, %.0f, %.0f) r=%.0f %s -> %d enemy(ies)%s%s\n",
                 at[0], at[1], at[2], radius,
                 mode == 0 ? "all-in-range" : "nearest",
-                n_alerted, ignore_los ? " (LOS ignored)" : "");
+                n_alerted, ignore_los ? " (LOS ignored)" : "",
+                logged >= 8 ? " [every 300th]" : "");
+    if (n_alerted > 0) logged++;
 }
 
 static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enemy_in_range 
@@ -9206,16 +16182,48 @@ static void api_202(asb_script_t *s)   /* [202] set_enemy_ai_override_flag (tent
      * Ghidra renders FUN_8c07ba18 with 3 arguments at this call site; the
      * function takes 2, so the trailing `index` is spill, not a parameter.
      * Pop order is LIFO: index last-pushed argument first. */
-    int vis614 = asb_pop_int(s);
-    int flag614 = asb_pop_int(s);
-    int idx614 = asb_pop_int(s);
-    int h614 = agd_item_object_handle(idx614);
-    GameObject *o614 = asb_resolve_obj(h614);
-    if (o614) {
-        if (vis614) o614->flags |=  OBJ_FLAG_VISIBLE;
-        else        o614->flags &= ~OBJ_FLAG_VISIBLE;
+    /* (757) KORREKTUR. Hier stand der Rumpf von **API[614]** -- die
+     * Sichtbarkeit eines AGD-Gegenstands plus eine Flagge in Bank 0x30. Der
+     * Kommentar darueber beschreibt ihn auch: der Absatz "IDENTIFIED +
+     * IMPLEMENTED 2026-08-20" gehoert zu API[614], nicht zu diesem Eintrag,
+     * und die Variablennamen sagten es selbst (`vis614`, `idx614`). Der Rumpf
+     * steht jetzt in `api_614`, wohin er gehoert.
+     *
+     * Was er hier angerichtet hat, ist gemessen: die 13 Aufrufstellen liegen
+     * alle in `S01_04_MOVIE`, und ihr erstes Argument ist ein GEGNERGRIFF aus
+     * API[173] (0x40000001 aufwaerts). Als Gegenstandsnummer gelesen findet
+     * `agd_item_object_handle()` nichts, also blieb die sichtbare Haelfte
+     * folgenlos -- die Flaggenhaelfte aber nicht: acht Aufrufe schrieben
+     * `cond_flag_set(0x30, 0|2|3, ...)` in einem Level, in dem die DC das nie
+     * tut.
+     *
+     * (921) GEBAUT, und der Absatz oben ("4 Schalter je fuer ein
+     * KI-Update") stimmt nur halb. Leser per Literalscan nach den vier
+     * mov.w-Konstanten, jeder einzeln gelesen:
+     *   +0x4d14  nur FUN_8c05b28c (Treffer an lebendem Gegner): gesetzt ->
+     *            sofort rts, KEIN Ereignis 0x21, kein Schaden, keine
+     *            Reaktion. Kein "KI eingefroren" -- ein unbeschiessbarer
+     *            Gegner.
+     *   +0x4d18  FUN_8c05b1f4 (Schaden): gesetzt oder globale Sperre
+     *            0x8c14ada8 -> kein Abzug. FUN_8c05b70a (Explosion): gesetzt
+     *            -> Abzug AUCH bei globaler Sperre (bf 0x8c05b72a) -- die
+     *            Bedeutung kehrt sich dort um, woertlich uebernommen.
+     *   +0x4d1c/+0x4d20  FUN_8c0ddda4 (Zielvorhalt), +0x4d20 auch
+     *            FUN_8c067c94 -- nur gespeichert, der Port hat den Vorhalt
+     *            nicht.
+     * FUN_8c024948: Schub 1 = Wert, Schub 2 = Schalter 0..3, Schub 3 =
+     * Gegner; andere Schalter tun nichts. Der Korpus (S01_04_MOVIE, 13x):
+     * Schalter 0 mit 1/0 um die Kampfszenen, Schalter 2/3 = 1. */
+    int value  = asb_pop_int(s);
+    int slot   = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    int idx = handle - ASB_ENEMY_HANDLE_BASE;
+    if (idx < 0 || idx >= g_enemy_spawn_count || slot < 0 || slot > 3) {
+        fprintf(stderr, "[asb] API[202]: Gegner 0x%x / Schalter %d ignoriert\n", (unsigned)handle, slot);
+        return;
     }
-    if (flag614 >= 0) asb_cond_flag_set(0x30, asb_level_flag_bit(flag614), vis614);
+    g_enemy_spawns[idx].ai_override[slot] = value;
+    fprintf(stderr, "[asb] API[202]: Gegner %d Schalter %d (+0x%x) = %d\n", idx, slot, 0x4d14 + 4 * slot, value);
 }
 
 static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  damage_enemy(enemy, amount, _, _) */
@@ -9287,7 +16295,41 @@ static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_ty
      * FUN_8c024a3c. This port has no parsed enemy-type-descriptor table,
      * so pop the 6 values to keep the stack balanced (previous stub
      * popped nothing — same bug class as API[397] etc.). */
-    for (int i = 0; i < 6; i++) asb_pop_int(s);
+    /* (976) UMGESETZT, roh gelesen (0x8c024a44..0x8c024ac2).  Die sechs
+     * Pops in Reihenfolge (erstes Pop = letztes Skriptargument):
+     *     r0  -> satz+0x54   Marke 21 "nie ActionPoints"
+     *     r1  -> satz+0x50   Marke 20 "benutzt ActionPoints"
+     *     r2  -> satz+0x34   Reaktionsdauer (0 -> 1)            = Tag 10
+     *     r3  -> satz+0x1c   Deckungsneigung = r3 / 100          = Tag 4
+     *     r4  -> satz+0x18   (float) max. Lebenspunkte           = Tag 2
+     *     r5  -> Typ (satz = typ * 0x8644 + G_8c235734)
+     * Also ein Profilueberschreiber fuer genau die .PPF-Tags 2/4/10/20/21,
+     * OHNE den NG+-Zuschlag des Parsers.  Der Typ ist der Index aus
+     * API[172] (create_enemy_profile).  Korpus cd1:
+     *     S27_HQ_3     DefaultBiker:      80 HP, 0.70, Marken 0/0
+     *                  Profil 6:         250 HP, 1.00, Marke 20 = 1
+     *     LICENCE_AA03                    70 HP, 0.70, Reaktion 10
+     * Damit ist (929) "Marke 20 traegt auf cd1 kein Level mit .APT"
+     * widerlegt: S27_HQ_3 SETZT sie per Skript.  HH_API205=0 = Kontrollarm. */
+    int never   = asb_pop_int(s);
+    int uses    = asb_pop_int(s);
+    int react   = asb_pop_int(s);
+    int cover   = asb_pop_int(s);
+    int hp      = asb_pop_int(s);
+    int profile = asb_pop_int(s);
+    const char *e205 = getenv("HH_API205");
+    if ((e205 && e205[0] == '0') || profile < 0 || profile >= g_asb_enemy_profile_count) return;
+    PpfProfile *pp = &g_asb_enemy_profiles[profile].ppf;
+    pp->max_health          = (float)hp;
+    pp->cover_bias          = (float)cover / 100.0f;
+    pp->reaction_frames     = react ? react : 1;
+    pp->uses_action_points  = uses;
+    pp->never_action_points = never;
+    pp->has_tag |= (1u << 2) | (1u << 4) | (1u << 10);
+    if (uses)  pp->has_tag |= 1u << 20; else pp->has_tag &= ~(1u << 20);
+    if (never) pp->has_tag |= 1u << 21; else pp->has_tag &= ~(1u << 21);
+    fprintf(stderr, "[asb] API[205]: Profil %d '%s' <- HP %d, Deckung %.2f, Reaktion %d, Marken 20=%d 21=%d\n",
+            profile, pp->name, hp, pp->cover_bias, pp->reaction_frames, uses, never);
 }
 
 /* The blast falloff transcribed from FUN_8c06fb7c at 0x8c06fc8c..0x8c06fcb6.
@@ -9300,6 +16342,133 @@ static float asb_blast_damage(float d, float inner, float outer, float max_damag
     if (d <  inner)  return max_damage;
     if (outer <= inner) return max_damage;         /* guard the DC never needs */
     return max_damage * (outer - d) / (outer - inner);
+}
+
+/* (966) Der Rumpf von API[206] = FUN_8c06ffbc(quelle, punkt, maske, innen,
+ * aussen, schaden) als Aufruf -- der Raketenaufschlag FUN_8c0d8d98 Fall 3
+ * ruft ihn direkt. */
+void asb_area_hazard(int src, float bx, float by, float bz, float inner, float outer,
+                     float max_damage, int mask);
+
+/* (966) FUN_8c0d8d98, Fall Byte 3 == 3 (die Rakete): FUN_8c06ffbc(Quelle,
+ * Punkt, 7, innen, innen + aussen, Schaden) -- Quelle = das Objekt des
+ * Schuetzen (rec+0x24 -> +0x1c), sonst der Held. */
+static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage)
+{
+    asb_area_hazard(owner >= 0 ? owner : g_asb_player_slot, pos[0], pos[1], pos[2], inner, radius, damage, 7);
+}
+
+void asb_area_hazard(int src, float bx, float by, float bz, float inner, float outer,
+                     float max_damage, int mask)
+{
+    if (outer <= 0.0f) return;
+
+    if (mask & 0x1) {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        if (hero) {
+            float dx = hero->pos[0] - bx, dy = hero->pos[1] - by, dz = hero->pos[2] - bz;
+            float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+            float dmg = asb_blast_damage(d, inner, outer, max_damage);
+            /* The 30.0 floor is the DC's, and it lives in the caller there
+             * too (0x8c06fcbe), not inside the falloff arithmetic. */
+            /* (1008)/(1021) 0x8c06fcc0: FUN_8c10e8b6(ctx, 0, kind, dmg) in BOTH
+             * branches -- over 30 kind 3 (EXPLOSION_FRONT/_BACK), else kind 2;
+             * the 30 picks the reaction, it is no damage floor (the port used
+             * to drop everything up to 30).  HH_BLAST_FLOOR30=1 = alt. */
+            static int floor30 = -1;
+            if (floor30 < 0) { const char *fe = getenv("HH_BLAST_FLOOR30"); floor30 = (fe && fe[0] == '1'); }
+            if (dmg > 0.0f && (!floor30 || dmg > 30.0f)) {
+                float c[3] = { bx, by, bz };
+                float left = hero_hit_damage(hero, c, dmg, dmg > 30.0f ? 3 : 2);
+                fprintf(stderr, "[asb] blast: player at d=%.0f takes %.1f, %.1f/%.1f left\n",
+                        (double)d, (double)dmg, (double)left, (double)player_hp_max());
+            }
+        }
+    }
+
+    if (mask & 0x6) {
+        ObjectManager *mgr = objman_get_global();
+        int notified = 0, pushed = 0;
+        for (int i = 0; mgr && i < mgr->count; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+            if (o == asb_resolve_obj(g_asb_player_slot)) continue;   /* bit 0x4 excludes the player */
+            /* (953) FUN_8c06fd20, 0x8c06fd72: nur SICHTBARE Kandidaten (Byte
+             * +3) -- DSO_MINE versteckt sich vor API[206] mit API[21], darum
+             * zuendet sie sich nicht selbst noch einmal.  Der zweite Filter,
+             * Typ+0x50 & (0x1000|0x2000), ist ohne gefundenen Schreiber nicht
+             * uebertragen.  HH_BLAST_VISIBLE=0 = ohne. */
+            {
+                static int vis = -1;
+                if (vis < 0) { const char *ve = getenv("HH_BLAST_VISIBLE"); vis = !(ve && ve[0] == '0'); }
+                if (vis && !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+            }
+            /* (954) der zweite Filter: Typ+0x50 = ODER der COLS-Masken des
+             * Modells (0x8c0c0318); nur 0x1000 (Shot) oder 0x2000 (Decal)
+             * machen ein Objekt zum Kandidaten.  HH_BLAST_TYPEMASK=0 = ohne. */
+            static int tmask = -1;
+            if (tmask < 0) { const char *te = getenv("HH_BLAST_TYPEMASK"); tmask = !(te && te[0] == '0'); }
+            uint32_t cflags = o->aob_model ? o->aob_model->col_flags : 0u;
+            if (tmask && !(cflags & 0x3000u)) continue;
+            float dx = o->pos[0] - bx, dy = o->pos[1] - by, dz = o->pos[2] - bz;
+            float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+            if (d >= outer) continue;
+
+            /* (636) FUN_8c06fd20's knockback, for every candidate that has
+             * a simulation world (FUN_8c0cfc8c != 0): direction = candidate
+             * minus blast centre, normalised (FUN_8c011508; a near-zero
+             * vector is replaced by a unit axis first), scaled by the
+             * falloff and by the literal 10.0 at 0x8c06feac, doubled for
+             * one special object (FUN_8c077948() == obj+4, not identified),
+             * then queued with FUN_8c0a4168 -- which is also what WAKES the
+             * body.  Same falloff as the damage, since the DC computes it
+             * once per candidate. */
+            /* (642) FUN_8c06f978 (bit 0x2): every enemy in range with a clear
+             * line to the blast (FUN_8c046e96 mode 5) takes the falloff as
+             * damage through FUN_8c05b70a. */
+            if ((mask & 0x2) && asb_enemy_index_for_object(i) >= 0 &&
+                (!tmask || (cflags & 0x1000u))) {            /* (954) FUN_8c06f978 0x8c06f9c4 */
+                float eye[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+                float at[3]  = { bx, by, bz };
+                if (asb_line_of_sight(at, eye)) {
+                    float dmg = asb_blast_damage(d, inner, outer, max_damage);
+                    if (dmg > 0.0f) asb_enemy_blast_from(i, dmg, at);   /* (1016) mit Richtung */
+                }
+            }
+
+            if (mask & 0x4) {
+                float push = asb_blast_damage(d, inner, outer, max_damage) * 10.0f;
+                float n[3] = { dx, dy, dz };
+                if (fabsf(n[0]) < 0.01f && fabsf(n[1]) < 0.01f && fabsf(n[2]) < 0.01f) {
+                    n[0] = 1.0f; n[1] = 0.0f; n[2] = 0.0f;
+                }
+                float len = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+                if (len > 0.0f) { n[0] *= push/len; n[1] *= push/len; n[2] *= push/len; }
+                if (push > 0.0f && rb_world_impulse(i, n)) pushed++;
+            }
+
+            if (o->linked_script_count <= 0) continue;
+            /* (776) FUN_8c06fd20's record: kind 0 (blast), the damage at
+             * this distance, the source -- EVENT_ARG 1, read back by
+             * API[527].  Was (0, 0): every prop script then subtracted
+             * API[527]'s old reading, one frame's delta time, and no blast
+             * ever broke a window. */
+            uint32_t rec = hit_record_make(HIT_KIND_BLAST,
+                                           asb_blast_damage(d, inner, outer, max_damage), src);
+            for (int k = 0; k < o->linked_script_count; k++) {
+                int slot = o->linked_scripts[k];
+                if (g_asb_manager && slot >= 0 && slot < g_asb_manager->count &&
+                    g_asb_manager->scripts[slot])
+                    asb_event_send(g_asb_manager->scripts[slot], 0x1d, (uint32_t)i, rec);
+            }
+            notified++;
+        }
+        if (notified || pushed)
+            fprintf(stderr, "[asb] blast at (%.0f,%.0f,%.0f) r=%.0f: event 0x1d to %d object(s), "
+                            "%d rigid bod%s pushed\n",
+                    (double)bx, (double)by, (double)bz, (double)outer, notified,
+                    pushed, pushed == 1 ? "y" : "ies");
+    }
 }
 
 static void api_206(asb_script_t *s)   /* [206] trigger_area_hazard_check(a, b, c, type_mask) (tentative) — FUN_8c024ad8 -> FUN_8c06ffbc */
@@ -9402,49 +16571,95 @@ static void api_206(asb_script_t *s)   /* [206] trigger_area_hazard_check(a, b, 
     float by         = asb_pop_float(s);
     float bx         = asb_pop_float(s);
     int   src        = asb_pop_int(s);
-    (void)src;
 
-    if (outer <= 0.0f) return;
+    asb_area_hazard(src, bx, by, bz, inner, outer, max_damage, mask);
+}
 
-    if (mask & 0x1) {
-        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
-        if (hero) {
-            float dx = hero->pos[0] - bx, dy = hero->pos[1] - by, dz = hero->pos[2] - bz;
-            float d  = sqrtf(dx*dx + dy*dy + dz*dz);
-            float dmg = asb_blast_damage(d, inner, outer, max_damage);
-            /* The 30.0 floor is the DC's, and it lives in the caller there
-             * too (0x8c06fcbe), not inside the falloff arithmetic. */
-            if (dmg > 30.0f) {
-                float left = player_hp_damage(dmg);
-                fprintf(stderr, "[asb] blast: player at d=%.0f takes %.1f, %.1f/%.1f left\n",
-                        (double)d, (double)dmg, (double)left, (double)player_hp_max());
-            }
+/* (776) FUN_8c0d8410's last block: a projectile that struck an OBJECT
+ * whose collider carries bit 0x1000 or 0x2000 fires event 0x1d at each of
+ * that object's scripts (obj+0x18c, count obj+0x1e0) with the object as
+ * EVENT_ARG 0 and the record {1, damage, shooter} as EVENT_ARG 1, then
+ * broadcasts the same to -2.  Enemies take their hit on their own path
+ * (asb_enemy_hit, FUN_8c05b28c) and are skipped here, as the DC's block is
+ * the `+0x1c == 0` branch.
+ *
+ * Divergences, named: the port's objects carry no collider bits, so "has
+ * linked scripts" stands in for 0x1000/0x2000 -- the scripts that answer
+ * 0x1d are the 66 destructibles (glass, barrels, computers, plants, crates,
+ * the rats, Adam's armour), and a script without a 0x1d handler ignores
+ * the event.  The -2 broadcast is left out, as API[206]'s path does. */
+static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit)
+{
+    (void)slot;
+    if (!p || !hit || hit->kind != PROJ_HIT_OBJECT || hit->object_slot < 0) return;
+    if (asb_enemy_index_for_object(hit->object_slot) >= 0) return;
+    GameObject *o = asb_resolve_obj(hit->object_slot);
+    if (!o || o->linked_script_count <= 0 || !g_asb_manager) return;
+    int source = p->owner_slot >= 0 ? p->owner_slot : g_asb_player_slot;
+    uint32_t rec = hit_record_make(HIT_KIND_SHOT, p->damage, source);
+    int sent = 0;
+    for (int k = 0; k < o->linked_script_count; k++) {
+        int sl = o->linked_scripts[k];
+        if (sl >= 0 && sl < g_asb_manager->count && g_asb_manager->scripts[sl]) {
+            asb_event_send(g_asb_manager->scripts[sl], 0x1d, (uint32_t)hit->object_slot, rec);
+            sent++;
         }
     }
+    static int said = 0;
+    if (sent && said < 12) { said++;
+        fprintf(stderr, "[asb] shot hits object %d '%s' for %.0f: event 0x1d to %d script(s) (FUN_8c0d8410)\n",
+                hit->object_slot, o->name[0] ? o->name : "?", (double)p->damage, sent); }
+}
 
-    if (mask & 0x6) {
-        ObjectManager *mgr = objman_get_global();
-        int notified = 0;
-        for (int i = 0; mgr && i < mgr->count; i++) {
+/* (776) HH_SHOOT_TEST=<tick>[:<name part>] -- ten hits, ten ticks apart,
+ * on the first object with linked scripts (or the first whose name
+ * contains <name part>), damage 10, the hero as shooter, through the
+ * object-hit notification.  The event line in asb_projectile_hit() and
+ * API[527]'s reads show what the object's scripts do with them. */
+void asb_shoot_probe(void);
+void asb_shoot_probe(void)
+{
+    static int parsed = 0, at = -1, tick = 0, target = -1, fired = 0; static char want[48];
+    if (!parsed) {
+        parsed = 1;
+        const char *e = getenv("HH_SHOOT_TEST");
+        if (e) { at = atoi(e); const char *c = strchr(e, ':'); if (c) snprintf(want, sizeof want, "%s", c + 1); }
+    }
+    if (at < 0) return;
+    tick++;
+    if (tick < at || fired >= 10 || (tick - at) % 10) return;
+    ObjectManager *mgr = objman_get_global();
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    if (!mgr || !pl) return;
+    if (target < 0) {
+        for (int i = 0; i < mgr->count; i++) {
             GameObject *o = mgr->slots[i];
-            if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
-            if (o == asb_resolve_obj(g_asb_player_slot)) continue;   /* bit 0x4 excludes the player */
-            if (o->linked_script_count <= 0) continue;
-            float dx = o->pos[0] - bx, dy = o->pos[1] - by, dz = o->pos[2] - bz;
-            float d  = sqrtf(dx*dx + dy*dy + dz*dz);
-            if (d >= outer) continue;
-            for (int k = 0; k < o->linked_script_count; k++) {
-                int slot = o->linked_scripts[k];
-                if (g_asb_manager && slot >= 0 && slot < g_asb_manager->count &&
-                    g_asb_manager->scripts[slot])
-                    asb_script_dispatch(g_asb_manager->scripts[slot], 0x1d, 0, 0);
-            }
-            notified++;
+            if (!o || o->linked_script_count <= 0 || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+            if (asb_enemy_index_for_object(i) >= 0) continue;
+            if (want[0] && !strcasestr(o->name, want)) continue;
+            target = i; break;
         }
-        if (notified)
-            fprintf(stderr, "[asb] blast at (%.0f,%.0f,%.0f) r=%.0f: event 0x1d to %d object(s)\n",
-                    (double)bx, (double)by, (double)bz, (double)outer, notified);
+        if (target < 0) { fired = 10; fprintf(stderr, "[shoot-test] no object with scripts named '%s'\n", want); return; }
     }
+    GameObject *o = mgr->slots[target];
+    if (!o) { fired = 10; return; }
+    float c[3] = { o->pos[0], o->pos[1] + 30.0f, o->pos[2] };
+    /* Direct: the notification path of asb_projectile_hit() with a made-up
+     * hit on the target.  A flying shot is no test here -- in S27_HQ_3 the
+     * windows sit inside the .ACT's glass surfaces (mask 0x3746), so the
+     * world ray always wins; that projectiles DO reach objects is shown
+     * by the enemies' own shots at DSO_HQ2_Window_03. */
+    Projectile pj; memset(&pj, 0, sizeof pj);
+    pj.damage = 10.0f; pj.owner_slot = g_asb_player_slot;
+    ProjHit ph; memset(&ph, 0, sizeof ph);
+    ph.kind = PROJ_HIT_OBJECT; ph.object_slot = target;
+    memcpy(ph.point, c, sizeof c);
+    asb_projectile_hit(-1, &pj, &ph);
+    int sl = -1;
+    fired++;
+    (void)sl;
+    fprintf(stderr, "[shoot-test] tick %d hit %d on object %d '%s' draw=%d flags=0x%x\n",
+            tick, fired, target, o->name, o->render_mode, (unsigned)o->flags);
 }
 
 static void api_207(asb_script_t *s)   /* [207] register_ui_object_marker(key, ...) (tentative) — FUN_8c024b58 -> FUN_8c0c34f4 */
@@ -9463,10 +16678,21 @@ static void api_207(asb_script_t *s)   /* [207] register_ui_object_marker(key, .
      * objects). No return value. Ground-truthed via FUN_8c024b58 ->
      * FUN_8c0c34f4. Pop the correct shape (previous stub popped nothing —
      * same bug class as API[397] etc.); no such registry exists on this
-     * port. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s);
+     * port.
+     *
+     * **VERDRAHTET 2026-09-08, todo.md (563).** Die Registratur gibt es
+     * jetzt: `src/ui_marker.c`. Die Feldzuordnung ist aus dem Disassemblat
+     * von `FUN_8c024b58` abgelesen, nicht geraten -- Ghidra verliert hier
+     * die FPU- und die `memcpy`-Argumente. In SCHIEBEreihenfolge des
+     * Skripts: `(schluessel, b, x, y, z, e, d)`. */
+    float d   = asb_pop_float(s);
+    float e   = asb_pop_float(s);
+    float z   = asb_pop_float(s);
+    float y   = asb_pop_float(s);
+    float x   = asb_pop_float(s);
+    int   b   = asb_pop_int(s);
+    int   key = asb_pop_int(s);
+    { float p[3] = { x, y, z }; ui_marker_set(key, b, p, e, d); }
 }
 
 static void api_208(asb_script_t *s)   /* [208] unregister_ui_object_marker(key) (tentative) — FUN_8c024bdc -> FUN_8c0c3624 */
@@ -9477,8 +16703,14 @@ static void api_208(asb_script_t *s)   /* [208] unregister_ui_object_marker(key)
      * shifts every later entry down to fill the gap. No return value.
      * Ground-truthed via FUN_8c024bdc -> FUN_8c0c3624. Pop the value
      * (previous stub popped nothing — same bug class as API[397] etc.);
-     * no such registry exists on this port. */
-    asb_pop_int(s);
+     * no such registry exists on this port.
+     *
+     * **VERDRAHTET (563).** `FUN_8c0c3624` entfernt und rueckt NACH --
+     * nicht "den letzten in die Luecke". Seine Schleifengrenze liest dabei
+     * ueber den lebenden Bereich hinaus (ein Originalfehler, siehe
+     * `ui_marker.h`); nachgebaut ist das korrekte Nachruecken, das fuer
+     * jeden lebenden Eintrag dasselbe Ergebnis hat. */
+    ui_marker_remove(asb_pop_int(s));
 }
 
 static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  reset_bike_vehicle_singleton (tentative, corrects an earlier unverified "load_resource" guess) */
@@ -9507,8 +16739,20 @@ static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c  set_ik_solver_targ
      * FUN_8c024c1c (todo.md's "Block 1 tail cleanup" find). No IK/
      * ragdoll solver exists on this port, so pop the 3 values to keep
      * the stack balanced (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+     * as API[397] etc.).
+     *
+     * (922) BERICHTIGT: kein IK-Loeser. 0x8c2e167c/1680/1684 sind
+     * satz+0x110/+0x114/+0x118 des Motorradsatzes 0x8c2e156c -- Nick, Kurs,
+     * Rolle (bike_drive.h). Der Faktor ist pi/180 (0x8c024c60 =
+     * 0.01745329), die Schuebe sind GRAD: Schub 1 -> Rolle, 2 -> Kurs,
+     * 3 -> Nick. Alle 4 Korpusstellen (LICENCE_A01/AA01/B01/C01) rufen es
+     * im Zeitgeber-Ereignis 0 mit Arg 99, das die Startsequenz per
+     * API[0](99, 1) plant, mit (0, -90, 0): Kurs -90 Grad = 3pi/2, die
+     * Startrichtung auf Kontrollpunkt 0. */
+    float roll  = asb_pop_float(s) * 0.01745329238474369f;
+    float yaw   = asb_pop_float(s) * 0.01745329238474369f;
+    float pitch = asb_pop_float(s) * 0.01745329238474369f;
+    bike_set_orientation(pitch, yaw, roll);
 }
 
 /* Backs the API[211]/[212] get/set pair. Degrees, matching the config
@@ -9516,7 +16760,7 @@ static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c  set_ik_solver_targ
  * script that only ever calls get_cam_fov() sees a sane starting value. */
 static float g_asb_cam_fov_deg = 60.0f;
 
-static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70  set_scene_scalar_8c2e1584 (label unevidenced) */
+static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70  set_vehicle_speed -- was set_scene_scalar_8c2e1584 (702) */
 {
     /* The "set_cam_fov" label was never evidenced -- todo.md's own deep
      * re-pass 14 filed FUN_8c024c70 and its sibling FUN_8c024cb0 as
@@ -9541,15 +16785,24 @@ static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70  set_scene_scalar_8
      * label nobody had evidence for. All 6 call sites pass a computed float
      * (`DEREF_FLT`), so there is not even a literal to sanity-check it
      * against. Now plain storage, so API[212] still round-trips and its
-     * zero-tests stay correct, without steering the camera on a guess. */
-    g_asb_cam_fov_deg = asb_pop_float(s);
+     * zero-tests stay correct, without steering the camera on a guess.
+     *
+     * (702) NAMED: _DAT_8c2e1584 is the VEHICLE SPEED, +0x18 of the bike
+     * record 0x8c2e156c -- API[519] writes 100 there to launch the bike
+     * (race_gate.h), FUN_8c0c9930/FUN_8c0b0d28 zero it to stop it, and
+     * S14_FA asks API[212] < 0.1 for "the bike stands still" before it
+     * offers the dismount (instr 815).  Units per logic tick; bike.c keeps
+     * units per second. */
+    float v = asb_pop_float(s);
+    g_asb_cam_fov_deg = v;
+    bike_set_speed(v * 30.0f);
 }
 
-static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_scene_scalar_8c2e1584 */
+static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_vehicle_speed -- was get_scene_scalar_8c2e1584 (702) */
 {
     /* Reads back what API[211] stored. 24 corpus call sites, every one of
      * them feeding JMP_IF_Z. Ground-truthed via FUN_8c024c8a. */
-    asb_push_float(s, g_asb_cam_fov_deg);
+    asb_push_float(s, bike_active() ? bike_speed() / 30.0f : g_asb_cam_fov_deg);   /* (702) the bike's speed */
 }
 
 static void api_213(asb_script_t *s)   /* [213] show_bike_speedo_hud (tentative, confirmed) — FUN_8c024cd0 */
@@ -9571,7 +16824,7 @@ static void api_213(asb_script_t *s)   /* [213] show_bike_speedo_hud (tentative,
      * truthed via FUN_8c024cd0/FUN_8c030038. No bike-minigame HUD exists
      * on this port, so pop the value to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+    bike_hud_show(asb_pop_int(s) != 0);           /* (699) DAT_8c14883c */
 }
 
 static void api_214(asb_script_t *s)   /* [214] FUN_8c024cb0  set_global_8c2e169c (tentative, low confidence) */
@@ -9598,69 +16851,63 @@ static void api_215(asb_script_t *s)   /* [215] FUN_8c024d00  init_bike_vehicle 
      * future project, not a quick win — so pop the ref to keep the
      * stack balanced (previous stub popped nothing — same bug class as
      * API[397] etc.). */
-    asb_pop_int(s);
+    /* (699) GEBAUT als Ersatz: bike.c fuehrt das Fahrzeug (arcade). */
+    bike_set_vehicle(asb_pop_int(s));
 }
 
-static void api_216(asb_script_t *s)   /* [216] add_track_attach_node_type0 (tentative) — FUN_8c024d28 -> FUN_8c0e6768 -> FUN_8c0e6650 */
+static void api_216(asb_script_t *s)   /* [216] object_rotate_over_time  FUN_8c024d28 -> FUN_8c0e6768 */
 {
-    /* DC: pops (int, int, float, float, float, int) — byte-for-byte
-     * structurally identical wrapper to API[217] below, differing only
-     * in which sibling helper it calls at the end (FUN_8c0e6768 here vs
-     * FUN_8c0e67a8 there). Both forward to FUN_8c0e6650(container_obj),
-     * a fixed 0x24-byte pool-allocator that appends a new node onto an
-     * intrusive linked list rooted at the container object's `+0x1bc`
-     * field; the only difference between the 2 siblings is the node's
-     * leading type tag (`*puVar1 = 0` here, `=1` for API[217]) — 2
-     * distinct attachment-node "kinds" on the same per-object list.
-     * `FUN_8c0e6650`/`_6768`/`_67a8` have NO other callers anywhere in
-     * the binary besides these 2 ASB opcodes — this list system is
-     * exclusively ASB-driven. Confirmed maintenance code
-     * (`FUN_8c0e69a8`) walks the confirmed global object array
-     * (`_DAT_8c270df8`/`_dfc`) and auto-frees every node on a
-     * destroyed/pending-removal object's list — real cleanup-on-despawn
-     * behavior. A 3rd sibling node type (`2`, NOT created by API[216]/
-     * [217]) is created by different, currently-unlabeled functions and
-     * ties into the confirmed live-enemy table via `FUN_8c05b92a`
-     * (API[26]'s target) on removal — evidence the same generic list
-     * machinery is reused for at least one clearly different purpose
-     * elsewhere in the engine, so don't assume type 0/1 share type 2's
-     * semantics. Positionally sits in a tight vehicle/bike cluster
-     * (API[211]-[215] camera-FOV/bike-init, then 216/217, then
-     * API[218]/`load_collision_resource`), and corpus data corroborates
-     * this: API[216] concentrates in `S22_GS_AS.ASB`, API[217] in its
-     * companion `S22_GS.ASB` (Gas Station level) — plausibly course/
-     * checkpoint markers attached to an active vehicle/track object, but
-     * this is INFERENCE, not confirmed by any string literal (none found
-     * in this chain) — the exact destination of the 3 popped floats is
-     * also not confirmed (the node-finalize step calls `FUN_8c123e20`,
-     * an unresolved indirect-jump-table call in the decompile). 16 real
-     * corpus call sites across 4 scripts. Ground-truthed via
-     * FUN_8c024d28/FUN_8c0e6768/FUN_8c0e6650/FUN_8c0e69a8. No such
-     * attachment-node system exists on this port, so the existing pop
-     * shape is already correct (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* (754) Das Etikett hiess `add_track_attach_node_type0` und die Absage
+     * "No such attachment-node system exists on this port". Beides war
+     * falsch -- und der alte Kommentar hat es selbst gesagt: "plausibly
+     * course/checkpoint markers ... but this is INFERENCE".
+     *
+     * Was dieser Eintrag anlegt, ist eine **Drehung ueber Zeit**:
+     *
+     *     API[216](objekt, rx, ry, rz, verzoegerung, bilder)
+     *
+     * Je Bild dreht `FUN_8c0ca67c` das Objekt um (rx, ry, rz) **Bogenmass**
+     * um seinen eigenen Ursprung, `bilder` mal, nach `verzoegerung` Bildern
+     * Wartezeit. Die Einheit ist nicht erschlossen: vier Aufrufstellen
+     * rechnen `PUSH 45.0; PUSH 0.017453293; FLT_MUL` -- die Gradumrechnung
+     * steht im Bytecode. Siehe obj_tween.h fuer die ganze Kette.
+     *
+     * Belegte Beispiele: S41_46_BANK dreht vier Tuerblaetter in 180 Bildern
+     * um 90 Grad auf und nach 180 Bildern Pause wieder zu; S28_30_HQ_4
+     * dreht eines mit 0,4 Grad je Bild und `0x7fffffff` als Dauer, also
+     * dauerhaft. */
+    /* Die Popreihenfolge ist die der Huelle: zuerst die Dauer (zuletzt
+     * gelegt), dann die Verzoegerung, dann die drei Floats rueckwaerts,
+     * zuletzt das Objekt. */
+    int   frm = asb_pop_int(s);
+    int   dly = asb_pop_int(s);
+    float z   = asb_pop_float(s);
+    float y   = asb_pop_float(s);
+    float x   = asb_pop_float(s);
+    int   obj = asb_pop_int(s);
+    obj_tween_add(OBJ_TWEEN_ROTATE, obj, x, y, z, dly, frm);
 }
 
-static void api_217(asb_script_t *s)   /* [217] add_track_attach_node_type1 (tentative) — FUN_8c024d88 -> FUN_8c0e67a8 -> FUN_8c0e6650 */
+static void api_217(asb_script_t *s)   /* [217] object_translate_over_time  FUN_8c024d88 -> FUN_8c0e67a8 */
 {
-    /* DC: identical shape/mechanism to API[216] above, just the sibling
-     * node-type-1 variant (`*puVar1 = 1`). 17 real corpus call sites
-     * across 4 scripts, e.g. S22_GS.ASB (Gas Station level). See
-     * API[216] above for the full shared-subsystem writeup. Ground-
-     * truthed via FUN_8c024d88/FUN_8c0e67a8/FUN_8c0e6650. No such
-     * attachment-node system exists on this port, so the existing pop
-     * shape is already correct (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* (754) Dasselbe System, Art 1: `FUN_8c01113e` addiert die drei Werte
+     * je Bild auf die Translationsfelder der Objektmatrix (m[3]/m[7]/m[11]).
+     *
+     *     API[217](objekt, dx, dy, dz, verzoegerung, bilder)
+     *
+     * S22_GS faehrt damit etwas in 440 Bildern um 220 Einheiten nach unten;
+     * S27_HQ_2 wartet 8 Bilder und senkt dann 50 Bilder lang um 0,2. Siehe
+     * api_216 und obj_tween.h. */
+    /* Die Popreihenfolge ist die der Huelle: zuerst die Dauer (zuletzt
+     * gelegt), dann die Verzoegerung, dann die drei Floats rueckwaerts,
+     * zuletzt das Objekt. */
+    int   frm = asb_pop_int(s);
+    int   dly = asb_pop_int(s);
+    float z   = asb_pop_float(s);
+    float y   = asb_pop_float(s);
+    float x   = asb_pop_float(s);
+    int   obj = asb_pop_int(s);
+    obj_tween_add(OBJ_TWEEN_MOVE, obj, x, y, z, dly, frm);
 }
 
 static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8  register_carrier_volume(object, radius, height) */
@@ -9704,7 +16951,9 @@ static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8  register_carrier_v
      * meaning.
      *
      * Not modelled on this port; pop the 3 values to keep the stack
-     * balanced (pop order was already correct). */
+     * balanced (pop order was already correct).
+     * INERT: its only callers are in SXX_LAB_ELEVATOR, which ships on cd2
+     * alone (checked 2026-11-06, todo.md (1183)) -- out of scope. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
@@ -9874,7 +17123,15 @@ static int g_game_mode = 0;
  * Nothing restores it yet -- the DC's restore path is part of the continue/
  * retry flow this port does not have. */
 static int g_game_over_saved_mode = 0;
-void game_mode_set(int mode) { g_game_mode = mode; }
+/* (855) HH_MODE_TRACE=1: jeder Moduswechsel mit Bildnummer. */
+void game_mode_set(int mode)
+{
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_MODE_TRACE") ? 1 : 0;
+    if (tr && mode != g_game_mode)
+        fprintf(stderr, "[mode] %d -> %d (Bild %u)\n", g_game_mode, mode, kmyGetFrameCount());
+    g_game_mode = mode;
+}
 int  game_mode_get(void)     { return g_game_mode; }
 
 static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c  get_current_game_mode */
@@ -10052,6 +17309,7 @@ static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(
     }
 
     if (act_resolve_and_load(arg1, arg2, "TRIGGERS", &g_ambience_zone_tree)) {
+        act_force_zones(&g_ambience_zone_tree);          /* (705) FUN_8c02503c passes 1 */
         g_ambience_zone_loaded = 1;
         fprintf(stderr, "[asb] load_act_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
                 arg1 ? arg1 : "", arg2 ? arg2 : "",
@@ -10063,35 +17321,31 @@ static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(
     }
 }
 
-static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0  set_flag_8c148d2c(is_zero) (tentative, low confidence) */
+static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0  set_zone_queries_enabled(on) */
 {
-    /* DC: pops 1 int, forwards to FUN_8c042f5c, now fully traced: sets
-     * `DAT_8c148d2c = (param == 0)` — a simple boolean-inverted flag
-     * store, no other side effects. The flag's own consumer(s) weren't
-     * traced this pass, so its actual meaning is unconfirmed. All 6
-     * real corpus call sites are in a single script, `S22_GS_AS.ASB`
-     * (Gas Station level). Ground-truthed via FUN_8c0250b0/FUN_8c042f5c.
-     * No such flag exists on this port, so pop the value (previous stub
-     * already did this correctly — label-only fix). */
-    asb_pop_int(s);
+    /* (784) FUN_8c042f5c: DAT_8c148d2c = (on == 0).  0 switches every zone
+     * query off (they answer 0), 1 back on -- see act_zone_query().  All
+     * 6 corpus calls are in S22_GS_AS.ASB, in pairs around its scripted
+     * sequences. */
+    int on = asb_pop_int(s);
+    g_act_zones_off = (on == 0);
+    fprintf(stderr, "[asb] API[227] zone queries %s\n", on ? "ON" : "OFF");
 }
 
 static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_last_zone_transition -- was mislabeled "get_frame_count" */
 {
     /* CORRECTED 2026-07-29. "get_frame_count" was never ground-truthed and
      * is wrong. FUN_8c0250ce is a one-line read of DAT_8c14a160, and that
-     * global has exactly one writer in the whole ROM: FUN_8c04ec14, the
+     * global is written only by FUN_8c04ec14 (at two places, see below), the
      * ambience-zone dispatcher this file already ports faithfully (see
      * asb_ambience_zone_dispatch_events). There it is assigned the value
      * that is simultaneously broadcast as the event 9/10 argument -- a zone
      * id, not a frame number.
      *
-     * The write sits *inside* the `previous != 0 && new != previous` branch,
-     * i.e. under precisely the condition that fires the zone-*leave* event,
-     * so it holds the target of the last zone-to-zone transition and is
-     * deliberately NOT updated when a zone is entered from zone 0. The port
-     * mirrors that condition exactly rather than returning the live zone,
-     * which would be the easier and slightly wrong answer.
+     * BERICHTIGT (1147): there are TWO writers in FUN_8c04ec14 -- 0x8c04eca2
+     * inside the `previous != 0 && new != previous` branch, and 0x8c04ed04
+     * after the event-9 loop, every frame the zone is non-zero.  So the
+     * value is the live zone, kept while the hero stands in zone 0.
      *
      * 16 corpus call sites, 11 of them feeding a branch directly. */
     asb_push_int(s, g_asb_zone_transition);
@@ -10126,10 +17380,53 @@ int asb_take_pending_level(char *name_out, size_t name_cap,
         if (pos) { pos[0] = g_next_spawn_pos[0]; pos[1] = g_next_spawn_pos[1]; pos[2] = g_next_spawn_pos[2]; }
         if (yaw) *yaw = g_next_spawn_yaw;
         if (camera_slot) *camera_slot = g_next_spawn_camera;
+        g_entry_camera_slot = g_next_spawn_camera;   /* (710) for asb_set_entry_transform() */
     }
     g_pending_level_set = 0;
     g_next_spawn_set    = 0;
     return have_spawn ? 2 : 1;
+}
+
+/* (678) save_game.c: a level change with its entry transform, staged the
+ * way API[229] + API[234] stage one -- applied by game_main.c's handover. */
+void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam)
+{
+    g_next_spawn_pos[0] = pos[0]; g_next_spawn_pos[1] = pos[1]; g_next_spawn_pos[2] = pos[2];
+    g_next_spawn_yaw    = yaw_deg;
+    g_next_spawn_camera = cam;
+    g_next_spawn_set    = 1;
+}
+
+/* (678) The flag spaces and the player's place, to and from a save file.
+ * Sections are length-prefixed so a wider array on either side still
+ * reads.  Returns 1 on success. */
+int asb_state_serialize(FILE *f)
+{
+    uint32_t n = ASB_COND_RECORDS * 8, m = ASB_NUMBERED_FLAGS;
+    float pos[3] = { 0, 0, 0 }, yaw = 0.0f;
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    if (pl) { pos[0] = pl->pos[0]; pos[1] = pl->pos[1]; pos[2] = pl->pos[2]; yaw = pl->rot[1] * 180.0f / 3.14159265f; }
+    else if (g_asb_scripted_anchor_valid) { pos[0] = g_asb_scripted_anchor[0]; pos[1] = g_asb_scripted_anchor[1]; pos[2] = g_asb_scripted_anchor[2]; }
+    if (fwrite(&n, 4, 1, f) != 1 || fwrite(g_asb_cond_flags, 4, n, f) != n) return 0;
+    if (fwrite(&m, 4, 1, f) != 1 || fwrite(g_asb_numbered_flags, 1, m, f) != m) return 0;
+    if (fwrite(pos, 4, 3, f) != 3 || fwrite(&yaw, 4, 1, f) != 1) return 0;
+    return 1;
+}
+
+int asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out)
+{
+    uint32_t n = 0, m = 0;
+    if (fread(&n, 4, 1, f) != 1 || n > ASB_COND_RECORDS * 8) return 0;
+    memset(g_asb_cond_flags, 0, sizeof(g_asb_cond_flags));
+    if (fread(g_asb_cond_flags, 4, n, f) != n) return 0;
+    if (fread(&m, 4, 1, f) != 1 || m > ASB_NUMBERED_FLAGS) return 0;
+    memset(g_asb_numbered_flags, 0, sizeof(g_asb_numbered_flags));
+    if (fread(g_asb_numbered_flags, 1, m, f) != m) return 0;
+    float pos[3], yaw;
+    if (fread(pos, 4, 3, f) != 3 || fread(&yaw, 4, 1, f) != 1) return 0;
+    if (pos_out) { pos_out[0] = pos[0]; pos_out[1] = pos[1]; pos_out[2] = pos[2]; }
+    if (yaw_out) *yaw_out = yaw;
+    return 1;
 }
 
 static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  request_level_change(name) -- sets the pending destination; "menu name" was too narrow */
@@ -10177,14 +17474,20 @@ static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  request_level_chan
      *
      * IMPLEMENTED 2026-08-19 (todo.md (261)) -- the staging half, which is
      * all this API does on the DC either. */
-    const char *name = asb_pop_str(s);
+    asb_request_level_change(asb_pop_str(s));
+}
+
+/* FUN_8c095444(name) -- API[229]'s body, also what the Game Over screen's
+ * EXIT and the countdown call with "MainMenu" (670). */
+void asb_request_level_change(const char *name)
+{
     if (!name || !*name) return;
     snprintf(g_pending_level, sizeof(g_pending_level), "%s", name);
     g_pending_level_set = 1;
     fprintf(stderr, "[asb] request_level_change: '%s' staged\n", g_pending_level);
 }
 
-static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  transition_to_menu */
+static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  level_load_complete -- war "transition_to_menu" */
 {
     /* Completing a trace left "untraced": FUN_8c095274 is a menu-
      * transition cleanup/setup routine, branching on the current menu
@@ -10199,9 +17502,33 @@ static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  transition_to_menu
      * confirmed, "transition_to_menu" is a functional description, not
      * asserted verbatim. Ground-truthed via FUN_8c025f94/FUN_8c095274.
      * Takes no VM operand, forwards the calling script's own pointer.
-     * No menu system exists on this port, so this stays a no-op
-     * (already had the correct empty shape). */
+     *
+     * BERICHTIGT 2026-09-12, todo.md (624): kein Menue. FUN_8c095274 ist
+     * der Abschluss des LEVELLADENS -- jedes der 74 cd1-Levelskripte ruft
+     * ihn genau einmal, nach load_room_gamedata/load_script/fire_event und
+     * vor dem eigenen API[4]-Einblenden. Was er tut, nach Aufrufen:
+     *
+     *   Modus 5 (zu Fuss): Spielerkontext 0x8c2e1a14 einrichten
+     *       (FUN_8c112378), Waffen-FX-Ressourcen (FUN_8c09ce9e);
+     *   Modus 6 (Motorrad): FUN_8c0fa104, FUN_8c0d0480 auf dem Bike;
+     *   beide: inventory_set_all_available (FUN_8c08fa9c), Klanggruppe
+     *       0x27 = Misc\PickupItem laden (FUN_8c0741b8), Klangsystem
+     *       zuruecksetzen (FUN_8c0d5072), aktuelles Archiv schliessen und
+     *       AHFDATA_HighPoly.ahf oeffnen (FUN_8c019370/FUN_8c019148),
+     *       Levelskript verknuepfen (FUN_8c090010 = asb_items_link_level_
+     *       script, laeuft hier je Bild), FUN_8c070294 = der feste
+     *       Enthuellungsblende von Schwarz ueber 20 Bilder.
+     *
+     * „AHFDATA_HighPoly" war der Grund fuer das alte Etikett -- aber das
+     * Archiv wird hier zum AKTUELLEN gemacht, weil die Sequenzen im Level
+     * daraus laden, nicht weil ein Menue kaeme. Verdrahtet ist der Teil,
+     * der hier fehlte und ein Gegenstueck hat: die Enthuellung. Der Rest
+     * laeuft an anderer Stelle (Skriptverknuepfung je Bild, Archive
+     * archivuebergreifend aufgeloest) oder hat hier kein Gegenstueck
+     * (Spielerkontext, Waffen-FX). */
     (void)s;
+    screen_fade_reveal();
+    asb_room_snapshot();     /* (773) FUN_8c06f580: DAT_8c14b410 = current room */
 }
 
 /* ------------------------------------------------------------------ */
@@ -10223,6 +17550,19 @@ void asb_set_item_interaction_script(asb_script_t *sc)
 }
 
 asb_script_t *asb_item_interaction_script(void) { return s_item_script; }
+
+/* (689) DAT_8c151dec as the cue track reads it.  On the DC ONE global
+ * takes both API[231]'s self-registration and API[163]'s explicit script
+ * (LEILA_OFFICE.ASB does both: 231 at start, then 163 with the loaded
+ * LEILA_Office_AS -- whose event-0x20 handler is the dispenser logic);
+ * this port keeps them apart for the item events, so the later of the
+ * two, API[163]'s, wins here. */
+asb_script_t *asb_cue_target_script(void)
+{
+    if (g_asb_manager && g_asb_current_script_neg1 >= 0 && g_asb_current_script_neg1 < g_asb_manager->count)
+        return g_asb_manager->scripts[g_asb_current_script_neg1];
+    return s_item_script;
+}
 
 void asb_item_interaction_reset(void) { s_item_script = NULL; }
 
@@ -10261,8 +17601,16 @@ static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac  register_item_inte
      * the player walks into a placed AGD ITEM record is still unlocated (see
      * memory project_item_pickup_system).  Inventing a proximity test here
      * would be inventing the mechanism, not porting it. */
-    asb_pop_int(s);
+    /* (1181) NOT unused: FUN_8c025fac hands it to FUN_8c094e6c, the level
+     * init, which stores it in 0x8c150e60 -- the level index every per-level
+     * flag base is looked up by (level_flags.h). */
+    level_flags_set_level(asb_pop_int(s));
     asb_set_item_interaction_script(s);
+    /* (689) the DC has ONE global, DAT_8c151dec, for this and API[163]:
+     * the "-1" event target.  Keep the port's slot in step. */
+    if (g_asb_manager)
+        for (int i = 0; i < g_asb_manager->count; i++)
+            if (g_asb_manager->scripts[i] == s) { g_asb_current_script_neg1 = i; break; }
 }
 
 static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc  reinit_continue_menu(name, mode) (tentative) */
@@ -10277,13 +17625,34 @@ static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc  reinit_continue_me
     asb_pop_int(s);
 }
 
-static void api_233(asb_script_t *s)   /* [233] FUN_8c026018  scroll_mainmenu_items(from_index, to_index) (tentative) */
+static void api_233(asb_script_t *s)   /* [233] FUN_8c026018  register_scenes(from, to) -- war "scroll_mainmenu_items" */
 {
-    /* DC: pops 2 ints, forwards them to FUN_8c04f74c ("MAINMENU" — a
-     * scrolling/highlight-position interpolation loop over up to 108
-     * entries), no return value. Ground-truthed via FUN_8c026018. Pop
-     * the 2 values (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* KORRIGIERT (todo.md 493). Kein Menue und kein Scrollen. Der Wrapper
+     * poppt zwei ints und ruft `FUN_8c04f74c(zweiter, erster)`; das ist
+     * eine Schleife ueber die 0x18-Byte-Tabelle bei **0x8C14A250**:
+     *
+     *     +0x00 const char *name    Szenenname, wie API[229] ihn schreibt
+     *     +0x04 int          slot   Kameraplatz beim Ankommen
+     *     +0x08 float        x,y,z  Vorgabe-Eintrittsposition
+     *     +0x14 float        yaw    Grad
+     *
+     * Je Eintrag ruft sie `FUN_8c0957b4(<x,y,z>, slot)`,
+     * `FUN_8c095444(name)` und `FUN_8c0954b4()` -- das bestaetigte
+     * Szenen-Registrierungstrio. `to` wird auf 0x6b gedeckelt.
+     *
+     * Die eine Aufrufstelle im Korpus ist HEADHUNTER.ASB, das Startskript,
+     * mit `(0, 106)`: **die ganze Registratur, 107 Szenen**. Der alte Name
+     * kam aus der Tabellenposition, die "108 entries" im alten Kommentar
+     * waren die Deckelung -- gezaehlt hat sie nie jemand.
+     *
+     * INERT: dieser Port fuehrt HEADHUNTER.ASB nicht aus (die Levelszene
+     * folgt der .ASW ins Archiv des Levels, bevor sie Skripte laedt), und
+     * einen Szenenmanager, den eine Registrierung fuellen wuerde, hat er
+     * nicht -- `scene_manager.c` haelt Szenen des Ports, nicht des Spiels.
+     * Die DATEN der Tabelle sind aber sehr wohl benutzt: sie liegen als
+     * `src/scene_registry.h` vor und dienen `level_spawn_pick()` oben als
+     * dritte Quelle fuer Eintrittspositionen -- 18 Szenen, darunter alle
+     * sechzehn LICENCE_*-Rennen, haben ueberhaupt nur dort eine. */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -10349,7 +17718,7 @@ static void api_234(asb_script_t *s)   /* [234] FUN_8c026048  set_next_level_spa
     g_next_spawn_set    = 1;
 }
 
-static void api_235(asb_script_t *s)   /* [235] focus_mainmenu_item_by_name(name_ref) — FUN_8c0260b4 -> FUN_8c04f82c */
+static void api_235(asb_script_t *s)   /* [235] FUN_8c0260b4  request_level_change_from_registry(name) -- war "focus_mainmenu_item_by_name" */
 {
     /* DC: pops 1 ref (item name), forwards it to FUN_8c04f82c, which
      * linearly scans the same up-to-108-entry `"MAINMENU"` table
@@ -10370,10 +17739,41 @@ static void api_235(asb_script_t *s)   /* [235] focus_mainmenu_item_by_name(name
      * specific call path, not a real 3-argument call; only the name
      * lookup is confidently modeled here.) No return value.
      * Ground-truthed via FUN_8c0260b4 -> FUN_8c04f82c -> FUN_8c0957b4/
-     * FUN_8c095444. No MAINMENU system exists on this port, so this stays
-     * a no-op. Pop the ref (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_ref(s);
+     * FUN_8c095444.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (627). Die "MAINMENU"-Tabelle IST die
+     * Szenenregistratur 0x8c14a250 (`scene_registry.h`, 107 Eintraege),
+     * und die zwei Aufrufe sind die Ziele von API[234] und API[229]:
+     * FUN_8c0957b4(x, y, z, gier * DAT_8c04f90c, slot) mit den Werten des
+     * gefundenen Eintrags, dann FUN_8c095444(name). Also
+     * **request_level_change_from_registry(name)** -- Szenenwechsel mit
+     * der im ROM hinterlegten Eintrittsposition statt einer aus dem
+     * Skript. Kein Treffer: "no such entry"-Fehler (FUN_8c04ca44).
+     * Korpus: HEADHUNTER.ASB mit 'MainMenu' und eine gerechnete Stelle. */
+    {
+        const char *nm = asb_pop_str(s);
+        int found = -1;
+        if (nm && *nm)
+            for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)
+                if (strcasecmp(g_scene_registry[i].name, nm) == 0) { found = i; break; }
+        if (found < 0) {
+            fprintf(stderr, "[asb] API[235]: no such entry '%s' in the scene registry\n",
+                    nm ? nm : "");
+            return;
+        }
+        const SceneRegistryEntry *e = &g_scene_registry[found];
+        g_next_spawn_pos[0] = e->x;
+        g_next_spawn_pos[1] = e->y;
+        g_next_spawn_pos[2] = e->z;
+        g_next_spawn_yaw    = e->yaw_deg;      /* API[234] keeps degrees too */
+        g_next_spawn_camera = e->camera_slot;
+        g_next_spawn_set    = 1;
+        snprintf(g_pending_level, sizeof(g_pending_level), "%s", e->name);
+        g_pending_level_set = 1;
+        fprintf(stderr, "[asb] request_level_change_from_registry: '%s' (#%d) staged, "
+                        "entry (%.0f, %.0f, %.0f) yaw %.0f slot %d\n",
+                e->name, found, e->x, e->y, e->z, e->yaw_deg, e->camera_slot);
+    }
 }
 
 static void api_236(asb_script_t *s)   /* [236] FUN_8c0260d2  script_notify */
@@ -10444,9 +17844,27 @@ static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8  load_lightmap */
      * -- consistent with loading a temporary fire/explosion-glow
      * lightmap for these objects when triggered. No lightmap system
      * exists on this port, so push a null slot index. Ground-truthed
-     * via FUN_8c0250f8/FUN_8c095930. */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * via FUN_8c0250f8/FUN_8c095930.
+     *
+     * UMGESETZT (todo.md 536), nachdem (533) den Vorrat gebaut hat.
+     * `FUN_8c095930` ist die 32-Platz-Registratur; Satz 16 Byte bei
+     * 0x8c248564, Typ-Tag 0x54 bei +0x00, das Texturhandle bei +0x0c,
+     * Zaehler `_DAT_8c151438` -- dasselbe, das `FUN_8c0958e4` (der
+     * Vorrats-Ruecksetzer) nullt. Vorrat und Registratur haben also
+     * dieselbe Lebensdauer.
+     *
+     * Alle **17** Aufrufstellen geben dieselbe Zeichenkette 'Lightmap'.
+     * Das ist hier KEIN kaputter Erzeuger: die Datei existiert
+     * (`HEADHUNTER\TEXTURE\LIGHTMAPS\LIGHTMAP.PVR` in HERO.AHF), und
+     * andere Lightmaps im selben Verzeichnis werden von anderen APIs
+     * unter anderen Namen geladen (`SCANCAM_LIGHTMAP_02` aus `API[553]`).
+     * Es ist eine geteilte Explosions-Lightmap, kein Platzhalter. */
+    const char *name = asb_pop_str(s);
+    int slot = glow_lightmap_load(name ? name : "Lightmap");
+    fprintf(stderr, "[glow] API[238]: load_lightmap('%s') -> Platz %d "
+                    "(%d von %d belegt)\n",
+            name ? name : "-", slot, glow_lightmap_count(), GLOW_LIGHTMAP_MAX);
+    asb_push_int(s, slot);
 }
 
 static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_glow(lightmap_slot, object, ...) -- was register_blast_zone, see below */
@@ -10482,18 +17900,35 @@ static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_glow(ligh
      * object, not a blast radius. Damage is API[206]. Which literal is
      * which field is a fit, not a proof: the SH-4 argument registers
      * were not mapped.
-     */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     *
+     * UMGESETZT (todo.md 533). "Welche Zahl welches Feld ist" war 2026-08-13
+     * noch ein Fit; jetzt steht es aus dem Disassemblat von `FUN_8c0959bc`
+     * fest -- der Prolog legt r4/r5/r6 und fr4..fr8 auf feste Stackplaetze
+     * und verteilt sie von dort:
+     *
+     *     FUN_8c0959bc(r4 = obj, r5 = lightmap, fr4 = radius, fr5 = uv,
+     *                  r6 = dauer, fr6 = wert, fr7 = rate, fr8 = beschl.)
+     *
+     * Die Reihenfolge auf dem Skriptstapel ist die umgekehrte der Pops.
+     * Der Erzeuger nimmt den ersten freien der zehn Plaetze und tut
+     * nichts, wenn keiner frei ist -- kein Verdraengen. */
+    float accel    = asb_pop_float(s);      /* fr8, +0x28 */
+    float rate     = asb_pop_float(s);      /* fr7, +0x24 */
+    float value    = asb_pop_float(s);      /* fr6, +0x1c */
+    int   life     = asb_pop_int(s);        /* r6,  +0x20 */
+    float uv_scale = asb_pop_float(s);      /* fr5, +0x18 */
+    float radius   = asb_pop_float(s);      /* fr4, +0x14 */
+    int   lightmap = asb_pop_int(s);        /* r5,  +0x02 */
+    int   obj      = asb_pop_int(s);        /* r4,  +0x04 */
+
+    int gs = glow_pool_add(obj, lightmap, radius, uv_scale, life,
+                           value, rate, accel);
+    fprintf(stderr, "[glow] API[239]: Objekt %d, Lightmap %d, r=%.0f uv=%.5f "
+                    "Dauer %d Wert %.0f Rate %.0f Beschl %.0f -> Platz %d\n",
+            obj, lightmap, radius, uv_scale, life, value, rate, accel, gs);
 }
 
-static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  register_marker_variant_b */
+static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  register_glow_seconds (war: register_marker_variant_b) */
 {
     /* CORRECTED 2026-08-13 (todo.md (209)): this is NOT a subtitle call.
      * The old label ("show_subtitle_variant_a", filed under the
@@ -10511,12 +17946,39 @@ static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  register_marker_va
      * duration/frame counter. Tick: FUN_8c095b08 (per frame via
      * FUN_8c0c3b20); draw: FUN_8c095ba8; reset: FUN_8c0958e4.
      * Stack shape unchanged -- 6 floats + 2 ints; label + comment only.
-     * Still no such system on this port. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s);
+     * Still no such system on this port.
+     *
+     * UMGESETZT + GESCHAERFT (todo.md 535). "Ein zweiter Spawner in
+     * denselben Pool" stimmt, und der Unterschied ist genau EIN Feld:
+     * `FUN_8c095a4c` nimmt die Dauer als **float in Sekunden** (fr6, wo
+     * `FUN_8c0959bc` ein int in Bildern in r6 nimmt) und rechnet sie
+     * selbst um:
+     *
+     *     r2 = _DAT_8c149f5c ? 60 : 50
+     *     r2 = (r2 + (r2 < 0)) >> 1        ; 30 bzw. 25
+     *     slot[+0x20] = (int)( (float)r2 * sekunden )
+     *
+     * Das ist `video_tick_rate()`. Alle acht anderen Felder sind
+     * identisch, bis in die Reihenfolge der Schreibvorgaenge. Der Name
+     * heisst deshalb jetzt, was er tut: dieselbe Anmeldung mit
+     * bildratenunabhaengiger Lebensdauer. Dass sie null Aufrufstellen
+     * hat, passt dazu -- die Skripte nehmen die Bildervariante. */
+    float accel  = asb_pop_float(s);      /* fr9 */
+    float rate   = asb_pop_float(s);      /* fr8 */
+    float value  = asb_pop_float(s);      /* fr7 */
+    float secs   = asb_pop_float(s);      /* fr6 -- SEKUNDEN */
+    float uv     = asb_pop_float(s);      /* fr5 */
+    float radius = asb_pop_float(s);      /* fr4 */
+    int   lm     = asb_pop_int(s);        /* r5  */
+    int   obj    = asb_pop_int(s);        /* r4  */
+
+    int gs = glow_pool_add_seconds(obj, lm, radius, uv, secs, value, rate, accel);
+    fprintf(stderr, "[glow] API[240]: Objekt %d, Lightmap %d, r=%.0f uv=%.5f "
+                    "Dauer %.2f s Wert %.0f Rate %.0f Beschl %.0f -> Platz %d\n",
+            obj, lm, radius, uv, secs, value, rate, accel, gs);
 }
 
+static void asb_hide_weapon_surfaces(AOBModel *model);
 static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN_8c025f48 */
 {
     /* DC: pops one object handle, resolves it (FUN_8c0dc150, the same
@@ -10574,8 +18036,32 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
     GameObject *player = asb_resolve_obj(pslot);
     if (target == player) return;   /* already possessed */
 
-    if (player && player->aob_model && !target->aob_model) {
+    /* (699) 'Jack\Jack' (JACK.AOB) is the accessory set alone -- goggles,
+     * gun, watch (22 KB); the body is JACKHALFACTION.  Since API[50]'s
+     * explicit ids resolve, this type spawns WITH a model, and the port's
+     * hero (the full body, its 124 clips) must still take the handle. */
+    int accessories_only = target->aob_model && target->name[0] &&
+        strlen(target->name) >= 8 && strcasecmp(target->name + strlen(target->name) - 8, "Jack.AOB") == 0 &&
+        !strcasestr(target->name, "OnBike");
+    if (player && player->aob_model && (!target->aob_model || accessories_only)) {
         ObjectManager *mgr = objman_get_global();
+        /* (1173) HERO\OBJECT\JACK\JACK.AOB is not accessories: it is the
+         * full civilian outfit (195 KB, 3250 vertices, node Normal_Body) the
+         * level scripts register as type 3 when flags (189,5)/(189,6) are
+         * clear. The script's outfit model goes onto the placeholder, which
+         * keeps its own setup (clips, matrices, name) -- taking over the
+         * scripted object itself laid Jack on his side. Measured: Stern
+         * Mansion and S05_LAB match the originals (no holster, no gear belt,
+         * pistol in hand). HH_OUTFIT_SWAP=0 = keep JackHalfAction. */
+        static int swap_on = -1;
+        if (swap_on < 0) { const char *e = getenv("HH_OUTFIT_SWAP"); swap_on = !(e && e[0] == '0'); }
+        if (accessories_only && swap_on && target->aob_model->vertex_count >= 1000) {
+            AOBModel *t = player->aob_model; player->aob_model = target->aob_model; target->aob_model = t;
+            aob_set_surfaces_visible_by_prefix(player->aob_model, "Wp_", 0);
+            aob_set_surfaces_visible_by_prefix(player->aob_model, "WP_", 0);
+            asb_hide_weapon_surfaces(player->aob_model);
+            fprintf(stderr, "[asb] possess_as_player: Outfit-Modell des Skripts auf den Platzhalter getauscht\n");
+        }
         mgr->slots[handle] = player;
         mgr->slots[pslot]  = target;
         target->flags &= ~(OBJ_FLAG_ACTIVE | OBJ_FLAG_VISIBLE);
@@ -10876,7 +18362,20 @@ static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  reroll_idle_glance
      * FUN_8c025288/FUN_8c110804. No such player-context system exists
      * on this port, so pop shape was already correct (label-only
      * fix). */
-    asb_pop_int(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_int(s);
+    /* (717) GEBAUT: der Verbraucher ist da -- head_look.c ist
+     * FUN_8c1108de/FUN_8c1112a0 (Knochen 6 = der Kopf) samt dem
+     * LOAT-Waehler FUN_8c07ba44 und dem Leerlaufblick. Die Zuordnung
+     * des Wrappers: Modus 1 -> Waehler 1 (Weltpunkt), 2 -> Waehler 3
+     * (Objektzeiger + 8 = dessen Lage; hier das Objekt-Handle), 3 ->
+     * Waehler 4 (Leerlaufblick neu wuerfeln), sonst 0. */
+    int obj = asb_pop_int(s);
+    float pt[3];
+    pt[0] = asb_pop_float(s); pt[1] = asb_pop_float(s); pt[2] = asb_pop_float(s);
+    int mode = asb_pop_int(s);
+    if      (mode == 1) head_look_set_mode(1, pt, -1);
+    else if (mode == 2) head_look_set_mode(3, NULL, obj);
+    else if (mode == 3) head_look_set_mode(4, NULL, -1);
+    else                head_look_set_mode(0, NULL, -1);
 }
 
 static void api_245(asb_script_t *s)   /* [245] FUN_8c025320  force_void_room_state (tentative) */
@@ -10893,7 +18392,24 @@ static void api_245(asb_script_t *s)   /* [245] FUN_8c025320  force_void_room_st
      * geometry yet. 2 real corpus call sites (`5060HZ.ASB`/
      * `MAINMENU.ASB`, both pre-gameplay/settings-style screens,
      * consistent with "no real room exists here yet"). Ground-truthed
-     * via FUN_8c025320/FUN_8c04ec14. Correct empty shape already. */
+     * via FUN_8c025320/FUN_8c04ec14. Correct empty shape already.
+     *
+     * INERT: die Flagge hat **keinen Leser** (todo.md 524). Literalsuche
+     * ueber das Rohabbild nach `0x8c2e1d6c` findet genau zwei Stellen --
+     * `0x8c025338` (hier) und `0x8c04ecd8` (der Raumverfolger) -- und
+     * beide SCHREIBEN. Im ganzen ausgelieferten Abbild liest sie niemand.
+     *
+     * Das ist ein staerkerer Grund als der bisherige: nicht "dieser Port
+     * hat das Teilsystem nicht", sondern "der DC selbst wertet sie nicht
+     * aus". Dieselbe Gestalt wie `_DAT_8c25c104` beim Spinnen-Nahkampf
+     * (todo.md 509) -- zwei Schreiber, null Leser, mutmasslich ein Rest
+     * aus einer nicht fertiggestellten Fassung.
+     *
+     * Und es loest eine gegenseitige Unbekannte auf: der Kommentar an
+     * `asb_ambience_zone_dispatch_events()` weiter unten nennt genau
+     * dieses Global "a separate, unidentified global". Es ist das hier,
+     * und die Antwort stand die ganze Zeit dreizehntausend Zeilen weiter
+     * oben in derselben Datei. */
     (void)s;
 }
 
@@ -10951,11 +18467,31 @@ static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  hero_move_to_objec
      * Ground-truthed via FUN_8c02559c/FUN_8c055508/FUN_8c10b000. No
      * such system exists on this port, so pop the correct shape
      * (previous stub already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    int32_t obj = asb_pop_int(s);
-    asb_hero_action_begin(s, obj, 1);
+    int32_t timed = asb_pop_int(s);
+    int32_t m     = asb_pop_int(s);
+    float   ang   = asb_pop_float(s);
+    int32_t obj   = asb_pop_int(s);
+    /* (1044) FUN_8c02559c: obj is a DOOR id like API[250]'s; pos_a = the
+     * door's own position, pos_b = it moved 45 along the record's axis
+     * TOWARDS the hero (literal 0x8c02564c) -- he opens it and stays on his
+     * side.  Mode m + 2, scheme 5, duration timed ? 12 : 0. */
+    {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        int slot = agd_door_object_from_id(obj);
+        GameObject *door = slot >= 0 ? asb_resolve_obj(slot) : NULL;
+        int axis = agd_door_axis(obj);
+        if (hero_action_enabled() && hero && door && axis >= 0) {
+            float a[3] = { door->pos[0], door->pos[1], door->pos[2] };
+            float b[3] = { a[0], a[1], a[2] };
+            int k = axis == 0 ? 0 : 2;
+            b[k] += hero->pos[k] > a[k] ? 45.0f : -45.0f;
+            fprintf(stderr, "[asb] API[248] Tuer %d (Slot %d, Achse %d, Winkel %.0f) -- bleibt diesseits\n",
+                    obj, slot, axis, ang);
+            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0)) return;
+        }
+        asb_hero_action_begin(s, slot >= 0 ? slot : obj, 1);   /* (1045) arg0 = the object */
+        return;
+    }
 }
 
 static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c  hero_move_to_point_mode(...) */
@@ -10967,10 +18503,27 @@ static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c  hero_move_to_point
      * scheme 5. 8 corpus call sites. Pop shape below was already right
      * and is unchanged; only the label and the completion callback are
      * new. */
-    asb_pop_int(s); asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    int32_t obj = asb_pop_int(s);
-    asb_hero_action_begin(s, obj, 1);
+    int32_t timed = asb_pop_int(s);
+    int32_t m     = asb_pop_int(s);
+    float   ang   = asb_pop_float(s);
+    float   pz    = asb_pop_float(s);
+    float   py    = asb_pop_float(s);
+    float   px    = asb_pop_float(s);
+    int32_t obj   = asb_pop_int(s);
+    /* (1045) FUN_8c02573c: pos_a = the script's own point (x, y, z), no
+     * pos_b, r7 = the DOOR object of id obj (FUN_8c055508 + 0xc); mode
+     * m + 2, scheme 5, duration timed ? 12 : 0 (literals 0.5 / 12). */
+    int slot = agd_door_object_from_id(obj);
+    {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        if (hero_action_enabled() && hero) {
+            float a[3] = { px, py, pz };
+            fprintf(stderr, "[asb] API[249] Tuer %d (Slot %d) am Punkt (%.0f, %.0f, %.0f), Winkel %.0f\n",
+                    obj, slot, px, py, pz, ang);
+            if (hero_action_start(hero, a, NULL, slot, ang, s, 5, m + 2, timed ? 12 : 0)) return;
+        }
+    }
+    asb_hero_action_begin(s, slot >= 0 ? slot : obj, 1);
 }
 
 static void api_250(asb_script_t *s)   /* [250] FUN_8c025850  hero_move_beside_object(obj, dist, angle, ...) */
@@ -11025,11 +18578,51 @@ static void api_250(asb_script_t *s)   /* [250] FUN_8c025850  hero_move_beside_o
      * system exists on this port, so pop shape was already correct
      * (label-only fix). */
     int32_t timed = asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_int(s);                       /* standoff distance */
-    int32_t obj = asb_pop_int(s);
-    asb_hero_action_begin(s, obj, timed ? 12 : 1);   /* DC mode 3 = 12 frames */
+    int32_t m     = asb_pop_int(s);
+    float   ang   = asb_pop_float(s);
+    int32_t dist  = asb_pop_int(s);       /* standoff distance */
+    int32_t obj   = asb_pop_int(s);
+    /* (1042) FUN_8c025850 read whole (todo (1042)): obj is a DOOR id
+     * (FUN_8c055508); P = the door object's position; the record's axis
+     * byte +4 (FUN_8c055084) picks the passage axis.  Hero on the + side of
+     * P along it: the approach base is P + 10 there (and + dist across),
+     * the place after the door P - 64 at his own height -- the other side;
+     * on the - side both mirrored.  Mode m + 2 (OPEN_DOOR_ONE), scheme 5,
+     * duration timed ? 12 : 0.  HH_HERO_ACTION=0 = the old event-only path. */
+    {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        int slot = agd_door_object_from_id(obj);
+        GameObject *door = slot >= 0 ? asb_resolve_obj(slot) : NULL;
+        int axis = agd_door_axis(obj);
+        if (hero_action_enabled() && hero && door && axis >= 0) {
+            float a[3] = { door->pos[0], door->pos[1], door->pos[2] };   /* pos_a: r15+28 */
+            float b[3] = { door->pos[0], hero->pos[1], door->pos[2] };   /* pos_b: r15+16 */
+            if (axis == 0) {
+                if (hero->pos[0] > a[0]) { b[0] -= 64.0f; a[0] += 10.0f; }
+                else                     { b[0] += 64.0f; a[0] -= 10.0f; }
+                a[2] += (float)dist;
+            } else {
+                if (hero->pos[2] > a[2]) { b[2] -= 64.0f; a[2] += 10.0f; }
+                else                     { b[2] += 64.0f; a[2] -= 10.0f; }
+                a[0] += (float)dist;
+            }
+            fprintf(stderr, "[asb] API[250] Tuer %d (Slot %d, Achse %d, Abstand %d, Winkel %.0f, %s)\n",
+                    obj, slot, axis, dist, ang, timed ? "Blende 12" : "ohne Blende");
+            /* (1045) r7 = rec+0xc: the event carries the door OBJECT, which
+             * the handlers turn back into the id with API[344] */
+            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0)) return;
+            /* refused: on the DC no event follows either; the port keeps
+             * the old completion so a script cannot hang on a gate it
+             * does not model -- logged by hero_action_start() */
+        } else if (hero_action_enabled()) {
+            fprintf(stderr, "[asb] API[250] Tuer %d: %s -- nur das Ereignis\n", obj,
+                    !hero ? "kein Held" : !door ? "kein Tuerobjekt" : "Achse unbekannt");
+        }
+    }
+    {   /* (1045) the old path too: arg0 = the door object, not the id */
+        int slot = agd_door_object_from_id(obj);
+        asb_hero_action_begin(s, slot >= 0 ? slot : obj, timed ? 12 : 1);
+    }
 }
 
 static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  hero_use_ladder(ladder_obj, angle) */
@@ -11049,8 +18642,25 @@ static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  hero_use_ladder(la
      * label; it happened to read as truthy, so the arity was right and
      * the value wrong. Pushing 1 here because this port accepts every
      * request — it has none of the gates that can return 0. */
-    asb_pop_float(s);            /* angle, degrees; -99999.0f = HERO_ANGLE_ANY */
+    float ang = asb_pop_float(s);  /* angle, degrees; -99999.0f = HERO_ANGLE_ANY */
     int32_t obj = asb_pop_int(s);
+    /* (1043) FUN_8c025a56: pos_a = the ladder object's position, no pos_b,
+     * mode 5, scheme 5, duration 19 -- the fade covers frames 40..59, the
+     * script moves him on (S48_HQ_1: API[234]/[229] on event 0x0f) */
+    {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        GameObject *lad  = asb_resolve_obj(obj);
+        if (ang == HERO_ANGLE_ANY)
+            fprintf(stderr, "[asb] You cannot use HERO_ANGLE_ANY on ladders, please use a valid angle.\n");
+        if (hero_action_enabled() && hero && lad) {
+            fprintf(stderr, "[asb] API[251] Leiter Objekt %d bei (%.0f, %.0f, %.0f), Winkel %.0f\n",
+                    obj, lad->pos[0], lad->pos[1], lad->pos[2], ang);
+            int ok = hero_action_start(hero, lad->pos, NULL, obj, ang, s, 5, 5, 19);
+            if (ok) { asb_push_int(s, 1); return; }
+            asb_push_int(s, 0);          /* refused: FUN_8c10b000's 0, no event follows */
+            return;
+        }
+    }
     asb_hero_action_begin(s, obj, 1);
     asb_push_int(s, 1);
 }
@@ -11289,6 +18899,7 @@ static void asb_focus_enter_step(int n)
         if (g_focus_prev_cam >= 0) camera_slot_set_active(g_focus_prev_cam);
         g_focus_prev_cam = -1;
         player_control_set(1);
+        if (g_focus_mode_handle) { game_mode_pop(g_focus_mode_handle); g_focus_mode_handle = 0; }
         return;
     }
 
@@ -11339,7 +18950,7 @@ static void asb_focus_step_frame(void)
      * set. FUN_8c094db6 is the bank-0x50 index resolver, the identity on this
      * port (see asb_level.h), so the item INDEX is the bit here -- unlike the
      * icon below, which is the item TYPE id. */
-    asb_cond_flag_write(0x50, idx, 1);
+    asb_cond_flag_write(0x50, level_flag_item(idx), 1);   /* (1181) FUN_8c094db6 at 0x8c0a7464 */
 
     /* CORRECTED 2026-08-22: this used to raise the prompt on `idx`, the ITEM
      * table index. The DC parks `rec->id` in 0x8c25aba8 at 0x8c0a7448 and the
@@ -11360,6 +18971,8 @@ static void asb_focus_step_frame(void)
 
 void asb_focus_tick(void)
 {
+    asb_radio_tick();                  /* (858) */
+    asb_placeholder_tick();            /* (859) */
     if (g_focus_step < 0) return;
     asb_focus_step_frame();
 }
@@ -11445,6 +19058,7 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
     }
 
     g_focus_door_count = 0;
+    asb_focus_mode_enter();          /* (857) */
     asb_focus_enter_step(0);
 
     static int ftr = -1;
@@ -11530,10 +19144,11 @@ static void api_260(asb_script_t *s)   /* [260] FUN_8c025484  show_dialogue_choi
     player_control_set(0);
     g_focus_waiter = s;
     asb_set_script_block_fn(asb_script_is_blocked);
+    asb_focus_mode_enter();          /* (857) */
     asb_focus_enter_step(0);
 }
 
-static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4  multi-object query */
+static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4  object_swap_vignette (war: "multi-object query") */
 {
     /* DC: pops 6 values (int,int,int,int,ref,int in call order), resolves up
      * to 3 of them via the known `get_object_ref` (`FUN_8c0567f8`), and
@@ -11542,14 +19157,64 @@ static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4  multi-object query
      * Ground-truthed via FUN_8c0254e4; `FUN_8c092668` itself not resolved,
      * so the real result can't be computed — pop the correct shape and push
      * a -1 "no match" sentinel instead of leaving the stack unbalanced
-     * (previous stub did neither, same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_ref(s);
-    asb_pop_int(s);
-    asb_push_int(s, -1);
+     * (previous stub did neither, same bug class as API[397] etc.).
+     *
+     * ETIKETT KORRIGIERT (todo.md 526). `FUN_8c092668` ist jetzt gelesen,
+     * und es ist **keine Abfrage**: es legt die sechs Werte samt einer
+     * ZEICHENKETTE in einen Block bei 0x8c247484..0x8c247504, merkt sich
+     * die aktuelle Kamera (`_DAT_8c2055d0`), schaltet den Spielmodus auf
+     * **0x10** und laeuft `FUN_8c04efe0(0)` -- die modale Schleife.
+     *
+     * Modus 0x10 steht in der Modustabelle (Flaggen 0x025f, Tick
+     * `FUN_8c092726`), und dieser Tick ist eine **71-Bild-Vignette** mit
+     * einem eigenen Bildzaehler `_DAT_8c247490`:
+     *
+     *     zaehler++;
+     *     if (zaehler == 0x15 && objekt3 != 0) {
+     *         FUN_8c073a3a(60);   Klang 0 an objekt3s Position
+     *         FUN_8c082b48(p6);
+     *         FUN_8c073a3a(15);   Klang 1
+     *         FUN_8c073a3a(30);   Klang 2 und Klang 3
+     *         objekt2->sichtbar = 0;   objekt3->sichtbar = 1;
+     *     }
+     *     if (zaehler == 0x47) return 0;   fertig
+     *
+     * `FUN_8c073a3a(n)` ist dabei eine **blockierende Wartezeit**: sie
+     * setzt Dauer und Zaehler und schaltet auf Modus 17 (den Wartemodus
+     * der Tabelle). Die vier Klaenge liegen also wirklich in der Zeit
+     * auseinander, nicht in einem Bild.
+     *
+     * Also: ein **Objekttausch mit Klangfolge** -- objekt2 verschwindet,
+     * objekt3 erscheint, dazu vier Klaenge an objekt3s Position, das
+     * Ganze modal ueber gut zwei Sekunden. Weder eine Abfrage noch eine
+     * Umkreissuche.
+     *
+     * INERT: dieser Port hat die verschachtelten Modalzustaende nicht --
+     * Modus 0x10 mit eigenem Tick, der seinerseits Modus 17 als Wartezeit
+     * aufruft. Sichtbarkeit und Ortsklaenge waeren da; die Zeitstruktur
+     * nicht. Sie nachzubauen hiesse, `FUN_8c04efe0`s Modalstapel
+     * nachzubauen, und das ist ein eigener Schritt. Eine Aufrufstelle,
+     * ein Skript.
+     *
+     * (997) GEBAUT, src/keycard_vignette.c. Die Klaenge sind Gruppe 0x2b
+     * (G_8c240130 = 0x8c240084 + 0x2b * 4): HQ\AmcoCardInsert/CardScan/
+     * AccessLight/ElecBolt2 -- das Einstecken einer Zugangskarte. Der
+     * einzige Aufrufer ist S27_HQ_1 (Ereignis 17, Gegenstand benutzt):
+     * API[261](14, "THIS TEXT SHOULDN'T POP UP!!", 100, 9, 3, 5). Die
+     * Rueckgabe ist im ROM immer 0 (G_8c247504 hat keinen Schreiber), das
+     * Skript verwirft sie. HH_API261=0 = alter Stummel. */
+    int id_c = asb_pop_int(s);
+    int id_b = asb_pop_int(s);
+    int id_a = asb_pop_int(s);
+    (void)asb_pop_int(s);                         /* p4: gespeichert, nie gelesen */
+    (void)asb_pop_ref(s);                         /* Text: ebenso */
+    int icon = asb_pop_int(s);
+    (void)id_c;                                   /* C: ebenso */
+    const char *off = getenv("HH_API261");
+    if (off && off[0] == '0') { asb_push_int(s, -1); return; }
+    int a = (id_a != -1) ? agd_dyno_object_from_id(id_a) : -1;   /* FUN_8c0567f8 */
+    int b = (id_b != -1) ? agd_dyno_object_from_id(id_b) : -1;
+    if (!keycard_vignette_start(s, icon, a, b)) asb_push_int(s, 0);
 }
 
 static void api_262(asb_script_t *s)   /* [262] FUN_8c025d34  trigger_global_particle_effect(id) (tentative) */
@@ -11557,6 +19222,9 @@ static void api_262(asb_script_t *s)   /* [262] FUN_8c025d34  trigger_global_par
     /* DC: pops 1 int, forwards it to the already-documented particle-effect
      * family (FUN_8c0e61c0) applied to a fixed global rather than a
      * per-object field. Ground-truthed via FUN_8c025d34. No particle system
+     * INERT: 0 Aufrufstellen im Korpus; kein Partikelsystem -- geprueft
+     * 2026-09-12 (`stale_refusals.py`s Treffer „object" ist nur das Wort
+     * „per-object" im Kommentar), todo.md (623).
      * exists on this port to drive, so just pop to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
@@ -11581,7 +19249,27 @@ static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60  get_player_target_
 
 static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  get_flag_inv */
 {
-    asb_push_int(s, 0);
+    /* Nachgesehen (todo.md 490), weil dieser Handler in einer Sonde nach
+     * "schiebt nur eine Konstante" auftauchte: er tut es NICHT. Der DC
+     * liest `_DAT_8c2e1d4c` und pusht `(wert == 0)` -- `tst r4,r4; movt r4;
+     * add #-1,r4; neg r4,r4` ist genau dieses Praedikat. Der Name stimmt
+     * also, der Rumpf hier ist nur der Ersatzwert.
+     *
+     * INERT: `_DAT_8c2e1d4c` nimmt -1/0/1 an und wird ausschliesslich in
+     * FUN_8c035568/FUN_8c035c08/FUN_8c036950 gelesen -- dem Kamerablock;
+     * einen Schreiber hat dieser Port dafuer nicht, das Global ist hier
+     * nicht nachgebaut. Eine Aufrufstelle in einem Skript.
+     *
+     * (999) BERICHTIGT: Die DC hat auch KEINEN Schreiber. Die Literalsuche
+     * nach 0x8c2e1d4c findet fuenf Stellen, alle LESEND (0x8c025da8 hier,
+     * 0x8c035588/98, 0x8c036256, 0x8c036a0c, 0x8c036c74); die Basis
+     * 0x8c2e1d3c (+0x10) schreibt ebenfalls nicht hinein. Das Global liegt
+     * im BSS und bleibt 0 -- -1/0/1 sind nur die Faelle, die die Leser
+     * VERGLEICHEN. Also pusht der ROM immer (0 == 0) = 1, und die 0 hier
+     * war der FALSCHE Zweig: S01_04_MOVIE (Befehl 794) nahm bisher
+     * API[202](.., 0, 1) + API[26](4) statt API[202](.., 0, 0) + API[26](0).
+     * HH_API264_OLD=1 = Kontrollarm. */
+    asb_push_int(s, getenv("HH_API264_OLD") ? 0 : 1);
 }
 
 static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac  set_hit_reaction_override (tentative) — FUN_8c025dac -> DAT_8c15211c */
@@ -11603,8 +19291,15 @@ static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac  set_hit_reaction_o
      * Pop to keep the stack balanced (previous stub popped nothing —
      * same bug class as API[397] etc.); not implemented since this
      * port's damage pipeline (FUN_8c10e8b6's port-side equivalent)
-     * doesn't exist yet. */
-    asb_pop_int(s);
+     * doesn't exist yet.
+     *
+     * (977) GEBAUT: den Schadensweg gibt es seit (722) (hero_hit.c).
+     * 0x8c10e8ca: `if (G_8c15211c) art = 2` -- jeder Treffer wird die
+     * schwere Reaktion.  Korpus: nur S01_04_MOVIE (0, 1, 0). */
+    int v265 = asb_pop_int(s);
+    hero_hit_force_heavy(v265 != 0);
+    fprintf(stderr, "[asb] API[265]: schwere Trefferreaktion erzwungen = %d (Bild %u)\n", v265,
+            (unsigned)kmyGetFrameCount());
 }
 
 static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_damage_immunity_flag (was mislabeled "set_anim_speed") */
@@ -11624,7 +19319,7 @@ static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_damage_immunit
     asb_pop_int(s);
 }
 
-static void api_267(asb_script_t *s)   /* [267] apply_stat_delta_to_current_context(amount) (tentative) — FUN_8c025de8 -> FUN_8c1125b0 */
+static void api_267(asb_script_t *s)   /* [267] hero_health_delta(amount) -- was apply_stat_delta_to_current_context — FUN_8c025de8 -> FUN_8c1125b0 */
 {
     /* DC: pops 1 float, forwards it to FUN_8c1125b0 against the fixed
      * "current context" struct 0x8c2e1a14 — corrected from the earlier
@@ -11651,8 +19346,30 @@ static void api_267(asb_script_t *s)   /* [267] apply_stat_delta_to_current_cont
      * code write into) rather than an explicit object argument. Not
      * implemented — this port has no HP/stat field on GameObject yet to
      * wire it into. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
-    asb_pop_float(s);
+     * bug class as API[397] etc.).
+     *
+     * BUILT (781).  The HP pair exists since (642)/(667): player_hp.c,
+     * on purpose NOT a GameObject field -- the DC keeps it in the hero
+     * context, and 0x8c2e1a14 IS the hero context.  FUN_8c1125b0 in full,
+     * from the opcodes:
+     *     if (DAT_8c14ada4) return;            API[266]'s immunity; no caller
+     *     if (a > 0) hp += a;                  heal
+     *     else       hp -= FUN_8c112676(ctx, a);
+     *     clamp hp to [0, ctx+0x98]
+     * FUN_8c112676 runs the damage through ctx+0xa0 FIRST -- an ARMOUR
+     * pool: +0xa0 += a, and only what goes below 0 comes back as damage.
+     * The corpus: +100 / +10000 (a full heal) at level entries, and -0.05
+     * in S05_LAB's event handler.  (977) Die hier frueher genannte
+     * Abweichung "kein Panzerungsvorrat" ist seit (807) erledigt:
+     * player_hp_damage() laesst den Betrag zuerst durch ctx+0xa0 laufen
+     * (player_hp.c, armour_add). */
+    float a267 = asb_pop_float(s);
+    float before267 = player_hp_get();
+    float after267 = (a267 > 0.0f) ? player_hp_heal(a267) : player_hp_damage(-a267);
+    static int said267 = 0;
+    if (said267 < 6 && after267 != before267) { said267++;
+        fprintf(stderr, "[asb] hero health %+g: %.2f -> %.2f of %.0f (FUN_8c1125b0)\n",
+                (double)a267, (double)before267, (double)after267, (double)player_hp_max()); }
 }
 
 static void api_268(asb_script_t *s)   /* [268] set_item_table_flag (tentative) — FUN_8c025e14 -> FUN_8c07ba18 */
@@ -11687,7 +19404,7 @@ static void api_268(asb_script_t *s)   /* [268] set_item_table_flag (tentative) 
      * tables are all 0 on this port -- see asb_level_flag_bit()). Three
      * parallel resolvers against three different base tables, all three now
      * exercised: 0/0x10/0x20 doors, 0x50 items-collected, 0x30 this. */
-    asb_cond_flag_set(0x30, asb_level_flag_bit(asb_pop_int(s)), 1);
+    asb_cond_flag_set(0x30, level_flag_loat(asb_pop_int(s)), 1);   /* (1181) FUN_8c094de2 */
 }
 
 static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_position */
@@ -11928,8 +19645,11 @@ static void api_279(asb_script_t *s)   /* [279] FUN_8c0269c8  set_current_ui_obj
      * FUN_8c0269c8 (todo.md's "Block 2 deep pass, batch 12" find). That
      * global isn't modeled on this port, so pop the value to keep the
      * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
+     * API[397] etc.).
+     *
+     * **VERDRAHTET (563)** -- `ui_marker.c` fuehrt den gewaehlten
+     * Schluessel, auf den `API[280]`/`[281]` wirken. */
+    ui_marker_set_current(asb_pop_int(s));
 }
 
 static void api_280(asb_script_t *s)   /* [280] mark_current_ui_object (tentative) — FUN_8c0269e8 -> FUN_8c0c34f4 */
@@ -11940,8 +19660,15 @@ static void api_280(asb_script_t *s)   /* [280] mark_current_ui_object (tentativ
      * marker registry (`API[207]`'s target), registering/updating the
      * *currently selected* object as a marker using its own field data
      * as the record contents. Ground-truthed via FUN_8c0269e8 ->
-     * FUN_8c0c34f4. Correct empty shape already. */
+     * FUN_8c0c34f4. Correct empty shape already.
+     *
+     * **VERDRAHTET (563), und "its own field data" ist genauer als das:**
+     * `FUN_8c0269e8` legt FESTE Werte aus seinem eigenen Literalpool ab --
+     * `b = 0` (`mov #0,r5`), Vektor `(0, 0, 25)` (das 25.0 liegt bei
+     * `0x8c026a2c`), `e = 2.0` (`fldi1 fr4; fadd fr4,fr4`) und `d = 1.0`
+     * (`fldi1 fr5`). Nur der Schluessel kommt vom gewaehlten Objekt. */
     (void)s;
+    ui_marker_mark_current();
 }
 
 static void api_281(asb_script_t *s)   /* [281] unmark_current_ui_object (tentative) — FUN_8c026a3c -> FUN_8c0c3624 */
@@ -11951,8 +19678,11 @@ static void api_281(asb_script_t *s)   /* [281] unmark_current_ui_object (tentat
      * the confirmed remove-by-key call (`API[208]`'s target) — removing
      * the currently-selected object's marker from the same registry.
      * Ground-truthed via FUN_8c026a3c -> FUN_8c0c3624. Correct empty
-     * shape already. */
+     * shape already.
+     *
+     * **VERDRAHTET (563).** */
     (void)s;
+    ui_marker_unmark_current();
 }
 
 static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4  register_font(name, cols, rows, cell_w, cell_h, charset, flags) -- was "draw_formatted_text" */
@@ -12251,9 +19981,28 @@ static void api_288(asb_script_t *s)   /* [288] FUN_8c026488  register_numbered_
      * inferred by analogy rather than checked against its own real
      * caller. Ground-truthed via FUN_8c026488/FUN_8c0e9e74. No such
      * registry exists on this port, so pop the correct shape (previous
-     * stub already did this correctly — label-only fix). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_ref(s);
+     * stub already did this correctly — label-only fix).
+     *
+     * (998) GEBAUT. FUN_8c026488 ist API[287] mit einer ZAHL als Text:
+     * Pops n, Bilder, Farbe, y, x, Schrift; sprintf("%d" bei 0x8c132ea8, n);
+     * dann derselbe Allokator FUN_8c0e9e74(schrift, x, y, farbe, bilder,
+     * text, 0) wie API[287]. Einziger Aufrufer: 5060HZ.ASB, Befehl 420 --
+     * (font d2+424, 303, 360, -1, 1, var 24), eine Zahl je Bild, der
+     * Countdown des 50/60-Hz-Testbilds. HH_API288=0 = alter Stummel. */
+    int n            = asb_pop_int(s);               /* -> sprintf */
+    int frames       = asb_pop_int(s);
+    int colour       = asb_pop_int(s);
+    int y            = asb_pop_int(s);
+    int x            = asb_pop_int(s);
+    const char *font = asb_pop_str(s);
+    const char *off = getenv("HH_API288");
+    if (off && off[0] == '0') return;
+    char text[16];
+    snprintf(text, sizeof text, "%d", n);
+    if (getenv("HH_API288_TRACE"))
+        fprintf(stderr, "[api288] '%s' bei (%d, %d), %d Bild(er), Schrift %s, Bild %u\n", text, x, y, frames, font ? font : "-", (unsigned)kmyGetFrameCount());
+    asb_ensure_ui_text();
+    ui_text_push_screen_text(font, x, y, (unsigned int)colour, frames, text);
 }
 
 static void api_289(asb_script_t *s)   /* [289] init_ingame_menu(full_init) — FUN_8c026568 -> FUN_8c083bcc */
@@ -12280,8 +20029,20 @@ static void api_289(asb_script_t *s)   /* [289] init_ingame_menu(full_init) — 
      * implemented (no pause-menu UI framework exists on this port —
      * same blocker as the puzzle-minigame family). Pop the value
      * (previous stub already did — correct shape, label/comment-only
-     * fix). */
-    asb_pop_int(s);
+     * fix).
+     *
+     * **VERDRAHTET 2026-09-08, todo.md (565).** Die Absage von (564)
+     * ("ein UI-Bau, kein Verdrahten") stimmte -- also wurde gebaut:
+     * `src/pause_menu.c`. Die 95 Widgets sind aus `FUN_8c083bcc`s
+     * Aufrufen von `FUN_8c09ccac` gezogen, samt ihren Positionen; jedes
+     * ist ein gewoehnliches `.AOB` unter `OBJECT/INGAMEMENU/`. 94 von 95
+     * finden ihr Mesh im Levelarchiv (das 95., `hud\infinite`, liegt im
+     * Archiv `HEADHUNTER`).
+     *
+     * `full_init` ist genau das, wonach es aussieht: mit 1 wird der Satz
+     * neu geladen, mit 0 nicht -- und die Skripte schieben 1 im ersten
+     * Level eines Lizenzkapitels, 0 in dessen Fortsetzungen. */
+    pause_menu_init(asb_pop_int(s));
 }
 
 static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon */
@@ -12298,7 +20059,7 @@ static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon
     asb_pop_ref(s);
 }
 
-static void api_291(asb_script_t *s)   /* [291] reset_object_slot_table (tentative) — FUN_8c02678c -> FUN_8c08c47c */
+static void api_291(asb_script_t *s)   /* [291] reset_map_pool — FUN_8c02678c -> FUN_8c08c47c */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c08c47c, which zeroes 4 scalar globals plus a 20-entry
@@ -12312,8 +20073,42 @@ static void api_291(asb_script_t *s)   /* [291] reset_object_slot_table (tentati
      * small per-level object-reference table, hence "tentative". No
      * return value. Ground-truthed via FUN_8c02678c -> FUN_8c08c47c. No
      * such table exists on this port, so this stays a no-op. Correct
-     * empty shape already. */
+     * empty shape already.
+     *
+     * **VERDRAHTET 2026-09-08, todo.md (559) -- die Absage war veraltet.**
+     * Der Satz "no such table exists on this port" stimmte, als er
+     * geschrieben wurde; seit `src/map_hud.c` gebaut ist, existiert die
+     * Tabelle. Und sie ist dieselbe: `map_hud.h` fuehrt woertlich
+     * `0x8C245F74` (Objekt je Eintrag), `0x8C245038` (Flaggenbank) und
+     * `0x8C245718` (Typmarke) als die drei Reihen dieses Pools.
+     *
+     * Was `FUN_8c08c47c` tut, Feld fuer Feld:
+     *
+     *     DAT_8c14d790 = 0   der AKTIVE Eintrag
+     *     DAT_8c14d78c = 0   die Anzahl
+     *     _DAT_8c245fc8 = 0  die `MapTargetJack`-Markierung
+     *     _DAT_8c245f68 = 0  das aktive Kartenobjekt
+     *     0x8c245f74[0..19] = 0
+     *
+     * `map_hud_reset()` deckt das ab; die Ruecksetzung des aktiven
+     * Eintrags fehlte dort und ist mit (559) nachgetragen.
+     *
+     * Der Name "reset_object_slot_table (tentative)" war zu allgemein.
+     * Der Block, in dem alle 25 Literalverweise auf die beiden Tabellen
+     * liegen (`0x8c08c4cc..0x8c08cfcc`), benennt sich selbst ueber seine
+     * Strings: `IngameMenu\MapTargetTriggerDevice`, `MapTargetPrimary`,
+     * `MapTargetReference`, `MapTargetJack`, `MapOriginJack`, `Maps\Map%d`
+     * und den Fehlerstring "Map is out of range, cannot plac...". Es ist
+     * die KARTE, nicht irgendeine Objekttabelle. */
     (void)s;
+    {
+        int n = map_hud_count();
+        map_hud_reset();
+        /* Immer melden, nicht nur bei nicht-leerem Pool: sonst laesst sich
+         * "nie gerufen" nicht von "mit leerem Pool gerufen" unterscheiden,
+         * und genau das war die Frage (559). */
+        fprintf(stderr, "[map] API[291]: Pool geraeumt (%d Eintraege)\n", n);
+    }
 }
 
 static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_radar_map_instance -- confirmed: all args are map ASSET names */
@@ -12401,7 +20196,7 @@ static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0  set_radar_icon_sta
     map_hud_set_icon_state(map293, icon293);
 }
 
-static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  clear_map_target_slot(map_idx, target_idx) (tentative) */
+static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  clear_map_icon_state(icon, map_idx) */
 {
     /* DC: pops 2 ints, forwards to FUN_8c08cbd4 — traced further: reads
      * a per-map-instance pointer from a 20-slot table (indexed by the
@@ -12415,10 +20210,19 @@ static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  clear_map_target_s
      * and by table shape — plausibly "clear/hide one target icon on a
      * given map instance," the reset counterpart to `API[305]`/
      * `place_map_target_icon`. Not fully confirmed. Ground-truthed via
-     * FUN_8c026820/FUN_8c08cbd4/FUN_8c08c47c. No such map-tab system
-     * exists on this port, so pop the 2 values (previous stub already
-     * did this correctly — label-only fix). */
-    asb_pop_int(s); asb_pop_int(s);
+     * FUN_8c026820/FUN_8c08cbd4/FUN_8c08c47c.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (622). Die Absage oben („no such
+     * map-tab system") war seit dem 2026-08-20 falsch: `src/map_hud.c` IST
+     * dieses System, und API[293] laeuft seither darueber. FUN_8c08cbd4 ist
+     * der byteweise Spiegel von FUN_8c08cb60 (API[293]): 0 statt 0xfe in
+     * die Zustandsreihe, Flagge loeschen statt setzen. Pop-Reihenfolge wie
+     * bei API[293]: erst das Symbol, dann die Karte. Kein Skript im Korpus
+     * ruft es -- gefunden von `tools/stale_refusals.py`, nicht von einem
+     * Aufrufer. */
+    int icon294 = asb_pop_int(s);
+    int map294  = asb_pop_int(s);
+    map_hud_clear_icon_state(map294, icon294);
 }
 
 static void api_296(asb_script_t *s)   /* [296] FUN_8c026850  set_active_radar_map */
@@ -12512,7 +20316,7 @@ static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  set_map_region_lab
     map_hud_place_region(asb_pop_int(s), label297, v297);
 }
 
-static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0  set_map_flag_from_instance(map_idx) (tentative) */
+static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0  reveal_whole_map(map_idx) */
 {
     /* DC: pops 1 int (map instance index into the same 20-slot table
      * `API[294]` above uses), forwards to FUN_8c08cb24 — reads a `u16`
@@ -12521,10 +20325,18 @@ static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0  set_map_flag_from_
      * (`FUN_8c070f98`) with mode `1` (vs. `API[294]`'s mode `0`) — the
      * set-side counterpart. Same confirmed pause-menu MAP-tab cluster
      * context as `API[294]`. Ground-truthed via FUN_8c0268f0/
-     * FUN_8c08cb24. No such map-tab system exists on this port, so pop
-     * the value (previous stub already did this correctly — label-only
-     * fix). */
-    asb_pop_int(s);
+     * FUN_8c08cb24.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (622) -- und das „u16 field from the
+     * resolved map instance (+4, then +6)" oben hat einen Namen: `+4` ist
+     * das Modell, `model+6` die Untermeschzahl. Das Bit, das hier gesetzt
+     * wird, liegt also EINS HINTER der letzten Oberflaeche -- und genau das
+     * Bit liest der Alphaschreiber FUN_8c08ca08 beim Zeichnen als
+     * Ganzkarten-Schalter: `if (flag(bank,i) || flag(bank,count)) sichtbar`.
+     * API[298] ist damit **reveal_whole_map(map_idx)**. Die Absage („no
+     * such map-tab system") war seit `src/map_hud.c` (2026-08-20) veraltet.
+     * Kein Aufrufer im Korpus. */
+    map_hud_reveal_all(asb_pop_int(s));
 }
 
 static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition */
@@ -12541,26 +20353,71 @@ static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition
     (void)s;
 }
 
-static void api_300(asb_script_t *s)   /* [300] reset_ingame_ui_state (tentative) — FUN_8c0265c4 -> FUN_8c08cfe0 (now traced) */
+static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4  clear_ingame_menu_state -- was "reset_ingame_ui_state (tentative)" */
 {
-    /* DC: takes no VM operand — forwards into FUN_8c08cfe0 (previously
-     * untraced), a 6-statement reset: `FUN_8c08d164(0)`/`(1)` frees map-
-     * marker slots 0/1 of the confirmed radar/map-instance table
-     * (`0x8c245c68`, `API[292]`'s own pool); `DAT_8c14b738=0` +
-     * `FUN_8c0d7918(0)` are the exact 2 statements found verbatim inside
-     * the confirmed pause-menu CLOSE routine (`FUN_8c08a948`) -- forcibly
-     * clears the pause-menu-open flag and resets the sound-emitter
-     * pool's tick counter (`_DAT_8c2ce854`) to 0, just like closing the
-     * menu; `_DAT_8c245f70=1` is the exact one-shot "recompute STAT-page
-     * cache" flag read inside the pause menu's STAT tab (`FUN_8c0866a4`);
-     * `DAT_8c151490=0` clears the confirmed pending toast/flash-message
-     * flag (paired with `FUN_8c071340`, the "filofax"/PDA notification).
-     * Reads as a general "force the in-game HUD/pause-menu overlay back
-     * to a clean state" call -- 16 real corpus call sites across 9
-     * scripts, e.g. S22_GS_AS.ASB, consistent with a level/cutscene-entry
-     * cleanup. Ground-truthed via FUN_8c0265c4/FUN_8c08cfe0/
-     * FUN_8c08d164/FUN_8c08a948/FUN_8c0866a4. Correct empty shape
-     * already (label-only fix). */
+    /* DC: no VM operand. FUN_8c0265c4 forwards into FUN_8c08cfe0, which is
+     * six statements, read out of the SH-4 this pass:
+     *
+     *     FUN_8c08d164(0); FUN_8c08d164(1);
+     *     DAT_8c14b738  = 0;
+     *     _DAT_8c245f70 = 1;
+     *     DAT_8c151490  = 0;
+     *     FUN_8c0d7918(0);
+     *
+     * All six belong to ONE subsystem: the pause / in-game menu. Its OPEN
+     * path is FUN_8c08a434 (`DAT_8c14b738 = 1; FUN_8c08ad90(); ...
+     * FUN_8c0d7918(4)`), its CLOSE path FUN_8c08a948 -- and this call is a
+     * cut-down, UNCONDITIONAL repeat of the close: FUN_8c08a948 bails unless
+     * the game mode is 2, this one never checks, and it skips the camera and
+     * player-object restores the real close does. It is "the menu is gone,
+     * forget it was ever up", which fits its 16 corpus call sites across 9
+     * scripts (e.g. S22_GS_AS.ASB) at level and cutscene entry.
+     *
+     * TWO CORRECTIONS to what used to stand here:
+     *
+     * 1. The two FUN_8c08d164 calls do NOT free arbitrary "map-marker slots".
+     *    They free the two icons the MENU ITSELF places: FUN_8c08ad90 (from
+     *    the open path) claims slot 0 with `IngameMenu\MapTargetJack` at the
+     *    player position and slot 1 with `IngameMenu\MapTargetPrimary`. That
+     *    is also the answer to the open question map_hud.h carried about why
+     *    API[305]'s script-facing search starts at slot 3.
+     *
+     * 2. FUN_8c0d7918(0) does NOT reset a "tick counter". `_DAT_8c2ce854` is
+     *    a global VOICE-PRIORITY FLOOR: FUN_8c0d2a70 stops any voice whose
+     *    own priority (`record+0x4a`, the same short it uses everywhere else
+     *    to pick the lowest-priority voice to steal) is below it. Every
+     *    writer in the ROM passes 0 or 4 and nothing else -- 4 on menu open,
+     *    0 on menu close -- so it ducks world audio while the menu is up.
+     *    A tick counter is never set to 4.
+     *
+     * WHY IT STAYS INERT -- all five are writes with no reader here, checked
+     * one by one rather than assumed:
+     *   - `DAT_8c14b738` is the menu-open flag; the pause menu exists since
+     *     (565) (src/pause_menu.c), but its open state is DERIVED from game
+     *     mode 2 every tick, not stored -- clearing a flag the next tick
+     *     recomputes changes nothing (stale "no pause menu" text corrected
+     *     2026-09-16, (689)).
+     *   - `_DAT_8c245f70` arms a recompute of the menu's STAT page, which
+     *     this port has no equivalent of either.
+     *   - `DAT_8c151490` gates the "filofax"/PDA popup (FUN_8c071340 opens it
+     *     and clears the same flag); no such overlay exists on this port --
+     *     nor on the DC: (838) the opener FUN_8c08a1c0 is EMPTY in the retail
+     *     ROM, so the popup never appears there either.
+     *   - the priority floor needs a per-emitter priority, and
+     *     positional_audio.c's pool has none -- and nothing on this port
+     *     would ever raise the floor, so releasing it cannot change a sound.
+     *   - the two icon releases look implementable (map_hud.c owns that exact
+     *     16-slot pool) and are NOT, for a reason worth stating: this port
+     *     never claims slots 0 or 1. It draws the player's mark straight from
+     *     his world coordinates in map_hud.c's overlay instead of through the
+     *     pool, and it has no menu to run FUN_8c08ad90's open path. Wiring
+     *     the two calls would add statements that provably cannot change
+     *     anything -- see map_hud.h's icon-table block.
+     *
+     * INERT: geprueft 2026-09-08 (todo.md 564). Die Begruendung darueber
+     * geht die sechs Anweisungen einzeln durch und war schon vollstaendig;
+     * ihr fehlte nur diese Marke, damit `tools/stale_refusals.py` sie nicht
+     * beim naechsten Durchgang wieder vorlegt. */
     (void)s;
 }
 
@@ -12632,10 +20489,24 @@ static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 -> FUN_8c083658 */
      * B01-04/C01-04) as a plausible subset of the 31-slot capacity (room
      * for non-license achievements too; not confirmed this table is
      * License-specific rather than a general achievement/unlock system).
-     * Ground-truthed via FUN_8c026614 -> FUN_8c083658. Not implemented
-     * (no achievement/notification system exists on this port); pop both
-     * values only, matching the DC's own arg count (already correct). */
-    asb_pop_int(s); asb_pop_int(s);
+     * BERICHTIGT 2026-09-09, todo.md (594): `DAT_8c14d7b4` ist KEINE
+     * Erfolgs-/Lizenztabelle. Es ist die ZIELLISTE des DATA-Reiters --
+     * 31 Eintraege, Schrittweite 0x14, Feld +0x08 der Dateiname
+     * `Objective\<NAME>.txt`, gezeichnet von `FUN_8c086326` in einem
+     * Zehnzeilenfenster (siehe src/objectives.c). Das Etikett
+     * "achievement/license-challenge" kam aus der ZAHL der LICENCE_*-
+     * Ordner, nicht aus der Funktion -- genau die Fehlerklasse aus
+     * [[project_api_name_is_not_evidence]].
+     *
+     * Und die zweite Notiz -- Bank 0xc0 sei folgenlos, "0 bit(s) in use"
+     * -- mass die FLAGGENBANK. Die Wirkung liegt in der TABELLE: API[302]
+     * hat 30 Aufrufstellen, API[303] hat 40. Ein Nullergebnis ueber EINEN
+     * Kanal sagt nichts ueber einen anderen.
+     *
+     * IMPLEMENTIERT: `objectives_api_unlock(index, reset_all)`. */
+    int reset302 = asb_pop_int(s);
+    int idx302   = asb_pop_int(s);
+    objectives_api_unlock(idx302, reset302);
 }
 
 static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 -> FUN_8c083772 */
@@ -12654,8 +20525,14 @@ static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 -> FUN_8c083772 */
      * setzt oder prueft sie, weder ueber `API[272]` noch `API[273]`. Ihre
      * Leser sind die Missionsziel-/Journalanzeige, die dieser Port nicht
      * hat.
+     *
+     * **BERICHTIGT 2026-09-09, todo.md (594).** Beides ist ueberholt: die
+     * Anzeige gibt es jetzt (`src/objectives.c`, `src/pause_menu.c`), und
+     * die Zaehlung ueber die Flaggenbank war das falsche Mass -- diese API
+     * hat 40 Aufrufstellen im Korpus. IMPLEMENTIERT als
+     * `objectives_api_clear(index)`.
      */
-    asb_pop_int(s);
+    objectives_api_clear(asb_pop_int(s));
 }
 
 static void api_304(asb_script_t *s)   /* [304] FUN_8c026668  update_lockon_reticle_position(target_idx, x, y) (tentative) */
@@ -12742,7 +20619,7 @@ static void api_305(asb_script_t *s)   /* [305] FUN_8c026914  place_map_target_i
     map_hud_place_icon(x305, z305, kind305, a3_305, a5_305);
 }
 
-static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c  set_global_8c24440c (tentative, low confidence) */
+static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c  set_next_level_spawn_shadow -- feldgleicher Schatten von API[234], ohne Leser */
 {
     /* DC: pops 4 floats, forwards them (after an FUN_8c123e20 utility
      * call, called elsewhere in this file as a side-effect-only
@@ -12753,11 +20630,58 @@ static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c  set_global_8c24440
      * pass — flagged low confidence on the field's actual meaning. 1
      * real corpus call site (`S27_HQ_1.ASB`). Ground-truthed via
      * FUN_8c02696c/FUN_8c08b7c8. Pop the 4 values (previous stub
-     * already did this correctly — label-only fix). */
+     * already did this correctly — label-only fix).
+     *
+     * DER "READER" IST KEINER (todo.md 527). Literalsuche ueber das
+     * Rohabbild nach `0x8c24440c` findet **zwei** Stellen: `0x8c08b800`
+     * (`FUN_8c08b7c8`, der Schreiber, den diese API ruft) und
+     * `0x8c095258` in `FUN_8c094e6c` -- und dort steht
+     * `_DAT_8c24440c = CONCAT44(...)`, also ebenfalls ein SCHREIBEN.
+     *
+     * INERT: zwei Schreiber, **kein Leser** im ganzen ausgelieferten
+     * Abbild. Dieselbe Gestalt wie `_DAT_8c2e1d6c` (todo.md 524) und
+     * `_DAT_8c25c104` (509) -- ein Global, das gefuellt und nie gelesen
+     * wird. Das ist die dritte Fundstelle dieser Art in einer Sitzung und
+     * ein staerkerer Grund als "low confidence": nicht unklar, sondern
+     * folgenlos.
+     *
+     * **WAS ES IST, todo.md (551).** "Folgenlos" stimmt weiter, "unklar"
+     * nicht mehr. `0x8c24440c` ist nicht ein einzelnes Global, sondern das
+     * VIERTE WORT eines 16-Byte-Satzes, dessen Basis `0x8c244400` ist:
+     * `FUN_8c08b7c8` kopiert erst drei Floats per `FUN_8c123e20` nach
+     * `0x8c244400` und legt dann `fr4` auf `0x8c24440c`. Also Vektor plus
+     * Skalar.
+     *
+     * Und dieser Satz ist der **feldgleiche Schatten** des Satzes, den
+     * `API[234]` fuellt. Der lebende liegt bei `0x8c248360`:
+     *
+     *     0x8c248360  Flagge "steht an"      (API[234] setzt sie auf 1)
+     *     0x8c248364  Skalar
+     *     0x8c248368  Vektor (3 Float)
+     *     0x8c248374  Skalar
+     *
+     * `FUN_8c0957b4` schreibt ihn, `FUN_8c09568c` wendet ihn an -- und
+     * zwar je nach Spielmodus (`FUN_8c073980`): Modus 6 (MOTORBIKE) nach
+     * `_DAT_8c2e1570+8`, Modus 5 woandershin. Der lebende Satz hat **acht**
+     * Literalverweise je Feld; der Schatten zwei, beide Schreiber.
+     *
+     * Die Kopie laeuft nur in eine Richtung: `FUN_8c094e6c` (die
+     * Levelinitialisierung) macht
+     * `memcpy(0x8c244400 <- 0x8c248368, 12); [0x8c24440c] = [0x8c248374]`
+     * -- der Schatten wird aus dem lebenden Satz GESAETIGT und danach von
+     * dieser API ueberschrieben. Niemand liest ihn je zurueck.
+     *
+     * Die einzige Aufrufstelle im Korpus passt dazu: `S27_HQ_1.ASB`
+     * schiebt `-11774`, `298`, `539`, `0` -- Weltkoordinaten plus eine
+     * Null, dieselbe Gestalt wie `API[234]`s (x, y, z, yaw).
+     *
+     * Bleibt inert, und zwar jetzt aus einem genauen Grund: das Ziel ist
+     * ein toter Zwilling. Wer die Startposition setzen will, nimmt
+     * `API[234]`. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  init_boss_defeated_banner (tentative) */
+static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  new_game_reset_hero -- was "init_boss_defeated_banner" */
 {
     /* DC: takes no VM operand — writes the same globals referenced by
      * FUN_8c0b4306's singular fixed-actor 3-stage death pipeline
@@ -12766,8 +20690,33 @@ static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  init_boss_defeated
      * pure side effects. Ground-truthed via FUN_8c026a5c (todo.md's
      * "Block 2 deep pass, batch 15" find). That boss/credits-sequence
      * system isn't modeled on this port, so there's nothing to
-     * trigger — correct empty shape already. */
+     * trigger — correct empty shape already.
+     *
+     * WRONG, corrected (782): this is the NEW-GAME reset of the hero, and
+     * its only caller is MAINMENU\NEWGAME.ASB (loaded by MAINMENU.ASB's
+     * init through API[160]), which calls it first and then hands out the
+     * starting kit through API[311].  From the opcodes -- the decompile is
+     * FPU noise, which is where "fixed constants for a banner" came from:
+     *     ctx+0x9c (hp)  = 100.0   (0x8c026a9c)     ctx+0x98 (max) = hp
+     *     ctx+0xa0       = 0       (the armour pool FUN_8c112676 drains)
+     *     ctx+0xa4       = 50.0    (0x8c026aac; reader not identified)
+     *     FUN_8c11256a   the hero's 11 weapon records (0x8c2e1e3c, 11x0x48) zeroed
+     *     FUN_8c08f13c   inventory: 256 slots, the 5 ammo pools, the
+     *                    weapon records again, the id->slot map to -1
+     *     FUN_8c073ef4   three statistics counters (0x8c2388dc/e8/ec) + FUN_8c073ee4
+     * Built: health 100 of 100 (player_hp.c -- which also settles that
+     * module's "100 is a placeholder": it is the DC's number) and the
+     * inventory reset.  Not built, named: the armour pool and +0xa4 have no
+     * port copy, the weapon records are player_fire.c's own, the three
+     * counters have no reader here. */
     (void)s;
+    player_hp_set_max(100.0f);
+    player_hp_heal(100.0f);
+    player_hp_armour_reset();           /* (807) ctx+0xa0 = 0, ctx+0xa4 = 50 */
+    hero_weapon_new_game();             /* (807) FUN_8c11256a: the magazines zeroed */
+    inventory_reset();
+    fprintf(stderr, "[asb] new_game_reset: hero health %.0f of %.0f, inventory cleared (FUN_8c026a5c)\n",
+            (double)player_hp_get(), (double)player_hp_max());
 }
 
 static void api_308(asb_script_t *s)   /* [308] FUN_8c026ac0  boss_actor_query(value) -> result (tentative) */
@@ -13003,7 +20952,7 @@ static void api_318(asb_script_t *s)   /* [318] test_boss_sequence_flag(index) -
     asb_push_int(s, 0);
 }
 
-static void api_319(asb_script_t *s)   /* [319] select_resource_ui_row(resource_id) (tentative) — FUN_8c026cf4 -> FUN_8c08feb4 */
+static void api_319(asb_script_t *s)   /* [319] select_weapon_by_item(item_id) — FUN_8c026cf4 -> FUN_8c08feb4 */
 {
     /* DC: pops 1 int (resource_id), forwards it to FUN_8c08feb4. A
      * special `-1` clears the current selection (`FUN_8c1020b4
@@ -13020,8 +20969,28 @@ static void api_319(asb_script_t *s)   /* [319] select_resource_ui_row(resource_
      * system to a display/selection UI. Discarded return value (the
      * wrapper never pushes it). Ground-truthed via FUN_8c026cf4 ->
      * FUN_8c08feb4. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.); no such UI exists on this port. */
-    asb_pop_int(s);
+     * bug class as API[397] etc.); no such UI exists on this port.
+     *
+     * INERT: geprueft 2026-09-08 (todo.md 564). `inventory.c` gibt es, und
+     * die Ressourcengrenztabelle liest `API[313]` auch -- aber was diese
+     * API setzt, ist eine AUSWAHL in einer Zeilenliste (`DAT_8c150df8`
+     * plus, bei Treffern in der 11er-Tabelle, `FUN_8c1020b4` auf den
+     * Textkontext `0x8c2e1a14`). Ihr einziger Verbraucher ist die
+     * Darstellung dieser Liste, und die gibt es hier nicht. Eine
+     * Auswahlnummer abzulegen, die niemand liest, hoebe Balken 3 ohne
+     * Wirkung -- dieselbe Grenze wie bei `API[51]`.
+     *
+     * KORRIGIERT (795): `0x8c2e1a14` ist der HELDENKONTEXT, kein Textkontext,
+     * und `FUN_8c1020b4(held, w)` waehlt Jacks WAFFE (ctx+0x1ac = w,
+     * ctx+0x1b0 = neu ausruesten). Das hier ist die Waffenwahl ueber die
+     * Gegenstandsnummer: NEWGAME.ASB ruft sie mit 2 -> BlackGuardian, die
+     * waffenlosen Level mit -1. Die Zeilenauswahl DAT_8c150df8 bleibt
+     * ungebaut, die Wirkung hat jetzt einen Verbraucher: hero_weapon.c. */
+    int id = asb_pop_int(s);
+    int ok = hero_weapon_select_item(id);
+    if (getenv("HH_WEAPON_TRACE"))
+        fprintf(stderr, "[asb] API[319] select weapon by item %d -> %s, weapon %d\n",
+                id, ok ? "done" : "refused", hero_weapon_current());
 }
 
 static void api_320(asb_script_t *s)   /* [320] FUN_8c026d7e  find_item_index_by_object_handle */
@@ -13256,9 +21225,22 @@ static void api_327(asb_script_t *s)   /* [327] show_multiline_message(text_ref)
      * Ground-truthed via FUN_8c027094 -> FUN_8c0c83b8 -> FUN_8c0c8130.
      * No message-box system exists on this port, so this stays a no-op.
      * Pop the ref and push a 0 sentinel (previous stub did neither —
-     * same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * same bug class as API[397] etc.).
+     *
+     * (985) KORREKTUR: kein Meldungskasten, sondern eine AUSWAHLABFRAGE --
+     * Modus 8 ist der Listenzeichner des Debugmenues, hier mit der
+     * Spielschrift.  Titel vor dem ersten ':', jede weitere Strecke eine
+     * Option; die Rueckgabe ist die gewaehlte Option ab 1 (Abbruch = die
+     * letzte), nicht die Zeilenzahl.  S27_HQ_2 fragt "DO YOU WANT TO CLIMB
+     * THE ROPE:YES:NO:" und ruft bei 1 API[229]('E2_HQ_3_Shaft') -- mit dem
+     * alten Stummel (0) kam Jack nie das Seil hinauf.  Ablauf und Belege:
+     * src/choice_menu.h.  HH_API327=0 = Kontrollarm. */
+    const char *text = asb_pop_str(s);
+    const char *off = getenv("HH_API327");
+    if (off && off[0] == '0') { asb_push_int(s, 0); return; }
+    asb_ensure_ui_text();
+    choice_menu_init();
+    if (!choice_menu_open(s, text)) asb_push_int(s, 0);
 }
 
 static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8  activate_crate_grid */
@@ -13564,6 +21546,7 @@ void asb_target_records_reset(void)
 {
     memset(g_target_records, 0, sizeof(g_target_records));
     g_target_record_count = 0;
+    hero_target_reset();          /* (792) the chain holds record indices */
 }
 
 /* Is this object currently targetable? -1 when it has no record at all, which
@@ -13587,6 +21570,46 @@ int asb_target_params(int owner, int *cls, int *audience, float *range, float *w
     return 1;
 }
 
+/* One record per object, because the DC reaches it through a single
+ * pointer at obj+0x1ec -- a second create for the same object overwrites
+ * rather than appends.  Returns the index, -1 when the registry is full. */
+int asb_target_record_add(int owner, int cls, int enabled, int audience,
+                          float range, float weight)
+{
+    AsbTargetRecord *r = asb_target_find(owner);
+    if (!r) {
+        if (g_target_record_count >= ASB_TARGET_RECORDS_MAX) {
+            fprintf(stderr, "[asb] create_target_record: registry full, object %d dropped\n", owner);
+            return -1;
+        }
+        r = &g_target_records[g_target_record_count++];
+        r->used  = 1;
+        r->owner = owner;
+    }
+    r->cls      = cls;
+    r->enabled  = enabled;
+    r->audience = audience;
+    r->range    = range;
+    r->weight   = weight;
+    return (int)(r - g_target_records);
+}
+
+int asb_target_record_count(void) { return g_target_record_count; }
+
+int asb_target_record_info(int i, int *owner, int *cls, int *enabled,
+                           int *audience, float *range, float *weight)
+{
+    if (i < 0 || i >= g_target_record_count || !g_target_records[i].used) return 0;
+    const AsbTargetRecord *r = &g_target_records[i];
+    if (owner)    *owner    = r->owner;
+    if (cls)      *cls      = r->cls;
+    if (enabled)  *enabled  = r->enabled;
+    if (audience) *audience = r->audience;
+    if (range)    *range    = r->range;
+    if (weight)   *weight   = r->weight;
+    return 1;
+}
+
 static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_target_record */
 {
     /* Push order (LIFO, so reverse of the pops below), verified against
@@ -13604,24 +21627,7 @@ static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_target_reco
     int   enabled  = asb_pop_int(s);    /* r5  -> +0x04  always 1 here    */
     int   cls      = asb_pop_int(s);    /* r4  -> +0x00  class 1 / 2 / 4  */
 
-    /* One record per object, because the DC reaches it through a single
-     * pointer at obj+0x1ec -- a second create for the same object
-     * overwrites rather than appends. */
-    AsbTargetRecord *r = asb_target_find(owner);
-    if (!r) {
-        if (g_target_record_count >= ASB_TARGET_RECORDS_MAX) {
-            fprintf(stderr, "[asb] create_target_record: registry full, object %d dropped\n", owner);
-            return;
-        }
-        r = &g_target_records[g_target_record_count++];
-        r->used  = 1;
-        r->owner = owner;
-    }
-    r->cls      = cls;
-    r->enabled  = enabled;
-    r->audience = audience;
-    r->range    = range;
-    r->weight   = weight;
+    if (asb_target_record_add(owner, cls, enabled, audience, range, weight) < 0) return;
 
     /* First few only: the corpus creates ~193 of these per level, and one
      * line each would drown the log. */
@@ -13697,7 +21703,20 @@ static void api_335(asb_script_t *s)   /* [335] FUN_8c027190  noop_335 (confirme
     (void)s;
 }
 
-static void api_336(asb_script_t *s)   /* [336] FUN_8c02719a  pop_float_discard */
+/* [336] FUN_8c02719a -- holt einen Float und wirft ihn weg. Hohl in der ROM.
+ *
+ *     add #-8,r15 ; mov.l r4,@(4,r15)
+ *     jsr   FUN_8c0dc178        <- pop_float
+ *     fmov.s fr0,@r15           <- in eine Ortsvariable, die niemand liest
+ *     add #8,r15 ; lds.l @r15+,pr ; rts
+ *
+ * (Die letzte Zeile ist `0xff0a`; capstone kann sie nicht dekodieren --
+ * SH-4 `FMOV.S FRm,@Rn` = `1111 nnnn mmmm 1010`, hier n=15, m=0. Bei FPU
+ * luegt nicht nur Ghidra.)
+ *
+ * Der 8-Byte-Rahmen ist Skriptzeiger plus dieser eine tote Zwischenwert --
+ * dieselbe Gestalt wie API[385]. Aufrufstellen im Korpus: keine. */
+static void api_336(asb_script_t *s)
 {
     asb_pop_float(s);
 }
@@ -14069,7 +22088,13 @@ static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4  init_objective_ind
      * pointer into FUN_8c08188c, the already-documented objective/
      * waypoint indicator-widget spawner (8 IndicatorItem + matching
      * IndicatorBG icon pairs). Ground-truthed via FUN_8c0271e4. No HUD
-     * system exists on this port, so correct empty shape already. */
+     * system exists on this port, so correct empty shape already.
+     *
+     * INERT: geprueft 2026-09-30 (todo.md 775). "No HUD system" ist
+     * ueberholt -- indicator.c und use_prompt.c sind die beiden Tabellen,
+     * die FUN_8c08188c fuellt. Aber beide bauen ihre Widgets im Port beim
+     * ersten Gebrauch selbst, und der einzige Aufrufer ist HEADHUNTER.ASB,
+     * einmal beim Spielstart. Ein Aufruf hier aenderte nichts. */
     (void)s;
 }
 
@@ -14108,26 +22133,36 @@ static void api_349(asb_script_t *s)   /* [349] show_indicator(id, x, y, text_id
                          t349 ? locale_table_row("STRING_COLLECTION", t349) : NULL);
 }
 
-static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0  register_target_marker(value) (tentative, low confidence) */
+static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0  show_item_use_prompt(gegenstand) */
 {
-    /* DC: pops 1 int, forwards to FUN_8c082b48 — allocates a slot in a
-     * small pool (`FUN_8c0817e8` free-slot search, 0x2c-byte stride),
-     * storing the popped value as an id/handle, a fixed 20-frame
-     * duration, a squared radius/size (computed from 2 globals), a
-     * default RGB-looking color triple (3 more globals), and an active
-     * flag. Separately, writes the popped value (as `u16`) into slot
-     * `+8` of a "current target" object's own `+0x1a8` `{count,array}`
-     * sub-array — the SAME generic per-object broadcast array
-     * `API[26]`'s writeup already documented (there filled in bulk;
-     * here written to one specific slot instead). Reads as registering
-     * a timed, colored marker/indicator tied to a specific target
-     * object — plausibly a radar blip, waypoint marker, or floating
-     * damage/status indicator, not disambiguated. 7 real corpus call
-     * sites e.g. `ANGELA_F1_AS.ASB`/`S22_GS_AS.ASB`. Ground-truthed via
-     * FUN_8c0272d0/FUN_8c082b48. No such marker system exists on this
-     * port, so pop the value (previous stub already did this correctly
-     * — label-only fix). */
-    asb_pop_int(s);
+    /* (752) GEBAUT, und das Etikett war `register_target_marker (tentative,
+     * low confidence)` mit der Absage "No such marker system exists on this
+     * port". Beides faellt, und die Antwort stand im Nachbarn:
+     * `FUN_8c0272d0` leitet auf **`FUN_8c082b48`** weiter -- und genau diese
+     * Adresse steht seit ihrer Entstehung in `use_prompt.h`:
+     *
+     *     FUN_8c082b48(icon)   life = 20, mode = 1, caption = 0
+     *
+     * Also der **Benutzungshinweis** in seiner bildlosen Form: `Hud\Use_bg`
+     * als Platte, darauf das `IndicatorItem` mit dem TEXA-Bild `icon`, 20
+     * Bilder lang. `use_prompt_show_icon()` gibt es gebaut und ungenutzt.
+     *
+     * Was die Zahl ist, sagt das Korpus: 22 Aufrufe in 12 Skripten, alle mit
+     * einem LITERAL zwischen 22 und 86, fast alle verschieden -- und in
+     * `SXX_LAB_ZWEIBERGS_AS` steht direkt hinter `API[350](74)` ein
+     * `API[312](74, 1)` = `consume_resource`. Es ist eine
+     * **Gegenstandskennung**, und der Hinweis zeigt dessen Symbol aus dem
+     * TEXA-Satz `InvItems`.
+     *
+     * (Der alte Kommentar nannte "7 real corpus call sites" -- gezaehlt vor
+     * der Entdopplung aus (748), und auch danach sind es 22.)
+     *
+     * NICHT gebaut ist die zweite Haelfte: die DC schreibt den Wert
+     * ausserdem als u16 in Platz +8 des `+0x1a8`-Satzes des aktuellen
+     * Zielobjekts -- jener Zustandssatz JE OBERFLAECHE aus (564), den dieser
+     * Port nicht fuehrt. */
+    int item350 = asb_pop_int(s);
+    use_prompt_show_icon(item350);
 }
 
 static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message_box */
@@ -14345,6 +22380,9 @@ static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  stop_all_stream_sl
      * inventory or VMU operation -- the still-earlier "inventory_op"
      * guess this row already retracted stays retracted; this just fixes
      * *what* FUN_8c02b920 actually closes. No audio-streaming system
+     * INERT: 0 Aufrufstellen im Korpus; die 4 Stream-Handles bei 0x8c18af28
+     * gibt es hier nicht -- geprueft 2026-09-12 (Treffer „inventory" stammt
+     * aus der zurueckgezogenen Vermutung im selben Kommentar), todo.md (623).
      * exists on this port, so a no-op is the actually-correct behavior
      * here, not just an unimplemented stub. */
     (void)s;
@@ -14436,6 +22474,14 @@ static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc  pop_int_discard (c
      * no return value — a pop-and-discard no-op. Ground-truthed via
      * FUN_8c02abbc. Pop the value (previous stub popped nothing — same
      * bug class as API[397] etc.). */
+    /* NICHT untaetig -- VOLLSTAENDIG (todo.md 490). FUN_8c02abbc ist zehn
+     * Instruktionen: Prolog, ein `jsr FUN_8c0dc150` (Ganzzahl-Pop), das
+     * Ergebnis in den EIGENEN Stapelrahmen (tote lokale Variable, das
+     * uebliche Compilerbild fuer `int unused = pop();`), Epilog. Kein
+     * Speicherschreibvorgang, kein zweiter Aufruf -- der Wert wird
+     * weggeworfen. Mehr tut die DC-Funktion nicht, diese Zeile IST die
+     * Umsetzung. Stand nur auf der Arbeitsliste, weil Balken 3 einen
+     * reinen Pop grundsaetzlich als Platzhalter wertet. */
     asb_pop_int(s);
 }
 
@@ -14521,9 +22567,29 @@ static void api_363(asb_script_t *s)   /* [363] set_stream_pending_value2 (tenta
      * original implementation only popped the float). Ground-truthed via
      * FUN_8c027508/FUN_8c02e488/FUN_8c02b804; see API[356]/[364] above
      * for the shared crossfade primitive. No ADX audio-streaming system
-     * exists on this port. */
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * exists on this port.
+     *
+     * (927) NACHGELESEN: FUN_8c027508 poppt Pegel (Float) dann Platz und
+     * ruft FUN_8c02e488(pegel, platz) -> FUN_8c02b804 -- denselben Weg, den
+     * die Musikblende FUN_8c09f1dc nimmt. Geschrieben wird der PEGEL
+     * 0x8c1f5274[platz] (API[364] schreibt den Abzug 0x8c1f5284[platz]).
+     * Der Pegel hat keinen anderen Schreiber als FUN_8c02b804 (Literalsuche:
+     * 0x8c02b4cc ist eine Debugausgabe, 0x8c02b854/8e4 der Rechner selbst).
+     *
+     * INERT: alle 4 Korpusstellen (LEILA_OFFICE_AS 2x, S28_30_HQ_4_AS 2x)
+     * rufen (Platz 3, 1,0) -- den Cutscene-Ruf auf vollen Pegel, unmittelbar
+     * nach dessen Start (API[359]). Der Port spielt Platz 3 mit vollem
+     * Pegel; der einzige vorkommende Wert aendert also nichts. */
+    /* (1117) GEBAUT: set_stream_level(platz, pegel).  FUN_8c02e488 ist
+     * derselbe Setzer, den die Musik (Plaetze 0-2, jedes Bild) und die
+     * Cutscene-Tonspur (Platz 3, 0x8c04b7fa) rufen; der Pegel bleibt stehen
+     * (positional_audio.h).  Korpus: 4x (3, 1.0) in LEILA_OFFICE_AS und
+     * S28_30_HQ_4_AS, jeweils zwischen API[359](3, Name) und API[353](3).
+     * Plaetze 0-2 ueberschreibt die Musik im naechsten Bild; nur Platz 3
+     * wird hier gesetzt. */
+    float level = asb_pop_float(s);
+    int   slot  = asb_pop_int(s);
+    if (slot == 3) pos_audio_2d_set_gain(level);
 }
 
 static void api_364(asb_script_t *s)   /* [364] set_audio_stream_fade (tentative, corrected) — FUN_8c02753c -> FUN_8c02e4f8 -> FUN_8c02b8b8 -> FUN_8c02b804 */
@@ -14556,13 +22622,41 @@ static void api_364(asb_script_t *s)   /* [364] set_audio_stream_fade (tentative
      * assume VMU or audio for them without re-tracing. No ADX audio-
      * streaming system exists on this port, so pop the 2 values to keep
      * the stack balanced (previous stub already did this correctly —
-     * label-only fix). */
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * label-only fix).
+     *
+     * GELESEN 2026-09-30 (fuer den, der es baut): FUN_8c02b804(pegel, k)
+     * rechnet  0x8c1f5274[k] = pegel;
+     *          wirksam = pegel * (1 - 0x8c1f5284[k]) * *(float*)0x8c14870c;
+     *          daempfung = wirksam == 0 ? -960 : max(-960, FUN_8c1244b8(wirksam) * K)
+     * -- der Wert HIER ist also ein ABZUG: 0 = volle Lautstaerke, 0,5 =
+     * halb, 1 = stumm. Einziger Aufrufer LEILA_OFFICE_AS (12x): Kanaele 0-2
+     * auf 0,5 waehrend die Empfangsdame spricht (Platz 3, stella602_xx),
+     * danach zurueck auf 0. Offen vor dem Bau: welche Port-Streams die
+     * ADXT-Kanaele 0-2 sind (Musik aus API[609], Atmo?). INERT bis dahin. */
+    /* (873) GEBAUT. Die Plaetze stehen seit (449) in positional_audio.h:
+     * 0/1 Musik, 2 Alarmperkussion, 3 Cutscene-Ruf (FUN_8c02b292/210/77c
+     * und ihre Aufrufer). Die Musik geht auf der DC durch genau diese
+     * Rechnung (`FUN_8c09f1dc` -> `FUN_8c02e488(pegel, platz)` ->
+     * `FUN_8c02b804`), also ist der Abzug ein weiterer FAKTOR des
+     * Musikpegels, kein zweiter Schreiber -- siehe music_fade.h. Platz 2
+     * wird gespeichert; der Port spielt keine Alarmperkussion. */
+    float amount = asb_pop_float(s);
+    int   slot   = asb_pop_int(s);
+    music_fade_set_duck(slot, amount);
+    a64SetMusicVolume(music_fade_volume255());
+    static int quiet = 0;
+    if (quiet < 12) {
+        quiet++;
+        fprintf(stderr, "[music] API[364]: Platz %d Abzug %.2f -> Musikpegel %d/255\n",
+                slot, (double)amount, music_fade_volume255());
+    }
 }
 
 static void api_365(asb_script_t *s)   /* [365] FUN_8c027498  push_minus1 */
 {
+    /* VOLLSTAENDIG, nicht untaetig (todo.md 489) -- wie api_076: zehn
+     * Instruktionen, `mov #-1,r4` und `jsr FUN_8c0dc18a`, sonst nichts.
+     * Mehr tut die DC-Funktion nicht. */
     asb_push_int(s, -1);
 }
 
@@ -14886,11 +22980,20 @@ static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emi
 
 static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */
 {
+    /* NICHT untaetig -- VOLLSTAENDIG (todo.md 490). FUN_8c02785e ist zehn
+     * Instruktionen: Prolog, ein `jsr FUN_8c0dc150` (Ganzzahl-Pop), das
+     * Ergebnis in den EIGENEN Stapelrahmen (tote lokale Variable, das
+     * uebliche Compilerbild fuer `int unused = pop();`), Epilog. Kein
+     * Speicherschreibvorgang, kein zweiter Aufruf -- der Wert wird
+     * weggeworfen. Mehr tut die DC-Funktion nicht, diese Zeile IST die
+     * Umsetzung. Stand nur auf der Arbeitsliste, weil Balken 3 einen
+     * reinen Pop grundsaetzlich als Platzhalter wertet. */
     asb_pop_int(s);
 }
 
 static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks — FUN_8c02787c -> FUN_8c074160 */
 {
+    footsteps_clear_tiers();   /* (715) FUN_8c074160 memsets the material table first */
     /* DC: FUN_8c02787c is a thin forwarder into FUN_8c074160(void) — the
      * "param_1" in the wrapper's decompile is decompiler noise, the real
      * target takes no argument. FUN_8c074160 first memsets (via
@@ -14921,6 +23024,18 @@ static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks �
      * den Pfad. Die vier Proben liegen uebrigens wirklich vor
      * (`SAMPLES/MENU/INPUTOK.ADP` usw., in 103 der 113 Archive): es fehlt
      * der Verbraucher, nicht das Material.
+     *
+     * BERICHTIGT 2026-09-12, todo.md (625): Grund (1) ist veraltet -- das
+     * Pausenmenue GIBT es (`src/pause_menu.c`). Nur aendert das nichts:
+     * die Leser von `cache[0x26]` (`_DAT_8c24011c`) sind FUN_8c0f024c und
+     * FUN_8c11a6f0 (Titel-/Hauptmenue), FUN_8c0eecea (Optionsseite),
+     * FUN_8c0aa328 (das Verschluesselungscode-Raetsel: Spalte = Slot 0
+     * InputHorizontal, Zeile = Slot 1 InputVertical, Bestaetigen = Slot 2
+     * InputOk) sowie FUN_8c03149c/FUN_8c11a362; das Pausenmenue selbst
+     * (FUN_8c083xxx-8c088xxx) spielt aus dieser Gruppe NICHTS -- die einzige
+     * Klangstelle dort ist Gruppe 0x27 in FUN_8c083658 (624).
+     * INERT: die Verbraucher der Gruppe 0x26 -- Titelbildschirm, Optionsseite,
+     * Code-Raetsel -- sind hier nicht gebaut; das Pausenmenue braucht sie nicht.
      */
     (void)s;
 }
@@ -15073,10 +23188,13 @@ static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4  enable_material_so
      *   (6,2) x16  wood, cheap set         (5,1) x3  water, full set
      *   (11,1) x3  registers the `Lab\LBCold2` looping .SEQ
      *
-     * Not wired: this port has no material-keyed footstep system at all
-     * (positional_audio.c plays .ADP files directly), so the pop shape
-     * was and remains the whole implementation. */
-    asb_pop_int(s); asb_pop_int(s);
+     * (715) WIRED: footsteps.c (658) keys Jack's steps by the .ACT material
+     * and now takes the tier from this table instead of probing the archive
+     * -- tier 0 leaves a material silent, as an unregistered bank does. */
+    int tier = asb_pop_int(s); int material = asb_pop_int(s);
+    footsteps_set_material_tier((unsigned)material, tier);
+    if (getenv("HH_FOOTSTEP_TRACE"))
+        fprintf(stderr, "[footsteps] API[378]: material %d -> tier %d\n", material, tier);
 }
 
 
@@ -15184,6 +23302,7 @@ static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  sound_group_enable
      * Pop shape (LIFO): an, bit. */
     int on  = asb_pop_int(s);
     int bit = asb_pop_int(s);
+    if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[asb] API[380] Klangbit %d -> %d\n", bit, on);
     pos_audio_group_set(bit, on);
 }
 
@@ -15217,7 +23336,11 @@ static void api_384(asb_script_t *s)   /* [384] FUN_8c02924c  set_audio_listener
     g_audio_listener_mode = 2;
 }
 
-static void api_385(asb_script_t *s)   /* [385] FUN_8c027954  pop_ref */
+/* [385] FUN_8c027954 -- holt eine Referenz und wirft sie weg. Hohl in der ROM.
+ * Gleiche Gestalt wie API[336], nur mit `mov.l r0,@r15` statt `fmov.s`:
+ * `FUN_8c0dc162` (pop), Ergebnis in eine Ortsvariable, die niemand liest,
+ * Rahmen frei, `rts`. Aufrufstellen im Korpus: keine. */
+static void api_385(asb_script_t *s)
 {
     asb_pop_ref(s);
 }
@@ -15226,9 +23349,10 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(leve
 {
     /* DC: pops (duration_frames, target_value) and forwards to
      * FUN_8c0c8a78(target_value, 0, duration_frames): if `duration==0`,
-     * snaps a fixed global value record (`_DAT_8c270b50`/`_54`/`_58`/
-     * `fRam8c270b5c` -- current/target/rate/previous-value-shaped
-     * fields) directly to `target_value`; otherwise computes a per-
+     * snaps a fixed global value record (`_DAT_8c270b50`/`_54`/`_58` --
+     * current/target/rate; **das frueher hier mitgenannte
+     * `fRam8c270b5c` gehoert NICHT dazu**, siehe todo.md (550))
+     * directly to `target_value`; otherwise computes a per-
      * frame rate `(target - current) / duration` and stores it,
      * arming a smoothed transition. Reads as a generic "smoothly
      * interpolate some global value toward a target over N frames (or
@@ -15253,6 +23377,22 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(leve
      *     FUN_8c02e3c8:  DAT_8c14882c = (int)(aktuell * DAT_8c148834)
      *                    DAT_8c148830 = DAT_8c148838
      *
+     * **NACHTRAG (550): der Satz hat DREI Felder, nicht vier.** Der
+     * Literalscan ueber das Abbild findet `0x8c270b50`/`_54`/`_58` je
+     * genau zweimal, beide Male im Block `0x8c0c8ac8..0x8c0c8b3c` --
+     * also hier. `0x8c270b5c` kommt zehnmal vor und **kein einziges Mal
+     * in diesem Block**: neunmal im Schreiberblock `0x8c0c8c90..
+     * 0x8c0c90ac` und einmal im Weltkonstruktor `0x8c0a3e04`. Es ist die
+     * Basis der Simulationswelt-Parametersaetze aus `API[116]`-`[118]`
+     * (todo.md 549), genauer deren erstes Feld (der Zeitschritt).
+     *
+     * Ghidra hat `fRam8c270b5c` gedruckt, weil es das benachbarte Symbol
+     * im selben Ausdrucksbereich ist -- nicht, weil der Code es anfasst.
+     * Der Effektpegelsatz endet bei `0x8c270b5b`, die Simulationstabelle
+     * beginnt bei `0x8c270b5c`: **kein Zwischenraum, keine Ueberlappung**.
+     * Damit bestaetigt dieser Nachbar die Basisadresse aus (478)
+     * unabhaengig.
+     *
      * `DAT_8c148834` steht im Abbild auf **11**, `DAT_8c148838` auf 15.
      * Und `DAT_8c14882c` geht an `_acDigiPlayWithParameters(port, adr,
      * laenge, 0, **volume**, **pan**, ...)` -- in FUN_8c02ccbc und
@@ -15273,12 +23413,22 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(leve
     float target = asb_pop_float(s);
 
     pos_audio_set_sfx_level(target, frames);
-    fprintf(stderr, "[asb] set_sfx_level: %.2f%s\n", target,
-            frames > 0 ? "" : " (sofort)");
+    /* Angelas Level ruft es in jedem Bild (1176 Zeilen in 40 s): nur bei
+     * Aenderung melden. */
+    static float last = -1.0f; static int last_frames = -1;
+    if (target != last || frames != last_frames) {
+        last = target; last_frames = frames;
+        fprintf(stderr, "[asb] set_sfx_level: %.2f%s\n", target,
+                frames > 0 ? "" : " (sofort)");
+    }
 }
 
 static void api_387(asb_script_t *s)   /* [387] FUN_8c0279a4  push_int_1 */
 {
+    /* VOLLSTAENDIG, nicht untaetig (todo.md 489) -- wie api_076: zehn
+     * Instruktionen, `mov #1,r4` und `jsr FUN_8c0dc18a`, sonst nichts.
+     * Mehr tut die DC-Funktion nicht. 7 Aufrufstellen in 3 cd1-Skripten,
+     * die damit korrekt bedient sind. */
     asb_push_int(s, 1);
 }
 
@@ -15425,8 +23575,96 @@ static void api_397(asb_script_t *s)   /* [397] FUN_8c027b54  launch_bankhack_pu
      * FUN_8c0aa0b8 takes no popped arguments and returns nothing; the
      * previous stub's `push_int(0); push_int(0);` had no basis in the
      * decompile (an unverified guess from an earlier pass) -- corrected
-     * to a true no-op matching the real void, no-arg shape. */
+     * to a true no-op matching the real void, no-arg shape.
+     *
+     * UMGESETZT (todo.md 511). Der Rumpf ist siebzehn Zeilen lang und
+     * enthaelt keine Raetsellogik:
+     *
+     *     _DAT_8c25accc = FUN_8c0326fc(2, -1);
+     *     _DAT_8c25acdc = FUN_8c0a98c0("Puzzle\\Bankhack\\", "puzzle_bank_box");
+     *     _DAT_8c25ace0 = FUN_8c0a98c0("Puzzle\\Bankhack\\", "puzzle_bank_tunnel");
+     *     _DAT_8c25ace4 = FUN_8c0a98c0("Puzzle\\Bankhack\\", "puzzle_bank_bar");
+     *     _DAT_8c25ace8 = FUN_8c0a98c0("Puzzle\\Bankhack\\", "bank_interface");
+     *     FUN_8c0741b8(0x34);
+     *
+     * und `FUN_8c0a98c0(dir, name)` ist Zeile fuer Zeile das, was dieser
+     * Port beim Spinnenvorrat tut: `FUN_8c0a1914` (die Namensregistratur,
+     * hier `asb_named_res_register`), dann `FUN_8c09934a` (Objekt anlegen)
+     * und `*(byte *)(obj + 3) = 0` -- also VERSTECKT. Vier Modelle, alle
+     * unsichtbar; sichtbar macht sie erst das Raetsel.
+     *
+     * Die vier `.AOB` liegen wirklich vor, unter `OBJECT/PUZZLE/BANKHACK/`,
+     * und der DC baut den Pfad in `FUN_8c0bfd46` als schlichte Verkettung
+     * `<Praefix> + "Object\" + dir + name + ".aob"`.
+     *
+     * NICHT nachgebaut: `FUN_8c0326fc(2, -1)` (ein Kameraplatz) und
+     * `FUN_8c0741b8(0x34)` -- letzteres traegt einen benannten
+     * Klangereignis-Satz ein, und eine solche Namensablage hat dieser Port
+     * nicht (siehe API[374]). Die eigentliche Raetsellogik sitzt ohnehin
+     * eine Ebene tiefer, in den Modus-0xc-Schleifen von API[398]/[400]. */
     (void)s;
+
+    /* ACHTUNG, und das hat beim ersten Versuch 0 von 4 gekostet: Ghidra
+     * nennt die Konstante `s_Puzzle_Bankhack__8c13ca34` -- der Unterstrich
+     * ist dort ein MASKIERTER BACKSLASH, kein Zeichen der Zeichenkette. Aus
+     * dem Abbild gelesen steht bei 0x8c13ca34 `"Puzzle\Bankhack\"`, und
+     * genau so heisst der Ordner auch im Archiv
+     * (`HEADHUNTER\OBJECT\PUZZLE\BANKHACK\...`). */
+    static const char *k_bankhack_dir = "Puzzle\\Bankhack\\";
+    static const char *k_bankhack[4] = {
+        "puzzle_bank_box", "puzzle_bank_tunnel", "puzzle_bank_bar", "bank_interface"
+    };
+    /* Die vier Griffe, wie der DC sie in _DAT_8c25acdc..ace8 haelt. */
+    static int s_bankhack_obj[4] = { -1, -1, -1, -1 };
+
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+
+    char path[512];
+    int  h[4] = { 0, 0, 0, 0 };
+    const char *model[4] = { NULL, NULL, NULL, NULL };
+    for (int i = 0; i < 4; i++) {
+        if (!asb_resolve_named(k_bankhack_dir, k_bankhack[i], path, sizeof(path)))
+            continue;
+        h[i] = asb_named_res_register(path, k_bankhack_dir, k_bankhack[i], -1);
+        model[i] = h[i] ? asb_named_res_ahf_path(h[i]) : NULL;
+    }
+
+    /* Wie ueberall: erst ins richtige Archiv, sonst kommt ein Objekt ohne
+     * Geometrie heraus und der Fehlversuch bleibt unsichtbar. */
+    char arch[64];
+    const char *cur = game_ahf_get_name();
+    int swapped = 0;
+    for (int i = 0; i < 4 && !swapped; i++)
+        if (h[i] && asb_named_res_archive(h[i], arch, sizeof(arch)) &&
+            (!cur || strcasecmp(arch, cur) != 0))
+            swapped = game_ahf_swap_to(arch);
+
+    int made = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!model[i]) continue;
+        GameObject *o = objman_create_from_aob(mgr, model[i], 0.0f, 0.0f, 0.0f, 1.0f);
+        if (!o) continue;
+        o->type_handle = h[i];
+        o->type_space  = OBJTYPE_SPACE_NAMEDRES;
+        o->flags &= ~OBJ_FLAG_VISIBLE;      /* *(byte *)(obj + 3) = 0 */
+        s_bankhack_obj[i] = mgr->count - 1;
+        made++;
+    }
+    if (swapped) game_ahf_swap_restore();
+
+    /* "Angelegt" allein sagt nichts: ein Objekt ohne Geometrie sieht in der
+     * Zaehlung genauso aus. Deshalb je Modell die Vertexzahl UND das
+     * Sichtbarkeitsbit -- die beiden Dinge, die schiefgehen koennen. */
+    for (int i = 0; i < 4; i++) {
+        int hh = s_bankhack_obj[i];
+        GameObject *o = (hh >= 0 && hh < mgr->count) ? mgr->slots[hh] : NULL;
+        fprintf(stderr, "[bankhack]   %-19s %s  Vertices=%d  sichtbar=%d\n",
+                k_bankhack[i], model[i] ? model[i] : "(nicht aufgeloest)",
+                (o && o->aob_model) ? o->aob_model->vertex_count : -1,
+                o ? ((o->flags & OBJ_FLAG_VISIBLE) ? 1 : 0) : -1);
+    }
+    fprintf(stderr, "[bankhack] %d von 4 Modellen angelegt, alle versteckt\n", made);
 }
 
 static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70  run_modal_minigame_sub_c (tentative) */
@@ -15438,8 +23676,27 @@ static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70  run_modal_minigame
      * array — likely a different, non-grid puzzle/cutscene type),
      * pushes 1 int result. Ground-truthed via FUN_8c027b70. No modal-
      * minigame subsystem exists on this port, so push a 0 sentinel
-     * (previous stub pushed nothing — same bug class as API[397] etc.). */
-    asb_push_int(s, 0);
+     * (previous stub pushed nothing — same bug class as API[397] etc.).
+     *
+     * (986) DAS IST EIN SPIELWEG, kein Randfall. Einziger Aufrufer:
+     * S41_46_BANK_AS.ASB, Ereignis 6 auf dem sichtbaren ActionObject
+     * (-5320, 817, 220): Ergebnis 0 -> "Nothing happened.", 1 -> API[436]
+     * Game Over, 2 -> Flaggen, Raumbank '38_38A' und API[234] nach S47_BA.
+     * Mit dieser 0 bleibt Jack in der Bank stecken. FUN_8c0aa138 ist das
+     * BANKHACK-Raetsel (Modelle von API[397]): eigener Haken 0x8c0aa328
+     * (Ebene 0x200 -- NICHT die Motorradsteuerung, wie eine alte
+     * todo-Tabellenzeile behauptet), Eingabesatz 12, Stufen 0..7 in
+     * G_8c25aeac, drei Bretter (FUN_8c0a9b68: 2x2, 3x2, 3x3, Ziel 4 je
+     * Feld), eine gewuerfelte 40er-Tastenfolge (FUN_8c0a9b24), Rueckgabe
+     * G_8c25aed0. Bauplan: todo.md (986).
+     *
+     * (988) GEBAUT: Logik src/bankhack.c (987), Anbindung und 2D-Ersatz-
+     * zeichnung src/bankhack_ui.c.  HH_API398=0 = alter Stummel. */
+    const char *off = getenv("HH_API398");
+    if (off && off[0] == '0') { asb_push_int(s, 0); return; }
+    asb_ensure_ui_text();
+    bankhack_ui_init();
+    if (!bankhack_ui_open(s)) asb_push_int(s, 0);
 }
 
 static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  launch_ship_puzzle -- was mislabeled "gadget_op" */
@@ -15501,7 +23758,9 @@ static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  launch_camera_safe
      * function's own actual body. Takes no VM operand, forwards the
      * calling script's own pointer. Correct empty pop/push shape already.
      * No menu/HUD widget system exists on this port, so this stays a
-     * no-op. */
+     * no-op.
+     * INERT: 0 Aufrufstellen im Korpus; die Puzzle_Camera-/Puzzle_Safe-
+     * Widgets sind hier nicht gebaut -- geprueft 2026-09-12, todo.md (627). */
     (void)s;
 }
 
@@ -15541,7 +23800,13 @@ static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54  run_puzzle_board(e
      * API[398]/[400]), pushes 1 int result. Ground-truthed via
      * FUN_8c027c54. No puzzle-board subsystem exists on this port, so
      * pop the value and push a 0 sentinel (previous stub did neither —
-     * same bug class as API[397] etc.). */
+     * same bug class as API[397] etc.).
+     *
+     * INERT: geprueft 2026-09-08 (todo.md 561). `tools/stale_refusals.py`
+     * schlaegt hier auf `seq_puzzle` an -- ein STICHWORTtreffer, kein
+     * Befund: `src/seq_puzzle.c` ist das SEQUENZraetsel (`API[448]`-`[453]`),
+     * dies hier ist das 3x3-BRETT (`API[398]`/`[400]`/`[401]`/`[404]`). Zwei
+     * verschiedene Raetsel, ein gemeinsames Wort. Ein Brett gibt es nicht. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -15632,6 +23897,166 @@ static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8  trigger_vertex_col
                 (double)delta, touched);
 }
 
+/* Which particle emitters are currently running.
+ *
+ * DC shape: the running flag lives in the object's own sub-object table
+ * (`obj+0x188`, 0xa4 stride, flag at `+0x14`), and starting one also zeroes
+ * `+0x18`/`+0x54`/`+0x58`/`+0x5c` and seeds a counter at `+0x60`. Those five
+ * are simulation state, and this port has no simulation to hold it -- so only
+ * the running flag is modelled, which is the part a future particle system
+ * would have to be told anyway.
+ *
+ * Kept here rather than on GameObject for the same reason as the target
+ * registry: this pass does not own that header. Keyed on (object, emitter
+ * index), because one model can carry up to 26 emitters and scripts start
+ * them individually.
+ *
+ * What this is NOT: a particle system. Nothing is drawn. The value is that
+ * API[408]/[409] stop discarding their arguments, so when the simulation
+ * arrives it finds the emitters the scripts have already switched on. */
+#define ASB_MAX_RUNNING_EMITTERS 64
+
+typedef struct {
+    int owner;     /* objman slot */
+    int emitter;   /* index into AOBModel.emitters[] */
+    int age;       /* (766) satz+0x54 -- Bilder seit dem Start */
+} AsbRunningEmitter;
+
+static AsbRunningEmitter g_running_emitters[ASB_MAX_RUNNING_EMITTERS];
+static int               g_running_emitter_count = 0;
+
+void asb_emitters_reset(void)
+{
+    memset(g_running_emitters, 0, sizeof(g_running_emitters));
+    g_running_emitter_count = 0;
+}
+
+int asb_emitter_running_count(void) { return g_running_emitter_count; }
+
+/* The i-th running emitter, as (object slot, emitter index). */
+int asb_emitter_running_at(int i, int *owner, int *emitter)
+{
+    if (i < 0 || i >= g_running_emitter_count) return 0;
+    if (owner)   *owner   = g_running_emitters[i].owner;
+    if (emitter) *emitter = g_running_emitters[i].emitter;
+    return 1;
+}
+
+/* Resolve a script-supplied emitter name against an object's model.
+ * Case-insensitive, like every other name lookup in this engine. */
+static int asb_find_emitter(const GameObject *obj, const char *name)
+{
+    if (!obj || !obj->aob_model || !name || !*name) return -1;
+    for (int i = 0; i < obj->aob_model->emitter_count; i++)
+        if (strcasecmp(obj->aob_model->emitters[i].name, name) == 0) return i;
+    return -1;
+}
+
+static int asb_emitter_slot(int owner, int emitter)
+{
+    for (int i = 0; i < g_running_emitter_count; i++)
+        if (g_running_emitters[i].owner == owner &&
+            g_running_emitters[i].emitter == emitter) return i;
+    return -1;
+}
+
+/* (761) API[410]/[411] und API[575] adressieren DIESELBEN Emitter wie
+ * API[408]/[409], nur ueber den Index statt ueber den Namen. Deshalb hier
+ * die zwei Rumpfhaelften einmal, statt sie dreimal abzuschreiben. */
+/* (763) Die laufenden Emitter zeichnen. Die Registratur weiss, WELCHE laufen
+ * (API[408]/[410]); `particle_fx.c` weiss, WIE ein Partikelmodell heisst und
+ * wo es sitzt. Gezeichnet wird eins je Emitter, nicht `PPAR+0x88` Stueck --
+ * die Bewegung der Partikel ist nicht belegt, siehe particle_fx.h. */
+void asb_emitters_render(void)
+{
+    for (int i = 0; i < g_running_emitter_count; i++) {
+        AsbRunningEmitter *r = &g_running_emitters[i];
+        GameObject *o = asb_resolve_obj(r->owner);
+        if (!o || !o->aob_model) continue;
+        if (r->emitter < 0 || r->emitter >= o->aob_model->emitter_count) continue;
+        const AobEmitter *e = &o->aob_model->emitters[r->emitter];
+
+        /* (766) `FUN_8c0cbc2e` schaltet den Emitter ab, wenn die
+         * Ausstossdauer um ist UND alle Partikel eingesammelt sind. Die
+         * Regel steht in particle_fx.h; ohne sie zeichnete ein einmal
+         * gestarteter Emitter bis zum Levelende weiter. */
+        /* (900) Mit der Simulation entscheidet ihr eigener Zustand
+         * (FUN_8c0cbc2e), nicht die Bildzahl -- r->age zaehlte GEZEICHNETE
+         * Bilder, nicht Spieltakte. */
+        if (particle_fx_sim_active() ? particle_fx_finished(o, e) : particle_fx_expired(e, r->age)) {
+            static int said = 0;
+            if (++said <= 4)
+                fprintf(stderr, "[asb] Emitter %d ('%s') auf Objekt %d faellt "
+                                "nach %d Bildern aus (FUN_8c0cbc2e)\n",
+                        r->emitter, e->sprite, r->owner, r->age);
+            for (int k = i; k < g_running_emitter_count - 1; k++)
+                g_running_emitters[k] = g_running_emitters[k + 1];
+            g_running_emitter_count--;
+            i--;
+            continue;
+        }
+        r->age++;
+        particle_fx_draw(o, e);
+    }
+    particle_fx_draw_orphans();   /* (900) abgeschaltete Emitter laufen aus */
+}
+
+static void asb_emitter_start_index(int handle, int idx, const char *woher)
+{
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !obj->aob_model) return;
+    if (idx < 0 || idx >= obj->aob_model->emitter_count) return;
+    if (asb_emitter_slot(handle, idx) >= 0) return;          /* laeuft schon */
+    if (g_running_emitter_count >= ASB_MAX_RUNNING_EMITTERS) return;
+    g_running_emitters[g_running_emitter_count].owner   = handle;
+    g_running_emitters[g_running_emitter_count].emitter = idx;
+    g_running_emitters[g_running_emitter_count].age     = 0;
+    g_running_emitter_count++;
+    static int said = 0;
+    if (++said <= 4)
+        fprintf(stderr, "[asb] %s: Emitter %d ('%s') auf Objekt %d an, %d laufen\n",
+                woher, idx, obj->aob_model->emitters[idx].sprite, handle,
+                g_running_emitter_count);
+}
+
+static void asb_emitter_stop_index(int handle, int idx)
+{
+    int slot = asb_emitter_slot(handle, idx);
+    if (slot < 0) return;                                    /* lief nicht */
+    { GameObject *o = asb_resolve_obj(handle);                /* (900) FUN_8c0cada8 */
+      if (o && o->aob_model && idx < o->aob_model->emitter_count)
+          particle_fx_stop(o, &o->aob_model->emitters[idx]); }
+    for (int i = slot; i < g_running_emitter_count - 1; i++)
+        g_running_emitters[i] = g_running_emitters[i + 1];
+    g_running_emitter_count--;
+}
+
+/* (893) FUN_8c0ca314 + FUN_8c0cace2 / FUN_8c0cada8 als ein Aufruf -- der Kern
+ * von API[408]/[409], damit auch die FXFK-Schluessel der Cutscenes
+ * (FUN_8c04b382) dieselben Emitter schalten. 1 = geschaltet. */
+int asb_emitter_named(int handle, const char *name, int on)
+{
+    GameObject *obj = asb_resolve_obj(handle);
+    int idx = asb_find_emitter(obj, name);
+    if (idx < 0) return 0;
+    int slot = asb_emitter_slot(handle, idx);
+    if (on) {
+        if (slot >= 0) return 1;
+        if (g_running_emitter_count >= ASB_MAX_RUNNING_EMITTERS) return 0;
+        g_running_emitters[g_running_emitter_count].owner   = handle;
+        g_running_emitters[g_running_emitter_count].emitter = idx;
+        g_running_emitters[g_running_emitter_count].age     = 0;
+        g_running_emitter_count++;
+        return 1;
+    }
+    if (slot < 0) return 1;
+    particle_fx_stop(obj, &obj->aob_model->emitters[idx]);   /* (900) FUN_8c0cada8 */
+    for (int i = slot; i < g_running_emitter_count - 1; i++)
+        g_running_emitters[i] = g_running_emitters[i + 1];
+    g_running_emitter_count--;
+    return 1;
+}
+
 static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobject -- was mislabeled "play_named_animation_clip" */
 {
     /* DC: pops (name_ref, object_handle). FUN_8c0ca314 does a linear
@@ -15665,8 +24090,40 @@ static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobj
      * while being incapable of doing anything, and it pointed a future
      * reader at the wrong table. This port has no sub-object/particle
      * emitter system, so pop and return. */
-    asb_pop_str(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-19 (todo.md (277)).  The emitter's own simulation
+     * state is not modelled -- see g_running_emitters -- but which emitters a
+     * script has switched on now survives the call. */
+    const char *name = asb_pop_str(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    int idx = asb_find_emitter(obj, name);
+    if (idx < 0) {
+        static int warned = 0;
+        if (++warned <= 4)
+            fprintf(stderr, "[asb] start_named_subobject: '%s' not found on object %d "
+                    "(obj=%p model=%p emitters=%d name='%s')\n",
+                    name ? name : "(null)", handle, (void*)obj,
+                    obj ? (void*)obj->aob_model : NULL,
+                    (obj && obj->aob_model) ? obj->aob_model->emitter_count : -1,
+                    obj ? obj->name : "?");
+        return;
+    }
+    if (asb_emitter_slot(handle, idx) >= 0) return;    /* already running */
+    if (g_running_emitter_count >= ASB_MAX_RUNNING_EMITTERS) {
+        static int full = 0;
+        if (!full++)
+            fprintf(stderr, "[asb] emitters: more than %d running at once\n",
+                    ASB_MAX_RUNNING_EMITTERS);
+        return;
+    }
+    g_running_emitters[g_running_emitter_count].owner   = handle;
+    g_running_emitters[g_running_emitter_count].emitter = idx;
+    g_running_emitters[g_running_emitter_count].age     = 0;
+    g_running_emitter_count++;
+    if (g_running_emitter_count <= 4)
+        fprintf(stderr, "[asb] emitter start: '%s' on object %d (sprite '%s'), %d running\n",
+                name, handle, obj->aob_model->emitters[idx].sprite,
+                g_running_emitter_count);
 }
 
 static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_subobject -- was mislabeled "stop_named_animation_clip" */
@@ -15676,34 +24133,62 @@ static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_subobje
      * correction applies in full: every name the corpus passes here is
      * a particle/FX emitter, and the previous animation-clip
      * implementation was provably dead (zero name collisions with any
-     * real clip). See API[408] for the evidence. Pop and return. */
-    asb_pop_str(s);
-    asb_pop_int(s);
+     * real clip). See API[408] for the evidence.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (277)): the exact inverse of
+     * API[408], removing the entry rather than adding it. */
+    const char *name = asb_pop_str(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    int idx = asb_find_emitter(obj, name);
+    if (idx < 0) return;
+    int slot = asb_emitter_slot(handle, idx);
+    if (slot < 0) return;                              /* was not running */
+    particle_fx_stop(obj, &obj->aob_model->emitters[idx]);   /* (900) FUN_8c0cada8 */
+    for (int i = slot; i < g_running_emitter_count - 1; i++)
+        g_running_emitters[i] = g_running_emitters[i + 1];
+    g_running_emitter_count--;
 }
 
-static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4  engage_wheel_physics */
+static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4 -> FUN_8c0cace2  start_subobject_by_index */
 {
-    /* DC: pops (wheel_index, bike_obj), indexes a 0xa4-byte-stride
-     * per-wheel physics sub-record on the bike object and one-time
-     * inits/engages it (guarded by a +0x14==0 check, computes a
-     * suspension-compression curve). Ground-truthed via FUN_8c027df4
-     * (todo.md's "Block 2 deep pass, batch 22" find). No bike/vehicle
-     * system exists on this port, so pop the 2 values to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (761) Wort fuer Wort dasselbe wie `API[408]` daneben, nur ueber den
+     * INDEX statt ueber den Namen:
+     *
+     *     FUN_8c0cace2(objekt[0x188] + index*0xa4, objekt)
+     *
+     * `objekt+0x188` ist die Reihe der Unterkomponenten aus dem Typdatensatz
+     * (object_type.h, (760)), und was sie SIND, steht seit (23) im Kommentar
+     * von `API[408]`: **Partikelemitter**. Alle 57 verschiedenen Namen des
+     * Korpus sind `PS_*`/`DSO_*`/`fx_*`, kein einziger eine Animation.     *
+     * Die alte Erzaehlung -- "per-wheel physics sub-record", "computes a
+     * suspension-compression curve" -- stammt aus derselben Runde wie die
+     * von `API[575]` und ist ebenso unbelegt. Der `+0x14 == 0`-Waechter ist
+     * die Idempotenzsperre von `FUN_8c0cace2`, nicht eine Einmal-Initiali-
+     * sierung, und die "Kurve" ist `1 - k*k` aus dem Bauplan.
+     *
+     * Also derselbe Rumpf wie API[408], mit `asb_find_emitter()` uebersprungen. */
+    int i410 = asb_pop_int(s);
+    int h    = asb_pop_int(s);
+    asb_emitter_start_index(h, i410, "API[410]");
 }
 
-static void api_411(asb_script_t *s)   /* [411] FUN_8c027e34  update_wheel_physics */
+static void api_411(asb_script_t *s)   /* [411] FUN_8c027e34 -> FUN_8c0cada8  stop_subobject_by_index */
 {
-    /* DC: pops (wheel_index, bike_obj), same per-wheel physics slot as
-     * API[410] above but the per-frame update (no init-guard, recomputes
-     * a clamped target every call). Ground-truthed via FUN_8c027e34.
-     * Pop the 2 values (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (761) Wort fuer Wort dasselbe wie `API[409]` daneben, nur ueber den
+     * INDEX statt ueber den Namen:
+     *
+     *     FUN_8c0cada8(objekt[0x188] + index*0xa4, objekt)
+     *
+     * `objekt+0x188` ist die Reihe der Unterkomponenten aus dem Typdatensatz
+     * (object_type.h, (760)), und was sie SIND, steht seit (23) im Kommentar
+     * von `API[408]`: **Partikelemitter**. Alle 57 verschiedenen Namen des
+     * Korpus sind `PS_*`/`DSO_*`/`fx_*`, kein einziger eine Animation.
+     *
+     * Also derselbe Rumpf wie API[409], mit `asb_find_emitter()` uebersprungen. */
+    int i410 = asb_pop_int(s);
+    int h    = asb_pop_int(s);
+    asb_emitter_stop_index(h, i410);
 }
 
 static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74  init_hud_radar */
@@ -15859,7 +24344,19 @@ static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24  add_radar_blip (te
      * same value: a working producer would vary. A legitimate slot-0 blip is
      * refused as collateral, and that is the cheaper mistake. */
     GameObject *o417 = asb_resolve_obj(h417);
-    if (h417 > 0 && o417) {
+    /* (647) The argument is an ENEMY handle at every corpus site seen
+     * (0x40000000 + i): FUN_8c0b123e follows the enemy's own object
+     * (enemy+0x1c), which asb_enemy_spawn_object() is here. */
+    if (h417 >= ASB_ENEMY_HANDLE_BASE && h417 < ASB_ENEMY_HANDLE_BASE + ASB_MAX_ENEMY_SPAWNS) {
+        int ei = h417 - ASB_ENEMY_HANDLE_BASE;
+        if (ei < g_enemy_spawn_count && g_enemy_spawns[ei].object >= 0) {
+            hud_radar_blip_add_object(g_enemy_spawns[ei].object, h417);
+            static int shown = 0;
+            if (shown < 4) { shown++;
+                fprintf(stderr, "[radar] API[417]: blip follows enemy %d (object %d)\n",
+                        ei, g_enemy_spawns[ei].object); }
+        }
+    } else if (h417 > 0 && o417) {
         hud_radar_blip_add_object(h417, h417);
     } else {
         static int warned417 = 0;
@@ -15891,7 +24388,7 @@ static void api_418(asb_script_t *s)   /* [418] set_radar_floor_indicator -- FUN
      * FUN_8c0b2758. No radar HUD exists on this port, so pop the ref to
      * keep the stack balanced (previous stub popped nothing — same bug
      * class as API[397] etc.). */
-    asb_pop_ref(s);
+    hud_radar_set_floor_label(asb_pop_str(s));   /* VERDRAHTET (631): siehe hud_radar.c */
     /* **Confirmed 2026-07-31 (todo.md entry 24)**, "(tentative)"
      * dropped and now named. The analysis above deduced from
      * FUN_8c0b2758 that this buffer is only drawn when
@@ -16107,6 +24604,52 @@ static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger
     asb_trigger_set(asb_pop_int(s), 0);
 }
 
+/* (853) Wer gerade in API[426] steht, und unter welchem Griff des
+ * Modusstapels (game_mode.h) der Modus 0x11 fuer ihn liegt. */
+static struct { asb_script_t *s; int handle; } s_sleepers[ASB_MAX_SCRIPTS];
+static int s_sleeper_n = 0;
+
+static int sleep_mode_off(void)
+{
+    static int v = -1;
+    if (v < 0) v = (getenv("HH_SLEEP_MODE_OFF") && getenv("HH_SLEEP_MODE_OFF")[0] == '1');
+    return v;
+}
+
+void asb_sleep_mode_enter(asb_script_t *s)
+{
+    if (sleep_mode_off() || !s) return;
+    for (int i = 0; i < s_sleeper_n; i++) if (s_sleepers[i].s == s) return;
+    if (s_sleeper_n >= ASB_MAX_SCRIPTS) return;
+    int h = game_mode_push(0x11);
+    if (!h) return;
+    s_sleepers[s_sleeper_n].s = s;
+    s_sleepers[s_sleeper_n].handle = h;
+    s_sleeper_n++;
+}
+
+/* Nach dem Executor, einmal je Bild: wessen Schlaf abgelaufen ist (und der
+ * nicht gleich wieder schlaeft), gibt seinen Moduseintrag zurueck. */
+void asb_sleep_mode_tick(void)
+{
+    for (int i = 0; i < s_sleeper_n; ) {
+        asb_script_t *s = s_sleepers[i].s;
+        if (s && s->active && s->sleep_remaining > 0) { i++; continue; }
+        game_mode_pop(s_sleepers[i].handle);
+        s_sleepers[i] = s_sleepers[--s_sleeper_n];
+    }
+}
+
+/* Beim Levelwechsel: die Skripte sind weg, ihre Eintraege auch. */
+void asb_sleep_mode_reset(void)
+{
+    while (s_sleeper_n > 0) game_mode_pop(s_sleepers[--s_sleeper_n].handle);
+    /* (857) eine beim Levelwechsel offene Fokusfolge ebenso */
+    if (g_focus_mode_handle) { game_mode_pop(g_focus_mode_handle); g_focus_mode_handle = 0; }
+    asb_radio_reset();                 /* (858) */
+    asb_placeholder_reset();           /* (859) */
+}
+
 static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
 {
     /* Confirmed 2026-07-31, previously an uncited assertion. FUN_8c028138
@@ -16130,8 +24673,20 @@ static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
      * via asb_script_t::sleep_remaining (checked in asb_vm.c). Equivalent
      * for the calling script, more permissive for the rest. 275 call
      * sites. */
+    /* (853) BERICHTIGT. FUN_8c073a3a setzt den Modus 0x11 fuer die ganze
+     * Wartezeit -- `prev = get(); set(0x11); FUN_8c04efe0(0); set(prev)`.
+     * 0x11 = 0x0a67: Leveltakt, Gegner, Welt-HUD und Lauscher laufen;
+     * Zeitgeber (0x08), Zonenereignisse (0x10) und Pausenmenue (0x80) NICHT.
+     * Und es blockiert inline, also auch in einem gefeuerten Handler
+     * (390 der 400 Aufrufe im Korpus stehen in Handlern, 170 davon in
+     * Ereignis 6). asb_sleep_mode_tick() nimmt den Modus zurueck, sobald
+     * die Wartezeit eines Skripts abgelaufen ist; HH_SLEEP_MODE_OFF=1 ist
+     * der Kontrollarm. */
     int32_t n = asb_pop_int(s);
-    if (n > 0) s->sleep_remaining = n;
+    if (n > 0) {
+        s->sleep_remaining = n;
+        asb_sleep_mode_enter(s);
+    }
 }
 
 static void api_427(asb_script_t *s)   /* [427] FUN_8c028160  check_toggle_puzzle_solved (tentative) */
@@ -16155,7 +24710,12 @@ static void api_427(asb_script_t *s)   /* [427] FUN_8c028160  check_toggle_puzzl
      * pass, batch 22" find, extended this round). That flag accumulator
      * isn't modeled on this port, so push a 0 sentinel (previous stub
      * already did this correctly — label-only fix). */
-    asb_push_int(s, 0);
+    /* (848) GEBAUT: das Gitter steht jetzt in punch_grid.c, das Raetsel
+     * selbst im Sondermodus (interaction_mode.c, 0x8c0800fc). Loesung
+     * 0x96f9 = X..X / XXXX / .XX. / X..X. */
+    fprintf(stderr, "[asb] API[427] Stanzgitter 0x%04x -> %d\n",
+            (unsigned)punch_grid_value(), punch_grid_solved());
+    asb_push_int(s, punch_grid_solved());
 }
 
 static void api_428(asb_script_t *s)   /* [428] parse_int_string(str_ref) -> int — FUN_8c028188 -> FUN_8c1248e0 */
@@ -16175,6 +24735,66 @@ static void api_428(asb_script_t *s)   /* [428] parse_int_string(str_ref) -> int
      * (previous stub did neither — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_push_int(s, 0);
+}
+
+/* (859) API[429]s Wartezeit -- Zustand und Takt, siehe api_429. */
+static struct {
+    asb_script_t *waiter;
+    int live, count, limit, arg, cancel, text, handle;
+    char name[64];
+} g_ph;
+
+static void asb_placeholder_start(asb_script_t *s, const char *name, int arg,
+                                  int limit, int cancel, int no_text)
+{
+    if (g_ph.live) return;
+    memset(&g_ph, 0, sizeof(g_ph));
+    g_ph.live = 1; g_ph.waiter = s; g_ph.limit = limit; g_ph.arg = arg;
+    g_ph.cancel = cancel; g_ph.text = (no_text == 0);
+    snprintf(g_ph.name, sizeof(g_ph.name), "%s", name ? name : "");
+    g_ph.handle = game_mode_push(0x12);
+    if (s) asb_set_script_block_fn(asb_script_is_blocked);
+    fprintf(stderr, "[asb] API[429] '%s': %d Takte, Ereignis 0x14 (%d, ..), Abbruch=%d Text=%d\n",
+            g_ph.name, limit + 1, arg, cancel, g_ph.text);
+}
+
+static void asb_placeholder_end(const char *why)
+{
+    if (g_ph.handle) game_mode_pop(g_ph.handle);
+    fprintf(stderr, "[asb] API[429] '%s' zu nach %d Takten (%s)\n", g_ph.name, g_ph.count, why);
+    memset(&g_ph, 0, sizeof(g_ph));
+}
+
+static void asb_placeholder_tick(void)
+{
+    if (!g_ph.live) return;
+    for (int k = asb_logic_steps(); k > 0 && g_ph.live; k--) {
+        g_ph.count++;
+        /* (860) r6 = *0x8c238868 (arg), r7 = Zaehler-1 -- also (arg, Bild) */
+        asb_event_to_level_script(0x14, (uint32_t)g_ph.arg, (uint32_t)(g_ph.count - 1));
+        asb_script_t *lg = asb_cue_target_script();
+        if (lg) asb_script_fire(lg, 0x14, (uint32_t)g_ph.arg, (uint32_t)(g_ph.count - 1));
+        if (g_ph.cancel && ((g_input.gp_buttons & (1u << 6)) || g_input.keys[SDL_SCANCODE_RETURN])) {
+            asb_placeholder_end("abgebrochen"); return;
+        }
+        if (g_ph.count > g_ph.limit) { asb_placeholder_end("Grenze"); return; }
+    }
+}
+
+const char *asb_placeholder_caption(void)
+{
+    return (g_ph.live && g_ph.text) ? g_ph.name : NULL;
+}
+
+static int asb_placeholder_blocks(asb_script_t *s)
+{
+    return g_ph.live && g_ph.waiter && s == g_ph.waiter;
+}
+
+static void asb_placeholder_reset(void)
+{
+    if (g_ph.handle) game_mode_pop(g_ph.handle);
+    memset(&g_ph, 0, sizeof(g_ph));
 }
 
 static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  play_placeholder_cutscene(name, id, frames, ...) */
@@ -16217,8 +24837,29 @@ static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  play_placeholder_c
      * subsystem exists on this port, so pop the 5 values to keep the
      * stack balanced (previous stub popped nothing — same bug class as
      * API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* (859) GEBAUT, aus den Opcodes von FUN_8c0281c0/FUN_8c073a7c und dem
+     * Taktstueck LAB_8c073b10. Pops: Name, dann vier Zahlen; der Aufruf ist
+     * FUN_8c073a7c(p4, p3, p2, p1, name) in Push-Reihenfolge
+     * (arg, grenze, abbruch, ohne_text, name):
+     *   0x8c238868 = arg   -- das zweite Argument von Ereignis 0x14
+     *   0x8c238864 = grenze (dasselbe Zaehlerpaar wie API[426])
+     *   DAT_8c14b4a0 = abbruch (Knopf 6 bricht nur ab, wenn != 0)
+     *   DAT_8c14b49c = (ohne_text == 0) -- nur dann zeichnet FUN_8c073bf6
+     *                  den Platzhaltertext
+     * dann Modus 0x12 und FUN_8c04efe0(0). Je Bild: Zaehler+1;
+     * FUN_8c0376d2 (Kamerawarteschlange, im Korpus nie befuellt); Ereignis
+     * 0x14 (arg, Zaehler-1) an -2 (DAT_8c151de8) und -1 (DAT_8c151dec) --
+     * (860) berichtigt, r6 ist arg, r7 der Zaehler;
+     * Abbruch; Ende bei Zaehler > grenze. cd1: S48_HQ_2 zweimal (24, 60, 0,
+     * 1) -- 61 Takte, kein Text; S48_HQ_1 einmal (5, 100, 0, 0) -- 101 Takte
+     * MIT dem Platzhaltertext "Fuse box". Nie mit Abbruch. Modus 18 =
+     * 0x0827 -- die Welt laeuft, der HELD STEHT (game_mode_runs_hero). */
+    const char *name = asb_pop_str(s);
+    int no_text = asb_pop_int(s);
+    int cancel  = asb_pop_int(s);
+    int limit   = asb_pop_int(s);
+    int arg     = asb_pop_int(s);
+    asb_placeholder_start(s, name, arg, limit, cancel, no_text);
 }
 
 static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm */
@@ -16327,6 +24968,23 @@ static int acm_name_eq(const char *a, const char *b)
     return strcasecmp(acm_basename(a), acm_basename(b)) == 0;
 }
 
+/* (893) Weltobjekt ueber den Namen -- das Gegenstueck zur Schleife am Ende
+ * von FUN_8c04ad62 (0x8c04b0c4..0x8c04b15c): fuer FXFK-Schluessel mit
+ * +0xc != 0 laeuft die DC ueber die Weltobjekttabelle 0x8c270df8 (Art-Byte
+ * 4), vergleicht den Namen mit +0x10 und legt das Objekt in +0x1c ab. Hier
+ * ueber GameObject.name wie bei Typ 4 (Annaeherung, s. u.). -1 = keins. */
+int asb_world_object_by_name(const char *name)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr || !name || !*name) return -1;
+    int n = objman_count(mgr);
+    for (int i = 0; i < n; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (o && (o->flags & OBJ_FLAG_ACTIVE) && o->name[0] && acm_name_eq(o->name, name)) return i;
+    }
+    return -1;
+}
+
 /* (443) Einen `.ACM`-Akteur auf ein Objekt dieses Ports abbilden.
  *
  * Die DC (FUN_8c04a6d4) kennt vier Wege, und drei davon gehen ueber einen
@@ -16372,6 +25030,40 @@ static int acm_resolve_actor(const AcmTrack *t)
             GameObject *o = objman_get(mgr, i);
             if (o && o->name[0] && acm_name_eq(o->name, want)) return i;
         }
+    }
+    /* (892) Typ 3 ist auf der DC KEIN Suchen: FUN_8c04a6d4 registriert den
+     * Modelltyp ueber FUN_8c0a1914(cat, name) und legt mit FUN_8c09934a eine
+     * EIGENE Instanz an (spur+0x30), unsichtbar (obj+3 = 0). Sichtbar macht
+     * sie erst ein CHCK-Schluessel (+0x14, acm_play.c). Bisher suchte der
+     * Port nur Vorhandenes -- "Akteur nicht gefunden" fuer jede Requisite,
+     * die nur die Cutscene hat (der fallende Lastenaufzug in S48_HQ_2). */
+    if (t->f[0] == ACM_ACTOR_MODEL && t->name && t->name[0]) {
+        char path[256];
+        snprintf(path, sizeof path, "OBJECT\\%s%s.AOB", t->cat ? t->cat : "", t->name);
+        GameObject *o = objman_create_from_aob(mgr, path, 0.0f, 0.0f, 0.0f, 1.0f);
+        if (o && o->aob_model) {
+            o->flags &= ~OBJ_FLAG_VISIBLE;
+            /* (983) wie API[14] und der DYNO-Lader: FUN_8c09934a startet
+             * keinen Clip -- und die DC laedt hier auch keinen; die Posen
+             * kommen allein aus den CHCK-Schluesseln (FUN_8c0bcf24 bei
+             * 0x8c04a870, Platz = Warteschlangenindex).  Der automatisch
+             * geladene gleichnamige Clip lief bisher unsichtbar in Schleife.
+             * HH_ACM_ACTOR_AUTOANIM=1 = Kontrollarm. */
+            if (!getenv("HH_ACM_ACTOR_AUTOANIM")) { o->anim_playing = 0; o->anim_time = 0.0f; }
+            /* (1200) the track's position is the DC origin (the figure's root):
+             * Angelas_CutY puts cutY_angela_cutonly at y 638 and the model's
+             * root carries an absolute 638.4 -- added twice she floated above
+             * the bar, as AngelaAtBar did (1196).  Figure rigs only (>= 20
+             * nodes), where "root at origin" is established. */
+            if (o->aob_model->node_count >= 20) o->flags |= OBJ_FLAG_ORIGIN_IS_ROOT;
+            int n = objman_count(mgr);
+            for (int i = 0; i < n; i++)
+                if (objman_get(mgr, i) == o) {
+                    fprintf(stderr, "[asb]   Akteur angelegt (Typ 3): '%s' -> Objekt %d, unsichtbar\n", path, i);
+                    return i;
+                }
+        }
+        if (o) o->flags &= ~OBJ_FLAG_ACTIVE;   /* ohne Modell: kein Platzhalter */
     }
     return -1;
 }
@@ -16508,7 +25200,14 @@ static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  cutscene_prepare(h
      * wirklich die von API[430] geladene Szene ist. "prepare" heisst also
      * konkret: Szene binden und ihre Tonspur starten.
      *
-     * Nicht ausgefuehrt: dieser Port hat keinen Cutscene-Ablauf. */
+     * INERT: geprueft 2026-09-08 (todo.md 560), und der Grund hat sich
+     * geaendert. Der frueher hier stehende Satz "dieser Port hat keinen
+     * Cutscene-Ablauf" ist seit (445) ueberholt -- es gibt einen. Der
+     * richtige Grund ist, dass `acm_play_start()` die Arbeit dieser API
+     * bereits MITmacht: sein Kommentar sagt woertlich "Die Konsole bereitet
+     * ihn in `API[432]` auf Stromplatz 3 vor ... hier faellt beides
+     * zusammen." Diesen Handler zu verdrahten hiesse, den Tonruf zweimal zu
+     * starten. */
     asb_pop_int(s);
 }
 
@@ -16552,8 +25251,19 @@ static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  play_cutscene(hand
      * fuer Bild weiter (aufgerufen aus `scene_update()`). Das ist der eine
      * Punkt, an dem bewusst von der DC abgewichen wird -- alles andere am
      * Ablauf folgt `FUN_8c04bb68`. */
+    /* (808) ... und jetzt doch BLOCKIEREND fuer das aufrufende Skript, ueber
+     * denselben Wartemechanismus wie API[438]s Film. Ohne das lief das
+     * Skript sofort weiter: in S22_GS hob es den Weltalarm auf 3 und weckte
+     * die Biker beim START der 23-s-Szene, die Jack dann waehrend der Szene
+     * um 42 Lebenspunkte erschossen. Andere Skripte laufen weiter -- der
+     * Modus 0x17 (0x0827) hat das Levelbit, wie auf der DC.
+     * HH_ACM_NOBLOCK=1 ist der Kontrollarm. */
     if (acm_play_start(handle) != 0)
         fprintf(stderr, "[asb] play_cutscene: Kennung %d nicht abspielbar\n", handle);
+    else if (s && !getenv("HH_ACM_NOBLOCK")) {
+        g_acm_waiter = s;
+        asb_set_script_block_fn(asb_script_is_blocked);
+    }
 }
 
 static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0  resolve_acm_world_object(unused) (tentative) */
@@ -16575,8 +25285,55 @@ static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0  resolve_acm_world_
      * via FUN_8c0282c0/FUN_8c04bd68 (cross-referenced against the
      * already-confirmed `API[431]` writeup). No such cutscene actor
      * system exists on this port, so pop the value (previous stub
-     * already did this correctly — label-only fix). */
-    asb_pop_int(s);
+     * already did this correctly — label-only fix).
+     *
+     * INERT: geprueft 2026-09-08 (todo.md 561), und der Grund ist jetzt
+     * ENGER statt allgemeiner. Ein Cutscene-System gibt es sehr wohl
+     * (`src/acm_loader.c` + `src/acm_play.c`), und die zwei Felder, die
+     * diese API zuruecksetzt, kennt der Port auch: `obj+0x1e5` ist
+     * `dc_draw_mode`, `obj+0x1e7` ist `outfit_variant`.
+     *
+     * Was fehlt, ist die ZUORDNUNG der Spurart. Der Kommentar oben nennt
+     * "Eintraege, deren Typfeld bei `+0xc` gleich 4 ist"; `acm_loader.h`
+     * fuehrt seine `kind`-Nummern dagegen ausdruecklich als "Feld [0] des
+     * Laufzeitdatensatzes". Das sind zwei verschiedene Felder, und welche
+     * `.ACM`-Spurart gemeint ist, ist damit offen. Eine Verdrahtung auf die
+     * falsche Art waere geraten, nicht nachgebaut -- bei EINER Aufrufstelle
+     * im Korpus (`HIGHPOLY.ASB`) lohnt das Raten nicht. Wer es aufloest:
+     * `FUN_8c04bd68` lesen und sein `+0xc` gegen `FUN_8c049c4c`s Satzaufbau
+     * halten. *
+     *
+     * (984) AUFGELOEST und GEBAUT. FUN_8c04bd68(szene) (0x8c04bd68..
+     * 0x8c04be0a) laeuft ueber die Spuren der Szene (+0x8, Zahl +0x24) und
+     * nimmt nur die mit spur[0] == 0 UND spur[+0xc] == 4. Dieselben zwei
+     * Felder fragt FUN_8c04a6d4 (API[431]) ab: spur[0] == 0 ist dort der
+     * CTCH-Zweig (0x8c04a706), spur[+0xc] die Akteursart 1/2/3
+     * (0x8c04a72e/32) -- also genau AcmTrack.kind == ACM_CTCH und f[0]
+     * dieses Ports. Fuer jede solche Spur: Weltobjekt ueber die
+     * Beschriftung spur[+0x8] (FUN_8c056848), sonst die Fehlermeldung, dann
+     * obj+0x1e7 = 0, obj+0x1e5 = 0, obj+0x1e8 = 1 (0x8c04bdde..0x8c04bdf2).
+     * Korpus: S37_39_MALL_MF auf e3_Mall_cut05 (Spur MF_SHAFT_GATE02, das
+     * Lueftungsgitter) und S22_GS auf gas_cutx (nur Jack und Biker -- dort
+     * auch auf der DC ohne Wirkung). HH_API434=0 = Kontrollarm. */
+    int h = asb_pop_int(s);
+    const AcmScene *sc = asb_get_cutscene(h);
+    if (!sc || getenv("HH_API434")) return;
+    ObjectManager *mgr = objman_get_global();
+    for (int ti = 0; ti < sc->tracks_open; ti++) {
+        const AcmTrack *t = &sc->tracks[ti];
+        if (t->kind != ACM_CTCH || t->f[0] != ACM_ACTOR_WORLD) continue;
+        int i = asb_world_object_by_name(t->label);
+        GameObject *o = (i >= 0 && mgr) ? objman_get(mgr, i) : NULL;
+        if (!o) {
+            fprintf(stderr, "[asb] API[434] Error! World Object doesn't exist in world: %s\n", t->label ? t->label : "");
+            continue;
+        }
+        fprintf(stderr, "[asb] API[434] Szene %d: Weltobjekt '%s' (Objekt %d): Variante %d, Zeichenweg %d, Zustand %d -> 0, 0, 1\n",
+                h, t->label, i, o->outfit_variant, o->dc_draw_mode, o->state);
+        o->outfit_variant = 0;
+        o->dc_draw_mode   = 0;
+        o->state          = 1;
+    }
 }
 
 static void api_435(asb_script_t *s)   /* [435] FUN_8c0282e8  pop_int_discard_2 (confirmed) */
@@ -16644,8 +25401,20 @@ static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  play_cutscene_4xm(
      * half of that investigation. Not implemented here: real .4XM
      * playback needs a libavformat/libavcodec (or shelled-out ffmpeg)
      * integration, a bigger feature than a single API stub -- stays a
-     * no-op pop until that lands. */
-    asb_pop_ref(s);  /* pop_ref (cutscene name ptr), no push */
+     * no-op pop until that lands.
+     *
+     * GELANDET 2026-09-12, todo.md (630): `src/fmv_player.c`, ffmpeg als
+     * Unterprozess wie in asset_debug (597/598). Das Skript BLOCKIERT, wie
+     * auf der DC (FUN_8c09e904 kehrt erst nach dem Film zurueck) -- ueber
+     * denselben Wartemechanismus wie die Meldungsbox. Ohne ffmpeg oder
+     * mit HH_FMV=0 kehrt der Aufruf sofort zurueck. */
+    {
+        const char *nm438 = asb_pop_str(s);
+        if (fmv_player_start(nm438) == 0 && s) {
+            g_fmv_waiter = s;
+            asb_set_script_block_fn(asb_script_is_blocked);
+        }
+    }
 }
 
 static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  activate_named_hud_gauge(mode, x, y, label) -- was "set_hud_layout_mode" */
@@ -16711,13 +25480,21 @@ static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  activate_named_hud
      * exists on this port, so pop the 4 values to keep the stack
      * balanced (previous stub popped nothing — same bug class as
      * API[397] etc.). */
-    asb_pop_ref(s);             /* label, strcpy'd into record +0x1c */
-    asb_pop_int(s);             /* y -> record +0x8 (as float)       */
-    asb_pop_int(s);             /* x -> record +0x4 (as float)       */
-    asb_pop_int(s);             /* mode: which record, which widgets */
+    /* VERDRAHTET 2026-09-12, todo.md (623): `src/hud_gauge.c` ist die
+     * Satztabelle 0x8c24378c mit ihren drei Datensaetzen; die Absage „no
+     * HUD system exists" war seit player_hp.c/indicator.c/hud_radar.c
+     * ueberholt. Modus 1/2 legen Satz 1 an, dessen Anker und Blende
+     * player_hp.c's Balken seither aus dieser Tabelle liest. Die
+     * Widget-Sprites (hud_ah, hud_ammo, ...) bleiben ungebaut. */
+    const char *label439 = asb_pop_str(s);   /* label, strcpy'd into record +0x1c */
+    int y439    = asb_pop_int(s);            /* y -> record +0x8 (as float)       */
+    int x439    = asb_pop_int(s);            /* x -> record +0x4 (as float)       */
+    int mode439 = asb_pop_int(s);            /* mode: which record, which widgets */
+    hud_gauge_activate(mode439, x439, y439, label439);
+    if (mode439 == 1 || mode439 == 2) player_hp_set_label(label439);
 }
 
-static void api_440(asb_script_t *s)   /* [440] set_hud_gauge_state_normal (tentative) — FUN_8c02854c -> FUN_8c07cac4 (now traced) */
+static void api_440(asb_script_t *s)   /* [440] FUN_8c02854c  show_hud_gauge(sel, snap) */
 {
     /* DC: pops 2 ints (mode, value), forwards to FUN_8c07cac4 (previously
      * untraced) -- a mode(0/1/2/3)-selected dispatch choosing among
@@ -16733,14 +25510,21 @@ static void api_440(asb_script_t *s)   /* [440] set_hud_gauge_state_normal (tent
      * `+0xc=1.0`), with API[441] flagging a "critical/collapsed" state
      * (`+0xc=0`) instead. Not confirmed by any string evidence. Ground-
      * truthed via FUN_8c02854c/FUN_8c07cac4/FUN_8c07cb60; see API[441]
-     * below for the paired sibling. No HUD-gauge-state system exists on
-     * this port, so pop the 2 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * below for the paired sibling.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (623). Was „state 2" ist, sagt der
+     * Bildschritt FUN_8c07d200: Ziel 2 = eingeblendet, Ziel 3 = ausgeblendet,
+     * 4 = unterwegs, und `+0xc` ist die BLENDE (0..1, 0,1 je Bild). Der
+     * zweite Wert ist kein Modus, sondern ein Sofort-Schalter: 2 setzt Blende
+     * und Zustand ohne Uebergang. Korpus cd1: (1,0) x12, (2,0) x8, (3,0) x1 --
+     * immer weich. Pop-Reihenfolge aus FUN_8c02854c: erst der Schalter, dann
+     * der Waehler. */
+    int snap440 = asb_pop_int(s);
+    int sel440  = asb_pop_int(s);
+    hud_gauge_show(sel440, snap440);
 }
 
-static void api_441(asb_script_t *s)   /* [441] set_hud_gauge_state_critical (tentative) — FUN_8c02857c -> FUN_8c07cba8 (now traced) */
+static void api_441(asb_script_t *s)   /* [441] FUN_8c02857c  hide_hud_gauge(sel, snap, unused) */
 {
     /* DC: pops 3 ints, forwards to FUN_8c07cba8 (previously untraced) --
      * byte-identical mode(0/1/2/3)-selected dispatch shape to API[440]'s
@@ -16756,15 +25540,21 @@ static void api_441(asb_script_t *s)   /* [441] set_hud_gauge_state_critical (te
      * which visual state each value produces. 15 real corpus call sites
      * across 10 scripts, e.g. S27_HQ_1_AS.ASB. Ground-truthed via
      * FUN_8c02857c/FUN_8c07cba8/FUN_8c07cc50; see API[440] above for the
-     * shared dispatch shape. No such system exists on this port, so pop
-     * the 3 values to keep the stack balanced (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * shared dispatch shape.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (623) -- „critical" war die falsche
+     * Lesart: Ziel 3 heisst AUSGEBLENDET (siehe API[440]). Das haeufigste
+     * Muster im cd1-Korpus, (1, 2, 0) x11, ist „HP-Balken sofort weg" --
+     * der Handgriff vor jeder Skriptsequenz. Der dritte Wert kommt bei
+     * FUN_8c07cba8 nie an. Pop-Reihenfolge aus FUN_8c02857c: das zuletzt
+     * geschobene zuerst, also (dritter, Schalter, Waehler). */
+    (void)asb_pop_int(s);
+    int snap441 = asb_pop_int(s);
+    int sel441  = asb_pop_int(s);
+    hud_gauge_hide(sel441, snap441);
 }
 
-static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8  drive_hud_gauge_slot(value, ?, slot) (tentative) */
+static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8  set_hud_gauge_value(value, max, slot) */
 {
     /* DC: pops 2 floats + 1 int, forwards to FUN_8c07e598 — **the exact
      * per-frame gauge-driver function** this project's boss-encounter
@@ -16776,12 +25566,21 @@ static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8  drive_hud_gauge_sl
      * `DSO_BANKSAFETYDOOR.ASB`, suggesting the same generic gauge slot
      * mechanism doubles as a **safe-cracking/lock progress bar** for
      * that prop script, not just boss health. Ground-truthed via
-     * FUN_8c0285b8/FUN_8c07e598. No such HUD-gauge system exists on
-     * this port, so pop the correct shape (previous stub already did
-     * this correctly — label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * FUN_8c0285b8/FUN_8c07e598.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (623). FUN_8c07e598(value, max, slot)
+     * schreibt `+0x44`/`+0x48` des Satzes, den `slot` waehlt (0, 1, 3), und
+     * nur wenn er aktiv ist; Slot 1 zieht zusaetzlich die angezeigte
+     * Ganzzahl `+0x4c` je Bild um eins nach. Pop-Reihenfolge aus
+     * FUN_8c0285b8: zwei Floats, dann der Slot -- und WELCHER Float der
+     * Wert ist, sagt nicht Ghidras Registersalat, sondern der einzige
+     * Aufrufer: DSO_BANKSAFETYDOOR.ASB schiebt `3, <variable>, 90.0`, also
+     * ist das zuletzt geschobene (= zuerst gepoppte) das Maximum 90 und das
+     * davor der laufende Wert. */
+    float max442  = asb_pop_float(s);
+    float v442    = asb_pop_float(s);
+    int   slot442 = asb_pop_int(s);
+    hud_gauge_set_value(v442, max442, slot442);
 }
 
 static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label -- the PLAYER's name, not a boss name */
@@ -16834,8 +25633,108 @@ static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_m
      * class of stack-imbalance bug already found and fixed for
      * API[397]/[399]/[415]; corrected to a true no-op. Needs the same
      * missing UI/menu framework as the puzzle-minigame family to
-     * actually implement. */
+     * actually implement.
+     *
+     * UMGESETZT (todo.md 527), und die Absage oben altert wie die des
+     * Bankhacks in (511): "braucht den fehlenden UI-Rahmen" gilt fuer die
+     * BEDIENUNG, nicht fuer das Laden. `FUN_8c0ae1c0` ist siebzehn Zeilen
+     * und laedt nur:
+     *
+     *     fuer i in 0..6:
+     *         typ = FUN_8c0a1914("Interface\\quickmenu\\", namen[i]);
+     *         *slot[i] = FUN_8c09934a(..., typ, ...);
+     *         FUN_8c0a10f4(&DAT_8c270df8);
+     *     _DAT_8c25b07c = -1;
+     *
+     * Die sieben Namen stehen in einer Zeigertabelle bei 0x8c151af8
+     * (Paare {Name, Slot}), das Verzeichnis bei 0x8c13d02c. Und wieder
+     * hat Ghidras Symbolname `s_Interface_quickmenu_` die Backslashes
+     * maskiert -- aus dem Abbild gelesen ist es `"Interface\\quickmenu\\"`
+     * (die Lehre aus (511), diesmal beim ersten Versuch angewandt).
+     *
+     * UNTERSCHIED ZUM BANKHACK, ausdruecklich: `FUN_8c0a98c0` loescht dort
+     * das Sichtbarkeitsbyte, `FUN_8c0ae1c0` tut es hier NICHT. Dieser Port
+     * versteckt sie trotzdem -- ein UI-Element ohne UI-Rahmen gehoert
+     * nicht in die Welt --, und das ist eine benannte Abweichung, keine
+     * Nachbildung. */
     (void)s;
+
+    static const char *k_quick[7] = {
+        "quickselect_arrow_down", "quickselect_arrow_left",
+        "quickselect_arrow_right", "quickselect_bg2", "quickselect_bg1",
+        "quickselect_frame_black", "quickselect_frame_glow"
+    };
+    static const char *k_quick_dir = "Interface\\quickmenu\\";
+    static int s_quick_obj[7] = { -1, -1, -1, -1, -1, -1, -1 };
+
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+
+    /* Erst AUFLOESEN, dann das Archiv wechseln, dann registrieren -- in
+     * dieser Reihenfolge, und der Grund ist gemessen:
+     * `asb_named_res_ahf_build()` prueft mit `game_ahf_find_entry()` gegen
+     * das GEMOUNTETE Archiv. Die Widgets liegen in `HEADHUNTER.AHF`, also
+     * lieferte der erste Versuch sieben saubere Plattenpfade und
+     * **null** Archivpfade. Der Bankhack aus (511) fiel nicht darauf
+     * herein, weil seine Modelle im Levelarchiv lagen.
+     *
+     * Das Archiv steht im Plattenpfad: `assets/HEADHUNTER/OBJECT/...` --
+     * zweiter Bestandteil, dieselbe Ableitung wie
+     * `asb_named_res_archive()`, nur vor der Registrierung. */
+    char path[512], first[512];
+    first[0] = '\0';
+    int resolved[7] = { 0, 0, 0, 0, 0, 0, 0 };
+    char paths[7][512];
+    for (int i = 0; i < 7; i++) {
+        resolved[i] = asb_resolve_named(k_quick_dir, k_quick[i], path, sizeof(path));
+        if (!resolved[i]) continue;
+        snprintf(paths[i], sizeof(paths[i]), "%s", path);
+        if (!first[0]) snprintf(first, sizeof(first), "%s", path);
+    }
+
+    char arch[64];
+    arch[0] = '\0';
+    if (first[0]) {
+        const char *a = strchr(first, '/');
+        if (a) {
+            a++;
+            const char *b = strchr(a, '/');
+            if (b && b > a) {
+                size_t len = (size_t)(b - a);
+                if (len >= sizeof(arch)) len = sizeof(arch) - 1;
+                memcpy(arch, a, len);
+                arch[len] = '\0';
+            }
+        }
+    }
+    const char *cur = game_ahf_get_name();
+    int swapped = 0;
+    if (arch[0] && (!cur || strcasecmp(arch, cur) != 0))
+        swapped = game_ahf_swap_to(arch);
+
+    int  h[7] = { 0, 0, 0, 0, 0, 0, 0 };
+    const char *model[7] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+    for (int i = 0; i < 7; i++) {
+        if (!resolved[i]) continue;
+        h[i] = asb_named_res_register(paths[i], k_quick_dir, k_quick[i], -1);
+        model[i] = h[i] ? asb_named_res_ahf_path(h[i]) : NULL;
+    }
+
+    int made = 0;
+    for (int i = 0; i < 7; i++) {
+        if (!model[i]) continue;
+        GameObject *o = objman_create_from_aob(mgr, model[i], 0.0f, 0.0f, 0.0f, 1.0f);
+        if (!o) continue;
+        o->type_handle = h[i];
+        o->type_space  = OBJTYPE_SPACE_NAMEDRES;
+        o->flags &= ~OBJ_FLAG_VISIBLE;      /* Abweichung, siehe oben */
+        s_quick_obj[i] = mgr->count - 1;
+        made++;
+        fprintf(stderr, "[quickmenu]   %-24s %s  Vertices=%d\n", k_quick[i], model[i],
+                o->aob_model ? o->aob_model->vertex_count : -1);
+    }
+    if (swapped) game_ahf_swap_restore();
+    fprintf(stderr, "[quickmenu] %d von 7 Widgets angelegt, alle versteckt\n", made);
 }
 
 static void api_445(asb_script_t *s)   /* [445] FUN_8c028640  create_popup */
@@ -16874,9 +25773,22 @@ static void api_447(asb_script_t *s)   /* [447] FUN_8c028670  show_popup */
     (void)s;
 }
 
-static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  menu_show */
+static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  create_seq_puzzle(step_count) -- war "menu_show" */
 {
-    asb_pop_int(s);
+    /* Aus dem SH-4 (todo.md 491): ein Pop, dann `FUN_8c0307c0(wert)`. Das
+     * legt einen 0x58-Byte-Satz an, schreibt den Wert nach +0x02 und
+     * malloct fuenf Feldreihen -- n, 2n, 2n, 2n und 4n Bytes an
+     * +0x0c/+0x10/+0x14/+0x18/+0x1c. Genau diese fuenf Breiten hat der
+     * Satz, den `API[449]`..`[456]` beschreiben (siehe seq_puzzle.h): es
+     * ist **der Konstruktor dieser Familie**, kein Menue. Zum Schluss
+     * holt es die HUD-Schrift `Counter30` und setzt darin ein Byte -- die
+     * Schrift, mit der das Widget seine Ziffern zeichnet.
+     *
+     * Der Name `menu_show` kam aus der Tabellenposition. Er hat drei
+     * Runden lang die Spitze der `--unexplained`-Liste besetzt und dabei
+     * ein Teilsystem verdeckt, das dieser Port seit todo.md (312) hat.
+     * 9 Aufrufstellen in 9 Skripten. */
+    seq_puzzle_create(asb_pop_int(s));
 }
 
 static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac  config_seq_step_values(idx, a, b) (tentative, corrected) */
@@ -17065,9 +25977,23 @@ static void api_457(asb_script_t *s)   /* [457] set_menu_item_highlight(state) �
      * e.g. leaving the menu), otherwise one gets `state` and the other
      * gets `1-state` — i.e. mutually-exclusive highlight between the
      * previous and current cursor position. No return value.
-     * Ground-truthed via FUN_8c028818 -> FUN_8c030b78. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * Ground-truthed via FUN_8c028818 -> FUN_8c030b78.
+     *
+     * UMGESETZT (todo.md 491). Die Familie ist nicht das Menue, sondern das
+     * Schrittfolgen-Raetsel aus `src/seq_puzzle.c` -- `API[449]`s beiden
+     * Werte je Schritt sind **Objektgriffe**, und FUN_8c030b78 indiziert
+     * sie mit dem abgegebenen Tipp (+0x08), nicht mit der Position. Der
+     * Sichtbarkeitsbyte-Schreibvorgang ist derselbe wie bei
+     * `API[21]`/`[22]`. */
+    int state = asb_pop_int(s);
+    int ha = -1, hb = -1;
+    int armed = seq_puzzle_highlight_targets(&ha, &hb);
+    GameObject *oa = asb_resolve_obj(ha);
+    GameObject *ob = asb_resolve_obj(hb);
+    int va = armed ? (state ? 1 : 0)       : 0;
+    int vb = armed ? (state ? 0 : 1)       : 0;
+    if (oa) { if (va) oa->flags |= OBJ_FLAG_VISIBLE; else oa->flags &= ~OBJ_FLAG_VISIBLE; }
+    if (ob) { if (vb) ob->flags |= OBJ_FLAG_VISIBLE; else ob->flags &= ~OBJ_FLAG_VISIBLE; }
 }
 
 static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
@@ -17079,8 +26005,18 @@ static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
      * pushed an ungrounded 0 sentinel that the real function never
      * pushes — an over-push that would desync the next opcode's stack
      * read (same dangerous class as the API[560]/[446] over-pop fixes
-     * above, mirrored onto pushes). */
+     * above, mirrored onto pushes).
+     *
+     * UMGESETZT (todo.md 491): `FUN_8c030c0e` parkt den aufgelaufenen
+     * Zaehler des Schrittfolgen-Raetsels in den nummerierten Flaggen 4
+     * (oberes Byte) und 5 (unteres) und die Schrittposition in Flagge 6,
+     * dann faellt der Zustand auf untaetig -- alles gedeckelt durch
+     * Bedingungsflagge (0xbc, 0), "die Uhr des Bombenkapitels laeuft".
+     * `API[459]` ist das Gegenstueck, das genau diese drei Flaggen wieder
+     * einliest. Der Name `menu_close` war so falsch wie `menu_show` bei
+     * `API[448]`. */
     (void)s;
+    seq_puzzle_park();
 }
 
 static void api_459(asb_script_t *s)   /* [459] restore_bomb_timer_and_display — FUN_8c028854 -> FUN_8c030ca0 */
@@ -17124,11 +26060,23 @@ static void api_459(asb_script_t *s)   /* [459] restore_bomb_timer_and_display �
      * only two pad reads there) -- see `src/puzzle_input.h` and todo.md
      * (314)/(315).
      *
-     * Still inert here: the resume needs the VMU block this port does not
-     * load. Correct empty shape already.
      * Ground-truthed via FUN_8c028854 -> FUN_8c030ca0 -> FUN_8c07100c /
-     * FUN_8c07107e. */
+     * FUN_8c07107e.
+     *
+     * UMGESETZT (todo.md 491) -- und der Satz, der hier stand ("still inert
+     * here: the resume needs the VMU block this port does not load"), war zu
+     * weit gefasst. Er gilt fuer ein Fortsetzen ueber einen SPEICHERSTAND
+     * hinweg, nicht fuer das Paar selbst: `API[458]` parkt in die
+     * nummerierten Flaggen 4/5/6, diese hier liest sie zurueck, und die
+     * modelliert dieser Port. Beide gehoeren zum Schrittfolgen-Raetsel
+     * (`src/seq_puzzle.c`), nicht zu einem Menue -- siehe `API[448]`.
+     *
+     * Was wirklich fehlt, ist die zweite Haelfte von FUN_8c030ca0: sie
+     * stellt zusaetzlich die Countdown-Anzeige wieder her (`FUN_8c0b12e8`
+     * mit den beiden Gleitkommazahlen des Satzes bei +0x24/+0x2c). Diese
+     * HUD-Ziffernausgabe gibt es hier nicht. */
     (void)s;
+    seq_puzzle_restore();
 }
 
 static void api_460(asb_script_t *s)   /* [460] FUN_8c028868  screen_effect */
@@ -17196,6 +26144,116 @@ static int g_actionpoint_count = 0;
 static AptZoneList *g_actionpoint_zone_lists = NULL;
 static int g_actionpoint_zone_list_count = 0;
 
+/* (956) Die Laufzeit der Deckungspunkte.
+ *   FUN_8c018424  jedes Bild (FUN_8c04ec14, Modusflagge 0x20): Liste leer,
+ *                 +0x24 aller Punkte 0;
+ *   FUN_8c0457d8  die Heldenposition gegen den Zonenbaum (API[464]) --
+ *                 FUN_8c018c60(Zone): jeder Punkt der Zonenliste
+ *                 (G_8c147b58, 1-basiert = Poolindex) -> FUN_8c018564:
+ *                 nicht gesperrt -> in die Gueltigkeitsliste 0x8c189a7c
+ *                 (hoechstens 23, G_8c189a78), +0x24 = 1;
+ *   FUN_8c018614  der Waehler (asb_ap_choose);
+ *   FUN_8c018760  alle 90 Bilder: wer nicht (Ziel 2 und Taktik 1) ist, gibt
+ *                 seinen Punkt frei; verwaiste Besitzer -> -1.
+ * Port: die Freigabe sofort beim Zielwechsel statt im 90-Bild-Takt. */
+#define AP_MAX_VALID 23
+static int s_ap_valid[AP_MAX_VALID], s_ap_valid_n;
+static float s_ap_len[ASB_ACTIONPOINT_SANITY_CAP];   /* +0x20: A*-Weglaenge des Besitzers */
+static int ap_owner_enemy(int idx);
+
+static void asb_ap_refresh_valid(const float hero[3])
+{
+    s_ap_valid_n = 0;
+    if (!g_actionpoints) return;
+    for (int k = 0; k < g_actionpoint_count; k++) g_actionpoints[k].active = 0;
+    if (!hero || !g_actionpoint_zone_lists) return;
+    int zone = asb_actionpoint_zone_classify(hero);
+    {
+        static int last = -99;
+        static int probed = 0;
+        if (getenv("HH_AP_TRACE") && !probed) {
+            probed = 1;
+            for (int k = 0; k < g_enemy_spawn_count && k < 4; k++) {
+                const AgdPath *sp = asb_enemy_search_path(&g_enemy_spawns[k]);
+                if (sp && sp->point_count > 0)
+                    fprintf(stderr, "[ap] Gegner %d: Suchgraph '%s' %d Knoten, Knoten 0 bei (%.0f %.0f %.0f)\n", k, sp->name,
+                            sp->point_count, sp->points[0].pos[0], sp->points[0].pos[1], sp->points[0].pos[2]);
+            }
+            for (int q = 0; q < g_actionpoint_count && q < 12; q++) {
+                float *pp = g_actionpoints[q].pos, m[3] = { pp[0], pp[1], -pp[2] }, u[3] = { pp[0], pp[1] + 50, pp[2] };
+                fprintf(stderr, "[ap] Punkt %d (%.0f %.0f %.0f): Zone %d, z gespiegelt %d, +50 %d\n", q, pp[0], pp[1], pp[2],
+                        asb_actionpoint_zone_classify(pp), asb_actionpoint_zone_classify(m), asb_actionpoint_zone_classify(u));
+            }
+            float v[6][3] = { {hero[0],hero[1],hero[2]}, {hero[0],-hero[1],hero[2]}, {-hero[0],hero[1],hero[2]},
+                              {hero[0],hero[1],-hero[2]}, {hero[0],hero[1]+50,hero[2]}, {hero[0],hero[1]-50,hero[2]} };
+            for (int q = 0; q < 6; q++) fprintf(stderr, "[ap] Probe %d (%.0f %.0f %.0f) -> %d\n", q, v[q][0], v[q][1], v[q][2],
+                                               asb_actionpoint_zone_classify(v[q]));
+        }
+        if (getenv("HH_AP_TRACE") && zone != last) {
+            last = zone;
+            fprintf(stderr, "[ap] Heldenzone %d bei (%.0f %.0f %.0f) (%d Listen)%s\n", zone, hero[0], hero[1], hero[2], g_actionpoint_zone_list_count,
+                    (zone > 0 && zone < g_actionpoint_zone_list_count) ? "" : " -- keine Liste");
+        }
+    }
+    if (zone <= 0 || zone >= g_actionpoint_zone_list_count) return;
+    const AptZoneList *zl = &g_actionpoint_zone_lists[zone];
+    for (int k = 0; k < zl->count; k++) {
+        int idx = zl->indices[k];
+        if (idx < 0 || idx >= g_actionpoint_count) continue;
+        if (g_actionpoints[idx].disabled || s_ap_valid_n >= AP_MAX_VALID) continue;
+        s_ap_valid[s_ap_valid_n++] = idx;
+        g_actionpoints[idx].active = 1;
+    }
+}
+
+void asb_ap_refresh_valid_pub(const float hero[3]) { asb_ap_refresh_valid(hero); }
+int  asb_ap_valid_count(void) { return s_ap_valid_n; }
+
+int asb_ap_point(int idx, float a[3], float b[3], int *type)
+{
+    if (!g_actionpoints || idx < 0 || idx >= g_actionpoint_count) return 0;
+    if (a) memcpy(a, g_actionpoints[idx].pos, 3 * sizeof(float));
+    if (b) memcpy(b, g_actionpoints[idx].dir, 3 * sizeof(float));   /* +0xc: der Austrittspunkt (Typ 2) */
+    if (type) *type = g_actionpoints[idx].type_id;
+    return 1;
+}
+
+float asb_ap_path_len(int idx) { return (idx >= 0 && idx < ASB_ACTIONPOINT_SANITY_CAP) ? s_ap_len[idx] : 0.0f; }
+
+void asb_ap_release(int idx)
+{
+    if (g_actionpoints && idx >= 0 && idx < g_actionpoint_count) g_actionpoints[idx].owner = -1;
+}
+
+/* FUN_8c018614: der freie gueltige Punkt mit dem kuerzesten A*-Weg; keiner,
+ * der weiter als der Held liegt und naeher am Helden als am Gegner. */
+int asb_ap_choose(int enemy_idx, const AgdPath *path, const float from[3], const float hero[3],
+                  float hero_path_len, int *between)
+{
+    if (!g_actionpoints || !path) return -1;
+    int best = -1; float bl = 1e30f;
+    for (int k = 0; k < s_ap_valid_n; k++) {
+        int idx = s_ap_valid[k];
+        AsbActionPoint *ap = &g_actionpoints[idx];
+        if (ap->owner != -1) continue;
+        float wp[3]; int node = -1;
+        if (enemy_nav_next(path, &node, from, ap->pos, wp) < 0) continue;
+        float de = enemy_nav_last_length();
+        if (de < 0.0f || !(bl > de)) continue;
+        int hn = -1;
+        float dh = (enemy_nav_next(path, &hn, hero, ap->pos, wp) < 0 || enemy_nav_last_length() < 0.0f)
+                   ? 999999.0f : enemy_nav_last_length();
+        if (de > hero_path_len && de > dh) continue;
+        if (between) *between = (hero_path_len > de && hero_path_len > dh);
+        if (best >= 0) g_actionpoints[best].owner = -1;
+        ap->owner = enemy_idx;
+        s_ap_len[idx] = de;
+        best = idx; bl = de;
+    }
+    return best;
+}
+static int ap_owner_enemy(int idx) { return (g_actionpoints && idx >= 0 && idx < g_actionpoint_count) ? g_actionpoints[idx].owner : -1; }
+
 static void api_461(asb_script_t *s)   /* [461] FUN_8c028884  init_actionpoint_pool(capacity) */
 {
     int capacity = asb_pop_int(s);
@@ -17259,6 +26317,7 @@ static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c  load_actionpoint_z
     }
 
     if (act_resolve_and_load(arg1, arg2, "TRIGGERS", &g_actionpoint_zone_tree)) {
+        act_force_zones(&g_actionpoint_zone_tree);       /* (705) FUN_8c02894c passes 1 */
         g_actionpoint_zone_loaded = 1;
         fprintf(stderr, "[asb] load_actionpoint_zone_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
                 arg1 ? arg1 : "", arg2 ? arg2 : "",
@@ -17294,9 +26353,11 @@ static void api_466(asb_script_t *s)   /* [466] FUN_8c0289e8  set_actionpoint_fi
         return;
     }
     if (!g_actionpoints[index].disabled) g_actionpoints[index].field_2c = value;
+    if (getenv("HH_AP_TRACE"))
+        fprintf(stderr, "[ap] API[466]: Punkt %d Gruppe <- %d\n", index, value);
 }
 
-static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18  set_prop_state_field_by_id(id, value) (tentative, low confidence) */
+static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18  set_actionpoint_group_disabled(group, flag) -- was set_prop_state_field_by_id */
 {
     /* DC: pops 2 ints, forwards to FUN_8c0188c0 — a linear scan over a
      * 0x30-byte-stride table (`_DAT_8c189a74`, count `_DAT_8c189a6c`)
@@ -17309,9 +26370,33 @@ static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18  set_prop_state_fie
      * state table indexed by a script-assigned id, but not confirmed.
      * Ground-truthed via FUN_8c028a18/FUN_8c0188c0. No such table
      * exists on this port, so pop the 2 values (previous stub already
-     * did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * did this correctly — label-only fix).
+     *
+     * INERT: geprueft 2026-09-30. "No such table" ist ueberholt -- es ist
+     * der ActionPoint-Pool (API[461]-[466], g_actionpoints, gleiche Basis
+     * 0x8c189a74): +0x2c ist die Gruppenkennung, die API[466] setzt, +0x28
+     * das Sperrflag. API[467] sperrt/entsperrt also eine GRUPPE von
+     * ActionPoints. Gelesen wird das Flag im Port nur von den Pool-APIs
+     * selbst; die Gegner-KI benutzt den Pool nicht (kein Action_Point-
+     * Ziel ueber g_actionpoints). Ein Flag ohne Leser -- nicht gebaut.
+     *
+     * (975) GEBAUT: seit (956) liest die Gegner-KI den Pool, und das Flag
+     * hat seinen Leser -- FUN_8c018564 (Gueltigkeitsliste) nimmt einen
+     * Punkt nur bei +0x28 == 0 (0x8c0185ba), Port: asb_ap_refresh_valid.
+     * FUN_8c0188c0(r4 = gruppe, r5 = flag) setzt ALLE Punkte mit
+     * +0x2c == gruppe.  Die Aufrufer (DSO_WOODBOX1/2, DSO_FUELPUMP,
+     * DSO_GAS_BIKE) uebergeben sich selbst als Gruppe: 0 beim Start, 1
+     * beim Zerbrechen -- Deckung hinter einer zerstoerten Kiste gilt nicht
+     * mehr.  HH_API467=0 = Kontrollarm. */
+    int flag  = asb_pop_int(s);
+    int group = asb_pop_int(s);
+    const char *e467 = getenv("HH_API467");
+    if (e467 && e467[0] == '0') return;
+    int hits = 0;
+    for (int i = 0; g_actionpoints && i < g_actionpoint_count; i++)
+        if (g_actionpoints[i].field_2c == group) { g_actionpoints[i].disabled = flag; hits++; }
+    if (getenv("HH_AP_TRACE") || (flag && hits))
+        fprintf(stderr, "[ap] API[467]: Gruppe %d -> gesperrt=%d, %d Punkt(e)\n", group, flag, hits);
 }
 
 static void api_468(asb_script_t *s)   /* [468] FUN_8c028a48  load_actionpoint_resource(arg1, arg2) */
@@ -17396,48 +26481,63 @@ static void api_470(asb_script_t *s)   /* [470] FUN_8c028370  init_confirm_dialo
      * unberuehrt. Der Ergebnisplatz wird von imode_confirm_begin() selbst
      * geschoben und beim Aufloesen ueberschrieben -- siehe
      * interaction_mode.h. */
-    const char *str_b = asb_pop_str(s);
-    const char *str_a = asb_pop_str(s);
-    if (!imode_confirm_begin(s, str_a, str_b))
+    /* (742) GEMESSEN UND GEDREHT: die Box zeigte "Font_Estile". str_b ist
+     * der zuoberst liegende Wert, also der zweite PUSH -- und das ist im
+     * ganzen Korpus der TEXT, str_a die Schrift. Dieselbe Reihenfolge wie
+     * bei API[351] (FUN_8c0a8600 schlaegt param_2 als Schluessel nach) und
+     * bei API[472]. */
+    const char *text = asb_pop_str(s);
+    const char *font = asb_pop_str(s);
+    if (!imode_confirm_begin(s, text, font))
         asb_push_int(s, 1);      /* Modalzustand belegt: DC-Vorgabe melden */
 }
 
-static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac  launch_elevator_puzzle() */
+static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac  build_elevator_widgets() */
 {
-    /* FUN_8c0283ac forwards to FUN_8c07f470(void) -- confirmed
-     * parameterless, and its body is unambiguous: builds
-     * "Interface_elevator_*" widgets (elevator_back/select/key_1..4),
-     * the Elevator entry of the already-documented puzzle-minigame family
-     * (todo.md Phase 7's "Puzzle minigames" row: ColorCode/Bankhack/Ship/
-     * Camera/Safe/Elevator/TenDigit/Punch/Redwood) -- needs the same
-     * missing modal-minigame UI framework, not implemented here. This
-     * stub correctly pops nothing already. */
+    /* FUN_8c0283ac leitet auf FUN_8c07f470(void) weiter: es baut
+     * "Interface_elevator_*" (elevator_back, elevator_select,
+     * elevator_key_1..4), setzt _DAT_8c243ce8 = 1 und legt die vier
+     * Tastenobjekte ins Feld bei 0x8c243cf4. Mehr nicht.
+     *
+     * (741) ZURUECKGENOMMEN: (739)/(740) haben hier behauptet, dieses
+     * API halte sein Skript an und die gewaehlte Etage komme als
+     * Argument 0 von Ereignis 6 zurueck. Beides war falsch, und der
+     * Fehler ist benennbar: `CALL_API 471; YIELD` stand direkt vor
+     * `instr 190`, und die Sprungtabelle sagte `event 6 -> instr 190`.
+     * Das ist LAGE, keine Bedeutung -- jeder Handler faengt hinter
+     * irgendeinem YIELD an. Der eigentliche Dialog ist API[472], er
+     * blockiert und gibt die Etage als WERT zurueck; 471 verhaelt sich
+     * zu 472 genau wie 469 zu 470. Der Korpus zeigt dasselbe Paar:
+     * 471 und 472 kommen in denselben sieben Skripten vor (HQ_1/2/3,
+     * MALL_BAS/SF/SHOP), 469 und 470 in sieben anderen. Und die zwei
+     * Stellen, die 471 ohne folgendes YIELD aufrufen (S27_HQ_1_AS,
+     * MALL_SHOP_AS), sind damit kein Sonderfall mehr, sondern der
+     * Normalfall eines Vorladers. */
     (void)s;
     imode_build_elevator_widgets();
 }
 
-static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  init_confirm_dialog2(int_c, int_d, str_a, str_b) -> result */
+static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  elevator_ask(font, frage, etagen, aktuell) -> etage */
 {
-    /* FUN_8c0283c4 pops 2 ints then 2 refs, in that order
-     * (FUN_8c0dc150 x2, FUN_8c0dc162 x2), and calls
-     * FUN_8c07f5bc(str_b, str_a, int_d, int_c) -- a second confirm-dialog
-     * init variant (same DAT_8c243c-range globals as api_470's
-     * FUN_8c0809ec, same FUN_8c073870(9)/scene-transition-mode pattern
-     * already documented driving the RedFight QTE elsewhere in todo.md).
-     * Was a bare stub with no pops -- another real stack-imbalance bug,
-     * same class as api_470 above. Return semantics unconfirmed; pushes
-     * a placeholder 0. */
-    /* 2026-08-24: IMPLEMENTIERT. FUN_8c07f5bc(str_b, str_a, int_d, int_c).
-     * Der Fund, der das Etikett schaerft: das VIERTE Argument wird nach
-     * 0x8c243ce0 geschrieben -- und genau dieses Wort gibt die Funktion am
-     * Ende zurueck. Es ist also die Vorgabeantwort, nicht irgendein
-     * Zusatzwert. Modus 9, Spielerschalter aus. */
-    int   int_d = asb_pop_int(s);
-    int   int_c = asb_pop_int(s);
-    const char *str_b = asb_pop_str(s);
-    const char *str_a = asb_pop_str(s);
-    if (!imode_confirm2_begin(s, str_a, str_b, int_c, int_d))
-        asb_push_int(s, int_d);
+    /* FUN_8c0283c4 holt 2 Zahlen, dann 2 Verweise (FUN_8c0dc150 x2,
+     * FUN_8c0dc162 x2) und ruft FUN_8c07f5bc(str_b, str_a, int_d, int_c).
+     *
+     * (741) Das Etikett ist jetzt belegt, und zwar aus zwei Richtungen.
+     * Aus dem ROM: FUN_8c07f5bc schreibt Argument 4 nach 0x8c243ce0 und
+     * GIBT GENAU DIESES WORT ZURUECK; Argument 3 geht nach 0x8c243d04,
+     * und das ist in FUN_8c07f688 die Zaehlgrenze der Zeichenschleife
+     * ueber die Tasten bei 0x8c243cf4. Aus dem Korpus: alle NEUN
+     * Aufrufstellen lauten
+     *     472('Font_Estile', 'Go to which floor?', <etagen>, <aktuell>)
+     * mit etagen = 3 in den HQ-Leveln, 2 im Kaufhaus, und aktuell = der
+     * Etage, auf der das Level spielt (HQ_1 -> 1, HQ_2 -> 2 bzw. 1,
+     * HQ_3 -> 3). Damit ist es kein "confirm2", sondern der Aufzug. */
+    int   current = asb_pop_int(s);   /* zuoberst: FUN_8c0dc150 zuerst */
+    int   floors  = asb_pop_int(s);
+    const char *prompt = asb_pop_str(s);
+    const char *font   = asb_pop_str(s);
+    if (!imode_elevator_begin(s, font, prompt, floors, current))
+        asb_push_int(s, current);     /* DC gibt den Startstand heraus */
 }
 
 static void api_473(asb_script_t *s)   /* [473] FUN_8c028418  init_enter_code_keypad_widgets (tentative) */
@@ -17562,6 +26662,30 @@ static void api_478(asb_script_t *s)   /* [478] exit_special_interaction_mode �
     imode_exit_special();
 }
 
+/* (771) API[479]/[480]: FUN_8c0a1c68(&DAT_8c24fa04, name) resolves the
+ * path, FUN_8c01f048/FUN_8c01f3fe find the node nearest each point and
+ * FUN_8c01ec40/FUN_8c01f100 block/unblock that pair (enemy_nav.h). */
+static void asb_path_edge(const char *name, const float a[3], const float b[3], int brk)
+{
+    const AgdFile *agd = level_agd_file();
+    const AgdPath *path = NULL;
+    if (agd && name)
+        for (int k = 0; k < agd->path_count; k++)
+            if (agd->paths[k].name && strcasecmp(agd->paths[k].name, name) == 0) {
+                path = &agd->paths[k]; break;
+            }
+    int na = enemy_nav_nearest(path, a), nb = enemy_nav_nearest(path, b);
+    if (path && na >= 0 && nb >= 0) {
+        if (brk) enemy_nav_break_edge(path, na, nb);
+        else     enemy_nav_repair_edge(path, na, nb);
+    }
+    static int shown = 0;
+    if (shown < 24) { shown++;
+        fprintf(stderr, "[asb] %s_path_edge '%s' %d-%d -> %d broken\n",
+                brk ? "break" : "repair", name ? name : "(null)", na, nb,
+                enemy_nav_broken_count(path)); }
+}
+
 static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(name, ax,ay,az, bx,by,bz) */
 {
     /* CORRECTED 2026-08-07 — was "resolve_nearest_path_segment", read as
@@ -17590,15 +26714,19 @@ static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(na
      * broken; FUN_8c01e5d2, the reachability query behind the search-point
      * allocator, reads the same table.
      *
-     * No navigation graph exists on this port, so pop the correct shape
-     * (unchanged — the fix is the label and the reasoning). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_ref(s);
+     * BUILT (771).  "No navigation graph exists on this port" had aged:
+     * (655) built the A* over the same Path_Search* graph (enemy_nav.c),
+     * and every cd1 caller names Path_Search_01/_02.  Two corrections to
+     * the text above: the nearest-node metric is SQUARED 3D (FUN_8c01155a
+     * is fsub x3 + fipr with w = 0), not XZ; and the corpus never calls
+     * this alone -- all 11 cd1 sites are `if (flag) 479 else 480` with
+     * identical arguments (S27_HQ_3_AS's event-7 handler: one pair per
+     * door flag), so it is only built together with the repair half of
+     * api_480. */
+    float b[3], a[3];
+    b[2] = asb_pop_float(s); b[1] = asb_pop_float(s); b[0] = asb_pop_float(s);
+    a[2] = asb_pop_float(s); a[1] = asb_pop_float(s); a[0] = asb_pop_float(s);
+    asb_path_edge(asb_pop_str(s), a, b, 1);
 }
 
 static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  repair_path_edge — see WARNING */
@@ -17650,6 +26778,13 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  repair_path_edge �
     float min_y = asb_pop_float(s);
     float min_x = asb_pop_float(s);
     const char *label = asb_pop_str(s);
+    /* (771) The ROM's own effect, ADDED beside the kept zone body (the
+     * decision above was not to remove that; nothing here removes it):
+     * repair the edge between the nodes nearest the two points. */
+    {
+        float a480[3] = { min_x, min_y, min_z }, b480[3] = { max_x, max_y, max_z };
+        asb_path_edge(label, a480, b480, 0);
+    }
     if (g_asb_trigger_zone_count < ASB_MAX_TRIGGER_ZONES) {
         AsbTriggerZone *z = &g_asb_trigger_zones[g_asb_trigger_zone_count++];
         z->label = label;
@@ -17716,8 +26851,38 @@ static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes — FUN_8c02
      * at any real call site. Ground-truthed via FUN_8c028c40/FUN_8c0cf654.
      * No shadow-volume system exists on this port, so pop the ref to keep
      * the stack balanced (previous stub already did this correctly --
-     * label-only fix, now no longer tentative). */
-    asb_pop_ref(s);
+     * label-only fix, now no longer tentative).
+     *
+     * **todo.md (545): GEBAUT.** `src/avt_loader.c` liest das Format nach
+     * `FUN_8c0cf654` Anweisung fuer Anweisung; alle fuenf echten `.AVT`
+     * gehen mit null Restbytes auf, und der 20-Byte-Satz ist entschluesselt
+     * (Einheitsnormale in 935 von 935 Saetzen). Der Zeichenweg fehlt weiter
+     * -- Modifier Volumes sind PowerVR2-Hardware, siehe (539) und
+     * `shadow_volume.h`. Was hier ab jetzt passiert, ist das LADEN. */
+    const char *name = asb_pop_str(s);
+    char want[256], found[256];
+    AvtFile f;
+
+    if (!name || !*name) return;
+    snprintf(want, sizeof(want), "%s%s", name, AVT_EXT);
+    if (!asb_ahf_find_by_suffix(want, found, sizeof(found))) {
+        fprintf(stderr, "[asb] load_shadow_volumes: '%s' nicht im aktuellen AHF\n", want);
+        return;
+    }
+    if (!avt_load(found, &f)) {
+        fprintf(stderr, "[asb] load_shadow_volumes: '%s' nicht lesbar\n", found);
+        return;
+    }
+    {
+        int total = 0, unit = avt_unit_normal_count(&f, &total), i, subs = 0;
+        for (i = 0; i < f.group_count; i++) subs += f.groups[i].count;
+        fprintf(stderr, "[asb] load_shadow_volumes: '%s' -- %d Ebenen, %d Gruppen, "
+                        "%d Untersaetze, %d/%d Einheitsnormalen\n",
+                found, f.plane_count, f.group_count, subs, unit, total);
+    }
+    /* Kein Verbraucher: der Zeichenweg fehlt. Wieder freigeben statt einen
+     * Vorrat zu fuehren, den niemand liest -- benannte Grenze. */
+    avt_free(&f);
 }
 
 static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8  noop_484 (confirmed) */
@@ -17727,17 +26892,41 @@ static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8  noop_484 (confirme
     (void)s;
 }
 
-static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  set_position3d */
+static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  clear_4x4_bit_grid -- war "set_position3d" */
 {
-    /* DC: pops 3 floats (x,y,z — FUN_8c0dc178 x3), forwards them to an
-     * untraced FUN_8c09b7a4 (a genuine void(void) that just zeroes a
-     * global, DAT_8c15143c — not a real position setter despite this
-     * API's inherited label; label likely stale, not re-verified here).
-     * No push at all. Ground-truthed via FUN_8c028db2. Fixed a real
-     * stack-imbalance bug: the previous stub popped nothing and pushed
-     * an ungrounded 0 — backwards on both counts (same class as the
-     * over/under pop-push fixes above). */
+    /* KORRIGIERT (todo.md 498). Der alte Kommentar hatte schon gesehen,
+     * dass `FUN_8c09b7a4` nur `DAT_8c15143c` nullt, und den Namen als
+     * "likely stale, not re-verified" stehen lassen. Nachgesehen:
+     *
+     * `DAT_8c15143c` ist ein **32-Bit-Bitfeld, adressiert als
+     * `bit = y * 4 + x`** -- also ein Gitter mit vier Spalten. Die vier
+     * Zugriffsfunktionen liegen beieinander:
+     *
+     *     FUN_8c09b7ae(x, y)   ist das Bit gesetzt?
+     *     FUN_8c09b758(x, y)   Bit umschalten
+     *     FUN_8c09b7e6(i)      Bit i direkt testen
+     *     FUN_8c09b7a4()       alles loeschen        <- diese API
+     *
+     * `FUN_8c07ff4c` liest die Bits **0..15** -- damit ist es ein **4x4**-
+     * Gitter -- und zeichnet je gesetztem Bit einen Eintrag aus einer
+     * 16-Zeiger-Tabelle; daneben prueft es ein Paar bei
+     * `0x8c243d68`/`0x8c243d6c` auf (3, 4), was sich wie ein Cursor liest.
+     * In derselben Nachbarschaft liegt `Font_EstileSmall`.
+     *
+     * Und die drei gepoppten Floats werden **verworfen**: `FUN_8c028db2`
+     * poppt sie und ruft eine `void(void)`. Genau daher kam der Name
+     * "set_position3d" -- aus dem Popmuster, nicht aus dem Rumpf.
+     *
+     * INERT: dieser Port hat weder das Gitter noch sein Zeichenwerk. Eine
+     * Aufrufstelle, in `S27_HQ_2_AS.ASB` -- also NICHT das Bankhack-
+     * Raetsel (`API[397]`, `S41_46_BANK.ASB`), was die naheliegende
+     * Zuordnung gewesen waere. */
+    /* (848) GEBAUT: punch_grid.c. Das Skript ruft es nach einem falschen
+     * Muster (API[351]-Meldung, dann loeschen). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    fprintf(stderr, "[asb] API[485] Stanzgitter geloescht (war 0x%04x)\n",
+            (unsigned)punch_grid_value());
+    punch_grid_clear();
 }
 
 static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64  init_race_checkpoint_state */
@@ -17751,8 +26940,16 @@ static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64  init_race_checkpoi
      * tests (LICENCE_A01/AA01/B01/C01.ASB, corpus-confirmed 4/4 real call
      * sites, always paired with API[490]/API[492] right after). Pop the
      * value and push a 0 sentinel (previous stub did neither — same bug
-     * class as API[397] etc.). */
+     * class as API[397] etc.).      *
+     * INERT: geprueft und abgelehnt in todo.md (492). `API[486]` legt
+     * 0x48c Byte an -- 0x2c Kopf plus **acht** Saetze zu 0x8c --, `API[490]`
+     * traegt Satz 0 als `JACK_WADE` ein, `API[492]` gibt den Zeiger frei,
+     * und `API[487]` spawnt sechzehn nummerierte Marker plus zwei
+     * besondere, **alle sofort versteckt**. Der Port koennte die achtzehn
+     * Objekte anlegen; sichtbar macht sie nur die Rennschleife, und die
+     * gibt es hier nicht. Ein Vorrat ohne Leser. */
     asb_pop_int(s);
+    race_track_clear_hits();            /* (694) FUN_8c0b0730: the hit record, empty */
     asb_push_int(s, 0);
 }
 
@@ -17784,13 +26981,15 @@ static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98  configure_and_spaw
      * deep pass, batch 8" find, substantially extended this round). No
      * such race-marker system exists on this port, so pop the 6 values
      * to keep the stack balanced (previous stub already did this
-     * correctly — label-only/extension fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * correctly — label-only/extension fix).
+     *
+     * (694) GEBAUT: race_track.c spawns the sixteen checkpoint markers and
+     * the two banners from the first three types (the three *_text types
+     * are the DC's attached labels, not spawned here). */
+    int t6 = asb_pop_int(s), t5 = asb_pop_int(s), t4 = asb_pop_int(s);
+    int t3 = asb_pop_int(s), t2 = asb_pop_int(s), t1 = asb_pop_int(s);
+    (void)t4; (void)t5; (void)t6;
+    race_track_spawn_markers(t1, t2, t3);
 }
 
 static void api_488(asb_script_t *s)   /* [488] init_object_type_label (tentative) — FUN_8c028cf8 -> FUN_8c0b09e0 */
@@ -17807,16 +27006,28 @@ static void api_488(asb_script_t *s)   /* [488] init_object_type_label (tentativ
      *     widget_tag_c and attaches it via FUN_8c0c69dc with the literal
      *     string "Sunlight" (a lighting-attachment widget),
      *   - finally calls FUN_8c0af034 with the literal string "font_small"
-     *     and fixed screen coordinates (50,180)-(540,200), border 7 —
-     *     i.e. draws a text label, most likely an object name/debug
-     *     nameplate tied to the two object-type IDs.
+     *     and fixed screen coordinates (50,180)-(540,200), 7 columns.
+     *
+     * IDENTIFIED (726): that last call is not a nameplate.  Its 8th
+     * argument is the string-pointer array at 0x8c151b8c, and the array
+     * reads { "Name", "Pos", "Time", "CP", "Meters", "Speed", "Rank" }
+     * (0x8c13d1f8 ff.), with a width/format array at 0x8c151ba8
+     * ({3,1,1,1,...}).  That is the RACE SCOREBOARD of the bike licence,
+     * and the call sites agree: exactly four, LICENCE_A01, LICENCE_AA01,
+     * LICENCE_B01 and LICENCE_C01 -- the first test of each class.
      * No return value. Ground-truthed via FUN_8c028cf8 + FUN_8c0b09e0.
      * Pop the 4 values (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * API[397] etc.).
+     *
+     * (492) hielt das fuer Zufall neben der Rennen-Gruppe, weil
+     * `DAT_8c151b78/7c/80` "keinen Leser" haetten -- falsch: `FUN_8c0b05cc`,
+     * die CHECKPOINTS-Leiste der Lizenz-HUD, zeichnet je Checkpoint
+     * DAT_8c151b78 (getroffen) oder DAT_8c151b7c (offen).  Die Skripte
+     * geben (checkpoint_on, checkpoint_off, arrow, 0).  (697) GEBAUT. */
+    int mirror = asb_pop_int(s), arrow = asb_pop_int(s);
+    int off_type = asb_pop_int(s), on_type = asb_pop_int(s);
+    (void)mirror; (void)arrow;
+    race_track_set_icons(on_type, off_type);
 }
 
 static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c  pop_int_discard_3 (confirmed) */
@@ -17825,6 +27036,14 @@ static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c  pop_int_discard_3 
      * effectively a no-op) — no return value. Ground-truthed via
      * FUN_8c028d3c. Pop the value (previous stub popped nothing — same
      * bug class as API[397] etc.). */
+    /* NICHT untaetig -- VOLLSTAENDIG (todo.md 490). FUN_8c028d3c ist zehn
+     * Instruktionen: Prolog, ein `jsr FUN_8c0dc150` (Ganzzahl-Pop), das
+     * Ergebnis in den EIGENEN Stapelrahmen (tote lokale Variable, das
+     * uebliche Compilerbild fuer `int unused = pop();`), Epilog. Kein
+     * Speicherschreibvorgang, kein zweiter Aufruf -- der Wert wird
+     * weggeworfen. Mehr tut die DC-Funktion nicht, diese Zeile IST die
+     * Umsetzung. Stand nur auf der Arbeitsliste, weil Balken 3 einen
+     * reinen Pop grundsaetzlich als Platzhalter wertet. */
     asb_pop_int(s);
 }
 
@@ -17855,8 +27074,16 @@ static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  init_jack_wade_ent
      * after API[486]/before API[492] in all 4 corpus hits
      * (LICENCE_A01/AA01/B01/C01.ASB). The +0x6c/+0x18 per-slot record
      * fields are shared with the generic slot layout FUN_8c0b0f30
-     * zeroes for every checkpoint, still not traced further. */
+     * zeroes for every checkpoint, still not traced further.     *
+     * INERT: geprueft und abgelehnt in todo.md (492). `API[486]` legt
+     * 0x48c Byte an -- 0x2c Kopf plus **acht** Saetze zu 0x8c --, `API[490]`
+     * traegt Satz 0 als `JACK_WADE` ein, `API[492]` gibt den Zeiger frei,
+     * und `API[487]` spawnt sechzehn nummerierte Marker plus zwei
+     * besondere, **alle sofort versteckt**. Der Port koennte die achtzehn
+     * Objekte anlegen; sichtbar macht sie nur die Rennschleife, und die
+     * gibt es hier nicht. Ein Vorrat ohne Leser. */
     (void)s;
+    race_clock_arm();                   /* (691) FUN_8c0b06e0: the start in 5 s */
 }
 
 static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70  Race_Setup */
@@ -17870,8 +27097,11 @@ static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70  Race_Setup */
      * (todo.md's "Block 2 deep pass, batch 3" find). No racing/
      * checkpoint subsystem exists on this port, so pop the race_id to
      * keep the stack balanced (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_int(s);
+     * class as API[397] etc.).
+     *
+     * (694) GEBAUT: race_track_setup -- the markers to the race's points
+     * (FUN_8c0afc80's five definitions), the banners to start and finish. */
+    race_track_setup(asb_pop_int(s));
 }
 
 static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c  free_race_step_array (tentative, corrected) */
@@ -17897,8 +27127,17 @@ static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c  free_race_step_arr
      * immediately following this one's `DAT_8c151b34` — closing the
      * alloc/free pair. Ground-truthed via FUN_8c028d8c/FUN_8c0af6dc
      * (todo.md's "Block 2 deep pass, batch 25" find, correcting its
-     * earlier flag framing). Correct empty shape already. */
+     * earlier flag framing). Correct empty shape already.     *
+     * INERT: geprueft und abgelehnt in todo.md (492). `API[486]` legt
+     * 0x48c Byte an -- 0x2c Kopf plus **acht** Saetze zu 0x8c --, `API[490]`
+     * traegt Satz 0 als `JACK_WADE` ein, `API[492]` gibt den Zeiger frei,
+     * und `API[487]` spawnt sechzehn nummerierte Marker plus zwei
+     * besondere, **alle sofort versteckt**. Der Port koennte die achtzehn
+     * Objekte anlegen; sichtbar macht sie nur die Rennschleife, und die
+     * gibt es hier nicht. Ein Vorrat ohne Leser. */
     (void)s;
+    race_clock_reset();                 /* (691) DAT_8c151b34 = 0: no race record, no clock */
+    race_track_reset();                 /* (694) the course with it */
 }
 
 static void api_493(asb_script_t *s)   /* [493] FUN_8c028dec  noop_493 (confirmed) */
@@ -17908,17 +27147,45 @@ static void api_493(asb_script_t *s)   /* [493] FUN_8c028dec  noop_493 (confirme
     (void)s;
 }
 
-static void api_494(asb_script_t *s)   /* [494] FUN_8c028df6  geometry_op */
+static void api_494(asb_script_t *s)   /* [494] FUN_8c028df6  screen_flash(rgb, frames, a, b, c) -- war geometry_op */
 {
     /* DC: pops 3 floats then 2 ints (5 total: FUN_8c0dc178 x3, then
-     * FUN_8c0dc150 x2), forwards them to an untraced FUN_8c071150 (writes
-     * a fixed record at DAT_8c2371d8..0x1f4 — plausibly a geometry/decal
-     * placement request). No push at all. Ground-truthed via
-     * FUN_8c028df6. Fixed a real stack-imbalance bug: the previous stub
-     * popped nothing and pushed an ungrounded 0 — backwards on both
-     * counts. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s);
+     * FUN_8c0dc150 x2), forwards them to FUN_8c071150. Fixed a real
+     * stack-imbalance bug: the previous stub popped nothing and pushed
+     * an ungrounded 0 — backwards on both counts.
+     *
+     * NACHGETRAGEN (todo.md 498) -- `FUN_8c071150` ist nicht mehr
+     * untraced. Es schreibt einen einzelnen Satz bei `0x8c2371d8`:
+     *
+     *     +0x00 = 1              scharf
+     *     +0x04 = i1, +0x08 = i2
+     *     +0x0c = 0              ein Zaehler, der bei 0 anfaengt
+     *     +0x10..+0x18 = x, y, z
+     *
+     * Gelesen wird er von `FUN_8c0711b4`, und das laeuft aus
+     * `FUN_8c04dc12` -- also **je Bild**. Es rechnet mit dem Zaehler
+     * `+0x0c` **quadratisch** (`t*t`) gegen die Floats. Ein einmal
+     * scharfgestellter, pro Bild quadratisch fortschreitender Effekt an
+     * einer Weltposition.
+     *
+     * Was er DARSTELLT, ist damit nicht belegt, und hier wird kein Name
+     * erfunden -- "geometry_op" ist weiterhin nur ein Platzhalter, jetzt
+     * aber mit bekanntem Satzlayout und bekanntem Verbraucher. Zwei
+     * Aufrufstellen, beide in `S28_30_HQ_4_AS.ASB`.
+     *
+     * (924) GEBAUT und benannt: `FUN_8c0711b4` reicht
+     * alpha = +0x10*t^2 + +0x14*t + +0x18 (geklemmt 0..255) an den Setzer
+     * 0x8c189a14 = FUN_8c090d50, und der zeichnet eine VOLLBILDflaeche in
+     * (alpha<<24 | i1). i1 ist die Farbe, i2 die Bildzahl. Beide Korpus-
+     * stellen: (0xf0f0f0f0, Dauer aus der Tabelle A[100+4k], 0, 0, 240)
+     * neben `HQ\ThunderRoof1` -- BLITZE. Schub 1 -> c, 2 -> b, 3 -> a,
+     * 4 -> Bildzahl, 5 -> Farbe (FUN_8c028df6). */
+    float c = asb_pop_float(s);
+    float b = asb_pop_float(s);
+    float a = asb_pop_float(s);
+    int frames = asb_pop_int(s);
+    int rgb    = asb_pop_int(s);
+    screen_flash_start((uint32_t)rgb, frames, a, b, c);
 }
 
 static void api_495(asb_script_t *s)   /* [495] FUN_8c028e54  set_enemy_freeze_frames */
@@ -17929,8 +27196,15 @@ static void api_495(asb_script_t *s)   /* [495] FUN_8c028e54  set_enemy_freeze_f
      * via FUN_8c028e54 (todo.md's "Block 2 deep pass, batch 25" find).
      * Pop shape already correct; the -1 sentinel translation and actual
      * freeze effect aren't implemented since no enemy-AI tick exists on
-     * this port. */
-    asb_pop_int(s);
+     * this port.
+     *
+     * BUILT (772): src/enemy_freeze.c.  "No enemy-AI tick exists" had aged
+     * -- asb_enemy_tick() is one; it now stops at its head the way
+     * FUN_8c0582f4 does.  The debug menu names the counter: DISABLE ALL
+     * ENEMIES.  Built together with API[496] -- all 12 cd1 sites are
+     * 495(-1) ... cutscene ... 496, a one-sided build would freeze the
+     * level for good. */
+    enemy_freeze_set(asb_pop_int(s));
 }
 
 static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76  clear_enemy_freeze */
@@ -17941,8 +27215,10 @@ static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76  clear_enemy_freeze
      * tick, FUN_8c0582f4: while DAT_8c14b0e8 > 0 every live enemy gets
      * a "frozen" flag set each frame). Ground-truthed via FUN_8c028e76
      * (todo.md's "Block 2 deep pass, batch 25" find). No enemy-AI tick
-     * exists on this port to gate, so correct empty shape already. */
+     * exists on this port to gate, so correct empty shape already.
+     * BUILT (772) with API[495], see there. */
     (void)s;
+    enemy_freeze_clear();
 }
 
 static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54  load_camera_animation */
@@ -18048,6 +27324,7 @@ void asb_reset_rat_pool(void)
     g_rat_type = 0;
     g_rat_pool_cap = 0;
     g_rat_pool_used = 0;
+    rat_pool_reset();                          /* (777) */
 }
 
 static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8  init_sewer_rats(count) */
@@ -18095,6 +27372,7 @@ static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8  init_sewer_rats(co
 
     g_rat_pool_cap = count;
     g_rat_pool_used = 0;
+    rat_pool_init(count);                      /* (777) */
     fprintf(stderr, "[asb] init_sewer_rats: %d Plaetze, Modell %s, 4 Klammern "
                     "(Walk/Standup/Shot/Dead, .AMA -- nicht geladen)\n",
             count, g_rat_type ? path : "NICHT GEFUNDEN");
@@ -18162,6 +27440,15 @@ static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(c
             asb_bind_object_ptr_to_named_light(o, g_default_light,
                                                g_default_light_value);
         g_rat_slot[g_rat_pool_used + made] = mgr->count - 1;
+        /* (777) FUN_8c0b7194 in full now: the record (rat_pool.c) puts the
+         * rat on the ground -- FUN_8c077d9c is the GROUND QUERY, not the
+         * scatter the paragraph above guessed; the corpus's y = 0 left
+         * S27_HQ_3's eleven rats 1076 units under the floor -- and
+         * FUN_8c0992fc is FUN_8c09934a's wrapper, whose tail links the
+         * model's ASLF scripts: DSO_Rats, which answers event 0x1d with
+         * API[502]. */
+        rat_pool_add(mgr->count - 1, (float)x, (float)y, (float)z);
+        agd_attach_type_scripts(o, "Sewer_Rat", NULL);
         made++;
     }
     g_rat_pool_used += made;
@@ -18256,8 +27543,16 @@ static void api_502(asb_script_t *s)   /* [502] on_rat_shot (tentative) — FUN_
      * Concentrated in DSO_RATS.ASB. Ground-truthed via FUN_8c028f30/
      * FUN_8c0b7be4/FUN_8c0ca634. No Sewer Rat creature system exists on
      * this port, so pop the value to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * stub popped nothing — same bug class as API[397] etc.).
+     *
+     * BUILT (777) together with the rats' tick -- see rat_pool.h.  The
+     * handle is the rat's object: DSO_RATS.ASB stores its event-1 argument
+     * and passes it here from its event-0x1d handler. */
+    int h502 = asb_pop_int(s);
+    GameObject *pl502 = asb_resolve_obj(g_asb_player_slot);
+    float hero502[3] = { 0.0f, 0.0f, 0.0f };
+    if (pl502) memcpy(hero502, pl502->pos, sizeof hero502);
+    rat_pool_shot(h502, hero502);
 }
 
 static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8  broadcast_blend_frame(unused, frame_value) (tentative) */
@@ -18397,6 +27692,7 @@ typedef struct {
     int      owner;      /* objman slot that registered it */
     AobLight light;      /* a copy: the model may be evicted from the cache */
     float    world[3];   /* light position in world space at registration */
+    float    local[3];   /* (877) offset to the owner's position */
 } AsbStaticLight;
 
 static AsbStaticLight g_static_lights[ASB_STATIC_LIGHTS_MAX];
@@ -18414,11 +27710,122 @@ const AobLight *asb_static_light_at(int i, float out_world[3])
 {
     if (i < 0 || i >= g_static_light_count) return NULL;
     if (out_world) {
+        /* (877) Der Satz folgt seinem Besitzer: `FUN_8c055c38` rechnet je
+         * Bild mit der Matrix des Objekts aus 0x8c233eb8 -- ein Licht, das
+         * ein Gegner mitbringt, laeuft mit. (883) Drehung und Skala jetzt
+         * ueber obj_local_to_world(); HH_LIGHT_NO_ROT=1 = alter Weg. */
+        GameObject *o = asb_resolve_obj(g_static_lights[i].owner);
+        if (o) {
+            /* (883) mit Drehung und Skala des Besitzers, wie seine Vertices */
+            static int norot = -1;
+            if (norot < 0) { const char *e = getenv("HH_LIGHT_NO_ROT"); norot = (e && e[0] == '1'); }
+            if (norot) {
+                g_static_lights[i].world[0] = o->pos[0] + g_static_lights[i].local[0];
+                g_static_lights[i].world[1] = o->pos[1] + g_static_lights[i].local[1];
+                g_static_lights[i].world[2] = o->pos[2] + g_static_lights[i].local[2];
+            } else {
+                /* (1226) FUN_8c055c38: pos (x) owner+0x184 + NODE*48 -- the
+                 * light rides its bone SLOT, not just the object.
+                 * HH_LIGHT_NODE=0 = object matrix only. */
+                static int lnode = -1;
+                if (lnode < 0) { const char *e = getenv("HH_LIGHT_NODE"); lnode = !(e && e[0] == '0'); }
+                obj_slot_point_world(o, lnode ? g_static_lights[i].light.node : -1,
+                                     g_static_lights[i].local, g_static_lights[i].world);
+            }
+            static int rt = -1; static unsigned rt_frame = 0; static int rt_n = 0;
+            if (rt < 0) rt = getenv("HH_LIGHT_ROT_TRACE") ? 1 : 0;
+            if (rt && kmyGetFrameCount() >= 500 && rt_n < 40) {
+                if (rt_frame == 0) rt_frame = kmyGetFrameCount();
+                if (kmyGetFrameCount() == rt_frame) { rt_n++;
+                    float dx = g_static_lights[i].world[0] - (o->pos[0] + g_static_lights[i].local[0]);
+                    float dy = g_static_lights[i].world[1] - (o->pos[1] + g_static_lights[i].local[1]);
+                    float dz = g_static_lights[i].world[2] - (o->pos[2] + g_static_lights[i].local[2]);
+                    fprintf(stderr, "[light-rot] Bild %u Licht %d '%s' rot (%.2f,%.2f,%.2f): Abstand zur ungedrehten Lage %.1f\n",
+                            rt_frame, i, o->name, (double)o->rot[0], (double)o->rot[1], (double)o->rot[2],
+                            (double)sqrtf(dx*dx + dy*dy + dz*dz)); }
+            }
+        }
         out_world[0] = g_static_lights[i].world[0];
         out_world[1] = g_static_lights[i].world[1];
         out_world[2] = g_static_lights[i].world[2];
     }
     return &g_static_lights[i].light;
+}
+
+/* (877) FUN_8c0559ae(obj, typ): jeder Lichtsatz des Modells (Unterobjekt
+ * mit Statusbyte 1 = die LGTS-Bloecke) bekommt einen Platz mit Besitzer.
+ * Gerufen von API[504] UND vom Objekt-Erbauer FUN_8c09934a, auf dessen
+ * Erfolgsweg bedingungslos. Gibt die Zahl der eingetragenen Lichter. */
+static int asb_static_lights_add(int handle, const GameObject *obj, const AOBModel *model)
+{
+    int added = 0;
+    if (!obj || !model) return 0;
+    for (int i = 0; i < model->light_count; i++) {
+        if (g_static_light_count >= ASB_STATIC_LIGHTS_MAX) {
+            static int warned = 0;
+            if (!warned++)
+                fprintf(stderr, "[asb] static lights: more than %d, the DC errors "
+                        "out here (\"More then 32 statics lights\")\n",
+                        ASB_STATIC_LIGHTS_MAX);
+            break;
+        }
+        const AobLight *src = &model->lights[i];
+        AsbStaticLight *dst = &g_static_lights[g_static_light_count++];
+        dst->owner = handle;
+        dst->light = *src;
+        dst->local[0] = src->pos[0];
+        dst->local[1] = src->pos[1];
+        dst->local[2] = src->pos[2];
+        dst->world[0] = obj->pos[0] + src->pos[0];
+        dst->world[1] = obj->pos[1] + src->pos[1];
+        dst->world[2] = obj->pos[2] + src->pos[2];
+        if (getenv("HH_LIGHT_ROT_TRACE")) {
+            float w[3];
+            obj_local_to_world(obj, dst->local, w);
+            fprintf(stderr, "[light-rot] '%s' rot (%.2f,%.2f,%.2f) skala %.2f weltmatrix %d: "
+                    "Versatz (%.0f,%.0f,%.0f) -> ohne Drehung (%.0f,%.0f,%.0f), mit (%.0f,%.0f,%.0f)\n",
+                    obj->name, (double)obj->rot[0], (double)obj->rot[1], (double)obj->rot[2],
+                    (double)obj->scale, (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) != 0,
+                    (double)dst->local[0], (double)dst->local[1], (double)dst->local[2],
+                    (double)dst->world[0], (double)dst->world[1], (double)dst->world[2],
+                    (double)w[0], (double)w[1], (double)w[2]);
+        }
+        added++;
+    }
+    return added;
+}
+
+void asb_static_lights_register_object(GameObject *obj)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_SPAWN_LIGHTS"); off = (e && e[0] == '0'); }
+    if (off || !obj || !obj->aob_model || obj->aob_model->light_count <= 0) return;
+    ObjectManager *mgr = objman_get_global();
+    int handle = -1;
+    for (int i = 0; mgr && i < mgr->count; i++)
+        if (objman_get(mgr, i) == obj) { handle = i; break; }
+    if (handle < 0) return;
+    int n = asb_static_lights_add(handle, obj, obj->aob_model);
+    if (n) {
+        const AobLight *l = &g_static_lights[g_static_light_count - 1].light;
+        fprintf(stderr, "[asb] static lights: +%d beim Anlegen von Objekt %d ('%s'), %d live"
+                " -- Typ %d Farbe (%.2f,%.2f,%.2f) Staerke %.2f Reichweite %.0f..%.0f\n",
+                n, handle, obj->name, g_static_light_count, l->type,
+                (double)l->colour[0], (double)l->colour[1], (double)l->colour[2],
+                (double)l->intensity, (double)l->far_start, (double)l->far_end);
+    }
+}
+
+/* (877) FUN_8c055a68(obj, rgb): Farbe A (Satz +0x20) jedes Lichts, das obj
+ * gehoert. */
+static void asb_static_lights_set_colour(int owner, const float rgb[3])
+{
+    for (int i = 0; i < g_static_light_count; i++)
+        if (g_static_lights[i].owner == owner) {
+            g_static_lights[i].light.colour[0] = rgb[0];
+            g_static_lights[i].light.colour[1] = rgb[1];
+            g_static_lights[i].light.colour[2] = rgb[2];
+        }
 }
 
 static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8  spawn_static_lights_from_object(object_handle) (tentative) */
@@ -18471,25 +27878,7 @@ static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8  spawn_static_light
         model = asb_fx_model_for(obj->name);
     if (!model) return;
 
-    int added = 0;
-    for (int i = 0; i < model->light_count; i++) {
-        if (g_static_light_count >= ASB_STATIC_LIGHTS_MAX) {
-            static int warned = 0;
-            if (!warned++)
-                fprintf(stderr, "[asb] static lights: more than %d, the DC errors "
-                        "out here (\"More then 32 statics lights\")\n",
-                        ASB_STATIC_LIGHTS_MAX);
-            break;
-        }
-        const AobLight *src = &model->lights[i];
-        AsbStaticLight *dst = &g_static_lights[g_static_light_count++];
-        dst->owner = handle;
-        dst->light = *src;
-        dst->world[0] = obj->pos[0] + src->pos[0];
-        dst->world[1] = obj->pos[1] + src->pos[1];
-        dst->world[2] = obj->pos[2] + src->pos[2];
-        added++;
-    }
+    int added = asb_static_lights_add(handle, obj, model);
     if (added) {
         fprintf(stderr, "[asb] static lights: +%d from object %d ('%s'), %d live\n",
                 added, handle, obj->name, g_static_light_count);
@@ -18696,20 +28085,20 @@ static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c  set_flag_bit */
     asb_numbered_flag_set(id, asb_numbered_flag_get(id) | (int)mask);
 }
 
-static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac  init_race_gate_ui */
+static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac  init_race_gate_assets */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c0c96e4 (the "Gate_" resource loader), which
-     * spawns gate_back plus 24 "indicator" UI objects and loads 4
-     * bike-specific checkpoint audio cues (Bike_RSCHECKL_Loop/P/F/B,
-     * "RSCHECK" = Race-Setup-Checkpoint) — the race-gate UI and
-     * checkpoint-audio system for the motorcycle race minigame, tying
-     * Race_Setup's per-race checkpoint data to on-screen markers and
-     * sound cues. Ground-truthed via FUN_8c0293ac (todo.md's "Block 2
-     * deep pass, batch 4" find). No racing minigame UI/audio exists on
-     * this port, so there's nothing to spawn — correct empty shape
-     * already. */
+    /* (753) Die Absage lautete "No racing minigame UI/audio exists on this
+     * port" -- das ist seit (694)/(700)/(726) falsch: es gibt
+     * `src/race_gate.c` und `src/race_track.c`, und `race_gate.h` fuehrt
+     * `FUN_8c0c96e4` namentlich als "Aufbau", samt aller Assets als
+     * Konstanten (RACE_GATE_SPRITE_BACK/_LOGO/_IND, 24 Anzeigen, die vier
+     * `Bike\RSCHECK*`-Klaenge).
+     *
+     * (918) GEBAUT: die Zeichenschicht steht jetzt in bike.c (die
+     * Ausweispruefung aus dem Kopf von FUN_8c0c9930); dieser Aufruf laedt
+     * ihre Sprites wie FUN_8c0c96e4. */
     (void)s;
+    bike_gate_assets_init();
 }
 
 static void api_512(asb_script_t *s)   /* [512] FUN_8c0293c4  set_bike_ik_target(x,y,z,idx) (tentative) */
@@ -18729,16 +28118,55 @@ static void api_512(asb_script_t *s)   /* [512] FUN_8c0293c4  set_bike_ik_target
     asb_pop_int(s);
 }
 
-static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c  clear_bike_ik_flag */
+static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c  clear_input_lock */
 {
-    /* DC: takes no VM operand — sets DAT_8c151d18 = 0, the confirmed
-     * clear counterpart to the flag set by API[512] (and internally by
-     * FUN_8c0ca04c) — an IK/physics-target "dirty"/"active" flag for
-     * the bike-adjacent transform system. Ground-truthed via
-     * FUN_8c02942c (todo.md's "Block 2 deep pass, batch 26" find). No
-     * bike/vehicle system exists on this port, so correct empty shape
-     * already. */
+    /* (750) UMBENANNT. Das Etikett war `clear_bike_ik_flag` und die Absage
+     * sagte, ein Fahrzeugsystem gebe es hier nicht -- beides ueberholt,
+     * seit src/bike.c aus (700) da ist.
+     *
+     * `DAT_8c151d18` ist KEINE IK-Flagge. Ihre einzigen zwei Leser stehen im
+     * Bildtakt `FUN_8c04ceac` und sperren dort das **Lesen des Pads**:
+     *
+     *     if (DAT_8c151d18 == 0) { ... FUN_8c08d890(pad, 8/7) ... }
+     *     if (_DAT_8c246138 == 6 && DAT_8c151d18 == 0)
+     *         DAT_8c23ecb0[i] = FUN_8c08d890(pad, 0/1);
+     *
+     * `_DAT_8c246138 == 6` ist Spielmodus 6 = MOTORRAD, und `DAT_8c23ecb0`
+     * ist die Eingabeachsenreihe, die hero_input.h schon fuehrt. Es ist also
+     * eine **Eingabesperre**.
+     *
+     * Ihr Erzeuger ist `FUN_8c0c9930` -- (753): NICHT die Absturzfolge,
+     * sondern der TAKT DES STARTTORS; der Satz stand hier bis (769)
+     * unkorrigiert neben der Korrektur (sie fasst `_DAT_8c2e1584` an, die belegte Motorradgeschwin-
+     * digkeit): Eingabe sperren -> `DAT_8c151d20` zaehlt hoch -> bei 0x32
+     * `FUN_8c09ff64(0, 10)` (die Musikblende aus (749)!) und
+     * `FUN_8c070114(0, 1, 10)` (die Bildblende) -> ab 0x3c Sperre loesen und
+     * `FUN_8c095444(...)` = der Levelwechsel aus API[229].
+     *
+     * Das Korpus passt dazu lueckenlos: **alle 22 Aufrufer sind Aussenlevel**
+     * -- `S*_FA` (FactoryArea), `S*_BA` (BeachArea), `S*_AP_OUT`,
+     * `SXX_LAB_OUTDOOR`. Und `API[512]`, das die Sperre SETZT, hat **null**
+     * Aufrufe: im ausgelieferten Spiel wird sie nur gelost, nie gesetzt.
+     *
+     * INERT: nur die Freigabe ist geskriptet. Der Erzeuger `FUN_8c0c9930`
+     * ist nicht portiert, also gibt es nichts zu loesen -- eine Sperre zu
+     * loeschen, die niemand setzt, hoebe Balken 3 ohne Wirkung. Drei der
+     * vier Haelften dieser Folge stehen inzwischen bereit (Musikblende
+     * (749), `screen_fade`, `asb_request_level_change`); was fehlt, ist ihr
+     * Ausloeser -- die Bedingung am Kopf von `FUN_8c0c9930`, und die ist
+     * FPU-verkleistert und noch nicht roh gelesen. */
+    /* (769) KORREKTUR der Absage oben: "eine Sperre zu loeschen, die
+     * niemand setzt" stimmt nicht -- eine Literalsuche findet drei Setzer,
+     * darunter FUN_8c0ca04c (Fahrzeugziel setzen) im Start API[519]. 519 und
+     * 513 haben identische Nachfrage (65 Aufrufe, dieselben 22 Skripte),
+     * liegen aber in GETRENNTEN Zonenhandlern: ein geskriptetes Fahrstueck,
+     * in dem das Motorrad selbst faehrt.
+     *
+     * (917) GEBAUT: der Autopilot FUN_8c0ca0d4 steht jetzt in bike.c
+     * (bike_vehicle_target ueber race_gate_launch = API[519]); damit ist
+     * die Sperre kein Soft-Lock mehr, und dieser Handler loest sie. */
     (void)s;
+    bike_input_unlock();
 }
 
 static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
@@ -18802,6 +28230,10 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
             fprintf(stderr, "[seq]   %d Schritte, %.1f s gesamt\n",
                     rscheck.entry_count, seq_total_seconds(&rscheck));
     }
+    /* (704) the animation half: since (688) the STAT graph exists --
+     * GATEBOM_BA (the gate boom, one clip per state) goes to state 0. */
+    if (anim_state_transition(o, 0))
+        fprintf(stderr, "[asb] API[514]: '%s' -> state 0 (the gate)\n", o->name);
     if (loaded != 1) return;
 
     seq_play_at(&rscheck, o->pos[0], o->pos[1], o->pos[2],
@@ -18859,72 +28291,126 @@ static void api_515(asb_script_t *s)   /* [515] FUN_8c029468  play_cue_and_trans
     pos_audio_emitter_start("Bike_RSCHECKB",
                             obj->pos[0], obj->pos[1], obj->pos[2],
                             500.0f, 1500.0f, 0.5f, 0, 1);
+    /* (704) the animation half, FUN_8c0204e8(obj, 1): the STAT graph of
+     * (688) -- a gate boom's state 1 */
+    if (anim_state_transition(obj, 1))
+        fprintf(stderr, "[asb] API[515]: '%s' -> state 1\n", obj->name);
 }
 
-static void api_516(asb_script_t *s)   /* [516] FUN_8c029490  bike_control_1 */
+static void api_516(asb_script_t *s)   /* [516] FUN_8c029490  race_gate_pass(tor, x, y, z, kamera, "Szene") */
 {
-    /* DC: pops (ref, int, 3 floats, int) — 6 values — forwards them
-     * (after a transform-refresh utility call) to FUN_8c0ca1b8, one of
-     * 4 bike vehicle control entry points (516-519) in the same tight
-     * address cluster as the bike-init (API[215]), wheel-physics
-     * (API[410]/[411]), and IK-flag (API[512]/[513]) APIs — plausibly
-     * steering/throttle/brake/lean, individual roles not distinguished.
-     * Ground-truthed via FUN_8c029490. No bike/vehicle system exists on
-     * this port, so pop the 6 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
-}
-
-static void api_517(asb_script_t *s)   /* [517] FUN_8c029508  bike_control_2 */
-{
-    /* DC: pops 4 floats, forwards them to FUN_8c0ca008 (same bike
-     * vehicle control cluster as API[516] above). Ground-truthed via
-     * FUN_8c029508. Pop the 4 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). 
+    /* **todo.md (540): das alte Etikett `bike_control_1` faellt.** Die vier
+     * `API[516]`-`[519]` sind keine Fahrzeugregler, sondern das
+     * **Starttor** der Fahrpruefungs-Rennen. Ihr Aufbau `FUN_8c0c96e4`
+     * laedt `Gate\gate_back`, `Gate\logo`, 24x `Gate\indicator` und die
+     * vier Klaenge `Bike\RSCHECK{L_Loop,P,F,B}`; ihr Takt `FUN_8c0c9930`
+     * zeichnet dazu `"%s %s"` mit `JACK WADE` in `Font_Estile`. Die ganze
+     * Herleitung steht in `race_gate.h`.
      *
-     * **2026-09-03, todo.md (484): nicht umgesetzt.** Dieser Port hat
-     * keinen Fahrzeugregler -- Spielmodus 6 (Motorrad) ist nirgends
-     * nachgebaut, und ohne ihn gibt es nichts, worauf diese Werte
-     * wirken koennten.
-     */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+     * DC, `FUN_8c029490` -> `FUN_8c0ca1b8`: popt (Szenenname als ref,
+     * Kameraplatz, 3 Floats, Torobjekt) und legt ab:
+     *
+     *     _DAT_8c270dd4 = torobjekt;     ; letzter Pop, erster Push
+     *     _DAT_8c270de0 = kameraplatz;
+     *     DAT_8c151d24  = "Szenenname";
+     *     0x8c270d58    = (x, y, z);     ; Ziel der Durchfahrt
+     *
+     * Das ist der Ast "Rennen freigeschaltet": der Takt spielt bei Bild 1
+     * `RSCHECKB` am Torobjekt und blendet es aus, faehrt bis Bild 49 zum
+     * Ziel, blendet bei 50 und ruft ab Bild 61 `FUN_8c095444` mit dem
+     * Szenennamen -- der Szenenwechsel ins Rennen.
+     *
+     * Der Vektor ist der 2., 3. und 4. Push des Skripts (der DC kopiert
+     * `@(12,r15)`..`@(23,r15)` als Block). */
+    const char *scene  = asb_pop_str(s);
+    int         camera = asb_pop_int(s);
+    float       f1     = asb_pop_float(s);
+    float       f2     = asb_pop_float(s);
+    float       f3     = asb_pop_float(s);
+    int         gate   = asb_pop_int(s);
+    float       dest[3];
+
+    dest[0] = f3; dest[1] = f2; dest[2] = f1;
+    race_gate_pass(gate, dest, camera, scene);
 }
 
-static void api_518(asb_script_t *s)   /* [518] FUN_8c029564  bike_control_get */
+static void api_517(asb_script_t *s)   /* [517] FUN_8c029508  race_gate_block(winkel_grad, x, y, z) */
 {
-    /* DC: pops 2 ints, forwards them to FUN_8c0c9f6c (same bike vehicle
-     * control cluster as API[516] above; the one getter of the four).
-     * Ground-truthed via FUN_8c029564. Pop the 2 values and push a 0
-     * sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). 
+    /* **todo.md (540): war `bike_control_2`.** DC, `FUN_8c029508` ->
+     * `FUN_8c0ca008`: popt 4 Floats und rechnet
      *
-     * **2026-09-03, todo.md (484): nicht umgesetzt.** Dieser Port hat
-     * keinen Fahrzeugregler -- Spielmodus 6 (Motorrad) ist nirgends
-     * nachgebaut, und ohne ihn gibt es nichts, worauf diese Werte
-     * wirken koennten.
-     */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     *     _DAT_8c270ddc = winkel * 3.1415927 / 180;   ; GRAD -> BOGENMASS
+     *     0x8c270d58    = (x, y, z);
+     *
+     * Das ist der Ast "Rennen gesperrt": der Takt blendet bei Bild 1 aus
+     * und setzt ab Bild 11 das Fahrzeug auf diesen Ort mit dieser
+     * Ausrichtung (`0x8c2e1574`/`_DAT_8c2e1680`), Tempo null, Kamera 0,
+     * dann wieder ein. Die beiden Konstanten sind `DAT_8c0ca038` = pi und
+     * `DAT_8c0ca03c` = 180 -- eine Gradumrechnung, kein Regler.
+     *
+     * Der Winkel ist der ERSTE Push, der Vektor der 2., 3. und 4.
+     *
+     * 101 cd1-Aufrufstellen, alle mit gerechneten Operanden. */
+    float g1 = asb_pop_float(s);
+    float g2 = asb_pop_float(s);
+    float g3 = asb_pop_float(s);
+    float deg = asb_pop_float(s);
+    float pos[3];
+
+    pos[0] = g3; pos[1] = g2; pos[2] = g1;
+    race_gate_block(deg, pos);
 }
 
-static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0  bike_control_3 */
+static void api_518(asb_script_t *s)   /* [518] FUN_8c029564  race_gate_begin(rennen, kamera) -> frei? */
 {
-    /* DC: pops 3 floats, forwards them (after a transform-refresh
-     * utility call) to FUN_8c0ca208 (same bike vehicle control cluster
-     * as API[516] above). Ground-truthed via FUN_8c0295a0. Pop the 3
-     * values (previous stub popped nothing — same bug class as
-     * API[397] etc.). 
+    /* **todo.md (540): war `bike_control_get`, und die feste `0` war
+     * falsch.** DC, `FUN_8c029564` -> `FUN_8c0c9f6c`:
      *
-     * **2026-09-03, todo.md (484): nicht umgesetzt.** Dieser Port hat
-     * keinen Fahrzeugregler -- Spielmodus 6 (Motorrad) ist nirgends
-     * nachgebaut, und ohne ihn gibt es nichts, worauf diese Werte
-     * wirken koennten.
-     */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+     *     stufe = get_numbered_flag(0xc);      ; die Fortschrittsstufe
+     *     FUN_8c032a72(kamera);                ; Kameraplatz umschalten
+     *     wenn erstmalig: start_ms = (int)(1000 * _DAT_8c147b2c);
+     *     _DAT_8c270de4 = rennen;
+     *     return rennen <= stufe;
+     *
+     * Der Rueckgabewert waehlt im Takt zwischen dem Ast von `API[516]`
+     * (Durchfahrt + Szenenwechsel) und dem von `API[517]` (Absage +
+     * Zuruecksetzen). Dieser Port schob bisher eine feste `0` -- also galt
+     * **jedes** Rennen als gesperrt. Flagge 12 gibt es hier
+     * (`asb_numbered_flag_query`, seit `API[274]`), damit ist die
+     * Entscheidung jetzt echt.
+     *
+     * Nicht umgesetzt: `FUN_8c032a72` (Kameraplatzwechsel ueber
+     * `&DAT_8c2051d0`) -- der Platz wird nur gemerkt.
+     *
+     * 101 cd1-Aufrufstellen. */
+    int camera = asb_pop_int(s);
+    int race   = asb_pop_int(s);
+    asb_push_int(s, race_gate_begin(race, camera));
+}
+
+static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0  race_gate_launch(x, y, z) */
+{
+    /* **todo.md (540): war `bike_control_3`.** DC, `FUN_8c0295a0` ->
+     * `FUN_8c0ca208`:
+     *
+     *     *(float*)0x8c2e1584 = 100.0;    ; Tempo im Fahrzeugsatz
+     *     FUN_8c070114(0, 0, 10);         ; Blende, Stil 10
+     *     0x8c270d4c = (x, y, z);
+     *     FUN_8c0ca04c(0);                ; Fahrzeugziel setzen
+     *
+     * Der Vektor sind die drei Pushs in Skriptreihenfolge -- und der
+     * Korpus zeigt es: 65 Stellen, zehn verschiedene Tripel, alle von der
+     * Groessenordnung echter Weltkoordinaten (z. B. `18142, 173, -51673`).
+     *
+     * Nicht umgesetzt: Fahrzeugsatz und Blende fehlen in diesem Port; der
+     * Ort wird abgelegt. */
+    float h1 = asb_pop_float(s);
+    float h2 = asb_pop_float(s);
+    float h3 = asb_pop_float(s);
+    float pos[3];
+
+    pos[0] = h3; pos[1] = h2; pos[2] = h1;
+    race_gate_launch(pos);
 }
 
 static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec  set_extra_update_gate(flag) (tentative) */
@@ -18960,7 +28446,7 @@ static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec  set_extra_update_g
             on ? "an" : "aus");
 }
 
-static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
+static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  add_to_hero_armour_pool -- was "camera_fov_set" */
 {
     /* DC: pops 1 float, forwards it to FUN_8c112676(value, &camera+0xa0),
      * an FOV-interpolation step (reads/writes cam+0xa0/+0xa4 with a
@@ -18971,7 +28457,14 @@ static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
      * an ungrounded 0 — backwards on both counts. Not behaviorally
      * implemented (this port's camera doesn't have the two-field
      * current/target smoothing state FUN_8c112676 operates on beyond
-     * what API[211] already models via Camera.target_fov). */
+     * what API[211] already models via Camera.target_fov).
+     *
+     * WRONG, corrected 2026-09-30 (todo.md (783)): the second argument is
+     * 0x8c2e1a14, the HERO CONTEXT, not a camera -- FUN_8c112676 is the
+     * damage-absorbing pool at ctx+0xa0 that API[267]'s FUN_8c1125b0
+     * drains first (see there): pool += value; below 0 the overflow is
+     * returned.  So this ADDS to that pool.  INERT: no caller in the whole
+     * corpus (tools/api_corpus_calls.py 521), and the port keeps no pool. */
     asb_pop_float(s);
 }
 
@@ -18991,7 +28484,14 @@ static void api_522(asb_script_t *s)   /* [522] quit_game — FUN_8c02963c -> FU
      * deep pass, batch 26" find, resolved further this session). No
      * hardware to shut down on this port, so this stays a no-op (a real
      * implementation would call e.g. `exit()`/`SDL_Quit()` instead).
-     * Correct empty shape already. */
+     * Correct empty shape already.
+     *
+     * (994) INERT mit Grund: einziger Aufruf im Korpus ist HEADHUNTER.ASB,
+     * Befehl 139, im RUNLEVELS-Zweig des Startskripts: Flagge (189, 2),
+     * dann API[233](0, 106) -- alle 107 Szenen einmal registrieren und
+     * anwenden -- und danach zurueck ins BIOS. Ein Entwicklerdurchlauf
+     * "jedes Level einmal laden", kein Spielweg; ein exit() hier wuerde nur
+     * Messlaeufe beenden. */
     (void)s;
 }
 
@@ -19068,9 +28568,13 @@ static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  get_object_field0(
      * pointed-to struct not identified). Ground-truthed via
      * FUN_8c0297f8/FUN_8c04bf12. No such generic accessor is modeled
      * on this port, so pop the value and push a 0 sentinel (previous
-     * stub already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * stub already did this correctly — label-only fix).
+     *
+     * (776) The struct IS identified now: the event-0x1d record, and +0 is
+     * its kind (0 blast, 1 shot) -- see hit_record.h.  No corpus caller. */
+    HitRecord r526;
+    uint32_t h526 = (uint32_t)asb_pop_int(s);
+    asb_push_int(s, hit_record_get(h526, &r526) ? r526.kind : 0);
 }
 
 static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c  get_frame_delta_seconds(ctx) */
@@ -19109,12 +28613,23 @@ static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c  get_frame_delta_se
      * Symmetrie legt einen Bildzaehler nahe, aber dafuer gibt es keinen
      * Beleg, und ein zweiter geratener Wert waere genau der Fehler, den
      * dieses Projekt schon mehrfach zuruecknehmen musste. */
-    asb_pop_int(s);                       /* der Ereigniskontext */
+    /* WIDERRUFEN (776). Nicht die Bildzeit, sondern der SCHADEN. Die
+     * Zaehlung oben war richtig, die Deutung nicht: nach Entdoppelung
+     * stehen ALLE 56 Aufrufstellen in einem Ereignis-0x1d-Handler, und
+     * EVENT_ARG 1 ist dort der Trefferdatensatz, den FUN_8c0d8410 (Schuss)
+     * und FUN_8c06fd20 (Explosion) auf dem Stapel bauen: +0 Art, +4
+     * Schaden, +8 Quelle. Die "5.0, die Bild fuer Bild heruntergezaehlt
+     * werden", sind die Lebenspunkte einer Scheibe, und abgezogen wird je
+     * TREFFER, nicht je Bild. Gemessen an der Folge der alten Lesart: eine
+     * Explosion zog einer Scheibe 0,016 ab. Siehe hit_record.h. */
+    HitRecord r527;
+    uint32_t h527 = (uint32_t)asb_pop_int(s);
+    int ok527 = hit_record_get(h527, &r527);
     static unsigned long calls = 0;
-    if (++calls <= 3)
-        fprintf(stderr, "[asb] API[527] Zeitschritt %.4f s (Aufruf %lu)\n",
-                (double)kmyGetDeltaTime(), calls);
-    asb_push_float(s, kmyGetDeltaTime());
+    if (++calls <= 6)
+        fprintf(stderr, "[asb] API[527] Trefferschaden %.1f%s (Aufruf %lu)\n",
+                ok527 ? (double)r527.damage : 0.0, ok527 ? "" : " -- kein Trefferdatensatz", calls);
+    asb_push_float(s, ok527 ? r527.damage : 0.0f);
 }
 
 static void api_528(asb_script_t *s)   /* [528] FUN_8c029860  get_handle_field_0x8 (tentative) */
@@ -19127,9 +28642,13 @@ static void api_528(asb_script_t *s)   /* [528] FUN_8c029860  get_handle_field_0
      * either, same caution about generic-offset reuse applies).
      * Ground-truthed via FUN_8c029860. No such handle-field system
      * exists on this port, so pop the value and push a `0` placeholder
-     * (previous stub already did this correctly -- label-only fix). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * (previous stub already did this correctly -- label-only fix).
+     *
+     * (776) The handle is the event-0x1d record and +8 its SOURCE -- the
+     * shooter's object, or the blast's source; see hit_record.h. */
+    HitRecord r528;
+    uint32_t h528 = (uint32_t)asb_pop_int(s);
+    asb_push_int(s, hit_record_get(h528, &r528) ? r528.source : 0);
 }
 
 static void api_529(asb_script_t *s)   /* [529] FUN_8c029894  vrmenu_dispatch */
@@ -19139,11 +28658,40 @@ static void api_529(asb_script_t *s)   /* [529] FUN_8c029894  vrmenu_dispatch */
      * "Invalid VRMenu command" otherwise; page 1 = the Options-menu
      * initializer). This is the game's top-level pause/menu system.
      * Ground-truthed via FUN_8c029894 (todo.md's "Block 2 deep pass,
-     * batch 5" find). No pause-menu UI exists on this port, so pop the
-     * 2 values to keep the stack balanced (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * batch 5" find).
+     *
+     * GELESEN 2026-09-12, todo.md (627) -- die sechs Seiten, nach Rumpf:
+     *   0  FUN_8c1190d8  VR-Hintergrund (LEILA_BACK_BG01..06, bglayer)
+     *   1  FUN_8c118dcc  Optionsseite (font_options_small)
+     *   2  FUN_8c118ef2  (21 Zeilen, ohne Strings)
+     *   3  FUN_8c118f62  INVENTAR SICHERN: 101 Zaehler nach 0x8c30f3d4,
+     *                    11 Waffensaetze (0x48) nach 0x8c30f5b4, die
+     *                    aktuelle Waffe -- dann alles per remove(i, -1) leeren
+     *   4  FUN_8c119020  INVENTAR ZURUECK: leeren, Zaehler per add(i, n),
+     *                    Waffensaetze zurueck, Waffe neu anlegen (FUN_8c08feb4)
+     *   5  FUN_8c1194a8  Lizenz-Briefings (LicenceBriefings.txt/Captions)
+     * Korpus cd1: (3, 0) x12 -- Leilas VR-Uebungen nehmen dem Spieler
+     * die Ausruestung ab und geben sie nach der Uebung zurueck (Seite 4
+     * mit gerechnetem Argument). Seiten 3/4 sind auf `inventory.c`
+     * abgebildet (Zaehler; Waffensaetze und Neuanlegen gibt es hier
+     * nicht); 0/1/2/5 sind der VRMenu-Schieber, den dieser Port nicht hat.
+     * Pop-Reihenfolge aus FUN_8c029894: erst das Argument, dann die Seite. */
+    int arg529  = asb_pop_int(s);
+    int page529 = asb_pop_int(s);
+    (void)arg529;
+    switch (page529) {
+    case 3: inventory_snapshot_save();    break;
+    case 4: inventory_snapshot_restore(); break;
+    case 0: case 1: case 2: case 5:
+        /* (676) src/vr_menu.c: 0 Hintergrund (+ Lizenz-Widgets bei arg),
+         * 1 Lizenzseite, 2 schliessen, 5 = FUN_8c1194a8 laedt die 16
+         * Zeilen LicenceCaptions.txt / LicenceBriefings.txt (677c). */
+        vr_menu_page(page529, arg529);
+        break;
+    default:
+        fprintf(stderr, "[asb] Invalid VRMenu command (%d)\n", page529);   /* FUN_8c04ca44 */
+        break;
+    }
 }
 
 static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4  init_vrmenu_window_glow */
@@ -19155,7 +28703,15 @@ static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4  init_vrmenu_window
      * API[529]). Ground-truthed via FUN_8c0298c4/FUN_8c11e1d0. Takes no
      * VM operand, forwards the calling script's own pointer. No
      * menu/HUD widget system exists on this port, so this stays a
-     * no-op (already had the correct empty shape). */
+     * no-op (already had the correct empty shape).
+     *
+     * INERT: geprueft 2026-09-30 (todo.md 775). Das Widget landet in
+     * _DAT_8c30f610, und dessen einziger Leser ist FUN_8c11d814, der
+     * Renderer des GENERISCHEN Menue-Widgets (FUN_8c11d350-Familie): er
+     * zeichnet das Gluehen um die Auswahl bei Fensterstil 3. Dieses Widget
+     * hat der Port nicht -- licence_test.c, pause_menu.c und vr_menu.c
+     * zeichnen ihre Menues selbst (vr_menu.c's W_GLOW ist ein ANDERES
+     * Modell, LEILA_LICENCE_GLOW). */
     (void)s;
 }
 
@@ -19211,23 +28767,67 @@ static void api_532(asb_script_t *s)   /* [532] FUN_8c029900  deactivate_grenade
      * (`FUN_8c07734c`→`API[30]`). 45 real corpus call sites across 45
      * different scripts (1:1). Ground-truthed via FUN_8c029900/
      * FUN_8c077572/FUN_8c0775dc. No such grenade-pool system exists on
-     * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_int(s);
+     * this port, so pop shape was already correct (label-only fix).
+     *
+     * INERT: geprueft 2026-09-30 (todo.md 775). "45 call sites" sind
+     * EIN Skript -- DSO_GRENADE.ASB, in 68 Archive kopiert -- neben
+     * DSO_MINE.ASB, dessen API[531] seit mine_pool.c laeuft. Der
+     * Granatenpool (DAT_8c24019c, 6 x 0x30) ist NICHT der Projektilpool
+     * (projectile.h, 30 x 0x38), und im Port wirft niemand eine Granate:
+     * weder der Held noch THROW_GRENADE (FUN_8c0e21f0). Ohne Granate gibt
+     * es keinen Platz, den dieser Aufruf abschalten koennte.
+     *
+     * (942) GEBAUT: src/grenade_pool.c fuehrt den Pool, Gegner werfen
+     * (FUN_8c064344). FUN_8c077572 laesst jeden Platz mit diesem Griff
+     * sofort explodieren -- DSO_GRENADE ruft das, wenn die Granate im Flug
+     * getroffen wird (Ereignis 0x1d, Haltbarkeit 30 aufgebraucht). */
+    grenade_pool_explode_by_handle(asb_pop_int(s));
 }
 
-static void api_533(asb_script_t *s)   /* [533] FUN_8c02991c  bool_notify */
+static void api_533(asb_script_t *s)   /* [533] FUN_8c02991c  set_60hz_mode (war: bool_notify) */
 {
-    asb_pop_int(s);
+    /* Dieser Handler hatte KEINEN Kommentar -- nach der Regel dieses
+     * Projekts also nie untersucht. Gelesen (todo.md 522):
+     *
+     *     v = pop_int();  FUN_8c0cde44(v != 0);
+     *
+     * und `FUN_8c0cde44` ist der **50/60-Hz-Schalter**: kritischer
+     * Abschnitt (IMASK auf 15), Kabelerkennung ueber PDTRA (0xFF800030,
+     * Bits 9:8 -- 0 = VGA, 2 = RGB, 3 = Composite), Landeskennung aus dem
+     * Flash, dann `FUN_8c159c20(modus, 1, 1, 0)` mit 122 = PAL-50,
+     * 56 = PAL-60, 49 = VGA -- und `DAT_8c149f5c` entsprechend gesetzt.
+     * Also die klassische 60-Hz-Option eines PAL-Titels.
+     *
+     * NEBENBEFUND, der weiterreicht: `DAT_8c149f5c` ist damit die
+     * **60-Hz-Flagge**, so wie jede `fps = flagge ? 60 : 50`-Stelle sie
+     * liest. `api_535`s Kommentar nennt dieselbe Adresse "the confirmed
+     * 'cutscene playing' flag" -- das ist falsch, und der Beleg ist, dass
+     * die einzige SCHREIBENDE Funktion eine Bildwiederholrate schreibt.
+     *
+     * UMGESETZT ueber `src/video_mode.c`; Kabel und Landeskennung gibt es
+     * hier nicht, also gilt der Wunsch unmittelbar. */
+    video_set_60hz(asb_pop_int(s) != 0);
 }
 
-static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c  get_global_8c147b40 (tentative) */
+static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c  is_pal_console -- DAT_8c147b40 (993) */
 {
     /* DC: takes no VM operand — pushes a global (DAT_8c147b40) directly,
      * a plain getter (global not otherwise identified). Ground-truthed
      * via FUN_8c02994c. That global isn't modeled on this port, so push
      * a 0 sentinel (previous stub pushed nothing — same bug class as
-     * API[397] etc.). */
-    asb_push_int(s, 0);
+     * API[397] etc.).
+     *
+     * (993) BENANNT: DAT_8c147b40 = "PAL-GERAET". Einziger Schreiber ist die
+     * Startroutine bei 0x8c04e81c: Landeskennung aus dem Flash
+     * (FUN_8c15dedc) 0/2 -> 0 (NTSC, dazu 60-Hz-Flagge 1, Faktor 1,0),
+     * 1/3 -> 1 (PAL, 60-Hz-Flagge 0). Unabhaengig von der spaeteren
+     * 50/60-Wahl (API[533], video_mode.h). Einziger Leser im Korpus:
+     * 5060HZ.ASB, Befehl 154 -- PAL -> API[0](2, 1), sonst API[0](8, 1).
+     * Dieser Port verhaelt sich wie ein NTSC-Geraet (60 Hz ab Start), also
+     * ist 0 die Antwort des ROM, kein Platzhalter. HH_PAL_REGION=1 spielt
+     * ein PAL-Geraet vor (Pruefstand fuer den anderen Zweig). */
+    const char *pal = getenv("HH_PAL_REGION");
+    asb_push_int(s, (pal && pal[0] == '1') ? 1 : 0);
 }
 
 static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  recalibrate_weapon_timing_for_timescale (tentative, corrected) */
@@ -19236,9 +28836,10 @@ static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  recalibrate_weapon
      * pointer into FUN_8c016cec, now fully traced (previous pass only
      * confirmed "net_op" was a mislabel without deriving a real name).
      * Picks between 2 candidate frame-rate/timescale constants
-     * (`DAT_8c016d2c`/`_DAT_8c016d34`) gated on `DAT_8c149f5c` — the
-     * confirmed "cutscene playing" flag documented elsewhere in this
-     * file — then recomputes the master timescale-ratio global
+     * (`DAT_8c016d2c`/`_DAT_8c016d34`) gated on `DAT_8c149f5c` — **die
+     * 60-HZ-FLAGGE, nicht ein "cutscene playing"-Flag; korrigiert in
+     * todo.md (522), wo `API[533]` als ihr einziger Schreiber gelesen
+     * wurde** — then recomputes the master timescale-ratio global
      * `DAT_8c147b38` (cited project-wide by many other findings as a
      * shared frame-rate scale factor, e.g. `API[186]`'s `detect_radius`
      * scaling, `FUN_8c030994`'s Counter30 score computation) as
@@ -19294,10 +28895,57 @@ static void api_536(asb_script_t *s)   /* [536] show_vrmenu_message(mode, arg2, 
      *
      * No VRMenu system exists on this port, so this stays
      * a no-op. Pop the 3 values (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * class as API[397] etc.).
+     *
+     * TEILWEISE UMGESETZT (todo.md 538). "Kein VRMenu-System" gilt fuer
+     * die Bedienung, nicht fuers Laden -- zum dritten Mal dieselbe Form
+     * nach dem Bankhack (511) und Quickselect (527). **Modus 4**
+     * (`FUN_8c0942e4`) tut nichts als laden, und zwar durch
+     * `FUN_8c095930`, die Lightmap-Registratur, die (536) gebaut hat:
+     *
+     *     if (FUN_8c073980() == 6) return;    ; Spielmodus 6 = MOTORBIKE
+     *     if (_DAT_8c150e44) return;
+     *     _DAT_8c150e44 = arena_alloc(16);
+     *     rec[0..3] = load("VR_Green"), load("VR_Yellow"),
+     *                 load("VR_Red"), rec[2]
+     *
+     * KORREKTUR am Kommentar oben: die Reihenfolge ist Gruen, **Gelb**,
+     * Rot -- nicht "VR_Green/VR_Red/VR_Yellow". Und der vierte Platz ist
+     * eine Kopie des dritten. Volle Herleitung in `vr_status.h`.
+     *
+     * Die anderen sechs Modi bleiben inert: sie bedienen das
+     * Menue-Widget (`FUN_8c11d350`/`8c11d458`/`8c11d62c`/`8c11dca0`),
+     * das dieser Port nicht hat. */
+    int arg3 = asb_pop_int(s);
+    int arg2 = asb_pop_int(s);
+    int mode = asb_pop_int(s);
+    (void)arg2; (void)arg3;
+
+    /* (677) GEBAUT: licence_test.c traegt die Modi 0/1/2/3/5/6 (Zeit-HUD,
+     * Ergebnisschirm, Retry/PLAY AGAIN/EXIT).  Der Verteilerkopf
+     * `fcmp/gt 0, HP` (0x8c092f9e): Modus 0 mit HP <= 0 wird Modus 1 =
+     * FAILED -- 0x8c2e1ab0 ist die Spieler-HP (player_hp.c), nicht
+     * unmodelliert, wie oben noch stand. */
+    if (mode == 4) vr_status_setup(game_mode_get());
+    else {
+        if (mode <= 1)
+            fprintf(stderr, "[licence] API[536](%d, %d, %d) from '%s' instr %ld (event %d)\n", mode, arg2, arg3,
+                    s->name, (long)((s->pc - s->instr_buf) / 8), (int)s->event_arg0);
+        licence_test_api(mode, arg2, arg3);
+    }
+}
+
+/* Ereignis an das ERSTE verlinkte Skript eines Objekts -- der DC schreibt
+ * `FUN_8c0dc278(*(u32 *)(obj + 0x18c), ...)`, also genau eines, nicht alle.
+ * Das Spinnensystem (todo.md 496/497) braucht es dreimal. */
+static void asb_fire_first_linked(int handle, uint32_t event,
+                                  uint32_t arg0, uint32_t arg1)
+{
+    GameObject *o = asb_resolve_obj(handle);
+    if (!o || o->linked_script_count <= 0 || !g_asb_manager) return;
+    int slot = o->linked_scripts[0];
+    if (slot >= 0 && slot < g_asb_manager->count && g_asb_manager->scripts[slot])
+        asb_event_send(g_asb_manager->scripts[slot], event, arg0, arg1);
 }
 
 static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spiders */
@@ -19310,10 +28958,169 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
      * the "Ramirez's Spiders" mini-boss encounter's pool initializer,
      * distinct from API[538]'s later per-spawn call (see the "batch 27"
      * finding below). Ground-truthed via FUN_8c0299c0 (todo.md's "Block
-     * 2 deep pass, batch 3" find). No mini-boss/spider subsystem exists
-     * on this port, so there's nothing to spawn — correct empty shape
-     * already. */
+     * 2 deep pass, batch 3" find).
+     *
+     * UMGESETZT (todo.md 496) -- der Satz "no mini-boss/spider subsystem
+     * exists on this port" sagte ein Teilsystem ab, das der Port gar nicht
+     * braucht: `FUN_8c0b5380` spawnt zwei ganz gewoehnliche `.AOB` je Platz
+     * und loescht deren Sichtbarkeitsbyte. Beide Modelle liegen unter
+     * `assets/S41_46_BANK/OBJECT/RAMIREZ_SPIDERS/`, und Spawnen, Verstecken
+     * und Ereignisversand hat dieser Port alle drei.
+     *
+     * NICHT nachgebaut: das `Spider_Interface`-Widget und der benannte Pfad
+     * `Spiders_Path` -- beide gehoeren zum Verhalten, nicht zum Vorrat, und
+     * das Verhalten (`FUN_8c0b51f4`, Springen, die vier `.AAD`-Klammern)
+     * bleibt offen. Siehe spider_pool.h. */
     (void)s;
+    spider_pool_reset_all();
+
+    char p_body[512], p_coll[512];
+    int h_body = 0, h_coll = 0;
+    if (asb_resolve_named("Ramirez_Spiders\\", "Spider", p_body, sizeof(p_body)))
+        h_body = asb_named_res_register(p_body, "Ramirez_Spiders\\", "Spider", -1);
+    if (asb_resolve_named("Ramirez_Spiders\\", "Spider_Coll", p_coll, sizeof(p_coll)))
+        h_coll = asb_named_res_register(p_coll, "Ramirez_Spiders\\", "Spider_Coll", -1);
+
+    const char *m_body = h_body ? asb_named_res_ahf_path(h_body) : NULL;
+    const char *m_coll = h_coll ? asb_named_res_ahf_path(h_coll) : NULL;
+    if (!m_body || !m_coll) {
+        fprintf(stderr, "[spider] Modelle nicht aufloesbar (Spider=%s, Spider_Coll=%s)"
+                        " -- kein Vorrat\n", m_body ? m_body : "-", m_coll ? m_coll : "-");
+        return;
+    }
+
+    /* Wie ueberall beim Spawnen: erst ins richtige Archiv, sonst liefert
+     * objman_create_from_aob() ein Objekt OHNE Geometrie und der Fehlversuch
+     * bleibt unsichtbar. */
+    char arch[64];
+    const char *cur = game_ahf_get_name();
+    int swapped = 0;
+    if (asb_named_res_archive(h_body, arch, sizeof(arch)) &&
+        (!cur || strcasecmp(arch, cur) != 0))
+        swapped = game_ahf_swap_to(arch);
+
+    ObjectManager *mgr = objman_get_global();
+    int made = 0;
+    for (int i = 0; i < SPIDER_SLOTS; i++) {
+        GameObject *b = objman_create_from_aob(mgr, m_body, 0.0f, 0.0f, 0.0f, 1.0f);
+        int hb = b ? mgr->count - 1 : -1;
+        GameObject *c = objman_create_from_aob(mgr, m_coll, 0.0f, 0.0f, 0.0f, 1.0f);
+        int hc = c ? mgr->count - 1 : -1;
+        if (hb < 0 || hc < 0) break;
+        b->type_handle = h_body; b->type_space = OBJTYPE_SPACE_NAMEDRES;
+        c->type_handle = h_coll; c->type_space = OBJTYPE_SPACE_NAMEDRES;
+        spider_pool_set_slot(i, hb, hc);
+        made++;
+    }
+
+    /* Die vier Klammern (todo.md 510). Die Bloecke des Automaten rufen
+     * `FUN_8c0204e8(koerper, N)` mit N = 0..3; was die Zahlen bedeuten,
+     * steht in `RAMIREZ_SPIDERS.AAD` daneben. Gesucht wird NACH NAMEN
+     * (`aad_find_clip`), damit die Zuordnung aus der Datei kommt und nicht
+     * aus der Reihenfolge, in der dieser Code sie anhaengt. */
+    {
+        char want[256];
+        snprintf(want, sizeof(want), "Object\\Ramirez_Spiders\\Ramirez_Spiders.aad");
+        int wlen = (int)strlen(want);
+        const char *found = NULL;
+        int n = game_ahf_entry_count();
+        for (int k = 0; k < n; k++) {
+            const char *pth = game_ahf_entry_path(k);
+            if (!pth) continue;
+            int plen = (int)strlen(pth);
+            if (plen >= wlen && strcasecmp(pth + plen - wlen, want) == 0) { found = pth; break; }
+        }
+        AadManifest man;
+        int have = 0;
+        if (found && game_ahf_find_entry(found)) {
+            int len = game_ahf_entry_size();
+            const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
+            have = (data && len > 0) && aad_parse(&man, data, (size_t)len);
+        }
+        if (!have) {
+            fprintf(stderr, "[spider] kein .AAD-Manifest (%s) -- keine Klammern\n",
+                    found ? found : "nicht im Archiv");
+        } else {
+            /* KORREKTUR zu (510): der Index am OBJEKT ist nicht der Index im
+             * Manifest. Jede dieser vier `.AOA` enthaelt ZWEI Klammern
+             * (MOVE + MOVE_1 usw.), also landen die vier Dateien auf 0, 2,
+             * 4, 6. Deshalb wird je Manifesteintrag der Stand des
+             * Klammerzaehlers VOR dem Anhaengen gemerkt -- das ist der
+             * Index, den `FUN_8c0204e8` meinen wuerde. */
+            int loaded = 0;
+            int base_of[AAD_MAX_CLIPS];
+            for (int k = 0; k < man.clip_count && k < AAD_MAX_CLIPS; k++) base_of[k] = -1;
+            for (int k = 0; k < man.clip_count && k < AAD_MAX_CLIPS; k++) {
+                char path[192];
+                if (!preload_object_clip("Ramirez_Spiders\\", man.clip_names[k],
+                                         path, sizeof(path))) {
+                    fprintf(stderr, "[spider] Klammer '%s' fehlt im Archiv\n",
+                            man.clip_names[k]);
+                    continue;
+                }
+                for (int sl = 0; sl < made; sl++) {
+                    int hb2 = spider_pool_body(sl);
+                    GameObject *bo = (hb2 >= 0 && hb2 < mgr->count) ? mgr->slots[hb2] : NULL;
+                    if (!bo) continue;
+                    if (!bo->anim) { obj_play_anim(bo, path, 0); if (sl == 0) base_of[k] = 0; }
+                    else {
+                        if (sl == 0) base_of[k] = bo->anim->clip_count;
+                        obj_append_anim_clip(bo, path);
+                    }
+                }
+                loaded++;
+            }
+            /* Der Manifestname -> sein Platz am Objekt. */
+            #define SPIDER_BASE(nm) ( (aad_find_clip(&man, (nm)) >= 0 && \
+                                       aad_find_clip(&man, (nm)) < AAD_MAX_CLIPS) \
+                                      ? base_of[aad_find_clip(&man, (nm))] : -1 )
+            /* Was in den Klammern an Wurzelbewegung steckt -- gemessen,
+             * nicht vermutet (todo.md 511). POSI/POS2/HGT_ parst
+             * `aoa_loader.c` seit der .AOA-Grundwahrheit; wer sie
+             * anwendet, ist die offene Frage. */
+            {
+                int hb0 = spider_pool_body(0);
+                GameObject *b0 = (hb0 >= 0 && hb0 < mgr->count) ? mgr->slots[hb0] : NULL;
+                if (b0 && b0->anim) {
+                    for (int k = 0; k < b0->anim->clip_count; k++) {
+                        const AoaClip *cl = &b0->anim->clips[k];
+                        float dx = 0.0f, dz = 0.0f, hmin = 0.0f, hmax = 0.0f;
+                        if (cl->pos_tracks && cl->pos_slot_count > 0 && cl->frame_count > 1) {
+                            const float *tx = cl->pos_tracks;
+                            const float *tz = cl->pos_tracks + 2 * cl->frame_count;
+                            dx = tx[cl->frame_count - 1] - tx[0];
+                            dz = tz[cl->frame_count - 1] - tz[0];
+                        }
+                        if (cl->height_track && cl->frame_count > 0) {
+                            hmin = hmax = cl->height_track[0];
+                            for (int f = 1; f < cl->frame_count; f++) {
+                                if (cl->height_track[f] < hmin) hmin = cl->height_track[f];
+                                if (cl->height_track[f] > hmax) hmax = cl->height_track[f];
+                            }
+                        }
+                        fprintf(stderr, "[spider] Klammer %d '%s': %d Bilder, %d Knochen, "
+                                        "pos_slots=%d dXZ=(%.1f, %.1f), HGT=%s [%.1f..%.1f]\n",
+                                k, cl->name, cl->frame_count, cl->bone_count,
+                                cl->pos_slot_count, dx, dz,
+                                cl->height_track ? "ja" : "nein", hmin, hmax);
+                    }
+                }
+            }
+
+            spider_pool_set_clips(SPIDER_BASE("MOVE"), SPIDER_BASE("ELECTRIFIED"),
+                                  SPIDER_BASE("JUMP"), SPIDER_BASE("ACTIVATE"));
+            #undef SPIDER_BASE
+            fprintf(stderr, "[spider] %s: %d Klammer(n), %d geladen\n",
+                    found, man.clip_count, loaded);
+        }
+    }
+
+    if (swapped) game_ahf_swap_restore();
+
+    fprintf(stderr, "[spider] Vorrat angelegt: %d von %d Plaetzen "
+                    "(Spider=%s, Spider_Coll=%s), alle versteckt\n",
+            made, SPIDER_SLOTS, m_body, m_coll);
+    spider_pool_selftest();
 }
 
 static void api_538(asb_script_t *s)   /* [538] FUN_8c0299d8  spawn_spider */
@@ -19326,12 +29133,24 @@ static void api_538(asb_script_t *s)   /* [538] FUN_8c0299d8  spawn_spider */
      * API[413]), and dispatches the spider's script with event 0x1e,
      * value 0. Ground-truthed via FUN_8c0299d8 (todo.md's "Block 2 deep
      * pass, batch 27" find — the complete spider mini-boss encounter
-     * API surface). No mini-boss subsystem exists on this port, so pop
-     * the 3 values to keep the stack balanced (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+     * API surface).
+     *
+     * UMGESETZT (todo.md 497). Der Vorrat steht seit (496); dies ist das
+     * Stueck, das die Spinnen ueberhaupt erscheinen laesst: freien Platz
+     * belegen, Leben 100, Zustand 1, beide Unterobjekte auf die Position
+     * und SICHTBAR, dann Ereignis 0x1e mit Wert **0** ans erste verlinkte
+     * Skript des Kollisionsobjekts.
+     *
+     * NICHT nachgebaut: `FUN_8c0204e8(body, 3)` (Klammer 3, die
+     * Spawn-Animation -- dieser Port laedt die Klammern dieses Gegners
+     * nicht) und `FUN_8c0a1ce4(Spiders_Path, pos, ...)`, der den naechsten
+     * Punkt des benannten Pfads sucht und in +0x2c/+0x30 ablegt -- das
+     * gehoert zum Springen, also zum Verhalten. */
+    float z = asb_pop_float(s);
+    float y = asb_pop_float(s);
+    float x = asb_pop_float(s);
+    int slot = spider_pool_spawn(x, y, z);
+    if (slot >= 0) asb_fire_first_linked(spider_pool_coll(slot), 0x1e, 0, 0);
 }
 
 static void api_539(asb_script_t *s)   /* [539] FUN_8c029a14  reset_spider */
@@ -19339,9 +29158,13 @@ static void api_539(asb_script_t *s)   /* [539] FUN_8c029a14  reset_spider */
     /* DC: pops 1 int (spider handle), forwards it to FUN_8c0b64cc —
      * finds the spider by handle and resets/retreats it to idle
      * (difficulty-scaled timer field + animation-state reset). Ground-
-     * truthed via FUN_8c029a14. Pop the value (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * truthed via FUN_8c029a14.
+     *
+     * UMGESETZT (todo.md 496). Der Griff ist das KOLLISIONSOBJEKT -- der DC
+     * sucht ueber `+0x38`, nicht ueber `+0x34`. Der Timer ist `(fps>>1)*5`,
+     * hier 150 Ticks; die Animationsrueckstellung fehlt, weil dieser Port
+     * die Klammern dieses Gegners nicht laedt. */
+    spider_pool_reset_one(asb_pop_int(s));
 }
 
 static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c  enable_spiders */
@@ -19349,9 +29172,10 @@ static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c  enable_spiders */
     /* DC: pops 1 int; param==0 hides all 8 spider sub-objects (4 slots
      * x 2 each) and clears the tracked-slot/active-count globals — the
      * whole-encounter enable/disable toggle. Ground-truthed via
-     * FUN_8c029a3c. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * FUN_8c029a3c.
+     *
+     * UMGESETZT (todo.md 496), siehe spider_pool.h. */
+    spider_pool_enable(asb_pop_int(s));
 }
 
 static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
@@ -19368,13 +29192,19 @@ static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
      * costs one line.  Mode 29 sits in the same engine-only 26..30 band
      * as API[436]'s mode 28.
      *
-     * The rest of FUN_8c0b6876 is not reproduced: it also patches two
-     * function pointers (PTR_FUN_8c0b6994 <- FUN_8c037520, the camera
-     * activator) and marks the tracked spider slot, neither of which this
-     * port models. */
+     * VERVOLLSTAENDIGT (todo.md 497). Der Absatz darueber sagte, der Rest
+     * werde nicht nachgebaut, weil dieser Port „the tracked spider slot"
+     * nicht fuehrt -- seit (496) fuehrt er ihn. Nachgezogen sind damit:
+     * Zustand 10 (+0x28), Timer 0 (+0x24), der KOERPER wird versteckt und
+     * `_DAT_8c25c1fc = i`. Letzteres steht sechzig Zeilen unter der
+     * Schleife, nicht in ihr -- der alte Kommentar hatte trotzdem recht.
+     *
+     * Weiterhin NICHT nachgebaut: die zwei gepatchten Funktionszeiger
+     * (`PTR_FUN_8c0b6994 <- FUN_8c037520`, der Kameraaktivator) und der
+     * Winkelteil dahinter. Das ist die Bosskamera, nicht der Vorrat. */
     int handle = asb_pop_int(s);
+    spider_pool_engage(handle);
     game_mode_set(0x1d);
-    fprintf(stderr, "[asb] engage_spider: handle=%d, mode -> 29\n", handle);
 }
 
 static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
@@ -19384,9 +29214,41 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
      * mode 5 and fires script event 0x1e with value 10 (vs. 0 at
      * spawn), clearing the tracked slot — the "last spider defeated ->
      * boss-defeat sequence" trigger. Ground-truthed via FUN_8c029a8c.
-     * Pop the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
+     *
+     * UMGESETZT (todo.md 496). Modus- und Ereignisteil stehen hier statt in
+     * spider_pool.c, weil sie nicht zum Vorrat gehoeren -- das Modul meldet
+     * nur, DASS der verfolgte Platz gefallen ist.
+     *
+     * Genau gelesen: `FUN_8c0dc278(*(u32 *)(coll + 0x18c), 0x1e, 10, 0)`
+     * nimmt das **erste** verlinkte Skript, nicht alle. Deshalb hier nicht
+     * asb_broadcast_event_to_object(), das an jedes schickt. */
+    int handle = asb_pop_int(s);
+    int r = spider_pool_kill(handle);
+    if (r < 0) return;                       /* kein Treffer oder schon tot */
+
+    /* Reihenfolge wie im ROM: FUN_8c0b69a4 ruft zuerst FUN_8c0b51f4, und
+     * DARIN steckt das Ereignis mit Wert 1 -- immer, bei jedem Toeten.
+     * (496) kannte nur die 10 und hat diese Zeile unterschlagen. */
+    asb_fire_first_linked(handle, 0x1e, 1, 0);
+    if (r == 1) {
+        game_mode_set(5);
+        asb_fire_first_linked(handle, 0x1e, 10, 0);
+    }
+}
+
+/* todo.md (509): Zustand 5 der Spinne toetet selbst -- siehe asb_level.h.
+ * Der Rumpf ist absichtlich derselbe wie in api_542, damit "das Skript
+ * toetet" und "die Spinne erreicht den Helden" nach aussen gleich aussehen;
+ * im ROM tun sie das auch, beide gehen durch FUN_8c0b51f4. */
+void asb_spider_killed(int slot, int was_tracked)
+{
+    int handle = spider_pool_coll(slot);
+    if (handle < 0) return;
+    asb_fire_first_linked(handle, 0x1e, 1, 0);
+    if (was_tracked) {
+        game_mode_set(5);
+        asb_fire_first_linked(handle, 0x1e, 10, 0);
+    }
 }
 
 static void api_543(asb_script_t *s)   /* [543] reset_spider_encounter -- was mislabeled generic "enemy_op" */
@@ -19412,9 +29274,16 @@ static void api_543(asb_script_t *s)   /* [543] reset_spider_encounter -- was mi
      * Ground-truthed via FUN_8c029aaa -> FUN_8c0b6a40 -> FUN_8c0dc278.
      * Fixed a real over-pop bug: the previous stub popped 1 int the real
      * function never consumes — same class as the
-     * API[560]/[446]/[476]/[535] over-pop fixes above. No spider
-     * encounter exists on this port, so this stays a no-op. */
+     * API[560]/[446]/[476]/[535] over-pop fixes above.
+     *
+     * UMGESETZT (todo.md 497). Reihenfolge wie im ROM: erst je Platz das
+     * Ereignis, dann der Zustand. Und ein Unterschied, der beim
+     * Zusammenfassen mit `API[540]` verlorenginge -- FUN_8c0b6a40 versteckt
+     * **nur das Koerperobjekt**, FUN_8c0b654c beide. */
     (void)s;
+    for (int i = 0; i < SPIDER_SLOTS; i++)
+        asb_fire_first_linked(spider_pool_coll(i), 0x1e, 2, 0);
+    spider_pool_reset_encounter();
 }
 
 static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc  is_spider_part */
@@ -19422,10 +29291,12 @@ static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc  is_spider_part */
     /* DC: pops 1 int (object handle), forwards it to FUN_8c0b6adc —
      * a membership-test getter: "is this handle one of the spider's two
      * sub-objects?", pushes the bool result. Ground-truthed via
-     * FUN_8c029acc. Pop the value and push a 0 sentinel (previous stub
-     * did neither — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * FUN_8c029acc.
+     *
+     * UMGESETZT (todo.md 496). Prueft BEIDE Unterobjekte je Platz -- genau
+     * dafuer gibt es diese API, denn der Spieler trifft mal das sichtbare
+     * Modell, mal den Kollisionsstellvertreter. */
+    asb_push_int(s, spider_pool_is_part(asb_pop_int(s)));
 }
 
 static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  reset_DAT_8c151d78 -- was mislabeled "ai_patrol_op" */
@@ -19499,7 +29370,31 @@ static void api_548(asb_script_t *s)   /* [548] commit_named_records (tentative)
     (void)s;
 }
 
-static void api_549(asb_script_t *s)   /* [549] FUN_8c029bd0  ai_alert_op */
+/* [549] FUN_8c029bd0 -- LEER IM ORIGINAL, nicht nur hier.
+ *
+ * Das Etikett "ai_alert_op" war frei erfunden; nichts an dieser Funktion
+ * nennt KI oder Alarm. Sie nimmt keinen Stapelwert, sondern reicht nur den
+ * Zeiger des aufrufenden Skripts an FUN_8c0d1732 weiter -- und die ist am
+ * Byte gelesen leer:
+ *
+ *     8c0d1732  sts.l  pr,@-r15
+ *     8c0d1734  add    #-36,r15     <- 36 Byte Rahmen anlegen
+ *     8c0d1736  add    #36,r15      <- und sofort wieder freigeben
+ *     8c0d1738  lds.l  @r15+,pr
+ *     8c0d173a  rts
+ *
+ * Der Rahmen ist das Fossil: hier standen einmal 36 Byte lokale Variablen,
+ * deren Code weggefallen ist. Nicht "nie geschrieben", sondern ENTFERNT.
+ *
+ * Das passt zur Nachbarschaft. API[550] direkt daneben reicht seinen
+ * Skriptzeiger an FUN_8c0d17f2 -- den Differenzkodierer der benannten
+ * Satztabelle (siehe dort). API[549] ist ein ausgebautes Mitglied
+ * derselben 0x8c0d1xxx-Familie.
+ *
+ * Folge fuer diesen Port: `(void)s;` ist nicht eine fehlende Umsetzung,
+ * sondern die RICHTIGE. Der Handler gehoert auf keine Arbeitsliste mehr.
+ * Aufrufstellen im Korpus: keine (alle 456 .ASB, 217 verschieden). */
+static void api_549(asb_script_t *s)
 {
     (void)s;
 }
@@ -19553,9 +29448,12 @@ static void api_551(asb_script_t *s)   /* [551] set_named_record_field(id, value
 static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visible */
 {
     int32_t on = asb_pop_int(s);
+    /* (818) the flag DAT_8c147b54, not a one-off: the hero tick re-applies
+     * the three surfaces every frame (hero_gear.h); not in mode 2 */
+    hero_gear_set_goggles(on != 0, game_mode_get());
     int ps = asb_get_player_slot();
     GameObject *player = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;
-    if (player && player->aob_model) {
+    if (player && player->aob_model && asb_get_active_character() == 0) {
         aob_set_surface_visible_by_name(player->aob_model, "Goggles", on != 0);
         aob_set_surface_visible_by_name(player->aob_model, "Goggles_Head", on != 0);
         aob_set_surface_visible_by_name(player->aob_model, "All_Head", on == 0);
@@ -19596,9 +29494,32 @@ static void api_553(asb_script_t *s)   /* [553] init_searchlight(fx_name, lightm
      * `spawn_typed_prop` calls. No return value. Ground-truthed via
      * FUN_8c029d60 -> FUN_8c0e4208 (todo.md's "Block 2 deep pass, batch
      * 28" find, connected to API[554] this session). Pop the 2 refs
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * UMGESETZT (todo.md 512). Der Vorrat liegt in `src/searchlight.c`.
+     * Pop-Reihenfolge aus dem Korpus abgelesen, nicht geraten:
+     * `LICENCE_A04.ASB` Instr. 585-587 schiebt erst 'ScanCam', dann
+     * 'ScanCam_Lightmap_02' -- LIFO ergibt also zuerst die LIGHTMAP.
+     *
+     * Der Lightmap-Platz bleibt -1: `API[238]`, derselbe Lader
+     * (`FUN_8c095930`), ist auf diesem Port ein Stummel und gibt 0
+     * zurueck. Das Feld wird trotzdem gefuehrt, damit sichtbar bleibt,
+     * dass es nicht fehlt, sondern leer ist. */
+    const char *lightmap = asb_pop_str(s);   /* zuletzt geschoben */
+    const char *fx_name  = asb_pop_str(s);
+
+    int fx_type = -1;
+    if (fx_name && *fx_name) {
+        char path[512];
+        if (asb_resolve_named("FX\\", fx_name, path, sizeof(path)))
+            fx_type = asb_named_res_register(path, "FX\\", fx_name, -1);
+    }
+    fprintf(stderr, "[searchlight] API[553]: FX='%s' Lightmap='%s'\n",
+            fx_name ? fx_name : "-", lightmap ? lightmap : "-");
+    /* (536): dieselbe Registratur wie `API[238]`. Bis dahin stand hier
+     * -1, weil es sie nicht gab. */
+    int lm_slot = lightmap ? glow_lightmap_load(lightmap) : -1;
+    searchlight_init(fx_type, lm_slot);
 }
 
 static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_searchlight(size, x, y, z, mode) -> slot */
@@ -19631,10 +29552,40 @@ static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_searchlight(
      * port has no equivalent typed-prop tracking array, so pop the 5
      * values and push a -1 "no handle" sentinel instead of leaving the
      * stack unbalanced (previous stub did neither — same bug class as
-     * API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
-    asb_push_int(s, -1);
+     * API[397] etc.).
+     *
+     * UMGESETZT (todo.md 512) -- `src/searchlight.c` IST jetzt dieses
+     * Tabellenfeld. Das FX-Modell wird hier erzeugt, weil das am Archiv
+     * haengt; der Vorrat bekommt nur den objman-Griff. */
+    float size = asb_pop_float(s);
+    float z = asb_pop_float(s);
+    float y = asb_pop_float(s);
+    float x = asb_pop_float(s);
+    int   mode = asb_pop_int(s);
+
+    int fx_obj = -1;
+    int fx_type = searchlight_fx_type();
+    const char *model = (fx_type > 0) ? asb_named_res_ahf_path(fx_type) : NULL;
+    ObjectManager *mgr = objman_get_global();
+    if (model && mgr) {
+        char arch[64];
+        const char *cur = game_ahf_get_name();
+        int swapped = 0;
+        if (asb_named_res_archive(fx_type, arch, sizeof(arch)) &&
+            (!cur || strcasecmp(arch, cur) != 0))
+            swapped = game_ahf_swap_to(arch);
+        GameObject *o = objman_create_from_aob(mgr, model, x, y, z, 1.0f);
+        if (o) {
+            o->type_handle = fx_type;
+            o->type_space  = OBJTYPE_SPACE_NAMEDRES;
+            fx_obj = mgr->count - 1;
+        }
+        if (swapped) game_ahf_swap_restore();
+    }
+
+    float pos[3] = { x, y, z };
+    int slot = searchlight_spawn(mode, pos, size, fx_obj);
+    asb_push_int(s, slot);
 }
 
 static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4  set_searchlight_target(slot, object_handle) */
@@ -19664,9 +29615,20 @@ static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4  set_searchlight_ta
      * corpus call sites. Ground-truthed via FUN_8c029df4/FUN_8c0e4512/
      * FUN_8c0e4584/FUN_8c0e4ac6. No such bone-aim system exists on this
      * port, so pop the 2 values (previous stub already did this
-     * correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * correctly — label-only fix).
+     *
+     * UMGESETZT (todo.md 512). `FUN_8c0e4512` ist vier Zeilen:
+     * `+0x44 = objekt`, und NUR wenn das nicht 0 ist,
+     * `FUN_8c09aeb2(objekt + 8, +0x38)`. Genau deshalb ist der Startpunkt
+     * aus `API[554]` an allen zehn Aufrufstellen byte-identisch -- er wird
+     * vom ersten `[555]` ohnehin ueberschrieben. */
+    int obj  = asb_pop_int(s);       /* zuletzt geschoben */
+    int slot = asb_pop_int(s);
+    searchlight_set_target(slot, obj);
+    const float *pt = searchlight_point(slot);
+    fprintf(stderr, "[searchlight] API[555]: Platz %d zielt auf Objekt %d, "
+                    "Punkt (%.0f, %.0f, %.0f)\n", slot, obj,
+            pt ? pt[0] : 0.0f, pt ? pt[1] : 0.0f, pt ? pt[2] : 0.0f);
 }
 
 static void api_556(asb_script_t *s)   /* [556] update_searchlight_direction(slot, obj) — FUN_8c029e24 -> FUN_8c0e4584 */
@@ -19698,9 +29660,71 @@ static void api_556(asb_script_t *s)   /* [556] update_searchlight_direction(slo
      * Ground-truthed via FUN_8c029e24 -> FUN_8c0e4584 -> FUN_8c0e4450/
      * FUN_8c124120/FUN_8c124260. No such system exists on this port, so
      * pop the 2 values (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * as API[397] etc.).
+     *
+     * KORRIGIERT + UMGESETZT (todo.md 528), aus dem Disassemblat. Zwei
+     * Saetze oben sind falsch und bleiben nur als Beleg stehen, wie weit
+     * Ghidras FPU-Rendering traegt:
+     *
+     *   - Die Tabelle ist NICHT `_DAT_8c24dab8`. `-0x73d2cb44` ist
+     *     0x8c2d34bc, also 0x8c2d3460 + 0x5c -- die modul-eigene
+     *     Scheinwerfertabelle aus (512). Die "geloeschten Felder
+     *     +0x44/+0x40" sind +0x5c/+0x60.
+     *   - "+0x14/+0x24/+0x34 eines zweiten Objekts, stride 0x10,
+     *     knochenfoermig" sind m[3]/m[7]/m[11] der 3x4-Objektmatrix, also
+     *     schlicht die WELTPOSITION. Kein Knochen, kein Kopfnachfuehren.
+     *
+     * Was er wirklich tut: er laeuft den Clip des Objekts Bild fuer Bild
+     * ab (Wurzelbewegung, AUFSUMMIERT), misst dabei Gierwinkel und
+     * Neigung zum Zielpunkt und legt Mitte und halbe Spanne beider in
+     * +0x54/+0x58/+0x5c/+0x60 ab -- die WINKELHUELLE des Strahls. Und der
+     * Vertikalwinkel ist `acos`, nicht `asin`: der Aufruf geht auf
+     * 0x8c124120, dessen Kern `__in_acoss` ist; Ghidras FID-Datenbank
+     * hat den Namen `asinf` an die Nachbarhuelle 0x8c124210 gehaengt.
+     * Volle Herleitung in `searchlight.h`. */
+    int obj  = asb_pop_int(s);       /* zuletzt geschoben */
+    int slot = asb_pop_int(s);
+
+    /* Weltposition und Wurzelbewegungsspur haengen am Objekt und damit am
+     * Archiv -- deshalb loest der Aufrufer sie hier auf und reicht sie
+     * hinein, so wie bei API[554]/[555] auch. */
+    const float *tx = NULL, *ty = NULL, *tz = NULL;
+    int    frames = 0;
+    float  origin[3];
+    const float *org = NULL;
+
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = (mgr && obj >= 0 && obj < mgr->count) ? mgr->slots[obj] : NULL;
+    if (o) {
+        if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+            origin[0] = o->world_matrix[3];
+            origin[1] = o->world_matrix[7];
+            origin[2] = o->world_matrix[11];
+        } else {
+            origin[0] = o->pos[0]; origin[1] = o->pos[1]; origin[2] = o->pos[2];
+        }
+        org = origin;
+        if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+            AoaClip *c = &o->anim->clips[o->anim_clip];
+            /* `pos_tracks` ist [Platz][3][Bilder]; der DC nimmt Platz 0
+             * (param_3 = 0 an FUN_8c020296). Ohne POSI/POS2 bleibt der
+             * Zeiger NULL -- das ist derselbe Fall wie der Nullzeiger,
+             * an dem der DC frueh aussteigt. */
+            if (c->pos_tracks && c->pos_slot_count > 0 && c->frame_count > 0) {
+                frames = c->frame_count;
+                tx = c->pos_tracks;
+                ty = c->pos_tracks + frames;
+                tz = c->pos_tracks + 2 * frames;
+            }
+        }
+    }
+
+    int solved = searchlight_aim(slot, obj, org, tx, ty, tz, frames);
+    fprintf(stderr, "[searchlight] API[556]: Platz %d, Objekt %d, %d Bilder -> "
+                    "%s Gier %.3f +-%.3f, Neigung %.3f +-%.3f\n",
+            slot, obj, frames, solved ? "geloest:" : "FRUEHAUSSTIEG:",
+            searchlight_yaw(slot), searchlight_yaw_half(slot),
+            searchlight_pitch(slot), searchlight_pitch_half(slot));
 }
 
 static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98  set_bone_aim_angle_limits(slot, 5 floats) (tentative) */
@@ -19768,7 +29792,18 @@ static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  show_intermission_
      * 3-value pop (2 floats + 1 ref) had no basis in the decompile and
      * was already fixed to the correct empty shape (dangerous over-pop
      * class, same as API[328]/[559]'s finding in todo.md). No menu/HUD
-     * widget system exists on this port, so this stays a no-op. */
+     * widget system exists on this port, so this stays a no-op.
+     *
+     * INERT: geprueft 2026-09-30 (todo.md 775), mit Messung. Das ist der
+     * LADEBILDSCHIRM: FUN_8c0954b4 (Levelwechsel) ruft vor dem Laden
+     * FUN_8c08ec7a -> FUN_8c08ed64, das per RNG eines von vier Bildern
+     * headhunter\texture\intermission\*%d aus AHFData_Intermission.AHF in
+     * dieses Modell laedt, und nach dem Laden FUN_8c08ed16, das es wieder
+     * abschaltet; gezeichnet wird es von FUN_8c08e9b2 mit eigener Kamera.
+     * Es steht also genau so lange, wie das GD-ROM laedt. Der Port laedt
+     * einen Level in 50-520 ms (gemessen: Index 52/11/12/15/27 = 50/192/
+     * 340/414/521 ms) -- das Bild waere ein Aufblitzen, und es laenger
+     * stehen zu lassen, waere erfunden. */
     (void)s;
 }
 
@@ -19866,6 +29901,7 @@ typedef struct {
     int grid_index;
     int cell_id;     /* act_classify_point() result for this trigger point's own position */
     float point[3];  /* the position it was registered at -- kept for the self-test below */
+    float yaw;       /* (662) +0x0c of the DC's 0x24-byte SPAWN point: the facing on respawn */
 } AsbRoomTrigger;
 
 typedef struct {
@@ -19873,8 +29909,22 @@ typedef struct {
     int enemy_count;
     int enemy_slot[ASB_MAX_ROOM_ENEMIES];
     int enemy_dormant[ASB_MAX_ROOM_ENEMIES];  /* 0 = eligible for room-entry auto-(de)activation */
+    int enemy_dormant_init[ASB_MAX_ROOM_ENEMIES];  /* (773) enemy+0x4c60, the value FUN_8c06f378 restores */
     int trigger_count;
     AsbRoomTrigger triggers[ASB_MAX_ROOM_TRIGGERS];
+    /* (662) The respawn machinery of FUN_8c06f084 / FUN_8c06e9b0: the
+     * live budget (room+0x444 = API[563]'s aux_int + 2 x games cleared),
+     * the delay in seconds (room+0x448 = aux_float), the deadline
+     * (room+0x470, against the game clock _DAT_8c147b2c), the spawn-point
+     * filter mode (+0x474) and the flag mask (+0x478: bit 0 random pick,
+     * bit 1 budget counts toward "cleared"). */
+    int    budget;
+    float  respawn_delay;
+    double deadline;
+    int    spawn_mode;
+    int    spawn_mask;
+    int    respawns;
+    int    budget_init;   /* (773) room+0x440, what FUN_8c06f378 puts back into +0x444 */
 } AsbRoom;
 
 static AsbRoom  g_asb_rooms[ASB_MAX_ROOMS];
@@ -19909,6 +29959,153 @@ static void asb_room_set_enemies_active(AsbRoom *room, int active)
         if (active && !room->enemy_dormant[i]) continue;   /* out of play: never re-activated */
         GameObject *obj = asb_resolve_obj(room->enemy_slot[i]);
         if (obj) obj->render_mode = active ? 0 : 2;
+    }
+}
+
+/* (642) FUN_8c0e66c4 + FUN_8c06f1e8.  A dead member is out of play in every
+ * room that lists it (the DC keeps that on the enemy, +0x4c5c; this port
+ * keeps a per-room copy in enemy_dormant, 0 = out of play).  Then the
+ * scanner's clear test: a room whose members are ALL out of play, not yet
+ * cleared, gets bank 0xbe and broadcast 0x22(room id) -- the LICENCE
+ * levels' "all done" signal.  The DC additionally requires the respawn
+ * budget (room+0x444) to be spent; this port has no respawns, so the
+ * budget is always spent. */
+static void asb_room_note_enemy_down(int enemy_handle)
+{
+    for (int r = 0; r < g_asb_room_count; r++) {
+        AsbRoom *room = &g_asb_rooms[r];
+        int member = 0, alive = 0;
+        for (int i = 0; i < room->enemy_count; i++) {
+            if (room->enemy_slot[i] == enemy_handle) { room->enemy_dormant[i] = 0; member = 1; }
+            if (room->enemy_dormant[i]) alive++;
+        }
+        if (!member || alive) continue;
+        if ((room->spawn_mask & 2) && room->budget > 0) continue;   /* (662) respawns still owed */
+        if (asb_cond_flag_get(0xbe, room->id)) continue;     /* ASB_BANK_ROOM_CLEARED, defined below */
+        asb_cond_flag_set(0xbe, room->id, 1);
+        fprintf(stderr, "[asb] room %d cleared: bank 0xbe set, event 0x22 (FUN_8c06f1e8)\n", room->id);
+        asb_manager_dispatch_all(g_asb_manager, 0x22, (uint32_t)room->id, 0);
+    }
+}
+
+/* (662) FUN_8c06f084's respawn half and FUN_8c06e9b0, the respawn itself.
+ * Per frame, for the current room: nothing while the room is cleared,
+ * while the world alarm is below 2 (unless mask bit 1), or with no budget
+ * left; else the first down member gets a deadline (now + delay), and
+ * when the clock passes it the member is put back -- at the spawn point
+ * farthest from the camera (FUN_8c06e9b0's pick when the mask has no
+ * random bit; the DC measures against the active camera's position,
+ * DAT_8c148848+0xa0), with the point's facing, full health, the hero's
+ * position as the last-known one and message 4 (Alerted) in the mailbox.
+ * The DC's spawn-point filter modes 1/2 (in / not in the current cell)
+ * never get set by anything this port runs, so mode 0 = every point. */
+static double g_room_clock;      /* _DAT_8c147b2c: seconds of level time */
+
+static int asb_room_respawn(AsbRoom *room, int member)
+{
+    int handle = room->enemy_slot[member];
+    int idx = handle - ASB_ENEMY_HANDLE_BASE;
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (!e->dead) return 0;
+    GameObject *o = asb_resolve_obj(e->object);
+    if (!o || room->trigger_count <= 0) return 0;
+
+    /* (758) Der Filter aus FUN_8c06e9b0, jetzt mit einem Erzeuger fuer seine
+     * zwei Felder (API[569]). Zwei Dinge sind dabei anders als in (662):
+     * Modus 3 laesst KEINEN Punkt durch -- und das ist der haeufigste Wert
+     * des Korpus --, und der Zufall haengt an `maske != 0`, nicht an Bit 0.
+     * Siehe room_spawn.h. */
+    if (!room_spawn_mode_can_spawn(room->spawn_mode)) {
+        static int said[ASB_MAX_ROOMS];
+        if (room->id >= 0 && room->id < ASB_MAX_ROOMS && !said[room->id]) {
+            said[room->id] = 1;
+            fprintf(stderr, "[asb] Raum %d setzt nicht nach: Spawnfilter Modus %d "
+                            "(FUN_8c06e9b0 kennt nur 0/1/2)\n", room->id, room->spawn_mode);
+        }
+        return 0;
+    }
+    const int pick = room_spawn_pick(room->spawn_mask, room->trigger_count);
+    Camera *cam = camera_get_active();
+    int best = -1; float bd = -1.0f;
+    for (int j = 0; j < room->trigger_count; j++) {
+        /* Die Zellenpruefung des ROM ist hier nicht entscheidbar: -1. */
+        if (!room_spawn_eligible(room->spawn_mode, -1)) continue;
+        if (pick >= 0) {
+            /* FUN_8c06e9b0: `if (index <= waehler || noch keiner) nimm ihn`. */
+            if (j <= pick || best < 0) best = j;
+            continue;
+        }
+        const float *p = room->triggers[j].point;
+        float d = 0.0f;
+        if (cam) { float dx = p[0]-cam->pos[0], dz = p[2]-cam->pos[2]; d = dx*dx + dz*dz; }
+        if (best < 0 || d > bd) { bd = d; best = j; }
+    }
+    if (best < 0) return 0;
+    const AsbRoomTrigger *t = &room->triggers[best];
+
+    /* FUN_8c056dd8 + FUN_8c058cfc + FUN_8c05b8a0 */
+    obj_set_pos(o, t->point[0], t->point[1], t->point[2]);
+    {   /* (1017) FUN_8c05b8a0 schreibt ki+0x74 (Blick +z bei 0); Port-Gier = + pi
+         * wie API[175] (1014).  HH_API175_RAW=1 = alt. */
+        const char *re = getenv("HH_API175_RAW");
+        o->rot[1] = t->yaw + ((re && re[0] == '1') ? 0.0f : 3.14159265f);
+    }
+    o->phys_last_safe_valid = 0;
+    o->render_mode = 0;
+    o->flags |= OBJ_FLAG_VISIBLE | OBJ_FLAG_ACTIVE;
+    e->dead = 0;
+    e->hp = 40.0f;
+    if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[e->profile].ppf_loaded &&
+        g_asb_enemy_profiles[e->profile].ppf.max_health > 0.0f)
+        e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
+    e->reacting = 0; o->anim_once = 0;
+    if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
+    if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
+    e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
+    e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
+    e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
+    if (e->has_dir) {
+        enemy_directive_init(&e->dir, e->dir.profile);
+        enemy_directive_post(&e->dir, 4u);           /* FUN_8c05ddcc(enemy, 4) */
+    }
+    /* (755) KORREKTUR zu (662): hier stand `hero->pos[1] + 80.0f`, also die
+     * 80 EINMAL. Die Kette der DC rechnet sie zweimal -- der Schreiber des
+     * Globals 0x8c235588 hebt Y an, und FUN_8c06e9b0 hebt die eigene Kopie
+     * noch einmal an. Siehe enemy_alert.h. */
+    if (enemy_alert_deliver(e->last_seen))
+        e->last_seen_valid = 1;
+    room->enemy_dormant[member] = 1;                 /* back in play (enemy+0x4c5c = 0) */
+    hud_radar_blip_add_object(e->object, handle);
+    room->respawns++;
+    fprintf(stderr, "[asb] room %d respawns enemy %d at spawn point %d (%.0f, %.0f, %.0f), "
+                    "budget left %d (FUN_8c06e9b0)\n", room->id, idx, best,
+            t->point[0], t->point[1], t->point[2], room->budget - 1);
+    return 1;
+}
+
+void asb_room_respawn_tick(float dt)
+{
+    g_room_clock += dt;
+    AsbRoom *room = g_asb_current_room;
+    if (!room || room->enemy_count <= 0) return;
+    if (asb_cond_flag_get(0xbe, room->id)) return;
+    if ((hud_radar_get_alert() < 2 && !(room->spawn_mask & 2)) || room->budget < 1) {
+        room->deadline = 0.0;
+        return;
+    }
+    for (int i = 0; i < room->enemy_count; i++) {
+        if (room->enemy_dormant[i]) continue;        /* in play */
+        int idx = room->enemy_slot[i] - ASB_ENEMY_HANDLE_BASE;
+        if (idx < 0 || idx >= g_enemy_spawn_count || !g_enemy_spawns[idx].dead) continue;
+        if (room->deadline <= 0.0) {
+            room->deadline = g_room_clock + (double)room->respawn_delay;
+        } else if (g_room_clock >= room->deadline) {
+            if (asb_room_respawn(room, i)) room->budget--;
+            room->deadline = 0.0;
+        }
+        return;                                      /* one member per pass, as the DC's loop */
     }
 }
 
@@ -19991,8 +30188,6 @@ static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room
      * counter and no respawn subsystem, so storing it would be dead state.
      * aux_float (room+0x448) remains untraced.
      */
-    (void)aux_float; (void)aux_int;
-
     if (asb_room_find(room_id)) return;    /* dedupe; DC's append-only array allows repeats */
     if (g_asb_room_count >= ASB_MAX_ROOMS) {
         fprintf(stderr, "[asb] register_room: room table full (id=%d)\n", room_id);
@@ -20001,6 +30196,16 @@ static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room
     AsbRoom *r = &g_asb_rooms[g_asb_room_count++];
     memset(r, 0, sizeof(*r));
     r->id = room_id;
+    /* (662) Now modelled: the budget and the delay (see AsbRoom).  No
+     * games-cleared counter here, so no + 2 x NG+; a room already cleared
+     * (bank 0xbe) gets budget 0 as FUN_8c06e728 does. */
+    r->budget        = asb_cond_flag_get(0xbe, room_id) ? 0 : aux_int;
+    if (r->budget != 0) r->budget += 2 * save_game_ngplus();   /* (963) 0x8c06e77c, nur +0x444 */
+    r->respawn_delay = aux_float;
+    r->budget_init   = r->budget;        /* (773) */
+    if (aux_int || aux_float > 0.0f)
+        fprintf(stderr, "[asb] register_room: room %d respawn budget %d, delay %.1f s\n",
+                room_id, r->budget, (double)aux_float);
 }
 
 static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc  reset_room_system */
@@ -20008,6 +30213,7 @@ static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc  reset_room_system 
     (void)s;
     g_asb_room_count = 0;
     g_asb_current_room = NULL;
+    g_room_clock = 0.0;
 }
 
 static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trigger_point(room_id, floatB, floatC, radius?, floatE, grid_index, extra1, extra2) */
@@ -20065,7 +30271,7 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
     float pop6 = asb_pop_float(s);  /* floatC -> point[1]  (Y, see above) */
     float pop7 = asb_pop_float(s);  /* floatB -> point[0]  (X) */
     int   room_id = asb_pop_int(s);
-    (void)pop1; (void)pop2; (void)pop4;
+    (void)pop1; (void)pop2;
 
     int grid_index = pop3;
     float point[3] = { pop7, pop6, pop5 };
@@ -20079,14 +30285,17 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
         fprintf(stderr, "[asb] register_room_trigger_point: room %d trigger table full\n", room_id);
         return;
     }
+    /* (662) These are the DC's SPAWN points (0x24-byte records); a point
+     * without a classifiable cell is still one to respawn at, so it is
+     * kept with cell_id -1 -- the trigger check below skips those. */
+    int cell_id = -1;
     if (grid_index < 0) {
         fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid_index=-1 (no current-grid "
-                "selector on this port) -- point registered without a classified cell\n", room_id);
-        return;
+                "selector on this port) -- spawn point only\n", room_id);
+    } else {
+        cell_id = asb_trigger_grid_classify(grid_index, point);
     }
-
-    int cell_id = asb_trigger_grid_classify(grid_index, point);
-    if (cell_id < 0) {
+    if (grid_index >= 0 && cell_id < 0) {
         /* Either grid[grid_index] isn't loaded, or the point lands in no leaf
          * of it. Both must be refused: storing such a trigger gives it a cell
          * id that every "outside" query also produces, so the room would claim
@@ -20094,9 +30303,8 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
          * 37..40 at points outside grid[0], and while these were stored as
          * cell 0 all four matched at once and cycled enter_room ~1900x/sec. */
         fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid[%d] gave no cell "
-                "(not loaded, or point outside every leaf) -- skipping\n",
+                "(not loaded, or point outside every leaf) -- spawn point only\n",
                 room_id, grid_index);
-        return;
     }
     AsbRoomTrigger *t = &r->triggers[r->trigger_count++];
     t->grid_index = grid_index;
@@ -20104,6 +30312,7 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
     t->point[0] = point[0];
     t->point[1] = point[1];
     t->point[2] = point[2];
+    t->yaw = pop4 * (float)M_PI / 180.0f;   /* +0x0c, degrees like every scripted facing */
     g_asb_room_selftest_done = 0;      /* new data -- re-check on the next frame */
     fprintf(stderr, "[asb] register_room_trigger_point: room %d <- grid[%d] cell=%d\n",
             room_id, grid_index, cell_id);
@@ -20159,6 +30368,7 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
     int idx = r->enemy_count++;
     r->enemy_slot[idx]    = enemy_handle;
     r->enemy_dormant[idx] = (start_dormant != 0);
+    r->enemy_dormant_init[idx] = (start_dormant != 0);   /* (773) +0x4c60: not overridden below */
 
     /* FUN_8c06ecc8's last two lines: an enemy assigned to an already-cleared
      * room is force-marked spent, so re-entering that room never revives it. */
@@ -20205,8 +30415,12 @@ static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id
  * = current zone id), event 10 fires once on the frame a *different* zone
  * is entered (arg = the zone just left). Faithful port of that dispatch
  * shape; the `iVar1==0xff -> _DAT_8c2e1d6c=1` side effect in the original
- * is a separate, unidentified global and deliberately not reproduced here
- * (would be inventing behavior, not porting it). Call once per frame with
+ * is **identifiziert** (todo.md 524): es ist die Flagge, die `API[245]`
+ * setzt -- "der Held ist in keinem definierten Raum". Weiterhin nicht
+ * nachgebaut, aber jetzt aus einem gemessenen Grund statt aus Unwissen:
+ * das Global hat im ganzen Abbild **zwei Schreiber und keinen Leser**
+ * (Literalsuche: 0x8c025338 und 0x8c04ecd8, beide schreibend).
+ * Call once per frame with
  * the player/camera position, alongside asb_room_check_triggers. */
 static int g_ambience_zone_prev = 0;
 
@@ -20214,7 +30428,56 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
 {
     if (!g_ambience_zone_loaded || !g_asb_manager) return;
 
-    int zone = act_classify_point(&g_ambience_zone_tree, pos);
+    { /* (784) HH_API227_TEST=<frame>: API[227](0) at that frame, as
+       * S22_GS_AS does when a scripted sequence starts. */
+      static int fr = 0; const char *t = getenv("HH_API227_TEST");
+      if (t && ++fr == atoi(t)) { g_act_zones_off = 1;
+          fprintf(stderr, "[api227-test] frame %d: zone queries OFF\n", fr); } }
+    { /* (789) HH_TARGET_DUMP=<frame>: every API[330] record once */
+      static int fr = 0; const char *t = getenv("HH_TARGET_DUMP");
+      if (t && ++fr == atoi(t)) {
+          ObjectManager *mgr = objman_get_global();
+          for (int i = 0; i < g_target_record_count; i++) {
+              AsbTargetRecord *r = &g_target_records[i];
+              GameObject *o = (mgr && r->owner >= 0 && r->owner < mgr->count) ? mgr->slots[r->owner] : NULL;
+              fprintf(stderr, "[target-dump] %3d obj %4d '%s' class %d en %d aud %d range %.1f weight %.2f\n",
+                      i, r->owner, o ? o->name : "?", r->cls, r->enabled, r->audience, r->range, r->weight);
+          }
+      } }
+    int zone = act_zone_query(&g_ambience_zone_tree, pos);
+    {   /* (1147) HH_ZONE_COLUMN="x:z": once, the trigger zones straight
+         * above/below that XZ point, y 300..1100 in steps of 25 */
+        static int done = 0; const char *zc = getenv("HH_ZONE_COLUMN");
+        float cx, cz;
+        if (zc && !done && sscanf(zc, "%f:%f", &cx, &cz) == 2) {
+            done = 1; int last = -999;
+            for (float y = 300.0f; y <= 1100.0f; y += 25.0f) {
+                float q[3] = { cx, y, cz };
+                int zz = act_classify_point(&g_ambience_zone_tree, q);
+                if (zz != last) fprintf(stderr, "[zone-col] (%.0f, %.0f, %.0f) -> %d\n", cx, y, cz, zz);
+                last = zz;
+            }
+        }
+    }
+    {   /* (780) HH_ZONE_FIND=<zone>: once, a 50-unit raster at the hero's
+         * height (and 100/200 above/below) for the first point in that zone. */
+        static int done = 0; const char *zf = getenv("HH_ZONE_FIND");
+        if (zf && !done) {
+            done = 1; int want = atoi(zf), found = 0;
+            for (int dy = 0; dy < 5 && !found; dy++)
+                for (float x = pos[0] - 8000.0f; x <= pos[0] + 8000.0f && !found; x += 50.0f)
+                    for (float z = pos[2] - 8000.0f; z <= pos[2] + 8000.0f && !found; z += 50.0f) {
+                        float q[3] = { x, pos[1] + (float)(dy - 2) * 100.0f, z };
+                        if (act_classify_point(&g_ambience_zone_tree, q) == want) {
+                            fprintf(stderr, "[zone-find] zone %d at (%.0f, %.0f, %.0f)\n", want, q[0], q[1], q[2]);
+                            found = 1;
+                        }
+                    }
+            if (!found) fprintf(stderr, "[zone-find] zone %d not found near (%.0f, %.0f)\n", want, pos[0], pos[2]);
+        }
+    }
+    { static int tr = -1, fr = 0; if (tr < 0) tr = getenv("HH_ZONE_TRACE") ? 1 : 0;
+      if (tr && (++fr % 60) == 0) fprintf(stderr, "[zone] frame %d pos (%.0f, %.0f, %.0f) -> %d\n", fr, pos[0], pos[1], pos[2], zone); }
     if (zone == ACT_CELL_NONE) zone = 0;   /* outside every leaf == no zone,
                                             * which is the 0 this already used
                                             * before that case got its own
@@ -20229,8 +30492,98 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
     }
     if (zone != 0) {
         asb_manager_dispatch_all(g_asb_manager, 9, (uint32_t)zone, 0);
+        /* (1147) DAT_8c14a160's SECOND writer, 0x8c04ed04: right after the
+         * event-9 loop, every frame the zone is non-zero.  The old comment
+         * ("exactly one writer, transitions only") missed it; API[228]
+         * reads the live zone, held through zone-0 stretches.
+         * HH_ZONE_LAST_OLD=1 = the transition-only port. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_ZONE_LAST_OLD"); old = (e && e[0] == '1'); }
+        if (!old) g_asb_zone_transition = zone;
     }
     g_ambience_zone_prev = zone;
+
+    /* (639) FUN_8c04ec14's last block, the ENEMY loop over the same tree:
+     *
+     *     for each live enemy (record[0] != 0):
+     *         z = classify(DAT_8c148cbc, enemy+0x5c)
+     *         if (z == 0) { if (prev[i]) { broadcast 0x1b(prev[i]); prev[i] = 0; } }
+     *         else          broadcast 0x1a(z, enemy)       -- every frame inside
+     *         prev[i] = z
+     *
+     * The five 0x1a handlers use it for zone-bound lighting and staging:
+     * S27_HQ_1 binds the enemy (API[176] -> object) to one named light
+     * while it stands in zone 15 and to another in zone 8 (API[24]).
+     * arg1 is the enemy record on the DC; here the enemy HANDLE, which is
+     * what API[176] resolves. */
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->object < 0) { e->zone = 0; continue; }
+        ObjectManager *mgr = objman_get_global();
+        GameObject *o = (mgr && e->object < mgr->count) ? mgr->slots[e->object] : NULL;
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) { e->zone = 0; continue; }
+        int z = act_zone_query(&g_ambience_zone_tree, o->pos);
+        if (z == ACT_CELL_NONE) z = 0;
+        if (z == 0) {
+            if (e->zone != 0) {
+                asb_manager_dispatch_all(g_asb_manager, 0x1b, (uint32_t)e->zone, 0);
+                static int shown = 0;
+                if (shown < 8) { shown++;
+                    fprintf(stderr, "[asb] enemy %d left ambience zone %d: event 0x1b\n", i, e->zone); }
+            }
+        } else {
+            if (e->zone != z) {
+                static int shown = 0;
+                if (shown < 8) { shown++;
+                    fprintf(stderr, "[asb] enemy %d in ambience zone %d: event 0x1a (every frame)\n", i, z); }
+            }
+            asb_manager_dispatch_all(g_asb_manager, 0x1a, (uint32_t)z,
+                                     (uint32_t)(ASB_ENEMY_HANDLE_BASE + i));
+        }
+        e->zone = z;
+    }
+}
+
+/* (640) FUN_8c04ef1c, the LISTENER's map zone -- run each frame under the
+ * `DAT_8c14b498 & 0x200` gate right after the position driver:
+ *
+ *     z = classify((&DAT_8c148cc0)[DAT_8c14d790], &DAT_8c2c1684)
+ *     if (prev != 0 && z != prev) broadcast 0xc(prev)
+ *     if (z != 0)                 broadcast 0xb(z)        -- every frame
+ *     prev = z
+ *
+ * DAT_8c2c1684 is the audio listener position (API[381]..[384] select
+ * who it follows, FUN_8c0d7444 mode 2 writes it directly), and the tree
+ * is the ACTIVE map's grid -- the same one event 0x23 uses for the player.
+ * 26 scripts handle 0xb: S22_GS_AS ramps six emitters up and three down
+ * when the listener enters zone 1 (API[379]), S21_FA and the other
+ * outdoor levels set their ambience level to 0.8 per zone and back to 0
+ * on 0xc.  That is the zone-mixed ambience of the outdoor levels. */
+void asb_listener_zone_dispatch_events(const float pos[3])
+{
+    static int prev = 0;                       /* DAT_8c14a210 */
+    if (!g_asb_manager) return;
+    /* (808) the 0x200 gate itself -- the cutscene mode 0x17 (0x0827) does
+     * not carry it, so no 0xb/0xc while a scene plays */
+    if (!(game_mode_tick_flags(game_mode_get()) & 0x200u)) return;
+    int idx = map_hud_active();
+    int z = (idx >= 0) ? asb_trigger_grid_classify(idx, pos) : -1;
+    if (z < 0) z = 0;
+    if (prev != 0 && z != prev) {
+        asb_manager_dispatch_all(g_asb_manager, 0x0c, (uint32_t)prev, 0);
+        static int shown = 0;
+        if (shown < 8) { shown++;
+            fprintf(stderr, "[asb] listener left map zone %d: event 0xc\n", prev); }
+    }
+    if (z != 0) {
+        if (z != prev) {
+            static int shown = 0;
+            if (shown < 8) { shown++;
+                fprintf(stderr, "[asb] listener in map zone %d: event 0xb (every frame)\n", z); }
+        }
+        asb_manager_dispatch_all(g_asb_manager, 0x0b, (uint32_t)z, 0);
+    }
+    prev = z;
 }
 
 /* Per-frame ActionPoint-zone event dispatcher -- the API[464] tree's half
@@ -20243,12 +30596,13 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
  * see the long comment on asb_actionpoint_zone_classify). Also skips the
  * original's `DAT_8c14b498 & 0x20` gate, an unmodeled global this port
  * has no equivalent for (same deliberate simplification already applied
- * to the ambience-zone dispatcher's unmodeled `DAT_8c148d2c` guard). */
+ * to the ambience-zone dispatcher's `DAT_8c148d2c` guard -- (784) since
+ * modelled: act_zone_query). */
 void asb_actionpoint_zone_dispatch_events(const float pos[3])
 {
     if (!g_actionpoint_zone_loaded || !g_asb_manager) return;
 
-    int zone = act_classify_point(&g_actionpoint_zone_tree, pos);
+    int zone = act_zone_query(&g_actionpoint_zone_tree, pos);
     if (zone == ACT_CELL_NONE) zone = 0;   /* as in the ambience dispatcher */
     if (zone != 0) {
         asb_manager_dispatch_all(g_asb_manager, 0x17, (uint32_t)zone, 0);
@@ -20267,6 +30621,7 @@ static int asb_room_matches(const AsbRoom *r, const float pos[3])
 {
     for (int j = 0; j < r->trigger_count; j++) {
         const AsbRoomTrigger *t = &r->triggers[j];
+        if (t->cell_id < 0) continue;              /* (662) spawn point only */
         if (asb_trigger_grid_classify(t->grid_index, pos) == t->cell_id)
             return 1;
     }
@@ -20302,7 +30657,9 @@ static void asb_room_selftest(void)
                     break;
                 }
 
-            if (winner == r) {
+            if (r->triggers[j].cell_id < 0) {
+                continue;                           /* (662) spawn point only */
+            } else if (winner == r) {
                 own++;
             } else {
                 other++;
@@ -20339,11 +30696,198 @@ void asb_room_check_triggers(const float pos[3])
     for (int i = 0; i < g_asb_room_count; i++) {
         AsbRoom *r = &g_asb_rooms[i];
         if (r == g_asb_current_room) continue;
+        /* FUN_8c06f084's own gate (632): a room is only a candidate while it
+         * is ARMED (0xbf, set by enter_room and API[572]/unlock_room) and
+         * NOT CLEARED (0xbe). Without this the port walked into rooms no
+         * script had unlocked yet -- the licence tests arm their stages one
+         * by one through API[572]. */
+        if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, r->id)) continue;
+        if (!asb_cond_flag_get(ASB_BANK_ROOM_ARMED, r->id)) continue;
         if (asb_room_matches(r, pos)) {
             asb_room_enter(r->id);
             return;             /* first match wins; don't keep re-entering */
         }
     }
+}
+
+/* (770) FUN_8c06f068 -- Raum y abraeumen, Raum x scharf schalten. */
+static void asb_room_replace(int x, int y)
+{
+    AsbRoom *old568 = asb_room_find(y);
+    if (old568) old568->budget = 0;
+    asb_cond_flag_set(ASB_BANK_ROOM_CLEARED, y, 1);
+    int was_current = (old568 && old568 == g_asb_current_room);
+    if (was_current) {
+        for (int i = 0; i < g_asb_room_count; i++)
+            asb_room_set_enemies_active(&g_asb_rooms[i], 0);
+        g_asb_current_room = NULL;
+    }
+    /* Die zweite Haelfte ist woertlich API[572]. */
+    if (!asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, x))
+        asb_cond_flag_set(ASB_BANK_ROOM_ARMED, x, 1);
+    fprintf(stderr, "[asb] replace_room: Raum %d abgeraeumt%s, Raum %d %s (FUN_8c06f068)\n",
+            y, was_current ? " (war aktuell -> keiner)" : "",
+            x, asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, x) ? "bleibt zu (geraeumt)" : "scharf");
+}
+
+/* (770) HH_ROOM_REPLACE_TEST="x:y[:ein]" -- ruft asb_room_replace(x, y)
+ * einmal, sobald Raeume registriert sind. Mit `ein` = Raumnummer wird der
+ * vorher betreten, damit der Zweig "war aktuell" auch laeuft. Die fuenf
+ * Aufrufstellen in S27_HQ_3 haengen hinter einer Dialogantwort (API[470]);
+ * ein passiver Lauf erreicht keine davon. */
+/* (773) API[170] = FUN_8c0241aa -> FUN_8c0570b4, and API[230]'s snapshot.
+ *
+ *   FUN_8c0570b4:  every enemy record: FUN_8c056dd8 (full reset), +0 = 1
+ *                  FUN_8c06f50c: every room NOT cleared (bank 0xbe) gets
+ *                      FUN_8c06f378 (each member reset again, +0 = 0 and
+ *                      hidden, +0x4c5c = +0x4c60, budget +0x444 = +0x440);
+ *                      current room = none; FUN_8c06ed68(DAT_8c14b410);
+ *                      DAT_8c14b414 = -1
+ *                  alert level _DAT_8c235594 = 0, the hero's last-known
+ *                  position = unknown, six AI counters 0, a new search
+ *                  round (DAT_8c14b0ec = 1)
+ *   FUN_8c056dd8:  back in play (+0x4c5c = 0), visible, HP from the type,
+ *                  goals and mailbox cleared, and FUN_8c058cfc/FUN_8c05b8a0
+ *                  to the home point +0x4c90 facing +0x4c9c
+ *   DAT_8c14b410:  written by FUN_8c06f580 alone, from API[230]'s
+ *                  FUN_8c095274 (level load complete): the room that was
+ *                  current then.
+ * FUN_8c06ed68 returns at once when its argument IS the current room --
+ * and after the reset the current room is none, so a snapshot of "none"
+ * leaves every member as the enemy loop left it: revived and active. */
+static AsbRoom *g_asb_room_snapshot = NULL;
+
+static void asb_room_snapshot(void) { g_asb_room_snapshot = g_asb_current_room; }
+
+static void asb_enemy_reset_home(AsbEnemySpawn *e)
+{
+    GameObject *o = asb_resolve_obj(e->object);
+    if (!o) return;
+    obj_set_pos(o, e->pos[0], e->pos[1], e->pos[2]);   /* +0x4c90, API[173]'s point */
+    o->rot[1] = e->home_yaw;                           /* +0x4c9c */
+    o->phys_last_safe_valid = 0;
+    o->render_mode = 0;
+    o->flags |= OBJ_FLAG_VISIBLE | OBJ_FLAG_ACTIVE;
+    o->anim_frozen = 0;
+    int was_dead = e->dead;
+    e->dead = 0;
+    e->hp = 40.0f;
+    if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[e->profile].ppf_loaded &&
+        g_asb_enemy_profiles[e->profile].ppf.max_health > 0.0f)
+        e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
+    e->reacting = 0; o->anim_once = 0;
+    if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
+    if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
+    e->walking = 0; e->walk_active = 0; e->walk_hold = 0; e->nav_wp_valid = 0;
+    e->patrol_idx = -2; e->nav_node = -1;
+    e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
+    e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
+    e->aim_point_set = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
+    e->hit_window_frames = 0; e->fire_forever = 0; e->gun_attack_frames = 0;
+    e->weapon_ready = 0; e->run = 0;
+    if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
+    if (was_dead) hud_radar_blip_add_object(e->object, (int)(e - g_enemy_spawns) + ASB_ENEMY_HANDLE_BASE);
+}
+
+static void asb_reset_all_enemies(void)
+{
+    int revived = 0;
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        if (g_enemy_spawns[i].dead) revived++;
+        asb_enemy_reset_home(&g_enemy_spawns[i]);
+    }
+    int reset_rooms = 0;
+    for (int r = 0; r < g_asb_room_count; r++) {           /* FUN_8c06f50c */
+        AsbRoom *room = &g_asb_rooms[r];
+        if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room->id)) continue;
+        reset_rooms++;
+        for (int m = 0; m < room->enemy_count; m++) {      /* FUN_8c06f378 */
+            int idx = room->enemy_slot[m] - ASB_ENEMY_HANDLE_BASE;
+            if (idx >= 0 && idx < g_enemy_spawn_count) asb_enemy_reset_home(&g_enemy_spawns[idx]);
+            GameObject *mo = asb_resolve_obj(room->enemy_slot[m]);
+            if (mo) mo->render_mode = 2;
+            room->enemy_dormant[m] = room->enemy_dormant_init[m];
+        }
+        room->budget = room->budget_init;
+        room->deadline = 0.0;
+    }
+    AsbRoom *snap = g_asb_room_snapshot;
+    g_asb_current_room = NULL;
+    if (snap) {                                            /* FUN_8c06ed68(snap), snap != none */
+        for (int r = 0; r < g_asb_room_count; r++)
+            asb_room_set_enemies_active(&g_asb_rooms[r], 0);
+        if (!asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, snap->id) &&
+             asb_cond_flag_get(ASB_BANK_ROOM_ARMED, snap->id)) {
+            g_asb_current_room = snap;
+            asb_room_set_enemies_active(snap, 1);
+        }
+    }
+    hud_radar_clear_enemy_alerts();                        /* _DAT_8c235594 = 0 */
+    fprintf(stderr, "[asb] reset_all_enemies: %d enemies home (%d revived), %d rooms reset, "
+                    "current room -> %d (snapshot %d)\n", g_enemy_spawn_count, revived, reset_rooms,
+            g_asb_current_room ? g_asb_current_room->id : -1, snap ? snap->id : -1);
+}
+
+/* (773) HH_API170_TEST=<tick>: kills enemy 0 the real way, shoves enemy 1
+ * 500 units aside, then fires event 0x1e(1) -- the alarm -- at every
+ * script, which is what LICENCE_AA02's retry handler waits for.  Prints
+ * the first four enemies before and after. */
+void asb_api170_probe(void);
+static void asb_api170_dump(const char *when)
+{
+    for (int i = 0; i < g_enemy_spawn_count && i < 4; i++) {
+        GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
+        fprintf(stderr, "[170-test] %s: enemy %d dead=%d hp=%.0f pos=(%.0f, %.0f, %.0f) yaw=%.2f draw=%d\n",
+                when, i, g_enemy_spawns[i].dead, g_enemy_spawns[i].hp,
+                o ? o->pos[0] : 0.0f, o ? o->pos[1] : 0.0f, o ? o->pos[2] : 0.0f,
+                o ? o->rot[1] : 0.0f, o ? o->render_mode : -1);
+    }
+    fprintf(stderr, "[170-test] %s: alert=%d current room=%d\n", when, hud_radar_get_alert(),
+            g_asb_current_room ? g_asb_current_room->id : -1);
+}
+void asb_api170_probe(void)
+{
+    static int parsed = 0, at = -1, tick = 0;
+    if (!parsed) {
+        parsed = 1;
+        const char *e = getenv("HH_API170_TEST");
+        if (e) at = atoi(e);
+    }
+    if (at < 0) return;
+    tick++;
+    if (tick == at) {
+        asb_api170_dump("vorher");
+        if (g_enemy_spawn_count > 0) asb_enemy_die(0, 0);
+        if (g_enemy_spawn_count > 1) {
+            GameObject *o = asb_resolve_obj(g_enemy_spawns[1].object);
+            if (o) obj_set_pos(o, o->pos[0] + 500.0f, o->pos[1], o->pos[2]);
+        }
+        asb_api170_dump("gestoert");
+        asb_manager_dispatch_all(g_asb_manager, 0x1e, 1u, 0);
+    }
+    if (tick == at + 2) asb_api170_dump("nachher");
+}
+
+void asb_room_replace_probe(void)
+{
+    static int done = 0;
+    const char *e = getenv("HH_ROOM_REPLACE_TEST");
+    if (done || !e || g_asb_room_count == 0) return;
+    done = 1;
+    int x = -1, y = -1, pre = -1;
+    if (sscanf(e, "%d:%d:%d", &x, &y, &pre) < 2) return;
+    if (pre >= 0) asb_room_enter(pre);
+    AsbRoom *ry = asb_room_find(y);
+    fprintf(stderr, "[raum-test] vorher: aktuell=%d, Raum %d Budget=%d geraeumt=%d, Raum %d scharf=%d\n",
+            g_asb_current_room ? g_asb_current_room->id : -1,
+            y, ry ? ry->budget : -1, asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, y),
+            x, asb_cond_flag_get(ASB_BANK_ROOM_ARMED, x));
+    asb_room_replace(x, y);
+    fprintf(stderr, "[raum-test] nachher: aktuell=%d, Raum %d Budget=%d geraeumt=%d, Raum %d scharf=%d\n",
+            g_asb_current_room ? g_asb_current_room->id : -1,
+            y, ry ? ry->budget : -1, asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, y),
+            x, asb_cond_flag_get(ASB_BANK_ROOM_ARMED, x));
 }
 
 static void api_568(asb_script_t *s)   /* [568] replace_room(new_room_id, old_room_id) (tentative) — FUN_8c02a0d8 -> FUN_8c06f068 */
@@ -20362,11 +30906,28 @@ static void api_568(asb_script_t *s)   /* [568] replace_room(new_room_id, old_ro
      * sites across 6 scripts, e.g. S22_GS_AS.ASB (Gas Station level) —
      * fits swapping which service-bay/room is active as the level
      * progresses. Ground-truthed via FUN_8c02a0d8/FUN_8c06f068/
-     * FUN_8c06f020; see API[572] above for the shared unlock half. No
-     * such room system exists on this port, so the existing 2x
-     * asb_pop_int shape is already correct (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * FUN_8c06f020; see API[572] above for the shared unlock half.
+     *
+     * (770) GEBAUT. "No such room system exists on this port" war seit
+     * (177)/(178) ueberholt, seit (632) auch fuer die Freischalt-Haelfte.
+     * Die Kette, Befehl fuer Befehl:
+     *
+     *     y = pop; x = pop;                          // y = ZULETZT gelegt
+     *     FUN_8c06f068(x, y):
+     *       FUN_8c06f020(y):                         // Y ABSCHALTEN
+     *         raum(y)+0x444 = 0;                     // Respawn-Budget weg
+     *         FUN_8c070f98(0xbe, y, 1);              // Bank "geraeumt"
+     *         if (raum(y) == DAT_8c14b40c)           // ist er der aktuelle?
+     *           FUN_8c06ed68(0);                     // -> alles aus, keiner
+     *       FUN_8c06e800(x);                         // X FREISCHALTEN = API[572]
+     *
+     * `FUN_8c06ed68(0)` bekommt einen Raum-ZEIGER: bei 0 setzt es jeden
+     * Gegner JEDES Raums ausser Spiel und den aktuellen Raum auf "keinen" --
+     * dasselbe, was asb_room_enter() fuer eine unbekannte Nummer tut. Also
+     * `API[568](neu, alt)`: der alte Raum wird abgeraeumt, der neue scharf. */
+    int y = asb_pop_int(s);
+    int x = asb_pop_int(s);
+    asb_room_replace(x, y);
 }
 
 static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, val1, val2) (tentative) — FUN_8c02a108 -> FUN_8c06f594 */
@@ -20385,39 +30946,155 @@ static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, va
      * 28" find). No such room field is modeled on this port, so pop the
      * 3 values (previous stub popped nothing — same bug class as
      * API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (758) GEBAUT. Der Satz "No such room field is modeled on this port"
+     * war falsch: BEIDE Felder sind seit (662) modelliert
+     * (`AsbRoom.spawn_mode` = raum+0x474, `AsbRoom.spawn_mask` = +0x478) --
+     * es fehlte ihr ERZEUGER. Siehe room_spawn.h fuer die Regel und fuer
+     * die zwei Korrekturen, die das Lesen des Erzeugers nach sich zieht. */
+    int mask = asb_pop_int(s);
+    int mode = asb_pop_int(s);
+    int rid  = asb_pop_int(s);
+    AsbRoom *r569 = asb_room_find(rid);
+    if (r569) {
+        r569->spawn_mode = mode;
+        r569->spawn_mask = mask;
+        fprintf(stderr, "[asb] API[569]: Raum %d Spawnfilter Modus %d%s, Maske %d%s "
+                        "(FUN_8c06f594)\n", rid, mode,
+                room_spawn_mode_can_spawn(mode) ? "" : " -- kein Punkt kommt durch",
+                mask, mask ? " -- zufaellige Wahl" : " -- entferntester Punkt");
+    }
 }
 
-static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144  mark_entity_active(ptr, notify_flag) (tentative, low confidence) */
+/* (755) API[570] -- `enemy_reset_and_alert(gegner, melden)`.
+ *
+ * Das Etikett war `mark_entity_active(ptr, notify_flag)` mit dem Zusatz
+ * "tentative, low confidence" und der Absage "No such struct exists on this
+ * port" -- weil der alte Kommentar bis `ptr+0x4bb4` kam und dort
+ * stehenblieb. Zwei Griffe weiter steht alles:
+ *
+ *   `grep 0x4bb4 src/` -> `asb_level.h:108`: "The DC keeps this on the enemy
+ *       record (+0x4bb4)". Der Zeiger ist ein GEGNER.
+ *   Das Korpus: alle 13 Aufrufstellen haben die Form
+ *       `if (!var[n]) API[570](var[m], 0|1)`, und `var[m]` kommt aus
+ *       `CALL_API 173` -- dem Gegner-Spawn.
+ *
+ * `FUN_8c06e948` tut vier Dinge, in dieser Reihenfolge:
+ *
+ *   1. `FUN_8c056dd8(gegner)` -- ein VOLLSTAENDIGER Ruecksetzer: rund vierzig
+ *      Felder auf null, darunter das Postfach (+0x110/+0x114), +0x4c5c
+ *      ("wieder im Spiel"), die zwei Zielstapel (+0x4cbc x6, +0x4cd4 x5);
+ *      Trefferpunkte aus dem Typdatensatz; `obj+3 = 1` (wird wieder
+ *      gezeichnet); `FUN_8c0e6974` raeumt seine Bewegungsspuren ab (754);
+ *      `FUN_8c05b9a8(gegner, 0)` setzt ihn auf Patrouillenpfad 0 und
+ *      `FUN_8c0a1d7c` auf dessen naechsten Knoten.
+ *   2. `*gegner = 1` -- das Feld, auf das FUN_8c058044s Schleife prueft,
+ *      bevor sie einen Platz ueberhaupt ansieht. Der Gegner ist wieder da.
+ *   3. `gegner+0x4bb0 <- 0x8c235588; gegner+0x4bb4 += 80.0` -- die letzte
+ *      Alarmposition, siehe enemy_alert.h.
+ *   4. `if (melden) FUN_8c05ddcc(gegner, 4)` -- Postfachnachricht 4, dieselbe,
+ *      die der Raum-Respawn schickt.
+ *
+ * Die Schritte 1, 3 und 4 sind Wort fuer Wort das Ende von `FUN_8c06e9b0`,
+ * dem Raum-Respawn aus (662) -- dessen Port in dieser Datei
+ * (`asb_room_respawn`) seinen eigenen Kommentar mit genau den drei
+ * Funktionen ueberschreibt, die hier gesucht waren. Der Unterschied ist nur,
+ * dass `FUN_8c06e9b0` den Gegner zusaetzlich an einen Spawnpunkt versetzt:
+ * **`API[570]` ist der Respawn AN ORT UND STELLE.** */
+static void enemy_reset_and_alert(int ei, int melden)
 {
-    /* DC: pops (ptr, notify_flag), forwards to FUN_8c06e948(ptr,
-     * notify_flag). CORRECTION to what its CALL_API-table position
-     * suggests: despite sitting right between the confirmed room-field
-     * cluster `API[568]`/`API[569]`/`API[571]`/`API[572]` (all of which
-     * share the identical 2-int-pop wrapper shape), `FUN_8c06e948` does
-     * NOT call the confirmed room-id-to-pointer resolver `FUN_8c06e6d4`
-     * that every one of those siblings goes through first — it uses its
-     * first argument directly as a struct pointer (`*ptr = 1;` then
-     * doubles a double-precision field at `ptr+0x4bb4`). That rules out
-     * "room_id" as the first argument's type (room_id is a small int
-     * requiring resolution, not a raw pointer) — so this is very likely
-     * a *different* target entirely (an object handle, or a pointer the
-     * script obtained from an earlier call and is passing through
-     * directly), and its table-index adjacency to the room cluster is
-     * coincidental. Also calls `FUN_8c123e20()` (no args, unexamined
-     * global side effect) unconditionally, and conditionally
-     * `FUN_8c05ddcc(ptr, 4)` (an unexamined type-4 notify/event call) if
-     * `notify_flag != 0`. 8 real corpus call sites (S22_GS/S27_HQ_3,
-     * same level cluster as the room-field siblings, which is likely
-     * why it was assumed to be part of that family). Ground-truthed via
-     * FUN_8c02a144/FUN_8c06e948, but the pointer's target struct is NOT
-     * identified — flagged low confidence pending further tracing. No
-     * such struct exists on this port, so pop the 2 values (previous
-     * stub already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    if (ei < 0 || ei >= g_enemy_spawn_count) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[ei];
+    GameObject *o = asb_resolve_obj(e->object);
+
+    /* FUN_8c056dd8 + `*gegner = 1`, mit denselben Feldern, die
+     * `asb_room_respawn` fuer FUN_8c06e9b0 schon zuruecksetzt. */
+    e->dead = 0;
+    e->inactive = 0;
+    e->hp = 40.0f;
+    if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[e->profile].ppf_loaded &&
+        g_asb_enemy_profiles[e->profile].ppf.max_health > 0.0f)
+        e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
+    e->reacting = 0;
+    e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0;
+    e->patrol_idx = -2; e->patrol_node = e->patrol_prev = -1;
+    e->search_idx = -2; e->nav_node = -1;
+    e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
+    e->fail_frames = 0; e->stuck_best = 0.0f;
+    e->aim_point_set = 0; e->aim_at_player = 0;
+    e->hit_window_frames = 0; e->hit_window_count = 0;
+    e->fire_forever = 0; e->gun_attack_frames = 0;
+    if (o) {
+        o->anim_once = 0;
+        o->render_mode = 0;
+        o->flags |= OBJ_FLAG_VISIBLE | OBJ_FLAG_ACTIVE;   /* obj+3 = 1 */
+        obj_tween_reset_object(e->object);                /* FUN_8c0e6974 */
+        if (e->stand_clip[0])
+            snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
+        if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
+    }
+    if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
+
+    /* Schritt 3 und 4. */
+    if (enemy_alert_deliver(e->last_seen)) {
+        e->last_seen_valid = 1;
+        if (e->object >= 0) alert_store(e->object, e->last_seen);
+    }
+    if (melden && e->has_dir) enemy_directive_post(&e->dir, 4u);
+
+    fprintf(stderr, "[ai] API[570]: Gegner %d zurueckgesetzt und wieder im Spiel%s "
+                    "(FUN_8c06e948)\n", ei, melden ? ", Nachricht 4" : "");
+}
+
+/* (755) HH_API570_TEST="<gegnerindex>[:<melden>]" laesst den Handler einmal
+ * laufen. Die 13 Aufrufstellen des Korpus liegen alle hinter Flaggenpruefungen
+ * tief in geskripteten Folgen (API[572]/unlock_room, API[273], API[480]), also
+ * laeuft beim blossen Betreten eines Levels keine an -- ohne diese Sonde waere
+ * der Handler gebaut und ungemessen. Die Sonde legt den Gegner vorher
+ * ABSICHTLICH um, damit die Rueckkehr etwas zu tun hat. */
+void asb_api570_probe(void)
+{
+    static int done = 0;
+    const char *env = getenv("HH_API570_TEST");
+    if (done || !env) return;
+    int ei = 0, melden = 1;
+    if (sscanf(env, "%d:%d", &ei, &melden) < 1) { done = 1; return; }
+    /* Die Gegner entstehen erst, wenn das Levelskript API[173] erreicht --
+     * eine Sonde im ersten Bild findet keinen. Also warten, aber nicht ewig:
+     * nach 600 Bildern (20 s) wird gemeldet, dass keiner kam. */
+    static int waited = 0;
+    if (g_enemy_spawn_count <= 0) {
+        if (++waited < 600) return;
+        done = 1;
+        fprintf(stderr, "[ai] HH_API570_TEST: nach %d Bildern kein Gegner gespawnt\n", waited);
+        return;
+    }
+    done = 1;
+    if (ei < 0 || ei >= g_enemy_spawn_count) {
+        fprintf(stderr, "[ai] HH_API570_TEST: Gegner %d gibt es nicht (%d gespawnt)\n",
+                ei, g_enemy_spawn_count);
+        return;
+    }
+    AsbEnemySpawn *e = &g_enemy_spawns[ei];
+    GameObject *o = asb_resolve_obj(e->object);
+    e->dead = 1; e->hp = 0.0f; e->last_seen_valid = 0; e->patrol_idx = 7;
+    if (o) o->flags &= ~(unsigned)OBJ_FLAG_VISIBLE;
+    fprintf(stderr, "[ai] HH_API570_TEST vorher:  tot=%d hp=%.0f patrouille=%d "
+                    "Ziel=%d sichtbar=%d\n", e->dead, (double)e->hp, e->patrol_idx,
+            e->last_seen_valid, o ? ((o->flags & OBJ_FLAG_VISIBLE) != 0) : -1);
+    enemy_reset_and_alert(ei, melden);
+    fprintf(stderr, "[ai] HH_API570_TEST nachher: tot=%d hp=%.0f patrouille=%d "
+                    "Ziel=%d (%.0f, %.0f, %.0f) sichtbar=%d\n",
+            e->dead, (double)e->hp, e->patrol_idx, e->last_seen_valid,
+            (double)e->last_seen[0], (double)e->last_seen[1], (double)e->last_seen[2],
+            o ? ((o->flags & OBJ_FLAG_VISIBLE) != 0) : -1);
+}
+
+static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144 -> FUN_8c06e948 */
+{
+    int melden    = asb_pop_int(s);
+    int enemy_ref = asb_pop_int(s);
+    enemy_reset_and_alert(enemy_ref - ASB_ENEMY_HANDLE_BASE, melden);
 }
 
 static void api_571(asb_script_t *s)   /* [571] set_room_extra_field_47c(room_id, value) (tentative) — FUN_8c02a174 -> FUN_8c06ef70 */
@@ -20434,7 +31111,7 @@ static void api_571(asb_script_t *s)   /* [571] set_room_extra_field_47c(room_id
     asb_pop_int(s);
 }
 
-static void api_572(asb_script_t *s)   /* [572] unlock_room (tentative) — FUN_8c02a1a4 -> FUN_8c06e800 */
+static void api_572(asb_script_t *s)   /* [572] FUN_8c02a1a4  unlock_room(room_id) -> FUN_8c06e800 */
 {
     /* DC: pops 1 int (room_id), forwards to FUN_8c06e800, which closes a
      * gap this project's own room/zone-system comment block (near
@@ -20454,14 +31131,27 @@ static void api_572(asb_script_t *s)   /* [572] unlock_room (tentative) — FUN_
      * player is already standing in its trigger zone. 19 real corpus
      * call sites across 12 scripts, e.g. LICENCE_A03.ASB — fits each
      * license-test stage unlocking the next. Ground-truthed via
-     * FUN_8c02a1a4/FUN_8c06e800/FUN_8c06f084/FUN_8c06e844. No such room
-     * system exists on this port, so pop the value to keep the stack
-     * balanced (previous stub already did this correctly — label-only
-     * fix). */
-    asb_pop_int(s);
+     * FUN_8c02a1a4/FUN_8c06e800/FUN_8c06f084/FUN_8c06e844.
+     *
+     * VERDRAHTET 2026-09-12, todo.md (632). Das Raumsystem gibt es seit
+     * (177)/(178) samt beiden Baenken; was fehlte, war dieser Setzer UND das
+     * Tor im Scanner: FUN_8c06f084 nimmt nur Raeume, die scharf (0xbf) und
+     * nicht abgeraeumt (0xbe) sind -- asb_room_check_triggers() tut das
+     * jetzt auch. Der Neuscan-Zwang (DAT_8c14b414 = -1) hat hier kein
+     * Gegenstueck, weil der Port keinen Zellen-Cache fuehrt: er prueft
+     * ohnehin jedes Bild. */
+    {
+        int room572 = asb_pop_int(s);
+        if (!asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room572)) {
+            asb_cond_flag_set(ASB_BANK_ROOM_ARMED, room572, 1);
+            fprintf(stderr, "[asb] unlock_room: room %d armed\n", room572);
+        } else {
+            fprintf(stderr, "[asb] unlock_room: room %d already cleared, stays shut\n", room572);
+        }
+    }
 }
 
-static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc  copy_room_data(dest_room_id, src_room_id) (tentative) */
+static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc  copy_room_spawn_points(src_room, dst_room) -- was copy_room_data(dest, src) */
 {
     /* DC: pops 2 ints, forwards to FUN_8c06efb0 — a 6th confirmed
      * member of the room-field cluster alongside `API[568]`/`[569]`/
@@ -20477,66 +31167,127 @@ static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc  copy_room_data(des
      * `S27_HQ_3.ASB`. Ground-truthed via FUN_8c02a1cc/FUN_8c06efb0/
      * FUN_8c06e6d4. No such room-data-copy system exists on this port,
      * so pop the 2 values (previous stub already did this correctly —
-     * label-only fix). */
-    asb_pop_int(s); asb_pop_int(s);
+     * label-only fix).
+     *
+     * BUILT (778), and the argument names above are the WRONG WAY ROUND.
+     * FUN_8c06efb0(p1, p2) copies FROM room p1 INTO room p2, and the
+     * wrapper passes (second pop, first pop) -- so with the script's push
+     * order (a, b) it is a -> b: copy_room_spawn_points(src, dst).  The
+     * corpus agrees: S27_HQ_3.ASB registers four spawn points for room 7
+     * and none for room 8, then calls 573(7, 8).  The 0x24-byte records
+     * are the room's SPAWN points (the ones FUN_8c06e9b0 respawns at,
+     * (662)); the copy overwrites the destination's list and count. */
+    int dst573 = asb_pop_int(s);
+    int src573 = asb_pop_int(s);
+    AsbRoom *from = asb_room_find(src573), *to = asb_room_find(dst573);
+    if (!from || !to) {
+        fprintf(stderr, "[asb] copy_room_spawn_points: room %d -> %d, %s missing\n",
+                src573, dst573, !from ? "source" : "destination");
+        return;
+    }
+    memcpy(to->triggers, from->triggers, sizeof(to->triggers[0]) * (size_t)from->trigger_count);
+    to->trigger_count = from->trigger_count;
+    fprintf(stderr, "[asb] copy_room_spawn_points: room %d -> room %d, %d point(s) (FUN_8c06efb0)\n",
+            src573, dst573, from->trigger_count);
 }
 
-static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc  add_patrol_halt_point */
+static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc  add_patrol_halt_point(pfad, x, y, z) */
 {
-    /* DC: pops 3 floats + 1 ref (path name); resolves the name via
-     * `FUN_8c0a1c68(&DAT_8c24fa04, name)` -- **`&DAT_8c24fa04` is the
-     * confirmed registered-patrol-path table** this doc's `API[173]`/
-     * `spawn_enemy` writeup already cited by its own "Too many patrol
-     * paths"/"Too many halt points" error strings without having
-     * traced this specific API to them -- **now closed**: `FUN_8c07ab84`
-     * is unmistakably that exact function, confirmed via those 2 real
-     * error strings verbatim (`"Too many halt points in patrol
-     * path..."` at a per-path cap of `0x14`=20, `"Too many patrol
-     * paths. Increase MAX_PATROL_PATHS..."` at a cap of `8`). It
-     * transforms the popped position via `FUN_8c0a1d7c(path, pos)` and
-     * appends it to that path's own halt-point array. This is the
-     * real **"add a halt point (a spot where a patrolling enemy stops)
-     * to a named patrol path"** call -- the concrete authoring-time
-     * counterpart to the already-ground-truthed runtime patrol-path
-     * consumers (`Patrol`/`Guard`/etc. goal handlers). **34 real corpus
-     * call sites concentrated in only 3 scripts** (~11/script,
-     * consistent with authoring many halt points for a few specific
-     * patrol routes). Ground-truthed via FUN_8c02a1fc/FUN_8c0a1c68/
-     * FUN_8c07ab84. That table isn't modeled on this port, so pop the
-     * 4 values to keep the stack balanced (previous stub popped
-     * nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_ref(s);
+    /* (751) GEBAUT. Die Absage lautete "that table isn't modeled on this
+     * port" -- sie stimmte, bis die Tabelle gebaut war (patrol_halt.h).
+     *
+     * Was ein Haltepunkt BEWIRKT, stand nie dabei und ist der Grund, warum
+     * es sich lohnt: sein einziger Verbraucher `FUN_8c0635e0` behandelt ihn
+     * **genau wie eine Sackgasse** --
+     *
+     *     if (knoten.verbindungen == 1 || FUN_8c07ac9c(pfad, knoten)) {
+     *         FUN_8c0e0e00(gegner, 0, 0x5a);   // 90 Bilder = 3 s
+     *         FUN_8c0e0a4c(gegner, 0, 1);
+     *     }
+     *
+     * Der Leser `FUN_8c07ac9c` war ueber die Ghidra-Symbole unsichtbar (er
+     * rechnet seine Adressen selbst aus); erst die Literalsuche nach
+     * `0x8c241f3c` im Rohdisassemblat hat ihn gezeigt. Ohne sie waere der
+     * Schluss "tote Daten" gewesen.
+     *
+     * 46 Aufrufe in 4 Skripten -- LICENCE_B04 (18), S37_39_MALL_GAR (12),
+     * S69_DN (12), S37_39_MALL_SEWER (4). Der alte Kommentar sagte "34 in
+     * 3", gezaehlt vor der Entdopplung aus (748). */
+    float z574 = asb_pop_float(s);
+    float y574 = asb_pop_float(s);
+    float x574 = asb_pop_float(s);
+    const char *name574 = asb_pop_str(s);
+
+    const AgdFile *agd574 = level_agd_file();
+    if (!agd574 || !name574 || !name574[0]) return;
+    for (int k = 0; k < agd574->path_count; k++) {
+        const AgdPath *ap = &agd574->paths[k];
+        if (!ap->name || ap->is_search_points) continue;
+        if (strcasecmp(ap->name, name574) != 0) continue;
+        patrol_halt_add(k, ap, x574, y574, z574);
+        return;
+    }
+    if (patrol_halt_tracing())
+        fprintf(stderr, "[patrol] Haltepunkt fuer unbekannten Pfad '%s'\n", name574);
 }
 
-static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0  init_or_update_player_contact_slots (tentative) */
+static void api_575(asb_script_t *s)   /* [575] start_player_subcomponents(an)  FUN_8c02a5c0 */
 {
-    /* DC: pops 1 int; if nonzero, either inits (FUN_8c0cace2, API[410]'s
-     * target) or per-frame-updates (FUN_8c0cada8, API[411]'s target)
-     * all 9 physics slots on the *player object handle* itself
-     * (_DAT_8c2e1a38 + 0x188, same 0xa4-byte stride as API[410]/[411]'s
-     * bike wheel array) — revises the batch-22 finding from "2 wheels"
-     * to a 9-point suspension/contact-physics model. **RECONCILED**
-     * (post-100%-milestone deep pass): `object+0x188` is confirmed
-     * generic — it's a POINTER (not an inline array) to a separately-
-     * allocated `0xa4`-byte-stride sub-slot table, reused per object
-     * TYPE for different purposes: bike objects use it for per-wheel
-     * physics (`API[410]`/`[411]`, indexed by wheel), the player object
-     * uses it here for 9 simultaneous contact/suspension points, and
-     * (see `API[604]`-`[606]` below) enemy objects use the SAME field
-     * for named sub-slot lookups via a `+0x9c` sub-pointer's `+0x134`
-     * name field — not a coincidence or naming clash, genuine engine-
-     * wide code reuse of one generic "N attached sub-components" slot
-     * mechanism, with slot count/semantics varying by which subsystem
-     * populated it for that object. Ground-truthed via FUN_8c02a5c0/
-     * FUN_8c027df4/FUN_8c0ca314 (todo.md's "Block 2 deep pass, batch
-     * 28" find, now closed). No such physics model exists on this
-     * port, so pop the value to keep the stack balanced (previous stub
-     * already did this correctly — label-only fix). */
-    asb_pop_int(s);
+    /* (760) Das Etikett war `init_or_update_player_contact_slots` und der
+     * Kommentar nannte es ein "9-point suspension/contact-physics model".
+     * Das ist nicht belegt: in der ganzen Kette
+     * (`FUN_8c0cace2`/`FUN_8c0cada8`/`FUN_8c0cbcd0`/`FUN_8c0cced4`) kommt
+     * weder ein Boden noch eine Kraft noch ein Kontakt vor. Was es
+     * WIRKLICH ist, steht jetzt in object_type.h: `objekt+0x188` ist die
+     * generische Reihe der **Unterkomponenten**, die der Objektspawner aus
+     * dem Typdatensatz anlegt und einzeln ins globale Objektfeld eintraegt.
+     *
+     *     wert = pop;  if (!wert) return;
+     *     if (g[0] == -1) fuer i<9: FUN_8c0cada8(held[0x188] + g[i]*0xa4);
+     *     else            fuer i<9: FUN_8c0cace2(held[0x188] + g[i]*0xa4);
+     *
+     * mit `g` = neun aufeinanderfolgende Globale `0x8c2e1e10..0x8c2e1e30`.
+     *
+     * ---- Was davon UEBRIG BLEIBT, wenn man die neun Globalen sucht ----
+     *
+     * Sie liegen bei `0x8c2e1a14 + 0x3fc`, also im Heldenkontext (die Basis
+     * aus obj_use.h -- erst die Basen abziehen, (746)). Und sie werden
+     * **nirgends geschrieben**:
+     *
+     *   - eine Literalsuche ueber das GANZE Abbild nach den Adressen findet
+     *     genau zwei Treffer je Adresse, beide in den zwei Literalpools
+     *     dieser Funktion selbst;
+     *   - der Versatz `0x3fc` kommt in keiner der 4361 dekompilierten
+     *     Funktionen als Feldzugriff vor;
+     *   - `0x8c2e1e10` liegt JENSEITS des Abbilds (`0x8c010000` ..
+     *     `0x8c189340`), ist also BSS und startet auf 0.
+     *
+     * Daraus folgt fuer die ausgelieferte Fassung: `g[0] == -1` trifft nie,
+     * der Zweig "anhalten" laeuft nie, und alle neun Aufrufe zeigen auf
+     * `g[i] == 0` -- **denselben Satz, neun Mal**, in eine idempotente
+     * Funktion. `API[575]` startet also genau EINE Unterkomponente des
+     * Helden. Die Neunzahl ist die Gestalt des Codes, nicht sein Verhalten.
+     *
+     * Nicht ausgeschlossen: ein Schreiber in einer Funktion, die Ghidra nie
+     * angelegt hat (der bekannte blinde Fleck, reference_find_missing_
+     * functions). Ein solcher muesste den Versatz 0x3fc als Literal fuehren,
+     * weil `mov.l @(disp,Rn)` nur 60 Byte weit reicht -- gesucht, nicht
+     * gefunden, aber nicht beweisbar ausgeschlossen.
+     *
+     * (761) GEBAUT. Die Absage oben ("dieser Port legt keine
+     * Unterkomponenten an") war zu gross: was die Unterkomponenten SIND,
+     * steht seit (23) im Kommentar von `API[408]` -- **Partikelemitter** --,
+     * und dieser Port fuehrt sie laengst (`asb_find_emitter`,
+     * `g_running_emitters`, `aob_model->emitters[]`). Gefehlt hat nur, die
+     * drei Etiketten nebeneinanderzulegen.
+     *
+     * Was die ausgelieferte Fassung tut, ist damit genau benennbar: neun Mal
+     * Emitter 0 des Helden starten, in eine idempotente Funktion -- also
+     * einmal. Vier Aufrufstellen, alle auf cd1 (759). */
+    int an = asb_pop_int(s);
+    if (!an) return;
+    for (int i = 0; i < 9; i++)                 /* g[0..8], alle 0 -- siehe oben */
+        asb_emitter_start_index(g_asb_player_slot, 0, "API[575]");
 }
 
 static void api_576(asb_script_t *s)   /* [576] FUN_8c02a25c  save_state_to_slot(slot) (tentative) */
@@ -20615,7 +31366,7 @@ static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304  update_saved_state
     asb_pop_int(s);
 }
 
-static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_special_ui_mode (tentative) */
+static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_letterbox(on) -- war "set_special_ui_mode" */
 {
     /* DC: pops 1 int, writes it directly into the global DAT_8c14a230
      * (bare flag-setter, no return value). Only 3 functions reference
@@ -20638,10 +31389,17 @@ static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_special_ui_mod
      * pieces. No dedicated setter-then-clearer pair was found in this
      * pass, so this may be a general on/off toggle rather than a strict
      * enter/exit call. Ground-truthed via FUN_8c02a35c/FUN_8c04dc12/
-     * FUN_8c04ddb4. No such UI-mode-suppression system exists on this
-     * port, so pop the 1 value to keep the stack balanced (previous
-     * stub already did this correctly -- label-only fix). */
-    asb_pop_int(s);
+     * FUN_8c04ddb4.
+     *
+     * GEKLAERT 2026-09-12, todo.md (629): FUN_8c04b9f8 ist keine
+     * "matrix/transform routine" -- ihre Literale sind 640, 100, 376, 480
+     * und Alpha 0xfe, und sie ruft zweimal den 2D-Viereckzeichner
+     * (*0x8c1899f4): ein Balken 0..100 oben, einer 376..480 unten. Das
+     * sind die KINOBALKEN. API[580] = **set_letterbox(on)**, und die
+     * HUD-Sperre in FUN_8c04ddb4 ist die Folge, nicht der Zweck.
+     * Verdrahtet: src/letterbox.c. */
+    letterbox_init();
+    letterbox_set(asb_pop_int(s));
 }
 
 static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c  dynamic_head_mode2_direct(a,b,c,d) (tentative) */
@@ -20652,7 +31410,14 @@ static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c  dynamic_head_mode2
      * (the same mode value API[187]/set_dynamic_head_mode specifically
      * disallows); relationship not fully resolved. Pushes 1 int result.
      * Ground-truthed via FUN_8c02a37c (todo.md's "Block 2 deep pass,
-     * batch 7" find). No head-tracking system exists on this port, so
+     * batch 7" find).  Der frueher hier stehende Grund ("no head-tracking
+     * system exists on this port") ist seit (717)/(719) ueberholt --
+     * head_look.c und enemy_head.c gibt es.  Der Grund, der bleibt:
+     * INERT: 0 Aufrufstellen im Korpus -- geprueft 2026-09-12, todo.md (623).
+     * Dabei aufgefallen und NICHT weiterverfolgt: `FUN_8c019c84` ruft
+     * `FUN_8c07e598(wert, 0)`, den Wertschreiber der Boss-Anzeige aus
+     * `src/hud_gauge.c` -- das Etikett „dynamic head" passt dazu nicht.
+     * Ohne Aufrufer keine Messung, deshalb nur der Vermerk.
      * pop the 4 values and push a 0 sentinel (previous stub did neither
      * — same bug class as API[397] etc.). */
     asb_pop_int(s);
@@ -20693,6 +31458,59 @@ static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
     asb_push_int(s, 0);
 }
 
+/* Der Feuerzweig der "fake soldiers" (todo.md 519). `FUN_8c0d80c8`
+ * bekommt den DeskriptorZEIGER; dieser Port reicht den Index weiter und
+ * laesst `projectile_spawn_desc()` die ROM-Arithmetik anwenden
+ * (`desc.speed * 100`, siehe projectile.h).
+ *
+ * Schaden und Lebensdauer stehen NICHT im Deskriptor. Die Zahlen hier
+ * sind deshalb ausdruecklich PORTWERTE und keine Funde -- sie stehen in
+ * der Verdrahtungsschicht, damit `fake_soldier.c` frei von erfundenen
+ * Konstanten bleibt. */
+static void asb_fake_soldier_fire(const float origin[3], const float dir[3],
+                                  int desc_idx)
+{
+    int slot = projectile_spawn_desc(origin, dir, desc_idx,
+                                     /* Schaden  */ 10.0f,
+                                     /* Laufzeit */ 5.0f,
+                                     /* armed    */ 1,
+                                     /* Streuung */ 0.0f,
+                                     /* Besitzer */ -1);
+    fprintf(stderr, "[fake] Schuss -> Projektilplatz %d (Deskriptor %d, "
+                    "Tempo %.0f)\n", slot, desc_idx,
+            projectile_descriptor(desc_idx)
+                ? projectile_descriptor(desc_idx)->speed * PROJ_DESC_SPEED_SCALE
+                : 0.0f);
+}
+
+/* FUN_8c05da66() -- der Alarm des Sichtungszweigs (todo.md 520). Der DC
+ * setzt Flagge 4 an JEDEM Gegner und schreibt ihm die Heldenposition;
+ * dieser Port hat dafuer `asb_alert_enemies_at()`. Ein globaler Alarm ist
+ * dort `radius = unendlich, mode = 0, ignore_los = 1` -- die drei
+ * Einstellungen, die "jeder, ohne Sichtpruefung" bedeuten. */
+static void asb_fake_soldier_alert(const float at[3])
+{
+    asb_alert_enemies_at(at, 1.0e9f, 0, 1);
+    fprintf(stderr, "[fake] Alarm an alle Gegner bei (%.0f, %.0f, %.0f)\n",
+            at[0], at[1], at[2]);
+}
+
+/* Die zwei Schussklaenge (todo.md 521). `FUN_8c0d6462(*0x8c240090, N, ...)`
+ * -- Gruppe 3 des benannten Klanggruppen-Caches, die `docs/formats.md`
+ * vollstaendig indiziert. Unterindex 0 und 1 sind Schuss und Mechanik. */
+static void asb_fake_soldier_sound(const float at[3], int sub_index,
+                                   float ref_dist, float max_dist)
+{
+    static const char *k_mp5[3] = {
+        "Weapons\\Mp5_Shot", "Weapons\\Mp5_Shot_Mec", "Weapons\\Mp5_Reload"
+    };
+    if (sub_index < 0 || sub_index > 2) return;
+    int h = pos_audio_emitter_start(k_mp5[sub_index], at[0], at[1], at[2],
+                                    ref_dist, max_dist, 1.0f, 0, 1);
+    fprintf(stderr, "[fake] Klang '%s' bei (%.0f, %.0f, %.0f) r=%.0f..%.0f -> %d\n",
+            k_mp5[sub_index], at[0], at[1], at[2], ref_dist, max_dist, h);
+}
+
 static void api_584(asb_script_t *s)   /* [584] init_fake_soldier_pool(count) — FUN_8c02a408 -> FUN_8c07039c */
 {
     /* DC: pops 1 int (count), forwards it to FUN_8c07039c, the pool-init
@@ -20705,8 +31523,30 @@ static void api_584(asb_script_t *s)   /* [584] init_fake_soldier_pool(count) �
      * FUN_8c02a408 -> FUN_8c07039c -> FUN_8c07043c (todo.md's "Block 2
      * deep pass, batch 29" find, connected to the API[585] fake-soldier
      * cluster this session). Pop the value (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * — same bug class as API[397] etc.).
+     *
+     * INERT: geprueft und abgelehnt in todo.md (490). Der "fake soldier"-
+     * Vorrat (`FUN_8c07043c`, Schrittweite 0x98, Fehlertext "Too many fake
+     * soldiers created!") legt **kein Modell** an, sondern nur Saetze --
+     * zu sehen waere hier also nichts, und `API[585]` gibt auf diesem Port
+     * ohnehin -1 statt eines Griffs zurueck. Vier APIs, ein einziges
+     * Skript (`S37_39_MALL_SHOP.ASB`).
+     *
+     * UMGESETZT (todo.md 513), und die Absage oben war zu frueh. Sie hat
+     * den ERZEUGER gemessen ("legt kein Modell an") und ueber das SYSTEM
+     * geurteilt ("zu sehen waere nichts"). Der Verbraucher ist
+     * `FUN_8c0705a0`, 524 Zeilen, je Bild aus `FUN_8c04d830`, und seine
+     * Aufrufziele sagen, was er tut: Strahl gegen den `_dec`-Baum,
+     * `FUN_8c0b6cc4(-5, 5)` dreimal als Streuung, ein Einschlageffekt,
+     * zwei Klangemitter und `FUN_8c05ddcc` -- der bestaetigte
+     * Gegner-Alarmflaggensetzer. Phantom-Beschuss, kein toter Datensatz.
+     * Der Vorrat liegt in `src/fake_soldier.c`. */
+    int count = asb_pop_int(s);
+    fake_soldier_init(count);
+    fake_soldier_set_fire_fn(asb_fake_soldier_fire);
+    fake_soldier_set_alert_fn(asb_fake_soldier_alert);
+    fake_soldier_set_sound_fn(asb_fake_soldier_sound);
+    fake_soldier_selftest();
 }
 
 static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430  spawn_fake_soldier */
@@ -20747,9 +31587,29 @@ static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430  spawn_fake_soldier
      * probe) skips every record whose `+0x4c` is still zero. Whatever
      * sets it is elsewhere. Spawning without that would produce a record
      * nothing looks at -- 3 call sites in one script, all in
-     * S37_39_MALL_SHOP. */
-    for (int i = 0; i < 8; i++) asb_pop_float(s);
-    asb_push_int(s, -1);
+     * S37_39_MALL_SHOP.
+     *
+     * UMGESETZT (todo.md 513). "Whatever sets it is elsewhere" ist
+     * beantwortet: **`API[587]` setzt `+0x4c`**, und zwar direkt danach in
+     * derselben Kette (`API[587](arr[i], 0/1)`). Der Satz ist also nicht
+     * "etwas, das niemand ansieht", sondern ein Schuetze, den die naechste
+     * Zeile scharf schaltet.
+     *
+     * Der Winkel bei `+0x0c`/`+0x18` kommt aus `FUN_8c098b88(&tmp, a, b)`
+     * -- dieselbe Blickwinkelfunktion, die (507) fuer den Spinnenstreifzug
+     * gelesen hat, `atan2(dx, dz)` mit +Z als 0. Zweimal abgelegt, laufend
+     * und als Ausgangslage. */
+    float v[8];
+    for (int i = 0; i < 8; i++) v[i] = asb_pop_float(s);
+    /* a = (pop8, pop7, pop6), b = (pop5, pop4, pop3), ang = (pop2, pop1) --
+     * die Reihenfolge steht oben, aus dem Disassemblat. */
+    float a[3]   = { v[7], v[6], v[5] };
+    float b[3]   = { v[4], v[3], v[2] };
+    /* FUN_8c07043c kopiert 12 Byte ab `&ang`; auf dem DC sind das die zwei
+     * Winkel plus das, was dahinter auf dem Stapel liegt. Hier ausdruecklich
+     * genullt statt Muell nachzubauen. */
+    float ext[3] = { v[1], v[0], 0.0f };
+    asb_push_int(s, fake_soldier_spawn(a, b, ext));
 }
 
 static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8  attach_laser_sight */
@@ -20763,20 +31623,74 @@ static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8  attach_laser_sight
      * "Block 2 deep pass, batch 14" find). No weapon-attachment system
      * exists on this port, so pop the 6 values to keep the stack
      * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * API[397] etc.).
+     *
+     * UMGESETZT (todo.md 516), und die Beschreibung oben ist korrigiert:
+     * "a fixed 72-byte-stride pool (hard-errors 'Too many laser sights')"
+     * zieht ZWEI Felder zusammen. Der Fehlertext haengt an `FUN_8c092ce8`
+     * und dessen Tisch bei **0x8c2475f8, zehn Eintraege zu 8 Byte** --
+     * je ein ZEIGERPAAR `{&schuetze->pos(+0x64), &schuetze->aktiv(+0x4c)}`.
+     * Die 72 (0x48) ist die Schrittweite eines ANDEREN Feldes bei
+     * 0x8c14b288, in das `+0x5c` per Index zeigt.
+     *
+     * Das Zeigerpaar erklaert `+0x4c` zu Ende: derselbe Schalter, den
+     * (513) als Aktivschalter des Beschusses gefunden hat, schaltet auch
+     * den Visierstrahl. Ein Feld, zwei Verbraucher.
+     *
+     * Argumente aus `FUN_8c02a4c8` zurueckverfolgt: das Skript ruft
+     * `API[586](arr[i], 1, 2, 10, 4, 50.0)`, daraus wird
+     * `FUN_8c07053c(satz, 1, 2, 10, 50.0, 4)` -- also +0x60=1, +0x5c-Index=2,
+     * +0x40=10, +0x58=50.0, +0x44=4. Und `+0x44` ist genau der Wert, den
+     * der Feuerzweig nach `+0x50` schreibt: nach einem Schuss steht das
+     * Tor zu. Der Schuetze feuert einmal je Scharfschaltung. */
+    float f = asb_pop_float(s);      /* zuletzt geschoben */
+    int c = asb_pop_int(s);
+    int b = asb_pop_int(s);
+    int idx = asb_pop_int(s);
+    int a = asb_pop_int(s);
+    int slot = asb_pop_int(s);
+    fake_soldier_attach_laser(slot, a, idx, b, f, c);
 }
 
 static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c  set_object_field_0x4c(object_ptr, value) (tentative) */
 {
-    /* DC: pops (value, object_ptr), writes value as a float into
-     * object+0x4c — a generic field setter, object type unclear.
-     * Ground-truthed via FUN_8c02a52c (todo.md's "Block 2 deep pass,
-     * batch 29" find). Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* DC (aus dem SH-4 gelesen, todo.md 490): zwei `FUN_8c0dc150`-Pops,
+     * dann `*(float *)(zweiter + 0x4c) = (float)erster`. Also: zuerst der
+     * Wert, dann der Objektzeiger -- die alte Beschreibung stimmt, nur
+     * "object type unclear" nicht mehr.
+     *
+     * DER OBJEKTTYP IST BEKANNT. Das einzige Skript mit Aufrufstellen ist
+     * S37_39_MALL_SHOP.ASB, und dort steht der Aufruf in einer geschlossenen
+     * Kette:
+     *
+     *     API[584] init_fake_soldier_pool(3)
+     *     API[585] spawn_fake_soldier(...)  ->  handle  ->  arr[0..2]
+     *     API[586] attach_laser_sight(arr[i], 1, 2, 10, 4, 50.0)
+     *     API[587] <hier>(arr[i], 0/1)
+     *
+     * Der Zeiger ist also ein Satz aus dem "fake soldier"-Vorrat
+     * (`FUN_8c07043c`, Schrittweite 0x98, Fehlertext "Too many fake
+     * soldiers created!"), und `+0x4c` ist genau eines der vier Felder, die
+     * derselbe Erzeuger auf 0 setzt (+0x48/+0x4c/+0x50/+0x54).
+     *
+     * INERT: der "fake soldier"-Vorrat ist auf diesem Port nicht
+     * nachgebaut -- `API[585]` gibt hier -1 statt eines Griffs zurueck, also
+     * gaebe es kein Ziel fuer den Schreibvorgang. Der Vorrat selbst legt
+     * kein Modell an (FUN_8c07043c ist reine Satzverwaltung), waere hier
+     * also auch nichts zu sehen. Vier Aufrufstellen in einem einzigen
+     * Skript.
+     *
+     * UMGESETZT (todo.md 513), und diese Absage ist damit doppelt
+     * ueberholt. `+0x4c` ist nicht irgendeines der vier genullten Felder,
+     * sondern der **Aktivschalter**: `api_585`s eigener Kommentar haelt
+     * seit (490) fest, dass `FUN_8c0705a0` jeden Satz ueberspringt, dessen
+     * `+0x4c` noch 0 ist, und schliesst mit "whatever sets it is
+     * elsewhere". Es ist diese Zeile hier. */
+    int   raw  = asb_pop_int(s);      /* zuletzt geschoben: der Wert */
+    int   slot = asb_pop_int(s);
+    fake_soldier_set_field_4c(slot, (float)raw);
+    fprintf(stderr, "[fake] Platz %d scharf geschaltet: +0x4c = %.1f\n",
+            slot, (float)raw);
 }
 
 static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558  register_tracked_sightline(x1,y1,z1, x2,y2,z2) -> handle (tentative, corrected) */
@@ -20821,16 +31735,21 @@ static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_seq
      * "Aquadome_Gladiator_Bolt" (an Aquadome-level HUD indicator/warning
      * for the incoming bolt); mode 2 decrements a countdown with a
      * difficulty-dependent threshold (DAT_8c149f5c gates 0x32 vs 0x3c).
-     * Ground-truthed via FUN_8c02a828/FUN_8c01c040. No boss-attack/HUD
-     * system exists on this port, so pop the 3 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.); behavior not implemented. */
+     * Ground-truthed via FUN_8c02a828/FUN_8c01c040.
+     *
+     * (759) INERT: alle 9 Aufrufstellen liegen in `SXX_AQ_MAIN`, und dieses
+     * Archiv steht NICHT im cd1-Katalog -- der Eintrag laeuft auf dieser
+     * Platte nie. Die Absage "No boss-attack/HUD system exists on this port"
+     * stand hier vorher allein und war damit die falsche Begruendung: sie
+     * las sich wie eine Luecke im Port, wo eine Platte fehlt. Nachbar mit
+     * Gegenprobe: `hud_radar.h` nennt `FUN_8c01c040` als den einzigen
+     * Aufrufer des Radar-Stoerungsschalters. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_director(sub_cmd, arg2, arg3) */
+static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  boss_encounter_director(sub_cmd, arg2, arg3) (war: ramirez_spiders_director) */
 {
     /* DC: pops 3 ints and forwards to FUN_8c0b3f6c(arg3, sub_cmd, arg2) --
      * NOTE the callee's own C signature has a 4th (float) param this call
@@ -20850,7 +31769,29 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
      * encounter (clears the active flag); sub_cmd 7 is a boolean toggle;
      * sub_cmd 8 is a position getter. Ground-truthed via FUN_8c02a864/
      * FUN_8c0b3f6c. No mini-boss/spider subsystem exists on this port;
-     * correct pop shape already, comment-only. */
+     * correct pop shape already, comment-only.
+     *
+     * UMBENANNT (todo.md 537): es sind NICHT Ramirez' Spinnen. Drei
+     * unabhaengige Belege:
+     *
+     *   1. Das MODUL. `_DAT_8c25c080`/`_DAT_8c25c088` werden nur von
+     *      FUN_8c0b3f6c / FUN_8c0b4306 / FUN_8c0b4b60 / FUN_8c0b4d9c /
+     *      FUN_8c0b4efc beruehrt -- ein geschlossener Block bei
+     *      0x8c0b3f..0x8c0b4f. Der Spinnenvorrat liegt bei
+     *      `DAT_8c25c108` und in FUN_8c0b5.../FUN_8c0b6...: benachbart,
+     *      aber ein anderes Modul.
+     *   2. Die AUFRUFER. Im ganzen Korpus zwei Skripte:
+     *      `SXX_SHIP_DECK_BOSS.ASB` mit ZEHN Aufrufen (der ganze
+     *      sub_cmd-Bereich) und `DECOY.ASB` mit einem. Die "45
+     *      Aufrufstellen in 45 Skripten" der Arbeitsliste waren 68
+     *      Archivkopien von DECOY.ASB -- siehe (537).
+     *   3. Die ZEICHENKETTEN. Der ganze Block loest genau zwei auf:
+     *      `"Boss_Flag"` und `"Font_Big"`. Eine Bossbegegnung mit
+     *      Bildschirmtext.
+     *
+     * INERT: `SXX_SHIP_DECK_BOSS.AHF` liegt nur auf **cd2**. Auf cd1
+     * bleibt ein einziger Aufruf aus DECOY.ASB uebrig, und der Regisseur
+     * einer Begegnung, die dieser Port nie laedt, hat nichts zu tun. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -20861,7 +31802,7 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
 static int  asb_sub_track_get(const char *name);
 static void asb_sub_track_play(int handle);
 static int  asb_sub_track_last_time(int handle);
-static void asb_radio_play(int h);
+static void asb_radio_play(asb_script_t *s, int h);
 
 /* (461) Funkmeldungen. `API[591]` legt einen Satz an (Text + zwei Zahlen) und
  * gibt eine Kennung zurueck, `API[592]` spielt ihn ab und gibt ihn frei --
@@ -20996,7 +31937,7 @@ static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_messa
             const char *e = getenv("HH_RADIO_TEST");
             radio_test = (e && *e == '1') ? 1 : 0;
         }
-        if (radio_test == 1) { radio_test = 2; asb_radio_play(h591); }
+        if (radio_test == 1) { radio_test = 2; asb_radio_play(NULL, h591); }
     }
     asb_push_int(s, h591);
 }
@@ -21004,7 +31945,67 @@ static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_messa
 /* (463) Der Abspielteil einer Funkmeldung, herausgezogen -- `API[592]` ruft
  * ihn, und `HH_RADIO_TEST=1` laesst ihn einmal direkt nach dem Anlegen
  * laufen, damit die Kette ohne den Skriptausloeser einmal ganz zu sehen ist. */
-static void asb_radio_play(int h)
+/* (858) FUN_8c0b3a68 und sein Modus-30-Taktstueck 0x8c0b3d08, aus den
+ * Opcodes:
+ *   Start: Blende FUN_8c070114(0xff000000, 0, 8) -- aus Schwarz herein;
+ *          Startzeit 0x8c25c074 = DAT_8c147b34 (SEKUNDEN: Bildzaehler /
+ *          60 bzw. 50, FUN_8c016df8); Modus 0x1e (Flaggen 0x200: KEIN
+ *          Leveltakt, keine Gegner, kein HUD -- nur der Lauscher); eigene
+ *          Kamera und Sprecherfigur; dann FUN_8c04efe0(0), blockierend.
+ *   Takt:  solange 0x8c151be4 == -1: (jetzt - Start) > Satz+0x10 (die
+ *          Dauer aus API[591]) ODER Knopf 6 (Start) -> Blende
+ *          (0xff000000, 1, 8) hinaus, Zaehler = 8. Dann je Bild -1; bei 0:
+ *          Blende (.., 0, 8) herein, Abbau FUN_8c0b3bf0, Rueckgabe 0.
+ * NICHT gebaut: die Kamera (FUN_8c032f34/FUN_8c033104/...) und die
+ * Sprecherfigur (Satz+0x0c waehlt 0x8c151bdc, gezeichnet ueber
+ * FUN_8c0f1d84) -- der Port zeigt waehrenddessen das stehende Level. */
+static int   g_radio_live = 0, g_radio_mode_handle = 0;
+static int   g_radio_dur = 0, g_radio_count = -1;
+static float g_radio_elapsed = 0.0f;
+
+static void asb_radio_end(void)
+{
+    /* (862) FUN_8c0b3bf0, der Abbau: FUN_8c0e3fb8 (Untertitelspur aus),
+     * FUN_8c032a72(DAT_8c151bd8) (gemerkte Kamera), set_mode(gemerkt),
+     * FUN_8c02e4be(0..2) / FUN_8c02e45c(3) (Stromplaetze, 3 = die Stimme),
+     * FUN_8c09fe68 (Musik), FUN_8c0d7918(0) (Stimmen-Prioritaetsboden).
+     * Hier: Spur und Stimme aus -- Kamera gibt es keine eigene. */
+    ui_text_stop_subtitle_track();
+    pos_audio_stop_2d(0);
+    radio_screen_hide();                                   /* (864) */
+    screen_fade_start(0xff000000u, 8, 0);
+    if (g_radio_mode_handle) { game_mode_pop(g_radio_mode_handle); g_radio_mode_handle = 0; }
+    fprintf(stderr, "[asb] Funkspruch zu nach %.1f s, Modus %d\n", g_radio_elapsed, game_mode_get());
+    g_radio_live = 0; g_radio_waiter = NULL; g_radio_count = -1;
+}
+
+static void asb_radio_tick(void)
+{
+    if (!g_radio_live) return;
+    int steps = asb_logic_steps();
+    if (g_radio_count < 0) {
+        g_radio_elapsed += kmyGetDeltaTime();
+        int skip = (g_input.gp_buttons & (1u << 6)) || g_input.keys[SDL_SCANCODE_RETURN];
+        if ((int)g_radio_elapsed > g_radio_dur || skip) {
+            screen_fade_start(0xff000000u, 8, 1);
+            g_radio_count = 8;
+        }
+        return;
+    }
+    for (int k = 0; k < steps; k++) {
+        if (g_radio_count == 0) { asb_radio_end(); return; }
+        g_radio_count--;
+    }
+}
+
+static void asb_radio_reset(void)
+{
+    if (g_radio_mode_handle) game_mode_pop(g_radio_mode_handle);
+    g_radio_mode_handle = 0; g_radio_live = 0; g_radio_waiter = NULL; g_radio_count = -1;
+    radio_screen_hide();                                   /* (864) */
+}
+
+static void asb_radio_play(asb_script_t *s, int h)
 {
     if (h < 0 || h >= ASB_RADIO_MAX || !g_radio[h].used) return;
     asb_ensure_ui_text();
@@ -21013,6 +32014,7 @@ static void asb_radio_play(int h)
         if (acm_find_stream_path(g_radio[h].text, vp, sizeof(vp))) {
             /* (463) Nur melden, wenn es wirklich laeuft -- zweikanalige
              * Stroeme lehnt `pos_audio_play_2d()` ab. */
+            pos_audio_2d_set_gain(1.0f);   /* (1117) Port-Weg: voller Pegel, unabhaengig von einer Cutscene davor */
             if (pos_audio_play_2d(vp) == 0)
                 fprintf(stderr, "[asb]   Sprache: %s\n", vp);
         } else {
@@ -21024,6 +32026,21 @@ static void asb_radio_play(int h)
         fprintf(stderr, "[asb] play_radio_message(%d): Spur '%s' gestartet\n", h, g_radio[h].text);
     } else {
         fprintf(stderr, "[asb] play_radio_message(%d): keine Spur fuer '%s'\n", h, g_radio[h].text);
+    }
+    /* (858) die Szene selbst: blockierend in Modus 30 */
+    if (!g_radio_live) {
+        g_radio_live = 1;
+        g_radio_dur = g_radio[h].b;
+        g_radio_elapsed = 0.0f;
+        g_radio_count = -1;
+        screen_fade_start(0xff000000u, 8, 0);
+        g_radio_mode_handle = game_mode_push(0x1e);
+        /* (864) FUN_8c0b3de6: satz[0xc] == 0 -> Angela, sonst Hawke */
+        radio_screen_show(g_radio[h].a);
+        g_radio_waiter = s;
+        if (s) asb_set_script_block_fn(asb_script_is_blocked);
+        fprintf(stderr, "[asb] Funkspruch: %d s, Modus 30, Skript '%s' wartet\n",
+                g_radio_dur, s && s->name ? s->name : "-");
     }
     g_radio[h].used = 0;
 }
@@ -21072,11 +32089,17 @@ static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) �
      * Cutscene-Rufe. Aufgeloest wird ueber `acm_find_stream_path()`, gespielt
      * ueber dieselbe 2D-Quelle -- die Konsole benutzt Kanal 3, denselben, den
      * auch der Cutscene-Ruf belegt. */
-    asb_radio_play(asb_pop_int(s));
+    asb_radio_play(s, asb_pop_int(s));
 }
 
 static void api_593(asb_script_t *s)   /* [593] init_title_screen -- was mislabeled "trigger_op" (was already the right function, just not fully traced) */
 {
+    /* (670) GEBAUT: src/title_screen.c -- die Widgets aus MAINMENU.AHF,
+     * die Zustaende 0/3/4/2/5/6/14, Kamera (0,0,-500), Ereignis 8 mit
+     * 20/30 an das Levelskript. Der Rumpf unten ist die Lesung davor. */
+    (void)s;
+    title_screen_start();
+    return;
     /* NOT a generic "trigger_op" -- ground-truthed via FUN_8c0f0050's full
      * body: allocates a 0x13c-byte state struct and populates a **13-slot
      * function-pointer dispatch table** at fixed offsets (0x48-0x80,
@@ -21095,13 +32118,19 @@ static void api_593(asb_script_t *s)   /* [593] init_title_screen -- was mislabe
      * Ground-truthed via FUN_8c02a90a -> FUN_8c0f0050 -> FUN_8c0ef320.
      * Fixed a real over-pop bug: the previous stub popped 1 int the real
      * function never consumes — same class as the
-     * API[560]/[446]/[476]/[535]/[543] over-pop fixes above. No title-
-     * screen system exists on this port, so this stays a no-op. */
+     * API[560]/[446]/[476]/[535]/[543] over-pop fixes above.
+     * (733) Die Absage darunter ("No title-screen system exists on this
+     * port") stand seit (670) im Widerspruch zur Zeile DARUEBER, die
+     * `title_screen_start()` ruft: der Bildschirm ist gebaut. Der Rumpf
+     * hier ist nur noch die Lesung, die zu ihm gefuehrt hat. */
     (void)s;
 }
 
 static void api_594(asb_script_t *s)   /* [594] tick_title_screen — FUN_8c02a92c -> FUN_8c0f06f8 */
 {
+    /* (670) Kein Skript im Korpus ruft [594]; der Takt kommt aus der
+     * Modustabelle (Modus 1, Rueckruf A = FUN_8c0f06f8, interaction_mode.h)
+     * und laeuft hier je Bild aus game_main.c (title_screen_tick). */
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c0f06f8, which operates directly on `DAT_8c151e84` — the
      * exact 0x13c-byte state struct API[593]/init_title_screen allocates
@@ -21117,8 +32146,14 @@ static void api_594(asb_script_t *s)   /* [594] tick_title_screen — FUN_8c02a9
      * checks an idle/AFK timer (`DAT_8c147b30 - struct+0x40 > 0x2c`) and
      * a confirmed-elsewhere function `FUN_8c09ec68`, transitioning into
      * an alert/attract-mode state via `FUN_8c09f010` on timeout. Always
-     * returns 1. No title-screen system exists on this port, so this
-     * stays a no-op. Ground-truthed via FUN_8c02a92c -> FUN_8c0f06f8
+     * returns 1.
+     * (733) Der Grund fuer den Leerkoerper ist NICHT mehr "kein
+     * Titelbildschirm im Port" -- `src/title_screen.c` gibt es seit (670),
+     * und sein Takt laeuft je Bild aus `game_main.c` (`title_screen_tick`),
+     * weil der DC ihn ebenfalls nicht von hier, sondern aus der Modustabelle
+     * (Modus 1, Rueckruf A) treibt. Der bleibende Grund steht schon oben:
+     * **kein Skript im Korpus ruft [594]**.
+     * Ground-truthed via FUN_8c02a92c -> FUN_8c0f06f8
      * (todo.md's "Block 2 deep pass, batch 29" find, resolved further
      * this session). Correct empty shape already. */
     (void)s;
@@ -21394,6 +32429,16 @@ static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec  load_scene_subtitl
     asb_push_int(s, asb_sub_track_get(asb_pop_str(s)));
 }
 
+/* (670) FUN_8c0e3d6c(name) + FUN_8c0e3dc8(handle) as the title screen
+ * calls them for the intro movie's "Scene01_06" track. */
+int asb_subtitle_track_play(const char *name)
+{
+    int handle = asb_sub_track_get(name);
+    if (handle <= 0) return 0;
+    ui_text_play_subtitle_track(&g_asb_sub_tracks[handle - 1].track);
+    return 1;
+}
+
 static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  set_active_subtitle_track */
 {
     /* CORRECTED (todo.md (257)). This was labeled
@@ -21435,9 +32480,39 @@ static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  set_active_subtitl
     ui_text_play_subtitle_track(&g_asb_sub_tracks[handle - 1].track);
 }
 
-static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_mission_flag */
+/* [599] FUN_8c02aa54 -- setzt EIN Global, und zwar eines im Start-Tasten-Pfad.
+ *
+ * "set_mission_flag" behauptete ein Sachgebiet, fuer das es keinen Beleg
+ * gab. Was die ROM sagt, ist eine Zeile:
+ *
+ *     DAT_8c151474 = FUN_8c0dc150(script);      <- FUN_8c0dc150 = pop_int
+ *
+ * Wohin das wirkt, entscheidet der LESER, nicht der Name. Im ganzen Abbild
+ * fasst genau eine weitere Funktion dieses Global an: FUN_8c09ddfc, und die
+ * hat genau einen Aufrufer -- FUN_8c04ceac, den in diesem Projekt bereits
+ * belegten Handler der START-TASTE (derselbe, der bei aktiven Leila-
+ * Hinweisen statt des Pausenmenues eine Meldung zeigt, siehe API[600]).
+ * Dort steht es als Sperre in einer Kette frueher Ruecksprunge:
+ *
+ *     if (DAT_8c151474 == 0) { DAT_8c15147c = 1; DAT_8c151488 = 0; return; }
+ *
+ * Also: **eine Freigabe fuer etwas, das die Start-Taste tut.** Weiter gehe
+ * ich hier nicht -- FUN_8c09ddfc ist FPU-lastig, und Ghidra ist bei FPU
+ * nicht vertrauenswuerdig (siehe die ROM-Grundwahrheits-Notizen). Ein
+ * genauerer Name waere geraten, und ein geratenes Etikett ist genau das,
+ * was hier gerade ersetzt wurde.
+ *
+ * Aufrufstellen im Korpus: keine. Der Pop ist die richtige Form. */
+static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_action_prompt_enabled(on) */
 {
-    asb_pop_int(s);
+    /* (744) Bisher ein namenloser Rumpf, der nur den Wert wegwarf.
+     * FUN_8c02aa54 ist eine Zeile: `DAT_8c151474 = pop()`. Und dieses Wort
+     * liest genau eine Stelle -- FUN_8c09ddfc, die Suche nach dem
+     * benutzbaren Objekt: ist es 0, wird der Hinweis bei (70, 420) nicht
+     * gezeigt. Gedrueckt werden darf trotzdem, denn DAT_8c15147c wird in
+     * demselben Zweig auf 1 gesetzt. Also: der Schalter fuer den
+     * Aktionshinweis, nicht fuer die Benutzung. Siehe obj_use.h. */
+    obj_use_set_prompt_enabled(asb_pop_int(s));
 }
 
 static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18  init_leila_hints */
@@ -21465,6 +32540,10 @@ static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18  init_leila_hints *
      * on this port, so there's nothing to load — correct empty shape
      * already. */
     (void)s;
+    /* (756) GEBAUT: leila_help.c laedt die sechs LEILA_HELP_<n>.TXT und
+     * teilt jede an den ersten zwei Zeilenumbruechen -- Titel, Frage,
+     * Rumpf. Siehe leila_help.h und api_602. */
+    leila_help_load();
 }
 
 static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c  NOT anim-related — see below */
@@ -21478,7 +32557,8 @@ static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c  NOT anim-related �
      * menu/HUD colour-or-string-set index, not an animation or gameplay state.
      * Nothing to wire to object.c; leave as a plain store once a menu system
      * exists to consume it. */
-    asb_pop_int(s);
+    /* (756) GEBAUT: waehlt den Hilfetext, den API[602] zeigt. */
+    leila_help_select(asb_pop_int(s));
 }
 
 static void api_602(asb_script_t *s)   /* [602] show_menu_message_box — FUN_8c02ab54 -> FUN_8c094700 */
@@ -21503,9 +32583,12 @@ static void api_602(asb_script_t *s)   /* [602] show_menu_message_box — FUN_8c
      * setting which message to show. Ground-truthed via FUN_8c02ab54 ->
      * FUN_8c094700 -> FUN_8c0948d2/FUN_8c094758 (todo.md's "Block 2 deep
      * pass, batch 29" find, resolved further this session). No menu
-     * system exists on this port, so this stays a no-op — correct empty
-     * shape already. */
+     * (756) GEBAUT. Die Absage "No menu system exists on this port" war
+     * ueberholt -- und was der Eintrag zeigt, sind die sechs Hilfetexte aus
+     * API[600]: `leila_help.h` fuehrt Masse, Schriften, Farben und den
+     * Umbruch bei 470 aus FUN_8c0947ce. */
     (void)s;
+    leila_help_show();
 }
 
 static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_menu -- was mislabeled "level_load_op" */
@@ -21518,7 +32601,9 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_m
      * end-of-level/"end picture" results-screen menu widget, not level
      * asset loading. Takes no VM operand, forwards the calling script's
      * own pointer. No menu/HUD widget system exists on this port, so this
-     * stays a no-op. */
+     * stays a no-op.
+     * INERT: 0 Aufrufstellen im Korpus; das Endbild-Menue ist hier nicht
+     * gebaut -- geprueft 2026-09-12, todo.md (627). */
     (void)s;
 }
 
@@ -21545,7 +32630,10 @@ static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  attach_to_locator_
      * — not a coincidence, confirmed intentional code reuse of one
      * generic slot mechanism. Ground-truthed via FUN_8c02aa7c/
      * FUN_8c061d7e/FUN_8c0ca314 (cross-referenced against `API[575]`'s
-     * and `API[410]`'s own writeups). No such registry exists on this
+     * and `API[410]`'s own writeups). (759) INERT: alle 5 Aufrufstellen liegen in cd2-Archiven -- der Eintrag
+     * laeuft auf dieser Platte nie. Unabhaengig davon gibt es die Registratur
+     * hier nicht
+     * -- der alte Satz lautete: no such registry exists on this
      * port, so pop the 2 values (previous stub already did this
      * correctly — label-only fix).
      *
@@ -21692,7 +32780,12 @@ static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels *
         if (v607[k] < 0.0f) v607[k] = 0.0f;
         if (v607[k] > 1.0f) v607[k] = 1.0f;
     }
-    int vol607 = (int)(v607[0] * 255.0f + 0.5f);
+    /* (749) Der Pegel ist ein PRODUKT, nicht dieser eine Wert: v607[0] ist
+     * der Basispegel des Musikstroms (0x8c24d854), und FUN_8c09ed38
+     * multipliziert ihn mit der Blende des Kanals und mit dem Hauptregler.
+     * music_fade.c fuehrt die drei anderen Faktoren. */
+    music_fade_set_base(v607[0]);
+    int vol607 = music_fade_volume255();
     {
         static int shown = 0;
         if (shown < 6) {
@@ -21801,37 +32894,34 @@ static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  play_music_track -
     music_play(name, a, b);
 }
 
-static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_music_fade_channel(kanal, pegel) */
+static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  music_fade_to_zero(kanal, dauer) */
 {
-    /* (458) UMBENANNT, mit eigenem Beleg -- nicht aus (457) uebernommen. Der
-     * Name war `set_hud_notification_slot_color (tentative)` und stuetzte sich
-     * auf dieselbe falsche Voraussetzung wie `API[607]`: dass `API[609]` ein
-     * HUD-Meldungssystem sei. Es ist Musik.
+    /* (749) UMBENANNT UND GEBAUT. Das Etikett war
+     * `set_music_fade_channel(kanal, pegel)` -- der Pegel ist aber gar kein
+     * Argument. Aus den Rohbefehlen:
      *
-     * Die Kette: `FUN_8c02ac88` poppt zwei Werte und ruft
-     * `FUN_8c09ff64(zweiter, erster)`, das an `FUN_8c09fe68(0, pegel, kanal,
-     * dauer)` weitergibt. Dort:
+     *   FUN_8c02ac88 poppt zwei Ints und ruft FUN_8c09ff64(r4 = zweiter Pop,
+     *   r5 = erster Pop). Diese Huelle setzt `fldi0 fr4` -- den Pegel FEST
+     *   AUF 0,0 -- und ruft FUN_8c09fe68(kanal, dauer, pegel):
      *
-     *   pegel = FUN_8c09ecb8(0, 1.0, pegel);      // dieselbe [0,1]-Klemme
-     *   kanal 0 -> _DAT_8c24d888 / 88c / 890      (aktuell / Ziel / Schritt)
-     *   kanal 1 -> _DAT_8c24d894 / 898 / 89c
-     *   dauer == 0 : aktuell = Ziel = pegel       (sofort)
-     *   sonst      : Ziel = pegel, Schritt = (pegel - aktuell) / dauer
+     *       if (dauer == 0) { aktuell = Ziel = pegel; Schritt = 0; }
+     *       else            { Ziel = pegel; Schritt = (pegel-aktuell)/dauer; }
      *
-     * Also zwei Kanaele mit je einem (aktuell, Ziel, Schritt)-Tripel -- eine
-     * **Blende**, keine Farbe. Die Leser bestaetigen es: `FUN_8c09ed38` ist
-     * derselbe Rampenschrittmacher, der auch die vier Pegel aus `API[607]`
-     * liest, und `FUN_8c09f72a` wird **je Bild** aus der Hauptschleife
-     * `FUN_8c04efe0` gerufen. Ein Farbwert braucht keinen Schrittmacher im
-     * Bildtakt.
+     * Also: **Kanal `kanal` in `dauer` Bildern auf NULL blenden**. Das
+     * Korpus bestaetigt beide Argumente -- 52 Aufrufe in 26 Skripten (nach
+     * Entdopplung, siehe (748)), erstes Argument immer 0 oder 1, zweites aus
+     * {0, 10, 15, 20, 30}. Bildzahlen, keine Pegel; haeufigster Aufruf
+     * `(0, 20)` mit 37 Vorkommen.
      *
-     * NICHT VERDRAHTET, und zwar mit Grund: dieser Port hat genau einen
-     * Musikpegel (`a64SetMusicVolume`), und den setzt seit (457) bereits
-     * `API[607]`. Ein zweiter Schreiber auf dieselbe Zahl machte beide
-     * bedeutungslos -- man saehe nur, wer zuletzt kam. Wofuer die zwei
-     * Kanaele genau stehen (Musik gegen Sprache? zwei Stromplaetze?) ist
-     * ausserdem nicht belegt. 41 Aufrufstellen in 15 Skripten. */
-    asb_pop_int(s); asb_pop_int(s);
+     * Die Absage von (458) ist damit hinfaellig. Sie lautete, API[607] und
+     * API[610] seien "ein zweiter Schreiber auf dieselbe Zahl". Sie sind
+     * zwei FAKTOREN eines Produkts: FUN_8c09ed38(n) gibt
+     * Basis[n] * Blende[n] zurueck, und zwar nur fuer n = 0 und 1 -- genau
+     * die zwei Kanaele, die diese API schreiben kann. Siehe music_fade.h. */
+    int dauer = asb_pop_int(s);
+    int kanal = asb_pop_int(s);
+    music_fade_start(kanal, dauer);
+    a64SetMusicVolume(music_fade_volume255());
 }
 
 static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  queue_music_track(name) -- was mislabeled "set_hud_notification_name" */
@@ -21881,25 +32971,26 @@ static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  queue_music_track(
     music_queue(name);
 }
 
-static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0  set_global_tint_channel(sub_index, value, mode) (tentative, low confidence) */
+static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0  music_fade_to(kanal, pegel, dauer) */
 {
-    /* DC: pops int + float + int, forwards to FUN_8c09fe68 — now
-     * partially traced: clamps the float value via `FUN_8c09ecb8(0,
-     * 1.0, ...)` (a 0..1 clamp helper), then, gated by a sub-index
-     * (0 or 1) and a mode flag, either flat-fills one of 2 global RGB-
-     * like float triples (`_DAT_8c24d888`/`88c`/`890` for sub-index 0,
-     * `_DAT_8c24d894`/`898`/`89c` for sub-index 1) with the clamped
-     * value, or (mode!=0 branch, not fully traced this pass) blends
-     * toward it instead. Reads as a global tint/color-channel setter
-     * with a set-vs-blend mode, exact semantic role (fog? ambient
-     * light? screen tint?) not identified. 7 real corpus call sites
-     * across 3 scripts e.g. `S22_GS_AS.ASB`/`S37_39_MALL_SF.ASB`.
-     * Ground-truthed via FUN_8c02ace0/FUN_8c09fe68/FUN_8c09ecb8. No
-     * such tint system exists on this port, so pop the correct shape
-     * (previous stub already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* (749) UMBENANNT UND GEBAUT -- das Etikett war
+     * `set_global_tint_channel (tentative, low confidence)`. Aus den
+     * Rohbefehlen bei 0x8c02ace0: drei Pops (int, FLOAT ueber FUN_8c0dc178,
+     * int), dann `FUN_8c09fe68(r4 = dritter Pop, r5 = erster Pop,
+     * fr4 = zweiter Pop)` -- also `(kanal, dauer, pegel)`.
+     *
+     * Das ist das allgemeine Gegenstueck zu API[610], das denselben
+     * Rumpf mit fest verdrahtetem Pegel 0,0 ruft. **Ohne dieses hier waere
+     * die Blende einseitig**: ein Skript, das mit 610 ausblendet und mit
+     * 612 wieder einblendet, bliebe stumm. Engine-seitig gibt es dazu noch
+     * `FUN_8c09ffa2`, das Kanal 0 auf 1,0 blendet (Dauer aus der
+     * Bildratenglobalen 0x8c147b38) -- der Port setzt die Blenden statt
+     * dessen beim Levelwechsel zurueck. 7 Aufrufe in 3 Skripten. */
+    int   dauer = asb_pop_int(s);
+    float pegel = asb_pop_float(s);
+    int   kanal = asb_pop_int(s);
+    music_fade_to(kanal, pegel, dauer);
+    a64SetMusicVolume(music_fade_volume255());
 }
 
 static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24  set_equipped_weapon_visible */
@@ -21921,27 +33012,62 @@ static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24  set_equipped_weapo
     (void)hide_all; /* which weapon (if any) to re-show isn't modeled yet */
 }
 
-static void api_614(asb_script_t *s)   /* [614] FUN_8c02af00  set_trackable_visibility_by_index(value, b, index) (tentative) */
+static void api_614(asb_script_t *s)   /* [614] set_item_visible(index, flag, value)  FUN_8c02af00 */
 {
-    /* DC: pops (value, b, index); if index >= 0, writes the confirmed
-     * visibility-toggle byte pattern (entry+8+3) by index into a
-     * previously-unseen 12-byte-stride table (DAT_8c150dec) — another
-     * trackable-object visibility/registry table in the same family as
-     * the player and spider visibility fields, distinct table not
-     * otherwise identified; if b >= 0, also forwards to
-     * FUN_8c07ba18(b, value, index). Ground-truthed via FUN_8c02af00
-     * (todo.md's "Block 2 deep pass, batch 29" find — final batch,
-     * 256/256 Block 2 stubs processed). That table isn't modeled on
-     * this port, so pop the 3 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* DC, Befehl fuer Befehl:
+     *
+     *     wert  = pop; flagge = pop; index = pop;
+     *     if (index  >= 0) *(u8 *)( *(u32 *)(index*0xc + DAT_8c150dec + 8) + 3 ) = wert;
+     *     if (flagge >= 0) FUN_8c07ba18(flagge, wert);
+     *
+     * Die "previously-unseen 12-byte-stride table" des alten Kommentars ist
+     * die **AGD-ITEM-Tabelle**: `agd_loader.h` fuehrt sie seit langem als
+     * "DC ITEM record, 0x0c bytes, base DAT_8c150dec", und `formats.md`
+     * nennt `+8` das gespawnte Objekt. `obj+3` ist das Sichtbarkeitsbyte --
+     * dasselbe, das API[21]/[22] schreiben und das (754)s Blinker umschaltet.
+     * `FUN_8c07ba18` ist `cond_flag_set(0x30, ...)`, siehe API[268].
+     *
+     * Das Korpus belegt die Reihenfolge: `(-1, 0, 0)` und `(7, -1, 0)`
+     * kommen beide vor -- genau die zwei Waechter des ROM, je einmal
+     * ausgeloest.
+     *
+     * (757) Dieser Rumpf stand bis heute in `api_202`; siehe dort. */
+    int vis = asb_pop_int(s);
+    int flag = asb_pop_int(s);
+    int idx = asb_pop_int(s);
+    GameObject *o = (idx >= 0) ? asb_resolve_obj(agd_item_object_handle(idx)) : NULL;
+    if (o) {
+        if (vis) o->flags |=  OBJ_FLAG_VISIBLE;
+        else     o->flags &= ~OBJ_FLAG_VISIBLE;
+    }
+    if (flag >= 0) asb_cond_flag_set(0x30, level_flag_loat(flag), vis);   /* (1181) FUN_8c094de2 */
+    if (getenv("HH_ITEM_VIS_TRACE"))
+        fprintf(stderr, "[item] API[614]: Gegenstand %d %s%s, Flagge %d%s\n",
+                idx, o ? (vis ? "sichtbar" : "unsichtbar") : "(kein Objekt)",
+                idx < 0 ? " -- uebersprungen" : "",
+                flag, flag < 0 ? " -- uebersprungen" : "");
 }
 
-static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative, closed) */
+static void api_615(asb_script_t *s)   /* [615] refill_all_magazines */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
+    /* CORRECTED (799): the reading below is wrong in what it reads and in
+     * what it writes.  FUN_8c103034 reads the MAGAZINE SIZE from the clip
+     * table (the low short at 0x8c152128 + w*0x1c), not the table at
+     * 0x8c2e1e3c -- that one it WRITES: the hero's per-weapon magazine
+     * (record +0x00), for w = 1..6 and 10, set to |size|, and for a
+     * positive size clamped to the reserve of the descriptor's ammo item
+     * (FUN_8c08f608(desc+0x40)) unless DAT_8c14addc or item 0x5b is held.
+     * The inventory is never touched.  The same call ends the hero's setup
+     * FUN_8c100c7e (0x8c101f74).  So: "reload every weapon", the scripts'
+     * way of handing Jack full magazines (LICENCE_*, after a pickup).
+     * Port: hero_weapon_refill_all(); the old inventory_reclamp_all() went
+     * (it clamped holdings the DC never clamps here). */
+    (void)s;
+    hero_weapon_refill_all();
+}
+
+/* API[615], the earlier reading (superseded by (799) above):
+     DC: takes no VM operand — forwards the calling script's own
      * pointer into FUN_8c103034(0x8c2e1a14, self). Now fully closed:
      * loops 7 fixed category slots (indices 1,2,3,4,5,6,10) on the
      * confirmed player-context struct, reading each category's current
@@ -21966,13 +33092,10 @@ static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative,
      * and pull any amount that now exceeds its cap back down. With caps
      * unmodelled (see API[313]) this is currently a no-op in practice, but
      * it is the correct behaviour the moment a cap is ever set, and it
-     * takes no VM operands so the stack shape is unchanged. */
-    /* 2026-08-22: no longer a no-op. Caps are real now (src/inventory.c),
+     * takes no VM operands so the stack shape is unchanged. 
+     2026-08-22: no longer a no-op. Caps are real now (src/inventory.c),
      * so this pass can actually pull a holding down -- which is the whole
      * point of the DC running it after a cap change. */
-    (void)s;
-    inventory_reclamp_all();
-}
 
 static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_player_position_to_all_enemies(flag 2) */
 {
@@ -21999,8 +33122,38 @@ static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_player_p
      * it ORs **4**. It is what the searchlight (API[553], todo.md (215)) and
      * FUN_8c0705a0 call. So there are two alert flavours distinguished by one
      * bit, and the note above saying "sets bit 2" means the VALUE 2, i.e. bit
-     * index 1. With twins that differ in precisely that, write the value. */
+     * index 1. With twins that differ in precisely that, write the value.
+     *
+     * **VERDRAHTET 2026-09-08, todo.md (561) -- "no enemy table exists on
+     * this port" ist ueberholt.** Der Port hat `asb_alert_enemies_at()`,
+     * und der Kommentar dort buchstabiert die Zuordnung schon aus: ein
+     * globaler Alarm ist `radius = unendlich, mode = 0, ignore_los = 1`.
+     * Genau das ruft der Zwilling `FUN_8c05da66` ueber
+     * `asb_fake_soldier_alert()` seit (521) -- dieselbe Stelle, dieselben
+     * drei Einstellungen, nur die andere Alarmflagge.
+     *
+     * Die Erhoehung um 80 ist dieselbe Konstante wie dort
+     * (`FAKE_SOLDIER_ALERT_EYE`, gelesen bei 0x8c05daac) -- Brusthoehe des
+     * Helden, damit die Sichtpruefung stimmt.
+     *
+     * BENANNTE ABWEICHUNG: die DC kennt ZWEI Alarmgeschmaecker, die sich in
+     * genau einem Bit unterscheiden (Wert 2 hier, Wert 4 beim Zwilling).
+     * `asb_alert_enemies_at()` fuehrt statt der Bits eine Alarmstufe je
+     * Gegner und legt beide auf Stufe 2 -- die Unterscheidung faellt hier
+     * weg. Das ist eine Entscheidung des Alarmmodells, keine dieses
+     * Handlers; wer die zwei Geschmaecker trennt, trennt sie dort. */
     (void)s;
+    {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        if (hero) {
+            float at[3] = { hero->pos[0],
+                            hero->pos[1] + FAKE_SOLDIER_ALERT_EYE,
+                            hero->pos[2] };
+            s_alert_bits_override = 2u;          /* (653) FUN_8c05ddcc(enemy, 2) on every enemy */
+            asb_alert_enemies_at(at, 1.0e9f, 0, 1);
+            s_alert_bits_override = 0;
+        }
+    }
 }
 
 static void api_617(asb_script_t *s)   /* [617] FUN_8c02b030  pop_int_discard_4 (confirmed) */
@@ -22009,6 +33162,14 @@ static void api_617(asb_script_t *s)   /* [617] FUN_8c02b030  pop_int_discard_4 
      * effectively a no-op) — no return value. Ground-truthed via
      * FUN_8c02b030. Pop the value (previous stub popped nothing — same
      * bug class as API[397] etc.). */
+    /* NICHT untaetig -- VOLLSTAENDIG (todo.md 490). FUN_8c02b030 ist zehn
+     * Instruktionen: Prolog, ein `jsr FUN_8c0dc150` (Ganzzahl-Pop), das
+     * Ergebnis in den EIGENEN Stapelrahmen (tote lokale Variable, das
+     * uebliche Compilerbild fuer `int unused = pop();`), Epilog. Kein
+     * Speicherschreibvorgang, kein zweiter Aufruf -- der Wert wird
+     * weggeworfen. Mehr tut die DC-Funktion nicht, diese Zeile IST die
+     * Umsetzung. Stand nur auf der Arbeitsliste, weil Balken 3 einen
+     * reinen Pop grundsaetzlich als Platzhalter wertet. */
     asb_pop_int(s);
 }
 

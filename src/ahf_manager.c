@@ -1,4 +1,6 @@
 #include "ahf_archive.h"
+#include "ahf_manager.h"
+#include "ahf_fileio.h"
 #include "game_state.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +32,21 @@ static char           g_ahf_name[256] = {0};  /* filename passed to last success
 static ahf_archive_t *g_ahf_supp = NULL;
 static char           g_ahf_supp_name[256] = {0};
 static int            g_ahf_supp_entry_idx = 0;
-static int            g_ahf_last_hit_supp = 0;  /* set by find_entry: 0=primary, 1=supplement */
+static int            g_ahf_last_hit_supp = 0;  /* set by find_entry: 0=primary, 1=supplement, 2=resident (937) */
+
+/* (937) siehe game_ahf_make_resident() */
+#define AHF_RESIDENT_MAX 2048
+static struct { char path[192]; unsigned char *data; int size; } g_resident[AHF_RESIDENT_MAX];
+static int g_resident_n = 0, g_resident_hit = -1;
+
+static int resident_find(const char *search)
+{
+    for (int i = 0; i < g_resident_n; i++)
+        if (strcasecmp(g_resident[i].path, search) == 0) return i;
+    return -1;
+}
+
+
 
 // Known primary-archive -> supplement-archive pairings (see todo.md for
 // the investigation trail). FactoryArea's own AHF only bundles in-game-
@@ -83,13 +99,6 @@ static void game_ahf_close_supplement(void)
 // primary loader and the supplemental-archive loader below.
 static ahf_archive_t *ahf_open_from_search_paths(const char *filename, char *filepath_out, size_t filepath_out_sz)
 {
-    const char *search_paths[] = {
-        "./dump/cd1/data/AHFDATA/",
-        "../dump/cd1/data/AHFDATA/",
-        "./AHFDATA/",
-        "",
-    };
-
     // Extract basename ("AHFDATA_HeadHunter.AHF" → "HEADHUNTER.AHF")
     const char *base = filename;
     if (strncasecmp(filename, "AHFDATA_", 8) == 0)
@@ -104,13 +113,22 @@ static ahf_archive_t *ahf_open_from_search_paths(const char *filename, char *fil
         basename_upper[bi] = (*p >= 'a' && *p <= 'z') ? *p - 32 : *p;
     basename_upper[bi] = '\0';
 
-    // Try original case, uppercase, lowercase
+    // Try original case, uppercase, lowercase, across every search path.
+    //
+    // The bound here was a literal `s < 4` against a local array. That matched
+    // the committed array exactly, but not the working tree's -- an
+    // uncommitted hunk had prepended two dump_v2 paths without moving the
+    // bound, so "./AHFDATA/" and the working directory had quietly stopped
+    // being tried. The path list now lives in ahf_fileio.c (one definition,
+    // shared with the catalog scan) and is walked to its real length, which is
+    // also what lets cd2-only archives open at all.
     FILE *test = NULL;
-    for (int s = 0; s < 4 && !test; s++) {
-        snprintf(filepath_out, filepath_out_sz, "%s%s", search_paths[s], base);
+    for (int s = 0; s < ahf_search_path_count() && !test; s++) {
+        const char *dir = ahf_search_path(s);
+        snprintf(filepath_out, filepath_out_sz, "%s%s", dir, base);
         test = fopen(filepath_out, "rb");
         if (!test) {
-            snprintf(filepath_out, filepath_out_sz, "%s%s", search_paths[s], basename_upper);
+            snprintf(filepath_out, filepath_out_sz, "%s%s", dir, basename_upper);
             test = fopen(filepath_out, "rb");
         }
         if (!test) {
@@ -118,7 +136,7 @@ static ahf_archive_t *ahf_open_from_search_paths(const char *filename, char *fil
             for (int i = 0; basename_upper[i]; i++)
                 lower[i] = (basename_upper[i] >= 'A' && basename_upper[i] <= 'Z') ? basename_upper[i] + 32 : basename_upper[i];
             lower[bi] = '\0';
-            snprintf(filepath_out, filepath_out_sz, "%s%s", search_paths[s], lower);
+            snprintf(filepath_out, filepath_out_sz, "%s%s", dir, lower);
             test = fopen(filepath_out, "rb");
         }
     }
@@ -256,12 +274,51 @@ int game_ahf_find_entry(const char *path)
         g_ahf_last_hit_supp = 1;
         return 1;
     }
+    {   /* (937) resident gehaltene Eintraege */
+        int r = resident_find(search);
+        if (r >= 0) { g_resident_hit = r; g_ahf_last_hit_supp = 2; return 1; }
+    }
     return 0;
+}
+
+/* (937) Resident gehaltene Eintraege. Auf der DC laedt API[82]
+ * (FUN_8c0209a8) die Clips eines .AAD in den Speicher, solange das Archiv
+ * offen ist -- ENEMIES.AHF wird in den Lizenzlevels nur fuer die
+ * Typregistrierung geoeffnet und danach wieder geschlossen. Der Port behielt
+ * nur den Pfad, und jedes spaetere Abspielen suchte im LEVELarchiv: die
+ * VR-Gegner hatten nie eine Animation. game_ahf_make_resident() kopiert die
+ * Bytes des gerade gefundenen Eintrags; game_ahf_find_entry() faellt auf sie
+ * zurueck, wenn kein offenes Archiv den Pfad hat. HH_AHF_RESIDENT=0 schaltet
+ * den Rueckfall ab. */
+int game_ahf_make_resident(const char *path)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_AHF_RESIDENT"); on = !(e && e[0] == '0'); }
+    if (!on || !path || !game_ahf_find_entry(path)) return 0;
+    const char *search = path;
+    if (strncasecmp(path, "HEADHUNTER\\", 11) == 0) search = path + 11;
+    char buf[192]; snprintf(buf, sizeof buf, "%s", search);
+    for (char *p = buf; *p; p++) if (*p == '/') *p = '\\';
+    if (resident_find(buf) >= 0) return 1;
+    if (g_resident_n >= AHF_RESIDENT_MAX) return 0;
+    int size = game_ahf_entry_size();
+    const void *data = game_ahf_entry_data();
+    if (size <= 0 || !data) return 0;
+    unsigned char *copy = (unsigned char *)malloc((size_t)size);
+    if (!copy) return 0;
+    memcpy(copy, data, (size_t)size);
+    snprintf(g_resident[g_resident_n].path, sizeof g_resident[0].path, "%s", buf);
+    g_resident[g_resident_n].data = copy;
+    g_resident[g_resident_n].size = size;
+    g_resident_n++;
+    return 1;
 }
 
 // Get current entry's file size — reimplementation of FUN_8c0194c4
 int game_ahf_entry_size(void)
 {
+    if (g_ahf_last_hit_supp == 2)
+        return (g_resident_hit >= 0 && g_resident_hit < g_resident_n) ? g_resident[g_resident_hit].size : 0;
     if (g_ahf_last_hit_supp) {
         if (!g_ahf_supp || g_ahf_supp_entry_idx < 0 || g_ahf_supp_entry_idx >= g_ahf_supp->entry_count) return 0;
         return g_ahf_supp->entries[g_ahf_supp_entry_idx].stored_size;
@@ -274,6 +331,8 @@ int game_ahf_entry_size(void)
 // Get pointer to current entry's pre-loaded data
 void *game_ahf_entry_data(void)
 {
+    if (g_ahf_last_hit_supp == 2)
+        return (g_resident_hit >= 0 && g_resident_hit < g_resident_n) ? g_resident[g_resident_hit].data : NULL;
     if (g_ahf_last_hit_supp) {
         if (!g_ahf_supp || g_ahf_supp_entry_idx < 0 || g_ahf_supp_entry_idx >= g_ahf_supp->entry_count) return NULL;
         return g_ahf_supp->entries[g_ahf_supp_entry_idx].data;
@@ -319,13 +378,27 @@ void game_ahf_close(void)
 static char g_ahf_swap_saved_name[256] = {0};
 static int  g_ahf_swap_pending = 0;
 
+/* "S14_FA" against "AHFDATA_S14_FA.AHF" / "S14_FA.AHF": the same archive? */
+static int ahf_same_base(const char *base, const char *file)
+{
+    if (!base || !file) return 0;
+    if (strncasecmp(file, "AHFDATA_", 8) == 0) file += 8;
+    size_t n = strlen(file);
+    if (n > 4 && strcasecmp(file + n - 4, ".AHF") == 0) n -= 4;
+    return strlen(base) == n && strncasecmp(base, file, n) == 0;
+}
+
 int game_ahf_swap_to(const char *name)
 {
+    if (!name || !name[0]) return 0;
+    /* Already the open archive (e.g. a named_res load while the script's
+     * own API[95] swap into ENEMIES is up): nothing to swap, nothing to
+     * restore -- (686), this used to print the DC's nesting error. */
+    if (ahf_same_base(name, g_ahf_name)) return 0;
     if (g_ahf_swap_pending) {
         fprintf(stderr, "[ahf] ERROR: Previous AHFSecondFile call has not been closed\n");
         return 0;
     }
-    if (!name || !name[0]) return 0;
 
     strncpy(g_ahf_swap_saved_name, g_ahf_name, sizeof(g_ahf_swap_saved_name) - 1);
     g_ahf_swap_saved_name[sizeof(g_ahf_swap_saved_name) - 1] = '\0';

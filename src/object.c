@@ -1,8 +1,24 @@
 #include "object.h"
+#include "hero_fall.h"
+#include "hero_body.h"
+#include "hero_action.h"
+#include "asw_loader.h"
+#include "head_look.h"
+#include "bike.h"
+#include "hero_aim_pose.h"
+#include "morph_anim.h"
+#include "camera.h"
 #include "memory.h"
 #include "kamui2.h"
+#include "object_type.h"
 #include "ahf_manager.h"
 #include "asb_vm.h"
+#include "lighting.h"
+#include "asb_level.h"
+#include "crate_push.h"
+#include "spider_pool.h"
+#include "shadow_volume.h"
+#include "pose_root.h"
 #include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
@@ -32,8 +48,13 @@ void objman_clear(ObjectManager *mgr)
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
         obj_stop_anim(obj);
+        /* (409) Ein geteiltes Modell gehoert dem Zielobjekt des LODO-
+         * Verweises, nicht diesem hier -- zweimal freigeben waere ein
+         * Absturz beim Levelwechsel. */
         if (obj->aob_model) {
-            free(obj->aob_model);
+            /* (554) Auch die Morphreihen -- sie liegen seit dem Umbau auf
+             * dem Heap und haengen nicht mehr in der Struktur. */
+            if (!obj->model_shared) { aob_morph_free(obj->aob_model); free(obj->aob_model); }
             obj->aob_model = NULL;
         }
         if (obj->mesh_table) free(obj->mesh_table);
@@ -85,7 +106,7 @@ void objman_free(ObjectManager *mgr, GameObject *obj)
     obj_stop_anim(obj);
     if (obj->mesh_table) free(obj->mesh_table);
     if (obj->bone_table) free(obj->bone_table);
-    if (obj->aob_model) free(obj->aob_model);
+    if (obj->aob_model && !obj->model_shared) free(obj->aob_model);   /* (409) */
     mem_free(obj);
 }
 
@@ -94,6 +115,8 @@ GameObject *objman_get(const ObjectManager *mgr, int idx)
     if (idx < 0 || idx >= mgr->count) return NULL;
     return mgr->slots[idx];
 }
+
+static GameObject *s_auto[1024]; static const void *s_auto_anim[1024]; static int s_auto_n;   /* HH_AUTO_ANIM_TRACE */
 
 GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
                                    float x, float y, float z, float scale)
@@ -127,14 +150,43 @@ GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
             strcpy(dot, ".AIA");
             obj_play_anim(obj, anim_path, 0);
         }
+        if (obj->anim && getenv("HH_AUTO_ANIM_TRACE")) {
+            fprintf(stderr, "[auto-anim] objman '%s' <- %s\n", obj->name, anim_path);
+            if (s_auto_n < (int)(sizeof(s_auto)/sizeof(s_auto[0]))) { s_auto[s_auto_n] = obj; s_auto_anim[s_auto_n++] = obj->anim; }
+        }
     }
+
+    /* Und die dritte Klammerart: der Vertex-Morph (todo.md 548). Sie steht
+     * NEBEN der Skelettanimation, nicht statt ihr -- eine Palme hat keine
+     * Knochen, `BEATEN_GREYWOLF_BODY` beides. */
+    morph_anim_attach(obj, aob_path);
+
+    /* (877) FUN_8c09934a ruft auf seinem Erfolgsweg FUN_8c0559ae: die
+     * Lichtsaetze des Modells kommen mit dem Objekt in die Lichttabelle. */
+    asb_static_lights_register_object(obj);
 
     return obj;
 }
 
 // ─── Animation helpers ──────────────────────────────────────────────────────
 
-// Build a 3x4 local matrix from a keyframe (quaternion + translation)
+/* Build a 3x3 rotation block from a keyframe's quaternion, in place inside a
+ * 3x4 local matrix. Translation (m[3]/m[7]/m[11]) is deliberately left
+ * UNTOUCHED -- ground truth (2026-07-15, see aoa_loader.c's aoa_parse()
+ * header comment and parse_angl_channel()'s doc comment) found that .AOA's
+ * ANGL tag carries NO per-bone translation channel at all, just 4
+ * quaternion-component channels; AoaBoneKeyframe.tx/ty/tz are always 0 for
+ * ANGL-sourced keyframes. Writing them into the matrix would zero out the
+ * bone's bind-pose 3DTM translation (its length/offset from its parent),
+ * destroying bone proportions exactly like the old code's garbage-decoded
+ * 48-byte-record tx/ty/tz used to (see AGENTS.md's "ANGL keyframe format"
+ * section for the full writeup and the visual "worse than bind pose"
+ * regression that fix resolved). Applied uniformly to .AIA (IANI) keyframes
+ * too, even though a couple of IANI's own unverified sub-format guesses do
+ * populate tx/ty/tz: the same "child bone translation stays at bind pose"
+ * invariant is a property of the skeletal rig, not of which container
+ * format supplied the rotation, and IANI's translation values were never
+ * Ghidra-confirmed either. */
 static void kf_to_matrix(float *m, const AoaBoneKeyframe *kf)
 {
     float x = kf->qx, y = kf->qy, z = kf->qz, w = kf->qw;
@@ -144,15 +196,12 @@ static void kf_to_matrix(float *m, const AoaBoneKeyframe *kf)
     m[0] = 1 - 2*(yy + zz);
     m[1] = 2*(xy - wz);
     m[2] = 2*(xz + wy);
-    m[3] = kf->tx;
     m[4] = 2*(xy + wz);
     m[5] = 1 - 2*(xx + zz);
     m[6] = 2*(yz - wx);
-    m[7] = kf->ty;
     m[8] = 2*(xz - wy);
     m[9] = 2*(yz + wx);
     m[10] = 1 - 2*(xx + yy);
-    m[11] = kf->tz;
 }
 
 // Quaternion SLERP between a and b by factor t
@@ -216,6 +265,7 @@ void obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx)
     obj->anim_clip = clip_idx;
     obj->anim_time = 0;
     obj->anim_playing = 1;
+    obj->anim_reverse = 0;
 }
 
 void obj_append_anim_clip(GameObject *obj, const char *aoa_path)
@@ -267,9 +317,11 @@ void obj_blend_to_clip(GameObject *obj, int clip_idx)
     obj->blend_prev_clip = obj->anim_clip;
     obj->blend_prev_time = obj->anim_time;
     obj->blend_alpha     = 0.0f;
+    obj->blend_dur       = 0.0f;                    /* (1115) callers set it after */
     obj->anim_clip   = clip_idx;
     obj->anim_time   = 0.0f;
     obj->anim_playing = 1;
+    obj->anim_reverse = 0;
 }
 
 // Advance animation by dt seconds and apply keyframes to bone hierarchy.
@@ -277,6 +329,13 @@ void obj_blend_to_clip(GameObject *obj, int clip_idx)
 int obj_update_anim(GameObject *obj, float dt)
 {
     if (!obj->anim_playing || !obj->anim || !obj->aob_model) return 0;
+    if (s_auto_n) {   /* HH_AUTO_ANIM_TRACE: laeuft ein automatisch geladener Clip? */
+        for (int k = 0; k < s_auto_n; k++)
+            if (s_auto[k] == obj && s_auto_anim[k] == obj->anim) {
+                fprintf(stderr, "[auto-anim] SPIELT: '%s' t=%.2f\n", obj->name, obj->anim_time);
+                s_auto[k] = NULL;
+            }
+    }
     if (obj->anim_clip >= obj->anim->clip_count) return 0;
 
     AoaClip *clip = &obj->anim->clips[obj->anim_clip];
@@ -285,6 +344,7 @@ int obj_update_anim(GameObject *obj, float dt)
     if (clip->frame_count <= 0 || clip->bone_count <= 0 || !clip->keyframes)
         return 0;
 
+    if (obj->anim_frozen) dt = 0.0f;       /* (772) obj+0x1e2, enemy_freeze.h */
     float prev_anim_time = obj->anim_time;
     obj->anim_time += dt;
     float frame_float = obj->anim_time * clip->fps;
@@ -292,23 +352,41 @@ int obj_update_anim(GameObject *obj, float dt)
     int frame_b = frame_a + 1;
     float frac = frame_float - frame_a;
 
-    // Loop animation
+    // Loop animation -- or, for a one-shot (642), hold the last frame and
+    // stop advancing; the pose buffer keeps what this last update computed.
     if (frame_a >= clip->frame_count) {
-        frame_a = 0;
-        frame_b = 1;
-        obj->anim_time = 0;
+        if (obj->anim_once) {
+            frame_a = clip->frame_count - 1;
+            frame_b = frame_a;
+            obj->anim_time = (clip->fps > 0) ? (float)frame_a / (float)clip->fps : 0.0f;   /* (698) was an int division: 79/30 = 2 -> the held frame jumped back to 60 */
+            obj->anim_playing = 0;
+        } else {
+            frame_a = 0;
+            frame_b = 1;
+            obj->anim_time = 0;
+        }
     }
     if (frame_b >= clip->frame_count) frame_b = frame_a;
+    /* (959) FUN_8c07eb2c's 6th argument (aiobj+0x128, set by FUN_8c0fb460):
+     * frame = count - 1 - frame, and FUN_8c0a7a48 negates the root motion.
+     * The DC's right roll is CROUCH_ROLL_LEFT played backwards. */
+    if (obj->anim_reverse) {
+        frame_a = clip->frame_count - 1 - frame_a;
+        frame_b = clip->frame_count - 1 - frame_b;
+    }
 
+    /* (600) Der Knochenindex eines Clips ist ein SLOT, kein Knotenindex --
+     * `aob_anim_node_for_slot()` traegt die Begruendung. Die Klemmung geht
+     * deshalb NICHT mehr gegen die Knotenzahl: ein Slot ohne Knoten wird
+     * unten uebersprungen. */
     int bone_count = clip->bone_count;
-    if (bone_count > model->node_count) bone_count = model->node_count;
 
     /* Advance and clamp blend progress */
     int blending = (obj->blend_alpha < 1.0f &&
                     obj->blend_prev_clip >= 0 &&
                     obj->blend_prev_clip < obj->anim->clip_count);
     if (blending) {
-        obj->blend_alpha += dt / ANIM_BLEND_DURATION;
+        obj->blend_alpha += dt / (obj->blend_dur > 0.0f ? obj->blend_dur : ANIM_BLEND_DURATION);   /* (1115) */
         if (obj->blend_alpha >= 1.0f) { obj->blend_alpha = 1.0f; blending = 0; }
     }
 
@@ -349,19 +427,108 @@ int obj_update_anim(GameObject *obj, float dt)
                     interp.qx, interp.qy, interp.qz, interp.qw, a);
         }
 
-        AOBNode *n = &model->nodes[bi];
-        kf_to_matrix(n->local_matrix, &interp);
+        {
+            int ni = aob_anim_node_for_slot(model, bi);
+            if (ni < 0) continue;
+            /* (717) the hero's head look: bone slot 6 gets the extra
+             * pitch/yaw (FUN_8c1112a0) -- head_look.c decides whether
+             * this object is the player */
+            /* (794) the hero's weapon layer, slots 0..14 (FUN_8c10fc30) */
+            bike_rider_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (912) */
+            hero_aim_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
+            asb_enemy_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1101) */
+            head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
+            kf_to_matrix(model->nodes[ni].local_matrix, &interp);
+            /* (1231) APOS YES_ clips carry one position track per bone, and
+             * the ROM pose builder FUN_8c0ca488 puts track k into bone k's
+             * translation for 0 < k < slot count (0x8c0ca544..0x8c0ca592,
+             * matrix +12/+28/+44 = m[3]/m[7]/m[11]).  Only these clips: for
+             * the usual POS2 (2 slots) slot 1 is the constant bind offset.
+             * Debris of DSO_BARREL_EXPLOSION / FX_WOODBOX* / glass breaks.
+             * HH_AOA_APOS=0 = old (rotation only). */
+            if (clip->pos_tracks && clip->pos_slot_count > 2 && bi >= 1 && bi < clip->pos_slot_count) {
+                const float *pt = clip->pos_tracks;
+                int fc = clip->frame_count;
+                float *lm = model->nodes[ni].local_matrix;
+                for (int ax = 0; ax < 3; ax++) {
+                    float va = pt[((size_t)bi * 3 + ax) * fc + frame_a], vb = pt[((size_t)bi * 3 + ax) * fc + frame_b];
+                    lm[ax == 0 ? 3 : ax == 1 ? 7 : 11] = va + frac * (vb - va);
+                }
+                if (getenv("HH_AOA_APOS_TRACE")) {
+                    static char seen[16][64]; static int ns = 0; int known = 0;
+                    for (int q = 0; q < ns; q++) if (!strcmp(seen[q], clip->name)) known = 1;
+                    if (!known && ns < 16) { snprintf(seen[ns++], 64, "%s", clip->name);
+                        fprintf(stderr, "[apos] Spielbild %u: '%s' Objekt '%s': %d Knochenspuren, Knochen %d Bild %d -> (%.1f, %.1f, %.1f)\n", kmyGetFrameCount(),
+                                clip->name, obj->name, clip->pos_slot_count, bi, frame_a, lm[3], lm[7], lm[11]); }
+                }
+            }
+            /* (1129) The DC's object origin is the HIP: feet = position -
+             * HGT_ of the clip frame (FUN_8c0ff994 0x8c0ffa66, (1058)), the
+             * root bone hangs at the origin.  The port keeps the position at
+             * the feet and took the hip height from the model's root node --
+             * right for Jack (99.1 against HGT_ 98.0), the Swat, guards and
+             * dockworkers (101-102 against FODDER's 102), but the twelve
+             * biker models carry 19.9 or 33.2 there, and on the NORMAL / FAT
+             * clips (HGT_ ~98) they stood knee-deep in every HQ level.  The
+             * root node's height is now the clip's HGT_ (blended like the
+             * rotation).  Only for the human rigs (23 bones): props carry
+             * HGT_ too, with their root at 0 (MESS_FAN04 389, CAPTAIN_LOCKER
+             * 458, GATEBOM_BA -96) -- there it is not a hip height.
+             * HH_ROOT_HGT=0 = alt. */
+            if (bi == 0 && model->nodes[ni].parent < 0 && clip->height_track && clip->bone_count >= 20) {
+                static int hon = -1;
+                if (hon < 0) { const char *he = getenv("HH_ROOT_HGT"); hon = !(he && he[0] == '0'); }
+                float h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
+                if (blending && old_clip && old_clip->height_track && old_clip->frame_count > 0) {
+                    int of = (int)(obj->blend_prev_time * (float)(old_clip->fps > 0 ? old_clip->fps : 30));
+                    of %= old_clip->frame_count; if (of < 0) of += old_clip->frame_count;
+                    h = old_clip->height_track[of] + obj->blend_alpha * (h - old_clip->height_track[of]);
+                }
+                /* (1200) Cutscene clips carry HGT_ as an ABSOLUTE world height:
+                 * CUTY_JACK_1 (Angelas_CutY) has 640.5 = villa floor 542 + hip
+                 * 98.5, and the hip went to 542 + 640.5 = 1182 -- Jack floated
+                 * 540 units up.  The DC hangs the root at the origin and uses
+                 * HGT_ only for the feet, so a value no hip-above-feet can be
+                 * (> 250 or < 0; humans 98-102, bikers 20-33, Adam 155) is
+                 * taken as the hip's world height.  HH_HGT_ABS=0 = alt. */
+                static int habs = -1;
+                if (habs < 0) { const char *ha = getenv("HH_HGT_ABS"); habs = !(ha && ha[0] == '0'); }
+                if (habs && (h > 250.0f || h < 0.0f)) h -= obj->pos[1];
+                if (hon && h > 10.0f) model->nodes[ni].local_matrix[7] = h;
+            }
+        }
     }
 
-    /* Root motion (POS2/HGT_ parsed into clip->root_pos) is available but not
-       yet applied: POS2 block format needs Ghidra confirmation before applying
-       XZ deltas — block 1 values (±0.89) look like heading direction, not Z pos. */
+    /* Root motion (POSI/POS2, clip->pos_tracks) is parsed (see
+     * docs/formats.md's "AOA/AIA" section) but deliberately NOT applied
+     * here. Tried applying slot 0's channels 0/2 as an X/Z world-position
+     * delta (assuming an X,Y,Z channel order matching IANI's own confirmed
+     * world-XYZ preamble) and it does not hold up: dumping WALK.AOA's real
+     * slot-0 values shows channel 0 is tiny noise (+-0.03, far too small to
+     * be a meaningful per-frame walking distance), channel 1 oscillates
+     * smoothly between -0.89 and +0.89 over exactly one gait cycle (much
+     * more consistent with a heading/lean/direction component than a
+     * position), and channel 2 sits nearly constant around -4.0. None of
+     * the three looks like an accumulating forward-distance curve. The
+     * byte LAYOUT is still solid (RLE decode, same shared decoder as
+     * ANGL); the semantic assumption "channel order is X,Y,Z position"
+     * is what's now shown to be wrong, not just unconfirmed. Left
+     * unapplied rather than shipping a channel mapping known to not work --
+     * see AGENTS.md/todo.md for this finding and the two plausible next
+     * steps (find the real per-channel semantics via Ghidra, or fall back
+     * to a simple name-heuristic constant-speed nudge while WALK/RUN clips
+     * play, matching how player movement already works via WASD input). */
     (void)prev_anim_time;
 
     return 1;
 }
 
-// mul_3x4: compose a (parent) × b (child).  See aob_loader.c for derivation.
+// mul_3x4: compose in ROW-VECTOR order -- `a` applied first, `b` second, so
+// v' = (v x a) x b.  For the bone hierarchy: world = local (x) parent_world.
+// Must stay byte-for-byte identical to aob_loader.c's copy (and
+// game_main.c's browser_mul_3x4); see aob_loader.c for the full derivation
+// of why this is row-vector and not the transposed column-vector form that
+// used to be here.
 static void mul_3x4(float out[12], const float a[12], const float b[12])
 {
     out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
@@ -373,9 +540,9 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
     out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
     out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
-    out[3]  = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
-    out[7]  = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
-    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
+    out[3]  = a[3]*b[0] + a[7]*b[4] + a[11]*b[8]  + b[3];
+    out[7]  = a[3]*b[1] + a[7]*b[5] + a[11]*b[9]  + b[7];
+    out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
 }
 
 static void objman_ground_snap_object(GameObject *obj, float dt);
@@ -384,19 +551,28 @@ static void objman_check_los_to_player(void);
 
 void objman_update_all(ObjectManager *mgr, float dt)
 {
-    (void)dt;
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
         if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
 
         AOBModel *model = obj->aob_model;
-        if (!model || model->node_count == 0) continue;
+        if (!model) continue;
+        pose_root_test(obj, i);                            /* (1106) HH_POSE_TEST */
+
+        /* Der Vertex-Morph laeuft VOR den beiden Abbruechen darunter: eine
+         * Palme ist statisch und hat keine Knochen, soll sich aber trotzdem
+         * biegen (todo.md 548). */
+        morph_anim_update(obj, dt);
+
+        if (model->node_count == 0) continue;
 
         // Static objects skip per-frame hierarchy update
         if (obj->flags & OBJ_FLAG_STATIC) continue;
 
         // Apply animation keyframes to bone hierarchy (if animation loaded)
-        if (!obj_update_anim(obj, dt)) {
+        int animated = obj_update_anim(obj, dt);
+        pose_root_tick(obj, i);                            /* (1106) the pose path's root motion */
+        if (!animated) {
             // No animation — apply simple idle oscillation as fallback
             for (int ni = 0; ni < model->node_count; ni++) {
                 AOBNode *n = &model->nodes[ni];
@@ -425,26 +601,59 @@ void objman_update_all(ObjectManager *mgr, float dt)
             AOBNode *n = &model->nodes[ni];
             if (n->parent < 0) {
                 float root[12];
-                float cx = cosf(obj->rot[2]), sx = sinf(obj->rot[2]);
-                float cy = cosf(obj->rot[1]), sy = sinf(obj->rot[1]);
-                float cz = cosf(obj->rot[0]), sz = sinf(obj->rot[0]);
+                /* Ground truth: the DC's own euler->3x4 builder at
+                 * 0x8c011434 (found via its three back-to-back `fsca`
+                 * instructions). It reads angle[0..2], scales each by
+                 * +65536/(2*pi) (the float at 0x8c0114a8 = 10430.3779,
+                 * so the unit is RADIANS and the sign is positive), and
+                 * writes exactly the terms below -- skipping byte offsets
+                 * 12/28/44 via two `add #-4,r4`, i.e. leaving the
+                 * translation column untouched, which is a fifth
+                 * independent confirmation of the 3x4 layout.
+                 *
+                 * angle[0]->X, angle[1]->Y(yaw), angle[2]->Z. The old
+                 * hand-rolled formula that used to sit here mapped
+                 * rot[0] to the *Z* angle (while obj_look_at writes a
+                 * pitch into it) and, worse, was not a rotation matrix at
+                 * all: for combined angles its row norms drifted by up to
+                 * 0.98 and its rows were up to 0.96 non-orthogonal, so
+                 * any object turned about more than one axis was sheared.
+                 * The terms below are orthonormal to 1e-16. It also flips
+                 * the yaw sign back to the ROM's: the old code was written
+                 * transposed to keep placement bit-identical through the
+                 * row-vector change, and that silently mirrored every Y
+                 * rotation (Port(+b) == ROM(-b)) -- which matters as soon
+                 * as an angle comes from game data rather than from the
+                 * port's own atan2 (e.g. API[256]). */
+                float sa = sinf(obj->rot[0]), ca = cosf(obj->rot[0]);
+                float sb = sinf(obj->rot[1]), cb = cosf(obj->rot[1]);
+                float sc = sinf(obj->rot[2]), cc = cosf(obj->rot[2]);
                 float s = obj->scale;
-                root[0]  = (cz*cy + sz*sx*sy) * s;
-                root[1]  = sz*cy * s;
-                root[2]  = (-sy + cz*sx*cy) * s;
+                root[0]  = (cb*cc)            * s;
+                root[1]  = (cb*sc)            * s;
+                root[2]  = (-sb)              * s;
                 root[3]  = obj->pos[0];
-                root[4]  = (-sz*cx) * s;
-                root[5]  = cz*cx * s;
-                root[6]  = sz*sx * s;
+                root[4]  = (sa*sb*cc - ca*sc) * s;
+                root[5]  = (sa*sb*sc + ca*cc) * s;
+                root[6]  = (sa*cb)            * s;
                 root[7]  = obj->pos[1];
-                root[8]  = (cz*sy - sz*sx*cy) * s;
-                root[9]  = sz*sy * s;
-                root[10] = (cy*cx + cz*sx*sy) * s;
+                root[8]  = (ca*sb*cc + sa*sc) * s;
+                root[9]  = (ca*sb*sc - sa*cc) * s;
+                root[10] = (ca*cb)            * s;
                 root[11] = obj->pos[2];
-                mul_3x4(n->world_matrix, root, n->local_matrix);
+                {   /* (1196) origin = root: drop the root node's translation */
+                    static int rold = -1;
+                    if (rold < 0) { const char *e = getenv("HH_ROOT_ORIGIN_OLD"); rold = (e && e[0] == '1'); }
+                    if ((obj->flags & OBJ_FLAG_ORIGIN_IS_ROOT) && !rold) {
+                        float lm[12]; memcpy(lm, n->local_matrix, sizeof(lm));
+                        lm[3] = lm[7] = lm[11] = 0.0f;
+                        mul_3x4(n->world_matrix, lm, root);
+                    } else
+                        mul_3x4(n->world_matrix, n->local_matrix, root);
+                }
             } else {
                 AOBNode *parent = &model->nodes[n->parent];
-                mul_3x4(n->world_matrix, parent->world_matrix, n->local_matrix);
+                mul_3x4(n->world_matrix, n->local_matrix, parent->world_matrix);
             }
         }
         aob_bone_table_sync(model);
@@ -463,13 +672,47 @@ void objman_update_all(ObjectManager *mgr, float dt)
      * broad a filter rather than an explicit "is this an enemy" flag
      * (which this port doesn't have -- spawned NPCs aren't marked any
      * differently from other dynamic AOB objects, see api_368). */
+    int player_slot = asb_get_player_slot();
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
         if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
         if (obj->flags & OBJ_FLAG_STATIC) continue;
         if (!obj->aob_model || obj->aob_model->node_count == 0) continue;
+        /* (659) Only CHARACTERS walk on the floor and slide along walls:
+         * the player, the roster enemies and anything with a clip set
+         * (a spawned NPC).  A bone hierarchy alone is not a character --
+         * S28_30_HQ_4's RainCylinder (3 nodes, an FX prop the script moves
+         * with the camera) was ground-snapped and wall-blocked 1200 times
+         * a run, and its collision reverts fought the script's placement. */
+        if (i != player_slot && !obj->anim && asb_enemy_index_for_object(i) < 0) continue;
+        /* (973) "anything with a clip set" meinte die gespawnten NPCs -- deren
+         * Typ traegt ein .AAD-Clipset (API[82]).  Ein Requisit hat seine
+         * Animation nur, weil objman_create_from_aob() das gleichnamige .AOA
+         * selbst laedt; DSO-Effekte (FX_Basket_*, MALL_SHOP) wurden so an
+         * eine Empore 427 hoeher gefangen.  HH_PROP_SNAP=1 = Kontrollarm. */
+        {
+            static int prop_snap = -1;
+            if (prop_snap < 0) { const char *e = getenv("HH_PROP_SNAP"); prop_snap = (e && e[0] == '1'); }
+            if (!prop_snap && i != player_slot && asb_enemy_index_for_object(i) < 0 &&
+                objtype_type_clip_count(obj->type_handle) == 0 &&
+                !objtype_find_clip(obj->name, NULL)) {          /* Clipset im Modellverzeichnis (Greywolf) */
+                if (getenv("HH_PROP_SNAP_LIST") && !obj->phys_block_log) {
+                    obj->phys_block_log = 1;
+                    fprintf(stderr, "[prop-snap] %d '%s' Typ %d ohne Clipset -> kein Bodenfang\n", i, obj->name, obj->type_handle);
+                }
+                continue;
+            }
+        }
+        if (spider_pool_owns(i)) continue;      /* the pool moves its spiders itself */
+        if (i == player_slot && crate_push_climbing()) continue;   /* (696) the climb clip carries him */
+        if (i == player_slot && hero_action_no_collision()) continue;   /* (1042) Held+0x1e3 = 0: door/ladder */
+        /* (699) the room tier (GBSP ground, crate boxes) for characters only */
+        int character = (i == player_slot) || asb_enemy_index_for_object(i) >= 0;
+        asb_collision_room_tier(character);
         objman_ground_snap_object(obj, dt);
         objman_horizontal_collision_object(obj);
+        if (i == player_slot) hero_body_resolve(obj);   /* (714)/(1039) the 40-unit body sphere, FUN_8c044e1c */
+        asb_collision_room_tier(1);
     }
 
     objman_check_los_to_player();
@@ -503,23 +746,55 @@ void objman_update_all(ObjectManager *mgr, float dt)
  * local changes. */
 static void objman_ground_snap_object(GameObject *obj, float dt)
 {
-    float a[3] = { obj->pos[0], obj->pos[1] + 500.0f, obj->pos[2] };
+    /* (1050) FUN_8c077d9c's order: first the highest surface at or below
+     * y + 50 (the step), only without one a surface higher up.  The ray used
+     * to start at y + 500 and take the first hit -- under a _col ceiling
+     * less than 500 above, that was the ceiling, and `drop <= 50` let him
+     * jump up onto it (S27_HQ_3: 1050 -> 1392, the roof).
+     * HH_SNAP_FROM_500=1 = alt. */
+    static int old_snap = -1;
+    if (old_snap < 0) { const char *e = getenv("HH_SNAP_FROM_500"); old_snap = (e && e[0] == '1'); }
+    float a[3] = { obj->pos[0], obj->pos[1] + (old_snap ? 500.0f : OBJ_STEP_HEIGHT + 1.0f), obj->pos[2] };
     float b[3] = { obj->pos[0], obj->pos[1] - 500.0f, obj->pos[2] };
     ActHit hit;
-    if (!asb_collision_query_segment(a, b, &hit)) return;
+    if (!asb_collision_query_segment(a, b, &hit)) {
+        if (old_snap) return;
+        a[1] = obj->pos[1] + 500.0f;          /* nothing below: then from above */
+        if (!asb_collision_query_segment(a, b, &hit)) return;
+    }
+    /* (1050) the GBSP ground list (FUN_8c077d9c, the DC's own hero ground)
+     * as a second floor: where it lies above the .ACT hit and within the
+     * step, it wins -- S27_HQ_3's arrival floor (1000) is only there, the
+     * .ACT has the slab's underside (938) */
+    if (!old_snap) {
+        float gy; int surf = 0;
+        if (asw_ground_probe(obj->pos[0], obj->pos[1], obj->pos[2], &gy, &surf) &&
+            gy <= obj->pos[1] + OBJ_STEP_HEIGHT + 1.0f && gy > hit.point[1]) {
+            hit.point[1] = gy;
+            hit.poly_index = -2;
+        }
+    }
 
+    obj->phys_ground_material = (uint8_t)(hit.surface_mask & 0xfu);   /* (658) footsteps */
     float drop = obj->pos[1] - hit.point[1];   /* positive = ground is below us */
+    /* (701) the room tier (poly -1: GBSP ground, crate tops) is coarse; an
+     * enemy whose path keeps it 1-2 units above that ground would be pulled
+     * down and lifted back every frame */
+    if (hit.poly_index < 0 && fabsf(drop) < 5.0f) { obj->phys_vel_y = 0.0f; return; }
+    int is_hero = obj == objman_get(objman_get_global(), asb_get_player_slot());
     if (drop <= OBJ_STEP_HEIGHT) {
         if (fabsf(drop) > 1.0f)
             fprintf(stderr, "[object] ground-snap: '%s' Y %.1f -> %.1f (poly=%d)\n",
                     obj->name[0] ? obj->name : "?", obj->pos[1], hit.point[1], hit.poly_index);
         obj->pos[1] = hit.point[1];
+        if (is_hero && obj->phys_vel_y > 0.0f) hero_fall_landed(obj);   /* (1072) a fall caught by the step */
         obj->phys_vel_y = 0.0f;
         return;
     }
 
-    /* Real drop -- fall under gravity instead of snapping instantly. */
-    obj->phys_vel_y += OBJ_GRAVITY * dt;
+    /* Real drop -- fall under gravity instead of snapping instantly.
+     * (1072) the hero falls at the DC's 2 units/frame^2 (hero_fall.c) */
+    obj->phys_vel_y += (is_hero ? hero_fall_gravity() : OBJ_GRAVITY) * dt;
     float new_y = obj->pos[1] - obj->phys_vel_y * dt;
     if (new_y <= hit.point[1]) {
         /* Would overshoot the ground this frame -- landed. */
@@ -527,6 +802,7 @@ static void objman_ground_snap_object(GameObject *obj, float dt)
                 obj->name[0] ? obj->name : "?", hit.point[1], hit.poly_index);
         obj->pos[1] = hit.point[1];
         obj->phys_vel_y = 0.0f;
+        if (is_hero) hero_fall_landed(obj);            /* (1072) 0x8c10a334 */
     } else {
         obj->pos[1] = new_y;
     }
@@ -578,8 +854,10 @@ static void objman_horizontal_collision_object(GameObject *obj)
             float sb[3] = { new_x, test_y, new_z };
             ActHit slide_hit;
             if (!asb_collision_query_segment(a, sb, &slide_hit)) {
-                fprintf(stderr, "[object] horizontal-collision: '%s' sliding along wall to (%.1f,%.1f) (poly=%d)\n",
-                        obj->name[0] ? obj->name : "?", new_x, new_z, hit.poly_index);
+                if (obj->phys_block_log < 3 || (obj->phys_block_log % 300) == 0)
+                    fprintf(stderr, "[object] horizontal-collision: '%s' sliding along wall to (%.1f,%.1f) (poly=%d)%s\n",
+                            obj->name[0] ? obj->name : "?", new_x, new_z, hit.poly_index, obj->phys_block_log >= 3 ? " (repeating)" : "");
+                obj->phys_block_log++;
                 obj->pos[0] = new_x;
                 obj->pos[2] = new_z;
                 obj->phys_last_safe_x = new_x;
@@ -589,8 +867,13 @@ static void objman_horizontal_collision_object(GameObject *obj)
         }
     }
 
-    fprintf(stderr, "[object] horizontal-collision: '%s' blocked, reverting to (%.1f,%.1f) (poly=%d)\n",
-            obj->name[0] ? obj->name : "?", obj->phys_last_safe_x, obj->phys_last_safe_z, hit.poly_index);
+    /* (702) an enemy that keeps pushing a wall printed this every frame
+     * (LICENCE_AA03: 5457 lines in 40 s); the first few, then every 300th */
+    if (obj->phys_block_log < 3 || (obj->phys_block_log % 300) == 0)
+        fprintf(stderr, "[object] horizontal-collision: '%s' blocked, reverting to (%.1f,%.1f) (poly=%d)%s\n",
+                obj->name[0] ? obj->name : "?", obj->phys_last_safe_x, obj->phys_last_safe_z, hit.poly_index,
+                obj->phys_block_log >= 3 ? " (repeating)" : "");
+    obj->phys_block_log++;
     obj->pos[0] = obj->phys_last_safe_x;
     obj->pos[2] = obj->phys_last_safe_z;
 }
@@ -610,10 +893,11 @@ static void objman_horizontal_collision_object(GameObject *obj)
  * collision test height) rather than exactly at each object's origin,
  * since AOB origins are typically at the feet.
  *
- * The face-player yaw isn't guessed: derived directly from the root-
- * transform build a few lines above -- with only rot[1] (yaw) nonzero,
- * local +Z maps to world (sin(rot[1]), 0, cos(rot[1])), so facing world-
- * space direction (dx, 0, dz) needs rot[1] = atan2f(dx, dz). Updated
+ * The face-player yaw goes through obj_yaw_for_direction() (object.h),
+ * which is where the derivation now lives. The version that used to be
+ * described here -- "local +Z maps to world (sin(rot[1]), 0, cos(rot[1]))"
+ * -- was wrong in both the axis (a character's forward is -Z) and the sign
+ * of X, so enemies faced a direction mirrored through the X axis. Updated
  * every frame while visible (not just on the transition moment) so the
  * enemy visibly tracks the player as he moves, not a one-shot snap. */
 static void objman_check_los_to_player(void)
@@ -625,6 +909,8 @@ static void objman_check_los_to_player(void)
     GameObject *player = mgr->slots[player_slot];
 
     float player_pos[3] = { player->pos[0], player->pos[1] + 100.0f, player->pos[2] };
+    static uint32_t frame_no = 0;
+    frame_no++;
 
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
@@ -632,6 +918,14 @@ static void objman_check_los_to_player(void)
         if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
         if (obj->flags & OBJ_FLAG_STATIC) continue;
         if (!obj->aob_model || obj->aob_model->node_count == 0) continue;
+        /* (654) The roster enemies have their own perception now
+         * (asb_enemy_perceive, the .PPF directive machine); this older
+         * stand-in would turn a patrolling biker to face Jack from
+         * behind.  What is left -- other animated props -- is checked
+         * every eighth frame: 126 segment queries a frame were 8 % of
+         * the frame in S22_GS. */
+        if (asb_enemy_index_for_object(i) >= 0) continue;
+        if (((frame_no + (uint32_t)i) & 7u) != 0u) continue;
 
         float obj_pos[3] = { obj->pos[0], obj->pos[1] + 100.0f, obj->pos[2] };
         uint8_t visible = asb_line_of_sight(obj_pos, player_pos) ? 1 : 0;
@@ -666,19 +960,42 @@ static void objman_check_los_to_player(void)
                 obj_blend_to_clip(obj, 0);
             }
         }
-        if (visible) {
+        /* (754) `obj->anim` als Bedingung, nicht nur `visible`. Der Absatz
+         * oben sagt selbst, welche Population hier noch uebrig ist -- "other
+         * animated props" --, aber gedreht wurde jedes nicht-statische Objekt
+         * mit einem Modell. Gemessen an `Gasstation\Store_fan01`: die
+         * Deckenventilatoren der Tankstelle sind DYNO-Requisiten ohne
+         * Animation, und diese Zeile hat ihre Gier alle acht Bilder auf den
+         * Spieler zurueckgesetzt -- also genau die Achse ueberschrieben, die
+         * `API[216]` je Bild weiterdreht (obj_tween.h). Ein gdb-Watchpoint auf
+         * `rot[1]` hat die Zeile gezeigt; die Blockade war vorher als
+         * "fremd ueberschrieben 75x" in der Spur des Ventilators sichtbar. */
+        if (visible && obj->anim) {
             float dx = player->pos[0] - obj->pos[0];
             float dz = player->pos[2] - obj->pos[2];
             if (dx*dx + dz*dz > 1.0f)
-                obj->rot[1] = atan2f(dx, dz);
+                obj->rot[1] = obj_yaw_for_direction(dx, dz);
         }
     }
 }
 
 static void obj_render_opaque_skinned(GameObject *obj)
 {
+    /* API[24]'s per-object SUN intensity -- see lighting.h.  This call
+     * site is in a file this pass does not commit, so the skinned path
+     * carries the binding only in the local tree; aob_loader.c's two
+     * paths carry it in the committed one. */
+    hh_light_begin_model(obj->aob_model);
+    /* (708) NOT culled: this path's strips come out wound the other way
+     * round from aob_loader.c's (S05_LAB's floors and ceilings vanish
+     * under mode 2, Jack's face under mode 1) -- a handedness question in
+     * the LINK matrices that is not settled; HH_SKINCULL=<n> tries a mode. */
+    static int skin_cull = -2;
+    if (skin_cull == -2) { const char *e = getenv("HH_SKINCULL"); skin_cull = e ? atoi(e) : -1; }
+
     AOBModel *model = obj->aob_model;
     if (!model || model->vertex_count == 0) return;
+    aob_uvan_apply(model);   /* (866) */
     if (model->node_count == 0) { aob_render(model); return; }
 
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
@@ -688,8 +1005,13 @@ static void obj_render_opaque_skinned(GameObject *obj)
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
-        uint32_t vram = model->surf_vram[si];
+        uint32_t vram = aob_surf_vram_now(model, si);
         { int amode = model->surf_has_alpha[si];
+          /* ADDI forces the translucent path even for an opaque texture --
+           * FUN_8c0c3fa4's `tst #16,r0 ; bf` at 0x8c0c4532; see the full
+           * three-term condition in aob_loader.c's aob_render_with_matrix(). */
+          if (model->surf_additive[si] && amode == 0) amode = 1;
+          if (AOB_SURF_ALPHA(model, si) != 255 && amode == 0) amode = 1;   /* (926) */
           kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
         uint32_t raw_argb = model->surf_argb[si];
         uint32_t surf_fallback = vram ? 0xFFFFFFFF : (raw_argb ? raw_argb : 0xFFFFFFFF);
@@ -717,6 +1039,23 @@ static void obj_render_opaque_skinned(GameObject *obj)
 
             uint32_t header[8] = {0};
             if (vram) header[0] = (1 << 3);
+            /* Per-surface texture filter (FILT/BILI) and additive blending
+             * (ADDI). This is the path the GAME uses for skinned models, so
+             * it needs both -- aob_loader.c's own two draw sites are the
+             * viewer/static paths. See surf_filter[]/surf_additive[]. */
+            kmySetTextureFilter(model->surf_filter[si]);
+            kmySetBlendAdditive(model->surf_additive[si]);
+            kmySetStripNoFog(model->surf_nofog[si]);   /* (1220) NFOG */
+            /* (708) one-sided like aob_loader.c's paths, but by the HAND of
+             * the surface's bone matrix: a reflecting matrix (det < 0)
+             * flips the screen winding, and the PVR culls by that winding
+             * -- S05_LAB's floors sit under such matrices, Jack does not. */
+            {
+                float det = m[0] * (m[5] * m[10] - m[6] * m[9])
+                          - m[1] * (m[4] * m[10] - m[6] * m[8])
+                          + m[2] * (m[4] * m[9]  - m[5] * m[8]);
+                kmySetStripCull(skin_cull >= 0 ? skin_cull : (det < 0.0f ? 1 : 2));
+            }
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -734,19 +1073,76 @@ static void obj_render_opaque_skinned(GameObject *obj)
                  * duplicate a since-corrected per-surface/BWGT-blend copy
                  * of aob_render_skinned's logic; now shares the fix). */
                 const float *bm = aob_resolve_vertex_matrix(model, vi, m);
-                float tx = bm[0]*bx + bm[1]*by + bm[2]*bz  + bm[3];
-                float ty = bm[4]*bx + bm[5]*by + bm[6]*bz  + bm[7];
-                float tz = bm[8]*bx + bm[9]*by + bm[10]*bz + bm[11];
+                float tx, ty, tz;
+                aob_xform_point(bm, bx, by, bz, &tx, &ty, &tz);
+                { float bw[3];   /* (1234) BWGT joint smoothing, ROM FUN_8c0102d0 */
+                  if (aob_bwgt_world(model, vi, m, bw)) { tx = bw[0]; ty = bw[1]; tz = bw[2]; } }
 
                 float u = 0, v = 0;
+                /* uv_indices[] is already rebased to a global UV index in
+                 * aob_load()'s post-parse pass -- do NOT add
+                 * surf_uv_start[si] on top of it (see sind_block_uv_base's
+                 * comment in aob_loader.h). The sequential fallback still
+                 * needs it, for geometry that carries no SIND UV stream. */
                 int uv_abs = model->has_explicit_uvs
-                    ? model->surf_uv_start[si] + model->uv_indices[idx]
+                    ? model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
-                uint32_t vcol = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
+                /* (1153) The colour from the strip CORNER via SIND's third
+                 * index, as aob_loader.c's two draw sites do (FUN_8c010744).
+                 * vert_argb[] is only the fallback for geometry without a
+                 * SIND ARGB stream: loadgame_frame's 3-entry ARGB block put
+                 * colour 0 on vertices 0..2 and the fallback (colour 0
+                 * again) on the other 451 -- the whole table turned teal.
+                 * HH_OBJ_ARGB_OLD=1 = the per-vertex way. */
+                static int argb_old = -1;
+                if (argb_old < 0) { const char *e = getenv("HH_OBJ_ARGB_OLD"); argb_old = (e && e[0] == '1'); }
+                uint32_t vcol = argb_old ? ((vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0)
+                                         : aob_corner_argb(model, idx, vi);   /* (1153)/(1154) */
                 if (!vcol) vcol = surf_fallback;
+                /* The level's real LGTS lights, via the ROM's own shading
+                 * model -- see lighting.h. This is the path the GAME uses, so
+                 * it must stay in sync with aob_loader.c's two draw sites.
+                 * Rotation indices match aob_xform_point's exactly. */
+                if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
+                    HhShadeConst sc; hh_shade_const_for_corner(model, idx, vi, &sc);   /* (1185) */
+                    const float *nr = aob_corner_normal(model, idx, vi);   /* (1182) */
+                    float wn[3] = {
+                        bm[0]*nr[0] + bm[4]*nr[1] + bm[8]*nr[2],
+                        bm[1]*nr[0] + bm[5]*nr[1] + bm[9]*nr[2],
+                        bm[2]*nr[0] + bm[6]*nr[1] + bm[10]*nr[2],
+                    };
+                    float wp[3] = { tx, ty, tz };
+                    vcol = hh_light_vertex(vcol, wp, wn, &sc);
+                    {   /* (1189) HH_INTEN_DUMP=<frame>[:<node>]: per NVER entry the intensity, to
+                         * compare with the DC's 0x8c25f3a0 buffer (dc_inten.py) */
+                        static long at = -2; static char nodef[32] = "Normal_Body";
+                        if (at == -2) { const char *e = getenv("HH_INTEN_DUMP"); at = e ? atol(e) : -1;
+                            const char *c = e ? strchr(e, ':') : NULL; if (c) { strncpy(nodef, c + 1, 31); nodef[31] = 0; } }
+                        static float acc[8192], wnn[8192][3], wpp[8192][3]; static int has[8192]; static long fr_seen = -1;
+                        int ni2 = model->surf_obj_node[si];
+                        if (at >= 0 && (long)kmyGetFrameCount() == at && ni2 >= 0 && ni2 < model->node_count &&
+                            strcasecmp(model->nodes[ni2].name, nodef) == 0) {
+                            if (fr_seen != at) { memset(has, 0, sizeof(has)); fr_seen = at; }
+                            int k = (int)model->nrm_indices[idx] - 1;
+                            int nd = ni2 + 1, kb = (nd <= AOB_MAX_BONES) ? model->node_nver_base[nd] : 0;
+                            if (k >= kb && k - kb < 8192) { acc[k - kb] = hh_light_last_best; has[k - kb] = 1; memcpy(wnn[k - kb], wn, sizeof(wnn[0])); memcpy(wpp[k - kb], wp, sizeof(wpp[0])); }
+                        }
+                        if (at >= 0 && (long)kmyGetFrameCount() == at + 1 && fr_seen == at) {
+                            fr_seen = -2; int n = 0; double sm = 0; float mn = 9, mx = 0;
+                            fprintf(stderr, "[inten] %s:", nodef);
+                            for (int k = 0; k < 8192; k++) if (has[k]) { n++; sm += acc[k]; if (acc[k] < mn) mn = acc[k]; if (acc[k] > mx) mx = acc[k]; }
+                            fprintf(stderr, " %d Normalen, mittel %.3f min %.3f max %.3f\n[inten] erste:", n, n ? sm / n : 0, mn, mx);
+                            for (int k = 0, c = 0; k < 8192 && c < 12; k++) if (has[k]) { fprintf(stderr, " %d=%.3f", k, acc[k]); c++; }
+                            fprintf(stderr, "\n");
+                            FILE *f = fopen(".claude/work/port_inten.txt", "w");
+                            if (f) { for (int k = 0; k < 8192; k++) fprintf(f, "%d %.4f %.4f %.4f %.4f %.1f %.1f %.1f\n", k, has[k] ? acc[k] : -1.0f, wnn[k][0], wnn[k][1], wnn[k][2], wpp[k][0], wpp[k][1], wpp[k][2]); fclose(f); }
+                        }
+                    }
+                }
                 kmySubmitVertex(tx, ty, tz, u, v,
-                    (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
+                    (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF,
+                    (uint8_t)((((vcol >> 24) & 0xFF) * AOB_SURF_ALPHA(model, si)) / 255u));   /* (926) */
                 submitted++;
             }
 
@@ -760,13 +1156,68 @@ static void obj_render_opaque_skinned(GameObject *obj)
         }
     }
     kmySetRenderContext(base_ctx);
+
+    /* ENVM reflection overlay. The per-surface `m` above is scoped to the
+     * loop; the fallback matrix for vertices no LINK run covers is the same
+     * 3x4 row-major identity the loop starts from. */
+    aob_render_env_pass(model, identity, 1);
+    kmySetStripCull(0);
+    kmySetStripNoFog(0);   /* (1220) */
 }
+
+static void obj_render_inner(GameObject *obj);
 
 void obj_render(GameObject *obj)
 {
     if (!(obj->flags & OBJ_FLAG_VISIBLE)) return;
     if (!(obj->flags & OBJ_FLAG_ACTIVE)) return;
     if (obj->render_mode == 2) return;
+    /* (654) The lights offered to this object's vertices: those that
+     * reach its bounding sphere (lighting.c) -- the ROM's cell gather. */
+    if (obj->bounds[3] > 0.0f) {
+        hh_light_begin_object(obj->bounds);
+    } else if (obj->aob_model) {
+        /* A spawned object (enemy, Jack, prop) has no ASW bounds: the
+         * model's bind-pose radius around its position, with a margin
+         * for the pose -- a larger sphere only keeps more lights, so the
+         * result stays exact. */
+        float r = obj->aob_model->radius;
+        if (r < 200.0f) r = 200.0f;
+        float b[4] = { obj->pos[0], obj->pos[1] + r * 0.5f, obj->pos[2], r * 1.5f };
+        hh_light_begin_object(b);
+        /* (1191) the DC evaluates each light once, at the object's origin */
+        float org[3] = { obj->pos[0], obj->pos[1], obj->pos[2] };
+        if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+            org[0] = obj->world_matrix[3]; org[1] = obj->world_matrix[7]; org[2] = obj->world_matrix[11];
+        }
+        {   /* The DC's obj+8 sits on the figure's ROOT (Flycast, Villa: Jack's
+             * obj+8 y = 639.68 = this port's slot-0 node, while obj->pos is at
+             * the feet, 541.7). The root's world matrix from the last pose. */
+            const AOBModel *am = obj->aob_model;
+            int rn = am->slot_to_node[0];
+            if (rn < 0 || rn >= am->node_count) rn = am->node_count > 0 ? 0 : -1;
+            if (rn >= 0) {
+                const float *w = am->nodes[rn].world_matrix;
+                if (w[0] != 0.0f || w[5] != 0.0f || w[10] != 0.0f) { org[0] = w[3]; org[1] = w[7]; org[2] = w[11]; }
+            }
+        }
+        hh_light_set_origin(org);
+        if (getenv("HH_LIGHT_ORIGIN_TRACE") && obj->aob_model && strstr(obj->name, "Jack")) {
+            static long said; if (++said == 400) fprintf(stderr, "[light] Ursprung %s (%.1f, %.1f, %.1f)\n", obj->name, org[0], org[1], org[2]);
+        }
+    }
+    /* (869) API[51]: Oberflaechenbit 0x20 -- dieser Typ empfaengt keinen
+     * Schatten. Und `FUN_8c0c3c54` ruft nach dem Modell `FUN_8c0c4ce0`,
+     * wenn der Typ ein Schattennetz traegt: das Schattenvolumen. */
+    kmySetStripNoShadow(!shadow_volume_receives(obj));
+    obj_render_inner(obj);
+    kmySetStripNoShadow(0);
+    shadow_volume_emit(obj);
+    hh_light_end_object();
+}
+
+static void obj_render_inner(GameObject *obj)
+{
 
     AOBModel *model = obj->aob_model;
     int has_bones = (model && model->node_count > 0);
@@ -826,24 +1277,36 @@ void obj_render(GameObject *obj)
         mat[0]  = mv[0]*s;  mat[1]  = mv[4]*s;  mat[2]  = mv[8]*s;
         mat[4]  = mv[1]*s;  mat[5]  = mv[5]*s;  mat[6]  = mv[9]*s;
         mat[8]  = mv[2]*s;  mat[9]  = mv[6]*s;  mat[10] = mv[10]*s;
+        /* (1169) The world is left-handed and the projection mirrors X (661):
+         * as aob_sprite_matrix() does for 2D sprites, the view's right is
+         * negated to get screen right -- else the quad shows the camera its
+         * back, the one-sided cull drops it (Stern Mansion's chandelier
+         * flares) and the texture would be mirrored. HH_BB_MIRROR_OLD=1 =
+         * the old way. */
+        { static int old = -1; if (old < 0) { const char *e = getenv("HH_BB_MIRROR_OLD"); old = (e && e[0] == '1'); }
+          if (!old && kmyWorldMirrored()) { mat[0] = -mat[0]; mat[1] = -mat[1]; mat[2] = -mat[2]; } }
         mat[12] = obj->pos[0];
         mat[13] = obj->pos[1];
         mat[14] = obj->pos[2];
         mat[15] = 1.0f;
     } else {
-        // Build local-to-world matrix: translate * rotateZ * rotateY * rotateX * scale
-        float cx = cosf(obj->rot[2]), sx = sinf(obj->rot[2]);
-        float cy = cosf(obj->rot[1]), sy = sinf(obj->rot[1]);
-        float cz = cosf(obj->rot[0]), sz = sinf(obj->rot[0]);
-        mat[0]  = (cz*cy + sz*sx*sy) * s;
-        mat[1]  = sz*cy * s;
-        mat[2]  = (-sy + cz*sx*cy) * s;
-        mat[4]  = (-sz*cx) * s;
-        mat[5]  = cz*cx * s;
-        mat[6]  = sz*sx * s;
-        mat[8]  = (cz*sy - sz*sx*cy) * s;
-        mat[9]  = sz*sy * s;
-        mat[10] = (cy*cx + cz*sx*sy) * s;
+        /* Same ROM-derived euler->rotation terms as the skinned root
+         * transform above (DC builder at 0x8c011434), written into the
+         * 4x4 column-major layout aob_render_with_matrix expects: the
+         * row-major 3x4 element m[r*4+c] goes to mat[c*4+r], matching the
+         * OBJ_FLAG_USE_WORLD_MATRIX branch's conversion. */
+        float sa = sinf(obj->rot[0]), ca = cosf(obj->rot[0]);
+        float sb = sinf(obj->rot[1]), cb = cosf(obj->rot[1]);
+        float sc = sinf(obj->rot[2]), cc = cosf(obj->rot[2]);
+        mat[0]  = (cb*cc)            * s;   /* m[0] */
+        mat[4]  = (cb*sc)            * s;   /* m[1] */
+        mat[8]  = (-sb)              * s;   /* m[2] */
+        mat[1]  = (sa*sb*cc - ca*sc) * s;   /* m[4] */
+        mat[5]  = (sa*sb*sc + ca*cc) * s;   /* m[5] */
+        mat[9]  = (sa*cb)            * s;   /* m[6] */
+        mat[2]  = (ca*sb*cc + sa*sc) * s;   /* m[8] */
+        mat[6]  = (ca*sb*sc - sa*cc) * s;   /* m[9] */
+        mat[10] = (ca*cb)            * s;   /* m[10] */
         mat[12] = obj->pos[0];
         mat[13] = obj->pos[1];
         mat[14] = obj->pos[2];
@@ -864,23 +1327,74 @@ void obj_render(GameObject *obj)
     }
 }
 
+/* (558) Sichtbarkeitspruefung ueber die Bounding-Sphere, die `asw_loader.c`
+ * ohnehin in `obj->bounds[0..3]` ablegt (Mittelpunkt + Radius). Ohne
+ * gueltigen Kegel oder ohne Radius liefert `camera_sphere_visible()` 1 --
+ * es wird also im Zweifel gezeichnet, nie im Zweifel verworfen. */
+static int obj_visible(const GameObject *obj)
+{
+    if (obj->bounds[3] <= 0.0f) return 1;
+    return camera_sphere_visible(obj->bounds, obj->bounds[3]);
+}
+
 void objman_render_all(const ObjectManager *mgr)
 {
     // First pass: opaque
     kmySetRenderContext(HH_CTX_OPAQUE0);
+    static const char *probe = (const char *)-1;   /* HH_RENDER_PROBE=<Namensteil>: kommt es hier an? */
+    if (probe == (const char *)-1) probe = getenv("HH_RENDER_PROBE");
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
+        if (probe && strstr(obj->name, probe) && getenv("HH_RENDER_PROBE_POS") && i == atoi(getenv("HH_RENDER_PROBE_POS")))
+            fprintf(stderr, "[render-probe] Bild %u: %d pos (%.0f %.0f %.0f)\n", (unsigned)kmyGetFrameCount(), i,
+                    obj->pos[0], obj->pos[1], obj->pos[2]);
+        if (probe && strstr(obj->name, probe)) {
+            static int n = 0;
+            if ((n++ % 31) == 0)
+                fprintf(stderr, "[render-probe] %d '%s' flags 0x%x rm %d sichtbar %d modell %p bounds r %.0f knoten0 (%.0f %.0f %.0f) anim %p\n", i, obj->name,
+                        (unsigned)obj->flags, obj->render_mode, obj_visible(obj), (void *)obj->aob_model, obj->bounds[3],
+                        obj->aob_model && obj->aob_model->node_count ? obj->aob_model->nodes[0].world_matrix[3] : 0.0f,
+                        obj->aob_model && obj->aob_model->node_count ? obj->aob_model->nodes[0].world_matrix[7] : 0.0f,
+                        obj->aob_model && obj->aob_model->node_count ? obj->aob_model->nodes[0].world_matrix[11] : 0.0f,
+                        (void *)obj->anim);
+            if (probe && obj->aob_model && obj->aob_model->node_count && (n % 31) == 1) {
+                const float *L = obj->aob_model->nodes[0].local_matrix;
+                fprintf(stderr, "[render-probe]   pos (%.0f %.0f %.0f) rot (%.3f %.3f %.3f) parent0 %d lokal0 t (%.1f %.1f %.1f) r0 (%.2f %.2f %.2f)\n",
+                        obj->pos[0], obj->pos[1], obj->pos[2], obj->rot[0], obj->rot[1], obj->rot[2],
+                        obj->aob_model->nodes[0].parent, L[3], L[7], L[11], L[0], L[1], L[2]);
+            }
+        }
         if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
-        if (obj->draw_type == OBJ_DRAW_OPAQUE || obj->draw_type == OBJ_DRAW_PUNCHTHROUGH)
+        if (!obj_visible(obj)) continue;
+        if (obj->draw_type == OBJ_DRAW_OPAQUE || obj->draw_type == OBJ_DRAW_PUNCHTHROUGH) {
+            g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
+            if (obj->alpa0_set && obj->aob_model && getenv("HH_MINE_TRACE")) {
+                static int n = 0;
+                const AOBModel *mm = obj->aob_model;
+                if ((n++ % 120) == 0) {
+                    int hit = 0;
+                    for (int si = 0; si < mm->surface_count && si < AOB_MAX_SURFACES; si++)
+                        if (AOB_SURF_ALPHA(mm, si) == (unsigned)obj->alpa0) hit++;
+                    fprintf(stderr, "[mine] '%s' gezeichnet: ALPA %d auf %d/%d Oberflaechen (erstes Unterobjekt %d, Oberflaeche 1 -> %d)\n",
+                            obj->name, obj->alpa0, hit, mm->surface_count, mm->first_obj_node,
+                            mm->surface_count > 1 ? mm->surf_obj_node[1] : -9);
+                }
+            }
             obj_render(obj);
+            g_aob_alpa0_override = -1;
+        }
     }
     // Second pass: transparent (back-to-front)
     kmySetRenderContext(HH_CTX_TRANS0);
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
         if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
-        if (obj->draw_type == OBJ_DRAW_TRANSPARENT || obj->draw_type == OBJ_DRAW_ADDITIVE)
+        if (!obj_visible(obj)) continue;
+        if (obj->draw_type == OBJ_DRAW_TRANSPARENT || obj->draw_type == OBJ_DRAW_ADDITIVE) {
+            g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
             obj_render(obj);
+            g_aob_alpa0_override = -1;
+        }
     }
 }
 
@@ -889,6 +1403,32 @@ void obj_set_pos(GameObject *obj, float x, float y, float z)
     obj->pos[0] = x;
     obj->pos[1] = y;
     obj->pos[2] = z;
+}
+
+void obj_local_to_world(const GameObject *obj, const float in[3], float out[3])
+{
+    const float x = in[0], y = in[1], z = in[2];
+    if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+        const float *r = obj->world_matrix;
+        out[0] = r[0] * x + r[1] * y + r[2]  * z + r[3];
+        out[1] = r[4] * x + r[5] * y + r[6]  * z + r[7];
+        out[2] = r[8] * x + r[9] * y + r[10] * z + r[11];
+        return;
+    }
+    /* obj_render(): world = mat * v, mat[c*4+r] = m[r*4+c] -- hier die
+     * Spalten der dortigen 4x4 ausgeschrieben. */
+    float s = (obj->scale != 0.0f) ? obj->scale : 1.0f;
+    float sa = sinf(obj->rot[0]), ca = cosf(obj->rot[0]);
+    float sb = sinf(obj->rot[1]), cb = cosf(obj->rot[1]);
+    float sc = sinf(obj->rot[2]), cc = cosf(obj->rot[2]);
+    float m0 = cb*cc, m1 = cb*sc, m2 = -sb;
+    float m4 = sa*sb*cc - ca*sc, m5 = sa*sb*sc + ca*cc, m6 = sa*cb;
+    float m8 = ca*sb*cc + sa*sc, m9 = ca*sb*sc - sa*cc, m10 = ca*cb;
+    /* mat[0]=m0 mat[4]=m1 mat[8]=m2 / mat[1]=m4 mat[5]=m5 mat[9]=m6 /
+     * mat[2]=m8 mat[6]=m9 mat[10]=m10; out_r = mat[r]*x + mat[4+r]*y + mat[8+r]*z */
+    out[0] = s * (m0 * x + m1 * y + m2  * z) + obj->pos[0];
+    out[1] = s * (m4 * x + m5 * y + m6  * z) + obj->pos[1];
+    out[2] = s * (m8 * x + m9 * y + m10 * z) + obj->pos[2];
 }
 
 void obj_set_rot(GameObject *obj, float rx, float ry, float rz)
@@ -904,6 +1444,9 @@ void obj_look_at(GameObject *obj, float tx, float ty, float tz)
     float dy = ty - obj->pos[1];
     float dz = tz - obj->pos[2];
     float dist = sqrtf(dx*dx + dz*dz);
-    obj->rot[1] = -atan2f(dx, dz);
+    /* Was `-atan2f(dx, dz)` -- a third, mutually inconsistent spelling of
+     * the same facing formula (the other two sites had it unnegated). See
+     * obj_yaw_for_direction() in object.h. */
+    obj->rot[1] = obj_yaw_for_direction(dx, dz);
     obj->rot[0] = atan2f(dy, dist);
 }

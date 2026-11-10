@@ -1,16 +1,33 @@
 #include "asb_vm.h"
+#include "asb_fire.h"
+#include "music_fade.h"
+#include "obj_tween.h"
+#include "enemy_alert.h"
+#include "leila_help.h"
+#include "room_spawn.h"
+#include "particle_fx.h"
 #include "projectile.h"
 #include "asb_level.h"
 #include "lighting.h"
 #include "aob_loader.h"
 #include "mine_pool.h"
+#include "grenade_pool.h"
+#include "decoy_pool.h"
+#include "missile_pool.h"
 #include "rigid_body.h"
 #include "agd_loader.h"
+#include "anim_state.h"
+#include "crate_push.h"
+#include "race_track.h"
+#include "bike.h"
+#include "race_gate.h"
+#include "ui_marker.h"
 #include "inventory.h"
 #include "document_db.h"
 #include "licence.h"
 #include "counter_widget.h"
 #include "game_mode.h"
+#include "camera_script.h"
 #include "interaction_mode.h"
 #include "puzzle_input.h"
 #include <time.h>
@@ -24,6 +41,8 @@
 #include "seq_puzzle.h"
 #include "ui_text.h"
 #include "map_hud.h"
+#include "hud_gauge.h"
+#include "fmv_player.h"
 #include "hud_radar.h"
 #include "player_control.h"
 #include "camera.h"
@@ -222,6 +241,11 @@ int32_t asb_current_api_index(void)
 
 int32_t asb_pop_int(asb_script_t *s)
 {
+    /* HH_CALL_API ruft Handler mit s == NULL (todo.md 536). Ohne diese
+     * Zeile stirbt jeder Handler, der ueberhaupt etwas holt, und die
+     * Sonde war damit nur fuer die argumentlosen brauchbar. Fuer echte
+     * Skripte aendert sie nichts -- dort ist `s` nie NULL. */
+    if (!s) return 0;
     if (s->stack_top <= 0) {
         fprintf(stderr, "[asb] stack underflow in '%s' (API[%d]) @instr %zu\n",
                 s->name ? s->name : "?", s_asb_current_api_index,
@@ -241,6 +265,7 @@ float asb_pop_float(asb_script_t *s)
 
 void *asb_pop_ref(asb_script_t *s)
 {
+    if (!s) return NULL;              /* siehe asb_pop_int */
     if (s->stack_top <= 0) {
         fprintf(stderr, "[asb] stack underflow in '%s' (API[%d]) @instr %zu\n",
                 s->name ? s->name : "?", s_asb_current_api_index,
@@ -252,6 +277,7 @@ void *asb_pop_ref(asb_script_t *s)
 
 void asb_push_int(asb_script_t *s, int32_t v)
 {
+    if (!s) return;                   /* siehe asb_pop_int */
     if (s->stack_top >= ASB_STACK_SIZE) {
         fprintf(stderr, "[asb] stack overflow in '%s'\n", s->name ? s->name : "?");
         return;
@@ -405,6 +431,7 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
 
     /* Frame B: the data2 block (strings and runtime state). */
     s->frame_b   = s->raw_data + data2_off;
+    s->data2_size = data2_size;
 
     s->jumptable = s->raw_data + jtable_off;
 
@@ -451,6 +478,13 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
         memcpy(&ev,  s->jumptable + i * 8,     4);
         memcpy(&idx, s->jumptable + i * 8 + 4, 4);
         if (ev == event_type) {
+            {   /* HH_EVENT_TRACE=1: every handler entry, with its args */
+                static int tr = -1;
+                if (tr < 0) { const char *e = getenv("HH_EVENT_TRACE"); tr = (e && e[0] == '1'); }
+                if (tr) fprintf(stderr, "[asb] dispatch event 0x%x (%d, %d) -> '%s' instr %u (frame %u, pc %ld%s%s)\n",
+                                event_type, (int)arg0, (int)arg1, s->name, idx, (unsigned)kmyGetFrameCount(),
+                                (long)((s->pc - s->instr_buf) / 8), s->yielded ? ", parked" : "", s->active ? ", active" : "");
+            }
             /* Jump-table and JMP/JMP_IF_Z operands are 0-based instruction
                indices. The `- 1` that used to be here was not a 1-based
                convention -- it cancelled out `instr_buf` pointing at real
@@ -484,6 +518,13 @@ static int (*g_script_block_fn)(asb_script_t *) = NULL;
 static unsigned long g_block_skips = 0;
 unsigned long asb_block_skip_count(void) { return g_block_skips; }
 
+static int g_level_start_pending = 0;   /* (635) event 7 owed to the level's scripts */
+
+/* (633): script slices refused because the script sits on a YIELD with no
+ * event having re-entered it. Counted so the new rule is measurable. */
+static unsigned long g_yield_parked = 0;
+unsigned long asb_yield_parked_count(void) { return g_yield_parked; }
+
 void asb_set_script_block_fn(int (*fn)(asb_script_t *))
 {
     g_script_block_fn = fn;
@@ -491,6 +532,17 @@ void asb_set_script_block_fn(int (*fn)(asb_script_t *))
 
 void asb_script_execute(asb_script_t *s)
 {
+    /* HH_SCRIPT_STATE=<Namensteil> -- eine Zeile je Bild ueber den Zustand
+     * genau eines Skripts. Nur zum Messen. */
+    {
+        static int st = -1; static const char *want = NULL;
+        if (st < 0) { want = getenv("HH_SCRIPT_STATE"); st = want ? 1 : 0; }
+        if (st && s && s->name && strstr(s->name, want))
+            fprintf(stderr, "[state] '%s' pc=%ld act=%d yld=%d sleep=%d blk=%d top=%d\n",
+                    s->name, s->pc ? (long)((s->pc - s->instr_buf) / 8) : -1,
+                    s->active, s->yielded, s->sleep_remaining,
+                    (g_script_block_fn && g_script_block_fn(s)) ? 1 : 0, s->stack_top);
+    }
     if (!s || !s->active) return;
 
     /* External suspension (the modal message box).  Checked ahead of the
@@ -504,6 +556,56 @@ void asb_script_execute(asb_script_t *s)
         if (s->sleep_remaining > 0) return;
     }
 
+    /* (633) A script that reached YIELD is PARKED until an event dispatch
+     * puts its PC on a handler again. That is FUN_8c0dc278's whole model:
+     * FUN_8c0ce44c looks the event up in the jump table, the loop runs to
+     * the next 0x15, and the caller's PC is written back -- there is no
+     * "continue after the YIELD next frame" anywhere in the ROM. This port
+     * used to do exactly that, so every script ran ALL of its handlers in
+     * file order, one YIELD per frame: HQ_4 went init -> event-9 block ->
+     * event-13 block -> event-3 block (the chapter-skip exit: fade out, two
+     * movies, level change) within three frames of loading.
+     * HH_YIELD_FALLTHROUGH=1 restores the old behaviour for comparison. */
+    if (s->yielded) {
+        static int fallthrough = -1;
+        if (fallthrough < 0) {
+            const char *e = getenv("HH_YIELD_FALLTHROUGH");
+            fallthrough = (e && e[0] == '1');
+        }
+        if (!fallthrough) { g_yield_parked++; return; }
+        s->yielded = 0;
+    }
+
+    asb_script_run_handler(s);
+}
+
+/* (705) FUN_8c0dc278 runs a fired handler in its own loop `while (op !=
+ * YIELD)`, which never looks at the sleep counter: API[426] inside a
+ * handler only SETS it, the handler runs on to its YIELD, and the body
+ * inherits the sleep afterwards.  LICENCE_A02's zone-1 handler is
+ * `sleep 25; API[536](0, ...)` and fires every frame the hero stands in
+ * the exit -- stopping at the sleep left CLEARED unreachable. */
+static int s_fired_inline = 0;
+/* (853) HH_SLEEP_RUN_ON=1: the (705) behaviour, a fired handler runs over
+ * API[426]. Off by default. */
+static int sleep_runs_on(void)
+{
+    static int v = -1;
+    if (v < 0) v = (getenv("HH_SLEEP_RUN_ON") && getenv("HH_SLEEP_RUN_ON")[0] == '1');
+    return v && s_fired_inline;
+}
+
+void asb_script_run_fired_handler(asb_script_t *s)
+{
+    int prev = s_fired_inline;
+    s_fired_inline = 1;
+    asb_script_run_handler(s);
+    s_fired_inline = prev;
+}
+
+void asb_script_run_handler(asb_script_t *s)
+{
+    if (!s) return;
     /* Guard against null / past-end PC */
     uint8_t *instr_end = s->instr_buf + (size_t)s->instr_count * 8;
 
@@ -532,6 +634,23 @@ void asb_script_execute(asb_script_t *s)
         if (op == 0x15) {
             s->pc += 8; /* advance past YIELD so resume continues correctly */
             s->yielded = 1;
+            /* (637) A handler that had interrupted a running body ends
+             * here: put the body back (asb_vm.h, struct asb_cont) and
+             * carry on with it in this same slice, as the ROM does when
+             * FUN_8c0dc278 returns into it. */
+            if (s->cont_count > 0) {
+                struct asb_cont c = s->cont[--s->cont_count];
+                s->pc              = c.pc;
+                s->event_arg0      = c.arg0;
+                s->event_arg1      = c.arg1;
+                s->stack_top       = c.stack_top;
+                s->sleep_remaining = c.sleep_remaining;
+                s->active          = c.active;
+                s->yielded         = 0;
+                if (s->sleep_remaining > 0) return;
+                if (g_script_block_fn && g_script_block_fn(s)) return;
+                continue;
+            }
             return;
         }
 
@@ -616,6 +735,10 @@ void asb_script_execute(asb_script_t *s)
                  * script that runs it rather than to a whole category. */
                 census_note_script(s->name);
             }
+            /* (808) a fired handler inside a script whose BODY is blocked
+             * (a cutscene, a movie) must run on: FUN_8c0ce44c consults no
+             * gate.  Only a block this very call sets up stops it. */
+            int blocked_before = (s_fired_inline && g_script_block_fn) ? g_script_block_fn(s) : 0;
             if (arg < 619 && g_asb_api_table[arg]) {
                 s_asb_current_api_index = (int32_t)arg;
                 g_asb_api_table[arg](s);
@@ -642,13 +765,31 @@ void asb_script_execute(asb_script_t *s)
              * So: if the handler moved the PC, honour it verbatim. This also
              * covers the JMP-like redirects any future API might perform. */
             if (s->pc != pc_before) {
-                if (s->sleep_remaining > 0) return;
+                if (s->sleep_remaining > 0 && !sleep_runs_on()) return;
                 continue;
             }
 
-            /* If the API set sleep_remaining, yield immediately after this instr */
-            if (s->sleep_remaining > 0) {
+            /* If the API set sleep_remaining, yield immediately after this
+             * instr. (853) Also in a fired handler: API[426] is a nested
+             * game loop on the DC (FUN_8c073a3a), so the handler STANDS --
+             * (705)'s "the handler runs on" was wrong. What kept A02's zone
+             * handler from re-firing on the DC is the mode 0x11 the wait
+             * runs in (no 0x10 zone pass), asb_sleep_mode_enter(). The
+             * interrupted body is parked by asb_fire.c as before.
+             * HH_SLEEP_RUN_ON=1 restores (705) for comparison. */
+            if (s->sleep_remaining > 0 && !sleep_runs_on()) {
                 s->pc += 8;
+                return;
+            }
+            /* (634) Same for a blocking API: the DC blocks INSIDE the call
+             * (movie, message box, interaction mode), so nothing after it
+             * runs until it returns. The predicate was only consulted at
+             * the top of the slice, which let the rest of the handler run
+             * on in the same frame -- S06_13_MOVIE faded out and changed
+             * level while its first film was still on screen. */
+            if (g_script_block_fn && !blocked_before && g_script_block_fn(s)) {
+                s->pc += 8;
+                g_block_skips++;
                 return;
             }
             break;
@@ -899,6 +1040,39 @@ asb_script_t *asb_manager_load(asb_manager_t *m, const uint8_t *data,
     }
     asb_script_t *s = asb_script_load(data, size, name);
     if (!s) return NULL;
+
+    /* (636) Template/instance split, the DC's ScriptList.c.  FUN_8c0ce51a
+     * builds an instance from an existing template by copying POINTERS for
+     * the instruction stream ([0]/[1]), the data2 block ([5]/[6]) and the
+     * jump table ([0x29]/[7]) -- and allocating + memcpy'ing ONLY data1
+     * ([3]/[4], FUN_8c011f62).  So ADDR_B storage is shared by every
+     * instance of a script and ADDR_A is per instance.  The DSO prop
+     * scripts are written for exactly that: DSO_XMUSTCAN.ASB guards its
+     * rigid-body definition with `ADDR_B 100` ("class initialised") and
+     * keeps its five Coke_Can sound handles in ADDR_B, while `ADDR_A 0` is
+     * the instance's own object.  With a private data2 per instance, eight
+     * cans built eight definitions and tripped the DC's own MAX 6.  Share
+     * the first loaded copy's frame_b; every script lives until the level
+     * reset destroys them all, so the template outlives its instances. */
+    {
+        const char *b = strrchr(name, '\\');
+        b = b ? b + 1 : name;
+        const char *f = strrchr(b, '/');
+        if (f) b = f + 1;
+        for (int i = 0; i < m->count; i++) {
+            asb_script_t *t = m->scripts[i];
+            if (!t || !t->name) continue;
+            const char *tb = strrchr(t->name, '\\');
+            tb = tb ? tb + 1 : t->name;
+            const char *tf = strrchr(tb, '/');
+            if (tf) tb = tf + 1;
+            if (strcasecmp(tb, b) == 0 && t->instr_count == s->instr_count) {
+                s->frame_b = t->frame_b;
+                break;
+            }
+        }
+    }
+
     m->scripts[m->count++] = s;
     return s;
 }
@@ -906,8 +1080,12 @@ asb_script_t *asb_manager_load(asb_manager_t *m, const uint8_t *data,
 void asb_manager_dispatch_all(asb_manager_t *m, uint32_t event_type,
                               uint32_t arg0, uint32_t arg1)
 {
-    for (int i = 0; i < m->count; i++)
-        asb_script_dispatch(m->scripts[i], event_type, arg0, arg1);
+    /* FUN_8c0dc7e4(-4, ...): every registered script, in order, each
+     * handler run before the next script is looked at. */
+    for (int i = 0; i < m->count; i++) {
+        if (asb_event_deferred()) asb_script_dispatch(m->scripts[i], event_type, arg0, arg1);
+        else                      asb_script_fire(m->scripts[i], event_type, arg0, arg1);
+    }
 }
 
 /* Implemented in asb_api.c. Declared here rather than in asb_vm.h so the
@@ -949,10 +1127,9 @@ void asb_hero_action_tick(void);
 /* Delay unit for API[1]/API[2], which take seconds rather than ticks.
  * DC: ticks = (int)(seconds * (fps >> 1) + 0.5f), fps = 60 (NTSC) / 50 (PAL)
  * selected by DAT_8c149f5c -- i.e. the service counts *game-logic* ticks at
- * half the video rate, 30 or 25 Hz, not video frames. This port ticks once
- * per rendered frame, exactly as it already does for API[426]'s
- * sleep_remaining, so the same caveat applies: above 30 fps scripted delays
- * elapse proportionally faster. */
+ * half the video rate, 30 or 25 Hz, not video frames. Since (677) this port
+ * ticks timers and the executor (API[426]'s sleep_remaining) by game time
+ * at that rate -- see asb_logic_steps_begin(). */
 #define ASB_TIMER_TICKS_PER_SECOND 30
 
 typedef struct {
@@ -1019,6 +1196,12 @@ int asb_script_schedule_event(asb_script_t *s, uint32_t arg0, uint32_t arg1,
     slot->q[slot->count].arg1  = arg1;
     slot->q[slot->count].ticks = ticks;
     slot->count++;
+    {   /* HH_EVENT_TRACE=1 */
+        static int tr = -1;
+        if (tr < 0) { const char *e = getenv("HH_EVENT_TRACE"); tr = (e && e[0] == '1'); }
+        if (tr) fprintf(stderr, "[asb] timer: '%s' event 0 (%d, %d) in %d ticks (queue %d)\n",
+                        s->name, (int)arg0, (int)arg1, (int)ticks, slot->count);
+    }
     return 1;
 }
 
@@ -1028,10 +1211,53 @@ void asb_script_cancel_scheduled(asb_script_t *s)
     if (slot) slot->count = 0;
 }
 
+/* (677) The DC's whole game tick, FUN_8c04efe0 -- timer service
+ * FUN_8c0cef40, script executor, the 2D passes -- runs once per LOGIC tick
+ * at fps >> 1 = 30 (NTSC) / 25 (PAL) a second; FUN_8c0ceecc converts the
+ * scripts' seconds with that rate.  This port ran timers AND scripts once
+ * per rendered frame, so at 60 Hz every scripted delay, every sleep
+ * (API[426]) and every frame-counting YIELD loop went twice as fast, and
+ * without a frame cap at machine speed (found by LICENCE_C03's one-second
+ * timer counting 20 in 10 s).  Now both step by game time: how many
+ * 30 Hz ticks this rendered frame is worth, at most 4 (a stall does not
+ * become a burst).  HH_TIMER_PER_FRAME=1 restores the old per-frame way. */
+static int s_logic_steps = 1;
+
+static void asb_logic_steps_begin(void)
+{
+    static float acc = 0.0f;
+    static int per_frame = -1;
+    if (per_frame < 0) { const char *e = getenv("HH_TIMER_PER_FRAME"); per_frame = (e && e[0] && e[0] != '0') ? 1 : 0; }
+    if (per_frame) { s_logic_steps = 1; return; }
+    acc += kmyGetDeltaTime() * 30.0f;
+    int steps = (int)acc;
+    if (steps > 4) { steps = 4; acc = 0.0f; }
+    else acc -= (float)steps;
+    s_logic_steps = steps;
+}
+
+/* (827) the 30-Hz ticks of this frame, for the per-tick counters elsewhere */
+int asb_logic_steps(void) { return s_logic_steps; }
+
 void asb_manager_tick_timers(asb_manager_t *m)
 {
     if (!m) return;
+    /* (706) FUN_8c04efe0 reaches the timer service FUN_8c0cef40 only with
+     * bit 0x8 of the mode's tick flags: the licence result screen (0x1a =
+     * 0x0201) freezes the countdown, so a CLEARED is not followed by the
+     * clock's FAILED. */
+    if (!(game_mode_tick_flags(game_mode_get()) & 0x8u)) return;
 
+    /* (677) The DC's service runs once per LOGIC tick, fps >> 1 = 30 a
+     * second (FUN_8c0ceecc converts seconds with that rate); this port
+     * called it once per rendered frame, so every scripted delay ran at
+     * twice its length at 60 Hz and at machine speed without a cap --
+     * LICENCE_C03's one-second timer counted 20 s in 10.  Now the ticks
+     * follow game time.  HH_TIMER_PER_FRAME=1 restores the old way. */
+    int steps = s_logic_steps;
+    if (steps <= 0) return;
+
+    for (int step = 0; step < steps; step++)
     for (int i = 0; i < m->count; i++) {
         asb_script_t *s = m->scripts[i];
         if (!s) continue;
@@ -1051,7 +1277,14 @@ void asb_manager_tick_timers(asb_manager_t *m)
             slot->count--;
             if (k != slot->count) slot->q[k] = slot->q[slot->count];
 
-            asb_script_dispatch(s, 0, arg0, arg1);
+            /* FUN_8c0cef40: FUN_8c0dc278(script, 0, arg0, arg1) -- inline,
+             * so two timers expiring in one frame both run, and a body that
+             * is mid-run (sleeping, blocked) is not hijacked. */
+            if (asb_event_deferred()) asb_script_dispatch(s, 0, arg0, arg1);
+            else                      asb_script_fire(s, 0, arg0, arg1);
+            /* The handler may have cancelled the queue (API[3]); do not
+             * walk on into entries that no longer exist. */
+            if (k > slot->count) k = slot->count;
         }
     }
 }
@@ -2446,8 +2679,14 @@ void asb_manager_execute_all(asb_manager_t *m)
     /* Ein Bild Verkehr. Nach den Modalzustaenden, weil ein angehaltenes
      * Skript den Verkehr nicht anhaelt -- auf der DC laeuft er in
      * FUN_8c0394a6 unabhaengig von der Skriptschleife. */
-    traffic_tick(1.0f / 60.0f);
-    seq_tick(1.0f / 60.0f);       /* .SEQ-Schrittwechsel, siehe seq_loader.h */
+    /* (821) die Bildzeit, nicht fest 1/60 s -- sonst liefen Verkehr und
+     * Klangschritte bei mehr als 60 Bildern je Sekunde zu schnell */
+    {
+        float fdt = kmyGetDeltaTime();
+        if (fdt > 1.0f / 15.0f) fdt = 1.0f / 15.0f;
+        traffic_tick(fdt);
+        seq_tick(fdt);            /* .SEQ-Schrittwechsel, siehe seq_loader.h */
+    }
     /* Angeheftete Emitter dem Besitzer nachziehen -- der Port-Gegenpart zu
      * FUN_8c0d2a70s `if (satz->besitzer) FUN_8c09aeb2(besitzer+8, satz)`.
      * Muss NACH dem Verkehrstakt stehen: sonst haengt ein Fahrzeugklang ein
@@ -2475,6 +2714,8 @@ void asb_manager_execute_all(asb_manager_t *m)
 
     /* Same reason, and the same order as the DC's main loop, which runs the
      * timer service (FUN_8c0cef40) ahead of the script executor. */
+    asb_logic_steps_begin();
+    race_clock_tick(s_logic_steps);    /* (691) the race countdown, per logic tick */
     asb_manager_tick_timers(m);
 
     /* The 30-slot projectile pool (FUN_8c0d9380), stepped once per frame.
@@ -2483,21 +2724,98 @@ void asb_manager_execute_all(asb_manager_t *m)
      * loop is in game_main.c, a file this pass does not modify.  This is
      * the DC's own ordering anyway -- the projectile update runs in the
      * game tick alongside the script pass, not inside the object manager. */
-    projectile_tick();
-    /* FUN_8c0cfb88, the simulation-world step, runs in the same tick. */
-    rb_step_all(projectile_last_dt());
-    mine_pool_tick(projectile_last_dt());
-    /* Armed doors advance one frame per script pass -- API[338]/[339] arm
-     * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
-    agd_door_tick();
+    /* (706) bit 0x2 of the mode's tick flags is FUN_8c04d830, the level
+     * simulation -- projectiles, bodies, mines, doors, enemies; the pause
+     * menu (mode 2), the result screen (0x1a) and the VR menu (3) hold it. */
+    int sim = (game_mode_tick_flags(game_mode_get()) & GM_TICK_LEVEL) != 0;
+    if (sim) {
+        projectile_tick();
+        /* FUN_8c0cfb88, the simulation-world step, runs in the same tick. */
+        rb_step_all(projectile_last_dt());
+        mine_pool_tick(projectile_last_dt());
+        grenade_pool_tick(projectile_last_dt());   /* (942) FUN_8c07746c */
+        missile_pool_tick(projectile_last_dt());   /* (968) */
+        /* Armed doors advance one frame per script pass -- API[338]/[339] arm
+         * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
+        for (int st = 0; st < s_logic_steps; st++)   /* (829) rate per DC frame */
+            agd_door_tick();
+        anim_state_tick();                 /* (688) the STAT clip queues */
+    }
+    ui_marker_sync();                  /* (692) FUN_8c0c36b4: the marker sprites */
+    hud_radar_alert_frame();           /* (702) FUN_8c0591ac: alert max once a frame, event 0x16 */
     asb_items_link_level_script();   /* FUN_8c090010 */
     map_hud_refresh();               /* radar/map per-surface reveal */
     map_hud_selftest();
+    asb_enemy_hit_selftest();     /* (642) HH_ENEMY_HIT_TEST */
+    if (sim) asb_enemy_tick();    /* (644) Reaktionsklammern laufen aus */
+    /* (843) FUN_8c07d2c2 (the three FUN_8c07d200) runs inside FUN_8c04ddb4's
+     * world-HUD block -- once per DC frame, and not at all in the pause
+     * menu or under the letterbox */
+    if (game_mode_world_hud())
+        for (int st = 0; st < s_logic_steps; st++)   /* (827) per 30-Hz tick, not per frame */
+            hud_gauge_tick();        /* FUN_8c07d200 x3 -- API[439]..[442]'s fades (623) */
+    fmv_player_tick();               /* API[438]: pumps a running .4XM (630) */
     agd_registry_selftest();
     aob_texa_selftest();
+    enemy_alert_selftest();   /* (755) HH_ENEMY_ALERT_TEST=1 */
+    leila_help_selftest();    /* (756) HH_LEILA_HELP_TEST=1 */
+    room_spawn_selftest();    /* (758) HH_ROOM_SPAWN_TEST=1 */
+    particle_fx_selftest();   /* (766) HH_PARTICLE_FX_TEST=1 */
+    music_fade_duck_selftest();  /* (873) HH_MUSIC_DUCK_TEST=1 */
 
-    for (int i = 0; i < m->count; i++)
-        asb_script_execute(m->scripts[i]);
+    /* (749) Der Blendenschrittmacher der Musik -- FUN_8c09f72a laeuft auf
+     * der DC je Bild aus der Hauptschleife FUN_8c04efe0. Der Pegel wird nur
+     * neu gesetzt, wenn sich wirklich etwas bewegt hat, damit die Blende
+     * nicht jedes Bild gegen API[607] antritt. */
+    if (music_fade_tick(s_logic_steps))
+        a64SetMusicVolume(music_fade_volume255());
+
+    /* (754) Die Bewegungsspuren aus API[216]/[217] -- auf der DC laeuft ihr
+     * Takt aus FUN_8c0f1bd8 ueber das globale Objektfeld, also je Bild. */
+    obj_tween_tick(s_logic_steps);
+
+    /* (677) the executor steps as many logic ticks as the frame is worth */
+    for (int step = 0; step < s_logic_steps; step++)
+        for (int i = 0; i < m->count; i++)
+            asb_script_execute(m->scripts[i]);
+    asb_sleep_mode_tick();             /* (853) API[426]s Modus 0x11 zurueck */
+
+    /* (635) Event 7 = "level started", broadcast to every script by the level
+     * transition executor FUN_8c0954b4 right after the archive is loaded,
+     * the init handlers have run and the checkpoint is taken (a second
+     * producer, FUN_8c0dcc50, is the continue/load path). 239 handlers in
+     * 144 scripts hang on it -- HQ_3's unlocks and enters rooms from the
+     * flag state and STARTS THE LEVEL MUSIC there. Fired here once every
+     * script has come to rest after its init: on the DC init runs to its
+     * YIELD synchronously, so "after init" is one instant; here a sleeping
+     * or blocked init must be allowed to finish first, since a dispatch
+     * would otherwise hijack its PC. */
+    if (g_level_start_pending) {
+        int busy = 0;
+        for (int i = 0; i < m->count; i++) {
+            asb_script_t *sc = m->scripts[i];
+            if (!sc) continue;
+            if (sc->sleep_remaining > 0 || (sc->active && !sc->yielded)) { busy = 1; break; }
+            if (g_script_block_fn && g_script_block_fn(sc)) { busy = 1; break; }
+        }
+        if (!busy) {
+            g_level_start_pending = 0;
+            int n = 0;
+            /* Run each handler at once, the way FUN_8c0dc7e4(-4, 7) does --
+             * a PC left for "next frame" can be overwritten by the timer
+             * service's own dispatch before it ever runs. */
+            for (int i = 0; i < m->count; i++)
+                if (asb_script_fire(m->scripts[i], 7, 0, 0)) n++;
+            fprintf(stderr, "[asb] level start: event 7 to %d of %d script(s) (FUN_8c0954b4)\n",
+                    n, m->count);
+        }
+    }
+}
+
+void asb_manager_request_level_start(asb_manager_t *m)
+{
+    (void)m;
+    g_level_start_pending = 1;
 }
 
 void asb_hero_action_reset(void);
@@ -2508,6 +2826,7 @@ void asb_vehicle_types_reset(void);
 void asb_target_records_reset(void);
 void asb_static_lights_reset(void);
 void asb_enemy_spawns_reset(void);
+void asb_emitters_reset(void);
 void interaction_mode_reset(void);
 void puzzle_input_reset(void);
 
@@ -2517,6 +2836,7 @@ void asb_manager_clear(asb_manager_t *m)
      * before the scripts are freed is what keeps them from dangling into
      * the next level. */
     asb_hero_action_reset();
+    asb_sleep_mode_reset();            /* (853) */
 
     /* Same reason, one level up: API[49]/[50]'s named-resource registry hands
      * scripts an index-plus-1 into a 128-slot table of resolved asset paths.
@@ -2551,6 +2871,16 @@ void asb_manager_clear(asb_manager_t *m)
      * freigegebenen Speicher. */
     interaction_mode_reset();
     puzzle_input_reset();
+    /* (749) Nicht geraten: `FUN_8c09edbe` setzt `0x8c24d888`/`0x8c24d88c`
+     * mit `fldi1` auf 1,0 und die Schrittweiten auf 0 -- und es laeuft aus
+     * `FUN_8c094e6c`, dem belegten Level-Vollreset (siehe api_219). Ohne
+     * das bliebe die Musik nach einem Level, das ausgeblendet hat, fuer
+     * immer stumm. */
+    music_fade_reset();
+    /* (754) FUN_8c0e69a8 loescht die Spuren aller Objekte. Sie haengen auf
+     * der DC am Objekt und sterben mit ihm; dieser Port fuehrt sie in einem
+     * eigenen Pool, der deshalb beim Levelwechsel geleert werden muss. */
+    obj_tween_reset();
     /* Die Typdatensaetze haengen an den Griffen aus API[49]/API[104], und
      * die werden beim Levelwechsel neu vergeben -- ein Schatten aus dem
      * vorigen Level gehoerte sonst zum falschen Modell. */
@@ -2560,11 +2890,24 @@ void asb_manager_clear(asb_manager_t *m)
     hh_light_bindings_reset(); /* API[24]'s per-object SUN intensities */
     asb_item_interaction_reset(); /* API[231]'s level-shared script */
     mine_pool_reset();            /* FUN_8c09cfe8 / level teardown */
+    grenade_pool_reset();         /* (942) */
+    decoy_pool_reset();           /* (1005) */
+    missile_pool_reset();         /* (968) */
     agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */
+    race_clock_reset();           /* (691) */
+    race_track_reset();           /* (694) */
+    bike_reset();                 /* (699) */
+    anim_state_reset();           /* (688) */
+    crate_push_reset();           /* (693) the hero's crate, if he held one */
+    camera_script_reset();        /* (708) the CAMS cameras of the level */
     agd_item_reset();             /* AGD ITEM runtime table -- API[320] */
     asb_triggers_reset();         /* FUN_8c114b08 -- API[423]/[425]'s 100 slots */
     ui_text_reset_subtitle_origin(); /* API[254]/[255]'s subtitle box origin */
     map_hud_reset();              /* radar/map instance pool -- API[292]/[293]/[297] */
+    hud_gauge_level_reset();      /* (1148) FUN_8c094e6c lines 32/83: FUN_8c07e698 + FUN_8c07cba8(1,0,0) */
+    hud_gauge_deactivate_boss();  /* FUN_8c094e6c line 84: FUN_8c07d000, record 0 only (623) */
+    kmySetFogEnabled(0);          /* FUN_8c071c98: DAT_8c14b428 = 0 -- fog off until API[165] (625) */
+    kmyFogVolumesClear();         /* FUN_8c071c98: Volumenpool leer (920) */
     hud_radar_blips_reset();      /* FUN_8c0b1424 -- API[413]/[414]/[415]/[417]/[422] */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
@@ -2576,6 +2919,7 @@ void asb_manager_clear(asb_manager_t *m)
     /* API[504]'s runtime static lights -- same per-level lifetime. */
     asb_static_lights_reset();
     asb_enemy_spawns_reset();
+    asb_emitters_reset();
 
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);

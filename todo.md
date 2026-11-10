@@ -70391,3 +70391,18 @@ Regression err=0, Kampftest 10.
 **Ergebnis:** 56 Manifeste, 1030 Clipnamen in Reihenfolge, 105 STAT-Knoten, 90 Marken (davon 49 „letztes Bild“): **alles gleich**, 0 ROM-Fehler. Kontrollarme `BENCH_AAD_BREAK=name|stat|evnt` werden erkannt.
 
 **Gesamtlauf des Prüfstands:** alle Prüfungen gleich. Die ACT-Normalen zeigen die bekannten 143 Splitterpolygone aus (1241).
+
+## (1245) Prüfstand: der Kamerafahrt-Lader des ROMs (FUN_8c037828) gegen `cani_parse_memory` -- 41 Fahrten, 60- und 50-Hz-Fassung, 60 483 Schlüssel gleich
+
+**ROM** FUN_8c037828(name):
+- Öffnet `CameraAnimation\<name>.aoa`; Tagtabelle 0x8c133984 = AOA_, CANI, EOA_, EOF_.
+- **AOA_:** u32 Sprungweite. Bei `DAT_8c149f5c == 0` (50 Hz) wird über den ersten Block gesprungen.
+- **CANI:** u16 Schlüsselzahl, danach je Schlüssel 12 B Lage und 12 B Drehung. Ablage im Satz 0x8c205618 + 16·i {Zahl, Lagen*, Drehungen*}; i = `DAT_8c1488cc`++ (höchstens 0x32).
+- EOA_/EOF_ beenden das Lesen. Es gelangt also immer genau EIN Block in den Speicher.
+
+**Prüfstand** `t_cani` (`BENCH_CANI=1`):
+- Die Dateien kommen aus den entpackten cd1-Archiven in `.claude/work/ahfx` (`tools/unpack_ahf.py`, 81 AHF, 303 MB; anderer Ort über `BENCH_AHFX=<dir>`).
+- Jede Fahrt läuft zweimal: mit Flagge 1 gegen `blocks[0]` des Ports, mit Flagge 0 gegen `blocks[1]`.
+- Der Port-Leser braucht vier Kamerafunktionen nur zum Linken; der Prüfstand stellt Stellvertreter mit den echten Signaturen bereit (`-I../sdk/include`).
+
+**Ergebnis:** 41 Kamerafahrten, alle mit zweitem (50-Hz-)Block; 60 483 Schlüssel in beiden Fassungen **bitgleich**, 0 ROM-Fehler. Der Kontrollarm `BENCH_CANI_BREAK=1` wird erkannt (41).

@@ -40,7 +40,9 @@ typedef struct asb_script {
     /* Data frames */
     uint32_t  data1_size;    /* bytes of frame_a pre-initialiser in file (= script_class for DSOs) */
     uint8_t  *frame_a;       /* mutable local variable frame (heap-alloc'd, zero-init + pre-init) */
-    uint8_t  *frame_b;       /* constant/mutable data (strings, runtime state) — points into raw_data */
+    uint8_t  *frame_b;       /* constant/mutable data (strings, runtime state) — points into raw_data,
+                                or into the first-loaded instance's ("template") raw_data: (636) */
+    uint32_t  data2_size;    /* bytes at frame_b */
 
     /* Jump table: {u32 event_type, u32 instr_index}  per entry */
     uint32_t  jumptable_count;
@@ -61,6 +63,21 @@ typedef struct asb_script {
     /* Raw file buffer (owned, free'd on destroy) */
     uint8_t  *raw_data;
     size_t    raw_size;
+
+    /* (637) Continuations.  FUN_8c0dc278 runs a handler INSIDE the caller
+     * and then restores the interrupted body.  When a handler fired into a
+     * script that was mid-body (sleeping, blocked, or simply running) stops
+     * short of its YIELD -- a blocking API, a sleep -- the body cannot be
+     * restored yet; it is parked here and resumed when the handler's YIELD
+     * finally comes (asb_script_execute pops it).  See asb_fire.c. */
+    struct asb_cont {
+        uint8_t *pc;
+        uint32_t arg0, arg1;
+        int      stack_top;
+        int32_t  sleep_remaining;
+        int      active;
+    } cont[4];
+    int cont_count;
 } asb_script_t;
 
 /* Script manager */
@@ -91,6 +108,13 @@ int  asb_script_dispatch(asb_script_t *s, uint32_t event_type,
 /* Execute the script until it YIELDs or finishes.
  * Call after asb_script_dispatch() or each game tick for active scripts. */
 void asb_script_execute(asb_script_t *s);
+
+/* (637) The instruction loop alone, from the current PC to the next YIELD,
+ * without the block/sleep/parked gates asb_script_execute() applies.  This
+ * is what a fired handler runs through (asb_script_fire in asb_fire.c) --
+ * the ROM's FUN_8c0ce44c does not consult any of those gates either. */
+void asb_script_run_handler(asb_script_t *s);
+void asb_script_run_fired_handler(asb_script_t *s);   /* (705) sleep does not stop it */
 
 /* Stack helpers (used by API functions) */
 int32_t  asb_pop_int(asb_script_t *s);
@@ -130,6 +154,7 @@ int           asb_ambience_zone_classify(const float pos[3]);
  * to every loaded script, mirroring FUN_8c04ec14's ambience-zone half. Call
  * once per frame with the player/camera position. */
 void          asb_ambience_zone_dispatch_events(const float pos[3]);
+void          asb_listener_zone_dispatch_events(const float pos[3]);   /* (640) FUN_8c04ef1c */
 
 /* 4th .ACT tree (API[464]). Returns -1 if no tree loaded, else the
  * classified leaf value for `pos`. */
@@ -156,6 +181,14 @@ void          asb_room_check_triggers(const float pos[3]);
  * mesh (loaded by API[218]). Returns 1 and fills *out on a hit (nearest
  * along the segment), 0 if no tree is loaded or nothing is hit. */
 int           asb_collision_query_segment(const float a[3], const float b[3], ActHit *out);
+void          asb_collision_room_tier(int on);   /* (699) GBSP ground + crates for characters only */
+void          asb_enemy_post_all(uint32_t bits);
+/* (668) the checkpoint (FUN_8c0dc9a8 / FUN_8c0dcc50): save at level entry
+ * and from API[58]; restore = the Game Over screen's "Continue" */
+void          asb_checkpoint_save(void);
+int           asb_checkpoint_restore(void);      /* 0 = nothing saved */   /* (667) FUN_8c05cb68: one message to every enemy */
+int           asb_camera_query_segment(const float a[3], const float b[3], ActHit *out);   /* (656) the _cam layer */
+int           asb_camera_tree_present(void);                                                /* (710) DAT_8c148ce4 != 0 */
 
 /* Line-of-sight test: is the segment a->b unobstructed by world geometry?
  * Ground-truthed from FUN_8c09d03c/FUN_8c09d14c (the DC's stealth/
@@ -213,5 +246,9 @@ void          asb_manager_clear(asb_manager_t *m);
 #ifdef __cplusplus
 }
 #endif
+
+/* (1101) per-bone hook for object.c: an enemy's reload layer (slots 0..14) */
+struct GameObject;
+void asb_enemy_pose_bone(const struct GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);
 
 #endif /* HH_ASB_VM_H */

@@ -2083,7 +2083,11 @@ static int level_scene_init(void)
      * hier gereicht. Ohne Treffer bleibt der Vorrat ohne Pfad, und der
      * Index ist dann -1. */
     spider_pool_set_ground_fn(asb_ground_height);
-    spider_pool_set_los_fn(asb_line_of_sight);
+    {   /* (1268) 0x8c0b56d6/0x8c0b57f2: FUN_8c0476e0(_dec, ...) with rec+0x28 =
+         * 0x400 -- the enemy sight line.  HH_SPIDER_ROM=0 = the old _col test. */
+        const char *e = getenv("HH_SPIDER_ROM");
+        spider_pool_set_los_fn((e && e[0] == '0') ? asb_line_of_sight : asb_enemy_sight_line);
+    }
     spider_pool_set_killed_fn(asb_spider_killed);
     searchlight_set_hide_fn(searchlight_hide_surfaces);
     searchlight_set_ray_fn(searchlight_ray);

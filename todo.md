@@ -70798,3 +70798,9 @@ Regression err=0.
 - Gemessen `HH_OBJ_USE_TEST=200`: S05_LAB, HQ_3, S22_GS je 4/43/23 Zeilen, alt = neu. Die meisten Objekte sind dort „zu weit"; eine Wirkungsmessung braucht Jack vor einer Tür.
 
 Regression err=0.
+
+## (1268) Spinnen-Sichtlinie auf `_dec`/0x400
+
+- **ROM** 0x8c0b56d6 / 0x8c0b57f2 (Zustandswähler der Spinnen): `FUN_8c0476e0(*0x8c148ce0 = _dec, …)` mit rec+0x28 = 0x400. Nach (1267) ist das urteilsgleich mit der Gegnersichtlinie.
+- **Gebaut:** `game_main.c` reicht `asb_enemy_sight_line` statt `asb_line_of_sight` an `spider_pool`; `HH_SPIDER_ROM=0` = alt.
+- **Gemessen:** S41_46_BANK (Index 24) mit `HH_SPIDER_TEST=1`: 94 Spurzeilen, 3 Sichtungen, alt = neu. Regression err=0.

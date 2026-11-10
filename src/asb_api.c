@@ -16029,7 +16029,15 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
 
         if (!ignore_los) {
             float eye[3] = { obj->pos[0], obj->pos[1] + 80.0f, obj->pos[2] };
-            if (!asb_line_of_sight(at, eye)) continue;
+            /* (1265) FUN_8c05cbbe 0x8c05cc72 / FUN_8c05cd38 0x8c05cdca:
+             * FUN_8c046e96(_col, at, enemy+0x5c, 1, rec) with rec+0x28 = 64 =
+             * 0x40, the SOUND category -- only sound-blocking leaves stop the
+             * noise; two-sided walk.  The port keeps its eye height (+80).
+             * HH_HEAR_ROM=0 = the old unmasked sight line. */
+            static int hear_rom = -1;
+            if (hear_rom < 0) { const char *e = getenv("HH_HEAR_ROM"); hear_rom = !(e && e[0] == '0'); }
+            ActHit hh;
+            if (hear_rom ? asb_collision_query_segment_rom(at, eye, 1, 0x40u, &hh) : !asb_line_of_sight(at, eye)) continue;
         }
 
         if (mode == 0) {

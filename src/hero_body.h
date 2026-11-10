@@ -28,6 +28,8 @@
 #define HERO_BODY_RADIUS 40.0f   /* 0x8c1042a4 */
 
 struct GameObject;
+int  hero_walk_sweep_on(void);
+void hero_walk_sweep(struct GameObject *o);   /* (1273) FUN_8c044e1c */
 /* Returns the number of pushes applied (0 = he stood clear). */
 int hero_body_resolve(struct GameObject *o);
 

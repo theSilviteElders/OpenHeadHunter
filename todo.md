@@ -70804,3 +70804,16 @@ Regression err=0.
 - **ROM** 0x8c0b56d6 / 0x8c0b57f2 (Zustandswähler der Spinnen): `FUN_8c0476e0(*0x8c148ce0 = _dec, …)` mit rec+0x28 = 0x400. Nach (1267) ist das urteilsgleich mit der Gegnersichtlinie.
 - **Gebaut:** `game_main.c` reicht `asb_enemy_sight_line` statt `asb_line_of_sight` an `spider_pool`; `HH_SPIDER_ROM=0` = alt.
 - **Gemessen:** S41_46_BANK (Index 24) mit `HH_SPIDER_TEST=1`: 94 Spurzeilen, 3 Sichtungen, alt = neu. Regression err=0.
+
+## (1269) Laufkollision des Helden: weitere Spuren, noch keine Antwort
+
+- Die Positionsliterale 0x8c2e1a64..6c (ctx+0x50..) stehen in 66 Funktionen. Alle geprüften sind **Leser** (Gegner, Kamera, Minen, Ton). Der Schreiber arbeitet über den Kontextzeiger, nicht über das Literal.
+- Die Zustandsfunktionen des Controllers rufen keine Kollision:
+  - 0x8c1112a0: Mathematik, FUN_8c03053a/592/5e6, FUN_8c0ada90/ae0b0;
+  - 0x8c111428: nur FUN_8c0fee98;
+  - 0x8c112676 und 0x8c1126e2: gar nichts.
+- Kandidat **FUN_8c0fb6f2** (0x8c0fb6f2..0x8c0fda40, Rahmen 0x25a8, 747 gelistete Zeilen in `.claude/work/fb6f2.txt`):
+  - Kontext mit Objekt bei +0x2c. Ruft zweimal FUN_8c0791f2 (Boden unter ctx+0x2c+8, Ergebnis nach ctx+0x30c bzw. ctx+0x50) und FUN_8c079230 (die GBSP-Neigung, die der Held für die Treppenclips liest, (1067)), dazu FUN_8c077d9c (Glättung ctx+0 auf Boden + 100).
+  - **Keine** ACT-Abfrage, keine BSP-Kugel.
+  - Wenn das der Held ist, hält ihn der DC womöglich nur über die GBSP-Bodenliste: Kein Bodendreieck heißt kein Schritt. Das ist **unbelegt**; prüfbar, indem man klärt, wessen Kontext ctx+0x2c ist, oder live in Flycast.
+- Bis dahin bleiben `hero_body.c` (acht Sonden, Herausschieben) und das Wandrutschen in `object.c` Port-Konstruktionen.

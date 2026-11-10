@@ -1769,6 +1769,47 @@ static int t_sub(const char *root)
     return report("FUN_8c0e38a4 Untertitel (.TXT)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1248) Leila hints (Locale\<lang>\LEILA_HELP\<name>): ROM FUN_8c094454(rec,
+ * name) against txt_hints_parse(): rec[0] = first line, rec[1] = second
+ * line (each with its line end), rec[2] = the rest. */
+static void strip_crlf(char *s) { size_t n = strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0; }
+static int t_hint(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*LEILA_HELP*' -iname '*.TXT' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("Leila-Hinweise", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[600] = ""; int files = 0; long diff = 0;
+    const char *bk = getenv("BENCH_HINT_BREAK");
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        char rel[200]; { const char *q = strstr(path, "LOCALE/"); snprintf(rel, sizeof rel, "%s", q ? q + 7 : bn); }
+        TxtHint th; memset(&th, 0, sizeof th);
+        if (!txt_hints_parse(&th, (const char *)buf, (size_t)len)) { diff++; if (!ex[0]) snprintf(ex, sizeof ex, "Port-Leser lehnt %s ab", rel); free(buf); continue; }
+        free(buf); files++;
+        if (bk && th.slot[1] && th.slot[1][0]) th.slot[1][0] ^= 0x20;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        for (int k = 0; k <= (int)strlen(bn); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)bn[k]);
+        uint32_t heap0 = g_heap, rec = SCR + 0x600u; for (int k = 0; k < 12; k += 4) WR32(&C, rec + (uint32_t)k, 0);
+        g_rom_err_armed = 1; uint32_t sp_save = C.r[15];
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; diff++; if (!ex[0]) snprintf(ex, sizeof ex, "ROM-Fehler %s in %s", g_rom_err_msg, rel); txt_hints_free(&th); g_heap = heap0; continue; }
+        { uint32_t ia[2] = { rec, SCR + 0x400u }; rom_call(0x8c094454u, ia, 2, 0, 0); }
+        g_rom_err_armed = 0;
+        for (int k = 0; k < 3; k++) {
+            char r[2100] = ""; if (RD32(&C, rec + 4u * (uint32_t)k)) rd_cstr(&C, RD32(&C, rec + 4u * (uint32_t)k), r, sizeof r);
+            char p2[2100]; snprintf(p2, sizeof p2, "%s", th.slot[k] ? th.slot[k] : "");
+            strip_crlf(r); strip_crlf(p2);
+            if (strcmp(r, p2)) { diff++; if (!ex[0]) snprintf(ex, sizeof ex, "%s Slot %d: ROM '%.60s' Port '%.60s'", rel, k, r, p2); break; }
+        }
+        txt_hints_free(&th); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   Leila-Hinweise: %d Dateien\n", files);
+    return report("FUN_8c094454 Leila-Hinweise (.TXT)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1779,6 +1820,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_HINT")) return !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
@@ -1827,6 +1869,7 @@ int main(int argc, char **argv)
     bad += !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

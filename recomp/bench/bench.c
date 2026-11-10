@@ -1056,12 +1056,185 @@ static int t_quat(void)
     return report("FUN_8c0117b8 Quaternion->Matrix vs kf_to_matrix", wsame, 1e-5, ex);
 }
 
+/* (1239) .AGD: the ROM's own tag readers (FUN_8c0c0d4c dispatches GADA/PATH/
+ * CAMS/DOOR/ITEM/LOAT/DYNO/EOF_) on every shipped .AGD, against the port's
+ * agd_parse().  The tag loop is restated here (it only matches the 4 bytes
+ * and calls the reader); CAMS is skipped by size because its reader builds
+ * live camera instances.  Captured through hooks: group names appended to
+ * the DOOR/ITEM/DYNO lists (FUN_8c070b68), path nodes (FUN_8c0a1c48),
+ * search points (FUN_8c0cf10e).  Records: DOOR 44 B at G_8c14b0a0, ITEM
+ * 12 B at G_8c150dec + positions in the returned buffer, LOAT 20 B at
+ * 0x8c242200, DYNO 12 B at G_8c14b0ac + pos/rot (24 B) in the returned
+ * buffer.  Level-flag queries (FUN_8c07100c) answer 0. */
+#include "../../src/agd_loader.h"
+#define AGD_MAXN 4096
+static char g_agd_names[4][AGD_MAXN][96]; static int g_agd_nn[4];
+static uint32_t g_agd_list[4];
+static uint32_t g_agd_nodes[256]; static int g_agd_nnode;
+static float g_agd_sp[AGD_MAXN][3]; static int g_agd_nsp;
+static void rd_cstr(SH4 *c, uint32_t a, char *out, int n) { int k = 0; for (; k < n - 1; k++) { out[k] = (char)RD8(c, a + (uint32_t)k); if (!out[k]) break; } out[k] = 0; }
+static void hk_list_init(SH4 *c) { (void)c; }
+static void hk_list_add(SH4 *c)
+{
+    for (int l = 0; l < 4; l++) if (g_agd_list[l] == c->r[4]) { if (g_agd_nn[l] < AGD_MAXN) rd_cstr(c, c->r[5], g_agd_names[l][g_agd_nn[l]++], 96); break; }
+    c->r[0] = 0;
+}
+static void hk_path_node(SH4 *c) { if (g_agd_nnode < 256) g_agd_nodes[g_agd_nnode++] = c->r[5]; c->r[0] = 0; }
+static void hk_search_pt(SH4 *c) { if (g_agd_nsp < AGD_MAXN) for (int k = 0; k < 3; k++) g_agd_sp[g_agd_nsp][k] = sh4_rf(c->r[5] + 4u * (uint32_t)k); g_agd_nsp++; c->r[0] = 0; }
+static void hk_ret_arg(SH4 *c) { c->r[0] = c->r[4]; }
+static void hk_nop(SH4 *c) { c->r[0] = 0; }
+
+static int t_agd(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a25e4u, hk_fseek); sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
+    sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
+    sh4_hook(0x8c070b18u, hk_list_init); sh4_hook(0x8c070b68u, hk_list_add);
+    sh4_hook(0x8c0a1c48u, hk_path_node); sh4_hook(0x8c0cf10eu, hk_search_pt);
+    sh4_hook(0x8c094de2u, hk_ret_arg); sh4_hook(0x8c094db6u, hk_ret_arg);
+    sh4_hook(0x8c07100cu, hk_nop); sh4_hook(0x8c070f98u, hk_nop);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*GAMEDATA*' -iname '*.AGD' | sort", assets);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("AGD-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, rom_fail = 0;
+    long n_path = 0, n_pt = 0, n_sp = 0, n_door = 0, n_item = 0, n_loat = 0, n_dyno = 0, diff = 0;
+#define AGD_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        AgdFile pf; if (!agd_parse(&pf, buf, (size_t)len)) { AGD_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        files++;
+        {   const char *bk = getenv("BENCH_AGD_BREAK");
+            if (bk) {
+                if (!strcmp(bk, "door") && pf.door_count) pf.doors[pf.door_count - 1].pos[1] += 1.0f;
+                if (!strcmp(bk, "item") && pf.item_count) pf.items[0].item_type_id ^= 1;
+                if (!strcmp(bk, "loat") && pf.loat_count) pf.loat_points[0].radius_or_id++;
+                if (!strcmp(bk, "dyno") && pf.dyno_count) pf.dyno_instances[pf.dyno_count - 1].rot[1] += 0.001f;
+                if (!strcmp(bk, "dynoname") && pf.dyno_count) pf.dyno_instances[0].object_name[0] ^= 0x20;
+                if (!strcmp(bk, "path")) for (int i = 0; i < pf.path_count; i++) if (!pf.paths[i].is_search_points && pf.paths[i].point_count) { pf.paths[i].points[0].pos[2] += 0.5f; break; }
+                if (!strcmp(bk, "sp")) for (int i = 0; i < pf.path_count; i++) if (pf.paths[i].is_search_points && pf.paths[i].point_count) { pf.paths[i].search_pos[0][0] += 0.5f; break; }
+                if (!strcmp(bk, "link")) for (int i = 0; i < pf.path_count; i++) if (!pf.paths[i].is_search_points && pf.paths[i].point_count && pf.paths[i].points[0].link_count) { pf.paths[i].points[0].links[0]++; break; }
+            }
+        }
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        memset(g_agd_nn, 0, sizeof g_agd_nn); g_agd_nnode = 0; g_agd_nsp = 0;
+        for (int l = 0; l < 4; l++) { g_agd_list[l] = SCR + 0x100u + 16u * (uint32_t)l; for (int k = 0; k < 16; k++) WR8(&C, g_agd_list[l] + (uint32_t)k, 0); }
+        uint32_t item_pos = 0, dyno_pos = 0, door_base = 0, item_base = 0, dyno_base = 0; int loat_n = 0;
+        g_rd = buf; g_rd_len = len; g_rd_pos = 4;
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; AGD_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); agd_free(&pf); free(buf); g_heap = heap0; continue; }
+        for (int guard = 0; guard < 64 && g_rd_pos + 4 <= g_rd_len; guard++) {
+            char tag[5]; memcpy(tag, buf + g_rd_pos, 4); tag[4] = 0; g_rd_pos += 4;
+            uint32_t ia[2] = { 1, 0 };
+            if (!strcmp(tag, "EOF_")) break;
+            else if (!strcmp(tag, "PATH")) rom_call(0x8c0c25a8u, ia, 1, 0, 0);
+            else if (!strcmp(tag, "CAMS")) { g_rd_pos += 8; int n = buf[g_rd_pos] | buf[g_rd_pos + 1] << 8; g_rd_pos += 2 + 120L * n; }
+            else if (!strcmp(tag, "DOOR")) { ia[1] = g_agd_list[0]; rom_call(0x8c0c1c10u, ia, 2, 0, 0); door_base = RD32(&C, 0x8c14b0a0u); }
+            else if (!strcmp(tag, "ITEM")) { ia[1] = g_agd_list[1]; rom_call(0x8c0c19d0u, ia, 2, 0, 0); item_pos = C.r[0]; item_base = RD32(&C, 0x8c150decu); }
+            else if (!strcmp(tag, "LOAT")) { rom_call(0x8c0c1864u, ia, 1, 0, 0); loat_n = (int)RD16(&C, 0x8c2421fcu); }
+            else if (!strcmp(tag, "DYNO")) { ia[1] = g_agd_list[2]; rom_call(0x8c0c1de8u, ia, 2, 0, 0); dyno_pos = C.r[0]; dyno_base = RD32(&C, 0x8c14b0acu); }
+            else { AGD_BAD("unbekanntes Tag '%s' in %s @%ld", tag, bn, g_rd_pos - 4); break; }
+        }
+        g_rom_err_armed = 0;
+        /* DOOR */
+        if (pf.door_count && !door_base) AGD_BAD("%s: DOOR im Port, nicht im ROM", bn);
+        for (int i = 0; door_base && i < pf.door_count; i++, n_door++) {
+            const AgdDoorInstance *d = &pf.doors[i]; uint32_t r = door_base + 44u * (uint32_t)i;
+            if (RD16(&C, r) != d->field0 || RD8(&C, r + 2) != d->field2 || RD8(&C, r + 0x1e) != d->fieldX || RD16(&C, r + 10) != d->field_a)
+                AGD_BAD("%s DOOR %d: Felder ROM %u/%u/%u/%u Port %u/%u/%u/%u", bn, i, RD16(&C, r), RD8(&C, r + 2), RD8(&C, r + 0x1e), RD16(&C, r + 10), d->field0, d->field2, d->fieldX, d->field_a);
+            if (d->has_extra && (RD16(&C, r + 6) != d->extra[0] || RD16(&C, r + 8) != d->extra[1])) AGD_BAD("%s DOOR %d: extra", bn, i);
+            for (int k = 0; k < 3; k++) if (sh4_rf(r + 16u + 4u * (uint32_t)k) != d->pos[k]) { AGD_BAD("%s DOOR %d pos[%d] ROM %g Port %g", bn, i, k, sh4_rf(r + 16u + 4u * (uint32_t)k), d->pos[k]); break; }
+        }
+        /* group names: the port copies the group's name into each instance; the ROM lists it once per group */
+        {   const char *pn[3][AGD_MAXN]; int pc[3] = { 0, 0, 0 };
+            for (int i = 0; i < pf.door_count; i++) if (!i || strcmp(pf.doors[i].mesh_name, pf.doors[i - 1].mesh_name) || RD8(&C, door_base + 44u * (uint32_t)i + 3)) if (!door_base || RD8(&C, door_base + 44u * (uint32_t)i + 3)) pn[0][pc[0]++] = pf.doors[i].mesh_name;
+            for (int i = 0; i < pf.dyno_count; i++) if (!dyno_base || RD8(&C, dyno_base + 12u * (uint32_t)i + 8)) pn[2][pc[2]++] = pf.dyno_instances[i].object_name;
+            for (int l = 0; l < 3; l += 2) {
+                if (pc[l] != g_agd_nn[l]) AGD_BAD("%s %s: Gruppen ROM %d Port %d", bn, l ? "DYNO" : "DOOR", g_agd_nn[l], pc[l]);
+                for (int g = 0; g < pc[l] && g < g_agd_nn[l]; g++) if (strcmp(pn[l][g], g_agd_names[l][g])) { AGD_BAD("%s Gruppenname ROM '%s' Port '%s'", bn, g_agd_names[l][g], pn[l][g]); break; }
+            }
+            /* ITEM groups: each name in the ROM list must be the item_name of the instances in order */
+            int gi = 0; for (int i = 0; i < pf.item_count; i++) if (!i || strcmp(pf.items[i].item_name, pf.items[i - 1].item_name)) gi++;
+            if (pf.item_count && g_agd_nn[1] < 1) AGD_BAD("%s ITEM: keine Gruppen im ROM", bn);
+            int k = 0; for (int i = 0; i < pf.item_count && k < g_agd_nn[1]; i++) {
+                if (strcmp(pf.items[i].item_name, g_agd_names[1][k]) && k + 1 < g_agd_nn[1] && !strcmp(pf.items[i].item_name, g_agd_names[1][k + 1])) k++;
+                if (strcmp(pf.items[i].item_name, g_agd_names[1][k])) { AGD_BAD("%s ITEM %d Name ROM '%s' Port '%s'", bn, i, g_agd_names[1][k], pf.items[i].item_name); break; }
+            }
+            (void)gi;
+        }
+        /* ITEM */
+        for (int i = 0; item_base && i < pf.item_count; i++, n_item++) {
+            const AgdItemInstance *it = &pf.items[i]; uint32_t r = item_base + 12u * (uint32_t)i;
+            if (RD16(&C, r) != it->item_type_id || RD16(&C, r + 4) != it->field2 || RD8(&C, r + 6) != it->field1)
+                AGD_BAD("%s ITEM %d: ROM %u/%u/%u Port %u/%u/%u", bn, i, RD16(&C, r), RD16(&C, r + 4), RD8(&C, r + 6), it->item_type_id, it->field2, it->field1);
+            for (int k = 0; k < 3; k++) if (sh4_rf(item_pos + 12u * (uint32_t)i + 4u * (uint32_t)k) != it->pos[k]) { AGD_BAD("%s ITEM %d pos[%d]", bn, i, k); break; }
+        }
+        if (pf.item_count && !item_base) AGD_BAD("%s: ITEM nur im Port", bn);
+        /* LOAT */
+        if (loat_n != pf.loat_count) AGD_BAD("%s LOAT: ROM %d Port %d", bn, loat_n, pf.loat_count);
+        for (int i = 0; i < pf.loat_count && i < loat_n; i++, n_loat++) {
+            const AgdLoatPoint *lp = &pf.loat_points[i]; uint32_t r = 0x8c242200u + 20u * (uint32_t)i;
+            for (int k = 0; k < 3; k++) if (sh4_rf(r + 4u * (uint32_t)k) != lp->pos[k]) { AGD_BAD("%s LOAT %d pos[%d] ROM %g Port %g", bn, i, k, sh4_rf(r + 4u * (uint32_t)k), lp->pos[k]); break; }
+            if (sh4_rf(r + 12) != (float)lp->radius_or_id * (float)lp->radius_or_id) AGD_BAD("%s LOAT %d: Radius^2 ROM %g Port %u", bn, i, sh4_rf(r + 12), lp->radius_or_id);
+            if (getenv("BENCH_AGD_TRACE") && i == 0) printf("   %s LOAT[0] +0x10 = %08x (Port flag %u)\n", bn, RD32(&C, r + 16), lp->flag);
+        }
+        /* DYNO */
+        for (int i = 0; dyno_base && i < pf.dyno_count; i++, n_dyno++) {
+            const AgdDynoInstance *dy = &pf.dyno_instances[i]; uint32_t r = dyno_base + 12u * (uint32_t)i, q = dyno_pos + 24u * (uint32_t)i;
+            if (RD16(&C, r) != dy->id || RD8(&C, r + 2) != dy->field1) AGD_BAD("%s DYNO %d: id/Flaggen ROM %u/%u Port %u/%u", bn, i, RD16(&C, r), RD8(&C, r + 2), dy->id, dy->field1);
+            for (int k = 0; k < 3; k++) {
+                if (sh4_rf(q + 4u * (uint32_t)k) != dy->pos[k]) { AGD_BAD("%s DYNO %d pos[%d]", bn, i, k); break; }
+                float rd = sh4_rf(q + 12u + 4u * (uint32_t)k), pd = dy->rot[k] * 57.29578f;
+                if (fabsf(rd - pd) > 1e-5f * (1.0f + fabsf(pd))) { AGD_BAD("%s DYNO %d rot[%d] ROM %g Grad Port %g rad", bn, i, k, rd, dy->rot[k]); break; }
+            }
+        }
+        if (pf.dyno_count && !dyno_base) AGD_BAD("%s: DYNO nur im Port", bn);
+        /* PATH: normal paths in order, then the search points */
+        int pn_norm = 0, sp_port = 0;
+        for (int i = 0; i < pf.path_count; i++) {
+            const AgdPath *pa = &pf.paths[i]; n_path++;
+            if (pa->is_search_points) {
+                for (int k = 0; k < pa->point_count; k++, sp_port++, n_sp++) {
+                    if (sp_port >= g_agd_nsp) { AGD_BAD("%s Suchpunkte: ROM nur %d", bn, g_agd_nsp); break; }
+                    for (int c2 = 0; c2 < 3; c2++) if (g_agd_sp[sp_port][c2] != pa->search_pos[k][c2]) { AGD_BAD("%s Suchpunkt %d[%d]", bn, k, c2); break; }
+                }
+                continue;
+            }
+            if (pn_norm >= g_agd_nnode) { AGD_BAD("%s PATH %s: im ROM kein Knoten", bn, pa->name); continue; }
+            uint32_t nd = g_agd_nodes[pn_norm++];
+            char rn[96]; rd_cstr(&C, RD32(&C, nd), rn, 96);
+            if (strcmp(rn, pa->name)) AGD_BAD("%s PATH-Name ROM '%s' Port '%s'", bn, rn, pa->name);
+            int rcount = RD16(&C, nd + 4);
+            if (rcount != pa->point_count) { AGD_BAD("%s PATH %s: Punkte ROM %d Port %d", bn, pa->name, rcount, pa->point_count); continue; }
+            uint32_t pts = RD32(&C, nd + 8);
+            for (int k = 0; k < rcount; k++, n_pt++) {
+                const AgdPathPoint *pp = &pa->points[k]; uint32_t e = pts + 24u * (uint32_t)k;
+                int bad = 0;
+                for (int c2 = 0; c2 < 3; c2++) if (sh4_rf(e + 4u * (uint32_t)c2) != pp->pos[c2]) bad = 1;
+                if (RD32(&C, e + 12) != pp->field || RD16(&C, e + 16) != pp->link_count) bad = 1;
+                uint32_t lk = RD32(&C, e + 20);
+                for (int c2 = 0; !bad && c2 < pp->link_count; c2++) if (RD16(&C, lk + 2u * (uint32_t)c2) != pp->links[c2]) bad = 1;
+                if (bad) { AGD_BAD("%s PATH %s Punkt %d", bn, pa->name, k); break; }
+            }
+        }
+        if (pn_norm != g_agd_nnode) AGD_BAD("%s PATH: ROM %d Knoten, Port %d", bn, g_agd_nnode, pn_norm);
+        if (sp_port != g_agd_nsp) AGD_BAD("%s Suchpunkte ROM %d Port %d", bn, g_agd_nsp, sp_port);
+        if (getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1' && pf.door_count) AGD_BAD("Kontrollarm %s", bn);
+        agd_free(&pf); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   AGD: %d Dateien; PATH %ld (Punkte %ld, Suchpunkte %ld), DOOR %ld, ITEM %ld, LOAT %ld, DYNO %ld; ROM-Fehler %d\n",
+           files, n_path, n_pt, n_sp, n_door, n_item, n_loat, n_dyno, rom_fail);
+    return report("FUN_8c0c0d4c AGD-Tagleser", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
     if (sh4_init(rom)) { fprintf(stderr, "ROM %s nicht lesbar\n", rom); return 1; }
     sh4_reset_cpu(&C);
     if (getenv("BENCH_AOA_VALUES")) return !t_aoa_values(getenv("BENCH_AOA_VALUES"));
+    if (getenv("BENCH_AGD")) return !t_agd(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AOA") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bcf24u; setenv("BENCH_AOB", getenv("BENCH_AOA"), 1); }
     if (getenv("BENCH_ASW") && !getenv("BENCH_AOB")) { g_load_entry = 0x8c0bc854u; setenv("BENCH_AOB", getenv("BENCH_ASW"), 1); }
     if (getenv("BENCH_AOB")) {   /* (1220) BENCH_AOB=<file.AOB>[:<file2>...]: ROM tag trace only */
@@ -1089,6 +1262,7 @@ int main(int argc, char **argv)
     bad += !t_quat();
     bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
+    bad += !t_agd(argc > 2 ? argv[2] : "../assets");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

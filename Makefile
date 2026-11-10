@@ -80,6 +80,7 @@ SRC_OBJS = \
     src/letterbox.o \
     src/fmv_player.o \
     src/agd_loader.o \
+    src/agd_parse.o \
     src/loat_marker.o \
     src/laser_sight.o \
     src/bike_drive.o \

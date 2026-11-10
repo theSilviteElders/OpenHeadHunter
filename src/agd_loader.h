@@ -199,6 +199,9 @@ typedef struct {
 // On failure, file is left zeroed (safe to agd_free() a failed load).
 int  agd_load(AgdFile *file, const uint8_t *data, size_t size);
 
+// (1239) The parse alone (src/agd_parse.c), without publishing cameras.
+int  agd_parse(AgdFile *file, const uint8_t *data, size_t size);
+
 // Convenience wrapper: reads the whole file at `path` and calls agd_load().
 int  agd_load_file(AgdFile *file, const char *path);
 

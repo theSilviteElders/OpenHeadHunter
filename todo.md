@@ -70255,3 +70255,39 @@ Regression err=0.
 - Ist der Seitenabstand zur Spurlinie größer als 10, wird `+0x50 = 1` gesetzt, und der Lenkanteil rampt hoch: `+0x58` zählt bis 10, `+0x5c` += 0,1·(…). Darunter wird die Flagge wieder 0 (dabei `+0xf8 = 0`).
 - Ein Auto im Spurwechsel ist damit für alle Autos seiner Straße ein Kandidat, ganz gleich welche Spur.
 - Der Port setzt die Spur sofort (`car_pick_lane`, kein seitliches Einfädeln). Der Fall kann im Port nicht auftreten und bleibt ungebaut, bis das Einfädeln gebaut ist.
+
+## (1239) Prüfstand: die sechs AGD-Tagleser des ROMs gegen den Port -- 80 Dateien, alle Sätze gleich; der Leseteil liegt jetzt in `agd_parse.c`
+
+**Umbau:**
+- Der reine Leseteil von `agd_loader.c` (Tagleser, `agd_free`, jetzt `agd_parse()`) liegt in **`src/agd_parse.c`**, ohne Spielabhängigkeiten.
+- `agd_load()` bleibt die Hülle: `agd_parse()` und danach die Kameras veröffentlichen.
+- `Makefile`: `src/agd_parse.o`. Das Spielverhalten ist unverändert (Regression, HQ lädt 25 Kameras und 10 LOAT-Punkte wie vorher).
+
+**ROM** (FUN_8c0c0d4c):
+- Tagtabelle 0x8c13df78 = GADA, PATH, CAMS, DOOR, ITEM, LOAT, DYNO, EOF_.
+- Leser:
+
+| Tag | Leser | Ablage |
+|---|---|---|
+| PATH | FUN_8c0c25a8 | Knoten {Name, u16 Zahl, Punkte} über FUN_8c0a1c48 in die Tabelle 0x8c24fa04; Punkt 24 B {Lage, u32, u16 Linkzahl, Links}. `Path_SearchPoints` je Punkt an FUN_8c0cf10e(1, Lage), die u16-Liste wird übersprungen |
+| CAMS | FUN_8c0c2006 | baut sofort Kamera-Instanzen (0x8c2051d0 …) |
+| DOOR | FUN_8c0c1c10 | 44 B je Tür ab `G_8c14b0a0`: +0 u16, +2 u8, +3 erster der Gruppe, +6 u16[2] (wenn +2 ≠ 1), +0xa u16, +0x10 Lage, +0x1e u8 |
+| ITEM | FUN_8c0c19d0 | 12 B ab `G_8c150dec`: +0 Typ, +4 u16, +6 u8, +7 Platzierungsklasse (aus Flagge 0x50); Lagen in eigenem Puffer (Rückgabe) |
+| LOAT | FUN_8c0c1864 | Zahl → `G_8c2421fc`; je Punkt 20 B nach 0x8c242200 + 20·i: Lage, Radius² (float). Das Flaggenbyte geht nur in die Levelflaggen (FUN_8c070f98(48/64, …)); Wort +0x10 ist **uninitialisierter Stapel** (z. B. 0x31303030 = Text aus VERS) |
+| DYNO | FUN_8c0c1de8 | 12 B ab `G_8c14b0ac`: +0 Kennung, +2 Flaggen, +8 erster der Gruppe; Lage + Drehung (Grad, × 57,29578) je 24 B in eigenem Puffer |
+
+- Gruppennamen von DOOR/ITEM/DYNO hängt FUN_8c070b68 an Listen.
+
+**Prüfstand** (`t_agd`, auch einzeln `BENCH_AGD=1`):
+- Die Tagschleife ist nachgebildet, CAMS wird über seine Größe übersprungen.
+- Hooks fangen Listen, Pfadknoten und Suchpunkte. Levelflaggen-Abfragen antworten 0.
+- Der Port liest mit `agd_parse()`.
+
+**Ergebnis** über alle 80 .AGD auf cd1:
+- 281 Pfade mit 6583 Punkten (Lage, Feld, Links), 459 Suchpunkte, 273 Türen, 184 Gegenstände, 277 LOAT-Punkte (Lage, Radius²) und 1065 DYNO-Instanzen (Kennung, Flaggen, Lage, Drehung).
+- Alle Gruppennamen gleich. **0 Abweichungen**, 0 ROM-Fehler.
+- **Kontrollarme** `BENCH_AGD_BREAK=door|item|loat|dyno|dynoname|path|sp|link` verfälschen je eine Feldklasse auf der Port-Seite; jeder wird erkannt (41–75 Abweichungen). `BENCH_BREAK=1` wird ebenfalls erkannt.
+
+**Nicht verglichen:**
+- CAMS (der ROM-Leser braucht die Kameralaufzeit). Die Lesereihenfolge des ROMs passt aber zur Feldfolge des Ports: Ziel, Vektor b, Platz, Typ, vec_c → FUN_8c0336c4, f11/f12 → FUN_8c0338dc.
+- Die ITEM-Platzierungsklasse (+7), die im Port nicht abgebildet ist.

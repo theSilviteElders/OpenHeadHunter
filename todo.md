@@ -70477,3 +70477,38 @@ Regression err=0, Kampftest 10.
 - AOB, ASW mit BSPG/GBSP/LGTS/ROAS/TL, AOA, AGD, ACT, PPF, AAD, CANI, ACM, Untertitel, Leila-Hinweise, AMA, AVT und SEQ;
 - alle gleich bis auf die dokumentierten, bewussten Abweichungen (Vorzeichen der ACT-Normale, 143 Splitterpolygone, `\r` in Untertiteln, Tag-19-Pseudozeile).
 - Offen bleibt nur das .TXT-Dokumentformat, das das ROM erst beim Zeichnen deutet.
+
+## (1252) Die zwei ROM-Baumläufe der .ACT-Strecke nachgebaut und gemessen (`act_query_segment_rom`); welcher gilt, hängt am Dispatcher und Modus des Aufrufers -- die allgemeine Abfrage bleibt vorerst unverändert
+
+**ROM** (aus den Opcodes; Containment FUN_8c0a06f4 nach (191)):
+- **FUN_8c045f7c** (rec, start, end, baum, [knoten]): An inneren Knoten werden die Endpunkte eingeordnet (d ≥ 0 → positiv).
+  - Ganz auf einer Seite: nur das Kind dort (+0x14 positiv, +0x16 negativ).
+  - Durchstoßen: Schnitt an der Ebene, **zuerst** das Kind auf der Seite des Startpunkts mit (Start, Schnitt), **nur wenn nichts gefunden** das andere mit (Schnitt, Ende).
+  - Blatt: kein Treffer ohne Flaggenbit 2 (`flag_a`) und ohne Kategoriemaske. Dann alle Polygone gegen den **Startpunkt**, danach alle gegen den **Endpunkt**; Treffer = |n·p + d| < 0,1 und p im Polygon. Der Trefferpunkt ist dieser Endpunkt; der erste Treffer gewinnt.
+- **FUN_8c046664** (rec, ursprung, start, ende, [baum, knoten]): dieselbe Gestalt, dazu **einseitig**. Ein Polygon zählt nur, wenn der ursprüngliche Start in ROM-Vorzeichen nicht hinter seiner Ebene liegt.
+- **Dispatcher** (`docs/formats.md`):
+  - FUN_8c046e96: Modus 1 → zweiseitig, Modus 2/3/5 → einseitig.
+  - FUN_8c0470da: Modus 1/3 → zweiseitig, Modus 2/4 → einseitig.
+
+**Prüfstand** `t_actq` (`BENCH_ACTQ=1`, `BENCH_ACTQ_MODE=1|3`, `BENCH_ACTQ_OLD=1`):
+- 11 Kollisionsbäume, 22 000 Strecken (¾ quer durch echte Polygone, ¼ frei).
+- Gezählt wird, wo ROM und Port verschieden urteilen (nur einer trifft, oder beide mehr als 1 auseinander):
+
+| ROM-Lauf | alter Port-Weg (Strahl/Dreieck, nächster Treffer) | `act_query_segment_rom` |
+|---|---|---|
+| FUN_8c045f7c (zweiseitig) | 78 | **8** |
+| FUN_8c046664 (einseitig) | **11 884** | **2** |
+
+- Die Reste sind streifende Strecken bei Koordinaten um 100 000, wo die float-Auflösung (≈ 0,008) an die 0,1-Schwelle heranreicht.
+
+**Gebaut** (`act_loader.c/.h`):
+- `act_query_segment_rom(baum, a, b, maske, modus, out)`: Modus 1 = zweiseitig, sonst einseitig.
+- `act_query_segment[_masked]` bleibt der alte Strahl/Dreieck-Weg. `HH_ACT_QUERY_ROM=1|2` erzwingt zum Messen den zwei- bzw. einseitigen ROM-Lauf für alle Aufrufer.
+
+**Warum nicht global umgestellt:**
+- Probeweise war der zweiseitige Lauf global Vorgabe: S05_LAB Bild 400 zeigte 6900 andere Pixel, alle im roten Licht. Ursache war `searchlight_ray` (`game_main.c`).
+- Der Scheinwerfer fragt im ROM über **FUN_8c0470da Modus 3**, also zweiseitig, plus dynamische Objekte und Entfernungsentscheid. Der Port wirft dafür eine selbstgewählte Strahllänge von 20 000.
+- Jeder Aufrufer braucht erst seinen Dispatcher und Modus aus dem ROM; der einseitige Lauf weicht vom alten Weg in mehr als der Hälfte der Strecken ab.
+- Spiel nach dem Rückbau: Bild gleich dem alten Weg (0 Pixel), Regression err=0.
+
+**Nächster Schritt:** Die rund 20 Port-Aufrufer von `asb_collision_query_segment`/`act_query_segment` (Kamera, Wandschub, Geschosse, Sichtlinie, Bodenanhaftung, Scheinwerfer, Ton) je ihrem ROM-Gegenstück zuordnen (Dispatcher, Modus, Maske) und dann einzeln auf `act_query_segment_rom` umstellen.

@@ -70665,3 +70665,23 @@ Regression err=0, Kampftest 10.
 - `HH_CAM_QLOG=1` und `HH_CAM_QDIFF=1` (`camera_script.c`).
 
 Regression err=0.
+
+## (1259) Die übrigen `_cam`-Abfragen auf die ROM-Läufe umgestellt (alle mit Maske 0x80)
+
+**ROM** (alle Masken mit einem Skript ausgelesen, `.claude/work/dispatch_masks.txt`): Jeder Kameraaufruf ist `FUN_8c0470da(*0x8c148ce4, ., ., MODUS, rec)` mit rec+0x28 = 0x80.
+
+| ROM-Funktion | Kamera | Aufrufe | Modus |
+|---|---|---|---|
+| FUN_8c035568 | Wandkamera | 0x8c035720, 0x8c035786 | 1 |
+| FUN_8c035c08 | Zielkamera | 0x8c036328, 0x8c03638a | 2 |
+| FUN_8c036f40 | gemeinsamer Durchlauf | 0x8c0372ac | 1 |
+
+**Gebaut:** `cs_cam_q(a, b, modus, h)` in `camera_script.c` für `mode11_step`, `mode10_step` und den gemeinsamen Durchlauf. Derselbe Schalter `HH_CAM_ROM=0` stellt den alten Weg wieder her.
+- Die Port-Abweichung t > 0,05 im gemeinsamen Durchlauf bleibt bestehen.
+- Die Verfolgerkamera in `game_main.c` ist eine Port-Eigenkonstruktion und bleibt unverändert.
+
+**Gemessen:** Bild 400, neu gegen alt: LICENCE_B01 0 Pixel, S22_GS 59 Pixel (nur die FPS-Ziffer). Regression err=0.
+
+**Offen:**
+- Die Wandkamera ist nur mit gehaltenem Y zu sehen; dort ist nicht eigens gemessen.
+- Die Laufkollision des Helden, siehe (1257).

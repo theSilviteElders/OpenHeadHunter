@@ -82,6 +82,20 @@ void camera_script_set_band(float a, float b, float c)
  * garage entrance of S37_39_MALL_STAIRS the anchor went through the door
  * into the garage, which that level does not contain (a white void).
  * HH_CAM_DYN=0 = alt. */
+/* (1259) the other _cam callers, read with the same script as (1253)
+ * (.claude/work/dispatch_masks.txt): all FUN_8c0470da(*0x8c148ce4, ., ., MODE,
+ * rec) with rec+0x28 = 0x80 -- wall camera FUN_8c035568 mode 1
+ * (0x8c035720/0x8c035786), aim camera FUN_8c035c08 mode 2 (0x8c036328/
+ * 0x8c03638a), the common pass FUN_8c036f40 mode 1 (0x8c0372ac).  Mode 1 at
+ * this dispatcher = the two-sided walk, mode 2 = the one-sided one.
+ * HH_CAM_ROM=0 = the old ray test (all categories), as for the anchor. */
+static int cs_cam_q(const float a[3], const float b[3], int mode, ActHit *h)
+{
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_CAM_ROM"); rom = !(e && e[0] == '0'); }
+    return rom ? asb_camera_query_segment_rom(a, b, mode, 0x80u, h) : asb_camera_query_segment(a, b, h);
+}
+
 static int cam_query_mode2(const float a[3], const float b[3], ActHit *h)
 {
     /* (1254) FUN_8c0470da(_cam, a, b, MODE 2, rec+0x28 = 0x80) -> the
@@ -658,7 +672,7 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
     float A[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
     float B[3] = { A[0] + n[0] * 100.0f, A[1] + n[1] * 100.0f, A[2] + n[2] * 100.0f };
     ActHit h;
-    if (asb_camera_query_segment(A, B, &h)) {
+    if (cs_cam_q(A, B, 1, &h)) {
         float hn[3] = { h.normal[0], h.normal[1], h.normal[2] };
         float l = sqrtf(hn[0] * hn[0] + hn[1] * hn[1] + hn[2] * hn[2]);
         if (l > 1e-6f) { hn[0] /= l; hn[1] /= l; hn[2] /= l; }
@@ -668,7 +682,7 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
         }
         for (int i = 0; i < 3; i++) A[i] = h.point[i] + hn[i];
     }
-    if (asb_camera_query_segment(A, P, &h)) memcpy(P, h.point, sizeof(P));
+    if (cs_cam_q(A, P, 1, &h)) memcpy(P, h.point, sizeof(P));
     memcpy(k->goal, P, sizeof(k->goal));
     look_at_euler(P, T, k->goal_rot);
 }
@@ -704,7 +718,7 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
     float anchor_y = hero_pos[1] + hero_crouch_head_height();
     T[1] = anchor_y + 20.0f;
     ActHit h;
-    if (asb_camera_query_segment(Sp, E, &h)) {
+    if (cs_cam_q(Sp, E, 2, &h)) {
         float hn[3] = { h.normal[0], h.normal[1], h.normal[2] };
         float l = sqrtf(hn[0] * hn[0] + hn[1] * hn[1] + hn[2] * hn[2]);
         if (l > 1e-6f) { hn[0] /= l; hn[1] /= l; hn[2] /= l; }
@@ -713,7 +727,7 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
         }
         for (int i = 0; i < 3; i++) E[i] = h.point[i] + hn[i];
         float B[3] = { E[0], anchor_y + 100.0f, E[2] };
-        if (!asb_camera_query_segment(Sp, B, &h)) E[1] = anchor_y + 100.0f;
+        if (!cs_cam_q(Sp, B, 2, &h)) E[1] = anchor_y + 100.0f;
         static int said = 0;
         if (said < 4 && getenv("HH_CAMSCRIPT_TRACE")) { said++;
             fprintf(stderr, "[camscript] run camera: _cam hit t %.2f -> eye (%.0f, %.0f, %.0f)\n", h.t, E[0], E[1], E[2]); }
@@ -997,7 +1011,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
          * hugging the gate wall gave t = 0.01), not an occluder between
          * him and the eye; the DC's FUN_8c0470da (mode 1) is not read
          * closely enough to know how it treats that case. */
-        if (asb_camera_query_segment(a, k->eye, &hit) && hit.t > 0.05f) {
+        if (cs_cam_q(a, k->eye, 1, &hit) && hit.t > 0.05f) {
             static int said = 0;
             if (said < 6) { said++;
                 fprintf(stderr, "[camscript] slot %d: the _cam layer between hero (%.0f, %.0f, %.0f) and the eye (%.0f, %.0f, %.0f): hit t %.2f at (%.0f, %.0f, %.0f) n (%.2f, %.2f, %.2f), poly %d\n",

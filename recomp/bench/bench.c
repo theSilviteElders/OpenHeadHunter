@@ -1532,6 +1532,68 @@ static int t_aad(const char *assets)
     return report("FUN_8c0209a8 AAD-Manifeste", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1245) Camera paths (.AOA with CANI): ROM FUN_8c037828(name) on all 41
+ * cd1 files (extracted from the AHFs into .claude/work/ahfx) against the
+ * port's cani_parse_memory().  Record at 0x8c205618 + 16*i: {key count,
+ * positions (12 B per key), rotations (12 B per key)}; with the 60 Hz flag
+ * DAT_8c149f5c = 1 the ROM keeps the first block, with 0 it seeks past it
+ * -> compare against the port's blocks[0] / blocks[1]. */
+#include "../../src/cani_loader.h"
+/* cani_loader.c's playback half talks to the engine camera; the parse
+ * never calls these -- link-only stand-ins with the real signatures */
+Camera *camera_get_active(void) { return NULL; }
+int   camera_set_type(Camera *cam, int type) { (void)cam; (void)type; return 0; }
+void  camera_look_at(Camera *cam, const float pos[3], const float target[3], const float up[3]) { (void)cam; (void)pos; (void)target; (void)up; }
+void  camera_set_path_hook(CameraPathHook hook) { (void)hook; }
+static int t_cani(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a25e4u, hk_fseek);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*CAMERAANIMATION*' -iname '*.AOA' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("CANI-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, rom_fail = 0, two = 0; long keys = 0, diff = 0;
+    const char *bk = getenv("BENCH_CANI_BREAK");
+#define CANI_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        static CaniPath cp; memset(&cp, 0, sizeof cp);
+        if (cani_parse_memory(buf, (int)len, bn, &cp) != 0) { CANI_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        free(buf); files++; two += cp.block_count > 1;
+        if (bk && cp.block_count && cp.blocks[0].key_count) cp.blocks[cp.block_count - 1].keys[0].raw_rot[1] += 0.001f;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        for (int hz = 1; hz >= 0; hz--) {
+            int blk = hz ? 0 : (cp.block_count > 1 ? 1 : 0);
+            uint32_t heap0 = g_heap, sp_save = C.r[15];
+            WR32(&C, 0x8c1488ccu, 0); WR32(&C, 0x8c149f5cu, (uint32_t)hz);
+            g_rom_err_armed = 1;
+            if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; CANI_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); g_heap = heap0; continue; }
+            { uint32_t ia[1] = { SCR + 0x400u }; rom_call(0x8c037828u, ia, 1, 0, 0); }
+            g_rom_err_armed = 0;
+            uint32_t rec = 0x8c205618u;
+            int n = (int)RD32(&C, rec);
+            const CaniBlock *pb = &cp.blocks[blk];
+            if (n != pb->key_count) { CANI_BAD("%s (%d Hz) Schluessel ROM %d Port %d", bn, hz ? 60 : 50, n, pb->key_count); g_heap = heap0; continue; }
+            uint32_t P = RD32(&C, rec + 4), R = RD32(&C, rec + 8);
+            for (int k = 0; k < n; k++, keys++) {
+                int bad = 0;
+                for (int c2 = 0; c2 < 3; c2++) {
+                    if (sh4_rf(P + 12u * (uint32_t)k + 4u * (uint32_t)c2) != pb->keys[k].raw_pos[c2]) bad = 1;
+                    if (sh4_rf(R + 12u * (uint32_t)k + 4u * (uint32_t)c2) != pb->keys[k].raw_rot[c2]) bad = 2;
+                }
+                if (bad) { CANI_BAD("%s (%d Hz) Schluessel %d: %s", bn, hz ? 60 : 50, k, bad == 1 ? "Lage" : "Drehung"); break; }
+            }
+            g_heap = heap0;
+        }
+    }
+    pclose(pl);
+    printf("   CANI: %d Kamerafahrten (%d mit zweitem Block), %ld Schluessel in 60 und 50 Hz verglichen; ROM-Fehler %d\n", files, two, keys, rom_fail);
+    return report("FUN_8c037828 Kamerafahrten (CANI)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1542,6 +1604,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
         float A[3] = { 1, 0, 0 }, B[3] = { 0, 1, 0 }, V[3] = { 3, 0, 4 };
         put3(SCR, A); put3(SCR + 16, B); put3(SCR + 48, V);
@@ -1584,6 +1647,7 @@ int main(int argc, char **argv)
     bad += !t_act(argc > 2 ? argv[2] : "../assets");
     bad += !t_ppf(argc > 2 ? argv[2] : "../assets");
     bad += !t_aad(argc > 2 ? argv[2] : "../assets");
+    bad += !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

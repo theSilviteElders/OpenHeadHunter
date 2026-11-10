@@ -406,11 +406,18 @@ static int peek_sphere_blocked(const GameObject *jack, const float to[3])
     if (on < 0) { const char *e = getenv("HH_PEEK_SPHERE"); on = !(e && e[0] == '0'); }
     if (!on) return 0;
     float c[3] = { to[0], to[1] + 100.0f, to[2] };
+    /* (1256) the geometry half is now the ROM's own sphere walk FUN_8c0440b0
+     * (r 40, mask 0x100 -- act_query_sphere_rom, bench t_acts); the object
+     * hulls (FUN_8c03fef8) keep the eight probes.  HH_PEEK_SPHERE_ROM=0 =
+     * the eight probes for both. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_PEEK_SPHERE_ROM"); rom = !(e && e[0] == '0'); }
+    if (rom && asb_collision_sphere_rom(c, 40.0f, 0x100u)) return 1;
     for (int i = 0; i < 8; i++) {
         float ang = (float)i * 3.14159265f / 4.0f;
         float b[3] = { c[0] + sinf(ang) * 40.0f, c[1], c[2] + cosf(ang) * 40.0f };
         ActHit h;
-        if (asb_collision_query_segment(c, b, &h)) return 1;
+        if (!rom && asb_collision_query_segment(c, b, &h)) return 1;
         float t, n[3];                       /* (1055) and the object hulls */
         if (hero_dyn_hull_hit(jack, c, b, &t, n)) return 1;
     }

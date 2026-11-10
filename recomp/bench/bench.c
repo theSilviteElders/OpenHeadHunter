@@ -2079,6 +2079,53 @@ static int t_actq(const char *assets)
     return report("FUN_8c045f7c Strecke gegen .ACT", (double)(rom_only + port_only + far), 0, ex);
 }
 
+/* (1256) The SPHERE query: ROM FUN_8c0440b0(tree, node, centre, mask, r)
+ * against act_query_sphere_rom.  Spheres near random polygons (offset along
+ * the normal by up to 1.5 r, sideways jitter) and free ones in the box;
+ * radius 10..80; mask 0x100 (the hero's) or 0xffff. */
+static int t_acts(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    const char *files_env = getenv("BENCH_ACTQ_FILES");
+    char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%%d==1'", assets, files_env ? atoi(files_env) : 8);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("ACT-Kugel", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[500] = ""; int files = 0;
+    long n = 0, both = 0, none = 0, rom_only = 0, port_only = 0;
+    int per = getenv("BENCH_ACTQ_N") ? atoi(getenv("BENCH_ACTQ_N")) : 2000;
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len) || pt.poly_count == 0) { free(buf); continue; }
+        uint32_t heap0 = g_heap; uint32_t root = rom_act_tree(buf, len); files++;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (int i = 0; i < pt.point_count; i++) for (int k = 0; k < 3; k++) { if (pt.points[i][k] < lo[k]) lo[k] = pt.points[i][k]; if (pt.points[i][k] > hi[k]) hi[k] = pt.points[i][k]; }
+        for (int q = 0; q < per; q++, n++) {
+            float c[3], r = urand(10.0f, 80.0f); unsigned mask = (q & 1) ? 0x100u : 0xffffu;
+            if (q % 4 != 3) {
+                const ActPolygon *po = &pt.polys[(int)urand(0, (float)pt.poly_count - 0.01f)];
+                if (po->vert_count < 3) { q--; continue; }
+                int v = (int)urand(0, (float)po->vert_count - 0.01f);
+                float m[3] = { 0, 0, 0 }; for (int w = 0; w < po->vert_count; w++) for (int k = 0; k < 3; k++) m[k] += pt.points[po->indices[w]][k] / po->vert_count;
+                float f = urand(0.0f, 1.3f), off = urand(-1.5f, 1.5f) * r;   /* between centroid and a corner, past it */
+                for (int k = 0; k < 3; k++) c[k] = m[k] + (pt.points[po->indices[v]][k] - m[k]) * f + po->normal[k] * off;
+            } else for (int k = 0; k < 3; k++) c[k] = urand(lo[k], hi[k]);
+            put3(SCR + 0x740u, c);
+            uint32_t ia[4] = { root, RD32(&C, root + 12), SCR + 0x740u, mask };
+            rom_call(0x8c0440b0u, ia, 4, &r, 1);
+            int rr = C.r[0] != 0, p = act_query_sphere_rom(&pt, c, r, mask);
+            if (rr && p) both++; else if (!rr && !p) none++;
+            else { if (rr) rom_only++; else port_only++;
+                   if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kugel (%.1f %.1f %.1f) r %.1f Maske %#x: ROM %d Port %d", bn, c[0], c[1], c[2], r, mask, rr, p);
+                   if (getenv("BENCH_ACTQ_TRACE") && rom_only + port_only < 6) printf("   %s (%.2f %.2f %.2f) r %.2f m %#x ROM %d Port %d\n", bn, c[0], c[1], c[2], r, mask, rr, p); }
+        }
+        act_free(&pt); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   ACT-Kugel: %d Baeume, %ld Kugeln: beide %ld, keiner %ld, NUR ROM %ld, NUR PORT %ld\n", files, n, both, none, rom_only, port_only);
+    return report("FUN_8c0440b0 Kugel gegen .ACT", (double)(rom_only + port_only), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2090,6 +2137,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_ACTS")) return !t_acts(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");

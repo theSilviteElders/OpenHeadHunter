@@ -1,6 +1,7 @@
 /* hero_body.c -- see hero_body.h. */
 #include <math.h>
 #include <stdio.h>
+#include "kamui2.h"   /* kmyGetFrameCount (HH_SPHERE_CMP) */
 #include <stdlib.h>
 #include <string.h>
 #include "hero_body.h"
@@ -128,6 +129,26 @@ int hero_body_resolve(GameObject *o)
      * HGT_[0] = 98.  HH_BODY_Y=<h> = alt (the port's old 100). */
     static float body_y = -1.0f;
     if (body_y < 0.0f) { const char *e = getenv("HH_BODY_Y"); body_y = e ? (float)atof(e) : 80.0f; }
+    {   /* (1256) HH_SPHERE_CMP=<frame>: eight 40-probes vs the ROM sphere
+         * (FUN_8c0440b0, mask 0x100) on a 41x41 grid (step 10) around the hero */
+        static long at = -2;
+        if (at == -2) { const char *e = getenv("HH_SPHERE_CMP"); at = e ? atol(e) : -1; }
+        if (at >= 0 && (long)kmyGetFrameCount() >= at) {
+            at = -1; int n = 0, sp = 0, pr = 0, only_s = 0, only_p = 0;
+            for (int gx = -20; gx <= 20; gx++) for (int gz = -20; gz <= 20; gz++) {
+                float c[3] = { o->pos[0] + gx * 10.0f, o->pos[1] + 100.0f, o->pos[2] + gz * 10.0f };
+                int a1 = asb_collision_sphere_rom(c, 40.0f, 0x100u), a2 = 0;
+                for (int i = 0; i < 8 && !a2; i++) {
+                    float ang = (float)i * 3.14159265f / 4.0f;
+                    float b2[3] = { c[0] + sinf(ang) * 40.0f, c[1], c[2] + cosf(ang) * 40.0f };
+                    ActHit h; a2 = asb_collision_query_segment(c, b2, &h);
+                }
+                n++; sp += a1; pr += a2; only_s += a1 && !a2; only_p += a2 && !a1;
+            }
+            fprintf(stderr, "[sphere_cmp] Bild %ld bei (%.0f %.0f %.0f): %d Punkte, Kugel %d, Sonden %d, nur Kugel %d, nur Sonden %d\n",
+                    (long)kmyGetFrameCount(), o->pos[0], o->pos[1], o->pos[2], n, sp, pr, only_s, only_p);
+        }
+    }
     int pushes = 0;
     const float r = HERO_BODY_RADIUS;
     for (int pass = 0; pass < 2; pass++) {

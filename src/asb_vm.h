@@ -188,6 +188,7 @@ void          asb_enemy_post_all(uint32_t bits);
 void          asb_checkpoint_save(void);
 int           asb_checkpoint_restore(void);      /* 0 = nothing saved */   /* (667) FUN_8c05cb68: one message to every enemy */
 int           asb_camera_query_segment(const float a[3], const float b[3], ActHit *out);   /* (656) the _cam layer */
+int           asb_collision_sphere_rom(const float c[3], float r, unsigned mask);   /* (1256) FUN_8c0440b0 */
 int           asb_collision_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1255) _col, ROM walk */
 int           asb_camera_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1254) ROM walk, mode 1/2 */
 int           asb_camera_tree_present(void);                                                /* (710) DAT_8c148ce4 != 0 */

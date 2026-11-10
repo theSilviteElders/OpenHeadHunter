@@ -2561,6 +2561,13 @@ int asb_collision_query_segment_rom(const float a[3], const float b[3], int mode
     return act_query_segment_rom(&g_collision_tree, a, b, mask, mode, out);
 }
 
+/* (1256) FUN_8c0440b0 against `_col` (*0x8c148cb8): sphere touches? */
+int asb_collision_sphere_rom(const float c[3], float r, unsigned mask)
+{
+    if (!g_collision_tree_loaded) return 0;
+    return act_query_sphere_rom(&g_collision_tree, c, r, mask);
+}
+
 int asb_collision_query_segment_masked(const float a[3], const float b[3],
                                        unsigned query_mask, ActHit *out)
 {

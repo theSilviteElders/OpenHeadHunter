@@ -70406,3 +70406,23 @@ Regression err=0, Kampftest 10.
 - Der Port-Leser braucht vier Kamerafunktionen nur zum Linken; der Prüfstand stellt Stellvertreter mit den echten Signaturen bereit (`-I../sdk/include`).
 
 **Ergebnis:** 41 Kamerafahrten, alle mit zweitem (50-Hz-)Block; 60 483 Schlüssel in beiden Fassungen **bitgleich**, 0 ROM-Fehler. Der Kontrollarm `BENCH_CANI_BREAK=1` wird erkannt (41).
+
+## (1246) Prüfstand: der Cutscene-Lader des ROMs (FUN_8c049c4c) gegen `acm_parse` -- 36 Cutscenes, 161 Spuren, 170 Schlüssel gleich
+
+**ROM** FUN_8c049c4c(dir, name):
+- Öffnet `CutScenes\<dir><name>.acm`. Tagtabelle 0x8c133e1c mit 17 Tags: AMCT CTCH CHCK CHEN CTEN CTCA CAEN CACK CTST STCK CTFX FXFK FXEN STEN RTEN RTRK CTRT. Nach jedem Tag folgt die u32-Unterversion.
+- **Szene** (0x30): +0x14 Bilder, +0x18 fps, +0x1c/+0x20 Raumverzeichnis und -name, +0x24 Spurzahl, +0x28/+0x2c Zusatzfelder (ab Unterversion 2/3), +8 Spurzeiger.
+- **Spurindex:** Das ROM zählt ihn erst beim **End-Tag** der Spur hoch (CHEN/CAEN/FXEN/STEN/RTEN), der Port beim Öffnen. Über alle Dateien ist das gleichwertig.
+- **Spur:** Wort 0 = Art (0 CTCH, 2 CTCA, 4 CTST, 6 CTFX, 8 CTRT); +4 = verkettete Schlüssel (1 CHCK, 3 CACK, 5 STCK, 7 FXFK).
+- **Bedingte Felder** wie im Port:
+  - CHCK: Lage nur bei f[2], Strings 0/1 nur bei f[1] oder f[4], Feld 5 nur bei f[4], ab Unterversion 2 ein Wort und zwei Strings;
+  - CACK: f[4] nur bei f[1], der String nur bei f[2] oder f[3].
+- Die Beschriftungen von CTCA/CTST/CTFX/CTRT überspringt FUN_8c049bdc per **fseek**; CTCH behält seine.
+- Mit CHCK/CACK-Schlüsseln, die Strings tragen, füllt das ROM zusätzlich zwei Ladelisten (0x8c20cc64/0x8c20cc68). Das sind die Posen und Modelle, die der Abspieler vorlädt.
+
+**Prüfstand** `t_acm` (`BENCH_ACM=1`, Dateien aus `.claude/work/ahfx`):
+- Die Szene wird bis in jede Schlüsselliste mit der Port-Szene verglichen.
+- Zwei Fehler im Prüfstand selbst behoben: Der fseek-Hook fehlte (der Lader stieg sonst bei „Cameras“ mit „Invalid chunk“ aus), und nie geschriebene Felder wurden mitverglichen.
+- Neue Spur `BENCH_ERR_POS=1` hängt an jede ROM-Fehlermeldung die Dateistelle an.
+
+**Ergebnis:** 36 Cutscenes (cd1), 161 Spuren, 170 Schlüssel: **alles gleich**, 0 ROM-Fehler. Die Zahlen decken sich mit einer reinen Tagzählung über die Dateien. RTRK/CTRT kommen auf cd1 nicht vor. Kontrollarme `BENCH_ACM_BREAK=frames|key|str` werden erkannt (je 36).

@@ -396,6 +396,11 @@ static void hk_error(SH4 *c)
 {
     int k = 0; for (; k < 159; k++) { g_rom_err_msg[k] = (char)RD8(c, c->r[4] + (uint32_t)k); if (!g_rom_err_msg[k]) break; }
     g_rom_err_msg[k] = 0;
+    if (getenv("BENCH_ERR_POS") && g_rd && g_rd_pos >= 8) {   /* (1246) where in the file */
+        char t[64]; snprintf(t, sizeof t, " [@%ld, davor '%.4s' %02x%02x%02x%02x]", g_rd_pos, (const char *)g_rd + g_rd_pos - 8,
+                             g_rd[g_rd_pos - 4], g_rd[g_rd_pos - 3], g_rd[g_rd_pos - 2], g_rd[g_rd_pos - 1]);
+        strncat(g_rom_err_msg, t, sizeof g_rom_err_msg - strlen(g_rom_err_msg) - 1);
+    }
     if (g_rom_err_armed) longjmp(g_rom_err, 1);
     fprintf(stderr, "[bench] ROM-Fehlermeldung ausserhalb eines Lesers: %s\n", g_rom_err_msg);
     exit(2);
@@ -1594,6 +1599,116 @@ static int t_cani(const char *root)
     return report("FUN_8c037828 Kamerafahrten (CANI)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1246) Cutscenes (.ACM): ROM FUN_8c049c4c(dir, name) -- 17-tag table at
+ * 0x8c133e1c (AMCT CTCH CHCK CHEN CTEN CTCA CAEN CACK CTST STCK CTFX FXFK
+ * FXEN STEN RTEN RTRK CTRT) -- on every cd1 .ACM against the port's
+ * acm_parse().  Scene (0x30): +0x14 frames, +0x18 fps, +0x1c/+0x20 room dir/
+ * name, +0x24 track count, +0x28/+0x2c extras, +8 track pointers; the ROM
+ * advances the track index on the END tags.  Track word 0 = type (0 CTCH,
+ * 2 CTCA, 4 CTST, 6 CTFX, 8 CTRT), +4 = linked keys (1 CHCK, 3 CACK, 5 STCK,
+ * 7 FXFK).  Strings are allocated C strings (FUN_8c049b74). */
+#include "../../src/acm_loader.h"
+static int acm_str_eq(uint32_t p, const char *port)
+{
+    char b[300]; if (!p) b[0] = 0; else rd_cstr(&C, p, b, sizeof b);
+    return !strcmp(b, port ? port : "");
+}
+static int t_acm(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
+    sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
+    sh4_hook(0x8c04c9f8u, hk_error); sh4_hook(0x8c0a25e4u, hk_fseek);   /* FUN_8c049bdc skips labels by fseek */
+    sh4_hook(0x8c070b18u, NULL); sh4_hook(0x8c070b68u, NULL);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.ACM' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("ACM-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, rom_fail = 0, port_fail = 0; long n_tr = 0, n_key = 0, diff = 0;
+    const char *bk = getenv("BENCH_ACM_BREAK");
+#define ACM_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); if (getenv("BENCH_ACM_TRACE") && diff < 30) { printf("   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        static AcmScene sc;
+        if (acm_parse(buf, (int)len, bn, &sc) != 0) { port_fail++; ACM_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        free(buf); files++;
+        if (bk) {
+            if (!strcmp(bk, "frames")) sc.length_frames++;
+            if (!strcmp(bk, "key")) for (int t = 0; t < sc.track_count; t++) if (sc.tracks[t].key_count) { sc.tracks[t].keys[0].f[0]++; break; }
+            if (!strcmp(bk, "str")) for (int t = 0; t < sc.track_count; t++) if (sc.tracks[t].kind == ACM_CTCH && sc.tracks[t].name && sc.tracks[t].name[0]) { sc.tracks[t].name[0] ^= 0x20; break; }
+        }
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        WR8(&C, SCR + 0x480u, 0);
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        WR32(&C, 0x8c20cc64u, 0); WR32(&C, 0x8c20c48cu, 0);
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; ACM_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); acm_free(&sc); g_heap = heap0; continue; }
+        { uint32_t ia[2] = { SCR + 0x480u, SCR + 0x400u }; rom_call(0x8c049c4cu, ia, 2, 0, 0); }
+        g_rom_err_armed = 0;
+        uint32_t S = C.r[0];
+        if (!S) { ACM_BAD("%s: ROM lieferte keine Szene", bn); acm_free(&sc); g_heap = heap0; continue; }
+        if (RD32(&C, S + 0x14) != sc.length_frames || RD32(&C, S + 0x18) != sc.authored_fps || (int)RD32(&C, S + 0x24) != sc.track_count
+            || RD32(&C, S + 0x28) != sc.extra1 || RD32(&C, S + 0x2c) != sc.extra2)
+            ACM_BAD("%s Kopf ROM %u/%u/%u/%u/%u Port %u/%u/%d/%u/%u", bn, RD32(&C, S + 0x14), RD32(&C, S + 0x18), RD32(&C, S + 0x24), RD32(&C, S + 0x28), RD32(&C, S + 0x2c),
+                    sc.length_frames, sc.authored_fps, sc.track_count, sc.extra1, sc.extra2);
+        if (!acm_str_eq(RD32(&C, S + 0x1c), sc.room_dir) || !acm_str_eq(RD32(&C, S + 0x20), sc.room_name)) ACM_BAD("%s Raumnamen", bn);
+        uint32_t TA = RD32(&C, S + 8);
+        for (int t = 0; t < sc.track_count; t++, n_tr++) {
+            const AcmTrack *pt = &sc.tracks[t]; uint32_t T = RD32(&C, TA + 4u * (uint32_t)t);
+            if (!T) { ACM_BAD("%s Spur %d fehlt im ROM", bn, t); continue; }
+            static const int tk[] = { [ACM_CTCH] = 0, [ACM_CTCA] = 2, [ACM_CTST] = 4, [ACM_CTFX] = 6, [ACM_CTRT] = 8 };
+            int rt = (int)RD32(&C, T);
+            if (rt != tk[pt->kind]) { ACM_BAD("%s Spur %d Art ROM %d Port %d", bn, t, rt, tk[pt->kind]); continue; }
+            if (pt->kind == ACM_CTCH) {
+                if (!acm_str_eq(RD32(&C, T + 8), pt->label) || RD32(&C, T + 0xc) != pt->f[0] || RD32(&C, T + 0x10) != pt->f[1] || RD32(&C, T + 0x14) != pt->f[2]
+                    || RD32(&C, T + 0x18) != pt->f[3] || RD32(&C, T + 0x1c) != pt->f[4] || !acm_str_eq(RD32(&C, T + 0x20), pt->cat) || !acm_str_eq(RD32(&C, T + 0x24), pt->name)
+                    || RD32(&C, T + 0x28) != pt->f[5]) ACM_BAD("%s Spur %d CTCH-Felder", bn, t);
+            } else if (pt->kind == ACM_CTST) {
+                if (RD32(&C, T + 8) != pt->f[0] || RD32(&C, T + 0xc) != pt->f[1] || (pt->f[0] && !acm_str_eq(RD32(&C, T + 0x10), pt->cat)) || (pt->f[1] && RD32(&C, T + 0x14) != pt->f[2]))
+                    ACM_BAD("%s Spur %d CTST-Felder", bn, t);
+            }
+            uint32_t K = RD32(&C, T + 4); int k = 0;
+            for (; K && k < pt->key_count; K = RD32(&C, K + 4), k++, n_key++) {
+                const AcmKey *pk = &pt->keys[k]; int bad = 0;
+                switch (pt->kind) {
+                case ACM_CTCH:
+                    for (int q = 0; q < 5; q++) if (RD32(&C, K + 8u + 4u * (uint32_t)q) != pk->f[q]) bad = 1;
+                    if (pk->has_pos) for (int q = 0; q < 3; q++) if (sh4_rf(K + 0x1cu + 4u * (uint32_t)q) != pk->pos[q]) bad = 2;
+                    if ((pk->f[1] || pk->f[4]) && (!acm_str_eq(RD32(&C, K + 0x28), pk->s[0]) || !acm_str_eq(RD32(&C, K + 0x2c), pk->s[1]))) bad = 3;
+                    if (pk->f[4] && RD32(&C, K + 0x30) != pk->f[5]) bad = 4;
+                    if (pk->sub_version >= 2 && (RD32(&C, K + 0x34) != pk->f[6] || !acm_str_eq(RD32(&C, K + 0x38), pk->s[2]) || !acm_str_eq(RD32(&C, K + 0x3c), pk->s[3]))) bad = 5;
+                    if ((int)RD32(&C, K) != 1) bad = 6;
+                    break;
+                case ACM_CTCA:
+                    for (int q = 0; q < 4; q++) if (RD32(&C, K + 8u + 4u * (uint32_t)q) != pk->f[q]) bad = 1;
+                    if (pk->f[1] && RD32(&C, K + 0x18) != pk->f[4]) bad = 2;
+                    if (pk->n_s && !acm_str_eq(RD32(&C, K + 0x1c), pk->s[0])) bad = 3;
+                    if (pk->sub_version >= 2 && RD32(&C, K + 0x20) != pk->f[5]) bad = 4;
+                    if ((int)RD32(&C, K) != 3) bad = 6;
+                    break;
+                case ACM_CTST:
+                    if (RD32(&C, K + 8) != pk->f[0] || RD32(&C, K + 0xc) != pk->f[1] || (int)RD32(&C, K) != 5) bad = 1;
+                    break;
+                case ACM_CTFX:
+                    if (RD32(&C, K + 8) != pk->f[0] || RD32(&C, K + 0xc) != pk->f[1] || (int)RD32(&C, K) != 7) bad = 1;
+                    for (int q = 0; q < 3; q++) if (!acm_str_eq(RD32(&C, K + 0x10u + 4u * (uint32_t)q), pk->s[q])) bad = 3;
+                    break;
+                default: bad = 9;
+                }
+                if (bad) { ACM_BAD("%s Spur %d Schluessel %d: Fehlerart %d", bn, t, k, bad); break; }
+            }
+            if (k == pt->key_count && K) ACM_BAD("%s Spur %d: ROM hat mehr Schluessel", bn, t);
+            if (k < pt->key_count && !K) ACM_BAD("%s Spur %d: ROM %d Schluessel, Port %d", bn, t, k, pt->key_count);
+        }
+        acm_free(&sc); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   ACM: %d Cutscenes, %ld Spuren, %ld Schluessel; Port lehnte %d ab, ROM-Fehler %d\n", files, n_tr, n_key, port_fail, rom_fail);
+    return report("FUN_8c049c4c Cutscenes (ACM)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1604,6 +1719,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
         float A[3] = { 1, 0, 0 }, B[3] = { 0, 1, 0 }, V[3] = { 3, 0, 4 };
@@ -1648,6 +1764,7 @@ int main(int argc, char **argv)
     bad += !t_ppf(argc > 2 ? argv[2] : "../assets");
     bad += !t_aad(argc > 2 ? argv[2] : "../assets");
     bad += !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

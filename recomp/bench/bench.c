@@ -1888,6 +1888,53 @@ static int t_ama(const char *root)
     return report("FUN_8c0bd5f8 Gewichtsspuren (.AMA)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1250) Shadow volumes (.AVT): ROM FUN_8c0cf654(name) against avt_parse().
+ * Record at _DAT_8c296130 (0x18): [0] planes (20 B each), [1] groups (8 B:
+ * +0 u16 count, +2/+3 s8 a/b NEGATED at load, +4 sub-planes). */
+#include "../../src/avt_loader.h"
+static int avt_plane_eq(uint32_t a, const AvtPlane *p)
+{
+    for (int k = 0; k < 3; k++) if (sh4_rf(a + 4u * (uint32_t)k) != p->normal[k]) return 0;
+    return sh4_rf(a + 12) == p->d && RD32(&C, a + 16) == p->tail;
+}
+static int t_avt(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.AVT' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("AVT-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0; long planes = 0, diff = 0;
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        static AvtFile af; memset(&af, 0, sizeof af);
+        if (!avt_parse(buf, (int)len, &af)) { diff++; snprintf(ex, sizeof ex, "Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        free(buf); files++;
+        if (getenv("BENCH_AVT_BREAK") && af.group_count) af.groups[0].a++;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; diff++; if (!ex[0]) snprintf(ex, sizeof ex, "ROM-Fehler %s in %s", g_rom_err_msg, bn); g_heap = heap0; continue; }
+        { uint32_t ia[1] = { SCR + 0x400u }; rom_call(0x8c0cf654u, ia, 1, 0, 0); }
+        g_rom_err_armed = 0;
+        uint32_t R = RD32(&C, 0x8c296130u), P = RD32(&C, R), G = RD32(&C, R + 4);
+        for (int i = 0; i < af.plane_count; i++, planes++) if (!avt_plane_eq(P + 20u * (uint32_t)i, &af.planes[i])) { diff++; if (!ex[0]) snprintf(ex, sizeof ex, "%s Ebene %d", bn, i); break; }
+        for (int g = 0; g < af.group_count; g++) {
+            uint32_t E = G + 8u * (uint32_t)g; const AvtGroup *pg = &af.groups[g];
+            if ((int16_t)RD16(&C, E) != pg->count || (int8_t)RD8(&C, E + 2) != pg->a || (int8_t)RD8(&C, E + 3) != pg->b) {
+                diff++; if (!ex[0]) snprintf(ex, sizeof ex, "%s Gruppe %d: ROM %d/%d/%d Port %d/%d/%d", bn, g, (int16_t)RD16(&C, E), (int8_t)RD8(&C, E + 2), (int8_t)RD8(&C, E + 3), pg->count, pg->a, pg->b); continue; }
+            for (int i = 0; i < pg->count; i++, planes++) if (!avt_plane_eq(RD32(&C, E + 4) + 20u * (uint32_t)i, &pg->planes[i])) { diff++; if (!ex[0]) snprintf(ex, sizeof ex, "%s Gruppe %d Ebene %d", bn, g, i); break; }
+        }
+        avt_free(&af); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   AVT: %d Dateien, %ld Ebenen verglichen\n", files, planes);
+    return report("FUN_8c0cf654 Schattenvolumen (.AVT)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1898,6 +1945,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_HINT")) return !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
@@ -1950,6 +1998,7 @@ int main(int argc, char **argv)
     bad += !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

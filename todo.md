@@ -70458,3 +70458,8 @@ Regression err=0, Kampftest 10.
   - Jede Spur wird mit der ROM-eigenen Auswertung FUN_8c020158(Segmente, Bild) Bild für Bild gegen `ama_track_values()` verglichen, je einmal mit gesetzter und gelöschter 60-Hz-Flagge.
   - `ama_loader.c` braucht nur zum Linken `game_ahf_entry_count/path` und `paths_asset_root*`; dafür gibt es Stellvertreter. Die übrigen Archivfunktionen liefert der Prüfstand schon seit (1232).
 - **Ergebnis:** 40 Dateien (cd1), 53 678 Werte, **größte Abweichung 0**, 0 ROM-Fehler. Der Kontrollarm `BENCH_AMA_BREAK=1` wird erkannt (82).
+
+## (1250) Prüfstand: der .AVT-Leser des ROMs (FUN_8c0cf654) gegen `avt_parse` -- 5 Dateien, 935 Ebenen gleich
+
+- `t_avt` (`BENCH_AVT=1`): Satz an `_DAT_8c296130` mit [0] Kopfebenen (20 B) und [1] Gruppen (8 B: u16 Zahl, s8 a/b beim Laden negiert, Zeiger auf Unterebenen).
+- Alle 5 Schattenvolumen-Dateien (BEACHAREA, FACTORYAREA, GASSTATION, E2_HQ1, MALL_SHOP): 935 Ebenen mit Normale, d und den rohen vier Endbytes **gleich**. Die Gruppenbytes stimmen mit der Negation überein. Kontrollarm `BENCH_AVT_BREAK=1` wird erkannt (5).

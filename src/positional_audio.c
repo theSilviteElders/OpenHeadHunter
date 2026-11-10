@@ -7,6 +7,7 @@
 #include "asb_vm.h"
 /* Bewusst lokal deklariert statt in asb_vm.h -- die Datei traegt fremde,
  * nicht zu committende Arbeit. Definition in asb_api.c. */
+extern int asb_collision_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);
 extern int asb_collision_query_segment_masked(const float a[3], const float b[3],
                                               unsigned query_mask, ActHit *out);
 #include <math.h>
@@ -597,9 +598,28 @@ static float occlusion_factor(const float from[3], const float to[3], float max_
      * dekorativ: im Weltbaum von E2_HQ_2 fuehren 311 von 790 Blaettern das
      * Bit. Ohne sie verdeckt auch Geometrie, die die DC hier gar nicht
      * abfragt. */
+    /* (1255) both probes are FUN_8c0470da(_col, ., ., 0x8002, rec) at
+     * 0x8c0d2d1a / 0x8c0d2d44: mode 2 = the ONE-SIDED walk FUN_8c046664
+     * (bit 15 only changes how the dynamic phase reads its exclusion list).
+     * HH_OCCL_ROM=0 = the old two-sided ray test. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_OCCL_ROM"); rom = !(e && e[0] == '0'); }
     ActHit a, b;
-    if (!asb_collision_query_segment_masked(from, to, 0x800u, &a)) return 1.0f;
-    if (!asb_collision_query_segment_masked(to, from, 0x800u, &b)) return 1.0f;
+    int fa = rom ? asb_collision_query_segment_rom(from, to, 2, 0x800u, &a) : asb_collision_query_segment_masked(from, to, 0x800u, &a);
+    int fb = fa ? (rom ? asb_collision_query_segment_rom(to, from, 2, 0x800u, &b) : asb_collision_query_segment_masked(to, from, 0x800u, &b)) : 0;
+    {   static long n = 0, diff = 0, said = 0; static int on = -1;   /* HH_OCCL_STATS=1 */
+        if (on < 0) on = getenv("HH_OCCL_STATS") != NULL;
+        if (on) {
+            ActHit a2, b2; float f1 = 1.0f, f2 = 1.0f;
+            if (fa && fb) { float t = dist3(a.point, b.point) / max_dist; f1 = (0.1f > t) ? 1.0f - 10.0f * t : 0.0f; }
+            int ga = rom ? asb_collision_query_segment_masked(from, to, 0x800u, &a2) : asb_collision_query_segment_rom(from, to, 2, 0x800u, &a2);
+            int gb = ga ? (rom ? asb_collision_query_segment_masked(to, from, 0x800u, &b2) : asb_collision_query_segment_rom(to, from, 2, 0x800u, &b2)) : 0;
+            if (ga && gb) { float t = dist3(a2.point, b2.point) / max_dist; f2 = (0.1f > t) ? 1.0f - 10.0f * t : 0.0f; }
+            n++; if (fabsf(f1 - f2) > 0.01f) diff++;
+            if (n % 2000 == 0 && said < 10) { said++; fprintf(stderr, "[verdeckung] %ld Abfragen, Faktor anders im anderen Weg: %ld\n", n, diff); }
+        }
+    }
+    if (!fa || !fb) return 1.0f;
 
     float thick = dist3(a.point, b.point);
     float t = thick / max_dist;

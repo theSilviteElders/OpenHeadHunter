@@ -2553,6 +2553,14 @@ int asb_collision_query_segment(const float a[3], const float b[3], ActHit *out)
  * `asb_emitter_stats` schon tut. Einziger Nutzer bisher: die
  * Verdeckungsdaempfung in positional_audio.c, mit Maske 0x800 aus
  * FUN_8c0d2a70s Trefferaufzeichnung (+0x28). */
+/* (1255) The `_col` tree through the ROM's own walk (todo (1252)): mode 1 =
+ * two-sided FUN_8c045f7c, otherwise the one-sided FUN_8c046664. */
+int asb_collision_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out)
+{
+    if (!g_collision_tree_loaded) { memset(out, 0, sizeof(*out)); return 0; }
+    return act_query_segment_rom(&g_collision_tree, a, b, mask, mode, out);
+}
+
 int asb_collision_query_segment_masked(const float a[3], const float b[3],
                                        unsigned query_mask, ActHit *out)
 {

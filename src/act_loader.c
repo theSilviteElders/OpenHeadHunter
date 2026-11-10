@@ -494,14 +494,14 @@ static void act_vsub(float o[3], const float a[3], const float b[3]) { o[0] = a[
 static void act_cross(float o[3], const float u[3], const float v[3])
 { o[0] = u[1]*v[2]-u[2]*v[1]; o[1] = u[2]*v[0]-u[0]*v[2]; o[2] = u[0]*v[1]-u[1]*v[0]; }
 static float act_dot(const float u[3], const float v[3]) { return u[0]*v[0] + u[1]*v[1] + u[2]*v[2]; }
-static int act_sphere_poly_rom(const ActTree *t, const ActPolygon *po, const float c[3], float r)
+static int act_sphere_poly_rom_f(const ActTree *t, const ActPolygon *po, const float c[3], float r, int prefilter)
 {
     int n = po->vert_count;
     if (n < 3) return 0;
     #define ACT_PT(i) t->points[po->indices[(i)]]
     float u[3], v[3], x[3];
     act_vsub(u, ACT_PT(2), ACT_PT(1)); act_vsub(v, ACT_PT(0), ACT_PT(1)); act_cross(x, u, v);
-    if (!(sqrtf(act_dot(x, x)) > 0.1f)) return 0;                    /* FUN_8c0a0834 */
+    if (prefilter && !(sqrtf(act_dot(x, x)) > 0.1f)) return 0;       /* FUN_8c0a0834 */
     float d = act_dot(po->normal, c) + po->plane_d;
     if (d > r || -r > d) return 0;
     for (int i = 0, j = n - 1; i < n; j = i, i++) {
@@ -524,6 +524,8 @@ static int act_sphere_poly_rom(const ActTree *t, const ActPolygon *po, const flo
     #undef ACT_PT
     return 1;
 }
+static int act_sphere_poly_rom(const ActTree *t, const ActPolygon *po, const float c[3], float r)
+{ return act_sphere_poly_rom_f(t, po, c, r, 1); }
 static int act_sphere_walk(const ActTree *t, int ni, const float c[3], unsigned mask, float r)
 {
     if (ni < 0 || ni >= t->node_count) return 0;
@@ -618,10 +620,8 @@ static void act_contacts_walk(const ActTree *t, int ni, const float c[3], unsign
     if (nd->is_leaf) {
         if (!nd->flag_a || ((unsigned)nd->surface_mask & mask) == 0u) return;
         for (int i = 0; i < nd->poly_count && *n < max; i++) {
-            const ActPolygon *po = &t->polys[nd->poly_start + i];
-            float v[16][3]; int m = po->vert_count > 16 ? 16 : po->vert_count;
-            for (int k = 0; k < m; k++) memcpy(v[k], t->points[po->indices[k]], sizeof v[k]);
-            if (act_sphere_touches((const float (*)[3])v, m, c, r)) idx[(*n)++] = nd->poly_start + i;
+            /* FUN_8c043c42 with the polygon's STORED plane, no pre-filter */
+            if (act_sphere_poly_rom_f(t, &t->polys[nd->poly_start + i], c, r, 0)) idx[(*n)++] = nd->poly_start + i;
         }
         return;
     }

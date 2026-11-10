@@ -70977,3 +70977,13 @@ Kampftest 10 = 10, Regression err=0.
 - `HH_SPIDER_SWEEP=0` = aus.
 
 **Gemessen:** `HH_SPIDER_TEST=1` in S41_46_BANK: alt = neu (94 Zeilen, Bahnschritt 20, kein Aufschlag). Die echte Bahn gibt es nur im Nahkampf (API[541]); eine Spielmessung braucht Eingabe. Regression err=0.
+
+## (1276) Prüfstand: Kontaktsammler FUN_8c043e70 gegen `act_sphere_contacts` -- Kontaktzahl gleich bei 21 998 von 22 000 Kugeln
+
+- `t_acts` mit `BENCH_ACTS_CONTACTS=1`: FUN_8c03e0d8 (Satzbauer, ruft den Allokator FUN_8c0a0364) wird abgehakt und zählt nur; verglichen wird die Anzahl.
+- **Erster Lauf 207 verschieden**:
+  - Echte Ursache: Der Sammler rechnete die Normale aus den ersten drei Ecken. FUN_8c043c42 nimmt aber die **gespeicherte** Polygonebene, und ohne den Vorfilter FUN_8c0a0834 zählen dort auch Polygone mit entartetem erstem Dreieck. Jetzt `act_sphere_poly_rom_f(…, prefilter = 0)`.
+  - Der Rest war meine eigene Obergrenze von 64 im Prüfstand (große Kugeln berühren bis 78 Polygone).
+- **Danach 2 verschieden** = die bekannten Rundungsfälle aus (1256).
+- Die Kontaktgrenze im Spiel `SW_MAXC` ist von 48 auf 128 angehoben.
+- Lauftest Labor unverändert, Regression err=0.

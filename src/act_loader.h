@@ -278,6 +278,11 @@ int act_query_segment(const ActTree *tree, const float a[3], const float b[3], A
  * clipped end point within 0.1 of a polygon plane and inside it, and return
  * the FIRST hit in front-to-back walk order; the hit point is that end
  * point.  Use where the caller's ROM mode is known. */
+/* (1256) ROM FUN_8c0440b0: does a sphere (centre c, radius r) touch any
+ * polygon of a leaf whose category word shares a bit with `mask`?  Boolean,
+ * like the ROM (first hit). */
+int act_query_sphere_rom(const ActTree *tree, const float c[3], float r, unsigned mask);
+
 int act_query_segment_rom(const ActTree *tree, const float a[3], const float b[3],
                           unsigned query_mask, int mode, ActHit *out);
 

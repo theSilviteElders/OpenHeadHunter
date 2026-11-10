@@ -478,6 +478,74 @@ static int act_rom_walk(const ActTree *t, int ni, const float s[3], const float 
     return act_rom_walk(t, second, cut, e, mask, A, AB, ab2, one_sided, out);
 }
 
+/* (1256) The ROM's SPHERE query, FUN_8c0440b0(tree, node, centre, mask, r):
+ * inner node: d = plane.c + D; d > r -> +0x14 only, d < -r -> +0x16 only,
+ * else +0x14 first and +0x16 only if that found nothing.  Leaf: needs flag
+ * bit 2 (flag_a) and (leaf word & mask) != 0 -- NO 0xffc0 here; then every
+ * polygon whose first three corners span more than 0.1 (FUN_8c0a0834:
+ * |(v2-v1) x (v0-v1)| > 0.1) is tested by FUN_8c043c42:
+ *   |n.c + D| > r                     -> miss
+ *   any edge (v[i], v[i-1]) whose nearest point (projection parameter in
+ *   [0,1]) lies within r of c         -> hit
+ *   else the foot point c - n*d inside the polygon (FUN_8c043ab4: unnormal-
+ *   ised winding test against (P - v0) x (v[n-1] - v0), dot < 0 -> outside).
+ * Port (n, D) are the ROM's negated, so n*d is the same. */
+static void act_vsub(float o[3], const float a[3], const float b[3]) { o[0] = a[0]-b[0]; o[1] = a[1]-b[1]; o[2] = a[2]-b[2]; }
+static void act_cross(float o[3], const float u[3], const float v[3])
+{ o[0] = u[1]*v[2]-u[2]*v[1]; o[1] = u[2]*v[0]-u[0]*v[2]; o[2] = u[0]*v[1]-u[1]*v[0]; }
+static float act_dot(const float u[3], const float v[3]) { return u[0]*v[0] + u[1]*v[1] + u[2]*v[2]; }
+static int act_sphere_poly_rom(const ActTree *t, const ActPolygon *po, const float c[3], float r)
+{
+    int n = po->vert_count;
+    if (n < 3) return 0;
+    #define ACT_PT(i) t->points[po->indices[(i)]]
+    float u[3], v[3], x[3];
+    act_vsub(u, ACT_PT(2), ACT_PT(1)); act_vsub(v, ACT_PT(0), ACT_PT(1)); act_cross(x, u, v);
+    if (!(sqrtf(act_dot(x, x)) > 0.1f)) return 0;                    /* FUN_8c0a0834 */
+    float d = act_dot(po->normal, c) + po->plane_d;
+    if (d > r || -r > d) return 0;
+    for (int i = 0, j = n - 1; i < n; j = i, i++) {
+        float w[3], e[3];
+        act_vsub(w, c, ACT_PT(i)); act_vsub(e, ACT_PT(j), ACT_PT(i));
+        float k = act_dot(w, e) / act_dot(e, e);
+        if (0.0f > k || k > 1.0f) continue;
+        for (int q = 0; q < 3; q++) w[q] -= e[q] * k;
+        if (act_dot(w, w) > r * r) continue;
+        return 1;
+    }
+    float P[3] = { c[0] - po->normal[0]*d, c[1] - po->normal[1]*d, c[2] - po->normal[2]*d };
+    float ref[3];
+    act_vsub(u, P, ACT_PT(0)); act_vsub(v, ACT_PT(n - 1), ACT_PT(0)); act_cross(ref, u, v);
+    for (int jj = 1; jj < n; jj++) {
+        float cur[3];
+        act_vsub(u, P, ACT_PT(jj)); act_vsub(v, ACT_PT(jj - 1), ACT_PT(jj)); act_cross(cur, u, v);
+        if (0.0f > act_dot(ref, cur)) return 0;
+    }
+    #undef ACT_PT
+    return 1;
+}
+static int act_sphere_walk(const ActTree *t, int ni, const float c[3], unsigned mask, float r)
+{
+    if (ni < 0 || ni >= t->node_count) return 0;
+    const ActNode *n = &t->nodes[ni];
+    if (n->is_leaf) {
+        if (!n->flag_a || ((unsigned)n->surface_mask & mask) == 0u) return 0;
+        for (int i = 0; i < n->poly_count; i++)
+            if (act_sphere_poly_rom(t, &t->polys[n->poly_start + i], c, r)) return 1;
+        return 0;
+    }
+    float d = n->plane[0]*c[0] + n->plane[1]*c[1] + n->plane[2]*c[2] + n->plane[3];
+    if (d > r) return act_sphere_walk(t, n->left_child, c, mask, r);
+    if (-r > d) return act_sphere_walk(t, n->right_child, c, mask, r);
+    if (act_sphere_walk(t, n->left_child, c, mask, r)) return 1;
+    return act_sphere_walk(t, n->right_child, c, mask, r);
+}
+int act_query_sphere_rom(const ActTree *tree, const float c[3], float r, unsigned mask)
+{
+    if (!tree->nodes || tree->node_count == 0) return 0;
+    return act_sphere_walk(tree, 0, c, mask, r);
+}
+
 int act_query_segment_rom(const ActTree *tree, const float a[3], const float b[3],
                           unsigned query_mask, int mode, ActHit *out)
 {

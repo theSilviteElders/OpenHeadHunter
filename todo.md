@@ -70578,3 +70578,35 @@ Regression err=0.
   - Bodenanhaftung.
 
 Regression err=0, Kampftest 10.
+
+## (1256) Der Kugeltest des ROMs (FUN_8c0440b0) nachgebaut und in die Spähprüfung eingesetzt; Prüfstand 2 von 22 000 abweichend
+
+**ROM**, aus den Opcodes:
+- **FUN_8c0440b0**(baum, knoten, mitte, maske, r):
+  - Innerer Knoten: d = Ebene·c + D. d > r → nur +0x14; d < −r → nur +0x16; sonst +0x14 und, nur wenn dort nichts, +0x16.
+  - Blatt: braucht Flaggenbit 2 und (Blattwort & maske) ≠ 0, **ohne** die 0xffc0-Kappung der Strecke. Dann jedes Polygon, das zwei Vorprüfungen besteht.
+- **FUN_8c0a0834** (Vorprüfung): |(v2−v1) × (v0−v1)| > 0,1, d. h. entartete Polygone fallen weg.
+- **FUN_8c043c42** (Kugel gegen Polygon):
+  - |n·c + D| > r → kein Treffer.
+  - Jede Kante (v[i], v[i−1]): Lotfußparameter in [0, 1] und Abstand² ≤ r² → Treffer.
+  - Sonst der Lotfußpunkt c − n·d im Polygon? (**FUN_8c043ab4**: Umlauftest wie FUN_8c0a06f4, aber **unnormiert** und mit Schwelle 0.)
+- Einziger äußerer Aufrufer: 0x8c104236 im Heldencontroller (Radius 40, Maske 0x100, Baum `_col`). Die sieben übrigen Aufrufe sind Selbstaufrufe bzw. der Wrapper FUN_8c044312 der Ausweichrichtungssuche.
+
+**Gebaut:**
+- `act_query_sphere_rom(baum, c, r, maske)` (`act_loader.c/.h`), `asb_collision_sphere_rom` (`asb_api.c`, `asb_vm.h`).
+- `peek_sphere_blocked` (`hero_wall.c`) nimmt für die Geometrie die ROM-Kugel; die Objekthüllen (FUN_8c03fef8) bleiben bei den acht Sonden. `HH_PEEK_SPHERE_ROM=0` = alt.
+
+**Prüfstand** `t_acts` (`BENCH_ACTS=1`): 11 Bäume, 22 000 Kugeln (r 10..80, Maske 0x100 oder 0xffff) → beide 13 858, keiner 8 140, **nur ROM 2**, nur Port 0. Die zwei sind Grenzfälle der Rundung.
+
+**Spiel** `HH_SPHERE_CMP=<bild>` (Raster 41×41, Schritt 10, um Jack, Höhe +100): Die Kugel trifft überall dort, wo die alten Sonden trafen, und zusätzlich zwischen den Sondenrichtungen:
+
+| Level | Kugel | Sonden | nur Kugel |
+|---|---|---|---|
+| S05_LAB | 321 | 304 | 17 |
+| E2_HQ_1 | 925 | 906 | 19 |
+| S22_GS | 867 | 867 | 0 |
+| HQ_4 | 510 | 505 | 5 |
+
+**Befund zu (714):** (714) hielt 0x8c10421e/0x8c104236 für den Laufschritt des Helden und begründete damit `hero_body.c` (acht Sonden, Herausschieben). (1039) ordnete dieselbe Stelle der Spähprüfung zu, und FUN_8c0440b0 hat **keinen weiteren** Aufrufer. Die Körperkugel beim Laufen hat damit keinen ROM-Beleg mehr; wie der DC Jack beim Laufen von Wänden fernhält, ist offen und der nächste Kandidat.
+
+Regression err=0, Kampftest 10.

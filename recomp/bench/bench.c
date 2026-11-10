@@ -1326,6 +1326,112 @@ static int t_act(const char *assets)
     return report("FUN_8c0433bc ACT-Baum, Polygone, Punkte", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1242) .PPF enemy profiles: ROM FUN_8c06c05c (opens HeadHunter\EnemyProfiles\
+ * <name>.ppf, tokenises, dispatches tags) on every shipped .PPF, against the
+ * port's ppf_load().  Profile: +0 name, +0x18 health (float), +0x1c cover
+ * bias, +0x20 u16 tag 3, +0x28/+0x2a/+0x2e/+0x30/+0x2c u16 ranges (tags
+ * 11/12/13/14/15), +0x34 reaction frames, +0x38..+0x4c the three pairs,
+ * +0x50 tag 20, +0x5c block count, blocks at +0x60 + 0x330*i, +0x8640 tag 9.
+ * Block: +0 cond mask, +4 BitArray {data ptr, byte count} of goal ids, +0x10
+ * all-goals flag, +0x14 name, +0x34 priority, +0x3c rows, +0x40 loop row,
+ * rows at +0x44 + 0x2c*k = {kind 0/1/2 for tags 7/8/22, 10 values}.
+ * New Game Plus counter _DAT_8c238738 = 0. */
+#include "../../src/ppf_loader.h"
+static void hk_warn(SH4 *c) { (void)c; }
+static int t_ppf(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
+    sh4_hook(0x8c04c9f8u, hk_warn);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.PPF' | sort", assets);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("PPF-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, rom_fail = 0; long n_blk = 0, n_row = 0, diff = 0;
+    const char *bk = getenv("BENCH_PPF_BREAK");
+#define PPF_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); if (getenv("BENCH_PPF_TRACE") && diff < 40) { printf("   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        PpfProfile pp; memset(&pp, 0, sizeof pp);
+        if (!ppf_load(&pp, buf, (size_t)len)) { PPF_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        free(buf);
+        if (bk) {
+            if (!strcmp(bk, "range")) pp.sight_range++;
+            if (!strcmp(bk, "row") && pp.block_count && pp.blocks[0].row_count) pp.blocks[0].rows[0].values[0]++;
+            if (!strcmp(bk, "goal") && pp.block_count) pp.blocks[pp.block_count - 1].goal_bits ^= 4;
+            if (!strcmp(bk, "prio") && pp.block_count) pp.blocks[0].priority++;
+        }
+        files++;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        uint32_t prof = g_heap; g_heap += 0x8700;
+        for (uint32_t k = 0; k < 0x8700; k += 4) WR32(&C, prof + k, 0);
+        WR32(&C, 0x8c238738u, 0);
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; PPF_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); ppf_free(&pp); g_heap = heap0; continue; }
+        { uint32_t ia[2] = { prof, SCR + 0x400u }; rom_call(0x8c06c05cu, ia, 2, 0, 0); }
+        g_rom_err_armed = 0;
+        char rn[40]; rd_cstr(&C, prof, rn, 32);
+        if (PPF_HAS(&pp, 1) && strcmp(rn, pp.name)) PPF_BAD("%s Name ROM '%s' Port '%s'", bn, rn, pp.name);
+        if (PPF_HAS(&pp, 2) && sh4_rf(prof + 0x18) != pp.max_health) PPF_BAD("%s Lebenspunkte ROM %g Port %g", bn, sh4_rf(prof + 0x18), pp.max_health);
+        if (PPF_HAS(&pp, 4) && fabsf(sh4_rf(prof + 0x1c) - pp.cover_bias) > 1e-6f) PPF_BAD("%s Deckung ROM %g Port %g", bn, sh4_rf(prof + 0x1c), pp.cover_bias);
+        if (PPF_HAS(&pp, 3) && (int16_t)RD16(&C, prof + 0x20) != (int16_t)pp.unread_tag3) PPF_BAD("%s Tag 3 ROM %d Port %d", bn, (int16_t)RD16(&C, prof + 0x20), pp.unread_tag3);
+        {   static const int tg[5] = { 11, 12, 13, 14, 15 }; static const uint32_t of[5] = { 0x28, 0x2a, 0x2e, 0x30, 0x2c };
+            int pv[5] = { pp.sight_range, pp.sight_range_alert, pp.charge_range, pp.attack_range, pp.notice_range };
+            for (int k = 0; k < 5; k++) if (PPF_HAS(&pp, tg[k]) && (int16_t)RD16(&C, prof + of[k]) != (int16_t)pv[k]) PPF_BAD("%s Tag %d ROM %d Port %d", bn, tg[k], (int16_t)RD16(&C, prof + of[k]), pv[k]); }
+        if (PPF_HAS(&pp, 10) && (int32_t)RD32(&C, prof + 0x34) != (pp.reaction_frames ? pp.reaction_frames : 1)) PPF_BAD("%s Reaktion ROM %d Port %d", bn, (int32_t)RD32(&C, prof + 0x34), pp.reaction_frames);
+        if (PPF_HAS(&pp, 9) && (int32_t)RD32(&C, prof + 0x8640) != pp.hits_before_react) PPF_BAD("%s Tag 9 ROM %d Port %d", bn, (int32_t)RD32(&C, prof + 0x8640), pp.hits_before_react);
+        for (int k = 0; k < 3; k++) if (PPF_HAS(&pp, 16 + k))
+            for (int c2 = 0; c2 < 2; c2++) { float r = sh4_rf(prof + 0x38u + 8u * (uint32_t)k + 4u * (uint32_t)c2);
+                if (fabsf(r - pp.pair[k][c2]) > 1e-5f * (1.0f + fabsf(r))) { PPF_BAD("%s Paar %d[%d] ROM %g Port %g", bn, 16 + k, c2, r, pp.pair[k][c2]); break; } }
+        if (((int32_t)RD32(&C, prof + 0x50) != 0) != (pp.uses_action_points != 0)) PPF_BAD("%s Tag 20 ROM %d Port %d", bn, (int32_t)RD32(&C, prof + 0x50), pp.uses_action_points);
+        int rb = (int)RD32(&C, prof + 0x5c);
+        if (rb != pp.block_count) PPF_BAD("%s Bloecke ROM %d Port %d", bn, rb, pp.block_count);
+        for (int b = 0; b < rb && b < pp.block_count; b++, n_blk++) {
+            const PpfBlock *pb = &pp.blocks[b]; uint32_t B0 = prof + 0x60u + 0x330u * (uint32_t)b;
+            if (RD32(&C, B0) != pb->cond_mask) PPF_BAD("%s Block %d Maske ROM %08x Port %08x", bn, b, RD32(&C, B0), pb->cond_mask);
+            uint64_t gb = 0; uint32_t bd = RD32(&C, B0 + 4); int nb = (int)RD32(&C, B0 + 8);
+            for (int k = 0; k < nb && k < 8; k++) gb |= (uint64_t)RD8(&C, bd + (uint32_t)k) << (8 * k);
+            if (nb > 0 && nb < 8 && gb != (pb->goal_bits & ((1ull << (8 * nb)) - 1))) PPF_BAD("%s Block %d Ziele ROM %llx Port %llx", bn, b, (unsigned long long)gb, (unsigned long long)pb->goal_bits);
+            if ((RD32(&C, B0 + 0x10) != 0) != (pb->all_goals != 0)) PPF_BAD("%s Block %d alle Ziele ROM %u Port %d", bn, b, RD32(&C, B0 + 0x10), pb->all_goals);
+            char bnm[40]; rd_cstr(&C, B0 + 0x14, bnm, 32); if (strcmp(bnm, pb->name)) PPF_BAD("%s Block %d Name ROM '%s' Port '%s'", bn, b, bnm, pb->name);
+            if ((int32_t)RD32(&C, B0 + 0x34) != pb->priority) PPF_BAD("%s Block %d Prioritaet ROM %d Port %d", bn, b, (int32_t)RD32(&C, B0 + 0x34), pb->priority);
+            int rr = (int)RD32(&C, B0 + 0x3c);
+            /* the port keeps tag 19 (loop mark) as an empty pseudo row that its
+             * directive runner steps over instantly; the ROM only records the
+             * row index -- compare the real rows */
+            PpfBlockRow realrows[64]; int nreal = 0, loop_real = -1;
+            for (int r = 0; r < pb->row_count && nreal < 64; r++) {
+                if (r == pb->loop_index && loop_real < 0) loop_real = nreal;
+                if (pb->rows[r].tag != 19) realrows[nreal++] = pb->rows[r];
+            }
+            if (loop_real < 0) loop_real = pb->loop_index == pb->row_count ? nreal : pb->loop_index;
+            PpfBlock pbr = *pb; pbr.rows = realrows; pbr.row_count = nreal; pbr.loop_index = loop_real; pb = &pbr;
+            if (rr != pb->row_count) { PPF_BAD("%s Block %d Zeilen ROM %d Port %d", bn, b, rr, pb->row_count);
+                if (getenv("BENCH_PPF_TRACE") && diff < 4) {
+                    for (int r = 0; r < rr; r++) { uint32_t R = B0 + 0x44u + 0x2cu * (uint32_t)r; printf("      ROM  Art %d:", (int)RD32(&C, R)); for (int v = 0; v < 10; v++) printf(" %d", (int32_t)RD32(&C, R + 4u + 4u * (uint32_t)v)); printf("\n"); }
+                    for (int r = 0; r < pb->row_count; r++) { printf("      Port Tag %d:", pb->rows[r].tag); for (int v = 0; v < pb->rows[r].count; v++) printf(" %d", pb->rows[r].values[v]); printf("\n"); }
+                    printf("      Schleife ROM %d Port %d\n", (int)RD32(&C, B0 + 0x40), pb->loop_index);
+                }
+                continue; }
+            if ((int)RD32(&C, B0 + 0x40) != pb->loop_index) PPF_BAD("%s Block %d Schleife ROM %d Port %d", bn, b, (int)RD32(&C, B0 + 0x40), pb->loop_index);
+            for (int r = 0; r < rr; r++, n_row++) {
+                const PpfBlockRow *pr = &pb->rows[r]; uint32_t R = B0 + 0x44u + 0x2cu * (uint32_t)r;
+                int kind = pr->tag == 7 ? 0 : pr->tag == 8 ? 1 : 2;
+                if ((int)RD32(&C, R) != kind) { PPF_BAD("%s Block %d Zeile %d Art ROM %d Port %d", bn, b, r, (int)RD32(&C, R), kind); continue; }
+                for (int v = 0; v < 10; v++) { int32_t pv = v < pr->count ? pr->values[v] : 0;
+                    if ((int32_t)RD32(&C, R + 4u + 4u * (uint32_t)v) != pv) { PPF_BAD("%s Block %d Zeile %d Wert %d ROM %d Port %d", bn, b, r, v, (int32_t)RD32(&C, R + 4u + 4u * (uint32_t)v), pv); break; } }
+            }
+        }
+        ppf_free(&pp); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   PPF: %d Profile, %ld Bloecke, %ld Zeilen; ROM-Fehler %d\n", files, n_blk, n_row, rom_fail);
+    return report("FUN_8c06c05c PPF-Gegnerprofile", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1334,6 +1440,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_AOA_VALUES")) return !t_aoa_values(getenv("BENCH_AOA_VALUES"));
     if (getenv("BENCH_AGD")) return !t_agd(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
         float A[3] = { 1, 0, 0 }, B[3] = { 0, 1, 0 }, V[3] = { 3, 0, 4 };
         put3(SCR, A); put3(SCR + 16, B); put3(SCR + 48, V);
@@ -1374,6 +1481,7 @@ int main(int argc, char **argv)
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
     bad += !t_agd(argc > 2 ? argv[2] : "../assets");
     bad += !t_act(argc > 2 ? argv[2] : "../assets");
+    bad += !t_ppf(argc > 2 ? argv[2] : "../assets");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

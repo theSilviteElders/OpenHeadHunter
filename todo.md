@@ -70329,3 +70329,29 @@ Regression err=0.
 - Abweichungen über 1e-3: **470 → 144**. Die restlichen 144 sind Splitterpolygone mit fast parallelen Anfangskanten (Skalarprodukt 0,99999996). Das ROM nimmt die Kante, weil seine genäherte Normierung knapp unter 1 bleibt; der Port rundet auf 1,0. Das hängt an der Hardware-Näherung und wird nicht weiter verfolgt.
 
 Regression err=0, Kampftest 10, Spielerplatzierung in S22_GS unverändert (Y 527).
+
+## (1242) Prüfstand: der PPF-Lader des ROMs (FUN_8c06c05c) gegen `ppf_load` -- 100 Gegnerprofile, 3049 Blöcke, 15 312 Zeilen gleich
+
+**ROM:**
+- FUN_8c06c05c(profil, name) öffnet `HeadHunter\EnemyProfiles\<name>.ppf` (Stapelpuffer 0x7800) und verteilt die Tags.
+- **Profil:**
+  - +0 Name;
+  - +0x18 Lebenspunkte (float), +0x1c Deckungsneigung, +0x20 Tag 3 (u16);
+  - +0x28/+0x2a/+0x2e/+0x30/+0x2c die Reichweiten der Tags 11/12/13/14/15 (u16);
+  - +0x34 Reaktionsbilder (NG+ −5, 0 → 1);
+  - +0x38..+0x4c die Paare 16–18, mit Vorgaben;
+  - +0x50 Tag 20, +0x5c Blockzahl (höchstens 0x2a), +0x8640 Tag 9.
+- **Block** (FUN_8c06cc84 → FUN_8c054ee0), 0x330 B ab +0x60:
+  - +0 Bedingungsmaske;
+  - +4 BitArray {Zeiger, 7 Byte} der Ziel-IDs (FUN_8c030388/FUN_8c03067a), +0x10 „alle Ziele“;
+  - +0x14 Name, +0x34 Priorität, +0x3c Zeilen (höchstens 0x11), +0x40 Schleifenzeile.
+- **Zeile** (FUN_8c054f54 → FUN_8c099054) zu 0x2c B ab +0x44: Art 0/1/2 für die Tags 7/8/22 und 10 Werte.
+
+**Prüfstand** `t_ppf` (`BENCH_PPF=1`):
+- FUN_8c06c05c läuft vollständig, der NG+-Zähler `_DAT_8c238738` steht auf 0. Drei libc-Helfer (0x8c126a74, 0x8c12fcf0, 0x8c132218) mussten als Einsprünge dazu.
+- **Ergebnis:** 100 Profile, 3049 Blöcke, 15 312 Zeilen, alle Felder gleich.
+- Einziger Darstellungsunterschied: Der Port legt Tag 19 (Schleifenmarke) als leere Pseudozeile an, das ROM merkt sich nur die Zeilennummer (14 Blöcke).
+  - Der Direktivenautomat des Ports (`enemy_directive.c`, `row->tag == 22 || row->tag == 19`) führt die Pseudozeile als sofortigen Leerschritt aus. Der Neustart landet also auf derselben echten Zeile wie im ROM; das ist funktional gleich.
+  - Der Prüfstand vergleicht ohne Pseudozeilen.
+- Kontrollarme `BENCH_PPF_BREAK=range|row|goal|prio` werden erkannt (je 100).
+- Nicht geprüft: NG+ > 0. Der Port wendet die NG+-Terme im Lader bewusst nicht an.

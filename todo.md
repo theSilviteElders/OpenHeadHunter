@@ -70440,3 +70440,9 @@ Regression err=0, Kampftest 10.
 - Kontrollarme `BENCH_SUB_BREAK=time|text|argb` werden erkannt (je 211).
 
 **Offen:** Familie 2 (Dokumente, FUN_8c0e8854) und Familie 3 (Leila-Hinweise, FUN_8c094454) sind noch nicht im Prüfstand.
+
+## (1248) Prüfstand: der Leila-Hinweisleser des ROMs (FUN_8c094454) gegen `txt_hints_parse` -- 30 Dateien gleich
+
+- **ROM** FUN_8c094454(satz, name): liest `<Basis>Locale\<Sprache>\LEILA_HELP\<name>` (höchstens 0x2000 Byte). Satz[0] = erste Zeile, Satz[1] = zweite Zeile (jeweils samt `\r\n`), Satz[2] = der ganze Rest.
+- **Prüfstand** `t_hint` (`BENCH_HINT=1`): 30 Dateien (`LEILA_HELP_0..5` in fünf Sprachfassungen). Alle drei Slots sind nach Abzug der Zeilenenden gleich. Kontrollarm `BENCH_HINT_BREAK=1` wird erkannt (30).
+- **Offen** von den .TXT-Familien: nur noch die Dokumente (Familie 2). Deren ROM-Seite FUN_8c0e8854 deutet das Markup erst beim Zeichnen; einen Parser, der Sätze ablegt, gibt es dort nicht. Ein Vergleich bräuchte den Zeichenweg.

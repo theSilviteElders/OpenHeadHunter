@@ -53,7 +53,7 @@ void sh4_call(SH4 *c, uint32_t addr)
 {
     addr = fold(addr);
     if (++c->steps > 200000000ull) { fprintf(stderr, "[sh4rt] zu viele Aufrufe -- Endlosschleife?\n"); exit(3); }
-    for (int i = 0; i < g_nhooks; i++) if (g_hooks[i].a == addr) { g_hooks[i].fn(c); return; }
+    for (int i = 0; i < g_nhooks; i++) if (g_hooks[i].a == addr && g_hooks[i].fn) { g_hooks[i].fn(c); return; }   /* fn NULL = unhooked (1244) */
     int lo = 0, hi = sh4_nfuncs - 1;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;

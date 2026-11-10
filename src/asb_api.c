@@ -12886,7 +12886,11 @@ static int asb_laser_muzzle(int i, float pos[3], float dir[3])
 static int asb_laser_trim(const float a[3], const float b[3], unsigned mask, float hit[3])
 {
     ActHit h;
-    if (!asb_dec_query_segment_masked(a, b, mask, &h)) return 0;
+    /* (1263) FUN_8c092d38 0x8c092e28: FUN_8c0470da(*0x8c148ce0 = _dec, ., ., 1,
+     * rec+0x28 = 0x1400) -> two-sided walk.  HH_LASER_ROM=0 = the old ray test. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_LASER_ROM"); rom = !(e && e[0] == '0'); }
+    if (!(rom ? asb_dec_query_segment_rom(a, b, 1, mask, &h) : asb_dec_query_segment_masked(a, b, mask, &h))) return 0;
     memcpy(hit, h.point, sizeof(h.point));
     return 1;
 }

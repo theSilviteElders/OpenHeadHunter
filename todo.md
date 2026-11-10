@@ -70739,3 +70739,11 @@ Regression err=0.
 - Der alte Weg traf offenbar eine Fläche ohne Kategorie 0x100 oder eine Rückseite. Welche, ist nicht nachgemessen.
 
 Regression err=0.
+
+## (1263) Laservisier-Kürzung auf den zweiseitigen ROM-Lauf
+
+- **ROM** FUN_8c092d38 (0x8c092e28): `FUN_8c0470da(*0x8c148ce0 = _dec, ., ., 1, rec)` mit rec+0x28 = 0x1400 (dieselbe Maske, die `laser_sight.c` schon übergab). Modus 1 = **zweiseitig**.
+- **Gebaut:** `asb_laser_trim` nutzt `asb_dec_query_segment_rom(…, 1, …)`; `HH_LASER_ROM=0` = alt.
+- **Gemessen:** Kampftest Bild 300 und 600, neu gegen alt: 0 Pixel. Im Lauf ist allerdings kein Laser sichtbar (keine kräftig roten Pixel). Eine echte Wirkungsmessung braucht einen Gegner mit Entdeckungspegel ≥ 0,1.
+
+Regression err=0.

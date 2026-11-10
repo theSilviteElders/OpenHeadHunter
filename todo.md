@@ -70426,3 +70426,17 @@ Regression err=0, Kampftest 10.
 - Neue Spur `BENCH_ERR_POS=1` hängt an jede ROM-Fehlermeldung die Dateistelle an.
 
 **Ergebnis:** 36 Cutscenes (cd1), 161 Spuren, 170 Schlüssel: **alles gleich**, 0 ROM-Fehler. Die Zahlen decken sich mit einer reinen Tagzählung über die Dateien. RTRK/CTRT kommen auf cd1 nicht vor. Kontrollarme `BENCH_ACM_BREAK=frames|key|str` werden erkannt (je 36).
+
+## (1247) Prüfstand: der Untertitelparser des ROMs (FUN_8c0e3d6c → FUN_8c0e38a4) gegen `txt_subtitle_parse` -- 211 Dateien in 4 Sprachen, 4872 Knoten gleich
+
+**ROM:**
+- FUN_8c0e3d6c(name) legt einen Kopfknoten an und ruft FUN_8c0e38a4. Dieser liest `<Basis>Locale\<Sprache>\SubTitle\<name>.txt` (höchstens 0x2000 Byte).
+- **Knoten** (24 B, FUN_8c0e37bc hängt über +0xc an): +0 Text, +4 Schrift (`#"…"`), +8 ARGB (`{r,g,b}`, Alpha erzwungen 0xff), +0x10 Zeit = **Minuten·60 + Sekunden** (`;mm:ss;`), +0x14 Zeilenumbruch (nach `\n`).
+- `\r` ist für das ROM ein gewöhnliches Zeichen. Jeder Lauf einer CRLF-Datei endet daher mit `\r`.
+
+**Prüfstand** `t_sub` (`BENCH_SUB=1`, Dateien aus `.claude/work/ahfx`, alle vier Sprachen):
+- 211 Untertiteldateien, keine über 0x2000 Byte. 4872 Knoten mit Text, Schrift, Farbe, Zeit und Umbruch: **gleich**.
+- Einziger Unterschied ist die bekannte, im Header dokumentierte Abweichung `TXT_SUBTITLE_KEEPS_CR`: 4661 Knoten tragen im ROM ein abschließendes `\r`, das der Port bewusst entfernt. Der Prüfstand zählt es und vergleicht ohne.
+- Kontrollarme `BENCH_SUB_BREAK=time|text|argb` werden erkannt (je 211).
+
+**Offen:** Familie 2 (Dokumente, FUN_8c0e8854) und Familie 3 (Leila-Hinweise, FUN_8c094454) sind noch nicht im Prüfstand.

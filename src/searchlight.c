@@ -421,7 +421,7 @@ int searchlight_detect(int slot, const float hero[3], const float *dir)
      * erfasst = |held - +0x38| <= |treffer - +0x38|. Der Abstand des
      * Helden IST `len`. */
     if (!g_ray_fn) return 1;                 /* ABWEICHUNG, siehe Header */
-    float hit = g_ray_fn(s->point, v);
+    float hit = g_ray_fn(s->point, v, len);   /* (1257) ROM: Ende = Held (0x8c2e1a64) */
     if (hit < 0.0f) return 1;                /* nichts im Weg */
     return !(len > hit);
 }
@@ -449,6 +449,8 @@ void searchlight_approach(float *value, float target, float rate)
 
 void searchlight_set_reach_max(int slot, float m)
 { if (slot >= 0 && slot < SEARCHLIGHT_MAX) g_slot[slot].reach_max = m; }
+float searchlight_reach_max(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].reach_max : 0.0f; }
 float searchlight_reach(int slot)
 { return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].reach : 0.0f; }
 const float *searchlight_last_seen(int slot)
@@ -554,10 +556,10 @@ void searchlight_dump(const char *why)
 /* ------------------------------------------------------------------ */
 static int g_hide_count;
 static void sl_test_hide(int obj) { (void)obj; g_hide_count++; }
-static float sl_test_ray_near(const float f[3], const float d[3])
-{ (void)f; (void)d; return 50.0f; }
-static float sl_test_ray_far(const float f[3], const float d[3])
-{ (void)f; (void)d; return 500.0f; }
+static float sl_test_ray_near(const float f[3], const float d[3], float l)
+{ (void)f; (void)d; (void)l; return 50.0f; }
+static float sl_test_ray_far(const float f[3], const float d[3], float l)
+{ (void)f; (void)d; (void)l; return 500.0f; }
 static int g_caught_count;
 static void sl_test_caught(int slot, const float h[3])
 { (void)slot; (void)h; g_caught_count++; }

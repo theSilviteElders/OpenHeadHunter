@@ -2687,6 +2687,14 @@ int asb_camera_tree_present(void)
  * rigid body (FUN_8c0a538a, mask 0x3000).  A level without a `_dec` --
  * the bike levels -- falls back to `_col` unmasked, as the sight line
  * above does. */
+/* (1257) `_dec` through the ROM walk (mode 1 two-sided, else one-sided);
+ * without a `_dec` the same `_col` stand-in as below. */
+int asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out)
+{
+    if (!g_dec_collision_loaded) return asb_collision_query_segment(a, b, out);
+    return act_query_segment_rom(&g_dec_collision_tree, a, b, mask, mode, out);
+}
+
 int asb_dec_query_segment_masked(const float a[3], const float b[3],
                                  unsigned query_mask, ActHit *out)
 {

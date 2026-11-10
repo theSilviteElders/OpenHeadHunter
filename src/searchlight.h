@@ -335,7 +335,8 @@ void  searchlight_aim_direction(int slot, float out[3]);
  * Ohne gesetzten Haken gilt "nichts getroffen", der Held ist dann nur
  * durch den Kegel begrenzt -- eine ABWEICHUNG, weil der DC dort den
  * Inhalt seines Trefferpuffers benutzt, was immer darin steht. */
-typedef float (*SearchlightRayFn)(const float from[3], const float dir[3]);
+typedef float (*SearchlightRayFn)(const float from[3], const float dir[3], float len);   /* (1257) len = Streckenlaenge */
+float searchlight_reach_max(int slot);
 void searchlight_set_ray_fn(SearchlightRayFn fn);
 
 /* 1 = der Held ist erfasst. `dir` ist die Strahlrichtung; NULL nimmt

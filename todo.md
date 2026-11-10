@@ -70773,3 +70773,14 @@ Regression err=0.
 **Damit stehen alle Port-Aufrufer, deren ROM-Gegenstück bekannt ist, auf dem ROM-Lauf** (1253–1265).
 - Noch auf dem alten Weg und ohne ROM-Gegenstück: Bodenanhaftung und Wandrutschen in `object.c`, die Port-Sichtlinie `objman_check_los_to_player`, `asb_place_player_on_floor`, Patrouille und Wegsuche (Port-Konstruktionen), `api_175`/`api_329`, Verkehr, Rennstrecke, Motorrad, `agd_loader`, `hero_target`, `obj_use`, `player_fire`, Spinnen-Sichtlinie und die Verfolgerkamera in `game_main`.
 - Jede braucht vor einer Umstellung erst ihre ROM-Stelle.
+
+## (1266) Zielauswahl des Helden: Sichtprüfung gegen `_dec`/0x1000, einseitig
+
+- **ROM** FUN_8c10dad4, 0x8c10de1c: `FUN_8c0470da(*0x8c148ce0 = _dec, E, T, 2, rec)` mit rec+0x28 = 0x1000, also einseitig gegen die Schussgeometrie. Der Port fragte `_col` mit allen Kategorien.
+- **Gebaut:** `hero_target.c`; `HH_TARGET_ROM=0` = alt.
+- **Gemessen:** Kampftest 10 = 10. Die Zielauswahl läuft dort nicht, weil Jack nicht zielt; eine Wirkungsmessung braucht Eingabe.
+- **Weiter offen:**
+  - Spinnen FUN_8c0b573c (0x8c0b616a): `_col`, Modus 2; Maske im Lifter nicht sichtbar.
+  - `obj_use`: läuft über einen DRITTEN Baumlauf, FUN_8c0476e0 → FUN_8c045900, noch nicht gelesen.
+
+Regression err=0.

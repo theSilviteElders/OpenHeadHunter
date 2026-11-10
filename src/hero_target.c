@@ -210,7 +210,12 @@ static void score_pass(const GameObject *hero, float aim)
                     sc = (1.0f - fabsf(yaw * 57.29578f) / HT_YAW_DEG) * HT_YAW_POINTS;
                 score = (int)sc;
                 ActHit h;
-                if (asb_collision_query_segment(E, T, &h)) score = 0;   /* 0x8c10de1e */
+                /* (1266) 0x8c10de1c: FUN_8c0470da(*0x8c148ce0 = _dec, E, T, 2,
+                 * rec+0x28 = 0x1000) -> one-sided walk against shot geometry.
+                 * HH_TARGET_ROM=0 = the old _col test, every category. */
+                static int trom = -1;
+                if (trom < 0) { const char *ev = getenv("HH_TARGET_ROM"); trom = !(ev && ev[0] == '0'); }
+                if (trom ? asb_dec_query_segment_rom(E, T, 2, 0x1000u, &h) : asb_collision_query_segment(E, T, &h)) score = 0;   /* 0x8c10de1e */
             }
         }
         if (score < 0) score = 0;

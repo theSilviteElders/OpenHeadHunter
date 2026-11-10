@@ -272,6 +272,15 @@ int act_query_segment(const ActTree *tree, const float a[3], const float b[3], A
 // laesst ein dahinterliegendes durch. act_query_segment() ist der Sonderfall
 // query_mask = 0xffc0 ("jede Kategorie"). Bekannte Nutzer der Maske: die
 // Verdeckungsdaempfung des Raumklangs (0x800, aus FUN_8c0d2a70).
+/* (1252) The ROM's own .ACT segment walks, measured in recomp/bench (t_actq):
+ * mode 1 = FUN_8c045f7c (two-sided), mode 2/3/5 = FUN_8c046664 (only planes
+ * the start point is not behind).  Both clip at the split planes, accept a
+ * clipped end point within 0.1 of a polygon plane and inside it, and return
+ * the FIRST hit in front-to-back walk order; the hit point is that end
+ * point.  Use where the caller's ROM mode is known. */
+int act_query_segment_rom(const ActTree *tree, const float a[3], const float b[3],
+                          unsigned query_mask, int mode, ActHit *out);
+
 int act_query_segment_masked(const ActTree *tree, const float a[3], const float b[3],
                              unsigned query_mask, ActHit *out);
 

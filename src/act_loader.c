@@ -395,11 +395,112 @@ static void act_query_node(const ActTree *tree, int node_idx, const float a[3], 
     }
 }
 
+/* (1252) The ROM's own segment query, FUN_8c045f7c, rebuilt from the opcodes
+ * and measured against the ROM in recomp/bench (t_actq).
+ *
+ * Containment FUN_8c0a06f4 (todo (191)): the winding of P against every edge
+ * must agree with the reference edge (last vertex, first vertex):
+ *   ref = (P - v0) x (v[n-1] - v0);  ref == 0 -> outside;  ref normalised
+ *   for j = 1..n-1:  cur = unit((P - v[j]) x (v[j-1] - v[j]))
+ *                    dot(ref, cur) < -0.001 -> outside                       */
+static int act_contains_rom(const ActTree *t, const ActPolygon *po, const float P[3])
+{
+    int n = po->vert_count;
+    if (n < 1) return 0;
+    #define ACT_PT(i) t->points[po->indices[(i)]]
+    const float *v0 = ACT_PT(0), *vl = ACT_PT(n - 1);
+    float u[3] = { P[0]-v0[0], P[1]-v0[1], P[2]-v0[2] }, w[3] = { vl[0]-v0[0], vl[1]-v0[1], vl[2]-v0[2] };
+    float ref[3] = { u[1]*w[2]-u[2]*w[1], u[2]*w[0]-u[0]*w[2], u[0]*w[1]-u[1]*w[0] };
+    if (ref[0] == 0.0f && ref[1] == 0.0f && ref[2] == 0.0f) return 0;
+    float l = sqrtf(ref[0]*ref[0] + ref[1]*ref[1] + ref[2]*ref[2]);
+    for (int k = 0; k < 3; k++) ref[k] /= l;
+    for (int j = 1; j < n; j++) {
+        const float *vj = ACT_PT(j), *vi = ACT_PT(j - 1);
+        float a2[3] = { P[0]-vj[0], P[1]-vj[1], P[2]-vj[2] }, b2[3] = { vi[0]-vj[0], vi[1]-vj[1], vi[2]-vj[2] };
+        float c[3] = { a2[1]*b2[2]-a2[2]*b2[1], a2[2]*b2[0]-a2[0]*b2[2], a2[0]*b2[1]-a2[1]*b2[0] };
+        float cl = sqrtf(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+        if (cl > 0.0f) for (int k = 0; k < 3; k++) c[k] /= cl;
+        if (ref[0]*c[0] + ref[1]*c[1] + ref[2]*c[2] < -0.001f) return 0;
+    }
+    #undef ACT_PT
+    return 1;
+}
+
+/* FUN_8c045f7c: at an inner node the segment is classified by its two end
+ * points (d >= 0 -> positive side); wholly on one side -> that child only
+ * (+0x14 = positive, +0x16 = negative); straddling -> cut at the plane and
+ * visit first the child on the START's side with (start, cut), then -- only
+ * if that found nothing -- the other with (cut, end).  At a leaf: no hit
+ * unless leaf flag bit 2 (flag_a) is set and the category gate passes; then
+ * every polygon against the START point, then every polygon against the END
+ * point -- hit = |n.p + d| < 0.1 and p inside.  The hit point IS that end
+ * point, and the first hit wins. */
+static int act_rom_walk(const ActTree *t, int ni, const float s[3], const float e[3], unsigned mask,
+                        const float A[3], const float AB[3], float ab2, int one_sided, ActHit *out)
+{
+    if (ni < 0 || ni >= t->node_count) return 0;
+    const ActNode *n = &t->nodes[ni];
+    if (n->is_leaf) {
+        if (!n->flag_a) return 0;
+        if (((unsigned)n->surface_mask & mask & 0xffc0u) == 0u) return 0;
+        for (int pass = 0; pass < 2; pass++) {
+            const float *p = pass ? e : s;
+            for (int i = 0; i < n->poly_count; i++) {
+                const ActPolygon *po = &t->polys[n->poly_start + i];
+                /* FUN_8c046664 only: the ORIGINAL start must not lie behind the
+                 * plane in the ROM's sign (n_rom.A + d_rom >= 0), i.e. with the
+                 * port's negated normal n.A + d <= 0 */
+                if (one_sided && po->normal[0]*A[0] + po->normal[1]*A[1] + po->normal[2]*A[2] + po->plane_d > 0.0f) continue;
+                float d = po->normal[0]*p[0] + po->normal[1]*p[1] + po->normal[2]*p[2] + po->plane_d;
+                if (!(d * d < 0.01f) || !act_contains_rom(t, po, p)) continue;
+                memcpy(out->point, p, sizeof(float) * 3);
+                memcpy(out->normal, po->normal, sizeof(float) * 3);
+                out->t = ab2 > 0.0f ? ((p[0]-A[0])*AB[0] + (p[1]-A[1])*AB[1] + (p[2]-A[2])*AB[2]) / ab2 : 0.0f;
+                out->poly_index = n->poly_start + i;
+                out->surface_mask = n->surface_mask;
+                out->material = n->surface_mask & 0x3fu;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    const float *pl = n->plane;
+    float ds = pl[0]*s[0] + pl[1]*s[1] + pl[2]*s[2] + pl[3];
+    float de = pl[0]*e[0] + pl[1]*e[1] + pl[2]*e[2] + pl[3];
+    int side = (ds >= 0.0f ? 1 : 0) | (de >= 0.0f ? 2 : 0);
+    if (side == 3) return act_rom_walk(t, n->left_child, s, e, mask, A, AB, ab2, one_sided, out);
+    if (side == 0) return act_rom_walk(t, n->right_child, s, e, mask, A, AB, ab2, one_sided, out);
+    float den = pl[0]*(e[0]-s[0]) + pl[1]*(e[1]-s[1]) + pl[2]*(e[2]-s[2]);
+    float k = -ds / den;
+    float cut[3] = { s[0] + (e[0]-s[0])*k, s[1] + (e[1]-s[1])*k, s[2] + (e[2]-s[2])*k };
+    int first = ds >= 0.0f ? n->left_child : n->right_child, second = ds >= 0.0f ? n->right_child : n->left_child;
+    if (act_rom_walk(t, first, s, cut, mask, A, AB, ab2, one_sided, out)) return 1;
+    return act_rom_walk(t, second, cut, e, mask, A, AB, ab2, one_sided, out);
+}
+
+int act_query_segment_rom(const ActTree *tree, const float a[3], const float b[3],
+                          unsigned query_mask, int mode, ActHit *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (!tree->nodes || tree->node_count == 0) return 0;
+    float AB[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
+    float ab2 = AB[0]*AB[0] + AB[1]*AB[1] + AB[2]*AB[2];
+    return act_rom_walk(tree, 0, a, b, query_mask, a, AB, ab2, mode != 1, out);
+}
+
 int act_query_segment_masked(const ActTree *tree, const float a[3], const float b[3],
                              unsigned query_mask, ActHit *out)
 {
     memset(out, 0, sizeof(*out));
     if (!tree->nodes || tree->node_count == 0) return 0;
+    /* (1252) Which ROM walk applies depends on the caller's mode (FUN_8c0470da
+     * / FUN_8c046e96: mode 1 -> FUN_8c045f7c, 2/3/5 -> FUN_8c046664), so the
+     * generic query stays the ray/triangle test; callers whose mode is
+     * verified use act_query_segment_rom().  HH_ACT_QUERY_ROM=1 / =2 forces
+     * the mode-1 / one-sided walk for every caller (measurement only). */
+    static int force = -1;
+    if (force < 0) { const char *ev = getenv("HH_ACT_QUERY_ROM"); force = ev ? atoi(ev) : 0; }
+    if (force == 1 || force == 2) return act_query_segment_rom(tree, a, b, query_mask, force == 2 ? 3 : 1, out);
     float dir[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
     float best_t = 1.0f + 1e-4f;
     int found = 0;

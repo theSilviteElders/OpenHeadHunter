@@ -1992,6 +1992,93 @@ static int t_seq(const char *root)
     return report("FUN_8c0d4c90 Klangsequenzen (.SEQ)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1252) The .ACT segment query: ROM FUN_8c045f7c(rec, start, end, tree,
+ * [stack] node) -- clip at the split planes, at each leaf accept a clipped
+ * endpoint within 0.1 of a polygon plane and inside it (FUN_8c0a06f4), FIRST
+ * hit -- against the port's act_query_segment_masked() (Moller-Trumbore,
+ * nearest).  Segments: through random polygons along their normal, and free
+ * random ones in the tree's bounding box.  Counts agreement; reports where
+ * the two disagree. */
+static uint32_t rom_act_tree(const uint8_t *buf, long len)
+{
+    g_rd = buf; g_rd_len = len;
+    uint32_t cnt = buf[12] | buf[13] << 8 | buf[14] << 16 | (uint32_t)buf[15] << 24; g_rd_pos = 16;
+    uint32_t root = g_heap; g_heap += 32; for (int k = 0; k < 16; k++) WR8(&C, root + (uint32_t)k, 0);
+    uint32_t nodes = g_heap; g_heap += (32u * cnt + 31) & ~31u; WR32(&C, root + 12, nodes);
+    { uint32_t ia[3] = { root, 1, 0 }; rom_call(0x8c0433bcu, ia, 3, 0, 0); }
+    { uint32_t ia[2] = { root, 1 }; rom_call(0x8c043330u, ia, 2, 0, 0); }
+    if (cnt) { uint32_t ia[2] = { root, nodes }; rom_call(0x8c04366cu, ia, 2, 0, 0); }
+    return root;
+}
+static int g_actq_mode = 1;
+static int rom_act_query(uint32_t root, const float a[3], const float b[3], float hit[3], unsigned *mask)
+{
+    uint32_t rec = SCR + 0x700u; for (int k = 0; k < 0x2c; k += 4) WR32(&C, rec + (uint32_t)k, 0);
+    WR16(&C, rec + 0x28, 0xffff);
+    put3(SCR + 0x740u, a); put3(SCR + 0x750u, b);
+    uint32_t sp = C.r[15]; C.r[15] -= 16;
+    if (g_actq_mode == 1) {   /* FUN_8c045f7c(rec, start, end, tree, [node]) */
+        WR32(&C, C.r[15], RD32(&C, root + 12));
+        uint32_t ia[4] = { rec, SCR + 0x740u, SCR + 0x750u, root };
+        for (int i = 0; i < 4; i++) C.r[4 + i] = ia[i];
+        C.pr = 0xdeadbeefu; sh4_call(&C, 0x8c045f7cu);
+    } else {                  /* FUN_8c046664(rec, origin, start, end, [tree, node]) */
+        WR32(&C, C.r[15], root); WR32(&C, C.r[15] + 4, RD32(&C, root + 12));
+        uint32_t ia[4] = { rec, SCR + 0x740u, SCR + 0x740u, SCR + 0x750u };
+        for (int i = 0; i < 4; i++) C.r[4 + i] = ia[i];
+        C.pr = 0xdeadbeefu; sh4_call(&C, 0x8c046664u);
+    }
+    fesetround(FE_TONEAREST);
+    C.r[15] = sp;
+    int h = (int)C.r[0];
+    for (int k = 0; k < 3; k++) hit[k] = sh4_rf(rec + 4u * (uint32_t)k);
+    *mask = RD16(&C, rec + 0x2a);
+    return h;
+}
+static int t_actq(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    const char *files_env = getenv("BENCH_ACTQ_FILES");
+    char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%%d==1'", assets, files_env ? atoi(files_env) : 8);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("ACT-Abfrage", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[500] = ""; int files = 0;
+    long n = 0, both = 0, none = 0, rom_only = 0, port_only = 0, far = 0; double dmax = 0;
+    int per = getenv("BENCH_ACTQ_N") ? atoi(getenv("BENCH_ACTQ_N")) : 2000;
+    g_actq_mode = getenv("BENCH_ACTQ_MODE") ? atoi(getenv("BENCH_ACTQ_MODE")) : 1;
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len) || pt.poly_count == 0) { free(buf); continue; }
+        uint32_t heap0 = g_heap; uint32_t root = rom_act_tree(buf, len); files++;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (int i = 0; i < pt.point_count; i++) for (int k = 0; k < 3; k++) { if (pt.points[i][k] < lo[k]) lo[k] = pt.points[i][k]; if (pt.points[i][k] > hi[k]) hi[k] = pt.points[i][k]; }
+        for (int q = 0; q < per; q++, n++) {
+            float a[3], b[3];
+            if (q % 4 != 3) {   /* through a random polygon along its normal */
+                const ActPolygon *po = &pt.polys[(int)urand(0, (float)pt.poly_count - 0.01f)];
+                if (po->vert_count < 3) { q--; continue; }
+                float c[3] = { 0, 0, 0 }; for (int v = 0; v < po->vert_count; v++) for (int k = 0; k < 3; k++) c[k] += pt.points[po->indices[v]][k] / po->vert_count;
+                float L = urand(5.0f, 400.0f), sk = urand(-0.3f, 0.3f);
+                for (int k = 0; k < 3; k++) { a[k] = c[k] + po->normal[k] * L + urand(-20, 20) * sk; b[k] = c[k] - po->normal[k] * L * urand(0.2f, 1.5f); }
+            } else for (int k = 0; k < 3; k++) { a[k] = urand(lo[k], hi[k]); b[k] = urand(lo[k], hi[k]); }
+            float rh[3]; unsigned rm = 0; int r = rom_act_query(root, a, b, rh, &rm);
+            ActHit ph; int p = (getenv("BENCH_ACTQ_OLD") && getenv("BENCH_ACTQ_OLD")[0] == '1') ? act_query_segment_masked(&pt, a, b, 0xffff, &ph)
+                                                        : act_query_segment_rom(&pt, a, b, 0xffff, g_actq_mode, &ph);
+            if (r && p) { both++; double d = sqrt((rh[0]-ph.point[0])*(rh[0]-ph.point[0]) + (rh[1]-ph.point[1])*(rh[1]-ph.point[1]) + (rh[2]-ph.point[2])*(rh[2]-ph.point[2]));
+                if (d > dmax) dmax = d; if (d > 1.0) { far++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: beide treffen, %.1f auseinander (ROM %.1f %.1f %.1f, Port %.1f %.1f %.1f)", bn, d, rh[0], rh[1], rh[2], ph.point[0], ph.point[1], ph.point[2]); } }
+            else if (!r && !p) none++;
+            else if (r) { rom_only++; if (getenv("BENCH_ACTQ_TRACE") && rom_only < 4) printf("   nur ROM: %s (%.1f %.1f %.1f)->(%.1f %.1f %.1f) Treffer %.1f %.1f %.1f\n", bn, a[0], a[1], a[2], b[0], b[1], b[2], rh[0], rh[1], rh[2]); }
+            else { port_only++; if (getenv("BENCH_ACTQ_TRACE") && port_only < 4) printf("   nur Port: %s (%.1f %.1f %.1f)->(%.1f %.1f %.1f) Treffer %.1f %.1f %.1f\n", bn, a[0], a[1], a[2], b[0], b[1], b[2], ph.point[0], ph.point[1], ph.point[2]); }
+        }
+        act_free(&pt); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   ACT-Abfrage: %d Baeume, %ld Strecken: beide %ld, keiner %ld, NUR ROM %ld, NUR PORT %ld; beide aber > 1 auseinander %ld (max %.1f)\n",
+           files, n, both, none, rom_only, port_only, far, dmax);
+    return report("FUN_8c045f7c Strecke gegen .ACT", (double)(rom_only + port_only + far), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2002,6 +2089,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");

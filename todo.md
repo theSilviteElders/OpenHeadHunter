@@ -70355,3 +70355,21 @@ Regression err=0, Kampftest 10, Spielerplatzierung in S22_GS unverändert (Y 527
   - Der Prüfstand vergleicht ohne Pseudozeilen.
 - Kontrollarme `BENCH_PPF_BREAK=range|row|goal|prio` werden erkannt (je 100).
 - Nicht geprüft: NG+ > 0. Der Port wendet die NG+-Terme im Lader bewusst nicht an.
+
+## (1243) New Game Plus: Gegner bekommen +15 Lebenspunkte je Stufe, und eine Reaktionszeit von genau 0 wird 1 -- beides fehlte im Port
+
+**Anlass:** Lücke aus (1242). Der Port wendet die NG+-Terme des PPF-Laders in `asb_api.c` an (Profilanlage, seit (963)), aber nur zwei davon.
+
+**Prüfstand** (`BENCH_PPF_NG=<N>` setzt `_DAT_8c238738` und wendet auf der Port-Seite dieselben Regeln an wie `asb_api.c`):
+- Bei NG+ 1 wichen die Lebenspunkte in allen 100 Profilen ab, ROM 55 zu Port 40. Bei NG+ 3 war es ROM 85 zu Port 40.
+- Die ROM-Regel ist **Tag 2 + 15·N** (FUN_8c06c05c Fall 2, `(float)(N * 0xf)`).
+- Dazu Fall 10: Ergibt `atoi − 5·N` genau 0, wird **1** daraus; negative Werte bleiben. Die Tag-10-Werte 10/15/20 treffen das bei NG+ 2/3/4.
+- Mit beiden Regeln: NG+ 0, 1, 2, 3, 4, 5 → **alle 100 Profile gleich**. Kontrollarm `BENCH_PPF_NG_OLD=1` (NG+ 2): 134 Abweichungen.
+
+**Gebaut** (WIP `asb_api.c`, nicht committet):
+- Lebenspunkte += 15·N; abschaltbar mit `HH_NGPLUS_HP_OLD=1`.
+- Klemme 0 → 1 für Tag 10.
+
+**Im Spiel** (Kampftest, ACN_Patrol): NG+ 0 Lebenspunkte 100 / Reaktion 10 / Deckung 1,00; NG+ 1 → 115 / 5 / 1,15; NG+ 2 → 130 / **1** / 1,30.
+
+Regression err=0, Kampftest 10.

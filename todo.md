@@ -70446,3 +70446,15 @@ Regression err=0, Kampftest 10.
 - **ROM** FUN_8c094454(satz, name): liest `<Basis>Locale\<Sprache>\LEILA_HELP\<name>` (höchstens 0x2000 Byte). Satz[0] = erste Zeile, Satz[1] = zweite Zeile (jeweils samt `\r\n`), Satz[2] = der ganze Rest.
 - **Prüfstand** `t_hint` (`BENCH_HINT=1`): 30 Dateien (`LEILA_HELP_0..5` in fünf Sprachfassungen). Alle drei Slots sind nach Abzug der Zeilenenden gleich. Kontrollarm `BENCH_HINT_BREAK=1` wird erkannt (30).
 - **Offen** von den .TXT-Familien: nur noch die Dokumente (Familie 2). Deren ROM-Seite FUN_8c0e8854 deutet das Markup erst beim Zeichnen; einen Parser, der Sätze ablegt, gibt es dort nicht. Ein Vergleich bräuchte den Zeichenweg.
+
+## (1249) Prüfstand: der .AMA-Leser des ROMs (FUN_8c0bd5f8) gegen `ama_parse` -- 40 Dateien, 60 und 50 Hz, 53 678 Gewichtswerte bitgleich
+
+- **ROM** FUN_8c0bd5f8(typ, name, dir, datei):
+  - Öffnet `Object\<dir><datei>.ama`. Tagtabelle mit 10 Einträgen, wie in `ama_loader.h` beschrieben.
+  - MIXS legt einen 0x14-Satz an: +0 LOOP, +4 COMP, +8 Knotenplätze aus `typ+6`, +0xa NUMT, +0xc NUMF, +0x10 Knotenfeld. FUN_8c09e6a0 hängt ihn an die Liste `typ+0x20`.
+  - Bei COMP ist jede Spur ein 8-Byte-RLE-Kanal (FUN_8c0bcdd0), sonst u16 je Bild.
+- **Prüfstand** `t_ama` (`BENCH_AMA=1`, Dateien aus `.claude/work/ahfx`):
+  - FUN_8c09e6a0 ist abgefangen und liefert den Satz.
+  - Jede Spur wird mit der ROM-eigenen Auswertung FUN_8c020158(Segmente, Bild) Bild für Bild gegen `ama_track_values()` verglichen, je einmal mit gesetzter und gelöschter 60-Hz-Flagge.
+  - `ama_loader.c` braucht nur zum Linken `game_ahf_entry_count/path` und `paths_asset_root*`; dafür gibt es Stellvertreter. Die übrigen Archivfunktionen liefert der Prüfstand schon seit (1232).
+- **Ergebnis:** 40 Dateien (cd1), 53 678 Werte, **größte Abweichung 0**, 0 ROM-Fehler. Der Kontrollarm `BENCH_AMA_BREAK=1` wird erkannt (82).

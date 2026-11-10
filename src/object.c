@@ -712,6 +712,8 @@ void objman_update_all(ObjectManager *mgr, float dt)
         objman_ground_snap_object(obj, dt);
         if (i == player_slot && hero_walk_sweep_on())
             hero_walk_sweep(obj);                       /* (1273) FUN_8c044e1c, the ROM's swept body */
+        else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on())
+            enemy_walk_sweep(obj);                      /* (1274) FUN_8c044f08, mask 0x200 */
         else {
             objman_horizontal_collision_object(obj);
             if (i == player_slot) hero_body_resolve(obj);   /* (714)/(1039) the 40-unit body sphere */

@@ -546,6 +546,29 @@ int act_query_sphere_rom(const ActTree *tree, const float c[3], float r, unsigne
     return act_sphere_walk(tree, 0, c, mask, r);
 }
 
+#include <execinfo.h>
+#define ACT_DIAG_MAX 64
+static struct { void *pc[4]; long n, diff; } g_act_diag[ACT_DIAG_MAX];
+static int g_act_diag_n;
+static void act_diag_dump(void)
+{
+    fprintf(stderr, "[actdiff] Aufrufer (Rueckspruenge 2..5), Abfragen, verschieden:\n");
+    for (int i = 0; i < g_act_diag_n; i++)
+        fprintf(stderr, "[actdiff] %p %p %p %p  n=%ld diff=%ld\n", g_act_diag[i].pc[0], g_act_diag[i].pc[1],
+                g_act_diag[i].pc[2], g_act_diag[i].pc[3], g_act_diag[i].n, g_act_diag[i].diff);
+    fprintf(stderr, "[actdiff] anker act_query_segment_masked=%p\n", (void *)act_query_segment_masked);
+}
+static void act_diag_note(int differ)
+{
+    void *bt[8]; int n = backtrace(bt, 8);
+    void *k[4] = { 0 }; for (int i = 0; i < 4 && i + 3 < n; i++) k[i] = bt[i + 3];
+    static int reg = 0; if (!reg) { reg = 1; atexit(act_diag_dump); }
+    int j;
+    for (j = 0; j < g_act_diag_n; j++) if (!memcmp(g_act_diag[j].pc, k, sizeof k)) break;
+    if (j == g_act_diag_n) { if (j >= ACT_DIAG_MAX) return; memcpy(g_act_diag[j].pc, k, sizeof k); g_act_diag_n++; }
+    g_act_diag[j].n++; g_act_diag[j].diff += differ;
+}
+
 int act_query_segment_rom(const ActTree *tree, const float a[3], const float b[3],
                           unsigned query_mask, int mode, ActHit *out)
 {
@@ -569,6 +592,23 @@ int act_query_segment_masked(const ActTree *tree, const float a[3], const float 
     static int force = -1;
     if (force < 0) { const char *ev = getenv("HH_ACT_QUERY_ROM"); force = ev ? atoi(ev) : 0; }
     if (force == 1 || force == 2) return act_query_segment_rom(tree, a, b, query_mask, force == 2 ? 3 : 1, out);
+    {   /* HH_ACT_QUERY_DIFF=1: diagnostics -- run the two-sided ROM walk too and
+         * count, per caller (backtrace), the queries whose verdict differs */
+        static int diag = -1, guard = 0;
+        if (diag < 0) diag = getenv("HH_ACT_QUERY_DIFF") != NULL;
+        if (diag && !guard) {
+            ActHit ro; int r = act_query_segment_rom(tree, a, b, query_mask, 1, &ro);
+            guard = 1; int o = act_query_segment_masked(tree, a, b, query_mask, out); guard = 0;
+            int differ = (r != 0) != (o != 0);
+            if (!differ && r && o) { float d = 0; for (int k = 0; k < 3; k++) d += (ro.point[k]-out->point[k])*(ro.point[k]-out->point[k]); { static float thr = -1.0f; if (thr < 0.0f) thr = getenv("HH_ACT_QUERY_DIFF_THR") ? (float)atof(getenv("HH_ACT_QUERY_DIFF_THR")) : 1.0f;
+                                         differ = d > thr * thr || (getenv("HH_ACT_QUERY_DIFF_N") && ro.normal[0]*out->normal[0] + ro.normal[1]*out->normal[1] + ro.normal[2]*out->normal[2] < 0.999f); } }
+            if (!differ && r && o && getenv("HH_ACT_QUERY_DIFF_F"))
+                differ = ro.poly_index != out->poly_index || ro.material != out->material || ro.surface_mask != out->surface_mask
+                         || fabsf(ro.t - out->t) > 1e-4f;
+            act_diag_note(differ);
+            return o;
+        }
+    }
     float dir[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
     float best_t = 1.0f + 1e-4f;
     int found = 0;

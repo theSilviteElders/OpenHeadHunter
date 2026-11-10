@@ -90,11 +90,25 @@ static int cam_query_mode2(const float a[3], const float b[3], ActHit *h)
     static int rom = -1;
     if (rom < 0) { const char *e = getenv("HH_CAM_ROM"); rom = !(e && e[0] == '0'); }
     int got = rom ? asb_camera_query_segment_rom(a, b, 2, 0x80u, h) : asb_camera_query_segment(a, b, h);
+    if (getenv("HH_CAM_QLOG")) fprintf(stderr, "[camqlog] %u (%.3f %.3f %.3f)->(%.3f %.3f %.3f) got %d t %.5f P (%.3f %.3f %.3f)\n",
+        (unsigned)kmyGetFrameCount(), a[0], a[1], a[2], b[0], b[1], b[2], got, got ? h->t : 0.0f, got ? h->point[0] : 0.0f, got ? h->point[1] : 0.0f, got ? h->point[2] : 0.0f);
     {   static long at = -2, n = 0, hits = 0, differ = 0;   /* HH_CAM_QSTATS=<frame> */
         if (at == -2) { const char *e = getenv("HH_CAM_QSTATS"); at = e ? atol(e) : -1; }
         if (at >= 0) {
             ActHit h2; int other = rom ? asb_camera_query_segment(a, b, &h2) : asb_camera_query_segment_rom(a, b, 2, 0x80u, &h2);
             n++; hits += got != 0;
+            if (getenv("HH_CAM_QDIFF") && !got && !other && memcmp(h, &h2, sizeof h2)) {
+                static int said2 = 0;
+                if (said2++ < 4) fprintf(stderr, "[camq] Bild %ld: FEHLSCHUSS mit verschiedenen Feldern: t %g/%g P (%g %g %g)/(%g %g %g) poly %d/%d\n",
+                    (long)kmyGetFrameCount(), h->t, h2.t, h->point[0], h->point[1], h->point[2], h2.point[0], h2.point[1], h2.point[2], h->poly_index, h2.poly_index);
+            }
+            if (getenv("HH_CAM_QDIFF") && (other != 0) == (got != 0) && got) {
+                static int said = 0;
+                if ((fabsf(h->t - h2.t) > 1e-4f || h->poly_index != h2.poly_index || h->normal[1] != h2.normal[1]) && said++ < 6)
+                    fprintf(stderr, "[camq] Bild %ld: t %.5f/%.5f poly %d/%d n (%.3f %.3f %.3f)/(%.3f %.3f %.3f) P (%.2f %.2f %.2f)/(%.2f %.2f %.2f)\n",
+                            (long)kmyGetFrameCount(), h->t, h2.t, h->poly_index, h2.poly_index, h->normal[0], h->normal[1], h->normal[2],
+                            h2.normal[0], h2.normal[1], h2.normal[2], h->point[0], h->point[1], h->point[2], h2.point[0], h2.point[1], h2.point[2]);
+            }
             if ((other != 0) != (got != 0)) differ++;
             else if (got && other) { float d = 0; for (int i = 0; i < 3; i++) d += (h->point[i] - h2.point[i]) * (h->point[i] - h2.point[i]); if (d > 1.0f) differ++; }
             if ((long)kmyGetFrameCount() >= at) {

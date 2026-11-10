@@ -70640,3 +70640,28 @@ Regression err=0, Kampftest 10.
 - Nächste Spur: die Zustandsfunktionen 0x8c1112a0/0x8c111428/0x8c112676/0x8c1126e2 und der Schreiber von ctx+0x50. Ghidras Ausgabe ist dort FPU-Rauschen; das braucht `tools/sh4_lift.py` mit genauen Funktionsgrenzen oder eine Live-Messung in Flycast.
 
 Regression err=0, Kampftest 10.
+
+## (1258) Die S05_LAB-Bildabweichung ist geklärt: der ROM-Lauf zählt ein Streckenende AUF der Wand als Treffer; Korrektur zu (1254)
+
+**Eingrenzung:**
+- `HH_CAM_ROM=0` erzeugt allein die 6900 Pixel; `HH_SIGHT_ROM=0` und `HH_OCCL_ROM=0` erzeugen 0.
+- Bei global erzwungenem ROM-Lauf (`HH_ACT_QUERY_ROM=1`) ist das Bild jetzt bitgleich zur Vorgabe, weil die Kamera ihn schon nutzt.
+- Logik, Helden- und Gegnerpositionen sind in beiden Läufen gleich (Spuren alle 5 Bilder). Eine FPS-Grenze von 30, 20 oder ungedrosselt ändert nur die FPS-Ziffer, also kein Zeitartefakt.
+
+**Ursache** (`HH_CAM_QLOG=1`, jede Ankerabfrage):
+- Bild 2: Beide Wege treffen bei t = 0,78231, der Punkt unterscheidet sich um 0,001 (ROM −9120,649, alt −9120,648). Der ROM-Lauf liefert den Schnittpunkt mit der Teilungsebene, der alte Weg den exakten Flächenpunkt.
+- `band_collide` setzt den Anker genau auf diesen Punkt (Schritt 3/4: „ein Treffer klemmt C auf den Trefferpunkt").
+- Bild 3: Die Strecke A → C **endet** auf der Wand.
+  - Der ROM-Lauf prüft die Endpunkte gegen |n·p + D| < 0,1, findet also einen Treffer bei t = 1,0 → „verdeckt" → Halbierungssuche → Schwenk um die Ecke.
+  - Der alte Strahltest verfehlt das Streckenende.
+- Ergebnis: etwa 1 Einheit anderes Auge; Radar-Sichtkegel und Alarmlicht liegen im Bild anders.
+- Der ROM-Weg ist hier der originalgetreue, sofern der DC den Anker ebenso exakt auf den Trefferpunkt klemmt. So steht es in (710) für 0x8c0340ba..0x8c034570.
+
+**Korrektur zu (1254):** „0 verschieden" stimmte nur für Treffer und Punkt (Schwelle 1). Wenn ein Punkt im Folgebild Streckenende wird, kippen schon Abweichungen von 0,001 das Urteil. Eine Vergleichsschwelle für den Punkt sagt nichts darüber, wie ein Aufrufer den Punkt weiterverwendet.
+
+**Werkzeuge** (nur Messung, standardmäßig aus):
+- `HH_ACT_QUERY_DIFF=1` (`act_loader.c`): rechnet bei jeder allgemeinen Abfrage auch den zweiseitigen ROM-Lauf und zählt je Aufrufer (backtrace) abweichende Urteile. Feinere Vergleiche mit `HH_ACT_QUERY_DIFF_THR=<abstand>`, `HH_ACT_QUERY_DIFF_N=1` (Normale), `HH_ACT_QUERY_DIFF_F=1` (t/Polygon/Material).
+  - S05_LAB bis Bild 400: alle Aufrufer 0 Abweichungen, außer dem Ladeselbsttest (Polygon 4 gegen 5).
+- `HH_CAM_QLOG=1` und `HH_CAM_QDIFF=1` (`camera_script.c`).
+
+Regression err=0.

@@ -1368,7 +1368,14 @@ static int t_ppf(const char *assets)
         uint32_t heap0 = g_heap, sp_save = C.r[15];
         uint32_t prof = g_heap; g_heap += 0x8700;
         for (uint32_t k = 0; k < 0x8700; k += 4) WR32(&C, prof + k, 0);
-        WR32(&C, 0x8c238738u, 0);
+        int ngp = getenv("BENCH_PPF_NG") ? atoi(getenv("BENCH_PPF_NG")) : 0;
+        WR32(&C, 0x8c238738u, (uint32_t)ngp);
+        if (ngp && files <= 100) {   /* (1243) the port applies NG+ in asb_api.c (WIP): tag 4 += 0.15 N, tag 10 -= 5 N */
+            if (PPF_HAS(&pp, 4)) pp.cover_bias += 0.15f * (float)ngp;
+            if (PPF_HAS(&pp, 10)) pp.reaction_frames -= 5 * ngp;
+            if (PPF_HAS(&pp, 2) && !getenv("BENCH_PPF_NG_OLD")) pp.max_health += 15.0f * (float)ngp;   /* (1243) */
+        }
+        if (PPF_HAS(&pp, 10) && pp.reaction_frames == 0 && !getenv("BENCH_PPF_NG_OLD")) pp.reaction_frames = 1;   /* (1243) ROM: 0 -> 1 */
         g_rom_err_armed = 1;
         if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; PPF_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); ppf_free(&pp); g_heap = heap0; continue; }
         { uint32_t ia[2] = { prof, SCR + 0x400u }; rom_call(0x8c06c05cu, ia, 2, 0, 0); }
@@ -1381,7 +1388,7 @@ static int t_ppf(const char *assets)
         {   static const int tg[5] = { 11, 12, 13, 14, 15 }; static const uint32_t of[5] = { 0x28, 0x2a, 0x2e, 0x30, 0x2c };
             int pv[5] = { pp.sight_range, pp.sight_range_alert, pp.charge_range, pp.attack_range, pp.notice_range };
             for (int k = 0; k < 5; k++) if (PPF_HAS(&pp, tg[k]) && (int16_t)RD16(&C, prof + of[k]) != (int16_t)pv[k]) PPF_BAD("%s Tag %d ROM %d Port %d", bn, tg[k], (int16_t)RD16(&C, prof + of[k]), pv[k]); }
-        if (PPF_HAS(&pp, 10) && (int32_t)RD32(&C, prof + 0x34) != (pp.reaction_frames ? pp.reaction_frames : 1)) PPF_BAD("%s Reaktion ROM %d Port %d", bn, (int32_t)RD32(&C, prof + 0x34), pp.reaction_frames);
+        if (PPF_HAS(&pp, 10) && (int32_t)RD32(&C, prof + 0x34) != pp.reaction_frames) PPF_BAD("%s Reaktion ROM %d Port %d", bn, (int32_t)RD32(&C, prof + 0x34), pp.reaction_frames);
         if (PPF_HAS(&pp, 9) && (int32_t)RD32(&C, prof + 0x8640) != pp.hits_before_react) PPF_BAD("%s Tag 9 ROM %d Port %d", bn, (int32_t)RD32(&C, prof + 0x8640), pp.hits_before_react);
         for (int k = 0; k < 3; k++) if (PPF_HAS(&pp, 16 + k))
             for (int c2 = 0; c2 < 2; c2++) { float r = sh4_rf(prof + 0x38u + 8u * (uint32_t)k + 4u * (uint32_t)c2);

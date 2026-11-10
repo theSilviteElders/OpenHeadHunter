@@ -70934,3 +70934,29 @@ Kampftest 10 = 10, Regression err=0.
 - Kampftest 10, Regression err=0.
 
 **Korrektur zu (1256):** „Für die Laufkugel gibt es keinen ROM-Beleg mehr" war falsch. FUN_8c0440b0 hat außer der Spähprüfung keinen *direkten* weiteren Aufrufer, wird aber über FUN_8c044312 aus dem Laufkörper erreicht. Ich hatte nur Literale und `bsr` auf FUN_8c0440b0 selbst gezählt, nicht die Hüllfunktionen.
+
+## (1274) Gegner-Laufkörper wie im ROM: FUN_8c044f08 (Kugel r 40, Maske 0x200)
+
+**ROM:** FUN_8c044f08(baum, gegner) wird **unbedingt** aus dem Gegnertakt FUN_8c058dce gerufen (0x8c058e86, nach `objekt+0x1e3 = 1`). Gleiche Gestalt wie der Heldenkörper (1273):
+- Objekt = gegner+0x1c, KI = gegner+0x20;
+- von = KI+0x58, nach = Objekttranslation + KI+0x64;
+- beide y − 20, `FUN_8c0444e0(…, r 40 (0x8c044f98), Maske 0x200)`;
+- Ergebnis y + 20 → KI+0x58, Ergebnis − Versatz → Matrix.
+
+**Gebaut** (`hero_body.c`):
+- `obj_walk_sweep(o, maske)` ist gemeinsam für beide: `hero_walk_sweep` = 0x100, `enemy_walk_sweep` = 0x200.
+- „von" ist jetzt für beide `phys_last_safe_*` des Objekts statt einer statischen Variable; beim Helden unverändert gemessen: Labor (−6232, −70), Bank (−3313, 1590).
+- `object.c`: Gegner (`asb_enemy_index_for_object ≥ 0`) laufen durch `enemy_walk_sweep` statt durch das Wandrutschen; `HH_ENEMY_SWEEP=0` = alt.
+
+**Gemessen** (`HH_ENEMY_POS_EVERY=300`, 1500 Bilder, neu gegen alt):
+
+| Level | Positionszeilen | davon anders | gestoppt | geglitten |
+|---|---|---|---|---|
+| HQ_1 (13) | 25 | 8 | 0 | 60 |
+| HQ_3 (15) | 40 | 23 | 54 | 6 |
+| Index 20 | 25 | 15 | 0 | 60 |
+| HQ_4 (42) | 20 | 5 | 0 | 60 |
+
+- Die meisten Abweichungen liegen bei 1–2 Einheiten.
+- HQ_3: Gegner 7 (AakeBiker) hängt kurz an einer Kante (−10221, 605) und läuft danach rund 40 Einheiten seitlich versetzt; das ist der Kugelradius statt der dünnen Strecke.
+- Kampftest 10 = 10, Regression err=0.

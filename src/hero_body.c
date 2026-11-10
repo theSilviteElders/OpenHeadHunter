@@ -129,7 +129,8 @@ int dyn_hull_hit_mask(const GameObject *self, const float a[3], const float b[3]
  * HGT_ note below) and only its XZ result is applied -- the ground snap
  * keeps the height.  HH_HERO_SWEEP=0 = the old probes + wall slide. */
 #define SW_R      40.0f
-#define SW_MASK   0x100u
+static unsigned s_sw_mask = 0x100u;   /* 0x100 hero (FUN_8c044e1c), 0x200 enemies (FUN_8c044f08) */
+#define SW_MASK   s_sw_mask
 #define SW_MAXC   48
 typedef struct { float v[8][3]; int n; } SwPoly;
 
@@ -257,20 +258,23 @@ int hero_walk_sweep_on(void)
     return on;
 }
 
-/* FUN_8c044e1c for the port's hero */
-void hero_walk_sweep(GameObject *o)
+/* FUN_8c044e1c (hero, mask 0x100) / FUN_8c044f08 (enemy, mask 0x200, from =
+ * ai+0x58, offset ai+0x64; called unconditionally from the enemy tick
+ * FUN_8c058dce at 0x8c058e86).  `from` is the object's last resolved
+ * position (phys_last_safe_*). */
+static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
 {
-    static int valid = 0; static float prev[3];
     float lift = 80.0f - 20.0f;
     float to[3] = { o->pos[0], o->pos[1] + lift, o->pos[2] };
     /* a placement, not a step: FUN_8c0ff994 sets ctx+0x34 itself (the port's
      * teleports clear phys_last_safe_valid); a jump beyond any walk/run
      * speed (200 per frame) is one too */
-    float jx = to[0]-prev[0], jz = to[2]-prev[2];
-    if (!valid || !o->phys_last_safe_valid || jx*jx + jz*jz > 200.0f * 200.0f) { memcpy(prev, to, sizeof prev); valid = 1; }
-    float from[3] = { prev[0], to[1], prev[2] };          /* the height is the ground snap's */
+    float jx = to[0] - o->phys_last_safe_x, jz = to[2] - o->phys_last_safe_z;
+    float from[3] = { o->phys_last_safe_x, to[1], o->phys_last_safe_z };   /* the height is the ground snap's */
+    if (!o->phys_last_safe_valid || jx*jx + jz*jz > 200.0f * 200.0f) { from[0] = to[0]; from[2] = to[2]; }
     float res[3]; int slid = 0;
-    if (getenv("HH_HERO_SWEEP_WHY")) {   /* what the sphere touches at `from`, by height */
+    s_sw_mask = mask;
+    if (getenv("HH_HERO_SWEEP_WHY") && mask == 0x100u) {   /* what the sphere touches at `from`, by height */
         static int said = 0;
         if (said < 3 && sw_touches(o, from)) {
             said++;
@@ -279,22 +283,28 @@ void hero_walk_sweep(GameObject *o)
                 float c[3] = { from[0], o->pos[1] + hy, from[2] };
                 int st = t ? act_query_sphere_rom(t, c, SW_R, SW_MASK) : 0;
                 SwPoly one; int dy = sw_hull_polys(o, c, SW_R, &one, 1);
-                int idx[4]; int nc = t ? act_sphere_contacts(t, c, SW_R, SW_MASK, idx, 4) : 0;
-                fprintf(stderr, "[sweep] steckt: Mitte Fuesse+%.0f statisch %d Huelle %d", hy, st, dy);
-                for (int k = 0; k < nc; k++) fprintf(stderr, " poly %d n(%.2f %.2f %.2f)", idx[k], t->polys[idx[k]].normal[0], t->polys[idx[k]].normal[1], t->polys[idx[k]].normal[2]);
-                fprintf(stderr, "\n");
+                fprintf(stderr, "[sweep] steckt: Mitte Fuesse+%.0f statisch %d Huelle %d\n", hy, st, dy);
             }
         }
     }
     sw_sweep(o, from, to, res, &slid);
+    s_sw_mask = 0x100u;
     if (getenv("HH_HERO_SWEEP_TRACE") && (fabsf(res[0]-to[0]) > 0.15f || fabsf(res[2]-to[2]) > 0.15f)) {
         static int said = 0;
-        if (said++ < 40) fprintf(stderr, "[sweep] (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n",
+        if (said++ < 60) fprintf(stderr, "[sweep] %s '%s' (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n", tag, o->name,
                                  from[0], from[2], to[0], to[2], slid ? "geglitten" : "gestoppt", res[0], res[2]);
     }
     o->pos[0] = res[0]; o->pos[2] = res[2];
-    prev[0] = res[0]; prev[1] = res[1]; prev[2] = res[2];
     o->phys_last_safe_x = res[0]; o->phys_last_safe_z = res[2]; o->phys_last_safe_valid = 1;
+}
+
+void hero_walk_sweep(GameObject *o)  { obj_walk_sweep(o, 0x100u, "Held"); }
+void enemy_walk_sweep(GameObject *o) { obj_walk_sweep(o, 0x200u, "Gegner"); }
+int enemy_walk_sweep_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_ENEMY_SWEEP"); on = !(e && e[0] == '0'); }
+    return on;
 }
 
 int hero_body_resolve(GameObject *o)

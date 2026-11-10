@@ -70960,3 +70960,20 @@ Kampftest 10 = 10, Regression err=0.
 - Die meisten Abweichungen liegen bei 1–2 Einheiten.
 - HQ_3: Gegner 7 (AakeBiker) hängt kurz an einer Kante (−10221, 605) und läuft danach rund 40 Einheiten seitlich versetzt; das ist der Kugelradius statt der dünnen Strecke.
 - Kampftest 10 = 10, Regression err=0.
+
+## (1275) Spinnenbahn (Zustand 10) mit dem ROM-Kugelzug FUN_8c045000; Aufschlag tötet die Spinne
+
+**Nachtrag zu (1274):** S36_BA (Index 61) hat im Standardlauf keine Gegnerpositionen (0 Zeilen).
+
+**ROM:**
+- FUN_8c045000(baum, objekt, von, r, maske): Ziel = Objekttranslation, Zug über FUN_8c0444e0, Ergebnis in die Matrix (FUN_8c011130). Rückgabe 1, wenn |Ergebnis − Ziel| > 0,001 (0x8c045064).
+- Aufrufe in FUN_8c0b5738 (Spinnenzustände), beide mit `_col`, von = Spinnensatz+0x10 (Vorbildposition), **r = 15,0** (0x8c0b5f20/0x8c0b610c), **Maske 0x400**:
+  - 0x8c0b5ec4, Zustand 7 (Sprung): Die Bewegung kommt dort aus der Wurzelbewegung der Klammer, die der Port nicht lädt (siehe `spider_pool.h`); nicht eingesetzt.
+  - 0x8c0b60bc, nach der **Bahn von Zustand 10**: Bei Rückgabe 1 folgen FUN_8c0b51f4(dieser, 1), FUN_8c073870(5) (Modus 5), FUN_8c0dc278(…, 0x1e, 10, 0) und verfolgter = −1. Die Spinne stirbt beim Aufschlag, wie der tote Zustand 11 es beschreibt.
+
+**Gebaut:**
+- `walk_sweep_point(selbst, von, nach, r, maske, out)` (`hero_body.c/.h`) = FUN_8c045000. Radius und Maske des Kugelzugs sind jetzt Parameter.
+- `spider_pool.c` Zustand 10: nach dem Schritt der Zug von `prev_pos`; blockiert → Position = Ergebnis, `kill_slot`, verfolgter = −1, `g_killed_fn(i, 1)` (Modus 5 + Ereignis 0x1e/10).
+- `HH_SPIDER_SWEEP=0` = aus.
+
+**Gemessen:** `HH_SPIDER_TEST=1` in S41_46_BANK: alt = neu (94 Zeilen, Bahnschritt 20, kein Aufschlag). Die echte Bahn gibt es nur im Nahkampf (API[541]); eine Spielmessung braucht Eingabe. Regression err=0.

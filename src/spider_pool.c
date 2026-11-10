@@ -1,6 +1,7 @@
 /* spider_pool.c -- siehe spider_pool.h fuer die Grundwahrheit. */
 
 #include "spider_pool.h"
+#include "hero_body.h"
 #include "dc_rng.h"   /* (1211) */
 #include "object.h"
 #include "video_mode.h"
@@ -609,6 +610,29 @@ int spider_pool_tick(const float player_pos[3])
                 float step = SPIDER_SPEED_PER_SEC / (float)video_tick_rate();
                 g_slot[i].pos[0] += sinf(g_slot[i].facing) * step;
                 g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
+            }
+            {   /* (1275) 0x8c0b60bc: FUN_8c045000(_col, koll, &+0x10 (vorher),
+                 * 0x400, 15.0) -- the course swept as a sphere of 15; blocked
+                 * means it hit something: FUN_8c0b51f4(dieser, 1),
+                 * FUN_8c073870(5) (mode 5), event 0x1e/10, tracked = -1 --
+                 * the killed callback's was_tracked path.  HH_SPIDER_SWEEP=0 = off. */
+                static int on = -1;
+                if (on < 0) { const char *e = getenv("HH_SPIDER_SWEEP"); on = !(e && e[0] == '0'); }
+                if (on) {
+                    ObjectManager *mgr = objman_get_global();
+                    const GameObject *self = (mgr && g_slot[i].coll >= 0 && g_slot[i].coll < mgr->count) ? mgr->slots[g_slot[i].coll] : NULL;
+                    float res[3];
+                    if (walk_sweep_point(self, g_slot[i].prev_pos, g_slot[i].pos, 15.0f, 0x400u, res)) {
+                        memcpy(g_slot[i].pos, res, sizeof res);
+                        fprintf(stderr, "[spider] Platz %d: Bahn bei (%.0f, %.0f, %.0f) blockiert -- Aufschlag, Modus 5, Ereignis 0x1e/10\n",
+                                i, res[0], res[1], res[2]);
+                        int r = kill_slot(i);
+                        g_tracked = -1;
+                        if (g_killed_fn) g_killed_fn(i, 1);
+                        (void)r;
+                        continue;
+                    }
+                }
             }
             break;
         default: break;     /* 1 und 6 sind gelesen und LEER; 2, 8 und 11

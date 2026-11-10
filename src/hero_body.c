@@ -128,7 +128,8 @@ int dyn_hull_hit_mask(const GameObject *self, const float a[3], const float b[3]
  * PORT: the sweep runs at feet + 80 - 20 (the port's body height, see the
  * HGT_ note below) and only its XZ result is applied -- the ground snap
  * keeps the height.  HH_HERO_SWEEP=0 = the old probes + wall slide. */
-#define SW_R      40.0f
+static float s_sw_r = 40.0f;          /* 40 hero/enemy, 15 spider (FUN_8c045000) */
+#define SW_R      s_sw_r
 static unsigned s_sw_mask = 0x100u;   /* 0x100 hero (FUN_8c044e1c), 0x200 enemies (FUN_8c044f08) */
 #define SW_MASK   s_sw_mask
 #define SW_MAXC   48
@@ -296,6 +297,19 @@ static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
     }
     o->pos[0] = res[0]; o->pos[2] = res[2];
     o->phys_last_safe_x = res[0]; o->phys_last_safe_z = res[2]; o->phys_last_safe_valid = 1;
+}
+
+/* (1275) FUN_8c045000(tree, obj, from, r, mask): sweep from -> to, return
+ * 1 when the result is more than 0.001 from `to` (0x8c045064). */
+int walk_sweep_point(const GameObject *self, const float from[3], const float to[3], float r,
+                     unsigned mask, float out[3])
+{
+    s_sw_r = r; s_sw_mask = mask;
+    int slid = 0;
+    sw_sweep(self, from, to, out, &slid);
+    s_sw_r = 40.0f; s_sw_mask = 0x100u;
+    float dx = out[0]-to[0], dy = out[1]-to[1], dz = out[2]-to[2];
+    return dx*dx + dy*dy + dz*dz > 0.001f * 0.001f;
 }
 
 void hero_walk_sweep(GameObject *o)  { obj_walk_sweep(o, 0x100u, "Held"); }

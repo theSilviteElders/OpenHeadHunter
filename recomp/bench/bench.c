@@ -2017,11 +2017,11 @@ static int rom_act_query(uint32_t root, const float a[3], const float b[3], floa
     WR16(&C, rec + 0x28, 0xffff);
     put3(SCR + 0x740u, a); put3(SCR + 0x750u, b);
     uint32_t sp = C.r[15]; C.r[15] -= 16;
-    if (g_actq_mode == 1) {   /* FUN_8c045f7c(rec, start, end, tree, [node]) */
+    if (g_actq_mode == 1 || g_actq_mode == 0) {   /* FUN_8c045f7c / (mode 0) FUN_8c045900 (rec, start, end, tree, [node]) */
         WR32(&C, C.r[15], RD32(&C, root + 12));
         uint32_t ia[4] = { rec, SCR + 0x740u, SCR + 0x750u, root };
         for (int i = 0; i < 4; i++) C.r[4 + i] = ia[i];
-        C.pr = 0xdeadbeefu; sh4_call(&C, 0x8c045f7cu);
+        C.pr = 0xdeadbeefu; sh4_call(&C, g_actq_mode ? 0x8c045f7cu : 0x8c045900u);
     } else {                  /* FUN_8c046664(rec, origin, start, end, [tree, node]) */
         WR32(&C, C.r[15], root); WR32(&C, C.r[15] + 4, RD32(&C, root + 12));
         uint32_t ia[4] = { rec, SCR + 0x740u, SCR + 0x740u, SCR + 0x750u };
@@ -2064,7 +2064,7 @@ static int t_actq(const char *assets)
             } else for (int k = 0; k < 3; k++) { a[k] = urand(lo[k], hi[k]); b[k] = urand(lo[k], hi[k]); }
             float rh[3]; unsigned rm = 0; int r = rom_act_query(root, a, b, rh, &rm);
             ActHit ph; int p = (getenv("BENCH_ACTQ_OLD") && getenv("BENCH_ACTQ_OLD")[0] == '1') ? act_query_segment_masked(&pt, a, b, 0xffff, &ph)
-                                                        : act_query_segment_rom(&pt, a, b, 0xffff, g_actq_mode, &ph);
+                                                        : act_query_segment_rom(&pt, a, b, 0xffff, g_actq_mode ? g_actq_mode : 1, &ph);
             if (r && p) { both++; double d = sqrt((rh[0]-ph.point[0])*(rh[0]-ph.point[0]) + (rh[1]-ph.point[1])*(rh[1]-ph.point[1]) + (rh[2]-ph.point[2])*(rh[2]-ph.point[2]));
                 if (d > dmax) dmax = d; if (d > 1.0) { far++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: beide treffen, %.1f auseinander (ROM %.1f %.1f %.1f, Port %.1f %.1f %.1f)", bn, d, rh[0], rh[1], rh[2], ph.point[0], ph.point[1], ph.point[2]); } }
             else if (!r && !p) none++;

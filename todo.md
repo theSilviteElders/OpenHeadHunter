@@ -70702,3 +70702,24 @@ Regression err=0.
 - S22_GS mit `HH_GRENADE_ALWAYS=1`: keine Geschoss- und keine Starrkörperabfrage. Gegnerschüsse auf Jack laufen dort nicht durch den Geschosspool.
 - Kampftest 10 = 10. Regression err=0.
 - Eine Spielmessung mit echten Wandtreffern fehlt. Sie braucht Eingabe (Schießen, Werfen); beim nächsten Lauf mit Pad nachholen, z. B. mit `HH_PROJ_QSTATS=1`.
+
+## (1261) Kopfblick und Ausweichsonde auf die ROM-Läufe; Masken aller Aufrufstellen in `docs/act_query_dispatch_masks.txt`
+
+**Aufstellung:** `docs/act_query_dispatch_masks.txt` erweitert (1253) um Baum (Literal vor `mov.l @rX,r4`), Satzversatz und Maske (rec+0x28) je Aufrufstelle.
+- 22 von 65 Masken fand das Skript nicht, weil r0 dort über ein `mov.w`-Literal geladen wird (z. B. Wandkamera 0x8c035704 → 0x80). Bei Bedarf von Hand nachlesen.
+
+**Kopfblick** (`head_look.c`, FUN_8c07ba44 0x8c07baf0): `FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 1, rec)` mit rec+0x28 = 0x400 (0x8c07bab8). Das ist genau die Gegnersichtlinie, also jetzt `asb_enemy_sight_line` (in `asb_vm.h` deklariert).
+- Der Port fragte bisher `_col` ohne Maske, mit einer t < 0,97-Krücke gegen die GBSP-Bodenschicht.
+- `HH_HEADLOOK_ROM=0` = alt.
+- Gemessen (`HH_HEAD_LOOK_TRACE`): HQ_4 und S22_GS je 8 von 8 sichtbar, alt wie neu.
+
+**Ausweichsonde** (`dodge_probe`, FUN_8c05db10 0x8c05db7a/0x8c05dc0a): `FUN_8c0470da(_col, ., ., 1, rec)` mit rec+0x28 = **0x200** (Gegner). Jetzt zweiseitiger ROM-Lauf mit dieser Maske; `HH_DODGE_ROM=0` = alt (alle Kategorien, GBSP-Rückfall). Kampftest 10 = 10; im Lauf weicht niemand aus.
+
+**Weitere Zuordnungen aus der Aufstellung** (noch nicht umgestellt):
+- Ratten FUN_8c0b7352: `_col`, Modus 1, Maske 0x200.
+- Wanderer FUN_8c0b7896: `_col`, Modus 2, Maske 0x100.
+- FUN_8c06001c, FUN_8c0705a0, FUN_8c068332, FUN_8c092916: `_dec` mit Maske 0x1000 (Schusslinien).
+- FUN_8c092d38: Maske 0x1400.
+- FUN_8c05cbbe/FUN_8c05cd38: `_col`, Modus 1.
+
+Regression err=0.

@@ -13690,7 +13690,12 @@ static float dodge_probe(const GameObject *o, const float side[2])
     float a[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
     float b[3] = { o->pos[0] + side[0] * 265.0f, o->pos[1] + 50.0f, o->pos[2] + side[1] * 265.0f };
     ActHit h;
-    if (!asb_collision_query_segment(a, b, &h)) return 9999999.0f;
+    /* (1261) FUN_8c05db10 0x8c05db7a/0x8c05dc0a: FUN_8c0470da(_col, ., ., 1,
+     * rec) with rec+0x28 = 0x200 (Enemies) -> two-sided walk, that category
+     * only.  HH_DODGE_ROM=0 = the old unmasked test. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_DODGE_ROM"); rom = !(e && e[0] == '0'); }
+    if (!(rom ? asb_collision_query_segment_rom(a, b, 1, 0x200u, &h) : asb_collision_query_segment(a, b, &h))) return 9999999.0f;
     float dx = h.point[0] - a[0], dz = h.point[2] - a[2];
     return dx*dx + dz*dz;
 }

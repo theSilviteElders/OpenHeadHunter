@@ -70830,3 +70830,33 @@ Regression err=0.
   - DC-Gegner werden beim Gehen nicht gegen ACT-Wände geprüft; sie folgen ihren Pfaden (A*, Patrouillenpunkte) und dem Boden.
   - Die ACT-Abfragen der Port-Gegnerbewegung (Patrouille 11828, Wegsuche 12790) dienen nur der Höhe; das passt dazu.
   - Für Jack bleibt offen, wo er an Wänden anhält. Die Laufschritte des Controllers enthalten keine Wandabfrage (1257/1269).
+
+## (1271) Bodenabfrage über den GBSP-Baum wie im DC (FUN_8c077d9c), statt über alle Bodendreiecke
+
+**ROM** FUN_8c077d9c, 0x8c077e18..0x8c077fa2:
+- Abstieg ab der Wurzel `*0x8c2402dc` (Knoten 24 Bytes).
+- Innerer Knoten (+0xc = −1): d = p0·x + p1·z + p2 (eine Ebene in **XZ**); d < 0 → +0x16, sonst +0x14.
+- Blatt: +0xc Anzahl, +0x10 u16-Liste von Indizes in die Bodendreiecksliste `*0x8c2402ec` (Satz 10 Bytes). Nur diese Dreiecke werden geprüft.
+- Danach kommen noch die dynamischen Objekte aus dem BSPT-Blatt (FUN_8c012024, Typ 3, sichtbar); im Port nicht nachgebaut.
+
+**Gebaut** (`asw_loader.c/.h`):
+- Der GBSP-Parser verwirft den Baum nicht mehr. Jeder Knoten landet unter seinem **Stapelindex** (dem Wert, den der DFS-Stapel liefert; der Parser hatte ihn bisher mit `(void)` weggeworfen): Ebene, Kinder, Blattliste.
+- `asw_ground_probe[_normal]` steigt standardmäßig durch den Baum; `HH_GROUND_TREE=0` = alle Dreiecke.
+- `asw_ground_probe_tree` / `asw_ground_probe_all` für Vergleiche; Spur `HH_GROUND_CMP=<bild>` (Raster 81×81, Schritt 25 um Jack).
+
+**Gemessen**, Bild 300, Baum gegen alle Dreiecke:
+
+| Level | beide | nur Liste | nur Baum | Höhe anders |
+|---|---|---|---|---|
+| S05_LAB | 6561 | 0 | 0 | 0 |
+| E2_HQ_1 | 2139 | 0 | 0 | 0 |
+| HQ_3 | 2878 | 1 | 0 | 0 |
+| S22_GS | 4684 | 4 | 0 | 0 |
+| HQ_4 | 1540 | 0 | 0 | 0 |
+
+- Die fast vollständige Gleichheit belegt die Knotenzuordnung.
+- Die Einzelpunkte „nur Liste" sind Stellen, an denen der DC keinen Boden findet: Ein Dreieck reicht über die Grenze seines Blatts hinaus.
+
+Kampftest 10 = 10, Regression err=0.
+
+**Für die Laufkollision:** In E2_HQ_1 haben nur 2139 von 6561 Rasterpunkten Boden. Die Bodenfläche endet an den Wänden. Ob der DC einen Schritt ohne Boden verwirft, ist die nächste Frage; zu prüfen am Controller-Block 0x8c103316 (−9999999 → 15-Bilder-Zähler).

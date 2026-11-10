@@ -148,6 +148,8 @@ void                 asw_ground_tris_reset(void);
  * highest triangle at or below y_from (+50), else the lowest above it.
  * Returns 0 when no ground triangle covers the point. */
 int                  asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surface);
+int                  asw_ground_probe_all(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) every triangle */
+int                  asw_ground_probe_tree(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) DC descent, -1 = no tree */
 /* (1067) asw_ground_probe plus the triangle's upward unit normal (may be NULL) */
 int                  asw_ground_probe_normal(float x, float y_from, float z, float *out_y,
                                              int *out_surface, float out_normal[3]);

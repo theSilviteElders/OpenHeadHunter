@@ -199,6 +199,7 @@ int           asb_camera_tree_present(void);                                    
  * detection check). Returns 1 if clear (or if no collision tree is
  * loaded), 0 if blocked. */
 int           asb_line_of_sight(const float a[3], const float b[3]);
+int           asb_enemy_sight_line(const float a[3], const float b[3]);   /* (652)/(1253) _dec, 0x400, ROM mode 1 */
 
 /* Trigger zones (registered by API[480]) */
 typedef struct {

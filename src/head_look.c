@@ -84,7 +84,14 @@ static void loat_select(const float head[3], float body_yaw, int had_input)
          * port's query also sees the GBSP floor tier, and a point a few
          * units above a desk or the floor hits that just before the end --
          * a hit in the last 3 % of the way is not a wall */
-        int hidden = asb_collision_query_segment(head, p, &h) && h.t < 0.97f;
+        /* (1261) 0x8c07baf0: FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 1, rec)
+         * with rec+0x28 = 0x400 (0x8c07bab8) -- the enemy sight line itself
+         * (asb_enemy_sight_line).  HH_HEADLOOK_ROM=0 = the old _col test. */
+        static int rom = -1;
+        if (rom < 0) { const char *e = getenv("HH_HEADLOOK_ROM"); rom = !(e && e[0] == '0'); }
+        memset(&h, 0, sizeof h);
+        int hidden = rom ? !asb_enemy_sight_line(head, p)
+                         : (asb_collision_query_segment(head, p, &h) && h.t < 0.97f);
         float lxz = sqrtf(dx * dx + dz * dz);
         float pitch = atan2f(dy, lxz);
         float yaw_rel = norm_angle(obj_yaw_for_direction(dx, dz) - body_yaw);

@@ -70762,3 +70762,14 @@ Regression err=0.
 - Offen ist die Stelle bei FUN_8c05cbbe/FUN_8c05cd38 (Sichtprüfung beim Alarm, `_col`, Modus 1): Ihre Maske ist im Lifter nicht sichtbar. Sie bleibt beim alten Weg.
 
 **Gemessen:** Kampftest mit `HH_MINE_TEST=1`: 25 Explosionsmeldungen, Jack 10-mal getroffen, alt = neu. Regression err=0.
+
+## (1265) Hörprüfung der Gegner: `_col` mit der SOUND-Kategorie 0x40, zweiseitig
+
+- **ROM** FUN_8c05cbbe (0x8c05cc72, der nächste Gegner bekommt Flagge 0x20) und FUN_8c05cd38 (0x8c05cdca, jeder Gegner im Umkreis): `FUN_8c046e96(G_8c148cb8 = _col, Ereignisort, gegner+0x5c, 1, rec)`. Der Satz liegt an r15, rec+0x28 = S[0x28] = **64 = 0x40**, laut `docs/formats.md` Kategorie 6 **Sound**.
+- Nur schalldämmende Blätter halten den Lärm auf. Der Port prüfte die gewöhnliche Sichtlinie (`_col`, alle Kategorien).
+- **Gebaut:** zweiseitiger ROM-Lauf mit Maske 0x40; die Augenhöhe +80 des Ports bleibt (der DC endet bei +0x5c, den Füßen). `HH_HEAR_ROM=0` = alt.
+- **Gemessen:** Kampftest, alt = neu: 10 Treffer, dieselben Alarmzeilen. Regression err=0.
+
+**Damit stehen alle Port-Aufrufer, deren ROM-Gegenstück bekannt ist, auf dem ROM-Lauf** (1253–1265).
+- Noch auf dem alten Weg und ohne ROM-Gegenstück: Bodenanhaftung und Wandrutschen in `object.c`, die Port-Sichtlinie `objman_check_los_to_player`, `asb_place_player_on_floor`, Patrouille und Wegsuche (Port-Konstruktionen), `api_175`/`api_329`, Verkehr, Rennstrecke, Motorrad, `agd_loader`, `hero_target`, `obj_use`, `player_fire`, Spinnen-Sichtlinie und die Verfolgerkamera in `game_main`.
+- Jede braucht vor einer Umstellung erst ihre ROM-Stelle.

@@ -70685,3 +70685,20 @@ Regression err=0.
 **Offen:**
 - Die Wandkamera ist nur mit gehaltenem Y zu sehen; dort ist nicht eigens gemessen.
 - Die Laufkollision des Helden, siehe (1257).
+
+## (1260) Geschoss- und Starrkörperabfrage auf die ROM-Läufe umgestellt
+
+**ROM** (`.claude/work/dispatch_masks.txt`):
+- **Geschoss** FUN_8c0d9384 (0x8c0d94f6): `FUN_8c0470da(*0x8c148ce0 = _dec, ., ., 3, rec)` mit rec+0x28 = 0x700f. Modus 3 bei diesem Dispatcher = **zweiseitig**.
+- **Starrkörper** FUN_8c0a538c (0x8c0a5718): Modus 0x8004 → Modus 4 = **einseitig**. Die Maske 0x3000 übernimmt der Port aus (654); das Skript hat sie an dieser Stelle nicht gefunden (Satz über ein anderes Register).
+
+**Gebaut:**
+- `proj_world_query` (`projectile.c`): Weltabfrage und Abprall-Sonde nutzen den zweiseitigen ROM-Lauf; `HH_PROJ_ROM=0` = alt.
+- `rb_world_query` (`rigid_body.c`): nutzt den einseitigen ROM-Lauf; `HH_RB_ROM=0` = alt.
+- Zählspuren `HH_PROJ_QSTATS=1` und `HH_RB_QSTATS=1`: zählen Abfragen, Treffer und andere Urteile im jeweils anderen Weg.
+
+**Gemessen:**
+- HQ_4 (Index 15): 6144 Geschossabfragen, 0 Treffer, 0 anders.
+- S22_GS mit `HH_GRENADE_ALWAYS=1`: keine Geschoss- und keine Starrkörperabfrage. Gegnerschüsse auf Jack laufen dort nicht durch den Geschosspool.
+- Kampftest 10 = 10. Regression err=0.
+- Eine Spielmessung mit echten Wandtreffern fehlt. Sie braucht Eingabe (Schießen, Werfen); beim nächsten Lauf mit Pad nachholen, z. B. mit `HH_PROJ_QSTATS=1`.

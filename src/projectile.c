@@ -610,6 +610,10 @@ static void impact_world(const ProjHit *hit)
 #define ACT_SURFACE_SPECIAL 0x1000u
 #define PROJ_WORLD_QUERY_MASK 0x7000u   /* FUN_8c0d9380: 0x700f, categories only */
 
+extern int asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);
+/* (1260) FUN_8c0d9384 0x8c0d94f6: FUN_8c0470da(_dec, ., ., MODE 3, rec+0x28 =
+ * 0x700f) -> the two-sided walk.  HH_PROJ_ROM=0 = the old ray test. */
+static int proj_world_query(const float a[3], const float b[3], unsigned mask, ActHit *h);
 extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
                                         unsigned query_mask, ActHit *out);
 
@@ -832,7 +836,7 @@ static void step_one(int slot, Projectile *p, float dt)
          * behind a Hero|Enemies (0x0300) `_col` blocker that stopped
          * every unmasked shot 21 units short of them. */
         ActHit wh;
-        int    world_hit = asb_dec_query_segment_masked(from, to, PROJ_WORLD_QUERY_MASK, &wh);
+        int    world_hit = proj_world_query(from, to, PROJ_WORLD_QUERY_MASK, &wh);
         float  world_t   = world_hit ? wh.t : 2.0f;
 
         float obj_t = 2.0f, obj_pt[3] = {0,0,0};
@@ -1072,7 +1076,7 @@ void projectile_update_all(float dt)
             int sl = projectile_spawn_desc(o, d, 0, 10.0f, 3.0f, 1, 0.0f, -1);
             fprintf(stderr, "[impact] Abprall-Sonde: Geschoss %d von (%.0f, %.0f, %.0f)\n", sl, o[0], o[1], o[2]);
             {   ActHit qh; float b2[3] = { o[0] + d[0]*350.0f, o[1] + d[1]*350.0f, o[2] + d[2]*350.0f };
-                int r = asb_dec_query_segment_masked(o, b2, PROJ_WORLD_QUERY_MASK, &qh);
+                int r = proj_world_query(o, b2, PROJ_WORLD_QUERY_MASK, &qh);
                 fprintf(stderr, "[impact]   _dec-Abfrage: %d bei (%.1f, %.1f, %.1f) Maske 0x%04x\n", r,
                         r ? qh.point[0] : 0.0f, r ? qh.point[1] : 0.0f, r ? qh.point[2] : 0.0f, r ? qh.surface_mask : 0u); }
         }
@@ -1332,3 +1336,21 @@ void projectile_set_kind(int slot, int kind)
  * wired into the same hook steps by the identical amount rather than
  * timing itself independently. */
 float projectile_last_dt(void) { return s_last_dt; }
+
+static int proj_world_query(const float a[3], const float b[3], unsigned mask, ActHit *h)
+{
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_PROJ_ROM"); rom = !(e && e[0] == '0'); }
+    int r = rom ? asb_dec_query_segment_rom(a, b, 1, mask, h) : asb_dec_query_segment_masked(a, b, mask, h);
+    static int st = -1; static long n = 0, hits = 0, diff = 0;   /* HH_PROJ_QSTATS=1 */
+    if (st < 0) st = getenv("HH_PROJ_QSTATS") != NULL;
+    if (st) {
+        ActHit o; int r2 = rom ? asb_dec_query_segment_masked(a, b, mask, &o) : asb_dec_query_segment_rom(a, b, 1, mask, &o);
+        int d = (r != 0) != (r2 != 0);
+        if (!d && r) { float q = 0; for (int k = 0; k < 3; k++) q += (h->point[k]-o.point[k])*(h->point[k]-o.point[k]); d = q > 1.0f; }
+        n++; hits += r != 0; diff += d;
+        if (d && diff <= 3) fprintf(stderr, "[projq] anders: (%.1f %.1f %.1f)->(%.1f %.1f %.1f) dieser %d andere %d\n", a[0], a[1], a[2], b[0], b[1], b[2], r, r2);
+        if ((n & 63) == 0) fprintf(stderr, "[projq] %ld Abfragen, %ld Treffer, %ld anders\n", n, hits, diff);
+    }
+    return r;
+}

@@ -22,6 +22,7 @@
  * mode 0x8004 -- the same tree and nearly the same mask as the bullet.
  * `_col` is the character movement hull; the cans of S22_GS stand on a
  * ledge that only `_dec` carries, and fell into the void from `_col`. */
+extern int asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);
 extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
                                         unsigned query_mask, ActHit *out);
 /* (789) ...and, when the .ACT has nothing, the room geometry's ground --
@@ -40,7 +41,23 @@ extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
 static float s_query_lift = 0.0f;
 static int rb_world_query(const float a[3], const float b[3], ActHit *out)
 {
-    if (asb_dec_query_segment_masked(a, b, 0x3000u, out)) return 1;
+    /* (1260) FUN_8c0a538c 0x8c0a5718: FUN_8c0470da(_dec, ., ., 0x8004, rec)
+     * -> mode 4 = the ONE-SIDED walk.  HH_RB_ROM=0 = the old ray test. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_RB_ROM"); rom = !(e && e[0] == '0'); }
+    int r0 = rom ? asb_dec_query_segment_rom(a, b, 2, 0x3000u, out)
+                 : asb_dec_query_segment_masked(a, b, 0x3000u, out);
+    {   static int st = -1; static long n = 0, hits = 0, diff = 0;   /* HH_RB_QSTATS=1 */
+        if (st < 0) st = getenv("HH_RB_QSTATS") != NULL;
+        if (st) {
+            ActHit o; int r2 = rom ? asb_dec_query_segment_masked(a, b, 0x3000u, &o) : asb_dec_query_segment_rom(a, b, 2, 0x3000u, &o);
+            int d = (r0 != 0) != (r2 != 0);
+            if (!d && r0) { float q = 0; for (int k = 0; k < 3; k++) q += (out->point[k]-o.point[k])*(out->point[k]-o.point[k]); d = q > 1.0f; }
+            n++; hits += r0 != 0; diff += d;
+            if ((n & 63) == 0) fprintf(stderr, "[rbq] %ld Abfragen, %ld Treffer, %ld anders\n", n, hits, diff);
+        }
+    }
+    if (r0) return 1;
     float gy; int surf = 0;
     if (!asw_ground_probe(b[0], a[1], b[2], &gy, &surf)) return 0;
     float plane = gy + s_query_lift;

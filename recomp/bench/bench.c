@@ -1810,6 +1810,84 @@ static int t_hint(const char *root)
     return report("FUN_8c094454 Leila-Hinweise (.TXT)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1249) .AMA weight tracks: ROM FUN_8c0bd5f8(type, name, dir, file) on all
+ * cd1 .AMA (from .claude/work/ahfx), 60 and 50 Hz, against ama_parse().
+ * Record (0x14): +0 LOOP, +4 COMP, +8 node slots (type+6), +0xa NUMT,
+ * +0xc NUMF, +0x10 node array -> per node an array of tracks: COMP = an
+ * 8-byte RLE channel per track (FUN_8c0bcdd0), evaluated here with the ROM's
+ * own FUN_8c020158(segs, frame) against ama_track_values().  FUN_8c09e6a0
+ * (registration in the type's list) is hooked to capture the record. */
+#include "../../src/ama_loader.h"
+int game_ahf_entry_count(void) { return 0; }
+const char *game_ahf_entry_path(int i) { (void)i; return NULL; }
+const char *paths_asset_root(int i) { (void)i; return NULL; }
+int paths_asset_root_count(void) { return 0; }
+static uint32_t g_ama_rec;
+static void hk_ama_reg(SH4 *c) { g_ama_rec = c->r[5]; c->r[0] = 0; }
+static int t_ama(const char *root)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a25e4u, hk_fseek);
+    sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
+    sh4_hook(0x8c09e6a0u, hk_ama_reg);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.AMA' | sort", root);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("AMA-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, rom_fail = 0; long nvals = 0, diff = 0; double worst = 0;
+    const char *bk = getenv("BENCH_AMA_BREAK");
+#define AMA_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        WR8(&C, SCR + 0x480u, 0);
+        files++;
+        for (int hz = 1; hz >= 0; hz--) {
+            static AmaClip ac; memset(&ac, 0, sizeof ac);
+            if (ama_parse(buf, (int)len, hz, &ac) <= 0 && ac.node_count == 0) { AMA_BAD("Port-Leser lehnt %s (%d Hz) ab", bn, hz ? 60 : 50); continue; }
+            uint32_t heap0 = g_heap, sp_save = C.r[15];
+            uint32_t type = g_heap; g_heap += 0x40; for (int k = 0; k < 0x40; k += 4) WR32(&C, type + (uint32_t)k, 0);
+            WR16(&C, type + 6, 64); WR32(&C, SCR + 0x500u, type); WR32(&C, 0x8c24dab8u, SCR + 0x500u);
+            WR32(&C, 0x8c149f5cu, (uint32_t)hz); g_ama_rec = 0;
+            g_rom_err_armed = 1;
+            if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; AMA_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); ama_free(&ac); g_heap = heap0; continue; }
+            { uint32_t ia[4] = { 0, SCR + 0x400u, SCR + 0x480u, SCR + 0x400u }; rom_call(0x8c0bd5f8u, ia, 4, 0, 0); }
+            g_rom_err_armed = 0;
+            uint32_t R = g_ama_rec;
+            if (!R) { AMA_BAD("%s (%d Hz): kein MIXS im ROM", bn, hz ? 60 : 50); ama_free(&ac); g_heap = heap0; continue; }
+            if ((int)RD32(&C, R) != ac.loop || (int)RD32(&C, R + 4) != ac.comp) AMA_BAD("%s Flaggen ROM %u/%u Port %d/%d", bn, RD32(&C, R), RD32(&C, R + 4), ac.loop, ac.comp);
+            for (int n = 0; n < ac.node_count; n++) {
+                const AmaNodeTracks *nt = &ac.nodes[n];
+                uint32_t TR = RD32(&C, RD32(&C, R + 0x10) + 4u * (uint32_t)nt->node);
+                if (!TR) { AMA_BAD("%s Knoten %d fehlt im ROM", bn, nt->node); continue; }
+                if (n == ac.node_count - 1 && ((int16_t)RD16(&C, R + 0xa) != nt->track_count || (int16_t)RD16(&C, R + 0xc) != nt->frame_count))
+                    AMA_BAD("%s Spuren/Bilder ROM %d/%d Port %d/%d", bn, (int16_t)RD16(&C, R + 0xa), (int16_t)RD16(&C, R + 0xc), nt->track_count, nt->frame_count);
+                float *pv = malloc(sizeof(float) * (size_t)(nt->frame_count + 1));
+                for (int t = 0; t < nt->track_count; t++) {
+                    ama_track_values(nt, t, pv, nt->frame_count);
+                    if (bk && t == 0) pv[nt->frame_count - 1] += 1.0f;
+                    uint32_t ch = RD32(&C, TR + 4u * (uint32_t)t);
+                    for (int f = 0; f < nt->frame_count; f++, nvals++) {
+                        float r;
+                        if (ac.comp) { uint32_t ja[2] = { RD32(&C, ch + 4), (uint32_t)f }; rom_call(0x8c020158u, ja, 2, 0, 0); r = sh4_f(C.fr[0]); }
+                        else r = (float)RD16(&C, ch + 2u * (uint32_t)f);
+                        double d = fabs((double)r - pv[f]); if (d > worst) worst = d;
+                        if (d > 1e-3 * (1.0 + fabs(pv[f]))) { AMA_BAD("%s (%d Hz) Knoten %d Spur %d Bild %d: ROM %g Port %g", bn, hz ? 60 : 50, nt->node, t, f, r, pv[f]); f = nt->frame_count; t = nt->track_count; }
+                    }
+                }
+                free(pv);
+            }
+            ama_free(&ac); g_heap = heap0;
+        }
+        free(buf);
+    }
+    pclose(pl);
+    printf("   AMA: %d Dateien (60 und 50 Hz), %ld Werte verglichen, groesste Abweichung %.3g; ROM-Fehler %d\n", files, nvals, worst, rom_fail);
+    return report("FUN_8c0bd5f8 Gewichtsspuren (.AMA)", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1820,6 +1898,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_HINT")) return !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
@@ -1870,6 +1949,7 @@ int main(int argc, char **argv)
     bad += !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     bad += !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

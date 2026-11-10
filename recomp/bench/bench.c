@@ -1439,6 +1439,99 @@ static int t_ppf(const char *assets)
     return report("FUN_8c06c05c PPF-Gegnerprofile", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
+/* (1244) .AAD clip manifests: ROM FUN_8c0209a8(type, dir, name, lod 0, 0)
+ * on every shipped .AAD against the port's aad_parse().  Tags ASEQ/NUMA/
+ * STAT/EVNT/END_.  NUMA names go through the game's list into
+ * FUN_8c0bcf24(type, index, dir, name) -- hooked here: it records the name
+ * and hands back a dummy clip whose frame count (+0xa) is 1000 + index, so
+ * the ROM's post pass "marker frame < 0 -> clip frames - 1" becomes visible
+ * as 999 + index.  STAT: 16 B per node at *(type+0x44)[0] {flags, n_a, n_b,
+ * pad, a*, b*}; EVNT: *(type+0x44)[1] = per-clip lists of {id, frame}
+ * ending in id 0xffff. */
+#include "../../src/aad_loader.h"
+static char g_aad_names[512][64]; static int g_aad_nn;
+static uint32_t g_aad_type;
+static void hk_aad_clip(SH4 *c)
+{
+    int idx = (int)c->r[5];
+    if (g_aad_nn < 512) rd_cstr(c, c->r[7], g_aad_names[g_aad_nn++], 64);
+    uint32_t rec = RD32(c, g_aad_type + 0x18), tab = RD32(c, rec + 8);
+    uint32_t clip = g_heap; g_heap += 64; for (int k = 0; k < 64; k += 4) WR32(c, clip + (uint32_t)k, 0);
+    WR16(c, clip + 0xa, (uint16_t)(1000 + idx));
+    WR32(c, tab + 4u * (uint32_t)idx, clip);
+    c->r[0] = 1;
+}
+static int t_aad(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose); sh4_hook(0x8c0a1ec0u, hk_malloc); sh4_hook(0x8c0a1ef4u, hk_free);
+    sh4_hook(0x8c0dd362u, hk_sb_clear); sh4_hook(0x8c0dd2f2u, hk_sb_append); sh4_hook(0x8c0dd390u, hk_sb_str);
+    sh4_hook(0x8c04c9f8u, hk_error);
+    sh4_hook(0x8c070b18u, NULL); sh4_hook(0x8c070b68u, NULL);   /* the real list (t_agd hooks them) */
+    sh4_hook(0x8c0bcf24u, hk_aad_clip);
+    char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -iname '*.AAD' | sort", assets);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("AAD-Leser", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[400] = ""; int files = 0, rom_fail = 0; long n_clip = 0, n_node = 0, n_mark = 0, n_last = 0, diff = 0;
+    const char *bk = getenv("BENCH_AAD_BREAK");
+#define AAD_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); } while (0)
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        static AadManifest am; if (!aad_parse(&am, buf, (size_t)len)) { AAD_BAD("Port-Leser lehnt %s ab", bn); free(buf); continue; }
+        free(buf);
+        if (bk) {
+            if (!strcmp(bk, "name") && am.clip_count) am.clip_names[0][0] ^= 0x20;
+            if (!strcmp(bk, "stat") && am.stat_count && am.stat[0].n_a) am.stat[0].a[0]++;
+            if (!strcmp(bk, "evnt") && am.event_count && am.events[0].n_markers) am.events[0].markers[0].marker_id++;
+        }
+        files++;
+        snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
+        char base[96]; snprintf(base, sizeof base, "%s", bn); char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+        for (int k = 0; k <= (int)strlen(base); k++) WR8(&C, SCR + 0x400u + (uint32_t)k, (uint8_t)base[k]);
+        WR8(&C, SCR + 0x480u, 0);
+        uint32_t heap0 = g_heap, sp_save = C.r[15];
+        g_aad_type = g_heap; g_heap += 0x100; for (int k = 0; k < 0x100; k += 4) WR32(&C, g_aad_type + (uint32_t)k, 0);
+        WR32(&C, SCR + 0x500u, g_aad_type); WR32(&C, 0x8c24dab8u, SCR + 0x500u);
+        g_aad_nn = 0;
+        g_rom_err_armed = 1;
+        if (setjmp(g_rom_err)) { g_rom_err_armed = 0; C.r[15] = sp_save; rom_fail++; AAD_BAD("ROM-Fehler %s in %s", g_rom_err_msg, bn); g_heap = heap0; continue; }
+        { uint32_t ia[4] = { 0, SCR + 0x480u, SCR + 0x400u, 0 }; rom_call(0x8c0209a8u, ia, 4, 0, 0); }
+        g_rom_err_armed = 0;
+        if (C.r[0] != 1) AAD_BAD("%s: ROM-Lader gab %u zurueck", bn, C.r[0]);
+        if (g_aad_nn != am.clip_count) AAD_BAD("%s Clips ROM %d Port %d", bn, g_aad_nn, am.clip_count);
+        for (int i = 0; i < g_aad_nn && i < am.clip_count; i++, n_clip++) if (strcmp(g_aad_names[i], am.clip_names[i])) { AAD_BAD("%s Clip %d ROM '%s' Port '%s'", bn, i, g_aad_names[i], am.clip_names[i]); break; }
+        uint32_t blk = RD32(&C, g_aad_type + 0x44);
+        uint32_t st = blk ? RD32(&C, blk) : 0, ev = blk ? RD32(&C, blk + 4) : 0;
+        for (int i = 0; i < am.stat_count; i++, n_node++) {
+            if (!st) { AAD_BAD("%s STAT fehlt im ROM", bn); break; }
+            const AadStatNode *nd = &am.stat[i]; uint32_t r = st + 16u * (uint32_t)i;
+            int bad = RD16(&C, r) != nd->flags || (int16_t)RD16(&C, r + 4) != nd->n_a || (int16_t)RD16(&C, r + 6) != nd->n_b;
+            for (int k = 0; !bad && k < nd->n_a; k++) if (RD16(&C, RD32(&C, r + 8) + 2u * (uint32_t)k) != nd->a[k]) bad = 1;
+            for (int k = 0; !bad && k < nd->n_b; k++) if (RD16(&C, RD32(&C, r + 12) + 2u * (uint32_t)k) != nd->b[k]) bad = 1;
+            if (bad) { AAD_BAD("%s STAT %d", bn, i); break; }
+        }
+        for (int e = 0; e < am.event_count; e++) {
+            const AadEventList *el = &am.events[e];
+            uint32_t lst = ev ? RD32(&C, ev + 4u * (uint32_t)el->clip) : 0;
+            if (!lst) { AAD_BAD("%s EVNT Clip %d fehlt im ROM", bn, el->clip); continue; }
+            for (int k = 0; k <= el->n_markers; k++) {
+                int16_t id = (int16_t)RD16(&C, lst + 4u * (uint32_t)k), fr = (int16_t)RD16(&C, lst + 4u * (uint32_t)k + 2);
+                if (k == el->n_markers) { if (id >= 0) AAD_BAD("%s EVNT Clip %d: ROM hat mehr Marken", bn, el->clip); break; }
+                n_mark++;
+                int16_t pf = el->markers[k].frame < 0 ? (int16_t)(999 + el->clip) : el->markers[k].frame;
+                n_last += el->markers[k].frame < 0;
+                if (id != el->markers[k].marker_id || fr != pf) { AAD_BAD("%s EVNT Clip %d Marke %d: ROM (%d,%d) Port (%d,%d)", bn, el->clip, k, id, fr, el->markers[k].marker_id, el->markers[k].frame); break; }
+            }
+        }
+        g_heap = heap0;
+    }
+    pclose(pl);
+    sh4_hook(0x8c0bcf24u, NULL);
+    printf("   AAD: %d Manifeste, %ld Clipnamen, %ld STAT-Knoten, %ld Marken (davon %ld \"letztes Bild\"); ROM-Fehler %d\n", files, n_clip, n_node, n_mark, n_last, rom_fail);
+    return report("FUN_8c0209a8 AAD-Manifeste", (double)diff + (files ? 0 : 1), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -1448,6 +1541,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_AGD")) return !t_agd(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
         float A[3] = { 1, 0, 0 }, B[3] = { 0, 1, 0 }, V[3] = { 3, 0, 4 };
         put3(SCR, A); put3(SCR + 16, B); put3(SCR + 48, V);
@@ -1489,6 +1583,7 @@ int main(int argc, char **argv)
     bad += !t_agd(argc > 2 ? argv[2] : "../assets");
     bad += !t_act(argc > 2 ? argv[2] : "../assets");
     bad += !t_ppf(argc > 2 ? argv[2] : "../assets");
+    bad += !t_aad(argc > 2 ? argv[2] : "../assets");
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

@@ -70373,3 +70373,21 @@ Regression err=0, Kampftest 10, Spielerplatzierung in S22_GS unverändert (Y 527
 **Im Spiel** (Kampftest, ACN_Patrol): NG+ 0 Lebenspunkte 100 / Reaktion 10 / Deckung 1,00; NG+ 1 → 115 / 5 / 1,15; NG+ 2 → 130 / **1** / 1,30.
 
 Regression err=0, Kampftest 10.
+
+## (1244) Prüfstand: der .AAD-Manifestlader des ROMs (FUN_8c0209a8) gegen `aad_parse` -- 56 Manifeste, 1030 Clipnamen, STAT und EVNT gleich, „letztes Bild“ bestätigt
+
+**ROM** FUN_8c0209a8(typ, dir, name, lod, take):
+- Öffnet `Object\<dir><name>.aad`. Tags ASEQ/NUMA/STAT/EVNT/END_ (Tabelle mit 5 Einträgen; ein unbekanntes Tag ist ein Fehler).
+- **NUMA:** FUN_8c099258 legt die Cliptabelle an `typ+0x18` an. Die Namen gehen über die Spielliste (FUN_8c070b68 / FUN_8c070bd0, Reihenfolge erhalten) an `FUN_8c0bcf24(typ, index, dir, name)`.
+- **Block** `typ+0x44` (24 B):
+  - [0] STAT: 16 B je Knoten {Flaggen, n_a, n_b, –, a*, b*};
+  - [1] EVNT: eine Liste je **Clip-Index** (Feld so groß wie die NUMA-Zahl) aus Paaren {Marke, Bild}, Ende mit Marke 0xffff.
+- **Nachlauf:** Jede Marke mit Bild < 0 wird `Clip[+0xa] − 1`, also das letzte Bild des Clips. Der Port deutet −1 erst bei der Nutzung genauso (`aad_loader.h`).
+
+**Prüfstand** `t_aad` (`BENCH_AAD=1`):
+- FUN_8c0bcf24 ist abgefangen: Der Name wird mitgeschrieben, und ein Schein-Clip mit Bildzahl 1000 + Index wird zurückgegeben. So erscheint „letztes Bild“ als 999 + Index.
+- `sh4rt.c`: Ein Hook mit NULL löst ihn wieder, damit die echten Listenfunktionen laufen, die `t_agd` abfängt.
+
+**Ergebnis:** 56 Manifeste, 1030 Clipnamen in Reihenfolge, 105 STAT-Knoten, 90 Marken (davon 49 „letztes Bild“): **alles gleich**, 0 ROM-Fehler. Kontrollarme `BENCH_AAD_BREAK=name|stat|evnt` werden erkannt.
+
+**Gesamtlauf des Prüfstands:** alle Prüfungen gleich. Die ACT-Normalen zeigen die bekannten 143 Splitterpolygone aus (1241).

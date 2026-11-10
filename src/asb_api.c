@@ -2650,6 +2650,16 @@ int asb_camera_query_segment(const float a[3], const float b[3], ActHit *out)
     return act_query_segment(&g_camera_collision_tree, a, b, out);
 }
 
+/* (1254) The `_cam` tree through the ROM's own walk (act_query_segment_rom),
+ * for camera callers whose ROM dispatcher/mode/mask are read:
+ * FUN_8c0339e4 / FUN_8c033da8 call FUN_8c0470da(*0x8c148ce4, a, b, 2, rec)
+ * with rec+0x28 = 0x80 -> mode 2 = the one-sided FUN_8c046664. */
+int asb_camera_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out)
+{
+    if (!g_camera_collision_loaded) { memset(out, 0, sizeof(*out)); return 0; }
+    return act_query_segment_rom(&g_camera_collision_tree, a, b, mask, mode, out);
+}
+
 /* (710) DAT_8c148ce4 != 0 -- the mode-13 camera skips its own pass without it */
 int asb_camera_tree_present(void)
 {

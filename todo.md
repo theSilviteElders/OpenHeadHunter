@@ -70543,3 +70543,18 @@ Regression err=0, Kampftest 10.
 Jeweils zuerst die genaue ROM-Stelle und Maske des Port-Aufrufers bestimmen.
 
 Regression err=0.
+
+## (1254) Kameraanker auf den einseitigen ROM-Lauf mit Maske 0x80 umgestellt
+
+- **ROM:** FUN_8c0339e4 (Anker hinter dem Helden, 0x8c033af2) und FUN_8c033da8 (Modus-13-Kamera, vier Aufrufe) rufen `FUN_8c0470da(*0x8c148ce4 = _cam, a, b, 2, rec)` mit **rec+0x28 = 0x80** (0x8c033a7c: `mov.w 0x80` nach r15+44 = Satz r15+4 + 0x28). Modus 2 bei diesem Dispatcher ist der **einseitige** Lauf FUN_8c046664.
+- **Port vorher:** `cam_query_mode2` mit dem alten zweiseitigen Strahltest und Maske 0xffc0.
+- **Gebaut:**
+  - `asb_camera_query_segment_rom(a, b, modus, maske, out)` (`asb_api.c`, `asb_vm.h`);
+  - `cam_query_mode2` nimmt Modus 2 und Maske 0x80, abschaltbar mit `HH_CAM_ROM=0`. Die Objekthüllen-Ergänzung (dynamische Phase) bleibt.
+  - Die übrigen Kameraaufrufe (Wandkamera FUN_8c035568 Modus 1, Rennkamera FUN_8c035c08 Modus 1/2) bleiben, bis ihre Masken gelesen sind.
+- **Messung** `HH_CAM_QSTATS=<bild>`: zählt die Ankerabfragen und macht am Stichbild eine Rundumprobe (72 Richtungen × 3 Längen vom Abfragestart).
+  - S05_LAB bis Bild 1500: 1506 Abfragen, 8 Treffer, 0 verschieden. Rundumprobe 216 Strecken, Treffer 133 = 133, 0 verschieden.
+  - HQ_4: Rundumprobe 183 = 183, 0 verschieden.
+- **Deutung:** Vom begehbaren Raum aus sind ein- und zweiseitig gleich. Die Wände zeigen ihre ROM-Vorderseite in den Raum. Unterschiede entstehen nur bei Strecken, die hinter einer Fläche beginnen; dort verhält sich der Port jetzt wie das Original.
+
+Regression err=0.

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "kamui2.h"   /* kmyGetFrameCount for HH_CAM_QSTATS */
 #include "camera_script.h"
 #include "hero_body.h"
 #include "object.h"
@@ -83,7 +84,37 @@ void camera_script_set_band(float a, float b, float c)
  * HH_CAM_DYN=0 = alt. */
 static int cam_query_mode2(const float a[3], const float b[3], ActHit *h)
 {
-    int got = asb_camera_query_segment(a, b, h);
+    /* (1254) FUN_8c0470da(_cam, a, b, MODE 2, rec+0x28 = 0x80) -> the
+     * one-sided walk FUN_8c046664 (act_query_segment_rom).  HH_CAM_ROM=0 =
+     * the old two-sided ray test with every category. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_CAM_ROM"); rom = !(e && e[0] == '0'); }
+    int got = rom ? asb_camera_query_segment_rom(a, b, 2, 0x80u, h) : asb_camera_query_segment(a, b, h);
+    {   static long at = -2, n = 0, hits = 0, differ = 0;   /* HH_CAM_QSTATS=<frame> */
+        if (at == -2) { const char *e = getenv("HH_CAM_QSTATS"); at = e ? atol(e) : -1; }
+        if (at >= 0) {
+            ActHit h2; int other = rom ? asb_camera_query_segment(a, b, &h2) : asb_camera_query_segment_rom(a, b, 2, 0x80u, &h2);
+            n++; hits += got != 0;
+            if ((other != 0) != (got != 0)) differ++;
+            else if (got && other) { float d = 0; for (int i = 0; i < 3; i++) d += (h->point[i] - h2.point[i]) * (h->point[i] - h2.point[i]); if (d > 1.0f) differ++; }
+            if ((long)kmyGetFrameCount() >= at) {
+                fprintf(stderr, "[camq] bis Bild %ld: %ld Ankerabfragen, %ld Treffer, %ld anders im anderen Weg\n", at, n, hits, differ);
+                /* sweep: 72 directions x 3 lengths around this query's start */
+                float L0 = sqrtf((b[0]-a[0])*(b[0]-a[0]) + (b[1]-a[1])*(b[1]-a[1]) + (b[2]-a[2])*(b[2]-a[2]));
+                int sn = 0, sh_new = 0, sh_old = 0, sd = 0;
+                for (int k = 0; k < 72; k++) for (int q = 1; q <= 3; q++) {
+                    float L = L0 * (float)q, an = (float)k * 0.0872665f;
+                    float e2[3] = { a[0] + sinf(an) * L, a[1], a[2] + cosf(an) * L };
+                    ActHit x, y; int hn = asb_camera_query_segment_rom(a, e2, 2, 0x80u, &x), ho = asb_camera_query_segment(a, e2, &y);
+                    sn++; sh_new += hn != 0; sh_old += ho != 0;
+                    if ((hn != 0) != (ho != 0)) sd++;
+                    else if (hn) { float d = 0; for (int i = 0; i < 3; i++) d += (x.point[i]-y.point[i])*(x.point[i]-y.point[i]); if (d > 1.0f) sd++; }
+                }
+                fprintf(stderr, "[camq] Rundumprobe bei (%.0f %.0f %.0f), Laenge %.0f..%.0f: %d Strecken, Treffer ROM-Weg %d / alt %d, verschieden %d\n",
+                        a[0], a[1], a[2], L0, 3 * L0, sn, sh_new, sh_old, sd);
+                at = 1L << 40; }
+        }
+    }
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_CAM_DYN"); on = !(e && e[0] == '0'); }
     if (!on) return got;

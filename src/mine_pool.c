@@ -246,7 +246,7 @@ static int mine_sees_mover(const GameObject *m, const GameObject *o, int track, 
     if (vx*vx + vy*vy + vz*vz < (60.0f*dt) * (60.0f*dt)) return 0;
     float a[3] = { m->pos[0], m->pos[1] + 20.0f, m->pos[2] };
     float b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
-    return asb_line_of_sight(a, b);
+    return asb_shot_line_clear(a, b);   /* (1264) FUN_8c09d03c: _dec, 0x1000, one-sided */
 }
 
 /* FUN_8c09d14c: the hero first, then every live enemy. */

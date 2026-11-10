@@ -70747,3 +70747,18 @@ Regression err=0.
 - **Gemessen:** Kampftest Bild 300 und 600, neu gegen alt: 0 Pixel. Im Lauf ist allerdings kein Laser sichtbar (keine kräftig roten Pixel). Eine echte Wirkungsmessung braucht einen Gegner mit Entdeckungspegel ≥ 0,1.
 
 Regression err=0.
+
+## (1264) Minen-, Gefahren- und Explosionssichtlinien auf den einseitigen ROM-Lauf gegen `_dec`/0x1000
+
+**ROM** (gelesen mit `tools/sh4_lift.py`, Funktionsbereiche als zwei Argumente; in zsh `${=r}`):
+- FUN_8c09d03c 0x8c09d102 (Mine sieht Ziel): `FUN_8c046e96(G_8c148ce0, ., ., 2)` mit rec+0x28 = 4096.
+- FUN_8c09d8c4 0x8c09d95a (Gegner sieht Mine/Granate): Modus 2, 4096.
+- FUN_8c06f978 0x8c06fa20 und FUN_8c06fb7c 0x8c06fbea (Explosion → Ziel): Modus **5**, 4096.
+- Bei FUN_8c046e96 sind Modus 2 und 5 **einseitig**; geprüft wird gegen die Schussgeometrie, nicht gegen `_col`.
+
+**Gebaut:**
+- `asb_shot_line_clear(a, b)` (`asb_api.c`, `asb_vm.h`); `HH_LOS_ROM=0` = alt (`asb_line_of_sight`, `_col` mit allen Kategorien).
+- Eingesetzt in `mine_pool.c` (Minenauslöser), `asb_api.c` (`mine_seen`, Gefahrenposition) und in der Explosionsschadens-Sichtlinie.
+- Offen ist die Stelle bei FUN_8c05cbbe/FUN_8c05cd38 (Sichtprüfung beim Alarm, `_col`, Modus 1): Ihre Maske ist im Lifter nicht sichtbar. Sie bleibt beim alten Weg.
+
+**Gemessen:** Kampftest mit `HH_MINE_TEST=1`: 25 Explosionsmeldungen, Jack 10-mal getroffen, alt = neu. Regression err=0.

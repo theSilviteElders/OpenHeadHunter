@@ -70784,3 +70784,17 @@ Regression err=0.
   - `obj_use`: läuft über einen DRITTEN Baumlauf, FUN_8c0476e0 → FUN_8c045900, noch nicht gelesen.
 
 Regression err=0.
+
+## (1267) Dritter Baumlauf FUN_8c045900 im Prüfstand: gleiche Urteile wie der zweiseitige Lauf; Benutzen-Sichttest danach umgestellt
+
+**ROM:**
+- FUN_8c0476e0(baum, …) prüft den Baum auf NULL und ruft FUN_8c045900(rec, start, ende, baum, [wurzel]). Die Gestalt ist dieselbe wie bei FUN_8c045f7c: Klassifikation beider Endpunkte, Schnitt, die Seite des Starts zuerst, das zweite Kind nur ohne Fund.
+- **Prüfstand** `t_actq` mit `BENCH_ACTQ_MODE=0` (ruft FUN_8c045900, vergleicht mit `act_query_segment_rom(…, 1)`), 22 000 Strecken: beide 19 761, keiner 2 235, **nur ROM 0, nur Port 4**. Das sind exakt die Urteile des zweiseitigen Laufs.
+- Die Trefferpunkte liegen aber in 1 618 Fällen auseinander: FUN_8c045900 legt einen anderen Punkt ab (wohl den anderen Endpunkt oder keinen). Für reine Sichttests zählt nur das Urteil. Der Punkt ist ungelesen; wer ihn braucht, liest den Blattteil ab 0x8c045cd6.
+- Aufrufer von FUN_8c0476e0: FUN_8c01d7e4, FUN_8c01e0c6 (Schussbahn), 0x8c01e456, 0x8c0777f2, 0x8c09e03e, 0x8c0b56d4, 0x8c0b57f0 (Spinnen).
+
+**Benutzen-Sichttest** (`obj_use.c`): 0x8c09e040 `FUN_8c0476e0(*0x8c148ce0 = _dec, …)` mit rec+0x28 = 0x400 (0x8c09dfd8). Das ist die Gegnersichtlinie, also jetzt `asb_enemy_sight_line`.
+- `HH_USE_ROM=0` = alt (`_col`, t < 0,97).
+- Gemessen `HH_OBJ_USE_TEST=200`: S05_LAB, HQ_3, S22_GS je 4/43/23 Zeilen, alt = neu. Die meisten Objekte sind dort „zu weit"; eine Wirkungsmessung braucht Jack vor einer Tür.
+
+Regression err=0.

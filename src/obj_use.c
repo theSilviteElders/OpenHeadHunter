@@ -113,6 +113,13 @@ static int line_of_sight(const GameObject *hero, const GameObject *o)
     float a[3] = { hero->pos[0], hero->pos[1] + OBJ_USE_EYE, hero->pos[2] };
     float b[3] = { o->pos[0],    o->pos[1]    + OBJ_USE_EYE, o->pos[2] };
     ActHit h;
+    /* (1267) 0x8c09e040: FUN_8c0476e0(*0x8c148ce0 = _dec, ...) with rec+0x28 =
+     * 0x400 (0x8c09dfd8) -> FUN_8c045900, whose verdicts match the two-sided
+     * walk on 22 000 bench segments (t_actq, BENCH_ACTQ_MODE=0) -- the enemy
+     * sight line itself.  HH_USE_ROM=0 = the old _col test with t < 0.97. */
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_USE_ROM"); rom = !(e && e[0] == '0'); }
+    if (rom) return asb_enemy_sight_line(a, b);
     return !(asb_collision_query_segment(a, b, &h) && h.t < 0.97f);
 }
 

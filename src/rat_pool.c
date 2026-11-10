@@ -86,6 +86,17 @@ static float ground_under(const float p[3])
     return y;
 }
 
+/* (1261) the two rat queries as the ROM asks them (docs/act_query_dispatch_masks.txt):
+ * steering FUN_8c0b7894 0x8c0b79a8 = FUN_8c0470da(_col, ., ., 2, rec+0x28 =
+ * 0x100) -> one-sided; the flight after a hit FUN_8c0b7352 0x8c0b7694 = mode
+ * 1, rec+0x28 = 0x200 -> two-sided.  HH_RAT_ROM=0 = the old unmasked test. */
+static int rat_q(const float a[3], const float b[3], int mode, unsigned mask, ActHit *h)
+{
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_RAT_ROM"); rom = !(e && e[0] == '0'); }
+    return rom ? asb_collision_query_segment_rom(a, b, mode, mask, h) : asb_collision_query_segment(a, b, h);
+}
+
 /* FUN_8c0b7030 */
 static float wrap(float a)
 {
@@ -160,7 +171,7 @@ static void steer(Rat *r)
         return;
     }
     ActHit hit;
-    if (asb_collision_query_segment(r->pos, far, &hit)) {
+    if (rat_q(r->pos, far, 2, 0x100u, &hit)) {
         float off[3] = { hit.point[0] + hit.normal[0], hit.point[1] + hit.normal[1],
                          hit.point[2] + hit.normal[2] };
         float dx = hit.point[0] - r->pos[0], dy = hit.point[1] - r->pos[1], dz = hit.point[2] - r->pos[2];
@@ -216,7 +227,7 @@ static void tick_one(Rat *r, const float hero[3])
             float to[3] = { r->pos[0] + r->impulse[0] * f, r->pos[1] + r->impulse[1] * f,
                             r->pos[2] + r->impulse[2] * f };
             ActHit hit;
-            if (asb_collision_query_segment(r->pos, to, &hit)) {
+            if (rat_q(r->pos, to, 1, 0x200u, &hit)) {
                 float dx = hit.point[0] - r->pos[0], dy = hit.point[1] - r->pos[1], dz = hit.point[2] - r->pos[2];
                 float d = sqrtf(dx*dx + dy*dy + dz*dz) + RAT_WALL_STOP;
                 if (d > 0.0f) {

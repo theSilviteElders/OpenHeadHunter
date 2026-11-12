@@ -29169,12 +29169,10 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
                     for (int k = 0; k < b0->anim->clip_count; k++) {
                         const AoaClip *cl = &b0->anim->clips[k];
                         float dx = 0.0f, dz = 0.0f, hmin = 0.0f, hmax = 0.0f;
-                        if (cl->pos_tracks && cl->pos_slot_count > 0 && cl->frame_count > 1) {
-                            const float *tx = cl->pos_tracks;
-                            const float *tz = cl->pos_tracks + 2 * cl->frame_count;
-                            dx = tx[cl->frame_count - 1] - tx[0];
-                            dz = tz[cl->frame_count - 1] - tz[0];
-                        }
+                        float tot[3] = { 0, 0, 0 };
+                        /* (1280) POS2 slot 0 is the travel PER FRAME (root_motion.h):
+                         * the sum, not last - first */
+                        if (root_motion_clip_total(cl, tot)) { dx = tot[0]; dz = tot[2]; }
                         if (cl->height_track && cl->frame_count > 0) {
                             hmin = hmax = cl->height_track[0];
                             for (int f = 1; f < cl->frame_count; f++) {
@@ -29183,7 +29181,7 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
                             }
                         }
                         fprintf(stderr, "[spider] Klammer %d '%s': %d Bilder, %d Knochen, "
-                                        "pos_slots=%d dXZ=(%.1f, %.1f), HGT=%s [%.1f..%.1f]\n",
+                                        "pos_slots=%d Summe XZ=(%.1f, %.1f), HGT=%s [%.1f..%.1f]\n",
                                 k, cl->name, cl->frame_count, cl->bone_count,
                                 cl->pos_slot_count, dx, dz,
                                 cl->height_track ? "ja" : "nein", hmin, hmax);

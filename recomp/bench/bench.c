@@ -2355,11 +2355,20 @@ static int t_nearest(const char *assets)
                 const ActPolygon *pp = &pt.polys[idx[k]];
                 float vv[32][3]; int nv = pp->vert_count > 32 ? 32 : pp->vert_count;
                 for (int j = 0; j < nv; j++) memcpy(vv[j], pt.points[pp->indices[j]], sizeof vv[j]);
-                float pq[3]; act_polygon_nearest((const float (*)[3])vv, nv, c, pq);
+                float pq[3];
+                if (getenv("BENCH_NEAREST_RZ")) fesetround(FE_TOWARDZERO);   /* (1280) the ROM's rounding */
+                act_polygon_nearest((const float (*)[3])vv, nv, c, pq);
+                fesetround(FE_TONEAREST);
                 float d = sqrtf((rq[0]-pq[0])*(rq[0]-pq[0]) + (rq[1]-pq[1])*(rq[1]-pq[1]) + (rq[2]-pq[2])*(rq[2]-pq[2]));
                 n++; if (d > dmax) dmax = d;
                 if (d > 0.01f) {
                     far++;
+                    {   /* (1280) a tie? both points' distance to the centre */
+                        static double gmax = 0; double dr = 0, dp = 0;
+                        for (int k2 = 0; k2 < 3; k2++) { dr += (rq[k2]-c[k2])*(rq[k2]-c[k2]); dp += (pq[k2]-c[k2])*(pq[k2]-c[k2]); }
+                        double g = fabs(sqrt(dr) - sqrt(dp)); if (g > gmax) gmax = g;
+                        if (getenv("BENCH_NEAREST_GAP")) printf("   Abstand ROM %.5f Port %.5f (Luecke %.6f, max %.6f)\n", sqrt(dr), sqrt(dp), g, gmax);
+                    }
                     if (!ex[0]) snprintf(ex, sizeof ex, "%s Punkt (%.3f %.3f %.3f) Poly %d (%d Ecken): ROM (%.3f %.3f %.3f) Port (%.3f %.3f %.3f)",
                                          bn, c[0], c[1], c[2], idx[k], nv, rq[0], rq[1], rq[2], pq[0], pq[1], pq[2]);
                     if (getenv("BENCH_ACTQ_TRACE") && shown++ < 4) {

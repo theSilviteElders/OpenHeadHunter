@@ -64,6 +64,30 @@ static void ramp(float *v, float target, float g)
 }
 
 
+/* (1281) Every probe of the wall guide FUN_8c1114dc (0x8c111616/6c4/71e/
+ * 79e/810), the cover rays FUN_8c111862 (0x8c1119a4) and the peek path
+ * (0x8c10425e) goes to `_col` (*0x8c148cb8) in dispatcher mode 2 -- one-
+ * sided -- with the record's mask 0x100 (written once, 0x8c111504: the
+ * record sits at r15, its +0x28 at r15+40; docs/act_query_dispatch_masks.txt
+ * had "None" for the five FUN_8c1114dc calls because of that).  The port
+ * had the old all-categories two-sided query.  HH_WALL_ROM=0 = alt. */
+static int wall_q(const float a[3], const float b[3], ActHit *h)
+{
+    static int rom = -1;
+    if (rom < 0) { const char *e = getenv("HH_WALL_ROM"); rom = !(e && e[0] == '0'); }
+    if (getenv("HH_WALL_Q_TRACE")) {   /* (1281) which query sees what */
+        ActHit t; int r[5];
+        r[0] = asb_collision_query_segment(a, b, &t);
+        r[1] = asb_collision_query_segment_rom(a, b, 1, 0x100u, &t);
+        r[2] = asb_collision_query_segment_rom(a, b, 2, 0x100u, &t);
+        r[3] = asb_collision_query_segment_rom(a, b, 1, 0xffffu, &t);
+        r[4] = asb_collision_query_segment_rom(a, b, 2, 0xffffu, &t);
+        fprintf(stderr, "[wall_q] (%.0f %.0f %.0f)->(%.0f %.0f %.0f): alt %d | 0x100 zweis. %d eins. %d | 0xffff zweis. %d eins. %d\n",
+                a[0], a[1], a[2], b[0], b[1], b[2], r[0], r[1], r[2], r[3], r[4]);
+    }
+    return rom ? asb_collision_query_segment_rom(a, b, 2, 0x100u, h) : asb_collision_query_segment(a, b, h);
+}
+
 /* (730) ctx+0x338, die Seite -- jetzt aus FUN_8c1114dc ganz gelesen und
  * NICHT das, was (727) vermutet hatte.  Die Sonde fragt nicht, auf welcher
  * Seite die Wand steht, sondern **in welche Richtung sie ENDET**:
@@ -85,12 +109,12 @@ static int side_free_and_ends(const float pos[3], const float n[3], float sx, fl
     float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };
     float b[3] = { a[0] + sx * HERO_WALL_SIDE_B, a[1], a[2] + sz * HERO_WALL_SIDE_B };
     ActHit h;
-    if (asb_collision_query_segment(a, b, &h)) return 0;   /* der Weg ist versperrt */
+    if (wall_q(a, b, &h)) return 0;   /* der Weg ist versperrt */
     /* derselbe Vorwaertsstrahl, um die Seite versetzt: trifft er nicht
      * mehr, endet die Wand dort. */
     float c[3] = { b[0], b[1], b[2] };
     float d[3] = { c[0] - n[0] * HERO_WALL_REACH, c[1], c[2] - n[2] * HERO_WALL_REACH };
-    return asb_collision_query_segment(c, d, &h) ? 0 : 1;
+    return wall_q(c, d, &h) ? 0 : 1;
 }
 
 static int wall_side(const float pos[3], const float n[3])
@@ -128,7 +152,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
             float p0[3] = { pos[0], pos[1] + 80.0f, pos[2] };
             float p1[3] = { p0[0] + px2 * reach, p0[1], p0[2] + pz2 * reach };
             ActHit t;
-            if (asb_collision_query_segment(p0, p1, &t))
+            if (wall_q(p0, p1, &t))
                 fprintf(stderr, "  Gier %.2f: Treffer bei %.0f (%.0f, %.0f), n=(%.2f, %.2f, %.2f)\n",
                         a2, t.t * reach, p0[0] + px2 * t.t * reach, p0[2] + pz2 * t.t * reach,
                         t.normal[0], t.normal[1], t.normal[2]);
@@ -151,7 +175,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
                         float ddx = d == 0 ? 1.0f : d == 1 ? -1.0f : 0.0f, ddz = d == 2 ? 1.0f : d == 3 ? -1.0f : 0.0f;
                         float p0[3] = { x, pos[1] + 80.0f, z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
                         ActHit t;
-                        if (!asb_collision_query_segment(p0, p1, &t)) continue;
+                        if (!wall_q(p0, p1, &t)) continue;
                         float q[3] = { x, pos[1], z }, n[3] = { -ddx, 0.0f, -ddz };
                         int sd = wall_side(q, n);
                         if (sd) { found++; fprintf(stderr, "[hero_wall] Wandende bei (%.0f, %.0f, %.0f) Normale (%.0f, %.0f) Seite %d\n", x, pos[1], z, n[0], n[2], sd); }
@@ -174,10 +198,10 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
     int hit = 0;
     if (g_have_normal) {
         float bn[3] = { a[0] - g_normal[0] * HERO_WALL_REACH, a[1], a[2] - g_normal[2] * HERO_WALL_REACH };
-        hit = asb_collision_query_segment(a, bn, &h);
+        hit = wall_q(a, bn, &h);
         if (hit) { dx = -g_normal[0]; dz = -g_normal[2]; }
     }
-    if (!hit) hit = asb_collision_query_segment(a, b, &h);
+    if (!hit) hit = wall_q(a, b, &h);
     if (hit) {
         /* |n.y| < 0.01 der NORMIERTEN Normalen: eine senkrechte Wand. */
         float nl = sqrtf(h.normal[0] * h.normal[0] + h.normal[1] * h.normal[1]
@@ -269,7 +293,7 @@ float hero_wall_cover_forward(void)
 static int vertical_hit(const float a[3], const float b[3], float n_out[3])
 {
     ActHit h;
-    if (!asb_collision_query_segment(a, b, &h)) return 0;
+    if (!wall_q(a, b, &h)) return 0;
     float nl = sqrtf(h.normal[0] * h.normal[0] + h.normal[1] * h.normal[1] + h.normal[2] * h.normal[2]);
     if (nl < 1e-6f || fabsf(h.normal[1] / nl) >= HERO_WALL_FLAT) return 0;
     float nx = h.normal[0], nz = h.normal[2], hl = sqrtf(nx * nx + nz * nz);
@@ -452,7 +476,7 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
                 if (tr) fprintf(stderr, "[hero_wall] Spaehen: Ziel zu eng (Kugel 40)\n");
                 continue;
             }
-            if (asb_collision_query_segment(a, b, &h)) {          /* 0x8c104260: der Weg muss frei sein
+            if (wall_q(a, b, &h)) {          /* 0x8c104260: der Weg muss frei sein
                                                                      * (FUN_8c046e96, ein statischer Baum --
                                                                      * keine Objekthuellen) */
                 if (tr) fprintf(stderr, "[hero_wall] Spaehen: Weg zur Ecke versperrt\n");

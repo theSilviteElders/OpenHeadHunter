@@ -71106,3 +71106,22 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Klammerwechsel-Test unverändert. Kampftest 10 Treffer, Regression 11/15/27 err=0.
 
 **Schleife geklärt:** FUN_8c0204e8(koerper, 2) wählt den STAT-Knoten 2 (Flaggen &4/&8 bei 0x8c02055a/0x8c020576 betreffen den Übergang). Ob wiederholt wird, entscheidet die Regel aus (1197)/(1198): Typ+0x44 ≠ 0, also der Typ hat ein Manifest. Die Spinnen haben RAMIREZ_SPIDERS.AAD, JUMP schleift also auch im ROM. Erreicht die Spinne den Helden nicht binnen 38 Bildern, springt sie erneut, wie im Port.
+
+## (1281) Wandführung, Deckung und Spähen auf den ROM-Lauf: `_col`, Modus 2 (einseitig), Maske 0x100; der (1033)-Testort lag HINTER der Wand
+
+**ROM:**
+- Alle sieben Abfragen gehen gegen `_col` (*0x8c148cb8) in Dispatcher-Modus 2: die fünf der Wandsonde FUN_8c1114dc (0x8c111616/6c4/71e/79e/810), der Deckungsstrahl FUN_8c111862 (0x8c1119a4) und die Spähstrecke (0x8c10425e).
+- Die fünf Wandsonden-Aufrufe standen in `docs/act_query_dispatch_masks.txt` mit „Maske None“. Sie teilen sich einen Satz bei r15, dessen +0x28 einmal gesetzt wird: 0x8c111504 `mov.w #0x100, @(40, r15)`. Doku nachgetragen.
+
+**Gebaut:** `wall_q()` in `hero_wall.c` = `asb_collision_query_segment_rom(a, b, 2, 0x100)` für alle Abfragen dort. Der Acht-Strahlen-Rückfall der Spähkugel (nur bei `HH_PEEK_SPHERE_ROM=0`) bleibt auf dem alten Weg. `HH_WALL_ROM=0` = alt, `HH_WALL_Q_TRACE=1` druckt je Abfrage alt / 0x100 zwei- und einseitig / 0xffff zwei- und einseitig.
+
+**Befund am Testort aus (1033)** (`HH_HERO_GOTO=690:-9195:-4:300:-1.5708`):
+- Einseitig sieht die Wand bei x ≈ −9160 von dort **nicht** (zweiseitig 1, einseitig 0, mit beiden Masken).
+- Der Raum liegt bei x > −9160 (Jacks Start (−8851, 385)). (1033) hatte Jack also **außerhalb** des Raums an die Rückseite der Wand gestellt; der alte, zweiseitige Weg hat das verdeckt.
+- Die einseitige Abfrage ist ROM-belegt (`t_actq` gegen FUN_8c046664).
+- Gültige Stellung: **x = −9095, Blick −x** (1,5708). x = −9125 taugt nicht: Die Laufkugel (20 nach vorn) läge 15 vor der Wand und steckt, dann schwenken die Füße beim Eindrehen um den festen Körperpunkt durch die Wand. Das ist ROM-getreu (Objekt = Ergebnis − Versatz), aber als Teststellung unbrauchbar.
+
+**Gemessen:**
+- Von der Raumseite (−9095): Eintritt, Schieben und Verlassen am Wandende sind alt = neu, Bild für Bild.
+- Korridor `HH_WALK_DIR` 450 Bilder und Bogenlauf `HH_WALK_TEST=150:900:a` 900 Bilder: bit-gleich.
+- Kampftest 10 Treffer, Regression 11/15/27 err=0.

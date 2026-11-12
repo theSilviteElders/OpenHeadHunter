@@ -71159,3 +71159,20 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Die beiden Abweichungen in HQ_1 (13) sind derselbe Spawnpunkt (−11716, 94, −835): GBSP **100**, `.ACT` 0. Der GBSP-Boden 6 über der Skripthöhe liegt in der 100er-Spanne.
 - Auf diesem GBSP-Boden läuft der Gegner seit (1271) ohnehin; vorher setzte ihn der Spawn 100 tiefer.
 - Kampftest 10 Treffer, Regression 11/15/27 err=0.
+
+## (1283) Vorarbeit: Jacks Höhe setzt der Controller selbst, nur aus dem GBSP-Boden; Schwelle 20, nicht 50 (noch nicht gebaut)
+
+**Durchgesehen:** die übrigen alten `asb_collision_query_segment`-Aufrufe. `projectile.c:1115` ist ein Selbsttest; `head_look.c`, `obj_use.c`, `hero_target.c` und `searchlight` haben die alte Abfrage nur noch als Kontrollarm; `camera_script.c` enthält nur Sonden. Echt alt sind nur noch Bodenanhaftung und Wandrutschen in `object.c` sowie die Port-Konstruktionen (Patrouille, Verkehr, Motorrad, Rennstrecke, `agd_loader`).
+
+**ROM, Bodenanhaftung des Helden** (Heldencontroller, 0x8c10a1fe..0x8c10a29c; weitere Aufrufer von FUN_8c0791f2: 0x8c109774, 0x8c10a2e6, Gegner 0x8c0fb772/0x8c0fd35a, Objekttakt 0x8c0f2530):
+- `boden = FUN_8c0791f2(matrix)` = FUN_8c077d9c an der Matrixposition, also **nur GBSP**. Die `.ACT` kommt nicht vor.
+- Ist `boden − ctx+0x3c8 < −20` (Literal) und `ctx+0x80 ≠ 11`, beginnt ein Sturz: ctx+0xc4 = 1, ctx+0xc8 = 0.
+- Sonst ist die Matrixhöhe m[7] (+0x1c) = **boden + S[0x4a8]**, ein lokaler Wert der Funktion; seine Herkunft ist noch zu lesen.
+- Davor: Tor über ctx+0x18c (Takte ≥ 75 / > 100 / ≥ 126 bei ctx+0x194 == 47 und ctx+0x188 ≠ 0), also wohl eine Landephase.
+
+**Port:** `objman_ground_snap_object` nimmt eine `.ACT`-Strecke ab y + 51, dazu den GBSP-Boden als zweiten Boden, Stufe **50** und Schwerkraft **1000**; beide Werte sind laut Kommentar geschätzt.
+
+**Nächster Schritt:**
+1. S[0x4a8] und die Sturzintegration (ctx+0xc4/0xc8, ctx+0x3c8) lesen.
+2. Für den Helden die Höhe = GBSP-Boden + Versatz mit der Sturzschwelle 20 bauen, hinter einem Kontrollarm.
+3. Messen: Treppen (HQ_3), Rampen, Kanten.

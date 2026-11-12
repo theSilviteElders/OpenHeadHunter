@@ -71075,3 +71075,5 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Kampftest 10 Treffer, Regression 11/15/27 err=0.
 
 **Offen:** Für die Ebenenprojektion die gespeicherte Satzebene statt der Ebene aus den Ecken 0–2 nehmen (24 Paare, max. 0,18). Den Spielertest an der Außenecke wiederholen.
+
+**Nachtrag (verworfen):** Ich habe versucht, für die Projektion die gespeicherte Port-Ebene (`ActPolygon.normal`/`plane_d`) als Satzebene zu nehmen. Ergebnis: `BENCH_NEAREST` **69** statt 24 (max. 32), `BENCH_SLIDES` 5 statt 1. Poly 1813 blieb unverändert. Die gespeicherte Ebene ist also **nicht** die Satzebene von FUN_8c03e0d8; dieser Satzbauer rechnet die Normale selbst aus den Ecken (FUN_8c096814 + FUN_8c011508) und D über r8. Zurückgenommen. Die 24 Paare (max. 0,18) bleiben offen; Prüfweg: Satz-N/D aus dem ROM-Speicher gegen Port-Rechnung je Ecke vergleichen.

@@ -65,3 +65,6 @@
   0x8c11171e in 0x8c1114dc  modus 2  baum 0x8c148cb8  satz r15+4  maske None
   0x8c111810 in 0x8c1114dc  modus 2  baum 0x8c148cb8  satz r15+4  maske None
   0x8c1119a4 in 0x8c111862  modus 2  baum 0x8c148cb8  satz r15+20  maske 0x100
+
+(1281) Nachtrag: Die fünf "maske None" in 0x8c1114dc (0x8c111616/6c4/71e/79e/810) teilen sich EINEN Satz bei r15
+(vor dem Stapelpush). Seine Maske +0x28 = r15+40 wird einmal geschrieben: 0x8c111504 mov.w 0x100. Also alle: _col, Modus 2, 0x100.

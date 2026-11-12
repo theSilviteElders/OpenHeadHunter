@@ -71105,4 +71105,4 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Alt: 120 Ticks am Ursprung, Zustand 7 für immer. Damit konnte der Sprung den Helden nie erreichen.
 - Klammerwechsel-Test unverändert. Kampftest 10 Treffer, Regression 11/15/27 err=0.
 
-**Offen:** Ob die JUMP-Klammer im ROM einmal läuft oder schleift (FUN_8c0204e8(koerper, 2)); der Port schleift. Erreicht die Spinne den Helden nicht binnen 38 Bildern, springt sie im Port erneut.
+**Schleife geklärt:** FUN_8c0204e8(koerper, 2) wählt den STAT-Knoten 2 (Flaggen &4/&8 bei 0x8c02055a/0x8c020576 betreffen den Übergang). Ob wiederholt wird, entscheidet die Regel aus (1197)/(1198): Typ+0x44 ≠ 0, also der Typ hat ein Manifest. Die Spinnen haben RAMIREZ_SPIDERS.AAD, JUMP schleift also auch im ROM. Erreicht die Spinne den Helden nicht binnen 38 Bildern, springt sie erneut, wie im Port.

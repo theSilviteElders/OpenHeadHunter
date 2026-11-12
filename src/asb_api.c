@@ -2119,6 +2119,25 @@ void asb_set_entry_transform(const float pos[3], float yaw_rad)
  * oben).  0 = kein Boden. */
 int asb_ground_height_dc(float x, float y, float z, float *out_y)
 {
+    {   /* (1282) the ROM's own query: the GBSP leaf, every triangle as a
+         * plane, ranked (asw_ground_height_rank).  HH_GROUND_DC_GBSP=0 = the
+         * old vertical .ACT scan below. */
+        static int gb = -1;
+        if (gb < 0) { const char *e = getenv("HH_GROUND_DC_GBSP"); gb = !(e && e[0] == '0'); }
+        if (gb) {
+            float gy; int surf = 0;
+            int r = asw_ground_height_rank(x, y, z, &gy, &surf);
+            if (getenv("HH_GROUND_DC_CMP")) {
+                float oy = 0.0f; int ok;
+                setenv("HH_GROUND_DC_GBSP", "0", 1); gb = 0;
+                ok = asb_ground_height_dc(x, y, z, &oy);
+                gb = 1;
+                fprintf(stderr, "[asb] FUN_8c078758 (%.0f, %.0f, %.0f): GBSP %d y %.1f | .ACT %d y %.1f\n", x, y, z, r, gy, ok, oy);
+            }
+            if (r && out_y) *out_y = gy;
+            return r;
+        }
+    }
     if (!g_collision_tree_loaded || g_collision_tree.poly_count <= 0) return 0;
     float near_hi = -1e7f, below_hi = -1e7f, lowest = 1e7f;
     int n = 0;

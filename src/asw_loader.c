@@ -2586,6 +2586,58 @@ int asw_ground_probe_tree(float x, float y_from, float z, float *out_y, int *out
     return 0;
 }
 
+/* (1282) FUN_8c078758: the GBSP leaf under (x, z) (same descent as
+ * FUN_8c077d9c), then EVERY triangle of it -- no containment test -- as
+ * the plane through corner 1 with normal unit((v0-v1) x (v2-v1)), its height
+ * at (x, z) = (n.y*v1.y + (v1.x-x)*n.x + (v1.z-z)*n.z) / n.y.  Rank
+ * (0x8c078bd4..0x8c078d86): the highest within 100 of y, else the highest
+ * below y, else the lowest; a leaf with ONE triangle takes its height
+ * without ranking (0x8c078972..0x8c078a3a).  0 = no tree / empty leaf. */
+int asw_ground_height_rank(float x, float y, float z, float *out_y, int *out_surface)
+{
+    if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return 0;
+    int ni = 0, guard = 0;
+    const GbspNode *leaf = NULL;
+    while (ni >= 0 && ni < g_gbsp_node_count && guard++ < 4096) {
+        const GbspNode *n = &g_gbsp_nodes[ni];
+        if (n->leaf) { leaf = n; break; }
+        float d = n->p[0] * x + n->p[1] * z + n->p[2];
+        ni = (0.0f > d) ? n->right : n->left;
+    }
+    if (!leaf || leaf->count <= 0) return 0;
+    float near_hi = -1e7f, below_hi = -1e7f, lowest = 1e7f;
+    int s_near = -1, s_below = -1, s_low = -1, have_near = 0, have_below = 0, have_low = 0;
+    for (int k = 0; k < leaf->count; k++) {
+        int i = (int)g_gbsp_refs[leaf->start + k];
+        if (i < 0 || i >= g_ground_count) continue;
+        const GbspGroundTri *t = &g_ground_tris[i];
+        float w[3][3];
+        if (!ground_tri_world(t, w)) continue;
+        float a[3] = { w[0][0]-w[1][0], w[0][1]-w[1][1], w[0][2]-w[1][2] };
+        float b[3] = { w[2][0]-w[1][0], w[2][1]-w[1][1], w[2][2]-w[1][2] };
+        float n[3] = { a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0] };
+        float l = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+        if (l <= 0.0f) continue;
+        n[0] /= l; n[1] /= l; n[2] /= l;
+        if (n[1] == 0.0f) continue;
+        float h = (n[1]*w[1][1] + (w[1][0]-x)*n[0] + (w[1][2]-z)*n[2]) / n[1];
+        if (leaf->count == 1) {
+            if (out_y) *out_y = h;
+            if (out_surface) *out_surface = t->surface;
+            return 1;
+        }
+        float dy = y - h;
+        if (100.0f > fabsf(dy)) { if (h > near_hi) { near_hi = h; s_near = t->surface; have_near = 1; } }
+        else if (dy > 0.0f)     { if (h > below_hi) { below_hi = h; s_below = t->surface; have_below = 1; } }
+        else                    { if (lowest > h) { lowest = h; s_low = t->surface; have_low = 1; } }
+    }
+    if (have_near)       { if (out_y) *out_y = near_hi;  if (out_surface) *out_surface = s_near; }
+    else if (have_below) { if (out_y) *out_y = below_hi; if (out_surface) *out_surface = s_below; }
+    else if (have_low)   { if (out_y) *out_y = lowest;   if (out_surface) *out_surface = s_low; }
+    else return 0;
+    return 1;
+}
+
 static int ground_probe_core(float x, float y_from, float z, float *out_y, int *out_surface,
                              float out_normal[3], const uint16_t *list, int list_n)
 {

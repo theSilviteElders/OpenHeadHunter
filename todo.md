@@ -71125,3 +71125,37 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Von der Raumseite (−9095): Eintritt, Schieben und Verlassen am Wandende sind alt = neu, Bild für Bild.
 - Korridor `HH_WALK_DIR` 450 Bilder und Bogenlauf `HH_WALK_TEST=150:900:a` 900 Bilder: bit-gleich.
 - Kampftest 10 Treffer, Regression 11/15/27 err=0.
+
+## (1282) FUN_8c078758 (Spawnhöhe der Gegner) fragt den GBSP-Bodenbaum ab, nicht die .ACT; ohne Innentest
+
+**ROM** (0x8c078758..0x8c078db6):
+- Tor G_8c2402d4 == 0 → kein Boden.
+- Abstieg im GBSP-Baum (*0x8c2402dc, Ebene in XZ, d < 0 → +0x16, sonst +0x14, Blatt bei +0xc ≠ −1), derselbe wie in FUN_8c077d9c.
+- Die Dreiecke des Blatts kommen aus G_8c2402ec, die Ecken aus den Objektnetzen (G_8c2d3030[…]+0x24).
+- Je Dreieck: Normale = unit((v0−v1)×(v2−v1)), Höhe bei (x, z) = (n.y·v1.y + (v1.x−x)·n.x + (v1.z−z)·n.z)/n.y.
+- **Kein Innentest:** Im Mehrdreieckszweig gibt es zwischen Normale und Rang keine einzige Verzweigung (0x8c078b20..0x8c078ba0).
+- Genau ein Dreieck im Blatt: dessen Ebenenhöhe direkt (0x8c078972..0x8c078a3a).
+- Sonst Rang wie in (957): das höchste innerhalb von 100 um y, sonst das höchste darunter, sonst das niedrigste.
+- Die Oberflächenart geht nach G_8c240300.
+
+**Port bisher:** `asb_ground_height_dc` sammelte die Böden über senkrechte Strecken durch die `.ACT`, mit Normale y > 0,3.
+
+**Gebaut:**
+- `asw_ground_height_rank()` (`asw_loader.c`) = FUN_8c078758.
+- `asb_ground_height_dc` nutzt sie. Ohne GBSP-Baum gibt sie 0 zurück wie das Tor.
+- `HH_GROUND_DC_GBSP=0` = alt; `HH_GROUND_DC_CMP=1` druckt je Aufruf GBSP gegen `.ACT`.
+- Verwender: nur der Gegner-Spawn (FUN_8c0571f4 0x8c0572e2, (957)).
+
+**Gemessen (Spawns, GBSP gegen `.ACT`):**
+
+| Index | Spawns | Unterschied > 1 |
+|---|---|---|
+| 11 | 6 | 0 |
+| 13 | 5 | 2 |
+| 15 | 8 | 0 |
+| 27 | 4 | 0 |
+| 42 | 4 | 0 |
+
+- Die beiden Abweichungen in HQ_1 (13) sind derselbe Spawnpunkt (−11716, 94, −835): GBSP **100**, `.ACT` 0. Der GBSP-Boden 6 über der Skripthöhe liegt in der 100er-Spanne.
+- Auf diesem GBSP-Boden läuft der Gegner seit (1271) ohnehin; vorher setzte ihn der Spawn 100 tiefer.
+- Kampftest 10 Treffer, Regression 11/15/27 err=0.

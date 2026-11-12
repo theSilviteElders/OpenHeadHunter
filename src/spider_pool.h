@@ -495,11 +495,11 @@ void spider_pool_set_los_fn(SpiderLosFn fn);
 /* mit Radius 15.0 gegen den `_col`-Baum von der Vorbildposition dorthin, */
 /* schreibt sie zurueck und meldet, ob korrigiert wurde. Danach wandert  */
 /* die Matrix auf das Kollisionsobjekt und die Position zurueck in den   */
-/* Satz. Wurzelbewegung also -- und dieser Port laedt fuer die Spinne    */
-/* keine einzige Klammer. Umgesetzt ist deshalb nur die Steuerung; das   */
-/* Bildzaehler-Tor steht dabei immer offen, weil ein Zaehler, den es     */
-/* nicht gibt, auf 0 steht und 0 < 12 ist. Das ist keine Annahme,        */
-/* sondern die Folge der fehlenden Animation.                            */
+/* Satz. Wurzelbewegung also. (1280) GEBAUT: Die Klammern sind geladen; */
+/* JUMP (38 Bilder) traegt lokal z +313,7 (7 Bilder Ausholen bis -4,     */
+/* dann ~35 je Bild). leap() legt die POS2-Spur per root_motion_step()   */
+/* auf den Koerper (nur X/Z), faehrt die 15er-Kugel vom Vorbild dorthin  */
+/* und lenkt nur bei Klammerbild < 12. HH_SPIDER_LEAP=0 = alt.           */
 /*                                                                       */
 /* ZUSTAND 11 (0x8c0b6124) -- der Flug, und im ausgelieferten Abbild     */
 /* UNERREICHBAR:                                                         */

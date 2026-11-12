@@ -71077,3 +71077,32 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 **Offen:** Für die Ebenenprojektion die gespeicherte Satzebene statt der Ebene aus den Ecken 0–2 nehmen (24 Paare, max. 0,18). Den Spielertest an der Außenecke wiederholen.
 
 **Nachtrag (verworfen):** Ich habe versucht, für die Projektion die gespeicherte Port-Ebene (`ActPolygon.normal`/`plane_d`) als Satzebene zu nehmen. Ergebnis: `BENCH_NEAREST` **69** statt 24 (max. 32), `BENCH_SLIDES` 5 statt 1. Poly 1813 blieb unverändert. Die gespeicherte Ebene ist also **nicht** die Satzebene von FUN_8c03e0d8; dieser Satzbauer rechnet die Normale selbst aus den Ecken (FUN_8c096814 + FUN_8c011508) und D über r8. Zurückgenommen. Die 24 Paare (max. 0,18) bleiben offen; Prüfweg: Satz-N/D aus dem ROM-Speicher gegen Port-Rechnung je Ecke vergleichen.
+
+## (1280) Spinnensprung (Zustand 7) mit Wurzelbewegung und Kugelzug wie im ROM; Nächster-Punkt-Rest = Float-Rauschen
+
+**Nächster Punkt, die 24 Restfälle aus (1279):**
+- Der Kantenzweig von FUN_8c03e646 (0x8c03e6cc..0x8c03e880) projiziert ohne Klemmen (nur 0 ≤ t ≤ 1) und prüft danach jede Ecke einzeln, beides mit Startwert 1e9. Das ist mathematisch gleich der Klemmung im Port. Die Fortschaltung ist regulär (j = alter Wert von i, 0x8c03e7ee).
+- `BENCH_NEAREST_GAP=1` zeigt die Abstände beider Punkte zum Mittelpunkt:
+  - **17 Gleichstände** mit Lücke < 0,001: Zwei Punkte sind gleich weit weg, und die Rundung entscheidet (Beispiel Poly 1813: 22,794799 gegen 22,794821).
+  - **7 Fälle** mit Lücke 0,011–0,019 an riesigen Polygonen (F_HILLS, Koordinaten um 1e5): Das Ebenen-D weicht um 0,008 ab, das ist eine Float-Stelle.
+- Probe `BENCH_NEAREST_RZ=1` (Port in Rundung Richtung null): 635 statt 24. Die Rechenreihenfolge ist also eine andere, der Rundungsmodus allein erklärt nichts.
+- **Abgeschlossen:** kein Logikunterschied.
+
+**Spinne Zustand 7** (FUN_8c0b5738, 0x8c0b5e20..0x8c0b5ef4):
+- 0x8c0b5e64: gelenkt (±0,2) wird nur, solange koerper[0x1da] < (int)(0,5 + 12·1,0) = **12** ist.
+- Die Klammer (2 = JUMP) bewegt die Körpermatrix. 0x8c0b5ec4: FUN_8c045000(_col, koerper, &satz+0x10, 0x400, 15,0); die Rückgabe wird **nicht** gelesen. 0x8c0b5ef0: Matrixposition zurück in den Satz.
+- Gemessen (Summe POS2 Slot 0, `root_motion_clip_total`): **JUMP 38 Bilder, lokal z +313,7** (JUMP_1 +313,8). MOVE, ELECTRIFIED und ACTIVATE haben 0.
+- Die alte Diagnose in `asb_api.c` rechnete Letzter − Erster (−0,6) statt der Summe. Korrigiert.
+
+**Gebaut** (`spider_pool.c`):
+- `leap(i)`: Lenkung nur bei Klammerbild < 12 (bisher Tor immer offen). Dann Körper = Satz, `root_motion_step(…, RM_X|RM_Z)`; die Höhe heftet der Pool an den Boden. Danach `walk_sweep_point(koll, prev_pos, ziel, 15, 0x400)` → Satzposition.
+- Die Wurzelspur wird bei jedem Zustandswechsel zurückgesetzt.
+- `HH_SPIDER_LEAP=0` = alt, `HH_SPIDER_LEAP_TRACE=1` = je Bild.
+- Kommentar in `spider_pool.h` („Port lädt keine Klammer“) war veraltet und ist korrigiert.
+
+**Gemessen** (`HH_SPIDER_TEST=1`, S41_46_BANK, neuer Sprungtest: Zustand 4, Held bei (30, 110) = 114 entfernt):
+- Neu: 7 Bilder Ausholen (bis −4,3), ab Bild 8 rund 35 je Bild. Nach **12 Ticks** ist der Held 2,6 entfernt → Zustand 5 (Angriff, Platz erledigt).
+- Alt: 120 Ticks am Ursprung, Zustand 7 für immer. Damit konnte der Sprung den Helden nie erreichen.
+- Klammerwechsel-Test unverändert. Kampftest 10 Treffer, Regression 11/15/27 err=0.
+
+**Offen:** Ob die JUMP-Klammer im ROM einmal läuft oder schleift (FUN_8c0204e8(koerper, 2)); der Port schleift. Erreicht die Spinne den Helden nicht binnen 38 Bildern, springt sie im Port erneut.

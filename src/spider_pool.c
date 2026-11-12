@@ -5,6 +5,7 @@
 #include "dc_rng.h"   /* (1211) */
 #include "object.h"
 #include "video_mode.h"
+#include "root_motion.h"   /* (1280) the leap is the JUMP clip's POS2 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@ typedef struct {
                      * bis der neue Nachbar NICHT dieser ist */
     int body;       /* +0x34 -- objman-Griff des sichtbaren Modells */
     int coll;       /* +0x38 -- objman-Griff des Kollisionsobjekts */
+    RootMotionState rm; /* (1280) was die Sprungklammer schon bewegt hat */
 } SpiderSlot;
 
 static SpiderSlot g_slot[SPIDER_SLOTS];
@@ -498,20 +500,48 @@ static int descend(SpiderSlot *s)
     return 9;
 }
 
-/* Zustand 7, 0x8c0b5e20 -- die Steuerung des Sprungs. Bewegt wird hier
- * nicht: das macht die Wurzelbewegung der Klammer, die dieser Port nicht
- * hat. Siehe spider_pool.h, "ZUSTAND 7". */
-static void leap(SpiderSlot *s, const float hero[3])
+/* Zustand 7, 0x8c0b5e20 -- der Sprung.  (1280) jetzt mit Bewegung:
+ *   0x8c0b5e64: gelenkt wird nur, solange der Bildzaehler der Klammer
+ *     koerper[0x1da] < (int)(0.5 + 12 * 1.0) = 12 ist;
+ *   die Animation (Klammer 2 = JUMP, 38 Bilder, POS2-Summe lokal z +313.7)
+ *     traegt die Koerpermatrix -- im Port root_motion_step() auf den
+ *     Koerper, nur X/Z (die Hoehe heftet FUN_8c0b5738 jedes Bild an den
+ *     Boden);
+ *   0x8c0b5ec4: FUN_8c045000(_col, koerper, &satz+0x10, 0x400, 15.0) faehrt
+ *     die Kugel vom Vorbild dorthin, die Rueckgabe wird NICHT gelesen;
+ *   0x8c0b5ef0: FUN_8c09aeb2(koerper+8, &satz+4) -- die Position zurueck
+ *     in den Satz.
+ * HH_SPIDER_LEAP=0 = alt (nur Lenkung, Tor immer offen). */
+static void leap(int i, const float hero[3])
 {
-    /* Das Tor `koerper[0x1da] < 12` steht offen, solange es keinen
-     * Animationsbildzaehler gibt -- 0 < 12. */
-    s->facing = wrap_angle(s->facing);
-    float d = wrap_angle(atan2f(hero[0] - s->pos[0], hero[2] - s->pos[2]) - s->facing);
-    /* FUN_8c0b5174: clamp(&d, -0.2, +0.2). Als Klemmung geschrieben gleicht
-     * sie den Rest bei |d| < 0,2 in einem Ausdruck exakt aus. */
-    if (d < -SPIDER_LEAP_TURN_CLAMP) d = -SPIDER_LEAP_TURN_CLAMP;
-    if (d >  SPIDER_LEAP_TURN_CLAMP) d =  SPIDER_LEAP_TURN_CLAMP;
-    s->facing += d;
+    SpiderSlot *s = &g_slot[i];
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_SPIDER_LEAP"); on = !(e && e[0] == '0'); }
+    ObjectManager *mgr = objman_get_global();
+    GameObject *b = (on && mgr && s->body >= 0 && s->body < mgr->count) ? mgr->slots[s->body] : NULL;
+    const AoaClip *cl = (b && b->anim && b->anim_clip >= 0 && b->anim_clip < b->anim->clip_count)
+                        ? &b->anim->clips[b->anim_clip] : NULL;
+    int frame = cl ? (int)(b->anim_time * (float)cl->fps) : 0;
+    if (frame < 12) {
+        s->facing = wrap_angle(s->facing);
+        float d = wrap_angle(atan2f(hero[0] - s->pos[0], hero[2] - s->pos[2]) - s->facing);
+        /* FUN_8c0b5174: clamp(&d, -0.2, +0.2). Als Klemmung geschrieben gleicht
+         * sie den Rest bei |d| < 0,2 in einem Ausdruck exakt aus. */
+        if (d < -SPIDER_LEAP_TURN_CLAMP) d = -SPIDER_LEAP_TURN_CLAMP;
+        if (d >  SPIDER_LEAP_TURN_CLAMP) d =  SPIDER_LEAP_TURN_CLAMP;
+        s->facing += d;
+    }
+    if (!b) return;
+    b->pos[0] = s->pos[0]; b->pos[1] = s->pos[1]; b->pos[2] = s->pos[2];
+    b->rot[1] = s->facing;
+    root_motion_step(b, &s->rm, 0, RM_X | RM_Z);
+    const GameObject *self = (s->coll >= 0 && s->coll < mgr->count) ? mgr->slots[s->coll] : NULL;
+    float to[3] = { b->pos[0], b->pos[1], b->pos[2] }, res[3];
+    walk_sweep_point(self, s->prev_pos, to, 15.0f, 0x400u, res);
+    memcpy(s->pos, res, sizeof res);
+    if (getenv("HH_SPIDER_LEAP_TRACE"))
+        fprintf(stderr, "[spider] Platz %d Sprung Bild %d: Ziel (%.1f, %.1f) -> (%.1f, %.1f), Blick %.2f\n",
+                i, frame, to[0], to[2], res[0], res[2], s->facing);
 }
 
 /* Zustand 5, 0x8c0b5f34 -- der Angriff, und er ist ein Tod. */
@@ -596,12 +626,13 @@ int spider_pool_tick(const float player_pos[3])
          * Klammer spielen }` -- hier einmal zentral, weil die Bedingung in
          * allen fuenf Bloecken dieselbe ist. */
         if (want != g_slot[i].state) play_clip(i, spider_pool_clip_of(want));
+        if (want != g_slot[i].state) root_motion_reset(&g_slot[i].rm);   /* (1280) neue Klammer ab Bild 0 */
 
         switch (want) {
         case 3:  patrol(&g_slot[i]); break;
         case 4:  chase(&g_slot[i], player_pos); break;
         case 5:  attack(i); break;
-        case 7:  leap(&g_slot[i], player_pos); break;
+        case 7:  leap(i, player_pos); break;
         case 9:  want = descend(&g_slot[i]); break;
         case 10:
             /* (0,0,1) um `facing` gedreht, mal 600/Tickrate.
@@ -1394,6 +1425,29 @@ void spider_pool_selftest(void)
         fprintf(stderr, "[spider-test] Klammerwechsel: keine Klammern geladen "
                         "(anim=%p, MOVE=%d) -- nicht geprueft\n",
                 (void *)(ob4 ? ob4->anim : NULL), spider_pool_clip_of(3));
+    }
+
+    /* (1280) Der Sprung: Zustand 4 -> 7 mit dem Helden 114 entfernt (schraeg
+     * vorn), dann je Tick die Klammer um 1/Tickrate weiter -- wie weit traegt
+     * JUMP, und erreicht die Spinne den Helden (Zustand 5)? */
+    if (ob4 && ob4->anim && spider_pool_clip_of(7) >= 0) {
+        g_los_fn = los_clear;
+        g_slot[c].alive = 1; g_slot[c].state = 4; g_slot[c].timer = 0;
+        g_slot[c].pos[0] = 0.0f; g_slot[c].pos[1] = 0.0f; g_slot[c].pos[2] = 0.0f;
+        g_slot[c].facing = 0.0f;
+        float h[3] = { 30.0f, 0.0f, 110.0f };
+        int t, last = 4; float mind = 1e9f;
+        for (t = 0; t < 120; t++) {
+            spider_pool_tick(h);
+            obj_update_anim(ob4, 1.0f / (float)video_tick_rate());
+            float dx = g_slot[c].pos[0] - h[0], dz = g_slot[c].pos[2] - h[2];
+            float dd = sqrtf(dx * dx + dz * dz); if (dd < mind) mind = dd;
+            last = g_slot[c].state;
+            if (t > 0 && (last != 7 || !g_slot[c].alive)) break;
+        }
+        fprintf(stderr, "[spider-test] Sprung: %d Ticks, Ende Zustand %d (lebt %d), Weg (%.1f, %.1f), "
+                        "naechster Abstand zum Helden %.1f, Blick %.2f\n",
+                t, last, g_slot[c].alive, g_slot[c].pos[0], g_slot[c].pos[2], mind, g_slot[c].facing);
     }
 
     g_killed_fn = killed_saved;

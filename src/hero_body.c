@@ -12,6 +12,7 @@
 #include "aob_loader.h"
 #include "aoa_loader.h"
 #include "hull_world.h"
+#include "act_sweep.h"
 
 /* (1055) FUN_8c03fef8, the dynamic half of every collision query: every
  * other object (type 3, visible, obj+0x1e3 set, within its type radius)
@@ -132,8 +133,8 @@ static float s_sw_r = 40.0f;          /* 40 hero/enemy, 15 spider (FUN_8c045000)
 #define SW_R      s_sw_r
 static unsigned s_sw_mask = 0x100u;   /* 0x100 hero (FUN_8c044e1c), 0x200 enemies (FUN_8c044f08) */
 #define SW_MASK   s_sw_mask
-#define SW_MAXC   128
-typedef struct { float v[8][3]; int n; } SwPoly;
+#define SW_MAXC   ACT_SWEEP_MAXC
+typedef ActSweepPoly SwPoly;
 
 static int sw_hull_polys(const GameObject *self, const float c[3], float r, SwPoly *out, int max)
 {
@@ -192,7 +193,7 @@ static int sw_contacts(const GameObject *self, const float c[3], SwPoly *out, in
         int k = act_sphere_contacts(t, c, SW_R, SW_MASK, idx, max);
         for (int i = 0; i < k; i++) {
             const ActPolygon *po = &t->polys[idx[i]];
-            int m = po->vert_count > 8 ? 8 : po->vert_count;
+            int m = po->vert_count > 32 ? 32 : po->vert_count;
             for (int j = 0; j < m; j++) memcpy(out[n].v[j], t->points[po->indices[j]], sizeof out[n].v[j]);
             out[n].n = m; n++;
         }
@@ -201,71 +202,13 @@ static int sw_contacts(const GameObject *self, const float c[3], SwPoly *out, in
     return n;
 }
 
-/* FUN_8c044380 */
-static void sw_move(const GameObject *self, const float from[3], const float to[3], float out[3],
-                    SwPoly *contacts, int *nc)
-{
-    if (nc) *nc = 0;
-    /* 0x8c0443a0: the TARGET first -- clear means take it, no bisection
-     * (the lifter dropped this call; read from the raw opcodes) */
-    if (!sw_touches(self, to)) { memcpy(out, to, sizeof(float) * 3); return; }
-    if (sw_touches(self, from)) { memcpy(out, from, sizeof(float) * 3); return; }   /* 0x8c0443ca */
-    float A[3], B[3];
-    memcpy(A, from, sizeof A); memcpy(B, to, sizeof B);
-    for (int it = 0; it < 40; it++) {
-        float dx = A[0]-B[0], dy = A[1]-B[1], dz = A[2]-B[2];
-        if (!(dx*dx + dy*dy + dz*dz > 0.01f)) break;
-        float M[3] = { (A[0]+B[0])*0.5f, (A[1]+B[1])*0.5f, (A[2]+B[2])*0.5f };
-        if (sw_touches(self, M)) memcpy(B, M, sizeof B); else memcpy(A, M, sizeof A);
-    }
-    if (contacts && nc) *nc = sw_contacts(self, B, contacts, SW_MAXC);
-    memcpy(out, A, sizeof A);
-}
-
-/* FUN_8c0444e2 */
+/* (1279) the move/slide core lives in act_sweep.c; this file is its world */
+static int sw_w_touches(void *u, const float c[3]) { return sw_touches((const GameObject *)u, c); }
+static int sw_w_contacts(void *u, const float c[3], SwPoly *out, int max) { return sw_contacts((const GameObject *)u, c, out, max); }
 static void sw_sweep(const GameObject *self, const float from[3], const float to[3], float out[3], int *slid)
 {
-    static SwPoly con[SW_MAXC];
-    int nc = 0;
-    *slid = 0;
-    sw_move(self, from, to, out, con, &nc);
-    if (getenv("HH_SLIDE_WHY"))
-        fprintf(stderr, "[slide] von %.9g %.9g %.9g nach %.9g %.9g %.9g -> %.9g %.9g %.9g Kontakte %d\n",
-                from[0], from[1], from[2], to[0], to[1], to[2], out[0], out[1], out[2], nc);
-    float dx = out[0]-to[0], dy = out[1]-to[1], dz = out[2]-to[2];
-    if (!(dx*dx + dy*dy + dz*dz > 0.01f) || nc <= 0) return;
-    float N[SW_MAXC][3];
-    for (int i = 0; i < nc; i++) {
-        float q[3]; act_polygon_nearest((const float (*)[3])con[i].v, con[i].n, out, q);
-        float l = 0.0f;
-        for (int k = 0; k < 3; k++) { N[i][k] = q[k] - out[k]; l += N[i][k] * N[i][k]; }
-        l = sqrtf(l);
-        for (int k = 0; k < 3; k++) N[i][k] = l > 0.0f ? N[i][k] / l : 0.0f;
-    }
-    for (int i = 0; i < nc; i++) {
-        float d1 = N[i][0]*to[0] + N[i][1]*to[1] + N[i][2]*to[2];
-        float d2 = N[i][0]*out[0] + N[i][1]*out[1] + N[i][2]*out[2];
-        float P[3] = { to[0] - N[i][0]*(d1-d2), to[1] - N[i][1]*(d1-d2), to[2] - N[i][2]*(d1-d2) };
-        float dir[3] = { P[0]-out[0], P[1]-out[1], P[2]-out[2] };
-        float l = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
-        if (l > 0.0f) for (int k = 0; k < 3; k++) dir[k] /= l;
-        int j;
-        for (j = 0; j < nc; j++) {
-            if (j == i) continue;
-            if (N[j][0]*dir[0] + N[j][1]*dir[1] + N[j][2]*dir[2] > 0.0f) break;
-        }
-        if (getenv("HH_SLIDE_WHY")) {   /* (1278) why no slide: contact i blocked by j */
-            fprintf(stderr, "[slide] i %d/%d N (%.4f %.4f %.4f) dir (%.4f %.4f %.4f)", i, nc, N[i][0], N[i][1], N[i][2], dir[0], dir[1], dir[2]);
-            if (j < nc) fprintf(stderr, " blockiert von %d N (%.4f %.4f %.4f) dot %.6f", j, N[j][0], N[j][1], N[j][2],
-                                N[j][0]*dir[0] + N[j][1]*dir[1] + N[j][2]*dir[2]);
-            fprintf(stderr, "\n");
-        }
-        if (j < nc) continue;
-        float cur[3]; memcpy(cur, out, sizeof cur);
-        sw_move(self, cur, P, out, NULL, NULL);
-        *slid = 1;
-        return;
-    }
+    ActSweepWorld w = { sw_w_touches, sw_w_contacts, (void *)self };
+    act_sweep_slide(&w, from, to, out, slid);
 }
 
 int hero_walk_sweep_on(void)

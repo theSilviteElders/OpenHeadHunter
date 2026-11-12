@@ -71051,3 +71051,27 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - `HH_BODY_LOG=<datei>` (hero_body.c): Körperpunkt, Versatz, von/nach, steckt, glitt.
 - `HH_HULL_WHO=1`: welche Objekthülle die Kugel berührt.
 - `HH_SLIDE_WHY=1`: Gleitzug-Ein- und Ausgaben mit 9 Stellen, Normalen und den Kontakt, der sperrt.
+
+## (1279) KORREKTUR zu (1278): Das ROM gleitet an der Laborecke. Der Gleitzug hatte zwei Abweichungen vom ROM, der Kontakt nur 8 Ecken; der Prüfstand hatte leere Eckenlisten
+
+**Prüfstand-Artefakt in (1278):** Die Kontaktsätze von FUN_8c043e70 (0x8c208404, 20 Bytes: Normale, D, Eckenliste) bekommen ihre Eckenliste von FUN_8c0a0364 → **FUN_8c0a1ec0**, einem zweiten Zuteiler (Größe in r4). Den hatte der Prüfstand nicht abgehakt. Folgen:
+- Die Listen hatten 0 Ecken. Der Innentest FUN_8c0a064a sagt bei 0 Ecken „innen“, also wurde FUN_8c03e646 zur reinen Ebenenprojektion.
+- Das „ROM steht auch“ aus (1278) ist damit falsch.
+- Jetzt abgehakt (`hk_alloc_r4`). Ergebnis an der Laborecke: **ROM gleitet 2,92** (−6518,07/533,72 → −6518,52/530,84).
+
+**Neue Prüfstandtests:**
+- `BENCH_NEAREST=1`: FUN_8c03e646 gegen `act_polygon_nearest`, mit den ROM-eigenen Kontaktsätzen. 112 093 Paare, **24** liegen > 0,01 auseinander (max. 0,18). Das sind nicht ebene Vierecke: Das ROM projiziert auf die Satzebene, der Port auf die Ebene durch die Ecken 0–2.
+- `BENCH_SLIDES=1`: der Port-Code `act_sweep_slide` gegen FUN_8c0444e2 auf zufälligen blockierten Schritten (r 40/0x100, 40/0x200, 15/0x400, 11 Bäume). Er deckte zwei Abweichungen auf:
+  1. **Lücke 0,1** (0x8c0446a6..0x8c0446e4, Literal 0x8c044750 = −0,1): s = −N·to + N·out − 0,1, P = to + N·s. Die Gleitebene liegt 0,1 vor dem Kontakt. (1273) hatte keine Lücke. `HH_SLIDE_GAP=0` = alt.
+  2. **j-Schleife** (0x8c044712..0x8c04473a): Das ROM liest N[S[0x1b8]] = **N[i]**, den äußeren Index, nicht N[j]. Kontakt i wird abgewiesen, wenn es einen anderen gibt und N_i·dir > 0 ist. Mit der Lücke ist N_i·dir < 0, also gleitet der erste Kontakt. `HH_SLIDE_NJ=1` = alt.
+  3. **Eckengrenze:** `SwPoly` hatte 8 Ecken, es gibt Polygone mit 11 (E1_ANGELA_INDOOR). Jetzt 32 (`ACT_MAX_POLY_VERTS`).
+- Ergebnis: **2546 von 2547 gleich** (Grenze 0,5). Mit dem alten Gleitzug: 91 anders. Kontrollarm `BENCH_BREAK=1`: 2069 anders. Der eine Rest entscheidet sich schon in der ersten Halbierung an einer Grenze.
+
+**Umbau:** Der Bewege-/Gleitkern steht jetzt in `src/act_sweep.c` (`act_sweep_move` = FUN_8c044380, `act_sweep_slide` = FUN_8c0444e2). Die Welt kommt als zwei Rückrufe (`ActSweepWorld`): im Spiel `hero_body.c` (_col-Baum + COLS-Hüllen), im Prüfstand nur der Baum. Laufprotokoll vor dem Fix: bit-gleich mit dem alten Code. Neuer Prüfstand-Einsprung `8c0444e0`.
+
+**Im Spiel** (S05_LAB, `HH_HERO_GOTO="100:-6450:94:540:1.5708" HH_WALK_DIR="130:400:-0.97:-0.23"`):
+- Laufen: Jack kommt **ohne Stillstand** um die Außenecke (bisher 30 Bilder Stillstand).
+- Mit Waffe (`HH_AIM_TEST=1`): Er gleitet weiter bis (−6767, 446). Bisher hing er dauerhaft; das war der Hänger des Nutzers.
+- Kampftest 10 Treffer, Regression 11/15/27 err=0.
+
+**Offen:** Für die Ebenenprojektion die gespeicherte Satzebene statt der Ebene aus den Ecken 0–2 nehmen (24 Paare, max. 0,18). Den Spielertest an der Außenecke wiederholen.

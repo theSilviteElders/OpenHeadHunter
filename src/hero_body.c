@@ -161,7 +161,14 @@ static int sw_hull_polys(const GameObject *self, const float c[3], float r, SwPo
                 }
                 if (!ok) continue;
                 out[n].n = 3;
-                if (act_sphere_touches((const float (*)[3])out[n].v, 3, c, r)) n++;
+                if (act_sphere_touches((const float (*)[3])out[n].v, 3, c, r)) {
+                    if (getenv("HH_HULL_WHO")) {   /* (1278) which object's hull the sphere touches */
+                        static int said = 0;
+                        if (said++ < 12) fprintf(stderr, "[sweep] Huelle: Objekt %d '%s' bei (%.0f, %.0f, %.0f) Huelle %d Flaggen %#x\n",
+                                                 i, ob->name, ob->pos[0], ob->pos[1], ob->pos[2], h, md->hulls[h].flags);
+                    }
+                    n++;
+                }
             }
         }
     }
@@ -222,6 +229,9 @@ static void sw_sweep(const GameObject *self, const float from[3], const float to
     int nc = 0;
     *slid = 0;
     sw_move(self, from, to, out, con, &nc);
+    if (getenv("HH_SLIDE_WHY"))
+        fprintf(stderr, "[slide] von %.9g %.9g %.9g nach %.9g %.9g %.9g -> %.9g %.9g %.9g Kontakte %d\n",
+                from[0], from[1], from[2], to[0], to[1], to[2], out[0], out[1], out[2], nc);
     float dx = out[0]-to[0], dy = out[1]-to[1], dz = out[2]-to[2];
     if (!(dx*dx + dy*dy + dz*dz > 0.01f) || nc <= 0) return;
     float N[SW_MAXC][3];
@@ -243,6 +253,12 @@ static void sw_sweep(const GameObject *self, const float from[3], const float to
         for (j = 0; j < nc; j++) {
             if (j == i) continue;
             if (N[j][0]*dir[0] + N[j][1]*dir[1] + N[j][2]*dir[2] > 0.0f) break;
+        }
+        if (getenv("HH_SLIDE_WHY")) {   /* (1278) why no slide: contact i blocked by j */
+            fprintf(stderr, "[slide] i %d/%d N (%.4f %.4f %.4f) dir (%.4f %.4f %.4f)", i, nc, N[i][0], N[i][1], N[i][2], dir[0], dir[1], dir[2]);
+            if (j < nc) fprintf(stderr, " blockiert von %d N (%.4f %.4f %.4f) dot %.6f", j, N[j][0], N[j][1], N[j][2],
+                                N[j][0]*dir[0] + N[j][1]*dir[1] + N[j][2]*dir[2]);
+            fprintf(stderr, "\n");
         }
         if (j < nc) continue;
         float cur[3]; memcpy(cur, out, sizeof cur);
@@ -308,10 +324,18 @@ static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
     s_sw_mask = 0x100u;
     if (getenv("HH_HERO_SWEEP_TRACE") && (fabsf(res[0]-to[0]) > 0.15f || fabsf(res[2]-to[2]) > 0.15f)) {
         static int said = 0;
-        if (said++ < 60) fprintf(stderr, "[sweep] %s '%s' (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n", tag, o->name,
+        if (said++ < 100000) fprintf(stderr, "[sweep] %s '%s' (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n", tag, o->name,
                                  from[0], from[2], to[0], to[2], slid ? "geglitten" : "gestoppt", res[0], res[2]);
     }
     if (hero) { bprev[0] = res[0]; bprev[1] = res[2]; bvalid = 1; }
+    if (hero) {   /* (1278) HH_BODY_LOG=<file>: the sphere centre per frame, in the
+                   * format of .claude/work/flycast_walk/dcrec.py (body = centre + 20 y) */
+        static FILE *lf = NULL; static int tried = 0; static long fr = 0;
+        if (!tried) { tried = 1; const char *e = getenv("HH_BODY_LOG"); if (e) lf = fopen(e, "w"); }
+        if (lf) { fprintf(lf, "%.3f pos %.2f %.2f %.2f body %.2f %.2f %.2f off %.2f 0 %.2f st 0 von %.2f %.2f nach %.2f %.2f steckt %d %d glitt %d\n", (double)(fr++) / 60.0,
+                          res[0] - ox, o->pos[1] + 98.0f, res[2] - oz, res[0], res[1] + 20.0f, res[2], ox, oz,
+                          from[0], from[2], to[0], to[2], sw_touches(o, from), sw_touches(o, to), slid); fflush(lf); }
+    }
     o->pos[0] = res[0] - ox; o->pos[2] = res[2] - oz;
     o->phys_last_safe_x = o->pos[0]; o->phys_last_safe_z = o->pos[2]; o->phys_last_safe_valid = 1;
 }

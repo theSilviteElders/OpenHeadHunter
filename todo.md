@@ -71018,3 +71018,36 @@ Kampftest 10 = 10, Regression err=0.
 - `HH_BODY_OFFSET=0` = ohne Versatz. Gegner (KI+0x64) sind nicht gemessen und bleiben ohne Versatz.
 
 **Lauftest Labor:** geradeaus (−6232, −70), jetzt 31 Gleitvorgänge (bisher 0); mit a (−6965, 487); mit d (−9043, −143). Kampftest 10, Regression err=0.
+
+## (1278) Außenecke im Labor: Der Gleitzug FUN_8c0444e2 bleibt bei gleicher Eingabe AUCH IM ROM stehen; mit gezogener Waffe dauerhaft (Bestätigung am Original offen)
+
+**Ausgangslage:** Der Nutzer blieb im Port (S05_LAB, idx 11) an einer Außenecke hängen; ein Schritt in die Gegenrichtung befreite ihn.
+
+**Nachgestellt** (headless, `HH_HERO_GOTO="100:-6450:94:540:1.5708" HH_WALK_DIR="130:400:-0.97:-0.23"`):
+- **Laufen:** Bei (−6507, 536) steht Jack etwa 30 Bilder. Die Wandführung (727) dreht ihn dabei Zehntel um Zehntel, bis das Gleiten wieder greift. Im Protokoll des Nutzers war das die Stelle t 7,6–7,85 s, mit `steckt 0 1`.
+- **Mit Waffe** (`HH_AIM_TEST=1`, Strafe-Modus (1133), die Gier bleibt fest): Jack steht **dauerhaft** bei (−6501, 527). Jedes Bild kommt dieselbe Eingabe, ein Schritt von 1,33.
+- Der lange Stopp im Protokoll des Nutzers (t 8,1–13,2 s bei (−6774, 448)) ist etwas anderes: `nach == von` ohne Kontakt, es wurde also gar kein Schritt verlangt (vermutlich die Pause für den Screenshot).
+
+**Ursache** (`HH_SLIDE_WHY=1`):
+- Die Kugel trifft auf zwei Flächen, die sich die Eckkante teilen. Beide liefern denselben nächsten Punkt und damit dieselbe Normale (−0,9822, 0, 0,1877).
+- Die Gleitrichtung der einen steht nur bis auf Rundung senkrecht auf der anderen: `N[j]·dir` = +3e-5 bis +2e-4 > 0. Damit sperrt jeder Kontakt den anderen, und es gibt kein Gleiten.
+- Am Startpunkt berührt die Kugel noch nicht. Die Halbierung bleibt aber innerhalb von 0,1, Ergebnis = Startpunkt.
+
+**ROM-Gegenprobe:**
+- Neuer Prüfstandtest `BENCH_SLIDE="<ACT>:fx:fy:fz:tx:ty:tz"`: Er ruft FUN_8c0444e2 selbst auf, so wie FUN_8c044e1c (out, Baum, Objekt mit +0x1e3 = 1, von, r 40; Stapel: nach, Maske 0x100). Die Hüllen (FUN_8c03fef8) sind abgehakt, im FPSCR-Rundungsmodus des ROMs.
+- Neuer Einsprung `8c0444e0` in `recomp/Makefile`.
+- Ergebnis mit den exakten Port-Eingaben des Hängers: **Weg 0,0000, 2 Kontakte**. Das Bild davor (−6510,84 → −6519,04): ROM −6518,011/534,039, Port −6518,012/534,039.
+
+```
+BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-6518.06934:76:533.721436:-6526.9458:76:532.447815" SH4_NULL_CALL_RET=1 ./build/bench ../../dump_v2/cd1/1ST_READ.BIN ../assets
+```
+
+- Der Port rechnet hier also wie das ROM. Für den Laufzug gibt es **keinen Fix**, ein Toleranzwert im Test wäre eine Erfindung.
+
+**Offen:** Hängt das Original genauso, wenn man mit gezogener Waffe in diese Ecke drückt? Das muss in Flycast geprüft werden (Stelle: Laborkorridor, Außenecke bei x ≈ −6500, z ≈ 530, Blick nach −x). Hängt es dort nicht, unterscheidet sich die Eingabe davor (Tempo- oder Gierverlauf, Körperpunkt), nicht der Gleitzug.
+
+**Werkzeuge** (nur Diagnose, ohne Wirkung):
+- `HH_MOVE_LOG=<datei>` (game_main.c): je Bild bewegt/dx/dz/spaeht/kiste/deckung/aktion/pos/gier.
+- `HH_BODY_LOG=<datei>` (hero_body.c): Körperpunkt, Versatz, von/nach, steckt, glitt.
+- `HH_HULL_WHO=1`: welche Objekthülle die Kugel berührt.
+- `HH_SLIDE_WHY=1`: Gleitzug-Ein- und Ausgaben mit 9 Stellen, Normalen und den Kontakt, der sperrt.

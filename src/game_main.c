@@ -2906,6 +2906,16 @@ static int level_scene_update(float dt)
                 }
             }
 
+            {   /* (1278) HH_MOVE_LOG=<file>: what the walk code did this frame */
+                static FILE *mf = NULL; static int mtried = 0; static long mfr = 0;
+                if (!mtried) { mtried = 1; const char *e = getenv("HH_MOVE_LOG"); if (e) mf = fopen(e, "w"); }
+                if (mf && player) {
+                    fprintf(mf, "%ld bewegt %d dx %.2f dz %.2f spaeht %d kiste %d deckung %d/%d aktion %d pos %.1f %.1f gier %.1f sim %d\n",
+                            mfr++, moving, dx, dz, peeking, crate_owned, hero_wall_cover_enabled(), hero_wall_cover_active(),
+                            hero_action_active(), player->pos[0], player->pos[2], player->rot[1] * 57.29578f, hero_sim);
+                    fflush(mf);
+                }
+            }
             /* (727) The DC's wall guide (hero_wall.c): a 70-unit probe
              * along the facing, and a wall slides the body yaw a tenth of
              * the way onto the wall direction each frame -- unless the

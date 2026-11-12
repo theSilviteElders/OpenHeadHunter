@@ -2154,6 +2154,39 @@ static int t_acts(const char *assets)
     return report("FUN_8c0440b0 Kugel gegen .ACT", (double)(rom_only + port_only), 0, ex);
 }
 
+/* (1278) BENCH_SLIDE="<file.ACT>:fx:fy:fz:tx:ty:tz" -- the hero's swept body
+ * FUN_8c0444e2(out, tree, obj, from, r = 40; stack: to, mask 0x100), as
+ * FUN_8c044e1c calls it, at one given step.  The hulls (FUN_8c03fef8) are
+ * hooked off.  Prints the ROM's result: does it slide at a convex corner
+ * where two contacts have the same normal? */
+static void hk_nohull(SH4 *c) { c->r[0] = 0; }
+static int t_slide(const char *spec)
+{
+    char file[600]; float f[3], t[3];
+    const char *col = strchr(spec, ':'); if (!col) return 0;
+    snprintf(file, sizeof file, "%.*s", (int)(col - spec), spec);
+    if (sscanf(col + 1, "%f:%f:%f:%f:%f:%f", &f[0], &f[1], &f[2], &t[0], &t[1], &t[2]) != 6) return 0;
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c03fef8u, hk_nohull);
+    long len; uint8_t *buf = slurp(file, &len); if (!buf) { printf("   %s fehlt\n", file); return 0; }
+    uint32_t root = rom_act_tree(buf, len);
+    uint32_t obj = SCR + 0x1000u; for (int k = 0; k < 0x400; k += 4) WR32(&C, obj + (uint32_t)k, 0);
+    WR8(&C, obj + 0x1e3u, 1);
+    put3(SCR + 0x740u, f); put3(SCR + 0x750u, t);
+    float o[3] = { 0, 0, 0 }; put3(SCR + 0x760u, o);
+    uint32_t sp = C.r[15]; C.r[15] -= 8;
+    WR32(&C, C.r[15], SCR + 0x750u); WR32(&C, C.r[15] + 4, 0x100u);
+    uint32_t ia[4] = { SCR + 0x760u, root, obj, SCR + 0x740u }; float r = 40.0f;
+    rom_call(0x8c0444e0u, ia, 4, &r, 1);
+    C.r[15] = sp;
+    float res[3] = { sh4_rf(SCR + 0x760u), sh4_rf(SCR + 0x764u), sh4_rf(SCR + 0x768u) };
+    printf("   ROM FUN_8c0444e2: von %.9g %.9g %.9g nach %.9g %.9g %.9g -> %.9g %.9g %.9g (Weg %.4f, Kontakte %u)\n",
+           f[0], f[1], f[2], t[0], t[1], t[2], res[0], res[1], res[2],
+           sqrtf((res[0]-f[0])*(res[0]-f[0]) + (res[2]-f[2])*(res[2]-f[2])), RD32(&C, 0x8c148d30u));
+    free(buf);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2165,6 +2198,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_SLIDE")) return !t_slide(getenv("BENCH_SLIDE"));
     if (getenv("BENCH_ACTS")) return !t_acts(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");

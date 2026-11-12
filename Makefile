@@ -44,6 +44,7 @@ SRC_OBJS = \
     src/ui_text.o \
     src/hud_radar.o \
     src/act_loader.o \
+    src/act_sweep.o \
     src/apt_loader.o \
     src/ppf_loader.o \
     src/projectile.o \

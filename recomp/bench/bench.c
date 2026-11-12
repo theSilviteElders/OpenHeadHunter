@@ -2083,6 +2083,14 @@ static int t_actq(const char *assets)
  * against act_query_sphere_rom.  Spheres near random polygons (offset along
  * the normal by up to 1.5 r, sideways jitter) and free ones in the box;
  * radius 10..80; mask 0x100 (the hero's) or 0xffff. */
+/* (1279) FUN_8c0a1ec0(size): the second allocator (size in r4) */
+static void hk_alloc_r4(SH4 *c)
+{
+    uint32_t sz = (c->r[4] + 31) & ~31u;
+    if (g_heap + sz > 0x8ccf0000u) { fprintf(stderr, "[bench] Zuteiler voll (%08x + %u)\n", g_heap, sz); exit(3); }
+    c->r[0] = sz ? g_heap : 0;
+    g_heap += sz;
+}
 static uint32_t g_ct_poly[64]; static int g_ct_n;
 static void hk_contact(SH4 *c) { if (g_ct_n < 64) g_ct_poly[g_ct_n] = c->r[5]; g_ct_n++; c->r[0] = 0; }
 static int t_acts(const char *assets)
@@ -2168,6 +2176,7 @@ static int t_slide(const char *spec)
     if (sscanf(col + 1, "%f:%f:%f:%f:%f:%f", &f[0], &f[1], &f[2], &t[0], &t[1], &t[2]) != 6) return 0;
     sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
     sh4_hook(0x8c03fef8u, hk_nohull);
+    sh4_hook(0x8c0a1ec0u, hk_alloc_r4);   /* (1279) FUN_8c0a0364's allocator: the contact records' corner lists */
     long len; uint8_t *buf = slurp(file, &len); if (!buf) { printf("   %s fehlt\n", file); return 0; }
     uint32_t root = rom_act_tree(buf, len);
     uint32_t obj = SCR + 0x1000u; for (int k = 0; k < 0x400; k += 4) WR32(&C, obj + (uint32_t)k, 0);
@@ -2187,6 +2196,194 @@ static int t_slide(const char *spec)
     return 1;
 }
 
+/* (1279) BENCH_SLIDES=1: the port's act_sweep_slide (act_sweep.c, the code
+ * the game runs) against the ROM's FUN_8c0444e2 on random steps: `from`
+ * 30..70 off a random polygon (along its normal, sideways jitter), a step
+ * of 2..40 in a random horizontal direction, r 40 / mask 0x100 (hero) or
+ * r 40 / 0x200 (enemy) or r 15 / 0x400 (spider).  Only steps whose start
+ * is clear of the tree count (FUN_8c044380 stays put otherwise -- tested
+ * separately as "touching start").  The world is the tree only (hulls
+ * hooked off on the ROM side). */
+#include "../src/act_sweep.h"
+typedef struct { const ActTree *t; float r; unsigned mask; } SlW;
+static int slw_touches(void *u, const float c[3]) { SlW *w = u; return act_query_sphere_rom(w->t, c, w->r, w->mask); }
+static int slw_contacts(void *u, const float c[3], ActSweepPoly *out, int max)
+{
+    SlW *w = u; int idx[ACT_SWEEP_MAXC];
+    int k = act_sphere_contacts(w->t, c, w->r, w->mask, idx, max), n = 0;
+    for (int i = 0; i < k; i++) {
+        const ActPolygon *po = &w->t->polys[idx[i]];
+        int m = po->vert_count > 32 ? 32 : po->vert_count;
+        for (int j = 0; j < m; j++) memcpy(out[n].v[j], w->t->points[po->indices[j]], sizeof out[n].v[j]);
+        out[n].n = m; n++;
+    }
+    return n;
+}
+static int t_slides(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c03fef8u, hk_nohull);
+    sh4_hook(0x8c0a1ec0u, hk_alloc_r4);   /* (1279) FUN_8c0a0364's allocator: the contact records' corner lists */
+    const char *files_env = getenv("BENCH_ACTQ_FILES");
+    char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%%d==1'", assets, files_env ? atoi(files_env) : 8);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("Gleitzug", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[500] = ""; int files = 0;
+    long n = 0, same = 0, far = 0, slid_rom = 0, blocked = 0, stuck_both = 0; double dmax = 0;
+    int per = getenv("BENCH_ACTQ_N") ? atoi(getenv("BENCH_ACTQ_N")) : 1000;
+    int brk_on = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+    uint32_t obj = SCR + 0x1000u;
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len) || pt.poly_count == 0) { free(buf); continue; }
+        uint32_t heap0 = g_heap; uint32_t root = rom_act_tree(buf, len); files++;
+        for (int q = 0; q < per; q++) {
+            int kind = q % 3;
+            float r = kind == 2 ? 15.0f : 40.0f; unsigned mask = kind == 0 ? 0x100u : (kind == 1 ? 0x200u : 0x400u);
+            const ActPolygon *po = &pt.polys[(int)urand(0, (float)pt.poly_count - 0.01f)];
+            if (po->vert_count < 3) continue;
+            int v = (int)urand(0, (float)po->vert_count - 0.01f);
+            float m[3] = { 0, 0, 0 }; for (int w = 0; w < po->vert_count; w++) for (int k = 0; k < 3; k++) m[k] += pt.points[po->indices[w]][k] / po->vert_count;
+            float fc = urand(0.0f, 1.2f), off = urand(r * 1.02f, r * 1.8f);
+            float f[3], t[3];
+            for (int k = 0; k < 3; k++) f[k] = m[k] + (pt.points[po->indices[v]][k] - m[k]) * fc + po->normal[k] * off;
+            SlW sw = { &pt, r, mask };
+            if (act_query_sphere_rom(&pt, f, r, mask)) continue;          /* start must be clear */
+            float a = urand(0.0f, 6.2831853f), stp = urand(2.0f, 40.0f);
+            t[0] = f[0] + cosf(a) * stp; t[1] = f[1]; t[2] = f[2] + sinf(a) * stp;
+            if (!act_query_sphere_rom(&pt, t, r, mask)) continue;         /* only blocked steps are interesting */
+            n++;
+            /* ROM */
+            WR8(&C, obj + 0x1e3u, 1);
+            put3(SCR + 0x740u, f); put3(SCR + 0x750u, t);
+            float z3[3] = { 0, 0, 0 }; put3(SCR + 0x760u, z3);
+            uint32_t sp = C.r[15]; C.r[15] -= 8;
+            WR32(&C, C.r[15], SCR + 0x750u); WR32(&C, C.r[15] + 4, mask);
+            uint32_t ia[4] = { SCR + 0x760u, root, obj, SCR + 0x740u };
+            rom_call(0x8c0444e0u, ia, 4, &r, 1);
+            C.r[15] = sp;
+            float rr[3] = { sh4_rf(SCR + 0x760u), sh4_rf(SCR + 0x764u), sh4_rf(SCR + 0x768u) };
+            /* port */
+            ActSweepWorld w = { slw_touches, slw_contacts, &sw };
+            float pr[3]; int slid = 0;
+            act_sweep_slide(&w, f, t, pr, &slid);
+            if (brk_on) pr[0] = brk(pr[0]);
+            float d = sqrtf((rr[0]-pr[0])*(rr[0]-pr[0]) + (rr[1]-pr[1])*(rr[1]-pr[1]) + (rr[2]-pr[2])*(rr[2]-pr[2]));
+            float rw = sqrtf((rr[0]-f[0])*(rr[0]-f[0]) + (rr[2]-f[2])*(rr[2]-f[2]));
+            float pw = sqrtf((pr[0]-f[0])*(pr[0]-f[0]) + (pr[2]-f[2])*(pr[2]-f[2]));
+            if (rw < 0.05f) blocked++;
+            if (rw < 0.05f && pw < 0.05f) stuck_both++;
+            if (slid) slid_rom++;
+            if (d > dmax) dmax = d;
+            static float tol = -1.0f;
+            if (tol < 0.0f) { const char *te = getenv("BENCH_SLIDE_TOL"); tol = te ? (float)atof(te) : 0.5f; }
+            if (d <= tol) same++;
+            else {
+                far++;
+                if (!ex[0]) snprintf(ex, sizeof ex, "%s r %.0f m %#x: von (%.3f %.3f %.3f) nach (%.3f %.3f %.3f): ROM (%.3f %.3f %.3f) Port (%.3f %.3f %.3f)",
+                                     bn, r, mask, f[0], f[1], f[2], t[0], t[1], t[2], rr[0], rr[1], rr[2], pr[0], pr[1], pr[2]);
+                if (getenv("BENCH_ACTQ_TRACE") && far <= 6) {
+                    float bo[3]; ActSweepPoly cc[ACT_SWEEP_MAXC]; int nc2 = 0;
+                    act_sweep_move(&w, f, t, bo, cc, &nc2);
+                    printf("   Kontakte ROM %u Port %d, Halbierung Port (%.4f %.4f %.4f)\n", RD32(&C, 0x8c148d30u), nc2, bo[0], bo[1], bo[2]);
+                    {   /* the ROM's frame, still in RAM: r15 = entry sp - 0x1d8 */
+                        uint32_t fr = (sp - 8u) - 0x1d8u;
+                        printf("      ROM: Zahl %u, out (%.4f %.4f %.4f), dir (%.4f %.4f %.4f), P (%.4f %.4f %.4f), N0 (%.4f %.4f %.4f), i %u j %u\n",
+                               RD32(&C, fr + 0x1b4u), sh4_rf(fr + 0x1a8u), sh4_rf(fr + 0x1acu), sh4_rf(fr + 0x1b0u),
+                               sh4_rf(fr), sh4_rf(fr + 4), sh4_rf(fr + 8), sh4_rf(fr + 12), sh4_rf(fr + 16), sh4_rf(fr + 20),
+                               sh4_rf(fr + 28), sh4_rf(fr + 32), sh4_rf(fr + 36), RD32(&C, fr + 0x1b8u), RD32(&C, fr + 24));
+                    }
+                    for (int k = 0; k < nc2 && k < 6; k++) {
+                        float q[3]; act_polygon_nearest((const float (*)[3])cc[k].v, cc[k].n, bo, q);
+                        printf("      Port-Kontakt %d: %d Ecken, naechster Punkt (%.3f %.3f %.3f)\n", k, cc[k].n, q[0], q[1], q[2]);
+                    }
+                }
+                if (getenv("BENCH_ACTQ_TRACE") && far <= 6)
+                    printf("   %s r %.0f m %#x: von %.4f %.4f %.4f nach %.4f %.4f %.4f ROM %.4f %.4f %.4f Port %.4f %.4f %.4f (d %.3f)\n",
+                           bn, r, mask, f[0], f[1], f[2], t[0], t[1], t[2], rr[0], rr[1], rr[2], pr[0], pr[1], pr[2], d);
+            }
+        }
+        act_free(&pt); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   Gleitzug: %d Baeume, %ld blockierte Schritte: gleich (<= Grenze) %ld, anders %ld (max %.3f); Port glitt %ld, ROM stand %ld, beide standen %ld\n",
+           files, n, same, far, dmax, slid_rom, blocked, stuck_both);
+    return report("FUN_8c0444e2 Gleitzug", (double)far, 0, ex);
+}
+
+/* (1279) BENCH_NEAREST=1: FUN_8c03e646(out, contact record, point) -- the
+ * nearest point of a contact polygon, used for the slide normals of
+ * FUN_8c0444e2 -- against act_polygon_nearest.  Records come from the ROM's
+ * own FUN_8c043e70 (0x8c208404, 20 bytes each, count 0x8c148d30), the port
+ * polygons from act_sphere_contacts; pairs in collection order. */
+static int t_nearest(const char *assets)
+{
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ec0u, hk_alloc_r4);
+    const char *files_env = getenv("BENCH_ACTQ_FILES");
+    char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%%d==1'", assets, files_env ? atoi(files_env) : 8);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("Naechster Punkt", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[600] = ""; long n = 0, far = 0, cnt_diff = 0; double dmax = 0; int shown = 0;
+    int per = getenv("BENCH_ACTQ_N") ? atoi(getenv("BENCH_ACTQ_N")) : 1000;
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len) || pt.poly_count == 0) { free(buf); continue; }
+        uint32_t heap0 = g_heap; uint32_t root = rom_act_tree(buf, len);
+        for (int q = 0; q < per; q++) {
+            float c[3], r = 40.0f; unsigned mask = 0xffffu;
+            const ActPolygon *po = &pt.polys[(int)urand(0, (float)pt.poly_count - 0.01f)];
+            if (po->vert_count < 3) continue;
+            int v = (int)urand(0, (float)po->vert_count - 0.01f);
+            float m[3] = { 0, 0, 0 }; for (int w = 0; w < po->vert_count; w++) for (int k = 0; k < 3; k++) m[k] += pt.points[po->indices[w]][k] / po->vert_count;
+            float fc = urand(0.0f, 1.4f), off = urand(-1.0f, 1.0f) * r;
+            for (int k = 0; k < 3; k++) c[k] = m[k] + (pt.points[po->indices[v]][k] - m[k]) * fc + po->normal[k] * off;
+            put3(SCR + 0x740u, c);
+            WR32(&C, 0x8c148d30u, 0);
+            uint32_t ia[4] = { root, RD32(&C, root + 12), SCR + 0x740u, mask };
+            rom_call(0x8c043e70u, ia, 4, &r, 1);
+            int rn = (int)RD32(&C, 0x8c148d30u);
+            int idx[256]; int pn = act_sphere_contacts(&pt, c, r, mask, idx, 256);
+            if (rn != pn) { cnt_diff++; continue; }
+            for (int k = 0; k < pn; k++) {
+                uint32_t rec = 0x8c208404u + 20u * (uint32_t)k;
+                uint32_t ib[3] = { SCR + 0x780u, rec, SCR + 0x740u };
+                rom_call(0x8c03e646u, ib, 3, 0, 0);
+                float rq[3] = { sh4_rf(SCR + 0x780u), sh4_rf(SCR + 0x784u), sh4_rf(SCR + 0x788u) };
+                const ActPolygon *pp = &pt.polys[idx[k]];
+                float vv[32][3]; int nv = pp->vert_count > 32 ? 32 : pp->vert_count;
+                for (int j = 0; j < nv; j++) memcpy(vv[j], pt.points[pp->indices[j]], sizeof vv[j]);
+                float pq[3]; act_polygon_nearest((const float (*)[3])vv, nv, c, pq);
+                float d = sqrtf((rq[0]-pq[0])*(rq[0]-pq[0]) + (rq[1]-pq[1])*(rq[1]-pq[1]) + (rq[2]-pq[2])*(rq[2]-pq[2]));
+                n++; if (d > dmax) dmax = d;
+                if (d > 0.01f) {
+                    far++;
+                    if (!ex[0]) snprintf(ex, sizeof ex, "%s Punkt (%.3f %.3f %.3f) Poly %d (%d Ecken): ROM (%.3f %.3f %.3f) Port (%.3f %.3f %.3f)",
+                                         bn, c[0], c[1], c[2], idx[k], nv, rq[0], rq[1], rq[2], pq[0], pq[1], pq[2]);
+                    if (getenv("BENCH_ACTQ_TRACE") && shown++ < 4) {
+                        printf("   %s Punkt (%.3f %.3f %.3f) Poly %d: ROM (%.3f %.3f %.3f) Port (%.3f %.3f %.3f); Satz N (%.4f %.4f %.4f) D %.3f; Port-N (%.4f %.4f %.4f) D %.3f\n",
+                               bn, c[0], c[1], c[2], idx[k], rq[0], rq[1], rq[2], pq[0], pq[1], pq[2],
+                               sh4_rf(rec), sh4_rf(rec + 4), sh4_rf(rec + 8), sh4_rf(rec + 12),
+                               pp->normal[0], pp->normal[1], pp->normal[2], pp->plane_d);
+                        uint32_t vl = RD32(&C, rec + 16), vc = RD32(&C, vl), vp = RD32(&C, vl + 4);
+                        printf("      ROM-Ecken %u:", vc);
+                        for (uint32_t j = 0; j < vc && j < 8; j++) printf(" (%.2f %.2f %.2f)", sh4_rf(vp + 12*j), sh4_rf(vp + 12*j + 4), sh4_rf(vp + 12*j + 8));
+                        printf("\n      Port-Ecken %d:", nv);
+                        for (int j = 0; j < nv; j++) printf(" (%.2f %.2f %.2f)", vv[j][0], vv[j][1], vv[j][2]);
+                        printf("\n");
+                    }
+                }
+            }
+        }
+        act_free(&pt); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   Naechster Punkt: %ld Kontaktpaare, %ld > 0,01 auseinander (max %.3f); Kontaktzahl verschieden: %ld Kugeln\n", n, far, dmax, cnt_diff);
+    return report("FUN_8c03e646 naechster Punkt", (double)far, 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2198,6 +2395,8 @@ int main(int argc, char **argv)
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_NEAREST")) return !t_nearest(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_SLIDES")) return !t_slides(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SLIDE")) return !t_slide(getenv("BENCH_SLIDE"));
     if (getenv("BENCH_ACTS")) return !t_acts(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");

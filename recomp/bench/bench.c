@@ -2393,6 +2393,73 @@ static int t_nearest(const char *assets)
     return report("FUN_8c03e646 naechster Punkt", (double)far, 0, ex);
 }
 
+/* (1293) BENCH_PCLIP=1: the polygon library of the vehicle collision --
+ * FUN_8c0a0544 (classify) and FUN_8c0a08ec (clip to the front) against
+ * act_poly_clip.c.  Random convex 3..9-gons in random planes, cut by random
+ * planes through or near them; every 8th plane is the polygon's own. */
+#include "../src/act_poly_clip.h"
+static int t_pclip(void)
+{
+    sh4_hook(0x8c0a1ec0u, hk_alloc_r4); sh4_hook(0x8c09bf34u, hk_alloc);
+    long n = 0, cls_bad = 0, cnt_bad = 0, pt_bad = 0; double dmax = 0; char ex[400] = "";
+    int brk_on = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+    int N = getenv("BENCH_PCLIP_N") ? atoi(getenv("BENCH_PCLIP_N")) : 20000;
+    for (int q = 0; q < N; q++, n++) {
+        ActPoly P; P.n = 3 + (int)urand(0, 6.99f);
+        float c[3] = { urand(-3e4f, 3e4f), urand(-2e3f, 2e3f), urand(-3e4f, 3e4f) };
+        float nn[3] = { urand(-1, 1), urand(-1, 1), urand(-1, 1) };
+        float l = sqrtf(nn[0]*nn[0] + nn[1]*nn[1] + nn[2]*nn[2]); if (l < 1e-3f) { q--; continue; }
+        for (int k = 0; k < 3; k++) nn[k] /= l;
+        float u[3] = { nn[1], -nn[0], 0 }; if (fabsf(nn[2]) > 0.9f) { u[0] = 0; u[1] = nn[2]; u[2] = -nn[1]; }
+        l = sqrtf(u[0]*u[0] + u[1]*u[1] + u[2]*u[2]); for (int k = 0; k < 3; k++) u[k] /= l;
+        float v[3] = { nn[1]*u[2] - nn[2]*u[1], nn[2]*u[0] - nn[0]*u[2], nn[0]*u[1] - nn[1]*u[0] };
+        float r = urand(20.0f, 200.0f);
+        for (int i = 0; i < P.n; i++) {
+            float a = 6.2831853f * ((float)i + urand(0.1f, 0.9f)) / (float)P.n;
+            for (int k = 0; k < 3; k++) P.p[i][k] = c[k] + (u[k] * cosf(a) + v[k] * sinf(a)) * r;
+        }
+        float pl[4];
+        if (q % 8 == 7) { pl[0] = nn[0]; pl[1] = nn[1]; pl[2] = nn[2]; pl[3] = -(nn[0]*c[0] + nn[1]*c[1] + nn[2]*c[2]); }
+        else {
+            float m[3] = { urand(-1, 1), urand(-1, 1), urand(-1, 1) };
+            l = sqrtf(m[0]*m[0] + m[1]*m[1] + m[2]*m[2]); if (l < 1e-3f) { q--; continue; }
+            for (int k = 0; k < 3; k++) pl[k] = m[k] / l;
+            float off = urand(-1.3f, 1.3f) * r;
+            pl[3] = -(pl[0]*c[0] + pl[1]*c[1] + pl[2]*c[2]) + off;
+        }
+        /* ROM polygon: {count, ptr} at SCR+0x2000, points at SCR+0x2100 */
+        uint32_t PA = SCR + 0x2000u, PP = SCR + 0x2100u;
+        WR32(&C, PA, (uint32_t)P.n); WR32(&C, PA + 4, PP);
+        for (int i = 0; i < P.n; i++) put3(PP + 12u * (uint32_t)i, P.p[i]);
+        uint32_t ia[1] = { PA };
+        rom_call(0x8c0a0544u, ia, 1, pl, 4);
+        int rc = (int)C.r[0];
+        int pc = actp_classify(&P, pl);
+        if (rc != pc) { cls_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "Klasse ROM %d Port %d (n %d)", rc, pc, P.n); }
+        rom_call(0x8c0a08ecu, ia, 1, pl, 4);
+        int rn = (int)RD32(&C, PA); uint32_t rp = RD32(&C, PA + 4);
+        ActPoly Q = P; actp_clip_front(&Q, pl);
+        if (brk_on && Q.n > 0) Q.p[0][0] += 1.0f;
+        if (rn != Q.n) {
+            cnt_bad++;
+            if (!ex[0]) snprintf(ex, sizeof ex, "Ecken ROM %d Port %d (vorher %d, Klasse %d)", rn, Q.n, P.n, rc);
+            if (getenv("BENCH_PCLIP_TRACE") && cnt_bad <= 5) {
+                printf("   Ecken ROM %d Port %d, vorher %d, Klasse %d; Abstaende:", rn, Q.n, P.n, rc);
+                for (int i = 0; i < P.n; i++) printf(" %.4f", pl[0]*P.p[i][0] + pl[1]*P.p[i][1] + pl[2]*P.p[i][2] + pl[3]);
+                printf("\n");
+            }
+            continue;
+        }
+        for (int i = 0; i < rn; i++) {
+            double d = 0; for (int k = 0; k < 3; k++) { double e = sh4_rf(rp + 12u * (uint32_t)i + 4u * (uint32_t)k) - Q.p[i][k]; d += e * e; }
+            d = sqrt(d); if (d > dmax) dmax = d;
+            if (d > 0.01) { pt_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "Ecke %d um %.3f anders (n %d)", i, d, rn); break; }
+        }
+    }
+    printf("   Polygonschnitt: %ld Faelle, Klasse anders %ld, Eckenzahl anders %ld, Ecken anders %ld (max %.4f)\n", n, cls_bad, cnt_bad, pt_bad, dmax);
+    return report("FUN_8c0a0544/08ec Polygonschnitt", (double)(cls_bad + cnt_bad + pt_bad), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2404,6 +2471,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_PCLIP")) return !t_pclip();
     if (getenv("BENCH_NEAREST")) return !t_nearest(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SLIDES")) return !t_slides(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SLIDE")) return !t_slide(getenv("BENCH_SLIDE"));

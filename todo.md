@@ -71365,3 +71365,18 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 1. FUN_8c0a0544/0616/08b6 und FUN_8c045092/045288 als Port-Fassung (z. B. `act_poly_clip.c`) mit Prüfstandtest gegen das ROM (Baum + zufällige Polygone).
 2. FUN_8c041114 vollständig lesen, nachbauen und auf dem Prüfstand testen.
 3. In `bike.c` hinter einem Kontrollarm einsetzen und den 150er-Strahl ersetzen.
+
+## (1293) Polygonbibliothek der Fahrzeugkollision nachgebaut: FUN_8c0a0544 / FUN_8c0a08ec bitgenau (20 000 / 20 000)
+
+- Neu: `src/act_poly_clip.c/.h`, `ActPoly` {n, p[64][3]}.
+  - `actp_classify` = FUN_8c0a0544, ±0,001; 0 vorn, 1 hinten, 2 in der Ebene, 3 beides.
+  - `actp_clip_front` = FUN_8c0a08ec.
+- **Schnittregel** (0x8c0a0926..0x8c0a0d52): Paare (vorige, aktuelle), beginnend mit (n−1, 0). Lage vorn > +0,001, hinten < −0,001, sonst in der Ebene.
+  - vorn → hinten: nur der Schnittpunkt;
+  - hinten → vorn: Schnittpunkt, dann die aktuelle Ecke;
+  - sonst die aktuelle Ecke, außer wenn sie hinten liegt.
+  - Schnittpunkt = vorige + t·(aktuelle − vorige), t = −s_vorige / (n·Δ). Ebenen in der ROM-Rechenfolge ny·y + x·nx + z·nz + d.
+  - Unter 3 Ecken wird das Polygon geleert.
+- **Erste Fassung** (Sutherland-Hodgman mit Grenze 0, Kanten i → i+1): 934 andere Eckenzahlen, 3801 andere Ecken. Die Toleranzzone und der Startpunkt machen den Unterschied.
+- Prüfstand `BENCH_PCLIP=1` (`t_pclip`): zufällige konvexe 3..9-Ecke in zufälligen Ebenen, jede 8. Schnittebene die eigene. **Klasse 0, Eckenzahl 0, Ecken 0 anders.** Kontrollarm `BENCH_BREAK=1` schlägt an. Neue Einsprünge 8c0a0544/8c0a08ec in `recomp/Makefile`.
+- Noch nicht im Spiel verwendet. Nächster Baustein: FUN_8c045092/045288 (Abstieg + Blattkontakte) als Port-Fassung gegen das ROM, mit dem 9-Eck aus (1290).

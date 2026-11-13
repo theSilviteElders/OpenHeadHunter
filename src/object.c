@@ -767,6 +767,30 @@ static void objman_ground_snap_object(GameObject *obj, float dt)
         if (hrom < 0) { const char *e = getenv("HH_HERO_GROUND_ROM"); hrom = !(e && e[0] == '0'); }
         if (hrom && asw_ground_tri_count() > 0 &&
             obj == objman_get(objman_get_global(), asb_get_player_slot())) {
+            {   /* (1287) HH_EDGE_FIND=<radius>: once (frame 300) the places
+                 * round Jack where the GBSP ground drops 20..400 between two
+                 * points 25 apart -- ledges for the fall test */
+                static int calls = 0, done = 0;
+                const char *ef = getenv("HH_EDGE_FIND");
+                if (ef && !done && ++calls >= 300) {
+                    done = 1; float R = (float)atof(ef); int found = 0;
+                    for (float x = obj->pos[0] - R; x <= obj->pos[0] + R && found < 10; x += 25.0f)
+                        for (float z = obj->pos[2] - R; z <= obj->pos[2] + R && found < 10; z += 25.0f) {
+                            float g0, g1; int s0, s1;
+                            if (!asw_ground_probe(x, obj->pos[1], z, &g0, &s0)) continue;
+                            for (int d = 0; d < 4 && found < 10; d++) {
+                                float dx = d == 0 ? 25.0f : d == 1 ? -25.0f : 0.0f, dz = d == 2 ? 25.0f : d == 3 ? -25.0f : 0.0f;
+                                if (!asw_ground_probe(x + dx, g0, z + dz, &g1, &s1)) continue;
+                                if (g0 - g1 > 20.0f && g0 - g1 < 400.0f && fabsf(g0 - obj->pos[1]) < 60.0f) {
+                                    found++;
+                                    fprintf(stderr, "[edge] Kante bei (%.0f, %.0f, %.0f) -> (%.0f, %.0f, %.0f), Abfall %.0f\n",
+                                            x, g0, z, x + dx, g1, z + dz, g0 - g1);
+                                }
+                            }
+                        }
+                    if (!found) fprintf(stderr, "[edge] keine Kante im Umkreis %.0f\n", R);
+                }
+            }
             float gy; int surf = 0;
             int have = asw_ground_probe(obj->pos[0], obj->pos[1], obj->pos[2], &gy, &surf);
             if (have) obj->phys_ground_material = (uint8_t)(surf & 0xf);

@@ -71237,3 +71237,12 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 **Testfalle** (gehört in den Test, nicht in den Port): Der Start aus (1059) mit y 1194 liegt heute **unter** der Treppenoberkante. FUN_8c077d9c nimmt den höchsten Boden ≤ y + 50, also den Boden **unter** der Treppe (893,6). Der alte Weg suchte ohne Treffer unterhalb von oben (+500) und fand die Treppe.
 
 **Kanten:** Der Sturz über 20 ist mit dem Leere-Test (1284) belegt. Eine echte Kante in den Testlevels fehlt noch; in 21 Standardläufen trat keine auf.
+
+## (1287) Kantensonde `HH_EDGE_FIND`: die gefundenen GBSP-Kanten sind durch `_col`-Wände gesichert
+
+- **Sonde** `HH_EDGE_FIND=<radius>` (`object.c`, im ROM-Höhenzweig): einmal bei Bild 300, Raster 25 um Jack. Meldet Nachbarpunkte, zwischen denen der GBSP-Boden um 20..400 abfällt (Ausgangsboden innerhalb 60 von Jack).
+- **Fundstellen** (Radius 1500): 11, 15, 23, 42 keine; HQ_1 (13) bei x −12045 (Boden 154..188 → 0); HQ_2 (27) bei x −12064 (474 → 110, Abfall 364).
+- **Kantentests** (`HH_HERO_GOTO` bei Bild 700 und `HH_WALK_DIR` 720–900; früher ist in 27 `sim 0`):
+  - HQ_2 von (−11950, −600) nach −x: Die Laufkugel steht ab x −11979, 85 vor der Kante. Eine `_col`-Wand (Geländer) sperrt; alt = neu.
+  - HQ_1 von (−11980, 290) nach −x: Wand bei x −11992. Jack gleitet seitlich an ihr eine Rampe hinab; der ROM-Weg folgt ihr gleichmäßig (268,9 → 251,4), der alte in Stufen (269 → 253,8).
+- **Folgerung:** An echten GBSP-Kanten hält die ROM-Laufkugel (1273/1279) Jack auf, bevor die 20er-Sturzschwelle greift. Belegt ist der Sturz weiterhin nur im Leeren (1284). Kein Fehlsturz.

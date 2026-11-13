@@ -71393,3 +71393,12 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Gegenprobe `BENCH_PCONT_RZ=1` (Port in Rundung Richtung null): 6373 gleich, also schlechter. Die Rundung allein erklärt es nicht, die Rechenfolge ist eine andere.
 - Bitgleichheit wäre hier kein ROM-Beleg: Der Prüfstand bildet `fsrra` nach, die echte Hardware nähert es an. **Angenommen als gleichwertig.**
 - Nächster Baustein: FUN_8c041114 (Auflöser, (1292)) ganz lesen und nachbauen.
+
+**Nachtrag (1292), FUN_8c041114 weiter gelesen** (0x8c0413b6..0x8c04182a):
+- **(b) Einzelgerade** (0x8c0413c8..0x8c041492): Für Gerade i den Punkt (fr14, fr13) = Ziel auf L_i projiziert. Erfüllen alle anderen Geraden L_j ≥ −0,1, ist das Ergebnis (fr14, ziel.y, fr13).
+- **(c) Geradenpaare** (0x8c0414b4..0x8c0416b0): nur bei |Determinante| > 0,01 (0x8c04150a/0x8c041512); Schnittpunkt prüfen, alle übrigen ≥ −0,01 (0x8c0415fe). Treffer: Ergebnis = Schnittpunkt, aber wenn |Ergebnis − Ziel| > **40** (FUN_8c011526, 0x8c041654), dann (0, 0, 0). Kein Paar passt: (0, 0, 0).
+- **(d) Einstieg vor (a)** (0x8c0416c4..): FUN_8c040ecc(&v, kontakte, n) bildet einen Summenvektor; |v|² < 0,01 → (0, 0, 0). FUN_8c040e18(kontakte, n) ≠ 0 → Rückfall: v um 90° gedreht (FUN_8c0114e0), dann eine Halbierungssuche über FUN_8c040f28 / FUN_8c040d04 / FUN_8c040fa6 mit (fr15 + fr14)·0,5. Kopie der Hülle je Versuch (FUN_8c0a044a), danach freigegeben.
+- **Offen vor dem Bau:**
+  1. Was (0, 0, 0) beim Aufrufer bedeutet. FUN_8c044854 0x8c044c22 setzt FUN_8c011130(matrix, &S[0x368]); ein Nullvektor als Position wäre der Ursprung, also prüft der Aufrufer davor vermutlich etwas.
+  2. FUN_8c040ecc / 0e18 / 0f28 / 0d04 / 0fa6 einzeln lesen.
+  3. Danach Port-Fassung mit Prüfstandtest wie `t_pcont`.

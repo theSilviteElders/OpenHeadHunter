@@ -71294,3 +71294,12 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Quelle: `*(*(obj+4)+4)` = {u32 Anzahl, Zeiger auf Punkte}; Anzahl = `**(obj+4)+4`.
 - Ziel: `*(*(obj+8)+4)`. Je Punkt 12 Bytes kopiert (FUN_8c123e20), dann FUN_8c0cd164(punkt, matrix), also durch die Matrix transformiert.
 - obj+4 ist im ROM der Typ-/Modellsatz (vgl. obj+4+0x40, +0x18 in den Gegnertakten). Welche AOB-Spur diese Punktliste füllt (VERT? BPNT? eine COLS-Punktwolke?), ist der nächste Leseschritt: Schreiber von typ+4 im AOB-Lader suchen.
+
+**Nachtrag (1289), Versuch am Prüfstand (verworfen, nichts übernommen):**
+- Ziel: das Motorradmodell (BIKEJACK.AOB) mit dem ROM-Lader laden und Modell+4 → {Anzahl, Punkte} ablesen.
+- Hindernisse:
+  1. Das Texturladen sucht `Texture\X.AVQ`, dann `.PVR` (0x8c0920e4/0x8c092124, Fehler 0x8c09215e). Die Stringhaken des Prüfstands kennen FUN_8c0dd292 (Endung abschneiden) nicht und bilden `X.AVQPVR`.
+  2. Mit gefundener PVR springt das ROM in nicht übersetzten Code bei 0x8c16…, über eine uninitialisierte Kamui-Tabelle.
+  3. Die Fehlerfunktion FUN_8c04ca44 kehrt nicht zurück; ein weicher Haken hilft nicht.
+- Der AOB-Lader 0x8c0bfd46 gibt den **Typindex** zurück (SPIDER_COLL: 0x48), nicht das Modell. Die Typtabelle G_8c24dab8 füllt erst FUN_8c09934a; auf dem Prüfstand ist sie leer.
+- **Nächster Versuch:** im Lader den Schreiber von Modell+4 statisch suchen (FUN_8c0bfd46 und seine Tag-Handler) oder FUN_8c09934a auf dem Prüfstand nachziehen.

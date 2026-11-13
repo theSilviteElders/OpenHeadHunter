@@ -71220,3 +71220,20 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Vektorbasen: +0x300/+0x304/+0x308 kommen im KI-Bereich nicht vor, +0x310 nur als eigenes Feld (0x8c068358 ff., 0x8c0fdc58).
 - FUN_8c0faa0c (direkt danach) ist ein Zähler-/Abklingwerk über KI+0xe0..+0x100, ohne Höhe.
 - **Folgerung:** KI+0x30c wird über einen Weg gelesen, den die statische Suche nicht sieht, oder gar nicht (toter Schreiber). Klären lässt sich das nur im laufenden Original: Flycast, Gegner beobachten, Gegnerobjekt-y gegen KI+0x30c (dcpos.py-Methode, (1277)).
+
+## (1286) Treppentest für (1284): Jack geht die Mall-Treppe auf und ab ohne Sturz; GBSP-Rampe statt `.ACT`-Stufen
+
+**Ort:** S37_39_MALL_STAIRS (Index 23), Strecken aus (1059). Die Blickrichtung wird mitgesetzt, damit kein Wendebogen entsteht. Die heutigen Höhen liegen etwa 100 über denen von (1059) (Podest 1030 statt 933).
+
+**Abwärts** `HH_HERO_GOTO=150:3770:1316:21380:3.1416 HH_WALK_DIR=170:330:0:1`:
+- Alt 1396 → 1033,5 (Podest), ROM-Weg 1395 → 1030,0.
+- Der ROM-Weg liegt auf der ganzen Treppe 1–3,5 tiefer: Er folgt der glatten GBSP-Rampe, der alte Weg den `.ACT`-Stufen. Siehe (1067): Die Treppe ist im GBSP eine Rampe.
+- **Kein Sturz:** Die Rampe fällt je Takt weit unter 20.
+
+**Aufwärts** `HH_HERO_GOTO=150:3770:933:21940:0 HH_WALK_DIR=170:330:0:-1`:
+- Gleich bis zur Oberkante (1031/1030 → 1516/1515).
+- **Oberes Podest:** alt 1573–1579, ROM-Weg **1552**. Der alte Weg stand auf einer `.ACT`-Fläche 21 über dem GBSP-Boden. ROM-getreu ist 1552.
+
+**Testfalle** (gehört in den Test, nicht in den Port): Der Start aus (1059) mit y 1194 liegt heute **unter** der Treppenoberkante. FUN_8c077d9c nimmt den höchsten Boden ≤ y + 50, also den Boden **unter** der Treppe (893,6). Der alte Weg suchte ohne Treffer unterhalb von oben (+500) und fand die Treppe.
+
+**Kanten:** Der Sturz über 20 ist mit dem Leere-Test (1284) belegt. Eine echte Kante in den Testlevels fehlt noch; in 21 Standardläufen trat keine auf.

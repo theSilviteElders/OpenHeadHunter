@@ -752,6 +752,55 @@ void objman_update_all(ObjectManager *mgr, float dt)
  * local changes. */
 static void objman_ground_snap_object(GameObject *obj, float dt)
 {
+    /* (1284) THE HERO'S HEIGHT, as the controller sets it (0x8c10a1fe..
+     * 0x8c10a366): ground = FUN_8c0791f2(matrix) = FUN_8c077d9c, the GBSP
+     * ground ONLY (no .ACT); standing: hip = ground + HGT_ (pose+0x418,
+     * FUN_8c02026a) -- the port's feet = ground, any height up; a ground
+     * more than 20 below the tick's reference (ctx+0x3c8 = ctx+0x6c,
+     * 0x8c103730) starts the fall (ctx+0xc4 = 1, ctx+0xc8 = 0), which adds
+     * 2*G a tick (hero_fall_gravity) and lands at ground + HGT_.  No GBSP
+     * ground at all (FUN_8c077d9c's -9999999): he keeps falling -- the 15-
+     * tick fall death (1272) follows.  The port had the .ACT ray plus the
+     * GBSP ground and a 50 step.  HH_HERO_GROUND_ROM=0 = alt. */
+    {
+        static int hrom = -1;
+        if (hrom < 0) { const char *e = getenv("HH_HERO_GROUND_ROM"); hrom = !(e && e[0] == '0'); }
+        if (hrom && asw_ground_tri_count() > 0 &&
+            obj == objman_get(objman_get_global(), asb_get_player_slot())) {
+            float gy; int surf = 0;
+            int have = asw_ground_probe(obj->pos[0], obj->pos[1], obj->pos[2], &gy, &surf);
+            if (have) obj->phys_ground_material = (uint8_t)(surf & 0xf);
+            /* the reference ctx+0x3c8 = ctx+0x6c = FUN_8c077d9c at the END of
+             * the previous tick (0x8c10a6da) -- the previous GROUND, not the
+             * feet; after a placement (phys_last_safe_valid == 0) the ground
+             * here */
+            static int ref_ok = 0; static float ref = 0.0f;
+            if (!ref_ok || !obj->phys_last_safe_valid) { ref = have ? gy : obj->pos[1]; ref_ok = 1; }
+            float ref_now = ref;
+            ref = have ? gy : -9999999.0f;
+            int falling = obj->phys_vel_y > 0.0f || obj->phys_falling;
+            if (!falling) {
+                if (have && !(-20.0f > gy - ref_now)) {              /* 0x8c10a21c */
+                    obj->pos[1] = gy;                              /* 0x8c10a29c */
+                    return;
+                }
+                obj->phys_falling = 1; obj->phys_vel_y = 0.0f;     /* 0x8c10a232/0x8c10a23c */
+                if (getenv("HH_HERO_GROUND_TRACE"))
+                    fprintf(stderr, "[hero_ground] Sturz bei (%.0f, %.0f, %.0f), Boden %s %.1f\n", obj->pos[0], obj->pos[1], obj->pos[2],
+                            have ? "bei" : "FEHLT", have ? gy : 0.0f);
+            }
+            obj->phys_vel_y += hero_fall_gravity() * dt;          /* 0x8c10a2c6 */
+            float ny = obj->pos[1] - obj->phys_vel_y * dt;         /* 0x8c10a2de */
+            if (have && !(ny > gy)) {                              /* 0x8c10a302 */
+                obj->pos[1] = gy;
+                if (getenv("HH_HERO_GROUND_TRACE"))
+                    fprintf(stderr, "[hero_ground] gelandet bei y %.1f (v %.0f)\n", gy, obj->phys_vel_y);
+                obj->phys_vel_y = 0.0f; obj->phys_falling = 0;     /* 0x8c10a318 */
+                hero_fall_landed(obj);                             /* 0x8c10a334 */
+            } else obj->pos[1] = ny;
+            return;
+        }
+    }
     /* (1050) FUN_8c077d9c's order: first the highest surface at or below
      * y + 50 (the step), only without one a surface higher up.  The ray used
      * to start at y + 500 and take the first hit -- under a _col ceiling

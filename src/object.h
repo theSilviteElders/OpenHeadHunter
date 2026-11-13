@@ -213,6 +213,7 @@ typedef struct GameObject {
      * it (a real drop, not stairs), integrated each frame and zeroed on
      * landing. 0 while grounded/stepping. */
     float phys_vel_y;
+    uint8_t phys_falling;   /* (1284) the hero's ctx+0xc4: a fall is under way */
 
     /* Last known line-of-sight-to-player state (objman_check_los_to_player,
      * object.c). 0/1; only used to log on state transitions, not gameplay

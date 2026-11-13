@@ -71507,3 +71507,21 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
 - Rahmen: Baum S[0x3cc], Objekt S[0x3c8], Halter S[0x3c4], Teilschritte S[0x3bc] = **10 fest**, Kontaktmerker S[0x3a0] = 0.
 - **Abbruch, wenn Objekt+0x1e3 == 0 oder kein Baum** (0x8c044876..0x8c044888): die allgemeine Kollisionssperre am Objekt (beim Helden (1042)), hier am **Motorrad**. Der Port hat für das Motorrad kein solches Feld; nicht gebaut, bislang ohne Schreiber gesucht.
 - Der Lifter zeigte in FUN_8c044854 zum Teil falsche Stapelfelder (S[0x3c8] = r4, S[0x3c4][0x1e3]). Die Rohopcodes bestätigen aber die Deutung aus (1297): Objekt+8 = beabsichtigte Endmatrix, Halter+12 = Startmatrix.
+
+## (1299) Punktezähler des Lizenzrennens: Gutschrift über 150 km/h und Abzug beim Wandtreffer gebaut, `HH_BIKE_SCORE`
+
+- **Befund:** `skillpoint_hud.c` hatte Gutschrift (FUN_8c049978) und Abzug (FUN_8c049a14) seit (488), aber **keinen Aufrufer**. Der Zähler blieb in jedem Rennen auf 0. Die Notiz in (1298) nannte FUN_8c049a14 irrtümlich einen „Kamerastoß“; es ist der Abzug.
+- **Gutschrift** im Fahrertakt FUN_8c0f2ff4 (0x8c0f829e..0x8c0f836a), gebaut in `bike_drive.c` vor `v_prev`:
+  - Ab Tempo S[0x164] > 150 km/h: t = (v − 150)/(vmax − 150), vmax = G_8c2e1500 = 274.
+  - x = (1 + 4·t⁴) / ((Hz/2)·3), also 90 bei 60 Hz und 75 bei 50 Hz. Die beiden fmul quadrieren zweimal, es ist t⁴; der Lifter zeigte t³.
+- **Abzug** in FUN_8c041a5c, gebaut in `bike_impact_penalty()` (`bike.c`); dv wird gelesen, bevor der Stopp das Tempo nullt:
+  - a < 0,7 und dv > 50 (0x8c041cc8..0x8c041d08): x = 10 + 10·(1 − a)·(dv − 50)/(vmax − 50).
+  - 0,7 ≤ a < 0,9 und dv > 100 (0x8c042036..0x8c042074, nur im Zweig dv ≥ 50): x = 10 + 10·(1 − a)·(dv − 100)/(vmax − 100).
+  - Im Streifzweig (a ≥ 0,9) gibt es keinen Abzug.
+- **Testgeschirr:** Der Zähler zeichnet und integriert nur bei gelöschter Flagge (0xbd,1). Die löscht im Spiel erst VRMENU.ASB, ein Direktstart lässt sie gesetzt. Neu: `HH_CONDFLAG_CLEAR=189:1` meldet sie als gelöscht (Gegenstück zu `HH_CONDFLAG` aus (920)). `HH_BIKE_TEST` druckt jetzt alle 5 s den Zählerstand.
+- **Gemessen** (LICENCE_C01, `HH_BIKE_TEST=7`, `HH_CONDFLAG_CLEAR=189:1`):
+  - Zähler 0 → 0,4 (150 km/h) → 88 (189 km/h) → 229,7.
+  - Wand mit a 0,71 bei 179 km/h: Abzug x 11,30 (Stufe 1, Faktor 1) → 218,4. Nachgerechnet: 10 + 10·0,29·79/174 = 11,32.
+  - Kontrollarm `HH_BIKE_SCORE=0`: bleibt 0,0, kein Abzug.
+  - Frontal (`HH_BIKE_TEST=1`, 110 km/h, a 0,01): x 12,65 = 10 + 10·0,99·60/224.
+- Offen: ob der DC FUN_8c0f2ff4 je Bild oder je Logiktakt ruft. Bei 60 Aufrufen je Sekunde statt 30 sättigt die Rampe (Grenze 0,35) nur schneller; die Spitze ist ein Maximum und ändert sich nicht. Der Autopilot bleibt nach dieser Wand bei 3 km/h hängen (unverändert, eine Schwäche des Testmodus).

@@ -1,4 +1,6 @@
 /* (908) Laengsdynamik des Motorrads -- siehe bike_drive.h fuer die ROM-Grundlage. */
+#include "skillpoint_hud.h"
+#include "bike.h"
 #include "bike_drive.h"
 #include "bike_drive_math.h"
 #include <math.h>
@@ -207,6 +209,14 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
         else            { a = dv * 1.398742f; if (a < -1.0f) a = -1.0f; a *= (1.0f - s) * brk; }
         s -= a * 0.2f;
         d->pose_fwd = clampf(d->pose_fwd + 0.05f * (s - d->pose_fwd), 0.0f, 1.0f);
+        /* (1299) the skill-point award FUN_8c049978, 0x8c0f829e..0x8c0f836a:
+         * above 150 km/h t = (vv - 150)/(vmax - 150), x = (1 + 4 t^4) / (Hz/2 * 3)
+         * each tick (the fmuls square t twice: t^4, not the lifter's t^3) */
+        if (vv > 150.0f && bike_score_rom()) {
+            float t = (vv - 150.0f) / (T_VMAX - 150.0f);
+            t = t * t; t = t * t;
+            skillpoint_hud_award((1.0f + 4.0f * t) / (HZ_HALF * 3.0f));
+        }
         d->v_prev = vv;                                                 /* 0x8c0f8378 */
     }
     /* (912) Bodengewicht satz+0x144, 0x8c0f37c4..0x8c0f3836 */

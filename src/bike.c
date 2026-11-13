@@ -26,6 +26,7 @@
 #include <string.h>
 #include <strings.h>
 #include "hud_space.h"
+#include "skillpoint_hud.h"
 
 /* the objman slot behind a script handle */
 static GameObject *bike_obj(int handle)
@@ -164,9 +165,36 @@ int bike_col_rom(void)
  *   0.7..0.9: dv < 50 ? 0.95 + 0.5 (a - 0.9) : a - 0.4
  *   >= 0.9:   0.95 + 0.5 (a - 0.9)
  * dv in km/h (the push speed S[0x2c] is 0 here). Returns the factor. */
+/* (1299) the skill-point penalty FUN_8c049a14 of both hard branches:
+ *   a < 0.7,  dv > 50  (0x8c041cc8..0x8c041d08):
+ *       x = 10 + 10 (1 - a)(dv - 50)/(vmax - 50)
+ *   0.7..0.9, dv > 100 (0x8c042036..0x8c042074, only past the dv >= 50 split):
+ *       x = 10 + 10 (1 - a)(dv - 100)/(vmax - 100)
+ * vmax = G_8c2e1500 (274); dv is read BEFORE the stop zeroes the speed.
+ * HH_BIKE_SCORE=0 is the control arm (also for the award in bike_drive.c). */
+int bike_score_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SCORE"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static void bike_impact_penalty(float a, float dv)
+{
+    if (!bike_score_rom()) return;
+    float x;
+    if (a < 0.7f) { if (!(dv > 50.0f)) return; x = 10.0f + 10.0f * ((1.0f - a) * ((dv - 50.0f) / (274.0f - 50.0f))); }
+    else if (a < 0.9f) { if (!(dv > 100.0f)) return; x = 10.0f + 10.0f * ((1.0f - a) * ((dv - 100.0f) / (274.0f - 100.0f))); }
+    else return;
+    float before = skillpoint_hud_value();
+    skillpoint_hud_penalty(x);
+    if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Punkteabzug x %.2f: %.1f -> %.1f\n", x, before, skillpoint_hud_value());
+}
+
 static float bike_impact_rom(float a, float dv, int *stop)
 {
     *stop = 0;
+    bike_impact_penalty(a, dv);
     if (a < 0.7f) {
         float f = dv > 20.0f ? 0.5f : 0.85f;
         if (dv > 40.0f) {
@@ -918,6 +946,13 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         g_drv.v = g.speed * BK_KMH_PER_UPS;          /* Wanddaempfung und API[211] wirken auf g.speed */
         g_rom_yaw = bike_drive_frame(&g_drv, throttle, brk, rev, steer, dt);
         g.speed = g_drv.v / BK_KMH_PER_UPS;
+        {   /* (1299) HH_BIKE_TEST: the skill-point counter every 5 s */
+            static int sp = -1, sn = 0;
+            if (sp < 0) sp = getenv("HH_BIKE_TEST") ? 1 : 0;
+            if (sp && (++sn % 300) == 0)
+                fprintf(stderr, "[bike] Punkte %.1f / %.0f (Ziel %d), %.0f km/h\n", skillpoint_hud_value(),
+                        skillpoint_hud_target(), skillpoint_hud_goal_reached(), g_drv.v);
+        }
         static int tr = -1, n = 0;
         if (tr < 0) tr = getenv("HH_BIKE_DRIVE_TRACE") ? 1 : 0;
         if (tr && (n++ % 30) == 0)

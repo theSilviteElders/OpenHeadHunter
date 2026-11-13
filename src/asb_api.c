@@ -2904,6 +2904,11 @@ static int asb_cond_flag_get(int bank, int bit)
     {   /* (920) Testgeschirr: HH_CONDFLAG="bank:bit" gilt als gesetzt */
         const char *cf = getenv("HH_CONDFLAG"); int cb, ci;
         if (cf && sscanf(cf, "%d:%d", &cb, &ci) == 2 && cb == bank && ci == bit) return 1;
+        /* (1299) HH_CONDFLAG_CLEAR="bank:bit" gilt als geloescht, z. B. "189:1":
+         * die Flagge (0xbd,1), die im Spiel erst VRMENU.ASB loescht und die
+         * ein Direktstart in ein Lizenzlevel deshalb gesetzt laesst */
+        const char *cc = getenv("HH_CONDFLAG_CLEAR");
+        if (cc && sscanf(cc, "%d:%d", &cb, &ci) == 2 && cb == bank && ci == bit) return 0;
     }
     return (int)((g_asb_cond_flags[rec][(bit & 0xff) >> 5] >> (bit & 0x1f)) & 1u);
 }

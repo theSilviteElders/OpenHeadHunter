@@ -275,9 +275,31 @@ static void bike_surface_fx(float throttle, float brake)
             if (getenv("HH_BIKE_TEST") && r != 0) fprintf(stderr, "[bike] Bodenteilchen '%s' (Boden %d, Zaehler %.1f): %d\n", k_names[set][i], surf, g_fx_acc, r);
         }
         if (set != 4) {                                       /* S[0x180] = 1 -> Wartezeit neu */
-            float vv = fabsf(g.speed) / 60.0f, k = vv > 23.0f ? 1.0f : vv / 23.0f;
-            float a5 = 0.0f, b = (1.0f - k) * 7.0f;
+            /* (1304) 0x8c0f7cba..0x8c0f7e26: P = FUN_8c0f9588(Motorrad, satz+0x240, 3),
+             * a point on the bike; d = P - satz+0xec (P of the LAST puff);
+             * k = min(1, |d|/23); a = max(0, (|unit(d) . camera axis| - 0.4) * 1.667),
+             * the axis FUN_8c09ae84(*0x8c148848); satz+0xec = P. The port takes the
+             * bike's position for P and eye -> bike (pos_audio_listener) for the axis. */
+            static float last[3]; static int have_last = 0;
+            const GameObject *bo = bike_obj(g.vehicle);
+            const float *bp = bo ? bo->pos : NULL;
+            float d[3] = { 0, 0, 0 }, dl = 0.0f;
+            if (bp && have_last) { for (int i = 0; i < 3; i++) d[i] = bp[i] - last[i]; dl = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]); }
+            float a = 0.0f;
+            const float *eye = pos_audio_listener();
+            if (bp && eye && dl > 0.0f) {
+                float ax[3] = { bp[0] - eye[0], bp[1] - eye[1], bp[2] - eye[2] };
+                float al = sqrtf(ax[0]*ax[0] + ax[1]*ax[1] + ax[2]*ax[2]);
+                if (al > 0.0f) {
+                    float c = (d[0]*ax[0] + d[1]*ax[1] + d[2]*ax[2]) / (dl * al);
+                    a = (fabsf(c) - 0.4f) * 1.666667f; if (a < 0.0f) a = 0.0f;
+                }
+            }
+            if (bp) { last[0] = bp[0]; last[1] = bp[1]; last[2] = bp[2]; have_last = 1; }
+            float k = dl > 23.0f ? 1.0f : dl / 23.0f;
+            float a5 = a * 5.0f, b = (1.0f - k) * 7.0f;
             g_fx_delay = (int)(a5 > b ? a5 : b) + 1;
+            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Rauchpause %d (Weg %.0f, Blick %.2f)\n", g_fx_delay, dl, a);
         }
     }
 }

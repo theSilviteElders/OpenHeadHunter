@@ -172,6 +172,14 @@ int bike_col_rom(void)
  *       x = 10 + 10 (1 - a)(dv - 100)/(vmax - 100)
  * vmax = G_8c2e1500 (274); dv is read BEFORE the stop zeroes the speed.
  * HH_BIKE_SCORE=0 is the control arm (also for the award in bike_drive.c). */
+/* (1306) HH_BIKE_WHEEL_ROM=0: the old point probe under each wheel */
+static int bike_wheel_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_WHEEL_ROM"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
 /* (1303) HH_BIKE_LAND_ROM=0: the old landing sound (fall > 250, gain 1) */
 static int land_rom(void)
 {
@@ -1253,9 +1261,25 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         float yf = player->pos[1], yr = player->pos[1];
         /* Abfrage ab der Radoberkante (2 x Radius): hoeher liegende Kanten
          * erreicht der Radkreis von FUN_8c0f9058 nicht. */
-        int okf = asw_ground_probe(player->pos[0] + fx2 * 75.5f, player->pos[1] + 2.0f * 27.26f, player->pos[2] + fz2 * 75.5f, &yf, NULL);
-        int surf = 0;
-        int okr = asw_ground_probe(player->pos[0] - fx2 * 74.0f, player->pos[1] + 2.0f * 30.65f, player->pos[2] - fz2 * 74.0f, &yr, &surf);
+        int okf, okr, surf = 0;
+        if (bike_wheel_rom()) {
+            /* (1306) FUN_8c0f9058 per wheel: the circle (front 27.26, rear
+             * 30.65) on the ROM's ground profile along the bike's axis; the
+             * surface is the rear walk's (G_8c240300, the rear wheel runs
+             * last, 0x8c0f77a4).  The axis stays horizontal (the pitch's
+             * share of the matrix row is left out). */
+            float ax[3] = { fx2, 0.0f, fz2 };
+            float pf[3] = { player->pos[0] + fx2 * 75.5f, player->pos[1], player->pos[2] + fz2 * 75.5f };
+            float pr[3] = { player->pos[0] - fx2 * 74.0f, player->pos[1], player->pos[2] - fz2 * 74.0f };
+            yf = asw_wheel_ground(ax, pf, 27.26f, NULL);
+            yr = asw_wheel_ground(ax, pr, 30.65f, &surf);
+            okf = yf > -1000000.0f; okr = yr > -1000000.0f;
+            if (!okf) yf = player->pos[1];
+            if (!okr) yr = player->pos[1];
+        } else {
+        okf = asw_ground_probe(player->pos[0] + fx2 * 75.5f, player->pos[1] + 2.0f * 27.26f, player->pos[2] + fz2 * 75.5f, &yf, NULL);
+        okr = asw_ground_probe(player->pos[0] - fx2 * 74.0f, player->pos[1] + 2.0f * 30.65f, player->pos[2] - fz2 * 74.0f, &yr, &surf);
+        }
         g_skid_flag = bike_drive_set_surface(&g_drv, okr ? surf : 0);   /* (916) Bodenart unter dem Hinterrad */
         g_surface = okr ? surf : 0;
         float p = (okf && okr) ? atan2f(yf - yr, BIKE_WHEELBASE) : 0.0f;

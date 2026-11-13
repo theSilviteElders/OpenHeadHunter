@@ -18,6 +18,7 @@
 #include "../../src/traffic_geom.h"
 #include "../../src/dc_rng.h"
 #include "../../src/bike_drive_math.h"
+#include "../../src/bike_profile.h"
 /* object.h pulls the whole port in; its yaw helper is one line, restated here
  * by NAME so a change there breaks this file (checked: grep below in Makefile) */
 static inline float obj_yaw_for_direction(float dx, float dz) { return atan2f(-dx, -dz); }
@@ -2548,6 +2549,153 @@ static void put_rec(uint32_t ra, uint32_t ph, uint32_t pp, const ActRec *r)
     WR32(&C, ph, (uint32_t)r->v.n); WR32(&C, ph + 4, pp);
     for (int i = 0; i < r->v.n; i++) put3(pp + 12u * (uint32_t)i, r->v.p[i]);
 }
+
+/* (1306) Bodenprofil: ROM FUN_8c0798b0(A, B) gegen bprof_build.  Der GBSP-
+ * Block kommt wie in t_gbsp durch FUN_8c0bc3c0 ins ROM-Gedaechtnis; die
+ * Weltecken der Registerobjekte (HH_GVERT_DUMP) liegen als Objekte mit +0x24
+ * hinter *0x8c2d3030.  Die Port-Seite liest denselben Baum aus dem ROM-
+ * Gedaechtnis (der Leser ist durch t_gbsp belegt) und prueft den ALGORITHMUS.
+ * Strecken: 71,3 lang (2 * (30,65 + 5), wie FUN_8c0f9058), Mitte nahe einem
+ * Bodendreieck, Starthoehe Boden -20..+60. */
+typedef struct { int n; float *v; } ProfReg;
+static ProfReg *g_preg; static int g_npreg;
+static uint32_t g_plist;
+static int prof_tri(int tri, float v[3][3], int *surface, void *ctx)
+{
+    (void)ctx;
+    uint32_t e = g_plist + 10u * (uint32_t)tri;
+    int obj = RD16(&C, e);
+    if (obj < 0 || obj >= g_npreg) return 0;
+    for (int k = 0; k < 3; k++) {
+        int vi = RD16(&C, e + 2u + 2u * (uint32_t)k);
+        if (vi >= g_preg[obj].n) return 0;
+        memcpy(v[k], g_preg[obj].v + 3 * vi, sizeof(float) * 3);
+    }
+    *surface = RD16(&C, e + 8u);
+    return 1;
+}
+static long g_nground, g_gbad; static double g_gmax;
+static int t_prof(const char *assets, const char *gdump, const char *vdump)
+{
+    FILE *df = fopen(gdump, "r"), *vf = fopen(vdump, "r");
+    if (!df || !vf) { printf("Bodenprofil                        UEBERSPRUNGEN (%s / %s fehlt)\n", gdump, vdump); if (df) fclose(df); if (vf) fclose(vf); return 1; }
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    char line[600]; long off = -1; char arch[300] = "";
+    while (fgets(line, sizeof line, df)) {
+        char *q = strstr(line, " off "); if (!q) continue;
+        long end; unsigned kn; int n;
+        if (sscanf(q, " off %ld ende %ld knoten %u dreiecke %d", &off, &end, &kn, &n) == 4) { snprintf(arch, sizeof arch, "%.*s", (int)(q - line), line); break; }
+    }
+    fclose(df);
+    long len; uint8_t *buf = arch[0] ? asw_bytes_glob(assets, arch, &len) : NULL;
+    if (!buf) { fclose(vf); return report("Bodenprofil FUN_8c0798b0", 1, 0, "ASW fehlt"); }
+    g_rd = buf; g_rd_len = len; g_rd_pos = off; g_heap = 0x8c900000u;
+    { uint32_t ia[1] = { 1 }; rom_call(0x8c0bc3c0u, ia, 1, 0, 0); }
+    free(buf);
+    WR32(&C, 0x8c2402d4u, 1u);
+    /* the registry: table, one 0x28-byte object each, +0x24 -> world vertices */
+    g_npreg = 0; g_preg = NULL; int cap = 0;
+    while (fgets(line, sizeof line, vf)) {
+        int r, n; if (sscanf(line, "reg %d n %d", &r, &n) != 2) continue;
+        if (r >= cap) { cap = r + 1024; g_preg = realloc(g_preg, sizeof(ProfReg) * (size_t)cap); }
+        while (g_npreg <= r) { g_preg[g_npreg].n = 0; g_preg[g_npreg].v = NULL; g_npreg++; }
+        g_preg[r].n = n; g_preg[r].v = malloc(sizeof(float) * 3 * (size_t)(n ? n : 1));
+        for (int k = 0; k < n && fgets(line, sizeof line, vf); k++) {
+            uint32_t b[3]; sscanf(line, "%x %x %x", &b[0], &b[1], &b[2]);
+            for (int c = 0; c < 3; c++) memcpy(&g_preg[r].v[3 * k + c], &b[c], 4);
+        }
+    }
+    fclose(vf);
+    uint32_t tab = g_heap; g_heap += 4u * (uint32_t)g_npreg;
+    for (int r = 0; r < g_npreg; r++) {
+        uint32_t o = g_heap; g_heap += 0x28u; uint32_t va = g_heap; g_heap += 12u * (uint32_t)g_preg[r].n;
+        if (g_heap > 0x8ccf0000u) { printf("   [prof] Zuteiler voll\n"); return report("Bodenprofil FUN_8c0798b0", 1, 0, "Speicher"); }
+        WR32(&C, tab + 4u * (uint32_t)r, o); WR32(&C, o + 0x24u, va);
+        for (int k = 0; k < 3 * g_preg[r].n; k++) sh4_wf(va + 4u * (uint32_t)k, g_preg[r].v[k]);
+    }
+    WR32(&C, 0x8c2d3030u, tab);
+    /* the port's view of the same tree */
+    uint32_t root = RD32(&C, 0x8c2402dcu); int nn = RD16(&C, 0x8c2402d8u);
+    g_plist = RD32(&C, 0x8c2402ecu); int ntri = RD16(&C, 0x8c2402e8u);
+    BpNode *nodes = calloc((size_t)nn, sizeof(BpNode));
+    for (int i = 0; i < nn; i++) {
+        uint32_t a = root + 24u * (uint32_t)i;
+        for (int k = 0; k < 3; k++) nodes[i].p[k] = sh4_rf(a + 4u * (uint32_t)k);
+        nodes[i].count = (int16_t)RD16(&C, a + 0xcu);
+        nodes[i].left = RD16(&C, a + 0x14u); nodes[i].right = RD16(&C, a + 0x16u);
+        if (nodes[i].count > 0) {
+            uint16_t *l = malloc(sizeof(uint16_t) * (size_t)nodes[i].count); uint32_t lp = RD32(&C, a + 0x10u);
+            for (int k = 0; k < nodes[i].count; k++) l[k] = RD16(&C, lp + 2u * (uint32_t)k);
+            nodes[i].tris = l;
+        }
+    }
+    printf("   [prof] %s: %d Knoten, %d Bodendreiecke, %d Registerobjekte\n", arch, nn, ntri, g_npreg);
+    int N = getenv("BENCH_PROF_N") ? atoi(getenv("BENCH_PROF_N")) : 2000, tr = getenv("BENCH_PROF_TRACE") ? atoi(getenv("BENCH_PROF_TRACE")) : 0;
+    int brk_on = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+    long cnt_bad = 0, pt_bad = 0, srf_bad = 0, runs = 0, wh_bad = 0; double emax = 0, wmax = 0; char ex[600] = "";
+    uint32_t heap0 = g_heap;
+    for (int q = 0; q < N; q++) {
+        int t = (int)urand(0, (float)ntri - 0.01f);
+        float v[3][3]; int sf; if (!prof_tri(t, v, &sf, 0)) continue;
+        float c[3]; for (int k = 0; k < 3; k++) c[k] = (v[0][k] + v[1][k] + v[2][k]) / 3.0f;
+        float ang = urand(0, 6.2831853f), h = 35.65f;
+        c[0] += urand(-60, 60); c[2] += urand(-60, 60); c[1] += urand(-20, 60);
+        float A[3] = { c[0] + cosf(ang) * h, c[1], c[2] + sinf(ang) * h }, B[3] = { c[0] - cosf(ang) * h, c[1], c[2] - sinf(ang) * h };
+        put3(SCR, A); put3(SCR + 16, B);
+        g_heap = heap0;
+        { uint32_t ia[2] = { SCR, SCR + 16 }; rom_call(0x8c0798b0u, ia, 2, 0, 0); }
+        int rn = (int)RD32(&C, 0x8c240304u), rs = RD16(&C, 0x8c240300u);
+        BpProfile P; bprof_build(nodes, nn, prof_tri, 0, A, B, &P);
+        if (brk_on && P.n > 1) P.y[1] += 1.0f;
+        runs++;
+        if (rn != P.n) { cnt_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "Lauf %d: Punkte ROM %d Port %d", q, rn, P.n); }
+        if (rs != P.surface) srf_bad++;
+        int m = rn < P.n ? rn : P.n, bad1 = 0; float e1 = 0;
+        for (int i = 0; i < m; i++) {
+            float es = fabsf(sh4_rf(0x8c240308u + 8u * (uint32_t)i) - P.s[i]), ey = fabsf(sh4_rf(0x8c24030cu + 8u * (uint32_t)i) - P.y[i]);
+            float e = es > ey ? es : ey; if (e > 1e6f) e = 0;
+            if (e > emax) emax = e;
+            if (e > e1) e1 = e;
+            if (e > 0.01f) bad1 = 1;
+        }
+        if (bad1) { pt_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "Lauf %d: Punkte weichen ab", q); }
+        /* the wheel term on BOTH profiles (port circle code on the ROM points) */
+        BpProfile R; R.n = rn > BP_MAX_POINTS ? BP_MAX_POINTS : rn;
+        for (int i = 0; i < R.n; i++) { R.s[i] = sh4_rf(0x8c240308u + 8u * (uint32_t)i); R.y[i] = sh4_rf(0x8c24030cu + 8u * (uint32_t)i); }
+        float sc = bprof_s(A, B, c), w1 = bprof_wheel(&R, sc, 30.65f), w2 = bprof_wheel(&P, sc, 30.65f);
+        if (w1 > -1e6f || w2 > -1e6f) { float e = fabsf(w1 - w2); if (e > wmax) wmax = e; if (e > 0.01f) wh_bad++; }
+        {   /* FUN_8c0f9058 itself: a matrix whose third row is the segment
+             * direction tilted by a random pitch, P = the centre */
+            float pit = urand(-0.4f, 0.4f), ax[3] = { cosf(ang) * cosf(pit), sinf(pit), sinf(ang) * cosf(pit) };
+            uint32_t M = SCR + 0x100u;
+            for (int k = 0; k < 12; k++) sh4_wf(M + 4u * (uint32_t)k, 0.0f);
+            sh4_wf(M + 32u, ax[0]); sh4_wf(M + 36u, ax[1]); sh4_wf(M + 40u, ax[2]);
+            float rr = (q & 1) ? 30.65f : 27.26f;
+            uint32_t sp = C.r[15]; C.r[15] -= 12u; put3(C.r[15], c);
+            { uint32_t ia[1] = { M }; rom_call(0x8c0f9058u, ia, 1, &rr, 1); }
+            C.r[15] = sp;
+            float gr = fr0(), gp = bprof_ground(nodes, nn, prof_tri, 0, ax, c, rr, 0);
+            if (brk_on) gp += 0.5f;
+            g_nground++;
+            float e = fabsf(gr - gp); if (gr < -1e6f && gp < -1e6f) e = 0;
+            if (e > g_gmax) g_gmax = e;
+            if (e > 0.01f) { g_gbad++; if (getenv("BENCH_PROF_RAD")) printf("   [prof] Rad %d: ROM %.3f Port %.3f\n", q, gr, gp); }
+        }
+        if ((tr > 0 && q < tr) || (tr == -2 && (rn != P.n || e1 > 5.0f)) || (tr < 0 && tr != -2 && (rn != P.n || bad1))) {
+            printf("   [prof] Lauf %d: ROM %d Punkte (Boden %d), Port %d (Boden %d)\n", q, rn, rs, P.n, P.surface);
+            for (int i = 0; i < rn || i < P.n; i++)
+                printf("      %2d ROM %9.2f %9.2f   Port %9.2f %9.2f\n", i, i < rn ? sh4_rf(0x8c240308u + 8u * (uint32_t)i) : 0.f, i < rn ? sh4_rf(0x8c24030cu + 8u * (uint32_t)i) : 0.f,
+                       i < P.n ? P.s[i] : 0.f, i < P.n ? P.y[i] : 0.f);
+            if (tr < 0 && tr != -2 && --tr < -6) tr = 0;
+        }
+    }
+    printf("   [prof] %ld Laeufe: Punktzahl verschieden %ld, Punkte verschieden %ld (groesste %.3g), Bodenart verschieden %ld, Radhoehe verschieden %ld (groesste %.3g)\n",
+           runs, cnt_bad, pt_bad, emax, srf_bad, wh_bad, wmax);
+    printf("   [prof] FUN_8c0f9058: %ld Raeder, %ld verschieden (groesste %.3g)\n", g_nground, g_gbad, g_gmax);
+    report("FUN_8c0f9058 Rad auf dem Profil", (double)g_gbad, 0, "");
+    return report("FUN_8c0798b0 Bodenprofil", (double)(cnt_bad + pt_bad + srf_bad + wh_bad), 0, ex);
+}
+
 static int t_vres(const char *assets)
 {
     static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
@@ -2664,6 +2812,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : "../assets", "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
         float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };
         put3(SCR, A); put3(SCR + 16, B); put3(SCR + 32, Cc); put3(SCR + 64, D);

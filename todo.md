@@ -71649,3 +71649,28 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   1. `bike_profile.c`: Baumlauf und Hüllkurve, am Prüfstand gegen FUN_8c0798b0 auf S14_FA.
   2. FUN_8c0f9058 als Kreis auf dem Profil; ersetzt die Punktsonde des Nickwinkels (913).
   3. Radgeschwindigkeiten satz+0x84/0x90 mit Schwerkraft und Kontakt (0x8c0f74c0..0x8c0f7aa0), dazu die Flugflaggen 0x16c/0x170. Erst damit wirken Sprünge, der Landeklang (1303) und die Funken hinten.
+
+## (1306) Bodenprofil des ROM nachgebaut (`src/bike_profile.c`), am Prüfstand belegt; Radhöhen des Nickwinkels jetzt aus FUN_8c0f9058, `HH_BIKE_WHEEL_ROM`
+
+- **Nachbau** `bprof_build` = FUN_8c0798b0 mit FUN_8c078de0, FUN_8c077b3c/077bc0, FUN_8c079552 und FUN_8c07937e; `bprof_wheel`/`bprof_ground` = FUN_8c0f9058.
+- **Gelesen und bestätigt:**
+  - Klassifikation d = p0·x + p1·z + p2; 0 → +0x14, 1 → +0x16, 3 → Teilung. Die Kopie wird auf d ≥ 0 geklippt und geht links hinab, das Original mit negierter Ebene rechts (Toleranz 0,001).
+  - Jedes Blattdreieck liefert seine Ebene an den Teilstückenden, die Normale aus (P0 − P1) × (P2 − P1). Böden 3/4/5 liegen 5 tiefer, ein leeres Blatt ist eine Lücke (−9999999).
+  - Drehung auf s mit atan2(dz, dx). Verschweißen bei 0,1. Lückenstück bis zur Streckenlänge, wenn ≥ 0,1 fehlt. Sortieren nach s0.
+  - Hüllkurve: Schichtwahl am Startpunkt, dann zum nächsten Stückanfang oder zum Stückende. Am Ende wird neu gewählt; ist eine andere Schicht höher, folgt eine senkrechte Stufe.
+  - **Schichtwahl:** gemessen am letzten Profilpunkt (anfangs die Höhe von A) gewinnt das höchste Stück innerhalb ±100, sonst das **höchste darunter**, sonst das niedrigste darüber. In (1305) stand die Reihenfolge der letzten beiden falsch.
+  - Anhängen: Ein Punkt innerhalb 0,1/0,1 des letzten entfällt. Liegt der mittlere von drei Punkten weniger als 0,1 neben der Geraden, wird er entfernt.
+  - FUN_8c0f9058: Achse = dritte Matrixzeile (FUN_8c09ae84 liest Floats 8..10), Länge r + 5 (FUN_8c0114e0). A = P + Achse, B = P − Achse. Rad-Term = y_Tangente − (r − r·cos Steigung) bzw. Eckpunkt − (r − √(r² − Δ²)). Unter −1e6 ist die Antwort −9999999.
+- **Prüfstand** `BENCH_PROF=1` (t_prof, FACTORYAREA.ASW aus Archiv 52):
+  - Der Baum kommt durch FUN_8c0bc3c0 ins ROM-Gedächtnis.
+  - Die Weltecken der 6903 Registerobjekte liefert der neue Abzug `HH_GVERT_DUMP` (`asw_loader.c`); sie liegen hinter *0x8c2d3030 → +0x24.
+  - 3000 Strecken mit Länge 71,3: Punktzahl gleich 3000/3000, Punkte gleich 2982/3000, Bodenart 2999/3000.
+  - Die Abweichungen liegen an fast senkrechten Stücken (0,01 in s ergibt dort Höhenrauschen) und zweimal am äußersten Profilende s ≈ 71,3, außerhalb der Radreichweite.
+  - **FUN_8c0f9058 als Ganzes** (ROM-Aufruf mit Position auf dem Stapel, Neigung ±0,4, beide Radien): 2994/3000 gleich innerhalb 0,01, sonst 0,01..1,3.
+  - Kontrollarm `BENCH_BREAK=1`: 3000/3000 Profile und 2995/3000 Räder anders.
+- **Im Spiel:** `asw_wheel_ground()` (`asw_loader.c`) baut aus den Port-Knoten einmal je Level die BpNode-Liste, ruft `bprof_ground` auf und liefert die Bodenart des Laufs (G_8c240300).
+  - Der Nickwinkel nimmt vorn r 27,26 an +75,5 und hinten r 30,65 an −74. Die Bodenart (Rauch, Haftung) kommt jetzt aus dem Hinterradlauf, wie im ROM (das Hinterrad läuft zuletzt, 0x8c0f77a4).
+  - Die Achse bleibt waagerecht; der Nickanteil der Matrixzeile fehlt.
+- **Gemessen** (S14_FA, Rampe, `HH_BIKE_TEST=5:8650:-32600:4.712389`): Gerade und Rampe gleich mit dem alten Weg (−9,19° gegen −9,18°). An der Rampenkante −24,94° gegen −24,72°, der Kreis rundet ab.
+  - LICENCE_C01 (`HH_BIKE_TEST=7`) verläuft wie zuvor. Regression 11/15/27: err=0.
+- Nächster Schritt laut Bauplan (1305): die Radgeschwindigkeiten satz+0x84/0x90 mit Schwerkraft und Kontakt (0x8c0f74c0..0x8c0f7aa0). Erst damit kann das Motorrad abheben.

@@ -172,6 +172,14 @@ int bike_col_rom(void)
  *       x = 10 + 10 (1 - a)(dv - 100)/(vmax - 100)
  * vmax = G_8c2e1500 (274); dv is read BEFORE the stop zeroes the speed.
  * HH_BIKE_SCORE=0 is the control arm (also for the award in bike_drive.c). */
+/* (1300) HH_BIKE_KICK=0: no handlebar kick and no sparks */
+static int bike_kick_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_KICK"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
 int bike_score_rom(void)
 {
     static int on = -1;
@@ -202,7 +210,19 @@ static void bike_impact_penalty(float a, float dv)
  *       clamp01((dv - 10)/190 * clamp(1 - |vel . dir|, 0.7, 1) / 0.3)
  *   and nothing in the ROM sets it back -- the loop keeps the volume of the
  *   last slide until the next one. *scrape = -1 = not touched. */
-static float bike_impact_rom(float a, float dv, float vd, int *stop, int *crash, float *scrape)
+static void bike_sparks(int right)
+{
+    /* FUN_8c0f9b9a/9bc2: satz+0x1e4 = FUN_8c0ca314(model, "PS sparks left"),
+     * satz+0x1ec = "PS sparks right"; FUN_8c0cace2 on obj+0x188 + i*0xa4 */
+    const char *nm = right ? "PS sparks right" : "PS sparks left";
+    int h = bike_vehicle_handle(), r = h >= 0 ? asb_emitter_start_named(h, nm) : -2;
+    if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Funken '%s' an Objekt %d: %d\n", nm, h, r);
+}
+
+/* sa = the SIGNED asin(perp(dir) . forward)/(pi/2) (S[0x3c]); vx/vz the
+ * stand-in for the velocity 0x8c2e15f0/15f8; mx/mz the correction dir */
+static float bike_impact_rom(float a, float sa, float dv, float vd, float vx, float vz, float mx, float mz,
+                             int *stop, int *crash, float *scrape)
 {
     *stop = 0; *crash = 0; *scrape = -1.0f;
     bike_impact_penalty(a, dv);
@@ -211,6 +231,13 @@ static float bike_impact_rom(float a, float dv, float vd, int *stop, int *crash,
         if (s > 1.0f) s = 1.0f;
         if (s > 0.1f) *crash = 1;
     } else if (a < 0.9f && !(50.0f > dv)) {
+        /* (1300) 0x8c041f6c..0x8c041fce: the handlebar kick + sparks, once
+         * per kick (the latch satz+0x30 clears when the bar hits the lock) */
+        if (g_drv.kick == 0 && bike_kick_rom()) {
+            if (0.0f > sa) { g_drv.kick = -1; bike_sparks(1); }
+            else           { g_drv.kick =  1; bike_sparks(0); }
+            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Lenkerschlag %+d (Lenkwinkel %.3f, Anschlag %.3f)\n", g_drv.kick, g_drv.steer, g_drv.lock);
+        }
         float s = (dv - 10.0f) / 190.0f * 0.7f;
         if (s > 0.5f) s = 0.5f;
         if (s > 0.1f) *crash = 1;
@@ -220,6 +247,10 @@ static float bike_impact_rom(float a, float dv, float vd, int *stop, int *crash,
         if (k > 1.0f) k = 1.0f;
         float v = (dv - 10.0f) / 190.0f * (k / 0.3f);
         *scrape = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+        /* (1300) 0x8c042198..0x8c042232: sparks only in the a >= 0.9 branch,
+         * above 21 km/h, side = sign of dir.x * vel.z - dir.z * vel.x */
+        if (!(a < 0.9f) && dv > 21.0f && bike_kick_rom())
+            bike_sparks(0.0f > mx * vz - mz * vx);
     }
     if (a < 0.7f) {
         float f = dv > 20.0f ? 0.5f : 0.85f;
@@ -1080,13 +1111,13 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             float c = -mz * fx1 + mx * fz1;
             if (c > 1.0f) c = 1.0f;
             if (c < -1.0f) c = -1.0f;
-            float a = fabsf(asinf(c) / 1.570796f);
+            float sa = asinf(c) / 1.570796f, a = fabsf(sa);
             float dv = fabsf(g.speed) * BK_KMH_PER_UPS, before = g.speed;
             /* vel . dir: the DC's velocity 0x8c2e15f0 against the correction;
              * the port has no velocity vector, forward * km/h stands in */
             float vd = (fx1 * mx + fz1 * mz) * dv;
             int stop, crash; float scrape;
-            float f = bike_impact_rom(a, dv, vd, &stop, &crash, &scrape);
+            float f = bike_impact_rom(a, sa, dv, vd, fx1 * dv, fz1 * dv, mx, mz, &stop, &crash, &scrape);
             if (stop) g.speed = 0.0f;
             g.speed *= f;
             if (crash)                                    /* (1300) slot 12, ROM threshold */

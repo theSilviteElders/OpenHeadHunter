@@ -71545,3 +71545,25 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - `HH_BIKE_TEST=7`: a 0,71 bei 179 und 56 km/h → Aufprallklang. Danach Rutschen bei 16/14/11/9 km/h → Schleifklang 0,08/0,05/0,01/0,00 (Quelle angelegt, Griff 24).
   - Regression 11/15/27: err=0.
 - Nicht gebaut: die Funken FUN_8c0cace2 auf Emitter satz+0x1e4/0x1ec (Seite nach dem Vorzeichen von vel × dir, ab 21 km/h, 0x8c042198..0x8c042232) und das Umlenken von 0x8c2e15e4.
+
+## (1301) Wandtreffer: Lenkerschlag (satz+0x30) und Funken „PS sparks left/right“ gebaut, `HH_BIKE_KICK`
+
+- **Emitternamen** aus dem Motorrad-Anleger FUN_8c0f9b70 ff.: Er sucht über FUN_8c0ca314(Modell, Name) sieben Emitter und legt sie bei satz+0x1e0..0x1f8 ab:
+  - PS Asphalt Smoke, **PS sparks left (+0x1e4 = 0x8c2e1750)**, PS sparks rear, **PS sparks right (+0x1ec = 0x8c2e1758)**, PS Wood Smoke, Water_Splash_1, Water_Splash_2.
+  - FUN_8c0cace2(obj+0x188 + i·0xa4) startet sie, wie API[408]. Dessen Rumpf ist jetzt `asb_emitter_start_named()` (`asb_level.h`).
+- **Zweig 0,7 ≤ a < 0,9 ab 50 km/h** (0x8c041f6c..0x8c041fce): Ist der Riegel satz+0x30 (= 0x8c2e159c) frei, wird er gesetzt:
+  - vorzeichenbehaftetes S[0x3c] = asin(senkrecht(dir)·vorn)/(π/2) < 0 → Riegel −1 und Funken rechts;
+  - sonst Riegel +1 und Funken links.
+- **Der Riegel ist ein Lenkerschlag.** Im Fahrertakt (0x8c0f3c3a..0x8c0f3d04):
+  - Riegel > 0: Lenkwinkel += 0,8·(Anschlag − Lenkwinkel). Riegel < 0: Lenkwinkel −= 0,8·(Anschlag + Lenkwinkel).
+  - Bei 99 % des Anschlags wird der Riegel gelöscht.
+  - Sollwert und Glättung werden solange übersprungen; beide Wege springen nach 0x8c0f3e50, vor die Klemme.
+  - Gebaut in `steer_tick()` (`bike_drive.c`), Feld `BikeDrive.kick`.
+- **Zweig a ≥ 0,9** (0x8c042198..0x8c042232): ab 21 km/h Funken; dir.x·vel.z − dir.z·vel.x < 0 → rechts, sonst links. Der Port setzt für vel vorn · km/h ein, weil er keinen Geschwindigkeitsvektor hat.
+- **Gemessen** (LICENCE_C01, `HH_BIKE_TEST=7`):
+  - Wand mit a 0,71 bei 179 km/h → `emitter start: 'PS sparks right' on object 11 (sprite 'Sparks_stretched')` und Lenkerschlag −1 (Anschlag 0,043 bei 179 km/h).
+  - Der Anschlag wächst mit fallendem Tempo; der Lenker steht bei 16 km/h am Anschlag −0,514.
+  - Die folgenden Wandkontakte ändern sich (a 0,74/0,82 statt 0,71): Der Lenker dreht das Motorrad von der Wand weg.
+  - Kontrollarm `HH_BIKE_KICK=0`: weder Funken noch Lenkerschlag, Verlauf wie in (1300).
+  - Regression 11/15/27: err=0.
+- Ungeprüft: Die Richtung des Lenkerschlags hängt an der Vorzeichenwahl von `bike_drive` (Lenkwinkel gegen Weltdrehung), nicht gegen das Original gemessen. Der Rutschzweig unter 0,9 und unter 50 km/h hat im ROM keine Funken.

@@ -111,6 +111,9 @@ void asb_enemy_tick(void);
 int  asb_emitter_named(int handle, const char *name, int on);
 /* (893) Weltobjekt ueber den Namen (FXFK mit +0xc != 0). -1 = keins. */
 int  asb_world_object_by_name(const char *name);
+/* (1300) API[408] body: start a named particle emitter on an object.
+ * 1 started, 0 already running, -1 not found / full. */
+int  asb_emitter_start_named(int handle, const char *name);
 /* (903) Laservisiere (laser_sight.c), im Post-Render-Haken mit der Weltkamera. */
 void asb_laser_render(void);
 void asb_emitters_render(void);              /* (644) reaction clips run out */

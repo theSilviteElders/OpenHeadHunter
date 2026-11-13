@@ -24203,6 +24203,13 @@ static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobj
      * script has switched on now survives the call. */
     const char *name = asb_pop_str(s);
     int handle = asb_pop_int(s);
+    asb_emitter_start_named(handle, name);
+}
+
+/* (1300) the body of API[408], also for engine callers: FUN_8c0ca314 by name
+ * -> FUN_8c0cace2. Returns 1 started, 0 already running, -1 not found/full. */
+int asb_emitter_start_named(int handle, const char *name)
+{
     GameObject *obj = asb_resolve_obj(handle);
     int idx = asb_find_emitter(obj, name);
     if (idx < 0) {
@@ -24214,15 +24221,15 @@ static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobj
                     obj ? (void*)obj->aob_model : NULL,
                     (obj && obj->aob_model) ? obj->aob_model->emitter_count : -1,
                     obj ? obj->name : "?");
-        return;
+        return -1;
     }
-    if (asb_emitter_slot(handle, idx) >= 0) return;    /* already running */
+    if (asb_emitter_slot(handle, idx) >= 0) return 0;  /* already running */
     if (g_running_emitter_count >= ASB_MAX_RUNNING_EMITTERS) {
         static int full = 0;
         if (!full++)
             fprintf(stderr, "[asb] emitters: more than %d running at once\n",
                     ASB_MAX_RUNNING_EMITTERS);
-        return;
+        return -1;
     }
     g_running_emitters[g_running_emitter_count].owner   = handle;
     g_running_emitters[g_running_emitter_count].emitter = idx;
@@ -24232,6 +24239,7 @@ static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobj
         fprintf(stderr, "[asb] emitter start: '%s' on object %d (sprite '%s'), %d running\n",
                 name, handle, obj->aob_model->emitters[idx].sprite,
                 g_running_emitter_count);
+    return 1;
 }
 
 static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_subobject -- was mislabeled "stop_named_animation_clip" */

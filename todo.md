@@ -71331,3 +71331,22 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Danach wird *0x8c2e1570 nach 0x8c148cf8 kopiert (0x8c0430e2..0x8c0430ee).
 
 **Weiter:** FUN_8c045092 (Kontakte der Weltpunkte gegen `_col`) und FUN_8c041114 (Herausdrücken) lesen. Die Punkte gehen durch die Teilschritt-Matrix (FUN_8c0cd164), also ist die Hülle eine wandernde Punktwolke, kein Kugelzug.
+
+## (1291) Motorrad-Kontakte: FUN_8c045092 schneidet das 9-Eck durch den `_col`-BSP; Kontakt = ein Bruchstückeck liegt in einer Blattpolygonebene
+
+**FUN_8c045092(baum, polygon, knoten)** (0x8c045092..0x8c045270):
+- Blatt (knoten+0x1b & 4): Nur mit Flagge &2: G_8c208400 |= knoten+0x1b, dann FUN_8c045288. **Keine Kategorienmaske.**
+- Innerer Knoten: k = FUN_8c0a0616(polygon, knoten), und FUN_8c0a0544 klassifiziert jede Ecke mit der Toleranz ±0,001 (0x8c0a05a8..0x8c0a05f4):
+  - 0 = nur vor der Ebene → Kind +0x14;
+  - 1 = nur dahinter → Kind +0x16;
+  - **2 = alle Ecken in der Ebene → verworfen**;
+  - 3 = beides → Kopie (FUN_8c0a044a), Schnitt mit FUN_8c0a08b6(kopie, ebene) → +0x14; zweite Kopie mit negierter Ebene (FUN_8c0a7a48) → +0x16; Kopien freigeben (FUN_8c0a0424).
+- Kinderindex 0xffff = kein Kind.
+
+**FUN_8c045288(bruchstück, blatt)** (0x8c045288..0x8c04534a):
+- Für jedes Blattpolygon (Anzahl blatt+0x1a, Sätze ab blatt+0x10, je 24 Bytes, Ebene am Polygon +0..+0xc) und jede Bruchstückecke: |n·p + d| < 0,01 → Polygon in die Kontaktliste 0x8c208268[G_8c148d28++], dann das nächste Polygon.
+- Weil der Abstieg das 9-Eck an den Knotenebenen schneidet, liegen genau dort Ecken in einer Wandebene, wo der Umriss die Wand kreuzt.
+
+**Damit ist die Motorradkollision:** der ebene Umriss (y 50) aus (1290), je Teilschritt in die Welt gelegt, gegen `_col` geschnitten. Kontakte sind Polygone, deren Ebene ein Schnittpunkt berührt. Danach folgt FUN_8c041114 (Herausdrücken), noch zu lesen.
+
+**Prüfstand-tauglich:** FUN_8c0a0544, 0616, 08b6 und 045092/045288 kommen ohne Spielzustand aus, nur Baum und Polygon. Sie lassen sich wie `t_slides` gegen eine Port-Fassung stellen; der Polygonsatz ist {u32 Anzahl, Zeiger auf Punkte}, angelegt mit FUN_8c0a0364.

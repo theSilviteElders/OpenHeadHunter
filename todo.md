@@ -71402,3 +71402,23 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
   1. Was (0, 0, 0) beim Aufrufer bedeutet. FUN_8c044854 0x8c044c22 setzt FUN_8c011130(matrix, &S[0x368]); ein Nullvektor als Position wäre der Ursprung, also prüft der Aufrufer davor vermutlich etwas.
   2. FUN_8c040ecc / 0e18 / 0f28 / 0d04 / 0fa6 einzeln lesen.
   3. Danach Port-Fassung mit Prüfstandtest wie `t_pcont`.
+
+## (1295) Motorrad: Ergebnis des Auflösers beim Aufrufer, und woher der Aufprallwinkel kommt
+
+**FUN_8c044854 nach FUN_8c041114** (0x8c044be4..0x8c044d9c):
+- Aufruf (0x8c044c04): FUN_8c041114(&S[0x368] = Ergebnis, &S[0x374] = Ziel = Matrixposition des Teilschritts, *(0x8c148cec+8) = Weltpunkte der Hülle, Kontaktsätze r15+68, Stapel: Anzahl S[0x364]). Davor S[0x3a0] = −1, also „Kontakt gehabt“.
+- Das **Ergebnis ist eine Position**: Matrixkopie, Translation = Ergebnis (FUN_8c011130), Hülle neu in die Welt (FUN_8c040668), Kontakte neu sammeln (FUN_8c045092).
+  - **Kontakte übrig oder Ergebnis = (0,0,0)** (|e|² == 0, 0x8c044c5e): Der Teilschritt wird **verworfen**, die Matrix behält ihre Position (FUN_8c09aeb2 → FUN_8c011130).
+  - Sonst: Matrixposition = Ergebnis.
+- Nach allen Teilschritten, nur für das Spielerfahrzeug (*0x8c2e1570) und nur mit Kontakt: richtung = unit(Endposition − Startposition S[0x3b0]) → **FUN_8c041a5c(&richtung, 0x8c2388f4)**, die Fahrzeugaktualisierung aus (731). Danach FUN_8c09a570(Nick/Kurs/Rolle 0x8c2e167c.., …).
+
+**Der Aufprallwinkel in FUN_8c041a5c** (0x8c041bce..0x8c041c36):
+- Die XZ-Richtung wird um 90° gedreht (x' = −z, z' = x); cos t = Skalarprodukt mit der normierten Fahrzeugvorwärtsachse (Matrix-z-Zeile, FUN_8c09ae84), geklemmt auf [−1, 1]; a = |acosf(cos t)| / 1,570796.
+- Entlangschrammen (Richtung ∥ vorn) ergibt cos 0, also a = 1 (streifend). Seitlich weggedrückt ergibt a nahe 0 (hart, < 0,7) oder nahe 2.
+- Davor (0x8c041b7e..0x8c041b9c): richtung·vorn > 0 nimmt einen anderen Zweig (Tempo-Obergrenze aus dem Schub 0x8c2388f4).
+- **Port (731):** Der Winkel wird zwischen Fahrtrichtung und der Wandnormale aus einem 150er-Strahl gemessen. Der Sinn ist ähnlich, die Größe eine andere; beim Einbau ersetzen.
+
+**Stand Motorrad-Löser:**
+- Fertig und geprüft: Hülle (1290), Polygonschnitt (1293), Kontakte (1294).
+- Gegliedert: Auflöser (1292), Aufrufer und Winkel (1295).
+- Zu lesen: die fünf Helfer des Auflöser-Rückfalls (FUN_8c040ecc/0e18/0f28/0d04/0fa6) und die Matrixinterpolation (FUN_8c01174c slerp mit negiertem w).

@@ -71269,3 +71269,22 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 **Gemessen:** In 11, 13, 15, 21, 23 und 27 (je 25 s) meldet die Bodenanhaftung für Fremdobjekte **keine** Verschiebung > 1. Derzeit also ohne sichtbare Wirkung.
 
 **Nicht umgebaut:** Dafür fehlen der Startwert von obj+0x1e8 beim Anlegen (der Port beginnt mit 0) und die Herkunft von obj+0x1c0. Ein Umbau würde Objekte, die der Port nicht kennt, an den Boden heften oder loslassen.
+
+## (1289) Vorarbeit Motorrad-Kollision: FUN_8c044854 ist ein eigener Punktwolken-Löser gegen `_col`, im Port nicht vorhanden
+
+**Kette** (aus (731) und neu gelesen): Objektschleife 0x8c04d884 → FUN_8c044df4(fahrzeug, objekt) → **FUN_8c044854(…, 0x8c148cec)**. Literal-Register r3 = 0x8c148cb8 (`_col`) an der Aufrufstelle; der Fahrzeugsatz ist 0x8c2e1570.
+
+**FUN_8c044854** (0x8c044854..0x8c044df4):
+- Tor: objekt+0x1e3 ≠ 0 und Fahrzeug ≠ 0.
+- Weg = Matrix-Translation − Satz-Translation, durch die Schrittzahl S[0x3bc] geteilt (FUN_8c0a7a12). S[0x3b8] = 10 ist die Iterationsgrenze. Dazu je ein Quaternion vorher/nachher (FUN_8c0ada90).
+- Je Teilschritt: Translation += Weg; Drehung = slerp(vorher, nachher, (i+1)/n) (FUN_8c01174c, w negiert) → Matrix (FUN_8c0117b8).
+- FUN_8c040668(objekt, matrix): Hüllpunkte durch die Matrix (FUN_8c0cd164 je Punkt), dann FUN_8c043a7c, dann FUN_8c045092 (Kontaktsammler, Zahl → G_8c148d28).
+- Mit Kontakten: Kontaktsätze über FUN_8c03e0d8 aus 0x8c208268[…] (die Liste aus FUN_8c045092), Normalen negiert, Filter FUN_8c03e308, dann **FUN_8c041114** (Herausdrücken; 4 Register- und 8 Stapelargumente) → neue Translation (FUN_8c011130), ein zweiter Durchlauf mit Prüfung, ob Kontakte bleiben.
+- Die Rückgabe dieser Kette speist (731) den Aufprallwinkel in FUN_8c041a5c.
+
+**Port:** `bike.c` misst den Aufprall über einen 150er-Strahl entlang der Fahrt (`asb_collision_query_segment`, alle Kategorien) und eine Abgleichprüfung (Soll- gegen Ist-Weg). Einen Körper-Löser gibt es nicht.
+
+**Nächster Schritt (größerer Bau):**
+1. FUN_8c045092 (Punkt- gegen Baumkontakte), FUN_8c03e308 und FUN_8c041114 einzeln lesen und auf dem Prüfstand (`recomp/`) gegen Port-Fassungen stellen, wie `t_slides` (1279).
+2. Die Hüllpunkte des Motorrads: woher liest FUN_8c040668 sie (objekt+?)?
+3. Erst danach in `bike.c` einsetzen, hinter einem Kontrollarm.

@@ -71501,3 +71501,9 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Die streifenden Kontakte unterwegs (1297) dämpfen nicht (dir·vorn > 0 oder a ≥ 0,9).
   - Kontrollarm `HH_BIKE_VERDICT_ROM=0` = 150er-Strahl.
 - Nicht gebaut: das Umlenken des Geschwindigkeitsvektors 0x8c2e15e4/15f0 im Streifzweig, die Kamerastöße FUN_8c049a14 und die Klänge FUN_8c0d5204/0d6eb4. Der Port fährt entlang des Kurses, einen eigenen Geschwindigkeitsvektor gibt es nicht.
+
+**Nachtrag (1298), Argumente roh nachgelesen** (0x8c04d87a..0x8c04d884, 0x8c04485c..0x8c044888):
+- FUN_8c044df4(r4 = *0x8c148cb8 = `_col`-Baum, r5 = *0x8c2e1570 = Motorradobjekt) → FUN_8c044854(Baum, Objekt, Halter 0x8c148cec).
+- Rahmen: Baum S[0x3cc], Objekt S[0x3c8], Halter S[0x3c4], Teilschritte S[0x3bc] = **10 fest**, Kontaktmerker S[0x3a0] = 0.
+- **Abbruch, wenn Objekt+0x1e3 == 0 oder kein Baum** (0x8c044876..0x8c044888): die allgemeine Kollisionssperre am Objekt (beim Helden (1042)), hier am **Motorrad**. Der Port hat für das Motorrad kein solches Feld; nicht gebaut, bislang ohne Schreiber gesucht.
+- Der Lifter zeigte in FUN_8c044854 zum Teil falsche Stapelfelder (S[0x3c8] = r4, S[0x3c4][0x1e3]). Die Rohopcodes bestätigen aber die Deutung aus (1297): Objekt+8 = beabsichtigte Endmatrix, Halter+12 = Startmatrix.

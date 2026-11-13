@@ -71525,3 +71525,23 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Kontrollarm `HH_BIKE_SCORE=0`: bleibt 0,0, kein Abzug.
   - Frontal (`HH_BIKE_TEST=1`, 110 km/h, a 0,01): x 12,65 = 10 + 10·0,99·60/224.
 - Offen: ob der DC FUN_8c0f2ff4 je Bild oder je Logiktakt ruft. Bei 60 Aufrufen je Sekunde statt 30 sättigt die Rampe (Grenze 0,35) nur schneller; die Spitze ist ein Maximum und ändert sich nicht. Der Autopilot bleibt nach dieser Wand bei 3 km/h hängen (unverändert, eine Schwäche des Testmodus).
+
+## (1300) Klänge des Aufprallurteils: Aufprallklang mit ROM-Schwelle, Schleifklang `BIKE_SCRAPE_LOOP` gebaut
+
+- **Klangfächer der Gruppe 0x8c240124** aus den Startaufrufen FUN_8c0d5204:
+  - 0..5 ENGINE, 6..10 THROTTLE, 11 SKID (satz+0x1ac), 12 Aufprall (satz+0x1b0 = 0x8c2e171c, Einzelklang), **13 Schleife satz+0x1b4 = 0x8c2e1720** und 14 Landung (satz+0x1a8, 0x8c0f61f2).
+  - Das Archiv hat dazu BIKE_CRASH_1, BIKE_SCRAPE_LOOP und BIKE_LAND.
+  - Fach 13 startet im Fahrertakt mit 0,7 (0x8c0f34c4); 0x8c0f34d6 setzt die Lautstärke sofort auf 0.
+- **Aufprallklang** (0x8c041c46..0x8c041cb4, 0x8c041fd2..0x8c042022): s = (dv − 10)/190 · 0,7, geklemmt auf [0,1] (harter Zweig) bzw. [0,0,5] (Zweig 0,7..0,9 ab 50 km/h). Er erklingt bei s > 0,1:
+  - harter Zweig ab 37,1 km/h,
+  - mittlerer Zweig immer, denn dv ≥ 50 ergibt s = 0,147.
+  - Der Port spielte bisher nur bei a < 0,7 und ab 36 km/h; den mittleren Zweig kannte er nicht.
+- **Schleifklang** in beiden Rutschzweigen (0,7..0,9 unter 50 km/h: 0x8c041ebe..0x8c041f56; ab 0,9: 0x8c04213c..0x8c04218a):
+  - Lautstärke = clamp01((dv − 10)/190 · clamp(1 − |vel·dir|, 0,7, 1)/0,3).
+  - vel = 0x8c2e15f0, der Geschwindigkeitsvektor des DC. Der Port hat keinen und nimmt vorn · km/h.
+- **Im ROM setzt nichts die Schleife zurück.** 0x8c2e1720 hat nur 4 Literalstellen: Anlegen, Freigeben und die zwei Setzer im Urteil. Die Schleife behält die Lautstärke des letzten Rutschers bis zum nächsten. Der Port bildet das so nach. Wer es im Original hört, kann es bestätigen.
+- **Gemessen** (LICENCE_C01):
+  - `HH_BIKE_TEST=1`: frontal mit 110 km/h → Stopp + Aufprallklang.
+  - `HH_BIKE_TEST=7`: a 0,71 bei 179 und 56 km/h → Aufprallklang. Danach Rutschen bei 16/14/11/9 km/h → Schleifklang 0,08/0,05/0,01/0,00 (Quelle angelegt, Griff 24).
+  - Regression 11/15/27: err=0.
+- Nicht gebaut: die Funken FUN_8c0cace2 auf Emitter satz+0x1e4/0x1ec (Seite nach dem Vorzeichen von vel × dir, ab 21 km/h, 0x8c042198..0x8c042232) und das Umlenken von 0x8c2e15e4.

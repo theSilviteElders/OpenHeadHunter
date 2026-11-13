@@ -191,10 +191,36 @@ static void bike_impact_penalty(float a, float dv)
     if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Punkteabzug x %.2f: %.1f -> %.1f\n", x, before, skillpoint_hud_value());
 }
 
-static float bike_impact_rom(float a, float dv, int *stop)
+/* (1300) the sounds of the verdict.
+ *   crash (slot 12 on satz+0x1b0, one shot, FUN_8c0d5204 at 0x8c041cb4 /
+ *   0x8c042022) when s = clamp((dv - 10)/190 * 0.7) > 0.1, with s clamped to
+ *   [0,1] in the hard branch and [0,0.5] in the 0.7..0.9 / dv >= 50 branch:
+ *   so a < 0.7 from 37.1 km/h, the other branch always (dv >= 50 -> s .147).
+ *   scrape (slot 13 BIKE_SCRAPE_LOOP on satz+0x1b4, started at 0.7 and set to
+ *   0 by the rider tick 0x8c0f34c4..0x8c0f34d6) gets its volume in both
+ *   sliding branches (0x8c041ebe..0x8c041f56, 0x8c04213c..0x8c04218a):
+ *       clamp01((dv - 10)/190 * clamp(1 - |vel . dir|, 0.7, 1) / 0.3)
+ *   and nothing in the ROM sets it back -- the loop keeps the volume of the
+ *   last slide until the next one. *scrape = -1 = not touched. */
+static float bike_impact_rom(float a, float dv, float vd, int *stop, int *crash, float *scrape)
 {
-    *stop = 0;
+    *stop = 0; *crash = 0; *scrape = -1.0f;
     bike_impact_penalty(a, dv);
+    if (a < 0.7f) {
+        float s = (dv - 10.0f) / 190.0f * 0.7f;
+        if (s > 1.0f) s = 1.0f;
+        if (s > 0.1f) *crash = 1;
+    } else if (a < 0.9f && !(50.0f > dv)) {
+        float s = (dv - 10.0f) / 190.0f * 0.7f;
+        if (s > 0.5f) s = 0.5f;
+        if (s > 0.1f) *crash = 1;
+    } else {
+        float k = 1.0f - fabsf(vd);
+        if (k < 0.7f) k = 0.7f;
+        if (k > 1.0f) k = 1.0f;
+        float v = (dv - 10.0f) / 190.0f * (k / 0.3f);
+        *scrape = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    }
     if (a < 0.7f) {
         float f = dv > 20.0f ? 0.5f : 0.85f;
         if (dv > 40.0f) {
@@ -267,6 +293,7 @@ static const float k_gain_load[5] = { 0.42f, 0.42f, 0.35f, 0.42f, 0.42f };
 static int g_eng_idle[6] = { -1, -1, -1, -1, -1, -1 }, g_eng_load[5] = { -1, -1, -1, -1, -1 };
 static int g_eng_started;
 static int g_eng_skid = -1;            /* (916) satz+0x1ac */
+static int g_eng_scrape = -1;          /* (1300) satz+0x1b4, BIKE_SCRAPE_LOOP */
 
 static float engine_mix_weight(int i, float rpm)                 /* 0x8c0f29da..0x8c0f2a72 */
 {
@@ -285,6 +312,8 @@ static void engine_stop(void)
     for (int i = 0; i < 5; i++) { if (g_eng_load[i] >= 0) pos_audio_emitter_free(g_eng_load[i]); g_eng_load[i] = -1; }
     if (g_eng_skid >= 0) pos_audio_emitter_free(g_eng_skid);
     g_eng_skid = -1;
+    if (g_eng_scrape >= 0) pos_audio_emitter_free(g_eng_scrape);
+    g_eng_scrape = -1;
     g_eng_started = 0;
 }
 
@@ -1053,13 +1082,25 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (c < -1.0f) c = -1.0f;
             float a = fabsf(asinf(c) / 1.570796f);
             float dv = fabsf(g.speed) * BK_KMH_PER_UPS, before = g.speed;
-            int stop; float f = bike_impact_rom(a, dv, &stop);
+            /* vel . dir: the DC's velocity 0x8c2e15f0 against the correction;
+             * the port has no velocity vector, forward * km/h stands in */
+            float vd = (fx1 * mx + fz1 * mz) * dv;
+            int stop, crash; float scrape;
+            float f = bike_impact_rom(a, dv, vd, &stop, &crash, &scrape);
             if (stop) g.speed = 0.0f;
             g.speed *= f;
-            if (a < BK_HIT_GRAZE && dv > 36.0f)           /* BIKE_CRASH_1 nur frontal, wie oben */
+            if (crash)                                    /* (1300) slot 12, ROM threshold */
                 pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
-            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Wand ROM: a %.2f, %.0f km/h, Faktor %.2f%s, Tempo %.0f -> %.0f\n",
-                                                 a, dv, f, stop ? " (Stopp)" : "", before, g.speed);
+            if (scrape >= 0.0f) {                         /* (1300) slot 13 */
+                if (g_eng_scrape < 0) {
+                    g_eng_scrape = pos_audio_emitter_start("Bike\\BIKE_SCRAPE_LOOP", player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, 0.7f, 1, 1);
+                    if (g_eng_scrape >= 0) pos_audio_set_volume(g_eng_scrape, 1, 0.0f);
+                }
+                if (g_eng_scrape >= 0) pos_audio_set_volume(g_eng_scrape, 1, scrape);
+            }
+            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Wand ROM: a %.2f, %.0f km/h, Faktor %.2f%s%s, Tempo %.0f -> %.0f",
+                                                 a, dv, f, stop ? " (Stopp)" : "", crash ? " Aufprallklang" : "", before, g.speed);
+            if (getenv("HH_BIKE_TEST")) { if (scrape >= 0.0f) fprintf(stderr, ", Schleifklang %.2f (Quelle %d)\n", scrape, g_eng_scrape); else fprintf(stderr, "\n"); }
         }
     }
 
@@ -1118,6 +1159,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             pos_audio_emitter_set_pitch(skid, powf(2.0f, cents / 1200.0f));
             pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
         }
+        if (g_eng_scrape >= 0) pos_audio_emitter_set_position(g_eng_scrape, player->pos[0], player->pos[1], player->pos[2]);
         static int tr = -1, n = 0;
         if (tr < 0) tr = getenv("HH_BIKE_SOUND_TRACE") ? 1 : 0;
         if (tr && (n++ % 30) == 0)

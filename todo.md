@@ -71246,3 +71246,26 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
   - HQ_2 von (−11950, −600) nach −x: Die Laufkugel steht ab x −11979, 85 vor der Kante. Eine `_col`-Wand (Geländer) sperrt; alt = neu.
   - HQ_1 von (−11980, 290) nach −x: Wand bei x −11992. Jack gleitet seitlich an ihr eine Rampe hinab; der ROM-Weg folgt ihr gleichmäßig (268,9 → 251,4), der alte in Stufen (269 → 253,8).
 - **Folgerung:** An echten GBSP-Kanten hält die ROM-Laufkugel (1273/1279) Jack auf, bevor die 20er-Sturzschwelle greift. Belegt ist der Sturz weiterhin nur im Leeren (1284). Kein Fehlsturz.
+
+## (1288) Allgemeiner Objekttakt FUN_8c0f1d84: Verteiler nach obj+0x1e8; Bodenanhaftung nur für Zustand 0 / > 6, nie Wände
+
+**ROM** (0x8c0f1db2..0x8c0f1e7a, 0x8c0f2530..0x8c0f2576), Verteiler nach dem Zustandsbyte obj+0x1e8 (`GameObject.state`):
+
+| Zustand | Wirkung |
+|---|---|
+| 0, > 6 | Hauptpfad 0x8c0f1ea4 (Animation) **mit** Bodenanhaftung |
+| 1 | Rücksprung, kein Takt (0x8c0f1dd4) |
+| 2 | FUN_8c0f2ff4(0x8c2e156c), Rücksprung |
+| 3 | Heldentakt FUN_8c103168, Rücksprung |
+| 4 | Gegnertakt FUN_8c056abc, Rücksprung |
+| 5, 6 | Animation (0x8c0f1e7e) **ohne** Bodenanhaftung (0x8c0f2552/0x8c0f2560) |
+
+- Die Bodenanhaftung ist y = FUN_8c0791f2(matrix) + obj+0x1c0 (Float); ohne GBSP-Boden zählt 0. Sie greift sofort: keine Stufe, kein Sturz.
+- Eine Wandabfrage gibt es in diesem Takt nicht.
+- **Konflikt:** `api_119` beschreibt obj+0x1c0 als Zähler einer Markerliste; hier wird es als Float addiert. Wer es schreibt, ist offen.
+
+**Port:** Fremdobjekte mit Clipsatz laufen durch `objman_ground_snap_object` (`.ACT` + GBSP, Stufe 50) **und** `objman_horizontal_collision_object` (Wandrutschen), unabhängig vom Zustand.
+
+**Gemessen:** In 11, 13, 15, 21, 23 und 27 (je 25 s) meldet die Bodenanhaftung für Fremdobjekte **keine** Verschiebung > 1. Derzeit also ohne sichtbare Wirkung.
+
+**Nicht umgebaut:** Dafür fehlen der Startwert von obj+0x1e8 beim Anlegen (der Port beginnt mit 0) und die Herkunft von obj+0x1c0. Ein Umbau würde Objekte, die der Port nicht kennt, an den Boden heften oder loslassen.

@@ -71626,3 +71626,26 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Konstanten: G_8c2e1520 = 2,455/(Hz/2)·Masse/10 = 1,637; G_8c2e1550 = Masse·4,91/800·2 = 2,455.
   - Das ist ein eigenes Teilsystem; der Port schnappt das Rad stattdessen auf den Boden. Nicht gebaut.
 - Regression 11/15/27: err=0.
+
+## (1305) Vorarbeit Radmodell: Das Bodenprofil des ROM (FUN_8c0798b0 / FUN_8c078de0 / FUN_8c079552 / FUN_8c0f9058)
+
+- **FUN_8c0f9058(Punkt, Radius r)**, die Bodenhöhe unter einem Rad als Kreis:
+  - Strecke = Punkt ± Fahrzeugvorn·(r + 5) (FUN_8c09ae84, FUN_8c0114e0).
+  - FUN_8c0798b0 baut daraus ein **2D-Profil** (s, y) in 0x8c240308.., Anzahl G_8c240304. FUN_8c079864 dreht (x, z) mit cos/sin des Streckenwinkels (G_8c240508/50c) auf s.
+  - Für jede Kante, die [s_Rad − r, s_Rad + r] trifft: liegt die Kreismitte über der Kante (Lot innerhalb), gilt y_Kante(s′) − (r − √(r² − (r·sin φ)²)). Sonst werden die Eckpunkte geprüft: y_Ecke − (r − √(r² − Δs²)).
+  - Ergebnis ist der Höchstwert; −1e7, wenn nichts trifft.
+- **FUN_8c078de0(Knoten, A, B)** läuft die Strecke durch den **2D-GBSP-Baum**, die Knoten, die der Port als `GbspNode` schon lädt:
+  - FUN_8c077b3c klassifiziert gegen die Ebene: 0 → +0x14, 1 → +0x16, 3 → Teilung über FUN_8c077bc0, beide Hälften.
+  - Blatt mit 0 Dreiecken: ein Lückenstück mit y = −9999999.
+  - Sonst liefert **jedes Dreieck des Blatts** ein Stück. Seine Höhen sind die Dreiecksebene an den **Enden des Teilstücks**, nicht auf das Dreieck geklippt.
+  - **Böden 3/4/5 (Gras/Sand/Wasser) liegen 5 tiefer** (0x8c079014). G_8c240300 = Bodenart des letzten Dreiecks, also die Quelle von `g_surface`.
+- **FUN_8c0798b0:** Die Stücke werden mit Toleranz 0,1 an den Enden verschweißt und nach s sortiert (FUN_8c079254). Fehlt am Ende Profil, wird es mit −9999999 aufgefüllt. Dann läuft eine Hüllkurve, die über FUN_8c07937e Punkte anhängt.
+- **FUN_8c079552(s), Schichtwahl** bei mehreren Stücken über s, gemessen am letzten Profilpunkt (vor dem ersten Punkt die Starthöhe):
+  1. das höchste Stück innerhalb ±100,
+  2. sonst das niedrigste darüber,
+  3. sonst das höchste darunter.
+  - Das ist dieselbe Regel wie `ground_probe_core` im Port (1271).
+- **Bauplan für das Radmodell (nicht gebaut):**
+  1. `bike_profile.c`: Baumlauf und Hüllkurve, am Prüfstand gegen FUN_8c0798b0 auf S14_FA.
+  2. FUN_8c0f9058 als Kreis auf dem Profil; ersetzt die Punktsonde des Nickwinkels (913).
+  3. Radgeschwindigkeiten satz+0x84/0x90 mit Schwerkraft und Kontakt (0x8c0f74c0..0x8c0f7aa0), dazu die Flugflaggen 0x16c/0x170. Erst damit wirken Sprünge, der Landeklang (1303) und die Funken hinten.

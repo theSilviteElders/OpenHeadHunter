@@ -71288,3 +71288,9 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 1. FUN_8c045092 (Punkt- gegen Baumkontakte), FUN_8c03e308 und FUN_8c041114 einzeln lesen und auf dem Prüfstand (`recomp/`) gegen Port-Fassungen stellen, wie `t_slides` (1279).
 2. Die Hüllpunkte des Motorrads: woher liest FUN_8c040668 sie (objekt+?)?
 3. Erst danach in `bike.c` einsetzen, hinter einem Kontrollarm.
+
+**Nachtrag (1289), Hüllpunkte** (FUN_8c040668, rohe Opcodes 0x8c040678..0x8c0406ae):
+- r4 ist das **GameObject** (dasselbe r5 von FUN_8c044854, Tor obj+0x1e3).
+- Quelle: `*(*(obj+4)+4)` = {u32 Anzahl, Zeiger auf Punkte}; Anzahl = `**(obj+4)+4`.
+- Ziel: `*(*(obj+8)+4)`. Je Punkt 12 Bytes kopiert (FUN_8c123e20), dann FUN_8c0cd164(punkt, matrix), also durch die Matrix transformiert.
+- obj+4 ist im ROM der Typ-/Modellsatz (vgl. obj+4+0x40, +0x18 in den Gegnertakten). Welche AOB-Spur diese Punktliste füllt (VERT? BPNT? eine COLS-Punktwolke?), ist der nächste Leseschritt: Schreiber von typ+4 im AOB-Lader suchen.

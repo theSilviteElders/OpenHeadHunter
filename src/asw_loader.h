@@ -148,6 +148,10 @@ void                 asw_ground_tris_reset(void);
  * highest triangle at or below y_from (+50), else the lowest above it.
  * Returns 0 when no ground triangle covers the point. */
 int                  asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surface);
+/* (1306) FUN_8c0f9058: the ground term under a bike wheel at P (contact
+ * height), axis = the bike matrix's third row, r = wheel radius; the walk's
+ * last surface (G_8c240300). -9999999 = none. */
+float                asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface);
 int                  asw_ground_probe_all(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) every triangle */
 int                  asw_ground_probe_tree(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) DC descent, -1 = no tree */
 int                  asw_ground_height_rank(float x, float y, float z, float *out_y, int *out_surface);   /* (1282) FUN_8c078758 */

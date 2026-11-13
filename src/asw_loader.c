@@ -2540,9 +2540,83 @@ int asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surf
  * reads it back through FUN_8c079230 for the stair clips (hero_stairs.c). */
 static int ground_probe_core(float x, float y_from, float z, float *out_y, int *out_surface,
                              float out_normal[3], const uint16_t *list, int list_n);
+/* (1306) the bike wheel's ground (FUN_8c0f9058) on the port's GBSP tree */
+#include "bike_profile.h"
+static BpNode *g_bp_nodes; static int g_bp_count; static const GbspNode *g_bp_src;
+static int bp_tri(int tri, float v[3][3], int *surface, void *ctx)
+{
+    (void)ctx;
+    if (tri < 0 || tri >= g_ground_count) return 0;
+    if (!ground_tri_world(&g_ground_tris[tri], v)) return 0;
+    *surface = g_ground_tris[tri].surface;
+    return 1;
+}
+float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface)
+{
+    if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return -9999999.0f;
+    if (g_bp_src != g_gbsp_nodes || g_bp_count != g_gbsp_node_count) {
+        free(g_bp_nodes);
+        g_bp_nodes = calloc((size_t)g_gbsp_node_count, sizeof(BpNode));
+        if (!g_bp_nodes) return -9999999.0f;
+        for (int i = 0; i < g_gbsp_node_count; i++) {
+            const GbspNode *n = &g_gbsp_nodes[i]; BpNode *b = &g_bp_nodes[i];
+            memcpy(b->p, n->p, sizeof b->p);
+            b->left = n->left; b->right = n->right;
+            b->count = n->leaf ? n->count : -1;
+            b->tris = n->leaf ? g_gbsp_refs + n->start : NULL;
+        }
+        g_bp_src = g_gbsp_nodes; g_bp_count = g_gbsp_node_count;
+    }
+    BpProfile prof;
+    float h = bprof_ground(g_bp_nodes, g_bp_count, bp_tri, NULL, axis, P, r, &prof);
+    if (surface) *surface = prof.surface;
+    return h;
+}
+
+/* (1306) HH_GVERT_DUMP=<file>: once, on the first ground probe (the objects
+ * exist by then), the raw POIN arrays of every registry entry a ground
+ * triangle names -- what *0x8c2d3030[i]+0x24 points at on the DC -- for the
+ * profile bench (recomp t_prof).  "reg i n count welt flag pos x y z", then
+ * one "%08x %08x %08x" line per vertex, in WORLD coordinates (as
+ * ground_tri_world sees them). */
+static void ground_vert_dump(void)
+{
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    const char *dp = getenv("HH_GVERT_DUMP");
+    FILE *df = dp ? fopen(dp, "w") : NULL;
+    if (!df) return;
+    int maxreg = -1;
+    for (int k = 0; k < g_ground_count; k++) if ((int)g_ground_tris[k].obj_index > maxreg) maxreg = g_ground_tris[k].obj_index;
+    for (int r = 0; r <= maxreg; r++) {
+        const AswRegEntry *e = asw_registry_entry(r);
+        const GameObject *o = (e && e->obj_index >= 0) ? objman_get(objman_get_global(), e->obj_index) : NULL;
+        const AOBModel *m = o ? o->aob_model : NULL;
+        int n = m ? m->vertex_count : 0;
+        fprintf(df, "reg %d n %d welt %d pos %g %g %g\n", r, n, o ? ((o->flags & OBJ_FLAG_USE_WORLD_MATRIX) ? 1 : 0) : -1,
+                o ? o->pos[0] : 0.0, o ? o->pos[1] : 0.0, o ? o->pos[2] : 0.0);
+        for (int k = 0; k < n; k++) {
+            /* world, the same transform as ground_tri_world() */
+            const AOBVertex *v = &m->vertices[k]; float w[3];
+            if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+                const float *M = o->world_matrix;
+                w[0] = v->x * M[0] + v->y * M[4] + v->z * M[8]  + M[3];
+                w[1] = v->x * M[1] + v->y * M[5] + v->z * M[9]  + M[7];
+                w[2] = v->x * M[2] + v->y * M[6] + v->z * M[10] + M[11];
+            } else { w[0] = v->x + o->pos[0]; w[1] = v->y + o->pos[1]; w[2] = v->z + o->pos[2]; }
+            uint32_t b[3]; memcpy(&b[0], &w[0], 4); memcpy(&b[1], &w[1], 4); memcpy(&b[2], &w[2], 4);
+            fprintf(df, "%08x %08x %08x\n", b[0], b[1], b[2]);
+        }
+    }
+    fclose(df);
+    fprintf(stderr, "[asw] HH_GVERT_DUMP: %d Registereintraege nach %s\n", maxreg + 1, dp);
+}
+
 int asw_ground_probe_normal(float x, float y_from, float z, float *out_y, int *out_surface,
                             float out_normal[3])
 {
+    if (g_ground_count > 0) ground_vert_dump();
     /* (1271) the DC's own descent (FUN_8c077d9c) by default; HH_GROUND_TREE=0
      * = every ground triangle, the old way */
     static int tree = -1;

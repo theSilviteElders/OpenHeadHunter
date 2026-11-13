@@ -71204,3 +71204,13 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Kampftest 10 Treffer, Regression 11/15/27 err=0.
 
 **Offen:** ein Treppen-/Kantentest mit echter Laufstrecke (der Bogenlauf in HQ_3 kommt nicht vom Start weg). Und die Gegner: Sie haben ihren eigenen Bodenweg (FUN_8c0fb6f0, 0x8c0fb772), der Port nutzt für sie noch den alten.
+
+## (1285) Vorarbeit Gegnerhöhe: zwei ROM-Wege, beide nur GBSP; der Leser von KI+0x30c fehlt noch
+
+- **Gegner ohne KI-Objekt** (gegner+0x20 == 0; Gegnertakt FUN_8c058dce, 0x8c058ea0..0x8c058ed4): y = FUN_8c077d9c(gegner+0x5c) + obj+0x1c0. Dann gegner+0x60 → obj+0x24. Unmittelbar davor läuft der Laufkörper FUN_8c044f08 (1274).
+- **Mit KI-Objekt** (FUN_8c0fb6f0, 0x8c0fb768..0x8c0fb776): KI+0x30c = FUN_8c0791f2(matrix), also der GBSP-Boden unter der Matrix. Genullt im Konstruktor (0x8c0faef6).
+- **Leser von KI+0x30c nicht gefunden:**
+  - `mov.w 0x30c` steht außer an diesen beiden Stellen nur im Heldencode (0x8c1011d2, 0x8c108b9c, 0x8c10b14c). Das KI-Objekt teilt wohl den Aufbau des Heldenkontexts (FUN_8c1000c8 nullt +0x30c..+0x328 bei beiden).
+  - `find_field_reads.py --seed 32 --offset 0x30c` (Basis gegner+0x20): 0 Treffer.
+  - Nächster Versuch: als Basis das r4 der KI-Takt-Funktionen (FUN_8c0faa0c, die Klassenmodule 0x8c06877c / 0x8c06bb00 / 0x8c06e448 / 0x8c061114) verfolgen statt gegner+0x20.
+- **Port:** Gegner laufen noch über `objman_ground_snap_object` (`.ACT` + GBSP, Stufe 50). Für beide ROM-Wege ist die Quelle nur GBSP. Bauen erst mit belegtem Leser (Sturzschwelle? Versatz?).

@@ -71695,3 +71695,19 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - 40 Abhebungen in 100 s, meist **Hüpfer von 1–7 Einheiten an Kuppen**. Die 1/3-Glättung läuft nach; im ROM hält die Feder FUN_8c0f2de0 das Rad zusätzlich am Boden, und die fehlt hier. Landeklänge dabei 0,02–0,05.
   - Kontrollarm `HH_BIKE_AIR_ROM=0`: 0 Abhebungen. Regression 11/15/27: err=0.
 - **Offen:** die Feder FUN_8c0f2de0, zwei Räder mit eigenem Kontakt (Flagge vorn satz+0x16c, hinten +0x170), der Nickwinkel in der Luft aus den Radpositionen (FUN_8c0f8d9c) und die Einfederung satz+0x64/0x68 (Funken hinten).
+
+## (1308) Zwei Räder statt eines Kontaktpunkts; der Nickwinkel kommt aus den Radhöhen
+
+- **ROM:**
+  - Vorderrad: satz+0x84/+0x88, Flagge +0x16c, r 27,26, Kontakt bei Spalt < 0,01 (0x8c0f73d6).
+  - Hinterrad: satz+0x90/+0x94, Flagge +0x170, r 30,65, Kontakt bei Spalt < 0,1 (0x8c0f77ba).
+  - Die Fahrzeugmatrix entsteht aus den zwei Radpunkten (FUN_8c0f8d9c → FUN_8c098b88).
+- **Gebaut** (`BkWheel g_wh[2]` in `bike.c`): Jedes Rad hat Höhe, vy und Luftflagge mit den Regeln aus (1307). Vorn liegt es bei +75,5, hinten bei −74 auf der Fahrtachse.
+  - Der Fahrer sitzt auf der Verbindungslinie (Anteil 74/149,5 vom Hinterrad). Der Nickwinkel ist atan2(y_vorn − y_hinten, 149,5), auch in der Luft.
+  - Springt die Fahrerhöhe um mehr als 0,5 (Absetzen), wandern die Räder mit und starten in der Luft. Beim Aufsteigen (API[215]) starten sie neu.
+- **Gemessen:**
+  - Start S14_FA: freier Fall −2,45/−4,91/−7,36 … je Takt, Landung mit Fall 368/s, Landeklang 0,12.
+  - Rampe: Nick −9,20° (vorher −9,19°), danach eben 0,00°.
+  - LICENCE_C01 (`HH_BIKE_TEST=7`): **10 Abhebungen statt 40** in 100 s. Wandkontakte 591, erster Treffer 179 km/h bei a 0,72 (vorher 0,71).
+  - Regression 11/15/27: err=0. Kontrollarm wie gehabt `HH_BIKE_AIR_ROM=0`.
+- Offen: die Einfederung satz+0x64/0x68 und der Federweg als Kontaktbedingung (0x8c0f7936: Kontakt, solange Federweg S[0xe0] > nötige Streckung S[0xe4]). Erst damit kommen die Funken hinten.

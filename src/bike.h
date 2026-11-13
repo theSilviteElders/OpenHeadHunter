@@ -39,6 +39,7 @@ void bike_set_vehicle(int handle);          /* API[215] */
 void bike_hud_show(int on);                 /* API[213] */
 int  bike_active(void);
 int  bike_col_rom(void);                   /* (1297) the ROM's vehicle body owns the walls */
+int  bike_air_rom(void);                   /* (1307) HH_BIKE_AIR_ROM=0: no jumps, the ground snap carries the bike */
 int  bike_score_rom(void);                 /* (1299) HH_BIKE_SCORE=0: no skill-point award/penalty */
 int  bike_vehicle_handle(void);             /* (869) API[215]s Griff, -1 = keins */
 

@@ -71674,3 +71674,24 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
 - **Gemessen** (S14_FA, Rampe, `HH_BIKE_TEST=5:8650:-32600:4.712389`): Gerade und Rampe gleich mit dem alten Weg (−9,19° gegen −9,18°). An der Rampenkante −24,94° gegen −24,72°, der Kreis rundet ab.
   - LICENCE_C01 (`HH_BIKE_TEST=7`) verläuft wie zuvor. Regression 11/15/27: err=0.
 - Nächster Schritt laut Bauplan (1305): die Radgeschwindigkeiten satz+0x84/0x90 mit Schwerkraft und Kontakt (0x8c0f74c0..0x8c0f7aa0). Erst damit kann das Motorrad abheben.
+
+## (1307) Das Motorrad kann abheben: Vertikalbewegung nach der ROM-Radgeschwindigkeit, ein Kontaktpunkt (Näherung), `HH_BIKE_AIR_ROM`
+
+- **ROM, gelesen** (Fahrertakt FUN_8c0f2ff4, 30 Takte/s, Schritt je Takt = km/h / 1,08 über 0x8c2e1544):
+  - **Am Boden** (0x8c0f6008..0x8c0f60bc, vorn 0x8c0f5da4..0x8c0f5e0e): nächster Punkt = Rad + waagerechter Schritt. vy_Boden = FUN_8c0f9058(nächster Punkt) − y; vy = vy_alt + (vy_Boden − vy_alt)/3, also satz+0x94 bzw. +0x88.
+  - **In der Luft** (0x8c0f3594..0x8c0f3626, hinten 0x8c0f374c..0x8c0f37b8):
+    - Steigwinkel asin(vy/|v|) > 0,349 (20°) → vy = 0,3639702·|v_waagerecht|.
+    - Dann vy −= G_8c2e1550 = Masse·4,91/800·2 = **2,455 je Takt**.
+  - Am Boden addiert FUN_8c0f2de0 eine Federkraft und dämpft gegen satz+0x94 (0x8c0f3678..0x8c0f36a0). Kontakt herrscht bei Spalt < 0,1 (hinten 0x8c0f77ba) bzw. < 0,01 (vorn 0x8c0f73d6); dann wird auf den Boden gesetzt.
+  - Die Radpunkte sind die Radknoten des Modells (FUN_8c0f9588, Knoten satz+0x230/+0x244) minus Radius (0x8c0f51f6/5204).
+- **Gebaut** (`bike_vertical()` in `bike.c`), mit **einem** Kontaktpunkt am Fahrer statt zwei Rädern und ohne Feder FUN_8c0f2de0:
+  - Glättung am Boden, Schwerkraft und Steigwinkelgrenze in der Luft wie oben. Kontakt bei y ≤ Boden + 0,1, Boden über `asw_wheel_ground` (r 30,65).
+  - Der Bodenschnapp des Fahrers ist während der Fahrt aus (`object.c`).
+  - In der Luft hält das Motorrad seinen Nickwinkel. Die Fallgeschwindigkeit geht als `phys_vel_y` an Sprungpose und Landeklang (1303).
+- **Gemessen:**
+  - S14_FA (`--ahf-index 52`, `HH_BIKE_AIR_TRACE=1`): Am Rampenende hebt das Motorrad mit vy −29/Takt ab, landet 16 Einheiten tiefer, Landeklang 0,29.
+  - Beim Spielstart fällt es aus der Spawnhöhe (−319 → −352, Landeklang 0,19). **Der Landeklang aus (1303) spielt damit zum ersten Mal.**
+  - LICENCE_C01 (`HH_BIKE_TEST=7`): 591 Wandkontakte gegen 588 im Kontrollarm, erster Treffer gleich (179 km/h, a 0,71).
+  - 40 Abhebungen in 100 s, meist **Hüpfer von 1–7 Einheiten an Kuppen**. Die 1/3-Glättung läuft nach; im ROM hält die Feder FUN_8c0f2de0 das Rad zusätzlich am Boden, und die fehlt hier. Landeklänge dabei 0,02–0,05.
+  - Kontrollarm `HH_BIKE_AIR_ROM=0`: 0 Abhebungen. Regression 11/15/27: err=0.
+- **Offen:** die Feder FUN_8c0f2de0, zwei Räder mit eigenem Kontakt (Flagge vorn satz+0x16c, hinten +0x170), der Nickwinkel in der Luft aus den Radpositionen (FUN_8c0f8d9c) und die Einfederung satz+0x64/0x68 (Funken hinten).

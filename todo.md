@@ -71303,3 +71303,31 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
   3. Die Fehlerfunktion FUN_8c04ca44 kehrt nicht zurück; ein weicher Haken hilft nicht.
 - Der AOB-Lader 0x8c0bfd46 gibt den **Typindex** zurück (SPIDER_COLL: 0x48), nicht das Modell. Die Typtabelle G_8c24dab8 füllt erst FUN_8c09934a; auf dem Prüfstand ist sie leer.
 - **Nächster Versuch:** im Lader den Schreiber von Modell+4 statisch suchen (FUN_8c0bfd46 und seine Tag-Handler) oder FUN_8c09934a auf dem Prüfstand nachziehen.
+
+## (1290) Motorrad-Kollision: der Hüllenhalter ist der GLOBALE Satz 0x8c148cec, die Hülle sind 9 feste Punkte im Code
+
+**Korrektur zu (1289):**
+- Aufrufstelle 0x8c04d870..0x8c04d884: FUN_8c0406c8(*0x8c2e1570), dann FUN_8c044df4(_col, *0x8c2e1570), und das ruft FUN_8c044854(_col, objekt, **0x8c148cec**). Der Lift hatte die Rahmenversätze wegen `push r14` um eins verschoben.
+- Der Halter mit Tor +0x1e3, Quelle +4 und Ziel +8 ist also **nicht das GameObject**, sondern der globale Satz 0x8c148cec. Das Objekt *0x8c2e1570 liefert nur die Matrix (obj+8).
+- Der Widerspruch „Modell+4 als Zeiger gegen Modell+6 als u16“ aus dem Nachtrag ist damit gegenstandslos.
+
+**Die Hülle** (Aufbau 0x8c042f94..0x8c0430de, Abbau 0x8c043306):
+- G_8c148cf0 = FUN_8c0a0364(9) (Quelle), G_8c148cf4 = FUN_8c0a0364(9) (Weltpunkte).
+- Je Punkt FUN_8c0a78a2(v, fr4 = x, fr5 = y, fr6 = z); die Literale stehen bei 0x8c04309c..0x8c0430d8:
+
+| # | x | y | z |
+|---|---|---|---|
+| 0 | −38 | 50 | 103 |
+| 1 | 0 | 50 | 110 |
+| 2 | 21 | 50 | 94 |
+| 3 | 27 | 50 | 62 |
+| 4 | 28 | 50 | −67 |
+| 5 | 7 | 50 | −100 |
+| 6 | 0 | 50 | −105 |
+| 7 | −7 | 50 | −100 |
+| 8 | −28 | 50 | −67 |
+
+- Ein ebener Umriss auf Höhe 50, etwa 215 lang und 56 breit. Vorn links steht ein einzelner Punkt (−38, 103), wo rechts zwei liegen (21/94, 27/62); so steht es im ROM.
+- Danach wird *0x8c2e1570 nach 0x8c148cf8 kopiert (0x8c0430e2..0x8c0430ee).
+
+**Weiter:** FUN_8c045092 (Kontakte der Weltpunkte gegen `_col`) und FUN_8c041114 (Herausdrücken) lesen. Die Punkte gehen durch die Teilschritt-Matrix (FUN_8c0cd164), also ist die Hülle eine wandernde Punktwolke, kein Kugelzug.

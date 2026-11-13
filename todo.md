@@ -71422,3 +71422,22 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - Fertig und geprüft: Hülle (1290), Polygonschnitt (1293), Kontakte (1294).
 - Gegliedert: Auflöser (1292), Aufrufer und Winkel (1295).
 - Zu lesen: die fünf Helfer des Auflöser-Rückfalls (FUN_8c040ecc/0e18/0f28/0d04/0fa6) und die Matrixinterpolation (FUN_8c01174c slerp mit negiertem w).
+
+## (1296) KORREKTUR zu (1292): Die Geradenwege in FUN_8c041114 sind toter Code; der Auflöser ist eine Halbierung entlang der Normalensumme
+
+**Erreichbarkeit:**
+- Der Einstieg springt sofort von 0x8c041146 nach 0x8c0416c4 (`bra`).
+- In den Block 0x8c04114a..0x8c0416b0 (Einzelgerade, Paarschnitte, 40er-Grenze aus dem Nachtrag zu (1292)) führt **kein** Sprung aus der Funktion, und `--find-calls 0x8c04114a` findet 0 Aufrufer. Diese Wege sind tot.
+
+**Der wirkliche Auflöser** (0x8c0416c4..0x8c04182a):
+1. v = FUN_8c040ecc(kontakte, n), die Summe der Kontaktnormalen. Die Sätze sind beim Sammeln negiert (0x8c044af4..), zeigen also von der Wand weg. Bei |v|² < 0,01 (0x8c04178c) wird (0,0,0) zurückgegeben.
+2. FUN_8c040e18(kontakte, n) = **0**, wenn für ein Paar i ≠ j eine Ecke von j mehr als **+1** vor der Ebene von i liegt (gegenläufige Wände, Klemme); dann (0,0,0). Sonst **1**, auch bei einem einzelnen Kontakt (0x8c040e7e / 0x8c040eba).
+3. |v| wird auf **90** gesetzt (FUN_8c0114e0, Literal 0x8c041790). Grenzen u = 0, o = 1 (0x8c04171a/0x8c04171c).
+4. **10 Schritte** (0x8c0417ac): m = (u + o)·0,5; die Hülle (Kopie FUN_8c0a044a) wird um v·m verschoben (FUN_8c040f28/0d04). Trifft sie einen Kontakt (FUN_8c040fa6 → FUN_8c03e308), wird u = m, sonst o = m.
+5. Ergebnis = v·o, Länge + 1 (FUN_8c0114c2/0114e0), dann + Ziel. Ist o == 1,0 geblieben, (0,0,0).
+
+**FUN_8c03e308(A, B)** (Kontaktsätze: Ebene, Eckenliste +0x10): Jede Kante von A gegen die Ebene von B (FUN_8c097120); liegt der Schnittpunkt in B (FUN_8c03e2de, der Vorzeichentest FUN_8c0a064a), ist es ein Treffer. Dann dasselbe umgekehrt mit den Kanten von B gegen A. Die Hülle muss dafür als Satz vorliegen (FUN_8c040fa6 baut ihn über FUN_8c03e054).
+
+**Mit (1295):** Der Aufrufer verwirft den Teilschritt bei (0,0,0) oder wenn nach dem Auflösen noch Kontakte bleiben. Das Motorrad wird also **höchstens 91 entlang der Normalensumme** herausgeschoben, sonst bleibt es auf der vorigen Teilschrittposition.
+
+**Für den Bau fehlt nur noch:** FUN_8c097120 (Strecke gegen Ebene), FUN_8c03e054 (Satz aus Polygon) und FUN_8c040ecc (Summe; Normierung?) im Detail; dann `act_vehicle.c` mit Prüfstandtest gegen FUN_8c044854 als Ganzes.

@@ -71441,3 +71441,19 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 **Mit (1295):** Der Aufrufer verwirft den Teilschritt bei (0,0,0) oder wenn nach dem Auflösen noch Kontakte bleiben. Das Motorrad wird also **höchstens 91 entlang der Normalensumme** herausgeschoben, sonst bleibt es auf der vorigen Teilschrittposition.
 
 **Für den Bau fehlt nur noch:** FUN_8c097120 (Strecke gegen Ebene), FUN_8c03e054 (Satz aus Polygon) und FUN_8c040ecc (Summe; Normierung?) im Detail; dann `act_vehicle.c` mit Prüfstandtest gegen FUN_8c044854 als Ganzes.
+
+**Nachtrag (1296), die letzten Bausteine:**
+- **FUN_8c040ecc(&v, sätze, n):** reine Summe der Satznormalen (+0..+8 je 20 Bytes), **ohne** Normierung.
+- **FUN_8c097120(a, b, p0, n)** (Strecke gegen Ebene): b −= a; n·b == 0 → 0; t = n·(p0 − a) / n·b; t < 0 oder t > 1 → 0; sonst b = a + t·b, Rückgabe 1. In FUN_8c03e308 ist p0 die erste Ecke des anderen Satzes, n dessen Normale, und der Schnittpunkt geht in den Innentest FUN_8c03e2de.
+- **FUN_8c03e054(satz, polygon):** n = unit(FUN_8c096814(v0, v1, v2)), d = −n·v0 (FUN_8c0114ac), Ecken = Kopie (FUN_8c0a044a).
+- **Kontaktfilter beim Sammeln** (FUN_8c044854 0x8c044a74..0x8c044bd4): Hüllsatz = FUN_8c03e054(Welthülle) → r15+48. Je Kontaktpolygon ein Satz (FUN_8c03e0d8). Normale **und d negiert** (0x8c044af4..0x8c044b66). Behalten nur, wenn FUN_8c03e308(Hüllsatz, Satz) ≠ 0, sonst freigeben (FUN_8c03e1f8).
+
+**Bauplan `act_vehicle.c`** (alles gelesen):
+1. Hülle (1290) durch die Teilschrittmatrix.
+2. `actp_tree_contacts` (1294).
+3. Sätze + Filter FUN_8c03e308.
+4. Auflöser (1296: Summe → Klemmtest → |v| = 90 → 10 Halbierungen → v·o·(1 + 1/|v·o|) + Ziel).
+5. Neu sammeln: übrig oder (0,0,0) → Teilschritt verwerfen.
+6. Nach den Teilschritten: Winkel (1295) → `bike_impact_damping`.
+
+Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorzeichen der Normalen), am besten direkt auf dem Prüfstand gegen das Ganze (FUN_8c044854 mit einem Testobjekt) zu klären.

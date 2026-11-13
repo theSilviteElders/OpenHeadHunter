@@ -71607,3 +71607,22 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Wie schon in (913) offen: das Auf- und Absetzen der Räder (satz+0x16c/+0x170) und damit Sprünge.
 - **Archivindizes**, nebenbei ermittelt: 45 LICENCE_C01, 47 C03, 48 C04, 49 S01_04_MOVIE, 50 S06_13_MOVIE, 51 S14_AP_OUT, **52 S14_FA**, 53 S21_AP_OUT, 54 S21_FA, 55 S23_MOVIE, 56 S26_AP_OUT, 57 S26_FA.
 - Ebenfalls nicht gebaut: die Funken hinten „PS sparks rear“ (0x8c0f5c6c). Sie zünden bei −0,1396 + 0,3142·satz+0x68 > 0,115, also bei einer Einfederung satz+0x68 > 0,81 nach harter Landung (0x8c0f7a0e). Der Port hat keine Federung.
+
+## (1304) Rauchpause mit Wegstrecke und Kamerabezug (0x8c0f7cba..0x8c0f7e26); Vorarbeit Radmodell für Sprünge
+
+- **Rauchpause, genau gelesen:**
+  - Neu geladen wird sie nur im Takt eines Starts (S[0x180] ≠ 0, 0x8c0f7cb2).
+  - P = FUN_8c0f9588(Motorrad, satz+0x240, 3), ein Punkt am Motorrad. d = P − satz+0xec, wobei satz+0xec der **Punkt des letzten Starts** ist. Das ist kein Geschwindigkeitsvektor, wie (1302) annahm.
+  - k = min(1, |d|/23). a = max(0, (|unit(d) · Achse der aktiven Kamera *0x8c148848 (FUN_8c09ae84)| − 0,4)·1,667).
+  - Pause = int(max(5a, 7(1 − k))) + 1; danach satz+0xec = P.
+- **Port:** Für P nimmt er die Position des Motorradobjekts, für die Kameraachse die Richtung Auge (`pos_audio_listener`) → Motorrad.
+- **Gemessen** (Sand, festgefahren, `HH_BIKE_TEST=7`): Pause 5–6 Takte bei 6–7 Einheiten Weg und Blickwert 0,58–0,66. Vorher galt immer 8.
+- **Vorarbeit Radmodell** (für Sprünge, Landeklang (1303) und Funken hinten):
+  - satz+0x16c = Vorderrad in der Luft, satz+0x170 = Hinterrad in der Luft. Gesetzt werden sie aus S[0x188]/S[0x184] bei 0x8c0f828a/0x8c0f829c, gelöscht bei Bodenkontakt (0x8c0f75e4/0x8c0f794c).
+  - satz+0x84 ist die Geschwindigkeit des Vorderrads, satz+0x90 die des Hinterrads; **satz+0x94 ist dessen vy**, also der Landeklang-Wert. Bei 0x8c0f7c8e/7c9c werden beide genullt.
+  - Je Rad: Vorhersage = Punkt + Geschwindigkeit, FUN_8c0798b0, dann FUN_8c0f939c(satz, Geschwindigkeit, &Luftflag, Radius 30,65 / 27,26).
+    - FUN_8c0f939c läuft über die Kanten eines **2D-Bodenprofils** (0x8c240308.., Anzahl G_8c240304) und prüft Steilheit > 0,9. Ist dot·Tempo-Anteil > 0,1, gilt das Rad als in der Luft; sonst bremst es das Tempo mit 1 − x² ab.
+    - Boden = FUN_8c0f9058(Punkt, Radius). Spalt < 0,1 bedeutet Kontakt; dann federt es ein (satz+0x64 vorn, satz+0x68 hinten, Grenze G_8c2e1514).
+  - Konstanten: G_8c2e1520 = 2,455/(Hz/2)·Masse/10 = 1,637; G_8c2e1550 = Masse·4,91/800·2 = 2,455.
+  - Das ist ein eigenes Teilsystem; der Port schnappt das Rad stattdessen auf den Boden. Nicht gebaut.
+- Regression 11/15/27: err=0.

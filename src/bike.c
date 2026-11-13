@@ -172,6 +172,64 @@ int bike_col_rom(void)
  *       x = 10 + 10 (1 - a)(dv - 100)/(vmax - 100)
  * vmax = G_8c2e1500 (274); dv is read BEFORE the stop zeroes the speed.
  * HH_BIKE_SCORE=0 is the control arm (also for the award in bike_drive.c). */
+/* (1307) HH_BIKE_AIR_ROM=0: the rider's ground snap carries the bike (no jumps) */
+int bike_air_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_AIR_ROM"); on = !(e && e[0] == '0'); }
+    return on && bike_rom();
+}
+
+/* (1307) The bike's height, after the ROM's wheel velocity (satz+0x90, vy at
+ * +0x94), with ONE contact point at the rider instead of two wheels:
+ *   on the ground (0x8c0f6008..0x8c0f60bc): next = P + horizontal step;
+ *     vy_ground = FUN_8c0f9058(next) - y;  vy = vy + (vy_ground - vy) / 3
+ *   in the air (0x8c0f3594..0x8c0f3626): rise clamped to 20 degrees
+ *     (asin(vy/|v|) > 0.349 -> vy = 0.3639702 * |v_h|), then vy -= G_8c2e1550
+ *     = mass * 4.91 / 800 * 2 = 2.455 per tick
+ *   y += vy; touching = the ground term within 0.1 (0x8c0f77ba) -> y = ground
+ * at the rider's 30 ticks a second; step per tick = km/h / 1.08 (0x8c2e1544).
+ * Not built: the per-wheel spring FUN_8c0f2de0 and the front/rear split. */
+static float g_vy, g_vacc;
+static int   g_air;
+static void bike_vertical(GameObject *player, float dt)
+{
+    float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
+    float ax[3] = { fx, 0.0f, fz };
+    g_vacc += dt * 30.0f;
+    if (g_vacc > 4.0f) g_vacc = 4.0f;
+    int was_air = g_air;
+    float peak = 0.0f;
+    while (g_vacc >= 1.0f) {
+        g_vacc -= 1.0f;
+        float vh = g_drv.v / 1.08f;                                   /* units per tick */
+        float y = player->pos[1];
+        if (!g_air) {
+            float nx[3] = { player->pos[0] + fx * vh, y, player->pos[2] + fz * vh };
+            float gn = asw_wheel_ground(ax, nx, 30.65f, NULL);
+            if (gn > -1000000.0f) g_vy += ((gn - y) - g_vy) / 3.0f;
+        } else {
+            if (g_drv.v > 1.08f * 0.01f && g_vy > 0.3639702f * vh) g_vy = 0.3639702f * vh;
+            g_vy -= 2.455f;
+        }
+        float ny = y + g_vy;
+        float P[3] = { player->pos[0], ny, player->pos[2] };
+        float g = asw_wheel_ground(ax, P, 30.65f, NULL);
+        if (g > -1000000.0f && !(ny > g + 0.1f)) {
+            if (g_air && -g_vy > peak) peak = -g_vy;
+            ny = g; g_air = 0;
+        } else g_air = 1;
+        player->pos[1] = ny;
+    }
+    /* the rider's fall speed feeds the existing jump pose / landing sound
+     * (per second, falling positive) */
+    player->phys_vel_y = g_air ? -g_vy * 30.0f : 0.0f;
+    if (getenv("HH_BIKE_AIR_TRACE") && (g_air || was_air))
+        fprintf(stderr, "[bike] Luft %d: y %.1f vy %.2f/Takt %s\n", g_air, player->pos[1], g_vy,
+                (!g_air && was_air) ? "(gelandet)" : (g_air && !was_air) ? "(abgehoben)" : "");
+    (void)peak;
+}
+
 /* (1306) HH_BIKE_WHEEL_ROM=0: the old point probe under each wheel */
 static int bike_wheel_rom(void)
 {
@@ -1249,6 +1307,8 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         }
     }
 
+    if (bike_rom() && bike_air_rom()) bike_vertical(player, dt);
+
     /* the bike under the rider */
     obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);
     bike->rot[1] = player->rot[1];
@@ -1283,6 +1343,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         g_skid_flag = bike_drive_set_surface(&g_drv, okr ? surf : 0);   /* (916) Bodenart unter dem Hinterrad */
         g_surface = okr ? surf : 0;
         float p = (okf && okr) ? atan2f(yf - yr, BIKE_WHEELBASE) : 0.0f;
+        if (bike_air_rom() && g_air) p = g_drv.pitch;     /* (1307) in the air the bike keeps its pitch */
         if (p > 1.22173f) p = 1.22173f;
         if (p < -1.22173f) p = -1.22173f;
         g_drv.pitch = p;

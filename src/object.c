@@ -706,6 +706,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
         if (spider_pool_owns(i)) continue;      /* the pool moves its spiders itself */
         if (i == player_slot && crate_push_climbing()) continue;   /* (696) the climb clip carries him */
         if (i == player_slot && hero_action_no_collision()) continue;   /* (1042) Held+0x1e3 = 0: door/ladder */
+        if (i == player_slot && bike_active() && bike_air_rom()) continue;   /* (1307) bike.c sets the height */
         /* (699) the room tier (GBSP ground, crate boxes) for characters only */
         int character = (i == player_slot) || asb_enemy_index_for_object(i) >= 0;
         asb_collision_room_tier(character);

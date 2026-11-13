@@ -71214,3 +71214,9 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
   - `find_field_reads.py --seed 32 --offset 0x30c` (Basis gegner+0x20): 0 Treffer.
   - Nächster Versuch: als Basis das r4 der KI-Takt-Funktionen (FUN_8c0faa0c, die Klassenmodule 0x8c06877c / 0x8c06bb00 / 0x8c06e448 / 0x8c061114) verfolgen statt gegner+0x20.
 - **Port:** Gegner laufen noch über `objman_ground_snap_object` (`.ACT` + GBSP, Stufe 50). Für beide ROM-Wege ist die Quelle nur GBSP. Bauen erst mit belegtem Leser (Sturzschwelle? Versatz?).
+
+**Nachtrag (1285), Suche nach dem Leser von KI+0x30c:**
+- Ein Float-Feld liest das SH-4 nur über `fmov @(r0,Rm)` mit r0 = Versatz oder über einen vorher berechneten Zeiger. Beides braucht das Literal 0x30c. Im ganzen Abbild (0x8c010000..0x8c140000) kommt `mov.w 0x30c` nur fünfmal vor: Konstruktor, Schreiber und drei Stellen im Heldencode.
+- Vektorbasen: +0x300/+0x304/+0x308 kommen im KI-Bereich nicht vor, +0x310 nur als eigenes Feld (0x8c068358 ff., 0x8c0fdc58).
+- FUN_8c0faa0c (direkt danach) ist ein Zähler-/Abklingwerk über KI+0xe0..+0x100, ohne Höhe.
+- **Folgerung:** KI+0x30c wird über einen Weg gelesen, den die statische Suche nicht sieht, oder gar nicht (toter Schreiber). Klären lässt sich das nur im laufenden Original: Flycast, Gegner beobachten, Gegnerobjekt-y gegen KI+0x30c (dcpos.py-Methode, (1277)).

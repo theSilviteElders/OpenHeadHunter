@@ -71711,3 +71711,19 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - LICENCE_C01 (`HH_BIKE_TEST=7`): **10 Abhebungen statt 40** in 100 s. Wandkontakte 591, erster Treffer 179 km/h bei a 0,72 (vorher 0,71).
   - Regression 11/15/27: err=0. Kontrollarm wie gehabt `HH_BIKE_AIR_ROM=0`.
 - Offen: die Einfederung satz+0x64/0x68 und der Federweg als Kontaktbedingung (0x8c0f7936: Kontakt, solange Federweg S[0xe0] > nötige Streckung S[0xe4]). Erst damit kommen die Funken hinten.
+
+## (1309) Vorarbeit Federung: die Kontaktbedingung des Hinterrads roh gelesen (0x8c0f77a4..0x8c0f7a26)
+
+- **Spalt** S[0xf0] = FUN_8c0f9058(Rad nach dem Schritt, r 30,65) − y_Rad. y_Rad ist der Radknoten minus Radius (0x8c0f5204).
+- **Federweg** (nur bei Spalt < 0,1, 0x8c0f77b4..0x8c0f77d6): S[0xe0] = satz+0x68·(S[0x154] + 1)·39,02. S[0x154] = |Lenkwinkel/Anschlag|, geglättet (0x8c0f678c).
+- **Nötige Streckung** S[0xe4] = Spalt / S[0x1ac]. S[0x1ac] ist die y-Komponente eines an der Fahrzeugachse gespiegelten Vektors (FUN_8c09ae56, 0x8c0a79e4, 0x8c0a792c), meist nahe −1. Bei S[0x1ac] ≥ −0,001 gilt 1000.
+- **Danach wird satz+0x68 halbiert** (0x8c0f7922).
+- **Kontakt** (0x8c0f792a..0x8c0f7944): Die Profilkante (S[0x184] aus FUN_8c0f939c) ist nicht zu steil, **und** entweder Spalt ≥ 0,1 (das Rad steckt im Boden) oder S[0xe0] > S[0xe4] (die Feder überbrückt die Höhe über dem Boden).
+  - Dann satz+0x170 = 0 und y_Rad += Spalt: **Das Rad wird auf den Boden gezogen, auch wenn es darüber schwebte.** Das verhindert im ROM die kleinen Hüpfer aus (1307)/(1308).
+- **Einfederung beim Kontakt** (0x8c0f795c..0x8c0f7a0e):
+  - fr14 = S[0xe8] + 10·S[0xf8]·((vy_neu − satz+0x94) + Spalt + 2·G_8c2e1520), geklemmt auf [0, G_8c2e1514 = 100] (Initialwert 0x8c0f9ef0).
+  - satz+0x68 += 0,7·(fr14/100 − satz+0x68), nur wenn größer.
+  - S[0xe8] kommt aus der Lastverlagerung satz+0x140 (0x8c0f6622/0x8c0f669e, mit G_8c2e1538 = 10).
+  - **S[0xf8] hat im Fahrertakt keinen Schreiber**: `mov.w 0xf8` steht nur bei 0x8c0f797a und zweimal als Satzversatz satz+0xf8. Vermutlich ein Stapelwert eines gemeinsamen Rahmens oder Rest. Ohne ihn lässt sich die Einfederung nicht berechnen.
+- **Daraus folgt die in (1308) offene Frage:** Ohne Einfederung (satz+0x68 = 0) gilt ein Rad auf ebenem Boden nicht als am Boden. Es fällt einen Takt mit −2,455, steckt dann im Boden und federt ein; ab da hält es der Federweg. Die Lesart ist also plausibel, das Rad pendelt sich ein.
+- **Nicht gebaut:** Dafür fehlt S[0xf8]. Zu klären am Prüfstand (FUN_8c0f2ff4 als Ganzes ist zu groß) oder in Flycast (satz+0x68 = 0x8c2e15d4 bei der Fahrt mitlesen).

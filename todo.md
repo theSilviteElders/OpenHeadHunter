@@ -71567,3 +71567,28 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Kontrollarm `HH_BIKE_KICK=0`: weder Funken noch Lenkerschlag, Verlauf wie in (1300).
   - Regression 11/15/27: err=0.
 - Ungeprüft: Die Richtung des Lenkerschlags hängt an der Vorzeichenwahl von `bike_drive` (Lenkwinkel gegen Weltdrehung), nicht gegen das Original gemessen. Der Rutschzweig unter 0,9 und unter 50 km/h hat im ROM keine Funken.
+
+## (1302) Rauch, Staub und Spritzer je Bodenart gebaut (FUN_8c0f2ff4 0x8c0f5340..0x8c0f5c84), `HH_BIKE_SURFACE_FX`
+
+- **Zwölf Emitter am Motorrad** (FUN_8c0f9ae8..0x8c0f9c02, satz+0x1cc..0x1f8): PS Grass Smoke, PS Grass Debris, PS Grass Stones, PS Sand Debris, PS Sand Smoke, PS Asphalt Smoke, PS sparks left/rear/right, PS Wood Smoke, Water_Splash_1, Water_Splash_2.
+- **Zufluss** satz+0x150, gleich gebaut wie der Rutschklang (0x8c0f5340..0x8c0f54d2):
+  - Gas 0, Bremse 1, am Boden: unter 50 km/h (v < 20 ? v/30 : 1 − (v − 30)/50)·0,5; über 150 km/h (v − 150)/100; sonst 0.
+  - In allen anderen Fällen der Schlupf satz+0x148.
+  - in = min(1, x·1,428571); der Zähler wächst um in und bleibt in [0, 80].
+- **Weiche über die Bodenart G_8c240300** (Sprungtabelle 0x8c0f5548):
+  - 1/2 Asphalt: Schlupf > 0,05 und Zähler > 5 → Asphalt Smoke.
+  - 3 Gras: Zähler > 20 → Grass Smoke/Debris (Rate (z − 20)/60) und Grass Stones (Rate 1).
+  - 4 Sand: Zähler > 5 → Sand Smoke + Sand Debris. 6 Holz: Zähler > 5 → Wood Smoke.
+  - 5 Wasser: Tempo > 10 → beide Spritzer, jedes Bild, ohne Wartezeit.
+  - 7..12: keine Teilchen.
+  - Ist die Bedingung nicht erfüllt und in ≤ 0,01, sinkt der Zähler um 2 (G_8c1520e8..f4 = 2,0), nicht unter 0.
+  - Haftung und Rollwiderstand derselben Fälle hatte `bike_drive_set_surface` schon seit (916).
+- **Wartezeit satz+0x154:** Sie läuft je Takt herunter, bei 0 werden die Emitter gestartet und S[0x180] = 1 gesetzt. Danach wird sie neu geladen (0x8c0f7d40..0x8c0f7e26):
+  - Wartezeit = int(max(5a, 7·(1 − min(1, |satz+0xec|/23)))) + 1.
+  - a = max(0, (|Blickachse der aktiven Kamera 0x8c148848 · Richtung| − 0,4)·1,667).
+- **Port-Ersatz:** a = 0, weil kein Kamerabezug gebaut ist; |v| = Tempo je 1/60 s. Die Rate +0x70 der Emitter führt der Port nicht, sie starten nur.
+- **Gemessen** (LICENCE_C01, `HH_BIKE_TEST=7`):
+  - Nach der Wand steckt der Autopilot auf Boden 4 (Sand, Haftung 0,5) mit durchdrehendem Rad fest; der Zähler steht bei 80.
+  - `PS Sand Smoke` (Sprite Sand-Dirt_Smoke) und `PS Sand Debris` (Concrete_Debris) starten 116-mal neu, jeweils nach dem Selbstabschalten.
+  - `HH_BIKE_TEST=1` (Asphalt, Vollgas ohne Rutschen): keine Teilchen.
+  - Kontrollarm `HH_BIKE_SURFACE_FX=0`: 0 Starts. Regression 11/15/27: err=0.

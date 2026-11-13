@@ -71350,3 +71350,18 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 **Damit ist die Motorradkollision:** der ebene Umriss (y 50) aus (1290), je Teilschritt in die Welt gelegt, gegen `_col` geschnitten. Kontakte sind Polygone, deren Ebene ein Schnittpunkt berührt. Danach folgt FUN_8c041114 (Herausdrücken), noch zu lesen.
 
 **Prüfstand-tauglich:** FUN_8c0a0544, 0616, 08b6 und 045092/045288 kommen ohne Spielzustand aus, nur Baum und Polygon. Sie lassen sich wie `t_slides` gegen eine Port-Fassung stellen; der Polygonsatz ist {u32 Anzahl, Zeiger auf Punkte}, angelegt mit FUN_8c0a0364.
+
+## (1292) Motorrad-Auflöser FUN_8c041114: ebene Halbebenen in XZ (Gliederung, noch nicht gebaut)
+
+**FUN_8c041114** (0x8c041114..0x8c04182a; 4 Register- und 8 Stapelargumente, Aufruf 0x8c044c04 mit (&neu, &alt, baum+8?, Kontaktsätze, Anzahl)):
+1. **Geraden** (0x8c04114a..0x8c0411f6): Je Kontakt i aus dem Satz (20 Bytes: n, d, Ecken) die XZ-Gerade L_i = (nx, nz)/|(nx, nz)| (`fsrra`), d_i = (d + ny·Höhe)/|…|. Die Höhe stammt aus S[0x204][4][4], dem y der Hülle (50).
+2. **Eindringtiefe** (0x8c0411fe..0x8c0412f2): Je Gerade das Minimum von L_i·(Ziel − Hüllpunkt) über alle Hüllpunkte (fr15); die Gerade wird um diese Tiefe verschoben.
+3. **Zieltest** (0x8c041310..0x8c0413b2): s_i = L_i·Ziel + d_i für alle i; ist keiner < 0, gilt Ergebnis = Ziel (memcpy).
+4. **Sonst** (ab 0x8c0413b6): Suche über Geradenpaare (r13 ≠ r14) nach einem Schnittpunkt, der alle anderen Halbebenen bis −0,1 erfüllt (0x8c04145c); weiter bis 0x8c04182a, noch nicht gelesen.
+
+**Stand der Motorradkollision:** Hülle (1290), Kontakte (1291) und die Gliederung des Auflösers sind gelesen. Für den Bau fehlen der Rest von Schritt 4 sowie die Rolle des zweiten Durchlaufs in FUN_8c044854 (0x8c044c2e..: nach dem Auflösen neu sammeln und prüfen, ob die Kontaktliste leer ist).
+
+**Plan:**
+1. FUN_8c0a0544/0616/08b6 und FUN_8c045092/045288 als Port-Fassung (z. B. `act_poly_clip.c`) mit Prüfstandtest gegen das ROM (Baum + zufällige Polygone).
+2. FUN_8c041114 vollständig lesen, nachbauen und auf dem Prüfstand testen.
+3. In `bike.c` hinter einem Kontrollarm einsetzen und den 150er-Strahl ersetzen.

@@ -71457,3 +71457,28 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 6. Nach den Teilschritten: Winkel (1295) → `bike_impact_damping`.
 
 Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorzeichen der Normalen), am besten direkt auf dem Prüfstand gegen das Ganze (FUN_8c044854 mit einem Testobjekt) zu klären.
+
+## (1297) Fahrzeuglöser GEBAUT: `act_vehicle.c` am Prüfstand gleich, in `bike.c` hinter `HH_BIKE_COL_ROM`
+
+- **FUN_8c096814(a, b, c, out) = (b − a) × (c − a)**, gemessen mit bekannten Punkten (`BENCH_X96=1`: (0, x, z) ergibt (0, −1, 0)).
+- Neu: `src/act_vehicle.c/.h`. `ActRec` ist der 20-Byte-Kontaktsatz {n, d, Polygon}.
+  - `actv_rec_from_poly` = FUN_8c03e054;
+  - `actv_inside` = FUN_8c0a064a (Kreuzprodukte um den Punkt, alle gleichsinnig mit dem ersten);
+  - `actv_recs_cross` = FUN_8c03e308 (Kanten von A gegen B, dann umgekehrt; Strecke-Ebene FUN_8c097120);
+  - `actv_resolve` = FUN_8c041114 (nur der lebende Weg aus (1296));
+  - `actv_contacts` = Sammeln + negieren + filtern (0x8c044a74..);
+  - `actv_substep` = ein Teilschritt mit Nachprüfung (0x8c044c52).
+- **Prüfstand `BENCH_VRES=1`** (`t_vres`, 11 `_col`-Bäume, 3300 Lagen):
+  - Hüllsatz 3300/3300 gleich;
+  - Satztest **21 776/21 776** gleich, 3225 davon Treffer, also nicht einfarbig;
+  - Auflöser **2100/2100** gleich (max 0,002; Null in ROM und Port je 1337).
+  - Kontrollarm `BENCH_BREAK=1`: 763 Abweichungen.
+- **Teilschrittschleife** (0x8c04486e..0x8c044a28): Δ = (Endposition − Startposition)/10; die Matrix beginnt bei der Startlage. Je Teilschritt: Translation += Δ, also **vom aufgelösten Stand aus**, und Drehung = slerp(Start, Ende, i/10).
+- **Port** (`bike_col_sweep`, `bike.c`): 10 Teilschritte, Gier linear zwischen alt und neu, Hülle über `obj_local_to_world`. Kontakt ohne Lösung → voriger Stand. `object.c` überspringt für den Fahrer auf dem Motorrad die eigene Wandprüfung. `HH_BIKE_COL_ROM=0` = alter Weg, `HH_BIKE_COL_TRACE=1` = Kontaktzeilen.
+- **Gemessen** (LICENCE_C01, `--ahf-index 45`):
+  - `HH_BIKE_TEST=1` (frontal): Neuer und alter Weg halten an derselben Stelle (x 21060), mit gleicher Dämpfungsfolge 3125 → 1562 → 781 …
+  - `HH_BIKE_TEST=7` (Autopilot): Beide erreichen Checkpoint 0–2 zur gleichen Zeit (11,83 / 14,37 / 18,1 s). Neu kommen streifende Kontakte dazu: um 1–25 herausgeschoben, ohne Tempoverlust (z. B. bei (−16996, −36158)). Der alte Strahl sah die nicht.
+  - Regression 11/15/27: err = 0.
+- **Noch nicht ROM-treu:**
+  1. Der Aufprallwinkel kommt weiter aus dem 150er-Strahl. Der ROM-Weg aus (1295) ist erst zu lesen: dort entscheidet richtung·vorn > 0 über den Tempozweig, und 0x8c2388f4 ist ein Schubvektor, kein Tempo.
+  2. Die Seitenzuordnung der leicht unsymmetrischen Hülle (−38 gegen +28) folgt der Modellmatrix des Ports, ungeprüft gegen das ROM.

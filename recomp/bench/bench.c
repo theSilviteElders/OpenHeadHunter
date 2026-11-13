@@ -2537,6 +2537,108 @@ static int t_pcont(const char *assets)
     return report("FUN_8c045092 Polygon gegen Baum", (double)(cnt_bad + set_bad), 0, ex);
 }
 
+/* (1297) BENCH_VRES=1: the vehicle resolver pieces of act_vehicle.c
+ * against the ROM -- FUN_8c03e054 (record from the hull), FUN_8c03e308
+ * (record-record test, the contact filter) and FUN_8c041114 (resolver),
+ * fed with the SAME port records so each piece is judged alone. */
+#include "../src/act_vehicle.h"
+static void put_rec(uint32_t ra, uint32_t ph, uint32_t pp, const ActRec *r)
+{
+    put3(ra, r->n); sh4_wf(ra + 12, r->d); WR32(&C, ra + 16, ph);
+    WR32(&C, ph, (uint32_t)r->v.n); WR32(&C, ph + 4, pp);
+    for (int i = 0; i < r->v.n; i++) put3(pp + 12u * (uint32_t)i, r->v.p[i]);
+}
+static int t_vres(const char *assets)
+{
+    static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ec0u, hk_alloc_r4); sh4_hook(0x8c0a1ef4u, hk_free);
+    char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%8==1'", assets);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("Fahrzeugloeser", 1, 0, "find");
+    char path[600], ex[600] = "";
+    long x_true = 0, nrec = 0, rec_bad = 0, nx = 0, x_bad = 0, nres = 0, res_bad = 0, res_zero_r = 0, res_zero_p = 0; double rmax = 0;
+    int per = getenv("BENCH_ACTQ_N") ? atoi(getenv("BENCH_ACTQ_N")) : 300;
+    int brk_on = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+    int tr = getenv("BENCH_VRES_TRACE") ? atoi(getenv("BENCH_VRES_TRACE")) : 0;
+    static ActRec recs[64];
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len) || pt.poly_count == 0) { free(buf); continue; }
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        for (int q = 0; q < per; q++) {
+            uint32_t heap0 = g_heap;
+            const ActPolygon *po = &pt.polys[(int)urand(0, (float)pt.poly_count - 0.01f)];
+            if (po->vert_count < 3) continue;
+            float m[3] = { 0, 0, 0 };
+            for (int w = 0; w < po->vert_count; w++) for (int k = 0; k < 3; k++) m[k] += pt.points[po->indices[w]][k] / po->vert_count;
+            float yaw = urand(0, 6.2831853f), cy = cosf(yaw), sy = sinf(yaw);
+            float base[3] = { m[0] + urand(-120, 120), m[1] + urand(-80, 30), m[2] + urand(-120, 120) };
+            ActPoly P; P.n = 9;
+            for (int i = 0; i < 9; i++) {
+                P.p[i][0] = base[0] + hull[i][0] * cy + hull[i][2] * sy;
+                P.p[i][1] = base[1] + hull[i][1];
+                P.p[i][2] = base[2] - hull[i][0] * sy + hull[i][2] * cy;
+            }
+            uint32_t PA = SCR + 0x2000u, PP = SCR + 0x2100u;
+            WR32(&C, PA, 9u); WR32(&C, PA + 4, PP);
+            for (int i = 0; i < 9; i++) put3(PP + 12u * (uint32_t)i, P.p[i]);
+            /* 1. record of the hull */
+            ActRec hr; actv_rec_from_poly(&hr, &P);
+            { uint32_t ia[2] = { SCR + 0x1100u, PA }; rom_call(0x8c03e054u, ia, 2, 0, 0); }
+            nrec++;
+            { float e = 0; for (int k = 0; k < 3; k++) e = fmaxf(e, fabsf(sh4_rf(SCR + 0x1100u + 4u * (uint32_t)k) - hr.n[k]));
+              e = fmaxf(e, fabsf(sh4_rf(SCR + 0x110cu) - hr.d) * 1e-3f);
+              if (e > 1e-4f) { rec_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "Huellsatz: ROM n (%.4f %.4f %.4f) d %.2f, Port (%.4f %.4f %.4f) d %.2f",
+                  sh4_rf(SCR + 0x1100u), sh4_rf(SCR + 0x1104u), sh4_rf(SCR + 0x1108u), sh4_rf(SCR + 0x110cu), hr.n[0], hr.n[1], hr.n[2], hr.d); } }
+            /* 2. the filter on every raw contact */
+            int idx[256]; int k = actp_tree_contacts(&pt, 0, &P, idx, 256); if (k > 256) k = 256;
+            put_rec(SCR + 0x1200u, PA, PP, &hr);
+            for (int i = 0; i < k; i++) {
+                const ActPolygon *cp = &pt.polys[idx[i]];
+                ActRec r; r.v.n = cp->vert_count > ACTP_MAX ? ACTP_MAX : cp->vert_count;
+                if (r.v.n < 3) continue;
+                for (int j = 0; j < r.v.n; j++) memcpy(r.v.p[j], pt.points[cp->indices[j]], sizeof r.v.p[j]);
+                ActPoly tmp = r.v; actv_rec_from_poly(&r, &tmp);
+                for (int qq = 0; qq < 3; qq++) r.n[qq] = -r.n[qq]; r.d = -r.d;
+                put_rec(SCR + 0x1300u, SCR + 0x1320u, SCR + 0x1400u, &r);
+                uint32_t ia[2] = { SCR + 0x1200u, SCR + 0x1300u }; rom_call(0x8c03e308u, ia, 2, 0, 0);
+                int rx = C.r[0] != 0, px = actv_recs_cross(&hr, &r);
+                nx++; if (rx) x_true++;
+                if (rx != px) { x_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: Satztest ROM %d Port %d", bn, rx, px); }
+            }
+            /* 3. the resolver with the port's filtered records */
+            int n = actv_contacts(&pt, &P, recs, 64);
+            if (n > 0) {
+                for (int i = 0; i < n; i++) put_rec(SCR + 0x4000u + 20u * (uint32_t)i, SCR + 0x5000u + 16u * (uint32_t)i, SCR + 0x8000u + 0x300u * (uint32_t)i, &recs[i]);
+                put3(SCR + 0x1010u, base);
+                uint32_t sp = C.r[15]; C.r[15] -= 4; WR32(&C, C.r[15], (uint32_t)n);
+                uint32_t ia[4] = { SCR + 0x1000u, SCR + 0x1010u, PA, SCR + 0x4000u };
+                rom_call(0x8c041114u, ia, 4, 0, 0);
+                C.r[15] = sp;
+                float ro[3] = { sh4_rf(SCR + 0x1000u), sh4_rf(SCR + 0x1004u), sh4_rf(SCR + 0x1008u) };
+                float po3[3]; int pok = actv_resolve(&P, base, recs, n, po3);
+                if (brk_on && pok) po3[0] += 1.0f;
+                int rok = !(ro[0] == 0 && ro[1] == 0 && ro[2] == 0);
+                nres++; if (!rok) res_zero_r++; if (!pok) res_zero_p++;
+                double d = 0; if (rok && pok) for (int kk = 0; kk < 3; kk++) d = fmax(d, fabs(ro[kk] - po3[kk]));
+                if (d > rmax) rmax = d;
+                if (rok != pok || d > 0.05) {
+                    res_bad++;
+                    if (tr && res_bad <= tr) printf("   %s n %d: ROM %d (%.3f %.3f %.3f) Port %d (%.3f %.3f %.3f) Ziel (%.1f %.1f %.1f)\n", bn, n, rok, ro[0], ro[1], ro[2], pok, po3[0], po3[1], po3[2], base[0], base[1], base[2]);
+                    if (!ex[0]) snprintf(ex, sizeof ex, "%s: Aufloeser ROM %d Port %d, Abstand %.3f", bn, rok, pok, d);
+                }
+            }
+            g_heap = heap0;
+        }
+        act_free(&pt); free(buf);
+    }
+    pclose(pl);
+    printf("   Huellsatz %ld (anders %ld), Satztest %ld (anders %ld, Treffer %ld), Aufloeser %ld (anders %ld, max %.4f; Null ROM %ld Port %ld)\n",
+           nrec, rec_bad, nx, x_bad, x_true, nres, res_bad, rmax, res_zero_r, res_zero_p);
+    return report("Fahrzeugloeser FUN_8c03e054/03e308/041114", (double)(rec_bad + x_bad + res_bad), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2548,6 +2650,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_VRES")) return !t_vres(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PCONT")) return !t_pcont(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PCLIP")) return !t_pclip();
     if (getenv("BENCH_NEAREST")) return !t_nearest(argc > 2 ? argv[2] : "../assets");
@@ -2561,6 +2664,15 @@ int main(int argc, char **argv)
     if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
+        float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };
+        put3(SCR, A); put3(SCR + 16, B); put3(SCR + 32, Cc); put3(SCR + 64, D);
+        { uint32_t ia[4] = { SCR, SCR + 16, SCR + 32, SCR + 48 }; rom_call(0x8c096814u, ia, 4, 0, 0); }
+        printf("FUN_8c096814(0, x, z) = %g %g %g\n", sh4_rf(SCR + 48), sh4_rf(SCR + 52), sh4_rf(SCR + 56));
+        { uint32_t ia[4] = { SCR + 16, SCR + 32, SCR + 64, SCR + 48 }; rom_call(0x8c096814u, ia, 4, 0, 0); }
+        printf("FUN_8c096814(x, z, 2y) = %g %g %g\n", sh4_rf(SCR + 48), sh4_rf(SCR + 52), sh4_rf(SCR + 56));
+        return 0;
+    }
     if (getenv("BENCH_VEC")) {   /* (1241) cross / normalize / sub with known vectors */
         float A[3] = { 1, 0, 0 }, B[3] = { 0, 1, 0 }, V[3] = { 3, 0, 4 };
         put3(SCR, A); put3(SCR + 16, B); put3(SCR + 48, V);

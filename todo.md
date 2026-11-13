@@ -71727,3 +71727,13 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - **S[0xf8] hat im Fahrertakt keinen Schreiber**: `mov.w 0xf8` steht nur bei 0x8c0f797a und zweimal als Satzversatz satz+0xf8. Vermutlich ein Stapelwert eines gemeinsamen Rahmens oder Rest. Ohne ihn lässt sich die Einfederung nicht berechnen.
 - **Daraus folgt die in (1308) offene Frage:** Ohne Einfederung (satz+0x68 = 0) gilt ein Rad auf ebenem Boden nicht als am Boden. Es fällt einen Takt mit −2,455, steckt dann im Boden und federt ein; ab da hält es der Federweg. Die Lesart ist also plausibel, das Rad pendelt sich ein.
 - **Nicht gebaut:** Dafür fehlt S[0xf8]. Zu klären am Prüfstand (FUN_8c0f2ff4 als Ganzes ist zu groß) oder in Flycast (satz+0x68 = 0x8c2e15d4 bei der Fahrt mitlesen).
+
+## (1310) Prüfstand repariert: Die Übersetzung brach bei 400 Funktionen ab; seit (1306) fehlte deshalb ein Teil von libc, und die PPF-Prüfung beendete den Lauf
+
+- **Befund:** Der volle Lauf `./build/bench <rom> ../assets` endete nach t_act mit Exit 2: `[sh4rt] Aufruf von 0x8c13192c: weder uebersetzt noch Haken (PR 8c12fb74)`.
+  - 0x8c13192c ist eine libc-Zahlwandlung im sprintf-Pfad von FUN_8c12fcf0, die t_ppf braucht.
+- **Ursache:** `sh4rec.py` hat `--max 400` als Vorgabe. Mit den zwei Einsprüngen aus (1306) (FUN_8c0798b0, FUN_8c0f9058) erreichte der Lauf 400, und 36 offene Funktionen fielen still weg. Der Hinweis „--max erreicht“ stand nur in der Ausgabe von make.
+  - **(1306) hat das verursacht und nicht bemerkt**, weil ich damals nur `BENCH_PROF` gestartet habe, nicht den Gesamtlauf.
+- **Behoben:** `--max 2000` im Makefile. Jetzt 459 Funktionen; nicht übersetzt bleibt nur 0x8c008300 (außerhalb von 1ST_READ.BIN).
+- **Gesamtlauf danach:** Exit 0, „0 Pruefung(en) mit Abweichung“. Die ACT-Normalen zeigen die bekannten 143 Splitterpolygone aus (1241).
+- **Lehre:** Nach jeder Änderung an den ENTRIES den Gesamtlauf starten, nicht nur die neue Prüfung.

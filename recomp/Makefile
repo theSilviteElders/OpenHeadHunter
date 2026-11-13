@@ -11,7 +11,7 @@ build/entries.txt:
 	ls ../../ghidra_output/cd1/1ST_READ.BIN/ | sed -n 's/^FUN_\(8c[0-9a-f]*\)\.c$$/\1/p' | sort -u > $@
 
 build/rom_funcs.c: sh4rec.py build/entries.txt extra_entries.txt Makefile
-	$(PY) sh4rec.py --rom $(ROM) --entries-file build/entries.txt --extra extra_entries.txt --out $@ $(ENTRIES)
+	$(PY) sh4rec.py --rom $(ROM) --entries-file build/entries.txt --extra extra_entries.txt --max 2000 --out $@ $(ENTRIES)
 
 build/bench: bench/bench.c build/rom_funcs.c sh4rt.c sh4rt.h ../src/traffic_geom.h ../src/dc_rng.c ../src/dc_rng.h ../src/bike_drive_math.h ../src/aoa_loader.c ../src/aoa_loader.h ../src/agd_parse.c ../src/agd_loader.h ../src/act_loader.c ../src/act_loader.h ../src/act_sweep.c ../src/act_sweep.h ../src/act_poly_clip.c ../src/act_poly_clip.h ../src/act_vehicle.c ../src/act_vehicle.h ../src/bike_profile.c ../src/bike_profile.h ../src/ppf_loader.c ../src/ppf_loader.h ../src/aad_loader.c ../src/aad_loader.h ../src/cani_loader.c ../src/cani_loader.h ../src/acm_loader.c ../src/acm_loader.h ../src/txt_loader.c ../src/txt_loader.h ../src/ama_loader.c ../src/ama_loader.h ../src/avt_loader.c ../src/avt_loader.h ../src/seq_loader.c ../src/seq_loader.h
 	$(CC) $(CFLAGS) -o $@ bench/bench.c build/rom_funcs.c sh4rt.c ../src/dc_rng.c ../src/aoa_loader.c ../src/agd_parse.c ../src/act_loader.c ../src/act_sweep.c ../src/act_poly_clip.c ../src/act_vehicle.c ../src/bike_profile.c ../src/ppf_loader.c ../src/aad_loader.c ../src/cani_loader.c ../src/acm_loader.c ../src/txt_loader.c ../src/ama_loader.c ../src/avt_loader.c ../src/seq_loader.c -lm

@@ -100,6 +100,7 @@ typedef struct {
     float steer_want; /* satz+0x20 */
     float steer_cmd;  /* satz+0x28 */
     float steer;      /* satz+0x24, Lenkwinkel des Vorderrads (rad) */
+    int   kick;       /* satz+0x30 = 0x8c2e159c, (1300) Lenkerschlag nach Wandtreffer: +1/-1 */
     float lock;       /* Stapel 0x12c, Lenkanschlag 2..35 Grad */
     float roll;       /* satz+0x118, Rolle des Fahrzeugs (rad) */
     float lean;       /* satz+0x2c, Neigung fuer die Fahrerposen (rad) */

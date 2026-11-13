@@ -66,10 +66,22 @@ static float steer_tick(BikeDrive *d, float ax, float s140)
     float k = (k_steer_tab[i] * (1.0f - f) + k_steer_tab[i + 1] * f + 1.0f) * s140;
     if (k < 0.1f) k = 0.1f;
     d->steer_want = d->stick * 0.25f * k;                               /* 0x8c0f3c30 */
+    if (d->kick > 0) {
+        /* (1300) the wall's handlebar kick, 0x8c0f3c3a..0x8c0f3d04: the
+         * front wheel is thrown to the lock at 0.8 per tick, the latch
+         * clears at 99 %, and the command/smoothing below are skipped
+         * (both jump to 0x8c0f3e50, before the clamp) */
+        d->steer += 0.8f * (lock - d->steer);
+        if (d->steer > lock * 0.99f) { d->kick = 0; if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Lenkerschlag am Anschlag %.3f\n", d->steer); }
+    } else if (d->kick < 0) {
+        d->steer -= (lock + d->steer) * 0.8f;
+        if (-(lock * 0.99f) > d->steer) { d->kick = 0; if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Lenkerschlag am Anschlag %.3f\n", d->steer); }
+    } else {
     float step = 0.75f * lock;                                          /* 0x8c0f3d18.. */
     if (d->steer_want > d->steer_cmd) { d->steer_cmd += step; if (d->steer_cmd > d->steer_want) d->steer_cmd = d->steer_want; }
     else                              { d->steer_cmd -= step; if (d->steer_want > d->steer_cmd) d->steer_cmd = d->steer_want; }
     d->steer += 0.3f * (d->steer_cmd - d->steer);                       /* 0x8c0f3e4e */
+    }
     d->steer = clampf(d->steer, -lock, lock);                           /* FUN_8c0f2778 */
     float maxroll = 0.5235988f * (1.0f - s3);                           /* Stapel 0x130 */
     d->roll += 0.2f * (d->steer * (maxroll / lock) - d->roll);          /* 0x8c0f7e8a */

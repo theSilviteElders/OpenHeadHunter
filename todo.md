@@ -71176,3 +71176,31 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 1. S[0x4a8] und die Sturzintegration (ctx+0xc4/0xc8, ctx+0x3c8) lesen.
 2. Für den Helden die Höhe = GBSP-Boden + Versatz mit der Sturzschwelle 20 bauen, hinter einem Kontrollarm.
 3. Messen: Treppen (HQ_3), Rampen, Kanten.
+
+## (1284) Jacks Höhe wie im ROM: nur GBSP-Boden, Sturz ab 20 unter dem Boden des vorigen Takts
+
+**ROM** (Heldencontroller FUN_8c103172):
+- **Bezug:** 0x8c103730 ctx+0x3c8 = ctx+0x6c; 0x8c10a6da ctx+0x6c = FUN_8c077d9c(ctx+0x50) am **Ende** jedes Takts. Der Bezug ist also der **Boden des vorigen Takts**, nicht die Füßehöhe.
+- **Stehen** (0x8c10a204..0x8c10a29c): boden = FUN_8c0791f2(matrix) = FUN_8c077d9c, nur GBSP. Ist boden − bezug < −20 und ctx+0x80 ≠ 11, beginnt der Sturz (ctx+0xc4 = 1, ctx+0xc8 = 0). Sonst ist die Matrixhöhe = boden + S[0x4a8].
+- **S[0x4a8]** = Posenpuffer (S[0x90]) + 0x418 = FUN_8c02026a(klammer, bild), also die **HGT_-Spur** (Hüfte über den Füßen); geschrieben im Klammerauswerter FUN_8c07eb2c (0x8c07eb80). +0x400 / +0x40c = POS2 Slot 0 / 1.
+  Im Port, der `pos` auf den Füßen führt: `pos.y = boden`, nach oben ohne Stufengrenze.
+- **Sturz** (0x8c10a2b4..0x8c10a334): ctx+0xc8 += 2·G je Takt, y −= v; Landung bei y ≤ boden + HGT_: v = 0, ctx+0x184 = −0,34, Landeklang. Die Schwerkraft war seit (1072) schon so (`hero_fall_gravity`).
+
+**Port bisher:** `.ACT`-Strecke ab y + 51 plus GBSP als zweiter Boden, Stufe **50**, Bezug war die Füßehöhe.
+
+**Gebaut** (`object.c`, für den Helden in Leveln mit GBSP-Boden):
+- Boden = `asw_ground_probe` (FUN_8c077d9c).
+- Bezug = Boden des vorigen Takts; nach einer Platzierung (`phys_last_safe_valid == 0`) der aktuelle Boden.
+- Sturz ab 20, Landung am Boden, ohne Boden weiterfallen; der Sturztod (1272) folgt.
+- Neues Feld `phys_falling` (ctx+0xc4) in `object.h`.
+- `HH_HERO_GROUND_ROM=0` = alt, `HH_HERO_GROUND_TRACE=1` druckt Sturz und Landung.
+
+**Erster Versuch** mit der Füßehöhe als Bezug: Jeder Levelstart löste einen Sturz aus, weil die Port-Platzierung 50–100 über den Boden setzt (11, 13, 14, 15, 27, 42). Mit dem ROM-Bezug (Boden des vorigen Takts) passiert das nicht mehr.
+
+**Gemessen:**
+- **Fehlstürze:** Index 10–30, je 25 s Standardlauf: **0** Stürze, 0 Sturztode (alle Läufe bis zum Spawn).
+- Sturz ins Leere: S22_GS (35) mit `HH_HERO_GOTO=200:-30000:495:-30000:0` ergibt Sturz, nach 0,50 s Sturztod, HeroDied.
+- Laborlauf (`HH_WALK_DIR`, 500 Bilder): Höhe alt = neu bis auf die Platzierung. Der alte Weg ließ Jack nach `HH_HERO_GOTO` aus 191 herabfallen, der neue setzt ihn auf.
+- Kampftest 10 Treffer, Regression 11/15/27 err=0.
+
+**Offen:** ein Treppen-/Kantentest mit echter Laufstrecke (der Bogenlauf in HQ_3 kommt nicht vom Start weg). Und die Gegner: Sie haben ihren eigenen Bodenweg (FUN_8c0fb6f0, 0x8c0fb772), der Port nutzt für sie noch den alten.

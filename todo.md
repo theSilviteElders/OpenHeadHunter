@@ -71592,3 +71592,18 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - `PS Sand Smoke` (Sprite Sand-Dirt_Smoke) und `PS Sand Debris` (Concrete_Debris) starten 116-mal neu, jeweils nach dem Selbstabschalten.
   - `HH_BIKE_TEST=1` (Asphalt, Vollgas ohne Rutschen): keine Teilchen.
   - Kontrollarm `HH_BIKE_SURFACE_FX=0`: 0 Starts. Regression 11/15/27: err=0.
+
+## (1303) Landeklang nach dem ROM (Fach 14, satz+0x1a8), `HH_BIKE_LAND_ROM`. Im Port NICHT auslösbar, weil das Motorrad nie abhebt
+
+- **ROM** 0x8c0f615e..0x8c0f61f2:
+  - Bedingung: Im Takt des Aufsetzens war satz+0x178 (Flugflagge des Vortakts) gesetzt, satz+0x170 (jetzt in der Luft) ist 0, und der Klang auf satz+0x1a8 läuft nicht (FUN_8c0d4bdc).
+  - Dann FUN_8c0d5204(Fach 14) mit Lautstärke 0,6·clamp01(satz+0x94/−30); satz+0x94 ist die Vertikalgeschwindigkeit je Takt.
+  - **Es gibt keine Schwelle.** Der Port spielte bisher ab Fall > 250 mit Lautstärke 1.
+- **Gebaut:** Gemessen wird der Spitzenwert des Falls je 1/60 s, Lautstärke 0,6·min(1, Fall/60/30), Klang nur, wenn der vorige verklungen ist (`pos_audio_emitter_playing`). Kontrollarm `HH_BIKE_LAND_ROM=0` = der alte Weg.
+- **Nicht messbar:**
+  - S14_FA (`--ahf-index 52`), Rampe bei x 8650 z −32600 (913), Vollgas über die Rampe in beiden Richtungen und von 6650 aus: `phys_vel_y` bleibt in jedem Bild 0.
+  - Ein Absetzen 400 Einheiten über dem Boden (`HH_BIKE_TEST=5:…:y0`) landet im nächsten Bild auf dem Boden.
+  - Der Bodenschnapp des Fahrers kennt keinen Flug. Darum laufen beide Arme nie, der alte genauso wenig.
+  - Wie schon in (913) offen: das Auf- und Absetzen der Räder (satz+0x16c/+0x170) und damit Sprünge.
+- **Archivindizes**, nebenbei ermittelt: 45 LICENCE_C01, 47 C03, 48 C04, 49 S01_04_MOVIE, 50 S06_13_MOVIE, 51 S14_AP_OUT, **52 S14_FA**, 53 S21_AP_OUT, 54 S21_FA, 55 S23_MOVIE, 56 S26_AP_OUT, 57 S26_FA.
+- Ebenfalls nicht gebaut: die Funken hinten „PS sparks rear“ (0x8c0f5c6c). Sie zünden bei −0,1396 + 0,3142·satz+0x68 > 0,115, also bei einer Einfederung satz+0x68 > 0,81 nach harter Landung (0x8c0f7a0e). Der Port hat keine Federung.

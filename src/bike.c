@@ -172,6 +172,14 @@ int bike_col_rom(void)
  *       x = 10 + 10 (1 - a)(dv - 100)/(vmax - 100)
  * vmax = G_8c2e1500 (274); dv is read BEFORE the stop zeroes the speed.
  * HH_BIKE_SCORE=0 is the control arm (also for the award in bike_drive.c). */
+/* (1303) HH_BIKE_LAND_ROM=0: the old landing sound (fall > 250, gain 1) */
+static int land_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_LAND_ROM"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
 /* (1300) HH_BIKE_KICK=0: no handlebar kick and no sparks */
 static int bike_kick_rom(void)
 {
@@ -647,7 +655,19 @@ static void rider_pose(GameObject *rider, float throttle)
     static float peak_fall = 0.0f;
     int airborne = rider->phys_vel_y > 60.0f;
     if (airborne) { if (rider->phys_vel_y > peak_fall) peak_fall = rider->phys_vel_y; }
-    else if (peak_fall > 250.0f) {
+    else if (land_rom() && peak_fall > 0.0f) {
+        /* (1303) slot 14 on satz+0x1a8, 0x8c0f615e..0x8c0f61f2: on the tick
+         * the bike touches down (satz+0x178 was airborne, +0x170 is not)
+         * and only if the emitter is silent (FUN_8c0d4bdc), at
+         * 0.6 * clamp01(satz+0x94 / -30) -- the vertical speed per tick.
+         * The port's fall speed is per second; per 1/60 s stands in. */
+        static int land = -1;
+        float vol = peak_fall / 60.0f / 30.0f; if (vol > 1.0f) vol = 1.0f; vol *= 0.6f;
+        if (land < 0 || !pos_audio_emitter_playing(land))
+            land = pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 300.0f, 6000.0f, vol, 0, 1);
+        if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Landung: Fall %.0f/s -> Landeklang %.2f\n", peak_fall, vol);
+        peak_fall = 0.0f;
+    } else if (!land_rom() && peak_fall > 250.0f) {
         pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
         peak_fall = 0.0f;
     } else peak_fall = 0.0f;

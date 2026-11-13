@@ -141,17 +141,50 @@ static int bike_rom(void)
  * (actp_tree_contacts), filtered records and the resolver (act_vehicle.c,
  * bench t_vres equal); a rejected sub-step keeps the previous position.
  * HH_BIKE_COL_ROM=0 = the old ray + object.c's wall revert. */
+static int bike_verdict_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_VERDICT_ROM"); on = !(e && e[0] == '0'); }
+    return on;
+}
 int bike_col_rom(void)
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_BIKE_COL_ROM"); on = !(e && e[0] == '0'); }
     return on;
 }
-static void bike_col_sweep(GameObject *player, const float from[3], float yaw0)
+/* (1298) FUN_8c041a5c's wall verdict, called by FUN_8c044854 after the
+ * sub-steps when any had a contact, with dir = unit(final - intended) (XZ):
+ *   dir . forward > 0                  -> no damping at all (0x8c041b8a)
+ *   a = |asinf(perp(dir) . forward)| / (pi/2)   -- 0x8c124210 is __in_asins,
+ *       NOT acos as (731) had it; perp(x, z) = (-z, x) (0x8c041bce)
+ *   a < 0.7:  factor dv > 20 ? 0.5 : 0.85; dv > 40: speed = 0 (the push
+ *             speed, 0 without one, 0x8c041de6) then 0.8, the crash rumble
+ *             for (1 - a) dv / 274 > 0.1
+ *   0.7..0.9: dv < 50 ? 0.95 + 0.5 (a - 0.9) : a - 0.4
+ *   >= 0.9:   0.95 + 0.5 (a - 0.9)
+ * dv in km/h (the push speed S[0x2c] is 0 here). Returns the factor. */
+static float bike_impact_rom(float a, float dv, int *stop)
+{
+    *stop = 0;
+    if (a < 0.7f) {
+        float f = dv > 20.0f ? 0.5f : 0.85f;
+        if (dv > 40.0f) {
+            float x = (1.0f - a) * dv / 274.0f;
+            if (x > 0.1f) { if (x > 1.0f) x = 1.0f; rumble_request((int)(x * 9.5f), 2); }
+            *stop = 1; f = 0.8f;
+        }
+        return f;
+    }
+    if (a < 0.9f && !(50.0f > dv)) return a - 0.4f;
+    return 0.95f + 0.5f * (a - 0.9f);
+}
+
+static int bike_col_sweep(GameObject *player, const float from[3], float yaw0)
 {
     static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
     const ActTree *t = asb_collision_tree();
-    if (!t) return;
+    if (!t) return 0;
     static GameObject tmp;
     float to[3] = { player->pos[0], player->pos[1], player->pos[2] }, yaw1 = player->rot[1];
     float d[3] = { (to[0] - from[0]) / 10.0f, (to[1] - from[1]) / 10.0f, (to[2] - from[2]) / 10.0f };
@@ -175,6 +208,7 @@ static void bike_col_sweep(GameObject *player, const float from[3], float yaw0)
     if (tr && contact)
         fprintf(stderr, "[bike_col] Kontakt: %d verworfen, %d herausgeschoben, Ziel (%.1f %.1f) -> (%.1f %.1f)\n",
                 rejected, moved, to[0], to[2], cur[0], cur[2]);
+    return contact;
 }
 
 static void hud_overlay(void);
@@ -968,7 +1002,31 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     player->pos[0] += fx * g.speed * dt;
     player->pos[2] += fz * g.speed * dt;
     g_expect[0] = player->pos[0]; g_expect[1] = player->pos[2]; g_expect_valid = 1;
-    if (bike_col_rom()) bike_col_sweep(player, from, yaw_before);   /* (1297) the wall verdict above reads the difference next tick */
+    float want_x = player->pos[0], want_z = player->pos[2];
+    if (bike_col_rom() && bike_col_sweep(player, from, yaw_before) && bike_verdict_rom()) {
+        g_expect_valid = 0;                               /* (1298) the ROM's verdict replaces the ray */
+        /* S[0x3b0] is read from the object at entry = the INTENDED end
+         * (0x8c044934, before FUN_8c0110ca puts the start back), and
+         * FUN_8c0a792c(&final, &S[0x3b0]) -- dir is the CORRECTION */
+        float mx = player->pos[0] - want_x, mz = player->pos[2] - want_z;
+        float ml = sqrtf(mx * mx + mz * mz);
+        if (ml > 0.0f) { mx /= ml; mz /= ml; } else { mx = mz = 0.0f; }
+        float fx1, fz1; obj_forward_from_yaw(player->rot[1], &fx1, &fz1);
+        if (!(mx * fx1 + mz * fz1 > 0.0f)) {
+            float c = -mz * fx1 + mx * fz1;
+            if (c > 1.0f) c = 1.0f;
+            if (c < -1.0f) c = -1.0f;
+            float a = fabsf(asinf(c) / 1.570796f);
+            float dv = fabsf(g.speed) * BK_KMH_PER_UPS, before = g.speed;
+            int stop; float f = bike_impact_rom(a, dv, &stop);
+            if (stop) g.speed = 0.0f;
+            g.speed *= f;
+            if (a < BK_HIT_GRAZE && dv > 36.0f)           /* BIKE_CRASH_1 nur frontal, wie oben */
+                pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
+            if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Wand ROM: a %.2f, %.0f km/h, Faktor %.2f%s, Tempo %.0f -> %.0f\n",
+                                                 a, dv, f, stop ? " (Stopp)" : "", before, g.speed);
+        }
+    }
 
     /* the bike under the rider */
     obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);

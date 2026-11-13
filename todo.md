@@ -71482,3 +71482,22 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
 - **Noch nicht ROM-treu:**
   1. Der Aufprallwinkel kommt weiter aus dem 150er-Strahl. Der ROM-Weg aus (1295) ist erst zu lesen: dort entscheidet richtung·vorn > 0 über den Tempozweig, und 0x8c2388f4 ist ein Schubvektor, kein Tempo.
   2. Die Seitenzuordnung der leicht unsymmetrischen Hülle (−38 gegen +28) folgt der Modellmatrix des Ports, ungeprüft gegen das ROM.
+
+## (1298) KORREKTUR zu (731)/(1295): Das Aufprallurteil nimmt `asinf` des KORREKTURvektors. Gebaut hinter `HH_BIKE_VERDICT_ROM`
+
+- **0x8c124210 ist `__in_asins` = asinf**, nicht acosf: Die FID-Hülle hängt dort am asin-Kern, siehe `searchlight.h` und (528)/(615). (731) und die Erinnerungsnotiz hatten acos.
+- **Der Richtungsvektor ist die Korrektur, nicht die Fahrt.** S[0x3b0] wird beim Einstieg aus der Objektmatrix gelesen (0x8c044934). Das ist die *beabsichtigte* Endlage, denn erst danach setzt FUN_8c0110ca die Startmatrix zurück. Am Ende gilt dir = unit(Endlage − beabsichtigt), über FUN_8c0a792c(&final, &S[0x3b0]).
+  - Die erste Fassung mit dir = Endlage − Start lieferte frontal a ≈ 0,98, also ein Streifen ohne Tempoverlust. Das Fahrzeug presste mit Vollgas gegen die Wand.
+- **Urteil FUN_8c041a5c** (0x8c041b7e..0x8c042268), `bike_impact_rom()` in `bike.c`, dv in km/h:
+  - dir·vorn > 0 → keine Dämpfung (Schub von hinten).
+  - a = |asinf(senkrecht(dir)·vorn)| / (π/2), senkrecht(x, z) = (−z, x).
+  - a < 0,7: dv > 20 → 0,5, sonst 0,85. **dv > 40 → Tempo = 0 (Schubtempo S[0x2c], ohne Schub 0; 0x8c041de6), dann × 0,8.** Rüttler für (1 − a)·dv/274 > 0,1.
+  - 0,7 ≤ a < 0,9: dv < 50 → 0,95 + 0,5(a − 0,9), sonst **a − 0,4**.
+  - a ≥ 0,9: 0,95 + 0,5(a − 0,9).
+  - (731) kannte den Stopp und den Zweig a − 0,4 nicht.
+- **Gemessen** (LICENCE_C01, `--ahf-index 45`):
+  - `HH_BIKE_TEST=1` frontal: a 0,01 bei 110 km/h → **Stopp** (alter Weg: Halbierung 3125 → 1562 → 781 …).
+  - `HH_BIKE_TEST=7`: Wand nach Checkpoint 2 unter etwa 45° (a 0,71), 179 km/h → × 0,31, dann 56 → × 0,31.
+  - Die streifenden Kontakte unterwegs (1297) dämpfen nicht (dir·vorn > 0 oder a ≥ 0,9).
+  - Kontrollarm `HH_BIKE_VERDICT_ROM=0` = 150er-Strahl.
+- Nicht gebaut: das Umlenken des Geschwindigkeitsvektors 0x8c2e15e4/15f0 im Streifzweig, die Kamerastöße FUN_8c049a14 und die Klänge FUN_8c0d5204/0d6eb4. Der Port fährt entlang des Kurses, einen eigenen Geschwindigkeitsvektor gibt es nicht.

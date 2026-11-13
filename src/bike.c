@@ -210,6 +210,70 @@ static void bike_impact_penalty(float a, float dv)
  *       clamp01((dv - 10)/190 * clamp(1 - |vel . dir|, 0.7, 1) / 0.3)
  *   and nothing in the ROM sets it back -- the loop keeps the volume of the
  *   last slide until the next one. *scrape = -1 = not touched. */
+/* (1302) Rauch, Staub und Spritzer je Bodenart, FUN_8c0f2ff4 0x8c0f5340..0x8c0f5c84.
+ * Zufluss (0x8c0f5340..0x8c0f54d2), derselbe wie beim Rutschklang:
+ *   Gas 0, Bremse 1, am Boden: Tempo < 50: (v < 20 ? v/30 : 1 - (v-30)/50) * 0,5,
+ *                              > 150: (v - 150)/100, sonst 0;  alles andere: Schlupf satz+0x148
+ *   in = min(1, x * 1,428571); satz+0x150 += in, auf [0, 80]
+ * Bodenart G_8c240300 (Weiche 0x8c0f552a):
+ *   1/2 Asphalt: Schlupf > 0,05 und Zaehler > 5 -> PS Asphalt Smoke
+ *   3   Gras:    Zaehler > 20 -> PS Grass Smoke + PS Grass Debris (Rate (z-20)/60), PS Grass Stones
+ *   4   Sand:    > 5 -> PS Sand Smoke + PS Sand Debris;  6 Holz: > 5 -> PS Wood Smoke
+ *   5   Wasser:  Tempo > 10 -> Water_Splash_1 und _2 (Rate 1), jedes Bild
+ *   sonst bei in <= 0,01: Zaehler -= 2 (G_8c1520e8..f4), nicht unter 0. 7..12 keine Teilchen.
+ * Start nur, wenn die Wartezeit satz+0x154 auf 0 laeuft; danach neu (0x8c0f7d40..0x8c0f7e26):
+ *   int(max(5 a, 7 (1 - min(1, |v|/23)))) + 1, a = max(0, (|Blick . Richtung| - 0,4) * 1,667).
+ * Der Port setzt a = 0 (kein Kamerabezug) und |v| = Tempo je 1/60 s; die Rate +0x70 der
+ * Emitter fuehrt er nicht. HH_BIKE_SURFACE_FX=0 = aus. */
+static float g_fx_acc; static int g_fx_delay;
+static void bike_surface_fx(float throttle, float brake)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SURFACE_FX"); on = !(e && e[0] == '0'); }
+    if (!on) return;
+    float v = g_drv.v, x;
+    if (throttle == 0.0f && brake == 1.0f && !g_drv.airborne) {
+        if (50.0f > v) {
+            x = 20.0f > v ? v / 30.0f : 1.0f - (v - 30.0f) / 50.0f;
+            x = (x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x) * 0.5f;
+        } else if (v > 150.0f) {
+            x = (v - 150.0f) / 100.0f; x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+        } else x = 0.0f;
+    } else x = g_drv.slip;
+    float in = x * 1.428571f; if (in > 1.0f) in = 1.0f;
+    g_fx_acc += in;
+    if (g_fx_acc > 80.0f) g_fx_acc = 80.0f;
+    if (g_fx_acc < 0.0f) g_fx_acc = 0.0f;
+    static const char *const k_names[7][3] = {
+        { 0 }, { "PS Asphalt Smoke" }, { "PS Grass Smoke", "PS Grass Debris", "PS Grass Stones" },
+        { "PS Sand Smoke", "PS Sand Debris" }, { "Water_Splash_1", "Water_Splash_2" }, { "PS Wood Smoke" }, { 0 } };
+    int surf = g_surface, set = 0, fire = 0;
+    if (surf == 1 || surf == 2) set = 1;
+    else if (surf >= 3 && surf <= 6) set = surf - 1;
+    if (set == 4) {                                           /* Wasser, 0x8c0f594a */
+        fire = v > 10.0f;
+    } else if (set) {
+        float thr = set == 2 ? 20.0f : 5.0f;
+        if (g_drv.slip > 0.05f && g_fx_acc > thr) {
+            if (--g_fx_delay + 1 == 0) fire = 1;              /* `(n - 1) + 1 == 0` */
+        } else if (!(in > 0.01f)) {
+            g_fx_acc -= 2.0f; if (g_fx_acc < 0.0f) g_fx_acc = 0.0f;
+        }
+    }
+    if (fire) {
+        int h = bike_vehicle_handle();
+        for (int i = 0; i < 3 && k_names[set][i]; i++) {
+            int r = h >= 0 ? asb_emitter_start_named(h, k_names[set][i]) : -2;
+            if (getenv("HH_BIKE_TEST") && r != 0) fprintf(stderr, "[bike] Bodenteilchen '%s' (Boden %d, Zaehler %.1f): %d\n", k_names[set][i], surf, g_fx_acc, r);
+        }
+        if (set != 4) {                                       /* S[0x180] = 1 -> Wartezeit neu */
+            float vv = fabsf(g.speed) / 60.0f, k = vv > 23.0f ? 1.0f : vv / 23.0f;
+            float a5 = 0.0f, b = (1.0f - k) * 7.0f;
+            g_fx_delay = (int)(a5 > b ? a5 : b) + 1;
+        }
+    }
+}
+
 static void bike_sparks(int right)
 {
     /* FUN_8c0f9b9a/9bc2: satz+0x1e4 = FUN_8c0ca314(model, "PS sparks left"),
@@ -1191,6 +1255,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
         }
         if (g_eng_scrape >= 0) pos_audio_emitter_set_position(g_eng_scrape, player->pos[0], player->pos[1], player->pos[2]);
+        bike_surface_fx(throttle, brake);
         static int tr = -1, n = 0;
         if (tr < 0) tr = getenv("HH_BIKE_SOUND_TRACE") ? 1 : 0;
         if (tr && (n++ % 30) == 0)

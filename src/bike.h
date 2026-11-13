@@ -37,7 +37,8 @@
 
 void bike_set_vehicle(int handle);          /* API[215] */
 void bike_hud_show(int on);                 /* API[213] */
-int  bike_active(void);                     /* mode 6 with a vehicle */
+int  bike_active(void);
+int  bike_col_rom(void);                   /* (1297) the ROM's vehicle body owns the walls */                     /* mode 6 with a vehicle */
 int  bike_vehicle_handle(void);             /* (869) API[215]s Griff, -1 = keins */
 
 /* Per frame from the movement block: throttle/brake in [0,1], steer in

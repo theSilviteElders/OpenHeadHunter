@@ -710,7 +710,9 @@ void objman_update_all(ObjectManager *mgr, float dt)
         int character = (i == player_slot) || asb_enemy_index_for_object(i) >= 0;
         asb_collision_room_tier(character);
         objman_ground_snap_object(obj, dt);
-        if (i == player_slot && hero_walk_sweep_on())
+        if (i == player_slot && bike_active() && bike_col_rom())
+            ;                                           /* (1297) bike_tick swept the vehicle body */
+        else if (i == player_slot && hero_walk_sweep_on())
             hero_walk_sweep(obj);                       /* (1273) FUN_8c044e1c, the ROM's swept body */
         else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on())
             enemy_walk_sweep(obj);                      /* (1274) FUN_8c044f08, mask 0x200 */

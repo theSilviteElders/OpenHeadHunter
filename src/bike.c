@@ -16,6 +16,7 @@
 #include "positional_audio.h"
 #include "bike_drive.h"
 #include "hud_sprite.h"
+#include "act_vehicle.h"
 #include "locale.h"
 
 #include <GL/gl.h>
@@ -132,6 +133,48 @@ static int bike_rom(void)
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_BIKE_ROM"); on = !(e && e[0] == '0'); }
     return on;
+}
+
+/* (1297) the ROM's vehicle body against `_col` (FUN_8c044df4 ->
+ * FUN_8c044854): the 9-point outline at y 50 (1290), the move split into
+ * 10 sub-steps, each one cur + delta with the yaw interpolated, contacts
+ * (actp_tree_contacts), filtered records and the resolver (act_vehicle.c,
+ * bench t_vres equal); a rejected sub-step keeps the previous position.
+ * HH_BIKE_COL_ROM=0 = the old ray + object.c's wall revert. */
+int bike_col_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_COL_ROM"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static void bike_col_sweep(GameObject *player, const float from[3], float yaw0)
+{
+    static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
+    const ActTree *t = asb_collision_tree();
+    if (!t) return;
+    static GameObject tmp;
+    float to[3] = { player->pos[0], player->pos[1], player->pos[2] }, yaw1 = player->rot[1];
+    float d[3] = { (to[0] - from[0]) / 10.0f, (to[1] - from[1]) / 10.0f, (to[2] - from[2]) / 10.0f };
+    float cur[3] = { from[0], from[1], from[2] };
+    int contact = 0, rejected = 0, moved = 0;
+    for (int i = 1; i <= 10; i++) {
+        float tg[3] = { cur[0] + d[0], cur[1] + d[1], cur[2] + d[2] };
+        tmp = *player;
+        tmp.pos[0] = tg[0]; tmp.pos[1] = tg[1]; tmp.pos[2] = tg[2];
+        tmp.rot[1] = yaw0 + (yaw1 - yaw0) * (float)i / 10.0f;
+        ActPoly h; h.n = 9;
+        for (int k = 0; k < 9; k++) obj_local_to_world(&tmp, hull[k], h.p[k]);
+        float out[3]; int had = 0;
+        if (actv_substep(t, &h, tg, out, &had)) { cur[0] = out[0]; cur[1] = out[1]; cur[2] = out[2]; if (had) moved++; }
+        else rejected++;
+        if (had) contact = 1;
+    }
+    player->pos[0] = cur[0]; player->pos[2] = cur[2];
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_BIKE_COL_TRACE") ? 1 : 0;
+    if (tr && contact)
+        fprintf(stderr, "[bike_col] Kontakt: %d verworfen, %d herausgeschoben, Ziel (%.1f %.1f) -> (%.1f %.1f)\n",
+                rejected, moved, to[0], to[2], cur[0], cur[2]);
 }
 
 static void hud_overlay(void);
@@ -868,6 +911,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
      * 405/440/460 von HH_BIKE_TEST=2 zeigte beim alten `-=` (auch im
      * Kontrollarm) eine Linkskurve -- der Stand-in war seit dem
      * Weltspiegel (661) seitenverkehrt. */
+    float yaw_before = player->rot[1];
     if (bike_rom()) player->rot[1] += g_rom_yaw;
     else player->rot[1] -= steer * BK_YAW_RATE * k * dir * dt;
     g.steer_vis += (steer - g.steer_vis) * (dt * 8.0f > 1.0f ? 1.0f : dt * 8.0f);
@@ -920,9 +964,11 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     }
     float fx, fz;
     obj_forward_from_yaw(player->rot[1], &fx, &fz);
+    float from[3] = { player->pos[0], player->pos[1], player->pos[2] };
     player->pos[0] += fx * g.speed * dt;
     player->pos[2] += fz * g.speed * dt;
     g_expect[0] = player->pos[0]; g_expect[1] = player->pos[2]; g_expect_valid = 1;
+    if (bike_col_rom()) bike_col_sweep(player, from, yaw_before);   /* (1297) the wall verdict above reads the difference next tick */
 
     /* the bike under the rider */
     obj_set_pos(bike, player->pos[0], player->pos[1], player->pos[2]);

@@ -71380,3 +71380,16 @@ BENCH_SLIDE="../assets/S05_LAB/COLLISIONS/LAB/E4_LAB_CORRIDOR_STRAIGHT_COL.ACT:-
 - **Erste Fassung** (Sutherland-Hodgman mit Grenze 0, Kanten i → i+1): 934 andere Eckenzahlen, 3801 andere Ecken. Die Toleranzzone und der Startpunkt machen den Unterschied.
 - Prüfstand `BENCH_PCLIP=1` (`t_pclip`): zufällige konvexe 3..9-Ecke in zufälligen Ebenen, jede 8. Schnittebene die eigene. **Klasse 0, Eckenzahl 0, Ecken 0 anders.** Kontrollarm `BENCH_BREAK=1` schlägt an. Neue Einsprünge 8c0a0544/8c0a08ec in `recomp/Makefile`.
 - Noch nicht im Spiel verwendet. Nächster Baustein: FUN_8c045092/045288 (Abstieg + Blattkontakte) als Port-Fassung gegen das ROM, mit dem 9-Eck aus (1290).
+
+## (1294) Polygon-Abstieg FUN_8c045092/045288 nachgebaut: 97,6 % gleich; der Rest ist Ebenenrauschen an der 0,01-Schwelle
+
+- Neu: `actp_tree_contacts(tree, knoten, polygon, idx, max)` in `act_poly_clip.c`.
+  - Abstieg mit `actp_classify`: 0 → links (+0x14), 1 → rechts (+0x16), 3 → beide Schnitthälften (vordere mit der Ebene, hintere mit der negierten), 2 → verworfen.
+  - Blatt nur mit `flag_a` (Bit &2), keine Kategorienmaske.
+  - Kontakt = ein Bruchstückeck mit |n·p + d| < 0,01 zur Polygonebene. Doppelte bleiben wie im ROM.
+- Prüfstand `BENCH_PCONT=1` (`t_pcont`): der 9-Eck-Umriss aus (1290), zufällig um Polygone der 11 `_col`-Testbäume gelegt (±120 waagrecht, −80..+30 senkrecht, beliebige Gier), ROM-FUN_8c045092 gegen den Port. Kontaktzahl und die sortierten Ebenen-d werden verglichen (ROM-d = −Port-d, (1241)).
+- **Ergebnis:** 6600 Lagen, 4664 davon mit Kontakt, **6441 gleich**; Zahl anders 83, Menge anders 76.
+- **Ursache der Abweichungen** (`BENCH_PCONT_TRACE=1`): Die Normalen stimmen, die Ebenen-d weichen um 0,003..0,012 ab (59701,703 gegen 59701,691). Bei Koordinaten um 57 000 sind das 1–3 Float-Stellen. Die ROM-Ebenen entstehen mit `fsrra`/`fipr` in Rundung Richtung null (FUN_8c04370c); der Port rechnet dieselbe Regel (1241) in normaler Float-Arithmetik.
+- Gegenprobe `BENCH_PCONT_RZ=1` (Port in Rundung Richtung null): 6373 gleich, also schlechter. Die Rundung allein erklärt es nicht, die Rechenfolge ist eine andere.
+- Bitgleichheit wäre hier kein ROM-Beleg: Der Prüfstand bildet `fsrra` nach, die echte Hardware nähert es an. **Angenommen als gleichwertig.**
+- Nächster Baustein: FUN_8c041114 (Auflöser, (1292)) ganz lesen und nachbauen.

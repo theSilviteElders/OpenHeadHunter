@@ -1,5 +1,6 @@
 /* act_poly_clip.c -- see act_poly_clip.h. */
 #include <string.h>
+#include <math.h>
 #include "act_poly_clip.h"
 
 int actp_classify(const ActPoly *poly, const float pl[4])
@@ -51,4 +52,42 @@ void actp_clip_front(ActPoly *poly, const float pl[4])
     }
     if (out.n < 3) out.n = 0;
     *poly = out;
+}
+
+static void actp_walk(const ActTree *t, int ni, const ActPoly *poly, int *idx, int max, int *n)
+{
+    if (ni < 0 || ni >= t->node_count || poly->n <= 0) return;
+    const ActNode *nd = &t->nodes[ni];
+    if (nd->is_leaf) {
+        if (!nd->flag_a) return;                                  /* 0x8c045248 */
+        for (int k = 0; k < nd->poly_count; k++) {                /* FUN_8c045288 */
+            const ActPolygon *po = &t->polys[nd->poly_start + k];
+            float pl[4] = { po->normal[0], po->normal[1], po->normal[2], po->plane_d };
+            for (int i = 0; i < poly->n; i++) {
+                float s = poly->p[i][1] * pl[1] + pl[0] * poly->p[i][0] + pl[2] * poly->p[i][2] + pl[3];
+                if (0.01f > fabsf(s)) { if (*n < max) idx[*n] = nd->poly_start + k; (*n)++; break; }
+            }
+        }
+        return;
+    }
+    int c = actp_classify(poly, nd->plane);
+    if (c == 0) { actp_walk(t, nd->left_child, poly, idx, max, n); return; }
+    if (c == 1) { actp_walk(t, nd->right_child, poly, idx, max, n); return; }
+    if (c != 3) return;                                           /* 2: in the plane -> dropped */
+    if (nd->left_child >= 0) {
+        ActPoly f = *poly; actp_clip_front(&f, nd->plane);
+        actp_walk(t, nd->left_child, &f, idx, max, n);
+    }
+    if (nd->right_child >= 0) {
+        float neg[4] = { -nd->plane[0], -nd->plane[1], -nd->plane[2], -nd->plane[3] };
+        ActPoly b = *poly; actp_clip_front(&b, neg);
+        actp_walk(t, nd->right_child, &b, idx, max, n);
+    }
+}
+
+int actp_tree_contacts(const ActTree *t, int ni, const ActPoly *poly, int *idx, int max)
+{
+    int n = 0;
+    actp_walk(t, ni, poly, idx, max, &n);
+    return n;
 }

@@ -2460,6 +2460,83 @@ static int t_pclip(void)
     return report("FUN_8c0a0544/08ec Polygonschnitt", (double)(cls_bad + cnt_bad + pt_bad), 0, ex);
 }
 
+/* (1294) BENCH_PCONT=1: FUN_8c045092/045288 -- the vehicle outline (the 9
+ * points of (1290), y 50) placed at random on and around polygons of the
+ * _col trees, random yaw and height, against actp_tree_contacts.  Compared:
+ * the contact count and the sorted plane d of the contacts (ROM d = -port). */
+static int cmp_f(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+static int t_pcont(const char *assets)
+{
+    static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
+    sh4_hook(0x8c0a2388u, hk_fread); sh4_hook(0x8c09bf34u, hk_alloc); sh4_hook(0x8c04ca44u, hk_error);
+    sh4_hook(0x8c0a1ec0u, hk_alloc_r4); sh4_hook(0x8c0a1ef4u, hk_free);
+    const char *files_env = getenv("BENCH_ACTQ_FILES");
+    char cmd[700]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*COLLISIONS*' -iname '*_COL.ACT' | sort | awk 'NR%%%d==1'", assets, files_env ? atoi(files_env) : 8);
+    FILE *pl = popen(cmd, "r"); if (!pl) return report("Polygon-Kontakte", 1, 0, "find fehlgeschlagen");
+    char path[600], ex[500] = ""; int files = 0;
+    long n = 0, same = 0, cnt_bad = 0, set_bad = 0, nonzero = 0;
+    int per = getenv("BENCH_ACTQ_N") ? atoi(getenv("BENCH_ACTQ_N")) : 600;
+    int brk_on = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+    while (fgets(path, sizeof path, pl)) {
+        path[strcspn(path, "\n")] = 0;
+        long len; uint8_t *buf = slurp(path, &len); if (!buf) continue;
+        const char *bn = strrchr(path, '/'); bn = bn ? bn + 1 : path;
+        ActTree pt; if (!act_load(&pt, buf, (size_t)len) || pt.poly_count == 0) { free(buf); continue; }
+        uint32_t heap0 = g_heap; uint32_t root = rom_act_tree(buf, len); files++;
+        for (int q = 0; q < per; q++) {
+            const ActPolygon *po = &pt.polys[(int)urand(0, (float)pt.poly_count - 0.01f)];
+            if (po->vert_count < 3) continue;
+            float m[3] = { 0, 0, 0 };
+            for (int w = 0; w < po->vert_count; w++) for (int k = 0; k < 3; k++) m[k] += pt.points[po->indices[w]][k] / po->vert_count;
+            float yaw = urand(0, 6.2831853f), cy = cosf(yaw), sy = sinf(yaw);
+            float base[3] = { m[0] + urand(-120, 120), m[1] + urand(-80, 30), m[2] + urand(-120, 120) };
+            ActPoly P; P.n = 9;
+            for (int i = 0; i < 9; i++) {
+                P.p[i][0] = base[0] + hull[i][0] * cy + hull[i][2] * sy;
+                P.p[i][1] = base[1] + hull[i][1];
+                P.p[i][2] = base[2] - hull[i][0] * sy + hull[i][2] * cy;
+            }
+            uint32_t PA = SCR + 0x2000u, PP = SCR + 0x2100u;
+            WR32(&C, PA, 9u); WR32(&C, PA + 4, PP);
+            for (int i = 0; i < 9; i++) put3(PP + 12u * (uint32_t)i, P.p[i]);
+            WR32(&C, 0x8c148d28u, 0); WR8(&C, 0x8c208400u, 0);
+            uint32_t ia[3] = { root, PA, RD32(&C, root + 12) };
+            rom_call(0x8c045092u, ia, 3, 0, 0);
+            int rn = (int)RD32(&C, 0x8c148d28u);
+            int idx[256];
+            if (getenv("BENCH_PCONT_RZ")) fesetround(FE_TOWARDZERO);   /* the ROM's rounding, for the port side too */
+            int pn = actp_tree_contacts(&pt, 0, &P, idx, 256);
+            fesetround(FE_TONEAREST);
+            if (brk_on && pn > 0) pn--;
+            n++; if (rn) nonzero++;
+            if (rn != pn && getenv("BENCH_PCONT_TRACE") && cnt_bad < 3) {
+                printf("   %s ROM %d:", bn, rn);
+                for (int k = 0; k < rn && k < 16; k++) { uint32_t pp = RD32(&C, 0x8c208268u + 4u * (uint32_t)k); printf(" (%.4f %.4f %.4f %.3f)", sh4_rf(pp), sh4_rf(pp + 4), sh4_rf(pp + 8), sh4_rf(pp + 12)); }
+                printf("\n   Port %d:", pn);
+                for (int k = 0; k < pn && k < 16; k++) { const ActPolygon *q2 = &pt.polys[idx[k]]; printf(" (%.4f %.4f %.4f %.3f)", -q2->normal[0], -q2->normal[1], -q2->normal[2], -q2->plane_d); }
+                printf("\n");
+            }
+            if (rn != pn) {
+                cnt_bad++;
+                if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kontakte ROM %d Port %d bei (%.1f %.1f %.1f) Gier %.3f", bn, rn, pn, base[0], base[1], base[2], yaw);
+                continue;
+            }
+            float rd[256], pd[256];
+            for (int k = 0; k < rn && k < 100; k++) rd[k] = sh4_rf(RD32(&C, 0x8c208268u + 4u * (uint32_t)k) + 12u);
+            for (int k = 0; k < pn && k < 100; k++) pd[k] = -pt.polys[idx[k]].plane_d;
+            int m2 = rn < 100 ? rn : 100;
+            qsort(rd, (size_t)m2, sizeof(float), cmp_f); qsort(pd, (size_t)m2, sizeof(float), cmp_f);
+            int ok = 1; for (int k = 0; k < m2; k++) if (fabsf(rd[k] - pd[k]) > 1e-2f) { ok = 0; break; }
+            if (ok) same++; else { set_bad++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: gleiche Zahl %d, andere Polygone", bn, rn); }
+        }
+        act_free(&pt); free(buf); g_heap = heap0;
+    }
+    pclose(pl);
+    printf("   Polygon-Kontakte: %d Baeume, %ld Lagen (%ld mit Kontakt): gleich %ld, Zahl anders %ld, Menge anders %ld\n",
+           files, n, nonzero, same, cnt_bad, set_bad);
+    return report("FUN_8c045092 Polygon gegen Baum", (double)(cnt_bad + set_bad), 0, ex);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
@@ -2471,6 +2548,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_PCONT")) return !t_pcont(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_PCLIP")) return !t_pclip();
     if (getenv("BENCH_NEAREST")) return !t_nearest(argc > 2 ? argv[2] : "../assets");
     if (getenv("BENCH_SLIDES")) return !t_slides(argc > 2 ? argv[2] : "../assets");

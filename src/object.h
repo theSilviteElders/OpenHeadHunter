@@ -154,7 +154,11 @@ typedef struct GameObject {
     /* (1327) rot came from a DYNO record (FUN_8c09934a -> FUN_8c09a1a0 with
      * the negated file angles, v x M): the skinned ROOT path (v x M here)
      * must use the transposed rotation -- the non-skinned path (M x v)
-     * already is.  Cleared by obj_set_rot(). */
+     * already is.  Cleared by obj_set_rot().
+     * (1330) 2 = set by API[19] (FUN_8c09a69c, angles NOT negated: the DC
+     * maps by v x P) -- then the non-skinned path and obj_local_to_world
+     * (M x v) take the transpose instead.  0 = the port's own angles,
+     * left as they were tuned. */
     uint8_t rot_from_file;
     float scale;                     // uniform scale
     float bounds[4];                 // bounding sphere (cx,cy,cz,radius)
@@ -321,5 +325,7 @@ void      obj_blend_to_clip(GameObject *obj, int clip_idx);
 
 // --- Object system init (called once on startup) ---
 void      object_system_init(void);
+
+int rot_script_old(void);   /* (1330) */
 
 #endif

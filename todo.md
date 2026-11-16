@@ -71960,3 +71960,15 @@ Messung LICENCE_C01 (Index 45, `HH_BIKE_TEST=7`):
 - Der Anfahrschlupf hinterlässt eine schwarze Asphaltspur von 11 Punkten (Stärke 0,50 → 0,22) über ≈ 3600 Einheiten. Danach folgen zwei kurze Spuren auf Boden 2 und 4 (Erde, braun): 18 Punkte, 3 Streifen.
 - Sondenbild von oben (`HH_CAM_AT`), Bild 950: die Spur liegt als dunkle Bahn auf der Fahrbahn. Gegen `HH_SKIDMARK=0` weichen 28 459 Pixel ab.
 - Regression 11/15/27 err=0.
+
+## (1322) API[419] / _DAT_8c25bf50 ist kein Radar-Schalter
+
+Die Liste unerwähnter Aufrufziele (1319) führte FUN_8c0b1d8c, ein gedrehtes Sprite im Radarzeichner FUN_8c0b2758.
+- Es wird nur aufgerufen, wenn Bit 0 von _DAT_8c25bf50 gesetzt ist (`tst #1` bei 0x8c0b2f7c, je Radarpunkt). Das ist der einzige Leser des Felds; Schreiber sind API[419] (FUN_8c027f74 → FUN_8c0b1858) und der Radar-Reset FUN_8c0b1434 (0).
+- Im Korpus übergibt API[419] nur **4 (68×) und 2 (26×)** (`tools/api_num_args.py 419`). Bit 0 ist also nie gesetzt; das Sprite ist auf cd1 tot.
+- Der Port nahm das Feld als Radar-Ein/Aus (`g_mode == 0` blendete den ganzen Radar aus). Das ist berichtigt: Das Tor ist weg, `HH_RADAR_MODE_GATE=1` stellt es wieder her. Sichtbar ändert sich nichts, denn kein Skript übergibt 0.
+- Weitere Einordnungen aus derselben Liste:
+  - FUN_8c0837f8 ist die Platzierungshilfe des ITEM-Reiters; der Schiebeweg 0x8c14da68 ist gebaut (835).
+  - FUN_8c0ea22a ist die Debugschrift.
+  - FUN_8c0a36ac und FUN_8c0a2eb4 gehören zu den Fußgängern, die auf cd1 tot sind (1208).
+- Regression 11/15/27 err=0.

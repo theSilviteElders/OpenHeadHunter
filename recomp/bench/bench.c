@@ -918,6 +918,41 @@ static int t_mat(void)
     return report("FUN_8c011236 Matrixprodukt a(x)b", worst, 1e-5, ex);
 }
 
+/* (1314) FUN_8c09a69c(m, x, y, z): the Euler 3x3 the bike's wheel and
+ * handlebar nodes get (object.c bike_pose_nodes / bk_euler, (1312)),
+ * the same terms as the object root 0x8c011434.  The translation
+ * m[3]/m[7]/m[11] must stay untouched.  BENCH_BREAK=1 swaps x and z on the
+ * port side (the control). */
+static void port_euler(float m[12], float a, float b, float c)
+{
+    float sa = sinf(a), ca = cosf(a), sb = sinf(b), cb = cosf(b), sc = sinf(c), cc = cosf(c);
+    m[0] = cb * cc;                m[1] = cb * sc;                m[2] = -sb;
+    m[4] = sa * sb * cc - ca * sc; m[5] = sa * sb * sc + ca * cc; m[6] = sa * cb;
+    m[8] = ca * sb * cc + sa * sc; m[9] = ca * sb * sc - sa * cc; m[10] = ca * cb;
+}
+static int t_euler(void)
+{
+    const uint32_t O = SCR + 0x200;
+    double worst = 0; char ex[200] = ""; int tbad = 0;
+    int swp = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+    dc_srand(4242);
+    for (int t = 0; t < 3000; t++) {
+        float ang[3], r[12], o[12];
+        for (int i = 0; i < 3; i++) ang[i] = (float)(dc_frand() * 6.2831853 - 3.1415927);
+        for (int i = 0; i < 12; i++) sh4_wf(O + 4u * i, 1000.0f + i);
+        uint32_t ia[1] = { O };
+        rom_call(0x8c09a69cu, ia, 1, ang, 3);
+        for (int i = 0; i < 12; i++) r[i] = sh4_rf(O + 4u * i);
+        if (r[3] != 1003.0f || r[7] != 1007.0f || r[11] != 1011.0f) tbad++;
+        if (swp) port_euler(o, ang[2], ang[1], ang[0]); else port_euler(o, ang[0], ang[1], ang[2]);
+        static const int k[9] = { 0, 1, 2, 4, 5, 6, 8, 9, 10 };
+        for (int j = 0; j < 9; j++) { double d = fabs((double)r[k[j]] - o[k[j]]);
+            if (d > worst) { worst = d; snprintf(ex, sizeof ex, "Element %d bei (%.3f %.3f %.3f): ROM %g Port %g", k[j], ang[0], ang[1], ang[2], r[k[j]], o[k[j]]); } }
+    }
+    if (tbad) printf("   FUN_8c09a69c: Translation in %d von 3000 Faellen veraendert\n", tbad);
+    return report("FUN_8c09a69c Euler-Drehung", tbad ? 1e9 : worst, 1e-5, ex);
+}
+
 /* ---- (1231) .AOA channel values: ROM sampler FUN_8c020158(segs, frame)
  * on the clip FUN_8c0bcf24 built, against the port's aoa_parse() (src/
  * aoa_loader.c, linked in; the three AHF calls are served from disk). */
@@ -980,7 +1015,7 @@ static int t_aoa_values(const char *list)
             bad++; if (!ex[0]) snprintf(ex, sizeof ex, "%s: Kopf ROM %d/%d Port %d/%d", name, rf, rb, pc->frame_count, pc->bone_count);
             aoa_anim_free(&pa); continue; }
         files++;
-        int brk = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
+        int swp = getenv("BENCH_BREAK") && getenv("BENCH_BREAK")[0] == '1';
         for (int bn = 0; bn < rb; bn++) for (int ch = 0; ch < 4; ch++) {
             uint32_t segs = RD32(&C, angl + (uint32_t)bn * 32u + (uint32_t)ch * 8u + 4u);
             if (!segs) continue;
@@ -2812,6 +2847,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    if (getenv("BENCH_EULER")) return !t_euler();
     if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : "../assets", "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
         float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };
@@ -2857,6 +2893,7 @@ int main(int argc, char **argv)
     bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
     bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
     bad += !t_mat();
+    bad += !t_euler();
     bad += !t_quat();
     bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");

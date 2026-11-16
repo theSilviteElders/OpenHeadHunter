@@ -71790,3 +71790,15 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
 - **Jetzt aus.** `HH_IDLE_WOBBLE=1` holt das alte Verhalten zurück.
 - **Bildvergleich Archiv 15, Bild 400 (an gegen aus):** Abweichungen nur an Jacks Kopf und am Wachmann hinter dem Gitter, also am animierten Rauschen zwischen zwei Läufen. In der Spielszene ist keine Wirkung sichtbar. Die Pause-Karte habe ich nicht im Bild geprüft.
 - Regression 11/15/27: err=0.
+
+## (1314) Prüfstand: FUN_8c09a69c (Euler-Drehung der Rad- und Lenkerknoten) gleich dem Port; Ruhelage von Schutzblech und Schwinge = Dateipose
+
+- **Prüfung `t_euler`** (`BENCH_EULER=1`, auch im Gesamtlauf): 3000 zufällige Winkeltripel.
+  - ROM FUN_8c09a69c(m, x, y, z) gegen die Formel aus (1312) (`bk_euler` in `object.c`): größte Abweichung 2,4·10⁻⁷. Die Translation m[3]/m[7]/m[11] bleibt in allen Fällen stehen.
+  - Kontrolle `BENCH_BREAK=1` (x und z vertauscht): ANDERS, Abweichung 2.
+  - Damit ist auch die Zuordnung Sinus/Kosinus der Bibliotheksaufrufe (0x8c1246f8/0x8c1243b8) belegt.
+- ENTRIES += 8c09a69c. **Gesamtlauf:** Exit 0, „0 Pruefung(en) mit Abweichung“; die ACT-Normalen zeigen wie bekannt (1241) 143.
+- **Schutzblech und Schwinge**, roh gelesen bei 0x8c0f7b52..0x8c0f7c2a (nicht gebaut):
+  - Front_fender (Knochen 2): m[7] = Grundpose m[7] + 9,68 − 19,36 · satz+0x64.
+  - rear_flap (Knochen 4): Euler(0, −0,13963 + 0,31416 · satz+0x68 + 1,52716, π/2).
+  - Die Dateipose entspricht genau der Ruhelage: Einfederung 0,5 vorn und 0,444 hinten. Ohne das Federmodell aus (1309) bliebe ein Nachbau unsichtbar; das wartet auf die Flycast-Messung in `docs/gemeinsam.md`.

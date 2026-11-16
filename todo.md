@@ -72169,3 +72169,18 @@ Folgearbeit zu (1327). `GameObject.rot_from_file` ist jetzt eine Herkunftsangabe
   - Vorher lagen beide gemeinsam falsch: −90°, und das Fenster mit P(−90).
 
 Kontrollarm `HH_ROT_SCRIPT_OLD=1` (beide Teile). Regression 11/15/27 err=0.
+
+## (1331) Nachlese: alle zehn Brett-Symbole belegt; Motorrad-„Festfahr"-Rücksetzer gefunden (nicht gebaut)
+
+- **Brett-Symbole:** Mit `HH_BOMB_SEQ="3,5,3"` erscheinen Y, L, Y. Damit sind alle zehn am Bild belegt: 0 A, 1 B, 2 X, 3 Y, 4 R, 5 L, 6 ↑, 7 →, 8 ↓, 9 ←.
+- **Gegenprobe (1327) an den HQ2-Fenstern:** Sie entscheidet nichts. Die vernagelten Fenster sind Levelgeometrie, die DYNO-Fenster symmetrische Scheiben; beide Fassungen zeigen fast dasselbe Bild.
+- **Renderliste (FUN_8c04dc12) ausgeschöpft:**
+  - FUN_8c0ea75c ist Großschreibung, FUN_8c0d902c/0d9358/0c3bf4 sind leer.
+  - FUN_8c07bd7c ist die Klemme der Zielmarke.
+  - FUN_8c0c3baa nullt +0x180..0x187 aller Typ-3-Objekte je Bild.
+- **Motorrad zurück auf die Straße** (Wurzel FUN_8c0f2ff4, unerwähnt): FUN_8c0f2e90 sucht den nächsten ROAS-Straßenpunkt (Satz 0x6c, Abstand FUN_8c01155a), lotet den Boden (FUN_8c077d9c) und setzt die Bikematrix (FUN_8c011130). Ausgelöst wird es bei 0x8c0f8d98, wenn _DAT_8c2e1a04 ≠ 0 ist oder ein Zähler überläuft:
+  - 0x8c152030/0x8c152038 > 9: Wechsel satz+0x16c ≠ +0x174 bzw. +0x170 ≠ +0x178 innerhalb von Fenstern zu 20 Takten (0x8c0f61f8..62ae, vermutlich die Radauflage).
+  - 0x8c15201c > 59: Kippen der Flagge 0x8c152014 innerhalb von 3-Takte-Fenstern (0x8c0f745a..74d8).
+  - 0x8c152028 > 59: dieselbe Gestalt bei 0x8c0f7898.., noch nicht gelesen.
+  - Alle Zähler gehen auf 0, wenn satz+0x18 > 4 oder G_8c23ecb0 ≠ 0.
+  - Eine Absicherung gegen Festfahren oder Zittern; im Port fehlt sie. Nicht gebaut: Die Auslöser sind nur halb gelesen, und ohne Spieler am Pad lässt sich kaum prüfen, ob sie richtig greifen. Nächster Schritt wäre die Rohlesung von 0x8c0f7898 und 0x8c0f7300..7460.

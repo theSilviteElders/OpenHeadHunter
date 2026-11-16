@@ -120,6 +120,8 @@ typedef struct {
     float blast_inner, blast_outer;   /* (966) weapon row +0x1c/+0x20: > 0 = explodes */
     float speed_tick;   /* (966) desc+0x14*100/(fps>>1): units per 30-Hz tick */
     float steer_acc;    /* (966) tick accumulator */
+    int   trail;        /* (1317) +0x35: tracer index + 1, 0 = none */
+    uint8_t trail_on;   /* (1317) the shot carries a tracer (descriptor byte +1) */
 } Projectile;
 
 /* What a projectile ran into.  PROJ_HIT_NONE means it retired on its
@@ -211,6 +213,10 @@ const ProjDescriptor *projectile_descriptor(int idx);
 /* FUN_8c0d80c8 with a descriptor index instead of unrolled physics.
  * `damage` and `life` stay the caller's: they are not in the descriptor.
  * Returns the slot, or -1. */
+/* (1317) switch the tracer of a live slot on or off (descriptor byte +1;
+ * the hero's rows say it themselves, 0x8c15225c byte +1). */
+void projectile_set_trail(int slot, int on);
+
 int projectile_spawn_desc(const float origin[3], const float dir[3],
                           int desc_idx, float damage, float life,
                           int armed, float spread_rad, int owner_slot);

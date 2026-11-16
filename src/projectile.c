@@ -2,6 +2,7 @@
  * the DC record layout, and the four places this port knowingly diverges. */
 
 #include "projectile.h"
+#include "tracer.h"
 #include "kamui2.h"
 #include "rigid_body.h"
 #include "asb_level.h"
@@ -125,6 +126,7 @@ void projectile_set_hit_callback(ProjHitFn fn) { s_hit_cb = fn; }
 void projectile_reset_all(void)
 {
     memset(s_pool, 0, sizeof(s_pool));
+    tracer_reset();                                       /* (1317) FUN_8c0d7a34 -> FUN_8c0f17a8 */
 }
 
 int projectile_active_count(void)
@@ -164,9 +166,37 @@ int projectile_spawn_desc(const float origin[3], const float dir[3],
      * per-frame conversion and cancels against this port's per-second
      * integration -- see projectile.h. Gravity 0: the descriptor has no
      * such field, and inventing one would be worse than a straight line. */
-    return projectile_spawn(origin, dir, d->motion,
-                            d->speed * PROJ_DESC_SPEED_SCALE,
-                            damage, 0.0f, life, armed, spread_rad, owner_slot);
+    int slot = projectile_spawn(origin, dir, d->motion,
+                                d->speed * PROJ_DESC_SPEED_SCALE,
+                                damage, 0.0f, life, armed, spread_rad, owner_slot);
+    projectile_set_trail(slot, d->trail);               /* (1317) FUN_8c0d80c8: desc+1 */
+    return slot;
+}
+
+/* (1317) the tracer's step: the ROM's +0x18 is the velocity per frame */
+static void trail_start(Projectile *p)
+{
+    float st[3] = { p->vel[0] / 60.0f, p->vel[1] / 60.0f, p->vel[2] / 60.0f };
+    int i = tracer_spawn(p->pos, st);
+    p->trail = i >= 0 ? i + 1 : 0;
+}
+
+void projectile_set_trail(int slot, int on)
+{
+    if (slot < 0 || slot >= PROJ_MAX || !s_pool[slot].active) return;
+    Projectile *p = &s_pool[slot];
+    if (on && !p->trail_on) { p->trail_on = 1; trail_start(p); }
+    else if (!on && p->trail_on) { if (p->trail) tracer_kill(p->trail - 1); p->trail = 0; p->trail_on = 0; }
+}
+
+/* (1317) FUN_8c0d8410: every hit ends the tracer (FUN_8c0f1b08) and a shot
+ * that flies on from the impact gets a new one (FUN_8c0f17d4 at the impact
+ * point with the new velocity, 0x8c0d89fa).  The port also restarts it for
+ * the pass-through of (1092), which runs through the same hit code. */
+static void trail_after_hit(Projectile *p)
+{
+    if (p->trail) { tracer_finish(p->trail - 1); p->trail = 0; }
+    if (p->trail_on && p->active && !p->stopped) trail_start(p);
 }
 
 int projectile_spawn(const float origin[3], const float dir[3],
@@ -844,6 +874,7 @@ static void step_one(int slot, Projectile *p, float dt)
 
         if (!world_hit && obj_slot < 0) {
             v_copy(p->pos, to);
+            if (p->trail) tracer_update(p->trail - 1, p->pos);   /* (1317) FUN_8c0f18f2, 0x8c0d9732 */
             return;
         }
 
@@ -860,6 +891,7 @@ static void step_one(int slot, Projectile *p, float dt)
             v_copy(hit.normal, s_sweep_normal);
             v_copy(p->pos, obj_pt);
             resolve_hit(slot, p, &hit);
+            trail_after_hit(p);                            /* (1317) */
             return;
         }
 
@@ -887,6 +919,7 @@ static void step_one(int slot, Projectile *p, float dt)
         v_mad(p->pos, wh.point, n, PROJ_SURFACE_OFFSET);
         s_dc_ricochet = 0;
         resolve_hit(slot, p, &hit);
+        trail_after_hit(p);                                /* (1317) */
         if (p->stopped) return;
         /* (1092) FUN_8c0d9380, 0x8c0d96dc..0x8c0d9702: a shot that met a
          * surface without bit 0x1000 neither stops nor bounces -- the loop
@@ -1083,6 +1116,9 @@ void projectile_update_all(float dt)
     }
     for (int i = 0; i < PROJ_MAX; i++) {
         if (s_pool[i].active) step_one(i, &s_pool[i], dt);
+        /* (1317) FUN_8c0d9380 0x8c0d945a: a retiring or resting shot ends its tracer */
+        Projectile *p = &s_pool[i];
+        if (p->trail && (!p->active || p->stopped)) { tracer_finish(p->trail - 1); p->trail = 0; }
     }
 }
 

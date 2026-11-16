@@ -72001,3 +72001,24 @@ Die Liste unerwähnter Aufrufziele (1319) führte FUN_8c0b1d8c, ein gedrehtes Sp
 - Gegen `HH_SEQ_TIMER=0` weichen oben links 9615 Pixel ab.
 - Mit `HH_SEQ_TIMER_SET=60` läuft die Zeit nach 2 s ab: „Zeit abgelaufen → Ereignis (6, 0, 3)". Das Skript ruft API[436], die HUD-Anzeigen verschwinden, die Kamera wechselt.
 - Regression 11/15/27 err=0.
+
+## (1324) Bauplan: das Entschärfungsbrett der S52-Bomben (Zustände 4/5/8), noch nicht gebaut
+
+Nachlese zu (1323). Gelesen sind die Ghidra-Fassungen; die Gleitkommastellen sind dort verstümmelt und müssen roh nachgelesen werden. Das Brett ist ein **Merkspiel** am Bombenobjekt (Satz +0x20 = `value_a[Tipp]`, das Objekt aus API[449]):
+- **Aufbau** FUN_8c0319ca (Zustand 4): Sichtbarkeit je Oberfläche (obj+0x1a4, Name über FUN_8c031f0c).
+  - An: D_title. Aus: D_dummy, D_dummy_x, D_dummy_y, D_disarmed, D_error01..03 und D_cleared01..03 (FUN_8c031cb8).
+  - Die Lampen D_1..D_5 sind aus (FUN_8c031c64(0)). Die 30 Felder „D_<Reihe 1..3><01..10>" bekommen +0x94 = 1.
+  - Danach Clip 0 an der Bombe, Kamerafach = erwarteter Wert (FUN_8c037520 → FUN_8c032a72), Radar aus, Zustand 5.
+- **Ablauf** FUN_8c0311b8 (Zustand 8), Unterzustand Satz+0x30:
+  - 0 → FUN_8c031acc/FUN_8c031afa: Reihe +0x33 = 0, Zeitstufen +0x31 = 5, Takt +0x32 = h/2, Lampen D_1..5 an.
+  - 1 FUN_8c031894 **zeigen**: Je Schritt schaltet ein Feld der aktuellen Reihe an, sein Bild obj+0x1f8[Fläche] = Satz[+0x37 + Reihe·10 + i] + 10. Nach `field_c[Tipp]` Feldern folgt Ereignis (0x1e, 0x402) und Unterzustand 2.
+  - 2 FUN_8c031b3c + FUN_8c03149c **nachgeben** (368 Zeilen, Pad-Eingabe): Die Zeit läuft in 5 Stufen D_timer05..01, je Stufe Ereignis (0x1e, 0x403). Nach Ablauf (0x1e, 0x405) folgt Unterzustand 4.
+  - 3 FUN_8c031254: Reihe geschafft (D_cleared<Reihe>). Nach Reihe 3 → 5, sonst nächste Reihe → 1.
+  - 4 FUN_8c031324: Fehler. D_error, FUN_8c031ce4(Reihe + 1), Neustart bei Reihe 0 → 1.
+  - 5 FUN_8c0313e2: D_disarmed blinkt (Ereignis 0x404 beim Anschalten), dann Unterzustand 6.
+  - 6: Zustand 6 und Ereignis (6, 0, 1) = entschärft. Der Bildtakt (1323) spielt dann Clip 1 und setzt Zustand 7; der Zähler steht.
+- **Für den Bau nötig:**
+  - Das Bombenmodell mit diesen Oberflächennamen (welches .AOB? über `value_a` der S52-Skripte).
+  - Sichtbarkeit und Bildindex JE OBJEKT (obj+0x1a4/+0x1f8; der Port führt `surf_visible[]` am Modell, vgl. API[23]).
+  - Die Pad-Belegung aus FUN_8c03149c.
+  - Wer setzt Zustand 5 → 8? Vermutlich der Rückruf LAB_8c031034 am Ende von Clip 0, noch nicht gelesen.

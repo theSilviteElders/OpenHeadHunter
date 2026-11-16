@@ -1189,7 +1189,14 @@ static void parse_tagstream(aob_model_t *model,
     memcpy(model->bind_vertices, model->all_vertices, sizeof(model->bind_vertices));
     aob_apply_skinning(model);
     aob_transform_bpnt_points(model);
-    /* NOT applied by default at the static bind pose — opt in with
+    /* (1315) CORRECTION of everything below: the "worse" render came from
+     * reading the first u16 of a BWGT entry as a SOURCE and writing to
+     * vert_base + i; it is the TARGET (todo (1234), fixed in
+     * parse_bwgt_block).  Since then the blend is on by default
+     * (AOB_APPLY_BWGT=0 = off): JACKHALFACTION at the bind pose 0 pixels
+     * changed, in RUN.AOA t = 0.4 364 pixels at the joints, no bridging.
+     * The old note, kept for the history:
+     * NOT applied by default at the static bind pose — opt in with
      * AOB_APPLY_BWGT=1 to test. Empirically, applying this to the BIND POSE
      * makes JACKHALFACTION.AOB's body WORSE, not better: only 44/219 BWGT-
      * weighted vertices on HalfAction_Body reference their own rigid
@@ -1209,7 +1216,8 @@ static void parse_tagstream(aob_model_t *model,
      * CURRENT animated world matrices (see its doc comment) — testing that
      * theory properly, per todo.md's original note, is what motivated
      * exposing these three functions non-static in the first place. */
-    if (getenv("AOB_APPLY_BWGT")) aob_apply_bwgt_blend(model);
+    /* (1315) on by default since the (1234) target fix; AOB_APPLY_BWGT=0 = off */
+    { const char *e = getenv("AOB_APPLY_BWGT"); if (!(e && e[0] == '0')) aob_apply_bwgt_blend(model); }
 
     /* ── RETRACTED: the "+90° Z rotation if model-X is the dominant axis"
      * pass that used to live here.

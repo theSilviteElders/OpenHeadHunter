@@ -776,7 +776,7 @@ int aob_apply_animation_frame(aob_model_t *model, const aob_aoa_clip_t *clip, fl
      * once and cached, since getenv() every frame is wasteful and the env
      * var can't meaningfully change mid-run). */
     static int bwgt_enabled = -1;
-    if (bwgt_enabled < 0) bwgt_enabled = getenv("AOB_APPLY_BWGT") ? 1 : 0;
+    if (bwgt_enabled < 0) { const char *e = getenv("AOB_APPLY_BWGT"); bwgt_enabled = !(e && e[0] == '0'); }   /* (1315) default on */
     if (bwgt_enabled) {
         aob_apply_skinning(model);
         aob_transform_bpnt_points(model);

@@ -71802,3 +71802,14 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Front_fender (Knochen 2): m[7] = Grundpose m[7] + 9,68 − 19,36 · satz+0x64.
   - rear_flap (Knochen 4): Euler(0, −0,13963 + 0,31416 · satz+0x68 + 1,52716, π/2).
   - Die Dateipose entspricht genau der Ruhelage: Einfederung 0,5 vorn und 0,444 hinten. Ohne das Federmodell aus (1309) bliebe ein Nachbau unsichtbar; das wartet auf die Flycast-Messung in `docs/gemeinsam.md`.
+
+## (1315) `aob_viewer`: BWGT-Gelenkglättung standardmäßig an (offen aus (1234)); alte „verschlechtert“-Notizen berichtigt
+
+- **Stand:** Die Lesekorrektur aus (1234) (erstes u16 = ZIEL) stand schon in `parse_bwgt_block`. Der Betrachter wandte die Glättung aber nur mit `AOB_APPLY_BWGT=1` an, und Kommentar und `AGENTS.md` beschrieben noch das falsche „degenerierte Brücken“-Ergebnis von 2026-07-16.
+- **Gemessen** (`--pose RUN.AOA 0.4`, JACKHALFACTION):
+  - Ruhepose: 0 Pixel verschieden.
+  - Pose: 364 Pixel an Schultern, Armen und Bund. Keine Brücken, die Figur bleibt heil.
+- **Geändert:**
+  - Standard an (`aob_parser.c` beim Laden, `aob_anim.c` je Bild); `AOB_APPLY_BWGT=0` schaltet aus.
+  - Prüfung: Standard ist bitgleich zum alten `=1`, der Kontrollarm bitgleich zum alten Standard.
+  - Kommentar in `aob_parser.c` und `AGENTS.md` als Korrektur vorangestellt; die alten Absätze bleiben als Geschichte stehen.

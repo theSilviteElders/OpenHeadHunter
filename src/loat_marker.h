@@ -68,4 +68,7 @@ int  loat_marker_suppressed(void);
  * the debug overlay. */
 int  loat_marker_drawn_count(void);
 
+/* (1320) world -> DC 640x480 through the active camera; 0 = behind the eye */
+int loat_project_dc(const float p[3], float *sx, float *sy);
+
 #endif /* HH_LOAT_MARKER_H */

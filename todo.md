@@ -71893,3 +71893,35 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Die Rampe 0x8c24369c steigt um 0,1 je Bild und ist auf 1 geklemmt, mit Kosinus-Ease FUN_8c07bd0c: 0,5 − 0,5·cos(π·x). Winkel 0x8c24368c, gefaltet auf ±π (FUN_8c07bdac); Deckkraft/Größe 0x8c243698.
   - Gezeichnet wird die Marke in FUN_8c07c896 → FUN_8c07c7b0 (drei Ringe zu 0x20 Byte ab 0x8c243604, Bildschirmprojektion FUN_8c07bdfc/FUN_8c0cd442), in Modus 5/14/7 mit Heldenobjekt. Dort laufen auch die LOAT-Marker (850). API[304] (`update_lockon_reticle_position`) gehört dazu.
   - Im Port gibt es keine Zielmarke.
+
+## (1320) Zielerfassungsmarke gebaut (FUN_8c07bea0 / FUN_8c07c896 / FUN_8c07c7b0 / FUN_8c07c19c)
+
+Roh gelesen (Ghidra ist bei allen vier unbrauchbar):
+- **Form** (FUN_8c07c19c), auf dem Prüfstand gemessen (`BENCH_RETICLE="Winkel:Größe"`, ENTRIES += 8c07c19c, Haken auf den Linienzeichner FUN_8c017850):
+  - Ein Quadrat mit halber Kantenlänge h = Größe/2, gezeichnet als acht Linien von 2 Pixeln Breite.
+  - Jede Seite besteht aus zwei Stücken: von der Ecke (1 Pixel darüber hinaus) bis h/3 vor die Mitte, und von h/3 hinter der Mitte bis 1 Pixel vor die nächste Ecke. Es sind also vier rote Eckwinkel mit Lücke in der Mitte.
+  - Gedreht wird mit x' = x·cos a + y·sin a, y' = −x·sin a + y·cos a. Bei Winkel 0,785 liegt die Marke als Raute.
+- **Ein Ring** (FUN_8c07c7b0):
+  - Größe = 10 + 20·(1 − s²), mit s = ctx+0x114, der Zielruhe. Danach Überblendung auf 60 mit ease(t).
+  - Farbe 0xff0000. Alpha = a·(76 + 148·ease(|Phase|))·(1 − t). Es gilt ease(x) = 0,5 − 0,5·cos(πx) (FUN_8c07bd0c).
+- **Zeichentakt** (FUN_8c07c896):
+  - Phase 0x8c14b700 −= 0,2; unter −1 wird 2 addiert.
+  - Erst wird der aktuelle Ring gezeichnet, dann drei Nachbilder 0x8c243604 (Alpha −0,25 je Takt), danach verschoben.
+  - Ist die Bewegung abgeschlossen (u = 1, t = 0), bekommt das neue Nachbild Alpha 0.
+- **Bewegung** (FUN_8c07bea0):
+  - Ausgeblendet (t += 0,1) wird, wenn die Zielliste ctx+0x280 leer ist, die Waffe sinkt (ctx+0x100 > ctx+0xfc) oder X gedrückt ist, jeweils außer am Wandende. Bei t = 1 werden die Nachbilder gelöscht und das gemerkte Ziel vergessen.
+  - Sonst: Zielpunkt B = Objektursprung + (0, rec+0x14, 0), 100 zum Auge hin gezogen.
+  - Bei neuem Ziel startet die Gleitbewegung bei P. Die Vierteldrehung ±π/2 gilt, wenn die Bildschirm-x von Start und Ziel um mehr als 10 auseinanderliegen.
+  - u += 1/7 je Takt, P und Winkel laufen mit ease(u). t −= 0,1.
+
+Port:
+- Neu `src/lockon_reticle.c/h`. Takt nach `hero_target_tick` in `player_fire.c` (30-Hz-Schritte), Zeichnen als Overlay-Haken, Zurücksetzen neben `hero_target_reset` (API).
+- Neu `loat_project_dc()` (dieselbe Projektion wie die LOAT-Marker, mit Spiegelung) und die Deklaration `player_fire_steadiness()`.
+- Der DC-Objektursprung einer Figur ist die HÜFTE (1129). Der Port legt die Position an die Füße, deshalb dient für Figuren die Weltlage des Wurzelknotens als Basis. Ohne das saß die Marke 78 Einheiten zu tief, auf Hüfthöhe.
+
+Messung S48_HQ_2 (Index 27, `HH_HERO_GOTO=600:-9400:495:650:-1.5708 HH_AIM_TEST=650:900 HH_RETICLE_TRACE=1`):
+- Beim Aufschalten auf Gegner 0 blendet die Marke über 0,2 → 0 ein und sitzt auf seiner Brust (y 626). Beim Lösen blendet sie aus (t 0,1 → 1).
+- Bild 760: 264 rote Pixel; Kontrollarm `HH_RETICLE=0`: 0.
+- Regression 11/15/27 err=0.
+
+Nicht gemessen: Zielwechsel per X-Tipp (Vierteldrehung). Den Faktor G_8c147b38 (Bildrate, 1 bei 60 Hz?) setzt der Port fest auf 1.

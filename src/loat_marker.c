@@ -365,3 +365,12 @@ void loat_marker_shutdown(void)
      * table, which is what agd_loat_reset() leaves behind. */
     g_drawn = 0;
 }
+
+/* (1320) the same projection for the lock-on reticle: world -> DC 640x480
+ * through the active camera; 0 behind the eye. */
+int loat_project_dc(const float p[3], float *sx, float *sy)
+{
+    Camera *cam = camera_get_active();
+    float w;
+    return cam ? project(cam, p, sx, sy, &w) : 0;
+}

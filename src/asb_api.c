@@ -55,6 +55,7 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "race_track.h"
 #include "camera_script.h"
 #include "hero_target.h"
+#include "lockon_reticle.h"
 #include "hero_weapon.h"
 #include "footsteps.h"
 #include "head_look.h"
@@ -21655,6 +21656,7 @@ void asb_target_records_reset(void)
     memset(g_target_records, 0, sizeof(g_target_records));
     g_target_record_count = 0;
     hero_target_reset();          /* (792) the chain holds record indices */
+    lockon_reticle_reset();       /* (1320) */
 }
 
 /* Is this object currently targetable? -1 when it has no record at all, which

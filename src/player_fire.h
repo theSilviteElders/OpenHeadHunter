@@ -26,4 +26,7 @@ void player_fire_tick(int pressed);
 /* The current lock-on: enemy index, or -1. */
 int  player_fire_target(void);
 
+/* ctx+0x114, the aim steadiness 0..1 */
+float player_fire_steadiness(void);
+
 #endif

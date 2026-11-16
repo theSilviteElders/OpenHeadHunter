@@ -953,6 +953,30 @@ static int t_euler(void)
     return report("FUN_8c09a69c Euler-Drehung", tbad ? 1e9 : worst, 1e-5, ex);
 }
 
+/* (1320) FUN_8c07c19c(xy, colour, angle, size): the lock-on reticle shape.
+ * Its lines go through FUN_8c017850(a, b, col_a, col_b, width fr4, flag on
+ * the stack); hooked here to print them.  BENCH_RETICLE="angle:size". */
+static void hk_line(SH4 *c)
+{
+    uint32_t a = c->r[4], b = c->r[5];
+    printf("   Linie (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)  Farbe %08x/%08x  Breite %.2f\n",
+           sh4_rf(a), sh4_rf(a + 4), sh4_rf(a + 8), sh4_rf(b), sh4_rf(b + 4), sh4_rf(b + 8),
+           c->r[6], c->r[7], sh4_f(c->fr[4]));
+}
+static int t_reticle(const char *spec)
+{
+    float ang = 0.0f, size = 40.0f;
+    sscanf(spec, "%f:%f", &ang, &size);
+    float xy[4] = { 320.0f, 240.0f, 1.0f, 0.0f };
+    for (int i = 0; i < 4; i++) sh4_wf(SCR + 4u * i, xy[i]);
+    sh4_hook(0x8c017850u, hk_line);
+    uint32_t ia[2] = { SCR, 0x80ff0000u };
+    float fa[2] = { ang, size };
+    printf("FUN_8c07c19c Winkel %.3f Groesse %.1f:\n", ang, size);
+    rom_call(0x8c07c19cu, ia, 2, fa, 2);
+    return 1;
+}
+
 /* ---- (1231) .AOA channel values: ROM sampler FUN_8c020158(segs, frame)
  * on the clip FUN_8c0bcf24 built, against the port's aoa_parse() (src/
  * aoa_loader.c, linked in; the three AHF calls are served from disk). */
@@ -2848,6 +2872,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_EULER")) return !t_euler();
+    if (getenv("BENCH_RETICLE")) return !t_reticle(getenv("BENCH_RETICLE"));
     if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : "../assets", "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
         float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };

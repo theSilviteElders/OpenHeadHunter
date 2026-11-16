@@ -616,13 +616,30 @@ void objman_update_all(ObjectManager *mgr, float dt)
         pose_root_tick(obj, i);                            /* (1106) the pose path's root motion */
         float bk_af, bk_ar, bk_ln;
         int bk_pose = bike_model_angles(obj, &bk_af, &bk_ar, &bk_ln);   /* (1312) */
-        if (!animated && !bk_pose) {
+        /* (1313) The "idle oscillation" below is no DC behaviour -- a
+         * placeholder from the port's first skeleton.  It turned (and, the
+         * matrix being rotated in place, kept turning) node 2 of every
+         * unanimated model with a root child: the map models
+         * (MapTargetPrimary/Reference, HQ_n_MAP, one surface each), doors,
+         * Lab\ESCAPE_SMOKE.  Off; HH_IDLE_WOBBLE=1 = old, HH_WOBBLE_TRACE
+         * lists the hit objects. */
+        static int wobble = -1;
+        if (wobble < 0) { const char *e = getenv("HH_IDLE_WOBBLE"); wobble = (e && e[0] == '1'); }
+        if (!animated && !bk_pose && wobble) {
             // No animation — apply simple idle oscillation as fallback
             for (int ni = 0; ni < model->node_count; ni++) {
                 AOBNode *n = &model->nodes[ni];
                 if (n->parent < 0) continue;
                 AOBNode *p = &model->nodes[n->parent];
                 if (p->parent < 0 && p->child_count > 0 && n->has_matrix) {
+                    if (getenv("HH_WOBBLE_TRACE")) {
+                        static char seen[64][96]; static int ns = 0; int known = 0;
+                        for (int q = 0; q < ns; q++) if (!strcmp(seen[q], obj->name)) known = 1;
+                        if (!known && ns < 64) { snprintf(seen[ns++], 96, "%s", obj->name);
+                        { int ns2 = 0, slot = n->bone_slot; for (int si = 0; si < model->surface_count; si++) if (model->surf_bone[si] == slot || model->surf_obj_node[si] == ni) ns2++;
+                            fprintf(stderr, "[wobble] '%s' Knoten %d '%s' (Eltern %d, Platz %d, %d von %d Flaechen) Zeile0 %.3f %.3f %.3f\n", obj->name, ni, n->name, n->parent, slot, ns2, model->surface_count,
+                                    n->local_matrix[0], n->local_matrix[1], n->local_matrix[2]); } }
+                    }
                     static float idle_time = 0;
                     idle_time += dt;
                     float angle = sinf(idle_time * 0.7f) * 0.25f;

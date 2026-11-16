@@ -71777,3 +71777,16 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Seitenansicht (`HH_CAM_AT=obj:BikeJack:350:90`, Bilder 470–472, 67 km/h): Das Lochmuster der Felge wandert von Bild zu Bild, das Modell bleibt heil.
   - Regression 11/15/27: err=0.
 - **Nebenbefund:** Ein Lauf brach bei 40 s ohne Bild ab. Ursache war die Rechnerlast (≈ 19, ein fremder Build), nicht der Code.
+
+## (1313) Das „Leerlaufwackeln“ für unanimierte Modelle ist aus; es stammt nicht aus dem ROM
+
+- **Befund (bei (1312)):** `objman_update_all` drehte bei jedem Objekt ohne Animation einen Knoten: den ersten Kindknoten der Wurzel mit eigener Matrix, um 0,25·sin(0,7·t).
+  - Die Matrix wird dabei an Ort und Stelle weitergedreht, die Drehung summiert sich also auf. Die Zeit `idle_time` ist ein gemeinsamer Zähler, der je getroffenem Objekt weiterläuft.
+  - Der Kommentar nennt es selbst „simple idle oscillation as fallback“. Es stammt aus dem ersten Gerüst (fad6a32); im ROM gibt es dazu keine Entsprechung.
+- **Gemessen mit `HH_WOBBLE_TRACE=1`:** Getroffen ist immer Knoten 2 (Elternknoten 1).
+  - Archiv 11: MapTargetPrimary, MapTargetReference, `Lab\ESCAPE_SMOKE`.
+  - Archive 15/27: dazu HQ_n_MAP und alle Türen (E2_HQ_3_DOOR_*, E3_HQ_2_*).
+  - An den Knoten der Kartenmodelle hängt je eine Fläche; bei den Türen hängt keine direkt daran.
+- **Jetzt aus.** `HH_IDLE_WOBBLE=1` holt das alte Verhalten zurück.
+- **Bildvergleich Archiv 15, Bild 400 (an gegen aus):** Abweichungen nur an Jacks Kopf und am Wachmann hinter dem Gitter, also am animierten Rauschen zwischen zwei Läufen. In der Spielszene ist keine Wirkung sichtbar. Die Pause-Karte habe ich nicht im Bild geprüft.
+- Regression 11/15/27: err=0.

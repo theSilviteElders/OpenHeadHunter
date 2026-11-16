@@ -498,8 +498,11 @@ static void board_cue(GameObject *obj, int code)
 
 /* FUN_8c03149c's key: 10 symbols on the DC's virtual keys
  *   2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5,
- *   13 / stick 9 (left) -> 6, 12 / 8 (down) -> 7, 14 / 10 (right) -> 8,
- *   11 / 7 (up) -> 9.  The port also takes the keyboard digits 0..9.
+ *   13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9.
+ *   (1328) The board's own icons (UVAN frames, seen in the close-up) name
+ *   them: 0 A, 1 B, 2 X, 4 R, 6 UP, 7 RIGHT, 8 DOWN, 9 LEFT -- so in this
+ *   key set 11 = left, 12 = right, 13 = up, 14 = down.  The port also takes
+ *   the keyboard digits 0..9.
  *   HH_BOMB_AUTO=1 presses the right symbol every 4th tick, =2 makes the
  *   first press of each row wrong (probe). */
 static int board_key(void)
@@ -523,10 +526,10 @@ static int board_key(void)
     if (b & (1u << SDL_CONTROLLER_BUTTON_Y)) return 3;
     if (g_input.gp_trigger_r > 0.5f) return 4;
     if (g_input.gp_trigger_l > 0.5f) return 5;
-    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT))  || g_input.gp_left_x < -0.5f) return 6;
-    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN))  || g_input.gp_left_y >  0.5f) return 7;
-    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) || g_input.gp_left_x >  0.5f) return 8;
-    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP))    || g_input.gp_left_y < -0.5f) return 9;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP))    || g_input.gp_left_y < -0.5f) return 6;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) || g_input.gp_left_x >  0.5f) return 7;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN))  || g_input.gp_left_y >  0.5f) return 8;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT))  || g_input.gp_left_x < -0.5f) return 9;
     return -1;
 }
 
@@ -577,6 +580,15 @@ static void board_seq_new(void)                         /* FUN_8c032016 */
             g_bd.seq[r * 10 + k] = (signed char)v;
             if (v != last) { last = v; k++; }
         }
+    {   /* probe HH_BOMB_SEQ="a,b,c": the first row's symbols */
+        const char *e = getenv("HH_BOMB_SEQ");
+        for (int k = 0; e && *e && k < n; k++) { g_bd.seq[k] = (signed char)atoi(e); while (*e && *e != ',') e++; if (*e) e++; }
+    }
+    if (board_trace()) {
+        fprintf(stderr, "[bomb] Folge:");
+        for (int r = 0; r < 3; r++) { fprintf(stderr, " |"); for (int k = 0; k < n; k++) fprintf(stderr, " %d", g_bd.seq[r * 10 + k]); }
+        fprintf(stderr, "\n");
+    }
 }
 
 static void board_input(void)                           /* FUN_8c03149c */

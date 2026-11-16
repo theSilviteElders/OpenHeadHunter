@@ -72122,3 +72122,25 @@ Die Nahkamera Fach 19 (1325) zeigt im Port Boden. Untersucht:
 **Offen:**
 - Die Nahkamera Fach 19 (nach Marke 2) schaut jetzt knapp über den Koffer, die Kante ist unten rechts im Bild. Zu prüfen ist das Gleiten in `camera_script_blend` (Auge und Drehung des Ziels).
 - Ein Gegenbild aus dem Original mit einem gedrehten Prop (z. B. HQ2-Fenster, Sicherungsschalter) würde den Fix zusätzlich absichern; vermerkt in docs/gemeinsam.md.
+
+## (1328) Gleitkamera übernimmt jetzt auch die DREHUNG -- Nahansicht des Bombenfelds stimmt; Tasten am Bild belegt
+
+**Fehler:**
+- `camera_script.c activate()` übernahm beim Gleitwechsel (API[144] / FUN_8c03745c → FUN_8c032cbc) nur das **Auge** der vorigen Kamera. Die Drehung startete vom alten Stand des Zielfachs.
+- Am S52-Koffer (Fach 20 → 19 bei Marke 2) begann die Drehung bei (0,45, 0,45) und drehte über die Gier gut 150° herum. Daher die Bilder mit Boden und Wand in (1325)/(1327).
+- Laut Kommentar und FUN_8c032cbc beginnt im ROM auch die Drehung bei der vorigen Kamera (außer bei d = 1).
+
+**Fix:**
+- `g_prev_rot` wird neben `g_prev_eye` gemerkt (`camera_script_frame`) und beim Gleiten übernommen. Kontrollarm `HH_CAM_GLIDE_ROT_OLD=1`.
+- Spur jetzt: Fach 19 aktiv, Drehung (0,79, 3,14) vom ersten Bild an, nur das Auge gleitet.
+
+**Bild Fach 19** (S52_BOMB_SEWER_1, `HH_BOMB_FORCE=30 HH_BOMB_AUTO=1`, Bild 240):
+- Das Entschärfungsfeld füllt den Schirm: „ENTER DISARM-CODE SEQUENCE:", „1ST/2ND/3RD SEQUENCE", „CLEARED"-Marken, die Symbole als Pad-Tasten-Bilder.
+
+**Tastenbelegung am Bild belegt:**
+- Folge (2, 1, 8) zeigt X, B, ↓; (1, 4, 7) zeigt B, R, →. Mit der Sonde `HH_BOMB_SEQ="6,9,0"` erscheinen ↑, ←, A.
+- Also 0 A, 1 B, 2 X, 4 R, 6 ↑, 7 →, 8 ↓, 9 ← (3 Y und 5 L folgen der Gruppe).
+- FUN_8c03149c ordnet 13/Stick 9 → 6, 12/8 → 7, 14/10 → 8, 11/7 → 9 zu. In diesem Satz ist das Kreuz also **11 = links, 12 = rechts, 13 = oben, 14 = unten**.
+- Die Kreuzrichtungen in `seq_puzzle.c` waren vertauscht und sind berichtigt.
+
+Regression 11/15/27 err=0. Der Punkt „Nahkamera" in docs/gemeinsam.md ist damit erledigt.

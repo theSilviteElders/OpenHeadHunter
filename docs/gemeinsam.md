@@ -65,7 +65,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
   - Sie fehlen im Original vermutlich, weil der Spielstand weiter ist.
   - Live: die Bits von Bank 0x30 (sowie 48/64) im Flaggenfeld des Spielstands lesen.
 
-## Bombenkoffer S52: Nahkamera und Tasten (1325)
+## Bombenkoffer S52: Nahkamera und Tasten (1325) -- ERLEDIGT (1328), ohne Original geklärt (Gleitdrehung; Tasten an den Symbolbildern)
 - **Was:** Im Original eine Bombe in den Kanälen (S52_BOMB_SEWER_*) öffnen und das Merkspiel spielen. Dabei auf zwei Dinge achten:
   1. Wohin schaut die Kamera, nachdem der Deckel aufgeht (Nahansicht auf das Tastenfeld)? Ein Bild davon genügt.
   2. Welche Pad-Tasten erzeugen welches Symbol? Der Port nimmt den Grundsatz an: A, B, X, Y, R, L, dann Kreuz links/unten/rechts/oben.

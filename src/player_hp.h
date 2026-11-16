@@ -13,11 +13,11 @@
  * API[206]'s blast path calls.
  *
  * This module reproduces the STATE faithfully -- a fixed player-context pair,
- * not a field on GameObject, because that is where the DC keeps it. What it
- * does NOT reproduce is the widget: `hud_ah` is a textured multi-slot gauge
- * built by the DC's 2D widget system, which this port does not have. The bar
- * drawn here is a deliberate stand-in so the value is visible and testable,
- * and it is not claimed to look like the original.
+ * not a field on GameObject, because that is where the DC keeps it.  The
+ * widget is built too: (1149)/(1150) draw `hud_ah` after FUN_8c07d808 --
+ * frame, A and H bars, name, weapon icon, magazine, reserve -- compared with
+ * the original screenshots.  (The paragraph that stood here called the bar a
+ * stand-in; (1316) retired it.)
  *
  * The maximum is 100 by default -- and that IS the DC's number (782): the
  * new-game reset FUN_8c026a5c (API[307], from MAINMENU\NEWGAME.ASB) loads

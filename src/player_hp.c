@@ -1,4 +1,5 @@
-/* player_hp.c -- the player's health state plus a stand-in gauge.
+/* player_hp.c -- the player's health state and the hud_ah gauge (FUN_8c07d808,
+ * frame, A/H bars, name, weapon part: todo (1148)-(1150)).
  * See player_hp.h for the ground truth and for what is deliberately not
  * reproduced. */
 
@@ -98,9 +99,9 @@ void player_hp_set_label(const char *label)
 
 const char *player_hp_label(void) { return g_label; }
 
-/* A plain filled rectangle, drawn only once the player has actually taken a
- * hit -- at full health it stays out of the way, since this is a debug-grade
- * stand-in for `hud_ah` rather than the real widget. */
+/* (1316) Was "a plain filled rectangle ... a debug-grade stand-in for
+ * `hud_ah`"; since (1148)-(1150) this draws the widget as the DC does, at
+ * full health too (the full-health rule was invented, (1148)). */
 /* (1149) FUN_8c07d808, the hud_ah widget, as far as it is not the weapon
  * part: in the DC's 640x480 grid, record 1 at (x, y) = (421, 403) --
  *   frame  (x+10, y)..(x+170, y+15): black at 102/255 of the gauge alpha

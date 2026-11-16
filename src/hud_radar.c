@@ -775,7 +775,17 @@ void hud_radar_draw(void)
         if (force == 1) { if (!g_mode) g_mode = 1; if (!g_state) g_state = 1; }
     }
 
-    if (g_mode == 0 || g_state == 0) return;
+    /* (1322) _DAT_8c25bf50 (API[419], g_mode) gates NOTHING on the DC: its
+     * one reader is `tst #1` at 0x8c0b2f7c inside the blip loop, bit 0
+     * switching on the extra sprite FUN_8c0b1d8c.  cd1's scripts pass only
+     * 4 (68x) and 2 (26x), so that sprite never draws.  The port hid the
+     * whole radar on 0; HH_RADAR_MODE_GATE=1 = that old gate. */
+    {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_RADAR_MODE_GATE"); old = (e && e[0] == '1'); }
+        if (old && g_mode == 0) return;
+    }
+    if (g_state == 0) return;
 
     /* Four game modes also suppress the radar. GROUND-TRUTHED 2026-08-06;
      * the DC's own gate, FUN_8c0b2758.c:85, is four inequalities against

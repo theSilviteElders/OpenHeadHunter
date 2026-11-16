@@ -24531,7 +24531,11 @@ static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74  set_radar_state_fi
      * Ground-truthed via FUN_8c027f74/FUN_8c0b1858; see API[412]'s
      * radar-HUD writeup (`todo.md`'s "HUD" row) for the full cluster.
      * No radar HUD exists on this port, so pop shape was already
-     * correct (label-only fix). */
+     * correct (label-only fix).
+     * (1322) RESOLVED: the field's only reader is `tst #1` at 0x8c0b2f7c in
+     * the radar's blip loop -- bit 0 adds the sprite FUN_8c0b1d8c to each
+     * blip.  The corpus pushes only 4 (68x) and 2 (26x): bit 0 never set,
+     * so on cd1 this call changes nothing visible. */
     hud_radar_set_mode(asb_pop_int(s));    /* 2026-07-25: wired */
 }
 

@@ -1,6 +1,7 @@
 /* bike.c -- see bike.h.  A stand-in, not a port. */
 #include "rumble.h"
 #include "bike.h"
+#include "skidmark.h"
 #include "game_mode.h"
 #include "asb_vm.h"
 #include "act_loader.h"
@@ -330,11 +331,11 @@ static void bike_impact_penalty(float a, float dv)
  * Der Port setzt a = 0 (kein Kamerabezug) und |v| = Tempo je 1/60 s; die Rate +0x70 der
  * Emitter fuehrt er nicht. HH_BIKE_SURFACE_FX=0 = aus. */
 static float g_fx_acc; static int g_fx_delay;
+static float g_skid_in;                 /* (1321) sp+0x244, the inflow min(1, x * 1.428571) */
 static void bike_surface_fx(float throttle, float brake)
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_BIKE_SURFACE_FX"); on = !(e && e[0] == '0'); }
-    if (!on) return;
     float v = g_drv.v, x;
     if (throttle == 0.0f && brake == 1.0f && !g_drv.airborne) {
         if (50.0f > v) {
@@ -345,6 +346,8 @@ static void bike_surface_fx(float throttle, float brake)
         } else x = 0.0f;
     } else x = g_drv.slip;
     float in = x * 1.428571f; if (in > 1.0f) in = 1.0f;
+    g_skid_in = in;
+    if (!on) return;
     g_fx_acc += in;
     if (g_fx_acc > 80.0f) g_fx_acc = 80.0f;
     if (g_fx_acc < 0.0f) g_fx_acc = 0.0f;
@@ -727,6 +730,7 @@ static void engine_tick(const GameObject *player, float throttle)
 void bike_reset(void)
 {
     engine_stop();
+    skidmark_reset();                                /* (1321) the list goes with the level */
     g.vehicle = -1; g.hud = 0; g.speed = 0.0f; g.steer_vis = 0.0f; g.said = 0;
     bike_drive_reset(&g_drv);
     memset(&g_veh, 0, sizeof g_veh);
@@ -737,6 +741,7 @@ void bike_set_vehicle(int handle)
     g.vehicle = handle;
     g_wh_init = 0;                                   /* (1308) the wheels start at the rider */
     g_spin.have = 0;                                 /* (1312) */
+    skidmark_register();                             /* (1321) FUN_8c095274 -> FUN_8c0d0480 */
     g.speed = 0.0f;
     bike_drive_reset(&g_drv);
     if (getenv("HH_BIKE_DRIVE_TEST")) bike_drive_selftest();
@@ -1542,6 +1547,18 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     }
     bike_halos(brake);                                        /* (1311) FUN_8c0fa3e4 */
     bike_spin_tick(player, dt);                               /* (1312) 0x8c0f7ee8 */
+    {   /* (1321) the tyre mark, 0x8c0f8b0e..0x8c0f8bd6: the rear wheel's
+         * contact point, 0.5 * the inflow, 0 in the air; once a 30-Hz tick */
+        static float acc;
+        acc += dt * 30.0f;
+        if (acc >= 1.0f) {
+            acc -= 1.0f; if (acc > 1.0f) acc = 0.0f;
+            float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
+            float P[3] = { player->pos[0] - fx * 74.0f, g_wh_init ? g_wh[1].y : player->pos[1], player->pos[2] - fz * 74.0f };
+            float fwd[2] = { fx, fz };
+            skidmark_add(P, fwd, g_air ? 0.0f : 0.5f * g_skid_in);
+        }
+    }
     if (!g.said) { g.said = 1;
         if (bike_rom()) fprintf(stderr, "[bike] riding (DC-Fahrdynamik FUN_8c0f2ff4, max 274 km/h, Radstand %.1f; Schraeglage Stand-in)\n", BIKE_WHEELBASE);
         else fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",

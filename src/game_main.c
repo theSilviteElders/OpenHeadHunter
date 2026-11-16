@@ -11,6 +11,7 @@
 #include "game_mode.h"
 #include "camera_script.h"
 #include "tracer.h"
+#include "skidmark.h"
 #include "race_track.h"
 #include "hero_target.h"
 #include "hero_weapon.h"
@@ -3688,6 +3689,7 @@ static void level_post_render_hook(void)
     render_agd_markers();     /* .AGD paths/doors/items/dyno/loat — O key */
     asb_laser_render();       /* (903) FUN_8c092d38, Laservisiere */
     tracer_draw();            /* (1317) FUN_8c0f19a8, Leuchtspuren */
+    skidmark_draw();          /* (1321) FUN_8c0d0c12, Reifenspuren */
     decal_draw();             /* (1089) 0x8c054a04, Einschussloecher */
     glow_draw();              /* (1144) FUN_8c095ba8: the glow pool on its LMAP receivers */
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

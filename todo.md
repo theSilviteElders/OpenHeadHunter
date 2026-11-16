@@ -71925,3 +71925,38 @@ Messung S48_HQ_2 (Index 27, `HH_HERO_GOTO=600:-9400:495:650:-1.5708 HH_AIM_TEST=
 - Regression 11/15/27 err=0.
 
 Nicht gemessen: Zielwechsel per X-Tipp (Vierteldrehung). Den Faktor G_8c147b38 (Bildrate, 1 bei 60 Hz?) setzt der Port fest auf 1.
+
+## (1321) Reifenspuren des Motorrads gebaut (FUN_8c0d0480 / FUN_8c0d0628 / FUN_8c0d0c12)
+
+Gefunden über die Liste unerwähnter Aufrufziele (1319). FUN_8c0d0628 stand dort mit 674 Zeilen ganz oben. Alles roh gelesen:
+- **Anmelden** FUN_8c0d0480(obj, 45, 100, 20): Der Levelabschluss FUN_8c095274 ruft es im Modus 6 für das Motorrad (0x8c0952aa).
+  - Listeneintrag {obj, S, next} ab 0x8c151d58; S hat 0x4c Byte.
+  - Ring mit N = 100 + 12 = 112 Punkten, Halbbreite 20·0,5 = 10, Höhensprunggrenze 4.
+  - Je Punkt eine linke und rechte Kante, eine Farbe (Start 0x80000000) und eine Laufnummer; dazu ein fester UV (0,5, 0,5).
+- **Punkt anhängen** FUN_8c0d0628(obj, P, M, i), aus dem Fahrertakt 0x8c0f8b80..0x8c0f8bd6:
+  - P ist der Knoten `wheel_rear` (FUN_8c0f9588 Modus 3) mit y − 30,65, also der Aufsetzpunkt.
+  - i = 0, wenn die Stapelflagge sp+0x184 gesetzt ist, sonst 0,5·min(1, x·1,428571). Das ist derselbe Zufluss wie beim Bodenrauch (1302), sp+0x244 = 0x8c0f5340.
+  - Ohne i > 0,1 (und Lauf ≤ 80) endet die Spur. Kanten = P ± Quervektor der Länge 10.
+  - Ein neuer Strich beginnt nur vorwärts: (P − letzter)·(M[0], M[2]) ≥ 0.
+  - Kantenhöhe = Boden (FUN_8c077d9c) + 2. Die Bodenart wird nach der linken Kante gelesen.
+  - Ein Höhensprung > 4 gegenüber dem Vorbild bricht die Spur ab.
+  - Ein neuer Punkt entsteht bei Lauf < 2, Abweichung von der letzten Richtung > 144 (FUN_8c097a0c, FUN_8c0114d2), Weg² > 90000 oder |Δi| > 0,25. Sonst wird der Kopfpunkt nur nachgezogen.
+  - Farbe = (int)(i·255) << 24 | Bodenfarbe: 1/7 schwarz, 2 → 0x111111, 3/4 → 0x614e22 (Erde), 6/8 → 0x222222, sonst weiß.
+  - Hilfsfunktionen: FUN_8c0a7fae = 2D-Skalarprodukt, FUN_8c0a805c = 2D-Länge setzen, FUN_8c0a8032 = 2D-Längenquadrat.
+- **Ausblenden und Zeichnen** FUN_8c0d0c12, jedes Bild aus der Renderliste:
+  - Bei fill > N − 13 gilt für j = 1..m−1 ab Index Kopf+12: Alpha −= Alpha/j. Das Dutzend älteste Punkte vergeht also.
+  - Ab dem Ende werden Punkte mit fortlaufender Laufnummer zu Dreiecksstreifen (L, R) verbunden; ein einzelner Punkt entfällt.
+  - Gezeichnet wird SRC_ALPHA/INV_SRC_ALPHA auf dem gemeinsamen Material _DAT_8c247358.
+  - **Offen:** dessen Mitteltexel, also was der UV (0,5, 0,5) trifft. Der Port zeichnet nur die Eckfarbe.
+
+Port:
+- Neu `src/skidmark.c/h`.
+- `bike.c`: `g_skid_in` (der Zufluss, jetzt auch bei `HH_BIKE_SURFACE_FX=0` berechnet), der Aufruf je 30-Hz-Takt nach `bike_spin_tick` (P = Hinterrad 74 hinter dem Ursprung, y = Radhöhe), Anmeldung in `bike_set_vehicle`, Zurücksetzen in `bike_reset`.
+- Zeichnen in `game_main.c` neben den Leuchtspuren (Tiefentest an, Tiefe nicht schreiben, Polygonversatz).
+- **Annahme:** sp+0x184 wird als „beide Räder in der Luft" (`g_air`) gedeutet; nicht bewiesen.
+- Schalter: `HH_SKIDMARK=0`, `HH_SKIDMARK_TRACE`.
+
+Messung LICENCE_C01 (Index 45, `HH_BIKE_TEST=7`):
+- Der Anfahrschlupf hinterlässt eine schwarze Asphaltspur von 11 Punkten (Stärke 0,50 → 0,22) über ≈ 3600 Einheiten. Danach folgen zwei kurze Spuren auf Boden 2 und 4 (Erde, braun): 18 Punkte, 3 Streifen.
+- Sondenbild von oben (`HH_CAM_AT`), Bild 950: die Spur liegt als dunkle Bahn auf der Fahrbahn. Gegen `HH_SKIDMARK=0` weichen 28 459 Pixel ab.
+- Regression 11/15/27 err=0.

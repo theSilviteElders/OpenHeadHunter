@@ -50,6 +50,7 @@ SRC_OBJS = \
     src/bike_profile.o \
     src/tracer.o \
     src/lockon_reticle.o \
+    src/skidmark.o \
     src/apt_loader.o \
     src/ppf_loader.o \
     src/projectile.o \

@@ -74,6 +74,10 @@ void bike_set_orientation(float pitch, float yaw, float roll);
 
 /* (912) object.c, je Knochenplatz eines animierten Objekts: ersetzt beim
  * Fahrer das Quaternion durch die Posenmischung des DC.  q = x, y, z, w. */
+/* (1312) obj is the ridden bike: the wheel angles (front satz+0x5c, rear
+ * satz+0x60) and the handlebar's satz+0x2c for object.c's node pose.
+ * 0 = not the bike, or HH_BIKE_SPIN=0. */
+int  bike_model_angles(const GameObject *obj, float *front, float *rear, float *bar);
 void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);
 
 #endif /* BIKE_H */

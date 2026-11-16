@@ -71757,3 +71757,23 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Bild 300 mit gegen ohne ROM-Halos: Das Rücklicht glüht halb so stark.
   - Erster Versuch mit Auge → Motorrad statt Blickachse: 27° steiler, c² 0,787 < 0,8, das Bremslicht blieb fast immer aus. Darum gilt die echte Blickachse.
 - Regression 11/15/27: err=0.
+
+## (1312) Räder und Lenker des Motorrads drehen sich wie im ROM; `HH_BIKE_SPIN`
+
+- **ROM (Fahrertakt 0x8c0f7ee8..0x8c0f8276):**
+  - Die Namensgriffe aus (1311) führen zu Knotenmatrizen. satz+0x224+i·4 = node+0x24/48 (0x8c0f9d6e..0x8c0f9dcc). Laut `vertex_bone` der BIKEJACK.AOB: Lenker = Knochen 1, Front_fender = 2 (Kind des Lenkers), wheel_front = 3, rear_flap = 4, wheel_rear = 5.
+  - **Vorderrad** satz+0x5c: d = Weg des Radpunkts seit dem letzten Takt (FUN_8c0f9588 → FUN_8c0a792c → FUN_8c0114c2). Bei Kriechen (satz+0x158 ≠ 0) wird d·0,0366838 (= 1/27,26) abgezogen, sonst addiert. Dazu satz+0x1bc += d, der „Trip Meter“ (FUN_8c0528b0, nicht portiert). Gefaltet auf [−π, π]. Knotenmatrix: FUN_8c09a69c(m, 0, −Winkel, −π/2).
+  - **Hinterrad** satz+0x60, Punkt y − 30,65: Bei Kriechen += 5·Schlupf − d/30,65, sonst += d/30,65 + 5·Schlupf (satz+0x148). Knotenmatrix: FUN_8c09a69c(m, π, Winkel, 0). Der Driftzweig satz+0x9c läuft nur bei G_8c151fd8 = 1,0; auf cd1 steht dort 0,0.
+  - **Lenker:** tmp = FUN_8c09a69c(Einheit, 0, −satz+0x2c, 0); Knoten = FUN_8c011236(tmp, Grundpose) = `mul_3x4`, tmp zuerst. satz+0x2c ist `g_drv.lean`. Die Drehachse ist die Y-Achse des Lenkerknochens, also die geneigte Gabelachse (0, −0,89, −0,45).
+  - **FUN_8c09a69c** roh gelesen: Es sind dieselben Euler-Terme wie im Objektmanager 0x8c011434; die Translation bleibt stehen.
+  - **Beleg für die Lesart:** Die Dateipose passt genau. Knochen 3 = (0, 1,169, −π/2), Knochen 5 = (π, −0,0349, 0).
+- **Port:**
+  - `bike_spin_tick()` in `bike.c` führt die Winkel; die Radpunkte sind Position + vorn(Kurs)·Versatz, auf den Radhöhen aus (1308), Schlupf je 30-Hz-Takt. `bike_model_angles()` (`bike.h`) gibt sie heraus.
+  - `bike_pose_nodes()` in `object.c` setzt die Knoten, vor der Weltmatrix-Kette; die Grundposen werden beim ersten Aufruf festgehalten.
+  - Das Motorrad nimmt nicht mehr am „Leerlaufwackeln“ für unanimierte Modelle teil.
+  - Kontrollarm `HH_BIKE_SPIN=0`, Mitschrift `HH_BIKE_POSE_TRACE=1`.
+- **Gemessen (C01):**
+  - Die Grundpose beim ersten Aufruf ist gleich der Datei (Knochen 1, Zeile 1 (0, −0,8949, −0,4462)); das Wackeln hatte sie also nicht verändert.
+  - Seitenansicht (`HH_CAM_AT=obj:BikeJack:350:90`, Bilder 470–472, 67 km/h): Das Lochmuster der Felge wandert von Bild zu Bild, das Modell bleibt heil.
+  - Regression 11/15/27: err=0.
+- **Nebenbefund:** Ein Lauf brach bei 40 s ohne Bild ab. Ursache war die Rechnerlast (≈ 19, ein fremder Build), nicht der Code.

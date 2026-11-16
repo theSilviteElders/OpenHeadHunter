@@ -545,6 +545,48 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
 }
 
+/* (1312) The bike's wheels and handlebar, the rider tick 0x8c0f7ee8..
+ * 0x8c0f8276: FUN_8c09a69c(m, x, y, z) writes the 3x3 of m from the same
+ * Euler terms as the object root below (0x8c011434) and leaves the
+ * translation; FUN_8c011236(dst, a, b) = mul_3x4 (a first).
+ *   wheel_front (bone 3): rot (0, -front, -pi/2)
+ *   wheel_rear  (bone 5): rot (pi, rear, 0)
+ *   Handle      (bone 1): rot (0, -satz+0x2c, 0) (x) the file's pose
+ * Front_fender (2) hangs under Handle, wheel_front under the fender.  The
+ * file poses fit: bone 3 = (0, 1.169, -pi/2), bone 5 = (pi, -0.0349, 0).
+ * The bases are taken the first time the bike is posed. */
+static void bk_euler(float m[12], float a, float b, float c)
+{
+    float sa = sinf(a), ca = cosf(a), sb = sinf(b), cb = cosf(b), sc = sinf(c), cc = cosf(c);
+    m[0] = cb * cc;                m[1] = cb * sc;                m[2] = -sb;
+    m[4] = sa * sb * cc - ca * sc; m[5] = sa * sb * sc + ca * cc; m[6] = sa * cb;
+    m[8] = ca * sb * cc + sa * sc; m[9] = ca * sb * sc - sa * cc; m[10] = ca * cb;
+}
+
+static void bike_pose_nodes(GameObject *obj, AOBModel *model, float af, float ar, float ln)
+{
+    static const AOBModel *base_of = NULL;
+    static float base[6][12];
+    int ni[6];
+    for (int k = 0; k < 6; k++) ni[k] = aob_anim_node_for_slot(model, k);
+    if (base_of != model) {
+        for (int k = 0; k < 6; k++) if (ni[k] >= 0) memcpy(base[k], model->nodes[ni[k]].local_matrix, sizeof base[k]);
+        base_of = model;
+        if (getenv("HH_BIKE_POSE_TRACE"))
+            fprintf(stderr, "[bike] Posengrundlage '%s': Knochen 1 Zeile1 (%.4f %.4f %.4f), Knochen 3 Zeile0 (%.4f %.4f %.4f)\n",
+                    obj->name, base[1][4], base[1][5], base[1][6], base[3][0], base[3][1], base[3][2]);
+    }
+    float m[12];
+    if (ni[3] >= 0) { float *l = model->nodes[ni[3]].local_matrix; bk_euler(l, 0.0f, -af, -1.5707963f); }
+    if (ni[5] >= 0) { float *l = model->nodes[ni[5]].local_matrix; bk_euler(l, 3.1415927f, ar, 0.0f); }
+    if (ni[1] >= 0) {
+        float r[12] = { 0 };
+        bk_euler(r, 0.0f, -ln, 0.0f);
+        mul_3x4(m, r, base[1]);
+        memcpy(model->nodes[ni[1]].local_matrix, m, sizeof m);
+    }
+}
+
 static void objman_ground_snap_object(GameObject *obj, float dt);
 static void objman_horizontal_collision_object(GameObject *obj);
 static void objman_check_los_to_player(void);
@@ -572,7 +614,9 @@ void objman_update_all(ObjectManager *mgr, float dt)
         // Apply animation keyframes to bone hierarchy (if animation loaded)
         int animated = obj_update_anim(obj, dt);
         pose_root_tick(obj, i);                            /* (1106) the pose path's root motion */
-        if (!animated) {
+        float bk_af, bk_ar, bk_ln;
+        int bk_pose = bike_model_angles(obj, &bk_af, &bk_ar, &bk_ln);   /* (1312) */
+        if (!animated && !bk_pose) {
             // No animation — apply simple idle oscillation as fallback
             for (int ni = 0; ni < model->node_count; ni++) {
                 AOBNode *n = &model->nodes[ni];
@@ -595,6 +639,8 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 }
             }
         }
+
+        if (bk_pose) bike_pose_nodes(obj, model, bk_af, bk_ar, bk_ln);   /* (1312) */
 
         // Recompute world transforms from bone hierarchy
         for (int ni = 0; ni < model->node_count; ni++) {

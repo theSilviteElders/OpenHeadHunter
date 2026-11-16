@@ -71869,3 +71869,19 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Bild 500: ein flacher, rosa umrandeter, durchscheinender Pfeil oben über der Bildmitte, nach links zum Checkpoint, auch über dem Lastwagen. `HH_RACE_ARROW=0`: 12 562 Pixel weniger, alle im Pfeilbereich.
   - **Offen (Original nicht gesehen):** ob er im Original so von unten erscheint. Das ROM legt ihn 100 über das Auge; die Lesart der Kamerazeile 1 als Hochachse stützt sich auf (1311), wo Zeile 2 die Blickachse war.
 - Regression 11/15/27: err=0.
+
+## (1319) Suche nach unerwähnten Aufrufzielen: Werkzeug verfeinert, weitere Kandidaten eingeordnet
+
+- **Werkzeug** `.claude/work/callees.py <Wurzel> <Tiefe> [n]` (aus `Headhunter/` starten): Eine Funktion gilt jetzt als erwähnt, wenn irgendeine Adresse **in ihrem Bereich** in `src/` oder `todo.md` steht, nicht nur ihr Anfang. Der Port zitiert oft innere Adressen; so ist `decal_draw` als 0x8c054a04 geführt, innerhalb von FUN_8c0549d4. Hauptschleife, Tiefe 3: 618 Funktionen, 75 unerwähnt.
+- **Eingeordnet:**
+  - FUN_8c0f19a8: Leuchtspuren, gebaut (1317).
+  - FUN_8c0b02bc: Rennanzeige mit Pfeil, gebaut (1318).
+  - FUN_8c0549d4: Einschusslöcher, beide Pools schon gebaut ((1089)/(1100)).
+  - FUN_8c09f674: Blendenschritt der Musik, schon in `music_fade.c` (749).
+  - FUN_8c055598: die Türschleife um FUN_8c055630 (1049). FUN_8c09325c ist leer.
+  - **FUN_8c071a58 = Nebel je Kartenbereich**, nicht gebaut, weil es auf cd1 keine Wirkung hätte:
+    - Wechselt die Bereichszelle DAT_8c14d794, lädt FUN_8c071de8 die Nebelvoreinstellung der Zelle (Tabelle 0x8c238648, 30 Einträge zu 8 Byte {Karte, Voreinstellung}). Ohne Eintrag gilt Voreinstellung 9, wenn DAT_8c14b450 gesetzt ist; die Voreinstellungen liegen ab 0x8c238580, je 0x14 Byte.
+    - Gefüllt wird die Tabelle nur über **API[576]** (aktuellen Nebel in Platz N sichern, FUN_8c071d88), **API[577]** (Platz N laden und anwenden, FUN_8c071de8 → FUN_8c071618) und **API[578]** (Bereich der Karte über FUN_8c0457d8 → Voreinstellung, FUN_8c071e50).
+    - Laut `progress_bars.py` ruft **kein cd1-Skript** diese drei. Die Kommentare in `asb_api.c` („save_state_to_slot“, „collision_zone_value“) sind damit überholt, aber folgenlos.
+  - **FUN_8c07bea0** (382 Zeilen): offen. Es läuft nur in Modus 5/14/7 mit der Fahrzeugflagge _DAT_8c2e1a34 und an _DAT_8c2e1c94, liest Pad-Tasten (FUN_8c08d910) und die Kamera (FUN_8c0cd442 mit Kamera+0x30) und faltet Winkel. Der Rumpf ist fast nur FPU-Rauschen; roh lesen als eigener Schritt.
+  - FUN_8c01a0fa (365 Zeilen, Globale 0x8c189cec ff., die Renderer-Setzer-Gegend): nicht angesehen.

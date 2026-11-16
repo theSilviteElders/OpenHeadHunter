@@ -70,3 +70,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
   1. Wohin schaut die Kamera, nachdem der Deckel aufgeht (Nahansicht auf das Tastenfeld)? Ein Bild davon genügt.
   2. Welche Pad-Tasten erzeugen welches Symbol? Der Port nimmt den Grundsatz an: A, B, X, Y, R, L, dann Kreuz links/unten/rechts/oben.
 - **Warum:** Im Port zeigt die Nahkamera (Fach 19) nur Boden; das Spiel selbst läuft. Starten im Port: `HH_BOMB_FORCE=30 --ahf-index 30`; Ziffern 0–9 oder Pad.
+
+## Gedrehte Requisiten gegen das Original (1327)
+- **Was:** Im Original in S48_HQ_2 (Wolfpack HQ F2) den Sicherungskasten-Schalter und die Fenster ansehen und ein Bild machen.
+- **Warum:** (1327) dreht alle DYNO-Props mit Knoten anders als vorher, belegt am Bombenkoffer. Ein zweiter Beleg an einem asymmetrischen Prop schließt einen Zufall aus. Port-Vergleich: `HH_DYNO_ROOT_OLD=1` = alt.

@@ -72091,3 +72091,34 @@ Die Nahkamera Fach 19 (1325) zeigt im Port Boden. Untersucht:
   2. Die Deutung der CAMS-Kamera (Auge/Blickrichtung) für Fach 19/20.
   - Entscheiden lässt sich das am Original (docs/gemeinsam.md, (1325)).
 - Die Sonde `HH_OBJ_ROT_T` (transponierte Objektmatrix) blieb ohne Wirkung, der Koffer läuft über den Wurzelpfad; sie ist wieder entfernt. `HH_BOMB_ROTPROBE` bleibt als Sonde in `seq_puzzle.c`.
+
+## (1327) DYNO-Drehungen im Wurzelpfad waren invers -- Fix (Bombenkoffer liegt jetzt richtig)
+
+**Befund:**
+- `object.c` hat zwei Objektpfade:
+  - ohne Knoten bzw. statisch (`obj_render`, **M·v**, 0x8c011434-Terme),
+  - den Wurzelpfad aller beweglichen Objekte mit Knoten (`mul_3x4` + `aob_xform_point`, **v·M**).
+- Bei derselben Formel P = Ex·Ey·Ez sind beide zueinander **transponiert**.
+- Der DC baut DYNO-Objekte mit FUN_8c09a1a0 aus den negierten Dateiwinkeln, Prüfstand `t_spawnmat` (1326). Mit v·M ergibt das bei Neigung 0 genau **P^T** (Ez(−c)·Ey(−b) = (Ey(b)·Ez(c))^T).
+- Der knotenlose Pfad trifft das, der Wurzelpfad nicht. Fast alle DYNO-Props haben Knoten und liefen also gespiegelt gedreht. Bei reiner Gier heißt das: Gier gespiegelt.
+
+**Beleg im Bild:**
+- Der S52-Bombenkoffer (0, −π/2, 0,724) lag zu seiner eigenen CAMS-Kamera Fach 20 hochkant von der Kante.
+- Transponiert liegt er rechtwinklig mitten im Bild, Griff und Schlösser zur Kamera. Das ist die Einstellung, für die die Kamera gebaut ist.
+- Sondenbild und Fix weichen um 59 Pixel ab.
+
+**Gebaut:**
+- `GameObject.rot_from_file`, gesetzt von der DYNO-Spawnschleife (`agd_loader.c`), gelöscht von jedem `obj_set_rot()`. Spätere Drehungen über API[20] usw. laufen also wie bisher.
+- Im Wurzelpfad wird die 3×3-Drehung dann transponiert. Kontrollarm `HH_DYNO_ROOT_OLD=1`; Spurzeile `HH_DYNO_ROT_TRACE`.
+- Header geändert → alle .o gelöscht.
+
+**Tragweite** (`HH_DYNO_ROT_TRACE`):
+- S48_HQ_1 (15): Flaschen ±0,5, DSO_Box_Weapon −0,06, Regalkisten ±0,02..0,15, zwei HQ2-Fenster −π/2.
+- S48_HQ_2 (27): Fenster, Lastenaufzug (0,005, 0, 0,012), Sicherungsschalter (0, 0, −π/2).
+- Kleine Gierwinkel kehren nur ihre Richtung um. Die Fenster drehen sich um 180°, der Schalter rollt zur anderen Seite.
+- Regression 11/15/27 err=0.
+- Annahme wie (884): Kein DYNO-Satz hat Neigung und Gier zugleich; sonst wäre die Reihenfolge Ey·Ex·Ez statt (Ex·Ey·Ez)^T.
+
+**Offen:**
+- Die Nahkamera Fach 19 (nach Marke 2) schaut jetzt knapp über den Koffer, die Kante ist unten rechts im Bild. Zu prüfen ist das Gleiten in `camera_script_blend` (Auge und Drehung des Ziels).
+- Ein Gegenbild aus dem Original mit einem gedrehten Prop (z. B. HQ2-Fenster, Sicherungsschalter) würde den Fix zusätzlich absichern; vermerkt in docs/gemeinsam.md.

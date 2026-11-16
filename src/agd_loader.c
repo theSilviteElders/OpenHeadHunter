@@ -450,6 +450,10 @@ int agd_dyno_spawn_all(const AgdFile *file)
         }
 
         obj_set_rot(obj, d->rot[0], d->rot[1], d->rot[2]);
+        obj->rot_from_file = 1;                      /* (1327) */
+        if (getenv("HH_DYNO_ROT_TRACE") && (d->rot[0] != 0.0f || d->rot[1] != 0.0f || d->rot[2] != 0.0f))
+            fprintf(stderr, "[agd] DYNO-Drehung '%s' (%.3f, %.3f, %.3f) Knochen %d\n", d->object_name,
+                    d->rot[0], d->rot[1], d->rot[2], obj->aob_model ? obj->aob_model->node_count : -1);
         snprintf(obj->name, sizeof(obj->name), "%s", d->object_name);
         snprintf(rec->name, sizeof(rec->name), "%s", d->object_name);
 

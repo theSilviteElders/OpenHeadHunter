@@ -151,6 +151,11 @@ typedef struct GameObject {
 
     float pos[3];                    // world position
     float rot[3];                    // euler rotation (radians)
+    /* (1327) rot came from a DYNO record (FUN_8c09934a -> FUN_8c09a1a0 with
+     * the negated file angles, v x M): the skinned ROOT path (v x M here)
+     * must use the transposed rotation -- the non-skinned path (M x v)
+     * already is.  Cleared by obj_set_rot(). */
+    uint8_t rot_from_file;
     float scale;                     // uniform scale
     float bounds[4];                 // bounding sphere (cx,cy,cz,radius)
 

@@ -1039,8 +1039,11 @@ int camera_script_frame(float dt, const float hero_pos[3],
 static float s_view_axis[3];
 static int   s_view_axis_ok;
 
+static float s_view_eye[3], s_view_up[3] = { 0, 1, 0 };
+
 void camera_view_axis_set(const float eye[3], const float target[3])
 {
+    for (int i = 0; i < 3; i++) s_view_eye[i] = eye[i];
     float d[3] = { target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
     float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (!(l > 0.0001f)) return;
@@ -1052,5 +1055,21 @@ int camera_view_axis(float out[3])
 {
     if (!s_view_axis_ok) return 0;
     for (int i = 0; i < 3; i++) out[i] = s_view_axis[i];
+    return 1;
+}
+
+void camera_view_up_set(const float up[3])
+{
+    float d = up[0] * s_view_axis[0] + up[1] * s_view_axis[1] + up[2] * s_view_axis[2];
+    float u[3] = { up[0] - d * s_view_axis[0], up[1] - d * s_view_axis[1], up[2] - d * s_view_axis[2] };
+    float l = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+    if (!(l > 1e-4f)) return;
+    for (int i = 0; i < 3; i++) s_view_up[i] = u[i] / l;
+}
+
+int camera_view_eye_up(float eye[3], float up[3])
+{
+    if (!s_view_axis_ok) return 0;
+    for (int i = 0; i < 3; i++) { eye[i] = s_view_eye[i]; up[i] = s_view_up[i]; }
     return 1;
 }

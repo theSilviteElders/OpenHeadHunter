@@ -71846,3 +71846,26 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Erster Sondenversuch ab Jacks Lage: Das Geschoss traf Jack selbst und die Spur lebte nur ein Bild. Das ist ein Artefakt der Sonde, kein Fehler.
 - Regression 11/15/27: err=0.
 - **Nebenbefund:** Der Kampftest mit `HH_HERO_GOTO=...` auf Archiv 34 feuert nicht mehr, weil das Inventar leer ist (VRMenu-Schnappschuss). Nicht weiter untersucht.
+
+## (1318) Richtungspfeil der Motorrad-Lizenzrennen gebaut (FUN_8c0b09e0 / FUN_8c0b02bc); API[488] verwarf seinen Typ, `HH_RACE_ARROW`
+
+- **Gefunden über die Suche aus (1317):** FUN_8c0b02bc (Tiefe 2 unter der Hauptschleife, aus FUN_8c04dc12) war nirgends erwähnt. Sie zeichnet die Renn-Anzeige. Ihr 3D-Teil hängt an DAT_8c151b84, das FUN_8c0b09e0 (API[488]) aus dem dritten Skriptwert anlegt. Der Port verwarf diesen Wert mit `(void)arrow`.
+- **ROM, roh gelesen 0x8c0b0396..0x8c0b054a:**
+  - Nur in Trackerzustand 1 oder 3; 3 = das Rennen läuft (FUN_8c0afa84).
+  - P = Auge (Kamera+0x9c) + 100 · Hochachse (Zeile 1, FUN_8c09ae56, FUN_8c0114e0 auf Länge 100) + 300 · Blickachse (Zeile 2, FUN_8c09ae84).
+  - Ziel = Fahrersatz+0x24, der **nächste** noch nicht getroffene Checkpoint (FUN_8c0af4c0 schreibt ihn jeden Takt); 0xf = Ziellinie (Rennen+0xdc).
+  - d = Ziel − P mit d.y = 0, normiert. Winkel = acos(d.z), bei d.x < 0 negiert, + π; das ist zahlenmäßig `obj_yaw_for_direction` des Ports (1213).
+  - FUN_8c01143a(π/2, Winkel, 0) dreht, FUN_8c011130 setzt die Lage, FUN_8c0c3c04 zeichnet.
+  - Darum herum steht im ISP-Wortmuster [0x8c150dfc]+4 0xe0000000 statt 0x80000000. Die Bits 31..29 sind der Tiefenvergleich: **7 = ALWAYS**, der Pfeil liegt also immer obenauf.
+  - Die Beleuchtung „Sunlight“ (FUN_8c0c69dc) ist nicht portiert.
+- **Port:**
+  - `race_track_set_arrow()` legt das Objekt aus dem Typ an (`spawn_type`), **nicht statisch**: Statische Objekte rechnen ihre Knoten nicht je Bild nach, der Pfeil blieb sonst am Erzeugungsort, unsichtbar.
+  - `race_track_arrow_tick()` läuft je Bild aus `game_main.c` nach der Kamera. Neu dafür: `camera_view_up_set`/`camera_view_eye_up`; die Hochachse wird senkrecht zur Blickachse gemacht. Neu ist auch `race_clock_running()`.
+  - **Obenauf:** neue Strip-Eigenschaft `depth_always` in `kamui2` (`kmySetStripDepthAlways`, GL_ALWAYS). Ein solches Objekt wird außerdem in den sonst ungenutzten letzten 3D-Kontext TRANS2 umgeleitet, weil später in TRANS0 aufgenommene durchsichtige Flächen sonst darüber zeichnen würden. Die PVR sortiert ihre Durchsichtsliste, der Port nicht. Am Objekt sitzt dafür das neue Feld `GameObject.depth_always`.
+  - Kontrollarm `HH_RACE_ARROW=0`, Mitschrift `HH_RACE_ARROW_TRACE=1`, Probe `HH_RACE_ARROW_UP=<k>` (Hochversatz, Vorgabe 100).
+- **Gemessen** (C01, `--ahf-index 45`, `HH_BIKE_TEST=1`):
+  - „arrow: type 113 -> 'OBJECT\Network\arrow.AOB'“, eine Platte mit 8 Ecken (Radius 72, Textur `arrow`).
+  - Der Pfeil erscheint ab „the race is on“ und zeigt auf (−3200, −35500), Kurs 1,98.
+  - Bild 500: ein flacher, rosa umrandeter, durchscheinender Pfeil oben über der Bildmitte, nach links zum Checkpoint, auch über dem Lastwagen. `HH_RACE_ARROW=0`: 12 562 Pixel weniger, alle im Pfeilbereich.
+  - **Offen (Original nicht gesehen):** ob er im Original so von unten erscheint. Das ROM legt ihn 100 über das Auge; die Lesart der Kamerazeile 1 als Hochachse stützt sich auf (1311), wo Zeile 2 die Blickachse war.
+- Regression 11/15/27: err=0.

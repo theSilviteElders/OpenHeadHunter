@@ -82,6 +82,10 @@ void camera_script_forward(const float rot[3], float out_dir[3]);
  * the first frame. */
 void camera_view_axis_set(const float eye[3], const float target[3]);
 int  camera_view_axis(float out[3]);
+/* (1318) the eye and the camera's own up (row 1 of its matrix, FUN_8c09ae56):
+ * the given up made orthogonal to the view axis. */
+void camera_view_up_set(const float up[3]);
+int  camera_view_eye_up(float eye[3], float up[3]);
 
 /* HH_CAMSCRIPT_TRACE=1 prints the active camera once a second. */
 #endif /* CAMERA_SCRIPT_H */

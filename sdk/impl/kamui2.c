@@ -520,6 +520,9 @@ typedef struct {
      * = 10b ("no fog", bit 23 via `or #1` at 0x8c0c4638 and 8+4+11 shifts),
      * else 00b (table fog).  Explosions, rockets, muzzle FX carry it. */
     int      no_fog;
+    /* (1318) ISP depth compare ALWAYS (bits 31..29 = 7 of the ISP word
+     * template [0x8c150dfc]+4, FUN_8c0b02bc): the race arrow on top. */
+    int      depth_always;
 } RecordedStrip;
 
 typedef struct {
@@ -549,6 +552,7 @@ static int g_active_ctx = CTX_LIST;
 /* (869) Schattenvolumen -- siehe kmyShadowVolumeBegin() weiter unten. */
 static int g_no_modvol = 0;
 static int g_no_fog = 0;   /* (1220) kmySetStripNoFog */
+static int g_depth_always = 0;   /* (1318) kmySetStripDepthAlways */
 static int g_have_stencil = 0;
 static int kmy_receiver_ctx(int ctx);
 
@@ -991,6 +995,7 @@ static void context_flush(int ctx)
     uint32_t b_off = 0xffffffffu;   /* (1155) */
     int b_nomv = -2;
     int b_nofog = -2;   /* (1220) */
+    int b_dalw = 0;     /* (1318) */
     static int nfog_arm = -1;
     if (nfog_arm < 0) { const char *e = getenv("HH_NFOG"); nfog_arm = !(e && e[0] == '0'); }
     const int fog_ctx = g_fog_enabled && ctx != CTX_LIST && nfog_arm;
@@ -1021,8 +1026,13 @@ static void context_flush(int ctx)
                          (rs->cull != b_cull) ||
                          (rs->offset_rgb != b_off) ||
                          (mark && rs->no_modvol != b_nomv) ||
-                         (fog_ctx && rs->no_fog != b_nofog);
+                         (fog_ctx && rs->no_fog != b_nofog) ||
+                         (rs->depth_always != b_dalw);
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
+        if (st_changed && rs->depth_always != b_dalw) {          /* (1318) */
+            glDepthFunc(rs->depth_always ? GL_ALWAYS : GL_LEQUAL);
+            b_dalw = rs->depth_always;
+        }
         if (fog_ctx && st_changed && rs->no_fog != b_nofog) {   /* (1220) NFOG */
             if (rs->no_fog) glDisable(GL_FOG); else glEnable(GL_FOG);
             b_nofog = rs->no_fog;
@@ -1166,6 +1176,7 @@ static void context_flush(int ctx)
         }
     }
     if (fog_ctx && b_nofog == 1) { batch_flush(); glEnable(GL_FOG); }   /* (1220) leave fog as the context set it */
+    if (b_dalw) { batch_flush(); glDepthFunc(GL_LEQUAL); }   /* (1318) */
 
     batch_flush();
     glDisable(GL_COLOR_SUM);           /* (1155) never leak the offset */
@@ -1276,6 +1287,11 @@ static int kmy_receiver_ctx(int ctx)
 
 void kmySetStripNoShadow(int on) { g_no_modvol = on ? 1 : 0; }
 void kmySetStripNoFog(int on) { g_no_fog = on ? 1 : 0; }   /* (1220) */
+void kmySetStripDepthAlways(int on)                  /* (1318) */
+{
+    g_depth_always = on ? 1 : 0;
+    if (on && g_active_ctx != CTX_LIST) g_active_ctx = CTX_TRANS2;
+}
 
 void kmySetShadowIntensity(int value, int enabled)
 {
@@ -1527,6 +1543,10 @@ static void render_contexts(void)
 
 void kmySetRenderContext(int ctx)
 {
+    /* (1318) an "always on top" object goes into the last 3D list, TRANS2
+     * (unused otherwise), so nothing translucent recorded later in TRANS0
+     * draws over it -- the PVR sorts its translucent list, the port does not */
+    if (g_depth_always && ctx != CTX_LIST && ctx >= 0 && ctx < CTX_COUNT) ctx = CTX_TRANS2;
     if (ctx >= 0 && ctx < CTX_COUNT)
         g_active_ctx = ctx;
 }
@@ -1624,6 +1644,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].offset_rgb      = g_offset_rgb;
         rc->strips[rc->strip_count].no_modvol       = g_no_modvol;
         rc->strips[rc->strip_count].no_fog          = g_no_fog;
+        rc->strips[rc->strip_count].depth_always    = g_depth_always;
         rc->strip_count++;
     }
 }

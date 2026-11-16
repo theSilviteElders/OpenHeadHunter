@@ -296,6 +296,8 @@ static int race_clock_ms(void)      /* FUN_8c0b1014 */
     return g_rc_frames * 1000 / rate;
 }
 
+int race_clock_running(void) { return g_rc_running; }   /* (1318) tracker state 3 */
+
 void race_clock_reset(void)
 {
     g_rc_frames = 0; g_rc_start_ms = -1; g_rc_last = -2; g_rc_running = 0;

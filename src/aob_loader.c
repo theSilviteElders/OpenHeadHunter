@@ -1180,6 +1180,8 @@ void aob_uvan_apply(AOBModel *m)
     for (int a = 0; a < m->uvan_count; a++) {
         float uv[2 * 64]; int idx[64];
         float fr = (float)uvan_frame_for((long)ticks, m->uvan_rep, m->uvan[a].frames);
+        if (m->uvan_fixed_on[a] && m->uvan[a].frames > 0)
+            fr = (float)(m->uvan_fixed_pos[a] % m->uvan[a].frames);   /* (1325) */
         int n = aob_uvan_eval(m, a, fr, uv, idx, 64);
         for (int k = 0; k < n; k++)
             if (idx[k] >= 0 && idx[k] < m->uv_count) {
@@ -1196,6 +1198,21 @@ void aob_uvan_play(AOBModel *m, int n)
     m->uvan_rep = n > 0 ? n : 0;
     m->uvan_paused = 0;
     m->uvan_applied = 0;
+}
+
+int aob_uvan_set_frame_by_name(AOBModel *m, const char *name, int frame)
+{
+    int n = 0;
+    if (!m || !name) return 0;
+    for (int a = 0; a < m->uvan_count; a++) {
+        int ni = m->uvan[a].obj_node;
+        if (ni < 0 || ni >= m->node_count || strcasecmp(m->nodes[ni].name, name) != 0) continue;
+        m->uvan_fixed_on[a] = frame >= 0;
+        m->uvan_fixed_pos[a] = (uint16_t)(frame >= 0 ? frame : 0);
+        n++;
+    }
+    if (n) m->uvan_applied = 0;
+    return n;
 }
 
 void aob_uvan_pause(AOBModel *m)

@@ -36,8 +36,27 @@ __attribute__((weak)) asb_script_t *asb_cue_target_script(void) { return asb_ite
 
 /* FUN_8c0f1d84's cue: DAT_8c151dec (the level's "_AS" interaction script,
  * -1) when set, else the level script (-2). */
+/* (1325) the C callback of rec+0x1c (FUN_8c0207e0): set for the S52 bomb
+ * (LAB_8c031034), Jack's adam gun (LAB_8c01ab5c) and Ramirez' spiders.  An
+ * object with one takes its cues there; the corpus has no 0x20 script
+ * handler for those objects either way. */
+#define AS_CUE_CB 8
+static struct { GameObject *obj; void (*fn)(GameObject *, int); } g_cue_cb[AS_CUE_CB];
+
+void anim_state_set_cue_callback(GameObject *obj, void (*fn)(GameObject *, int))
+{
+    int free_i = -1;
+    for (int i = 0; i < AS_CUE_CB; i++) {
+        if (g_cue_cb[i].obj == obj) { g_cue_cb[i].fn = fn; if (!fn) g_cue_cb[i].obj = NULL; return; }
+        if (!g_cue_cb[i].obj && free_i < 0) free_i = i;
+    }
+    if (fn && free_i >= 0) { g_cue_cb[free_i].obj = obj; g_cue_cb[free_i].fn = fn; }
+}
+
 static void fire_cue(GameObject *obj, int code)
 {
+    for (int i = 0; i < AS_CUE_CB; i++)
+        if (g_cue_cb[i].obj == obj && g_cue_cb[i].fn) { g_cue_cb[i].fn(obj, code); return; }
     ObjectManager *mgr = objman_get_global();
     int handle = -1;
     for (int i = 0; mgr && i < mgr->count; i++) if (mgr->slots[i] == obj) { handle = i; break; }
@@ -323,6 +342,7 @@ void anim_state_forget(GameObject *obj)
 void anim_state_reset(void)
 {
     memset(g_obj, 0, sizeof(g_obj));
+    memset(g_cue_cb, 0, sizeof(g_cue_cb));
     for (int i = 0; i < AS_MANIFESTS; i++) { free(g_man[i].man); g_man[i].man = NULL; g_man[i].path[0] = 0; }
     g_man_next = 0;
 }

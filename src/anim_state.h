@@ -44,5 +44,7 @@ int  anim_state_transition(GameObject *obj, int state);   /* 1 = something queue
 void anim_state_tick(void);                                /* per frame: drain the queues */
 void anim_state_forget(GameObject *obj);                   /* object gone */
 void anim_state_reset(void);                               /* level teardown */
+/* (1325) rec+0x1c, FUN_8c0207e0: cues of `obj` go to `fn` (NULL = off) */
+void anim_state_set_cue_callback(GameObject *obj, void (*fn)(GameObject *, int));
 
 #endif /* HH_ANIM_STATE_H */

@@ -289,6 +289,7 @@ void seq_puzzle_dump(const char *why)
 
 static int  g_show;             /* the tick drew the timer this frame */
 void seq_puzzle_hud_init(void);
+static void board_state_step(void);
 
 static int timer_on(void)
 {
@@ -300,11 +301,25 @@ static int timer_on(void)
 static void seq_tick_once(void)
 {
     g_show = 0;
+    if (g_seq.count > 0 && g_seq.state == 0 && getenv("HH_BOMB_FORCE")) {
+        static int armed_once = 0;
+        if (!armed_once) { armed_once = 1; seq_puzzle_start(); fprintf(stderr, "[seq] Sonde: scharf gemacht\n"); }
+    }
     if (g_seq.count == 0 || g_seq.state == 0) return;
     {   /* probe: HH_SEQ_TIMER_SET=<frames> cuts the clock once, to see the timeout */
         static int done = 0;
         const char *e = getenv("HH_SEQ_TIMER_SET");
         if (e && !done) { done = 1; g_seq.score = atoi(e); fprintf(stderr, "[seq] Sonde: Zaehler auf %d\n", g_seq.score); }
+        /* probe: HH_BOMB_FORCE=<ticks> hands in the right guess after that
+         * many armed ticks (API[453] + API[454]), to reach the board */
+        static int ticks = 0, forced = 0;
+        const char *f = getenv("HH_BOMB_FORCE");
+        if (f && !forced && g_seq.state == 3 && ++ticks >= atoi(f)) {
+            forced = 1;
+            fprintf(stderr, "[seq] Sonde: richtiger Tipp %d\n", (int)g_seq.pos);
+            seq_puzzle_submit_guess((int)g_seq.pos);
+            seq_puzzle_validate();
+        }
     }
     if (g_seq.state != 2) {
         g_show = 1;
@@ -316,6 +331,7 @@ static void seq_tick_once(void)
         }
         if (g_seq.state != 6 && g_seq.state != 7) g_seq.score--;
     }
+    board_state_step();                       /* (1325) the rest of FUN_8c030d58 */
 }
 
 void seq_puzzle_tick(int steps)
@@ -360,3 +376,300 @@ void seq_puzzle_hud_init(void)
     static int hooked = 0;
     if (!hooked) { hooked = 1; kmyAddOverlayHook(seq_overlay); }
 }
+
+/* ------------------------------------------------------------------ */
+/* (1325) The disarm board -- a memory game on the bomb case, read off  */
+/* the SH-4 (todo.md (1324)/(1325)).  Record fields of 0x8c148840:      */
+/*   +0x20 the case   +0x30 sub-state   +0x31 time lamps left (5)       */
+/*   +0x32 ticks per lamp (h/2)   +0x33 row   +0x35 signed tick counter */
+/*   +0x36 index in the row   +0x37 held key (-1)   +0x38 seq[3][10]    */
+/* ------------------------------------------------------------------ */
+#include "object.h"
+#include "aob_loader.h"
+#include "anim_state.h"
+#include "camera.h"
+#include "camera_script.h"
+#include "hud_radar.h"
+#include "dc_rng.h"
+#include "positional_audio.h"
+#include <SDL2/SDL.h>
+
+static struct {
+    GameObject *obj;
+    int sub, lamps, lamp_tick, row, i, held;
+    int t;                         /* +0x35, signed char on the DC */
+    signed char seq[30];
+    int last_vis_disarmed;
+} g_bd;
+
+static int board_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_BOMB_BOARD"); v = !(e && e[0] == '0'); }
+    return v;
+}
+static int board_trace(void) { static int v = -1; if (v < 0) v = getenv("HH_BOMB_TRACE") ? 1 : 0; return v; }
+
+static AOBModel *bd_model(void) { return g_bd.obj ? g_bd.obj->aob_model : NULL; }
+static void bd_vis(const char *name, int on)            /* FUN_8c031fc2 / FUN_8c031ff0 */
+{
+    AOBModel *m = bd_model();
+    if (m) aob_set_surface_visible_by_name(m, name, on);
+}
+static int bd_vis_get(const char *name)                 /* FUN_8c031f78 */
+{
+    AOBModel *m = bd_model();
+    if (!m) return 0;
+    for (int si = 0; si < m->surface_count; si++) {
+        int ni = m->surf_obj_node[si];
+        if (ni >= 0 && ni < m->node_count && !strcasecmp(m->nodes[ni].name, name)) return m->surf_visible[si];
+    }
+    return 0;
+}
+static void butt_name(char out[16], int row, int col1)  /* "D_butt_r1c01" */
+{
+    snprintf(out, 16, "D_butt_r%dc%02d", row + 1, col1);
+}
+static void lamps(int on)                               /* FUN_8c031c64 */
+{
+    char n[16];
+    for (int k = 0; k < 5; k++) { snprintf(n, sizeof n, "D_timer%02d", k + 1); bd_vis(n, on); }
+}
+static void hide_marks(void)                            /* FUN_8c031cb8 */
+{
+    static const char *k[6] = { "D_error01", "D_error02", "D_error03", "D_cleared01", "D_cleared02", "D_cleared03" };
+    for (int i = 0; i < 6; i++) bd_vis(k[i], 0);
+}
+static void hide_rows(int n)                            /* FUN_8c031ce4 -> FUN_8c031d28 */
+{
+    char b[16];
+    for (int r = 0; r < n; r++) for (int c = 1; c <= 10; c++) { butt_name(b, r, c); bd_vis(b, 0); }
+}
+static void button_frame(int row, int i, int lit)       /* FUN_8c031d88 / FUN_8c031894's store */
+{
+    char b[16]; butt_name(b, row, i + 1);
+    AOBModel *m = bd_model();
+    if (m) aob_uvan_set_frame_by_name(m, b, g_bd.seq[row * 10 + i] + (lit ? 0 : 10));
+}
+static int row_len(void)
+{
+    int p = (int)g_seq.pos;
+    return (p >= 0 && p < SEQ_MAX_STEPS) ? g_seq.field_c[p] : 3;
+}
+static void bd_event(int code) { asb_dispatch_level_event(0x1e, (uint32_t)code, 0); }
+static void bd_sound(int n)                             /* FUN_8c0d6a64(.., group 0x26, n) */
+{
+    static const char *k[4] = { "Menu\\InputHorizontal", "Menu\\InputVertical", "Menu\\InputOK", "Menu\\InputCancel" };
+    if (n >= 0 && n < 4) pos_audio_emitter_start(k[n], 0, 0, 0, 0, 0, 1.0f, 0, 0);
+}
+static void bd_lamp_reset(void)                         /* FUN_8c031afa */
+{
+    g_bd.lamps = 5;
+    g_bd.lamp_tick = (DAT_8c149f5c ? 60 : 50) >> 1;
+    lamps(1);
+}
+
+/* LAB_8c031034: the case's clip cues */
+static void board_cue(GameObject *obj, int code)
+{
+    (void)obj;
+    int exp = seq_puzzle_expected_value();
+    if (board_trace()) fprintf(stderr, "[bomb] Marke %d (Zustand %d)\n", code, g_seq.state);
+    switch (code) {
+    case 0: bd_event(0x400); break;
+    case 1: bd_event(0x401); break;
+    case 2: bd_event(0x408);
+            camera_script_blend(exp - 1, 0.3f, 0.1f, 0.017453292f, 0.3f);
+            camera_slot_request(exp - 1, game_mode_get()); break;
+    case 3: if (g_seq.state == 5) { g_seq.state = 8; g_bd.sub = 0; } break;
+    case 4: bd_event(0x409); bd_event(0x406);
+            camera_script_blend(exp, 0.3f, 0.1f, 0.005235988f, 0.1f);
+            camera_slot_request(exp, game_mode_get()); break;
+    case 5: bd_event(0x407); break;
+    case 6: asb_set_player_visible(1);
+            camera_slot_request(8, game_mode_get());
+            game_mode_set(5);
+            seq_puzzle_wire_visibility(0);              /* FUN_8c030b78(0) */
+            seq_puzzle_advance();                       /* FUN_8c030994 */
+            hud_radar_set_state(1);
+            break;
+    }
+}
+
+/* FUN_8c03149c's key: 10 symbols on the DC's virtual keys
+ *   2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5,
+ *   13 / stick 9 (left) -> 6, 12 / 8 (down) -> 7, 14 / 10 (right) -> 8,
+ *   11 / 7 (up) -> 9.  The port also takes the keyboard digits 0..9.
+ *   HH_BOMB_AUTO=1 presses the right symbol every 4th tick, =2 makes the
+ *   first press of each row wrong (probe). */
+static int board_key(void)
+{
+    const char *a = getenv("HH_BOMB_AUTO");
+    if (a && a[0] && a[0] != '0') {
+        static int n = 0, wrong_done_row = -1;
+        if ((++n & 3) != 0) return -1;
+        int want = g_bd.seq[g_bd.row * 10 + g_bd.i];
+        if (a[0] == '2' && wrong_done_row != g_bd.row) { wrong_done_row = g_bd.row; return (want + 1) % 10; }
+        return want;
+    }
+    for (int k = 0; k < 10; k++) {
+        int sc = k == 0 ? SDL_SCANCODE_0 : SDL_SCANCODE_1 + (k - 1);
+        if (g_input.keys[sc]) return k;
+    }
+    uint32_t b = g_input.gp_buttons;
+    if (b & (1u << SDL_CONTROLLER_BUTTON_A)) return 0;
+    if (b & (1u << SDL_CONTROLLER_BUTTON_B)) return 1;
+    if (b & (1u << SDL_CONTROLLER_BUTTON_X)) return 2;
+    if (b & (1u << SDL_CONTROLLER_BUTTON_Y)) return 3;
+    if (g_input.gp_trigger_r > 0.5f) return 4;
+    if (g_input.gp_trigger_l > 0.5f) return 5;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT))  || g_input.gp_left_x < -0.5f) return 6;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN))  || g_input.gp_left_y >  0.5f) return 7;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) || g_input.gp_left_x >  0.5f) return 8;
+    if ((b & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP))    || g_input.gp_left_y < -0.5f) return 9;
+    return -1;
+}
+
+static void board_setup(void)                           /* FUN_8c0319ca + the state-4 branch */
+{
+    int p = (int)g_seq.pos;
+    int id = (p >= 0 && p < SEQ_MAX_STEPS) ? (int)(short)g_seq.value_a[p] : -1;
+    g_bd.obj = seq_puzzle_resolve(id);                  /* FUN_8c0567f8 */
+    if (board_trace()) fprintf(stderr, "[bomb] Brett: Schritt %d, Objekt %d -> '%s'\n", p, id,
+                               g_bd.obj ? g_bd.obj->name : "-");
+    bd_vis("D_title", 1);
+    bd_vis("D_dummy", 0); bd_vis("D_dummy_x", 0); bd_vis("D_dummy_y", 0);
+    hide_marks();
+    bd_vis("D_disarmed", 0);
+    lamps(0);
+    char b[16];
+    for (int r = 0; r < 3; r++) for (int c = 1; c <= 10; c++) {
+        butt_name(b, r, c); bd_vis(b, 0);
+        if (bd_model()) aob_uvan_set_frame_by_name(bd_model(), b, 0);   /* +0x94 = 1: held */
+    }
+    seq_puzzle_wire_visibility(1);                      /* FUN_8c030b78(1) */
+    if (g_bd.obj) {
+        anim_state_transition(g_bd.obj, 0);             /* FUN_8c0204e8(case, 0): OPEN */
+        anim_state_set_cue_callback(g_bd.obj, board_cue);
+    }
+    {
+        CameraSwitchResult r = camera_slot_request(seq_puzzle_expected_value(), game_mode_get());   /* FUN_8c037520 */
+        if (board_trace()) fprintf(stderr, "[bomb] Kamerafach %d (Modus %d): Ergebnis %d\n",
+                                   seq_puzzle_expected_value(), game_mode_get(), (int)r);
+    }
+    g_seq.state = 5;
+    hud_radar_set_state(0);                             /* FUN_8c0b1378(0) */
+}
+
+static void board_seq_new(void)                         /* FUN_8c032016 */
+{
+    int last = -1, n = row_len();
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < n; ) {
+            int v = (int)(dc_lcg() % 10);
+            g_bd.seq[r * 10 + k] = (signed char)v;
+            if (v != last) { last = v; k++; }
+        }
+}
+
+static void board_input(void)                           /* FUN_8c03149c */
+{
+    int k = board_key();
+    if (k >= 0) g_bd.t = 10;                            /* +0x35 = 10 * G */
+    int prev = g_bd.held;
+    if (k < 0) g_bd.held = -1;
+    else if (g_bd.held == -1) g_bd.held = k;
+    if (prev != -1 || g_bd.held == -1) return;
+    if (g_bd.seq[g_bd.row * 10 + g_bd.i] == g_bd.held) {
+        bd_sound(2);
+        button_frame(g_bd.row, g_bd.i, 1);
+        if (++g_bd.i == row_len()) {
+            bd_event(0x404);
+            g_bd.row++; g_bd.i = 0; g_bd.sub = 3; g_bd.t = 20;
+        }
+    } else {
+        bd_sound(3); bd_event(0x405);
+        g_bd.i = 0; g_bd.sub = 4; g_bd.t = 20;
+    }
+}
+
+static void board_timer(void)                           /* FUN_8c031b3c */
+{
+    if (--g_bd.lamp_tick > 0) return;
+    g_bd.lamps--;
+    g_bd.lamp_tick = (DAT_8c149f5c ? 60 : 50) >> 1;
+    bd_event(0x403);
+    char n[16]; snprintf(n, sizeof n, "D_timer%02d", 5 - g_bd.lamps); 
+    if (g_bd.lamps >= 0 && g_bd.lamps <= 4) bd_vis(n, 0);
+    if (g_bd.lamps == 0) { bd_event(0x405); g_bd.i = 0; g_bd.sub = 4; g_bd.t = 20; }
+}
+
+static void board_tick(void)                            /* FUN_8c0311b8 */
+{
+    char b[16];
+    switch (g_bd.sub) {
+    case 0:                                             /* FUN_8c031acc + FUN_8c031afa */
+        board_seq_new(); g_bd.row = 0; g_bd.t = 0; g_bd.i = 0; g_bd.sub = 1; g_bd.held = -1;
+        bd_lamp_reset();
+        /* fall through: the DC tests +0x30 again in the same call */
+    case 1:                                             /* FUN_8c031894: show */
+        if (--g_bd.t < 0) {
+            g_bd.i++;
+            g_bd.t = 2;
+            butt_name(b, g_bd.row, g_bd.i); bd_vis(b, 1);
+            button_frame(g_bd.row, g_bd.i - 1, 0);
+            if (g_bd.i == row_len()) { bd_event(0x402); g_bd.sub = 2; g_bd.held = -1; g_bd.i = 0; }
+        }
+        break;
+    case 2: board_timer(); if (g_bd.sub == 2) board_input(); break;
+    case 3:                                             /* FUN_8c031254: row cleared */
+        if (g_bd.t == 20) { snprintf(b, sizeof b, "D_cleared%02d", g_bd.row); bd_vis(b, 1); lamps(0); }
+        else if (g_bd.t < 1) {
+            if (g_bd.row == 3) { g_bd.sub = 5; g_bd.t = 50; }
+            else { g_bd.sub = 1; g_bd.t = 10; bd_lamp_reset(); }
+        }
+        g_bd.t--;
+        break;
+    case 4:                                             /* FUN_8c031324: error */
+        if (g_bd.t == 20) { snprintf(b, sizeof b, "D_error%02d", g_bd.row + 1); bd_vis(b, 1); lamps(0); }
+        else if (g_bd.t < 1) {
+            hide_marks(); hide_rows(g_bd.row + 1);
+            g_bd.row = 0; g_bd.sub = 1; g_bd.t = 10; bd_lamp_reset();
+        }
+        g_bd.t--;
+        break;
+    case 5:                                             /* FUN_8c0313e2: DISARMED blinks */
+        g_bd.t--;
+        if (((g_bd.t / 10) & 1) == 0) {
+            if (!bd_vis_get("D_disarmed")) bd_event(0x404);
+            bd_vis("D_disarmed", 1);
+        } else bd_vis("D_disarmed", 0);
+        if (g_bd.t < 1) { bd_vis("D_disarmed", 0); g_bd.sub = 6; }
+        break;
+    case 6:
+        g_seq.state = 6;
+        if (board_trace()) fprintf(stderr, "[bomb] entschaerft -> Ereignis (6, 0, 1)\n");
+        asb_dispatch_level_event(6, 0, 1);
+        break;
+    }
+    if (board_trace()) {
+        static int n = 0;
+        if ((n++ % 15) == 0 || g_bd.sub != 2)
+            fprintf(stderr, "[bomb] Unterzustand %d Reihe %d Index %d Zeitlampen %d t %d\n",
+                    g_bd.sub, g_bd.row, g_bd.i, g_bd.lamps, g_bd.t);
+    }
+}
+
+static void board_state_step(void)
+{
+    if (!board_on()) return;
+    if (g_seq.state == 8) board_tick();
+    else if (g_seq.state == 4) board_setup();
+    else if (g_seq.state == 6) {                        /* clip 1: CLOSE */
+        if (g_bd.obj) anim_state_transition(g_bd.obj, 1);
+        g_seq.state = 7;
+    }
+}
+
+/* FUN_8c030b78(v): the two highlight objects of the current guess --
+ * API[457]'s resolver lives in asb_api.c (seq_puzzle_highlight_targets). */

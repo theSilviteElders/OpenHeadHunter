@@ -72030,3 +72030,47 @@ Nachlese zu (1323). Gelesen sind die Ghidra-Fassungen; die Gleitkommastellen sin
   - Gehäuse: D_01Box01, D_02ChamferBox01, D_04lid_in, D_05lid_in01, D_06Line01, D_07lock01, D_08lock02, D_10sdfsdf.
   - D_dummy/_x/_y aus FUN_8c0319ca gibt es in diesem Modell nicht (FUN_8c031f0c findet dann nichts).
 - **Rückruf LAB_8c031034** (am Bombenobjekt, Animationsmarken 0..6): Er reicht Marke n als Ereignis (0x1e, 0x400 + n) weiter, die Klänge BombCaseOpen/Click/Start im Skript. Die Marken 3..6 haben eigene Zweige, noch nicht gelesen. Dort steht vermutlich der Übergang 5 → 8.
+
+## (1325) Entschärfungsbrett der S52-Bomben gebaut (Merkspiel, Zustände 4/5/6/7/8)
+
+Nach dem Bauplan (1324), die Gleitkommastellen roh nachgelesen:
+- **Zeiten** in 30-Hz-Takten:
+  - Zeigen: ein Feld je 3 Takte (+0x35 = 2·G, Feuern bei < 0).
+  - Eingabe: 5 Zeitlampen zu je h/2 Takten, also 5 s für eine Reihe.
+  - „geschafft"- und Fehleranzeige: 20 Takte, danach 10 Takte bis zur nächsten Folge.
+  - DISARMED: 50 Takte, Blinken in 10er-Schritten.
+- **Folge** (FUN_8c032016): `dc_lcg() % 10`, nie zweimal dasselbe Symbol hintereinander. Drei Reihen mit je `field_c[Schritt]` Feldern; in S52 sind das 3..8 laut API[450], letztes Argument.
+- **Tasten** (FUN_8c03149c, über FUN_8c08d890): 10 Symbole.
+  - A → 0, B → 1, X → 2, Y → 3, R → 4, L → 5.
+  - Links → 6, Unten → 7, Rechts → 8, Oben → 9 (jeweils Kreuz oder Stick).
+  - Gewertet wird die Flanke über +0x37.
+  - Richtig: Klang 2 (InputOK) und das Feld leuchtet (UVAN-Bild = Symbol); am Reihenende Ereignis 0x404, Unterzustand 3.
+  - Falsch: Klang 3 und Ereignis 0x405, Unterzustand 4.
+  - Port-Zusatz: Ziffern 0–9 auf der Tastatur.
+- **Felder:** Die 30 Tasten „D_butt_r<z>c<nn>" tragen je einen UVAN-Block mit 4 Ecken und 20 Bildern (gezeigt = Symbol + 10, gedrückt = Symbol). FUN_8c0319ca hält sie an (+0x94 = 1).
+- **Rückruf LAB_8c031034** an den Cue-Marken des .AAD:
+  - OPEN: 0/1/2 in Bild 1/21/30, 3 am letzten Bild. CLOSE: 4/5/6 in Bild 1/37/40.
+  - 0/1/5 → Ereignis (0x1e, 0x400/0x401/0x407).
+  - 2 → 0x408 und Gleitkamera Fach exp−1 (0,3, 0,1, 0,01745, 0,3).
+  - **3 → Zustand 5 → 8**, die Eingabe beginnt.
+  - 4 → 0x409/0x406 und Gleitkamera Fach exp (0,3, 0,1, 0,005236, 0,1).
+  - **6** → Jack sichtbar, Kamerafach 8, Spielmodus 5, FUN_8c030b78(0), **FUN_8c030994 = nächster Schritt**, Radar an.
+
+**Port:**
+- Brett in `seq_puzzle.c`.
+- Neu `aob_uvan_set_frame_by_name()` (UVAN-Block auf festes Bild, `uvan_fixed_*` im AOBModel → alle .o gelöscht).
+- Neu `anim_state_set_cue_callback()` (rec+0x1c, FUN_8c0207e0).
+- `seq_puzzle_wire_visibility()` = FUN_8c030b78 als eigene Funktion in `asb_api.c` (API[457] ruft sie).
+- **Fehlerbehebung:** value_a/value_b werden über FUN_8c0567f8 aufgelöst, das ist die **DYNO-ID**-Registratur (`agd_dyno_object_from_id`), nicht der Skriptgriff. Bisher löste API[457] sie über `asb_resolve_obj` auf; Griff 1 wurde so zu „Rectangle481" statt zum Bombenkoffer. Das betraf auch API[457] selbst. `HH_SEQ_RESOLVE_OLD=1` stellt den alten Weg wieder her.
+- Schalter: `HH_BOMB_BOARD=0`, `HH_BOMB_TRACE`. Sonden: `HH_BOMB_FORCE=<takte>` (macht scharf, dann der richtige Tipp), `HH_BOMB_AUTO=1` (spielt richtig), `=2` (je Reihe zuerst ein Fehler).
+
+**Messung S52_BOMB_SEWER_1** (Index 30, `HH_BOMB_FORCE=30 HH_BOMB_AUTO=1`):
+- Brett am Objekt 1 = `Sewer\BombCase_high_01`, Clip OPEN, Marken 0..3, dann Zustand 8.
+- Drei Reihen zu 3 Feldern: zeigen → nachgeben → geschafft. DISARMED blinkt 50 Takte, dann Ereignis (6, 0, 1).
+- Clip CLOSE, Marken 4..6; der Schritt rückt vor.
+- Mit `=2`: Fehlerlampe D_error01, die Reihen werden ausgeblendet, Neustart bei Reihe 0.
+- Kontrollarm `HH_BOMB_BOARD=0`: keine Brettzeile. Regression 11/15/27 err=0.
+
+**Offen:**
+- Die **Nahkamera Fach 19** (nach Marke 2) zeigt im Port nur Boden. Ihr Auge (1698, −407, 20137) liegt 39 über dem Koffer bei (1693, −446, 20102), Neigung 0,79. Rechnerisch zielt sie auf die Koffermitte; Fach 20 davor zeigt den Koffer richtig. Vermutlich die Gleitdrehung (`camera_script_blend`) oder die Lage des Bedienfelds. Zu prüfen mit dem Bild des Originals (gemeinsam).
+- Die Tastenbelegung im Spielmodus 0x13 kann vom Grundsatz abweichen (FUN_8c08dce8 baut je Modus); angenommen ist der Grundsatz.

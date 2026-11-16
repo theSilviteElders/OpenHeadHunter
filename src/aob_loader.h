@@ -893,6 +893,11 @@ typedef struct {
     int        uvan_rep;
     int        uvan_paused;
     float      uvan_pause_n;
+    /* (1325) a block held at a set position: the DC pauses the record
+     * (+0x94 = 1) and writes obj+0x1f8 itself -- the S52 bomb's buttons
+     * (FUN_8c031d88).  on = 0 (the memset default) = the clock as above. */
+    uint8_t    uvan_fixed_on[AOB_MAX_UVAN];
+    uint16_t   uvan_fixed_pos[AOB_MAX_UVAN];
     /* (954) Typ+0x50: the OR of every COLS block's leading u16
      * (FUN_8c0bfb48 -> record+2, FUN_8c0bfd48 0x8c0c0318).  The same
      * surface-mask scheme as .ACT: 0x1000 Shot, 0x2000 Decal, the low bits
@@ -923,6 +928,9 @@ typedef struct {
  * API[45] FUN_8c021d7c -> FUN_8c112fc4: set the pause byte. */
 void aob_uvan_play(AOBModel *m, int n);
 void aob_uvan_pause(AOBModel *m);
+/* (1325) hold every UVAN block of the sub-object `name` at `frame` (< 0:
+ * back to the clock).  Returns the blocks matched. */
+int  aob_uvan_set_frame_by_name(AOBModel *m, const char *name, int frame);
 void aob_uvan_selftest(void);   /* (868) HH_UVAN_TEST=1 */
 
 /* (866) Writes this frame's animated UVs into model->uvs[] (absolute

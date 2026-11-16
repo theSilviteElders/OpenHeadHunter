@@ -64,3 +64,9 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 - [ ] **Tischmarken / LOAT-Dreiecke an der Villa-Bar** (1180)/(1199).
   - Sie fehlen im Original vermutlich, weil der Spielstand weiter ist.
   - Live: die Bits von Bank 0x30 (sowie 48/64) im Flaggenfeld des Spielstands lesen.
+
+## Bombenkoffer S52: Nahkamera und Tasten (1325)
+- **Was:** Im Original eine Bombe in den Kanälen (S52_BOMB_SEWER_*) öffnen und das Merkspiel spielen. Dabei auf zwei Dinge achten:
+  1. Wohin schaut die Kamera, nachdem der Deckel aufgeht (Nahansicht auf das Tastenfeld)? Ein Bild davon genügt.
+  2. Welche Pad-Tasten erzeugen welches Symbol? Der Port nimmt den Grundsatz an: A, B, X, Y, R, L, dann Kreuz links/unten/rechts/oben.
+- **Warum:** Im Port zeigt die Nahkamera (Fach 19) nur Boden; das Spiel selbst läuft. Starten im Port: `HH_BOMB_FORCE=30 --ahf-index 30`; Ziffern 0–9 oder Pad.

@@ -11,6 +11,7 @@
 #include "game_mode.h"
 #include "camera_script.h"
 #include "tracer.h"
+#include "race_track.h"
 #include "hero_target.h"
 #include "hero_weapon.h"
 #include "hero_aim_pose.h"
@@ -3783,6 +3784,9 @@ static void level_scene_render(void)
           g_cam.pos[0], g_cam.pos[1], g_cam.pos[2], g_cam.target[0], g_cam.target[1], g_cam.target[2], g_cam.yaw, g_cam.pitch, g_cam.distance, g_cam.type); }
     camera_apply(&g_cam);
     camera_view_axis_set(g_cam.pos, g_cam.target);             /* (1311) */
+    camera_view_up_set(g_cam.up);                              /* (1318) */
+    {   float fw[3], ey[3], up[3];                             /* (1318) FUN_8c0b02bc */
+        if (camera_view_axis(fw) && camera_view_eye_up(ey, up)) race_track_arrow_tick(ey, fw, up, race_clock_running()); }
 
     /* Update OpenAL listener — follows the camera by default, or a
      * script-driven override (API[381]-[384]: player / fixed pos / object). */

@@ -58,7 +58,8 @@ static struct {
     int icon_on, icon_off;               /* DAT_8c151b78 / DAT_8c151b7c */
     HudSprite sp_on, sp_off;
     int sp_state;                        /* 0 not loaded, 1 loaded, -1 failed */
-} g = { -1, {0}, NULL, NULL, {0}, 0, 0, 0, {0}, 0, 0, {0}, {0}, 0 };
+    GameObject *arrow;                   /* (1318) DAT_8c151b84 */
+} g = { -1, {0}, NULL, NULL, {0}, 0, 0, 0, {0}, 0, 0, {0}, {0}, 0, NULL };
 
 __attribute__((weak)) const char *asb_named_res_model_path(int handle) { (void)handle; return NULL; }
 __attribute__((weak)) int asb_named_res_swap_in(int handle) { (void)handle; return 0; }
@@ -320,4 +321,69 @@ void race_track_tick(int clock_ms)
     fprintf(stderr, "[race] checkpoint %d at %d.%03d s (%d of %d) -> event 5\n",
             idx, clock_ms / 1000, clock_ms % 1000, g.hits, d->count);
     asb_event_to_level_script(5, (uint32_t)idx, (uint32_t)h);
+}
+
+/* (1318) The direction arrow of the licence race.  API[488]'s third value
+ * (the scripts pass checkpoint_on, checkpoint_off, ARROW, 0) is an object
+ * type: FUN_8c0b09e0 builds it (FUN_8c09934a, DAT_8c151b84) and lights it
+ * with "Sunlight" (FUN_8c0c69dc, not ported).  FUN_8c0b02bc, every frame
+ * from FUN_8c04dc12, while the tracker state (DAT_8c151b34+0x28) is 1 or 3
+ * (3 = the race runs, FUN_8c0afa84), raw 0x8c0b0396..0x8c0b054a:
+ *   P = eye (camera+0x9c) + 100 * up (row 1, FUN_8c09ae56, FUN_8c0114e0
+ *       to length 100) + 300 * forward (row 2, FUN_8c09ae84, length 1)
+ *   target = the racer's +0x24 -- the NEAREST unhit checkpoint, written
+ *       by FUN_8c0af4c0 every tick, 0xf = the finish (race+0xdc)
+ *   d = target - P, d.y = 0, unit; a = acos(d.z), -a when d.x < 0, + pi
+ *   FUN_8c01143a(pi/2, a, 0) on the arrow's matrix, FUN_8c011130 = P,
+ *   FUN_8c0c3c04 draws it (render list mode 0xe0000000 around the HUD).
+ * a = atan2(d.x, d.z) + pi is numerically the port's
+ * obj_yaw_for_direction (1213).  HH_RACE_ARROW=0 = none (the old port). */
+static int arrow_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_RACE_ARROW"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+void race_track_set_arrow(int type)
+{
+    if (!arrow_on() || g.arrow || type <= 0) return;
+    g.arrow = spawn_type(type, "arrow");
+    /* it moves every frame: without the per-frame node update of a dynamic
+     * object its geometry would stay where it was created */
+    if (g.arrow) g.arrow->flags &= ~OBJ_FLAG_STATIC;
+    if (g.arrow) g.arrow->depth_always = 1;              /* ISP word 0xe0000000 around FUN_8c0c3c04 */
+    if (g.arrow) fprintf(stderr, "[race] arrow: type %d -> '%s'\n", type, g.arrow->name);
+}
+
+void race_track_arrow_tick(const float eye[3], const float fwd[3], const float up[3], int running)
+{
+    if (!g.arrow) return;
+    const RaceTrackDef *d = race_track_def(g.race);
+    if (!running || !d || g.finish_ms) { set_visible(g.arrow, 0); return; }
+    float P[3];
+    static float upk = 0.0f;
+    if (upk == 0.0f) { const char *e = getenv("HH_RACE_ARROW_UP"); upk = e ? (float)atof(e) : 100.0f; }
+    for (int k = 0; k < 3; k++) P[k] = eye[k] + upk * up[k] + 300.0f * fwd[k];
+    const float *t = d->finish;                              /* 0xf */
+    int slot = asb_get_player_slot();
+    GameObject *racer = slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+    const float *rp = racer ? racer->pos : P;
+    float best = 1e30f;
+    for (int i = 0; i < d->count; i++) {                     /* FUN_8c0af4c0: the nearest unhit, from the racer */
+        if (g.hit_ms[i]) continue;
+        float ex = rp[0] - d->cp[i][0], ey = rp[1] - d->cp[i][1], ez = rp[2] - d->cp[i][2];
+        float d2 = ex * ex + ey * ey + ez * ez;
+        if (d2 < best) { best = d2; t = d->cp[i]; }
+    }
+    float dx = t[0] - P[0], dz = t[2] - P[2];
+    if (dx * dx + dz * dz < 1e-6f) return;
+    obj_set_pos(g.arrow, P[0], P[1], P[2]);
+    obj_set_rot(g.arrow, 1.5707964f, obj_yaw_for_direction(dx, dz), 0.0f);
+    set_visible(g.arrow, 1);
+    static int tr = -1, n = 0;
+    if (tr < 0) tr = getenv("HH_RACE_ARROW_TRACE") ? 1 : 0;
+    if (tr && (n++ % 60) == 0)
+        fprintf(stderr, "[race] Pfeil bei (%.0f, %.0f, %.0f) auf (%.0f, %.0f), Kurs %.2f\n", P[0], P[1], P[2], t[0], t[2],
+                (double)obj_yaw_for_direction(dx, dz));
 }

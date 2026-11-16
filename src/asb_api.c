@@ -27139,11 +27139,15 @@ static void api_488(asb_script_t *s)   /* [488] init_object_type_label (tentativ
      * `DAT_8c151b78/7c/80` "keinen Leser" haetten -- falsch: `FUN_8c0b05cc`,
      * die CHECKPOINTS-Leiste der Lizenz-HUD, zeichnet je Checkpoint
      * DAT_8c151b78 (getroffen) oder DAT_8c151b7c (offen).  Die Skripte
-     * geben (checkpoint_on, checkpoint_off, arrow, 0).  (697) GEBAUT. */
+     * geben (checkpoint_on, checkpoint_off, arrow, 0).  (697) GEBAUT.
+     * (1318) Der dritte Wert ist der RICHTUNGSPFEIL (OBJECT\Network\
+     * arrow.AOB, Typ 113 in C01): FUN_8c0b09e0 legt ihn als DAT_8c151b84
+     * an, FUN_8c0b02bc setzt und zeichnet ihn je Bild -- race_track.c. */
     int mirror = asb_pop_int(s), arrow = asb_pop_int(s);
     int off_type = asb_pop_int(s), on_type = asb_pop_int(s);
-    (void)mirror; (void)arrow;
+    (void)mirror;
     race_track_set_icons(on_type, off_type);
+    race_track_set_arrow(arrow);                     /* (1318) FUN_8c0b09e0 -> DAT_8c151b84 */
 }
 
 static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c  pop_int_discard_3 (confirmed) */

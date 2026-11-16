@@ -67,6 +67,10 @@ void race_track_set_icons(int on_type, int off_type);
  * in font_estilesmall at (40, 120), one 20-px icon per checkpoint at
  * (48 + 20*(i&7), 142 + 20*(i>>3)), the sprite by its hit state. */
 void race_track_draw_strip(void);
+/* (1318) API[488]'s arrow type, and the arrow placed every frame from the
+ * rendered camera (eye, unit forward, unit up) while the race runs. */
+void race_track_set_arrow(int type);
+void race_track_arrow_tick(const float eye[3], const float fwd[3], const float up[3], int running);
 
 int  race_track_race(void);            /* DAT_8c151b44, -1 = none */
 int  race_track_hits(void);            /* checkpoints hit so far */

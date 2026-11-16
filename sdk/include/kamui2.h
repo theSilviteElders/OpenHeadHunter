@@ -59,6 +59,8 @@ void kmySetFogEnabled(int on);
 /* (1220) the next strips are drawn without fog (the surface's NFOG tag:
  * TSP FogControl = "no fog"); 0 = normal.  HH_NFOG=0 ignores it. */
 void kmySetStripNoFog(int on);
+/* (1318) strips recorded while on pass the depth test always (ISP compare 7) */
+void kmySetStripDepthAlways(int on);
 int  kmyFogEnabled(void);
 /* Fog start/end as world distances -- API[166] carries both. */
 void kmySetFogRange(float start, float end);

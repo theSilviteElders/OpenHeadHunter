@@ -1525,7 +1525,9 @@ void objman_render_all(const ObjectManager *mgr)
                             mm->surface_count > 1 ? mm->surf_obj_node[1] : -9);
                 }
             }
+            if (obj->depth_always) kmySetStripDepthAlways(1);   /* (1318) */
             obj_render(obj);
+            if (obj->depth_always) kmySetStripDepthAlways(0);
             g_aob_alpa0_override = -1;
         }
     }
@@ -1537,7 +1539,9 @@ void objman_render_all(const ObjectManager *mgr)
         if (!obj_visible(obj)) continue;
         if (obj->draw_type == OBJ_DRAW_TRANSPARENT || obj->draw_type == OBJ_DRAW_ADDITIVE) {
             g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
+            if (obj->depth_always) kmySetStripDepthAlways(1);   /* (1318) */
             obj_render(obj);
+            if (obj->depth_always) kmySetStripDepthAlways(0);
             g_aob_alpa0_override = -1;
         }
     }

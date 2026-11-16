@@ -71924,7 +71924,7 @@ Messung S48_HQ_2 (Index 27, `HH_HERO_GOTO=600:-9400:495:650:-1.5708 HH_AIM_TEST=
 - Bild 760: 264 rote Pixel; Kontrollarm `HH_RETICLE=0`: 0.
 - Regression 11/15/27 err=0.
 
-Nicht gemessen: Zielwechsel per X-Tipp (Vierteldrehung). Den Faktor G_8c147b38 (Bildrate, 1 bei 60 Hz?) setzt der Port fest auf 1.
+Nicht gemessen: Zielwechsel per X-Tipp (Vierteldrehung). G_8c147b38 und G_8c147b44 sind 1,0 je 30-Hz-Takt (vgl. `hero_aim_pose.c`, `hero_stairs.c`), der Port rechnet damit richtig.
 
 ## (1321) Reifenspuren des Motorrads gebaut (FUN_8c0d0480 / FUN_8c0d0628 / FUN_8c0d0c12)
 

@@ -72155,3 +72155,17 @@ Regression 11/15/27 err=0. Der Punkt „Nahkamera" in docs/gemeinsam.md ist dami
 - **Auswahlrad:** Jede L/R-Schulter drehte die Inventarringe (L = Ducken). Die Ringe treibt der ITEM-Reiter des Pausenmenüs ((835)/(836)).
 
 Jetzt nur noch mit `HH_PI=1` (oder `HH_PI_SCRIPT`). Der `HH_IMODE_TEST`-Teil braucht `HH_PI=1`. Regression 11/15/27 err=0; das Brett läuft weiter bis „entschärft".
+
+## (1330) Drehungsherkunft vollständig: API[19]-Winkel = v·P, API[20] liest DYNO-Winkel negiert zurück
+
+Folgearbeit zu (1327). `GameObject.rot_from_file` ist jetzt eine Herkunftsangabe:
+- **1 = DYNO-Datei.** FUN_8c09a1a0 aus den negierten Winkeln ergibt P^T. Der Wurzelpfad transponiert (1327); der knotenlose Pfad und `obj_local_to_world` (M·v) haben es schon.
+- **2 = API[19].** FUN_8c09a69c aus den Skriptwinkeln, nicht negiert (Prüfstand `t_euler` = Port-Formel), mit v·M ergibt **P**.
+  - Der Wurzelpfad hat das bereits.
+  - Der knotenlose Pfad und `obj_local_to_world` (Kollisionshüllen, Starrkörper, 14 Aufrufer) nehmen jetzt die Transponierte. Bisher zeichneten sie solche Objekte invers, und Hülle und Bild widersprachen sich bei Objekten mit Knoten.
+- **0 = Port-eigene Winkel** (atan2 von Held, Gegnern, Geschossen). Unverändert; die Abstimmungen bleiben, wie sie waren.
+- **API[20]** (FUN_8c09a43c, Zerlegung von obj+8) liefert bei DYNO-Objekten die **negierten** Winkel. Für eine Achse ist das exakt, alle Korpus-Drehungen sind einachsig ((626)).
+  - Beleg: Die HQ2-Fensterskripte lesen die Gier ihres DYNO-Fensters (Datei −90°) und geben sie per API[19] an `DSO_HQ2_Window_Explosion_01`. Jetzt +90°, d. h. P(+90) = P^T(−90), dieselbe Lage wie das Fenster.
+  - Vorher lagen beide gemeinsam falsch: −90°, und das Fenster mit P(−90).
+
+Kontrollarm `HH_ROT_SCRIPT_OLD=1` (beide Teile). Regression 11/15/27 err=0.

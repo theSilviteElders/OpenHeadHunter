@@ -3808,6 +3808,7 @@ static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_rotatio
     if (o19) {
         const float d2r = 0.017453292f;              /* DAT_8c02174c */
         obj_set_rot(o19, ax19 * d2r, ay19 * d2r, az19 * d2r);
+        o19->rot_from_file = 2;                      /* (1330) FUN_8c09a69c: v x P */
         static int said19 = 0;
         if (said19 < 6) { said19++;
             fprintf(stderr, "[asb] set_object_rotation_degrees: obj %d '%s' <- (%.1f, %.1f, %.1f)\n",
@@ -3883,6 +3884,13 @@ static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_rotatio
             v[0] = obj->pos[0] * obj->pos[0]; v[1] = obj->pos[1] * obj->pos[1]; v[2] = obj->pos[2] * obj->pos[2];
         } else {
             v[0] = obj->rot[0] * 57.29578f; v[1] = obj->rot[1] * 57.29578f; v[2] = obj->rot[2] * 57.29578f;
+            /* (1330) a DYNO object's obj+8 is FUN_8c09a1a0 of the NEGATED
+             * file angles, so FUN_8c09a43c reads back their negation (exact
+             * for one axis -- every corpus rotation is one-axis).  The HQ2
+             * windows (file yaw -90) hand +90 to their explosion's API[19];
+             * the port handed -90, the blast faced the other way.
+             * HH_ROT_SCRIPT_OLD=1 = as before. */
+            if (obj->rot_from_file == 1 && !rot_script_old()) { v[0] = -v[0]; v[1] = -v[1]; v[2] = -v[2]; }
         }
         if (ref_x) memcpy(ref_x, &v[0], 4);
         if (ref_y) memcpy(ref_y, &v[1], 4);

@@ -1464,6 +1464,12 @@ static void obj_render_inner(GameObject *obj)
         mat[2]  = (ca*sb*cc + sa*sc) * s;   /* m[8] */
         mat[6]  = (ca*sb*sc - sa*cc) * s;   /* m[9] */
         mat[10] = (ca*cb)            * s;   /* m[10] */
+        if (obj->rot_from_file == 2 && !rot_script_old()) {   /* (1330) v x P */
+            float q;
+            q = mat[1]; mat[1] = mat[4]; mat[4] = q;
+            q = mat[2]; mat[2] = mat[8]; mat[8] = q;
+            q = mat[6]; mat[6] = mat[9]; mat[9] = q;
+        }
         mat[12] = obj->pos[0];
         mat[13] = obj->pos[1];
         mat[14] = obj->pos[2];
@@ -1559,6 +1565,14 @@ void objman_render_all(const ObjectManager *mgr)
     }
 }
 
+/* (1330) HH_ROT_SCRIPT_OLD=1: API[19] angles drawn as before */
+int rot_script_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_ROT_SCRIPT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+
 void obj_set_pos(GameObject *obj, float x, float y, float z)
 {
     obj->pos[0] = x;
@@ -1587,6 +1601,12 @@ void obj_local_to_world(const GameObject *obj, const float in[3], float out[3])
     float m8 = ca*sb*cc + sa*sc, m9 = ca*sb*sc - sa*cc, m10 = ca*cb;
     /* mat[0]=m0 mat[4]=m1 mat[8]=m2 / mat[1]=m4 mat[5]=m5 mat[9]=m6 /
      * mat[2]=m8 mat[6]=m9 mat[10]=m10; out_r = mat[r]*x + mat[4+r]*y + mat[8+r]*z */
+    if (obj->rot_from_file == 2 && !rot_script_old()) {      /* (1330) v x P, as drawn */
+        out[0] = s * (m0 * x + m4 * y + m8  * z) + obj->pos[0];
+        out[1] = s * (m1 * x + m5 * y + m9  * z) + obj->pos[1];
+        out[2] = s * (m2 * x + m6 * y + m10 * z) + obj->pos[2];
+        return;
+    }
     out[0] = s * (m0 * x + m1 * y + m2  * z) + obj->pos[0];
     out[1] = s * (m4 * x + m5 * y + m6  * z) + obj->pos[1];
     out[2] = s * (m8 * x + m9 * y + m10 * z) + obj->pos[2];

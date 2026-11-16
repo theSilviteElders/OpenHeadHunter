@@ -1548,7 +1548,9 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     bike_halos(brake);                                        /* (1311) FUN_8c0fa3e4 */
     bike_spin_tick(player, dt);                               /* (1312) 0x8c0f7ee8 */
     {   /* (1321) the tyre mark, 0x8c0f8b0e..0x8c0f8bd6: the rear wheel's
-         * contact point, 0.5 * the inflow, 0 in the air; once a 30-Hz tick */
+         * contact point, 0.5 * the inflow, 0 while the REAR wheel is in the
+         * air (sp+0x184 = FUN_8c0f939c's flag at 0x8c0f775a, radius 30.65);
+         * once a 30-Hz tick */
         static float acc;
         acc += dt * 30.0f;
         if (acc >= 1.0f) {
@@ -1556,7 +1558,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
             float P[3] = { player->pos[0] - fx * 74.0f, g_wh_init ? g_wh[1].y : player->pos[1], player->pos[2] - fz * 74.0f };
             float fwd[2] = { fx, fz };
-            skidmark_add(P, fwd, g_air ? 0.0f : 0.5f * g_skid_in);
+            skidmark_add(P, fwd, (g_wh_init ? g_wh[1].air : g_air) ? 0.0f : 0.5f * g_skid_in);
         }
     }
     if (!g.said) { g.said = 1;

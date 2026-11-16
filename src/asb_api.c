@@ -26107,11 +26107,27 @@ static void api_457(asb_script_t *s)   /* [457] set_menu_item_highlight(state) â
      * sie mit dem abgegebenen Tipp (+0x08), nicht mit der Position. Der
      * Sichtbarkeitsbyte-Schreibvorgang ist derselbe wie bei
      * `API[21]`/`[22]`. */
-    int state = asb_pop_int(s);
+    seq_puzzle_wire_visibility(asb_pop_int(s));
+}
+
+/* (1325) FUN_8c030b78 itself, also called by the disarm board (seq_puzzle.c) */
+/* FUN_8c030b78 / FUN_8c0319ca resolve value_a/value_b through FUN_8c0567f8,
+ * the DYNO-id registry (API[28]'s lookup) -- not the script handle space.
+ * HH_SEQ_RESOLVE_OLD=1 = the old asb_resolve_obj() reading. */
+GameObject *seq_puzzle_resolve(int id)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SEQ_RESOLVE_OLD"); old = (e && e[0] == '1'); }
+    if (old) return asb_resolve_obj(id);
+    int slot = agd_dyno_object_from_id(id);
+    return slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+}
+void seq_puzzle_wire_visibility(int state)
+{
     int ha = -1, hb = -1;
     int armed = seq_puzzle_highlight_targets(&ha, &hb);
-    GameObject *oa = asb_resolve_obj(ha);
-    GameObject *ob = asb_resolve_obj(hb);
+    GameObject *oa = seq_puzzle_resolve(ha);
+    GameObject *ob = seq_puzzle_resolve(hb);
     int va = armed ? (state ? 1 : 0)       : 0;
     int vb = armed ? (state ? 0 : 1)       : 0;
     if (oa) { if (va) oa->flags |= OBJ_FLAG_VISIBLE; else oa->flags &= ~OBJ_FLAG_VISIBLE; }

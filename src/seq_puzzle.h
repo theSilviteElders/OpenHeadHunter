@@ -124,4 +124,11 @@ void seq_puzzle_tick(int logic_steps);
 void seq_puzzle_hud_init(void);
 void seq_puzzle_timer_text(int frames, int hz, char out[9]);
 
+/* (1325) FUN_8c030b78(v) -- the two objects of the current guess, shown as
+ * v / 1 - v (hidden both when unarmed); defined in asb_api.c next to API[457]. */
+void seq_puzzle_wire_visibility(int v);
+
+struct GameObject;
+struct GameObject *seq_puzzle_resolve(int handle);   /* asb_resolve_obj, asb_api.c */
+
 #endif /* SEQ_PUZZLE_H */

@@ -71885,3 +71885,11 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
     - Laut `progress_bars.py` ruft **kein cd1-Skript** diese drei. Die Kommentare in `asb_api.c` („save_state_to_slot“, „collision_zone_value“) sind damit überholt, aber folgenlos.
   - **FUN_8c07bea0** (382 Zeilen): offen. Es läuft nur in Modus 5/14/7 mit der Fahrzeugflagge _DAT_8c2e1a34 und an _DAT_8c2e1c94, liest Pad-Tasten (FUN_8c08d910) und die Kamera (FUN_8c0cd442 mit Kamera+0x30) und faltet Winkel. Der Rumpf ist fast nur FPU-Rauschen; roh lesen als eigener Schritt.
   - FUN_8c01a0fa (365 Zeilen, Globale 0x8c189cec ff., die Renderer-Setzer-Gegend): nicht angesehen.
+
+**Nachtrag (1319) — die beiden offenen Kandidaten eingeordnet:**
+- **FUN_8c01a0fa ist auf cd1 tot.** Eingeschaltet wird es nur über DAT_8c147b78 = 1 in FUN_8c019c84. Dessen einziger Aufrufer ist API[581] (FUN_8c02a37c), und das hat im Korpus keine Aufrufstelle ((623)). Inhalt: ein einzelner Gegner (_DAT_8c189cec), Zustand 6, Sichtprüfung über FUN_8c046e96, vier feste Punkte bei 0x8c189c38, Ereignis 0x1e.
+- **FUN_8c07bea0 ist die Bewegung der ZIELERFASSUNGSMARKE.** Nächster größerer Bau:
+  - Das Ziel ist Heldenkontext+0x280 (0x8c2e1c94, Kopf der Zielliste, `hero_target.c` (789)). Wechselt es (0x8c243664 merkt das alte), gleitet ein Punkt 0x8c243674 per FUN_8c08f004 (Vektor-Interpolation) vom kameranahen Punkt 0x8c243680 zur Zielposition 0x8c243668.
+  - Die Rampe 0x8c24369c steigt um 0,1 je Bild und ist auf 1 geklemmt, mit Kosinus-Ease FUN_8c07bd0c: 0,5 − 0,5·cos(π·x). Winkel 0x8c24368c, gefaltet auf ±π (FUN_8c07bdac); Deckkraft/Größe 0x8c243698.
+  - Gezeichnet wird die Marke in FUN_8c07c896 → FUN_8c07c7b0 (drei Ringe zu 0x20 Byte ab 0x8c243604, Bildschirmprojektion FUN_8c07bdfc/FUN_8c0cd442), in Modus 5/14/7 mit Heldenobjekt. Dort laufen auch die LOAT-Marker (850). API[304] (`update_lockon_reticle_position`) gehört dazu.
+  - Im Port gibt es keine Zielmarke.

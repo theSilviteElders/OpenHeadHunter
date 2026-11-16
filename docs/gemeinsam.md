@@ -29,6 +29,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
   - Gefragt: Läuft `BIKE_SCRAPE_LOOP` weiter? Laut ROM setzt nichts die Lautstärke zurück.
 - [ ] **Seiten der Fahrzeughülle** (1297). Die 9-Punkt-Hülle ist leicht unsymmetrisch (−38 gegen +28).
   - Ein Streifkontakt links und einer rechts, dabei die Endlage mitlesen: Objektmatrix *0x8c2e1570 + 8.
+- [ ] **Richtungspfeil im Lizenzrennen** (1318). Im Original ein Bild mit dem Pfeil: Liegt er oben über der Bildmitte und wird von unten gesehen (Port) oder anders? Im Port mit `HH_RACE_ARROW_UP=-100` gegenprüfen.
 - [ ] **Probefahrt im Port** über die Rampe in S14_FA (`--ahf-index 52`, Rampe bei x 8650 z −32600): Sprung, Landung, Nickwinkel, Hüpfer ansehen. Mit `HH_BIKE_AIR_ROM=0` zum Vergleich.
 
 ## Held

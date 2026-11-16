@@ -71953,7 +71953,7 @@ Port:
 - Neu `src/skidmark.c/h`.
 - `bike.c`: `g_skid_in` (der Zufluss, jetzt auch bei `HH_BIKE_SURFACE_FX=0` berechnet), der Aufruf je 30-Hz-Takt nach `bike_spin_tick` (P = Hinterrad 74 hinter dem Ursprung, y = Radhöhe), Anmeldung in `bike_set_vehicle`, Zurücksetzen in `bike_reset`.
 - Zeichnen in `game_main.c` neben den Leuchtspuren (Tiefentest an, Tiefe nicht schreiben, Polygonversatz).
-- **Annahme:** sp+0x184 wird als „beide Räder in der Luft" (`g_air`) gedeutet; nicht bewiesen.
+- sp+0x184 ist die Luftflagge des HINTERRADS: FUN_8c0f939c(satz, v, &sp+0x184, 30,65) bei 0x8c0f775a, vgl. (71623). Der Port nimmt `g_wh[1].air`.
 - Schalter: `HH_SKIDMARK=0`, `HH_SKIDMARK_TRACE`.
 
 Messung LICENCE_C01 (Index 45, `HH_BIKE_TEST=7`):

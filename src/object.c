@@ -704,6 +704,18 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 root[9]  = (ca*sb*sc - sa*cc) * s;
                 root[10] = (ca*cb)            * s;
                 root[11] = obj->pos[2];
+                {   /* (1327) a DYNO object's file angles: transposed, as the
+                     * non-skinned path (M x v) has them.  The S52 bomb case
+                     * (0, -pi/2, 0.724) lay edge-on to its own CAMS camera;
+                     * transposed it sits square in slot 20, handle forward.
+                     * HH_DYNO_ROOT_OLD=1 = untransposed. */
+                    static int dold = -1;
+                    if (dold < 0) { const char *e = getenv("HH_DYNO_ROOT_OLD"); dold = (e && e[0] == '1'); }
+                    if (obj->rot_from_file && !dold) { float q;
+                        q = root[1]; root[1] = root[4]; root[4] = q;
+                        q = root[2]; root[2] = root[8]; root[8] = q;
+                        q = root[6]; root[6] = root[9]; root[9] = q; }
+                }
                 {   /* (1196) origin = root: drop the root node's translation */
                     static int rold = -1;
                     if (rold < 0) { const char *e = getenv("HH_ROOT_ORIGIN_OLD"); rold = (e && e[0] == '1'); }
@@ -1582,6 +1594,7 @@ void obj_local_to_world(const GameObject *obj, const float in[3], float out[3])
 
 void obj_set_rot(GameObject *obj, float rx, float ry, float rz)
 {
+    obj->rot_from_file = 0;                         /* (1327) */
     obj->rot[0] = rx;
     obj->rot[1] = ry;
     obj->rot[2] = rz;

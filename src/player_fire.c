@@ -1,5 +1,6 @@
 /* player_fire.c -- see player_fire.h. */
 #include "player_fire.h"
+#include "lockon_reticle.h"
 #include "weapon_table.h"
 #include "hero_input.h"
 #include "asb_level.h"
@@ -163,6 +164,8 @@ void player_fire_tick(int pressed)
     int tobj = -1;
     if (hero_target_enabled()) {
         tobj = hero_target_tick(pl, projectile_last_dt());
+        lockon_reticle_init();                           /* (1320) */
+        lockon_reticle_tick(projectile_last_dt());       /* FUN_8c07bea0 + FUN_8c07c896 */
         g_target = (tobj >= 0) ? asb_enemy_index_for_object(tobj) : -1;
         if (tobj >= 0 && g_target < 0) g_target = 1000000 + tobj;   /* a prop: only for the change test */
     } else

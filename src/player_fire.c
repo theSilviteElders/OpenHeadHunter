@@ -265,6 +265,7 @@ void player_fire_tick(int pressed)
     {   /* (946) rec+0x2c = the weapon's descriptor row; byte 3 is the kind */
         const WeaponDesc *wd = weapon_desc(hero_weapon_desc_row(hero_weapon_current()));
         if (wd) projectile_set_kind(ps, (int)(wd->flags >> 24));
+        if (wd) projectile_set_trail(ps, (int)((wd->flags >> 8) & 0xff));   /* (1317) row byte +1 */
     }
     /* FUN_8c0ff4dc: the shot spoils the aim */
     g_steady -= weapon_shot_spoil(HERO_WEAPON_DESC);

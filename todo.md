@@ -71819,3 +71819,30 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
 - Kopf und Zeichenkommentar nannten die HP-Leiste noch einen „debug-grade stand-in“, der nur nach einem Treffer erscheint. Seit (1148)–(1150) zeichnet der Port aber `hud_ah` nach FUN_8c07d808: Rahmen, A/H-Balken, Name, Waffenteil. Die Regel „nur unter voller Gesundheit“ war erfunden.
 - Nur Kommentare geändert; der Bau ist fehlerfrei.
 - **Suche nach weiteren allein machbaren Schritten:** Die markierten Ersatzstellen aus `projectile.h` Punkt 2 ((1082)/(1083)), (1209) ((1214)), (1234) (jetzt (1315)) und (1279) ((1280)) sind alle erledigt. Was übrig bleibt, braucht die gemeinsame Messung (`docs/gemeinsam.md`), ist auf cd1 nicht erreichbar (API[583] ohne Aufrufer) oder ist für den Prüfstand zu groß (der ganze Fahrertakt FUN_8c0f2ff4..0x8c0f9000 mit Bodenabfragen).
+
+## (1317) Leuchtspuren der Geschosse gebaut (FUN_8c0f17a8..0x8c0f1b1e); fehlten im Port ganz, `HH_TRACER`
+
+- **Gefunden über eine neue Suche:** alle Funktionen bis Tiefe 3 unter der Hauptschleife FUN_8c04efe0 (Ghidra-Ausgabe), abgeglichen mit `src/` und `todo.md`. Von 618 sind 85 nirgends erwähnt; Werkzeug `.claude/work/callees.py`. FUN_8c0f19a8 (Tiefe 2, aus FUN_8c04dc12) ist eine davon.
+- **ROM, roh gelesen.** 30 Sätze zu 0x3c Bytes ab 0x8c2dfe44: Kopf +0x00, Schwanz +0x0c, Schritt +0x18, aktiv +0x24, beendet +0x28, n +0x2c, Deckkraft Kopf/Schwanz +0x30/+0x34, erst +0x38.
+  - **Anlegen FUN_8c0f17d4(P, V):** Kopf = Schwanz = P, Schritt = V, beide Deckkräfte 60, erst = 1; −1, wenn alle 30 belegt sind. Aufgerufen beim Abschuss (FUN_8c0d80c8, wenn Deskriptorbyte +1 gesetzt ist, mit Position und Geschwindigkeit des Geschosses) und beim Treffer FUN_8c0d8410 für den weiterfliegenden Schuss (0x8c0d89fa).
+  - **Fortschreiben FUN_8c0f18f2(i, P):** aus FUN_8c0d9380 nach einem Schritt ohne Treffer (0x8c0d9732). Kopf = P, n += 1; beim ersten Mal Schwanz += 0,7·(P − Schwanz). FUN_8c0a792c/79e4/78f0 = −, ·, +; 0x8c0f199c = 0,7.
+  - **Beenden FUN_8c0f1b08(i):** beim Treffer (0x8c0d870a) und beim Erlöschen (0x8c0d945a). **Zurücksetzen FUN_8c0f17a8:** Pool-Reset und Levelabbau.
+  - **Takt und Zeichnen FUN_8c0f19a8**, je Bild:
+    - Im Flug: Bei n < 6 sinkt die Schwanzdeckkraft um 12, solange sie > 0 ist; sonst Schwanz += Schritt, Schwanzdeckkraft 0, n −= 1.
+    - Beendet: Bei n = 0 wird die Spur inaktiv; sonst rückt der Schwanz einen Schritt vor (wenn seine Deckkraft 0 ist), n −= 1, und beide Deckkräfte sinken um 12.
+    - Linie FUN_8c017230(Breite 2, Kopf 0xffff66, Schwanz 0xffffff, Alpha·2^24). Mit Nachtsichtbrille (DAT_8c147b54) beide & 0xff00ff00.
+- **Welche Waffen eine Spur tragen** (Deskriptorbyte +1):
+  - Gegnertabelle 0x8c14b288: Pistole 1, Schrotflinte 0, MP5 1.
+  - Heldentabelle 0x8c15225c: Zeilen 0–2 tragen 1 (Pistole, 500er-Zeile, MP5), Zeile 3 (Schrot) und Zeile 4 (Rakete) tragen 0.
+- **Port:**
+  - Neues Modul `src/tracer.c/.h`.
+  - `projectile.c`: neue Felder `trail`/`trail_on`. `projectile_set_trail()` setzt die Spur beim Anlegen nach dem Deskriptor, beim Helden nach dem Byte +1 seiner Zeile (`player_fire.c`). Fortschreiben nach dem trefferfreien Schritt, Beenden bei Treffer, Erlöschen und Stillstand. Neue Spur nach dem Treffer, wenn der Schuss weiterfliegt; das gilt im Port auch für das Durchschlagen aus (1092).
+  - Zeichnen im `level_post_render_hook` neben dem Laservisier. Die Nachtsicht übernimmt die vorhandene Grünmaske (1137).
+  - Kontrollarm `HH_TRACER=0`, Mitschrift `HH_TRACER_TRACE=1`.
+  - **Abweichung:** Der Port nimmt als Schritt die letzte Kopfverschiebung statt der Spawngeschwindigkeit; im geraden Flug ist beides gleich. Der Takt läuft je gerendertem Bild.
+- **Gemessen** (Archiv 34, Sonde `HH_RICOCHET_TEST="100:900:150:1440:1:0:0"`):
+  - Mitschrift: angelegt mit Schritt 350; nach dem ersten Fortschreiben Länge 105 (= 0,3·350), Deckkraft 60/48; nach dem Treffer beendet, 24/0.
+  - Feste Kamera, Bilder 99–102: Eine schwache helle Linie blendet über drei Bilder aus; mit `HH_TRACER=0` ist dort nichts.
+  - Erster Sondenversuch ab Jacks Lage: Das Geschoss traf Jack selbst und die Spur lebte nur ein Bild. Das ist ein Artefakt der Sonde, kein Fehler.
+- Regression 11/15/27: err=0.
+- **Nebenbefund:** Der Kampftest mit `HH_HERO_GOTO=...` auf Archiv 34 feuert nicht mehr, weil das Inventar leer ist (VRMenu-Schnappschuss). Nicht weiter untersucht.

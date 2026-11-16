@@ -535,8 +535,15 @@ static void board_setup(void)                           /* FUN_8c0319ca + the st
     int p = (int)g_seq.pos;
     int id = (p >= 0 && p < SEQ_MAX_STEPS) ? (int)(short)g_seq.value_a[p] : -1;
     g_bd.obj = seq_puzzle_resolve(id);                  /* FUN_8c0567f8 */
-    if (board_trace()) fprintf(stderr, "[bomb] Brett: Schritt %d, Objekt %d -> '%s'\n", p, id,
-                               g_bd.obj ? g_bd.obj->name : "-");
+    if (board_trace()) fprintf(stderr, "[bomb] Brett: Schritt %d, Objekt %d -> '%s' bei (%.0f, %.0f, %.0f) Drehung (%.3f, %.3f, %.3f)\n", p, id,
+                               g_bd.obj ? g_bd.obj->name : "-", g_bd.obj ? g_bd.obj->pos[0] : 0, g_bd.obj ? g_bd.obj->pos[1] : 0,
+                               g_bd.obj ? g_bd.obj->pos[2] : 0, g_bd.obj ? g_bd.obj->rot[0] : 0, g_bd.obj ? g_bd.obj->rot[1] : 0,
+                               g_bd.obj ? g_bd.obj->rot[2] : 0);
+    {   /* probe: HH_BOMB_ROTPROBE="a,b,c" multiplies the case's rot */
+        const char *e = getenv("HH_BOMB_ROTPROBE"); float k[3];
+        if (e && g_bd.obj && sscanf(e, "%f,%f,%f", &k[0], &k[1], &k[2]) == 3)
+            for (int q = 0; q < 3; q++) g_bd.obj->rot[q] *= k[q];
+    }
     bd_vis("D_title", 1);
     bd_vis("D_dummy", 0); bd_vis("D_dummy_x", 0); bd_vis("D_dummy_y", 0);
     hide_marks();

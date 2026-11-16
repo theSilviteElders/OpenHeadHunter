@@ -953,6 +953,57 @@ static int t_euler(void)
     return report("FUN_8c09a69c Euler-Drehung", tbad ? 1e9 : worst, 1e-5, ex);
 }
 
+/* (1326) FUN_8c09a1a0(matrix, {pos[3], rot[3]}): the object constructor
+ * FUN_8c09934a builds obj+8 with THIS, not FUN_8c09a69c; its argument is
+ * {rot[3], pos[3]} (measured: the second triple lands in the translation).  Compared against the port's Euler terms;
+ * BENCH_SPAWNMAT=1, also prints the S52 bomb case's (0, -pi/2, 0.724). */
+static int t_spawnmat(void)
+{
+    const uint32_t O = SCR + 0x200, P = SCR + 0x300;
+    double worst = 0, worst_t = 0; char ex[200] = "";
+    dc_srand(777);
+    for (int t = 0; t < 2001; t++) {
+        float in[6], r[12], o[12];
+        for (int i = 0; i < 3; i++) in[i] = (float)(dc_frand() * 2000.0 - 1000.0);
+        for (int i = 3; i < 6; i++) in[i] = (float)(dc_frand() * 6.2831853 - 3.1415927);
+        if (t == 2000) { in[3] = 0.0f; in[4] = -1.5707964f; in[5] = 0.724f; }
+        for (int i = 0; i < 3; i++) { sh4_wf(P + 4u * i, in[3 + i]); sh4_wf(P + 12u + 4u * i, in[i]); }   /* {rot, pos} */
+        for (int i = 0; i < 12; i++) sh4_wf(O + 4u * i, 0.0f);
+        uint32_t ia[2] = { O, P };
+        rom_call(0x8c09a1a0u, ia, 2, NULL, 0);
+        for (int i = 0; i < 12; i++) r[i] = sh4_rf(O + 4u * i);
+        {   /* (884): FUN_8c09a1a0(a, b, c) = Ez(c) * Ex(a) * Ey(b), with
+             * E as the DC's row-vector elementals */
+            float a = in[3], b = in[4], c = in[5];
+            float X[9] = { 1, 0, 0, 0, cosf(a), sinf(a), 0, -sinf(a), cosf(a) };
+            float Y[9] = { cosf(b), 0, -sinf(b), 0, 1, 0, sinf(b), 0, cosf(b) };
+            float Z[9] = { cosf(c), sinf(c), 0, -sinf(c), cosf(c), 0, 0, 0, 1 };
+            float ZX[9], M[9];
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+                ZX[i*3+j] = 0; for (int k2 = 0; k2 < 3; k2++) ZX[i*3+j] += Z[i*3+k2] * X[k2*3+j]; }
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+                M[i*3+j] = 0; for (int k2 = 0; k2 < 3; k2++) M[i*3+j] += ZX[i*3+k2] * Y[k2*3+j]; }
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) o[i*4+j] = M[i*3+j];
+        }
+        static const int k[9] = { 0, 1, 2, 4, 5, 6, 8, 9, 10 };
+        for (int j = 0; j < 9; j++) { double d = fabs((double)r[k[j]] - o[k[j]]);
+            if (d > worst) { worst = d; snprintf(ex, sizeof ex, "Element %d bei (%.3f %.3f %.3f): ROM %g Port %g", k[j], in[3], in[4], in[5], r[k[j]], o[k[j]]); } }
+        double dt = fabs(r[3] - in[0]) + fabs(r[7] - in[1]) + fabs(r[11] - in[2]);
+        if (dt > worst_t) worst_t = dt;
+        if (t < 4 && getenv("BENCH_SPAWNMAT_DUMP"))
+            printf("   PROBE %.6f %.6f %.6f : %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", in[3], in[4], in[5],
+                   r[0], r[1], r[2], r[4], r[5], r[6], r[8], r[9], r[10]);
+        if (t == 2000) {
+            printf("   Bombenkoffer (0, -pi/2, 0.724), ROM gegen Ez*Ex*Ey:\n");
+            for (int i = 0; i < 3; i++)
+                printf("     ROM  %8.4f %8.4f %8.4f | %8.2f   Port %8.4f %8.4f %8.4f\n",
+                       r[4*i], r[4*i+1], r[4*i+2], r[4*i+3], o[4*i], o[4*i+1], o[4*i+2]);
+        }
+    }
+    printf("   Translation: groesste Abweichung %g\n", worst_t);
+    return report("FUN_8c09a1a0 Spawnmatrix = Ez*Ex*Ey", worst, 1e-5, ex);
+}
+
 /* (1320) FUN_8c07c19c(xy, colour, angle, size): the lock-on reticle shape.
  * Its lines go through FUN_8c017850(a, b, col_a, col_b, width fr4, flag on
  * the stack); hooked here to print them.  BENCH_RETICLE="angle:size". */
@@ -2872,6 +2923,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
     if (getenv("BENCH_EULER")) return !t_euler();
+    if (getenv("BENCH_SPAWNMAT")) return !t_spawnmat();
     if (getenv("BENCH_RETICLE")) return !t_reticle(getenv("BENCH_RETICLE"));
     if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : "../assets", "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
@@ -2919,6 +2971,7 @@ int main(int argc, char **argv)
     bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
     bad += !t_mat();
     bad += !t_euler();
+    bad += !t_spawnmat();
     bad += !t_quat();
     bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
     bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");

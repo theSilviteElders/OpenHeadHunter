@@ -72074,3 +72074,20 @@ Nach dem Bauplan (1324), die Gleitkommastellen roh nachgelesen:
 **Offen:**
 - Die **Nahkamera Fach 19** (nach Marke 2) zeigt im Port nur Boden. Ihr Auge (1698, −407, 20137) liegt 39 über dem Koffer bei (1693, −446, 20102), Neigung 0,79. Rechnerisch zielt sie auf die Koffermitte; Fach 20 davor zeigt den Koffer richtig. Vermutlich die Gleitdrehung (`camera_script_blend`) oder die Lage des Bedienfelds. Zu prüfen mit dem Bild des Originals (gemeinsam).
 - Die Tastenbelegung im Spielmodus 0x13 kann vom Grundsatz abweichen (FUN_8c08dce8 baut je Modus); angenommen ist der Grundsatz.
+
+## (1326) Nahkamera am Bombenkoffer: Spawnmatrix im Prüfstand belegt, Ursache weiter offen
+
+Die Nahkamera Fach 19 (1325) zeigt im Port Boden. Untersucht:
+- **Kofferlage:** DYNO-Drehung (0, −π/2, 0,724), d. h. 41° gekippt; Fach 20 schaut mit Neigung 0,72 darauf, ist also auf die Kippung abgestimmt.
+- **Prüfstand `t_spawnmat`** (neu im vollen Lauf, ENTRIES += 8c09a1a0): FUN_8c09a1a0(m, {rot[3], pos[3]}) ist **Ez·Ex·Ey** (2,4e−7 über 2000 Tripel, Translation exakt). Damit ist (884)s Herleitung, bisher nur aus `tools/rom_matrix_emu.py`, im Prüfstand belegt.
+  - FUN_8c09934a übergibt die negierten Dateiwinkel; mit v×M bildet der DC daher über Ey·Ex·Ez ab.
+  - Der Port rechnet Ex·Ey·Ez. Das ist gleich, weil die Neigung 0 ist; **die Lage des Koffers stimmt**.
+- **Sonden:**
+  - Negiert man nur die Gier (`HH_BOMB_ROTPROBE=1,-1,1`), zeigt Fach 20 die geriffelte Deckelseite frontal. Das widerspricht aber der belegten Spawnmatrix und ist daher kein Fix.
+  - Mit Clip OPEN steht der Deckel im Port **zur Kamera hin** auf, und das Auge von Fach 19 (39 über, 35 vor der Koffermitte) liegt hinter dem aufgeklappten Deckel.
+  - Ohne Brett ist der hohe Koffer unsichtbar (API[457]: a aus, b an).
+- **Verbleibende Kandidaten:**
+  1. Die Gelenkdrehung des Clips BOMBCASE_HIGH_OPEN (Deckel zur falschen Seite).
+  2. Die Deutung der CAMS-Kamera (Auge/Blickrichtung) für Fach 19/20.
+  - Entscheiden lässt sich das am Original (docs/gemeinsam.md, (1325)).
+- Die Sonde `HH_OBJ_ROT_T` (transponierte Objektmatrix) blieb ohne Wirkung, der Koffer läuft über den Wurzelpfad; sie ist wieder entfernt. `HH_BOMB_ROTPROBE` bleibt als Sonde in `seq_puzzle.c`.

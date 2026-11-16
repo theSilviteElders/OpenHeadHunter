@@ -340,7 +340,7 @@ static void centered(const char *font, int x, int y, unsigned argb, const char *
 
 /* FUN_8c0c57ec: ein Modell als Bildschirmfigur -- Mitte (320, 240) +
  * Position + (x, -y), Modell-y nach unten (697).  `skip` laesst es weg. */
-static void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip)
+void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip)
 {
     if (skip || !m || m->ngroups <= 0) return;
     int vw = 640, vh = 480;

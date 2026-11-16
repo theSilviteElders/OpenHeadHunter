@@ -71972,3 +71972,32 @@ Die Liste unerwähnter Aufrufziele (1319) führte FUN_8c0b1d8c, ein gedrehtes Sp
   - FUN_8c0ea22a ist die Debugschrift.
   - FUN_8c0a36ac und FUN_8c0a2eb4 gehören zu den Fußgängern, die auf cd1 tot sind (1208).
 - Regression 11/15/27 err=0.
+
+## (1323) Bombentimer der S52-Level gebaut (FUN_8c030d58 / FUN_8c030e92)
+
+**Anlass:** Die Suche nach unerwähnten Aufrufzielen (1319) an der Renderliste FUN_8c04dc12 fand FUN_8c0319ca unter FUN_8c030d58. Das ist der Bildtakt des Schrittfolgen-Rätsels (`seq_puzzle.c`, (312)/(491)), und der fehlte im Port ganz: Der Zähler lief nie ab und wurde nie angezeigt.
+
+**ROM:**
+- **FUN_8c030d58** (je Spielbild aus der Renderliste):
+  - Satz NULL oder Zustand 0: nichts.
+  - Zustand ≠ 2: Anzeige zeichnen. Bei Zähler 0 folgen FUN_8c0308fc (scharf 0, Zustand 0) und FUN_8c0dc278(Level, 6, 0, 3). Sonst Zähler −1, außer in Zustand 6/7.
+  - Zustand 4 (nach richtigem Tipp, API[454]): das Entschärfungsbrett FUN_8c0319ca. Es sucht die Knoten D_title, D_dummy, D_dummy_x/_y, D_disarmed und 3×10 Drähte „D_<z><nn>". Dazu Drahtsichtbarkeit FUN_8c030b78(1), Clip 0 an der Bombe mit Rückruf LAB_8c031034, Kamera FUN_8c037520(erwarteter Wert), Radar aus (FUN_8c0b1378(0)), Zustand 5.
+  - Zustand 6: Clip 1, Zustand 7. Zustand 8: Eingabe FUN_8c0311b8 (Unterzustände +0x30 1..6, endet mit Zustand 6 und Ereignis (6, 0, 1)).
+- **FUN_8c030e92** (Anzeige): Takte f, Bildrate h = 60/50 (G_8c149f5c), t = h/2.
+  - Text „MM:SS:hh" aus der Vorlage „00:00:00": hh = f·100/t, SS = f/t, MM = SS/60; Zehnerstellen von SS und MM jeweils mod 6.
+  - FUN_8c0c57ec(1,0, Typ 93 = `OSD\CounterBack`, (−150, −224)).
+  - Font_EstileSmall (26, 23) mit STRING_COLLECTION-Zeile 0 („COUNTDOWN"), Counter30 (20, 32) mit den Ziffern, beide weiß.
+- **Skript:** S52_FA startet das Rätsel beim Laden: sechs Schritte, 120–210 s je Schritt laut API[450], Startwert 3600 Takte = 2:00. API[458]/[459] parken und holen den Zähler über die Kanalräume. Ereignis (6, 0, 3) ruft API[436] = Game Over.
+
+**Port:**
+- `seq_puzzle_tick()` läuft im Logiktakt (`asb_vm.c` neben `race_clock_tick`), mit Zeitablauf-Ereignis.
+- Die Anzeige ist ein Overlay-Haken; `seq_puzzle_timer_text()`.
+- `hud_model_2d` (bisher statisch in `bankhack_ui.c`) ist jetzt in `hud_sprite.h` deklariert, statt eine Kopie anzulegen.
+- **Nicht gebaut:** das Entschärfungsbrett (Zustände 4/5/8). Der Port lässt diese Zustände stehen, der Zähler läuft dort weiter wie im ROM.
+- Schalter: `HH_SEQ_TIMER=0`, `HH_SEQ_TRACE`, Sonde `HH_SEQ_TIMER_SET=<takte>`.
+
+**Messung S52_FA** (Index 78):
+- Anzeige „COUNTDOWN 01:59:96 → 01:50:00" oben links auf dem CounterBack-Feld.
+- Gegen `HH_SEQ_TIMER=0` weichen oben links 9615 Pixel ab.
+- Mit `HH_SEQ_TIMER_SET=60` läuft die Zeit nach 2 s ab: „Zeit abgelaufen → Ereignis (6, 0, 3)". Das Skript ruft API[436], die HUD-Anzeigen verschwinden, die Kamera wechselt.
+- Regression 11/15/27 err=0.

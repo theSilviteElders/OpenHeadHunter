@@ -257,3 +257,106 @@ void seq_puzzle_dump(const char *why)
                 i + 1, g_seq.value_a[i], g_seq.value_b[i], g_seq.expected[i],
                 g_seq.duration[i], g_seq.field_c[i]);
 }
+
+/* ------------------------------------------------------------------ */
+/* (1323) The frame tick FUN_8c030d58 (render list FUN_8c04dc12, once a  */
+/* 30-Hz game frame) and the timer display FUN_8c030e92.                 */
+/*                                                                      */
+/*   record NULL or state 0: nothing.                                    */
+/*   state != 2: draw the timer (score = frames left); score == 0 ->     */
+/*     FUN_8c0308fc (armed = 0, state = 0) and FUN_8c0dc278(level, 6, 0, */
+/*     3) -- the bomb went off; else score -= 1 unless state is 6 or 7.  */
+/*   state 4 (after a right guess, API[454]): the disarm board           */
+/*     FUN_8c0319ca (D_title, D_dummy*, D_disarmed, 3 x 10 wires),       */
+/*     wire visibility FUN_8c030b78(1), clip 0 on the bomb, camera       */
+/*     FUN_8c037520, radar off, state 5.  state 8: its input             */
+/*     FUN_8c0311b8, ending in state 6 + event (6, 0, 1).  NOT BUILT --  */
+/*     the port leaves states 4/5/8 standing (the timer keeps running).  */
+/*                                                                      */
+/*   FUN_8c030e92: frames f, Hz h = 60 or 50 (G_8c149f5c), t = h / 2:    */
+/*     "MM:SS:hh" from template "00:00:00": hh = f*100/t, SS = f/t,      */
+/*     MM = SS/60 (tens digits mod 6 for SS and MM);                     */
+/*     FUN_8c0c57ec(1.0, type 93 = OSD\CounterBack, (-150, -224));       */
+/*     Font_EstileSmall (26, 23) STRING_COLLECTION row 0, white;         */
+/*     Counter30 (20, 32) the digits, white.                             */
+/* HH_SEQ_TIMER=0 = none of it (the port before 1323).                  */
+/* ------------------------------------------------------------------ */
+#include "hud_sprite.h"
+#include "game_state.h"
+#include "locale.h"
+#include "ui_text.h"
+#include "kamui2.h"
+
+static int  g_show;             /* the tick drew the timer this frame */
+void seq_puzzle_hud_init(void);
+
+static int timer_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_SEQ_TIMER"); v = !(e && e[0] == '0'); }
+    return v;
+}
+
+static void seq_tick_once(void)
+{
+    g_show = 0;
+    if (g_seq.count == 0 || g_seq.state == 0) return;
+    {   /* probe: HH_SEQ_TIMER_SET=<frames> cuts the clock once, to see the timeout */
+        static int done = 0;
+        const char *e = getenv("HH_SEQ_TIMER_SET");
+        if (e && !done) { done = 1; g_seq.score = atoi(e); fprintf(stderr, "[seq] Sonde: Zaehler auf %d\n", g_seq.score); }
+    }
+    if (g_seq.state != 2) {
+        g_show = 1;
+        if (g_seq.score == 0) {
+            g_seq.armed = 0; g_seq.state = 0; g_show = 0;
+            fprintf(stderr, "[seq] Zeit abgelaufen -> Ereignis (6, 0, 3)\n");
+            asb_dispatch_level_event(6, 0, 3);
+            return;
+        }
+        if (g_seq.state != 6 && g_seq.state != 7) g_seq.score--;
+    }
+}
+
+void seq_puzzle_tick(int steps)
+{
+    seq_puzzle_hud_init();
+    if (!timer_on()) return;
+    for (int i = 0; i < steps; i++) seq_tick_once();
+}
+
+void seq_puzzle_timer_text(int frames, int hz, char out[9])
+{
+    int t = (hz + (hz < 0)) >> 1;
+    strcpy(out, "00:00:00");
+    int a = frames * 100 / t;
+    out[7] += a % 10; out[6] += (a / 10) % 10;
+    int sec = frames / t;
+    out[4] += sec % 10; out[3] += (sec / 10) % 6;
+    int min = sec / 60;
+    out[1] += min % 10; out[0] += (min / 10) % 6;
+}
+
+static void seq_overlay(void)
+{
+    if (!timer_on() || !g_show || kmyOverlaySuppressed()) return;
+    static HudSpriteGroups back; static int tried = 0;
+    if (!tried) { tried = 1; hud_sprite_load_groups(&back, "CounterBack"); }
+    char txt[9];
+    seq_puzzle_timer_text(g_seq.score, DAT_8c149f5c ? 60 : 50, txt);
+    hud_model_2d(&back, -150.0f, -224.0f, 0xffffffffu, 0);
+    const char *label = locale_table_row("STRING_COLLECTION", 0);
+    if (label) ui_text_draw_now("Font_EstileSmall", 26, 23, 0xffffffffu, label);
+    ui_text_draw_now("Counter30", 20, 32, 0xffffffffu, txt);
+    static int tr = -1, n = 0;
+    if (tr < 0) tr = getenv("HH_SEQ_TRACE") ? 1 : 0;
+    if (tr && (n++ % 30) == 0)
+        fprintf(stderr, "[seq] Zeit %s (Zaehler %d, Zustand %d, Schritt %d) Beschriftung '%s' Feld %d\n",
+                txt, g_seq.score, g_seq.state, (int)g_seq.pos, label ? label : "-", back.ngroups);
+}
+
+void seq_puzzle_hud_init(void)
+{
+    static int hooked = 0;
+    if (!hooked) { hooked = 1; kmyAddOverlayHook(seq_overlay); }
+}

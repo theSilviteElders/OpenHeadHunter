@@ -117,4 +117,11 @@ int  seq_puzzle_score(void);
 int  seq_puzzle_step_duration(int step0);
 void seq_puzzle_dump(const char *why);
 
+/* (1323) FUN_8c030d58 / FUN_8c030e92: the countdown, its timeout event
+ * (6, 0, 3) and the "MM:SS:hh" display.  Tick once a frame; init hooks the
+ * overlay once.  HH_SEQ_TIMER=0 = none. */
+void seq_puzzle_tick(int logic_steps);
+void seq_puzzle_hud_init(void);
+void seq_puzzle_timer_text(int frames, int hz, char out[9]);
+
 #endif /* SEQ_PUZZLE_H */

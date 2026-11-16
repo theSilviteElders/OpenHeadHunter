@@ -2716,6 +2716,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * timer service (FUN_8c0cef40) ahead of the script executor. */
     asb_logic_steps_begin();
     race_clock_tick(s_logic_steps);    /* (691) the race countdown, per logic tick */
+    seq_puzzle_tick(s_logic_steps);    /* (1323) FUN_8c030d58, the bomb timer */
     asb_manager_tick_timers(m);
 
     /* The 30-slot projectile pool (FUN_8c0d9380), stepped once per frame.

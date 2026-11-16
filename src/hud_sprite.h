@@ -150,4 +150,9 @@ typedef struct {
 int  hud_sprite_load_groups(HudSpriteGroups *g, const char *basename);
 void hud_sprite_free_groups(HudSpriteGroups *g);
 
+/* FUN_8c0c57ec: a model as a screen figure at (320, 240) + (px, py), model
+ * y up (697); `skip` draws nothing.  Lives in bankhack_ui.c; (1323) the bomb
+ * timer uses it too.  Only from inside an overlay hook. */
+void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip);
+
 #endif /* HH_HUD_SPRITE_H */

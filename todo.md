@@ -71813,3 +71813,9 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
   - Standard an (`aob_parser.c` beim Laden, `aob_anim.c` je Bild); `AOB_APPLY_BWGT=0` schaltet aus.
   - Prüfung: Standard ist bitgleich zum alten `=1`, der Kontrollarm bitgleich zum alten Standard.
   - Kommentar in `aob_parser.c` und `AGENTS.md` als Korrektur vorangestellt; die alten Absätze bleiben als Geschichte stehen.
+
+## (1316) Veraltete Selbstbeschreibung in `player_hp.c/.h` berichtigt
+
+- Kopf und Zeichenkommentar nannten die HP-Leiste noch einen „debug-grade stand-in“, der nur nach einem Treffer erscheint. Seit (1148)–(1150) zeichnet der Port aber `hud_ah` nach FUN_8c07d808: Rahmen, A/H-Balken, Name, Waffenteil. Die Regel „nur unter voller Gesundheit“ war erfunden.
+- Nur Kommentare geändert; der Bau ist fehlerfrei.
+- **Suche nach weiteren allein machbaren Schritten:** Die markierten Ersatzstellen aus `projectile.h` Punkt 2 ((1082)/(1083)), (1209) ((1214)), (1234) (jetzt (1315)) und (1279) ((1280)) sind alle erledigt. Was übrig bleibt, braucht die gemeinsame Messung (`docs/gemeinsam.md`), ist auf cd1 nicht erreichbar (API[583] ohne Aufrufer) oder ist für den Prüfstand zu groß (der ganze Fahrertakt FUN_8c0f2ff4..0x8c0f9000 mit Bodenabfragen).

@@ -72022,3 +72022,11 @@ Nachlese zu (1323). Gelesen sind die Ghidra-Fassungen; die Gleitkommastellen sin
   - Sichtbarkeit und Bildindex JE OBJEKT (obj+0x1a4/+0x1f8; der Port führt `surf_visible[]` am Modell, vgl. API[23]).
   - Die Pad-Belegung aus FUN_8c03149c.
   - Wer setzt Zustand 5 → 8? Vermutlich der Rückruf LAB_8c031034 am Ende von Clip 0, noch nicht gelesen.
+
+**Nachtrag (1324):**
+- **Bombenmodell:** `OBJECT\SEWER\BOMBCASE_HIGH_01.AOB` (S52_BOMB_SEWER_1).
+  - Oberflächen: D_title, D_x, D_disarmed, D_error01..03, D_cleared01..03, D_timer01..05.
+  - Die 30 Tasten heißen **„D_butt_r<Reihe>c<01..10>"**; die Vorlage in FUN_8c0319ca wird an den Ziffernstellen beschrieben.
+  - Gehäuse: D_01Box01, D_02ChamferBox01, D_04lid_in, D_05lid_in01, D_06Line01, D_07lock01, D_08lock02, D_10sdfsdf.
+  - D_dummy/_x/_y aus FUN_8c0319ca gibt es in diesem Modell nicht (FUN_8c031f0c findet dann nichts).
+- **Rückruf LAB_8c031034** (am Bombenobjekt, Animationsmarken 0..6): Er reicht Marke n als Ereignis (0x1e, 0x400 + n) weiter, die Klänge BombCaseOpen/Click/Start im Skript. Die Marken 3..6 haben eigene Zweige, noch nicht gelesen. Dort steht vermutlich der Übergang 5 → 8.

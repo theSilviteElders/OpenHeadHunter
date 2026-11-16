@@ -461,6 +461,65 @@ static void bike_halos(float brake)
     }
 }
 
+/* (1312) The wheel spin, rider tick 0x8c0f7ee8..0x8c0f81f4 (G_8c151fd8 is
+ * 0.0 on cd1, so the drift branch satz+0x9c never runs):
+ *   d_f = |wheel_front point - its point of the last tick| (FUN_8c0f9588,
+ *         FUN_8c0a792c, FUN_8c0114c2); creep satz+0x158 != 0 ? front -= d_f
+ *         * 0.0366838 (1/27.26) : front += d_f * 0.0366838; satz+0x1bc +=
+ *         d_f, the "Trip Meter" (FUN_8c0528b0, not ported).
+ *   d_r the same for wheel_rear (y - 30.65); creep ? rear += 5 * slip -
+ *         d_r * 0.0326264 (1/30.65) : rear += d_r * 0.0326264 + 5 * slip,
+ *         slip = satz+0x148.
+ *   both wrapped into [-pi, pi] by +-2 pi steps.
+ * The port's wheel points: the bike position + forward(yaw) * offset, at
+ * the wheel heights of (1308); the slip term counts per 30-Hz tick. */
+static struct { float front, rear, pf[3], pr[3]; int have; } g_spin;
+
+static int bike_spin_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SPIN"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static float spin_wrap(float a)
+{
+    while (a < -3.1415927f) a += 6.2831855f;
+    while (a > 3.1415927f) a -= 6.2831855f;
+    return a;
+}
+
+static void bike_spin_tick(const GameObject *player, float dt)
+{
+    float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
+    float pf[3] = { player->pos[0] + fx * 75.5f, player->pos[1], player->pos[2] + fz * 75.5f };
+    float pr[3] = { player->pos[0] - fx * 74.0f, player->pos[1], player->pos[2] - fz * 74.0f };
+    if (g_wh_init) { pf[1] = g_wh[0].y; pr[1] = g_wh[1].y; }
+    if (g_spin.have) {
+        float df = 0.0f, dr = 0.0f;
+        for (int i = 0; i < 3; i++) { df += (pf[i] - g_spin.pf[i]) * (pf[i] - g_spin.pf[i]); dr += (pr[i] - g_spin.pr[i]) * (pr[i] - g_spin.pr[i]); }
+        df = sqrtf(df); dr = sqrtf(dr);
+        if (df > 500.0f || dr > 500.0f) df = dr = 0.0f;          /* a placement, not a ride */
+        float spin = 5.0f * g_drv.slip * dt * 30.0f;
+        if (g_drv.creep != 0.0f) { g_spin.front -= df * 0.036683787f; g_spin.rear += spin - dr * 0.032626428f; }
+        else                     { g_spin.front += df * 0.036683787f; g_spin.rear += dr * 0.032626428f + spin; }
+        g_spin.front = spin_wrap(g_spin.front); g_spin.rear = spin_wrap(g_spin.rear);
+    }
+    memcpy(g_spin.pf, pf, sizeof pf); memcpy(g_spin.pr, pr, sizeof pr); g_spin.have = 1;
+    static int tr = -1, k = 0;
+    if (tr < 0) tr = getenv("HH_BIKE_POSE_TRACE") ? 1 : 0;
+    if (tr && (k++ % 30) == 0)
+        fprintf(stderr, "[bike] Raeder: vorn %.3f hinten %.3f rad, Lenker %.3f, Schlupf %.2f, %.0f km/h\n",
+                g_spin.front, g_spin.rear, g_drv.lean, g_drv.slip, g_drv.v);
+}
+
+int bike_model_angles(const GameObject *obj, float *front, float *rear, float *bar)
+{
+    if (!bike_spin_rom() || !bike_rom() || g.vehicle < 0 || obj != bike_obj(g.vehicle)) return 0;
+    *front = g_spin.front; *rear = g_spin.rear; *bar = g_drv.lean;
+    return 1;
+}
+
 /* sa = the SIGNED asin(perp(dir) . forward)/(pi/2) (S[0x3c]); vx/vz the
  * stand-in for the velocity 0x8c2e15f0/15f8; mx/mz the correction dir */
 static float bike_impact_rom(float a, float sa, float dv, float vd, float vx, float vz, float mx, float mz,
@@ -677,6 +736,7 @@ void bike_set_vehicle(int handle)
 {
     g.vehicle = handle;
     g_wh_init = 0;                                   /* (1308) the wheels start at the rider */
+    g_spin.have = 0;                                 /* (1312) */
     g.speed = 0.0f;
     bike_drive_reset(&g_drv);
     if (getenv("HH_BIKE_DRIVE_TEST")) bike_drive_selftest();
@@ -1481,6 +1541,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         if (skid >= 0) pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
     }
     bike_halos(brake);                                        /* (1311) FUN_8c0fa3e4 */
+    bike_spin_tick(player, dt);                               /* (1312) 0x8c0f7ee8 */
     if (!g.said) { g.said = 1;
         if (bike_rom()) fprintf(stderr, "[bike] riding (DC-Fahrdynamik FUN_8c0f2ff4, max 274 km/h, Radstand %.1f; Schraeglage Stand-in)\n", BIKE_WHEELBASE);
         else fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",

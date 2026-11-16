@@ -72144,3 +72144,14 @@ Die Nahkamera Fach 19 (1325) zeigt im Port Boden. Untersucht:
 - Die Kreuzrichtungen in `seq_puzzle.c` waren vertauscht und sind berichtigt.
 
 Regression 11/15/27 err=0. Der Punkt „Nahkamera" in docs/gemeinsam.md ist damit erledigt.
+
+## (1329) Platzhalter `puzzle_input.c` standardmäßig AUS
+
+`puzzle_input_tick()` (früher Port-Entscheidung, siehe den Kopf von `puzzle_input.h`) hatte zwei Hälften. Beide sind inzwischen echt gebaut, und beide Platzhalter schadeten:
+- **Rätselzeiger:**
+  - Enter oder Pad-A, also Jacks Aktionstaste, gab im ganzen S52-Kapitel einen Tipp ab und prüfte ihn sofort. Die Folgen: Fehlerereignis (6, 0, 4/5) oder das Brett an beliebiger Stelle.
+  - Auf dem Brett selbst (Zustand 8) setzte A (Symbol 0) das Rätsel auf Zustand 4 zurück.
+  - Im ROM geben die S52-Skripte den Tipp ab: API[453] beim Laden, API[454] beim Benutzen. Die einzigen Pad-Leser des Moduls sind das Brett FUN_8c03149c ((1325), `seq_puzzle.c`).
+- **Auswahlrad:** Jede L/R-Schulter drehte die Inventarringe (L = Ducken). Die Ringe treibt der ITEM-Reiter des Pausenmenüs ((835)/(836)).
+
+Jetzt nur noch mit `HH_PI=1` (oder `HH_PI_SCRIPT`). Der `HH_IMODE_TEST`-Teil braucht `HH_PI=1`. Regression 11/15/27 err=0; das Brett läuft weiter bis „entschärft".

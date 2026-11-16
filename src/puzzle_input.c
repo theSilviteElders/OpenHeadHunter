@@ -186,6 +186,20 @@ static void seq_tick(void)
 
 void puzzle_input_tick(void)
 {
+    /* (1329) OFF by default.  Both halves were port stand-ins, and both now
+     * have the real thing:
+     *   - the guess is handed in by the S52 scripts themselves (API[453] on
+     *     load, API[454] on use -- S52_BOMB_SEWER_1 0x1f4/0x22d), and the
+     *     two pad reads in that module are the disarm board FUN_8c03149c
+     *     (seq_puzzle.c, (1325)).  Here Enter/pad-A -- Jack's action button
+     *     -- submitted and validated a guess anywhere in the chapter, and on
+     *     the board A (symbol 0) knocked the puzzle back to state 4.
+     *   - the item rings are stepped by the pause menu's ITEM tab ((835)/
+     *     (836)); here every L/R shoulder (L = crouch) turned them.
+     * HH_PI=1 = the stand-in as before (also for HH_IMODE_TEST's part). */
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PI"); on = (e && e[0] == '1') || getenv("HH_PI_SCRIPT") != NULL; }
+    if (!on) return;
     script_step();
     /* Ein offener Modalzustand besitzt die Eingabe -- sonst wandert derselbe
      * Tastendruck zugleich ueber das Tastenfeld und den Raetselzeiger. Auf

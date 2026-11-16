@@ -1072,6 +1072,8 @@ static inline void aob_xform_point(const float *m, float x, float y, float z,
  * Mirrors the DC original's FUN_8c0ca38c (resolve by name) + FUN_8c0fb3c0
  * (set visibility) pair used for weapon/goggles submesh switching. */
 int  aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visible);
+/* (1311) the run-time ALPA (0..255) of the named sub-object's surfaces */
+int  aob_set_surface_alpha_by_name(AOBModel *model, const char *name, int alpha);
 
 /* Same match/set as aob_set_surface_visible_by_name, but matches every
  * surface whose owning node name starts with `prefix` (e.g. "Wp_"/"WP_"

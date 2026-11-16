@@ -1034,3 +1034,23 @@ int camera_script_frame(float dt, const float hero_pos[3],
                 hero_pos[0], hero_pos[1], hero_pos[2], k->lock_pitch, k->lock_yaw, k->scale[0], k->scale[1]);
     return 1;
 }
+
+/* (1311) see camera_script.h */
+static float s_view_axis[3];
+static int   s_view_axis_ok;
+
+void camera_view_axis_set(const float eye[3], const float target[3])
+{
+    float d[3] = { target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(l > 0.0001f)) return;
+    for (int i = 0; i < 3; i++) s_view_axis[i] = d[i] / l;
+    s_view_axis_ok = 1;
+}
+
+int camera_view_axis(float out[3])
+{
+    if (!s_view_axis_ok) return 0;
+    for (int i = 0; i < 3; i++) out[i] = s_view_axis[i];
+    return 1;
+}

@@ -3780,6 +3780,7 @@ static void level_scene_render(void)
       if (tr && (++n % ev) == 0) fprintf(stderr, "[cam] render pos (%.0f, %.0f, %.0f) target (%.0f, %.0f, %.0f) yaw %.2f pitch %.2f dist %.0f type %d\n",
           g_cam.pos[0], g_cam.pos[1], g_cam.pos[2], g_cam.target[0], g_cam.target[1], g_cam.target[2], g_cam.yaw, g_cam.pitch, g_cam.distance, g_cam.type); }
     camera_apply(&g_cam);
+    camera_view_axis_set(g_cam.pos, g_cam.target);             /* (1311) */
 
     /* Update OpenAL listener — follows the camera by default, or a
      * script-driven override (API[381]-[384]: player / fixed pos / object). */

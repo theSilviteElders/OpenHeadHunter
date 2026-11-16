@@ -18,7 +18,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
   - Luftflaggen vorn satz+0x16c = 0x8c2e16d8 und hinten satz+0x170 = 0x8c2e16dc;
   - Radgeschwindigkeit hinten satz+0x90..0x98 = 0x8c2e15fc..0x8c2e1604.
   - Ziel: die Einfederung beim Aufsetzen nachrechnen (dafür fehlt der Stapelwert S[0xf8]) und zählen, ob das Original an Kuppen abhebt.
-  - Danach lassen sich die Hüpfer im Port beseitigen und die Funken hinten bauen.
+  - Danach lassen sich die Hüpfer im Port beseitigen und die Funken hinten bauen, ebenso Schutzblech (Knochen 2) und Schwinge (Knochen 4), die der Einfederung folgen (1314).
 - [ ] **Frontaler Wandtreffer** (1298). Du fährst mit über 40 km/h gerade gegen eine Wand.
   - Erwartung nach dem ROM: Das Motorrad steht sofort (Tempo 0) und ein Rüttler kommt.
   - Mitlesen: Tempo 0x8c2e1584.

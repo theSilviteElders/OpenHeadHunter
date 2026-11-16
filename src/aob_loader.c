@@ -2808,6 +2808,24 @@ int aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visib
     return matched;
 }
 
+/* (1311) obj+0x1a4[FUN_8c0ca38c(model, name)] = alpha: the run-time ALPA
+ * byte of one named sub-object, here on the shared model (stored as the
+ * 255 - alpha "cut", see surf_alpha_cut).  Returns the surfaces matched. */
+int aob_set_surface_alpha_by_name(AOBModel *model, const char *name, int alpha)
+{
+    int matched = 0;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 255) alpha = 255;
+    for (int si = 0; si < model->surface_count; si++) {
+        int ni = model->surf_obj_node[si];
+        if (ni < 0 || ni >= model->node_count) continue;
+        if (strcasecmp(model->nodes[ni].name, name) != 0) continue;
+        model->surf_alpha_cut[si] = (uint8_t)(255 - alpha);
+        matched++;
+    }
+    return matched;
+}
+
 /* API[29]'s half of the pair: ask, don't set.  See aob_loader.h for the
  * ROM reading (FUN_8c0219d4 -> FUN_8c056848) this mirrors. */
 int aob_find_surface_by_name(const AOBModel *model, const char *name)

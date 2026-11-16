@@ -76,5 +76,12 @@ int  camera_script_frame(float dt, const float hero_pos[3],
  * (cos p * sin y, -sin p, cos p * cos y), pitch positive looks down. */
 void camera_script_forward(const float rot[3], float out_dir[3]);
 
+/* (1311) the rendered camera's view axis (unit, eye -> target), set once a
+ * frame by game_main after camera_apply -- the stand-in for
+ * FUN_8c09ae84(*0x8c148848), the active camera's axis.  Returns 0 before
+ * the first frame. */
+void camera_view_axis_set(const float eye[3], const float target[3]);
+int  camera_view_axis(float out[3]);
+
 /* HH_CAMSCRIPT_TRACE=1 prints the active camera once a second. */
 #endif /* CAMERA_SCRIPT_H */

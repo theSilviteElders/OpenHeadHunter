@@ -14,6 +14,8 @@
 #include "screen_fade.h"
 #include "asb_level.h"
 #include "positional_audio.h"
+#include "aob_loader.h"
+#include "camera_script.h"
 #include "bike_drive.h"
 #include "hud_sprite.h"
 #include "act_vehicle.h"
@@ -405,6 +407,58 @@ static void bike_sparks(int right)
     const char *nm = right ? "PS sparks right" : "PS sparks left";
     int h = bike_vehicle_handle(), r = h >= 0 ? asb_emitter_start_named(h, nm) : -2;
     if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Funken '%s' an Objekt %d: %d\n", nm, h, r);
+}
+
+/* (1311) FUN_8c0fa3e4, called every rider tick (0x8c0f8bf6): the halo
+ * glow of the head and brake lights.  c = (the bike matrix's third row,
+ * FUN_8c09ae84(obj+8) = the model's +z = the bike's REAR, the front wheel
+ * sits at z -75.5) . (the active camera's axis, FUN_8c09ae84(*0x8c148848)),
+ * FUN_8c0114ac.  Head lights (satz+0x20c/0x210, "Headlight Left/Right
+ * Halo"): c < 0 -> 0, else a = c^2, a < 0.75 -> 0, else (a - 0.75) * 4.
+ * Brake lights (satz+0x1fc/0x200): c > 0 -> 0, else a = c^2, a < 0.8 -> 0,
+ * else (a - 0.8) * 5, halved while the brake axis 0x8c23ecb4 is 0.0.
+ * Written as the byte a * 255 (ftrc) into obj+0x1a4[handle]; the handles
+ * are FUN_8c0ca38c sub-object indices (0x8c0f9c66..0x8c0f9cdc).  The port
+ * takes the rendered camera's eye -> target axis (camera_view_axis).
+ * HH_BIKE_HALO=0: the halos stay as the file has them. */
+static int bike_halo_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_HALO"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static void bike_halos(float brake)
+{
+    if (!bike_halo_rom()) return;
+    GameObject *bo = bike_obj(g.vehicle);
+    if (!bo || !bo->aob_model) return;
+    float ax[3];
+    if (!camera_view_axis(ax)) return;
+    /* the rear: -forward(yaw), level -- the port's objects keep no matrix
+     * of their own (world_matrix only under OBJ_FLAG_USE_WORLD_MATRIX); the
+     * pitch (<= 20 degrees, (1307)) is left out */
+    float fx, fz; obj_forward_from_yaw(bo->rot[1], &fx, &fz);
+    float r[3] = { -fx, 0.0f, -fz };
+    float al = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+    float rl = sqrtf(r[0] * r[0] + r[2] * r[2]);
+    if (!(al > 0.0f) || !(rl > 0.0f)) return;
+    float c = (r[0] * ax[0] + r[2] * ax[2]) / (al * rl);
+    float head = 0.0f, tail = 0.0f, c2 = c * c;
+    if (!(0.0f > c)) head = c2 < 0.75f ? 0.0f : (c2 - 0.75f) * 4.0f;
+    if (!(c > 0.0f)) { tail = c2 < 0.8f ? 0.0f : (c2 - 0.8f) * 5.0f; if (brake == 0.0f) tail *= 0.5f; }
+    int ha = (int)(head * 255.0f), ta = (int)(tail * 255.0f), n = 0;
+    AOBModel *mm = bo->aob_model;
+    n += aob_set_surface_alpha_by_name(mm, "Headlight Left Halo", ha);
+    n += aob_set_surface_alpha_by_name(mm, "Headlight Right Halo", ha);
+    n += aob_set_surface_alpha_by_name(mm, "Breaklight Left Halo", ta);
+    n += aob_set_surface_alpha_by_name(mm, "Breaklight Right Halo", ta);
+    static int tr = -1, k = 0;
+    if (tr < 0) tr = getenv("HH_BIKE_HALO_TRACE") ? 1 : 0;
+    if (tr && (k++ % 30) == 0) {
+        fprintf(stderr, "[bike] Halo: c %.3f Kopf %d Brems %d (Bremse %.2f, %d Flaechen; Blickachse (%.2f %.2f %.2f))\n",
+                c, ha, ta, brake, n, ax[0], ax[1], ax[2]);
+    }
 }
 
 /* sa = the SIGNED asin(perp(dir) . forward)/(pi/2) (S[0x3c]); vx/vz the
@@ -1426,6 +1480,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         if (!want && skid >= 0) { pos_audio_emitter_free(skid); skid = -1; }
         if (skid >= 0) pos_audio_emitter_set_position(skid, player->pos[0], player->pos[1], player->pos[2]);
     }
+    bike_halos(brake);                                        /* (1311) FUN_8c0fa3e4 */
     if (!g.said) { g.said = 1;
         if (bike_rom()) fprintf(stderr, "[bike] riding (DC-Fahrdynamik FUN_8c0f2ff4, max 274 km/h, Radstand %.1f; Schraeglage Stand-in)\n", BIKE_WHEELBASE);
         else fprintf(stderr, "[bike] riding (stand-in physics, max %.0f u/s = %d km/h)\n",

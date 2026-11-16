@@ -71737,3 +71737,23 @@ Offen sind nur noch die genauen Kreuzproduktreihenfolgen von FUN_8c096814 (Vorze
 - **Behoben:** `--max 2000` im Makefile. Jetzt 459 Funktionen; nicht übersetzt bleibt nur 0x8c008300 (außerhalb von 1ST_READ.BIN).
 - **Gesamtlauf danach:** Exit 0, „0 Pruefung(en) mit Abweichung“. Die ACT-Normalen zeigen die bekannten 143 Splitterpolygone aus (1241).
 - **Lehre:** Nach jeder Änderung an den ENTRIES den Gesamtlauf starten, nicht nur die neue Prüfung.
+
+## (1311) Licht-Halos am Motorrad wie im ROM: Scheinwerfer nur von vorn, Bremslicht nur von hinten, halb hell ohne Bremse, `HH_BIKE_HALO`
+
+- **ROM:** FUN_8c0fa3e4, jeden Fahrertakt ohne Bedingung gerufen (0x8c0f8bf6).
+  - c = (dritte Zeile der Motorradmatrix, FUN_8c09ae84(obj+8) = Modell-+z = HECK, das Vorderrad liegt bei z −75,5) · (Achse der aktiven Kamera, FUN_8c09ae84(*0x8c148848)), über FUN_8c0114ac.
+  - Scheinwerfer (satz+0x20c/0x210, „Headlight Left/Right Halo“): c < 0 → 0; sonst a = c²; a < 0,75 → 0, sonst (a − 0,75)·4.
+  - Bremslicht (satz+0x1fc/0x200, „Breaklight Left/Right Halo“): c > 0 → 0; sonst a = c²; a < 0,8 → 0, sonst (a − 0,8)·5; halbiert, solange die Bremsachse 0x8c23ecb4 (= `g_veh.ax1`, (917)) 0,0 ist.
+  - Geschrieben als Byte a·255 (ftrc) nach obj+0x1a4[Griff]. Die Griffe sind Unterobjektindizes aus FUN_8c0ca38c (0x8c0f9c66..0x8c0f9cdc). Dieselbe Namenstabelle füllt auch Front_fender, wheel_front, rear_flap, wheel_rear und Handle (satz+0x204..0x220). Für die Räder fand sich kein Leser über eine mov.w-Versatzsuche.
+- **Port:**
+  - `bike_halos()` in `bike.c`, aufgerufen am Ende von `bike_tick`.
+  - Neu `aob_set_surface_alpha_by_name()` (`aob_loader.c`): setzt das Laufzeit-ALPA über `surf_alpha_cut`.
+  - Neu `camera_view_axis()` (`camera_script.c`): die Blickachse Auge → Ziel der gerenderten Kamera, gesetzt in `game_main.c` nach `camera_apply`.
+  - Das Heck nimmt der Port aus −vorn(Kurs) ohne Nick, denn `world_matrix` führt der Port nur unter OBJ_FLAG_USE_WORLD_MATRIX.
+  - Kontrollarm `HH_BIKE_HALO=0`: Die Halos bleiben, wie die Datei sie hat (voll). Mitschrift: `HH_BIKE_HALO_TRACE=1`.
+- **Gemessen (C01, `--ahf-index 45`):**
+  - Hinter dem Motorrad: c = −0,985, Bremslicht 108 (ohne Bremse), Scheinwerfer 0.
+  - Autopilot `HH_BIKE_TEST=7` beim Bremsen: 216.
+  - Bild 300 mit gegen ohne ROM-Halos: Das Rücklicht glüht halb so stark.
+  - Erster Versuch mit Auge → Motorrad statt Blickachse: 27° steiler, c² 0,787 < 0,8, das Bremslicht blieb fast immer aus. Darum gilt die echte Blickachse.
+- Regression 11/15/27: err=0.

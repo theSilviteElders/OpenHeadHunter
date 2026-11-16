@@ -374,6 +374,13 @@ static int      g_blend_pending = 0;
 static float    g_blend[4];
 static float    g_prev_eye[3];              /* the live camera's eye, for a glide */
 static int      g_prev_eye_valid = 0;
+/* (1328) and its rotation: FUN_8c032cbc starts the glide's ROTATION where
+ * the previous camera left it too (unless d = 1.0).  The port copied only
+ * the eye, so the rotation started from the slot's stale record -- the S52
+ * bomb's close-up (20 -> 19) swung ~150 degrees round through floor and
+ * wall.  HH_CAM_GLIDE_ROT_OLD=1 = the old way. */
+static float    g_prev_rot[3];
+static int      g_prev_rot_valid = 0;
 
 /* FUN_8c0326fc's mode -> +0xa8 map for the CAMS types */
 static unsigned mode_flags(int type)
@@ -474,6 +481,7 @@ void camera_script_reset(void)
     memset(g_cs, 0, sizeof(g_cs));
     g_prev_active = -1;
     g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0;
+    g_prev_rot_valid = 0;
     g_wall_state = 0;
     g_band[0] = 200.0f; g_band[1] = 350.0f; g_band[2] = 50.0f;
 }
@@ -847,6 +855,13 @@ static void activate(CsCamera *k, const float hero_pos[3])
     if (!(glide && g_blend[3] != 1.0f && (k->flags & 0x4) == 0 && g_prev_eye_valid)) {
         memcpy(k->rot, k->goal_rot, sizeof(k->rot));
         memcpy(k->lim_rot, k->goal_rot, sizeof(k->lim_rot));
+    } else {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_CAM_GLIDE_ROT_OLD"); old = (e && e[0] == '1'); }
+        if (!old && g_prev_rot_valid) {
+            memcpy(k->rot, g_prev_rot, sizeof(k->rot));
+            memcpy(k->lim_rot, g_prev_rot, sizeof(k->lim_rot));
+        }
     }
     if (glide) {
         float d[3] = { k->goal[0] - k->lim[0], k->goal[1] - k->lim[1], k->goal[2] - k->lim[2] };
@@ -1024,6 +1039,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     memcpy(out_eye, k->eye, sizeof(float) * 3);
     memcpy(out_rot, k->rot, sizeof(float) * 3);
     camera_script_note_eye(k->eye);
+    memcpy(g_prev_rot, k->rot, sizeof(g_prev_rot)); g_prev_rot_valid = 1;   /* (1328) */
     *out_fov_h = k->fov_h;
     static int trace = -1, n = 0;
     if (trace < 0) trace = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;

@@ -72607,3 +72607,18 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - **MAP, Kartenzahl 0x8c14d78c ≤ 0** (0x8c08888e..0x8c088944): Solange A (Taste 2, d910) nicht gehalten ist, verschiebt der Stick (Achsen 8−7 und 9−10, mal 0x8c088990) den Kameramittelpunkt 0x8c245e68[0x8c14d790]. Die Bewegung ist um 0x8c245f58 gedreht (FUN_8c1246f8/FUN_8c1243b8 = sin/cos). Ohne Karte zeichnet der Reiter aber keinen Grundriss, sichtbar ist das also nicht. Ungebaut.
 - **MAP, Kartenzahl > 1** (0x8c08861e..0x8c0886d6): Hält man B (d910), folgt bei Zahl == 1 der Abschluss, sonst der Abbruch-Klang 3 von *0x8c24011c; beides mit Wiederholsperre id 3. Der Fall == 1 ist hinter `cmp/gt #1` unerreichbar, und der Klang folgt auf die schon schließende B-Flanke aus (1345). Ungebaut.
 - **ITEM-Zustände 2 und 3:** Gelesen nur vom Zeichner FUN_8c0854c0 (Zeilen 257/260). Alle zwölf Literalstellen von 0x8c14da60 schreiben 0 oder 1 (0x8c0899d8, 0x8c089cb8/cd4/d40, 0x8c08a072/0c2, FUN_8c0835e8/083534/083b94/08a434). Auf cd1 tot, der Port braucht sie nicht.
+
+## (1347) MAP-Reiter: Zeichenreihenfolge wie FUN_8c08b014 (Jack zuerst, Beschriftungen obenauf)
+
+**ROM:**
+- FUN_8c08b014 geht die Plätze 0..15 der Tabelle 0x8c245c68 in Reihenfolge durch und zeichnet jeden sofort über FUN_8c0c5d5a (Schleife Zeile 152).
+- Jack (Platz 0) liegt also unten, das Hauptziel (1) darauf, die Skriptsymbole bzw. Ortsbeschriftungen (3..15) obenauf.
+- Der Port zeichnete Symbole, Hauptziel, Jack; Jack deckte also alles (Offen aus (1337)).
+
+**Gebaut:** Reihenfolge Jack, Hauptziel, Symbole. `HH_PM_MAP_ORDER_OLD=1` = alte Folge.
+
+**Gemessen** in S52_FA, MAP-Reiter, `HH_MAP_REVEAL=1`, Bild 300:
+- Die Differenz liegt nur in 616..644 × 385..398, wo Jacks Kreis „Gate to Fortune Hill“ schneidet.
+- Neu liegt das „H“ über dem Kreis, alt deckt der Kreis es ab.
+- Bild: `docs/pm_map_order_1347.png` (links neu, rechts alt).
+- Regression 11/15/27: err=0.

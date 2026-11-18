@@ -72673,3 +72673,23 @@ Gefunden über die Liste „unerwähnte Aufrufziele“ (Hauptschleife, Tiefe 4):
 - Das Lizenz-Ergebnis ist nicht eigens gemessen.
 - Regression 11/15/27: err=0.
 - Weiter uneingeordnet: FUN_8c0ce2f8 (Modus 5 bzw. gespeicherter Wert), FUN_8c08cfe0 (0).
+
+## (1351) Leerlauf-Dimmer FUN_8c0ce2f8: nach 301 s ohne Eingabe Bild auf 56 % dunkel und Klang still
+
+**ROM, roh gelesen** (je Bild aus der Hauptschleife FUN_8c04efe0):
+- DAT_8c151d34 ist der Zeitpunkt der letzten Eingabe in ganzen Sekunden (DAT_8c147b30). Jede FUN_8c08d890-Abfrage mit Wert ≠ 0 setzt ihn (asb_api.c 6507 kannte nur diesen Nebeneffekt).
+- Abgedunkelt (DAT_8c151d38) hält das Spiel den Klangmodus auf 5; der alte steht einmal in _DAT_8c295ea8. Dann ruhen alle Emitter unter Ebene 5.
+- `jetzt − letzte < 0x12d`: Ist abgedunkelt, wird hell gemacht: FUN_8c070114(0x90000000, 0, 0), also sofort, und der Klangmodus kommt zurück.
+- Sonst, wenn nicht abgedunkelt: FUN_8c070114(0x90000000, 1, 0x14), in 20 Bildern auf Alpha 0x90.
+- Der Port hatte nichts davon.
+
+**Gebaut:**
+- `src/idle_dimmer.c/.h`, je Bild aus `scene_update()`.
+- Eingabe sind Tasten, Pad-Knöpfe, linker Stick, rechter Abzug und als PC-Ersatz die Maus.
+- Klang über `pos_audio_menu_pause`, Blende über `screen_fade_start` (gleiche Argumente).
+- `HH_IDLE_DIMMER=0` = aus. Sonden: `HH_IDLE_SECONDS=<n>` (Wartezeit) und `HH_IDLE_WAKE_AT=<Bild>`.
+
+**Gemessen** (Index 11, `HH_IDLE_SECONDS=5`):
+- Bild 700 im Mittel (20,7, 26,5, 29,6) gegen (47,5, 61,0, 67,9) ohne Dimmer. Faktor 0,436 = 1 − 0x90/255.
+- Eingabe-Sonde bei Bild 800: Bild 830 ist bitgleich hell zum Kontrolllauf (50,1, 62,1, 69,1).
+- Regression 11/15/27: err=0. Die Läufe sind kürzer als 301 s.

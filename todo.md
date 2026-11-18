@@ -72234,3 +72234,24 @@ Ein Stockwerkswechsel innerhalb eines Levels war per `HH_HERO_GOTO` nicht prüfb
 - In 30 s ohne Spielereingriff erhielt Ramirez kein Ziel.
 - Die Klassen 1, 3, 4, 5 und 6 (Greywolf-Kampf, Gladiator, Adam) sind auf cd1 nicht zu sehen.
 - Ergebnis: kleine Wirkung, ohne Spiel am Pad nicht messbar. Bleibt ungebaut; der Eintrag steht in docs/gemeinsam.md.
+
+## (1333) MAP-Reiter des Pausenmenüs: im Port leer, im Original eine blätterbare 3D-Stockwerkskarte; Lesestand (noch nicht gebaut)
+
+Mit `HH_PAUSEMENU_FORCE=1 HH_PAUSEMENU_TAB=0` in der Mall-Oberetage (Archiv 21) zeigt der Port im Kartenfenster nichts. Das große Rundbild rechts ist das Widget `BACK_ring` (x 346), keine Karte. Ein Originalbild des Menüs fehlt.
+
+Gelesen, roh:
+- **Öffnen, FUN_8c08ad90** (nur bei Kartenzahl > 0):
+  - 0x8c14d79c = 1,0; Zoom 0x8c14d7a0 = 1,0; gezeigte Karte 0x8c14d798 = aktive Karte 0x8c14d790; Verschiebung 0x8c245f5c/60 = 0.
+  - Mitte je Karte 0x8c245e68[k] (vec3, Abstand 12) = Heldenposition · Maßstab 0x8c245678[k] / 100.
+  - Symbolplatz 0 = MapTargetJack (0x8c245fc8) dort, FUN_8c08d114. Gibt es ein Hauptziel (FUN_8c030adc), kommt Platz 1 = MapTargetPrimary an FUN_8c030af6().
+  - 0x8c245c88+24 = 1.
+  - Matrix = Drehung um X mit 2,67035 rad (153°), über FUN_8c09a69c. Ein Versatz wird damit gedreht (FUN_8c09aee0) und zur Mitte addiert. Das ergibt Kameraplatz 2: Auge über FUN_8c033104(2, …), Ziel = Mitte über FUN_8c0336c4(2, …).
+  - **Offen:** der z-Wert des Versatzes (sp+8). Ghidra führt ihn auf xd2 zurück, das vorher Aufrufe überschreiben können. Klären mit dem Prüfstand (FUN_8c08ad90 im Emulator laufen lassen, Kameraplatz 2 auslesen).
+- **Zeichnen, FUN_8c08bc4c** (aus dem MAP-Zeichner FUN_8c08bdec):
+  - Flächen-Alpha FUN_8c08ca08(gezeigte Karte, const). Lage = 0x8c245e68[m] + Verschiebung.
+  - FUN_8c08b85c(m, m == aktiv): Jack- und Zielmarken. Der Maßstab dort ist −p·Maßstab[m]·Zoom/C + Verschiebung, mit Kippmatrix 0x8c244410 und Zeichner FUN_8c0c5d5a, wie beim Radar-Grundriss (1159).
+  - Dann Objekt 0x8c245fe0 über FUN_8c0837ac.
+  - FUN_8c08bd1c ist die Schwester, vermutlich für den Übergang beim Blättern.
+- **Eingabe:** wahrscheinlich FUN_8c08b014 (745 Zeilen). Es fasst gezeigte Karte, Zoom und Verschiebung an. Noch nicht gelesen.
+
+Bauplan: die Karte der gewählten Etage im Kartenfenster zeichnen, mit der Grundrisslogik aus hud_radar.c (Alpha je Fläche, Ecken-RGB). Hoch/Runter = Etage, Zoom IN/OUT, Verschieben. Vorher FUN_8c08b014 lesen.

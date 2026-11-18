@@ -72601,3 +72601,9 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - Die Sonde `HH_PM_START_AT` übernimmt beim Öffnen `HH_PAUSEMENU_TAB`/`_SUB`.
 - Gemessen in S52_FA: Öffnen bei Bild 300, B bei 340, in den Reitern MAP, ITEM und STAT jeweils „zu (B)“. Den Abbruch im Zustand 1 habe ich nicht eigens gemessen.
 - Regression 11/15/27: err=0.
+
+## (1346) Restzweige der Pausenmenü-Eingabe gelesen: ohne Wirkung oder tot (ungebaut, begründet)
+
+- **MAP, Kartenzahl 0x8c14d78c ≤ 0** (0x8c08888e..0x8c088944): Solange A (Taste 2, d910) nicht gehalten ist, verschiebt der Stick (Achsen 8−7 und 9−10, mal 0x8c088990) den Kameramittelpunkt 0x8c245e68[0x8c14d790]. Die Bewegung ist um 0x8c245f58 gedreht (FUN_8c1246f8/FUN_8c1243b8 = sin/cos). Ohne Karte zeichnet der Reiter aber keinen Grundriss, sichtbar ist das also nicht. Ungebaut.
+- **MAP, Kartenzahl > 1** (0x8c08861e..0x8c0886d6): Hält man B (d910), folgt bei Zahl == 1 der Abschluss, sonst der Abbruch-Klang 3 von *0x8c24011c; beides mit Wiederholsperre id 3. Der Fall == 1 ist hinter `cmp/gt #1` unerreichbar, und der Klang folgt auf die schon schließende B-Flanke aus (1345). Ungebaut.
+- **ITEM-Zustände 2 und 3:** Gelesen nur vom Zeichner FUN_8c0854c0 (Zeilen 257/260). Alle zwölf Literalstellen von 0x8c14da60 schreiben 0 oder 1 (0x8c0899d8, 0x8c089cb8/cd4/d40, 0x8c08a072/0c2, FUN_8c0835e8/083534/083b94/08a434). Auf cd1 tot, der Port braucht sie nicht.

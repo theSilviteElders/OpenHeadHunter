@@ -72594,3 +72594,10 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - Sonden `HH_PM_B_AT=<Bild>` und `HH_PM_START_AT=<Bild>`; letztere öffnet das Menü ohne Erzwingen.
 
 **Gemessen** in S52_FA: Start-Sonde bei Bild 300 öffnet („auf -- Modus 6 gemerkt“), B bei 340 schließt („zu (B) -- Modus zurück auf 6“). Mit `HH_PM_B_OLD=1` bleibt es offen. Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.
+
+**Nachtrag (1345), ITEM:**
+- Auch der ITEM-Zweig schließt mit B: im Zustand 0 (DAT_8c14da60 = 0) am Ende seines Zweigs, 0x8c089a8c..0x8c089abe, gleicher Abschluss.
+- Im Zustand 1 (Auswahl Benutzen/Abbrechen) ist B das Abbrechen (0x8c089d14). Dafür gibt es jetzt `pm_item_cancel_choice()`, den Weg, den bisher nur `[` nahm. Andere Zustände lassen B liegen.
+- Die Sonde `HH_PM_START_AT` übernimmt beim Öffnen `HH_PAUSEMENU_TAB`/`_SUB`.
+- Gemessen in S52_FA: Öffnen bei Bild 300, B bei 340, in den Reitern MAP, ITEM und STAT jeweils „zu (B)“. Den Abbruch im Zustand 1 habe ich nicht eigens gemessen.
+- Regression 11/15/27: err=0.

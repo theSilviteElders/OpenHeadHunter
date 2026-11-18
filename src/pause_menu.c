@@ -1493,6 +1493,7 @@ static void pm_close(const char *why)
  * which this port does not have) and STAT (0x8c088946..0x8c0889c6).  ITEM
  * (0x8c0894a0) has its own longer branch, not built.  Keyboard: Backspace.
  * HH_PM_B_OLD=1 = B does nothing; probe HH_PM_B_AT=<frame>. */
+static void pm_item_cancel_choice(void);
 static void pm_b_keys(void)
 {
     static int old = -1;
@@ -1501,7 +1502,15 @@ static void pm_b_keys(void)
     int b = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B));
     { const char *e = getenv("HH_PM_B_AT"); if (e && atol(e) == (long)kmyGetFrameCount()) b = 1; }
     if (!b) return;
-    if (g_tab == PM_TAB_ITEM) return;
+    /* ITEM: state 0 (browsing) closes the same way at the end of its branch
+     * (0x8c089a8c..0x8c089abe); state 1 (the use/cancel choice) takes B
+     * as cancel (0x8c089d14, the port's '[' path) -- other states keep it. */
+    if (g_tab == PM_TAB_ITEM && g_item_state == 1) {
+        if (!pm_repeat(3)) return;
+        pm_item_cancel_choice();
+        return;
+    }
+    if (g_tab == PM_TAB_ITEM && g_item_state != 0) return;
     if (!pm_repeat(3)) return;
     pm_close("B");
 }
@@ -1512,7 +1521,8 @@ static void pm_start_button(void)
             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_BACK)) != 0;
     int edge = down && !g_toggle_prev;
     g_toggle_prev = down;
-    { const char *e = getenv("HH_PM_START_AT"); if (e && atol(e) == (long)kmyGetFrameCount()) edge = 1; }   /* probe */
+    { const char *e = getenv("HH_PM_START_AT");      /* probe; HH_PAUSEMENU_TAB/_SUB apply on that open */
+      if (e && atol(e) == (long)kmyGetFrameCount()) { edge = 1; pm_force_tab(); } }
     if (!edge) return;
     if (interaction_mode_active()) return;      /* "Menue erlaubt" */
     /* (706) the register itself, now that the mode table is read: bit
@@ -2048,6 +2058,12 @@ static void pm_item_draw(float a)
 }
 
 static void pm_item_use(int id, int tr);
+
+static void pm_item_cancel_choice(void)          /* (1345) 0x8c089d14 */
+{
+    g_item_state = 0; g_prev_in = 0;
+    fprintf(stderr, "[pause] ITEM: Auswahl abgebrochen (B)\n");
+}
 
 static void pm_item_keys(int left, int right, int next, int use)
 {

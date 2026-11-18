@@ -20159,6 +20159,9 @@ static void api_289(asb_script_t *s)   /* [289] init_ingame_menu(full_init) — 
      * `full_init` ist genau das, wonach es aussieht: mit 1 wird der Satz
      * neu geladen, mit 0 nicht -- und die Skripte schieben 1 im ersten
      * Level eines Lizenzkapitels, 0 in dessen Fortsetzungen. */
+    /* (1341) KORREKTUR: der Wert ist der Kartenmodus 0x8c244410 (einmal
+     * beim Anlegen kippen oder in jedem Bild), FUN_8c083bcc baut den Satz
+     * IMMER neu auf -- siehe pause_menu_init(). */
     pause_menu_init(asb_pop_int(s));
 }
 

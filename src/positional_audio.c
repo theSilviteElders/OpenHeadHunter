@@ -40,6 +40,7 @@ typedef struct {
     float  vol_b;       /* satz+0x28 -- der Wert AUS dem Skript           */
     float  max_dist;    /* satz+0x20 -- Abschaltentfernung UND Bezugsmass */
     float  ref_dist;    /* satz+0x1c -- innerhalb davon volle Lautstaerke */
+    int    menu_paused; /* (1348) von pos_audio_menu_pause angehalten */
 } PosSource;
 
 /* Hoererposition, wie sie zuletzt gesetzt wurde. Auf der DC steht sie in
@@ -394,6 +395,7 @@ static int start_source(const char *wsnd_name,
     }
     alSourcePlay(ps->src);
     ps->in_use    = 1;
+    ps->menu_paused = 0;
     ps->owner     = -1;
     ps->world     = world_space;
     ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
@@ -449,6 +451,31 @@ int pos_audio_emitter_playing(int handle)
     ALint st = 0;
     alGetSourcei(s_sources[handle].src, AL_SOURCE_STATE, &st);
     return st == AL_PLAYING;
+}
+
+/* (1348) FUN_8c0d7918(4) / (0) from the pause menu's open/close
+ * (FUN_8c08a434 / FUN_8c08a948): the spatialiser FUN_8c0d2a70 (0x8c0d2aae..)
+ * pauses every emitter whose layer rec+0x4a is below 0x8c2ce854 (rec+0x41
+ * playing = 0, rec+0x42 paused = 1) and lets it go on when the mode is back
+ * to 0.  This port keeps no layers: every source playing when the menu
+ * opens is held, sources started while it is open (the menu's own) are
+ * not.  `keep` is spared (the menu atmosphere). */
+void pos_audio_menu_pause(int on, int keep)
+{
+    if (!s_enabled) return;
+    int n = 0;
+    for (int i = 0; i < MAX_POS_SOURCES; i++) {
+        PosSource *ps = &s_sources[i];
+        if (!ps->in_use || i == keep) continue;
+        ALint st = 0;
+        alGetSourcei(ps->src, AL_SOURCE_STATE, &st);
+        if (on && st == AL_PLAYING) { alSourcePause(ps->src); ps->menu_paused = 1; n++; }
+        else if (!on && ps->menu_paused) {
+            if (st == AL_PAUSED) alSourcePlay(ps->src);
+            ps->menu_paused = 0; n++;
+        }
+    }
+    fprintf(stderr, "[pos_audio] Menuepause %s: %d Quellen\n", on ? "an" : "aus", n);
 }
 
 void pos_audio_emitter_free(int handle)

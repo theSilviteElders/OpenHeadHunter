@@ -72622,3 +72622,29 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - Neu liegt das „H“ über dem Kreis, alt deckt der Kreis es ab.
 - Bild: `docs/pm_map_order_1347.png` (links neu, rechts alt).
 - Regression 11/15/27: err=0.
+
+## (1348) Pausenmenü-Klang: Weltklänge halten, Menü-Atmo `Menu\OptionAtmos_Loop` (FUN_8c08a434/FUN_8c08a948)
+
+Gefunden über die Liste „unerwähnte Aufrufziele“ (Hauptschleife, Tiefe 4): FUN_8c0d5450 aus FUN_8c08a434, FUN_8c0d75f4 aus FUN_8c08a948.
+
+**ROM:**
+- Öffnen (FUN_8c08a434):
+  - FUN_8c0d7918(4) schreibt den Klangmodus 0x8c2ce854.
+  - FUN_8c0d753e sichert den Hörermodus, FUN_8c0d7444(1, 0) setzt ihn auf den Helden.
+  - FUN_8c0d5450(_DAT_8c244418, *0x8c240118, 0, …, Flagge 1) startet Klang 0 der Gruppe 0x25 = `Menu\OptionAtmos_Loop` mit dem Pegel aus 0x8c08a808 = 0,5.
+- Schließen (FUN_8c08a948): FUN_8c0d7918(0), FUN_8c0d75f4 (Hörermodus zurück, Stapel 0x8c2ce850), FUN_8c0d4b9c(_DAT_8c244418) (Atmo aus).
+- Wirkung des Modus im Spatialisierer FUN_8c0d2a70 (0x8c0d2aae..0x8c0d2ad0): Jeder Emitter mit Ebene rec+0x4a < 0x8c2ce854 wird angehalten (rec+0x41 = 0, rec+0x42 = 1).
+  - Die Ebene kommt aus dem Klanglisteneintrag +6 (FUN_8c0d5450).
+  - Im Menü schweigen also die Weltklänge; Menüklänge (Ebene ≥ 4) laufen weiter.
+
+**Port vorher:** Emitter liefen im Menü weiter, keine Menü-Atmo.
+
+**Gebaut:**
+- `pos_audio_menu_pause(on, keep)`: Beim Öffnen hält sie jede laufende Quelle an; was danach startet (die Menüklänge), bleibt frei. Beim Schließen laufen die angehaltenen Quellen weiter. Ebenen führt der Port nicht.
+- `pm_sound_open/close()` im Pausenmenü mit der Atmo (2D-Schleife, 0,5). Das Schließen über Start oder B geht durch `pm_close()`.
+- Der Hörerwechsel ist nicht nachgebaut: Alle Weltquellen sind angehalten, er ist also unhörbar.
+- `HH_PM_SOUND_OLD=1` = nichts davon.
+
+**Gemessen** in S52_FA: Start-Sonde bei Bild 300 („Menuepause an: 2 Quellen“, „Menue-Atmo laeuft“), B bei 400 („Menuepause aus: 2 Quellen“, „zu (B)“). `OPTIONATMOS_LOOP.ADP` liegt in 103 der 113 entpackten Archive. Regression 11/15/27: err=0.
+
+**Offen:** Ob die Musik (Strom 3, FUN_8c02e488) im Menü weiterläuft. Sie hängt nicht am Emittermodus; der Port lässt sie laufen.

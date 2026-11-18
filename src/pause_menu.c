@@ -1491,8 +1491,38 @@ int pause_menu_start_gate(void)
 
 /* FUN_8c08a948 + FUN_8c073870(_DAT_8c20cd48): the menu's close, shared by
  * Start and (1345) B. */
+/* (1348) the menu's sound, FUN_8c08a434 (0x8c08a7xx) / FUN_8c08a948:
+ * open: FUN_8c0d7918(4) holds the world's emitters (layer < 4), the
+ * listener is pushed and set to the player (FUN_8c0d753e, FUN_8c0d7444(1,0)),
+ * and FUN_8c0d5450(_DAT_8c244418, *0x8c240118, 0, .., 1) starts sound 0 of
+ * group 0x25 -- Menu\OptionAtmos_Loop -- at 0.5 (0x8c08a808 = 0x3f000000);
+ * close: FUN_8c0d7918(0), the listener popped (FUN_8c0d75f4), the
+ * atmosphere stopped (FUN_8c0d4b9c).  HH_PM_SOUND_OLD=1 = none of it. */
+static int g_pm_atmos = -1;
+static int pm_sound_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_SOUND_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static void pm_sound_open(void)
+{
+    if (pm_sound_old()) return;
+    pos_audio_menu_pause(1, -1);
+    if (g_pm_atmos >= 0) pos_audio_emitter_free(g_pm_atmos);
+    g_pm_atmos = pos_audio_emitter_start("Menu\\OptionAtmos_Loop", 0, 0, 0, 0, 0, 0.5f, 1, 0);
+    fprintf(stderr, "[pause] Menue-Atmo %s\n", g_pm_atmos >= 0 ? "laeuft" : "nicht gefunden");
+}
+static void pm_sound_close(void)
+{
+    if (pm_sound_old()) return;
+    if (g_pm_atmos >= 0) { pos_audio_emitter_free(g_pm_atmos); g_pm_atmos = -1; }
+    pos_audio_menu_pause(0, -1);
+}
+
 static void pm_close(const char *why)
 {
+    pm_sound_close();                        /* (1348) */
     hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
     game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
     fprintf(stderr, "[pause] zu (%s) -- Modus zurueck auf %d\n", why, game_mode_get());
@@ -1562,6 +1592,7 @@ static void pm_start_button(void)
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
+        pm_sound_open();                         /* (1348) */
         inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
         g_item_state = 0;                        /* (836) */
         g_prev_model = NULL;                     /* (845) FUN_8c08a434: _DAT_8c246074 = 0 */

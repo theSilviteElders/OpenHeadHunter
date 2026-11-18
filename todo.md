@@ -72446,3 +72446,26 @@ FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
 **Gemessen** in S52_FA (Trace `[map] Hauptziel`, erstes Bild): rechts verschiebt den Ursprung nach links (630 → 627), unten nach oben (391 → 388). Das sind dieselben Richtungen wie beim Stick. Regression 11/15/27: err=0.
 
 **Offen:** Nach dem Zoom setzt die Funktion 0x8c14d77c bzw. 0x8c14d778 auf 10, wenn der Wunschzoom um mehr als 0,01 fällt bzw. steigt (0x8c08873c..0x8c08878c). Vermutlich ist das ein Aufleuchten von IN/OUT. Ungelesen, wer die beiden Werte liest.
+
+## (1340) MAP-Reiter: IN/OUT leuchten beim Zoomen auf (FUN_8c0833d0)
+
+**ROM, roh gelesen:**
+- Die Eingabefunktion vergleicht nach dem Zoom (0x8c08873c..0x8c08878c) den Wunschzoom mit dem Wert vor diesem Bild. Fiel er um mehr als 0,01, wird 0x8c14d77c = 10; stieg er, wird 0x8c14d778 = 10.
+- FUN_8c08bdec (MAP-Text) zeichnet „IN“ (x 455, y 354) mit FUN_8c0833d0(&0x8c14d778) und „OUT“ (x 524) mit FUN_8c0833d0(&0x8c14d77c).
+- FUN_8c0833d0 zählt den Merker je Aufruf auf 0 herunter und liefert Grau g = (int)(120·t/10 + 135) als 0xff000000 | ggg.
+  - Konstanten 0x8c083444 = 10, 0x8c083448 = 120, 0x8c08344c = 135.
+  - In Ruhe ist das 0x878787 (grau), beim Zoomen weiß, danach verblasst es über 10 Bilder.
+- FUN_8c086326 benutzt dieselben Merker für ein zweites Menü mit anderen Texten (_DAT_8c2e2f94/98, x 420/514). Ungebaut.
+
+**Gebaut** (`pause_menu.c`):
+- `pm_inout_argb()` für die Zeilen 159/160 des MAP-Reiters.
+- Die Merker setzt `pm_map_keys`. Verglichen wird vor dem Klemmen wie im ROM: Wer am Anschlag A hält, lässt OUT leuchten.
+- `HH_PM_INOUT_OLD=1` = beide weiß wie zuvor.
+
+**Gemessen** in S52_FA, Bild 600, Höchstwert des dunkelsten Kanals im Textfeld:
+- Alt (weiß): 201/201.
+- Ruhe: IN 144, OUT 148 (Hintergrund).
+- Auszoomen gehalten: OUT 192, IN 144.
+- Einzoomen: IN 192, OUT 148.
+- 192 = 201 · 243/255, also t = 9 beim Zeichnen: im selben Bild gesetzt, dann einmal heruntergezählt, wie im ROM.
+- Regression 11/15/27: err=0.

@@ -853,6 +853,21 @@ static void pm_fill_value_slots(void)
     }
 }
 
+/* (1340) FUN_8c0833d0 (from FUN_8c08bdec, the MAP tab's text): the IN / OUT
+ * labels take their colour from a counter each -- 0x8c14d778 (IN, x 455)
+ * and 0x8c14d77c (OUT, x 524).  Every draw counts it down to 0 and returns
+ * grey g = (int)(120 * t / 10 + 135), 0xff000000 | g g g: 0x878787 at rest,
+ * white for t = 10.  The input (0x8c08873c..0x8c08878c) sets OUT to 10 when
+ * the wanted zoom fell by more than 0.01 this frame, IN when it rose.
+ * HH_PM_INOUT_OLD=1 = both white as before. */
+static int g_map_in_t, g_map_out_t;
+static unsigned int pm_inout_argb(int *t)
+{
+    if (*t < 1) *t = 0; else (*t)--;
+    unsigned int g = (unsigned int)(int)(120.0f * ((float)*t / 10.0f) + 135.0f);
+    return 0xff000000u | g << 16 | g << 8 | g;
+}
+
 static void pm_draw_text(void)
 {
     static int grid = -1, off = -1;
@@ -953,8 +968,14 @@ static void pm_draw_text(void)
             float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
             x += (int)a;
         }
+        unsigned int argb = k_text_slots[i].argb;
+        if (k_text_slots[i].tab == PM_TAB_MAP && (k_text_slots[i].row == 159 || k_text_slots[i].row == 160)) {
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_PM_INOUT_OLD"); old = (e && e[0] == '1'); }
+            if (!old) argb = pm_inout_argb(k_text_slots[i].row == 159 ? &g_map_in_t : &g_map_out_t);
+        }
         pm_text_at(k_text_slots[i].font, (float)x, (float)k_text_slots[i].y,
-                   k_text_slots[i].argb, t, k_text_slots[i].align);
+                   argb, t, k_text_slots[i].align);
     }
 }
 
@@ -1482,6 +1503,7 @@ static void pm_map_open(void)
 static void pm_map_keys(void)
 {
     if (g_tab != PM_TAB_MAP) return;
+    float want0 = g_map_want;
     int out = g_input.keys[SDL_SCANCODE_MINUS] || g_input.keys[SDL_SCANCODE_KP_MINUS]
            || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
     int in  = g_input.keys[SDL_SCANCODE_EQUALS] || g_input.keys[SDL_SCANCODE_KP_PLUS]
@@ -1517,6 +1539,8 @@ static void pm_map_keys(void)
         const char *e = getenv("HH_PM_MAP_INPUT"); float z = 0, a = 0, b = 0;
         if (e && sscanf(e, "%f:%f:%f", &z, &a, &b) == 3) { g_map_want += 0.02f * z; sx = a; sy = b; }
     }
+    if (g_map_want < want0 - 0.01f) g_map_out_t = 10;         /* (1340) 0x8c08873c */
+    else if (g_map_want - 0.01f > want0) g_map_in_t = 10;
     g_map_pan[0] -= sx * 4.0f;
     g_map_pan[1] += sy * 4.0f;
     if (g_map_want > 3.0f) g_map_want = 3.0f;

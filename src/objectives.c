@@ -289,6 +289,16 @@ int objectives_scroll_step(int ziel)
     return line;
 }
 
+/* (1342) dieselbe Rampe mit der Seitennummer IN PLACE: FUN_8c086326
+ * schreibt die Klemmung nach *param_1 (= DAT_8c14da30) zurueck. */
+int objectives_scroll_page(int *page)
+{
+    int total = objectives_total_lines();
+    if (total < *page * 10) *page -= 1;
+    else if (*page < 0) *page = 0;
+    return objectives_scroll_step(*page);
+}
+
 int objectives_scroll_line(void) { return g_scroll; }
 
 /* Zeichnen. Der Text wird NICHT umbrochen -- `FUN_8c0861b0` trennt an

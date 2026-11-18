@@ -26,6 +26,7 @@
 #include "save_game.h"
 #include "map_hud.h"
 #include "seq_puzzle.h"
+#include "positional_audio.h"
 
 #include <GL/gl.h>
 
@@ -616,6 +617,10 @@ static const PmTextSlot k_text_slots[] = {
     { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12, PM_ALIGN_C, -1 },   /* Skill points */
     { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1, PM_ALIGN_C, -1 },
     { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    /* (1342) von Hand angehaengt (hinten, damit die flow_from-Indizes
+     * stimmen): FUN_8c086326, die Zielseite. */
+    { PM_TAB_DATA, "font_estilesmall", 420, 354, 1, PM_WHITE,  34, PM_ALIGN_L, -1 },   /* (1342) UP, FUN_8c086326 */
+    { PM_TAB_DATA, "font_estilesmall", 514, 354, 1, PM_WHITE,  35, PM_ALIGN_L, -1 },   /* (1342) DOWN */
 };
 /* 45 Slots, erzeugt mit extract_menu_layout.py --slots */
 #define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
@@ -640,6 +645,12 @@ static int g_data_sub = PM_DATA_DATABASE;
  * draw; before this every one of them showed at once -- "INSERT DISC 2",
  * "Saving, do not turn the power off", Save/Cancel and the three page
  * headers stacked on top of each other. */
+static int pm_objpage_old(void)   /* (1342) HH_PM_OBJPAGE_OLD=1: Zielseite ohne Blaettern/UP/DOWN */
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_OBJPAGE_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
 static int g_save_prompt;       /* DAT_8c14da9c */
 static int g_save_msg;          /* 0 none, 102 saving, 144 failed */
 static int pm_slot_shown(int i)
@@ -651,6 +662,7 @@ static int pm_slot_shown(int i)
         if (t->row == 17) return g_data_sub == PM_DATA_OBJECTIVE;
         if (t->row == 33) return g_data_sub == PM_DATA_OPTIONS;
     }
+    if (t->y == 354 && (t->row == 34 || t->row == 35)) return g_data_sub == PM_DATA_OBJECTIVE && !pm_objpage_old();   /* (1342) */
     if (t->row == 126 || t->row == 128 || t->row == 129) return 0;   /* the disc swap (DAT_8c14d784), no PC shape */
     if (t->y == 338) return g_data_sub == PM_DATA_SAVE && g_save_msg == t->row;
     if (t->y == 350 && (t->row == 21 || t->row == 2)) return 0;      /* pm_save_draw colours the prompt itself */
@@ -861,6 +873,28 @@ static void pm_fill_value_slots(void)
  * the wanted zoom fell by more than 0.01 this frame, IN when it rose.
  * HH_PM_INOUT_OLD=1 = both white as before. */
 static int g_map_in_t, g_map_out_t;
+static int g_obj_page;            /* (1342) DAT_8c14da30, never reset by the ROM */
+
+/* (1342) the menu's key repeat, 0x8c08821c head + FUN_8c0881d0:
+ *   each frame: accel 0x8c14d764 = acted last frame (0x8c14d760) ? min(accel+1, 3) : 0;
+ *               acted = 0; last 0x8c151464 = cur 0x8c151468; cur = -1;
+ *   an action:  cur = id; if (cur == last && --count 0x8c151460 > 0) skip;
+ *               else act, count = 7 - accel, acted = 1.
+ * A held key steps at once, then every 7 frames (accel only grows when
+ * two consecutive frames act). */
+static struct { int acted, accel, last, cur, count; } g_rep = { 0, 0, -1, -1, 0 };
+static void pm_repeat_frame(void)
+{
+    if (g_rep.acted) { if (++g_rep.accel > 3) g_rep.accel = 3; } else g_rep.accel = 0;
+    g_rep.acted = 0; g_rep.last = g_rep.cur; g_rep.cur = -1;
+}
+static int pm_repeat(int id)
+{
+    g_rep.cur = id;
+    if (g_rep.last == g_rep.cur && --g_rep.count > 0) return 0;
+    g_rep.count = 7 - g_rep.accel; g_rep.acted = 1;
+    return 1;
+}
 static unsigned int pm_inout_argb(int *t)
 {
     if (*t < 1) *t = 0; else (*t)--;
@@ -908,7 +942,8 @@ static void pm_draw_text(void)
              * (anker + 4, 3) gegenueber dem VR-Menue. */
             document_screen_draw_list(a + 4.0f, 3.0f);
         } else if (g_data_sub == PM_DATA_OBJECTIVE) {
-            objectives_scroll_step(0);
+            if (pm_objpage_old()) objectives_scroll_step(0);
+            else objectives_scroll_page(&g_obj_page);          /* (1342) DAT_8c14da30 */
             objectives_draw(a, PM_WHITE);
         } else if (g_data_sub == PM_DATA_OPTIONS) {
             menu_options_draw(a);
@@ -974,6 +1009,11 @@ static void pm_draw_text(void)
             if (old < 0) { const char *e = getenv("HH_PM_INOUT_OLD"); old = (e && e[0] == '1'); }
             if (!old) argb = pm_inout_argb(k_text_slots[i].row == 159 ? &g_map_in_t : &g_map_out_t);
         }
+        /* (1342) FUN_8c086326: UP mit 0x8c14d77c, DOWN mit 0x8c14d778 --
+         * dieselben Zaehler wie OUT / IN des MAP-Reiters. */
+        if (k_text_slots[i].tab == PM_TAB_DATA && k_text_slots[i].y == 354
+            && (k_text_slots[i].row == 34 || k_text_slots[i].row == 35))
+            argb = pm_inout_argb(k_text_slots[i].row == 34 ? &g_map_out_t : &g_map_in_t);
         pm_text_at(k_text_slots[i].font, (float)x, (float)k_text_slots[i].y,
                    argb, t, k_text_slots[i].align);
     }
@@ -1116,6 +1156,9 @@ static void pause_menu_draw(void)
             if (i == 29 && g_data_sub != PM_DATA_DATABASE) continue;
             if (i == 30 && g_data_sub != PM_DATA_OBJECTIVE && g_data_sub != PM_DATA_OPTIONS) continue;
             if ((i == 52 || i == 53) && g_data_sub != PM_DATA_DATABASE) continue;
+            /* (1342) map_zoom_x / map_zoom_a (_DAT_8c24466c/670): only
+             * FUN_8c086326, the objective page, draws them. */
+            if ((i == 89 || i == 90) && g_data_sub != PM_DATA_OBJECTIVE && !pm_objpage_old()) continue;
             if ((i == 37 || i == 38) && !save) continue;
             if (i == 39 || i >= 95) {
                 int row = i == 39 ? 0 : i - 94;
@@ -2017,6 +2060,46 @@ static void pm_item_use(int id, int tr)
     if (inventory_count(id) < 1) inventory_rings_rebuild();          /* DAT_8c14d770 */
 }
 
+/* (1342) 0x8c088c1c..0x8c088d18, the objective page: X (pad 4, through
+ * FUN_8c08d890 -- held) pages back (DAT_8c14da30 - 1, UP lights,
+ * 0x8c14d77c = 10), A (pad 2) pages on (+1, DOWN lights, 0x8c14d778 = 10);
+ * each with FUN_8c0d6a64(*0x8c24011c, 1, ..) -- Menu\InputVertical -- and
+ * the repeat above (ids 13 / 14).  Keyboard: PageUp / PageDown.  Probe
+ * HH_PM_OBJ_KEYS="<frame>:u,<frame>:d" holds the key on that frame. */
+static void pm_objpage_keys(void)
+{
+    pm_repeat_frame();
+    if (pm_objpage_old() || g_tab != PM_TAB_DATA || g_data_sub != PM_DATA_OBJECTIVE || g_anchor != 0.0f) {
+        static int said = 0;
+        if (!said && getenv("HH_PM_OBJ_KEYS")) { said = 1;
+            fprintf(stderr, "[pause] Zielliste-Sonde wartet: Reiter %d Unterseite %d Anker %.0f\n", (int)g_tab, g_data_sub, g_anchor); }
+        return;
+    }
+    int up = g_input.keys[SDL_SCANCODE_PAGEUP]   || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
+    int dn = g_input.keys[SDL_SCANCODE_PAGEDOWN] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+    {
+        const char *c = getenv("HH_PM_OBJ_KEYS");
+        while (c && *c) {
+            long f = strtol(c, (char **)&c, 10);
+            if (*c != ':') break;
+            if (f == (long)kmyGetFrameCount()) { if (c[1] == 'u') up = 1; if (c[1] == 'd') dn = 1;
+                fprintf(stderr, "[pause] Zielliste-Sonde '%c' bei Bild %ld (Seite %d)\n", c[1], f, g_obj_page); }
+            c += 2; if (*c == ',') c++;
+        }
+    }
+    if (up) {
+        if (!pm_repeat(13)) return;
+        g_obj_page--; g_map_out_t = 10;
+        pos_audio_emitter_start("Menu\\InputVertical", 0, 0, 0, 0, 0, 0.5f, 0, 0);
+        fprintf(stderr, "[pause] Zielliste: Seite %d (UP)\n", g_obj_page);
+    } else if (dn) {
+        if (!pm_repeat(14)) return;
+        g_obj_page++; g_map_in_t = 10;
+        pos_audio_emitter_start("Menu\\InputVertical", 0, 0, 0, 0, 0, 0.5f, 0, 0);
+        fprintf(stderr, "[pause] Zielliste: Seite %d (DOWN)\n", g_obj_page);
+    }
+}
+
 static void pm_data_keys(void)
 {
     static const int k[4] = {
@@ -2091,6 +2174,7 @@ void pause_menu_tick(float dt)
      * zaehlt Bilder... */
     pm_tab_keys();
     pm_data_keys();
+    pm_objpage_keys();                          /* (1342) */
     pm_map_keys();                              /* (1335) */
     if (g_item_use_on) {
         /* (847) 0x8c08a134, after the menu's own pass: FUN_8c09e400(id)

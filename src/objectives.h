@@ -86,6 +86,7 @@ int objectives_total_lines(void);
  * je Bild auf `ziel*10` zu, statt zu springen. Gibt die neue Zeile zurueck.
  * `ziel` ist der Blaetterindex (Seiten zu zehn Zeilen), den das Menue haelt. */
 int objectives_scroll_step(int ziel);
+int objectives_scroll_page(int *page);   /* (1342) FUN_8c086326 mit Rueckschreiben */
 int objectives_scroll_line(void);
 
 /* Zeichnet das Zehnzeilenfenster. `anchor` ist der Reiteranker in

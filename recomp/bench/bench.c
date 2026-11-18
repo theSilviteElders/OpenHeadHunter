@@ -1004,6 +1004,42 @@ static int t_spawnmat(void)
     return report("FUN_8c09a1a0 Spawnmatrix = Ez*Ex*Ey", worst, 1e-5, ex);
 }
 
+/* (1333) FUN_8c08ad90, the pause menu's map open: where does camera slot 2
+ * go?  Hooks FUN_8c033104 (eye) and FUN_8c0336c4 (target).  BENCH_MAPOPEN=1;
+ * BENCH_MAPOPEN_SCALE / _POS="x:y:z" vary the input. */
+static void hk_cam_eye(SH4 *c)
+{
+    printf("   FUN_8c033104(Platz %u, Auge %.3f %.3f %.3f)\n", c->r[4], sh4_f(c->fr[4]), sh4_f(c->fr[5]), sh4_f(c->fr[6]));
+}
+static void hk_cam_tgt(SH4 *c)
+{
+    uint32_t a = c->r[5];
+    printf("   FUN_8c0336c4(Platz %u, Ziel %.3f %.3f %.3f)\n", c->r[4], sh4_rf(a), sh4_rf(a + 4), sh4_rf(a + 8));
+}
+
+
+static int t_mapopen(void)
+{
+    float scale = getenv("BENCH_MAPOPEN_SCALE") ? (float)atof(getenv("BENCH_MAPOPEN_SCALE")) : 1.0f;
+    float pos[3] = { 1000.0f, 200.0f, -500.0f };
+    if (getenv("BENCH_MAPOPEN_POS")) sscanf(getenv("BENCH_MAPOPEN_POS"), "%f:%f:%f", &pos[0], &pos[1], &pos[2]);
+    const uint32_t OBJ = SCR + 0x400;
+    for (int i = 0; i < 3; i++) sh4_wf(OBJ + 8u + 12u + 16u * i, pos[i]);   /* matrix translation, FUN_8c09aeb2 */
+    WR32(0, 0x8c25abacu, OBJ);
+    WR32(0, 0x8c14d78cu, 1);           /* one map */
+    WR32(0, 0x8c14d790u, 0);           /* active 0 */
+    sh4_wf(0x8c245678u, scale);
+    sh4_hook(0x8c033104u, hk_cam_eye);
+    sh4_hook(0x8c0336c4u, hk_cam_tgt);
+    sh4_hook(0x8c08d114u, hk_ret0);
+    sh4_hook(0x8c030adcu, hk_ret0);
+    printf("FUN_8c08ad90 Held (%.1f %.1f %.1f) Massstab %.3f:\n", pos[0], pos[1], pos[2], scale);
+    rom_call(0x8c08ad90u, NULL, 0, NULL, 0);
+    printf("   Mitte 0x8c245e68 = %.3f %.3f %.3f, Zoom %.3f, 0x8c14d79c %.3f\n",
+           sh4_rf(0x8c245e68u), sh4_rf(0x8c245e6cu), sh4_rf(0x8c245e70u), sh4_rf(0x8c14d7a0u), sh4_rf(0x8c14d79cu));
+    return 1;
+}
+
 /* (1320) FUN_8c07c19c(xy, colour, angle, size): the lock-on reticle shape.
  * Its lines go through FUN_8c017850(a, b, col_a, col_b, width fr4, flag on
  * the stack); hooked here to print them.  BENCH_RETICLE="angle:size". */
@@ -2925,6 +2961,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_EULER")) return !t_euler();
     if (getenv("BENCH_SPAWNMAT")) return !t_spawnmat();
     if (getenv("BENCH_RETICLE")) return !t_reticle(getenv("BENCH_RETICLE"));
+    if (getenv("BENCH_MAPOPEN")) return !t_mapopen();
     if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : "../assets", "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
         float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };

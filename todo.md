@@ -72225,3 +72225,12 @@ Ein Stockwerkswechsel innerhalb eines Levels war per `HH_HERO_GOTO` nicht prüfb
 - Gegnerziele (FUN_8c059f84): Alle Ziele, die die Profile auf cd1 setzen, sind versorgt. Gezählt über die Typ-7-Zeilen aller .PPF; Ziel 18 kommt 2179-mal vor und ist seit (936) gebaut.
 - FUN_8c08eb60: Kamera des Todesbildschirms, gehört zur Kette über FUN_8c08ec7a.
 - FUN_8c0348a0: Übergangskamera in Kameraplatz 3; die Gleitfahrt vertritt sie.
+
+**Nachlese (1332), Wurzel Gegnertakt FUN_8c0582f4, Tiefe 4 (84 unerwähnte Funktionen):**
+- FUN_8c0fea8c ist der dritte Klassenverteiler je Verhaltensklasse (aiobj+0x28). Er wird aus FUN_8c0fb6f0 gerufen, zwischen FUN_8c0fe1a4 und der Waffe FUN_8c0feb28.
+- Klasse 0, FUN_8c068330 (gewöhnliche Soldaten): im Port gebaut, als Gangschwingen und Trefferzucken mit Belegen 0x8c06851e..0x8c0687ea.
+- Klasse 2, FUN_8c06e2f4 (Ramirez): ungebaut. Ramirez spawnt nur in der Bank (Archiv 24, Klasse 2, `Ramirez_Path`, hp 800).
+- In allen .PPF des Korpus kommt Ziel 28 Holdground einmal vor, Ziel 29/30 (Chickenrun/Falldown) gar nicht. Holdground wechselt nur zwischen zwei Ruheclips (60/40).
+- In 30 s ohne Spielereingriff erhielt Ramirez kein Ziel.
+- Die Klassen 1, 3, 4, 5 und 6 (Greywolf-Kampf, Gladiator, Adam) sind auf cd1 nicht zu sehen.
+- Ergebnis: kleine Wirkung, ohne Spiel am Pad nicht messbar. Bleibt ungebaut; der Eintrag steht in docs/gemeinsam.md.

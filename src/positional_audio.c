@@ -1007,6 +1007,7 @@ int pos_audio_ramp_selftest(const char *tag, float target, int steps)
 
 void pos_audio_clear_sources(void)
 {
+    s_snd_mode = 0;   /* (1351) FUN_8c0954b4, the level start: FUN_8c0d7918(0) */
     if (!s_context) return;
     for (int i = 0; i < MAX_POS_SOURCES; i++) {
         if (!s_sources[i].in_use) continue;

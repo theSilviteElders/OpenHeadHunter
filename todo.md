@@ -72290,3 +72290,11 @@ Offen:
 - ein Originalbild zum Abgleich (docs/gemeinsam.md).
 
 Kontrollarm: `HH_PM_MAP=0`. Regression 11/15/27: err=0.
+
+**Nachtrag (1334), Eingabe des MAP-Reiters gesucht, nicht gefunden:**
+- FUN_8c08b014 wird aus FUN_8c08b85c **nach** dem Grundriss gerufen und enthält nur Zeichenaufrufe: dreimal FUN_8c0c5d5a, also die drei Symbolarten, dazu FUN_8c010514. Es ist der Symbolzeichner, keine Eingabe.
+- FUN_8c08bdec, der MAP-Zeichner: Pfeil-Animation, Zoom-Begrenzung und Nachführen von Ist-Zoom/Verschiebung, aber keine Padabfrage (FUN_8c08d910/d890).
+- FUN_8c087e30 ist der gemeinsame Schieber aller Reiter und enthält ebenfalls keine.
+- Wer 0x8c14d79c (Wunschzoom), 0x8c245f5c/60 (Verschiebung) und 0x8c14d798 (gezeigte Karte) **verändert**, ist damit offen.
+- Nächster Ansatz: `--find-calls 8c08d910` bzw. `8c08d890`, nach Aufrufern im Bereich 0x8c083000..0x8c08e000 filtern.
+- Linearer Disassembler mit Literalauflösung über Datenblöcke: `.claude/work/lin2.py <von> <bis>` (nutzt `tools/sh4_disasm.py`s disasm_range/format_instr).

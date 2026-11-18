@@ -72492,3 +72492,43 @@ FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
 - Regression 11/15/27: err=0.
 
 Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
+
+## (1342) Zielliste blättert: X/A mit Tastenwiederholung, „UP“/„DOWN“ leuchten auf (FUN_8c086326, 0x8c088c1c..)
+
+**ROM, roh gelesen:**
+- FUN_8c086326 (Zielseite des DATA-Reiters, Argument &DAT_8c14da30) klemmt die Seite in place: zu wenig Zeilen → −1, < 0 → 0. Dann rampt sie 0x8c14dac0 je Bild um 1 auf Seite·10.
+- Sie zeichnet immer „UP“ (Zeile 34, x 420) mit FUN_8c0833d0(&0x8c14d77c) und „DOWN“ (Zeile 35, x 514) mit &0x8c14d778, beide auf y 354, dazu die Widgets map_zoom_x/map_zoom_a (_DAT_8c24466c/670).
+- Die Zähler sind dieselben wie OUT/IN im MAP-Reiter (1340).
+- Eingabe 0x8c088c1c..0x8c088d18:
+  - X (Taste 4, FUN_8c08d890) gibt Seite −1, UP = 10.
+  - A (Taste 2) gibt Seite +1, DOWN = 10.
+  - Beide mit FUN_8c0d6a64(*0x8c24011c, 1, …), also `Menu\InputVertical`.
+- Davor steht die Tastenwiederholung des Menüs (Kopf von 0x8c08821c + FUN_8c0881d0):
+  - Beschleunigung 0x8c14d764 = (letztes Bild gehandelt 0x8c14d760) ? min(+1, 3) : 0.
+  - Dann: zuletzt 0x8c151464 = aktuell 0x8c151468, aktuell = −1.
+  - Eine Aktion setzt aktuell = id (13/14). Bei gleicher id und −−Zähler 0x8c151460 > 0 wird übersprungen, sonst gehandelt mit Zähler = 7 − Beschleunigung.
+  - Gehalten bedeutet: sofort, dann alle 7 Bilder.
+- 0x8c14da30 hat nur diese drei Literalstellen und wird nie zurückgesetzt.
+
+**Port vorher:**
+- Blätterziel fest 0.
+- Kein UP/DOWN.
+- map_zoom_x/a (Widgets 89/90) auf allen vier DATA-Unterseiten statt nur auf der Zielseite.
+
+**Gebaut:**
+- `pm_objpage_keys()` mit `pm_repeat_frame()` und `pm_repeat()`. Tasten: X/A am Pad, Bild↑/Bild↓ an der Tastatur.
+- `objectives_scroll_page()` schreibt die Klemmung zurück.
+- Zwei Textzeilen hinten an der Tabelle: Eingefügt mitten in die Tabelle verschoben sie die absoluten flow_from-Indizes, und der Selbsttest „Fließsatz“ schlug mit 4 von 4 fehl. Hinten angehängt sind es 0 Fehler.
+- Widgets 89/90 nur auf der Zielseite.
+- `HH_PM_OBJPAGE_OLD=1` = alles alt. Sonde `HH_PM_OBJ_KEYS="<Bild>:u|d,…"`.
+
+**Gemessen** in S52_FA, Zielseite erzwungen:
+- Sonde d bei Bild 300/301/302/320 und u bei 400: Es wird bei 300 und 320 gehandelt, 301/302 sperrt die Wiederholung.
+- Die Seite fällt durch die Klemmung zurück (zwei Ziele, weniger als 10 Zeilen).
+- Bild 302: DOWN hell (163), UP grau (144). Die Differenz zu alt ist nur das Textfeld (790..998 × 533..550).
+- Bild: `docs/pm_objective_updown_1342.png` (oben neu, unten alt).
+- Pausenmenü-Selbsttest ohne Fehler. Regression 11/15/27: err=0.
+
+**Offen:**
+- Die Symbole map_zoom_x/a sind auf keiner Seite sichtbar, auch nicht im alten Weg. Lage und Sichtbarkeit sind ungeklärt.
+- Ein Level mit mehr als 10 Zielzeilen zum Sehen des eigentlichen Blätterns ist nicht gemessen.

@@ -1179,6 +1179,26 @@ static void pause_menu_draw(void)
                    + (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor)) * sc;
         oy = cy - k_widgets[i].pos[1] * sc;
 
+        /* (1343) Die Senkrechte ist Mesh-z nur, weil die Wurzel der
+         * meisten Menue-Meshes eine Achsvertauschung traegt (Zeile 1 der
+         * Wurzelmatrix ~ (0, 0, +-1)). map_zoom_x/a liegen mit Einheits-
+         * Wurzel schon in XY (erkannt an der Geometrie: z-Spanne ~ 0,
+         * y-Spanne > 0; die Wurzelmatrix allein traf zu viele): FUN_8c0837ac setzt nur die
+         * Translation (FUN_8c011498) und zeichnet das Objekt (FUN_8c0c3c04),
+         * die Wurzelmatrix entscheidet also, welche Mesh-Achse oben ist.
+         * Mit z waren diese Meshes eine Linie, also unsichtbar.
+         * HH_PM_WIDGET_UP_OLD=1 = immer z. */
+        static int up_old = -1;
+        if (up_old < 0) { const char *e = getenv("HH_PM_WIDGET_UP_OLD"); up_old = (e && e[0] == '1'); }
+        int flat_xy = 0;
+        if (!up_old && m->vertex_count > 0) {
+            float ylo = m->vertices[0].y, yhi = ylo, zlo = m->vertices[0].z, zhi = zlo;
+            for (int v = 1; v < m->vertex_count; v++) {
+                if (m->vertices[v].y < ylo) ylo = m->vertices[v].y;  if (m->vertices[v].y > yhi) yhi = m->vertices[v].y;
+                if (m->vertices[v].z < zlo) zlo = m->vertices[v].z;  if (m->vertices[v].z > zhi) zhi = m->vertices[v].z;
+            }
+            flat_xy = (zhi - zlo) < 0.01f && (yhi - ylo) > 1.0f;   /* the mesh lies in XY */
+        }
         for (si = 0; si < m->surface_count; si++) {
             uint32_t argb;
             float sx = 0.0f, sz = 0.0f;
@@ -1204,7 +1224,7 @@ static void pause_menu_draw(void)
             bni  = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
             if (bni >= 0 && bni < m->node_count) {
                 sx = m->nodes[bni].local_matrix[3];
-                sz = m->nodes[bni].local_matrix[11];
+                sz = m->nodes[bni].local_matrix[flat_xy ? 7 : 11];
             }
             {   /* Textur oder Farbe. `aob_surf_vram_now()` statt
                  * `surf_vram[]` direkt: es liefert bei einer TEXA-Animation
@@ -1234,7 +1254,7 @@ static void pause_menu_draw(void)
                     if (ui >= 0 && ui < m->uv_count)
                         glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
                     glVertex2f(ox + (m->vertices[vi].x + sx) * sc,
-                               oy - (m->vertices[vi].z + sz) * sc);
+                               oy - ((flat_xy ? m->vertices[vi].y : m->vertices[vi].z) + sz) * sc);
                 }
                 glEnd();
             }

@@ -641,6 +641,35 @@ void map_hud_draw_plan(int index, float ox, float oy, float k, float jx, float j
     }
 }
 
+static void draw_marker_mesh(const AOBModel *m, int sub, float px, float py, float size, float th)
+{
+    float c = cosf(th), sn = sinf(th);
+    for (int si = 0; si < m->surface_count; si++) {
+        if (sub >= 0 && si != sub) continue;
+        uint32_t vram = aob_surf_vram_now(m, si);
+        if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
+        uint32_t argb = m->surf_argb[si];
+        glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f,
+                  (float)(argb & 0xff) / 255.0f, (float)((argb >> 24) & 0xff) / 255.0f);
+        int cc = m->surf_idx_start[si], end = cc + m->surf_idx_count[si];
+        for (int s2 = 0; s2 < m->surf_strip_count[si]; s2++) {
+            int len = m->surf_strip_lens[si][s2];
+            if (len < 3 || cc + len > end) break;
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int q = 0; q < len; q++, cc++) {
+                int vi = m->indices[cc];
+                int ui = (cc < m->index_count) ? (int)m->uv_indices[cc] : -1;
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                float x = m->vertices[vi].x, z = m->vertices[vi].z;
+                glVertex2f(px + size * (x * c + z * sn), py + size * (x * sn - z * c));
+            }
+            glEnd();
+        }
+    }
+    glDisable(GL_TEXTURE_2D);
+}
+
 /* (1336) FUN_8c08b014, the MAP tab's icon pass (from FUN_8c08b85c after the
  * plan), raw: for every slot of the 16-slot table 0x8c245c68 that is used
  * (+0) and belongs to the shown map (+4 == 0x8c14d798):
@@ -658,7 +687,7 @@ void map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, floa
 {
     if (index < 0 || index >= g_map_count) return;
     float size = zoom * g_maps[index].place[4] / 100.0f * sc;
-    float th = 3.14159265f, c = cosf(th), sn = sinf(th);
+    float th = 3.14159265f;
     ObjectManager *mgr = objman_get_global();
     static int said = 0;
     int drawn = 0;
@@ -671,29 +700,7 @@ void map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, floa
         if (!m) continue;
         float px = ox + k * (ic->x - jx), py = oy - k * (ic->y - jz);
         int sub = (ic->arg5 > 0 && ic->arg5 < m->surface_count) ? ic->arg5 : 0;
-        for (int si = 0; si < m->surface_count; si++) {
-            if (si != sub) continue;
-            uint32_t vram = aob_surf_vram_now(m, si);
-            if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
-            uint32_t argb = m->surf_argb[si];
-            glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f,
-                      (float)(argb & 0xff) / 255.0f, (float)((argb >> 24) & 0xff) / 255.0f);
-            int cc = m->surf_idx_start[si], end = cc + m->surf_idx_count[si];
-            for (int s2 = 0; s2 < m->surf_strip_count[si]; s2++) {
-                int len = m->surf_strip_lens[si][s2];
-                if (len < 3 || cc + len > end) break;
-                glBegin(GL_TRIANGLE_STRIP);
-                for (int q = 0; q < len; q++, cc++) {
-                    int vi = m->indices[cc];
-                    int ui = (cc < m->index_count) ? (int)m->uv_indices[cc] : -1;
-                    if (vi < 0 || vi >= m->vertex_count) continue;
-                    if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
-                    float x = m->vertices[vi].x, z = m->vertices[vi].z;
-                    glVertex2f(px + size * (x * c + z * sn), py + size * (x * sn - z * c));
-                }
-                glEnd();
-            }
-        }
+        draw_marker_mesh(m, sub, px, py, size, th);
         drawn++;
         if (said < 8 && getenv("HH_MAP_TRACE")) { said++;
             fprintf(stderr, "[map] Symbol %d: Art %d Markierung %d Teil %d bei (%.0f, %.0f) -> Bild (%.0f, %.0f)\n",
@@ -701,6 +708,22 @@ void map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, floa
     }
     glDisable(GL_TEXTURE_2D);
     (void)drawn;
+}
+
+/* (1336) Slot 0, MapTargetJack (0x8c245fc8, placed by FUN_8c08ad90 at the
+ * player): FUN_8c08b014's own branch (0x8c08b3aa..) draws it with the fixed
+ * angle pi (0x8c08b3c4) -- not turned with Jack -- at the same size as the
+ * other icons.  Returns 0 when the mesh is missing (the caller then keeps
+ * its own mark). */
+int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
+{
+    if (index < 0 || index >= g_map_count) return 0;
+    ensure_markers();
+    ObjectManager *mgr = objman_get_global();
+    int h = g_marker[3];
+    if (h < 0 || !mgr || h >= mgr->count || !mgr->slots[h] || !mgr->slots[h]->aob_model) return 0;
+    draw_marker_mesh(mgr->slots[h]->aob_model, -1, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f);
+    return 1;
 }
 
 /* 0x8c245678[k]: written by FUN_8c08cd08 (API[297]) at 0x8c08ce88 from the

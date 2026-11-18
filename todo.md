@@ -72255,3 +72255,8 @@ Gelesen, roh:
 - **Eingabe:** wahrscheinlich FUN_8c08b014 (745 Zeilen). Es fasst gezeigte Karte, Zoom und Verschiebung an. Noch nicht gelesen.
 
 Bauplan: die Karte der gewählten Etage im Kartenfenster zeichnen, mit der Grundrisslogik aus hud_radar.c (Alpha je Fläche, Ecken-RGB). Hoch/Runter = Etage, Zoom IN/OUT, Verschieben. Vorher FUN_8c08b014 lesen.
+
+**Nachtrag (1333), Prüfstand `BENCH_MAPOPEN=1`** (recomp, ENTRIES += 8c08ad90 8c09aeb2 8c09aee0 8c011216 8c0a78d4; voller Lauf: nur die bekannte ACT-Normalen-Zeile):
+- Der Versatz ist **null**: Auge und Ziel von Kameraplatz 2 sind beide die Kartenmitte. Gemessen: Held (1000, 200, −500), Maßstab 1 → Mitte (10, 2, −5); Maßstab 2 → (20, 4, −10).
+- FUN_8c09aeb2 liest die Translation der Objektmatrix (obj+8+12/+28/+44), nicht drei Floats ab obj+8.
+- Die Kippung um 153° wirkt also nicht auf das Auge. Gezeichnet wird zweidimensional über FUN_8c08b85c → FUN_8c0c5d5a mit der Kippmatrix 0x8c244410, wie beim Radar-Grundriss. Nächster Schritt: FUN_8c08b85c vollständig lesen (Mittelpunkt/Maßstab der Bildschirmabbildung), dann FUN_8c08b014 (Eingabe).

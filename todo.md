@@ -72427,3 +72427,22 @@ FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
 - Regression 11/15/27: err=0.
 
 **Abweichung:** Im DC liegt die Liste zwischen Jack-Symbol und Kartenrahmen-Modell (_DAT_8c25bf68). Der Port zeichnet sie direkt nach dem schwarzen Rahmen.
+
+## (1339) MAP-Reiter: Steuerkreuz verschiebt mit 2 je Bild (0x8c0887e2..0x8c088888)
+
+**ROM, roh gelesen** in der Ghidra-unbekannten Eingabefunktion 0x8c08821c, direkt nach dem Stickzweig:
+- Unten (14) / oben (13): pan_y 0x8c245f60 −2 / +2 je Bild.
+- Links (11) / rechts (12): pan_x 0x8c245f5c +2 / −2 je Bild.
+- Der Wert kommt jeweils aus FUN_8c08d910 (Tastenzustand) mal 2,0.
+- Das ist die halbe Stickrate (0x8c08897c = 4,0) in denselben Richtungen.
+- Die Vermutung aus (1335), Kreuz-unten verschiebe in einem um 0x8c245f58 gedrehten Rahmen, ist damit erledigt: Der gedrehte Rahmen gehört zum Zweig ab 0x8c08888e (Taste 2 nicht gehalten, Achsen 8/7), nicht zum Steuerkreuz.
+
+**Gebaut** (`pm_map_keys`):
+- Steuerkreuz des Pads mit 2 je Bild.
+- Die Pfeiltasten vertreten das Steuerkreuz; vorher liefen sie als Stick mit 4.
+- `HH_PM_MAP_DPAD_OLD=1` = alter Weg.
+- Sonde `HH_PM_MAP_DPAD="dx:dy"`.
+
+**Gemessen** in S52_FA (Trace `[map] Hauptziel`, erstes Bild): rechts verschiebt den Ursprung nach links (630 → 627), unten nach oben (391 → 388). Das sind dieselben Richtungen wie beim Stick. Regression 11/15/27: err=0.
+
+**Offen:** Nach dem Zoom setzt die Funktion 0x8c14d77c bzw. 0x8c14d778 auf 10, wenn der Wunschzoom um mehr als 0,01 fällt bzw. steigt (0x8c08873c..0x8c08878c). Vermutlich ist das ein Aufleuchten von IN/OUT. Ungelesen, wer die beiden Werte liest.

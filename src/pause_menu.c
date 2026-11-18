@@ -1488,10 +1488,31 @@ static void pm_map_keys(void)
            || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
     g_map_want += 0.02f * (float)(in - out);
     float sx = g_input.gp_left_x, sy = -g_input.gp_left_y;          /* up = +1 */
-    if (g_input.keys[SDL_SCANCODE_LEFT])  sx = -1.0f;
-    if (g_input.keys[SDL_SCANCODE_RIGHT]) sx =  1.0f;
-    if (g_input.keys[SDL_SCANCODE_UP])    sy =  1.0f;
-    if (g_input.keys[SDL_SCANCODE_DOWN])  sy = -1.0f;
+    /* (1339) the d-pad, 0x8c0887e2..0x8c088888: buttons 14/13 (down/up)
+     * move 0x8c245f60 by -2/+2, 11/12 (left/right) move 0x8c245f5c by
+     * +2/-2 per frame -- half the stick's 4, the same directions.  The
+     * arrow keys stand in for the d-pad (they drove the stick path before;
+     * HH_PM_MAP_DPAD_OLD=1 = that again). */
+    static int dold = -1;
+    if (dold < 0) { const char *e = getenv("HH_PM_MAP_DPAD_OLD"); dold = (e && e[0] == '1'); }
+    int dl = g_input.keys[SDL_SCANCODE_LEFT]  || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT));
+    int dr = g_input.keys[SDL_SCANCODE_RIGHT] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
+    int du = g_input.keys[SDL_SCANCODE_UP]    || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP));
+    int dd = g_input.keys[SDL_SCANCODE_DOWN]  || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN));
+    if (dold) {
+        if (dl) sx = -1.0f;
+        if (dr) sx =  1.0f;
+        if (du) sy =  1.0f;
+        if (dd) sy = -1.0f;
+    } else {
+        const char *e = getenv("HH_PM_MAP_DPAD");          /* probe "dx:dy", -1/0/1, up = +1 */
+        int px = 0, py = 0;
+        if (e && sscanf(e, "%d:%d", &px, &py) == 2) { dl |= px < 0; dr |= px > 0; du |= py > 0; dd |= py < 0; }
+        g_map_pan[1] -= 2.0f * (float)dd;
+        g_map_pan[1] += 2.0f * (float)du;
+        g_map_pan[0] += 2.0f * (float)dl;
+        g_map_pan[0] -= 2.0f * (float)dr;
+    }
     {   /* HH_PM_MAP_INPUT="zoom:sx:sy" -- a held input from the outside */
         const char *e = getenv("HH_PM_MAP_INPUT"); float z = 0, a = 0, b = 0;
         if (e && sscanf(e, "%f:%f:%f", &z, &a, &b) == 3) { g_map_want += 0.02f * z; sx = a; sy = b; }

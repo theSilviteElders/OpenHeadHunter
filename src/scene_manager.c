@@ -1,3 +1,4 @@
+#include "idle_dimmer.h"
 #include <SDL.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -153,6 +154,7 @@ static void scene_update_inner(float dt)
     follow_job_tick();
     /* Das Pausenmenue oeffnet und schliesst sich am Spielmodus (565). */
     pause_menu_tick(dt);
+    idle_dimmer_tick();                         /* (1351) FUN_8c0ce2f8 */
 }
 
 void scene_render(void)

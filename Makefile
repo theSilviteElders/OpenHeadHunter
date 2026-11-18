@@ -51,6 +51,7 @@ SRC_OBJS = \
     src/tracer.o \
     src/lockon_reticle.o \
     src/skidmark.o \
+    src/idle_dimmer.o \
     src/apt_loader.o \
     src/ppf_loader.o \
     src/projectile.o \

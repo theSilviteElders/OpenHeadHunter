@@ -1478,12 +1478,41 @@ int pause_menu_start_gate(void)
     return asb_cond_flag_query(0xbd, 1) ? 0 : 1;
 }
 
+/* FUN_8c08a948 + FUN_8c073870(_DAT_8c20cd48): the menu's close, shared by
+ * Start and (1345) B. */
+static void pm_close(const char *why)
+{
+    hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
+    game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
+    fprintf(stderr, "[pause] zu (%s) -- Modus zurueck auf %d\n", why, game_mode_get());
+}
+
+/* (1345) B (pad button 3, FUN_8c08d890 + the repeat id 3) closes the menu
+ * from MAP (0x8c08857c..0x8c08860e), DATA (0x8c0889ce..0x8c088a0e, unless
+ * 0x8c244414 -- the save-only menu FUN_8c083534 opens for the disc swap,
+ * which this port does not have) and STAT (0x8c088946..0x8c0889c6).  ITEM
+ * (0x8c0894a0) has its own longer branch, not built.  Keyboard: Backspace.
+ * HH_PM_B_OLD=1 = B does nothing; probe HH_PM_B_AT=<frame>. */
+static void pm_b_keys(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_PM_B_OLD"); old = (e && e[0] == '1'); }
+    if (old || !g_open || game_mode_get() != PAUSE_MENU_GAME_MODE) return;
+    int b = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B));
+    { const char *e = getenv("HH_PM_B_AT"); if (e && atol(e) == (long)kmyGetFrameCount()) b = 1; }
+    if (!b) return;
+    if (g_tab == PM_TAB_ITEM) return;
+    if (!pm_repeat(3)) return;
+    pm_close("B");
+}
+
 static void pm_start_button(void)
 {
     int down = (g_input.keys[SDL_SCANCODE_ESCAPE] != 0)
             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_BACK)) != 0;
     int edge = down && !g_toggle_prev;
     g_toggle_prev = down;
+    { const char *e = getenv("HH_PM_START_AT"); if (e && atol(e) == (long)kmyGetFrameCount()) edge = 1; }   /* probe */
     if (!edge) return;
     if (interaction_mode_active()) return;      /* "Menue erlaubt" */
     /* (706) the register itself, now that the mode table is read: bit
@@ -1507,9 +1536,7 @@ static void pm_start_button(void)
         return;
     }
     if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
-        hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
-        game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
-        fprintf(stderr, "[pause] zu -- Modus zurueck auf %d\n", game_mode_get());
+        pm_close("Start");
     } else {
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
@@ -2203,6 +2230,7 @@ void pause_menu_tick(float dt)
     pm_tab_keys();
     pm_data_keys();
     pm_objpage_keys();                          /* (1342) */
+    pm_b_keys();                                /* (1345) */
     pm_map_keys();                              /* (1335) */
     if (g_item_use_on) {
         /* (847) 0x8c08a134, after the menu's own pass: FUN_8c09e400(id)

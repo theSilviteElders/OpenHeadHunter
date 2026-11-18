@@ -72579,3 +72579,18 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - Ziel-Selbsttest „in Ordnung (0 Abweichungen)“, Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.
 
 **Nebenbefund:** `HH_SHOT=N` speichert das Bild erst nach dem nächsten Bild. Mit einer Sonde im selben Bild N+1 zeigt die Aufnahme also schon deren Wirkung. Darauf ist eine erste Fehldeutung (Zeile 0 „verdeckt“) zurückzuführen.
+
+## (1345) Pausenmenü: B schließt in MAP, DATA und STAT (0x8c08821c-Verteiler)
+
+**ROM, roh gelesen.** Der Verteiler 0x8c088550 springt nach DAT_8c14b730 (Reiter): 0 MAP → 0x8c08857c, 1 DATA → 0x8c0889ce, 2 ITEM → 0x8c0894a0, 3 STAT → 0x8c088946.
+- MAP, DATA und STAT fragen zuerst Taste 3 (B) über FUN_8c08d890 ab, mit Wiederholsperre id 3, und schließen dann: FUN_8c08a948 + FUN_8c073870(_DAT_8c20cd48). Das ist derselbe Abschluss wie bei Start (FUN_8c04ceac).
+- DATA schließt nur, wenn 0x8c244414 = 0 ist; Start prüft dasselbe. 0x8c244414 setzt allein FUN_8c083534: Menü direkt auf der Speicherseite, aufgerufen von API[596] (Disc-2-Wechsel, FUN_8c02a974). Auf cd1 ist es also immer 0; der Port hat diesen Weg nicht.
+- MAP: Ohne B prüft 0x8c088612 die Kartenzahl 0x8c14d78c. Bei ≤ 0 geht es in den Zweig 0x8c08888e (Achsen 8/7, gedreht um 0x8c245f58), bei > 1 folgt eine eigene Taste-3-Abfrage (d910) mit Abbruch-Klang. Ungebaut, ungeklärt.
+
+**Gebaut:**
+- `pm_close()` ist der gemeinsame Abschluss für Start und B.
+- `pm_b_keys()`: Pad B oder Rücktaste, nicht im ITEM-Reiter. Dessen Zweig 0x8c0894a0 ist länger und ungebaut.
+- `HH_PM_B_OLD=1` = B ohne Wirkung.
+- Sonden `HH_PM_B_AT=<Bild>` und `HH_PM_START_AT=<Bild>`; letztere öffnet das Menü ohne Erzwingen.
+
+**Gemessen** in S52_FA: Start-Sonde bei Bild 300 öffnet („auf -- Modus 6 gemerkt“), B bei 340 schließt („zu (B) -- Modus zurück auf 6“). Mit `HH_PM_B_OLD=1` bleibt es offen. Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.

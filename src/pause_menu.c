@@ -972,7 +972,6 @@ int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
  * argument).  Paging/zoom/pan input (FUN_8c08b014) is not read yet.
  * HH_PM_MAP=0 = the empty window of before. */
 static float g_map_zoom = 1.0f, g_map_want = 1.0f, g_map_pan[2];   /* (1335), see pm_map_keys() */
-static int   g_map_prim; static float g_map_prim_pos[3];                  /* (1337) slot 1 */
 static void pm_draw_map_plan(float cx, float cy, float sc)
 {
     static int on = -1, frame = -2;
@@ -1007,14 +1006,7 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
     glScissor((GLint)lo[0], (GLint)(vp[3] - hi[1]), (GLsizei)(hi[0] - lo[0]), (GLsizei)(hi[1] - lo[1]));
     map_hud_draw_plan(idx, mx, my, k, pl->pos[0], pl->pos[2]);
     map_hud_draw_icons(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);   /* (1336) */
-    if (g_map_prim) {                                       /* (1337) slot 1, set on open */
-        float qx = mx + k * (g_map_prim_pos[0] - pl->pos[0]), qy = my - k * (g_map_prim_pos[2] - pl->pos[2]);
-        map_hud_draw_primary(idx, qx, qy, g_map_zoom, sc);
-        static int said1 = 0;
-        if (!said1 && getenv("HH_MAP_TRACE")) { said1 = 1;
-            fprintf(stderr, "[pause] MAP: Hauptziel (%.0f, %.0f) -> Bild (%.0f, %.0f), Held (%.0f, %.0f) -> (%.0f, %.0f)\n",
-                    g_map_prim_pos[0], g_map_prim_pos[2], qx, qy, pl->pos[0], pl->pos[2], mx, my); }
-    }
+    map_hud_draw_primary(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);   /* (1337) slot 1 */
     if (!map_hud_draw_jack(idx, mx, my, g_map_zoom, sc))   /* (1336) the mesh, angle pi */
     {   /* fallback: a small arrow along his facing */
         float yaw = pl->rot[1], r = 6.0f * sc;
@@ -1476,14 +1468,16 @@ static int g_tabkey_prev;
  * Keyboard stand-ins: '+' / '-' for X / A, the arrow keys for the stick.
  * The Kreuz-down (button 14) branch that moves the centre 0x8c245e68 in a
  * frame turned by 0x8c245f58 is not built. */
+/* (1337) FUN_8c08ad90: slot 1 is (re)filled only while FUN_8c030adc says armed */
+static void pm_map_primary(void)
+{
+    float t[3];
+    if (seq_puzzle_armed() && seq_puzzle_target(t)) map_hud_set_primary(map_hud_active(), t);
+}
 static void pm_map_open(void)
 {
     g_map_zoom = g_map_want = 1.0f; g_map_pan[0] = g_map_pan[1] = 0.0f;
-    /* (1337) FUN_8c08ad90: slot 1 only while FUN_8c030adc says armed */
-    g_map_prim = seq_puzzle_armed() && seq_puzzle_target(g_map_prim_pos);
-    if (getenv("HH_MAP_TRACE"))
-        fprintf(stderr, "[pause] MAP: Hauptziel %s (%.0f, %.0f)\n", g_map_prim ? "ja" : "nein",
-                g_map_prim_pos[0], g_map_prim_pos[2]);
+    pm_map_primary();
 }
 static void pm_map_keys(void)
 {
@@ -2035,8 +2029,7 @@ void pause_menu_tick(float dt)
         }
     }
     if (!g_open && !pm_force()) return;     /* (679) forced: the keys work too */
-    if (!g_open)                            /* (1337) forced: no open edge, so slot 1 follows live */
-        g_map_prim = seq_puzzle_armed() && seq_puzzle_target(g_map_prim_pos);
+    if (!g_open) pm_map_primary();          /* (1337) forced: no open edge, so slot 1 follows live */
     /* Die Schrittweite ist jetzt GEMESSEN, nicht geschaetzt (der Kommentar
      * hier sagte, die Zahl stehe noch aus): die Reiterverwaltung rechnet
      * je Bild `DAT_8c14b748 += 80 * DAT_8c14b744` -- 80 Einheiten mal

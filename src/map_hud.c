@@ -729,17 +729,31 @@ int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
 /* (1337) Slot 1, the primary target: FUN_8c08ad90 (0x8c08ae16..0x8c08ae5c)
  * fills it on open while FUN_8c030adc (bomb record +1) says armed --
  * FUN_8c08d114(1, FUN_8c030af6() = record+0x24, *0x8c245fd4 = MapTargetPrimary,
- * shown map, sub-object 0), then slot+0x18 = 1.  FUN_8c08b014 draws it with
- * the other slots > 0: angle 0x8c245f58 + pi, sub-object 0 alone, the same
- * size.  Returns 0 when the mesh is missing. */
-int map_hud_draw_primary(int index, float px, float py, float zoom, float sc)
+ * shown map, sub-object 0), then slot+0x18 = 1.  Nothing clears it but the
+ * memset of FUN_8c08c52c (a map being created), so it stays after the run
+ * is disarmed.  FUN_8c08b014 draws it with the other slots > 0: angle
+ * 0x8c245f58 + pi, sub-object 0 alone, the same size. */
+void map_hud_set_primary(int map, const float pos[3])
 {
-    if (index < 0 || index >= g_map_count) return 0;
+    MapIcon *ic = &g_icons[1];
+    ic->used = 1; ic->arg3 = map; ic->x = pos[0]; ic->y = pos[2];
+    ic->marker = 1; ic->kind = 1; ic->arg5 = 0;
+}
+
+int map_hud_draw_primary(int index, float ox, float oy, float k, float zoom, float sc, float jx, float jz)
+{
+    const MapIcon *ic = &g_icons[1];
+    if (index < 0 || index >= g_map_count || !ic->used || ic->arg3 != index) return 0;
     ensure_markers();
     ObjectManager *mgr = objman_get_global();
     int h = g_marker[1];
     if (h < 0 || !mgr || h >= mgr->count || !mgr->slots[h] || !mgr->slots[h]->aob_model) return 0;
+    float px = ox + k * (ic->x - jx), py = oy - k * (ic->y - jz);
     draw_marker_mesh(mgr->slots[h]->aob_model, 0, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f);
+    static int said = 0;
+    if (!said && getenv("HH_MAP_TRACE")) { said = 1;
+        fprintf(stderr, "[map] Hauptziel (%.0f, %.0f) -> Bild (%.0f, %.0f), Held (%.0f, %.0f) -> (%.0f, %.0f)\n",
+                ic->x, ic->y, px, py, jx, jz, ox, oy); }
     return 1;
 }
 

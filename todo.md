@@ -72648,3 +72648,18 @@ Gefunden über die Liste „unerwähnte Aufrufziele“ (Hauptschleife, Tiefe 4):
 **Gemessen** in S52_FA: Start-Sonde bei Bild 300 („Menuepause an: 2 Quellen“, „Menue-Atmo laeuft“), B bei 400 („Menuepause aus: 2 Quellen“, „zu (B)“). `OPTIONATMOS_LOOP.ADP` liegt in 103 der 113 entpackten Archive. Regression 11/15/27: err=0.
 
 **Offen:** Ob die Musik (Strom 3, FUN_8c02e488) im Menü weiterläuft. Sie hängt nicht am Emittermodus; der Port lässt sie laufen.
+
+## (1349) Klangmodus 4 auch in Cutscenes mit Tonspur und im Game Over
+
+**Aufrufer von FUN_8c0d7918** (Modus 0x8c2ce854), gelesen:
+- FUN_8c04ad62 (Cutscene betreten/verlassen): nur für Spuren der Art 4 (CTST, Tonspur). Beim Betreten 4, dazu FUN_8c02e43c(3, 0) (Strom 3 startet die Tonspur); beim Verlassen 0 und FUN_8c02e400(3).
+- FUN_8c073190 (Game Over): 4.
+- FUN_8c0b3a68 / FUN_8c0b3bf0: 4 / 0. FUN_8c093d40 (Lizenztest): 0 / 4. FUN_8c0ce2f8: 5 bzw. ein gespeicherter Wert. FUN_8c08cfe0, FUN_8c0954b4 (Levelstart), FUN_8c0f0050 (Titel): 0.
+- Gebaut sind davon nur Cutscene und Game Over. Die übrigen Setzer sind nur aufgelistet, nicht eingeordnet; ihre Bildschirme habe ich nicht nachgeprüft.
+
+**Gebaut:**
+- `acm_play.c`: Beim Start der Tonspur `pos_audio_menu_pause(1)`, beim Ende `(0)`.
+- `player_death.c`: Beim Game Over `(1)`, bei der Übergabe (Continue/EXIT) `(0)`. Der DC löscht den Modus erst beim nächsten Levelstart (FUN_8c0954b4); hier geschieht es an derselben Übergabe, damit ein Continue ohne Neuladen wieder klingt.
+- `HH_SND_MODE_OLD=1` = beides aus.
+
+**Gemessen:** Index 27, Cutscene `HQ\E3_HQ_2` mit Tonruf: „Menuepause an: 1 Quellen“ vor dem Start, „aus: 1 Quellen“ nach 222 Bildern. Regression 11/15/27: err=0. Das Game Over ist nicht eigens gemessen.

@@ -1,6 +1,7 @@
 /* player_death.c -- (667) the hero's death and the Game Over screen.
  * The DC chain is in player_death.h. */
 
+#include "positional_audio.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -96,6 +97,9 @@ static void begin_game_over(void)
     g_saved_mode = game_mode_get();
     game_mode_set(0x1c);
     music_play("GameOverGM", 0, 0);
+    /* (1349) FUN_8c073190: FUN_8c0d7918(4) -- the world's emitters hold for
+     * the Game Over screen (the level is reloaded after it). */
+    if (!getenv("HH_SND_MODE_OLD")) pos_audio_menu_pause(1, -1);
     fprintf(stderr, "[death] game over: mode %d -> 28, GameOverGM, %.0f s (frame %d)\n",
             g_saved_mode, (double)GO_TIMEOUT, g_frames);
 }
@@ -166,6 +170,10 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
         }
         if (g_state == ST_DONE) {
             game_mode_set(g_saved_mode);
+            /* (1349) the DC clears the mode with the next level load
+             * (FUN_8c0954b4 / FUN_8c0f0050: FUN_8c0d7918(0)); here at the
+             * same hand-over, so a continue without a reload hears again. */
+            if (!getenv("HH_SND_MODE_OLD")) pos_audio_menu_pause(0, -1);
             return g_result;
         }
         return PLAYER_DEATH_BUSY;

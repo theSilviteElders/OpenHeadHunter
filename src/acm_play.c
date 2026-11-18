@@ -198,6 +198,8 @@ static void acm_actor_visibility(const AcmScene *sc, int entering)
     }
 }
 
+static int g_world_held;   /* (1349) */
+
 static void acm_begin(void)
 {
     const AcmScene *sc = g_scene;
@@ -229,6 +231,10 @@ static void acm_begin(void)
             fprintf(stderr, "[acm] Tonruf '%s' nicht unter STREAMS/ gefunden\n",
                     sc->tracks[t].cat);
         }
+        /* (1349) FUN_8c04ad62(szene, 1), Spurart 4: FUN_8c0d7918(4) --
+         * die Weltemitter ruhen, solange die Tonspur laeuft; beim
+         * Verlassen FUN_8c0d7918(0).  HH_SND_MODE_OLD=1 = nicht. */
+        if (!getenv("HH_SND_MODE_OLD")) { pos_audio_menu_pause(1, -1); g_world_held = 1; }
         break;   /* eine Tonspur je Szene -- 50 von 50 im Korpus */
     }
     fprintf(stderr, "[acm] Start '%s%s': %u Bilder = %.1f s, %d Spuren\n",
@@ -277,6 +283,7 @@ void acm_play_stop(void)
             g_frame, g_frame / ACM_PLAY_FPS, g_pos_set, g_poses_started, g_cams,
             g_cue_playing ? "laeuft" : "keiner", g_fx_skipped);
     if (g_cue_playing) { pos_audio_stop_2d(0); g_cue_playing = 0; }  /* FUN_8c02e400(3) */
+    if (g_world_held) { pos_audio_menu_pause(0, -1); g_world_held = 0; }   /* (1349) FUN_8c0d7918(0) */
     {
         ObjectManager *mgr = objman_get_global();
         for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {

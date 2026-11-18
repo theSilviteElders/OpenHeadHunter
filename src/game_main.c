@@ -3343,9 +3343,11 @@ static int level_scene_update(float dt)
          * position (_DAT_8c25abac + 8), not the camera's: under a fixed
          * camera (the VR ranges, API[143] slots) the target never reaches
          * the finish zone, so event 9 never came. */
+        int have_player = 0;
         {
             int zs = asb_get_player_slot();
             GameObject *zp = zs >= 0 ? objman_get(objman_get_global(), zs) : NULL;
+            have_player = zp != NULL;
             if (zp) { room_check_pos[0] = zp->pos[0]; room_check_pos[1] = zp->pos[1]; room_check_pos[2] = zp->pos[2]; }
         }
         asb_room_check_triggers(room_check_pos);
@@ -3353,6 +3355,7 @@ static int level_scene_update(float dt)
          * mode's tick flags -- the result screen (0x1a), the VR menu (3)
          * and the cutscene modes have it clear */
         if (game_mode_tick_flags(game_mode_get()) & GM_TICK_ZONES) {
+            if (have_player) map_hud_floor_tick(room_check_pos);    /* (1332) FUN_8c08d180, first block */
             asb_ambience_zone_dispatch_events(room_check_pos);
             map_hud_region_tick(room_check_pos);   /* (638) event 0x23 + map fog of war */
             asb_actionpoint_zone_dispatch_events(room_check_pos);

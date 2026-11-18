@@ -72469,3 +72469,26 @@ FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
 - Einzoomen: IN 192, OUT 148.
 - 192 = 201 · 243/255, also t = 9 beim Zeichnen: im selben Bild gesetzt, dann einmal heruntergezählt, wie im ROM.
 - Regression 11/15/27: err=0.
+
+## (1341) KORREKTUR: Das Argument von API[289] ist der Kartenmodus 0x8c244410, kein Neuladen-Schalter
+
+**ROM, roh gelesen** (FUN_8c083bcc, 0x8c083bd2..0x8c083be2):
+- Das Argument (r4 aus FUN_8c026568, also der Pop) wird nur nach 0x8c244410 geschrieben. Danach baut die Funktion den Widgetsatz bedingungslos auf.
+- Ghidra hängt den Wert an einen zweiten Parameter, der gar nicht existiert.
+
+**Leser von 0x8c244410:**
+- FUN_8c08c52c (Karte anlegen): Bei ≠ 0 werden die Vertices der Karte einmal in die Bildebene gekippt.
+- FUN_8c08bdec (MAP-Text): Bei 0 zeichnet FUN_8c08bc4c den Grundriss, sonst FUN_8c08bd1c.
+- FUN_8c08b85c und FUN_8c0b2758 (Radar): Bei 0 wird in jedem Bild gekippt.
+- FUN_8c094e6c und FUN_8c08b7c8 legen den Wert in 0x8c24440c ab.
+- Bild und Lage sind in beiden Wegen dieselben; es ist eine Frage, wann gekippt wird. Der Port liest die Karten ohnehin direkt aus XZ, für ihn ändert sich am Bild nichts.
+
+**Falsch war:**
+- `pause_menu_init(full_init)` übersprang bei 0 das Neuladen („Fortsetzungslevel“). Das ROM lädt immer.
+- Jetzt lädt auch der Port immer. `HH_PM_INIT_OLD=1` = der alte Sprung.
+
+**Gemessen:**
+- S52_BOMB_SEWER_2 (Argument 0) baut den Satz auf: 101 von 102 Einträgen mit Mesh.
+- Regression 11/15/27: err=0.
+
+Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.

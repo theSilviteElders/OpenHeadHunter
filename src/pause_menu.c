@@ -1298,10 +1298,16 @@ static void pause_menu_install_draw(void)
 int pause_menu_init(int full_init)
 {
     int i, n = 0;
-    /* `full_init == 0` ist die "schon aufgebaut"-Fassung: das ROM ruft sie
-     * in den Fortsetzungslevels eines Lizenzkapitels. Wenn schon geladen
-     * ist, nichts noch einmal laden. */
-    if (g_loaded && !full_init) return pause_menu_loaded_count();
+    /* (1341) KORREKTUR: FUN_8c083bcc legt sein Argument nur nach
+     * 0x8c244410 (0x8c083bd2..0x8c083be2) und baut den Satz IMMER neu auf.
+     * 0x8c244410 ist der Kartenmodus: != 0 kippt FUN_8c08c52c die Karten-
+     * vertices beim Anlegen einmal in die Bildebene und der MAP-Reiter
+     * zeichnet ueber FUN_8c08bd1c; 0 kippt FUN_8c08b85c / FUN_8c0b2758 in
+     * jedem Bild.  Kein Neuladen-Schalter.  HH_PM_INIT_OLD=1 = der alte
+     * Sprung (mit 0 nichts neu laden). */
+    static int init_old = -1;
+    if (init_old < 0) { const char *e = getenv("HH_PM_INIT_OLD"); init_old = (e && e[0] == '1'); }
+    if (init_old && g_loaded && !full_init) return pause_menu_loaded_count();
     pm_free_models();          /* NICHT pause_menu_reset(): siehe dort */
     for (i = 0; i < PM_WIDGET_COUNT; i++) {
         g_widget_model[i] = model_for(k_widgets[i].dir, k_widgets[i].name);

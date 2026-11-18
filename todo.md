@@ -72558,3 +72558,24 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - Pausenmenü-Selbsttest: 0 Fehler. Regression 11/15/27: err=0.
 
 **Nachtrag (1343):** Alle Menü-Meshes in `assets/FACTORYAREA/OBJECT/INGAMEMENU` wurden exportiert und ihre Spannen verglichen. Nur MAP_ZOOM_A und MAP_ZOOM_X liegen in XY (y-Spanne 24); alle übrigen liegen in XZ. Weitere aus diesem Grund unsichtbare Widgets gibt es nicht.
+
+## (1344) Zielliste: Leerzeile hinter jedem Ziel (FUN_8c0861b0 bekommt n = `\n` + 1 Zeilen); Seiten setzen nahtlos fort
+
+**Befund** (Sonde `HH_PM_OBJ_ALL=1`, alle 31 Ziele aktiv, 150 Zeilen; S52_FA):
+- Seite 1 begann mit Zeile 9 statt 10, außerdem fehlte die Lücke zwischen den Zielen.
+- FUN_8c086326 zählt je Ziel die `\n` + 1 (0x8c14d7b8). Endet ein Text auf `\r\n`, wie alle Zieltexte, zählt die leere Zeile dahinter also mit.
+- Mit dieser Zahl ruft FUN_8c086326 FUN_8c0861b0 auf, die so viele Zeilen setzt. Im Original steht daher hinter jedem Ziel eine Leerzeile.
+- Der Port zählte gleich, seine Zeichenschleife endete aber am Stringende. Sie setzte je Ziel eine Zeile weniger, als die Rampe überspringt.
+
+**Gebaut:**
+- `objectives_draw` setzt je Eintrag genau n Zeilen ab der übersprungenen.
+- `HH_OBJ_TRAIL_OLD=1` = alte Schleife.
+- Sonden: `HH_PM_OBJ_ALL=1` (alle Ziele aktiv), `HH_OBJ_TRACE=1` (Zeile 0 alle 50 Bilder).
+
+**Gemessen:**
+- Seite 0 zeigt Zeilen 0–9 (Earn / obtain / leer / Track / Fulci / leer / Greywolf / Amco / North / leer).
+- Nach einem A-Druck bei Bild 300 zeigt Bild 330 ab Zeile 10 („3) Locate …“), nahtlos.
+- Bild: `docs/pm_objective_paging_1344.png`.
+- Ziel-Selbsttest „in Ordnung (0 Abweichungen)“, Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.
+
+**Nebenbefund:** `HH_SHOT=N` speichert das Bild erst nach dem nächsten Bild. Mit einer Sonde im selben Bild N+1 zeigt die Aufnahme also schon deren Wirkung. Darauf ist eine erste Fehldeutung (Zeile 0 „verdeckt“) zurückzuführen.

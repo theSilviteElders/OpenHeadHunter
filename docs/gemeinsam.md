@@ -78,3 +78,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 ## Ramirez in der Bank (Archiv 24) beobachten
 
 Ramirez (Verhaltensklasse 2) erhält im Port in 30 s ohne Eingriff kein Ziel. Laut Profil kennt er nur Holdground, also einen Wechsel zwischen zwei Ruheclips. Im Original wäre zu sehen: Was tut Ramirez, wenn Jack ihn bemerkt oder auf ihn schießt? Bleibt er sitzen, steht er auf, flieht er? Danach entscheidet sich, ob FUN_8c06e2f4 (sein Klassentakt) gebaut werden muss.
+
+## MAP-Reiter des Pausenmenüs (1334)
+
+Bitte im Original ein Bild vom MAP-Reiter machen, am besten in der Mall-Oberetage (F2) und an einer Stelle, die man im Port wiederfindet. Der Port zeigt jetzt den Grundriss der aktuellen Etage mit Jack in der Fenstermitte und Norden oben, Zoom 1. Abzugleichen: Lage der Karte im Fenster, Maßstab, wie Jack markiert ist, und was die Pfeile/IN/OUT bewirken (Etage wechseln? verschieben? zoomen?).

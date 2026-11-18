@@ -152,6 +152,10 @@ int  map_hud_region_tick(const float pos[3]);
 /* (1332) FUN_8c08d180: choose the active map by the player height against
  * each map's API[292] floor height; sets the radar floor label. */
 void map_hud_floor_tick(const float pos[3]);
+/* (1334) MAP tab: draw map `index`'s revealed plan, Jack (jx, jz) at the
+ * screen point (ox, oy), k screen units per world unit, y down. */
+void  map_hud_draw_plan(int index, float ox, float oy, float k, float jx, float jz);
+float map_hud_scale(int index);   /* 0x8c245678[index], 0 when unplaced */
 /* FUN_8c08cc18 + FUN_8c08cb60 without the classification: reveal the
  * surface for `cell` on map `index`.  -1 when the map has no such surface. */
 int  map_hud_visit_region(int index, int cell);

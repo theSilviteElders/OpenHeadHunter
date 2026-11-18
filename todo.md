@@ -72260,3 +72260,33 @@ Bauplan: die Karte der gewählten Etage im Kartenfenster zeichnen, mit der Grund
 - Der Versatz ist **null**: Auge und Ziel von Kameraplatz 2 sind beide die Kartenmitte. Gemessen: Held (1000, 200, −500), Maßstab 1 → Mitte (10, 2, −5); Maßstab 2 → (20, 4, −10).
 - FUN_8c09aeb2 liest die Translation der Objektmatrix (obj+8+12/+28/+44), nicht drei Floats ab obj+8.
 - Die Kippung um 153° wirkt also nicht auf das Auge. Gezeichnet wird zweidimensional über FUN_8c08b85c → FUN_8c0c5d5a mit der Kippmatrix 0x8c244410, wie beim Radar-Grundriss. Nächster Schritt: FUN_8c08b85c vollständig lesen (Mittelpunkt/Maßstab der Bildschirmabbildung), dann FUN_8c08b014 (Eingabe).
+
+## (1334) MAP-Reiter zeigt den Grundriss (FUN_8c08bc4c/FUN_8c08b85c/FUN_8c08ca08); Maßstab = API[297]-Wert 4 / 100
+
+Roh gelesen:
+- **FUN_8c08ca08(gezeigt, 254):** Fläche i zeichnet, wenn Bankbit i oder das „ganze Karte“-Bit gesetzt ist. Der Schalterwert ist (int)254·f, mit f = 1,0 für die gezeigte und 0,75 für jede andere Karte.
+- **FUN_8c08b85c:** Ist 0x8c244410 = 0, werden die Ecken gekippt ((x, y, z) → (x, z, −y)), gezeichnet und zurückgekippt. Je Teilobjekt (Modell+6 Anzahl, +8 Feld; Teil+60 Eckenzahl, +80 Ecken) folgt FUN_8c0c5d5a(Teil, Lage, k, 0):
+  - Lage = (−jx·k + panX, jz·k + panY, 1001);
+  - k = Maßstab[m]·Zoom/100;
+  - nach (1175) gilt Bild = Lage + k·(x, −z), y nach unten. Jack sitzt also im Ursprung, Norden ist oben.
+- **Zoom:** gewünscht 0x8c14d79c, begrenzt auf ⅓..3 (FUN_8c08bdec 0x8c08c268). Der Ist-Zoom 0x8c14d7a0 folgt ihm und skaliert die Verschiebung mit.
+- **Maßstab** 0x8c245678[m] schreibt FUN_8c08cd08 (API[297]) aus seinem vierten Wert. Der Korpus übergibt das Paar immer gleich: Mall 2,8/2,8, eine andere Gruppe 5,8/5,8.
+- Die Kartenvertices liegen in **Weltkoordinaten** (Mall F2: x −1407..6806, z 19926..24870). Mit k = 0,028 misst F2 230 × 138 Einheiten in 640er Maß und passt ins Kartenfenster. Das stützt die Abbildung.
+
+Gebaut:
+- `map_hud_draw_plan()`/`map_hud_scale()` in `src/map_hud.c`.
+- `pm_draw_map_plan()` in `src/pause_menu.c`:
+  - gezeigt wird die aktive Karte, wie beim Öffnen (FUN_8c08ad90);
+  - Zoom 1, Jack in der Mitte des `MAP_frame`, auf dessen Grenzen beschnitten;
+  - Eckenfarben wie im Radar;
+  - ein weißer Pfeil als Ersatz für MapTargetJack.
+- Bild: `docs/pm_map_tab_1334.png`. Mall-Oberetage mit `HH_MAP_REVEAL=1`; dort F1, weil die erzwungene Pause ab Bild 0 keine Stockwerkswahl hat.
+
+Annahme: der Ursprung = die Mitte des Kartenfensters. Die DC-Lage bezieht sich auf einen Mittelpunkt, den dieser Durchgang nicht aufgelöst hat.
+
+Offen:
+- Blättern, Zoom und Verschiebung (Eingabe FUN_8c08b014);
+- die Zielsymbole (API[305], FUN_8c08d114);
+- ein Originalbild zum Abgleich (docs/gemeinsam.md).
+
+Kontrollarm: `HH_PM_MAP=0`. Regression 11/15/27: err=0.

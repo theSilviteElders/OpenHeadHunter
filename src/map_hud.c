@@ -213,6 +213,8 @@ void map_hud_place_region(int index, const char *label, const float v[5])
     if (label) snprintf(mi->label, sizeof(mi->label), "%s", label);
     for (int i = 0; i < 5; i++) mi->place[i] = v[i];
     mi->placed = 1;
+    if (getenv("HH_MAP_TRACE"))
+        fprintf(stderr, "[map] API[297] Karte %d '%s': %.3f %.3f %.3f %.3f %.3f\n", index, mi->label, v[0], v[1], v[2], v[3], v[4]);
 
     /* FUN_8c08cd08 writes obj+8 (the position triple) plus two further pairs
      * at +0x1c/+0x20 and +0x2c/+0x30, each of the five popped floats scaled by
@@ -564,6 +566,7 @@ void map_hud_set_active(int index)
  * -5000 (B2_MAP, SHIP_B3_MAP).  `label` (0x8c245768 + 0x40 * k) is the
  * string API[297] copies (0x8c08cfb4).  Note `prev` follows every entry, not
  * just the chosen one.  HH_MAP_FLOOR=0 = control arm (no automatic choice). */
+static int model_bounds_xz(const AOBModel *m, float lo[2], float hi[2]);
 void map_hud_floor_tick(const float pos[3])
 {
     static int on = -1, last = -2;
@@ -576,12 +579,75 @@ void map_hud_floor_tick(const float pos[3])
     }
     map_hud_set_active(sel);
     if (strlen(g_maps[sel].label) < 3) hud_radar_set_floor_label(g_maps[sel].label);
+    if (sel != last && getenv("HH_MAP_TRACE")) {
+        const AOBModel *bm = map_model(sel);
+        float lo[2], hi[2];
+        if (bm && model_bounds_xz(bm, lo, hi))
+            fprintf(stderr, "[map] Karte %d Grenzen x %.0f..%.0f z %.0f..%.0f (Lage %.0f %.0f %.0f Massstab %.2f)\n",
+                    sel, lo[0], hi[0], lo[1], hi[1], g_maps[sel].place[0], g_maps[sel].place[1], g_maps[sel].place[2], g_maps[sel].place[3]);
+    }
     if (sel != last && getenv("HH_MAP_TRACE"))
         fprintf(stderr, "[map] Stockwerk: Karte %d '%s' (Hoehe %d, Held y %.0f, Beschriftung '%s')\n",
                 sel, g_maps[sel].name, g_maps[sel].tag, pos[1], g_maps[sel].label);
     { static int n = 0; if (getenv("HH_MAP_FLOOR_POS") && (n++ % 30) == 0)
         fprintf(stderr, "[map] Stockwerkstakt %d: Held y %.0f -> Karte %d\n", n, pos[1], sel); }
     last = sel;
+}
+
+/* (1334) The pause menu's MAP tab, FUN_8c08bc4c -> FUN_8c08b85c ->
+ * FUN_8c0c5d5a, read raw (todo (1333)/(1334)):
+ *   FUN_8c08ca08(shown, 254): sub-object i draws when bank bit i or the
+ *     whole-plan bit (bank bit count) is set -- switch byte (int)254 * f,
+ *     f = 1.0 for the shown map, 0.75 otherwise;
+ *   the corners, tipped once into the screen plane (x, z), go through
+ *     FUN_8c0c5d5a(sub, pos, k, 0) at pos = (-jx * k + panX, jz * k + panY)
+ *     with k = scale[m] * zoom / 100 (scale = 0x8c245678[m], API[297]'s
+ *     third float... see map_hud_scale()) -- the 2D transform of (1175)
+ *     with angle 0: screen = pos + k * (x, -z), y down.
+ * So Jack (jx, jz) sits on the window origin and north is up.  The window
+ * origin itself is the port's reading (the MAP_frame centre); the DC's
+ * pos is relative to a centre this pass did not resolve.  Corner colours
+ * as in the radar (1176). */
+void map_hud_draw_plan(int index, float ox, float oy, float k, float jx, float jz)
+{
+    const AOBModel *m = map_model(index);
+    if (!m || m->vertex_count <= 0) return;
+    int bank = g_maps[index].bank;
+    int all = asb_cond_flag_query(bank, m->surface_count);
+    { const char *e = getenv("HH_MAP_REVEAL"); if (e && e[0] == '1') all = 1; }   /* the same probe apply_reveal() honours */
+    glDisable(GL_TEXTURE_2D);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (int si = 0; si < m->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (!all && !asb_cond_flag_query(bank, si)) continue;
+        uint32_t argb = m->surf_argb[si];
+        int c = m->surf_idx_start[si], end = c + m->surf_idx_count[si];
+        for (int s2 = 0; s2 < m->surf_strip_count[si]; s2++) {
+            int len = m->surf_strip_lens[si][s2];
+            if (len < 3 || c + len > end) break;
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int q = 0; q < len; q++, c++) {
+                int vi = m->indices[c];
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                uint32_t ca = aob_corner_argb(m, c, vi);
+                if (!ca) ca = argb;
+                float a = (float)((ca >> 24) & 0xff) / 255.0f;
+                if (a <= 0.0f) a = 200.0f / 255.0f;
+                glColor4f((float)((ca >> 16) & 0xff) / 255.0f, (float)((ca >> 8) & 0xff) / 255.0f,
+                          (float)(ca & 0xff) / 255.0f, a);
+                glVertex2f(ox + k * (m->vertices[vi].x - jx), oy - k * (m->vertices[vi].z - jz));
+            }
+            glEnd();
+        }
+    }
+}
+
+/* 0x8c245678[k]: written by FUN_8c08cd08 (API[297]) at 0x8c08ce88 from the
+ * call's own float -- the mall passes (2843, 0, 20999, 2.8, 2.8); the port
+ * keeps them in place[], the scale is place[3]. */
+float map_hud_scale(int index)
+{
+    if (index < 0 || index >= g_map_count || !g_maps[index].placed) return 0.0f;
+    return g_maps[index].place[3];
 }
 
 /* First instance that actually has a mesh -- levels register assetless slots

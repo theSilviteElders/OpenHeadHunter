@@ -24,6 +24,7 @@
 #include "ui_text.h"
 #include "locale.h"
 #include "save_game.h"
+#include "map_hud.h"
 
 #include <GL/gl.h>
 
@@ -961,6 +962,65 @@ static int g_only_widget = -1;
 
 int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
 
+/* (1334) The MAP tab's floor plan (FUN_8c08bc4c / FUN_8c08b85c, see
+ * map_hud_draw_plan()): the shown map (0x8c14d798, on open the active one,
+ * FUN_8c08ad90), k = scale * zoom / 100 in 640x480 units (zoom 1.0 on open),
+ * Jack at the window's centre, clipped to MAP_frame's own bounds.  The
+ * marker is the port's stand-in for MapTargetJack (FUN_8c08d114 slot 0),
+ * drawn only when the shown map is the active one (FUN_8c08b85c's second
+ * argument).  Paging/zoom/pan input (FUN_8c08b014) is not read yet.
+ * HH_PM_MAP=0 = the empty window of before. */
+static void pm_draw_map_plan(float cx, float cy, float sc)
+{
+    static int on = -1, frame = -2;
+    if (on < 0) { const char *e = getenv("HH_PM_MAP"); on = !(e && e[0] == '0'); }
+    if (!on) return;
+    if (frame == -2) {
+        frame = -1;
+        for (int i = 0; i < PM_WIDGET_COUNT; i++)
+            if (!strcmp(k_widgets[i].name, "MAP_frame")) { frame = i; break; }
+    }
+    if (frame < 0 || g_widget_model[frame] < 0) return;
+    const AOBModel *fm = g_model[g_widget_model[frame]];
+    if (!fm) return;
+    float ox = cx + k_widgets[frame].pos[0] * sc, oy = cy - k_widgets[frame].pos[1] * sc;
+    float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+    for (int v = 0; v < fm->vertex_count; v++) {
+        float px = ox + fm->vertices[v].x * sc, py = oy - fm->vertices[v].z * sc;
+        if (px < lo[0]) lo[0] = px;  if (px > hi[0]) hi[0] = px;
+        if (py < lo[1]) lo[1] = py;  if (py > hi[1]) hi[1] = py;
+    }
+    if (!(hi[0] > lo[0] && hi[1] > lo[1])) return;
+    int idx = map_hud_active();
+    float s = map_hud_scale(idx);
+    int ps = asb_get_player_slot();
+    ObjectManager *mgr = objman_get_global();
+    GameObject *pl = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
+    if (idx < 0 || s <= 0.0f || !pl) return;
+    float k = s / 100.0f * sc;
+    float mx = (lo[0] + hi[0]) * 0.5f, my = (lo[1] + hi[1]) * 0.5f;
+    GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor((GLint)lo[0], (GLint)(vp[3] - hi[1]), (GLsizei)(hi[0] - lo[0]), (GLsizei)(hi[1] - lo[1]));
+    map_hud_draw_plan(idx, mx, my, k, pl->pos[0], pl->pos[2]);
+    {   /* Jack: a small arrow along his facing (stand-in for MapTargetJack) */
+        float yaw = pl->rot[1], r = 6.0f * sc;
+        float fx = sinf(yaw), fz = cosf(yaw);
+        glDisable(GL_TEXTURE_2D);
+        glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(mx + fx * r, my - fz * r);
+        glVertex2f(mx + (-fz * 0.6f - fx * 0.6f) * r, my - (fx * 0.6f - fz * 0.6f) * r);
+        glVertex2f(mx + (fz * 0.6f - fx * 0.6f) * r, my - (-fx * 0.6f - fz * 0.6f) * r);
+        glEnd();
+    }
+    glDisable(GL_SCISSOR_TEST);
+    static int said = 0;
+    if (!said && getenv("HH_MAP_TRACE")) { said = 1;
+        fprintf(stderr, "[pause] MAP-Reiter: Karte %d Massstab %.2f, Fenster %.0f..%.0f x %.0f..%.0f, Held (%.0f, %.0f)\n",
+                idx, s, lo[0], hi[0], lo[1], hi[1], pl->pos[0], pl->pos[2]); }
+}
+
 static void pause_menu_draw(void)
 {
     int vw = 0, vh = 0, i;
@@ -1173,6 +1233,8 @@ static void pause_menu_draw(void)
         }
         g_drawn_widgets++;
     }
+
+    if (g_tab == PM_TAB_MAP) pm_draw_map_plan(cx, cy, sc);   /* (1334) */
 
     /* Der Text zuletzt: er liegt auf den Widgets, nicht darunter. Noch
      * in der eigenen Ortho -- `ui_text_draw_now()` rechnet selbst in

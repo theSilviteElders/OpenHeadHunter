@@ -55,7 +55,11 @@ int  pos_audio_emitter_playing(int handle);
 /* API[375]: stop and release the slot for reuse. */
 void pos_audio_emitter_free(int handle);
 /* (1348) FUN_8c0d7918(4/0): hold every playing source but `keep` while the pause menu is open. */
-void pos_audio_menu_pause(int on, int keep);
+void pos_audio_menu_pause(int on, int keep);   /* = pos_audio_set_mode(on ? 4 : 0) */
+/* (1351) FUN_8c0d7918 / FUN_8c0d7928: the sound mode; sources whose layer
+ * (the mode they were started under) is below it hold. */
+void pos_audio_set_mode(int mode);
+int  pos_audio_get_mode(void);
 
 
 /* ---------------------------------------------------------------------

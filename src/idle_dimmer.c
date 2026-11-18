@@ -26,6 +26,7 @@
 #include <math.h>
 
 static int g_dimmed;
+static int g_saved_mode;   /* _DAT_8c295ea8 */
 static int g_last = -1;
 
 static int any_input(void)
@@ -49,19 +50,27 @@ void idle_dimmer_tick(void)
         e = getenv("HH_IDLE_SECONDS"); if (e && atoi(e) > 0) limit = atoi(e);
     }
     if (!on) return;
+    /* 0x8c0ce300..: while dimmed, EVERY frame -- a mode another system set
+     * in the meantime (the pause menu's 4, its close's 0) is taken as the
+     * one to come back to, and 5 is put back. */
+    if (g_dimmed && pos_audio_get_mode() != 5) {
+        g_saved_mode = pos_audio_get_mode();
+        pos_audio_set_mode(5);
+    }
     int now = video_clock_seconds();
     if (g_last < 0 || any_input()) g_last = now;
     if (now - g_last < limit) {
         if (g_dimmed) {
             g_dimmed = 0;
             screen_fade_start(0x90000000u, 0, 0);
-            pos_audio_menu_pause(0, -1);
+            pos_audio_set_mode(g_saved_mode);
             fprintf(stderr, "[idle] Eingabe -- hell, Klang zurueck\n");
         }
     } else if (!g_dimmed) {
         g_dimmed = 1;
         screen_fade_start(0x90000000u, 0x14, 1);
-        pos_audio_menu_pause(1, -1);
+        if (pos_audio_get_mode() != 5) g_saved_mode = pos_audio_get_mode();
+        pos_audio_set_mode(5);
         fprintf(stderr, "[idle] %d s ohne Eingabe -- abgedunkelt, still\n", now - g_last);
     }
 }

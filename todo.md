@@ -72556,3 +72556,5 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 - Die Differenz zum Kontrollarm liegt nur an diesen Stellen (Rasterzählung: (8..9, 5) in 100er-Feldern, sonst nur die FPS-Zeile).
 - Bild: `docs/pm_zoom_buttons_1343.png` (oben MAP, unten Ziele; links neu, rechts alt).
 - Pausenmenü-Selbsttest: 0 Fehler. Regression 11/15/27: err=0.
+
+**Nachtrag (1343):** Alle Menü-Meshes in `assets/FACTORYAREA/OBJECT/INGAMEMENU` wurden exportiert und ihre Spannen verglichen. Nur MAP_ZOOM_A und MAP_ZOOM_X liegen in XY (y-Spanne 24); alle übrigen liegen in XZ. Weitere aus diesem Grund unsichtbare Widgets gibt es nicht.

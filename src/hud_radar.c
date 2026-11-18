@@ -727,6 +727,86 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
     return 1;
 }
 
+/* (1338) FUN_8c0b1aac, a point contact (API[422] and the bomb chapter's
+ * target, FUN_8c0b12e8 records), raw 0x8c0b1aac..0x8c0b1d06:
+ *   with its third argument set (FUN_8c0b2758 passes 1; FUN_8c0b1eec, the
+ *   enemy path, is called with 0 there) and fewer than 30 queued arrows
+ *   (DAT_8c151bd0): the segment from the radar centre (0x8c25ba8c/90 =
+ *   rect x + w/2, y + h/2) to the contact is tested against the four edges
+ *   of the rect inset by DAT_8c151bcc = 2 (0x8c25bf84, 4 x vec3, written by
+ *   FUN_8c0b1888 / FUN_8c0b1434: (x+2, y+2), (x+w-2, y+2), (x+w-2, y+h-2),
+ *   (x+2, y+h-2)) through FUN_8c0964da.  On a crossing P:
+ *     kind 2: nothing at all;
+ *     else d = (P - centre) set to length 8 (FUN_8c0a805c, 0x8c0b1c68 = 8.0),
+ *          n = (-d.y, d.x) set to length 4 (0x8c0b1c70 = 4.0), and the
+ *          triangle P, P - d - n, P - d + n is queued in colour r4 (0x38-byte
+ *          records at 0x8c25b3cc) -- the sprite is not drawn.
+ *   No crossing: the sprite (kind 1 radar_target, 2 radar_location).
+ * The queue is drawn by FUN_8c0b2758 later in the pass (FUN_8c017614, alpha
+ * from 0x8c0b3318) and emptied.  The port's old pass culled such a contact
+ * at the radius instead; HH_RADAR_EDGE=0 = that again. */
+#define EDGE_MAX 30
+static float g_edge[EDGE_MAX][7];   /* 3 x (x, y) + packed nothing; colour separate */
+static float g_edge_col[EDGE_MAX][4];
+static int   g_edge_n;
+
+static int edge_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_RADAR_EDGE"); v = !(e && e[0] == '0'); }
+    return v;
+}
+
+/* returns 1 when the contact sits inside (the caller draws its sprite) */
+static int point_contact_edge(float cx, float cy, float rx, float ry, float rw, float rh,
+                              float sx, float sy, float px, float py, int kind, const float col[4])
+{
+    float hx = rw * 0.5f - 2.0f * sx, hy = rh * 0.5f - 2.0f * sy;
+    float dx = px - cx, dy = py - cy;
+    if (fabsf(dx) <= hx && fabsf(dy) <= hy) return 1;
+    if (kind == 2 || g_edge_n >= EDGE_MAX) return 0;
+    float t = 1.0f;
+    if (fabsf(dx) > hx) t = hx / fabsf(dx);
+    if (fabsf(dy) * t > hy) t = hy / fabsf(dy);
+    float qx = cx + dx * t, qy = cy + dy * t;
+    float l = sqrtf(dx * dx + dy * dy);
+    if (l < 1e-6f) return 0;
+    float ux = dx / l, uy = dy / l;
+    float ddx = ux * 8.0f * sx, ddy = uy * 8.0f * sy;
+    float nx = -uy * 4.0f * sx, ny = ux * 4.0f * sy;
+    float *e = g_edge[g_edge_n];
+    e[0] = qx; e[1] = qy;
+    e[2] = qx - ddx - nx; e[3] = qy - ddy - ny;
+    e[4] = qx - ddx + nx; e[5] = qy - ddy + ny;
+    memcpy(g_edge_col[g_edge_n], col, sizeof g_edge_col[0]);
+    g_edge_n++;
+    (void)rx; (void)ry;
+    return 0;
+}
+
+static void edge_flush(void)
+{
+    if (!g_edge_n) return;
+    glDisable(GL_TEXTURE_2D);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBegin(GL_TRIANGLES);
+    for (int i = 0; i < g_edge_n; i++) {
+        glColor4fv(g_edge_col[i]);
+        glVertex2f(g_edge[i][0], g_edge[i][1]);
+        glVertex2f(g_edge[i][2], g_edge[i][3]);
+        glVertex2f(g_edge[i][4], g_edge[i][5]);
+    }
+    glEnd();
+    glEnable(GL_TEXTURE_2D);
+    static int said = 0;
+    if ((said++ % 300) == 0 && getenv("HH_RADAR_TRACE"))
+        fprintf(stderr, "[radar] Randpfeil: %d, erster (%.0f, %.0f) (%.0f, %.0f) (%.0f, %.0f) Farbe %.2f %.2f %.2f %.2f\n", g_edge_n,
+                g_edge[0][0], g_edge[0][1], g_edge[0][2], g_edge[0][3], g_edge[0][4], g_edge[0][5],
+                g_edge_col[0][0], g_edge_col[0][1], g_edge_col[0][2], g_edge_col[0][3]);
+    g_edge_n = 0;
+}
+
+
 /* (1161) G_8c25bfb4: copied from the persistent option 0x8c151bd4 by the
  * radar reset (0x8c0b15c6), so it survives a level change -- here simply a
  * file static that no reset touches. */
@@ -1153,7 +1233,8 @@ void hud_radar_draw(void)
         float dz = wz - player->pos[2];
         float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
         float mz = s_my * (dx * sy_ + dz * cy_) * g_scale * sy;
-        if (mx * mx + mz * mz > radius * radius) continue;   /* out of range */
+        int is_point = use_pool && g_blips[i].handle < 0 && edge_on();   /* (1338) FUN_8c0b1aac */
+        if (!is_point && mx * mx + mz * mz > radius * radius) continue;   /* out of range */
 
         /* (906) The DC keys the colour on the enemy's own +0x4c8c (alert
          * category 0..3, the directive's `category`). This used to be level 0
@@ -1205,6 +1286,8 @@ void hud_radar_draw(void)
         }
         col[3] = s_rom_alpha ? g_jam * pf * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b2f74 */
 
+        if (is_point && !point_contact_edge(cx, cy, rx, ry, rw, rh, sx, sy, cx + mx, cy + mz, g_blips[i].flag, col))
+            continue;
         if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
     }
@@ -1224,13 +1307,15 @@ void hud_radar_draw(void)
             float dz = b->pos[1] - player->pos[2];
             float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
             float mz = s_my * (dx * sy_ + dz * cy_) * g_scale * sy;
-            if (mx * mx + mz * mz > radius * radius) continue;
+            if (!edge_on() && mx * mx + mz * mz > radius * radius) continue;
 
             uint32_t argb = b->kind ? (uint32_t)b->kind : 0xffffff00u;
             col[0] = (float)((argb >> 16) & 0xff) / 255.0f;
             col[1] = (float)((argb >>  8) & 0xff) / 255.0f;
             col[2] = (float)( argb        & 0xff) / 255.0f;
             col[3] = s_rom_alpha ? g_jam * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b3242 */
+            if (edge_on() && !point_contact_edge(cx, cy, rx, ry, rw, rh, sx, sy, cx + mx, cy + mz, b->flag, col))
+                continue;                                  /* (1338) FUN_8c0b1aac */
             if (!draw_mesh(SPR_LOCATION, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
                 quad(SPR_LOCATION, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
         }
@@ -1292,6 +1377,7 @@ void hud_radar_draw(void)
             glEnable(GL_TEXTURE_2D);
         }
     }
+    edge_flush();                                          /* (1338) the arrow queue */
 
     if (!order_new) {
     unpack_color(g_colors[3] ? g_colors[3] : 0xff40ff40u, col);

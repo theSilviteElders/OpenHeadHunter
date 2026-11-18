@@ -72398,3 +72398,32 @@ FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
 - FUN_8c08d114 schreibt den Platz, geleert wird die Tabelle nur durch das memset(0x8c245c68, 0, 0x200) in FUN_8c08c52c (Karte anlegen). Im DC bleibt das Hauptziel nach dem Entschärfen also bis zum nächsten Levelaufbau auf der Karte.
 - Der Port legt Platz 1 jetzt in die Symboltabelle von `map_hud.c` (`map_hud_set_primary`, g_icons[1]). Dort leeren ihn dieselben Stellen.
 - Gemessen in S52_FA: dasselbe Ziel. Regression 11/15/27: err=0.
+
+## (1338) Radar: ferne Punktkontakte bekommen einen Randpfeil (FUN_8c0b1aac)
+
+**Anlass:** Der gelbe Hauptzielpunkt aus (1337) war in S52_FA unsichtbar. Der Port verwarf jeden Kontakt außerhalb des Radarradius, und das Ziel liegt rund 68000 Einheiten entfernt.
+
+**ROM (0x8c0b1aac..0x8c0b1d06, roh gelesen):**
+- FUN_8c0b2758 ruft FUN_8c0b1aac für Punktkontakte (FUN_8c0b12e8-Sätze, API[422]) mit drittem Argument 1. Gegner gehen über FUN_8c0b1eec mit 0 und bekommen keinen Pfeil.
+- Ist das Argument gesetzt und liegen weniger als 30 Pfeile an (DAT_8c151bd0), wird die Strecke vom Radarmittelpunkt zum Kontakt über FUN_8c0964da gegen die vier Kanten des eingerückten Rechtecks geprüft.
+  - Der Mittelpunkt 0x8c25ba8c/90 ist Rechteck x + w/2, y + h/2.
+  - Das Rechteck ist um DAT_8c151bcc = 2 eingerückt (Abbildwert). Die Ecken 0x8c25bf84 schreibt FUN_8c0b1888: (x+2, y+2), (x+w−2, y+2), (x+w−2, y+h−2), (x+2, y+h−2).
+- Schneidet die Strecke eine Kante, wird der Sprite nicht gezeichnet:
+  - Bei Art 2 entsteht gar nichts.
+  - Sonst wird d = (P − Mitte) auf Länge 8 gesetzt (0x8c0b1c68 = 8,0) und n = (−d.y, d.x) auf Länge 4 (0x8c0b1c70 = 4,0). Das Dreieck P, P−d−n, P−d+n kommt in Kontaktfarbe in eine Liste (0x38-Byte-Sätze ab 0x8c25b3cc).
+- FUN_8c0b2758 zeichnet die Liste später im Durchgang (FUN_8c017614, Alpha aus 0x8c0b3318) und leert sie.
+- Liegt der Kontakt innen, wird der Sprite gezeichnet.
+
+**Gebaut** (`hud_radar.c`):
+- `point_contact_edge()` und `edge_flush()` übernehmen diesen Ablauf. Die Pfeile werden nach dem Rahmen gezeichnet.
+- Beide Zeichenwege für Punktkontakte nutzen das (Pool-Schleife und eigener Durchgang).
+- Für Punktkontakte gilt der Rechtecktest statt des Kreises.
+- Kontrollarm `HH_RADAR_EDGE=0` stellt das alte Verwerfen am Radius wieder her.
+
+**Gemessen:**
+- S52_FA, Bild 1200: ein gelbes Dreieck am linken unteren Radarrand, Spitze (856, 202), Richtung Südwest. Der MAP-Reiter zeigt das Ziel ebenfalls südwestlich (1337).
+- Mit `HH_RADAR_EDGE=0` fehlt es.
+- Bild: `docs/radar_edge_arrow_1338.png` (links mit, rechts ohne).
+- Regression 11/15/27: err=0.
+
+**Abweichung:** Im DC liegt die Liste zwischen Jack-Symbol und Kartenrahmen-Modell (_DAT_8c25bf68). Der Port zeichnet sie direkt nach dem schwarzen Rahmen.

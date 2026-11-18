@@ -72184,3 +72184,9 @@ Kontrollarm `HH_ROT_SCRIPT_OLD=1` (beide Teile). Regression 11/15/27 err=0.
   - 0x8c152028 > 59: dieselbe Gestalt bei 0x8c0f7898.., noch nicht gelesen.
   - Alle Zähler gehen auf 0, wenn satz+0x18 > 4 oder G_8c23ecb0 ≠ 0.
   - Eine Absicherung gegen Festfahren oder Zittern; im Port fehlt sie. Nicht gebaut: Die Auslöser sind nur halb gelesen, und ohne Spieler am Pad lässt sich kaum prüfen, ob sie richtig greifen. Nächster Schritt wäre die Rohlesung von 0x8c0f7898 und 0x8c0f7300..7460.
+
+**Nachtrag (1331), Rücksetzer gelesen:**
+- 0x8c152014 (Vorderrad) bzw. 0x8c152020 (Hinterrad) kippen mit der Radauflage aus FUN_8c0f9058 ((1308); 0x8c0f73be/0x8c0f7830).
+- 0x8c15201c/0x8c152028 zählen solche Kipper, solange sie höchstens 3 Takte auseinanderliegen.
+- Weil alle Zähler bei Tempo > 4 oder G_8c23ecb0 ≠ 0 auf 0 gehen, greift der Rücksetzer nur bei einem fast stehenden, zitternden Motorrad ohne Eingabe.
+- Seltene Absicherung, bleibt ungebaut.

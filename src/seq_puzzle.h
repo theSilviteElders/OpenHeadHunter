@@ -111,6 +111,7 @@ int  seq_puzzle_expected_value(void);                               /* [456] */
 /* Inspection. */
 int  seq_puzzle_state(void);
 int  seq_puzzle_armed(void);
+int  seq_puzzle_target(float out[3]);   /* (1337) FUN_8c030af6: rec+0x24, 0 = none yet */
 int  seq_puzzle_step_count(void);
 int  seq_puzzle_position(void);
 int  seq_puzzle_score(void);

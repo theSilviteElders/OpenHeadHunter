@@ -6,6 +6,9 @@
 #include "seq_puzzle.h"
 #include "asb_level.h"
 #include "game_mode.h"
+#include "agd_loader.h"
+#include "object.h"
+#include "hud_radar.h"
 
 typedef struct {
     unsigned char state;        /* +0x00 */
@@ -23,6 +26,53 @@ typedef struct {
 
 static SeqPuzzle g_seq;
 
+/* (1337) +0x24 vec3 -- the current step's target, written by FUN_8c031df8:
+ *     obj = FUN_8c0567f8(*(short *)(rec+0x14 + pos * 2));   (DYNO id -> object)
+ *     FUN_8c09aeb2(obj + 8, rec + 0x24);                    (its translation)
+ * Every caller (FUN_8c030914 start, FUN_8c030994 advance while steps are
+ * left, FUN_8c030ca0 restore) follows it with FUN_8c0b1424 (radar contacts
+ * cleared) and FUN_8c0b12e8(+0x24 x, +0x2c z, 0xffffff00, &DAT_8c13374c, 1):
+ * one yellow contact at the target.  FUN_8c030af6 hands +0x24 to the MAP
+ * tab's open (FUN_8c08ad90 slot 1).  HH_SEQ_TARGET=0 = neither. */
+static float g_target[3];
+static int   g_target_ok;
+
+static int target_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_SEQ_TARGET"); v = !(e && e[0] == '0'); }
+    return v;
+}
+
+static void target_update(void)
+{
+    if (!target_on()) return;
+    int i = g_seq.pos;
+    if (i < 0 || i >= SEQ_MAX_STEPS) return;
+    int id = (int)(short)g_seq.value_b[i];
+    int h = agd_dyno_object_from_id(id);
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = (h >= 0 && mgr && h < mgr->count) ? mgr->slots[h] : NULL;
+    /* The DC reads 0 + 8 when the id is not registered (FUN_8c0567f8 returns
+     * 0); the port keeps the last target instead and says so. */
+    if (o) {
+        g_target[0] = o->pos[0]; g_target[1] = o->pos[1]; g_target[2] = o->pos[2];
+        g_target_ok = 1;
+    }
+    hud_radar_blips_reset();                                             /* FUN_8c0b1424 */
+    if (g_target_ok)
+        hud_radar_blip_add_point(g_target[0], g_target[2], (int)0xffffff00, 1);   /* FUN_8c0b12e8 */
+    fprintf(stderr, "[seq] Ziel Schritt %d: DYNO %d -> Platz %d '%s'%s (%.0f, %.0f, %.0f)\n",
+            i, id, h, o ? o->name : "", o ? "" : " FEHLT", g_target[0], g_target[1], g_target[2]);
+}
+
+int seq_puzzle_target(float out[3])                     /* FUN_8c030af6 */
+{
+    if (!g_target_ok || !target_on()) return 0;
+    out[0] = g_target[0]; out[1] = g_target[1]; out[2] = g_target[2];
+    return 1;
+}
+
 /* DAT_8c147b38, read out of the image: 1.0f. Kept as a factor because the
  * ROM keeps it as one -- a later build or a difficulty path could differ,
  * and folding it away would hide that the multiply exists. */
@@ -32,6 +82,7 @@ void seq_puzzle_reset_all(void)
 {
     memset(&g_seq, 0, sizeof(g_seq));
     g_seq.pos = -1;
+    g_target_ok = 0;
 }
 
 /* HH_SEQ_PARK_TEST=1 -- the park/restore round trip, checked at construction
@@ -132,6 +183,7 @@ void seq_puzzle_restore(void)
     g_seq.pos   = (signed char)asb_numbered_flag_query(6);
     g_seq.state = 3;
     g_seq.armed = 1;
+    target_update();                                    /* FUN_8c031df8 + radar */
     fprintf(stderr, "[seq] wiederhergestellt: Flagge4=%d Flagge5=%d -> Summe=%d, "
                     "Flagge6 -> Position=%d\n", hi, lo, g_seq.score, (int)g_seq.pos);
 }
@@ -184,6 +236,7 @@ void seq_puzzle_start(void)
     g_seq.pos   = 0;
     g_seq.score = (int)((float)g_seq.duration[0] * k_score_factor);
     g_seq.state = 3;
+    target_update();                                    /* FUN_8c031df8 + radar */
 }
 
 /* API[452] / FUN_8c030994 */
@@ -195,6 +248,7 @@ void seq_puzzle_advance(void)
         if (i >= 0 && i < SEQ_MAX_STEPS)
             g_seq.score += (int)((float)g_seq.duration[i] * k_score_factor);
         g_seq.state = 3;
+        target_update();                                /* FUN_8c031df8 + radar */
         return;
     }
     /* FUN_8c0308fc: disarm, back to idle, then tell the scripts. */

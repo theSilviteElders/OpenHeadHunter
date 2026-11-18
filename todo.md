@@ -72298,3 +72298,28 @@ Kontrollarm: `HH_PM_MAP=0`. Regression 11/15/27: err=0.
 - Wer 0x8c14d79c (Wunschzoom), 0x8c245f5c/60 (Verschiebung) und 0x8c14d798 (gezeigte Karte) **verändert**, ist damit offen.
 - Nächster Ansatz: `--find-calls 8c08d910` bzw. `8c08d890`, nach Aufrufern im Bereich 0x8c083000..0x8c08e000 filtern.
 - Linearer Disassembler mit Literalauflösung über Datenblöcke: `.claude/work/lin2.py <von> <bis>` (nutzt `tools/sh4_disasm.py`s disasm_range/format_instr).
+
+## (1335) Eingabe des MAP-Reiters gefunden und gebaut: Zoom A/X, Verschieben mit dem Stick
+
+Die Eingabe liegt in einer Funktion ab **0x8c08821c**, die Ghidra nicht kennt; der Bereich 0x8c087fd0..0x8c08a434 fehlt dort ganz. Fund über `--find-calls 8c08d910` im Menübereich und die Literale 0x8c14d79c/0x8c245f5c.
+
+Roh, 0x8c0886d8..0x8c0888a0:
+- Wunschzoom −= Taste 2 · 0,02 und += Taste 4 · 0,02.
+- Verschiebung x −= (Achse 8 − Achse 7) · 4, Verschiebung y += (Achse 9 − Achse 10) · 4.
+- Je Bild; 0x8c14d77c/78 = 10 lässt die IN/OUT-Pfeile aufleuchten.
+
+Padsatz des Pausenmodus: FUN_8c08dce8 Fall 2 (0x8c08de9a), Sprungtabelle 0x8c08dd90. Belegung: 2 = A, 3 = B, 4 = X, 1/0 = L/R-Auslöser, 11–14 = Kreuz links/rechts/oben/unten, 7–10 = Stick-Halbachsen 0x82..0x85.
+
+Ein Blättern zwischen Etagen gibt es **nicht**. 0x8c14d798 schreiben nur das Öffnen und FUN_8c08345a; der Reiter zeigt immer die aktive Karte.
+
+Gebaut in `src/pause_menu.c`:
+- `pm_map_open()`: Zoom 1, Verschiebung 0.
+- `pm_map_keys()`:
+  - Pad A/X und Tastatur `-`/`=` zoomen, begrenzt auf ⅓..3; die Verschiebung wird beim Zoomen mitskaliert (FUN_8c08bdec 0x8c08c268).
+  - Linker Stick und Pfeiltasten verschieben.
+  - Sonde `HH_PM_MAP_INPUT="zoom:sx:sy"`.
+- Gemessen mit `HH_MAP_REVEAL=1`, Mall-Oberetage: Halten von A verkleinert bis ⅓, Stick rechts schiebt die Karte nach links.
+
+Nicht gebaut: der Zweig mit Kreuz unten (Taste 14). Er verschiebt die Mitte 0x8c245e68 in einem um 0x8c245f58 gedrehten Rahmen.
+
+Regression 11/15/27: err=0.

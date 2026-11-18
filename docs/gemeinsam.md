@@ -74,3 +74,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 ## Gedrehte Requisiten gegen das Original (1327)
 - **Was:** Im Original in S48_HQ_2 (Wolfpack HQ F2) den Sicherungskasten-Schalter und die Fenster ansehen und ein Bild machen.
 - **Warum:** (1327) dreht alle DYNO-Props mit Knoten anders als vorher, belegt am Bombenkoffer. Ein zweiter Beleg an einem asymmetrischen Prop schließt einen Zufall aus. Port-Vergleich: `HH_DYNO_ROOT_OLD=1` = alt.
+
+## Ramirez in der Bank (Archiv 24) beobachten
+
+Ramirez (Verhaltensklasse 2) erhält im Port in 30 s ohne Eingriff kein Ziel. Laut Profil kennt er nur Holdground, also einen Wechsel zwischen zwei Ruheclips. Im Original wäre zu sehen: Was tut Ramirez, wenn Jack ihn bemerkt oder auf ihn schießt? Bleibt er sitzen, steht er auf, flieht er? Danach entscheidet sich, ob FUN_8c06e2f4 (sein Klassentakt) gebaut werden muss.

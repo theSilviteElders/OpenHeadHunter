@@ -6,7 +6,8 @@
  *
  *   0x8C245F74  map object per instance   (DAT_8c14d78c counts them)
  *   0x8C245038  the condition-flag bank driving that instance's reveal
- *   0x8C245718  the type/colour tag
+ *   0x8C245718  the floor height (1332: FUN_8c08d180 compares it with the
+ *               player's y -- not a type/colour tag)
  *
  * and five singleton marker objects it creates once, on first use:
  *
@@ -42,8 +43,8 @@
 
 /* API[292] -- find-or-create the instance for `name` (a map ASSET name such as
  * FACTORYAREA_MAP / F1_MAP), revealing surface `i` when condition-flag
- * (`bank`, i) is set. `tag` is the DC's stored type/colour tag, kept because
- * the DC keeps it, not because its meaning is known. Returns the pool index,
+ * (`bank`, i) is set. `tag` is the floor height map_hud_floor_tick() compares (1332); formerly
+ * misread as a type/colour tag. Returns the pool index,
  * or -1 if the pool is full. A name shorter than 4 characters registers an
  * empty slot, which is what the DC does too. */
 int  map_hud_create(const char *name, int bank, int tag);
@@ -148,6 +149,9 @@ int  map_hud_revealed_surfaces(int index); /* for the self-test */
  * carries surfaces map01..map06 and nothing but this ever reveals them
  * on the DC.  Returns the current cell, 0 = none. */
 int  map_hud_region_tick(const float pos[3]);
+/* (1332) FUN_8c08d180: choose the active map by the player height against
+ * each map's API[292] floor height; sets the radar floor label. */
+void map_hud_floor_tick(const float pos[3]);
 /* FUN_8c08cc18 + FUN_8c08cb60 without the classification: reveal the
  * surface for `cell` on map `index`.  -1 when the map has no such surface. */
 int  map_hud_visit_region(int index, int cell);

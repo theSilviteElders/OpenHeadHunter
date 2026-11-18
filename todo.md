@@ -72190,3 +72190,29 @@ Kontrollarm `HH_ROT_SCRIPT_OLD=1` (beide Teile). Regression 11/15/27 err=0.
 - 0x8c15201c/0x8c152028 zählen solche Kipper, solange sie höchstens 3 Takte auseinanderliegen.
 - Weil alle Zähler bei Tempo > 4 oder G_8c23ecb0 ≠ 0 auf 0 gehen, greift der Rücksetzer nur bei einem fast stehenden, zitternden Motorrad ohne Eingabe.
 - Seltene Absicherung, bleibt ungebaut.
+
+## (1332) Automatische Stockwerkswahl der Radarkarte gebaut (FUN_8c08d180); API[292]s dritter Wert ist eine HÖHE, kein Typ
+
+FUN_8c04ec14 läuft je Bild. Sein erster Block ruft FUN_8c08d180 auf, das roh gelesen wurde (0x8c08d180..0x8c08d23c):
+- Bedingung: mehr als eine Karte und ein Spielerobjekt.
+- Dann `sel = 0; prev = tag[0]`. Für jedes k ≥ 1 gilt: Ist `held.y > (float)tag[k]` und `tag[k] > prev`, wird `sel = k`. `prev = tag[k]` wird in JEDEM Schritt gesetzt.
+- Danach FUN_8c08c4d0(sel), wie API[296].
+- Ist die Beschriftung kürzer als 3 Zeichen, setzt FUN_8c0b3786 sie als Etagenanzeige im Radar.
+
+Die Beschriftung liegt bei 0x8c245768 + 0x40·k; API[297] kopiert sie dorthin (0x8c08cfb4).
+
+`tag` (0x8c245718, der dritte Wert von API[292]) ist damit die **Bodenhöhe des Stockwerks**. Der Port führte ihn bisher als „Typ/Farbe“.
+- Mall: B2 −5000, B1 200, F1 700, F2 1200.
+- Außenkarten tragen 50000; dieser Wert wird nie erreicht.
+
+Gebaut als `map_hud_floor_tick()` in `src/map_hud.c`. Es läuft vor dem Bereichstakt, unter der Zonenschranke und nur mit Spielerobjekt. Kontrollarm: `HH_MAP_FLOOR=0`.
+
+Gemessen mit `HH_MAP_TRACE`:
+- Archiv 17 (MF): Der Held steht auf 832, gewählt wird F1. Das Skript wählt ebenfalls F1.
+- Archiv 18 (BAS): 411 ergibt B1, wie das Skript.
+- Archiv 22 (SHOP): 831 ergibt F1, wie das Skript.
+- **Archiv 21 (SF):** Das Skript setzt per API[296] F1, der Held steht aber auf 1302. Das Original zeigt deshalb F2, mit „F2“ im Radar. Der Port zeigte bisher F1.
+
+Ein Stockwerkswechsel innerhalb eines Levels war per `HH_HERO_GOTO` nicht prüfbar: Die Bodenprüfung setzt den Helden sofort zurück.
+- **Archiv 23 (STAIRS):** Das Skript setzt F2_B, der Held steht auf 433 und bekommt damit B1. Das Treppenhaus reicht über mehrere Stockwerke; hier wechselt die Karte unterwegs.
+- Regression 11/15/27: err=0.

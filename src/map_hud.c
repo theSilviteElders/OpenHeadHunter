@@ -7,6 +7,7 @@
 #include "aob_loader.h"
 #include "kamui2.h"
 #include "asb_vm.h"
+#include "hud_radar.h"
 
 #include <GL/gl.h>
 #include <stdio.h>
@@ -160,7 +161,7 @@ int map_hud_create(const char *name, int bank, int tag)
     mi->tag    = tag;
     snprintf(mi->name, sizeof(mi->name), "%s", name);
     if (getenv("HH_MAP_TRACE"))
-        fprintf(stderr, "[map] Karte %d '%s' Bank 0x%x\n", idx, name, bank);   /* (1162) */
+        fprintf(stderr, "[map] Karte %d '%s' Bank 0x%x Hoehe %d\n", idx, name, bank, tag);   /* (1162) */
 
     /* `if (strlen(name) < 4) pool[count] = 0;` -- the DC registers the slot
      * without an object. Transcribed rather than tidied away: a script that
@@ -545,6 +546,42 @@ int  map_hud_visible(void)         { return g_map_visible; }
 void map_hud_set_active(int index)
 {
     g_map_active = (index >= 0 && index < g_map_count) ? index : -1;
+}
+
+/* (1332) FUN_8c08d180, the first block of FUN_8c04ec14 (once per frame, the
+ * possessed object's position _DAT_8c25abac + 8):
+ *     if (count > 1 && player) {
+ *         sel = 0; prev = tag[0];
+ *         for (k = 1; k < count; k++) {
+ *             if (pos.y > (float)tag[k] && tag[k] > prev) sel = k;
+ *             prev = tag[k];
+ *         }
+ *         FUN_8c08c4d0(sel);                          // = API[296]
+ *         if (strlen(label[sel]) < 3) FUN_8c0b3786(label[sel]);   // radar floor text
+ *     }
+ * `tag` (0x8c245718, API[292]'s third operand) is therefore a FLOOR HEIGHT,
+ * not a type/colour: the corpus passes 50000 (never reached), -50000 and
+ * -5000 (B2_MAP, SHIP_B3_MAP).  `label` (0x8c245768 + 0x40 * k) is the
+ * string API[297] copies (0x8c08cfb4).  Note `prev` follows every entry, not
+ * just the chosen one.  HH_MAP_FLOOR=0 = control arm (no automatic choice). */
+void map_hud_floor_tick(const float pos[3])
+{
+    static int on = -1, last = -2;
+    if (on < 0) { const char *e = getenv("HH_MAP_FLOOR"); on = !(e && e[0] == '0'); }
+    if (!on || g_map_count <= 1 || !pos) return;
+    int sel = 0, prev = g_maps[0].tag;
+    for (int k = 1; k < g_map_count; k++) {
+        if (pos[1] > (float)g_maps[k].tag && g_maps[k].tag > prev) sel = k;
+        prev = g_maps[k].tag;
+    }
+    map_hud_set_active(sel);
+    if (strlen(g_maps[sel].label) < 3) hud_radar_set_floor_label(g_maps[sel].label);
+    if (sel != last && getenv("HH_MAP_TRACE"))
+        fprintf(stderr, "[map] Stockwerk: Karte %d '%s' (Hoehe %d, Held y %.0f, Beschriftung '%s')\n",
+                sel, g_maps[sel].name, g_maps[sel].tag, pos[1], g_maps[sel].label);
+    { static int n = 0; if (getenv("HH_MAP_FLOOR_POS") && (n++ % 30) == 0)
+        fprintf(stderr, "[map] Stockwerkstakt %d: Held y %.0f -> Karte %d\n", n, pos[1], sel); }
+    last = sel;
 }
 
 /* First instance that actually has a mesh -- levels register assetless slots

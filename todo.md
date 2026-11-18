@@ -72216,3 +72216,12 @@ Gemessen mit `HH_MAP_TRACE`:
 Ein Stockwerkswechsel innerhalb eines Levels war per `HH_HERO_GOTO` nicht prüfbar: Die Bodenprüfung setzt den Helden sofort zurück.
 - **Archiv 23 (STAIRS):** Das Skript setzt F2_B, der Held steht auf 433 und bekommt damit B1. Das Treppenhaus reicht über mehrere Stockwerke; hier wechselt die Karte unterwegs.
 - Regression 11/15/27: err=0.
+
+**Nachlese (1332), Hauptschleife Tiefe 4 (115 unerwähnte Funktionen), eingeordnet ohne Bau:**
+- FUN_8c06f67c: der Winkelnachlauf je Achse von FUN_8c06f866. Roh gelesen deckt er sich mit `approach()` in camera_script.c (Begrenzer mit Schritt Rate·G, Wickeln auf ±π, Folgefaktor auf 0..1 begrenzt).
+- FUN_8c082dbc: die Bildschirmprojektion der LOAT-Marken (aktive Kamera DAT_8c148848, Sichtfeld 0x8c23fcdc..e8); dafür gibt es `loat_project_dc()`.
+- FUN_8c047a08: Farbumrechnung, drei Gleitwerte ·255 → 0xRRGGBB.
+- FUN_8c0db05c: Spline-Verfolgerkamera am Zeiger 0x8c151ddc. Ihn legt nur API[276] an, und das hat keine Aufrufer im Korpus: tot.
+- Gegnerziele (FUN_8c059f84): Alle Ziele, die die Profile auf cd1 setzen, sind versorgt. Gezählt über die Typ-7-Zeilen aller .PPF; Ziel 18 kommt 2179-mal vor und ist seit (936) gebaut.
+- FUN_8c08eb60: Kamera des Todesbildschirms, gehört zur Kette über FUN_8c08ec7a.
+- FUN_8c0348a0: Übergangskamera in Kameraplatz 3; die Gleitfahrt vertritt sie.

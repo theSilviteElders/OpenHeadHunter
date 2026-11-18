@@ -72358,3 +72358,38 @@ Regression 11/15/27: err=0.
 - FUN_8c030adc liefert das Byte +1 des Bombenrätsel-Satzes *(0x8c148840), also „scharf“. FUN_8c030af6 liefert den Zeiger auf Satz+0x24, einen Vektor.
 - FUN_8c030ca0 übergibt +0x24/+0x2c auch an FUN_8c0b12e8 (Radar). Das Hauptziel auf Karte und Radar ist damit die Bombenposition im S52-Kapitel.
 - Der Schreiber von +0x24 ist noch nicht gefunden. Kandidaten unter den 34 Funktionen mit diesem Literal: FUN_8c030a4e/0a64, FUN_8c0307b0/c0. Ungebaut.
+
+## (1337) Hauptziel = das Ziel des aktuellen Bombenschritts: FUN_8c031df8 gebaut, Radarpunkt und MAP-Platz 1
+
+**Korrektur zu (1336):** +0x24 ist nicht die Bombe. Der Schreiber ist FUN_8c031df8:
+```
+obj = FUN_8c0567f8(*(short *)(satz+0x14 + pos*2));   // DYNO-ID des Schritts -> Objekt
+FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
+```
+- Aufrufer sind FUN_8c030914 (Start, API[451]), FUN_8c030994 (Weiterschalten, API[452], solange Schritte übrig sind) und FUN_8c030ca0 (Wiederherstellen, API[459]).
+- Nach FUN_8c031df8 rufen alle drei FUN_8c0b1424 (Radarkontakte leeren) und FUN_8c0b12e8(+0x24 x, +0x2c z, 0xffffff00, &DAT_8c13374c, 1): ein gelber Radarpunkt am Ziel.
+- Der Port tat keins der drei.
+- Gemessen in S52_FA (Katalog 78): Ziel Schritt 0 = DYNO 22 `Factoryarea\Manhole_lid` bei (−13251, −17, −77461), der Gullydeckel zur Bombenkanalisation. Das Hauptziel ist also der Weg zum nächsten Schritt, nicht die Bombe selbst.
+
+**MAP-Platz 1** (FUN_8c08ad90, 0x8c08ae16..0x8c08ae5c, roh gelesen):
+- Beim Öffnen, wenn FUN_8c030adc (Satz+1) scharf meldet, gilt: FUN_8c08d114(1, Satz+0x24, *0x8c245fd4 = MapTargetPrimary, gezeigte Karte, Teilobjekt 0) und Platz+0x18 = 1.
+- Gezeichnet wird er von FUN_8c08b014 wie die übrigen Plätze > 0: Winkel f58+π, nur Teilobjekt 0, gleiche Größe.
+- Davor nullt FUN_8c0a78d4 den Mittelpunkt 0x8c245e68[Karte]. Das wirkt nur auf die Kamera (Auge/Ziel), nicht auf den Grundriss: FUN_8c08b85c liest Jacks Position live (FUN_8c09aeb2(_DAT_8c25abac+8)). Im Port ändert sich daher nichts.
+
+**Gebaut:**
+- `seq_puzzle.c`: `target_update()` an den drei Stellen, `seq_puzzle_target()` (= FUN_8c030af6).
+- `map_hud_draw_primary()` (MapTargetPrimary, Teilobjekt 0, Winkel π).
+- `pause_menu.c` merkt sich Platz 1 beim Öffnen; im erzwungenen Menü (HH_PAUSEMENU_FORCE) folgt er live, weil es dort keine Öffnungsflanke gibt.
+- Kontrollarm `HH_SEQ_TARGET=0` schaltet Radarpunkt und Kartensymbol ab.
+- Abweichung: Ist die DYNO-ID nicht registriert, liest der DC an 0+8. Der Port behält stattdessen das letzte Ziel und meldet „FEHLT“.
+
+**Gemessen:**
+- S52_FA, ausgezoomt: ein orangefarbener Punkt (Teilobjekt 0 von MapTargetPrimary) südwestlich von Jack.
+- Mit `HH_SEQ_TARGET=0` verschwindet genau dieses 13×14-Feld (Differenz-Box, sonst nichts).
+- Abbildung nachgerechnet (Trace `[pause] MAP: Hauptziel`): Zoom 1, k = 0,016, Ziel −55527/−39934 neben Jack → Bild (−23, 861). Das ist dieselbe Formel wie Grundriss und Symbole.
+- Bild: `docs/pm_map_primary_1337.png` (oben mit, unten ohne).
+- Regression 11/15/27: err=0.
+
+**Offen:**
+- Wer Platz 1 wieder freigibt, wenn das Rätsel entschärft ist. FUN_8c08ad90 setzt ihn nur; ein nicht scharfes Öffnen lässt ihn im DC womöglich stehen. Der Port zeichnet ihn nur, solange er beim Öffnen scharf war.
+- Die Zeichenreihenfolge im DC ist Platz 0, 1, dann die übrigen. Der Port zeichnet Symbole, Hauptziel, Jack; bei 2D ohne Tiefe deckt Jack also oben.

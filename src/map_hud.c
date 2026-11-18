@@ -726,6 +726,23 @@ int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
     return 1;
 }
 
+/* (1337) Slot 1, the primary target: FUN_8c08ad90 (0x8c08ae16..0x8c08ae5c)
+ * fills it on open while FUN_8c030adc (bomb record +1) says armed --
+ * FUN_8c08d114(1, FUN_8c030af6() = record+0x24, *0x8c245fd4 = MapTargetPrimary,
+ * shown map, sub-object 0), then slot+0x18 = 1.  FUN_8c08b014 draws it with
+ * the other slots > 0: angle 0x8c245f58 + pi, sub-object 0 alone, the same
+ * size.  Returns 0 when the mesh is missing. */
+int map_hud_draw_primary(int index, float px, float py, float zoom, float sc)
+{
+    if (index < 0 || index >= g_map_count) return 0;
+    ensure_markers();
+    ObjectManager *mgr = objman_get_global();
+    int h = g_marker[1];
+    if (h < 0 || !mgr || h >= mgr->count || !mgr->slots[h] || !mgr->slots[h]->aob_model) return 0;
+    draw_marker_mesh(mgr->slots[h]->aob_model, 0, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f);
+    return 1;
+}
+
 /* 0x8c245678[k]: written by FUN_8c08cd08 (API[297]) at 0x8c08ce88 from the
  * call's own float -- the mall passes (2843, 0, 20999, 2.8, 2.8); the port
  * keeps them in place[], the scale is place[3]. */

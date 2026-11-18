@@ -72532,3 +72532,27 @@ Der Kommentar in `asb_api.c` api_289 hat einen Korrekturvermerk bekommen.
 **Offen:**
 - Die Symbole map_zoom_x/a sind auf keiner Seite sichtbar, auch nicht im alten Weg. Lage und Sichtbarkeit sind ungeklärt.
 - Ein Level mit mehr als 10 Zielzeilen zum Sehen des eigentlichen Blätterns ist nicht gemessen.
+
+## (1343) Knopfsymbole X/A neben IN/OUT und UP/DOWN sichtbar: Menü-Meshes in XY
+
+**Befund:**
+- map_zoom_x/map_zoom_a (Texturen DATA_ybutton/…) waren auf keiner Seite zu sehen (Offen aus (1342)).
+- Ursache: Der 2D-Pass des Ports nimmt Mesh-z als Senkrechte. Das stimmt nur, weil die Wurzel der meisten Menü-Meshes eine Achsvertauschung trägt; bei MAP_frame ist Zeile 1 der Wurzelmatrix ≈ (0, 0, −1).
+- map_zoom_x/a haben die Einheitsmatrix und liegen schon in XY: vier Vertices (92..116, −107..−131, z ≈ 0).
+- FUN_8c0837ac setzt nur die Translation (FUN_8c011498, x + Anker, y, z) und zeichnet das Objekt (FUN_8c0c3c04). Welche Mesh-Achse oben ist, entscheidet also die Wurzelmatrix, nicht der Menüpass.
+- Erzeugung roh (0x8c08494e..0x8c0849a4): FUN_8c09ccac mit fr4 = x, fr5 = 0, fr6 = 1,0.
+  - x = −20 / 175 → _DAT_8c24466c/670 (Zielseite).
+  - x = 15 / 185 → _DAT_8c245fec/ff0 (MAP-Reiter).
+
+**Gebaut:**
+- Liegt ein Menü-Mesh in XY (z-Spanne < 0,01, y-Spanne > 1), nimmt der Pass y als Senkrechte, auch für den Knotenversatz.
+- Ein erster Versuch über die Wurzelmatrix allein traf viele Modelle; der Menühintergrund verschwand. Verworfen.
+- `HH_PM_WIDGET_UP_OLD=1` = immer z.
+
+**Gemessen** in S52_FA:
+- Zielseite: das gelbe X steht direkt vor „UP“, das rote A vor „DOWN“.
+- MAP-Reiter: X vor „IN“, A vor „OUT“.
+- Das passt zu den Tasten: Auf der Zielseite blättert X zurück und A vor, im MAP-Reiter zoomt X hinein und A heraus.
+- Die Differenz zum Kontrollarm liegt nur an diesen Stellen (Rasterzählung: (8..9, 5) in 100er-Feldern, sonst nur die FPS-Zeile).
+- Bild: `docs/pm_zoom_buttons_1343.png` (oben MAP, unten Ziele; links neu, rechts alt).
+- Pausenmenü-Selbsttest: 0 Fehler. Regression 11/15/27: err=0.

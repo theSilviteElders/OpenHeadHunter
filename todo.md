@@ -72693,3 +72693,14 @@ Gefunden über die Liste „unerwähnte Aufrufziele“ (Hauptschleife, Tiefe 4):
 - Bild 700 im Mittel (20,7, 26,5, 29,6) gegen (47,5, 61,0, 67,9) ohne Dimmer. Faktor 0,436 = 1 − 0x90/255.
 - Eingabe-Sonde bei Bild 800: Bild 830 ist bitgleich hell zum Kontrolllauf (50,1, 62,1, 69,1).
 - Regression 11/15/27: err=0. Die Läufe sind kürzer als 301 s.
+
+**Nachtrag (1351), Ebenen statt An/Aus:**
+- Fehler bemerkt: Dunkelte der Dimmer bei offenem Menü ab, gab das Aufwecken auch die vom Menü gehaltenen Weltquellen frei.
+- Jetzt `pos_audio_set_mode(m)`, wie der Spatialisierer: Es ruht jede Quelle mit Ebene < m. Die Ebene ist der Modus beim Start der Quelle. Die Menü-Atmo hat also 4: Sie läuft im Menü und ruht unter 5. Beim DC kommt die Ebene aus der Klangliste (+6).
+- `pos_audio_menu_pause(on)` ist nur noch `set_mode(on ? 4 : 0)`.
+- Der Dimmer setzt 5 in jedem abgedunkelten Bild neu und merkt sich dabei jeden fremden Modus, wie 0x8c0ce300.. (`FUN_8c0d7928() != 5` → `_DAT_8c295ea8`).
+- Gemessen in S52_FA mit `HH_IDLE_SECONDS=3`, Menü auf bei Bild 300, Eingabe bei 700, B bei 900:
+  - 5 (2 Weltquellen ruhen) → Menü 4 → wieder 5 (die Atmo ruht);
+  - Aufwecken → 4 (die Atmo läuft, die Welt bleibt still);
+  - erneut 5 → B schließt (0, 2 fortgesetzt) → im nächsten Bild wieder 5.
+- Regression 11/15/27: err=0.

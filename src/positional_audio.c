@@ -40,7 +40,8 @@ typedef struct {
     float  vol_b;       /* satz+0x28 -- der Wert AUS dem Skript           */
     float  max_dist;    /* satz+0x20 -- Abschaltentfernung UND Bezugsmass */
     float  ref_dist;    /* satz+0x1c -- innerhalb davon volle Lautstaerke */
-    int    menu_paused; /* (1348) von pos_audio_menu_pause angehalten */
+    int    menu_paused; /* (1348) vom Klangmodus angehalten */
+    int    layer;       /* (1351) Ebene (DC rec+0x4a): der Modus beim Start */
 } PosSource;
 
 /* Hoererposition, wie sie zuletzt gesetzt wurde. Auf der DC steht sie in
@@ -58,6 +59,7 @@ static int   s_tick_world, s_tick_far, s_tick_occluded, s_tick_damped;
 static float s_tick_min_factor = 1.0f;
 
 static PosSource s_sources[MAX_POS_SOURCES];
+static int s_snd_mode;   /* (1351) 0x8c2ce854, see pos_audio_set_mode() */
 
 /* Decoded-PCM cache, keyed by the resolved AHF entry path.
  *
@@ -396,6 +398,7 @@ static int start_source(const char *wsnd_name,
     alSourcePlay(ps->src);
     ps->in_use    = 1;
     ps->menu_paused = 0;
+    ps->layer     = s_snd_mode;   /* (1351) started under mode m -> not held by m */
     ps->owner     = -1;
     ps->world     = world_space;
     ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
@@ -453,29 +456,39 @@ int pos_audio_emitter_playing(int handle)
     return st == AL_PLAYING;
 }
 
-/* (1348) FUN_8c0d7918(4) / (0) from the pause menu's open/close
- * (FUN_8c08a434 / FUN_8c08a948): the spatialiser FUN_8c0d2a70 (0x8c0d2aae..)
- * pauses every emitter whose layer rec+0x4a is below 0x8c2ce854 (rec+0x41
- * playing = 0, rec+0x42 paused = 1) and lets it go on when the mode is back
- * to 0.  This port keeps no layers: every source playing when the menu
- * opens is held, sources started while it is open (the menu's own) are
- * not.  `keep` is spared (the menu atmosphere). */
-void pos_audio_menu_pause(int on, int keep)
+/* (1348)/(1351) FUN_8c0d7918(mode) and its reader, the spatialiser
+ * FUN_8c0d2a70 (0x8c0d2aae..): every emitter whose layer rec+0x4a is below
+ * the mode 0x8c2ce854 is held (rec+0x41 playing = 0, rec+0x42 paused = 1)
+ * and goes on once the mode drops to or below its layer.  Setters: 4 = the
+ * pause menu, a cutscene with a sound track, the radio message, the
+ * licence result, Game Over; 5 = the idle dimmer FUN_8c0ce2f8; 0 = back.
+ * The DC's layer comes from the sound list (+6); this port takes the mode
+ * a source was started under -- the menu's own sounds start under 4 and so
+ * play in the menu but hold under the dimmer's 5, like the ROM's. */
+int  pos_audio_get_mode(void) { return s_snd_mode; }
+void pos_audio_set_mode(int mode)
 {
+    s_snd_mode = mode;
     if (!s_enabled) return;
-    int n = 0;
+    int held = 0, freed = 0;
     for (int i = 0; i < MAX_POS_SOURCES; i++) {
         PosSource *ps = &s_sources[i];
-        if (!ps->in_use || i == keep) continue;
+        if (!ps->in_use) continue;
         ALint st = 0;
         alGetSourcei(ps->src, AL_SOURCE_STATE, &st);
-        if (on && st == AL_PLAYING) { alSourcePause(ps->src); ps->menu_paused = 1; n++; }
-        else if (!on && ps->menu_paused) {
+        if (ps->layer < mode) {
+            if (st == AL_PLAYING) { alSourcePause(ps->src); ps->menu_paused = 1; held++; }
+        } else if (ps->menu_paused) {
             if (st == AL_PAUSED) alSourcePlay(ps->src);
-            ps->menu_paused = 0; n++;
+            ps->menu_paused = 0; freed++;
         }
     }
-    fprintf(stderr, "[pos_audio] Menuepause %s: %d Quellen\n", on ? "an" : "aus", n);
+    fprintf(stderr, "[pos_audio] Klangmodus %d: %d angehalten, %d fortgesetzt\n", mode, held, freed);
+}
+void pos_audio_menu_pause(int on, int keep)
+{
+    (void)keep;
+    pos_audio_set_mode(on ? 4 : 0);
 }
 
 void pos_audio_emitter_free(int handle)

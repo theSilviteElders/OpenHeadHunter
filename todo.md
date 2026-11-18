@@ -72393,3 +72393,8 @@ FUN_8c09aeb2(obj + 8, satz + 0x24);                   // dessen Translation
 **Offen:**
 - Wer Platz 1 wieder freigibt, wenn das Rätsel entschärft ist. FUN_8c08ad90 setzt ihn nur; ein nicht scharfes Öffnen lässt ihn im DC womöglich stehen. Der Port zeichnet ihn nur, solange er beim Öffnen scharf war.
 - Die Zeichenreihenfolge im DC ist Platz 0, 1, dann die übrigen. Der Port zeichnet Symbole, Hauptziel, Jack; bei 2D ohne Tiefe deckt Jack also oben.
+
+**Nachtrag (1337), Platz 1 bleibt stehen:**
+- FUN_8c08d114 schreibt den Platz, geleert wird die Tabelle nur durch das memset(0x8c245c68, 0, 0x200) in FUN_8c08c52c (Karte anlegen). Im DC bleibt das Hauptziel nach dem Entschärfen also bis zum nächsten Levelaufbau auf der Karte.
+- Der Port legt Platz 1 jetzt in die Symboltabelle von `map_hud.c` (`map_hud_set_primary`, g_icons[1]). Dort leeren ihn dieselben Stellen.
+- Gemessen in S52_FA: dasselbe Ziel. Regression 11/15/27: err=0.

@@ -2089,6 +2089,14 @@ static void pm_item_use(int id, int tr)
 static void pm_objpage_keys(void)
 {
     pm_repeat_frame();
+    {   /* probe HH_PM_OBJ_ALL=1: every objective active, to see paging */
+        static int done = 0;
+        if (!done && getenv("HH_PM_OBJ_ALL")) {
+            done = 1;
+            for (int k = 0; k < 31; k++) objectives_set_active(k, 1);
+            fprintf(stderr, "[pause] Zielliste-Sonde: alle Ziele aktiv, %d Zeilen\n", objectives_total_lines());
+        }
+    }
     if (pm_objpage_old() || g_tab != PM_TAB_DATA || g_data_sub != PM_DATA_OBJECTIVE || g_anchor != 0.0f) {
         static int said = 0;
         if (!said && getenv("HH_PM_OBJ_KEYS")) { said = 1;

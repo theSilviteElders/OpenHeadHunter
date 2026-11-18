@@ -328,7 +328,22 @@ int objectives_draw(float anchor, unsigned int argb)
             while (s > 0 && *p) { if (*p == '\n') s--; p++; }
             skip = 0;
         }
-        while (*p && drawn < OBJ_WINDOW) {
+        /* (1344) genau n Zeilen je Eintrag, wie FUN_8c0861b0 sie bekommt
+         * (FUN_8c086326: Anzahl `\n` + 1) -- auch die leere hinter dem
+         * letzten `\n`. Die alte Schleife endete am Stringende, zeichnete
+         * also eine Zeile weniger als gezaehlt: keine Leerzeile zwischen den
+         * Zielen, und jede weitere Seite begann eine Zeile zu frueh.
+         * HH_OBJ_TRAIL_OLD=1 = die alte Schleife. */
+        static int trail_old = -1;
+        if (trail_old < 0) { const char *e = getenv("HH_OBJ_TRAIL_OLD"); trail_old = (e && e[0] == '1'); }
+        int left = n;
+        {   /* the lines still to go in this entry after the skip */
+            int sk = 0; const char *q = t;
+            while (q < p) { if (*q == '\n') sk++; q++; }
+            left = n - sk;
+        }
+        while ((trail_old ? *p != 0 : left > 0) && drawn < OBJ_WINDOW) {
+            left--;
             char line[256];
             int k = 0;
             while (*p && *p != '\n') {
@@ -345,6 +360,9 @@ int objectives_draw(float anchor, unsigned int argb)
                                       y0 + (float)drawn * lh, 0, 0.0f,
                                       &px, &py, &sc);
                 ui_text_draw_scaled("font_menu", px, py, sc, argb, line);
+                if (drawn == 0 && getenv("HH_OBJ_TRACE") && (kmyGetFrameCount() % 50) == 49)
+                    fprintf(stderr, "[obj] Bild %u: Zeile 0 (Ziel %d, Rampe %d): '%s'\n",
+                            (unsigned)kmyGetFrameCount(), i, g_scroll, line);
             }
             drawn++;
         }

@@ -1005,7 +1005,8 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
     glScissor((GLint)lo[0], (GLint)(vp[3] - hi[1]), (GLsizei)(hi[0] - lo[0]), (GLsizei)(hi[1] - lo[1]));
     map_hud_draw_plan(idx, mx, my, k, pl->pos[0], pl->pos[2]);
     map_hud_draw_icons(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);   /* (1336) */
-    {   /* Jack: a small arrow along his facing (stand-in for MapTargetJack) */
+    if (!map_hud_draw_jack(idx, mx, my, g_map_zoom, sc))   /* (1336) the mesh, angle pi */
+    {   /* fallback: a small arrow along his facing */
         float yaw = pl->rot[1], r = 6.0f * sc;
         float fx = sinf(yaw), fz = cosf(yaw);
         glDisable(GL_TEXTURE_2D);

@@ -72347,3 +72347,9 @@ Gebaut:
 - Nicht gezeichnet: Platz 0 (Jack, eigener Winkelzweig) und Platz 1 (Hauptziel aus FUN_8c030af6 beim Öffnen).
 
 Regression 11/15/27: err=0.
+
+**Nachtrag (1336), Jacks Symbol:**
+- Platz 0 = MapTargetJack (ein texturiertes Viereck, vc 4). FUN_8c08b014 zeichnet es in einem eigenen Zweig (0x8c08b3aa..) mit festem Winkel π (0x8c08b3c4) und Schalter 127, in derselben Größe wie die übrigen Symbole.
+- Gebaut als `map_hud_draw_jack()`. Der weiße Pfeil bleibt nur als Rückfall ohne Mesh.
+- Offen: ob FUN_8c113f14(obj+0x98) im selben Zweig das Symbol doch nach Jacks Blickrichtung ausrichtet.
+- Bild `docs/pm_map_jack_1336.png`, S31_FA, Zoom 1. Regression 11/15/27: err=0.

@@ -72323,3 +72323,27 @@ Gebaut in `src/pause_menu.c`:
 Nicht gebaut: der Zweig mit Kreuz unten (Taste 14). Er verschiebt die Mitte 0x8c245e68 in einem um 0x8c245f58 gedrehten Rahmen.
 
 Regression 11/15/27: err=0.
+
+## (1336) API[305] las seine Argumente in falscher Reihenfolge; MAP-Reiter zeigt die Skript-Symbole (FUN_8c08b014)
+
+**Fehler:** FUN_8c026914 legt die drei Ganzzahl-Pops nach r6, r5, r4, die beiden Gleitwerte nach fr5 = z und fr4 = x. FUN_8c08d020 nimmt dann:
+- r5 als **Art** (`cmp/eq #2`, 0x8c08d0a4);
+- r4 als **Kartenindex** (→ FUN_8c08d114 r7 → Platz+0x04);
+- r6 als Stapelargument (→ Platz+0x1c).
+
+Der Port nahm Pop 1 (r6) als Art. Seine „Arten“ 8, 9, 10 waren in Wahrheit Platz+0x1c; die echte Art ist an fast allen Korpusstellen 2, also MapTargetPrimary.
+
+**FUN_8c08b014** (roh), je belegtem Platz der gezeigten Karte:
+- Lage wie beim Grundriss (Basis + (x, −z)·k, Tiefe 1000).
+- Alle Teilobjekte des Markers ausgeblendet; das Teilobjekt Nr. Platz+0x1c eingeblendet, falls 0 < n < Anzahl, sonst 0.
+- Plätze > 0: Winkel 0x8c245f58 + π. Größe = Zoom · 0x8c2456c8[Karte]/100; das ist der **fünfte** API[297]-Wert, der Kartenmaßstab ist der vierte. In der Stadt unterscheiden sie sich: 0,8 gegen 10.
+- FUN_8c0c5d5a nach (1175).
+
+**Befund:** Die Teilobjekte von MapTargetPrimary sind **Ortsbeschriftungen**. In S31_FA (Archiv 59) erscheinen „Gate to Big Valley“, „Wolfpack Headquarters“, „Gate to Fortune Hill“, „LEILA Office“ und „Gate to South District“ lesbar an den passenden Straßenenden. Mit `HH_API305_OLD=1` fehlen sie alle. Bild: `docs/pm_map_icons_1336.png` (oben neu, unten alt).
+
+Gebaut:
+- `map_hud_draw_icons()` in `src/map_hud.c`, Aufruf in `pm_draw_map_plan()`.
+- api_305 mit der richtigen Reihenfolge.
+- Nicht gezeichnet: Platz 0 (Jack, eigener Winkelzweig) und Platz 1 (Hauptziel aus FUN_8c030af6 beim Öffnen).
+
+Regression 11/15/27: err=0.

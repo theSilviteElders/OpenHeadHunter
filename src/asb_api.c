@@ -20728,12 +20728,24 @@ static void api_305(asb_script_t *s)   /* [305] FUN_8c026914  place_map_target_i
      * Verified behaviourally: S31_FA's fourth call repeats the first call's
      * exact coordinates and the icon count stays at 3, i.e. the DC's
      * exact-(x,y)-match slot reuse reproduces. */
-    int   kind305 = asb_pop_int(s);
-    int   a3_305  = asb_pop_int(s);
-    int   a5_305  = asb_pop_int(s);
+    /* (1336) CORRECTED, read raw off FUN_8c026914 (0x8c026914..): the three
+     * int pops land in r6, r5, r4 IN THAT ORDER, then fr5 = z, fr4 = x, and
+     * FUN_8c08d020(r4, r5, r6, fr4, fr5) takes r5 as the kind (`cmp/eq #2`,
+     * 0x8c08d0a4) and r4 as the MAP index (passed on as FUN_8c08d114's r7,
+     * stored at slot +0x04).  r6 goes to slot +0x1c: FUN_8c08b014 shows
+     * that sub-object of the marker mesh (obj+0x1a4 = 0xff) -- the "kinds"
+     * 8, 9, 10 above were this sub-object number, the real kind is 2
+     * (MapTargetPrimary) at nearly every corpus site.  HH_API305_OLD=1 =
+     * the old order. */
+    int   p1_305  = asb_pop_int(s);           /* r6: sub-object of the marker */
+    int   p2_305  = asb_pop_int(s);           /* r5: kind */
+    int   p3_305  = asb_pop_int(s);           /* r4: map index */
     float z305    = asb_pop_float(s);
     float x305    = asb_pop_float(s);
-    map_hud_place_icon(x305, z305, kind305, a3_305, a5_305);
+    static int old305 = -1;
+    if (old305 < 0) { const char *e = getenv("HH_API305_OLD"); old305 = (e && e[0] == '1'); }
+    if (old305) map_hud_place_icon(x305, z305, p1_305, p2_305, p3_305);
+    else        map_hud_place_icon(x305, z305, p2_305, p3_305, p1_305);
 }
 
 static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c  set_next_level_spawn_shadow -- feldgleicher Schatten von API[234], ohne Leser */

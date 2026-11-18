@@ -155,7 +155,9 @@ void map_hud_floor_tick(const float pos[3]);
 /* (1334) MAP tab: draw map `index`'s revealed plan, Jack (jx, jz) at the
  * screen point (ox, oy), k screen units per world unit, y down. */
 void  map_hud_draw_plan(int index, float ox, float oy, float k, float jx, float jz);
-float map_hud_scale(int index);   /* 0x8c245678[index], 0 when unplaced */
+float map_hud_scale(int index);
+/* (1336) FUN_8c08b014: the script icons (API[305]) of map `index`. */
+void  map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, float sc, float jx, float jz);   /* 0x8c245678[index], 0 when unplaced */
 /* FUN_8c08cc18 + FUN_8c08cb60 without the classification: reveal the
  * surface for `cell` on map `index`.  -1 when the map has no such surface. */
 int  map_hud_visit_region(int index, int cell);

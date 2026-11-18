@@ -59,11 +59,16 @@ static void menu_sound(int n)
 /* FUN_8c093d40 */
 static void result_mode(int on)
 {
+    /* (1350) FUN_8c093d40: FUN_8c0d7918(4) / (0) -- the world's emitters
+     * hold while the result panel is up.  HH_SND_MODE_OLD=1 = not. */
+    int snd = !getenv("HH_SND_MODE_OLD");
     if (on) {
+        if (snd) pos_audio_menu_pause(1, -1);
         g.saved_mode = game_mode_get();
         game_mode_set(RESULT_MODE);
         kmySetPlayerInputSuppressed(1);
     } else {
+        if (snd) pos_audio_menu_pause(0, -1);
         g.list_up = 0;
         g.result = -1;
         game_mode_set(g.saved_mode);

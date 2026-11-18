@@ -72663,3 +72663,13 @@ Gefunden über die Liste „unerwähnte Aufrufziele“ (Hauptschleife, Tiefe 4):
 - `HH_SND_MODE_OLD=1` = beides aus.
 
 **Gemessen:** Index 27, Cutscene `HQ\E3_HQ_2` mit Tonruf: „Menuepause an: 1 Quellen“ vor dem Start, „aus: 1 Quellen“ nach 222 Bildern. Regression 11/15/27: err=0. Das Game Over ist nicht eigens gemessen.
+
+## (1350) Klangmodus 4 auch bei Funkspruch (FUN_8c0b3a68/3bf0) und Lizenz-Ergebnis (FUN_8c093d40)
+
+- FUN_8c0b3a68 (API[592], Funkspruch, Modus 30) setzt FUN_8c0d7918(4) als Erstes, der Abbau FUN_8c0b3bf0 am Ende (0). Port: in `asb_api.c` beim Start der Szene bzw. in `asb_radio_end()`.
+- FUN_8c093d40 (Ergebnis-Tafel des Lizenztests, Modus 0x1a): (1) → 4, (0) → 0. Port: `result_mode()` in `licence_test.c`.
+- Gemeinsamer Kontrollarm `HH_SND_MODE_OLD=1`.
+- Gemessen in S22_GS (Katalog 12), 150 s: Der Funkspruch `Scene104_RL` hält 20 Quellen an. Die Freigabe nennt 19, weil das Skript eine Quelle während der Pause selbst freigegeben hat. Danach folgen zwei weitere Halten/Freigeben-Paare mit 6 Quellen.
+- Das Lizenz-Ergebnis ist nicht eigens gemessen.
+- Regression 11/15/27: err=0.
+- Weiter uneingeordnet: FUN_8c0ce2f8 (Modus 5 bzw. gespeicherter Wert), FUN_8c08cfe0 (0).

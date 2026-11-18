@@ -72353,3 +72353,8 @@ Regression 11/15/27: err=0.
 - Gebaut als `map_hud_draw_jack()`. Der weiße Pfeil bleibt nur als Rückfall ohne Mesh.
 - Offen: ob FUN_8c113f14(obj+0x98) im selben Zweig das Symbol doch nach Jacks Blickrichtung ausrichtet.
 - Bild `docs/pm_map_jack_1336.png`, S31_FA, Zoom 1. Regression 11/15/27: err=0.
+
+**Nachtrag (1336), Platz 1 (Hauptziel) = die BOMBE:**
+- FUN_8c030adc liefert das Byte +1 des Bombenrätsel-Satzes *(0x8c148840), also „scharf“. FUN_8c030af6 liefert den Zeiger auf Satz+0x24, einen Vektor.
+- FUN_8c030ca0 übergibt +0x24/+0x2c auch an FUN_8c0b12e8 (Radar). Das Hauptziel auf Karte und Radar ist damit die Bombenposition im S52-Kapitel.
+- Der Schreiber von +0x24 ist noch nicht gefunden. Kandidaten unter den 34 Funktionen mit diesem Literal: FUN_8c030a4e/0a64, FUN_8c0307b0/c0. Ungebaut.

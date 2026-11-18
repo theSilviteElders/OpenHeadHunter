@@ -970,6 +970,7 @@ int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
  * drawn only when the shown map is the active one (FUN_8c08b85c's second
  * argument).  Paging/zoom/pan input (FUN_8c08b014) is not read yet.
  * HH_PM_MAP=0 = the empty window of before. */
+static float g_map_zoom = 1.0f, g_map_want = 1.0f, g_map_pan[2];   /* (1335), see pm_map_keys() */
 static void pm_draw_map_plan(float cx, float cy, float sc)
 {
     static int on = -1, frame = -2;
@@ -997,8 +998,8 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
     ObjectManager *mgr = objman_get_global();
     GameObject *pl = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
     if (idx < 0 || s <= 0.0f || !pl) return;
-    float k = s / 100.0f * sc;
-    float mx = (lo[0] + hi[0]) * 0.5f, my = (lo[1] + hi[1]) * 0.5f;
+    float k = s * g_map_zoom / 100.0f * sc;                       /* (1335) zoom */
+    float mx = (lo[0] + hi[0]) * 0.5f + g_map_pan[0] * sc, my = (lo[1] + hi[1]) * 0.5f + g_map_pan[1] * sc;   /* DC: screen y = pos.y - k*z, y down */
     GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
     glEnable(GL_SCISSOR_TEST);
     glScissor((GLint)lo[0], (GLint)(vp[3] - hi[1]), (GLsizei)(hi[0] - lo[0]), (GLsizei)(hi[1] - lo[1]));
@@ -1450,6 +1451,47 @@ static void pm_start_button(void)
  * "steht still". Hier steht dafuer der Anker selbst -- ist er ungleich 0,
  * laeuft gerade eine. */
 static int g_tabkey_prev;
+
+/* (1335) MAP tab view state, FUN_8c08ad90 (open) and the input block of the
+ * undiscovered function at 0x8c08821c (0x8c0886d8..0x8c0888a0), raw:
+ *   want -= btn(2) * 0.02; want += btn(4) * 0.02  -- pause pad set
+ *     (FUN_8c08dce8 mode 2, 0x8c08de9a): 2 = A, 4 = X; 0x8c14d79c
+ *   pan.x -= (axis 8 - axis 7) * 4; pan.y += (axis 9 - axis 10) * 4
+ *     -- 7..10 = the stick half axes 0x82..0x85; 0x8c245f5c / 0x8c245f60
+ *   FUN_8c08bdec 0x8c08c268: want clamped to [1/3, 3]; when it differs
+ *     from the current zoom 0x8c14d7a0 the pan is rescaled with it.
+ * Per drawn frame like the ROM (the menu counts frames, see pm_tab_keys).
+ * Keyboard stand-ins: '+' / '-' for X / A, the arrow keys for the stick.
+ * The Kreuz-down (button 14) branch that moves the centre 0x8c245e68 in a
+ * frame turned by 0x8c245f58 is not built. */
+static void pm_map_open(void) { g_map_zoom = g_map_want = 1.0f; g_map_pan[0] = g_map_pan[1] = 0.0f; }
+static void pm_map_keys(void)
+{
+    if (g_tab != PM_TAB_MAP) return;
+    int out = g_input.keys[SDL_SCANCODE_MINUS] || g_input.keys[SDL_SCANCODE_KP_MINUS]
+           || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+    int in  = g_input.keys[SDL_SCANCODE_EQUALS] || g_input.keys[SDL_SCANCODE_KP_PLUS]
+           || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
+    g_map_want += 0.02f * (float)(in - out);
+    float sx = g_input.gp_left_x, sy = -g_input.gp_left_y;          /* up = +1 */
+    if (g_input.keys[SDL_SCANCODE_LEFT])  sx = -1.0f;
+    if (g_input.keys[SDL_SCANCODE_RIGHT]) sx =  1.0f;
+    if (g_input.keys[SDL_SCANCODE_UP])    sy =  1.0f;
+    if (g_input.keys[SDL_SCANCODE_DOWN])  sy = -1.0f;
+    {   /* HH_PM_MAP_INPUT="zoom:sx:sy" -- a held input from the outside */
+        const char *e = getenv("HH_PM_MAP_INPUT"); float z = 0, a = 0, b = 0;
+        if (e && sscanf(e, "%f:%f:%f", &z, &a, &b) == 3) { g_map_want += 0.02f * z; sx = a; sy = b; }
+    }
+    g_map_pan[0] -= sx * 4.0f;
+    g_map_pan[1] += sy * 4.0f;
+    if (g_map_want > 3.0f) g_map_want = 3.0f;
+    else if (g_map_want < 1.0f / 3.0f) g_map_want = 1.0f / 3.0f;
+    if (g_map_want != g_map_zoom) {
+        float r = g_map_want / g_map_zoom;
+        g_map_pan[0] *= r; g_map_pan[1] *= r;
+        g_map_zoom = g_map_want;
+    }
+}
 
 static void pm_tab_keys(void)
 {
@@ -1968,6 +2010,7 @@ void pause_menu_tick(float dt)
         if (now) {
             /* Beim Oeffnen steht das Menue, es schiebt nicht. */
             g_anchor = 0.0f;
+            pm_map_open();                      /* (1335) FUN_8c08ad90 */
             if (!g_loaded) pause_menu_init(1);
         }
     }
@@ -1982,6 +2025,7 @@ void pause_menu_tick(float dt)
      * zaehlt Bilder... */
     pm_tab_keys();
     pm_data_keys();
+    pm_map_keys();                              /* (1335) */
     if (g_item_use_on) {
         /* (847) 0x8c08a134, after the menu's own pass: FUN_8c09e400(id)
          * fires event 17 at the nearest script that takes it; the menu

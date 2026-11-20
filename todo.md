@@ -72766,3 +72766,19 @@ Gefunden über die Liste „unerwähnte Aufrufziele“: FUN_8c05b810 aus FUN_8c0
   - FUN_8c0fea8c ist ein Verteiler nach Verhaltensklasse aiobj+0x28 (0 FUN_8c068330, 1 FUN_8c06b818, 2 FUN_8c06e2f4, 3 FUN_8c069c40, 4 FUN_8c05ec4c, 5 FUN_8c060e48, 6 FUN_8c062dec). Die größten unerwähnten Einträge FUN_8c069c40 (Gladiator) und FUN_8c060e48 (Adam2) gehören zu Bossen, die nur auf cd2 vorkommen (Gladiator in `SXX_AQ_MAIN.AHF`, cd2/AHFDATA). Außerhalb des Umfangs.
   - FUN_8c0fb18c, das erste im KI-Takt FUN_8c0fb6f0, wählt Faktoren nach der Alarmkategorie +0x4c8c (0 → 0, 1 → 0,7, 2 → 0,4 aus 0x8c0fb204/0c) und gibt sie über FUN_8c0fa578/FUN_8c0fa5dc weiter. Was es steuert, ist nicht gelesen. **Offen, Kandidat für einen eigenen Schritt.**
 - **Renderliste FUN_8c04dc12, Tiefe 3** (257 Funktionen, 15 unerwähnt): Kameraübergang FUN_8c0348a0 (seine Helfer FUN_8c032454/0323f4/0322d4/0322a4/032234; im Port ersetzt die Gleitfahrt), FUN_8c031ea0 (Teilobjekt eines Modells nach Namen), FUN_8c11c678 (Dokumentliste, n-ter sichtbarer Eintrag), FUN_8c0a7c14 (Vektor-Lerp). FUN_8c102d50, FUN_8c0d9358 und FUN_8c0c3bf4 sind leere Rümpfe. Nichts zu bauen.
+
+## (1355) FUN_8c0fb18c gelesen: KI-Wert ai+0xcc ist auf cd1 ohne Wirkung (nichts gebaut)
+
+Offener Kandidat aus (1354), roh gelesen (0x8c0fb18c..0x8c0fb3a2):
+- **Zielwert T:**
+  - Grundwert 0,7, wenn Gegnersatz +0xe8 und +0xec beide gesetzt sind.
+  - Sonst nach der Alarmkategorie +0x4c8c: 0 → 0, 1 → 0,2, 2 → 0,4, sonst 0,6.
+  - Wenn ai+0x12c == 0 und ai+0x11c == 53: T −= 0,2. Wenn ai+0x230 ≠ 0: T += 0,3.
+  - T −= clamp(max(|ai+0xa0|, ai+0x9c), 0, 0,2), danach klemmen auf 0..1.
+- **ai+0xcc** läuft auf T zu (FUN_8c0fa688), mit Rate 1/(fps/2 · 9) in beide Richtungen. fps 50/60 nach DAT_8c149f5c.
+- **Drehrest:** |wrap(ai+0x74 − ai+0x78)|, gedeckelt auf 6°·dt, normiert, auf 0,08 gedeckelt, mal 0,11. Damit geht es in FUN_8c0faf9c(ai, ·, 0,4), das ai+0xcc senkt (wie FUN_8c0fdf52 mit 0,15 bei Treffern).
+- **Leser von ai+0xcc** im Gegnercode:
+  - nur die Streuformel in FUN_8c067c94 (Zweig „1 − ai+0xcc·0,7“, nur bei negativem Waffenzeilen-Feld +0x0c). Laut (1083) ist das für Klasse 0 tot: Die Zeilen haben 1/4/2.
+  - FUN_8c10bf4c/FUN_8c10c266 lesen ein +0xcc einer anderen Struktur (Heldenbereich).
+  - Die Bossklassen 1/2 laufen über FUN_8c0fa92c, nicht über dieses Feld.
+- **Ergebnis:** Auf cd1 ändert der Wert nichts Sichtbares; nicht nachgebaut. Wer den Streuzweig einmal lebendig macht (cd2-Waffen?), findet hier die Quelle.

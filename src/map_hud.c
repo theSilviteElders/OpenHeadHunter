@@ -730,7 +730,8 @@ int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
  * fills it on open while FUN_8c030adc (bomb record +1) says armed --
  * FUN_8c08d114(1, FUN_8c030af6() = record+0x24, *0x8c245fd4 = MapTargetPrimary,
  * shown map, sub-object 0), then slot+0x18 = 1.  Nothing clears it but the
- * memset of FUN_8c08c52c (a map being created), so it stays after the run
+ * memset of FUN_8c08c52c (a map being created) -- and (1356) API[300]'s
+ * FUN_8c08d164(1) -- so it stays after the run
  * is disarmed.  FUN_8c08b014 draws it with the other slots > 0: angle
  * 0x8c245f58 + pi, sub-object 0 alone, the same size. */
 void map_hud_set_primary(int map, const float pos[3])
@@ -738,6 +739,15 @@ void map_hud_set_primary(int map, const float pos[3])
     MapIcon *ic = &g_icons[1];
     ic->used = 1; ic->arg3 = map; ic->x = pos[0]; ic->y = pos[2];
     ic->marker = 1; ic->kind = 1; ic->arg5 = 0;
+}
+
+/* (1356) FUN_8c08d164(i): `*(u32 *)(0x8c245c68 + i*0x20) = 0` -- the slot's
+ * used word.  Its only caller is FUN_8c08cfe0 (API[300]), for slots 0 and 1;
+ * so the (1337) note above ("nothing clears it but the memset") missed this
+ * one release. */
+void map_hud_release_icon(int slot)
+{
+    if (slot >= 0 && slot < MAP_ICON_MAX) g_icons[slot].used = 0;
 }
 
 int map_hud_draw_primary(int index, float ox, float oy, float k, float zoom, float sc, float jx, float jz)

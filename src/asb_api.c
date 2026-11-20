@@ -32135,7 +32135,7 @@ static void asb_radio_end(void)
      * Hier: Spur und Stimme aus -- Kamera gibt es keine eigene. */
     ui_text_stop_subtitle_track();
     pos_audio_stop_2d(0);
-    if (!getenv("HH_SND_MODE_OLD")) pos_audio_menu_pause(0, -1);   /* (1350) FUN_8c0d7918(0) */
+    if (!pos_audio_snd_mode_old()) pos_audio_menu_pause(0, -1);   /* (1350) FUN_8c0d7918(0) */
     radio_screen_hide();                                   /* (864) */
     screen_fade_start(0xff000000u, 8, 0);
     if (g_radio_mode_handle) { game_mode_pop(g_radio_mode_handle); g_radio_mode_handle = 0; }
@@ -32193,7 +32193,7 @@ static void asb_radio_play(asb_script_t *s, int h)
     }
     /* (858) die Szene selbst: blockierend in Modus 30 */
     if (!g_radio_live) {
-        if (!getenv("HH_SND_MODE_OLD")) pos_audio_menu_pause(1, -1);   /* (1350) FUN_8c0b3a68: FUN_8c0d7918(4) */
+        if (!pos_audio_snd_mode_old()) pos_audio_menu_pause(1, -1);   /* (1350) FUN_8c0b3a68: FUN_8c0d7918(4) */
         g_radio_live = 1;
         g_radio_dur = g_radio[h].b;
         g_radio_elapsed = 0.0f;

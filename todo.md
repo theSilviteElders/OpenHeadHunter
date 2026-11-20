@@ -72758,3 +72758,11 @@ Gefunden über die Liste „unerwähnte Aufrufziele“: FUN_8c05b810 aus FUN_8c0
 - Takt 260: der Treffer im Liegen bleibt ohne Wirkung (HP 45 bleibt), danach wieder 44, 43, …
 - Mit dem Kontrollarm kostet auch der Liegetreffer HP (44).
 - Regression 11/15/27: err=0.
+
+## (1354) Unerwähnte Aufrufziele unter Gegnertakt und Renderliste eingeordnet (ungebaut)
+
+`callees.py` mit neuen Wurzeln. Der Heldentakt FUN_8c103168 ist keine Ghidra-Funktion und fällt als Wurzel aus.
+- **Gegnertakt FUN_8c0582f4, Tiefe 3** (414 Funktionen, 67 unerwähnt):
+  - FUN_8c0fea8c ist ein Verteiler nach Verhaltensklasse aiobj+0x28 (0 FUN_8c068330, 1 FUN_8c06b818, 2 FUN_8c06e2f4, 3 FUN_8c069c40, 4 FUN_8c05ec4c, 5 FUN_8c060e48, 6 FUN_8c062dec). Die größten unerwähnten Einträge FUN_8c069c40 (Gladiator) und FUN_8c060e48 (Adam2) gehören zu Bossen, die nur auf cd2 vorkommen (Gladiator in `SXX_AQ_MAIN.AHF`, cd2/AHFDATA). Außerhalb des Umfangs.
+  - FUN_8c0fb18c, das erste im KI-Takt FUN_8c0fb6f0, wählt Faktoren nach der Alarmkategorie +0x4c8c (0 → 0, 1 → 0,7, 2 → 0,4 aus 0x8c0fb204/0c) und gibt sie über FUN_8c0fa578/FUN_8c0fa5dc weiter. Was es steuert, ist nicht gelesen. **Offen, Kandidat für einen eigenen Schritt.**
+- **Renderliste FUN_8c04dc12, Tiefe 3** (257 Funktionen, 15 unerwähnt): Kameraübergang FUN_8c0348a0 (seine Helfer FUN_8c032454/0323f4/0322d4/0322a4/032234; im Port ersetzt die Gleitfahrt), FUN_8c031ea0 (Teilobjekt eines Modells nach Namen), FUN_8c11c678 (Dokumentliste, n-ter sichtbarer Eintrag), FUN_8c0a7c14 (Vektor-Lerp). FUN_8c102d50, FUN_8c0d9358 und FUN_8c0c3bf4 sind leere Rümpfe. Nichts zu bauen.

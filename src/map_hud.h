@@ -159,6 +159,7 @@ float map_hud_scale(int index);
 /* (1336) FUN_8c08b014: the script icons (API[305]) of map `index`. */
 int   map_hud_draw_jack(int index, float px, float py, float zoom, float sc);   /* (1336) slot 0 */
 void  map_hud_set_primary(int map, const float pos[3]);   /* (1337) FUN_8c08ad90 slot 1, sticky */
+void  map_hud_release_icon(int slot);   /* (1356) FUN_8c08d164 */
 int   map_hud_draw_primary(int index, float ox, float oy, float k, float zoom, float sc, float jx, float jz);
 void  map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, float sc, float jx, float jz);   /* 0x8c245678[index], 0 when unplaced */
 /* FUN_8c08cc18 + FUN_8c08cb60 without the classification: reveal the

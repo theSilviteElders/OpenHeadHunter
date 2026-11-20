@@ -72782,3 +72782,30 @@ Offener Kandidat aus (1354), roh gelesen (0x8c0fb18c..0x8c0fb3a2):
   - FUN_8c10bf4c/FUN_8c10c266 lesen ein +0xcc einer anderen Struktur (Heldenbereich).
   - Die Bossklassen 1/2 laufen über FUN_8c0fa92c, nicht über dieses Feld.
 - **Ergebnis:** Auf cd1 ändert der Wert nichts Sichtbares; nicht nachgebaut. Wer den Streuzweig einmal lebendig macht (cd2-Waffen?), findet hier die Quelle.
+
+## (1356) API[300] wirkt: gibt Kartenplatz 1 (Hauptziel) frei und setzt den Klangmodus auf 0 (FUN_8c08cfe0)
+
+Gealterte Absage aus (564). Zwei ihrer Gründe sind durch eigene spätere Schritte überholt:
+- **Kartenplätze:** Seit (1337) belegt der Port Platz 1 (`map_hud_set_primary` beim Menüöffnen, solange die Bombe scharf ist). FUN_8c08d164(i) setzt nur das Belegtwort `0x8c245c68 + i·0x20` auf 0.
+  - Sein **einziger** Aufrufer ist FUN_8c08cfe0 (bsr-Scan: 0x8c08cfe4/cfea; kein Literal). Das ist API[300] (Literal 0x8c0265d8).
+  - Die Notiz aus (1337), „nichts außer dem memset von FUN_8c08c52c löscht ihn“, war also falsch und ist berichtigt.
+  - Platz 0 belegt der Port weiter nicht (Jack wird direkt gezeichnet); die Freigabe ist dort harmlos.
+- **Klangmodus:** Seit (1348) gibt es ihn; FUN_8c0d7918(0) = `pos_audio_set_mode(0)`.
+- **Weiter ohne Gegenstück:**
+  - DAT_8c14b738 (der Port leitet „Menü offen“ aus Modus 2 ab);
+  - _DAT_8c245f70 (kein Leser);
+  - DAT_8c151490 (Filofax, auf dem DC leer).
+
+**Gebaut:**
+- `map_hud_release_icon()`; api_300 ruft es für die Plätze 0/1 und setzt den Klangmodus auf 0.
+- `HH_API300_OLD=1` = alt.
+- Sonde `HH_API300_AT=<Logiktakt>`. Der Takt steht im Menü still.
+
+**Korpus:** 15 cd1-Skripte rufen API[300], meist in Ereignis-Handlern: HQ-Medaillon (847), S22_GS ×5, Schiff, Labor, Bank, Mall-Kanal. In den ersten 40 s der Testlevel 11/12/27/30/71/73/78 feuert keiner.
+
+**Gemessen** in S52_FA (78): Menü bei Bild 300 auf, bei 400 zu, API[300] bei Takt 340.
+- Belegte Plätze 9 → 8: Das Hauptziel ist frei.
+- Mit `HH_API300_OLD=1` kein Aufruf.
+- Vor dem ersten Öffnen (Takt 300) 8 → 8: noch kein Hauptziel.
+- Sichtbar wird das nach dem Entschärfen: Das Menü setzt Platz 1 nur bei scharfer Bombe neu. Bisher blieb das alte Hauptziel bis zur nächsten Karte stehen.
+- Regression 11/15/27: err=0. Balken 3 steigt um eins.

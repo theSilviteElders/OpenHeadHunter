@@ -10371,6 +10371,7 @@ int asb_enemy_stun_hit(int obj_slot, const float vel[3])
     return 1;
 }
 
+static void api_300(asb_script_t *s);   /* (1356) Sonde */
 static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front);   /* (1122) */
 static int  asb_enemy_flinch_on(void);
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
@@ -14432,6 +14433,11 @@ void asb_enemy_tick(void)
         }
     }
     asb_api185_probe();          /* (779) HH_API185_TEST */
+    {   /* (1356) HH_API300_AT=<takt>: API[300] einmal ausfuehren */
+        static int at = -2, tk = 0;
+        if (at == -2) { const char *v = getenv("HH_API300_AT"); at = v ? atoi(v) : -1; }
+        if (at >= 0 && ++tk == at) api_300(NULL);
+    }
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         AsbEnemySpawn *e = &g_enemy_spawns[i];
         {
@@ -20561,11 +20567,27 @@ static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4  clear_ingame_menu_
      *     the two calls would add statements that provably cannot change
      *     anything -- see map_hud.h's icon-table block.
      *
-     * INERT: geprueft 2026-09-08 (todo.md 564). Die Begruendung darueber
-     * geht die sechs Anweisungen einzeln durch und war schon vollstaendig;
-     * ihr fehlte nur diese Marke, damit `tools/stale_refusals.py` sie nicht
-     * beim naechsten Durchgang wieder vorlegt. */
+     * (1356) DIE ABSAGE IST GEALTERT, zwei der Gruende gelten nicht mehr:
+     *   - seit (1337) belegt der Port Platz 1 (map_hud_set_primary, beim
+     *     Oeffnen des Menues, solange die Bombe scharf ist) -- und dieser
+     *     Aufruf ist der EINZIGE, der ihn wieder freigibt (FUN_8c08d164 hat
+     *     keinen anderen Aufrufer, bsr- und Literalscan).  Platz 0 belegt
+     *     der Port weiterhin nicht (Jack wird direkt gezeichnet).
+     *   - seit (1348) gibt es den Klangmodus (positional_audio.c, Schicht je
+     *     Quelle); FUN_8c0d7918(0) ist pos_audio_set_mode(0).
+     * Weiter ohne Gegenstueck: DAT_8c14b738 (Menue offen; der Port leitet
+     * es aus Modus 2 ab), _DAT_8c245f70 (kein Leser im Port), DAT_8c151490
+     * (Filofax, auf dem DC leer).  HH_API300_OLD=1 = alt (nichts). */
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_API300_OLD"); old = (v && v[0] == '1'); }
+    if (old) return;
     (void)s;
+    int n0 = map_hud_icon_count(), m0 = pos_audio_get_mode();
+    map_hud_release_icon(0);
+    map_hud_release_icon(1);
+    pos_audio_set_mode(0);
+    fprintf(stderr, "[asb] API[300] Menuezustand geloescht: belegte Kartenplaetze %d -> %d, Klangmodus %d -> 0\n",
+            n0, map_hud_icon_count(), m0);
 }
 
 static void api_301(asb_script_t *s)   /* [301] unlock_database_document(doc_id) — FUN_8c0265dc -> FUN_8c11b82c(id,1)/FUN_8c0835e8(id,1) */

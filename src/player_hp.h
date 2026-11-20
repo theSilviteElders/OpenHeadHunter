@@ -27,6 +27,7 @@
  */
 
 void  player_hp_init(void);
+void  player_hp_draw_menu(void);   /* (1352) FUN_8c07d808 from the pause pages */
 
 /* Apply damage (positive) and return the health left. Clamped at 0. */
 float player_hp_damage(float amount);

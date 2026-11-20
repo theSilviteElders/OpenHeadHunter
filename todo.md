@@ -72704,3 +72704,27 @@ Gefunden über die Liste „unerwähnte Aufrufziele“ (Hauptschleife, Tiefe 4):
   - Aufwecken → 4 (die Atmo läuft, die Welt bleibt still);
   - erneut 5 → B schließt (0, 2 fortgesetzt) → im nächsten Bild wieder 5.
 - Regression 11/15/27: err=0.
+
+## (1352) Pausenmenü zeigt Jacks HP-Leiste (FUN_8c07e670/FUN_8c07cb8e/FUN_8c07cc80 + FUN_8c07d808 aus den Reiterzeichnern)
+
+Weitere Aufrufe aus Öffnen und Schließen (FUN_8c08a434/FUN_8c08a948), gegen den Port geprüft. Zur offenen Frage aus (1348): Beide rufen keine Musikfunktion (FUN_8c02e4xx/FUN_8c09fxxx); die Musik läuft im Menü also weiter, wie im Port.
+
+**ROM:**
+- Öffnen: `_DAT_8c2444ac = FUN_8c07e670()`, das ist Satz 1 (0x8c2437e0, hud_ah) +0x40 == 2, „Ziel sichtbar“. Danach FUN_8c07cb8e(2) = FUN_8c07cb60(2, Satz 1): sofort sichtbar.
+- Schließen: Wenn `_DAT_8c2444ac == 0`, folgt FUN_8c07cc80(2, 0) = FUN_8c07cc50(r4 = 2, r5 = 0, r6 = Satz 1), also sofort verborgen (roh gelesen, r5 bleibt ungenutzt).
+- Die Reiterzeichner rufen FUN_8c07d808 selbst, nach ihrer Seite und damit über dem Menü: FUN_8c08bdec (MAP) und FUN_8c0854c0 (ITEM) nur bei stehendem Anker, FUN_8c0866a4 (DATA) und FUN_8c087998 (STAT) immer.
+
+**Port vorher:** Die HP-Leiste fehlte im Menü. Das HUD-Overlay schweigt in Modus 2 (`game_mode_world_hud()`), und das Menü deckte es ohnehin.
+
+**Gebaut:**
+- `hud_gauge_target_shown()`.
+- `pm_gauge_open/close()` (Zeigen/Verbergen mit „sofort“).
+- `player_hp_draw_menu()`: der Zeichenrumpf ohne Welt-HUD-Sperre, nach dem Textpass des Menüs mit derselben Reiter/Anker-Regel.
+- `HH_PM_GAUGE_OLD=1` = nichts davon.
+- Ein eigener Fehler nebenbei: Mein erster Kontrollarm reagierte schon auf eine leere Variable (`getenv() != NULL`). Jetzt wird auf `'1'` geprüft.
+
+**Gemessen** in S52_FA, DATA/Objective, Menü per Sonde bei Bild 300:
+- Beim Öffnen ist Satz 1 aktiv und gezeichnet, Alpha 1.
+- Im Bild steht unten rechts „JACK WADE“ mit A/H-Balken, Waffe und Munition. Mit dem Kontrollarm fehlt die Leiste.
+- Bild: `docs/pm_hp_gauge_1352.png` (links neu, rechts alt).
+- Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.

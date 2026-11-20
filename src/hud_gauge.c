@@ -158,6 +158,13 @@ static const HudGauge *rec(int slot)
 }
 
 int hud_gauge_enabled(int slot) { const HudGauge *g = rec(slot); return g && g->enabled; }
+/* (1352) FUN_8c07e670: record 1's +0x40 == 2 (the target is SHOWN). */
+int hud_gauge_target_shown(int slot)
+{
+    const HudGauge *g = rec(slot);
+    return g && g->target == GAUGE_SHOWN;
+}
+
 int hud_gauge_drawn(int slot)
 {
     /* FUN_8c07d338's own gate: draw unless the record is stably hidden. */

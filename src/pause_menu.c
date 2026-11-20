@@ -26,6 +26,8 @@
 #include "save_game.h"
 #include "map_hud.h"
 #include "seq_puzzle.h"
+#include "hud_gauge.h"
+#include "player_hp.h"
 #include "positional_audio.h"
 
 #include <GL/gl.h>
@@ -1098,6 +1100,7 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
                 idx, s, lo[0], hi[0], lo[1], hi[1], pl->pos[0], pl->pos[2]); }
 }
 
+static int pm_gauge_old(void);
 static void pause_menu_draw(void)
 {
     int vw = 0, vh = 0, i;
@@ -1347,6 +1350,19 @@ static void pause_menu_draw(void)
     glBindTexture(GL_TEXTURE_2D, 0);
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    /* (1352) FUN_8c07d808 from the page drawers, after the page: MAP and
+     * ITEM only with the anchor at rest, DATA and STAT always. */
+    if (!pm_gauge_old() && (g_tab == PM_TAB_DATA || g_tab == PM_TAB_STAT || g_anchor == 0.0f))
+        player_hp_draw_menu();
+    glMatrixMode(GL_PROJECTION); glPushMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix();
+
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
 
     /* Einmal je Lauf, und zwar UNBEDINGT: eine Zeile, die nur bei
      * gezeichneten Widgets kaeme, macht "gar nicht gerufen" von "mit
@@ -1505,6 +1521,26 @@ static int pm_sound_old(void)
     if (v < 0) { const char *e = getenv("HH_PM_SOUND_OLD"); v = (e && e[0] == '1'); }
     return v;
 }
+/* (1352) FUN_8c08a434: _DAT_8c2444ac = FUN_8c07e670() (the HP gauge,
+ * record 1 at 0x8c2437e0, is already showing), then FUN_8c07cb8e(2) -- shown
+ * at once; FUN_8c08a948: unless it was showing, FUN_8c07cc80(2, 0) -- hidden
+ * at once.  The menu always shows Jack's gauge.  HH_PM_GAUGE_OLD=1 = not. */
+static int g_pm_gauge_was;
+static int pm_gauge_old(void) { const char *e = getenv("HH_PM_GAUGE_OLD"); return e && e[0] == '1'; }
+static void pm_gauge_open(void)
+{
+    if (pm_gauge_old()) return;
+    g_pm_gauge_was = hud_gauge_target_shown(1);
+    hud_gauge_show(1, 2);
+    fprintf(stderr, "[pause] HP-Leiste gezeigt (vorher %s; Satz 1 aktiv %d, gezeichnet %d, Alpha %.2f)\n",
+            g_pm_gauge_was ? "sichtbar" : "verborgen", hud_gauge_enabled(1), hud_gauge_drawn(1), hud_gauge_alpha(1));
+}
+static void pm_gauge_close(void)
+{
+    if (pm_gauge_old()) return;
+    if (!g_pm_gauge_was) hud_gauge_hide(1, 2);
+}
+
 static void pm_sound_open(void)
 {
     if (pm_sound_old()) return;
@@ -1523,6 +1559,7 @@ static void pm_sound_close(void)
 static void pm_close(const char *why)
 {
     pm_sound_close();                        /* (1348) */
+    pm_gauge_close();                        /* (1352) */
     hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
     game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
     fprintf(stderr, "[pause] zu (%s) -- Modus zurueck auf %d\n", why, game_mode_get());
@@ -1593,6 +1630,7 @@ static void pm_start_button(void)
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
         pm_sound_open();                         /* (1348) */
+        pm_gauge_open();                         /* (1352) */
         inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
         g_item_state = 0;                        /* (836) */
         g_prev_model = NULL;                     /* (845) FUN_8c08a434: _DAT_8c246074 = 0 */

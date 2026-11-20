@@ -53,6 +53,7 @@ int  hud_gauge_rom_rules(void);                                         /* (1148
 
 /* Read side, by script slot (0, 1, 3). */
 int         hud_gauge_enabled(int slot);
+int         hud_gauge_target_shown(int slot);   /* (1352) FUN_8c07e670 */
 int         hud_gauge_drawn(int slot);      /* enabled and not stably hidden */
 float       hud_gauge_alpha(int slot);
 float       hud_gauge_x(int slot);

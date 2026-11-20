@@ -234,7 +234,7 @@ static void acm_begin(void)
         /* (1349) FUN_8c04ad62(szene, 1), Spurart 4: FUN_8c0d7918(4) --
          * die Weltemitter ruhen, solange die Tonspur laeuft; beim
          * Verlassen FUN_8c0d7918(0).  HH_SND_MODE_OLD=1 = nicht. */
-        if (!getenv("HH_SND_MODE_OLD")) { pos_audio_menu_pause(1, -1); g_world_held = 1; }
+        if (!pos_audio_snd_mode_old()) { pos_audio_menu_pause(1, -1); g_world_held = 1; }
         break;   /* eine Tonspur je Szene -- 50 von 50 im Korpus */
     }
     fprintf(stderr, "[acm] Start '%s%s': %u Bilder = %.1f s, %d Spuren\n",

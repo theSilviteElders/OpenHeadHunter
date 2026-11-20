@@ -60,6 +60,7 @@ void pos_audio_menu_pause(int on, int keep);   /* = pos_audio_set_mode(on ? 4 : 
  * (the mode they were started under) is below it hold. */
 void pos_audio_set_mode(int mode);
 int  pos_audio_get_mode(void);
+int  pos_audio_snd_mode_old(void);
 
 
 /* ---------------------------------------------------------------------

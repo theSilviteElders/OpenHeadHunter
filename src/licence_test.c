@@ -61,7 +61,7 @@ static void result_mode(int on)
 {
     /* (1350) FUN_8c093d40: FUN_8c0d7918(4) / (0) -- the world's emitters
      * hold while the result panel is up.  HH_SND_MODE_OLD=1 = not. */
-    int snd = !getenv("HH_SND_MODE_OLD");
+    int snd = !pos_audio_snd_mode_old();
     if (on) {
         if (snd) pos_audio_menu_pause(1, -1);
         g.saved_mode = game_mode_get();

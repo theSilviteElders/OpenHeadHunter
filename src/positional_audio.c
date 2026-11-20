@@ -466,6 +466,9 @@ int pos_audio_emitter_playing(int handle)
  * a source was started under -- the menu's own sounds start under 4 and so
  * play in the menu but hold under the dimmer's 5, like the ROM's. */
 int  pos_audio_get_mode(void) { return s_snd_mode; }
+/* HH_SND_MODE_OLD=1: cutscene, radio, licence result and Game Over leave the
+ * sound mode alone (1349)/(1350). */
+int  pos_audio_snd_mode_old(void) { const char *e = getenv("HH_SND_MODE_OLD"); return e && e[0] == '1'; }
 void pos_audio_set_mode(int mode)
 {
     s_snd_mode = mode;

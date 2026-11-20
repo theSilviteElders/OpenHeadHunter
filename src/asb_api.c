@@ -10336,12 +10336,30 @@ static void asb_enemy_die(int idx, int variant)
     asb_room_note_enemy_down(handle);
 }
 
+/* (1353) FUN_8c05d57c: state byte +0xd is 4 (falling, FUN_8c0de018 Fall_Down),
+ * 5 (on the ground -- knocked down or dead) or 0x18.  The hit path
+ * FUN_8c05b28c, the stun FUN_8c05b558 and the lock-on bias FUN_8c05b810
+ * (-100 on the target record's +0xc, so the score clamps to 0) all skip such
+ * an enemy.  The port's `lying` spans the same window (set where Fall_Down
+ * starts, cleared where Get_Up -- state 7/6 in FUN_8c0de1a0 -- begins).
+ * HH_ENEMY_DOWN_OLD=1 = only the dead are skipped, as before. */
+static int enemy_down(const AsbEnemySpawn *e)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_DOWN_OLD"); old = (v && v[0] == '1'); }
+    return e->dead || (!old && e->lying);
+}
+int asb_enemy_on_ground(int idx)
+{
+    return (idx >= 0 && idx < g_enemy_spawn_count) ? enemy_down(&g_enemy_spawns[idx]) : 0;
+}
+
 int asb_enemy_stun_hit(int obj_slot, const float vel[3])
 {
     int idx = asb_enemy_index_for_object(obj_slot);
     if (idx < 0) return 0;
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
-    if (e->dead) return 1;                     /* FUN_8c05d57c: kein Treffer im Zustand 5 */
+    if (enemy_down(e)) return 1;               /* FUN_8c05d57c: kein Treffer in 4/5/0x18 (1353) */
     if (vel) { memcpy(e->shot_dir, vel, sizeof(e->shot_dir)); e->shot_dir_valid = 1;
                memcpy(e->hit_dir, vel, sizeof(e->hit_dir)); e->hit_dir_valid = 1; }
     e->fall_heavy = 0;
@@ -10360,7 +10378,10 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
     int idx = asb_enemy_index_for_object(obj_slot);
     if (idx < 0) return 0;
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
-    if (e->dead) return 0;                     /* FUN_8c05d57c: state 5 takes no hits */
+    if (enemy_down(e)) {                       /* FUN_8c05d57c: states 4/5/0x18 take no hits (1353) */
+        if (!e->dead) fprintf(stderr, "[asb] enemy %d liegt -- Treffer ohne Wirkung (FUN_8c05d57c)\n", idx);
+        return 0;
+    }
     if (e->ai_override[0]) return 1;           /* (921) FUN_8c05b28c 0x8c05b2d0: +0x4d14 -> rts */
     int handle = ASB_ENEMY_HANDLE_BASE + idx;
     asb_manager_dispatch_all(g_asb_manager, 0x21, (uint32_t)handle, (uint32_t)variant);
@@ -14401,7 +14422,13 @@ void asb_enemy_tick(void)
                 asb_enemy_stun_hit(g_enemy_spawns[who].object, v);
             } else
             if (hp && variant == 2) asb_enemy_blast_from(g_enemy_spawns[who].object, getenv("HH_BLAST_TEST_DMG") ? (float)atof(getenv("HH_BLAST_TEST_DMG")) : 40.0f, hp->pos);   /* (941) Explosion; (1016) > 30 = Sturz */
-            else if (hp) asb_enemy_hit(g_enemy_spawns[who].object, 1.0f, variant, hp->pos);
+            else if (hp && variant == 4 && tick == at)                               /* (1353) :4 = erst Sturz (Explosion 35), */
+                asb_enemy_blast_from(g_enemy_spawns[who].object, 35.0f, hp->pos);    /* dann normale Treffer */
+            else if (hp) {
+                int hit = asb_enemy_hit(g_enemy_spawns[who].object, 1.0f, variant == 4 ? 1 : variant, hp->pos);
+                if (variant == 4) fprintf(stderr, "[hit-test] Takt %d: Treffer auf Gegner %d -> %d (liegt %d, HP %.0f)\n",
+                                          tick, who, hit, g_enemy_spawns[who].lying, g_enemy_spawns[who].hp);
+            }
         }
     }
     asb_api185_probe();          /* (779) HH_API185_TEST */

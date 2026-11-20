@@ -184,7 +184,7 @@ static void score_pass(const GameObject *hero, float aim)
         int score = 0;
         int ei = asb_enemy_index_for_object(owner);
         if (en && o && (o->flags & OBJ_FLAG_VISIBLE) && (o->flags & OBJ_FLAG_ACTIVE) &&
-            !(ei >= 0 && asb_enemy_is_dead(ei))) {       /* 0x8c10dbc4: dying -- here dead */
+            !(ei >= 0 && asb_enemy_on_ground(ei))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
             float T[3] = { o->pos[0], o->pos[1] + hgt, o->pos[2] };
             float r[3];
             look_at_euler(E, T, r);

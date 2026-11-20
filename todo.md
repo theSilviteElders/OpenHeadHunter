@@ -72728,3 +72728,33 @@ Weitere Aufrufe aus Öffnen und Schließen (FUN_8c08a434/FUN_8c08a948), gegen de
 - Im Bild steht unten rechts „JACK WADE“ mit A/H-Balken, Waffe und Munition. Mit dem Kontrollarm fehlt die Leiste.
 - Bild: `docs/pm_hp_gauge_1352.png` (links neu, rechts alt).
 - Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.
+
+## (1353) Liegende Gegner nehmen keine Treffer und sind kein Ziel (FUN_8c05d57c, FUN_8c05b810)
+
+Gefunden über die Liste „unerwähnte Aufrufziele“: FUN_8c05b810 aus FUN_8c0582f4 (Gegnertakt).
+
+**ROM, roh bzw. aus Ghidra gelesen:**
+- FUN_8c05b810 geht je Bild über alle Gegner (Satzbreite 0x4d3c) und pflegt ihren Zielsatz (obj+0x1ec, angelegt von FUN_8c0e6084: +0 Klasse, +4 an, +8 Publikum, **+0xc Bias = 0**, +0x10 Objekt, +0x14/+0x18 Reichweite/Gewicht).
+  - +4 = Gegnerhandle, solange HP > 0 und Zustand +0xd ≠ 0x18, sonst 0.
+  - +0xc = −100, wenn FUN_8c05d57c zutrifft, sonst 0.
+- Die Zielbewertung FUN_8c10dad4 addiert +0xc auf die Punkte und klemmt auf 0..100 (0x8c10de60..de82). Ein Gegner mit −100 ist also nie Ziel.
+- FUN_8c05d57c ist „Zustand +0xd ∈ {4, 5, 0x18}“. Opcode-Scan der `mov.b r0,@(13,rn)`-Schreiber:
+  - 4 = Sturz läuft (FUN_8c0de018, Ausführer von Fall_Down, 0x8c0de088);
+  - 5 = am Boden (0x8c0de04a nach dem Sturzclip, 0x8c0df174 im Tod);
+  - Get_Up (FUN_8c0de1a0) setzt 7, dann 6;
+  - Den Schreiber von 0x18 findet dieser Scan nicht.
+- FUN_8c05b28c (Treffer) und FUN_8c05b558 (Betäubung) tun bei FUN_8c05d57c ≠ 0 nichts. Die Explosion FUN_8c05b70a fragt es nicht ab.
+
+**Port vorher:** Nur `dead` sperrte Treffer und Ziel; ein niedergeschlagener Gegner nahm Schaden und war Ziel.
+
+**Gebaut:**
+- `enemy_down()` = `dead || lying`. `lying` deckt dasselbe Fenster ab: gesetzt beim Sturz, gelöscht beim Beginn von Get_Up.
+- Benutzt in `asb_enemy_hit`, `asb_enemy_stun_hit` und über `asb_enemy_on_ground()` in `hero_target.c`.
+- `HH_ENEMY_DOWN_OLD=1` = nur Tote.
+- Sonde `HH_HIT_ENEMY=<Takt>:<Gegner>:4`: erst Explosion 35 (Sturz), dann alle 60 Takte ein normaler Treffer.
+
+**Gemessen** (Index 15, Gegner 0, Takt 200):
+- Sturz „Pass_out, liegt 32 Takte“.
+- Takt 260: der Treffer im Liegen bleibt ohne Wirkung (HP 45 bleibt), danach wieder 44, 43, …
+- Mit dem Kontrollarm kostet auch der Liegetreffer HP (44).
+- Regression 11/15/27: err=0.

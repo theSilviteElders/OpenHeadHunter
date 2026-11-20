@@ -1675,7 +1675,10 @@ static void pm_start_button(void)
                 pause_menu_set_data_submode(PM_DATA_OBJECTIVE);
                 fprintf(stderr, "[pause] neues Ziel %d ('%s') -- DATA/Objective\n",
                         pend, objectives_name(pend) ? objectives_name(pend) : "-");
-                if (getenv("HH_PAUSEMENU_TAB")) pm_force_tab();   /* Sonde gewinnt (1358) */
+                {   /* Sonde gewinnt (1358); pm_force_tab() wirkt nur einmal */
+                    const char *te = getenv("HH_PAUSEMENU_TAB");
+                    if (te && *te >= '0' && *te <= '3') g_tab = (PmTab)(*te - '0');
+                }
             }
         }
         fprintf(stderr, "[pause] auf -- Modus %d gemerkt\n", g_saved_mode);

@@ -72888,4 +72888,8 @@ Offen seit (397)/(398): Der Auswerter der COLA-Zeitfelder war nicht gefunden. Ge
 - Menü bei Bild 300 auf, bei 500 zu: Bildzähler 250 → 150 zurück.
 - Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.
 
-**Nicht gemessen:** das Pulsieren im MAP-Bild selbst. Die Sonde öffnet bei einem neuen Ziel auf DATA; `HH_PAUSEMENU_TAB` gewinnt jetzt im Code, im Lauf blieb es trotzdem DATA. Offen.
+**Nachtrag, im Bild gemessen:** Die Reiter-Sonde wirkte nicht, weil `pm_force_tab()` nur einmal greift. Jetzt setzt `HH_PAUSEMENU_TAB` den Reiter auch nach „neues Ziel“ direkt.
+- `MapTargetJack` hat eine Bank mit einer Farbe, Schleife, `ffffffff` ↔ `ff6e6e87`, je 15 Spielbilder.
+- Mittlere Helligkeit der Markerstelle in Bild 440/455/470: (145,145,155), (121,121,136), (163,163,169).
+- Mit `HH_COLA_ANIM=0` jedes Mal (198,198,198).
+- Bild: `docs/map_marker_pulse_1358.png` (drei Zeitpunkte neu, rechts alt).

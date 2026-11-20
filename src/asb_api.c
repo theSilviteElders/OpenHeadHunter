@@ -10371,7 +10371,7 @@ int asb_enemy_stun_hit(int obj_slot, const float vel[3])
     return 1;
 }
 
-static void api_300(asb_script_t *s);   /* (1356) Sonde */
+static void asb_menu_state_clear(void);   /* (1356) API[300], auch fuer die Sonde */
 static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front);   /* (1122) */
 static int  asb_enemy_flinch_on(void);
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
@@ -14436,7 +14436,7 @@ void asb_enemy_tick(void)
     {   /* (1356) HH_API300_AT=<takt>: API[300] einmal ausfuehren */
         static int at = -2, tk = 0;
         if (at == -2) { const char *v = getenv("HH_API300_AT"); at = v ? atoi(v) : -1; }
-        if (at >= 0 && ++tk == at) api_300(NULL);
+        if (at >= 0 && ++tk == at) asb_menu_state_clear();
     }
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         AsbEnemySpawn *e = &g_enemy_spawns[i];
@@ -20582,6 +20582,10 @@ static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4  clear_ingame_menu_
     if (old < 0) { const char *v = getenv("HH_API300_OLD"); old = (v && v[0] == '1'); }
     if (old) return;
     (void)s;
+    asb_menu_state_clear();
+}
+static void asb_menu_state_clear(void)
+{
     int n0 = map_hud_icon_count(), m0 = pos_audio_get_mode();
     map_hud_release_icon(0);
     map_hud_release_icon(1);

@@ -831,6 +831,18 @@ typedef struct {
     int       cola_width;     /* A == Zahl der ARGB-Eintraege des Objekts */
     int       cola_group;     /* +0xec -- die Ausloeser-Id                */
     int       cola_level;     /* zuletzt gesetzte Stufe, -1 = keine       */
+    /* (1357) Die ZEITSTEUERUNG des COLA-Satzes (FUN_8c0bade4 Fall 0x18,
+     * ausgewertet von FUN_8c113f14 je gezeichnetem Objekt):
+     *   +0x08[i] flag (0 = springen statt mischen), +0x48[i] Uebergang,
+     *   +0x88[i] Haltezeit, je Zustand i < n (Platz fuer 16);
+     *   +0xc8 Schleife, +0xcc Pingpong, +0xd0 an Ausloeser gebunden,
+     *   +0xd8 Endzeit, +0xe0 Start, +0xe4 Periode, +0xf0 Stufe (s8). */
+    int       cola_n;
+    uint16_t  cola_flag[16], cola_trans[16], cola_dwell[16];
+    uint8_t   cola_loop, cola_pp, cola_gated, cola_armed;
+    int       cola_frame;     /* Kopfwort 8: Startstufe + 9, 0 = keine    */
+    int32_t   cola_start, cola_end, cola_period;
+    int       cola_cur;       /* +0xf0, -1 = noch keine Zeile geschrieben */
 
     /* ASLF -- the object type's own SCRIPT LIST, and the reason the game's
      * prop scripts ever run.
@@ -958,6 +970,7 @@ void aob_bone_table_sync(const AOBModel *model);
  * dahinter, oder -1, wenn der Block nicht in den Puffer passt. Siehe (395),
  * (397) und (404). */
 int  aob_skip_cola(const uint8_t *data, int offset, int end);
+uint32_t aob_game_clock(void);   /* (1357) DAT_8c14a218, Spielbilder */
 int  aob_skip_uvan(const uint8_t *data, int offset, int end);
 
 /* ACHTUNG, geaendert in (405): der Rueckgabewert heisst "geparst", nicht

@@ -72809,3 +72809,52 @@ Gealterte Absage aus (564). Zwei ihrer Gründe sind durch eigene spätere Schrit
 - Vor dem ersten Öffnen (Takt 300) 8 → 8: noch kein Hauptziel.
 - Sichtbar wird das nach dem Entschärfen: Das Menü setzt Platz 1 nur bei scharfer Bombe neu. Bisher blieb das alte Hauptziel bis zur nächsten Karte stehen.
 - Regression 11/15/27: err=0. Balken 3 steigt um eins.
+
+## (1357) COLA-Farbbänke laufen über die Zeit (FUN_8c113f14); API[423]/[424] starten sie (FUN_8c114b42)
+
+Offen seit (397)/(398): Der Auswerter der COLA-Zeitfelder war nicht gefunden. Gefunden über die Literalpool-Suche nach dem Spielbildzähler `0x8c14a218` (40 Stellen, zwei davon in FUN_8c113f14).
+
+**Aufrufer:** die Statikobjekt-Zeichner FUN_8c0c3fa4/FUN_8c0c503c/FUN_8c0c57ec, je Bild mit (Satz, Farbfeld obj+0x2c). Alle Schritte stehen roh gelesen (0x8c113f14..0x8c114600) in `asw_loader.c` über `cola_eval()`.
+
+**Satz** (FUN_8c0bade4 Fall 0x18, Kopf u16):
+- A, n, +0xdc, +0xc8 **Schleife**, +0xcc **Pingpong**, +0xd0 **an Auslöser gebunden**, +0xec Id, Startstufe+9.
+- Je Zustand: Flag (+0x08), **Übergang** (+0x48), **Haltezeit** (+0x88).
+
+**Lader FUN_8c114a14:**
+- Start = jetzt, Stufe −1, Periode = Σ(Übergang + Halt).
+- Bei Pingpong ist Übergang[0] = 0.
+- Ungebunden: Auslöser `0x8c2e31cc[id]` = 1, dasselbe Feld wie API[423]/[425].
+
+**Auswerter:**
+- Gebunden und Auslöser aus → nichts.
+- Endzeit +0xd8 vorbei → gebunden, Auslöser aus.
+- Ohne Schleife steht er nach einer Periode (bei Pingpong nach zwei).
+- Sonst rem = t mod P:
+  - vorwärts je Zustand k: rem ≤ Übergang[k] → Mischung (k−1 → k, Gewicht rem/Übergang); danach Haltezeit → Zustand k steht.
+  - Pingpong in der zweiten Hälfte rückwärts.
+- Ein stehender Zustand oder Flag 0 kopiert die Zeile k+1, wenn sie nicht schon die letzte war (+0xf0). Gemischt wird je Kanal ARGB, abgeschnitten.
+
+**Rundruf FUN_8c114b42(id, w):**
+- Jede Bank der Id → FUN_8c114954(Stufe w − 10): Start zurückgerechnet, Endzeit = Start + P (Pingpong 2P), bei Schleife 0.
+- API[423] (FUN_8c114abc) ruft ihn mit 10 (= Stufe 0).
+- API[424] mit dem Skriptwert. Die Absage von API[424] ist gealtert: Die „Unterobjekte mit Verweisfeld“ sind diese Bänke.
+- Der zweite Lauf über die Bereichsobjekte (`_DAT_8c270df8`, Typ 3) hat kein Gegenstück.
+
+**Umfang cd1** (Dateiscan aller ASW):
+- 1084 Bänke, davon 613 Schleife/ungebunden und 444 gebunden.
+- Die meisten in S48_HQ_3 (422), S05_LAB (321), S28_30_HQ_4 (151), S27_HQ_3 (101).
+
+**Gebaut:**
+- Zeitfelder in `AOBModel` (`cola_n/flag/trans/dwell/loop/pp/gated/...`), `cola_arm/cola_phase/cola_eval`.
+- `asw_cola_tick()` vor `objman_render_all()`, `asw_cola_broadcast()`.
+- Uhr `aob_game_clock()` = die TEXA-Uhr (Spielbilder).
+- `asb_trigger_enable()`.
+- `HH_COLA_ANIM=0` = alt (Farben stehen), `HH_COLA_TRACE`.
+- Der Port stempelt den Start beim ersten Auswerten statt beim Laden.
+
+**Gemessen** in S05_LAB (11), Fluchtkorridor:
+- 321 Bänke im Takt. Die häufigste Bank (46×) hat zwei Zustände mit je 5 Spielbildern Übergang, `ff132d34` ↔ `ff331313`.
+- Mittlere Wandfarbe je 10 Renderbilder: (44,20,20) ↔ (19,43,49), dazwischen gemischt (34,29,32) bei 204 und (29,34,38) bei 206. Das ist ein roter Alarmpuls mit 3 Hz.
+- Mit dem Kontrollarm bleibt der Korridor türkis.
+- Bild: `docs/cola_anim_1357.png`.
+- Regression 11/15/27: err=0. HQ (27), S22_GS (12) und S52_FA (78) laufen ohne Fehler.

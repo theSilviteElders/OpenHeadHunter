@@ -3819,6 +3819,7 @@ static void level_scene_render(void)
      * Kameramatrix gebildet; `objman_render_all()` fragt ihn je Objekt. */
     camera_frustum_update();
     camera_frustum_selftest();
+    asw_cola_tick();            /* (1357) FUN_8c113f14: COLA-Farbbaenke ueber die Zeit */
     objman_render_all(objman_get_global());
     asb_emitters_render();      /* (763) die laufenden Partikelemitter */
 }

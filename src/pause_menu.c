@@ -28,6 +28,7 @@
 #include "seq_puzzle.h"
 #include "hud_gauge.h"
 #include "player_hp.h"
+#include "video_mode.h"
 #include "positional_audio.h"
 
 #include <GL/gl.h>
@@ -1556,8 +1557,37 @@ static void pm_sound_close(void)
     pos_audio_menu_pause(0, -1);
 }
 
+/* (1358) DAT_8c14a218 im Menue: FUN_8c08a434 sichert ihn
+ * (_DAT_8c244498), der Menuetakt FUN_8c087e30 zaehlt ihn im Modus 2 je Bild
+ * weiter -- damit pulsieren die Kartenmarker (COLA, 1358) und laufen TEXA
+ * (im Port lief er schon) --, und FUN_8c08a948 setzt ihn beim Schliessen
+ * zurueck: die Welt hat
+ * nichts von der Menuezeit gemerkt.  HH_PM_CLOCK_OLD=1 = alt (steht). */
+static int      g_pm_clock_saved_ok;
+static unsigned g_pm_clock_saved;
+static int pm_clock_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_CLOCK_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static void pm_clock_open(void)
+{
+    g_pm_clock_saved = video_frames();
+    if (pm_clock_old()) return;
+    g_pm_clock_saved = video_frames(); g_pm_clock_saved_ok = 1;
+}
+static void pm_clock_close(void)
+{
+    if (pm_clock_old() || !g_pm_clock_saved_ok) return;
+    if (getenv("HH_COLA_TRACE"))
+        fprintf(stderr, "[pause] Bildzaehler %u -> %u zurueck (FUN_8c08a948)\n", video_frames(), g_pm_clock_saved);
+    video_clock_set(g_pm_clock_saved); g_pm_clock_saved_ok = 0;
+}
+
 static void pm_close(const char *why)
 {
+    pm_clock_close();                        /* (1358) */
     pm_sound_close();                        /* (1348) */
     pm_gauge_close();                        /* (1352) */
     hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
@@ -1630,6 +1660,7 @@ static void pm_start_button(void)
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
         pm_sound_open();                         /* (1348) */
+        pm_clock_open();                         /* (1358) */
         pm_gauge_open();                         /* (1352) */
         inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
         g_item_state = 0;                        /* (836) */
@@ -1644,6 +1675,7 @@ static void pm_start_button(void)
                 pause_menu_set_data_submode(PM_DATA_OBJECTIVE);
                 fprintf(stderr, "[pause] neues Ziel %d ('%s') -- DATA/Objective\n",
                         pend, objectives_name(pend) ? objectives_name(pend) : "-");
+                if (getenv("HH_PAUSEMENU_TAB")) pm_force_tab();   /* Sonde gewinnt (1358) */
             }
         }
         fprintf(stderr, "[pause] auf -- Modus %d gemerkt\n", g_saved_mode);
@@ -2314,6 +2346,9 @@ void pause_menu_tick(float dt)
         }
     }
     if (!g_open && !pm_force()) return;     /* (679) forced: the keys work too */
+    /* (1358) FUN_8c087e30 zaehlt DAT_8c14a218 im Modus 2 je Bild weiter --
+     * das tut im Port schon der Logikblock in game_main.c, der im Menue
+     * weiterlaeuft (gemessen: +100 in 200 Renderbildern auch ohne Zusatz). */
     if (!g_open) pm_map_primary();          /* (1337) forced: no open edge, so slot 1 follows live */
     /* Die Schrittweite ist jetzt GEMESSEN, nicht geschaetzt (der Kommentar
      * hier sagte, die Zahl stehe noch aus): die Reiterverwaltung rechnet
@@ -2346,6 +2381,7 @@ void pause_menu_tick(float dt)
         int sc = obj_use_item_find(hero, id, &arg);
         if (sc >= 0) {
             if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+                pm_clock_close();                 /* (1358) */
                 hero_gear_pause_close();          /* FUN_8c08a948 */
                 game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
                 fprintf(stderr, "[pause] zu (Gegenstand %d benutzt) -- Modus %d\n", id, game_mode_get());

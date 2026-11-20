@@ -72858,3 +72858,34 @@ Offen seit (397)/(398): Der Auswerter der COLA-Zeitfelder war nicht gefunden. Ge
 - Mit dem Kontrollarm bleibt der Korridor türkis.
 - Bild: `docs/cola_anim_1357.png`.
 - Regression 11/15/27: err=0. HQ (27), S22_GS (12) und S52_FA (78) laufen ohne Fehler.
+
+## (1358) COLA-Bänke auch in .AOB-Unterobjekten (FUN_8c0bdd40 Fall 0x19); Kartenmarker pulsieren; Menü stellt den Bildzähler zurück
+
+**Fund:** 771 COLA-Blöcke stecken in cd1-`.AOB`-Dateien. Beispiele: POLICECARS 43, Aufzugsgeräte und Türen der HQ, HUD_RADAR_TEXT, die Kartenmarker `MapTargetPrimary`/`MapTargetJack`.
+- Der Lader ist FUN_8c0bdd40 Fall 0x19 mit demselben Format wie Fall 0x18. Die Bank liegt an Unterobjekt+0x98 und schreibt in dessen Farbfeld +0x5c.
+- Auswerter ist derselbe FUN_8c113f14. Gerufen wird er aus FUN_8c0c3fa4/FUN_8c0c57ec sowie aus FUN_8c08188c/FUN_8c08b014 (HUD- und Kartenzeichner).
+- Der zweite Lauf von FUN_8c114b42 (Bereichsobjekte Typ 3, Unterobjekt+0x98) erreicht genau diese Bänke.
+
+**Port vorher:** Der AOB-Parser übersprang COLA. Innerhalb von `IND\x04` lief sogar nur der Schnellvorlauf darüber.
+
+**Gebaut:**
+- `AobCola` als gemeinsame Bank (`aob_loader.h`); `AOBModel.colas/cola_count`.
+- `aob_cola_add()` im Haupt- und im Untermarkenlauf. Die Bank gehört dem laufenden Knoten (`nd = obj_node + 1`) und schreibt in `argb_table[node_argb_base[nd] + k]` (1224).
+- Die ASW-Bank ist dieselbe Struktur mit `nd = −1` und Zeilen aus `cola_rows`.
+- `asw_cola_tick()`/`asw_cola_broadcast()` laufen über alle Bänke, einmal je Modell und Bild, auch bei geteilten Modellen.
+- `map_hud.c`, `draw_marker_mesh()`: Hat das Unterobjekt eine Bank, nimmt es die laufende Farbe aus seinem ARGB-Bereich statt `surf_argb`.
+
+**Menüuhr:**
+- FUN_8c08a434 sichert `DAT_8c14a218` (`_DAT_8c244498`).
+- Der Menütakt FUN_8c087e30 zählt im Modus 2 weiter. Das tat der Port schon: gemessen +100 in 200 Renderbildern; mein zusätzlicher Zähler hätte das verdoppelt und ist wieder entfernt.
+- FUN_8c08a948 setzt den Zähler beim Schließen zurück. Neu: `pm_clock_open/close` (Start, B und Gegenstandsnutzung); `HH_PM_CLOCK_OLD=1` = alt.
+
+**Gemessen:**
+- Getaktete Bänke:
+  - HQ_3 (28): 422 + 10 aus AOB (Türen 17/18, Aufzugsgerät, Aufzugsknopf; gebunden an Auslöser 15);
+  - S27_HQ_2 (14): 2;
+  - S52_FA (78): `MapTargetPrimary` mit einer Farbe, zwei Zuständen, Schleife, je 15 Spielbilder `ffff9c00` ↔ `ff170e00`. Laufende Farbe ffef9200 → c17600 → a26300 → 734600 → 543300 → 261700 → 261700 → 543300: Der Marker pulsiert einmal je Sekunde.
+- Menü bei Bild 300 auf, bei 500 zu: Bildzähler 250 → 150 zurück.
+- Pausenmenü-Selbsttest ohne Fehler, Regression 11/15/27: err=0.
+
+**Nicht gemessen:** das Pulsieren im MAP-Bild selbst. Die Sonde öffnet bei einem neuen Ziel auf DATA; `HH_PAUSEMENU_TAB` gewinnt jetzt im Code, im Lauf blieb es trotzdem DATA. Offen.

@@ -85,6 +85,7 @@ void  video_clock_advance(void);   /* ein Bild weiter */
  * TEXA-Position nimmt. `video_frames_driven()` ist 0, solange niemand
  * video_clock_advance() ruft -- in den Werkzeugen ohne Logikschleife. */
 unsigned video_frames(void);
+void  video_clock_set(unsigned f);   /* (1358) Menue: gesicherten Stand zurueck */
 int      video_frames_driven(void);
 float video_clock(void);           /* DAT_8c147b28 -- Sekunden */
 int   video_clock_seconds(void);   /* DAT_8c147b30 -- ganze Sekunden */

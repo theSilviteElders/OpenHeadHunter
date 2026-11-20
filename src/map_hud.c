@@ -649,6 +649,20 @@ static void draw_marker_mesh(const AOBModel *m, int sub, float px, float py, flo
         uint32_t vram = aob_surf_vram_now(m, si);
         if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
         uint32_t argb = m->surf_argb[si];
+        {   /* (1358) Ein Unterobjekt mit COLA-Bank (MapTargetPrimary/-Jack:
+             * eine Farbe, zwei Zustaende, Schleife -- das Pulsieren) traegt
+             * die LAUFENDE Farbe in seinem ARGB-Bereich; FUN_8c08b014 ruft
+             * FUN_8c113f14 dafuer selbst.  Der Port taktet die Bank in
+             * asw_cola_tick(); hier wird sie nur gelesen. */
+            int on = m->surf_obj_node[si];
+            int nd = (on >= 0 && on < AOB_MAX_BONES) ? on + 1 : 0;
+            for (int k = 0; k < m->cola_count; k++)
+                if (m->colas[k].nd == nd && m->node_argb_count[nd] > 0 &&
+                    m->node_argb_base[nd] < m->argb_count) {
+                    argb = m->argb_table[m->node_argb_base[nd]];
+                    break;
+                }
+        }
         glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f,
                   (float)(argb & 0xff) / 255.0f, (float)((argb >> 24) & 0xff) / 255.0f);
         int cc = m->surf_idx_start[si], end = cc + m->surf_idx_count[si];

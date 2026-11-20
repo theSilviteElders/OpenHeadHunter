@@ -30,6 +30,7 @@ void  video_clock_advance(void) { g_frames++; g_driven = 1; }
 unsigned video_frames(void)     { return (unsigned)g_frames; }
 int   video_frames_driven(void) { return g_driven; }
 void  video_clock_reset(void)   { g_frames = 0; }
+void  video_clock_set(unsigned f) { g_frames = (int)f; }   /* (1358) FUN_8c08a948 */
 float video_clock(void)         { return (float)g_frames / (float)video_tick_rate(); }
 int   video_clock_seconds(void) { return g_frames / video_tick_rate(); }
 

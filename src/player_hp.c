@@ -273,7 +273,16 @@ static void rom_ammo(float ga, float sx, float sy)
     glMatrixMode(GL_MODELVIEW);  glPushMatrix();
 }
 
-static void player_hp_overlay(void)
+static void player_hp_draw(int from_menu);
+static void player_hp_overlay(void) { player_hp_draw(0); }
+
+/* (1352) The pause menu's page drawers call FUN_8c07d808 themselves
+ * (FUN_8c08bdec MAP and FUN_8c0854c0 ITEM with the anchor at rest,
+ * FUN_8c0866a4 DATA and FUN_8c087998 STAT always), on top of the menu --
+ * the world-HUD gate (mode flag 0x40) does not apply there. */
+void player_hp_draw_menu(void) { player_hp_draw(1); }
+
+static void player_hp_draw(int from_menu)
 {
     /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
      * siehe kmySetOverlaySuppress(). */
@@ -282,7 +291,7 @@ static void player_hp_overlay(void)
      * only with mode flag 0x40 and no letterbox -- game_mode_world_hud(),
      * as hud_gauge.c's own overlay; without it the HP bar stayed up over
      * the game-over screen (mode 28) */
-    if (hud_gauge_rom_rules() && !game_mode_world_hud()) return;
+    if (!from_menu && hud_gauge_rom_rules() && !game_mode_world_hud()) return;
     /* (1148) the DC's FUN_8c07d808 has no full-health rule; only the
      * old fallback (no record 1) keeps it */
     if (!hud_gauge_enabled(1) && g_hp >= g_hp_max) return;

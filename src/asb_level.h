@@ -123,6 +123,7 @@ int  asb_enemy_is_dead(int idx);
 /* (789) API[330]'s registry, read side (hero_target.c).  Any out pointer
  * may be NULL; returns 0 for an index out of range. */
 int  asb_target_record_count(void);
+int  asb_enemy_on_ground(int idx);   /* (1353) FUN_8c05d57c: falling, lying or dead */
 int  asb_target_record_info(int i, int *owner, int *cls, int *enabled,
                             int *audience, float *range, float *weight);
 /* (789) FUN_8c0e6084's create, for engine-side registrations */

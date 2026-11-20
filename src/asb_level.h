@@ -215,6 +215,7 @@ void asb_set_player_visible(int visible);
  * the frame each was last activated on.  Distinct from API[480]'s labelled
  * AABB zones in asb_vm.h; see the block comment in asb_api.c. */
 int      asb_trigger_is_active(int id);
+void     asb_trigger_enable(int id, int on);   /* (1357) */
 uint32_t asb_trigger_activated_frame(int id);
 void     asb_triggers_reset(void);
 

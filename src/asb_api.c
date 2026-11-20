@@ -2977,6 +2977,13 @@ static void asb_trigger_set(int id, int on)
     if (on) g_asb_trigger_stamp[id] = kmyGetFrameCount();
 }
 
+/* (1357) FUN_8c114a14 / FUN_8c113f14 schreiben dasselbe Feld 0x8c2e31cc */
+void asb_trigger_enable(int id, int on)
+{
+    if (id < 0 || id >= ASB_TRIGGER_SLOTS) return;
+    g_asb_trigger_enabled[id] = on ? 1 : 0;
+}
+
 int asb_trigger_is_active(int id)
 {
     if (id < 0 || id >= ASB_TRIGGER_SLOTS) return 0;
@@ -24765,7 +24772,12 @@ static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger *
      * IMPLEMENTED to the extent it can be: the enable flag and the activation
      * timestamp are exact (see the g_asb_trigger_enabled block above), the
      * broadcast to subscribed objects is absent. */
-    asb_trigger_set(asb_pop_int(s), 1);
+    int id = asb_pop_int(s);
+    asb_trigger_set(id, 1);
+    /* (1357) FUN_8c114abc ruft danach FUN_8c114b42(id, 10): die COLA-Baenke
+     * dieser Id starten bei Stufe 0.  HH_COLA_ANIM=0 = alt. */
+    int nb = asw_cola_broadcast(id, 10);
+    if (nb && getenv("HH_COLA_TRACE")) fprintf(stderr, "[cola] API[423] Ausloeser %d: %d Baenke neu gestartet\n", id, nb);
 }
 
 static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4  broadcast_trigger */
@@ -24784,8 +24796,14 @@ static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4  broadcast_trigger 
      * port does not model). Note also that the DC subtracts 10 from the value
      * before delivering it, since FUN_8c114b42's callers pass a biased code;
      * recorded so a later implementer does not deliver the raw value. */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (1357) DIE ABSAGE IST GEALTERT: die "Unterobjekte" mit dem
+     * Verweisfeld sind die COLA-Farbbaenke (+0x4c, Id +0xec), und die
+     * baut der Port seit (398); ihre Zeitsteuerung seit (1357).  Erste
+     * Entnahme = Wert, zweite = Id (FUN_8c0280d4). */
+    int value = asb_pop_int(s);
+    int id    = asb_pop_int(s);
+    int nb = asw_cola_broadcast(id, value);
+    if (getenv("HH_COLA_TRACE")) fprintf(stderr, "[cola] API[424] Ausloeser %d, Wert %d: %d Baenke auf Stufe %d\n", id, value, nb, value - 10);
 }
 
 static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger */

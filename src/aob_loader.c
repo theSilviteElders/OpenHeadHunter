@@ -2963,6 +2963,9 @@ static int texa_count_frame(long t, int pos0, int count, int len)
 }
 
 static float uvan_clock(void);
+static uint32_t texa_now(void);
+/* (1357) dieselbe Spielbild-Uhr (DAT_8c14a218) fuer die COLA-Zeitsteuerung */
+uint32_t aob_game_clock(void) { return texa_now(); }
 
 /* (882) Die Uhr der freien TEXA. FUN_8c0ecbb4 nimmt `DAT_8c14a218 mod
  * Laenge`, und DAT_8c14a218 steigt einmal je DC-Spielbild (FUN_8c04d830),

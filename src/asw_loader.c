@@ -7,6 +7,7 @@
 #include "kamui2.h"
 #include "camera.h"
 #include "object.h"
+#include "asb_level.h"
 #include "positional_audio.h"
 #include "lighting.h"
 #include <GL/gl.h>
@@ -972,6 +973,22 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                             model->cola_width  = wide;
                             model->cola_group  = (int)cid;
                             model->cola_level  = -1;
+                            /* (1357) Kopf und Zustandsfelder fuer FUN_8c113f14 */
+                            uint16_t hw[8];
+                            memcpy(hw, data + offset, 16);
+                            int nn = (int)cn > 16 ? 16 : (int)cn;
+                            model->cola_n = nn;
+                            for (int q = 0; q < nn; q++) {
+                                memcpy(&model->cola_flag[q],  data + offset + 16 + q * 6,     2);
+                                memcpy(&model->cola_trans[q], data + offset + 16 + q * 6 + 2, 2);
+                                memcpy(&model->cola_dwell[q], data + offset + 16 + q * 6 + 4, 2);
+                            }
+                            model->cola_loop  = hw[3] != 0;
+                            model->cola_pp    = hw[4] != 0;
+                            model->cola_gated = hw[5] != 0;
+                            model->cola_frame = hw[7];
+                            model->cola_armed = 0;
+                            model->cola_cur   = -1;
                         }
                     }
                 }
@@ -2458,6 +2475,199 @@ int asw_apply_color_state(int group, int level)
         touched++;
     }
     return touched;
+}
+
+/* (1357) COLA ueber die ZEIT -- FUN_8c113f14, aus den Statikobjekt-
+ * zeichnern FUN_8c0c3fa4/FUN_8c0c503c/FUN_8c0c57ec je Bild gerufen
+ * (0x8c113f14..0x8c114600 roh gelesen):
+ *
+ *   t = jetzt - start
+ *   gebunden (+0xd0) und Ausloeser 0x8c2e31cc[id] aus     -> nichts
+ *   Endzeit gesetzt und vorbei: gebunden = 1, Ausloeser aus -> nichts
+ *   keine Schleife und t > P (Pingpong: 2P)               -> nichts (steht)
+ *   rem = t mod P (Pingpong 2P), 0 -> P
+ *   vorwaerts, Zustand k = 0, 1, ...:
+ *       rem <= Uebergang[k]: Mischung von Zustand k-1 (bei k = 0 ohne
+ *            Pingpong: n-1) nach k, Gewicht rem / Uebergang[k]
+ *       sonst rem -= Uebergang[k]; rem <= Halt[k]: Zustand k steht
+ *       sonst rem -= Halt[k]
+ *   Pingpong, zweite Haelfte (rem >= P): rueckwaerts ab n-1, erst die
+ *       Haltezeit, dann der Uebergang zu k-1.
+ *   Schreiben: steht Zustand k (oder Flag[k] == 0) und ist k schon die
+ *       letzte Zeile (+0xf0), nichts; sonst Zeile k+1 kopieren, +0xf0 = k.
+ *       Mischen: je Kanal A/R/G/B w_k * Zeile(k+1) + w_alt * Zeile(alt+1),
+ *       abgeschnitten (ftrc).  Die Mischung setzt +0xf0 NICHT.
+ *
+ * Uhr: DAT_8c14a218, ein Spielbild (30/s) -- dieselbe wie bei TEXA.
+ * Beim Laden (FUN_8c114a14): Start = jetzt, +0xf0 = -1, Pingpong ->
+ * Uebergang[0] = 0, P = Summe(Uebergang + Halt); ungebunden -> Ausloeser
+ * an.  Kopfwort 8 != 0 -> FUN_8c114954(satz, wort - 9).
+ * Der Port stempelt beim ersten Auswerten statt beim Laden -- dieselbe
+ * Uhrdifferenz, nur ohne die Ladezeit.  HH_COLA_ANIM=0 = alt (steht). */
+static int cola_anim_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_COLA_ANIM"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static void cola_write(AOBModel *m, const uint32_t *src)
+{
+    for (int k = 0; k < m->cola_width; k++) {
+        int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
+        if (vi >= 0 && vi < AOB_MAX_VERTICES) m->vert_argb[vi] = src[k];
+        if (k < m->argb_count) m->argb_table[k] = src[k];
+    }
+}
+
+/* FUN_8c114954(satz, stufe) -- auch der Rundruf FUN_8c114b42 (API[423]/[424]) */
+static void cola_phase(AOBModel *m, int phase, int32_t now)
+{
+    m->cola_cur = (int)(int8_t)phase;
+    m->cola_start = now;
+    for (int i = 0; i < phase && i < m->cola_n; i++)
+        m->cola_start -= (int32_t)m->cola_trans[i] + (int32_t)m->cola_dwell[i];
+    m->cola_end = m->cola_start + m->cola_period;
+    if (m->cola_pp) m->cola_end += m->cola_period;
+    if (m->cola_loop) m->cola_end = 0;
+}
+
+static void cola_arm(AOBModel *m, int32_t now)
+{
+    m->cola_armed = 1;
+    m->cola_start = now;                         /* FUN_8c114a14 */
+    m->cola_cur = -1;
+    m->cola_end = 0;
+    if (!m->cola_gated) asb_trigger_enable(m->cola_group, 1);
+    if (m->cola_pp) m->cola_trans[0] = 0;
+    m->cola_period = 0;
+    for (int i = 0; i < m->cola_n; i++)
+        m->cola_period += (int32_t)m->cola_trans[i] + (int32_t)m->cola_dwell[i];
+    if (m->cola_frame) cola_phase(m, m->cola_frame - 9, now);
+}
+
+static void cola_eval(AOBModel *m, int32_t now)
+{
+    if (!m->cola_armed) cola_arm(m, now);
+    int32_t t = now - m->cola_start;
+    if (m->cola_gated && !asb_trigger_is_active(m->cola_group)) return;
+    if (m->cola_end && m->cola_end < now) {
+        m->cola_gated = 1; asb_trigger_enable(m->cola_group, 0); return;
+    }
+    int32_t P = m->cola_period, n = m->cola_n;
+    if (!m->cola_loop && (m->cola_pp ? t > 2 * P : t > P)) return;
+    if (P <= 0 || n <= 0 || t < 0) return;
+    int hold = 0, from = 0, to = 0;
+    float wto = 0.0f, wfrom = 0.0f;
+    int32_t rem;
+    int back = 0;
+    if (m->cola_pp) {
+        rem = t % (2 * P); if (rem == 0) rem = 2 * P;
+        back = rem >= P;
+    } else {
+        rem = t % P; if (rem == 0) rem = P;
+    }
+    if (back) {
+        rem -= P; to = n - 1;
+        for (;;) {
+            if (to < 0) { to = 0; hold = 1; break; }            /* Port-Schutz */
+            if ((int32_t)m->cola_dwell[to] >= rem) { hold = 1; break; }
+            rem -= m->cola_dwell[to];
+            int32_t tr = m->cola_trans[to];
+            if (tr >= rem) {
+                wto = (float)(tr - rem) / (float)tr; wfrom = (float)rem / (float)tr;
+                from = to - 1; break;
+            }
+            rem -= tr; to--;
+        }
+    } else {
+        for (;;) {
+            if (to >= n) { to = n - 1; hold = 1; break; }       /* Port-Schutz */
+            int32_t tr = m->cola_trans[to];
+            if (tr >= rem) {
+                wfrom = (float)(tr - rem) / (float)tr; wto = (float)rem / (float)tr;
+                from = to - 1;
+                if (from < 0 && !m->cola_pp) from = n - 1;
+                break;
+            }
+            rem -= tr;
+            if ((int32_t)m->cola_dwell[to] >= rem) { hold = 1; break; }
+            rem -= m->cola_dwell[to]; to++;
+        }
+    }
+    if ((int)(int8_t)m->cola_cur == to && hold) return;
+    int A = m->cola_width;
+    const uint32_t *rt = m->cola_rows + (size_t)(to + 1) * (size_t)A;
+    if (hold || !m->cola_flag[to]) {
+        if ((int)(int8_t)m->cola_cur == to) return;
+        cola_write(m, rt);
+        m->cola_cur = to;
+        return;
+    }
+    const uint32_t *rf = m->cola_rows + (size_t)(from + 1) * (size_t)A;
+    uint32_t tmp[512];
+    for (int i0 = 0; i0 < A; i0 += 512) {
+        int c = A - i0 > 512 ? 512 : A - i0;
+        for (int i = 0; i < c; i++) {
+            uint32_t a = rt[i0 + i], b = rf[i0 + i], o = 0;
+            for (int sh = 24; sh >= 0; sh -= 8) {
+                float v = wto * (float)((a >> sh) & 0xff) + wfrom * (float)((b >> sh) & 0xff);
+                o |= ((uint32_t)(int)v & 0xffu) << sh;
+            }
+            tmp[i] = o;
+        }
+        /* in Bloecken schreiben -- cola_write arbeitet ab Index 0 */
+        for (int i = 0; i < c; i++) {
+            int k = i0 + i;
+            int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
+            if (vi >= 0 && vi < AOB_MAX_VERTICES) m->vert_argb[vi] = tmp[i];
+            if (k < m->argb_count) m->argb_table[k] = tmp[i];
+        }
+    }
+}
+
+int asw_cola_tick(void)
+{
+    if (!cola_anim_on()) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    int32_t now = (int32_t)aob_game_clock();
+    int n = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (!m->cola_rows || m->cola_width <= 0 || m->cola_n <= 0) continue;
+        cola_eval(m, now);
+        n++;
+    }
+    static int said = 0;
+    if (!said && n && getenv("HH_COLA_TRACE")) {
+        said = 1; fprintf(stderr, "[cola] %d Farbbaenke mit Zeitsteuerung im Takt\n", n);
+    }
+    return n;
+}
+
+/* (1357) FUN_8c114b42(id, wert): jede Bank mit Ausloeser-Id `id` springt
+ * auf Stufe wert - 10 (FUN_8c114954).  Der zweite Lauf ueber die
+ * Bereichsobjekte (_DAT_8c270df8, Typ 3) hat im Port kein Gegenstueck. */
+int asw_cola_broadcast(int id, int value)
+{
+    if (!cola_anim_on()) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    int32_t now = (int32_t)aob_game_clock();
+    int n = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (!m->cola_rows || m->cola_n <= 0 || m->cola_group != id) continue;
+        if (!m->cola_armed) cola_arm(m, now);
+        cola_phase(m, value - 10, now);
+        n++;
+    }
+    return n;
 }
 
 int asw_registry_count(void) { return g_registry_count; }

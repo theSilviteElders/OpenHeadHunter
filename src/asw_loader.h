@@ -114,6 +114,9 @@ const AswLodmEntry *asw_lodm_entry(int i);
  * kopieren. `group < 0` = alle (so macht es der ROM in FUN_8c11483e).
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (398). */
 int                asw_apply_color_state(int group, int level);
+/* (1357) FUN_8c113f14 je Bild ueber alle COLA-Baenke; Rundruf FUN_8c114b42 */
+int                asw_cola_tick(void);
+int                asw_cola_broadcast(int id, int value);
 
 /* API[407]: Helligkeitsversatz auf allen Vertexfarben (FUN_8c113514).
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (399). */

@@ -256,6 +256,22 @@ typedef struct {
     uint8_t count;
 } AOBVertexBone;
 
+/* (1357)/(1358) eine COLA-Bank mit Zeitsteuerung.  Kopf u16 (FUN_8c0bade4
+ * Fall 0x18 / FUN_8c0bdd40 Fall 0x19): A, n, +0xdc, +0xc8 Schleife, +0xcc
+ * Pingpong, +0xd0 gebunden, +0xec Id, Startstufe+9; je Zustand Flag
+ * (+0x08), Uebergang (+0x48), Halt (+0x88); dann (n+1) x A ARGB. */
+typedef struct AobCola {
+    int       nd;             /* -1 = ASW-Objektfeld, sonst Knoten (node_argb_*) */
+    int       width, states, group;
+    uint32_t *rows;           /* nur bei nd >= 0 eigen; bei -1 gilt cola_rows */
+    int       n;
+    uint16_t  flag[16], trans[16], dwell[16];
+    uint8_t   loop, pp, gated, armed;
+    int       frame;
+    int32_t   start, end, period;
+    int       cur;            /* +0xf0, -1 = noch keine Zeile */
+} AobCola;
+
 /* (865) one UVAN block, see AOBModel.uvan */
 #define AOB_MAX_UVAN 32
 typedef struct {
@@ -831,18 +847,14 @@ typedef struct {
     int       cola_width;     /* A == Zahl der ARGB-Eintraege des Objekts */
     int       cola_group;     /* +0xec -- die Ausloeser-Id                */
     int       cola_level;     /* zuletzt gesetzte Stufe, -1 = keine       */
-    /* (1357) Die ZEITSTEUERUNG des COLA-Satzes (FUN_8c0bade4 Fall 0x18,
-     * ausgewertet von FUN_8c113f14 je gezeichnetem Objekt):
-     *   +0x08[i] flag (0 = springen statt mischen), +0x48[i] Uebergang,
-     *   +0x88[i] Haltezeit, je Zustand i < n (Platz fuer 16);
-     *   +0xc8 Schleife, +0xcc Pingpong, +0xd0 an Ausloeser gebunden,
-     *   +0xd8 Endzeit, +0xe0 Start, +0xe4 Periode, +0xf0 Stufe (s8). */
-    int       cola_n;
-    uint16_t  cola_flag[16], cola_trans[16], cola_dwell[16];
-    uint8_t   cola_loop, cola_pp, cola_gated, cola_armed;
-    int       cola_frame;     /* Kopfwort 8: Startstufe + 9, 0 = keine    */
-    int32_t   cola_start, cola_end, cola_period;
-    int       cola_cur;       /* +0xf0, -1 = noch keine Zeile geschrieben */
+    /* (1357)/(1358) Die COLA-Baenke mit ZEITSTEUERUNG (FUN_8c113f14):
+     * in `.ASW` eine je Objekt (nd = -1, Zeilen = cola_rows oben, Ziel =
+     * argb_slots), in `.AOB` eine je Unterobjekt (FUN_8c0bdd40 Fall 0x19,
+     * Unterobjekt+0x98, Ziel = sein Farbfeld +0x5c = node_argb_base[nd]). */
+    struct AobCola *colas;
+    int       cola_count, cola_cap;
+    uint32_t  cola_tick_stamp, cola_bcast_stamp;   /* einmal je Bild/Rundruf */
+    uint8_t   cola_said;
 
     /* ASLF -- the object type's own SCRIPT LIST, and the reason the game's
      * prop scripts ever run.
@@ -971,6 +983,9 @@ void aob_bone_table_sync(const AOBModel *model);
  * (397) und (404). */
 int  aob_skip_cola(const uint8_t *data, int offset, int end);
 uint32_t aob_game_clock(void);   /* (1357) DAT_8c14a218, Spielbilder */
+/* (1358) eine COLA-Bank an `offset` (hinter der Marke) an model->colas
+ * anhaengen; with_rows = Zeilen kopieren (AOB).  Rueckgabe: die Bank. */
+AobCola *aob_cola_add(AOBModel *model, const uint8_t *data, int offset, int end, int nd, int with_rows);
 int  aob_skip_uvan(const uint8_t *data, int offset, int end);
 
 /* ACHTUNG, geaendert in (405): der Rueckgabewert heisst "geparst", nicht

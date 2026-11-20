@@ -973,22 +973,9 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                             model->cola_width  = wide;
                             model->cola_group  = (int)cid;
                             model->cola_level  = -1;
-                            /* (1357) Kopf und Zustandsfelder fuer FUN_8c113f14 */
-                            uint16_t hw[8];
-                            memcpy(hw, data + offset, 16);
-                            int nn = (int)cn > 16 ? 16 : (int)cn;
-                            model->cola_n = nn;
-                            for (int q = 0; q < nn; q++) {
-                                memcpy(&model->cola_flag[q],  data + offset + 16 + q * 6,     2);
-                                memcpy(&model->cola_trans[q], data + offset + 16 + q * 6 + 2, 2);
-                                memcpy(&model->cola_dwell[q], data + offset + 16 + q * 6 + 4, 2);
-                            }
-                            model->cola_loop  = hw[3] != 0;
-                            model->cola_pp    = hw[4] != 0;
-                            model->cola_gated = hw[5] != 0;
-                            model->cola_frame = hw[7];
-                            model->cola_armed = 0;
-                            model->cola_cur   = -1;
+                            /* (1357) Zeitsteuerung; Zeilen = cola_rows */
+                            model->cola_count = 0;
+                            aob_cola_add(model, data, offset, end, -1, 0);
                         }
                     }
                 }
@@ -2511,57 +2498,67 @@ static int cola_anim_on(void)
     return on;
 }
 
-static void cola_write(AOBModel *m, const uint32_t *src)
+static void cola_write(AOBModel *m, const AobCola *c, const uint32_t *src)
 {
-    for (int k = 0; k < m->cola_width; k++) {
-        int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
-        if (vi >= 0 && vi < AOB_MAX_VERTICES) m->vert_argb[vi] = src[k];
-        if (k < m->argb_count) m->argb_table[k] = src[k];
+    if (c->nd < 0) {
+        for (int k = 0; k < c->width; k++) {
+            int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
+            if (vi >= 0 && vi < AOB_MAX_VERTICES) m->vert_argb[vi] = src[k];
+            if (k < m->argb_count) m->argb_table[k] = src[k];
+        }
+        return;
     }
+    /* (1358) AOB: das Farbfeld des Unterobjekts */
+    if (c->nd > AOB_MAX_BONES) return;
+    int base = m->node_argb_base[c->nd], cnt = m->node_argb_count[c->nd];
+    for (int k = 0; k < c->width && k < cnt; k++)
+        if (base + k < m->argb_count) m->argb_table[base + k] = src[k];
 }
 
 /* FUN_8c114954(satz, stufe) -- auch der Rundruf FUN_8c114b42 (API[423]/[424]) */
-static void cola_phase(AOBModel *m, int phase, int32_t now)
+static void cola_phase(AobCola *c, int phase, int32_t now)
 {
-    m->cola_cur = (int)(int8_t)phase;
-    m->cola_start = now;
-    for (int i = 0; i < phase && i < m->cola_n; i++)
-        m->cola_start -= (int32_t)m->cola_trans[i] + (int32_t)m->cola_dwell[i];
-    m->cola_end = m->cola_start + m->cola_period;
-    if (m->cola_pp) m->cola_end += m->cola_period;
-    if (m->cola_loop) m->cola_end = 0;
+    c->cur = (int)(int8_t)phase;
+    c->start = now;
+    for (int i = 0; i < phase && i < c->n; i++)
+        c->start -= (int32_t)c->trans[i] + (int32_t)c->dwell[i];
+    c->end = c->start + c->period;
+    if (c->pp) c->end += c->period;
+    if (c->loop) c->end = 0;
 }
 
-static void cola_arm(AOBModel *m, int32_t now)
+static void cola_arm(AobCola *c, int32_t now)
 {
-    m->cola_armed = 1;
-    m->cola_start = now;                         /* FUN_8c114a14 */
-    m->cola_cur = -1;
-    m->cola_end = 0;
-    if (!m->cola_gated) asb_trigger_enable(m->cola_group, 1);
-    if (m->cola_pp) m->cola_trans[0] = 0;
-    m->cola_period = 0;
-    for (int i = 0; i < m->cola_n; i++)
-        m->cola_period += (int32_t)m->cola_trans[i] + (int32_t)m->cola_dwell[i];
-    if (m->cola_frame) cola_phase(m, m->cola_frame - 9, now);
+    c->armed = 1;
+    c->start = now;                              /* FUN_8c114a14 */
+    c->cur = -1;
+    c->end = 0;
+    if (!c->gated) asb_trigger_enable(c->group, 1);
+    if (c->pp) c->trans[0] = 0;
+    c->period = 0;
+    for (int i = 0; i < c->n; i++)
+        c->period += (int32_t)c->trans[i] + (int32_t)c->dwell[i];
+    if (c->frame) cola_phase(c, c->frame - 9, now);
 }
 
-static void cola_eval(AOBModel *m, int32_t now)
+static void cola_eval(AOBModel *m, AobCola *c, int32_t now)
 {
-    if (!m->cola_armed) cola_arm(m, now);
-    int32_t t = now - m->cola_start;
-    if (m->cola_gated && !asb_trigger_is_active(m->cola_group)) return;
-    if (m->cola_end && m->cola_end < now) {
-        m->cola_gated = 1; asb_trigger_enable(m->cola_group, 0); return;
+    const uint32_t *rows = c->nd < 0 ? m->cola_rows : c->rows;
+    if (!rows || c->width <= 0) return;
+    if (!c->armed) cola_arm(c, now);
+    int32_t t = now - c->start;
+    if (c->gated && !asb_trigger_is_active(c->group)) return;
+    if (c->end && c->end < now) {
+        c->gated = 1; asb_trigger_enable(c->group, 0); return;
     }
-    int32_t P = m->cola_period, n = m->cola_n;
-    if (!m->cola_loop && (m->cola_pp ? t > 2 * P : t > P)) return;
+    int32_t P = c->period, n = c->n;
+    if (!c->loop && (c->pp ? t > 2 * P : t > P)) return;
     if (P <= 0 || n <= 0 || t < 0) return;
     int hold = 0, from = 0, to = 0;
     float wto = 0.0f, wfrom = 0.0f;
     int32_t rem;
     int back = 0;
-    if (m->cola_pp) {
+    if (c->pp) {
         rem = t % (2 * P); if (rem == 0) rem = 2 * P;
         back = rem >= P;
     } else {
@@ -2571,9 +2568,9 @@ static void cola_eval(AOBModel *m, int32_t now)
         rem -= P; to = n - 1;
         for (;;) {
             if (to < 0) { to = 0; hold = 1; break; }            /* Port-Schutz */
-            if ((int32_t)m->cola_dwell[to] >= rem) { hold = 1; break; }
-            rem -= m->cola_dwell[to];
-            int32_t tr = m->cola_trans[to];
+            if ((int32_t)c->dwell[to] >= rem) { hold = 1; break; }
+            rem -= c->dwell[to];
+            int32_t tr = c->trans[to];
             if (tr >= rem) {
                 wto = (float)(tr - rem) / (float)tr; wfrom = (float)rem / (float)tr;
                 from = to - 1; break;
@@ -2583,89 +2580,114 @@ static void cola_eval(AOBModel *m, int32_t now)
     } else {
         for (;;) {
             if (to >= n) { to = n - 1; hold = 1; break; }       /* Port-Schutz */
-            int32_t tr = m->cola_trans[to];
+            int32_t tr = c->trans[to];
             if (tr >= rem) {
                 wfrom = (float)(tr - rem) / (float)tr; wto = (float)rem / (float)tr;
                 from = to - 1;
-                if (from < 0 && !m->cola_pp) from = n - 1;
+                if (from < 0 && !c->pp) from = n - 1;
                 break;
             }
             rem -= tr;
-            if ((int32_t)m->cola_dwell[to] >= rem) { hold = 1; break; }
-            rem -= m->cola_dwell[to]; to++;
+            if ((int32_t)c->dwell[to] >= rem) { hold = 1; break; }
+            rem -= c->dwell[to]; to++;
         }
     }
-    if ((int)(int8_t)m->cola_cur == to && hold) return;
-    int A = m->cola_width;
-    const uint32_t *rt = m->cola_rows + (size_t)(to + 1) * (size_t)A;
-    if (hold || !m->cola_flag[to]) {
-        if ((int)(int8_t)m->cola_cur == to) return;
-        cola_write(m, rt);
-        m->cola_cur = to;
+    if ((int)(int8_t)c->cur == to && hold) return;
+    int A = c->width;
+    if (to + 1 >= c->states || from + 1 >= c->states) return;
+    const uint32_t *rt = rows + (size_t)(to + 1) * (size_t)A;
+    if (hold || !c->flag[to]) {
+        if ((int)(int8_t)c->cur == to) return;
+        cola_write(m, c, rt);
+        c->cur = to;
         return;
     }
-    const uint32_t *rf = m->cola_rows + (size_t)(from + 1) * (size_t)A;
-    uint32_t tmp[512];
-    for (int i0 = 0; i0 < A; i0 += 512) {
-        int c = A - i0 > 512 ? 512 : A - i0;
-        for (int i = 0; i < c; i++) {
-            uint32_t a = rt[i0 + i], b = rf[i0 + i], o = 0;
-            for (int sh = 24; sh >= 0; sh -= 8) {
-                float v = wto * (float)((a >> sh) & 0xff) + wfrom * (float)((b >> sh) & 0xff);
-                o |= ((uint32_t)(int)v & 0xffu) << sh;
-            }
-            tmp[i] = o;
+    const uint32_t *rf = rows + (size_t)(from + 1) * (size_t)A;
+    uint32_t stackbuf[256], *tmp = A <= 256 ? stackbuf : (uint32_t *)malloc(sizeof(uint32_t) * (size_t)A);
+    if (!tmp) return;
+    for (int i = 0; i < A; i++) {
+        uint32_t a = rt[i], b = rf[i], o = 0;
+        for (int sh = 24; sh >= 0; sh -= 8) {
+            float v = wto * (float)((a >> sh) & 0xff) + wfrom * (float)((b >> sh) & 0xff);
+            o |= ((uint32_t)(int)v & 0xffu) << sh;
         }
-        /* in Bloecken schreiben -- cola_write arbeitet ab Index 0 */
-        for (int i = 0; i < c; i++) {
-            int k = i0 + i;
-            int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
-            if (vi >= 0 && vi < AOB_MAX_VERTICES) m->vert_argb[vi] = tmp[i];
-            if (k < m->argb_count) m->argb_table[k] = tmp[i];
-        }
+        tmp[i] = o;
     }
+    cola_write(m, c, tmp);
+    if (tmp != stackbuf) free(tmp);
 }
 
+/* (1358) Ein AOB-Modell kann von mehreren Objekten geteilt werden; die
+ * Bank liegt im Modell wie auf der DC (am Unterobjekt des geladenen
+ * Modells) -- je Bild genuegt EIN Durchgang. */
 int asw_cola_tick(void)
 {
     if (!cola_anim_on()) return 0;
     ObjectManager *mgr = objman_get_global();
     if (!mgr) return 0;
     int32_t now = (int32_t)aob_game_clock();
-    int n = 0;
+    static uint32_t stamp = 1;
+    stamp++;
+    int n = 0, na = 0;
     for (int i = 0; i < mgr->count; i++) {
         GameObject *o = objman_get(mgr, i);
         if (!o || !o->aob_model) continue;
         AOBModel *m = o->aob_model;
-        if (!m->cola_rows || m->cola_width <= 0 || m->cola_n <= 0) continue;
-        cola_eval(m, now);
-        n++;
+        if (m->cola_count <= 0) continue;
+        if (m->cola_tick_stamp == stamp) continue;
+        m->cola_tick_stamp = stamp;
+        for (int k = 0; k < m->cola_count; k++) {
+            cola_eval(m, &m->colas[k], now);
+            n++; if (m->colas[k].nd >= 0) na++;
+        }
+        if (m->cola_count && m->colas[0].nd >= 0 && getenv("HH_COLA_TRACE") && strcmp(o->name, "MapTargetPrimary") == 0) {
+            static int fr = 0;
+            const AobCola *c = &m->colas[0];
+            if (c->nd <= AOB_MAX_BONES && (++fr % 5) == 0 && fr <= 60)
+                fprintf(stderr, "[cola] MapTargetPrimary Takt %d: Farbe %08x\n", (int)now, m->argb_table[m->node_argb_base[c->nd]]);
+        }
+        if (m->cola_count && m->colas[0].nd >= 0 && getenv("HH_COLA_TRACE") && !m->cola_said) {
+            m->cola_said = 1;
+            const AobCola *c = &m->colas[0];
+            fprintf(stderr, "[cola] Objekt %d '%s' bei (%.0f, %.0f, %.0f): %d Baenke, erste: Knoten %d, %d Farben, %d Zustaende, Schleife %d, gebunden %d, Id %d\n",
+                    i, o->name, o->pos[0], o->pos[1], o->pos[2], m->cola_count, c->nd, c->width, c->n, c->loop, c->gated, c->group);
+        }
     }
-    static int said = 0;
-    if (!said && n && getenv("HH_COLA_TRACE")) {
-        said = 1; fprintf(stderr, "[cola] %d Farbbaenke mit Zeitsteuerung im Takt\n", n);
+    static int last = -1, said = 0;
+    if (n != last && said < 8 && getenv("HH_COLA_TRACE")) {
+        said++; last = n;
+        fprintf(stderr, "[cola] %d Farbbaenke mit Zeitsteuerung im Takt (%d davon in .AOB-Unterobjekten)\n", n, na);
     }
     return n;
 }
 
 /* (1357) FUN_8c114b42(id, wert): jede Bank mit Ausloeser-Id `id` springt
- * auf Stufe wert - 10 (FUN_8c114954).  Der zweite Lauf ueber die
- * Bereichsobjekte (_DAT_8c270df8, Typ 3) hat im Port kein Gegenstueck. */
+ * auf Stufe wert - 10 (FUN_8c114954).  Erster Lauf: Objektliste
+ * _DAT_8c2d3030 (Satz an obj+0x4c, die ASW-Baenke); zweiter Lauf (1358):
+ * Bereichsobjekte _DAT_8c270df8 Typ 3, je Unterobjekt +0x98 -- die
+ * Baenke der geladenen Modelle. */
 int asw_cola_broadcast(int id, int value)
 {
     if (!cola_anim_on()) return 0;
     ObjectManager *mgr = objman_get_global();
     if (!mgr) return 0;
     int32_t now = (int32_t)aob_game_clock();
+    static uint32_t stamp = 1;
+    stamp++;
     int n = 0;
     for (int i = 0; i < mgr->count; i++) {
         GameObject *o = objman_get(mgr, i);
         if (!o || !o->aob_model) continue;
         AOBModel *m = o->aob_model;
-        if (!m->cola_rows || m->cola_n <= 0 || m->cola_group != id) continue;
-        if (!m->cola_armed) cola_arm(m, now);
-        cola_phase(m, value - 10, now);
-        n++;
+        if (m->cola_bcast_stamp == stamp) continue;
+        m->cola_bcast_stamp = stamp;
+        for (int k = 0; k < m->cola_count; k++) {
+            AobCola *c = &m->colas[k];
+            if (c->group != id) continue;
+            if (!c->armed) cola_arm(c, now);
+            cola_phase(c, value - 10, now);
+            n++;
+        }
     }
     return n;
 }

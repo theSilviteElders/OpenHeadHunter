@@ -676,6 +676,18 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         if (tag == TAG('E','E','O','F'))
             return offset;
 
+        if (tag == TAG('C','O','L','A')) {
+            /* (1358) FUN_8c0bdd40 Fall 0x19 -- innerhalb von IND\x04 kam die
+             * Bank bisher nur ueber den Schnellvorlauf hinweg.  Sie gehoert
+             * dem Unterobjekt, dessen ARGB gerade davor stand. */
+            int next = aob_skip_cola(data, offset, end);
+            if (next < 0) return offset;
+            int nd = (obj_node >= 0 && obj_node < AOB_MAX_BONES) ? obj_node + 1 : 0;
+            aob_cola_add(model, data, offset, end, nd, 1);
+            offset = next;
+            continue;
+        }
+
         if (tag == TAG('T','E','X','A')) {
             /* TEXA is the animated alternative to TEXT and belongs to the same
              * surface slot -- see aob_parse_texa()'s header for the ROM
@@ -1979,6 +1991,13 @@ static int aob_load_data(const uint8_t *data, int file_size,
         case TAG('C','O','L','A'): {
             int next = aob_skip_cola(data, offset, file_size);
             if (next < 0) goto done;
+            /* (1358) FUN_8c0bdd40 Fall 0x19: die Bank gehoert dem laufenden
+             * Unterobjekt (+0x98), ihr Ziel ist dessen Farbfeld (+0x5c) --
+             * hier der ARGB-Bereich desselben Knotens (1224). */
+            {
+                int nd = (cur_obj_node >= 0 && cur_obj_node < AOB_MAX_BONES) ? cur_obj_node + 1 : 0;
+                aob_cola_add(model, data, offset, file_size, nd, 1);
+            }
             offset = next;
             break;
         }
@@ -2966,6 +2985,42 @@ static float uvan_clock(void);
 static uint32_t texa_now(void);
 /* (1357) dieselbe Spielbild-Uhr (DAT_8c14a218) fuer die COLA-Zeitsteuerung */
 uint32_t aob_game_clock(void) { return texa_now(); }
+
+AobCola *aob_cola_add(AOBModel *model, const uint8_t *data, int offset, int end, int nd, int with_rows)
+{
+    if (!model || offset + 16 > end) return NULL;
+    uint16_t hw[8];
+    memcpy(hw, data + offset, 16);
+    int A = hw[0], n = hw[1];
+    if (A <= 0 || n <= 0) return NULL;
+    long long tail = offset + 16LL + (long long)n * 6;
+    long long bytes = (long long)(n + 1) * A * 4;
+    if (tail + bytes > end) return NULL;
+    if (model->cola_count >= model->cola_cap) {
+        int cap = model->cola_cap ? model->cola_cap * 2 : 4;
+        AobCola *nc = (AobCola *)realloc(model->colas, sizeof(AobCola) * (size_t)cap);
+        if (!nc) return NULL;
+        model->colas = nc; model->cola_cap = cap;
+    }
+    AobCola *c = &model->colas[model->cola_count];
+    memset(c, 0, sizeof *c);
+    c->nd = nd; c->width = A; c->states = n + 1; c->group = hw[6];
+    c->n = n > 16 ? 16 : n;
+    for (int q = 0; q < c->n; q++) {
+        memcpy(&c->flag[q],  data + offset + 16 + q * 6,     2);
+        memcpy(&c->trans[q], data + offset + 16 + q * 6 + 2, 2);
+        memcpy(&c->dwell[q], data + offset + 16 + q * 6 + 4, 2);
+    }
+    c->loop = hw[3] != 0; c->pp = hw[4] != 0; c->gated = hw[5] != 0;
+    c->frame = hw[7]; c->cur = -1;
+    if (with_rows) {
+        c->rows = (uint32_t *)malloc((size_t)bytes);
+        if (!c->rows) return NULL;
+        memcpy(c->rows, data + tail, (size_t)bytes);
+    }
+    model->cola_count++;
+    return c;
+}
 
 /* (882) Die Uhr der freien TEXA. FUN_8c0ecbb4 nimmt `DAT_8c14a218 mod
  * Laenge`, und DAT_8c14a218 steigt einmal je DC-Spielbild (FUN_8c04d830),
@@ -4160,6 +4215,8 @@ void aob_morph_free(AOBModel *model)
     model->morph_target_count = 0;
     model->morph_rest_mismatch = 0;
     free(model->uvan_blob);         model->uvan_blob = NULL;   /* (865) */
+    for (int ci = 0; ci < model->cola_count; ci++) free(model->colas[ci].rows);   /* (1358) */
+    free(model->colas); model->colas = NULL; model->cola_count = model->cola_cap = 0;
     free(model->nver_tab);          model->nver_tab = NULL;    /* (1182) */
     free(model->nver_obli);         model->nver_obli = NULL;   /* (1185) */
     model->nver_count = model->nver_cap = 0;

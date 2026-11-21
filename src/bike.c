@@ -915,7 +915,7 @@ static void rider_pose(GameObject *rider, float throttle)
         static int tr = -1, n = 0;
         if (tr < 0) tr = getenv("HH_BIKE_POSE_TRACE") ? 1 : 0;
         if (tr && (n++ % 30) == 0)
-            fprintf(stderr, "[bike] Posenmischung L %.2f K %.2f Vorbeugen %.2f Fuesse %.2f/%.2f Boden %.2f\n",
+            fprintf(stderr, "[bike] Posenmischung v %.0f L %.2f K %.2f Vorbeugen %.2f Fuesse %.2f/%.2f Boden %.2f\n", g_drv.v,
                     bike_drive_pose_L(&g_drv), bike_drive_pose_K(&g_drv), g_drv.pose_fwd,
                     g_drv.foot_r, g_drv.foot_l, g_drv.ground);
         return;

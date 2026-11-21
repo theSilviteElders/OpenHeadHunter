@@ -2,6 +2,7 @@
  * the DC record layout, and the four places this port knowingly diverges. */
 
 #include "projectile.h"
+#include "video_mode.h"
 #include "tracer.h"
 #include "kamui2.h"
 #include "rigid_body.h"
@@ -705,12 +706,44 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
              * FUN_8c0a41f4(world, 0, (1,1,1)).  That is what topples the
              * cans of S22_GS's target practice.  The magnitude here is the
              * port's: 400 units/s along the flight, a little lift. */
+            /* (1359) FUN_8c0d8410 0x8c0d8466..0x8c0d8522, roh gelesen:
+             *   d = normalize(Schussrichtung); d.y = 0.2; d = normalize(d)
+             *   Staerke = satz+0x08 (Schaden) * satz+0x14 (Tempo) * 0.1,
+             *             doppelt, wenn das Ziel die Granate von Platz 0 ist
+             *   FUN_8c0a4168(welt, 0, {d, Staerke});
+             *   FUN_8c0a41f4(welt, 0, {1, 1, 1, 10})      -- der Drall
+             * Port-Einheit wie grenade_pool/hero_grenade: Vektorlaenge =
+             * Staerke * 100 / tick_rate (rb_world_impulse rechnet zurueck).
+             * Live gemessen 2026-11-21: Dose ~190 E/s waagrecht, 50..90 E
+             * hoch, ueberschlaegt sich, liegt nach 100..140 E.  Mit dieser
+             * Formel (Port-Einheit Staerke*100/tick) fliegt die Port-Dose
+             * 660 E/s, +7 hoch, 277 E weit; mit HH_CAN_KICK_STR=60 195 E/s,
+             * aber 497 E weit und ohne Abheben -- dem Loeser fehlt etwas
+             * (Abheben/Reibung), am Anstoss allein liegt es nicht.  Darum
+             * VORERST AUS: HH_CAN_KICK_ROM=1 schaltet den ROM-Weg ein, die
+             * Vorgabe bleibt der alte (400 E/s, +120, kein Drall). */
             int kicked = 0;
             if (!enemy) {
+                static int kold = -1;
+                if (kold < 0) { const char *ke = getenv("HH_CAN_KICK_ROM"); kold = !(ke && ke[0] == '1'); }
                 float vl = sqrtf(p->vel[0]*p->vel[0] + p->vel[1]*p->vel[1] + p->vel[2]*p->vel[2]);
-                if (vl > 0.0f) {
+                if (vl > 0.0f && kold) {
                     float v[3] = { p->vel[0]/vl*400.0f, p->vel[1]/vl*400.0f + 120.0f, p->vel[2]/vl*400.0f };
                     kicked = rb_world_impulse(hit->object_slot, v);
+                } else if (vl > 0.0f) {
+                    float d[3] = { p->vel[0]/vl, 0.2f, p->vel[2]/vl };
+                    float dl = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+                    float str = p->damage * (vl / PROJ_DESC_SPEED_SCALE) * 0.1f;
+                    { const char *se = getenv("HH_CAN_KICK_STR"); if (se) str = (float)atof(se); }   /* Pruefvariable */
+                    float len = str * 100.0f / (float)video_tick_rate();
+                    float v[3] = { d[0]/dl*len, d[1]/dl*len, d[2]/dl*len };
+                    kicked = rb_world_impulse(hit->object_slot, v);
+                    if (kicked) {
+                        const float axis[3] = { 1.0f, 1.0f, 1.0f };
+                        rb_world_spin(hit->object_slot, axis, 10.0f);
+                        fprintf(stderr, "[projectile] Anstoss (FUN_8c0d8410): Staerke %.1f (Schaden %.0f x Tempo %.0f x 0.1), Richtung (%.2f, %.2f, %.2f), Drall 10\n",
+                                str, p->damage, vl / PROJ_DESC_SPEED_SCALE, d[0]/dl, d[1]/dl, d[2]/dl);
+                    }
                 }
             }
             float c[3] = {0,0,0}, r = obj ? object_sphere(obj, hit->object_slot, c) : 0.0f;

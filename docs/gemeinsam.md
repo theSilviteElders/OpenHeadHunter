@@ -199,3 +199,6 @@ Datei: `.claude/work/flycast_walk/enemy_kampf_20261121.txt`. Feld *0x8c14b0bc, A
 FUN_8c08ad90 (Öffnen) setzt: Zoom 0x8c14d79c = 0x8c14d7a0 = 1, Pan 0x8c245f5c/f60 = 0, Mittelpunkt 0x8c245e68[Karte] = Jacks Lage (bei scharfer Bombe genullt). Dann Mittelpunkt *= scale/100, Kamera 2: Ziel = Mittelpunkt, Auge = Mittelpunkt + M(2,67 rad)·v (FUN_8c09a69c/09aee0, FUN_8c033104/0336c4). Der Zeichner FUN_8c08b85c legt den Grundriss bei (−jx·k + pan, jz·k + pan, 1001) ab.
 - Warum steht Jack im Original NICHT mittig? Bitte im Original mit offenem MAP-Reiter mitlesen: Kamera 2 (Auge/Ziel), 0x8c245e68.., 0x8c14d7a0, 0x8c245f5c/f60.
 - Die Straßen fehlen im Port vermutlich nur, weil sie dort noch nicht aufgedeckt sind (Bank-Flaggen; HH_MAP_REVEAL=1 zum Prüfen).
+
+## Offen: Lizenztest-Farben (todo (1362))
+Im Original mit laufendem C1 lesen: FOG_DENSITY 0xA05F80B4, FOG_COL_RAM 0xA05F80B0, die Nebeltabelle 0xA05F8200..0x3FF und die RAM-Kopie 0x8c2371f4. Dazu ein Polygonkopf der Straße (Flächenfarbe/Offset). Frage: Wirkt der Nebel schon nah der Kamera (Skala), und ist die Straße mit Sonnenfarbe A getönt?

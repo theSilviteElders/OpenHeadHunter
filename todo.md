@@ -72953,3 +72953,20 @@ Ausführlich in `docs/gemeinsam.md`. Bestätigt, **ohne Änderung**:
 **Offen:** der Boden. Port (170, 255, 255) grell türkis gegen das Original blau ≈ (40, 110, 190). Licht oder Vertexfarben überstrahlen.
 
 Regression 11/15/27: err=0.
+
+## (1362) Lizenztest-Boden zu hell: Ursache eingegrenzt, Bau zurückgestellt (braucht Live-Messung)
+
+**Port gemessen** (C1, Bild 500): Boden (0, 222, 255), flach. Gegenproben:
+- `HH_LIGHT_OFFSET=0` → (0, 169, 247) = genau die Texturfarbe (F1_ASPHALT ⌀ (1, 172, 248)). Der Sonnen-Offset B (0, 54, 112) sättigt das Blau.
+- `HH_SUN_FORCE=0`, Taste H, Nebel F: keine Änderung. Eine Testvariable, die `hh_light_vertex` Schwarz zurückgeben lässt, ändert den Boden ebenfalls nicht.
+- **Grund:** keine einzige ASW-Datei des Korpus hat NVER. Ohne Normale steigt `hh_light_vertex` früh aus (`nlen2 < 1e-8 → return argb`), also Eckfarbe weiß, reine Textur, dazu nur der Offset.
+- Die Texturen des Lizenzlevels sind selbst türkis (F_GROUND_ASPHALT ⌀ (26, 180, 248)).
+
+**Original** (`Flycast-2026-11-21 09-41-00.png`): Straße nah (0, 112, 189), Mitte (1, 104, 175), Gehweg (57, 165, 219), Horizont (Panorama, nebelfrei) (34, 197, 229).
+
+**Beste Deutung, nicht belegt:**
+1. Textur × Sonnenfarbe A (0,35, 0,63, 1,0) = (0, 109, 248). Rot und Grün treffen das Original. A ist der Akkumulator, den FUN_8c0c7216 nach Kopf+0x20 legt; das wäre die Flächenfarbe im Intensitätsmodus.
+2. Dazu Nebel (20, 100, 140) zu ≈ 55 % (nah) bzw. 67 % (Mitte) ergibt (11, 104, 189). Dann wirkt der Nebel schon nah der Kamera. Die Tabelle (919) gibt 0 bis 10 000. Die Hardware-Tiefenskala (FOG_DENSITY 0xA05F80B4 gegen die w-Werte des Spiels) ist im Port eine Annahme (t = Sichttiefe). Ob die Skala oder die Tabelle abweicht, ist offen.
+3. Offset B auf ASW-Geometrie im Original eher nicht (mit Offset G ≈ 128 statt 112).
+
+**Nächster Schritt (gemeinsam, `docs/gemeinsam.md`):** im Original live FOG_DENSITY (0xA05F80B4), FOG_COL_RAM und die Nebeltabelle 0xA05F8200.. sowie 0x8c2371f4 lesen und einen Polygonkopf der Straße (Flächenfarbe) mitschneiden. Erst dann bauen. Raten würde hier zwei Stellschrauben gegeneinander ausgleichen.

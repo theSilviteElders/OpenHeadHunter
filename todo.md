@@ -72940,3 +72940,16 @@ Ausführlich in `docs/gemeinsam.md`. Bestätigt, **ohne Änderung**:
 5. **Aufheben:** Nahkamera auf den Gegenstand (~1 s) und Namenstafel unten links. Port-Stand prüfen (API[259]).
 6. **Jacks Haltung auf dem Motorrad:** im Original nach vorn gebeugt, im Port aufrecht. Außerdem trägt er im Port die Brille.
 7. Granatflug und Wurf-Tempo des Ports gegen 30,5/66 E je Takt (PAL) messen.
+
+## (1361) Lizenztest-Himmel: das Panorama trägt Eckfarben, der Port zeichnete es weiß
+
+**Befund:** `BACKDROP_LEILA_OUT.ABD` (Himmel der Lizenztests) ist das einzige Panorama **ohne Textur**. Es hat 3 ARGB: ff00d8ff / ff000000 / ff002431. Jede SIND-Ecke ist ein Tripel (Vertex, UV, ARGB) (FUN_8c0b935c); der PVR moduliert mit der Eckfarbe. `render_backdrop_geometry()` setzte immer glColor(1,1,1) und ignorierte den dritten Index, darum war der Himmel weiß.
+- Alle anderen Panoramen haben Textur und ARGB ffffffff (ANGELAS zusätzlich ffffebae), sie bleiben praktisch gleich.
+
+**Gebaut:** Eckfarbe aus `so->argb_data[t[2]]`. `HH_BACKDROP_ARGB_OLD=1` = alt (weiß).
+
+**Gemessen** (C1, `--ahf-index 45`, Bild 500, Bildmitte oben): alt (255, 255, 255), neu (0, 66, 84), dunkles Blaugrün mit Verlauf zum Horizont wie im Original (`Flycast-2026-11-21 09-41-00.png`). Bild `docs/c1_himmel_1361.png`.
+
+**Offen:** der Boden. Port (170, 255, 255) grell türkis gegen das Original blau ≈ (40, 110, 190). Licht oder Vertexfarben überstrahlen.
+
+Regression 11/15/27: err=0.

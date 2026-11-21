@@ -5196,7 +5196,9 @@ static void render_backdrop_geometry(void)
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_FALSE);
-    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    static int argb_old = -1;
+    if (argb_old < 0) { const char *e = getenv("HH_BACKDROP_ARGB_OLD"); argb_old = (e && e[0] == '1'); }
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
@@ -5234,6 +5236,18 @@ static void render_backdrop_geometry(void)
                         const uint16_t *t = &sf->sind[(corner + k) * 3];
                         int vi = t[0], ui = t[1];
                         if (vi >= so->poin_count) vi = 0;
+                        /* (1361) the corner's third index is its colour
+                         * (SIND triple, FUN_8c0b935c); the PVR modulates the
+                         * texture with it.  LEILA_OUT (the licence sky) has
+                         * NO texture, only ARGB ff00d8ff / ff000000 / ff002431
+                         * -- the port drew it plain white.  HH_BACKDROP_ARGB_OLD=1
+                         * = alt (white). */
+                        if (!argb_old) {
+                            int ai = t[2];
+                            uint32_t c = (so->argb_data && ai < so->argb_count) ? so->argb_data[ai] : 0xffffffffu;
+                            glColor4f((float)((c >> 16) & 0xff) / 255.0f, (float)((c >> 8) & 0xff) / 255.0f,
+                                      (float)(c & 0xff) / 255.0f, 1.0f);
+                        }
 
                         float px = so->poin_data[vi * 3 + 0] * sx;
                         float py = so->poin_data[vi * 3 + 1] * sy;

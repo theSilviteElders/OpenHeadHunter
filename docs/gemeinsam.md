@@ -82,3 +82,120 @@ Ramirez (Verhaltensklasse 2) erhält im Port in 30 s ohne Eingriff kein Ziel. La
 ## MAP-Reiter des Pausenmenüs (1334)
 
 Bitte im Original ein Bild vom MAP-Reiter machen, am besten in der Mall-Oberetage (F2) und an einer Stelle, die man im Port wiederfindet. Der Port zeigt jetzt den Grundriss der aktuellen Etage mit Jack in der Fenstermitte und Norden oben, Zoom 1. Abzugleichen: Lage der Karte im Fenster, Maßstab, wie Jack markiert ist, und was die Pfeile/IN/OUT bewirken (Etage wechseln? verschieben? zoomen?).
+
+## Lichtanimationen (COLA) gegen das Original (1357)/(1358)
+
+- [ ] **Alarmpuls im Laborkorridor** (1357). Im Port pulsiert der Fluchtkorridor in S05_LAB rot/türkis, etwa 3× je Sekunde (`HH_COLA_ANIM=0` = alt, steht türkis). Gefragt: Sieht das Original genauso aus? Ein kurzes Video oder zwei Bilder genügen.
+- [ ] **Kartenmarker blinken** (1358). Im MAP-Reiter pulsieren Jacks Marker (weiß ↔ graublau) und das Hauptziel (orange ↔ dunkel), einmal je Sekunde. Gefragt: im Original auch?
+- [ ] **Auslöser 15 in HQ_3** (1358). Türen 17/18, Aufzugsgerät und -knopf in S48_HQ_3 haben Farbbänke, die erst über Auslöser 15 laufen. Gefragt: Wann leuchten/wechseln sie im Original (Aufzug rufen? Tür öffnen?)
+
+## Ergebnisse der Live-Fahrt 2026-11-21 (S14_FA, North District → Wolfpack HQ → Tankstelle)
+
+Aufzeichnung: `.claude/work/flycast_walk/bike_live_20261121_S14.txt` (Satz 0x8c2e156c: +0x18 Tempo, +0x24 Lenkwinkel, +0x30 Riegel, +0x64/+0x68 Federung v/h, +0x90..98, +0x16c/+0x170 Luft v/h, Lage).
+- **Abheben: JA.** 18 Luftphasen, viermal beide Räder bis 0,2 s.
+  - Kuppe bei 260 s: Tempo 77 → 56 beim Abheben, in der Luft konstant.
+  - Die Federung halbiert sich je Bild in der Luft.
+  - Aufsetzen: vorn 0,55, dann hinten 0,67; Tempo → 31.
+  - Höchste Einfederung 0,824.
+- **Frontaler Wandtreffer: bestätigt (1298).**
+  - 254/292/329/517/543/554/565 s: Tempo im selben Bild auf 0.
+  - Gabel vorn sofort 0,82, Lenker schlägt aus.
+- **Lenkerschlag (1301), drei schräge Treffer:**
+  - 524,75 s: Riegel −1, Tempo 185 → 57.
+  - 525,44 s: +1, 67 → 26.
+  - 532,15 s: −1, 157 → 54 → 21.
+  - Der Lenkwinkel läuft in Richtung des Riegels auf ±0,25..0,44 und löst nach 3 Bildern; das passt zu 0,8 je Takt im Port.
+  - Kurs danach: bei −1 dreht atan2(dz,dx) nach OBEN (−42° → −26°; 159° → 177°), bei +1 nach UNTEN (−47° → −63°).
+  - Nächster Schritt: im Port denselben Treffer nachstellen und die Drehrichtung vergleichen.
+- Schrammen mit Schleifklang: noch nicht erwischt.
+
+## Ergebnisse Tankstelle 2026-11-21 (S22_GS)
+
+- **MAP** (`/home/robino/Bilder/Flycast/Flycast-2026-11-21 08-42-16.png`): ganzer Grundriss als blaue Fläche, auf die KARTE zentriert, Jack unten; Hauptziel = kleiner oranger Punkt am Eingang. Ebenso North District (08-29-26.png): Straßennetz als Flächen, Jack NICHT in der Mitte, Port ~1,75× zu nah, blaue Ortspunkte + oranger Zielpunkt fehlen im Port, Reiterbeschriftungen fehlen im Port.
+- **STAR-Reklame (Werkstatt):** Live gemessen sind vier Bänke mit 2 Zuständen und je 1 Bild Halt, die jedes Spielbild wechseln (PAL 25/s).
+  - Eine davon hat eine Farbe für das ganze Objekt, `ffffffff` ↔ `ffcbcbcb`: das leichte, schnelle Flimmern, vom Nutzer bestätigt.
+  - Die drei Bänke mit 14 Zuständen (Muster 1/41/1/6/1/35/…, 122 Bilder) gehören zu einem anderen, dort nicht gezeichneten Objekt. Sie stehen, bis es gezeichnet wird: Der Auswerter läuft nur beim Zeichnen.
+  - Startstufe beim Laden = 14 (Kopfwort 23).
+- **Dosen:** Sie fliegen weg. Live per Matrixsuche im RAM gemessen (`.claude/work/flycast_walk/mat_move_20261121_dosen.txt`):
+  - waagrecht etwa 190 E/s, Steighöhe 50–90 E;
+  - sie überschlagen sich, prallen von Wand und Boden ab und rollen aus;
+  - nach 5–6 s liegen sie still, 100–140 E vom Start entfernt.
+  - Der Port gibt 400 E/s plus etwas Auftrieb (projectile.c, eigener Wert): wohl doppelt zu schnell. Nächster Schritt: den Impuls aus dem ROM (FUN_8c0a4168) gegenlesen.
+
+## Heilen und Granaten 2026-11-21 (S22_GS), live
+
+Dateien: `.claude/work/flycast_walk/hero_heal_gren.txt` (Zustand ctx+0x198, HP +0x9c, Rüstung +0xa0, Lage, Granatpool 0x8c24019c) und `bones_heal_gren.txt` (32 Knochenmatrizen je Bild, für den Animationsabgleich).
+- **Heilen:** HP 7,13 → 100,00 in EINEM Bild. Der Heldenzustand bleibt 0, es gibt keinen eigenen Heilzustand. Der Port (quick_select.c, `player_hp_heal(max)`) tut dasselbe. ✔
+- **Granatwurf:** Heldenzustand 9; drei Würfe, alle auf Pool-Platz 0.
+  - Zünder: Takt +0x08 zählt 1 je Spielbild; still ab Takt 50, abgeräumt bei 75. Bei PAL (fps 50) ist das fps bzw. fps + fps/2 = 2 s bzw. 3 s, wie im ROM (FUN_8c07746c). ✔
+  - Flug: etwa 32,6 E je Spielbild waagrecht (≈ 815 E/s bei 25/s), kaum Steigung (+2 E). Aufschlag nach ~13 Bildern (~420 E weit), Rückprall auf +21 E.
+  - Danach rollt die Granate weiter und ab etwa Takt 25 wieder ein Stück ZURÜCK (Neigung oder Wand), bis sie bei Takt ~50 ruht.
+  - Nächster Schritt: Impuls des Helden (0x8c108044/56, normalize(1,1,1)·30) und die Port-Flugbahn gegen diese Zahlen stellen.
+
+- **Langer Wurf** (Datei `hero_gren_lang.txt`, dazwischen Tod und Laden): Es gibt GENAU ZWEI Wurfarten.
+  - kurz: Abwurf +13 über Jack, ≈30,5 E/Takt flach;
+  - weit: +85, ≈66 E/Takt, leicht steigend.
+  - Kein stufenloses Aufladen. Die Abwurfhöhen decken sich mit der Port-Tabelle (THROW_SHORT 19,5 / THROW_LONG 86,7); THROW_LONG gilt, wenn A bei Bild 10 noch gehalten wird.
+  - Offen: das Flugtempo im Port gegen 30,5/66 (PAL 25 Takte/s) messen.
+- **Aufheben einer Granate** (`hero_pickup.txt`, Bild `Flycast-2026-11-21 09-19-09.png`):
+  - Heldenzustand 0 → **6** (Skriptaktion); Jack läuft selbst zum Objekt.
+  - Dann etwa 1 s eine **Nahaufnahme** des Gegenstands am Boden (Kamera dicht davor, Umgebung dunkel/unscharf).
+  - Unten links eine Tafel mit Namen („RESONATOR GRANATE“) und Symbol.
+  - Offen im Port: Gibt es diese Nahkamera und die Tafel? API[259] (FUN_8c0a6e7c, Fokuslage + Modus 0xf) ist nur teilweise gebaut.
+
+## Gegner an der Tankstelle 2026-11-21 (S22_GS, 50 Hz), live
+
+Datei: `.claude/work/flycast_walk/enemy_kampf_20261121.txt`. Feld *0x8c14b0bc, Anzahl *0x8c14b0cc = 9; je Gegner: +0xd Zustand, +0x10 HP, +0x4c8c Alarm, Objektlage, KI+0x30c.
+- **Schaden:** HP 40, jeder Pistolentreffer −10, Tod nach 4 Treffern.
+- **Zustände:** 11/10 im Wechsel (etwa alle 0,25–0,5 s, mit Waffe in Stellung), 1, nach Treffern kurz 21 bzw. 20.
+  - Bei HP 0: Zustand **4** (Sturz), nach 32 Bildern (≈ 1,3 s bei 25/s) Zustand **5** (liegt).
+  - Der Alarm springt beim Tod auf 0.
+  - Passt zu (1353): 4 = Sturz, 5 = am Boden.
+- **Alarm:** 0 → 1 → 2 → 3 innerhalb von etwa 0,5 s nach dem ersten Treffer, für beide Gegner.
+- **KI+0x30c (1285):** Beide Gegner standen erhöht (y ≈ 615), KI+0x30c = **527,4** = Bodenhöhe darunter; bei den übrigen 7 Gegnern 0.
+  - Nach dem Tod liegen sie bei y = 534,5, sind also vom Podest auf den Boden gefallen.
+  - Vermutung: +0x30c = Boden unter dem Gegner, gilt nur im Fall bzw. Sturz. Bitte im Port prüfen.
+- **Scorpion + Granaten** (`enemy_scorp_20261121.txt`, `hero_scorp_20261121.txt`):
+  - Der Scorpion wirft Gegner **ohne HP-Verlust** um: Gegner 0 bei 10,0 s und Gegner 1 bei 13,9 s, Zustand 4 → nach ~1,3 s 5, HP bleibt 40.
+  - Sie **stehen wieder auf**: Zustand 6 → 7 → 1 (Get_Up), steigen aufs Podest zurück (y 535 → 623), Alarm danach 2–3.
+  - Liegedauer (Zustand 5 bis 6): Gegner 0 25,6 s, Gegner 1 28,7 s (25 Takte/s). Port: 30·(23..27) Takte bei 30/s = 23–27 s, plus Fallclip. Grob passend; ob die 30 im ROM fest oder fps>>1 ist, bleibt offen.
+  - Die vorige Szene („liegt mit 40 HP“) war also ebenfalls eine Betäubung, kein Tod.
+  - Granate explodierte bei 44,5 s ohne HP-Wirkung auf Gegner. Gegner 2 starb an 4 Treffern zu je 10 (stehend).
+  - Ein Treffer auf einen LIEGENDEN Gegner ist weiter ungetestet: Es wurde keiner registriert.
+- **Betäubt + beschossen** (`enemy_betaeubt_20261121.txt`):
+  - Gegner 0 liegt 4,9–29,7 s, Gegner 1 8,0–31,9 s (Liegedauer 24,8 bzw. 23,8 s). **HP bleibt die ganze Zeit 40**, obwohl während des Liegens geschossen wurde. Damit ist **(1353) bestätigt**: Liegende Gegner nehmen keinen Schaden.
+  - Danach Get_Up (6 → 7 → 1), Alarm sofort 2–3.
+  - **Granate** (Wurf bei 33,5 s, Held Zustand 9) traf beide bei 34,40 s gleichzeitig.
+    - HP 40 → −11,6 bzw. −30, also 51,6 bzw. 70 Schaden, abhängig vom Abstand; HP darf negativ werden.
+    - Beide sofort Zustand 4, 100–250 E weggeschleudert, dann 5.
+  - Ein Nachschubgegner erscheint bei 40,2 s erneut in Platz 0 (25389, 623, 13245), wie vorher.
+- **Nahkampf = Schleichangriff, Genickgriff von hinten** (`hero_nahkampf1_20261121.txt`, `hero/enemy_nahkampf_20261121.txt`):
+  - Held Zustand **5** und Gegner Zustand **22** im selben Bild; beide dauern **3,56 s (89 Takte bei 25/s)**, danach ist Jack in Zustand 0 und läuft normal weiter.
+  - Der Gegner liegt dann in Zustand 5 mit unveränderten 40 HP und steht in der beobachteten Zeit (>15 s, wohl dauerhaft) NICHT auf, anders als nach dem Scorpion (~25 s).
+  - Während Zustand 5 ist obj+0x180 (Knochenzeiger) ungültig; die Pose läuft vermutlich über ein anderes Objekt.
+  - Abgleich mit hero_stealth.c (1009) steht aus.
+- **Adrenalin** (`hero_adrenalin_20261121.txt`):
+  - Der A-Vorrat ctx+0xa0 springt beim Benutzen von 0 auf **50** (die Voll-Marke ctx+0xa4).
+  - Danach sinkt er um **0,032 je Spielbild = 0,8/s** (25 Bilder/s), also nach gut einer Minute leer.
+  - Der Port (player_hp.c: +ctx+0xa4, −0,8/(fps/2) je Takt) stimmt damit genau überein. ✔
+  - Nebenbei: Der Heldenzustand ctx+0x198 stand in dieser Aufnahme durchgehend auf 5, obwohl Jack frei lief. Nach dem zweiten Genickgriff blieb der Wert offenbar stehen; das deckt sich mit den „20 s Zustand 5“ zuvor. Offen: Ist +0x198 der laufende Zustand oder nur der zuletzt gestartete?
+  - Abbau unabhängig von Bewegung und Schießen (0,032 je Bild bei 228 wie bei 1210 E Weg), vom Nutzer so beobachtet. ✔
+  - **Menüuhr live bestätigt (1358):** Im Pausenmenü kein Abbau, der Bildzähler läuft aber weiter (1060 → 1265) und springt beim Schließen auf den gesicherten Stand zurück (→ 881). Das ist FUN_8c08a434/FUN_8c08a948, wie im Port gebaut. ✔
+
+## Lizenztest LEILA C1 2026-11-21, live (`bike_live_c1_20261121.txt`)
+- ~44 s aktive Fahrt, Höchsttempo 228.
+- **Wheelie beim Anfahren** (26 s): Tempo 15 → 80 in 1 s. Das Vorderrad hebt ab (Luft vorn = 1, Federung vorn → 0), hinten auf Anschlag 0,824; nach ~0,5 s setzt vorn wieder auf (0,53).
+  - Zählt als „beide Räder in der Luft“ nur bei einem kurzen Hüpfer hinten.
+  - Prüfen, ob der Port beim Vollgas aus dem Stand ebenfalls das Vorderrad hebt.
+- Ein schräger Wandtreffer bei 24,6 s: Riegel +1, Tempo 153 → 56 → 21. Gleiches Muster wie in S14.
+- **Bilder C1** (`Flycast-2026-11-21 09-41-00.png`, `09-41-02.png`) gegen den Port (`docs/port_c1_vergleich_20261121.png`, Index 45, Bild 700):
+  - **Pfeil (1318):** Original = großer, gefüllter, halbdurchsichtiger roter Pfeilkörper oben MITTIG (x 50 %, y 5–19 %), Spitze nach unten. Ein waagrechter Pfeil über Augenhöhe, von unten gesehen, der nach vorn zeigt, also wie der Port annimmt. Im Port aber nur ein blasser Umriss, klein, hinter einem Gebäude verdeckt: wohl tiefengeprüft statt als Überlagerung und zu weit weg bzw. zu klein.
+  - **Farbe:** Original kräftig blau (VR-Look), Port hell türkis/überstrahlt.
+  - **Jack:** im Original nach vorn auf den Tank gebeugt, ohne Brille; im Port aufrecht, mit Nachtsichtbrille. Das Motorrad wirkt im Port teils durchsichtig.
+  - **Minikarte oben rechts:** Original zeigt Straßen, Jackmarker und einen roten Checkpoint-Pfeil; Port grauer Keil ohne Straßen.
+  - **Start:** Original nach 1 s auf gerader Straße mit 96 km/h vor dem Tor; Port nach 6 s mit 0 km/h auf einem Parkplatz. Startort prüfen.
+
+## Offen für eine nächste Sitzung: MAP-Kamera live mitlesen
+FUN_8c08ad90 (Öffnen) setzt: Zoom 0x8c14d79c = 0x8c14d7a0 = 1, Pan 0x8c245f5c/f60 = 0, Mittelpunkt 0x8c245e68[Karte] = Jacks Lage (bei scharfer Bombe genullt). Dann Mittelpunkt *= scale/100, Kamera 2: Ziel = Mittelpunkt, Auge = Mittelpunkt + M(2,67 rad)·v (FUN_8c09a69c/09aee0, FUN_8c033104/0336c4). Der Zeichner FUN_8c08b85c legt den Grundriss bei (−jx·k + pan, jz·k + pan, 1001) ab.
+- Warum steht Jack im Original NICHT mittig? Bitte im Original mit offenem MAP-Reiter mitlesen: Kamera 2 (Auge/Ziel), 0x8c245e68.., 0x8c14d7a0, 0x8c245f5c/f60.
+- Die Straßen fehlen im Port vermutlich nur, weil sie dort noch nicht aufgedeckt sind (Bank-Flaggen; HH_MAP_REVEAL=1 zum Prüfen).

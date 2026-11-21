@@ -72893,3 +72893,26 @@ Offen seit (397)/(398): Der Auswerter der COLA-Zeitfelder war nicht gefunden. Ge
 - Mittlere Helligkeit der Markerstelle in Bild 440/455/470: (145,145,155), (121,121,136), (163,163,169).
 - Mit `HH_COLA_ANIM=0` jedes Mal (198,198,198).
 - Bild: `docs/map_marker_pulse_1358.png` (drei Zeitpunkte neu, rechts alt).
+
+## (1359) Dosen-Anstoß aus dem ROM gelesen und gegen die Live-Messung gestellt; nicht übernommen (Löser fehlt etwas)
+
+**Original live gemessen** (2026-11-21, S22_GS, `docs/gemeinsam.md`): Die Dose fliegt waagrecht ≈190 E/s, steigt 50–90 E, überschlägt sich, liegt nach 5–6 s 100–140 E vom Start.
+
+**ROM FUN_8c0d8410, 0x8c0d8466..0x8c0d8522 roh:**
+- Richtung d = normalize(Schuss); d.y = 0,2; erneut normalize.
+- Stärke = Projektilsatz+0x08 (Schaden) × +0x14 (Tempo) × 0,1. Wenn das Ziel die Granate von Platz 0 ist (FUN_8c077948), doppelt.
+- FUN_8c0a4168(Welt, 0, {d, Stärke}), dann der Drall FUN_8c0a41f4(Welt, 0, {1, 1, 1, 10}).
+- Der Port gab bisher eine eigene Zahl (400 E/s + 120 Auftrieb) und **gar keinen Drall**, obwohl der Kommentar ihn nannte.
+
+**Port gemessen** (Sonde `HH_RICOCHET_TEST="200:26210:678:17400:0:0:1"`, `HH_RB_DC_TRACE=0`):
+
+| Variante | waagrecht | Steighöhe | Weg | Dauer |
+|---|---|---|---|---|
+| alt | 395 E/s | +5 | 496 | 3,2 s |
+| ROM-Formel (Stärke 210, Einheit wie hero_grenade: ·100/tick) | 660 E/s | +7 | 277 (mit Drall) | 5,9 s |
+| `HH_CAN_KICK_STR=60` | 195 E/s | 0 | 497 | 4,6 s |
+
+**Schluss:** Selbst bei richtigem Tempo hebt die Port-Dose nicht ab und rutscht viermal so weit. Das liegt am Löser (Abheben über Kontakt/Drall, Reibung) oder an der Masse bzw. Einheit der Dosenwelt, nicht am Anstoß allein. Eine angepasste Zahl wäre geraten.
+- **Gebaut, aber AUS:** der ROM-Weg (Richtung, Stärke, Drall) hinter `HH_CAN_KICK_ROM=1`, Prüfvariable `HH_CAN_KICK_STR=<s>`. Die Vorgabe bleibt unverändert.
+- **Nächster Schritt:** die Dosenwelt im ROM gegenlesen (Masse, Reibung, Kontakt). Live mitlesen ließe sich der Weltsatz (+0x1c0 Kraftliste) beim Schuss.
+- Regression 11/15/27: err=0.

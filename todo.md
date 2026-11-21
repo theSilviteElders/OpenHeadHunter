@@ -72916,3 +72916,27 @@ Offen seit (397)/(398): Der Auswerter der COLA-Zeitfelder war nicht gefunden. Ge
 - **Gebaut, aber AUS:** der ROM-Weg (Richtung, Stärke, Drall) hinter `HH_CAN_KICK_ROM=1`, Prüfvariable `HH_CAN_KICK_STR=<s>`. Die Vorgabe bleibt unverändert.
 - **Nächster Schritt:** die Dosenwelt im ROM gegenlesen (Masse, Reibung, Kontakt). Live mitlesen ließe sich der Weltsatz (+0x1c0 Kraftliste) beim Schuss.
 - Regression 11/15/27: err=0.
+
+## (1360) Auswertung der Live-Sitzung 2026-11-21: was stimmt, was offen ist (ohne Code)
+
+Ausführlich in `docs/gemeinsam.md`. Bestätigt, **ohne Änderung**:
+- (1298) frontaler Wandtreffer (Tempo im selben Bild 0), (1301) Lenkerschlag-Riegel ±1 mit Ausschlag in seine Richtung.
+- (1353) Liegende Gegner nehmen keinen Schaden; betäubt ~24–29 s, dann Get_Up 6 → 7 → 1.
+  - Die Liegedauer passt zu FUN_8c0647b4: Do_Nothing (25 + rand(−2..2)) · 30 Takte, feste 30, im PAL-Original in Echtzeit, also 23–27 s wie im Port.
+- (1358) Menüuhr: Bildzähler läuft im Menü weiter und springt beim Schließen zurück (live 1265 → 881).
+- (1357) Flackermuster der Leuchtreklame S22_GS: 2 Zustände, je 1 Bild.
+- Adrenalin +50, −0,8/s (player_hp.c); Heilen sofort auf 100.
+- Granaten-Zünder 2 s / 3 s; zwei Wurfarten, Abwurfhöhen = Port-Tabelle.
+- Genickgriff (Held 5 / Gegner 22, 3,56 s), Gegner bleibt liegen.
+
+**Offen, als nächste Schritte:**
+1. **MAP-Kamera** (FUN_8c08ad90): Jack steht im Original NICHT mittig. Die Rechnung (Mittelpunkt = Jack · scale/100, Kamera 2 um 2,67 rad geneigt) ist teilgelesen. Klärung am besten live (gemeinsam.md). Maßstab im Port ~1,75× zu groß.
+   - Fehlende Straßen im Port = wohl nur nicht aufgedeckte Bank-Flaggen.
+2. **Lizenztest-Look:** Port-Himmel weiß, Boden grell türkis; Original dunkelblau.
+   - BCOL von `BACKDROP_LEILA_OUT.ABD` ist fast schwarz, Nebel (20, 100, 140) ab 10000.
+   - Verdacht: Panorama-Modell ohne Nebel bzw. Licht überstrahlt. Der Richtungspfeil wirkt deshalb blass.
+3. **Wheelie beim Anfahren** (Original: vorn Luft, hinten Federung 0,824 auf Anschlag): Dafür braucht es die Federung je Rad FUN_8c0f2de0, nach (1307)/(1309) nicht gebaut.
+4. **Dosen** (1359): Der Löser hebt nicht ab.
+5. **Aufheben:** Nahkamera auf den Gegenstand (~1 s) und Namenstafel unten links. Port-Stand prüfen (API[259]).
+6. **Jacks Haltung auf dem Motorrad:** im Original nach vorn gebeugt, im Port aufrecht. Außerdem trägt er im Port die Brille.
+7. Granatflug und Wurf-Tempo des Ports gegen 30,5/66 E je Takt (PAL) messen.

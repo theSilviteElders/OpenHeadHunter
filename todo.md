@@ -73023,3 +73023,30 @@ Regression 11/15/27: err=0.
 
 Außerdem (Aufheben, Live 2026-11-21): Die Tafel unten links ist `use_prompt` (API[350], `Hud\Use_bg` + Symbol + Name), im Port gebaut. FUN_8c082b48 hat nur zwei Aufrufer: API[350] und die Schlüsselkarten-Vignette FUN_8c092726.
 - Ob ein Aufheben im Port dorthin führt (Skriptweg über Heldenzustand 6), ist headless nicht erzwingbar. Gemeinsam prüfen.
+
+## (1366) Motorrad deckend: ADDI vor ENVM/ENVS gehört der Spiegelschicht (FUN_8c0b935c)
+
+**Befund** (Live 2026-11-21, C1): Das Original-Motorrad ist deckend dunkelblau mit silbernem Auspuff. Im Port war es türkis-durchscheinend; die Straße schimmerte durch die Verkleidung, der Auspuff wirkte wie Glas.
+- `HH_SKIP_CTX=4` (TRANS0 weg): Verkleidung und Auspuff verschwinden ganz, lagen also komplett im durchscheinenden Kontext.
+- Neue Sonde `HH_SURF_MODE_TRACE=<Objektname>` (object.c, Bild 300): 20 von 31 Flächen gelten als ADDI.
+
+**ROM** FUN_8c0b935c, Fälle 2/3 (ENVM/ENVS):
+```
+if (flags & 0x10) { first = flags & 0xffef; flags = 3 | 0x10; }   // ADDI wandert in Schicht 2
+else              { first = flags;          flags = 3; }
+... flags = (flags << 7) | first
+```
+- Ein ADDI, das **vor** dem Spiegeltag gelesen wird, gehört zur Spiegelschicht; die Haut bleibt deckend.
+- BIKEJACK schreibt genau so: `SIND ADDI FILT TEXT:herobike_main ENVS FILT TEXT:environ`. Der Port setzte ADDI nur nach dem Tag richtig.
+- Die Regel „ADDI → durchscheinend“ (project_addi_translucent_rule, (93)) bleibt unberührt.
+
+**Gebaut:** `env_take_addi()` in beiden ENV-Handlern von aob_loader.c. `HH_ENV_ADDI_OLD=1` = alt.
+
+**Gemessen:**
+- Korpus: 5543 SURS mit ADDI, davon 143 vor einem Spiegeltag, alle in BIKEJACK.AOB (Kopien in mehreren Archiven). Halos, HUD, Mündungsfeuer bleiben additiv.
+- Motorrad: Flächen in TRANS0 von 20 auf 10. Übrig sind `herobike_alpha` (Texturalpha, Alphatest, gewollt) und die Halos/Schatten.
+- Bild `docs/bike_addi_1366.png`: alt | neu | Original. Auspuff und Verkleidung jetzt deckend.
+
+**Nebenbei** (Podest-Gegner (1365)): neue Sonde `HH_GROUND_RANK_TRACE=1` (asw_loader.c). Das GBSP-Blatt unter den drei Gegnerstellen enthält nur EIN Dreieck (527,4). Das ROM findet beim Spawn also ebenfalls 527,4; die 615 im Original entstehen erst danach (worauf sie stehen, offen).
+
+Regression 11/15/27: err=0.

@@ -73117,3 +73117,9 @@ if (s > 0) {
   - Live: beim Wheelie Satz+0x84..0x98 und +0x16c/+0x170 gleichzeitig mitschreiben. Welches Rad steigt?
   - Im ROM: FUN_8c0f939c lesen, ob der 4. Parameter ein Radius ist.
 - Bis dahin nichts gebaut.
+- **Nachtrag (1370):** Beide Blöcke enthalten beide Radien.
+  - Block A: 27,26 bei 0x8c0f5e48, 30,65 bei 0x8c0f6070.
+  - Block B: 27,26 bei 0x8c0f740c, 30,65 bei 0x8c0f7804.
+  - Sie behandeln die Räder also nacheinander. Im Block B liegt der Auftrieb zwischen Vorderrad-Kontakt (0x8c0f73d6) und Hinterrad-Kontakt (0x8c0f77ba).
+  - **Beste Deutung:** Netto > 0 hebt das VORDERrad (Flagge +0x16c), und der Luftzweig rechnet den Kugelzug um das Hinterrad (Drehpunkt, Radius 30,65).
+  - Das stützt die Zuordnung aus (1308)/(1369), bewiesen ist sie erst mit der Live-Probe.

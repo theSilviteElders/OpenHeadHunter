@@ -73305,3 +73305,30 @@ Vorgaben unverändert. Regression 11/15/27: err=0.
   - +0x230/+0x244/+0x248 (Knotennummern) schreibt dort niemand. Nächster Schritt: den Schreiber per `tools/find_writers` suchen (Satzzeiger im Objekt, Versatz 0x248).
 - Damit ist die Federung beider Räder baubar, sobald der Knoten feststeht. Sie ist die Voraussetzung, um die Ein-Takt-Hüpfer zu beseitigen. Dann könnten `HH_BIKE_AIR_DRIVE_ROM` (1377) und `HH_BIKE_WHEELIE` (1376) zur Vorgabe werden.
 - Kein Code geändert.
+
+## (1379) Federung beider Räder gebaut (aus, `HH_BIKE_SUSP=1`); Knoten Satz+0x248 = „Handle“; ein Vorzeichen widerspricht der Live-Ruhe
+
+**Knoten** (FUN_8c0f9654 0x8c0f9d6e..0x8c0f9e38): Die Schleife i = 0..9 schreibt Satz+0x224 + 4i = Knotennummer des Teilobjekts Satz+0x1fc + 4i. Daraus +0x230 = wheel_front, +0x244 = wheel_rear, **+0x248 = Handle** (Port-Knochen 1).
+- 0x8c0f66c6: Stapel 0x1b4 = y-Achse des Handle-Knotens (FUN_8c0f9588 Modus 1, nicht normiert).
+- 0x238 / 0x22c = Radknoten-Lage (Modus 3), vorn − 27,26 (0x8c0f6700).
+- S[0x1b8] teilt die nötige Streckung vorn, S[0x1ac] (Spiegelung an der Hochachse) hinten.
+- Zur Korrektur von (1375): Bei Spalt ≥ 0,01 steckt das Rad im Boden und gilt als **aufgesetzt**. Der Federtest gilt nur bei Spalt < 0,01.
+
+**Lastverlagerung** (0x8c0f65b0..0x8c0f66b6, vor 0x8c0f8378): a = 2 · (Tempo − Satz+0x134).
+- a ≥ 0: vorn L_v −= 0,1 · (L_v + 0,3 · 10 a); hinten L_h += 0,1 · (15 a − L_h).
+- a < 0: vorn L_v −= 0,1 · (L_v + 10 a); hinten L_h += 0,1 · (3 a − L_h).
+- Konstanten aus FUN_8c0f9654: G_8c2e1538 = G_8c2e153c = 0,1 · G_8c2e1514 = 10. G_8c2e1520 = 2,455 / (Hz/2) · G_8c2e1508 / 10 = 1,6367 bei 60 Hz (1,964 bei 50 Hz). G_8c2e1508 = 200.
+- Geglättet wird S[0x154] += (|Satz+0x2c / S[0x12c]| − S[0x154]) · Satz+0xc4 (0x8c0f6770..0x8c0f678c). Der Port nimmt den ungeglätteten Wert.
+
+**Port** (`bike.c` `bike_vertical()`, `BkWheel.k`; `BikeDrive.load_f/load_r`; Sonde `HH_BIKE_SUSP_TRACE=1`): Formeln wie in (1309)/(1375) und hier.
+- Gemessen am Port: Lenkachse h = (0, −0,911, −0,413), also Nachlauf ≈ 24°; Teiler und Faktor beide −0,911.
+- C1 (`HH_BIKE_TEST=7`, 130 s): **43 Abhebungen gegen 2 ohne Federung.** Bei S = −0,911 ist s = Last − 9,11 · (Δvy + Spalt + 3,27) in Ruhe < 0, die Feder bläst nie auf, und jedes Rad pendelt.
+- **Live widerspricht dem Vorzeichen.** In Ruhe zeigt das Original k_vorn/k_hinten = 0,293 / 0,296 (97 Proben, `bike_live_c1_20261121.txt`).
+  - Das Gleichgewicht der ROM-Regel ist k = 0,8235 · s (Halbieren, dann 0,7 Annähern; nachgerechnet). Daraus folgt s ≈ 0,356, roh ≈ 35,6.
+  - Das passt nur mit S = **+0,911**: 10 · 0,911 · 2 · 1,964 = 35,8 bei 50 Hz; bei 60 Hz mit Spalt ≈ 0,63.
+  - Mit S > 0 teilt das ROM aber nie (S < −0,001 verlangt), die nötige Streckung ist dann 1000. Das Rad gälte nur als aufgesetzt, wenn es um ≥ 0,01 / 0,1 einsinkt. Das setzt einen Abwärtsanteil in der Bodengeschwindigkeit voraus.
+- **Nächster Schritt:**
+  - die Bodengeschwindigkeit roh lesen: vorn ab 0x8c0f36c2, hinten 0x8c0f6008..0x8c0f60bc aus (1307). Hat sie einen Schwerkraftanteil, der das Rad je Takt einsinken lässt?
+  - prüfen, ob die Port-Knotenmatrix des Lenkers gegenüber der DC in y gespiegelt ist (Basispose aus `object.c` `bike_pose_nodes`).
+  - Live wäre Satz+0x64/0x68 zusammen mit +0x84..0x98 eindeutig (`docs/gemeinsam.md`, Wheelie-Punkt).
+- Vorgabe unverändert (aus): C1 ohne Arm 2 Abhebungen. Regression 11/15/27: err=0.

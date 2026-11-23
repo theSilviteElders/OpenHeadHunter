@@ -199,7 +199,53 @@ int bike_air_rom(void)
  * 0x8c0f77ba); the rider sits on the line between them and the pitch is
  * the line's angle -- the ROM builds the vehicle matrix from the two wheel
  * points (FUN_8c0f8d9c -> FUN_8c098b88).  Per wheel as in (1307). */
-typedef struct { float off, r, tol, y, vy; int air; } BkWheel;
+typedef struct { float off, r, tol, y, vy; int air; float k; } BkWheel;   /* k = satz+0x64 / +0x68 (1379) */
+/* (1379) the suspension, FUN_8c0f2ff4 read raw (todo (1309)/(1375)/(1378)/(1379)):
+ *   h = y axis of the Handle node (bone 1, FUN_8c0f9588 mode 1, 0x8c0f66c6),
+ *   u = the bike's up axis; front divisor Sf = h.y, rear Sr = (2(h.u)u - h).y;
+ *   spring factors Sf' = norm(h).y (S[0x104]), Sr' = reflection of norm(h).y (S[0xf8])
+ *   per wheel: gap = ground - y;  travel = k (1 + S154) L  (L 38.72 / 39.02)
+ *     need = Sdiv < -0.001 ? gap / Sdiv : 1000;  k *= 0.5
+ *     contact = gap >= tol (0.01 / 0.1) || travel > need  -> y += gap
+ *     s = clamp(load + 10 S' (vy - vy_old + gap + 2 G_8c2e1520), 0, 100) / 100
+ *     k += 0.7 (s - k) when s > k;  G_8c2e1520 = 2.455/30 * 200/10
+ *   load = BikeDrive.load_f / load_r (satz+0x13c / +0x140).
+ * PORT: S154 = |lean / lock| unsmoothed (the ROM smooths it with satz+0xc4).
+ * HH_BIKE_SUSP=1 turns it on (off until measured). */
+static int bike_susp_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SUSP"); on = (e && e[0] == '1'); }
+    return on;
+}
+static int g_susp_have;
+static float g_susp_div[2], g_susp_fac[2];
+static void bike_susp_axes(void)
+{
+    g_susp_have = 0;
+    const GameObject *bo = bike_obj(g.vehicle);
+    const AOBModel *m = bo ? bo->aob_model : NULL;
+    int ni = m ? aob_anim_node_for_slot(m, 1) : -1;
+    if (ni < 0 || ni >= m->node_count) return;
+    const float *M = m->nodes[ni].world_matrix;
+    float h[3] = { M[4], M[5], M[6] };                         /* (0,1,0) x M, row-vector */
+    float u[3] = { 0.0f, 1.0f, 0.0f };
+    if (bo->flags & OBJ_FLAG_USE_WORLD_MATRIX) { u[0] = bo->world_matrix[4]; u[1] = bo->world_matrix[5]; u[2] = bo->world_matrix[6]; }
+    float ul = sqrtf(u[0]*u[0] + u[1]*u[1] + u[2]*u[2]); if (ul > 0) { u[0] /= ul; u[1] /= ul; u[2] /= ul; }
+    float hl = sqrtf(h[0]*h[0] + h[1]*h[1] + h[2]*h[2]);
+    if (!(hl > 0.0f)) return;
+    float hu = h[0]*u[0] + h[1]*u[1] + h[2]*u[2];
+    g_susp_div[0] = h[1];
+    g_susp_div[1] = 2.0f * hu * u[1] - h[1];
+    g_susp_fac[0] = h[1] / hl;
+    g_susp_fac[1] = (2.0f * hu * u[1] - h[1]) / hl;
+    g_susp_have = 1;
+    {   static int said = 0;
+        if (!said && getenv("HH_BIKE_SUSP_TRACE")) { said = 1;
+            fprintf(stderr, "[susp] Lenkachse h (%.3f %.3f %.3f) |h| %.3f, hoch u (%.3f %.3f %.3f): Teiler vorn %.3f hinten %.3f, Faktor %.3f / %.3f\n",
+                    h[0], h[1], h[2], hl, u[0], u[1], u[2], g_susp_div[0], g_susp_div[1], g_susp_fac[0], g_susp_fac[1]); }
+    }
+}
 /* (1376) the wheelie, FUN_8c0f2ff4 read raw (todo (1375)/(1376)):
  *   FUN_8c0f2de0(satz, x, *o): s = x * G_8c151fcc (1.3) / G_8c2e1518;
  *     s <= 0 -> o = 0, 0; o = clamp(pitch / 1.2217305, 0, 1) (pitch > 0);
@@ -229,7 +275,7 @@ static float bike_lift(float x, float pitch, float *o)
     if (s > 1.0f) s = s + f * (1.0f - s);
     return s * 2.455f;
 }
-static BkWheel g_wh[2] = { { 75.5f, 27.26f, 0.01f, 0, 0, 0 }, { -74.0f, 30.65f, 0.1f, 0, 0, 0 } };
+static BkWheel g_wh[2] = { { 75.5f, 27.26f, 0.01f, 0, 0, 0, 0 }, { -74.0f, 30.65f, 0.1f, 0, 0, 0, 0 } };
 static float g_vacc;
 static float g_drive_prev;   /* (1376) satz+0x138 */
 static int   g_air, g_wh_init;
@@ -255,6 +301,8 @@ static void bike_vertical(GameObject *player, float dt)
         g_vacc -= 1.0f;
         float vh = g_drv.v / 1.08f;                                   /* units per tick */
         const int wheelie = bike_wheelie_rom();
+        int susp = bike_susp_rom();
+        if (susp) { bike_susp_axes(); susp = g_susp_have; }
         const float rear_vy_old = g_wh[1].vy;                         /* satz+0x94 */
         for (int w = 0; w < 2; w++) {
             BkWheel *k = &g_wh[w];
@@ -276,7 +324,25 @@ static void bike_vertical(GameObject *player, float dt)
             float ny = k->y + k->vy;
             float P[3] = { px, ny, pz };
             float g = asw_wheel_ground(ax, P, k->r, NULL);
-            if (g > -1000000.0f && !(ny > g + k->tol)) {
+            int touch = g > -1000000.0f && !(ny > g + k->tol);
+            if (susp && g > -1000000.0f) {                            /* (1379) */
+                float gap = g - ny;
+                float lock = g_drv.lock > 0.0f ? g_drv.lock : 1.0f;
+                float s154 = fabsf(g_drv.lean / lock);
+                float travel = k->k * (1.0f + s154) * (w == 0 ? 38.72f : 39.02f);
+                float need = g_susp_div[w] < -0.001f ? gap / g_susp_div[w] : 1000.0f;
+                k->k *= 0.5f;
+                touch = (gap >= k->tol) || (travel > need);
+                if (touch) {
+                    float load = w == 0 ? g_drv.load_f : g_drv.load_r;
+                    float sp = load + 10.0f * g_susp_fac[w] * ((k->vy - vy_old) + gap + 2.0f * 1.6366667f);
+                    if (sp < 0.0f) sp = 0.0f;
+                    if (sp > 100.0f) sp = 100.0f;
+                    sp /= 100.0f;
+                    if (sp > k->k) k->k += 0.7f * (sp - k->k);
+                }
+            }
+            if (touch) {
                 ny = g; k->air = 0;
                 if (w == 0 && wheelie) {                                   /* 0x8c0f74f8: lift-off */
                     float o, a = bike_lift(g_drv.drive, g_drv.pitch, &o);

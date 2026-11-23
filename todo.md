@@ -73534,3 +73534,10 @@ Offen seit (1271): „Danach kommen noch die dynamischen Objekte aus dem BSPT-Bl
 - S27_HQ_3 (Index 15): Aufzug und Kiste gelistet, Startplatz unverändert.
 - Regression 11/15/27: err=0.
 - Offen: ob die Seitensperre (`hero_body.c`, Maske 0x100) das Hinaufsteigen auf eine Kiste zulässt. Im Original klettert man nicht auf Kisten; die Höhe zählt hier nur, wo man schon steht, etwa auf Plattformen.
+
+**Nachtrag (1388), Material und Seitensperre:**
+- **Material (S[0x30]):** Die statische Schleife (0x8c077eb8..0x8c077fa2) kopiert **alle** Dreiecke des Blatts ohne Inhaltstest in die Satzliste S[0x44] (36 Bytes je Satz). Ihr Material (Dreieck+8) landet im u16-Feld S[0x30 + 2·i] mit 10 Plätzen. Die Hüllendreiecke werden danach angehängt, ihr Materialplatz wird nie geschrieben. Das ROM liest für einen Hüllentreffer also einen alten Stapelwert; die 0 des Ports ist so gut wie jeder andere Wert.
+- **Hüllenflaggen:**
+  - CRATESMALL 0xf786: 0x100 sperrt das Gehen, 0x8000 macht die Oberseite begehbar. Gegen die Seite stößt Jack an, oben steht er.
+  - Lastenaufzug: 0x8082 (Boden, Kamera) und 0x37c2 (sperrt).
+  - DUMMY_BRIDGE 0xc001, MANHOLELOCK_BAS 0x8380, DEAD_ADAM1 0x8303.

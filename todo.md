@@ -73477,3 +73477,31 @@ Rest der Liste aus (1384), roh gelesen:
 - Rest im libm-Bereich (0x8c12…) oder Blockkopie FUN_8c123fe0.
 
 Kein Code geändert. Die Lücken-Suche über Aufrufbäume ist damit für cd1 weitgehend ausgeschöpft.
+
+## (1387) Federung am Motorradmodell: Schutzblech, Schwinge und Hinterradfunken („PS sparks Rear“) nach dem ROM
+
+Offen seit (1303)/(1314). Beide warteten auf ein Federmodell; das gibt es seit (1379)/(1380): `g_wh[0/1].k` = satz+0x64/+0x68.
+
+**ROM, roh** (0x8c0f7b52..0x8c0f7be8, Fahrertakt):
+- **Front_fender (Knoten 2):** m[7] = Dateipose m[7] + 9,68 − 19,36 · satz+0x64.
+- **Schwinge (Knoten 4):** FUN_8c09a69c(m, 0, S + 1,52716, π/2) mit S = S[0x158] = −0,13963 + 0,31416 · satz+0x68. Der einzige Stapelschreiber von S[0x158] ist 0x8c0f7bbe.
+- **Funken hinten** (0x8c0f5c62..0x8c0f5c84): Ist S[0x158] > 0,115, ruft FUN_8c0cace2 das Unterobjekt satz+0x1e8 auf.
+  - satz+0x1e8 = FUN_8c0ca314(Modell, „PS sparks rear“) (0x8c0f9ba2, String 0x8c1403f4).
+  - Die Datei schreibt es „PS sparks Rear“; FUN_8c0ca314 vergleicht ohne Groß-/Kleinschreibung (FUN_8c0dd3a4) und findet es.
+  - Schwelle: satz+0x68 > (0,115 + 0,13963)/0,31416 = **0,810**, also nur nach harter Landung.
+- **Hierarchie** (BIKEJACK.AOB, Knoten ohne Namen):
+  - 0 → 1 Lenker → 2 Schutzblech → 3 Vorderrad;
+  - 0 → 4 Schwinge → 5 Hinterrad.
+  - Das Hinterrad hängt an der Schwinge und federt mit.
+- Die Dateipose ist k = 0,5 vorn / 0,444 hinten ((1314)). Bei der Ruhelage des Ports (k ≈ 0,25) steht das Schutzblech 4,8 höher und die Schwinge 0,08 rad anders als in der Datei.
+
+**Gebaut:**
+- `bike_model_susp()` (bike.c) liefert die beiden k; `bike_pose_nodes()` (object.c) setzt damit Knoten 2 und 4.
+- Die Funken starten im Federblock je Takt, solange S > 0,115. Läuft der Emitter schon, startet er nicht neu (`asb_emitter_start_named`).
+- Kontrollarm `HH_BIKE_SUSP_VIS=0`; aus auch mit `HH_BIKE_SUSP=0`. Spuren `HH_BIKE_POSE_TRACE=1` (einmal) und `HH_BIKE_SUSP_TRACE=1` (Funken).
+
+**Gemessen** (C1, Index 45, `HH_BIKE_TEST=7`):
+- „Federung am Modell: Schutzblech y +9,68 (Datei 73,68), Schwinge 1,3875 rad, k 0,000/0,000“ im ersten Takt. Danach ruht k bei ≈ 0,25.
+- „Funken hinten: k hinten 0,811“: einmal in 130 s, beim Aufsetzen nach der einen Abhebung aus (1380).
+- Regression 11/15/27: err=0.
+- Nicht am Bild verglichen; die Bewegung ist wenige Einheiten groß.

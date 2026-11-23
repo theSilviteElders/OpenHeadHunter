@@ -288,6 +288,7 @@ static void bike_vertical(GameObject *player, float dt)
             k->y = ny;
         }
         g_drive_prev = g_drv.drive;                                   /* 0x8c0f7a9c */
+        g_drv.rear_air = g_wh[1].air;                                 /* (1377) satz+0x170 */
         {   /* HH_BIKE_WHEELIE_TRACE=1: every tick with the front up, and each change */
             static int tr = -1, last = 0; static long tk = 0; tk++;
             if (tr < 0) { const char *e = getenv("HH_BIKE_WHEELIE_TRACE"); tr = (e && e[0] == '1'); }

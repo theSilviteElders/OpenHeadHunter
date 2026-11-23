@@ -73168,3 +73168,34 @@ if (s > 0) {
 - Abweichung des Ports: Die Bodenstufe nimmt eine Ecke, die schon unter der Ebene liegt, nicht mehr als Treffer (`a.y >= plane − 0,01`). Eingesunkene Ecken bekommen so keinen Stoß.
 - **Nächster Schritt:** den Eckenlauf und FUN_8c0a492c roh lesen (Was gilt als Treffer? Wird eine schon eingesunkene Ecke genommen?). Danach den Boden-Schuss mit `HH_RICOCHET_AT="900:509:0:60:-250"` und dem ersten Schuss `HH_RICOCHET_TEST="200:26210:678:17400:0:0:1"` wiederholen.
 - Nichts am Verhalten geändert. Der Anstoß bleibt hinter `HH_CAN_KICK_ROM=1`. Regression 11/15/27: err=0.
+
+## (1373) Dosen: Kontaktfindung des ROM = Port; Brett und Podest sind auch in den Rohdaten nicht kollidierbar
+
+**Eckenlauf FUN_8c0a538a roh (0x8c0a53bc..0x8c0a5800):**
+- Je Körper: Ist er nicht wach (body+0x78 = 0) **und** liegt sein Objekt weiter als 10000 von 0x8c2e1a64 entfernt, wird er übersprungen (0x8c0a5400..0x8c0a540e).
+- Je Ecke: alte und neue Weltecke aus beiden Zustandspuffern (+0xa8), Eckgeschwindigkeit v + ω × r, alles × 100.
+- Bei schlafendem Körper keine Abfrage (0x8c0a5520).
+- Zuerst GBSP (`bsr FUN_8c0a492c`). Bei einem Treffer: Welt+40 = 0, Normale nach +4..+12, Ecke +20, Körper +16. Dann wird für keine weitere Ecke mehr gefragt, auch nicht `_dec`.
+- Sonst Ausschlussliste und `_dec` (0x8004, Maske 0x3000). Der **erste** Treffer gewinnt, wie im Port.
+
+**GBSP-Blatt (FUN_8c0a492c, 0x8c0a4b82..0x8c0a4c68):**
+- Zähler node+12, Liste node+16 (u16) in die Dreieckstabelle `*0x8c2402ec`, 10 Byte je Eintrag: +0 Objekt in `*0x8c2d3030`, +2/+4/+6 Ecken (Objekt+36, Schritt 12), +8 Material → 0x8c151884. Wie im Port (`GbspGroundTri`).
+- Dreieckstest FUN_8c0a482c: Normale (FUN_8c0a050c, normiert); nur wenn (neu − alt) · n < 0. Dann FUN_8c097120: t = n · (V − neu) / n · (alt − neu), nur 0 ≤ t ≤ 1, Punkt = neu + t(alt − neu). Dann FUN_8c0a064a (Punkt im Dreieck).
+- **Eine schon eingesunkene Ecke zählt also auch im ROM nicht.** Die in (1372) vermutete Port-Abweichung ist keine.
+
+**Objektzweig FUN_8c1166ac → FUN_8c042304:**
+- Prüft `*obj == 3`, `typ = obj+4`, `typ+0x30 != 0` (Hüllenzahl), Maske `typ+0x50 & q+0x28 & 0xffc0`.
+- Es sind die COLS-Hüllen des Typs, wie der Port sie nimmt. Ein Szenenobjekt ohne Hülle (`Object24`, das Brett) trägt also auch im ROM nicht.
+
+**Rohdaten geprüft:**
+- `tools/act_probe.py` über alle sechs .ACT von S22_GS an (26210, 661, 17445) und (25140, 615, 17300): `_col`/`_dec`/`_cam`/Trigger ohne Fläche, nur `_AI` (408/908) und die Karte (1160).
+- Neue Sonde `HH_GROUND_SCAN="x:z"` (asw_loader.c, alle Bodendreiecke mit XZ-Abdeckung, unabhängig vom Blatt): an beiden Stellen nur `outside_ground` 527,4.
+- Damit ist das Brett im Original nicht kollidierbar. Eine geweckte Dose fällt auf den Boden. Live lagen alle aufgezeichneten Dosen bei y 531,6.
+- Für (1365) heißt das: Auch das Podest kennt keine Bodenstruktur. Die lebenden Podest-Gegner stehen im Original auf 615, obwohl KI+0x30c = 527,4 ist. Ihre Höhe kommt also nicht aus der Bodenabfrage, sondern bleibt wohl die Skripthöhe. Der Port setzt sie beim Spawn auf den Boden (`asb_ground_height_dc`). Das ist der nächste Ansatz für (1365): den Schreiber der lebenden y-Lage im ROM suchen.
+
+**Stand Dosen:**
+- Anstoß, Drall, Kräfte, Stoß, Dämpfung und Kontaktfindung sind gelesen und gleich.
+- Den Unterschied zur Live-Messung (+88 / 100–150 E/s gegen +15 / 685 E/s) klärt headless nichts mehr. Er braucht den Löserzustand live (`docs/gemeinsam.md`, neuer Punkt).
+- Nicht ausgeschlossen: Die live gemessene Bodendose wurde gar nicht von einem Schuss bewegt, sondern von einer anderen Dose oder Jack.
+- Empfehlung: Den ROM-Anstoß (`HH_CAN_KICK_ROM=1`) erst nach dieser Messung zur Vorgabe machen. Der alte Anstoß (400 + 120, kein Drall) ist erfunden, der ROM-Weg aber sichtbar schneller als das Original.
+- Regression 11/15/27: err=0.

@@ -2849,6 +2849,40 @@ int asw_ground_probe_normal(float x, float y_from, float z, float *out_y, int *o
                             float out_normal[3])
 {
     if (g_ground_count > 0) ground_vert_dump();
+    {   /* HH_GROUND_SCAN="x:z" (Sonde, einmal): JEDES Bodendreieck, dessen XZ-Fussabdruck
+         * den Punkt deckt, mit Hoehe und Objekt -- unabhaengig vom GBSP-Blatt */
+        static int done = 0; float sx, sz; const char *e;
+        if (!done && g_ground_count > 0 && (e = getenv("HH_GROUND_SCAN")) && sscanf(e, "%f:%f", &sx, &sz) == 2) {
+            done = 1; int hits = 0;
+            for (int k = 0; k < g_ground_count; k++) {
+                float w[3][3]; if (!ground_tri_world(&g_ground_tris[k], w)) continue;
+                float d0 = (w[1][0]-w[0][0])*(sz-w[0][2]) - (w[1][2]-w[0][2])*(sx-w[0][0]);
+                float d1 = (w[2][0]-w[1][0])*(sz-w[1][2]) - (w[2][2]-w[1][2])*(sx-w[1][0]);
+                float d2 = (w[0][0]-w[2][0])*(sz-w[2][2]) - (w[0][2]-w[2][2])*(sx-w[2][0]);
+                if (!((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0))) continue;
+                const AswRegEntry *re = asw_registry_entry(g_ground_tris[k].obj_index);
+                const GameObject *o = (re && re->obj_index >= 0) ? objman_get(objman_get_global(), re->obj_index) : NULL;
+                float h = (w[0][1] + w[1][1] + w[2][1]) / 3.0f;
+                int leaf = -1;
+                for (int ni = 0; ni < g_gbsp_node_count; ni++) {
+                    const GbspNode *n = &g_gbsp_nodes[ni];
+                    if (!n->leaf || !g_gbsp_refs) continue;
+                    for (int q = 0; q < n->count; q++) if (g_gbsp_refs[n->start + q] == k) { leaf = ni; break; }
+                    if (leaf >= 0) break;
+                }
+                fprintf(stderr, "[ground-scan] (%.0f, %.0f) Dreieck %d h~%.1f Objekt '%s' Flaeche %d erstes Blatt %d\n",
+                        sx, sz, k, h, o ? o->name : "?", g_ground_tris[k].surface, leaf);
+                hits++;
+            }
+            int ni = 0, guard = 0;
+            while (ni >= 0 && ni < g_gbsp_node_count && guard++ < 4096 && !g_gbsp_nodes[ni].leaf) {
+                const GbspNode *n = &g_gbsp_nodes[ni]; float d = n->p[0] * sx + n->p[1] * sz + n->p[2];
+                ni = (0.0f > d) ? n->right : n->left;
+            }
+            fprintf(stderr, "[ground-scan] %d Dreiecke decken den Punkt; Abstieg endet in Blatt %d (%d Eintraege)\n",
+                    hits, ni, (ni >= 0 && ni < g_gbsp_node_count) ? g_gbsp_nodes[ni].count : -1);
+        }
+    }
     /* (1271) the DC's own descent (FUN_8c077d9c) by default; HH_GROUND_TREE=0
      * = every ground triangle, the old way */
     static int tree = -1;

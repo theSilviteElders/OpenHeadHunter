@@ -73364,3 +73364,21 @@ Vorgaben unverändert. Regression 11/15/27: err=0.
 - **Nächster Schritt:** den Drehpunkt der Fahrzeugmatrix in FUN_8c098b88 lesen und p_hinten wie das ROM aus der Matrix nehmen.
 
 Regression 11/15/27: err=0.
+
+## (1381) Fahrzeugmatrix: Vorderrad ist der Anker; das Wheelie-Ende in der Live-Aufnahme war eine Kuppe, kein Vergleichsmaß
+
+**FUN_8c0f8d9c, Rest (0x8c0f8f08..0x8c0f9028), roh:**
+- Nick ≤ 1,2217 (70°) geklemmt.
+- Roll Satz+0x114 = 0x8c23fc78 + Faktor · Nick · Schlupf(+0x148) · (1 + Rollanteil). Die Rate ist 0 über 40 km/h, zwischen 20 und 40 km/h 1 − (v − 20) · 0,05, darunter v · 0,05.
+- FUN_8c09aa16(Objektmatrix, Satz+0x110): Drehung aus Nick/Gier/Roll. FUN_8c0f956c: Knoten neu.
+- d = p_vorn − Vorderradknoten (Modus 3), d.y += 27,26, FUN_8c01113e(Matrix, d): **Die Matrix wird verschoben, bis der Vorderradknoten auf p_vorn + Radius liegt.** Das Hinterrad folgt aus der Matrix. 0x8c0f66e8 holt p_hinten im nächsten Takt aus dem Radknoten.
+- Der Port setzt den Fahrer auf die Linie zwischen zwei frei geführten Radhöhen (`t_rear`), mit festem waagrechtem Abstand 149,5. Im ROM ist der waagrechte Abstand Radstand · cos(Nick). Bei 24° rückt das Hinterrad ≈ 13 E nach vorn. Auf ebenem Boden ändert das die Höhen nicht.
+
+**Live neu gelesen** (`bike_live_c1_20261121.txt`, 26,25..26,45 s):
+- Das Hinterrad ist bei 26,333 s einen Messpunkt in der Luft, **ohne Aufwärtsgeschwindigkeit** (vy −0,016). Im nächsten Punkt vy −2,47 (ein Schwerkrafttakt).
+- Zugleich fällt die Strecke ab: y −183 → −179 → −186 → −194 → −200 → −205.
+- Das Hinterrad verliert also über einer **Kuppe** den Boden. Das schaltet nach (1377) den Antrieb ab, und erst damit fällt das Vorderrad.
+- **Folge:** Die „0,5 s“ aus (1376) sind kein Maß für einen Wheelie auf ebenem Boden. Der 2-s-Wheelie des Ports bis zum Schalten kann ROM-treu sein.
+- Der Wheelie bleibt trotzdem aus, bis ein Live-Anfahren auf **gerader, ebener** Strecke ohne Lenken vorliegt (`docs/gemeinsam.md`, Punkt angepasst).
+
+Kein Code geändert.

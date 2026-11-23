@@ -224,7 +224,7 @@ Außerdem: Ist die Dose vor dem Schuss wach? Das Brett, auf dem die Dosen stehen
 ## Wheelie-Dauer (todo (1376)/(1377))
 Im Original hebt das Vorderrad in C1 bei 23,6 km/h ab und setzt nach ≈ 0,5 s bei 50,8 km/h wieder auf. Im Port bleibt es 2 s oben, bis 114 km/h. Alle gelesenen ROM-Teile stimmen überein.
 
-Bitte beim Anfahren mit Vollgas mitlesen, je Takt:
+(1381): Das live gemessene Ende war eine Kuppe (Hinterrad in der Luft, Strecke fällt ab). Bitte darum auf **gerader, ebener** Strecke, ohne zu lenken, mit Vollgas aus dem Stand anfahren und je Takt mitlesen:
 - Satz+0x110 (Nick), +0x138 (Antrieb des letzten Takts), +0x84..0x98 (beide Radgeschwindigkeiten), +0x16c/+0x170 (Luftflaggen);
 - dazu das Gas (Padachse), falls erreichbar.
 

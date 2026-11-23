@@ -49,6 +49,8 @@ int  music_play(const char *track, int a, int b);
 void music_queue(const char *track);
 
 void music_stop(void);
+/* (1382) hold / resume the stream around a movie (FUN_8c09ffd4/FUN_8c0a007a) */
+void music_pause(int on);
 
 /* Ablesbar, fuer Messungen. */
 const char   *music_current(void);     /* "" wenn nichts laeuft            */

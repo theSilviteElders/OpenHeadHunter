@@ -1,7 +1,8 @@
 /* fmv_player.c -- see fmv_player.h. The pipe/clock design is the one from
  * tools/asset_debug.c (todo.md 597/598), reduced to one movie at a time. */
 
-#include "audio64.h"   /* (1163) hh_audio_mono */
+#include "audio64.h"
+#include "music.h"   /* (1163) hh_audio_mono */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +135,14 @@ static int find_movie(const char *scene, char *out, size_t outsz)
     return 0;
 }
 
+/* (1382) HH_FMV_MUSIC_OLD=1: the music plays on under a movie (old port) */
+static int fmv_music_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_FMV_MUSIC_OLD"); on = !(e && e[0] == '1'); }
+    return on;
+}
+
 void fmv_player_stop(void)
 {
     proc_kill(&g_vproc);
@@ -144,7 +153,7 @@ void fmv_player_stop(void)
     g_have = 0; g_w = g_h = 0;
     g_frames_shown = 0; g_have_picture = 0; g_ended = 0;
     g_audio_queued = 0; g_audio_done = 0; g_audio_done_t = 0.0;
-    if (g_playing) { fprintf(stderr, "[fmv] '%s' ended\n", g_name); kmySetOverlaySuppress(0); }
+    if (g_playing) { fprintf(stderr, "[fmv] '%s' ended\n", g_name); kmySetOverlaySuppress(0); if (fmv_music_rom()) music_pause(0); }
     g_playing = 0;
 }
 
@@ -202,6 +211,7 @@ int fmv_player_start(const char *scene)
     glBindTexture(GL_TEXTURE_2D, 0);
     snprintf(g_name, sizeof(g_name), "Scene%s.4xm", scene);
     g_playing = 1;
+    if (fmv_music_rom()) music_pause(1);                  /* (1382) FUN_8c09ffd4 */
     /* The DC shows nothing but the movie (game mode 4 skips the HUD tick):
      * the same suppression the .ACM scenes use, honoured by every HUD hook. */
     kmySetOverlaySuppress(1);

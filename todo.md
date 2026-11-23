@@ -73382,3 +73382,27 @@ Regression 11/15/27: err=0.
 - Der Wheelie bleibt trotzdem aus, bis ein Live-Anfahren auf **gerader, ebener** Strecke ohne Lenken vorliegt (`docs/gemeinsam.md`, Punkt angepasst).
 
 Kein Code geändert.
+
+## (1382) Musik unter Filmen angehalten wie im ROM; im Pausenmenü läuft sie auch im Original weiter ((1348) geschlossen)
+
+**(1348) offen gewesen: Läuft die Musik im Pausenmenü weiter?** Ja.
+- FUN_8c08a434 (Öffnen) und FUN_8c08a948 (Schließen) rufen keine Strom- oder Musikfunktion.
+- Die Strompause FUN_8c02b9c0 (`ADXT_Pause(slot, 1)`) und die Fortsetzung FUN_8c02b9f4 haben genau diese Aufrufer:
+  - FUN_8c04da98: ein Hinweisfenster mit eigener Schleife, hält alle 4 Plätze an;
+  - FUN_8c02e4a8/FUN_8c02e4be: API-Hüllen 0x8c0274b8/0x8c0274e0;
+  - FUN_8c09f72a: Alarmmusik `AlertModePercGML`;
+  - FUN_8c09ffd4/FUN_8c0a007a: aus dem Filmspieler FUN_8c09e904 (.4XM);
+  - FUN_8c0b3bf0.
+- Keiner davon gehört zum Pausenmenü. Der Port verhält sich also richtig.
+
+**Neu gebaut: Musik unter einem Film.**
+- FUN_8c09e904 ruft vor dem Film FUN_8c09ffd4 und danach FUN_8c0a007a. Beide verzweigen nach dem Musikmodus 0x8c24d86c; dessen Schreiber 0x8c09f554..0x8c09fd6e liegen alle in der Musikverwaltung.
+  - Modus 1 / 2 / 5: Platz 0 / 1 / 2 anhalten, danach fortsetzen.
+  - Modus 3: Platz 1 anhalten und Digi-Kanal 0x11 stoppen (FUN_8c02de78), ohne Fortsetzung. Modus 4: nur Kanal 0x11.
+- Der Port lief bisher mit eigenem Audiogerät für den Film und ließ die Musik daneben weiterspielen.
+- Jetzt `music_pause()` in `music.c`: Der Strom hält seine Lage. `fmv_player_start()` hält an, `fmv_player_stop()` setzt fort. Kontrollarm `HH_FMV_MUSIC_OLD=1`.
+- Port-Vereinfachung: ein Musikstrom statt Plätzen. Die Modi 3/4 (ohne Fortsetzung) sind nicht nachgebaut.
+
+**Gemessen** (S22_GS, Index 12, `HH_FMV_TEST=07_08`): Das Skript startet `RadioMusicGML` während des Films. Die Musik bleibt still bis „'Scene07_08.4xm' ended“, dann „'RadioMusicGML' fortgesetzt (FUN_8c0a007a)“.
+
+Regression 11/15/27: err=0.

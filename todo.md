@@ -73464,3 +73464,16 @@ Rest der Liste aus (1384), roh gelesen:
 - FUN_8c0feff8 skaliert mit G (0x8c147b44); einziger Aufrufer FUN_8c10e810, mit Blockkopie FUN_8c123e20.
 - FUN_8c10c1e4 hat keine Aufrufe und liest die 60-Hz-Flagge 0x8c149f5c.
 - Die Heldentakt-Wurzel ist damit ausgeschöpft.
+
+## (1386) Rohsuche über alle Port-Wurzeln ohne Ghidra-Rumpf: nur Hilfen und cd2, nichts zu bauen
+
+`rawcallees.py` lief mit Tiefe 1 über die ersten 60 in `src/` genannten Funktionen, denen Ghidra fehlt. 14 Wurzeln haben unerwähnte Aufrufziele, meist ein bis drei. Eingeordnet:
+- **FUN_8c01cfb4** (aus FUN_8c01b404, 0x8c01baf4/bb16/bf38): eine Klangwarteschlange. Satz 0x14 Bytes ab 0x8c189dc4, Zähler 0x8c147c30/0x8c147c2c, Startzeit = Spielbild + 0,5 + 30·G bzw. 10·G. Die Klanggruppe ist Cache-Platz 48 (0x8c240144). Ihr Lader 0x8c0767b4 (13 Klänge) gehört zu `Enemies\Gladiator\AQ…`, und der Gladiator lebt nur in SXX_AQ_MAIN (cd2). **Außerhalb des Rahmens.**
+- **FUN_8c04ac92** (aus FUN_8c04b51a): startet einen Clip sofort im Animationssatz obj+0x1a0 (Felder −1/0/Clip, obj+0x1e7 = 1, obj+0x1e8 = 1, FUN_8c0207f8 vor und nach). Das deckt `anim_state.c` ab.
+- **FUN_8c0e9dac / FUN_8c0e9df8** (aus dem Mitteilungsfenster FUN_8c0a8740): Texthilfen; die erste überspringt n Zeilen (Suche nach `\n`).
+- **FUN_8c0e6104:** legt eine verkettete Liste aus 12-Byte-Knoten an (Speicher FUN_8c09bf34, Pool 0x8c24a50c). Eine Hilfe.
+- **FUN_8c0de26c:** nullt KI+0x314/+0x31c und prüft KI+0x9c/+0xa0. Eine Hilfe des Gegnertakts.
+- **FUN_8c0ca5e8:** obj+0x1c0 = Clipeintrag aus FUN_8c020158(STAT, obj+0x1da). Eine Hilfe.
+- Rest im libm-Bereich (0x8c12…) oder Blockkopie FUN_8c123fe0.
+
+Kein Code geändert. Die Lücken-Suche über Aufrufbäume ist damit für cd1 weitgehend ausgeschöpft.

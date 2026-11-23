@@ -73457,3 +73457,10 @@ Rest der Liste aus (1384), roh gelesen:
 - Neu: „WALK: Phase 0.850 (vorwaerts, Bild 34.0 von 40)“, dann „RUN: Phase 0.863 (weiter)“.
 - Erster Schritt: alt bei Bild 305, neu bei Bild 311. Erwartet: (1 − 0,863 + 0,1) · 40 = 9,5 Bilder. Danach alle 20 Bilder wie zuvor.
 - Gleiches Bild in Index 15 und 27. Regression 11/15/27: err=0.
+
+**Nachtrag (1385), Rest der (1384)-Liste:** Alles Hilfen, nichts zu bauen.
+- FUN_8c126744 liegt im libm-Bereich und ruft die Polynomkerne 0x8c128990/0x8c1289b0 (siehe asw_loader.c), ein Winkelkern.
+- FUN_8c0962ac ist Vektorgeometrie über vier Punkte (Differenzen, kein Aufruf).
+- FUN_8c0feff8 skaliert mit G (0x8c147b44); einziger Aufrufer FUN_8c10e810, mit Blockkopie FUN_8c123e20.
+- FUN_8c10c1e4 hat keine Aufrufe und liest die 60-Hz-Flagge 0x8c149f5c.
+- Die Heldentakt-Wurzel ist damit ausgeschöpft.

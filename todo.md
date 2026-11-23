@@ -73412,3 +73412,18 @@ Regression 11/15/27: err=0.
 - (1336) ließ offen, ob FUN_8c113f14(obj+0x98) das Symbol MapTargetJack nach Jacks Blickrichtung dreht. Seit (1357) ist FUN_8c113f14 als COLA-Auswerter gelesen (Satz, Farbfeld): Er mischt die ARGB-Zeilen über die Zeit und dreht nichts. Der feste Winkel π (0x8c08b3c4) aus (1336) gilt also.
 - `MAPTARGETJACK.AOB` trägt eine COLA-Bank (Versatz 267). Der Port wertet sie schon aus: `asw_cola_tick()` läuft über alle Objekte mit Bänken, auch über die Kartensymbole, und `draw_marker_mesh()` (map_hud.c) liest die Ergebnisfarbe.
 - Kein Code geändert.
+
+## (1384) Unerwähnte Aufrufziele unter dem HELDENtakt (roh, ohne Ghidra): 24 Funktionen, die ersten eingeordnet
+
+- Ghidra fehlt FUN_8c103168 (Heldentakt), darum fand `callees.py` nichts. Neues Werkzeug `.claude/work/rawcallees.py <wurzel> <tiefe>`:
+  - Aufrufkanten aus der Rohdisassemblierung (`mov.l Literal → jsr`, `bsr`);
+  - Funktionsanfänge = Ziele mit Prolog (sts.l pr / mov.l r,@-r15 / fmov fr,@-r15 / add #-n,r15), weil Literalpools sonst als `bsr` falsche Anfänge liefern;
+  - Abgleich gegen `src/` und `todo.md`.
+- Ergebnis: 307 Funktionen bis Tiefe 3, **24 unerwähnt**.
+- Eingeordnet, ohne Bau:
+  - **FUN_8c05dd5c** (Aufruf 0x8c1058d0): Startet der Held die Vorwärtsrolle (Held+0x194 = 38 = CROUCH_ROLL_FORWARD in JACK.AAD; 24 = CROUCH und 75 = STEALTH_ATTACK zur Kontrolle), läuft eine Schleife über alle Gegner (0x8c14b0cc). Sie übergibt aber jedes Mal **das KI-Objekt von Gegner 0** (`@(32, *0x8c14b0bc)`, ohne Index), an FUN_8c0faf9c(ki, 0,5, 0,3). Ein ROM-Fehler.
+  - **FUN_8c0faf9c(ki, Rate, Boden):** KI+0xcc −= Rate · G, nicht unter Boden. Nach (1355) wirkt KI+0xcc auf cd1 nicht; die Rolle bleibt also folgenlos. Dieselbe Funktion nutzt das Zusammenzucken (1122) mit (0,15, 0).
+  - **FUN_8c102db8(a):** wrap(Kamera+0x94 − a + c) über FUN_8c0fee98, ein Winkel relativ zur Kameragier (Hilfe).
+  - **FUN_8c0fff5c(ctx)** (Aufruf 0x8c10375c): Ist der Zähler ctx+0x14c > 0, zählt er herunter. Sonst senkt sie Feld +0x40 des Objekts ctx+0x148 um ctx+0x150 bis 0. Die Schreiber von ctx+0x148/+0x150 sind nicht gefunden (kein `mov.w`-Versatzspeicher im Heldenbereich); offen.
+- Offen, nach Größe: FUN_8c09a85a (444 B), FUN_8c0feff8 (182 B, 3 Aufrufer), FUN_8c100bb4 (180 B, 3 Aufrufer, liest ctx+0xe4), FUN_8c10c1e4 (Ghidra fehlt), Tiefe 2: FUN_8c0b65d2 (676 B), FUN_8c08fcd4 (480 B).
+- Kein Code geändert.

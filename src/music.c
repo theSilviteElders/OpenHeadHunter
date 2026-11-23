@@ -111,9 +111,10 @@ static int find_track_file(const char *track, char *out, size_t n)
 
 /* Laeuft im SDL-Audiofaden. Alles, was den Titel wechselt, geht ueber
  * a64SetMusicSource() und sperrt damit das Geraet. */
+static int g_paused;   /* (1382) */
 static long music_pull(int16_t *out, long frames)
 {
-    if (!g_m.playing) return 0;
+    if (!g_m.playing || g_paused) return 0;
     if (g_m.pcm) {
         long left = g_m.pcm_frames - g_m.pcm_cursor;
         if (left <= 0) { g_m.playing = 0; return 0; }
@@ -303,4 +304,15 @@ void music_dump(const char *why)
             why ? why : "", g_m.playing, g_m.name, g_m.st.cursor,
             g_m.st.samples, g_m.queued, g_m.delivered,
             a64MusicFramesPulled(), a64GetMusicVolume());
+}
+
+/* (1382) FUN_8c09ffd4 / FUN_8c0a007a: before a .4XM movie (FUN_8c09e904) the
+ * DC pauses the playing music slot (ADXT_Pause(slot, 1) via FUN_8c02e4a8,
+ * modes 1/2/5 of 0x8c24d86c), after it resumes it (FUN_8c02e4be).  The
+ * port has one music stream: it holds its position while paused. */
+void music_pause(int on)
+{
+    if (on && !g_paused && g_m.playing) fprintf(stderr, "[music] '%s' angehalten (FUN_8c09ffd4)\n", g_m.name);
+    if (!on && g_paused && g_m.playing) fprintf(stderr, "[music] '%s' fortgesetzt (FUN_8c0a007a)\n", g_m.name);
+    g_paused = on ? 1 : 0;
 }

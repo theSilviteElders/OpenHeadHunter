@@ -115,6 +115,8 @@ typedef struct {
     float soft;       /* satz+0x12c, Rollwiderstand je Bodenart (916), Vorgabe 0 */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
+    float load_f;     /* (1379) satz+0x13c, Lastverlagerung vorn (Federung S[0xec]) */
+    float load_r;     /* (1379) satz+0x140, hinten (S[0xe8]) */
     int   rear_air;   /* (1377) satz+0x170 des letzten Takts (Hinterrad in der Luft), vom Aufrufer */
     float drive;      /* (1376) Stapel 0x17c des letzten Takts, landet in satz+0x138 (0x8c0f7a9c) */
 } BikeDrive;

@@ -239,6 +239,17 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
             t = t * t; t = t * t;
             skillpoint_hud_award((1.0f + 4.0f * t) / (HZ_HALF * 3.0f));
         }
+        {   /* (1379) Lastverlagerung 0x8c0f65b0..0x8c0f66b6 (vor 0x8c0f8378):
+             * a = 2 (vv - satz+0x134); G_8c2e1538 = G_8c2e153c = 10 */
+            float acc = (vv - d->v_prev) * 2.0f;
+            if (!(0.0f > acc)) {
+                d->load_f = d->load_f - (d->load_f + 0.3f * acc * 10.0f) * 0.1f;
+                d->load_r = d->load_r + 0.1f * (acc * 10.0f * 1.5f - d->load_r);
+            } else {
+                d->load_f = d->load_f - (d->load_f + acc * 10.0f) * 0.1f;
+                d->load_r = d->load_r + 0.1f * (acc * 10.0f * 0.3f - d->load_r);
+            }
+        }
         d->v_prev = vv;                                                 /* 0x8c0f8378 */
     }
     /* (912) Bodengewicht satz+0x144, 0x8c0f37c4..0x8c0f3836 */

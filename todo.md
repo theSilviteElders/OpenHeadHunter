@@ -73541,3 +73541,35 @@ Offen seit (1271): „Danach kommen noch die dynamischen Objekte aus dem BSPT-Bl
   - CRATESMALL 0xf786: 0x100 sperrt das Gehen, 0x8000 macht die Oberseite begehbar. Gegen die Seite stößt Jack an, oben steht er.
   - Lastenaufzug: 0x8082 (Boden, Kamera) und 0x37c2 (sperrt).
   - DUMMY_BRIDGE 0xc001, MANHOLELOCK_BAS 0x8380, DEAD_ADAM1 0x8303.
+
+## (1389) Lesestand: die Glättungsrate satz+0xc4 aus (912) („Driftzweig“) und veraltete „nicht gebaut“-Notizen
+
+**Durchsicht der „nicht gebaut“-Notizen ab (900)**, die kein späterer Eintrag mehr nennt (12 Treffer). Schon erledigt, nur nicht verlinkt:
+- (1125) Jacks Ganzkörpermaske: gebaut in (1130).
+- (1127) Gegnerfokus und Seitwärtsgang: gebaut in (1128).
+- (915) Rutschklang: gebaut in (916).
+- (1149) HP-Leiste: gebaut in (1150).
+- (1335) Kreuz-unten-Zweig: geklärt in (1339)/(1346).
+- (1298) „Kamerastöße FUN_8c049a14“: Das ist der Punkteabzug, gebaut in (1299).
+
+**satz+0xc4, roh gelesen, nicht gebaut:**
+- Verwendung (0x8c0f6780..0x8c0f67d8): drei Stapelwerte laufen ihren Zielen mit der Rate satz+0xc4 nach.
+  - S[0x154] += (|satz+0x2c / S[0x12c]| − S[0x154]) · c4. S[0x154] ist der Lenkanteil, den die Federung (1379) im Federweg nutzt; der Port nimmt ihn ungeglättet (bike.c:213).
+  - S[0x150] += (satz+0x2c / G_8c2e1558 − S[0x150]) · c4.
+  - S[0x14c] += (−satz+0x2c / G_8c2e1558 − S[0x14c]) · c4.
+- Die Rate selbst:
+  - Zweig A (0x8c0f71bc..0x8c0f71e0): c4 += satz+0xc8, auf [0, 1] geklemmt (FUN_8c0f2748(p, 0, 1)).
+  - Zweig B (0x8c0f72b2..0x8c0f72d6): c4 −= 0,2 · c4, dann c8 = 0.
+- Schreiber von satz+0xc8:
+  - 0x8c0f4046: = 0,4, im Block, der auch satz+0xb8 = S[0x134]² · S[0x118] und satz+0xbc = 0 setzt;
+  - 0x8c0f6bb0: = 0, nach dem Rücksetzen von +0x9c/+0xcc/+0xd0 bei +0xd0 < 0;
+  - 0x8c0f72d4: = 0.
+  - Die Fundstellen 0x8c0fbe92.. gehören zu einem anderen Satz (KI-Bereich, Basis S[0x25a8]).
+- **Offen** vor einem Bau:
+  - die Bedingung, die zwischen Zweig A und B wählt;
+  - das Ereignis um 0x8c0f4000;
+  - wie die Stapelwerte S[0x14c..0x154] über die Takte erhalten bleiben (Laden aus dem Satz beim Eintritt?).
+
+  Sinkt c4 im Normalbetrieb gegen 0, frieren diese Werte ein. Dann wäre der ungeglättete Port-Wert falsch, und zwar auch im Federweg. Das ist zu klären, bevor man ihn ändert.
+
+Kein Code geändert.

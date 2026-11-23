@@ -208,3 +208,6 @@ Im Port in S22_GS eine Granate aufheben: erscheinen Nahansicht (~1 s) und die Ta
 
 ## Ergänzung MAP-Mitte (todo (1368))
 Aus den Bildern: Jacks Versatz zur Kartenmitte ändert sich (Nordbezirk +123/+129, Tankstelle +28/+242 Bildpunkte). Live bitte bei offenem MAP-Reiter 0x8c245e68.. (Mittelpunkt je Karte), 0x8c14d7a0 (Zoom), 0x8c245f5c/f60 (Pan) und Jacks Lage mitlesen, an zwei Orten.
+
+## Wheelie-Zuordnung (todo (1370))
+Beim nächsten Motorrad-Live-Test bikerec um Satz+0x84..0x98 (beide Radvektoren) erweitern und einen Wheelie aufzeichnen: Welches Rad hat y steigend, welche Luftflagge (+0x16c/+0x170) springt auf 1?

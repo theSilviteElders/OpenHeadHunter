@@ -73102,3 +73102,18 @@ if (s > 0) {
   - wie Netto im Luftzweig in die Vorderrad-Geschwindigkeit Satz+0x88 eingeht (ab 0x8c0f77a4: FUN_8c0f939c, FUN_8c0f9058, Vektorhilfen);
   - was Stapel 0x1f4 ist (vermutlich die Boden-Sollgeschwindigkeit des Rads).
 - Plausibilität gegen live: Der Auftrieb wächst mit `drive`, also im 1./2. Gang bei vollem Gas am stärksten. Das passt zum Abheben ab ≈ 55 km/h und zum Landen bei ≈ 112 km/h (Gangwechsel, Drehmoment fällt).
+
+## (1370) Wheelie: Radzuordnung des Auftriebsblocks noch widersprüchlich (vor dem Bau klären)
+
+- Satz+0x84..0x8c (und hinten +0x90..0x98) sind Vektoren und werden per Blockkopie FUN_8c123e20 (12 Byte) geschrieben. Ein Scan nach `fmov` auf +0x88/+0x84 findet darum nichts.
+- Der Luftzweig 0x8c0f7714 des Blocks mit dem Auftriebsaufruf 0x8c0f74f8:
+  - kopiert Stapelvektoren 0x238→0x220 und 0x22c→0x214;
+  - ruft FUN_8c0a78f0(0x214, 0x1e4), FUN_8c0798b0(0x22c, 0x214), dann **FUN_8c0f939c(Satz, 0x1e4, 0x184, 30,65)** (Kugelzug gegen G_8c240308/310, Anzahl G_8c240304), dann FUN_8c0f9058.
+- **Widerspruch:**
+  - 30,65 ist der Hinterradradius aus (1308).
+  - Derselbe Block setzt aber Satz+0x16c = 0, laut (1308) die Vorderrad-Luftflagge, und liegt neben der Vorderrad-Kontaktprüfung 0x8c0f73d6.
+  - Entweder nimmt FUN_8c0f939c den Radius unabhängig vom Rad, oder (1308)s Zuordnung +0x16c ↔ vorn stimmt nicht. Auch die Spalte „feder_v(+0x64)“ der Live-Aufzeichnung könnte dann hinten sein.
+- **Probe dafür (gemeinsam oder headless am Port):**
+  - Live: beim Wheelie Satz+0x84..0x98 und +0x16c/+0x170 gleichzeitig mitschreiben. Welches Rad steigt?
+  - Im ROM: FUN_8c0f939c lesen, ob der 4. Parameter ein Radius ist.
+- Bis dahin nichts gebaut.

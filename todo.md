@@ -73292,3 +73292,16 @@ Vorgabe unverändert (aus). Regression 11/15/27: err=0.
 **Wheelie, was bleibt:** Auftrieb, Netto, Nickwinkel und Drehmoment sind gelesen und gleich. Der Unterschied (Original 0,5 s, Port 2 s) braucht eine Live-Messung: Satz+0x110, +0x138, +0x84..0x98, +0x16c/+0x170 beim Anfahren in C1 (`docs/gemeinsam.md`).
 
 Vorgaben unverändert. Regression 11/15/27: err=0.
+
+## (1378) Federung: der Blocker S[0xf8] aus (1309) gelöst; es ist eine y-Komponente, kein fehlender Einzelwert
+
+- 0x8c0f6300..0x8c0f635c: Stapel 0x100 = normalize(FUN_8c0f9588(Objekt, Satz+0x248, Modus 1)). Stapel 0xf4 = 2(d · a)a − d, mit a = FUN_8c09ae56(Fahrzeugmatrix) und d = 0x100: die Spiegelung von d an der Hochachse des Fahrzeugs.
+  - **S[0xf8] = y von 0xf4** (Hinterrad-Einfederung, (1309)).
+  - **S[0x104] = y von 0x100** (Vorderrad-Einfederung, (1375): s = S[0xec] + 10 · S[0x104] · (Δvy + Spalt + 2 · G_8c2e1520)).
+  - Der Scan nach `mov.w 0xf8; fmov …,@(r0,r15)` fand nichts, weil beide Vektoren per Zeiger (`add r15`) geschrieben werden.
+- FUN_8c0f9588(aus, Objekt, Knoten, Modus): Knotenmatrix = Objekt+0x184 + 48 · Knoten. Modus 0/1/2 = Achse x/y/z (FUN_8c09ae2a/56/84), Modus 3 = Lage (FUN_8c09aeb2).
+- **Offen:** welcher Modellknoten Satz+0x248 ist.
+  - FUN_8c0f9654 setzt nur die Teilobjekte über FUN_8c0ca38c: +0x1fc/+0x200 Bremslicht-Halos, +0x204 Front_fender, +0x208 wheel_front, +0x20c/+0x210 Scheinwerfer-Halos, +0x214 rear_flap, +0x218 (Asphalt Smoke), +0x21c wheel_rear, +0x220 Handle.
+  - +0x230/+0x244/+0x248 (Knotennummern) schreibt dort niemand. Nächster Schritt: den Schreiber per `tools/find_writers` suchen (Satzzeiger im Objekt, Versatz 0x248).
+- Damit ist die Federung beider Räder baubar, sobald der Knoten feststeht. Sie ist die Voraussetzung, um die Ein-Takt-Hüpfer zu beseitigen. Dann könnten `HH_BIKE_AIR_DRIVE_ROM` (1377) und `HH_BIKE_WHEELIE` (1376) zur Vorgabe werden.
+- Kein Code geändert.

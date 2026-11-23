@@ -203,7 +203,7 @@ typedef struct { float off, r, tol, y, vy; int air; float k; } BkWheel;   /* k =
 /* (1379) the suspension, FUN_8c0f2ff4 read raw (todo (1309)/(1375)/(1378)/(1379)):
  *   h = y axis of the Handle node (bone 1, FUN_8c0f9588 mode 1, 0x8c0f66c6),
  *   u = the bike's up axis; front divisor Sf = h.y, rear Sr = (2(h.u)u - h).y;
- *   spring factors Sf' = norm(h).y (S[0x104]), Sr' = reflection of norm(h).y (S[0xf8])
+ *   spring factors Sf' = -h.y (S[0x104]), Sr' = -(2(h.u)u - h).y (S[0xf8]); FUN_8c0a7a48 = negate
  *   per wheel: gap = ground - y;  travel = k (1 + S154) L  (L 38.72 / 39.02)
  *     need = Sdiv < -0.001 ? gap / Sdiv : 1000;  k *= 0.5
  *     contact = gap >= tol (0.01 / 0.1) || travel > need  -> y += gap
@@ -211,11 +211,11 @@ typedef struct { float off, r, tol, y, vy; int air; float k; } BkWheel;   /* k =
  *     k += 0.7 (s - k) when s > k;  G_8c2e1520 = 2.455/30 * 200/10
  *   load = BikeDrive.load_f / load_r (satz+0x13c / +0x140).
  * PORT: S154 = |lean / lock| unsmoothed (the ROM smooths it with satz+0xc4).
- * HH_BIKE_SUSP=1 turns it on (off until measured). */
+ * HH_BIKE_SUSP=0 = the old contact (within tol above the ground). (1380) */
 static int bike_susp_rom(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("HH_BIKE_SUSP"); on = (e && e[0] == '1'); }
+    if (on < 0) { const char *e = getenv("HH_BIKE_SUSP"); on = !(e && e[0] == '0'); }
     return on;
 }
 static int g_susp_have;
@@ -237,8 +237,10 @@ static void bike_susp_axes(void)
     float hu = h[0]*u[0] + h[1]*u[1] + h[2]*u[2];
     g_susp_div[0] = h[1];
     g_susp_div[1] = 2.0f * hu * u[1] - h[1];
-    g_susp_fac[0] = h[1] / hl;
-    g_susp_fac[1] = (2.0f * hu * u[1] - h[1]) / hl;
+    /* 0x8c0f6318: FUN_8c0a7a48 NEGATES (fneg x3), it does not normalise --
+     * S[0x100] = -h, S[0xf4] = 2((-h).u)u - (-h) */
+    g_susp_fac[0] = -h[1];
+    g_susp_fac[1] = -(2.0f * hu * u[1] - h[1]);
     g_susp_have = 1;
     {   static int said = 0;
         if (!said && getenv("HH_BIKE_SUSP_TRACE")) { said = 1;
@@ -368,6 +370,12 @@ static void bike_vertical(GameObject *player, float dt)
         }
     }
     g_air = g_wh[0].air && g_wh[1].air;
+    {   static int tr = -1, n = 0;   /* HH_BIKE_SUSP_TRACE=1: the springs once a second */
+        if (tr < 0) tr = getenv("HH_BIKE_SUSP_TRACE") ? 1 : 0;
+        if (tr && (n++ % 60) == 0)
+            fprintf(stderr, "[susp] k vorn %.3f hinten %.3f, Luft %d/%d, Last %.1f/%.1f, %.0f km/h\n",
+                    g_wh[0].k, g_wh[1].k, g_wh[0].air, g_wh[1].air, g_drv.load_f, g_drv.load_r, g_drv.v);
+    }
     player->pos[1] = g_wh[1].y + (g_wh[0].y - g_wh[1].y) * t_rear;
     float vy = g_wh[1].vy + (g_wh[0].vy - g_wh[1].vy) * t_rear;
     player->phys_vel_y = g_air ? -vy * 30.0f : 0.0f;

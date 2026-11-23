@@ -73505,3 +73505,32 @@ Offen seit (1303)/(1314). Beide warteten auf ein Federmodell; das gibt es seit (
 - „Funken hinten: k hinten 0,811“: einmal in 130 s, beim Aufsetzen nach der einen Abhebung aus (1380).
 - Regression 11/15/27: err=0.
 - Nicht am Bild verglichen; die Bewegung ist wenige Einheiten groß.
+
+## (1388) Bodenabfrage nimmt begehbare Objekthüllen (COLS-Flagge 0x8000) mit: Jack steht auf Kisten (FUN_8c077d9c, Rest aus (1271))
+
+Offen seit (1271): „Danach kommen noch die dynamischen Objekte aus dem BSPT-Blatt; im Port nicht nachgebaut.“
+
+**ROM, roh** (FUN_8c077d9c 0x8c077fdc..0x8c0782f6, danach Rangfolge ab 0x8c0782fa):
+- Liste = FUN_8c012024(Punkt)+0x14, das BSPT-Blatt des Punkts. Für jedes Objekt mit Typbyte 3 und Sichtbarkeit (+3 ≠ 0):
+  - Modell = obj+4; die Hüllen über die Indexliste Modell+0x34 (Anzahl +0x30) aus Modell+8.
+  - Nur Hüllen mit Satz+2 & **0x8000**.
+  - Knotenmatrix obj+0x184 + 48 · Satz+4 (FUN_8c0cd668 / FUN_8c010f70), Ecken über FUN_8c010080 nach 0x8c25f3a0.
+  - Je Streifendreieck: Normale FUN_8c096814 + FUN_8c011508. Behalten wird es nur bei n.y > **0,001** (0x8c0782b8) und wenn es den Punkt in XZ enthält (FUN_8c0962ac).
+  - Es landet in **derselben Kandidatenliste** S[0x44] (Zähler S[0x1ac]) wie die statischen Dreiecke; die Rangfolge gilt für alle.
+- Satzaufbau = die COLS-Hülle aus (1055): +2 Flaggen, +4 Knoten, +6/+0xc Ecken, +8/+0x10 Flächen.
+- **Korpus:** Flagge 0x8000 tragen CRATESMALL (7 Dateien), E3_HQ_2_FREIGHT_ELEVATOR, LAB_ELEVATOR_NEW, DUMMY_BRIDGE, MANHOLELOCK_BAS und die Leichen DEAD_*/ACN_GUY. Das sind die Dinge, auf denen man steht.
+
+**Gebaut** (`asw_loader.c`, `ground_probe_core`, nur für `asw_ground_probe[_normal]`):
+- Nach den statischen Dreiecken kommen die 0x8000-Hüllen aller aktiven, sichtbaren Objekte dazu, über `obj_hull_point_world()` (Knoten wie (1111)). Normale und XZ-Test wie im ROM, gleiche Rangfolge wie die statischen Dreiecke.
+- Port-Vereinfachungen:
+  - Alle Objekte statt nur des BSPT-Blatts; der Inhaltstest grenzt ohnehin ein.
+  - Die Fläche eines Hüllentreffers ist 0; das Materialwort S[0x30] des ROM für diesen Fall ist ungelesen.
+  - Die Vergleichsfunktionen `_tree`/`_all` bleiben ohne Hüllen.
+- Kontrollarm `HH_GROUND_HULLS=0`. Spur `HH_GROUND_HULLS_TRACE=1`: listet nach Bild 200 einmal alle Objekte mit begehbarer Hülle und meldet jeden Wechsel des gewählten Hüllenobjekts.
+
+**Gemessen:**
+- S22_GS (Index 12), `HH_HERO_GOTO=300:26007:700:14464:0` über CrateSmall (Objekt 506 bei (26007, 583, 14464)): **neu y 638** (auf der Kiste), alt 527 (Boden, durch die Kiste).
+- S48_HQ_2 (Index 27): Jack am Lastenaufzug (−11730, −300) steht auf dessen Boden 495,6 statt auf dem Levelboden 494,6.
+- S27_HQ_3 (Index 15): Aufzug und Kiste gelistet, Startplatz unverändert.
+- Regression 11/15/27: err=0.
+- Offen: ob die Seitensperre (`hero_body.c`, Maske 0x100) das Hinaufsteigen auf eine Kiste zulässt. Im Original klettert man nicht auf Kisten; die Höhe zählt hier nur, wo man schon steht, etwa auf Plattformen.

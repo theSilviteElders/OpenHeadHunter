@@ -445,6 +445,14 @@ static int find_known_tag(const uint8_t *data, int offset, int total)
  * skin under an additive reflection stays opaque.  The port left ADDI on
  * the skin: BIKEJACK's body, pipe and windshield went to the translucent
  * list (the road showed through the bike).  HH_ENV_ADDI_OLD=1 = alt. */
+int aob_surf_nofog(const AOBModel *model, int si)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ADDI_NFOG_OLD"); old = (e && e[0] == '1'); }
+    if (!model || si < 0 || si >= AOB_MAX_SURFACES) return 0;
+    return model->surf_nofog[si] || (!old && model->surf_additive[si]);
+}
+
 static void env_take_addi(AOBModel *model, int si)
 {
     static int old = -1;
@@ -3382,7 +3390,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
              * the deferred renderer snapshots it per strip. */
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
-            kmySetStripNoFog(model->surf_nofog[si]);   /* (1220) */
+            kmySetStripNoFog(aob_surf_nofog(model, si));   /* (1220) */
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -3831,7 +3839,7 @@ void aob_render_skinned(const AOBModel *model)
              * the deferred renderer snapshots it per strip. */
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
-            kmySetStripNoFog(model->surf_nofog[si]);   /* (1220) */
+            kmySetStripNoFog(aob_surf_nofog(model, si));   /* (1220) */
             kmStartStrip(NULL, header);
 
             int submitted = 0;

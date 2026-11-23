@@ -942,6 +942,12 @@ typedef struct {
     uint16_t   hull_tris[AOB_MAX_HULL_TRIS][3];
 } AOBModel;
 
+/* (1367) FUN_8c0b935c's tail: `if (flags & 0x10) flags |= 0x40` -- ADDI
+ * implies NFOG on the same layer (after (1366)'s move, the skin's ADDI is
+ * the skin's own).  The port honoured only the explicit NFOG tag.
+ * HH_ADDI_NFOG_OLD=1 = alt. */
+int aob_surf_nofog(const AOBModel *model, int si);
+
 /* (868) API[46] FUN_8c021da0 -> FUN_8c113016(obj, n): restart every UVAN
  * of the model and play it n times, then hold the LAST frame (0 = loop
  * forever). Transcribed from the counter FUN_8c112e14: +1 per object

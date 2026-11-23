@@ -73269,7 +73269,7 @@ if (s > 0) {
 
 **Warum noch aus:** Der Port-Wheelie ist etwa viermal zu lang. Bei 50 km/h gibt der Port s = 1,18 (Auftrieb 2,89); zum Aufsetzen müsste s < 1 sein.
 - Kandidaten: der Nickwinkel. Der Port nimmt atan2(Δy, Radstand), das ROM Satz+0x110 aus der Fahrzeugmatrix (FUN_8c0f8d9c). Größeres o drückt s gegen 1.
-- Weiterer Kandidat: die Drehmomentkurve bei 30–50 km/h im 1. Gang. Zu prüfen ist `bike_drive_torque()` gegen das ROM.
+- Die Drehmomentkurve scheidet aus: `bike_drive_torque()` ist FUN_8c0f2cb0 (`bike_drive_math.h`, (1212), Prüfstand). **Nächster Schritt:** FUN_8c0f8d9c und FUN_8c098b88 lesen (Satz+0x110 aus den Radpunkten) und gegen `bike_wheel_pitch()` stellen.
 - Der Wert 0x8c0f4a46 (Antrieb = 0 in einem Zweig) ist nicht nachgebaut.
 
 Vorgabe unverändert (aus). Regression 11/15/27: err=0.

@@ -220,3 +220,12 @@ Der Port-Löser deckt sich an jeder gelesenen ROM-Stelle. Trotzdem steigt eine a
 
 Fragen: Welche Stärke kommt in der Kraftliste an? Wie groß ist |ω| nach dem ersten Takt? Wie viele Treffer meldet der erste Takt?
 Außerdem: Ist die Dose vor dem Schuss wach? Das Brett, auf dem die Dosen stehen, ist in keiner Kollisionsdatei (siehe (1373)).
+
+## Wheelie-Dauer (todo (1376)/(1377))
+Im Original hebt das Vorderrad in C1 bei 23,6 km/h ab und setzt nach ≈ 0,5 s bei 50,8 km/h wieder auf. Im Port bleibt es 2 s oben, bis 114 km/h. Alle gelesenen ROM-Teile stimmen überein.
+
+Bitte beim Anfahren mit Vollgas mitlesen, je Takt:
+- Satz+0x110 (Nick), +0x138 (Antrieb des letzten Takts), +0x84..0x98 (beide Radgeschwindigkeiten), +0x16c/+0x170 (Luftflaggen);
+- dazu das Gas (Padachse), falls erreichbar.
+
+Frage: Wie groß ist +0x138 bei 30–50 km/h? Beim Port liegt der Antrieb dort bei 480–520, damit s = 1,18 > 1.

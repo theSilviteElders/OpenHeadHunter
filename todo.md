@@ -73273,3 +73273,22 @@ if (s > 0) {
 - Der Wert 0x8c0f4a46 (Antrieb = 0 in einem Zweig) ist nicht nachgebaut.
 
 Vorgabe unverändert (aus). Regression 11/15/27: err=0.
+
+## (1377) Nickwinkel FUN_8c0f8d9c gelesen (scheidet als Wheelie-Ursache aus); Antrieb = 0 bei Hinterrad in der Luft (gebaut, aus)
+
+**FUN_8c0f8d9c(Objekt, Satz, p_vorn = Stapel 0x220, p_hinten = 0x214)**, Aufrufer 0x8c0f7c42, roh:
+- Objektmatrix sichern (FUN_8c123e14 → 0x8c23fdbc/0x8c23fe7c), FUN_8c0f956c.
+- Die Radknoten Satz+0x230 / +0x244 als Weltpunkte holen (FUN_8c0f9588), davon y − 27,26 bzw. − 30,65 abziehen: die Aufstandspunkte des Modells.
+- Ruhewinkel = FUN_8c098cb8(0x8c23fc74, Knoten vorn, Knoten hinten)[0]. Ist-Winkel = FUN_8c098b88(0x8c23fc74, p_vorn, p_hinten).
+- Satz+0x110 = Ist − Ruhe. Die Gierdifferenz (Satz+0x114 gegen 0x8c23fc78) wird auf ±π gefaltet. Danach clamp auf ±1,2217305 (±70°).
+- Der Port nimmt atan2(y_vorn − y_hinten, Radstand) mit Ruhewinkel 0. Der Unterschied ist nur der Ruhewinkel der Radknoten, höchstens etwa (30,65 − 27,26) / 149,5 ≈ 1,3°. **Das erklärt den viermal zu langen Wheelie aus (1376) nicht.**
+
+**Antrieb in der Luft** (0x8c0f48e4..0x8c0f48ec → 0x8c0f4a40):
+- Ist das **Hinterrad** in der Luft (Satz+0x170), setzt das ROM Stapel 0x17c (Antrieb) und 0x178 (Bremse, Schreiber 0x8c0f499a/0x8c0f49c6) auf 0 und überspringt die Antriebsrechnung.
+- Gebaut in `bike_drive.c` mit dem neuen Feld `BikeDrive.rear_air`, das `bike_vertical()` aus `g_wh[1].air` setzt.
+- **Vorerst aus, `HH_BIKE_AIR_DRIVE_ROM=1`.** Gemessen in C1 (`HH_BIKE_TEST=7`, 130 s): 20 Abhebungen gegen 2. Es sind die Ein-Takt-Hüpfer des Port-Radmodells am Hang (vy +1,5..1,7, dann gelandet). Jeder kappt den Antrieb, das ändert die Fahrt.
+- Beide Testfahrten enden an derselben Wand; Fortschritt lässt sich damit nicht vergleichen. Erst die Hüpfer klären: Im ROM zieht die Federung das Rad auf den Boden ((1308) Nachtrag), der Port hat nur die Toleranz 0,1.
+
+**Wheelie, was bleibt:** Auftrieb, Netto, Nickwinkel und Drehmoment sind gelesen und gleich. Der Unterschied (Original 0,5 s, Port 2 s) braucht eine Live-Messung: Satz+0x110, +0x138, +0x84..0x98, +0x16c/+0x170 beim Anfahren in C1 (`docs/gemeinsam.md`).
+
+Vorgaben unverändert. Regression 11/15/27: err=0.

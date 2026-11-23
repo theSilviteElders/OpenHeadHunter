@@ -73597,3 +73597,18 @@ Kein Code geändert.
 **Gemessen** (C1, `HH_BIKE_TEST=7`, 130 s): Beide Arme liefern dieselbe Ausgabe bis auf Zeiger und Ladezeit (1 Abhebung, 1 Funkenstart, gleiche k-Werte). Auf diesem Kurs entscheidet die Lücke zum Boden den Kontakt (`gap ≥ tol`), nicht der Federweg. Regression 11/15/27: err=0.
 
 Der Kommentar „der Driftzweig fehlt“ in (912) ist damit vollständig beantwortet: Es fehlt nichts.
+
+## (1391) Mitteltexel der Reifenspuren (offen aus (1321)): Platz 0 der Lightmap-Registratur, in Motorradleveln vom Vorlevel geerbt
+
+**ROM:**
+- Der Zeichner FUN_8c0d0c12 (0x8c0d0f82..0x8c0d0fdc) nimmt r13 = *0x8c247358 und dann Fläche (u16 S[0x24] = 0) aus der Tabelle r13+0x10: **Eintrag 0**.
+- *0x8c247358 ist der 32-Byte-Satz aus FUN_8c09c008(Pool 0x8c24a50c, 32). Sein einziger Schreiber ist 0x8c090b7a in FUN_8c090b1c (aus 0x8c016fce). Feld +0x10 ist die **Lightmap-Registratur**, die FUN_8c095930 füllt (API[238], Granatenpool, Suchscheinwerfer, VR-Symbole …).
+- Der Rücksetzer FUN_8c0958e4 setzt nur den Zähler `_DAT_8c151438` auf 0 ((536)), **die Einträge bleiben stehen**.
+- Wer im Motorradmodus 6 lädt:
+  - FUN_8c095274 ruft die Granateninit FUN_8c077094 („lightmap“) nur im Modus 5; `vr_status` legt im Modus 6 nichts an.
+  - API[553] (Suchscheinwerfer, 0x8c0e4232) kommt in Motorradleveln nicht vor.
+  - In C1 lädt kein Skript eine Lightmap (keine „API[238]“-Zeile).
+  - Ohne eigenes Laden trägt Platz 0 also, was ein **früheres Level** dort hinterlassen hat.
+- Zum Vergleich: der Mitteltexel (32, 32) von `HERO/TEXTURE/LIGHTMAPS/LIGHTMAP.PVR` ist **orange (246, 189, 0)**, die Ecken schwarz. Liegt dort „lightmap“ aus einem Modus-5-Level, würden weiße Spuren orange und Erdspuren (0x614e22) dunkelbraun-orange; schwarze bleiben schwarz.
+
+**Port:** bleibt bei der Eckfarbe allein. Der Inhalt von Platz 0 hängt im Original von der Spielgeschichte ab. Prüfbar wäre das nur live (Farbe einer weißen Spur auf Boden „sonst“). Kein Code geändert.

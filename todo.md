@@ -72995,3 +72995,10 @@ Regression 11/15/27: err=0.
 - **Pfeil (1318) geprüft, richtig:** Im Original ist Pfeilfläche − Himmel daneben = (97, 0, 24), genau die Füllfarbe von ARROW.PVR (additiv, ADDI). Der weiß-lila Pfeil im Port lag nur an der hellen Fassade dahinter.
 
 Regression 11/15/27: err=0.
+
+## (1364) Granaten-Flugtempo gegen die Live-Messung: stimmt (keine Änderung)
+
+- **Original** (2026-11-21, PAL 25 Takte/s): kurzer Wurf ≈ 30,5 E/Takt = 762 E/s, langer ≈ 66 E/Takt = 1650 E/s, Verhältnis 2,16.
+- **Port** (Index 27, `HH_FIRE_TEST=1 HH_WEAPON=7 HH_HERO_GRENADE_ITEMS=5 HH_HERO_GOTO="100:-9150:495:700:1.5708" HH_RB_DC_TRACE=0`): THROW_SHORT Stärke 241 → waagrecht 26,1 E je 1/30 s = **782 E/s** (+3 %, innerhalb der Streuung 230 + 40·frand).
+- Der lange Wurf (Stärke 480–520, dieselbe Kette) lässt sich mit der Feuertestsonde nicht halten. Das Verhältnis der Grundstärken 480/230 = 2,09 passt zu 2,16.
+- Anders als bei den Dosen (1359) trägt der Löser die Granate richtig: kein Abheben nötig, die Wurfrichtung hat schon Steigung.

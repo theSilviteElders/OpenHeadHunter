@@ -73406,3 +73406,9 @@ Kein Code geändert.
 **Gemessen** (S22_GS, Index 12, `HH_FMV_TEST=07_08`): Das Skript startet `RadioMusicGML` während des Films. Die Musik bleibt still bis „'Scene07_08.4xm' ended“, dann „'RadioMusicGML' fortgesetzt (FUN_8c0a007a)“.
 
 Regression 11/15/27: err=0.
+
+## (1383) Nachtrag (1336): FUN_8c113f14 im Zweig von Jacks Kartensymbol ist die Farbanimation, keine Ausrichtung
+
+- (1336) ließ offen, ob FUN_8c113f14(obj+0x98) das Symbol MapTargetJack nach Jacks Blickrichtung dreht. Seit (1357) ist FUN_8c113f14 als COLA-Auswerter gelesen (Satz, Farbfeld): Er mischt die ARGB-Zeilen über die Zeit und dreht nichts. Der feste Winkel π (0x8c08b3c4) aus (1336) gilt also.
+- `MAPTARGETJACK.AOB` trägt eine COLA-Bank (Versatz 267). Der Port wertet sie schon aus: `asw_cola_tick()` läuft über alle Objekte mit Bänken, auch über die Kartensymbole, und `draw_marker_mesh()` (map_hud.c) liest die Ergebnisfarbe.
+- Kein Code geändert.

@@ -211,6 +211,7 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
          * on G_8c240300 (0x8c10336e..0x8c10337c), which that probe writes
          * from the triangle's +0x08 (0x8c077f86 / 0x8c0783d0) and clears to
          * 0 with no triangle under him.  HH_STEP_MATERIAL_COL=1 = alt. */
+        if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Ausloeser %s Phase %.3f\n", c->name, p);
         material = hero_ground_material(o, material);
         float rate = 1.0f / (n - 1.0f);                       /* one pass per cycle */
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */

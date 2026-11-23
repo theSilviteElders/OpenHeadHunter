@@ -73136,3 +73136,9 @@ if (s > 0) {
 - **Nächster Schritt:**
   - FUN_8c0a4168/FUN_8c0a41f4 auf einen Angriffspunkt prüfen (Kraftliste +0x80, 16 Byte je Eintrag: nur Richtung + Stärke oder auch ein Ort?);
   - im Port-Löser messen, was der Drall allein bewirkt (`HH_CAN_KICK_STR=0` mit Drall).
+- **Nachtrag (1371), Port gemessen** (`HH_CAN_KICK_ROM=1`, Sonde wie (1359)):
+  - Stärke 0, nur Drall (1, 1, 1) · 10: |ω| bis 80,7 rad/s, Steighöhe 0, Weg 48.
+  - Stärke 210 mit Drall: Steighöhe +7, Weg 277.
+- FUN_8c0a4168 legt laut Ghidra nur (Richtung, Stärke/Konstante) ab, keinen Angriffspunkt; ein Drehmoment aus dem Anstoß entfällt.
+- Der Hub des Originals (≈ 450 E/s nach oben) muss also aus dem Kontaktteil des Lösers kommen (Kante/Reibung bei hohem Drall). Der Port macht daraus nichts.
+- **Nächster Schritt:** den Kontaktimpuls des DC-Lösers (rigid_body.c, `HH_RB_DC_HITS=1`) gegen das ROM lesen. Prüfen, ob der Drall 80 rad/s im Original überhaupt erreicht wird (die Einheit der Drallstärke 10 ist ungeprüft).

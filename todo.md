@@ -73123,3 +73123,16 @@ if (s > 0) {
   - Sie behandeln die Räder also nacheinander. Im Block B liegt der Auftrieb zwischen Vorderrad-Kontakt (0x8c0f73d6) und Hinterrad-Kontakt (0x8c0f77ba).
   - **Beste Deutung:** Netto > 0 hebt das VORDERrad (Flagge +0x16c), und der Luftzweig rechnet den Kugelzug um das Hinterrad (Drehpunkt, Radius 30,65).
   - Das stützt die Zuordnung aus (1308)/(1369), bewiesen ist sie erst mit der Live-Probe.
+
+## (1371) Dosen live genauer ausgewertet: der Anstoß wirkt im Original vor allem nach OBEN
+
+`mat_move_20261121_dosen.txt`: Zwei Dosen sind eindeutig, der Rest sind Heldenknochen (alle ≈ 220 E Weg).
+- **0x8c6c9440:** vom Boden (y 532) in ≈ 0,37 s auf 620 (+88), Flugzeit ≈ 0,75 s, Ruhe nach 96 E.
+  - Daraus Steiggeschwindigkeit ≈ 450 E/s (g ≈ 1300 E/s²), waagrecht ≈ 100–150 E/s.
+- **0x8c6c93e0:** y 547 → 598 (+51), waagrecht ≈ 150–250 E/s, springt nach der Landung noch einmal (+40). Ruhe nach 141 E.
+- **Schluss:** Senkrecht ist die Dose im Original etwa 3× schneller als waagrecht. Der ROM-Anstoß aus (1359) zeigt aber fast waagrecht: normalize(Schuss) mit y = 0,2, erneut normiert, also y ≈ 0,2.
+  - Der Hub kommt also aus dem Löser (Drall (1, 1, 1) · 10 über FUN_8c0a41f4 im Bodenkontakt, Kontaktpunkt am Dosenrand) oder aus einem Angriffspunkt des Anstoßes, den (1359) nicht erfasst hat.
+  - Im Port fliegt die Dose dagegen fast waagrecht (+7 Steighöhe).
+- **Nächster Schritt:**
+  - FUN_8c0a4168/FUN_8c0a41f4 auf einen Angriffspunkt prüfen (Kraftliste +0x80, 16 Byte je Eintrag: nur Richtung + Stärke oder auch ein Ort?);
+  - im Port-Löser messen, was der Drall allein bewirkt (`HH_CAN_KICK_STR=0` mit Drall).

@@ -211,3 +211,12 @@ Aus den Bildern: Jacks Versatz zur Kartenmitte ändert sich (Nordbezirk +123/+12
 
 ## Wheelie-Zuordnung (todo (1370))
 Beim nächsten Motorrad-Live-Test bikerec um Satz+0x84..0x98 (beide Radvektoren) erweitern und einen Wheelie aufzeichnen: Welches Rad hat y steigend, welche Luftflagge (+0x16c/+0x170) springt auf 1?
+
+## Dosen: Löserzustand live mitlesen (todo (1373))
+Der Port-Löser deckt sich an jeder gelesenen ROM-Stelle. Trotzdem steigt eine am Boden getroffene Port-Dose nur 15 E (Original 88) und fliegt 685 E/s (Original 100–150). Bitte in S22_GS eine **am Boden liegende** Dose mit der Pistole anschießen und dabei mitlesen:
+- den Weltsatz: Feld 0x8c14b0bc → Satz i (Schritt 0x4d3c), Körperzeiger +0x24, Kraftlisten +0x80 / +0x120 mit Zählern +0x1c0 / +0x1c4;
+- je Takt die beiden Zustandspuffer (+0x1dc + 0xac · Index; v +60, L +72, ω +0x9c);
+- den Körper selbst: +0 (w), +4/+24/+44 (Trägheit), +0x34 (e), +0x78 (wach).
+
+Fragen: Welche Stärke kommt in der Kraftliste an? Wie groß ist |ω| nach dem ersten Takt? Wie viele Treffer meldet der erste Takt?
+Außerdem: Ist die Dose vor dem Schuss wach? Das Brett, auf dem die Dosen stehen, ist in keiner Kollisionsdatei (siehe (1373)).

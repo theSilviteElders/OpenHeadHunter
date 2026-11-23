@@ -73332,3 +73332,35 @@ Vorgaben unverändert. Regression 11/15/27: err=0.
   - prüfen, ob die Port-Knotenmatrix des Lenkers gegenüber der DC in y gespiegelt ist (Basispose aus `object.c` `bike_pose_nodes`).
   - Live wäre Satz+0x64/0x68 zusammen mit +0x84..0x98 eindeutig (`docs/gemeinsam.md`, Wheelie-Punkt).
 - Vorgabe unverändert (aus): C1 ohne Arm 2 Abhebungen. Regression 11/15/27: err=0.
+
+## (1380) Federung an: FUN_8c0a7a48 NEGIERT (normiert nicht), damit stimmen die Vorzeichen; Hüpfer weg, Antrieb in der Luft = 0 ebenfalls an
+
+**FUN_8c0a7a48 = Vektor negieren** (dreimal `fneg`, 0x8c0a7a48..0x8c0a7a76). Ich hatte es in (1373), (1375), (1378) und (1379) als „normalize“ gelesen. Korrekturen:
+- (1378)/(1379): Stapel 0x100 = **−h** (Lenkachse negiert), also S[0x104] = −h.y = +0,911. S[0xf4] = 2((−h) · u)u + h, also S[0xf8] = +0,911.
+  - Teiler: S[0x1b8] = h.y = −0,911 (0x1b4 nicht negiert). Hinten S[0x1ac]: 0x1a8 = −u (0x8c0f7830), gespiegelt ergibt −0,911. Damit **überbrückt die Feder** (Teiler < −0,001), und der Widerspruch aus (1379) ist aufgelöst.
+- (1373): Im Dreieckstest FUN_8c0a482c wird die Normale aus FUN_8c0a050c negiert, nicht normiert. Die Folgerung (eingesunkene Ecke zählt nicht) bleibt, nur das Vorzeichen der Bewegungsprüfung bezieht sich auf −n.
+- (1376)/(1377): nicht betroffen.
+
+**Gemessen** (C1, `HH_BIKE_TEST=7`, 130 s):
+
+| Arm | Abhebungen |
+|---|---|
+| alt (`HH_BIKE_SUSP=0 HH_BIKE_AIR_DRIVE_ROM=0`) | 2 |
+| nur Antrieb = 0 in der Luft | 20 |
+| Federung | 1 |
+| Federung + Antrieb = 0 | 1 (Höchsttempo 227 km/h wie ohne) |
+
+- Federwerte: In Ruhe k = 0,246 vorn und hinten. Vorhersage bei 60 Hz: 0,8235 · 10 · 0,911 · 2 · 1,6367 / 100 = 0,245. Live 0,293/0,296, das passt zu G_8c2e1520 bei 50 Hz (0,2948).
+- Beim Anfahren steigt hinten k bis 0,80 (live 0,807..0,824), vorn fällt es. Last bis −13 / +67.
+- S14_FA (Index 52, `HH_BIKE_TEST=5:8650:-32600:4.712389`): mit und ohne gleich, 1 Abhebung (der Absetzfall).
+
+**Jetzt Vorgabe:** Federung (`HH_BIKE_SUSP=0` = alt) und Antrieb/Bremse = 0 bei Hinterrad in der Luft (`HH_BIKE_AIR_DRIVE_ROM=0` = alt).
+
+**Wheelie** (`HH_BIKE_WHEELIE=1`) bleibt aus, auch mit Federung noch ≈ 2 s. Die Live-Aufzeichnung zeigt, wie er im Original endet:
+- Bei 26,333 s hebt kurz das **Hinterrad** ab (luft_h = 1, feder_h halbiert sich 0,807 → 0,404 → 0,202).
+- Dann ist der Antrieb 0, der Auftrieb fällt weg, und vorn setzt bei 26,544 s auf.
+- Die Vorderfeder halbiert sich während des Wheelies Takt für Takt (0,159 → 0,080 → 0,040 …), genau wie die Regel.
+- Im Port hebt das Hinterrad nie ab. Vermutlich, weil der Port die Radpunkte unabhängig führt. Das ROM holt p_hinten je Takt aus dem Radknoten der Fahrzeugmatrix (FUN_8c0f9588 Modus 3, 0x8c0f66e8), und die Matrix entsteht aus beiden Radpunkten (FUN_8c0f8d9c). Hebt sich der Bug, wandert der Hinterradknoten mit.
+- **Nächster Schritt:** den Drehpunkt der Fahrzeugmatrix in FUN_8c098b88 lesen und p_hinten wie das ROM aus der Matrix nehmen.
+
+Regression 11/15/27: err=0.

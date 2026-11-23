@@ -184,11 +184,10 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     drive = drive * thr - (1.0f - ax0) * drive * 0.1f;
     {   /* (1377) 0x8c0f48e4..0x8c0f48ec -> 0x8c0f4a40: Hinterrad in der Luft
          * (satz+0x170) -> Stapel 0x17c (Antrieb) = 0x178 (Bremse) = 0.
-         * VORERST AUS (todo (1377)): HH_BIKE_AIR_DRIVE_ROM=1 schaltet es ein --
-         * mit den Ein-Takt-Huepfern des Port-Radmodells am Hang hob das Rad in
-         * C1 20-mal statt 2-mal ab. */
+         * (1380) an, seit die Federung die Ein-Takt-Huepfer beseitigt (C1: 1
+         * Abhebung statt 20); HH_BIKE_AIR_DRIVE_ROM=0 = alt. */
         static int rom = -1;
-        if (rom < 0) { const char *e = getenv("HH_BIKE_AIR_DRIVE_ROM"); rom = (e && e[0] == '1'); }
+        if (rom < 0) { const char *e = getenv("HH_BIKE_AIR_DRIVE_ROM"); rom = !(e && e[0] == '0'); }
         if (d->rear_air && rom) { drive = 0.0f; brake = 0.0f; }
     }
     float air = t_air() * v * v;

@@ -439,6 +439,20 @@ static int find_known_tag(const uint8_t *data, int offset, int total)
 // Returns the offset after the last consumed sub-tag. `obj_node` is the
 // OBJS/OBJ_-created node active at the call site (see surf_obj_node[]'s
 // comment in aob_loader.h) -- stamped onto every surface this creates.
+/* (1366) FUN_8c0b935c cases 2/3: an ADDI read BEFORE the ENVM/ENVS tag
+ * moves to the reflection layer -- `if (flags & 0x10) { first = flags &
+ * 0xffef; flags = 3 | 0x10; }`, then `flags = (second << 7) | first`.  The
+ * skin under an additive reflection stays opaque.  The port left ADDI on
+ * the skin: BIKEJACK's body, pipe and windshield went to the translucent
+ * list (the road showed through the bike).  HH_ENV_ADDI_OLD=1 = alt. */
+static void env_take_addi(AOBModel *model, int si)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ENV_ADDI_OLD"); old = (e && e[0] == '1'); }
+    if (old || si < 0 || si >= AOB_MAX_SURFACES) return;
+    if (model->surf_additive[si]) { model->surf_additive[si] = 0; model->surf_env_additive[si] = 1; }
+}
+
 static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model, int obj_node)
 {
     while (offset + 4 <= end) {
@@ -506,6 +520,7 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             if (si >= 0 && si < AOB_MAX_SURFACES) {
                 model->surf_env_mode[si] = (tag == TAG('E','N','V','S')) ? 2 : 1;
                 model->surf_env_strength[si] = strength;
+                env_take_addi(model, si);   /* (1366) */
             }
             model->env_mode = (tag == TAG('E','N','V','S')) ? 2 : 1;
             if (strength > model->env_strength_max)
@@ -1432,6 +1447,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
                 if (si >= 0 && si < AOB_MAX_SURFACES) {
                     model->surf_env_mode[si] = (tag == TAG('E','N','V','S')) ? 2 : 1;
                     model->surf_env_strength[si] = strength;
+                    env_take_addi(model, si);   /* (1366) */
                 }
                 model->env_mode = (tag == TAG('E','N','V','S')) ? 2 : 1;
                 if (strength > model->env_strength_max)

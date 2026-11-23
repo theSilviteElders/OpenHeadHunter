@@ -1169,6 +1169,16 @@ static void obj_render_opaque_skinned(GameObject *obj)
            * three-term condition in aob_loader.c's aob_render_with_matrix(). */
           if (model->surf_additive[si] && amode == 0) amode = 1;
           if (AOB_SURF_ALPHA(model, si) != 255 && amode == 0) amode = 1;   /* (926) */
+          {   /* (1366) HH_SURF_MODE_TRACE=<objektname-teil>: warum eine Flaeche wohin geht, einmal je Flaeche */
+              static const char *mt = (const char *)1; static int said = 0;
+              if (mt == (const char *)1) mt = getenv("HH_SURF_MODE_TRACE");
+              if (mt && said < 200 && strcasestr(obj->name, mt) && (long)kmyGetFrameCount() == 300) {
+                  said++;
+                  fprintf(stderr, "[surfmode] %s Flaeche %d: Texturalpha %d ADDI %d ALPA %d -> Modus %d vram %x\n",
+                          obj->name, si, model->surf_has_alpha[si], model->surf_additive[si],
+                          AOB_SURF_ALPHA(model, si), amode, (unsigned)vram);
+              }
+          }
           kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
         uint32_t raw_argb = model->surf_argb[si];
         uint32_t surf_fallback = vram ? 0xFFFFFFFF : (raw_argb ? raw_argb : 0xFFFFFFFF);

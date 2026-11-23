@@ -2927,6 +2927,11 @@ int asw_ground_height_rank(float x, float y, float z, float *out_y, int *out_sur
         n[0] /= l; n[1] /= l; n[2] /= l;
         if (n[1] == 0.0f) continue;
         float h = (n[1]*w[1][1] + (w[1][0]-x)*n[0] + (w[1][2]-z)*n[2]) / n[1];
+        {   /* (1366) HH_GROUND_RANK_TRACE=1: every candidate of the leaf */
+            static int tr = -1; if (tr < 0) { const char *e = getenv("HH_GROUND_RANK_TRACE"); tr = (e && e[0] == '1'); }
+            if (tr) fprintf(stderr, "[ground-rank] (%.0f, %.0f, %.0f) Blatt %d/%d: Dreieck %d Flaeche %d h %.1f n.y %.2f\n",
+                            x, y, z, k, leaf->count, i, t->surface, h, n[1]);
+        }
         if (leaf->count == 1) {
             if (out_y) *out_y = h;
             if (out_surface) *out_surface = t->surface;

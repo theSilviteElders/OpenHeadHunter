@@ -73427,3 +73427,33 @@ Regression 11/15/27: err=0.
   - **FUN_8c0fff5c(ctx)** (Aufruf 0x8c10375c): Ist der Zähler ctx+0x14c > 0, zählt er herunter. Sonst senkt sie Feld +0x40 des Objekts ctx+0x148 um ctx+0x150 bis 0. Die Schreiber von ctx+0x148/+0x150 sind nicht gefunden (kein `mov.w`-Versatzspeicher im Heldenbereich); offen.
 - Offen, nach Größe: FUN_8c09a85a (444 B), FUN_8c0feff8 (182 B, 3 Aufrufer), FUN_8c100bb4 (180 B, 3 Aufrufer, liest ctx+0xe4), FUN_8c10c1e4 (Ghidra fehlt), Tiefe 2: FUN_8c0b65d2 (676 B), FUN_8c08fcd4 (480 B).
 - Kein Code geändert.
+
+## (1385) Gemeinsame Gangphase: Gangclips beginnen im ROM bei 85 % und behalten beim WALK↔RUN-Wechsel ihre Stelle (FUN_8c100bb4)
+
+Rest der Liste aus (1384), roh gelesen:
+- **FUN_8c08fcd4** (aus der Waffenwahl FUN_8c08feb4, 0x8c08fef0): sucht die Munition der Waffe (FUN_8c08fb8e) in der 5er-Tabelle 0x8c15229c und ruft FUN_8c1020e0(Held, i). Das schreibt i nach 0x8c1523c8 und nach ctx+0x1f8, den Index der Deskriptortabelle 0x8c15225c. Der Port führt das schon (`weapon_table.h`, `hero_weapon_descriptor`); nur der Setzer war ungenannt.
+- **FUN_8c0b65d2:** Fehltreffer des Werkzeugs. Der `bsr` bei 0x8c0b6cb0 steht in einem Literalpool, und die Adresse liegt 2 Bytes hinter FUN_8c0b65d0 (Spinnenpool, gebaut).
+- **FUN_8c09a85a(m, a, b, c):** Drehmatrix aus drei Winkeln (je sin 0x8c1246f8 / cos 0x8c1243b8). Eine Hilfe.
+- **FUN_8c100bb4(ctx): die Vorbelegung der Gangphase**, siehe unten.
+
+**ROM:**
+- Der Held hat eine einzige Gangphase ctx+0x2c ((1065): Bild = Phase · (Bildzahl − 1)). Alle Gangclips laufen auf ihr; ein WALK↔RUN-Wechsel behält also die Stelle im Schritt.
+- Steht der Held (Stick S[0x25fc] = 0, ctx+0xe8 = 0, Lenkwert ctx+0xe0 = 0, ctx+0x37c = 0; 0x8c1051d0..0x8c105208), setzt FUN_8c100bb4 die Phase und ihren Vorwert ctx+0x30:
+  - ctx+0xe4 ≥ 0 → **0,85**, rückwärts → 0,25;
+  - geduckt (ctx+0x1fc): Zielfaktor ctx+0xfc ≠ 0 → 0,6, sonst 0,3;
+  - Wandkontakt (ctx+0x328): geduckt 0,75, sonst 0,3.
+- Weitere Aufrufer: 0x8c107558 und 0x8c111ea4.
+- **Folge:** Ein Gang beginnt bei 85 % des Clips. Der erste Schritt (bei 0,1) fällt eine Viertelperiode später, nicht fast sofort.
+
+**Port vorher:** `obj_blend_to_clip()` startete jeden Gangclip bei Zeit 0, auch beim Wechsel WALK→RUN.
+
+**Gebaut:** `gait_phase_apply()` in `game_main.c`, direkt nach dem Clipwechsel im Bewegungszweig:
+- Kommt der Held aus einem Gangclip, übernimmt der neue Clip dessen normierte Phase.
+- Sonst gilt die Vorbelegung: geduckt 0,6 / 0,3 nach `hero_run_factor()` (ctx+0xfc), rückwärts (anim_reverse) 0,25, sonst 0,85.
+- Nicht gebaut: der Wandfall. Der Wandgang des Ports ist ein eigener Clipzweig.
+- Kontrollarm `HH_GAIT_PHASE_OLD=1`. Spur `HH_GAIT_PHASE_TRACE=1`, dazu `[steps] Ausloeser …` unter `HH_FOOTSTEP_LOG=1`.
+
+**Gemessen** (Index 11, `HH_WALK_TEST=300:600`, 60 Hz):
+- Neu: „WALK: Phase 0.850 (vorwaerts, Bild 34.0 von 40)“, dann „RUN: Phase 0.863 (weiter)“.
+- Erster Schritt: alt bei Bild 305, neu bei Bild 311. Erwartet: (1 − 0,863 + 0,1) · 40 = 9,5 Bilder. Danach alle 20 Bilder wie zuvor.
+- Gleiches Bild in Index 15 und 27. Regression 11/15/27: err=0.

@@ -159,6 +159,55 @@ static const char *jack_strafe_clip(const GameObject *pl, int *rev)
  * changes to type 4/5/6 (Mp5, Spas, MissileLauncher), so the mixer plays
  * WALK_HW where it reads "WALK".  weapon_clip_variant() had that since
  * (732); the clip choice never asked it.  HH_JACK_HW=0 = alt. */
+/* (1385) THE SHARED GAIT PHASE.  The DC drives every gait clip (WALK, RUN
+ * and their blend) from ONE phase, ctx+0x2c ((1065): frame = phase *
+ * (count - 1)), so a WALK <-> RUN switch keeps its place in the stride.
+ * While the hero stands -- stick 0 (S[0x25fc]), ctx+0xe8 = 0, steer
+ * ctx+0xe0 = 0, ctx+0x37c = 0 (0x8c1051d0..0x8c105208) -- FUN_8c100bb4
+ * presets it (ctx+0x2c and the previous value +0x30):
+ *   ctx+0xe4 >= 0 -> 0.85, < 0 (backwards) -> 0.25;
+ *   crouched (ctx+0x1fc): aim factor ctx+0xfc != 0 -> 0.6, else 0.3;
+ *   wall contact (ctx+0x328): crouched 0.75, else 0.3.
+ * So a walk starts at 85 % of the clip and the first step (at 0.1,
+ * (1065)) falls a quarter cycle later.  The port started every gait clip
+ * at frame 0.  Not built: the wall case (the port's wall walk is its own
+ * clip branch).  HH_GAIT_PHASE_OLD=1 = alt. */
+static int gait_clip_name(const GameObject *o, int ci)
+{
+    if (!o->anim || ci < 0 || ci >= o->anim->clip_count) return 0;
+    const char *n = o->anim->clips[ci].name;
+    return strncmp(n, "RUN", 3) == 0 || strstr(n, "WALK") != NULL || strncmp(n, "STRAFE", 6) == 0;
+}
+static void gait_phase_apply(GameObject *o, int prev, float prev_t, int was_moving, int crouched)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_GAIT_PHASE_OLD"); old = (e && e[0] == '1'); }
+    if (getenv("HH_GAIT_PHASE_TRACE") && o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+        static int n = 0; if (n++ < 6) fprintf(stderr, "[gait] Wechsel auf '%s'\n", o->anim->clips[o->anim_clip].name); }
+    if (old || !gait_clip_name(o, o->anim_clip)) return;
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    if (c->frame_count < 2 || c->fps <= 0) return;
+    float p;
+    const char *why;
+    if (was_moving && prev != o->anim_clip && gait_clip_name(o, prev)) {
+        const AoaClip *q = &o->anim->clips[prev];
+        if (q->frame_count < 2 || q->fps <= 0) return;
+        p = fmodf(prev_t * (float)q->fps, (float)q->frame_count) / (float)q->frame_count;
+        if (p < 0.0f) p += 1.0f;
+        why = "weiter";
+    } else if (crouched) {
+        p = hero_run_factor() != 0.0f ? 0.6f : 0.3f;  why = "geduckt";
+    } else {
+        p = o->anim_reverse ? 0.25f : 0.85f;          why = o->anim_reverse ? "rueckwaerts" : "vorwaerts";
+    }
+    o->anim_time = p * (float)c->frame_count / (float)c->fps;
+    static int said = 0;
+    if (said < 12 && getenv("HH_GAIT_PHASE_TRACE")) {
+        said++;
+        fprintf(stderr, "[gait] %s: Phase %.3f (%s, Bild %.1f von %d)\n", c->name, p, why, p * c->frame_count, c->frame_count);
+    }
+}
+
 static int jack_clip_index(const GameObject *pl, const char *base)
 {
     static int on = -1;
@@ -3256,8 +3305,11 @@ static int level_scene_update(float dt)
                         if (air_on < 0) { const char *ae = getenv("HH_HERO_STAIRS_AIR"); air_on = !(ae && ae[0] == '0'); }
                         if (air_on) want = strcmp(stairs, "WALK_STAIRS_UP") == 0 ? "WALK_STAIRS_UP_AIR" : "WALK_STAIRS_DOWN_AIR";
                     }
+                    int g_prev = player->anim_clip;
+                    float g_prev_t = player->anim_time;
                     obj_blend_to_clip(player, jack_clip_index(player, want));
                     if (sc) player->anim_reverse = (uint8_t)strafe_rev;   /* (1133) */
+                    gait_phase_apply(player, g_prev, g_prev_t, jack_was_moving, crouched);
                 } else {
                     obj_blend_to_clip(player, jack_clip_index(player, "STAND"));
                 }

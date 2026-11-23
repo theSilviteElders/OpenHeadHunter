@@ -73612,3 +73612,13 @@ Der Kommentar „der Driftzweig fehlt“ in (912) ist damit vollständig beantwo
 - Zum Vergleich: der Mitteltexel (32, 32) von `HERO/TEXTURE/LIGHTMAPS/LIGHTMAP.PVR` ist **orange (246, 189, 0)**, die Ecken schwarz. Liegt dort „lightmap“ aus einem Modus-5-Level, würden weiße Spuren orange und Erdspuren (0x614e22) dunkelbraun-orange; schwarze bleiben schwarz.
 
 **Port:** bleibt bei der Eckfarbe allein. Der Inhalt von Platz 0 hängt im Original von der Spielgeschichte ab. Prüfbar wäre das nur live (Farbe einer weißen Spur auf Boden „sonst“). Kein Code geändert.
+
+## (1392) Nachtrag (1333): der z-Wert des Kartenversatzes (sp+8) ist ein Rest im Stapel oder in XF3 und ohne Wirkung
+
+- FUN_8c08ad90, roh 0x8c08aee4..0x8c08aff0:
+  - sp+12 = Einheit (FUN_8c011216), dann Drehung um X mit 2,67035 (FUN_8c09a69c).
+  - `fldi0 fr3`; `fmov fr3,@r15` (sp+0), `fmov fr3,@(4,r15)` (sp+4).
+  - FUN_8c09aee0(sp, sp+12, sp) dreht den Vektor; dazu kommt die Kartenmitte 0x8c245e68[k]. Kameraplatz 2: Auge FUN_8c033104(2, x, y, z), Ziel FUN_8c0336c4(2, Mitte).
+- **sp+8 schreibt die Funktion nie.** Mit FPSCR.SZ = 0 ist es ein alter Stapelwert. Mit SZ = 1 bedeutet dieselbe Kodierung `fmov xd2,@r15` (8 Bytes); dann käme sp+8 aus XF3. Daher Ghidras „xd2“. Statisch ist nicht entscheidbar, welcher Modus gilt.
+- **Ohne Wirkung:** Nach dem Nachtrag in (1333) zeichnet der MAP-Reiter zweidimensional (FUN_8c08b85c → FUN_8c0c5d5a mit der Kippmatrix 0x8c244410). Das Auge von Kameraplatz 2 geht nicht ins Bild.
+- Punkt geschlossen, kein Code geändert.

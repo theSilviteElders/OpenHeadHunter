@@ -73061,3 +73061,22 @@ Regression 11/15/27: err=0.
 - Korpus: 5400 additive Hautflächen, 162 hatten schon NFOG, 5238 werden neu nebelfrei. Meist HUD/Menü (dort ohne Wirkung); in der Welt Halos, Lichtschimmer, Mündungsfeuer.
 - Index 11, Bild 400: 65 453 Pixel ändern sich, alle in den additiven roten Lichtschimmern des Gangs (`docs/addi_nfog_1367.png`, oben alt, unten neu).
 - Regression 11/15/27: err=0. Header geändert (nur eine Deklaration), alle .o neu gebaut.
+
+## (1368) Vorarbeit Wheelie und MAP-Mitte; zwei C1-Punkte erledigt ohne Code
+
+**Wheelie beim Anfahren, live (C1, `bike_live_c1.txt`):**
+- Ab Gas entlastet die Vorderfeder (Satz+0x64: 0,29 → 0), die hintere geht auf Anschlag (Satz+0x68: 0,30 → 0,824).
+- Bei ≈ 55 km/h Luftflagge vorn = 1: Das Vorderrad hebt ab, rund 1,5 s lang, und landet bei ≈ 112 km/h mit Federung vorn 0,805.
+
+**ROM-Anker:**
+- Satz+0x64/+0x68 werden nur in FUN_8c0f9654 direkt gesetzt (0x8c0f96cc/d4, Init 0). Sonst schreibt FUN_8c0f2de0 über einen Zeiger.
+- Zwei Aufrufe:
+  - Hinterrad 0x8c0f5efe (Ergebnis + Stapel 0x20c − Satz+0x168 → `@r8` = Satz+0x15c). Danach Satz+0x168 = Stapel 0x20c.
+  - Vorderrad 0x8c0f74f8 (davor Satz+0x64 *= 0,5 bei 0x8c0f74de; das Halbieren in der Luft, live bestätigt). Danach − G_8c2e1550 − 0,x · Satz+0x148 − (Stapel 0x1f4 − Satz+0x88).
+- Nächster Schritt: beide Blöcke (≈ 0x8c0f5d80..0x8c0f6200, 0x8c0f7400..0x8c0f7800) vollständig roh lesen. Erst dann bauen; Ghidra fehlt hier die Hälfte.
+
+**MAP-Mitte, aus den Originalbildern:** Jack sitzt nicht fest versetzt. Nordbezirk (`08-29-26`) +123/+129 Bildpunkte (1920er) neben der Kartenmitte, Tankstelle (`08-42-16`) +28/+242. Die Karte ist also auf den Karteninhalt bezogen, nicht auf Jack. Den genauen Bezugspunkt klärt die Live-Lesung (gemeinsam.md).
+
+**Ohne Änderung erledigt:**
+- Jack „mit Brille“ in C1 war ein Eindruck vom alten Bild am falschen Startplatz. Am Startplatz (1363) ist von hinten keine Brille zu sehen.
+- `herobike_alpha` bleibt durchscheinend: Der deckende Zweig von FUN_8c0c3fa4 ODERt bei 0x8c0c4708 ein Byte des Texturdatensatzes (+5) in die Listenwahl. Das Texturformat zählt also auch im ROM; die Port-Regel `surf_has_alpha` ist damit gedeckt.

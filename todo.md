@@ -73050,3 +73050,14 @@ else              { first = flags;          flags = 3; }
 **Nebenbei** (Podest-Gegner (1365)): neue Sonde `HH_GROUND_RANK_TRACE=1` (asw_loader.c). Das GBSP-Blatt unter den drei Gegnerstellen enthält nur EIN Dreieck (527,4). Das ROM findet beim Spawn also ebenfalls 527,4; die 615 im Original entstehen erst danach (worauf sie stehen, offen).
 
 Regression 11/15/27: err=0.
+
+## (1367) ADDI macht eine Schicht nebelfrei (FUN_8c0b935c-Ende), der Port las nur das NFOG-Tag
+
+**ROM**, Ende von FUN_8c0b935c: `if (flags & 0x10) flags |= 0x40; if (flags & 0x800) flags |= 0x2000;`. ADDI impliziert NFOG für die Haut und ebenso für die Spiegelschicht (schon in project_envm notiert, nie gebaut). Der Port setzte `kmySetStripNoFog()` nur aus dem ausdrücklichen NFOG-Tag (1220).
+
+**Gebaut:** `aob_surf_nofog()` (aob_loader.c/.h) = NFOG-Tag oder ADDI der Haut (nach dem Umzug aus (1366)). Gilt an allen drei Zeichenstellen (aob_render_with_matrix, aob_render_skinned, object.c). `HH_ADDI_NFOG_OLD=1` = alt. Die Spiegelschicht wird im Port ohnehin ohne Nebel gezeichnet.
+
+**Gemessen:**
+- Korpus: 5400 additive Hautflächen, 162 hatten schon NFOG, 5238 werden neu nebelfrei. Meist HUD/Menü (dort ohne Wirkung); in der Welt Halos, Lichtschimmer, Mündungsfeuer.
+- Index 11, Bild 400: 65 453 Pixel ändern sich, alle in den additiven roten Lichtschimmern des Gangs (`docs/addi_nfog_1367.png`, oben alt, unten neu).
+- Regression 11/15/27: err=0. Header geändert (nur eine Deklaration), alle .o neu gebaut.

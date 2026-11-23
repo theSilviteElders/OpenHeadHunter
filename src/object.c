@@ -1212,7 +1212,7 @@ static void obj_render_opaque_skinned(GameObject *obj)
              * viewer/static paths. See surf_filter[]/surf_additive[]. */
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
-            kmySetStripNoFog(model->surf_nofog[si]);   /* (1220) NFOG */
+            kmySetStripNoFog(aob_surf_nofog(model, si));   /* (1220) NFOG */
             /* (708) one-sided like aob_loader.c's paths, but by the HAND of
              * the surface's bone matrix: a reflecting matrix (det < 0)
              * flips the screen winding, and the PVR culls by that winding

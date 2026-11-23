@@ -73080,3 +73080,25 @@ Regression 11/15/27: err=0.
 **Ohne Änderung erledigt:**
 - Jack „mit Brille“ in C1 war ein Eindruck vom alten Bild am falschen Startplatz. Am Startplatz (1363) ist von hinten keine Brille zu sehen.
 - `herobike_alpha` bleibt durchscheinend: Der deckende Zweig von FUN_8c0c3fa4 ODERt bei 0x8c0c4708 ein Byte des Texturdatensatzes (+5) in die Listenwahl. Das Texturformat zählt also auch im ROM; die Port-Regel `surf_has_alpha` ist damit gedeckt.
+
+## (1369) Wheelie-Auftrieb im ROM entschlüsselt (FUN_8c0f2de0), noch nicht gebaut
+
+**FUN_8c0f2de0(satz, x, *o)**, roh (0x8c0f2de0..0x8c0f2e84):
+```
+s = x * G_8c151fcc / G_8c2e1518          // G_8c2e1518 = Port t_drive1()
+if (s > 0) {
+    *o = satz+0x110 > 0 ? min(satz+0x110 / 1.2217305, 1) : 0   // Nickwinkel / 70°
+    if (s > 1) s = s + *o * (1 - s)
+    return s * G_8c2e1550                // Auftrieb in Schwerkraft je Takt
+} else { *o = 0; return 0; }
+```
+- **G_8c151fcc = 1,3** im Abbild (0x8c151fcc liegt in der Datei). Nur FUN_8c0f2d60 ändert ihn: flag ? 0 : 1,3, dabei Gangtabelle 0x8c151ef8 ×/÷ 5. Aufgerufen einzig vom Debugmenü-Umschalter 0x8c14adbc (0x8c051d5a). **Wheelies sind ab Werk an.**
+- **Vorderrad** (0x8c0f74f8): x = Stapel 0x17c = Drehmoment · Satz+0x3c · (1 − Satz+0x4c) · 0,8156607, im Port schon `drive` (bike_drive.c:179).
+  - Netto 0xdc = Auftrieb − G_8c2e1550 − 10 · Satz+0x148 (Schlupf) − (Stapel 0x1f4 − Satz+0x88).
+  - Optional: Wenn Satz+0x16c und (Satz+0x164 − Satz+0x160) > Satz+0x15c, wird Netto = −1.
+  - **Netto ≥ 0,0001 → Luftzweig 0x8c0f7714** (Stapel 0x188 = 1). Sonst Bodenprüfung Spalt < 0,01 (Satz+0x16c = 0).
+- **Hinterrad** (0x8c0f5efe): x = Satz+0x138. Satz+0x15c = Ergebnis + Stapel 0x20c − Satz+0x168, danach Satz+0x168 = Stapel 0x20c.
+- **Offen vor dem Bau:**
+  - wie Netto im Luftzweig in die Vorderrad-Geschwindigkeit Satz+0x88 eingeht (ab 0x8c0f77a4: FUN_8c0f939c, FUN_8c0f9058, Vektorhilfen);
+  - was Stapel 0x1f4 ist (vermutlich die Boden-Sollgeschwindigkeit des Rads).
+- Plausibilität gegen live: Der Auftrieb wächst mit `drive`, also im 1./2. Gang bei vollem Gas am stärksten. Das passt zum Abheben ab ≈ 55 km/h und zum Landen bei ≈ 112 km/h (Gangwechsel, Drehmoment fällt).

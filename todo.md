@@ -73156,7 +73156,7 @@ if (s > 0) {
 - Die Testdose 509 steht bei y 661..681 auf `Object24` (Szenenobjekt, keine COLS-Hülle).
 - Senkrecht darunter kennen weder `_dec` (ROM-Lauf und alle Masken) noch `_col` noch die Bodenabfrage eine Fläche, nur den Boden bei 527,4. Die Dose flog also ohne jeden Bodenkontakt; „Drall hebt nicht“ sagt darum nichts.
 - Dasselbe Muster wie die Podest-Gegner (1365): eine erhöhte Fläche, die keine Port-Kollisionsstruktur kennt.
-- ROM: FUN_8c0a538a fragt nach GBSP (FUN_8c0a492c) `FUN_8c0470da(_dec, 0x8004)` mit Maske 0x3000. Bit 0x8000 wählt den Objektzweig FUN_8c1166ac mit Ausschlussliste (0x8c0a5630..0x8c0a56f0): die Objekte aller Starrkörperwelten (0x8c14b0bc, Schritt 0x4d3c) und des Pools 0x8c2961ac, höchstens 49. Der Port baut diesen Objektzweig nicht; ob `Object24` darüber trägt, ist offen.
+- ROM: FUN_8c0a538a fragt nach GBSP (FUN_8c0a492c) `FUN_8c0470da(_dec, 0x8004)` mit Maske 0x3000. Bit 0x8000 wählt den Objektzweig FUN_8c1166ac mit Ausschlussliste (0x8c0a5630..0x8c0a56f0): die Objekte aller **Gegner** (0x8c14b0bc, Schritt 0x4d3c = der Gegnersatz, siehe (1374); in (1372) zuerst falsch als Starrkörperwelten gelesen) und des Pools 0x8c2961ac, höchstens 49. Der Port baut diesen Objektzweig nicht; ob `Object24` darüber trägt, ist offen.
 
 **Neu gemessen, am Boden** (neue Sonde `HH_RICOCHET_AT="<Bild>:<Objekt>:dx:dy:dz"`, Schuss auf die Kugelmitte, wo das Objekt dann liegt):
 - Dose 509, die nach dem ersten Schuss bei (26147, 532, 17715) schläft, wird ein zweites Mal getroffen: Steighöhe **+15**, waagrecht 685 E/s, |ω| 59 → 9 in 4 Ticks.
@@ -73199,3 +73199,23 @@ if (s > 0) {
 - Nicht ausgeschlossen: Die live gemessene Bodendose wurde gar nicht von einem Schuss bewegt, sondern von einer anderen Dose oder Jack.
 - Empfehlung: Den ROM-Anstoß (`HH_CAN_KICK_ROM=1`) erst nach dieser Messung zur Vorgabe machen. Der alte Anstoß (400 + 120, kein Drall) ist erfunden, der ROM-Weg aber sichtbar schneller als das Original.
 - Regression 11/15/27: err=0.
+
+## (1374) Podest-Gegner (1365) aufgelöst: kein Podest; die DC-Matrix trägt das animierte Becken, nicht den Fußpunkt
+
+**Live-Mitschnitt neu gelesen** (`enemy_kampf_20261121.txt`, `enemyrec.py` liest die Matrixverschiebung des Gegnerobjekts e+0x1c → +8, Felder 3/7/11):
+- Nur die drei Gegner **mit KI-Objekt** (e+0x20 ≠ 0) stehen erhöht: 615,2 / 614,8 / 612,6, mit leichtem Schwanken. Die sechs ohne KI stehen auf 527,4.
+- Gegner 2 ist 1260 E vom Startpunkt gelaufen (23403, 15083 → 23367, 16343) und steht dort wieder auf 612,6.
+- **Jack** steht in derselben Aufnahme an allen 18 Orten (x 23350..26063, z 13757..17655) auf y **625** und geduckt auf **568**. Die Bodentabelle kennt an jedem dieser Orte nur 527,4 (`HH_GROUND_SCAN`), `_col`/`_dec` haben dort keine Fläche (`act_probe.py`).
+- **Schluss:** Die Matrixverschiebung einer animierten Figur ist im Original der Wurzelknochen (Becken): Jack +97,6, Biker ≈ +85..88 über den Füßen. Auch die Leiche passt: KI+0x30c + 7,1 = liegendes Becken.
+- Es gibt kein Podest. Die Gegner stehen im Original wie im Port auf 527,4. Der „Befund“ von (1365) war ein Vergleich von Becken- mit Fußhöhe.
+
+**ROM dazu gelesen:**
+- FUN_8c0571f4 holt den Satz aus 0x8c14b0bc (Schritt 0x4d3c, Zähler 0x8c14b0cc).
+- Enemy_InitializeSystem (FUN_8c056c4c) nullt die Sätze per FUN_8c124640. Darum ist e+0x20 beim Erzeugen 0, und 0x8c0572e2 setzt y = FUN_8c078758(Lage).
+- FUN_8c078758 fragt nur GBSP ab (0x8c2402d4/dc/ec, 0x8c2d3030). Der Bodenfang beim Erzeugen (957) ist also ROM-treu.
+- Die Patrouillenpfade liegen alle auf y 560 bzw. 560,7. Die erhöhte Höhe kommt nicht von dort.
+
+**Folgen:**
+- Für live-gegen-Port-Vergleiche von Figurenhöhen immer den Wurzelknochen abziehen (Jack 97,6) oder die Fußhöhe vergleichen.
+- (1365) ist erledigt, am Port ändert sich nichts. Aus (1365) bleibt nur der Leser von KI+0x30c im Todeszustand 5 ungefunden (Leiche = Boden + 7,1); der Port müsste ihn nicht nachbauen, solange die Leiche ihr Becken aus dem Clip bekommt.
+- Kein Code geändert.

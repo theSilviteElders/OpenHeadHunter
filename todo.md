@@ -73219,3 +73219,27 @@ if (s > 0) {
 - Für live-gegen-Port-Vergleiche von Figurenhöhen immer den Wurzelknochen abziehen (Jack 97,6) oder die Fußhöhe vergleichen.
 - (1365) ist erledigt, am Port ändert sich nichts. Aus (1365) bleibt nur der Leser von KI+0x30c im Todeszustand 5 ungefunden (Leiche = Boden + 7,1); der Port müsste ihn nicht nachbauen, solange die Leiche ihr Becken aus dem Clip bekommt.
 - Kein Code geändert.
+
+## (1375) Wheelie: Radzuordnung ROM-belegt (ohne Live-Probe); der Auftrieb ist nur eine Schwelle
+
+**Zuordnung gelöst** (FUN_8c0f2ff4 0x8c0f827a..0x8c0f829c): Am Ende des Takts wird
+- Stapel 0x188 ≠ 0 → Satz+0x16c = 1, und
+- Stapel 0x184 ≠ 0 → Satz+0x170 = 1.
+
+0x188 ist das Vorderrad (FUN_8c0f939c mit Radius 27,26 bei 0x8c0f734a), 0x184 das Hinterrad (Radius 30,65 bei 0x8c0f7766). Ab 0x8c0f771a laufen Boden- und Luftzweig des Vorderrads zusammen, und dieser gemeinsame Teil ist das **Hinterrad**. Der Widerspruch aus (1370) war eine falsch gezogene Blockgrenze. (1308)s Zuordnung +0x16c = vorn stimmt; die Live-Probe in `docs/gemeinsam.md` ist dafür nicht mehr nötig.
+
+**Vorderrad-Block roh (0x8c0f731e..0x8c0f7714):**
+- FUN_8c0f939c(Satz, v_vorn = Stapel 0x1f0, &0x188, 27,26). Ist 0x188 gesetzt: v_vorn und v_hinten (0x1e4) werden per FUN_8c0114e0 auf die Länge Satz+0x18 · G_8c2e1544 gebracht.
+- p_vorn (0x238) += v_vorn. Spalt (0xf0) = FUN_8c0f9058(Matrix, p_vorn, 27,26) − p_vorn.y.
+- Spalt < 0,01: Federstauchung 0xe0 = (1 + Stapel 0x154) · Satz+0x64 · 38,72; 0xe4 = 0xf0 / Stapel 0x1b8, falls 0x1b8 < −0,001, sonst 1000. Sonst Zähler 0x8c152014/18/1c.
+- **Immer danach** der Auftrieb (0x8c0f74f8): Netto 0xdc = Auftrieb − G_8c2e1550 − 10 · Satz+0x148 − (Stapel 0x1f4 − Satz+0x88). Dabei Satz+0x64 · 0,5 vorab (0x8c0f74e0).
+- **Luft** (0x8c0f7714, nur Stapel 0x188 = 1), wenn eine Bedingung gilt:
+  - Netto ≥ 0,0001;
+  - 0x188 schon gesetzt;
+  - Spalt ≥ 0,01;
+  - nicht (0xe4 > 0xe0).
+  - Sonst **Boden**: Satz+0x16c = 0; mit Satz+0x174 die Tempokappung |v_vorn| · G_8c2e1540 und G_8c2e1500. Federung: Satz+0x64 += 0,7 · (s − Satz+0x64), wenn s größer ist. Dabei ist s = clamp((Spalt + Stapel 0x23c-Anteil + 2 · G_8c2e1520) · 0x104 + 0xec · 10, 0, G_8c2e1514) / G_8c2e1514.
+- **Netto wird nur verglichen, nie auf eine Geschwindigkeit addiert.** Spätere Lesungen von Stapel 0xdc (0x8c0f3f50) sind ein anderer Zwischenwert desselben Rahmens.
+
+**Damit offen, aber enger:** Bei Vollgas hält der Auftrieb das Vorderrad als „nicht aufgesetzt“ (keine Federung, Flagge +0x16c). Wodurch es dabei steigt, steht nicht in diesem Block. Nächster Leseschritt: der Vorderrad-Geschwindigkeitsteil, der v_vorn aus Satz+0x84 bildet (Gegenstück zu (1307)s Hinterrad 0x8c0f6008..0x8c0f60bc und zum Luftteil 0x8c0f3594..0x8c0f3626 / 0x8c0f3574). Erst danach bauen.
+- Kein Code geändert.

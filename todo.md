@@ -73243,3 +73243,33 @@ if (s > 0) {
 
 **Damit offen, aber enger:** Bei Vollgas hält der Auftrieb das Vorderrad als „nicht aufgesetzt“ (keine Federung, Flagge +0x16c). Wodurch es dabei steigt, steht nicht in diesem Block. Nächster Leseschritt: der Vorderrad-Geschwindigkeitsteil, der v_vorn aus Satz+0x84 bildet (Gegenstück zu (1307)s Hinterrad 0x8c0f6008..0x8c0f60bc und zum Luftteil 0x8c0f3594..0x8c0f3626 / 0x8c0f3574). Erst danach bauen.
 - Kein Code geändert.
+
+## (1376) Wheelie gebaut (vorerst aus, `HH_BIKE_WHEELIE=1`): Auftrieb auf das Vorderrad, ROM 0x8c0f365c
+
+**Gefunden: wo der Auftrieb wirkt** (FUN_8c0f2ff4 0x8c0f34de..0x8c0f36a0, roh):
+- Luftbehandlung des Vorderrads, wenn Satz+0x16c **oder** +0x170 gesetzt ist. v_vorn = Satz+0x84 (bzw. +0xa0 bei +0x9c).
+  - Über 0,01 · G_8c2e1540 km/h: Ist asin(vy/|v|) > 0,349, wird vy = 0,36397 · |v_xz| (FUN_8c0a7fda), und das Tempo −= (|v_alt| − |v_neu|) · G_8c2e1540.
+  - Danach vy −= G_8c2e1550.
+- **Hinterrad unten (+0x170 = 0):** (a, o) = FUN_8c0f2de0(Satz, **Satz+0x138**); vy += a; vy += (Satz+0x94 − vy) · o.
+  - Satz+0x94 ist die alte Hinterrad-vy, o = Nick / 70°.
+- Satz+0x138 = Stapel 0x17c des vorigen Takts (0x8c0f7a9c). 0x17c hat fünf Schreiber; der letzte ist 0x8c0f4d82 (nach Gas, Schlupf und Bremse).
+- **Stapel 0x1f4 ist v_vorn.y** (0x1f0/0x1f4/0x1f8). Damit lautet (1369)s Netto: Auftrieb − G − 10 · Schlupf − (vy_neu − vy_alt). Abheben bei ≥ 0,0001.
+
+**Port** (`bike.c` `bike_vertical()`, `bike_lift()`; `BikeDrive.drive` = Stapel 0x17c):
+- Vorderrad in der Luft, Hinterrad unten: Auftrieb und Angleichung wie oben.
+- Vorderrad aufgesetzt: Netto-Test, bei ≥ 0,0001 gilt es als in der Luft.
+- PORT-REGEL: Ein so markiertes, aufsitzendes Vorderrad behält keine Fallgeschwindigkeit durch den Boden. Der erste Bau sammelte vy bis −25 an, weil der Port FUN_8c0f939c nicht hat.
+- Neue Sonde `HH_BIKE_WHEELIE_TRACE=1`.
+
+**Gemessen** (Index 45, `HH_BIKE_TEST=7`, `HH_BIKE_WHEELIE=1`):
+- Abheben bei 15 km/h (Antrieb 431, Auftrieb 2,56 > 2,455).
+- Nick steigt bis 24,7°, mit o = 0,35 gebremst. Aufsetzen beim Schalten bei 114 km/h, nach ≈ 2 s.
+- Danach flackert die Luftflagge beim Beschleunigen; das zeigt auch das Original (luft_v 1/0 bei 67–79 km/h in `bike_live_c1_20261121.txt`).
+- **Original live:** Abheben bei 23,6 km/h, Aufsetzen bei 50,8 km/h nach ≈ 0,5 s, ohne Gangwechsel dazwischen.
+
+**Warum noch aus:** Der Port-Wheelie ist etwa viermal zu lang. Bei 50 km/h gibt der Port s = 1,18 (Auftrieb 2,89); zum Aufsetzen müsste s < 1 sein.
+- Kandidaten: der Nickwinkel. Der Port nimmt atan2(Δy, Radstand), das ROM Satz+0x110 aus der Fahrzeugmatrix (FUN_8c0f8d9c). Größeres o drückt s gegen 1.
+- Weiterer Kandidat: die Drehmomentkurve bei 30–50 km/h im 1. Gang. Zu prüfen ist `bike_drive_torque()` gegen das ROM.
+- Der Wert 0x8c0f4a46 (Antrieb = 0 in einem Zweig) ist nicht nachgebaut.
+
+Vorgabe unverändert (aus). Regression 11/15/27: err=0.

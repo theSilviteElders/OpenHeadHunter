@@ -8,6 +8,7 @@
 #include "camera.h"
 #include "object.h"
 #include "asb_level.h"
+#include "hull_world.h"
 #include "positional_audio.h"
 #include "lighting.h"
 #include <GL/gl.h>
@@ -2770,6 +2771,8 @@ int asw_ground_probe(float x, float y_from, float z, float *out_y, int *out_surf
  * (upward, unit): FUN_8c077d9c keeps it in 0x8c2402f0 (memcpy at
  * 0x8c0783c2/0x8c078a2e, beside the material at 0x8c240300), and the hero
  * reads it back through FUN_8c079230 for the stair clips (hero_stairs.c). */
+static int g_gp_hulls;          /* (1388) the walk probe also takes object hulls */
+static int g_gp_hull_obj = -1;  /* (1388) object of the last hull candidate taken */
 static int ground_probe_core(float x, float y_from, float z, float *out_y, int *out_surface,
                              float out_normal[3], const uint16_t *list, int list_n);
 /* (1306) the bike wheel's ground (FUN_8c0f9058) on the port's GBSP tree */
@@ -2845,8 +2848,41 @@ static void ground_vert_dump(void)
     fprintf(stderr, "[asw] HH_GVERT_DUMP: %d Registereintraege nach %s\n", maxreg + 1, dp);
 }
 
+static int asw_ground_probe_normal_inner(float x, float y_from, float z, float *out_y, int *out_surface,
+                                         float out_normal[3]);
 int asw_ground_probe_normal(float x, float y_from, float z, float *out_y, int *out_surface,
                             float out_normal[3])
+{
+    static int hulls = -1;
+    if (hulls < 0) { const char *e = getenv("HH_GROUND_HULLS"); hulls = !(e && e[0] == '0'); }
+    g_gp_hulls = hulls; g_gp_hull_obj = -1;
+    int r_ = asw_ground_probe_normal_inner(x, y_from, z, out_y, out_surface, out_normal);
+    g_gp_hulls = 0;
+    {   static int tr = -1; static int last = -2;
+        if (tr < 0) { const char *e = getenv("HH_GROUND_HULLS_TRACE"); tr = (e && e[0] == '1'); }
+        static int listed = 0;
+        if (tr && !listed && kmyGetFrameCount() > 200) {   /* once, after frame 200: every object carrying a walkable (0x8000) hull */
+            listed = 1;
+            ObjectManager *mgr = objman_get_global();
+            for (int oi = 0; mgr && oi < mgr->count; oi++) {
+                const GameObject *o = mgr->slots[oi];
+                if (!o || !o->aob_model) continue;
+                int nh = 0;
+                for (int h = 0; h < o->aob_model->hull_count; h++) if (o->aob_model->hulls[h].flags & 0x8000) nh++;
+                if (nh) fprintf(stderr, "[ground] begehbare Huellen: Objekt %d '%s' bei (%.0f, %.0f, %.0f), %d Huelle(n), sichtbar %d\n",
+                                oi, o->name, o->pos[0], o->pos[1], o->pos[2], nh, (o->flags & OBJ_FLAG_VISIBLE) ? 1 : 0);
+            }
+        }
+        if (tr && g_gp_hull_obj != last) {
+            last = g_gp_hull_obj;
+            const GameObject *o = g_gp_hull_obj >= 0 ? objman_get(objman_get_global(), g_gp_hull_obj) : NULL;
+            fprintf(stderr, "[ground] Huellenkandidat: %s (%.0f, %.0f, %.0f) -> %.1f\n", o ? o->name : "keiner", x, y_from, z, out_y ? *out_y : 0.0f);
+        }
+    }
+    return r_;
+}
+static int asw_ground_probe_normal_inner(float x, float y_from, float z, float *out_y, int *out_surface,
+                                         float out_normal[3])
 {
     if (g_ground_count > 0) ground_vert_dump();
     {   /* HH_GROUND_SCAN="x:z" (Sonde, einmal): JEDES Bodendreieck, dessen XZ-Fussabdruck
@@ -3016,6 +3052,59 @@ static int ground_probe_core(float x, float y_from, float z, float *out_y, int *
         }
         if (y <= y_from + 50.0f) { if (y > best_below) { best_below = y; surf_below = t->surface; memcpy(n_below, n, sizeof n); } }
         else                     { if (y < best_above) { best_above = y; surf_above = t->surface; memcpy(n_above, n, sizeof n); } }
+    }
+    /* (1388) FUN_8c077d9c 0x8c077fdc..0x8c0782f6: after the static leaf, every
+     * object of the BSPT leaf (FUN_8c012024, list leaf+0x14) of type 3 and
+     * visible (+3) adds the COLS hulls of its model whose flags (+2) carry
+     * 0x8000 -- through the hull's node (FUN_8c010f70 / FUN_8c010080), each
+     * strip triangle kept when its unit normal has y > 0.001 (0x8c0782b8)
+     * and it holds the point in XZ (FUN_8c0962ac) -- to the SAME candidate
+     * list as the static triangles.  Flag 0x8000 sits on CRATESMALL, the
+     * freight and lab elevators, DUMMY_BRIDGE, MANHOLELOCK_BAS and the dead
+     * bodies: what one stands ON.  The port takes every visible object
+     * (the leaf only narrows the search) and ranks with the static rule.
+     * Surface of such a hit: 0 (the DC's material word S[0x30] for it is
+     * not read).  HH_GROUND_HULLS=0 = alt. */
+    if (g_gp_hulls) {
+        ObjectManager *mgr = objman_get_global();
+        for (int oi = 0; mgr && oi < mgr->count; oi++) {
+            const GameObject *o = mgr->slots[oi];
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+            const AOBModel *md = o->aob_model;
+            if (!md || md->hull_count <= 0) continue;
+            for (int h = 0; h < md->hull_count; h++) {
+                if (!(md->hulls[h].flags & 0x8000)) continue;
+                for (int q = 0; q < md->hulls[h].ntri; q++) {
+                    const uint16_t *tri = md->hull_tris[md->hulls[h].tri0 + q];
+                    float w[3][3];
+                    int bad = 0;
+                    for (int c = 0; c < 3; c++) {
+                        int vi = md->hulls[h].vert0 + tri[c];
+                        if (tri[c] >= md->hulls[h].nvert || vi >= md->hull_nverts) { bad = 1; break; }
+                        obj_hull_point_world(o, h, md->hull_verts[vi], w[c]);
+                    }
+                    if (bad) continue;
+                    float e1[3] = { w[1][0]-w[0][0], w[1][1]-w[0][1], w[1][2]-w[0][2] };
+                    float e2[3] = { w[2][0]-w[0][0], w[2][1]-w[0][1], w[2][2]-w[0][2] };
+                    float n[3] = { e1[1]*e2[2] - e1[2]*e2[1], e1[2]*e2[0] - e1[0]*e2[2], e1[0]*e2[1] - e1[1]*e2[0] };
+                    float l = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+                    if (l < 1e-6f) continue;
+                    n[0] /= l; n[1] /= l; n[2] /= l;
+                    if (n[1] < 0.0f) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
+                    if (!(n[1] > 0.001f)) continue;
+                    float x1 = w[0][0], z1 = w[0][2], x2 = w[1][0], z2 = w[1][2], x3 = w[2][0], z3 = w[2][2];
+                    float det = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3);
+                    if (fabsf(det) < 1e-6f) continue;
+                    float l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / det;
+                    float l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / det;
+                    float l3 = 1.0f - l1 - l2;
+                    if (l1 < -1e-4f || l2 < -1e-4f || l3 < -1e-4f) continue;
+                    float y = l1 * w[0][1] + l2 * w[1][1] + l3 * w[2][1];
+                    if (y <= y_from + 50.0f) { if (y > best_below) { best_below = y; surf_below = 0; memcpy(n_below, n, sizeof n); g_gp_hull_obj = oi; } }
+                    else                     { if (y < best_above) { best_above = y; surf_above = 0; memcpy(n_above, n, sizeof n); g_gp_hull_obj = oi; } }
+                }
+            }
+        }
     }
     if (surf_below >= 0) {
         if (out_y) *out_y = best_below;

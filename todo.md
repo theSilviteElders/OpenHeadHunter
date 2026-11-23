@@ -72970,3 +72970,28 @@ Regression 11/15/27: err=0.
 3. Offset B auf ASW-Geometrie im Original eher nicht (mit Offset G ≈ 128 statt 112).
 
 **Nächster Schritt (gemeinsam, `docs/gemeinsam.md`):** im Original live FOG_DENSITY (0xA05F80B4), FOG_COL_RAM und die Nebeltabelle 0xA05F8200.. sowie 0x8c2371f4 lesen und einen Polygonkopf der Straße (Flächenfarbe) mitschneiden. Erst dann bauen. Raten würde hier zwei Stellschrauben gegeneinander ausgleichen.
+
+## (1363) Lizenzrennen: das Motorrad steht jetzt am Startplatz (FUN_8c0b0d28) statt am Sammelanker
+
+**Befund:**
+- Live (2026-11-21, C1) stand das Motorrad bei (−35 960, 47 → 0, −36 000), das Startbanner bei (−35 660, −36 000).
+- Der Port ließ es am Registeranker (18 656, −353, −44 795) stehen, auf einem Parkplatz vor einem Gebäude. Den teilen sich im ROM alle LICENCE_*01-Szenen (Registereinträge 0x8c14aaa0 ff.).
+- Darum stand hinter dem additiven Pfeil eine helle Fassade statt Himmel.
+
+**ROM, roh:**
+- FUN_8c0b06e0 (Scharfmachen der Uhr, API[490]): Verfolger+0x14 = jetzt, +0xc = jetzt + 5000, DAT_8c25b124 = 0.
+- FUN_8c0afa84: Ist +0x14 erreicht, wird FUN_8c0b0d28 aufgerufen, Zustand 1. Ist +0xc erreicht, Zustand 3.
+- FUN_8c0b0d28: p = Start (y = Boden + 50 aus FUN_8c0b07b8). Abstand = (n + 1) · 1000 / 5 − 500 = −300.
+  - x += Abstand · sin(−h) über FUN_8c1243b8 nach 0x8c2e1574, z += Abstand · cos(−h) über FUN_8c1246f8 nach 0x8c2e157c.
+  - Ghidras FID nennt 8c1243b8 „cos“; das ist die falsche Hülle, die Live-Lage entscheidet.
+  - Danach Fahrzeug und Kamera auf p, Fahrzeugkurs = h.
+
+**Gebaut:** `race_track_place_racer()` (race_track.c), ausgelöst einen Uhrtakt nach `race_clock_arm()` (race_gate.c). Kurs über `bike_set_orientation`, Tempo 0. `HH_RACE_PLACE_OLD=1` = alt.
+
+**Gemessen (C1):**
+- `Startplatz (FUN_8c0b0d28): (-35960, 47, -36000)`, Kurs −1,571 (das Skript setzt per API[210] denselben Wert). Bild `docs/c1_startplatz_1363.png`, gleiche Ansicht wie das Original.
+- Checkpoint 0 wird weiterhin erreicht.
+- Himmel jetzt (0, 31, 43) gegen Original (0, 25, 34). Straße nah (0, 156, 255) gegen (0, 112, 189): (1362) bleibt offen, ist aber kleiner.
+- **Pfeil (1318) geprüft, richtig:** Im Original ist Pfeilfläche − Himmel daneben = (97, 0, 24), genau die Füllfarbe von ARROW.PVR (additiv, ADDI). Der weiß-lila Pfeil im Port lag nur an der hellen Fassade dahinter.
+
+Regression 11/15/27: err=0.

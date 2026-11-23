@@ -70,6 +70,7 @@ void race_track_draw_strip(void);
 /* (1318) API[488]'s arrow type, and the arrow placed every frame from the
  * rendered camera (eye, unit forward, unit up) while the race runs. */
 void race_track_set_arrow(int type);
+void race_track_place_racer(int n);   /* (1363) FUN_8c0b0d28 */
 void race_track_arrow_tick(const float eye[3], const float fwd[3], const float up[3], int running);
 
 int  race_track_race(void);            /* DAT_8c151b44, -1 = none */

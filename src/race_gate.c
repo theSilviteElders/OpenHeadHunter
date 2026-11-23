@@ -289,6 +289,7 @@ static int g_rc_frames;             /* _DAT_8c25b338 */
 static int g_rc_start_ms = -1;      /* rec+0xc: -1 = no start pending */
 static int g_rc_last = -2;          /* DAT_8c151b68, ROM initial value */
 static int g_rc_running;            /* rec+0x28 == 3 */
+static int g_rc_place;              /* (1363) rec+0x14 pending: the grid placement */
 
 static int race_clock_ms(void)      /* FUN_8c0b1014 */
 {
@@ -300,7 +301,7 @@ int race_clock_running(void) { return g_rc_running; }   /* (1318) tracker state 
 
 void race_clock_reset(void)
 {
-    g_rc_frames = 0; g_rc_start_ms = -1; g_rc_last = -2; g_rc_running = 0;
+    g_rc_frames = 0; g_rc_start_ms = -1; g_rc_last = -2; g_rc_running = 0; g_rc_place = 0;
 }
 
 void race_clock_arm(void)           /* FUN_8c0b06e0 */
@@ -308,6 +309,7 @@ void race_clock_arm(void)           /* FUN_8c0b06e0 */
     g_rc_frames = 0;
     g_rc_start_ms = race_clock_ms() + 5000;
     g_rc_running = 0;
+    g_rc_place = 1;                 /* (1363) rec+0x14 = now */
     fprintf(stderr, "[race] clock armed: start in 5 s, countdown to the level script (event 6)\n");
 }
 
@@ -317,6 +319,7 @@ void race_clock_tick(int steps)     /* FUN_8c0afa84's head */
     for (int i = 0; i < steps; i++) {
         g_rc_frames++;
         int now = race_clock_ms();
+        if (g_rc_place) { g_rc_place = 0; race_track_place_racer(0); }   /* (1363) FUN_8c0afa84 -> FUN_8c0b0d28 */
         int start = g_rc_start_ms >= 0 ? g_rc_start_ms : 0;
         if (g_rc_running) race_track_tick(now);                 /* (694) FUN_8c0af6dc */
         if (g_rc_start_ms < 0) continue;

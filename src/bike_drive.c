@@ -21,6 +21,7 @@ static float ratio_of(int g) { return k_ratio_kc[g][0] / (HZ_HALF * k_ratio_kc[g
 #define T_VMAX   274.0f                                           /* 0x8c2e1500 */
 #define T_MASS   200.0f                                           /* 0x8c2e1508 */
 static float t_drive1(void) { return 81.0f / 0.3065f * ratio_of(0) * 0.25f; }   /* 0x8c2e1518 */
+float bike_drive_t_drive1(void) { return t_drive1(); }
 static float t_brake(void)  { return (50.0f * 50.0f - 400.0f) * 3.141593f / 4.0f / 3.0f / 0.2726f; } /* 0x8c2e151c */
 static float t_air(void)    { return t_drive1() * 0.4f / (T_VMAX * T_VMAX); }  /* 0x8c2e1524 */
 #define T_GRADE  0.1f                                             /* 0x8c2e1528 */
@@ -236,6 +237,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     else d->ground += 0.2f * (1.0f - d->ground);
     drive *= 1.0f - s248 * 0.25f;                                       /* 0x8c0f4d5e */
     drive -= brake * (1.0f - d->slip * 1.3f);                           /* 0x8c0f4d82 */
+    d->drive = drive;   /* (1376) Stapel 0x17c, letzter Schreiber 0x8c0f4d82 -> satz+0x138 (0x8c0f7a9c) */
 
     /* Rueckwaerts kriechen 0x8c0f4d94..0x8c0f4e78 */
     if (ax0 == 0.0f && ax1 == 0.0f) {

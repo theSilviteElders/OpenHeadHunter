@@ -115,9 +115,11 @@ typedef struct {
     float soft;       /* satz+0x12c, Rollwiderstand je Bodenart (916), Vorgabe 0 */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
+    float drive;      /* (1376) Stapel 0x17c des letzten Takts, landet in satz+0x138 (0x8c0f7a9c) */
 } BikeDrive;
 
 void  bike_drive_reset(BikeDrive *d);
+float bike_drive_t_drive1(void);   /* G_8c2e1518 */
 /* Ein Bild: gas/bremse/rueck 0..1, lenk -1..1 (+ = rechts), dt in s.
  * Laeuft in ganzen 30-Hz-Takten; liefert die Kursaenderung des Bilds
  * (rad, + = zur Lenkseite) aus dem Zweipunktmodell (909). */

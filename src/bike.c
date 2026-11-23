@@ -200,8 +200,38 @@ int bike_air_rom(void)
  * the line's angle -- the ROM builds the vehicle matrix from the two wheel
  * points (FUN_8c0f8d9c -> FUN_8c098b88).  Per wheel as in (1307). */
 typedef struct { float off, r, tol, y, vy; int air; } BkWheel;
+/* (1376) the wheelie, FUN_8c0f2ff4 read raw (todo (1375)/(1376)):
+ *   FUN_8c0f2de0(satz, x, *o): s = x * G_8c151fcc (1.3) / G_8c2e1518;
+ *     s <= 0 -> o = 0, 0; o = clamp(pitch / 1.2217305, 0, 1) (pitch > 0);
+ *     s > 1 -> s += o (1 - s);  return s * G_8c2e1550
+ *   front in the air, rear down (0x8c0f365c..0x8c0f36a0), after gravity:
+ *     vy += lift(satz+0x138 = last tick's drive); vy += (rear vy - vy) * o
+ *   front down (0x8c0f74f8..0x8c0f7576), after the ground follow:
+ *     net = lift(drive) - G - 10 slip - (vy - vy_old); net >= 0.0001 -> air
+ * VORERST AUS (todo (1376)): HH_BIKE_WHEELIE=1 schaltet ihn ein -- der
+ * Port-Wheelie dauert 2 s bis 114 km/h, das Original 0,5 s bis 51 km/h.
+ * PORT-REGEL: sitzt das als Luft markierte Vorderrad auf, behaelt es keine
+ * Fallgeschwindigkeit durch den Boden (vy = tatsaechlicher Weg); im ROM
+ * haelt der Kugelzug FUN_8c0f939c das Rad, den der Port nicht hat. */
+static int bike_wheelie_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_WHEELIE"); on = (e && e[0] == '1'); }
+    return on;
+}
+static float bike_lift(float x, float pitch, float *o)
+{
+    float s = x * 1.3f / bike_drive_t_drive1();
+    if (!(s > 0.0f)) { *o = 0.0f; return 0.0f; }
+    float f = pitch > 0.0f ? pitch / 1.2217305f : 0.0f;
+    if (f > 1.0f) f = 1.0f;
+    *o = f;
+    if (s > 1.0f) s = s + f * (1.0f - s);
+    return s * 2.455f;
+}
 static BkWheel g_wh[2] = { { 75.5f, 27.26f, 0.01f, 0, 0, 0 }, { -74.0f, 30.65f, 0.1f, 0, 0, 0 } };
 static float g_vacc;
+static float g_drive_prev;   /* (1376) satz+0x138 */
 static int   g_air, g_wh_init;
 static void bike_vertical(GameObject *player, float dt)
 {
@@ -224,9 +254,12 @@ static void bike_vertical(GameObject *player, float dt)
     while (g_vacc >= 1.0f) {
         g_vacc -= 1.0f;
         float vh = g_drv.v / 1.08f;                                   /* units per tick */
+        const int wheelie = bike_wheelie_rom();
+        const float rear_vy_old = g_wh[1].vy;                         /* satz+0x94 */
         for (int w = 0; w < 2; w++) {
             BkWheel *k = &g_wh[w];
             float px = player->pos[0] + fx * k->off, pz = player->pos[2] + fz * k->off;
+            float vy_old = k->vy;
             if (!k->air) {
                 float nx[3] = { px + fx * vh, k->y, pz + fz * vh };
                 float gn = asw_wheel_ground(ax, nx, k->r, NULL);
@@ -234,13 +267,37 @@ static void bike_vertical(GameObject *player, float dt)
             } else {
                 if (g_drv.v > 1.08f * 0.01f && k->vy > 0.3639702f * vh) k->vy = 0.3639702f * vh;
                 k->vy -= 2.455f;
+                if (w == 0 && wheelie && !g_wh[1].air) {                  /* 0x8c0f365c: rear down */
+                    float o, a = bike_lift(g_drive_prev, g_drv.pitch, &o);
+                    k->vy += a;
+                    k->vy += (rear_vy_old - k->vy) * o;
+                }
             }
             float ny = k->y + k->vy;
             float P[3] = { px, ny, pz };
             float g = asw_wheel_ground(ax, P, k->r, NULL);
-            if (g > -1000000.0f && !(ny > g + k->tol)) { ny = g; k->air = 0; }
+            if (g > -1000000.0f && !(ny > g + k->tol)) {
+                ny = g; k->air = 0;
+                if (w == 0 && wheelie) {                                   /* 0x8c0f74f8: lift-off */
+                    float o, a = bike_lift(g_drv.drive, g_drv.pitch, &o);
+                    float net = a - 2.455f - 10.0f * g_drv.slip - (k->vy - vy_old);
+                    if (net >= 0.0001f) { k->air = 1; if (ny - k->y > k->vy) k->vy = ny - k->y; }
+                }
+            }
             else k->air = 1;
             k->y = ny;
+        }
+        g_drive_prev = g_drv.drive;                                   /* 0x8c0f7a9c */
+        {   /* HH_BIKE_WHEELIE_TRACE=1: every tick with the front up, and each change */
+            static int tr = -1, last = 0; static long tk = 0; tk++;
+            if (tr < 0) { const char *e = getenv("HH_BIKE_WHEELIE_TRACE"); tr = (e && e[0] == '1'); }
+            if (tr && (g_wh[0].air || last) && !g_wh[1].air) {
+                float o, a = bike_lift(g_drv.drive, g_drv.pitch, &o);
+                fprintf(stderr, "[wheelie] Takt %ld vorn %d hinten %d: %.0f km/h Gang %d Antrieb %.1f Auftrieb %.2f o %.2f Schlupf %.2f vy vorn %.2f hinten %.2f Nick %.1f\n",
+                        tk, g_wh[0].air, g_wh[1].air, g_drv.v, g_drv.gear + 1, g_drv.drive, a, o, g_drv.slip,
+                        g_wh[0].vy, g_wh[1].vy, atan2f(g_wh[0].y - g_wh[1].y, BIKE_WHEELBASE) * 57.29578f);
+            }
+            last = g_wh[0].air && !g_wh[1].air;
         }
     }
     g_air = g_wh[0].air && g_wh[1].air;

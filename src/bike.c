@@ -212,6 +212,13 @@ typedef struct { float off, r, tol, y, vy; int air; float k; } BkWheel;   /* k =
  *   load = BikeDrive.load_f / load_r (satz+0x13c / +0x140).
  * PORT: S154 = |lean / lock| unsmoothed (the ROM smooths it with satz+0xc4).
  * HH_BIKE_SUSP=0 = the old contact (within tol above the ground). (1380) */
+/* (1387) HH_BIKE_SUSP_VIS=0: fender, rear flap and rear sparks stay off */
+static int bike_susp_vis(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SUSP_VIS"); on = !(e && e[0] == '0'); }
+    return on;
+}
 static int bike_susp_rom(void)
 {
     static int on = -1;
@@ -357,6 +364,20 @@ static void bike_vertical(GameObject *player, float dt)
         }
         g_drive_prev = g_drv.drive;                                   /* 0x8c0f7a9c */
         g_drv.rear_air = g_wh[1].air;                                 /* (1377) satz+0x170 */
+        /* (1387) "PS sparks rear" (satz+0x1e8 = FUN_8c0ca314(model, "PS sparks
+         * rear"), 0x8c0f9ba2; the file names it "PS sparks Rear", the lookup
+         * ignores case): FUN_8c0cace2 every tick the rear flap's angle term
+         * S[0x158] = -0.13963 + 0.31416 * satz+0x68 (0x8c0f7bb0..0x8c0f7bc0)
+         * exceeds 0.115 (0x8c0f5c62..0x8c0f5c84) -- a rear spring above 0.810,
+         * a hard landing.  A running emitter is not restarted. */
+        if (susp && bike_susp_vis()) {
+            float s158 = -0.13962634f + 0.31415927f * g_wh[1].k;
+            if (s158 > 0.115f) {
+                int r = asb_emitter_start_named(bike_vehicle_handle(), "PS sparks rear");
+                if (r == 1 && getenv("HH_BIKE_SUSP_TRACE"))
+                    fprintf(stderr, "[susp] Funken hinten: k hinten %.3f (Schwelle 0,810)\n", g_wh[1].k);
+            }
+        }
         {   /* HH_BIKE_WHEELIE_TRACE=1: every tick with the front up, and each change */
             static int tr = -1, last = 0; static long tk = 0; tk++;
             if (tr < 0) { const char *e = getenv("HH_BIKE_WHEELIE_TRACE"); tr = (e && e[0] == '1'); }
@@ -646,6 +667,14 @@ static void bike_spin_tick(const GameObject *player, float dt)
     if (tr && (k++ % 30) == 0)
         fprintf(stderr, "[bike] Raeder: vorn %.3f hinten %.3f rad, Lenker %.3f, Schlupf %.2f, %.0f km/h\n",
                 g_spin.front, g_spin.rear, g_drv.lean, g_drv.slip, g_drv.v);
+}
+
+/* (1387) the springs satz+0x64 / +0x68 for the fender and the rear flap */
+int bike_model_susp(const GameObject *obj, float *kf, float *kr)
+{
+    if (!bike_susp_rom() || !bike_susp_vis() || !bike_rom() || g.vehicle < 0 || obj != bike_obj(g.vehicle)) return 0;
+    *kf = g_wh[0].k; *kr = g_wh[1].k;
+    return 1;
 }
 
 int bike_model_angles(const GameObject *obj, float *front, float *rear, float *bar)

@@ -585,6 +585,21 @@ static void bike_pose_nodes(GameObject *obj, AOBModel *model, float af, float ar
         mul_3x4(m, r, base[1]);
         memcpy(model->nodes[ni[1]].local_matrix, m, sizeof m);
     }
+    /* (1387) the rider tick 0x8c0f7b52..0x8c0f7be8 ((1314)):
+     *   Front_fender (bone 2): m[7] = file pose m[7] + 9.68 - 19.36 * satz+0x64
+     *   rear_flap    (bone 4): FUN_8c09a69c(m, 0, S + 1.52716, pi/2),
+     *                          S = -0.13963 + 0.31416 * satz+0x68 */
+    float kf, kr;
+    if (bike_model_susp(obj, &kf, &kr)) {
+        if (ni[2] >= 0) model->nodes[ni[2]].local_matrix[7] = base[2][7] + 9.68f - 19.36f * kf;
+        if (ni[4] >= 0) bk_euler(model->nodes[ni[4]].local_matrix, 0.0f,
+                                 -0.13962634f + 0.31415927f * kr + 1.5271630f, 1.5707963f);
+        static int said = 0;
+        if (!said++ && getenv("HH_BIKE_POSE_TRACE"))
+            fprintf(stderr, "[bike] Federung am Modell: Schutzblech y %+.2f (Datei %.2f), Schwinge %.4f rad, k %.3f/%.3f\n",
+                    model->nodes[ni[2] >= 0 ? ni[2] : 0].local_matrix[7] - base[2][7], base[2][7],
+                    -0.13962634f + 0.31415927f * kr + 1.5271630f, kf, kr);
+    }
 }
 
 static void objman_ground_snap_object(GameObject *obj, float dt);

@@ -78,6 +78,8 @@ void bike_set_orientation(float pitch, float yaw, float roll);
  * satz+0x60) and the handlebar's satz+0x2c for object.c's node pose.
  * 0 = not the bike, or HH_BIKE_SPIN=0. */
 int  bike_model_angles(const GameObject *obj, float *front, float *rear, float *bar);
+/* (1387) springs front/rear (satz+0x64/+0x68); 0 = not this bike or off */
+int  bike_model_susp(const GameObject *obj, float *kf, float *kr);
 void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);
 
 #endif /* BIKE_H */

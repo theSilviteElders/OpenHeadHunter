@@ -144,18 +144,21 @@ void rb_def_set_prop14(int d, float x, float y, float z)
 {
     if (!def_valid(d)) return;
     s_defs[d].prop_14[0] = x; s_defs[d].prop_14[1] = y; s_defs[d].prop_14[2] = z;
+    if (rb_trace()) fprintf(stderr, "[rigid] def %d +0x14 = (%g, %g, %g)\n", d, x, y, z);
 }
 
 void rb_def_set_prop20(int d, float x, float y, float z)
 {
     if (!def_valid(d)) return;
     s_defs[d].prop_20[0] = x; s_defs[d].prop_20[1] = y; s_defs[d].prop_20[2] = z;
+    if (rb_trace()) fprintf(stderr, "[rigid] def %d +0x20 = (%g, %g, %g)\n", d, x, y, z);
 }
 
 void rb_def_set_prop2c(int d, float x, float y, float z)
 {
     if (!def_valid(d)) return;
     s_defs[d].prop_2c[0] = x; s_defs[d].prop_2c[1] = y; s_defs[d].prop_2c[2] = z;
+    if (rb_trace()) fprintf(stderr, "[rigid] def %d +0x2c = (%g, %g, %g)\n", d, x, y, z);
 }
 
 /* (1003) FUN_8c0c9000 / FUN_8c0c9040 / FUN_8c0c9070. */
@@ -163,11 +166,13 @@ void rb_def_set_damping(int d, float lin, float ang)
 {
     if (!def_valid(d)) return;
     s_defs[d].k_lin = lin; s_defs[d].k_ang = ang;
+    if (rb_trace()) fprintf(stderr, "[rigid] def %d Daempfung lin %g ang %g\n", d, lin, ang);
 }
 void rb_def_set_quad_drag(int d, float q)
 {
     if (!def_valid(d)) return;
     s_defs[d].k_quad = q;
+    if (rb_trace()) fprintf(stderr, "[rigid] def %d quad %g\n", d, q);
 }
 void rb_def_set_rest_window(int d, float up, float side)
 {

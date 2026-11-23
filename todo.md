@@ -73142,3 +73142,29 @@ if (s > 0) {
 - FUN_8c0a4168 legt laut Ghidra nur (Richtung, Stärke/Konstante) ab, keinen Angriffspunkt; ein Drehmoment aus dem Anstoß entfällt.
 - Der Hub des Originals (≈ 450 E/s nach oben) muss also aus dem Kontaktteil des Lösers kommen (Kante/Reibung bei hohem Drall). Der Port macht daraus nichts.
 - **Nächster Schritt:** den Kontaktimpuls des DC-Lösers (rigid_body.c, `HH_RB_DC_HITS=1`) gegen das ROM lesen. Prüfen, ob der Drall 80 rad/s im Original überhaupt erreicht wird (die Einheit der Drallstärke 10 ist ungeprüft).
+
+## (1372) Dosen: Löser stimmt mit dem ROM überein; die bisherige Port-Messung war verfälscht (Brett ohne Kollision)
+
+**ROM roh gegengelesen (alles deckt sich mit `rigid_body.c`):**
+- FUN_8c0a41f4 (Drall) legt `Stärke / G_8c147b44` ab (G = 1,0 bei 30 Hz), also 10. FUN_8c0a4168 genauso. Die Einheit stimmt.
+- FUN_8c0a5f8c: τ = Achse · s / body[0] − 2 · k(+60) · ω; F = g/w + Σ d · s / w, Dämpfung |v| < 1 → 2 · k(+56) · v, sonst k(+64) · |v|² · v. Wie im Port.
+- FUN_8c0a5b08 (Stoß): r = Ecke − x, vp = v + ω × r, j = −(1 + e)(vp · n) / (w + ((I⁻¹(r × n)) × r) · n), v += j n w, L += r × j n, ω = I⁻¹ L. **Keine Reibung**, e = body+0x34 = def+4 (FUN_8c0a3d48, 0x8c0a3e3a). Wie im Port.
+- Dämpfung der Dosen, live aus dem Skript (neue `HH_RB_TRACE`-Zeilen): lin 0,15, ang 0,04, quad 0,01; Masse 1, e 0,4. Die Setzer FUN_8c0c9000/9040 schreiben +56/+60/+64, wie der Port sie liest.
+- Stärke 210 ist richtig: Jacks Pistole (0x8c15225c Zeile 0) hat Schaden 10 und +0x14 = 210, wie die Gegnerzeile, die die Sonde benutzt. Δv = 210 · T = 7 sim/s = 700 E/s.
+
+**Die alte Messung (1359)/(1371) war verfälscht:**
+- Die Testdose 509 steht bei y 661..681 auf `Object24` (Szenenobjekt, keine COLS-Hülle).
+- Senkrecht darunter kennen weder `_dec` (ROM-Lauf und alle Masken) noch `_col` noch die Bodenabfrage eine Fläche, nur den Boden bei 527,4. Die Dose flog also ohne jeden Bodenkontakt; „Drall hebt nicht“ sagt darum nichts.
+- Dasselbe Muster wie die Podest-Gegner (1365): eine erhöhte Fläche, die keine Port-Kollisionsstruktur kennt.
+- ROM: FUN_8c0a538a fragt nach GBSP (FUN_8c0a492c) `FUN_8c0470da(_dec, 0x8004)` mit Maske 0x3000. Bit 0x8000 wählt den Objektzweig FUN_8c1166ac mit Ausschlussliste (0x8c0a5630..0x8c0a56f0): die Objekte aller Starrkörperwelten (0x8c14b0bc, Schritt 0x4d3c) und des Pools 0x8c2961ac, höchstens 49. Der Port baut diesen Objektzweig nicht; ob `Object24` darüber trägt, ist offen.
+
+**Neu gemessen, am Boden** (neue Sonde `HH_RICOCHET_AT="<Bild>:<Objekt>:dx:dy:dz"`, Schuss auf die Kugelmitte, wo das Objekt dann liegt):
+- Dose 509, die nach dem ersten Schuss bei (26147, 532, 17715) schläft, wird ein zweites Mal getroffen: Steighöhe **+15**, waagrecht 685 E/s, |ω| 59 → 9 in 4 Ticks.
+- Danach prallt sie an der Wand ab und **rutscht mit 2,1 sim/s fast ohne Abbremsung** (−0,005 je Tick, genau k_quad · |v|²).
+- Original live: +88, 100–150 E/s, Ruhe nach ≈ 100 E.
+
+**Offen:**
+- Weil der Stoß reibungslos ist, rutscht eine liegende Dose auch im ROM nicht von selbst aus. Der Unterschied muss in der Kontaktfindung liegen: dem Eckenlauf von FUN_8c0a538a (0x8c0a5452..0x8c0a5520: alte und neue Ecke, Eckgeschwindigkeit v + ω × r, Skalierung) und dem GBSP-Test FUN_8c0a492c.
+- Abweichung des Ports: Die Bodenstufe nimmt eine Ecke, die schon unter der Ebene liegt, nicht mehr als Treffer (`a.y >= plane − 0,01`). Eingesunkene Ecken bekommen so keinen Stoß.
+- **Nächster Schritt:** den Eckenlauf und FUN_8c0a492c roh lesen (Was gilt als Treffer? Wird eine schon eingesunkene Ecke genommen?). Danach den Boden-Schuss mit `HH_RICOCHET_AT="900:509:0:60:-250"` und dem ersten Schuss `HH_RICOCHET_TEST="200:26210:678:17400:0:0:1"` wiederholen.
+- Nichts am Verhalten geändert. Der Anstoß bleibt hinter `HH_CAN_KICK_ROM=1`. Regression 11/15/27: err=0.

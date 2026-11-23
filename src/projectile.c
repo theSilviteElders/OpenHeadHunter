@@ -1147,6 +1147,25 @@ void projectile_update_all(float dt)
                         r ? qh.point[0] : 0.0f, r ? qh.point[1] : 0.0f, r ? qh.point[2] : 0.0f, r ? qh.surface_mask : 0u); }
         }
     }
+    {   /* HH_RICOCHET_AT="<frame>:<objekt>:dx:dy:dz" -- Sonde: ein Schuss aus
+         * Objektlage + (dx,dy,dz) auf die Kugelmitte des Objekts, wo es dann liegt */
+        static int n2 = 0, done2 = 0;
+        const char *e = done2 ? NULL : getenv("HH_RICOCHET_AT");
+        int f, slot; float off[3];
+        if (e && sscanf(e, "%d:%d:%f:%f:%f", &f, &slot, &off[0], &off[1], &off[2]) == 5 && ++n2 >= f) {
+            done2 = 1;
+            ObjectManager *mg = objman_get_global();
+            GameObject *ob = mg ? objman_get(mg, slot) : NULL;
+            if (ob) {
+                float c[3] = { 0, 0, 0 }; object_sphere(ob, slot, c);
+                float o[3] = { c[0] + off[0], c[1] + off[1], c[2] + off[2] }, d[3] = { -off[0], -off[1], -off[2] };
+                float l = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+                for (int k = 0; k < 3; k++) d[k] /= l;
+                int sl = projectile_spawn_desc(o, d, 0, 10.0f, 3.0f, 1, 0.0f, -1);
+                fprintf(stderr, "[impact] Sonde AT: Geschoss %d auf Objekt %d bei (%.0f, %.0f, %.0f)\n", sl, slot, c[0], c[1], c[2]);
+            }
+        }
+    }
     for (int i = 0; i < PROJ_MAX; i++) {
         if (s_pool[i].active) step_one(i, &s_pool[i], dt);
         /* (1317) FUN_8c0d9380 0x8c0d945a: a retiring or resting shot ends its tracer */

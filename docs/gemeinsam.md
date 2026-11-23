@@ -205,3 +205,6 @@ Im Original mit laufendem C1 lesen: FOG_DENSITY 0xA05F80B4, FOG_COL_RAM 0xA05F80
 
 ## Offen: Aufheben im Port gegenprüfen (todo (1365))
 Im Port in S22_GS eine Granate aufheben: erscheinen Nahansicht (~1 s) und die Tafel unten links mit Name und Symbol wie im Original (`Flycast-2026-11-21 09-19-09.png`)?
+
+## Ergänzung MAP-Mitte (todo (1368))
+Aus den Bildern: Jacks Versatz zur Kartenmitte ändert sich (Nordbezirk +123/+129, Tankstelle +28/+242 Bildpunkte). Live bitte bei offenem MAP-Reiter 0x8c245e68.. (Mittelpunkt je Karte), 0x8c14d7a0 (Zoom), 0x8c245f5c/f60 (Pan) und Jacks Lage mitlesen, an zwei Orten.

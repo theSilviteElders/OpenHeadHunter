@@ -1,6 +1,7 @@
 /* race_track.c -- checkpoints, start and finish of the bike licences (694).
  * The ROM sources are listed in race_track.h. */
 #include "race_track.h"
+#include "bike.h"
 #include "object.h"
 #include "asb_level.h"
 #include "asb_vm.h"
@@ -154,6 +155,46 @@ int race_track_setup(int race)
     fprintf(stderr, "[race] setup race %d: %d checkpoints, start (%.0f, %.0f) finish (%.0f, %.0f)\n",
             race, d->count, d->start[0], d->start[2], d->finish[0], d->finish[2]);
     return 1;
+}
+
+/* (1363) FUN_8c0b0d28, the racer onto the grid -- from FUN_8c0afa84 when
+ * the tracker's +0x14 deadline passes, which FUN_8c0b06e0 (the clock arm,
+ * API[490]) sets to "now": the very next tick.  Raw:
+ *   p   = start point (def+0xcc; its y = ground + 50, FUN_8c0b07b8)
+ *   off = (n + 1) * 1000 / 5 - 500,  n = DAT_8c25b124 = 0 -> -300
+ *   p.x += off * sin(-h) (FUN_8c1243b8 -> 0x8c2e1574),
+ *   p.z += off * cos(-h) (FUN_8c1246f8 -> 0x8c2e157c),  h = def+0xd8
+ *   (Ghidra's FID names call 8c1243b8 "cos" -- the wrong wrapper; the
+ *   live position settles it: C1, h = 3pi/2, the offset lies in x)
+ *   vehicle (0x8c2e1570+8) and camera (0x8c148cf8) to p, vehicle course h
+ * Live 2026-11-21 (C1): the bike stood at (-35960, 47 -> 0, -36000), the
+ * banner at (-35660, -36000) -- exactly -300.  The port left it at the
+ * scene registry's shared anchor (18656, -353, -44795).
+ * HH_RACE_PLACE_OLD=1 = alt (stays at the anchor). */
+void race_track_place_racer(int n)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_RACE_PLACE_OLD"); old = (e && e[0] == '1'); }
+    const RaceTrackDef *d = race_track_def(g.race);
+    if (old || !d) return;
+    int slot = asb_get_player_slot();
+    GameObject *racer = slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+    if (!racer) return;
+    float p[3] = { d->start[0], d->start[1], d->start[2] };
+    float y = ground_under(p);
+    p[1] = (y != d->start[1]) ? y + MARKER_LIFT : d->start[1];
+    float off = (float)(n + 1) * 1000.0f / 5.0f - 500.0f;
+    float h = d->start_heading;
+    float dx = off * sinf(-h), dz = off * cosf(-h);
+    p[0] += dx; p[2] += dz;
+    obj_set_pos(racer, p[0], p[1], p[2]);
+    /* facing the banner, i.e. along the course: the vehicle's course is h,
+     * and the banner lies -off along it */
+    float yaw = (dx * dx + dz * dz > 1e-6f) ? obj_yaw_for_direction(-dx, -dz) : racer->rot[1];
+    bike_set_orientation(0.0f, yaw, 0.0f);
+    bike_set_speed(0.0f);
+    fprintf(stderr, "[race] Startplatz (FUN_8c0b0d28): (%.0f, %.0f, %.0f), Abstand %.0f, Richtung %.3f rad -> Kurs %.3f\n",
+            p[0], p[1], p[2], off, h, yaw);
 }
 
 void race_track_clear_hits(void)

@@ -73573,3 +73573,27 @@ Offen seit (1271): „Danach kommen noch die dynamischen Objekte aus dem BSPT-Bl
   Sinkt c4 im Normalbetrieb gegen 0, frieren diese Werte ein. Dann wäre der ungeglättete Port-Wert falsch, und zwar auch im Federweg. Das ist zu klären, bevor man ihn ändert.
 
 Kein Code geändert.
+
+## (1390) Folge aus (1389): satz+0xc4 bleibt im Verkaufs-ROM 0, also ist S[0x154] der LENKwinkel. Federung umgestellt
+
+**Die offenen Punkte aus (1389), roh gelesen:**
+- **Erhalt der Stapelwerte:** Sie werden nicht erhalten, sondern jeden Takt neu gebaut (0x8c0f3e60..0x8c0f3f12):
+  - S[0x154] = |satz+0x24 / S[0x12c]|, also |Lenkwinkel/Anschlag|;
+  - S[0x150] = satz+0x2c / G_8c2e1558;
+  - S[0x14c] = min(1, (satz+0x18 − 15·G1540·…)/G1500) · S[0x154] (mit Vorzeichen).
+  
+  Bei 0x8c0f6780 mischt c4 sie zur Neigung satz+0x2c hin.
+- **Wahl zwischen Zweig A und B** (0x8c0f67de..0x8c0f684a):
+  - Zweig A (c4 += c8): Tempo satz+0x18 > 0,1 · G1540 und satz+0x9c ≠ 0. Mit beiden Rädern am Boden läuft vorher der Schwankblock 0x8c0f684e..0x8c0f71b4 (Zufallsziel satz+0xdc in [−1, 1] alle rand(0..20)+5 Takte, +0xe0 in Schritten von 0,1, +0xe4 mit 0,2).
+  - Sonst Zweig B: c4 ·= 0,8, c8 = 0.
+- **Auslöser:** satz+0x9c = 1 setzt nur 0x8c0f408c, zusammen mit c8 = 0,4 (0x8c0f4046) und +0xac..+0xbc. Die Bedingung ist G_8c151fd8 == 1,0 bei beiden Rädern am Boden. Nach **(923)** wird G_8c151fd8 nie 1,0: Der Driftzweig ist tot.
+- **Startwert:** c4 = 0 (0x8c0f97d6, 0x8c0fac64).
+- **Also ist c4 immer 0.** Die Mischung wirkt nie, S[0x154] bleibt |Lenkwinkel/Anschlag|. Ebenso bleiben S[0x150] und S[0x14c] ihre Grundwerte, wie im Posenmischer des Ports.
+
+**Port vorher:** Die Federung (1379) nahm S154 = |Neigung/Anschlag| (`g_drv.lean`, satz+0x2c). Das wäre nur mit c4 = 1 richtig.
+
+**Gebaut:** `bike.c` nimmt `g_drv.steer` (satz+0x24). Kontrollarm `HH_BIKE_S154_LEAN=1` = Neigung.
+
+**Gemessen** (C1, `HH_BIKE_TEST=7`, 130 s): Beide Arme liefern dieselbe Ausgabe bis auf Zeiger und Ladezeit (1 Abhebung, 1 Funkenstart, gleiche k-Werte). Auf diesem Kurs entscheidet die Lücke zum Boden den Kontakt (`gap ≥ tol`), nicht der Federweg. Regression 11/15/27: err=0.
+
+Der Kommentar „der Driftzweig fehlt“ in (912) ist damit vollständig beantwortet: Es fehlt nichts.

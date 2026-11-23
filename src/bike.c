@@ -210,7 +210,7 @@ typedef struct { float off, r, tol, y, vy; int air; float k; } BkWheel;   /* k =
  *     s = clamp(load + 10 S' (vy - vy_old + gap + 2 G_8c2e1520), 0, 100) / 100
  *     k += 0.7 (s - k) when s > k;  G_8c2e1520 = 2.455/30 * 200/10
  *   load = BikeDrive.load_f / load_r (satz+0x13c / +0x140).
- * PORT: S154 = |lean / lock| unsmoothed (the ROM smooths it with satz+0xc4).
+ * S154 = |steer / lock| (1390; the satz+0xc4 mix towards the lean never acts).
  * HH_BIKE_SUSP=0 = the old contact (within tol above the ground). (1380) */
 /* (1387) HH_BIKE_SUSP_VIS=0: fender, rear flap and rear sparks stay off */
 static int bike_susp_vis(void)
@@ -337,7 +337,14 @@ static void bike_vertical(GameObject *player, float dt)
             if (susp && g > -1000000.0f) {                            /* (1379) */
                 float gap = g - ny;
                 float lock = g_drv.lock > 0.0f ? g_drv.lock : 1.0f;
-                float s154 = fabsf(g_drv.lean / lock);
+                /* (1390) S[0x154] = |satz+0x24 / lock| (0x8c0f3e60..0x8c0f3e72), the
+                 * STEER, then += (|satz+0x2c / lock| - S154) * satz+0xc4 (0x8c0f6780).
+                 * satz+0xc4 starts at 0 (0x8c0f97d6/0x8c0fac64), only the dead drift
+                 * branch (923) raises it, else *= 0.8: it stays 0, the mix never acts.
+                 * HH_BIKE_S154_LEAN=1 = alt (the lean). */
+                static int s154_lean = -1;
+                if (s154_lean < 0) { const char *e = getenv("HH_BIKE_S154_LEAN"); s154_lean = (e && e[0] == '1'); }
+                float s154 = fabsf((s154_lean ? g_drv.lean : g_drv.steer) / lock);
                 float travel = k->k * (1.0f + s154) * (w == 0 ? 38.72f : 39.02f);
                 float need = g_susp_div[w] < -0.001f ? gap / g_susp_div[w] : 1000.0f;
                 k->k *= 0.5f;

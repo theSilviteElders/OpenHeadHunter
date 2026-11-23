@@ -73002,3 +73002,24 @@ Regression 11/15/27: err=0.
 - **Port** (Index 27, `HH_FIRE_TEST=1 HH_WEAPON=7 HH_HERO_GRENADE_ITEMS=5 HH_HERO_GOTO="100:-9150:495:700:1.5708" HH_RB_DC_TRACE=0`): THROW_SHORT Stärke 241 → waagrecht 26,1 E je 1/30 s = **782 E/s** (+3 %, innerhalb der Streuung 230 + 40·frand).
 - Der lange Wurf (Stärke 480–520, dieselbe Kette) lässt sich mit der Feuertestsonde nicht halten. Das Verhältnis der Grundstärken 480/230 = 2,09 passt zu 2,16.
 - Anders als bei den Dosen (1359) trägt der Löser die Granate richtig: kein Abheben nötig, die Wurfrichtung hat schon Steigung.
+
+## (1365) Podest-Gegner S22_GS: der Port stellt sie auf den Boden darunter (Befund, nicht gebaut)
+
+**Original live** (`enemy_kampf_20261121.txt`):
+- Gegner 0/1 (Skript-y 624) stehen lebend auf y ≈ 615, Gegner 2 (Skript-y 612) auf 612,6. KI+0x30c ist bei allen 527,4.
+- Andere Gegner (z. B. Skript-y 650 bei (25198, 16306)) stehen auf 527,4.
+- Beim Tod: Zustand 4, 32 Bilder später Zustand 5, dann springt y auf **534,5 = KI+0x30c + 7,1**. Die Leiche fällt durch das Podest auf den Boden darunter (Eigenheit des ROMs).
+
+**ROM:** KI+0x30c = FUN_8c0791f2(Lage), jedes Bild in FUN_8c0fb6f0 (0x8c0fb768). Init 0 in FUN_8c0fab50. Weitere `mov.w #0x30c`-Lader (0x8c1011d2, 0x8c108b9c, 0x8c10b14c) gehören zu anderen Sätzen. Den Leser im Todeszustand 5 hat Ghidra nicht erfasst; noch zu finden.
+
+**Port:**
+- Beim Spawn setzt `asb_ground_height_dc` (FUN_8c078758) alle drei auf 527,4.
+- `HH_GROUND_DC_CMP=1`: GBSP und .ACT liefern beide 527,4 und kennen keine Fläche bei 615.
+- Die Podest-Gegner stehen damit schon lebend unten.
+
+**Vermutung:** Das Podest ist ein Objekt mit eigener Hülle (COLS, vgl. Türhüllen (1055)/(1111)), das die ROM-Bodenabfrage S+0x1c4 („höchste innerhalb 100“) mitzählt.
+
+**Nächster Schritt:** In FUN_8c078758 die Kandidatenquellen roh lesen (Objekthüllen?) und das Objekt an (25140, 17300) bestimmen.
+
+Außerdem (Aufheben, Live 2026-11-21): Die Tafel unten links ist `use_prompt` (API[350], `Hud\Use_bg` + Symbol + Name), im Port gebaut. FUN_8c082b48 hat nur zwei Aufrufer: API[350] und die Schlüsselkarten-Vignette FUN_8c092726.
+- Ob ein Aufheben im Port dorthin führt (Skriptweg über Heldenzustand 6), ist headless nicht erzwingbar. Gemeinsam prüfen.

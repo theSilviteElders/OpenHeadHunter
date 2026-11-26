@@ -73622,3 +73622,21 @@ Der Kommentar „der Driftzweig fehlt“ in (912) ist damit vollständig beantwo
 - **sp+8 schreibt die Funktion nie.** Mit FPSCR.SZ = 0 ist es ein alter Stapelwert. Mit SZ = 1 bedeutet dieselbe Kodierung `fmov xd2,@r15` (8 Bytes); dann käme sp+8 aus XF3. Daher Ghidras „xd2“. Statisch ist nicht entscheidbar, welcher Modus gilt.
 - **Ohne Wirkung:** Nach dem Nachtrag in (1333) zeichnet der MAP-Reiter zweidimensional (FUN_8c08b85c → FUN_8c0c5d5a mit der Kippmatrix 0x8c244410). Das Auge von Kameraplatz 2 geht nicht ins Bild.
 - Punkt geschlossen, kein Code geändert.
+
+## (1393) Wandkamera aus (1259) nachgemessen: der Teststand aus (1033) liegt HINTER der Wand; Deckung/Schieben in beiden Kameraarmen gleich; neue Bildsonde `HH_SHOT_AT`
+
+**Teststand (1033) ungültig** (S05_LAB, Index 11, `HH_HERO_GOTO=690:-9195:-4:300:-1.5708`):
+- Gier −π/2 blickt nach **+x** (vorwärts = (−sin, cos)).
+- Der Deckungsstrahl (−9195 → −9125, z 300) trifft nur zweiseitig, einseitig (Modus 2, Maske 0x100, wie FUN_8c111862) nicht. Jack stand also außerhalb des Raums, wie in (1281).
+- Seit den einseitigen ROM-Abfragen ((1259)/(1281)) startet dort keine Deckung mehr. Die Spähbilder aus (1033)/(1034) zeigten demnach den Blick von hinter der Wand.
+
+**Gültiger Stand:** (−9110, −4, 300), Gier +π/2 (Blick −x).
+- `Deckung: Wand n=(1, 0) im Strahl 0`, Kontakt 1.
+- Schieben nach links (`HH_COVER_SLIDE=40:120:l`): bis z ≈ 411, dann „Deckung verlassen (Wand zu Ende)“ an der Ecke.
+- Schieben nach rechts: Halt bei z ≈ 183–186. Dort ist eine **Innenecke**: Die quer stehende Wand bei z ≈ 120..160 sperrt die Seitenprüfstrecke (`side_free_and_ends`). Darum bleibt Seite 0, Spähen und Wandkamera (Platz 6, nur bei Seite ≠ 0, `effective_slot`) schalten nicht zu. Das ist ROM-treu: um eine Innenecke späht man nicht.
+- `HH_CAM_ROM=1` und `=0` liefern in beiden Schieberichtungen dieselben Deckungsmeldungen.
+- **Offen bleibt** die Wandkamera an einer **Außen**kante. Die `HH_WALLEND_FIND`-Kandidaten bei (−9126, 160)/(−9101, −15) ergaben in Kurzversuchen keine Deckung mit Seite ≠ 0. Für eine gezielte Suche fehlt eine Raumkarte; als Nächstes einen Finder schreiben, der Deckungsstart und Seite ≠ 0 zugleich prüft.
+
+**Neu:** `HH_SHOT_AT="<bild>:<pfad>"` (`game_main.c`, Levelszene): ein Bildschirmfoto bei genau diesem Darstellungsbild. Der Pfad darf Leerzeichen enthalten (liest bis zum Zeilenende).
+
+Regression 11/15/27: err=0.

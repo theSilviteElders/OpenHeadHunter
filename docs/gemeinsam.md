@@ -203,7 +203,8 @@ FUN_8c08ad90 (Öffnen) setzt: Zoom 0x8c14d79c = 0x8c14d7a0 = 1, Pan 0x8c245f5c/f
 ## Offen: Lizenztest-Farben (todo (1362))
 Im Original mit laufendem C1 lesen: FOG_DENSITY 0xA05F80B4, FOG_COL_RAM 0xA05F80B0, die Nebeltabelle 0xA05F8200..0x3FF und die RAM-Kopie 0x8c2371f4. Dazu ein Polygonkopf der Straße (Flächenfarbe/Offset). Frage: Wirkt der Nebel schon nah der Kamera (Skala), und ist die Straße mit Sonnenfarbe A getönt?
 
-## Offen: Aufheben im Port gegenprüfen (todo (1365))
+## Offen: Aufheben im Port gegenprüfen (todo (1365)) -- Port-Seite ERLEDIGT (1396)
+Kopflos geprüft und nach dem ROM berichtigt: Tafel mit Namen ab dem Kamerabild, Gegenstand danach weg. Bleibt nur der Blick ins Original: Steht die Tafel schon WÄHREND der Nahansicht (Bild `docs/pickup_plate_1396.png`)?
 Im Port in S22_GS eine Granate aufheben: erscheinen Nahansicht (~1 s) und die Tafel unten links mit Name und Symbol wie im Original (`Flycast-2026-11-21 09-19-09.png`)?
 
 ## Ergänzung MAP-Mitte (todo (1368))

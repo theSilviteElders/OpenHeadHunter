@@ -73852,3 +73852,9 @@ Fortsetzung des Befunds aus (1399).
 - Neu: „STRAFE_LEFT_WALL: Phase 0.300 (Wand, Bild 9.6 von 32)“.
 - Mit dem Kontrollarm keine Phasenzeile (Bild 0).
 - Regression 11/15/27: err=0.
+
+**Nachtrag (1401) zu (1388), offener Punkt Seitensperre gemessen:**
+- Lauf: S22_GS, `HH_ASB_ENEMIES=0`, `HH_HERO_GOTO=3900:25850:600:14464:-1.5708`, `HH_WALK_DIR=4000:4200:1:0` (+x auf CrateSmall, Objekt 506 bei (26007, 583, 14464)).
+- Jack geht von x 25850 bis **25892** und bleibt dort, y **527** (Boden), 200 Bilder lang.
+- Ebenso mit `HH_GROUND_HULLS=0`.
+- Die Sperre der Hülle (0x100) hält ihn an der Seite. Die begehbare Oberseite (0x8000) zählt nur, wo er schon oben steht. Kein Hinaufsteigen, wie im Original. Der Punkt ist erledigt.

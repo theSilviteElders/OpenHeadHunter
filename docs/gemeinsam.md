@@ -229,3 +229,7 @@ Im Original hebt das Vorderrad in C1 bei 23,6 km/h ab und setzt nach ≈ 0,5 s b
 - dazu das Gas (Padachse), falls erreichbar.
 
 Frage: Wie groß ist +0x138 bei 30–50 km/h? Beim Port liegt der Antrieb dort bei 480–520, damit s = 1,18 > 1.
+
+## Wandkamera an einer Außenkante (todo (1394))
+S27_HQ_1 (Wolfpack HQ F1): die lange Kistenwand bei z ≈ 0, x −12620..−12220. Bitte im Original mit Y in Deckung gehen (Blick zur Wand nach −z), nach links bis über die Kante bei x ≈ −12620 schieben und ein Bild machen.
+Vergleich mit `docs/wallcam_hq1_1394.png`: Im Port steht die Kamera dicht hinter Jack an der Kistenkante. Frage: Wo steht sie im Original (Abstand, Höhe, Seite)?

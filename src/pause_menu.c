@@ -23,6 +23,7 @@
 #include "interaction_mode.h"
 #include "ui_text.h"
 #include "locale.h"
+#include "screen_fade.h"
 #include "save_game.h"
 #include "map_hud.h"
 #include "seq_puzzle.h"
@@ -1499,6 +1500,19 @@ static void pm_anchor_step(void)
  * eine zweite Taste, deren Rolle unbekannt ist. Benannte Luecke. */
 static int g_saved_mode = -1;
 static int g_toggle_prev;
+/* (1395) FUN_8c02a974 (API[596]) -> FUN_8c083534: the end of disc 1 opens
+ * the menu save-only -- 0x8c14d780 = 1 (g_disc_end), DATA page 2 = SAVE
+ * (0x8c14da20), 0x8c244414 = 1 (B, Start and the tab keys do nothing),
+ * with STRING_COLLECTION rows 142/143 ("End of Disc" / "Please save your
+ * game") in Font_menu at (520, 47) / (520, 62), width 0x168.  A successful
+ * save (0x8c086c24..0x8c086ca8) fades to black over 10 frames
+ * (FUN_8c070114(0, 1, 10)) and counts 0x8c14d784; at 21 it hides the HP
+ * gauge and from then on draws a black 640x480 rectangle every frame --
+ * the game waits for disc 2 (FUN_8c09ebc4 polls).  The port, with cd1
+ * only, holds the black fade. */
+static int g_disc_end;       /* 0x8c14d780 */
+static int g_disc_end_ctr;   /* 0x8c14d784 */
+static void pm_open_menu(void);
 
 int pause_menu_start_gate(void)
 {
@@ -1607,6 +1621,7 @@ static void pm_b_keys(void)
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_PM_B_OLD"); old = (e && e[0] == '1'); }
     if (old || !g_open || game_mode_get() != PAUSE_MENU_GAME_MODE) return;
+    if (g_disc_end) return;                      /* (1395) 0x8c0889e0 */
     int b = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B));
     { const char *e = getenv("HH_PM_B_AT"); if (e && atol(e) == (long)kmyGetFrameCount()) b = 1; }
     if (!b) return;
@@ -1654,8 +1669,18 @@ static void pm_start_button(void)
         return;
     }
     if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+        if (g_disc_end) return;                  /* (1395) 0x8c244414: the save-only menu stays */
         pm_close("Start");
     } else {
+        pm_open_menu();
+    }
+}
+
+/* FUN_8c073870(2) + FUN_8c08a434: open the menu (Start, and (1395) the
+ * end of disc 1) */
+static void pm_open_menu(void)
+{
+    {
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
@@ -1782,7 +1807,7 @@ static void pm_tab_keys(void)
     int down  = left || right;
     int edge  = down && !g_tabkey_prev;
     g_tabkey_prev = down;
-    if (!edge || g_anchor != 0.0f) return;
+    if (!edge || g_anchor != 0.0f || g_disc_end) return;   /* (1395) 0x8c088278 */
     if (left  && g_tab > 0)                pause_menu_set_tab((PmTab)(g_tab - 1));
     if (right && g_tab < PM_TAB_COUNT - 1) pause_menu_set_tab((PmTab)(g_tab + 1));
 }
@@ -1829,6 +1854,11 @@ static void pm_save_commit(int row)
     if (slot < 0)                            /* the first free file */
         for (int i = 0; i < SAVE_SLOTS && slot < 0; i++) if (!save_game_header(i, NULL)) slot = i;
     int ok = slot >= 0 && save_game_write(slot);
+    if (ok && g_disc_end && !g_disc_end_ctr) {   /* (1395) 0x8c086c2e..0x8c086c46 */
+        screen_fade_start(0u, 10, 1);
+        g_disc_end_ctr = 1;
+        fprintf(stderr, "[pause] Ende von Disc 1: gespeichert in Datei %d, Abblende\n", slot);
+    }
     g_save_msg = ok ? 102 : 144;
     g_save_msg_frames = 0x32;
 }
@@ -1857,6 +1887,10 @@ static void pm_save_keys(int down, int confirm, int cancel)
 static void pm_save_draw(float a)
 {
     const char *t;
+    if (g_disc_end) {                            /* (1395) FUN_8c083534 */
+        if ((t = locale_table_row("STRING_COLLECTION", 142))) pm_text_at("Font_menu", 520.0f, 47.0f, 0xffffffffu, t, PM_ALIGN_C);
+        if ((t = locale_table_row("STRING_COLLECTION", 143))) pm_text_at("Font_menu", 520.0f, 62.0f, 0xffffffffu, t, PM_ALIGN_C);
+    }
     save_game_draw_list(0x6c, 0x8d, (int)a, 0xffffffffu, 1, g_save_cur);
     if (g_save_prompt) {
         if ((t = locale_table_row("STRING_COLLECTION", 98))) pm_text_at("Font_Menu", a + 320.0f, 330.0f, 0xffffffffu, t, PM_ALIGN_C);
@@ -2311,9 +2345,9 @@ static void pm_data_keys(void)
         }
     }
     if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
-        if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt))
+        if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt) && !g_disc_end)
             pause_menu_set_data_submode(g_data_sub - 1);
-        if (now[1] && !g_subkey_prev[1] && g_data_sub < PM_DATA_COUNT - 1)
+        if (now[1] && !g_subkey_prev[1] && g_data_sub < PM_DATA_COUNT - 1 && !g_disc_end)
             pause_menu_set_data_submode(g_data_sub + 1);
         if (g_data_sub == PM_DATA_OPTIONS) {
             if (now[2] && !g_subkey_prev[2])
@@ -2332,8 +2366,26 @@ static void pm_data_keys(void)
     for (i = 0; i < 4; i++) g_subkey_prev[i] = now[i];
 }
 
+void pause_menu_disc_end(void)
+{
+    if (game_mode_get() != PAUSE_MENU_GAME_MODE) pm_open_menu();
+    g_tab = PM_TAB_DATA;
+    pause_menu_set_data_submode(PM_DATA_SAVE);
+    g_disc_end = 1; g_disc_end_ctr = 0;
+    fprintf(stderr, "[pause] Ende von Disc 1 (FUN_8c083534): nur Speichern, B/Start gesperrt\n");
+}
+int pause_menu_disc_end_active(void) { return g_disc_end; }
+
 void pause_menu_tick(float dt)
 {
+    if (g_disc_end_ctr > 0) {                    /* (1395) 0x8c086c8a..: counted per frame */
+        g_disc_end_ctr++;
+        if (g_disc_end_ctr == 21) {
+            fprintf(stderr, "[pause] Ende von Disc 1: Schwarzbild, wartet auf Disc 2\n");
+        }
+        /* from here the DC draws a black 640x480 rectangle every frame; the
+         * port's fade-out above already holds full black over everything */
+    }
     int mode;
     pm_start_button();
     mode = game_mode_get();

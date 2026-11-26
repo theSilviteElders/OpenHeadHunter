@@ -32451,7 +32451,25 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  show_insert_disc2_
      * handover returns to the main menu rather than loading a level.
      * Still no disc-swap/level-transition state on this port, so the
      * empty shape stays correct. */
+    /* (1395) BUILT.  Raw, 0x8c02a974..0x8c02a9b8: byte 0x8c248360 = 0,
+     * 0x8c150e64 = 0 -- the level change S65_MOVIE staged one call before
+     * (API[229] "SXX_AQ_MAIN", cd2) is WITHDRAWN --, 0x8c15174c = 2,
+     * 0x8c14d780 = 1, the spawn record 0x8c248364.. (API[234]'s, the disc-2
+     * start) copied to 0x8c2cf04c.. (the continue point the save writes),
+     * then FUN_8c083534: the menu opens save-only (pause_menu_disc_end).
+     * After the save the DC goes black and waits for disc 2 (the MainMenu
+     * branch at 0x8c086c50 belongs to 0x8c14d7ac, not to this).
+     * Not built: the continue point -- the port's save keeps its own level.
+     * HH_DISC_END_OLD=1 = alt (nothing). */
     (void)s;
+    {
+        const char *e = getenv("HH_DISC_END_OLD");
+        if (e && e[0] == '1') return;
+    }
+    if (g_pending_level_set)
+        fprintf(stderr, "[asb] API[596]: Levelwechsel nach '%s' zurueckgenommen (0x8c150e64 = 0)\n", g_pending_level);
+    g_pending_level_set = 0;
+    pause_menu_disc_end();
 }
 
 /* ------------------------------------------------------------------ */

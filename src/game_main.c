@@ -2600,6 +2600,12 @@ static int level_scene_update(float dt)
         g_filter_toggle_flag = 0;
         kmySetFilterOverride((kmyGetFilterOverride() + 1) % 3);
     }
+    {   /* (1393) HH_SHOT_AT="<frame>:<path>": one screenshot at that frame */
+        static int at = -2; static char path[400];
+        if (at == -2) { const char *e = getenv("HH_SHOT_AT"); at = -1;
+                        if (e && sscanf(e, "%d:%399[^\n]", &at, path) != 2) at = -1; }
+        if (at >= 0 && (int)kmyGetFrameCount() == at) { kmySaveScreenshot(path); fprintf(stderr, "[shot] Bild %d -> %s\n", at, path); }
+    }
     if (g_save_screenshot_flag) {
         g_save_screenshot_flag = 0;
         /* Fixed name so scripted captures stay predictable; the directory

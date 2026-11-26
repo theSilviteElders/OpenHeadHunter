@@ -73812,3 +73812,22 @@ Aus (1384): FUN_8c05dd5c (Vorwärtsrolle) ruft FUN_8c0faf9c auf Gegner 0. Diesem
 - Die Ursache liegt also woanders, etwa bei Jacks Lage oder Sichtbarkeit während der Szene.
 - Folge jetzt: Mit dem alten Arm überlebte der untätige Jack die Szene und starb bei Bild 4165. Mit der Zielgenauigkeit stirbt er schon in der Szene (Bild 3413), bevor er steuerbar ist.
 - **Nächster Schritt:** klären, was im ROM die Wahrnehmung während der Szene verhindert. Kandidaten: Jacks obj+3 oder seine Lage während `.ACM`, die Sichtkugel FUN_8c01df60.
+
+## (1400) Tankstelle: Gegner 3 sieht Jack, nachgeprüft. Die Geometrie ist frei; offen bleibt, welche Heldenlage das ROM fragt
+
+Fortsetzung des Befunds aus (1399).
+
+**Ablauf im Port** (`HH_LOCO_TRACE=1`, `HH_ALERT_TRACE=1`):
+- Funkspruch (Modus 30) bis Bild 2542, danach spawnt S22_GS die 9 Gegner (alle Alarm 0).
+- Gleich darauf beginnt die Vorblende der Szene (Modus 0x11).
+- Gegner 3 (Spawn (25117, 624, 14667)) sieht Jack in Bild 2544 auf 960 Einheiten am Startanker (25424, 527, 13757). Der Weltalarm geht auf 3.
+- Danach sehen ihn alle über „Weltalarm 3 = Kugel“, auch auf 2417 Einheiten.
+
+**Sichtlinie nachgerechnet:** neue Sonde `HH_LOS_PROBE="ax,ay,az:bx,by,bz"` (`asb_api.c`, einmal, sobald Gegner da sind). Von Gegners 3 Auge (y + 150) zu Jacks Brust (+120) melden beide Abfragen „frei“: die Gegnersicht (FUN_8c045900) und `_col`. Die Sichtweite 1200 stammt aus der .PPF. Geometrisch ist der Blick also echt.
+
+**Hypothese für das Original:**
+- Die ROM-Wahrnehmung FUN_8c059384 liest Jacks Lage aus dem Heldenkontext **ctx+0x50** (Literal 0x8c2e1a64), nicht aus dem Objekt.
+- `tools/find_writers` findet für 0x8c2e1a64 keinen einzigen direkten Speicher, nur 86 lesende Übergaben. Geschrieben wird also nur über den Kontextzeiger, vermutlich im Heldentakt.
+- Der Heldentakt läuft nur im Ebenentakt (Flagge 0x002). Modus 30 (Funkspruch, 0x0200) hat sie nicht, und der Funkspruch beginnt gleich nach dem Levelstart.
+- Steht ctx+0x50 beim ersten Blick der Gegner noch nicht am Anker, sieht im Original niemand Jack. Der Port nimmt die Objektlage.
+- Das ist nicht entschieden; es steht als Messpunkt in `gemeinsam.md` (ctx+0x50 bei Levelstart).

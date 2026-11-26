@@ -188,6 +188,48 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
         }
     }
 
+    /* (1394) HH_COVER_FIND="<radius>:<x>:<z>": once (call 300), grid 50,
+     * the spots where cover can START (a one-sided wall 40 ahead in an axis
+     * direction, wall_side() == 0) and where sliding along it reaches an
+     * OUTER end within 200 (wall still ahead, side != 0) -- a stand for the
+     * wall camera (slot 6) and the peek. */
+    {
+        static int done = 0, calls = 0;
+        const char *cf = getenv("HH_COVER_FIND");
+        if (cf && !done && ++calls >= 300) {
+            done = 1; int found = 0;
+            float R = 600.0f, cx0 = pos[0], cz0 = pos[2];
+            sscanf(cf, "%f:%f:%f", &R, &cx0, &cz0);
+            for (float x = cx0 - R; x <= cx0 + R && found < 20; x += 50.0f)
+                for (float z = cz0 - R; z <= cz0 + R && found < 20; z += 50.0f)
+                    for (int d = 0; d < 4 && found < 20; d++) {
+                        float ddx = d == 0 ? 1.0f : d == 1 ? -1.0f : 0.0f, ddz = d == 2 ? 1.0f : d == 3 ? -1.0f : 0.0f;
+                        float p0[3] = { x, pos[1] + 80.0f, z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
+                        ActHit t;
+                        if (!wall_q(p0, p1, &t)) continue;
+                        float n[3] = { -ddx, 0.0f, -ddz }, q[3] = { x, pos[1], z };
+                        if (wall_side(q, n) != 0) continue;
+                        for (int dir = -1; dir <= 1; dir += 2) {
+                            float ax = -n[2] * dir, az = n[0] * dir;   /* along the wall */
+                            for (float s2 = 25.0f; s2 <= 200.0f; s2 += 25.0f) {
+                                float r0[3] = { x + ax * s2, p0[1], z + az * s2 };
+                                float r1[3] = { r0[0] + ddx * 40.0f, r0[1], r0[2] + ddz * 40.0f };
+                                if (!wall_q(r0, r1, &t)) break;          /* wall gone first: no edge */
+                                float qq[3] = { r0[0], pos[1], r0[2] };
+                                int sd = wall_side(qq, n);
+                                if (sd) {
+                                    found++;
+                                    fprintf(stderr, "[hero_wall] Deckungsstand (%.0f, %.0f) Blick (%.0f, %.0f) Kante nach %.0f in (%.0f, %.0f), Seite %d\n",
+                                            x, z, ddx, ddz, s2, ax, az, sd);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+            if (!found) fprintf(stderr, "[hero_wall] kein Deckungsstand mit Aussenkante im Umkreis %.0f\n", R);
+        }
+    }
+
     /* Die DC-Sonde schiesst von ctx+0x5c aus -- Fuesse+80 (665/666). Der
      * Port nimmt dieselbe Hoehe, aber entlang der Blickrichtung. */
     float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };

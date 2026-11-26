@@ -19048,6 +19048,7 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
  *   teardown (0x8c0a74f4..): plate hidden with the fade, camera back,
  *     hero obj+3 = 1, and every element's live object (rec+8) obj+3 = 0
  *     (0x8c0a7562..0x8c0a758c) -- the picked-up item is gone. */
+static int g_focus_abort;     /* (1397) the no-room exit, 0x8c0a7222 */
 static int focus_prompt_old(void)
 {
     static int v = -1;
@@ -19073,7 +19074,7 @@ static void asb_focus_enter_step(int n)
         if (g_focus_icon >= 0) use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
         if (!focus_prompt_old()) {
             focus_hero_visible(1);                       /* 0x8c0a7522 */
-            for (int i = 0; i < g_focus_count; i++) {    /* 0x8c0a7562..0x8c0a758c */
+            for (int i = 0; i < g_focus_count && !g_focus_abort; i++) {    /* 0x8c0a7562..0x8c0a758c */
                 GameObject *io = asb_resolve_obj(agd_item_object_handle(g_focus_items[i]));
                 int ps = asb_get_player_slot();
                 if (io && (ps < 0 || io != asb_resolve_obj(ps))) {
@@ -19118,6 +19119,20 @@ static void asb_focus_step_frame(void)
         if (!focus_prompt_old()) {
             focus_hero_visible(0);                       /* 0x8c0a71fa */
             int q = 0, id = agd_item_record_type_id(idx, &q);
+            if (id > 0 && inventory_headroom(id) == 0) {
+                /* (1397) 0x8c0a7218..0x8c0a7246: FUN_8c08f886 == 0 -- no
+                 * room: FUN_8c0a8600("font_big", STRING_COLLECTION 92 "Can't
+                 * carry anymore."), camera back, hero shown, sequence over --
+                 * no grant, no flag, the item stays. */
+                const char *t = locale_table_row("STRING_COLLECTION", 92);
+                fprintf(stderr, "[focus] Element %d (Gegenstand %d): kein Platz (Kapazitaet %d) -- '%s'\n",
+                        idx, id, inventory_capacity(id), t ? t : "?");
+                ui_text_show_message_box("font_big", t ? t : "Can't carry anymore.");
+                g_focus_abort = 1;
+                asb_focus_enter_step(g_focus_count);
+                g_focus_abort = 0;
+                return;
+            }
             int icon = id > 0 ? id : idx;
             if (g_focus_icon >= 0 && g_focus_icon != icon) use_prompt_hide(g_focus_icon, 0);
             g_focus_icon = icon;

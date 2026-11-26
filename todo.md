@@ -73737,3 +73737,16 @@ Gefunden über die Arbeitsschlange von Balken 3 (`tools/progress_bars.py --verbo
 - Regression 11/15/27: err=0.
 
 Offen bleibt für `gemeinsam.md` nur noch der Zeitvergleich mit dem Original: Steht die Tafel dort auch schon während der Nahansicht?
+
+## (1397) Aufheben bei vollem Inventar: „Can't carry anymore.“ statt Gutschrift (FUN_8c0a6e7c 0x8c0a7218..0x8c0a7246)
+
+Der Rest aus (1396). Im Kamerabild fragt das ROM FUN_8c08f886(rec->id) = freier Platz (Kapazität FUN_8c08f758 minus Bestand; im Port `inventory_headroom()`). Ist er 0:
+- FUN_8c0a8600("font_big", `*0x8c2e307c`) = Modalbox mit STRING_COLLECTION-Zeile (0x307c − 0x2f0c)/4 = **92**, „Can't carry anymore.“ / „Voll beladen.“;
+- Kamera zurück (FUN_8c032a72(0x8c25ab90)), Held obj+3 = 1, Rückgabe 0: der Ablauf endet ohne Gutschrift und ohne Flagge, der Gegenstand bleibt liegen.
+
+**Gebaut:** derselbe Ausgang im Fokusablauf (`asb_api.c`, `g_focus_abort`: Teardown ohne das Ausblenden der Elemente), Box über `ui_text_show_message_box`. Gilt mit (1396), Kontrollarm `HH_FOCUS_PROMPT_OLD=1`.
+
+**Gemessen** (S22_GS, `HH_QUICK_ITEMS` = dreißigmal 7, aufgefüllt bis Kapazität 5):
+- „Element 7 (Gegenstand 7): kein Platz (Kapazität 5)“, Modus 15 → 10.
+- Kein „ausgeblendet“; Bild `docs/pickup_full_1397.png`.
+- Regression 11/15/27: err=0.

@@ -73640,3 +73640,8 @@ Der Kommentar „der Driftzweig fehlt“ in (912) ist damit vollständig beantwo
 **Neu:** `HH_SHOT_AT="<bild>:<pfad>"` (`game_main.c`, Levelszene): ein Bildschirmfoto bei genau diesem Darstellungsbild. Der Pfad darf Leerzeichen enthalten (liest bis zum Zeilenende).
 
 Regression 11/15/27: err=0.
+
+**Nachtrag (1393), Finder:** `HH_WALLEND_FIND="<radius>:<x>:<z>"` sucht um einen frei gewählten Punkt; `HH_WALLEND_MAX=<n>` hebt die Grenze von 8 Funden.
+- Lauf um den Startplatz (−8851, 385), Radius 600: 26 Wandenden.
+- Die Stellen bei x ≈ −8810/−8716 (z 535..560) gehören zu einem **Pfeiler** von rund 50 Einheiten. An einem so kurzen Stück startet keine Deckung, denn der Start verlangt Seite 0 (FUN_8c111862, beide Seiten laufen weiter).
+- Eine Außenkante einer langen Wand in S05_LAB habe ich nicht gefunden. Für die Wandkamera an einer Außenkante ein anderes Level wählen (lange Gänge, z. B. HQ).

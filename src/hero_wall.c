@@ -169,9 +169,13 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
         const char *wf = getenv("HH_WALLEND_FIND");
         if (wf && !done && ++calls >= 300) {
             done = 1; int found = 0; float R = (float)atof(wf);
-            for (float x = pos[0] - R; x <= pos[0] + R && found < 8; x += 25.0f)
-                for (float z = pos[2] - R; z <= pos[2] + R && found < 8; z += 25.0f)
-                    for (int d = 0; d < 4 && found < 8; d++) {
+            /* (1393) "<radius>:<x>:<z>" -- around that point instead of Jack */
+            float cx0 = pos[0], cz0 = pos[2], fr2, fx2, fz2;
+            if (sscanf(wf, "%f:%f:%f", &fr2, &fx2, &fz2) == 3) { R = fr2; cx0 = fx2; cz0 = fz2; }
+            int cap = getenv("HH_WALLEND_MAX") ? atoi(getenv("HH_WALLEND_MAX")) : 8;
+            for (float x = cx0 - R; x <= cx0 + R && found < cap; x += 25.0f)
+                for (float z = cz0 - R; z <= cz0 + R && found < cap; z += 25.0f)
+                    for (int d = 0; d < 4 && found < cap; d++) {
                         float ddx = d == 0 ? 1.0f : d == 1 ? -1.0f : 0.0f, ddz = d == 2 ? 1.0f : d == 3 ? -1.0f : 0.0f;
                         float p0[3] = { x, pos[1] + 80.0f, z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
                         ActHit t;

@@ -9989,6 +9989,8 @@ typedef struct {
     float focus_prev[2];        /* last frame's position (the walk direction) */
     char  ov_clip[48], ov_path[160];
     int   fire_wait_seen;
+    float aim_acc;              /* (1399) ai+0xcc, Zielgenauigkeit 0..1 */
+    int   dodge_clip;           /* (1399) der laufende Ausweichclip (ai+0x11c), 0 = keiner */
 } AsbEnemySpawn;
 
 /* Gegnergriffe liegen in einem EIGENEN Zahlenbereich, weit oberhalb jedes
@@ -10380,6 +10382,8 @@ int asb_enemy_stun_hit(int obj_slot, const float vel[3])
 
 static void asb_menu_state_clear(void);   /* (1356) API[300], auch fuer die Sonde */
 static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front);   /* (1122) */
+static int  asb_enemy_aim_acc_on(void);                                   /* (1399) */
+static void asb_enemy_acc_lower(AsbEnemySpawn *e, float a, float floor_);   /* (1399) */
 static int  asb_enemy_flinch_on(void);
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
 {
@@ -10441,6 +10445,7 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
         float dx = from[0] - o->pos[0], dz = from[2] - o->pos[2];
         int front = (dx*fx + dz*fz) >= 0.0f;
         const char *clip = model ? objtype_find_clip_like_t(e->res_handle, model, front ? "SHOT_FRONT" : "SHOT_BACK") : NULL;
+        if (asb_enemy_aim_acc_on() && !e->flinch_on) asb_enemy_acc_lower(e, 0.15f, 0.0f);   /* (1399) FUN_8c0fdf52 */
         if (asb_enemy_flinch_on() && pose_split_on()) asb_enemy_flinch_start(idx, e, o, front);   /* (1122) */
         else if (clip) { obj_play_anim(o, clip, 0); o->anim_once = 1; e->reacting = 1; }
         static int shown = 0;
@@ -11133,6 +11138,78 @@ static void asb_enemy_extra_layers(const GameObject *obj, int slot, const AsbEne
     }
 }
 
+/* (1399) DIE ZIELGENAUIGKEIT ai+0xcc.  FUN_8c0fb18c, vom KI-Takt
+ * FUN_8c0fb6f2 als erstes gerufen (0x8c0fb708), fuehrt sie jedes Bild auf
+ * einen Zielwert t:
+ *   t = 0.7, wenn gegner+0xe8 UND +0xec (Sichtlinie und Sichtkugel) stehen,
+ *       sonst nach der Alarmkategorie gegner+0x4c8c: 0 / 0.2 / 0.4 / 0.6;
+ *   t -= 0.2, solange Clip 53 (CROUCH_ROLL_LEFT, die lange Ausweichrolle)
+ *       laeuft (ai+0x11c == 53, ai+0x12c == 0);
+ *   t += 0.3, wenn ai+0x230 (in der Hocke angekommen);
+ *   t -= lerp(max(|ai+0xa0|, ai+0x9c), 0, 0.2)  (FUN_8c0fa578);
+ *   t auf [0, 1] (FUN_8c0fa5dc);
+ * dann FUN_8c0fa688: ai+0xcc rueckt mit G / ((fps/2) * 9) je Takt auf t zu,
+ * auf- wie abwaerts (0x8c0fb2ca..0x8c0fb32e) -- 9 s fuer 0 -> 1.
+ * Gesenkt wird sie von FUN_8c0faf9c(ai, a, boden): ueber boden um a * G,
+ * nicht darunter -- beim Treffer (0.15, 0) und bei Jacks Vorwaertsrolle.
+ * Gelesen wird sie in der Streuung (0x8c067e4e..0x8c067e6e).
+ * Port: ai+0x9c = wig_walk; ai+0xa0 (geglaettet aus ai+0x31c,
+ * 0x8c0fb878..0x8c0fb8c0) hat hier kein Gegenstueck und zaehlt als 0.
+ * HH_ENEMY_AIM_ACC=0 = alt (kein Faktor). */
+static int asb_enemy_aim_acc_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_AIM_ACC"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_acc_lower(AsbEnemySpawn *e, float a, float floor_)   /* FUN_8c0faf9c */
+{
+    if (e->aim_acc > floor_) {
+        e->aim_acc -= a;
+        if (e->aim_acc < floor_) e->aim_acc = floor_;
+    }
+}
+static void asb_enemy_acc_tick(int i, AsbEnemySpawn *e, float ticks)
+{
+    static const float k_cat[4] = { 0.0f, 0.2f, 0.4f, 0.6f };
+    int cat = e->dir.category;
+    float t = (e->los_cached && e->sphere_cached) ? 0.7f
+            : k_cat[(cat >= 0 && cat <= 3) ? cat : 0];
+    if (e->dodge_clip == 53 && e->dodge_ticks > 0) t -= 0.2f;
+    if (e->ap_crouched) t += 0.3f;
+    float m = fabsf(0.0f /* ai+0xa0 */);
+    if (e->wig_walk > m) m = e->wig_walk;
+    t -= 0.2f * m;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float step = ticks / ((float)((DAT_8c149f5c ? 60 : 50) / 2) * 9.0f);
+    if (t > e->aim_acc) { e->aim_acc += step; if (e->aim_acc > t) e->aim_acc = t; }
+    else                { e->aim_acc -= step; if (e->aim_acc < t) e->aim_acc = t; }
+    static int tr = -1;
+    if (tr < 0) { const char *v = getenv("HH_ENEMY_AIM_ACC_TRACE"); tr = (v && v[0] == '1'); }
+    if (tr) {
+        static float last[64];
+        if (i >= 0 && i < 64 && fabsf(e->aim_acc - last[i]) >= 0.1f) {
+            last[i] = e->aim_acc;
+            fprintf(stderr, "[ai] Gegner %d Zielgenauigkeit %.2f (Ziel %.2f, Kategorie %d, Sicht %d/%d, Hocke %d, Gehen %.2f) Bild %u\n",
+                    i, e->aim_acc, t, cat, e->los_cached, e->sphere_cached, e->ap_crouched, e->wig_walk, (unsigned)kmyGetFrameCount());
+        }
+    }
+}
+/* FUN_8c05dd5c (0x8c1058d0, Start der VORWAERTSrolle, Held+0x194 = 38):
+ * eine Schleife ueber ALLE Gegner, die jedes Mal das KI-Objekt von Gegner 0
+ * nimmt (@(32, *0x8c14b0bc), ohne Index) -- ein ROM-Fehler, hier
+ * nachgebaut: Gegner 0 wird so oft gesenkt, wie es Gegner gibt. */
+void asb_enemy_hero_roll_forward(void)
+{
+    if (!asb_enemy_aim_acc_on() || g_enemy_spawn_count <= 0) return;
+    float was = g_enemy_spawns[0].aim_acc;
+    for (int i = 0; i < g_enemy_spawn_count; i++)
+        asb_enemy_acc_lower(&g_enemy_spawns[0], 0.5f, 0.3f);
+    fprintf(stderr, "[ai] Vorwaertsrolle: Gegner 0 Zielgenauigkeit %.2f -> %.2f (%d Durchlaeufe, FUN_8c05dd5c)\n",
+            was, g_enemy_spawns[0].aim_acc, g_enemy_spawn_count);
+}
+
 static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 {
     if (!asb_enemy_wiggle_on() || !o || !o->anim) return;
@@ -11210,6 +11287,7 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
             if (e->aim_clip[k][0] && asb_enemy_clip_index(o, e->aim_clip[k]) < 0) { e->aim_layered = 0; break; }
     }
     asb_enemy_wiggle_tick(e, o, ticks);                  /* (1119) */
+    if (asb_enemy_aim_acc_on()) asb_enemy_acc_tick((int)(e - g_enemy_spawns), e, ticks);   /* (1399) */
     asb_enemy_flinch_tick(e, o);                         /* (1122) */
     asb_enemy_overlay_tick(e, o);                        /* (1123) */
     asb_enemy_other_tick(e);                             /* (1125) */
@@ -11581,8 +11659,10 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         float sp = s0 + (s1 - s0) * f;
         /* (1083) the factors after it, 0x8c067e50..0x8c067f00.  rec is the
          * weapon row itself (@(52,r15) = ai+0x22c + ai+0x228*0x48): its +0x0c
-         * is 1 / 4 / 2, never negative for class 0, so the 1 - ai+0xcc*0.7
-         * branch is dead and s *= |+0x0c| (the Mp5 scatters twice as wide).
+         * is 1 / 4 / 2, never negative for class 0 -- (1399) CORRECTED: so the
+         * s *= 1 - ai+0xcc*0.7 branch is the LIVE one (the bt at 0x8c067e50
+         * skips it only for a negative +0x0c), then s *= |+0x0c| (the Mp5
+         * scatters twice as wide).
          * Then the profile record (enemy+0x18 = type*0x8644 + G_8c235734,
          * 0x8c057478) +0x1c -- the .PPF tag-4 value /100 or the script's
          * override, this port's `cover_bias` -- as f = (x - 0.5) * 2: f < 0
@@ -11590,6 +11670,8 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
          * enemy+0x4d20 (ai_override[3], API[202]) != 0 aims dead on. */
         {
             static const float k_row_c[3] = { 1.0f, 4.0f, 2.0f };
+            if (asb_enemy_aim_acc_on() && k_row_c[wrow] >= 0.0f)   /* (1399) 0x8c067e4e: lebendig fuer +0x0c >= 0 */
+                sp *= 1.0f - 0.7f * e->aim_acc;
             sp *= k_row_c[wrow];
             if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
                 g_asb_enemy_profiles[e->profile].ppf_loaded) {
@@ -13831,6 +13913,7 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         int longd   = (res == 4 || res == 5);
         int clip    = longd ? 53 : (to_left ? 39 : 40);
         int t = asb_enemy_play_index(e, o, clip);
+        e->dodge_clip = clip;                               /* (1399) ai+0x11c, ai+0x12c = 0 */
         if (t > 0 && longd && !to_left) o->anim_reverse = 1;   /* (959) FUN_8c0de770: Flagge 1 = rueckwaerts */
         if (t <= 0) t = 30;
         float dist = longd ? 240.0f : 70.0f;
@@ -13846,7 +13929,7 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         o->pos[0] += e->dodge_step[0] * (float)k;
         o->pos[2] += e->dodge_step[1] * (float)k;
         e->dodge_ticks -= k;
-        if (e->dodge_ticks <= 0) { e->dodge_state = 2; enemy_directive_goal_completed(&e->dir); }
+        if (e->dodge_ticks <= 0) { e->dodge_state = 2; e->dodge_clip = 0; enemy_directive_goal_completed(&e->dir); }
     }
 }
 

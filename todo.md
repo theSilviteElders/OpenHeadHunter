@@ -73773,3 +73773,42 @@ Der zweite Rest aus (1396). **0x8c151888 ist eine Haltezeit.**
 
 - Mit Haltezeit passt die Dauer zum Live-Eindruck „~1 s“ (gemeinsam.md).
 - Regression 11/15/27: err=0.
+
+## (1399) Zielgenauigkeit der Gegner KI+0xcc gebaut (FUN_8c0fb18c); (1083) hatte den Streuungsfaktor für tot erklärt, er ist lebendig
+
+Aus (1384): FUN_8c05dd5c (Vorwärtsrolle) ruft FUN_8c0faf9c auf Gegner 0. Diesem Faden nachgegangen.
+
+**ROM, roh:**
+- **FUN_8c0faf9c(ki, a, boden):** liegt KI+0xcc über boden, wird es um a·G gesenkt, nicht unter boden.
+- **Streuung 0x8c067e4e..0x8c067e6e:** `fcmp/gt fr2,fr3; bt` springt nur bei **negativem** rec+0x0c weg. Für die Gewehre (+0x0c = 1/4/2) gilt also `s *= 1 − 0,7·KI+0xcc`, danach `s *= |+0x0c|`. (1083) hatte die Bedingung umgedreht gelesen.
+- **FUN_8c0fb18c**, als Erstes vom KI-Takt FUN_8c0fb6f2 gerufen (0x8c0fb708), setzt einen Zielwert t:
+  - t = **0,7**, wenn Gegner+0xe8 und +0xec (Sichtlinie und Sichtkugel, Port `los_cached`/`sphere_cached`) stehen; sonst nach Alarmkategorie Gegner+0x4c8c: **0 / 0,2 / 0,4 / 0,6**;
+  - −0,2, solange Clip 53 (CROUCH_ROLL_LEFT, die lange Ausweichrolle) läuft (KI+0x11c = Clip, KI+0x12c = „fertig“, beim Einreihen 0, FUN_8c0fb460);
+  - +0,3 bei KI+0x230 (in der Hocke angekommen, (1118));
+  - −lerp(max(|KI+0xa0|, KI+0x9c), 0, 0,2) (FUN_8c0fa578). KI+0x9c ist das Gehgewicht (`wig_walk`). KI+0xa0 ist geglättet aus KI+0x31c (0x8c0fb878..0x8c0fb8c0) und hat im Port kein Gegenstück; es zählt als 0;
+  - Klemme [0, 1] (FUN_8c0fa5dc).
+- Danach rückt KI+0xcc mit G/((fps/2)·9) je Takt auf t zu, in beide Richtungen (FUN_8c0fa688): 9 s für 0 → 1.
+- **Senker:**
+  - Treffer: FUN_8c0fdf52 → (0,15, 0), nur wenn kein Zucken läuft;
+  - Vorwärtsrolle des Helden: FUN_8c05dd5c (0x8c1058d0, nur im Block mit Held+0x194 = 38) → (0,5, 0,3). Die Funktion läuft in einer Schleife über alle Gegner, nimmt aber jedes Mal das KI-Objekt von **Gegner 0**. Das ist ein ROM-Fehler; nachgebaut ist er so, wie das ROM ihn hat.
+
+**Gebaut:**
+- `aim_acc`/`dodge_clip` im Gegnersatz;
+- `asb_enemy_acc_tick` im KI-Takt neben dem Wackeln;
+- Treffer-Abzug beim Aufrufer des Zuckens;
+- `asb_enemy_hero_roll_forward()` aus `hero_roll.c` (Art 38);
+- der Faktor in der Streuung.
+- Kontrollarm `HH_ENEMY_AIM_ACC=0`, Spur `HH_ENEMY_AIM_ACC_TRACE=1` (je 0,1 Änderung, mit Bild).
+
+**Gemessen (S22_GS):**
+- Sehende Gegner steigen auf 0,7, Kategorie 3 ohne Sicht auf 0,6, ein gehender Gegner auf 0,4.
+- Rate 0,1 je 54 Bilder = 9 s für 0 → 1 bei 60 Hz ✔.
+- Vorwärtsrolle in Index 27/15: „Gegner 0 … (4 bzw. 8 Durchläufe)“; dort sind die Gegner ruhig (0), es gibt nichts zu senken.
+- Regression 11/15/27: err=0.
+
+**Befund, NICHT behoben (älter als dieser Eintrag):** In S22_GS sieht Gegner 3 Jack schon in Bild 2544 beim Übergang in die Eingangsszene (Modus 0x11 → 23). Der Weltalarm geht auf 3, und während der 23-s-Szene fallen 12 Schüsse auf Jacks Startplatz.
+- Im Original beginnen die Gegner laut Live-Sitzung mit Alarm 0 (gemeinsam.md, „Gegner an der Tankstelle“).
+- Das ROM gibt die Gegner in Modus 23 frei (Flaggen 0x0827 mit 0x002), und im Gegnercode fragt keine Stelle den Spielmodus ab. Die Wahrnehmung FUN_8c059384 kennt nur Gegner+0x4c68 (gebaut, (813)).
+- Die Ursache liegt also woanders, etwa bei Jacks Lage oder Sichtbarkeit während der Szene.
+- Folge jetzt: Mit dem alten Arm überlebte der untätige Jack die Szene und starb bei Bild 4165. Mit der Zielgenauigkeit stirbt er schon in der Szene (Bild 3413), bevor er steuerbar ist.
+- **Nächster Schritt:** klären, was im ROM die Wahrnehmung während der Szene verhindert. Kandidaten: Jacks obj+3 oder seine Lage während `.ACM`, die Sichtkugel FUN_8c01df60.

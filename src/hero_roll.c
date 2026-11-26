@@ -93,6 +93,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             s_busy = 1; s_frame = 0;
             hero_wall_cover_leave();                             /* (1025) 0x8c105886 */
             roll_shot("start");
+            if (s_kind == 38) asb_enemy_hero_roll_forward();       /* (1399) 0x8c1058d0 */
             fprintf(stderr, "[roll] %s%s bei (%.0f, %.0f, %.0f) Gier %.2f\n", name, s_mirror ? " (gespiegelt = rechts)" : "",
                     jack->pos[0], jack->pos[1], jack->pos[2], jack->rot[1]);
             continue;

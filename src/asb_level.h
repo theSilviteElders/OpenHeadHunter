@@ -119,6 +119,7 @@ void asb_laser_render(void);
 void asb_emitters_render(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
 int  asb_enemy_alert_category(int idx);     /* (906) enemy+0x4c8c, 0..3 */
+void asb_enemy_hero_roll_forward(void);     /* (1399) FUN_8c05dd5c */
 int  asb_enemy_is_dead(int idx);
 /* (789) API[330]'s registry, read side (hero_target.c).  Any out pointer
  * may be NULL; returns 0 for an index out of range. */

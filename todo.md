@@ -73831,3 +73831,24 @@ Fortsetzung des Befunds aus (1399).
 - Der Heldentakt läuft nur im Ebenentakt (Flagge 0x002). Modus 30 (Funkspruch, 0x0200) hat sie nicht, und der Funkspruch beginnt gleich nach dem Levelstart.
 - Steht ctx+0x50 beim ersten Blick der Gegner noch nicht am Anker, sieht im Original niemand Jack. Der Port nimmt die Objektlage.
 - Das ist nicht entschieden; es steht als Messpunkt in `gemeinsam.md` (ctx+0x50 bei Levelstart).
+
+## (1401) Gangphase: der Wandfall aus (1385) gebaut (FUN_8c100bb4, ctx+0x328)
+
+**ROM, roh (FUN_8c100bb4):** Die Vorbelegung der Gangphase ctx+0x2c prüft in dieser Reihenfolge, der letzte Treffer gewinnt:
+1. Richtung ctx+0xe4: ≥ 0 → 0,85 (0x8c100c38), sonst 0,25 (0x8c100c3c).
+2. Geduckt ctx+0x1fc: Zielfaktor ctx+0xfc ≠ 0 → 0,6 (0x8c100c40), sonst 0,3 (0x8c100c44).
+3. **Wandkontakt ctx+0x328** (0x8c100c0a..0x8c100c54): geduckt → **0,75** (0x8c100c48), sonst **0,3** (0x8c100c78).
+- Danach ctx+0x30 = ctx+0x2c.
+
+**Port vorher:** Der Wandgang (`STRAFE_LEFT/RIGHT_WALL`, `CROUCH_WALL`) ist ein eigener Clipzweig in `game_main.c` und startete bei Bild 0.
+
+**Gebaut:**
+- `gait_phase_apply_w(…, wall)`: Fall 3 vor Ducken und Richtung.
+- Aufgerufen im Wandzweig, sobald Jack an der Wand schiebt.
+- Kommt er aus einem Gangclip, läuft die Phase weiter wie in (1385). `CROUCH_WALL` zählt jetzt als Gangclip.
+- Kontrollarm `HH_GAIT_WALL_OLD=1`.
+
+**Gemessen** (S27_HQ_1, Index 13, Teststand aus (1394): `HH_HERO_GOTO=690:-12520:199:40:3.1416 HH_COVER_TEST=695:760 HH_COVER_SLIDE=40:120:l`):
+- Neu: „STRAFE_LEFT_WALL: Phase 0.300 (Wand, Bild 9.6 von 32)“.
+- Mit dem Kontrollarm keine Phasenzeile (Bild 0).
+- Regression 11/15/27: err=0.

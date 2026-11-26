@@ -234,3 +234,8 @@ Frage: Wie groß ist +0x138 bei 30–50 km/h? Beim Port liegt der Antrieb dort b
 ## Wandkamera an einer Außenkante (todo (1394))
 S27_HQ_1 (Wolfpack HQ F1): die lange Kistenwand bei z ≈ 0, x −12620..−12220. Bitte im Original mit Y in Deckung gehen (Blick zur Wand nach −z), nach links bis über die Kante bei x ≈ −12620 schieben und ein Bild machen.
 Vergleich mit `docs/wallcam_hq1_1394.png`: Im Port steht die Kamera dicht hinter Jack an der Kistenkante. Frage: Wo steht sie im Original (Abstand, Höhe, Seite)?
+
+## Tankstelle: Sehen die Gegner Jack schon in der Eingangsszene? (todo (1399))
+Im Port sieht Gegner 3 (Spawn (25117, 624, 14667), Sichtweite 1200 aus der .PPF) Jack am Startanker (25424, 527, 13757) auf 960 Einheiten, gleich beim Übergang in die Szene `E2_Gasstation`. Der Weltalarm geht auf 3, und während der Szene fallen 12 Schüsse. Seit der Zielgenauigkeit (1399) stirbt der untätige Jack noch in der Szene.
+- Im Original bitte live beim Levelstart S22_GS mitlesen: Alarm Gegner+0x4c8c aller 9 Gegner, Weltalarm 0x8c235594, Gegner+0xe8/+0xec (Sichtlinie/Kugel) von Gegner 3, Jacks ctx+0x50, und das bis zum Ende der Szene.
+- Frage: Bleibt der Alarm im Original während der Szene 0? Wenn ja, was ist anders: Jacks Lage, die Sichtlinie oder ein Tor, das ich nicht gefunden habe?

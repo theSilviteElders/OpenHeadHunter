@@ -73750,3 +73750,26 @@ Der Rest aus (1396). Im Kamerabild fragt das ROM FUN_8c08f886(rec->id) = freier 
 - „Element 7 (Gegenstand 7): kein Platz (Kapazität 5)“, Modus 15 → 10.
 - Kein „ausgeblendet“; Bild `docs/pickup_full_1397.png`.
 - Regression 11/15/27: err=0.
+
+## (1398) Nahansicht beim Aufheben hält 60 Bilder, Taste 2 verkürzt (0x8c151888, FUN_8c0a711c)
+
+Der zweite Rest aus (1396). **0x8c151888 ist eine Haltezeit.**
+- Das Kamerabild lädt sie mit trunc(0.5 + 60·G_8c147b38) = **60** (0x8c0a73c2..0x8c0a73d6).
+- Der Kopf der Bildfunktion FUN_8c0a711c (0x8c0a7146..0x8c0a7172): Ist Padtaste 2 gedrückt (FUN_8c08d910(pad, 2), die Benutzen-Taste), wird sie gelöscht. Solange sie ungleich 0 ist, zählt sie herunter, und der Schrittzähler 0x8c25ab94 steht still.
+- Das Teardown nullt sie (0x8c0a7592).
+- Weitere Schreiber (0x8c0a6e9c, 0x8c0a6fde) sind die Starts der beiden Abläufe (Nullen).
+
+**Gebaut:** `g_focus_hold` im Fokusablauf (`asb_api.c`). Taste 2 ist im Port E bzw. Gamepad A, wie in `obj_use.c`.
+- Kontrollarm `HH_FOCUS_HOLD_OLD=1`.
+- Sonde `HH_FOCUS_SKIP_AT=<Bild>`: Taste 2 ab diesem Bild gedrückt.
+
+**Gemessen** (S22_GS, Granate wie in (1396), E bei Bild 3963):
+
+| Lauf | Ende (Gegenstand ausgeblendet) | Dauer |
+|---|---|---|
+| `HH_FOCUS_HOLD_OLD=1` | Bild 3983 | 20 Bilder = 0,33 s |
+| gebaut | Bild 4043 | 80 Bilder = 1,33 s |
+| Abbruch bei 3990 | Bild 3999 | „44 Bilder übrig“ |
+
+- Mit Haltezeit passt die Dauer zum Live-Eindruck „~1 s“ (gemeinsam.md).
+- Regression 11/15/27: err=0.

@@ -14429,6 +14429,21 @@ static void asb_enemy_freeze_probe(void)
 
 void asb_enemy_tick(void)
 {
+    {   /* (1400) HH_LOS_PROBE="ax,ay,az:bx,by,bz": einmal, sobald Gegner da sind, die
+         * Gegner-Sichtlinie (_dec, FUN_8c045900) und die _col-Abfrage drucken */
+        static int done = 0;
+        const char *e = getenv("HH_LOS_PROBE");
+        if (e && !done && g_enemy_spawn_count > 0) {
+            float a[3], b[3];
+            if (sscanf(e, "%f,%f,%f:%f,%f,%f", &a[0], &a[1], &a[2], &b[0], &b[1], &b[2]) == 6) {
+                done = 1;
+                ActHit h; memset(&h, 0, sizeof h);
+                int col = asb_collision_query_segment(a, b, &h);
+                fprintf(stderr, "[los-probe] (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f): Gegnersicht frei=%d, _col Treffer=%d t=%.3f\n",
+                        a[0], a[1], a[2], b[0], b[1], b[2], asb_enemy_sight_line(a, b), col, col ? h.t : 1.0f);
+            }
+        }
+    }
     {   /* (823) the object tick counter DAT_8c14b62c, 30 a second; (825) first
          * thing, so every counter below sees this frame's ticks */
         static float acc = 0.0f;

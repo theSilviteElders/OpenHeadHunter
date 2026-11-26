@@ -73858,3 +73858,21 @@ Fortsetzung des Befunds aus (1399).
 - Jack geht von x 25850 bis **25892** und bleibt dort, y **527** (Boden), 200 Bilder lang.
 - Ebenso mit `HH_GROUND_HULLS=0`.
 - Die Sperre der Hülle (0x100) hält ihn an der Seite. Die begehbare Oberseite (0x8000) zählt nur, wo er schon oben steht. Kein Hinaufsteigen, wie im Original. Der Punkt ist erledigt.
+
+## (1402) Durchspiel-Liste Disc 1 angelegt (`docs/durchspiel.md`) -- der Maßstab für „vollständig“
+
+Mit dem Nutzer vereinbart: Fortschritt = Anteil der cd1-Level in Spielreihenfolge mit **Start**, **lösbar** und **Übergang** geprüft.
+
+**Kopflose Vorprüfung** (`.claude/work/durchspiel.sh`, 90 s je Archiv, 6 parallel, Jack untätig):
+- **Start:** Alle 70 Archive (54 Level der Spielreihenfolge plus 16 Lizenztests) starten. Kein Absturz, kein Stapelunterlauf.
+- Fehlerzeilen in 19/20 waren Fehlalarme („Terrorist“ enthält „error“).
+- Motorradstrecken (`_FA`/`_BA`, Lizenz-`01`) sind Skriptszenen ohne .ASW, wie erwartet.
+- **Untätig gestorben:** 18 S37_39_MALL_BAS und 29 S48_HQ_4 (in 90 s); 12 S22_GS siehe (1399).
+- **Übergang kopflos bestätigt:**
+  - 50 S06_13_MOVIE → ANGELA_F1;
+  - 55 S23_MOVIE → S26_FA;
+  - 70 S50_51_MOVIE → S52_FA (braucht ≈ 165 s: Funkspruch 54 s + Film 41);
+  - 79 S65_MOVIE → Disc-Ende (1395).
+- **49 S01_04_MOVIE** ist spielbar und wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → API[0] → Ereignis 0 → API[234]/[229] S05_LAB). Untätig also richtig kein Wechsel.
+- **Reihenfolge:** aus den API[229]/[232]-Zielen aller Skripte (`.claude/work/level_graph.py`, nutzt `tools/api_string_args.py`). In der Mall und bei den Motorradstrecken ist sie nur grob.
+- **Lösbar:** noch keine Zeile geprüft. Das ist der Teil für die gemeinsamen Sitzungen, ab Samstag.

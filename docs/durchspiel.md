@@ -1,0 +1,99 @@
+# Durchspiel-Liste Disc 1
+
+Maßstab für „vollständig“: jedes cd1-Level in Spielreihenfolge **startet**, ist **lösbar**, und der **Übergang** zum nächsten klappt. Die Liste wird laufend gepflegt; der Fortschritt ist der Anteil der Zeilen mit drei Haken.
+
+Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Archiv, offscreen, 60-Hz-Schritt, ohne FMV, Jack untätig).
+
+- **Start ✔** heißt: kein Absturz, Skript geladen, kein Stapelunterlauf, Heldentakt bzw. Szene läuft.
+- **Untätig 90 s:** „Tod“ heißt, Jack starb in 90 s, ohne dass jemand die Steuerung berührt hat. Das kann im Original genauso sein; im Zweifel gemeinsam prüfen.
+- **Lösbar** und die meisten **Übergänge** brauchen echtes Spielen, also gemeinsame Sitzungen (oder spätere kopflose Wegproben).
+- **Reihenfolge:** aus den Levelwechseln der Skripte (API[229]/[232]) abgeleitet. Bei den Mall-Teilen und den Motorradstrecken ist sie nur grob, weil die Skripte dort mehrere Ausgänge haben.
+
+| Nr | Index | Archiv | Art | Start | Untätig 90 s | Ausgänge laut Skript | Übergang | Lösbar |
+|---:|---:|---|---|:---:|:---:|---|---|---|
+| 1 | 49 | S01_04_MOVIE | zu Fuß (mit Szenen) | ✔ | – | S05_LAB (Zone 1) | braucht Spiel (Zone 1) | offen |
+| 2 | 11 | S05_LAB | zu Fuß | ✔ | – | S06_13_MOVIE | offen | offen |
+| 3 | 50 | S06_13_MOVIE | Film/Szene | ✔ | – | ANGELA_F1 | ✔ kopflos | offen |
+| 4 | 10 | ANGELA_F1 | zu Fuß | ✔ | – | S14_AP_OUT, S36_AP_OUT | offen | offen |
+| 5 | 51 | S14_AP_OUT | Motorrad (Ankunft) | ✔ | – | (nicht im Skript gefunden) | offen | offen |
+| 6 | 52 | S14_FA | Motorrad | ✔ | – | LEILA_Office | offen | offen |
+| 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | offen | offen |
+| 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | offen | offen |
+| 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | offen | offen |
+| 10 | 12 | S22_GS | zu Fuß | ✔ | – | S23_MOVIE | offen | offen |
+| 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | offen |
+| 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | offen | offen |
+| 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | offen | offen |
+| 14 | 13 | S27_HQ_1 | zu Fuß | ✔ | – | S27_HQ_2/3, S21_FA | offen | offen |
+| 15 | 14 | S27_HQ_2 | zu Fuß | ✔ | – | S27_HQ_1/3 | offen | offen |
+| 16 | 15 | S27_HQ_3 | zu Fuß | ✔ | – | S28_30_HQ_4, S27_HQ_1/2 | offen | offen |
+| 17 | 16 | S28_30_HQ_4 | zu Fuß | ✔ | – | S31_FA | offen | offen |
+| 18 | 59 | S31_FA | Motorrad | ✔ | – | S31_AP_OUT, LEILA_Office | offen | offen |
+| 19 | 58 | S31_AP_OUT | Motorrad (Ankunft) | ✔ | – | S31_FA | offen | offen |
+| 20 | 62 | S36_FA | Motorrad | ✔ | – | S36_AP_OUT, S37_39_MALL_SEWER, ANGELA_F1, LEILA_Office | offen | offen |
+| 21 | 60 | S36_AP_OUT | Motorrad (Ankunft) | ✔ | – | S36_BA, ANGELA_F1 | offen | offen |
+| 22 | 61 | S36_BA | Motorrad | ✔ | – | S37_39_MALL_SEWER | offen | offen |
+| 23 | 20 | S37_39_MALL_SEWER | zu Fuß | ✔ | – | MALL_GAR, MALL_BAS(_B) | offen | offen |
+| 24 | 19 | S37_39_MALL_GAR | zu Fuß | ✔ | – | MALL_SEWER, MALL_STAIRS | offen | offen |
+| 25 | 23 | S37_39_MALL_STAIRS | zu Fuß | ✔ | – | MALL_MF, MALL_BAS(_B), MALL_GAR, MALL_SF(_B) | offen | offen |
+| 26 | 17 | S37_39_MALL_MF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B), MALL_BAS | offen | offen |
+| 27 | 22 | S37_39_MALL_SHOP | zu Fuß | ✔ | – | MALL_MF, MALL_MUSIC, MALL_SF(_B) | offen | offen |
+| 28 | 64 | S37_39_MALL_MUSIC | zu Fuß | ✔ | – | MALL_SHOP | offen | offen |
+| 29 | 21 | S37_39_MALL_SF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | offen | offen |
+| 30 | 18 | S37_39_MALL_BAS | zu Fuß | ✔ | Tod | MALL_SEWER(_B), MALL_STAIRS(_B) | offen | offen |
+| 31 | 63 | S37_39_MALL_BAS_B | zu Fuß | ✔ | – | MALL_SEWER(_B), MALL_STAIRS(_B) | offen | offen |
+| 32 | 65 | S37_39_MALL_SEWER_B | zu Fuß | ✔ | – | SXX_MALL_SEWER, MALL_BAS(_B), MALL_GAR | offen | offen |
+| 33 | 66 | S37_39_MALL_SF_B | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | offen | offen |
+| 34 | 67 | S37_39_MALL_STAIRS_B | zu Fuß | ✔ | – | MALL_SF_B, MALL_MF, … | offen | offen |
+| 35 | 80 | SXX_MALL_SEWER | zu Fuß | ✔ | – | S41_46_BANK | offen | offen |
+| 36 | 24 | S41_46_BANK | zu Fuß | ✔ | – | S47_BA | offen | offen |
+| 37 | 69 | S47_BA | Motorrad | ✔ | – | S47_AP_OUT, LEILA_Office | offen | offen |
+| 38 | 68 | S47_AP_OUT | Motorrad (Ankunft) | ✔ | – | S47_FA | offen | offen |
+| 39 | 25 | S47_FA | Motorrad | ✔ | – | S48_HQ_1, S47_AP_OUT, LEILA_Office | offen | offen |
+| 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | offen | offen |
+| 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | offen | offen |
+| 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | offen | offen |
+| 43 | 27 | S48_HQ_2 | zu Fuß | ✔ | – | S48_HQ_3 | offen | offen |
+| 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | offen |
+| 45 | 78 | S52_FA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/4/5/6 | offen | offen |
+| 46 | 30 | S52_BOMB_SEWER_1 | zu Fuß | ✔ | – | S52_FA | offen | offen |
+| 47 | 72 | S52_BA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/2/3 | offen | offen |
+| 48 | 73 | S52_BOMB_SEWER_2 | zu Fuß | ✔ | – | S52_BA | offen | offen |
+| 49 | 74 | S52_BOMB_SEWER_3 | zu Fuß | ✔ | – | S52_BA | offen | offen |
+| 50 | 75 | S52_BOMB_SEWER_4 | zu Fuß | ✔ | – | S52_FA | offen | offen |
+| 51 | 76 | S52_BOMB_SEWER_5 | zu Fuß | ✔ | – | S52_FA | offen | offen |
+| 52 | 77 | S52_BOMB_SEWER_6 | zu Fuß | ✔ | – | S65_MOVIE, S52_FA | offen | offen |
+| 53 | 71 | S52_AP_OUT | Motorrad (Ankunft) | ✔ | – | S52_FA | offen | offen |
+| 54 | 79 | S65_MOVIE | Film/Szene | ✔ | – | Disc-Ende (API[596]) | ✔ Disc-Ende (1395) | offen |
+
+## Lizenztests (über LEILA_OFFICE / VR-Menü)
+
+| Index | Archiv | Start | Untätig 90 s | Lösbar |
+|---:|---|:---:|:---:|---|
+| 33 | LICENCE_A01 | ✔ | – | offen |
+| 34 | LICENCE_A02 | ✔ | – | offen |
+| 35 | LICENCE_A03 | ✔ | – | offen |
+| 36 | LICENCE_A04 | ✔ | – | offen |
+| 37 | LICENCE_AA01 | ✔ | – | offen |
+| 38 | LICENCE_AA02 | ✔ | – | offen |
+| 39 | LICENCE_AA03 | ✔ | – | offen |
+| 40 | LICENCE_AA04 | ✔ | – | offen |
+| 41 | LICENCE_B01 | ✔ | – | offen |
+| 42 | LICENCE_B02 | ✔ | – | offen |
+| 43 | LICENCE_B03 | ✔ | – | offen |
+| 44 | LICENCE_B04 | ✔ | – | offen |
+| 45 | LICENCE_C01 | ✔ | – | C1 live gefahren (gemeinsam.md) |
+| 46 | LICENCE_C02 | ✔ | – | offen |
+| 47 | LICENCE_C03 | ✔ | – | offen |
+| 48 | LICENCE_C04 | ✔ | – | offen |
+
+## Keine eigenen Level
+
+7 BEACHAREA, 8 FACTORYAREA, 9 RACE (gemeinsame Gebiete der Motorradstrecken), 31 5060HZ (Menü). Index 7 starb untätig und ging ins Hauptmenü; als eigenes Level aber nicht spielbar.
+
+## Zusammenfassung der Vorprüfung
+
+- **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
+- **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
+- **Übergang kopflos bestätigt:** die Filmszenen 50, 55, 70 und das Disc-Ende 79. 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
+- **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

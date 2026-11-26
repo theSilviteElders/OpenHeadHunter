@@ -176,9 +176,18 @@ static int gait_clip_name(const GameObject *o, int ci)
 {
     if (!o->anim || ci < 0 || ci >= o->anim->clip_count) return 0;
     const char *n = o->anim->clips[ci].name;
-    return strncmp(n, "RUN", 3) == 0 || strstr(n, "WALK") != NULL || strncmp(n, "STRAFE", 6) == 0;
+    return strncmp(n, "RUN", 3) == 0 || strstr(n, "WALK") != NULL || strncmp(n, "STRAFE", 6) == 0
+        || strcmp(n, "CROUCH_WALL") == 0;            /* (1401) der geduckte Wandgang */
 }
+/* (1401) wall = ctx+0x328 (Wandkontakt): FUN_8c100bb4 prueft ihn ZULETZT
+ * (0x8c100c0a..0x8c100c54) und ueberschreibt Richtung und Ducken --
+ * geduckt 0.75 (0x8c100c48), sonst 0.3 (0x8c100c78).  HH_GAIT_WALL_OLD=1 = alt. */
+static void gait_phase_apply_w(GameObject *o, int prev, float prev_t, int was_moving, int crouched, int wall);
 static void gait_phase_apply(GameObject *o, int prev, float prev_t, int was_moving, int crouched)
+{
+    gait_phase_apply_w(o, prev, prev_t, was_moving, crouched, 0);
+}
+static void gait_phase_apply_w(GameObject *o, int prev, float prev_t, int was_moving, int crouched, int wall)
 {
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_GAIT_PHASE_OLD"); old = (e && e[0] == '1'); }
@@ -195,6 +204,8 @@ static void gait_phase_apply(GameObject *o, int prev, float prev_t, int was_movi
         p = fmodf(prev_t * (float)q->fps, (float)q->frame_count) / (float)q->frame_count;
         if (p < 0.0f) p += 1.0f;
         why = "weiter";
+    } else if (wall) {
+        p = crouched ? 0.75f : 0.3f;                  why = crouched ? "Wand geduckt" : "Wand";
     } else if (crouched) {
         p = hero_run_factor() != 0.0f ? 0.6f : 0.3f;  why = "geduckt";
     } else {
@@ -3301,7 +3312,14 @@ static int level_scene_update(float dt)
             if (!crate_owned && !bike_owned && !crouch_busy && player->anim &&
                 (wall_changed || stairs_changed || moving != jack_was_moving || (moving && walking != jack_was_walking) || crouched != jack_was_crouched)) {
                 if (wall_clip) {                   /* (1025) FUN_8c10c266: clips 18/20/32/34 */
+                    int w_prev = player->anim_clip;
+                    float w_prev_t = player->anim_time;
                     obj_blend_to_clip(player, jack_clip_index(player, wall_clip));
+                    {   /* (1401) */
+                        static int wo = -1;
+                        if (wo < 0) { const char *e = getenv("HH_GAIT_WALL_OLD"); wo = (e && e[0] == '1'); }
+                        if (!wo && moving) gait_phase_apply_w(player, w_prev, w_prev_t, jack_was_moving, hero_crouch_active(), 1);
+                    }
                 } else if (crouched && !moving) {
                     obj_blend_to_clip(player, jack_clip_index(player, "CROUCH_STAND"));
                 } else if (moving) {

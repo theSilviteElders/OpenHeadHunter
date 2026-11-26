@@ -73876,3 +73876,23 @@ Mit dem Nutzer vereinbart: Fortschritt = Anteil der cd1-Level in Spielreihenfolg
 - **49 S01_04_MOVIE** ist spielbar und wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → API[0] → Ereignis 0 → API[234]/[229] S05_LAB). Untätig also richtig kein Wechsel.
 - **Reihenfolge:** aus den API[229]/[232]-Zielen aller Skripte (`.claude/work/level_graph.py`, nutzt `tools/api_string_args.py`). In der Mall und bei den Motorradstrecken ist sie nur grob.
 - **Lösbar:** noch keine Zeile geprüft. Das ist der Teil für die gemeinsamen Sitzungen, ab Samstag.
+
+## (1403) Kopflose Wegprobe für Levelausgänge (Zwischenstand, angehalten)
+
+**Neue Sonden** (`asb_api.c`, Triggerbaum = Ereignis 9):
+- `HH_ZONE_LIST=1` listet je Zone einen Punkt darin: den Eckenmittelpunkt eines Blatts, vom Baum bestätigt.
+- `HH_ZONE_GOTO="<bild>:<zone>[:<höhe>:<radius>]"` setzt Jack ab diesem Bild in die Zone, nur auf einen Boden, der selbst noch in der Zone liegt. Das Raster ist nur noch Rückfall.
+- `HH_ZONE_FIND` kann jetzt Höhe und Radius (`<zone>:<höhe>:<radius>`) und mit `-1` alle Zonen aufzählen.
+
+**Bestätigt:**
+- 49 S01_04_MOVIE: Zone 1 → API[0] → Ereignis 0 → S05_LAB, lädt mit Eintrittslage.
+- 65 S37_39_MALL_SEWER_B: Zone 100 → SXX_MALL_SEWER.
+
+**Fallen, die unterwegs auftraten:**
+- Mit Gegnern starb Jack nach dem Teleport (MainMenu).
+- Ohne Bodenprüfung lag der Blattmittelpunkt über einem Schacht („kein GBSP-Boden … Sturz ins Leere“).
+- Dritter Lauf (ohne Gegner, mit Boden) bei 54 von 119 angehalten. Ein Rest-Tod: S27_HQ_2 Zone 33.
+
+**Werkzeuge** in `.claude/work/` (`zone_jobs.py`, `zone_pipeline.sh`, `zone_run.sh`, Ergebnisse `zg/`).
+- **Weiter:** `xargs -P 6 -L 1 sh .claude/work/zone_run.sh < .claude/work/zg/jobs.txt` neu starten und die Treffer in `docs/durchspiel.md` eintragen.
+- Viele Ausgänge hängen an Bedingungen (Ziele, Flaggen); eine Zone ohne Wechsel ist also kein Fehler.

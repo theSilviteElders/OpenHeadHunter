@@ -805,6 +805,25 @@ static GameObject *asb_resolve_obj(int handle)
  * the extracted assets/ tree by basename -- same spirit as api_088's
  * suffix-match resource lookup. */
 static ActTree g_ambience_zone_tree;
+/* (1403) ein Punkt im Blatt n: Mittelpunkt seiner Polygonecken, nur wenn der
+ * Baum ihn derselben Zone zuordnet; Rueckgabe die Zone oder -1 */
+static int asb_zone_leaf_point(const ActTree *t, int n, float out[3])
+{
+    const ActNode *nd = &t->nodes[n];
+    if (!nd->is_leaf || nd->zone_id == 0 || nd->poly_count == 0) return -1;
+    double sx = 0, sy = 0, sz = 0; int k = 0;
+    for (int pi = 0; pi < nd->poly_count; pi++) {
+        const ActPolygon *pg = &t->polys[nd->poly_start + pi];
+        for (int v = 0; v < pg->vert_count; v++) {
+            int ix = pg->indices[v];
+            if (ix < 0 || ix >= t->point_count) continue;
+            sx += t->points[ix][0]; sy += t->points[ix][1]; sz += t->points[ix][2]; k++;
+        }
+    }
+    if (!k) return -1;
+    out[0] = (float)(sx / k); out[1] = (float)(sy / k); out[2] = (float)(sz / k);
+    return act_classify_point(t, out) == nd->zone_id ? nd->zone_id : -1;
+}
 static int     g_ambience_zone_loaded = 0;
 
 /* API[221]'s camera-collision layer -- the third of the three .ACT trees a
@@ -30891,16 +30910,86 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
             }
         }
     }
+    {   /* (1403) HH_ZONE_LIST=1: einmal je Zone des Triggerbaums ein Punkt darin --
+         * der Eckenmittelpunkt eines Blatts dieser Zone, vom Baum selbst bestaetigt */
+        static int ldone = 0; const char *zl = getenv("HH_ZONE_LIST");
+        if (zl && zl[0] == '1' && !ldone && g_ambience_zone_tree.node_count > 0) {
+            ldone = 1;
+            static int seen[256];
+            int nz = 0;
+            for (int n = 0; n < g_ambience_zone_tree.node_count; n++) {
+                float c[3];
+                int z = asb_zone_leaf_point(&g_ambience_zone_tree, n, c);
+                if (z <= 0 || z > 255 || seen[z]) continue;
+                seen[z] = 1; nz++;
+                fprintf(stderr, "[zone-list] Zone %d bei (%.0f, %.0f, %.0f)\n", z, c[0], c[1], c[2]);
+            }
+            fprintf(stderr, "[zone-list] %d Zonen\n", nz);
+        }
+    }
+    {   /* (1403) HH_ZONE_GOTO="<bild>:<zone>:<hoehe>:<radius>": ab diesem Bild die
+         * Zone im Triggerbaum suchen (Raster radius/160, +-hoehe) und den
+         * Helden einmal hineinsetzen -- kopflose Wegprobe fuer Levelausgaenge */
+        static int gdone = 0; const char *zg = getenv("HH_ZONE_GOTO");
+        int gf = 0, gz = 0; float gh = 3000.0f, gr = 40000.0f;
+        if (zg && !gdone && sscanf(zg, "%d:%d:%f:%f", &gf, &gz, &gh, &gr) >= 2 && (long)kmyGetFrameCount() >= gf) {
+            gdone = 1;
+            float st = gr / 160.0f; if (st < 50.0f) st = 50.0f;
+            int nh = (int)(gh / 100.0f), ok = 0; float best[3] = {0, 0, 0}, bd = 1e30f;
+            for (int n = 0; n < g_ambience_zone_tree.node_count; n++) {   /* zuerst die Blaetter */
+                float c[3];
+                if (asb_zone_leaf_point(&g_ambience_zone_tree, n, c) != gz) continue;
+                {   /* nur ueber Boden, der selbst noch in der Zone liegt */
+                    float gy; int surf;
+                    if (!asw_ground_probe(c[0], c[1] + 50.0f, c[2], &gy, &surf) || gy < c[1] - 600.0f) continue;
+                    float q2[3] = { c[0], gy + 20.0f, c[2] };
+                    if (act_classify_point(&g_ambience_zone_tree, q2) != gz) continue;
+                    c[1] = gy - 30.0f;                      /* +30 unten wieder drauf */
+                }
+                float d = (c[0]-pos[0])*(c[0]-pos[0]) + (c[1]-pos[1])*(c[1]-pos[1]) + (c[2]-pos[2])*(c[2]-pos[2]);
+                if (d < bd) { bd = d; best[0] = c[0]; best[1] = c[1]; best[2] = c[2]; ok = 1; }
+            }
+            if (ok) nh = -1;                                         /* kein Raster noetig */
+            for (int dy = 0; nh >= 0 && dy < 2 * nh + 1; dy++)
+                for (float x = pos[0] - gr; x <= pos[0] + gr; x += st)
+                    for (float z = pos[2] - gr; z <= pos[2] + gr; z += st) {
+                        float q[3] = { x, pos[1] + (float)(dy - nh) * 100.0f, z };
+                        if (act_classify_point(&g_ambience_zone_tree, q) != gz) continue;
+                        float d = (q[0]-pos[0])*(q[0]-pos[0]) + (q[1]-pos[1])*(q[1]-pos[1]) + (q[2]-pos[2])*(q[2]-pos[2]);
+                        if (d < bd) { bd = d; best[0] = q[0]; best[1] = q[1]; best[2] = q[2]; ok = 1; }
+                    }
+            int ps = asb_get_player_slot();
+            GameObject *ho = ps >= 0 ? asb_resolve_obj(ps) : NULL;
+            if (ok && ho) {
+                obj_set_pos(ho, best[0], best[1] + 30.0f, best[2]);
+                ho->phys_last_safe_valid = 0;
+                fprintf(stderr, "[zone-goto] Zone %d: Held nach (%.0f, %.0f, %.0f), Bild %u\n", gz, best[0], best[1] + 30.0f, best[2], kmyGetFrameCount());
+            } else fprintf(stderr, "[zone-goto] Zone %d nicht gefunden (Held %d)\n", gz, ho != NULL);
+        }
+    }
     {   /* (780) HH_ZONE_FIND=<zone>: once, a 50-unit raster at the hero's
          * height (and 100/200 above/below) for the first point in that zone. */
         static int done = 0; const char *zf = getenv("HH_ZONE_FIND");
         if (zf && !done) {
             done = 1; int want = atoi(zf), found = 0;
-            for (int dy = 0; dy < 5 && !found; dy++)
-                for (float x = pos[0] - 8000.0f; x <= pos[0] + 8000.0f && !found; x += 50.0f)
-                    for (float z = pos[2] - 8000.0f; z <= pos[2] + 8000.0f && !found; z += 50.0f) {
-                        float q[3] = { x, pos[1] + (float)(dy - 2) * 100.0f, z };
-                        if (act_classify_point(&g_ambience_zone_tree, q) == want) {
+            /* (1403) "<zone>:<hoehe>": +-hoehe in 100er-Schritten statt +-200 */
+            const char *hc = strchr(zf, ':');
+            int nh = hc ? atoi(hc + 1) / 100 : 2;
+            if (nh < 0) nh = 0;
+            float rad = 8000.0f, stp = 50.0f;   /* (1403) "<zone>:<hoehe>:<radius>", Raster radius/160 */
+            { const char *rc = hc ? strchr(hc + 1, ':') : NULL; if (rc) { rad = (float)atof(rc + 1); stp = rad / 160.0f; if (stp < 50.0f) stp = 50.0f; } }
+            for (int dy = 0; dy < 2 * nh + 1 && !found; dy++)
+                for (float x = pos[0] - rad; x <= pos[0] + rad && !found; x += stp)
+                    for (float z = pos[2] - rad; z <= pos[2] + rad && !found; z += stp) {
+                        float q[3] = { x, pos[1] + (float)(dy - nh) * 100.0f, z };
+                        int zc = act_classify_point(&g_ambience_zone_tree, q);
+                        if (want < 0) {                       /* (1403) -1: alle Zonen zaehlen */
+                            static int seen[256]; static float at[256][3];
+                            if (zc >= 0 && zc < 256 && !seen[zc]++) { at[zc][0] = q[0]; at[zc][1] = q[1]; at[zc][2] = q[2];
+                                fprintf(stderr, "[zone-find] Zone %d zuerst bei (%.0f, %.0f, %.0f)\n", zc, q[0], q[1], q[2]); }
+                            continue;
+                        }
+                        if (zc == want) {
                             fprintf(stderr, "[zone-find] zone %d at (%.0f, %.0f, %.0f)\n", want, q[0], q[1], q[2]);
                             found = 1;
                         }

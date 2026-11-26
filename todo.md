@@ -73664,3 +73664,41 @@ Regression 11/15/27: err=0.
 Damit ist der Punkt „Wandkamera nur mit gehaltenem Y, nicht gemessen“ aus (1259) erledigt. Regression 11/15/27: err=0.
 
 **Nachtrag (1394):** Der zweite offene Punkt aus (1259), die Laufkollision des Helden, ist seit (1273) gebaut (FUN_8c044e1c, wandernde Kugel mit Gleiten) und in (1277) am Original bestätigt. Der Befund „Teststand (1033) hinter der Wand“ aus (1393) stand schon in (1281); (1393) bestätigt ihn nur erneut. (1259) ist damit ganz erledigt.
+
+## (1395) Ende von Disc 1 gebaut: API[596] öffnet das Pausenmenü nur zum Speichern; danach Schwarzbild (FUN_8c02a974 / FUN_8c083534 / FUN_8c0866a4)
+
+Gefunden über die Arbeitsschlange von Balken 3 (`tools/progress_bars.py --verbose`, „blocked on a missing subsystem, auf cd1 gerufen“). Die übrigen Einträge dort sind begründet ohne Wirkung; das Werkzeug ordnet sie nur nach der Wortwahl ein: 432 (macht acm_play_start mit), 146/147/245/306 (kein Leser bzw. nie gefüllt), 233/348/522/530/560, 535 (Port fest auf 60 Hz, G_8c147b38 = 1,0, die Umrechnung ergäbe 1), 561 (Disc-Erkennung), 590 (cd2).
+
+**ROM, roh:**
+- **S65_MOVIE.ASB** (letztes cd1-Skript):
+  - Filme 43/44/45 (API[438]);
+  - API[234](7, 15315, −621, −9148, 130) = Startpunkt auf Disc 2;
+  - API[229]("SXX_AQ_MAIN"), API[237]("Aquadome"), API[58], **API[596]**.
+- **FUN_8c02a974** (API[596]):
+  - 0x8c248360 = 0; **0x8c150e64 = 0**: der eben gestellte Levelwechsel wird zurückgenommen;
+  - 0x8c15174c = 2, 0x8c14d780 = 1;
+  - der Spawnsatz 0x8c248364.. nach 0x8c2cf04c.. (der Fortsetzungspunkt, den der Spielstand schreibt);
+  - dann FUN_8c083534.
+- **FUN_8c083534:**
+  - Spielmodus 2 (FUN_8c073870), Menü öffnen (FUN_8c08a434);
+  - zwei Texte über FUN_8c0e9e74("Font_menu", 520, 47/62, weiß, Breite 0x168) aus STRING_COLLECTION **142/143** („End of Disc“ / „Please save your game“);
+  - 0x8c14b730 = 1, Unterseite 0x8c14da20 = 2 (SAVE), **0x8c244414 = 1**.
+- **0x8c244414** ist die allgemeine Sperre „Abfrage aktiv“; auch die Überschreiben-Frage setzt sie (0x8c088f2e) und löscht sie (0x8c088f0e). Sie sperrt B (0x8c0889e0), den Reiterwechsel (0x8c088278/0x8c0883d6) und den Start-Weg (0x8c04d03a).
+- **Nach dem Speichern** (FUN_8c0866a4, 0x8c086c1c..0x8c086ce4): Ist der Schreibversuch FUN_8c09c34c erfolgreich und 0x8c14d780 gesetzt, folgt FUN_8c070114(0, 1, 10), die Abblende nach Schwarz über 10 Bilder. Dann zählt 0x8c14d784; bei 21 wird die HP-Leiste verborgen, und ab dann wird jedes Bild ein schwarzes Rechteck 640×480 gezeichnet. Das Spiel wartet auf Disc 2.
+- Der Weg „nach 20 Bildern MainMenu“ (0x8c086c50..0x8c086c88) gehört zur Flagge 0x8c14d7ac, nicht zum Disc-Ende. Die Notiz an API[596], die ihn dem Disc-Ende zuschrieb, ist damit berichtigt.
+
+**Gebaut:**
+- `pause_menu_disc_end()` in `pause_menu.c`, aufgerufen von API[596]:
+  - Menü öffnen (der Öffnungsweg ist jetzt `pm_open_menu()`, gemeinsam mit Start), DATA/SAVE;
+  - B, Start-Schließen, Reiter- und Unterseitenwechsel gesperrt;
+  - Kopfzeilen 142/143 bei (520, 47)/(520, 62).
+- Nach erfolgreichem Speichern: `screen_fade_start(0, 10, 1)`, der Zähler; die Abblende hält Schwarz.
+- API[596] nimmt außerdem den gestellten Wechsel nach SXX_AQ_MAIN zurück.
+- Nicht gebaut: der Fortsetzungspunkt (0x8c2cf04c..). Der Spielstand des Ports schreibt sein aktuelles Level.
+- Kontrollarm `HH_DISC_END_OLD=1`.
+
+**Gemessen** (Index 79 = S65_MOVIE, `HH_FMV=0`, `HH_SAVE_DIR` im Scratchpad, die Spielstände in `saves/` unberührt):
+- „Levelwechsel nach 'SXX_AQ_MAIN' zurückgenommen“, „Ende von Disc 1 … nur Speichern“.
+- B bei Bild 250 wirkungslos. `;` bei Bild 300 schreibt „slot 1 written: S65_MOVIE 'Aquadome'“, dann „Abblende“ und „Schwarzbild, wartet auf Disc 2“.
+- Bild `docs/disc_end_1395.png` (Bild 280): SAVE-Seite, „End of Disc / Please save your game“ oben rechts.
+- Balken 3: 453 → **454/619** (73,3 %), AGENTS.md neu erzeugt. Regression 11/15/27: err=0.

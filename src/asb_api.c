@@ -19049,6 +19049,13 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
  *     hero obj+3 = 1, and every element's live object (rec+8) obj+3 = 0
  *     (0x8c0a7562..0x8c0a758c) -- the picked-up item is gone. */
 static int g_focus_abort;     /* (1397) the no-room exit, 0x8c0a7222 */
+static int g_focus_hold;      /* (1398) 0x8c151888 */
+static int focus_hold_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FOCUS_HOLD_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
 static int focus_prompt_old(void)
 {
     static int v = -1;
@@ -19079,14 +19086,15 @@ static void asb_focus_enter_step(int n)
                 int ps = asb_get_player_slot();
                 if (io && (ps < 0 || io != asb_resolve_obj(ps))) {
                     io->flags &= ~OBJ_FLAG_VISIBLE;
-                    fprintf(stderr, "[focus] Element %d: Objekt '%s' ausgeblendet (rec+8, obj+3 = 0)\n",
-                            g_focus_items[i], io->name);
+                    fprintf(stderr, "[focus] Element %d: Objekt '%s' ausgeblendet (rec+8, obj+3 = 0), Bild %u\n",
+                            g_focus_items[i], io->name, (unsigned)kmyGetFrameCount());
                 }
             }
         }
         for (int i = 0; i < g_focus_door_count; i++)
             agd_door_move_reverse(g_focus_doors[i], 1);
         g_focus_door_count = 0;
+        g_focus_hold   = 0;                           /* 0x8c0a7592 */
         g_focus_step   = -1;
         g_focus_icon   = -1;
         g_focus_count  = 0;
@@ -19110,6 +19118,27 @@ static void asb_focus_step_frame(void)
     int n = g_focus_step;
     int idx = g_focus_items[n];
     int cam = g_focus_cams[n];
+
+    /* (1398) 0x8c0a7146..0x8c0a7172, FUN_8c0a711c's head: pad key 2 held
+     * (FUN_8c08d910(pad, 2) -- the use key, E / A here) clears the hold
+     * 0x8c151888; while it is non-zero it counts down and the step counter
+     * 0x8c25ab94 does NOT advance.  The camera frame loads it with
+     * trunc(0.5 + 60 * G_8c147b38) = 60 (0x8c0a73c2..0x8c0a73d6): the
+     * close-up stands 60 frames longer unless the key cuts it short. */
+    if (g_focus_hold > 0) {
+        int key = g_input.keys[SDL_SCANCODE_E] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+        {   /* HH_FOCUS_SKIP_AT=<Bild>: Taste 2 ab diesem Bild gedrueckt (kopflos) */
+            const char *e = getenv("HH_FOCUS_SKIP_AT");
+            if (e && (long)kmyGetFrameCount() >= atol(e)) key = 1;
+        }
+        if (key) {
+            fprintf(stderr, "[focus] Haltezeit durch Taste 2 abgebrochen (%d Bilder uebrig)\n", g_focus_hold);
+            g_focus_hold = 0;
+        } else {
+            g_focus_hold--;
+            return;
+        }
+    }
 
     g_focus_frame++;
 
@@ -19137,6 +19166,7 @@ static void asb_focus_step_frame(void)
             if (g_focus_icon >= 0 && g_focus_icon != icon) use_prompt_hide(g_focus_icon, 0);
             g_focus_icon = icon;
             use_prompt_show(icon, NULL);                 /* 0x8c0a73bc FUN_8c08281a */
+            g_focus_hold = focus_hold_old() ? 0 : 60;    /* (1398) 0x8c0a73d6 */
         }
         return;
     }

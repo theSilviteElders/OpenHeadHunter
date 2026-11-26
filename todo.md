@@ -73645,3 +73645,20 @@ Regression 11/15/27: err=0.
 - Lauf um den Startplatz (−8851, 385), Radius 600: 26 Wandenden.
 - Die Stellen bei x ≈ −8810/−8716 (z 535..560) gehören zu einem **Pfeiler** von rund 50 Einheiten. An einem so kurzen Stück startet keine Deckung, denn der Start verlangt Seite 0 (FUN_8c111862, beide Seiten laufen weiter).
 - Eine Außenkante einer langen Wand in S05_LAB habe ich nicht gefunden. Für die Wandkamera an einer Außenkante ein anderes Level wählen (lange Gänge, z. B. HQ).
+
+## (1394) Wandkamera an einer Außenkante gemessen (offen aus (1259)): ROM-Abfrage und alter Weg geben dasselbe Bild; Deckungsfinder `HH_COVER_FIND`
+
+**Neu: `HH_COVER_FIND="<radius>[:<x>:<z>]"`** (`hero_wall.c`, einmal beim 300. Aufruf, Raster 50). Er meldet Stellen, an denen die Deckung starten kann (einseitige Wand 40 voraus in Achsrichtung, `wall_side()` = 0) und wo ein Schieben entlang der Wand innerhalb von 200 eine Außenkante erreicht (Wand noch da, Seite ≠ 0).
+
+**S05_LAB taugt nicht:** Die Korridorwand bei x ≈ −9141 ist auf Hüfthöhe durchbrochen (Treffer bei z −73, keiner bei −80, −180, 100). Jack rückt beim schnellen Umdrehen ((1030)) 10..15 Einheiten weiter, verliert die Wand im nächsten Takt und verlässt die Deckung („Wand zu Ende“). Dasselbe täte der ROM-Haltestrahl (0x8c111d98); ob er dort genauso abreißt, ist ungemessen.
+
+**S27_HQ_1 (Index 13):**
+- Der Finder findet eine lange Wand bei z ≈ 0 (Blick −z), x −12620..−12220, mit Kanten an beiden Enden.
+- Lauf `HH_HERO_GOTO=690:-12520:199:40:3.1416 HH_COVER_TEST=695:760 HH_COVER_SLIDE=40:120:l`:
+  - Deckung im Strahl 3, n = (0, 1). Die Spielerkamera geht 0 → 1 (Wandplatz 6, (786)).
+  - Jack schiebt bis x ≈ −12649 über die Kante bei −12620 und steht ab Bild 800.
+  - Mit `HH_PEEK_TEST`: „Spaehen: Ziel zu eng (Kugel 40)“, wie in (1281).
+- **Vergleich Bild 860** (`HH_SHOT_AT`), `HH_CAM_ROM=1` gegen `=0`: 59 von 921 600 Pixeln anders, also nur die FPS-Ziffer, wie in (1259). Beide Abfragen liefern auf dem Wandplatz dieselbe Kamera.
+- Bild: `docs/wallcam_hq1_1394.png`. Die Kamera steht dicht hinter Jack an der Kistenkante. Ob das dem Original entspricht, bleibt ein Bildvergleich für `docs/gemeinsam.md`.
+
+Damit ist der Punkt „Wandkamera nur mit gehaltenem Y, nicht gemessen“ aus (1259) erledigt. Regression 11/15/27: err=0.

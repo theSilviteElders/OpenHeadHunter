@@ -73662,3 +73662,5 @@ Regression 11/15/27: err=0.
 - Bild: `docs/wallcam_hq1_1394.png`. Die Kamera steht dicht hinter Jack an der Kistenkante. Ob das dem Original entspricht, bleibt ein Bildvergleich für `docs/gemeinsam.md`.
 
 Damit ist der Punkt „Wandkamera nur mit gehaltenem Y, nicht gemessen“ aus (1259) erledigt. Regression 11/15/27: err=0.
+
+**Nachtrag (1394):** Der zweite offene Punkt aus (1259), die Laufkollision des Helden, ist seit (1273) gebaut (FUN_8c044e1c, wandernde Kugel mit Gleiten) und in (1277) am Original bestätigt. Der Befund „Teststand (1033) hinter der Wand“ aus (1393) stand schon in (1281); (1393) bestätigt ihn nur erneut. (1259) ist damit ganz erledigt.

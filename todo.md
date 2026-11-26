@@ -73702,3 +73702,38 @@ Gefunden über die Arbeitsschlange von Balken 3 (`tools/progress_bars.py --verbo
 - B bei Bild 250 wirkungslos. `;` bei Bild 300 schreibt „slot 1 written: S65_MOVIE 'Aquadome'“, dann „Abblende“ und „Schwarzbild, wartet auf Disc 2“.
 - Bild `docs/disc_end_1395.png` (Bild 280): SAVE-Seite, „End of Disc / Please save your game“ oben rechts.
 - Balken 3: 453 → **454/619** (73,3 %), AGENTS.md neu erzeugt. Regression 11/15/27: err=0.
+
+## (1396) Aufheben im Port nachgeprüft (gemeinsam.md, todo (1365)): Tafel kam zu spät, Gegenstand blieb liegen; beides nach FUN_8c0a6e7c gebaut
+
+**Sonde:** neu `HH_USE_AT=<Bild>` in `game_main.c`: drückt E einmal ab diesem Bild, sobald die Benutzen-Geste läuft, und druckt das tatsächliche Bild. `HH_HERO_GOTO` druckt jetzt auch den Bildzähler.
+- In S22_GS (Index 12) läuft die Geste erst nach Funkspruch und Eingangsszene: E wirkt bei Bild ~3963.
+- Teststand für `item_grenade_gas_00` (26106, 560, 14466): **von Norden**, `HH_HERO_GOTO=2700:26106:560:14600:0`.
+- Von Süden (14330) ist die Sichtlinie verdeckt, und das Ziel wird −1. Das ist dieselbe Falle wie „Teststellung hinter der Wand“.
+
+**Befund vorher:**
+- Ereignis 6 (426) an S22_GS_AS → API[259] „Resonator Grenade“, Kamera 125. Die Nahansicht steht ~1 s.
+- Die Tafel unten links erschien aber erst NACH der Nahansicht und nur beim Ausblenden (Bild 21 = Teardown).
+- Danach bot die Geste die Granate weiter mit „A ACTION“ an.
+
+**ROM, FUN_8c0a6e7c, roh:**
+- **Kamerabild des Schritts** (0x8c0a71e0..0x8c0a73d6):
+  - Kamera an (FUN_8c032a72, sonst Gleitfahrt FUN_8c032cbc);
+  - **Held obj+3 = 0** (0x8c0a71fa, ausgeblendet);
+  - FUN_8c08f886(rec->id): kann der Gegenstand genommen werden? Wenn nein: Meldung über FUN_8c0a8600("font_big", …), Kamera zurück, Held an, Abbruch;
+  - sonst **FUN_8c08281a(Namenszeile 0x8c14db14 + id·128, id)**: die Tafel MIT Namen, ab hier sichtbar;
+  - 0x8c151888 = 60 (Leser nicht gesucht).
+- **Bild 21** (0x8c0a742a..): gutschreiben, Flagge Bank 0x50. Folgt ein weiterer Schritt, wird die Tafel sofort verborgen (0x8c0a74a4, FUN_8c082ab6(id, 0)).
+- **Teardown** (0x8c0a74f4..):
+  - Tafel mit Ausblendung weg, Kamera zurück, **Held obj+3 = 1**;
+  - für jedes Element `rec+8` (das lebende Objekt) **obj+3 = 0** (0x8c0a7562..0x8c0a758c): der aufgehobene Gegenstand verschwindet.
+
+**Gebaut** (`asb_api.c`, Fokusablauf): Tafel ab dem Kamerabild (`use_prompt_show`, Lebensdauer −1), Held währenddessen unsichtbar, Gegenstandsobjekte am Ende unsichtbar. Kontrollarm `HH_FOCUS_PROMPT_OLD=1`.
+- Nicht gebaut: die Abfrage FUN_8c08f886 samt Meldung „kein Platz“ und der 60er-Zähler 0x8c151888.
+
+**Gemessen:**
+- Bild 3980: Nahansicht mit Tafel „RESONATOR GRENADE“ und Symbol (`docs/pickup_plate_1396.png`).
+- „Element 7: Objekt 'item_grenade_gas_00' ausgeblendet“.
+- Bild 4100: kein „ACTION“ mehr, Jack wieder sichtbar.
+- Regression 11/15/27: err=0.
+
+Offen bleibt für `gemeinsam.md` nur noch der Zeitvergleich mit dem Original: Steht die Tafel dort auch schon während der Nahansicht?

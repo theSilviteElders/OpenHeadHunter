@@ -19037,6 +19037,31 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
  * lifetime has to outlast the whole sequence rather than one step. */
 #define ASB_FOCUS_PROMPT_LIFE  (ASB_FOCUS_ITEM_FRAME * ASB_FOCUS_MAX_STEPS)
 
+/* (1396) HH_FOCUS_PROMPT_OLD=1: the old timeline (plate raised at frame 21,
+ * hero and items untouched).  ROM, FUN_8c0a6e7c:
+ *   camera frame (0x8c0a71e0..0x8c0a73d6): camera on, hero obj+3 = 0
+ *     (hidden), FUN_8c08f886(rec->id) -- the item can be taken -- and then
+ *     FUN_8c08281a(name row, rec->id): the plate WITH its name, shown for
+ *     the rest of the step;
+ *   frame 21 (0x8c0a742a..): grant, bank-0x50 flag; a further step hides
+ *     the plate at once (FUN_8c082ab6(id, 0), 0x8c0a74a4);
+ *   teardown (0x8c0a74f4..): plate hidden with the fade, camera back,
+ *     hero obj+3 = 1, and every element's live object (rec+8) obj+3 = 0
+ *     (0x8c0a7562..0x8c0a758c) -- the picked-up item is gone. */
+static int focus_prompt_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FOCUS_PROMPT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static void focus_hero_visible(int on)
+{
+    int ps = asb_get_player_slot();
+    GameObject *h = ps >= 0 ? asb_resolve_obj(ps) : NULL;
+    if (!h) return;
+    if (on) h->flags |= OBJ_FLAG_VISIBLE; else h->flags &= ~OBJ_FLAG_VISIBLE;
+}
+
 /* Begin step `n`, or finish the sequence when there is none. */
 static void asb_focus_enter_step(int n)
 {
@@ -19046,6 +19071,18 @@ static void asb_focus_enter_step(int n)
          * 0x8c25ab90, player control back on, and -- API[260] only -- run the
          * door list. */
         if (g_focus_icon >= 0) use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
+        if (!focus_prompt_old()) {
+            focus_hero_visible(1);                       /* 0x8c0a7522 */
+            for (int i = 0; i < g_focus_count; i++) {    /* 0x8c0a7562..0x8c0a758c */
+                GameObject *io = asb_resolve_obj(agd_item_object_handle(g_focus_items[i]));
+                int ps = asb_get_player_slot();
+                if (io && (ps < 0 || io != asb_resolve_obj(ps))) {
+                    io->flags &= ~OBJ_FLAG_VISIBLE;
+                    fprintf(stderr, "[focus] Element %d: Objekt '%s' ausgeblendet (rec+8, obj+3 = 0)\n",
+                            g_focus_items[i], io->name);
+                }
+            }
+        }
         for (int i = 0; i < g_focus_door_count; i++)
             agd_door_move_reverse(g_focus_doors[i], 1);
         g_focus_door_count = 0;
@@ -19078,6 +19115,14 @@ static void asb_focus_step_frame(void)
     if (g_focus_frame == ASB_FOCUS_CAMERA_FRAME) {
         if (cam > 0) camera_slot_set_active(cam);
         player_control_set(0);
+        if (!focus_prompt_old()) {
+            focus_hero_visible(0);                       /* 0x8c0a71fa */
+            int q = 0, id = agd_item_record_type_id(idx, &q);
+            int icon = id > 0 ? id : idx;
+            if (g_focus_icon >= 0 && g_focus_icon != icon) use_prompt_hide(g_focus_icon, 0);
+            g_focus_icon = icon;
+            use_prompt_show(icon, NULL);                 /* 0x8c0a73bc FUN_8c08281a */
+        }
         return;
     }
     if (g_focus_frame != ASB_FOCUS_ITEM_FRAME) return;
@@ -19117,10 +19162,20 @@ static void asb_focus_step_frame(void)
      * Inventory.csv's rows, both of which are keyed by item type, not by
      * where a level happened to place the thing. */
     int icon = item_id > 0 ? item_id : idx;
+    if (!focus_prompt_old()) {
+        /* (1396) the plate is up since the camera frame; a further step
+         * takes it down at once (0x8c0a74a4, FUN_8c082ab6(id, 0)), the last
+         * one leaves it to the teardown's fade */
+        if (g_focus_step + 1 < g_focus_count && g_focus_icon >= 0) {
+            use_prompt_hide(g_focus_icon, 0);
+            g_focus_icon = -1;
+        }
+    } else {
     if (g_focus_icon >= 0 && g_focus_icon != icon)
         use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
     g_focus_icon = icon;
     use_prompt_show_timed(icon, NULL, ASB_FOCUS_PROMPT_LIFE);
+    }
 
     /* 0x8c0a7478: advance, and the counter resets for the next step. */
     asb_focus_enter_step(g_focus_step + 1);

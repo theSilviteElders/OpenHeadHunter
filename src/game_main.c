@@ -2659,7 +2659,7 @@ static int level_scene_update(float dt)
                     player->rot[1] = gyaw;
                     hero_turn_reset();                  /* (792) a teleport: forget the turn target */
                     player->phys_last_safe_valid = 0;
-                    fprintf(stderr, "[test] hero to (%.0f, %.0f, %.0f) yaw %.2f at frame %d\n", gx, gy, gz, gyaw, fr);
+                    fprintf(stderr, "[test] hero to (%.0f, %.0f, %.0f) yaw %.2f at frame %d (Bildzaehler %u)\n", gx, gy, gz, gyaw, fr, (unsigned)kmyGetFrameCount());
                 }
             }
             /* HH_WALK_TEST=1: hold W from frame 150 to 450 (headless
@@ -3019,6 +3019,15 @@ static int level_scene_update(float dt)
             if (hero_sim && !crate_owned && !bike_owned) {
                 static int e_prev = 0;
                 int e_now = g_input.keys[SDL_SCANCODE_E] ? 1 : 0;
+                {   /* HH_USE_AT=<Bild>: E in diesem Bild druecken (kopflos) */
+                    static int ua_done = 0;
+                    const char *ua = getenv("HH_USE_AT");
+                    if (ua && !ua_done && (long)kmyGetFrameCount() >= atol(ua)) {
+                        ua_done = 1;
+                        e_now = 1; e_prev = 0;
+                        fprintf(stderr, "[test] E bei Bild %u (ab %ld verlangt)\n", (unsigned)kmyGetFrameCount(), atol(ua));
+                    }
+                }
                 obj_use_tick(player);
                 if (e_now && !e_prev) obj_use_press();
                 e_prev = e_now;

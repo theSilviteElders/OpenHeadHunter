@@ -73979,3 +73979,19 @@ docs/durchspiel.md: 30 von 54 Leveln mit bestätigtem Übergang. Regression 11/1
 - Regression 11/15/27: err=0.
 
 docs/durchspiel.md: 35 von 54 Leveln mit bestätigtem Übergang.
+
+## (1408) Dritter Port-Fehler am Starttor: Levelwechsel in ein Archiv ohne .ASW behielt die alte Welt; Torlauf vollständig, Durchspiel-Liste 41/54
+
+**Rest des Torlaufs aus (1407):** 42 Proben, diesmal 3 gleichzeitig. Ein `headhunter` belegt ≈ 4,6 GB RAM (gemessen nach 60 s); sechs gleichzeitig waren ≈ 28 GB, daher der Abbruch. Neu gewechselt: S31/S36/S52_FA 161/163 → *_AP_OUT, S36/S47/S52_AP_OUT 161 → *_FA, S36/S47/S52_BA 161 → *_AP_OUT und 151/171 → *_FA.
+
+**Befund:** Nach der Ankunft in S31_FA, S36_FA oder S47_FA (über Tor oder BA-Ausgang) stand `[death] kein GBSP-Boden unter Jack (18204, -53, -44432)`, danach Hauptmenü. Mit `HH_GBSP_SENTINEL_OLD=1` war es genauso, (1407) ist also nicht die Ursache; der Direktstart von S36_FA lief ohne Tod.
+- Ursache: `[asb] load_static_asw: script wants 'FACTORYAREA.ASW', loaded is 'F_HILLS.ASW'`. Die FA-Archive haben kein eigenes .ASW (die Welt liegt in FACTORYAREA.AHF). Der Levelwechsel in game_main.c leert die Objekte, lädt aber nichts nach, und Pfad und GBSP-Boden des vorigen Levels bleiben stehen. API[56] meldete nur die Abweichung, und `place_player_on_floor` suchte auf dem Flughafenboden.
+- Beim Direktstart ist noch nichts geladen, deshalb lud API[56] dort nach („the archive had none“).
+
+**Gebaut (asb_api.c, API[56]):**
+- Liegt das geladene .ASW nicht im aktuellen Archiv, ist es ein Rest des vorigen Levels; es wird wie „das Archiv hatte keins“ behandelt und ersetzt. `HH_ASW_STALE_OLD=1` = alt.
+- Nebenbefund: Die Meldegrenze `if (logged >= 8) return;` stand vor dem Laden; ab dem neunten Aufruf einer Sitzung lud API[56] gar nichts mehr. Jetzt begrenzt sie nur die Meldungen.
+
+**Gemessen:** Die sechs Fälle S31/S36/S47_AP_OUT 161 und S36_BA 151/171, S47_BA 151 kommen an (`FACTORYAREA.ASW loaded now`, `GBSP ground at Y -352`), ohne Tod und ohne Hauptmenü. Regression 11/15/27: err=0.
+
+docs/durchspiel.md: 41 von 54 Leveln mit bestätigtem Übergang. Ohne Bestätigung: S22_GS, S27_HQ_1/2, S28_30_HQ_4, MALL_SEWER, MALL_GAR, SXX_MALL_SEWER, BANK, S48_HQ_1/2/3, BOMB_SEWER_4/6.

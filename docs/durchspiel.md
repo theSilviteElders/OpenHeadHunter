@@ -28,9 +28,9 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 15 | 14 | S27_HQ_2 | zu Fuß | ✔ | – | S27_HQ_1/3 | offen | offen |
 | 16 | 15 | S27_HQ_3 | zu Fuß | ✔ | – | S28_30_HQ_4, S27_HQ_1/2 | ✔ kopflos: Tür 15 → S28_30_HQ_4 | offen |
 | 17 | 16 | S28_30_HQ_4 | zu Fuß | ✔ | – | S31_FA | offen | offen |
-| 18 | 59 | S31_FA | Motorrad | ✔ | – | S31_AP_OUT, LEILA_Office | offen | offen |
+| 18 | 59 | S31_FA | Motorrad | ✔ | – | S31_AP_OUT, LEILA_Office | ✔ kopflos: Tor Zone 161/163 → S31_AP_OUT; LEILA erst mit Punkteziel | offen |
 | 19 | 58 | S31_AP_OUT | Motorrad (Ankunft) | ✔ | – | S31_FA | ✔ kopflos: Tor Zone 161 → S31_FA | offen |
-| 20 | 62 | S36_FA | Motorrad | ✔ | – | S36_AP_OUT, S37_39_MALL_SEWER, ANGELA_F1, LEILA_Office | offen | offen |
+| 20 | 62 | S36_FA | Motorrad | ✔ | – | S36_AP_OUT, S37_39_MALL_SEWER, ANGELA_F1, LEILA_Office | ✔ kopflos: Tor Zone 161/163 → S36_AP_OUT | offen |
 | 21 | 60 | S36_AP_OUT | Motorrad (Ankunft) | ✔ | – | S36_BA, ANGELA_F1 | ✔ kopflos: Zone 100 → ANGELA_F1 | offen |
 | 22 | 61 | S36_BA | Motorrad | ✔ | – | S37_39_MALL_SEWER | ✔ kopflos: Zone 253 → MALL_SEWER (nur mit Flagge 134:0) | offen |
 | 23 | 20 | S37_39_MALL_SEWER | zu Fuß | ✔ | – | MALL_GAR, MALL_BAS(_B) | offen | offen |
@@ -47,8 +47,8 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 34 | 67 | S37_39_MALL_STAIRS_B | zu Fuß | ✔ | – | MALL_SF_B, MALL_MF, … | ✔ kopflos: Türen 02/03 → MALL_MF/BAS_B | offen |
 | 35 | 80 | SXX_MALL_SEWER | zu Fuß | ✔ | – | S41_46_BANK | offen | offen |
 | 36 | 24 | S41_46_BANK | zu Fuß | ✔ | – | S47_BA | offen | offen |
-| 37 | 69 | S47_BA | Motorrad | ✔ | – | S47_AP_OUT, LEILA_Office | offen | offen |
-| 38 | 68 | S47_AP_OUT | Motorrad (Ankunft) | ✔ | – | S47_FA | offen | offen |
+| 37 | 69 | S47_BA | Motorrad | ✔ | – | S47_AP_OUT, LEILA_Office | ✔ kopflos: Tor Zone 161 → S47_AP_OUT, Zone 151/171 → S47_FA | offen |
+| 38 | 68 | S47_AP_OUT | Motorrad (Ankunft) | ✔ | – | S47_FA | ✔ kopflos: Tor Zone 161 → S47_FA | offen |
 | 39 | 25 | S47_FA | Motorrad | ✔ | – | S48_HQ_1, S47_AP_OUT, LEILA_Office | ✔ kopflos: Zone 104 → S48_HQ_1 (nur mit Flagge 134:13) | offen |
 | 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | offen | offen |
 | 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
@@ -57,13 +57,13 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | offen |
 | 45 | 78 | S52_FA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/4/5/6 | ✔ kopflos: Zone 251 → Bomb_Sewer_1 (Schritt 1) | offen |
 | 46 | 30 | S52_BOMB_SEWER_1 | zu Fuß | ✔ | – | S52_FA | ✔ kopflos: ActionObject → S52_FA | offen |
-| 47 | 72 | S52_BA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/2/3 | offen | offen |
+| 47 | 72 | S52_BA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/2/3 | ✔ kopflos: Tor Zone 161 → S52_AP_OUT, Zone 151/171 → S52_FA | offen |
 | 48 | 73 | S52_BOMB_SEWER_2 | zu Fuß | ✔ | – | S52_BA | ✔ kopflos: ActionObject → S52_BA | offen |
 | 49 | 74 | S52_BOMB_SEWER_3 | zu Fuß | ✔ | – | S52_BA | ✔ kopflos: ActionObject → S52_BA | offen |
 | 50 | 75 | S52_BOMB_SEWER_4 | zu Fuß | ✔ | – | S52_FA | offen | offen |
 | 51 | 76 | S52_BOMB_SEWER_5 | zu Fuß | ✔ | – | S52_FA | ✔ kopflos: ActionObject → S52_FA | offen |
 | 52 | 77 | S52_BOMB_SEWER_6 | zu Fuß | ✔ | – | S65_MOVIE, S52_FA | offen | offen |
-| 53 | 71 | S52_AP_OUT | Motorrad (Ankunft) | ✔ | – | S52_FA | offen | offen |
+| 53 | 71 | S52_AP_OUT | Motorrad (Ankunft) | ✔ | – | S52_FA | ✔ kopflos: Tor Zone 161 → S52_FA | offen |
 | 54 | 79 | S65_MOVIE | Film/Szene | ✔ | – | Disc-Ende (API[596]) | ✔ Disc-Ende (1395) | offen |
 
 ## Lizenztests (über LEILA_OFFICE / VR-Menü)
@@ -104,12 +104,13 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
   - **S52-Bomben** (API[455] = Schritt): FA 251/254/253/250 → Sewer 1/4/5/6 bei Schritt 1/4/5/6, BA 252/253 → Sewer 2/3 bei Schritt 2/3. Kopflos ist der Schritt 0 bzw. 1, darum ging nur Sewer 1. Den Schritt tragen API[458]/[459] über die Levelwechsel (nummerierte Flaggen 4–6, Tor (0xbc,0)); die Kette ist nur durchgespielt prüfbar.
   - **Flaggen:** S47_FA Zone 104 braucht (134,13), S36_BA Zone 253 braucht (134,0); mit `HH_CONDFLAG` gesetzt wechseln beide.
   - **Zone 103 → *_AP_OUT** (S21/26/31/36/47_FA, S47_BA) und **Zone 3 → *_FA** (S21/26/47/52_AP_OUT): Diese Zonen gibt es in den Triggerbäumen nicht (FactoryArea 41 Zonen, F_HILLS 15 Zonen; auch kein Blatt ohne bestätigten Punkt, `HH_ZONE_LIST_RAW=1`). Ereignis 9 hat nur diesen einen Erzeuger (`tools/asb_event_catalog.py`: ROM 1, ASB 0, PPF 0), die Zweige sind also tot. **(1407)** Der echte Weg zwischen Flughafen und FA ist das **Starttor** (API[518] → API[516] mit Szenenname): Zone 161 in *_AP_OUT, Zone 161/163 in *_FA.
-- **(1407) Starttore:** Zwei Port-Fehler verhinderten die Probe. (1) Der GBSP-Wächterknoten `count-1` war kein leeres Blatt, der Radprofil-Abstieg lief im Kreis und das Spiel fror ein. (2) Der Szenenname kommt aus einer Skriptvariable und verlor beim STORE die obere Zeigerhälfte. Nach beiden Korrekturen: 37 von 79 Torproben gelaufen, dann wegen Speichermangel abgebrochen. Gewechselt: S14/S21/S26/S31_AP_OUT Zone 161 → *_FA; S14/S21/S26/S47_FA Zone 161 und 163 → *_AP_OUT. Die Zonen 151/153/155/171/174/181 (Rennen 150/151/170/171/216) öffnen kopflos nichts. Nicht gelaufen: S31_AP_OUT 151, S31/S36/S52_FA, S36/S47/S52_AP_OUT, S36/S47/S52_BA.
+- **(1407) Starttore:** Zwei Port-Fehler verhinderten die Probe. (1) Der GBSP-Wächterknoten `count-1` war kein leeres Blatt, der Radprofil-Abstieg lief im Kreis und das Spiel fror ein. (2) Der Szenenname kommt aus einer Skriptvariable und verlor beim STORE die obere Zeigerhälfte. Nach beiden Korrekturen alle 79 Torproben (37, Abbruch wegen Speichermangel, ein `headhunter` belegt ≈ 4,6 GB; Rest mit 3 parallel). Gewechselt: S14/S21/S26/S31_AP_OUT Zone 161 → *_FA; S14/S21/S26/S47_FA Zone 161 und 163 → *_AP_OUT. Die Zonen 151/153/155/171/174/181 (Rennen 150/151/170/171/216) öffnen kopflos nichts. Dazu S31/S36/S52_FA 161/163 → *_AP_OUT, S36/S47/S52_AP_OUT 161 → *_FA, S36/S47/S52_BA 161 → *_AP_OUT und 151/171 → *_FA.
+  - **Dritter Port-Fehler:** Nach der Ankunft in S31/S36/S47_FA fiel Jack ins Leere und das Spiel ging ins Hauptmenü. Das FA-Archiv hat kein eigenes .ASW; der Levelwechsel ließ F_HILLS samt GBSP-Boden des Flughafens stehen, und API[56] hielt die Welt für geladen. Jetzt wird ein .ASW, das nicht im aktuellen Archiv liegt, ersetzt (`HH_ASW_STALE_OLD=1` = alt). Nach der Korrektur kommen alle sechs Fälle ohne Tod an.
 - **Nicht geprüft:** Ausgänge, die an Bedingungen hängen (Ziel erfüllt, Schlüssel, Flagge). Eine Tür ohne Wechsel ist also kein Fehler.
 
 ## Zusammenfassung der Vorprüfung
 
 - **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
 - **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
-- **Übergang kopflos bestätigt:** 35 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
+- **Übergang kopflos bestätigt:** 41 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
 - **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

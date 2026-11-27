@@ -73995,3 +73995,20 @@ docs/durchspiel.md: 35 von 54 Leveln mit bestätigtem Übergang.
 **Gemessen:** Die sechs Fälle S31/S36/S47_AP_OUT 161 und S36_BA 151/171, S47_BA 151 kommen an (`FACTORYAREA.ASW loaded now`, `GBSP ground at Y -352`), ohne Tod und ohne Hauptmenü. Regression 11/15/27: err=0.
 
 docs/durchspiel.md: 41 von 54 Leveln mit bestätigtem Übergang. Ohne Bestätigung: S22_GS, S27_HQ_1/2, S28_30_HQ_4, MALL_SEWER, MALL_GAR, SXX_MALL_SEWER, BANK, S48_HQ_1/2/3, BOMB_SEWER_4/6.
+
+## (1409) Jack_Wet als Held: Outfit-Tausch für jedes vollständige Jack-Modell (zwei Jacks, keine Aktionsclips); S28_30_HQ_4 und BOMB_SEWER_4 bestätigt, 43/54
+
+**Anlass:** Bedingungen der 13 noch offenen Ausgänge gelesen (`.claude/work/exit_cond.py`).
+- **S52_BOMB_SEWER_4:** Zone 10 → S52_FA ohne Bedingung. Probe (`HH_ZONE_GOTO=600:10`): Wechsel sofort. Die Zonenprobe (1403) hatte den Fall in der Jobliste, aber kein Ergebnis abgelegt.
+- **S28_30_HQ_4:** Ausgang = Ereignis 15 mit `API[344] == 1` (Tür-Nr. 1) → S31_FA. Der Ereignis-6-Handler öffnet Tür 1 nur mit Flagge (96,16), sonst kommt die Meldung API[351]. Mit `HH_CONDFLAG=96:16` an Objekt 254: `[hero_action] Clip OPEN_DOOR_ONE fehlt -- abgelehnt`. Das Ereignis kam trotzdem über den Ersatzweg, und der Level wechselte.
+
+**Befund:** Der Held war `OBJECT\Jack\Jack_Wet.AOB` mit **2 Clips**. Die Outfit-Übernahme aus (1173) griff nur bei Namen auf „Jack.AOB“; Jack_Wet fiel in den Zweig „Objekt direkt übernehmen“. Damit fehlten alle Heldenaktionen (Tür, Aufheben, Leiter), und der Platzhalter mit den 124 Clips blieb sichtbar daneben stehen: **zwei Jacks** im Bild (docs/hq4_wet_1409_alt.png). In den 90-s-Läufen aller Archive fiel nur dieser eine Fall durch (45 × Platzhalter, 23 × JackOnBike, 1 × Jack_Wet).
+
+**Gebaut (asb_api.c, API[241]):** Jedes vollständige Jack-Modell gilt als Outfit: Dateiname beginnt mit „Jack“, nicht OnBike, nicht HalfAction, ≥ 1000 Ecken. Das Modell kommt auf den Platzhalter, der seine Clips behält. `HH_OUTFIT_ANY_OLD=1` = alt. Die Ablehnungsmeldung in hero_action.c nennt jetzt Held und Clipzahl.
+
+**Gemessen:**
+- Ein Jack im nassen Outfit, aufrecht (docs/hq4_wet_1409_neu.png).
+- `[hero_action] Modus 2 OPEN_DOOR_ONE`, Ereignis 0x0f an Objekt 254, Wechsel nach S31_FA (mit Flagge 96:16).
+- Regression 11/15/27: err=0.
+
+docs/durchspiel.md: 43 von 54.

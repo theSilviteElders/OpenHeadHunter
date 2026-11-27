@@ -73938,3 +73938,22 @@ Findet sich keine, meldet die Probe „kein Standplatz“ und setzt Jack nicht a
 - Mit Bild 3950: 10 von 13 Türen getroffen, kein Ausgang, wie erwartet (S22 endet über S23_MOVIE). Die übrigen sind meist Wanddekor (Bilder in ANGELA_F1).
 
 **`docs/durchspiel.md`:** 24 von 54 Übergängen bestätigt.
+
+## (1406) Wegprobe Motorradstrecken: 7 Ausgänge kopflos bestätigt, Durchspiel-Liste 30/54
+
+**Frage:** Wie verlassen die Motorradlevel (FA/BA/AP_OUT) ihr Gebiet, und lässt sich das ohne Fenster prüfen?
+
+**Gelesen** (`.claude/work/bike_exit_cond.py` über alle API[229]-Aufrufe der Motorradskripte): Alle Ausgänge hängen an Ereignis 9 (Triggerzone). Muster vor fast jedem Wechsel: `API[212] < 0,1` (Tempo), `API[346]` Hinweissymbol, `API[92](2)` Bestätigen, dann `API[234]`/`API[229]`. Zusatzbedingungen: Zone 106 → LEILA_Office mit `API[109]` (Punkteziel erreicht); S47_FA Zone 104 mit Flagge (134,13); S36_BA Zone 253 mit (134,0); S52-Bombenausgänge mit `API[455] == n` (Schritt 1..6).
+
+**Gebaut (nur Testgeschirr, kein Spielverhalten):**
+- `HH_CONFIRM_FROM=<Bild>` (asb_api.c, API[92] Taste 2): ab diesem Bild 4 Bilder gedrückt, 4 los, damit die Flanke wiederholt kommt.
+- `HH_BIKE_TEST=10` (bike.c): kein Gas, Dauerbremse. Erst hatte ich 7 genommen; das ist aber der Testautopilot aus (914), darum 10. Der erste Gesamtlauf fuhr deshalb mit Autopilot; er wurde vollständig wiederholt.
+- `HH_ZONE_LIST_RAW=1` (asb_api.c): zusätzlich jede Blattzone ohne bestätigten Mittelpunkt.
+
+**Gemessen** (28 Proben, `HH_ZONE_GOTO=600:<zone>:3000:120000`, Gegner aus):
+- Wechsel: S21_FA 105 → S22_GS, S21_FA 104 → S27_HQ_1, S26_FA 104 → S27_HQ_1, S36_AP_OUT 100 → ANGELA_F1, S52_FA 251 → S52_Bomb_Sewer_1; mit `HH_CONDFLAG` S47_FA 104 → S48_HQ_1 (134:13) und S36_BA 253 → S37_39_MALL_SEWER (134:0).
+- Ohne Wechsel, wie vom Skript verlangt: alle Zone-106-Ausgänge (Punkteziel fehlt), S52-Bomben 2–6 (Schritt passt nicht).
+- S21_FA 105 löste mit Bremse ab Bild 600 nur einmal von zwei Malen aus: Das Rad rollte aus der Zone, bevor es stand. Mit Dauerbremse zuverlässig.
+- **Zone 103 → *_AP_OUT** und **Zone 3 → *_FA** gibt es in den Triggerbäumen nicht (FactoryArea 41 Zonen, F_HILLS 15; `HH_ZONE_LIST_RAW` findet auch keine unbestätigten Blätter). Offen, ob ein anderer Erzeuger Ereignis 9 mit diesen Werten schickt; nicht geraten.
+
+docs/durchspiel.md: 30 von 54 Leveln mit bestätigtem Übergang. Regression 11/15/27: err=0.

@@ -192,6 +192,29 @@ void obj_use_tick(const GameObject *hero)
                     float px = o->pos[0] + dx / l * ud, pz = o->pos[2] + dz / l * ud, gy = o->pos[1];
                     int surf;
                     if (!asw_ground_probe(px, o->pos[1] + 200.0f, pz, &gy, &surf)) gy = o->pos[1];
+                    {   /* (1405) acht Richtungen: statischer Boden (ohne Huellen) nahe der
+                         * Objekthoehe und freie Sicht; die erste passende gewinnt */
+                        float a0 = atan2f(dx, dz);
+                        int found = 0, tree = 1;
+                        for (int k = 0; k < 8; k++) {
+                            float a = a0 + (float)k * 0.785398f;
+                            float cx = o->pos[0] + sinf(a) * ud, cz = o->pos[2] + cosf(a) * ud, cy;
+                            int rr = asw_ground_probe_tree(cx, o->pos[1] + 150.0f, cz, &cy, &surf);
+                            if (getenv("HH_USE_GOTO_TRACE")) fprintf(stderr, "[use-goto] Richtung %d: rr=%d y=%.0f (Objekt %.0f)\n", k, rr, rr > 0 ? cy : 0.0f, o->pos[1]);
+                            if (rr == -1) { tree = 0; break; }        /* kein Baum: alter Weg */
+                            if (!rr || fabsf(cy - o->pos[1]) > 250.0f) continue;
+                            GameObject t = *h; t.pos[0] = cx; t.pos[1] = cy; t.pos[2] = cz;
+                            if (!line_of_sight(&t, o)) continue;
+                            px = cx; pz = cz; gy = cy; found = 1;
+                            fprintf(stderr, "[use-goto] Richtung %d gewaehlt\n", k);
+                            break;
+                        }
+                        if (tree && !found) {
+                            fprintf(stderr, "[use-goto] Objekt %d '%s': kein Standplatz (kein statischer Boden mit Sicht)\n", uo, o->name);
+                            st = 2;
+                        }
+                    }
+                    if (st == 2) goto use_goto_done;
                     obj_set_pos(h, px, gy, pz);
                     h->rot[1] = atan2f(o->pos[0] - px, o->pos[2] - pz) + 3.14159265f;
                     hero_turn_reset();
@@ -199,6 +222,7 @@ void obj_use_tick(const GameObject *hero)
                     fprintf(stderr, "[use-goto] Objekt %d '%s': Held nach (%.0f, %.0f, %.0f), Bild %ld\n",
                             uo, o->name, px, gy, pz, fr0);
                 }
+                use_goto_done: ;
             } else if ((long)kmyGetFrameCount() >= fr0 + 20) {
                 st = 2;
                 fprintf(stderr, "[use-goto] E: Ziel %d (gewuenscht %d)\n", g_target, uo);

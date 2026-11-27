@@ -26,7 +26,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | offen | offen |
 | 14 | 13 | S27_HQ_1 | zu Fuß | ✔ | – | S27_HQ_2/3, S21_FA | offen | offen |
 | 15 | 14 | S27_HQ_2 | zu Fuß | ✔ | – | S27_HQ_1/3 | offen | offen |
-| 16 | 15 | S27_HQ_3 | zu Fuß | ✔ | – | S28_30_HQ_4, S27_HQ_1/2 | offen | offen |
+| 16 | 15 | S27_HQ_3 | zu Fuß | ✔ | – | S28_30_HQ_4, S27_HQ_1/2 | ✔ kopflos: Tür 15 → S28_30_HQ_4 | offen |
 | 17 | 16 | S28_30_HQ_4 | zu Fuß | ✔ | – | S31_FA | offen | offen |
 | 18 | 59 | S31_FA | Motorrad | ✔ | – | S31_AP_OUT, LEILA_Office | offen | offen |
 | 19 | 58 | S31_AP_OUT | Motorrad (Ankunft) | ✔ | – | S31_FA | offen | offen |
@@ -98,11 +98,12 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
   - 26 Ausgänge bestätigt, in der Tabelle oben eingetragen.
   - 45-mal fand die Geste vom Standplatz kein Ziel; diese Objekte sind ungeprüft, nicht durchgefallen.
 - **37 Tode**, alle „kein GBSP-Boden“: Der Standplatz der Probe lag über einem Schacht oder Aufzug. Stichprobe S27_HQ_2 Objekt 418: Jack fiel schon vor dem Tastendruck. Das ist ein Artefakt der Probe.
+- **(1405) Wiederholung** der 103 offenen Fälle mit acht Richtungen (statischer Boden nahe der Objekthöhe, freie Sicht): keine Tode mehr, 37-mal „kein Standplatz“ (Objekt im Aufzugsschacht), neuer Ausgang S27_HQ_3 Tür 15 → S28_30_HQ_4. In S22 greift die Geste erst nach der Eingangsszene (Probe ab Bild 3950): 10 von 13 Türen getroffen, kein Ausgang, wie erwartet (S22 endet über S23_MOVIE).
 - **Nicht geprüft:** Ausgänge, die an Bedingungen hängen (Ziel erfüllt, Schlüssel, Flagge). Eine Tür ohne Wechsel ist also kein Fehler.
 
 ## Zusammenfassung der Vorprüfung
 
 - **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
 - **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
-- **Übergang kopflos bestätigt:** 23 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
+- **Übergang kopflos bestätigt:** 24 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
 - **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

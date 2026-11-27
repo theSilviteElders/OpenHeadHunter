@@ -24,8 +24,8 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | offen |
 | 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 104 → S27_HQ_1 | offen |
 | 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | ✔ kopflos: Tor Zone 161 → S26_FA | offen |
-| 14 | 13 | S27_HQ_1 | zu Fuß | ✔ | – | S27_HQ_2/3, S21_FA | offen | offen |
-| 15 | 14 | S27_HQ_2 | zu Fuß | ✔ | – | S27_HQ_1/3 | offen | offen |
+| 14 | 13 | S27_HQ_1 | zu Fuß | ✔ | – | S27_HQ_2/3, S21_FA | ✔ kopflos: Aufzug (Objekt 319) → S27_HQ_2, nur mit Flagge (96,12) | offen |
+| 15 | 14 | S27_HQ_2 | zu Fuß | ✔ | – | S27_HQ_1/3 | ✔ kopflos: Aufzug (Objekt 407) → S27_HQ_1 (runter) / S27_HQ_3 (hoch) | offen |
 | 16 | 15 | S27_HQ_3 | zu Fuß | ✔ | – | S28_30_HQ_4, S27_HQ_1/2 | ✔ kopflos: Tür 15 → S28_30_HQ_4 | offen |
 | 17 | 16 | S28_30_HQ_4 | zu Fuß | ✔ | – | S31_FA | ✔ kopflos: Tür 254 (Tür-Nr. 1) → S31_FA, nur mit Flagge (96,16) | offen |
 | 18 | 59 | S31_FA | Motorrad | ✔ | – | S31_AP_OUT, LEILA_Office | ✔ kopflos: Tor Zone 161/163 → S31_AP_OUT; LEILA erst mit Punkteziel | offen |
@@ -52,7 +52,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 39 | 25 | S47_FA | Motorrad | ✔ | – | S48_HQ_1, S47_AP_OUT, LEILA_Office | ✔ kopflos: Zone 104 → S48_HQ_1 (nur mit Flagge 134:13) | offen |
 | 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | offen | offen |
 | 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
-| 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | offen | offen |
+| 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | ✔ kopflos: Aufzug (Objekt 566) → S48_HQ_2, nur mit Flagge (96,36) | offen |
 | 43 | 27 | S48_HQ_2 | zu Fuß | ✔ | – | S48_HQ_3 | offen | offen |
 | 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | offen |
 | 45 | 78 | S52_FA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/4/5/6 | ✔ kopflos: Zone 251 → Bomb_Sewer_1 (Schritt 1) | offen |
@@ -91,7 +91,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 
 7 BEACHAREA, 8 FACTORYAREA, 9 RACE (gemeinsame Gebiete der Motorradstrecken), 31 5060HZ (Menü). Index 7 starb untätig und ging ins Hauptmenü; als eigenes Level aber nicht spielbar.
 
-## Kopflose Wegproben (todo (1403)–(1409))
+## Kopflose Wegproben (todo (1403)–(1410))
 
 - **Zonen** (`HH_ZONE_GOTO`): Jack direkt in jede Ereignis-9-Zone der Fußlevel, 137 Proben. Ausgänge über Zonen sind selten: S01_04 Zone 1, MALL_SEWER_B Zone 100.
 - **Türen, Aufzüge, Schalter** (`HH_USE_GOTO`): Jack vor jedes benutzbare Objekt, dann E; 258 Proben, Gegner aus.
@@ -107,11 +107,12 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 - **(1407) Starttore:** Zwei Port-Fehler verhinderten die Probe. (1) Der GBSP-Wächterknoten `count-1` war kein leeres Blatt, der Radprofil-Abstieg lief im Kreis und das Spiel fror ein. (2) Der Szenenname kommt aus einer Skriptvariable und verlor beim STORE die obere Zeigerhälfte. Nach beiden Korrekturen alle 79 Torproben (37, Abbruch wegen Speichermangel, ein `headhunter` belegt ≈ 4,6 GB; Rest mit 3 parallel). Gewechselt: S14/S21/S26/S31_AP_OUT Zone 161 → *_FA; S14/S21/S26/S47_FA Zone 161 und 163 → *_AP_OUT. Die Zonen 151/153/155/171/174/181 (Rennen 150/151/170/171/216) öffnen kopflos nichts. Dazu S31/S36/S52_FA 161/163 → *_AP_OUT, S36/S47/S52_AP_OUT 161 → *_FA, S36/S47/S52_BA 161 → *_AP_OUT und 151/171 → *_FA.
   - **Dritter Port-Fehler:** Nach der Ankunft in S31/S36/S47_FA fiel Jack ins Leere und das Spiel ging ins Hauptmenü. Das FA-Archiv hat kein eigenes .ASW; der Levelwechsel ließ F_HILLS samt GBSP-Boden des Flughafens stehen, und API[56] hielt die Welt für geladen. Jetzt wird ein .ASW, das nicht im aktuellen Archiv liegt, ersetzt (`HH_ASW_STALE_OLD=1` = alt). Nach der Korrektur kommen alle sechs Fälle ohne Tod an.
 - **(1409) Fußlevel-Nachlese:** S52_BOMB_SEWER_4 Zone 10 → S52_FA wechselt sofort (die Zonenprobe (1403) hatte den Fall in der Jobliste, aber kein Ergebnis abgelegt). S28_30_HQ_4: Ausgang ist Ereignis 15 an Tür-Nr. 1 (Objekt 254) und braucht Flagge (96,16). Dabei gefunden: Der Held war dort das übernommene Modell Jack_Wet mit 2 Clips, ohne Türanimation, und daneben stand ein zweiter Jack (Bilder `hq4_wet_1409_alt.png` / `_neu.png`).
+- **(1410) Aufzüge** (`HH_USE_GOTO` + `HH_IMODE_KEYS="....u....c"` bzw. `d`): Das Stockwerksmenü (API[472], „Go to which floor?“) liest die Taste über interaction_mode, nicht über API[92]; `HH_IMODE_KEYS` bedient es. S27_HQ_2 → HQ_1/HQ_3 ohne Bedingung; S27_HQ_1 → HQ_2 mit (96,12); S48_HQ_3 → S48_HQ_2 mit (96,36). S48_HQ_2 öffnet das Menü an keinem der 17 Objekte, auch mit (96,36): Das Skript prüft vorher die Zustandsvariable A20 == 10 (Spielfortschritt).
 - **Nicht geprüft:** Ausgänge, die an Bedingungen hängen (Ziel erfüllt, Schlüssel, Flagge). Eine Tür ohne Wechsel ist also kein Fehler.
 
 ## Zusammenfassung der Vorprüfung
 
 - **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
 - **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
-- **Übergang kopflos bestätigt:** 43 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
+- **Übergang kopflos bestätigt:** 46 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
 - **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

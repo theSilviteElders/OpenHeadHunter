@@ -74012,3 +74012,13 @@ docs/durchspiel.md: 41 von 54 Leveln mit bestätigtem Übergang. Ohne Bestätigu
 - Regression 11/15/27: err=0.
 
 docs/durchspiel.md: 43 von 54.
+
+## (1410) Wegprobe Aufzüge: Stockwerksmenü über HH_IMODE_KEYS; S27_HQ_1/2 und S48_HQ_3 bestätigt, 46/54
+
+**Gemessen** (kein Code geändert): Die Aufzugsgeräte lösen API[472] aus, das Menü „Go to which floor?“ (interaction_mode, 3 Etagen). Es liest die Bestätigung selbst und nicht über API[92], darum wirkt `HH_CONFIRM_FROM` dort nicht. Die vorhandene Testfolge `HH_IMODE_KEYS` (ein Zeichen je Bild) bedient es.
+- S27_HQ_2, Objekt 407, Start Etage 2: `....d....c` → S27_HQ_1, `....u....c` bzw. `r` → S27_HQ_3.
+- S27_HQ_1, Objekt 319: Menü nur mit Flagge (96,12) (`HH_CONDFLAG=96:12`), dann → S27_HQ_2 (passt zu (1053)).
+- S48_HQ_3, Objekt 566: Menü nur mit (96,36), `d` → S48_HQ_2.
+- S48_HQ_2: kein Menü an allen 17 Objekten, auch mit (96,36). Der Handler prüft vorher `A20 == 10`, eine Zustandsvariable des Skripts; offen für das gemeinsame Spielen.
+
+docs/durchspiel.md: 46 von 54. Ohne Bestätigung: S22_GS, MALL_SEWER, MALL_GAR, SXX_MALL_SEWER, BANK, S48_HQ_1/2, BOMB_SEWER_6.

@@ -182,6 +182,28 @@ static const char *asb_pop_str(asb_script_t *s)
     const char *p = (const char *)asb_pop_ref(s);
     if (!p || !s) return NULL;        /* siehe asb_pop_int in asb_vm.c */
     if (asb_ref_in_script(s, p, 1)) return p;
+    {   /* (1407) Ein Verweis, den das Skript per STORE in eine 4-Byte-Variable
+         * gelegt und per DEREF_INT zurueckgeholt hat, kommt hier nur mit den
+         * UNTEREN 32 Bit an (auf der DC ist das der ganze Zeiger; S14_AP_OUT:
+         * `ADDR_B 0; ADDR_A 52; STORE` ... `ADDR_A 52; DEREF_INT; API[516]`).
+         * Die obere Haelfte von den Bloecken des Skripts selbst nehmen und nur
+         * annehmen, was dann wirklich in einem davon liegt.
+         * HH_REF32_OLD=1 = alte Absage. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_REF32_OLD"); old = (e && e[0] == '1'); }
+        uintptr_t v = (uintptr_t)p;
+        if (!old && (v >> 32) == 0) {
+            const void *bases[3] = { s->frame_a, s->raw_data, s->frame_b };
+            for (int i = 0; i < 3; i++) {
+                if (!bases[i]) continue;
+                uintptr_t hi = (uintptr_t)bases[i] & ~(uintptr_t)0xffffffffu;
+                for (int k = 0; k < 2; k++) {          /* Block ueber einer 4-GB-Grenze */
+                    const char *c = (const char *)(hi + ((uintptr_t)k << 32) + v);
+                    if (asb_ref_in_script(s, c, 1)) return c;
+                }
+            }
+        }
+    }
 
     fprintf(stderr, "[asb] '%s': argument %p is not a string reference "
             "(API[%d]) -- ignoring\n",

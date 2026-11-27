@@ -73957,3 +73957,25 @@ Findet sich keine, meldet die Probe „kein Standplatz“ und setzt Jack nicht a
 - **Zone 103 → *_AP_OUT** und **Zone 3 → *_FA** gibt es in den Triggerbäumen nicht (FactoryArea 41 Zonen, F_HILLS 15; `HH_ZONE_LIST_RAW` findet auch keine unbestätigten Blätter). Offen, ob ein anderer Erzeuger Ereignis 9 mit diesen Werten schickt; nicht geraten.
 
 docs/durchspiel.md: 30 von 54 Leveln mit bestätigtem Übergang. Regression 11/15/27: err=0.
+
+## (1407) Zwei Port-Fehler am Starttor: GBSP-Wächter = leeres Blatt (Einfrieren), Stringverweis aus 32-Bit-Variable; Durchspiel-Liste 35/54
+
+**Anlass:** Probe S14_AP_OUT, Zone 161 (das Skript ruft dort `API[518]` und `API[516]` = Starttor mit Szenenname). Zwei Befunde:
+
+**1. Das Spiel fror ein** (≈ Bild 960, reagierte nicht einmal auf SIGTERM). Ein Backtrace unter gdb zeigte `walk()` in src/bike_profile.c (FUN_8c078de0) in einem Kreis 0 → 4671 → 2942 → … → 0, bis die Tiefengrenze 512 erreicht war, und das exponentiell oft.
+- ROM `FUN_8c0bc3c0`: `*(short*)(node[count-1] + 0xc) = 0` VOR dem Einlesen. Der Wächterplatz, auf den jedes „kein Kind“ zeigt (`FUN_8c0bc294` vergleicht mit `count-1`), ist also ein **leeres Blatt**, „kein Boden“.
+- Der Port (asw_loader.c, GBSP-Lader) ließ ihn calloc-genullt: ein innerer Knoten mit Ebene 0 und Kindern 0/0, also ein Rückweg zur Wurzel.
+- **Gebaut:** Wächter = Blatt mit 0 Einträgen; `HH_GBSP_SENTINEL_OLD=1` = alter Zustand. Die anderen GBSP-Abstiege des Ports hatten Wächter (4096 Schritte) und endeten dort bisher in einem inneren Knoten; jetzt enden sie im leeren Blatt.
+
+**2. Das Tor öffnete „through to ''“:** `[asb] argument 0xcc2b209c is not a string reference (API[516])`.
+- S14_AP_OUT legt den Namen beim Start ab (`ADDR_B 0; ADDR_A 52; STORE`) und holt ihn am Tor zurück (`ADDR_A 52; DEREF_INT`). Die 4-Byte-Variable behält nur die unteren 32 Bit des 64-Bit-Zeigers; auf der DC ist das der ganze Zeiger.
+- **Gebaut:** `asb_pop_str` setzt die obere Hälfte von den Blöcken des Skripts selbst ein (frame_a, raw_data, frame_b; auch über eine 4-GB-Grenze) und nimmt den Verweis nur an, wenn er dann in einem davon liegt. `HH_REF32_OLD=1` = alte Absage.
+- Korpus (`.claude/work/ref_store.py`): 40 Stellen `ADDR_B; ADDR_A; STORE` in 22 Skripten, alle Motorradlevel (AP_OUT/FA/BA, dazu SXX_FA_NIGHT und SXX_LAB_OUTDOOR). Es sind die Szenennamen der Tore. `asb_pop_out` (Schreibziel) bleibt bei der Absage, unverändert.
+
+**Gemessen:**
+- S14_AP_OUT Zone 161 → `gate: scene change to 'S14_FA'` → Levelwechsel.
+- Lauf über 79 Torzonen (`HH_ZONE_GOTO`, Gegner aus): nach 37 Proben vom System wegen Speichermangel beendet, nicht neu gestartet. Gewechselt: S14/S21/S26/S31_AP_OUT Zone 161 → *_FA; S14/S21/S26/S47_FA Zone 161 und 163 → *_AP_OUT. Die Zonen 151/153/155/171/174/181 öffnen kopflos nichts; es sind die Rennen 150/151/170/171/216.
+- Nachtrag zu (1406): Ereignis 9 hat nur den Triggerbaum als Erzeuger (`tools/asb_event_catalog.py`: ROM 1, ASB 0, PPF 0), die Zweige für Zone 103/3 sind also tot. Der Weg zwischen Flughafen und FA ist das Tor.
+- Regression 11/15/27: err=0.
+
+docs/durchspiel.md: 35 von 54 Leveln mit bestätigtem Übergang.

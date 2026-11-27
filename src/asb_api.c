@@ -18369,6 +18369,19 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
     int accessories_only = target->aob_model && target->name[0] &&
         strlen(target->name) >= 8 && strcasecmp(target->name + strlen(target->name) - 8, "Jack.AOB") == 0 &&
         !strcasestr(target->name, "OnBike");
+    {   /* (1409) Jedes VOLLSTAENDIGE Jack-Modell ist ein Outfit (1173), nicht nur
+         * "...Jack.AOB": S28_30_HQ_4 uebernimmt OBJECT\Jack\Jack_Wet.AOB. Ohne
+         * Tausch war der Held dort ein Modell mit 2 Clips, jede Heldenaktion
+         * (OPEN_DOOR_ONE, PICK_*, Leiter) fehlte. Dateiname beginnt mit "Jack",
+         * nicht OnBike, >= 1000 Ecken. HH_OUTFIT_ANY_OLD=1 = alt. */
+        static int any_old = -1;
+        if (any_old < 0) { const char *e = getenv("HH_OUTFIT_ANY_OLD"); any_old = (e && e[0] == '1'); }
+        const char *bn = target->name[0] ? strrchr(target->name, '\\') : NULL;
+        bn = bn ? bn + 1 : target->name;
+        if (!any_old && !accessories_only && target->aob_model && target->aob_model->vertex_count >= 1000 &&
+            strncasecmp(bn, "Jack", 4) == 0 && !strcasestr(bn, "OnBike") && !strcasestr(bn, "HalfAction"))
+            accessories_only = 1;
+    }
     if (player && player->aob_model && (!target->aob_model || accessories_only)) {
         ObjectManager *mgr = objman_get_global();
         /* (1173) HERO\OBJECT\JACK\JACK.AOB is not accessories: it is the

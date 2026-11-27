@@ -146,7 +146,8 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
                                            "OPEN_DOOR_ONE", "OPEN_DOOR_WHEEL" };
     g.clip_name = k_names[g.clip - 49];
     if (clip_index(hero, g.clip_name) < 0) {
-        fprintf(stderr, "[hero_action] Clip %s fehlt -- abgelehnt\n", g.clip_name);
+        fprintf(stderr, "[hero_action] Clip %s fehlt -- abgelehnt (Held '%s', %d Clips)\n", g.clip_name,
+                hero->name, hero->anim ? hero->anim->clip_count : 0);
         return 0;
     }
     /* 0x8c10b5a4..0x8c10b62e: the approach point, b in front of the target

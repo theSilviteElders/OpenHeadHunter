@@ -108,6 +108,15 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
   - **Dritter Port-Fehler:** Nach der Ankunft in S31/S36/S47_FA fiel Jack ins Leere und das Spiel ging ins Hauptmenü. Das FA-Archiv hat kein eigenes .ASW; der Levelwechsel ließ F_HILLS samt GBSP-Boden des Flughafens stehen, und API[56] hielt die Welt für geladen. Jetzt wird ein .ASW, das nicht im aktuellen Archiv liegt, ersetzt (`HH_ASW_STALE_OLD=1` = alt). Nach der Korrektur kommen alle sechs Fälle ohne Tod an.
 - **(1409) Fußlevel-Nachlese:** S52_BOMB_SEWER_4 Zone 10 → S52_FA wechselt sofort (die Zonenprobe (1403) hatte den Fall in der Jobliste, aber kein Ergebnis abgelegt). S28_30_HQ_4: Ausgang ist Ereignis 15 an Tür-Nr. 1 (Objekt 254) und braucht Flagge (96,16). Dabei gefunden: Der Held war dort das übernommene Modell Jack_Wet mit 2 Clips, ohne Türanimation, und daneben stand ein zweiter Jack (Bilder `hq4_wet_1409_alt.png` / `_neu.png`).
 - **(1410) Aufzüge** (`HH_USE_GOTO` + `HH_IMODE_KEYS="....u....c"` bzw. `d`): Das Stockwerksmenü (API[472], „Go to which floor?“) liest die Taste über interaction_mode, nicht über API[92]; `HH_IMODE_KEYS` bedient es. S27_HQ_2 → HQ_1/HQ_3 ohne Bedingung; S27_HQ_1 → HQ_2 mit (96,12); S48_HQ_3 → S48_HQ_2 mit (96,36). S48_HQ_2 öffnet das Menü an keinem der 17 Objekte, auch mit (96,36): Das Skript prüft vorher die Zustandsvariable A20 == 10 (Spielfortschritt).
+- **(1410) Die 8 offenen Level und was ihr Ausgang laut Skript verlangt** (`.claude/work/exit_cond.py`):
+  - S22_GS → S23_MOVIE: Auftrag der Tankstelle erledigt.
+  - S37_39_MALL_GAR → MALL_SEWER (DYNO 6, Zustand A36) / → MALL_STAIRS (Tür 4, Flagge (96,24)); die Geste fand dort keinen Kandidaten.
+  - S37_39_MALL_SEWER → GAR / BAS (Ereignis 15, Tür 1; BAS mit (96,32)). Mit (96,32) fand die Geste an 6 von 7 Objekten vom Standplatz aus kein Ziel (−1); ungeprüft, nicht durchgefallen.
+  - SXX_MALL_SEWER → S41_46_BANK (Ereignis 6, DYNO-Vergleich).
+  - S41_46_BANK → S47_BA: BANKHACK-Rätsel gelöst (A28 == 2, (988)).
+  - S48_HQ_1 → S48_HQ_4: Tür 8 mit Flagge (96,35); mit Flagge 7 von 8 Objekten „Ziel −1“.
+  - S48_HQ_2 → S48_HQ_3: Aufzug, Zustand A20 == 10.
+  - S52_BOMB_SEWER_6 → S65_MOVIE: Bombenrätsel (API[454], Ereignis 6 Arg 1 == 2); → S52_FA über Tür DYNO 0.
 - **Nicht geprüft:** Ausgänge, die an Bedingungen hängen (Ziel erfüllt, Schlüssel, Flagge). Eine Tür ohne Wechsel ist also kein Fehler.
 
 ## Zusammenfassung der Vorprüfung

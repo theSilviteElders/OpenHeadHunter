@@ -73922,3 +73922,19 @@ Mit dem Nutzer vereinbart: Fortschritt = Anteil der cd1-Level in Spielreihenfolg
 **Offen:**
 - Die HQ-Level S27_HQ_1/2/3 und S48_HQ_1/2/3, die Bank und S22_GS: Ihre Ausgänge sind Aufzüge oder Türen mit Bedingungen.
 - Ein besserer Standplatz für die Probe: mehrere Richtungen versuchen und Boden ohne Hülle verlangen.
+
+## (1405) Wegprobe verbessert: Standplatz aus acht Richtungen; S27_HQ_3 → S28_30_HQ_4 bestätigt, keine Probe-Tode mehr
+
+**`HH_USE_GOTO`** wählt jetzt aus acht Richtungen um das Objekt die erste mit:
+- statischem Boden (`asw_ground_probe_tree`, ohne Hüllen) höchstens 250 von der Objekthöhe;
+- freier Sicht (`line_of_sight`).
+
+Findet sich keine, meldet die Probe „kein Standplatz“ und setzt Jack nicht ab. Spur: `HH_USE_GOTO_TRACE=1`.
+
+**Wiederholung der 103 offenen Fälle aus (1404):**
+- Keine Tode mehr. 37-mal „kein Standplatz“: Die Objekte liegen im Aufzugsschacht, etwa S27_HQ_2 Objekt 418, wo in keiner Richtung statischer Boden ist.
+- Neuer Ausgang: **S27_HQ_3 Tür 15 → S28_30_HQ_4**.
+- 49-mal weiter „Ziel −1“. Davon waren 13 in S22 zu früh abgesetzt (Bild 2543 = Szenenbeginn, Geste gesperrt).
+- Mit Bild 3950: 10 von 13 Türen getroffen, kein Ausgang, wie erwartet (S22 endet über S23_MOVIE). Die übrigen sind meist Wanddekor (Bilder in ANGELA_F1).
+
+**`docs/durchspiel.md`:** 24 von 54 Übergängen bestätigt.

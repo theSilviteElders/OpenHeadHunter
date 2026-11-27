@@ -74022,3 +74022,5 @@ docs/durchspiel.md: 43 von 54.
 - S48_HQ_2: kein Menü an allen 17 Objekten, auch mit (96,36). Der Handler prüft vorher `A20 == 10`, eine Zustandsvariable des Skripts; offen für das gemeinsame Spielen.
 
 docs/durchspiel.md: 46 von 54. Ohne Bestätigung: S22_GS, MALL_SEWER, MALL_GAR, SXX_MALL_SEWER, BANK, S48_HQ_1/2, BOMB_SEWER_6.
+
+Nachtrag zu (1410): Mit Flagge (96,32) in MALL_SEWER und (96,35) in S48_HQ_1 kein Wechsel. An 13 von 15 Objekten fand die Geste vom Standplatz der Probe aus kein Ziel (−1); das sind ungeprüfte Fälle, keine Absagen. Die Bedingungen der 8 offenen Level stehen in docs/durchspiel.md.

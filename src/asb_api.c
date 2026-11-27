@@ -5475,23 +5475,47 @@ static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
         if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) entry = p;
     }
 
+    /* (1407) Die Meldegrenze galt frueher fuer den ganzen Rumpf: ab dem
+     * neunten Aufruf einer Sitzung lud API[56] gar nichts mehr. Jetzt
+     * begrenzt sie nur die Meldungen ueber "schon geladen"/"nicht da". */
     static int logged = 0;
-    if (logged >= 8) return;
-    logged++;
+    int say = logged < 8;
+    if (say) logged++;
     if (!entry) {
-        fprintf(stderr, "[asb] load_static_asw: '%s' not in the current archive\n", want);
+        if (say) fprintf(stderr, "[asb] load_static_asw: '%s' not in the current archive\n", want);
         return;
     }
     const char *cur = asw_current_path();
-    if (cur && strcasecmp(cur, entry) == 0)
-        fprintf(stderr, "[asb] load_static_asw: '%s' (already loaded)\n", entry);
+    {   /* (1407) Ein Levelwechsel in ein Archiv OHNE eigenes .ASW (die
+         * Motorradlevel: die Welt liegt in FACTORYAREA.AHF usw.) leert die
+         * Objekte, laesst aber Pfad und GBSP-Boden des VORIGEN Levels stehen
+         * (S36_AP_OUT -> S36_FA: F_HILLS blieb, Jack fiel ins Leere). Liegt das
+         * geladene .ASW nicht im aktuellen Archiv, ist es ein Rest: wie "das
+         * Archiv hatte keins" behandeln. HH_ASW_STALE_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_ASW_STALE_OLD"); old = (e && e[0] == '1'); }
+        if (!old && cur && strcasecmp(cur, entry) != 0) {
+            int here = 0;
+            for (int i = 0; i < ec && !here; i++) {
+                const char *p = game_ahf_entry_path(i);
+                if (p && strcasecmp(p, cur) == 0) here = 1;
+            }
+            if (!here) {
+                fprintf(stderr, "[asb] load_static_asw: '%s' stammt aus dem vorigen Level -- ersetzt\n", cur);
+                cur = NULL;
+            }
+        }
+    }
+    if (cur && strcasecmp(cur, entry) == 0) {
+        if (say) fprintf(stderr, "[asb] load_static_asw: '%s' (already loaded)\n", entry);
+    }
     else if (!cur) {
         /* (691) A script-only archive (the bike licences: LICENCE_x01 has
          * no .ASW, the world sits in RACE.AHF, opened by the script) --
          * nothing to tear down, so this IS the level's world: load it. */
         int n = asw_load_to_global(entry);
         fprintf(stderr, "[asb] load_static_asw: '%s' loaded now (%d objects) -- the archive had none\n", entry, n);
-    } else
+    } else if (say)
         fprintf(stderr, "[asb] load_static_asw: script wants '%s', loaded is '%s'\n",
                 entry, cur ? cur : "(none)");
 }

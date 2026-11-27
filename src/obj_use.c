@@ -14,6 +14,9 @@
 #include "game_mode.h"
 #include "player_control.h"
 #include "hero_input.h"
+#include "hero_turn.h"
+#include "asw_loader.h"
+unsigned int kmyGetFrameCount(void);
 
 static int g_target  = -1;   /* _DAT_8c24d508 */
 static int g_script  = -1;   /* DAT_8c151480  */
@@ -168,6 +171,41 @@ static int candidate_script(const GameObject *o)
 
 void obj_use_tick(const GameObject *hero)
 {
+    {   /* (1404) HH_USE_GOTO="<bild>:<objekt>[:<abstand>]": kopflose Wegprobe fuer
+         * Tueren/Aufzuege. Ab dem Bild Jack <abstand> (Vorgabe 90) vor das
+         * Objekt stellen, mit Blick darauf, auf den Boden; 20 Bilder spaeter
+         * einmal die Benutzen-Taste. */
+        static int st = 0; static long fr0 = 0;
+        const char *ug = getenv("HH_USE_GOTO");
+        int uf = 0, uo = -1; float ud = 90.0f;
+        if (ug && st < 2 && hero && sscanf(ug, "%d:%d:%f", &uf, &uo, &ud) >= 2 && (long)kmyGetFrameCount() >= uf) {
+            ObjectManager *om = objman_get_global();
+            const GameObject *o = (om && uo >= 0 && uo < om->count) ? om->slots[uo] : NULL;
+            if (st == 0) {
+                st = 1; fr0 = (long)kmyGetFrameCount();
+                if (!o) { fprintf(stderr, "[use-goto] Objekt %d fehlt\n", uo); st = 2; }
+                else {
+                    GameObject *h = (GameObject *)hero;
+                    float dx = h->pos[0] - o->pos[0], dz = h->pos[2] - o->pos[2];
+                    float l = sqrtf(dx * dx + dz * dz);
+                    if (l < 1.0f) { dx = 0.0f; dz = 1.0f; l = 1.0f; }
+                    float px = o->pos[0] + dx / l * ud, pz = o->pos[2] + dz / l * ud, gy = o->pos[1];
+                    int surf;
+                    if (!asw_ground_probe(px, o->pos[1] + 200.0f, pz, &gy, &surf)) gy = o->pos[1];
+                    obj_set_pos(h, px, gy, pz);
+                    h->rot[1] = atan2f(o->pos[0] - px, o->pos[2] - pz) + 3.14159265f;
+                    hero_turn_reset();
+                    h->phys_last_safe_valid = 0;
+                    fprintf(stderr, "[use-goto] Objekt %d '%s': Held nach (%.0f, %.0f, %.0f), Bild %ld\n",
+                            uo, o->name, px, gy, pz, fr0);
+                }
+            } else if ((long)kmyGetFrameCount() >= fr0 + 20) {
+                st = 2;
+                fprintf(stderr, "[use-goto] E: Ziel %d (gewuenscht %d)\n", g_target, uo);
+                obj_use_press();
+            }
+        }
+    }
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_OBJ_USE"); on = (e && e[0] == '0') ? 0 : 1; }
     static int tr = -1;

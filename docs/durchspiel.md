@@ -11,13 +11,13 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 
 | Nr | Index | Archiv | Art | Start | Untätig 90 s | Ausgänge laut Skript | Übergang | Lösbar |
 |---:|---:|---|---|:---:|:---:|---|---|---|
-| 1 | 49 | S01_04_MOVIE | zu Fuß (mit Szenen) | ✔ | – | S05_LAB (Zone 1) | braucht Spiel (Zone 1) | offen |
-| 2 | 11 | S05_LAB | zu Fuß | ✔ | – | S06_13_MOVIE | offen | offen |
+| 1 | 49 | S01_04_MOVIE | zu Fuß (mit Szenen) | ✔ | – | S05_LAB (Zone 1) | ✔ kopflos: Zone 1 → S05_LAB | offen |
+| 2 | 11 | S05_LAB | zu Fuß | ✔ | – | S06_13_MOVIE | ✔ kopflos: Tür DOOR_LAB_KUK → S06_13_MOVIE | offen |
 | 3 | 50 | S06_13_MOVIE | Film/Szene | ✔ | – | ANGELA_F1 | ✔ kopflos | offen |
-| 4 | 10 | ANGELA_F1 | zu Fuß | ✔ | – | S14_AP_OUT, S36_AP_OUT | offen | offen |
+| 4 | 10 | ANGELA_F1 | zu Fuß | ✔ | – | S14_AP_OUT, S36_AP_OUT | ✔ kopflos: Kartenschloss → S14_AP_OUT | offen |
 | 5 | 51 | S14_AP_OUT | Motorrad (Ankunft) | ✔ | – | (nicht im Skript gefunden) | offen | offen |
 | 6 | 52 | S14_FA | Motorrad | ✔ | – | LEILA_Office | offen | offen |
-| 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | offen | offen |
+| 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | ✔ kopflos: Black_Guardian/Dispenser → S21_FA, ActionObject → S14_FA, VrMenu | offen |
 | 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | offen | offen |
 | 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | offen | offen |
 | 10 | 12 | S22_GS | zu Fuß | ✔ | – | S23_MOVIE | offen | offen |
@@ -35,33 +35,33 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 22 | 61 | S36_BA | Motorrad | ✔ | – | S37_39_MALL_SEWER | offen | offen |
 | 23 | 20 | S37_39_MALL_SEWER | zu Fuß | ✔ | – | MALL_GAR, MALL_BAS(_B) | offen | offen |
 | 24 | 19 | S37_39_MALL_GAR | zu Fuß | ✔ | – | MALL_SEWER, MALL_STAIRS | offen | offen |
-| 25 | 23 | S37_39_MALL_STAIRS | zu Fuß | ✔ | – | MALL_MF, MALL_BAS(_B), MALL_GAR, MALL_SF(_B) | offen | offen |
-| 26 | 17 | S37_39_MALL_MF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B), MALL_BAS | offen | offen |
-| 27 | 22 | S37_39_MALL_SHOP | zu Fuß | ✔ | – | MALL_MF, MALL_MUSIC, MALL_SF(_B) | offen | offen |
-| 28 | 64 | S37_39_MALL_MUSIC | zu Fuß | ✔ | – | MALL_SHOP | offen | offen |
-| 29 | 21 | S37_39_MALL_SF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | offen | offen |
-| 30 | 18 | S37_39_MALL_BAS | zu Fuß | ✔ | Tod | MALL_SEWER(_B), MALL_STAIRS(_B) | offen | offen |
-| 31 | 63 | S37_39_MALL_BAS_B | zu Fuß | ✔ | – | MALL_SEWER(_B), MALL_STAIRS(_B) | offen | offen |
-| 32 | 65 | S37_39_MALL_SEWER_B | zu Fuß | ✔ | – | SXX_MALL_SEWER, MALL_BAS(_B), MALL_GAR | offen | offen |
-| 33 | 66 | S37_39_MALL_SF_B | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | offen | offen |
-| 34 | 67 | S37_39_MALL_STAIRS_B | zu Fuß | ✔ | – | MALL_SF_B, MALL_MF, … | offen | offen |
+| 25 | 23 | S37_39_MALL_STAIRS | zu Fuß | ✔ | – | MALL_MF, MALL_BAS(_B), MALL_GAR, MALL_SF(_B) | ✔ kopflos: Türen 02/03/04 → MALL_MF/BAS/GAR | offen |
+| 26 | 17 | S37_39_MALL_MF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B), MALL_BAS | ✔ kopflos: Tür 06 → MALL_STAIRS | offen |
+| 27 | 22 | S37_39_MALL_SHOP | zu Fuß | ✔ | – | MALL_MF, MALL_MUSIC, MALL_SF(_B) | ✔ kopflos: Tür 05 → MALL_MF | offen |
+| 28 | 64 | S37_39_MALL_MUSIC | zu Fuß | ✔ | – | MALL_SHOP | ✔ kopflos: Tür 01 → MALL_SHOP | offen |
+| 29 | 21 | S37_39_MALL_SF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | ✔ kopflos: Türen 20/21 → MALL_SHOP, Tür 01 → MALL_STAIRS | offen |
+| 30 | 18 | S37_39_MALL_BAS | zu Fuß | ✔ | Tod | MALL_SEWER(_B), MALL_STAIRS(_B) | ✔ kopflos: Tür 05 → MALL_STAIRS | offen |
+| 31 | 63 | S37_39_MALL_BAS_B | zu Fuß | ✔ | – | MALL_SEWER(_B), MALL_STAIRS(_B) | ✔ kopflos: Tür 05 → MALL_STAIRS | offen |
+| 32 | 65 | S37_39_MALL_SEWER_B | zu Fuß | ✔ | – | SXX_MALL_SEWER, MALL_BAS(_B), MALL_GAR | ✔ kopflos: Zone 100 → SXX_MALL_SEWER | offen |
+| 33 | 66 | S37_39_MALL_SF_B | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | ✔ kopflos: Tür 21 → MALL_SHOP, Tür 01 → MALL_STAIRS_B | offen |
+| 34 | 67 | S37_39_MALL_STAIRS_B | zu Fuß | ✔ | – | MALL_SF_B, MALL_MF, … | ✔ kopflos: Türen 02/03 → MALL_MF/BAS_B | offen |
 | 35 | 80 | SXX_MALL_SEWER | zu Fuß | ✔ | – | S41_46_BANK | offen | offen |
 | 36 | 24 | S41_46_BANK | zu Fuß | ✔ | – | S47_BA | offen | offen |
 | 37 | 69 | S47_BA | Motorrad | ✔ | – | S47_AP_OUT, LEILA_Office | offen | offen |
 | 38 | 68 | S47_AP_OUT | Motorrad (Ankunft) | ✔ | – | S47_FA | offen | offen |
 | 39 | 25 | S47_FA | Motorrad | ✔ | – | S48_HQ_1, S47_AP_OUT, LEILA_Office | offen | offen |
 | 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | offen | offen |
-| 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | offen | offen |
+| 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
 | 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | offen | offen |
 | 43 | 27 | S48_HQ_2 | zu Fuß | ✔ | – | S48_HQ_3 | offen | offen |
 | 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | offen |
 | 45 | 78 | S52_FA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/4/5/6 | offen | offen |
-| 46 | 30 | S52_BOMB_SEWER_1 | zu Fuß | ✔ | – | S52_FA | offen | offen |
+| 46 | 30 | S52_BOMB_SEWER_1 | zu Fuß | ✔ | – | S52_FA | ✔ kopflos: ActionObject → S52_FA | offen |
 | 47 | 72 | S52_BA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/2/3 | offen | offen |
-| 48 | 73 | S52_BOMB_SEWER_2 | zu Fuß | ✔ | – | S52_BA | offen | offen |
-| 49 | 74 | S52_BOMB_SEWER_3 | zu Fuß | ✔ | – | S52_BA | offen | offen |
+| 48 | 73 | S52_BOMB_SEWER_2 | zu Fuß | ✔ | – | S52_BA | ✔ kopflos: ActionObject → S52_BA | offen |
+| 49 | 74 | S52_BOMB_SEWER_3 | zu Fuß | ✔ | – | S52_BA | ✔ kopflos: ActionObject → S52_BA | offen |
 | 50 | 75 | S52_BOMB_SEWER_4 | zu Fuß | ✔ | – | S52_FA | offen | offen |
-| 51 | 76 | S52_BOMB_SEWER_5 | zu Fuß | ✔ | – | S52_FA | offen | offen |
+| 51 | 76 | S52_BOMB_SEWER_5 | zu Fuß | ✔ | – | S52_FA | ✔ kopflos: ActionObject → S52_FA | offen |
 | 52 | 77 | S52_BOMB_SEWER_6 | zu Fuß | ✔ | – | S65_MOVIE, S52_FA | offen | offen |
 | 53 | 71 | S52_AP_OUT | Motorrad (Ankunft) | ✔ | – | S52_FA | offen | offen |
 | 54 | 79 | S65_MOVIE | Film/Szene | ✔ | – | Disc-Ende (API[596]) | ✔ Disc-Ende (1395) | offen |
@@ -91,9 +91,18 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 
 7 BEACHAREA, 8 FACTORYAREA, 9 RACE (gemeinsame Gebiete der Motorradstrecken), 31 5060HZ (Menü). Index 7 starb untätig und ging ins Hauptmenü; als eigenes Level aber nicht spielbar.
 
+## Kopflose Wegproben (todo (1403)/(1404))
+
+- **Zonen** (`HH_ZONE_GOTO`): Jack direkt in jede Ereignis-9-Zone der Fußlevel, 137 Proben. Ausgänge über Zonen sind selten: S01_04 Zone 1, MALL_SEWER_B Zone 100.
+- **Türen, Aufzüge, Schalter** (`HH_USE_GOTO`): Jack vor jedes benutzbare Objekt, dann E; 258 Proben, Gegner aus.
+  - 26 Ausgänge bestätigt, in der Tabelle oben eingetragen.
+  - 45-mal fand die Geste vom Standplatz kein Ziel; diese Objekte sind ungeprüft, nicht durchgefallen.
+- **37 Tode**, alle „kein GBSP-Boden“: Der Standplatz der Probe lag über einem Schacht oder Aufzug. Stichprobe S27_HQ_2 Objekt 418: Jack fiel schon vor dem Tastendruck. Das ist ein Artefakt der Probe.
+- **Nicht geprüft:** Ausgänge, die an Bedingungen hängen (Ziel erfüllt, Schlüssel, Flagge). Eine Tür ohne Wechsel ist also kein Fehler.
+
 ## Zusammenfassung der Vorprüfung
 
 - **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
 - **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
-- **Übergang kopflos bestätigt:** die Filmszenen 50, 55, 70 und das Disc-Ende 79. 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
+- **Übergang kopflos bestätigt:** 23 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
 - **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

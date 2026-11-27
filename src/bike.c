@@ -1366,6 +1366,8 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             steer = 0.0f;
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
+            /* (1406) =10: Wegprobe -- kein Gas, immer bremsen (Stillstand) */
+            if (test == 10) { throttle = 0.0f; brake = 1.0f; }
             /* =6: einmal die Daempfungskurve ausdrucken statt fahren */
             if (test == 6 && frame == 1) {
                 static const float probe[] = { 0.0f, 0.38f, 0.5f, 0.69f, 0.7f, 0.85f, 0.9f, 1.0f };

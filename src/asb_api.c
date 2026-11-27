@@ -6576,6 +6576,12 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pre
         } else if (key92 == 2) {
             int now = (g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER]
                        || (g_input.gp_buttons & (1u << 0))) ? 1 : 0;
+            {   /* (1406) HH_CONFIRM_FROM=<Bild>: kopflose Wegprobe -- ab diesem
+                 * Bild Taste 2 im Wechsel 4 Bilder gedrueckt / 4 los */
+                const char *cf = getenv("HH_CONFIRM_FROM");
+                long fr = (long)kmyGetFrameCount();
+                if (cf && fr >= atol(cf) && ((fr / 4) & 1) == 0) now = 1;
+            }
             down = now && !prev2;
             prev2 = now;
         } else if (said < 3) {
@@ -30925,6 +30931,14 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
                 fprintf(stderr, "[zone-list] Zone %d bei (%.0f, %.0f, %.0f)\n", z, c[0], c[1], c[2]);
             }
             fprintf(stderr, "[zone-list] %d Zonen\n", nz);
+            if (zl[1] == '2' || getenv("HH_ZONE_LIST_RAW")) {   /* (1406) auch Blaetter ohne bestaetigten Mittelpunkt */
+                static int raw[256];
+                for (int n = 0; n < g_ambience_zone_tree.node_count; n++) {
+                    const ActNode *nd = &g_ambience_zone_tree.nodes[n];
+                    if (nd->is_leaf && nd->zone_id > 0 && nd->zone_id < 256) raw[nd->zone_id]++;
+                }
+                for (int z = 1; z < 256; z++) if (raw[z] && !seen[z]) fprintf(stderr, "[zone-list] Zone %d: %d Blaetter, kein bestaetigter Punkt\n", z, raw[z]);
+            }
         }
     }
     {   /* (1403) HH_ZONE_GOTO="<bild>:<zone>:<hoehe>:<radius>": ab diesem Bild die

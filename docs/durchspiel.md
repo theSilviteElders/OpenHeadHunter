@@ -15,21 +15,21 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 2 | 11 | S05_LAB | zu Fuß | ✔ | – | S06_13_MOVIE | ✔ kopflos: Tür DOOR_LAB_KUK → S06_13_MOVIE | offen |
 | 3 | 50 | S06_13_MOVIE | Film/Szene | ✔ | – | ANGELA_F1 | ✔ kopflos | offen |
 | 4 | 10 | ANGELA_F1 | zu Fuß | ✔ | – | S14_AP_OUT, S36_AP_OUT | ✔ kopflos: Kartenschloss → S14_AP_OUT | offen |
-| 5 | 51 | S14_AP_OUT | Motorrad (Ankunft) | ✔ | – | (nicht im Skript gefunden) | offen | offen |
-| 6 | 52 | S14_FA | Motorrad | ✔ | – | LEILA_Office | offen | offen |
+| 5 | 51 | S14_AP_OUT | Motorrad (Ankunft) | ✔ | – | S14_FA (Starttor API[516]) | ✔ kopflos: Tor Zone 161 → S14_FA | offen |
+| 6 | 52 | S14_FA | Motorrad | ✔ | – | LEILA_Office, S14_AP_OUT (Tor) | ✔ kopflos: Tor Zone 161/163 → S14_AP_OUT; LEILA erst mit Punkteziel | offen |
 | 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | ✔ kopflos: Black_Guardian/Dispenser → S21_FA, ActionObject → S14_FA, VrMenu | offen |
 | 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 105 → S22_GS, Zone 104 → S27_HQ_1 (Halt + Knopf) | offen |
-| 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | offen | offen |
+| 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | ✔ kopflos: Tor Zone 161 → S21_FA | offen |
 | 10 | 12 | S22_GS | zu Fuß | ✔ | – | S23_MOVIE | offen | offen |
 | 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | offen |
 | 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 104 → S27_HQ_1 | offen |
-| 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | offen | offen |
+| 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | ✔ kopflos: Tor Zone 161 → S26_FA | offen |
 | 14 | 13 | S27_HQ_1 | zu Fuß | ✔ | – | S27_HQ_2/3, S21_FA | offen | offen |
 | 15 | 14 | S27_HQ_2 | zu Fuß | ✔ | – | S27_HQ_1/3 | offen | offen |
 | 16 | 15 | S27_HQ_3 | zu Fuß | ✔ | – | S28_30_HQ_4, S27_HQ_1/2 | ✔ kopflos: Tür 15 → S28_30_HQ_4 | offen |
 | 17 | 16 | S28_30_HQ_4 | zu Fuß | ✔ | – | S31_FA | offen | offen |
 | 18 | 59 | S31_FA | Motorrad | ✔ | – | S31_AP_OUT, LEILA_Office | offen | offen |
-| 19 | 58 | S31_AP_OUT | Motorrad (Ankunft) | ✔ | – | S31_FA | offen | offen |
+| 19 | 58 | S31_AP_OUT | Motorrad (Ankunft) | ✔ | – | S31_FA | ✔ kopflos: Tor Zone 161 → S31_FA | offen |
 | 20 | 62 | S36_FA | Motorrad | ✔ | – | S36_AP_OUT, S37_39_MALL_SEWER, ANGELA_F1, LEILA_Office | offen | offen |
 | 21 | 60 | S36_AP_OUT | Motorrad (Ankunft) | ✔ | – | S36_BA, ANGELA_F1 | ✔ kopflos: Zone 100 → ANGELA_F1 | offen |
 | 22 | 61 | S36_BA | Motorrad | ✔ | – | S37_39_MALL_SEWER | ✔ kopflos: Zone 253 → MALL_SEWER (nur mit Flagge 134:0) | offen |
@@ -91,7 +91,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 
 7 BEACHAREA, 8 FACTORYAREA, 9 RACE (gemeinsame Gebiete der Motorradstrecken), 31 5060HZ (Menü). Index 7 starb untätig und ging ins Hauptmenü; als eigenes Level aber nicht spielbar.
 
-## Kopflose Wegproben (todo (1403)–(1406))
+## Kopflose Wegproben (todo (1403)–(1407))
 
 - **Zonen** (`HH_ZONE_GOTO`): Jack direkt in jede Ereignis-9-Zone der Fußlevel, 137 Proben. Ausgänge über Zonen sind selten: S01_04 Zone 1, MALL_SEWER_B Zone 100.
 - **Türen, Aufzüge, Schalter** (`HH_USE_GOTO`): Jack vor jedes benutzbare Objekt, dann E; 258 Proben, Gegner aus.
@@ -103,12 +103,13 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
   - **Zone 106 → LEILA_Office** (S14/21/26/31/36/47_FA): nur bei erreichtem Punkteziel (API[109]); also erst nach gefahrenem Rennen.
   - **S52-Bomben** (API[455] = Schritt): FA 251/254/253/250 → Sewer 1/4/5/6 bei Schritt 1/4/5/6, BA 252/253 → Sewer 2/3 bei Schritt 2/3. Kopflos ist der Schritt 0 bzw. 1, darum ging nur Sewer 1. Den Schritt tragen API[458]/[459] über die Levelwechsel (nummerierte Flaggen 4–6, Tor (0xbc,0)); die Kette ist nur durchgespielt prüfbar.
   - **Flaggen:** S47_FA Zone 104 braucht (134,13), S36_BA Zone 253 braucht (134,0); mit `HH_CONDFLAG` gesetzt wechseln beide.
-  - **Zone 103 → *_AP_OUT** (S21/26/31/36/47_FA, S47_BA) und **Zone 3 → *_FA** (S21/26/47/52_AP_OUT): Diese Zonen gibt es in den Triggerbäumen nicht (FactoryArea 41 Zonen, F_HILLS 15 Zonen; auch kein Blatt ohne bestätigten Punkt, `HH_ZONE_LIST_RAW=1`). Ob ein anderer Erzeuger Ereignis 9 mit diesen Werten schickt oder die Wege tot sind, ist offen.
+  - **Zone 103 → *_AP_OUT** (S21/26/31/36/47_FA, S47_BA) und **Zone 3 → *_FA** (S21/26/47/52_AP_OUT): Diese Zonen gibt es in den Triggerbäumen nicht (FactoryArea 41 Zonen, F_HILLS 15 Zonen; auch kein Blatt ohne bestätigten Punkt, `HH_ZONE_LIST_RAW=1`). Ereignis 9 hat nur diesen einen Erzeuger (`tools/asb_event_catalog.py`: ROM 1, ASB 0, PPF 0), die Zweige sind also tot. **(1407)** Der echte Weg zwischen Flughafen und FA ist das **Starttor** (API[518] → API[516] mit Szenenname): Zone 161 in *_AP_OUT, Zone 161/163 in *_FA.
+- **(1407) Starttore:** Zwei Port-Fehler verhinderten die Probe. (1) Der GBSP-Wächterknoten `count-1` war kein leeres Blatt, der Radprofil-Abstieg lief im Kreis und das Spiel fror ein. (2) Der Szenenname kommt aus einer Skriptvariable und verlor beim STORE die obere Zeigerhälfte. Nach beiden Korrekturen: 37 von 79 Torproben gelaufen, dann wegen Speichermangel abgebrochen. Gewechselt: S14/S21/S26/S31_AP_OUT Zone 161 → *_FA; S14/S21/S26/S47_FA Zone 161 und 163 → *_AP_OUT. Die Zonen 151/153/155/171/174/181 (Rennen 150/151/170/171/216) öffnen kopflos nichts. Nicht gelaufen: S31_AP_OUT 151, S31/S36/S52_FA, S36/S47/S52_AP_OUT, S36/S47/S52_BA.
 - **Nicht geprüft:** Ausgänge, die an Bedingungen hängen (Ziel erfüllt, Schlüssel, Flagge). Eine Tür ohne Wechsel ist also kein Fehler.
 
 ## Zusammenfassung der Vorprüfung
 
 - **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
 - **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
-- **Übergang kopflos bestätigt:** 30 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
+- **Übergang kopflos bestätigt:** 35 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen.
 - **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

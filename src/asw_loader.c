@@ -3931,6 +3931,17 @@ int asw_load(const char *path, ObjectManager *mgr)
             free(g_gbsp_nodes); free(g_gbsp_refs);
             g_gbsp_nodes = (GbspNode *)calloc(node_count ? node_count : 1, sizeof(GbspNode));
             g_gbsp_node_count = node_count; g_gbsp_refs = NULL; g_gbsp_ref_count = 0;
+            /* (1407) FUN_8c0bc3c0: `node[count-1] + 0xc = 0` VOR dem Einlesen --
+             * der Waechterplatz, auf den jedes "kein Kind" zeigt, ist ein LEERES
+             * BLATT (kein Boden). Genullt durch calloc war er ein innerer Knoten
+             * mit Ebene 0 und Kindern 0/0, also ein Rueckweg zur Wurzel: der
+             * Radprofil-Abstieg (FUN_8c078de0, ohne Tiefengrenze im ROM) lief
+             * dort im Kreis und fror das Spiel ein (S14_AP_OUT Zone 161).
+             * HH_GBSP_SENTINEL_OLD=1 = alter Zustand. */
+            if (g_gbsp_nodes && node_count > 0) {
+                const char *so = getenv("HH_GBSP_SENTINEL_OLD");
+                if (!(so && so[0] == '1')) { g_gbsp_nodes[node_count - 1].leaf = 1; g_gbsp_nodes[node_count - 1].count = 0; }
+            }
             int ref_cap = 0;
             if (gbsp_stack) {
                 gbsp_stack[sp++] = 0; // root node

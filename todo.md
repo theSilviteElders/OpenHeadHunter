@@ -73896,3 +73896,29 @@ Mit dem Nutzer vereinbart: Fortschritt = Anteil der cd1-Level in Spielreihenfolg
 **Werkzeuge** in `.claude/work/` (`zone_jobs.py`, `zone_pipeline.sh`, `zone_run.sh`, Ergebnisse `zg/`).
 - **Weiter:** `xargs -P 6 -L 1 sh .claude/work/zone_run.sh < .claude/work/zg/jobs.txt` neu starten und die Treffer in `docs/durchspiel.md` eintragen.
 - Viele Ausgänge hängen an Bedingungen (Ziele, Flaggen); eine Zone ohne Wechsel ist also kein Fehler.
+
+## (1404) Wegprobe Türen/Aufzüge: 26 Levelausgänge kopflos bestätigt; Durchspiel-Liste 23 von 54 Übergängen
+
+**Befund vorab** (`.claude/work/exit_events.py`): Fast alle Levelwechsel der Fußlevel stehen in Ereignis 6 (Benutzen) oder 15 (Heldenaktion fertig, arg = Tür). Ereignis 9 (Zone) ist selten, Ereignis 3 ist der Kapitelsprung.
+
+**Neue Sonde** `HH_USE_GOTO="<bild>:<objekt>[:<abstand>]"` (`obj_use.c`): Ab dem Bild stellt sie Jack 90 vor das Objekt (Richtung zu seinem bisherigen Ort), auf den Boden, mit Blick darauf, und drückt 20 Bilder später einmal E.
+
+**Lauf:**
+- Kandidaten aus `HH_OBJ_USE_TEST` für 32 Fußlevel, ohne Gegenstände: 258 Objekte.
+- `HH_ASB_ENEMIES=0`, je 100 s (S22 200 s).
+- Werkzeuge: `.claude/work/use_list_run.sh`, `use_run.sh`; Ergebnisse `ug/`.
+
+**Ergebnis:**
+- **26 Ausgänge:**
+  - ANGELA_F1 Kartenschloss → S14_AP_OUT; S05_LAB DOOR_LAB_KUK → S06_13_MOVIE; S48_HQ_4 Tür 02 → S48_HQ_3;
+  - LEILA_OFFICE → S21_FA, S14_FA, VrMenu;
+  - alle Mall-Verbindungstüren (MF/BAS/SF/SHOP/STAIRS/MUSIC und die _B-Fassungen);
+  - Bombenkanäle 1/2/3/5 → S52_FA/S52_BA.
+- **45-mal „Ziel −1“:** Vom Standplatz fand die Geste kein Ziel. Diese Objekte sind ungeprüft.
+- **37 Tode**, alle „kein GBSP-Boden“ (Sturzprüfung (1272)). Stichprobe S27_HQ_2 Objekt 418: Jack fällt ab dem Absetzen, also schon vor dem Tastendruck. Der Standplatz liegt über dem Aufzugsschacht; das ist ein Artefakt der Probe.
+
+**`docs/durchspiel.md`:** Spalte Übergang nachgetragen, jetzt 23 von 54 Leveln mit bestätigtem Übergang.
+
+**Offen:**
+- Die HQ-Level S27_HQ_1/2/3 und S48_HQ_1/2/3, die Bank und S22_GS: Ihre Ausgänge sind Aufzüge oder Türen mit Bedingungen.
+- Ein besserer Standplatz für die Probe: mehrere Richtungen versuchen und Boden ohne Hülle verlangen.

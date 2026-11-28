@@ -1347,8 +1347,9 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         acc += dt;
         if (acc >= 2.0f && player) {
             acc = 0.0f;
-            fprintf(stderr, "[bike] Lage (%.0f, %.0f, %.0f) Kurs %.2f, %.0f km/h\n",
-                    player->pos[0], player->pos[1], player->pos[2], player->rot[1], g_drv.v);
+            fprintf(stderr, "[bike] Lage (%.0f, %.0f, %.0f) Kurs %.2f, %.0f km/h, Stick %+.2f Gas %.2f Lenkwinkel %+.1f\n",
+                    player->pos[0], player->pos[1], player->pos[2], player->rot[1], g_drv.v,
+                    steer, throttle, g_drv.steer * 57.29578f);
         }
     }
     if (!bike_active() || !player) return 0;

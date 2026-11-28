@@ -1395,6 +1395,10 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             steer = 0.0f;
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
+            {   /* (1423) HH_BIKE_STEER_AT="<bild>:<bilder>:<wert>" -- lenken im Test */
+                const char *se = getenv("HH_BIKE_STEER_AT"); int f0, n0; float sv;
+                if (se && sscanf(se, "%d:%d:%f", &f0, &n0, &sv) == 3 && frame >= f0 && frame < f0 + n0) steer = sv;
+            }
             /* (1406) =10: Wegprobe -- kein Gas, immer bremsen (Stillstand) */
             if (test == 10) { throttle = 0.0f; brake = 1.0f; }
             /* =6: einmal die Daempfungskurve ausdrucken statt fahren */

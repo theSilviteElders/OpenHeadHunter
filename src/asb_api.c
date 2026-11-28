@@ -2215,8 +2215,26 @@ int asb_ground_height(float x, float z, float *out_y)
 }
 
 /* todo.md (494) -- see asb_level.h. */
+static const SceneRegistryEntry *s_reg_fallback;   /* (1417) */
+static const SceneRegistryEntry *registry_entry_for(const char *archive_name)
+{
+    char level[64];
+    const char *base = archive_name;
+    if (!base) return NULL;
+    if (strncasecmp(base, "AHFDATA_", 8) == 0) base += 8;
+    size_t len = strlen(base);
+    if (len > 4 && strcasecmp(base + len - 4, ".AHF") == 0) len -= 4;
+    if (len == 0 || len >= sizeof(level)) return NULL;
+    for (size_t i = 0; i < len; i++) level[i] = (char)toupper((unsigned char)base[i]);
+    level[len] = '\0';
+    for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)
+        if (strcasecmp(g_scene_registry[i].name, level) == 0) return &g_scene_registry[i];
+    return NULL;
+}
+
 void asb_apply_registry_spawn(const char *archive_name)
 {
+    s_reg_fallback = registry_entry_for(archive_name);
     if (g_asb_scripted_anchor_valid) return;      /* API[226] got there first */
     if (!archive_name || !*archive_name) return;
 
@@ -2391,6 +2409,31 @@ static void asb_place_player_on_floor(void)
      * Dragging Jack 22884 units to the nearest floor is worse than leaving
      * him where the script put him, so past the same gate the registry
      * placement uses, the anchor stands as given. */
+    /* (1417) PORT-AUSWEICHREGEL, kein ROM-Befund: ANGELA_F1_AS stagt fuer
+     * S14_AP_OUT (25002, -337, 55041) (API[234]); FUN_8c09568c legt das im
+     * Motorradmodus ungeprueft auf die Bikematrix.  In F_HILLS liegt dort
+     * weder GBSP- noch _col-Boden, das Motorrad fiel ins Leere.  Bis die
+     * Lage im Original gemessen ist: hat der Registry-Start dieses Levels
+     * GBSP-Boden, gilt er.  HH_STAGED_FALLBACK=0 = alt. */
+    if (g_asb_scripted_anchor_valid && sqrtf(best_d2) > LEVEL_SPAWN_MAX_FLOOR_DIST && s_reg_fallback &&
+        (s_reg_fallback->x || s_reg_fallback->z)) {
+        const char *e = getenv("HH_STAGED_FALLBACK");
+        float gy; int surf = 0;
+        const SceneRegistryEntry *r = s_reg_fallback;
+        if (!(e && e[0] == '0') && asw_ground_probe(r->x, r->y, r->z, &gy, &surf)) {
+            fprintf(stderr, "[asb] place_player_on_floor: Staging (%.0f, %.0f, %.0f) ohne Boden -- "
+                            "Ausweich auf Registry-Start (%.0f, %.0f) Boden y %.0f (Port-Regel 1417)\n",
+                    cx, g_asb_scripted_anchor[1], cz, r->x, r->z, gy);
+            g_asb_scripted_anchor[0] = r->x; g_asb_scripted_anchor[1] = gy; g_asb_scripted_anchor[2] = r->z;
+            g_asb_player_anchored = 1;
+            obj_set_pos(player, r->x, gy + 50.0f, r->z);
+            player->rot[1] = r->yaw_deg * 0.017453292f;
+            player->phys_last_safe_valid = 0;
+            player->phys_vel_y = 0.0f;
+            camera_script_init_behind(0.0f, player->pos, player->rot[1]);
+            return;
+        }
+    }
     if (g_asb_scripted_anchor_valid && sqrtf(best_d2) > LEVEL_SPAWN_MAX_FLOOR_DIST) {
         fprintf(stderr, "[asb] place_player_on_floor: scripted anchor (%.0f, %.0f, %.0f) is "
                         "%.0f units from the nearest floor polygon (> %.0f) -- kept as staged\n",

@@ -74140,3 +74140,26 @@ Regression 11/15/27: err=0.
 - neu 5/7/8/7/3 je 60 Bilder, zusammen 30 Schuss = ein Magazin.
 
 Regression 11/15/27: err=0.
+
+## (1417) Motorrad fiel nach ANGELA_F1 ins Leere: Port-Ausweichregel auf den Registry-Start
+
+**Live gemeldet:** Nach dem Aufzug in S14_AP_OUT fällt Jack mit dem Motorrad in die Tiefe.
+
+**Gelesen:**
+- ANGELA_F1_AS stagt per API[234] die Lage (25002, −337, 55041), Gier 62 (Befehle 651–655).
+- FUN_8c09568c legt sie im Modus 6 ungeprüft auf die Bikematrix (0x8c0956ba, `FUN_8c011130(G_8c2e1570+8, …)`).
+
+**Gemessen:**
+- In F_HILLS gibt es dort keinen GBSP-Boden (`HH_GROUND_SCAN`: 0 Dreiecke) und keinen `_col`-Boden (5645 Einheiten).
+- Die Garagenstraße (`garage*`) liegt bei y 86..563, von (25747, 55942) nach (22813, 51152).
+- Der Direktstart über die Registry nimmt (25480, 58, 49617), Boden y 118.
+
+**Gebaut** (Port-Regel, KEIN ROM-Befund):
+- Hat ein gestagter Start mehr als 1500 Einheiten bis zum nächsten Boden, und hat der Registry-Start desselben Levels GBSP-Boden, dann gilt der Registry-Start.
+- `HH_STAGED_FALLBACK=0` = alt.
+
+**Danach:**
+- Übergang ANGELA_F1 → S14_AP_OUT: Bild 660 (25480, 118, 49617), Bild 3360 noch y 118.
+- Alt: y −2,3 Mio.
+
+**Offen (gemeinsam):** Wo steht das Motorrad im Original nach dem Aufzug?

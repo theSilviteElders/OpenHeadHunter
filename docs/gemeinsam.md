@@ -249,6 +249,8 @@ Beim Zielen (R gehalten) steht die Kamera im Port zu tief. Ursache bekannt: Zust
 
 ## Feuerrate zu hoch, Jack und Gegner (2026-11-28, Spielsitzung)
 Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LAB-Lauf: Jack 85 Schüsse, Gegner trafen 37-mal, 4 Tode. Port-Seite (ohne Nutzer): Jack schießt je Druck, sobald die Waffe oben ist (player_fire.c, FUN_8c10ee2c-Teil); prüfen, ob der Rückstoß ctx+0x104 senkt und so den nächsten Schuss bremst. Gegner: Takt des Teilziels „Normal Attack“ im ROM lesen. Bitte beim Original schätzen: Schüsse je Sekunde bei Dauerdrücken, und ob Gegner Einzelschüsse oder Salven abgeben.
+- **(1415) Jack erledigt:** Ein Schuss fällt erst, wenn der Feuerclip durchgelaufen ist, plus 2 Bilder Sperre. Beim Hämmern sind das 3–4 statt 15 Schuss/s. Im Original bitte gegenprüfen: Kommt Jack beim Hämmern auf etwa 3–4 Schuss/s?
+- **Gegner unverändert:** Nach ROM (1096) schießt ein Gegner einmal je Durchlauf seines FIRE_MID-Clips. Bei der Pistole sind das 5 Takte, also bis zu 6 Schuss/s, bei der MP5 Zehnersalven mit 5–15 Takten Pause. Ob der Zähler ai+0xd0 je 30-Hz-Takt oder langsamer steigt, ist nicht roh belegt (der Lifter verschluckt die Erhöhung). Bitte im Original zählen: Wie viele Schüsse gibt ein Pistolengegner in S05_LAB in 5 s ab?
 
 ## ANGELA_F1, Bilder des Nutzers (2026-11-28, Spielsitzung)
 1. **Teppich** (Intro-Kamera am runden Tisch): Textur grob gepixelt und verschwommen. Port-Seite: Mip-Stufen/Filter des Teppichs prüfen. Vergleich: dieselbe Kamera im Original.

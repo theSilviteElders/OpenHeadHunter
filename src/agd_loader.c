@@ -514,6 +514,8 @@ int agd_dyno_spawn_all(const AgdFile *file)
         obj->dc_draw_mode = 0;
 
         rec->handle = agd_obj_index(mgr, obj);   /* (975) nicht count-1 */
+        if (getenv("HH_DYNO_TRACE"))
+            fprintf(stderr, "[agd] DYNO Satz %u: Kennung %u '%s' -> Griff %d\n", (unsigned)i, (unsigned)rec->id, rec->name, rec->handle);
         spawned++;
     }
 

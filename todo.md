@@ -74051,3 +74051,27 @@ Erste gemeinsame Durchspiel-Sitzung (Fenster, 8BitDo-Pad, Protokoll mitgelesen).
 4. Neue Punkte für später in docs/gemeinsam.md: Teppichtextur grob, Untertitel durchsichtig, Jack steht im Türblatt und die Kamera steckt in der Wand (ANGELA_F1).
 
 Regression 11/15/27: err=0. Durchspiel-Liste: S05_LAB lösbar ✔ (gespielt, 4 Tode).
+
+## (1413) API[309] = „besitzt mindestens amount“, nicht „passt hinein“: Schlüsselkarte in ANGELA_F1 (Soft-Lock behoben)
+
+**Live gemeldet:** Alle sechs Gegenstände angeschaut und mit Angela gesprochen, die Haustür geht trotzdem nicht auf.
+
+**Gelesen** (ANGELA_F1_AS.ASB):
+- Jeder Gegenstand (DYNO 0..5) setzt beim ersten Benutzen nach seiner Szene eine Flagge: (134,5), (134,7), (134,2), (134,3), (134,4), (134,8).
+- Nach jedem Gegenstand prüft das Skript, ob alle sechs gesetzt sind; dann setzt es (134,9) und, **wenn `API[309](84,1)` 0 ist**, gibt es Gegenstand 84 (Schlüsselkarte, API[311]) und spielt `Angelas_CutY`.
+- Tür 0 und das Kartenschloss (DYNO 6) öffnen nur mit `API[309](84,1)` ≠ 0; Angela (Flagge 134,9 gesetzt) sagt dann den Aufzugsatz.
+
+**Gemessen:**
+- Kopflos (`HH_USE_GOTO` je Gegenstand, `HH_COND_FLAG_TRACE=1`) setzt jeder Gegenstand seine Flagge; die DYNO-Zuordnung (neue Spur `HH_DYNO_TRACE`: Satz, Kennung, Griff) stimmt.
+- Mit fünf vorgesetzten Flaggen (`HH_CONDFLAG` nimmt jetzt eine Liste `bank:bit,…`) und dem sechsten Gegenstand wurde (134,9) gesetzt, danach kam aber **nichts**: API[309] gab 1.
+
+**ROM:**
+- FUN_8c08f980 sucht in G_8c246340 (256 × 8 Byte) die Kennung und liefert `eintrag+4 >= amount`.
+- add_resource FUN_8c08f2dc **addiert** die Menge auf `+4` (0x8c08f3d6) bzw. legt `+4 = Menge` an (0x8c08f42c). `+4` ist also der **Bestand**.
+- Der Port las `amount <= Kapazität`. Folge: In ANGELA_F1 kam die Karte nie, ein Soft-Lock. Betroffen sind 18 Stellen in 12 Skripten.
+
+**Gebaut:** api_309 = `inventory_count(id) >= amount`; `HH_API309_OLD=1` = alt.
+**Danach:** `Angelas_CutY` läuft (320 Bilder, Karte im Bild).
+**Nebenbefund:** Der kopflose Übergang „Kartenschloss → S14_AP_OUT“ aus (1404) lief mit der falschen Lesart (Karte galt als vorhanden). Mit der Karte aus CutY ist er neu zu prüfen.
+
+Regression 11/15/27: err=0.

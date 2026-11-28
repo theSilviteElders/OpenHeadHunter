@@ -2945,7 +2945,11 @@ static int asb_cond_flag_get(int bank, int bit)
     if (rec < 0 || rec >= ASB_COND_RECORDS) return 0;
     {   /* (920) Testgeschirr: HH_CONDFLAG="bank:bit" gilt als gesetzt */
         const char *cf = getenv("HH_CONDFLAG"); int cb, ci;
-        if (cf && sscanf(cf, "%d:%d", &cb, &ci) == 2 && cb == bank && ci == bit) return 1;
+        /* (1412) auch eine Liste "bank:bit,bank:bit,..." */
+        for (const char *q = cf; q && *q; ) {
+            if (sscanf(q, "%d:%d", &cb, &ci) == 2 && cb == bank && ci == bit) return 1;
+            q = strchr(q, ','); if (q) q++;
+        }
         /* (1299) HH_CONDFLAG_CLEAR="bank:bit" gilt als geloescht, z. B. "189:1":
          * die Flagge (0xbd,1), die im Spiel erst VRMENU.ASB loescht und die
          * ein Direktstart in ein Lizenzlevel deshalb gesetzt laesst */
@@ -21240,8 +21244,17 @@ static void api_309(asb_script_t *s)   /* [309] check_resource_limit(resource_id
      * on this port the way the DC's ROM data does. */
     int amount = asb_pop_int(s);
     int res_id = asb_pop_int(s);
-    /* Now a real cap, so this can answer honestly instead of always "yes". */
-    asb_push_int(s, amount <= inventory_capacity(res_id) ? 1 : 0);
+    /* (1412) KORREKTUR: FUN_8c08f980 liefert `eintrag+4 >= amount`, und +4 ist
+     * der BESTAND -- add_resource FUN_8c08f2dc (API[311]) addiert dort die
+     * Menge auf (0x8c08f3d6) bzw. legt den Eintrag mit +4 = Menge an
+     * (0x8c08f42c). API[309] heisst also "besitzt mindestens amount", nicht
+     * "passt hinein". Gefunden in ANGELA_F1: das Skript gibt die Schluessel-
+     * karte (84) nur, wenn sie NICHT da ist -- mit der alten Lesart nie, ein
+     * Soft-Lock. HH_API309_OLD=1 = alt (amount <= Kapazitaet). */
+    static int old309 = -1;
+    if (old309 < 0) { const char *e = getenv("HH_API309_OLD"); old309 = (e && e[0] == '1'); }
+    if (old309) asb_push_int(s, amount <= inventory_capacity(res_id) ? 1 : 0);
+    else        asb_push_int(s, inventory_count(res_id) >= amount ? 1 : 0);
 }
 
 static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(resource_id) (tentative) — FUN_8c026b30 -> FUN_8c08f886 */

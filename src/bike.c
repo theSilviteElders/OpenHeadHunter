@@ -318,7 +318,16 @@ static void bike_vertical(GameObject *player, float dt)
             float px = player->pos[0] + fx * k->off, pz = player->pos[2] + fz * k->off;
             float vy_old = k->vy;
             if (!k->air) {
-                float nx[3] = { px + fx * vh, k->y, pz + fz * vh };
+                /* (1426) ROM 0x8c0f5dae..0x8c0f5e0e: Sollhoehe = Boden bei
+                 * Radlage + Geschwindigkeit, ab der Lage VOR der Bewegung.  Der
+                 * Port hat den Takt schon gefahren (px ist die neue Lage): der
+                 * alte Vorausblick +vh sah ZWEI Takte voraus -- bergauf zu hoch
+                 * (Rad "in der Luft", Huepfen), bergab zu tief (nie Luft).
+                 * HH_BIKE_LOOKAHEAD_OLD=1 = alt. */
+                static int la_old = -1;
+                if (la_old < 0) { const char *e = getenv("HH_BIKE_LOOKAHEAD_OLD"); la_old = (e && e[0] == '1'); }
+                float la = la_old ? vh : 0.0f;
+                float nx[3] = { px + fx * la, k->y, pz + fz * la };
                 float gn = asw_wheel_ground(ax, nx, k->r, NULL);
                 if (gn > -1000000.0f) k->vy += ((gn - k->y) - k->vy) / 3.0f;
             } else {

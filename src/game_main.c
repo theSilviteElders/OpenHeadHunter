@@ -1693,6 +1693,13 @@ static int level_spawn_jack(void)
             aob_set_surfaces_visible_by_prefix(jack->aob_model, "Black_Guardian", 0);
             aob_set_surfaces_visible_by_prefix(jack->aob_model, "Flame", 0);
             hero_weapon_reset();   /* (795) FUN_8c1022c8 re-shows the carried weapon */
+            {   /* (1411) FUN_8c094e6c (Levelaufbau): _DAT_8c235598 = 0 (Alarm-
+                 * Untergrenze, API[59]) und _DAT_8c235594 = 0.  Ohne das blieb
+                 * S05_LABs Fluchtalarm (API[59](3)) stehen, und das Radar zeigte in
+                 * ANGELA_F1 DANGER.  HH_ALERT_FLOOR_KEEP=1 = alt. */
+                const char *ke = getenv("HH_ALERT_FLOOR_KEEP");
+                if (!(ke && ke[0] == '1')) { hud_radar_set_alert_floor(0); hud_radar_clear_enemy_alerts(); }
+            }
         }
         obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
         /* Append all remaining OBJECT\JACK\*.AOA from HERO.AHF as named clips.

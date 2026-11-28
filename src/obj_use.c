@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "obj_use.h"
+#include "hero_crouch.h"
 #include "object.h"
 #include "asb_vm.h"
 #include "asb_fire.h"
@@ -111,9 +112,23 @@ static float cone_error(const GameObject *hero, const GameObject *o)
  * Jacks Anker + 80 zur Objektmatrix; dieser Port hat dafuer
  * asb_collision_query_segment(). Ohne geladenen Baum liefert die Abfrage
  * 0 -- dann gilt die Linie als frei, wie auf der DC ohne Geometrie. */
+/* (1411) Jacks Objektlage auf der DC ist der animierte Wurzelknochen, das
+ * BECKEN: live +97,6 ueber dem Boden, geduckt +40,6 (1374).  Die Geste misst
+ * von dort (Abstand) und setzt die Sichtlinie bei Anker + 80 an; der Port
+ * nahm die Fuesse, und hoch haengende Ziele (ANGELA_F1: Bild Stern, MIT-
+ * Urkunde, 187 ueber dem Boden) waren raeumlich 208 statt 127 weit -- "zu
+ * weit" bei 160.  HH_USE_PELVIS_OLD=1 = Fuesse. */
+static float hero_ref_y(const GameObject *hero)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_USE_PELVIS_OLD"); old = (e && e[0] == '1'); }
+    if (old) return hero->pos[1];
+    return hero->pos[1] + (hero_crouch_active() ? 40.6f : 97.6f);
+}
+
 static int line_of_sight(const GameObject *hero, const GameObject *o)
 {
-    float a[3] = { hero->pos[0], hero->pos[1] + OBJ_USE_EYE, hero->pos[2] };
+    float a[3] = { hero->pos[0], hero_ref_y(hero) + OBJ_USE_EYE, hero->pos[2] };
     float b[3] = { o->pos[0],    o->pos[1]    + OBJ_USE_EYE, o->pos[2] };
     ActHit h;
     /* (1267) 0x8c09e040: FUN_8c0476e0(*0x8c148ce0 = _dec, ...) with rec+0x28 =
@@ -306,7 +321,7 @@ void obj_use_tick(const GameObject *hero)
          * `mov #8,r0` greift Komponente 0 und 2), `FUN_8c01155a` das
          * raeumliche (drei `fsub`, dann `fipr fv0,fv0`). */
         float dx = o->pos[0] - hero->pos[0];
-        float dy = o->pos[1] - hero->pos[1];
+        float dy = o->pos[1] - hero_ref_y(hero);
         float dz = o->pos[2] - hero->pos[2];
         float d3  = dx * dx + dy * dy + dz * dz;   /* FUN_8c01155a */
         float dxz = dx * dx + dz * dz;             /* FUN_8c011574 */

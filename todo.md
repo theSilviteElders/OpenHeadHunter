@@ -74042,3 +74042,12 @@ Erste gemeinsame Durchspiel-Sitzung (Fenster, 8BitDo-Pad, Protokoll mitgelesen).
 - Die Zielkamera (R) steht zu tief; FUN_8c035c08 ist nicht nachgebaut.
 
 **Spielverlauf:** Neues Spiel → SKIP → S05_LAB (S01_04 übersprungen). Im Labor fielen 9 von 12 Gegnerschüssen auf Jack und 9 von 13 Schüssen des Nutzers. Wachmann 0 und 1 lassen sich besiegen; Jack starb mehrmals. Regression 11/15/27: err=0.
+
+## (1412) Spielsitzung, Teil 2: Meldungsbox unten (ROM-Lage), Geste misst vom Becken (Wandbilder benutzbar), Alarm-Untergrenze beim Levelaufbau 0 (DANGER in ANGELA_F1)
+
+1. **Meldungstext schlecht lesbar** (Nutzer: „kein schwarzer Bereich“). FUN_8c0a8740 (roh gehoben, sh4_lift) legt **keine Fläche** darunter, setzt die Zeilen aber **unten**: Höhe = Zeilen × Zellhöhe der Schrift (FUN_8c0e9c08, font+0x212a), erste Zeile bei y = 448 − Höhe, je Zeile +28, x mittig. Der Port stand bei 35 % über der Szene. ui_text.c auf die ROM-Lage gesetzt; `HH_MSGBOX_POS_OLD=1` = alt. Ob die Schrift im Original zusätzlich einen Rand hat, ist offen.
+2. **Wandbilder in ANGELA_F1 nicht benutzbar** (ANGIN_PICTURE_STERN 352, AngIn_Diploma_MIT 353): beides gültige Kandidaten, aber räumlich 208 > 160 entfernt (Bild 187 über dem Boden). Jacks Objektlage ist auf der DC das **Becken**, live +97,6, geduckt +40,6 (1374). Die Geste (Abstand, Sichtlinie Anker + 80) maß im Port von den Füßen. obj_use.c: `hero_ref_y()`; `HH_USE_PELVIS_OLD=1` = alt. Danach gehen beide Bilder (Ereignis 6 an ANGELA_F1_AS).
+3. **Radar „DANGER“ in ANGELA_F1:** S05_LAB setzt per API[59](3) die Alarm-Untergrenze. FUN_8c094e6c (Levelaufbau) setzt `_DAT_8c235598 = 0` und `_DAT_8c235594 = 0`; im Port fehlte das Nullsetzen der Untergrenze, sie blieb über den Levelwechsel stehen. Jetzt in game_main.c nach hero_weapon_reset(); `HH_ALERT_FLOOR_KEEP=1` = alt. Vom Nutzer live bestätigt.
+4. Neue Punkte für später in docs/gemeinsam.md: Teppichtextur grob, Untertitel durchsichtig, Jack steht im Türblatt und die Kamera steckt in der Wand (ANGELA_F1).
+
+Regression 11/15/27: err=0. Durchspiel-Liste: S05_LAB lösbar ✔ (gespielt, 4 Tode).

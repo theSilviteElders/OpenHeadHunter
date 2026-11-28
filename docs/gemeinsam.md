@@ -246,3 +246,11 @@ Im Port zeigt das Steuerkreuz im Labor nur den Schriftzug „Stimulator Automati
 
 ## Zielkamera (R) zu tief (2026-11-28, Spielsitzung)
 Beim Zielen (R gehalten) steht die Kamera im Port zu tief. Ursache bekannt: Zustand 2 nimmt Platz 4 (Typ 10) mit der allgemeinen Typ-10-Kamera; die eigentliche Zielkamera `FUN_8c035c08` ist nicht nachgebaut (camera_script.c:755). Für den Nachbau bitte ein Vergleichsbild aus dem Original: Jack an fester Stelle (S05_LAB-Gang), R gehalten, kein Ziel, und eins mit Ziel.
+
+## Feuerrate zu hoch, Jack und Gegner (2026-11-28, Spielsitzung)
+Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LAB-Lauf: Jack 85 Schüsse, Gegner trafen 37-mal, 4 Tode. Port-Seite (ohne Nutzer): Jack schießt je Druck, sobald die Waffe oben ist (player_fire.c, FUN_8c10ee2c-Teil); prüfen, ob der Rückstoß ctx+0x104 senkt und so den nächsten Schuss bremst. Gegner: Takt des Teilziels „Normal Attack“ im ROM lesen. Bitte beim Original schätzen: Schüsse je Sekunde bei Dauerdrücken, und ob Gegner Einzelschüsse oder Salven abgeben.
+
+## ANGELA_F1, Bilder des Nutzers (2026-11-28, Spielsitzung)
+1. **Teppich** (Intro-Kamera am runden Tisch): Textur grob gepixelt und verschwommen. Port-Seite: Mip-Stufen/Filter des Teppichs prüfen. Vergleich: dieselbe Kamera im Original.
+2. **Untertitel/Ortsname** („After the military, Daddy went into industry“, „Stern Mansion“): durchsichtig, verwaschen, schlecht lesbar. Port-Seite: Deckkraft und Schrift (FUN_8c0e3e74) prüfen.
+3. **Tür im Flur**: Jack steht im Türblatt (das Blatt geht durch Kopf und Körper, Schattenstreifen übers Gesicht), die Kamera steckt rechts halb in der Wand. Port-Seite: Türhülle gegen Jack (hero_body.c, (1055)/(1111)) und Kamerakollision.

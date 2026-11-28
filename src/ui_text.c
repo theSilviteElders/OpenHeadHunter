@@ -505,6 +505,21 @@ static void ui_text_overlay(void)
         if (!mf) mf = &g_font_msg;
         float scale = (float)vh / 480.0f;
         float y = (float)vh * 0.35f;
+        float step = (float)mf->cell_h * scale * 1.2f;
+        {   /* (1411) FUN_8c0a8740 (0x8c0a87e2..0x8c0a8902): Hoehe = Zeilen x
+             * Zellhoehe der Schrift (FUN_8c0e9c08, font+0x212a), erste Zeile bei
+             * y = 448 - Hoehe, je Zeile +28, x mittig -- UNTEN im Bild, keine
+             * Flaeche darunter. Der Port stand bei 35 % ueber der Szene.
+             * HH_MSGBOX_POS_OLD=1 = alt. */
+            static int pos_old = -1;
+            if (pos_old < 0) { const char *e = getenv("HH_MSGBOX_POS_OLD"); pos_old = (e && e[0] == '1'); }
+            if (!pos_old) {
+                int lines = 1;
+                for (const char *q = g_msgbox_body; *q; q++) if (*q == '\n') lines++;
+                y = (448.0f - (float)(lines * mf->cell_h)) * scale;
+                step = 28.0f * scale;
+            }
+        }
         /* Only the revealed prefix is drawn -- the DC passes the same buffer
          * truncated at `_DAT_8c25ac54` to its own text call. */
         char shown[UI_TEXT_MAX];
@@ -523,7 +538,7 @@ static void ui_text_overlay(void)
             line[n] = '\0';
             if (*p == '\n') p++;
             draw_centred(mf, y, scale, 255, 255, 255, line);
-            y += (float)mf->cell_h * scale * 1.2f;
+            y += step;
         }
     }
 

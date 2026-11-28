@@ -1708,10 +1708,11 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         g_drv.pitch = p;
         bike->rot[0] = p;          /* Vorzeichen per Seitenbild auf der Rampe x 8650 z -32600 belegt (913) */
         static int tr = -1, n = 0;
-        if (tr < 0) tr = getenv("HH_BIKE_PITCH_TRACE") ? 1 : 0;
-        if (tr && (n++ % 30) == 0)
-            fprintf(stderr, "[bike] Nick %.2f Grad (Boden vorn %.0f / hinten %.0f, %s)\n",
-                    p * 57.29578f, yf, yr, (okf && okr) ? "beide" : "fehlt");
+        if (tr < 0) { const char *e = getenv("HH_BIKE_PITCH_TRACE"); tr = e ? (atoi(e) > 1 ? atoi(e) : 30) : 0; }
+        if (tr && (n++ % tr) == 0)
+            fprintf(stderr, "[bike] Nick %.2f Grad (Boden vorn %.0f / hinten %.0f, %s) y %.1f, %.0f km/h, Feder %.2f/%.2f, Luft %d/%d, Schraeg %.1f\n",
+                    p * 57.29578f, yf, yr, (okf && okr) ? "beide" : "fehlt", player->pos[1], g_drv.v,
+                    g_wh[0].k, g_wh[1].k, g_wh[0].air, g_wh[1].air, g_drv.roll * 57.29578f);
     }
     static int roll_old = -1;
     if (roll_old < 0) { const char *e = getenv("HH_BIKE_ROLL_OLD"); roll_old = (e && e[0] == '1'); }

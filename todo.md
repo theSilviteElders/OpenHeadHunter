@@ -74295,3 +74295,18 @@ Regression 11/15/27: err=0.
 - Wheelie-Länge im Port weiter ~3 s beim Anfahren (15 → 152 km/h, 25°), auch mit dem Vorausblick aus (1426). Das Original liegt bei 0,3–1,4 s. Offen wie in (1376)/(1381).
 
 Regression 11/15/27: err=0.
+
+## (1429) Motorradfahrer neigt sich in der Kurve nach innen: Posenseiten gespiegelt
+
+**Live gemeldet:** Bei hohem Tempo neigt sich Jack manchmal in die falsche Richtung. Im Original neigt sich der Fahrer in der Linkskurve nach links (innen), in der Rechtskurve nach rechts (innen).
+
+**Gemessen:**
+- Die Posenwerte L/K (`HH_BIKE_PITCH_TRACE`, jetzt mit „Pose L K V Lenk Stick“) passen im Vorzeichen fast immer zum Stick: 1 Ausreißer in 519 schnellen Rechtskurven. Am Umkippen liegt es also nicht.
+- Port-Bilder bei 160 km/h (`docs/bike_pose_vergleich_1429.png`): Jack hing mit dem Oberkörper nach AUSSEN, gegen die Schräglage aus (1424).
+- In der Flycast-Bildserie sitzt er auf der Seite der Schräglage.
+
+**Ursache:** Dieselbe Seitenumkehr wie bei der Schräglage (1424). Die Posenwahl nach dem Vorzeichen von L/K (FUN_8c0f853a..0x8c0f8830, (912)) traf im Port die Gegenseite.
+
+**Gebaut:** L und K gespiegelt. `HH_BIKE_POSE_MIRROR=0` = alt.
+
+Regression 11/15/27: err=0.

@@ -1042,6 +1042,14 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
     if (!g_rider || obj != g_rider || !bike_posemix() || !bike_active()) return;
     if (!obj->anim || obj->anim->clip_count < 20) return;
     float L = bike_drive_pose_L(&g_drv), K = bike_drive_pose_K(&g_drv), V = g_drv.pose_fwd;
+    {   /* (1429) Posenseiten gespiegelt, wie die Schraeglage in (1424): der
+         * Fahrer neigt sich in der Kurve nach INNEN (Nutzer am Original,
+         * Flycast-Bildserie).  Vorher hing er nach aussen.
+         * HH_BIKE_POSE_MIRROR=0 = alt. */
+        static int pm = -1;
+        if (pm < 0) { const char *e = getenv("HH_BIKE_POSE_MIRROR"); pm = !(e && e[0] == '0'); }
+        if (pm) { L = -L; K = -K; }
+    }
     int c8 = L < 0.0f ? 2 : 1, c4 = L < 0.0f ? 11 : 10, c0, bc, b8, b4;
     if (K < 0.0f) { c0 = 8; b8 = 17; bc = L < 0.0f ? 6 : 5; b4 = L < 0.0f ? 15 : 14; }
     else          { c0 = 7; b8 = 16; bc = L < 0.0f ? 4 : 3; b4 = L < 0.0f ? 13 : 12; }

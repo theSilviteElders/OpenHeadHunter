@@ -344,7 +344,16 @@ int obj_update_anim(GameObject *obj, float dt)
     if (clip->frame_count <= 0 || clip->bone_count <= 0 || !clip->keyframes)
         return 0;
 
+    float blend_dt = dt;                   /* (1411) die Blende laeuft auch eingefroren weiter */
     if (obj->anim_frozen) dt = 0.0f;       /* (772) obj+0x1e2, enemy_freeze.h */
+    {   /* (1411) Rolle und Hocke frieren das Objekt ein und setzen das Bild
+         * selbst; mit dt = 0 blieb die Blende bei 0 stehen und zeigte bis zum
+         * Ende den ALTEN Clip -- kein Zwischenzustand, dann ein Sprung.
+         * HH_FROZEN_BLEND_OLD=1 = alt. */
+        static int fb_old = -1;
+        if (fb_old < 0) { const char *e = getenv("HH_FROZEN_BLEND_OLD"); fb_old = (e && e[0] == '1'); }
+        if (fb_old) blend_dt = dt;
+    }
     float prev_anim_time = obj->anim_time;
     obj->anim_time += dt;
     float frame_float = obj->anim_time * clip->fps;
@@ -386,7 +395,7 @@ int obj_update_anim(GameObject *obj, float dt)
                     obj->blend_prev_clip >= 0 &&
                     obj->blend_prev_clip < obj->anim->clip_count);
     if (blending) {
-        obj->blend_alpha += dt / (obj->blend_dur > 0.0f ? obj->blend_dur : ANIM_BLEND_DURATION);   /* (1115) */
+        obj->blend_alpha += blend_dt / (obj->blend_dur > 0.0f ? obj->blend_dur : ANIM_BLEND_DURATION);   /* (1115) */
         if (obj->blend_alpha >= 1.0f) { obj->blend_alpha = 1.0f; blending = 0; }
     }
 

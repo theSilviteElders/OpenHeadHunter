@@ -101,6 +101,8 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
         const AoaClip *c = &jack->anim->clips[s_clip];
         s_frame++;                                               /* FUN_8c100b8c */
         if (s_frame < c->frame_count) apply_frame(jack, c, s_frame);
+        if (s_frame == 5) roll_shot("f05");                     /* (1411) Mitte der Rolle */
+        if (s_frame == 10) roll_shot("f10");
         /* G_8c2e2154 == 5 -- (1068) the GBSP ground's material, not _col's */
         int water = (hero_ground_material(jack, jack->phys_ground_material & 0xfu) & 0xfu) == 5u;
         if ((s_kind == 37 && s_frame == 4) || (s_kind == 38 && s_frame == 8)) {

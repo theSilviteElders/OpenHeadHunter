@@ -6609,9 +6609,17 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pre
         static int prevk[16];
         int k = key92, now = -1;
         if (k == 3 || (k >= 11 && k <= 14)) {
-            const int sc[5] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0 };
-            const int gb[5] = { SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-                                SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0 };
+            /* (1411) KORREKTUR: FUN_8c08dce8 bindet 11/12/13/14 an Kreuz links/rechts/
+             * oben/unten (0x8e/0x8f/0x8c/0x8d). HH_PAD_CROSS_OLD=1 = alte Lesart. */
+            static int cold = -1;
+            if (cold < 0) { const char *ce = getenv("HH_PAD_CROSS_OLD"); cold = (ce && ce[0] == '1'); }
+            const int sc_old[5] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0 };
+            const int gb_old[5] = { SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+                                    SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0 };
+            const int sc_new[5] = { SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, 0 };
+            const int gb_new[5] = { SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
+                                    SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0 };
+            const int *sc = cold ? sc_old : sc_new, *gb = cold ? gb_old : gb_new;
             if (k == 3) now = (g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B))) ? 1 : 0;
             else        now = (g_input.keys[sc[k - 11]] || (g_input.gp_buttons & (1u << gb[k - 11]))) ? 1 : 0;
             if (getenv("HH_API92_ONLY2")) now = -1;

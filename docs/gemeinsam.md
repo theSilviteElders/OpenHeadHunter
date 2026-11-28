@@ -267,7 +267,8 @@ Im Port sieht Gegner 3 (Spawn (25117, 624, 14667), Sichtweite 1200 aus der .PPF)
 ## Schnellauswahl (Steuerkreuz) in S05_LAB sieht falsch aus (2026-11-28, Spielsitzung)
 Im Port zeigt das Steuerkreuz im Labor nur den Schriftzug „Stimulator Automatic“. Kopflos öffnet das Rad mit 0 Einträgen (`HH_QUICK_TRACE=1`): Die Pistole zählt nach „Neues Spiel“ Bestand 0 (Munition ∞), und die Liste {2, 3, 4, 9, 8, 5, 7, 1, 6, 56, 13} nimmt nur Ids mit Bestand ≠ 0. Später gemeinsam: Was zeigt das Original an derselben Stelle (Symbol/Text, welche Einträge)?
 
-## Zielkamera (R) zu tief (2026-11-28, Spielsitzung)
+## Zielkamera (R) zu tief (2026-11-28, Spielsitzung) — **behoben ohne Ziel (1434)**
+**(1434):** Der Zweig ohne Aufschaltung rechnet ab der Objektmatrix = Becken (+97,6); der Port nahm die Füße. Das Auge liegt jetzt 98 höher (`docs/zielkamera_1434.png`). Offen bleibt der Zweig MIT Ziel; das Vergleichsbild aus dem Original mit Ziel wäre dafür weiterhin nützlich. Die ältere Notiz unten ist überholt.
 Beim Zielen (R gehalten) steht die Kamera im Port zu tief. Ursache bekannt: Zustand 2 nimmt Platz 4 (Typ 10) mit der allgemeinen Typ-10-Kamera; die eigentliche Zielkamera `FUN_8c035c08` ist nicht nachgebaut (camera_script.c:755). Für den Nachbau bitte ein Vergleichsbild aus dem Original: Jack an fester Stelle (S05_LAB-Gang), R gehalten, kein Ziel, und eins mit Ziel.
 
 ## Feuerrate zu hoch, Jack und Gegner (2026-11-28, Spielsitzung)

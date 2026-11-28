@@ -46,6 +46,10 @@ static float s_height;            /* ctx+0x220 */
 static float s_aim;               /* ctx+0xfc of this frame */
 static float s_hold;              /* ctx+0x10c, seconds here (fps Takte = 2 s) */
 static float s_fire_t = -1.0f;    /* ctx+0x118 as time; < 0 = at rest */
+/* (1415) ctx+0x11c: nach dem Feuerclip die Sperre aus Zeilenbyte +3
+ * (0x8c10f8a6 = row[0x8c15212b]; Pistole 2 Bilder), je Heldenbild -1
+ * (0x8c106118); erst bei 0 darf ein neuer Druck geparkt werden (0x8c105c3a). */
+static float s_refire = 0.0f;
 static int   s_pending;           /* ctx+0x128 */
 static float s_reload_f = -1.0f;  /* ctx+0x134 in 30-Hz frames; < 0 = none */
 static int   s_reload_len;        /* the RELOAD clip's frame count (anim+10) */
@@ -71,8 +75,20 @@ void hero_aim_pose_reset(void)
     s_wig_phase = s_wig_fwd = s_wig_side = s_wig_run = 0.0f;   /* (1119) */
     s_body = 0.0f; s_body_crouch = 0;                    /* (1130) */
     s_fire_t = -1.0f;
+    s_refire = 0.0f;
     s_pending = 0;
     s_reload_f = -1.0f;
+}
+
+/* (1415) FUN_8c10ee2c 0x8c10f6e8..0x8c10f8a6: ein geparkter Schuss geht nur
+ * bei ctx+0x118 == 0 ab (kein Feuerclip laeuft) und ctx+0x11c == 0.
+ * HH_REFIRE_OLD=1 = alt (Schuss sobald der Arm oben ist). */
+int hero_aim_pose_can_fire(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_REFIRE_OLD"); old = (e && e[0] == '1'); }
+    if (old) return 1;
+    return s_fire_t < 0.0f && s_refire <= 0.0f;
 }
 
 /* FUN_8c0fef54 */
@@ -220,6 +236,7 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         s_height *= powf(AIM_PITCH_DECAY, g);
     }
 
+    if (s_refire > 0.0f) { s_refire -= g; if (s_refire < 0.0f) s_refire = 0.0f; }
     /* ctx+0x118: the fire clip runs once on the layer */
     if (s_fire_t >= 0.0f) {
         float before_t = s_fire_t;
@@ -245,6 +262,8 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         }
         if (s_fire_t >= len) {
             s_fire_t = -1.0f;
+            {   const WeaponClips *wc = weapon_clips(hero_weapon_current());
+                s_refire = wc ? (float)((wc->flags >> 24) & 0xffu) : 0.0f; }
             int sz = hero_weapon_magazine_size(hero_weapon_current());
             if (sz == 1 || sz == -1) hero_weapon_reload();   /* 0x8c10f8c0 */
         }

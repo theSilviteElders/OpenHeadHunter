@@ -2343,6 +2343,11 @@ static int level_scene_update(float dt)
                 if (hero_weapon_magazine() <= 0) hero_weapon_refill_all();
             }
         }
+        {   /* (1415) HH_FIRE_MASH=N: Feuertaste N Bilder an, N aus (Dauerhaemmern) */
+            static int fm = -1, mf = 0;
+            if (fm < 0) { const char *me = getenv("HH_FIRE_MASH"); fm = me ? atoi(me) : 0; }
+            if (fm > 0) { fire_now = ((mf++ / fm) & 1) == 0; if (hero_weapon_magazine() <= 0) hero_weapon_refill_all(); }
+        }
         if (hero_sim) {   /* (809) aim, fire, weapon, armour: all hero tick */
             hero_weapon_note_fire_held(fire_now && !player_death_active());     /* (804) */
             player_fire_tick(fire_now && !prev_fire && !player_death_active());   /* (667) */

@@ -2323,8 +2323,11 @@ static int level_scene_update(float dt)
      * the ASW reload above).  Edge only -- FUN_8c10ee2c's hold counter. */
     {
         static int prev_fire = 0;
+        /* (1411) Pad A schiesst wie auf der DC (Taste 2, (711)); frei geworden,
+         * seit Pad A mit Held nicht mehr das Level neu laedt. */
         int fire_now = g_input.keys[SDL_SCANCODE_E] ||
-                       (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_RIGHTSTICK));
+                       (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) ||
+                       (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A));
         {   /* (946) HH_FIRE_TEST=1 with the NeuroStunner: hold 70 frames, let go 20 */
             static int ft = -1, ff = 0;
             if (ft < 0) { const char *fe = getenv("HH_FIRE_TEST"); ft = (fe && fe[0] == '1'); }
@@ -2345,7 +2348,15 @@ static int level_scene_update(float dt)
        Y   → toggle fog (F)          X   → toggle markers (O)
        Start → switch scene (L) */
 
-    if (g_input.keys[SDL_SCANCODE_SPACE] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER))) {
+    /* (1411) Die Entwicklertasten dieses Blocks wirkten auch mit Held -- im
+     * Spiel und im Hauptmenue (das einen unsichtbaren Helden hat): Pad A bzw.
+     * Taste A (= WASD links!) lud das Level neu, LB/Leertaste wechselte das
+     * Archiv, RB blaetterte Clips, X schaltete Marker. Wie schon F/M: nur
+     * ohne Helden. HH_DEV_PAD=1 = alt. */
+    static int dev_old = -1;
+    if (dev_old < 0) { const char *e = getenv("HH_DEV_PAD"); dev_old = (e && e[0] == '1'); }
+    int dev_ok = dev_old || asb_get_player_slot() < 0;
+    if (dev_ok && (g_input.keys[SDL_SCANCODE_SPACE] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)))) {
         if (!level_prev_space) {
             g_current_ahf = (g_current_ahf + 1) % g_ahf_count;
             fprintf(stderr, "[level] Loading AHF[%d/%d]: %s\n",
@@ -2364,7 +2375,7 @@ static int level_scene_update(float dt)
     }
 
     // A / gp-A — load ASW level file from current archive
-    if (g_input.keys[SDL_SCANCODE_A] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_A))) {
+    if (dev_ok && (g_input.keys[SDL_SCANCODE_A] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_A)))) {
         if (!level_prev_a) {
             int count = game_ahf_entry_count();
             for (int i = 0; i < count; i++) {
@@ -2464,7 +2475,7 @@ static int level_scene_update(float dt)
     }
 
     // N / gp-RB — cycle animation clip on the first animated object
-    if (g_input.keys[SDL_SCANCODE_N] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER))) {
+    if (g_input.keys[SDL_SCANCODE_N] || (dev_ok && (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)))) {
         if (!level_prev_n) {
             ObjectManager *mgr = objman_get_global();
             int count = objman_count(mgr);
@@ -2504,7 +2515,7 @@ static int level_scene_update(float dt)
     }
 
     // O / gp-X — toggle position markers for non-geometry objects
-    if (g_input.keys[SDL_SCANCODE_O] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_X))) {
+    if (g_input.keys[SDL_SCANCODE_O] || (dev_ok && (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_X)))) {
         if (!level_prev_o) {
             g_show_markers = !g_show_markers;
             fprintf(stderr, "[level] Object markers %s\n", g_show_markers ? "ON" : "OFF");
@@ -3029,7 +3040,8 @@ static int level_scene_update(float dt)
              * dem Angriff (Q) den Vortritt. */
             if (hero_sim && !crate_owned && !bike_owned) {
                 static int e_prev = 0;
-                int e_now = g_input.keys[SDL_SCANCODE_E] ? 1 : 0;
+                int e_now = (g_input.keys[SDL_SCANCODE_E] ||
+                             (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A))) ? 1 : 0;   /* (1411) Pad A */
                 {   /* HH_USE_AT=<Bild>: E in diesem Bild druecken (kopflos) */
                     static int ua_done = 0;
                     const char *ua = getenv("HH_USE_AT");
@@ -3171,10 +3183,10 @@ static int level_scene_update(float dt)
              * E or (A) confirm, BACKSPACE or (B) back, RETURN / START. */
             if (title_screen_active()) {
                 TitleInput ti = { 0, 0, 0, 0, 0 };
-                if (g_input.keys[SDL_SCANCODE_LEFT]  || g_input.keys[SDL_SCANCODE_A] || g_input.gp_left_x < -0.5f) ti.nav_x = -1;
-                if (g_input.keys[SDL_SCANCODE_RIGHT] || g_input.keys[SDL_SCANCODE_D] || g_input.gp_left_x >  0.5f) ti.nav_x =  1;
-                if (g_input.keys[SDL_SCANCODE_UP]    || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f) ti.nav_y = -1;
-                if (g_input.keys[SDL_SCANCODE_DOWN]  || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f) ti.nav_y =  1;
+                if (g_input.keys[SDL_SCANCODE_LEFT]  || g_input.keys[SDL_SCANCODE_A] || g_input.gp_left_x < -0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_LEFT))) ti.nav_x = -1;
+                if (g_input.keys[SDL_SCANCODE_RIGHT] || g_input.keys[SDL_SCANCODE_D] || g_input.gp_left_x >  0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_RIGHT))) ti.nav_x =  1;
+                if (g_input.keys[SDL_SCANCODE_UP]    || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_UP))) ti.nav_y = -1;
+                if (g_input.keys[SDL_SCANCODE_DOWN]  || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_DOWN))) ti.nav_y =  1;
                 ti.a     = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_E] ||
                            (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A)) ? 1 : 0;
                 ti.b     = g_input.keys[SDL_SCANCODE_BACKSPACE] ||
@@ -3184,10 +3196,10 @@ static int level_scene_update(float dt)
                 title_screen_tick(&g_cam, player, dt, &ti);
             } else if (vr_menu_active()) {
                 TitleInput ti = { 0, 0, 0, 0, 0 };
-                if (g_input.keys[SDL_SCANCODE_LEFT]  || g_input.keys[SDL_SCANCODE_A] || g_input.gp_left_x < -0.5f) ti.nav_x = -1;
-                if (g_input.keys[SDL_SCANCODE_RIGHT] || g_input.keys[SDL_SCANCODE_D] || g_input.gp_left_x >  0.5f) ti.nav_x =  1;
-                if (g_input.keys[SDL_SCANCODE_UP]    || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f) ti.nav_y = -1;
-                if (g_input.keys[SDL_SCANCODE_DOWN]  || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f) ti.nav_y =  1;
+                if (g_input.keys[SDL_SCANCODE_LEFT]  || g_input.keys[SDL_SCANCODE_A] || g_input.gp_left_x < -0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_LEFT))) ti.nav_x = -1;
+                if (g_input.keys[SDL_SCANCODE_RIGHT] || g_input.keys[SDL_SCANCODE_D] || g_input.gp_left_x >  0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_RIGHT))) ti.nav_x =  1;
+                if (g_input.keys[SDL_SCANCODE_UP]    || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_UP))) ti.nav_y = -1;
+                if (g_input.keys[SDL_SCANCODE_DOWN]  || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_DOWN))) ti.nav_y =  1;
                 ti.a = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_E] ||
                        (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A)) ? 1 : 0;
                 ti.b = g_input.keys[SDL_SCANCODE_BACKSPACE] ||
@@ -3213,7 +3225,9 @@ static int level_scene_update(float dt)
                  * with the stick pushed sideways, 110 deg to that side */
                 {
                     static int prev = 0;
-                    int now = g_input.keys[SDL_SCANCODE_V] || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSTICK));
+                    /* (1411) Pad X = DC-Taste X (711): frei, seit Pad X mit Held keine Marker mehr schaltet */
+                    int now = g_input.keys[SDL_SCANCODE_V] || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSTICK)) ||
+                              (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_X));
                     {   /* (1032) HH_CAMBTN_TEST=<n>[:l|r] -- V in Deckungstakt n, Pfeil seitwaerts (A laedt die .ASW neu) */
                         static int at = -2, n = 0; static char lr = 0;
                         if (at == -2) { const char *e = getenv("HH_CAMBTN_TEST"); at = -1;
@@ -3231,10 +3245,18 @@ static int level_scene_update(float dt)
                         }
                     }
                     hero_target_note_x(now);   /* (792) the same X: a tap cycles the target */
-                    /* (797) reload: the D-pad LEFT alone (virtual key 13, 0x8c103886), G on the keyboard */
-                    hero_weapon_note_reload_key(g_input.keys[SDL_SCANCODE_G] ||
-                                                (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_LEFT)),
-                                                hero_aim_pose_pending());
+                    /* (797) reload: virtual key 13 alone (0x8c103886), G on the keyboard.
+                     * (1411) KORREKTUR: FUN_8c08dce8 bindet 11=0x8e links, 12=0x8f rechts,
+                     * 13=0x8c OBEN, 14=0x8d unten -- (711) las 11..14 als oben/unten/
+                     * links/rechts. Nachladen ist das Kreuz OBEN. HH_PAD_CROSS_OLD=1 = alt. */
+                    {
+                        static int cold = -1;
+                        if (cold < 0) { const char *e = getenv("HH_PAD_CROSS_OLD"); cold = (e && e[0] == '1'); }
+                        hero_weapon_note_reload_key(g_input.keys[SDL_SCANCODE_G] ||
+                                                    (g_input.gp_buttons & GP_BTN(cold ? SDL_CONTROLLER_BUTTON_DPAD_LEFT
+                                                                                      : SDL_CONTROLLER_BUTTON_DPAD_UP)),
+                                                    hero_aim_pose_pending());
+                    }
                     if (now && !prev) {
                         /* (1027) 0x8c10351e: +-110 deg ONLY at the wall (ctx+0x328 == 1),
                          * by the body-relative side value ctx+0xe8 (> 0.1 -> +, < -0.1 -> -),

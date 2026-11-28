@@ -74024,3 +74024,21 @@ docs/durchspiel.md: 43 von 54.
 docs/durchspiel.md: 46 von 54. Ohne Bestätigung: S22_GS, MALL_SEWER, MALL_GAR, SXX_MALL_SEWER, BANK, S48_HQ_1/2, BOMB_SEWER_6.
 
 Nachtrag zu (1410): Mit Flagge (96,32) in MALL_SEWER und (96,35) in S48_HQ_1 kein Wechsel. An 13 von 15 Objekten fand die Geste vom Standplatz der Probe aus kein Ziel (−1); das sind ungeprüfte Fälle, keine Absagen. Die Bedingungen der 8 offenen Level stehen in docs/durchspiel.md.
+
+## (1411) Spielsitzung mit Pad: sieben Bedienfehler behoben (Steuerkreuz, Entwicklertasten, Schuss/X auf dem Pad, Kreuzrichtungen falsch gelesen, Rolle/Hocke ohne Pose bzw. Übergang)
+
+Erste gemeinsame Durchspiel-Sitzung (Fenster, 8BitDo-Pad, Protokoll mitgelesen). Was der Nutzer meldete und was es war:
+
+1. **Steuerkreuz ging im Menü nicht:** Titel- und VR-Menü lasen nur Stick und Tastatur. Steuerkreuz ergänzt (game_main.c, beide Menüs).
+2. **„B setzt zurück“:** Auf der Auswahlseite führt B nach dem ROM-Ablauf (title_screen.c) zu PRESS START. Daneben lösten Entwicklertasten ohne Heldensperre echte „Resets“ aus: **Pad A und Taste A (= WASD links!)** luden das Level neu, LB/Leertaste wechselte das Archiv, RB blätterte Clips, Pad X schaltete Marker. Jetzt wirken sie nur ohne Helden; das Hauptmenü hat einen unsichtbaren Helden, gilt also mit. `HH_DEV_PAD=1` = alt.
+3. **Kein Schuss mit dem Pad:** Schießen lag auf dem Klick des rechten Sticks, weil Pad A belegt war. Jetzt **Pad A = schießen und benutzen** (wie E), DC-Taste 2.
+4. **Pad X ohne Wirkung:** Die DC-Taste X (frei zielen bzw. drehen beim Zielen, Ziel wechseln, Kamera hinter Jack; FUN_8c1000c8, 0x8c103798) lag nur auf V und dem Klick des linken Sticks. Pad X ergänzt.
+   - Der 8BitDo des Nutzers ist im Nintendo-Stil beschriftet (A rechts, B unten). Port und Flycast ordnen nach Position: Beschriftung B = DC A (Schuss), A = DC B (Rolle), Y = DC X. Damit decken sich Nutzer-Erfahrung und ROM-Lesart (Rolle = Taste 3 = B).
+5. **Rolle ohne Rollpose:** Jack glitt in Stehpose. Die Rolle friert das Objekt ein und setzt `anim_time` selbst, aber seit (1115) beginnt `obj_blend_to_clip` bei blend_alpha 0 und läuft über dt, und eingefroren ist dt 0. Damit blieb die alte Pose bis zum Ende stehen; die Hocke hatte dasselbe Muster („kein Zwischenzustand“). **object.c:** Die Blende läuft jetzt mit der echten Zeit weiter, auch wenn der Clip eingefroren ist. `HH_FROZEN_BLEND_OLD=1` = alt. Kopflos gemessen mit `HH_ROLL_SHOT` (neu: Bilder bei Rollbild 5 und 10): Start steht, Bild 5 vorgebeugt (Blende), Bild 10 rollend.
+6. **Nachladen mit Kreuz oben ging nicht:** **(711) war falsch gelesen.** FUN_8c08dce8 bindet `(11,0x8e) (12,0x8f) (13,0x8c) (14,0x8d)`, und laut SDK ist 0x8c oben, 0x8d unten, 0x8e links, 0x8f rechts. Also 11 = links, 12 = rechts, **13 = oben (Nachladen)**, 14 = unten. Berichtigt in game_main.c (Nachladen), quick_select.c (Rad: 11/12 = links/rechts blättern, 14 = unten bestätigen, 13 = oben bleibt Nachladen) und API[92] (5060HZ-Menü). Interaktions-, Pausen- und Auswahlmenü hatten 11/12 schon als links/rechts. `HH_PAD_CROSS_OLD=1` = alt.
+
+**Für später (docs/gemeinsam.md):**
+- Das Schnellauswahlrad zeigt in S05_LAB nur „Stimulator Automatic“ und öffnet kopflos mit 0 Einträgen.
+- Die Zielkamera (R) steht zu tief; FUN_8c035c08 ist nicht nachgebaut.
+
+**Spielverlauf:** Neues Spiel → SKIP → S05_LAB (S01_04 übersprungen). Im Labor fielen 9 von 12 Gegnerschüssen auf Jack und 9 von 13 Schüssen des Nutzers. Wachmann 0 und 1 lassen sich besiegen; Jack starb mehrmals. Regression 11/15/27: err=0.

@@ -128,11 +128,21 @@ static int hero_may_switch(void)
 /* the four D-pad keys, virtual 11..14 */
 static void keys(int *up, int *down, int *left, int *right)
 {
+    /* (1411) KORREKTUR: die Namen up/down/left/right hier sind die virtuellen
+     * Tasten 11/12/13/14, und die liegen laut FUN_8c08dce8 auf dem Kreuz
+     * LINKS/RECHTS/OBEN/UNTEN (0x8e/0x8f/0x8c/0x8d), nicht oben/unten/links/
+     * rechts wie (711) las. HH_PAD_CROSS_OLD=1 = alt. */
+    static int cold = -1;
+    if (cold < 0) { const char *ce = getenv("HH_PAD_CROSS_OLD"); cold = (ce && ce[0] == '1'); }
     const uint32_t b = g_input.gp_buttons;
-    *up    = g_input.keys[SDL_SCANCODE_1] || (b & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP));
-    *down  = g_input.keys[SDL_SCANCODE_2] || (b & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN));
-    *left  = g_input.keys[SDL_SCANCODE_G] || (b & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT));
-    *right = g_input.keys[SDL_SCANCODE_3] || (b & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
+    const int k11 = cold ? SDL_CONTROLLER_BUTTON_DPAD_UP    : SDL_CONTROLLER_BUTTON_DPAD_LEFT;
+    const int k12 = cold ? SDL_CONTROLLER_BUTTON_DPAD_DOWN  : SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
+    const int k13 = cold ? SDL_CONTROLLER_BUTTON_DPAD_LEFT  : SDL_CONTROLLER_BUTTON_DPAD_UP;
+    const int k14 = cold ? SDL_CONTROLLER_BUTTON_DPAD_RIGHT : SDL_CONTROLLER_BUTTON_DPAD_DOWN;
+    *up    = g_input.keys[SDL_SCANCODE_1] || (b & (1u << k11));
+    *down  = g_input.keys[SDL_SCANCODE_2] || (b & (1u << k12));
+    *left  = g_input.keys[SDL_SCANCODE_G] || (b & (1u << k13));
+    *right = g_input.keys[SDL_SCANCODE_3] || (b & (1u << k14));
     /* HH_QUICK_TEST="<call>:<u|d|r>,..." */
     static int n = 0; static const char *e = NULL; static int parsed = 0;
     if (!parsed) { parsed = 1; e = getenv("HH_QUICK_TEST"); }

@@ -74332,3 +74332,21 @@ Für die nächste gemeinsame Sitzung (Fahrerhaltung, Wheelie-Länge): `HH_BIKE_R
 **Befund, der den Wheelie eingrenzt** (1376): Das Original hebt beim Anfahren bei 23,6 km/h ab und setzt bei 50,8 km/h ohne Gangwechsel wieder auf. Der Port bleibt bis zum Schalten oben (114 km/h). Der Auftrieb hängt allein am Antrieb (Satz+0x138, FUN_8c0f2de0). Der Vergleich der Antriebsspalte zwischen 20 und 60 km/h zeigt also direkt, wo der Port zu viel Antrieb hat.
 
 Anleitung in `docs/gemeinsam.md` (oberster Punkt).
+
+## (1432) Held in Szenen: Kurs 0 während der Szene (CutY, Jack schaute zum Kamin statt zu Angela)
+
+**Live gemeldet:** Bei der Kartenübergabe schaut Jack nicht zu Angela.
+
+**Gemessen** (`HH_ACM_SHOTS=60`, fünf Flaggen vorgesetzt, Gegenstand 352): Angela stand richtig. Jack stand gedreht zum Kamin und streckte die Hand ins Leere (`docs/cuty_vorher_1432.png`). Das ist der Kurs, mit dem er vorher das Bild angeschaut hatte.
+
+**ROM:**
+- Der CHCK-Schlüssel setzt beim Helden nur die Lage (FUN_8c0ff994: Satz +0x34/+0x50, Lagekopien, FUN_8c10bf4c). Eine Drehung trägt der Schlüssel nicht (CHCK-Felder: Bild, Lage, Sichtbarkeit).
+- Die Blickrichtung kommt aus der Wurzeldrehung der Szenenpose. Bei den Akteuren (mit Drehung 0 angelegt) stimmt sie, also gilt sie vom Kurs 0 aus.
+
+**Gebaut** (acm_play.c):
+- Beim ersten Lageschlüssel einer Heldenspur (Spurart 1) wird der Kurs gesichert und auf 0 gesetzt; `acm_play_stop` stellt ihn zurück.
+- `HH_ACM_HERO_YAW_OLD=1` = alt.
+
+**Danach:** Jack schaut zu Angela und greift über die Bar nach der Karte (`docs/cuty_nachher_1432.png`). Nach der Szene hat er seinen alten Kurs.
+
+Regression 11/15/27: err=0.

@@ -5313,7 +5313,12 @@ static void render_backdrop_geometry(void)
      * sign of its own camera-rotation field (it negates cam[0x94]); here yaw
      * grows when the camera turns right, so the offset has to shrink. */
     int istrip = (int)strip_w;
-    int ioff   = (int)(ppr * (TWO_PI - yaw));
+    /* (1422) seit der Entspiegelung (661) lief das Panorama GEGEN die Welt:
+     * 10 Grad Drehung schoben die Palme 70 px nach rechts, die Haeuser im
+     * Panorama 100 px nach links.  HH_BACKDROP_DIR_OLD=1 = alt. */
+    static int bdo = -1;
+    if (bdo < 0) { const char *e = getenv("HH_BACKDROP_DIR_OLD"); bdo = (e && e[0] == '1'); }
+    int ioff   = bdo ? (int)(ppr * (TWO_PI - yaw)) : (int)(ppr * (TWO_PI + yaw));
     if (istrip <= 0) return;
     float hoff = (float)(ioff % istrip);
 

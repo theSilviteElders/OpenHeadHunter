@@ -74275,3 +74275,23 @@ Regression 11/15/27: err=0.
 **Gemessen** (`HH_BIKE_TEST=5:30300:39400:3.2`, bergauf, 30 Hz): Luft alt 80 % / beide 20 %, neu 15 % / beide 0 %.
 
 Regression 11/15/27: err=0.
+
+## (1427) Wheelie jetzt Vorgabe; mit Vorderrad in der Luft lenkt das Motorrad nicht
+
+**Live gemeldet:** Im Original gibt es einen Wheelie, sobald man viel Gas gibt, und dann kann man praktisch nicht lenken. Beides fehlt im Port.
+
+**Original** (Flycast-Aufzeichnung aus (1426), Satz+0x16c = 1, +0x170 = 0):
+- 67 Wheeliephasen, 22 davon ≥ 0,25 s: 0,3–1,4 s, meist von 60 auf 110 km/h, Nick bis 37°.
+- Der Lenkwinkel bleibt dabei klein (höchstens 0,12 rad).
+
+**ROM** 0x8c0f5c92: Bei Satz+0x16c ≠ 0 springt die Fahrstrecke nach 0x8c0f5e5c. Die Drehung mit dem Lenkwinkel (FUN_8c09ad5c(0x8c23fd2c, Satz+0x24), 0x8c0f5cc0) liegt nur im Bodenzweig. In der Luft dreht der Kurs also nicht.
+
+**Gebaut:**
+- `BikeDrive.front_air` (aus `g_wh[0].air`). Damit gilt dyaw = 0. `HH_BIKE_AIRSTEER_OLD=1` = alt.
+- Wheelie (1376) jetzt Vorgabe: `HH_BIKE_WHEELIE=0` = aus.
+
+**Gemessen:**
+- Lenken (+1, Bilder 430–460) im Anfahr-Wheelie: Kurs alt −0,08 → +0,47 → 1,0 (Wand), neu bleibt er bei −0,08.
+- Wheelie-Länge im Port weiter ~3 s beim Anfahren (15 → 152 km/h, 25°), auch mit dem Vorausblick aus (1426). Das Original liegt bei 0,3–1,4 s. Offen wie in (1376)/(1381).
+
+Regression 11/15/27: err=0.

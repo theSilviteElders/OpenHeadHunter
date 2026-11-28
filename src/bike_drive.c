@@ -269,6 +269,14 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     /* Kurs aus den zwei Radpunkten, mit dem Tempo dieses Takts
      * (0x8c0f5d72: Strecke = satz+0x18 * 1544) */
     float dyaw = yaw_step(d->v / 1.08f, d->steer);
+    {   /* (1427) 0x8c0f5c92: Vorderrad in der Luft (satz+0x16c) -> der Zweig
+         * 0x8c0f5e5c nimmt die Fahrtrichtung OHNE die Lenkdrehung
+         * (FUN_8c09ad5c mit satz+0x24 nur im Bodenzweig, 0x8c0f5cc0): im
+         * Wheelie lenkt das Motorrad nicht.  HH_BIKE_AIRSTEER_OLD=1 = alt. */
+        static int aso = -1;
+        if (aso < 0) { const char *e = getenv("HH_BIKE_AIRSTEER_OLD"); aso = (e && e[0] == '1'); }
+        if (!aso && d->front_air) dyaw = 0.0f;
+    }
     dyaw *= 1.0f + 1.5f * d->slip;                                      /* 0x8c0f8fb4 */
     d->yaw_acc += dyaw;
 

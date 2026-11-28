@@ -2350,7 +2350,15 @@ static int level_scene_update(float dt)
         }
         if (hero_sim) {   /* (809) aim, fire, weapon, armour: all hero tick */
             hero_weapon_note_fire_held(fire_now && !player_death_active());     /* (804) */
-            player_fire_tick(fire_now && !prev_fire && !player_death_active());   /* (667) */
+            {   /* (1415) Zeilenbyte +2 == 1 (MP5, NeuroStunner): HALTEN parkt den
+                 * Schuss (0x8c105bd8), sonst nur der Druck (Riegel ctx+0x12c).
+                 * HH_AUTOFIRE_OLD=1 = immer nur die Flanke. */
+                static int af_old = -1;
+                if (af_old < 0) { const char *e = getenv("HH_AUTOFIRE_OLD"); af_old = (e && e[0] == '1'); }
+                const WeaponClips *wc = weapon_clips(hero_weapon_current());
+                int autow = !af_old && wc && ((wc->flags >> 16) & 0xffu) != 0 && hero_weapon_current() != 3;
+                player_fire_tick((autow ? fire_now : (fire_now && !prev_fire)) && !player_death_active());   /* (667) */
+            }
         }
         prev_fire = fire_now;
     }

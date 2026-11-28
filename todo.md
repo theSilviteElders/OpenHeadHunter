@@ -74128,3 +74128,15 @@ Regression 11/15/27: err=0.
 - Feuertakt der Gegner (Teilziel „Normal Attack“).
 
 Regression 11/15/27: err=0.
+
+## (1416) Dauerfeuer beim Halten für Waffen mit Zeilenbyte +2 = 1 (MP5)
+
+**ROM:** 0x8c105bce..0x8c105be4 – Ist das Zeilenbyte +2 der Waffe gesetzt, parkt schon das **Halten** von Taste 2 den Schuss. Ohne das Byte braucht es den Druckriegel ctx+0x12c. Den Takt bestimmen Feuerclip und Sperre aus (1415).
+
+**Port:** Bisher ging nur die Flanke an `player_fire_tick`. Jetzt geht bei gesetztem Byte +2 das Halten durch; ausgenommen ist der NeuroStunner (Typ 3), der seinen eigenen Lade- und Loslass-Weg hat (804). `HH_AUTOFIRE_OLD=1` = alt.
+
+**Gemessen** (S48_HQ_2, `HH_WEAPON=4 HH_QUICK_ITEMS=91 HH_FIRE_MASH=3000` = Taste gehalten):
+- alt 0 Schüsse;
+- neu 5/7/8/7/3 je 60 Bilder, zusammen 30 Schuss = ein Magazin.
+
+Regression 11/15/27: err=0.

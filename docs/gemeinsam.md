@@ -263,3 +263,13 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
    - Flammen- oder Glutobjekte gibt es im ASW nicht (keine PSYS, keine Flammentextur unter ANGELASPLACE).
    - Fürs nächste Mal: **wann** flackert der Kamin? Beim Bewegen der Kamera, beim Gehen, oder auch im Stehen? Am besten die Stelle zeigen, dann nehme ich dort eine Bildfolge auf.
 6. ~~**Jack hängt in der Tür E1_ANGELA_Door_05 (Objekt 349)**~~ **erledigt (1414):** Türachse aus dem ersten Unterobjekt. Alt:: Benutzen → `API[248] Tür 2 (Achse 1, Winkel -99999) – bleibt diesseits`, danach **keine Türbewegung** im Protokoll; Jack pendelt zwischen Kartenregion 0 und 2, eine Rolle bringt ihn nur 11 Einheiten weiter. Port-Seite: hero_action_start bei API[248] (Winkel -99999 = ?) und die Türdrehung (FUN_8c055630, (1049)) nachprüfen. Im Original: Öffnet sich diese Tür, und wohin führt sie?
+
+## Spielsitzung 2026-11-28, Teil 2 (ANGELA_F1 → S14_AP_OUT), offen
+1. **Motorrad fällt in die Tiefe** (Blocker):
+   - ANGELA_F1_AS setzt nach dem Aufzug per API[234] den Start (25002, −337, 55041), Gier 62 (Befehl 651–655).
+   - In F_HILLS gibt es dort weder GBSP-Boden (`HH_GROUND_SCAN=25002:55041`: 0 Dreiecke) noch einen `_col`-Boden; der nächste liegt 5645 entfernt. Der Port behält die Lage, Jack fällt.
+   - Ein Direktstart über die Registry nimmt (25480, 58, 49617) → Boden y 118.
+   - Zu klären: Was macht der DC im Motorradmodus (FUN_8c09568c, Modus 6 → Bikematrix) mit diesem Punkt? Liegt die Garage in einer anderen Geometrie?
+2. **15 s Schwarzbild** nach dem Aufzug: Laut Protokoll lief SCENE18.4XM 46 s mit Ton. War das Video schwarz?
+3. **Rote Pfeile** am eingesammelten ITEM_ADRENALINE_ANGIND bleiben stehen (das Objekt ist ausgeblendet, die Markierung nicht).
+4. **CutY**: Jack schaut bei der Kartenübergabe nicht zu Angela.

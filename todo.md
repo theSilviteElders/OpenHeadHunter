@@ -74253,3 +74253,25 @@ Regression 11/15/27: err=0.
 **Gebaut:** `bike->rot[2] = −satz+0x118`. `HH_BIKE_ROLL_OLD=1` = alt. Wahrscheinlich hat eine der späteren Drehungskorrekturen in object.c das Vorzeichen von rot[2] umgedreht; nicht weiter verfolgt.
 
 **Danach:** Das Motorrad neigt sich in die Kurve (`docs/bike_schraeglage_1424.png`, links Linkskurve, rechts Rechtskurve).
+
+## (1426) Motorrad wippte bergauf: der Radvorausblick sah ZWEI Takte voraus
+
+**Gemeinsam gemessen** (S14_AP_OUT, über 100–110 km/h; Port-Aufzeichnung `HH_BIKE_PITCH_TRACE=2`, Original live per Flycast `/proc/<pid>/mem`, `.claude/work/flycast_walk/bikerec_nick.py`, Satz 0x8c2e156c +0x110/+0x16c/+0x170):
+
+| | Original | Port alt |
+|---|---|---|
+| bergauf, ein Rad in der Luft | 15 % | 53 % |
+| bergauf, beide Räder | 3 % | 23 % |
+| bergab, ein Rad in der Luft | 18 % | 0 % |
+
+**ROM** 0x8c0f5dae..0x8c0f5e0e (vorn), 0x8c0f6012..0x8c0f60bc (hinten): Sollpunkt = Radlage + Geschwindigkeitsvektor des Takts, Bodenhöhe dort per FUN_8c0f9058, dann vy = alt + (Soll − alt)/3. Die Radlage ist die Lage VOR der Bewegung des Takts.
+
+**Port:** `player->pos` ist beim Aufruf schon bewegt, und der Vorausblick legte noch einmal `+vh` drauf. Er sah also zwei Takte voraus:
+- bergauf zu hoch → bei der Berührungsprüfung über dem Boden → „Luft“;
+- bergab zu tief → klebt immer.
+
+**Gebaut:** Vorausblick 0 ab der schon bewegten Lage. `HH_BIKE_LOOKAHEAD_OLD=1` = alt.
+
+**Gemessen** (`HH_BIKE_TEST=5:30300:39400:3.2`, bergauf, 30 Hz): Luft alt 80 % / beide 20 %, neu 15 % / beide 0 %.
+
+Regression 11/15/27: err=0.

@@ -74350,3 +74350,18 @@ Anleitung in `docs/gemeinsam.md` (oberster Punkt).
 **Danach:** Jack schaut zu Angela und greift über die Bar nach der Karte (`docs/cuty_nachher_1432.png`). Nach der Szene hat er seinen alten Kurs.
 
 Regression 11/15/27: err=0.
+
+## (1433) Film nach dem Aufzug schwarz: die Abblende lag über dem Film
+
+**Live gemeldet:** Nach dem Aufzug in ANGELA_F1 etwa 15 s Schwarzbild.
+
+**Gemessen:**
+- SCENE18.4XM selbst ist nicht schwarz (ffmpeg, 1 Bild/s: Helligkeit 31–64 ab Sekunde 1).
+- Vor dem Film blendet das Skript per API[5] in 27 Bildern auf Schwarz ab. `screen_fade_overlay` hängt als OBERSTE Schicht (`kmySetTopOverlayHook`) und deckte den Film zu. Man hörte den Ton, sah aber Schwarz.
+- Das Intro-Video hatte keine Abblende davor, deshalb trat es dort nicht auf.
+
+**Gebaut:** Während `fmv_player_playing()` zeichnet die Abblende nicht; die DC zeigt im Film nur den Film. `HH_FADE_OVER_FMV=1` = alt.
+
+**Danach** (Kartenschloss → Aufzug → SCENE18, Bild 1300): Helligkeit alt 0,0, neu 34,3 (`docs/fmv_scene18_1433.png`).
+
+Regression 11/15/27: err=0.

@@ -242,6 +242,7 @@ static void acm_begin(void)
             sc->length_frames, acm_duration_seconds(sc), sc->tracks_open);
 }
 
+static int g_hero_yaw_saved; static GameObject *g_hero_yaw_obj; static float g_hero_yaw;   /* (1432) */
 void acm_play_stop(void)
 {
     if (!g_scene) return;
@@ -250,6 +251,10 @@ void acm_play_stop(void)
         g_pre = 0; g_scene = NULL; g_handle = -1;
         screen_fade_start(0u, 0xf, 0);
         return;
+    }
+    if (g_hero_yaw_saved) {   /* (1432) Kurs des Helden zurueck */
+        if (g_hero_yaw_obj) g_hero_yaw_obj->rot[1] = g_hero_yaw;
+        g_hero_yaw_saved = 0; g_hero_yaw_obj = NULL;
     }
     {   /* (1105) der Zeichenversatz der Posen endet mit der Szene */
         ObjectManager *mgr = objman_get_global();
@@ -428,6 +433,18 @@ static void acm_play_step(void)
                  * ist es dasselbe Feld, also eine Zuweisung. */
                 if (k->has_pos) {
                     memcpy(o->pos, k->pos, sizeof(float) * 3);
+                    /* (1432) Held (Spurart 1): FUN_8c0ff994 setzt nur die Lage; die
+                     * Blickrichtung traegt die Wurzeldrehung der Szenenpose, die vom
+                     * Kurs 0 aus gilt (wie bei den mit Drehung 0 angelegten Akteuren).
+                     * Der Port liess Jacks alten Kurs stehen -- in CutY schaute er zum
+                     * Kamin statt zu Angela.  Kurs fuer die Szene 0, am Ende zurueck.
+                     * HH_ACM_HERO_YAW_OLD=1 = alt. */
+                    static int hy_old = -1;
+                    if (hy_old < 0) { const char *e = getenv("HH_ACM_HERO_YAW_OLD"); hy_old = (e && e[0] == '1'); }
+                    if (!hy_old && t->f[0] == 1 && !g_hero_yaw_saved) {
+                        g_hero_yaw_saved = 1; g_hero_yaw_obj = o; g_hero_yaw = o->rot[1];
+                        o->rot[1] = 0.0f;
+                    }
                     g_pos_set++;
                     if (getenv("HH_ACM_ROOT_TRACE"))
                         fprintf(stderr, "[acm] Bild %d Spur %d '%s' Lage <- (%.0f, %.0f, %.0f)\n",

@@ -3086,7 +3086,13 @@ static int level_scene_update(float dt)
                 if (g_input.gp_buttons) any_input = 1;
                 /* (718) standing still the turn still has to run, so the
                  * target snaps to the facing and the steer value decays */
-                if (!moving)
+                /* (1419) nicht auf dem Motorrad: bike_owned setzt moving = 0, und
+                 * diese Drehregelung des GEHENDEN Helden zog den Kurs dann jedes
+                 * Bild ~8 % zum alten Ziel zurueck -- Lenken wirkte kaum, der Kurs
+                 * sprang nach Wandkontakt zurueck.  HH_BIKE_TURN_OLD=1 = alt. */
+                static int bto = -1;
+                if (bto < 0) { const char *e = getenv("HH_BIKE_TURN_OLD"); bto = (e && e[0] == '1'); }
+                if (!moving && (bto || !bike_active()))
                     player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f,
                                                     hero_lock_yaw(player, &lock_yaw), lock_yaw,
                                                     hero_run_factor(), dt * 30.0f);

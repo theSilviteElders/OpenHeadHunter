@@ -74179,3 +74179,21 @@ Regression 11/15/27: err=0.
 **Zu 2 und 4:** Noch nicht nachgestellt. Der GBSP-Boden entlang der Straße (Road_angela_04) ist vorhanden; nur (27500, 48100) liegt neben der Straße. Neu im Protokoll: `[bike] Lage (x, y, z) Kurs, km/h` alle 2 s, damit die Absturzstelle aus der nächsten Fahrt ablesbar ist.
 
 Regression 11/15/27: err=0.
+
+## (1419) Motorradlenkung: die Drehregelung des GEHENDEN Helden lief auf dem Motorrad mit
+
+**Live gemeldet:** Die Lenkung ist unzuverlässig, „zieht nach links“, nach rechts kommt man nicht weg von der Wand.
+
+**Gemessen:**
+- `HH_BIKE_YAW_TRACE=1` (neu) zeigt eine fremde Kursänderung zwischen zwei Takten: Jedes Bild schrumpft der Kurs um ~8 % zum alten Ziel (0,0015 → 0,0014 …).
+- Im Kreistest (Stick ±1, Gas 0,4) kam das Motorrad nur bis Kurs ±0,30, danach sprang der Kurs zurück auf ±0,03. Auf freier Fläche kehrte er genau auf die Startgier 3,140 zurück.
+
+**Ursache:** `bike_owned` setzt `moving = 0`, und der Zweig „steht still“ in game_main rief dann `hero_turn_tick` (718) auf, die Drehregelung des Fußhelden mit ihrem eigenen Zielkurs. Das ist ein Port-Fehler, kein ROM-Befund. Auf der DC läuft im Modus 6 der Heldencontroller nicht.
+
+**Gebaut:** Mit aktivem Motorrad läuft `hero_turn_tick` dort nicht mehr. `HH_BIKE_TURN_OLD=1` = alt.
+
+**Danach:**
+- Kreistest: Kurs +0,10 / +0,61 / +1,36 / +2,21 … +6,9 rad bzw. −0,10 … −7,2 rad, symmetrisch.
+- 0 fremde Kursänderungen.
+
+Regression 11/15/27: err=0.

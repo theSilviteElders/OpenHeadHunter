@@ -11,6 +11,24 @@ Flycast (oder den Port), ich lese mit. Erledigtes bitte abhaken und mit der todo
 
 Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
+## ⚠ ALS NÄCHSTES GEMEINSAM: Motorrad-Fahrerhaltung in Kurven (S14_AP_OUT) — Stand 2026-11-28
+
+**Soll (Nutzer, am Original):** In der Linkskurve neigt sich der Fahrer nach innen (links), in der Rechtskurve nach innen (rechts). Die Hände bleiben dabei am Lenker.
+
+**Verlauf:**
+- (1429): Beide Posenachsen L (Turn, Lenker und Hände) und K (Lean, Oberkörper) gespiegelt. Nutzer: schlechter, beim normalen Lenken sind die Hände neben dem Lenker.
+- (1430): Nur noch K gespiegelt. Vom Nutzer **noch nicht geprüft**.
+
+**Schalter:** `HH_BIKE_POSE_MIRROR=0` = keine Spiegelung (Zustand vor 1429).
+
+**Nächste gemeinsame Schritte:**
+1. Port (Index 51) schnelle Links- und Rechtskurven fahren, dazu langsames Lenken: Neigt Jack sich nach innen? Sind die Hände am Lenker?
+2. Wenn nicht: Bildserie aus Flycast (`.claude/work/shots/serie/`) gegen den Port bei gleicher Kurve und gleichem Tempo legen. Aufzeichnung mit `HH_BIKE_PITCH_TRACE=2` (Zeilen „Pose L K V Lenk Stick“).
+
+**Ebenfalls offen am Motorrad:**
+- Wheelie-Länge und -Häufigkeit: Port 39 Wheelies mit 0,4–1,4 s, Original 13 mit 0,2–0,6 s.
+- Nickwinkel-Median: Port +0,4°, Original +3,1°.
+
 ## Motorrad (Lizenztests LICENCE_*, S14_FA)
 
 - [ ] **Federung und Hüpfer** (1307)–(1309). Du fährst eine Lizenzstrecke mit Kuppen, ich lese jedes Bild mit:

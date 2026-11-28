@@ -1048,7 +1048,9 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
          * HH_BIKE_POSE_MIRROR=0 = alt. */
         static int pm = -1;
         if (pm < 0) { const char *e = getenv("HH_BIKE_POSE_MIRROR"); pm = !(e && e[0] == '0'); }
-        if (pm) { L = -L; K = -K; }
+        /* (1430) nur K (Oberkoerper, *Lean*): L (*Turn*, Lenker + Haende) folgt
+         * dem Lenkereinschlag -- gespiegelt griffen die Haende neben den Lenker */
+        if (pm) K = -K;
     }
     int c8 = L < 0.0f ? 2 : 1, c4 = L < 0.0f ? 11 : 10, c0, bc, b8, b4;
     if (K < 0.0f) { c0 = 8; b8 = 17; bc = L < 0.0f ? 6 : 5; b4 = L < 0.0f ? 15 : 14; }

@@ -74310,3 +74310,17 @@ Regression 11/15/27: err=0.
 **Gebaut:** L und K gespiegelt. `HH_BIKE_POSE_MIRROR=0` = alt.
 
 Regression 11/15/27: err=0.
+
+## (1430) Nachtrag zu (1429): nur die Oberkörperneigung (K) spiegeln, nicht den Lenkereinschlag (L)
+
+**Live gemeldet:** Nach (1429) sitzen die Hände beim normalen Lenken nicht mehr am Lenker.
+
+**Ursache:** Die 19 Posen tragen zwei Achsen.
+- *Turn* (Lenker eingeschlagen, Hände am Griff) folgt L = Satz-Lenk/Anschlag. Das muss zum Lenkerknoten passen, und der war richtig.
+- *Lean* (Oberkörper) folgt K.
+
+(1429) hatte beide gespiegelt.
+
+**Gebaut:** Nur K wird gespiegelt; `HH_BIKE_POSE_MIRROR=0` = alt (keine Spiegelung).
+
+Regression 11/15/27: err=0. Die Live-Bestätigung durch den Nutzer steht aus.

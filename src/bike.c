@@ -1726,6 +1726,10 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             fprintf(stderr, "[bike] Nick %.2f Grad (Boden vorn %.0f / hinten %.0f, %s) y %.1f, %.0f km/h, Feder %.2f/%.2f, Luft %d/%d, Schraeg %.1f\n",
                     p * 57.29578f, yf, yr, (okf && okr) ? "beide" : "fehlt", player->pos[1], g_drv.v,
                     g_wh[0].k, g_wh[1].k, g_wh[0].air, g_wh[1].air, g_drv.roll * 57.29578f);
+        if (tr && ((n - 1) % tr) == 0)
+            fprintf(stderr, "[bike] Pose L %+.2f K %+.2f V %.2f Lenk %+.2f/%.2f Grad Stick %+.2f\n",
+                    bike_drive_pose_L(&g_drv), bike_drive_pose_K(&g_drv), g_drv.pose_fwd,
+                    g_drv.steer * 57.29578f, g_drv.lock * 57.29578f, g_drv.stick);
     }
     static int roll_old = -1;
     if (roll_old < 0) { const char *e = getenv("HH_BIKE_ROLL_OLD"); roll_old = (e && e[0] == '1'); }

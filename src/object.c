@@ -728,6 +728,18 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 root[9]  = (ca*sb*sc - sa*cc) * s;
                 root[10] = (ca*cb)            * s;
                 root[11] = obj->pos[2];
+                {   /* (1421) der Fahrer sitzt auf dem SITZKNOTEN des Motorrads
+                     * (BikeJack Knoten 1, lokal (-0.4, 89.8, -40.3)); der DC
+                     * kopiert dessen Matrix in die Fahrermatrix (0x8c0f892a..
+                     * 0x8c0f8a30).  obj->pos bleibt der Physikpunkt zwischen
+                     * den Raedern.  Versatz in Modellkoordinaten, Zeilenvektor. */
+                    float so[3];
+                    if (bike_rider_seat_offset(obj, so)) {
+                        root[3]  += so[0] * root[0] + so[1] * root[4] + so[2] * root[8];
+                        root[7]  += so[0] * root[1] + so[1] * root[5] + so[2] * root[9];
+                        root[11] += so[0] * root[2] + so[1] * root[6] + so[2] * root[10];
+                    }
+                }
                 {   /* (1327) a DYNO object's file angles: transposed, as the
                      * non-skinned path (M x v) has them.  The S52 bomb case
                      * (0, -pi/2, 0.724) lay edge-on to its own CAMS camera;

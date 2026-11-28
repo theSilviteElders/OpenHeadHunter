@@ -1036,7 +1036,16 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
     float q[20][4];
     const int need[] = { 0, 9, 18, 19, c8, c4, c0, bc, b8, b4 };
     for (unsigned i = 0; i < sizeof need / sizeof need[0]; i++)
-        if (!pose_q(obj, need[i], slot, q[need[i]])) return;   /* ein Platz ohne Daten: Clip bleibt */
+        if (!pose_q(obj, need[i], slot, q[need[i]])) {   /* ein Platz ohne Daten: Clip bleibt */
+            static unsigned char said[64];
+            if (getenv("HH_BIKE_POSE_TRACE") && slot < 64 && !said[slot]) {
+                said[slot] = 1;
+                const AoaClip *c = need[i] < obj->anim->clip_count ? &obj->anim->clips[need[i]] : NULL;
+                fprintf(stderr, "[bike_pose] Platz %d: Pose %d '%s' ohne Daten (bone_count %d) -- Platz bleibt beim Clip\n",
+                        slot, need[i], c ? c->name : "?", c ? c->bone_count : -1);
+            }
+            return;
+        }
     float a[4], b[4], s[4], t[4], p[4];
     nlerp4(a, q[0], q[c8], L);  nlerp4(b, q[9], q[c4], L);  nlerp4(s, a, b, V);   /* 0x8c0f853a..8664 */
     nlerp4(a, q[c0], q[bc], L); nlerp4(b, q[b8], q[b4], L); nlerp4(t, a, b, V);   /* 0x8c0f86d2..8808 */
@@ -1045,6 +1054,16 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
     if (slot >= 15 && slot <= 18) nlerp4(p, p, q[18], g_drv.foot_l);             /* 0x8c0f88c8 */
     nlerp4(p, q[19], p, g_drv.ground);                                           /* 0x8c0f8900 */
     *qx = p[0]; *qy = p[1]; *qz = p[2]; *qw = p[3];
+}
+
+/* (1421) Sitzknoten des Motorradmodells (BikeJack, Knoten 1). HH_BIKE_SEAT_OLD=1 = alt (kein Versatz). */
+int bike_rider_seat_offset(const GameObject *obj, float out[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BIKE_SEAT_OLD"); old = (e && e[0] == '1'); }
+    if (old || !g_rider || obj != g_rider || !bike_active()) return 0;
+    out[0] = 0.4f; out[1] = 0.0f; out[2] = 40.3f;   /* Fahrer schaut lokal -z, das Motorrad +z: Vorzeichen gedreht */
+    return 1;
 }
 
 /* The rider's pose from the preloaded bike set (API[242]). */

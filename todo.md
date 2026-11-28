@@ -74209,3 +74209,23 @@ Regression 11/15/27: err=0.
 **Gemessen** (`HH_STICK=300:300:0:0:1`): Die Zielkamera springt alt 1×, neu 0× ein.
 
 Regression 11/15/27: err=0.
+
+## (1421) Motorradfahrer auf den Sitzknoten: Hände an den Griffen
+
+**Live gemeldet** (`haende.png`): Die Hände sind nicht am Lenker.
+
+**Gemessen** (Seitenbild per `HH_CAM_AT=obj:JackOnBike:240:0`): Jack saß über dem Tank, die Hände vor der Verkleidung, der Sattel war leer. Fahrer und Motorrad standen auf demselben Punkt. An fehlenden Posendaten liegt es nicht (`HH_BIKE_POSE_TRACE` meldet keinen Platz ohne Daten).
+
+**Modell und ROM:**
+- BikeJack hat einen Sitzknoten: Knoten 1, lokal (−0,4; 89,8; −40,3). Die Räder (Plätze 24/25) liegen bei z −75,6 / +72,8, die Lichter bei ±z.
+- Die Beckenhöhe der Fahrposen ist y 88 (STRAIGHT.AIA, Wurzelverschiebung).
+- Der DC kopiert eine Knotenmatrix des Motorrads in die Fahrermatrix: 0x8c0f892a (FUN_8c08f004, Lerp) … 0x8c0f8a30 (FUN_8c0a792c in Fahrer+8). Welcher Knoten das genau ist (Versatz 0x4c), ist noch nicht roh belegt.
+
+**Gebaut:**
+- Der Fahrer wird beim Aufbau der Wurzelmatrix um den Sitzknoten verschoben, in seinen Modellkoordinaten (er schaut lokal −z, also +40,3).
+- `obj->pos` bleibt der Physikpunkt zwischen den Rädern.
+- `HH_BIKE_SEAT_OLD=1` = alt.
+
+**Danach:** Im Stand und in Fahrt sitzt Jack auf dem Sattel, die Hände an den Griffen (`docs/bike_sitz_1421.png`).
+
+Regression 11/15/27: err=0.

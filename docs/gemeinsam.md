@@ -289,4 +289,4 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 - **Bergab ruhig:** Federung bleibt voll eingefedert (0,82/0,82), keine Luftphasen, Nick −2…−5°.
 - **Bergauf hüpft es:** Ab y −566 aufwärts heben die Räder abwechselnd ab (Luft 1/0, 0/1, 1/1), Nick springt zwischen −3° und +12°. 242 Luftbilder insgesamt.
 - Stellen: z. B. (29853, −299, 45630) bei 127 km/h, (24731, 120, 49297) bei 145 km/h, (14592, 393, 61395) bei 193 km/h.
-- **Im Original (Flycast) bitte dieselbe Strecke:** vom Start durch die Schranke, die Straße hinunter und wieder hinauf, mit 120–150 km/h. Hüpft das Motorrad bergauf auch, oder liegt es ruhig? Wenn möglich zusätzlich live mitlesen: Satz+0x110 (Nick), Radfedern Satz+0x64/0x68, Luftflaggen.
+- **Im Original (Flycast) bitte dieselbe Strecke:** vom Start durch die Schranke, die Straße hinunter und wieder hinauf, mit 120–150 km/h. Hüpft das Motorrad bergauf auch, oder liegt es ruhig? Wenn möglich zusätzlich live mitlesen: Satz+0x110 (Nick, (913)) und Satz+0x68 (Hinterradfeder, 0x8c0f7bb0). Der Versatz der Vorderradfeder ist nicht belegt.

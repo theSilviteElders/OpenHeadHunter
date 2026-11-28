@@ -7,6 +7,7 @@
 #include <GL/gl.h>
 #include <SDL2/SDL.h>
 #include "screen_fade.h"
+#include "fmv_player.h"
 #include "kamui2.h"
 
 static struct {
@@ -246,6 +247,13 @@ static void screen_fade_overlay(void)
 
     int a = screen_fade_alpha();
     if (a <= 0) return;
+    {   /* (1433) waehrend eines Films (.4XM) zeigt die DC nur den Film: die
+         * Abblende vor SCENE18 (API[5], 27 Bilder auf Schwarz) lag als oberste
+         * Schicht UEBER dem Film -- Ton ohne Bild.  HH_FADE_OVER_FMV=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_FADE_OVER_FMV"); old = (e && e[0] == '1'); }
+        if (!old && fmv_player_playing()) return;
+    }
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);

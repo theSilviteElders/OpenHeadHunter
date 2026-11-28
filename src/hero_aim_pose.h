@@ -42,6 +42,7 @@ void  hero_aim_pose_tick(const struct GameObject *hero, float aim, float g);
 void  hero_aim_pose_fire(void);
 /* ctx+0x104 > 0.99 -- the DC's gate for a shot (with aim > 0.9). */
 int   hero_aim_pose_up(void);
+int   hero_aim_pose_can_fire(void);   /* (1415) Feuerclip durch + Sperre ctx+0x11c */
 float hero_aim_pose_weight(void);
 void  hero_aim_pose_reset(void);
 /* ctx+0x128, a shot asked for and not yet out: pulls the gun up too */

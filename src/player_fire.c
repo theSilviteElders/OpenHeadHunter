@@ -196,7 +196,7 @@ void player_fire_tick(int pressed)
         if (!hero_aim_pose_pending() && pending && hero_weapon_reloading()) pending = 0;  /* cleared at the reload's end */
         hero_aim_pose_set_pending(pending);
         /* (797) no shot while reloading (0x8c10f6f2: ctx+0x130 == 0) */
-        pressed = pending && !hero_weapon_reloading() && hero_aim_pose_up() && hero_run_factor() > 0.9f;
+        pressed = pending && !hero_weapon_reloading() && hero_aim_pose_up() && hero_aim_pose_can_fire() && hero_run_factor() > 0.9f;
         if (pressed && hero_weapon_magazine() <= 0) {
             /* 0x8c10f7b6: an empty magazine clicks and drops the shot --
              * (802) FUN_8c0d6462(cache[0], slot 0, ..., fr4 = 0.15 gain,

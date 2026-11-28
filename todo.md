@@ -74099,3 +74099,32 @@ Regression 11/15/27: err=0.
 - S05_LAB → S06_13 → ANGELA_F1 läuft unverändert.
 
 Regression 11/15/27: err=0.
+
+## (1415) Jacks Schussfolge: erst nach dem Feuerclip plus Sperre ctx+0x11c (Pistole 2 Bilder)
+
+**Live gemeldet:** „Man schießt zu schnell.“ (gemeinsam.md, Feuerrate)
+
+**ROM** (FUN_8c10ee2c und der Heldentakt):
+- Ein Druck (Taste 2) setzt den Riegel ctx+0x12c (0x8c10594c).
+- Geparkt als ctx+0x128 = 1 wird er nur bei ctx+0x11c == 0 und ctx+0x328 == 0 (0x8c105c3a..0x8c105c5c).
+- Bei Einzelfeuerwaffen (Zeilenbyte +2 == 0) braucht es dafür den Riegel, bei Dauerfeuer (+2 = 1: MP5, NeuroStunner) genügt Halten.
+- Der Schuss geht nur bei ctx+0x118 == 0 ab (0x8c10f7a0). ctx+0x118 zählt den Feuerclip bis Länge − 1 hoch, danach ctx+0x128 = 0 und **ctx+0x11c = Zeilenbyte +3** (0x8c10f8a6, Zeile 0x8c152128 + w·0x1c).
+- ctx+0x11c sinkt je Heldenbild um 1 (0x8c106118).
+- Zeilen +2/+3: Pistole 0/2, Upgrade 0/2, NeuroStunner 1/0, MP5 1/0, Spas 0/0, Werfer 0/0, Wp_Gun 0/1.
+
+**Port:** Der geparkte Druck ging ab, sobald der Arm oben war (ctx+0x104 > 0,99). Auf den laufenden Feuerclip wurde nicht gewartet.
+
+**Gebaut:**
+- `hero_aim_pose_can_fire()`: Feuerclip ruht und die Sperre (aus Zeilenbyte +3 nach dem Clipende) ist abgelaufen. `HH_REFIRE_OLD=1` = alt.
+- Prüfstand `HH_FIRE_MASH=N`: Feuertaste N Bilder an, N aus.
+
+**Gemessen** (S48_HQ_2, `HH_FIRE_MASH=2 HH_STICK=150:2400:0:0:1 HH_HERO_GOTO=100:-13350:10:700:1.57`, je 60 Bilder):
+- alt 15 Schuss/s (jeder Druck);
+- neu 3–4 Schuss/s.
+- Insgesamt 22 statt 75 Schüsse.
+
+**Offen:**
+- Dauerfeuer bei Halten für MP5 (Byte +2 = 1): Der Port feuert weiter je Flanke.
+- Feuertakt der Gegner (Teilziel „Normal Attack“).
+
+Regression 11/15/27: err=0.

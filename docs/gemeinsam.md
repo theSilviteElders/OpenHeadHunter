@@ -273,3 +273,13 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 2. **15 s Schwarzbild** nach dem Aufzug: Laut Protokoll lief SCENE18.4XM 46 s mit Ton. War das Video schwarz?
 3. **Rote Pfeile** am eingesammelten ITEM_ADRENALINE_ANGIND bleiben stehen (das Objekt ist ausgeblendet, die Markierung nicht).
 4. **CutY**: Jack schaut bei der Kartenübergabe nicht zu Angela.
+
+## Motorrad S14_AP_OUT, Spielsitzung 2026-11-28 (Läufe 16–18)
+- **Doppelter Jack:** erledigt (1418).
+- **Kamera taucht ab / Sturz durch den Boden:** Lauf 18 ohne Befund (Nutzer: „passiert nicht mehr“).
+- **Lenkung unzuverlässig, „zieht nach links“:** offen. Aus dem Lageprotokoll von Lauf 18 (alle 2 s):
+  - Mit Stick 0 bleibt der Lenkwinkel bei 0 bis −1,3°. Ein Zug im Stick oder im Lenkwinkel ist damit nicht zu sehen.
+  - Bei x 21588 → 20111 stand der Stick 4 s auf +1, der Lenkwinkel bei +24°, der Kurs blieb trotzdem 1,40. Danach lief das Motorrad gegen eine Wand. Wahrscheinlich hat es an der Wand entlanggeschliffen; das ist aber nicht belegt.
+  - Kopflos bei Fahrt (Stick ±1 ab Bild 500) dreht der Kurs nach beiden Seiten. Die Messung ist wegen Wandkontakt verrauscht.
+  - Nächster Schritt: im Original fühlen, wie träge die Lenkung bei Tempo ist. Im Port eine freie, gerade Teststrecke suchen und den Kurs bei ±1 sauber messen; die Schräglage ist im Port nur ein Stand-in.
+- **Hände nicht am Lenker:** offen. Die Fahrerposen kommen aus JackOnBike (20 Posen); ob die Hände über Knochen oder eine Lenkerbindung am Griff sitzen, ist ungeprüft.

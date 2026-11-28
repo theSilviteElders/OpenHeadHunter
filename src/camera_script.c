@@ -7,6 +7,7 @@
 #include <math.h>
 #include "kamui2.h"   /* kmyGetFrameCount for HH_CAM_QSTATS */
 #include "camera_script.h"
+#include "bike.h"
 #include "hero_body.h"
 #include "object.h"
 #include "camera.h"
@@ -759,6 +760,14 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
 static int effective_slot(int sel)
 {
     if (sel == 5 || game_mode_get() == 14) { g_wall_state = 0; return sel; }
+    {   /* (1420) auf dem Motorrad ist der R-Ausloeser das GAS, nicht das
+         * Zielen (ctx+0xfc) -- der Zustandswechsel FUN_8c036950 gehoert dem
+         * Fusshelden (Modus 5).  Sonst sprang beim Gasgeben die Zielkamera
+         * (Platz 4) ein.  HH_BIKE_AIMCAM_OLD=1 = alt. */
+        static int bo = -1;
+        if (bo < 0) { const char *e = getenv("HH_BIKE_AIMCAM_OLD"); bo = (e && e[0] == '1'); }
+        if (!bo && bike_active()) { g_wall_state = 0; return sel; }
+    }
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_WALLCAM"); on = (e && e[0] == '0') ? 0 : 1; }
     static int run_on = -1;

@@ -74197,3 +74197,15 @@ Regression 11/15/27: err=0.
 - 0 fremde Kursänderungen.
 
 Regression 11/15/27: err=0.
+
+## (1420) Motorrad: Gas (R-Auslöser) schaltete die Zielkamera ein
+
+**Live gemeldet:** Beim Gasgeben zoomt die Kamera falsch heraus bzw. taucht ab.
+
+**Ursache:** `effective_slot` (FUN_8c036950-Zustandswort, (788)/(792)) liest `hero_run_factor()` > 0,5, also das Zielen ctx+0xfc am R-Auslöser. Auf dem Motorrad ist derselbe Auslöser das Gas. Damit sprang die Zielkamera ein (Platz 4, Typ 10, 160 hinter / 100 über dem Helden); im Protokoll steht das als `player camera state 0 -> 2`. Der Zustandswechsel gehört dem Fußhelden (Modus 5).
+
+**Gebaut:** Bei aktivem Motorrad gilt der angeforderte Platz unverändert. `HH_BIKE_AIMCAM_OLD=1` = alt.
+
+**Gemessen** (`HH_STICK=300:300:0:0:1`): Die Zielkamera springt alt 1×, neu 0× ein.
+
+Regression 11/15/27: err=0.

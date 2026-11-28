@@ -658,8 +658,9 @@ int kmyInitializeDriver(void)
     {   GLint sb = 0;
         glGetIntegerv(GL_STENCIL_BITS, &sb);
         g_have_stencil = (sb >= 8);
-        fprintf(stderr, "[kamui2] Stencil: %d Bit%s\n", (int)sb,
-                g_have_stencil ? "" : " -- Schattenvolumen AUS");
+        GLint db = 0; glGetIntegerv(GL_DEPTH_BITS, &db);
+        fprintf(stderr, "[kamui2] Stencil: %d Bit%s, Tiefe %d Bit\n", (int)sb,
+                g_have_stencil ? "" : " -- Schattenvolumen AUS", (int)db);
     }
     display_w = init_w;
     display_h = init_h;

@@ -271,7 +271,10 @@ static void bike_susp_axes(void)
 static int bike_wheelie_rom(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("HH_BIKE_WHEELIE"); on = (e && e[0] == '1'); }
+    /* (1427) jetzt Vorgabe (Nutzer: der Wheelie fehlt); HH_BIKE_WHEELIE=0 = aus.
+     * Bekannt: im Port ein Wheelie von ~3 s beim Anfahren, im Original
+     * 0,3..1,4 s, meist 60..110 km/h -- Laenge weiter offen (1376)/(1381). */
+    if (on < 0) { const char *e = getenv("HH_BIKE_WHEELIE"); on = !(e && e[0] == '0'); }
     return on;
 }
 static float bike_lift(float x, float pitch, float *o)
@@ -380,6 +383,7 @@ static void bike_vertical(GameObject *player, float dt)
         }
         g_drive_prev = g_drv.drive;                                   /* 0x8c0f7a9c */
         g_drv.rear_air = g_wh[1].air;                                 /* (1377) satz+0x170 */
+        g_drv.front_air = g_wh[0].air;                                /* (1427) satz+0x16c */
         /* (1387) "PS sparks rear" (satz+0x1e8 = FUN_8c0ca314(model, "PS sparks
          * rear"), 0x8c0f9ba2; the file names it "PS sparks Rear", the lookup
          * ignores case): FUN_8c0cace2 every tick the rear flap's angle term

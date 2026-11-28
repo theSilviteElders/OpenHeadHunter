@@ -118,6 +118,7 @@ typedef struct {
     float load_f;     /* (1379) satz+0x13c, Lastverlagerung vorn (Federung S[0xec]) */
     float load_r;     /* (1379) satz+0x140, hinten (S[0xe8]) */
     int   rear_air;   /* (1377) satz+0x170 des letzten Takts (Hinterrad in der Luft), vom Aufrufer */
+    int   front_air;  /* (1427) satz+0x16c des letzten Takts (Vorderrad in der Luft), vom Aufrufer */
     float drive;      /* (1376) Stapel 0x17c des letzten Takts, landet in satz+0x138 (0x8c0f7a9c) */
 } BikeDrive;
 

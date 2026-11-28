@@ -411,6 +411,17 @@ static void bike_vertical(GameObject *player, float dt)
         }
     }
     g_air = g_wh[0].air && g_wh[1].air;
+    {   /* (1431) HH_BIKE_REC=<datei>: dieselben Spalten wie der Flycast-Rekorder
+         * .claude/work/flycast_walk/bikerec_voll.py, je Bild */
+        static FILE *rf = NULL; static int init = 0; static double t = 0.0;
+        if (!init) { init = 1; const char *e = getenv("HH_BIKE_REC"); if (e && e[0]) { rf = fopen(e, "w");
+            if (rf) fprintf(rf, "t kmh rpm gang kuppl schlupf antrieb nick luft_v luft_h vy_v vy_h lenk neig rolle vor | x y z\n"); } }
+        t += dt;
+        if (rf) fprintf(rf, "%.3f %.4f %.4f %d %.4f %.4f %.4f %.4f %d %d %.4f %.4f %.4f %.4f %.4f %.4f | %.0f %.0f %.0f\n",
+                        t, g_drv.v, g_drv.rpm, g_drv.gear, g_drv.clutch, g_drv.slip, g_drv.drive, g_drv.pitch,
+                        g_wh[0].air, g_wh[1].air, g_wh[0].vy, g_wh[1].vy, g_drv.steer, g_drv.lean, g_drv.roll, g_drv.pose_fwd,
+                        player->pos[0], player->pos[1], player->pos[2]);
+    }
     {   static int tr = -1, n = 0;   /* HH_BIKE_SUSP_TRACE=1: the springs once a second */
         if (tr < 0) tr = getenv("HH_BIKE_SUSP_TRACE") ? 1 : 0;
         if (tr && (n++ % 60) == 0)

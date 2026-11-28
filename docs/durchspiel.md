@@ -13,8 +13,8 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 |---:|---:|---|---|:---:|:---:|---|---|---|
 | 1 | 49 | S01_04_MOVIE | zu Fuß (mit Szenen) | ✔ | – | S05_LAB (Zone 1) | ✔ kopflos: Zone 1 → S05_LAB | offen |
 | 2 | 11 | S05_LAB | zu Fuß | ✔ | – | S06_13_MOVIE | ✔ kopflos: Tür DOOR_LAB_KUK → S06_13_MOVIE; ✔ gespielt 2026-11-28 | ✔ gespielt 2026-11-28 (4 Tode, 37 Treffer gegen Jack) |
-| 3 | 50 | S06_13_MOVIE | Film/Szene | ✔ | – | ANGELA_F1 | ✔ kopflos | offen |
-| 4 | 10 | ANGELA_F1 | zu Fuß | ✔ | – | S14_AP_OUT, S36_AP_OUT | ✔ kopflos: Kartenschloss → S14_AP_OUT | offen |
+| 3 | 50 | S06_13_MOVIE | Film/Szene | ✔ | – | ANGELA_F1 | ✔ kopflos; ✔ gespielt 2026-11-28 | ✔ gespielt 2026-11-28 |
+| 4 | 10 | ANGELA_F1 | zu Fuß | ✔ | – | S14_AP_OUT, S36_AP_OUT | ✔ kopflos: Kartenschloss → S14_AP_OUT; ✔ gespielt 2026-11-28 (Aufzug → SCENE18 → S14_AP_OUT) | ✔ gespielt 2026-11-28 nach (1413) Schlüsselkarte, (1414) Türachse |
 | 5 | 51 | S14_AP_OUT | Motorrad (Ankunft) | ✔ | – | S14_FA (Starttor API[516]) | ✔ kopflos: Tor Zone 161 → S14_FA | offen |
 | 6 | 52 | S14_FA | Motorrad | ✔ | – | LEILA_Office, S14_AP_OUT (Tor) | ✔ kopflos: Tor Zone 161/163 → S14_AP_OUT; LEILA erst mit Punkteziel | offen |
 | 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | ✔ kopflos: Black_Guardian/Dispenser → S21_FA, ActionObject → S14_FA, VrMenu | offen |

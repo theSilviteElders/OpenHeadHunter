@@ -74163,3 +74163,19 @@ Regression 11/15/27: err=0.
 - Alt: y −2,3 Mio.
 
 **Offen (gemeinsam):** Wo steht das Motorrad im Original nach dem Aufzug?
+
+## (1418) Motorrad-Spielsitzung: doppelter Jack ausgeblendet, Lageprotokoll
+
+**Live gemeldet** (S14_AP_OUT):
+1. Jack zweimal zu sehen.
+2. Beim Gasgeben fällt die Kamera nach unten.
+3. Nach rechts ließ sich nicht lenken.
+4. Nach der Schranke fiel das Motorrad in den Boden.
+
+**Zu 1:** API[241] mit JackOnBike nahm den Else-Zweig; der Platzhalter JackHalfAction blieb sichtbar. Jetzt wird er ausgeblendet (`HH_POSSESS_KEEP_OLD=1` = alt).
+
+**Zu 3:** Kopflos lenkt das Motorrad mit dem Stick ±1 symmetrisch (±33,8° Lenkwinkel, Kurs ±0,13). Die Eingabe ist also in Ordnung; im Spiel noch einmal prüfen.
+
+**Zu 2 und 4:** Noch nicht nachgestellt. Der GBSP-Boden entlang der Straße (Road_angela_04) ist vorhanden; nur (27500, 48100) liegt neben der Straße. Neu im Protokoll: `[bike] Lage (x, y, z) Kurs, km/h` alle 2 s, damit die Absturzstelle aus der nächsten Fahrt ablesbar ist.
+
+Regression 11/15/27: err=0.

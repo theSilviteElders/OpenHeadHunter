@@ -74075,3 +74075,27 @@ Regression 11/15/27: err=0. Durchspiel-Liste: S05_LAB lösbar ✔ (gespielt, 4 T
 **Nebenbefund:** Der kopflose Übergang „Kartenschloss → S14_AP_OUT“ aus (1404) lief mit der falschen Lesart (Karte galt als vorhanden). Mit der Karte aus CutY ist er neu zu prüfen.
 
 Regression 11/15/27: err=0.
+
+## (1414) Türachse aus dem ERSTEN Unterobjekt (FUN_8c055084): Jack hing nach dem Öffnen im Türrahmen von ANGELA_F1
+
+**Live gemeldet:** Nach dem Benutzen von Door_05/Door_06 (Objekte 349/348) kam Jack nicht mehr ins Zimmer zurück.
+
+**Gemessen:**
+- API[248] setzt Jack am Ende auf Türlage ± 45 längs der Türachse.
+- Mit Achse 1 (Verschiebung in z) landete er bei (25990, 57280), mitten im Rahmen.
+- `HH_HERO_SWEEP_WHY`: die statische Kollision trifft dort in jeder Höhe 20..160. Er kam nur noch ein paar Einheiten weit, in jede Richtung.
+- Die beiden Flügel stehen bei x ≈ 25990 (z 57145 / 57235), der Durchgang führt also in **x**-Richtung.
+
+**ROM:**
+- FUN_8c055084 0x8c0550aa..0x8c05516a vergleicht die größte |dx| mit der größten |dz| über die POIN-Reihe des **ersten Unterobjekts**: `**(typ+8)`, +0x3c Anzahl, +0x50 Reihe. Das ist dieselbe Quelle wie API[152] (874).
+- Der Port nahm das ganze Modell. Bei E1_ANGELA_DOOR_05/06 gehört ein 130 breites Metallteil dazu: dx/dz 130,5/89,9 statt 17,5/89,9.
+
+**Gebaut:** `agd_door_axis` nutzt `first_poin_start`/`first_poin_count`; `HH_DOOR_AXIS_OLD=1` = alt.
+
+**Danach:**
+- Achse 0. Jack endet bei (25945, 57235) in Zone 11, die Flügel schwingen spiegelbildlich auf.
+- Mit dem Stick geht er durch die Tür bis x ≈ 26390 (Zone 14).
+- Korpus: 5 von 213 Türmodellen ändern die Achse: E1_ANGELA_DOOR_05/06, E3_BANK_DOOR_06/07, VR_DOOR_LIGHT.
+- S05_LAB → S06_13 → ANGELA_F1 läuft unverändert.
+
+Regression 11/15/27: err=0.

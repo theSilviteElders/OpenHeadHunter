@@ -1116,8 +1116,20 @@ int agd_door_axis(int id)
         const GameObject *obj = objman_get_global()->slots[g_door_records[i].handle];
         const AOBModel *m = obj->aob_model;
         if (!m || m->vertex_count <= 0) return -1;
-        float x0 = m->vertices[0].x, x1 = x0, z0 = m->vertices[0].z, z1 = z0;
-        for (int k = 1; k < m->vertex_count; k++) {
+        /* (1414) FUN_8c055084 (0x8c0550aa..0x8c05516a) misst nur die POIN-Reihe
+         * des ERSTEN Unterobjekts (`**(typ+8)`, +0x3c Anzahl, +0x50 Reihe) --
+         * dieselbe Quelle wie API[152] (874). Das ganze Modell schloss bei
+         * E1_ANGELA_DOOR_05/06 das 130 breite Metallteil ein und kippte die
+         * Achse: Tuer drehte falsch, Jack landete nach API[248] im Rahmen.
+         * HH_DOOR_AXIS_OLD=1 = altes Ganzmodell. */
+        static int old_axis = -1;
+        if (old_axis < 0) { const char *e = getenv("HH_DOOR_AXIS_OLD"); old_axis = (e && e[0] == '1'); }
+        int v0 = 0, v1 = m->vertex_count;
+        if (!old_axis && m->first_poin_count > 0 && m->first_poin_start + m->first_poin_count <= m->vertex_count) {
+            v0 = m->first_poin_start; v1 = v0 + m->first_poin_count;
+        }
+        float x0 = m->vertices[v0].x, x1 = x0, z0 = m->vertices[v0].z, z1 = z0;
+        for (int k = v0 + 1; k < v1; k++) {
             const AOBVertex *v = &m->vertices[k];
             if (v->x < x0) x0 = v->x;
             if (v->x > x1) x1 = v->x;

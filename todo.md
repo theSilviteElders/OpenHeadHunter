@@ -74324,3 +74324,11 @@ Regression 11/15/27: err=0.
 **Gebaut:** Nur K wird gespiegelt; `HH_BIKE_POSE_MIRROR=0` = alt (keine Spiegelung).
 
 Regression 11/15/27: err=0. Die Live-Bestätigung durch den Nutzer steht aus.
+
+## (1431) Gleichspaltige Motorrad-Rekorder für Port und Original
+
+Für die nächste gemeinsame Sitzung (Fahrerhaltung, Wheelie-Länge): `HH_BIKE_REC=<datei>` schreibt im Port je Bild dieselben Spalten wie `.claude/work/flycast_walk/bikerec_voll.py` im Original (Satz 0x8c2e156c: +0x18, +0x40, +0x34, +0x4c, +0x148, +0x138, +0x110, +0x16c, +0x170, +0x88, +0x94, +0x24, +0x2c, +0x118, +0x6c, Lage aus Objekt+8).
+
+**Befund, der den Wheelie eingrenzt** (1376): Das Original hebt beim Anfahren bei 23,6 km/h ab und setzt bei 50,8 km/h ohne Gangwechsel wieder auf. Der Port bleibt bis zum Schalten oben (114 km/h). Der Auftrieb hängt allein am Antrieb (Satz+0x138, FUN_8c0f2de0). Der Vergleich der Antriebsspalte zwischen 20 und 60 km/h zeigt also direkt, wo der Port zu viel Antrieb hat.
+
+Anleitung in `docs/gemeinsam.md` (oberster Punkt).

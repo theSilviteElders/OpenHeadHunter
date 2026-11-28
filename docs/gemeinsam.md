@@ -25,6 +25,11 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 1. Port (Index 51) schnelle Links- und Rechtskurven fahren, dazu langsames Lenken: Neigt Jack sich nach innen? Sind die Hände am Lenker?
 2. Wenn nicht: Bildserie aus Flycast (`.claude/work/shots/serie/`) gegen den Port bei gleicher Kurve und gleichem Tempo legen. Aufzeichnung mit `HH_BIKE_PITCH_TRACE=2` (Zeilen „Pose L K V Lenk Stick“).
 
+**Werkzeug für den direkten Vergleich (1431), gleiche Spalten in Port und Original** (Tempo, Drehzahl, Gang, Kupplung, Schlupf, Antrieb +0x138, Nick +0x110, Luft vorn/hinten, vy vorn/hinten, Lenkwinkel +0x24, Neigung +0x2c, Rolle +0x118, Vorbeugen +0x6c, Lage):
+- Port: `HH_BIKE_REC=.claude/work/play/port_rec.txt ./headhunter … --ahf-index 51`
+- Original: `python3 .claude/work/flycast_walk/bikerec_voll.py ../dump_v2/cd1/1ST_READ.BIN 900 .claude/work/flycast_walk/fc_rec.txt` (Flycast läuft, S14_AP_OUT)
+- Ablauf: dieselbe Fahrt in beiden (Anfahren mit Vollgas für den Wheelie, dann schnelle Links- und Rechtskurven). Danach Wheelie-Ende (Antrieb +0x138 gegen Tempo) und Fahrerneigung (+0x2c/+0x118 gegen Lenkwinkel) Spalte für Spalte vergleichen.
+
 **Ebenfalls offen am Motorrad:**
 - Wheelie-Länge und -Häufigkeit: Port 39 Wheelies mit 0,4–1,4 s, Original 13 mit 0,2–0,6 s.
 - Nickwinkel-Median: Port +0,4°, Original +3,1°.

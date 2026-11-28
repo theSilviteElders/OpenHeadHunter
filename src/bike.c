@@ -1713,7 +1713,12 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             fprintf(stderr, "[bike] Nick %.2f Grad (Boden vorn %.0f / hinten %.0f, %s)\n",
                     p * 57.29578f, yf, yr, (okf && okr) ? "beide" : "fehlt");
     }
-    bike->rot[2] = bike_rom() ? g_drv.roll                  /* (910) satz+0x118, in die Kurve */
+    static int roll_old = -1;
+    if (roll_old < 0) { const char *e = getenv("HH_BIKE_ROLL_OLD"); roll_old = (e && e[0] == '1'); }
+    /* (1424) Bildbeleg bei 162 km/h: Links lenken kippte das Motorrad nach
+     * RECHTS (aus der Kurve heraus) -- seit den Drehungskorrekturen von
+     * object.c zeigt rot[2] andersherum.  HH_BIKE_ROLL_OLD=1 = alt. */
+    bike->rot[2] = bike_rom() ? (roll_old ? g_drv.roll : -g_drv.roll)   /* (910) satz+0x118, in die Kurve */
                               : -g.steer_vis * 0.30f * k;          /* the lean */
     player->rot[2] = bike->rot[2];
 

@@ -74241,3 +74241,15 @@ Regression 11/15/27: err=0.
 **Danach:** Panorama und Welt wandern in dieselbe Richtung (`docs/backdrop_richtung_1422.png`, oben 0°, unten 10°).
 
 Regression 11/15/27: err=0.
+
+## (1424) Motorrad: Schräglage zeigte aus der Kurve heraus
+
+**Live gemeldet:** Bei hohem Tempo fährt das Motorrad „in die Gegenrichtung“.
+
+**Gemessen** (`HH_BIKE_TEST=5:13900:65426:-0.08`, `HH_BIKE_STEER_AT=590:40:±1`, neu aus (1423)):
+- Der Kurs folgt dem Stick bei 150 km/h richtig herum (−1 → Kurs −0,21, +1 → +0,21 in 0,5 s).
+- Das Bild bei 162 km/h zeigt aber: Links lenken kippte das Motorrad nach RECHTS, rechts lenken nach links. Bei hohem Tempo ist der Lenkeinschlag winzig (Anschlag ~2°), die Schräglage aber groß. Deshalb sah es nach Gegenrichtung aus.
+
+**Gebaut:** `bike->rot[2] = −satz+0x118`. `HH_BIKE_ROLL_OLD=1` = alt. Wahrscheinlich hat eine der späteren Drehungskorrekturen in object.c das Vorzeichen von rot[2] umgedreht; nicht weiter verfolgt.
+
+**Danach:** Das Motorrad neigt sich in die Kurve (`docs/bike_schraeglage_1424.png`, links Linkskurve, rechts Rechtskurve).

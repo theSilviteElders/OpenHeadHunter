@@ -719,9 +719,16 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
     float E[3], Sp[3], T[3];
     /* (1028) Z = 100 instead of 160 while he peeks round a wall's end
      * (ctx+0x158 != 0, hero_wall_peek_active(), (1026)) */
-    wall_cam_local(hero_pos, yaw, X, 100.0f, hero_wall_peek_active() ? 100.0f : 160.0f, E);
-    wall_cam_local(hero_pos, yaw, 0.0f, -30.0f, 0.0f, Sp);
-    wall_cam_local(hero_pos, yaw, 0.0f, 0.0f, -300.0f, T);
+    /* (1434) "x hero matrix" ist die OBJEKTmatrix G_8c2e1a38+8 (0x8c0362e0),
+     * und deren Verschiebung ist das BECKEN (live 97,6 ueber dem Boden,
+     * geduckt 40,6 -- (1374)).  Der Port rechnete ab den Fuessen: das Auge
+     * lag ~98 zu tief ("Zielkamera zu tief").  HH_AIMCAM_PELVIS_OLD=1 = alt. */
+    static int pel_old = -1;
+    if (pel_old < 0) { const char *e = getenv("HH_AIMCAM_PELVIS_OLD"); pel_old = (e && e[0] == '1'); }
+    float M[3] = { hero_pos[0], hero_pos[1] + (pel_old ? 0.0f : (hero_crouch_active() ? 40.6f : 97.6f)), hero_pos[2] };
+    wall_cam_local(M, yaw, X, 100.0f, hero_wall_peek_active() ? 100.0f : 160.0f, E);
+    wall_cam_local(M, yaw, 0.0f, -30.0f, 0.0f, Sp);
+    wall_cam_local(M, yaw, 0.0f, 0.0f, -300.0f, T);
     /* (1006) 0x8c0363c8/0x8c03645c read the hero's head point ctx+0x60
      * (0x8c2e1a74): feet + 80, easing to + 30 while he crouches */
     float anchor_y = hero_pos[1] + hero_crouch_head_height();

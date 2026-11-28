@@ -74365,3 +74365,20 @@ Regression 11/15/27: err=0.
 **Danach** (Kartenschloss → Aufzug → SCENE18, Bild 1300): Helligkeit alt 0,0, neu 34,3 (`docs/fmv_scene18_1433.png`).
 
 Regression 11/15/27: err=0.
+
+## (1434) Zielkamera (R) zu tief: der Ursprung ist das BECKEN, nicht die Füße
+
+**Live gemeldet** (Spielsitzung 2026-11-28): Wenn man mit R zielt, ist die Kamera zu tief.
+
+**ROM** FUN_8c035c08 Zweig ohne Aufschaltung (0x8c03624e..0x8c036448):
+- Auge E = (±30, 100, 160) und Stütze S = (0, −30, 0) werden per FUN_8c09b2e8 mit **G_8c2e1a38+8** verrechnet, der Objektmatrix des Helden (0x8c0362e0/0x8c036304/0x8c0363fa).
+- Deren Verschiebung ist das Becken (Flycast live (1374): Boden + 97,6, geduckt + 40,6).
+- Nur T.y und der Ausweichwert nach einem Treffer nehmen G_8c2e1a74 = Kopfpunkt (Boden + 80).
+
+**Port:** `mode10_step` nahm `hero_pos` (die Füße) als Matrixursprung. Das Auge lag ~98 zu tief.
+
+**Gebaut:** Ursprung = Füße + 97,6 (geduckt 40,6). `HH_AIMCAM_PELVIS_OLD=1` = alt.
+
+**Gemessen** (ANGELA_F1, R gehalten): Auge y alt 642, neu 739 (Boden 542). Neigung 0,01 → 0,21. Bild: `docs/zielkamera_1434.png` (links alt, rechts neu).
+
+Regression 11/15/27: err=0.

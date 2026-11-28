@@ -1541,6 +1541,14 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
      * Kontrollarm) eine Linkskurve -- der Stand-in war seit dem
      * Weltspiegel (661) seitenverkehrt. */
     float yaw_before = player->rot[1];
+    {   /* (1419) HH_BIKE_YAW_TRACE: wer schreibt den Kurs zwischen zwei Takten? */
+        static int yt = -1; static float last_after = 1e9f; static int fr = 0;
+        if (yt < 0) yt = getenv("HH_BIKE_YAW_TRACE") ? 1 : 0;
+        fr++;
+        if (yt && last_after < 1e8f && fabsf(player->rot[1] - last_after) > 1e-4f)
+            fprintf(stderr, "[bike_yaw] Bild %d: Kurs von aussen %.4f -> %.4f\n", fr, last_after, player->rot[1]);
+        if (yt) last_after = player->rot[1] + (bike_rom() ? g_rom_yaw : 0.0f);
+    }
     if (bike_rom()) player->rot[1] += g_rom_yaw;
     else player->rot[1] -= steer * BK_YAW_RATE * k * dir * dt;
     g.steer_vis += (steer - g.steer_vis) * (dt * 8.0f > 1.0f ? 1.0f : dt * 8.0f);

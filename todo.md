@@ -74229,3 +74229,15 @@ Regression 11/15/27: err=0.
 **Danach:** Im Stand und in Fahrt sitzt Jack auf dem Sattel, die Hände an den Griffen (`docs/bike_sitz_1421.png`).
 
 Regression 11/15/27: err=0.
+
+## (1422) Hintergrundpanorama (.ABD) lief gegen die Welt
+
+**Live gemeldet:** „Das Hintergrundbild rotiert mit.“
+
+**Gemessen** (`HH_CAM_AT` mit festem Auge, Blick um 10° gedreht, S14_AP_OUT): Die Palme (Welt) wanderte 70 px nach rechts, die Häuser im Panorama 100 px nach links. Der Waagrechtversatz `ppr * (2π − yaw)` stammt aus der Zeit vor der Entspiegelung (661).
+
+**Gebaut:** `ppr * (2π + yaw)`. `HH_BACKDROP_DIR_OLD=1` = alt.
+
+**Danach:** Panorama und Welt wandern in dieselbe Richtung (`docs/backdrop_richtung_1422.png`, oben 0°, unten 10°).
+
+Regression 11/15/27: err=0.

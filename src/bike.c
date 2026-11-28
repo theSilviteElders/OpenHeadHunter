@@ -1342,6 +1342,15 @@ void bike_set_orientation(float pitch, float yaw, float roll)
 
 int bike_tick(GameObject *player, float dt, float throttle, float brake, float steer)
 {
+    {   /* (1418) Spielsitzung: Lage alle 2 s ins Protokoll (Absturzstellen finden) */
+        static float acc = 0.0f;
+        acc += dt;
+        if (acc >= 2.0f && player) {
+            acc = 0.0f;
+            fprintf(stderr, "[bike] Lage (%.0f, %.0f, %.0f) Kurs %.2f, %.0f km/h\n",
+                    player->pos[0], player->pos[1], player->pos[2], player->rot[1], g_drv.v);
+        }
+    }
     if (!bike_active() || !player) return 0;
     GameObject *bike = bike_obj(g.vehicle);
     if (!bike) return 0;

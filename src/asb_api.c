@@ -18464,6 +18464,16 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
                         "(placeholder retired into slot %d)\n",
                 handle, player->name[0] ? player->name : "?", pslot);
     } else {
+        /* (1418) Port: der Platzhalter-Held (JackHalfAction) blieb beim Wechsel
+         * aufs Motorrad sichtbar stehen -- "Jack zweimal".  Ein abgeloester
+         * Spieler mit eigenem Modell wird ausgeblendet.  HH_POSSESS_KEEP_OLD=1 = alt. */
+        const char *ke = getenv("HH_POSSESS_KEEP_OLD");
+        if (!(ke && ke[0] == '1') && player && player != target && target->aob_model &&
+            strcasestr(target->name, "OnBike")) {
+            player->flags &= ~(OBJ_FLAG_ACTIVE | OBJ_FLAG_VISIBLE);
+            fprintf(stderr, "[asb] possess_as_player: alter Spieler '%s' (Slot %d) ausgeblendet\n",
+                    player->name[0] ? player->name : "?", pslot);
+        }
         asb_set_player_slot(handle);
         fprintf(stderr, "[asb] possess_as_player: handle %d ('%s')\n",
                 handle, target->name[0] ? target->name : "?");

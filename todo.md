@@ -74554,3 +74554,14 @@ Gefunden beim Vergleich mit dem Originalvideo ((1445)): Im Port ragte der helle 
 - Offen: Die übrigen 2D-Modelle (HUD, Pausenmenü) werden ebenfalls beidseitig gezeichnet. Nur additive Modelle mit solchen Doppelstreifen fallen auf; nicht durchgesehen.
 
 Regression 11/15/27: err=0.
+
+## (1447) Offsetfarbe nur auf beleuchteten Teilobjekten: das helle Rechteck am Motorradheck war der schwarze Rand des Bremslicht-Halos
+
+Gefunden beim Videovergleich ((1445)): Im Tunnel lag am Heck ein scharf begrenztes, gelblich aufgehelltes Rechteck über Rücklicht und Blinkern; im Original ist dort nur der rote Schein.
+- **Was es ist:** die Teilobjekte `Breaklight Left/Right Halo` von BIKEJACK.AOB, je ein Viereck mit `Halo2.PVR` (32×32, deckend, Rand schwarz) und `ADDI`. Mit `HH_BIKE_HALO=0` (Deckkraft aus der Datei) wurde das Rechteck stärker, mit `HH_LIGHT_OFFSET=0` war es weg. Additiv addiert ein schwarzer Texel nichts; die Aufhellung kam von der Offsetfarbe (1155), die der Port nach dem Texturieren auf JEDEN Streifen des Objekts legte (im Tunnel (31, 20, 0)).
+- **ROM:** FUN_8c0c3fa4 nimmt den Intensitätskopf 0x42E (mit Offset-Bit) nur, wenn `DAT_8c151c80 = 1`, und das setzt es nur bei einem Teilobjekt mit Normalen (obj+0x54 ≠ 0, Zeilen 368–405 der Ghidra-Ausgabe); sonst den gepackten Kopf 0x10A ohne Offset. Beide Zeichenschleifen (deckend und ADDI/durchscheinend, 0x10/`puStack_48[7]`) wählen gleich. Die Halo-Teilobjekte haben kein `NVER` (Tagfolge ALPA 2DOB 2DND LINK SURF … ADDI FILT BILI TEXT … ARGB POIN), laufen auf der DC also ohne Offset.
+- **Gebaut:** `kmySetStripNoOffset()` (kamui2) und `aob_strip_lit()` (aob_loader, dieselbe Regel wie `aob_corner_argb`: NVER-Index oder Normale an der ersten Ecke). Gesetzt in beiden Zeichenschleifen von aob_loader.c und im Skin-Pfad object.c. `HH_OFFSET_UNLIT_OLD=1` = Offset auf allen Streifen.
+- **Ergebnis:** Rechteck weg, das Rücklicht leuchtet rot wie im Original (`docs/halo_offset_1447.png`, lokal; links alt). Nebenwirkung: Jacks linker Stiefel (ebenfalls ohne Normalen) ist jetzt dunkelblau statt gelblich; im Originalbild aus dem Tunnel (Video 51 s) ist er auch blau.
+- Nicht gezählt: wie viele Teilobjekte ohne Normalen in beleuchteten Modellen sonst noch stecken (Mündungsfeuer der JACK-Modelle, Glühkarten). Sie verlieren alle die Offsetfarbe, wie auf der DC.
+
+Regression 11/15/27: err=0.

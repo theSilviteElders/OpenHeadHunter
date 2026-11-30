@@ -552,6 +552,7 @@ static int g_active_ctx = CTX_LIST;
 /* (869) Schattenvolumen -- siehe kmyShadowVolumeBegin() weiter unten. */
 static int g_no_modvol = 0;
 static int g_no_fog = 0;   /* (1220) kmySetStripNoFog */
+static int g_no_offset = 0;   /* (1447) kmySetStripNoOffset */
 static int g_depth_always = 0;   /* (1318) kmySetStripDepthAlways */
 static int g_have_stencil = 0;
 static int kmy_receiver_ctx(int ctx);
@@ -1288,6 +1289,7 @@ static int kmy_receiver_ctx(int ctx)
 
 void kmySetStripNoShadow(int on) { g_no_modvol = on ? 1 : 0; }
 void kmySetStripNoFog(int on) { g_no_fog = on ? 1 : 0; }   /* (1220) */
+void kmySetStripNoOffset(int on) { g_no_offset = on ? 1 : 0; }   /* (1447) */
 void kmySetStripDepthAlways(int on)                  /* (1318) */
 {
     g_depth_always = on ? 1 : 0;
@@ -1642,7 +1644,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].filter_bilinear = rc->current_filter;
         rc->strips[rc->strip_count].blend_additive  = rc->current_blend_additive;
         rc->strips[rc->strip_count].cull            = rc->current_cull;
-        rc->strips[rc->strip_count].offset_rgb      = g_offset_rgb;
+        rc->strips[rc->strip_count].offset_rgb      = g_no_offset ? 0u : g_offset_rgb;   /* (1447) */
         rc->strips[rc->strip_count].no_modvol       = g_no_modvol;
         rc->strips[rc->strip_count].no_fog          = g_no_fog;
         rc->strips[rc->strip_count].depth_always    = g_depth_always;

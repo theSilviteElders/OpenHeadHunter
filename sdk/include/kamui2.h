@@ -59,6 +59,9 @@ void kmySetFogEnabled(int on);
 /* (1220) the next strips are drawn without fog (the surface's NFOG tag:
  * TSP FogControl = "no fog"); 0 = normal.  HH_NFOG=0 ignores it. */
 void kmySetStripNoFog(int on);
+/* (1447) an UNLIT sub-object (no NVER) is drawn with the packed header
+ * 0x10A, which has no offset bit (FUN_8c0c3fa4: DAT_8c151c80 = obj+0x54 != 0) */
+void kmySetStripNoOffset(int on);
 /* (1318) strips recorded while on pass the depth test always (ISP compare 7) */
 void kmySetStripDepthAlways(int on);
 int  kmyFogEnabled(void);

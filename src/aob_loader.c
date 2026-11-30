@@ -445,6 +445,26 @@ static int find_known_tag(const uint8_t *data, int offset, int total)
  * skin under an additive reflection stays opaque.  The port left ADDI on
  * the skin: BIKEJACK's body, pipe and windshield went to the translucent
  * list (the road showed through the bike).  HH_ENV_ADDI_OLD=1 = alt. */
+/* (1447) Is the sub-object of this strip LIT?  FUN_8c0c3fa4 picks the
+ * intensity header 0x42E (with OFFSET) only for an object with a normal
+ * array (+0x54 != 0, DAT_8c151c80 = 1); one without normals -- the bike's
+ * "Breaklight/Headlight Halo" quads, ADDI glow cards with a black frame --
+ * gets the packed header 0x10A, no offset.  Adding the object's offset
+ * colour to those made a lit rectangle of the halo's black border (tunnel,
+ * S14_AP_OUT).  Same rule as aob_corner_argb().  HH_OFFSET_UNLIT_OLD=1 =
+ * offset on every strip again. */
+int aob_strip_lit(const AOBModel *m, int idx)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_OFFSET_UNLIT_OLD"); old = (e && e[0] == '1'); }
+    if (old) return 1;
+    if (idx < 0 || idx >= m->index_count || idx >= AOB_MAX_INDICES) return 1;
+    if (m->nrm_indices[idx]) return 1;
+    int vi = m->indices[idx];
+    if (vi < 0 || vi >= AOB_MAX_VERTICES) return 1;
+    return m->vert_normals[vi][0] != 0.0f || m->vert_normals[vi][1] != 0.0f || m->vert_normals[vi][2] != 0.0f;
+}
+
 int aob_surf_nofog(const AOBModel *model, int si)
 {
     static int old = -1;
@@ -3391,6 +3411,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
             kmySetStripNoFog(aob_surf_nofog(model, si));   /* (1220) */
+            kmySetStripNoOffset(!aob_strip_lit(model, idx));   /* (1447) */
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -3840,6 +3861,7 @@ void aob_render_skinned(const AOBModel *model)
             kmySetTextureFilter(model->surf_filter[si]);
             kmySetBlendAdditive(model->surf_additive[si]);
             kmySetStripNoFog(aob_surf_nofog(model, si));   /* (1220) */
+            kmySetStripNoOffset(!aob_strip_lit(model, idx));   /* (1447) */
             kmStartStrip(NULL, header);
 
             int submitted = 0;

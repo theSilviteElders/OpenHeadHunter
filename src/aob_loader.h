@@ -1175,6 +1175,9 @@ int aob_bwgt_world(const AOBModel *model, int vi, const float *fallback_m, float
 /* (926) Kontrollarm HH_AOB_ALPA=0: ALPA der Unterobjekte ignorieren. */
 int aob_alpa_enabled(void);
 
+/* (1447) 1 when the strip starting at index idx belongs to a sub-object with normals */
+int aob_strip_lit(const AOBModel *m, int idx);
+
 /* (1154) Where the DC takes a strip corner's colour from, FUN_8c0c3fa4
  * (0x8c0c3fa4 decompile l. 368-430): a model WITHOUT a normal array
  * (+0x54 == 0) hands FUN_8c010744 its ARGB table (+0x5c) -- the SIND

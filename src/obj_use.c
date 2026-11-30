@@ -192,8 +192,8 @@ void obj_use_tick(const GameObject *hero)
          * einmal die Benutzen-Taste. */
         static int st = 0; static long fr0 = 0;
         const char *ug = getenv("HH_USE_GOTO");
-        int uf = 0, uo = -1; float ud = 90.0f;
-        if (ug && st < 2 && hero && sscanf(ug, "%d:%d:%f", &uf, &uo, &ud) >= 2 && (long)kmyGetFrameCount() >= uf) {
+        int uf = 0, uo = -1; float ud = 90.0f, uang = -1000.0f;   /* (1439) 4. Wert: Startrichtung in Grad */
+        if (ug && st < 2 && hero && sscanf(ug, "%d:%d:%f:%f", &uf, &uo, &ud, &uang) >= 2 && (long)kmyGetFrameCount() >= uf) {
             ObjectManager *om = objman_get_global();
             const GameObject *o = (om && uo >= 0 && uo < om->count) ? om->slots[uo] : NULL;
             if (st == 0) {
@@ -209,7 +209,7 @@ void obj_use_tick(const GameObject *hero)
                     if (!asw_ground_probe(px, o->pos[1] + 200.0f, pz, &gy, &surf)) gy = o->pos[1];
                     {   /* (1405) acht Richtungen: statischer Boden (ohne Huellen) nahe der
                          * Objekthoehe und freie Sicht; die erste passende gewinnt */
-                        float a0 = atan2f(dx, dz);
+                        float a0 = uang > -999.0f ? uang * 0.017453293f : atan2f(dx, dz);
                         int found = 0, tree = 1;
                         for (int k = 0; k < 8; k++) {
                             float a = a0 + (float)k * 0.785398f;

@@ -74479,3 +74479,19 @@ Regression 11/15/27: err=0.
 - `HH_ASB_POKE="<bild>:<skript>:<versatz>:<wert>[,…]"` (`asb_vm.c`): setzt ein Wort im ADDR_A-Rahmen eines Skripts. Hier war es nicht nötig, weil A[0x10] kein Fortschrittszustand ist.
 
 Regression 11/15/27: err=0.
+
+## (1440) Mall-Garage und Mall-Abwasser: alle Ausgänge kopflos bestätigt; HH_USE_GOTO mit Startrichtung
+
+**S37_39_MALL_GAR (Index 19), Skript S37_39_MALL_GAR_AS.ASB:**
+- Ereignis 6 auf DYNO 6 = `Mall\GAR_Manhole` (Objekt 666) → API[234] + API[229] 'S37_39_MALL_SEWER' (@216..245). Die Bedingung A36 entscheidet nur über eine Meldung davor. Bestätigt.
+- Tür `E3_MALLGAR_DOOR_02` (Objekt 653) mit Flagge (96,24) → 'S37_39_MALL_STAIRS'. Bestätigt.
+- (1410) „die Geste fand keinen Kandidaten“: Mit Objektplatz und Standplatz findet sie ihn.
+
+**S37_39_MALL_SEWER (Index 20), Skript S37_39_MALL_SEWER_AS.ASB:**
+- Ereignis 6 auf die Leitern: DYNO 1 `MA_SEW_LADDER01` (Objekt 419) startet immer API[251] (Heldenaktion, Winkel 270). DYNO 4 `MA_SEW_LADDER02` (Objekt 422) startet sie nur mit Flagge (96,19), sonst kommt eine Meldung.
+- Ereignis 15 (Heldenaktion fertig, @688): DYNO 1 → 'S37_39_MALL_GAR'. DYNO 4 → 'S37_39_MALL_BAS', mit (96,32) → 'S37_39_MALL_BAS_B'.
+- Alle drei bestätigt (`HH_USE_GOTO=600:<obj>:90:270`). Aus 0° oder 90° lehnt hero_action ab („mehr als 45 Grad abgewandt“); das ist richtig, Jack muss zur Leiter schauen.
+
+**Werkzeug:** `HH_USE_GOTO="<bild>:<objekt>[:<abstand>[:<startrichtung_grad>]]"`. Die Richtungssuche beginnt dann bei dieser Richtung statt bei der Heldenseite.
+
+Durchspiel-Liste: Zeilen 23 und 24 haben jetzt „Übergang ✔“. Regression 11/15/27: err=0.

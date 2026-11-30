@@ -33,8 +33,8 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 20 | 62 | S36_FA | Motorrad | ✔ | – | S36_AP_OUT, S37_39_MALL_SEWER, ANGELA_F1, LEILA_Office | ✔ kopflos: Tor Zone 161/163 → S36_AP_OUT | offen |
 | 21 | 60 | S36_AP_OUT | Motorrad (Ankunft) | ✔ | – | S36_BA, ANGELA_F1 | ✔ kopflos: Zone 100 → ANGELA_F1 | offen |
 | 22 | 61 | S36_BA | Motorrad | ✔ | – | S37_39_MALL_SEWER | ✔ kopflos: Zone 253 → MALL_SEWER (nur mit Flagge 134:0) | offen |
-| 23 | 20 | S37_39_MALL_SEWER | zu Fuß | ✔ | – | MALL_GAR, MALL_BAS(_B) | offen | offen |
-| 24 | 19 | S37_39_MALL_GAR | zu Fuß | ✔ | – | MALL_SEWER, MALL_STAIRS | offen | offen |
+| 23 | 20 | S37_39_MALL_SEWER | zu Fuß | ✔ | – | MALL_GAR, MALL_BAS(_B) | ✔ kopflos (1440): Leiter DYNO 1 (Objekt 419, Blick 270°) → MALL_GAR; Leiter DYNO 4 (Objekt 422) mit (96,19) → MALL_BAS, mit (96,19)+(96,32) → MALL_BAS_B | offen |
+| 24 | 19 | S37_39_MALL_GAR | zu Fuß | ✔ | – | MALL_SEWER, MALL_STAIRS | ✔ kopflos (1440): Gullydeckel DYNO 6 (Objekt 666) → MALL_SEWER; Tür E3_MALLGAR_DOOR_02 (Objekt 653) mit (96,24) → MALL_STAIRS | offen |
 | 25 | 23 | S37_39_MALL_STAIRS | zu Fuß | ✔ | – | MALL_MF, MALL_BAS(_B), MALL_GAR, MALL_SF(_B) | ✔ kopflos: Türen 02/03/04 → MALL_MF/BAS/GAR | offen |
 | 26 | 17 | S37_39_MALL_MF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B), MALL_BAS | ✔ kopflos: Tür 06 → MALL_STAIRS | offen |
 | 27 | 22 | S37_39_MALL_SHOP | zu Fuß | ✔ | – | MALL_MF, MALL_MUSIC, MALL_SF(_B) | ✔ kopflos: Tür 05 → MALL_MF | offen |

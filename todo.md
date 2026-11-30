@@ -74565,3 +74565,13 @@ Gefunden beim Videovergleich ((1445)): Im Tunnel lag am Heck ein scharf begrenzt
 - Nicht gezählt: wie viele Teilobjekte ohne Normalen in beleuchteten Modellen sonst noch stecken (Mündungsfeuer der JACK-Modelle, Glühkarten). Sie verlieren alle die Offsetfarbe, wie auf der DC.
 
 Regression 11/15/27: err=0.
+
+## (1448) Punktetafel in der freien Motorradfahrt: Port zeigt sie, das Originalvideo nie (Befund, keine Änderung)
+
+- **Video** (71 s, S14_AP_OUT, oft über 150 km/h, bis 217): unten links an keiner Sekunde die Tafel „0/0250“. Der Port blendet sie ein, sobald sich die ganze Punktzahl ändert (bei der Testfahrt nach dem ersten Punkt über 150 km/h).
+- **ROM-Sperren** von FUN_8c049420 (Aufruf ohne Bedingung im HUD-Durchgang FUN_8c04ddb4): Spielmodus 6, Flagge (0xbd,1) gelöscht, Stufe+1 ≠ 4. Der Port hat genau diese drei.
+  - (0xbd,1) setzen nur VRMENU.ASB und die 16 LICENCE_*-Skripte (Anfang = 1, Ende = 0). Außerhalb des VR-Teils ist sie also gelöscht. Die Notiz in (1299) „ein Direktstart lässt sie gesetzt“ stimmt nicht: Im Lizenzlevel setzt sie das Skript selbst.
+  - Flagge 12: NEWGAME.ASB = −1, S31_FA = 0, S52_FA = 2; gelesen nur von LEILA_OFFICE. Am Anfang also Stufe 0, Ziel 250.
+  - Gutschrift FUN_8c049978: einzige Sperre Stufe+1 ≠ 7.
+- **Möglicher Grund:** Die Tafel gleitet nur ein, wenn sich `(int)` des Zählers ändert (retrigger). Steht der Zähler schon auf dem Ziel (`cur = target`, FUN_8c049420 zweite Hälfte), ändert sich nichts mehr. Hatte der Spielstand im Video die 250 schon, bleibt sie unsichtbar. Dazu müsste der Zähler über Levelwechsel erhalten bleiben (FUN_8c049270 beim Anlegen) -- nicht geprüft.
+- In gemeinsam.md als Live-Frage eingetragen: Zählerstand `_DAT_8c20c3b8` und Ziel `DAT_8c149f3c` lesen.

@@ -74551,7 +74551,7 @@ Gefunden beim Vergleich mit dem Originalvideo ((1445)): Im Port ragte der helle 
 - **Wickelrichtung:** Die Streifen sind (0, A, B, 0, C, D, 0) (7, 7, 7, 7, 5) plus acht Einzeldreiecke. In jedem 7er-Streifen deckt das 2. Dreieck das 1. mit umgekehrter Wicklung ab. Nachgerechnet: Nur wenn die Uhrzeiger-Dreiecke (Modellraum, +y oben) wegfallen, ergibt sich eine lückenlose einfache Fläche, und die Einzeldreiecke (alle gegen den Uhrzeigersinn) füllen genau die Lücken. Die PVR verwirft eine Richtung; der Port zeichnete beidseitig. Jetzt `GL_CULL_FACE`, vorn = CCW, nur für RADAR_SCAN. `HH_RADAR_SCAN_CULL_OLD=1` = alt.
 - **Messung** gegen ein Bild ohne Kegel (S14_AP_OUT, `HH_BIKE_TEST="5:14511:57314:-3.16"`, Bild 605): größter Zuwachs vorher (51, 57, 64), jetzt (24, 27, 30) = die hellste Eckfarbe 0x1b1e22 (27, 30, 34). Jede Stelle wird also genau einmal addiert. Vorher/nachher: `docs/radar_kegel_1446.png` (lokal; links alt, Mitte nur Maßstab, rechts beides).
 - **Werkzeug:** `HH_RADAR_EXTENT=1` druckt Ausdehnung, Eckfarben und Streifen jedes Radarmodells.
-- Offen: Die übrigen 2D-Modelle (HUD, Pausenmenü) werden ebenfalls beidseitig gezeichnet. Nur additive Modelle mit solchen Doppelstreifen fallen auf; nicht durchgesehen.
+- Nachtrag: Scan aller 251 verschiedenen 2D-Modelle (HUD, INGAMEMENU, VRMENU, MENU, OSD, MAPS, SELECTION, PUNCH, VMSCALL, 5060HZ) auf aufeinanderfolgende Streifendreiecke mit gleicher Eckenmenge: nur RADAR_SCAN (9 von 18), dazu vier Karten mit 1–2 von 39–432 (HQ_3, F2, F2_B, SEWER_1; nicht additiv). Sonst nichts zu tun.
 
 Regression 11/15/27: err=0.
 

@@ -44,3 +44,17 @@ MAINMENU/
 # Spielstaende und Aufnahmen des Spiels
 saves/
 docs/*.mp4
+
+# lokales KI-System (Anweisungen, Arbeitsordner, Protokolle), nie committen
+.claude/
+CLAUDE.md
+**/CLAUDE.md
+session-ses_*.md
+
+# persoenliche Einstellungen; das Spiel legt die Datei selbst an
+headhunter.cfg
+
+# Hauptprogramme (Referenz-Builds liegen in runable/)
+/headhunter
+/aob_viewer
+/pvr_to_ppm

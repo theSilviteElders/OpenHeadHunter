@@ -15,7 +15,7 @@ Usage:
   python3 tag_fuzzer.py --min N             # minimum file count (default 3)
   python3 tag_fuzzer.py --context           # show bytes after each unknown tag
 
-Default AHFDATA_DIR: ../../dump/cd1/data/AHFDATA (relative to this script)
+Default AHFDATA_DIR: ../../dump_v2/cd1/AHFDATA if present, else ../../dump/cd1/data/AHFDATA (relative to this script)
 """
 
 import struct, sys, os, json, argparse
@@ -348,7 +348,9 @@ def main():
         ahf_dir = args.ahf_dir
     else:
         script_dir = os.path.dirname(os.path.abspath(__file__))
-        ahf_dir    = os.path.join(script_dir, '..', '..', 'dump', 'cd1', 'data', 'AHFDATA')
+        ahf_dir_v2 = os.path.join(script_dir, '..', '..', 'dump_v2', 'cd1', 'AHFDATA')
+        ahf_dir_v1 = os.path.join(script_dir, '..', '..', 'dump', 'cd1', 'data', 'AHFDATA')
+        ahf_dir    = ahf_dir_v2 if os.path.isdir(ahf_dir_v2) else ahf_dir_v1
 
     ahf_dir = os.path.realpath(ahf_dir)
     if not os.path.isdir(ahf_dir):

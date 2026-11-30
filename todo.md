@@ -74495,3 +74495,13 @@ Regression 11/15/27: err=0.
 **Werkzeug:** `HH_USE_GOTO="<bild>:<objekt>[:<abstand>[:<startrichtung_grad>]]"`. Die Richtungssuche beginnt dann bei dieser Richtung statt bei der Heldenseite.
 
 Durchspiel-Liste: Zeilen 23 und 24 haben jetzt „Übergang ✔“. Regression 11/15/27: err=0.
+
+## (1441) Wegproben: SXX_MALL_SEWER, Bank und S48_HQ_1 kopflos bestätigt; S48_HQ_2 hängt NICHT am Spielstand
+
+- **SXX_MALL_SEWER → S41_46_BANK:** Ereignis 6 auf das vom Skript erzeugte `ActionObject` A[8] (API[14] bei (4950, 85, 30044), Objekt 349). Bestätigt.
+- **S41_46_BANK → S47_BA:** Ereignis 6 auf `ActionObject` A[0x28][2] (Objekt 634, (−5320, 817, 220)) → API[398] BANKHACK. Mit `HH_BANKHACK_AUTO=play` fehlerfrei gespielt: Ergebnis 2 nach 4200 Bildern → S47_BA.
+- **S48_HQ_1 → S48_HQ_4:** Ereignis 6 auf DYNO 8 (`Dummy\ActionObject`, Objekt 210) mit (96,35) → API[251] (Blick 180°) → Ereignis 15 → S48_HQ_4. Aus 0°/90° lehnt die Heldenaktion richtig ab. Die Flagge setzt DYNO 7 `E3_HQ_1_Spak` nach der Ja/Nein-Abfrage API[470].
+- **S48_HQ_2 (Berichtigung zu (1410)):** A20 ist nicht der Spielfortschritt, sondern die DYNO-Kennung des benutzten Objekts (API[31] @195). Der Ausgang ist DYNO 10 `E3_HQ_2_ELEVATOR_DEVICE_1` (Objekt 978) mit (96,36); Stockwerksmenü API[472], Antwort 3 → S48_HQ_3. Die Wegprobe auf 978 löste noch kein Ereignis aus. Das ist noch offen.
+- **Spur:** `HH_SPAWN_TRACE` nennt jetzt Objektplatz, Name und Lage jedes API[14]-Objekts.
+
+Regression 11/15/27: err=0.

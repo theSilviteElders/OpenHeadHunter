@@ -45,12 +45,12 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 32 | 65 | S37_39_MALL_SEWER_B | zu Fuß | ✔ | – | SXX_MALL_SEWER, MALL_BAS(_B), MALL_GAR | ✔ kopflos: Zone 100 → SXX_MALL_SEWER | offen |
 | 33 | 66 | S37_39_MALL_SF_B | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | ✔ kopflos: Tür 21 → MALL_SHOP, Tür 01 → MALL_STAIRS_B | offen |
 | 34 | 67 | S37_39_MALL_STAIRS_B | zu Fuß | ✔ | – | MALL_SF_B, MALL_MF, … | ✔ kopflos: Türen 02/03 → MALL_MF/BAS_B | offen |
-| 35 | 80 | SXX_MALL_SEWER | zu Fuß | ✔ | – | S41_46_BANK | offen | offen |
-| 36 | 24 | S41_46_BANK | zu Fuß | ✔ | – | S47_BA | offen | offen |
+| 35 | 80 | SXX_MALL_SEWER | zu Fuß | ✔ | – | S41_46_BANK | ✔ kopflos (1441): ActionObject (Objekt 349, (4950, 85, 30044)) benutzen → S41_46_BANK | offen |
+| 36 | 24 | S41_46_BANK | zu Fuß | ✔ | – | S47_BA | ✔ kopflos (1441): ActionObject (Objekt 634, (−5320, 817, 220)) → BANKHACK fehlerfrei gespielt (`HH_BANKHACK_AUTO=play`) → S47_BA | offen |
 | 37 | 69 | S47_BA | Motorrad | ✔ | – | S47_AP_OUT, LEILA_Office | ✔ kopflos: Tor Zone 161 → S47_AP_OUT, Zone 151/171 → S47_FA | offen |
 | 38 | 68 | S47_AP_OUT | Motorrad (Ankunft) | ✔ | – | S47_FA | ✔ kopflos: Tor Zone 161 → S47_FA | offen |
 | 39 | 25 | S47_FA | Motorrad | ✔ | – | S48_HQ_1, S47_AP_OUT, LEILA_Office | ✔ kopflos: Zone 104 → S48_HQ_1 (nur mit Flagge 134:13) | offen |
-| 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | offen | offen |
+| 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | ✔ kopflos (1441): DYNO 8 ActionObject (Objekt 210, Blick 180°) mit (96,35) → S48_HQ_4; die Flagge setzt DYNO 7 E3_HQ_1_Spak nach Ja/Nein (API[470]) | offen |
 | 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
 | 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | ✔ kopflos: Aufzug (Objekt 566) → S48_HQ_2, nur mit Flagge (96,36) | offen |
 | 43 | 27 | S48_HQ_2 | zu Fuß | ✔ | – | S48_HQ_3 | offen | offen |

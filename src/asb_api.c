@@ -3694,7 +3694,10 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
                     n, obj->name[0] ? obj->name : model, missing ? " (some missing)" : "",
                     obj->pos[0], obj->pos[1], obj->pos[2]);
         if (getenv("HH_SPAWN_TRACE"))
-            fprintf(stderr, "[asb]   flags 0x%x render_mode %d bounds r=%.0f model r=%.0f centre (%.0f,%.0f,%.0f) verts %d\n",
+            fprintf(stderr, "[asb]   Objekt %d '%s' bei (%.0f, %.0f, %.0f) flags 0x%x render_mode %d bounds r=%.0f model r=%.0f centre (%.0f,%.0f,%.0f) verts %d\n",
+                    ({ ObjectManager *om_ = objman_get_global(); int ix_ = -1;
+                       for (int q_ = 0; om_ && q_ < om_->count; q_++) if (om_->slots[q_] == obj) { ix_ = q_; break; }
+                       ix_; }), obj->name, obj->pos[0], obj->pos[1], obj->pos[2],
                     (unsigned)obj->flags, obj->render_mode, obj->bounds[3],
                     obj->aob_model ? obj->aob_model->radius : -1.0f,
                     obj->aob_model ? obj->aob_model->center[0] : 0.0f,

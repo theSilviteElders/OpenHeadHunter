@@ -14495,6 +14495,16 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
     if (per_frame < 0) per_frame = getenv("HH_AI_PER_FRAME") ? 1 : 0;
     int ticks = per_frame ? 1 : (int)(s_tick30 - s_tick30_prev);
     uint32_t perception = asb_enemy_perceive(i, e, o, pl);
+    {   /* (1438) HH_PERC_TRACE=<gegner>: Wahrnehmungsbits bei jedem Wechsel */
+        static int pt = -2; static uint32_t last[64];
+        if (pt == -2) { const char *s = getenv("HH_PERC_TRACE"); pt = s ? atoi(s) : -1; }
+        if (pt == i && i < 64 && perception != last[i]) {
+            last[i] = perception;
+            fprintf(stderr, "[perc] Bild %u Gegner %d Bits 0x%x pos (%.0f,%.0f,%.0f) rot %.2f held (%.0f,%.0f,%.0f) Modus %d\n",
+                    (unsigned)kmyGetFrameCount(), i, perception, o->pos[0], o->pos[1], o->pos[2], o->rot[1],
+                    pl ? pl->pos[0] : 0, pl ? pl->pos[1] : 0, pl ? pl->pos[2] : 0, game_mode_get());
+        }
+    }
     e->perc_acc |= perception;
     int run_goal = e->run_goal_last;
     for (int k = 0; k < ticks; k++) {

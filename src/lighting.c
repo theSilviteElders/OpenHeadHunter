@@ -464,8 +464,19 @@ void hh_light_begin_object(const float bounds[4])
      * gather, so per object here, evaluated at the object's centre with
      * the same <= 4 lights the vertex kernel would take.
      * HH_LIGHT_OFFSET=0 = without it, the old port. */
+    /* (1451) WIDERRUFEN: raw 0x8c0c77d8..0x8c0c78f2 accumulates only
+     * frame+0x210..0x218 (from frame+0x1cc = weight * light+0x20, colour A);
+     * frame+0x200..0x208 are set to 0.0 at 0x8c0c7730..0x8c0c773e and
+     * never written again, and 0x8c0c7942.. copies frame+0x1fc..0x208 =
+     * (1, 0, 0, 0) into the header's +0x30.  The face offset colour of a
+     * lit object is therefore always ZERO; colour B goes elsewhere (the
+     * frame+0x19c array handed to the vertex kernel 0x8c0c6dd8).  The
+     * offset made the bike and Jack olive-yellow in the S14 tunnel, where
+     * the original video shows them near black (tyre (12..16, 7..9, 2..3)
+     * against the port's (70, 47, 8)).  Default off; HH_LIGHT_OFFSET=1 =
+     * the (1155) offset. */
     static int off_on = -1;
-    if (off_on < 0) { const char *e = getenv("HH_LIGHT_OFFSET"); off_on = !(e && e[0] == '0'); }
+    if (off_on < 0) { const char *e = getenv("HH_LIGHT_OFFSET"); off_on = (e && e[0] == '1'); }
     if (off_on) {
         float sc[HH_MAX_ACTIVE_LIGHTS], cb[HH_MAX_ACTIVE_LIGHTS][3]; int na = 0;
         for (int k = 0; k < n; k++) {
@@ -656,7 +667,7 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
      * ROM (todo.md (81)), the gather's second loop at 0x8c0c77d8:
      *     w        = scalars[n] * <a global factor at frame+0x138>
      *     accA.rgb += colourA[n].rgb * w        -> frame+0x210..0x218
-     *     accB.rgb += colourB[n].rgb * w        -> frame+0x200..0x208
+     *     (1451: there is NO accB -- frame+0x200..0x208 stay 0, raw 0x8c0c77d8..)
      * Both accumulators start as `(1.0, 0, 0, 0)` -- `fldi1` then three
      * `fldi0` at 0x8c0c7710 -- and are published to `[0x8c150dfc]+0x20`
      * and `+0x30`.

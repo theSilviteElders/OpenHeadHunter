@@ -772,6 +772,9 @@ int agd_door_spawn_all(const AgdFile *file)
         snprintf(obj->name, sizeof(obj->name), "%s", d->mesh_name);
         snprintf(rec->name, sizeof(rec->name), "%s", d->mesh_name);
         rec->handle = agd_obj_index(mgr, obj);   /* (975) nicht count-1 */
+        if (getenv("HH_AGD_ITEM_LIST"))          /* (1439) Wegproben: welcher Objektplatz ist ITEM i */
+            fprintf(stderr, "[agd] ITEM %d '%s' Typ %d -> Objekt %d bei (%.0f, %.0f, %.0f)\n",
+                    i, rec->name, rec->id, rec->handle, rec->pos[0], rec->pos[1], rec->pos[2]);
         spawned++;
 
         /* FUN_8c055084, the DC's per-door post-spawn init, in the parts this
@@ -904,6 +907,9 @@ int agd_item_spawn_all(const AgdFile *file)
         snprintf(obj->name, sizeof(obj->name), "%s", it->item_name ? it->item_name : "");
         snprintf(rec->name, sizeof(rec->name), "%s", obj->name);
         rec->handle = agd_obj_index(mgr, obj);   /* (975) nicht count-1 */
+        if (getenv("HH_AGD_ITEM_LIST"))          /* (1439) Wegproben: welcher Objektplatz ist ITEM i */
+            fprintf(stderr, "[agd] ITEM %d '%s' Typ %d -> Objekt %d bei (%.0f, %.0f, %.0f)\n",
+                    i, rec->name, rec->id, rec->handle, rec->pos[0], rec->pos[1], rec->pos[2]);
         spawned++;
     }
 

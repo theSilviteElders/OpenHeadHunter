@@ -74400,3 +74400,22 @@ Fortsetzung von (1399)/(1400), Tankstelle S22_GS.
 - Der Blick in Bild 2544 ist weg. Gegner 3 sieht Jack erst in Bild 3026, auf 1347 Einheiten, mit Kugel 0 und Weltalarm schon 3.
 - **Noch offen:** Gegner 4 geht in Bild 2824 auf Alarm 1 (Reaction → Quick Turn → Investigate_Sighting, Bild 3026 Alarm 3), noch während der Szene `E2_Gasstation` (Modus 23). Der Auslöser ist nicht die Sichtkugel. Die nächste Frage ist, welches Wahrnehmungsbit (Noticed 0x80000 o. ä.) ihn auf 1 setzt, und ob das ROM in Modus 23 Jacks Lage aus ctx+0x50 vom Szenenbeginn nimmt (Heldentakt aus). Der Messpunkt in gemeinsam.md bleibt.
 - Regression 11/15/27: err=0.
+
+## (1436) Motorrad-Schräglage: (1424) und (1429)/(1430) widerrufen, Motorrad und Fahrer neigen sich wieder in die Kurve
+
+**Vorlage:** Originalvideo des Nutzers (Flycast, `docs/2026-11-30 08-44-21.mp4`, 70 s, S14). In den Rechtskurven bei 150–170 km/h (6,8 s, 18,3 s) kippt das Motorrad nach rechts. Jack hängt mit dem Oberkörper nach innen, das linke Knie zeigt nach außen. Bei 170+ km/h im Tunnel liegt er zusätzlich geduckt über dem Tank.
+
+**Port gemessen** (`HH_BIKE_TEST=5:13900:65426:-0.08`, `HH_BIKE_STEER_AT=590:60:±1`, Bild 615, 150 km/h, Schräglage satz+0x118 = ∓18,7°):
+- **Stand (1424)+(1430):** Links lenken kippt das Motorrad nach RECHTS, also aus der Kurve heraus. Jack hebt den inneren Arm vom Lenker.
+- **Rolle ohne Vorzeichenwechsel, ohne Posenspiegelung:** Das Motorrad kippt in die Kurve, Jack hängt nach innen, die Hände bleiben am Lenker. Das deckt sich mit dem Original.
+- (1424) hatte das kleine 162-km/h-Bild falsch gelesen. (1429)/(1430) haben den Fahrer dann passend zur falschen Rolle gespiegelt. Daher kamen die Klage „lehnt sich in die falsche Richtung“ und die Hände neben dem Lenker.
+
+**Gebaut** (`bike.c`):
+- `bike->rot[2] = satz+0x118` (Vorgabe); `HH_BIKE_ROLL_1424=1` = Stand (1424). `HH_BIKE_ROLL_OLD` entfällt.
+- Posenspiegelung K aus (Vorgabe); `HH_BIKE_POSE_MIRROR=1` = Stand (1430).
+
+**Bild:** `docs/bike_neigung_1436.png`: oben Original, Mitte vorher, unten neu.
+
+**Offen:** Die geduckte Haltung bei Höchsttempo ist nicht geprüft. Live-Bestätigung durch den Nutzer steht aus.
+
+Regression 11/15/27: err=0.

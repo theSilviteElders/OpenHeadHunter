@@ -1058,7 +1058,11 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
          * Flycast-Bildserie).  Vorher hing er nach aussen.
          * HH_BIKE_POSE_MIRROR=0 = alt. */
         static int pm = -1;
-        if (pm < 0) { const char *e = getenv("HH_BIKE_POSE_MIRROR"); pm = !(e && e[0] == '0'); }
+        /* (1436) WIDERRUFEN: die Spiegelung war die Antwort auf die falsche
+         * Rolle aus (1424).  Mit der richtigen Rolle haengt Jack ohne sie nach
+         * innen (Originalvideo 2026-11-30, 6,8 s / 18,3 s).  Vorgabe aus;
+         * HH_BIKE_POSE_MIRROR=1 = Stand (1430). */
+        if (pm < 0) { const char *e = getenv("HH_BIKE_POSE_MIRROR"); pm = (e && e[0] == '1'); }
         /* (1430) nur K (Oberkoerper, *Lean*): L (*Turn*, Lenker + Haende) folgt
          * dem Lenkereinschlag -- gespiegelt griffen die Haende neben den Lenker */
         if (pm) K = -K;
@@ -1753,7 +1757,12 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
                     g_drv.steer * 57.29578f, g_drv.lock * 57.29578f, g_drv.stick);
     }
     static int roll_old = -1;
-    if (roll_old < 0) { const char *e = getenv("HH_BIKE_ROLL_OLD"); roll_old = (e && e[0] == '1'); }
+    /* (1436) (1424) WIDERRUFEN: im Originalvideo (Flycast, 150 km/h) kippt
+     * das Motorrad in die Kurve; im Port tat das satz+0x118 OHNE Vorzeichen-
+     * wechsel (Linkslenken -> Motorrad links, Jack innen).  (1424) hatte ein
+     * kleines Bild falsch gelesen.  Vorgabe wieder +roll;
+     * HH_BIKE_ROLL_1424=1 = Stand (1424). */
+    if (roll_old < 0) { const char *e = getenv("HH_BIKE_ROLL_1424"); roll_old = !(e && e[0] == '1'); }
     /* (1424) Bildbeleg bei 162 km/h: Links lenken kippte das Motorrad nach
      * RECHTS (aus der Kurve heraus) -- seit den Drehungskorrekturen von
      * object.c zeigt rot[2] andersherum.  HH_BIKE_ROLL_OLD=1 = alt. */

@@ -74590,3 +74590,16 @@ Offen aus gemeinsam.md (ANGELA_F1, Bilder des Nutzers vom 2026-11-28, Punkt 4: �
 - Vermutlich erledigt damit auch die „halb durchsichtige weiße Scheibe vor der Terrassentür“ aus demselben Punkt (durchscheinendes Glas vor dem Himmel); nicht eigens geprüft.
 
 Regression 11/15/27: err=0.
+
+## (1450) Straßenlinie im Radar: der Kartenanleger deckt bei Kartenmodus ≠ 0 Teilobjekt 0 auf ((1341) hatte nur das Kippen gelesen)
+
+Gefunden am Originalvideo (S14_AP_OUT): Im Original steht im Radar von Anfang an eine blaue Linie (der Weg zur Villa), im Port war das Radar leer, auch mit `HH_MAP_REVEAL=1` (das wirkt nur auf das Pausenmenü, nicht auf `map_hud_active_region_state`).
+- Aktive Karte `FORTUNE_HILL` (Bank 0x8f = 143, API[292]): ein einziges Teilobjekt `Angelas_MAP`, keine „MapNN“-Regionen. Kein Skript im Korpus setzt Bank 143 (Suche nach jedem `PUSH_INT 143`: nur API[292]-Aufrufe und eine Nebelfarbe), API[293]/[298] ruft keins.
+- **ROM**, FUN_8c08c52c (Ende, nach dem Laden des Modells):
+  - `if (*0x8c244410 != 0) { Teilobjekt 0 in die Bildebene kippen; Zustand[0] = 0xff; FUN_8c070f98(bank, 0, 1); }`
+  - `si = FUN_8c08cc18(0)` -- sucht „Map00“ in der AKTIVEN Karte -- `if (si >= 0) FUN_8c070f98(bank, si, 1)`.
+  - 0x8c244410 ist der Kartenmodus aus API[289] (1341); die Außen- und Motorradlevel übergeben 1.
+- **Gebaut:** `map_hud_set_mode()` (API[289] reicht den Wert durch), in `map_hud_create` Bit 0 bei Modus ≠ 0 und das „Map00“-Bit. `HH_MAP_CREATE_REVEAL_OLD=1` = ohne. Spur `HH_MAP_TRACE=1`: „Kartenmodus 1 -> Bit 0 gesetzt“ für alle vier Karten von S14_AP_OUT.
+- **Ergebnis:** Die blaue Linie steht im Radar durch Jacks Symbol, am Fensterrand beschnitten (`docs/radar_strasse_1450.png`, lokal; links alt).
+
+Regression 11/15/27: err=0.

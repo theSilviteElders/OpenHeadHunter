@@ -48,6 +48,8 @@
  * or -1 if the pool is full. A name shorter than 4 characters registers an
  * empty slot, which is what the DC does too. */
 int  map_hud_create(const char *name, int bank, int tag);
+/* (1450) the map mode 0x8c244410 from API[289]; != 0 reveals sub-object 0 at creation */
+void map_hud_set_mode(int mode);
 
 /* API[297] -- attach a human-readable region label plus the five placement
  * floats to one instance, or to every instance when `index` is -1. */

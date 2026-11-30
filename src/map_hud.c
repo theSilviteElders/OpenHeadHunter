@@ -26,6 +26,8 @@ typedef struct {
 
 static MapInstance g_maps[MAP_HUD_MAX];
 static int         g_map_count = 0;
+static int         g_map_active = -1;
+static int         g_map_mode   = 0;    /* (1450) 0x8c244410 */
 
 /* The five singletons. The DC creates each at most once per session and never
  * frees them; here they are dropped with the pool, since this port's object
@@ -193,9 +195,37 @@ int map_hud_create(const char *name, int bank, int tag)
 
     ensure_markers();
     mi->handle = spawn_hidden("Maps\\", name);
+    /* (1450) FUN_8c08c52c's tail, which (1341) read only for the tipping:
+     *   if (*0x8c244410 != 0) { ... tip sub-object 0 into the screen plane;
+     *       state[0] = 0xff; FUN_8c070f98(bank, 0, 1); }
+     *   si = FUN_8c08cc18(0);   -- "Map00" in the ACTIVE map
+     *   if (si >= 0) FUN_8c070f98(bank, si, 1);
+     * So with the map mode of API[289] set (the outdoor/motorbike levels
+     * pass 1) sub-object 0 is revealed at creation: FORTUNE_HILL's only one
+     * is `Angelas_MAP`, the blue road line the original radar shows from the
+     * first frame (Originalvideo 2026-11-30); in the port it never appeared,
+     * no script sets bank 143.  HH_MAP_CREATE_REVEAL_OLD=1 = without. */
+    {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_MAP_CREATE_REVEAL_OLD"); old = (e && e[0] == '1'); }
+        if (!old && mi->handle >= 0) {
+            if (g_map_mode != 0) asb_cond_flag_write(bank, 0, 1);
+            if (g_map_active >= 0 && g_map_active < g_map_count) {
+                AOBModel *am = map_model(g_map_active);
+                int si = am ? aob_find_surface_by_name(am, "Map00") : -1;
+                if (si >= 0) asb_cond_flag_write(bank, si, 1);
+            }
+            if (getenv("HH_MAP_TRACE"))
+                fprintf(stderr, "[map] Karte %d '%s': Kartenmodus %d -> Bit 0 %s\n", idx, name, g_map_mode,
+                        g_map_mode ? "gesetzt" : "nicht gesetzt");
+        }
+    }
     apply_reveal(idx);
     return idx;
 }
+
+/* (1450) 0x8c244410, written by API[289] (FUN_8c083bcc, (1341)) */
+void map_hud_set_mode(int mode) { g_map_mode = mode; }
 
 void map_hud_place_region(int index, const char *label, const float v[5])
 {
@@ -321,7 +351,6 @@ int map_hud_icon_count(void)
     return n;
 }
 
-static int   g_map_active  = -1;
 
 int map_hud_active(void) { return g_map_active; }
 

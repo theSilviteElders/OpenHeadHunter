@@ -20575,7 +20575,9 @@ static void api_289(asb_script_t *s)   /* [289] init_ingame_menu(full_init) — 
     /* (1341) KORREKTUR: der Wert ist der Kartenmodus 0x8c244410 (einmal
      * beim Anlegen kippen oder in jedem Bild), FUN_8c083bcc baut den Satz
      * IMMER neu auf -- siehe pause_menu_init(). */
-    pause_menu_init(asb_pop_int(s));
+    {   int mode289 = asb_pop_int(s);
+        map_hud_set_mode(mode289);   /* (1450) 0x8c244410 */
+        pause_menu_init(mode289); }
 }
 
 static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon */

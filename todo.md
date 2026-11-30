@@ -74603,3 +74603,18 @@ Gefunden am Originalvideo (S14_AP_OUT): Im Original steht im Radar von Anfang an
 - **Ergebnis:** Die blaue Linie steht im Radar durch Jacks Symbol, am Fensterrand beschnitten (`docs/radar_strasse_1450.png`, lokal; links alt).
 
 Regression 11/15/27: err=0.
+
+## (1451) WIDERRUF (1155): beleuchtete Objekte haben KEINE Offsetfarbe -- das Motorrad war im Tunnel olivgelb statt schwarz
+
+Gefunden am Originalvideo (S14_AP_OUT, Tunnel bei 25–28 s): Motorrad, Reifen und Jacks Hemd sind im Original fast schwarz (Reifen (12..16, 7..9, 2..3)), im Port olivgelb ((70, 47, 8)). Mit `HH_LIGHT_OFFSET=0` lag der Port bei (17, 13, 8).
+- Die Tunnellichter tragen Farbe B (Satz +0x2c) = (0,64, 0,41, 0) (`HH_LIGHT_DUMP`); (1155) addierte deren gewichtetes Mittel als Flächen-Offsetfarbe.
+- **ROM, roh gelesen** (FUN_8c0c7216):
+  - 0x8c0c7714..0x8c0c773e: frame+0x20c = 1, +0x210..0x218 = 0; frame+0x1fc = 1, +0x200..0x208 = 0.
+  - Schleife 0x8c0c77d8..0x8c0c78f2: Es werden NUR frame+0x210/0x214/0x218 beschrieben, aus frame+0x1cc (= Gewicht · Licht+0x20, Farbe A) · frame+0x138 (1/Summe). Kein Schreibzugriff auf 0x200..0x208 in der ganzen Funktion (`mov.w`-Literale 0x200/0x204/0x208 nur bei 0x8c0c7730..0x8c0c773e).
+  - 0x8c0c7938..0x8c0c7980: `[0x8c150dfc]+0x20` ← frame+0x20c..0x218 (1, Mittel von A), `+0x30` ← frame+0x1fc..0x208 = (1, 0, 0, 0).
+  - Die Flächen-Offsetfarbe ist also immer null. Farbe B (frame+0x19c = Gewicht · Licht+0x2c) geht nur in die Felder, die an den Eckenkern 0x8c0c6dd8 übergeben werden. (81)s „accB → frame+0x200..0x208“ war eine Fehllesung, und (1155) hat darauf gebaut.
+- **Gebaut:** Offset standardmäßig aus, `HH_LIGHT_OFFSET=1` = (1155). Damit ist (1447) (Offset nur auf Teilobjekten mit Normalen) wirkungslos, bleibt aber als ROM-treue Regel stehen.
+- **Ergebnis:** Motorrad und Jack im Tunnel dunkel wie im Original (`docs/offset_1451.png`, lokal; links Original 26,5 s, Mitte alt, rechts neu).
+- Offen: Was der Eckenkern 0x8c0c6dd8 mit dem B-Feld macht. Der Port wertet es dort nicht aus; das Original zeigt im Tunnel keine sichtbare Wirkung.
+
+Regression 11/15/27: err=0.

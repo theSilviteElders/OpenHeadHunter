@@ -18,8 +18,9 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 **Verlauf:**
 - (1429): Beide Posenachsen L (Turn, Lenker und Hände) und K (Lean, Oberkörper) gespiegelt. Nutzer: schlechter, beim normalen Lenken sind die Hände neben dem Lenker.
 - (1430): Nur noch K gespiegelt. Vom Nutzer **noch nicht geprüft**.
+- **(1436), 2026-11-30, nach dem Originalvideo des Nutzers:** (1424) und (1429)/(1430) sind widerrufen. Das Motorrad kippte seit (1424) aus der Kurve heraus, und die Spiegelung hatte den Fahrer dazu passend falsch gesetzt. Jetzt neigen sich Motorrad und Jack wie im Original in die Kurve, die Hände bleiben am Lenker (`docs/bike_neigung_1436.png`). **Live-Prüfung steht aus.** Offen: geduckte Haltung bei Höchsttempo (Tunnel, 170+ km/h).
 
-**Schalter:** `HH_BIKE_POSE_MIRROR=0` = keine Spiegelung (Zustand vor 1429).
+**Schalter:** `HH_BIKE_ROLL_1424=1` und `HH_BIKE_POSE_MIRROR=1` = Stand vor (1436).
 
 **Nächste gemeinsame Schritte:**
 1. Port (Index 51) schnelle Links- und Rechtskurven fahren, dazu langsames Lenken: Neigt Jack sich nach innen? Sind die Hände am Lenker?

@@ -74615,6 +74615,6 @@ Gefunden am Originalvideo (S14_AP_OUT, Tunnel bei 25–28 s): Motorrad, Reifen u
   - Die Flächen-Offsetfarbe ist also immer null. Farbe B (frame+0x19c = Gewicht · Licht+0x2c) geht nur in die Felder, die an den Eckenkern 0x8c0c6dd8 übergeben werden. (81)s „accB → frame+0x200..0x208“ war eine Fehllesung, und (1155) hat darauf gebaut.
 - **Gebaut:** Offset standardmäßig aus, `HH_LIGHT_OFFSET=1` = (1155). Damit ist (1447) (Offset nur auf Teilobjekten mit Normalen) wirkungslos, bleibt aber als ROM-treue Regel stehen.
 - **Ergebnis:** Motorrad und Jack im Tunnel dunkel wie im Original (`docs/offset_1451.png`, lokal; links Original 26,5 s, Mitte alt, rechts neu).
-- Offen: Was der Eckenkern 0x8c0c6dd8 mit dem B-Feld macht. Der Port wertet es dort nicht aus; das Original zeigt im Tunnel keine sichtbare Wirkung.
+- Nachtrag: Der Eckenkern 0x8c0c6dd8 (gehoben) bekommt Anzahl und `&frame[0x18c]` (Gewichte), dreht die Lichtrichtungen ins Objekt, skaliert mit dem Gewicht und ruft FUN_8c01047c. frame+0x19c (Farbe B) liest er nicht. Farbe B wird also gesammelt und nie gelesen, wie (71) schon festhielt. Im Port ist nichts weiter zu tun.
 
 Regression 11/15/27: err=0.

@@ -18,7 +18,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 **Verlauf:**
 - (1429): Beide Posenachsen L (Turn, Lenker und Hände) und K (Lean, Oberkörper) gespiegelt. Nutzer: schlechter, beim normalen Lenken sind die Hände neben dem Lenker.
 - (1430): Nur noch K gespiegelt. Vom Nutzer **noch nicht geprüft**.
-- **(1436), 2026-11-30, nach dem Originalvideo des Nutzers:** (1424) und (1429)/(1430) sind widerrufen. Das Motorrad kippte seit (1424) aus der Kurve heraus, und die Spiegelung hatte den Fahrer dazu passend falsch gesetzt. Jetzt neigen sich Motorrad und Jack wie im Original in die Kurve, die Hände bleiben am Lenker (`docs/bike_neigung_1436.png`). **Live-Prüfung steht aus.** Offen: geduckte Haltung bei Höchsttempo (Tunnel, 170+ km/h).
+- **(1436), 2026-11-30, nach dem Originalvideo des Nutzers:** (1424) und (1429)/(1430) sind widerrufen. Das Motorrad kippte seit (1424) aus der Kurve heraus, und die Spiegelung hatte den Fahrer dazu passend falsch gesetzt. Jetzt neigen sich Motorrad und Jack wie im Original in die Kurve, die Hände bleiben am Lenker (`docs/bike_neigung_1436.png`). **Live-Prüfung steht aus.** Geduckte Haltung bei hohem Tempo: (1445) am Video geprüft, der Port beugt Jack mit dem Tempo vor wie das Original (`docs/bike_haltung_1445.png`); offen nur ein Vergleich bei gleichem Tempo und gleicher Kurve.
 
 **Schalter:** `HH_BIKE_ROLL_1424=1` und `HH_BIKE_POSE_MIRROR=1` = Stand vor (1436).
 - **(1437) Motorradkamera nach dem ROM** (Radius 300 bei 30°, Blick Motorrad + 100, Nachlauf über das Tempo): Das Motorrad ist jetzt etwa so groß im Bild wie im Video (`docs/bike_kamera_1437.png`). Beim nächsten Fahren bitte mitprüfen, ob die Kamera in Kurven und beim Bremsen wie im Original nachzieht. `HH_BIKE_CAM_OLD=1` = alt.

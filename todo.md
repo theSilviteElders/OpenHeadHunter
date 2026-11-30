@@ -74536,3 +74536,10 @@ Regression 11/15/27: err=0.
 - docs/durchspiel.md Zeile 52: „Übergang ✔“. Alle 54 Level der Spielreihenfolge haben jetzt einen bestätigten Übergang (49 S01_04 nur mit Zone 1).
 
 Regression 11/15/27: err=0.
+
+## (1445) Fahrerhaltung bei hohem Tempo und Schaltpunkte gegen das Originalvideo: stimmen (keine Änderung)
+
+Offen aus gemeinsam.md ((1436): „geduckte Haltung bei Höchsttempo“), geprüft am Video des Nutzers (`docs/2026-11-30 08-44-21.mp4`, lokal).
+- **Haltung:** Im Original liegt Jack ab etwa 150 km/h auf der Geraden flach über dem Tank (52 s: 4. Gang, 197–217 km/h); bei 41–99 km/h im 1. Gang sitzt er höher. Der Port mischt das Vorbeugen satz+0x6c nach 0x8c0f63c0..65ac (912) in die Posen 0/9 ↔ 1/10 (bike_rider_bone). Testfahrt `HH_BIKE_TEST="5:14511:57314:-3.16"` (Vollgas, S14_AP_OUT): Vorbeugen 0,20 im Stand, 0,70 bei 45 km/h, 0,79 bei 123, 0,95 bei 150 km/h. Im Bild bei ~150 km/h liegt Jack wie im Original geduckt (`docs/bike_haltung_1445.png`, lokal).
+- **Schaltpunkte:** Die ROM-Bänder `k_band` (0x8c0f45b4..4660; Hochschalten bei Vollgas ab 112/151/186/222 km/h, bei Teilgas ab 40/63/102/151) erklären jede Gang-/Tempo-Anzeige der Videobilder: 76 und 99 km/h im 1. Gang (Vollgas), 157 und 167–175 im 3., 177–217 im 4., 200 im 5. (Teilgas), 88 im 2. (Teilgas). Der Port zeigte bei 113 km/h noch den 1. Gang; das ist bei Vollgas genau die ROM-Schwelle.
+- Ein Rest bleibt für das gemeinsame Fahren: der Vergleich bei GLEICHEM Tempo und gleicher Kurve (der Port fuhr auf der Teststrecke bei 150 km/h gegen eine Wand).

@@ -37,3 +37,10 @@ Vorsicht beim Übernehmen:
 
 ## Nebenbefund (HH09)
 0x8C08ED16 wartet auf `*0x8C14DAE4 == 0`. Der VBlank-Rückruf 0x8C0CDD74 zählt das je Bild herunter: eine „Pause von N Bildern“, gerufen von 0x8C04CA44 (Fehlerausgabe), 0x8C0954B4 und 0x8C09E904.
+
+## Ghidra-Lauf mit den Funden (2026-11-30)
+`FORCE_EXTRA=pc_port/docs/recomp_abgleich/force_extra.txt scripts/force_asb_functions.sh`
+- Die Liste enthält 444 Adressen: alle 517 Recompiler-Funde ohne 69 „call“-Ziele ohne Prolog (lokale bsr-Blöcke, würden die umgebende Funktion zerschneiden) und ohne 4 Adressen außerhalb des Abbilds.
+- Ergebnis: 4764 Funktionen (vorher 4361), 0 verloren, 0 umbenannt, 0 deutlich geschrumpft. ASB-Tabelle weiter 619/619, 841 benannt.
+- 6 Adressen lassen sich nicht anlegen, weil sie in Körpern bestehender Funktionen liegen (darunter 0x8c100c7c).
+- **Bei jedem künftigen cd1-Neulauf `FORCE_EXTRA` wieder mitgeben.** Die Ergänzung in `scripts/force_asb_functions.sh` steht außerhalb dieses Repos.

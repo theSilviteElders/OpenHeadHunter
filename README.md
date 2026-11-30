@@ -1,5 +1,13 @@
 # OpenHeadHunter
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/eu-ai-icons/ai-generated-white.svg">
+  <img src="docs/eu-ai-icons/ai-generated-black.svg" height="32"
+       alt="AI generated: the source code and documentation of this project were generated with AI.">
+</picture>
+
+https://github.com/theSilviteElders/OpenHeadHunter.git
+
 An open-source PC reimplementation of **Headhunter** (Sega Dreamcast, Amuze/Sega 2001) for Linux, built from an analysis of the original code.
 
 > **This repository contains no game files.** To play, you need your own original discs; the game data is read locally from them. Not included: models, textures, sounds, movies, scripts, the `1ST_READ.BIN` program, and decompiled code of the original.

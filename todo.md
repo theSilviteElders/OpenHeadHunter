@@ -74513,3 +74513,15 @@ Siehe `docs/recomp_abgleich/README.md`.
 - Mit `docs/recomp_abgleich/force_extra.txt` (444 Adressen) gibt `ghidra_output/cd1` jetzt 4764 statt 4361 Funktionen aus. Davon sind 0 verloren, 0 umbenannt, 0 auf unter 60 % geschrumpft; ASB 619/619. Die alte Ausgabe ist in `.claude/work/ghidra_cd1_vor_force/` gesichert.
 - Wichtig für Schreiber- und Aufrufersuchen: Ab jetzt gibt es dekompiliertes C für die 317 nur über Datenzeiger erreichten Funktionen, meist Rückrufe.
 - Nebenbei: `HH_USE_GOTO_NOLOS=1` (`obj_use.c`) lässt bei Wegproben die Sichtprüfung des Standplatzes weg, für Objekte mit Ursprung unter dem Boden (S48_HQ_2 Aufzugsschalter, y 311 unter Boden 492).
+
+## (1443) S48_HQ_2 → S48_HQ_3 kopflos bestätigt; S52_BOMB_SEWER_6 bleibt offen (Wegprobe findet die Ziele nicht)
+
+- **S48_HQ_2:** Die Geste am Schalter wählt DYNO 4 `E3_HQ_2_ELEVATOR_DEVICE_2` (Objekt 972). Mit (96,36) öffnet sich das Stockwerksmenü; `HH_IMODE_KEYS="....u....u....c"` gibt Antwort 3 → `request_level_change: 'S48_HQ_3'`. Die Durchspiel-Liste hat jetzt Zeile 43 „Übergang ✔“. (1410) hatte A20 als Spielstand gelesen.
+- **S52_BOMB_SEWER_6** (S52_BOMB_SEWER_6.ASB):
+  - Ereignis 6 auf DYNO 0 `Dummy\ActionObject` (Objekt 113) startet API[251] mit Winkel 90; Ereignis 15 führt dann nach S52_FA.
+  - DYNO 2 `BombCase_low_06` (Objekt 115) startet API[454], das Sequenzrätsel (`HH_BOMB_AUTO=1` vorhanden). Das Ergebnis Ereignis 6 Arg1 = 2 führt nach S65_MOVIE, 3 zu API[436] Game Over.
+  - Kopflos: Am ActionObject steht Jack nur auf einer Seite mit Blick 180 (abgelehnt). Auf den Seiten mit `HH_USE_GOTO_NOLOS` sendet die Geste Ereignis 6 mit Objekt −1. Die Bombenkiste (115/114) wählt die Geste nie als Ziel.
+  - Nicht entschieden, ob das am Port oder nur an der Wegprobe liegt → beim gemeinsamen Spielen prüfen.
+- **Werkzeug:** `HH_USE_GOTO_YAWADD=<grad>` dreht Jack nach dem Hinstellen.
+
+Regression 11/15/27: err=0.

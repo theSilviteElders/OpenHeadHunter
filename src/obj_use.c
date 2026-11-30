@@ -232,6 +232,10 @@ void obj_use_tick(const GameObject *hero)
                     if (st == 2) goto use_goto_done;
                     obj_set_pos(h, px, gy, pz);
                     h->rot[1] = atan2f(o->pos[0] - px, o->pos[2] - pz) + 3.14159265f;
+                    {   /* (1443) HH_USE_GOTO_YAWADD=<grad>: Blick nachdrehen (Heldenaktionen mit festem Winkel) */
+                        const char *ya = getenv("HH_USE_GOTO_YAWADD");
+                        if (ya) h->rot[1] += (float)atof(ya) * 0.017453293f;
+                    }
                     hero_turn_reset();
                     h->phys_last_safe_valid = 0;
                     fprintf(stderr, "[use-goto] Objekt %d '%s': Held nach (%.0f, %.0f, %.0f), Bild %ld\n",

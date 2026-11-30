@@ -219,7 +219,7 @@ void obj_use_tick(const GameObject *hero)
                             if (rr == -1) { tree = 0; break; }        /* kein Baum: alter Weg */
                             if (!rr || fabsf(cy - o->pos[1]) > 250.0f) continue;
                             GameObject t = *h; t.pos[0] = cx; t.pos[1] = cy; t.pos[2] = cz;
-                            if (!line_of_sight(&t, o)) continue;
+                            if (!line_of_sight(&t, o) && !getenv("HH_USE_GOTO_NOLOS")) continue;   /* (1442) Ursprung unter dem Boden */
                             px = cx; pz = cz; gy = cy; found = 1;
                             fprintf(stderr, "[use-goto] Richtung %d gewaehlt\n", k);
                             break;

@@ -74505,3 +74505,11 @@ Durchspiel-Liste: Zeilen 23 und 24 haben jetzt „Übergang ✔“. Regression 1
 - **Spur:** `HH_SPAWN_TRACE` nennt jetzt Objektplatz, Name und Lage jedes API[14]-Objekts.
 
 Regression 11/15/27: err=0.
+
+## (1442) Ghidra-Korpus um 403 Funktionen erweitert (Funde des HeadHunterRecomp-Analysators)
+
+Siehe `docs/recomp_abgleich/README.md`.
+- `scripts/force_asb_functions.sh` nimmt jetzt `FORCE_EXTRA=<datei>` (zusätzliche Hexadressen).
+- Mit `docs/recomp_abgleich/force_extra.txt` (444 Adressen) gibt `ghidra_output/cd1` jetzt 4764 statt 4361 Funktionen aus. Davon sind 0 verloren, 0 umbenannt, 0 auf unter 60 % geschrumpft; ASB 619/619. Die alte Ausgabe ist in `.claude/work/ghidra_cd1_vor_force/` gesichert.
+- Wichtig für Schreiber- und Aufrufersuchen: Ab jetzt gibt es dekompiliertes C für die 317 nur über Datenzeiger erreichten Funktionen, meist Rückrufe.
+- Nebenbei: `HH_USE_GOTO_NOLOS=1` (`obj_use.c`) lässt bei Wegproben die Sichtprüfung des Standplatzes weg, für Objekte mit Ursprung unter dem Boden (S48_HQ_2 Aufzugsschalter, y 311 unter Boden 492).

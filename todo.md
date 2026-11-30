@@ -74525,3 +74525,14 @@ Siehe `docs/recomp_abgleich/README.md`.
 - **Werkzeug:** `HH_USE_GOTO_YAWADD=<grad>` dreht Jack nach dem Hinstellen.
 
 Regression 11/15/27: err=0.
+
+## (1444) S52_BOMB_SEWER_6 → S65_MOVIE kopflos bestätigt; damit alle 54 Übergänge der Disc 1
+
+- **Warum die Geste die Bombenkiste nie traf ((1443)):** Beide Fassungen `BombCase_high_06` (Objekt 114) und `BombCase_low_06` (115) starten **unsichtbar**, im Port wie auf der DC: FUN_8c056770 setzt obj+3 = DYNO-Flaggen & 1, und beide Sätze haben Bit 0 aus. Ein verstecktes Objekt ist kein Kandidat (0x8c09deaa). Dasselbe in allen sechs Abwasserleveln (Archive 30, 73–77).
+- **Wer sie einblendet:** API[457] → FUN_8c030b78. Nur wenn Rätsel+1 gesetzt ist, bekommt die High-Kiste `state` und die Low-Kiste `1 − state` (die Skripte rufen API[457](0) → Low sichtbar), sonst beide aus. Rätsel+1 = 1 setzt allein API[459] → FUN_8c030ca0, und nur bei gesetzter Flagge (0xbc,0), der laufenden Bombenkette aus S52_FA. Dabei liest es den Zeitgeber aus den nummerierten Werten 4/5 (`(w4 << 8) + w5`) und die Position aus Wert 6. Der Port (`seq_puzzle_wire_visibility`) tut das schon; kopflos fehlte nur die Kette.
+- **Position ist 0-basiert:** API[453](6) gibt den Tipp 6 − 1 = 5. Mit Wert 6 = 6 meldet API[454] „zu früh“ (Ereignis (6,0,4)), es passiert sichtbar nichts. Mit Wert 6 = 5 passt der Tipp.
+- **Probe:** `HH_CONDFLAG=188:0 HH_NUMFLAG="4:40,5:0,6:5" HH_NUMFLAG_AT=0 HH_USE_GOTO="1500:115:60" HH_BOMB_AUTO=1` → Ziel Objekt 115, Ereignis 6 (115, 0) → `request_level_change: 'S65_MOVIE'`. Ohne Kette (Kontrollarm): Objekt 115 versteckt, Taste ohne Empfänger.
+- **Werkzeug:** `HH_NUMFLAG_AT=<bild>` setzt `HH_NUMFLAG` früher (Vorgabe 20); API[459] liest die Werte schon beim Levelstart.
+- docs/durchspiel.md Zeile 52: „Übergang ✔“. Alle 54 Level der Spielreihenfolge haben jetzt einen bestätigten Übergang (49 S01_04 nur mit Zone 1).
+
+Regression 11/15/27: err=0.

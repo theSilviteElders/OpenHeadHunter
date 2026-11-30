@@ -74463,3 +74463,19 @@ Regression 11/15/27: err=0.
 **Offen** (gemeinsam.md): Ob Gegner 4 im Original während der Szene auf derselben Patrouille nach −z geht, lässt sich nur live klären. Mitzulesen sind Lage und Gier von Gegner 4 sowie Gegner+0x4c8c bei Szenenbeginn.
 
 Regression 11/15/27: err=0.
+
+## (1439) Tankstellenausgang kopflos bestätigt: Amco-Keycard in Zone 203 aufheben → S23_MOVIE; drei Werkzeuge für Wegproben
+
+**Skript** (S22_GS_AS.ASB, Ereignis 6 = Benutzen, @691):
+- A[0xc] = API[344] (Tür des Objekts), A[0x10] = API[320] (AGD-ITEM-Index des Objekts), A[0x40] = API[228] (letzte Zone).
+- Ausgang @1699..1788: ITEM 6 **und** Zone 203 **und** Flagge (96,8) frei. Danach API[227](0), Kamera 118, Meldung API[351], Flagge (96,8) setzen, API[229]('S23_MOVIE').
+- (1410) hatte das als „Auftrag erledigt“ zusammengefasst. Es ist aber ein einziger Gegenstand: ITEM 6 = `Amco_keycard` (Objekt 425, (24327, 528, 15900)), mitten in Zone 203.
+
+**Gemessen:** `HH_GOD=1 HH_MSGBOX_AUTO=1 HH_USE_GOTO=3400:425` → Ereignis 6 (425) → Meldung → `request_level_change: 'S23_MOVIE'` → `'S26_FA'`. Die Durchspiel-Liste hat jetzt Zeile 10 „Übergang ✔“.
+
+**Werkzeuge** (nur für kopflose Wegproben, kein Spielverhalten):
+- `HH_GOD=1` (`player_hp_damage`): kein Schaden. Der untätige Jack wird an der Tankstelle sonst erschossen.
+- `HH_AGD_ITEM_LIST=1`: je ITEM Index, Name, Typ, Objektplatz, Lage. Damit findet man den Objektplatz für `HH_USE_GOTO`.
+- `HH_ASB_POKE="<bild>:<skript>:<versatz>:<wert>[,…]"` (`asb_vm.c`): setzt ein Wort im ADDR_A-Rahmen eines Skripts. Hier war es nicht nötig, weil A[0x10] kein Fortschrittszustand ist.
+
+Regression 11/15/27: err=0.

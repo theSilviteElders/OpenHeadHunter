@@ -2658,8 +2658,38 @@ static void asb_counter_selftest(void)
             counter_widget_cell_of(0, '~'));
 }
 
+/* (1439) HH_ASB_POKE="<bild>:<skript>:<versatz>:<wert>[,...]": ab dem Bild
+ * einmal ein 32-Bit-Wort im ADDR_A-Rahmen des ersten Skripts setzen, dessen
+ * Name <skript> enthaelt (ohne Gross/Klein).  Kopflose Wegprobe fuer
+ * Levelausgaenge, die an Skriptzustaenden haengen (z. B. S22_GS_AS A[0x10]
+ * == 6).  Werkzeug, kein Spielverhalten. */
+static void asb_poke_step(asb_manager_t *m)
+{
+    static int done[8];
+    const char *e = getenv("HH_ASB_POKE");
+    if (!e) return;
+    unsigned long now = (unsigned long)kmyGetFrameCount();
+    int idx = 0;
+    for (const char *p = e; p && *p && idx < 8; idx++) {
+        long f; char nm[64]; unsigned off; long val;
+        if (sscanf(p, "%ld:%63[^:]:%i:%li", &f, nm, (int *)&off, &val) == 4 && !done[idx] && now >= (unsigned long)f) {
+            for (int i = 0; i < m->count; i++) {
+                asb_script_t *sc = m->scripts[i];
+                if (!sc || !sc->name || !sc->frame_a || !strcasestr(sc->name, nm)) continue;
+                int32_t v = (int32_t)val;
+                memcpy(sc->frame_a + off, &v, 4);
+                fprintf(stderr, "[poke] Bild %lu: %s A[0x%x] = %ld\n", now, sc->name, off, val);
+                done[idx] = 1;
+                break;
+            }
+        }
+        p = strchr(p, ','); if (p) p++;
+    }
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
+    asb_poke_step(m);
     asb_msgbox_selftest(m);
     asb_focus_selftest(m);
     asb_inventory_selftest();

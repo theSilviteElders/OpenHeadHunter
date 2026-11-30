@@ -20,7 +20,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | ✔ kopflos: Black_Guardian/Dispenser → S21_FA, ActionObject → S14_FA, VrMenu | offen |
 | 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 105 → S22_GS, Zone 104 → S27_HQ_1 (Halt + Knopf) | offen |
 | 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | ✔ kopflos: Tor Zone 161 → S21_FA | offen |
-| 10 | 12 | S22_GS | zu Fuß | ✔ | – | S23_MOVIE | offen | offen |
+| 10 | 12 | S22_GS | zu Fuß | ✔ | – | S23_MOVIE | ✔ kopflos (1439): Amco-Keycard (ITEM 6, Objekt 425) in Zone 203 aufheben, Meldung bestätigen → S23_MOVIE → S26_FA | offen |
 | 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | offen |
 | 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 104 → S27_HQ_1 | offen |
 | 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | ✔ kopflos: Tor Zone 161 → S26_FA | offen |
@@ -109,7 +109,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 - **(1409) Fußlevel-Nachlese:** S52_BOMB_SEWER_4 Zone 10 → S52_FA wechselt sofort (die Zonenprobe (1403) hatte den Fall in der Jobliste, aber kein Ergebnis abgelegt). S28_30_HQ_4: Ausgang ist Ereignis 15 an Tür-Nr. 1 (Objekt 254) und braucht Flagge (96,16). Dabei gefunden: Der Held war dort das übernommene Modell Jack_Wet mit 2 Clips, ohne Türanimation, und daneben stand ein zweiter Jack (Bilder `hq4_wet_1409_alt.png` / `_neu.png`).
 - **(1410) Aufzüge** (`HH_USE_GOTO` + `HH_IMODE_KEYS="....u....c"` bzw. `d`): Das Stockwerksmenü (API[472], „Go to which floor?“) liest die Taste über interaction_mode, nicht über API[92]; `HH_IMODE_KEYS` bedient es. S27_HQ_2 → HQ_1/HQ_3 ohne Bedingung; S27_HQ_1 → HQ_2 mit (96,12); S48_HQ_3 → S48_HQ_2 mit (96,36). S48_HQ_2 öffnet das Menü an keinem der 17 Objekte, auch mit (96,36): Das Skript prüft vorher die Zustandsvariable A20 == 10 (Spielfortschritt).
 - **(1410) Die 8 offenen Level und was ihr Ausgang laut Skript verlangt** (`.claude/work/exit_cond.py`):
-  - S22_GS → S23_MOVIE: Auftrag der Tankstelle erledigt.
+  - S22_GS → S23_MOVIE: Ereignis 6 mit ITEM 6 (Amco-Keycard) in Zone 203, Flagge (96,8) frei (S22_GS_AS.ASB @1699..1788); kopflos bestätigt (1439).
   - S37_39_MALL_GAR → MALL_SEWER (DYNO 6, Zustand A36) / → MALL_STAIRS (Tür 4, Flagge (96,24)); die Geste fand dort keinen Kandidaten.
   - S37_39_MALL_SEWER → GAR / BAS (Ereignis 15, Tür 1; BAS mit (96,32)). Mit (96,32) fand die Geste an 6 von 7 Objekten vom Standplatz aus kein Ziel (−1); ungeprüft, nicht durchgefallen.
   - SXX_MALL_SEWER → S41_46_BANK (Ereignis 6, DYNO-Vergleich).

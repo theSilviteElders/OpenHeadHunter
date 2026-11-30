@@ -74382,3 +74382,21 @@ Regression 11/15/27: err=0.
 **Gemessen** (ANGELA_F1, R gehalten): Auge y alt 642, neu 739 (Boden 542). Neigung 0,01 → 0,21. Bild: `docs/zielkamera_1434.png` (links alt, rechts neu).
 
 Regression 11/15/27: err=0.
+
+## (1435) Gegner ohne Skriptwinkel standen verkehrt herum: Spawn-Gier = pi (FUN_8c0fab50, ki+0x74 = 0)
+
+Fortsetzung von (1399)/(1400), Tankstelle S22_GS.
+
+**Befund:** Neue Spur `HH_SIGHT_DBG=1` (Gegnerlage, Gier, cos, Kugel, Sichtlinie, Alarm, Held bei jedem „sees/lost“). Gegner 3 sah Jack in Bild 2544 mit Gier **genau 0.000**. Kein API[175] richtet ihn aus, und der Port ließ `rot[1]` des neuen Objekts auf 0 stehen (Blick −z). Jack steht von ihm aus bei −z, also lag er mitten in der Sichtkugel.
+
+**ROM, roh:**
+- `FUN_8c0fab50` (KI-Objekt anlegen) schreibt ki+0x74 = 0.
+- Diese Gier blickt bei 0 nach **+z** (1013); die Gegnermatrix ist ki+0x74 + π (1014). Port-rot = π.
+- Die Sichtkugel `FUN_8c01df60` prüft gegen enemy+0x4cf4. `FUN_8c05d6ec` setzt sie = Lage (enemy+0x5c) + Blick·(0,5·R) + Blick·50. Der Blick ist ki+0x2b8, und der KI-Takt (`FUN_8c09ae84`, `FUN_8c0fb6f0`) liest ihn aus der Knochenmatrix obj+0x184, also aus der wirklichen Modellrichtung.
+
+**Gebaut:** Beim Gegner-Spawn `rot[1] = π`, bevor `home_yaw`/`guard_yaw` gemerkt werden; API[175] überschreibt wie bisher. Kontrollarm `HH_ENEMY_SPAWN_YAW_OLD=1`.
+
+**Gemessen (S22_GS, kopflos, untätig):**
+- Der Blick in Bild 2544 ist weg. Gegner 3 sieht Jack erst in Bild 3026, auf 1347 Einheiten, mit Kugel 0 und Weltalarm schon 3.
+- **Noch offen:** Gegner 4 geht in Bild 2824 auf Alarm 1 (Reaction → Quick Turn → Investigate_Sighting, Bild 3026 Alarm 3), noch während der Szene `E2_Gasstation` (Modus 23). Der Auslöser ist nicht die Sichtkugel. Die nächste Frage ist, welches Wahrnehmungsbit (Noticed 0x80000 o. ä.) ihn auf 1 setzt, und ob das ROM in Modus 23 Jacks Lage aus ctx+0x50 vom Szenenbeginn nimmt (Heldentakt aus). Der Messpunkt in gemeinsam.md bleibt.
+- Regression 11/15/27: err=0.

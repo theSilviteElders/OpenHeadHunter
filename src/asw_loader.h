@@ -771,6 +771,9 @@ int  lgts_parse_block(const uint8_t *data, int offset, int size, AswLight *out);
 
 // Render g_bspg as solid filled triangles (always on in level scene)
 void render_bspg_geometry(void);
+/* (1449) the sky (BCOL gradient + panorama); asw_backdrop_late() = HH_BACKDROP_LATE=1 */
+void render_backdrop_sky(void);
+int  asw_backdrop_late(void);
 // Render g_bspg collision mesh as a wireframe overlay (GL_LINE_LOOP per sub-poly)
 // Only renders when toggled on via asw_toggle_collision_render()
 void render_bspg_collision(void);

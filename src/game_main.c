@@ -3874,6 +3874,15 @@ static void render_agd_markers(void)
     glEnable(GL_TEXTURE_2D);
 }
 
+/* (1449) the sky between the opaque and the translucent lists */
+static void level_pre_trans_hook(void)
+{
+    if (asw_backdrop_late()) return;
+    if (kmyNightVision()) glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);   /* (1137) */
+    render_backdrop_sky();
+    if (kmyNightVision()) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
 static void level_post_render_hook(void)
 {
     if (kmyNightVision()) glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);   /* (1137) */
@@ -4006,6 +4015,7 @@ static void level_scene_render(void)
     }
 
     kmySetPostRenderHook(level_post_render_hook);
+    kmySetPreTranslucentHook(level_pre_trans_hook);   /* (1449) */
     /* (558) Der Sichtkegel wird EINMAL je Bild aus der frisch angewandten
      * Kameramatrix gebildet; `objman_render_all()` fragt ihn je Objekt. */
     camera_frustum_update();
@@ -4018,6 +4028,7 @@ static void level_scene_render(void)
 static void level_scene_shutdown(void)
 {
     kmySetPostRenderHook(NULL);
+    kmySetPreTranslucentHook(NULL);   /* (1449) */
     title_screen_stop();        /* (670) before the objects go */
     vr_menu_stop();             /* (676) */
     licence_test_reset();       /* (677) */

@@ -236,6 +236,8 @@ void kmySetContextProjection(int ctx, const float *matrix);
 
 // Post-render hook — called after context flush, before swap (for debug overlays etc.)
 void kmySetPostRenderHook(void (*hook)(void));
+/* (1449) called once per frame between the opaque/punch-through and the translucent lists */
+void kmySetPreTranslucentHook(void (*hook)(void));
 /* (1137) the night goggles (DAT_8c147b54): the DC masks every model / strip
  * vertex colour with 0xff00ff00 -- only green survives (0x8c0c48c2,
  * 0x8c0c53b0, 0x8c0f1ab0, the decals 0x8c0549e8).  The port masks the

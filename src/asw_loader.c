@@ -5048,6 +5048,33 @@ int asw_load_to_global(const char *path)
                     fprintf(stderr, "[asw]   COLA Zustaende %d Breite %d Gruppe %d Stufe %d, Ecken %d, vert_argb[0..3] %08x %08x %08x %08x\n",
                             m->cola_states, m->cola_width, m->cola_group, m->cola_level, m->vertex_count,
                             m->vert_argb[0], m->vert_argb[1], m->vert_argb[2], m->vert_argb[3]);
+                    for (int si = 0; si < m->surface_count; si++) {   /* (1449) Streifen je Flaeche */
+                        int sum = 0;
+                        for (int k = 0; k < m->surf_strip_count[si]; k++) sum += m->surf_strip_lens[si][k];
+                        fprintf(stderr, "[asw]   Flaeche %d: %d Streifen, Summe %d, Indizes %d (Start %d)\n", si,
+                                m->surf_strip_count[si], sum, m->surf_idx_count[si], m->surf_idx_start[si]);
+                    }
+                    {   int bad = 0, mx = -1;   /* (1449) Indizes ausserhalb der Ecken */
+                        for (int q = 0; q < m->index_count; q++) { int v = (int)m->indices[q]; if (v > mx) mx = v; if (v < 0 || v >= m->vertex_count) bad++; }
+                        fprintf(stderr, "[asw]   Indizes %d, groesster %d, ausserhalb %d (Ecken %d)\n", m->index_count, mx, bad, m->vertex_count); }
+                    {   const char *gd = getenv("HH_OBJ_GEOM_DUMP");   /* (1449) Ecken + Streifen in eine Datei */
+                        FILE *gf = gd ? fopen(gd, "w") : NULL;
+                        if (gf) {
+                            for (int q = 0; q < m->vertex_count; q++) fprintf(gf, "v %f %f %f\n", m->vertices[q].x, m->vertices[q].y, m->vertices[q].z);
+                            for (int si = 0; si < m->surface_count; si++) {
+                                int c = m->surf_idx_start[si];
+                                for (int k = 0; k < m->surf_strip_count[si]; k++) {
+                                    fprintf(gf, "s %d", si);
+                                    for (int q = 0; q < m->surf_strip_lens[si][k]; q++, c++) fprintf(gf, " %d", (int)m->indices[c]);
+                                    fprintf(gf, "\n");
+                                }
+                            }
+                            fclose(gf);
+                        }
+                    }
+                    fprintf(stderr, "[asw]   ARGB-Tabelle:");   /* (1449) */
+                    for (int q = 0; q < m->argb_count && q < 64; q++) fprintf(stderr, " %08x", m->argb_table[q]);
+                    fprintf(stderr, "\n");
                     for (int si = 0; si < m->surface_count; si++)
                         fprintf(stderr, "[asw]   Flaeche %d Tex '%s' Env '%s' argb %08x add %d alpha %d Idx %d\n", si,
                                 m->surf_texture[si], m->surf_env_texture[si], m->surf_argb[si],
@@ -5058,6 +5085,23 @@ int asw_load_to_global(const char *path)
                 fprintf(stderr, "[asw] HH_HIDE_OBJ: '%s' ausgeblendet\n", o->name);
             }
         }
+    }
+    {   /* (1449) HH_OBJ_NEAR="<x>:<z>:<r>": every object whose position lies within
+         * r (XZ) -- name, flags, alpha, surfaces with texture/additive/alpha */
+        const char *nr = getenv("HH_OBJ_NEAR"); float nx, nz, rr;
+        if (nr && sscanf(nr, "%f:%f:%f", &nx, &nz, &rr) == 3)
+            for (int i = 0; i < mgr->count; i++) {
+                GameObject *o = mgr->slots[i];
+                if (!o || !o->aob_model) continue;
+                float dx = o->pos[0] - nx, dz = o->pos[2] - nz;
+                if (dx * dx + dz * dz > rr * rr) continue;
+                const AOBModel *m = o->aob_model;
+                fprintf(stderr, "[near] %d '%s' pos (%.0f %.0f %.0f) Flags 0x%x alpha %d Flaechen %d Ecken %d:", i, o->name,
+                        o->pos[0], o->pos[1], o->pos[2], (unsigned)o->flags, (int)o->asw_alpha, m->surface_count, m->vertex_count);
+                for (int si = 0; si < m->surface_count && si < 8; si++)
+                    fprintf(stderr, " [%s a%d t%d alp%d]", m->surf_texture[si], m->surf_additive[si], m->surf_has_alpha[si], (int)AOB_SURF_ALPHA(m, si));
+                fprintf(stderr, "\n");
+            }
     }
     if (getenv("HH_WORLD_NORMALS_DUMP")) {   /* (1169) which world objects carry normals (= get lit) */
         for (int i = 0; i < mgr->count; i++) {
@@ -5567,12 +5611,29 @@ void bspg_vcol_selftest(void)
             g_bspg_vcol_n, g_bspg_vcol_n == 0 ? "(in Ordnung)" : "(FEHLER)");
 }
 
+/* (1449) The sky, from the renderer's pre-translucent hook: after the opaque
+ * lists (so it only fills what nothing opaque claimed), before the
+ * translucent ones (so they blend over it instead of being painted over). */
+int asw_backdrop_late(void)
+{
+    static int late = -1;
+    if (late < 0) { const char *e = getenv("HH_BACKDROP_LATE"); late = (e && e[0] == '1'); }
+    return late;
+}
+
+void render_backdrop_sky(void)
+{
+    render_backdrop_gradient();
+    render_backdrop_geometry();
+}
+
 void render_bspg_geometry(void)
 {
     /* The sky goes down first, behind everything else: the BCOL gradient
-     * fills the frame, then the panorama strip lands on top of it. */
-    render_backdrop_gradient();
-    render_backdrop_geometry();
+     * fills the frame, then the panorama strip lands on top of it.
+     * (1449) Normally from the pre-translucent hook (render_backdrop_sky);
+     * HH_BACKDROP_LATE=1 = here, after the translucent lists, as before. */
+    if (asw_backdrop_late()) render_backdrop_sky();
 
     if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys) return;
     /* (1140) The DC never draws its collision mesh.  This solid grey pass

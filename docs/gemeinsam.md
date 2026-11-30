@@ -323,3 +323,6 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 - Gelöscht wird sie nur über API[269] (FUN_8c025e34): Das ROM läuft die Gegenstandstabelle (*0x8c150dec..*0x8c150df0) ab und löscht den Punkt nur, wenn KEIN Gegenstandsobjekt (Satz+8 ≠ 0) mehr exakt auf seiner Position steht.
 - ANGELA_F1_AS ruft API[269](6) direkt nach API[259] (FUN_8c025448 → FUN_8c0a6e7c, Fokusfolge). Die Fokusfolge versteckt das Objekt am Ende nur (obj+3 = 0, 0x8c0a757c); Satz+8 und Position bleiben. Nach dieser Lesart bliebe der Pfeil **auch im Original** stehen.
 - **Im Original bitte prüfen:** Nach dem Aufheben des Adrenalins bei Angela, ist das rote Pfeilsymbol über der Stelle weg? Wenn ja, fehlt im Port noch ein Schritt (z. B. ein Entfernen des Gegenstandsobjekts beim Gutschreiben).
+
+## Punktetafel in der freien Motorradfahrt (todo (1448))
+Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blendet sie bei über 150 km/h ein. Laut ROM gibt es außerhalb des VR-Teils keine Sperre. Bitte bei der nächsten Motorradfahrt im Original mitlesen: Zählerstand `0x8c20c3b8` (float), Ziel `0x8c149f3c`, Stufe (nummerierte Flagge 12) und Flagge (0xbd,1). Steht der Zähler schon auf dem Ziel, wäre alles erklärt.

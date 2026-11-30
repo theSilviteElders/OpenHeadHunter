@@ -21,6 +21,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 - **(1436), 2026-11-30, nach dem Originalvideo des Nutzers:** (1424) und (1429)/(1430) sind widerrufen. Das Motorrad kippte seit (1424) aus der Kurve heraus, und die Spiegelung hatte den Fahrer dazu passend falsch gesetzt. Jetzt neigen sich Motorrad und Jack wie im Original in die Kurve, die Hände bleiben am Lenker (`docs/bike_neigung_1436.png`). **Live-Prüfung steht aus.** Offen: geduckte Haltung bei Höchsttempo (Tunnel, 170+ km/h).
 
 **Schalter:** `HH_BIKE_ROLL_1424=1` und `HH_BIKE_POSE_MIRROR=1` = Stand vor (1436).
+- **(1437) Motorradkamera nach dem ROM** (Radius 300 bei 30°, Blick Motorrad + 100, Nachlauf über das Tempo): Das Motorrad ist jetzt etwa so groß im Bild wie im Video (`docs/bike_kamera_1437.png`). Beim nächsten Fahren bitte mitprüfen, ob die Kamera in Kurven und beim Bremsen wie im Original nachzieht. `HH_BIKE_CAM_OLD=1` = alt.
 
 **Nächste gemeinsame Schritte:**
 1. Port (Index 51) schnelle Links- und Rechtskurven fahren, dazu langsames Lenken: Neigt Jack sich nach innen? Sind die Hände am Lenker?

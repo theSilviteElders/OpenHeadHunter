@@ -559,6 +559,8 @@ static int kmy_receiver_ctx(int ctx);
 
 // Post-render hook — called after render_contexts() in kmRender, before swap
 static void (*g_post_render_hook)(void) = NULL;
+/* (1449) drawn after the opaque + punch-through lists, before the translucent ones */
+static void (*g_pre_trans_hook)(void) = NULL;
 static void (*g_scene_overlay_hook)(void) = NULL;   /* (924) */
 void kmySetSceneOverlayHook(void (*hook)(void)) { g_scene_overlay_hook = hook; }
 
@@ -1540,7 +1542,15 @@ static void render_contexts(void)
         /* (869) Opak und Durchstanz sind fertig, Durchscheinendes kommt
          * noch: hier liegt auf dem PVR2 die Auswertung der opaken
          * Modifier-Volume-Liste. */
-        if (g_render_order[i] == CTX_PUNCHTHROUGH) shadow_volume_pass();
+        if (g_render_order[i] == CTX_PUNCHTHROUGH) {
+            shadow_volume_pass();
+            /* (1449) the sky: behind everything opaque, but UNDER the
+             * translucent lists -- they write no depth, so a sky drawn after
+             * them (the post hook) painted over every translucent surface
+             * that had nothing opaque behind it (Stern Mansion's floor over
+             * the openings of its mirror room) */
+            if (g_pre_trans_hook) g_pre_trans_hook();
+        }
     }
 }
 
@@ -1698,6 +1708,11 @@ void kmySubmitVertex(float x, float y, float z, float u, float v,
 void kmySetPostRenderHook(void (*hook)(void))
 {
     g_post_render_hook = hook;
+}
+
+void kmySetPreTranslucentHook(void (*hook)(void))   /* (1449) */
+{
+    g_pre_trans_hook = hook;
 }
 
 static int g_overlay_suppress = 0;

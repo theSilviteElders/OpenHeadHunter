@@ -74575,3 +74575,18 @@ Regression 11/15/27: err=0.
   - Gutschrift FUN_8c049978: einzige Sperre Stufe+1 ≠ 7.
 - **Möglicher Grund:** Die Tafel gleitet nur ein, wenn sich `(int)` des Zählers ändert (retrigger). Steht der Zähler schon auf dem Ziel (`cur = target`, FUN_8c049420 zweite Hälfte), ändert sich nichts mehr. Hatte der Spielstand im Video die 250 schon, bleibt sie unsichtbar. Dazu müsste der Zähler über Levelwechsel erhalten bleiben (FUN_8c049270 beim Anlegen) -- nicht geprüft.
 - In gemeinsam.md als Live-Frage eingetragen: Zählerstand `_DAT_8c20c3b8` und Ziel `DAT_8c149f3c` lesen.
+
+## (1449) Himmel vor dem durchscheinenden Durchgang: die „hellblauen Flächen“ am Villa-Boden waren übermalter Boden
+
+Offen aus gemeinsam.md (ANGELA_F1, Bilder des Nutzers vom 2026-11-28, Punkt 4: „große hellblaue undurchsichtige Flächen auf dem Boden vor dem Fenster“).
+- **Eingrenzung** (S10 ANGELA_F1, Bild 300, Kontexte einzeln abgeschaltet mit `HH_SKIP_CTX`, Objekte mit `HH_HIDE_OBJ`, Pixel gemessen):
+  - Der Lounge-Boden ist `Floor_14` (Deckkraft 203, Flächen `floor_02`/`floor_01`, eingebranntes Parkett samt Fensterlicht), durchscheinend über einem gespiegelten Raum (`L101LoungeMirror_13…`, deckend, unter dem Boden).
+  - Das Netz von `Floor_14` ist lückenlos (Draufsicht aus `HH_OBJ_GEOM_DUMP`), alle Indizes gültig, Streifensummen stimmen.
+  - Der Spiegelraum hat vor den Fenstern Öffnungen. Genau dort zeigte der Port statt Parkett den Himmelsverlauf; ohne Spiegelraum war der ganze Boden himmelfarben, `Floor_14` trug dann nichts bei.
+- **Ursache:** Verlauf und Panorama (`render_backdrop_gradient/geometry`) liefen im Post-Render-Haken, NACH allen Kontexten. Sie zeichnen mit Tiefentest `LEQUAL` auf der Fernebene ohne Tiefe zu schreiben, „nur wo noch nichts liegt“. Durchscheinendes schreibt aber keine Tiefe, also übermalte der Himmel jede durchscheinende Fläche, hinter der nichts Deckendes lag.
+- **Gebaut:** neuer Haken `kmySetPreTranslucentHook()` (kamui2), aufgerufen nach Deckend + Durchstanz (und dem Schattendurchgang), vor TRANS0..2. Der Level setzt `level_pre_trans_hook` → `render_backdrop_sky()`. `HH_BACKDROP_LATE=1` = alt (Himmel im Post-Haken).
+- **Ergebnis:** An der Bar liegt jetzt das sonnenbeschienene Parkett, wo vorher die Flecken waren (Pixel (900,500): (117,143,158) → (190,143,110)), `docs/angela_boden_1449.png` (lokal; links alt). Motorradtunnel S14_AP_OUT Bild 605 und S22_GS Bild 900: pixelgleich (nur die FPS-Zeile).
+- **Werkzeuge:** `HH_OBJ_NEAR="x:z:r"` listet Objekte in der Nähe mit Flächen; `HH_HIDE_OBJ_DUMP` druckt jetzt zusätzlich Streifen je Fläche, Indexprüfung und ARGB-Tabelle, `HH_OBJ_GEOM_DUMP=<datei>` die Geometrie.
+- Vermutlich erledigt damit auch die „halb durchsichtige weiße Scheibe vor der Terrassentür“ aus demselben Punkt (durchscheinendes Glas vor dem Himmel); nicht eigens geprüft.
+
+Regression 11/15/27: err=0.

@@ -58,3 +58,7 @@ headhunter.cfg
 /headhunter
 /aob_viewer
 /pvr_to_ppm
+
+# Spielbilder und aus dem ROM gezogene Texte: bleiben lokal
+docs/*.png
+docs/headhunter_strings.csv

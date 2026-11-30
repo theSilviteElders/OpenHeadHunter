@@ -17,6 +17,7 @@
 #include "positional_audio.h"
 #include "aob_loader.h"
 #include "camera_script.h"
+#include "camera.h"
 #include "bike_drive.h"
 #include "hud_sprite.h"
 #include "act_vehicle.h"
@@ -1755,6 +1756,14 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             fprintf(stderr, "[bike] Pose L %+.2f K %+.2f V %.2f Lenk %+.2f/%.2f Grad Stick %+.2f\n",
                     bike_drive_pose_L(&g_drv), bike_drive_pose_K(&g_drv), g_drv.pose_fwd,
                     g_drv.steer * 57.29578f, g_drv.lock * 57.29578f, g_drv.stick);
+        if (tr && ((n - 1) % tr) == 0) {              /* (1437) Kamera zum Vergleich mit dem Original */
+            const Camera *c = camera_get_active();
+            if (c) {
+                float dx = c->pos[0] - bike->pos[0], dy = c->pos[1] - bike->pos[1], dz = c->pos[2] - bike->pos[2];
+                fprintf(stderr, "[bike] Kamera Abstand %.0f (waagrecht %.0f, Hoehe %+.0f) fov_y %.1f Grad, %.0f km/h\n",
+                        sqrtf(dx*dx + dy*dy + dz*dz), sqrtf(dx*dx + dz*dz), dy, c->fov_y * 57.29578f, g_drv.v);
+            }
+        }
     }
     static int roll_old = -1;
     /* (1436) (1424) WIDERRUFEN: im Originalvideo (Flycast, 150 km/h) kippt

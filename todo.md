@@ -74419,3 +74419,27 @@ Fortsetzung von (1399)/(1400), Tankstelle S22_GS.
 **Offen:** Die geduckte Haltung bei Höchsttempo ist nicht geprüft. Live-Bestätigung durch den Nutzer steht aus.
 
 Regression 11/15/27: err=0.
+
+## (1437) Motorradkamera nach dem ROM: Radius 300 bei 30°, Nachlauf über das Tempo; der Port hing fast doppelt so weit hinten
+
+**Anlass:** Originalvideo (1436). Bei 140–170 km/h ist Jack im Original auf dem Bild etwa doppelt so breit wie im Port.
+
+**ROM, roh** (FUN_8c037f24, Spielmodus 6, 0x8c0381ce..0x8c03877c; Init FUN_8c037e54):
+- Modus 6: Radius 0x8c20596c = **300** (0x43960000), Höhenwinkel 0x8c205970 = **0,5236** (30°), Blickhöhe 0x8c205978 = **100**. Zu Fuß sind es 200 / 10° / 72.
+- Rate = 0,1 · clamp(10·v / (vmax − 50), 0,2, 2) · 0,9. Dabei ist v = Satz+0x18 und vmax = 0x8c2e1500 = 274. Die 0,9 bei 0x8c0382c0 wird gegen 0,001 geklemmt, wirkt also immer.
+- Geglättet: rs += 0,05 · (Rate − rs) (0x8c205984).
+- Soll-Auge = Motorradlage + Kurs (Satz+0x114, FUN_8c09ad5c) × (R cos el sin az, R sin el, R cos el cos az), az = 0 + 0,3 · Stick (0x8c1488d8). Bodenklemme +10.
+- Das Auge rückt um (2,6 rs, 2 rs, 2,6 rs) nach; Blick = Motorrad + 100 (0x8c03874c).
+
+**Port vorher:** geratener Ausleger 450 bei 10°, Blick +152, eigener Nachlauf 0,35. Gemessen (neue Zeile „Kamera Abstand“ in `HH_BIKE_PITCH_TRACE`): 500 im Stand, 690 bei 160 km/h.
+
+**Gebaut** (`level_chase_camera`): der ROM-Ablauf, Takt = 60-Hz-Bild. Die `_cam`-Kürzung bleibt wie zu Fuß. `HH_BIKE_CAM_OLD=1` = alt.
+
+**Gemessen:**
+- Abstand 312 im Stand, 365 bei 62 km/h, 451 bei 166 km/h.
+- Verhältnis 47 → 170 km/h etwa 0,8, wie im Video.
+- Bild: `docs/bike_kamera_1437.png` (Original, vorher, neu).
+
+**Nicht geändert:** S14 setzt kein FOV (kein API[137]). Die DC nimmt dann die Vorgabe-Brennweite 500 bei 640 Breite (65° horizontal, 4:3). Der Port nimmt `fov_degrees` = 60° vertikal aus der Konfig bei 16:9. Deshalb ist das Motorrad im Original noch etwas größer. Das ist eine Nutzereinstellung.
+
+Regression 11/15/27: err=0.

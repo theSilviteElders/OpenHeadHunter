@@ -587,6 +587,18 @@ static void load_sprite_model(int spr, const char *basename)
         sm->count++;
     }
 
+    if (getenv("HH_RADAR_EXTENT"))   /* (1446) wo liegt der Ursprung des Modells? */
+    {
+        fprintf(stderr, "[radar] Modell %d: x %.1f..%.1f  y %.1f..%.1f, Ecken:", spr, minx, maxx, miny, maxy);
+        for (int q = 0; q < sm->count; q++)
+            for (int c = 0; c < sm->state[q].corner_count && c < 24; c++) fprintf(stderr, " %08x", sm->state[q].argb[c]);
+        for (int q = 0; q < sm->count; q++) {
+            fprintf(stderr, "\n[radar]   Zustand %d: %d Ecken, Streifen", q, sm->state[q].corner_count);
+            for (int k = 0; k < sm->state[q].strip_count; k++) fprintf(stderr, " %d", sm->state[q].strip_len[k]);
+            for (int c = 0; c < sm->state[q].corner_count; c++) fprintf(stderr, "%s(%.1f,%.1f)", c % 6 ? " " : "\n[radar]    ", sm->state[q].x[c], sm->state[q].y[c]);
+        }
+        fprintf(stderr, "\n");
+    }
     if (sm->count > 0 && maxx > minx && maxy > miny) {
         sm->hw = (maxx - minx) * 0.5f;
         sm->hh = (maxy - miny) * 0.5f;
@@ -691,6 +703,24 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
     float s = half_w / sm->hw;
     float cr = cosf(rot), sr = sinf(rot);
 
+    /* (1446) RADAR_SCAN's strips run (0, A, B, 0, C, D, 0): every other
+     * triangle covers the one before it with the opposite winding, and the
+     * single triangles fill exactly the gaps the counter-clockwise ones
+     * leave.  The PVR culls one winding, so each part of the wedge is
+     * added ONCE; drawn two-sided it came out ~2.5x too bright (+70 instead
+     * of at most +27 for 0x1b1e22).  Model +Y up and the overlay's +Y-down
+     * ortho cancel, so GL sees the model's own winding: keep CCW.
+     * HH_RADAR_SCAN_CULL_OLD=1 = two-sided again. */
+    static int cull_old = -1;
+    if (cull_old < 0) { const char *e = getenv("HH_RADAR_SCAN_CULL_OLD"); cull_old = (e && e[0] == '1'); }
+    int cull = (spr == SPR_SCAN && !cull_old);
+    GLboolean cull_was = glIsEnabled(GL_CULL_FACE);
+    GLint face_was = GL_BACK, front_was = GL_CCW;
+    if (cull) {
+        glGetIntegerv(GL_CULL_FACE_MODE, &face_was); glGetIntegerv(GL_FRONT_FACE, &front_was);
+        glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW);
+    }
+
     int c = 0;
     for (int k = 0; k < st->strip_count; k++) {
         int len = st->strip_len[k];
@@ -721,6 +751,10 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
                        cy - (mx * sr + my * cr));
         }
         glEnd();
+    }
+    if (cull) {
+        glCullFace((GLenum)face_was); glFrontFace((GLenum)front_was);
+        if (!cull_was) glDisable(GL_CULL_FACE);
     }
 
     if (!tex) glEnable(GL_TEXTURE_2D);
@@ -1349,7 +1383,16 @@ void hud_radar_draw(void)
          * added, which is what makes it a faint glow -- +15..20 on the
          * Stern Mansion wall in the original, +2..10 with the old 0.35. */
         col[3] = 1.0f;
-        if (!draw_mesh(SPR_SCAN, 0, cx, cy, radius, g_sweep, col, 0))
+        /* (1446) FUN_8c0c5d5a(CONCAT44(1.0f, rot), ...) at 0x8c0b32c2: the
+         * wedge at its own size (apex at the origin, 91.5 long, x -71..0),
+         * like JAM (126 wide in a 128 rect) and Jack's arrow (17).  The
+         * port stretched its half WIDTH to the radar radius, 1.8x, so the
+         * wedge reached far out of the window (Originalvideo 2026-11-30).
+         * HH_RADAR_SCAN_SCALE_OLD=1 = that again. */
+        static int so = -1;
+        if (so < 0) { const char *e = getenv("HH_RADAR_SCAN_SCALE_OLD"); so = (e && e[0] == '1'); }
+        float sw = so ? radius : g_model[SPR_SCAN].hw * sx;
+        if (!draw_mesh(SPR_SCAN, 0, cx, cy, sw, g_sweep, col, 0))
             quad(SPR_SCAN, cx, cy, radius, radius, g_sweep, col);
     }
     /* (1172) The frame, FUN_8c0b2758 0x8c0b32ce..0x8c0b3560: four 2-unit

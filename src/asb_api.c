@@ -12202,7 +12202,11 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         static int shown = 0;
         if (shown < 10) { shown++;
             fprintf(stderr, "[asb] enemy %d %s the player (%.0f away)\n", i,
-                    sees ? "sees" : "lost", d); }
+                    sees ? "sees" : "lost", d);
+            if (getenv("HH_SIGHT_DBG"))
+                fprintf(stderr, "[sichtdbg] g%d pos (%.0f,%.0f,%.0f) yaw %.3f cos %.3f kugel %d los %d alarm %d held (%.0f,%.0f,%.0f)\n",
+                        i, o->pos[0], o->pos[1], o->pos[2], o->rot[1], cosang, e->sphere_cached, los,
+                        hud_radar_get_alert(), pl->pos[0], pl->pos[1], pl->pos[2]); }
     }
     if (los) { memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1; }
     if (sees) {
@@ -15074,6 +15078,15 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
         if (swapped) game_ahf_swap_restore();
         if (o) {
             e->object = mgr->count - 1;
+            /* (1435) FUN_8c0fab50 legt ki+0x74 = 0 an (0x8c0fab50.., vor
+             * jedem API[175]).  Diese Gier blickt bei 0 nach +z (1013); die
+             * DC-Matrix ist ki+0x74 + pi (1014), also Port-rot = pi.  Der
+             * Port liess rot[1] = 0 stehen (Blick -z): ein Gegner ohne
+             * Skriptwinkel stand verkehrt herum -- in S22_GS sah Gegner 3
+             * dadurch Jack am Start (Sichtkugel ki+0x2b8, FUN_8c05d6ec).
+             * HH_ENEMY_SPAWN_YAW_OLD=1 = alt. */
+            {   const char *yo = getenv("HH_ENEMY_SPAWN_YAW_OLD");
+                if (!(yo && yo[0] == '1')) o->rot[1] = 3.14159265f; }
             e->home_yaw = o->rot[1];          /* (773) until API[175] sets one */
             memcpy(e->guard_pos, o->pos, sizeof e->guard_pos);   /* (935) +0x4b94 */
             e->guard_yaw = o->rot[1];

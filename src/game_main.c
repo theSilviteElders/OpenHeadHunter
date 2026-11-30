@@ -1407,6 +1407,61 @@ static void level_chase_camera(GameObject *player, float dt)
     if (g_input.gp_right_x != 0.0f || g_input.gp_right_y != 0.0f)
         g_chase_user_yaw_until = now + 3.0;
 
+    /* (1437) Die Motorradkamera des ROM (FUN_8c037f24, Spielmodus 6,
+     * 0x8c0381ce..0x8c03877c), roh gelesen:
+     *   rate = 0,1 * clamp(10 v / (vmax - 50), 0,2, 2) * 0,9   (v satz+0x18,
+     *          vmax 0x8c2e1500 = 274; 0x8c0382c0 = 0,9 gegen 0,001 geklemmt)
+     *   rs  += 0,05 (rate - rs)                                  (0x8c205984)
+     *   Soll = Motorrad + Kurs(satz+0x114) x R (cos el sin az, sin el, cos el cos az),
+     *          R = 300, el = 30 Grad, az = 0 (FUN_8c037e54, Modus 6)
+     *   Auge += (Soll - Auge) * (2,6 rs, 2 rs, 2,6 rs);  Blick = Motorrad + 100.
+     * Der Port nahm einen geratenen Ausleger 450 bei 10 Grad und Blick +152
+     * mit eigener Nachlaufrate: das Motorrad wirkte im Bild etwa halb so gross
+     * wie im Originalvideo.  Takt = 60-Hz-Bild wie CHASE_TARGET_LAG.
+     * HH_BIKE_CAM_OLD=1 = alt. */
+    static int bco = -1;
+    if (bco < 0) { const char *e = getenv("HH_BIKE_CAM_OLD"); bco = (e && e[0] == '1'); }
+    static float bc_eye[3], bc_rs; static int bc_valid = 0;
+    if (!bco && bike_active()) {
+        float yaw = player->rot[1];
+        float R = 300.0f, el = 0.5235988f;
+        float want[3] = { player->pos[0] + R * cosf(el) * sinf(yaw),
+                          player->pos[1] + R * sinf(el),
+                          player->pos[2] + R * cosf(el) * cosf(yaw) };
+        float v = (float)bike_kmh();
+        float r = 10.0f * v / (274.0f - 50.0f);
+        if (r > 2.0f) r = 2.0f;
+        if (r < 0.2f) r = 0.2f;
+        r *= 0.1f * 0.9f;
+        float ticks = dt * 60.0f;
+        float look[3] = { player->pos[0], player->pos[1] + 100.0f, player->pos[2] };
+        float jx = want[0] - bc_eye[0], jz = want[2] - bc_eye[2];
+        if (!bc_valid || jx * jx + jz * jz > 2000.0f * 2000.0f) {
+            memcpy(bc_eye, want, sizeof bc_eye); bc_rs = r; bc_valid = 1;
+        } else {
+            bc_rs += (r - bc_rs) * (1.0f - powf(1.0f - 0.05f, ticks));
+            float kxz = 1.0f - powf(1.0f - fminf(2.6f * bc_rs, 1.0f), ticks);
+            float ky  = 1.0f - powf(1.0f - fminf(2.0f * bc_rs, 1.0f), ticks);
+            bc_eye[0] += (want[0] - bc_eye[0]) * kxz;
+            bc_eye[1] += (want[1] - bc_eye[1]) * ky;
+            bc_eye[2] += (want[2] - bc_eye[2]) * kxz;
+        }
+        float dx = bc_eye[0] - look[0], dy = bc_eye[1] - look[1], dz = bc_eye[2] - look[2];
+        float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (dist < 1.0f) dist = 1.0f;
+        g_cam.target[0] = look[0]; g_cam.target[1] = look[1]; g_cam.target[2] = look[2];
+        g_cam.yaw = atan2f(dx, dz);
+        g_cam.pitch = asinf(dy / dist);
+        /* the _cam layer still shortens the line like on foot (port) */
+        float b[3] = { bc_eye[0], bc_eye[1], bc_eye[2] };
+        ActHit hit;
+        float d = dist;
+        if (asb_camera_query_segment(look, b, &hit)) { d = hit.t * dist - 20.0f; if (d < 60.0f) d = 60.0f; }
+        g_cam.distance = d;
+        return;
+    }
+    bc_valid = 0;
+
     /* The lagged target, DC style: per 60 Hz frame 5 % of the way. */
     static float tgt[3]; static int tgt_valid = 0;
     float want_t[3] = { player->pos[0], player->pos[1] + CHASE_TARGET_Y, player->pos[2] };

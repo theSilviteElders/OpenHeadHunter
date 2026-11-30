@@ -25,3 +25,22 @@ original_screenshots/
 # apply to files already in the index. Untracking those is a separate
 # decision; runable/headhunter_v{1,2,4} in particular are deliberately
 # committed reference builds and must stay.
+
+# entpackte Spieldaten (AHF-Auszuege), nie committen
+HEADHUNTER/
+MAINMENU/
+
+# Bauprodukte der Werkzeuge
+/acm_walk
+/adp_walk
+/aoa_walk
+/aob_walk
+/aob_preview
+/asset_debug
+/font_preview
+/scene_preview
+/txt_walk
+
+# Spielstaende und Aufnahmen des Spiels
+saves/
+docs/*.mp4

@@ -74443,3 +74443,23 @@ Regression 11/15/27: err=0.
 **Nicht geändert:** S14 setzt kein FOV (kein API[137]). Die DC nimmt dann die Vorgabe-Brennweite 500 bei 640 Breite (65° horizontal, 4:3). Der Port nimmt `fov_degrees` = 60° vertikal aus der Konfig bei 16:9. Deshalb ist das Motorrad im Original noch etwas größer. Das ist eine Nutzereinstellung.
 
 Regression 11/15/27: err=0.
+
+## (1438) Tankstelle, Fortsetzung von (1435): Gegner 4 bemerkt Jack in der Szene. Die ctx+0x50-Vermutung aus (1400) ist widerlegt
+
+**Neue Spur:** `HH_PERC_TRACE=<gegner>` gibt bei jedem Wechsel die Wahrnehmungsbits aus, mit Lage, Gier, Heldenlage und Spielmodus.
+
+**Gemessen (S22_GS, untätig):**
+- Bild 2823, Modus 23 (Szene `gasstation\E2_Gasstation`): Bits 0x80080 = **Noticed_Hero**.
+- Gegner 4 patrouilliert (Path_Patrol_04, Wegpunkt (24625, 561, 14216)) mit Gier −0,06 nach −z. Jack steht an der Szenenlage (25148, 527, 13316), cos = 0,943 > 0,9397 (±20°-Kegel).
+- Danach Reaction → Quick Turn → Investigate_Sighting (Kategorie 1). Nach 5 s Bemerken folgt in Bild 3027 Seen_Hero (0x82) und Weltalarm 3.
+- Am Startanker (25424, 13757) läge Jack 45° neben dem Kegel.
+
+**ROM (widerlegt (1400)):** Der CHCK-Lagesetzer `FUN_8c0ff994(ctx, pos)` schreibt ctx+0x34, die Objektlage (ctx+0x24 → +0x50) **und ctx+0x50** (0x8c0ff9cc), dazu die Ankerkopien +0x5c/+0x68/+0x74. Auch im Original fragt die Wahrnehmung während der Szene also die Szenenlage ab.
+
+**Weiter geprüft, ohne Befund:**
+- Die Eingangsszene sperrt die Gegner nicht: Um API[434] in S22_GS_AS.ASB @679 steht kein API[495]. Das 495/496-Paar in S22_GS.ASB @1509..1552 gehört zum Ereignis-16-Zweig.
+- FUN_8c04ad62 hält nur die 2 Gegner-Akteure der Szene an, und das ist gebaut.
+
+**Offen** (gemeinsam.md): Ob Gegner 4 im Original während der Szene auf derselben Patrouille nach −z geht, lässt sich nur live klären. Mitzulesen sind Lage und Gier von Gegner 4 sowie Gegner+0x4c8c bei Szenenbeginn.
+
+Regression 11/15/27: err=0.

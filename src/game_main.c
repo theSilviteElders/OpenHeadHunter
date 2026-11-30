@@ -3678,9 +3678,12 @@ static int level_scene_update(float dt)
      * stufe fuer das Starttor (race_gate.h). Nach 20 Bildern, also VOR
      * HH_FIRE_EVENT (30). Sonde, kein Spielverhalten. */
     {
-        static int done = 0, wait = 0;
+        static int done = 0, wait = 0, at = -1;
         const char *nf = getenv("HH_NUMFLAG");
-        if (nf && !done && wait++ >= 20) {
+        /* (1444) HH_NUMFLAG_AT=<bild>: frueher setzen, z. B. 0 -- API[459]
+         * liest den Bombenzeitgeber (Werte 4/5) schon im Levelstart */
+        if (at < 0) { const char *e = getenv("HH_NUMFLAG_AT"); at = e ? atoi(e) : 20; }
+        if (nf && !done && wait++ >= at) {
             done = 1;
             const char *p = nf;
             while (p && *p) {

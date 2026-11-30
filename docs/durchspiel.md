@@ -123,5 +123,5 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 
 - **Start:** 70 von 70 ✔ (kein einziger Absturz; Fehlermeldungen in 19/20 waren Fehlalarme: „Terrorist“ enthält „error“).
 - **Untätig gestorben:** 18 S37_39_MALL_BAS, 29 S48_HQ_4 (in 90 s), außerdem 12 S22_GS nach ≈ 57 s Spielzeit, schon in der Eingangsszene (todo (1399)/(1400)).
-- **Übergang kopflos bestätigt:** seit (1444) alle 54 Level (Stand der Vorprüfung: 46 der 54 Level in Spielreihenfolge (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben). 49 wechselt erst, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB), also nur mit Spielen).
+- **Übergang kopflos bestätigt:** seit (1444) alle 54 Level in Spielreihenfolge. Die Vorprüfung selbst schaffte 46 (Filmszenen 50, 55, 70, Disc-Ende 79 und die Wegproben); (1439)–(1444) ergänzten die übrigen 8. 49 wechselt nur, wenn Jack Zone 1 betritt (Ereignis 9 → Zeitgeber → Ereignis 0 → S05_LAB).
 - **Lösbar:** noch keine Zeile geprüft. Für Samstag: mit den ersten Leveln in Spielreihenfolge anfangen (S01_04 → S05_LAB → ANGELA_F1 → S14 …).

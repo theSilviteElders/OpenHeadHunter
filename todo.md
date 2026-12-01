@@ -75283,7 +75283,12 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 **ROM** (FUN_8c0348a0, 0x8c034a96..0x8c034abc): Ergibt das Kreuzprodukt eine andere Seite als 0x8c148858, folgen `FUN_8c034654(3)` (Neustart ab der aktuellen Kamera, Dauer nach Winkel), 0x8c2055d8 = 1, Seite umgedreht und erneuter Aufruf von FUN_8c0348a0.
 
 **Gebaut:** `cam_swing_apply()` merkt die Seite beim Start (`s_sw_sign`) und die letzte Ausgabe. Wechselt die Seite, startet der Schwenk von dort neu. Kontrollarm `HH_CAM_SWING_RESTART_OLD=1`. Spur „swing: side flipped, restart“.
-- Im Port kann das nur feuern, wenn das Ziel selbst über die alte Blickrichtung wandert (Held dreht sich während des Schwenks). **Nicht gemessen**, in keinem der Läufe ausgelöst.
+- Feuert nur, wenn das Ziel selbst über die alte Blickrichtung wandert, also wenn sich der Held während des Schwenks dreht.
+- **Nachgemessen:** 177°-Fall, dazu Jack ab Bild 404 nach −x gehen lassen (`HH_WALK_DIR=404:440:-1:0`).
+  - Spur: „177 deg over 14.8“, „side flipped, restart“, „75 deg over 9.2“.
+  - Weg des Auges je Bild mit Neustart: 29 → 19..20, durchgehend, auch am Neustart (Zeile 17).
+  - Kontrollarm: an derselben Stelle **Sprung von 512, dann 113 Einheiten** auf die andere Kreisseite.
+  - Mit +x kein Wechsel, ein einziger Schwenk.
 
 **Gemessen:**
 - Knopfschwenk aus (1492) unverändert, gleiche Winkelfolge.

@@ -75209,3 +75209,13 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - „swing: −70 deg over 8.9 frames“. Blickwinkel um Jack je Bild **3,8..4,0°** über 16 Bilder, dann +2,8/−2,2°, wenn Platz 4s Wanddurchgang wieder greift.
 - Kontrollarm: Gleitfahrt mit 0,3..2,7° je Bild, nach 25 Bildern nicht am Ziel.
 - `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.
+
+## (1489) Schwenk: Sperren bei laufendem Übergang
+
+- **ROM:** 0x8c2051dc ist Eintrag 3 der Kameratabelle 0x8c2051d0, die Übergangskamera.
+  - Der Zweig 0 → 2 (0x8c036bba..c4) wird übersprungen, solange sie die aktive Kamera ist (*0x8c148848).
+  - Der Kameraknopf FUN_8c0345c4 verlangt ebenfalls „Platz 3 nicht aktiv“.
+- **Gebaut:** `camera_script_recenter()` tut nichts, solange ein Schwenk läuft.
+- **Bewusst anders:** Bei 0 → 2 während eines Knopfschwenks bleibt das ROM auf der Übergangskamera. Der Port wechselt über `effective_slot()` sofort auf Platz 4; ein Überspringen ergäbe dort einen harten Schnitt (gemessen). Deshalb startet er einen neuen Schwenk ab der aktuellen Lage.
+  - Gemessen: X in Bild 400, R ab 405 → „−80° über 9,5“, dann „−31° über 6,7“. Je Bild 4,2° bzw. 2,3°, kein Sprung.
+- Regression 11/15/27: err=0.

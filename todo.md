@@ -74844,3 +74844,16 @@ Regression 11/15/27: err=0.
   - Die Pixelzahl (24 491) taugt nicht zum Vergleich, weil der Film an der Wanduhr läuft und die Bilder beider Läufe nicht dieselben sind.
 - **Folge zusammen mit (1466):** Bilinear ist im Port jetzt nirgends mehr fest eingestellt. Jede Textur folgt ihrem ROM-Filter.
 - Regression 11/15/27: err=0.
+
+## (1468) Befund, kein Bau: Die Listenart je Textur kommt aus dem Pixelformat (FUN_8c0eb36c), genau wie im Port
+
+- **Kopf:** In `FUN_8c0c3fa4` (und den 2D-Erbauern) wird die Listenart im PCW zu `(Byte+4 << 1 | Byte+5) << 25` des Texturobjekts.
+  - Byte +4 = Durchstanz (Liste 4), Byte +5 = durchscheinend (Liste 2).
+  - Im deckenden Zweig nimmt der Kopf Byte+5 unverändert; im durchscheinenden Zweig ist es `| 1`.
+- **Erzeuger der Bytes:** `FUN_8c0eb36c` liest das PVR-Typwort (Datenart << 8 | Pixelformat):
+  - Pixelformat 00 (ARGB1555) → +4 = 1 → **Durchstanz**;
+  - 02 (ARGB4444) → +5 = 1 → **durchscheinend**;
+  - 03 (YUV422) und 05 (4-bpp-Palette) → keines, **deckend**.
+  - Bei den Datenarten 2 und 4 (verdrehte bzw. VQ-Texturen mit Mipmaps) setzt er zusätzlich +0x10.
+- **Port:** `pvr_is_punch_through` (1555) bzw. `pvr_has_alpha` (1555/4444) bilden genau das ab. Eine Fläche mit ALPA < 255 oder ADDI geht wie im ROM in den durchscheinenden Weg (`local_30 == 0xff && !(Wort & 0x10)` als Bedingung für deckend).
+- Kein Code geändert.

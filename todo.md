@@ -74695,3 +74695,13 @@ Regression 11/15/27: err=0.
 - Laut (1195) ist FOG_DENSITY das Register **0xB8** (`_kmyUpdateFogParameter`: Flagge 2 → `_kmiWriteRegister(0xb8, …)`). Der Wert ist fest **0xf00e** = 1,875 · 2¹⁴ = 30720 (`FUN_8c090882` vor jedem `_kmSetFogTable`; `FUN_8c090c9c` beim Nebel-Aus).
 - w ist die Sichttiefe: `FUN_8c010744` schneidet bei w = 1. Die Annahme t = Sichttiefe in `kmyFogTableLookup` ist damit belegt.
 - Stand des Lizenztest-Bodens: Seit (1451) zeigt der Port die reine Texturfarbe (0, 169, 247), das Original (0, 112, 189). Offen bleiben die Flächenfarbe und die tatsächlich geladene Tabelle; der Live-Messpunkt in gemeinsam.md ist darauf gekürzt.
+
+## (1457) Suche nach unerwähnten Aufrufzielen, neue Wurzeln: HUD-Durchgang und Levelaufbau ohne Baulücke
+
+- **Werkzeug** `.claude/work/callees.py`, Tiefe 3:
+  - Wurzel `FUN_8c04ddb4` (HUD, Durchgang 1 aus (1453)): 151 Funktionen, 6 unerwähnt. Darunter sind der Debug-Profiler (`FUN_8c0714a0`/`0714`7c/`07154c`, eingeordnet in (1348)) und kleine Helfer.
+  - Wurzel `FUN_8c095274` (Levelaufbau): 115 Funktionen, 6 unerwähnt. Größter Treffer ist `FUN_8c02c628` (193 Zeilen): der WAV-Lader des Soundtreibers. Er öffnet `<name>.WAV`, läuft die RIFF-Blöcke ab, trägt Rate, Länge und Bittiefe (4/8/16) in eine 0x18-Tabelle ab 0x8c1faad8 ein und lädt in 0x1000-Stücken in den AICA-Speicher („Audio64_QueueLoadEntry“). Das ist Infrastruktur; der Port lädt Klänge auf eigenem Weg. Kein Bau.
+- **Hauptschleife** `FUN_8c04efe0`, Tiefe 4, neu gezählt: 984 Funktionen, 92 unerwähnt. Die großen Treffer sind alle schon eingeordnet:
+  - Spline-Kamera (tot), Stimmenpflege, Fußgänger 0x8c0a3… (tot), Zielkonstruktoren.
+  - Neu angesehen: `FUN_8c09aa62`, `FUN_8c038ea8`/`038f88`, `FUN_8c0322a4..0323f4`, `FUN_8c0b3eec` und `FUN_8c09ac34` (16-Bit-Winkel → sin/cos). Das sind Vektor- und Winkelhelfer unter dem Verkehr (`FUN_8c03ae0a`), dem Kamerawechsel (`FUN_8c0348a0`) und `FUN_8c0b4306`/`0b4b60`.
+- **Folgerung:** Die statischen Aufrufbäume bieten keine größere unerwähnte Spielfunktion mehr. Die offenen Punkte stehen in `docs/gemeinsam.md` und brauchen das laufende Original.

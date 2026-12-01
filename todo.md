@@ -75260,3 +75260,20 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Spur „side 1, frei -> eye (−13154, 209, 269)“. Nachgerechnet mit s = −60 und Wurzel 95: (−13152,8; 209,5; 267,6). ✓
 - Bild `docs/zielkamera_lock_1491.png` (lokal; links normale Zielkamera ohne Aufschaltung, rechts mit). Beide Male steht die Kamera über derselben Schulter, Jack links im Bild, der Gegner rechts frei.
 - `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.
+
+## (1492) Schwenk: eigener `_cam`-Durchgang der Übergangskamera (Typ 14, 0x8c03735a..0x8c0373d8)
+
+**ROM, roh** (FUN_8c036f40, Zweig Flagge 0x800 = Typ 14 = Platz 3, die Übergangskamera):
+- Drehung/Auge der Kamera holen (FUN_8c09a1a0).
+- D = |Auge − Heldenfüße| (FUN_8c011526 mit 0x8c2e1a64 = ctx+0x50).
+- S = Auge + D · Blickachse (FUN_8c09ae84 Zeile 2, a ·= s, a += b).
+- `FUN_8c0470da(_cam, S, Auge, Modus 2, rec+0x28 = 0x80, rec+0x20 = 0)`. Bei Treffer wird das Auge zum Trefferpunkt.
+- Ohne `_cam`-Baum (0x8c148ce4 == 0) entfällt der Durchgang.
+
+**Gebaut:** am Ende von `cam_swing_apply()`, mit dem Vorwärtsvektor aus der Euler-Drehung in der Konvention von `look_at_euler` und `cam_query_mode2()`. Kontrollarm `HH_CAM_SWING_COL_OLD=1`. Spur „swing: _cam hit t …“.
+- Damit ist der in (1240)/(1139) als „not built“ geführte Typ-14-Durchgang für den Schwenk umgesetzt.
+
+**Gemessen** (S05_LAB, Aufbauten (1487)/(1488)/(1490)):
+- Knopfschwenk: 6 Treffer, t 0,91..0,98. Das Auge rückt 2..9 % vor die Gangwand, z. B. (−9092, 186, 447). Winkel je Bild im Mittel 4,1°, wo die Wand greift 3,0..5,5°.
+- Zielen (0 → 2): 3 Treffer, Bahn 3,7..4,1°. Loslassen (2 → 0): kein Treffer.
+- `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.

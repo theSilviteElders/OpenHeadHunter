@@ -499,6 +499,26 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
     eye[0] = H[0] + dx * r; eye[2] = H[2] + dz * r;
     eye[1] = s_sw_eye0[1] + (eye[1] - s_sw_eye0[1]) * t;
     for (int i = 0; i < 3; i++) rot[i] = lerp_ang(s_sw_rot0[i], rot[i], t);
+    /* (1492) the type-14 camera's own pass (0x8c03735a..0x8c0373d8): D =
+     * |eye - hero feet| (FUN_8c011526, ctx+0x50), S = eye + D * view axis
+     * (FUN_8c09ae84, row 2 = forward), _cam mode 2 / mask 0x80 S -> eye; a hit
+     * puts the eye there.  HH_CAM_SWING_COL_OLD=1 = without. */
+    static int co = -1;
+    if (co < 0) { const char *e = getenv("HH_CAM_SWING_COL_OLD"); co = (e && e[0] == '1'); }
+    if (!co && asb_camera_tree_present()) {
+        float dx0 = eye[0] - hero_pos[0], dy0 = eye[1] - hero_pos[1], dz0 = eye[2] - hero_pos[2];
+        float D = sqrtf(dx0 * dx0 + dy0 * dy0 + dz0 * dz0);
+        float cp = cosf(rot[0]);   /* look_at_euler: pitch = asin((eye.y - look.y) / len) */
+        float F[3] = { sinf(rot[1]) * cp, -sinf(rot[0]), cosf(rot[1]) * cp };
+        float S[3] = { eye[0] + D * F[0], eye[1] + D * F[1], eye[2] + D * F[2] };
+        ActHit h;
+        if (cam_query_mode2(S, eye, &h)) {
+            static int said = 0;
+            if (said++ < 6 && getenv("HH_CAMSCRIPT_TRACE"))
+                fprintf(stderr, "[camscript] swing: _cam hit t %.2f -> eye (%.0f, %.0f, %.0f)\n", h.t, h.point[0], h.point[1], h.point[2]);
+            memcpy(eye, h.point, sizeof(float) * 3);
+        }
+    }
 }
 
 int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_rad)
@@ -1238,8 +1258,8 @@ int camera_script_frame(float dt, const float hero_pos[3],
     /* (1139) FUN_8c037xxx 0x8c0371f6..0x8c03733c: `tst #128` / `bf` -- the
      * mode-1 query from the hero (0x8c2e1a70) + 100 to the eye runs only
      * WITH flag 0x80 (type 10, the race camera); without it, flag 0x800
-     * (type 14) runs a mode-2 query of its own (0x8c03735a..0x8c0373d8, not
-     * built) and every other camera none.  The port had the test the wrong
+     * (type 14) runs a mode-2 query of its own (0x8c03735a..0x8c0373d8, built
+     * for the swing in cam_swing_apply(), (1492)) and every other camera none.  The port had the test the wrong
      * way round: all CAMS types but 10 and 14 were pulled in -- the band
      * camera (type 13, slot 8) of S37_39_MALL_STAIRS crept into the hero
      * and showed black, (1138).  HH_CAMCOL_DC=0 = alt. */

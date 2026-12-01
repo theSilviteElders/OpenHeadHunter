@@ -75360,4 +75360,7 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - **Nachtrag (1497), cd1-Erreichbarkeit der übrigen 0x1000-Setzer:**
   - FUN_8c06176c (Modus 2, Gegner-Fokus) ist gesperrt durch 0x8c2355ac. Dessen Setzer 0x8c05f24e liegt in FUN_8c05ef98, dem Konstruktor von „Enemies\Adam2“ → cd2.
   - FUN_8c0b3f6c (Modus 0) ist die Bosskampf-Regie von API[590], Unterbefehl 0. API[590] hat auf cd1 einen Aufruf, in DECOY.ASB, mit **berechneten** Argumenten (`tools/api_num_args.py 590`: 68 Stellen ohne Konstanten = Archivkopien von DECOY; die Konstanten (8,0,0)/(7,0,0) stammen aus SXX_SHIP_DECK_BOSS, cd2).
-  - **Nächster Schritt:** den Unterbefehl in DECOY.ASB mit `inspect_asb.py` lesen. Nur bei 0 würde auf cd1 der Kameramodus 0 mit Flagge 0x1000 geschaltet; sonst ist die ganze 0x1000-Kamera cd2.
+  - **Gelesen** (`tools/inspect_asb.py assets/ANGELA_F1/SCRIPT/DECOY.ASB`, Befehle 256..263): `PUSH_INT 4`, dann ADDR_B 108 → DEREF_FLT → API[12] und ADDR_B 116 → DEREF_FLT → API[12], dann `CALL_API 590`.
+    - Argumente also (4, x, z). In derselben Schreibweise lauten die cd2-Konstanten (8,0,0) und (7,0,0); der Unterbefehl steht vorn.
+    - DECOY ruft also **Unterbefehl 4** (Abstandsprüfung mit Phasenzeitgeber), nicht 0.
+  - **Ergebnis:** Auf cd1 setzt nichts die Kameraflagge 0x1000. FUN_8c035080 und die Kamerahälfte von API[357] sind vollständig cd2 → ungebaut, begründet.

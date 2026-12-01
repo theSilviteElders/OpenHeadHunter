@@ -74895,3 +74895,17 @@ Regression 11/15/27: err=0.
   - Offen bleibt nur das Zählen im Original („Schüsse in 5 s“). `gemeinsam.md` ist berichtigt.
 - **Untertitel:** `FUN_8c0e4006` misst die Zeit mit `_syTmrGetCount(0)` gegen den Startwert 0x8c2d345c (`_syTmrCountToMicro`). Das ist die Hardware-Uhr, kein Spielbildzähler. `ui_text.c` mit `SDL_GetTicks` entspricht dem.
 - Kein Code geändert.
+
+## (1473) Pose+0x41c (Gangtakt, (1064)/(1065)/(1134)): auch die volle Disassemblierung findet keinen weiteren Schreiber
+
+Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
+- **Literal 0x41c mit nachfolgender Speicherung:** nur die schon bekannten Stellen aus (1064):
+  - FUN_8c07e924, Posenmischung `A + w·(B − A)` für +0x418/+0x41c (0x8c07e994);
+  - FUN_8c07eaa4, Lerp zum Ziel (0x8c07eada);
+  - FUN_8c07eb2c, Nullsetzen (0x8c07eb88).
+  - Dazu fremde Strukturen (0x8c0875ca, 0x8c0d38bc/39f6).
+- **Über die Basis +0x400 mit Versatz 28 oder +0x418 mit Versatz 4:** kein Treffer.
+- **Direkt als Stapelfeld `S[0x4ac]`** (Pose bei r15+0x90 im Heldencode): kein Schreiber.
+- **Verweise auf FUN_8c07eaa4:** keiner, auch nicht halbwortweise ausgerichtet im Rohabbild. Nur der Prolog bei 0x8c07eaa4 selbst.
+- **Folgerung:** Statisch bleibt +0x41c nur über die Mischung erreichbar. Dass Jacks Phase im Original steigt ((1065), live gemessen), braucht also einen Weg, den diese Suchen nicht sehen, etwa eine Blockkopie (FUN_8c123e20) einer Pose aus einem anderen Puffer. Der nächste Schritt bleibt, wie in (1064), ein Schreib-Haltepunkt im Emulator. Der Port nimmt weiter die gemessenen Werte aus (1065).
+- Kein Code geändert.

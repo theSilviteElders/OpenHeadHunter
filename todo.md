@@ -75046,9 +75046,9 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Warum keine Sperre** (HQ_2, `HH_TARGET_TRACE=2`):
   - Gegner Satz 3 (Objekt 1005, 988 entfernt) steht 0,63 rad neben Jacks Blickrichtung, also außerhalb des Kegels.
   - Die Gier aus `HH_HERO_GOTO` (−0,63 / +0,63 / 1,57, gesetzt in Bild 100 oder 240) kommt nicht an: `body` = `hero->rot[1]` steht in jeder Zeile auf **0,00**, obwohl „[test] hero to … yaw −0.63“ gedruckt wird.
-  - Gegenprobe ohne Zielen (nur `HH_HERO_GOTO=100:…:−0.63`): `body` ist **schon vor dem Teleport** 0,00 und bleibt es in allen 158 Zeilen. Es dreht also nicht das Zielen zurück.
-  - Lesart: Das Objekt, das `hero_target_tick` bekommt, trägt in diesem Lauf keine Gier in `rot[1]`. Möglich sind ein anderes Objekt als das gedrehte (HQ_2 tauscht beim `possess_as_player` den Platzhalter aus) oder eine Gier, die anderswo geführt wird. Nicht geklärt. Die Kandidaten `hero_turn_tick` (`game_main.c:2952/3151`) sind damit unwahrscheinlich.
+  - **Ursache, per gdb-Wachpunkt auf `rot[1]` belegt:** `acm_play_stop()` (`acm_play.c:257`) stellt am Ende der Eingangsszene `HQ\E3_HQ_2` (20 Takte Vorblende + 222 Bilder, bis etwa Bild 500) die beim Szenenstart gesicherte Gier wieder her, also 0. Der Teleport in Bild 100 bzw. 240 lag mitten in der Szene. Das ist ein Fehler im Messaufbau, kein Spielfehler. Die frühere Lesart „falsches Objekt“ ist widerrufen; es ist dasselbe Objekt (`JackHalfAction`, Slot 950).
+  - Mit Teleport **nach** der Szene (`HH_HERO_GOTO=600:−13350:10:700:±0.63`, R 650..1100, Bild 800) kommt trotzdem keine Sperre zustande (0 Zeilen „lock-on camera“). Nicht weiter verfolgt (Zeitende).
 - **Nächster Schritt:**
-  1. Klären, welches Objekt `player_fire.c` an `hero_target_tick` gibt und warum dessen `rot[1]` 0 bleibt. Betrifft womöglich auch den Zielkegel im normalen Spiel.
+  1. Mit `HH_TARGET_TRACE=2` und Teleport nach Bild 600 lesen, woran die Sperre jetzt scheitert (Kegel, Sichtlinie, Modus).
   2. Danach mit Jack zum Gegner gedreht `HH_AIMCAM_LOCK=1` messen und die Kameralage gegen die Formel prüfen.
   3. Dann Taste 4 und die 40°-Regel.

@@ -182,6 +182,8 @@ static void score_pass(const GameObject *hero, float aim)
         e->rec = i; e->score = 0; e->flag = 0;
         GameObject *o = slot_obj(owner);
         int score = 0;
+        const char *why = "flags";   /* (1481) trace only */
+        float why_t = -1.0f;
         int ei = asb_enemy_index_for_object(owner);
         if (en && o && (o->flags & OBJ_FLAG_VISIBLE) && (o->flags & OBJ_FLAG_ACTIVE) &&
             !(ei >= 0 && asb_enemy_on_ground(ei))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
@@ -190,17 +192,19 @@ static void score_pass(const GameObject *hero, float aim)
             look_at_euler(E, T, r);
             float pitch = -r[0];
             float yaw   = wrap_pi(r[1] - body + 3.14159265f);
+            why = "cone";
             float dx = E[0] - T[0], dy = E[1] - T[1], dz = E[2] - T[2];
             float d2 = dx * dx + dy * dy + dz * dz;
             if (g_trace >= 2) {
                 static int fr2 = 0;
                 if ((++fr2 % 120) == 0)
-                    fprintf(stderr, "[target] check rec %d obj %d class %d: pitch %+.2f yaw %+.2f d %.0f body %.2f at (%.0f, %.0f)\n",
-                            i, owner, cls, pitch, yaw, sqrtf(d2), body, hero->pos[0], hero->pos[2]);
+                    fprintf(stderr, "[target] check rec %d obj %d class %d: pitch %+.2f yaw %+.2f d %.0f body %.2f at (%.0f, %.0f) target (%.0f, %.0f, %.0f)\n",
+                            i, owner, cls, pitch, yaw, sqrtf(d2), body, hero->pos[0], hero->pos[2], T[0], T[1], T[2]);
             }
             if (pitch >= -HT_PITCH_MAX && pitch <= HT_PITCH_MAX &&
                 yaw >= -HT_YAW_MAX && yaw <= HT_YAW_MAX &&
                 d2 < HT_DIST2_MAX && farm * farm > d2) {
+                why = "ok";
                 float sc;
                 if (run_edge && plain) {
                     float sd = sqrtf(d2);
@@ -215,7 +219,7 @@ static void score_pass(const GameObject *hero, float aim)
                  * HH_TARGET_ROM=0 = the old _col test, every category. */
                 static int trom = -1;
                 if (trom < 0) { const char *ev = getenv("HH_TARGET_ROM"); trom = !(ev && ev[0] == '0'); }
-                if (trom ? asb_dec_query_segment_rom(E, T, 2, 0x1000u, &h) : asb_collision_query_segment(E, T, &h)) score = 0;   /* 0x8c10de1e */
+                if (trom ? asb_dec_query_segment_rom(E, T, 2, 0x1000u, &h) : asb_collision_query_segment(E, T, &h)) { score = 0; why = "sight"; why_t = h.t; }   /* 0x8c10de1e */
             }
         }
         if (score < 0) score = 0;
@@ -225,6 +229,12 @@ static void score_pass(const GameObject *hero, float aim)
         e->flag = (g_mode == 0) ? 1 : (g_mode == 1) ? (cls != 1) : 0;
         if ((alert == 2 || alert == 3) && (cls == 3 || cls == 4)) score = 0;   /* 0x8c10dee6 */
         e->score = score;
+        if (g_trace >= 2) {   /* (1481) the outcome next to the check line */
+            static int fr3 = 0;
+            if ((++fr3 % 120) == 0)
+                fprintf(stderr, "[target] score rec %d: %d (%s %.3f; mode %d, aim %.2f, run_edge %d, plain %d, alert %d)\n",
+                        i, score, why, why_t, g_mode, aim, run_edge, plain, alert);
+        }
     }
     /* the second loop: who stays in the chain */
     for (int k = 0; k < g_sn; k++) {

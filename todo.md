@@ -75115,3 +75115,6 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - Die neue Kamera beginnt also genau dort, wo die Wandkamera steht.
 - **Port:** `activate()` startet jede Gleitfahrt mit Glättung ≠ 1 ohnehin aus `g_prev_eye`/`g_prev_rot`, der Lage der vorigen Kamera. Das ist dieselbe Übergabe; nichts zu bauen.
 - Berichtigt: Der Kommentar über `effective_slot()` nannte Zustand 2 und FUN_8c033d10 noch „not built“. Zustand 2 läuft seit (788), seine Aufschalthälfte seit (1480)–(1482). Nur Kommentar, kein Bau, keine Messung nötig.
+- **Näherung im Aufschaltzweig (1483 vermerkt):** Die Ziellage ist im ROM die Verschiebung der Objektmatrix des Ziels, also sein animierter Wurzelknochen. Live gemessen (1374): Jack Boden + 97,6, aktive Biker + 85..88, Gegner ohne KI auf dem Boden.
+  - Der Port nimmt für jedes Ziel Füße + 97,6, bei einem Biker also ~10 zu hoch. Bei 380 Abstand verschiebt das die Blickrichtung um ~1,5°.
+  - Besser wäre die Wurzelknotenlage aus `obj->aob_model->nodes[root].world_matrix` (object.c ~690). Vorher prüfen, ob das Modell je Objekt eigen ist und ob es vor dem Kameratakt gerechnet wird.

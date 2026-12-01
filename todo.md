@@ -74909,3 +74909,11 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Verweise auf FUN_8c07eaa4:** keiner, auch nicht halbwortweise ausgerichtet im Rohabbild. Nur der Prolog bei 0x8c07eaa4 selbst.
 - **Folgerung:** Statisch bleibt +0x41c nur über die Mischung erreichbar. Dass Jacks Phase im Original steigt ((1065), live gemessen), braucht also einen Weg, den diese Suchen nicht sehen, etwa eine Blockkopie (FUN_8c123e20) einer Pose aus einem anderen Puffer. Der nächste Schritt bleibt, wie in (1064), ein Schreib-Haltepunkt im Emulator. Der Port nimmt weiter die gemessenen Werte aus (1065).
 - Kein Code geändert.
+
+## (1474) ANGELA_F1, Door_05 nach (1414) kopflos nachgestellt: Jack kommt durch, die Kamera bleibt nah am Flügel
+
+- **Aufbau:** Index 10, `HH_USE_GOTO=200:349:90`, Bild 520. Die Arme `HH_DOOR_AXIS_OLD=0/1` liefen parallel, die Ausgaben je Datei geprüft: neu Achse 0, alt Achse 1.
+- **Alt:** Jack steht neben dem offenen Flügel, die rechte Bildhälfte ist dunkel (Kamera in der Wand). Das passt zu Punkt 3 der Spielsitzung vom 2026-11-28 in `gemeinsam.md`.
+- **Neu:** Jack geht ins Zimmer, aber eine helle Fläche dicht vor der Kamera verdeckt die linke Bildhälfte, wohl der Türflügel. Die Kamerakollision prüft nur die `_cam`-Schicht, Türen gehören nicht dazu.
+- Ob die DC-Kamera gegen Türflügel prüft, ist nicht gelesen.
+- Bild `docs/door05_1474.png` (lokal). In `gemeinsam.md` als Prüfpunkt für die nächste Spielsitzung vermerkt. Kein Code geändert.

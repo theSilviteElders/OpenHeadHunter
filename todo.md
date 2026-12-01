@@ -75157,3 +75157,10 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 **Lesart:** Die Kamera **schwenkt um den Helden** vom alten zum neuen Blick, in 5 bis 15 DC-Bildern, je nach Winkel. Das ist kein lineares Gleiten durch den Raum. Den Lauf je Bild macht FUN_8c0348a0 (876 Ghidra-Zeilen, roh zu lesen; Helfer FUN_8c032454/0323f4/0322d4/0322a4/032234 aus (1352)).
 
 **Nächster Schritt:** FUN_8c0348a0 roh lesen (Interpolation von Winkel, Abstand und Höhe über 0x8c2055d8), dann `camera_script.c` um einen Modus-14-Schwenk erweitern. Erst für den Kameraknopf X messen (Drehung von hinten weg), dann für 0 → 2.
+- **FUN_8c0348a0 angelesen** (roh, verdichtet in `.claude/work/fun348a0b.txt`, lokal):
+  - **Kopf** (0x8c0348a0..0x8c03491a): ein Verteiler über 0x8c148850. Bei Platz 4 läuft `FUN_8c035c08(*0x8c2051e0)` mit Blockkopien; bei 8 oder 9 geht es zum Schwenk ab 0x8c034948.
+  - **Schwenk:**
+    - Fortschritt 0x8c2055d8 += Schrittweite 0x8c2055dc (0x8c034954). Liegt er über dem Grenzwert, setzt 0x8c034970.. 0x8c148854 und ruft FUN_8c032234 (Abschluss).
+    - Sonst: Sperrwerte 100000 in 0x8c2055f0/f4 und 0x8c205604/08. Heldenlage per FUN_8c09aeb2. Die Zielkamera (0x8c2051d0[0x8c148850]) wird mit FUN_8c036f40 einen Schritt weitergerechnet, ihr Auge und ihre Drehung kopiert.
+    - Dann die Richtungen alt/neu relativ zum Helden (FUN_8c0a792c), Vorzeichen per Kreuzprodukt (0x8c034a80..88, 0x8c148858) und der Winkel per acos (0x8c034ad4..0x8c034b2e: FUN_8c0114c2, FUN_8c011508, FUN_8c0114ac, FUN_8c0322d4, 0x8c124120).
+  - Der Rest (0x8c034b2e..0x8c035000, ~150 verdichtete Zeilen) verrechnet vermutlich Winkel · Fortschritt zum Zwischenblick. Noch ungelesen.

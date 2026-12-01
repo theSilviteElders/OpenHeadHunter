@@ -221,7 +221,7 @@ static void draw_model(const HudSpriteGroups *m, const float pos[3], const float
 {
     for (int gi = 0; gi < m->ngroups; gi++) {
         const HudSpriteGroup *gr = &m->group[gi];
-        if (gr->tex && !argb) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); }
+        if (gr->tex && !argb) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); hud_sprite_bind_filter(gr->filter); }
         else glDisable(GL_TEXTURE_2D);
         glBegin(GL_TRIANGLES);
         for (int i = 0; i < gr->count; i++) {
@@ -355,7 +355,7 @@ void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, i
     for (int gi = 0; gi < m->ngroups; gi++) {
         const HudSpriteGroup *gr = &m->group[gi];
         glBlendFunc(GL_SRC_ALPHA, gr->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-        if (gr->tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); }
+        if (gr->tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); hud_sprite_bind_filter(gr->filter); }
         else glDisable(GL_TEXTURE_2D);
         glBegin(GL_TRIANGLES);
         for (int i = 0; i < gr->count; i++) {

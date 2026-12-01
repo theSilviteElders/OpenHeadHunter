@@ -48,6 +48,7 @@ static void draw_group(const HudSpriteGroup *g, float sx, float sy)
     if (g->tex) {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, g->tex);
+        hud_sprite_bind_filter(g->filter);   /* (1464) */
         glBlendFunc(GL_SRC_ALPHA, g->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
     } else {
         glDisable(GL_TEXTURE_2D);

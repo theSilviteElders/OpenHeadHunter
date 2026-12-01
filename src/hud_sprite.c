@@ -248,6 +248,16 @@ int hud_sprite_draw(const HudSprite *sp, float cx, float cy, float scale,
     return draw_geometry(sp, cx, cy, scale, argb, sp->tex, sp->additive);
 }
 
+void hud_sprite_bind_filter(int bilinear)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HUD_FILTER_OLD"); old = (e && e[0] == '1'); }
+    if (old) return;
+    GLint f = bilinear ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
+}
+
 static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
                          unsigned int argb, unsigned int tex, int additive)
 {
@@ -361,6 +371,7 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
         }
         grp->tex = upload_named_texture(m->surf_texture[si], &grp->additive);
         grp->additive = m->surf_additive[si] ? 1 : 0;   /* (735) ADDI entscheidet */
+        grp->filter   = m->surf_filter[si] ? 1 : 0;     /* (1464) FILT/BILI */
 
         int cap = corners * 3;
         grp->verts = (HudSpriteGVert *)calloc((size_t)cap, sizeof(HudSpriteGVert));

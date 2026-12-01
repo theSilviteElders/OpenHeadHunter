@@ -74790,3 +74790,17 @@ Regression 11/15/27: err=0.
   - 3D-Szene, Radar und Balken sind laut den Differenzbildern unverändert.
   - Der Ortsname ist jetzt deckend und kantig (`docs/font_point_1463.png`, lokal; oben alt).
 - Regression 11/15/27: err=0. In `gemeinsam.md` abgehakt, mit Bitte um Blick beim nächsten Spielen.
+
+## (1464) HUD-Modelle mit gruppierten Flächen folgen jetzt ihrem FILT-Tag (Vorgabe Punkt), wie es (737) für `hud_sprite_draw` schon tat
+
+- **Lücke:** (737) setzt den Filter aus FILT/BILI nur im Einzelweg `hud_sprite_draw`. Die übrigen Stellen banden hochgeladene Texturen, deren eigene Vorgabe bilinear ist (`pvr_texture.c`), ohne einen Filter zu setzen:
+  - der gruppierte Weg `HudSpriteGroup` (BANKHACK, Todesbild, Funkbild, Punktetafel);
+  - die Modellflächen in Karte und Pausenmenü (`kmyBindTextureVRAM`).
+  - Auf der DC entscheidet dort wie überall das Flächenwort (`FUN_8c0c5d5a` → Kopf: `(Wort & 0xc) << 11`); ohne FILT-Tag gilt Punkt.
+- **Gebaut:**
+  - `HudSpriteGroup.filter` aus `surf_filter`, neue Hilfe `hud_sprite_bind_filter()`. Sie wird nach dem Binden aufgerufen in `bankhack_ui.c` (2×), `player_death.c`, `radio_screen.c`, `skillpoint_hud.c`, `map_hud.c` und `pause_menu.c`.
+  - `HH_HUD_FILTER_OLD=1` = alt. Wegen der Strukturänderung wurden alle `.o` neu gebaut.
+- **Messung:**
+  - `tools/refshots.py` gegen (1463): 9 von 10 Bildern pixelgleich. Im Tunnel ändert sich die Punktetafel (1 665 Pixel unten links): Die Ziffern sind jetzt scharf (`docs/hud_filter_1464.png`, lokal; oben alt).
+  - Pausenmenü (`HH_PAUSEMENU_FORCE=1`, S22_GS, Bild 400): Reiter 0 1 611, Reiter 1 466 Pixel, nur die Linienzeichnung der Menügrafik.
+- Regression 11/15/27: err=0.

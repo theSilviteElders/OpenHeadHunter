@@ -1,6 +1,7 @@
 /* map_hud.c -- see map_hud.h for the ground truth and the scope note. */
 
 #include "map_hud.h"
+#include "hud_sprite.h"   /* (1464) hud_sprite_bind_filter */
 #include "agd_loader.h"
 #include "asb_level.h"
 #include "object.h"
@@ -676,7 +677,7 @@ static void draw_marker_mesh(const AOBModel *m, int sub, float px, float py, flo
     for (int si = 0; si < m->surface_count; si++) {
         if (sub >= 0 && si != sub) continue;
         uint32_t vram = aob_surf_vram_now(m, si);
-        if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
+        if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); hud_sprite_bind_filter(m->surf_filter[si]); } else glDisable(GL_TEXTURE_2D);
         uint32_t argb = m->surf_argb[si];
         {   /* (1358) Ein Unterobjekt mit COLA-Bank (MapTargetPrimary/-Jack:
              * eine Farbe, zwei Zustaende, Schleife -- das Pulsieren) traegt

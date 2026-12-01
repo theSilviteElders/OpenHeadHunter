@@ -237,7 +237,7 @@ static void draw_game_over(void)
         for (int gi = 0; gi < m.ngroups && a > 0.0f; gi++) {
             const HudSpriteGroup *gr = &m.group[gi];
             glBlendFunc(GL_SRC_ALPHA, gr->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-            if (gr->tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); }
+            if (gr->tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); hud_sprite_bind_filter(gr->filter); }
             else glDisable(GL_TEXTURE_2D);
             glBegin(GL_TRIANGLES);
             for (int i = 0; i < gr->count; i++) {

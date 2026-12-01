@@ -727,10 +727,14 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
  *     clear -> flip 0x8c1488b0, goal = E2;
  *     hit h2: c = |cam+0x9c - ctx+0x5c|^2; c > |E-h1|^2 -> goal = h1;
  *     else c > |E2-h2|^2 -> flip, goal = h2; else the plain aim camera.
- * Not built: pad key 4 (hold timer 0x8c1488c4, 8 frames) and keeping the
- * lock after T drops (|camera yaw - hero yaw| <= 40 deg).
+ * (1482) pad key 4 = X built below.  Not built: keeping the lock after T
+ * drops while |wrap(0x8c23fc78 - ctx+0x88)| <= 40 deg -- 0x8c23fc78 is the
+ * yaw of the LAST FUN_8c098b88 call, which looking ahead is the hero yaw
+ * + pi in the port's convention, so taken literally the rule would drop
+ * at once; the convention is unproven (todo (1482)).
  * HH_AIMCAM_LOCK_OLD=1 = always the plain aim camera (1481). */
 static int g_lock_side;   /* 0x8c1488b0 */
+static float g_cam_dt30 = 1.0f;   /* (1482) G of the current camera tick */
 static float dist2(const float a[3], const float b[3])
 {
     float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
@@ -752,6 +756,24 @@ static int mode10_lock_step(CsCamera *k, const float M[3], float yaw, const floa
     if (old < 0) { const char *e = getenv("HH_AIMCAM_LOCK_OLD"); old = (e && e[0] == '1'); }
     if (old) return 0;
     int T = hero_target_locked();
+    /* (1482) 0x8c035c2e..0x8c035c9e: with X (pad key 4, FUN_8c08d910(pad, 4))
+     * held the lock survives only while 0x8c1488c4 (+1 per frame, 0 on
+     * release) stays below (int)(8.0 / G) = 8 DC frames; then the plain aim
+     * camera.  HH_AIMCAM_XHOLD_OLD=1 = ignore X. */
+    {
+        static float held = 0.0f;
+        static int xo = -1;
+        if (xo < 0) { const char *e = getenv("HH_AIMCAM_XHOLD_OLD"); xo = (e && e[0] == '1'); }
+        if (T >= 0 && !xo && hero_target_x_held()) {
+            held += g_cam_dt30;
+            if (!(8.0f > held)) {
+                static int said = 0;
+                if (said++ < 4 && getenv("HH_CAMSCRIPT_TRACE"))
+                    fprintf(stderr, "[camscript] lock-on camera: X held %.1f frames -> plain aim camera\n", held);
+                return 0;
+            }
+        } else held = 0.0f;
+    }
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && T >= 0 && T < mgr->count) ? mgr->slots[T] : NULL;
     if (!t) return 0;
@@ -1090,6 +1112,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; g_blend_pending = 0; return 0; }
     CsCamera *k = &g_cs[slot];
     float G = dt * 30.0f;                        /* DAT_8c147b44: frames of the 30-Hz clock */
+    g_cam_dt30 = G;
     if (slot != g_prev_active) {
         activate(k, hero_pos);
         g_prev_active = slot;

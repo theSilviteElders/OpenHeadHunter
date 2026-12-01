@@ -3325,6 +3325,12 @@ static int level_scene_update(float dt)
                             kmySaveScreenshot(getenv("HH_CAMBTN_SHOT"));
                         }
                     }
+                    {   /* (1482) HH_XHOLD_AT=<von>:<bis>: X gehalten in diesen Bildern (kopflos) */
+                        static int a = -2, b = 0;
+                        if (a == -2) { const char *e = getenv("HH_XHOLD_AT"); a = -1; if (e) sscanf(e, "%d:%d", &a, &b); }
+                        long f = (long)kmyGetFrameCount();
+                        if (a >= 0 && f >= a && f < b) now = 1;
+                    }
                     hero_target_note_x(now);   /* (792) the same X: a tap cycles the target */
                     /* (797) reload: virtual key 13 alone (0x8c103886), G on the keyboard.
                      * (1411) KORREKTUR: FUN_8c08dce8 bindet 11=0x8e links, 12=0x8f rechts,

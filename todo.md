@@ -75073,3 +75073,23 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 **Offen:**
 - **Vorzeichen der Schulter:** Ob s = +60 im ROM dieselbe Seite ist wie das lokale +x des Ports (`wall_cam_local`), hängt an derselben Achsenkonvention wie die ±30 der normalen Zielkamera. Nicht unabhängig geprüft → in gemeinsam.md (Original: Auf welcher Seite von Jack steht die Kamera mit Ziel?).
 - Taste 4 (8-Bilder-Zähler) und die 40°-Regel, wie in (1480).
+
+## (1482) Zielkamera mit Aufschaltung: X gehalten → nach 8 Bildern normale Zielkamera (0x8c1488c4); 40°-Regel bewusst nicht gebaut
+
+**ROM** (0x8c035c2e..0x8c035c9e, gelesen in (1480)):
+- Mit Heldenziel und gehaltener Padtaste 4 = **X** (`FUN_8c08d910(pad, 4)`, Deutung wie `player_fire.c:252`) zählt 0x8c1488c4 je Bild um 1.
+- Solange der Zähler unter (int)(8,0 / G) = 8 DC-Bildern bleibt, gilt die Sperre. Danach ist 0x8c1488b4 = 0, und die normale Zielkamera übernimmt. Loslassen setzt den Zähler auf 0.
+
+**Gebaut:**
+- `camera_script.c` `mode10_lock_step()`: Haltezähler in DC-Bildern; `g_cam_dt30` = G des Kameratakts. Kontrollarm `HH_AIMCAM_XHOLD_OLD=1`.
+- Neue Sonde `HH_XHOLD_AT=<von>:<bis>` in `game_main.c`: hält X in diesen Bildern (kopflos).
+
+**Messung** (Aufbau aus (1481), X in Bild 760..900, Bild 820):
+- Spur: „X held 8.0 frames -> plain aim camera“.
+- Das Bild weicht vom Kontrollarm (Aufschaltkamera) um 287 440 Pixel ab. Vom Bild ganz ohne Aufschaltkamera (`p_off`, Bild 800) weicht es nur um 48 880 ab, durch die 20 Bilder Unterschied.
+- Regression 11/15/27: err=0.
+
+**Nicht gebaut, mit Grund:** das Halten der Sperre nach Zielverlust (|wrap(0x8c23fc78 − ctx+0x88)| ≤ 0,698).
+- 0x8c23fc78 ist die Gier des **letzten** `FUN_8c098b88`-Aufrufs (Blickwinkelrechnung, Ziel 0x8c23fc74). Dieselbe Adresse liest auch der Motorrad-Rollwinkel (1381).
+- Im Port liegt die Blickgier der Zielkamera hinter Jack bei Heldengier + π (gemessen: 2,49 gegen −0,63). Wörtlich übertragen fiele die Sperre also sofort. `game_main.c` merkt aber an, dass die Port-Kameragier gleich DC-Gier + π ist (708). Welche Konvention `goal_rot` in `camera_script.c` trägt, ist damit nicht belegt.
+- Nächster Schritt, falls gewünscht: `look_at_euler` gegen `FUN_8c098b88` roh vergleichen, dann die Regel bauen.

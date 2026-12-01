@@ -74812,3 +74812,20 @@ Regression 11/15/27: err=0.
 - **Gebaut:** `GL_NEAREST` und `glDisable(GL_FOG)` innerhalb des bestehenden `glPushAttrib`. `HH_DECAL_FILTER_OLD=1` = alt.
 - **Messung** (Sonde aus (1089): S48_HQ_2, `HH_RICOCHET_TEST="200:-9100:622:732:1:0:0"`, `HH_CAM_AT="-9120,640,732:-9008,622,732"`, Bild 260): 225 Pixel verschieden, alle im Loch (607..651 × 339..390). Das Loch ist schärfer (`docs/decal_filter_1465.png`, lokal; links alt).
 - Regression 11/15/27: err=0.
+
+## (1466) Abgleich aller ROM-Zeichner mit festem Flächenwort: keiner filtert bilinear, alle Port-Gegenstücke stimmen jetzt
+
+- **Aufrufer der beiden 2D-Kopf-Erbauer** (`_DAT_8c1899f4` = FUN_8c091050, `_DAT_8c189a3c` = FUN_8c09127c, gesetzt in FUN_8c016f98). Das dritte Argument zeigt auf das Flächenwort.
+  - **0x40 (Punkt, NFOG):**
+    - FUN_8c02fe54 (Motorrad, `bike.c`, über `hud_sprite_draw`);
+    - FUN_8c07d338/07d808 (`hud_gauge.c`/`player_hp.c`, Wort `_DAT_8c243760`);
+    - FUN_8c0b2758 (Radar, `_DAT_8c25c05c`);
+    - FUN_8c0549d4 (Decals, (1465));
+    - die 5 Schriftzeichner ((1463)).
+  - **0 (Punkt):** FUN_8c04b9f8 (Letterbox), FUN_8c0ab9a8, FUN_8c073bf6 („UNFINISHED CUTSCENE“).
+  - **Rest:** FUN_8c084cc0, FUN_8c08bdec, FUN_8c0948d2, FUN_8c09346c und FUN_8c072420 übergeben Wörter aus Stapel oder Satz ohne sichtbares Literal. Ein BILI-Bit taucht nirgends auf.
+- **Port:**
+  - Texturen setzen den Filter jetzt in `hud_sprite` ((737), (1464)), `hud_radar` (`bind_filter`), Karte/Pausenmenü ((1464)), `font2d` ((1463)) und `decal` ((1465)).
+  - `hud_gauge`, `letterbox`, `screen_fade` und `licence_test` zeichnen ohne Textur.
+  - Bilinear voreingestellt bleiben nur `fmv_player.c` (Film) und die Vorgabe in `pvr_texture.c`, die jeder 3D-Streifen in `context_flush` überschreibt.
+- Kein weiterer Code geändert.

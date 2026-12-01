@@ -75013,3 +75013,34 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 
 **Entscheidung:** Die Umleitung bleibt; sie schadet nicht und deckt Durchscheinendes ab, das näher als 300 am Auge liegt. Die Sonde bleibt als Kontrollarm.
 - Ehrlich vermerkt: Beim Messen liefen kurz 4 statt höchstens 3 Läufe gleichzeitig.
+
+## (1480) Zielkamera MIT aufgeschaltetem Ziel nach FUN_8c035c08 gebaut (offen aus (1434)); vorerst nur per Schalter, weil kopflos ungemessen
+
+**ROM, roh gelesen** 0x8c035c26..0x8c03624e. Ghidra entfernt hier Blöcke; die Vektorhilfen sind roh gelesen: `FUN_8c0a78f0` a += b, `FUN_8c0a792c` a −= b, `FUN_8c0a79e4` a ·= s, `FUN_8c01155a` = **Quadrat** des Abstands (fipr).
+
+- **Kopf:**
+  - Heldenziel T = ctx+0x290 (0x8c2e1ca4). Mit T, und ohne gehaltene Padtaste 4: Sperre 0x8c1488b4 = T, Ziellage 0x8c1488b8 = Verschiebung der Objektmatrix von T, Zähler 0x8c1488c4 = 0.
+  - Mit Taste 4 zählt 0x8c1488c4 hoch; nach 8 Bildern (8,0 / G_8c147b44) fällt die Sperre.
+  - Ohne T bleibt die Sperre, solange der Winkel zwischen Kamera (0x8c23fc78) und Held (ctx+0x88, im Seitwärtsmodus ctx+0x388) höchstens 40° beträgt (0x8c035d9c = 0,698).
+- **Glättung** mit T (und ctx+0xe4 ≤ 1): Lage 35 / 0,2, Drehung 15 / 0,08 (FUN_8c0324f4 / FUN_8c032540). Sonst 25 / 0,2 und 25 / 0,15 wie bisher.
+- **Mit Sperre:**
+  - P = (s, 80, 0) × Heldenmatrix, mit s = −60 bei gesetzter Schulterflagge 0x8c1488b0, sonst +60.
+  - E = P + 150 · normiert(P − Ziel).
+  - Abfrage `FUN_8c0470da(_cam, Ziel, E, Modus 1, rec+0x28 = 0x80, Held ausgenommen)`:
+    - **frei:** Ziel = E, Blick von E aufs Ziel (FUN_8c098b88 → Kamera +0x154/+0x148);
+    - **Treffer h1 näher als 150 an E** (|E − h1|² < 22500): Blick von h1; die Lage springt nur, wenn sie mehr als 10 entfernt ist;
+    - **sonst die andere Schulter** E2. Ist sie frei: Flagge umdrehen, Ziel = E2. Trifft sie h2: c = |Kamera+0x9c − ctx+0x5c|². Bei c > |E − h1|² gilt h1, sonst bei c > |E2 − h2|² Flagge umdrehen und h2, sonst die normale Zielkamera (0x8c03624e).
+
+**Gebaut:** `camera_script.c` `mode10_lock_step()`, wird aus `mode10_step()` gerufen.
+- Ziel = `hero_target_locked()`. Die Lage ist Füße + 97,6, wie beim Helden (1374/1434); bei Gegnern ist das nicht gemessen.
+- Abfrage `asb_camera_query_segment_rom(…, 1, 0x80, …)`.
+- Nicht gebaut: Taste 4 mit dem 8-Bilder-Zähler und das Halten der Sperre nach Zielverlust (40°-Regel).
+- **Vorgabe AUS**, `HH_AIMCAM_LOCK=1` schaltet ein, Spur `HH_CAMSCRIPT_TRACE=1` („lock-on camera: …“).
+
+**Messung:**
+- Ohne Aufschaltung pixelgleich mit und ohne Schalter:
+  - S05_LAB, R von Bild 300 bis 900, Bild 600: 0 Pixel;
+  - S48_HQ_2, Jack bei (−13350, 10, 700), R 150..700, Bild 400, mit und ohne `HH_FIRE_TEST`: je 0 Pixel.
+- Regression 11/15/27: err=0.
+- **Nicht gemessen:** eine echte Aufschaltung. Weder im Labor noch in HQ_2 (Aufbau aus (1406)) noch in S22_GS (Jack fiel vor Bild 4100 den Bikern zum Opfer) kam kopflos eine Sperre zustande. Die Spur `[target]` blieb leer.
+- **Nächster Schritt:** einen kopflosen Aufbau mit Sperre finden (welche Bedingung `hero_target_tick` in diesen Läufen blockiert), dann einschalten und die Kameralage gegen die Formel prüfen. Danach Taste 4 und die 40°-Regel.

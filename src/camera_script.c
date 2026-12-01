@@ -16,6 +16,7 @@
 #include "hero_wall.h"
 #include "hero_input.h"
 #include "game_mode.h"
+#include "hero_target.h"
 
 #define CS_SLOTS   256
 #define CS_RATE    25.0f      /* 0x8c032c88: lim -> goal per 30-Hz frame */
@@ -709,6 +710,92 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
  *   T = (0, 0, -300) x hero matrix with T.y = anchor.y + 20 -- 300 ahead;
  *   goal = E, goal_rot = look_at(E, T).  Flags 0x80: the common _cam pass
  *   runs for this camera ONLY -- (1139), the old note had it inverted. */
+/* (1480) FUN_8c035c08 WITH a lock-on target (0x8c1488b4 != 0), read raw
+ * 0x8c035c26..0x8c03624e:
+ *   head: hero target T = ctx+0x290; with T (and pad key 4 not held) the
+ *     lock is T and its position 0x8c1488b8 = T's object-matrix translation;
+ *   smoothing 35 / 0.2 (pos), 15 / 0.08 (rot) while T is set
+ *     (0x8c035d52..0x8c035d6a, ctx+0xe4 <= 1);
+ *   P = (s, 80, 0) x hero matrix, s = -60 if 0x8c1488b0 else +60;
+ *   E = P + 150 * normalize(P - target) (FUN_8c0a792c a-=b, FUN_8c011508,
+ *     FUN_8c0a79e4 a*=s, FUN_8c0a78f0 a+=b -- read raw);
+ *   FUN_8c0470da(_cam, target, E, mode 1, rec+0x28 = 0x80, hero excluded):
+ *   - clear: goal = E, goal_rot = look_at(E, target);
+ *   - hit h1 within 150 of E (|E-h1|^2 < 22500): goal_rot = look_at(h1,
+ *     target), goal = h1 only if the current goal is more than 10 away;
+ *   - else the other shoulder (-s): E2, test 2:
+ *     clear -> flip 0x8c1488b0, goal = E2;
+ *     hit h2: c = |cam+0x9c - ctx+0x5c|^2; c > |E-h1|^2 -> goal = h1;
+ *     else c > |E2-h2|^2 -> flip, goal = h2; else the plain aim camera.
+ * Not built: pad key 4 (hold timer 0x8c1488c4, 8 frames) and keeping the
+ * lock after T drops (|camera yaw - hero yaw| <= 40 deg).
+ * HH_AIMCAM_LOCK=1 switches it on (default off: not yet measured with a
+ * real lock, todo (1480)). */
+static int g_lock_side;   /* 0x8c1488b0 */
+static float dist2(const float a[3], const float b[3])
+{
+    float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return x * x + y * y + z * z;
+}
+static void lock_eye(const float M[3], float yaw, int side, const float tgt[3], float E[3])
+{
+    float P[3];
+    wall_cam_local(M, yaw, side ? -60.0f : 60.0f, 80.0f, 0.0f, P);
+    float d[3] = { P[0] - tgt[0], P[1] - tgt[1], P[2] - tgt[2] };
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l > 1e-6f) { d[0] /= l; d[1] /= l; d[2] /= l; }
+    for (int i = 0; i < 3; i++) E[i] = P[i] + 150.0f * d[i];
+}
+static int mode10_lock_step(CsCamera *k, const float M[3], float yaw, const float hero_pos[3])
+{
+    static int old = -1;
+    /* (1480) OFF by default until a headless lock-on measurement exists */
+    if (old < 0) { const char *e = getenv("HH_AIMCAM_LOCK"); old = !(e && e[0] == '1'); }
+    if (old) return 0;
+    int T = hero_target_locked();
+    ObjectManager *mgr = objman_get_global();
+    GameObject *t = (mgr && T >= 0 && T < mgr->count) ? mgr->slots[T] : NULL;
+    if (!t) return 0;
+    g_rate_pos = 35.0f; g_smooth_pos = 0.2f; g_rate_rot = 15.0f; g_smooth_rot = 0.08f;
+    /* object-matrix translation = the pelvis (1374); the port keeps feet */
+    const float tgt[3] = { t->pos[0], t->pos[1] + 97.6f, t->pos[2] };
+    float E[3], E2[3];
+    ActHit h1, h2;
+    const char *how;
+    lock_eye(M, yaw, g_lock_side, tgt, E);
+    if (!asb_camera_query_segment_rom(tgt, E, 1, 0x80u, &h1)) {
+        memcpy(k->goal, E, sizeof(k->goal)); look_at_euler(E, tgt, k->goal_rot); how = "frei";
+    } else {
+        float d1 = dist2(E, h1.point);
+        if (d1 < 22500.0f) {
+            look_at_euler(h1.point, tgt, k->goal_rot);
+            if (dist2(k->goal, h1.point) > 100.0f) memcpy(k->goal, h1.point, sizeof(k->goal));
+            how = "Treffer nah";
+        } else {
+            lock_eye(M, yaw, !g_lock_side, tgt, E2);
+            if (!asb_camera_query_segment_rom(tgt, E2, 1, 0x80u, &h2)) {
+                g_lock_side = !g_lock_side;
+                memcpy(k->goal, E2, sizeof(k->goal)); look_at_euler(E2, tgt, k->goal_rot); how = "andere Schulter";
+            } else {
+                float d2 = dist2(E2, h2.point);
+                float anchor[3] = { hero_pos[0], hero_pos[1] + hero_crouch_head_height(), hero_pos[2] };
+                float c = dist2(k->eye, anchor);   /* cam+0x9c vs ctx+0x5c */
+                if (c > d1) {
+                    memcpy(k->goal, h1.point, sizeof(k->goal)); look_at_euler(h1.point, tgt, k->goal_rot); how = "h1";
+                } else if (c > d2) {
+                    g_lock_side = !g_lock_side;
+                    memcpy(k->goal, h2.point, sizeof(k->goal)); look_at_euler(h2.point, tgt, k->goal_rot); how = "h2";
+                } else return 0;
+            }
+        }
+    }
+    static int said = 0;
+    if (said < 12 && getenv("HH_CAMSCRIPT_TRACE")) { said++;
+        fprintf(stderr, "[camscript] lock-on camera: target %d '%s' (%.0f, %.0f, %.0f), side %d, %s -> eye (%.0f, %.0f, %.0f)\n",
+                T, t->name, tgt[0], tgt[1], tgt[2], g_lock_side, how, k->goal[0], k->goal[1], k->goal[2]); }
+    return 1;
+}
+
 static void mode10_step(CsCamera *k, const float hero_pos[3])
 {
     g_rate_pos = 25.0f; g_smooth_pos = 0.2f; g_rate_rot = 25.0f; g_smooth_rot = 0.15f;
@@ -726,6 +813,7 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
     static int pel_old = -1;
     if (pel_old < 0) { const char *e = getenv("HH_AIMCAM_PELVIS_OLD"); pel_old = (e && e[0] == '1'); }
     float M[3] = { hero_pos[0], hero_pos[1] + (pel_old ? 0.0f : (hero_crouch_active() ? 40.6f : 97.6f)), hero_pos[2] };
+    if (mode10_lock_step(k, M, yaw, hero_pos)) return;
     wall_cam_local(M, yaw, X, 100.0f, hero_wall_peek_active() ? 100.0f : 160.0f, E);
     wall_cam_local(M, yaw, 0.0f, -30.0f, 0.0f, Sp);
     wall_cam_local(M, yaw, 0.0f, 0.0f, -300.0f, T);

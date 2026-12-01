@@ -75042,5 +75042,5 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - S05_LAB, R von Bild 300 bis 900, Bild 600: 0 Pixel;
   - S48_HQ_2, Jack bei (−13350, 10, 700), R 150..700, Bild 400, mit und ohne `HH_FIRE_TEST`: je 0 Pixel.
 - Regression 11/15/27: err=0.
-- **Nicht gemessen:** eine echte Aufschaltung. Weder im Labor noch in HQ_2 (Aufbau aus (1406)) noch in S22_GS (Jack fiel vor Bild 4100 den Bikern zum Opfer) kam kopflos eine Sperre zustande. Die Spur `[target]` blieb leer.
+- **Nicht gemessen:** eine echte Aufschaltung. Weder im Labor noch in HQ_2 (Lage aus (966)) noch in S22_GS (Jack fiel vor Bild 4100 den Bikern zum Opfer) kam kopflos eine Sperre zustande. Die Spur `[target]` blieb leer.
 - **Nächster Schritt:** einen kopflosen Aufbau mit Sperre finden (welche Bedingung `hero_target_tick` in diesen Läufen blockiert), dann einschalten und die Kameralage gegen die Formel prüfen. Danach Taste 4 und die 40°-Regel.

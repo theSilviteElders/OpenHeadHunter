@@ -74618,3 +74618,16 @@ Gefunden am Originalvideo (S14_AP_OUT, Tunnel bei 25–28 s): Motorrad, Reifen u
 - Nachtrag: Der Eckenkern 0x8c0c6dd8 (gehoben) bekommt Anzahl und `&frame[0x18c]` (Gewichte), dreht die Lichtrichtungen ins Objekt, skaliert mit dem Gewicht und ruft FUN_8c01047c. frame+0x19c (Farbe B) liest er nicht. Farbe B wird also gesammelt und nie gelesen, wie (71) schon festhielt. Im Port ist nichts weiter zu tun.
 
 Regression 11/15/27: err=0.
+
+## (1452) Plan: Shader-Rendering, später Raytracing (nur Plan, nichts gebaut)
+
+- **Anlass:** Der Nutzer fragte, ob SH4DER-PVR bei einer Umstellung auf Shader hilft. Antwort: nein. Das ist eine Effektbibliothek für die echte Konsole (KallistiOS, SH-4), kein PVR2-Nachbau in GLSL, und sie enthält keinen Effekt, den Headhunter benutzt.
+- **Plan:** `docs/render_plan.md` (englisch).
+  - Phase 0: Referenzbilder und Differenzwerkzeug.
+  - Phase 1: ein PVR2-TSP-Shader in `context_flush`.
+  - Phase 2: 210 `glBegin`-Stellen in 28 Dateien über eine kleine Immediate-API, danach Core-Profil.
+  - Phase 3: Sortierung des Durchscheinenden, Tiefe, Modifier-Modi.
+  - Phase 4: erweiterter Modus.
+  - Phase 5: Vulkan-Backend und Raytracing.
+- **Grundsatz:** Der treue Modus bleibt Vorgabe und Referenz. Alles, was nicht aus dem ROM kommt, läuft nur über Schalter.
+- **Offene ROM-Frage vor Phase 3:** Setzt Headhunter die Durchscheinend-Sortierung der PVR auf Presort oder Autosort? Dazu den Schreiber auf ISP_FEED_CFG 0xA05F8098 oder den Kamui-Initparameter lesen.

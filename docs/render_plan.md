@@ -1,0 +1,137 @@
+# Render plan: shader pipeline, later ray tracing (2026-12-01)
+
+Status: **plan only, nothing built yet.** Logged as todo.md (1452).
+
+## Principle
+
+The PC port has two jobs that must not be mixed:
+
+1. **Faithful mode (default, reference).** Looks like the Dreamcast. Every rule cites the ROM (the polygon header builder `FUN_8c0c3fa4`, the SURF reader `FUN_8c0b935c`, the fog table, the modifier volumes). Shaders are only a **more exact tool** for this, not a new look.
+2. **Enhanced mode (opt-in, never default).** Higher resolution, MSAA, later ray tracing. Clearly labelled as not original and switched by config or env.
+
+Every phase keeps the old path as a control arm (`HH_RENDER_FF=1` = the current fixed-function path) until the new one matches it on the reference frames.
+
+## Current state (measured 2026-12-01)
+
+- One render core: `sdk/impl/kamui2.c` records strips into 9 contexts (LIST, OPAQUE0-2, PUNCHTHROUGH, TRANS0-2, SHADOW) and flushes them in PVR order in `render_contexts()`.
+- Vertices are **pre-transformed on the CPU** (`BatchVertex` = xyz, uv, rgba8) and drawn with `glDrawArrays` from client arrays.
+- Per-strip state (`RecordedStrip`) already holds the PVR polygon-header bits we have evidenced:
+  - texture filter (FILT, (50)/(51));
+  - additive blending (ADDI, (54));
+  - per-strip cull (708);
+  - offset colour ((1155), off since (1451));
+  - no modifier volume ((869));
+  - no fog (NFOG, (1220));
+  - depth compare ALWAYS ((1318)).
+- These bits are mapped onto **legacy GL state**: `glFog` with a fog-coordinate array for the 128-entry fog table, `GL_COLOR_SUM` + `glSecondaryColor` for the offset, `glAlphaFunc` for punch-through, and stencil for the shadow volumes (`shadow_volume_pass`).
+- **2D/HUD:** 210 immediate-mode calls (`glBegin`/`glVertex`) in 28 files (HUD, menus, radar, map, fonts, FMV, fades), plus `glMatrixMode`/`glOrtho` stacks.
+- **Translucency is not sorted.** The PVR sorts its translucent list, the port draws in submission order; (1318) and (1449) were workarounds for this.
+- **Elsewhere:** `aob_viewer` already uses GLSL 330 core (`sdk/external/aob_viewer/shader.c`), which is useful as a starting point.
+- **Hardware here:** RTX 3070, OpenGL 4.6 core. Target minimum: GL 3.3 core (all desktop GPUs since ~2010).
+
+## Phase 0: guard rails (prerequisite)
+
+- **Reference frames:** a fixed set of headless captures (`HH_SHOT_AT`).
+  - Regression levels 11/15/27.
+  - The motorbike tunnel and the S05_LAB radar.
+  - Night vision, fog levels and the shadow volumes.
+  - Stern Mansion mirror room (translucency).
+  - Captured from the **current** fixed-function path.
+- **Pixel-diff tool:** a small tool that outputs the mean and maximum difference per frame plus a difference image. Acceptance per phase: below a threshold, or every difference explained with a ROM reference.
+- **Time measurement:** `HH_FPS`/`HH_PHASE` before and after (feedback: measure first, then optimise).
+
+## Phase 1: shader for the 3D world (core of the switch)
+
+Only `context_flush()` changes; the game code stays as it is. The GL context stays a **compatibility profile** in this phase, so the 2D code keeps working.
+
+- **VBO instead of client arrays:** one stream buffer per frame (orphaning or persistent mapping), with a VAO.
+- **One shader, PVR2 TSP as the model.** Per strip it gets a small state word (uniform or vertex attribute, so strips can be batched):
+  - **Texture:** point or bilinear, according to the FILT bit. Twiddled/VQ is already decoded on load (`pvr_texture.c`), so the shader sees a normal RGBA texture.
+  - **Shading instruction** (decal / modulate / modulate-alpha, `kmChangeStripIgnoreTextureAlpha`): an explicit switch instead of `GL_TEXTURE_ENV`.
+  - **Vertex colour:** clamped to 0..1 as on the hardware (1185).
+  - **Offset colour:** one shader term (still off by default, (1451)).
+  - **Fog table:** the 128 entries as a 1D texture or uniform array, indexed exactly like `kmyFogTableLookup` from 1/w. This replaces the fog-coordinate trick (649) and is bit-exact to the index computation. NFOG is a bit.
+  - **Punch-through:** `discard` below the threshold (`kmySetPunchThroughThreshold`).
+  - **Night vision** (1137): a colour mask as a uniform instead of `glColorMask` plus a clear.
+- **Kept:** blending stays fixed-function blend state (ADDI = `SRC_ALPHA, ONE`). Shadow volumes stay stencil-based; the PVR modifier volume is exactly a two-sided inside test.
+- **Done when:** the reference frames show no unexplained difference, and the frame time is the same or lower.
+
+## Phase 2: move 2D/HUD over, then core profile
+
+- **Small immediate API:** `im_begin(prim)`, `im_color`, `im_uv`, `im_vertex`, `im_end` (around 100 lines). It records into the same stream buffer and uses the same shader with an "ortho/2D" flag.
+- **Port the 28 files mechanically,** one file per step with a reference frame of the affected screen (pause menu, map, radar, BANKHACK, fonts, FMV).
+- **Replace the matrix stack** (`glOrtho`/`glPushMatrix`) with an explicit projection per 2D call.
+- **Then the core profile:** `SDL_GL_CONTEXT_PROFILE_CORE` 3.3. The control arm `HH_RENDER_FF=1` ends here and is removed only once all reference frames match.
+
+## Phase 3: PVR-exact parts that only shaders allow
+
+Before each item, read the ROM: which mode does Headhunter set?
+
+- **Translucent sorting.**
+  - The PVR has two modes: per-triangle presort, or per-pixel autosort (ISP_FEED_CFG bit 0).
+  - **Open question:** which one does Headhunter set? Read the write to 0xA05F8098 in the ROM (or the Kamui init parameter).
+  - If autosort: order-independent transparency with per-pixel lists or depth peeling (GL 4.3 SSBO; GL 3.3 fallback = depth peeling with 4 layers). This would make the workarounds (1318)/(1449) unnecessary; keep them as control arms.
+  - If presort: sort per strip by depth on the CPU; cheap.
+- **Depth:**
+  - The PVR compares 1/w as a float, with no near/far plane.
+  - With reversed-Z (`glClipControl` 4.5 or the `ARB_clip_control` extension) and a float depth buffer, distant z-fighting disappears and the depth relationship becomes closer to the hardware.
+  - Check: do the outdoor levels currently z-fight at a distance?
+- **Modifier volumes beyond shadows:** check whether the ROM uses the "cheap shadow" two-parameter mode (two TSP parameter sets per polygon). If so, the shader chooses parameter set A/B from the stencil bit.
+- **Not needed:**
+  - The bump unit (no evidence in the ROM so far; search for it before ruling it out).
+  - Palette textures (already expanded on load).
+
+## Phase 4: enhanced mode, conservative
+
+All of these are off by default and switched through `headhunter.cfg`:
+
+- **Internal resolution and MSAA:** render to an FBO and scale. Faithful mode = 640×480 nearest-neighbour as a selectable look.
+- **Anisotropic filtering:** only on bilinear surfaces; point-sampled surfaces stay point-sampled.
+- **Widescreen:** projection only; the HUD stays anchored at 4:3. The risk is culling decisions in the ROM that assume a 4:3 frustum, so measure that.
+
+## Phase 5 (distant future): ray tracing
+
+### What it requires
+
+- **An API with ray tracing.** OpenGL has none, so this means **Vulkan** (`VK_KHR_acceleration_structure` + `VK_KHR_ray_query`). Phase 5 therefore requires a **backend abstraction:** `kamui2.c` records API-neutrally (this is already almost true with strips plus state words after phase 1/2), and a GL backend and a Vulkan backend consume the recording.
+  - Reasonable intermediate step: build a Vulkan rasteriser first, identical to the GL path and checked with the same reference frames, and only then add RT.
+- **Geometry on the GPU per object, not just pre-transformed vertices:**
+  - **Static level geometry** (ASW inline geometry, BSPG surfaces): one BLAS per room, built once on level load.
+  - **Rigid objects** (DYNO, doors, the bike): one BLAS per model, with an instance transform in the TLAS. The 3×4 matrices already exist (`object.c`, row-vector convention: transpose for Vulkan's `VkTransformMatrixKHR`).
+  - **Skinned characters** (Jack, enemies): skinning on the GPU (compute), then a BLAS refit per frame. The CPU skinning in `aob_render_skinned` serves as the reference.
+  - Translucent and ADDI surfaces: any-hit or a separate mask.
+- **Material data the game does not have:**
+  - The DC has no PBR. Textures are albedo, often with baked light.
+  - Vertex colours are prelit (ASW) or computed per vertex (4 lights per object, `lighting.c`).
+  - LMAP is not a lightmap but the receiver geometry of the glow pool ((1143)), i.e. additive light decals.
+  - Light sources would have to be derived from data:
+    - the level lights (`lighting.c`, the 4-slot table);
+    - ADDI surfaces as emitters (neon, flames);
+    - the glow pool (`glow_pool.c`).
+
+### What it could be used for, ranked by benefit and fidelity
+
+1. **Shadows.** Ray-traced instead of stencil volumes. Closest to the original, because the original already has hard shadow volumes. Soft shadows would be enhanced.
+2. **Reflections on ENVM surfaces** (environment mapping, ENVM/ENVS): the original fakes reflections there, and RT would show the real thing. Only on surfaces that already carry ENVM in the original, so the art intent is kept.
+3. **Ambient occlusion:** subtle, cheap with ray query.
+4. **Global illumination:** the biggest change to the look. It conflicts with baked vertex colours and the glow decals (double lighting). It would only make sense with "unlit" albedo, which the data does not separate, so it has the lowest priority.
+
+### Risks
+
+- The look moves away from the original. Every RT effect therefore needs its own switch, and the faithful mode stays the reference.
+- Effort: the Vulkan backend alone is larger than phases 1-3 together.
+- **Engine invariant:** game logic must not depend on render state; currently it does not (software pre-transform). Keep it that way.
+
+## Order and size (rough)
+
+| Phase | Content | Size | Prerequisite |
+|---|---|---|---|
+| 0 | Reference frames, diff tool | small | — |
+| 1 | World shader in `context_flush` | medium | 0 |
+| 2 | 2D/HUD via the immediate API, core profile | medium (many files, mechanical) | 1 |
+| 3 | Sorting, depth, modifier modes (ROM first) | medium | 2 |
+| 4 | Resolution/MSAA/widescreen | small | 1 |
+| 5a | Backend abstraction + Vulkan rasteriser | large | 2 |
+| 5b | RT shadows, reflections, AO | large | 5a |
+
+Phases 0-3 improve **fidelity** (they are the real reason to switch). Phase 4 is convenience; phase 5 is a separate project on top.

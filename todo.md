@@ -75271,7 +75271,7 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Ohne `_cam`-Baum (0x8c148ce4 == 0) entfällt der Durchgang.
 
 **Gebaut:** am Ende von `cam_swing_apply()`, mit dem Vorwärtsvektor aus der Euler-Drehung in der Konvention von `look_at_euler` und `cam_query_mode2()`. Kontrollarm `HH_CAM_SWING_COL_OLD=1`. Spur „swing: _cam hit t …“.
-- Damit ist der in (1240)/(1139) als „not built“ geführte Typ-14-Durchgang für den Schwenk umgesetzt.
+- Damit ist der im Kommentar zu (1139) (`camera_script.c`) als „not built“ geführte Typ-14-Durchgang für den Schwenk umgesetzt.
 
 **Gemessen** (S05_LAB, Aufbauten (1487)/(1488)/(1490)):
 - Knopfschwenk: 6 Treffer, t 0,91..0,98. Das Auge rückt 2..9 % vor die Gangwand, z. B. (−9092, 186, 447). Winkel je Bild im Mittel 4,1°, wo die Wand greift 3,0..5,5°.

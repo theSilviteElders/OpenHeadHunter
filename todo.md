@@ -75118,3 +75118,10 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Näherung im Aufschaltzweig (1483 vermerkt):** Die Ziellage ist im ROM die Verschiebung der Objektmatrix des Ziels, also sein animierter Wurzelknochen. Live gemessen (1374): Jack Boden + 97,6, aktive Biker + 85..88, Gegner ohne KI auf dem Boden.
   - Der Port nimmt für jedes Ziel Füße + 97,6, bei einem Biker also ~10 zu hoch. Bei 380 Abstand verschiebt das die Blickrichtung um ~1,5°.
   - Besser wäre die Wurzelknotenlage aus `obj->aob_model->nodes[root].world_matrix` (object.c ~690). Vorher prüfen, ob das Modell je Objekt eigen ist und ob es vor dem Kameratakt gerechnet wird.
+
+## (1484) Aufschaltzweig: Ziellage = Wurzelknoten des Zielmodells statt Füße + 97,6
+
+- Die Näherung aus (1483) ist ersetzt. Jedes Objekt hat sein eigenes `aob_model` (`malloc` in `objman_create_from_aob`). Dessen Wurzelknoten (parent < 0) trägt in `world_matrix[3/7/11]` die Weltlage der animierten Wurzel, wie die DC-Objektmatrix (1374).
+- Gebaut in `mode10_lock_step()`. Plausibilitätsgrenze: höchstens 300 waagrecht von `pos`, y zwischen −50 und +250 über den Füßen. Sonst gilt der Rückfall Füße + 97,6. Kontrollarm `HH_AIMCAM_ROOT_OLD=1`. Die Spur nennt jetzt auch die Fuß-y.
+- **Gemessen** (Aufbau (1481)): ACN_Swat in Ruhe mit Wurzel y 95..96 über den Füßen (Rückfall: 98). Das Auge liegt etwa 1 tiefer; 20 592 Pixel Unterschied in Bild 800, nur durch die leicht andere Kameralage.
+- Regression 11/15/27: err=0. Kein Referenzbild zielt.

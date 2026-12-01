@@ -778,8 +778,26 @@ static int mode10_lock_step(CsCamera *k, const float M[3], float yaw, const floa
     GameObject *t = (mgr && T >= 0 && T < mgr->count) ? mgr->slots[T] : NULL;
     if (!t) return 0;
     g_rate_pos = 35.0f; g_smooth_pos = 0.2f; g_rate_rot = 15.0f; g_smooth_rot = 0.08f;
-    /* object-matrix translation = the pelvis (1374); the port keeps feet */
-    const float tgt[3] = { t->pos[0], t->pos[1] + 97.6f, t->pos[2] };
+    /* object-matrix translation = the animated ROOT bone (1374): Jack +97.6,
+     * active bikers +85..88, AI-less enemies on the floor.  (1484) the
+     * target's own root node world translation when its model has one,
+     * else feet + 97.6.  HH_AIMCAM_ROOT_OLD=1 = always feet + 97.6. */
+    float tgt[3] = { t->pos[0], t->pos[1] + 97.6f, t->pos[2] };
+    {
+        static int ro = -1;
+        if (ro < 0) { const char *e = getenv("HH_AIMCAM_ROOT_OLD"); ro = (e && e[0] == '1'); }
+        const AOBModel *m = t->aob_model;
+        if (!ro && m) for (int ni = 0; ni < m->node_count; ni++)
+            if (m->nodes[ni].parent < 0) {
+                const float *w = m->nodes[ni].world_matrix;
+                if (w[3] == w[3] && w[7] == w[7] && w[11] == w[11] &&
+                    fabsf(w[3] - t->pos[0]) < 300.0f && fabsf(w[11] - t->pos[2]) < 300.0f &&
+                    w[7] - t->pos[1] > -50.0f && w[7] - t->pos[1] < 250.0f) {
+                    tgt[0] = w[3]; tgt[1] = w[7]; tgt[2] = w[11];
+                }
+                break;
+            }
+    }
     float E[3], E2[3];
     ActHit h1, h2;
     const char *how;
@@ -812,8 +830,8 @@ static int mode10_lock_step(CsCamera *k, const float M[3], float yaw, const floa
     }
     static int said = 0;
     if (said < 12 && getenv("HH_CAMSCRIPT_TRACE")) { said++;
-        fprintf(stderr, "[camscript] lock-on camera: target %d '%s' (%.0f, %.0f, %.0f), side %d, %s -> eye (%.0f, %.0f, %.0f)\n",
-                T, t->name, tgt[0], tgt[1], tgt[2], g_lock_side, how, k->goal[0], k->goal[1], k->goal[2]); }
+        fprintf(stderr, "[camscript] lock-on camera: target %d '%s' (%.0f, %.0f, %.0f; feet y %.0f), side %d, %s -> eye (%.0f, %.0f, %.0f)\n",
+                T, t->name, tgt[0], tgt[1], tgt[2], t->pos[1], g_lock_side, how, k->goal[0], k->goal[1], k->goal[2]); }
     return 1;
 }
 

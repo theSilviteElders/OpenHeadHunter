@@ -1,5 +1,6 @@
 /* inventory.c -- see inventory.h for the ROM provenance of every number here. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 
@@ -249,8 +250,17 @@ int inventory_checkpoint_restore(void)
     return 1;
 }
 
+/* (1475) HH_INV_TRACE=1: every reset and grant, with the frame */
+static int inv_trace(void)
+{
+    static int t = -1;
+    if (t < 0) { const char *e = getenv("HH_INV_TRACE"); t = (e && e[0] == '1'); }
+    return t;
+}
+
 void inventory_reset(void)
 {
+    if (inv_trace()) fprintf(stderr, "[inv] reset\n");
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));
     memset(g_slots, 0, sizeof(g_slots));
     g_slot_count = 0;
@@ -347,6 +357,7 @@ int inventory_headroom(int id)
  * the function (0x8c08f2fa..0x8c08f32e). Id 89 is refused outright. */
 int inventory_add(int id, int qty)
 {
+    if (inv_trace()) fprintf(stderr, "[inv] add id %d qty %d (have %d)\n", id, qty, inventory_count(id));
     if (qty == 0 || id == 89) return 0;
     if (id < 0 || id >= INV_ITEM_COUNT) return 0;
 

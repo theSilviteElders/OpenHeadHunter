@@ -74929,3 +74929,17 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - Im Original steht die Pistole damit im Rad.
 - **Offen:** Warum der Port nach „Neues Spiel“ Bestand 0 meldete. Verdacht: einer der `inventory_reset()`-Aufrufe in `asb_vm.c` (1475..1693) beim Levelwechsel nach S05_LAB, oder ein Inventar, das nicht je Figur geführt wird (`API[243]`).
   - Nächster Schritt: den Weg Hauptmenü → Neues Spiel → S05_LAB kopflos durchlaufen und `inventory_count(2)` nach jedem Reset drucken.
+
+## (1476) Schnellauswahl, Fortsetzung von (1475): Bestand stimmt, dem Port fehlt die ganze Grafik des Rads
+
+- **Messung:** Titel → „Neues Spiel“ → S01_04_MOVIE → S05_LAB, kopflos.
+  - Aufbau: `--ahf-index 1`, `HH_TITLE_TEST="300:s,340:s,380:a,420:a"`, `HH_ZONE_GOTO=900:1`, neue Sonde `HH_INV_TRACE=1` in `inventory.c` (druckt jedes `reset` und `add`).
+  - Ergebnis: `reset` (API[307]), dann `add id 2 qty 1`, 79 × 1000, 90 × 1 (Jack), 12, 79, 90 (Angela). Danach **kein weiteres Zurücksetzen** bis ins Labor. Die Pistole kommt dort mit Bestand 1 an.
+  - Die „0 Einträge“ aus (1411) stammten aus einem Direktstart ohne `NEWGAME.ASB`. Das Rad hatte in der Spielsitzung also richtig **einen** Eintrag.
+- **Die eigentliche Abweichung:**
+  - Der Port zeichnet das Rad nur als Text (Namen in `Font_menu`, rechtsbündig bei x ≈ 560).
+  - `FUN_8c0ae260` zeichnet dagegen sieben 2D-Modelle mit `FUN_8c0c57ec`. Die Tabelle 0x8c151af8 (Name, Ziel) nennt: `quickselect_arrow_down/left/right` (→ 0x8c25b0c0/b8/bc), `quickselect_bg2`/`bg1` (→ b0ac/b0b4), `quickselect_frame_black`/`frame_glow` (→ b0b0/b0a8).
+  - Dazu kommt das Gegenstandssymbol über `FUN_8c0c5ce4(_DAT_8c243ed8, …)`, das IndicatorItem mit TEXA-Bildern wie in `indicator.c`, und der Name in `Font_EstileSmall` bei (160, 360) (`FUN_8c0e9168`).
+  - Alle Modelle liegen unter `HEADHUNTER/OBJECT/INTERFACE/QUICKMENU/`, die Texturen `QUICKSELECT_ARROW/GLOW.PVR` unter `TEXTURE/INTERFACE/QUICKMENU/`.
+- **Nächster Schritt (Bau):** Lagen, Skalen und Alpha je Modell aus `FUN_8c0ae260` (Ghidra-Zeilen 600..890, FPU, roh heben) und den Symbolrahmen aus `_DAT_8c243ed8`. Danach `quick_select.c` über `hud_sprite` zeichnen.
+- Gebaut nur die Sonde `HH_INV_TRACE`. Regression nicht nötig (reine Ausgabe).

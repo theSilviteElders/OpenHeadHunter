@@ -74730,3 +74730,25 @@ Regression 11/15/27: err=0.
   - **Bestimmtheit:** Zwei Aufnahmen desselben Builds sind in allen 10 Bildern pixelgleich, 0 Abweichungen.
   - **Gegenprobe:** `HH_TRANS_SORT=0` ergibt Villa 60 956 Pixel (max 159), Labor 0. Das deckt sich mit (1454).
   - **Dauer:** volle Aufnahme ≈ 18 s, Vergleich ≈ 6 s.
+
+## (1460) Fahrplan für die nächste Flycast-Sitzung und ein allgemeiner Mitleser
+
+- **`docs/gemeinsam.md`, neuer Abschnitt „Fahrplan“ oben:** alle offenen Live-Punkte in Spielreihenfolge, in 5 Stationen:
+  1. S05_LAB
+  2. ANGELA_F1
+  3. S14_AP_OUT
+  4. S22_GS
+  5. LICENCE C1
+  - Je Zeile stehen Handlung, Mitleser und Bezug. Die thematischen Abschnitte darunter bleiben als Einzelheiten stehen.
+- **Mitleser** `.claude/work/flycast_walk/memrec.py` (lokal, wie die übrigen Flycast-Werkzeuge nicht im Repo):
+  - Felder `name=AUSDRUCK:typ` (f/i/u/b/h). `P(a)` löst einen u32-Zeiger auf, Zugriffe außerhalb des RAM erscheinen als `-`.
+  - Eine Zeile je Spielbild (Zähler 0x8c14a218), nur bei Änderung.
+  - Voreinstellungen:
+    - `wheelie`: Satz +0x18/+0x110/+0x138/+0x84..0x98/+0x16c/+0x170/+0x64/+0x68;
+    - `bike`: dazu Lenkwinkel, Riegel, Neigung, Rolle und Objektlage;
+    - `punkte`: 0x8c20c3b8/0x8c149f3c;
+    - `tankstelle`: Weltalarm, Alarm aller 9 Gegner, Lage/Zustand von Gegner 4, Jack;
+    - `karte`: Zoom, Pan, Kartenmitten;
+    - `nebel`: 9 Stichproben der RAM-Tabelle 0x8c2371f4;
+    - `held`.
+  - **Geprüft** gegen ein nachgebautes RAM-Abbild: Zeiger auf Gegnerfeld und Gegnerobjekt aufgelöst, leeres Motorradobjekt als `-`, Spalten richtig.

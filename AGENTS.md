@@ -201,6 +201,18 @@ tag handlers. `API[51]` is their sole writer, `FUN_8c0c3fa4` their sole reader �
 finally explained its `0x1020`, previously recorded as "the only occurrence of that constant in the
 entire ROM".
 
+**Drawers that pass a FIXED flag word** (2026-12-01, `todo.md` (1463)–(1467)). The 2D header
+builders (`_DAT_8c1899f4` = FUN_8c091050, `_DAT_8c189a3c` = FUN_8c09127c) take a pointer to the
+flag word as their third argument. Every caller with a literal passes **0x40** (point, No Fog) or
+**0**: the five font drawers FUN_8c0e8460/8d84/9168/9598/ea22a, the decals FUN_8c0549d4, the bike
+HUD, the gauges, the radar, the letterbox. The movie player builds its own strip context
+(FUN_8c11e490: `nFilterMode` = KM_POINT_SAMPLE, `nFogMode` = KM_NOFOG). **No drawer anywhere sets
+BILI.** So in the port no texture may keep a hard-wired `GL_LINEAR`: `pvr_texture.c`'s upload
+default is bilinear and every draw path must set the filter itself. These do: 3D strips via
+`context_flush`, `hud_sprite` (`hud_sprite_bind_filter`), `hud_radar` (`bind_filter`), the
+map/pause-menu surfaces, `font2d`, `decal`, `fmv_player`. Bilinear text was the "durchsichtig,
+verwaschen" subtitles of the 2026-11-28 play session.
+
 `IILI`/`CURI`/`IMLI` are **not supported by the shipping engine** — they fall through to the
 `"ERROR: A Face didn't have a mate..."` handler. `COLO` clears the texture slot (colour-only
 surface). Only when `ENVM`/`ENVS` are present does the reader do its `flags << 7 | saved` shuffle,

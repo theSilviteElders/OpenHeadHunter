@@ -74705,3 +74705,10 @@ Regression 11/15/27: err=0.
   - Spline-Kamera (tot), Stimmenpflege, Fußgänger 0x8c0a3… (tot), Zielkonstruktoren.
   - Neu angesehen: `FUN_8c09aa62`, `FUN_8c038ea8`/`038f88`, `FUN_8c0322a4..0323f4`, `FUN_8c0b3eec` und `FUN_8c09ac34` (16-Bit-Winkel → sin/cos). Das sind Vektor- und Winkelhelfer unter dem Verkehr (`FUN_8c03ae0a`), dem Kamerawechsel (`FUN_8c0348a0`) und `FUN_8c0b4306`/`0b4b60`.
 - **Folgerung:** Die statischen Aufrufbäume bieten keine größere unerwähnte Spielfunktion mehr. Die offenen Punkte stehen in `docs/gemeinsam.md` und brauchen das laufende Original.
+
+## (1458) Befund, kein Bau: Das Spiel setzt die Durchstanz-Schwelle (PT_ALPHA_REF) nie
+
+- `_kmySetPunchThroughThreshold` (0x8c17d080) ist der einzige Schreiber des Holly-Registers 0x11c. Ihn ruft nur `_kmiSetupRender` (0x8c16dc60), und das nur bei Flagge 0x40 im Wort 0x8c3208b4 mit dem Wert aus 0x8c3208dc (Basis 0x8c3208b0 + 0x2c).
+- Die Basis 0x8c3208b0 steht nur in vier Literalpools: `_kmiSetupRender` und drei Setzer bei 0x8c15b1ee/0x8c15b260/0x8c15b320. Diese Setzer schreiben +0x04, +0x14, +0x18, +0x1c (Cheap Shadow, Streifenbreite, Culling-Register), **nie +0x2c**. Ein `kmSetPunchThroughThreshold` ist nicht eingebunden.
+- Das Register behält damit seinen Startwert. Den nennen weder die SDK-Header (`km2api_misc.h`: „0 < α < Schwelle = 0, Schwelle < α < 255 = 0xff“) noch die vorliegende Registerdoku.
+- **Wirkung im Port:** keine messbare. In den Durchstanz-Kontext kommen nur ARGB1555-Texturen (Alpha 0 oder 255, `pvr_is_punch_through`). Flächen mit ALPA < 255 gehen nach TRANS0 ((926)). Die Schwelle 128 in `init_context_defaults` könnte nur bei Eckpunkt-Alpha zwischen 128 und 254 auf Durchstanz-Flächen von einem Startwert 255 abweichen. Kein Code geändert.

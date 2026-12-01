@@ -75339,3 +75339,10 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Bei G = 0,5 (60 Hz) ist k = t · G im ROM nur das halbe t. Der Port nimmt t, die Gleichsetzung mit dem 30-Hz-Bild. Offen, ob das ROM bei 60 Hz wirklich langsamer dreht.
 
 **Gemessen:** 177°-Fall, Gieränderung je Anzeigebild mit und ohne Kontrollarm **identisch**. Bei 177° ist der kürzeste Weg schon der Schwenksinn. Der Unterschied tritt erst auf, wenn Bahn und kürzester Gierweg auseinanderlaufen; das ist kopflos nicht nachgestellt. Regression 11/15/27: err=0.
+- **Nähe-Korrektur gelesen** (0x8c034fae..0x8c035076, Nachtrag zu (1496)):
+  - d = Abstand(Heldenbecken per FUN_8c09aeb2, Auge +0x9c) über FUN_8c011542.
+  - Die aktive Kamera (*0x8c148848) bekommt +0x11c: **70** bei d ≥ 100, **70 + 1,25 · (100 − d)** bei 20 < d < 100, **170** bei d ≤ 20.
+  - Danach, bei gesetztem 0x8c148854 (fertig), 0x8c2055d8 = 0.
+  - +0x11c ist die Blickhöhe; der Port führt sie für die Bandkamera als `g_look_h` (70; in `camera_script_init_behind` mit 0,8 statt 1,25 und einer Grenze bei 50 — anderer Rechenweg, FUN_8c0339e4).
+  - Ob die Übergangskamera (Typ 14) +0x11c beim Zeichnen nutzt, ist nicht gelesen. Deshalb **nicht gebaut**. Nächster Schritt: den Typ-14-Zweig von FUN_8c037f24 nach +0x11c durchsuchen.
+- Ab 0x8c035080 beginnt eine neue Funktion (Verteiler über 0x8c2055e0, Fälle 0..3, Glättung 0,15). Sie gehört nicht mehr zum Schwenk.

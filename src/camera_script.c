@@ -511,7 +511,13 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
     }
     s_sw_t += s_sw_step * g_cam_dt30;
     if (s_sw_t >= 1.0f || fabsf(ang) < 0.001f) { s_sw_on = 0; return; }
-    float t = s_sw_t, c = cosf(ang * t), sn = sinf(ang * t);
+    /* (1495) FUN_8c032234: t = 0.5 - 0.5 * cos(pi * progress) (literals pi,
+     * 0.5 at 0x8c032278/80) -- a cosine ease, not linear; every lerp below
+     * and the end blend use it (sp+24).  HH_CAM_SWING_EASE_OLD=1 = linear. */
+    static int eo = -1;
+    if (eo < 0) { const char *ev = getenv("HH_CAM_SWING_EASE_OLD"); eo = (ev && ev[0] == '1'); }
+    float t = eo ? s_sw_t : 0.5f - 0.5f * cosf(3.14159265f * s_sw_t);
+    float c = cosf(ang * t), sn = sinf(ang * t);
     float ux = a0x / r0, uz = a0z / r0;
     float dx = ux * c - uz * sn, dz = ux * sn + uz * c;    /* rotated by ang*t, same sense as ang */
     float r = r0 + (r1 - r0) * t;

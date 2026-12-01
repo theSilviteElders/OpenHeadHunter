@@ -74,7 +74,7 @@ Before each item, read the ROM: which mode does Headhunter set?
   - Checked against the raw opcodes (`mov.w` literals at 0x8c04e9c8/0x8c04e9ca).
   - Pass 0 is the world; the pass switch `_kmContinuePass` sits at 0x8c189a38. The world HUD (`FUN_8c04ddb4`) and the error/loading screens draw in pass 1, i.e. presorted in submission order, over a cleared Z.
   - Consequences for the port:
-    - **World translucency** needs per-pixel sorting. A cheap first step without shaders is to sort per triangle, back to front, on the CPU across all three TRANS contexts; this is wrong only for intersecting triangles. Exact: depth peeling or per-pixel lists.
+    - **World translucency** needs per-pixel sorting. **Built in (1454):** a per-triangle back-to-front sort on the CPU in TRANS0/TRANS1 (`HH_TRANS_SORT=0` = old), costing 0.4 ms per frame. It is wrong only for intersecting triangles. Still open for phase 3: exact per-pixel sorting (depth peeling or per-pixel lists).
     - **HUD:** submission order is correct, as the port already does.
     - `UA_OPMOD_AS_TRMOD`: the opaque modifier volumes (the shadows) also apply to translucent polygons. The port's `shadow_volume_pass` runs before the translucent lists and so cannot darken them. This is a second, separate difference.
 - **Depth:**

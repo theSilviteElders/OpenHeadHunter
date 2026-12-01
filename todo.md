@@ -74644,3 +74644,24 @@ Regression 11/15/27: err=0.
   2. **Der HUD** in Aufzeichnungsreihenfolge über gelöschter Tiefe stimmt schon.
   3. **`UA_OPMOD_AS_TRMOD`:** Die opaken Modifier-Volumen (Schatten) wirken auch auf durchscheinende Flächen. Im Port läuft `shadow_volume_pass` vor den durchscheinenden Listen und kann sie deshalb nicht abdunkeln.
 - **Plan:** `docs/render_plan.md` Phase 3 ist entsprechend ergänzt.
+
+## (1454) Durchscheinendes der Welt je Dreieck von hinten nach vorn sortiert (Autosort-Näherung aus (1453))
+
+- **ROM:** (1453) Durchgang 0 = `KM_PASSINFO_AUTOSORT`, d. h. der PVR2 sortiert die durchscheinende Liste der Welt je Pixel nach Tiefe. Der Port zeichnete in Aufzeichnungsreihenfolge.
+- **Gebaut** (`sdk/impl/kamui2.c`, `trans_sort_build`):
+  - `context_flush` zerlegt bei TRANS0/TRANS1 jeden Streifen in Einzeldreiecke. Die Wickelung bleibt wie im Streifen (ungerade Dreiecke mit getauschten ersten Ecken).
+  - Sortierschlüssel ist die Augentiefe des Schwerpunkts aus der Modelview beim Flush (dieselbe wie beim Nebel), hinten zuerst; gleiche Tiefe stabil nach Streifen und Dreieck.
+  - Gezeichnet wird als Ein-Dreieck-„Streifen“ mit dem Zustand des Ursprungs. Die bestehende Schleife bündelt gleiche Zustände weiter.
+  - TRANS2 bleibt unsortiert und zuletzt („Tiefe immer“, (1318)).
+  - Falsch bleibt es nur bei sich durchdringenden Dreiecken; exakt wäre erst Phase 3 im `docs/render_plan.md`.
+  - Glatte Normalen (nur im GL-Sonnen-Kontrollarm) werden dabei je Dreieck flach.
+- **Schalter:** `HH_TRANS_SORT=0` = alt. `HH_TRANS_SORT_TRACE=1` druckt alle 120 Bilder Dreiecks- und Streifenzahl sowie den Tiefenbereich.
+- **Messung:**
+  - **Villa** (ahf 10, E1_ANGELA_INDOOR, Bild 300): 2 193 bis 2 979 durchscheinende Dreiecke aus 843 bis 1 099 Streifen je Bild. Der rote Vorhang rechts liegt jetzt über dem durchscheinenden Boden statt dahinter, und die Spiegelung unter dem Boden ändert sich mit. 63 381 Pixel sind verschieden (`docs/trans_sort_1454.png`, lokal; links alt).
+  - **Kosten:** Zeichenaufrufe 168 → 747, Bildzeit ohne Begrenzung 2,9 → 3,3 ms.
+  - **HQ** (ahf 15) und **ahf 45**, Bild 900: bis auf die FPS-Zeile pixelgleich.
+- **Offen:**
+  - (1449) Himmel vor TRANS und (1318) TRANS2 bleiben bestehen. Ob (1318) jetzt überflüssig ist, prüft erst ein Lauf am Rennpfeil.
+  - Ebenfalls offen aus (1453): Schattenvolumen auf Durchscheinendem.
+
+Regression 11/15/27: err=0.

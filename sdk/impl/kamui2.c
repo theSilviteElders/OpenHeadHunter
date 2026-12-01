@@ -847,6 +847,92 @@ static void batch_add_strip(const BatchVertex *v, int nv,
     }
 }
 
+/* (1454) Durchscheinendes der Welt je Dreieck von hinten nach vorn.
+ * ROM: FUN_8c04e7de setzt fuer Durchgang 0 (die Welt) dwRegionArrayFlag =
+ * 0xa0, KM_PASSINFO_AUTOSORT -- der PVR2 sortiert die durchscheinende Liste
+ * je PIXEL nach Tiefe (1453).  Der Port zeichnete in Aufzeichnungsreihen-
+ * folge.  Naeherung hier: jeder Streifen wird in Einzeldreiecke zerlegt
+ * (Wickelung wie im Streifen), nach der Augentiefe des Schwerpunkts sortiert
+ * und als Ein-Dreieck-"Streifen" mit dem Zustand des Ursprungs gezeichnet;
+ * aufeinanderfolgende gleiche Zustaende buendelt die Schleife weiter.
+ * Falsch nur bei sich durchdringenden Dreiecken.  HH_TRANS_SORT=0 = alt. */
+typedef struct { float key; int strip; int tri; } TransTri;
+static TransTri      *g_ts_tri;
+static BatchVertex   *g_ts_verts;
+static RecordedStrip *g_ts_strips;
+static int            g_ts_cap;
+
+static int ts_cmp(const void *a, const void *b)
+{
+    const TransTri *x = (const TransTri *)a, *y = (const TransTri *)b;
+    if (x->key < y->key) return -1;          /* weiter hinten (ez kleiner) zuerst */
+    if (x->key > y->key) return 1;
+    if (x->strip != y->strip) return x->strip - y->strip;   /* stabil */
+    return x->tri - y->tri;
+}
+
+static int trans_sort_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRANS_SORT"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+/* Baut die sortierte Liste; gibt die Zahl der Ein-Dreieck-Streifen zurueck,
+ * oder -1, wenn nichts zu tun ist (dann zeichnet der Aufrufer wie bisher). */
+static int trans_sort_build(const RenderContext *rc)
+{
+    int ntri = 0;
+    for (int s = 0; s < rc->strip_count; s++)
+        if (rc->strips[s].vert_count >= 3) ntri += rc->strips[s].vert_count - 2;
+    if (ntri <= 1) return -1;
+    if (ntri > g_ts_cap) {
+        int cap = ntri + ntri / 2 + 1024;
+        TransTri *t = (TransTri *)realloc(g_ts_tri, sizeof(TransTri) * cap);
+        if (t) g_ts_tri = t;
+        BatchVertex *v = (BatchVertex *)realloc(g_ts_verts, sizeof(BatchVertex) * 3 * cap);
+        if (v) g_ts_verts = v;
+        RecordedStrip *r = (RecordedStrip *)realloc(g_ts_strips, sizeof(RecordedStrip) * cap);
+        if (r) g_ts_strips = r;
+        if (!t || !v || !r) return -1;
+        g_ts_cap = cap;
+    }
+    float mv[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    int n = 0;
+    for (int s = 0; s < rc->strip_count; s++) {
+        const RecordedStrip *rs = &rc->strips[s];
+        if (rs->vert_count < 3) continue;
+        const BatchVertex *v = &rc->verts[rs->start_vert];
+        for (int t = 0; t < rs->vert_count - 2; t++) {
+            float cx = (v[t].x + v[t+1].x + v[t+2].x) * (1.0f / 3.0f);
+            float cy = (v[t].y + v[t+1].y + v[t+2].y) * (1.0f / 3.0f);
+            float cz = (v[t].z + v[t+1].z + v[t+2].z) * (1.0f / 3.0f);
+            g_ts_tri[n].key = mv[2] * cx + mv[6] * cy + mv[10] * cz + mv[14];
+            g_ts_tri[n].strip = s; g_ts_tri[n].tri = t; n++;
+        }
+    }
+    qsort(g_ts_tri, n, sizeof(TransTri), ts_cmp);
+    for (int i = 0; i < n; i++) {
+        const RecordedStrip *rs = &rc->strips[g_ts_tri[i].strip];
+        const BatchVertex *v = &rc->verts[rs->start_vert];
+        int t = g_ts_tri[i].tri, a, b;
+        if (t & 1) { a = t + 1; b = t; } else { a = t; b = t + 1; }
+        g_ts_verts[3*i]     = v[a];
+        g_ts_verts[3*i + 1] = v[b];
+        g_ts_verts[3*i + 2] = v[t + 2];
+        g_ts_strips[i] = *rs;
+        g_ts_strips[i].start_vert = 3 * i;
+        g_ts_strips[i].vert_count = 3;
+    }
+    if (getenv("HH_TRANS_SORT_TRACE")) {
+        static unsigned long fr; if ((fr++ % 120) == 0)
+            fprintf(stderr, "[tsort] %d Dreiecke aus %d Streifen sortiert, Tiefe %.0f..%.0f\n",
+                    n, rc->strip_count, g_ts_tri[0].key, g_ts_tri[n-1].key);
+    }
+    return n;
+}
+
 static void context_flush(int ctx)
 {
     RenderContext *rc = &g_ctx[ctx];
@@ -856,6 +942,15 @@ static void context_flush(int ctx)
     }
 
     context_apply_projection(rc->proj);
+
+    /* (1454) die Streifenquelle: die aufgezeichnete oder die sortierte */
+    const BatchVertex   *SV = rc->verts;
+    const RecordedStrip *SS = rc->strips;
+    int                  SN = rc->strip_count;
+    if ((ctx == CTX_TRANS0 || ctx == CTX_TRANS1) && trans_sort_on()) {
+        int n = trans_sort_build(rc);
+        if (n > 0) { SV = g_ts_verts; SS = g_ts_strips; SN = n; }
+    }
 
     // Depth fog: enable on all 3D contexts; suppress on 2D list and transparent to avoid double-fog
     if (g_fog_enabled && ctx != CTX_LIST) {
@@ -1017,8 +1112,8 @@ static void context_flush(int ctx)
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
     }
 
-    for (int s = 0; s < rc->strip_count; s++) {
-        RecordedStrip *rs = &rc->strips[s];
+    for (int s = 0; s < SN; s++) {
+        const RecordedStrip *rs = &SS[s];
         if (rs->vert_count < 3) continue;
 
         /* Zustandswechsel? Dann erst das Buendel loswerden -- danach darf
@@ -1132,12 +1227,12 @@ static void context_flush(int ctx)
                 int vi1 = rs->start_vert + l1;
                 int vi2 = rs->start_vert + l2;
 
-                float ax = rc->verts[vi1].x - rc->verts[vi0].x;
-                float ay = rc->verts[vi1].y - rc->verts[vi0].y;
-                float az = rc->verts[vi1].z - rc->verts[vi0].z;
-                float bx = rc->verts[vi2].x - rc->verts[vi0].x;
-                float by = rc->verts[vi2].y - rc->verts[vi0].y;
-                float bz = rc->verts[vi2].z - rc->verts[vi0].z;
+                float ax = SV[vi1].x - SV[vi0].x;
+                float ay = SV[vi1].y - SV[vi0].y;
+                float az = SV[vi1].z - SV[vi0].z;
+                float bx = SV[vi2].x - SV[vi0].x;
+                float by = SV[vi2].y - SV[vi0].y;
+                float bz = SV[vi2].z - SV[vi0].z;
                 float fnx = ay * bz - az * by;
                 float fny = az * bx - ax * bz;
                 float fnz = ax * by - ay * bx;
@@ -1157,8 +1252,8 @@ static void context_flush(int ctx)
             }
         }
 
-        if (use_smooth) batch_add_strip(&rc->verts[rs->start_vert], nv, s_nx, s_ny, s_nz);
-        else            batch_add_strip(&rc->verts[rs->start_vert], nv, NULL, NULL, NULL);
+        if (use_smooth) batch_add_strip(&SV[rs->start_vert], nv, s_nx, s_ny, s_nz);
+        else            batch_add_strip(&SV[rs->start_vert], nv, NULL, NULL, NULL);
         g_stat_tri_count += nv - 2;
 
         /* Wie viele Streifen teilen ihren Zustand mit dem Vorgaenger?

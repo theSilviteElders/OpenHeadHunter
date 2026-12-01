@@ -75125,3 +75125,12 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - Gebaut in `mode10_lock_step()`. Plausibilitätsgrenze: höchstens 300 waagrecht von `pos`, y zwischen −50 und +250 über den Füßen. Sonst gilt der Rückfall Füße + 97,6. Kontrollarm `HH_AIMCAM_ROOT_OLD=1`. Die Spur nennt jetzt auch die Fuß-y.
 - **Gemessen** (Aufbau (1481)): ACN_Swat in Ruhe mit Wurzel y 95..96 über den Füßen (Rückfall: 98). Das Auge liegt etwa 1 tiefer; 20 592 Pixel Unterschied in Bild 800, nur durch die leicht andere Kameralage.
 - Regression 11/15/27: err=0. Kein Referenzbild zielt.
+
+## (1485) Aufschaltkamera: Schulterwechsel gemessen; ein Schwarzbild hinter dem Container ist eine Fläche ohne Kollision
+
+- **Aufbau:** HQ_2, Jack knapp vor dem Container (`HH_HERO_GOTO=600:−13170:10:450:−0.63` bzw. −13130/400), R 650..1100.
+- **Schulterwechsel:** Das erste Auge (+60) trifft den Container. Nach Sonde in allen Ebenen bei t = 0,746: `_cam` Modus 1, Modus 2, zweiseitig, `_dec` 0,753. Weil der Treffer weiter als 150 vom Auge liegt, greift der Zweig „andere Schulter“: Flagge auf 1, Auge (−13315, 196, 529). Danach bleibt die Flagge stehen und der Blick ist frei, wie im ROM.
+  - Nachgerechnet mit s = −60: P = (−13218,5; 177,6; 414,7), E = (−13315,1; 195,6; 528,1). ✓
+- **Aber Bild 800 ist schwarz**, nur die Zielmarke ist zu sehen. Vom Ziel zum neuen Auge melden `_cam` (beide Modi, zweiseitig) und `_dec` **keinen** Treffer. Die Kamera steht also hinter einer Fläche, die in keiner Kollisionsebene liegt. Die Prüfung des ROM würde dasselbe durchlassen.
+- **Offen:** ob das Original an dieser Stelle auch schwarz zeigt. Wenn nicht, fehlt dem Port eine Kollisionsfläche, oder die Kamera prüft noch etwas anderes (Nahschnitt, `FUN_8c037f24`). Noch nicht in gemeinsam.md, weil die Stelle konstruiert ist.
+- Die Sonde war nur lokal und ist zurückgenommen; der Code ist unverändert seit (1484).

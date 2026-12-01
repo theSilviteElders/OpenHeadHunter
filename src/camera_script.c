@@ -985,6 +985,13 @@ static int effective_slot(int sel, const float hero_pos[3])
         int was = g_wall_state;
         if (now == 1) camera_script_blend(6, 0.5f, 0.3f, 0.5f, 0.3f);
         else if (now == 2) {
+            /* (1491) entering state 2 sets the lock-on shoulder 0x8c1488b0:
+             * from 0 to 1 (0x8c036b88), from 1 to 0 if ctx+0x338 == 1 else 1
+             * (0x8c036c72) -- so by default the lock camera sits on the
+             * plain aim camera's (-30) side.  HH_LOCK_SIDE_OLD=1 = keep. */
+            static int lso = -1;
+            if (lso < 0) { const char *e = getenv("HH_LOCK_SIDE_OLD"); lso = (e && e[0] == '1'); }
+            if (!lso) g_lock_side = (was == 1 && hero_wall_side() == 1) ? 0 : 1;
             /* 1 -> 2: FUN_8c032cbc(4, 0.4 / 0.2 / 0.3 / 0.2); 0 -> 2 with
              * slot 8 requested goes through the mode-14 transition camera
              * (slot 3, FUN_8c0348a0) -- the same glide stands in for it;

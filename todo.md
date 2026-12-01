@@ -75093,3 +75093,8 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - 0x8c23fc78 ist die Gier des **letzten** `FUN_8c098b88`-Aufrufs (Blickwinkelrechnung, Ziel 0x8c23fc74). Dieselbe Adresse liest auch der Motorrad-Rollwinkel (1381).
 - Im Port liegt die Blickgier der Zielkamera hinter Jack bei Heldengier + π (gemessen: 2,49 gegen −0,63). Wörtlich übertragen fiele die Sperre also sofort. `game_main.c` merkt aber an, dass die Port-Kameragier gleich DC-Gier + π ist (708). Welche Konvention `goal_rot` in `camera_script.c` trägt, ist damit nicht belegt.
 - Nächster Schritt, falls gewünscht: `look_at_euler` gegen `FUN_8c098b88` roh vergleichen, dann die Regel bauen.
+- **Nachtrag (1482), Konvention geklärt, Regel bleibt offen:**
+  - `FUN_8c098b88` rechnet die Gier wie `look_at_euler` im Port: d = Ziel − Auge, atan2(dx, dz), bei dz = 0 ±π/2.
+  - Der ROM-Kegeltest `FUN_8c10dad4` rechnet `L − ctx+0x88 + π` (fsub 0x8c10dc60, π 0x8c10dc62, fadd 0x8c10dc66). ctx+0x88 ist also die Objektgier, und der Blick nach vorn liegt auch im ROM bei ctx+0x88 + π.
+  - Zugleich schreibt die Zielwertung selbst nach 0x8c23fc74 (`FUN_8c098b88(0x8c23fc74, Auge, Satz)`, 0x8c10dc46). Wenn die Kamera ihren Kopf rechnet, ist 0x8c23fc78 also die Gier des zuletzt gewerteten Satzes oder des letzten Kamerablicks, je nach Aufrufreihenfolge.
+  - Wörtlich gelesen fiele die Sperre bei einem Ziel vor Jack sofort (Abstand ≈ π). Bevor die Regel gebaut wird, ist live zu klären, ob die Kamera im Original nach Zielverlust (Gegner tot) noch kurz auf dem alten Ziel bleibt.

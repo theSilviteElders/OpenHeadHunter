@@ -75364,3 +75364,14 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
     - Argumente also (4, x, z). In derselben Schreibweise lauten die cd2-Konstanten (8,0,0) und (7,0,0); der Unterbefehl steht vorn.
     - DECOY ruft also **Unterbefehl 4** (Abstandsprüfung mit Phasenzeitgeber), nicht 0.
   - **Ergebnis:** Auf cd1 setzt nichts die Kameraflagge 0x1000. FUN_8c035080 und die Kamerahälfte von API[357] sind vollständig cd2 → ungebaut, begründet.
+
+## (1498) Kameraflaggen-Abgleich FUN_8c036f40 ↔ Port: einzige Lücke 0x8 ist unerreichbar
+
+- **ROM-Flaggenprüfungen in FUN_8c036f40** (Scan 0x8c036f40..0x8c037f24): 0x200, 0x20, 0x40, **0x8**, 0x80, 0x100, 0x400, 0x800, 0x1000, 0x4, 0x1.
+- Der Port deckt alle außer 0x8 ab. 0x800 ist der Schwenk (1487)–(1496), 0x1000 ist cd2 (1497).
+- **Flagge 0x8** (0x8c037050..0x8c037092): Ziel +0x148 = Versatz +0xc0 × Heldenmatrix (FUN_8c09b2e8, Becken), Zielgier +0x158 = ctx+0x88 + π. Eine an Jack hängende Kamera.
+  - Sie gehört zu CAMS-Typ 5 (`mode_flags`: 5 → 0x008).
+  - Typ 5 kommt in keinem .AGD vor (Zählung bei Zeile 68255: Typen 1/2/3/4/7/8).
+  - Den Konstruktor API[124] (FUN_8c0326fc mit beliebigem Modus) ruft kein Skript (`tools/api_corpus_calls.py 124`: 0).
+  - **Unerreichbar → ungebaut, begründet.**
+- Ebenfalls geprüft: Der Eintritt in Zustand 2 mit Ziel (0x8c036b96..0x8c036bae) ruft FUN_8c0324f4/FUN_8c032540 mit den Werten, die diese Setzer selbst in 0x8c2055f0/f4/0x8c205604/08 ablegen. Wirkungslos.

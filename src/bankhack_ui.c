@@ -342,7 +342,15 @@ static void centered(const char *font, int x, int y, unsigned argb, const char *
  * Position + (x, -y), Modell-y nach unten (697).  `skip` laesst es weg. */
 void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip)
 {
-    if (skip || !m || m->ngroups <= 0) return;
+    if (skip) return;
+    hud_model_2d_scaled(m, px, py, 1.0f, argb);
+}
+
+/* (1477) dasselbe mit dem Massstab, den FUN_8c0c57ec in fr4 bekommt
+ * (Modell-Ecken * Massstab, um den Modellursprung) */
+void hud_model_2d_scaled(const HudSpriteGroups *m, float px, float py, float k, unsigned argb)
+{
+    if (!m || m->ngroups <= 0) return;
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
     float ox, oy, sc;                     /* dasselbe Raster wie centered() */
@@ -365,7 +373,7 @@ void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, i
                        (unsigned char)(v->b * (argb & 0xff) / 255),
                        (unsigned char)(v->a * (argb >> 24) / 255));
             glTexCoord2f(v->u, v->v);
-            glVertex2f(ox + (320.0f + px + v->x) * sc, oy + (240.0f + py - v->y) * sc);
+            glVertex2f(ox + (320.0f + px + k * v->x) * sc, oy + (240.0f + py - k * v->y) * sc);
         }
         glEnd();
     }

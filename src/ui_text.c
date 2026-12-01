@@ -336,6 +336,19 @@ void ui_text_reset_subtitle_origin(void)
     g_sub_org[1] = g_sub_target[1] = 410.0f;
 }
 
+/* (1477) The subtitle clock.  The DC runs it off the hardware timer
+ * (FUN_8c0e4006: _syTmrGetCount, (1472)), so normal play uses wall time.
+ * Under HH_FIXED_DT every other clock is game time, and a wall-clock
+ * subtitle made headless captures depend on machine load (the S22_GS radio
+ * line in tools/refshots.py): there, count displayed frames instead. */
+static uint32_t sub_clock_ms(void)
+{
+    static int fixed = -1;
+    if (fixed < 0) { const char *e = getenv("HH_FIXED_DT"); fixed = (e && atoi(e) > 0) ? atoi(e) : 0; }
+    if (fixed) return (uint32_t)((unsigned long long)kmyGetFrameCount() * 1000ull / (unsigned)fixed);
+    return SDL_GetTicks();
+}
+
 static void draw_subtitle_track(int vw, int vh)
 {
     if (!g_track || !g_subtitles_enabled) return;
@@ -345,7 +358,7 @@ static void draw_subtitle_track(int vw, int vh)
     for (int a = 0; a < 2; a++)
         g_sub_org[a] += (g_sub_target[a] - g_sub_org[a]) * 0.25f;
 
-    int elapsed = (int)((SDL_GetTicks() - g_track_start) / 1000u);
+    int elapsed = (int)((sub_clock_ms() - g_track_start) / 1000u);
     int first = 0, lines = 0;
     int r = txt_subtitle_at(g_track, elapsed, &first, &lines);
     if (r < 0) { g_track = NULL; return; }   /* FUN_8c0e3fb8 */
@@ -684,7 +697,7 @@ void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track)
     g_track = (const TxtSubtitleTrack *)track;
     /* FUN_8c0e3dd8 samples the timer here, not at load time -- the clock runs
      * from activation, which is why the same track can be replayed. */
-    g_track_start = SDL_GetTicks();
+    g_track_start = sub_clock_ms();
 }
 
 void ui_text_stop_subtitle_track(void) { g_track = NULL; }

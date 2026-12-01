@@ -13,6 +13,9 @@
 #include "ui_text.h"
 #include "kamui2.h"
 #include "locale.h"
+#include "hud_sprite.h"
+#include "hud_space.h"
+#include "indicator.h"
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -234,6 +237,80 @@ static void tick(float dt)
     s_t0 = s_now - 5.0f;                                 /* 0x8c0ae87c: the fade-out starts now */
 }
 
+/* (1477) The wheel as FUN_8c0ae260 draws it (0x8c0aeac0..0x8c0aef5c, read
+ * raw).  Seven models from the name table 0x8c151af8, each through
+ * FUN_8c0c57ec at a centre-relative position (y down), per-model alpha
+ * byte +4 set every frame; S = the open/close slide (0 -> 1 in 0.2 s, back
+ * after 5 s: literals 0.2 / 5 / -5 at 0x8c0ae99c..a4).  Then up to three
+ * item icons (IndicatorItem 0x8c243ed8, TEXA frame = id) at
+ * x = -160 + 67*S*(k-1), y 160, alpha 255 until 5 s, then -1275/s
+ * (0x8c0ae5a0..d0), and the centre item's name in Font_EstileSmall centred
+ * on (160, 360), colour alpha*0x01010101 (FUN_8c0e9168).
+ * Not built: the arrows' brief brightening on a press (0x8c25b098..a0,
+ * -10 per frame) -- they stay at 0xffa0a0a0. */
+typedef struct { const char *name; HudSpriteGroups g; int ok; } QsModel;
+static QsModel s_mod[7] = {
+    { .name = "QUICKSELECT_BG2" }, { .name = "QUICKSELECT_FRAME_GLOW" }, { .name = "QUICKSELECT_BG1" },
+    { .name = "QUICKSELECT_FRAME_BLACK" }, { .name = "QUICKSELECT_ARROW_LEFT" },
+    { .name = "QUICKSELECT_ARROW_RIGHT" }, { .name = "QUICKSELECT_ARROW_DOWN" },
+};
+enum { QM_BG2, QM_GLOW, QM_BG1, QM_BLACK, QM_LEFT, QM_RIGHT, QM_DOWN };
+
+static int gfx_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_QUICK_GFX_OLD"); o = (e && e[0] == '1'); }
+    return o;
+}
+
+static void overlay_rom(float t)
+{
+    static int loaded = 0;
+    if (!loaded) {
+        loaded = 1;
+        for (int i = 0; i < 7; i++) {
+            s_mod[i].ok = hud_sprite_load_groups(&s_mod[i].g, s_mod[i].name);
+            if (trace()) fprintf(stderr, "[quick] model %s: %s\n", s_mod[i].name, s_mod[i].ok ? "ok" : "MISSING");
+        }
+    }
+    float S = t < 0.2f ? t * 5.0f : t <= 5.0f ? 1.0f : 1.0f - (t - 5.0f) * 5.0f;
+    if (S < 0.0f) S = 0.0f;
+    if (S > 1.0f) S = 1.0f;
+    const float d = 67.0f * S;
+    /* back to front, as the ROM calls them */
+    hud_model_2d_scaled(&s_mod[QM_BG2].g,   -160.0f,     160.0f, 1.0f,  0xbeffffffu);
+    hud_model_2d_scaled(&s_mod[QM_GLOW].g,  -160.0f,     149.0f, 1.05f, 0xffffffffu);
+    hud_model_2d_scaled(&s_mod[QM_BG1].g,   -160.0f - d, 157.0f, 1.0f,  0x7fffffffu);
+    hud_model_2d_scaled(&s_mod[QM_BLACK].g, -160.0f - d, 150.0f, 1.0f,  0xffffffffu);
+    hud_model_2d_scaled(&s_mod[QM_BG1].g,   -160.0f + d, 157.0f, 1.0f,  0x7fffffffu);
+    hud_model_2d_scaled(&s_mod[QM_BLACK].g, -160.0f + d, 150.0f, 1.0f,  0xffffffffu);
+    hud_model_2d_scaled(&s_mod[QM_LEFT].g,  -198.0f - d, 160.0f, 1.0f,  0xffa0a0a0u);
+    hud_model_2d_scaled(&s_mod[QM_RIGHT].g, -122.0f + d, 160.0f, 1.0f,  0xffa0a0a0u);
+    hud_model_2d_scaled(&s_mod[QM_DOWN].g,  -160.0f,     190.0f, 1.0f,  0xffa0a0a0u);
+
+    float ia = t <= 5.0f ? 255.0f : 255.0f - (t - 5.0f) * 1275.0f;
+    if (ia < 0.0f) ia = 0.0f;
+    for (int k = 0; k < 3; k++) {
+        int i = s_cursor + k - 1;
+        if (s_n >= 3) i = ((i % s_n) + s_n) % s_n;
+        else if (i < 0 || i >= s_n) continue;
+        indicator_draw_item_icon(s_list[i], -160.0f + d * (float)(k - 1), 160.0f, (int)ia);
+    }
+    const Font2DFont *f = ui_text_font("Font_EstileSmall");
+    if (!f) f = ui_text_font("Font_menu");
+    if (!f) return;
+    const char *nm = locale_inventory_row(s_list[s_cursor]);
+    if (!nm || !*nm) nm = inventory_item_name(s_list[s_cursor]);
+    if (!nm) return;
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sx, sy, hox, hoy;
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
+    float w = font2d_text_width(f, nm, sy);
+    unsigned char c = (unsigned char)ia;
+    font2d_draw(f, hox + 160.0f * sx - w * 0.5f, hoy + 360.0f * sy, sy, c, c, c, c, nm);
+}
+
 static void overlay(void)
 {
     s_calls++;
@@ -241,6 +318,7 @@ static void overlay(void)
     tick(projectile_last_dt());
     if (!s_open || !s_n) return;
     float t = s_now - s_t0;
+    if (!gfx_old()) { overlay_rom(t); return; }
     float a = t < 0.2f ? t * 1275.0f : t <= 5.0f ? 255.0f : (5.2f - t) * 1275.0f;
     if (a < 0.0f) a = 0.0f;
     if (a > 255.0f) a = 255.0f;

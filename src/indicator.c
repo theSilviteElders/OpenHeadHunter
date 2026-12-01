@@ -297,6 +297,36 @@ static void indicator_overlay(void)
     glMatrixMode(GL_MODELVIEW);
 }
 
+/* (1477) The quick-select wheel's item icon: FUN_8c0ae260 draws the same
+ * IndicatorItem widget (0x8c243ed8) through FUN_8c0c5ce4 with the item id as
+ * its TEXA frame.  (x, y) are centre-relative DC units, y down, like
+ * FUN_8c0c57ec's positions. */
+void indicator_draw_item_icon(int id, float x, float y, int alpha)
+{
+    if (id <= 0 || alpha <= 0) return;
+    if (!g_sprites_tried) {
+        g_sprites_tried = 1;
+        hud_sprite_load(&g_item, "INDICATORITEM");
+    }
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sx, sy, hox, hoy;
+    hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    if (alpha > 255) alpha = 255;
+    hud_sprite_draw_frame(&g_item, hox + (320.0f + x) * sx, hoy + (240.0f + y) * sy, sy,
+                          ((unsigned)alpha << 24) | 0x00FFFFFFu, id, NULL);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
 void indicator_init(void)
 {
     if (!g_ready) indicator_reset();

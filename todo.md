@@ -74943,3 +74943,41 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - Alle Modelle liegen unter `HEADHUNTER/OBJECT/INTERFACE/QUICKMENU/`, die Texturen `QUICKSELECT_ARROW/GLOW.PVR` unter `TEXTURE/INTERFACE/QUICKMENU/`.
 - **Nächster Schritt (Bau):** Lagen, Skalen und Alpha je Modell aus `FUN_8c0ae260` (Ghidra-Zeilen 600..890, FPU, roh heben) und den Symbolrahmen aus `_DAT_8c243ed8`. Danach `quick_select.c` über `hud_sprite` zeichnen.
 - Gebaut nur die Sonde `HH_INV_TRACE`. Regression nicht nötig (reine Ausgabe).
+
+## (1477) Steuerkreuz-Rad mit der Grafik des ROM (FUN_8c0ae260); Untertitel-Uhr unter HH_FIXED_DT nach Spielzeit
+
+**ROM**, roh gelesen 0x8c0aeac0..0x8c0aef5c (Ghidra ist hier wegen der FPU-Modusschalter unbrauchbar):
+- **Modelle:** sieben 2D-Modelle aus der Namentabelle 0x8c151af8, je über `FUN_8c0c57ec(Modell, &(x, y, z), Maßstab fr4)`. Lagen sind mittenbezogen, y nach unten. Das Alpha-Byte +4 wird jedes Bild gesetzt.
+
+  | Modell | x | y | z | Maßstab | Alpha |
+  |---|---|---|---|---|---|
+  | bg2 | −160 | 160 | 1,2 | 1 | 0xbe |
+  | frame_glow | −160 | 149 | 1,11 | 1,05 | 0xff |
+  | bg1 (×2) | −160 ∓ 67·S | 157 | 1,12 | 1 | 0x7f |
+  | frame_black (×2) | −160 ∓ 67·S | 150 | 1,115 | 1 | 0xff |
+  | arrow_left | −198 − 67·S | 160 | 1,11 | 1 | 0xff, Farbe 0xffa0a0a0 |
+  | arrow_right | −122 + 67·S | 160 | 1,11 | 1 | 0xff, Farbe 0xffa0a0a0 |
+  | arrow_down | −160 | 190 | 1,111 | 1 | 0xff, Farbe 0xffa0a0a0 |
+
+  - Die erste Lage des unteren Pfeils (−180, 187) wird ohne Zweig sofort überschrieben.
+  - S = Öffnen/Schließen: in 0,2 s auf 1, ab 5 s in 0,2 s zurück (Literale 0,2/5/−5 bei 0x8c0ae99c..a4).
+- **Symbole:** k = 0..2, Eintrag `Cursor + k − 1` (Cursor 0x8c25b080). Ab 3 Einträgen läuft der Index rund herum, darunter nur gültige Indizes.
+  - Gezeichnet über IndicatorItem (0x8c243ed8), TEXA-Bild = Id, über `FUN_8c0c5ce4` bei (−160 + 67·S·(k − 1), 160, 1,04).
+  - Alpha 0x8c151af4: 255, nach 5 s 255 − (t − 5)·1275 (0x8c0ae5a0..d0).
+- **Name:** nur der Eintrag in der Mitte, `FUN_8c0e9168("Font_EstileSmall", 160, 360, a·0x01010101, Name)`, um x zentriert (`x − Breite/2`, 0x8c0e9168 Zeile 84).
+
+**Port vorher:** nur Text, drei Namen in `Font_menu` rechtsbündig bei x ≈ 560. Das war die Beschwerde „zeigt nur den Schriftzug“ aus der Spielsitzung vom 2026-11-28; der Bestand stimmte ja (1476).
+
+**Gebaut:**
+- `quick_select.c` `overlay_rom()` nach der Tabelle oben. `HH_QUICK_GFX_OLD=1` = alt.
+- `bankhack_ui.c` hat neu `hud_model_2d_scaled()`; `hud_model_2d` ruft es mit Maßstab 1, die Ausgabe ist gleich.
+- `indicator.c` hat neu `indicator_draw_item_icon()`.
+- Nicht gebaut: das kurze Aufhellen der Pfeile beim Drücken (0x8c25b098..a0, −10 je Bild).
+
+**Untertitel-Uhr:** Unter `HH_FIXED_DT` zählt `ui_text.c` die Untertitelzeit jetzt nach angezeigten Bildern (`sub_clock_ms`). Normal bleibt es die Wanduhr wie im ROM (1472).
+- Anlass: Das S22_GS-Referenzbild (Funkspruch) hing von der Rechnerlast ab. Nach der Änderung ist es in zwei Einzelläufen und in einer Vollaufnahme mit 3 parallelen Läufen pixelgleich.
+
+**Messung:**
+- S05_LAB, `HH_QUICK_ITEMS="2,9,56" HH_QUICK_TEST="400:u"`, Bild 460: Das Rad steht unten links. In der Mitte der Rahmen mit Glühen und dem Pistolensymbol, rechts der Stimulator, Pfeile links/rechts/unten, darüber „STIMULATOR AUTOMATIC“ (`docs/quickselect_1477.png`, lokal; links alt). Mit 2 Einträgen bleibt das linke Feld leer, wie im ROM.
+- `tools/refshots.py` gegen (1471): 10 von 11 Bildern pixelgleich. Abweichend ist nur S22_GS, wegen der Untertitelzeile (jetzt nach Spielzeit). Neue Basis `.claude/work/ref_1477b`.
+- Regression 11/15/27: err=0.

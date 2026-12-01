@@ -54,6 +54,7 @@
 
 /* Installs the per-frame hook. Idempotent. */
 void indicator_init(void);
+void indicator_draw_item_icon(int id, float x, float y, int alpha);   /* (1477) */
 void indicator_shutdown(void);
 
 /* FUN_8c081874: every slot free, every id unmapped. */

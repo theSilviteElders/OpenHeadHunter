@@ -155,6 +155,7 @@ void hud_sprite_free_groups(HudSpriteGroups *g);
  * y up (697); `skip` draws nothing.  Lives in bankhack_ui.c; (1323) the bomb
  * timer uses it too.  Only from inside an overlay hook. */
 void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip);
+void hud_model_2d_scaled(const HudSpriteGroups *m, float px, float py, float k, unsigned argb);
 
 /* (1464) Set the sampling of the texture bound right now from a surface's
  * FILT tag (1 = BILI, 0 = point, the default without a tag -- (737)).  The

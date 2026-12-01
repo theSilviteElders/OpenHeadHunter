@@ -74917,3 +74917,15 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Neu:** Jack geht ins Zimmer, aber eine helle Fläche dicht vor der Kamera verdeckt die linke Bildhälfte, wohl der Türflügel. Die Kamerakollision prüft nur die `_cam`-Schicht, Türen gehören nicht dazu.
 - Ob die DC-Kamera gegen Türflügel prüft, ist nicht gelesen.
 - Bild `docs/door05_1474.png` (lokal). In `gemeinsam.md` als Prüfpunkt für die nächste Spielsitzung vermerkt. Kein Code geändert.
+
+## (1475) Schnellauswahl (Spielsitzung 2026-11-28): ROM-Bedingung gelesen, Ursache im Port noch offen
+
+- **ROM:** `FUN_8c0ae260` nimmt einen Eintrag der Liste 0x8c151aa4 (Jack) bzw. 0x8c151ad4 (Angela) ins Rad, wenn drei Dinge gelten:
+  - ein Platz in `*0x8c246340` (256 × 8 Byte: Id, Bestand) trägt die Id;
+  - sein Bestand ist ≠ 0;
+  - die Verfügbarkeitsflagge in 0x8c14db04 + Id·0x80 ist gesetzt.
+  - `quick_select.c` prüft dasselbe.
+- **`MAINMENU/NEWGAME.ASB`** schreibt Jack die Pistole „Stimulator Automatic“ (Id 2) mit **Bestand 1** gut (`API[243](0)`, `API[311](2, 1)`), dazu Id 79 × 1000 und die Sonnenbrille (90); danach `API[319](2)`. Id 2 ist kein Munitionsplatz (Munition = 0x4f..0x53).
+  - Im Original steht die Pistole damit im Rad.
+- **Offen:** Warum der Port nach „Neues Spiel“ Bestand 0 meldete. Verdacht: einer der `inventory_reset()`-Aufrufe in `asb_vm.c` (1475..1693) beim Levelwechsel nach S05_LAB, oder ein Inventar, das nicht je Figur geführt wird (`API[243]`).
+  - Nächster Schritt: den Weg Hauptmenü → Neues Spiel → S05_LAB kopflos durchlaufen und `inventory_count(2)` nach jedem Reset drucken.

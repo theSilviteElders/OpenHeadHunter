@@ -539,7 +539,25 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
             for (int i = 0; i < 3; i++) eye[i] += (G3[i] - eye[i]) * e;
         }
     }
+    const float yaw_tgt = rot[1];
     for (int i = 0; i < 3; i++) rot[i] = lerp_ang(s_sw_rot0[i], rot[i], t);
+    /* (1496) the yaw outside the end blend goes through FUN_8c032454 with
+     * the side 0x8c148858: in the swing's own sense, not the short way
+     * (0x8c034f48..0x8c034f68).  The orbit angle measured x->z turns the
+     * look yaw (atan2(dx, dz)) the other way.  HH_CAM_SWING_YAW_OLD=1 = short. */
+    {
+        static int yo = -1;
+        if (yo < 0) { const char *ev = getenv("HH_CAM_SWING_YAW_OLD"); yo = (ev && ev[0] == '1'); }
+        float b = fabsf(ang) < 0.001f ? 1.0f : 0.17453f / fabsf(ang);
+        if (!yo && b < 1.0f && t <= 1.0f - b) {
+            float d = yaw_tgt - s_sw_rot0[1];
+            while (d >  3.14159265f) d -= 6.2831853f;
+            while (d < -3.14159265f) d += 6.2831853f;
+            if (ang > 0.0f && d > 0.0f) d -= 6.2831853f;   /* the yaw must turn by -ang */
+            if (ang < 0.0f && d < 0.0f) d += 6.2831853f;
+            rot[1] = s_sw_rot0[1] + d * t;
+        }
+    }
     /* (1492) the type-14 camera's own pass (0x8c03735a..0x8c0373d8): D =
      * |eye - hero feet| (FUN_8c011526, ctx+0x50), S = eye + D * view axis
      * (FUN_8c09ae84, row 2 = forward), _cam mode 2 / mask 0x80 S -> eye; a hit

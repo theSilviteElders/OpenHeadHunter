@@ -75134,3 +75134,7 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Aber Bild 800 ist schwarz**, nur die Zielmarke ist zu sehen. Vom Ziel zum neuen Auge melden `_cam` (beide Modi, zweiseitig) und `_dec` **keinen** Treffer. Die Kamera steht also hinter einer Fläche, die in keiner Kollisionsebene liegt. Die Prüfung des ROM würde dasselbe durchlassen.
 - **Offen:** ob das Original an dieser Stelle auch schwarz zeigt. Wenn nicht, fehlt dem Port eine Kollisionsfläche, oder die Kamera prüft noch etwas anderes (Nahschnitt, `FUN_8c037f24`). Noch nicht in gemeinsam.md, weil die Stelle konstruiert ist.
 - Die Sonde war nur lokal und ist zurückgenommen; der Code ist unverändert seit (1484).
+- **Nachtrag (1485), lokale Sonde vom Auge (−13315, 196, 532) aus:**
+  - Messwerte: +x trifft in 95 (`_cam` t 0,158 / `_dec` 0,164), −x in 104, +z in 326, nach oben in 527 (nur `_cam`), nach unten 600 lang **nichts**.
+  - Das Auge steckt also in einem etwa 200 breiten Kasten ohne Boden in der Kollision, sehr wahrscheinlich im Container. Dessen dem Ziel zugewandte Stirnseite fehlt in `_cam` und in `_dec`; die Linie Ziel → Auge kommt durch sie hinein.
+  - Visuell ist die Seite geschlossen, darum das Schwarzbild. Mit denselben Daten ließe das ROM die Kamera genauso hinein. Die Sonde ist zurückgenommen.

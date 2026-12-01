@@ -75357,3 +75357,7 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Er verteilt über 0x8c2055e0 (Fälle 0..3, Glättung 0,15), den Modus aus FUN_8c03550c (todo Zeile 573: 0 = ?, 1 = Einfang-Sequenz, 2 = Gegner-/Boss-Fokus).
 - Im Port fehlt die Kamerahälfte von API[357] (`enter_captured_camera_sequence`, Platz 0 mit 0x1000).
 - `tools/api_corpus_calls.py 357`: **1 Aufruf in 1 Skript, 0 auf cd1** → außerhalb des Rahmens (cd2). Die anderen Setzer von FUN_8c03550c (FUN_8c0b3f6c Modus 0, FUN_8c06176c Modus 2 = Gegner 0) sind nicht auf cd1-Erreichbarkeit geprüft. Das wäre der nächste Schritt, falls der Boss-Fokus auf cd1 vorkommt.
+- **Nachtrag (1497), cd1-Erreichbarkeit der übrigen 0x1000-Setzer:**
+  - FUN_8c06176c (Modus 2, Gegner-Fokus) ist gesperrt durch 0x8c2355ac. Dessen Setzer 0x8c05f24e liegt in FUN_8c05ef98, dem Konstruktor von „Enemies\Adam2“ → cd2.
+  - FUN_8c0b3f6c (Modus 0) ist die Bosskampf-Regie von API[590], Unterbefehl 0. API[590] hat auf cd1 einen Aufruf, in DECOY.ASB, mit **berechneten** Argumenten (`tools/api_num_args.py 590`: 68 Stellen ohne Konstanten = Archivkopien von DECOY; die Konstanten (8,0,0)/(7,0,0) stammen aus SXX_SHIP_DECK_BOSS, cd2).
+  - **Nächster Schritt:** den Unterbefehl in DECOY.ASB mit `inspect_asb.py` lesen. Nur bei 0 würde auf cd1 der Kameramodus 0 mit Flagge 0x1000 geschaltet; sonst ist die ganze 0x1000-Kamera cd2.

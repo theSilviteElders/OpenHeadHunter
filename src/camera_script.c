@@ -459,7 +459,9 @@ void camera_script_register(const AgdCamera *c)
  * (FUN_8c0345c4 -> FUN_8c034654(8)) only; the 0 -> 2 path still glides.
  * HH_CAM_SWING_OLD=1 = the old glide. */
 static int   s_sw_on, s_sw_init, s_sw_slot = 8;
-static float s_sw_fixed;   /* (1490) > 0: fixed length in DC frames (FUN_8c034654 with r4 != 8/3) */
+static float s_sw_fixed;
+static int   s_sw_sign;   /* (1493) 0x8c148858 */
+static float s_sw_last_eye[3], s_sw_last_rot[3];   /* (1490) > 0: fixed length in DC frames (FUN_8c034654 with r4 != 8/3) */
 static float s_sw_t, s_sw_step, s_sw_eye0[3], s_sw_rot0[3];
 static int cam_swing_enabled(void)
 {
@@ -484,8 +486,25 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
     float r0 = sqrtf(a0x * a0x + a0z * a0z), r1 = sqrtf(a1x * a1x + a1z * a1z);
     if (r0 < 1e-3f || r1 < 1e-3f) { s_sw_on = 0; return; }
     float ang = atan2f(a0x * a1z - a0z * a1x, a0x * a1x + a0z * a1z);   /* signed, the cross-product side */
+    /* (1493) 0x8c034a96..0x8c034abc: the side flips -> FUN_8c034654(3)
+     * restarts the swing from where the camera is now (angle-based length) */
+    if (s_sw_init && ((ang < 0.0f) ? -1 : 1) != s_sw_sign && fabsf(ang) > 0.001f) {
+        static int ro = -1;
+        if (ro < 0) { const char *e = getenv("HH_CAM_SWING_RESTART_OLD"); ro = (e && e[0] == '1'); }
+        if (!ro) {
+            memcpy(s_sw_eye0, s_sw_last_eye, sizeof(s_sw_eye0));
+            memcpy(s_sw_rot0, s_sw_last_rot, sizeof(s_sw_rot0));
+            s_sw_init = 0; s_sw_t = 0.0f; s_sw_fixed = 0.0f;
+            if (getenv("HH_CAMSCRIPT_TRACE")) fprintf(stderr, "[camscript] swing: side flipped, restart\n");
+            a0x = s_sw_eye0[0] - H[0]; a0z = s_sw_eye0[2] - H[2];
+            r0 = sqrtf(a0x * a0x + a0z * a0z);
+            if (r0 < 1e-3f) { s_sw_on = 0; return; }
+            ang = atan2f(a0x * a1z - a0z * a1x, a0x * a1x + a0z * a1z);
+        }
+    }
     if (!s_sw_init) {
         s_sw_init = 1;
+        s_sw_sign = (ang < 0.0f) ? -1 : 1;
         s_sw_step = 1.0f / (s_sw_fixed > 0.0f ? s_sw_fixed : 5.0f + 10.0f * fabsf(ang) / 3.14159265f);
         if (getenv("HH_CAMSCRIPT_TRACE"))
             fprintf(stderr, "[camscript] swing: %.0f deg over %.1f frames\n", ang * 57.29578f, 1.0f / s_sw_step);
@@ -519,6 +538,8 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
             memcpy(eye, h.point, sizeof(float) * 3);
         }
     }
+    memcpy(s_sw_last_eye, eye, sizeof(s_sw_last_eye));
+    memcpy(s_sw_last_rot, rot, sizeof(s_sw_last_rot));
 }
 
 int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_rad)

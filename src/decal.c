@@ -261,6 +261,18 @@ void decal_draw(void)
     glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_CURRENT_BIT | GL_POLYGON_BIT);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, tex);
+    {   /* (1465) FUN_8c0549d4 hands the header builder the surface word 0x40
+         * (`auStack_1c[0] = 0x40`, like the font drawers (1463)): filter
+         * bits clear = POINT sampling, bit 0x40 = NFOG.  HH_DECAL_FILTER_OLD=1
+         * = old (texture default bilinear, fog state as left). */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_DECAL_FILTER_OLD"); old = (e && e[0] == '1'); }
+        if (!old) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glDisable(GL_FOG);
+        }
+    }
     glDisable(GL_LIGHTING);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);

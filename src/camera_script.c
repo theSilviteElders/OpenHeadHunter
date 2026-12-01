@@ -503,6 +503,7 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
 int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_rad)
 {
     if (camera_slot_get_active() != 8 || !g_cs[8].used) return 0;
+    if (s_sw_on && cam_swing_enabled()) return 0;   /* (1489) FUN_8c0345c4: not while slot 3 is live */
     if (cam_swing_enabled() && g_prev_eye_valid) {
         memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
         memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
@@ -989,6 +990,10 @@ static int effective_slot(int sel)
              * 0 -> 2 otherwise is FUN_8c032a72(4), a cut */
             /* (1488) 0 -> 2 with slot 8: 0x8c036bc6..0x8c036be6 steps the aim
              * camera, 0x8c148850 = 4, FUN_8c034654(8) -- the swing, to slot 4 */
+            /* (1489) the DC skips this while the transition camera (0x8c2051dc
+             * = table entry 3) is live and stays on it; the port's slot
+             * switch is immediate, so a new swing from the current eye is the
+             * closer stand-in (a skip would be a hard cut here) */
             if (was == 0 && sel == 8 && cam_swing_enabled() && g_prev_eye_valid) {
                 memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
                 memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));

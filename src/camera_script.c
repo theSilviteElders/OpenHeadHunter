@@ -458,7 +458,7 @@ void camera_script_register(const AgdCamera *c)
  * per axis; t += G / (5 + 10 * |angle| / pi).  Built for the camera button
  * (FUN_8c0345c4 -> FUN_8c034654(8)) only; the 0 -> 2 path still glides.
  * HH_CAM_SWING_OLD=1 = the old glide. */
-static int   s_sw_on, s_sw_init;
+static int   s_sw_on, s_sw_init, s_sw_slot = 8;
 static float s_sw_t, s_sw_step, s_sw_eye0[3], s_sw_rot0[3];
 static int cam_swing_enabled(void)
 {
@@ -506,7 +506,7 @@ int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_
     if (cam_swing_enabled() && g_prev_eye_valid) {
         memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
         memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
-        s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f;
+        s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 8;
     }
     camera_script_init_behind(angle_rad, hero_pos, hero_yaw);
     if (getenv("HH_CAMSCRIPT_TRACE"))
@@ -987,7 +987,13 @@ static int effective_slot(int sel)
              * slot 8 requested goes through the mode-14 transition camera
              * (slot 3, FUN_8c0348a0) -- the same glide stands in for it;
              * 0 -> 2 otherwise is FUN_8c032a72(4), a cut */
-            if (was == 1 || sel == 8) camera_script_blend(4, 0.4f, 0.2f, 0.3f, 0.2f);
+            /* (1488) 0 -> 2 with slot 8: 0x8c036bc6..0x8c036be6 steps the aim
+             * camera, 0x8c148850 = 4, FUN_8c034654(8) -- the swing, to slot 4 */
+            if (was == 0 && sel == 8 && cam_swing_enabled() && g_prev_eye_valid) {
+                memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
+                memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
+                s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 4;
+            } else if (was == 1 || sel == 8) camera_script_blend(4, 0.4f, 0.2f, 0.3f, 0.2f);
         }
         else if (was == 1) camera_script_blend(sel, 1.0f, 0.6f, 1.0f, 0.6f);
         /* 2 -> 0 is FUN_8c032a72(sel): a cut */
@@ -1218,6 +1224,9 @@ int camera_script_frame(float dt, const float hero_pos[3],
     static int dc_cond = -1;
     if (dc_cond < 0) { const char *e = getenv("HH_CAMCOL_DC"); dc_cond = !(e && e[0] == '0'); }
     int common = dc_cond ? (k->flags & 0x80) != 0 : (!(k->flags & 0x80) && !(k->flags & 0x800));
+    /* (1488) during the swing the DC's active camera is slot 3 (mode 14),
+     * so the target slot's own common pass does not run */
+    if (s_sw_on && slot == s_sw_slot) common = 0;
     if (camcol && common) {
         float a[3] = { hero_pos[0], hero_pos[1] + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
@@ -1238,7 +1247,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     }
     memcpy(out_eye, k->eye, sizeof(float) * 3);
     memcpy(out_rot, k->rot, sizeof(float) * 3);
-    if (slot == 8 && s_sw_on) { cam_swing_apply(hero_pos, k->goal, k->goal_rot, out_eye, out_rot); if (s_sw_on) { memcpy(k->eye, out_eye, sizeof(k->eye)); memcpy(k->lim, out_eye, sizeof(k->lim)); memcpy(k->rot, out_rot, sizeof(k->rot)); memcpy(k->lim_rot, out_rot, sizeof(k->lim_rot)); } }   /* (1487) */
+    if (s_sw_on && slot == s_sw_slot) { cam_swing_apply(hero_pos, k->goal, k->goal_rot, out_eye, out_rot); if (s_sw_on) { memcpy(k->eye, out_eye, sizeof(k->eye)); memcpy(k->lim, out_eye, sizeof(k->lim)); memcpy(k->rot, out_rot, sizeof(k->rot)); memcpy(k->lim_rot, out_rot, sizeof(k->lim_rot)); } }   /* (1487) */
     camera_script_note_eye(k->eye);
     memcpy(g_prev_rot, k->rot, sizeof(g_prev_rot)); g_prev_rot_valid = 1;   /* (1328) */
     *out_fov_h = k->fov_h;

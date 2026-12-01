@@ -75101,7 +75101,7 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Belastungslauf (1482):** HQ_2, Aufbau aus (1481), dazu `HH_FIRE_TEST=1` und R 650..1500.
   - Jack schaltet auf Gegner 3 auf, schießt, und die Sperre fällt („lock-on -> none“).
   - Kein NaN. Nach dem Teleport sind die Augensprünge zwischen den ausgedünnten Spurzeilen höchstens 110: der Wechsel von der Aufschalt- zur normalen Zielkamera, geglättet.
-  - **Seite:** Beide Zweige gehen durch dieselbe Matrixumrechnung (`wall_cam_local` = FUN_8c09b2e8 mit der Heldenmatrix). Darum steht die Aufschaltkamera (+60 ohne Flagge) wie im ROM auf der anderen Schulter als die Vorgabe der normalen Zielkamera (−30 ohne Wandseite). Das passt zu den Bildern in (1481): ohne Jack links, mit Jack rechts.
+  - **[WIDERRUFEN in (1491)]** **Seite:** Beide Zweige gehen durch dieselbe Matrixumrechnung (`wall_cam_local` = FUN_8c09b2e8 mit der Heldenmatrix). Darum steht die Aufschaltkamera (+60 ohne Flagge) wie im ROM auf der anderen Schulter als die Vorgabe der normalen Zielkamera (−30 ohne Wandseite). Das passt zu den Bildern in (1481): ohne Jack links, mit Jack rechts.
 - **40°-Regel, weiter eingegrenzt (1482):**
   - ctx+0x388 ist die **Zielgier des Körpers** (hero_turn.h, 0x8c107064..), also dieselbe Konvention wie ctx+0x88. Der Strafe-Zweig der Regel ändert an der π-Frage nichts.
   - 0x8c23fc74 ist ein gemeinsamer Zwischenspeicher: **37 Aufrufstellen** rufen `FUN_8c098b88(0x8c23fc74, …)`, darunter Gegner-KI (0x8c054482, 0x8c058bb8..), Projektile (0x8c0d8794..), Motorrad (0x8c0f8e68), Zielwertung (0x8c10dc48) und die Kamera selbst.
@@ -75241,4 +75241,22 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 **Gemessen** (S05_LAB, `HH_HERO_GOTO=300:−8851:−4:385:0`, R 400..600):
 - Neu: „swing: −11 deg over 5.0 frames“. Der Blickwinkel um Jack läuft −11° → 0° über 10 Anzeigebilder, 4..6 Einheiten je Bild.
 - Kontrollarm: **Sprung von 264 Einheiten** im ersten Bild auf −80° (die alte Bandlage), danach Stillstand.
+- `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.
+
+## (1491) Schulter der Aufschaltkamera: Zustand 2 setzt 0x8c1488b0 beim Eintritt (meist 1 = −60); **berichtigt (1482)**
+
+**ROM:**
+- 0 → 2 (0x8c036b88): `mov #1` → 0x8c1488b0 = 1.
+- 1 → 2 (0x8c036c72): 0x8c1488b0 = (ctx+0x338 == 1) ? 0 : 1.
+- Dazu, falls ein Heldenziel besteht (ctx+0x290): FUN_8c0324f4/FUN_8c032540 mit den Werten 0x8c2055f0/f4 und 0x8c205604/08. Nicht gebaut.
+- Die Glättungen 0 → 1 / 2 → 1 (Platz 6, 0,5/0,3/0,5/0,3) und 1 → 2 (Platz 4, 0,4/0,2/0,3/0,2) stimmen im Port. 0 → 1 und 2 → 1 nullen außerdem 0x8c14886c/70 (ungelesen).
+
+**Port vorher:** `g_lock_side` begann bei 0, also s = +60: die andere Schulter als die normale Zielkamera (X = −30 ohne Wandseite).
+- Die Aussage im Belastungslauf-Nachtrag zu (1482), die Aufschaltkamera stehe „wie im ROM auf der anderen Schulter“, war **falsch**. Sie stützte sich auf den Startwert 0 statt auf den Setzer beim Eintritt.
+
+**Gebaut:** `effective_slot()`, Eintritt in Zustand 2: `g_lock_side = (was == 1 && Wandseite == 1) ? 0 : 1`. Kontrollarm `HH_LOCK_SIDE_OLD=1`.
+
+**Gemessen** (Aufbau (1481), Bild 800):
+- Spur „side 1, frei -> eye (−13154, 209, 269)“. Nachgerechnet mit s = −60 und Wurzel 95: (−13152,8; 209,5; 267,6). ✓
+- Bild `docs/zielkamera_lock_1491.png` (lokal; links normale Zielkamera ohne Aufschaltung, rechts mit). Beide Male steht die Kamera über derselben Schulter, Jack links im Bild, der Gegner rechts frei.
 - `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.

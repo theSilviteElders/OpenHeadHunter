@@ -74763,3 +74763,18 @@ Regression 11/15/27: err=0.
     - Riegel +1: 114 → 98/94°.
   - Tempo nach dem Treffer 20–28 (aus 61–180). Der Lenkwinkel schlägt auf ±0,17..0,35 aus (live ±0,25..0,44).
 - **Ergebnis:** Vorzeichen, Drehrichtung und Endtempo stimmen; die ungeprüfte Vorzeichenwahl aus (1301) ist damit bestätigt. Kein Code geändert. In `gemeinsam.md` abgehakt.
+
+## (1462) Abgleich mit den Villa-Originalbildern nach (1451)/(1454)/(1455): Schatten auf dem durchscheinenden Boden belegt, gleiche Stelle stimmt
+
+- **`original_screenshots/stern_mansion.png` (Bar):**
+  - Im Original liegt Jacks Schatten auf dem durchscheinenden Parkettboden `Floor_14`, und der rote Vorhang rechts liegt über dem Boden. Das sind genau die beiden Korrekturen (1455) (Schatten auf Durchscheinendem) und (1454) (Sortierung). Beide waren bisher nur aus dem ROM begründet; das Bild bestätigt sie.
+- **`stern_mansion_same_spot.png`** mit der Kamera aus (1180) (`HH_HERO_GOTO="100:25400.5:560:57067.9:0.160" HH_CAM_AT=… HH_CAM_FOV=51.28`, Index 10, Bild 300), Vergleich in `docs/same_spot_1462.png` (lokal; links Original, rechts Port):
+  - Stimmen: Raumhelligkeit, Teppich (Raster und Unschärfe ähnlich, der Port am Rand etwas weicher), Möbel, Kamin, Lichtring, Radarbild.
+  - Abweichend, aber bekannt:
+    - LOAT-Marken auf dem Tisch: Spielstand, (1199).
+    - Ortsname „Stern Mansion“: wird nur nach dem Levelstart eingeblendet.
+    - Jack steht im Port mitten im Schritt.
+  - **Schatten:** Im Original fällt er nach links unten über die Teppichkante, im Port gerade nach vorn auf den Holzboden. Die gebundene Lichtrichtung ist (−0,095, −0,945, 0,314).
+    - Beide Skripte (ANGELA_F1, ANGELA_F1_AS) binden das Licht nur einmal beim Start (API[24]) und blenden nie über (kein API[25]). Die Bindung im Messlauf ist also dieselbe wie im Spiel.
+    - Weil die Haltung verschieden ist, lässt sich die Schattenform nicht vergleichen. Offen für eine Live-Sitzung: dieselbe Stelle mit stehendem Jack.
+- Kein Code geändert.

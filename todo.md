@@ -74712,3 +74712,21 @@ Regression 11/15/27: err=0.
 - Die Basis 0x8c3208b0 steht nur in vier Literalpools: `_kmiSetupRender` und drei Setzer bei 0x8c15b1ee/0x8c15b260/0x8c15b320. Diese Setzer schreiben +0x04, +0x14, +0x18, +0x1c (Cheap Shadow, Streifenbreite, Culling-Register), **nie +0x2c**. Ein `kmSetPunchThroughThreshold` ist nicht eingebunden.
 - Das Register behält damit seinen Startwert. Den nennen weder die SDK-Header (`km2api_misc.h`: „0 < α < Schwelle = 0, Schwelle < α < 255 = 0xff“) noch die vorliegende Registerdoku.
 - **Wirkung im Port:** keine messbare. In den Durchstanz-Kontext kommen nur ARGB1555-Texturen (Alpha 0 oder 255, `pvr_is_punch_through`). Flächen mit ALPA < 255 gehen nach TRANS0 ((926)). Die Schwelle 128 in `init_context_defaults` könnte nur bei Eckpunkt-Alpha zwischen 128 und 254 auf Durchstanz-Flächen von einem Startwert 255 abweichen. Kein Code geändert.
+
+## (1459) Referenzbilder mit Vergleich: `tools/refshots.py` (Phase 0 aus `docs/render_plan.md`)
+
+- **Zweck:** Jede Renderkorrektur gegen einen festen Bildsatz prüfen, statt Einzelbilder von Hand zu vergleichen. Das fängt Nebenwirkungen in Szenen ab, auf die man nicht geschaut hat.
+- **Aufnahme** `tools/refshots.py capture <ordner> [name …]`: 10 feste Bilder, je Archiv und Bildnummer.
+  - Villa 10/300, Labor 11/400, HQ 15/900, S27 27/400, Büro 32/400, S22 mit Nebel 35/900 und C1 45/500.
+  - Motorradtunnel 51/605 mit `HH_BIKE_TEST="5:14511:57314:-3.16"`.
+  - Mall 22/300, einmal normal und einmal mit `HH_NIGHT_VISION=1`.
+  - Kopflos (offscreen, `HH_FIXED_DT=60`, ohne Filme) auf einer **Kopie** von `headhunter.cfg` mit `max_fps=0`, `vsync=0` und festem Fenster 1280×720.
+  - Höchstens 3 Läufe parallel. Jeder Lauf endet, sobald seine `[shot]`-Zeile erscheint. `INFO.txt` hält den Commit fest. Die Umgebungsvariablen des Aufrufers werden durchgereicht, so lassen sich auch Kontrollarme aufnehmen.
+- **Vergleich** `tools/refshots.py compare <ref> <neu> [--thr N]`:
+  - Geprüft werden die Bilder, die im neuen Ordner liegen.
+  - Gezählt werden Pixel, deren größte Kanalabweichung über 8 liegt; die obersten 30 Zeilen (FPS-Zeile) zählen nicht.
+  - Ausgegeben werden je Bild die Zahl, das Maximum und der Rahmen. `diff_<name>.ppm` zeigt das neue Bild abgedunkelt, Abweichungen rot. Exitcode 1 bei Abweichung.
+- **Gemessen:**
+  - **Bestimmtheit:** Zwei Aufnahmen desselben Builds sind in allen 10 Bildern pixelgleich, 0 Abweichungen.
+  - **Gegenprobe:** `HH_TRANS_SORT=0` ergibt Villa 60 956 Pixel (max 159), Labor 0. Das deckt sich mit (1454).
+  - **Dauer:** volle Aufnahme ≈ 18 s, Vergleich ≈ 6 s.

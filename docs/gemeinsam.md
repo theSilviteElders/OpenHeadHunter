@@ -11,6 +11,41 @@ Flycast (oder den Port), ich lese mit. Erledigtes bitte abhaken und mit der todo
 
 Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
+## ▶ Fahrplan für die nächste Flycast-Sitzung (Stand 2026-12-01, todo (1460))
+
+**Ablauf:** Geordnet nach dem Weg durchs Spiel; je Station steht, was du tust und was ich mitlese. Einzelheiten stehen in den Abschnitten weiter unten.
+
+**Mitleser:** `.claude/work/flycast_walk/memrec.py`. Er schreibt je Spielbild eine Zeile, wenn sich ein Wert ändert, und löst Zeiger selbst auf (Gegnerfeld, Motorradobjekt).
+- `python3 .claude/work/flycast_walk/memrec.py ../dump_v2/cd1/1ST_READ.BIN <s> <datei> <preset …>`
+- Voreinstellungen: `wheelie`, `bike`, `punkte`, `tankstelle`, `karte`, `nebel`, `held`. Mit `--list` zeigt er die Felder.
+- Für die Kurvenhaltung gibt es weiter `bikerec_voll.py` (gleiche Spalten wie `HH_BIKE_REC` im Port).
+
+**Vorher:** Autosave sichern. Ein Spielstand je Station spart Wege; Flycast-Savestates reichen.
+
+| # | Ort | Du tust | Ich lese mit | Klärt |
+|---|---|---|---|---|
+| 1 | S05_LAB, Laborgang | Ohne Eingriff 5 s neben einem Pistolengegner stehen, dann R halten und hämmern | `held`; Schüsse zählen per Ton/Bild | Feuerrate Gegner und Jack ((1415), „Feuerrate“) |
+| 1 | S05_LAB | Fluchtkorridor ansehen, 2 Bilder | – | Alarmpuls rot/türkis (1357) |
+| 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl, Zielkamera mit Ziel (1434) |
+| 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | Mit gezogener Waffe in die Ecke drücken | `held` | Hängt Jack? (1278) |
+| 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Bleiben die roten Pfeile? |
+| 2 | ANGELA_F1, Kamin | Stehen, dann Kamera drehen, dann gehen | – | Wann flackert der Kamin, gibt es Flammen? |
+| 3 | S14_AP_OUT, nach dem Aufzug | Gleich nach dem Einblenden stehen bleiben | `bike` (erste Bilder: x, y, z) | Wo steht das Motorrad? (1417) |
+| 3 | S14_AP_OUT, gerade ebene Straße | Aus dem Stand Vollgas, nicht lenken | `wheelie` | Wheelie-Dauer, Antrieb bei 30–50 km/h (1376)/(1381) |
+| 3 | S14_AP_OUT | Schnelle Links- und Rechtskurven, dann langsames Lenken | `bikerec_voll.py` | Fahrerhaltung, Hände am Lenker (1436) |
+| 3 | S14_AP_OUT, Straße runter und wieder hinauf | 120–150 km/h bergauf | `bike` | Wippt das Motorrad bergauf? (Lauf 22) |
+| 3 | S14_AP_OUT, freie Fahrt über 150 km/h | Normal fahren | `punkte` | Punktetafel (1448) |
+| 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Lenkerschlag-Kurs (1301), Schleifklang (1300), Hülle (1297) |
+| 4 | S22_GS, Levelstart | Nichts drücken, bis die Szene `E2_Gasstation` endet | `tankstelle` | Läuft Gegner 4 los, steigt der Alarm? (1438) |
+| 4 | S22_GS | Pausenmenü, MAP-Reiter, an zwei Orten | `karte` | Kartenmitte, Zoom (1334)/(1368) |
+| 4 | S22_GS | Eine am Boden liegende Dose anschießen | (Löserfelder, Abschnitt „Dosen“) | Dosenflug (1373) |
+| 5 | LICENCE C1 | Rennen starten, 1 Bild mit Pfeil | `nebel` (einmal reicht) | Bodenfarbe (1362), Pfeil (1318) |
+
+**Wenn noch Zeit ist:**
+- S48_HQ_2: Sicherungskasten, 1 Bild (1327).
+- S48_HQ_3: Wann wechseln Türen und Aufzug die Farbe? (1358)
+- Bank: Was tut Ramirez bei Beschuss?
+
 ## ⚠ ALS NÄCHSTES GEMEINSAM: Motorrad-Fahrerhaltung in Kurven (S14_AP_OUT) — Stand 2026-11-28
 
 **Soll (Nutzer, am Original):** In der Linkskurve neigt sich der Fahrer nach innen (links), in der Rechtskurve nach innen (rechts). Die Hände bleiben dabei am Lenker.

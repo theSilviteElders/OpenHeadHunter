@@ -75164,3 +75164,11 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
     - Sonst: Sperrwerte 100000 in 0x8c2055f0/f4 und 0x8c205604/08. Heldenlage per FUN_8c09aeb2. Die Zielkamera (0x8c2051d0[0x8c148850]) wird mit FUN_8c036f40 einen Schritt weitergerechnet, ihr Auge und ihre Drehung kopiert.
     - Dann die Richtungen alt/neu relativ zum Helden (FUN_8c0a792c), Vorzeichen per Kreuzprodukt (0x8c034a80..88, 0x8c148858) und der Winkel per acos (0x8c034ad4..0x8c034b2e: FUN_8c0114c2, FUN_8c011508, FUN_8c0114ac, FUN_8c0322d4, 0x8c124120).
   - Der Rest (0x8c034b2e..0x8c035000, ~150 verdichtete Zeilen) verrechnet vermutlich Winkel · Fortschritt zum Zwischenblick. Noch ungelesen.
+- **Schwenkrechnung, Rest von FUN_8c0348a0** (0x8c034b2e..0x8c034f48, roh, verdichtet gelesen):
+  - Winkel zwischen alt und neu: acos, umgebrochen (FUN_8c032302), je nach Drehsinn 0x8c148858 um ∓2π korrigiert (0x8c034b90/0x8c034bbc).
+  - Unter 0,001 kein Schwenk. Eine Schwelle von 10° (0,17453 bei 0x8c034c02) teilt in zwei fast gleiche Zweige (0x8c034c2c..0x8c034d58 bzw. 0x8c034d7c..0x8c034e2e).
+  - Beide Zweige: Abstand und Höhe linear zwischen alt und neu (fsub/fmac: a + (b − a) · t). Richtung = alte Richtung um Winkel · t gedreht (sin/cos FUN_8c1246f8/FUN_8c1243b8, FUN_8c0a7ce0). Länge gesetzt (FUN_8c0114e0), Held addiert (FUN_8c0a78f0) → Auge. Danach FUN_8c08f004 (ungelesen).
+  - Drehung: je Achse FUN_8c0323f4 (Winkelinterpolation), 0x8c034eba/0x8c034eda. Danach wieder der Abschlussvergleich gegen 0x8c2055d8.
+- **Bau** (nächster Block): in `camera_script.c` ein Schwenkzustand mit {alte Richtung, Abstand, Höhe, Drehung; Winkel mit Vorzeichen; t += G / Dauer}. Auge = Held + R(θ·t)·Richtung·lerp(r), y = lerp, Drehung = lerp je Achse. Ersetzt die Gleitfahrt in `camera_script_recenter()` und bei 0 → 2 / Platz 8.
+  - Kontrollarm `HH_CAM_SWING_OLD=1`.
+  - Messung: Kameraknopf X (`HH_CAMBTN_TEST`) in S05_LAB mit seitlich stehender Kamera. Erwartet 5..15 Bilder Bogen statt gerader Gleitstrecke.

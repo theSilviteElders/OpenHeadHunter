@@ -74665,3 +74665,26 @@ Regression 11/15/27: err=0.
   - Ebenfalls offen aus (1453): Schattenvolumen auf Durchscheinendem.
 
 Regression 11/15/27: err=0.
+
+## (1455) Schatten fallen jetzt auch auf durchscheinende Flächen (Jack auf dem Villa-Boden)
+
+- **ROM:**
+  - Der Polygonkopf-Erbauer `FUN_8c0c3fa4` setzt das Schattenbit 0x80 (PCW Bit 7) im opaken **und** im durchscheinenden Zweig (`local_50 = 1`). Nur bei Oberflächenbit 0x20 (`API[51]`) bleibt es aus.
+  - Durchgang 0 trägt außerdem `KM_PASSINFO_UA_OPMOD_AS_TRMOD` (1453): Die opaken Volumen gelten auch für die durchscheinende Liste.
+  - Der Port markierte seit (869) nur opake Flächen und Durchstanz als Empfänger.
+- **Gebaut** (`sdk/impl/kamui2.c`):
+  - **Nach dem opaken Schattendurchgang** (`trans_shadow_prepare`):
+    1. Die Tiefe wird per `glBlitFramebuffer` in ein FBO (`GL_DEPTH24_STENCIL8`) gesichert.
+    2. Die durchscheinenden Empfänger aus TRANS0/TRANS1 werden nur in die Tiefe geschrieben, mit Textur und Alpha > 0.
+    3. Bit 0x03 wird gelöscht und die Volumenparität neu gebildet (`sv_parity`, aus `shadow_volume_pass` herausgezogen).
+    4. Die Tiefe wird zurückgeschrieben.
+  - **Beim Zeichnen:** `batch_flush` zeichnet empfangende Bündel in TRANS0/TRANS1 zweimal.
+    - Stencil 0x02 = 0: normal.
+    - 0x02 gesetzt: über Textureinheit 1 mit einer 1×1-Textur (k, k, k), k = Schattenintensität (0x99 = 0,60). Das wirkt vor Nebel und Mischen, wie der PVR2 den zweiten Parametersatz wählt.
+  - **Näherung:** Hinter der nächsten durchscheinenden Empfängerschicht gilt deren Ergebnis. Bei fehlenden GL-Einstiegen oder einem Blit-Fehler schaltet der Weg sich mit Meldung ab.
+- **Schalter:** `HH_TRANS_SHADOW=0` = alt. `HH_TRANS_SHADOW_TRACE=1` druckt die Zahl der Empfängerstreifen und die Intensität.
+- **Messung:**
+  - **Villa** (ahf 10, Bild 300): 669 bis 839 durchscheinende Empfängerstreifen, 39 Volumen. Jacks Schatten liegt jetzt auf `Floor_14` (6 311 Pixel in 586..778 × 418..544), vorher fehlte er dort ganz. Vergleich in `docs/trans_shadow_1455.png` (lokal; links alt).
+  - **Gegenprobe** ahf 11 und 32, Bild 400 (Schatten auf opakem Boden): 0 Pixel verschieden.
+  - **Kosten:** 4,8 → 5,3 ms je Bild in der Villa, ohne Bildratenbegrenzung.
+- Regression 11/15/27/32: err=0.

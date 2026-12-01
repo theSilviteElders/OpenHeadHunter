@@ -76,7 +76,7 @@ Before each item, read the ROM: which mode does Headhunter set?
   - Consequences for the port:
     - **World translucency** needs per-pixel sorting. **Built in (1454):** a per-triangle back-to-front sort on the CPU in TRANS0/TRANS1 (`HH_TRANS_SORT=0` = old), costing 0.4 ms per frame. It is wrong only for intersecting triangles. Still open for phase 3: exact per-pixel sorting (depth peeling or per-pixel lists).
     - **HUD:** submission order is correct, as the port already does.
-    - `UA_OPMOD_AS_TRMOD`: the opaque modifier volumes (the shadows) also apply to translucent polygons. The port's `shadow_volume_pass` runs before the translucent lists and so cannot darken them. This is a second, separate difference.
+    - `UA_OPMOD_AS_TRMOD`: the opaque modifier volumes (the shadows) also apply to translucent polygons. **Built in (1455):** the parity is rebuilt against the nearest translucent receiver layer (depth saved and restored via an FBO blit), and translucent receivers are drawn split by the stencil, with colour × intensity inside the volume (`HH_TRANS_SHADOW=0` = old). This is an approximation: layers behind the nearest receiver take its result.
 - **Depth:**
   - The PVR compares 1/w as a float, with no near/far plane.
   - With reversed-Z (`glClipControl` 4.5 or the `ARB_clip_control` extension) and a float depth buffer, distant z-fighting disappears and the depth relationship becomes closer to the hardware.

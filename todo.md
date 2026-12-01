@@ -74829,3 +74829,18 @@ Regression 11/15/27: err=0.
   - `hud_gauge`, `letterbox`, `screen_fade` und `licence_test` zeichnen ohne Textur.
   - Bilinear voreingestellt bleiben nur `fmv_player.c` (Film) und die Vorgabe in `pvr_texture.c`, die jeder 3D-Streifen in `context_flush` überschreibt.
 - Kein weiterer Code geändert.
+
+## (1467) Filmbild punktabgetastet: der Strip-Kontext des 4XM-Spielers setzt KM_POINT_SAMPLE
+
+- **ROM:** Der Filmspieler `FUN_8c11eca4` zeichnet über einen eigenen Strip-Kopf aus `FUN_8c11e490`. Dieser füllt einen `KMSTRIPCONTEXT` (0x90 Byte) und ruft `_kmGenerateStripHead03`.
+- **Layout nach `km2stcxt.h`** (SDK R10.1; KMBOOLEAN = BOOL = 4 Byte, KMFLOATCOLOR = 4 floats): `ImageControl` beginnt bei Wort 0x14.
+  - Wort 0x14/0x15 = 10/11 (Mischfaktoren).
+  - Wort 0x18 = **2 = KM_NOFOG**.
+  - Wort 0x1e `nFilterMode` = **0 = KM_POINT_SAMPLE**.
+  - Wort 0x20 Mipmap-Anpassung 4, Wort 0x21 Schattierung 1, Wort 0x23 die Textur.
+- **Port vorher:** `fmv_player.c` legte die Filmtextur mit `GL_LINEAR` an. Den Nebel schaltete er schon aus.
+- **Gebaut:** `GL_NEAREST`. `HH_FMV_FILTER_OLD=1` = alt.
+- **Messung:** S01_04_MOVIE (Index 49), SCENE0L.4XM 640×480, Bild 200. Die eingebrannte Schrift des Tutorialfilms ist jetzt scharf statt weich (`docs/fmv_filter_1467.png`, lokal; links alt).
+  - Die Pixelzahl (24 491) taugt nicht zum Vergleich, weil der Film an der Wanduhr läuft und die Bilder beider Läufe nicht dieselben sind.
+- **Folge zusammen mit (1466):** Bilinear ist im Port jetzt nirgends mehr fest eingestellt. Jede Textur folgt ihrem ROM-Filter.
+- Regression 11/15/27: err=0.

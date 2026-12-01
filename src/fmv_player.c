@@ -203,8 +203,16 @@ int fmv_player_start(const char *scene)
     g_start_ticks = SDL_GetTicks();
     glGenTextures(1, &g_tex);
     glBindTexture(GL_TEXTURE_2D, g_tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    {   /* (1467) The DC's movie strip context (FUN_8c11e490, filled for
+         * _kmGenerateStripHead03): ImageControl from word 0x14, nFilterMode =
+         * word 0x1e = 0 = KM_POINT_SAMPLE, nFogMode = word 0x18 = 2 = KM_NOFOG
+         * (km2stcxt.h, KMBOOLEAN = BOOL = 4 bytes).  HH_FMV_FILTER_OLD=1 = old
+         * (bilinear). */
+        const char *e = getenv("HH_FMV_FILTER_OLD");
+        GLint f = (e && e[0] == '1') ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);

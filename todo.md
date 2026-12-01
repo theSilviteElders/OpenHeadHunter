@@ -74873,3 +74873,14 @@ Regression 11/15/27: err=0.
   - Mit Sortierung: Summe 12 270, höchstens 408 je Paar. `HH_TRANS_SORT=0`: 12 301, höchstens 408.
   - Die Folgen sind Paar für Paar fast gleich. Die Sprünge kommen von Jack und der Kamera, nicht von wechselnder Reihenfolge.
 - Kein Code geändert.
+
+## (1471) `tools/refshots.py`: drei Bildnamen waren falsch, S22_GS fehlte
+
+- **Fehler** beim Anlegen in (1459): Der Archivindex wurde aus Erinnerung zugeordnet.
+  - „gs_fog“ (35) war **LICENCE_A03** (VR-Schießstand, `VRRANGE02.ASW`), nicht S22_GS.
+  - „s27“ (27) ist **S48_HQ_2**, „hq“ (15) ist **S27_HQ_3**.
+  - Die Bilder waren als Regressionsreferenz trotzdem gültig, nur ihre Namen und der Kommentar „outdoor fog“ führten in die Irre.
+- **Berichtigt:** `hq3` (15), `hq2` (27), `vr_a03` (35), neu `gs_fog` = **S22_GS** (Index 12, Bild 900, Nebel 1000..6000, Farbe (227, 191, 159)). Jetzt 11 Bilder.
+- **Quelle der Indizes:** 2. Spalte von `docs/durchspiel.md`; so steht es jetzt auch im Kopf des Werkzeugs.
+- **Gemessen:** Alle 11 Bilder aufgenommen. Das neue S22_GS-Bild ist reproduzierbar (zweite Aufnahme 0 Pixel verschieden). Neue Basis: `.claude/work/ref_1471`.
+- Nachgezogen: `docs/render_plan.md` (Phase 0), die Memory zum Werkzeug.

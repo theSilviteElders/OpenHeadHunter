@@ -32,9 +32,9 @@ Every phase keeps the old path as a control arm (`HH_RENDER_FF=1` = the current 
 ## Phase 0: guard rails (prerequisite) -- BUILT (todo.md (1459))
 
 `tools/refshots.py`:
-- `capture <dir> [name …]` records 10 fixed frames headless: villa, lab, HQ, S27, office, S22 fog, C1, the bike tunnel, and the mall plain and with night vision.
+- `capture <dir> [name …]` records 11 fixed frames headless: villa, lab, S27_HQ_3, S48_HQ_2, office, S22_GS fog, the VR range LICENCE_A03, C1, the bike tunnel, and the mall plain and with night vision (names corrected in (1471)).
 - `compare <ref> <new>` counts differing pixels, ignoring the FPS line, and writes `diff_<name>.ppm`.
-- Two captures of the same build are pixel-identical in all 10 frames, and one full capture takes about 18 s.
+- Two captures of the same build are pixel-identical in every frame, and one full capture takes about 18 s.
 
 
 - **Reference frames:** a fixed set of headless captures (`HH_SHOT_AT`).

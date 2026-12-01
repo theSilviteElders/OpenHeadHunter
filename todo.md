@@ -75350,3 +75350,10 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - `FUN_8c032a72(Platz)` setzt 0x8c14884c = Platz und 0x8c148848 = Tabelle[Platz] (0x8c032aea..0x8c032b00). Während des Schwenks schreibt die Nähe-Korrektur also in die **Übergangskamera** (Platz 3).
   - Leser von +0x11c im Kamerabereich: Bandkamera-Funktionen 0x8c033936..0x8c034078, Vorgabe in FUN_8c0326fc (0x8c03286c), und die Funktion ab 0x8c035080 (0x8c035194/530c/5456).
   - Für das Bild des Schwenks ist die Korrektur damit sehr wahrscheinlich wirkungslos. Bleibt ungebaut.
+
+## (1497) Kameraflagge 0x1000 (FUN_8c035080) eingeordnet: Kamerahälfte von API[357] — nur cd2, nicht gebaut
+
+- FUN_8c035080 ist der Handler der Kameraflagge 0x1000 (Satz +0xa8). Gerufen aus 0x8c032bb2 (FUN_8c032a72-Umfeld) und 0x8c03714a (FUN_8c036f40).
+- Er verteilt über 0x8c2055e0 (Fälle 0..3, Glättung 0,15), den Modus aus FUN_8c03550c (todo Zeile 573: 0 = ?, 1 = Einfang-Sequenz, 2 = Gegner-/Boss-Fokus).
+- Im Port fehlt die Kamerahälfte von API[357] (`enter_captured_camera_sequence`, Platz 0 mit 0x1000).
+- `tools/api_corpus_calls.py 357`: **1 Aufruf in 1 Skript, 0 auf cd1** → außerhalb des Rahmens (cd2). Die anderen Setzer von FUN_8c03550c (FUN_8c0b3f6c Modus 0, FUN_8c06176c Modus 2 = Gegner 0) sind nicht auf cd1-Erreichbarkeit geprüft. Das wäre der nächste Schritt, falls der Boss-Fokus auf cd1 vorkommt.

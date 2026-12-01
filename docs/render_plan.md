@@ -67,11 +67,16 @@ Only `context_flush()` changes; the game code stays as it is. The GL context sta
 
 Before each item, read the ROM: which mode does Headhunter set?
 
-- **Translucent sorting.**
-  - The PVR has two modes: per-triangle presort, or per-pixel autosort (ISP_FEED_CFG bit 0).
-  - **Open question:** which one does Headhunter set? Read the write to 0xA05F8098 in the ROM (or the Kamui init parameter).
-  - If autosort: order-independent transparency with per-pixel lists or depth peeling (GL 4.3 SSBO; GL 3.3 fallback = depth peeling with 4 layers). This would make the workarounds (1318)/(1449) unnecessary; keep them as control arms.
-  - If presort: sort per strip by depth on the CPU; cheap.
+- **Translucent sorting. ANSWERED (todo.md (1453)): the 3D world is AUTOSORT.**
+  - `FUN_8c04e7de` fills the Kamui system configuration at 0x8c149f64. It sets `nPassDepth` = 2.
+  - Pass 0 `dwRegionArrayFlag` = 0xa0: `KM_PASSINFO_AUTOSORT` + `USE_ANOTHERLIST` + `UA_OPMOD_AS_TRMOD`. Its buffer is 2.5 MB, split 60 % opaque, 10 % opaque modifiers, 20 % translucent, 10 % punch-through.
+  - Pass 1 = 0xa1: `PRESORT` with the same extras. Its buffer is 320 KB, split 30 % opaque, 70 % translucent. Z is cleared between passes, because `DISABLE_Z_CLEAR` is not set.
+  - Checked against the raw opcodes (`mov.w` literals at 0x8c04e9c8/0x8c04e9ca).
+  - Pass 0 is the world; the pass switch `_kmContinuePass` sits at 0x8c189a38. The world HUD (`FUN_8c04ddb4`) and the error/loading screens draw in pass 1, i.e. presorted in submission order, over a cleared Z.
+  - Consequences for the port:
+    - **World translucency** needs per-pixel sorting. A cheap first step without shaders is to sort per triangle, back to front, on the CPU across all three TRANS contexts; this is wrong only for intersecting triangles. Exact: depth peeling or per-pixel lists.
+    - **HUD:** submission order is correct, as the port already does.
+    - `UA_OPMOD_AS_TRMOD`: the opaque modifier volumes (the shadows) also apply to translucent polygons. The port's `shadow_volume_pass` runs before the translucent lists and so cannot darken them. This is a second, separate difference.
 - **Depth:**
   - The PVR compares 1/w as a float, with no near/far plane.
   - With reversed-Z (`glClipControl` 4.5 or the `ARB_clip_control` extension) and a float depth buffer, distant z-fighting disappears and the depth relationship becomes closer to the hardware.

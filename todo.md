@@ -74688,3 +74688,10 @@ Regression 11/15/27: err=0.
   - **Gegenprobe** ahf 11 und 32, Bild 400 (Schatten auf opakem Boden): 0 Pixel verschieden.
   - **Kosten:** 4,8 → 5,3 ms je Bild in der Villa, ohne Bildratenbegrenzung.
 - Regression 11/15/27/32: err=0.
+
+## (1456) Nachtrag zu (1362): Die Nebelskala ist nicht offen, nur der Registername war falsch
+
+- (1362) und `docs/gemeinsam.md` nannten für FOG_DENSITY 0xA05F80B4 und führten die Skala als Live-Messpunkt.
+- Laut (1195) ist FOG_DENSITY das Register **0xB8** (`_kmyUpdateFogParameter`: Flagge 2 → `_kmiWriteRegister(0xb8, …)`). Der Wert ist fest **0xf00e** = 1,875 · 2¹⁴ = 30720 (`FUN_8c090882` vor jedem `_kmSetFogTable`; `FUN_8c090c9c` beim Nebel-Aus).
+- w ist die Sichttiefe: `FUN_8c010744` schneidet bei w = 1. Die Annahme t = Sichttiefe in `kmyFogTableLookup` ist damit belegt.
+- Stand des Lizenztest-Bodens: Seit (1451) zeigt der Port die reine Texturfarbe (0, 169, 247), das Original (0, 112, 189). Offen bleiben die Flächenfarbe und die tatsächlich geladene Tabelle; der Live-Messpunkt in gemeinsam.md ist darauf gekürzt.

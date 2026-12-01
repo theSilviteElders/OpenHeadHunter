@@ -47,7 +47,7 @@ That means:
 
 ## Status
 
-- **Every disc 1 level** starts. The playthrough list (`docs/durchspiel.md`) tracks start, transition, and solvability per level; all transitions except one (S52_BOMB_SEWER_6) have been confirmed headless. The first levels have been played through jointly against the original.
+- **Every disc 1 level** starts. The playthrough list (`docs/durchspiel.md`) tracks start, transition, and solvability per level; all 54 level transitions have been confirmed headless (the last one, S52_BOMB_SEWER_6, in `todo.md` (1444)). The first levels have been played through jointly against the original.
 - **Built:**
   - Scene and mode system, the ASB script VM (all 619 API entries identified), enemy AI from the `.PPF` profiles, and the hero with his state machine.
   - Motorbike physics, collision trees, doors, elevators, and puzzles (BANKHACK, the bomb, the medallion, …).

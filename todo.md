@@ -75098,3 +75098,7 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - Der ROM-Kegeltest `FUN_8c10dad4` rechnet `L − ctx+0x88 + π` (fsub 0x8c10dc60, π 0x8c10dc62, fadd 0x8c10dc66). ctx+0x88 ist also die Objektgier, und der Blick nach vorn liegt auch im ROM bei ctx+0x88 + π.
   - Zugleich schreibt die Zielwertung selbst nach 0x8c23fc74 (`FUN_8c098b88(0x8c23fc74, Auge, Satz)`, 0x8c10dc46). Wenn die Kamera ihren Kopf rechnet, ist 0x8c23fc78 also die Gier des zuletzt gewerteten Satzes oder des letzten Kamerablicks, je nach Aufrufreihenfolge.
   - Wörtlich gelesen fiele die Sperre bei einem Ziel vor Jack sofort (Abstand ≈ π). Bevor die Regel gebaut wird, ist live zu klären, ob die Kamera im Original nach Zielverlust (Gegner tot) noch kurz auf dem alten Ziel bleibt.
+- **Belastungslauf (1482):** HQ_2, Aufbau aus (1481), dazu `HH_FIRE_TEST=1` und R 650..1500.
+  - Jack schaltet auf Gegner 3 auf, schießt, und die Sperre fällt („lock-on -> none“).
+  - Kein NaN. Nach dem Teleport sind die Augensprünge zwischen den ausgedünnten Spurzeilen höchstens 110: der Wechsel von der Aufschalt- zur normalen Zielkamera, geglättet.
+  - **Seite:** Beide Zweige gehen durch dieselbe Matrixumrechnung (`wall_cam_local` = FUN_8c09b2e8 mit der Heldenmatrix). Darum steht die Aufschaltkamera (+60 ohne Flagge) wie im ROM auf der anderen Schulter als die Vorgabe der normalen Zielkamera (−30 ohne Wandseite). Das passt zu den Bildern in (1481): ohne Jack links, mit Jack rechts.

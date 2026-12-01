@@ -74861,5 +74861,5 @@ Regression 11/15/27: err=0.
 ## (1469) Breitere Regression nach den Grafikänderungen (1454)/(1455)/(1463)–(1467)
 
 - `tools/reg.sh 10 12 22 32 35 45 51 52`: alle **err=0**.
-  - 45 (LICENCE_C01) und 52 (S14_FA) melden `asw=0`. Das ist erwartet: reine Skriptszenen ohne eigene .ASW („archive … has no .ASW -- a script-only scene“, wie in (521)).
+  - 45 (LICENCE_C01) und 52 (S14_FA) melden `asw=0`. Das ist erwartet: reine Skriptszenen ohne eigene .ASW („archive … has no .ASW -- a script-only scene“, wie schon in (874)).
 - Zusammen mit 11/15/27 laufen damit 11 cd1-Level fehlerfrei an.

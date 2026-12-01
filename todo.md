@@ -75193,3 +75193,19 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Kontrollarm (Gleitfahrt): Winkel beschleunigt 1,0 → 3,9° und bremst wieder; nach 23 Bildern noch 13° vom Ziel.
 - `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.
 - Live offen (gemeinsam.md): ob der Schwenk im Original sichtbar so gleichmäßig und so kurz ist (bei 80° ein Drittel Sekunde).
+
+## (1488) Schwenk auch beim Übergang zur Zielkamera (0 → 2 mit Platz 8); Platz 4s Wanddurchgang ruht währenddessen
+
+**ROM** (0x8c036bb2..0x8c036be6, FUN_8c036950, Zustand 0 → 2): Ist Platz 8 angefordert, wird zuerst die Zielkamera einen Schritt gerechnet (`FUN_8c035c08(*0x8c2051e0)`). Dann 0x8c148850 = 4, 0x8c148854 = 0, `FUN_8c034654(8)` (winkelabhängige Dauer) und `FUN_8c032a72(3)`: Aktiv ist die Übergangskamera Platz 3, bis der Schwenk endet.
+- Nebenbefund: Der Zweig wird übersprungen, wenn 0x8c2051dc (aktive Kamera) gleich *0x8c148848 ist. Nicht weiter gelesen.
+
+**Gebaut** (`camera_script.c`):
+- Der Schwenk aus (1487) hat jetzt einen Zielplatz `s_sw_slot`: 8 beim Kameraknopf, 4 hier.
+- `effective_slot()`: 0 → 2 mit Platz 8 startet den Schwenk statt der Gleitfahrt 0,4/0,2/0,3/0,2. 1 → 2 gleitet weiter wie im ROM (FUN_8c032cbc).
+- Während des Schwenks läuft der gemeinsame `_cam`-Durchgang des Zielplatzes nicht. Im ROM ist dann Platz 3 aktiv. Ohne diese Ausnahme zog der Durchgang das Ziel des Schwenks auf Wandtreffer: Sprünge von +15,6°, −15,1° und +23,0° in der ersten Messung.
+- Kontrollarm wie (1487): `HH_CAM_SWING_OLD=1`.
+
+**Gemessen** (S05_LAB, `HH_HERO_GOTO=300:−8851:−4:385:0`, R ab Bild 400):
+- „swing: −70 deg over 8.9 frames“. Blickwinkel um Jack je Bild **3,8..4,0°** über 16 Bilder, dann +2,8/−2,2°, wenn Platz 4s Wanddurchgang wieder greift.
+- Kontrollarm: Gleitfahrt mit 0,3..2,7° je Bild, nach 25 Bildern nicht am Ziel.
+- `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.

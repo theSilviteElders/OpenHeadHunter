@@ -75309,3 +75309,20 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Neu: 29 … 37, **49** (letzter Schwenkschritt: das 10°-Stück, hier 1,6 Bilder), dann 2, 1, 0, 1.
 - Kontrollarm: 29 … 36, 36, dann 2, 3, 2, 2 (die Bandkamera zieht noch nach).
 - Regression 11/15/27: err=0.
+
+## (1495) Schwenk läuft mit Kosinus-Ease (FUN_8c032234), nicht linear; **berichtigt (1487)/(1488)**
+
+**ROM, roh:**
+- FUN_8c034954..: Der rohe Fortschritt (Übergangskamera +0x16c) wächst um die Schrittweite und wird auf 1 begrenzt; bei 1 gilt 0x8c148854 = 1 (fertig).
+- Danach t = **FUN_8c032234(Fortschritt) = 0,5 − 0,5 · cos(π · Fortschritt)** (cos FUN_8c1243b8; π und 0,5 bei 0x8c032278/80), abgelegt auf Stapel +24.
+- Alle Mischungen nehmen dieses t: Winkel, Radius, Höhe, Drehung und die 10°-Endmischung aus (1494).
+- In (1486) war FUN_8c032234 als „Abschluss“ gedeutet. Das ist falsch, es ist die Ease-Kurve.
+
+**Gebaut:** `cam_swing_apply()`, t = ease(Fortschritt). Kontrollarm `HH_CAM_SWING_EASE_OLD=1` (linear).
+
+**Gemessen** (177°-Fall, Blickwinkel um Jack je Anzeigebild):
+- Neu: −1,5, −2,3, −3,4 … Spitze −9,4 … −4,8, −3,0, −0,9, −0,2, dann 0,0. Die Spitze ist das π/2-Fache des Mittels 6,0°, wie es ein Kosinus-Ease ergibt.
+- Kontrollarm (linear): gleichmäßig −5,8..−6,1°, am Ende −8,0/−1,4/+0,9.
+- Regression 11/15/27: err=0.
+
+**Berichtigt:** Die Formulierungen „linear in t wie im ROM“ (1487) und „gleichmäßig“ (1488)/(1492)/(1493) beschreiben den Stand vor (1495). Die Messwerte dort gelten für den linearen Lauf.

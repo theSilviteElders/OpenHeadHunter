@@ -74863,3 +74863,13 @@ Regression 11/15/27: err=0.
 - `tools/reg.sh 10 12 22 32 35 45 51 52`: alle **err=0**.
   - 45 (LICENCE_C01) und 52 (S14_FA) melden `asw=0`. Das ist erwartet: reine Skriptszenen ohne eigene .ASW („archive … has no .ASW -- a script-only scene“, wie schon in (874)).
 - Zusammen mit 11/15/27 laufen damit 11 cd1-Level fehlerfrei an.
+
+## (1470) Gegenprobe zu (1454): Die Sortierung je Dreieck erzeugt kein Flackern
+
+- **Sorge:** Bei gleich tiefen, deckungsgleichen durchscheinenden Flächen (Villa-Boden über der Spiegelschicht) entscheidet der Schwerpunkt über die Reihenfolge. Eine wiegende Kamera könnte sie Bild für Bild kippen. Das wäre Flackern, das der PVR mit seiner Sortierung je Pixel nicht hat.
+- **Messung:**
+  - Aufbau: Villa (Index 10), Levelstart, Leerlauf mit wiegender Kamera, `HH_SHOT=300 HH_SHOT_COUNT=40`.
+  - Gezählt: je Bildpaar die Pixel mit einem Sprung über 40 (ohne FPS-Zeile).
+  - Mit Sortierung: Summe 12 270, höchstens 408 je Paar. `HH_TRANS_SORT=0`: 12 301, höchstens 408.
+  - Die Folgen sind Paar für Paar fast gleich. Die Sprünge kommen von Jack und der Kamera, nicht von wechselnder Reihenfolge.
+- Kein Code geändert.

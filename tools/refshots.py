@@ -29,17 +29,19 @@ import sys
 import tempfile
 import time
 
-# name, ahf index, frame, extra environment -- what each frame watches
+# name, ahf index (2nd column of docs/durchspiel.md), frame, extra environment
+# -- what each frame watches.  (1471) names fixed: 35 is LICENCE_A03, S22_GS is 12.
 SET = [
     ("villa",      10, 300, {}),                      # translucent floor, sort (1454), shadow (1455), sky (1449)
     ("lab",        11, 400, {}),                      # shadow volumes on opaque floor (869)
-    ("hq",         15, 900, {}),
-    ("s27",        27, 400, {}),
-    ("office",     32, 400, {}),
-    ("gs_fog",     35, 900, {}),                      # outdoor fog table (919)
+    ("hq3",        15, 900, {}),                      # S27_HQ_3
+    ("hq2",        27, 400, {}),                      # S48_HQ_2 (archive index 27, not "S27")
+    ("office",     32, 400, {}),                      # LEILA_OFFICE
+    ("gs_fog",     12, 900, {}),                      # S22_GS: outdoor fog table (919)
+    ("vr_a03",     35, 900, {}),                      # LICENCE_A03, VR range
     ("c1",         45, 500, {}),                      # licence test: backdrop colours (1361), floor (1362)
     ("tunnel",     51, 605, {"HH_BIKE_TEST": "5:14511:57314:-3.16"}),   # bike, lighting (1451), radar (1446)
-    ("mall",       22, 300, {}),
+    ("mall",       22, 300, {}),                      # S37_39_MALL_SHOP
     ("mall_night", 22, 300, {"HH_NIGHT_VISION": "1"}),                  # night vision mask (1137)
 ]
 

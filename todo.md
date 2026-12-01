@@ -74631,3 +74631,16 @@ Regression 11/15/27: err=0.
   - Phase 5: Vulkan-Backend und Raytracing.
 - **Grundsatz:** Der treue Modus bleibt Vorgabe und Referenz. Alles, was nicht aus dem ROM kommt, läuft nur über Schalter.
 - **Offene ROM-Frage vor Phase 3:** Setzt Headhunter die Durchscheinend-Sortierung der PVR auf Presort oder Autosort? Dazu den Schreiber auf ISP_FEED_CFG 0xA05F8098 oder den Kamui-Initparameter lesen.
+
+## (1453) Befund, nicht gebaut: Die Spielwelt sortiert Durchscheinendes mit AUTOSORT (je Pixel), der HUD vorsortiert
+
+- **ROM:** `FUN_8c04e7de` füllt die Kamui-Systemkonfiguration bei 0x8c149f64 (`dwSize` 0x1f8, `nPassDepth` = 2). Die Bedeutung der Bits steht in `km2enum.h`/`km2strct.h` aus dem SDK R10.1.
+  - **Durchgang 0** (0x8c149f9c): `dwRegionArrayFlag` = 0xa0, also AUTOSORT (Bit 0 = 0), `USE_ANOTHERLIST` 0x80 und `UA_OPMOD_AS_TRMOD` 0x20. Puffer 2,5 MB, aufgeteilt in 60 % opak, 10 % opake Modifier, 20 % durchscheinend, 0 % durchscheinende Modifier, 10 % Durchstanz.
+  - **Durchgang 1** (0x8c149fd4): 0xa1, also PRESORT. Puffer 320 KB, aufgeteilt in 30 % opak und 70 % durchscheinend. `DISABLE_Z_CLEAR` ist in beiden Durchgängen 0, die Tiefe wird also zwischen den Durchgängen gelöscht.
+  - Die Werte sind an den rohen Opcodes bestätigt (`mov.w` aus 0x8c04e9c8/0x8c04e9ca).
+- **Wer zeichnet wo:** `FUN_8c016f98` setzt den Durchgangswechsel `_kmContinuePass` (`FUN_8c090c78`) in die Setzertabelle bei 0x8c189a38. Ihn rufen `FUN_8c04ddb4` (Welt-HUD), `FUN_8c04da98`, `FUN_8c04ca44` (Fehlerbildschirm) und `FUN_8c08e9b2` auf. Die Welt liegt in Durchgang 0, der HUD danach in Durchgang 1.
+- **Folgen für den Port:**
+  1. **Durchscheinendes der Welt muss je Pixel nach Tiefe sortiert werden.** Der Port zeichnet es in Aufzeichnungsreihenfolge. (1318) und (1449) waren Notlösungen dafür. Erste Stufe ohne Shader: alle drei TRANS-Kontexte gemeinsam je Dreieck von hinten nach vorn sortieren.
+  2. **Der HUD** in Aufzeichnungsreihenfolge über gelöschter Tiefe stimmt schon.
+  3. **`UA_OPMOD_AS_TRMOD`:** Die opaken Modifier-Volumen (Schatten) wirken auch auf durchscheinende Flächen. Im Port läuft `shadow_volume_pass` vor den durchscheinenden Listen und kann sie deshalb nicht abdunkeln.
+- **Plan:** `docs/render_plan.md` Phase 3 ist entsprechend ergänzt.

@@ -74804,3 +74804,11 @@ Regression 11/15/27: err=0.
   - `tools/refshots.py` gegen (1463): 9 von 10 Bildern pixelgleich. Im Tunnel ändert sich die Punktetafel (1 665 Pixel unten links): Die Ziffern sind jetzt scharf (`docs/hud_filter_1464.png`, lokal; oben alt).
   - Pausenmenü (`HH_PAUSEMENU_FORCE=1`, S22_GS, Bild 400): Reiter 0 1 611, Reiter 1 466 Pixel, nur die Linienzeichnung der Menügrafik.
 - Regression 11/15/27: err=0.
+
+## (1465) Einschusslöcher punktabgetastet und ohne Nebel (Flächenwort 0x40 in FUN_8c0549d4)
+
+- **ROM:** Der Decal-Zeichner `FUN_8c0549d4` (beide Pools, Welt und Objekt, (1089)/(1100)) gibt dem Kopf-Erbauer über `*_DAT_8c1899f4` das Flächenwort `auStack_1c[0] = 0x40`, wie die Schriftzeichner in (1463). Filterbits leer = Punkt, 0x40 = NFOG.
+- **Port vorher:** `decal.c` band `DECALS_1.PVR` mit der bilinearen Vorgabe aus `pvr_texture.c`. Der Nebel blieb, wie der letzte 3D-Kontext ihn hinterlassen hatte (bei der Nebeltabelle ohne Koordinate wirkungslos, im GL-Kontrollarm nicht).
+- **Gebaut:** `GL_NEAREST` und `glDisable(GL_FOG)` innerhalb des bestehenden `glPushAttrib`. `HH_DECAL_FILTER_OLD=1` = alt.
+- **Messung** (Sonde aus (1089): S48_HQ_2, `HH_RICOCHET_TEST="200:-9100:622:732:1:0:0"`, `HH_CAM_AT="-9120,640,732:-9008,622,732"`, Bild 260): 225 Pixel verschieden, alle im Loch (607..651 × 339..390). Das Loch ist schärfer (`docs/decal_filter_1465.png`, lokal; links alt).
+- Regression 11/15/27: err=0.

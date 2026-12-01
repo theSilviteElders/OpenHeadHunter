@@ -75043,4 +75043,11 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - S48_HQ_2, Jack bei (−13350, 10, 700), R 150..700, Bild 400, mit und ohne `HH_FIRE_TEST`: je 0 Pixel.
 - Regression 11/15/27: err=0.
 - **Nicht gemessen:** eine echte Aufschaltung. Weder im Labor noch in HQ_2 (Lage aus (966)) noch in S22_GS (Jack fiel vor Bild 4100 den Bikern zum Opfer) kam kopflos eine Sperre zustande. Die Spur `[target]` blieb leer.
-- **Nächster Schritt:** einen kopflosen Aufbau mit Sperre finden (welche Bedingung `hero_target_tick` in diesen Läufen blockiert), dann einschalten und die Kameralage gegen die Formel prüfen. Danach Taste 4 und die 40°-Regel.
+- **Warum keine Sperre** (HQ_2, `HH_TARGET_TRACE=2`):
+  - Gegner Satz 3 (Objekt 1005, 988 entfernt) steht 0,63 rad neben Jacks Blickrichtung, also außerhalb des Kegels.
+  - Die Gier aus `HH_HERO_GOTO` (−0,63 / +0,63 / 1,57, gesetzt in Bild 100 oder 240) kommt nicht an: `body` = `hero->rot[1]` steht in jeder Zeile auf **0,00**, obwohl „[test] hero to … yaw −0.63“ gedruckt wird.
+  - Etwas dreht `rot[1]` sofort zurück. Kandidaten: `hero_turn_tick(rot, 0, 0.0f, …)` in `game_main.c:2952/3151`.
+- **Nächster Schritt:**
+  1. Den Rücksetzer von `rot[1]` nach `HH_HERO_GOTO` finden; das betrifft jede kopflose Probe mit Gierangabe.
+  2. Danach mit Jack zum Gegner gedreht `HH_AIMCAM_LOCK=1` messen und die Kameralage gegen die Formel prüfen.
+  3. Dann Taste 4 und die 40°-Regel.

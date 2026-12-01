@@ -35,7 +35,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 3 | S14_AP_OUT | Schnelle Links- und Rechtskurven, dann langsames Lenken | `bikerec_voll.py` | Fahrerhaltung, Hände am Lenker (1436) |
 | 3 | S14_AP_OUT, Straße runter und wieder hinauf | 120–150 km/h bergauf | `bike` | Wippt das Motorrad bergauf? (Lauf 22) |
 | 3 | S14_AP_OUT, freie Fahrt über 150 km/h | Normal fahren | `punkte` | Punktetafel (1448) |
-| 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Lenkerschlag-Kurs (1301), Schleifklang (1300), Hülle (1297) |
+| 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Schleifklang (1300), Hülle (1297); Lenkerschlag-Kurs erledigt (1461) |
 | 4 | S22_GS, Levelstart | Nichts drücken, bis die Szene `E2_Gasstation` endet | `tankstelle` | Läuft Gegner 4 los, steigt der Alarm? (1438) |
 | 4 | S22_GS | Pausenmenü, MAP-Reiter, an zwei Orten | `karte` | Kartenmitte, Zoom (1334)/(1368) |
 | 4 | S22_GS | Eine am Boden liegende Dose anschießen | (Löserfelder, Abschnitt „Dosen“) | Dosenflug (1373) |
@@ -82,7 +82,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 - [ ] **Frontaler Wandtreffer** (1298). Du fährst mit über 40 km/h gerade gegen eine Wand.
   - Erwartung nach dem ROM: Das Motorrad steht sofort (Tempo 0) und ein Rüttler kommt.
   - Mitlesen: Tempo 0x8c2e1584.
-- [ ] **Richtung des Lenkerschlags** (1301). Du fährst mit über 50 km/h schräg (etwa 45°) gegen eine Wand.
+- [x] **Richtung des Lenkerschlags** (1301), live 2026-11-21 und im Port (1461) übereinstimmend. Du fährst mit über 50 km/h schräg (etwa 45°) gegen eine Wand.
   - Gefragt: In welche Richtung reißt der Lenker? Mitlesen: Riegel satz+0x30 = 0x8c2e159c (+1/−1) und Lenkwinkel satz+0x24 = 0x8c2e1590.
   - Im Port hängt die Richtung an einer ungeprüften Vorzeichenwahl.
 - [ ] **Schleifklang nach dem Schrammen** (1300). Du schrammst an einer Wand entlang und fährst dann frei weiter.
@@ -166,7 +166,7 @@ Aufzeichnung: `.claude/work/flycast_walk/bike_live_20261121_S14.txt` (Satz 0x8c2
   - 532,15 s: −1, 157 → 54 → 21.
   - Der Lenkwinkel läuft in Richtung des Riegels auf ±0,25..0,44 und löst nach 3 Bildern; das passt zu 0,8 je Takt im Port.
   - Kurs danach: bei −1 dreht atan2(dz,dx) nach OBEN (−42° → −26°; 159° → 177°), bei +1 nach UNTEN (−47° → −63°).
-  - Nächster Schritt: im Port denselben Treffer nachstellen und die Drehrichtung vergleichen.
+  - **(1461) Im Port nachgestellt, stimmt:** 7 schräge Treffer im Tunnel S14_AP_OUT. Riegel −1 (6×): Kurs steigt (75 → 99°, 104 → 130°). +1: Kurs fällt (114 → 94°). Tempo danach 21–28.
 - Schrammen mit Schleifklang: noch nicht erwischt.
 
 ## Ergebnisse Tankstelle 2026-11-21 (S22_GS)

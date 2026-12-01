@@ -29,7 +29,13 @@ Every phase keeps the old path as a control arm (`HH_RENDER_FF=1` = the current 
 - **Elsewhere:** `aob_viewer` already uses GLSL 330 core (`sdk/external/aob_viewer/shader.c`), which is useful as a starting point.
 - **Hardware here:** RTX 3070, OpenGL 4.6 core. Target minimum: GL 3.3 core (all desktop GPUs since ~2010).
 
-## Phase 0: guard rails (prerequisite)
+## Phase 0: guard rails (prerequisite) -- BUILT (todo.md (1459))
+
+`tools/refshots.py`:
+- `capture <dir> [name …]` records 10 fixed frames headless: villa, lab, HQ, S27, office, S22 fog, C1, the bike tunnel, and the mall plain and with night vision.
+- `compare <ref> <new>` counts differing pixels, ignoring the FPS line, and writes `diff_<name>.ppm`.
+- Two captures of the same build are pixel-identical in all 10 frames, and one full capture takes about 18 s.
+
 
 - **Reference frames:** a fixed set of headless captures (`HH_SHOT_AT`).
   - Regression levels 11/15/27.

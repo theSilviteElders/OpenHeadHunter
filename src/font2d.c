@@ -488,8 +488,19 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
     glGenTextures(1, (GLuint *)&out->tex);
     glBindTexture(GL_TEXTURE_2D, out->tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    /* (1463) Point sampling, as on the DC: every font drawer
+     * (FUN_8c0e8460/8d84/9168/9598/ea22a) hands the polygon-header builder
+     * the fixed surface word 0x40 (`mov #64` -> sp+20 at 0x8c0e91c2), whose
+     * filter bits 2/3 are clear -> TSP filter 0 = point (`(w & 0xc) << 11`).
+     * Bilinear smeared the glyph edges into half-transparent fringes
+     * ("durchsichtig, verwaschen").  HH_FONT_BILINEAR=1 = old. */
+    {
+        static int bili = -1;
+        if (bili < 0) { const char *e = getenv("HH_FONT_BILINEAR"); bili = (e && e[0] == '1'); }
+        GLint filt = bili ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);

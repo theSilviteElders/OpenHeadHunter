@@ -74778,3 +74778,15 @@ Regression 11/15/27: err=0.
     - Beide Skripte (ANGELA_F1, ANGELA_F1_AS) binden das Licht nur einmal beim Start (API[24]) und blenden nie über (kein API[25]). Die Bindung im Messlauf ist also dieselbe wie im Spiel.
     - Weil die Haltung verschieden ist, lässt sich die Schattenform nicht vergleichen. Offen für eine Live-Sitzung: dieselbe Stelle mit stehendem Jack.
 - Kein Code geändert.
+
+## (1463) Schrift punktabgetastet wie auf der DC: Untertitel und Ortsnamen waren „durchsichtig, verwaschen“ (Spielsitzung 2026-11-28)
+
+- **ROM:** Alle Schriftzeichner (`FUN_8c0e8460` für Untertitel und Ortsnamen über `FUN_8c0e3e74`, außerdem `FUN_8c0e8d84`, `FUN_8c0e9168`, `FUN_8c0e9598`, `FUN_8c0ea22a`) geben dem Polygonkopf-Erbauer ein festes Flächenwort **0x40**. Roh bei 0x8c0e91c2: `mov #64,r0; mov.w r0,@(20,r15)`.
+  - In `FUN_8c0e9168`/`9598` steht der Kopf offen da: TSP-Filter = `(Wort & 0xc) << 11`, also 0 = **Punktabtastung**. Bit 0x40 ist NFOG.
+- **Port:** `font2d.c` legte jede Schrifttextur mit `GL_LINEAR` an. Beim Vergrößern auf 720 Zeilen wurden die Glyphenränder dadurch zu halbdurchsichtigen Säumen; das ist das „durchsichtig, verwaschen, schlecht lesbar“ aus der Spielsitzung.
+- **Gebaut:** `GL_NEAREST` für Verkleinern und Vergrößern. `HH_FONT_BILINEAR=1` = alt.
+- **Messung** mit `tools/refshots.py` gegen die Referenz aus (1459):
+  - Nur Schrift ändert sich. Villa 1 067 Pixel (Ortsname), c1 17 214 (Zeitanzeige, Gang, km/h, Lizenzname), gs_fog 11 917, hq 3 945 usw.
+  - 3D-Szene, Radar und Balken sind laut den Differenzbildern unverändert.
+  - Der Ortsname ist jetzt deckend und kantig (`docs/font_point_1463.png`, lokal; oben alt).
+- Regression 11/15/27: err=0. In `gemeinsam.md` abgehakt, mit Bitte um Blick beim nächsten Spielen.

@@ -74998,3 +74998,18 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 **Messung:** S05_LAB, `HH_QUICK_ITEMS="2,9,56" HH_QUICK_TEST="400:u,440:d"`, Bild 444 (4 Bilder nach dem Druck „vor“), mit und ohne Kontrollarm.
 - Einziger Unterschied: 140 Pixel, höchstens 55 Stufen, Kasten (550,592)–(564,607). Das ist der rechte Pfeil.
 - Erwartet: v = 70 nach 2 DC-Bildern, also 0xe6 gegen 0xa0, moduliert durch die Textur.
+
+## (1479) Rennpfeil: Die TRANS2-Umleitung aus (1318) ändert seit der Dreieckssortierung (1454) nichts mehr (offen aus (1454))
+
+**Frage aus (1454):** Ist die Umleitung „obenauf“-Objekte nach TRANS2 (1318) seit der Sortierung je Dreieck überflüssig?
+
+**Sonde:** neu `HH_DALW_NO_TRANS2=1` in `kamui2.c` (`kmyBeginScene`-Kontextwahl). Damit bleibt ein `depth_always`-Objekt in seinem eigenen Kontext.
+
+**Messung:**
+- Aufbau: C01 (`--ahf-index 45`, `HH_BIKE_TEST=1`), Bilder 500/700/900, mit und ohne Sonde.
+- Der Pfeil ist da („arrow: type 113“, „the race is on“). In Bild 900 steht er rosa und durchscheinend oben links über der Hauswand.
+- Unterschied: **0 Pixel** in allen drei Bildern (Schwelle 8, ohne die oberen 30 Zeilen).
+- Erklärung: Der Pfeil liegt 300 vor dem Auge. Die Sortierung von hinten nach vorn zeichnet ihn darum als eines der letzten Dreiecke. Mit GL_ALWAYS liegt er so auch in TRANS0 obenauf.
+
+**Entscheidung:** Die Umleitung bleibt; sie schadet nicht und deckt Durchscheinendes ab, das näher als 300 am Auge liegt. Die Sonde bleibt als Kontrollarm.
+- Ehrlich vermerkt: Beim Messen liefen kurz 4 statt höchstens 3 Läufe gleichzeitig.

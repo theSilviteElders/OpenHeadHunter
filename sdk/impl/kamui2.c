@@ -1859,7 +1859,9 @@ void kmySetRenderContext(int ctx)
     /* (1318) an "always on top" object goes into the last 3D list, TRANS2
      * (unused otherwise), so nothing translucent recorded later in TRANS0
      * draws over it -- the PVR sorts its translucent list, the port does not */
-    if (g_depth_always && ctx != CTX_LIST && ctx >= 0 && ctx < CTX_COUNT) ctx = CTX_TRANS2;
+    static int no_reroute = -1;   /* (1479) probe: HH_DALW_NO_TRANS2=1 */
+    if (no_reroute < 0) { const char *e = getenv("HH_DALW_NO_TRANS2"); no_reroute = (e && e[0] == '1'); }
+    if (!no_reroute && g_depth_always && ctx != CTX_LIST && ctx >= 0 && ctx < CTX_COUNT) ctx = CTX_TRANS2;
     if (ctx >= 0 && ctx < CTX_COUNT)
         g_active_ctx = ctx;
 }

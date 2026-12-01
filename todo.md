@@ -75219,3 +75219,26 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - **Bewusst anders:** Bei 0 → 2 während eines Knopfschwenks bleibt das ROM auf der Übergangskamera. Der Port wechselt über `effective_slot()` sofort auf Platz 4; ein Überspringen ergäbe dort einen harten Schnitt (gemessen). Deshalb startet er einen neuen Schwenk ab der aktuellen Lage.
   - Gemessen: X in Bild 400, R ab 405 → „−80° über 9,5“, dann „−31° über 6,7“. Je Bild 4,2° bzw. 2,3°, kein Sprung.
 - Regression 11/15/27: err=0.
+
+## (1490) Zielen beenden (2 → 0, Platz 8): Bandkamera hinter Jack, dann 5-Bilder-Schwenk statt Rücksprung an die alte Bandlage
+
+**ROM** (FUN_8c036950, Vorzustand 2 → 0x8c036d02, neuer Zustand 0 → 0x8c036da8..0x8c036dea): Ist Platz 8 angefordert und nicht schon die Übergangskamera aktiv, folgt:
+- `FUN_8c0339e4(*0x8c2051f0, 0.0)`: Bandanker hinter den Helden, Winkel 0, wie beim Kameraknopf;
+- `FUN_8c033d9c(Platz 8)`: ein Handlerschritt;
+- 0x8c148850 = 8, 0x8c148854 = 0;
+- `FUN_8c034654(4)`: r4 = 4 ist weder 8 noch 3, also **feste 5 Bilder** (0x8c034884..);
+- `FUN_8c032a72(3)`: Übergangskamera.
+- Ein Schnitt (`FUN_8c032a72(sel)`) ist es nur ohne Platz 8 (0x8c036df2).
+- Zweiter Aufrufer von FUN_8c034654: 0x8c034aa2 in FUN_8c0348a0 selbst (r4 = 3, Neustart des Schwenks bei Vorzeichenwechsel 0x8c148858). Nicht gebaut.
+
+**Port vorher:** 2 → 0 war immer ein Schnitt. Die Bandkamera stand noch dort, wo sie vor dem Zielen war, und das Bild sprang zurück.
+
+**Gebaut** (`camera_script.c`):
+- `effective_slot()` bekommt `hero_pos`.
+- 2 → 0 mit Platz 8: `camera_script_init_behind(0, …)`, dann der Schwenk aus (1487) mit fester Länge `s_sw_fixed = 5`.
+- Kontrollarm `HH_CAM_SWING_OLD=1`.
+
+**Gemessen** (S05_LAB, `HH_HERO_GOTO=300:−8851:−4:385:0`, R 400..600):
+- Neu: „swing: −11 deg over 5.0 frames“. Der Blickwinkel um Jack läuft −11° → 0° über 10 Anzeigebilder, 4..6 Einheiten je Bild.
+- Kontrollarm: **Sprung von 264 Einheiten** im ersten Bild auf −80° (die alte Bandlage), danach Stillstand.
+- `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.

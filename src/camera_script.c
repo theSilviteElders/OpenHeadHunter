@@ -459,6 +459,7 @@ void camera_script_register(const AgdCamera *c)
  * (FUN_8c0345c4 -> FUN_8c034654(8)) only; the 0 -> 2 path still glides.
  * HH_CAM_SWING_OLD=1 = the old glide. */
 static int   s_sw_on, s_sw_init, s_sw_slot = 8;
+static float s_sw_fixed;   /* (1490) > 0: fixed length in DC frames (FUN_8c034654 with r4 != 8/3) */
 static float s_sw_t, s_sw_step, s_sw_eye0[3], s_sw_rot0[3];
 static int cam_swing_enabled(void)
 {
@@ -485,7 +486,7 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
     float ang = atan2f(a0x * a1z - a0z * a1x, a0x * a1x + a0z * a1z);   /* signed, the cross-product side */
     if (!s_sw_init) {
         s_sw_init = 1;
-        s_sw_step = 1.0f / (5.0f + 10.0f * fabsf(ang) / 3.14159265f);
+        s_sw_step = 1.0f / (s_sw_fixed > 0.0f ? s_sw_fixed : 5.0f + 10.0f * fabsf(ang) / 3.14159265f);
         if (getenv("HH_CAMSCRIPT_TRACE"))
             fprintf(stderr, "[camscript] swing: %.0f deg over %.1f frames\n", ang * 57.29578f, 1.0f / s_sw_step);
     }
@@ -507,7 +508,7 @@ int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_
     if (cam_swing_enabled() && g_prev_eye_valid) {
         memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
         memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
-        s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 8;
+        s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 8; s_sw_fixed = 0.0f;
     }
     camera_script_init_behind(angle_rad, hero_pos, hero_yaw);
     if (getenv("HH_CAMSCRIPT_TRACE"))
@@ -948,7 +949,7 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
  * (+0xf8/+0x148/+0x9c, +0x154/+0x90) before the glide: activate() already
  * starts every glide from g_prev_eye/g_prev_rot, which is the same handover.
  * State 3 is unreachable in the ROM (see g_m12). */
-static int effective_slot(int sel)
+static int effective_slot(int sel, const float hero_pos[3])
 {
     if (sel == 5 || game_mode_get() == 14) { g_wall_state = 0; return sel; }
     {   /* (1420) auf dem Motorrad ist der R-Ausloeser das GAS, nicht das
@@ -997,11 +998,20 @@ static int effective_slot(int sel)
             if (was == 0 && sel == 8 && cam_swing_enabled() && g_prev_eye_valid) {
                 memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
                 memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
-                s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 4;
+                s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 4; s_sw_fixed = 0.0f;
             } else if (was == 1 || sel == 8) camera_script_blend(4, 0.4f, 0.2f, 0.3f, 0.2f);
         }
         else if (was == 1) camera_script_blend(sel, 1.0f, 0.6f, 1.0f, 0.6f);
-        /* 2 -> 0 is FUN_8c032a72(sel): a cut */
+        /* 2 -> 0 is FUN_8c032a72(sel): a cut -- (1490) except with slot 8
+         * requested (0x8c036da8..0x8c036dea): FUN_8c0339e4(slot 8, 0) puts the
+         * band anchor behind the hero, one handler step, 0x8c148850 = 8 and
+         * FUN_8c034654(4) -- a swing of a FIXED 5 frames -- via slot 3 */
+        else if (was == 2 && now == 0 && sel == 8 && cam_swing_enabled() && g_prev_eye_valid && g_cs[8].used) {
+            camera_script_init_behind(0.0f, hero_pos, g_hero_yaw);
+            memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
+            memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
+            s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f; s_sw_slot = 8; s_sw_fixed = 5.0f;
+        }
         fprintf(stderr, "[camscript] player camera state %d -> %d (contact %.2f, side %d, run %.2f)\n",
                 was, now, W, hero_wall_side(), hero_run_factor());
         g_wall_state = now;
@@ -1193,7 +1203,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
             fprintf(stderr, "[camscript] floor probe (%.0f, %.0f): hero at (%.0f, %.0f, %.0f)\n", px, pz, hero_pos[0], hero_pos[1], hero_pos[2]);
         }
     }
-    int slot = effective_slot(camera_slot_get_active());
+    int slot = effective_slot(camera_slot_get_active(), hero_pos);
     if (slot < 0 || slot >= CS_SLOTS || !g_cs[slot].used) { g_prev_active = slot; g_blend_pending = 0; return 0; }
     CsCamera *k = &g_cs[slot];
     float G = dt * 30.0f;                        /* DAT_8c147b44: frames of the 30-Hz clock */

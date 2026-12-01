@@ -74884,3 +74884,14 @@ Regression 11/15/27: err=0.
 - **Quelle der Indizes:** 2. Spalte von `docs/durchspiel.md`; so steht es jetzt auch im Kopf des Werkzeugs.
 - **Gemessen:** Alle 11 Bilder aufgenommen. Das neue S22_GS-Bild ist reproduzierbar (zweite Aufnahme 0 Pixel verschieden). Neue Basis: `.claude/work/ref_1471`.
 - Nachgezogen: `docs/render_plan.md` (Phase 0), die Memory zum Werkzeug.
+
+## (1472) Zwei offene Zeitfragen roh geklärt: Gegner-Feuerzähler je KI-Takt, Untertitel nach der Hardware-Uhr
+
+- **Feuerzähler `ai+0xd0`** (offen seit (1096); „der Lifter verschluckt die Erhöhung“):
+  - Eine Suche über die volle Disassemblierung (`.claude/work/fall.txt`) nach `mov.w … = 0xd0` mit nachfolgender u16-Speicherung und `add #1` findet **genau eine** Erhöhung: 0x8c0fda20..0x8c0fda2a, `ai = [sp+0x25a8]; ai+0xd0 = (u16)(ai+0xd0) + 1`.
+  - Sie steht unmittelbar vor dem `rts` von **FUN_8c0fb6f0**, dem KI-Takt je Gegner (Prolog 0x8c0fb6f0, Rahmen 0x25ac).
+  - Das Waffenmodul (0x8c06822c, 0x8c06861a..0x8c068668) liest den Zähler nur und setzt ihn am Clipende auf 0.
+  - Der Zähler läuft also einmal je KI-Takt = Logiktakt (fps>>1 je s). Die Port-Kadenz aus (1096) (Feuerclip-Bilder − 1 in 30-Hz-Takten) stimmt damit.
+  - Offen bleibt nur das Zählen im Original („Schüsse in 5 s“). `gemeinsam.md` ist berichtigt.
+- **Untertitel:** `FUN_8c0e4006` misst die Zeit mit `_syTmrGetCount(0)` gegen den Startwert 0x8c2d345c (`_syTmrCountToMicro`). Das ist die Hardware-Uhr, kein Spielbildzähler. `ui_text.c` mit `SDL_GetTicks` entspricht dem.
+- Kein Code geändert.

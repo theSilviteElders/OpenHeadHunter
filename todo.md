@@ -74752,3 +74752,14 @@ Regression 11/15/27: err=0.
     - `nebel`: 9 Stichproben der RAM-Tabelle 0x8c2371f4;
     - `held`.
   - **Geprüft** gegen ein nachgebautes RAM-Abbild: Zeiger auf Gegnerfeld und Gegnerobjekt aufgelöst, leeres Motorradobjekt als `-`, Spalten richtig.
+
+## (1461) Lenkerschlag (1301): Drehrichtung im Port nachgestellt, stimmt mit dem Original überein
+
+- **Live** (2026-11-21, `docs/gemeinsam.md`): Nach einem schrägen Wandtreffer dreht der Kurs atan2(dz, dx) bei Riegel −1 nach oben (−42° → −26°, 159° → 177°), bei +1 nach unten (−47° → −63°). Das Tempo fällt von 153–185 auf 21.
+- **Port** (S14_AP_OUT, Index 51):
+  - Aufbau: `HH_BIKE_TEST="5:14511:57314:-3.16"`, Einlenken mit `HH_BIKE_STEER_AT="<bild>:<n>:±1"` gegen die Tunnelwand, Aufzeichnung mit `HH_BIKE_REC`.
+  - Aus 15 Varianten lösen 7 einen Lenkerschlag aus. Kurs aus der Lage über je 18 Bilder vor und nach dem Schlag:
+    - Riegel −1, 6 Treffer: 75 → 90/99°, 76 → 91/97°, 82 → 105/100°, 104 → 130/125°, 108 → 130/126°.
+    - Riegel +1: 114 → 98/94°.
+  - Tempo nach dem Treffer 20–28 (aus 61–180). Der Lenkwinkel schlägt auf ±0,17..0,35 aus (live ±0,25..0,44).
+- **Ergebnis:** Vorzeichen, Drehrichtung und Endtempo stimmen; die ungeprüfte Vorzeichenwahl aus (1301) ist damit bestätigt. Kein Code geändert. In `gemeinsam.md` abgehakt.

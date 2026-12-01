@@ -75139,3 +75139,21 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - Das Auge steckt also in einem etwa 200 breiten Kasten ohne Boden in der Kollision, sehr wahrscheinlich im Container. Dessen dem Ziel zugewandte Stirnseite fehlt in `_cam` und in `_dec`; die Linie Ziel → Auge kommt durch sie hinein.
   - Visuell ist die Seite geschlossen, darum das Schwarzbild. Mit denselben Daten ließe das ROM die Kamera genauso hinein. Die Sonde ist zurückgenommen.
   - Der gemeinsame `_cam`-Durchgang (Flagge 0x80, `camera_script.c` ~1157) läuft auch nach dem Aufschaltzweig, im Modus 1 vom Helden + 100 zum Auge. Hier geht diese Linie durch dieselbe offene Stirnseite und meldet nichts. Port und ROM verhalten sich mit diesen Daten also gleich. Ob es im Original wirklich schwarz wird, entscheidet nur ein Live-Blick; die Stelle ist konstruiert und nicht vorrangig.
+
+## (1486) Bauplan: Übergangskamera FUN_8c034654 / FUN_8c0348a0 (Platz 3, Modus 14), roh angelesen, nicht gebaut
+
+Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (camera_script.c ~916) und beim Kameraknopf X, `camera_script_recenter()` (Kommentar ~450, „0x8c148850 = 9, FUN_8c034654(8)“).
+
+**FUN_8c034654(Ziel), roh 0x8c034654..0x8c03489c:**
+- Ohne Held (G_8c2e1a38 == 0): nur Zeiger setzen, Ende.
+- Merkt Auge (+0x9c → 0x8c2055e4) und Drehung (+0x90 → 0x8c2055f8) der aktiven Kamera (*0x8c2051dc).
+- Füllt den Übergangssatz aus der Zielkamera (Tabelle 0x8c2051d0[Ziel]): +0xe0/+0x148 aus +0x9c, +0x160/+0x154 aus +0x90 (FUN_8c123e20-Blöcke), dazu +0x16c = 0.
+- Heldenlage aus der Objektmatrix (FUN_8c09aeb2, Becken). Zwei Richtungen werden gebildet, altes Auge − Held und neues Auge − Held (FUN_8c0a792c). Ein Kreuzproduktvorzeichen (0x8c03479e..0x8c0347ae) wählt die Drehrichtung → 0x8c148858.
+- 0x8c2055d8 = 0 (Fortschritt).
+- Bei Ziel 8 oder 3: beide Richtungen waagrecht normieren (FUN_8c011508). Winkel = acos(Skalarprodukt) (FUN_8c0114ac, FUN_8c0322d4 klemmt, 0x8c124120 = acos), dann FUN_8c032302 (Winkel umbrechen).
+  - Dauer in Bildern = 5 + 10 · Winkel / π. Gespeichert wird **0x8c2055dc = G / Dauer**, die Schrittweite je Bild (Literale π, 5, 10, G_8c147b44).
+- Sonst feste Dauer 5 Bilder (0x8c2055dc = G / 5).
+
+**Lesart:** Die Kamera **schwenkt um den Helden** vom alten zum neuen Blick, in 5 bis 15 DC-Bildern, je nach Winkel. Das ist kein lineares Gleiten durch den Raum. Den Lauf je Bild macht FUN_8c0348a0 (876 Ghidra-Zeilen, roh zu lesen; Helfer FUN_8c032454/0323f4/0322d4/0322a4/032234 aus (1352)).
+
+**Nächster Schritt:** FUN_8c0348a0 roh lesen (Interpolation von Winkel, Abstand und Höhe über 0x8c2055d8), dann `camera_script.c` um einen Modus-14-Schwenk erweitern. Erst für den Kameraknopf X messen (Drehung von hinten weg), dann für 0 → 2.

@@ -125,6 +125,7 @@ typedef struct {
     int             count;
     unsigned int    tex;
     int             additive;
+    int             filter;      /* (1464) FILT/BILI of the surface: 1 = bilinear, 0 = point */
     int             uv_base;     /* lowest UV index this surface references */
     int             uv_span;     /* how many distinct UV entries it uses */
     char            texname[64];
@@ -154,5 +155,12 @@ void hud_sprite_free_groups(HudSpriteGroups *g);
  * y up (697); `skip` draws nothing.  Lives in bankhack_ui.c; (1323) the bomb
  * timer uses it too.  Only from inside an overlay hook. */
 void hud_model_2d(const HudSpriteGroups *m, float px, float py, unsigned argb, int skip);
+
+/* (1464) Set the sampling of the texture bound right now from a surface's
+ * FILT tag (1 = BILI, 0 = point, the default without a tag -- (737)).  The
+ * grouped HUD drawers and the map/pause-menu surfaces bind uploaded textures
+ * whose own default is bilinear (pvr_texture.c).  HH_HUD_FILTER_OLD=1 = old
+ * (leave the texture as it is). */
+void hud_sprite_bind_filter(int bilinear);
 
 #endif /* HH_HUD_SPRITE_H */

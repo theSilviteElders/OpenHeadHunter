@@ -1,6 +1,7 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
 #include "pause_menu.h"
+#include "hud_sprite.h"   /* (1464) hud_sprite_bind_filter */
 #include "hero_gear.h"
 #include "asb_vm.h"
 #include "object.h"
@@ -1246,7 +1247,7 @@ static void pause_menu_draw(void)
                  * `surf_vram[]` direkt: es liefert bei einer TEXA-Animation
                  * den Rahmen dieses Bildes. */
                 uint32_t vram = aob_surf_vram_now(m, si);
-                if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); }
+                if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); hud_sprite_bind_filter(m->surf_filter[si]); }
                 else        glDisable(GL_TEXTURE_2D);
             }
             argb = m->surf_argb[si];

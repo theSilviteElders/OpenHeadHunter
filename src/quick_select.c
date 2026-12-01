@@ -35,6 +35,7 @@ static int   s_conf = -1;     /* _DAT_8c25b084 */
 static float s_now, s_t0;     /* DAT_8c147b28 / _DAT_8c25b090, seconds */
 static int   s_deferred = -1;    /* _DAT_8c25b07c: a weapon waiting for ctx+0x13c */
 static float s_press = -1000.0f;  /* _DAT_8c25b094: the last action's time */
+static float s_flash[3] = { -1000.0f, -1000.0f, -1000.0f };   /* (1478) left/right/down press times */
 static int   s_list[QS_MAX], s_n;
 
 static int trace(void)
@@ -210,6 +211,7 @@ static void tick(float dt)
     if (act == 3 || act == 4) {
         s_armed = 0;
         s_t0 = s_now - 0.2f;                             /* 0x8c0ae720: fully shown at once */
+        s_flash[act == 3 ? 0 : 1] = s_now;               /* (1478) 0x8c0ae6cc/0x8c0ae73a */
         s_cursor += (act == 3) ? -1 : 1;
         while (s_cursor < 0) s_cursor += s_n;
         while (s_cursor >= s_n) s_cursor -= s_n;
@@ -220,6 +222,7 @@ static void tick(float dt)
     }
     if (!s_armed) return;
     s_armed = 0;
+    s_flash[2] = s_now;                                  /* (1478) 0x8c0ae78a */
     int id = s_list[s_cursor];
     if (inventory_item_is_weapon(id)) {
         s_last = s_conf; s_conf = id;
@@ -246,9 +249,21 @@ static void tick(float dt)
  * x = -160 + 67*S*(k-1), y 160, alpha 255 until 5 s, then -1275/s
  * (0x8c0ae5a0..d0), and the centre item's name in Font_EstileSmall centred
  * on (160, 360), colour alpha*0x01010101 (FUN_8c0e9168).
- * Not built: the arrows' brief brightening on a press (0x8c25b098..a0,
- * -10 per frame) -- they stay at 0xffa0a0a0. */
+ * The arrows' brightening on a press: arrow_col() (1478). */
 typedef struct { const char *name; HudSpriteGroups g; int ok; } QsModel;
+/* (1478) arrow flash: a press writes 90 to 0x8c25b098 (left), 0x8c25b09c
+ * (right), 0x8c25b0a0 (down = confirm); each drawn DC frame the arrow is
+ * grey (v + 0xa0) and v drops by 10, i.e. 0xfa back to 0xa0 in 9 frames at
+ * 30 Hz.  Kept as press time stamps; HH_QUICK_FLASH_OFF=1 = none. */
+static unsigned arrow_col(float since)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_QUICK_FLASH_OFF"); off = (e && e[0] == '1'); }
+    int v = off ? 0 : 90 - 10 * (int)(since * 30.0f);
+    if (v < 0 || since < 0.0f) v = 0;
+    unsigned g = (unsigned)(v + 0xa0);
+    return 0xff000000u | g << 16 | g << 8 | g;
+}
 static QsModel s_mod[7] = {
     { .name = "QUICKSELECT_BG2" }, { .name = "QUICKSELECT_FRAME_GLOW" }, { .name = "QUICKSELECT_BG1" },
     { .name = "QUICKSELECT_FRAME_BLACK" }, { .name = "QUICKSELECT_ARROW_LEFT" },
@@ -284,9 +299,9 @@ static void overlay_rom(float t)
     hud_model_2d_scaled(&s_mod[QM_BLACK].g, -160.0f - d, 150.0f, 1.0f,  0xffffffffu);
     hud_model_2d_scaled(&s_mod[QM_BG1].g,   -160.0f + d, 157.0f, 1.0f,  0x7fffffffu);
     hud_model_2d_scaled(&s_mod[QM_BLACK].g, -160.0f + d, 150.0f, 1.0f,  0xffffffffu);
-    hud_model_2d_scaled(&s_mod[QM_LEFT].g,  -198.0f - d, 160.0f, 1.0f,  0xffa0a0a0u);
-    hud_model_2d_scaled(&s_mod[QM_RIGHT].g, -122.0f + d, 160.0f, 1.0f,  0xffa0a0a0u);
-    hud_model_2d_scaled(&s_mod[QM_DOWN].g,  -160.0f,     190.0f, 1.0f,  0xffa0a0a0u);
+    hud_model_2d_scaled(&s_mod[QM_LEFT].g,  -198.0f - d, 160.0f, 1.0f,  arrow_col(s_now - s_flash[0]));
+    hud_model_2d_scaled(&s_mod[QM_RIGHT].g, -122.0f + d, 160.0f, 1.0f,  arrow_col(s_now - s_flash[1]));
+    hud_model_2d_scaled(&s_mod[QM_DOWN].g,  -160.0f,     190.0f, 1.0f,  arrow_col(s_now - s_flash[2]));
 
     float ia = t <= 5.0f ? 255.0f : 255.0f - (t - 5.0f) * 1275.0f;
     if (ia < 0.0f) ia = 0.0f;

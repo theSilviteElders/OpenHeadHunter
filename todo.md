@@ -74981,3 +74981,20 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - S05_LAB, `HH_QUICK_ITEMS="2,9,56" HH_QUICK_TEST="400:u"`, Bild 460: Das Rad steht unten links. In der Mitte der Rahmen mit Glühen und dem Pistolensymbol, rechts der Stimulator, Pfeile links/rechts/unten, darüber „STIMULATOR AUTOMATIC“ (`docs/quickselect_1477.png`, lokal; links alt). Mit 2 Einträgen bleibt das linke Feld leer, wie im ROM.
 - `tools/refshots.py` gegen (1471): 10 von 11 Bildern pixelgleich. Abweichend ist nur S22_GS, wegen der Untertitelzeile (jetzt nach Spielzeit). Neue Basis `.claude/work/ref_1477b`.
 - Regression 11/15/27: err=0.
+
+## (1478) Steuerkreuz-Rad: die Pfeile hellen beim Drücken auf (0x8c25b098/09c/0a0)
+
+**ROM, roh** (0x8c0ae6a2..0x8c0ae790, Tastenverteiler von `FUN_8c0ae260`):
+- Aktion 3 (zurück) schreibt 90 nach 0x8c25b098 (linker Pfeil).
+- Aktion 4 (vor) schreibt 90 nach 0x8c25b09c (rechter Pfeil).
+- Aktion 2 (bestätigen, nur scharf: 0x8c151b30) schreibt 90 nach 0x8c25b0a0 (unterer Pfeil).
+- Der Zeichner (1477) setzt jedes Bild die Farbe grau `v + 0xa0` und zieht 10 ab. Ein Druck geht also von 0xfa in 9 DC-Bildern (30 Hz) auf 0xa0 zurück.
+
+**Gebaut:** `quick_select.c`
+- Je Pfeil eine Druckzeit `s_flash[3]`.
+- `arrow_col()` rechnet `v = 90 − 10·⌊Δt·30⌋`.
+- Kontrollarm `HH_QUICK_FLASH_OFF=1`.
+
+**Messung:** S05_LAB, `HH_QUICK_ITEMS="2,9,56" HH_QUICK_TEST="400:u,440:d"`, Bild 444 (4 Bilder nach dem Druck „vor“), mit und ohne Kontrollarm.
+- Einziger Unterschied: 140 Pixel, höchstens 55 Stufen, Kasten (550,592)–(564,607). Das ist der rechte Pfeil.
+- Erwartet: v = 70 nach 2 DC-Bildern, also 0xe6 gegen 0xa0, moduliert durch die Textur.

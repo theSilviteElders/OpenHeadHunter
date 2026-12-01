@@ -75294,3 +75294,18 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Knopfschwenk aus (1492) unverändert, gleiche Winkelfolge.
 - Neuer Randfall: Jack gedreht (`HH_HERO_GOTO=300:−8851:−4:385:1.80`), X in Bild 400 → „swing: 177 deg over 14.8 frames“ (Formel 14,8). Gleichmäßig 5,8..6,1° je Anzeigebild über 28 Bilder, dann −3,7/+2,8° Übergabe an die Bandkamera. Bei 1,85: 174° über 14,7.
 - Regression 11/15/27: err=0.
+
+## (1494) Schwenk: die letzten 10° werden ins Zielauge gemischt (FUN_8c08f004, 0x8c034bc6..0x8c034d56)
+
+**ROM, roh:**
+- b = min(1, 0,17453 / |Winkel|), also 10° / Winkel. b = 1, wenn |Winkel| < 0,001 oder der Fortschritt 0 ist.
+- Ist t > 1 − b (0x8c034c24), dann e = (t + b − 1) / b und Auge = lerp(Kreisbahnpunkt, Zielkamera +0x148, e) (FUN_8c08f004 = P = A + (B − A)·e, wie `lockon_reticle.c`).
+- Sonst nur die Kreisbahn (0x8c034d7c).
+- Die letzten 10° der Drehung landen also genau auf dem Zielauge. Ein Schwenk unter 10° ist eine gerade Mischung.
+
+**Gebaut:** `cam_swing_apply()`, Kontrollarm `HH_CAM_SWING_BLEND_OLD=1`.
+
+**Gemessen** (177°-Fall aus (1493), Weg des Auges je Anzeigebild):
+- Neu: 29 … 37, **49** (letzter Schwenkschritt: das 10°-Stück, hier 1,6 Bilder), dann 2, 1, 0, 1.
+- Kontrollarm: 29 … 36, 36, dann 2, 3, 2, 2 (die Bandkamera zieht noch nach).
+- Regression 11/15/27: err=0.

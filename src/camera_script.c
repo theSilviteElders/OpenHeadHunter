@@ -515,8 +515,24 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
     float ux = a0x / r0, uz = a0z / r0;
     float dx = ux * c - uz * sn, dz = ux * sn + uz * c;    /* rotated by ang*t, same sense as ang */
     float r = r0 + (r1 - r0) * t;
+    const float G3[3] = { eye[0], eye[1], eye[2] };   /* the target camera's eye */
     eye[0] = H[0] + dx * r; eye[2] = H[2] + dz * r;
     eye[1] = s_sw_eye0[1] + (eye[1] - s_sw_eye0[1]) * t;
+    /* (1494) 0x8c034bc6..0x8c034d56: b = min(1, 10 deg / |angle|) (1 below
+     * 0.001 rad); once t > 1 - b the orbit point is blended into the target
+     * eye with e = (t + b - 1) / b (FUN_8c08f004) -- the last 10 degrees
+     * land exactly on the target, and a swing under 10 degrees is a straight
+     * blend.  HH_CAM_SWING_BLEND_OLD=1 = orbit only. */
+    {
+        static int bo = -1;
+        if (bo < 0) { const char *ev = getenv("HH_CAM_SWING_BLEND_OLD"); bo = (ev && ev[0] == '1'); }
+        float b = fabsf(ang) < 0.001f ? 1.0f : 0.17453f / fabsf(ang);
+        if (b > 1.0f) b = 1.0f;
+        if (!bo && t > 1.0f - b) {
+            float e = (t + b - 1.0f) / b;
+            for (int i = 0; i < 3; i++) eye[i] += (G3[i] - eye[i]) * e;
+        }
+    }
     for (int i = 0; i < 3; i++) rot[i] = lerp_ang(s_sw_rot0[i], rot[i], t);
     /* (1492) the type-14 camera's own pass (0x8c03735a..0x8c0373d8): D =
      * |eye - hero feet| (FUN_8c011526, ctx+0x50), S = eye + D * view axis

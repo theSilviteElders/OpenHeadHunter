@@ -29,6 +29,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl, Zielkamera mit Ziel (1434) |
 | 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | Mit gezogener Waffe in die Ecke drücken | `held` | Hängt Jack? (1278) |
 | 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Bleiben die roten Pfeile? |
+| 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |
 | 2 | ANGELA_F1, Kamin | Stehen, dann Kamera drehen, dann gehen | – | Wann flackert der Kamin, gibt es Flammen? |
 | 3 | S14_AP_OUT, nach dem Aufzug | Gleich nach dem Einblenden stehen bleiben | `bike` (erste Bilder: x, y, z) | Wo steht das Motorrad? (1417) |
 | 3 | S14_AP_OUT, gerade ebene Straße | Aus dem Stand Vollgas, nicht lenken | `wheelie` | Wheelie-Dauer, Antrieb bei 30–50 km/h (1376)/(1381) |

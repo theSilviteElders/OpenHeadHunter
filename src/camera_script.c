@@ -729,8 +729,7 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
  *     else c > |E2-h2|^2 -> flip, goal = h2; else the plain aim camera.
  * Not built: pad key 4 (hold timer 0x8c1488c4, 8 frames) and keeping the
  * lock after T drops (|camera yaw - hero yaw| <= 40 deg).
- * HH_AIMCAM_LOCK=1 switches it on (default off: not yet measured with a
- * real lock, todo (1480)). */
+ * HH_AIMCAM_LOCK_OLD=1 = always the plain aim camera (1481). */
 static int g_lock_side;   /* 0x8c1488b0 */
 static float dist2(const float a[3], const float b[3])
 {
@@ -749,8 +748,8 @@ static void lock_eye(const float M[3], float yaw, int side, const float tgt[3], 
 static int mode10_lock_step(CsCamera *k, const float M[3], float yaw, const float hero_pos[3])
 {
     static int old = -1;
-    /* (1480) OFF by default until a headless lock-on measurement exists */
-    if (old < 0) { const char *e = getenv("HH_AIMCAM_LOCK"); old = !(e && e[0] == '1'); }
+    /* (1481) measured with a real lock (S48_HQ_2), on by default */
+    if (old < 0) { const char *e = getenv("HH_AIMCAM_LOCK_OLD"); old = (e && e[0] == '1'); }
     if (old) return 0;
     int T = hero_target_locked();
     ObjectManager *mgr = objman_get_global();

@@ -75052,3 +75052,24 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   1. Mit `HH_TARGET_TRACE=2` und Teleport nach Bild 600 lesen, woran die Sperre jetzt scheitert (Kegel, Sichtlinie, Modus).
   2. Danach mit Jack zum Gegner gedreht `HH_AIMCAM_LOCK=1` messen und die Kameralage gegen die Formel prüfen.
   3. Dann Taste 4 und die 40°-Regel.
+
+## (1481) Zielkamera mit Aufschaltung gemessen und eingeschaltet (Fortsetzung von (1480))
+
+**Warum (1480) keine Sperre fand:** neue Spur bei `HH_TARGET_TRACE=2` in `hero_target.c`. Neben der Prüfzeile steht jetzt `score rec …: <Wert> (<Grund> t; mode, aim, run_edge, plain, alert)`, außerdem die Ziellage.
+- In S48_HQ_2 bei (−13350, 700) steht der Gegner (Satz 3, `ACN_Swat`, (−12780, 40, −100)) genau im Kegel (Abweichung +0,01).
+- Die Sichtlinie (`_dec`, Maske 0x1000) trifft aber bei t = 0,234 einen Container (Bild: Jack vor der Containerwand). Die Wertung 0 war also richtig.
+- Dazu der Messfehler aus (1480): Ein Teleport während der Eingangsszene wird an deren Ende auf die gesicherte Gier zurückgesetzt (`acm_play_stop`). Proben mit Gier also erst ab Bild ~600.
+
+**Messung mit Sperre:**
+- Aufbau: `HH_HERO_GOTO=600:−13000:10:200:−0.63`, hinter dem Container auf derselben Linie; R 650..1100; Bild 800.
+- Wertung 99, Sperre auf 1005, Zweig „frei“, Auge (−13018, 209, 366).
+- **Nachgerechnet:** P = (−13000, 97,6, 200) + 60 · (cos −0,63, 0, −sin −0,63) + (0, 80, 0) = (−12951,5; 177,6; 235,3). E = P + 150 · normiert(P − Ziel(−12780, 97,6, −100)) = (−13018; 208,6; 365,9). Das stimmt mit dem Protokoll überein.
+- Bild `docs/zielkamera_lock_1481.png` (lokal; links ohne, rechts mit). Mit Zweig steht die Kamera über Jacks Schulter, Jack rechts im Bild, der Gegner links frei. Ohne Zweig verdeckt Jack den Gegner halb.
+- Bei (−12950, 140) Wertung 45..50, ebenfalls Sperre (12 Zeilen).
+
+**Eingeschaltet:** Vorgabe an, Kontrollarm `HH_AIMCAM_LOCK_OLD=1` (ersetzt `HH_AIMCAM_LOCK=1` aus (1480)).
+- `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich (kein Referenzbild zielt). Regression 11/15/27: err=0.
+
+**Offen:**
+- **Vorzeichen der Schulter:** Ob s = +60 im ROM dieselbe Seite ist wie das lokale +x des Ports (`wall_cam_local`), hängt an derselben Achsenkonvention wie die ±30 der normalen Zielkamera. Nicht unabhängig geprüft → in gemeinsam.md (Original: Auf welcher Seite von Jack steht die Kamera mit Ziel?).
+- Taste 4 (8-Bilder-Zähler) und die 40°-Regel, wie in (1480).

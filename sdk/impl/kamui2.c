@@ -775,6 +775,36 @@ static void context_apply_projection(const float *proj)
  * `GL_TRIANGLE_STRIP` sie erzeugt: bei ungeradem Dreieck sind die ersten
  * beiden Ecken vertauscht. Ohne das waere jede zweite Flaeche
  * rueckseitenkulliert. */
+/* (1455) Schatten auf Durchscheinendem.  ROM: der Polygonkopf-Erbauer
+ * FUN_8c0c3fa4 setzt das Schattenbit 0x80 (PCW Bit 7) auch im
+ * durchscheinenden Zweig (local_50 = 1), ausser bei Oberflaechenbit 0x20
+ * (API[51]); Durchgang 0 traegt KM_PASSINFO_UA_OPMOD_AS_TRMOD (1453) -- die
+ * opaken Volumen gelten auch fuer die durchscheinende Liste.  Bis hierher
+ * markierte der Port nur opake/Durchstanz-Empfaenger.  g_tsh_live: Stencil-
+ * bit 0x02 ist fuer die naechste durchscheinende Empfaengerschicht neu
+ * gebildet (trans_shadow_prepare); batch_flush teilt dann jedes empfangende
+ * Buendel in "draussen" (normal) und "drinnen" (Farbe x Intensitaet ueber
+ * Textureinheit 1, vor dem Nebel und vor dem Mischen -- wie der PVR2 den
+ * zweiten Parametersatz waehlt). */
+static int    g_tsh_live;
+static int    g_tsh_cur;
+static GLuint g_tsh_gray_tex;
+typedef void (*ActTexFn)(GLenum);
+static ActTexFn p_glActiveTexture;
+
+static void tsh_unit1(int on)
+{
+    p_glActiveTexture(GL_TEXTURE1);
+    if (on) {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, g_tsh_gray_tex);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    } else {
+        glDisable(GL_TEXTURE_2D);
+    }
+    p_glActiveTexture(GL_TEXTURE0);
+}
+
 #define KM_BATCH_MAX_VERTS (MAX_BATCH_VERTS * 3)
 static BatchVertex *g_batch;
 static float      (*g_batch_nrm)[3];
@@ -804,7 +834,21 @@ static void batch_flush(void)
         glEnableClientState(GL_FOG_COORDINATE_ARRAY);
         p_glFogCoordPointer(GL_FLOAT, 0, g_batch_fog);
     }
-    glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
+    if (g_tsh_live && g_tsh_cur) {                 /* (1455) */
+        glEnable(GL_STENCIL_TEST);
+        glStencilMask(0x00);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glStencilFunc(GL_EQUAL, 0x00, 0x02);
+        glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
+        glStencilFunc(GL_EQUAL, 0x02, 0x02);
+        tsh_unit1(1);
+        glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
+        tsh_unit1(0);
+        glDisable(GL_STENCIL_TEST);
+        glStencilMask(0xff);
+    } else {
+        glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
+    }
     if (g_fog_tab_live && g_batch_fog) glDisableClientState(GL_FOG_COORDINATE_ARRAY);
     g_batch_n = 0;
     g_stat_draw_calls++;
@@ -1098,6 +1142,7 @@ static void context_flush(int ctx)
     static int nfog_arm = -1;
     if (nfog_arm < 0) { const char *e = getenv("HH_NFOG"); nfog_arm = !(e && e[0] == '0'); }
     const int fog_ctx = g_fog_enabled && ctx != CTX_LIST && nfog_arm;
+    const int tsh_ctx = g_tsh_live && (ctx == CTX_TRANS0 || ctx == CTX_TRANS1);   /* (1455) */
 
     /* (869) Empfaenger markieren: jede opake/Durchstanz-Flaeche, die nicht
      * per `API[51]` ausgenommen ist, setzt Stencilbit 0x80 dort, wo sie die
@@ -1126,8 +1171,10 @@ static void context_flush(int ctx)
                          (rs->offset_rgb != b_off) ||
                          (mark && rs->no_modvol != b_nomv) ||
                          (fog_ctx && rs->no_fog != b_nofog) ||
-                         (rs->depth_always != b_dalw);
+                         (rs->depth_always != b_dalw) ||
+                         (tsh_ctx && rs->no_modvol != b_nomv);
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
+        if (tsh_ctx && st_changed) { g_tsh_cur = !rs->no_modvol; b_nomv = rs->no_modvol; }   /* (1455) */
         if (st_changed && rs->depth_always != b_dalw) {          /* (1318) */
             glDepthFunc(rs->depth_always ? GL_ALWAYS : GL_LEQUAL);
             b_dalw = rs->depth_always;
@@ -1278,6 +1325,7 @@ static void context_flush(int ctx)
     if (b_dalw) { batch_flush(); glDepthFunc(GL_LEQUAL); }   /* (1318) */
 
     batch_flush();
+    g_tsh_cur = 0;                     /* (1455) */
     glDisable(GL_COLOR_SUM);           /* (1155) never leak the offset */
     if (mark) {
         glDisable(GL_STENCIL_TEST);
@@ -1442,11 +1490,185 @@ static void sv_fullscreen_quad(void)
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
 }
 
+/* Volumenparitaet in Bit 0x02 gegen die aktuelle Tiefe (aus (869)). */
+static void sv_parity(void)
+{
+    for (int v = 0; v < g_sv_nvol; v++) {
+        int first = g_sv_vol_start[v], n = g_sv_vol_start[v + 1] - first;
+        /* Paritaet: jede Flaeche VOR dem Pixel kippt Bit 0x01. */
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glStencilMask(0x01);
+        glStencilFunc(GL_ALWAYS, 0, 0xff);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
+        glDrawArrays(GL_TRIANGLES, first * 3, n * 3);
+        /* Umlegen: wo 0x01 steht, 0x02 setzen und 0x01 loeschen.
+         * Test besteht bei (0x02 & 0x01) != (s & 0x01), also bei s&1 == 1;
+         * REPLACE schreibt 0x02 unter Maske 0x03. */
+        glDisable(GL_DEPTH_TEST);
+        glStencilMask(0x03);
+        glStencilFunc(GL_NOTEQUAL, 0x02, 0x01);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        sv_fullscreen_quad();
+        g_sv_drawn++;
+    }
+}
+
+/* (1455) Stencilbit 0x02 neu bilden, diesmal gegen die Tiefe der naechsten
+ * durchscheinenden EMPFAENGERschicht: Tiefe sichern (FBO-Blit), die
+ * Empfaenger aus TRANS0/TRANS1 nur in die Tiefe schreiben (Alpha > 0),
+ * Paritaet, Tiefe zurueck.  Wo keine durchscheinende Flaeche liegt, ist die
+ * Tiefe die opake und das Ergebnis dasselbe wie im opaken Durchgang.
+ * Naeherung: hinter der naechsten Empfaengerschicht gilt deren Ergebnis.
+ * HH_TRANS_SHADOW=0 = alt (durchscheinend nie im Schatten). */
+typedef void (*GenFn)(GLsizei, GLuint *);
+typedef void (*BindFn)(GLenum, GLuint);
+typedef void (*RbStoreFn)(GLenum, GLenum, GLsizei, GLsizei);
+typedef void (*FbRbFn)(GLenum, GLenum, GLenum, GLuint);
+typedef void (*BlitFn)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+typedef GLenum (*FbStatFn)(GLenum);
+static void trans_shadow_prepare(float f)
+{
+    static int arm = -1;
+    static GenFn genfb, genrb; static BindFn bindfb, bindrb; static RbStoreFn rbstore;
+    static FbRbFn fbrb; static BlitFn blit; static FbStatFn fbstat;
+    static GLuint fbo, rb; static int fw, fh;
+    if (arm < 0) {
+        const char *e = getenv("HH_TRANS_SHADOW");
+        arm = !(e && e[0] == '0');
+        genfb  = (GenFn)SDL_GL_GetProcAddress("glGenFramebuffers");
+        genrb  = (GenFn)SDL_GL_GetProcAddress("glGenRenderbuffers");
+        bindfb = (BindFn)SDL_GL_GetProcAddress("glBindFramebuffer");
+        bindrb = (BindFn)SDL_GL_GetProcAddress("glBindRenderbuffer");
+        rbstore= (RbStoreFn)SDL_GL_GetProcAddress("glRenderbufferStorage");
+        fbrb   = (FbRbFn)SDL_GL_GetProcAddress("glFramebufferRenderbuffer");
+        blit   = (BlitFn)SDL_GL_GetProcAddress("glBlitFramebuffer");
+        fbstat = (FbStatFn)SDL_GL_GetProcAddress("glCheckFramebufferStatus");
+        p_glActiveTexture = (ActTexFn)SDL_GL_GetProcAddress("glActiveTexture");
+        if (arm && !(genfb && genrb && bindfb && bindrb && rbstore && fbrb && blit && fbstat && p_glActiveTexture)) {
+            fprintf(stderr, "[kamui2] (1455) Schatten auf Durchscheinendem: GL-Einstiege fehlen, aus\n");
+            arm = 0;
+        }
+    }
+    if (!arm) return;
+    int any = 0;
+    for (int c = CTX_TRANS0; c <= CTX_TRANS1 && !any; c++)
+        for (int s = 0; s < g_ctx[c].strip_count; s++)
+            if (!g_ctx[c].strips[s].no_modvol && g_ctx[c].strips[s].vert_count >= 3) { any = 1; break; }
+    if (!any) return;
+
+    int w = 0, h = 0;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+    if (w <= 0 || h <= 0) return;
+    if (!fbo || w != fw || h != fh) {
+        if (!fbo) { genfb(1, &fbo); genrb(1, &rb); }
+        bindrb(GL_RENDERBUFFER, rb);
+        rbstore(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+        bindrb(GL_RENDERBUFFER, 0);
+        bindfb(GL_FRAMEBUFFER, fbo);
+        fbrb(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb);
+        GLenum st = fbstat(GL_FRAMEBUFFER);
+        bindfb(GL_FRAMEBUFFER, 0);
+        if (st != GL_FRAMEBUFFER_COMPLETE) {
+            fprintf(stderr, "[kamui2] (1455) Tiefen-FBO unvollstaendig (0x%x), aus\n", st);
+            arm = 0; return;
+        }
+        fw = w; fh = h;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+    bindfb(GL_READ_FRAMEBUFFER, 0); bindfb(GL_DRAW_FRAMEBUFFER, fbo);
+    blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    bindfb(GL_FRAMEBUFFER, 0);
+    {   GLenum er = glGetError();
+        if (er != GL_NO_ERROR) {
+            fprintf(stderr, "[kamui2] (1455) Tiefe sichern: GL-Fehler 0x%x, aus\n", er);
+            arm = 0; return;
+        }
+    }
+
+    /* Empfaenger nur in die Tiefe */
+    context_apply_projection(g_ctx[CTX_TRANS0].proj);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_FOG);
+    glDisable(GL_LIGHTING);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.0f);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    g_batch_has_nrm = 0; g_fog_tab_live = 0; g_batch_n = 0;
+    int bv = -2, bt = -2, n_rcv = 0;
+    for (int c = CTX_TRANS0; c <= CTX_TRANS1; c++) {
+        const RenderContext *rc = &g_ctx[c];
+        for (int s = 0; s < rc->strip_count; s++) {
+            const RecordedStrip *rs = &rc->strips[s];
+            if (rs->no_modvol || rs->vert_count < 3) continue;
+            if ((int)rs->vram_addr != bv || rs->tex_enabled != bt) {
+                batch_flush();
+                CachedTexture *ct = (rs->tex_enabled && rs->vram_addr) ? texture_cache_lookup(rs->vram_addr) : NULL;
+                if (ct) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, ct->tex_id); }
+                else glDisable(GL_TEXTURE_2D);
+                bv = (int)rs->vram_addr; bt = rs->tex_enabled;
+            }
+            batch_add_strip(&rc->verts[rs->start_vert], rs->vert_count, NULL, NULL, NULL);
+            n_rcv++;
+        }
+    }
+    batch_flush();
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_TEXTURE_2D);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+
+    /* Paritaet neu: nur die Bits 0x03 loeschen, 0x80 bleibt */
+    context_apply_projection(g_ctx[CTX_OPAQUE0].proj);
+    glVertexPointer(3, GL_FLOAT, 0, &g_sv_tri[0][0]);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(0x03);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
+    sv_parity();
+    glDisable(GL_STENCIL_TEST);
+    glStencilMask(0xff);
+
+    /* Tiefe zurueck */
+    glDepthMask(GL_TRUE);
+    bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, 0);
+    blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    bindfb(GL_FRAMEBUFFER, 0);
+
+    if (!g_tsh_gray_tex) glGenTextures(1, &g_tsh_gray_tex);
+    {   GLubyte k = (GLubyte)(f * 255.0f + 0.5f), px[4] = { k, k, k, 255 };
+        glBindTexture(GL_TEXTURE_2D, g_tsh_gray_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    g_tsh_live = 1;
+    if (getenv("HH_TRANS_SHADOW_TRACE") && frame_count % 60 == 0)
+        fprintf(stderr, "[tshadow] Bild %lu: %d durchscheinende Empfaengerstreifen, Intensitaet %.2f\n",
+                (unsigned long)frame_count, n_rcv, f);
+}
+
 static void shadow_volume_pass(void)
 {
     static int off = -1;
     if (off < 0) { const char *e = getenv("HH_SHADOW_OFF"); off = (e && e[0] == '1'); }
 
+    g_tsh_live = 0;                    /* (1455) */
     if (g_sv_open) kmyShadowVolumeEnd();
     g_sv_drawn = 0;
     if (g_sv_lost) {
@@ -1484,25 +1706,7 @@ static void shadow_volume_pass(void)
     glDepthMask(GL_FALSE);
     glEnable(GL_STENCIL_TEST);
 
-    for (int v = 0; v < g_sv_nvol; v++) {
-        int first = g_sv_vol_start[v], n = g_sv_vol_start[v + 1] - first;
-        /* Paritaet: jede Flaeche VOR dem Pixel kippt Bit 0x01. */
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_LESS);
-        glStencilMask(0x01);
-        glStencilFunc(GL_ALWAYS, 0, 0xff);
-        glStencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
-        glDrawArrays(GL_TRIANGLES, first * 3, n * 3);
-        /* Umlegen: wo 0x01 steht, 0x02 setzen und 0x01 loeschen.
-         * Test besteht bei (0x02 & 0x01) != (s & 0x01), also bei s&1 == 1;
-         * REPLACE schreibt 0x02 unter Maske 0x03. */
-        glDisable(GL_DEPTH_TEST);
-        glStencilMask(0x03);
-        glStencilFunc(GL_NOTEQUAL, 0x02, 0x01);
-        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-        sv_fullscreen_quad();
-        g_sv_drawn++;
-    }
+    sv_parity();
 
     /* HH_SV_SHOW=1: die Volumen rot; =2: Empfaenger (0x80) gruen;
      * =3: im Schatten (0x02) gruen; =4: beides (das, was abgedunkelt wird). */
@@ -1536,6 +1740,7 @@ static void shadow_volume_pass(void)
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
+    if (g_cheap_on) trans_shadow_prepare((float)g_cheap_intensity / 255.0f);   /* (1455) */
     glDisableClientState(GL_VERTEX_ARRAY);
     g_sv_ntri = g_sv_nvol = g_sv_lost = 0;
 }

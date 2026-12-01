@@ -75346,3 +75346,7 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - +0x11c ist die Blickhöhe; der Port führt sie für die Bandkamera als `g_look_h` (70; in `camera_script_init_behind` mit 0,8 statt 1,25 und einer Grenze bei 50 — anderer Rechenweg, FUN_8c0339e4).
   - Ob die Übergangskamera (Typ 14) +0x11c beim Zeichnen nutzt, ist nicht gelesen. Deshalb **nicht gebaut**. Nächster Schritt: den Typ-14-Zweig von FUN_8c037f24 nach +0x11c durchsuchen.
 - Ab 0x8c035080 beginnt eine neue Funktion (Verteiler über 0x8c2055e0, Fälle 0..3, Glättung 0,15). Sie gehört nicht mehr zum Schwenk.
+- **+0x11c weiter eingegrenzt:**
+  - `FUN_8c032a72(Platz)` setzt 0x8c14884c = Platz und 0x8c148848 = Tabelle[Platz] (0x8c032aea..0x8c032b00). Während des Schwenks schreibt die Nähe-Korrektur also in die **Übergangskamera** (Platz 3).
+  - Leser von +0x11c im Kamerabereich: Bandkamera-Funktionen 0x8c033936..0x8c034078, Vorgabe in FUN_8c0326fc (0x8c03286c), und die Funktion ab 0x8c035080 (0x8c035194/530c/5456).
+  - Für das Bild des Schwenks ist die Korrektur damit sehr wahrscheinlich wirkungslos. Bleibt ungebaut.

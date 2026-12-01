@@ -75102,3 +75102,8 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - Jack schaltet auf Gegner 3 auf, schießt, und die Sperre fällt („lock-on -> none“).
   - Kein NaN. Nach dem Teleport sind die Augensprünge zwischen den ausgedünnten Spurzeilen höchstens 110: der Wechsel von der Aufschalt- zur normalen Zielkamera, geglättet.
   - **Seite:** Beide Zweige gehen durch dieselbe Matrixumrechnung (`wall_cam_local` = FUN_8c09b2e8 mit der Heldenmatrix). Darum steht die Aufschaltkamera (+60 ohne Flagge) wie im ROM auf der anderen Schulter als die Vorgabe der normalen Zielkamera (−30 ohne Wandseite). Das passt zu den Bildern in (1481): ohne Jack links, mit Jack rechts.
+- **40°-Regel, weiter eingegrenzt (1482):**
+  - ctx+0x388 ist die **Zielgier des Körpers** (hero_turn.h, 0x8c107064..), also dieselbe Konvention wie ctx+0x88. Der Strafe-Zweig der Regel ändert an der π-Frage nichts.
+  - 0x8c23fc74 ist ein gemeinsamer Zwischenspeicher: **37 Aufrufstellen** rufen `FUN_8c098b88(0x8c23fc74, …)`, darunter Gegner-KI (0x8c054482, 0x8c058bb8..), Projektile (0x8c0d8794..), Motorrad (0x8c0f8e68), Zielwertung (0x8c10dc48) und die Kamera selbst.
+  - Was die Regel liest, ist darum der Blick des **zuletzt** rechnenden Aufrufers im vorigen Bild. Das lässt sich nur mit der Aufrufreihenfolge der Hauptschleife oder live (Flycast: 0x8c23fc78 beim Eintritt in 0x8c035c08) entscheiden.
+  - Die Regel bleibt ungebaut; gemeinsam.md fragt das sichtbare Verhalten ab.

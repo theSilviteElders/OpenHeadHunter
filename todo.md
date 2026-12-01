@@ -75326,3 +75326,16 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Regression 11/15/27: err=0.
 
 **Berichtigt:** Die Formulierungen „linear in t wie im ROM“ (1487) und „gleichmäßig“ (1488)/(1492)/(1493) beschreiben den Stand vor (1495). Die Messwerte dort gelten für den linearen Lauf.
+
+## (1496) Schwenk: Drehung wie im ROM gelesen; Gier in Schwenkrichtung (FUN_8c032454)
+
+**ROM, roh** (0x8c034e68..0x8c034ffc):
+- Jedes Bild wird die Zieldrehung der Übergangskamera (+0x154) auf die gesicherte Startdrehung (+0x160) zurückgesetzt.
+- Komponente 0 (+0x90 → +0x154) und 2 (+0x98 → +0x15c) folgen mit `FUN_8c0323f4(Winkel*, Ziel, t)`: k = clamp(t · G), Winkel += umgebrochen(Ziel − Winkel) · k. Bei G = 1 ist das ein lerp mit t auf kürzestem Weg, wie gebaut.
+- Die **Gier** (Komponente 1, +0x94 → +0x158) nimmt außerhalb der Endmischung `FUN_8c032454` mit der Seite 0x8c148858, also die Schwenkrichtung. Innerhalb der Endmischung nimmt sie FUN_8c0323f4.
+- Danach (0x8c034f74..) kopiert der Lauf Drehung/Auge (+0x154 → +0x90, +0x148 → +0x9c) und prüft per FUN_8c011542 den waagrechten Abstand zum Helden. Unter 100 folgt eine Korrektur mit den Literalen 20/70/1,25 und Blickhöhe +0x11c. **Nicht gelesen, nicht gebaut.**
+
+**Gebaut:** `cam_swing_apply()`: Gier außerhalb der 10°-Endmischung in Schwenkrichtung (der Bahnwinkel x→z dreht die Blickgier atan2(dx, dz) umgekehrt). Kontrollarm `HH_CAM_SWING_YAW_OLD=1` (kürzester Weg).
+- Bei G = 0,5 (60 Hz) ist k = t · G im ROM nur das halbe t. Der Port nimmt t, die Gleichsetzung mit dem 30-Hz-Bild. Offen, ob das ROM bei 60 Hz wirklich langsamer dreht.
+
+**Gemessen:** 177°-Fall, Gieränderung je Anzeigebild mit und ohne Kontrollarm **identisch**. Bei 177° ist der kürzeste Weg schon der Schwenksinn. Der Unterschied tritt erst auf, wenn Bahn und kürzester Gierweg auseinanderlaufen; das ist kopflos nicht nachgestellt. Regression 11/15/27: err=0.

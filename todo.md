@@ -75046,8 +75046,9 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
 - **Warum keine Sperre** (HQ_2, `HH_TARGET_TRACE=2`):
   - Gegner Satz 3 (Objekt 1005, 988 entfernt) steht 0,63 rad neben Jacks Blickrichtung, also außerhalb des Kegels.
   - Die Gier aus `HH_HERO_GOTO` (−0,63 / +0,63 / 1,57, gesetzt in Bild 100 oder 240) kommt nicht an: `body` = `hero->rot[1]` steht in jeder Zeile auf **0,00**, obwohl „[test] hero to … yaw −0.63“ gedruckt wird.
-  - Etwas dreht `rot[1]` sofort zurück. Kandidaten: `hero_turn_tick(rot, 0, 0.0f, …)` in `game_main.c:2952/3151`.
+  - Gegenprobe ohne Zielen (nur `HH_HERO_GOTO=100:…:−0.63`): `body` ist **schon vor dem Teleport** 0,00 und bleibt es in allen 158 Zeilen. Es dreht also nicht das Zielen zurück.
+  - Lesart: Das Objekt, das `hero_target_tick` bekommt, trägt in diesem Lauf keine Gier in `rot[1]`. Möglich sind ein anderes Objekt als das gedrehte (HQ_2 tauscht beim `possess_as_player` den Platzhalter aus) oder eine Gier, die anderswo geführt wird. Nicht geklärt. Die Kandidaten `hero_turn_tick` (`game_main.c:2952/3151`) sind damit unwahrscheinlich.
 - **Nächster Schritt:**
-  1. Den Rücksetzer von `rot[1]` nach `HH_HERO_GOTO` finden; das betrifft jede kopflose Probe mit Gierangabe.
+  1. Klären, welches Objekt `player_fire.c` an `hero_target_tick` gibt und warum dessen `rot[1]` 0 bleibt. Betrifft womöglich auch den Zielkegel im normalen Spiel.
   2. Danach mit Jack zum Gegner gedreht `HH_AIMCAM_LOCK=1` messen und die Kameralage gegen die Formel prüfen.
   3. Dann Taste 4 und die 40°-Regel.

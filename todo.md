@@ -75107,3 +75107,11 @@ Gesucht über `.claude/work/fall.txt` (ganzes Abbild):
   - 0x8c23fc74 ist ein gemeinsamer Zwischenspeicher: **37 Aufrufstellen** rufen `FUN_8c098b88(0x8c23fc74, …)`, darunter Gegner-KI (0x8c054482, 0x8c058bb8..), Projektile (0x8c0d8794..), Motorrad (0x8c0f8e68), Zielwertung (0x8c10dc48) und die Kamera selbst.
   - Was die Regel liest, ist darum der Blick des **zuletzt** rechnenden Aufrufers im vorigen Bild. Das lässt sich nur mit der Aufrufreihenfolge der Hauptschleife oder live (Flycast: 0x8c23fc78 beim Eintritt in 0x8c035c08) entscheiden.
   - Die Regel bleibt ungebaut; gemeinsam.md fragt das sichtbare Verhalten ab.
+
+## (1483) FUN_8c033d10 (Rückweg Wandkamera → Platz 8) roh gelesen: wirkungsgleich schon im Port; veralteter Kommentar berichtigt
+
+- **ROM:** `FUN_8c033d10(k)` kopiert Auge (+0x9c) und Drehung (+0x90) der aktiven Kamera (Tabelle 0x8c2051d0[0x8c14884c]) nach k+0xf8/+0x148/+0x9c bzw. k+0x154/+0x90.
+- Einziger Aufrufer: 0x8c036c52 im Automaten FUN_8c036950, Zweig „vorher Zustand 1“ (0x8c2051c8 == 1, 0x8c036b02 → 0x8c036c32), neuer Zustand 0, angeforderter Platz 8. Danach folgt die Gleitfahrt FUN_8c032cbc(Platz, 1,0 / 0,6 / 1,0 / 0,6).
+- Die neue Kamera beginnt also genau dort, wo die Wandkamera steht.
+- **Port:** `activate()` startet jede Gleitfahrt mit Glättung ≠ 1 ohnehin aus `g_prev_eye`/`g_prev_rot`, der Lage der vorigen Kamera. Das ist dieselbe Übergabe; nichts zu bauen.
+- Berichtigt: Der Kommentar über `effective_slot()` nannte Zustand 2 und FUN_8c033d10 noch „not built“. Zustand 2 läuft seit (788), seine Aufschalthälfte seit (1480)–(1482). Nur Kommentar, kein Bau, keine Messung nötig.

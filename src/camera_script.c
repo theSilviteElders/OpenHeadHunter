@@ -869,10 +869,13 @@ static void mode10_step(CsCamera *k, const float hero_pos[3])
  * 0 -> 1 glides to slot 6 (FUN_8c032cbc 0.5 / 0.3 / 0.5 / 0.3), 1 -> 0
  * glides back to the requested slot (1.0 / 0.6 / 1.0 / 0.6).  The
  * requested register itself is never touched.  (1035) built: ctx+0x158
- * (-1 forces 1, +1 picks 1, or 2 once ctx+0x154 == 1.0).  Not built: state 2 (slot 4, mode 10,
- * FUN_8c035c08 -- the hero running, ctx+0xfc > 0.5, with a camera other
- * than slot 8's live) and FUN_8c033d10 on the way back to slot 8.  State
- * 3 is unreachable in the ROM (see g_m12). */
+ * (-1 forces 1, +1 picks 1, or 2 once ctx+0x154 == 1.0).  State 2 (slot 4,
+ * mode 10, FUN_8c035c08) is built since (788), its lock-on half (1480)-(1482).
+ * (1483) FUN_8c033d10 (0x8c036c52, only 1 -> 0 with slot 8 requested)
+ * copies the active camera's eye (+0x9c) and rotation (+0x90) into slot 8
+ * (+0xf8/+0x148/+0x9c, +0x154/+0x90) before the glide: activate() already
+ * starts every glide from g_prev_eye/g_prev_rot, which is the same handover.
+ * State 3 is unreachable in the ROM (see g_m12). */
 static int effective_slot(int sel)
 {
     if (sel == 5 || game_mode_get() == 14) { g_wall_state = 0; return sel; }

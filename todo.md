@@ -75277,3 +75277,15 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Knopfschwenk: 6 Treffer, t 0,91..0,98. Das Auge rückt 2..9 % vor die Gangwand, z. B. (−9092, 186, 447). Winkel je Bild im Mittel 4,1°, wo die Wand greift 3,0..5,5°.
 - Zielen (0 → 2): 3 Treffer, Bahn 3,7..4,1°. Loslassen (2 → 0): kein Treffer.
 - `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.
+
+## (1493) Schwenk: Neustart bei Drehsinnwechsel (0x8c034aa2); 180°-Fall misst die Dauerformel am Rand
+
+**ROM** (FUN_8c0348a0, 0x8c034a96..0x8c034abc): Ergibt das Kreuzprodukt eine andere Seite als 0x8c148858, folgen `FUN_8c034654(3)` (Neustart ab der aktuellen Kamera, Dauer nach Winkel), 0x8c2055d8 = 1, Seite umgedreht und erneuter Aufruf von FUN_8c0348a0.
+
+**Gebaut:** `cam_swing_apply()` merkt die Seite beim Start (`s_sw_sign`) und die letzte Ausgabe. Wechselt die Seite, startet der Schwenk von dort neu. Kontrollarm `HH_CAM_SWING_RESTART_OLD=1`. Spur „swing: side flipped, restart“.
+- Im Port kann das nur feuern, wenn das Ziel selbst über die alte Blickrichtung wandert (Held dreht sich während des Schwenks). **Nicht gemessen**, in keinem der Läufe ausgelöst.
+
+**Gemessen:**
+- Knopfschwenk aus (1492) unverändert, gleiche Winkelfolge.
+- Neuer Randfall: Jack gedreht (`HH_HERO_GOTO=300:−8851:−4:385:1.80`), X in Bild 400 → „swing: 177 deg over 14.8 frames“ (Formel 14,8). Gleichmäßig 5,8..6,1° je Anzeigebild über 28 Bilder, dann −3,7/+2,8° Übergabe an die Bandkamera. Bei 1,85: 174° über 14,7.
+- Regression 11/15/27: err=0.

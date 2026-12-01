@@ -75172,3 +75172,24 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - **Bau** (nächster Block): in `camera_script.c` ein Schwenkzustand mit {alte Richtung, Abstand, Höhe, Drehung; Winkel mit Vorzeichen; t += G / Dauer}. Auge = Held + R(θ·t)·Richtung·lerp(r), y = lerp, Drehung = lerp je Achse. Ersetzt die Gleitfahrt in `camera_script_recenter()` und bei 0 → 2 / Platz 8.
   - Kontrollarm `HH_CAM_SWING_OLD=1`.
   - Messung: Kameraknopf X (`HH_CAMBTN_TEST`) in S05_LAB mit seitlich stehender Kamera. Erwartet 5..15 Bilder Bogen statt gerader Gleitstrecke.
+
+## (1487) Kameraknopf X: Schwenk um den Helden nach FUN_8c034654/FUN_8c0348a0 statt Gleitfahrt
+
+**Gebaut** nach dem Bauplan (1486), `camera_script.c`:
+- `camera_script_recenter()` merkt Auge und Drehung der laufenden Kamera (`g_prev_eye`/`g_prev_rot` = 0x8c2055e4/f8).
+- `cam_swing_apply()` rechnet je Bild:
+  - Zielauge und -drehung = `goal`/`goal_rot` der Platz-8-Kamera; im ROM die Zielkamera nach ihrem Handlerschritt (FUN_8c036f40).
+  - Winkel mit Vorzeichen zwischen alter und neuer waagrechter Richtung um den Helden (Becken, + 97,6). Das Kreuzproduktvorzeichen entspricht 0x8c148858.
+  - Dauer 5 + 10 · |Winkel| / π DC-Bilder, im ersten Schwenkbild festgelegt; t += G / Dauer.
+  - Auge = Held + R(Winkel · t) · alte Richtung · lerp(r₀, r₁, t), Höhe lerp, Drehung je Achse lerp (FUN_8c0323f4).
+  - Das Ergebnis wird in `eye`/`lim`/`rot` der Platz-8-Kamera zurückgeschrieben, damit sie nach dem Schwenk ohne Sprung weiterläuft.
+- Kontrollarm `HH_CAM_SWING_OLD=1` (alte Gleitfahrt). Spur: „swing: <Grad> deg over <n> frames“.
+- Nicht gebaut: derselbe Schwenk beim Übergang 0 → 2 mit Platz 8 (FUN_8c036950 → FUN_8c034654(8)). Dort gleitet der Port weiter.
+
+**Gemessen:**
+- Aufbau: S05_LAB (Index 11), Jack per `HH_HERO_GOTO=300:−8851:−4:385:0` gedreht, X in Bild 400..403 über die Sonde `HH_XHOLD_AT` aus (1482), Spur je Bild (`HH_CAMSCRIPT_EVERY=1`).
+- „swing: −80 deg over 9.5 frames“ (Formel: 5 + 10 · 80/180 = 9,44).
+- Winkel um den Helden je Anzeigebild (60 Hz): **gleichmäßig 4,0..4,4°** über 17 Bilder (−76° → −1°), danach steht er (Rest 0,3..0,6° = Nachlauf der Bandkamera). Radius gleichmäßig 270 → 205.
+- Kontrollarm (Gleitfahrt): Winkel beschleunigt 1,0 → 3,9° und bremst wieder; nach 23 Bildern noch 13° vom Ziel.
+- `tools/refshots.py` gegen `ref_1477b`: 11/11 pixelgleich. Regression 11/15/27: err=0.
+- Live offen (gemeinsam.md): ob der Schwenk im Original sichtbar so gleichmäßig und so kurz ist (bei 80° ein Drittel Sekunde).

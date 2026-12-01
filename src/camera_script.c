@@ -382,6 +382,7 @@ static int      g_prev_eye_valid = 0;
  * bomb's close-up (20 -> 19) swung ~150 degrees round through floor and
  * wall.  HH_CAM_GLIDE_ROT_OLD=1 = the old way. */
 static float    g_prev_rot[3];
+static float    g_cam_dt30 = 1.0f;   /* (1482) G of the current camera tick */
 static int      g_prev_rot_valid = 0;
 
 /* FUN_8c0326fc's mode -> +0xa8 map for the CAMS types */
@@ -451,9 +452,62 @@ void camera_script_register(const AgdCamera *c)
  * callers (0x8c1034f0..0x8c1035d6): X held (virtual key 4 -> 0x69 -> Maple
  * 0x400), the hero standing (ctx+0xfc <= 0.5), angle 0 -- or +-110 deg
  * (1.9198622) by the stick's x with ctx+0x328 == 1.0. */
+/* (1487) the mode-14 swing (FUN_8c034654 start / FUN_8c0348a0 step, todo
+ * (1486)): the eye travels on a circle round the hero from the old view to
+ * the target camera's, angle * t, radius and height lerped, rotation lerped
+ * per axis; t += G / (5 + 10 * |angle| / pi).  Built for the camera button
+ * (FUN_8c0345c4 -> FUN_8c034654(8)) only; the 0 -> 2 path still glides.
+ * HH_CAM_SWING_OLD=1 = the old glide. */
+static int   s_sw_on, s_sw_init;
+static float s_sw_t, s_sw_step, s_sw_eye0[3], s_sw_rot0[3];
+static int cam_swing_enabled(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_CAM_SWING_OLD"); v = !(e && e[0] == '1'); }
+    return v;
+}
+static float lerp_ang(float a, float b, float t)
+{
+    float d = b - a;
+    while (d >  3.14159265f) d -= 6.2831853f;
+    while (d < -3.14159265f) d += 6.2831853f;
+    return a + d * t;
+}
+static void cam_swing_apply(const float hero_pos[3], const float goal[3], const float goal_rot[3], float eye[3], float rot[3])
+{
+    if (!s_sw_on) return;
+    memcpy(eye, goal, sizeof(float) * 3); memcpy(rot, goal_rot, sizeof(float) * 3);   /* the target camera after its step */
+    const float H[3] = { hero_pos[0], hero_pos[1] + 97.6f, hero_pos[2] };   /* the object matrix: pelvis */
+    float a0x = s_sw_eye0[0] - H[0], a0z = s_sw_eye0[2] - H[2];
+    float a1x = eye[0] - H[0],       a1z = eye[2] - H[2];
+    float r0 = sqrtf(a0x * a0x + a0z * a0z), r1 = sqrtf(a1x * a1x + a1z * a1z);
+    if (r0 < 1e-3f || r1 < 1e-3f) { s_sw_on = 0; return; }
+    float ang = atan2f(a0x * a1z - a0z * a1x, a0x * a1x + a0z * a1z);   /* signed, the cross-product side */
+    if (!s_sw_init) {
+        s_sw_init = 1;
+        s_sw_step = 1.0f / (5.0f + 10.0f * fabsf(ang) / 3.14159265f);
+        if (getenv("HH_CAMSCRIPT_TRACE"))
+            fprintf(stderr, "[camscript] swing: %.0f deg over %.1f frames\n", ang * 57.29578f, 1.0f / s_sw_step);
+    }
+    s_sw_t += s_sw_step * g_cam_dt30;
+    if (s_sw_t >= 1.0f || fabsf(ang) < 0.001f) { s_sw_on = 0; return; }
+    float t = s_sw_t, c = cosf(ang * t), sn = sinf(ang * t);
+    float ux = a0x / r0, uz = a0z / r0;
+    float dx = ux * c - uz * sn, dz = ux * sn + uz * c;    /* rotated by ang*t, same sense as ang */
+    float r = r0 + (r1 - r0) * t;
+    eye[0] = H[0] + dx * r; eye[2] = H[2] + dz * r;
+    eye[1] = s_sw_eye0[1] + (eye[1] - s_sw_eye0[1]) * t;
+    for (int i = 0; i < 3; i++) rot[i] = lerp_ang(s_sw_rot0[i], rot[i], t);
+}
+
 int camera_script_recenter(const float hero_pos[3], float hero_yaw, float angle_rad)
 {
     if (camera_slot_get_active() != 8 || !g_cs[8].used) return 0;
+    if (cam_swing_enabled() && g_prev_eye_valid) {
+        memcpy(s_sw_eye0, g_prev_eye, sizeof(s_sw_eye0));
+        memcpy(s_sw_rot0, g_prev_rot, sizeof(s_sw_rot0));
+        s_sw_on = 1; s_sw_init = 0; s_sw_t = 0.0f;
+    }
     camera_script_init_behind(angle_rad, hero_pos, hero_yaw);
     if (getenv("HH_CAMSCRIPT_TRACE"))
         fprintf(stderr, "[camscript] recenter: anchor at %.0f deg behind the hero -> (%.0f, %.0f, %.0f)\n",
@@ -734,7 +788,6 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
  * at once; the convention is unproven (todo (1482)).
  * HH_AIMCAM_LOCK_OLD=1 = always the plain aim camera (1481). */
 static int g_lock_side;   /* 0x8c1488b0 */
-static float g_cam_dt30 = 1.0f;   /* (1482) G of the current camera tick */
 static float dist2(const float a[3], const float b[3])
 {
     float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
@@ -1185,6 +1238,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     }
     memcpy(out_eye, k->eye, sizeof(float) * 3);
     memcpy(out_rot, k->rot, sizeof(float) * 3);
+    if (slot == 8 && s_sw_on) { cam_swing_apply(hero_pos, k->goal, k->goal_rot, out_eye, out_rot); if (s_sw_on) { memcpy(k->eye, out_eye, sizeof(k->eye)); memcpy(k->lim, out_eye, sizeof(k->lim)); memcpy(k->rot, out_rot, sizeof(k->rot)); memcpy(k->lim_rot, out_rot, sizeof(k->lim_rot)); } }   /* (1487) */
     camera_script_note_eye(k->eye);
     memcpy(g_prev_rot, k->rot, sizeof(g_prev_rot)); g_prev_rot_valid = 1;   /* (1328) */
     *out_fov_h = k->fov_h;

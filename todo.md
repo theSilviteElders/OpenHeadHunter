@@ -75696,3 +75696,18 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Ankunft (−8886, 1623, −684). Gegner 1 (ACN_Swat, Pistole) sieht Jack auf 361 Einheiten und schießt ab Bild 243; **10 von 10 Schüssen treffen** (je 10 Schaden).
   - Nach der ROM-Streukurve ((1082), FUN_8c067b88) ist die Streuung unter 500 Einheiten linear 0 → 40 am Ziel, bei 361 also ≤ 29, kleiner als Jacks Trefferhülle. Die Zielgenauigkeit verkleinert sie nur weiter.
   - Auf diese Entfernung trifft also auch die DC praktisch immer. Kein Fehler; die Durchspielliste führt HQ_4 schon als „Tod“.
+
+## (1523) Live-Sitzung 2026-12-03, Station 1 (S05_LAB): Gegner-Feuerrate gemessen (Port ≈ 5× zu schnell), Kamera bestätigt
+
+Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s geprüft am Bildzähler 0x8c14a218):
+- **Feuerrate Wache 0** (`feuer_lab_20261203.txt`, `feuer_lab2_20261203.txt`: Munition ai+0x164, Schuss ai+0xd4, Wunsch ai+0x328, Pegel +0xb0, Zielhaltung +0xbc, Ziel e+0x11c):
+  - 8er-Magazin mit Abständen von **26, 27, 20, 19, 21, 15, 17 Bildern** (Mittel ≈ 21 = 0,83 s, also ≈ 1,2 Schuss/s), dann Nachladen.
+  - Je Schuss: Wunsch +0x328 = 1 → im nächsten Bild Munition −1 und +0xd4 = 1 → **nach 3 Bildern** fallen +0xd4 und +0x328 gemeinsam. Der nächste Wunsch kommt erst 22 Bilder später (Lauf 2: 169 → 195), bei Pegel und Zielhaltung durchgehend 1,0 (ab Bild 151/152).
+  - Den Takt bestimmt also der Zeitpunkt des **nächsten Schusswunsches**, nicht der Feuerclip. Der Port feuert seit (1096) je Clipdurchlauf, alle 10 Bilder bei 60 Hz (6 Schuss/s), also etwa **fünfmal zu schnell**. Das bestätigt die Spielsitzungsklage „Gegner schießen zu schnell“.
+  - Treffer: Lauf 2, Bild 197, HP −10. Danach Ziel 12 (Shot_Response), die Wache wurde vom Spieler getroffen.
+  - **Nächster Schritt:** den Fire-Ausführer (FUN_8c0ddda8, Setzer 0x8c0ddf12) roh lesen. Er prüft +0x4c40, +0x4ca0/+0x4ca4, ai+0xbc/+0xb0, ai+0x310 usw., und irgendwo sitzt dort die Pause von ≈ 20 Bildern. Danach den Port-Takt (`asb_enemy_fire_forever_step`, (1510)/(1511)) umbauen.
+- **Kamera** (`kamera_lab2_20261203.txt`: aktiver Platz 0x8c14884c, Zustand 0x8c2051cc, Sperre 0x8c1488b4, Schulter 0x8c1488b0):
+  - Jeder Wechsel 0 → 2 und 2 → 0 läuft über Platz 3 (Übergang), meist **5–6 Bilder**, einmal 11 (Übergang begann 6 Bilder vor dem Ziehen). Das stimmt mit dem Port überein ((1487)–(1495): 2 → 0 fest 5, 0 → 2 5 + Winkelanteil).
+  - Nutzer: Übergänge „weich“.
+  - Aufschalten: vier Sperren, ein Zielwechsel. Die Schulterflagge stand durchgehend auf 1. Nutzer: **Jack links vom Gegner**. Der Port zeigt dasselbe (`docs/zielkamera_port_1523.png`, lokal). Damit ist (1491) bestätigt.
+  - Nach dem Erledigen der Wache bleibt die Kamera bei gehaltenem R „in einer ähnlichen Position“. Das passt zum Port, der die Sperre fallen lässt und in der Zielkamera ohne Ziel bleibt ((1501)).

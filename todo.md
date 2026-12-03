@@ -75375,3 +75375,10 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - Den Konstruktor API[124] (FUN_8c0326fc mit beliebigem Modus) ruft kein Skript (`tools/api_corpus_calls.py 124`: 0).
   - **Unerreichbar → ungebaut, begründet.**
 - Ebenfalls geprüft: Der Eintritt in Zustand 2 mit Ziel (0x8c036b96..0x8c036bae) ruft FUN_8c0324f4/FUN_8c032540 mit den Werten, die diese Setzer selbst in 0x8c2055f0/f4/0x8c205604/08 ablegen. Wirkungslos.
+
+## (1499) Schwenkzustand wird beim Levelwechsel zurückgesetzt
+
+- Eigene Nachprüfung von (1487)–(1496): `camera_script_reset()` (gerufen beim Laden der CAMS eines Levels, `asb_vm.c`) setzte den Schwenk (`s_sw_on`/`s_sw_init`/`s_sw_t`) nicht zurück.
+- Ein Levelwechsel während eines laufenden Schwenks (bis 15 DC-Bilder) hätte im neuen Level vom Auge des alten Levels aus geschwenkt. Im ROM ist der Fall gegenstandslos: Der Levellader baut die Kameratabelle neu.
+- Gebaut: drei Rücksetzzeilen in `camera_script_reset()`. Kein Kontrollarm, reine Zustandsbereinigung; nicht eigens nachgestellt.
+- Regression 11/15/27: err=0.

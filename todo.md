@@ -75686,3 +75686,13 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - **Skript:** `ANGELA_F1_AS.ASB` ruft direkt nach API[259] (Aufheben, Anweisung 246) **API[269](6)** (248), also genau für den Punkt des Adrenalins. Die Absicht ist eindeutig: Die Markierung soll ausgehen. Wie das ROM dabei die Lage-Prüfung verfehlt, ist offen. Denkbar sind eine Lageänderung während der Nahansicht oder ein ungelesener Nebenweg.
 - **Folge:** Der Bau aus (1519) (`taken`, `HH_LOAT_TAKEN_OLD`) bleibt als **Port-Regel**. Kommentare in `agd_loader.c`/`asb_api.c` sind berichtigt. In `gemeinsam.md` ist der Punkt jetzt eine Prüffrage an das Original statt einer Bestätigung.
 - (1520) ist davon unberührt: Die Sicherung nach den Init-Handlern ist ROM-belegt.
+
+## (1522) Prüfungen ohne Code: Fire-Wartezweig (1508) greift auch in „Noticed_Hero“-Blöcken nicht; S48_HQ_4 tötet den untätigen Jack in 12 s, ROM-gemäß
+
+- **Fire-Wartezweig:** Die cd1-Profilblöcke mit Teilziel 5 (Fire) wurden mit dem Scratch-Zählprogramm gegen `ppf_loader.c` gezählt. Die meisten sind „Noticed_Hero“ (je 3 × Fire), z. B. ACN_PATROL in S48_HQ_3/4, DEFAULTBIKER in S52, SYNDICATEMEMBER_GUARD; dazu „Target_Practice“ in S22_GS und „Seen_Hero_All“ in S01_04.
+  - S48_HQ_4 (Index 29) untätig, beide Arme von `HH_ENEMY_FIRE_WAIT_OLD`: 10 Schüsse, **0** Wartefälle, 0 Sperren, kein Abstand unter 10 Bildern.
+  - Die drei Fire laufen nacheinander, und jedes belegt seine Schlange für die Cliplänge; sie überschneiden sich so nie. Der Zweig bleibt eine Absicherung.
+- **S48_HQ_4, Tod in Bild 716:**
+  - Ankunft (−8886, 1623, −684). Gegner 1 (ACN_Swat, Pistole) sieht Jack auf 361 Einheiten und schießt ab Bild 243; **10 von 10 Schüssen treffen** (je 10 Schaden).
+  - Nach der ROM-Streukurve ((1082), FUN_8c067b88) ist die Streuung unter 500 Einheiten linear 0 → 40 am Ziel, bei 361 also ≤ 29, kleiner als Jacks Trefferhülle. Die Zielgenauigkeit verkleinert sie nur weiter.
+  - Auf diese Entfernung trifft also auch die DC praktisch immer. Kein Fehler; die Durchspielliste führt HQ_4 schon als „Tod“.

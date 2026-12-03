@@ -21,7 +21,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 105 → S22_GS, Zone 104 → S27_HQ_1 (Halt + Knopf) | offen |
 | 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | ✔ kopflos: Tor Zone 161 → S21_FA | offen |
 | 10 | 12 | S22_GS | zu Fuß | ✔ | Tod (Bild ≈ 3860, ≈ 64 s; auch im Kontrollarm von (1512)–(1515) bei ≈ 65 s, vgl. (1399)) | S23_MOVIE | ✔ kopflos (1439): Amco-Keycard (ITEM 6, Objekt 425) in Zone 203 aufheben, Meldung bestätigen → S23_MOVIE → S26_FA | offen |
-| 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | offen |
+| 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | ✔ Film ohne Spielteil, Übergang kopflos bestätigt (2026-12-03) |
 | 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 104 → S27_HQ_1 | offen |
 | 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | ✔ kopflos: Tor Zone 161 → S26_FA | offen |
 | 14 | 13 | S27_HQ_1 | zu Fuß | ✔ | – | S27_HQ_2/3, S21_FA | ✔ kopflos: Aufzug (Objekt 319) → S27_HQ_2, nur mit Flagge (96,12) | offen |
@@ -54,7 +54,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
 | 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | ✔ kopflos: Aufzug (Objekt 566) → S48_HQ_2, nur mit Flagge (96,36) | offen |
 | 43 | 27 | S48_HQ_2 | zu Fuß | ✔ | – | S48_HQ_3 | ✔ kopflos (1443): Aufzugsschalter DYNO 4 (Objekt 972) mit (96,36), Stockwerksmenü Antwort 3 (`HH_IMODE_KEYS="....u....u....c"`) → S48_HQ_3; A20 ist die DYNO-Kennung, kein Spielstand | offen |
-| 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | offen |
+| 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | ✔ Film ohne Spielteil, Übergang kopflos bestätigt (2026-12-03) |
 | 45 | 78 | S52_FA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/4/5/6 | ✔ kopflos: Zone 251 → Bomb_Sewer_1 (Schritt 1) | offen |
 | 46 | 30 | S52_BOMB_SEWER_1 | zu Fuß | ✔ | – | S52_FA | ✔ kopflos: ActionObject → S52_FA | offen |
 | 47 | 72 | S52_BA | Motorrad | ✔ | – | S52_BOMB_SEWER_1/2/3 | ✔ kopflos: Tor Zone 161 → S52_AP_OUT, Zone 151/171 → S52_FA | offen |
@@ -64,7 +64,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 51 | 76 | S52_BOMB_SEWER_5 | zu Fuß | ✔ | – | S52_FA | ✔ kopflos: ActionObject → S52_FA | offen |
 | 52 | 77 | S52_BOMB_SEWER_6 | zu Fuß | ✔ | – | S65_MOVIE, S52_FA | ✔ kopflos (1444): Bombenkiste DYNO 2 (Objekt 115) benutzen, mit laufender Bombenkette (Flagge (188,0), Werte 4/5 = Zeitgeber, 6 = 5) → S65_MOVIE | offen |
 | 53 | 71 | S52_AP_OUT | Motorrad (Ankunft) | ✔ | – | S52_FA | ✔ kopflos: Tor Zone 161 → S52_FA | offen |
-| 54 | 79 | S65_MOVIE | Film/Szene | ✔ | – | Disc-Ende (API[596]) | ✔ Disc-Ende (1395) | offen |
+| 54 | 79 | S65_MOVIE | Film/Szene | ✔ | – | Disc-Ende (API[596]) | ✔ Disc-Ende (1395) | ✔ Film ohne Spielteil, Übergang kopflos bestätigt (2026-12-03) |
 
 ## Lizenztests (über LEILA_OFFICE / VR-Menü)
 

@@ -75570,3 +75570,18 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - **Die drei KI-Löscher zugeordnet:** 0x8c0faf22 liegt in FUN_8c0fab50 (KI-Objekt anlegen), 0x8c0fdc84 in FUN_8c0fda3e (gerufen aus FUN_8c056dd8, Gegner anlegen). Beide entsprechen dem Nullen beim Spawn im Port.
   - 0x8c0fddca liegt in FUN_8c0fdcfc, einem großen Rücksetzer des KI-Objekts (+0xd0/+0xd4, Zielhaltung +0xbc/+0xc0, +0x240/+0x248, +0x9c/+0xa4, Riegel). FUN_8c0fb6f0 ruft ihn am Clipende (+0x138 = 1, oder 2 vor dem letzten Bild), wenn **+0x124 ≠ 0**.
   - Was +0x124 anzeigt, ist ungelesen (vermutlich ein Sturz- oder Trefferclip). Dieser Löschfall fehlt im Port; Kandidat für einen eigenen Schritt.
+
+## (1513) aiobj+0x124 = „Rücksetzen am Clipende“ von Play_Other_Anim; Get Up löscht Erfassung, Pegel und Zielhaltung (offen aus (1512))
+
+- **ROM:** FUN_8c0fb460 (Play_Other_Anim des KI-Objekts) schreibt Clip +0x11c, 1/n_in +0x10c, 1/n_out +0x110, Modus +0x138 und aus dem zweiten Stapelargument **+0x124** (0x8c0fb522..28). Ist +0x124 gesetzt, ruft FUN_8c0fb6f0 am Clipende FUN_8c0fdcfc. Der löscht +0xb0/+0xb4 (Pegel), +0xbc/+0xc0 (Zielhaltung), +0xd0/+0xd4 (Feuerzustand), +0x320 (Erfassungsriegel), +0x324 und weitere.
+- **Aufrufer mit +0x124 = 1** (Stapelargumente roh gezählt; das zuletzt geschobene ist +0x138, das davor +0x124):
+  - 0x8c0de246 in FUN_8c0de1a0, dem Teilziel **0x0b Get Up** (FUN_8c05a510 Fall 11);
+  - 0x8c01fb38/5c, Ramirez-Ziele 0x1c/0x1d, Clips 11/12;
+  - API[192] reicht ein Skriptargument durch (0 Aufrufer im Korpus).
+  - Alle anderen (Stolpern 0x8c0df0aa/ce, Fallclips, Clips 13/15/54–56 …) geben 0.
+- **Ziel 8 Get_Up** (FUN_8c064834, 240 Profilzeilen auf cd1) reiht Ready Weapon (Schlange 1), Aim (Schlange 2) und das Teilziel Get Up (Schlange 0) ein. Am Ende des Aufsteh-Clips ist die Erfassung also wieder 0, auch wenn Ready/Aim sie gerade gesetzt hatten. Der Gegner erfasst danach neu.
+- **Gebaut:**
+  - Ziel 8: Am Ende des Aufsteh-Clips (`dodge_state` 1 → 2) werden `target_latch`, `aim_up`, `last_shot_valid` und der Pegel (`laser_detect_set(i, 0)`) genullt. Kontrollarm `HH_TARGET_LATCH_OLD=1` (aus (1512)).
+  - Teilziel 0x0b (nur VR-Lizenztests, Block „Explosions“): dasselbe beim Start des Clips.
+- **Gemessen** (S27_HQ_3, `HH_GOD=1 HH_FIRE_TEST=1 HH_WEAPON=3 HH_QUICK_ITEMS=80 HH_HERO_GOTO=600:-10852:1100:-300:3.14`, bis Bild 7800): Gegner 0 wird betäubt (Stun, liegt 690 Takte) und schießt nach dem Aufstehen in beiden Armen ab Bild 3947 identisch. Nach 23 s Liegen war sein Pegel ohnehin auf 0 abgefallen. Ein Unterschied entsteht nur bei kurzem Sturz mit hohem Pegel; das ist kopflos nicht nachgestellt.
+- Regression 11/15/27: err=0.

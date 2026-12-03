@@ -24,7 +24,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
 | # | Ort | Du tust | Ich lese mit | Klärt |
 |---|---|---|---|---|
-| 1 | S05_LAB, Laborgang | Ohne Eingriff 5 s neben einem Pistolengegner stehen, dann R halten und hämmern | `held`; Schüsse zählen per Ton/Bild | Feuerrate Gegner und Jack ((1415), „Feuerrate“) |
+| 1 | S05_LAB, Laborgang | Ohne Eingriff 5 s neben einem Pistolengegner stehen (Port-Aufbau (1507): erste Wache bei x ≈ −4760, z ≈ −400, Jack 300 davor), dann R halten und hämmern | `held`; Schüsse zählen per Ton/Bild | Feuerrate Gegner und Jack ((1415), (1505)/(1507): Port 8er-Salven, 6 Schuss/s; redet die Wache alle 2 s neu?) |
 | 1 | S05_LAB | Fluchtkorridor ansehen, 2 Bilder | – | Alarmpuls rot/türkis (1357) |
 | 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl (1477), Zielkamera mit Ziel: Jack links im Bild? (1491) |
 | 1 | S05_LAB | Seitlich zur Kamera stehen, X drücken; R drücken und loslassen; je ein kurzes Video | `held` | Kameraschwenk: Bogen, weich an/aus, Dauer ~⅓–½ s (1487)–(1495) |

@@ -12742,7 +12742,15 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         asb_enemy_walk_to(e, 2, queue, NULL, 0.0f, 0.0f);
         e->run = 1;
         return -1;
-    case 0x0b: asb_enemy_play_like(e, o, "GET_UP", 1); return 30;
+    case 0x0b:                                 /* Get Up */
+        /* (1513) FUN_8c0de1a0 plays the clip with FUN_8c0fb460's reset flag
+         * aiobj+0x124 = 1; at its end FUN_8c0fb6f0 calls FUN_8c0fdcfc, which
+         * clears the fire state (+0xd0/+0xd4), the aim pose (+0xbc/+0xc0)
+         * and the target latch +0x320.  The port clears them as it starts:
+         * the enemy does not shoot while getting up anyway. */
+        e->target_latch = 0; e->aim_up = 0.0f; e->last_shot_valid = 0;
+        laser_detect_set(c->idx, 0.0f);          /* +0xb0 = +0xb4 = 0 (FUN_8c0fdcfc) */
+        asb_enemy_play_like(e, o, "GET_UP", 1); return 30;
     case 0x0c: asb_enemy_play_like(e, o, "FALL", 1);   return 30;
     case 0x0d: e->walk_active = 0; asb_enemy_set_walk(e, o, 0); return 0;   /* Halt */
     case 0x11: case 0x2f:                      /* Do Nothing (frames) */
@@ -14209,7 +14217,20 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             e->dodge_ticks -= asb_ai_ticks();
             if (e->dodge_ticks <= 0) {
                 e->dodge_state = 2;
-                if (goal == 8) e->weapon_ready = 1;
+                if (goal == 8) {
+                    e->weapon_ready = 1;
+                    /* (1513) The rise clip ran with FUN_8c0fb460's reset flag
+                     * (+0x124 = 1, Get Up FUN_8c0de1a0): its end calls
+                     * FUN_8c0fdcfc -- level +0xb0, aim pose, fire state and
+                     * the target latch +0x320 are 0 again.  HH_TARGET_LATCH_OLD
+                     * leaves them standing. */
+                    static int lold8 = -1;
+                    if (lold8 < 0) { const char *v = getenv("HH_TARGET_LATCH_OLD"); lold8 = (v && v[0] == '1'); }
+                    if (!lold8) {
+                        e->target_latch = 0; e->aim_up = 0.0f; e->last_shot_valid = 0;
+                        laser_detect_set(i, 0.0f);
+                    }
+                }
                 if (goal == 43) {
                     /* (947) Rueckruf 0x8c01bbd8 -> FUN_8c05d66e: jeder vergisst, dass er diesen liegen sah */
                     for (int j = 0; j < g_enemy_spawn_count; j++) g_enemy_spawns[j].seen_down[i] = 0;

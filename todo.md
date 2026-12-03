@@ -75403,3 +75403,13 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Ein gezielter Sinn ist nicht erkennbar; vermutlich war ein eigener Blickwinkel gemeint. Getreu nachzubauen wäre es nur, wenn der Port die Aufrufreihenfolge aller 37 Schreiber nachbildet.
 - **Entscheidung:** ungebaut. Der Port lässt die Sperre fallen, sobald das Heldenziel verschwindet. Das entspricht dem ROM-Fall „Abstand ≈ π“ (Blick nach vorn, ctx+0x88 + π), der beim Zielwerten der häufigste sein dürfte.
 - Die Frage in `gemeinsam.md` (bleibt die Kamera nach Zielverlust kurz stehen?) bleibt als Live-Kontrolle stehen.
+
+## (1502) Door_05 (ANGELA_F1): Türhüllen gehören doch zur Kamerakollision; die Verdeckung ist die Wandkante; **berichtigt (1474)**
+
+- **(1474) sagte:** „Die Kamerakollision prüft nur die `_cam`-Schicht, Türen gehören nicht dazu.“ **Das ist falsch.**
+  - `cam_query_mode2()` hängt seit (1139) die bewegliche Phase an: `dyn_hull_hit_mask(…, 0x80)` in `hero_body.c`, die COLS-Hüllen beweglicher Objekte mit der Kameraflagge 0x80. Im ROM entspricht das FUN_8c116800/FUN_8c116980.
+  - Lokale Sonde (zurückgenommen): `E1_ANGELA_Door_05` (Objekt 349) hat **1 Hülle mit den Flaggen 0x2380**, also mit 0x80. Die Kamera prüft die Tür.
+- **Nachgestellt** (Aufbau (1474): Index 10, `HH_USE_GOTO=200:349:90`, Bild 520, `HH_CAMSCRIPT_TRACE=1`):
+  - Kein „object hull hit“. Die Bandkamera (Platz 8) steht bei (25880, 742, 57424), Jack bei (25945, 542, 57235).
+  - Bild `docs/door05_1502.png` (lokal): Das helle Stück links ist **Wandputz an der Türöffnung**; der weiße Türflügel steht offen hinter Jack. Die Linie Held → Auge schneidet die Wandkante nicht. Das Auge steht nur dicht daneben, deshalb schneidet die Nahebene die Kante an.
+- **Offen** (gemeinsam.md, Punkt 3 der Spielsitzung): ob das Original an dieser Stelle ebenso nah an der Kante steht. Nichts geändert.

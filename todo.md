@@ -75629,3 +75629,4 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Übrige Bilder 30–2835 Pixel, Kanten und Kleinteile. Gegenstände näher als 1 Einheit vor der Kamera fallen weg, wie auf der DC.
 - `docs/render_plan.md` Phase 3, Punkt Tiefe: als erste Stufe erledigt. Umgekehrtes Z mit Gleitkomma-Tiefe bleibt die genauere Lösung.
 - Regression 11/15/27: err=0.
+- Nachtrag (1517): Der Mausrad-Zoom setzt die Nahebene neu (`Abstand · 0,01`); er hält jetzt ebenfalls mindestens 1,0. Gegenprobe Villa-Tür (Aufbau (1474)/(1502), Bild 520): beide Arme bildgleich, die Wandkante hängt nicht an der Nahebene. Die Polygonversätze in `object_type.c`, `glow_draw.c`, `decal.c`, `skidmark.c` (Port-Notlösungen gegen Z-Fighting) bleiben unverändert.

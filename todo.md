@@ -75455,3 +75455,16 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Index 20 meldet **err=2**. Die beiden Zeilen sind `[asb] registry[0]: 'Terrorist1'` und `'Terrorist2'`: Das Muster `grep -ciE 'error|…'` trifft „T**error**ist“. Kein Fehler.
 - Vorschlag (nicht umgesetzt, `tools/*` nur mit Zustimmung): in `reg.sh` `\berror\b` statt `error` zählen.
 - Zusammen mit (1500) sind damit 15 Levels nach dem Kameraumbau (1480)–(1499) geprüft.
+
+## (1507) Feuerrate im Labor (S05_LAB): Vergleichsaufbau für die Live-Sitzung; offene Beobachtung: zwei Schusswege ohne gemeinsame Sperre
+
+- **Aufbau:** Index 11, `HH_GOD=1 HH_ENEMY_SHOT_TRACE=1 HH_HERO_GOTO=300:-4761:10:-100:0`. Jack steht 300 vor Wache 0 (`Lab_Guard`, Spawn (−4761, 10, −400), Pistole). Bei (−4400, −400) und (−5100, −400) sieht sie ihn nicht (0 Schüsse).
+- **Ablauf, gemessen:** Wache 0 sieht Jack, „Reaction“ und „Speech“, dann Ziel 2 (Normal Attack).
+  - Schüsse in den Bildern 509 … 579 im Abstand 10 (8 Schuss). Dann nachladen (FODDER_GUN_RELOAD, 69 Bilder).
+  - Weiter 727, 737, **741**, danach Pause bis 889, wieder Abstand 10, und so fort. In 70 s fielen 480 Schüsse (mit `HH_GOD` stirbt Jack nicht).
+- **Offen (Beobachtung):** Der Schuss in Bild 741 liegt nur 4 Bilder nach 737.
+  - Er kommt nicht aus FIRE_FOREVER (`asb_enemy_fire_forever_step`, dort folgt immer „naechster Schuss in 5 Takten“), sondern beim Zielwechsel auf FindHero (goal 1) aus dem Teilziel 0x05 „Fire“ (`asb_api.c` um Zeile 12650). Dieses feuert sofort beim Start.
+  - Die beiden Wege teilen keine Sperre. Im ROM laufen beide über den FIRE_MID-Clip ((1096)/(1472)). Ob ein abgebrochener Clip dort sofort einen Schuss auslöst, ist nicht gelesen.
+  - Die Pause 741 → 889 (148 Bilder) ist die erneute Reaktionsfolge (Set Head Mode, Halt, Reaction, Speech, Alert others), kein Nachladen. Dass eine Wache, die Jack sieht und beschießt, nach 120 Bildern Ziel 2 wieder „reagiert“ und spricht, ist ebenfalls ungeprüft.
+- `gemeinsam.md`, Fahrplan Punkt 1: Aufbau ergänzt.
+- Kein Verhalten geändert.

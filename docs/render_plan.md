@@ -87,9 +87,9 @@ Before each item, read the ROM: which mode does Headhunter set?
   - The PVR compares 1/w as a float, with no near/far plane.
   - With reversed-Z (`glClipControl` 4.5 or the `ARB_clip_control` extension) and a float depth buffer, distant z-fighting disappears and the depth relationship becomes closer to the hardware.
   - Check: do the outdoor levels currently z-fight at a distance?
-- **Modifier volumes beyond shadows:** check whether the ROM uses the "cheap shadow" two-parameter mode (two TSP parameter sets per polygon). If so, the shader chooses parameter set A/B from the stencil bit.
+- **Modifier volumes beyond shadows. ANSWERED (todo.md (1516)):** the ROM switches the PVR's global **cheap-shadow mode** on (`FUN_8c03f256`: `_kmSetCheapShadowMode(0x99)`). In that mode a pixel inside a volume is only scaled by the intensity (0x99/0xff); there is **no second TSP parameter set**. `kamui2.c` already does exactly this (`g_cheap_intensity`). The shader needs one intensity multiply from the stencil bit, nothing more.
 - **Not needed:**
-  - The bump unit (no evidence in the ROM so far; search for it before ruling it out).
+  - The bump unit. **Ruled out (todo.md (1516)):** no cd1 texture uses PVR pixel format 4 (BUMP); all 10223 PVRs are 0/2/3/5. The only "BUMP" strings in the ROM (`BUMP01`..`BUMP16`, 0x8c13c174..) are the medallion parts of the pause menu (`FUN_8c09b878`, `pause_menu.c`).
   - Palette textures (already expanded on load).
 
 ## Phase 4: enhanced mode, conservative

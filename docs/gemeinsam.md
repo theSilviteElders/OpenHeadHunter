@@ -119,7 +119,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
 - [ ] **Port dunkler als das Original** (1142).
   - Dieselbe Stelle im Original aufnehmen (Villa-Bar, Jack am Start von S05_LAB), dann Pixel gegen Pixel mit `HH_CAM_AT` im Port.
-  - Offen sind dort die Offsetfarbe und LMAP (Lightmaps, im Port übersprungen).
+  - ~~Offen sind dort die Offsetfarbe und LMAP (Lightmaps, im Port übersprungen).~~ Beides inzwischen geklärt: LMAP sind die Empfänger des Glühens und werden seit (1144) gezeichnet; Offsetfarbe gibt es bei beleuchteten Objekten nicht ((1451), bestätigt (1518)). Der Bildvergleich an derselben Stelle bleibt sinnvoll.
 - [ ] **Jacks Licht +30 %** (1186). Spielstand `villa_1156_mansion2.state`; die Intensitäten lesen, die FUN_8c01047c für Jacks Rückenecken ablegt (Ziel r4).
 
 ## Spielstand-Flaggen

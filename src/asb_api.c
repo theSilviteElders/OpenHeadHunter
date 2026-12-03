@@ -10858,7 +10858,12 @@ static int asb_enemy_reload_gate(int i, AsbEnemySpawn *e, GameObject *o)
     if (!asb_enemy_reload_on()) return 0;
     if (!e->mag_drawn) { e->mag_drawn = 1; e->ammo = asb_enemy_magazine(e); }
     if (e->reload_on) return 1;
-    if (e->ammo > 0) { e->ammo--; return 0; }
+    if (e->ammo > 0) {
+        e->ammo--;
+        if (getenv("HH_ENEMY_SHOT_TRACE"))   /* (1505) one line per shot that leaves, for the fire-rate comparison */
+            fprintf(stderr, "[asb] enemy %d Schuss: Bild %ld, Waffe %d, Rest %d\n", i, (long)kmyGetFrameCount(), asb_enemy_weapon(e), e->ammo);
+        return 0;
+    }
     /* 0x8c0fbf56: the empty magazine -- reload */
     e->reload_on = 1; e->reload_f = 0.0f; e->reload_n = 0;
     const char *model = asb_named_res_ahf_path(e->res_handle);

@@ -75663,3 +75663,15 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Offen bleibt, ob das Original ihn an denselben Punkt setzt und ob dort im Original Wachen stehen. Auffällig ist der Boden 287 Einheiten unter dem Ankunftspunkt. In `gemeinsam.md` steht die Frage bei MALL_MF.
   - Skript `S37_39_MALL_MF.ASB`: Die Gegner entstehen in Ereignis 0x18 ohne Bedingung (API[172]/[173], Anweisungen ab 659). Die Szenen `e3_Mall_cut05/08` laufen erst über Unterfälle von Ereignis 0x13 (Argumente 33/35, API[433] bei 645/656). Nach den Skripten steht Jack also auch im Original beim Betreten neben den Wachen. Die offene Frage ist nur ihre Wahrnehmung, also live.
   - Gegenprobe MALL_SHOP → MALL_MF (Tür 05 = Objekt 1020): Die Zeile `[asb] level spawn: 'S37_39_MALL_MF' -> (3863, …) from S37_39_MALL_STAIRS_AS` erscheint auch hier. Sie stammt aber aus der vorläufigen Nähewahl `asb_apply_level_spawn` während `level_scene_init()`. Danach setzt `asb_set_entry_transform` den von API[234] gestagten Punkt („with entry transform“, `game_main.c` 3797). Beim Spielen kommt Jack also am Eingang des Levels an, aus dem er kommt. Kein Fehler, nur eine **irreführende Protokollzeile**: Bei Wegproben gilt der Eintrittspunkt, nicht diese Zeile.
+
+## (1520) Fortsetzen nach dem Tod: Blickpunkt-Markierungen (LOAT) waren danach alle aus; Sicherung kam vor den Init-Handlern, `HH_CK_EARLY_OLD`
+
+- **Fund** (Folgeprüfung zu (1519), ANGELA_F1: Adrenalin aufheben, `HH_DIE_TEST=900 HH_DIE_TEST_PICK=1300`, `HH_LOAT_TEST=2200`):
+  - Nach „Continue“ ist der Gegenstand wieder sichtbar („1 items back in view“), aber **alle 7 LOAT-Punkte** des Levels stehen auf `enabled=0`. Das gilt auch mit `HH_LOAT_TAKEN_OLD=1`, ist also älter als (1519).
+- **Ursache:** Im Protokoll steht `[checkpoint] saved` (Zeile 47) **vor** `[agd] LOAT: 7 point(s) … enabled` (Zeile 145). Der Port speicherte am Ende von `level_scene_init()`, die Init-Handler der Skripte laufen aber erst danach; sie laden das AGD mit LOAT-Bank 0x30 und den Tür-/Item-Flaggen. Beim Fortsetzen spielte der Port deshalb Flaggen zurück, die vor dem Raumaufbau galten.
+  - ROM ((635)/(668)): FUN_8c0954b4 nimmt die Sicherung, nachdem die Init-Handler gelaufen sind, unmittelbar vor Ereignis 7.
+- **Gebaut:** `asb_checkpoint_refresh_on_start()`. Beim ersten Ereignis 7 nach einer Sicherung werden die Flaggenbänke und das Inventar neu gesichert (`asb_vm.c`, vor dem Rundruf). Lage und Gier bleiben die Eintrittswerte. Das Fortsetzen selbst (`asb_checkpoint_restore`) löst kein Nachsichern aus, die Bombensperre (0xbc) gilt weiter. Kontrollarm `HH_CK_EARLY_OLD=1`.
+- **Gemessen:**
+  - ANGELA_F1 nach dem Fortsetzen: 7 von 7 LOAT-Punkten an, Punkt 6 (Adrenalin) an. Kontrollarm: 0 von 7.
+  - S22_GS: Tod bei 3600, „Continue“; 7 Türen neu, 9 Gegner zurückgesetzt, Ereignis 7 läuft, keine Fehler.
+- Regression 11/15/27: err=0.

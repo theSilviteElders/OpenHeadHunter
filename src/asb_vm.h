@@ -186,6 +186,7 @@ void          asb_enemy_post_all(uint32_t bits);
 /* (668) the checkpoint (FUN_8c0dc9a8 / FUN_8c0dcc50): save at level entry
  * and from API[58]; restore = the Game Over screen's "Continue" */
 void          asb_checkpoint_save(void);
+void          asb_checkpoint_refresh_on_start(void);   /* (1520) */
 int           asb_checkpoint_restore(void);      /* 0 = nothing saved */   /* (667) FUN_8c05cb68: one message to every enemy */
 int           asb_camera_query_segment(const float a[3], const float b[3], ActHit *out);   /* (656) the _cam layer */
 int           asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1257) _dec, ROM walk */

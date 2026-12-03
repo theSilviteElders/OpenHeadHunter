@@ -10278,6 +10278,28 @@ static uint32_t    g_ck_cond[ASB_COND_RECORDS][8];
 static signed char g_ck_numbered[ASB_NUMBERED_FLAGS];
 static float       g_ck_pos[3], g_ck_yaw;
 static int         g_ck_valid;
+static int         g_ck_refresh_pending;   /* (1520) */
+
+/* (1520) FUN_8c0954b4 takes the checkpoint AFTER the init handlers have run
+ * (they load the AGD: LOAT bank 0x30, door/item flags) and right before
+ * event 7.  The port saves at the end of level_scene_init(), before the
+ * scripts ran -- so a Continue restored LOAT flags that were never set and
+ * every look-at marker of the level stayed off.  Here the flag banks and the
+ * inventory are taken again at the first event 7 after a save; position and
+ * yaw keep the entry values.  HH_CK_EARLY_OLD=1 = alt. */
+void asb_checkpoint_refresh_on_start(void)
+{
+    if (!g_ck_refresh_pending) return;
+    g_ck_refresh_pending = 0;
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CK_EARLY_OLD"); old = (e && e[0] == '1'); }
+    if (old || !g_ck_valid || asb_cond_flag_get(0xbc, 0)) return;
+    memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
+    memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
+    inventory_checkpoint_save();
+    fprintf(stderr, "[checkpoint] flags and inventory re-taken after the init handlers (before event 7), %d items\n",
+            inventory_slot_count());
+}
 
 void asb_checkpoint_save(void)
 {
@@ -10296,6 +10318,7 @@ void asb_checkpoint_save(void)
     }
     g_ck_yaw = pl ? pl->rot[1] : 0.0f;
     g_ck_valid = 1;
+    g_ck_refresh_pending = 1;
     fprintf(stderr, "[checkpoint] saved: flags, %d items, entry (%.0f, %.0f, %.0f)\n",
             inventory_slot_count(), g_ck_pos[0], g_ck_pos[1], g_ck_pos[2]);
 }
@@ -10304,6 +10327,7 @@ static int           g_enemy_kill_count  = 0;   /* _DAT_8c2388e0 (642) */
 int asb_checkpoint_restore(void)
 {
     if (!g_ck_valid) return 0;
+    g_ck_refresh_pending = 0;                        /* (1520) Continue keeps the snapshot */
     memcpy(g_asb_cond_flags, g_ck_cond, sizeof(g_ck_cond));
     memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
     inventory_checkpoint_restore();

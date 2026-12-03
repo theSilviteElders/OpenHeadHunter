@@ -75474,3 +75474,20 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - Die Pause 741 → 889 (148 Bilder) ist die erneute Reaktionsfolge (Set Head Mode, Halt, Reaction, Speech, Alert others), kein Nachladen. Dass eine Wache, die Jack sieht und beschießt, nach 120 Bildern Ziel 2 wieder „reagiert“ und spricht, ist ebenfalls ungeprüft. Nachtrag: Ziel, Priorität und Frist (120 Bilder) kommen aus den Typ-7-Zeilen des .PPF, und die Blockauswahl `select_block()` (`enemy_directive.c`) bildet den ROM-Selektor Zeile für Zeile nach (Bedingungsmaske, Zielbits, Priorität, Schleifenpunkt blk+0x40). Der Kreislauf FindHero → Reaktionsblock → Ziel 2 folgt damit aus den Daten und läuft auf der DC sehr wahrscheinlich genauso. Live bestätigen.
 - `gemeinsam.md`, Fahrplan Punkt 1: Aufbau ergänzt.
 - Kein Verhalten geändert.
+
+## (1508) Gegner schießen nicht mehr, solange der Feuerclip des letzten Schusses läuft (+0xd4-Sperre aus FUN_8c0fb6f0), `HH_ENEMY_FIRE_WAIT_OLD`
+
+Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 == 0 eingelöst (0x8c0fbeb4..c6); +0xd4 fällt erst am letzten Bild des Feuerclips (0x8c068646..68).
+
+**Gebaut** (`asb_api.c`):
+- `last_shot_tick` (s_tick30 beim Patronenabzug = +0xd4 := 1) und `asb_enemy_clip_running()`: Es läuft, solange seit dem letzten Schuss weniger als `fire_clip_ticks` Takte vergangen sind.
+- **Sperre an der Einlösung** `asb_enemy_reload_gate()`: Läuft der Clip noch, verlässt kein Schuss das Magazin (Rückgabe 1, wie beim Nachladen). Das gilt für alle Schusswege, die über `asb_enemy_shoot_spread` gehen, einmal je Schuss (auch bei der Schrotflinte).
+- **Teilziel „Fire“** (`case 0x05`, Ziel Spieler): Läuft der Clip, wartet es (Rückgabe −1, `fire_pend`), dreht den Gegner zum Helden und schießt am Clipende. Danach belegt es seine Schlange für die Cliplänge. Wurde das Ziel zwischendurch aufgeräumt (`busy[q] != −1`), verfällt der Wunsch, wie im ROM, wo das Clipende +0x328 mitlöscht.
+- Kontrollarm `HH_ENEMY_FIRE_WAIT_OLD=1`. Spur unter `HH_ENEMY_SHOT_TRACE` („Schuss gesperrt“, „Fire wartet“).
+
+**Gemessen** (Aufbau (1507), S05_LAB, Wache 0, bis Bild 2400):
+- Neu: **kein Abstand unter 10 Bildern** mehr. Der frühe Schuss nach dem Zielwechsel wird gesperrt („2 von 5 Takten“); der nächste fällt am Clipende.
+- Kontrollarm: der alte Abstand 4 (737 → 741).
+- Der frühe Schuss kam nicht über „Fire“ (0 Wartefälle), sondern über einen anderen Schussweg. Darum sitzt die Sperre an der Einlösung, wo sie auch im ROM sitzt.
+- S22_GS untätig: dasselbe Muster wie (1505), nur Gegner 3s Schuss in Bild 3470 (4 nach 3466) entfällt.
+- Regression 11/15/27: err=0.

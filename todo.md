@@ -75414,3 +75414,14 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - Bild `docs/door05_1502.png` (lokal): Das helle Stück links ist **Wandputz an der Türöffnung**; der weiße Türflügel steht offen hinter Jack. Die Linie Held → Auge schneidet die Wandkante nicht. Das Auge steht nur dicht daneben, deshalb schneidet die Nahebene die Kante an.
 - **Nahebene geprüft:** Der Port zeichnet die Levelkamera mit der Nahebene 0,1 (`game_main.c:1573`; nur das Mausrad setzt sie neu). Die DC schneidet je Strip an 1,0 ((`fcmp/gt fr0,fr8`, fr8 = 1,0), Abschnitt zu FUN_8c010744 weiter oben). Der Port schneidet also eher weniger an; die Nahebene erklärt die Wandkante nicht.
 - **Offen** (gemeinsam.md, Punkt 3 der Spielsitzung): ob das Original an dieser Stelle ebenso nah an der Kante steht. Nichts geändert.
+
+## (1503) FUN_8c0d3384 = Doppler-Tonhöhe der Weltklänge: im ROM tot (Schalter 0x8c151d88 ohne Schreiber), nichts zu bauen
+
+- **Fund:** Die größte unerwähnte Funktion der Hauptschleife, Tiefe 3 (`callees.py FUN_8c04efe0 4`, 83 unerwähnt), nach FUN_8c0101d0. Gerufen je Klangquelle aus dem Klangtakt FUN_8c0d3798.
+- **Roh gelesen** (0x8c0d3384..0x8c0d3522):
+  - Abbruch, wenn FUN_8c0d2a04(Quelle) ≠ 0 **oder Schalter 0x8c151d88 == 0**. Dann wird das s16 Quelle+0x3c = 0 geschrieben (0x8c0d33a6..ae).
+  - Sonst: Abstand Quelle ↔ Hörer 0x8c2c1684 (FUN_8c011508), dasselbe für die Vorbildlagen (0x8c2ce7fc). Beide Verschiebungen ·0,01, je Sekunde hochgerechnet mit 50/60 Bildern (G_8c149f5c). Schallgeschwindigkeit G_8c151d98 = **340,0**.
+  - Ergebnis als Tonhöhenversatz in Cent: ±1200 · (c/(c ∓ v) − 1) nach Vorzeichen (fdiv/fadd mit ±1200), s16 nach Quelle+0x3c. Das ist ein Doppler-Effekt.
+- **Schalter 0x8c151d88:** genau ein Literalzugriff im ganzen Abbild (dieser Leser, 0x8c0d339e). Kein Schreiber, auch nicht über die Nachbarn 0x8c151d84/7c als Basis (deren Zugriffe sind eigene Felder). Im Abbild steht 0.
+- **Folge:** Der Doppler läuft auf der DC nie, Quelle+0x3c bleibt 0. Der Port (OpenAL, `positional_audio.c`) setzt keine AL_VELOCITY; das stimmt so. Nichts gebaut.
+- Der Rest bis 0x8c0d377a ist eine eigene Debugausgabe der Klangtabelle („%.2d PLAYING“, „(LOOPING)“, „PIT %.3d“, „VOL %.3f“, „VEL %.2f“, „ATT %.1f:%.1f“, Schrift „DebugFont“), hinter G_8c230598, ohne Spielwirkung.

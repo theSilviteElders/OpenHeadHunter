@@ -75656,3 +75656,4 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Kontrollarm `HH_LOAT_TAKEN_OLD=1`.
 - **Gemessen** (Index 10, `HH_USE_GOTO=200:351:90`, `HH_LOAT_TEST=900`): Punkt 6 neu `enabled=0`, Kontrollarm `enabled=1`.
 - Regression 11/15/27: err=0. In `gemeinsam.md` als erledigt markiert, bitte im Spiel bestätigen.
+- Nachtrag (1517), Kamin ANGELA_F1 (Aufbau (1415), `HH_USE_GOTO=600:353:250`, Bilder 900/910/920/930): Änderung zwischen Folgebildern (> 60) bei Nahebene 0,1: 3136/3154/3582 Pixel, bei 1,0: 2933/2936/3367. Das ist vor allem Jacks und Angelas Leerlaufbewegung. Das Kamininnere bleibt in beiden Armen ruhig. Das Kaminflackern der Spielsitzung ist weiter nicht nachgestellt; ob (1517) es behebt, zeigt erst das Spielen.

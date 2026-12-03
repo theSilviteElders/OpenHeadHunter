@@ -75437,3 +75437,14 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Nebenbefund: mat[] hat zwischen S+0x30 und dem Kandidatenfeld S+0x44 nur Platz für **10 Einträge**, das Kandidatenfeld S+0x44..0x1ac ebenso für genau 10 Sätze zu 36 Byte.
   - Der statische Zweig (0x8c077eb8..0x8c077fa2) nimmt **alle** Dreiecke des Blatts ungefiltert (nur Kopien über FUN_8c123e20, keine Abfrage). Eine Obergrenze gibt es nicht.
   - Lokale Sonde (zurückgenommen), größtes Blatt je Level: S05_LAB 1 (3 Blätter), S22_GS 5 (740), Mall 3 (949), HQ_2 6 (1343). Kein Blatt hat mehr als 10 Dreiecke; der Baumbauer hielt die Grenze offenbar ein. Für den Port folgt daraus nichts.
+
+## (1505) Feuerrate der Pistolengegner im Port gemessen, als Vergleichswert für die Live-Sitzung; Spur `HH_ENEMY_SHOT_TRACE`
+
+- **Neue Spur** `HH_ENEMY_SHOT_TRACE=1` (`asb_api.c`, `asb_enemy_reload_gate`): eine Zeile je Schuss, der das Magazin verlässt (Bild, Waffe, Rest). Keine Verhaltensänderung.
+- **S05_LAB untätig, 100 s:** 0 Gegnerschüsse; dort entdeckt in dieser Zeit niemand Jack. Der Fahrplanpunkt „5 s neben einem Pistolengegner“ braucht also einen Gegner, der Jack sieht.
+- **S22_GS untätig, 100 s** (60-Hz-Schritt): 39 Schüsse, alle Waffe 1 (Pistole).
+  - Gegner 3: Bilder 3238 … 3308 im Abstand **10** (8 Schuss = Magazin), Pause bis 3456 (148 Bilder ≈ 2,5 s), weiter.
+  - Gegner 4: Abstand **12**, 8 Schuss, Pause 290 Bilder.
+  - Gegner 7: Abstand 10, 8 Schuss.
+  - Also im Feuer 5–6 Schuss/s je Gegner, 8 je Magazin; in 5 s etwa 11 Schuss einschließlich einer Nachladepause. Das passt zu (1096)/(1415): ein Schuss je Durchlauf des FIRE_MID-Clips.
+- In `gemeinsam.md` (Abschnitt „Feuerrate“) als Vergleichszahl eingetragen.

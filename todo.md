@@ -75394,3 +75394,12 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
     - Jack bei (−13060, 300), (−13080, 330), (−13110, 370): **„Treffer nah“** in allen 12 Spurzeilen.
     - Nachgerechnet für (−13080, 330): ohne Wand E = (−13102; 200,5; 495,8). Treffer h1 = (−13067, 190, 431), 74 vor E, also < 150. Auge = h1, Blick von h1 aufs Ziel.
     - Bild `docs/zielkamera_nah_1500.png` (lokal): Die Kamera steht vor dem Container dicht hinter Jacks rechter Schulter, der Gegner ist frei sichtbar.
+
+## (1501) 40°-Regel der Aufschaltkamera: Aufrufreihenfolge geklärt; im ROM liest sie einen zufälligen Zwischenwert → bleibt bewusst ungebaut
+
+- **Reihenfolge:** Die Bildfunktion FUN_8c04dc12 (Zeichenliste) ruft zuerst den Kameraautomaten FUN_8c036950 (0x8c04dc3a) und dann den Kameralauf FUN_8c036f40 (0x8c04dc44), darin FUN_8c035c08 mit der 40°-Regel.
+- Alle anderen Schreiber des gemeinsamen Zwischenspeichers 0x8c23fc74 (37 Stellen, (1482)) laufen vorher im Logikteil: Zielwertung FUN_8c10dad4 (über FUN_8c10e0c0 ← 0x8c10e7fc), Gegner-KI, Projektile, Motorrad.
+- Die Regel `|wrap(0x8c23fc78 − ctx+0x88)| ≤ 40°` vergleicht also Jacks Körpergier mit der Blickgier des **zuletzt** rechnenden Logik-Aufrufers in diesem Bild, etwa eines Gegners auf seinen Wegpunkt oder eines Projektils. Je nach Lage hält das die Sperre zufällig, oder es lässt sie fallen.
+- Ein gezielter Sinn ist nicht erkennbar; vermutlich war ein eigener Blickwinkel gemeint. Getreu nachzubauen wäre es nur, wenn der Port die Aufrufreihenfolge aller 37 Schreiber nachbildet.
+- **Entscheidung:** ungebaut. Der Port lässt die Sperre fallen, sobald das Heldenziel verschwindet. Das entspricht dem ROM-Fall „Abstand ≈ π“ (Blick nach vorn, ctx+0x88 + π), der beim Zielwerten der häufigste sein dürfte.
+- Die Frage in `gemeinsam.md` (bleibt die Kamera nach Zielverlust kurz stehen?) bleibt als Live-Kontrolle stehen.

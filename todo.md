@@ -75567,3 +75567,6 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - MALL_MF: Zwei Syndikat-Gegner mit MP5 (Spawn (3659/3900, 1000, 20510)) sehen Jack auf 80/168 Einheiten, wählen Close_Combat und schießen ab Bild 165 in 10er-Salven (Abstand 6 Bilder, Pause 28, wie (1096)).
 - Die Durchspielliste (Stand 2026-11-26) führte MALL_MF untätig ohne Tod. Auch der alte Riegel-Arm stirbt jetzt (Bild 3505), also wirken (1510)/(1511) mit.
 - **Vorbehalt:** Beim Direktstart steht Jack am Standardpunkt des Levels. Im Spiel betritt er MALL_MF durch eine Tür aus MALL_STAIRS, an anderer Stelle. Ob die beiden Wachen ihn dort ebenso sofort sehen, ist live zu prüfen (`gemeinsam.md`).
+- **Die drei KI-Löscher zugeordnet:** 0x8c0faf22 liegt in FUN_8c0fab50 (KI-Objekt anlegen), 0x8c0fdc84 in FUN_8c0fda3e (gerufen aus FUN_8c056dd8, Gegner anlegen). Beide entsprechen dem Nullen beim Spawn im Port.
+  - 0x8c0fddca liegt in FUN_8c0fdcfc, einem großen Rücksetzer des KI-Objekts (+0xd0/+0xd4, Zielhaltung +0xbc/+0xc0, +0x240/+0x248, +0x9c/+0xa4, Riegel). FUN_8c0fb6f0 ruft ihn am Clipende (+0x138 = 1, oder 2 vor dem letzten Bild), wenn **+0x124 ≠ 0**.
+  - Was +0x124 anzeigt, ist ungelesen (vermutlich ein Sturz- oder Trefferclip). Dieser Löschfall fehlt im Port; Kandidat für einen eigenen Schritt.

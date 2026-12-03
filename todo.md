@@ -75551,3 +75551,19 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - S22_GS: beide Arme 34 Schüsse, gleiche Schützen. S05_LAB: beide 0.
 - **Live prüfen** (`gemeinsam.md`): Bleibt Jack nach der Ankunft in HQ_3 stehen, schießt dann die Wache neben ihm (Gegner 4, 156 entfernt, nach ≈ 10 s Nähe alarmiert)?
 - Regression 11/15/27: err=0.
+
+**Nachtrag (1512), Untätig-Probe nach (1509)–(1512)** (Direktstart, kein Eingriff, bis Bild 5500, Kontrollarm nur für den Riegel):
+
+| Index | Level | Tod neu | Tod `HH_TARGET_LATCH_OLD=1` |
+|---|---|---|---|
+| 13 | S27_HQ_1 | – | – |
+| 15 | S27_HQ_3 | Bild 5935 | – |
+| 16 | S28_30_HQ_4 | – | – |
+| 17 | S37_39_MALL_MF | **Bild 509** | Bild 3505 |
+| 18 | S37_39_MALL_BAS | 4968 | 4968 |
+| 21 | S37_39_MALL_SF | – | – |
+| 22 | S37_39_MALL_SHOP | 3090 | 3400 |
+
+- MALL_MF: Zwei Syndikat-Gegner mit MP5 (Spawn (3659/3900, 1000, 20510)) sehen Jack auf 80/168 Einheiten, wählen Close_Combat und schießen ab Bild 165 in 10er-Salven (Abstand 6 Bilder, Pause 28, wie (1096)).
+- Die Durchspielliste (Stand 2026-11-26) führte MALL_MF untätig ohne Tod. Auch der alte Riegel-Arm stirbt jetzt (Bild 3505), also wirken (1510)/(1511) mit.
+- **Vorbehalt:** Beim Direktstart steht Jack am Standardpunkt des Levels. Im Spiel betritt er MALL_MF durch eine Tür aus MALL_STAIRS, an anderer Stelle. Ob die beiden Wachen ihn dort ebenso sofort sehen, ist live zu prüfen (`gemeinsam.md`).

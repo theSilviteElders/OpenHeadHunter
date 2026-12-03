@@ -75425,3 +75425,13 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - **Schalter 0x8c151d88:** genau ein Literalzugriff im ganzen Abbild (dieser Leser, 0x8c0d339e). Kein Schreiber, auch nicht über die Nachbarn 0x8c151d84/7c als Basis (deren Zugriffe sind eigene Felder). Im Abbild steht 0.
 - **Folge:** Der Doppler läuft auf der DC nie, Quelle+0x3c bleibt 0. Der Port (OpenAL, `positional_audio.c`) setzt keine AL_VELOCITY; das stimmt so. Nichts gebaut.
 - Der Rest bis 0x8c0d377a ist eine eigene Debugausgabe der Klangtabelle („%.2d PLAYING“, „(LOOPING)“, „PIT %.3d“, „VOL %.3f“, „VEL %.2f“, „ATT %.1f:%.1f“, Schrift „DebugFont“), hinter G_8c230598, ohne Spielwirkung.
+
+## (1504) Bodenabfrage, Materialwort eines Hüllentreffers (offen seit (1388)): Das ROM schreibt keins; der Wert ist Stapelrest; Port-0 bleibt
+
+- **Roh gelesen** (FUN_8c077d9c):
+  - S+0x30 ist kein einzelnes Wort, sondern ein **u16-Feld mat[i]** je Kandidat. Der statische Zweig schreibt `mat[S[0x202]] = Dreieck+8` (0x8c077f76..88) und zählt S[0x202] hoch. Am Ende kopiert er den Zähler nach S[0x1ac] (0x8c077fa4..ac).
+  - Der Hüllenzweig (0x8c077fdc..0x8c0782f6) kopiert nur die drei Ecken in den Kandidatensatz S+0x44 + 36·k und erhöht S[0x1ac] (0x8c07829a..a2). **mat[k] schreibt er nicht.** Die einzigen `#48`-Zugriffe dort lesen die Hüllenzahl des Modells (`@(r0,r13)`, 0x8c07800c/0x8c0782da).
+  - Die Ausgabe nimmt mat[gewählt] in die Bodenart G_8c240300 (0x8c0783ca..d0 bei einem einzigen Kandidaten, sonst über 0x1c6/0x1c8/0x1ca, 0x8c078590..92 usw.). Ohne Treffer wird 0 geschrieben (0x8c078710).
+- **Folge:** Steht Jack auf einer Kiste, ist die Bodenart auf der DC ein Rest vom Stapel, meist das Material, das ein früherer Aufruf an dieser Feldstelle hinterlassen hat. Das ist nicht nachbildbar und vermutlich ein Versehen.
+- Der Port schreibt 0 (Vorgabe, wie „kein Treffer“). Für `footsteps.c` heißt das: gewöhnliche Schritte, nicht die Zweige 2/8. **Nichts geändert.**
+- Nebenbefund: mat[] hat zwischen S+0x30 und dem Kandidatenfeld S+0x44 nur Platz für **10 Einträge**. Ab dem 11. statischen Kandidaten überschreibt mat[k] die Ecken von Kandidat 0. Ob das vorkommt, ist ungeprüft; eine Obergrenze des Zählers habe ich in 0x8c077eb8..0x8c077fa2 nicht gesehen.

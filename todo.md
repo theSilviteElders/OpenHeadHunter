@@ -75522,3 +75522,18 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Neu: Abstände **10** bzw. 12 (Pistole), wie FIRE_FOREVER und Ziel 2.
   - Summen 200 (neu) gegen 158 (alt). Die Läufe laufen durch die Zufallswahl der Punkte auseinander.
 - Regression 11/15/27: err=0.
+
+## (1511) Close_Combat und Shot_Fight_Object schießen im Feuercliptakt statt alle 45 Bilder (`HH_GOAL_FIRE_OLD`)
+
+- **Häufigkeit:** Zählprogramm gegen `src/ppf_loader.c` (Scratch, nicht im Projekt) über die 68 .PPF der cd1-Archive. Typ-7-Zielzeilen: 1 FindHero 1422, 18 1479, 2 539, 8 240, …, **11 Close_Combat 59**, **13 Shot_Fight_Object 59**. In den Messläufen dieser Sitzung setzte nur HQ_3 Ziel 11 (Gegner 4, 16-mal); Ziel 13 kam nie vor.
+- **ROM:**
+  - 13 (FUN_8c0655fa): Gibt es ein Gegenobjekt (+0xb0) und ist +0x4ca0 == 0, folgen **6 × Fire**, Set_Focus auf das Objekt und Halt; sonst FUN_8c01f7c0. Der Verteiler läuft bei leeren Schlangen erneut, das ergibt Dauerfeuer im Cliptakt.
+  - 11 (FUN_8c064f14, siehe Follow-up 14 oben): nah Gun_Attack (0x14), mittel Fire oder MP5-Salve FUN_8c01f97a, sonst Gun_Attack. Auch das ist ein Schuss je FIRE_MID-Clip.
+- **Port vorher:** Beide liefen im allgemeinen Zielschritt mit der Port-Abklingzeit 45 Bilder.
+- **Gebaut:** Dort jetzt `asb_enemy_fire_forever_step()` (Cliptakt, Zielhaltung, MP5-Pausen). Der Kontrollarm `HH_GOAL_FIRE_OLD=1` (aus (1509)) stellt auch das zurück.
+- **Gemessen** (HQ_3, `HH_GOD=1 HH_ENEMY_FIRE_DETECT=0`, bis Bild 5400), Gegner 4:
+  - Neu: 611, 621, 631 … im Abstand **10**, 8er-Magazin, Nachladen.
+  - Alt: 603, 649, 695 … im Abstand **≈ 46**.
+  - Gesamt 424 gegen 171 Schüsse.
+- **Offen:** Ohne `HH_ENEMY_FIRE_DETECT=0` schießt Gegner 4 in keinem Arm, obwohl er Jack auf 156 Einheiten sieht und dauernd Close_Combat bzw. Ziel 2 wählt. Der Entdeckungspegel (903)/(1097) erreicht 1,0 offenbar nie. Ob das im Original genauso ist (Jack untätig, in der Nähe), ist ungeklärt.
+- Regression 11/15/27: err=0.

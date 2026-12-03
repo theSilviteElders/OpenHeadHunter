@@ -14431,6 +14431,13 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             if (gold < 0) { const char *v = getenv("HH_GOAL_FIRE_OLD"); gold = (v && v[0] == '1'); }
             int may_fire = gold || goal == 2 || goal == 11 || goal == 13;
             if (!may_fire) { /* faces him, no shot */ }
+            else if (!gold) {
+                /* (1511) Close_Combat shoots through Gun_Attack (0x14) or
+                 * Fire, Shot_Fight_Object through 6 x Fire: either way one
+                 * shot per FIRE_MID clip, not every 45 frames. */
+                e->aim_at_player = 1;
+                asb_enemy_fire_forever_step(i, e, o, pl);
+            }
             else if (e->fire_cooldown > 0) e->fire_cooldown--;
             else {
                 e->fire_cooldown = ENEMY_FIRE_PERIOD;

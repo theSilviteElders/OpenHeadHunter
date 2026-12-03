@@ -11,7 +11,7 @@ Flycast (oder den Port), ich lese mit. Erledigtes bitte abhaken und mit der todo
 
 Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
-## ▶ Fahrplan für die nächste Flycast-Sitzung (Stand 2026-12-01, todo (1460))
+## ▶ Fahrplan für die nächste Flycast-Sitzung (Stand 2026-12-03, todo (1460), Kamera (1487)–(1501))
 
 **Ablauf:** Geordnet nach dem Weg durchs Spiel; je Station steht, was du tust und was ich mitlese. Einzelheiten stehen in den Abschnitten weiter unten.
 
@@ -26,7 +26,9 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 |---|---|---|---|---|
 | 1 | S05_LAB, Laborgang | Ohne Eingriff 5 s neben einem Pistolengegner stehen, dann R halten und hämmern | `held`; Schüsse zählen per Ton/Bild | Feuerrate Gegner und Jack ((1415), „Feuerrate“) |
 | 1 | S05_LAB | Fluchtkorridor ansehen, 2 Bilder | – | Alarmpuls rot/türkis (1357) |
-| 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl, Zielkamera mit Ziel (1434) |
+| 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl (1477), Zielkamera mit Ziel: Jack links im Bild? (1491) |
+| 1 | S05_LAB | Seitlich zur Kamera stehen, X drücken; R drücken und loslassen; je ein kurzes Video | `held` | Kameraschwenk: Bogen, weich an/aus, Dauer ~⅓–½ s (1487)–(1495) |
+| 1 | S05_LAB | Gegner aufschalten (R), Gegner fällt | – | Bleibt die Kamera kurz auf seiner Stelle oder springt sie hinter Jack? (1501) |
 | 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | Mit gezogener Waffe in die Ecke drücken | `held` | Hängt Jack? (1278) |
 | 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Bleiben die roten Pfeile? |
 | 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |

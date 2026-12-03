@@ -75382,3 +75382,11 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - Ein Levelwechsel während eines laufenden Schwenks (bis 15 DC-Bilder) hätte im neuen Level vom Auge des alten Levels aus geschwenkt. Im ROM ist der Fall gegenstandslos: Der Levellader baut die Kameratabelle neu.
 - Gebaut: drei Rücksetzzeilen in `camera_script_reset()`. Kein Kontrollarm, reine Zustandsbereinigung; nicht eigens nachgestellt.
 - Regression 11/15/27: err=0.
+
+## (1500) Nachprüfung nach den Kameraänderungen: sechs weitere Levels fehlerfrei; Zweig „Treffer nah“ weiter ungemessen
+
+- `tools/reg.sh` zusätzlich auf 10 (Villa), 12 (S22_GS), 22 (Mall), 32 (Büro), 45 (Lizenztest C1) und 51 (Tunnel/Motorrad): alle err=0. 45 hat asw=0 (reines Skriptlevel), 51 läuft ohne Fortbewegungszone, beides wie bisher.
+- **Aufschaltkamera, Suche nach „Treffer nah“ (|E − h1|² < 22500):** HQ_2, Gegner 3, Jack auf der Linie zum Container bei (−13080, 330), (−13120, 385), (−13145, 420), (−13170, 450), (−13190, 478), (−13205, 498).
+  - Überall „side 1, frei“. Seit (1491) steht die Kamera an der linken Schulter (−60), und der Container liegt rechts. Der Schulterwechsel aus (1485) entstand nur mit der falschen Startschulter.
+  - Im Labor meldet die Zielsuche am Start keine Kandidaten (`HH_TARGET_TRACE=2` ohne `check`-Zeilen).
+  - Der Zweig bleibt ungemessen. Gesucht ist eine Stelle mit Wand **links hinter** Jack und einem Gegner davor.

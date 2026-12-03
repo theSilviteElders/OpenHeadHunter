@@ -27,8 +27,8 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 1 | S05_LAB, Laborgang | Ohne Eingriff 5 s neben einem Pistolengegner stehen (Port-Aufbau (1507): erste Wache bei x ≈ −4760, z ≈ −400, Jack 300 davor), dann R halten und hämmern | `held`; Schüsse zählen per Ton/Bild | Feuerrate Gegner und Jack ((1415), (1505)/(1507): Port 8er-Salven, 6 Schuss/s; redet die Wache alle 2 s neu?) |
 | 1 | S05_LAB | Fluchtkorridor ansehen, 2 Bilder | – | Alarmpuls rot/türkis (1357) |
 | 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl (1477), Zielkamera mit Ziel: Jack links im Bild? (1491) |
-| 1 | S05_LAB | Seitlich zur Kamera stehen, X drücken; R drücken und loslassen; je ein kurzes Video | `held` | Kameraschwenk: Bogen, weich an/aus, Dauer ~⅓–½ s (1487)–(1495) |
-| 1 | S05_LAB | Gegner aufschalten (R), Gegner fällt | – | Bleibt die Kamera kurz auf seiner Stelle oder springt sie hinter Jack? (1501) |
+| 1 | S05_LAB | ~~Seitlich zur Kamera stehen, X drücken; R drücken und loslassen~~ | `held` | **erledigt (1523):** Übergänge 5–6 Bilder, „weich“; wie im Port |
+| 1 | S05_LAB | ~~Gegner aufschalten (R), Gegner fällt~~ | – | **erledigt (1523):** Kamera bleibt „in ähnlicher Position“, Jack links vom Gegner wie im Port |
 | 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | Mit gezogener Waffe in die Ecke drücken | `held` | Nur Bestätigung: Port gleitet seit (1279), 2026-12-03 nachgemessen (mit/ohne Waffe bis (−6781, 443)). Gleitet das Original ebenso? |
 | 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Gehen die Pfeile im Original aus? Port macht sie seit (1519) aus (Port-Regel nach Skriptabsicht, ROM-Weg offen (1521)) |
 | 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |

@@ -13950,6 +13950,13 @@ static void asb_enemy_findhero_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
         asb_enemy_set_walk(e, o, 0);
         float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
         o->rot[1] = obj_yaw_for_direction(dx, dz);
+        /* (1509) The ROM's FindHero (FUN_8c064938) pushes no Fire
+         * (FUN_8c0e0820): on sight the profile's reaction block takes over
+         * and goal 2 shoots.  This shot every 45 frames was the port's
+         * own.  HH_FINDHERO_FIRE_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *v = getenv("HH_FINDHERO_FIRE_OLD"); old = (v && v[0] == '1'); }
+        if (!old) return;
         if (e->fire_cooldown > 0) e->fire_cooldown--;
         else {
             e->fire_cooldown = ENEMY_FIRE_PERIOD;

@@ -75493,3 +75493,14 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - Regression 11/15/27: err=0.
 - Mall (Index 22, untätig, `HH_GOD=1`, 90 s): 804 Schüsse, 2 gesperrt (Gegner 0 und 3, je „2 von 5 Takten“), kein Abstand unter 8 Bildern je Gegner. HQ_2/HQ_3 untätig: 0 Schüsse in beiden Armen.
 - **Ungeprüft:** Der Wartezweig von „Fire“ (`fire_pend`) griff in keinem der fünf Läufe. Er ist gebaut, aber nicht gemessen. Vorsicht beim Zählen: `grep gesperrt` trifft auch `set_item_usable … -> gesperrt`; nach „Schuss gesperrt“ suchen.
+
+## (1509) FindHero schoss im Port selbst (alle 45 Bilder bei Sicht); das ROM-Ziel FindHero hat kein Fire → entfernt, `HH_FINDHERO_FIRE_OLD`
+
+- **Anlass:** In (1507)/(1508) kam der frühe Schuss in Bild 741 aus `asb_enemy_findhero_tick()`: „Sicht → schießen“ mit der Port-Abklingzeit `ENEMY_FIRE_PERIOD` (45), Kommentar „wie bisher“.
+- **ROM:** Der Zielhandler FindHero FUN_8c064938 (Fall 1 im Verteiler FUN_8c059f84) reiht Halt (FUN_8c0e0a4c), Zielen (0e0764), Waffe bereit (0e06a8), Blickfokus (0e1756), Animationen (0e15b0) usw. ein, aber **kein Fire (FUN_8c0e0820)**. Bei Sicht wählt das Profil den Reaktionsblock, danach schießt Ziel 2 über die Einlösung in FUN_8c0fb6f0 (mit den Pegelbedingungen aus (1097)/(1098)).
+- **Gebaut:** In FindHero hält der Gegner bei Sicht an und dreht sich zum Helden, schießt aber nicht mehr. Kontrollarm `HH_FINDHERO_FIRE_OLD=1`.
+- **Gemessen** (untätig, bis Bild 4500, je beide Arme):
+  - S05_LAB: 0/0 Schüsse. S22_GS: 34/34.
+  - Mall (22): neu 53, alt 40. Die Läufe sind nicht bitgleich (Zufall der KI), die Summen sind Rauschen.
+  - Wer schießt: Alt schossen auch Gegner 6 und 7 je einmal, über diesen Weg. Neu schießen sie nicht: Ihr Ziel 2 löst ohne vollen Entdeckungspegel nicht ein, wie im ROM.
+- Regression 11/15/27: err=0.

@@ -99,7 +99,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
 - [ ] **Außenecke im Labor mit gezogener Waffe** (1278)/(1279).
   - Stelle: Laborkorridor S05_LAB, Außenecke bei x ≈ −6500, z ≈ 530, Blick nach −x.
-  - Gefragt: Bleibt Jack im Original hängen, wenn man mit gezogener Waffe in die Ecke drückt?
+  - Gefragt: Bleibt Jack im Original hängen, wenn man mit gezogener Waffe in die Ecke drückt? **Port gleitet seit (1279), 2026-12-03 nachgemessen; nur noch Bestätigung.**
 - [ ] **Seitwärtstempo** (1134). Du gehst seitwärts mit gehaltenem R, ich lese Phase ctx+0x2c und Lage ctx+0x50 des Heldenkontexts mit.
   - Der Port nimmt 150 E/s (Faktor 1,25 aus POS2), geschätzt.
 

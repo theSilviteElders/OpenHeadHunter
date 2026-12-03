@@ -75412,4 +75412,5 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - **Nachgestellt** (Aufbau (1474): Index 10, `HH_USE_GOTO=200:349:90`, Bild 520, `HH_CAMSCRIPT_TRACE=1`):
   - Kein „object hull hit“. Die Bandkamera (Platz 8) steht bei (25880, 742, 57424), Jack bei (25945, 542, 57235).
   - Bild `docs/door05_1502.png` (lokal): Das helle Stück links ist **Wandputz an der Türöffnung**; der weiße Türflügel steht offen hinter Jack. Die Linie Held → Auge schneidet die Wandkante nicht. Das Auge steht nur dicht daneben, deshalb schneidet die Nahebene die Kante an.
+- **Nahebene geprüft:** Der Port zeichnet die Levelkamera mit der Nahebene 0,1 (`game_main.c:1573`; nur das Mausrad setzt sie neu). Die DC schneidet je Strip an 1,0 ((`fcmp/gt fr0,fr8`, fr8 = 1,0), Abschnitt zu FUN_8c010744 weiter oben). Der Port schneidet also eher weniger an; die Nahebene erklärt die Wandkante nicht.
 - **Offen** (gemeinsam.md, Punkt 3 der Spielsitzung): ob das Original an dieser Stelle ebenso nah an der Kante steht. Nichts geändert.

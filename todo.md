@@ -75389,4 +75389,8 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
 - **Aufschaltkamera, Suche nach „Treffer nah“ (|E − h1|² < 22500):** HQ_2, Gegner 3, Jack auf der Linie zum Container bei (−13080, 330), (−13120, 385), (−13145, 420), (−13170, 450), (−13190, 478), (−13205, 498).
   - Überall „side 1, frei“. Seit (1491) steht die Kamera an der linken Schulter (−60), und der Container liegt rechts. Der Schulterwechsel aus (1485) entstand nur mit der falschen Startschulter.
   - Im Labor meldet die Zielsuche am Start keine Kandidaten (`HH_TARGET_TRACE=2` ohne `check`-Zeilen).
-  - Der Zweig bleibt ungemessen. Gesucht ist eine Stelle mit Wand **links hinter** Jack und einem Gegner davor.
+  - **Dann doch gemessen**, über die rechte Schulter (`HH_LOCK_SIDE_OLD=1`; die Zweiglogik ist seitenunabhängig):
+    - Jack bei (−13145/−13190/−13205, …): „andere Schulter“. Der Containertreffer liegt dort weiter als 150 vom Auge.
+    - Jack bei (−13060, 300), (−13080, 330), (−13110, 370): **„Treffer nah“** in allen 12 Spurzeilen.
+    - Nachgerechnet für (−13080, 330): ohne Wand E = (−13102; 200,5; 495,8). Treffer h1 = (−13067, 190, 431), 74 vor E, also < 150. Auge = h1, Blick von h1 aufs Ziel.
+    - Bild `docs/zielkamera_nah_1500.png` (lokal): Die Kamera steht vor dem Container dicht hinter Jacks rechter Schulter, der Gegner ist frei sichtbar.

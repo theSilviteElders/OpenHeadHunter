@@ -75607,3 +75607,12 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - HQ_3: 352/0, wie (1512).
 - Ungenau bleibt: Im ROM läuft ein Handler bei jeder Leerung der Schlangen erneut, der Port wirkt nur beim Setzen des Ziels.
 - Regression 11/15/27: err=0.
+
+## (1516) Renderplan Phase 3: Cheap-Shadow statt Zwei-Parameter-Modus, kein Bump-Mapping
+
+- **Modifier-Volumen:** Das ROM schaltet mit `_kmSetCheapShadowMode(0x99)` (FUN_8c03f256) den globalen Cheap-Shadow-Modus des PVR2 ein. Ein Pixel im Volumen wird darin nur mit der Intensität 0x99/0xff skaliert; einen zweiten TSP-Parametersatz je Polygon gibt es nicht. `kamui2.c` bildet das schon nach (`g_cheap_intensity`). Ein künftiger Shader braucht nur eine Multiplikation aus dem Stencilbit.
+- **Bump-Mapping:**
+  - Keine cd1-Textur hat das PVR-Pixelformat 4 (BUMP). Gezählt über alle .PVR der cd1-Archive in `assets/`: Format 0: 102, 2: 2564, 3: 143, 5: 7414.
+  - Die einzigen „BUMP“-Zeichenketten im Abbild (`BUMP01`..`BUMP16`, 0x8c13c174..) sind die Medaillonteile des Pausenmenüs (FUN_8c09b878, Leser 0x8c09b8f0; im Port `pause_menu.c`).
+  - Ausgeschlossen.
+- `docs/render_plan.md` Phase 3 entsprechend beantwortet. Kein Code geändert.

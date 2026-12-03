@@ -3527,7 +3527,11 @@ static int level_scene_update(float dt)
         if (zoom_delta != 0.0f) {
             camera_dolly(&g_cam, zoom_delta);
             float near = g_cam.distance * 0.01f;
-            if (near < 0.1f) near = 0.1f;
+            {   /* (1517) not below the DC's strip clip 1.0 */
+                const char *nc = getenv("HH_NEAR_CLIP");
+                float lo = (nc && atof(nc) > 0.0) ? (float)atof(nc) : 1.0f;
+                if (near < lo) near = lo;
+            }
             float far = g_cam.distance * 50.0f;
             if (far < 1000.0f) far = 1000.0f;
             camera_set_perspective(&g_cam, g_cam.fov_y, g_cam.aspect, near, far);

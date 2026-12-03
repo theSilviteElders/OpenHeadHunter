@@ -75630,3 +75630,13 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - `docs/render_plan.md` Phase 3, Punkt Tiefe: als erste Stufe erledigt. Umgekehrtes Z mit Gleitkomma-Tiefe bleibt die genauere Lösung.
 - Regression 11/15/27: err=0.
 - Nachtrag (1517): Der Mausrad-Zoom setzt die Nahebene neu (`Abstand · 0,01`); er hält jetzt ebenfalls mindestens 1,0. Gegenprobe Villa-Tür (Aufbau (1474)/(1502), Bild 520): beide Arme bildgleich, die Wandkante hängt nicht an der Nahebene. Die Polygonversätze in `object_type.c`, `glow_draw.c`, `decal.c`, `skidmark.c` (Port-Notlösungen gegen Z-Fighting) bleiben unverändert.
+
+## (1518) Tiefenvergleich der Welt: ROM GREATEREQUAL auf 1/w = Port LEQUAL, bestätigt (kein Code)
+
+- Der Weltkontext (FUN_8c091ef0, `KMSTRIPCONTEXT` bei 0x8c2473f4, Kopf 0x8c2473b0 = Startwert des Kopfzeigers 0x8c150dfc) setzt nach `km2stcxt.h`:
+  - `nDepthCompare` (Feld [7], 0x8c247410) = **6 = KM_GREATEREQUAL**;
+  - `nCullingMode` [8] = 3 KM_CULLCW, im Port seit (657)/(708) abgebildet;
+  - Schattenmodus [3] = 0, Gouraud [6] = 1.
+- Auf 1/w heißt „größer oder gleich“ dasselbe wie GL `LEQUAL` auf z. Deckungsgleiche spätere Schichten gewinnen also auf beiden Seiten.
+- Nebenkontext FUN_8c11e490 (2 Aufrufer): KM_GREATER (= GL `LESS`); nicht weiter verfolgt. Die Modifier-Köpfe aus FUN_8c03f256 (Typ 17) haben keinen Tiefenvergleich im Farbsinn.
+- `docs/render_plan.md`, Phase 1/3: kein Handlungsbedarf beim Vergleichsmodus.

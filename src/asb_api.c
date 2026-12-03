@@ -10085,6 +10085,9 @@ typedef struct {
     int   burst_shots;          /* (1096) shots of the running Mp5 burst */
     float fire_wait;            /* (1096) 30-Hz ticks until FIRE_FOREVER's next Fire may run */
     long  fire_wait_tick;       /* (1096) s_tick30 of the last countdown */
+    int   fire_pend, fire_pend_queue;   /* (1508) a Fire subgoal waiting for the running fire clip */
+    int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
+    uint32_t last_shot_tick;
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
     RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
     int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
@@ -10651,6 +10654,8 @@ static uint32_t s_tick30, s_tick30_prev;
 /* (825) object ticks since the last frame (0, 1, rarely 2) -- what every
  * counter in DC units has to count down by, not 1 per drawn frame */
 static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
+static int asb_enemy_fire_wait_on(void);                       /* (1508) */
+static int asb_enemy_clip_running(const AsbEnemySpawn *e);
 static int asb_enemy_scan_due(int i)
 {
     static int every = -1;
@@ -10858,8 +10863,15 @@ static int asb_enemy_reload_gate(int i, AsbEnemySpawn *e, GameObject *o)
     if (!asb_enemy_reload_on()) return 0;
     if (!e->mag_drawn) { e->mag_drawn = 1; e->ammo = asb_enemy_magazine(e); }
     if (e->reload_on) return 1;
+    if (asb_enemy_fire_wait_on() && asb_enemy_clip_running(e)) {   /* (1508) +0xd4 still 1 */
+        if (getenv("HH_ENEMY_SHOT_TRACE"))
+            fprintf(stderr, "[asb] enemy %d Schuss gesperrt: Feuerclip laeuft noch (%u von %d Takten)\n", i,
+                    (unsigned)(s_tick30 - e->last_shot_tick), e->fire_clip_ticks);
+        return 1;
+    }
     if (e->ammo > 0) {
         e->ammo--;
+        e->last_shot_tick = s_tick30; e->last_shot_valid = 1;   /* (1508) +0xd4 = 1 */
         if (getenv("HH_ENEMY_SHOT_TRACE"))   /* (1505) one line per shot that leaves, for the fire-rate comparison */
             fprintf(stderr, "[asb] enemy %d Schuss: Bild %ld, Waffe %d, Rest %d\n", i, (long)kmyGetFrameCount(), asb_enemy_weapon(e), e->ammo);
         return 0;
@@ -12648,6 +12660,15 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         return 0;
     case 0x05: {                               /* Fire */
         float at[3];
+        if (pl && (e->aim_at_player || e->sees_player) && asb_enemy_fire_wait_on() &&
+            asb_enemy_clip_running(e) && queue >= 0 && queue < ED_QUEUES) {
+            asb_enemy_face_point(o, pl->pos);          /* (1508) wait for the clip's end */
+            e->fire_pend = 1; e->fire_pend_queue = queue;
+            if (getenv("HH_ENEMY_SHOT_TRACE"))
+                fprintf(stderr, "[asb] enemy %d Fire wartet: Feuerclip laeuft noch (%u von %d Takten)\n", c->idx,
+                        (unsigned)(s_tick30 - e->last_shot_tick), e->fire_clip_ticks);
+            return -1;
+        }
         if (pl && (e->aim_at_player || e->sees_player)) {
             at[0] = pl->pos[0]; at[1] = pl->pos[1] + 120.0f; at[2] = pl->pos[2];
             asb_enemy_face_point(o, pl->pos);
@@ -13099,6 +13120,22 @@ static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[
 }
 
 /* The walk a subgoal started (queue-bound), one frame. */
+/* (1508) FUN_8c0fb6f0 redeems a shot wish only at +0xd4 == 0 && +0xd8 == 0
+ * (0x8c0fbeb4..c6); the class-0 weapon module clears +0xd4 at the fire
+ * clip's last frame (0x8c068646..68).  So while the clip of the previous
+ * shot runs, a new Fire waits.  HH_ENEMY_FIRE_WAIT_OLD=1 = fire at once. */
+static int asb_enemy_fire_wait_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_FIRE_WAIT_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
+static int asb_enemy_clip_running(const AsbEnemySpawn *e)
+{
+    return e->last_shot_valid && e->fire_clip_ticks > 0 &&
+           (uint32_t)(s_tick30 - e->last_shot_tick) < (uint32_t)e->fire_clip_ticks;
+}
+
 static void asb_enemy_walk_tick(AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
 {
     if (!e->walk_active) return;
@@ -14527,6 +14564,18 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
     e->run_goal_last = run_goal;
     if (e->dead) return;
     asb_enemy_walk_tick(e, o, pl, dt);
+    if (e->fire_pend) {                                  /* (1508) the waiting Fire */
+        int q = e->fire_pend_queue;
+        if (e->dir.busy[q] != -1) e->fire_pend = 0;      /* the goal was cleaned up meanwhile */
+        else if (!pl || player_hp_get() <= 0.0f) { e->fire_pend = 0; enemy_directive_queue_done(&e->dir, q); }
+        else if (!asb_enemy_clip_running(e)) {
+            float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+            e->fire_pend = 0;
+            asb_enemy_face_point(o, pl->pos);
+            asb_enemy_shoot(i, e, o, at, "the player");
+            e->dir.busy[q] = e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 0;
+        }
+    }
     /* FIRE FOREVER / Gun Attack: a shot every ENEMY_FIRE_PERIOD frames at
      * the hero while he is in view. */
     if ((e->fire_forever || e->gun_attack_frames > 0) && pl && player_hp_get() > 0.0f) {

@@ -75537,3 +75537,17 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Gesamt 424 gegen 171 Schüsse.
 - **Offen:** Ohne `HH_ENEMY_FIRE_DETECT=0` schießt Gegner 4 in keinem Arm, obwohl er Jack auf 156 Einheiten sieht und dauernd Close_Combat bzw. Ziel 2 wählt. Der Entdeckungspegel (903)/(1097) erreicht 1,0 offenbar nie. Ob das im Original genauso ist (Jack untätig, in der Nähe), ist ungeklärt.
 - Regression 11/15/27: err=0.
+
+## (1512) Zielerfassung aiobj+0x320 ist ein RIEGEL, kein „Ziel steht in der Liste“: Gegner in Close_Combat verlieren ihren Entdeckungspegel nicht mehr, `HH_TARGET_LATCH_OLD`
+
+- **Anlass (1511):** Gegner 4 in HQ_3 sah Jack auf 156 Einheiten, wechselte ständig zwischen Ziel 2 und Close_Combat (Priorität 11 > 8) und schoss nie. In Ziel 2 stieg der Pegel +0xb0 auf ≈ 0,16, in Close_Combat fiel er wieder („frei“), denn der Port wertete „erfasst“ als „aktuelles Ziel ∈ {1, 2, 0x11, 0x13, 0x16, 0x19, 0x2a}“ ((903)).
+- **ROM, roh/Ghidra:**
+  - FUN_8c0ddcb8(e, arg) setzt aiobj+0x320 = arg (bei 0 auch +0x324 = 0). FUN_8c0ddd2c(e, arg): bei 1 +0x324 = +0x320 = 1, bei 0 nur +0x324 = 0.
+  - Setzer: die Zielhandler FindHero FUN_8c064938, Alerted FUN_8c065184, Avoid_Danger FUN_8c065754 (je `FUN_8c0ddcb8(e,1)`), Ziel 2 direkt, dazu die Teilziele 7 (Ready Weapon, FUN_8c05a510 Fall 7 → FUN_8c0ddcb8) und 8 (Aim, Fall 8 → FUN_8c0ddd2c).
+  - Löscher: Teilziel 7 mit Argument 0 (UnReady Weapon), die Teilziele 0x3d/0x3e (FUN_8c0df6a0/FUN_8c0dfa24, in keinem cd1-Profil), einige KI-Pfade (0x8c0faf22, 0x8c0fdc84, 0x8c0fddca), die Adam2-Ziele 0x31–0x35 und der Satzaufbau. **Ein Zielwechsel löscht nicht**, Close_Combat (FUN_8c064f14) ruft weder FUN_8c0ddcb8 noch FUN_8c0ddd2c.
+- **Gebaut:** `target_latch` je Gegner: gesetzt, solange das Ziel in der alten Liste steht, sowie bei Ready Weapon und Aim; gelöscht bei UnReady Weapon und beim Spawn. Er speist `laser_detect_tick`. Kontrollarm `HH_TARGET_LATCH_OLD=1`.
+- **Gemessen** (untätig, bis Bild 5400):
+  - S27_HQ_3: neu 352 Schüsse (Gegner 0 und 4), erster in Bild 611; Jack stirbt in Bild 5935 (≈ 99 s, also außerhalb des 90-s-Fensters der Durchspielliste). Alt: 0 Schüsse.
+  - S22_GS: beide Arme 34 Schüsse, gleiche Schützen. S05_LAB: beide 0.
+- **Live prüfen** (`gemeinsam.md`): Bleibt Jack nach der Ankunft in HQ_3 stehen, schießt dann die Wache neben ihm (Gegner 4, 156 entfernt, nach ≈ 10 s Nähe alarmiert)?
+- Regression 11/15/27: err=0.

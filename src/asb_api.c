@@ -10085,6 +10085,7 @@ typedef struct {
     int   burst_shots;          /* (1096) shots of the running Mp5 burst */
     float fire_wait;            /* (1096) 30-Hz ticks until FIRE_FOREVER's next Fire may run */
     long  fire_wait_tick;       /* (1096) s_tick30 of the last countdown */
+    int   target_latch;         /* (1512) aiobj+0x320, die Zielerfassung als RIEGEL */
     int   fire_pend, fire_pend_queue;   /* (1508) a Fire subgoal waiting for the running fire clip */
     int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
     uint32_t last_shot_tick;
@@ -12719,6 +12720,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     case 0x06: return 30;                      /* Reload */
     case 0x07: {                               /* UnReady (0) / Ready Weapon: FUN_8c0e06a8's argument */
         int ready = na >= 1 && a[0] != 0;
+        e->target_latch = ready;               /* (1512) FUN_8c0ddcb8(e, arg): +0x320 = arg */
         if (ready != e->weapon_ready) {
             e->weapon_ready = ready;
             if (!e->sit_clip) {
@@ -12734,6 +12736,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     }
     case 0x08:                                 /* Remove Aim (0) / Aim (nonzero) */
         e->aim_at_player = (na >= 1 && a[0] != 0) ? 1 : 0;
+        if (e->aim_at_player) e->target_latch = 1;   /* (1512) FUN_8c0ddd2c(e,1) sets +0x320 too; (e,0) only +0x324 */
         return 0;
     case 0x09:                                 /* Get Within Firing Range */
         asb_enemy_walk_to(e, 2, queue, NULL, 0.0f, 0.0f);
@@ -14597,7 +14600,18 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         enemy_directive_fold(&e->dir, k == 0 ? e->perc_acc : perception);
         run_goal = enemy_directive_tick(&e->dir, &k_enemy_ops, &ctx);
         asb_enemy_texa_tick(e, o);                       /* (875) FUN_8c09326c */
-        laser_detect_tick(i, asb_enemy_goal_targets(e->dir.goal));   /* (903) */
+        {   /* (903)/(1512) The ROM's +0x320 is a LATCH: the goal handlers of
+             * asb_enemy_goal_targets() set it (FUN_8c0ddcb8(e,1)), Ready
+             * Weapon / Aim set it, only UnReady Weapon (subgoal 7, arg 0;
+             * FUN_8c05a510 case 7) clears it -- a goal change does not.
+             * HH_TARGET_LATCH_OLD=1 = erfasst nur, solange das Ziel in der
+             * Liste steht. */
+            static int lold = -1;
+            if (lold < 0) { const char *v = getenv("HH_TARGET_LATCH_OLD"); lold = (v && v[0] == '1'); }
+            int tg = asb_enemy_goal_targets(e->dir.goal);
+            if (tg) e->target_latch = 1;
+            laser_detect_tick(i, lold ? tg : e->target_latch);
+        }
         if (e->hit_window_frames > 0) e->hit_window_frames--;
         if (e->gun_attack_frames > 0) e->gun_attack_frames--;
     }
@@ -15133,7 +15147,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->has_dir  = 0;
     e->walk_active = 0; e->aim_point_set = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
-    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0;
+    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0;
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;
     if (profile >= 0 && profile < g_asb_enemy_profile_count &&
         g_asb_enemy_profiles[profile].ppf_loaded &&

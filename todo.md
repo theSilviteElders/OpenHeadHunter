@@ -75434,4 +75434,6 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - Die Ausgabe nimmt mat[gewählt] in die Bodenart G_8c240300 (0x8c0783ca..d0 bei einem einzigen Kandidaten, sonst über 0x1c6/0x1c8/0x1ca, 0x8c078590..92 usw.). Ohne Treffer wird 0 geschrieben (0x8c078710).
 - **Folge:** Steht Jack auf einer Kiste, ist die Bodenart auf der DC ein Rest vom Stapel, meist das Material, das ein früherer Aufruf an dieser Feldstelle hinterlassen hat. Das ist nicht nachbildbar und vermutlich ein Versehen.
 - Der Port schreibt 0 (Vorgabe, wie „kein Treffer“). Für `footsteps.c` heißt das: gewöhnliche Schritte, nicht die Zweige 2/8. **Nichts geändert.**
-- Nebenbefund: mat[] hat zwischen S+0x30 und dem Kandidatenfeld S+0x44 nur Platz für **10 Einträge**. Ab dem 11. statischen Kandidaten überschreibt mat[k] die Ecken von Kandidat 0. Ob das vorkommt, ist ungeprüft; eine Obergrenze des Zählers habe ich in 0x8c077eb8..0x8c077fa2 nicht gesehen.
+- Nebenbefund: mat[] hat zwischen S+0x30 und dem Kandidatenfeld S+0x44 nur Platz für **10 Einträge**, das Kandidatenfeld S+0x44..0x1ac ebenso für genau 10 Sätze zu 36 Byte.
+  - Der statische Zweig (0x8c077eb8..0x8c077fa2) nimmt **alle** Dreiecke des Blatts ungefiltert (nur Kopien über FUN_8c123e20, keine Abfrage). Eine Obergrenze gibt es nicht.
+  - Lokale Sonde (zurückgenommen), größtes Blatt je Level: S05_LAB 1 (3 Blätter), S22_GS 5 (740), Mall 3 (949), HQ_2 6 (1343). Kein Blatt hat mehr als 10 Dreiecke; der Baumbauer hielt die Grenze offenbar ein. Für den Port folgt daraus nichts.

@@ -14631,7 +14631,10 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             if (lold < 0) { const char *v = getenv("HH_TARGET_LATCH_OLD"); lold = (v && v[0] == '1'); }
             int tg = asb_enemy_goal_targets(e->dir.goal);
             if (tg) e->target_latch = 1;
-            laser_detect_tick(i, lold ? tg : e->target_latch);
+            /* (1514) +0xb8 = +0x320 || +0x32c || +0xd8 || +0xd4: a running
+             * shot (fire clip) or a reload also keeps the level up. */
+            int busy = e->reload_on || asb_enemy_clip_running(e);
+            laser_detect_tick(i, lold ? tg : (e->target_latch || busy));
         }
         if (e->hit_window_frames > 0) e->hit_window_frames--;
         if (e->gun_attack_frames > 0) e->gun_attack_frames--;

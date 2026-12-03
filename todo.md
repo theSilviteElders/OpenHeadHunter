@@ -75585,3 +75585,10 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Teilziel 0x0b (nur VR-Lizenztests, Block „Explosions“): dasselbe beim Start des Clips.
 - **Gemessen** (S27_HQ_3, `HH_GOD=1 HH_FIRE_TEST=1 HH_WEAPON=3 HH_QUICK_ITEMS=80 HH_HERO_GOTO=600:-10852:1100:-300:3.14`, bis Bild 7800): Gegner 0 wird betäubt (Stun, liegt 690 Takte) und schießt nach dem Aufstehen in beiden Armen ab Bild 3947 identisch. Nach 23 s Liegen war sein Pegel ohnehin auf 0 abgefallen. Ein Unterschied entsteht nur bei kurzem Sturz mit hohem Pegel; das ist kopflos nicht nachgestellt.
 - Regression 11/15/27: err=0.
+
+## (1514) Entdeckungspegel bleibt auch während eines Schusses und beim Nachladen oben (+0xb8-Bedingung vollständig)
+
+- ROM ((903), FUN_8c0fb6f0): Die Feder läuft nach oben, solange **+0xb8** steht, und +0xb8 = +0x320 (Riegel) ∨ +0x32c (Nachladewunsch) ∨ +0xd8 (Nachladen) ∨ +0xd4 (Schuss läuft).
+- Der Port prüfte nur Riegel und die API[190]-Sperre. Jetzt kommen `reload_on` und `asb_enemy_clip_running()` (aus (1508)) dazu. Mit `HH_TARGET_LATCH_OLD=1` bleibt der alte Stand.
+- Wirkung klein: Wer schießt, hat ohnehin Pegel 1 und meist den Riegel. Es betrifft Gegner, deren Riegel gerade fällt (UnReady Weapon), während noch ein Schuss oder ein Nachladen läuft.
+- S22_GS untätig: weiterhin 34 Schüsse. Regression 11/15/27: err=0.

@@ -622,6 +622,7 @@ void camera_script_reset(void)
     g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0;
     g_prev_rot_valid = 0;
     g_wall_state = 0;
+    s_sw_on = 0; s_sw_init = 0; s_sw_t = 0.0f;   /* (1499) no swing across a level load */
     g_band[0] = 200.0f; g_band[1] = 350.0f; g_band[2] = 50.0f;
 }
 

@@ -20,7 +20,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | ✔ kopflos: Black_Guardian/Dispenser → S21_FA, ActionObject → S14_FA, VrMenu | offen |
 | 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 105 → S22_GS, Zone 104 → S27_HQ_1 (Halt + Knopf) | offen |
 | 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | ✔ kopflos: Tor Zone 161 → S21_FA | offen |
-| 10 | 12 | S22_GS | zu Fuß | ✔ | – | S23_MOVIE | ✔ kopflos (1439): Amco-Keycard (ITEM 6, Objekt 425) in Zone 203 aufheben, Meldung bestätigen → S23_MOVIE → S26_FA | offen |
+| 10 | 12 | S22_GS | zu Fuß | ✔ | Tod (Bild ≈ 3860, ≈ 64 s; auch im Kontrollarm von (1512)–(1515) bei ≈ 65 s, vgl. (1399)) | S23_MOVIE | ✔ kopflos (1439): Amco-Keycard (ITEM 6, Objekt 425) in Zone 203 aufheben, Meldung bestätigen → S23_MOVIE → S26_FA | offen |
 | 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | offen |
 | 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 104 → S27_HQ_1 | offen |
 | 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | ✔ kopflos: Tor Zone 161 → S26_FA | offen |

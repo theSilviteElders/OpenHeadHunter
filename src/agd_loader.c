@@ -568,7 +568,7 @@ typedef struct {
     uint8_t  field1;        /* DC +0x06 */
     uint8_t  placement;     /* DC +0x07 */
     int      handle;        /* DC +0x08, as an objman slot (-1 = none) */
-    int      taken;         /* (1519) picked up: the DC clears +0x08 (rec+8 = 0) */
+    int      taken;         /* (1519) picked up -- port rule, see agd_item_mark_taken() */
     float    pos[3];        /* the DC's parallel position array */
     char     name[64];
 } AgdItemRecord;
@@ -690,10 +690,14 @@ int agd_door_reinit_all(void)
     return n;
 }
 
-/* (1519) The pickup teardown (0x8c0a7562..0x8c0a758c) zeroes rec+8 and obj+3.
- * The port keeps the handle (agd_item_revive_all needs it) and marks the
- * record instead, so API[269] stops finding the item and its LOAT marker
- * goes out.  HH_LOAT_TAKEN_OLD=1 = alt (the marker stayed). */
+/* (1519)/(1521) PORT RULE, not the ROM's mechanism.  The pickup teardown
+ * (0x8c0a7562..0x8c0a758c) only sets obj+3 = 0 through rec+8 -- it does NOT
+ * clear rec+8 (an earlier reading of (1519) said so; retracted in (1521)).
+ * API[269] (FUN_8c025e34) compares only the world position of the object
+ * behind rec+8 with the LOAT point, not its visibility.  ANGELA_F1_AS calls
+ * API[269](6) right after API[259] to put the marker out; how the ROM gets
+ * a mismatch there is still open.  The port marks the record instead so the
+ * script's intent holds.  HH_LOAT_TAKEN_OLD=1 = alt (the marker stayed). */
 void agd_item_mark_taken(int index)
 {
     static int old = -1;
@@ -1094,7 +1098,7 @@ int agd_loat_verify_taken(int idx)
     for (int i = 0; i < g_item_count; i++) {
         AgdItemRecord *rec = &g_item_records[i];
         if (!item_handle_still_valid(rec)) continue;
-        if (rec->taken) continue;        /* (1519) FUN_8c025e34 finds no object behind rec+8 */
+        if (rec->taken) continue;        /* (1519) port rule, see agd_item_mark_taken() */
         const GameObject *obj = mgr->slots[rec->handle];
         if (obj->pos[0] == want[0] && obj->pos[1] == want[1] && obj->pos[2] == want[2])
             return 0;                    /* still there -- leave the flag alone */

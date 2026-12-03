@@ -75675,3 +75675,14 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - ANGELA_F1 nach dem Fortsetzen: 7 von 7 LOAT-Punkten an, Punkt 6 (Adrenalin) an. Kontrollarm: 0 von 7.
   - S22_GS: Tod bei 3600, „Continue“; 7 Türen neu, 9 Gegner zurückgesetzt, Ereignis 7 läuft, keine Fehler.
 - Regression 11/15/27: err=0.
+
+## (1521) BERICHTIGUNG zu (1519): Das ROM nullt rec+8 beim Aufheben NICHT; API[269] vergleicht nur die Lage. Die Änderung bleibt als Port-Regel nach Skriptabsicht
+
+- **Roh nachgelesen:**
+  - Abbau der Nahansicht 0x8c0a7562..0x8c0a758c: Satz = `*0x8c150dec` + 12 · Index; **liest** rec+8 (Objekt) und setzt dort Byte +3 = 0. rec+8 bleibt stehen. Die Port-Ausgabe „(rec+8, obj+3 = 0)“ meint „Objekt über rec+8, dessen +3 = 0“. (1519) hatte sie als „rec+8 = 0“ gelesen.
+  - API[269] = FUN_8c025e34 (0x8c025e52..0x8c025ec8): Je Satz mit rec+8 ≠ 0 holt es die Weltlage des Objekts (FUN_8c09aeb2 auf obj+8) und vergleicht x/y/z byte-genau mit dem LOAT-Punkt (0x8c242200/04/08). Nur ohne Treffer löscht es (FUN_8c07ba18). **Sichtbarkeit (+3) wird nicht geprüft.**
+  - Das Aufheben (FUN_8c0a6e7c/0a711c) verschiebt das Objekt nach dem Aufrufzählen nicht; FUN_8c055508 ist nur die Türsuche.
+  - Fortsetzen FUN_8c0dcc50 (0x8c0dcdfc..0x8c0dce1a): je ITEM-Satz mit rec+8 ≠ 0 Byte +3 = 1, also kommen alle Gegenstände zurück. Damit stimmt (687).
+- **Skript:** `ANGELA_F1_AS.ASB` ruft direkt nach API[259] (Aufheben, Anweisung 246) **API[269](6)** (248), also genau für den Punkt des Adrenalins. Die Absicht ist eindeutig: Die Markierung soll ausgehen. Wie das ROM dabei die Lage-Prüfung verfehlt, ist offen. Denkbar sind eine Lageänderung während der Nahansicht oder ein ungelesener Nebenweg.
+- **Folge:** Der Bau aus (1519) (`taken`, `HH_LOAT_TAKEN_OLD`) bleibt als **Port-Regel**. Kommentare in `agd_loader.c`/`asb_api.c` sind berichtigt. In `gemeinsam.md` ist der Punkt jetzt eine Prüffrage an das Original statt einer Bestätigung.
+- (1520) ist davon unberührt: Die Sicherung nach den Init-Handlern ist ROM-belegt.

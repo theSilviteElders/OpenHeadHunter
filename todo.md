@@ -75510,3 +75510,15 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - Gebaut: Dort schießen bei Sicht nur noch 2, 0xb, 0xd; die anderen drehen sich nur zum Helden. Kontrollarm `HH_GOAL_FIRE_OLD=1`.
 - Gemessen S22_GS, Mall, MALL_BAS (bis Bild 5400): beide Arme **bitgleich** (34/53/246 Schüsse, gleiche Schützen). Der Zweig wird dort nicht erreicht, weil FindHero (mit Suchpunkten) und Ziel 2 eigene Schritte haben. Wirksam nur in Levels ohne `Path_SearchPoints`.
 - Regression 11/15/27: err=0.
+
+## (1510) Deckungspunkte: Feuertakt auf den Feuerclip umgestellt (Anlauf = FIRE_FOREVER, Salven = Cliplänge statt 20 Takte), `HH_AP_FIRE_OLD`
+
+- **Befund:**
+  - `AP_FIRE_TICKS 20` begründete sich mit „dieselbe Dauer wie Fall 0x05: 20 Takte“. Seit (1096) dauert Fall 0x05 aber nur die Länge des FIRE_MID-Clips (Pistole 5 Takte). Die Salven aus der Deckung (Fälle 11/21/44: 8 bzw. 6 Fire, FUN_8c063eb0/06407c/063cbc mit 8/6/8 Aufrufen von FUN_8c0e0820) liefen damit viermal zu langsam.
+  - Der Anlauf FUN_8c063aac reiht kein eigenes Fire ein, sondern FIRE_FOREVER ((960)). Der Port schoss dort mit `ENEMY_FIRE_PERIOD` (45 Takte), etwa neunmal zu langsam.
+- **Gebaut:** Abstand der Salven = `fire_clip_ticks` (Rückfall 20). Der Anlauf schießt über `asb_enemy_fire_forever_step()`, also mit Cliptakt, Zielhaltung (1098) und MP5-Pausen. Kontrollarm `HH_AP_FIRE_OLD=1`.
+- **Gemessen** (Aufbau (956): S27_HQ_3, `HH_AP_ALWAYS=1 HH_HERO_GOTO=100:-10600:1080:-236:0`, `HH_GOD=1`, bis Bild 5400):
+  - Alt, Gegner 3: Abstände **40** Bilder (Salve aus der Deckung), danach **90** (Anlauf).
+  - Neu: Abstände **10** bzw. 12 (Pistole), wie FIRE_FOREVER und Ziel 2.
+  - Summen 200 (neu) gegen 158 (alt). Die Läufe laufen durch die Zufallswahl der Punkte auseinander.
+- Regression 11/15/27: err=0.

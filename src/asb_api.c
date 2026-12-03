@@ -13493,6 +13493,21 @@ static void asb_enemy_ap_decide(int i, AsbEnemySpawn *e, GameObject *o, GameObje
 /* (957) ein Fire-Teilziel (FUN_8c0e0820) -- dieselbe Dauer wie im
  * Skript-Ausfuehrer des Ports (Fall 0x05: 20 Takte) */
 #define AP_FIRE_TICKS 20
+/* (1510) Seit (1096) dauert ein Fire so lange wie der FIRE_MID-Clip (Pistole
+ * 5 Takte); die 20 hier stammten aus der alten Dauer von Fall 0x05.  Der
+ * Anlauf FUN_8c063aac reiht FIRE_FOREVER ein (kein eigenes Fire) -- also
+ * dessen Takt statt ENEMY_FIRE_PERIOD.  HH_AP_FIRE_OLD=1 = alt. */
+static int asb_ap_fire_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_AP_FIRE_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
+static int asb_ap_fire_ticks(const AsbEnemySpawn *e)
+{
+    return (!asb_ap_fire_old() && e->fire_clip_ticks > 0) ? e->fire_clip_ticks : AP_FIRE_TICKS;
+}
+static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl);
 
 /* (958) Die Granatenzweige der drei Deckungsablaeufe: Profil +0x58,
  * Schalter G_8c14b650, ein Wurf (rand(0,2) == 0 bei Typ 1, sonst
@@ -13583,7 +13598,10 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         return;
     }
     case 1: {                                                /* Anlauf */
-        if (e->ap_firing_run && e->los_cached && e->sphere_cached) {
+        if (e->ap_firing_run && e->los_cached && e->sphere_cached && !asb_ap_fire_old()) {
+            e->aim_at_player = 1;
+            asb_enemy_fire_forever_step(i, e, o, pl);        /* (1510) FIRE_FOREVER's own cadence */
+        } else if (e->ap_firing_run && e->los_cached && e->sphere_cached) {
             if (e->ap_fire_cd > 0) e->ap_fire_cd -= asb_ai_ticks();
             else { e->ap_fire_cd = ENEMY_FIRE_PERIOD;
                    float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
@@ -13629,7 +13647,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
-        e->ap_fire_cd = AP_FIRE_TICKS;
+        e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
         if (--e->ap_shots > 0) return;
@@ -13703,7 +13721,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
-        e->ap_fire_cd = AP_FIRE_TICKS;
+        e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
         if (--e->ap_shots <= 0) e->ap_step = 42;

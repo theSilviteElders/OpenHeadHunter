@@ -75491,3 +75491,5 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - Der frühe Schuss kam nicht über „Fire“ (0 Wartefälle), sondern über einen anderen Schussweg. Darum sitzt die Sperre an der Einlösung, wo sie auch im ROM sitzt.
 - S22_GS untätig: dasselbe Muster wie (1505), nur Gegner 3s Schuss in Bild 3470 (4 nach 3466) entfällt.
 - Regression 11/15/27: err=0.
+- Mall (Index 22, untätig, `HH_GOD=1`, 90 s): 804 Schüsse, 2 gesperrt (Gegner 0 und 3, je „2 von 5 Takten“), kein Abstand unter 8 Bildern je Gegner. HQ_2/HQ_3 untätig: 0 Schüsse in beiden Armen.
+- **Ungeprüft:** Der Wartezweig von „Fire“ (`fire_pend`) griff in keinem der fünf Läufe. Er ist gebaut, aber nicht gemessen. Vorsicht beim Zählen: `grep gesperrt` trifft auch `set_item_usable … -> gesperrt`; nach „Schuss gesperrt“ suchen.

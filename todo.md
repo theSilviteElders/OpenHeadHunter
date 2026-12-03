@@ -75592,3 +75592,18 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - Der Port prüfte nur Riegel und die API[190]-Sperre. Jetzt kommen `reload_on` und `asb_enemy_clip_running()` (aus (1508)) dazu. Mit `HH_TARGET_LATCH_OLD=1` bleibt der alte Stand.
 - Wirkung klein: Wer schießt, hat ohnehin Pegel 1 und meist den Riegel. Es betrifft Gegner, deren Riegel gerade fällt (UnReady Weapon), während noch ein Schuss oder ein Nachladen läuft.
 - S22_GS untätig: weiterhin 34 Schüsse. Regression 11/15/27: err=0.
+
+## (1515) Zielwechsel setzt bzw. löscht den Erfassungsriegel wie die ROM-Handler (18 löscht, 9/10/44 setzen)
+
+- **ROM:** Die Zielhandler wirken über ihre eigenen Teilziele auf +0x320. FUN_8c0e06a8(e, Schlange, arg) ist Ready Weapon (1) bzw. UnReady Weapon (0); dessen Ausführer ist FUN_8c0ddcb8.
+  - 18 Find_hero_lose_interest (FUN_8c0650ec): `FUN_8c0e06a8(e,0,0,0)` = UnReady → **Riegel 0**.
+  - 9/10 Investigate(_Sighting) (FUN_8c064b6a/064cd8): UnReady und Remove Aim auf Schlange 0, **Ready Weapon (1) auf Schlange 1**. Die Schlangen laufen nebeneinander, also Riegel 1.
+  - 44 (FUN_8c064e34): Ready Weapon (1) → 1.
+  - 1/19/42: FUN_8c0ddcb8(e,1), schon in (1512) erfasst. 3/4/5/6/14/15/20/21: kein Zugriff.
+- **Gebaut:** In `enemy_op_set_goal` setzt Ziel 18 den Riegel auf 0, die Ziele 9/10/44 auf 1. Der Port führt diese Ziele in C statt über Teilziele. Kontrollarm `HH_TARGET_LATCH_OLD=1` (gilt für (1512)–(1515) zusammen).
+- **Gemessen** (untätig bis Bild 5400, neu gegen Kontrollarm):
+  - S22_GS: 27/34 Schüsse, Tod 3859/3895. Nachsehende Gegner haben die Waffe bereit und schießen früher.
+  - MALL_SHOP: Tod 3090/3400.
+  - HQ_3: 352/0, wie (1512).
+- Ungenau bleibt: Im ROM läuft ein Handler bei jeder Leerung der Schlangen erneut, der Port wirkt nur beim Setzen des Ziels.
+- Regression 11/15/27: err=0.

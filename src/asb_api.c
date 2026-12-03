@@ -12842,6 +12842,19 @@ static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int c
     if (shown < 40) { shown++;
         fprintf(stderr, "[ai] enemy %d goal %d '%s' prio %d for %d frames (category %d)\n",
                 c->idx, goal, enemy_goal_name(goal), prio, timeout, category); }
+    {   /* (1515) What the ROM goal handlers do to the target latch +0x320
+         * through their own subgoals (FUN_8c0e06a8(e, queue, arg) = Ready/
+         * UnReady Weapon): 18 Find_hero_lose_interest (FUN_8c0650ec)
+         * UNreadies -> 0; 9/10 Investigate (FUN_8c064b6a/064cd8) and 44
+         * (FUN_8c064e34) ready on queue 1 -> 1.  The port runs these goals
+         * in C, so it applies the effect here. */
+        static int lold = -1;
+        if (lold < 0) { const char *v = getenv("HH_TARGET_LATCH_OLD"); lold = (v && v[0] == '1'); }
+        if (!lold) {
+            if (goal == 18) c->e->target_latch = 0;
+            else if (goal == 9 || goal == 10 || goal == 44) c->e->target_latch = 1;
+        }
+    }
     if (category >= 0) {
         /* FUN_8c05ba96 cases 8/9/10 only RAISE the level. */
         if (goal >= 8 && goal <= 10) {

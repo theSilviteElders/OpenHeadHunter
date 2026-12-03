@@ -75640,3 +75640,6 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - Auf 1/w heißt „größer oder gleich“ dasselbe wie GL `LEQUAL` auf z. Deckungsgleiche spätere Schichten gewinnen also auf beiden Seiten.
 - Nebenkontext FUN_8c11e490 (2 Aufrufer): KM_GREATER (= GL `LESS`); nicht weiter verfolgt. Die Modifier-Köpfe aus FUN_8c03f256 (Typ 17) haben keinen Tiefenvergleich im Farbsinn.
 - `docs/render_plan.md`, Phase 1/3: kein Handlungsbedarf beim Vergleichsmodus.
+- **Nachtrag (1518), übrige Felder der Weltvorlage:** [5] `bOffset` = 0 (keine Offsetfarbe, bestätigt (1451)); Bildsteuerung ab [0x14]: SRC 10 = KM_ONE, DST 11 = KM_ZERO (deckend), Nebel [0x18] = 2 KM_NOFOG, Filter [0x1e] = 1 KM_BILINEAR.
+  - Nebel und Filter der Vorlage gelten für Objektflächen nicht: FUN_8c0c3fa4 baut TSP-Nebel aus NFOG ((1220)) und die Filterbits aus dem Flagwort der Oberfläche (`(flags & 0xc) << 11`, (50)/(51)). Ohne FILT-Marke ist das Bit 0, also Punktabtastung, wie im Port (`surf_filter` = 0).
+  - Grob gezählt haben ≈ 385 cd1-Modelloberflächen keine FILT-Marke, vor allem Karten-HUD-Modelle (`HQ_3_MAP.AOB`, `F1_MAP.AOB`, `VMSELECT_FLASH.AOB`). Port und ROM tasten dort gleich ab.

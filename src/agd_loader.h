@@ -405,6 +405,7 @@ int agd_door_record_count(void);
  * (call AFTER the flag banks are restored), items visible again.  Both
  * return how many they touched. */
 int agd_door_reinit_all(void);
+void agd_item_mark_taken(int index);   /* (1519) */
 int agd_item_revive_all(void);
 /* The ITEM record's own type id (DC +0x00) and quantity (DC +0x04, signed).
  * Mode 15's focus step reads exactly these two and hands them to add_item --

@@ -75643,3 +75643,16 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
 - **Nachtrag (1518), übrige Felder der Weltvorlage:** [5] `bOffset` = 0 (keine Offsetfarbe, bestätigt (1451)); Bildsteuerung ab [0x14]: SRC 10 = KM_ONE, DST 11 = KM_ZERO (deckend), Nebel [0x18] = 2 KM_NOFOG, Filter [0x1e] = 1 KM_BILINEAR.
   - Nebel und Filter der Vorlage gelten für Objektflächen nicht: FUN_8c0c3fa4 baut TSP-Nebel aus NFOG ((1220)) und die Filterbits aus dem Flagwort der Oberfläche (`(flags & 0xc) << 11`, (50)/(51)). Ohne FILT-Marke ist das Bit 0, also Punktabtastung, wie im Port (`surf_filter` = 0).
   - Grob gezählt haben ≈ 385 cd1-Modelloberflächen keine FILT-Marke, vor allem Karten-HUD-Modelle (`HQ_3_MAP.AOB`, `F1_MAP.AOB`, `VMSELECT_FLASH.AOB`). Port und ROM tasten dort gleich ab.
+
+## (1519) Rote Pfeile am aufgehobenen Gegenstand (Spielsitzung 2026-11-28, Teil 2, Punkt 3): LOAT-Marke ging nicht aus, weil der ITEM-Satz „lebend“ blieb
+
+- **Befund:**
+  - Die Pfeile sind die LOAT-Blickpunktmarke (`loat_marker.c`, FUN_8c082e68). Punkt 6 in ANGELA_F1 liegt byte-gleich auf `ITEM_ADRENALINE_ANGIND` (26541,5; 604,3; 57794,1).
+  - Abgeschaltet wird er nur über API[269] (FUN_8c025e34, 127 Aufrufe auf cd1). Die API sucht ein lebendes ITEM an dieser Lage, und lebend heißt im ROM: Der Satz hat noch ein Objekt in rec+8.
+  - Der Abbau der Nahansicht nach dem Aufheben (0x8c0a7562..0x8c0a758c) nullt **rec+8 und obj+3**. Der Port blendete nur das Objekt aus (obj+3). `agd_loat_verify_taken` fand den Satz deshalb weiter lebend, und die Marke blieb.
+- **Gebaut** (`agd_loader.c`, `asb_api.c`):
+  - Merkmal `taken` im ITEM-Satz, gesetzt mit dem Ausblenden (`agd_item_mark_taken`). `agd_loat_verify_taken` überspringt solche Sätze.
+  - `agd_item_revive_all` (Fortsetzen) setzt `taken` zurück. Der Griff selbst bleibt erhalten, weil die Wiederbelebung ihn braucht.
+  - Kontrollarm `HH_LOAT_TAKEN_OLD=1`.
+- **Gemessen** (Index 10, `HH_USE_GOTO=200:351:90`, `HH_LOAT_TEST=900`): Punkt 6 neu `enabled=0`, Kontrollarm `enabled=1`.
+- Regression 11/15/27: err=0. In `gemeinsam.md` als erledigt markiert, bitte im Spiel bestätigen.

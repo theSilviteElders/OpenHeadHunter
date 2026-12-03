@@ -30,7 +30,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 1 | S05_LAB | Seitlich zur Kamera stehen, X drücken; R drücken und loslassen; je ein kurzes Video | `held` | Kameraschwenk: Bogen, weich an/aus, Dauer ~⅓–½ s (1487)–(1495) |
 | 1 | S05_LAB | Gegner aufschalten (R), Gegner fällt | – | Bleibt die Kamera kurz auf seiner Stelle oder springt sie hinter Jack? (1501) |
 | 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | Mit gezogener Waffe in die Ecke drücken | `held` | Nur Bestätigung: Port gleitet seit (1279), 2026-12-03 nachgemessen (mit/ohne Waffe bis (−6781, 443)). Gleitet das Original ebenso? |
-| 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Bleiben die roten Pfeile? |
+| 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Bestätigung: Pfeile müssen weg sein (1519) |
 | 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |
 | 2 | ANGELA_F1, Kamin | Stehen, dann Kamera drehen, dann gehen | – | Wann flackert der Kamin, gibt es Flammen? |
 | 3 | S14_AP_OUT, nach dem Aufzug | Gleich nach dem Einblenden stehen bleiben | `bike` (erste Bilder: x, y, z) | Wo steht das Motorrad? (1417) |
@@ -349,7 +349,7 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
    - Ein Direktstart über die Registry nimmt (25480, 58, 49617) → Boden y 118.
    - Zu klären: Was macht der DC im Motorradmodus (FUN_8c09568c, Modus 6 → Bikematrix) mit diesem Punkt? Liegt die Garage in einer anderen Geometrie?
 2. ~~**15 s Schwarzbild** nach dem Aufzug~~ **erledigt (1433):** Die Abblende lag als oberste Schicht über dem Film.
-3. **Rote Pfeile** am eingesammelten ITEM_ADRENALINE_ANGIND bleiben stehen (das Objekt ist ausgeblendet, die Markierung nicht).
+3. ~~**Rote Pfeile** am eingesammelten ITEM_ADRENALINE_ANGIND bleiben stehen~~ **erledigt (1519):** Die LOAT-Marke ging nicht aus, weil der ITEM-Satz nach dem Aufheben noch als lebend galt (ROM nullt rec+8). Bitte beim nächsten Spielen bestätigen.
 4. ~~**CutY**: Jack schaut bei der Kartenübergabe nicht zu Angela~~ **erledigt (1432):** Der Held hat in Szenen jetzt Kurs 0, die Pose trägt die Blickrichtung. Gegenprobe an weiteren Szenen mit Jack steht aus.
 
 ## Motorrad S14_AP_OUT, Spielsitzung 2026-11-28 (Läufe 16–18)

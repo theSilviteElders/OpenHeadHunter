@@ -568,6 +568,7 @@ typedef struct {
     uint8_t  field1;        /* DC +0x06 */
     uint8_t  placement;     /* DC +0x07 */
     int      handle;        /* DC +0x08, as an objman slot (-1 = none) */
+    int      taken;         /* (1519) picked up: the DC clears +0x08 (rec+8 = 0) */
     float    pos[3];        /* the DC's parallel position array */
     char     name[64];
 } AgdItemRecord;
@@ -689,12 +690,25 @@ int agd_door_reinit_all(void)
     return n;
 }
 
+/* (1519) The pickup teardown (0x8c0a7562..0x8c0a758c) zeroes rec+8 and obj+3.
+ * The port keeps the handle (agd_item_revive_all needs it) and marks the
+ * record instead, so API[269] stops finding the item and its LOAT marker
+ * goes out.  HH_LOAT_TAKEN_OLD=1 = alt (the marker stayed). */
+void agd_item_mark_taken(int index)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LOAT_TAKEN_OLD"); old = (e && e[0] == '1'); }
+    if (old || index < 0 || index >= g_item_count) return;
+    g_item_records[index].taken = 1;
+}
+
 int agd_item_revive_all(void)
 {
     ObjectManager *mgr = objman_get_global();
     int n = 0;
     for (int i = 0; mgr && i < g_item_count; i++) {
         AgdItemRecord *rec = &g_item_records[i];
+        rec->taken = 0;                  /* (1519) */
         int h = rec->handle;
         if (h < 0 || h >= mgr->count || !mgr->slots[h]) continue;
         if (!(mgr->slots[h]->flags & OBJ_FLAG_VISIBLE)) n++;
@@ -1080,6 +1094,7 @@ int agd_loat_verify_taken(int idx)
     for (int i = 0; i < g_item_count; i++) {
         AgdItemRecord *rec = &g_item_records[i];
         if (!item_handle_still_valid(rec)) continue;
+        if (rec->taken) continue;        /* (1519) FUN_8c025e34 finds no object behind rec+8 */
         const GameObject *obj = mgr->slots[rec->handle];
         if (obj->pos[0] == want[0] && obj->pos[1] == want[1] && obj->pos[2] == want[2])
             return 0;                    /* still there -- leave the flag alone */

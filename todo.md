@@ -75448,3 +75448,10 @@ Der Port ersetzt sie bisher durch eine Gleitfahrt: bei 0 → 2 mit Platz 8 (came
   - Gegner 7: Abstand 10, 8 Schuss.
   - Also im Feuer 5–6 Schuss/s je Gegner, 8 je Magazin; in 5 s etwa 11 Schuss einschließlich einer Nachladepause. Das passt zu (1096)/(1415): ein Schuss je Durchlauf des FIRE_MID-Clips.
 - In `gemeinsam.md` (Abschnitt „Feuerrate“) als Vergleichszahl eingetragen.
+
+## (1506) Regression auf sechs weiteren Levels nach den Kameraänderungen: fehlerfrei; err=2 in MALL_SEWER ist ein Fehlalarm von `reg.sh`
+
+- `tools/reg.sh` auf 13 (HQ_1), 16 (HQ_4), 17 (MALL_MF), 18 (MALL_BAS), 20 (MALL_SEWER), 23 (MALL_STAIRS): alle Levels laden (asw ≥ 1), Fortbewegungs- und Bandkamera laufen an (slot 8).
+- Index 20 meldet **err=2**. Die beiden Zeilen sind `[asb] registry[0]: 'Terrorist1'` und `'Terrorist2'`: Das Muster `grep -ciE 'error|…'` trifft „T**error**ist“. Kein Fehler.
+- Vorschlag (nicht umgesetzt, `tools/*` nur mit Zustimmung): in `reg.sh` `\berror\b` statt `error` zählen.
+- Zusammen mit (1500) sind damit 15 Levels nach dem Kameraumbau (1480)–(1499) geprüft.

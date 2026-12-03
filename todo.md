@@ -75504,3 +75504,9 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Mall (22): neu 53, alt 40. Die Läufe sind nicht bitgleich (Zufall der KI), die Summen sind Rauschen.
   - Wer schießt: Alt schossen auch Gegner 6 und 7 je einmal, über diesen Weg. Neu schießen sie nicht: Ihr Ziel 2 löst ohne vollen Entdeckungspegel nicht ein, wie im ROM.
 - Regression 11/15/27: err=0.
+
+**Nachtrag (1509), allgemeiner Zielschritt** (`asb_enemy_goal_tick`, Ziele 1/2/0xb/0xc/0xd/0x13/0x14/0x15 ohne eigenen Schritt):
+- ROM, Fire-Teilziele (FUN_8c0e0820) je Handler aus FUN_8c059f84: 1 FindHero 0 (dafür Teilziel 0x34 über FUN_8c0e2388), 2 FUN_8c0641cc 0 (schießt über FIRE_FOREVER aus dem Profil), **0xb Close_Combat FUN_8c064f14 1**, 0xc Shot_Response FUN_8c0645fc 0, **0xd Shot_Fight_Object FUN_8c0655fa 6**, 0x13/0x14/0x15 (FUN_8c065184/065400/065572) 0.
+- Gebaut: Dort schießen bei Sicht nur noch 2, 0xb, 0xd; die anderen drehen sich nur zum Helden. Kontrollarm `HH_GOAL_FIRE_OLD=1`.
+- Gemessen S22_GS, Mall, MALL_BAS (bis Bild 5400): beide Arme **bitgleich** (34/53/246 Schüsse, gleiche Schützen). Der Zweig wird dort nicht erreicht, weil FindHero (mit Suchpunkten) und Ziel 2 eigene Schritte haben. Wirksam nur in Levels ohne `Path_SearchPoints`.
+- Regression 11/15/27: err=0.

@@ -36,7 +36,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 23 | 20 | S37_39_MALL_SEWER | zu Fuß | ✔ | – | MALL_GAR, MALL_BAS(_B) | ✔ kopflos (1440): Leiter DYNO 1 (Objekt 419, Blick 270°) → MALL_GAR; Leiter DYNO 4 (Objekt 422) mit (96,19) → MALL_BAS, mit (96,19)+(96,32) → MALL_BAS_B | offen |
 | 24 | 19 | S37_39_MALL_GAR | zu Fuß | ✔ | – | MALL_SEWER, MALL_STAIRS | ✔ kopflos (1440): Gullydeckel DYNO 6 (Objekt 666) → MALL_SEWER; Tür E3_MALLGAR_DOOR_02 (Objekt 653) mit (96,24) → MALL_STAIRS | offen |
 | 25 | 23 | S37_39_MALL_STAIRS | zu Fuß | ✔ | – | MALL_MF, MALL_BAS(_B), MALL_GAR, MALL_SF(_B) | ✔ kopflos: Türen 02/03/04 → MALL_MF/BAS/GAR | offen |
-| 26 | 17 | S37_39_MALL_MF | zu Fuß | ✔ | Tod (Bild 509, seit (1510)–(1512)); **Direktstart-Artefakt**: die Registratur setzt Jack auf (3863, 931, 20526), 37 neben einer MP5-Wache; im Spiel kommt er durch eine Tür | MALL_SHOP, MALL_STAIRS(_B), MALL_BAS | ✔ kopflos: Tür 06 → MALL_STAIRS | offen |
+| 26 | 17 | S37_39_MALL_MF | zu Fuß | ✔ | Tod (Bild 509, seit (1510)–(1512)). Auch der Übergang aus MALL_STAIRS (Tür 02, Objekt 167) setzt Jack auf (3863, 931, 20526), 37 neben einer MP5-Wache; die Wachen schießen ab Bild 532. Live prüfen. | MALL_SHOP, MALL_STAIRS(_B), MALL_BAS | ✔ kopflos: Tür 06 → MALL_STAIRS | offen |
 | 27 | 22 | S37_39_MALL_SHOP | zu Fuß | ✔ | Tod (Bild 3090 ≈ 52 s, seit (1510)–(1512)) | MALL_MF, MALL_MUSIC, MALL_SF(_B) | ✔ kopflos: Tür 05 → MALL_MF | offen |
 | 28 | 64 | S37_39_MALL_MUSIC | zu Fuß | ✔ | – | MALL_SHOP | ✔ kopflos: Tür 01 → MALL_SHOP | offen |
 | 29 | 21 | S37_39_MALL_SF | zu Fuß | ✔ | – | MALL_SHOP, MALL_STAIRS(_B) | ✔ kopflos: Türen 20/21 → MALL_SHOP, Tür 01 → MALL_STAIRS | offen |

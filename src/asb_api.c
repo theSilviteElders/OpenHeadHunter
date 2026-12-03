@@ -14610,8 +14610,8 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             e->dir.busy[q] = e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 0;
         }
     }
-    /* FIRE FOREVER / Gun Attack: a shot every ENEMY_FIRE_PERIOD frames at
-     * the hero while he is in view. */
+    /* FIRE FOREVER / Gun Attack: a shot per FIRE_MID clip (1096) at the
+     * hero while he is in view. */
     if ((e->fire_forever || e->gun_attack_frames > 0) && pl && player_hp_get() > 0.0f) {
         if (e->sees_player) {
             float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];

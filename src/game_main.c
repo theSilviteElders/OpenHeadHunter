@@ -1570,7 +1570,17 @@ static void level_frame_camera(Camera *cam)
     if (far_plane < 2000.0f) far_plane = 2000.0f;
 
     camera_set_type(cam, CAMERA_FOLLOW);
-    camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 0.1f, far_plane);
+    /* (1517) The DC clips each strip at the 1/w plane 1.0 (FUN_8c010744,
+     * fcmp/gt fr0,fr8).  The port used 0.1: with far planes up to 8.5e6
+     * (S14_FA) that cost a factor 10 of 24-bit depth precision and showed
+     * as z-fighting on the bike's tail light.  HH_NEAR_CLIP=0.1 = alt. */
+    float near_plane = 1.0f;
+    { const char *nc = getenv("HH_NEAR_CLIP"); if (nc && atof(nc) > 0.0) near_plane = (float)atof(nc); }
+    camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, near_plane, far_plane);
+    if (getenv("HH_DEPTH_INFO")) {
+        int db = 0; SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &db);
+        fprintf(stderr, "[render] Tiefenpuffer %d Bit, Nah %.2f, Fern %.0f (Verhaeltnis %.0f)\n", db, near_plane, far_plane, far_plane / near_plane);
+    }
 
     int player_slot = asb_get_player_slot();
     if (player_slot >= 0) {

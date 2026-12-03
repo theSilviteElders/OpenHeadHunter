@@ -19505,6 +19505,7 @@ static void asb_focus_enter_step(int n)
                 int ps = asb_get_player_slot();
                 if (io && (ps < 0 || io != asb_resolve_obj(ps))) {
                     io->flags &= ~OBJ_FLAG_VISIBLE;
+                    agd_item_mark_taken(g_focus_items[i]);       /* (1519) rec+8 = 0 */
                     fprintf(stderr, "[focus] Element %d: Objekt '%s' ausgeblendet (rec+8, obj+3 = 0), Bild %u\n",
                             g_focus_items[i], io->name, (unsigned)kmyGetFrameCount());
                 }

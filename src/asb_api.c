@@ -14404,7 +14404,16 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             asb_enemy_set_walk(e, o, 0);
             float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
             o->rot[1] = obj_yaw_for_direction(dx, dz);
-            if (e->fire_cooldown > 0) e->fire_cooldown--;
+            /* (1509) Only goals whose ROM handler pushes Fire (FUN_8c0e0820)
+             * shoot here: 2 (via FIRE_FOREVER), 0xb Close_Combat, 0xd
+             * Shot_Fight_Object.  FindHero 1, Shot_Response 0xc, Alerted
+             * 0x13, Wander 0x14, GetToLastSeen 0x15 push none.
+             * HH_GOAL_FIRE_OLD=1 = all of them shoot (alt). */
+            static int gold = -1;
+            if (gold < 0) { const char *v = getenv("HH_GOAL_FIRE_OLD"); gold = (v && v[0] == '1'); }
+            int may_fire = gold || goal == 2 || goal == 11 || goal == 13;
+            if (!may_fire) { /* faces him, no shot */ }
+            else if (e->fire_cooldown > 0) e->fire_cooldown--;
             else {
                 e->fire_cooldown = ENEMY_FIRE_PERIOD;
                 float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };

@@ -75616,3 +75616,16 @@ Fortsetzung von (1507). ROM: Ein Schusswunsch wird nur bei +0xd4 == 0 und +0xd8 
   - Die einzigen „BUMP“-Zeichenketten im Abbild (`BUMP01`..`BUMP16`, 0x8c13c174..) sind die Medaillonteile des Pausenmenüs (FUN_8c09b878, Leser 0x8c09b8f0; im Port `pause_menu.c`).
   - Ausgeschlossen.
 - `docs/render_plan.md` Phase 3 entsprechend beantwortet. Kein Code geändert.
+
+## (1517) Nahebene der Levelkamera 0,1 → 1,0 (wie der DC-Strip-Clip): Z-Fighting von Leuchtschichten und Bordsteinen weg, `HH_NEAR_CLIP`
+
+- **Befund:** `level_frame_camera()` setzte Nahebene 0,1 und Fernebene = Levelgröße · 1,5 · 50. Gemessen mit neuer Spur `HH_DEPTH_INFO=1` (24-Bit-Tiefenpuffer): S14_FA Fernebene 8 523 430, Verhältnis **85 Mio.**; S21_AP_OUT 19 149.
+- Die DC schneidet jeden Strip an der 1/w-Ebene **1,0** (FUN_8c010744, `fcmp/gt fr0,fr8`, siehe (1502)/Abschnitt PVR2-TA) und vergleicht 1/w als Gleitzahl. Eine Fernebene hat sie nicht.
+- **Gebaut:** Nahebene **1,0**. Kontrollarm `HH_NEAR_CLIP=0.1` (beliebiger Wert möglich).
+- **Gemessen**, Referenzbilder `tools/refshots.py` (ref_1517a = Kontrollarm, ref_1517b = neu):
+  - Labor 28 115 Pixel: Der rote Alarmschein auf der Wand zeigte ein **schraffiertes Moiré** (Z-Fighting der deckungsgleichen Leuchtschicht), neu glatt. Bild `docs/nahebene_labor_1517.png` (lokal, oben alt, unten neu).
+  - C1 5600: flackernde Kante Fahrbahn/Bordstein an der Leitplanke, neu ruhig.
+  - S14_FA (eigene Aufnahme, 1474 Pixel): dunkler Keil auf der Rückleuchte des Motorrads, neu weg.
+  - Übrige Bilder 30–2835 Pixel, Kanten und Kleinteile. Gegenstände näher als 1 Einheit vor der Kamera fallen weg, wie auf der DC.
+- `docs/render_plan.md` Phase 3, Punkt Tiefe: als erste Stufe erledigt. Umgekehrtes Z mit Gleitkomma-Tiefe bleibt die genauere Lösung.
+- Regression 11/15/27: err=0.

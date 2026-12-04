@@ -378,3 +378,5 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 
 ## Punktetafel in der freien Motorradfahrt (todo (1448))
 Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blendet sie bei über 150 km/h ein. Laut ROM gibt es außerhalb des VR-Teils keine Sperre. Bitte bei der nächsten Motorradfahrt im Original mitlesen: Zählerstand `0x8c20c3b8` (float), Ziel `0x8c149f3c`, Stufe (nummerierte Flagge 12) und Flagge (0xbd,1). Steht der Zähler schon auf dem Ziel, wäre alles erklärt.
+
+- **(1531) Tankstelle, Eröffnungsszene:** Im Port alarmieren sich Gegner 3/4 während der Szene `E2_Gasstation` und erschießen Jack, bevor er steuerbar ist ((1399)/(1400)). Live mit `gegnerfeuer` + Weltalarm 0x8c235594 vom Funkspruch bis zum Ende der Szene aufzeichnen: Bleibt der Alarm im Original 0?

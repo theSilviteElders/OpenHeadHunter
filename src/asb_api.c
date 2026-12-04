@@ -14887,6 +14887,17 @@ void asb_enemy_tick(void)
             }
             fprintf(stderr, "[ai] enemies %s (%d objects)\n", edge > 0 ? "frozen" : "thawed", n);
         }
+        {   /* HH_ENEMY_SKIP_TRACE=<n>: alle n Aufrufe, warum Gegner keinen Takt bekommen */
+            static int ev = -1, k = 0;
+            if (ev < 0) { const char *v = getenv("HH_ENEMY_SKIP_TRACE"); ev = v ? atoi(v) : 0; }
+            if (ev > 0 && (k++ % ev) == 0)
+                for (int i = 0; i < g_enemy_spawn_count; i++) {
+                    GameObject *so = asb_resolve_obj(g_enemy_spawns[i].object);
+                    fprintf(stderr, "[enemyskip] Aufruf %d Gegner %d: frozen=%d dead=%d obj=%d held=%d active=%d rmode=%d dir=%d\n",
+                            k, i, frozen, g_enemy_spawns[i].dead, so != NULL, enemy_scene_held(g_enemy_spawns[i].object),
+                            so ? !!(so->flags & OBJ_FLAG_ACTIVE) : -1, so ? so->render_mode : -1, g_enemy_spawns[i].has_dir);
+                }
+        }
         if (frozen) return;
     }
     /* (755) 0x8c235588 -- die letzte Alarmposition. Die DC frischt sie im

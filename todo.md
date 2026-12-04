@@ -75764,3 +75764,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Nächster Schritt: In einer Port-Sitzung zeigen lassen, **wann** es flackert (Kameradrehung? bestimmter Blickwinkel?). Notiz: `HH_SHOT` (nicht `HH_SHOT_AT`) unterstützt `HH_SHOT_COUNT`.
 - **Nachtrag (1523), Schatten Villa:** Port-Kamera per `HH_CAM_AT` hinter Jack gesetzt. Die Blickrichtung passt mit Vorwärts = (−sin, −cos) der DC-Gier. Im **Original ist am Standort kein Schatten unter Jack sichtbar** (Holzboden, Vergrößerung der Füße).
   - Ein belastbarer Pixelvergleich braucht die exakte Kamera des Originals. Beim nächsten Mal mitschneiden: Auge `P(0x8c148848)+0x9c/a0/a4`, Drehung `+0x90/94`. Dann (1462) entscheiden.
+- **Nachtrag (1525):** Das Fire-Teilziel (Fall 0x05) wartet jetzt auch auf den Verzögerungszähler, nicht nur auf das Clipende (1508); vorher ging ein gesperrter Fire-Schuss verloren. Im ROM setzt FUN_8c0ddda4 den Wunsch erst bei +0x7c == 0.
+  - S48_HQ_4 (`HH_GOD=1`, bis Bild 3000): neu 856 Schüsse, Abstände 0,17–0,40 s; alt 1034 Schüsse, 0,17 s.
+  - Die kurzen Abstände kommen vom Profil: ACN_Patrol hat Tag 4 = 100, also cover 1,0, und damit fällt der zweite Summand weg (Verzögerung 8–12 Takte). Ob profil+0x1c wirklich Tag 4/100 ist, klärt die Voreinstellung `gegnerfeuer` live.
+  - Regression 11/15/27: err=0.

@@ -12723,7 +12723,8 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     case 0x05: {                               /* Fire */
         float at[3];
         if (pl && (e->aim_at_player || e->sees_player) && asb_enemy_fire_wait_on() &&
-            asb_enemy_clip_running(e) && queue >= 0 && queue < ED_QUEUES) {
+            (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e)) &&   /* (1525) +0x7c too */
+            queue >= 0 && queue < ED_QUEUES) {
             asb_enemy_face_point(o, pl->pos);          /* (1508) wait for the clip's end */
             e->fire_pend = 1; e->fire_pend_queue = queue;
             if (getenv("HH_ENEMY_SHOT_TRACE"))
@@ -14723,7 +14724,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         int q = e->fire_pend_queue;
         if (e->dir.busy[q] != -1) e->fire_pend = 0;      /* the goal was cleaned up meanwhile */
         else if (!pl || player_hp_get() <= 0.0f) { e->fire_pend = 0; enemy_directive_queue_done(&e->dir, q); }
-        else if (!asb_enemy_clip_running(e)) {
+        else if (!asb_enemy_clip_running(e) && !asb_enemy_fire_delay_wait(e)) {   /* (1525) */
             float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
             e->fire_pend = 0;
             asb_enemy_face_point(o, pl->pos);

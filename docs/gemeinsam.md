@@ -29,7 +29,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl (1477), Zielkamera mit Ziel: Jack links im Bild? (1491) |
 | 1 | S05_LAB | ~~Seitlich zur Kamera stehen, X drücken; R drücken und loslassen~~ | `held` | **erledigt (1523):** Übergänge 5–6 Bilder, „weich“; wie im Port |
 | 1 | S05_LAB | ~~Gegner aufschalten (R), Gegner fällt~~ | – | **erledigt (1523):** Kamera bleibt „in ähnlicher Position“, Jack links vom Gegner wie im Port |
-| 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | Mit gezogener Waffe in die Ecke drücken | `held` | Nur Bestätigung: Port gleitet seit (1279), 2026-12-03 nachgemessen (mit/ohne Waffe bis (−6781, 443)). Gleitet das Original ebenso? |
+| 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | ~~Mit gezogener Waffe in die Ecke drücken~~ | `held` | **erledigt (1523):** Original gleitet, kein Hängen, wie der Port |
 | 2 | ANGELA_F1 | Adrenalin bei Angela aufheben, danach hinsehen | – | Gehen die Pfeile im Original aus? Port macht sie seit (1519) aus (Port-Regel nach Skriptabsicht, ROM-Weg offen (1521)) |
 | 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |
 | 2 | ANGELA_F1, Kamin | Stehen, dann Kamera drehen, dann gehen | – | Wann flackert der Kamin, gibt es Flammen? Im Port zuerst prüfen, ob es seit (1517) (Nahebene 1,0, weniger Z-Fighting) noch flackert |
@@ -99,7 +99,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
 - [ ] **Außenecke im Labor mit gezogener Waffe** (1278)/(1279).
   - Stelle: Laborkorridor S05_LAB, Außenecke bei x ≈ −6500, z ≈ 530, Blick nach −x.
-  - Gefragt: Bleibt Jack im Original hängen, wenn man mit gezogener Waffe in die Ecke drückt? **Port gleitet seit (1279), 2026-12-03 nachgemessen; nur noch Bestätigung.**
+  - **Erledigt (1523), 2026-12-04 live:** Das Original gleitet, kein Hängen.
 - [ ] **Seitwärtstempo** (1134). Du gehst seitwärts mit gehaltenem R, ich lese Phase ctx+0x2c und Lage ctx+0x50 des Heldenkontexts mit.
   - Der Port nimmt 150 E/s (Faktor 1,25 aus POS2), geschätzt.
 

@@ -75711,3 +75711,5 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Nutzer: Übergänge „weich“.
   - Aufschalten: vier Sperren, ein Zielwechsel. Die Schulterflagge stand durchgehend auf 1. Nutzer: **Jack links vom Gegner**. Der Port zeigt dasselbe (`docs/zielkamera_port_1523.png`, lokal). Damit ist (1491) bestätigt.
   - Nach dem Erledigen der Wache bleibt die Kamera bei gehaltenem R „in einer ähnlichen Position“. Das passt zum Port, der die Sperre fallen lässt und in der Zielkamera ohne Ziel bleibt ((1501)).
+- **(1523) Nachtrag, Laborecke live** (`ecke_lab2_20261204.txt`, Felder `held` + Gier ctx+0x88 + Ziehen ctx+0xfc): An der Außenecke (−6500, 530) mit gezogener Waffe (ctx+0xfc = 1,0) ≈ 45 s um die Ecke bewegt (x −6750 … −5550, z 360 … 728), **kein Stillstand ≥ 5 Bilder**. Das Original gleitet, wie der Port seit (1279). Damit ist (1278)/(1279) bestätigt.
+  - Wegweiser für spätere Sitzungen: Die Ecke liegt im **nördlichen** Gang; vom Start (−8851, 385) muss man z ≈ 400–550 halten. Der südliche Gang (z ≈ −120) führt zur ersten Wache.

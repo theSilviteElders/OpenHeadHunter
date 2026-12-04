@@ -75815,3 +75815,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **Folge für (1529):** Der Riegel im Fall 0x05 ist dort ebenfalls nie gelaufen. 344 gegen 378 Schüsse in HQ_3 war Laufrauschen, vgl. hier 300/368/378 bei gleichem Code.
   - (1529) und (1530) sind damit **im Einsatz ungemessen**. Nächster Schritt: ein Level suchen, dessen Skripte das Fire-Teilziel tatsächlich stellen.
 - Regression 11/15/27: err=0.
+- **Nachtrag (1530):** Das Fire-Teilziel taucht in einem älteren Probelauf auf (`.claude/work/pk4100.txt`, 2026-11-26, E2_GASSTATION): Biker 1 bekommt „subgoal 5 'Fire'“ und schießt auf `DSO_X-mustCan.AOB`. In einem untätigen Lauf bis Bild 4500 kommt es nicht vor (0×, beide Arme 16 Schüsse). Es braucht also den damaligen Aufbau (Dosenszene). Das ist der Messort für (1529)/(1530).

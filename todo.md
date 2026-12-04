@@ -75793,3 +75793,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gebaut:** In `asb_enemy_reload_gate` wird bei Schalter 2 vor jedem Schuss das Magazin gefüllt. Kontrollarm `HH_ENEMY_INF_AMMO_OLD=1`.
 - **Gemessen:** S01_04 untätig 90 s, `HH_GOD=1`: Die Schalter werden gesetzt (Spur `[asb] API[202]: Gegner 6 Schalter 2 …`), aber niemand schießt. Die Stelle wird erst im weiteren Ablauf ausgelöst. **Ungemessen im Einsatz.**
 - Regression 11/15/27: err=0.
+
+## (1529) Fire-Teilziel setzt den Erfassungsriegel (FUN_8c0ddda4-Ende), `HH_FIRE_LATCH_OLD`
+
+- **ROM:** Solange Pegel ai+0xb0 oder Zielhaltung ai+0xbc nicht 1,0 sind und ai+0x310 ≠ 0, setzt FUN_8c0ddda4 **ai+0x324 = 1 und ai+0x320 = 1** und wartet (Rückgabe 0). Bei ai+0x310 = 0 endet das Fire ohne Schuss (gegner+0x148 = 1, außer bei Ziel 2 mit +0x4c84 = 1); der Port bildet ai+0x310 nicht ab.
+- **Gebaut:** Das Fire-Teilziel (Fall 0x05) setzt `target_latch` = 1 ((1512)). Kontrollarm `HH_FIRE_LATCH_OLD=1`; `HH_TARGET_LATCH_OLD=1` schaltet es mit ab.
+- **Gemessen** (untätig, bis Bild 5400, neu / alt): S22_GS 16/16 Schüsse, Tod 3707/3707; S27_HQ_3 378/344, kein Tod im Fenster; S48_HQ_4 10/10, Tod 879/879.
+- Regression 11/15/27: err=0.

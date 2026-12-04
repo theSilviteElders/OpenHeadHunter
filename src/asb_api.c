@@ -12731,6 +12731,10 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         return 0;
     case 0x05: {                               /* Fire */
         float at[3];
+        /* (1529) FUN_8c0ddda4's tail: while the level/aim pose are not yet
+         * 1.0 it raises ai+0x324 and the latch ai+0x320 (the Fire subgoal
+         * itself makes the enemy acquire).  HH_FIRE_LATCH_OLD=1 = alt. */
+        if (!getenv("HH_TARGET_LATCH_OLD") && !getenv("HH_FIRE_LATCH_OLD")) e->target_latch = 1;
         if (pl && (e->aim_at_player || e->sees_player) && asb_enemy_fire_wait_on() &&
             (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e)) &&   /* (1525) +0x7c too */
             queue >= 0 && queue < ED_QUEUES) {

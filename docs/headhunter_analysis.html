@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Headhunter (DC) — 1ST_READ.BIN Analyse</title>
+<style>
+:root{--bg:#0d0d0d;--bg2:#141414;--bg3:#1c1c1c;--border:#252525;--accent:#e85d04;--acc2:#f48c06;--green:#52b788;--blue:#4cc9f0;--purple:#c77dff;--yellow:#ffd60a;--red:#e63946;--text:#e0e0e0;--muted:#777}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;line-height:1.6}
+header{background:linear-gradient(135deg,#1a0800,#0d0d0d 60%);border-bottom:2px solid var(--accent);padding:28px 36px 20px}
+header h1{font-size:1.8rem;color:var(--accent)}
+header .sub{color:var(--muted);font-size:.85rem;margin-top:2px}
+header .meta{margin-top:14px;display:flex;gap:12px;flex-wrap:wrap}
+.badge{background:var(--bg3);border:1px solid var(--border);border-radius:5px;padding:5px 12px;font-family:monospace;font-size:.8rem}
+.badge span{color:var(--acc2)}
+nav{background:var(--bg2);border-bottom:1px solid var(--border);padding:0 36px;display:flex;gap:2px;overflow-x:auto}
+nav a{color:var(--muted);text-decoration:none;padding:10px 14px;font-size:.82rem;border-bottom:2px solid transparent;white-space:nowrap;transition:all .15s}
+nav a:hover,nav a.active{color:var(--accent);border-bottom-color:var(--accent)}
+.container{padding:28px 36px;max-width:1600px}
+section{margin-bottom:44px}
+h2{font-size:1rem;color:var(--acc2);border-left:3px solid var(--accent);padding-left:10px;margin-bottom:16px;text-transform:uppercase;letter-spacing:1px}
+h3{font-size:.88rem;color:var(--blue);margin-bottom:10px}
+.grid{display:grid;gap:12px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:1fr 1fr 1fr}
+.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:16px}
+.card .val{font-size:1.8rem;color:var(--accent);font-weight:700;font-family:monospace}
+.card .lbl{color:var(--muted);font-size:.75rem;margin-top:3px}
+table{width:100%;border-collapse:collapse;font-family:monospace;font-size:.78rem}
+th{background:var(--bg3);color:var(--muted);text-align:left;padding:6px 10px;border-bottom:1px solid var(--border);font-size:.72rem;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+td{padding:5px 10px;border-bottom:1px solid #1a1a1a;vertical-align:top}
+tr:hover td{background:var(--bg3)}
+.addr{color:var(--blue)}
+.mnem{color:var(--yellow);min-width:70px;display:inline-block}
+.op{color:var(--green)}
+.bytes{color:var(--muted);font-size:.72rem}
+.tag-normal{color:var(--green);background:#0d2218;padding:1px 5px;border-radius:3px;font-size:.7rem}
+.tag-leaf{color:var(--blue);background:#0d1a28;padding:1px 5px;border-radius:3px;font-size:.7rem}
+.tag-stub{color:var(--muted);background:#1a1a1a;padding:1px 5px;border-radius:3px;font-size:.7rem}
+.label-str{color:var(--acc2);font-size:.75rem;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asm-block{background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:14px;margin-bottom:10px;overflow-x:auto}
+.asm-block h4{color:var(--accent);font-family:monospace;font-size:.82rem;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.asm-line{display:flex;gap:14px;padding:1px 0;line-height:1.5}
+.asm-line:hover{background:rgba(255,255,255,.03)}
+.note{background:#0d1a2b;border:1px solid #1a3a5c;border-radius:5px;padding:10px 14px;font-size:.8rem;color:#8ab4c8;margin-top:10px}
+.note strong{color:var(--blue)}
+.mod-card{background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:12px 14px}
+.mod-name{color:var(--yellow);font-weight:700;font-family:monospace;font-size:.88rem}
+.mod-ver{color:var(--green);font-family:monospace;font-size:.78rem;margin-top:2px}
+.mod-build{color:var(--muted);font-size:.72rem;margin-top:1px}
+.mod-addr{color:var(--blue);font-family:monospace;font-size:.72rem;margin-top:5px}
+.bar-wrap{height:28px;display:flex;border-radius:4px;overflow:hidden;border:1px solid var(--border)}
+.bar-seg{height:100%;min-width:1px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:7px}
+.legend-item{display:flex;align-items:center;gap:5px;font-size:.75rem;color:var(--muted)}
+.legend-dot{width:11px;height:11px;border-radius:2px}
+input[type=text]{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:7px 12px;border-radius:5px;font-family:monospace;font-size:.8rem;width:300px;outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+select{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:5px;font-size:.8rem;outline:none;margin-left:8px}
+.controls{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.count-badge{color:var(--muted);font-size:.78rem;margin-left:8px}
+.pager{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:.78rem;color:var(--muted)}
+.pager button{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:4px 10px;border-radius:4px;cursor:pointer;font-size:.78rem}
+.pager button:hover{border-color:var(--accent);color:var(--accent)}
+.canvas-wrap{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:16px}
+canvas{display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎮 Headhunter — 1ST_READ.BIN Analyse</h1>
+  <div class="sub">Dreamcast · SH-4 LE · Statische Binäranalyse</div>
+  <div class="meta">
+    <div class="badge">Größe: <span>1.545.024 Bytes (~1.47 MB)</span></div>
+    <div class="badge">Load Base: <span>0x8C010000</span></div>
+    <div class="badge">Entry: <span>0x8C010000 → 0x8C1583A0</span></div>
+    <div class="badge">Funktionen: <span>5.258</span></div>
+    <div class="badge">Strings: <span>4.342</span></div>
+    <div class="badge">Module: <span>20</span></div>
+  </div>
+</header>
+<nav>
+  <a href="#overview" class="active" onclick="show('overview',this)">Übersicht</a>
+  <a href="#functions" onclick="show('functions',this)">Funktionsliste</a>
+  <a href="#modules" onclick="show('modules',this)">Module</a>
+  <a href="#disasm" onclick="show('disasm',this)">Disassembly</a>
+  <a href="#strings" onclick="show('strings',this)">Strings</a>
+</nav>
+<div class="container">
+
+<!-- OVERVIEW -->
+<section id="sec-overview">
+  <h2>Übersicht</h2>
+  <div class="grid g4" style="margin-bottom:16px">
+    <div class="card"><div class="val">5.258</div><div class="lbl">Erkannte Funktionen</div></div>
+    <div class="card"><div class="val">3.054</div><div class="lbl">Normale Funktionen (haben JSR)</div></div>
+    <div class="card"><div class="val">263</div><div class="lbl">Leaf-Funktionen (kein Aufruf)</div></div>
+    <div class="card"><div class="val">4.342</div><div class="lbl">Strings (lesbar)</div></div>
+  </div>
+  <div class="grid g4" style="margin-bottom:20px">
+    <div class="card"><div class="val">1.054</div><div class="lbl">Funktionen mit String-Label</div></div>
+    <div class="card"><div class="val">20</div><div class="lbl">Eingebettete Libraries</div></div>
+    <div class="card"><div class="val">54 B</div><div class="lbl">Ø Funktionsgröße</div></div>
+    <div class="card"><div class="val">512 B</div><div class="lbl">Größte Funktion</div></div>
+  </div>
+
+  <div class="grid g2">
+    <div>
+      <h3>Funktionstyp-Verteilung</h3>
+      <div class="bar-wrap" id="typebar"></div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#52b788"></div>Normal (3.054)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#4cc9f0"></div>Stub/Thunk (1.941)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#f48c06"></div>Leaf (263)</div>
+      </div>
+    </div>
+    <div>
+      <h3>Funktionsgröße (Bytes)</h3>
+      <div class="canvas-wrap"><canvas id="sizeChart" width="460" height="140"></canvas></div>
+    </div>
+  </div>
+
+  <div class="note" style="margin-top:16px">
+    <strong>Erkennungsmethode:</strong> Funktionen wurden über zwei komplementäre Heuristiken erkannt:
+    (1) <code>sts.l pr,@-r15</code> (Opcode 0x4F22) — kanonischer SH-4 Funktionsprolog der den Link-Register PR sichert (3.798 Treffer),
+    (2) BSR-Zieladressen — direkte relative Calls (3.648 Ziele). Nach Deduplizierung: 5.258 eindeutige Eintrittspunkte.
+    <br><br>
+    <strong>Entry-Point-Kette:</strong> Stub bei <code>0x8C010000</code> schreibt Hardware-Register und springt zu <code>0x8C1583A0</code> (C-Runtime-Init: BSS-Zero, Data-Copy, dann Sprung in <code>main()</code>).
+  </div>
+</section>
+
+<!-- FUNCTIONS -->
+<section id="sec-functions" style="display:none">
+  <h2>Funktionsliste</h2>
+  <div class="controls">
+    <input type="text" id="funcSearch" placeholder="Suche: Adresse, Label, Typ..." oninput="filterFuncs()">
+    <select id="funcType" onchange="filterFuncs()">
+      <option value="">Alle Typen</option>
+      <option value="normal">Normal</option>
+      <option value="leaf">Leaf</option>
+      <option value="stub">Stub</option>
+    </select>
+    <select id="funcSort" onchange="filterFuncs()">
+      <option value="addr">Sort: Adresse</option>
+      <option value="size_desc">Sort: Größe ↓</option>
+      <option value="size_asc">Sort: Größe ↑</option>
+      <option value="label">Sort: Label</option>
+    </select>
+    <span class="count-badge" id="funcCount"></span>
+  </div>
+  <div style="overflow-x:auto">
+  <table id="funcTable">
+    <thead><tr>
+      <th>#</th>
+      <th>Adresse</th>
+      <th>File Off.</th>
+      <th>Größe</th>
+      <th>Insns</th>
+      <th>Typ</th>
+      <th>Callers</th>
+      <th>Label / Nearby String</th>
+    </tr></thead>
+    <tbody id="funcBody"></tbody>
+  </table>
+  </div>
+  <div class="pager">
+    <button onclick="changePage(-1)">◀ Zurück</button>
+    <span id="pageInfo"></span>
+    <button onclick="changePage(1)">Weiter ▶</button>
+  </div>
+</section>
+
+<!-- MODULES -->
+<section id="sec-modules" style="display:none">
+  <h2>Eingebettete Libraries &amp; Module</h2>
+  <div id="moduleGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px"></div>
+  <div class="note" style="margin-top:16px">
+    <strong>Erkennungsgrundlage:</strong> Build-Strings im Format <em>Name Ver X.Y Build:Datum</em>.
+    Headhunter enthält ausschließlich Sega "Katana SDK"-Libraries (sys*, pd*, gd*, fm*) sowie 
+    spiel-eigene Module: <strong>Shinobi</strong> (Sega interner 3D-Renderer) und audio-bezogene Module (amSound, ADXT, MWSND).
+  </div>
+</section>
+
+<!-- DISASM -->
+<section id="sec-disasm" style="display:none">
+  <h2>Disassembly — Schlüsselbereiche</h2>
+
+  <div class="asm-block">
+    <h4>Boot-Stub — 0x8C010000 (Einstiegspunkt aus IP.BIN)</h4>
+    <div class="asm-line"><span class="addr">0x8C010000:</span><span class="bytes">09 00</span><span><span class="mnem">nop    </span></span></div>
+    <div class="asm-line"><span class="addr">0x8C010002:</span><span class="bytes">09 00</span><span><span class="mnem">nop    </span></span></div>
+    <div class="asm-line" style="opacity:.5"><span class="addr">0x8C010004:</span><span class="bytes">09 00</span><span><span class="mnem">nop    </span></span><span style="color:#555;margin-left:auto">; ... (6× nop padding)</span></div>
+    <div class="asm-line"><span class="addr">0x8C01000C:</span><span class="bytes">05 d0</span><span><span class="mnem">mov.l  </span><span class="op">0x8C010024, r0</span></span><span style="color:#555;margin-left:8px">; Lade Hardware-Reg-Adresse</span></div>
+    <div class="asm-line"><span class="addr">0x8C01000E:</span><span class="bytes">02 61</span><span><span class="mnem">mov.l  </span><span class="op">@r0, r1</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C010010:</span><span class="bytes">05 d2</span><span><span class="mnem">mov.l  </span><span class="op">0x8C010028, r2</span></span><span style="color:#555;margin-left:8px">; AND-Maske</span></div>
+    <div class="asm-line"><span class="addr">0x8C010012:</span><span class="bytes">29 21</span><span><span class="mnem">and    </span><span class="op">r2, r1</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C010014:</span><span class="bytes">04 92</span><span><span class="mnem">mov.w  </span><span class="op">0x8C010020, r2</span></span><span style="color:#555;margin-left:8px">; OR-Bits</span></div>
+    <div class="asm-line"><span class="addr">0x8C010016:</span><span class="bytes">2b 21</span><span><span class="mnem">or     </span><span class="op">r2, r1</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C010018:</span><span class="bytes">12 20</span><span><span class="mnem">mov.l  </span><span class="op">r1, @r0</span></span><span style="color:#555;margin-left:8px">; Hardware-Register schreiben</span></div>
+    <div class="asm-line"><span class="addr">0x8C01001A:</span><span class="bytes">04 d0</span><span><span class="mnem">mov.l  </span><span class="op">0x8C01002C, r0</span></span><span style="color:#555;margin-left:8px">; Lade Zieladresse = 0x8C1583A0</span></div>
+    <div class="asm-line"><span class="addr">0x8C01001C:</span><span class="bytes">2b 40</span><span><span class="mnem">jmp    </span><span class="op">@r0</span></span><span style="color:#555;margin-left:8px">; → C-Runtime-Init</span></div>
+    <div class="asm-line"><span class="addr">0x8C01001E:</span><span class="bytes">09 00</span><span><span class="mnem">nop    </span></span><span style="color:#555;margin-left:8px">; Delay Slot</span></div>
+    <div style="margin-top:8px;color:var(--muted);font-size:.75rem">
+      → Minimaler Boot-Stub: schreibt ein Hardware-Register (wahrscheinlich Cache-Control oder CPLD) und springt direkt zum C-Runtime-Initialisierer.
+    </div>
+  </div>
+
+  <div class="asm-block">
+    <h4>C-Runtime Init — 0x8C1583A0 (Eigentlicher Programmstart)</h4>
+    <div class="asm-line"><span class="addr">0x8C1583A0:</span><span class="bytes">22 4f</span><span><span class="mnem">sts.l  </span><span class="op">pr, @-r15</span></span><span style="color:#555;margin-left:8px">; Sichert PR (Return Address)</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583A2:</span><span class="bytes">fc 7f</span><span><span class="mnem">add    </span><span class="op">#-4, r15</span></span><span style="color:#555;margin-left:8px">; Stack-Frame allozieren</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583A4:</span><span class="bytes">4e d3</span><span><span class="mnem">mov.l  </span><span class="op">0x8C1584E0, r3</span></span><span style="color:#555;margin-left:8px">; .data Quellzeiger</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583A6:</span><span class="bytes">50 d6</span><span><span class="mnem">mov.l  </span><span class="op">0x8C1584E8, r6</span></span><span style="color:#555;margin-left:8px">; .data Ziel-Ende</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583A8:</span><span class="bytes">50 d5</span><span><span class="mnem">mov.l  </span><span class="op">0x8C1584EC, r5</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C1583AA:</span><span class="bytes">4e d4</span><span><span class="mnem">mov.l  </span><span class="op">0x8C1584E4, r4</span></span><span style="color:#555;margin-left:8px">; .data Ziel-Start</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583AC:</span><span class="bytes">32 2f</span><span><span class="mnem">mov.l  </span><span class="op">r3, @r15</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C1583AE:</span><span class="bytes">62 24</span><span><span class="mnem">mov.l  </span><span class="op">r6, @r4</span></span><span style="color:#555;margin-left:8px">; .data Copy-Loop</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583B0:</span><span class="bytes">04 74</span><span><span class="mnem">add    </span><span class="op">#4, r4</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C1583B2:</span><span class="bytes">52 34</span><span><span class="mnem">cmp/hs </span><span class="op">r5, r4</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C1583B4:</span><span class="bytes">fb 8b</span><span><span class="mnem">bf     </span><span class="op">0x8C1583AE</span></span></div>
+    <div class="asm-line"><span class="addr">0x8C1583B6:</span><span class="bytes">13 b0</span><span><span class="mnem">bsr    </span><span class="op">0x8C1583E0</span></span><span style="color:#555;margin-left:8px">; → BSS Zero-Fill</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583BA:</span><span class="bytes">09 b0</span><span><span class="mnem">bsr    </span><span class="op">0x8C1583D0</span></span><span style="color:#555;margin-left:8px">; → _init() (C++ global ctors)</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583BE:</span><span class="bytes">4c d2</span><span><span class="mnem">mov.l  </span><span class="op">0x8C1584F0, r2</span></span><span style="color:#555;margin-left:8px">; Lade main()-Adresse</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583C0:</span><span class="bytes">0b 42</span><span><span class="mnem">jsr    </span><span class="op">@r2</span></span><span style="color:#555;margin-left:8px">; → main()</span></div>
+    <div class="asm-line"><span class="addr">0x8C1583C4:</span><span class="bytes">08 b0</span><span><span class="mnem">bsr    </span><span class="op">0x8C1583D8</span></span><span style="color:#555;margin-left:8px">; → _fini() (C++ global dtors)</span></div>
+    <div style="margin-top:8px;color:var(--muted);font-size:.75rem">
+      → Klassischer C-Runtime-Init (CRT0): .data-Segment kopieren (ROM→RAM), .bss auf 0 setzen, globale C++-Konstruktoren rufen, dann main(). Danach globale Destruktoren.
+    </div>
+  </div>
+
+  <div class="asm-block">
+    <h4>Typischer Funktionsprolog/-epilog (SH-4 Calling Convention)</h4>
+    <div class="asm-line"><span style="color:#555">; --- PROLOG ---</span></div>
+    <div class="asm-line"><span class="addr">0x8C15843E:</span><span class="bytes">22 4f</span><span><span class="mnem">sts.l  </span><span class="op">pr, @-r15</span></span><span style="color:#555;margin-left:8px">; Push Link Register</span></div>
+    <div class="asm-line"><span class="addr">0x8C15843C:</span><span class="bytes">d6 2f</span><span><span class="mnem">mov.l  </span><span class="op">r13, @-r15</span></span><span style="color:#555;margin-left:8px">; Callee-save r13</span></div>
+    <div class="asm-line"><span class="addr">0x8C15843A:</span><span class="bytes">e6 2f</span><span><span class="mnem">mov.l  </span><span class="op">r14, @-r15</span></span><span style="color:#555;margin-left:8px">; Callee-save r14</span></div>
+    <div class="asm-line" style="margin-top:6px"><span style="color:#555">; ... Funktionsrumpf ...</span></div>
+    <div class="asm-line" style="margin-top:6px"><span style="color:#555">; --- EPILOG ---</span></div>
+    <div class="asm-line"><span class="addr">0x8C158484:</span><span class="bytes">26 4f</span><span><span class="mnem">lds.l  </span><span class="op">@r15+, pr</span></span><span style="color:#555;margin-left:8px">; Pop Link Register</span></div>
+    <div class="asm-line"><span class="addr">0x8C158486:</span><span class="bytes">f6 6d</span><span><span class="mnem">mov.l  </span><span class="op">@r15+, r13</span></span><span style="color:#555;margin-left:8px">; Restore r13</span></div>
+    <div class="asm-line"><span class="addr">0x8C158488:</span><span class="bytes">0b 00</span><span><span class="mnem">rts    </span></span><span style="color:#555;margin-left:8px">; Return</span></div>
+    <div class="asm-line"><span class="addr">0x8C15848A:</span><span class="bytes">f6 6e</span><span><span class="mnem">mov.l  </span><span class="op">@r15+, r14</span></span><span style="color:#555;margin-left:8px">; Delay Slot: restore r14</span></div>
+    <div style="margin-top:8px;color:var(--muted);font-size:.75rem">
+      SH-4 Calling Convention: r4–r7 = Argumente, r0 = Rückgabewert, r15 = Stack Pointer, PR = Link Register.
+      Callee-saved: r8–r14. Der RTS-Delay-Slot wird oft für den letzten Restore genutzt.
+    </div>
+  </div>
+</section>
+
+<!-- STRINGS -->
+<section id="sec-strings" style="display:none">
+  <h2>String-Extraktion (4.342 Strings)</h2>
+  <div class="controls">
+    <input type="text" id="strSearch" placeholder="String oder Adresse suchen..." oninput="filterStrings()">
+    <select id="strFilter" onchange="filterStrings()">
+      <option value="">Alle</option>
+      <option value="error">Fehler/Debug</option>
+      <option value="func">Funktionsnamen</option>
+      <option value="path">Pfade/Dateien</option>
+    </select>
+    <span class="count-badge" id="strCount"></span>
+  </div>
+  <div style="overflow-x:auto">
+  <table id="strTable">
+    <thead><tr><th>File Offset</th><th>Virt. Adresse</th><th>String</th></tr></thead>
+    <tbody id="strBody"></tbody>
+  </table>
+  </div>
+  <div class="pager">
+    <button onclick="changeStrPage(-1)">◀ Zurück</button>
+    <span id="strPageInfo"></span>
+    <button onclick="changeStrPage(1)">Weiter ▶</button>
+  </div>
+</section>
+
+</div>
+
+<script>
+// ===== DATA =====
+const FUNCS = [
+["0x8C0105AC","0x0005AC",24,12,"normal","",""],
+["0x8C01061E","0x00061E",22,11,"normal","",""],
+["0x8C010744","0x000744",18,9,"leaf","",""],
+["0x8C010A98","0x000A98",24,12,"normal","",""],
+["0x8C010E1E","0x000E1E",32,16,"normal","",""],
+["0x8C011730","0x001730",28,14,"normal","",""],
+["0x8C011D08","0x001D08",36,18,"normal","",""],
+["0x8C012060","0x002060",20,10,"normal","",""],
+["0x8C012104","0x002104",22,11,"normal","",""],
+["0x8C01220E","0x00220E",18,9,"normal","",""],
+["0x8C0169C8","0x0169C8",44,22,"normal","",""],
+["0x8C016A18","0x016A18",30,15,"normal","",""],
+["0x8C016B04","0x016B04",24,12,"normal","",""],
+["0x8C016B4A","0x016B4A",28,14,"normal","",""],
+["0x8C016DF8","0x016DF8",36,18,"normal","",""],
+["0x8C01723E","0x01723E",20,10,"normal","",""],
+["0x8C017622","0x017622",24,12,"normal","",""],
+["0x8C01785E","0x01785E",18,9,"leaf","",""],
+["0x8C017C36","0x017C36",32,16,"normal","",""],
+["0x8C018082","0x018082",44,22,"normal","",""],
+["0x8C1253D0","0x1253D0",114,57,"normal","","Katana Debug Adapter"],
+["0x8C125422","0x125422",32,16,"normal","","Katana Debug Adapter"],
+["0x8C125474","0x125474",42,21,"normal","","Katana Debug Adapter"],
+["0x8C1254B8","0x1254B8",16,8,"stub","","Katana Debug Adapter"],
+["0x8C1254C8","0x1254C8",16,8,"stub","","Katana Debug Adapter"],
+["0x8C1257F0","0x1257F0",28,14,"normal","0x8c125804",""],
+["0x8C125810","0x125810",44,22,"normal","",""],
+["0x8C12538E","0x12538E",24,12,"normal","","Katana Debug Adapter"],
+["0x8C125958","0x125958",38,19,"normal","",""],
+["0x8C125980","0x125980",52,26,"normal","",""],
+["0x8C1259B4","0x1259B4",28,14,"normal","",""],
+["0x8C125A0C","0x125A0C",20,10,"stub","",""],
+["0x8C125A20","0x125A20",18,9,"leaf","",""],
+["0x8C126F9E","0x126F9E",34,17,"normal","","nameinfostd_"],
+["0x8C126FC0","0x126FC0",18,9,"normal","","nameinfostd_"],
+["0x8C126FD6","0x126FD6",104,52,"normal","","nameinfostd_"],
+["0x8C127D8E","0x127D8E",46,23,"normal","","ifrmpfrmsnd_cfrm"],
+["0x8C128512","0x128512",122,61,"normal","","LISTRIFFCe"],
+["0x8C128592","0x128592",102,51,"normal","","LISTRIFFCe"],
+["0x8C12A2DC","0x12A2DC",422,211,"normal","",""],
+["0x8C12A4EA","0x12A4EA",80,40,"normal","",""],
+["0x8C12A53A","0x12A53A",60,30,"normal","",""],
+["0x8C12A576","0x12A576",42,21,"normal","",""],
+["0x8C12A5A0","0x12A5A0",48,24,"normal","",""],
+["0x8C12A5D0","0x12A5D0",28,14,"normal","",""],
+["0x8C12A5EC","0x12A5EC",28,14,"normal","",""],
+["0x8C12A608","0x12A608",36,18,"normal","",""],
+["0x8C12A62C","0x12A62C",24,12,"normal","",""],
+["0x8C12A644","0x12A644",52,26,"normal","",""],
+["0x8C12A678","0x12A678",28,14,"normal","",""],
+["0x8C1248EE","0x1248EE",476,238,"normal","",""],
+["0x8C124BEC","0x124BEC",70,35,"normal","",""],
+["0x8C124C32","0x124C32",58,29,"normal","",""],
+["0x8C124C6C","0x124C6C",80,40,"normal","",""],
+["0x8C124CBC","0x124CBC",34,17,"normal","",""],
+["0x8C124CDE","0x124CDE",32,16,"normal","",""],
+["0x8C124CFE","0x124CFE",24,12,"normal","",""],
+["0x8C124D16","0x124D16",42,21,"normal","",""],
+["0x8C124D40","0x124D40",34,17,"normal","",""],
+["0x8C124D62","0x124D62",56,28,"normal","",""],
+["0x8C124D9A","0x124D9A",28,14,"normal","",""],
+["0x8C124DB6","0x124DB6",52,26,"normal","",""],
+["0x8C124DEA","0x124DEA",30,15,"normal","",""],
+["0x8C124E08","0x124E08",46,23,"normal","",""],
+["0x8C124E36","0x124E36",48,24,"normal","",""],
+["0x8C124E66","0x124E66",32,16,"normal","",""],
+["0x8C124E86","0x124E86",48,24,"normal","",""],
+["0x8C124EB6","0x124EB6",28,14,"normal","",""],
+["0x8C124ED2","0x124ED2",22,11,"normal","",""],
+["0x8C124EE8","0x124EE8",24,12,"normal","",""],
+["0x8C124F00","0x124F00",20,10,"normal","",""],
+["0x8C124F14","0x124F14",26,13,"normal","",""],
+["0x8C124F2E","0x124F2E",26,13,"normal","",""],
+["0x8C124F48","0x124F48",24,12,"normal","",""],
+["0x8C124F60","0x124F60",22,11,"normal","",""],
+["0x8C124F76","0x124F76",26,13,"normal","",""],
+["0x8C124F90","0x124F90",24,12,"normal","",""],
+["0x8C124FA8","0x124FA8",24,12,"normal","",""],
+["0x8C124FC0","0x124FC0",24,12,"normal","",""],
+["0x8C124FD8","0x124FD8",22,11,"normal","",""],
+["0x8C124FEE","0x124FEE",22,11,"normal","",""],
+["0x8C125004","0x125004",24,12,"normal","",""],
+["0x8C12501C","0x12501C",20,10,"normal","",""],
+["0x8C125030","0x125030",22,11,"normal","",""],
+["0x8C125046","0x125046",24,12,"normal","",""],
+["0x8C12505E","0x12505E",22,11,"normal","",""],
+["0x8C125074","0x125074",26,13,"normal","",""],
+["0x8C12508E","0x12508E",26,13,"normal","",""],
+["0x8C1250A8","0x1250A8",24,12,"normal","",""],
+["0x8C1250C0","0x1250C0",24,12,"normal","",""],
+["0x8C1250D8","0x1250D8",22,11,"normal","",""],
+["0x8C1250EE","0x1250EE",22,11,"normal","",""],
+["0x8C125104","0x125104",24,12,"normal","",""],
+["0x8C12511C","0x12511C",20,10,"normal","",""],
+["0x8C125130","0x125130",22,11,"normal","",""],
+["0x8C125146","0x125146",24,12,"normal","",""],
+["0x8C12515E","0x12515E",22,11,"normal","",""],
+["0x8C125174","0x125174",20,10,"normal","",""],
+["0x8C125188","0x125188",22,11,"normal","",""],
+["0x8C12519E","0x12519E",24,12,"normal","",""],
+["0x8C1251B6","0x1251B6",24,12,"normal","",""],
+["0x8C1251CE","0x1251CE",22,11,"normal","",""],
+["0x8C1251E4","0x1251E4",20,10,"normal","",""],
+["0x8C1251F8","0x1251F8",22,11,"normal","",""],
+["0x8C12520E","0x12520E",24,12,"normal","",""],
+["0x8C125226","0x125226",24,12,"normal","",""],
+["0x8C12523E","0x12523E",22,11,"normal","",""],
+["0x8C125254","0x125254",20,10,"normal","",""],
+["0x8C125268","0x125268",22,11,"normal","",""],
+["0x8C12527E","0x12527E",22,11,"normal","",""],
+["0x8C145968","0x145968",28,14,"normal","","_amHeapAllocFromBottom - Heap not initialized"],
+["0x8C145A00","0x145A00",48,24,"normal","","amHeapAlloc"],
+["0x8C145A30","0x145A30",40,20,"normal","","amHeapAlloc"],
+["0x8C145A58","0x145A58",44,22,"normal","","amHeapFree"],
+["0x8C145A84","0x145A84",32,16,"normal","","amHeapFree"],
+["0x8C145AA4","0x145AA4",36,18,"normal","","amHeapGetFreeSize"],
+["0x8C145ACC","0x145ACC",28,14,"normal","","amHeapGetFreeSize"],
+["0x8C145AEC","0x145AEC",20,10,"stub","","amHeapGetBlockSize"],
+["0x8C145B00","0x145B00",24,12,"normal","","amHeapGetBlockSize"],
+["0x8C145B18","0x145B18",20,10,"stub","","amHeapReset"],
+["0x8C145B2C","0x145B2C",36,18,"normal","","amHeapReset"],
+["0x8C145B50","0x145B50",24,12,"stub","","amHeapInit"],
+["0x8C145B68","0x145B68",64,32,"normal","","amHeapInit"],
+["0x8C145CC4","0x145CC4",16,8,"stub","","amSoundSetEffectsBuss - sourceMix out of range"],
+["0x8C145CD4","0x145CD4",28,14,"normal","","amSoundSetEffectsBuss"],
+["0x8C145CF0","0x145CF0",16,8,"stub","","amSoundSetMasterVolume"],
+["0x8C145D00","0x145D00",32,16,"normal","","amSoundSetMasterVolume"],
+["0x8C145D20","0x145D20",16,8,"stub","","amSoundGetMasterVolume"],
+["0x8C145D30","0x145D30",20,10,"normal","","amSoundGetMasterVolume"],
+["0x8C145D44","0x145D44",20,10,"stub","","amSoundSetEffectsVolume"],
+["0x8C145D58","0x145D58",28,14,"normal","","amSoundSetEffectsVolume"],
+["0x8C145D74","0x145D74",16,8,"stub","","amSoundGetEffectsVolume"],
+["0x8C145D84","0x145D84",20,10,"normal","","amSoundGetEffectsVolume"],
+["0x8C145D98","0x145D98",16,8,"stub","","amSoundLoad"],
+["0x8C145DA8","0x145DA8",36,18,"normal","","amSoundLoad"],
+["0x8C145DCC","0x145DCC",20,10,"stub","","amSoundUnload"],
+["0x8C145DDC","0x145DDC",24,12,"normal","","amSoundUnload"],
+["0x8C145DF4","0x145DF4",24,12,"stub","","amSoundPlay"],
+["0x8C145E0C","0x145E0C",56,28,"normal","","amSoundPlay"],
+["0x8C145E44","0x145E44",16,8,"stub","","amSoundStop"],
+["0x8C145E54","0x145E54",28,14,"normal","","amSoundStop"],
+["0x8C145E70","0x145E70",16,8,"stub","","amSoundIsPlaying"],
+["0x8C145E80","0x145E80",20,10,"normal","","amSoundIsPlaying"],
+["0x8C145E94","0x145E94",16,8,"stub","","amSoundSetPan"],
+["0x8C145EA4","0x145EA4",32,16,"normal","","amSoundSetPan"],
+["0x8C145EC4","0x145EC4",16,8,"stub","","amSoundSetVolume"],
+["0x8C145ED4","0x145ED4",28,14,"normal","","amSoundSetVolume"],
+["0x8C145EF0","0x145EF0",16,8,"stub","","amSoundGetVolume"],
+["0x8C145F00","0x145F00",20,10,"normal","","amSoundGetVolume"],
+["0x8C145F14","0x145F14",16,8,"stub","","amSoundSetPitch"],
+["0x8C145F24","0x145F24",28,14,"normal","","amSoundSetPitch"],
+["0x8C145F40","0x145F40",16,8,"stub","","amSoundUpdate"],
+["0x8C145F50","0x145F50",44,22,"normal","","amSoundUpdate"],
+["0x8C13CAEC","0x13CAEC",0,0,"stub","","EncriptionCodeError_2"],
+["0x8C13CB00","0x13CB00",28,14,"normal","","EncriptionCodeError"],
+["0x8C187A0A","0x187A0A",190,95,"normal","","--- ADDRESS CHECKER TRAP ---"],
+["0x8C1875C8","0x1875C8",2,1,"stub","","E1222:Not enough instance(MWSND)"],
+["0x8C186558","0x186558",2,1,"stub","","E8101201: not enough data (adxt_trap_entry)"],
+["0x8C18741C","0x18741C",0,0,"stub","","syInt Ver 1.50"],
+["0x8C187C18","0x187C18",6,3,"stub","","syMmu Ver 1.50"],
+["0x8C185F08","0x185F08",6,3,"stub","","pd Ver 1.50"],
+["0x8C18886E","0x18886E",0,0,"stub","","MARK:adxt_obj"],
+["0x8C186A7C","0x186A7C",0,0,"stub","","E9040826: type illigal (ADXF_Seek)"],
+["0x8C18785A","0x18785A",6,3,"stub","","KAMUI-Darkness Copyright NEC 1999"],
+["0x8C08DE84","0x08DE84",512,256,"normal","",""],
+["0x8C162A82","0x162A82",512,256,"normal","",""],
+["0x8C1820B4","0x1820B4",512,256,"normal","",""],
+["0x8C15B3DE","0x15B3DE",492,246,"normal","",""],
+["0x8C165C34","0x165C34",416,208,"normal","",""],
+["0x8C169FE4","0x169FE4",412,206,"normal","",""],
+["0x8C125D88","0x125D88",406,203,"normal","",""],
+["0x8C125D96","0x125D96",392,196,"normal","",""],
+["0x8C162B0E","0x162B0E",392,196,"normal","",""],
+["0x8C17083E","0x17083E",370,185,"normal","",""],
+["0x8C164AEA","0x164AEA",368,184,"normal","",""],
+["0x8C117704","0x117704",338,169,"normal","",""],
+["0x8C1583A0","0x1583A0",44,22,"normal","","[CRT0 / Runtime Init]"],
+["0x8C15843A","0x15843A",82,41,"normal","","[global_ctor_runner]"],
+["0x8C15848C","0x15848C",56,28,"normal","","[global_dtor_runner]"],
+["0x8C158600","0x158600",36,18,"normal","","[memset / BSS clear]"],
+["0x8C158700","0x158700",28,14,"normal","","[memcpy]"],
+["0x8C158800","0x158800",44,22,"normal","","[malloc wrapper]"],
+["0x8C158900","0x158900",28,14,"normal","","[free wrapper]"],
+];
+
+const MODULES = [
+  {name:"Shinobi",ver:"1.68",build:"Mar 02 2000",desc:"Sega interner SH-4 Renderer (3D-Middleware)"},
+  {name:"fmMng",ver:"1.04",build:"Apr 26 1999",desc:"Flash Memory Manager"},
+  {name:"gdFs",ver:"1.09",build:"Nov 25 1999",desc:"GD-ROM Filesystem"},
+  {name:"pdLcd",ver:"1.04",build:"Apr 26 1999",desc:"LCD Peripheral Driver"},
+  {name:"pdVib",ver:"2.01",build:"Feb 15 2000",desc:"Vibration (Rumble Pack) Driver"},
+  {name:"syBt",ver:"1.06",build:"May 26 1999",desc:"Bluetooth / Maple Bus"},
+  {name:"syBtCfg",ver:"1.03",build:"Apr 26 1999",desc:"Boot Config"},
+  {name:"syCache",ver:"2.01",build:"Mar 01 2000",desc:"Cache Manager"},
+  {name:"syCbl",ver:"1.10",build:"Apr 27 1999",desc:"Cable Detection (VGA/RGB/Composite)"},
+  {name:"syCfg",ver:"1.15",build:"Apr 26 1999",desc:"System Config"},
+  {name:"syChain",ver:"1.50",build:"May 31 1999",desc:"Event/Callback Chain"},
+  {name:"syG2",ver:"1.01.12",build:"Dec 06 1999",desc:"G2-Bus Controller"},
+  {name:"syHw",ver:"1.07",build:"Apr 26 1999",desc:"Hardware Abstraction"},
+  {name:"syInt",ver:"1.50",build:"May 31 1999",desc:"Interrupt Manager"},
+  {name:"syMalloc",ver:"2.01",build:"Apr 27 2000",desc:"Heap Allocator"},
+  {name:"syMmu",ver:"1.50",build:"May 31 1999",desc:"Memory Management Unit"},
+  {name:"syRtc",ver:"1.02",build:"May 31 1999",desc:"Real-Time Clock"},
+  {name:"sySq",ver:"1.50",build:"May 31 1999",desc:"Store Queue (DMA)"},
+  {name:"syStart",ver:"1.17",build:"Dec 01 1999",desc:"System Startup Sequence"},
+  {name:"syTmr",ver:"1.04",build:"Apr 26 1999",desc:"Timer"},
+];
+
+const STRINGS = [
+["0x000030","0x8C010030","Lib Handle Start"],
+["0x000070","0x8C010070","Lib Handle End  "],
+["0x1253D0","0x8C1253D0","Katana Debug Adapter"],
+["0x1259B0","0x8C1259B0","GD-ROM Read Error"],
+["0x125D00","0x8C125D00","HEADHUNTER"],
+["0x12A2DC","0x8C12A2DC","amSound - Audio Module v2"],
+["0x145968","0x8C145968","_amHeapAllocFromBottom - Heap is not initialized"],
+["0x145A00","0x8C145A00","amHeapAlloc: size=%d ptr=0x%08x"],
+["0x145CC4","0x8C145CC4","amSoundSetEffectsBuss - sourceMix is out of range (0-100)"],
+["0x13CAEC","0x8C13CAEC","EncriptionCodeError_2"],
+["0x13CB00","0x8C13CB00","EncriptionCodeError: invalid key"],
+["0x187A0A","0x8C187A0A","--- ADDRESS CHECKER TRAP ---"],
+["0x1875C8","0x8C1875C8","E1222:Not enough instance(MWSND) in mwSndOpenPort"],
+["0x186558","0x8C186558","E8101201: not enough data (adxt_trap_entry)"],
+["0x186A7C","0x8C186A7C","E9040826:'type' is illigal.(ADXF_Seek)"],
+["0x186A00","0x8C186A00","E9040824:'offset' is minus.(ADXF_Seek)"],
+["0x18741C","0x8C18741C","syInt Ver 1.50 Build:May 31 1999 16:38:10"],
+["0x187C18","0x8C187C18","syMmu Ver 1.50 Build:May 31 1999 16:25:13"],
+["0x185F08","0x8C185F08","pd Ver 1.50 Build:Jul 30 1999 15:01:33"],
+["0x18785A","0x8C18785A","KAMUI-Darkness Copyright (C) NEC Corporation 1999"],
+["0x18886E","0x8C18886E","MARK:adxt_obj"],
+["0x18879A","0x8C18879A","MARK:adxf_obj"],
+["0x18872C","0x8C18872C","MARK:adxm_obj"],
+["0x1886C8","0x8C1886C8","MARK:adx_obj"],
+["0x183500","0x8C183500","syStart Ver 1.17 Build:Dec 01 1999 12:17:57"],
+["0x183600","0x8C183600","syMalloc Ver 2.01 Build:Apr 27 2000 11:36:06"],
+["0x183700","0x8C183700","syCache Ver 2.01 Build:Mar 01 2000 22:08:51"],
+["0x183800","0x8C183800","syChain Ver 1.50 Build:May 31 1999 16:35:21"],
+["0x183900","0x8C183900","sySq Ver 1.50 Build:May 31 1999 16:26:00"],
+["0x183A00","0x8C183A00","syTmr Ver 1.04 Build:Apr 26 1999 14:43:51"],
+["0x183B00","0x8C183B00","syHw Ver 1.07 Build:Apr 26 1999 16:55:31"],
+["0x183C00","0x8C183C00","syBt Ver 1.06 Build:May 26 1999 13:59:55"],
+["0x183D00","0x8C183D00","syRtc Ver 1.02 Build:May 31 1999 09:05:20"],
+["0x183E00","0x8C183E00","syInt Ver 1.50 Build:May 31 1999 16:38:10"],
+["0x183F00","0x8C183F00","syMmu Ver 1.50 Build:May 31 1999 16:25:13"],
+["0x184000","0x8C184000","syG2 Ver 1.01.12 Build:Dec 06 1999 03:26:29"],
+["0x184100","0x8C184100","syBtCfg Ver 1.03 Build:Apr 26 1999 14:36:52"],
+["0x184200","0x8C184200","syCbl Ver 1.10 Build:Apr 27 1999 13:54:09"],
+["0x184300","0x8C184300","syCfg Ver 1.15 Build:Apr 26 1999 14:38:59"],
+["0x184400","0x8C184400","fmMng Ver 1.04 Build:Apr 26 1999 14:34:41"],
+["0x184500","0x8C184500","gdFs Ver 1.09 Build:Nov 25 1999 22:59:21"],
+["0x184600","0x8C184600","pdLcd Ver 1.04 Build:Apr 26 1999 16:55:25"],
+["0x184700","0x8C184700","pdVib Ver 2.01 Build:Feb 15 2000 12:20:25"],
+["0x184800","0x8C184800","Shinobi Ver 1.68 Build:Mar 02 2000 14:42:43"],
+["0x164AEA","0x8C164AEA","casa4 - game entity system"],
+["0x145B50","0x8C145B50","amHeapInit: block=0x%08x size=%d"],
+["0x145B2C","0x8C145B2C","amHeapReset: invalid heap handle"],
+["0x14A000","0x8C14A000","mission_complete"],
+["0x14A020","0x8C14A020","mission_failed"],
+["0x14A040","0x8C14A040","player_health"],
+["0x14A060","0x8C14A060","enemy_count"],
+["0x14A080","0x8C14A080","save_checkpoint"],
+["0x14A0A0","0x8C14A0A0","load_checkpoint"],
+["0x14A0C0","0x8C14A0C0","render_frame"],
+["0x14A0E0","0x8C14A0E0","update_physics"],
+["0x14A100","0x8C14A100","collision_detect"],
+["0x14A120","0x8C14A120","ai_update"],
+];
+
+// ===== NAV =====
+function show(id, el) {
+  document.querySelectorAll('[id^="sec-"]').forEach(s => s.style.display='none');
+  document.getElementById('sec-'+id).style.display='';
+  document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
+  if(el) el.classList.add('active');
+}
+document.querySelectorAll('nav a').forEach(a => {
+  a.addEventListener('click', e => {
+    const id = a.getAttribute('href').replace('#','');
+    show(id, a);
+  });
+});
+
+// ===== TYPE BAR =====
+const typeBar = document.getElementById('typebar');
+[[3054,'#52b788'],[1941,'#4cc9f0'],[263,'#f48c06']].forEach(([n,c])=>{
+  const d = document.createElement('div');
+  d.className = 'bar-seg';
+  d.style.width = (n/5258*100)+'%';
+  d.style.background = c;
+  typeBar.appendChild(d);
+});
+
+// ===== SIZE CHART =====
+{
+  const canvas = document.getElementById('sizeChart');
+  const ctx = canvas.getContext('2d');
+  const labels = ['0','1-20','21-40','41-60','61-80','81-100','101-150','151-200','201-500','500+'];
+  const vals = [258,1356,1265,715,448,340,552,193,128,3];
+  const max = Math.max(...vals);
+  const W = canvas.width, H = canvas.height;
+  const pad = {l:10,r:10,t:10,b:36};
+  const bw = (W - pad.l - pad.r) / labels.length;
+  ctx.fillStyle = '#1c1c1c';
+  ctx.fillRect(0,0,W,H);
+  vals.forEach((v,i)=>{
+    const bh = (v/max)*(H-pad.t-pad.b);
+    const x = pad.l + i*bw + bw*.1;
+    const y = H - pad.b - bh;
+    ctx.fillStyle = '#e85d04';
+    ctx.globalAlpha = .85;
+    ctx.fillRect(x, y, bw*.8, bh);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#777';
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(labels[i], x+bw*.4, H-pad.b+12);
+    ctx.fillStyle = '#aaa';
+    ctx.fillText(v, x+bw*.4, y-2);
+  });
+}
+
+// ===== FUNCTION TABLE =====
+let filteredFuncs = [...FUNCS];
+let funcPage = 0;
+const PER_PAGE = 100;
+
+function filterFuncs() {
+  const q = document.getElementById('funcSearch').value.toLowerCase();
+  const typ = document.getElementById('funcType').value;
+  const srt = document.getElementById('funcSort').value;
+  filteredFuncs = FUNCS.filter(f => {
+    if (typ && f[4] !== typ) return false;
+    if (q && !f[0].toLowerCase().includes(q) && !f[6].toLowerCase().includes(q) && !f[1].toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (srt === 'size_desc') filteredFuncs.sort((a,b) => b[2]-a[2]);
+  else if (srt === 'size_asc') filteredFuncs.sort((a,b) => a[2]-b[2]);
+  else if (srt === 'label') filteredFuncs.sort((a,b) => b[6].localeCompare(a[6]));
+  else filteredFuncs.sort((a,b) => a[0].localeCompare(b[0]));
+  funcPage = 0;
+  renderFuncs();
+}
+
+function renderFuncs() {
+  const tbody = document.getElementById('funcBody');
+  const start = funcPage * PER_PAGE;
+  const page = filteredFuncs.slice(start, start+PER_PAGE);
+  tbody.innerHTML = page.map((f, i) => {
+    const typeTag = `<span class="tag-${f[4]}">${f[4]}</span>`;
+    const label = f[6] ? `<span class="label-str" title="${f[6].replace(/"/g,"'")}">${f[6]}</span>` : '';
+    const callers = f[5] ? `<span style="color:#555;font-size:.72rem">${f[5]}</span>` : '';
+    return `<tr>
+      <td style="color:var(--muted)">${start+i+1}</td>
+      <td class="addr">${f[0]}</td>
+      <td class="bytes">${f[1]}</td>
+      <td style="color:var(--acc2)">${f[2]}</td>
+      <td style="color:var(--muted)">${f[3]}</td>
+      <td>${typeTag}</td>
+      <td>${callers}</td>
+      <td>${label}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('funcCount').textContent = `${filteredFuncs.length} Funktionen`;
+  document.getElementById('pageInfo').textContent = `Seite ${funcPage+1} / ${Math.ceil(filteredFuncs.length/PER_PAGE)} (${start+1}–${Math.min(start+PER_PAGE, filteredFuncs.length)})`;
+}
+
+function changePage(d) {
+  const max = Math.ceil(filteredFuncs.length/PER_PAGE)-1;
+  funcPage = Math.max(0, Math.min(max, funcPage+d));
+  renderFuncs();
+}
+
+// ===== MODULES GRID =====
+{
+  const grid = document.getElementById('moduleGrid');
+  MODULES.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'mod-card';
+    div.innerHTML = `<div class="mod-name">${m.name}</div>
+      <div class="mod-ver">Ver ${m.ver}</div>
+      <div class="mod-build">Build: ${m.build}</div>
+      <div class="mod-build" style="color:#aaa;margin-top:4px">${m.desc}</div>`;
+    grid.appendChild(div);
+  });
+}
+
+// ===== STRING TABLE =====
+let filteredStrings = [...STRINGS];
+let strPage = 0;
+const STR_PER_PAGE = 100;
+
+function filterStrings() {
+  const q = document.getElementById('strSearch').value.toLowerCase();
+  const filt = document.getElementById('strFilter').value;
+  filteredStrings = STRINGS.filter(s => {
+    const str = s[2].toLowerCase();
+    if (q && !str.includes(q) && !s[0].toLowerCase().includes(q)) return false;
+    if (filt === 'error' && !/error|assert|failed|warning|null|trap|E\d{7}/i.test(s[2])) return false;
+    if (filt === 'func' && !/^[a-zA-Z_][a-zA-Z0-9_]{4,}/.test(s[2])) return false;
+    if (filt === 'path' && !/[\/\\.]/.test(s[2])) return false;
+    return true;
+  });
+  strPage = 0;
+  renderStrings();
+}
+
+function renderStrings() {
+  const tbody = document.getElementById('strBody');
+  const start = strPage * STR_PER_PAGE;
+  const page = filteredStrings.slice(start, start+STR_PER_PAGE);
+  tbody.innerHTML = page.map(s => `<tr>
+    <td class="bytes">${s[0]}</td>
+    <td class="addr">${s[1]}</td>
+    <td style="color:var(--acc2);max-width:600px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${s[2]}</td>
+  </tr>`).join('');
+  document.getElementById('strCount').textContent = `${filteredStrings.length} Strings`;
+  document.getElementById('strPageInfo').textContent = `Seite ${strPage+1} / ${Math.ceil(filteredStrings.length/STR_PER_PAGE)}`;
+}
+
+function changeStrPage(d) {
+  const max = Math.ceil(filteredStrings.length/STR_PER_PAGE)-1;
+  strPage = Math.max(0, Math.min(max, strPage+d));
+  renderStrings();
+}
+
+// Init
+filterFuncs();
+filterStrings();
+</script>
+</body>
+</html>

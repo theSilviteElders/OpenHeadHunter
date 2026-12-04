@@ -1,0 +1,60 @@
+/* rumble.c -- see rumble.h.  ROM, todo.md (1164):
+ *
+ *   FUN_8c1154c0(p, d)   if (enabled && (|p| > |pending| || expired))
+ *                          pending = base + p; expiry = d*15>>1; dur = d
+ *   FUN_8c115414         per frame: pending -> FUN_8c1153a8 =
+ *                          _pdVibMxSetStopTime(port, d) + _pdVibMxStart
+ *                          {unit 1, flag 1, power, freq 0x14, inc 0};
+ *                          expired -> _pdVibMxStart(base) (base 0x8c152504
+ *                          has no writer: 0)
+ *   enabled              DAT_8c15250c, FUN_8c115560/574, the VIBRATION row
+ *
+ * SDL_GameControllerRumble carries its own duration, so the per-frame tick
+ * is not needed: a request starts the motor for d*250 ms at |p|/7. */
+#include "rumble.h"
+#include "config.h"
+
+#include <SDL2/SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static int g_enabled = -1;      /* -1 = take opt_vibration on first use */
+static int g_power;             /* |power| of the running request */
+static Uint32 g_until;          /* SDL ticks when it expires */
+
+void rumble_set_enabled(int on) { g_enabled = on ? 1 : 0; if (!on) g_power = 0; }
+int  rumble_enabled(void)
+{
+    if (g_enabled < 0) g_enabled = g_config.opt_vibration ? 1 : 0;
+    return g_enabled;
+}
+
+static SDL_GameController *first_pad(void)
+{
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (!SDL_IsGameController(i)) continue;
+        SDL_GameController *c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+        if (c) return c;        /* only pads the game itself has opened */
+    }
+    return NULL;
+}
+
+void rumble_request(int power, int duration)
+{
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_RUMBLE_TRACE") ? 1 : 0;
+    if (!rumble_enabled() || duration <= 0) return;
+    int a = abs(power);
+    if (a > 7) a = 7;                                   /* the pack's range */
+    Uint32 now = SDL_GetTicks();
+    int expired = (int)(now - g_until) >= 0;
+    if (!(a > g_power || expired)) return;
+    g_power = a;
+    Uint32 ms = (Uint32)duration * 250u;
+    g_until = now + ms;
+    Uint16 lvl = (Uint16)(a * 0xffff / 7);
+    SDL_GameController *c = first_pad();
+    int ok = c ? SDL_GameControllerRumble(c, lvl, lvl, ms) : -1;
+    if (tr) fprintf(stderr, "[rumble] Staerke %d (Anfrage %d), %u ms, Pad %s%s\n",
+                    a, power, ms, c ? "ja" : "nein", c ? (ok == 0 ? "" : " (ohne Motor)") : "");
+}

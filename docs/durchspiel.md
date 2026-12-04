@@ -20,7 +20,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 7 | 32 | LEILA_OFFICE | Büro (Hub) | ✔ | – | S14/21/26/31/36/47_FA, VrMenu | ✔ kopflos: Black_Guardian/Dispenser → S21_FA, ActionObject → S14_FA, VrMenu | offen |
 | 8 | 54 | S21_FA | Motorrad | ✔ | – | S21_AP_OUT, S22_GS, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 105 → S22_GS, Zone 104 → S27_HQ_1 (Halt + Knopf) | offen |
 | 9 | 53 | S21_AP_OUT | Motorrad (Ankunft) | ✔ | – | S21_FA | ✔ kopflos: Tor Zone 161 → S21_FA | offen |
-| 10 | 12 | S22_GS | zu Fuß | ✔ | Tod (Bild ≈ 3860, ≈ 64 s; auch im Kontrollarm von (1512)–(1515) bei ≈ 65 s, vgl. (1399)) | S23_MOVIE | ✔ kopflos (1439): Amco-Keycard (ITEM 6, Objekt 425) in Zone 203 aufheben, Meldung bestätigen → S23_MOVIE → S26_FA | offen |
+| 10 | 12 | S22_GS | zu Fuß | ✔ | Tod (Bild ≈ 3710, ≈ 62 s, mit Feuertakt (1525); vgl. (1399)) | S23_MOVIE | ✔ kopflos (1439): Amco-Keycard (ITEM 6, Objekt 425) in Zone 203 aufheben, Meldung bestätigen → S23_MOVIE → S26_FA | offen |
 | 11 | 55 | S23_MOVIE | Film/Szene | ✔ | – | S26_FA | ✔ kopflos | ✔ Film ohne Spielteil, Übergang kopflos bestätigt (2026-12-03) |
 | 12 | 57 | S26_FA | Motorrad | ✔ | – | S26_AP_OUT, S27_HQ_1, LEILA_Office | ✔ kopflos: Zone 104 → S27_HQ_1 | offen |
 | 13 | 56 | S26_AP_OUT | Motorrad (Ankunft) | ✔ | – | S26_FA | ✔ kopflos: Tor Zone 161 → S26_FA | offen |
@@ -51,7 +51,7 @@ Stand 2026-11-26, kopflose Vorprüfung (`.claude/work/durchspiel.sh`: 90 s je Ar
 | 38 | 68 | S47_AP_OUT | Motorrad (Ankunft) | ✔ | – | S47_FA | ✔ kopflos: Tor Zone 161 → S47_FA | offen |
 | 39 | 25 | S47_FA | Motorrad | ✔ | – | S48_HQ_1, S47_AP_OUT, LEILA_Office | ✔ kopflos: Zone 104 → S48_HQ_1 (nur mit Flagge 134:13) | offen |
 | 40 | 26 | S48_HQ_1 | zu Fuß | ✔ | – | S48_HQ_4 | ✔ kopflos (1441): DYNO 8 ActionObject (Objekt 210, Blick 180°) mit (96,35) → S48_HQ_4; die Flagge setzt DYNO 7 E3_HQ_1_Spak nach Ja/Nein (API[470]) | offen |
-| 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
+| 41 | 29 | S48_HQ_4 | zu Fuß | ✔ | Tod (Bild 879 ≈ 15 s, Feuertakt (1525); Wachen mit Profil 1,0 feuern schnell) | S48_HQ_3 | ✔ kopflos: Tür 02 → S48_HQ_3 | offen |
 | 42 | 28 | S48_HQ_3 | zu Fuß | ✔ | – | S48_HQ_2, S48_HQ_4, S50_51_MOVIE | ✔ kopflos: Aufzug (Objekt 566) → S48_HQ_2, nur mit Flagge (96,36) | offen |
 | 43 | 27 | S48_HQ_2 | zu Fuß | ✔ | – | S48_HQ_3 | ✔ kopflos (1443): Aufzugsschalter DYNO 4 (Objekt 972) mit (96,36), Stockwerksmenü Antwort 3 (`HH_IMODE_KEYS="....u....u....c"`) → S48_HQ_3; A20 ist die DYNO-Kennung, kein Spielstand | offen |
 | 44 | 70 | S50_51_MOVIE | Film/Szene | ✔ | – | S52_FA | ✔ kopflos (≈ 165 s) | ✔ Film ohne Spielteil, Übergang kopflos bestätigt (2026-12-03) |

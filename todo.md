@@ -75879,3 +75879,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - MALL_SHOP: 42/42, Tod 3414/3414.
 - **Offen (live):** Landet Jack im Original auch direkt bei den Wachen von MALL_MF ((1512)/(1519))?
 - Regression 11/15/27: err=0.
+- **Nachtrag (1533), Klang:** Der Rückruf spielt nach dem Treffer 0x8c01b3bc..0x8c01b3f8 `FUN_8c0d6462(Gruppe 33 = G_8c240108, Platz 0 = „Misc\PunchGun“, Heldenlage ctx+0x50, Lautstärke clamp(2·frand + 0,2 − 1, 0, 1), 0, 1000)`. Die Lautstärke ist zufällig, bei etwa 40 % der Hiebe 0.
+  - Gebaut über `pos_audio_emitter_start`, mit dem Hieb und `HH_GUN_ATTACK_OLD` geschaltet.
+  - MALL_MF selbst führt `PUNCHGUN.ADP` nicht im Archiv (nur MALL_SHOP, MALL_SF_B, S05_LAB, ANGELA_F1 …). Dort bleibt der Hieb still, wie jeder archivfremde Klang im Port.
+  - Regression 11/15/27: err=0.

@@ -17,7 +17,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
 **Mitleser:** `.claude/work/flycast_walk/memrec.py`. Er schreibt je Spielbild eine Zeile, wenn sich ein Wert ändert, und löst Zeiger selbst auf (Gegnerfeld, Motorradobjekt).
 - `python3 .claude/work/flycast_walk/memrec.py ../dump_v2/cd1/1ST_READ.BIN <s> <datei> <preset …>`
-- Voreinstellungen: `wheelie`, `bike`, `punkte`, `tankstelle`, `karte`, `nebel`, `held`. Mit `--list` zeigt er die Felder.
+- Voreinstellungen: `wheelie`, `bike`, `punkte`, `tankstelle`, `karte`, `nebel`, `held`, neu seit 2026-12-04 `gegnerfeuer` (Wachen 0–2: Ziel, Munition, Wunsch, Zielgenauigkeit, Wartezähler +0x7c, Profil+0x1c, NG+-Zähler), `jackfeuer` (Feuerwunsch, Gewicht, Nachladen, Pistolensatz 0x8c2e1e3c+0x48) und `kamera` (Auge, Drehung, Platz, Held). Mit `--list` zeigt er die Felder.
 - Für die Kurvenhaltung gibt es weiter `bikerec_voll.py` (gleiche Spalten wie `HH_BIKE_REC` im Port).
 
 **Vorher:** Autosave sichern. Ein Spielstand je Station spart Wege; Flycast-Savestates reichen.
@@ -26,6 +26,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 |---|---|---|---|---|
 | 1 | S05_LAB, Laborgang | ~~5 s neben einem Pistolengegner stehen~~ | `held` | **gemessen (1523), gebaut (1525):** Original 0,6–1,1 s je Schuss; Port jetzt 0,67–0,97 s. Bitte im Port gegenfühlen. Offen: NG+-Zähler 0x8c238738 |
 | 1 | S05_LAB | Fluchtkorridor ansehen, 2 Bilder | – | Alarmpuls rot/türkis (1357) |
+| 1 | S05_LAB | Neben der ersten Wache 10 s stehen, dann mit R hämmern | `gegnerfeuer`, `jackfeuer` | Profilwert +0x1c / NG+ für (1525); Jacks eigene Feuerrate (1415) |
 | 1 | S05_LAB | Steuerkreuz drücken, 1 Bild; R mit Ziel, 1 Bild | – | Schnellauswahl (1477), Zielkamera mit Ziel: Jack links im Bild? (1491) |
 | 1 | S05_LAB | ~~Seitlich zur Kamera stehen, X drücken; R drücken und loslassen~~ | `held` | **erledigt (1523):** Übergänge 5–6 Bilder, „weich“; wie im Port |
 | 1 | S05_LAB | ~~Gegner aufschalten (R), Gegner fällt~~ | – | **erledigt (1523):** Kamera bleibt „in ähnlicher Position“, Jack links vom Gegner wie im Port |

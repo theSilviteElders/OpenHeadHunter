@@ -12839,7 +12839,18 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         }
         return 20;
     }
-    case 0x06: return 30;                      /* Reload */
+    case 0x06: {                               /* Reload */
+        /* (1534) FUN_8c0ddfdc: ai+0x164 = the magazine size from the weapon
+         * row (ai+0x160 * 0x1c + ai+0x1ac), done at once (returns 1).  The
+         * port waited 30 ticks and refilled nothing.  HH_SUBGOAL_RELOAD_OLD=1 = alt. */
+        static int rold = -1;
+        if (rold < 0) { const char *v = getenv("HH_SUBGOAL_RELOAD_OLD"); rold = (v && v[0] == '1'); }
+        if (rold) return 30;
+        e->ammo = asb_enemy_magazine(e); e->mag_drawn = 1;
+        if (getenv("HH_ENEMY_RELOAD_TRACE"))
+            fprintf(stderr, "[asb] enemy %d Teilziel Reload: Magazin sofort voll (%d)\n", c->idx, e->ammo);
+        return 0;
+    }
     case 0x07: {                               /* UnReady (0) / Ready Weapon: FUN_8c0e06a8's argument */
         int ready = na >= 1 && a[0] != 0;
         e->target_latch = ready;               /* (1512) FUN_8c0ddcb8(e, arg): +0x320 = arg */

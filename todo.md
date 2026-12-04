@@ -75762,3 +75762,5 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Bildfolge (`HH_SHOT=640:… HH_SHOT_COUNT=60`, Jack geht per `HH_USE_GOTO=600:353:250` zum Kamin): größter Helligkeitssprung zwischen Folgebildern 0,9 Stufen, mit und ohne `HH_SHADOW_OFF=1`.
   - (1517) (Nahebene 1,0) könnte die Ursache bereits behoben haben, falls es Z-Fighting war.
 - Nächster Schritt: In einer Port-Sitzung zeigen lassen, **wann** es flackert (Kameradrehung? bestimmter Blickwinkel?). Notiz: `HH_SHOT` (nicht `HH_SHOT_AT`) unterstützt `HH_SHOT_COUNT`.
+- **Nachtrag (1523), Schatten Villa:** Port-Kamera per `HH_CAM_AT` hinter Jack gesetzt. Die Blickrichtung passt mit Vorwärts = (−sin, −cos) der DC-Gier. Im **Original ist am Standort kein Schatten unter Jack sichtbar** (Holzboden, Vergrößerung der Füße).
+  - Ein belastbarer Pixelvergleich braucht die exakte Kamera des Originals. Beim nächsten Mal mitschneiden: Auge `P(0x8c148848)+0x9c/a0/a4`, Drehung `+0x90/94`. Dann (1462) entscheiden.

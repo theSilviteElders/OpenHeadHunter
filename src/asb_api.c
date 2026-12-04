@@ -10922,6 +10922,14 @@ static int asb_enemy_reload_gate(int i, AsbEnemySpawn *e, GameObject *o)
 {
     if (!asb_enemy_reload_on()) return 0;
     if (!e->mag_drawn) { e->mag_drawn = 1; e->ammo = asb_enemy_magazine(e); }
+    if (e->ai_override[2] && !e->reload_on) {
+        /* (1528) FUN_8c0ddda4's head: enemy+0x4d1c != 0 (API[202] switch 2)
+         * refills ai+0x164 from the weapon row before every Fire -- this
+         * enemy never reloads.  HH_ENEMY_INF_AMMO_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *v = getenv("HH_ENEMY_INF_AMMO_OLD"); old = (v && v[0] == '1'); }
+        if (!old) e->ammo = asb_enemy_magazine(e);
+    }
     if (e->reload_on) return 1;
     if (asb_enemy_fire_delay_wait(e)) return 1;      /* (1525) gegner+0x7c > 0 */
     if (asb_enemy_fire_wait_on() && asb_enemy_clip_running(e)) {   /* (1508) +0xd4 still 1 */

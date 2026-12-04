@@ -75751,3 +75751,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Live (1523): 15–27 Bilder bei 25/s = **0,6–1,08 s**.
 - Offen: Ob die Wache im Spielstand des Nutzers profil+0x1c = 0,15 hatte. Die Formel passte zur Live-Messung besser mit ≈ 0,45, was New Game Plus wäre (Tag 4 + 0,15·N). Live prüfen: 0x8c238738 (NG+-Zähler) und `P(gegner+0x18)+0x1c`.
 - Regression 11/15/27: err=0.
+- **Nachtrag (1525), Untätig-Probe** (bis Bild 5500, neu / `HH_ENEMY_FIRE_DELAY_OLD=1`): S22_GS Tod 3707 / 3859; S27_HQ_3 **kein Tod** / 5935; MALL_MF 509 / 509 (MP5-Wachen ausgenommen, wie im ROM); S48_HQ_4 879 / 716.

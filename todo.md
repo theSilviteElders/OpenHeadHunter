@@ -75816,3 +75816,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - (1529) und (1530) sind damit **im Einsatz ungemessen**. Nächster Schritt: ein Level suchen, dessen Skripte das Fire-Teilziel tatsächlich stellen.
 - Regression 11/15/27: err=0.
 - **Nachtrag (1530):** Das Fire-Teilziel taucht in einem älteren Probelauf auf (`.claude/work/pk4100.txt`, 2026-11-26, E2_GASSTATION): Biker 1 bekommt „subgoal 5 'Fire'“ und schießt auf `DSO_X-mustCan.AOB`. In einem untätigen Lauf bis Bild 4500 kommt es nicht vor (0×, beide Arme 16 Schüsse). Es braucht also den damaligen Aufbau (Dosenszene). Das ist der Messort für (1529)/(1530).
+- **Nachtrag 2 (1530), offen:** Das Zielschießen der Eröffnung von S22_GS ((652)/(654): `Target_Practice`-Biker schießen auf die Dosen, Fire-Teilziel) läuft im untätigen Lauf bis Bild 4500 **nicht mehr** (0× „fires at OBJECT“).
+  - Gegenprobe mit allen Kontrollarmen von heute ((1508)–(1515), (1525), (1529), (1530)) zeigt ebenfalls 0×. Ursache sind also nicht die Feuer-Änderungen; der Bruch liegt zwischen 2026-11-26 (`pk4100.txt`: Biker 1 trifft `DSO_X-mustCan`) und heute.
+  - Auffällig in der Teilziel-Folge: Gegner 4 reagiert neu früh auf Jack (Reaction, Quick Turn Towards hero) und schießt auf ihn (1318 Einheiten). Gegner 2/7 reagierten früher.
+  - Nächster Schritt: Commits seit 2026-11-26 halbieren (Jack-Startlage? Wahrnehmung?) und mit „fires at OBJECT“ als Kriterium messen.

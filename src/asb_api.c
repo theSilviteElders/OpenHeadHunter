@@ -19569,7 +19569,23 @@ static void asb_focus_enter_step(int n)
                 int ps = asb_get_player_slot();
                 if (io && (ps < 0 || io != asb_resolve_obj(ps))) {
                     io->flags &= ~OBJ_FLAG_VISIBLE;
-                    agd_item_mark_taken(g_focus_items[i]);       /* (1519) port rule (1521) */
+                    agd_item_mark_taken(g_focus_items[i]);       /* (1519) port rule (1521), off since (1527) */
+                    {   /* (1527) 0x8c0a72a0..0x8c0a72de (FUN_8c0a711c): every look-at
+                         * point lying byte-exactly on the item's position loses its
+                         * enable flag (FUN_8c07ba18(i, 0)).  This, not API[269], puts
+                         * the arrows out -- live 2026-12-04 one frame after obj+3 = 0.
+                         * HH_LOAT_PICKUP_OLD=1 = alt. */
+                        static int lold = -1;
+                        if (lold < 0) { const char *v = getenv("HH_LOAT_PICKUP_OLD"); lold = (v && v[0] == '1'); }
+                        if (!lold)
+                            for (int k = 0; k < agd_loat_count(); k++) {
+                                const float *lp = agd_loat_pos(k);
+                                if (lp && lp[0] == io->pos[0] && lp[1] == io->pos[1] && lp[2] == io->pos[2]) {
+                                    agd_loat_set_enabled(k, 0);
+                                    fprintf(stderr, "[focus] Blickpunkt %d auf dem Gegenstand geloescht (0x8c0a72da)\n", k);
+                                }
+                            }
+                    }
                     fprintf(stderr, "[focus] Element %d: Objekt '%s' ausgeblendet (rec+8, obj+3 = 0), Bild %u\n",
                             g_focus_items[i], io->name, (unsigned)kmyGetFrameCount());
                 }

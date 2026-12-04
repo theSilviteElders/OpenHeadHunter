@@ -1098,7 +1098,13 @@ int agd_loat_verify_taken(int idx)
     for (int i = 0; i < g_item_count; i++) {
         AgdItemRecord *rec = &g_item_records[i];
         if (!item_handle_still_valid(rec)) continue;
-        if (rec->taken) continue;        /* (1519) port rule, see agd_item_mark_taken() */
+        {   /* (1519) port rule; since (1527) only with HH_LOAT_TAKEN_RULE=1 -- the
+             * ROM's pickup clears the point itself (0x8c0a72a0), and FUN_8c025e34
+             * does not look at visibility */
+            static int rule = -1;
+            if (rule < 0) { const char *v = getenv("HH_LOAT_TAKEN_RULE"); rule = (v && v[0] == '1'); }
+            if (rule && rec->taken) continue;
+        }
         const GameObject *obj = mgr->slots[rec->handle];
         if (obj->pos[0] == want[0] && obj->pos[1] == want[1] && obj->pos[2] == want[2])
             return 0;                    /* still there -- leave the flag alone */

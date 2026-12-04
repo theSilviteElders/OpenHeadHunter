@@ -75897,3 +75897,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gemessen** (untätig bis Bild 5000, Index 12/15/17/18/22/29): Kein .PPF-Block stellt Reload; nachgeladen wird über den Magazin-Weg (1075), mit 0/41/0/24/5/1 leeren Magazinen. Ohne Wirkung in diesen Läufen.
 - **Offen:** 0x0c (FUN_8c0de018, Zustandsautomat +0xd 4/5 mit Drehung) und 0x1a Dodge (Clips 39/40 statt „DODGE“) sind im Port noch Platzhalter.
 - Regression 11/15/27: err=0.
+
+## (1535) Teilziel Fall Down (0x0c) aus den .PPF-Explosionsblöcken nimmt den Richtungssturz von FUN_8c0de018; `HH_FALLDOWN_OLD`
+
+- **Korpus** (Zählung der Tag-8-Zeilen über 100 .PPF): Reload (6), Gun_Attack (20) und Dodge (26) kommen als Zeile **nie** vor, nur aus ROM-Zielcode. **Fall Down (12) steht in 95 Zeilen** in 52 Archiven, fast immer `8 12 , 0 , 1` im Block „Explosions“ mit Bedingung 0x1000000 | 8 (Died), gefolgt von Ziel 6 (Die).
+- **Port vorher:** Der Fall 0x0c spielte irgendeinen Clip mit „FALL“ im Namen für 30 Takte. Die wörtliche Richtungswahl von FUN_8c0de018 ((946): Schussrichtung +0x4bc4 gegen Blick → 9/12 bzw. 15/14) gab es nur in den Zielen 7/43.
+- **Gebaut:** Die Wahl steckt jetzt im Helfer `asb_enemy_fall_down_start()`. Ziele 7/43 und das Teilziel 0x0c nutzen ihn; Rückgabe ist die Cliplänge, `lying` = 1. Kontrollarm `HH_FALLDOWN_OLD=1`.
+- **Gemessen** (S27_HQ_3, `HH_HIT_ENEMY=300:3:2 HH_HIT_ONCE=1 HH_BLAST_TEST_DMG=400`):
+  - Neu: Gegner 3 bekommt 400 (−150 HP) und das Teilziel „Fall Down“, dann Clip 9 `NORMAL_FALL1` (34 Takte). Danach folgen Ziel 6 und „died … clip NORMAL_FALL1“.
+  - Alt: kein Richtungsclip.
+  - Mit 100 Schaden (Gegner überlebt) bleibt der Sturz aus Ziel 7/43 unverändert.
+- Regression 11/15/27: err=0.

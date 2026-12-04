@@ -1,4 +1,5 @@
 #include "game.h"
+#include "video_mode.h"   /* (1542) */
 #include "asb_vm.h"
 #include "kamui2.h"
 #include "config.h"
@@ -128,6 +129,8 @@ void game_init(void)
     config_load(config_path());
     config_apply_args();
     paths_init();
+    /* (1542) the 50/60-Hz choice: DAT_8c149f5c before anything reads it */
+    video_set_60hz(g_config.video_hz != 50);
 
     /* FUN_8c032584 -- die zehn festen Kameras, ohne die dieser Port jede
      * Anforderung von Slot 0 oder 8 absagt (todo.md 543). */

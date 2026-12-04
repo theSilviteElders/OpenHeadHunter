@@ -1,5 +1,6 @@
 /* hero_aim_pose.c -- see hero_aim_pose.h. */
 #include "hero_aim_pose.h"
+#include "video_mode.h"   /* (1542) */
 #include "hero_target.h"
 #include "weapon_table.h"
 #include "hero_weapon.h"
@@ -236,7 +237,8 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         s_height *= powf(AIM_PITCH_DECAY, g);
     }
 
-    if (s_refire > 0.0f) { s_refire -= g; if (s_refire < 0.0f) s_refire = 0.0f; }
+    /* (1542) the lock ctx+0x11c counts logic ticks: 30 or 25 a second */
+    if (s_refire > 0.0f) { s_refire -= g * (float)video_tick_rate() / 30.0f; if (s_refire < 0.0f) s_refire = 0.0f; }
     /* ctx+0x118: the fire clip runs once on the layer */
     if (s_fire_t >= 0.0f) {
         float before_t = s_fire_t;
@@ -262,9 +264,14 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
                      * Spas 33 ticks = (frames * 25/30) - 1.  HH_FIRE_LEN_OLD=1 = alt. */
                     static int lold = -1;
                     if (lold < 0) { const char *v = getenv("HH_FIRE_LEN_OLD"); lold = (v && v[0] == '1'); }
-                    int fc = lold ? c->frame_count : c->frame_count - 1;
+                    int fc = c->frame_count;
+                    /* (1542) at 50 Hz aoa_loader already hands out the second
+                     * ANIM block, the 25-Hz take ((1232): MP5 3, Spas 34 frames
+                     * @ 25 fps), so length - 1 in its own frames is the PAL rule */
+                    float rate = (float)c->fps;
+                    if (!lold) fc -= 1;
                     if (fc < 1) fc = 1;
-                    len = c->fps > 0 ? (float)fc / (float)c->fps : 0.0f;
+                    len = rate > 0.0f ? (float)fc / rate : 0.0f;
                     {   static int shown = 0;
                         if (getenv("HH_WEAPON_TRACE") && shown < 4) { shown++;
                             fprintf(stderr, "[weapon] fire clip %s: %d frames @ %.1f fps\n", n, c->frame_count, (double)c->fps); } }

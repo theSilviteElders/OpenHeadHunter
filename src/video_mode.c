@@ -1,6 +1,7 @@
 /* video_mode.c -- siehe video_mode.h. */
 
 #include "video_mode.h"
+#include "config.h"   /* (1542) g_config.video_hz */
 #include "spider_pool.h"
 
 #include <stdio.h>
@@ -18,6 +19,7 @@ void video_set_60hz(int on)
     int now = on ? 1 : 0;
     if (now == g_60hz) return;
     g_60hz = now;
+    g_config.video_hz = now ? 60 : 50;   /* (1542) remembered like the other options */
     fprintf(stderr, "[video] %d Hz (Tickrate %d)\n",
             g_60hz ? 60 : 50, video_tick_rate());
 }

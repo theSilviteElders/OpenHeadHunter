@@ -2411,7 +2411,9 @@ static int level_scene_update(float dt)
         {   /* (1415) HH_FIRE_MASH=N: Feuertaste N Bilder an, N aus (Dauerhaemmern) */
             static int fm = -1, mf = 0;
             if (fm < 0) { const char *me = getenv("HH_FIRE_MASH"); fm = me ? atoi(me) : 0; }
-            if (fm > 0) { fire_now = ((mf++ / fm) & 1) == 0; if (hero_weapon_magazine() <= 0) hero_weapon_refill_all(); }
+            static int nr = -1;   /* (1540) HH_FIRE_MASH_NOREFILL=1: das leere Magazin stehen lassen */
+            if (nr < 0) { const char *ne = getenv("HH_FIRE_MASH_NOREFILL"); nr = (ne && ne[0] == '1'); }
+            if (fm > 0) { fire_now = ((mf++ / fm) & 1) == 0; if (!nr && hero_weapon_magazine() <= 0) hero_weapon_refill_all(); }
         }
         if (hero_sim) {   /* (809) aim, fire, weapon, armour: all hero tick */
             hero_weapon_note_fire_held(fire_now && !player_death_active());     /* (804) */

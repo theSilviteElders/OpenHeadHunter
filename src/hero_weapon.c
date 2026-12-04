@@ -11,6 +11,7 @@
 #include "asb_level.h"
 #include "positional_audio.h"
 #include "quick_select.h"
+#include "kamui2.h"   /* kmyGetFrameCount: Bild in der Schussspur */
 #include "player_hp.h"
 #include "footsteps.h"
 #include "hero_crouch.h"
@@ -151,7 +152,14 @@ static int ammo_id_of(int w)
 static int ammo_id(void) { return ammo_id_of(hero_weapon_current()); }
 
 /* DAT_8c14addc (a debug gate, never set in the port) or item 0x5b held */
-static int free_ammo(void) { return inventory_count(0x5b) > 0; }
+static int free_ammo(void)
+{
+    /* HH_FREE_AMMO=1 sets the ROM's own debug gate DAT_8c14addc (probe for
+     * cadence measurements: no reserve needed) */
+    static int g = -1;
+    if (g < 0) { const char *e = getenv("HH_FREE_AMMO"); g = (e && e[0] == '1'); }
+    return g || inventory_count(0x5b) > 0;
+}
 
 void hero_weapon_new_game(void)
 {
@@ -364,8 +372,8 @@ int hero_weapon_shot_sound(const float pos[3])
     }
     if (w == 4)
         pos_audio_emitter_start("Weapons\\Mp5_Shot_Mec", pos[0], pos[1], pos[2], 200.0f, 1500.0f, 1.0f, 0, 1);
-    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d, pitch %+d\n", w, k[w],
-                         w == 4 ? " + Mp5_Shot_Mec" : "", h, pit);
+    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d, pitch %+d (Bild %u)\n", w, k[w],
+                         w == 4 ? " + Mp5_Shot_Mec" : "", h, pit, (unsigned)kmyGetFrameCount());
     return h;
 }
 

@@ -75968,3 +75968,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - `HH_FIRE_TEST=1` erzeugt in 2000 Bildern kein Fired_At. `HH_HIT_ENEMY` in HQ_3: ebenfalls kein All Search.
 - **Offen:** Warum gewinnt in der Blockauswahl (FUN_8c059bc8 / `enemy_directive.c`) nicht Shot_Goal_All bzw. Fired_At_Search (Priorität 5, Filter „alle“ bzw. Ziel 1)? Entweder ein Block mit höherer Priorität passt auch, was in den Profilzeilen nachzuzählen ist, oder die Auswahl des Ports weicht ab.
 - Regression 11/15/27: err=0.
+- **Nachtrag (1538), Blockauswahl nachgezählt** (SYNDICATEMEMBER_PATROL.PPF):
+  - Bit 64 tragen Shot_Kill_Hero (Ziel 2, Priorität 10) und Shot_Goal_All (alle, 5).
+  - Bit 0x100000 tragen Fired_At_Search (Ziel 1, 5), Fired_At_Investigate (9|10, 5) und Fired_At (alle, 5).
+  - Alle vier Gegner bemerken Jack in MALL_BAS schon vor Bild 100 und stehen dann in Ziel 2 (Priorität 8). Bit 64 trifft dort Shot_Kill_Hero; die 0x100000-Blöcke mit Priorität 5 schlagen das laufende Ziel nicht.
+  - Kein Fehler des Ports, nur eine falsche Teststellung. Für die Messung braucht es einen Gegner unter einem Ziel mit Priorität < 5 (Patrouille, FindHero) und Jack außer Sicht, z. B. `HH_BLIND_FROM=1` + `HH_POST_ENEMY=<Bild>:<Gegner>:0x100000` in FindHero. Für diesen Block war das zu knapp.

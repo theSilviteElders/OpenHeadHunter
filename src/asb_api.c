@@ -14697,7 +14697,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
     EnemyCtx ctx = { i, e, o, pl };
     static int trace = -1; static unsigned tick = 0;
     if (trace < 0) trace = getenv("HH_AI_TRACE") ? 1 : 0;
-    if (trace && i == 0) tick++;
+    if (trace) tick = (unsigned)kmyGetFrameCount();   /* (1531) was counted by enemy 0 alone */
     if (trace && (tick % 120) == 0) {
         const PpfBlock *b = e->dir.cur >= 0 ? &e->dir.profile->blocks[e->dir.cur] : NULL;
         fprintf(stderr, "[ai-trace] enemy %d at (%.0f,%.0f,%.0f) rot %.2f block '%s' step %d/%d goal %d '%s' %s frames %d walk %d(q%d) patrol %d/%d nav %d busy %d,%d,%d,%d\n",

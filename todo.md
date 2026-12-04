@@ -75883,3 +75883,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gebaut über `pos_audio_emitter_start`, mit dem Hieb und `HH_GUN_ATTACK_OLD` geschaltet.
   - MALL_MF selbst führt `PUNCHGUN.ADP` nicht im Archiv (nur MALL_SHOP, MALL_SF_B, S05_LAB, ANGELA_F1 …). Dort bleibt der Hieb still, wie jeder archivfremde Klang im Port.
   - Regression 11/15/27: err=0.
+- **Nachtrag 2 (1533):**
+  - **Aufrufer von FUN_8c0e100c:** Close_Combat (0x8c064f80, 0x8c065008) und der Push-Verteiler FUN_8c05c234 (0x8c05c57a, Teilziel 0x14 aus .PPF-Zeilen). Alle drei laufen jetzt über den Hieb.
+  - **Remove_Aim im Zweig 3** wird mit Wert 1 aufgerufen (0x8c0650c6: r6 = 1), schaltet das Zielen also EIN. Zwischen den Salven entsteht keine Pause; nichts zu bauen.
+  - **Gegenprobe** (untätig bis Bild 4000): Index 10/18/22/29/41/51 zeigen 0 Gun_Attack, Schüsse 0/197/42/10/0/0 wie zuvor. Der Hieb tritt bisher nur in MALL_MF auf.

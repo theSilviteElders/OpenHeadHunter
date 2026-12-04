@@ -12237,6 +12237,13 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     uint32_t bits = 0;
     if (!(e->hp > 0.0f)) bits |= 0x8u;
     if (!pl || e->inactive) { e->sees_player = 0; return bits; }
+    {   /* (1532) HH_SCENE_BLIND=1: PROBE, not ROM -- no perception while an
+         * .ACM scene runs (tests (1438); the ROM has no such gate, only the
+         * debug switch 0x8c14adcc) */
+        static int sb = -1;
+        if (sb < 0) { const char *v = getenv("HH_SCENE_BLIND"); sb = (v && v[0] == '1'); }
+        if (sb && acm_play_active()) { e->sees_player = 0; return bits; }
+    }
     int sensed = asb_enemy_sense_step(i, e, pl);        /* (813) the head of the scan */
 
     float sight  = (pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;

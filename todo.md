@@ -75719,3 +75719,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Das bestätigt (1521): Das ROM nullt rec+8 nicht. Und es bestätigt das Verhalten des Ports seit (1519): Die Marke geht mit dem Ausblenden aus. Welche Prüfung im ROM den Punkt genau abschaltet (API[269] vergleicht nur die Lage, und die ist gleich), bleibt offen.
 - **(1523) Nachtrag, Schattenbild Villa:** Originalbild `original_screenshots/stern_mansion_schatten_20261204.png` (lokal), Jack bei (25512, 640, 57236), Gier ctx+0x88 = 0,151, Blick zum Fernseher, Kamin rechts. Im Original ist kaum ein Schatten unter Jack zu sehen.
   - Port-Vergleich steht aus: Nach `HH_HERO_GOTO` bleibt die Kamera an der Eingangsstelle und schaut zur Bar. Für den Bildvergleich die Kamera hinter Jack setzen (`HH_CAM_AT`), dann (1462) Schattenrichtung entscheiden.
+
+## (1524) Feuertakt der Gegner im ROM gefunden: Verzögerungszähler gegner+0x7c im Fire-Ausführer (Bauplan; Feinabgleich offen)
+
+- **Fire-Ausführer** = FUN_8c0ddda4 (FUN_8c05a510 Fall 5). Wenn Pegel +0xb0 und Zielhaltung +0xbc 1,0 sind, kein Nachladen läuft (+0xd8 = 0) und kein Wunsch steht (+0x328 = 0):
+  - Zustand gegner+0x0d == 10 (Schuss gelaufen) → 11 (fertig), Rückgabe 1.
+  - **Nur wenn gegner+0x7c == 0:** +0x328 = 1 (Wunsch), +0x0d = 10, dann neue Verzögerung (0x8c0ddf46..0x8c0ddfa6):
+    `+0x7c = (int)( 20·(1 − ai+0xcc) + 20·(1 − profil+0x1c) + rand(−3..3)·G + 0,5 )`, G = G_8c147b38 = 1,0; mindestens 0. Konstanten 20,0 (0x8c0ddfcc) und 0,5 (0x8c0ddfd8), rand = FUN_8c0b6cc4(−3, 3).
+  - Bei gegner+0x4d20 ≠ 0 oder MP5-Profil (typ+0x22 == 3) wird +0x7c = 0, also keine Verzögerung; die MP5-Salve regelt FUN_8c01f97a.
+- **Heruntergezählt** wird +0x7c um 1 in FUN_8c058dcc (0x8c059100..0e), gerufen aus dem Gegnertakt FUN_8c0582f4 (0x8c05842e). Eine zweite Stelle liegt bei 0x8c05abd8..de im Teilziel-Verteiler; ob sie zusätzlich zählt, ist ungelesen.
+- **Abgleich mit der Live-Messung (1523):**
+  - Lauf 2: Wunsch in Bild 169 bei ai+0xcc = 0,272, nächster Wunsch in Bild 195 (26 Bilder).
+  - Die Formel mit profil+0x1c = 0,15 (Tag 4 = 15, (1083)) ergibt 29–35. Das liegt zu hoch, außer +0x1c ist ein anderer Wert (gesucht ≈ 0,3–0,6) oder der Zähler läuft schneller (zweite Stelle).
+  - Qualitativ passt es: Lauf 1 Abstände 26 → 15, je höher die Zielgenauigkeit, desto kürzer.
+- **Port heute:** Fire im Cliptakt ohne diese Verzögerung, also etwa 5× zu schnell ((1096), (1510), (1511)).
+- **Nächste Schritte:**
+  1. 0x8c05abd8 lesen (zweites Herunterzählen?).
+  2. Profil+0x1c für S05_LAB_GUARD sicher bestimmen; live mitlesbar als `P(gegner+0x18)+0x1c`.
+  3. Bauen: Verzögerungszähler je Gegner, an der Einlösungsstelle (`asb_enemy_fire_forever_step`, Fire-Teilziel, Close_Combat, Deckungssalven), mit Kontrollarm. Messen gegen die Live-Abstände.

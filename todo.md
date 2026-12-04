@@ -75770,3 +75770,15 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Regression 11/15/27: err=0.
 - **Nachtrag (1525), profil+0x1c roh bestätigt:** Der Parser FUN_8c06c05c, Tag 4 (0x8c06c24c..0x8c06c284), schreibt Satz+0x1c = atoi/100 und addiert dann 0,15·N mit N = NG+-Zähler 0x8c238738 (Literal 0x3e19999a = 0,15). Das ist genau der `cover_bias` des Ports (todo (963)). Die Formel ist damit vollständig belegt.
   - Die Live-Abweichung (Wunsch in Bild 169 bei acc 0,272, nächster 26 Bilder später; mit N = 0 erwartet 29–35) passt zu **N ≈ 2** (p = 0,45 → 24–30). Live prüfen mit `gegnerfeuer` (`ngplus`).
+
+## (1527) Pfeile am aufgehobenen Gegenstand: ROM-Weg gefunden, die Aufhebe-Schleife 0x8c0a72a0 löscht den Blickpunkt; Port-Regel (1519) abgelöst, `HH_LOAT_PICKUP_OLD`
+
+- **Offen seit (1521)/(1523):** Live gingen die Pfeile ein Bild nach obj+3 = 0 aus, obwohl rec+8 und die Lage gleich blieben. API[269] (nur Lagevergleich) konnte es nicht gewesen sein.
+- **ROM:** Aufrufer von FUN_8c07ba18 (Flagge löschen) gesucht: 0x8c01aff4, 0x8c01b180, 0x8c025e26, 0x8c025ec6 (API[269]), 0x8c02af40 und **0x8c0a72da in FUN_8c0a711c**, dem Aufhebeweg.
+  - 0x8c0a72a0..0x8c0a72de: Schleife über die LOAT-Tabelle 0x8c242200 (20 Byte je Punkt). Ist x/y/z byte-gleich mit der Lage des Gegenstands (Stapel +4/+8/+12), folgt FUN_8c07ba18(i, 0).
+  - Damit löscht das Aufheben selbst den Blickpunkt.
+- **Gebaut:**
+  - Beim Ausblenden des Gegenstands im Abbau der Nahansicht (`asb_focus_enter_step`) werden alle LOAT-Punkte auf seiner Lage per `agd_loat_set_enabled(k, 0)` gelöscht. Kontrollarm `HH_LOAT_PICKUP_OLD=1`.
+  - Die Port-Regel aus (1519) (`taken` überspringt den Satz in `agd_loat_verify_taken`) ist nur noch mit `HH_LOAT_TAKEN_RULE=1` aktiv. FUN_8c025e34 prüft die Sichtbarkeit nicht.
+- **Gemessen** (ANGELA_F1, `HH_USE_GOTO=200:351:90`, `HH_LOAT_TEST=900`): neu „Blickpunkt 6 auf dem Gegenstand geloescht“, Punkt 6 `enabled=0`; mit Kontrollarm `enabled=1`. Fortsetzen nach dem Tod stellt die Flagge über die Sicherung (1520) wieder her, wie FUN_8c0dcc50.
+- Regression 11/15/27: err=0.

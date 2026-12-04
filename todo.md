@@ -75839,3 +75839,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gegner 4 bekommt in Bild 2823 Noticed (0x80000), in Bild 3027 Sicht (0x2).
   - **Neue Frage für die Live-Sitzung:** Bleiben 3/4 im Original an Punkt 0/1 stehen, oder laufen sie weiter?
   - **Sondenfehler behoben:** `HH_ENEMY_POS_EVERY` zählte die Bilder nur über Gegner 0. War Gegner 0 gehalten oder tot, blieb die Sonde stumm; sie zählt jetzt über `kmyGetFrameCount()`.
+- **Nachtrag 2 (1531):**
+  - `HH_AI_TRACE` hatte denselben Zählfehler (Takt nur über Gegner 0) und zählt jetzt ebenfalls über den Bildzähler.
+  - **Gemessen:** Gegner 3/4 patrouillieren regulär von Punkt 0 → 1 → 2. Sie bleiben stehen, weil der Block **`Noticed_Hero`** sie anhält (Halt, `busy` 80). Kurz danach folgen `Seen_Hero_All`, Ziel 10 Investigate_Sighting und Ziel 2.
+  - Die Patrouille ist damit nicht defekt. Der Knackpunkt bleibt die Heldenlage, die die ROM-Wahrnehmung während der Szene fragt ((1400)). Die Noticed-Bedingung ist erfüllt: Abstand ≈ 1200–1350 < 2200, |dy| ≤ 250, ±20°, freie Sicht.
+  - **Live prüfen:** Steht Jack im Original während `E2_Gasstation` auf (25148, 527, 13316)? Voreinstellung `held` + Weltalarm.

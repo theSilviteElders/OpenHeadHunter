@@ -75887,3 +75887,13 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **Aufrufer von FUN_8c0e100c:** Close_Combat (0x8c064f80, 0x8c065008) und der Push-Verteiler FUN_8c05c234 (0x8c05c57a, Teilziel 0x14 aus .PPF-Zeilen). Alle drei laufen jetzt über den Hieb.
   - **Remove_Aim im Zweig 3** wird mit Wert 1 aufgerufen (0x8c0650c6: r6 = 1), schaltet das Zielen also EIN. Zwischen den Salven entsteht keine Pause; nichts zu bauen.
   - **Gegenprobe** (untätig bis Bild 4000): Index 10/18/22/29/41/51 zeigen 0 Gun_Attack, Schüsse 0/197/42/10/0/0 wie zuvor. Der Hieb tritt bisher nur in MALL_MF auf.
+
+## (1534) Teilziel Reload (0x06) füllt sofort nach (FUN_8c0ddfdc), statt 30 Takte zu warten; `HH_SUBGOAL_RELOAD_OLD`
+
+- **Systematischer Abgleich** der Platzhalter in `enemy_op_push` mit dem Ausführer-Verteiler FUN_8c05a510: 0x06 → FUN_8c0ddfdc, 0x0c → FUN_8c0de018, 0x1a → FUN_8c0de770 (Dodge; Clip 0x28/0x27 je nach Richtung, Zustand 0x14).
+- **ROM Reload:** `ai+0x164 = (short)Waffenzeile[ai+0x160]` (Zeile ai+0x1ac, Schrittweite 0x1c), Rückgabe 1. Das Magazin ist sofort voll, das Teilziel im selben Takt fertig.
+- **Port vorher:** `return 30` ohne Nachfüllen.
+- **Gebaut:** Magazin über `asb_enemy_magazine()` füllen, Rückgabe 0. Spur `HH_ENEMY_RELOAD_TRACE`, Kontrollarm `HH_SUBGOAL_RELOAD_OLD=1`.
+- **Gemessen** (untätig bis Bild 5000, Index 12/15/17/18/22/29): Kein .PPF-Block stellt Reload; nachgeladen wird über den Magazin-Weg (1075), mit 0/41/0/24/5/1 leeren Magazinen. Ohne Wirkung in diesen Läufen.
+- **Offen:** 0x0c (FUN_8c0de018, Zustandsautomat +0xd 4/5 mit Drehung) und 0x1a Dodge (Clips 39/40 statt „DODGE“) sind im Port noch Platzhalter.
+- Regression 11/15/27: err=0.

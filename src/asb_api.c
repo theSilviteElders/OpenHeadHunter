@@ -12735,6 +12735,29 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
          * 1.0 it raises ai+0x324 and the latch ai+0x320 (the Fire subgoal
          * itself makes the enemy acquire).  HH_FIRE_LATCH_OLD=1 = alt. */
         if (!getenv("HH_TARGET_LATCH_OLD") && !getenv("HH_FIRE_LATCH_OLD")) e->target_latch = 1;
+        {   /* (1530) ai+0x310, class-0 weapon module FUN_8c068330
+             * (0x8c0683c6..0x8c0684be): a level segment 50 above the enemy,
+             * from its own position 100 ahead along ai+0x74, against the
+             * _dec tree (*0x8c148ce0, FUN_8c046e96 mode 1, mask 0x1000).
+             * A hit = the gun is against a wall: ai+0x310 = 0, and
+             * FUN_8c0ddda4 ends the Fire without a shot.  The port asks at
+             * Fire time only.  HH_MUZZLE_WALL_OLD=1 = alt. */
+            static int mold = -1;
+            if (mold < 0) { const char *v = getenv("HH_MUZZLE_WALL_OLD"); mold = (v && v[0] == '1'); }
+            if (!mold) {
+                float ux, uz, yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
+                obj_forward_from_yaw(yaw, &ux, &uz);
+                float a0[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+                float b0[3] = { o->pos[0] + ux * 100.0f, o->pos[1] + 50.0f, o->pos[2] + uz * 100.0f };
+                ActHit mh; memset(&mh, 0, sizeof mh);
+                if (asb_dec_query_segment_rom(a0, b0, 1, 0x1000u, &mh)) {
+                    e->fire_pend = 0;
+                    if (getenv("HH_ENEMY_SHOT_TRACE"))
+                        fprintf(stderr, "[asb] enemy %d Fire ohne Schuss: Waffe an der Wand (ai+0x310 = 0)\n", c->idx);
+                    return 1;
+                }
+            }
+        }
         if (pl && (e->aim_at_player || e->sees_player) && asb_enemy_fire_wait_on() &&
             (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e)) &&   /* (1525) +0x7c too */
             queue >= 0 && queue < ED_QUEUES) {

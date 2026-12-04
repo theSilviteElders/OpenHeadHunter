@@ -76046,3 +76046,27 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Original PAL: MP5 0,08 s, SPAS 1,33 s. Die verbleibende MP5-Differenz ist die PAL-Abrundung (3,33 → 3 Frames); der Port folgt dem NTSC-Verhalten.
 - **Offen:** Der Port läuft fest mit NTSC-Takt, unsere Discs sind PAL. Ob eine PAL-Betriebsart (25 Takte/s plus umgerechnete Cliplängen) gewollt ist, entscheidet der Nutzer.
 - Regression 11/15/27: err=0.
+
+## (1542) 50 und 60 Hz wählbar: `video_hz` (Konfiguration, `--video-hz`), Logiktakt 25 oder 30 je Sekunde; Feuertakt bei 50 Hz gleich dem PAL-Original
+
+- **Wunsch des Nutzers:** beide Betriebsarten unterstützen. Die Discs sind PAL, das ROM kennt beide Modi über die Flagge `DAT_8c149f5c`: Gesetzt wird sie von API[533], aufgerufen aus `5060HZ.ASB` (Archiv 31, Auswahl beim Start); gelesen wird sie in 75 Funktionen.
+- **Gebaut:**
+  - `video_hz` in `headhunter.cfg` und als `--video-hz`: 60 (Vorgabe) oder 50. Andere Werte werden zu 60.
+  - `game_init.c` setzt die Flagge direkt nach dem Laden der Konfiguration, bevor ein Lader sie liest.
+  - API[533] schreibt die Wahl in `g_config.video_hz` zurück, sie wird also wie die anderen Optionen gespeichert.
+  - `asb_logic_steps_begin()` zählt jetzt `dt · video_tick_rate()` statt `dt · 30`. Damit laufen alle Logiktakt-Zähler (Skriptzeitgeber, Sekundenuhr, Spinnen, Scheinwerfer …) bei 50 Hz mit 25/s.
+  - Unverändert bleiben die stetigen `dt · 30`-Stellen (G-Faktor). Auf PAL ist G = 1,2 je Takt, also in Echtzeit dasselbe.
+  - Heldenfeuer: Bei 50 Hz liefert `aoa_loader.c` schon den 25-Hz-Block der .AOA ((1232): MP5 3, SPAS 34 Frames @ 25). Das Clipende „Länge − 1“ aus (1541) gilt in dessen eigenen Frames.
+  - Die Sperre ctx+0x11c (Zeilenbyte +3) zählt in Logiktakten. Ein erster Versuch rechnete die Cliplänge zusätzlich um und war damit doppelt (MP5 alle 3 Bilder); verworfen.
+- **Gemessen** (Prüfstand (1540), 60 Bilder/s):
+
+  | | 60 Hz | 50 Hz | Original PAL (1539) |
+  |---|---|---|---|
+  | MP5 | 6 Bilder = 0,10 s | 5 Bilder = 0,083 s | 2 Takte = 0,08 s |
+  | SPAS | 81 Bilder = 1,35 s | 80 Bilder = 1,33 s | 33 Takte = 1,32 s |
+
+- Regression 11/15/27 bei 60 Hz: err=0. Dieselben drei Level bei 50 Hz: je eine Umschaltung, keine Fehler, kein Absturz.
+- **Offen:**
+  - Das Auswahlmenü `5060HZ` wird beim Start nicht gezeigt. Die Wahl erfolgt nur über Konfiguration oder Befehlszeile.
+  - Ein Umschalten zur Laufzeit lädt bereits geladene Clips nicht neu (auf dem DC fällt die Wahl vor dem Laden).
+  - Ausgabe und Bildrate bleiben vom Logiktakt unabhängig.

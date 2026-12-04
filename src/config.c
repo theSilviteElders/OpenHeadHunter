@@ -17,7 +17,7 @@
     .ahf_index      =    0,                                                   \
     .starting_scene =    1,   /* level scene */                               \
     .language       =    0,   /* English */                                   \
-    .opt_audio = 1, .opt_vibration = 1, .opt_subtitle = 1, .opt_radar = 1,      \
+    .opt_audio = 1, .opt_vibration = 1, .opt_subtitle = 1, .opt_radar = 1, .video_hz = 60,      \
                                                                               \
     /* Path keys default to "" = "use the built-in default" (see config.h).   \
      * They are left zeroed rather than filled with the default strings so    \
@@ -52,7 +52,7 @@ static const char *SRC_NAME[] = { "default", "config", "cli" };
 typedef enum {
     K_window_width, K_window_height, K_fov_degrees, K_vsync, K_max_fps,
     K_ahf_index, K_starting_scene, K_language,
-    K_opt_audio, K_opt_vibration, K_opt_subtitle, K_opt_radar,
+    K_opt_audio, K_opt_vibration, K_opt_subtitle, K_opt_radar, K_video_hz,
     K_ahf_roots, K_asset_roots, K_discs, K_font_subdir,
     K_locale_subdir, K_locale_shared_archive,
     K_screenshot_dir, K_export_dir, K_log_dir,
@@ -118,6 +118,9 @@ static const CfgEntry TABLE[K_COUNT] = {
                       "1 = on, 0 = off", "opt-subtitle" },
 [K_opt_radar]     = { "opt_radar",     T_INT,   &g_config.opt_radar,
                       "1 = rotating, 0 = static", "opt-radar" },
+/* (1542) the PAL title's 50/60-Hz choice (5060HZ.ASB -> API[533]) */
+[K_video_hz]      = { "video_hz",      T_INT,   &g_config.video_hz,
+                      "60 = NTSC/PAL-60 (30 logic ticks/s), 50 = PAL-50 (25/s)", "video-hz" },
 
 [K_ahf_roots]     = { "ahf_roots",     T_STR,   g_config.ahf_roots,
                       "';'-separated .AHF directories",
@@ -219,6 +222,7 @@ static void clamp_config(void)
     g_config.opt_vibration = g_config.opt_vibration ? 1 : 0;
     g_config.opt_subtitle = g_config.opt_subtitle ? 1 : 0;
     g_config.opt_radar = g_config.opt_radar ? 1 : 0;
+    if (g_config.video_hz != 50) g_config.video_hz = 60;
 
     /* A zero disc mask would silently disable every archive root and look
      * exactly like missing game data, so treat it as "both". */

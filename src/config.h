@@ -24,6 +24,8 @@ typedef struct {
     /* (682) the four DATA/Options rows, the DC's H_HUNTER_SYS half:
      * 1 = stereo / on / on / rotating, 0 = mono / off / off / static */
     int   opt_audio, opt_vibration, opt_subtitle, opt_radar;
+    /* (1542) 60 = NTSC/PAL-60 (30 Logiktakte/s), 50 = PAL-50 (25/s) -- DAT_8c149f5c */
+    int   video_hz;
 
     /* ---- Paths ----------------------------------------------------------
      * Every one of these was a hardcoded literal before; see paths.h for the

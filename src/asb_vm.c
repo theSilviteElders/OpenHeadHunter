@@ -1,4 +1,5 @@
 #include "asb_vm.h"
+#include "video_mode.h"   /* (1542) */
 #include "asb_fire.h"
 #include "music_fade.h"
 #include "obj_tween.h"
@@ -1229,7 +1230,8 @@ static void asb_logic_steps_begin(void)
     static int per_frame = -1;
     if (per_frame < 0) { const char *e = getenv("HH_TIMER_PER_FRAME"); per_frame = (e && e[0] && e[0] != '0') ? 1 : 0; }
     if (per_frame) { s_logic_steps = 1; return; }
-    acc += kmyGetDeltaTime() * 30.0f;
+    /* (1542) fps >> 1: 30 ticks a second at 60 Hz, 25 at PAL-50 */
+    acc += kmyGetDeltaTime() * (float)video_tick_rate();
     int steps = (int)acc;
     if (steps > 4) { steps = 4; acc = 0.0f; }
     else acc -= (float)steps;

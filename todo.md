@@ -75977,4 +75977,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gegner 0 patrouilliert, bekommt Fired_At, der Block Fired_At (alle Ziele, Priorität 5) pusht All Search.
   - Neu: „All Search: 2 Gegner alarmiert“. Gegner 1 und 3 gehen mit Gegner 0 in FindHero (Ziel 1) und danach in Find_hero_lose_interest (18).
   - Alt (`HH_ALL_SEARCH_OLD=1`): Nur Gegner 0 sucht, die Kameraden patrouillieren weiter.
-  - Gegner 2, 4 und 5 bekommen nichts: weiter als 2000 und Kategorie 0, wie im ROM.
+  - Gegner 2, 4 und 5 bekommen nichts. Vermutlich weiter als 2000 und Kategorie 0; die Abstände habe ich NICHT nachgemessen.

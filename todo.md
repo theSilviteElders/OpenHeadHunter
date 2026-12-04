@@ -75768,3 +75768,5 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - S48_HQ_4 (`HH_GOD=1`, bis Bild 3000): neu 856 Schüsse, Abstände 0,17–0,40 s; alt 1034 Schüsse, 0,17 s.
   - Die kurzen Abstände kommen vom Profil: ACN_Patrol hat Tag 4 = 100, also cover 1,0, und damit fällt der zweite Summand weg (Verzögerung 8–12 Takte). Ob profil+0x1c wirklich Tag 4/100 ist, klärt die Voreinstellung `gegnerfeuer` live.
   - Regression 11/15/27: err=0.
+- **Nachtrag (1525), profil+0x1c roh bestätigt:** Der Parser FUN_8c06c05c, Tag 4 (0x8c06c24c..0x8c06c284), schreibt Satz+0x1c = atoi/100 und addiert dann 0,15·N mit N = NG+-Zähler 0x8c238738 (Literal 0x3e19999a = 0,15). Das ist genau der `cover_bias` des Ports (todo (963)). Die Formel ist damit vollständig belegt.
+  - Die Live-Abweichung (Wunsch in Bild 169 bei acc 0,272, nächster 26 Bilder später; mit N = 0 erwartet 29–35) passt zu **N ≈ 2** (p = 0,45 → 24–30). Live prüfen mit `gegnerfeuer` (`ngplus`).

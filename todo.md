@@ -75947,3 +75947,24 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Neu: 143× Selektor 3, 16× Selektor 1 (kurz auf die letzte Stelle), dann 9× Selektor 0, sobald FindHero (17 Mal gesetzt) nachfüllt.
   - (1536) allein hatte 1496× Selektor 1 ergeben; alt bleibt bei 143× 3 und 9× 0.
 - Regression 11/15/27: err=0.
+
+## (1538) Teilziel All Search (0x3b, 348 .PPF-Zeilen) gebaut, aber im Lauf noch NICHT erreicht; `HH_ALL_SEARCH_OLD`, Probe `HH_POST_ENEMY[2]`
+
+- **ROM, roh gelesen** (FUN_8c0df58c, 0x8c0df58c..0x8c0df672; Capstone setzt bei den FPU-Wörtern aus, die habe ich von Hand dekodiert):
+  - Schleife über alle anderen Gegnersätze: Schrittweite 0x4d3c ab `*0x8c14b0bc`, Anzahl `*0x8c14b0cc`. Erster Wert ≠ 0 bedeutet „lebt“.
+  - **Gleiche Fraktion +0xc0** ist Pflicht.
+  - Dann `ff0a`/`f2f8`/`f325` = fcmp/gt: Ist der quadrierte Abstand FUN_8c01155a(+0x5c, +0x5c) < 4.000.000 (0x8c0df684, also 2000 Einheiten), gilt der Gegner sofort. Sonst nur, wenn seine Kategorie +0x4c8c > 0 ist (cmp/pl).
+  - Treffer: FUN_8c05ddcc(anderer, 0x20000000), also Alerted ins Postfach, und FUN_8c123e20 kopiert 12 Byte von unserem +0x4bb0 (letzte Heldenposition) in seines.
+  - Rückgabe 1.
+- **Gebaut:**
+  - Fall 0x3b in `enemy_op_push`: `enemy_directive_post(0x20000000)`, `last_seen` wird kopiert.
+  - Die Kategorie liest der Port über `hud_radar_enemy_alert()`.
+  - Abweichung: Die Fraktion +0xc0 führt der Port nicht; alle Gegner gelten als eine Fraktion.
+  - Kontrollarm `HH_ALL_SEARCH_OLD=1`, Spur über `HH_ALERT_TRACE`.
+- **Probe `HH_POST_ENEMY` / `HH_POST_ENEMY2` = `<Bild>:<Gegner>:<Bits>`:** kein ROM-Verhalten. Sie legt einmal Bedingungsbits in die Wahrnehmung eines Gegners.
+- **Gemessen** (MALL_BAS, Gegner 0 = SyndicateMember_Patrol mit den Blöcken Shot_Goal_All und Fired_At_Search): Gepusht wurde All Search **in keinem Lauf**.
+  - Bit 64 in Bild 600: Es greift ein anderer Block (Ziel 2, Priorität 8, Kategorie 3).
+  - 0x100000 in Bild 800 unter FindHero: wieder Ziel 2.
+  - `HH_FIRE_TEST=1` erzeugt in 2000 Bildern kein Fired_At. `HH_HIT_ENEMY` in HQ_3: ebenfalls kein All Search.
+- **Offen:** Warum gewinnt in der Blockauswahl (FUN_8c059bc8 / `enemy_directive.c`) nicht Shot_Goal_All bzw. Fired_At_Search (Priorität 5, Filter „alle“ bzw. Ziel 1)? Entweder ein Block mit höherer Priorität passt auch, was in den Profilzeilen nachzuzählen ist, oder die Auswahl des Ports weicht ab.
+- Regression 11/15/27: err=0.

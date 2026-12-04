@@ -12947,6 +12947,36 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         asb_alert_enemies_at(at, 2000.0f, 0, 1);
         return 0;
     }
+    case 0x3b: {                               /* All Search */
+        /* (1538) FUN_8c0df58c, raw 0x8c0df58c..0x8c0df672: every OTHER live
+         * enemy record (stride 0x4d3c from 0x8c14b0bc, count 0x8c14b0cc)
+         * with the same +0xc0 (faction) that is closer than 2000
+         * (FUN_8c01155a squared < 4e6 at 0x8c0df684) OR whose category
+         * +0x4c8c is > 0 (cmp/pl) gets FUN_8c05ddcc(other, 0x20000000) --
+         * Alerted -- and our +0x4bb0 (last-known hero position, 12 bytes)
+         * copied into its own.  Done at once (returns 1).  Port: +0xc0 is
+         * not kept, every enemy counts as one faction.  The corpus pushes
+         * `8 59 , 0` 348 times.  HH_ALL_SEARCH_OLD=1 = alt (nothing). */
+        static int sold = -1;
+        if (sold < 0) { const char *v = getenv("HH_ALL_SEARCH_OLD"); sold = (v && v[0] == '1'); }
+        if (sold) return 0;
+        int n_told = 0;
+        for (int j = 0; j < g_enemy_spawn_count; j++) {
+            AsbEnemySpawn *f = &g_enemy_spawns[j];
+            if (f == e || f->dead || !f->has_dir) continue;
+            GameObject *fo = objman_get(objman_get_global(), f->object);
+            if (!fo) continue;
+            float dx = fo->pos[0] - o->pos[0], dy = fo->pos[1] - o->pos[1], dz = fo->pos[2] - o->pos[2];
+            int near = dx*dx + dy*dy + dz*dz < 4000000.0f;
+            if (!near && hud_radar_enemy_alert(f->object) <= 0) continue;
+            enemy_directive_post(&f->dir, 0x20000000u);
+            if (e->last_seen_valid) { memcpy(f->last_seen, e->last_seen, sizeof(f->last_seen)); f->last_seen_valid = 1; }
+            n_told++;
+        }
+        if (getenv("HH_ENEMY_SHOT_TRACE") || getenv("HH_ALERT_TRACE"))
+            fprintf(stderr, "[ai] enemy %d All Search: %d Gegner alarmiert (0x20000000)\n", c->idx, n_told);
+        return 0;
+    }
     case 0x14: {                               /* Gun Attack */
         /* (1533) FUN_8c0de5f0: the upper-body overlay FUN_8c0fb572(ai, clip
          * 36, fade 4/4, 1 event at frame *0x8c151df0 = 10, callback
@@ -14849,6 +14879,19 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             fprintf(stderr, "[perc] Bild %u Gegner %d Bits 0x%x pos (%.0f,%.0f,%.0f) rot %.2f held (%.0f,%.0f,%.0f) Modus %d\n",
                     (unsigned)kmyGetFrameCount(), i, perception, o->pos[0], o->pos[1], o->pos[2], o->rot[1],
                     pl ? pl->pos[0] : 0, pl ? pl->pos[1] : 0, pl ? pl->pos[2] : 0, game_mode_get());
+        }
+    }
+    {   /* (1538) HH_POST_ENEMY / HH_POST_ENEMY2 = <Bild>:<Gegner>:<Bits>: PROBE,
+         * not ROM -- puts condition bits into one enemy's perception once
+         * (e.g. 64 Shot, 0x100000 Fired_At: the blocks that push All Search) */
+        static int pf[2] = { -2, -2 }, pi_[2]; static unsigned pb[2];
+        for (int q = 0; q < 2; q++) {
+            if (pf[q] == -2) { const char *v = getenv(q ? "HH_POST_ENEMY2" : "HH_POST_ENEMY"); pf[q] = -1;
+                               if (v && sscanf(v, "%d:%d:%i", &pf[q], &pi_[q], (int *)&pb[q]) != 3) pf[q] = -1; }
+            if (pf[q] >= 0 && i == pi_[q] && (int)kmyGetFrameCount() >= pf[q]) {
+                perception |= pb[q]; pf[q] = -1;
+                fprintf(stderr, "[test] enemy %d <- Bits 0x%x (Bild %u)\n", i, pb[q], (unsigned)kmyGetFrameCount());
+            }
         }
     }
     e->perc_acc |= perception;

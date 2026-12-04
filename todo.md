@@ -75800,3 +75800,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gebaut:** Das Fire-Teilziel (Fall 0x05) setzt `target_latch` = 1 ((1512)). Kontrollarm `HH_FIRE_LATCH_OLD=1`; `HH_TARGET_LATCH_OLD=1` schaltet es mit ab.
 - **Gemessen** (untätig, bis Bild 5400, neu / alt): S22_GS 16/16 Schüsse, Tod 3707/3707; S27_HQ_3 378/344, kein Tod im Fenster; S48_HQ_4 10/10, Tod 879/879.
 - Regression 11/15/27: err=0.
+- **Offen aus (1529):** ai+0x310 setzt das Klasse-0-Waffenmodul FUN_8c068330 je Takt auf 1 (0x8c068358) und unter einer Bedingung auf 0 (0x8c06849a..be). Die Bedingung hängt an Lagewerten und der Tabelle 0x8c14b360 (0x8c0683c6..0x8c068490), noch ungelesen; ein dritter Schreiber steht bei 0x8c0fdc58. Bei ai+0x310 = 0 senkt sich die Zielhaltung ((1098)), und ein Fire endet ohne Schuss. Der Port kennt das Feld nicht; Kandidat für einen eigenen Schritt.

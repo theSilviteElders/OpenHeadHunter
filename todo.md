@@ -75931,3 +75931,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Ohne Probe (bis Bild 4000): 220 Mal Set Head Mode 5, Schüsse wie zuvor.
 - **Offen:** Die ROM-Zielhandler, die den Kopf auf 0 stellen (0x8c064a54, 0x8c0653d4, Sit_and_Sleep), löschen `head_lastseen` im Port nicht. Ein Gegner, der danach in einen solchen Handler wechselt, schaut weiter auf die alte Stelle.
 - Regression 11/15/27: err=0.
+
+## (1537) Set Head Mode 5 hält nur bis zum Nachfüllen des Zielhandlers; Ziele 1/3/4/16/19 stellen den Kopf selbst
+
+- **Offener Punkt aus (1536), geklärt:** FUN_8c059f84 (aufgerufen aus FUN_8c0582f4, jedes Bild) ist **kein einmaliger Zieleintritt**. Es führt den Zielhandler aus, sobald alle vier Warteschlangen (+0x4b60..) leer sind. Das ist dieselbe Bedingung wie `run_goal` im Port (`queues_idle`).
+- **Handler mit unbedingtem FUN_8c05d444 am Anfang:**
+  - 1 FindHero (FUN_8c064938, Modus 0)
+  - 3/4 Guard (FUN_8c0633e0/0634e0, Modus 3)
+  - 16 Sit_and_Sleep (FUN_8c0653bc, Modus 0)
+  - 19 Alerted (FUN_8c065184, Modus 4)
+  - 17 Avoid_Danger (FUN_8c0658e0) ruft FUN_8c05d444 nur in einem Zweig (+0x4d10 == 1 && +0x4d00 == 0) und ist nicht übernommen.
+- **Folge:** Ein Set Head Mode 5 aus einem Block gilt nur, bis einer dieser Handler nachfüllt. Unter den übrigen Zielen (Kampf, Investigate, …) bleibt er stehen.
+- **Gebaut:** `asb_enemy_goal_tick` löscht `head_lastseen` für die Ziele 1/3/4/16/19.
+- **Gemessen** (MALL_BAS, `HH_GOD=1 HH_BLIND_FROM=1500`, bis Bild 2500):
+  - Neu: 143× Selektor 3, 16× Selektor 1 (kurz auf die letzte Stelle), dann 9× Selektor 0, sobald FindHero (17 Mal gesetzt) nachfüllt.
+  - (1536) allein hatte 1496× Selektor 1 ergeben; alt bleibt bei 143× 3 und 9× 0.
+- Regression 11/15/27: err=0.

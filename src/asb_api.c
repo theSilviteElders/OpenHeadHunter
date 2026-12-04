@@ -14380,6 +14380,12 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
 static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
 {
     int goal = e->dir.goal;
+    /* (1537) FUN_8c059f84 runs the goal handler whenever all four queues
+     * are empty, and these handlers call FUN_8c05d444 unconditionally on
+     * the way in: 1 FindHero (0x8c064a54, mode 0), 3/4 Guard (mode 3),
+     * 16 Sit_and_Sleep (0x8c0653d4, mode 0), 19 Alerted (mode 4).  So a
+     * Set Head Mode 5 from a block lasts only until they refill. */
+    if (goal == 1 || goal == 3 || goal == 4 || goal == 16 || goal == 19) e->head_lastseen = 0;
     if (goal == 12 && asb_dodge_on()) { asb_enemy_dodge_tick(i, e, o, 0); return; }
     if (goal == 15 && asb_dodge_on()) {
         /* (940) Evade_Friendly_Fire = FUN_8c065324: ohne Sichtlinie (+0xe8)

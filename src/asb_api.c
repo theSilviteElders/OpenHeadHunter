@@ -10030,6 +10030,8 @@ typedef struct {
     int   hit_window_count;
     int   fire_forever;
     int   gun_attack_frames;
+    int   gun_hit_wait;         /* (1533) ticks to Gun_Attack's blow, 0 = none */
+    int   gun_busy;             /* (1533) ticks left of the Gun_Attack clip */
     int   sit_clip;             /* Sit Down / Sleep: the idle clip is a sit/sleep clip now */
     int   weapon_ready;         /* (664) subgoal 7 Ready Weapon: STAND_WEAPON / WALK_WEAPON clips */
     int   run;                  /* (664) combat goals run (_RUN clip) instead of walking */
@@ -12693,6 +12695,21 @@ static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
     return clip;
 }
 
+/* (1533) Gun_Attack (subgoal 0x14, FUN_8c0de5f0): the clip-36 overlay and,
+ * at its frame 10, the blow (see asb_enemy_tick).  Returns its ticks. */
+static int asb_enemy_gun_attack_start(int idx, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    int t = asb_enemy_overlay_start(e, o, 36, 4, 4);
+    if (t <= 0) t = asb_enemy_play_index(e, o, 36);
+    if (t <= 0) t = 20;
+    e->gun_hit_wait = 10;
+    e->gun_busy = t;
+    if (pl) asb_enemy_face_point(o, pl->pos);
+    if (getenv("HH_ENEMY_SHOT_TRACE"))
+        fprintf(stderr, "[asb] enemy %d Gun_Attack: Hieb-Clip 36 (%d Takte), Treffer in Bild 10\n", idx, t);
+    return t;
+}
+
 static int enemy_op_push(void *vctx, const PpfBlockRow *row)
 {
     EnemyCtx *c = (EnemyCtx *)vctx;
@@ -12869,10 +12886,22 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         asb_alert_enemies_at(at, 2000.0f, 0, 1);
         return 0;
     }
-    case 0x14:                                 /* Gun Attack: engage for a while */
-        e->gun_attack_frames = 90;
-        e->aim_at_player = 1;
-        return 90;
+    case 0x14: {                               /* Gun Attack */
+        /* (1533) FUN_8c0de5f0: the upper-body overlay FUN_8c0fb572(ai, clip
+         * 36, fade 4/4, 1 event at frame *0x8c151df0 = 10, callback
+         * FUN_8c01b308); done when the overlay has run out.  The callback
+         * is a BLOW, not fire: hero within +-0.349 rad (enemy+0xc8) and
+         * nearer than 110 (enemy+0xd0) -> FUN_8c10e8b6(hero, 10, kind 2).
+         * The port held 90 frames of gunfire here.  HH_GUN_ATTACK_OLD=1 = alt. */
+        static int gold = -1;
+        if (gold < 0) { const char *v = getenv("HH_GUN_ATTACK_OLD"); gold = (v && v[0] == '1'); }
+        if (gold) {
+            e->gun_attack_frames = 90;
+            e->aim_at_player = 1;
+            return 90;
+        }
+        return asb_enemy_gun_attack_start(c->idx, e, o, pl);
+    }
     case 0x1a: asb_enemy_play_like(e, o, "DODGE", 1); return 30;
     case 0x1b: return 0;                       /* Goal Completed: the engine marks it */
     case 0x1d:                                 /* Deactivate (0) / Activate */
@@ -14579,8 +14608,25 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 /* (1511) Close_Combat shoots through Gun_Attack (0x14) or
                  * Fire, Shot_Fight_Object through 6 x Fire: either way one
                  * shot per FIRE_MID clip, not every 45 frames. */
-                e->aim_at_player = 1;
-                asb_enemy_fire_forever_step(i, e, o, pl);
+                /* (1533) FUN_8c064f14 picks by range: hero's back turned
+                 * (|yaw diff| < pi/2) and 110 < d < 200 -> run in (Go_To,
+                 * tolerance 109) and Gun_Attack; d <= 110 -> Gun_Attack only,
+                 * the BLOW -- no shot; else Fire / the MP5 burst.
+                 * HH_CC_RANGE_OLD=1 = fire at every range (alt). */
+                static int crold = -1;
+                if (crold < 0) { const char *v = getenv("HH_CC_RANGE_OLD"); crold = (v && v[0] == '1'); }
+                float cdy = pl->pos[1] - o->pos[1];
+                float cd = sqrtf(dx*dx + cdy*cdy + dz*dz);
+                int back = fabsf(asb_wrap_pi(pl->rot[1] - o->rot[1])) < 1.5707964f;
+                if (!crold && goal == 11 && (cd <= 110.0f || e->gun_busy > 0)) {
+                    if (e->gun_busy <= 0) asb_enemy_gun_attack_start(i, e, o, pl);
+                } else if (!crold && goal == 11 && back && cd < 200.0f) {
+                    asb_enemy_set_walk(e, o, 1);
+                    asb_enemy_step_towards(e, o, pl->pos, 109.0f, ENEMY_WALK_SPEED * 1.55f, 1, dt);
+                } else {
+                    e->aim_at_player = 1;
+                    asb_enemy_fire_forever_step(i, e, o, pl);
+                }
             }
             else if (e->fire_cooldown > 0) e->fire_cooldown--;
             else {
@@ -14962,6 +15008,21 @@ void asb_enemy_tick(void)
         if (!o) continue;
         if (enemy_scene_held(e->object)) continue;   /* (810) record +0 = 0 under a cutscene */
         asb_enemy_reload_tick(i, e, o);                  /* (1075) */
+        if (e->gun_busy > 0) e->gun_busy -= asb_ai_ticks();                     /* (1533) */
+        if (e->gun_hit_wait > 0 && (e->gun_hit_wait -= asb_ai_ticks()) <= 0) {   /* (1533) FUN_8c01b308 */
+            e->gun_hit_wait = 0;
+            GameObject *hp = asb_resolve_obj(g_asb_player_slot);
+            if (hp && player_hp_get() > 0.0f) {
+                float dx = hp->pos[0] - o->pos[0], dy = hp->pos[1] - o->pos[1], dz = hp->pos[2] - o->pos[2];
+                float d = sqrtf(dx*dx + dy*dy + dz*dz);
+                float rel = asb_wrap_pi(obj_yaw_for_direction(dx, dz) - o->rot[1]);
+                int hit = fabsf(rel) < 0.3490659f && d < 110.0f;
+                if (hit) hero_hit_damage(hp, o->pos, 10.0f, 2);
+                if (getenv("HH_ENEMY_SHOT_TRACE"))
+                    fprintf(stderr, "[asb] enemy %d Gun_Attack-Hieb: %.0f entfernt, Winkel %.2f -> %s\n",
+                            i, d, rel, hit ? "Treffer 10" : "vorbei");
+            }
+        }
         {   /* (1108) HH_ENEMY_POS_EVERY=<n>: each enemy's position and clip every n frames */
             static int every = -1;
             if (every < 0) { const char *v = getenv("HH_ENEMY_POS_EVERY"); every = v ? atoi(v) : 0; }
@@ -15303,6 +15364,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->walk_active = 0; e->aim_point_set = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
     e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0;
+    e->gun_hit_wait = 0; e->gun_busy = 0;         /* (1533) */
     e->fire_delay = 0.0f;                         /* (1525) gegner+0x7c */
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;
     if (profile >= 0 && profile < g_asb_enemy_profile_count &&

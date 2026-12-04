@@ -75856,3 +75856,26 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Der Wandtest (1530) lief also elfmal und traf nie; der Riegel (1529) ändert hier nichts. Die Biker stehen im Freien.
 - **Folge für (1438):** Hält das Original die Gegner in der Szene blind (Live-Frage), läuft das Zielschießen wie am 2026-11-26.
 - Regression 11/15/27: err=0.
+
+## (1533) Gun_Attack (0x14) ist ein HIEB, kein Dauerfeuer; Close_Combat (Ziel 11) wählt nach Entfernung; `HH_GUN_ATTACK_OLD`, `HH_CC_RANGE_OLD`
+
+- **Prüfung vorab:** Die übrigen Todes-Levels der Durchspielliste (17, 18, 22, 29) sterben alle im Spielmodus 5, ohne Szene und Funkspruch. Das Tankstellen-Muster aus (1531) ist ein Einzelfall.
+- **Anlass:** In MALL_MF (idx 17) schossen die zwei MP5-Wachen aus 80 und 168 Einheiten alle 6 Bilder; Tod nach 509 Bildern.
+- **ROM Gun_Attack**, FUN_8c0de5f0:
+  - Startet die Oberkörper-Einblendung `FUN_8c0fb572(ai, Clip 36, 4, 4, 0, 1 Ereignis, Bilder 0x8c151df0 = {10}, FUN_8c01b308)` und endet, wenn sie abgelaufen ist.
+  - Der Rückruf FUN_8c01b308 ist ein **Hieb**: Bei |gegner+0xc8| < 0,349 rad und gegner+0xd0 < 110 folgt `FUN_8c10e8b6(Held, 10, Trefferart 2)`, Richtung aus der Gegnergier, dazu ein Klang über FUN_8c0d6462.
+  - Der Port hielt hier 90 Bilder Dauerfeuer.
+- **ROM Close_Combat**, FUN_8c064f14, roh (Ghidra ist hier unbrauchbar):
+  1. |Heldengier 0x8c2e1a9c − Gegnergier| < π/2 und 110 < d < 200: Halt, Gun_Attack, 2× Synchronize, Go_To (Held, Toleranz 109, Tempo 1,55, 30 Takte). LIFO: heranlaufen, dann zuschlagen.
+  2. d ≤ 110: nur Gun_Attack, ai+0x314/+0x31c = 0.
+  3. Sonst: bei +0x4ca0 ≠ 0 FUN_8c01f7c0; MP5 → FUN_8c01f97a(e, 1, 0); andere Waffen → Fire. Danach 2× Synchronize, Wait_Other_Anim, Remove_Aim.
+- **Gebaut:**
+  - `asb_enemy_gun_attack_start()`: Einblendung Clip 36 (Rückfall: ganzer Clip) und Treffer nach 10 Takten mit Winkel- und Abstandsprüfung, `hero_hit_damage(…, 10, 2)`. Genutzt von Teilziel 0x14 und Ziel 11. Kontrollarm `HH_GUN_ATTACK_OLD=1`.
+  - Ziel 11 im Port: bei d ≤ 110 (oder laufendem Hieb) Hieb; bei abgewandtem Helden und d < 200 rennend heran (Toleranz 109); sonst wie bisher `fire_forever_step`. Kontrollarm `HH_CC_RANGE_OLD=1`.
+  - **Nicht gebaut:** der Klang des Hiebs; die Synchronize-/Wait_Other_Anim-/Remove_Aim-Folge im Zweig 3.
+- **Gemessen** (untätig bis Bild 6000, neu / alt):
+  - MALL_MF: 0/29 Schüsse, 11/0 Hiebe (10 Treffer), Tod 512/509. Clip 36 hat 23 Takte; beide Wachen schlagen je einmal pro Clip.
+  - HQ_3: 348/424 Schüsse, 0 Hiebe; Tod 8991/keiner, Laufrauschen wie in (1530).
+  - MALL_SHOP: 42/42, Tod 3414/3414.
+- **Offen (live):** Landet Jack im Original auch direkt bei den Wachen von MALL_MF ((1512)/(1519))?
+- Regression 11/15/27: err=0.

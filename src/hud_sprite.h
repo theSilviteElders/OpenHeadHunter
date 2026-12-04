@@ -54,6 +54,17 @@ typedef struct {
     int            alpa_set, alpa_value;
     char           name[64];
 
+    /* (1543) Models whose surfaces name DIFFERENT textures (5060HZ's option
+     * screens: hz_bg1 + hz_txt1 + hz_txt_<lang>) used to draw every triangle
+     * with the first surface's texture, so the text quads sampled the
+     * background and came out black.  nseg > 1: one run of `verts` per
+     * surface with its own texture; hud_sprite_draw() binds each.  Surfaces
+     * without a texture name keep the old fallback (the sprite's `tex`).
+     * HH_HUD_MULTITEX_OLD=1 = the old single-texture way. */
+#define HUD_SPRITE_MAX_SEGS 8
+    int            nseg;
+    struct { int start, count; unsigned int tex; int additive, filter; } seg[HUD_SPRITE_MAX_SEGS];
+
     /* The model's first TEXA block, when it has one.  `IngameMenu\IndicatorItem`
      * carries one named `InvItems` whose frames are every inventory icon --
      * which is what makes an "indicator" an item icon rather than a shape.

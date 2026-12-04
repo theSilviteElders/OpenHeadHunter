@@ -6674,6 +6674,17 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pre
             if (k == 3) now = (g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B))) ? 1 : 0;
             else        now = (g_input.keys[sc[k - 11]] || (g_input.gp_buttons & (1u << gb[k - 11]))) ? 1 : 0;
             if (getenv("HH_API92_ONLY2")) now = -1;
+            {   /* (1543) HH_PAD_KEY_AT="<Bild>:<Taste>[,...]": Messsonde, haelt
+                 * Taste 3/11..14 ab diesem Bild 4 Bilder lang gedrueckt */
+                const char *pk = getenv("HH_PAD_KEY_AT");
+                long fr = (long)kmyGetFrameCount();
+                while (pk && *pk && now >= 0) {
+                    long f0 = atol(pk); const char *c = strchr(pk, ':');
+                    if (!c) break;
+                    if (atoi(c + 1) == k && fr >= f0 && fr < f0 + 4) now = 1;
+                    pk = strchr(c, ','); if (pk) pk++;
+                }
+            }
         }
         if (now >= 0) {
             down = now && !prevk[k];
@@ -29918,8 +29929,10 @@ static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c  is_pal_console -- 
      * Dieser Port verhaelt sich wie ein NTSC-Geraet (60 Hz ab Start), also
      * ist 0 die Antwort des ROM, kein Platzhalter. HH_PAL_REGION=1 spielt
      * ein PAL-Geraet vor (Pruefstand fuer den anderen Zweig). */
+    /* (1543) the config's pal_console (default 1: these discs are PAL);
+     * HH_PAL_REGION=0/1 still overrides for measurements */
     const char *pal = getenv("HH_PAL_REGION");
-    asb_push_int(s, (pal && pal[0] == '1') ? 1 : 0);
+    asb_push_int(s, (pal && pal[0]) ? (pal[0] == '1') : (g_config.pal_console != 0));
 }
 
 static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  recalibrate_weapon_timing_for_timescale (tentative, corrected) */

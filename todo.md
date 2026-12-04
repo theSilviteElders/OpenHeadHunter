@@ -76070,3 +76070,30 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Das Auswahlmenü `5060HZ` wird beim Start nicht gezeigt. Die Wahl erfolgt nur über Konfiguration oder Befehlszeile.
   - Ein Umschalten zur Laufzeit lädt bereits geladene Clips nicht neu (auf dem DC fällt die Wahl vor dem Laden).
   - Ausgabe und Bildrate bleiben vom Logiktakt unabhängig.
+
+## (1543) 50/60-Hz-Auswahl beim Spielstart wie auf der PAL-Dreamcast (5060HZ); HUD-Sprites mit mehreren Texturen
+
+- **ROM, gelesen:**
+  - Die Startroutine `FUN_8c04e7de` setzt nach der Landeskennung `DAT_8c147b40` (PAL-Gerät). Auf PAL ist zugleich die 60-Hz-Flagge `DAT_8c149f5c` = 0, das Gerät startet also mit 50 Hz.
+  - Danach fordert das Bootskript `HEADHUNTER.ASB` (Befehl 161) per API[229] das Level „5060hz“ an, Eintrag 3 der Leveltabelle 0x8c14a250 (0 = MAINMENU).
+  - `5060HZ.ASB` fragt API[534]:
+    - NTSC: sofort Ereignis 8 → API[535] → API[235]("MainMenu").
+    - PAL: Auswahl 50HZ / 60HZ / TEST. Die Wahl geht per API[533](0/1); TEST schaltet auf 60 Hz, zeigt ein Testbild mit Countdown und fragt Ja/Nein. Dann geht es ins Hauptmenü.
+- **Port vorher:**
+  - API[534] lieferte immer 0 (NTSC), die Auswahl kam also nie.
+  - Mit `HH_PAL_REGION=1` erschien sie, aber unlesbar: `hud_sprite_load` band die Textur der ERSTEN Oberfläche (`hz_bg1`) für alle Dreiecke. Die Textflächen (`hz_txt1`, `hz_txt_<Sprache>`) tasteten so den Hintergrund ab und wurden schwarz.
+- **Gebaut:**
+  - `pal_console` in `headhunter.cfg` und als `--pal-console`, Vorgabe 1 (unsere Discs sind PAL). API[534] liest den Schlüssel; `HH_PAL_REGION=0/1` übersteuert weiterhin.
+  - **Spielstart:** Ist das Startarchiv MAINMENU (Szene Level) und gilt PAL, startet der Port erst 5060HZ und setzt bis zur Wahl 50 Hz, wie die Startroutine. Die Wahl landet über API[533] in `video_hz` und wird gespeichert.
+  - Levelstarts (jedes andere Archiv) behalten `video_hz`. NTSC startet das Titelbild wie bisher direkt. Kontrollarm `HH_BOOT_5060_OLD=1`.
+  - `hud_sprite`: Nennen die Oberflächen verschiedene Texturen, bekommt jede Oberfläche ihren eigenen Abschnitt mit eigener Textur, Mischart und Filter. Oberflächen ohne Texturnamen behalten den alten Rückfall. Kontrollarm `HH_HUD_MULTITEX_OLD=1`.
+  - Messsonde `HH_PAD_KEY_AT="<Bild>:<Taste>[,…]"` in API[92]: hält Taste 3/11..14 vier Bilder lang gedrückt.
+- **Gemessen** (kopflos, `--ahf-index 1`):
+  - Auswahl lesbar; das Textfeld ist im Mittel doppelt so hell wie im Kontrollarm (47 gegen 24).
+  - Bestätigen auf 50HZ → Titelbild bei 50 Hz.
+  - `HH_PAD_KEY_AT=600:12` + Bestätigen → `[video] 60 Hz` → Titelbild.
+  - TEST (`600:12,640:12`): Testbild mit ACN-Wappen und Countdown, danach Hauptmenü.
+- Regression 11/15/27: err=0.
+- `tools/refshots.py`: alle 11 Referenzbilder mit und ohne `HH_HUD_MULTITEX_OLD` pixelgleich. Außerhalb von 5060HZ ändert sich also nichts Sichtbares.
+- **Achtung Prüfstände:** Kopflose Titelläufe mit `--ahf-index 1` (z. B. `HH_TITLE_TEST`) laufen jetzt erst durch die Auswahl. Mit `--pal-console 0` startet der Titel direkt wie vorher.
+- **Offen:** Unter dem Testbild steht eine dünne weiße Linie, wohl der untere Rand von `HZ_PIC1` (die Textur ist dort weiß). Nicht mit dem Original verglichen.

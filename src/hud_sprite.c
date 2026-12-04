@@ -112,10 +112,25 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
 
     float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
 
+    /* (1543) more than one distinct texture name -> one segment per surface */
+    static int mt_old = -1;
+    if (mt_old < 0) { const char *e = getenv("HH_HUD_MULTITEX_OLD"); mt_old = (e && e[0] == '1'); }
+    int multi = 0;
+    if (!mt_old) {
+        const char *first = NULL;
+        for (int si = 0; si < m->surface_count; si++) {
+            const char *tn = m->surf_texture[si];
+            if (m->surf_idx_count[si] <= 0 || !tn[0]) continue;
+            if (!first) first = tn;
+            else if (strcasecmp(first, tn) != 0) { multi = 1; break; }
+        }
+    }
+
     for (int si = 0; si < m->surface_count; si++) {
         int base    = m->surf_idx_start[si];
         int corners = m->surf_idx_count[si];
         if (corners <= 0) continue;
+        int seg_start = sp->count;
         if (!sp->tex) {
             sp->tex = upload_named_texture(m->surf_texture[si], &sp->additive);
             /* (735) Die Mischart steht im MODELL, nicht in der Textur:
@@ -195,6 +210,24 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
             }
             off += slen;
         }
+        if (multi && sp->nseg < HUD_SPRITE_MAX_SEGS && sp->count > seg_start) {
+            int k = sp->nseg++;
+            sp->seg[k].start = seg_start;
+            sp->seg[k].count = sp->count - seg_start;
+            sp->seg[k].tex = 0;
+            /* a texture already uploaded under the same name is reused */
+            for (int j = 0; j < k; j++)
+                if (sp->seg[j].tex && strcasecmp(m->surf_texture[sp->seg[j].filter >> 8], m->surf_texture[si]) == 0) {
+                    sp->seg[k].tex = sp->seg[j].tex; break; }
+            if (!sp->seg[k].tex && m->surf_texture[si][0]) {
+                int add = 0;
+                sp->seg[k].tex = upload_named_texture(m->surf_texture[si], &add);
+            }
+            if (!sp->seg[k].tex) sp->seg[k].tex = sp->tex;   /* old fallback */
+            sp->seg[k].additive = m->surf_additive[si] ? 1 : 0;
+            /* low bit: FILT; bits 8+: the surface index, for the name reuse above */
+            sp->seg[k].filter = (m->surf_filter[si] ? 1 : 0) | (si << 8);
+        }
     }
     aob_morph_free(m); free(m);
 
@@ -245,6 +278,22 @@ int hud_sprite_draw_frame(HudSprite *sp, float cx, float cy, float scale,
 int hud_sprite_draw(const HudSprite *sp, float cx, float cy, float scale,
                     unsigned int argb)
 {
+    if (sp && sp->ok && sp->nseg > 1) {   /* (1543) one texture per surface */
+        HudSprite part = *sp;
+        GLint src = GL_SRC_ALPHA, dst = GL_ONE_MINUS_SRC_ALPHA;
+        glGetIntegerv(GL_BLEND_SRC, &src); glGetIntegerv(GL_BLEND_DST, &dst);
+        int any = 0;
+        part.nseg = 0;
+        for (int k = 0; k < sp->nseg; k++) {
+            part.verts  = sp->verts + sp->seg[k].start;
+            part.count  = sp->seg[k].count;
+            part.filter = sp->seg[k].filter & 1;
+            if (part.count < 3) continue;
+            any |= draw_geometry(&part, cx, cy, scale, argb, sp->seg[k].tex, sp->seg[k].additive);
+            glBlendFunc((GLenum)src, (GLenum)dst);   /* additive must not leak */
+        }
+        return any;
+    }
     return draw_geometry(sp, cx, cy, scale, argb, sp->tex, sp->additive);
 }
 

@@ -4077,6 +4077,29 @@ int game_main_loop_tick(void)
         ensure_ahf_catalog();
         g_current_ahf = g_config.ahf_index;
         if (g_current_ahf < 0 || g_current_ahf >= g_ahf_count) g_current_ahf = 0;
+        /* (1543) The DC's boot: FUN_8c04e7de sets the PAL flag DAT_8c147b40
+         * and, on a PAL console, the 60-Hz flag to 0; then HEADHUNTER.ASB
+         * (instr 161) requests the level "5060hz" before anything else.
+         * 5060HZ.ASB asks API[534] and on NTSC goes straight on to
+         * "MainMenu" -- so here a GAME start (the MAINMENU archive) on a PAL
+         * console goes through 5060HZ first, at 50 Hz until the choice;
+         * NTSC starts the title directly, as before.  Level starts (any
+         * other archive) keep video_hz.  HH_BOOT_5060_OLD=1 = never. */
+        if (g_config.starting_scene == 1 && g_current_ahf < g_ahf_count &&
+            strcasecmp(g_ahf_list[g_current_ahf], "MAINMENU.AHF") == 0) {
+            const char *bo = getenv("HH_BOOT_5060_OLD");
+            const char *pr = getenv("HH_PAL_REGION");
+            int pal = (pr && pr[0]) ? (pr[0] == '1') : g_config.pal_console;
+            if (pal && !(bo && bo[0] == '1')) {
+                for (int i = 0; i < g_ahf_count; i++)
+                    if (strcasecmp(g_ahf_list[i], "5060HZ.AHF") == 0) {
+                        g_current_ahf = i;
+                        video_set_60hz(0);
+                        fprintf(stderr, "[boot] PAL console: 50/60-Hz choice (5060HZ) before the title\n");
+                        break;
+                    }
+            }
+        }
 
         object_system_init();
         scene_manager_init();

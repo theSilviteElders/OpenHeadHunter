@@ -26,6 +26,9 @@ typedef struct {
     int   opt_audio, opt_vibration, opt_subtitle, opt_radar;
     /* (1542) 60 = NTSC/PAL-60 (30 Logiktakte/s), 50 = PAL-50 (25/s) -- DAT_8c149f5c */
     int   video_hz;
+    /* (1543) DAT_8c147b40, the PAL console: 1 = boot at 50 Hz and ask 50/60
+     * before the title (5060HZ.ASB, like the PAL Dreamcast), 0 = NTSC */
+    int   pal_console;
 
     /* ---- Paths ----------------------------------------------------------
      * Every one of these was a hardcoded literal before; see paths.h for the

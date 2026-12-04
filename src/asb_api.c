@@ -15017,7 +15017,17 @@ void asb_enemy_tick(void)
                 float d = sqrtf(dx*dx + dy*dy + dz*dz);
                 float rel = asb_wrap_pi(obj_yaw_for_direction(dx, dz) - o->rot[1]);
                 int hit = fabsf(rel) < 0.3490659f && d < 110.0f;
-                if (hit) hero_hit_damage(hp, o->pos, 10.0f, 2);
+                if (hit) {
+                    hero_hit_damage(hp, o->pos, 10.0f, 2);
+                    /* 0x8c01b3bc..0x8c01b3f8: FUN_8c0d6462(group 33 = G_8c240108,
+                     * slot 0 "PunchGun", hero ctx+0x50, gain clamp(2*frand +
+                     * 0.2 - 1, 0, 1), 0, 1000) */
+                    float g = 2.0f * dc_frand() + 0.2f - 1.0f;
+                    if (g < 0.0f) g = 0.0f; if (g > 1.0f) g = 1.0f;
+                    if (g > 0.0f)
+                        pos_audio_emitter_start("Misc\\PunchGun", hp->pos[0], hp->pos[1], hp->pos[2],
+                                                0.0f, 1000.0f, g, 0, 1);
+                }
                 if (getenv("HH_ENEMY_SHOT_TRACE"))
                     fprintf(stderr, "[asb] enemy %d Gun_Attack-Hieb: %.0f entfernt, Winkel %.2f -> %s\n",
                             i, d, rel, hit ? "Treffer 10" : "vorbei");

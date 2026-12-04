@@ -75784,3 +75784,12 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Regression 11/15/27: err=0.
 - **Nachtrag (1525), Selbstprüfung:** Der Zähler wird für jeden lebenden Gegner außerhalb einer Szene heruntergezählt (`asb_enemy_aim_tick`). Ergänzt: Zurücksetzen auf 0 beim Anlegen und beim Fortsetzen nach dem Tod (`asb_checkpoint_restore`). Dort werden jetzt auch Riegel (1512) und wartendes Fire (1508) genullt. Regression 11/15/27: err=0.
 - **Nachtrag (1527):** Die übrigen Löscher der Flagge sind API[614] (Gegenstand und Blickpunkt gemeinsam, im Port vorhanden, cd1 ohne Aufrufer) und 0x8c01aff4/0x8c01b180 (Objekt *0x8c189d48 aus- bzw. einblenden samt Blickpunkt 0). Letztere gehören zur Gefangenen-Kamera API[357] (FUN_8c01afb0) bzw. zu 0x8c0dff86; API[357] ist auf cd1 ohne Aufrufer ((1497)), also außerhalb des Umfangs.
+
+## (1528) API[202] Schalter 2 (gegner+0x4d1c) = unendliche Munition: Fire-Ausführer füllt das Magazin vor jedem Schuss auf; gebaut, im Einsatz noch ungemessen
+
+- **ROM:** FUN_8c0ddda4 beginnt mit `if (gegner+0x4d1c != 0) ai+0x164 = Magazingröße aus der Waffenzeile` (ai+0x160 · 0x1c + ai+0x1ac). Der Gegner lädt damit nie nach.
+- **Port vorher:** Schalter 2 wurde gespeichert (`ai_override[2]`), aber nirgends ausgewertet.
+- **Korpus:** API[202] hat 13 Aufrufe auf cd1, alle in S01_04_MOVIE. Dort bekommt Gegner 6 Schalter 2 = 1 und Schalter 3 = 1 (zielt genau, (1083)).
+- **Gebaut:** In `asb_enemy_reload_gate` wird bei Schalter 2 vor jedem Schuss das Magazin gefüllt. Kontrollarm `HH_ENEMY_INF_AMMO_OLD=1`.
+- **Gemessen:** S01_04 untätig 90 s, `HH_GOD=1`: Die Schalter werden gesetzt (Spur `[asb] API[202]: Gegner 6 Schalter 2 …`), aber niemand schießt. Die Stelle wird erst im weiteren Ablauf ausgelöst. **Ungemessen im Einsatz.**
+- Regression 11/15/27: err=0.

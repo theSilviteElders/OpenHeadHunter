@@ -1,5 +1,6 @@
 /* player_fire.c -- see player_fire.h. */
 #include "player_fire.h"
+#include "kamui2.h"   /* kmyGetFrameCount */
 #include "lockon_reticle.h"
 #include "weapon_table.h"
 #include "hero_input.h"
@@ -197,6 +198,22 @@ void player_fire_tick(int pressed)
         hero_aim_pose_set_pending(pending);
         /* (797) no shot while reloading (0x8c10f6f2: ctx+0x130 == 0) */
         pressed = pending && !hero_weapon_reloading() && hero_aim_pose_up() && hero_aim_pose_can_fire() && hero_run_factor() > 0.9f;
+        if (pressed && hero_weapon_magazine() <= 0) {
+            /* (1540) 0x8c105be6..0x8c105c16: a press with an EMPTY magazine
+             * first calls the reload FUN_8c102ef8; only if the magazine is
+             * still empty afterwards (no reserve) is the shot parked as the
+             * click below.  Measured live: MP5 and Spas reload 1-2 ticks
+             * after the last round.  HH_EMPTY_RELOAD_OLD=1 = alt (click only). */
+            static int er_old = -1;
+            if (er_old < 0) { const char *v = getenv("HH_EMPTY_RELOAD_OLD"); er_old = (v && v[0] == '1'); }
+            if (!er_old) {
+                hero_weapon_reload();
+                if (hero_weapon_reloading() || hero_weapon_magazine() > 0) {
+                    if (getenv("HH_WEAPON_TRACE")) fprintf(stderr, "[weapon] empty press -> reload (Bild %u)\n", (unsigned)kmyGetFrameCount());
+                    pressed = 0;
+                }
+            }
+        }
         if (pressed && hero_weapon_magazine() <= 0) {
             /* 0x8c10f7b6: an empty magazine clicks and drops the shot --
              * (802) FUN_8c0d6462(cache[0], slot 0, ..., fr4 = 0.15 gain,

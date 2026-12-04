@@ -76006,3 +76006,25 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - In MALL_MF (Index 17) kommt mit `HH_WEAPON=4 HH_FREE_AMMO=1 HH_FIRE_MASH=100000` kein Lock-on zustande.
   - In S48_HQ_2 (Index 27, Aufbau aus (1415)) mit zusätzlichem `HH_FIRE_TEST=1` hängt der Lauf vor dem Level; beide Läufe liefen ins Zeitlimit von 200 s.
   - Erst den Prüfstand reparieren, dann Takt für Takt vergleichen (Port-Logik 30 Takte/s gegen PAL 25: in TAKTEN vergleichen, nicht in Sekunden).
+
+## (1540) Druck auf leeres Magazin lädt nach (0x8c105be6), statt nur zu klicken; Prüfstand für Heldenwaffen; 50/60 Hz erklärt die SPAS
+
+- **ROM, roh gelesen** (0x8c105bc6..0x8c105c16, Abzugsweg in FUN_8c10ee2c):
+  - Magazin m = `0x8c2e1e3c + w·0x48`.
+  - Gilt `m ≠ 0` und Zeilenbyte +2 ≠ 0 (Dauerfeuer), geht es ohne Riegel weiter; sonst ist der Druckriegel ctx+0x12c Pflicht.
+  - **Ist m == 0:** sofort `FUN_8c102ef8` (Nachladen). Nur wenn das Magazin danach IMMER NOCH 0 ist (kein Vorrat), wird ctx+0x128 = 1 gesetzt (der geparkte Schuss wird zum Klick bei 0x8c10f7b6) und der Riegel gelöscht.
+  - Die Stelle 0x8c10f8c0 am Clipende lädt dagegen nur, wenn `FUN_8c124110(Größe)` (= abs) == 1 ist, also nur NeuroStunner und Werfer. Die Port-Notiz dazu stimmt, sie ist aber nicht der einzige Nachladeweg.
+- **Port vorher:** Ein Druck auf das leere Magazin klickte immer. Nachladen gab es nur per Taste.
+- **Gebaut:** In `player_fire.c` ruft ein Druck auf das leere Magazin zuerst `hero_weapon_reload()` auf; der Klick kommt nur, wenn danach nichts geladen wird. Kontrollarm `HH_EMPTY_RELOAD_OLD=1`.
+- **Prüfstand** (endlich schussfähig):
+  - Aufruf: `HH_WEAPON=4|5 HH_QUICK_ITEMS="9,82,82,…" HH_FIRE_TEST=1 HH_HERO_GOTO=60:3837:931:20535:1.5708 HH_FIRE_MASH=100000 HH_FIRE_MASH_NOREFILL=1 HH_WEAPON_TRACE=1` in MALL_MF (Index 17). Jack blickt auf die Wachen.
+  - Neu `HH_FIRE_MASH_NOREFILL=1`: `HH_FIRE_MASH` füllte das leere Magazin selbst auf und verdeckte damit genau diesen Fall.
+  - Die Spur zeigt die Bildnummer je Schuss und die Clipdaten `[weapon] fire clip …`.
+  - Fallen: `HH_QUIT_AT` gibt es nicht (alle Läufe enden per `timeout`). Ohne Blick auf ein Ziel gibt es kein Lock-on und damit keinen Schuss.
+- **Gemessen (MP5, 60 Schuss Vorrat):**
+  - Neu: 30 Schuss, dann der nächste Druck in Bild 1022 → Nachladen (Magazin 30) → nächster Schuss in Bild 1145. Das sind 123 Bilder = **2,05 s**; Original 50–53 Takte bei 25/s = **2,0–2,1 s**.
+  - Alt: Das Magazin ist beim Start leer (die Munition kam nach der Einrichtung) und wird nie geladen: 4865 Klicks, 0 Schüsse.
+- **50/60 Hz** (Hinweis des Nutzers): Auf PAL zählt die Logik 25 Takte/s, und jeder Takt schiebt den Feuerclip um G = 1,2 Frames.
+  - **SPAS:** Clip `SPAS_FIRE_MID` hat 41 Frames bei 30 fps. Original 33 Takte × 1,2 ≈ 40 = Länge − 1 → 1,33 s; Port 83 Bilder = 1,38 s. **In Sekunden gleich, keine Korrektur nötig.** Die Vorgabe aus (1539), in Takten zu vergleichen, war falsch: Es ist in Sekunden zu vergleichen.
+  - **MP5, offen:** Clip `MP5_FIRE_MID` hat 4 Frames bei 30 fps. Der Port schießt alle 8 Bilder = 0,133 s (= Cliplänge), das Original alle 2 Takte = **0,08 s**, schneller als der Clip. Bei Länge − 1 = 3 und G = 1,2 wären 3 Takte (0,12 s) zu erwarten. Den Zähler ctx+0x118 (Schrittweite? Rücksetzen beim Dauerfeuer?) im Heldentakt roh lesen.
+- Regression 11/15/27: err=0.

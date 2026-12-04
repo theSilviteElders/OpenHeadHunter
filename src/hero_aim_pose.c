@@ -257,6 +257,9 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
                 if (strcasecmp(hero->anim->clips[ci].name, n) == 0) {
                     const AoaClip *c = &hero->anim->clips[ci];
                     len = c->fps > 0 ? (float)c->frame_count / (float)c->fps : 0.0f;
+                    {   static int shown = 0;
+                        if (getenv("HH_WEAPON_TRACE") && shown < 4) { shown++;
+                            fprintf(stderr, "[weapon] fire clip %s: %d frames @ %.1f fps\n", n, c->frame_count, (double)c->fps); } }
                     break;
                 }
         }

@@ -10026,6 +10026,7 @@ typedef struct {
     int   aim_at_player;
     float last_seen[3];
     int   last_seen_valid;
+    int   head_lastseen;      /* (1536) Set Head Mode 5: head on +0x4bb0 */
     int   hit_window_frames;
     int   hit_window_count;
     int   fire_forever;
@@ -12246,6 +12247,13 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         if (sb < 0) { const char *v = getenv("HH_SCENE_BLIND"); sb = (v && v[0] == '1'); }
         if (sb && acm_play_active()) { e->sees_player = 0; return bits; }
     }
+    {   /* (1536) HH_BLIND_FROM=<Bild>: PROBE, not ROM -- the debug switch
+         * 0x8c14adcc ("Gegner blind") from that frame on, so an enemy LOSES
+         * the hero (tests Set Head Mode 5) */
+        static int bf = -2;
+        if (bf == -2) { const char *v = getenv("HH_BLIND_FROM"); bf = v ? atoi(v) : -1; }
+        if (bf >= 0 && (int)kmyGetFrameCount() >= bf) { e->sees_player = 0; return bits; }
+    }
     int sensed = asb_enemy_sense_step(i, e, pl);        /* (813) the head of the scan */
 
     float sight  = (pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;
@@ -12966,6 +12974,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         return t > 0 ? t : 60;
     }
     case 0x1f:                                 /* Set Focus (FUN_8c05d444) */
+        e->head_lastseen = 0;
         /* (719) the DC's mode comes from subgoal+124 with a point at
          * subgoal+28 or an object at subgoal+104: the head follows it. */
         e->aim_at_player = 0; e->aim_point_set = 0;
@@ -12973,6 +12982,28 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
                        enemy_head_set(e->object, 1, pos, -1); }
         else enemy_head_set(e->object, 0, NULL, -1);
         return 0;
+    case 0x17: {                               /* Set Head Mode */
+        /* (1536) push FUN_8c0e1814 (mode = a[0], point = a[1..3]), executor
+         * 0x8c05a510 case 0x17 -> FUN_8c05d444(enemy, mode, point), done at
+         * once.  The corpus pushes only `8 23 , 0 , 5` (1218 rows): mode 5 =
+         * selector 2 with the POINTER enemy+0x4bb0, the hero's last-known
+         * position (+80) -- live while he is seen, frozen once he is lost.
+         * HH_HEAD_MODE_OLD=1 = alt (ignored). */
+        static int hold = -1;
+        if (hold < 0) { const char *v = getenv("HH_HEAD_MODE_OLD"); hold = (v && v[0] == '1'); }
+        if (hold) return 0;
+        int mode = na >= 1 ? a[0] : 0;
+        e->head_lastseen = (mode == 5);
+        if (mode == 1 || mode == 2) {
+            if (na >= 4) { e->aim_point[0] = (float)a[1]; e->aim_point[1] = (float)a[2];
+                           e->aim_point[2] = (float)a[3]; e->aim_point_set = 1;
+                           enemy_head_set(e->object, 1, e->aim_point, -1); }
+        } else if (mode == 3) enemy_head_set(e->object, 4, NULL, -1);
+        else if (mode == 0) { e->aim_point_set = 0; enemy_head_set(e->object, 0, NULL, -1); }
+        if (getenv("HH_ENEMY_HEAD_TRACE"))
+            fprintf(stderr, "[ai] enemy %d Set Head Mode %d\n", c->idx, mode);
+        return 0;
+    }
     case 0x24:                                 /* Stand up (0) / Sit Down (nonzero) */
         if (na >= 1 && a[0] != 0) {
             /* ENEMY_NORMAL_SLEEP.AAD: NORMAL_SIT_DOWN once, then the
@@ -14868,6 +14899,11 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
      * an enemy that lost him keeps the focus his Set_Focus subgoal set. */
     if (pl && (e->sees_player || e->aim_at_player))
         enemy_head_set(e->object, 3, NULL, g_asb_player_slot);
+    else if (e->head_lastseen && e->last_seen_valid) {
+        /* (1536) Set Head Mode 5: the frozen last-known position, +80 */
+        float p[3] = { e->last_seen[0], e->last_seen[1] + 80.0f, e->last_seen[2] };
+        enemy_head_set(e->object, 1, p, -1);
+    }
     else if (!e->aim_point_set)
         enemy_head_set(e->object, 0, NULL, -1);
 }
@@ -15404,7 +15440,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->patrol_node = e->patrol_prev = -1;
     e->inactive = 0;
     e->has_dir  = 0;
-    e->walk_active = 0; e->aim_point_set = 0; e->aim_at_player = 0;
+    e->walk_active = 0; e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
     e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0;
     e->gun_hit_wait = 0; e->gun_busy = 0;         /* (1533) */
@@ -31866,7 +31902,7 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
     e->patrol_idx = -2; e->nav_node = -1;
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
-    e->aim_point_set = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
+    e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
     e->hit_window_frames = 0; e->fire_forever = 0; e->gun_attack_frames = 0;
     e->weapon_ready = 0; e->run = 0;
     if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
@@ -32104,7 +32140,7 @@ static void enemy_reset_and_alert(int ei, int melden)
     e->search_idx = -2; e->nav_node = -1;
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f;
-    e->aim_point_set = 0; e->aim_at_player = 0;
+    e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0;
     e->hit_window_frames = 0; e->hit_window_count = 0;
     e->fire_forever = 0; e->gun_attack_frames = 0;
     if (o) {

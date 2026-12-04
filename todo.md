@@ -75908,3 +75908,26 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Alt: kein Richtungsclip.
   - Mit 100 Schaden (Gegner überlebt) bleibt der Sturz aus Ziel 7/43 unverändert.
 - Regression 11/15/27: err=0.
+
+## (1536) Teilziel Set Head Mode (0x17, 1218 .PPF-Zeilen) gebaut: Kopf auf die letzte bekannte Heldenposition; `HH_HEAD_MODE_OLD`, Probe `HH_BLIND_FROM`
+
+- **Korpusabgleich** (Fortsetzung von (1534)): Die Teilziele 14, 22, 23, 48, 53, 54, 58 und 59 haben im Port keinen Fall.
+  - **22 = Speech** (435 Zeilen, `1 9 1`): Der Ausführer FUN_8c0de722 ist `return 1`, im ROM also wirkungslos. Der Port-Standardfall (Rückgabe 0) stimmt damit überein; nichts zu bauen.
+  - **23 = Set Head Mode:** 1218 Zeilen, ausnahmslos `8 23 , 0 , 5`, in den Blöcken Noticed_Hero, NoticedSomething, Seen_Hero_Search und Seen_Hero_Invest.
+- **ROM:**
+  - Der Push FUN_8c0e1814 legt Modus = a[0] nach +0x7c; nur Modus 1 kopiert den Punkt a[1..3] nach +0x1c.
+  - Der Ausführer (0x8c05a510, Fall 0x17) ruft FUN_8c05d444(gegner, Modus, Punkt) und ist sofort fertig.
+  - Modus 5 bedeutet `FUN_8c0fe728(0, ki, 2, gegner+0x4bb0)`: Selektor 2 mit einem **Zeiger** auf die letzte bekannte Heldenposition (Y + 80). Solange der Held gesehen wird, wandert der Wert mit; danach bleibt er stehen.
+- **Port vorher:** Der Fall fehlte, Rückgabe 0. Verlor ein Gegner Jack, ging sein Kopf in die Ruhe zurück (Selektor 0).
+- **Gebaut:**
+  - Feld `head_lastseen`. Modus 5 setzt es; Set Focus (0x1f), andere Modi und die drei Rücksetzer löschen es.
+  - Im Tick gilt: Held gesehen → Selektor 3 (Held, wie bisher). Sonst, wenn `head_lastseen` gesetzt ist → Punkt `last_seen` + 80.
+  - Modus 1/2 mit Punkt, 3 (Blick umher) und 0 werden wie bei API[187] abgebildet.
+  - Kontrollarm `HH_HEAD_MODE_OLD=1`, Spur `HH_ENEMY_HEAD_TRACE`.
+- **Probe `HH_BLIND_FROM=<Bild>`:** kein ROM-Verhalten. Sie stellt den Debugschalter „Gegner blind“ (0x8c14adcc) ab dem angegebenen Bild nach, damit ein Gegner den Helden verliert.
+- **Gemessen** (MALL_BAS, Index 18, `HH_GOD=1 HH_BLIND_FROM=1500`, bis Bild 2500):
+  - Neu: 143 Zeilen Selektor 3, danach 1496 Zeilen Selektor 1 (Kopf bleibt auf der letzten Position).
+  - Alt: 143 Zeilen Selektor 3, danach 9 Zeilen Selektor 0 (Kopf geht in die Ruhe).
+  - Ohne Probe (bis Bild 4000): 220 Mal Set Head Mode 5, Schüsse wie zuvor.
+- **Offen:** Die ROM-Zielhandler, die den Kopf auf 0 stellen (0x8c064a54, 0x8c0653d4, Sit_and_Sleep), löschen `head_lastseen` im Port nicht. Ein Gegner, der danach in einen solchen Handler wechselt, schaut weiter auf die alte Stelle.
+- Regression 11/15/27: err=0.

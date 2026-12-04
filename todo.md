@@ -75820,3 +75820,16 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gegenprobe mit allen Kontrollarmen von heute ((1508)–(1515), (1525), (1529), (1530)) zeigt ebenfalls 0×. Ursache sind also nicht die Feuer-Änderungen; der Bruch liegt zwischen 2026-11-26 (`pk4100.txt`: Biker 1 trifft `DSO_X-mustCan`) und heute.
   - Auffällig in der Teilziel-Folge: Gegner 4 reagiert neu früh auf Jack (Reaction, Quick Turn Towards hero) und schießt auf ihn (1318 Einheiten). Gegner 2/7 reagierten früher.
   - Nächster Schritt: Commits seit 2026-11-26 halbieren (Jack-Startlage? Wahrnehmung?) und mit „fires at OBJECT“ als Kriterium messen.
+
+## (1531) Zielschießen S22_GS fehlt: Folge des offenen Szenen-Alarms (1399)/(1400), kein neuer Fehler; Sonde `HH_ENEMY_SKIP_TRACE`
+
+- **Ablauf im untätigen Lauf** (`HH_FIXED_DT=60`):
+  - Funkspruch 42 s (Modus 30 ohne 0x20, die Gegnerschleife steht, Bild 2..≈ 2540).
+  - Dann die Eröffnungsszene `E2_Gasstation` (690 Szenenbilder = 1380 Bilder). Ihre zwei Gegner-Akteure, Biker 0/1 = die `Target_Practice`-Schützen, sind gehalten (`held=1`).
+  - Noch **während der Szene** (Modus 23) alarmieren sich die Nicht-Akteure 3/4 und schießen Jack tot (ab Bild 3236, Tod 3707).
+  - Die Szene endet damit nie, Biker 0/1 werden nie freigegeben, und das Zielschießen (Go To → Halt → Turn → Fire auf `DSO_X-mustCan`) beginnt nie.
+  - Am 2026-11-26 (`pk4100.txt`) überlebte Jack die Szene noch. (1399) nennt den Umschlag: „mit der Zielgenauigkeit stirbt er schon in der Szene“.
+- **Folge:** Der Messort für (1529)/(1530) hängt an (1400). Der „Tod ≈ Bild 3710“ der Durchspielliste ist ein Tod in der Zwischensequenz.
+- **Neue Sonde `HH_ENEMY_SKIP_TRACE=<n>`:** Alle n Durchläufe hinter der Modussperre zeigt sie je Gegner frozen/dead/obj/held/active/render_mode/dir.
+- **Nächster Schritt:** gemeinsam. Live bei Flycast den Alarm der Tankstellen-Gegner während der Eröffnungsszene aufzeichnen (Voreinstellung `gegnerfeuer`, Weltalarm 0x8c235594). Damit entscheiden, ob das ROM sie in der Szene wirklich blind hält.
+- Regression 11/15/27: err=0.

@@ -75845,3 +75845,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die Patrouille ist damit nicht defekt. Der Knackpunkt bleibt die Heldenlage, die die ROM-Wahrnehmung während der Szene fragt ((1400)). Die Noticed-Bedingung ist erfüllt: Abstand ≈ 1200–1350 < 2200, |dy| ≤ 250, ±20°, freie Sicht.
   - **Live prüfen:** Steht Jack im Original während `E2_Gasstation` auf (25148, 527, 13316)? Voreinstellung `held` + Weltalarm.
 - **Nachtrag 3 (1531):** Die ROM-Seite ist schon in **(1438)** geklärt; dieser Eintrag führt sie nur weiter. FUN_8c059384 fragt die Heldenlage 0x8c2e1a64 (= ctx+0x50, +80 in y). Der CHCK-Setzer FUN_8c0ff994 schreibt sie auch in Szenen. Die einzigen Sperren sind der Debugschalter 0x8c14adcc („Gegner blind“) und gegner+0xe8. Offen bleibt nur die Live-Frage aus (1438).
+
+## (1532) Probe `HH_SCENE_BLIND=1` macht das Zielschießen von S22_GS wieder messbar; (1529)/(1530) dort ohne Wirkung (Nullergebnis mit erreichtem Weg)
+
+- **Probe, nicht ROM:** `HH_SCENE_BLIND=1` schaltet die Wahrnehmung (`asb_enemy_perceive`) ab, solange eine `.ACM`-Szene läuft. Das ROM hat keine solche Sperre, nur den Debugschalter 0x8c14adcc ((1438), (1531)). Voreinstellung aus.
+- **Zum Vergleich ohne Probe** (`HH_GOD=1`, bis Bild 6000): Die Szene endet in Bild ≈ 3920. Biker 0/1 gehen sofort in `Alerted_By_Sound` (Ziel 42) und FindHero, weil der Alarm aus der Szene noch steht. Kein Zielschießen.
+- **Mit Probe** (untätig, bis Bild 6000, neu / alt mit `HH_MUZZLE_WALL_OLD=1 HH_FIRE_LATCH_OLD=1`):
+  - 11/11 Schüsse auf `DSO_X-mustCan` aus dem Fire-Teilziel (Zweig Zielpunkt); 0 Wandtreffer, 0 „Fire wartet“.
+  - 1/1 Schuss auf Jack, Tod in Bild 5483/5483.
+  - Der Wandtest (1530) lief also elfmal und traf nie; der Riegel (1529) ändert hier nichts. Die Biker stehen im Freien.
+- **Folge für (1438):** Hält das Original die Gegner in der Szene blind (Live-Frage), läuft das Zielschießen wie am 2026-11-26.
+- Regression 11/15/27: err=0.

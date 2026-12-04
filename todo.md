@@ -75752,3 +75752,13 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Offen: Ob die Wache im Spielstand des Nutzers profil+0x1c = 0,15 hatte. Die Formel passte zur Live-Messung besser mit ≈ 0,45, was New Game Plus wäre (Tag 4 + 0,15·N). Live prüfen: 0x8c238738 (NG+-Zähler) und `P(gegner+0x18)+0x1c`.
 - Regression 11/15/27: err=0.
 - **Nachtrag (1525), Untätig-Probe** (bis Bild 5500, neu / `HH_ENEMY_FIRE_DELAY_OLD=1`): S22_GS Tod 3707 / 3859; S27_HQ_3 **kein Tod** / 5935; MALL_MF 509 / 509 (MP5-Wachen ausgenommen, wie im ROM); S48_HQ_4 879 / 716.
+
+## (1526) Kaminflackern ANGELA_F1 (Port): kopflos nicht nachstellbar; Farbanimation, Lichtquellen und Schattenvolumen ausgeschlossen
+
+- Live (1523): Im Original ist der Kamin aus, ohne Flammen und ohne Flackern. Das Port-Flackern der Spielsitzung 2026-11-28 ist also ein Port-Fehler.
+- Kopflos geprüft:
+  - Am Kamin gibt es keine COLA-Bank (`HH_COLA_TRACE=1`: nur MapTargetPrimary/MapTargetJack).
+  - Die Villa hat zwei Lichter (Sonne, Spot `Spotlight_BAR_04`), keins am Kamin.
+  - Bildfolge (`HH_SHOT=640:… HH_SHOT_COUNT=60`, Jack geht per `HH_USE_GOTO=600:353:250` zum Kamin): größter Helligkeitssprung zwischen Folgebildern 0,9 Stufen, mit und ohne `HH_SHADOW_OFF=1`.
+  - (1517) (Nahebene 1,0) könnte die Ursache bereits behoben haben, falls es Z-Fighting war.
+- Nächster Schritt: In einer Port-Sitzung zeigen lassen, **wann** es flackert (Kameradrehung? bestimmter Blickwinkel?). Notiz: `HH_SHOT` (nicht `HH_SHOT_AT`) unterstützt `HH_SHOT_COUNT`.

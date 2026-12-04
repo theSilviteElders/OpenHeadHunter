@@ -76028,3 +76028,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **SPAS:** Clip `SPAS_FIRE_MID` hat 41 Frames bei 30 fps. Original 33 Takte × 1,2 ≈ 40 = Länge − 1 → 1,33 s; Port 83 Bilder = 1,38 s. **In Sekunden gleich, keine Korrektur nötig.** Die Vorgabe aus (1539), in Takten zu vergleichen, war falsch: Es ist in Sekunden zu vergleichen.
   - **MP5, offen:** Clip `MP5_FIRE_MID` hat 4 Frames bei 30 fps. Der Port schießt alle 8 Bilder = 0,133 s (= Cliplänge), das Original alle 2 Takte = **0,08 s**, schneller als der Clip. Bei Länge − 1 = 3 und G = 1,2 wären 3 Takte (0,12 s) zu erwarten. Den Zähler ctx+0x118 (Schrittweite? Rücksetzen beim Dauerfeuer?) im Heldentakt roh lesen.
 - Regression 11/15/27: err=0.
+
+## (1541) Feuerclip endet bei Länge − 1 (FUN_8c10ee2c 0x8c10f86e); MP5 3 statt 4 Takte; `HH_FIRE_LEN_OLD`
+
+- **ROM, gelesen** (FUN_8c10ee2c, roh 0x8c10f84e..0x8c10f876):
+  - ctx+0x118 (short) steigt um **genau 1 je Heldentakt**, nicht um G.
+  - Sobald `ctx+0x118 >= (clip+10) − 1` ist, wird ctx+0x118 = 0 und ctx+0x128 = 0 gesetzt, und die Sperre ctx+0x11c bekommt Zeilenbyte +3.
+  - Der Clip ist der Eintrag `0x8c152134 + w·0x1c` der Heldenclip-Tabelle: Pistole 57 GUN_FIRE_MID, MP5 62 MP5_FIRE_MID, SPAS 66 SPAS_FIRE_MID.
+  - Der Schuss geht bei ctx+0x118 == 0 ab (`_DAT_8c2e2e18 = 1`).
+- **Clips im Port:** MP5_FIRE_MID 4 Frames, SPAS_FIRE_MID 41 Frames, beide 30 fps.
+- **Live (1539) gegen PAL:** MP5 2 Takte, SPAS 33 Takte, beide **genau** `round_down(Frames · 25/30) − 1` (3 − 1, 34 − 1). Dass das PAL-Spiel die Cliplänge beim Laden auf 25 Hz umrechnet, ist aus diesen zwei Treffern **abgeleitet**, nicht im Code gesehen. Auf NTSC (30 Takte/s, wie der Port) ergibt die ROM-Regel MP5 3 und SPAS 40 Takte.
+- **Port vorher:** Das Clipende lag bei der vollen Länge (`frame_count / fps`), also MP5 4 und SPAS 41,5 Takte.
+- **Gebaut:** Ende bei `(frame_count − 1) / fps` in `hero_aim_pose.c`. Kontrollarm `HH_FIRE_LEN_OLD=1`.
+- **Gemessen** (Prüfstand aus (1540), MALL_MF, 60 Bilder/s):
+  - MP5: neu 6 Bilder (= 3 Takte, 0,10 s) gegen alt 8 Bilder (0,133 s).
+  - SPAS: neu 81 Bilder (1,35 s) gegen alt 83 Bilder (1,38 s).
+  - Original PAL: MP5 0,08 s, SPAS 1,33 s. Die verbleibende MP5-Differenz ist die PAL-Abrundung (3,33 → 3 Frames); der Port folgt dem NTSC-Verhalten.
+- **Offen:** Der Port läuft fest mit NTSC-Takt, unsere Discs sind PAL. Ob eine PAL-Betriebsart (25 Takte/s plus umgerechnete Cliplängen) gewollt ist, entscheidet der Nutzer.
+- Regression 11/15/27: err=0.

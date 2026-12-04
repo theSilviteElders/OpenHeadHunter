@@ -32,7 +32,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 1 | S05_LAB, Außenecke x ≈ −6500, z ≈ 530 | ~~Mit gezogener Waffe in die Ecke drücken~~ | `held` | **erledigt (1523):** Original gleitet, kein Hängen, wie der Port |
 | 2 | ANGELA_F1 | ~~Adrenalin bei Angela aufheben~~ | – | **erledigt (1523):** Original blendet die Pfeile im Bild nach dem Ausblenden aus, wie der Port |
 | 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |
-| 2 | ANGELA_F1, Kamin | ~~Stehen, Kamera drehen, gehen~~ | – | **erledigt (1523):** Kamin im Original aus, keine Flammen, kein Flackern. Port-Flackern = Fehler, nach (1517) prüfen |
+| 2 | ANGELA_F1, Kamin | ~~Stehen, Kamera drehen, gehen~~ | – | **erledigt (1523):** Kamin im Original aus. Port-Flackern ist ein Fehler; kopflos nicht nachstellbar (1526). Bitte im **Port** zeigen, wann es flackert |
 | 3 | S14_AP_OUT, nach dem Aufzug | Gleich nach dem Einblenden stehen bleiben | `bike` (erste Bilder: x, y, z) | Wo steht das Motorrad? (1417) |
 | 3 | S14_AP_OUT, gerade ebene Straße | Aus dem Stand Vollgas, nicht lenken | `wheelie` | Wheelie-Dauer, Antrieb bei 30–50 km/h (1376)/(1381) |
 | 3 | S14_AP_OUT | Schnelle Links- und Rechtskurven, dann langsames Lenken | `bikerec_voll.py` | Fahrerhaltung, Hände am Lenker (1436) |

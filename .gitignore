@@ -27,10 +27,6 @@ original_screenshots/
 /test_aob
 /list_ahf
 /list_ahf_test
-/dump_surf
-/dump_surf2
-/dump_surf3
-/dump_surf_all
 
 # entpackte Spieldaten (AHF-Auszuege), nie committen
 HEADHUNTER/

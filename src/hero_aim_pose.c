@@ -256,7 +256,15 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
             for (int ci = 0; n && ci < hero->anim->clip_count; ci++)
                 if (strcasecmp(hero->anim->clips[ci].name, n) == 0) {
                     const AoaClip *c = &hero->anim->clips[ci];
-                    len = c->fps > 0 ? (float)c->frame_count / (float)c->fps : 0.0f;
+                    /* (1541) FUN_8c10ee2c 0x8c10f86e..0x8c10f876: the fire
+                     * clip ends when ctx+0x118 (+1 a hero tick) reaches
+                     * frame_count - 1, not frame_count.  Live (PAL): MP5 2,
+                     * Spas 33 ticks = (frames * 25/30) - 1.  HH_FIRE_LEN_OLD=1 = alt. */
+                    static int lold = -1;
+                    if (lold < 0) { const char *v = getenv("HH_FIRE_LEN_OLD"); lold = (v && v[0] == '1'); }
+                    int fc = lold ? c->frame_count : c->frame_count - 1;
+                    if (fc < 1) fc = 1;
+                    len = c->fps > 0 ? (float)fc / (float)c->fps : 0.0f;
                     {   static int shown = 0;
                         if (getenv("HH_WEAPON_TRACE") && shown < 4) { shown++;
                             fprintf(stderr, "[weapon] fire clip %s: %d frames @ %.1f fps\n", n, c->frame_count, (double)c->fps); } }

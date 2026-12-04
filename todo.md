@@ -75978,3 +75978,31 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Neu: „All Search: 2 Gegner alarmiert“. Gegner 1 und 3 gehen mit Gegner 0 in FindHero (Ziel 1) und danach in Find_hero_lose_interest (18).
   - Alt (`HH_ALL_SEARCH_OLD=1`): Nur Gegner 0 sucht, die Kameraden patrouillieren weiter.
   - Gegner 2, 4 und 5 bekommen nichts. Vermutlich weiter als 2000 und Kategorie 0; die Abstände habe ich NICHT nachgemessen.
+
+## (1539) Feuertakt MP5 und Regulator (SPAS) im ORIGINAL gemessen (Flycast live), Port-Vergleich offen
+
+- **Aufbau:**
+  - Flycast 2.7 (Flatpak), `/proc/<pid>/mem` ungepuffert, Abtastung alle 2 ms, Wert nur bei Änderung notiert.
+  - Spieltakt `0x8c14b62c` zählt 25 pro Sekunde (PAL, Logik jedes zweite Bild).
+  - Magazine bei `0x8c2e1e3c + w·0x48` (MP5 w = 4, SPAS w = 5).
+  - Munitionsvorräte bei `0x8c247344 + k·4`; Sorte k → Gegenstand bei `0x8c15229c + k·0x48`: 79, 80, 82 (MP5), 81 (SPAS), 83.
+  - Der Nutzer schoss am Pad.
+  - Rohdaten und Werkzeuge: `.claude/work/flycast_weapons/` (`mp5rec.txt`, `spasrec.txt`, `dcinv.py`, `wrec.py`).
+- **MP5** (je 90 Schuss = 3 Magazine, zwei Läufe, deckungsgleich):
+  - Bei gehaltenem Abzug **genau 2 Takte** pro Schuss (12,5/s, Wanduhr im Mittel 0,078 s).
+  - **Leeres Magazin lädt automatisch nach:** 0 → 30 nach 1–2 Takten, ohne Taste, 3 von 3 Mal.
+  - Erster Schuss nach dem Nachladen 50–53 Takte später (≈ 2 s).
+- **SPAS / Regulator** (Magazin 8, Vorrat 12, zwei Läufe):
+  - Lauf 1 (laut Nutzer gehaltener Abzug, nicht ausdrücklich bestätigt): Abstand 33–34 Takte.
+  - Lauf 2 (Einzeldrücke): 33–65 Takte, kürzester 33. Die Sperre liegt also bei etwa 33 Takten.
+  - **Leeres Magazin lädt ebenfalls automatisch nach**, aber erst 32–34 Takte nach dem letzten Schuss (nach dem Feuerclip), und zwar nur mit dem Rest des Vorrats (0 → 4).
+  - Nächster Schuss danach 69–98 Takte später.
+- **Vorrat:** zählt das Magazin mit und sinkt bei beiden Waffen je Schuss um 1; das Nachladen ändert ihn nicht.
+- **Widersprüche zum Port** (`hero_weapon.h` (797)/(1415)):
+  1. Der Port nimmt an, dass „no automatic reload, except a size-1 weapon right after its fire clip (0x8c10f8c0)“ gilt. Das Original lädt MP5 und SPAS bei leerem Magazin selbst nach. Die Ausnahme bei 0x8c10f8c0 roh lesen; vermutlich prüft sie „Magazin leer“ und nicht „Größe 1“.
+  2. SPAS-Zeilenbyte +2 = 0 bedeutet laut (1415) „neuer Druck je Schuss“. Lauf 1 zeigt bei gehaltenem Abzug alle 33–34 Takte einen Schuss. Klären: halten oder schnell drücken (Nutzerfrage offen).
+  3. Die Schussabstände sollten die Feuerclip-Längen sein (ctx+0x118 bis Länge − 1, Sperre +3 = 0 für MP5 und SPAS): MP5 2 Takte, SPAS 33 Takte. Gegen die Cliplängen von `MP5_FIRE_*` / `SPAS_FIRE_*` prüfen.
+- **Port-Seite noch nicht gemessen:**
+  - In MALL_MF (Index 17) kommt mit `HH_WEAPON=4 HH_FREE_AMMO=1 HH_FIRE_MASH=100000` kein Lock-on zustande.
+  - In S48_HQ_2 (Index 27, Aufbau aus (1415)) mit zusätzlichem `HH_FIRE_TEST=1` hängt der Lauf vor dem Level; beide Läufe liefen ins Zeitlimit von 200 s.
+  - Erst den Prüfstand reparieren, dann Takt für Takt vergleichen (Port-Logik 30 Takte/s gegen PAL 25: in TAKTEN vergleichen, nicht in Sekunden).

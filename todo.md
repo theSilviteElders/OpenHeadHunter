@@ -75734,6 +75734,6 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Qualitativ passt es: Lauf 1 Abstände 26 → 15, je höher die Zielgenauigkeit, desto kürzer.
 - **Port heute:** Fire im Cliptakt ohne diese Verzögerung, also etwa 5× zu schnell ((1096), (1510), (1511)).
 - **Nächste Schritte:**
-  1. 0x8c05abd8 lesen (zweites Herunterzählen?).
+  1. ~~0x8c05abd8 lesen~~: Dieselbe Zelle gegner+0x7c (Stapel 0x104 = Gegner, wie bei den Zielhandlern 0x8c05a3c2) wird dort nur in einem Teilziel-Fall heruntergezählt und auf 0 geprüft (Wartefall). Für den Feuertakt nicht maßgeblich.
   2. Profil+0x1c für S05_LAB_GUARD sicher bestimmen; live mitlesbar als `P(gegner+0x18)+0x1c`.
   3. Bauen: Verzögerungszähler je Gegner, an der Einlösungsstelle (`asb_enemy_fire_forever_step`, Fire-Teilziel, Close_Combat, Deckungssalven), mit Kontrollarm. Messen gegen die Live-Abstände.

@@ -10352,6 +10352,7 @@ int asb_checkpoint_restore(void)
             e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
         e->reacting = 0; o->anim_once = 0;
         e->mag_drawn = 0; e->reload_on = 0;              /* (1075) a fresh weapon */
+        e->fire_delay = 0.0f; e->target_latch = 0; e->fire_pend = 0;   /* (1525)/(1512)/(1508) */
         if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
         if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
         e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
@@ -15249,6 +15250,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->walk_active = 0; e->aim_point_set = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
     e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0;
+    e->fire_delay = 0.0f;                         /* (1525) gegner+0x7c */
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;
     if (profile >= 0 && profile < g_asb_enemy_profile_count &&
         g_asb_enemy_profiles[profile].ppf_loaded &&

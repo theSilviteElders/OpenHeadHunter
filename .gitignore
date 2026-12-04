@@ -20,11 +20,17 @@ original_screenshots/
 # documented as outdated: build with make.
 /build/
 
-# Note: the built binaries (headhunter, aob_viewer, pvr_to_ppm) are still
-# tracked, so listing them here would have no effect -- .gitignore does not
-# apply to files already in the index. Untracking those is a separate
-# decision; runable/headhunter_v{1,2,4} in particular are deliberately
-# committed reference builds and must stay.
+# Gebaute Programme gehoeren nicht ins Repo (Nutzerentscheidung 2026-12-04):
+# runable/ (Referenz-Builds) und die alten Hilfsbinaries im Wurzelverzeichnis
+# sind aus dem Index genommen und bleiben nur lokal.
+/runable/
+/test_aob
+/list_ahf
+/list_ahf_test
+/dump_surf
+/dump_surf2
+/dump_surf3
+/dump_surf_all
 
 # entpackte Spieldaten (AHF-Auszuege), nie committen
 HEADHUNTER/

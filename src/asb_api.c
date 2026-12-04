@@ -12695,6 +12695,35 @@ static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
     return clip;
 }
 
+/* (946)/(1534) Fall_Down, FUN_8c0de018 word for word: the fall clip by
+ * the shot direction (+0x4bc4) against the facing; plays it and returns
+ * its ticks.  Used by goals 7/43 and by the .PPF subgoal 12. */
+static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o)
+{
+    int heavy = e->fall_heavy; e->fall_heavy = 0;
+    if (e->shot_dir_valid) {
+        /* (1013) in Port-Gier: die DC-Gier atan2(v.x, v.z) + pi
+         * (Blick (sin, cos) gegen (-sin, -cos), obj_use.c) */
+        float a = obj_yaw_for_direction(e->shot_dir[0], e->shot_dir[2]);
+        float d = a - o->rot[1];
+        while (d >  3.14159265f) d -= 6.28318531f;
+        while (d < -3.14159265f) d += 6.28318531f;
+        if (fabsf(d) > 1.5707963f) { e->fall_clip = heavy ? 9 : 12; o->rot[1] = a + 3.14159265f; }
+        else                       { e->fall_clip = heavy ? 15 : 14; o->rot[1] = a; }
+        e->shot_dir_valid = 0;
+    } else {
+        int front = 1;
+        if (e->last_seen_valid) {
+            float dx = e->last_seen[0] - o->pos[0], dz = e->last_seen[2] - o->pos[2];
+            float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
+            front = (dx*fx + dz*fz) >= 0.0f;
+        }
+        e->fall_clip = front ? (heavy ? 15 : 14) : (heavy ? 9 : 12);
+    }
+    int t = asb_enemy_play_index(e, o, e->fall_clip);
+    return t;
+}
+
 /* (1533) Gun_Attack (subgoal 0x14, FUN_8c0de5f0): the clip-36 overlay and,
  * at its frame 10, the blow (see asb_enemy_tick).  Returns its ticks. */
 static int asb_enemy_gun_attack_start(int idx, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
@@ -12884,7 +12913,20 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         e->target_latch = 0; e->aim_up = 0.0f; e->last_shot_valid = 0;
         laser_detect_set(c->idx, 0.0f);          /* +0xb0 = +0xb4 = 0 (FUN_8c0fdcfc) */
         asb_enemy_play_like(e, o, "GET_UP", 1); return 30;
-    case 0x0c: asb_enemy_play_like(e, o, "FALL", 1);   return 30;
+    case 0x0c: {                               /* Fall Down */
+        /* (1534) FUN_8c0de018 (95 .PPF rows, the Explosions+Died blocks):
+         * the directional fall clip of (946), not any FALL clip for 30
+         * ticks.  HH_FALLDOWN_OLD=1 = alt. */
+        static int fold = -1;
+        if (fold < 0) { const char *v = getenv("HH_FALLDOWN_OLD"); fold = (v && v[0] == '1'); }
+        if (fold) { asb_enemy_play_like(e, o, "FALL", 1); return 30; }
+        asb_enemy_set_walk(e, o, 0);
+        int t = asb_enemy_fall_down_start(e, o);
+        e->lying = 1;
+        if (getenv("HH_ENEMY_SHOT_TRACE"))
+            fprintf(stderr, "[asb] enemy %d Fall Down: Clip %d (%d Takte)\n", c->idx, e->fall_clip, t);
+        return t > 0 ? t : 30;
+    }
     case 0x0d: e->walk_active = 0; asb_enemy_set_walk(e, o, 0); return 0;   /* Halt */
     case 0x11: case 0x2f:                      /* Do Nothing (frames) */
         return na >= 1 && a[0] > 0 ? a[0] : 0;
@@ -14343,27 +14385,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                  * Blick = +0x4bc4.  +0x4bc4 = atan2(v.x, v.z) des Schusses
                  * (FUN_8c05b558).  Ohne Schussrichtung (Explosion im Port):
                  * die letzte Heldenposition wie in (941). */
-                int heavy = e->fall_heavy; e->fall_heavy = 0;
-                if (e->shot_dir_valid) {
-                    /* (1013) in Port-Gier: die DC-Gier atan2(v.x, v.z) + pi
-                     * (Blick (sin, cos) gegen (-sin, -cos), obj_use.c) */
-                    float a = obj_yaw_for_direction(e->shot_dir[0], e->shot_dir[2]);
-                    float d = a - o->rot[1];
-                    while (d >  3.14159265f) d -= 6.28318531f;
-                    while (d < -3.14159265f) d += 6.28318531f;
-                    if (fabsf(d) > 1.5707963f) { e->fall_clip = heavy ? 9 : 12; o->rot[1] = a + 3.14159265f; }
-                    else                       { e->fall_clip = heavy ? 15 : 14; o->rot[1] = a; }
-                    e->shot_dir_valid = 0;
-                } else {
-                    int front = 1;
-                    if (e->last_seen_valid) {
-                        float dx = e->last_seen[0] - o->pos[0], dz = e->last_seen[2] - o->pos[2];
-                        float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
-                        front = (dx*fx + dz*fz) >= 0.0f;
-                    }
-                    e->fall_clip = front ? (heavy ? 15 : 14) : (heavy ? 9 : 12);
-                }
-                int t = asb_enemy_play_index(e, o, e->fall_clip);
+                int t = asb_enemy_fall_down_start(e, o);   /* (1534) helper, FUN_8c0de018 */
                 int lie = goal == 7 ? (int)(30.0f * (1.0f + (float)(rand() % 41 - 20) / 100.0f))
                                     : 30 * (25 + rand() % 5 - 2);
                 e->dodge_ticks = (t > 0 ? t : 30) + lie;

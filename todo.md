@@ -75993,14 +75993,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **Leeres Magazin lädt automatisch nach:** 0 → 30 nach 1–2 Takten, ohne Taste, 3 von 3 Mal.
   - Erster Schuss nach dem Nachladen 50–53 Takte später (≈ 2 s).
 - **SPAS / Regulator** (Magazin 8, Vorrat 12, zwei Läufe):
-  - Lauf 1 (laut Nutzer gehaltener Abzug, nicht ausdrücklich bestätigt): Abstand 33–34 Takte.
+  - Lauf 1 (schnelles Drücken, Nutzer bestätigt; Halten gibt nur einen Schuss): Abstand 33–34 Takte.
   - Lauf 2 (Einzeldrücke): 33–65 Takte, kürzester 33. Die Sperre liegt also bei etwa 33 Takten.
   - **Leeres Magazin lädt ebenfalls automatisch nach**, aber erst 32–34 Takte nach dem letzten Schuss (nach dem Feuerclip), und zwar nur mit dem Rest des Vorrats (0 → 4).
   - Nächster Schuss danach 69–98 Takte später.
 - **Vorrat:** zählt das Magazin mit und sinkt bei beiden Waffen je Schuss um 1; das Nachladen ändert ihn nicht.
 - **Widersprüche zum Port** (`hero_weapon.h` (797)/(1415)):
   1. Der Port nimmt an, dass „no automatic reload, except a size-1 weapon right after its fire clip (0x8c10f8c0)“ gilt. Das Original lädt MP5 und SPAS bei leerem Magazin selbst nach. Die Ausnahme bei 0x8c10f8c0 roh lesen; vermutlich prüft sie „Magazin leer“ und nicht „Größe 1“.
-  2. SPAS-Zeilenbyte +2 = 0 bedeutet laut (1415) „neuer Druck je Schuss“. Lauf 1 zeigt bei gehaltenem Abzug alle 33–34 Takte einen Schuss. Klären: halten oder schnell drücken (Nutzerfrage offen).
+  2. ~~SPAS bei gehaltenem Abzug?~~ **Geklärt (Nutzer):** Halten gibt nur EINEN Schuss; in beiden Läufen hat er schnell gedrückt. Damit stimmt (1415) (Zeilenbyte +2 = 0: neuer Druck je Schuss). Die 33–34 Takte in Lauf 1 sind die Sperre, gegen die sein Drücken lief; 33 Takte ist der kürzeste Abstand.
   3. Die Schussabstände sollten die Feuerclip-Längen sein (ctx+0x118 bis Länge − 1, Sperre +3 = 0 für MP5 und SPAS): MP5 2 Takte, SPAS 33 Takte. Gegen die Cliplängen von `MP5_FIRE_*` / `SPAS_FIRE_*` prüfen.
 - **Port-Seite noch nicht gemessen:**
   - In MALL_MF (Index 17) kommt mit `HH_WEAPON=4 HH_FREE_AMMO=1 HH_FIRE_MASH=100000` kein Lock-on zustande.

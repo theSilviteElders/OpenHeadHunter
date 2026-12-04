@@ -1,0 +1,67 @@
+== 0x8c046e96
+  0x8c019660 in 0x8c019598  r7: mov #1,r7
+  0x8c01a2d8 in 0x8c01a0fa  r7: mov #2,r7
+  0x8c01bd5a in 0x8c01bce0  r7: mov #1,r7
+  0x8c01e07e in 0x8c01dfe8  r7: mov #1,r7
+  0x8c01e220 in 0x8c01e0c6  r7: mov.l 0x8c01e298,r7 (=0x00008001)
+  0x8c01e264 in 0x8c01e0c6  r7: mov.l 0x8c01e298,r7 (=0x00008001)
+  0x8c01e3ce in 0x8c01e384  r7: mov #1,r7
+  0x8c01f77c in 0x8c01f6ba  r7: mov #1,r7
+  0x8c05cc70 in 0x8c05cbbe  r7: mov #1,r7
+  0x8c05cdc8 in 0x8c05cd38  r7: mov #1,r7
+  0x8c068488 in 0x8c068332  r7: mov #1,r7
+  0x8c06fa1e in 0x8c06f978  r7: mov #5,r7
+  0x8c06fbe8 in 0x8c06fb7c  r7: mov #5,r7
+  0x8c07baf0 in 0x8c07ba44  r7: mov #1,r7
+  0x8c0929a2 in 0x8c092916  r7: mov #3,r7
+  0x8c09d100 in 0x8c09d03c  r7: mov #2,r7
+  0x8c09d958 in 0x8c09d8c4  r7: mov #2,r7
+  0x8c0b4e84 in 0x8c0b4d9c  r7: mov #2,r7
+  0x8c0b7694 in 0x8c0b7352  r7: mov #1,r7
+  0x8c0d5c62 in 0x8c0d5c22  r7: mov #1,r7
+  0x8c10425e in 0x8c103172  r7: mov #2,r7
+  0x8c10ef80 in 0x8c10ee30  r7: mov #2,r7
+  0x8c10f460 in 0x8c10ee30  r7: mov #2,r7
+  0x8c1116c4 in 0x8c1114dc  r7: mov #2,r7
+  0x8c11179e in 0x8c1114dc  r7: mov #2,r7
+== 0x8c0470da
+  0x8c01b524 in 0x8c01b406  r7: mov #1,r7
+  0x8c01f820 in 0x8c01f7c0  r7: mov #1,r7
+  0x8c01f8e2 in 0x8c01f7c0  r7: mov #1,r7
+  0x8c033af2 in 0x8c0339e4  r7: mov #2,r7
+  0x8c034184 in 0x8c033da8  r7: mov #2,r7
+  0x8c034212 in 0x8c033da8  r7: mov #2,r7
+  0x8c0342d0 in 0x8c033da8  r7: mov #2,r7
+  0x8c034488 in 0x8c033da8  r7: mov #2,r7
+  0x8c035200 in 0x8c035080  r7: mov #2,r7
+  0x8c0354c0 in 0x8c035080  r7: mov #2,r7
+  0x8c035720 in 0x8c035568  r7: mov #1,r7
+  0x8c035786 in 0x8c035568  r7: mov #1,r7
+  0x8c035a62 in 0x8c035978  r7: mov #2,r7
+  0x8c035af8 in 0x8c035978  r7: mov #2,r7
+  0x8c035eba in 0x8c035c08  r7: mov #1,r7
+  0x8c0360b2 in 0x8c035c08  r7: mov #1,r7
+  0x8c036328 in 0x8c035c08  r7: mov #2,r7
+  0x8c03638a in 0x8c035c08  r7: mov #2,r7
+  0x8c0372ac in 0x8c036f40  r7: mov #1,r7
+  0x8c0373c0 in 0x8c036f40  r7: mov #2,r7
+  0x8c0388f6 in 0x8c037f28  r7: mov #1,r7
+  0x8c05db7a in 0x8c05db10  r7: mov #1,r7
+  0x8c05dc0a in 0x8c05db10  r7: mov #1,r7
+  0x8c0604a0 in 0x8c06001c  r7: mov #3,r7
+  0x8c0609ea in 0x8c06001c  r7: mov #3,r7
+  0x8c07067e in 0x8c0705a0  r7: mov #1,r7
+  0x8c092e28 in 0x8c092d38  r7: mov #1,r7
+  0x8c0a5718 in 0x8c0a538c  r7: mov.l 0x8c0a577c,r7 (=0x00008004)
+  0x8c0b616a in 0x8c0b573c  r7: mov #2,r7
+  0x8c0b79a8 in 0x8c0b7896  r7: mov #2,r7
+  0x8c0d2d1a in 0x8c0d2a84  r7: mov.l 0x8c0d2db0,r7 (=0x00008002)
+  0x8c0d2d44 in 0x8c0d2a84  r7: mov.l 0x8c0d2db0,r7 (=0x00008002)
+  0x8c0d94f6 in 0x8c0d9384  r7: mov #3,r7
+  0x8c0e52f8 in 0x8c0e4aca  r7: mov #3,r7
+  0x8c0e5406 in 0x8c0e4aca  r7: mov #3,r7
+  0x8c10de1c in 0x8c10dad4  r7: mov #2,r7
+  0x8c111616 in 0x8c1114dc  r7: mov #2,r7
+  0x8c11171e in 0x8c1114dc  r7: mov #2,r7
+  0x8c111810 in 0x8c1114dc  r7: mov #2,r7
+  0x8c1119a4 in 0x8c111862  r7: mov #2,r7

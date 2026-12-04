@@ -1,0 +1,249 @@
+/* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
+#include "rumble.h"
+#include "dc_rng.h"   /* (1211) */
+#include "player_hp.h"
+#include "asb_level.h"
+#include <math.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "hero_hit.h"
+#include "object.h"
+#include "aoa_loader.h"
+
+/* 0x8c10ea08: above this running total a light hit becomes a heavy one */
+#define HEAVY_AFTER   25.0f
+
+#include "ahf_manager.h"
+
+/* (1022) the light reaction, a pose sequence: the 32-byte records at
+ * 0x8c1523cc { frames, t1, t2, t3, p1, p2, p3, behind-record } and the
+ * second pose table's slots 10..21 (0x8c112036..: HitFront1_1..3_3,
+ * HitBack1..3).  The sequencer 0x8c10f900..0x8c10fc14, once a hero tick. */
+static const int k_seq[4][7] = {
+    { 7, 0, 2, 4, 10, 11, 12 }, { 7, 0, 3, 5, 13, 14, 15 },
+    { 7, 0, 1, 4, 16, 17, 18 }, { 7, 0, 3, 5, 19, 20, 21 },
+};
+static const char *k_pose[22] = {
+    [10] = "HITFRONT1_1", [11] = "HITFRONT1_2", [12] = "HITFRONT1_3",
+    [13] = "HITFRONT2_1", [14] = "HITFRONT2_2", [15] = "HITFRONT2_3",
+    [16] = "HITFRONT3_1", [17] = "HITFRONT3_2", [18] = "HITFRONT3_3",
+    [19] = "HITBACK1",    [20] = "HITBACK2",    [21] = "HITBACK3",
+};
+static int   s_seq_on;            /* ctx+0x2d4 */
+static int   s_seq_rec;           /* ctx+0x2dc */
+static int   s_seq_n;             /* ctx+0x2e8 */
+static float s_seq_env;           /* ctx+0x2e4 */
+static int   s_pose_a, s_pose_b;  /* ctx+0x2f0, ctx+0x2f4 */
+static float s_pose_w;            /* ctx+0x2ec */
+static float s_seq_acc;
+
+static int light_enabled(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_FLINCH"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static int find_clip(const struct GameObject *pl, const char *name);
+
+/* The DC preloads the mode-5 .AIA set with API[242] from the resident HERO
+ * archive (FUN_8c111f9c -> FUN_8c0bdaac); this port has one archive open,
+ * so it swaps HERO in once per set, like API[95] does, and appends the
+ * poses to Jack under their upper-case names.  (1029) shared with the wall
+ * poses.  Returns how many of them are on Jack afterwards. */
+int hero_poses_from_hero(struct GameObject *pl, const char *const *names, int n)
+{
+    if (!pl || !pl->anim) return 0;
+    int have = 0;
+    for (int i = 0; i < n; i++) if (find_clip(pl, names[i]) >= 0) have++;
+    if (have == n) return n;
+    int swapped = game_ahf_swap_to("HERO");
+    for (int i = 0; i < n; i++) {
+        if (find_clip(pl, names[i]) >= 0) continue;
+        char want[64];
+        snprintf(want, sizeof want, "JACK\\%s.AIA", names[i]);
+        int wl = (int)strlen(want), ne = game_ahf_entry_count();
+        for (int e = 0; e < ne; e++) {
+            const char *pth = game_ahf_entry_path(e);
+            int pl_ = pth ? (int)strlen(pth) : 0;
+            if (pl_ >= wl && strcasecmp(pth + pl_ - wl, want) == 0) {
+                int before = pl->anim->clip_count;
+                obj_append_anim_clip(pl, pth);
+                if (pl->anim->clip_count > before) {
+                    snprintf(pl->anim->clips[pl->anim->clip_count - 1].name, 64, "%s", names[i]);
+                    have++;
+                }
+                break;
+            }
+        }
+    }
+    if (swapped) game_ahf_swap_restore();
+    return have;
+}
+
+static void load_poses(struct GameObject *pl)
+{
+    static int tried;
+    if (tried || !pl || !pl->anim) return;
+    tried = 1;
+    int got = hero_poses_from_hero(pl, &k_pose[10], 12);
+    fprintf(stderr, "[hero_hit] Trefferposen aus HERO: %d von 12 geladen\n", got);
+}
+
+const char *hero_hit_pose_name(int slot) { return (slot >= 10 && slot <= 21) ? k_pose[slot] : NULL; }
+
+int hero_hit_pose_state(int *a, int *b, float *w, float *env)
+{
+    *a = s_pose_a; *b = s_pose_b; *w = s_pose_w; *env = s_seq_env;
+    return s_seq_env > 0.0f;
+}
+
+/* 0x8c10f900..0x8c10fc14 */
+static void seq_step(void)
+{
+    const int *r = k_seq[s_seq_rec];
+    if (s_seq_on && s_seq_n < r[0]) {
+        int f = s_seq_n;
+        if (f <= r[1])      { s_pose_w = r[1] ? (float)f / r[1] : 0.0f;                      s_pose_a = 0;    s_pose_b = r[4]; }
+        else if (f <= r[2]) { s_pose_w = (r[2] - r[1]) ? (float)(f - r[1]) / (r[2] - r[1]) : 0.0f; s_pose_a = r[4]; s_pose_b = r[5]; }
+        else if (f <= r[3]) { s_pose_w = (r[3] - r[2]) ? (float)(f - r[2]) / (r[3] - r[2]) : 0.0f; s_pose_a = r[5]; s_pose_b = r[6]; }
+        else                { s_pose_w = (r[0] - r[3]) ? (float)(f - r[3]) / (r[0] - r[3]) : 0.0f; s_pose_a = r[6]; s_pose_b = 0; }
+        s_seq_env += 0.3f * (1.0f - s_seq_env);
+        s_seq_n++;
+    } else {
+        s_seq_env *= 0.5f;
+        if (s_seq_env < 0.01f) s_seq_env = 0.0f;
+        s_seq_on = 0;
+    }
+}
+
+static float g_total = 0.0f;
+static int   g_prev_clip = -1;
+static float g_left = 0.0f;
+static int   g_trace = -1;
+
+float hero_hit_total(void) { return g_total; }
+
+void hero_hit_reset(void)
+{
+    s_seq_on = 0; s_seq_env = 0.0f; s_seq_n = 0; s_seq_acc = 0.0f;
+    g_total = 0.0f;
+    g_prev_clip = -1;
+    g_left = 0.0f;
+}
+
+static int find_clip(const struct GameObject *pl, const char *name)
+{
+    if (!pl->anim) return -1;
+    for (int i = 0; i < pl->anim->clip_count; i++)
+        if (strcasecmp(pl->anim->clips[i].name, name) == 0) return i;
+    return -1;
+}
+
+/* (977) DAT_8c15211c, API[265]: FUN_8c10e8b6's very first test
+ * (0x8c10e8ca) -- set, every hit is kind 2 (the heavy reaction). */
+static int g_force_heavy;
+void hero_hit_force_heavy(int on) { g_force_heavy = on; }
+
+int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind)
+{
+    if (g_trace < 0) g_trace = getenv("HH_HERO_HIT_TRACE") ? 1 : 0;
+    if (!pl || amount <= 0.0f) return -1;
+    {   static int env = -1;                  /* HH_FORCE_HEAVY=1: Pruefstand, als haette API[265] 1 gesetzt */
+        if (env < 0) env = getenv("HH_FORCE_HEAVY") ? 1 : 0;
+        if (g_force_heavy || env) kind = 2; }
+
+    /* (1164) FUN_8c10e8b6 0x8c10e8fa: FUN_8c1154c0(+-(amount/10 + 3), 1),
+     * sign from FUN_8c0b6cc4(0,1); skipped while DAT_8c14adac is set (only
+     * a nested dispatcher at 0x8c0b42c0 writes it, default 0). */
+    rumble_request(dc_rand_range(0, 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
+
+    g_total += amount;                       /* ctx+0xa8 */
+    if (kind == 1 && g_total > HEAVY_AFTER) kind = 2;
+
+    /* the direction the shot came from, in the hero's own frame: the DC
+     * pushes him away from it (FUN_8c0a79e4 with -1), this port only uses
+     * the sign to pick the stumble */
+    int from_front = 1;
+    if (from) {
+        float fx, fz;
+        obj_forward_from_yaw(pl->rot[1], &fx, &fz);
+        float dx = from[0] - pl->pos[0], dz = from[2] - pl->pos[2];
+        from_front = (dx * fx + dz * fz) >= 0.0f;
+    }
+
+    if (kind >= 2) {
+        /* hit from the front throws him backwards and the other way round;
+         * (1008) kind 3, the blast over 30 (0x8c06fcc0), is EXPLOSION_FRONT /
+         * _BACK (0x8c10ed38: 77 / 78 by ctx+0x2d8, "from behind"), kind 2
+         * STUMBLE_BACKWARD / _FORWARD (80 / 79) -- read, no longer invented */
+        const char *want = (kind == 3) ? (from_front ? "EXPLOSION_FRONT" : "EXPLOSION_BACK")
+                                       : (from_front ? "STUMBLE_BACKWARD" : "STUMBLE_FORWARD");
+        int idx = find_clip(pl, want);
+        if (idx >= 0) {
+            if (g_left <= 0.0f) g_prev_clip = pl->anim_clip;
+            obj_blend_to_clip(pl, idx);
+            pl->anim_once = 1;
+            const AoaClip *c = &pl->anim->clips[idx];
+            g_left = (c->fps > 0) ? (float)c->frame_count / (float)c->fps : 0.6f;
+            if (g_trace)
+                fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, %s for %.2f s\n",
+                        amount, g_total, kind, want, g_left);
+            return kind;
+        }
+    }
+    /* (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1
+     * FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind",
+     * ctx+0x2d8) the record's own +0x1c = 3, HitBack */
+    if (light_enabled() && (kind == 0 || kind == 1)) {
+        load_poses(pl);
+        s_seq_rec = (kind == 0) ? 0 : dc_rand_range(0, 2);
+        if (!from_front) s_seq_rec = 3;
+        s_seq_on = 1; s_seq_n = 0; s_seq_env = 0.0f;
+    }
+    if (g_trace)
+        fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, Posenfolge %d (%s)\n",
+                amount, g_total, kind, s_seq_rec, from_front ? "vorn" : "hinten");
+    return kind;
+}
+
+void hero_hit_tick(struct GameObject *pl, float dt)
+{
+    {   /* (1022) HH_FLINCH_TEST=<bild>[:h] -- ein leichter Treffer (Art 1,
+         * 5 Schaden) von vorn bzw. hinten, ohne Schuetzen */
+        static int at = -2, fr = 0; static char side = 'v';
+        if (at == -2) { const char *e = getenv("HH_FLINCH_TEST"); at = -1;
+                        if (e) { at = atoi(e); const char *c = strchr(e, ':'); if (c) side = c[1]; } }
+        if (pl && at >= 0 && ++fr == at) {
+            float fx, fz; obj_forward_from_yaw(pl->rot[1], &fx, &fz);
+            float sg = side == 'h' ? -1.0f : 1.0f;
+            float from[3] = { pl->pos[0] + sg * fx * 300.0f, pl->pos[1], pl->pos[2] + sg * fz * 300.0f };
+            hero_hit_react(pl, from, 5.0f, 1);
+        }
+    }
+    if (s_seq_on || s_seq_env > 0.0f) {          /* once a hero tick, 30 Hz */
+        s_seq_acc += dt * 30.0f;
+        while (s_seq_acc >= 1.0f) { s_seq_acc -= 1.0f; seq_step(); }
+    }
+    if (g_left <= 0.0f || !pl) return;
+    g_left -= dt;
+    if (g_left > 0.0f) return;
+    if (pl->anim && g_prev_clip >= 0 && g_prev_clip < pl->anim->clip_count) {
+        obj_blend_to_clip(pl, g_prev_clip);
+        pl->anim_once = 0;
+    }
+    g_prev_clip = -1;
+}
+
+float hero_hit_damage(struct GameObject *pl, const float from[3], float amount, int kind)
+{
+    float hp = amount;
+    {   static int on = -1;                   /* HH_HERO_ARMOUR_BONUS=0 = ohne */
+        if (on < 0) { const char *e = getenv("HH_HERO_ARMOUR_BONUS"); on = !(e && e[0] == '0'); }
+        if (on && asb_cond_flag_query(0xbd, 6)) hp *= 0.75f;   /* 0x8c10e94e..0x8c10e968 */
+    }
+    float left = player_hp_damage(hp);
+    hero_hit_react(pl, from, amount, kind);   /* ctx+0xa8 counts the full amount (0x8c10e9ac) */
+    return left;
+}

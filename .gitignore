@@ -1,55 +1,66 @@
-# Prerequisites
-*.d
+/dump/*
+/src/ANGELA_F1
+/assets/
+original_screenshots/
 
-# Object files
+# Build objects. These used to be tracked (51 .o plus 14 CMake .o.d), which
+# made a fresh checkout actively hazardous: the objects arrive with checkout
+# timestamps that can read as newer than their sources, so make links the
+# stale ones instead of rebuilding and the link fails with undefined
+# references that have nothing to do with the real state of the tree.
 *.o
-*.ko
-*.obj
-*.elf
+*.o.d
 
-# Linker output
-*.ilk
-*.map
-*.exp
+# The CMake build directory: 44 files of pure generated output (CMakeCache,
+# CMakeFiles, generated Makefiles, the built headhunter and libhh_sdk.a).
+# It went in with the init commit on 2026-06-03 and was never regenerated
+# after it, so it described a two-month-stale tree, and CMakeCache.txt hard
+# codes six absolute paths from one machine. The CMake *sources*
+# (CMakeLists.txt, sdk/CMakeLists.txt) stay tracked -- though note they are
+# documented as outdated: build with make.
+/build/
 
-# Precompiled Headers
-*.gch
-*.pch
+# Gebaute Programme gehoeren nicht ins Repo (Nutzerentscheidung 2026-12-04):
+# runable/ (Referenz-Builds) und die alten Hilfsbinaries im Wurzelverzeichnis
+# sind aus dem Index genommen und bleiben nur lokal.
+/runable/
+/test_aob
+/list_ahf
+/list_ahf_test
 
-# Libraries
-*.lib
-*.a
-*.la
-*.lo
+# entpackte Spieldaten (AHF-Auszuege), nie committen
+HEADHUNTER/
+MAINMENU/
 
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
+# Bauprodukte der Werkzeuge
+/acm_walk
+/adp_walk
+/aoa_walk
+/aob_walk
+/aob_preview
+/asset_debug
+/font_preview
+/scene_preview
+/txt_walk
 
-# Executables
-*.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-*.hex
+# Spielstaende und Aufnahmen des Spiels
+saves/
+docs/*.mp4
 
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
+# lokales KI-System (Anweisungen, Arbeitsordner, Protokolle), nie committen
+.claude/
+CLAUDE.md
+**/CLAUDE.md
+session-ses_*.md
 
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
+# persoenliche Einstellungen; das Spiel legt die Datei selbst an
+headhunter.cfg
 
-# debug information files
-*.dwo
+# Hauptprogramme (Referenz-Builds liegen in runable/)
+/headhunter
+/aob_viewer
+/pvr_to_ppm
+
+# Spielbilder und aus dem ROM gezogene Texte: bleiben lokal
+docs/*.png
+docs/headhunter_strings.csv

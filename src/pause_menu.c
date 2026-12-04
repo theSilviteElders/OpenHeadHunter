@@ -1,0 +1,3308 @@
+/* pause_menu.c -- siehe pause_menu.h. */
+
+#include "pause_menu.h"
+#include "hud_sprite.h"   /* (1464) hud_sprite_bind_filter */
+#include "hero_gear.h"
+#include "asb_vm.h"
+#include "object.h"
+#include "obj_use.h"
+#include "ahf_archive.h"
+#include "paths.h"
+#include "inventory.h"
+#include "punch_grid.h"
+#include "quick_select.h"
+#include "hero_weapon.h"
+#include "objectives.h"
+#include "document_screen.h"
+#include "menu_options.h"
+#include "skillpoint_hud.h"
+#include "aob_loader.h"
+#include "game_mode.h"
+#include "kamui2.h"
+#include "asb_level.h"
+#include <SDL2/SDL.h>
+#include "interaction_mode.h"
+#include "ui_text.h"
+#include "locale.h"
+#include "screen_fade.h"
+#include "save_game.h"
+#include "map_hud.h"
+#include "seq_puzzle.h"
+#include "hud_gauge.h"
+#include "player_hp.h"
+#include "video_mode.h"
+#include "positional_audio.h"
+
+#include <GL/gl.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+typedef struct { const char *dir, *name; float pos[3]; } PmWidget;
+
+/* Erzeugt mit `python3 tools/extract_menu_layout.py --csv` aus
+ * `FUN_8c083bcc`s 95 Aufrufen von `FUN_8c09ccac`. Reihenfolge ist die
+ * AUFRUFreihenfolge des ROM -- sie ist zugleich die Zeichenreihenfolge,
+ * denn jeder Aufruf schiebt sein Objekt auf denselben 2D-Stapel. */
+static const PmWidget k_widgets[] = {
+    { "IngameMenu\\", "BACK_neurolines_top", { 4.706999778747559f, 169.25999450683594f, -0.009999999776482582f } },
+    { "IngameMenu\\", "BACK_Beehive", { 0.0f, 0.0f, 0.019999999552965164f } },
+    { "IngameMenu\\", "BACK_panlayer", { 0.0f, 0.0f, 0.019999999552965164f } },
+    { "IngameMenu\\", "BACK_ring", { 346.8290100097656f, -23.141000747680664f, 0.10000000149011612f } },
+    { "IngameMenu\\", "TOP_frame", { -93.5999984741211f, 187.80299377441406f, -0.009999999776482582f } },
+    { "IngameMenu\\", "TOP_plate", { -93.5999984741211f, 187.80299377441406f, -0.009999999776482582f } },
+    { "IngameMenu\\", "TOP_submenu", { -227.10000610351562f, 131.30299377441406f, -0.009999999776482582f } },
+    { "IngameMenu\\", "TOP_submenu", { -137.10000610351562f, 131.30299377441406f, -0.009999999776482582f } },
+    { "IngameMenu\\", "TOP_submenu", { -47.099998474121094f, 131.30299377441406f, -0.009999999776482582f } },
+    { "IngameMenu\\", "TOP_submenu", { 43.099998474121094f, 131.30299377441406f, -0.009999999776482582f } },
+    { "IngameMenu\\", "TOP_submenu_plate", { -227.10000610351562f, 131.30299377441406f, -0.029999999329447746f } },
+    { "IngameMenu\\", "TOP_submenu_plate", { -137.10000610351562f, 131.30299377441406f, -0.029999999329447746f } },
+    { "IngameMenu\\", "TOP_submenu_plate", { -47.099998474121094f, 131.30299377441406f, -0.029999999329447746f } },
+    { "IngameMenu\\", "TOP_submenu_plate", { 43.099998474121094f, 131.30299377441406f, -0.029999999329447746f } },
+    { "IngameMenu\\", "TOP_text_data", { -138.60000610351562f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_data_hi", { -139.60000610351562f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_item", { -49.099998474121094f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_item_hi", { -49.099998474121094f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_map", { -227.10000610351562f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_map_hi", { -226.60000610351562f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_stat", { 39.900001525878906f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "TOP_text_stat_hi", { 39.400001525878906f, 186.30299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "BOTTOM_blue_bottom", { -4.099999904632568f, -195.19700622558594f, -0.019999999552965164f } },
+    { "IngameMenu\\", "BOTTOM_blue_middle", { -4.099999904632568f, 129.80299377441406f, -0.019999999552965164f } },
+    { "IngameMenu\\", "BOTTOM_blue_top", { -4.099999904632568f, 195.80299377441406f, -0.029999999329447746f } },
+    { "IngameMenu\\", "BOTTOM_info_line", { -86.5999984741211f, -184.19700622558594f, -0.029999999329447746f } },
+    { "IngameMenu\\", "BOTTOM_info_plate", { -86.5999984741211f, -184.19700622558594f, -0.03999999910593033f } },
+    { "IngameMenu\\", "TOP_left", { 0.0f, 0.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "TOP_right", { 0.0f, 0.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "DATA_frame", { 0.0f, 0.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "DATA_frame_objective", { 0.0f, 0.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "DATA_button_a", { 90.0f, 87.0f, -0.029999999329447746f } },
+    { "IngameMenu\\", "DATA_button_y", { 90.0f, -123.0f, -0.029999999329447746f } },
+    { "IngameMenu\\", "ITEM_bluefade", { -182.5989990234375f, -18.69700050354004f, -0.029999999329447746f } },
+    { "IngameMenu\\", "ITEM_frame", { -3.5999999046325684f, -17.69700050354004f, -0.019999999552965164f } },
+    { "IngameMenu\\", "MAP_frame", { -3.5999999046325684f, -17.69700050354004f, -0.009999999776482582f } },
+    { "IngameMenu\\", "MAP_arrows", { 0.0f, 0.0f, 0.0f } },
+    { "IngameMenu\\", "savegame_frame", { 0.0f, 0.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "savegame_bottom", { 0.0f, 0.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, 71.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "SELECT_frame", { -227.10000610351562f, 102.0f, -0.029999999329447746f } },
+    { "IngameMenu\\", "SELECT_frame", { -137.10000610351562f, 102.0f, -0.029999999329447746f } },
+    { "IngameMenu\\", "SELECT_frame", { -47.099998474121094f, 102.0f, -0.029999999329447746f } },
+    { "IngameMenu\\", "SELECT_frame", { 43.099998474121094f, 102.0f, -0.029999999329447746f } },
+    { "IngameMenu\\", "SELECT_glow", { -227.10000610351562f, 131.30299377441406f, -0.05000000074505806f } },
+    { "IngameMenu\\", "SELECT_glow", { -137.10000610351562f, 131.30299377441406f, -0.05000000074505806f } },
+    { "IngameMenu\\", "SELECT_glow", { -47.099998474121094f, 131.30299377441406f, -0.05000000074505806f } },
+    { "IngameMenu\\", "SELECT_glow", { 43.099998474121094f, 131.30299377441406f, -0.05000000074505806f } },
+    { "IngameMenu\\", "SELECT_top_glow", { -227.10000610351562f, 188.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "SELECT_top_glow", { -138.10000610351562f, 188.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "SELECT_top_glow", { -49.099998474121094f, 188.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "SELECT_top_glow", { 40.0f, 188.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "SELECT_glow_long", { -182.0f, -8.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "SELECT_long", { -182.0f, -8.0f, -0.05000000074505806f } },
+    { "IngameMenu\\", "DATA_arrow_up", { -183.0f, 73.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_down", { -183.0f, -126.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_up", { -138.0f, 73.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_up", { -228.0f, 73.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_down", { -138.0f, -128.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_down", { -228.0f, -128.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_up", { -235.0f, 0.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "DATA_arrow_down", { -235.0f, 0.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "STAT_frame", { -3.5999999046325684f, -17.69700050354004f, -0.03999999910593033f } },
+    { "IngameMenu\\", "STAT_license", { 43.45500183105469f, 3.8489999771118164f, -0.019999999552965164f } },
+    { "IngameMenu\\", "STAT_license_angela", { 43.45500183105469f, 3.8489999771118164f, -0.019999999552965164f } },
+    { "IngameMenu\\", "EquippedWeapon", { 221.0f, 55.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -227.0f, 50.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -138.0f, 50.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "ITEM_select_bottom", { -227.0f, -27.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "ITEM_select_bottom", { -138.0f, -27.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "EquippedWeapon", { -227.0f, 33.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -227.0f, -27.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -227.0f, -87.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -227.0f, -147.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -138.0f, 33.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -138.0f, -27.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -138.0f, -87.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "EquippedWeapon", { -138.0f, -147.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "Cross", { -227.0f, 33.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -227.0f, -27.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -227.0f, -87.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -227.0f, -147.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -138.0f, 33.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -138.0f, -27.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -138.0f, -87.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "Cross", { -138.0f, -147.0f, -0.019999999552965164f } },
+    { "IngameMenu\\", "submenu_arrow_right", { 0.0f, 130.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "submenu_arrow_left", { 0.0f, 130.0f, -0.03999999910593033f } },
+    { "IngameMenu\\", "EquippedWeapon", { 221.0f, -105.0f, -0.009999999776482582f } },
+    { "IngameMenu\\", "map_zoom_x", { -20.0f, 0.0f, 1.0f } },
+    { "IngameMenu\\", "map_zoom_a", { 175.0f, 0.0f, 1.0f } },
+    { "IngameMenu\\", "map_zoom_x", { 15.0f, 0.0f, 1.0f } },
+    { "IngameMenu\\", "map_zoom_a", { 185.0f, 0.0f, 1.0f } },
+    { "IngameMenu\\", "EquippedWeapon", { 221.0f, -27.0f, -0.009999999776482582f } },
+    { "hud\\", "infinite", { 221.0f, -27.0f, 1.0f } },
+
+    /* Eintrag 39 (`savegame_select`) ist der Rumpf einer SCHLEIFE, nicht
+     * ein Widget: `FUN_8c083bcc` laeuft ihn achtmal
+     * (`0x8c084254..0x8c084290`, `cmp/ge #8`) und legt die Zeiger als
+     * Array bei `0x8c246100[i]` ab -- y = 71 - 20*i. Ein linearer
+     * Befehlsscan sieht davon einen Aufruf; der Widgetsatz ist also 102
+     * gross, nicht 95. Die sieben fehlenden stehen HINTEN, damit die
+     * Indizes 0..94 und mit ihnen `k_widget_tabs` gueltig bleiben. */
+    { "IngameMenu\\", "savegame_select", { -4.0f, 51.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, 31.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, 11.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -9.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -29.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -49.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -69.0f, -0.10000000149011612f } },
+};
+#define PM_WIDGET_COUNT ((int)(sizeof(k_widgets) / sizeof(k_widgets[0])))
+
+/* Welcher Reiter zeichnet welches Widget -- Bit 0 MAP, 1 DATA, 2 ITEM,
+ * 3 STAT (die ROM-Reihenfolge, siehe `PmTab`). Erzeugt mit `tools/extract_menu_layout.py --mask`, das jeden
+ * `jsr FUN_8c0837ac` im ROM auf sein Widgetglobal zurueckrechnet.
+ *
+ * Eine 0 heisst NICHT "unsichtbar", sondern "von keinem der acht
+ * gefundenen Zeichner angefasst" -- der Rahmen (`TOP_frame`, `BACK_*`,
+ * `BOTTOM_*`) gehoert dazu und wird offenbar anderswo gezeichnet. Der
+ * Zeichenpass behandelt 0 deshalb als "immer zeigen": eine offene Frage
+ * darf nicht als Antwort auftreten. */
+static const unsigned char k_widget_tabs[95] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x02, 0x02, 0x02, 0x07, 0x02,
+    0x02, 0x02, 0x0d, 0x02, 0x0b, 0x04, 0x0e, 0x01, 0x07, 0x08, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x10, 0x10, 0x04, 0x04, 0x01,
+    0x01, 0x02, 0x02, 0x00, 0x05, 0x0f, 0x0f, 0x0f, 0x05, 0x0f, 0x0f, 0x0f,
+    0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x10, 0x10, 0x04, 0x04, 0x04, 0x04,
+    0x10, 0x10, 0x08, 0x08, 0x08, 0x04, 0x00, 0x00, 0x04, 0x04, 0x04, 0x04,
+    0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04,
+    0x04, 0x04, 0x02, 0x02, 0x0c, 0x02, 0x02, 0x01, 0x01, 0x0c, 0x0c,
+};
+
+/* Die Meshes. Ein Modell je EINDEUTIGEM Namen -- `TOP_submenu` kommt
+ * viermal vor (die vier Reiterknoepfe), `TOP_submenu_plate` ebenso, und
+ * viermal dasselbe Mesh zu laden waere vierfacher Speicher fuer dieselben
+ * Dreiecke. Die Tabelle behaelt trotzdem alle 95 Eintraege: sie ist die
+ * Zeichenreihenfolge, und die Position gehoert zum Eintrag, nicht zum
+ * Modell. */
+#define PM_MODEL_MAX 64
+static AOBModel *g_model[PM_MODEL_MAX];
+static char      g_model_name[PM_MODEL_MAX][64];
+static int       g_model_count;
+static int       g_model_tex[PM_MODEL_MAX];   /* gebundene Texturen je Modell */
+static int       g_pm_tex_noname, g_pm_tex_nofile;
+static int       g_widget_model[PM_WIDGET_COUNT];   /* Index in g_model, -1 */
+static int       g_loaded;
+
+static int  g_open;
+static PmTab g_tab = PM_TAB_DATA;
+/* Der Menueanker in Menueeinheiten -- die Portfassung von `DAT_8c14b73c`.
+ * 0 heisst "steht"; ein Reiterwechsel setzt ihn auf +-PM_SLIDE_WIDTH, und
+ * er laeuft in PM_SLIDE_STEP-Schritten je Bild auf 0 zu. */
+static float g_anchor;
+static float g_anchor_hold;    /* HH_PAUSEMENU_ANCHOR, nur zum Messen */
+
+int pause_menu_widget_count(void) { return PM_WIDGET_COUNT; }
+int pause_menu_open(void)         { return g_open; }
+PmTab pause_menu_tab(void)        { return g_tab; }
+float pause_menu_slide(void)
+{
+    float a = g_anchor < 0.0f ? -g_anchor : g_anchor;
+    return a / PM_SLIDE_WIDTH;      /* weiterhin in Bildschirmbreiten */
+}
+float pause_menu_anchor(void)     { return g_anchor; }
+
+const char *pause_menu_widget_name(int i)
+{ return (i >= 0 && i < PM_WIDGET_COUNT) ? k_widgets[i].name : NULL; }
+
+int pause_menu_widget_pos(int i, float out[3])
+{
+    if (i < 0 || i >= PM_WIDGET_COUNT || !out) return 0;
+    out[0] = k_widgets[i].pos[0];
+    out[1] = k_widgets[i].pos[1];
+    out[2] = k_widgets[i].pos[2];
+    return 1;
+}
+
+int pause_menu_loaded_count(void)
+{
+    int i, n = 0;
+    for (i = 0; i < PM_WIDGET_COUNT; i++) if (g_widget_model[i] >= 0) n++;
+    return n;
+}
+
+/* Nur die Meshes. Getrennt von `pause_menu_reset()`, weil `pause_menu_init()`
+ * bis (582) das volle Reset rief -- und damit `g_open` und `g_tab` wieder
+ * einriss, die `pause_menu_tick()` eine Zeile zuvor gerade gesetzt hatte.
+ * Sichtbare Folge: beim ALLERERSTEN Oeffnen (Meshes noch nicht geladen)
+ * blieb das Menue ein Bild lang zu, und der Reiter sprang auf MAP zurueck.
+ * Gefunden hat das der Selbsttest aus (582), weil er die Taste wirklich
+ * drueckt statt die Logik nachzubauen. */
+static void pm_free_models(void)
+{
+    int i;
+    g_pm_tex_noname = g_pm_tex_nofile = 0;
+    for (i = 0; i < g_model_count; i++) {
+        if (g_model[i]) { aob_morph_free(g_model[i]); free(g_model[i]); g_model[i] = NULL; }
+        g_model_name[i][0] = 0;
+    }
+    g_model_count = 0;
+    for (i = 0; i < PM_WIDGET_COUNT; i++) g_widget_model[i] = -1;
+    g_loaded = 0;
+}
+
+void pause_menu_reset(void)
+{
+    pm_free_models();
+    g_open = 0;
+    g_tab = PM_TAB_MAP;
+    g_anchor = 0.0f;
+}
+
+/* Findet oder laedt das Modell zu einem Namen. Ergebnis: Index oder -1. */
+static int model_for(const char *dir, const char *name)
+{
+    char path[256];
+    int i;
+    AOBModel *m;
+    for (i = 0; i < g_model_count; i++)
+        if (strcmp(g_model_name[i], name) == 0) return i;
+    if (g_model_count >= PM_MODEL_MAX) return -1;
+
+    /* Derselbe Pfadbau wie im ROM: `OBJECT\` + verzeichnis + name. */
+    snprintf(path, sizeof(path), "OBJECT\\%s%s.AOB", dir, name);
+    m = (AOBModel *)malloc(sizeof(AOBModel));
+    if (!m) return -1;
+    if (!aob_load_quiet(path, m) || m->vertex_count == 0) {
+        aob_morph_free(m); free(m);
+        return -1;
+    }
+    /* (579) Texturen gleich mitbinden. `aob_bind_textures()` baut denselben
+     * Pfad wie das ROM (`HEADHUNTER\\TEXTURE\\<name>.PVR`) und faellt auf
+     * den entpackten Baum zurueck, wenn die Datei in einem anderen Archiv
+     * liegt -- was bei den Menue-Texturen der Normalfall ist. */
+    aob_bind_textures(m);
+    {   /* SELBST zaehlen, nicht den Rueckgabewert nehmen: der zaehlt auch
+         * die TEXA-Rahmen mit und meldete "108 von 73 Oberflaechen" -- eine
+         * Zahl, die auf den ersten Blick nach Erfolg aussieht und beim
+         * zweiten gar nichts bedeutet. Gezaehlt wird, was der Zeichenpass
+         * wirklich binden kann. */
+        int t = 0, q;
+        for (q = 0; q < m->surface_count; q++) {
+            if (m->surf_vram[q]) { t++; continue; }
+            /* Die Luecke trennen, nicht zaehlen: "kein NAME" ist ein
+             * Parserbefund, "Name da, Datei nicht gefunden" ein
+             * Archivbefund. Eine Summe aus beidem waere unbrauchbar. */
+            if (m->surf_texture[q][0] == '\0') g_pm_tex_noname++;
+            else {
+                g_pm_tex_nofile++;
+                if (g_pm_tex_nofile <= 12)
+                    fprintf(stderr, "[pause] keine Textur fuer '%s' (%s, Oberflaeche %d)\n",
+                            m->surf_texture[q], name, q);
+            }
+        }
+        g_model_tex[g_model_count] = t;
+    }
+    i = g_model_count++;
+    g_model[i] = m;
+    snprintf(g_model_name[i], sizeof(g_model_name[i]), "%s", name);
+    return i;
+}
+
+/* ── Stufe 2: der Zeichendurchgang (todo.md 566) ──────────────────────
+ *
+ * DIE MESHES LIEGEN IN DER XZ-EBENE. Gemessen an vier Widgets: `y` ist
+ * ueberall exakt 0, die Ausdehnung steckt in `x` und `z`
+ * (`TOP_FRAME` x -173,5..173,5, z -26,5..26,5). Also ist **Mesh-z die
+ * Senkrechte** -- dasselbe, was `map_hud.c` fuer die Karte tut.
+ *
+ * Und die drei Positionsfloats teilen sich so auf:
+ *
+ *     pos[0]  waagerecht, zur Mesh-x addiert
+ *     pos[1]  senkrecht,  zur Mesh-z addiert
+ *     pos[2]  die Ebene (-0,1 bis 1,0) -- nur Reihenfolge, kein Ort
+ *
+ * Die Probe: `TOP_frame` steht bei pos[1] = 187,8, das ergibt bei 480
+ * Zeilen `240 - 187,8 = 52` -- oben. Die vier Reiter bei 131,3 landen auf
+ * 108,7, also darunter. Das ist die Anordnung, die die Namen versprechen.
+ *
+ * MASSSTAB: die Zahlen sind fuer 640x480. Skaliert wird mit
+ * `min(breite/640, hoehe/480)`, damit das Seitenverhaeltnis bleibt und das
+ * Menue auf jedem Fenster gleich aussieht.
+ *
+ * DIE EIGENE ORTHO ist nicht wahlfrei: ein Overlay-Haken erbt die
+ * Matrizen, die `render_contexts()` hinterlassen hat, und das ist eine
+ * 3D-Projektion. Genau daran hat `map_hud.c`s erste Fassung nichts
+ * gezeichnet. */
+#define PM_REF_W 640.0f
+#define PM_REF_H 480.0f
+
+static int g_draw_installed;
+
+/* `HH_PAUSEMENU_FORCE=1` -- das Menue ohne Spielmodus 2 zeigen. Es LAEDT
+ * dabei auch: der erste Anlauf zeichnete nichts, weil der Schalter nur das
+ * Zeichnen erzwang, `API[289]` beim Kaltstart aber nie feuert und der
+ * Selbsttest am Ende `pause_menu_reset()` ruft. Ein Erzwingen-Schalter, der
+ * die halbe Kette erzwingt, zeigt nichts und sagt nicht warum. */
+static int pm_force(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PAUSEMENU_FORCE"); on = (e && *e != '0'); }
+    return on;
+}
+
+/* `HH_PAUSEMENU_TAB=0..3` waehlt beim Erzwingen den Reiter -- ohne das
+ * zeigt der Schalter immer nur DATA, und die Reitermaske waere nicht zu
+ * sehen, also auch nicht zu widerlegen. */
+static void pm_force_tab(void)
+{
+    static int done;
+    const char *e;
+    if (done) return;
+    done = 1;
+    e = getenv("HH_PAUSEMENU_TAB");
+    if (e && *e >= '0' && *e <= '3') g_tab = (PmTab)(*e - '0');
+    /* `HH_PAUSEMENU_ANCHOR=<einheiten>` haelt den Anker fest, damit sich
+     * ein Bild MITTEN im Schiebevorgang aufnehmen laesst. Ohne das waere
+     * der Anker beim Aufnahmebild laengst 0 -- acht Bilder, und die
+     * Aufnahme steht bei 60. */
+    e = getenv("HH_PAUSEMENU_ANCHOR");
+    if (e && *e) g_anchor_hold = (float)atof(e);
+    /* (679) `HH_PAUSEMENU_SUB=0..3` the DATA sub-page when forcing */
+    e = getenv("HH_PAUSEMENU_SUB");
+    if (e && *e >= '0' && *e <= '3') pause_menu_set_data_submode(*e - '0');
+}
+/* ── Die Lizenztafel: `FUN_8c0877f6` ──────────────────────────────────
+ *
+ * (575). Der STAT-Zeichner `FUN_8c087998` ruft bei `0x8c087ab8` per `bsr`
+ * die Funktion `FUN_8c0877f6`. Die zeichnet nichts -- sie schreibt in
+ * `obj+0x1a4`, die **Sichtbarkeitsreihe je Oberflaeche** des Objekts, das
+ * am Widget `STAT_license` (`0x8c246124`) haengt. Dasselbe Feld, das
+ * `map_hud.c` fuer die Kartensymbole und `searchlight.h` fuer die
+ * Kegelscheiben nennt; hier heisst es `AOBModel::surf_visible`.
+ *
+ * Der ROM-Rumpf, Befehl fuer Befehl:
+ *
+ *     stufe = (signed char)FUN_8c07107e(12)      // Zahlenflagge 12
+ *     for (i = 0; i < objtyp->[6]; i++) reihe[i] = 0
+ *     reihe[0]        = 0xff
+ *     reihe[stufe+1]  = 0xff
+ *     switch (stufe) {
+ *       case -1:                       break;
+ *       case 0:  reihe[6] = reihe[7] = 0xff;                       break;
+ *       case 1:
+ *       case 2:  reihe[6] = reihe[7] = reihe[8] = 0xff;            break;
+ *       case 3:
+ *       case 4:  reihe[6] = reihe[7] = reihe[8] = reihe[9] = 0xff; break;
+ *     }
+ *
+ * Zahlenflagge 12 ist die Lizenzstufe -- dieselbe, die
+ * `licence_progress_evaluate()` in `licence.c` fortschreibt (Gruppen 0..3,
+ * Startwert -1). Die Faelle 0..3 sind also die im Spiel erreichbaren; der
+ * Fall 4 steht im ROM, wird aber von `licence.c` nie erzeugt.
+ *
+ * `STAT_LICENSE.AOB` hat GENAU zehn Oberflaechen, und der Spiel-Parser
+ * liefert sie in dieser Reihenfolge (gemessen mit `./aob_walk --surfaces`,
+ * Indexzahlen 20/4/4/4/12/4/4/4/4/12 -- dieselbe Signatur wie im
+ * Vorabexport, also stimmen beide Parser ueberein):
+ *
+ *     0 STAT_license        der Rahmen       (immer sichtbar)
+ *     1 stat_license_c      Rang C  \
+ *     2 stat_license_b      Rang B   |  vier schmale Zeichen, alle am
+ *     3 stat_license_a      Rang A   |  selben Ort (x -40, z -4)
+ *     4 stat_license_aa     Rang AA /
+ *     5 stat_license_star1  \
+ *     6 stat_license_star2   |  eine Reihe von vier Sternen darueber
+ *     7 stat_license_star3   |  (z +44), star1 rechts, star4 links
+ *     8 stat_license_star4  /
+ *     9 "arne bana"         so breit und so platziert wie `aa`
+ *
+ * ZWEI STELLEN, DIE NICHT AUFGEHEN, und die hier als offene Frage stehen
+ * statt als Deutung: `stat_license_star1` wird in keiner erreichbaren
+ * Stufe gesetzt (nur im ROM-Fall 4), und `arne bana` liegt genau auf
+ * `stat_license_aa`, wird aber in Stufe 3 zusaetzlich zu ihm eingeblendet.
+ * Beides ist unverdaechtig NICHT durch eine schoenere Zuordnung zu
+ * beheben: die Oberflaechenreihenfolge ist an den Indexzahlen gemessen,
+ * die Byteversaetze stehen als `mov.b r0,@(disp,rN)` im ROM. Was hier
+ * fehlt, ist eine ANSICHT -- deshalb `HH_PAUSEMENU_TIER`. */
+#define PM_TIER_ALL 99      /* Messwert, keine ROM-Stufe: alles sichtbar */
+
+static int pm_licence_tier(void)
+{
+    const char *e = getenv("HH_PAUSEMENU_TIER");
+    /* `HH_PAUSEMENU_TIER=all` ist die KONTROLLE, nicht eine weitere Stufe:
+     * sie blendet alle zehn Oberflaechen ein. Ohne sie misst ein Vergleich
+     * zweier Stufen nur den Unterschied zwischen zwei Auswahlen -- und wenn
+     * der (wie hier) im Bildrauschen verschwindet, ist nicht zu sagen, ob
+     * die Regel wirkt oder ob an dieser Stelle ueberhaupt nichts steht.
+     * Der Arm, der ANSCHLAGEN MUSS. */
+    if (e && !strcmp(e, "all")) return PM_TIER_ALL;
+    if (e && *e) return atoi(e);
+    return (signed char)asb_numbered_flag_query(12);
+}
+
+/* Fuellt `out` mit der Sichtbarkeit je Oberflaeche und gibt zurueck, wie
+ * viele gesetzt sind. Getrennt von der Anwendung, damit der Selbsttest die
+ * Regel ohne geladenes Archiv pruefen kann -- ohne Mesh gaebe es sonst
+ * nichts zu messen, und der Test wuerde still bestehen. */
+int pause_menu_licence_mask(int tier, unsigned char out[PM_LICENCE_SURFACES])
+{
+    int i, n = 0;
+    memset(out, 0, PM_LICENCE_SURFACES);
+    if (tier == PM_TIER_ALL) {
+        memset(out, 1, PM_LICENCE_SURFACES);
+        return PM_LICENCE_SURFACES;
+    }
+    out[0] = 1;
+    if (tier + 1 >= 0 && tier + 1 < PM_LICENCE_SURFACES) out[tier + 1] = 1;
+    switch (tier) {
+    case 0:            out[6] = out[7] = 1; break;
+    case 1: case 2:    out[6] = out[7] = out[8] = 1; break;
+    case 3: case 4:    out[6] = out[7] = out[8] = out[9] = 1; break;
+    default:           break;                     /* -1 und alles daneben */
+    }
+    for (i = 0; i < PM_LICENCE_SURFACES; i++) n += out[i];
+    return n;
+}
+
+static int g_licence_tier_applied = -99;
+
+static void pm_apply_licence_tier(void)
+{
+    unsigned char want[PM_LICENCE_SURFACES];
+    AOBModel *m;
+    int mi = g_widget_model[PM_WIDGET_STAT_LICENSE], tier, si;
+
+    if (mi < 0) return;
+    m = g_model[mi];
+    if (!m) return;
+    tier = pm_licence_tier();
+    if (tier == g_licence_tier_applied) return;
+    g_licence_tier_applied = tier;
+    pause_menu_licence_mask(tier, want);
+    for (si = 0; si < m->surface_count && si < PM_LICENCE_SURFACES; si++)
+        m->surf_visible[si] = want[si];
+    /* Mehr Oberflaechen als die zehn erwarteten waeren ein anderes Asset --
+     * dann lieber alles zeigen als still die Haelfte schlucken. */
+    for (; si < m->surface_count; si++)
+        m->surf_visible[si] = 1;
+    fprintf(stderr, "[pause] Lizenzstufe %d: Oberflaechen", tier);
+    for (si = 0; si < PM_LICENCE_SURFACES; si++) if (want[si]) fprintf(stderr, " %d", si);
+    fprintf(stderr, "\n");
+}
+
+/* ── Die Textschicht der Reiter (todo.md 583) ─────────────────────────
+ *
+ * Die vier Reiterzeichner rufen drei Funktionen mit derselben Signatur:
+ *
+ *     FUN_8c0e8460(schriftNAME, x, y, farbe, text)
+ *     FUN_8c0e9168(...)   FUN_8c0e9598(...)
+ *
+ * `param_1` ist ein Zeiger auf einen NAMEN, kein Handle -- an den neun
+ * beobachteten Adressen stehen Zeichenketten. `ui_text_draw_now()` hat
+ * genau diese Signatur, inklusive des 640x480-Raums.
+ *
+ * Erhoben mit `python3 tools/extract_menu_layout.py --text` (49 Stellen).
+ * Was daraus im ROM steht und hier drinsteht: SCHRIFT, y und FARBE. Was
+ * NICHT drinsteht: der Text. Er ist das fuenfte Argument, liegt auf dem
+ * Stack und zeigt durchweg nach `0x8c2e....` -- RAM, zur Laufzeit gefuellt.
+ * Ihn zu erraten waere genau der Fehler aus [[project_api_name_is_not_evidence]];
+ * die Slots bleiben leer, bis eine Quelle sie fuellt.
+ *
+ * BERICHTIGT gegenueber (583): x ist sehr wohl aufloesbar, und die
+ * vermutete "Laufzeitrechnung zur Zentrierung" steht nicht in x. Sie
+ * steckt in der WAHL DES ZEICHNERS -- die drei sind kein Zufall, sie
+ * sind die drei Ausrichtungen:
+ *
+ *     FUN_8c0e8460   x_start = x                  linksbuendig
+ *     FUN_8c0e9168   x_start = x - breite/2       zentriert
+ *     FUN_8c0e9598   x_start = x - breite         rechtsbuendig
+ *
+ * Bodenprobe im Maschinencode, nicht in Ghidras C: bei `8c0e920c` steht
+ * `cmp/gt r0,r3 ; addc r3,r0 ; shar r0` (Division durch 2, zur Null hin)
+ * vor dem `sub r0,r2`; bei `8c0e963c` fehlt genau dieses Trio und `sub`
+ * kommt direkt. Die Breite kommt aus `FUN_8c0e9c70` (eine Zeile), nicht
+ * aus `FUN_8c0e9ab4` (Maximum ueber alle Zeilen) -- letzteres benutzen
+ * die Aufrufer fuer etwas anderes, siehe unten.
+ *
+ * `-1` heisst weiterhin "im ROM nicht aufloesbar"; gezeichnet wird dann
+ * bei 320.
+ *
+ * Was `FUN_8c0e9ab4` (die 256-Byte-Breitentabelle bei `+0x202a`) dann
+ * tut, war die offene Frage aus (586). Sie hat vier Antworten, alle im
+ * ROM belegt, KEINE davon Zentrierung -- die macht ja der Zeichner:
+ *
+ *   FLIESSSATZ  `FUN_8c0866a4`: `x = anker + breite(etikett) + 0x131`
+ *               -- der Wert steht 5 Pixel hinter seinem Etikett, das bei
+ *               anker+300 beginnt. Auch `FUN_8c0e3e74`, `FUN_8c0ea794`.
+ *   KASTENMASS  `FUN_8c0854c0`: Kastenbreite = max(breite(z1), breite(z2)),
+ *               weitergereicht an `FUN_8c084f94` -- der Modaldialog waechst
+ *               mit seinem Text. Auch `FUN_8c0c8130`.
+ *   UMBRUCH     `FUN_8c0947ce`: `while (breite > 0x1d6) letztes Wort
+ *               abschneiden` -- 470 Pixel, Zeilenabstand 0x14.
+ *   ZENTRIERUNG `FUN_8c11bba8`: `x = ((0xa2 - breite) >> 1) + basis + 0x38`
+ *               -- von Hand, in einem 162 Pixel breiten Kasten, weil dieser
+ *               Aufrufer den linksbuendigen Zeichner benutzt.
+ *
+ * NEBENBEFUND, unbehoben: `FUN_8c0e9598` rechnet nur fuer die ERSTE Zeile
+ * `x - breite`; nach jedem `\n` nimmt es `x - breite/2`. Das ist im
+ * Maschinencode so (8c0e9644 gegen 8c0e97f0), also ein echter ROM-Fehler
+ * und kein Ghidra-Artefakt. Er faellt nirgends auf, weil beide
+ * rechtsbuendigen Stellen des Pausenmenues einzeilig sind.
+ *
+ * ZWEI FARBEN, mehr gibt es nicht: `ffffffff` weiss und `ff73c5bb` tuerkis.
+ * Tuerkis sitzt durchgehend auf den Abschnittsueberschriften (y 140, 219,
+ * 220, 298, 299, 318), weiss auf allem anderen.
+ *
+ * y 100 und y 415 kommen in ALLEN VIER Reitern vor -- Kopf- und Fusszeile.
+ * Die Fusszeile ist ueberall dieselbe: `Font_menu`, x 233, y 415, weiss. */
+/* PM_ALIGN_L/C/R: pause_menu.h (670) */
+
+/* `flow_from`: -1, oder der Index des Slots, HINTER den diese Zeile
+ * gesetzt wird -- `x = anker + 300 + breite(etikett) + 5`. Vier Stellen im
+ * DATA-Reiter: die Optionswerte haengen hinter ihrem Etikett
+ * (`VIBRATION   on off`). Eine Tabelle fester x-Werte kann das nicht
+ * ausdruecken; ohne dieses Feld stand dort ein Wert, der nur der feste
+ * Summand war -- eine Untergrenze, die sich als Wert ausgab. */
+typedef struct { unsigned char tab; const char *font; short x, y;
+                 unsigned char anchored; unsigned int argb; short row;
+                 unsigned char align; short flow_from; } PmTextSlot;
+
+#define PM_CYAN 0xff73c5bbu
+#define PM_WHITE 0xffffffffu
+
+static const PmTextSlot k_text_slots[] = {
+    /* MAP -- 4 Zeilen */
+    { PM_TAB_MAP, "font_small",  92, 100, 1, PM_WHITE,  14, PM_ALIGN_C, -1 },   /* Map */
+    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE, 159, PM_ALIGN_L, -1 },   /* IN */
+    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE, 160, PM_ALIGN_L, -1 },   /* OUT */
+    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    /* DATA -- 26 Zeilen */
+    { PM_TAB_DATA, "font_small",  92, 100, 1, PM_WHITE,   4, PM_ALIGN_C, -1 },   /* Database */
+    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE,  16, PM_ALIGN_C, -1 },   /* Objective */
+    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE,  21, PM_ALIGN_C, -1 },   /* Save */
+    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE,  33, PM_ALIGN_C, -1 },   /* Options */
+    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN ,   4, PM_ALIGN_C, -1 },   /* Database */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  17, PM_ALIGN_C, -1 },   /* Objectives */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  33, PM_ALIGN_C, -1 },   /* Options */
+    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE, 126, PM_ALIGN_C, -1 },   /* INSERT DISC 2 */
+    { PM_TAB_DATA, "font_estile",  -1, 210, 1, PM_WHITE,  -1, PM_ALIGN_L, 14 },   /* x im ROM nicht aufloesbar, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 100, 210, 1, PM_WHITE,  67, PM_ALIGN_L, -1 },   /* AUDIO */
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  66, PM_ALIGN_L, -1 },   /* stereo */
+    { PM_TAB_DATA, "font_estile",  -1, 240, 1, PM_WHITE,  68, PM_ALIGN_L, 17 },   /* off, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 100, 240, 1, PM_WHITE,  70, PM_ALIGN_L, -1 },   /* VIBRATION */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  69, PM_ALIGN_L, -1 },   /* on */
+    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE, 128, PM_ALIGN_C, -1 },   /* and change the disc. After replacing Disc 1 */
+    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE, 129, PM_ALIGN_C, -1 },   /* with Disc 2, close the disc door. */
+    { PM_TAB_DATA, "font_estile",  -1, 270, 1, PM_WHITE,  68, PM_ALIGN_L, 22 },   /* off, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 100, 270, 1, PM_WHITE, 114, PM_ALIGN_L, -1 },   /* SUBTITLE */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  69, PM_ALIGN_L, -1 },   /* on */
+    { PM_TAB_DATA, "font_estile",  -1, 300, 1, PM_WHITE,  32, PM_ALIGN_L, 24 },   /* static, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  31, PM_ALIGN_L, -1 },   /* rotating */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 144, PM_ALIGN_C, -1 },   /* Save could not complete correctly. */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 102, PM_ALIGN_C, -1 },   /* Saving, do not turn the power off or remove the memory card. */
+    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21, PM_ALIGN_R, -1 },   /* Save */
+    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2, PM_ALIGN_L, -1 },   /* Cancel */
+    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    /* ITEM -- 7 Zeilen */
+    { PM_TAB_ITEM, "font_small",  93, 100, 1, PM_WHITE,  10, PM_ALIGN_C, -1 },   /* Inventory */
+    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1, PM_ALIGN_C, -1 },   /* Ammo */
+    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN ,  11, PM_ALIGN_C, -1 },   /* Item */
+    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE,  -1, PM_ALIGN_R, -1 },
+    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    /* STAT -- 8 Zeilen */
+    { PM_TAB_STAT, "font_small",  92, 100, 1, PM_WHITE,  25, PM_ALIGN_C, -1 },   /* Status */
+    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN ,   9, PM_ALIGN_C, -1 },   /* Headhunter License */
+    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
+    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN ,   1, PM_ALIGN_C, -1 },   /* Ammo */
+    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN ,  11, PM_ALIGN_C, -1 },   /* Item */
+    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12, PM_ALIGN_C, -1 },   /* Skill points */
+    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    /* (1342) von Hand angehaengt (hinten, damit die flow_from-Indizes
+     * stimmen): FUN_8c086326, die Zielseite. */
+    { PM_TAB_DATA, "font_estilesmall", 420, 354, 1, PM_WHITE,  34, PM_ALIGN_L, -1 },   /* (1342) UP, FUN_8c086326 */
+    { PM_TAB_DATA, "font_estilesmall", 514, 354, 1, PM_WHITE,  35, PM_ALIGN_L, -1 },   /* (1342) DOWN */
+};
+/* 45 Slots, erzeugt mit extract_menu_layout.py --slots */
+#define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
+
+/* Gehoert der Slot der Optionsseite? Erkannt an Schrift und Hoehe -- die
+ * vier Zeilen aus `FUN_8c0866a4`s Zweig 3. */
+static int pm_slot_is_option_row(int i)
+{
+    short y = k_text_slots[i].y;
+    if (k_text_slots[i].tab != PM_TAB_DATA) return 0;
+    if (strcmp(k_text_slots[i].font, "font_estile") != 0) return 0;
+    return y == 0xd2 || y == 0xf0 || y == 0x10e || y == 300;
+}
+
+static char g_slot_text[PM_TEXT_SLOTS][96];
+
+/* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
+static int g_data_sub = PM_DATA_DATABASE;
+
+/* (679) The DATA tab's slots that FUN_8c0866a4 draws only on ONE sub-page
+ * or under a condition.  The table lists every text the function can
+ * draw; before this every one of them showed at once -- "INSERT DISC 2",
+ * "Saving, do not turn the power off", Save/Cancel and the three page
+ * headers stacked on top of each other. */
+static int pm_objpage_old(void)   /* (1342) HH_PM_OBJPAGE_OLD=1: Zielseite ohne Blaettern/UP/DOWN */
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_OBJPAGE_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static int g_save_prompt;       /* DAT_8c14da9c */
+static int g_save_msg;          /* 0 none, 102 saving, 144 failed */
+static int pm_slot_shown(int i)
+{
+    const PmTextSlot *t = &k_text_slots[i];
+    if (t->tab != PM_TAB_DATA) return 1;
+    if (t->y == 140) {                          /* the page headers in cyan */
+        if (t->row == 4)  return g_data_sub == PM_DATA_DATABASE;
+        if (t->row == 17) return g_data_sub == PM_DATA_OBJECTIVE;
+        if (t->row == 33) return g_data_sub == PM_DATA_OPTIONS;
+    }
+    if (t->y == 354 && (t->row == 34 || t->row == 35)) return g_data_sub == PM_DATA_OBJECTIVE && !pm_objpage_old();   /* (1342) */
+    if (t->row == 126 || t->row == 128 || t->row == 129) return 0;   /* the disc swap (DAT_8c14d784), no PC shape */
+    if (t->y == 338) return g_data_sub == PM_DATA_SAVE && g_save_msg == t->row;
+    if (t->y == 350 && (t->row == 21 || t->row == 2)) return 0;      /* pm_save_draw colours the prompt itself */
+    return 1;
+}
+
+/* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
+static int g_save_cur;          /* (679) DAT_8c14da48 */
+static void pm_save_draw(float a);
+static void pm_item_draw(float a);
+static void pm_item_preview_draw(float a);
+static AOBModel *g_prev_model;     /* (845) _DAT_8c246074's model */
+static int g_item_state;          /* (836) DAT_8c14da60 */
+static int g_item_use_on;         /* (847) DAT_8c14da50: the item to use on an object */
+static int g_item_col;            /* DAT_8c14da5c */
+
+int  pause_menu_data_submode(void) { return g_data_sub; }
+void pause_menu_set_data_submode(int m)
+{
+    if (m >= 0 && m < PM_DATA_COUNT) g_data_sub = m;
+}
+
+int pause_menu_text_slots(void) { return PM_TEXT_SLOTS; }
+
+int pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
+                         const char **font, int *align)
+{
+    if (i < 0 || i >= PM_TEXT_SLOTS) return 0;
+    if (align) *align = k_text_slots[i].align;
+    if (tab)  *tab  = k_text_slots[i].tab;
+    if (x)    *x    = k_text_slots[i].x;
+    if (y)    *y    = k_text_slots[i].y;
+    if (argb) *argb = k_text_slots[i].argb;
+    if (font) *font = k_text_slots[i].font;
+    return 1;
+}
+
+void pause_menu_set_slot_text(int i, const char *s)
+{
+    if (i < 0 || i >= PM_TEXT_SLOTS) return;
+    snprintf(g_slot_text[i], sizeof(g_slot_text[i]), "%s", s ? s : "");
+}
+
+/* Zeichnet die Slots des aktiven Reiters. `HH_PAUSEMENU_TEXTGRID=1` setzt
+ * statt des (noch leeren) Inhalts den SCHRIFTNAMEN ein -- eine Diagnose,
+ * kein erfundener Inhalt: sie zeigt, dass die Schicht traegt und wo die
+ * Zeilen liegen, ohne zu behaupten, was dort stuende. */
+/* (586) Text an eine Stelle im MENUE-Raster setzen.
+ *
+ * `ui_text_draw_now()` rechnet `x * vw/640` und `y * vh/480` -- ANISOTROP,
+ * ohne Rand. Der Widgetpass rechnet `mitte + dc * min(vw/640, vh/480)` --
+ * mit Rand, seitenverhaeltnistreu. Die zwei Schichten treffen sich genau
+ * in der Bildmitte und laufen sonst auseinander.
+ *
+ * Gemessen wurde das nicht als Vermutung, sondern als Zahl: die Textbaender
+ * begannen bei zurueckgerechnet DC-x 368 statt der erhobenen 356, und
+ * 356 * (1280/640) = 712, (712 - 160) / 1,5 = 368 -- auf den Pixel. Die
+ * "zwoelf Pixel Zeichenvorlauf" aus (585) waren gar keine; sie waren meine
+ * eigene Ruecktransformation mit dem falschen Faktor.
+ *
+ * (586) rechnete daraufhin die Stelle in DEREN Raster um und liess die
+ * SCHRIFTGROESSE bei `vh/480` stehen -- benannt als Einschraenkung, weil
+ * `ui_text_draw_now()` keine Groesse annimmt.
+ *
+ * (589) hat sie GESCHLOSSEN, und dabei kam heraus, dass sie groesser war
+ * als gedacht. Nicht nur die Groesse hing am falschen Faktor: auch die
+ * Ausrichtung aus (587). `ui_text_measure()` liefert ATLAS-Einheiten, die
+ * belegte Breite ist `breite * groesse` -- bei 1280x720 zog die Rechnung
+ * `w/2` im 640-Raster ab, also 2.0 statt 1.5, ein Drittel zu viel. Eine
+ * Einschraenkung, die man an EINER Stelle benennt, wirkt selten nur dort.
+ *
+ * `ui_text_draw_scaled()` nimmt Ort UND Groesse im selben Raster
+ * (Geraetepixel plus Faktor); `pause_menu_place_text()` rechnet beides aus
+ * und ist als reine Funktion vom Selbsttest bei drei Fenstergroessen
+ * nachgerechnet, darunter ein hohes. `ui_text_draw_now()` bleibt, wie es
+ * ist: dessen Konvention teilen sich `counter_widget`, `indicator`,
+ * `use_prompt` und `interaction_ui`, und fuer eine Untertitelzeile ist
+ * Strecken vertretbar. */
+/* Die Breite einer Zeile in ATLAS-Einheiten -- unter der Menuegroesse
+ * `min(vw/640, vh/480)` ist das zugleich die Breite in DC-Einheiten. Geht
+ * ueber denselben Weg wie das Zeichnen (`ui_text` -> `font2d`), damit
+ * gemessen wird, was auch gezeichnet wird. */
+float pause_menu_text_width(const char *font, const char *text)
+{
+    return ui_text_measure(font, text);
+}
+
+/* Die Platzierung als REINE RECHNUNG -- ohne Fenster, ohne GL, damit der
+ * Selbsttest sie bei mehreren Fenstergroessen nachrechnen kann. Das war
+ * bei (586) und (587) nicht so, und beide Male steckte der Fehler genau
+ * hier: zwei Raster, die nur bei 4:3 zusammenfallen.
+ *
+ * Jetzt gibt es nur noch EIN Raster. Das Menue zeichnet mit derselben
+ * verhaeltnistreuen Groesse `sc = min(vw/640, vh/480)` wie seine Widgets,
+ * also entspricht eine Atlas-Einheit genau einer DC-Einheit -- die
+ * gemessene Breite ist unmittelbar in DC-Einheiten verwendbar, und die
+ * Ausrichtung stimmt bei jedem Seitenverhaeltnis.
+ *
+ * `w_units` ist `ui_text_measure()`; 0 fuer linksbuendig genuegt. */
+void pause_menu_place_text(int vw, int vh, float dcx, float dcy, int align,
+                           float w_units, float *px, float *py, float *scale)
+{
+    float sc, xoff, yoff;
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 480;
+    sc   = ((float)vw / PM_REF_W < (float)vh / PM_REF_H)
+           ? (float)vw / PM_REF_W : (float)vh / PM_REF_H;
+    xoff = ((float)vw - PM_REF_W * sc) * 0.5f;
+    yoff = ((float)vh - PM_REF_H * sc) * 0.5f;
+    if (align == PM_ALIGN_C)      dcx -= w_units * 0.5f;
+    else if (align == PM_ALIGN_R) dcx -= w_units;
+    if (px)    *px    = xoff + dcx * sc;
+    if (py)    *py    = yoff + dcy * sc;
+    if (scale) *scale = sc;
+}
+
+static void pm_text_at(const char *font, float dcx, float dcy,
+                       unsigned int argb, const char *text, int align)
+{
+    int vw = 640, vh = 480;
+    float px, py, sc, w = 0.0f;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    if (align != PM_ALIGN_L) w = ui_text_measure(font, text);
+    pause_menu_place_text(vw, vh, dcx, dcy, align, w, &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, argb, text);
+}
+
+/* Der Text eines Slots, so wie ihn `pm_draw_text()` zeichnen wuerde.
+ * Eigene Funktion, weil der Fliesssatz das Etikett MESSEN muss -- und ein
+ * zweiter, leicht anderer Aufloesungsweg waere genau die Sorte Fehler, die
+ * niemand sieht. */
+static const char *pm_slot_text(int i)
+{
+    const char *t = g_slot_text[i];
+    if (!t[0] && k_text_slots[i].row >= 0) {
+        const char *csv = locale_table_row("STRING_COLLECTION", k_text_slots[i].row);
+        if (csv) return csv;
+    }
+    return t;
+}
+
+/* Der Slot mit genau dieser Lage, oder -1. Gesucht wird ueber (Reiter, x, y)
+ * statt ueber einen Index, weil die Tabelle ERZEUGT wird: ein Index waere
+ * bei der naechsten Neuerzeugung still verrutscht. */
+static int pm_find_slot(int tab, int x, int y)
+{
+    int i;
+    for (i = 0; i < PM_TEXT_SLOTS; i++)
+        if (k_text_slots[i].tab == (unsigned char)tab &&
+            k_text_slots[i].x == (short)x && k_text_slots[i].y == (short)y)
+            return i;
+    return -1;
+}
+
+/* Die Slots, deren Inhalt kein CSV-Text ist, sondern ein WERT.
+ *
+ * STAT, anker+356, y=348: das ROM baut ihn bei `8c087b0c` mit
+ *
+ *     sprintf(puffer, "%i / %i", (int)*(float*)0x8c149f38,
+ *                                (int)*(float*)0x8c149f3c)
+ *
+ * -- Punktestand und Stufenziel, unter der Ueberschrift "Skill points"
+ * (Zeile 12) bei y=318. Beide Groessen hat der Port schon:
+ * `skillpoint_hud_value()` und `skillpoint_hud_target()`.
+ *
+ * Die 350, die im Abbild bei `0x8c149f3c` steht, ist NICHT das Maximum --
+ * `FUN_8c048f90` setzt sie beim Ruecksetzen, und `FUN_8c049270` ueber-
+ * schreibt sie mit `tabelle[stufe + 1]` aus der Acht-Eintraege-Tabelle bei
+ * `0x8c149f40` ({250, 500, 800, 1300, 1300, 0, 0, 1}). Der Port macht
+ * genau das, `+1` eingeschlossen -- nachgeprueft, nicht vorausgesetzt. */
+static void pm_fill_value_slots(void)
+{
+    {   /* (840) every page's drawer (FUN_8c08bdec MAP, FUN_8c0866a4 DATA,
+         * FUN_8c0854c0 ITEM, FUN_8c087998) prints the location caption
+         * 0x8c24766c -- API[237]'s staged line -- fixed at (233, 415) */
+        static const PmTab tabs[4] = { PM_TAB_MAP, PM_TAB_DATA, PM_TAB_ITEM, PM_TAB_STAT };
+        const char *loc = ui_text_subtitle();
+        for (int k = 0; k < 4; k++) {
+            int j = pm_find_slot(tabs[k], 233, 415);
+            if (j >= 0) pause_menu_set_slot_text(j, loc ? loc : "");
+        }
+    }
+    {   /* (839) FUN_8c0854c0: when either ring has an entry, the chosen
+         * item's name at (481, 352) -- &DAT_8c14db34 + id*0x80, the record's
+         * +0x40, which FUN_8c07b210 fills from Locale\Inventory.csv row id */
+        int j = pm_find_slot(PM_TAB_ITEM, 481, 352);
+        if (j >= 0) {
+            int id = inventory_ring_current_id(g_item_col);
+            const char *t = (inventory_ring_cursor(0) >= 0 || inventory_ring_cursor(1) >= 0) && id > 0
+                          ? locale_inventory_row(id) : NULL;
+            pause_menu_set_slot_text(j, t ? t : "");
+        }
+    }
+    int i = pm_find_slot(PM_TAB_STAT, 356, 348);
+    if (i >= 0) {
+        char buf[48];
+        snprintf(buf, sizeof buf, "%i / %i",
+                 (int)skillpoint_hud_value(), (int)skillpoint_hud_target());
+        pause_menu_set_slot_text(i, buf);
+    }
+}
+
+/* (1340) FUN_8c0833d0 (from FUN_8c08bdec, the MAP tab's text): the IN / OUT
+ * labels take their colour from a counter each -- 0x8c14d778 (IN, x 455)
+ * and 0x8c14d77c (OUT, x 524).  Every draw counts it down to 0 and returns
+ * grey g = (int)(120 * t / 10 + 135), 0xff000000 | g g g: 0x878787 at rest,
+ * white for t = 10.  The input (0x8c08873c..0x8c08878c) sets OUT to 10 when
+ * the wanted zoom fell by more than 0.01 this frame, IN when it rose.
+ * HH_PM_INOUT_OLD=1 = both white as before. */
+static int g_map_in_t, g_map_out_t;
+static int g_obj_page;            /* (1342) DAT_8c14da30, never reset by the ROM */
+
+/* (1342) the menu's key repeat, 0x8c08821c head + FUN_8c0881d0:
+ *   each frame: accel 0x8c14d764 = acted last frame (0x8c14d760) ? min(accel+1, 3) : 0;
+ *               acted = 0; last 0x8c151464 = cur 0x8c151468; cur = -1;
+ *   an action:  cur = id; if (cur == last && --count 0x8c151460 > 0) skip;
+ *               else act, count = 7 - accel, acted = 1.
+ * A held key steps at once, then every 7 frames (accel only grows when
+ * two consecutive frames act). */
+static struct { int acted, accel, last, cur, count; } g_rep = { 0, 0, -1, -1, 0 };
+static void pm_repeat_frame(void)
+{
+    if (g_rep.acted) { if (++g_rep.accel > 3) g_rep.accel = 3; } else g_rep.accel = 0;
+    g_rep.acted = 0; g_rep.last = g_rep.cur; g_rep.cur = -1;
+}
+static int pm_repeat(int id)
+{
+    g_rep.cur = id;
+    if (g_rep.last == g_rep.cur && --g_rep.count > 0) return 0;
+    g_rep.count = 7 - g_rep.accel; g_rep.acted = 1;
+    return 1;
+}
+static unsigned int pm_inout_argb(int *t)
+{
+    if (*t < 1) *t = 0; else (*t)--;
+    unsigned int g = (unsigned int)(int)(120.0f * ((float)*t / 10.0f) + 135.0f);
+    return 0xff000000u | g << 16 | g << 8 | g;
+}
+
+static void pm_draw_text(void)
+{
+    static int grid = -1, off = -1;
+    int i;
+    if (grid < 0) {
+        const char *e = getenv("HH_PAUSEMENU_TEXTGRID");
+        grid = (e && e[0] == '1');
+        e = getenv("HH_PAUSEMENU_NOTEXT");
+        /* Der Arm, der ABSCHALTEN muss. Ohne ihn ist ein Vergleich zweier
+         * Bilder mit Text kein Beleg dafuer, dass Text gezeichnet wird --
+         * dieselbe Lehre wie [[feedback_control_must_actually_toggle]]. */
+        off = (e && e[0] == '1');
+    }
+    if (off) return;
+    pm_fill_value_slots();
+
+    /* Der DATA-Reiter hat VIER Unterseiten. (590) liess das offen ("kommt
+     * aus dem Spielstand") und zeichnete die Zielliste ersatzweise unter
+     * `HH_OBJECTIVES=1`. Der Schalter ist jetzt gefunden: `DAT_8c14da20`,
+     * in `FUN_8c0866a4` als Vierfachverzweigung, und die drei Schreiber
+     * sagen, was die Zahlen bedeuten:
+     *
+     *   0  Database    `FUN_8c119900(anker)` -- die Dokumentenliste;
+     *                  gesetzt von `FUN_8c0835e8` ("neues Dokument")
+     *   1  Objective   `FUN_8c086326(&DAT_8c14da30)` -- die Zielliste;
+     *                  gesetzt von `FUN_8c08a434` beim Oeffnen, wenn ein
+     *                  Ziel angemeldet ist
+     *   2  Save        gesetzt von `FUN_8c083534`
+     *   3  Options     die ausgegrauten Zeilen (`ff828282`)
+     *
+     * Damit sind beide gebauten Systeme an ihrer richtigen Stelle. Der
+     * Umweg ueber die Umgebungsvariable bleibt nur noch als ERZWINGEN
+     * zum Ansehen, nicht mehr als Ersatz fuer den fehlenden Zustand. */
+    if (g_tab == PM_TAB_DATA) {
+        float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+        if (g_data_sub == PM_DATA_DATABASE) {
+            /* `FUN_8c119900` verschiebt die Liste im Pausenmenue um
+             * (anker + 4, 3) gegenueber dem VR-Menue. */
+            document_screen_draw_list(a + 4.0f, 3.0f);
+        } else if (g_data_sub == PM_DATA_OBJECTIVE) {
+            if (pm_objpage_old()) objectives_scroll_step(0);
+            else objectives_scroll_page(&g_obj_page);          /* (1342) DAT_8c14da30 */
+            objectives_draw(a, PM_WHITE);
+        } else if (g_data_sub == PM_DATA_OPTIONS) {
+            menu_options_draw(a);
+        } else if (g_data_sub == PM_DATA_SAVE) {
+            pm_save_draw(a);
+        }
+    }
+    if (g_tab == PM_TAB_ITEM)
+        pm_item_preview_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (845) */
+    if (g_tab == PM_TAB_ITEM)
+        pm_item_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (836) */
+
+    for (i = 0; i < PM_TEXT_SLOTS; i++) {
+        const char *t = g_slot_text[i];
+        int x;
+        if (k_text_slots[i].tab != (unsigned char)g_tab) continue;
+        /* Die vier Optionszeilen gehoeren `menu_options.c`. Die feste
+         * Tabelle kann sie nicht zeichnen: ihre Farbe haengt am ZUSTAND
+         * (gueltiger Wert hell, anderer gedimmt, Cursorzeile weiss), und
+         * eine Tabelle mit einer Farbe je Slot wuerde alle drei Stuecke
+         * gleich einfaerben -- und zwar so, dass es plausibel aussaehe. */
+        if (pm_slot_is_option_row(i)) continue;
+        if (!pm_slot_shown(i)) continue;
+        /* Erste Quelle: die Zeile aus STRING_COLLECTION.CSV, die das ROM an
+         * dieser Stelle zeichnet. Sie steht nicht im ROM als Text, sondern
+         * als ZEILENNUMMER -- `mov.l 0x8c2e2f0c+n*4,rX ; mov.l @rX,rY ;
+         * mov.l rY,@-r15`. `locale_table_row()` loest sie in der
+         * eingestellten Sprache auf; das ist dieselbe Tabelle, die
+         * `indicator.c` und `API[346]` schon benutzen.
+         *
+         * Ein von aussen gesetzter Text hat Vorrang -- die Zeilen, die
+         * Werte zeigen (Munition, Punkte), stehen nicht in der CSV. */
+        t = pm_slot_text(i);
+        if (grid && !t[0]) t = k_text_slots[i].font;
+        if (!t[0]) continue;
+        /* Der ANKER, wie bei den Widgets: das ROM rechnet
+         * `r5 = *DAT_8c14b73c + N` -- die Textspalten schieben mit dem
+         * Reiter mit. Die Fusszeile ist die Ausnahme: konstantes x=233,
+         * kein Anker, in allen vier Reitern dieselbe Zeile. */
+        /* FLIESSSATZ vor allem anderen: `x = anker + 300 + breite + 5`.
+         * Der feste Teil steht als 0x12c im Befehlsstrom, die 5 stecken im
+         * gespeicherten Zwischenwert (Ghidra faltet beides zu 0x131).
+         *
+         * Seit (589) EXAKT bei jedem Seitenverhaeltnis: das Menue setzt die
+         * Glyphen mit derselben verhaeltnistreuen Groesse wie seine
+         * Widgets, also ist eine Atlas-Einheit genau eine DC-Einheit und
+         * die gemessene Breite darf hier unmittelbar addiert werden.
+         * Vorher galt das nur bei 4:3. */
+        if (k_text_slots[i].flow_from >= 0) {
+            int f = k_text_slots[i].flow_from;
+            const char *lt = pm_slot_text(f);
+            x = 300 + (int)pause_menu_text_width(k_text_slots[f].font, lt) + 5;
+        } else {
+            x = k_text_slots[i].x >= 0 ? k_text_slots[i].x : 320;
+        }
+        if (k_text_slots[i].anchored) {
+            float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+            x += (int)a;
+        }
+        unsigned int argb = k_text_slots[i].argb;
+        if (k_text_slots[i].tab == PM_TAB_MAP && (k_text_slots[i].row == 159 || k_text_slots[i].row == 160)) {
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_PM_INOUT_OLD"); old = (e && e[0] == '1'); }
+            if (!old) argb = pm_inout_argb(k_text_slots[i].row == 159 ? &g_map_in_t : &g_map_out_t);
+        }
+        /* (1342) FUN_8c086326: UP mit 0x8c14d77c, DOWN mit 0x8c14d778 --
+         * dieselben Zaehler wie OUT / IN des MAP-Reiters. */
+        if (k_text_slots[i].tab == PM_TAB_DATA && k_text_slots[i].y == 354
+            && (k_text_slots[i].row == 34 || k_text_slots[i].row == 35))
+            argb = pm_inout_argb(k_text_slots[i].row == 34 ? &g_map_out_t : &g_map_in_t);
+        pm_text_at(k_text_slots[i].font, (float)x, (float)k_text_slots[i].y,
+                   argb, t, k_text_slots[i].align);
+    }
+}
+
+static int g_drawn_widgets;    /* fuer den Selbsttest */
+static int g_only_widget = -1;
+
+int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
+
+/* (1334) The MAP tab's floor plan (FUN_8c08bc4c / FUN_8c08b85c, see
+ * map_hud_draw_plan()): the shown map (0x8c14d798, on open the active one,
+ * FUN_8c08ad90), k = scale * zoom / 100 in 640x480 units (zoom 1.0 on open),
+ * Jack at the window's centre, clipped to MAP_frame's own bounds.  The
+ * marker is the port's stand-in for MapTargetJack (FUN_8c08d114 slot 0),
+ * drawn only when the shown map is the active one (FUN_8c08b85c's second
+ * argument).  Paging/zoom/pan input (FUN_8c08b014) is not read yet.
+ * HH_PM_MAP=0 = the empty window of before. */
+static float g_map_zoom = 1.0f, g_map_want = 1.0f, g_map_pan[2];   /* (1335), see pm_map_keys() */
+static void pm_draw_map_plan(float cx, float cy, float sc)
+{
+    static int on = -1, frame = -2;
+    if (on < 0) { const char *e = getenv("HH_PM_MAP"); on = !(e && e[0] == '0'); }
+    if (!on) return;
+    if (frame == -2) {
+        frame = -1;
+        for (int i = 0; i < PM_WIDGET_COUNT; i++)
+            if (!strcmp(k_widgets[i].name, "MAP_frame")) { frame = i; break; }
+    }
+    if (frame < 0 || g_widget_model[frame] < 0) return;
+    const AOBModel *fm = g_model[g_widget_model[frame]];
+    if (!fm) return;
+    float ox = cx + k_widgets[frame].pos[0] * sc, oy = cy - k_widgets[frame].pos[1] * sc;
+    float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+    for (int v = 0; v < fm->vertex_count; v++) {
+        float px = ox + fm->vertices[v].x * sc, py = oy - fm->vertices[v].z * sc;
+        if (px < lo[0]) lo[0] = px;  if (px > hi[0]) hi[0] = px;
+        if (py < lo[1]) lo[1] = py;  if (py > hi[1]) hi[1] = py;
+    }
+    if (!(hi[0] > lo[0] && hi[1] > lo[1])) return;
+    int idx = map_hud_active();
+    float s = map_hud_scale(idx);
+    int ps = asb_get_player_slot();
+    ObjectManager *mgr = objman_get_global();
+    GameObject *pl = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
+    if (idx < 0 || s <= 0.0f || !pl) return;
+    float k = s * g_map_zoom / 100.0f * sc;                       /* (1335) zoom */
+    float mx = (lo[0] + hi[0]) * 0.5f + g_map_pan[0] * sc, my = (lo[1] + hi[1]) * 0.5f + g_map_pan[1] * sc;   /* DC: screen y = pos.y - k*z, y down */
+    GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor((GLint)lo[0], (GLint)(vp[3] - hi[1]), (GLsizei)(hi[0] - lo[0]), (GLsizei)(hi[1] - lo[1]));
+    map_hud_draw_plan(idx, mx, my, k, pl->pos[0], pl->pos[2]);
+    /* (1347) FUN_8c08b014 walks slots 0..15 and draws each at once: Jack
+     * (slot 0) first, the primary target (1) on him, the script icons
+     * (3..15) last.  HH_PM_MAP_ORDER_OLD=1 = icons, primary, Jack. */
+    static int ord_old = -1;
+    if (ord_old < 0) { const char *e = getenv("HH_PM_MAP_ORDER_OLD"); ord_old = (e && e[0] == '1'); }
+    if (ord_old) {
+        map_hud_draw_icons(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);
+        map_hud_draw_primary(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);
+    }
+    if (!map_hud_draw_jack(idx, mx, my, g_map_zoom, sc))   /* (1336) the mesh, angle pi */
+    {   /* fallback: a small arrow along his facing */
+        float yaw = pl->rot[1], r = 6.0f * sc;
+        float fx = sinf(yaw), fz = cosf(yaw);
+        glDisable(GL_TEXTURE_2D);
+        glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(mx + fx * r, my - fz * r);
+        glVertex2f(mx + (-fz * 0.6f - fx * 0.6f) * r, my - (fx * 0.6f - fz * 0.6f) * r);
+        glVertex2f(mx + (fz * 0.6f - fx * 0.6f) * r, my - (-fx * 0.6f - fz * 0.6f) * r);
+        glEnd();
+    }
+    if (!ord_old) {
+        map_hud_draw_primary(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);   /* (1337) slot 1 */
+        map_hud_draw_icons(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);     /* (1336) slots 3.. */
+    }
+    glDisable(GL_SCISSOR_TEST);
+    static int said = 0;
+    if (!said && getenv("HH_MAP_TRACE")) { said = 1;
+        fprintf(stderr, "[pause] MAP-Reiter: Karte %d Massstab %.2f, Fenster %.0f..%.0f x %.0f..%.0f, Held (%.0f, %.0f)\n",
+                idx, s, lo[0], hi[0], lo[1], hi[1], pl->pos[0], pl->pos[2]); }
+}
+
+static int pm_gauge_old(void);
+static void pause_menu_draw(void)
+{
+    int vw = 0, vh = 0, i;
+    float sc, cx, cy;
+
+    g_drawn_widgets = 0;
+    if (!g_open && !pm_force()) return;
+    if (!g_open) pm_force_tab();
+    if (kmyOverlaySuppressed()) return;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 480;
+    sc = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
+    cx = vw * 0.5f;
+    cy = vh * 0.5f;
+
+    /* Das ROM ruft `FUN_8c0877f6` aus dem STAT-Zeichner, nicht global --
+     * die Reihe bleibt danach stehen, auch waehrend andere Reiter oben
+     * sind. Genau so hier. */
+    if (g_tab == PM_TAB_STAT) pm_apply_licence_tier();
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    /* (579) `GL_TEXTURE_2D` wird jetzt JE OBERFLAECHE geschaltet, nicht
+     * einmal pauschal ausgeschaltet. Bis hierher war das Menue eine Reihe
+     * einfarbig weisser Rechtecke -- und zwar so gruendlich, dass die
+     * Lizenztafel aus (575)-(578) im Bild nicht von einem leeren Rechteck
+     * zu unterscheiden war. */
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    /* HH_PAUSEMENU_ONLY=<index> -- nur dieses eine Widget zeichnen.
+     * Die Kontrolle, die (575) und (578) gefehlt hat: dreimal wurde ein
+     * Stufenwechsel gegen ein Vollbild gemessen, und dreimal lagen alle
+     * Unterschiede im selben Rauschfleck. Ob an der Stelle der Tafel
+     * ueberhaupt etwas gezeichnet wird, sagt kein Vergleich zweier
+     * Vollbilder -- nur ein Bild, auf dem sonst nichts steht. */
+    {
+        static int only = -2;
+        if (only == -2) {
+            const char *e = getenv("HH_PAUSEMENU_ONLY");
+            only = (e && *e) ? atoi(e) : -1;
+        }
+        g_only_widget = only;
+    }
+
+    for (i = 0; i < PM_WIDGET_COUNT; i++) {
+        const AOBModel *m;
+        float ox, oy;
+        int si;
+        if (g_only_widget >= 0 && i != g_only_widget) continue;
+        if (g_widget_model[i] < 0) continue;
+        if (i < (int)sizeof(k_widget_tabs) && k_widget_tabs[i]
+            && !(k_widget_tabs[i] & (1 << (int)g_tab)))
+            continue;                       /* 0x10 = no drawer at all (680) */
+        /* (679) FUN_8c0866a4 draws by sub-page: the two DATA frames on
+         * 0/1/3, savegame_frame/_bottom and ONE savegame_select (the
+         * cursor row's) on the SAVE page. */
+        if (g_tab == PM_TAB_DATA) {
+            int save = g_data_sub == PM_DATA_SAVE;
+            /* FUN_8c0866a4 lines 78/81/82/89/100..102/250: DATA_frame and
+             * SELECT_long/_glow_long on the database page, the objective
+             * frame on the objective AND the options page, savegame_* on
+             * the save page. */
+            if (i == 29 && g_data_sub != PM_DATA_DATABASE) continue;
+            if (i == 30 && g_data_sub != PM_DATA_OBJECTIVE && g_data_sub != PM_DATA_OPTIONS) continue;
+            if ((i == 52 || i == 53) && g_data_sub != PM_DATA_DATABASE) continue;
+            /* (1342) map_zoom_x / map_zoom_a (_DAT_8c24466c/670): only
+             * FUN_8c086326, the objective page, draws them. */
+            if ((i == 89 || i == 90) && g_data_sub != PM_DATA_OBJECTIVE && !pm_objpage_old()) continue;
+            if ((i == 37 || i == 38) && !save) continue;
+            if (i == 39 || i >= 95) {
+                int row = i == 39 ? 0 : i - 94;
+                if (!save || row != g_save_cur) continue;
+            }
+        } else if (i == 37 || i == 38 || i == 39 || i >= 95) continue;
+        /* SELECT_frame[k] / SELECT_glow[k] (0x8c2445e4 / 0x8c2445f4 + 4k):
+         * the DATA drawer picks k = the sub-page (line 271/272); the other
+         * tabs' own index is not read yet -- their first. */
+        if ((i >= 40 && i <= 47) && ((i - 40) & 3) != (g_tab == PM_TAB_DATA ? g_data_sub : 0)) continue;
+        m = g_model[g_widget_model[i]];
+        aob_uvan_apply((AOBModel *)m);   /* (866) BACK_* rollen */
+        if (!m) continue;
+        /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
+         * fehlte hier -- `pause_menu_slide()` wurde gezaehlt und nie
+         * gezeichnet, das Schieben war also unsichtbar. */
+        ox = cx + (k_widgets[i].pos[0]
+                   + (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor)) * sc;
+        oy = cy - k_widgets[i].pos[1] * sc;
+
+        /* (1343) Die Senkrechte ist Mesh-z nur, weil die Wurzel der
+         * meisten Menue-Meshes eine Achsvertauschung traegt (Zeile 1 der
+         * Wurzelmatrix ~ (0, 0, +-1)). map_zoom_x/a liegen mit Einheits-
+         * Wurzel schon in XY (erkannt an der Geometrie: z-Spanne ~ 0,
+         * y-Spanne > 0; die Wurzelmatrix allein traf zu viele): FUN_8c0837ac setzt nur die
+         * Translation (FUN_8c011498) und zeichnet das Objekt (FUN_8c0c3c04),
+         * die Wurzelmatrix entscheidet also, welche Mesh-Achse oben ist.
+         * Mit z waren diese Meshes eine Linie, also unsichtbar.
+         * HH_PM_WIDGET_UP_OLD=1 = immer z. */
+        static int up_old = -1;
+        if (up_old < 0) { const char *e = getenv("HH_PM_WIDGET_UP_OLD"); up_old = (e && e[0] == '1'); }
+        int flat_xy = 0;
+        if (!up_old && m->vertex_count > 0) {
+            float ylo = m->vertices[0].y, yhi = ylo, zlo = m->vertices[0].z, zhi = zlo;
+            for (int v = 1; v < m->vertex_count; v++) {
+                if (m->vertices[v].y < ylo) ylo = m->vertices[v].y;  if (m->vertices[v].y > yhi) yhi = m->vertices[v].y;
+                if (m->vertices[v].z < zlo) zlo = m->vertices[v].z;  if (m->vertices[v].z > zhi) zhi = m->vertices[v].z;
+            }
+            flat_xy = (zhi - zlo) < 0.01f && (yhi - ylo) > 1.0f;   /* the mesh lies in XY */
+        }
+        for (si = 0; si < m->surface_count; si++) {
+            uint32_t argb;
+            float sx = 0.0f, sz = 0.0f;
+            int c, end, k, bone, bni;
+            if (!m->surf_visible[si]) continue;
+            /* (578) Der Platz des Unterobjekts. Ein Widget wie
+             * `STAT_LICENSE.AOB` besteht aus zehn Teilen -- Rahmen, vier
+             * Rangzeichen, vier Sterne --, und WO sie liegen, steht nicht
+             * in ihren Vertices (die stehen alle im Ursprung), sondern in
+             * ihrem Knoten. Ohne diese zwei Zeilen lagen sie aufeinander;
+             * das war der erste der drei Gruende aus (575).
+             *
+             * LOKAL, nicht `world_matrix`: die Wurzelmatrix dieser Meshes
+             * ist eine Achsvertauschung (x -> -x, z -> -y). Der 2D-Pass
+             * rechnet aber in den ROHEN Mesh-Achsen -- er nimmt Mesh-z als
+             * Senkrechte. Gemessen an Knoten 2 von STAT_LICENSE: lokal
+             * (-38,35 | 0 | -4,10), welt (38,35 | 4,10 | 0) -- die Welt-z
+             * ist null, als Senkrechte also unbrauchbar. Die Hierarchie
+             * dieser Modelle ist einstufig (ueber alle 57 Menue-Meshes
+             * gezaehlt: Elternknoten nur -1 oder die Wurzel), damit ist
+             * lokal zugleich relativ zur Wurzel. */
+            bone = m->surf_bone[si];
+            bni  = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+            if (bni >= 0 && bni < m->node_count) {
+                sx = m->nodes[bni].local_matrix[3];
+                sz = m->nodes[bni].local_matrix[flat_xy ? 7 : 11];
+            }
+            {   /* Textur oder Farbe. `aob_surf_vram_now()` statt
+                 * `surf_vram[]` direkt: es liefert bei einer TEXA-Animation
+                 * den Rahmen dieses Bildes. */
+                uint32_t vram = aob_surf_vram_now(m, si);
+                if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); hud_sprite_bind_filter(m->surf_filter[si]); }
+                else        glDisable(GL_TEXTURE_2D);
+            }
+            argb = m->surf_argb[si];
+            glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
+                      (float)((argb >>  8) & 0xff) / 255.0f,
+                      (float)( argb        & 0xff) / 255.0f,
+                      (float)((argb >> 24) & 0xff) / 255.0f);
+            c   = m->surf_idx_start[si];
+            end = c + m->surf_idx_count[si];
+            for (k = 0; k < m->surf_strip_count[si]; k++) {
+                int len = m->surf_strip_lens[si][k], q;
+                if (len < 3 || c + len > end) break;
+                glBegin(GL_TRIANGLE_STRIP);
+                for (q = 0; q < len; q++, c++) {
+                    int vi = m->indices[c];
+                    int ui = (c < m->index_count) ? (int)m->uv_indices[c] : -1;
+                    if (vi < 0 || vi >= m->vertex_count) continue;
+                    /* Die UV kommt aus der EIGENEN Ecke des SIND-Tripels,
+                     * nicht aus dem Vertexindex -- siehe die SIND-Invariante
+                     * in aob_loader.h. */
+                    if (ui >= 0 && ui < m->uv_count)
+                        glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                    glVertex2f(ox + (m->vertices[vi].x + sx) * sc,
+                               oy - ((flat_xy ? m->vertices[vi].y : m->vertices[vi].z) + sz) * sc);
+                }
+                glEnd();
+            }
+        }
+        if (g_only_widget == i) {
+            static int said;
+            if (!said) {
+                float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+                int s2;
+                said = 1;
+                for (s2 = 0; s2 < m->surface_count; s2++) {
+                    int q, bo = m->surf_bone[s2];
+                    int bn = (bo >= 0 && bo < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bo] : -1;
+                    float ax = 0.0f, az = 0.0f;
+                    if (!m->surf_visible[s2]) continue;
+                    if (bn >= 0 && bn < m->node_count) {
+                        ax = m->nodes[bn].local_matrix[3];
+                        az = m->nodes[bn].local_matrix[11];
+                    }
+                    for (q = m->surf_idx_start[s2];
+                         q < m->surf_idx_start[s2] + m->surf_idx_count[s2] && q < m->index_count; q++) {
+                        int v2 = m->indices[q];
+                        float px, py;
+                        if (v2 < 0 || v2 >= m->vertex_count) continue;
+                        px = ox + (m->vertices[v2].x + ax) * sc;
+                        py = oy - (m->vertices[v2].z + az) * sc;
+                        if (px < lo[0]) lo[0] = px;  if (px > hi[0]) hi[0] = px;
+                        if (py < lo[1]) lo[1] = py;  if (py > hi[1]) hi[1] = py;
+                    }
+                }
+                fprintf(stderr, "[pause] Widget %d (%s): Bildschirmbox x %.0f..%.0f, "
+                        "y %.0f..%.0f (Fenster %dx%d, Massstab %.2f)\n",
+                        i, k_widgets[i].name, lo[0], hi[0], lo[1], hi[1], vw, vh, sc);
+                /* JE OBERFLAECHE, und zwar weil der Bildvergleich hier
+                 * prinzipiell nichts sagen kann: die Tafel ist ein einziges
+                 * weisses, deckendes Rechteck (gemessen: 57905 von 58500
+                 * Pixeln der Box sind 255/255/255), und neun weisse Teile
+                 * darin sind unsichtbar, ob verschoben oder nicht. Was die
+                 * Verschiebung tut, steht in den Koordinaten. */
+                for (s2 = 0; s2 < m->surface_count; s2++) {
+                    int q, bo = m->surf_bone[s2];
+                    int bn = (bo >= 0 && bo < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bo] : -1;
+                    float ax = 0.0f, az = 0.0f;
+                    float l2[2] = { 1e30f, 1e30f }, h2[2] = { -1e30f, -1e30f };
+                    if (bn >= 0 && bn < m->node_count) {
+                        ax = m->nodes[bn].local_matrix[3];
+                        az = m->nodes[bn].local_matrix[11];
+                    }
+                    for (q = m->surf_idx_start[s2];
+                         q < m->surf_idx_start[s2] + m->surf_idx_count[s2] && q < m->index_count; q++) {
+                        int v2 = m->indices[q];
+                        float px, py;
+                        if (v2 < 0 || v2 >= m->vertex_count) continue;
+                        px = ox + (m->vertices[v2].x + ax) * sc;
+                        py = oy - (m->vertices[v2].z + az) * sc;
+                        if (px < l2[0]) l2[0] = px;  if (px > h2[0]) h2[0] = px;
+                        if (py < l2[1]) l2[1] = py;  if (py > h2[1]) h2[1] = py;
+                    }
+                    fprintf(stderr, "[pause]   Oberflaeche %d %s knoten %2d "
+                            "versatz (%7.2f,%7.2f)  x %6.0f..%6.0f  y %6.0f..%6.0f\n",
+                            s2, m->surf_visible[s2] ? "an " : "aus", bn, ax, az,
+                            l2[0], h2[0], l2[1], h2[1]);
+                }
+            }
+        }
+        g_drawn_widgets++;
+    }
+
+    if (g_tab == PM_TAB_MAP) pm_draw_map_plan(cx, cy, sc);   /* (1334) */
+
+    /* Der Text zuletzt: er liegt auf den Widgets, nicht darunter. Noch
+     * in der eigenen Ortho -- `ui_text_draw_now()` rechnet selbst in
+     * 640x480 und setzt seinen Zustand, aber der Haken muss aktiv sein. */
+    pm_draw_text();
+
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    /* (1352) FUN_8c07d808 from the page drawers, after the page: MAP and
+     * ITEM only with the anchor at rest, DATA and STAT always. */
+    if (!pm_gauge_old() && (g_tab == PM_TAB_DATA || g_tab == PM_TAB_STAT || g_anchor == 0.0f))
+        player_hp_draw_menu();
+    glMatrixMode(GL_PROJECTION); glPushMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix();
+
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+
+    /* Einmal je Lauf, und zwar UNBEDINGT: eine Zeile, die nur bei
+     * gezeichneten Widgets kaeme, macht "gar nicht gerufen" von "mit
+     * leerer Liste gerufen" ununterscheidbar -- derselbe Fehler wie in
+     * (559). Hier faellt sofort auf, wenn der Reiter nicht anschlaegt. */
+    {
+        static long n;
+        if (n % 200 == 0)
+            fprintf(stderr, "[pause] Bild %ld, Reiter %d: %d von %d Widgets "
+                    "gezeichnet\n", n, (int)g_tab, g_drawn_widgets,
+                    PM_WIDGET_COUNT);
+        n++;
+    }
+}
+
+static void pause_menu_install_draw(void)
+{
+    if (g_draw_installed) return;
+    kmyAddOverlayHook(pause_menu_draw);
+    g_draw_installed = 1;
+}
+
+int pause_menu_init(int full_init)
+{
+    int i, n = 0;
+    /* (1341) KORREKTUR: FUN_8c083bcc legt sein Argument nur nach
+     * 0x8c244410 (0x8c083bd2..0x8c083be2) und baut den Satz IMMER neu auf.
+     * 0x8c244410 ist der Kartenmodus: != 0 kippt FUN_8c08c52c die Karten-
+     * vertices beim Anlegen einmal in die Bildebene und der MAP-Reiter
+     * zeichnet ueber FUN_8c08bd1c; 0 kippt FUN_8c08b85c / FUN_8c0b2758 in
+     * jedem Bild.  Kein Neuladen-Schalter.  HH_PM_INIT_OLD=1 = der alte
+     * Sprung (mit 0 nichts neu laden). */
+    static int init_old = -1;
+    if (init_old < 0) { const char *e = getenv("HH_PM_INIT_OLD"); init_old = (e && e[0] == '1'); }
+    if (init_old && g_loaded && !full_init) return pause_menu_loaded_count();
+    pm_free_models();          /* NICHT pause_menu_reset(): siehe dort */
+    for (i = 0; i < PM_WIDGET_COUNT; i++) {
+        g_widget_model[i] = model_for(k_widgets[i].dir, k_widgets[i].name);
+        if (g_widget_model[i] >= 0) n++;
+    }
+    g_loaded = 1;
+    pause_menu_install_draw();
+    {
+        int tex = 0, surf = 0, k;
+        for (k = 0; k < g_model_count; k++) {
+            tex += g_model_tex[k];
+            surf += g_model[k] ? g_model[k]->surface_count : 0;
+        }
+        fprintf(stderr, "[pause] Widgetsatz: %d von %d Eintraegen haben ein Mesh "
+                "(%d eindeutige Modelle, %d von %d Oberflaechen haben eine Textur; "
+                "%d ohne Namen, %d mit Namen aber ohne Datei, full_init=%d)\n",
+                n, PM_WIDGET_COUNT, g_model_count, tex, surf,
+                g_pm_tex_noname, g_pm_tex_nofile, full_init);
+    }
+    return n;
+}
+
+void pause_menu_set_tab(PmTab t)
+{
+    if (t < 0 || t >= PM_TAB_COUNT || t == g_tab) return;
+    /* Der Anker traegt den Weg, nicht ein Zaehler daneben: `FUN_8c0837ac`
+     * addiert `DAT_8c14b73c` zur x JEDES Widgets, eine Reiterbewegung IST
+     * also ein Verschieben dieses einen Werts. Ein Reiterschritt ist eine
+     * volle Bildschirmbreite (der Schieber wickelt bei +-0x280 um).
+     *
+     * Vorzeichen: nach rechts (t groesser) laeuft der Inhalt nach links,
+     * der Anker startet also positiv und laeuft auf 0 zu -- das neue
+     * Blatt kommt von rechts herein. */
+    {
+        int d = (int)t - (int)g_tab;
+        g_anchor = (float)d * PM_SLIDE_WIDTH;
+    }
+    g_tab = t;
+}
+
+/* Ein Ankerschritt, ohne die Zustandsmaschine drumherum. Getrennt, weil
+ * `pause_menu_tick()` den Zustand aus `game_mode_get()` neu setzt und
+ * damit jedes Aufhalten von aussen ueberschreibt -- der Selbsttest kam
+ * zweimal nicht an diese acht Zeilen heran und mass den Anker, den er
+ * selbst gesetzt hatte. Was geprueft werden soll, darf nicht hinter der
+ * Bedingung liegen, die der Test nicht herstellen kann. */
+static void pm_anchor_step(void)
+{
+    if (g_anchor > 0.0f) {
+        g_anchor -= PM_SLIDE_STEP;
+        if (g_anchor < 0.0f) g_anchor = 0.0f;
+    } else if (g_anchor < 0.0f) {
+        g_anchor += PM_SLIDE_STEP;
+        if (g_anchor > 0.0f) g_anchor = 0.0f;
+    }
+}
+
+/* ── Der Start-Knopf: `FUN_8c04ceac` ──────────────────────────────────
+ *
+ * (581). Der Auslöser ist seit todo.md (207) bekannt, verdrahtet war er
+ * nie -- das Menue ging nur mit `HH_PAUSEMENU_FORCE=1` auf. Das ROM, je
+ * Bild aus `FUN_8c04efe0`:
+ *
+ *     wenn FUN_8c07100c(0xbd, 1) == 0:                 // das Tor
+ *         wenn FUN_8c08d890(pad,6) != 0                // Achse 6
+ *            und (DAT_8c14b498 & 0x80)                 // "Menue erlaubt"
+ *            und NICHT FUN_8c08d910(pad,0x20):         // Taste 0x20 NICHT
+ *             wenn FUN_8c073980() == 2: FUN_8c073870(_DAT_8c20cd48)  // zu
+ *             sonst: _DAT_8c20cd48 = Modus; FUN_8c073870(2)          // auf
+ *     sonst:
+ *         FUN_8c09308a()                               // der VRMenu-Schieber
+ *
+ * DAS TOR IST HERUM, WIE ES AUSSIEHT: Flagge 0xbd/1 GESETZT heisst
+ * VRMenu, GELOESCHT heisst Pausenmenue -- `VRMENU.ASB` beendet sich mit
+ * `set_flag(0xbd, 1, 0)`, loescht also beim Bestaetigen. Der Port startet
+ * die Zahlenflaggen auf 0, liegt damit auf dem Pausenmenue-Zweig, und das
+ * ist der richtige Normalfall.
+ *
+ * DIE TASTE: auf der DC ist es Start. Im Port ist Start (Gamepad) schon
+ * mit dem Szenenwechsel belegt (`game_main.c`, zusammen mit L), also
+ * ESCAPE auf der Tastatur und BACK am Gamepad. Eine Umbelegung von Start
+ * gehoerte in `game_main.c` -- und die wird in diesem Zweig nicht
+ * committet, eine Aenderung dort waere beim naechsten Commit weg.
+ *
+ * RETURN waere die naheliegende Wahl gewesen und ist FALSCH: sie ist
+ * dreifach belegt (`puzzle_input.c` bestaetigen, `interaction_mode.c`
+ * antworten, `ui_text.c` weiterblaettern). Ein Druck haette den Dialog
+ * weitergeschaltet UND das Menue geoeffnet. Nachgesehen, bevor die Taste
+ * stehenblieb -- eine Belegung, die nur in vier anderen Dateien steht,
+ * faellt beim Bauen nicht auf.
+ *
+ * `DAT_8c14b498 & 0x80` ("Menue erlaubt") ist mit dem einzigen
+ * Modalzustand nachgebildet, den dieser Port fuehrt: waehrend
+ * `interaction_mode_active()` tut der Knopf nichts. Das deckt den Sinn
+ * ("waehrend eines Dialogs kein Pausenmenue"), nicht das Register.
+ *
+ * NICHT nachgebildet: dass Taste 0x20 dabei NICHT gedrueckt sein darf --
+ * eine zweite Taste, deren Rolle unbekannt ist. Benannte Luecke. */
+static int g_saved_mode = -1;
+static int g_toggle_prev;
+/* (1395) FUN_8c02a974 (API[596]) -> FUN_8c083534: the end of disc 1 opens
+ * the menu save-only -- 0x8c14d780 = 1 (g_disc_end), DATA page 2 = SAVE
+ * (0x8c14da20), 0x8c244414 = 1 (B, Start and the tab keys do nothing),
+ * with STRING_COLLECTION rows 142/143 ("End of Disc" / "Please save your
+ * game") in Font_menu at (520, 47) / (520, 62), width 0x168.  A successful
+ * save (0x8c086c24..0x8c086ca8) fades to black over 10 frames
+ * (FUN_8c070114(0, 1, 10)) and counts 0x8c14d784; at 21 it hides the HP
+ * gauge and from then on draws a black 640x480 rectangle every frame --
+ * the game waits for disc 2 (FUN_8c09ebc4 polls).  The port, with cd1
+ * only, holds the black fade. */
+static int g_disc_end;       /* 0x8c14d780 */
+static int g_disc_end_ctr;   /* 0x8c14d784 */
+static void pm_open_menu(void);
+
+int pause_menu_start_gate(void)
+{
+    /* `FUN_8c07100c(0xbd, 1) == 0` -- 0 heisst Pausenmenue. */
+    return asb_cond_flag_query(0xbd, 1) ? 0 : 1;
+}
+
+/* FUN_8c08a948 + FUN_8c073870(_DAT_8c20cd48): the menu's close, shared by
+ * Start and (1345) B. */
+/* (1348) the menu's sound, FUN_8c08a434 (0x8c08a7xx) / FUN_8c08a948:
+ * open: FUN_8c0d7918(4) holds the world's emitters (layer < 4), the
+ * listener is pushed and set to the player (FUN_8c0d753e, FUN_8c0d7444(1,0)),
+ * and FUN_8c0d5450(_DAT_8c244418, *0x8c240118, 0, .., 1) starts sound 0 of
+ * group 0x25 -- Menu\OptionAtmos_Loop -- at 0.5 (0x8c08a808 = 0x3f000000);
+ * close: FUN_8c0d7918(0), the listener popped (FUN_8c0d75f4), the
+ * atmosphere stopped (FUN_8c0d4b9c).  HH_PM_SOUND_OLD=1 = none of it. */
+static int g_pm_atmos = -1;
+static int pm_sound_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_SOUND_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+/* (1352) FUN_8c08a434: _DAT_8c2444ac = FUN_8c07e670() (the HP gauge,
+ * record 1 at 0x8c2437e0, is already showing), then FUN_8c07cb8e(2) -- shown
+ * at once; FUN_8c08a948: unless it was showing, FUN_8c07cc80(2, 0) -- hidden
+ * at once.  The menu always shows Jack's gauge.  HH_PM_GAUGE_OLD=1 = not. */
+static int g_pm_gauge_was;
+static int pm_gauge_old(void) { const char *e = getenv("HH_PM_GAUGE_OLD"); return e && e[0] == '1'; }
+static void pm_gauge_open(void)
+{
+    if (pm_gauge_old()) return;
+    g_pm_gauge_was = hud_gauge_target_shown(1);
+    hud_gauge_show(1, 2);
+    fprintf(stderr, "[pause] HP-Leiste gezeigt (vorher %s; Satz 1 aktiv %d, gezeichnet %d, Alpha %.2f)\n",
+            g_pm_gauge_was ? "sichtbar" : "verborgen", hud_gauge_enabled(1), hud_gauge_drawn(1), hud_gauge_alpha(1));
+}
+static void pm_gauge_close(void)
+{
+    if (pm_gauge_old()) return;
+    if (!g_pm_gauge_was) hud_gauge_hide(1, 2);
+}
+
+static void pm_sound_open(void)
+{
+    if (pm_sound_old()) return;
+    pos_audio_menu_pause(1, -1);
+    if (g_pm_atmos >= 0) pos_audio_emitter_free(g_pm_atmos);
+    g_pm_atmos = pos_audio_emitter_start("Menu\\OptionAtmos_Loop", 0, 0, 0, 0, 0, 0.5f, 1, 0);
+    fprintf(stderr, "[pause] Menue-Atmo %s\n", g_pm_atmos >= 0 ? "laeuft" : "nicht gefunden");
+}
+static void pm_sound_close(void)
+{
+    if (pm_sound_old()) return;
+    if (g_pm_atmos >= 0) { pos_audio_emitter_free(g_pm_atmos); g_pm_atmos = -1; }
+    pos_audio_menu_pause(0, -1);
+}
+
+/* (1358) DAT_8c14a218 im Menue: FUN_8c08a434 sichert ihn
+ * (_DAT_8c244498), der Menuetakt FUN_8c087e30 zaehlt ihn im Modus 2 je Bild
+ * weiter -- damit pulsieren die Kartenmarker (COLA, 1358) und laufen TEXA
+ * (im Port lief er schon) --, und FUN_8c08a948 setzt ihn beim Schliessen
+ * zurueck: die Welt hat
+ * nichts von der Menuezeit gemerkt.  HH_PM_CLOCK_OLD=1 = alt (steht). */
+static int      g_pm_clock_saved_ok;
+static unsigned g_pm_clock_saved;
+static int pm_clock_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_CLOCK_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static void pm_clock_open(void)
+{
+    g_pm_clock_saved = video_frames();
+    if (pm_clock_old()) return;
+    g_pm_clock_saved = video_frames(); g_pm_clock_saved_ok = 1;
+}
+static void pm_clock_close(void)
+{
+    if (pm_clock_old() || !g_pm_clock_saved_ok) return;
+    if (getenv("HH_COLA_TRACE"))
+        fprintf(stderr, "[pause] Bildzaehler %u -> %u zurueck (FUN_8c08a948)\n", video_frames(), g_pm_clock_saved);
+    video_clock_set(g_pm_clock_saved); g_pm_clock_saved_ok = 0;
+}
+
+static void pm_close(const char *why)
+{
+    pm_clock_close();                        /* (1358) */
+    pm_sound_close();                        /* (1348) */
+    pm_gauge_close();                        /* (1352) */
+    hero_gear_pause_close();                 /* (819) FUN_8c08a948: Brille zurueck */
+    game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
+    fprintf(stderr, "[pause] zu (%s) -- Modus zurueck auf %d\n", why, game_mode_get());
+}
+
+/* (1345) B (pad button 3, FUN_8c08d890 + the repeat id 3) closes the menu
+ * from MAP (0x8c08857c..0x8c08860e), DATA (0x8c0889ce..0x8c088a0e, unless
+ * 0x8c244414 -- the save-only menu FUN_8c083534 opens for the disc swap,
+ * which this port does not have) and STAT (0x8c088946..0x8c0889c6).  ITEM
+ * (0x8c0894a0) has its own longer branch, not built.  Keyboard: Backspace.
+ * HH_PM_B_OLD=1 = B does nothing; probe HH_PM_B_AT=<frame>. */
+static void pm_item_cancel_choice(void);
+static void pm_b_keys(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_PM_B_OLD"); old = (e && e[0] == '1'); }
+    if (old || !g_open || game_mode_get() != PAUSE_MENU_GAME_MODE) return;
+    if (g_disc_end) return;                      /* (1395) 0x8c0889e0 */
+    int b = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B));
+    { const char *e = getenv("HH_PM_B_AT"); if (e && atol(e) == (long)kmyGetFrameCount()) b = 1; }
+    if (!b) return;
+    /* ITEM: state 0 (browsing) closes the same way at the end of its branch
+     * (0x8c089a8c..0x8c089abe); state 1 (the use/cancel choice) takes B
+     * as cancel (0x8c089d14, the port's '[' path) -- other states keep it. */
+    if (g_tab == PM_TAB_ITEM && g_item_state == 1) {
+        if (!pm_repeat(3)) return;
+        pm_item_cancel_choice();
+        return;
+    }
+    if (g_tab == PM_TAB_ITEM && g_item_state != 0) return;
+    if (!pm_repeat(3)) return;
+    pm_close("B");
+}
+
+static void pm_start_button(void)
+{
+    int down = (g_input.keys[SDL_SCANCODE_ESCAPE] != 0)
+            || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_BACK)) != 0;
+    int edge = down && !g_toggle_prev;
+    g_toggle_prev = down;
+    { const char *e = getenv("HH_PM_START_AT");      /* probe; HH_PAUSEMENU_TAB/_SUB apply on that open */
+      if (e && atol(e) == (long)kmyGetFrameCount()) { edge = 1; pm_force_tab(); } }
+    if (!edge) return;
+    if (interaction_mode_active()) return;      /* "Menue erlaubt" */
+    /* (706) the register itself, now that the mode table is read: bit
+     * 0x80 of DAT_8c14b498.  Closing is the mode-2 compare below, which
+     * must stay reachable -- mode 2's own flags (0x0280) carry the bit. */
+    if (!(game_mode_tick_flags(game_mode_get()) & GM_MENU_ALLOWED)) {
+        static int said = 0;
+        if (said < 4) { said++;
+            fprintf(stderr, "[pause] Start: Modus %d erlaubt kein Menue (Flaggen 0x%04x)\n",
+                    game_mode_get(), game_mode_tick_flags(game_mode_get())); }
+        return;
+    }
+
+    if (!pause_menu_start_gate()) {
+        /* Das ROM oeffnet hier den VRMenu-Schieber. Den gibt es nicht --
+         * und eine Zeile zu drucken ist ehrlicher, als still nichts zu
+         * tun und den Knopf fuer kaputt zu halten. */
+        fprintf(stderr, "[pause] Start: Flagge 0xbd/1 ist gesetzt -- die DC "
+                "zeigte hier den VRMenu-Schieber (FUN_8c09308a), den dieser "
+                "Port nicht hat\n");
+        return;
+    }
+    if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+        if (g_disc_end) return;                  /* (1395) 0x8c244414: the save-only menu stays */
+        pm_close("Start");
+    } else {
+        pm_open_menu();
+    }
+}
+
+/* FUN_8c073870(2) + FUN_8c08a434: open the menu (Start, and (1395) the
+ * end of disc 1) */
+static void pm_open_menu(void)
+{
+    {
+        g_saved_mode = game_mode_get();
+        game_mode_set(PAUSE_MENU_GAME_MODE);
+        hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
+        pm_sound_open();                         /* (1348) */
+        pm_clock_open();                         /* (1358) */
+        pm_gauge_open();                         /* (1352) */
+        inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
+        g_item_state = 0;                        /* (836) */
+        g_prev_model = NULL;                     /* (845) FUN_8c08a434: _DAT_8c246074 = 0 */
+        {   /* `FUN_8c08a434`: liegt ein Ziel an, wird es beim Oeffnen
+             * eingeloest und das Menue springt auf DATA/Objective. Das
+             * ist der Weg, auf dem ein Skript (API[302]) den Spieler auf
+             * ein neues Ziel stoesst -- 30 Aufrufstellen im Korpus. */
+            int pend = objectives_take_pending();
+            if (pend >= 0) {
+                g_tab = PM_TAB_DATA;
+                pause_menu_set_data_submode(PM_DATA_OBJECTIVE);
+                fprintf(stderr, "[pause] neues Ziel %d ('%s') -- DATA/Objective\n",
+                        pend, objectives_name(pend) ? objectives_name(pend) : "-");
+                {   /* Sonde gewinnt (1358); pm_force_tab() wirkt nur einmal */
+                    const char *te = getenv("HH_PAUSEMENU_TAB");
+                    if (te && *te >= '0' && *te <= '3') g_tab = (PmTab)(*te - '0');
+                }
+            }
+        }
+        fprintf(stderr, "[pause] auf -- Modus %d gemerkt\n", g_saved_mode);
+    }
+}
+
+/* Reiterwechsel. Das ROM nimmt dafuer die Steuerkreuz-Richtungen; im Port
+ * sind `<-`/`->` im Level schon Bewegung und Kameraschwenk (`game_main.c`,
+ * Zeilen 2168/2240), und eine Sperre dafuer gehoerte in genau die Datei,
+ * die dieser Zweig nicht committet. Also **Komma und Punkt** -- beide frei,
+ * nachgesehen wie in (581) -- und am Gamepad das **Steuerkreuz**, das im
+ * Level frei ist (benutzt wird es nur in `browser_scene_update`).
+ *
+ * Ein laufender Schiebevorgang wird nicht unterbrochen: das ROM fuehrt in
+ * `DAT_8c14b740` den Reiter, von dem eine Bewegung ausgeht, und -1 heisst
+ * "steht still". Hier steht dafuer der Anker selbst -- ist er ungleich 0,
+ * laeuft gerade eine. */
+static int g_tabkey_prev;
+
+/* (1335) MAP tab view state, FUN_8c08ad90 (open) and the input block of the
+ * undiscovered function at 0x8c08821c (0x8c0886d8..0x8c0888a0), raw:
+ *   want -= btn(2) * 0.02; want += btn(4) * 0.02  -- pause pad set
+ *     (FUN_8c08dce8 mode 2, 0x8c08de9a): 2 = A, 4 = X; 0x8c14d79c
+ *   pan.x -= (axis 8 - axis 7) * 4; pan.y += (axis 9 - axis 10) * 4
+ *     -- 7..10 = the stick half axes 0x82..0x85; 0x8c245f5c / 0x8c245f60
+ *   FUN_8c08bdec 0x8c08c268: want clamped to [1/3, 3]; when it differs
+ *     from the current zoom 0x8c14d7a0 the pan is rescaled with it.
+ * Per drawn frame like the ROM (the menu counts frames, see pm_tab_keys).
+ * Keyboard stand-ins: '+' / '-' for X / A, the arrow keys for the stick.
+ * The Kreuz-down (button 14) branch that moves the centre 0x8c245e68 in a
+ * frame turned by 0x8c245f58 is not built. */
+/* (1337) FUN_8c08ad90: slot 1 is (re)filled only while FUN_8c030adc says armed */
+static void pm_map_primary(void)
+{
+    float t[3];
+    if (seq_puzzle_armed() && seq_puzzle_target(t)) map_hud_set_primary(map_hud_active(), t);
+}
+static void pm_map_open(void)
+{
+    g_map_zoom = g_map_want = 1.0f; g_map_pan[0] = g_map_pan[1] = 0.0f;
+    pm_map_primary();
+}
+static void pm_map_keys(void)
+{
+    if (g_tab != PM_TAB_MAP) return;
+    float want0 = g_map_want;
+    int out = g_input.keys[SDL_SCANCODE_MINUS] || g_input.keys[SDL_SCANCODE_KP_MINUS]
+           || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+    int in  = g_input.keys[SDL_SCANCODE_EQUALS] || g_input.keys[SDL_SCANCODE_KP_PLUS]
+           || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
+    g_map_want += 0.02f * (float)(in - out);
+    float sx = g_input.gp_left_x, sy = -g_input.gp_left_y;          /* up = +1 */
+    /* (1339) the d-pad, 0x8c0887e2..0x8c088888: buttons 14/13 (down/up)
+     * move 0x8c245f60 by -2/+2, 11/12 (left/right) move 0x8c245f5c by
+     * +2/-2 per frame -- half the stick's 4, the same directions.  The
+     * arrow keys stand in for the d-pad (they drove the stick path before;
+     * HH_PM_MAP_DPAD_OLD=1 = that again). */
+    static int dold = -1;
+    if (dold < 0) { const char *e = getenv("HH_PM_MAP_DPAD_OLD"); dold = (e && e[0] == '1'); }
+    int dl = g_input.keys[SDL_SCANCODE_LEFT]  || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT));
+    int dr = g_input.keys[SDL_SCANCODE_RIGHT] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
+    int du = g_input.keys[SDL_SCANCODE_UP]    || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP));
+    int dd = g_input.keys[SDL_SCANCODE_DOWN]  || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN));
+    if (dold) {
+        if (dl) sx = -1.0f;
+        if (dr) sx =  1.0f;
+        if (du) sy =  1.0f;
+        if (dd) sy = -1.0f;
+    } else {
+        const char *e = getenv("HH_PM_MAP_DPAD");          /* probe "dx:dy", -1/0/1, up = +1 */
+        int px = 0, py = 0;
+        if (e && sscanf(e, "%d:%d", &px, &py) == 2) { dl |= px < 0; dr |= px > 0; du |= py > 0; dd |= py < 0; }
+        g_map_pan[1] -= 2.0f * (float)dd;
+        g_map_pan[1] += 2.0f * (float)du;
+        g_map_pan[0] += 2.0f * (float)dl;
+        g_map_pan[0] -= 2.0f * (float)dr;
+    }
+    {   /* HH_PM_MAP_INPUT="zoom:sx:sy" -- a held input from the outside */
+        const char *e = getenv("HH_PM_MAP_INPUT"); float z = 0, a = 0, b = 0;
+        if (e && sscanf(e, "%f:%f:%f", &z, &a, &b) == 3) { g_map_want += 0.02f * z; sx = a; sy = b; }
+    }
+    if (g_map_want < want0 - 0.01f) g_map_out_t = 10;         /* (1340) 0x8c08873c */
+    else if (g_map_want - 0.01f > want0) g_map_in_t = 10;
+    g_map_pan[0] -= sx * 4.0f;
+    g_map_pan[1] += sy * 4.0f;
+    if (g_map_want > 3.0f) g_map_want = 3.0f;
+    else if (g_map_want < 1.0f / 3.0f) g_map_want = 1.0f / 3.0f;
+    if (g_map_want != g_map_zoom) {
+        float r = g_map_want / g_map_zoom;
+        g_map_pan[0] *= r; g_map_pan[1] *= r;
+        g_map_zoom = g_map_want;
+    }
+}
+
+static void pm_tab_keys(void)
+{
+    int left  = (g_input.keys[SDL_SCANCODE_COMMA] != 0)
+             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT)) != 0;
+    int right = (g_input.keys[SDL_SCANCODE_PERIOD] != 0)
+             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0;
+    int down  = left || right;
+    int edge  = down && !g_tabkey_prev;
+    g_tabkey_prev = down;
+    if (!edge || g_anchor != 0.0f || g_disc_end) return;   /* (1395) 0x8c088278 */
+    if (left  && g_tab > 0)                pause_menu_set_tab((PmTab)(g_tab - 1));
+    if (right && g_tab < PM_TAB_COUNT - 1) pause_menu_set_tab((PmTab)(g_tab + 1));
+}
+
+/* Die Unterseiten des DATA-Reiters, und der Cursor der Optionsseite.
+ *
+ * Das ROM wechselt die Unterseite EREIGNISGETRIEBEN (neues Dokument, neues
+ * Ziel, Speichern) -- eine Auswahl unter den vier Kopfzeilen habe ich
+ * nicht gefunden, und ich erfinde sie nicht. Die vier Tasten hier sind
+ * ausdruecklich eine Bequemlichkeit dieses Ports zum Ansehen, kein
+ * nachgebauter Mechanismus:
+ *
+ *     [  ]   Unterseite zurueck / vor
+ *     \      Cursor der Optionsseite eine Zeile weiter (umlaufend)
+ *     ;      die Zeile unter dem Cursor umschalten
+ *
+ * Alle vier gegen `src/` und `sdk/impl/` geprueft: keine ist anderweitig
+ * belegt. */
+static unsigned char g_subkey_prev[4];
+
+/* (679) The SAVE sub-page, FUN_8c0866a4's `DAT_8c14da20 == 2` arm:
+ * savegame_frame + savegame_bottom, the list FUN_8c09c714(108, 141,
+ * anchor, cursor, 1) with the "Empty Slot" row (122) after the files, the
+ * cursor widget savegame_select[DAT_8c14da48] (y = 71 - 20 n).  A on a
+ * file -> "Overwrite?" (98) in Font_Menu at anchor+320/330 with "Save"
+ * (21) right-aligned at anchor+300/350 and "Cancel" (2) at anchor+340/350
+ * (chosen white, the other 0xaaffffff, DAT_8c14daa8); A on the empty row
+ * or Save -> FUN_8c09c34c(n + 1) = the VMU write, then "Saving, do not
+ * turn the power off ..." (102) at anchor+320/338 for 50 frames
+ * (DAT_8c14d7a8); a failed write shows row 144 instead. */
+static int g_save_choice;       /* DAT_8c14daa8: 0 Save, 1 Cancel */
+static int g_save_msg_frames;   /* DAT_8c14d7a8 */
+
+static int pm_save_rows(void)
+{
+    int n = save_game_count();
+    return n < SAVE_SLOTS ? n + 1 : n;      /* + the empty row */
+}
+
+static void pm_save_commit(int row)
+{
+    int n = save_game_count();
+    int slot = row < n ? save_game_slot_of(row) : -1;
+    if (slot < 0)                            /* the first free file */
+        for (int i = 0; i < SAVE_SLOTS && slot < 0; i++) if (!save_game_header(i, NULL)) slot = i;
+    int ok = slot >= 0 && save_game_write(slot);
+    if (ok && g_disc_end && !g_disc_end_ctr) {   /* (1395) 0x8c086c2e..0x8c086c46 */
+        screen_fade_start(0u, 10, 1);
+        g_disc_end_ctr = 1;
+        fprintf(stderr, "[pause] Ende von Disc 1: gespeichert in Datei %d, Abblende\n", slot);
+    }
+    g_save_msg = ok ? 102 : 144;
+    g_save_msg_frames = 0x32;
+}
+
+static void pm_save_keys(int down, int confirm, int cancel)
+{
+    if (g_save_msg_frames > 0 && --g_save_msg_frames == 0) g_save_msg = 0;
+    if (g_save_prompt) {
+        if (down) g_save_choice ^= 1;
+        if (cancel) g_save_prompt = 0;
+        if (confirm) {
+            g_save_prompt = 0;
+            if (g_save_choice == 0) pm_save_commit(g_save_cur);
+        }
+        return;
+    }
+    int rows = pm_save_rows();
+    if (g_save_cur >= rows) g_save_cur = rows - 1;
+    if (down) g_save_cur = (g_save_cur + 1) % rows;
+    if (confirm) {
+        if (g_save_cur < save_game_count()) { g_save_prompt = 1; g_save_choice = 0; }
+        else pm_save_commit(g_save_cur);
+    }
+}
+
+static void pm_save_draw(float a)
+{
+    const char *t;
+    if (g_disc_end) {                            /* (1395) FUN_8c083534 */
+        if ((t = locale_table_row("STRING_COLLECTION", 142))) pm_text_at("Font_menu", 520.0f, 47.0f, 0xffffffffu, t, PM_ALIGN_C);
+        if ((t = locale_table_row("STRING_COLLECTION", 143))) pm_text_at("Font_menu", 520.0f, 62.0f, 0xffffffffu, t, PM_ALIGN_C);
+    }
+    save_game_draw_list(0x6c, 0x8d, (int)a, 0xffffffffu, 1, g_save_cur);
+    if (g_save_prompt) {
+        if ((t = locale_table_row("STRING_COLLECTION", 98))) pm_text_at("Font_Menu", a + 320.0f, 330.0f, 0xffffffffu, t, PM_ALIGN_C);
+        if ((t = locale_table_row("STRING_COLLECTION", 21))) pm_text_at("Font_Estile", a + 300.0f, 350.0f, g_save_choice == 0 ? 0xffffffffu : 0xaaffffffu, t, PM_ALIGN_R);
+        if ((t = locale_table_row("STRING_COLLECTION", 2)))  pm_text_at("Font_Estile", a + 340.0f, 350.0f, g_save_choice == 1 ? 0xffffffffu : 0xaaffffffu, t, PM_ALIGN_L);
+    }
+    if (g_save_msg && (t = locale_table_row("STRING_COLLECTION", g_save_msg)))
+        pm_text_at("font_small", a + 320.0f, 338.0f, 0xffffffffu, t, PM_ALIGN_C);
+}
+
+/* (833) The ITEM page's keys -- FUN_8c08821c's tab-2 part, read from the
+ * opcodes (Ghidra has no function there):
+ *   column  DAT_8c14da5c, 0 or 1 = the ring / the item record's +0x08
+ *           category (FUN_8c083850 builds both rings from it); button 11
+ *           (left) goes to 0, button 12 (right) to 1 -- only when the other
+ *           ring is not empty (0x8c089510 / 0x8c0895c4), with menu sound 0.
+ *   use     button 2 (0x8c089ac4), only when the column's ring is not -1:
+ *           a weapon (FUN_8c08fb5a) is equipped (FUN_8c08feb4); otherwise
+ *           an item whose record +0x14 is set runs its callback from the
+ *           table 0x8c150d7c (loop 0x8c089c12) and, at count < 1,
+ *           DAT_8c14d770 = 1 asks for the rings again; anything else sets
+ *           DAT_8c14da50 = 1.
+ *   step    button 14 (stick 10): cursor = FUN_8c083ab0(0), the first slot
+ *           AFTER it of the column's category (up to 256); button 13
+ *           (stick 9): FUN_8c083ab0(1), the last one BEFORE it.  No wrap
+ *           either way -- inventory_ring_step's window[2]/[0] is the same.
+ *           On a change: sound 1, the slide 0x8c14da68 = -60 (835).
+ * Keys as on the DATA page: [ ] column, \ next in the ring, ; use. */
+int pause_menu_item_column(void) { return g_item_col; }
+
+/* (836) The page has TWO states, DAT_8c14da60 (FUN_8c0854c0 draws by it):
+ *   0  browse -- button 2 (0x8c089954): sound 2; when the record's +0x10
+ *      is set, the 3D preview is built (FUN_8c08a1ce(1)), DAT_8c14da60 = 1,
+ *      DAT_8c14da64 = 0, _DAT_8c246050 = weapon ? 0 : 1.  Otherwise nothing.
+ *   1  the choice -- two rows drawn by FUN_8c084f94(rows, 2, DAT_8c14da64,
+ *      x 233, w, y 238, h 19): row 0 = STRING_COLLECTION 6 "Equip" for a
+ *      weapon; 6/7 "Equip"/"Unequip" for the goggles (50, by the saved flag
+ *      _DAT_8c2444a8) and the shades (90, by ctx+0x424); 19 "Use" for the
+ *      rest.  Row 1 = 2 "Cancel".  Up/down (13/9, 14/10) move the row with
+ *      wrap, sound 1 (0x8c089df4); button 2 on row 0 runs the use path
+ *      above and returns to 0 (0x8c089cb6), on row 1 sound 3 and back to 0
+ *      (0x8c089cc0); button 3 too (0x8c089d00).
+ * (837) +0x10 is the AVAILABLE flag (FUN_8c08fad0 / FUN_8c08fa9c write it:
+ * inventory_set_available); +0x14 has no writer, ROM data, set for exactly
+ * the five ids of the use table: 13 Health, 24 Filofax, 50, 56, 90. */
+static int pm_item_usable(int id)               /* record +0x14 */
+{
+    return id == 13 || id == 24 || id == 50 || id == 56 || id == 90;
+}
+static int g_item_row;            /* DAT_8c14da64 */
+int pause_menu_item_state(void) { return g_item_state; }
+
+static const char *pm_item_row_text(int row)
+{
+    int id = inventory_ring_current_id(g_item_col);
+    int n = 2;                                           /* Cancel */
+    if (row == 0) {
+        if (inventory_item_is_weapon(id)) n = 6;
+        else if (id == 50) n = hero_gear_goggles_set() ? 7 : 6;
+        else if (id == 90) n = hero_gear_shades() ? 7 : 6;
+        else n = 19;
+    }
+    return locale_table_row("STRING_COLLECTION", n);
+}
+
+/* (845) The 3D preview of the chosen item -- FUN_8c08a1ce builds it,
+ * FUN_8c08529c moves and draws it every call of the ITEM drawer:
+ *   model     OBJECT\HighPoly\<record name>.AOB (HIGHPOLY.AHF), spawned
+ *             through FUN_8c09934a into _DAT_8c246074
+ *   place     x = anchor + 50, y = -20, z = DAT_8c14dab8 (0x8c08534a..62)
+ *   turn      matrix from yaw 0x8c246054 / pitch 0x8c246058 (FUN_8c09ab4a),
+ *             start 0.2 / 0.3, yaw += 0.03 per call (0x8c08543a)
+ *   fly in    DAT_8c14dabc = 1 on opening, distance DAT_8c14dab4 = 2000,
+ *             -100 per call down to 200 (0x8c08536c..e2)
+ *   fly out   DAT_8c14dabc = 0 on leaving the choice (A 0x8c089af0, B
+ *             0x8c089d14): +500 per call; at 5000 the object is destroyed
+ *             (0x8c0853e8..0x8c085422)
+ * The camera (846), read from the opcodes of FUN_8c08a434 (0x8c08a5ca..
+ * 0x8c08a632): slot 1 gets FUN_8c033104(1; 0, 0, -500) -- +0x148, the eye's
+ * goal -- and FUN_8c032f34(1; 0, 0, -500), rotation (0, 0, 0) through
+ * FUN_8c0336c4, then FUN_8c032a72(1) activates it (eye = goal, focal from
+ * +0x124).  Nothing sets +0x124 here, so it is the constructor's 500.0
+ * (0x8c0328ac, literal 0x8c032914): eye (0, 0, -500), looking down +z,
+ * focal 500 on the 640-wide screen.  (A level CAMS record for slot 1 could
+ * have changed it; none is assumed.) */
+static float g_prev_dist, g_prev_yaw, g_prev_pitch;
+static int   g_prev_in;
+#define PM_PREV_FOCAL 500.0f      /* (846) the camera constructor's +0x124 */
+
+/* HIGHPOLY.AHF is not the level's archive, and game_ahf_swap_to() would
+ * reload the level archive afterwards -- so the preview reads its models
+ * straight out of that one archive, opened once (the AHF roots of paths.c),
+ * one cached model per name. */
+static AOBModel *pm_highpoly_model(const char *name)
+{
+    static ahf_archive_t *arc; static int tried;
+    static struct { char name[48]; AOBModel *m; } cache[16];
+    static int n;
+    for (int i = 0; i < n; i++) if (strcasecmp(cache[i].name, name) == 0) return cache[i].m;
+    if (!tried) {
+        tried = 1;
+        for (int r = 0; r < paths_ahf_root_count() && !arc; r++) {
+            static const char *f[2] = { "HIGHPOLY.AHF", "AHFDATA_HIGHPOLY.AHF" };
+            for (int k = 0; k < 2 && !arc; k++) {
+                char p[512];
+                snprintf(p, sizeof p, "%s/%s", paths_ahf_root(r), f[k]);
+                FILE *t = fopen(p, "rb");
+                if (t) { fclose(t); arc = ahf_open(p); }
+            }
+        }
+    }
+    if (!arc || n >= 16) return NULL;
+    char path[256];
+    snprintf(path, sizeof path, "HEADHUNTER\\OBJECT\\HIGHPOLY\\%s.AOB", name);
+    ahf_entry_t *e = ahf_find(arc, path);
+    AOBModel *m = NULL;
+    if (e && e->data) {
+        m = (AOBModel *)calloc(1, sizeof *m);
+        if (m && (!aob_load_mem(e->data, (int)e->stored_size, path, m) || m->vertex_count == 0)) {
+            aob_morph_free(m); free(m); m = NULL;
+        }
+        if (m) aob_bind_textures(m);
+    }
+    snprintf(cache[n].name, sizeof cache[n].name, "%s", name);
+    cache[n++].m = m;
+    return m;
+}
+
+/* (849) Satz +0x18, der Vorschau-Rueckruf -- im ganzen Gegenstandssatz
+ * nur beim Medaillon (22) belegt: `0x8c09b8b8(?, widget)`. FUN_8c08a1ce
+ * ruft ihn auf jeder FRISCH angelegten Vorschau-Instanz. Er setzt die
+ * Sichtbarkeitsbytes `widget+0x1a4[0..15]` auf 0xff und dann je Bit i von
+ * DAT_8c15143c (`FUN_8c09b878(w, "BUMPnn", i, 1 << i)`) das Byte des
+ * Objekts, dessen Name (`FUN_8c09b814`, strcmp ueber die Objekttabelle,
+ * Name bei +0x90) `BUMP<i+1>` ist, auf 0. MEDALLION.AOB hat genau diese 17
+ * Objekte: INV_ITEM_EMBLEM und BUMP01..16. Das Medaillon zeigt also die
+ * im Stanzgitter gestanzten Stellen als fehlende Noppen. */
+static void pm_medallion_preview(AOBModel *m)
+{
+    char nm[8];
+    for (int i = 0; i < 16; i++) {
+        snprintf(nm, sizeof(nm), "BUMP%02d", i + 1);
+        aob_set_surface_visible_by_name(m, nm, !punch_grid_bit(i));
+    }
+}
+
+static void pm_item_preview_open(int id)
+{
+    g_prev_model = pm_highpoly_model(inventory_item_name(id));
+    g_prev_dist = 2000.0f; g_prev_in = 1; g_prev_yaw = 0.2f; g_prev_pitch = 0.3f;
+    if (g_prev_model && id == 22) pm_medallion_preview(g_prev_model);
+}
+
+static void pm_item_preview_draw(float a)
+{
+    if (!g_prev_model) return;
+    {   /* the moves are per DC frame (30 Hz) */
+        static float acc = 0.0f;
+        acc += kmyGetDeltaTime() * 30.0f;
+        int st = (int)acc; if (st > 4) st = 4;
+        acc -= (float)(int)acc;
+        for (int k = 0; k < st; k++) {
+            if (g_prev_in) g_prev_dist = g_prev_dist > 200.0f ? g_prev_dist - 100.0f : 200.0f;
+            else if (g_prev_dist < 5000.0f) g_prev_dist += 500.0f;
+            else { g_prev_model = NULL; return; }
+            g_prev_yaw += 0.03f;
+        }
+    }
+    AOBModel *m = g_prev_model;
+    int vw = 640, vh = 480;
+    float cxp, cyp, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, 320.0f, 240.0f, PM_ALIGN_L, 0.0f, &cxp, &cyp, &sc);
+    float cy = cosf(g_prev_yaw), sy = sinf(g_prev_yaw), cp = cosf(g_prev_pitch), sp = sinf(g_prev_pitch);
+    float tx = a + 50.0f, ty = -20.0f, tz = g_prev_dist;
+
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, 0.0, 10000.0);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
+    glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (int si = 0; si < m->surface_count; si++) {
+        if (!m->surf_visible[si]) continue;
+        int bone = m->surf_bone[si];
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+        const float *W = (bni >= 0 && bni < m->node_count) ? m->nodes[bni].world_matrix : NULL;
+        uint32_t vram = aob_surf_vram_now(m, si);
+        if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
+        uint32_t argb = m->surf_argb[si];
+        glColor4ub((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, (argb >> 24) & 0xff);
+        int c = m->surf_idx_start[si], end = c + m->surf_idx_count[si];
+        for (int k = 0; k < m->surf_strip_count[si]; k++) {
+            int len = m->surf_strip_lens[si][k];
+            if (len < 3 || c + len > end) break;
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int q = 0; q < len; q++, c++) {
+                int vi = m->indices[c];
+                int ui = (c < m->index_count) ? (int)m->uv_indices[c] : -1;
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                float x = m->vertices[vi].x, y = m->vertices[vi].y, z = m->vertices[vi].z;
+                if (W) {
+                    float x2 = W[0]*x + W[1]*y + W[2]*z + W[3];
+                    float y2 = W[4]*x + W[5]*y + W[6]*z + W[7];
+                    float z2 = W[8]*x + W[9]*y + W[10]*z + W[11];
+                    x = x2; y = y2; z = z2;
+                }
+                /* yaw about y, then pitch about x */
+                float x1 = cy * x + sy * z, z1 = -sy * x + cy * z;
+                float y1 = cp * y - sp * z1, z3 = sp * y + cp * z1;
+                float X = x1 + tx, Y = y1 + ty, Z = z3 + tz + 500.0f;
+                if (Z < 1.0f) Z = 1.0f;
+                if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                glVertex3f(cxp + PM_PREV_FOCAL * X / Z * sc, cyp - PM_PREV_FOCAL * Y / Z * sc, -Z);
+            }
+            glEnd();
+        }
+    }
+    glPopAttrib();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
+/* (844) FUN_8c084cc0(x, w, y, h, alpha, rgb): a filled DC-space rectangle */
+static void pm_rect(float x, float w, float y, float h, unsigned alpha, unsigned rgb)
+{
+    int vw = 640, vh = 480;
+    float px, py, sc;
+    if (w <= 0.0f || h <= 0.0f) return;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, x, y, PM_ALIGN_L, 0.0f, &px, &py, &sc);
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING);
+    glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4ub((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, alpha & 0xff);
+    float x1 = px + w * sc, y1 = py + h * sc;
+    glBegin(GL_QUADS);
+    glVertex2f(px, py); glVertex2f(x1, py); glVertex2f(x1, y1); glVertex2f(px, y1);
+    glEnd();
+    glPopAttrib();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
+/* (844) FUN_8c084f94(rows, n, sel, x, w, y, h) -- read from the C:
+ *   reveal = ((h + 1) * DAT_8c14dab0) / 2, the counter +1 per call (the ITEM
+ *            drawer zeroes it while DAT_8c14da60 != 1): rows unfold top down;
+ *   a row still unfolding gets a fill of the revealed height only, alpha
+ *            200 * reveal / h (the __divls), its frame, no text, and stops
+ *            the loop; a whole row: fill (alpha 200), frame of four 1-unit
+ *            lines (alpha 0xfe) -- the top one left out under a chosen row,
+ *            so its white bottom line survives -- and the text in
+ *            font_small, centred, fading in while reveal < 2h;
+ *   colours: chosen row fill 0x3965a9, lines/text 0xffffff; the others
+ *            0x20426b and 0x73c5bb; rows stack at y += h + 1.
+ * Width: the wider Font_menu measure of the two strings (FUN_8c0e9ab4). */
+static int g_item_reveal;          /* DAT_8c14dab0 */
+static void pm_item_draw(float a)
+{
+    if (g_item_state != 1) { g_item_reveal = 0; return; }
+    const char *t[2] = { pm_item_row_text(0), pm_item_row_text(1) };
+    const int n = 2, h = 0x13;
+    float x = a + 233.0f, y = 238.0f, w = 0.0f;
+    for (int r = 0; r < n; r++) {
+        float m = t[r] ? ui_text_measure("Font_menu", t[r]) : 0.0f;
+        if (m > w) w = m;
+    }
+    int reveal = ((h + 1) * g_item_reveal) / 2;
+    for (int r = 0; r < n; r++, reveal -= h, y += h + 1) {
+        int chosen = (r == g_item_row);
+        unsigned fill = chosen ? 0x3965a9u : 0x20426bu;
+        unsigned line = chosen ? 0xffffffu : 0x73c5bbu;
+        if (reveal < h) {
+            if (reveal > 0) {
+                pm_rect(x, w, y, (float)reveal, 200u * (unsigned)reveal / (unsigned)h, fill);
+                pm_rect(x - 1, w + 2, y - 1, 1, 0xfe, line);
+                pm_rect(x - 1, 1, y - 1, reveal + 2, 0xfe, line);
+                pm_rect(x + w, 1, y - 1, reveal + 2, 0xfe, line);
+                pm_rect(x - 1, w + 2, y + reveal, 1, 0xfe, line);
+            }
+            break;
+        }
+        pm_rect(x, w, y, h, 200, fill);
+        if (r - 1 != g_item_row) pm_rect(x - 1, w + 2, y - 1, 1, 0xfe, line);
+        pm_rect(x - 1, 1, y - 1, h + 2, 0xfe, line);
+        pm_rect(x + w, 1, y - 1, h + 2, 0xfe, line);
+        pm_rect(x - 1, w + 2, y + h, 1, 0xfe, line);
+        if (t[r]) {
+            /* the __divls operands are not read: a linear ramp over the
+             * second row height is the port's reading */
+            unsigned al = reveal < 2 * h ? 255u * (unsigned)(reveal - h) / (unsigned)h : 255u;
+            float th = ui_text_line_height("font_small");
+            pm_text_at("font_small", x + w * 0.5f, y + h * 0.5f - th * 0.5f,
+                       (al << 24) | line, t[r], PM_ALIGN_C);
+        }
+    }
+    {   /* +1 per DC frame (30 Hz), not per drawn frame */
+        static float acc = 0.0f;
+        acc += kmyGetDeltaTime() * 30.0f;
+        int st = (int)acc; if (st > 4) st = 4;
+        acc -= (float)(int)acc;
+        g_item_reveal += st;
+    }
+}
+
+static void pm_item_use(int id, int tr);
+
+static void pm_item_cancel_choice(void)          /* (1345) 0x8c089d14 */
+{
+    g_item_state = 0; g_prev_in = 0;
+    fprintf(stderr, "[pause] ITEM: Auswahl abgebrochen (B)\n");
+}
+
+static void pm_item_keys(int left, int right, int next, int use)
+{
+    if (g_item_state == 1) {                     /* the choice */
+        static int tr1 = -1;
+        if (tr1 < 0) tr1 = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
+        if (left) {                              /* [ = button 3: cancel */
+            g_item_state = 0; g_prev_in = 0;     /* (845) 0x8c089d14 */
+            if (tr1) fprintf(stderr, "[pause-item] choice cancelled\n");
+        } else if (next) {
+            g_item_row = !g_item_row;
+            if (tr1) fprintf(stderr, "[pause-item] choice row %d (%s)\n", g_item_row, pm_item_row_text(g_item_row));
+        } else if (use) {
+            int id = inventory_ring_current_id(g_item_col);
+            if (g_item_row == 0 && id > 0) pm_item_use(id, tr1);
+            else if (tr1) fprintf(stderr, "[pause-item] choice: Cancel\n");
+            g_item_state = 0; g_prev_in = 0;     /* (845) 0x8c089af0 */
+        }
+        return;
+    }
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
+    if (inventory_ring_cursor(g_item_col) < 0 && inventory_ring_cursor(!g_item_col) >= 0)
+        g_item_col = !g_item_col;
+    if (left && g_item_col == 1 && inventory_ring_cursor(0) >= 0) g_item_col = 0;
+    if (right && g_item_col == 0 && inventory_ring_cursor(1) >= 0) g_item_col = 1;
+    if (next && inventory_ring_cursor(g_item_col) >= 0) inventory_ring_step(g_item_col, +1);
+    int id = inventory_ring_current_id(g_item_col);
+    if ((left || right || next) && tr)
+        fprintf(stderr, "[pause-item] column %d -> %d (%s)\n", g_item_col, id, inventory_item_name(id));
+    if (!use || id <= 0) return;
+    if (!inventory_is_available(id)) {          /* (837) record +0x10 = FUN_8c08fad0's flag */
+        if (tr) fprintf(stderr, "[pause-item] %d (%s): not available\n", id, inventory_item_name(id));
+        return;
+    }
+    g_item_state = 1; g_item_row = 0;
+    pm_item_preview_open(id);                     /* (845) FUN_8c08a1ce(1) */
+    if (tr) fprintf(stderr, "[pause-item] choice opened for %d (%s): '%s' / '%s'\n", id,
+                    inventory_item_name(id), pm_item_row_text(0), pm_item_row_text(1));
+}
+
+static void pm_item_use(int id, int tr)
+{
+    if (inventory_item_is_weapon(id)) {
+        int ok = hero_weapon_select_item(id);
+        if (tr) fprintf(stderr, "[pause-item] equip %d (%s): %s\n", id, inventory_item_name(id), ok ? "done" : "refused");
+        return;
+    }
+    if (!pm_item_usable(id)) {                    /* record +0x14 clear */
+        g_item_use_on = id;                       /* (847) DAT_8c14da50 = 1 */
+        if (tr) fprintf(stderr, "[pause-item] use %d (%s): DAT_8c14da50 = 1 -- on an object\n", id, inventory_item_name(id));
+        return;
+    }
+    int had = quick_select_use_item(id);
+    if (tr) fprintf(stderr, "[pause-item] use %d (%s): %s, %d left\n", id, inventory_item_name(id),
+                    had ? "callback" : "callback not in the port", inventory_count(id));
+    if (inventory_count(id) < 1) inventory_rings_rebuild();          /* DAT_8c14d770 */
+}
+
+/* (1342) 0x8c088c1c..0x8c088d18, the objective page: X (pad 4, through
+ * FUN_8c08d890 -- held) pages back (DAT_8c14da30 - 1, UP lights,
+ * 0x8c14d77c = 10), A (pad 2) pages on (+1, DOWN lights, 0x8c14d778 = 10);
+ * each with FUN_8c0d6a64(*0x8c24011c, 1, ..) -- Menu\InputVertical -- and
+ * the repeat above (ids 13 / 14).  Keyboard: PageUp / PageDown.  Probe
+ * HH_PM_OBJ_KEYS="<frame>:u,<frame>:d" holds the key on that frame. */
+static void pm_objpage_keys(void)
+{
+    pm_repeat_frame();
+    {   /* probe HH_PM_OBJ_ALL=1: every objective active, to see paging */
+        static int done = 0;
+        if (!done && getenv("HH_PM_OBJ_ALL")) {
+            done = 1;
+            for (int k = 0; k < 31; k++) objectives_set_active(k, 1);
+            fprintf(stderr, "[pause] Zielliste-Sonde: alle Ziele aktiv, %d Zeilen\n", objectives_total_lines());
+        }
+    }
+    if (pm_objpage_old() || g_tab != PM_TAB_DATA || g_data_sub != PM_DATA_OBJECTIVE || g_anchor != 0.0f) {
+        static int said = 0;
+        if (!said && getenv("HH_PM_OBJ_KEYS")) { said = 1;
+            fprintf(stderr, "[pause] Zielliste-Sonde wartet: Reiter %d Unterseite %d Anker %.0f\n", (int)g_tab, g_data_sub, g_anchor); }
+        return;
+    }
+    int up = g_input.keys[SDL_SCANCODE_PAGEUP]   || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
+    int dn = g_input.keys[SDL_SCANCODE_PAGEDOWN] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+    {
+        const char *c = getenv("HH_PM_OBJ_KEYS");
+        while (c && *c) {
+            long f = strtol(c, (char **)&c, 10);
+            if (*c != ':') break;
+            if (f == (long)kmyGetFrameCount()) { if (c[1] == 'u') up = 1; if (c[1] == 'd') dn = 1;
+                fprintf(stderr, "[pause] Zielliste-Sonde '%c' bei Bild %ld (Seite %d)\n", c[1], f, g_obj_page); }
+            c += 2; if (*c == ',') c++;
+        }
+    }
+    if (up) {
+        if (!pm_repeat(13)) return;
+        g_obj_page--; g_map_out_t = 10;
+        pos_audio_emitter_start("Menu\\InputVertical", 0, 0, 0, 0, 0, 0.5f, 0, 0);
+        fprintf(stderr, "[pause] Zielliste: Seite %d (UP)\n", g_obj_page);
+    } else if (dn) {
+        if (!pm_repeat(14)) return;
+        g_obj_page++; g_map_in_t = 10;
+        pos_audio_emitter_start("Menu\\InputVertical", 0, 0, 0, 0, 0, 0.5f, 0, 0);
+        fprintf(stderr, "[pause] Zielliste: Seite %d (DOWN)\n", g_obj_page);
+    }
+}
+
+static void pm_data_keys(void)
+{
+    static const int k[4] = {
+        SDL_SCANCODE_LEFTBRACKET, SDL_SCANCODE_RIGHTBRACKET,
+        SDL_SCANCODE_BACKSLASH,   SDL_SCANCODE_SEMICOLON
+    };
+    unsigned char now[4];
+    int i;
+    for (i = 0; i < 4; i++) now[i] = g_input.keys[k[i]] ? 1 : 0;
+    {   /* HH_PM_KEYS="<display frame>:<key>,..." -- [ ] \ ; from the outside */
+        static const char *script = NULL; static int parsed = 0;
+        if (!parsed) { parsed = 1; script = getenv("HH_PM_KEYS"); }
+        const char *c = script;
+        while (c && *c) {
+            long f = strtol(c, (char **)&c, 10);
+            if (*c != ':') break;
+            if (f == (long)kmyGetFrameCount()) {
+                const char *pos = strchr("[]\\;", c[1]);
+                if (pos) now[pos - "[]\\;"] = 1;
+                fprintf(stderr, "[pause] test key '%c' at frame %ld (sub %d, save cursor %d)\n", c[1], f, g_data_sub, g_save_cur);
+            }
+            c += 2; if (*c == ',') c++;
+        }
+    }
+    if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
+        if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt) && !g_disc_end)
+            pause_menu_set_data_submode(g_data_sub - 1);
+        if (now[1] && !g_subkey_prev[1] && g_data_sub < PM_DATA_COUNT - 1 && !g_disc_end)
+            pause_menu_set_data_submode(g_data_sub + 1);
+        if (g_data_sub == PM_DATA_OPTIONS) {
+            if (now[2] && !g_subkey_prev[2])
+                menu_options_move(menu_options_cursor() >= MO_ROWS - 1
+                                  ? -(MO_ROWS - 1) : 1);
+            if (now[3] && !g_subkey_prev[3]) menu_options_toggle();
+        }
+        if (g_data_sub == PM_DATA_SAVE) {       /* (679): \ cursor, ; confirm, [ cancels a prompt */
+            int cancel = now[0] && !g_subkey_prev[0] && g_save_prompt;
+            pm_save_keys(now[2] && !g_subkey_prev[2], now[3] && !g_subkey_prev[3], cancel);
+        }
+    }
+    if (g_tab == PM_TAB_ITEM && g_anchor == 0.0f)
+        pm_item_keys(now[0] && !g_subkey_prev[0], now[1] && !g_subkey_prev[1],
+                     now[2] && !g_subkey_prev[2], now[3] && !g_subkey_prev[3]);
+    for (i = 0; i < 4; i++) g_subkey_prev[i] = now[i];
+}
+
+void pause_menu_disc_end(void)
+{
+    if (game_mode_get() != PAUSE_MENU_GAME_MODE) pm_open_menu();
+    g_tab = PM_TAB_DATA;
+    pause_menu_set_data_submode(PM_DATA_SAVE);
+    g_disc_end = 1; g_disc_end_ctr = 0;
+    fprintf(stderr, "[pause] Ende von Disc 1 (FUN_8c083534): nur Speichern, B/Start gesperrt\n");
+}
+int pause_menu_disc_end_active(void) { return g_disc_end; }
+
+void pause_menu_tick(float dt)
+{
+    if (g_disc_end_ctr > 0) {                    /* (1395) 0x8c086c8a..: counted per frame */
+        g_disc_end_ctr++;
+        if (g_disc_end_ctr == 21) {
+            fprintf(stderr, "[pause] Ende von Disc 1: Schwarzbild, wartet auf Disc 2\n");
+        }
+        /* from here the DC draws a black 640x480 rectangle every frame; the
+         * port's fade-out above already holds full black over everything */
+    }
+    int mode;
+    pm_start_button();
+    mode = game_mode_get();
+    int now  = (mode == PAUSE_MENU_GAME_MODE);
+    if (pm_force() && !g_loaded) pause_menu_init(1);
+    if (now != g_open) {
+        g_open = now;
+        if (now) {
+            /* Beim Oeffnen steht das Menue, es schiebt nicht. */
+            g_anchor = 0.0f;
+            pm_map_open();                      /* (1335) FUN_8c08ad90 */
+            if (!g_loaded) pause_menu_init(1);
+        }
+    }
+    if (!g_open && !pm_force()) return;     /* (679) forced: the keys work too */
+    /* (1358) FUN_8c087e30 zaehlt DAT_8c14a218 im Modus 2 je Bild weiter --
+     * das tut im Port schon der Logikblock in game_main.c, der im Menue
+     * weiterlaeuft (gemessen: +100 in 200 Renderbildern auch ohne Zusatz). */
+    if (!g_open) pm_map_primary();          /* (1337) forced: no open edge, so slot 1 follows live */
+    /* Die Schrittweite ist jetzt GEMESSEN, nicht geschaetzt (der Kommentar
+     * hier sagte, die Zahl stehe noch aus): die Reiterverwaltung rechnet
+     * je Bild `DAT_8c14b748 += 80 * DAT_8c14b744` -- 80 Einheiten mal
+     * Richtung, und `DAT_8c14b73c` uebernimmt den Wert. Bei einer Breite
+     * von 640 sind das genau acht Bilder je Reiterschritt.
+     *
+     * Deshalb je BILD ein Schritt, nicht `dt * konstante`: das ROM
+     * zaehlt Bilder... */
+    pm_tab_keys();
+    pm_data_keys();
+    pm_objpage_keys();                          /* (1342) */
+    pm_b_keys();                                /* (1345) */
+    pm_map_keys();                              /* (1335) */
+    if (g_item_use_on) {
+        /* (847) 0x8c08a134, after the menu's own pass: FUN_8c09e400(id)
+         * fires event 17 at the nearest script that takes it; the menu
+         * closes when the handler cleared DAT_8c14b738 (API[300], the
+         * first thing S27_HQ_2_AS's handler does).  The DC's handler runs
+         * nested and then blocks in API[477]; this port's scripts do not
+         * nest, so the order is turned round with the same end state:
+         * with a receiver the menu closes FIRST, then the event goes out --
+         * otherwise closing would overwrite the mode API[477] just set.
+         * With no receiver the menu stays open, as on the DC. */
+        int id = g_item_use_on, arg = -1;
+        g_item_use_on = 0;
+        ObjectManager *om = objman_get_global();
+        int ps = asb_get_player_slot();
+        const GameObject *hero = (om && ps >= 0 && ps < MAX_OBJECTS) ? om->slots[ps] : NULL;
+        int sc = obj_use_item_find(hero, id, &arg);
+        if (sc >= 0) {
+            if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+                pm_clock_close();                 /* (1358) */
+                hero_gear_pause_close();          /* FUN_8c08a948 */
+                game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
+                fprintf(stderr, "[pause] zu (Gegenstand %d benutzt) -- Modus %d\n", id, game_mode_get());
+            }
+            obj_use_item_fire(sc, arg, id);
+        }
+    }
+    /* (834) ...and those are DC frames, 30 a second (the title screen's
+     * own note: rate/2): per drawn frame the slide took 4 frames at 60 Hz,
+     * 0.13 s instead of 0.27 s.  HH_TIMER_PER_FRAME=1 = the old way. */
+    static float acc = 0.0f;
+    static int per_frame = -1;
+    if (per_frame < 0) { const char *e = getenv("HH_TIMER_PER_FRAME"); per_frame = (e && e[0] && e[0] != '0') ? 1 : 0; }
+    int steps;
+    if (per_frame) steps = 1;
+    else {
+        acc += dt * 30.0f;
+        steps = (int)acc;
+        if (steps > 4) { steps = 4; acc = 0.0f; } else acc -= (float)steps;
+    }
+    for (int st = 0; st < steps; st++) pm_anchor_step();
+}
+
+/* ------------------------------------------------------------------ */
+
+static int g_pm_fail;
+static void pm_chk(int ok, const char *what)
+{ if (!ok) { g_pm_fail++; fprintf(stderr, "[pause-test] ABWEICHUNG: %s\n", what); } }
+
+/* HH_PAUSEMENU_TEST=1.
+ *
+ * Der Test prueft ZWEI Dinge getrennt: die Tabelle (die aus dem ROM
+ * gezogen ist und ohne Archiv stimmen muss) und das Laden (das ein Archiv
+ * mit `OBJECT/INGAMEMENU/` braucht). Ohne die Trennung wuerde ein Lauf im
+ * falschen Archiv wie ein Tabellenfehler aussehen. */
+void pause_menu_selftest(void)
+{
+    if (!getenv("HH_PAUSEMENU_TEST")) return;
+    g_pm_fail = 0;
+
+    /* --- die Tabelle, archivunabhaengig --- */
+    fprintf(stderr, "[pause-test] Tabelle: %d Eintraege\n", pause_menu_widget_count());
+    /* 95 AUFRUFSTELLEN, aber 102 Widgets: Aufruf 39 liegt in einer
+     * Schleife ueber acht Speicherplaetze. Die Zahl 95 stand hier, solange
+     * "eine Aufrufstelle = ein Widget" galt. */
+    pm_chk(pause_menu_widget_count() == 102,
+           "102 Eintraege: 95 Aufrufstellen, eine davon achtfach");
+    {   /* Und die acht muessen wirklich acht verschiedene Hoehen haben --
+         * sonst haette die Schleife acht Widgets uebereinander gelegt. */
+        int i, n = 0; float y[8]; int bad = 0;
+        for (i = 0; i < pause_menu_widget_count(); i++) {
+            float p[3];
+            const char *nm = pause_menu_widget_name(i);
+            if (!nm || strcmp(nm, "savegame_select") != 0) continue;
+            if (pause_menu_widget_pos(i, p) && n < 8) y[n++] = p[1];
+        }
+        for (i = 1; i < n; i++)
+            if (y[i - 1] - y[i] < 19.9f || y[i - 1] - y[i] > 20.1f) bad++;
+        fprintf(stderr, "[pause-test] savegame_select: %d Zeilen, y von %.1f "
+                "bis %.1f, %d Abstaende neben 20.0\n",
+                n, n ? y[0] : 0.0f, n ? y[n - 1] : 0.0f, bad);
+        pm_chk(n == 8, "acht Speicherplaetze, wie cmp/ge #8 verlangt");
+        pm_chk(bad == 0, "und alle exakt 20 Einheiten auseinander");
+    }
+
+    {   /* Die vier Reiterknoepfe: gleicher Name, exakt PM_TAB_SPACING Abstand.
+         * Das ist die Zahl, aus der die Reiterordnung ueberhaupt abgelesen
+         * wurde -- steht sie nicht mehr, stimmt die Tabelle nicht. */
+        int i, seen = 0;
+        float x[PM_TAB_COUNT];
+        for (i = 0; i < pause_menu_widget_count(); i++) {
+            const char *n = pause_menu_widget_name(i);
+            float p[3];
+            if (!n || strcmp(n, "TOP_submenu") != 0) continue;
+            if (seen < PM_TAB_COUNT && pause_menu_widget_pos(i, p)) x[seen++] = p[0];
+        }
+        fprintf(stderr, "[pause-test] TOP_submenu x: %.1f %.1f %.1f %.1f\n",
+                seen > 0 ? x[0] : 0, seen > 1 ? x[1] : 0,
+                seen > 2 ? x[2] : 0, seen > 3 ? x[3] : 0);
+        pm_chk(seen == PM_TAB_COUNT, "genau vier Reiterknoepfe");
+        if (seen == PM_TAB_COUNT) {
+            int k, bad = 0;
+            for (k = 1; k < PM_TAB_COUNT; k++) {
+                float d = x[k] - x[k - 1];
+                if (d < PM_TAB_SPACING - 0.2f || d > PM_TAB_SPACING + 0.2f) bad++;
+            }
+            pm_chk(bad == 0, "die vier Reiter stehen exakt PM_TAB_SPACING auseinander");
+        }
+    }
+
+    {   /* Der Koordinatenraum ist um 0 zentriert -- ein Layout, das bei 0
+         * anfinge, waere ein Vorzeichenfehler beim Ausziehen. */
+        int i, neg_x = 0, neg_y = 0;
+        float lo = 1e9f, hi = -1e9f;
+        for (i = 0; i < pause_menu_widget_count(); i++) {
+            float p[3];
+            if (!pause_menu_widget_pos(i, p)) continue;
+            if (p[0] < 0.0f) neg_x++;
+            if (p[1] < 0.0f) neg_y++;
+            if (p[0] < lo) lo = p[0];
+            if (p[0] > hi) hi = p[0];
+        }
+        fprintf(stderr, "[pause-test] x von %.1f bis %.1f; %d Eintraege mit x<0, "
+                "%d mit y<0\n", lo, hi, neg_x, neg_y);
+        pm_chk(neg_x > 0 && neg_y > 0, "das Layout ist um 0 zentriert, nicht linksbuendig");
+        pm_chk(lo > -400.0f && hi < 400.0f, "alles liegt in einer halben Bildbreite");
+    }
+
+    /* --- die Reitermaske --- */
+    {   /* Jedes Widget, das ein Reiterzeichner anfasst, gehoert zu
+         * mindestens einem Reiter -- und die vier Reiter duerfen sich
+         * nicht als eine einzige Menge herausstellen: dann waere die
+         * Rueckrechnung auf den Widgetindex kollabiert. */
+        int t, i, any = 0, all_same = 1, n[PM_TAB_COUNT];
+        for (t = 0; t < PM_TAB_COUNT; t++) {
+            n[t] = 0;
+            for (i = 0; i < (int)sizeof(k_widget_tabs); i++)
+                if (k_widget_tabs[i] & (1 << t)) n[t]++;
+        }
+        for (i = 0; i < (int)sizeof(k_widget_tabs); i++) {
+            if (k_widget_tabs[i]) any++;
+            if (k_widget_tabs[i] && k_widget_tabs[i] != 0x0f) all_same = 0;
+        }
+        fprintf(stderr, "[pause-test] Reitermaske: MAP %d, DATA %d, ITEM %d, "
+                "STAT %d; %d von %d Widgets zugeordnet (Tabelle: %d)\n",
+                n[0], n[1], n[2], n[3], any, (int)sizeof(k_widget_tabs),
+                PM_WIDGET_COUNT);
+        pm_chk(any > 0, "die Maske ist nicht leer");
+        pm_chk(!all_same, "die vier Reiter sind verschiedene Mengen");
+        {   /* Seit (573) hat jeder Reiter einen belegten Zeichner: die
+             * Reiterverwaltung bei 0x8c087ff4 verzweigt auf den aktiven
+             * Reiter und fuehrt bei `== 3` auf `FUN_8c087998`. Bis dahin
+             * stand hier "hoechstens einer ohne" -- die Fassung, die die
+             * offene Frage sichtbar hielt, statt sie wegzurechnen. */
+            int leer = 0, k;
+            for (t = 0; t < PM_TAB_COUNT; t++) if (!n[t]) leer++;
+            for (k = 0; k < PM_TAB_COUNT; k++)
+                if (!n[k])
+                    fprintf(stderr, "[pause-test] Reiter %d hat KEIN eigenes "
+                            "Widget -- kein belegter Zeichner\n", k);
+            pm_chk(leer == 0, "jeder Reiter hat einen belegten Zeichner");
+        }
+    }
+
+    {   /* Die Paarprobe: fuer jeden Reiter <t> gibt es `TOP_text_<t>` und
+         * `TOP_text_<t>_hi`. Die hervorgehobene Fassung darf NUR im
+         * eigenen Reiter erscheinen, die normale nur in den anderen --
+         * die beiden Masken muessen also disjunkt sein, und die _hi darf
+         * genau ein Bit haben. Das prueft die ROM-Reiterreihenfolge
+         * mechanisch nach: waere sie falsch, saessen die Bits verdreht.
+         *
+         * Die Vereinigung ist 0x0f: jede Beschriftung steht in genau den
+         * drei FREMDEN Reitern normal und im eigenen hervorgehoben.
+         *
+         * Bis (573) war sie 0x07, und die Erklaerung dafuer ("die Zeichner
+         * vergleichen nur auf 0 und 2, ein `cmp/eq #3` kommt in keinem
+         * vor") stimmte und ging am Grund vorbei: der Vergleich steht in
+         * der REITERVERWALTUNG bei 0x8c087ff4, und dort fuehrt `== 3` auf
+         * `FUN_8c087998` -- den STAT-Zeichner, der bis dahin fehlte. Das
+         * fehlende Bit war kein Bau des ROM, sondern ein fehlender
+         * Zeichner. */
+        static const char *const k_tabname[PM_TAB_COUNT] = {
+            "map", "data", "item", "stat"
+        };
+        int t, i, bad_overlap = 0, bad_bits = 0, bad_full = 0;
+        for (t = 0; t < PM_TAB_COUNT; t++) {
+            char plain[32], hi[32];
+            int mp = -1, mh = -1, b;
+            snprintf(plain, sizeof(plain), "TOP_text_%s", k_tabname[t]);
+            snprintf(hi, sizeof(hi), "TOP_text_%s_hi", k_tabname[t]);
+            for (i = 0; i < (int)sizeof(k_widget_tabs); i++) {
+                const char *nm = pause_menu_widget_name(i);
+                if (!nm) continue;
+                if (strcmp(nm, plain) == 0) mp = k_widget_tabs[i];
+                if (strcmp(nm, hi) == 0)    mh = k_widget_tabs[i];
+            }
+            if (mp < 0 || mh < 0) continue;
+            b = 0;
+            for (i = 0; i < PM_TAB_COUNT; i++) if (mh & (1 << i)) b++;
+            fprintf(stderr, "[pause-test] %-4s normal 0x%02x, hervor 0x%02x "
+                    "-> vereinigt 0x%02x, ueberlappend 0x%02x, %d Bit\n",
+                    k_tabname[t], mp, mh, mp | mh, mp & mh, b);
+            if (mp & mh) bad_overlap++;
+            if (b != 1 || mh != (1 << t)) bad_bits++;
+            if ((mp | mh) != 0x0f) bad_full++;
+        }
+        pm_chk(bad_overlap == 0,
+               "normale und hervorgehobene Beschriftung schliessen sich aus");
+        pm_chk(bad_bits == 0,
+               "jede _hi-Fassung sitzt auf genau ihrem eigenen Reiterbit");
+        pm_chk(bad_full == 0,
+               "und beide zusammen decken alle vier Reiter ab");
+    }
+
+    /* --- der Reiterzustand --- */
+    {
+        pause_menu_reset();
+        pm_chk(pause_menu_tab() == PM_TAB_MAP, "es beginnt auf dem ersten Reiter (MAP)");
+        pm_chk(pause_menu_slide() == 0.0f, "und steht");
+        pause_menu_set_tab(PM_TAB_ITEM);
+        fprintf(stderr, "[pause-test] MAP -> ITEM: Reiter %d, Weg %.1f Breiten\n",
+                (int)pause_menu_tab(), pause_menu_slide());
+        pm_chk(pause_menu_tab() == PM_TAB_ITEM, "der Reiter wechselt");
+        pm_chk(pause_menu_slide() == 2.0f,
+               "zwei Reiter weiter heisst zwei Bildschirmbreiten Weg");
+        pause_menu_set_tab(PM_TAB_ITEM);
+        pm_chk(pause_menu_slide() == 2.0f, "derselbe Reiter startet nichts neu");
+        pause_menu_set_tab((PmTab)99);
+        pm_chk(pause_menu_tab() == PM_TAB_ITEM, "ein ungueltiger Reiter tut nichts");
+    }
+
+    {   /* Die Schrittweite ist gemessen: 80 Einheiten je Bild bei 640
+         * Breite sind acht Bilder je Reiterschritt. Ein Nachbarwechsel
+         * muss also nach genau acht `pause_menu_tick()` stehen -- und nach
+         * sieben noch NICHT, sonst prueft der Test nur, dass irgendwann
+         * Schluss ist. */
+        int k, save_open;
+        float a0, a7, a8;
+        pause_menu_reset();
+        /* Geprueft wird `pm_anchor_step()` direkt, nicht `pause_menu_tick()`:
+         * der Tick setzt `g_open` aus `game_mode_get()` neu und wirft jedes
+         * Aufhalten von aussen weg. Zwei Anlaeufe massen deshalb den Anker,
+         * den der Test selbst gesetzt hatte -- und die gedruckten Werte
+         * (dreimal 640,0) sagten es beim ersten Blick. */
+        (void)save_open;
+        pause_menu_set_tab(PM_TAB_DATA);          /* ein Reiter weiter */
+        a0 = pause_menu_anchor();
+        for (k = 0; k < 7; k++) pm_anchor_step();
+        a7 = pause_menu_anchor();
+        pm_anchor_step();
+        a8 = pause_menu_anchor();
+        fprintf(stderr, "[pause-test] Anker: Start %.1f, nach 7 Bildern %.1f, "
+                "nach 8 %.1f (Schritt %.1f, Breite %.1f)\n",
+                a0, a7, a8, PM_SLIDE_STEP, PM_SLIDE_WIDTH);
+        pm_chk(a0 == PM_SLIDE_WIDTH, "ein Reiter weiter = eine Bildschirmbreite");
+        pm_chk(a7 == PM_SLIDE_STEP, "nach sieben Bildern fehlt genau ein Schritt");
+        pm_chk(a8 == 0.0f, "nach acht Bildern steht es");
+        pause_menu_reset();
+    }
+
+    {   /* Die Lizenztafel (575). Geprueft wird die REGEL, nicht das Bild --
+         * das Bild sagt hier naemlich nichts: gemessen ist, dass sich bei
+         * einem Stufenwechsel KEIN Pixel an der Tafel aendert (siehe
+         * todo.md 575). Der Test haelt darum die ROM-Tabelle fest, damit
+         * ein spaeterer Umbau des Zeichenpfads sie nicht still verschiebt.
+         *
+         * Die Erwartung steht als Bitmaske, direkt aus `FUN_8c0877f6`s
+         * `mov.b r0,@(disp,rN)`-Versaetzen abgeschrieben. */
+        static const struct { int tier; unsigned short want; } k_rom[] = {
+            { -1, 0x001 },                       /* nur der Rahmen */
+            {  0, 0x0c3 },                       /* 0,1,      6,7   */
+            {  1, 0x1c5 },                       /* 0,2,      6,7,8 */
+            {  2, 0x1c9 },                       /* 0,3,      6,7,8 */
+            {  3, 0x3d1 },                       /* 0,4,      6,7,8,9 */
+            {  4, 0x3e1 },                       /* 0,5,      6,7,8,9 */
+        };
+        unsigned char m[PM_LICENCE_SURFACES];
+        int j, k, got, n, seen = 0;
+        for (j = 0; j < (int)(sizeof k_rom / sizeof k_rom[0]); j++) {
+            n = pause_menu_licence_mask(k_rom[j].tier, m);
+            got = 0;
+            for (k = 0; k < PM_LICENCE_SURFACES; k++) if (m[k]) got |= 1 << k;
+            fprintf(stderr, "[pause-test] Lizenzstufe %2d: 0x%03x (%d Oberflaechen), "
+                    "erwartet 0x%03x\n", k_rom[j].tier, got, n, k_rom[j].want);
+            pm_chk(got == k_rom[j].want, "Lizenzmaske stimmt mit dem ROM ueberein");
+            pm_chk((got & 1) != 0, "der Rahmen ist in jeder Stufe sichtbar");
+            seen |= got;
+        }
+        /* Zwei Loecher, die das ROM wirklich hat -- sie stehen hier als
+         * ERWARTUNG, damit niemand sie versehentlich "repariert": in
+         * keiner Stufe -1..3 kommt `stat_license_star1` (Bit 5) vor. Nur
+         * der ROM-Fall 4, den `licence.c` nie erzeugt, setzt ihn. */
+        {
+            unsigned short reach = 0;
+            for (j = 0; j < 5; j++) {         /* nur -1..3 */
+                pause_menu_licence_mask(k_rom[j].tier, m);
+                for (k = 0; k < PM_LICENCE_SURFACES; k++) if (m[k]) reach |= 1 << k;
+            }
+            fprintf(stderr, "[pause-test] in den Stufen -1..3 erreichbar: 0x%03x\n", reach);
+            pm_chk((reach & (1 << 5)) == 0,
+                   "stat_license_star1 bleibt im Spiel unerreichbar (ROM, kein Portfehler)");
+            pm_chk((reach & (1 << 9)) != 0, "arne bana wird in Stufe 3 eingeblendet");
+        }
+        pm_chk(seen == 0x3ff, "ueber alle Stufen kommt jede der zehn Oberflaechen vor");
+        /* Und die Kontrolle: `all` muss ALLE zehn setzen, sonst misst der
+         * Vergleichsarm in den Bildlaeufen nichts. */
+        n = pause_menu_licence_mask(PM_TIER_ALL, m);
+        pm_chk(n == PM_LICENCE_SURFACES, "HH_PAUSEMENU_TIER=all zeigt alle zehn");
+    }
+
+    {   /* (581) Der Start-Knopf, wirklich gedrueckt: `g_input` ist global,
+         * also kann der Test die Taste halten und loslassen statt die
+         * Logik nachzubauen. Eine Nachbildung haette genau den Fehler
+         * nicht gefunden, den es hier zu verhindern gilt -- eine Flanke,
+         * die bei gehaltener Taste jedes Bild ausloest.
+         *
+         * Der Modus wird am Ende zurueckgesetzt; der Test laeuft mitten
+         * in einem Levelaufbau. */
+        int save_mode = game_mode_get();
+        int save_key  = g_input.keys[SDL_SCANCODE_ESCAPE];
+        int m1, m2, m3;
+
+        pm_chk(pause_menu_start_gate() == 1,
+               "Flagge 0xbd/1 ist frei -- der Start-Knopf gehoert dem Pausenmenue");
+
+        game_mode_set(5);                       /* zu Fuss */
+        g_toggle_prev = 0;
+        g_input.keys[SDL_SCANCODE_ESCAPE] = 1;  /* druecken */
+        pause_menu_tick(0.0f);
+        m1 = game_mode_get();
+        pause_menu_tick(0.0f);                  /* HALTEN, darf nichts tun */
+        m2 = game_mode_get();
+        g_input.keys[SDL_SCANCODE_ESCAPE] = 0;  /* loslassen */
+        pause_menu_tick(0.0f);
+        g_input.keys[SDL_SCANCODE_ESCAPE] = 1;  /* nochmal druecken */
+        pause_menu_tick(0.0f);
+        m3 = game_mode_get();
+        fprintf(stderr, "[pause-test] Start: 5 -> %d, gehalten -> %d, "
+                "zweiter Druck -> %d\n", m1, m2, m3);
+        pm_chk(m1 == PAUSE_MENU_GAME_MODE, "ein Druck oeffnet das Menue (Modus 2)");
+        pm_chk(m2 == PAUSE_MENU_GAME_MODE, "gehalten aendert nichts -- es ist eine FLANKE");
+        pm_chk(m3 == 5, "der zweite Druck stellt den gemerkten Modus wieder her");
+
+        g_input.keys[SDL_SCANCODE_ESCAPE] = (unsigned char)save_key;
+        g_toggle_prev = 0;
+        game_mode_set(save_mode);
+    }
+
+    {   /* (582) Reiterwechsel per Taste, ebenfalls wirklich gedrueckt.
+         * Der Reiter darf sich waehrend eines laufenden Schiebevorgangs
+         * NICHT weiterdrehen -- sonst ueberholt eine gehaltene Taste die
+         * Animation und das Menue springt. */
+        int save_mode = game_mode_get();
+        int save_k1 = g_input.keys[SDL_SCANCODE_COMMA];
+        int save_k2 = g_input.keys[SDL_SCANCODE_PERIOD];
+        int t1, t2, t3;
+        pause_menu_reset();
+        game_mode_set(PAUSE_MENU_GAME_MODE);
+        g_toggle_prev = 1;                   /* keine Start-Flanke ausloesen */
+        g_tabkey_prev = 0;
+        g_input.keys[SDL_SCANCODE_PERIOD] = 1;
+        pause_menu_tick(0.0f);               /* MAP -> DATA */
+        t1 = (int)pause_menu_tab();
+        pause_menu_tick(0.0f);               /* gehalten UND Anker laeuft */
+        t2 = (int)pause_menu_tab();
+        {   /* Anker auslaufen lassen, dann loslassen und neu druecken */
+            int k;
+            for (k = 0; k < 16; k++) pm_anchor_step();
+            g_input.keys[SDL_SCANCODE_PERIOD] = 0;
+            pause_menu_tick(0.0f);
+            g_input.keys[SDL_SCANCODE_PERIOD] = 1;
+            pause_menu_tick(0.0f);
+            t3 = (int)pause_menu_tab();
+        }
+        fprintf(stderr, "[pause-test] Reitertaste: MAP -> %d, gehalten -> %d, "
+                "nach Auslauf und zweitem Druck -> %d\n", t1, t2, t3);
+        pm_chk(t1 == PM_TAB_DATA, "ein Druck geht einen Reiter weiter");
+        pm_chk(t2 == PM_TAB_DATA, "waehrend der Anker laeuft, geht es nicht weiter");
+        pm_chk(t3 == PM_TAB_ITEM, "nach dem Auslauf geht der naechste Druck weiter");
+        g_input.keys[SDL_SCANCODE_COMMA]  = (unsigned char)save_k1;
+        g_input.keys[SDL_SCANCODE_PERIOD] = (unsigned char)save_k2;
+        g_tabkey_prev = g_toggle_prev = 0;
+        game_mode_set(save_mode);
+        pause_menu_reset();
+    }
+
+    {   /* (596) Der WERT-Slot im STAT-Reiter. Geprueft wird nicht, dass da
+         * etwas steht, sondern dass es sich mit dem Punktestand AENDERT --
+         * ein fester Platzhalter saehe im Bild genauso aus. */
+        int i = pm_find_slot(PM_TAB_STAT, 356, 348);
+        pm_chk(i >= 0, "der Wertslot bei 356/348 existiert in der Tabelle");
+        if (i >= 0) {
+            char a[64], b[64];
+            /* Ohne `spawn` steht der Zaehler auf 0/0 und eine Strafe
+             * aendert nichts -- der Kontrollarm liefe leer und der Test
+             * waere gruen, ohne etwas zu zeigen. Also erst den Zustand
+             * herstellen, den das ROM beim Betreten des Levels herstellt. */
+            skillpoint_hud_spawn();
+            pm_fill_value_slots();
+            snprintf(a, sizeof a, "%s", g_slot_text[i]);
+            /* `penalty` schreibt den Wert unmittelbar (`value =
+             * max(0, value - x*PEN)`), `award` nur eine Rampe, die erst
+             * im Bild wirkt -- fuer eine Probe ohne Bild also der
+             * richtige Weg. */
+            /* Der Kontrollarm geht ueber die GANZE Kette, nicht ueber
+             * eine Hilfsvariable: Lizenzstufe (nummerierte Flagge 12) ->
+             * `tier_index() = stufe + 1` -> `zieltabelle[...]` -> die
+             * Zeile im Reiter. Stufe 0 gibt 500, Stufe 1 gibt 800.
+             *
+             * `penalty` waere der bequemere Weg gewesen und haette nichts
+             * bewiesen: von 0 aus aendert es nichts, und die Rampe von
+             * `award` wirkt erst im naechsten Bild. */
+            {
+                int save_tier = asb_numbered_flag_query(12);
+                asb_numbered_flag_write(12, save_tier + 1);
+                skillpoint_hud_spawn();
+                pm_fill_value_slots();
+                snprintf(b, sizeof b, "%s", g_slot_text[i]);
+                asb_numbered_flag_write(12, save_tier);
+                skillpoint_hud_spawn();
+                pm_fill_value_slots();
+            }
+            fprintf(stderr, "[pause-test] Skillpunkte: '%s' -> '%s'\n", a, b);
+            pm_chk(a[0] != 0, "der Slot traegt einen Wert");
+            pm_chk(strchr(a, '/') != NULL, "im Format '%i / %i' wie FUN_8c049270");
+            if (skillpoint_hud_target() <= 0.0f)
+                fprintf(stderr, "[pause-test] Punktezaehler nicht bestueckt "
+                        "-- der Wertarm faellt aus\n");
+            else
+                pm_chk(strcmp(a, b) != 0,
+                       "KONTROLLE: eine andere Lizenzstufe gibt ein anderes Ziel");
+        }
+    }
+
+    {   /* (595) Die Unterseiten. Geprueft wird die WIRKUNG der Tasten,
+         * nicht nur, dass eine Zahl existiert: eine Seite, die sich nicht
+         * umschalten laesst, sieht im Bild aus wie eine, auf der nichts
+         * passiert. */
+        int save_sub = pause_menu_data_submode();
+        int save_tab = g_tab;
+        int save_a = g_input.keys[SDL_SCANCODE_LEFTBRACKET];
+        int save_b = g_input.keys[SDL_SCANCODE_RIGHTBRACKET];
+        int seen[PM_DATA_COUNT], q, all = 1;
+        memset(seen, 0, sizeof seen);
+        g_tab = PM_TAB_DATA;
+        pause_menu_set_data_submode(0);
+        memset(g_subkey_prev, 0, sizeof g_subkey_prev);
+        for (q = 0; q < PM_DATA_COUNT + 2; q++) {
+            seen[pause_menu_data_submode()] = 1;
+            g_input.keys[SDL_SCANCODE_RIGHTBRACKET] = 1;
+            pm_data_keys();
+            g_input.keys[SDL_SCANCODE_RIGHTBRACKET] = 0;
+            pm_data_keys();
+        }
+        for (q = 0; q < PM_DATA_COUNT; q++) if (!seen[q]) all = 0;
+        fprintf(stderr, "[pause-test] Unterseiten erreicht: %d %d %d %d; "
+                "am Ende %d\n", seen[0], seen[1], seen[2], seen[3],
+                pause_menu_data_submode());
+        pm_chk(all, "alle vier Unterseiten sind mit ] erreichbar");
+        pm_chk(pause_menu_data_submode() == PM_DATA_COUNT - 1,
+               "und die Auswahl laeuft am Ende nicht hinaus");
+        /* Der Rueckweg MUSS auch gehen -- sonst waere die Vorwaertsprobe
+         * mit einem Zaehler zufrieden, der nur wachsen kann. */
+        for (q = 0; q < PM_DATA_COUNT + 2; q++) {
+            g_input.keys[SDL_SCANCODE_LEFTBRACKET] = 1;
+            pm_data_keys();
+            g_input.keys[SDL_SCANCODE_LEFTBRACKET] = 0;
+            pm_data_keys();
+        }
+        pm_chk(pause_menu_data_submode() == 0,
+               "und mit [ zurueck bis zur ersten");
+        g_input.keys[SDL_SCANCODE_LEFTBRACKET]  = (unsigned char)save_a;
+        g_input.keys[SDL_SCANCODE_RIGHTBRACKET] = (unsigned char)save_b;
+        memset(g_subkey_prev, 0, sizeof g_subkey_prev);
+        pause_menu_set_data_submode(save_sub);
+        g_tab = (PmTab)save_tab;
+    }
+
+    {   /* (583) Die Textschicht. Geprueft wird die aus dem ROM erhobene
+         * TABELLE -- nicht der Inhalt, den es im ROM nicht gibt. */
+        int i, tab, x, y, per[PM_TAB_COUNT];
+        unsigned int argb;
+        const char *font;
+        int head = 0, foot = 0, cyan = 0, white = 0, other = 0;
+        int foot_x = -1; const char *foot_font = NULL;
+        memset(per, 0, sizeof(per));
+        for (i = 0; i < pause_menu_text_slots(); i++) {
+            pm_chk(pause_menu_slot_info(i, &tab, &x, &y, &argb, &font, NULL),
+                   "jeder Slot liefert seine Angaben");
+            per[tab]++;
+            if (y == 100) head |= 1 << tab;
+            if (y == 415) {
+                foot |= 1 << tab;
+                if (foot_x < 0) { foot_x = x; foot_font = font; }
+                else pm_chk(x == foot_x && !strcmp(font, foot_font),
+                            "die Fusszeile ist in jedem Reiter dieselbe");
+            }
+            if (argb == PM_CYAN) cyan++;
+            else if (argb == PM_WHITE) white++;
+            else other++;
+        }
+        fprintf(stderr, "[pause-test] Textslots: %d (MAP %d, DATA %d, ITEM %d, "
+                "STAT %d); weiss %d, tuerkis %d, andere %d; Fusszeile x=%d '%s'\n",
+                pause_menu_text_slots(), per[0], per[1], per[2], per[3],
+                white, cyan, other, foot_x, foot_font ? foot_font : "-");
+        pm_chk(head == 0x0f, "y=100 (Kopfzeile) steht in allen vier Reitern");
+        pm_chk(foot == 0x0f, "y=415 (Fusszeile) steht in allen vier Reitern");
+        pm_chk(other == 0, "es gibt genau ZWEI Farben, weiss und tuerkis");
+        pm_chk(cyan > 0 && white > 0, "beide Farben kommen vor");
+        pm_chk(foot_x == 233, "die Fusszeile steht bei x=233 -- der einzige "
+                              "konstante x-Wert, der in allen vier auftaucht");
+        {   /* (584) Der Anker: die Textspalten schieben mit dem Reiter mit
+             * (`r5 = *DAT_8c14b73c + N`). Nur die vier Fusszeilen und drei
+             * feste DATA-Zeilen haben ihn NICHT -- und genau das ist der
+             * Unterschied, den ein Test festhalten muss: waeren alle
+             * verankert, verschoebe sich beim Reiterwechsel auch die
+             * Tastenhilfe, die in jedem Reiter an derselben Stelle steht. */
+            int anch = 0, fixed = 0;
+            for (i = 0; i < pause_menu_text_slots(); i++)
+                if (k_text_slots[i].anchored) anch++; else fixed++;
+            fprintf(stderr, "[pause-test] Textslots am Anker: %d, fest: %d\n",
+                    anch, fixed);
+            pm_chk(anch > 0 && fixed > 0, "beide Sorten kommen vor");
+            for (i = 0; i < pause_menu_text_slots(); i++)
+                if (k_text_slots[i].y == 415)
+                    pm_chk(!k_text_slots[i].anchored,
+                           "die Fusszeile haengt NICHT am Anker");
+        }
+        for (i = 0; i < PM_TAB_COUNT; i++)
+            pm_chk(per[i] >= 3, "jeder Reiter hat mindestens Kopf, Fuss und eine Zeile");
+        /* Und: leer bleibt leer. Ein Slot ohne Quelle darf nichts erfinden.
+         *
+         * VERSCHAERFT statt aufgeweicht (596): seit es einen echten
+         * WERT-Slot gibt (STAT 356/348, der Punktestand), waere ein
+         * blankes "alle leer" falsch geworden. Die Pruefung nennt jetzt
+         * die Ausnahme BEIM NAMEN und verlangt von allen anderen weiter
+         * Leere -- eine Ausnahmeliste, die waechst, ohne dass jemand
+         * hinsieht, waere genau der Weg zurueck zu erfundenem Text. */
+        {
+            int val_slot = pm_find_slot(PM_TAB_STAT, 356, 348);
+            int extra = 0;
+            for (i = 0; i < pause_menu_text_slots(); i++) {
+                if (i == val_slot) continue;
+                if (g_slot_text[i][0] != '\0') extra++;
+            }
+            pm_chk(extra == 0, "kein Slot ausser dem Wertslot traegt Text");
+        }
+    }
+
+    {   /* (585) Die CSV-Zuordnung. Der Text steht nicht im ROM -- dort
+         * steht eine ZEILENNUMMER in `String_Collection.csv`
+         * (`mov.l 0x8c2e2f0c+n*4,rX ; mov.l @rX,rY ; mov.l rY,@-r15`).
+         * Geprueft wird namentlich, nicht nur "irgendein Text": eine
+         * Zuordnung, die um eine Zeile verrutscht, faellt sonst nicht auf,
+         * weil jede Zeile eine gueltige Zeichenkette liefert. */
+        static const struct { int tab, y, row; const char *want; } k_probe[] = {
+            { PM_TAB_STAT, 100,  25, "Status"             },
+            { PM_TAB_STAT, 140,   9, "Headhunter License" },
+            { PM_TAB_STAT, 318,  12, "Skill points"       },
+            { PM_TAB_ITEM, 100,  10, "Inventory"          },
+            { PM_TAB_ITEM, 219,   1, "Ammo"               },
+            { PM_TAB_DATA, 270, 114, "SUBTITLE"           },
+        };
+        int j, k, found = 0, hit = 0;
+        /* Die Tabelle notfalls SELBST laden: der Selbsttest laeuft aus
+         * `level_scene_init()`, die Lokalisierung kommt erst spaeter aus
+         * `asb_api.c`. Ohne diese zwei Zeilen meldet der Arm brav "nicht
+         * geladen" und prueft nichts -- eine Ausrede, die zweimal in Folge
+         * durchgeht (vgl. den Ankertest aus (571)). */
+        if (locale_table_row_count("STRING_COLLECTION") == 0)
+            locale_load_from_ahf("STRING_COLLECTION");
+        for (j = 0; j < (int)(sizeof k_probe / sizeof k_probe[0]); j++) {
+            const char *got = locale_table_row("STRING_COLLECTION", k_probe[j].row);
+            int in_table = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++)
+                if (k_text_slots[k].tab == k_probe[j].tab
+                    && k_text_slots[k].y == k_probe[j].y
+                    && k_text_slots[k].row == k_probe[j].row) { in_table = 1; break; }
+            fprintf(stderr, "[pause-test] Reiter %d y=%3d Zeile %3d -> %s%s\n",
+                    k_probe[j].tab, k_probe[j].y, k_probe[j].row,
+                    got ? got : "(nicht geladen)",
+                    in_table ? "" : "   [NICHT in der Tabelle]");
+            pm_chk(in_table, "die erwartete Zeilennummer steht in der Slot-Tabelle");
+            if (got) {
+                found++;
+                if (!strcmp(got, k_probe[j].want)) hit++;
+            }
+        }
+        if (found == 0) {
+            /* Ohne geladene CSV misst der Arm nichts -- das muss gesagt
+             * werden, nicht als bestandener Test durchgehen. */
+            fprintf(stderr, "[pause-test] STRING_COLLECTION nicht geladen -- "
+                    "der Textarm faellt aus\n");
+        } else {
+            pm_chk(hit == found, "jede geladene Zeile traegt den erwarteten Text");
+        }
+        {   /* (589) EIN Raster, bei jedem Seitenverhaeltnis. (586) und (587)
+             * liessen zwei Einschraenkungen stehen, beide aus derselben
+             * Wurzel: `ui_text_draw_now()` rechnet anisotrop und setzt die
+             * Glyphen mit `vh/480`, das Menue zeichnet verhaeltnistreu mit
+             * `min(vw/640, vh/480)`. Solange das Fenster breiter als 4:3
+             * ist, faellt die Schriftgroesse nicht auf -- die AUSRICHTUNG
+             * aber schon: die gemessene Breite kommt in Atlas-Einheiten,
+             * die belegte Breite ist `breite * groesse`. Bei 1280x720 zog
+             * die alte Rechnung 2.0 statt 1.5 ab, also ein Drittel zu viel.
+             *
+             * Gerechnet wird jetzt in Geraetepixeln mit `ui_text_draw_scaled()`.
+             * Geprueft an drei Fenstern, darunter ein HOHES -- dort war die
+             * Schrift vorher zu gross, und nur dort faellt es auf. */
+            static const struct { int w, h; } k_win[] = {
+                { 640, 480 }, { 1280, 720 }, { 480, 640 }
+            };
+            const float W = 100.0f;          /* eine gedachte Zeilenbreite */
+            int q, badsc = 0, badmid = 0, differs = 0;
+            for (q = 0; q < 3; q++) {
+                float px, py, sc, mid, want, sx;
+                float exp_sc = ((float)k_win[q].w / 640.0f < (float)k_win[q].h / 480.0f)
+                               ? (float)k_win[q].w / 640.0f : (float)k_win[q].h / 480.0f;
+                pause_menu_place_text(k_win[q].w, k_win[q].h, 356.0f, 140.0f,
+                                      PM_ALIGN_C, W, &px, &py, &sc);
+                if (sc < exp_sc - 0.001f || sc > exp_sc + 0.001f) badsc++;
+                /* Die MITTE des gesetzten Laufs muss auf die Spalte fallen. */
+                mid = px + W * sc * 0.5f;
+                pause_menu_place_text(k_win[q].w, k_win[q].h, 356.0f, 140.0f,
+                                      PM_ALIGN_L, 0.0f, &want, NULL, NULL);
+                if (mid < want - 0.01f || mid > want + 0.01f) badmid++;
+                /* Und der KONTROLLARM: die alte Rechnung verschob um
+                 * `W/2 * vw/640` statt `W/2 * sc`. Wo die beiden gleich
+                 * sind, belegt der Test nichts. */
+                sx = (float)k_win[q].w / 640.0f;
+                if (sx < sc - 0.001f || sx > sc + 0.001f) differs++;
+                fprintf(stderr, "[pause-test] %4dx%-4d: groesse %.3f (vh/480 "
+                        "waere %.3f), Mitte %.1f, Spalte %.1f\n",
+                        k_win[q].w, k_win[q].h, sc,
+                        (float)k_win[q].h / 480.0f, mid, want);
+            }
+            pm_chk(badsc == 0, "die Glyphengroesse ist min(vw/640, vh/480) -- "
+                               "auch im hohen Fenster");
+            pm_chk(badmid == 0, "die Mitte eines zentrierten Laufs faellt auf "
+                                "seine Spalte, bei jedem Seitenverhaeltnis");
+            pm_chk(differs > 0, "KONTROLLE: mindestens ein Fenster, in dem die "
+                                "alte anisotrope Rechnung abweicht");
+        }
+
+        {   /* (588) Die vier Kopfzeilen. Der Reitertitel steht in JEDEM
+             * Reiter an derselben Stelle -- MAP 92, DATA 92, ITEM 93,
+             * STAT 92. Genau das behauptete die Tabelle vor (588) NICHT:
+             * dort standen 524 und 540 fuer MAP und STAT, geborgt von den
+             * Nachbarspalten, weil `anchor_x()` die Registerkette ueber
+             * eine Aufrufgrenze hinweg zusammensetzen durfte. Ein falscher
+             * Wert aus der Nachbarschaft sieht plausibel aus; eine
+             * Gleichheit ueber alle vier Reiter tut es nicht mehr, sobald
+             * einer davon abweicht. */
+            int lo = 9999, hi = -9999, n = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                if (k_text_slots[k].y != 100 || !k_text_slots[k].anchored) continue;
+                if (k_text_slots[k].x < 0) continue;
+                if (k_text_slots[k].x > 150) continue;   /* die Unterreiter */
+                n++;
+                if (k_text_slots[k].x < lo) lo = k_text_slots[k].x;
+                if (k_text_slots[k].x > hi) hi = k_text_slots[k].x;
+            }
+            fprintf(stderr, "[pause-test] Reitertitel y=100: %d Zeilen, "
+                    "x von %d bis %d\n", n, lo, hi);
+            pm_chk(n == 4, "jeder der vier Reiter hat seinen Titel");
+            pm_chk(hi - lo <= 1, "und alle vier stehen an derselben Stelle");
+        }
+
+        {   /* (588) FLIESSSATZ: `x = anker + 300 + breite(etikett) + 5`.
+             * Vier Stellen, alle im DATA-Reiter, alle Optionswerte hinter
+             * ihrem Etikett (`VIBRATION   on off`). */
+            int nf = 0, bad = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                int f = k_text_slots[k].flow_from;
+                if (f < 0) continue;
+                nf++;
+                if (f == k || f < 0 || f >= PM_TEXT_SLOTS) { bad++; continue; }
+                if (k_text_slots[f].flow_from >= 0) bad++;      /* keine Kette */
+                if (k_text_slots[f].tab != k_text_slots[k].tab) bad++;
+                if (k_text_slots[f].y   != k_text_slots[k].y)   bad++;
+                if (k_text_slots[f].x   != 300)                 bad++;
+            }
+            fprintf(stderr, "[pause-test] Fliesssatz: %d Stellen, %d fehlerhaft\n",
+                    nf, bad);
+            pm_chk(nf == 4, "vier Optionswerte haengen an ihrem Etikett");
+            pm_chk(bad == 0, "jeder Verweis zeigt auf ein Etikett bei x=300 "
+                             "in derselben Zeile desselben Reiters");
+            {   /* Und der Versatz muss WIRKEN: waere die Breite 0, saessen
+                 * Etikett und Wert 5 Pixel auseinander. */
+                int moved = 0;
+                for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                    int f = k_text_slots[k].flow_from;
+                    const char *lt;
+                    if (f < 0) continue;
+                    lt = locale_table_row("STRING_COLLECTION", k_text_slots[f].row);
+                    if (lt && pause_menu_text_width(k_text_slots[f].font, lt) > 1.0f)
+                        moved++;
+                }
+                fprintf(stderr, "[pause-test] Fliesssatz mit gemessener "
+                        "Etikettbreite: %d von %d\n", moved, nf);
+            }
+        }
+
+        {   /* (587) Die AUSRICHTUNG. (586) fragte, ob das ROM eine gemessene
+             * Zeile zentriert oder umbricht, und liess die Frage mit einer
+             * Zahl offen: eine 60-Zeichen-Zeile bei x=320, die bis DC-x 775
+             * lief -- 135 Pixel ueber den rechten Rand hinaus.
+             *
+             * Die Antwort steht in der Wahl des Zeichners (siehe die Doku
+             * ueber `k_text_slots`): 320 ist nicht der ANFANG der Zeile,
+             * sondern ihre MITTE. Damit ist auch (586)s eigener Befund
+             * berichtigt -- "die Textbaender beginnen bei 356,0 und 540,0,
+             * auf die Nachkommastelle" mass die Uebereinstimmung zweier
+             * Seiten, denen BEIDEN dieselbe Spalte fehlte.
+             *
+             * Zwei Arme, und der Kontrollarm MUSS ausloesen: mit der
+             * Ausrichtung darf keine Zeile ueber den Rand laufen, ohne sie
+             * mindestens eine. Ein Test, dessen Kontrolle nicht feuert,
+             * belegt nur, dass beide Rechnungen gleich sind. Gerechnet wird
+             * im Bezugsraster 640x480, wo DC- und Textraster zusammenfallen
+             * (bei anderen Fenstergroessen tun sie das nicht, siehe (586)). */
+            int over_aligned = 0, over_left = 0, worst = 0;
+            const char *worst_t = "";
+            int nL = 0, nC = 0, nR = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                switch (k_text_slots[k].align) {
+                case PM_ALIGN_L: nL++; break;
+                case PM_ALIGN_C: nC++; break;
+                default:         nR++; break;
+                }
+            }
+            fprintf(stderr, "[pause-test] Ausrichtung: links %d, zentriert %d, "
+                    "rechts %d\n", nL, nC, nR);
+            pm_chk(nL > 0 && nC > 0 && nR > 0,
+                   "alle drei Ausrichtungen kommen vor -- die Zeichnerwahl "
+                   "traegt wirklich Information");
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                const char *tt;
+                float wpx;
+                int x0, left, right;
+                if (k_text_slots[k].row < 0) continue;
+                tt = locale_table_row("STRING_COLLECTION", k_text_slots[k].row);
+                if (!tt) continue;
+                wpx = pause_menu_text_width(k_text_slots[k].font, tt);
+                x0  = (k_text_slots[k].x >= 0 ? k_text_slots[k].x : 320);
+                left = x0 - (k_text_slots[k].align == PM_ALIGN_C ? (int)(wpx * 0.5f)
+                           : k_text_slots[k].align == PM_ALIGN_R ? (int)wpx : 0);
+                right = left + (int)wpx;
+                if (right > 640 || left < 0) over_aligned++;
+                if (x0 + (int)wpx > 640) {
+                    over_left++;
+                    if (x0 + (int)wpx > worst) { worst = x0 + (int)wpx; worst_t = tt; }
+                }
+            }
+            fprintf(stderr, "[pause-test] ueber den Rand: mit Ausrichtung %d, "
+                    "linksbuendig %d (schlimmste bis x=%d: '%s')\n",
+                    over_aligned, over_left, worst, worst_t);
+            pm_chk(over_left > 0, "KONTROLLE: linksbuendig laeuft mindestens "
+                                  "eine Zeile ueber den Rand");
+            pm_chk(over_aligned == 0, "mit der ROM-Ausrichtung bleibt jede "
+                                      "Zeile im Bild");
+        }
+
+        /* Und die Bilanz: wie viele Slots haben ueberhaupt eine Quelle? */
+        {
+            int with = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) if (k_text_slots[k].row >= 0) with++;
+            fprintf(stderr, "[pause-test] Slots mit CSV-Zeile: %d von %d\n",
+                    with, PM_TEXT_SLOTS);
+            pm_chk(with * 2 > PM_TEXT_SLOTS, "mehr als die Haelfte der Slots hat eine Quelle");
+        }
+    }
+
+    /* --- das Laden, nur wenn das Archiv es hergibt --- */
+    {
+        int n = pause_menu_init(1);
+        if (n == 0) {
+            fprintf(stderr, "[pause-test] kein Widget geladen -- das laufende Archiv "
+                    "hat kein OBJECT/INGAMEMENU/, der Ladearm faellt aus\n");
+        } else {
+            fprintf(stderr, "[pause-test] geladen: %d von %d\n",
+                    n, pause_menu_widget_count());
+            /* 94 von 95 in BEACHAREA. Der eine Fehlende ist `hud\\infinite`
+             * -- das einzige Widget ausserhalb von `IngameMenu\\`, und es
+             * liegt im Archiv `HEADHUNTER`, nicht im Level. Eine echte
+             * Archivgrenze, kein Ladefehler. */
+            pm_chk(n >= 94, "94 der 95 Widgets finden ihr Mesh im Levelarchiv");
+            /* Ein zweiter Aufruf mit full_init=0 darf NICHT neu laden --
+             * genau dafuer gibt es das Argument. */
+            {
+                int again = pause_menu_init(0);
+                pm_chk(again == n, "full_init=0 laedt nicht noch einmal");
+            }
+            /* (579) Texturen. Ohne sie war das ganze Menue eine Reihe
+             * einfarbig weisser Rechtecke -- und die drei Runden (575)-(578)
+             * konnten im Bild nichts messen, gleich wie richtig der Rest war.
+             * Der Test haelt die Zahl fest, damit ein stiller Rueckfall auf
+             * "keine Textur gefunden" nicht als "sieht halt so aus" durchgeht. */
+            {
+                int k, tex = 0, surf = 0;
+                for (k = 0; k < g_model_count; k++) {
+                    tex  += g_model_tex[k];
+                    surf += g_model[k] ? g_model[k]->surface_count : 0;
+                }
+                /* (580) Die Luecke ist GEKLAERT, nicht offen: von den 32
+                 * Oberflaechen ohne Textur tragen 31 eine eigene Farbe
+                 * (Petrol ff0f494e, Tuerkis ff198296, Schwarz, Hellblau) --
+                 * es sind die Farbflaechen des Menues, kein Ladefehler.
+                 * Und `nofile` ist NULL: jeder Name, der da ist, findet
+                 * seine Datei. Der Test haelt genau diese Trennung fest. */
+                int nn = 0, nnc = 0, r, q2;
+                for (r = 0; r < g_model_count; r++) {
+                    AOBModel *mm = g_model[r];
+                    if (!mm) continue;
+                    for (q2 = 0; q2 < mm->surface_count; q2++) {
+                        if (mm->surf_texture[q2][0] != '\0') continue;
+                        nn++;
+                        if (mm->surf_argb[q2] != 0xffffffffu) nnc++;
+                    }
+                }
+                fprintf(stderr, "[pause-test] Texturen: %d von %d Oberflaechen; "
+                        "%d ohne Namen (davon %d mit eigener Farbe), %d ohne Datei\n",
+                        tex, surf, nn, nnc, g_pm_tex_nofile);
+                pm_chk(tex >= 40, "mindestens 40 Oberflaechen finden ihre Textur");
+                pm_chk(g_pm_tex_nofile == 0,
+                       "kein Texturname bleibt ohne Datei -- sonst ist es ein Archivproblem");
+                pm_chk(nn > 0 && nnc * 10 >= nn * 9,
+                       "die Flaechen ohne Textur sind Farbflaechen, keine Luecke");
+            }
+
+            /* (578) Die Unterobjekte der Lizenztafel stehen an ihren
+             * Plaetzen. Geprueft wird die GEOMETRIE, nicht das Bild: die
+             * Tafel ist ein weisses deckendes Rechteck, in dem neun weisse
+             * Teile liegen -- ein Bildvergleich kann hier nichts sehen,
+             * gleich wie richtig die Plaetze sind. Die vier Sterne muessen
+             * eine Reihe bilden: gleiche Hoehe, gleichmaessiger Abstand. */
+            {
+                int mi = g_widget_model[PM_WIDGET_STAT_LICENSE];
+                AOBModel *m = (mi >= 0) ? g_model[mi] : NULL;
+                if (m && m->surface_count == PM_LICENCE_SURFACES) {
+                    float sxv[4], szv[4];
+                    int j, ok = 1;
+                    for (j = 0; j < 4; j++) {
+                        int bo = m->surf_bone[5 + j];
+                        int bn = (bo >= 0 && bo < AOB_MAX_BONE_SLOTS)
+                                 ? m->slot_to_node[bo] : -1;
+                        if (bn < 0 || bn >= m->node_count) { ok = 0; break; }
+                        sxv[j] = m->nodes[bn].local_matrix[3];
+                        szv[j] = m->nodes[bn].local_matrix[11];
+                    }
+                    pm_chk(ok, "jede Sternflaeche findet ihren Knoten");
+                    if (ok) {
+                        float d1 = sxv[0] - sxv[1], d2 = sxv[1] - sxv[2], d3 = sxv[2] - sxv[3];
+                        fprintf(stderr, "[pause-test] Sterne x %.1f %.1f %.1f %.1f "
+                                "(Abstaende %.1f %.1f %.1f), z %.1f %.1f %.1f %.1f\n",
+                                sxv[0], sxv[1], sxv[2], sxv[3], d1, d2, d3,
+                                szv[0], szv[1], szv[2], szv[3]);
+                        pm_chk(d1 > 10.0f && d2 > 10.0f && d3 > 10.0f,
+                               "die vier Sterne stehen nebeneinander, nicht aufeinander");
+                        pm_chk(fabsf(d1 - d2) < 1.0f && fabsf(d2 - d3) < 1.0f,
+                               "die Sternabstaende sind gleichmaessig");
+                        for (j = 1; j < 4; j++)
+                            pm_chk(fabsf(szv[j] - szv[0]) < 1.0f,
+                                   "alle vier Sterne stehen auf derselben Hoehe");
+                        /* Und der Gegenpol: die Rangzeichen liegen
+                         * AUFEINANDER -- sie schliessen sich aus. */
+                        {
+                            int bo = m->surf_bone[1], bo2 = m->surf_bone[4];
+                            int bn = m->slot_to_node[bo], bn2 = m->slot_to_node[bo2];
+                            if (bn >= 0 && bn2 >= 0) {
+                                float dx = m->nodes[bn].local_matrix[3]
+                                         - m->nodes[bn2].local_matrix[3];
+                                fprintf(stderr, "[pause-test] Rangzeichen c gegen aa: "
+                                        "dx %.2f\n", dx);
+                                pm_chk(fabsf(dx) < 5.0f,
+                                       "die Rangzeichen liegen am selben Ort");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pause_menu_reset();
+
+    fprintf(stderr, "[pause-test] %s (%d Abweichungen)\n",
+            g_pm_fail ? "FEHLER" : "in Ordnung", g_pm_fail);
+}

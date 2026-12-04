@@ -1,0 +1,8 @@
+-std=c11
+-Wall
+-Wextra
+-Isdk/include
+-Isrc
+-I/usr/include/SDL2
+-D_GNU_SOURCE=1
+-D_REENTRANT

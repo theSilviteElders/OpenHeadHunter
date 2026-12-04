@@ -75833,3 +75833,9 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Neue Sonde `HH_ENEMY_SKIP_TRACE=<n>`:** Alle n Durchläufe hinter der Modussperre zeigt sie je Gegner frozen/dead/obj/held/active/render_mode/dir.
 - **Nächster Schritt:** gemeinsam. Live bei Flycast den Alarm der Tankstellen-Gegner während der Eröffnungsszene aufzeichnen (Voreinstellung `gegnerfeuer`, Weltalarm 0x8c235594). Damit entscheiden, ob das ROM sie in der Szene wirklich blind hält.
 - Regression 11/15/27: err=0.
+- **Nachtrag (1531):**
+  - **Skript:** Die Eröffnung von S22_GS friert die Gegner nicht ein. API[495](-1) steht nur im Zweig von Ereignis 0x10 (Anweisung 1509, mit Kinobalken API[580] und API[258]). Die Patrouillen (Ziel 5) starten im selben Takt wie die Szene. Die Nicht-Akteure laufen also auch im ROM während der Szene.
+  - **Gemessen:** Gegner 3/4 (`Path_Patrol_03/04`, je 3 Punkte, Start Punkt 0) gehen ab Bild ≈ 2750 rund 60 Einheiten und bleiben dann stehen (Bild 2900: Gier −0,30 / −0,09, `*_STAND`). Sie schauen damit nach −z, genau auf Jacks Szenenplatz (25148, 527, 13316), ≈ 1200–1350 entfernt.
+  - Gegner 4 bekommt in Bild 2823 Noticed (0x80000), in Bild 3027 Sicht (0x2).
+  - **Neue Frage für die Live-Sitzung:** Bleiben 3/4 im Original an Punkt 0/1 stehen, oder laufen sie weiter?
+  - **Sondenfehler behoben:** `HH_ENEMY_POS_EVERY` zählte die Bilder nur über Gegner 0. War Gegner 0 gehalten oder tot, blieb die Sonde stumm; sie zählt jetzt über `kmyGetFrameCount()`.

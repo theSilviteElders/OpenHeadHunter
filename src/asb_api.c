@@ -14956,9 +14956,9 @@ void asb_enemy_tick(void)
         if (enemy_scene_held(e->object)) continue;   /* (810) record +0 = 0 under a cutscene */
         asb_enemy_reload_tick(i, e, o);                  /* (1075) */
         {   /* (1108) HH_ENEMY_POS_EVERY=<n>: each enemy's position and clip every n frames */
-            static int every = -1, fr = 0;
+            static int every = -1;
             if (every < 0) { const char *v = getenv("HH_ENEMY_POS_EVERY"); every = v ? atoi(v) : 0; }
-            if (i == 0) fr++;
+            int fr = (int)kmyGetFrameCount();   /* (1531) was counted by enemy 0 alone: held/dead -> silent */
             if (every > 0 && fr % every == 0)
                 fprintf(stderr, "[enemypos] Bild %d Gegner %d (%.0f, %.0f, %.0f) Gier %.2f Blende %.2f/%d Clip %s Tempo %.1f\n", fr, i,
                         o->pos[0], o->pos[1], o->pos[2], o->rot[1], o->blend_alpha, o->anim ? o->anim->clip_count : 0,

@@ -75801,3 +75801,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gemessen** (untätig, bis Bild 5400, neu / alt): S22_GS 16/16 Schüsse, Tod 3707/3707; S27_HQ_3 378/344, kein Tod im Fenster; S48_HQ_4 10/10, Tod 879/879.
 - Regression 11/15/27: err=0.
 - **Offen aus (1529):** ai+0x310 setzt das Klasse-0-Waffenmodul FUN_8c068330 je Takt auf 1 (0x8c068358) und unter einer Bedingung auf 0 (0x8c06849a..be). Die Bedingung hängt an Lagewerten und der Tabelle 0x8c14b360 (0x8c0683c6..0x8c068490), noch ungelesen; ein dritter Schreiber steht bei 0x8c0fdc58. Bei ai+0x310 = 0 senkt sich die Zielhaltung ((1098)), und ein Fire endet ohne Schuss. Der Port kennt das Feld nicht; Kandidat für einen eigenen Schritt.
+
+## (1530) ai+0x310 = „Waffe an der Wand“: Fire endet ohne Schuss, gebaut (`HH_MUZZLE_WALL_OLD`); **Korrektur zu (1529): deren Messung war Rauschen**
+
+- **ROM**, Klasse-0-Waffenmodul FUN_8c068330, 0x8c0683c6..0x8c0684be:
+  - Vektor (0, 50, 100) wird um ai+0x74 gedreht (fsca, FUN_8c0a7ce0) und zur Gegnerlage addiert (FUN_8c0a78f0).
+  - Daraus entsteht eine waagrechte Strecke 50 über dem Gegner, 100 nach vorn. Sie wird gegen den _dec-Baum (*0x8c148ce0) mit FUN_8c046e96, Modus 1, Maske 0x1000 geprüft.
+  - Bei Treffer ist ai+0x310 = 0, sonst 1 (0x8c068358). Damit senkt sich die Zielhaltung ((1098)), und FUN_8c0ddda4 beendet ein Fire ohne Schuss.
+- **Gebaut:** Am Anfang des Fire-Teilziels (Fall 0x05) läuft dieselbe Strecke über `asb_dec_query_segment_rom(…, 1, 0x1000)`, die Richtung kommt aus `yaw_cur`. Bei Treffer endet das Fire ohne Schuss. Kontrollarm `HH_MUZZLE_WALL_OLD=1`.
+  - **Vereinfacht:** Die Abfrage läuft nur zum Fire-Zeitpunkt, nicht je Takt.
+  - **Nicht abgebildet:** die Senkung der Zielhaltung und die Ausnahme Ziel 2 mit +0x4c84.
+- **Gemessen, Nullergebnis mit Kontrolle:** Auch mit 3000 Einheiten Länge und Maske 0xffffffff gab es 0 Treffer. Ursache: Das **Fire-Teilziel (Fall 0x05) wird in den untätigen Läufen von 11/12/15/27/29 gar nicht erreicht** (0× „Fire wartet“, 0× Wandtest); die Schüsse kommen aus Zieltakt, AP-Salven und FIRE_FOREVER.
+  - **Folge für (1529):** Der Riegel im Fall 0x05 ist dort ebenfalls nie gelaufen. 344 gegen 378 Schüsse in HQ_3 war Laufrauschen, vgl. hier 300/368/378 bei gleichem Code.
+  - (1529) und (1530) sind damit **im Einsatz ungemessen**. Nächster Schritt: ein Level suchen, dessen Skripte das Fire-Teilziel tatsächlich stellen.
+- Regression 11/15/27: err=0.

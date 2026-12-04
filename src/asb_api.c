@@ -3,6 +3,7 @@
  * Known implementations are marked; the rest are stubs. */
 
 #include "level_flags.h"
+#include "dc_rng.h"      /* (1525) */
 #include "asb_vm.h"
 #include "hull_world.h"   /* (1226) obj_slot_point_world */
 #include "lighting.h"
@@ -10086,6 +10087,7 @@ typedef struct {
     float fire_wait;            /* (1096) 30-Hz ticks until FIRE_FOREVER's next Fire may run */
     long  fire_wait_tick;       /* (1096) s_tick30 of the last countdown */
     int   target_latch;         /* (1512) aiobj+0x320, die Zielerfassung als RIEGEL */
+    float fire_delay;           /* (1525) gegner+0x7c, KI-Takte bis zum naechsten Schusswunsch */
     int   fire_pend, fire_pend_queue;   /* (1508) a Fire subgoal waiting for the running fire clip */
     int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
     uint32_t last_shot_tick;
@@ -10882,12 +10884,45 @@ static int asb_enemy_magazine(const AsbEnemySpawn *e)
 {
     switch (asb_enemy_weapon(e)) { case 2: return 12; case 3: return 30; default: return 8; }
 }
+/* (1525) The Fire executor FUN_8c0ddda4 raises the shot wish only while
+ * gegner+0x7c == 0, and with the wish it re-arms the delay
+ * (0x8c0ddf46..0x8c0ddfa6):
+ *     +0x7c = (int)(20 (1 - ai+0xcc) + 20 (1 - profil+0x1c) + rand(-3..3) G + 0.5)
+ * G = G_8c147b38 = 1.0; 0 for gegner+0x4d20 != 0 and Mp5 profiles (their
+ * bursts come from FUN_8c01f97a).  FUN_8c058dcc counts it down once a KI
+ * tick (0x8c059100..0e).  Live (1523): 15..27 frames between shots at
+ * 25/s, the port fired every clip (6/s).  HH_ENEMY_FIRE_DELAY_OLD=1 = alt. */
+static int asb_enemy_fire_delay_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_FIRE_DELAY_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
+static int asb_enemy_fire_delay_wait(const AsbEnemySpawn *e)
+{
+    return asb_enemy_fire_delay_on() && e->fire_delay > 0.0f;
+}
+static void asb_enemy_fire_delay_arm(AsbEnemySpawn *e)
+{
+    if (!asb_enemy_fire_delay_on()) return;
+    if (e->ai_override[3] != 0 || asb_enemy_weapon_raw(e) == 3) { e->fire_delay = 0.0f; return; }
+    float p = 0.5f;
+    if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count && g_asb_enemy_profiles[e->profile].ppf_loaded)
+        p = g_asb_enemy_profiles[e->profile].ppf.cover_bias;
+    float d = 20.0f * (1.0f - e->aim_acc) + 20.0f * (1.0f - p) + (float)dc_rand_range(-3, 3) + 0.5f;
+    int di = (int)d;
+    e->fire_delay = di < 0 ? 0.0f : (float)di;
+    if (getenv("HH_ENEMY_SHOT_TRACE"))
+        fprintf(stderr, "[asb] Verzoegerung +0x7c = %d Takte (acc %.2f, profil %.2f)\n", di, e->aim_acc, p);
+}
+
 /* returns 1 when the shot must not leave */
 static int asb_enemy_reload_gate(int i, AsbEnemySpawn *e, GameObject *o)
 {
     if (!asb_enemy_reload_on()) return 0;
     if (!e->mag_drawn) { e->mag_drawn = 1; e->ammo = asb_enemy_magazine(e); }
     if (e->reload_on) return 1;
+    if (asb_enemy_fire_delay_wait(e)) return 1;      /* (1525) gegner+0x7c > 0 */
     if (asb_enemy_fire_wait_on() && asb_enemy_clip_running(e)) {   /* (1508) +0xd4 still 1 */
         if (getenv("HH_ENEMY_SHOT_TRACE"))
             fprintf(stderr, "[asb] enemy %d Schuss gesperrt: Feuerclip laeuft noch (%u von %d Takten)\n", i,
@@ -10897,6 +10932,7 @@ static int asb_enemy_reload_gate(int i, AsbEnemySpawn *e, GameObject *o)
     if (e->ammo > 0) {
         e->ammo--;
         e->last_shot_tick = s_tick30; e->last_shot_valid = 1;   /* (1508) +0xd4 = 1 */
+        asb_enemy_fire_delay_arm(e);                    /* (1525) 0x8c0ddf46..0x8c0ddfa6 */
         if (getenv("HH_ENEMY_SHOT_TRACE"))   /* (1505) one line per shot that leaves, for the fire-rate comparison */
             fprintf(stderr, "[asb] enemy %d Schuss: Bild %ld, Waffe %d, Rest %d\n", i, (long)kmyGetFrameCount(), asb_enemy_weapon(e), e->ammo);
         return 0;
@@ -11457,6 +11493,7 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
         for (int k = 0; k < 3; k++)
             if (e->aim_clip[k][0] && asb_enemy_clip_index(o, e->aim_clip[k]) < 0) { e->aim_layered = 0; break; }
     }
+    if (e->fire_delay > 0.0f) { e->fire_delay -= ticks; if (e->fire_delay < 0.0f) e->fire_delay = 0.0f; }   /* (1525) FUN_8c058dcc */
     asb_enemy_wiggle_tick(e, o, ticks);                  /* (1119) */
     if (asb_enemy_aim_acc_on()) asb_enemy_acc_tick((int)(e - g_enemy_spawns), e, ticks);   /* (1399) */
     asb_enemy_flinch_tick(e, o);                         /* (1122) */
@@ -13695,6 +13732,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
+        if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
         e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
@@ -13769,6 +13807,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
+        if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
         e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }

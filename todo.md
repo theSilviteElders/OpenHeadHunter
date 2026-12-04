@@ -75737,3 +75737,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. ~~0x8c05abd8 lesen~~: Dieselbe Zelle gegner+0x7c (Stapel 0x104 = Gegner, wie bei den Zielhandlern 0x8c05a3c2) wird dort nur in einem Teilziel-Fall heruntergezählt und auf 0 geprüft (Wartefall). Für den Feuertakt nicht maßgeblich.
   2. Profil+0x1c für S05_LAB_GUARD sicher bestimmen; live mitlesbar als `P(gegner+0x18)+0x1c`.
   3. Bauen: Verzögerungszähler je Gegner, an der Einlösungsstelle (`asb_enemy_fire_forever_step`, Fire-Teilziel, Close_Combat, Deckungssalven), mit Kontrollarm. Messen gegen die Live-Abstände.
+
+## (1525) Feuertakt der Gegner nach dem ROM gebaut: Verzögerungszähler gegner+0x7c; Abstände 0,67–0,97 s wie live (0,6–1,08 s), `HH_ENEMY_FIRE_DELAY_OLD`
+
+- **Gebaut** nach (1524), in `asb_api.c`:
+  - `fire_delay` je Gegner (= gegner+0x7c), heruntergezählt je KI-Takt im Zieltakt (FUN_8c058dcc).
+  - An der Einlösung (`asb_enemy_reload_gate`) verlässt ein Schuss das Magazin nur bei Zähler 0. Mit dem Patronenabzug wird er neu gesetzt: 20·(1 − Zielgenauigkeit) + 20·(1 − Profil-`cover_bias`) + `dc_rand_range(−3, 3)` + 0,5, abgeschnitten, ≥ 0. MP5 und `ai_override[3]` (+0x4d20) bekommen 0.
+  - Die Deckungssalven (Fälle 11/21/44) warten auf den Zähler, statt einen gesperrten Schuss mitzuzählen.
+  - Kontrollarm `HH_ENEMY_FIRE_DELAY_OLD=1`. Spur unter `HH_ENEMY_SHOT_TRACE` („Verzoegerung +0x7c = n Takte“).
+- **Gemessen** (Aufbau (1507), S05_LAB, Wache 0, `HH_GOD=1`, bis Bild 2400 bei 60 Hz):
+  - Neu: 215 Schüsse, Abstände **0,67–0,97 s**, Verzögerungen 22–29 Takte bei Zielgenauigkeit 0,39–0,67. Längere Pausen von 2,5–5,3 s sind Nachladen und die Reaktionsfolge.
+  - Alt: 472 Schüsse, Abstand 0,17 s.
+  - Live (1523): 15–27 Bilder bei 25/s = **0,6–1,08 s**.
+- Offen: Ob die Wache im Spielstand des Nutzers profil+0x1c = 0,15 hatte. Die Formel passte zur Live-Messung besser mit ≈ 0,45, was New Game Plus wäre (Tag 4 + 0,15·N). Live prüfen: 0x8c238738 (NG+-Zähler) und `P(gegner+0x18)+0x1c`.
+- Regression 11/15/27: err=0.

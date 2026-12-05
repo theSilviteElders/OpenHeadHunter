@@ -1,4 +1,5 @@
 #include "object.h"
+#include "enemy_freeze.h"   /* (1553) */
 #include "hero_fall.h"
 #include "hero_body.h"
 #include "hero_action.h"
@@ -826,8 +827,18 @@ void objman_update_all(ObjectManager *mgr, float dt)
             ;                                           /* (1297) bike_tick swept the vehicle body */
         else if (i == player_slot && hero_walk_sweep_on())
             hero_walk_sweep(obj);                       /* (1273) FUN_8c044e1c, the ROM's swept body */
-        else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on())
-            enemy_walk_sweep(obj);                      /* (1274) FUN_8c044f08, mask 0x200 */
+        else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on()) {
+            /* (1553) FUN_8c044f08 runs inside the enemy tick FUN_8c058dce, which
+             * skips a record its cutscene holds (810, record +0 = 0): the
+             * scene's root motion moves him unswept, and FUN_8c058cfc puts him
+             * where the scene left him (ai+0x58 included).  The port swept
+             * every frame and undid the motion -- Greywolf stayed at CUT12's
+             * first frame against a wall.  HH_SCENE_SWEEP_OLD=1 = alt. */
+            static int sso = -1;
+            if (sso < 0) { const char *e = getenv("HH_SCENE_SWEEP_OLD"); sso = (e && e[0] == '1'); }
+            if (!sso && enemy_scene_held(i)) obj->phys_last_safe_valid = 0;
+            else enemy_walk_sweep(obj);                 /* (1274) FUN_8c044f08, mask 0x200 */
+        }
         else {
             objman_horizontal_collision_object(obj);
             if (i == player_slot) hero_body_resolve(obj);   /* (714)/(1039) the 40-unit body sphere */

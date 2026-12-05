@@ -76175,3 +76175,16 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Damit liefe er im Gehclip gegen ein Hindernis statt zu stehen, also sichtbar schlechter.
   - **Zurückgenommen.** Der Patch liegt lokal in `.claude/work/wander_1548.patch`.
 - **Offen:** Wer setzt Greywolf auf (−9876, 1526, −589), und ist das ein Balkon oder Stand, von dem der Weg im Original überhaupt erreichbar ist? Am besten live in Flycast nachsehen, wo Greywolf vor dem Kampf herumgeht.
+
+## (1549) Befund zu (1548): Greywolf steckt nach der Eingangsszene in statischer Geometrie
+
+- **Wer setzt ihn:** gdb-Watchpoint auf `pos[0]` → `acm_play_step` (src/acm_play.c:435) in der Eingangsszene `HQ\E2_HQ_4`. Das Protokoll meldet „2 Positionen gesetzt“. Er springt von der Spawnstelle (−11152, 1624, −373) nach (−9876, 1526, −589).
+- **Warum er nicht wegkommt:** `obj_walk_sweep` (Maske 0x200) stoppt jeden Schritt in jede Richtung.
+  - Die Steckdiagnose (`HH_HERO_SWEEP_WHY`, vorübergehend auch für Gegner) zeigt: Die Kugel steckt bei Füße+20 bis +160 in **statischer** ACT-Geometrie, nicht in einer Hülle.
+- **Der Weg GreyWolfPath1 (AGD ausgelesen):** 19 Knoten auf y = 1671, ein Ring um x −11195..−9130, z −864..118. Querverbindung 18 bei (−10063, −384) mit Links 14/6.
+  - Greywolfs Szenenplatz liegt innerhalb des Rings, 145 tiefer.
+- **Vermutung, ungeprüft:** Entweder rechnet der Port die ACM-POS2-Position falsch um (Achse oder Spiegelung, vgl. (661)), oder der Bodenfang zieht ihn von einem Steg auf eine tiefere Fläche, die im Kollisionsbaum massiv ist.
+- **Nächster Schritt:**
+  1. Den ACM-Datensatz des Greywolf-Akteurs roh lesen, also Endposition und Höhe.
+  2. In Flycast nach der Szene Greywolfs Position ablesen (Lesen genügt).
+  3. Danach den Wander-Patch `.claude/work/wander_1548.patch` erneut prüfen.

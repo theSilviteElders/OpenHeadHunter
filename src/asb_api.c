@@ -13140,6 +13140,25 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     case 0x2d: asb_enemy_die(c->idx, 0); return 0;                     /* DIE */
     case 0x2e: e->fire_forever = 1; e->aim_at_player = 1; return -1;   /* FIRE FOREVER */
     case 0x33: e->walk_active = 0; e->fire_forever = 0; e->gun_attack_frames = 0; return 0;
+    case 0x35: case 0x36: {                    /* (1545b) Shot bit off / on */
+        /* FUN_8c05a510 cases '5'/'6' (FUN_8c0e247c / FUN_8c0e2408 queue
+         * them): the enemy's TYPE word *(enemy+0x1c)+4 -> +0x50 &= ~0x1000
+         * (0x35) or |= 0x1000 (0x36), done at once.  +0x50 is the OR of the
+         * model's COLS masks (954); its only readers are the blast loops
+         * FUN_8c06f978 / FUN_8c06fd20 -- bullets do not look at it.  So 0x35
+         * makes a boss blast-proof: GREYWOLF's Greywolf_Hitcounter block
+         * (53, 55, goal 26, 54) and ADAM2.  Port: the model's col_flags,
+         * which asb_api's blast already gates on.  HH_SHOT_BIT_OLD=1 = alt. */
+        static int sbold = -1;
+        if (sbold < 0) { const char *v = getenv("HH_SHOT_BIT_OLD"); sbold = (v && v[0] == '1'); }
+        if (sbold || !o->aob_model) return 0;
+        if (type == 0x35) o->aob_model->col_flags &= ~0x1000u;
+        else              o->aob_model->col_flags |=  0x1000u;
+        if (getenv("HH_ALERT_TRACE") || getenv("HH_SHOT_BIT_TRACE"))
+            fprintf(stderr, "[ai] enemy %d Shot-Bit %s (col_flags 0x%x)\n", c->idx,
+                    type == 0x35 ? "aus" : "an", (unsigned)o->aob_model->col_flags);
+        return 0;
+    }
     case 0x37: e->hit_count = 0; return 0;     /* (948) Ausfuehrer 0x8c05af68: +0x4be0 = 0 */
     default:   return 0;
     }

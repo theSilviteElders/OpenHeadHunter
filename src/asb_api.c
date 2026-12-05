@@ -12717,6 +12717,32 @@ static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
 /* (946)/(1534) Fall_Down, FUN_8c0de018 word for word: the fall clip by
  * the shot direction (+0x4bc4) against the facing; plays it and returns
  * its ticks.  Used by goals 7/43 and by the .PPF subgoal 12. */
+/* (1544) FUN_8c0de4aa (Alert Others, 0x13) and FUN_8c0df58c (All Search,
+ * 0x3b) are one loop with a different bit: every OTHER live enemy that is
+ * nearer than 2000 or whose category (+0x4c8c) is > 0 gets `bits` posted
+ * and our last-known hero position.  +0xc0 (faction) is not kept here:
+ * every enemy counts as one faction. */
+static int asb_enemy_tell_comrades(int idx, AsbEnemySpawn *e, const GameObject *o,
+                                   uint32_t bits, const char *what)
+{
+    int n_told = 0;
+    for (int j = 0; j < g_enemy_spawn_count; j++) {
+        AsbEnemySpawn *f = &g_enemy_spawns[j];
+        if (f == e || f->dead || !f->has_dir) continue;
+        GameObject *fo = objman_get(objman_get_global(), f->object);
+        if (!fo) continue;
+        float dx = fo->pos[0] - o->pos[0], dy = fo->pos[1] - o->pos[1], dz = fo->pos[2] - o->pos[2];
+        int near = dx*dx + dy*dy + dz*dz < 4000000.0f;
+        if (!near && hud_radar_enemy_alert(f->object) <= 0) continue;
+        enemy_directive_post(&f->dir, bits);
+        if (e->last_seen_valid) { memcpy(f->last_seen, e->last_seen, sizeof(f->last_seen)); f->last_seen_valid = 1; }
+        n_told++;
+    }
+    if (getenv("HH_ENEMY_SHOT_TRACE") || getenv("HH_ALERT_TRACE"))
+        fprintf(stderr, "[ai] enemy %d %s: %d Gegner alarmiert (0x%x)\n", idx, what, n_told, (unsigned)bits);
+    return n_told;
+}
+
 static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o)
 {
     int heavy = e->fall_heavy; e->fall_heavy = 0;
@@ -12953,9 +12979,25 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         int f = na >= 1 && a[0] > 0 ? a[0] : e->dir.profile->reaction_frames;
         return f > 0 ? f : 20;
     }
-    case 0x13: {                               /* Alert others: FUN_8c0de4aa, 2000 units */
-        float at[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
-        asb_alert_enemies_at(at, 2000.0f, 0, 1);
+    case 0x13: {                               /* Alert others: FUN_8c0de4aa */
+        /* (1544) FUN_8c0de4aa(enemy, goal+0x58 = the 1st argument), raw
+         * 0x8c0de4aa..0x8c0de5c8: the same loop as All Search (1538) --
+         * every OTHER live enemy of the same +0xc0 that is nearer than 2000
+         * (squared < 4e6, 0x8c0de574) or has category +0x4c8c > 0 -- posts
+         * bit 4 ("Alerted" block) when the argument is 0, else 0x8000000
+         * (Alerted_By_Sound, 0x8c0de578), then copies our +0x4bb0 (last
+         * known hero position, 12 bytes) into theirs.  The port used to
+         * post 0x8000000 to everyone in 2000 of us INCLUDING the caller,
+         * ignored the category and passed no position.
+         * HH_ALERT_OTHERS_OLD=1 = alt. */
+        static int aold = -1;
+        if (aold < 0) { const char *v = getenv("HH_ALERT_OTHERS_OLD"); aold = (v && v[0] == '1'); }
+        if (aold) {
+            float at[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+            asb_alert_enemies_at(at, 2000.0f, 0, 1);
+            return 0;
+        }
+        asb_enemy_tell_comrades(c->idx, e, o, (na >= 1 && a[0] != 0) ? 0x8000000u : 0x4u, "Alert Others");
         return 0;
     }
     case 0x3b: {                               /* All Search */
@@ -12971,21 +13013,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         static int sold = -1;
         if (sold < 0) { const char *v = getenv("HH_ALL_SEARCH_OLD"); sold = (v && v[0] == '1'); }
         if (sold) return 0;
-        int n_told = 0;
-        for (int j = 0; j < g_enemy_spawn_count; j++) {
-            AsbEnemySpawn *f = &g_enemy_spawns[j];
-            if (f == e || f->dead || !f->has_dir) continue;
-            GameObject *fo = objman_get(objman_get_global(), f->object);
-            if (!fo) continue;
-            float dx = fo->pos[0] - o->pos[0], dy = fo->pos[1] - o->pos[1], dz = fo->pos[2] - o->pos[2];
-            int near = dx*dx + dy*dy + dz*dz < 4000000.0f;
-            if (!near && hud_radar_enemy_alert(f->object) <= 0) continue;
-            enemy_directive_post(&f->dir, 0x20000000u);
-            if (e->last_seen_valid) { memcpy(f->last_seen, e->last_seen, sizeof(f->last_seen)); f->last_seen_valid = 1; }
-            n_told++;
-        }
-        if (getenv("HH_ENEMY_SHOT_TRACE") || getenv("HH_ALERT_TRACE"))
-            fprintf(stderr, "[ai] enemy %d All Search: %d Gegner alarmiert (0x20000000)\n", c->idx, n_told);
+        asb_enemy_tell_comrades(c->idx, e, o, 0x20000000u, "All Search");
         return 0;
     }
     case 0x14: {                               /* Gun Attack */

@@ -10038,6 +10038,8 @@ typedef struct {
     float last_seen[3];
     int   last_seen_valid;
     int   head_lastseen;      /* (1536) Set Head Mode 5: head on +0x4bb0 */
+    int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
+    float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
     int   hit_window_frames;
     int   hit_window_count;
     int   fire_forever;
@@ -12973,6 +12975,27 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         return t > 0 ? t : 30;
     }
     case 0x0d: e->walk_active = 0; asb_enemy_set_walk(e, o, 0); return 0;   /* Halt */
+    case 0x0e: {                               /* Align with dir (degrees) */
+        /* (1545) FUN_8c05c234 case 0xe: arg * pi/180 (0x8c05c988) ->
+         * FUN_8c0e0c38 (record +0x3c); executor FUN_8c0de3fe, raw
+         * 0x8c0de3fe..0x8c0de43c: ai+0x318 = that yaw every tick, done when
+         * |wrap(ai+0x318 - ai+0x74)| < 1 deg (0x8c0de444 = 0.0174533) --
+         * i.e. when the TURNED yaw has arrived, not at once.  Port rot[1]
+         * = DC enemy yaw + pi (1014).  Corpus: 10 rows, all in the VR
+         * licence enemies (A02/C02/C04 *_TURN*.PPF, 0/90/180/270).  The
+         * port used to finish it at once and never turn.
+         * HH_ALIGN_OLD=1 = alt. */
+        static int alold = -1;
+        if (alold < 0) { const char *v = getenv("HH_ALIGN_OLD"); alold = (v && v[0] == '1'); }
+        if (alold || na < 1) return 0;
+        e->align_yaw = asb_wrap_pi((float)a[0] * 0.01745329238f + 3.14159265f);
+        e->align_on = 1; e->align_queue = queue;
+        o->rot[1] = e->align_yaw;
+        if (getenv("HH_ALIGN_TRACE"))
+            fprintf(stderr, "[ai] enemy %d Align with dir %d Grad -> rot %.3f (Bild %u)\n",
+                    c->idx, a[0], e->align_yaw, (unsigned)kmyGetFrameCount());
+        return -1;
+    }
     case 0x11: case 0x2f:                      /* Do Nothing (frames) */
         return na >= 1 && a[0] > 0 ? a[0] : 0;
     case 0x12: {                               /* Reaction (frames; 0 = the profile's tag 10) */
@@ -15218,7 +15241,19 @@ void asb_enemy_tick(void)
         if (e->has_dir) {
             asb_enemy_directive_frame(i, e, o, (pl && player_hp_get() > 0.0f) ? pl : NULL, dt);
             asb_enemy_focus_gait(e, o, (pl && player_hp_get() > 0.0f) ? pl : NULL);   /* (1127) */
+            /* (1545) Align with dir: the target holds until the turn is in */
+            if (e->align_on && !e->dir.busy[e->align_queue]) e->align_on = 0;
+            if (e->align_on) o->rot[1] = e->align_yaw;
             asb_enemy_turn(e, o, dt);                    /* (1114) */
+            if (e->align_on) {
+                float yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
+                if (fabsf(asb_wrap_pi(e->align_yaw - yaw)) < 0.01745329238f) {
+                    e->align_on = 0;
+                    enemy_directive_queue_done(&e->dir, e->align_queue);
+                    if (getenv("HH_ALIGN_TRACE"))
+                        fprintf(stderr, "[ai] enemy %d Align fertig (Bild %u)\n", i, (unsigned)kmyGetFrameCount());
+                }
+            }
             continue;
         }
         if (pl && player_hp_get() > 0.0f)

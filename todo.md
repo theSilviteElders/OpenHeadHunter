@@ -76251,3 +76251,13 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
 - Wie in (1548) beschrieben: FUN_8c065400/FUN_8c01decc, `HH_WANDER_OLD=1` = alt, Messzeile `HH_WANDER_TRACE`.
 - **Mit (1554) gemessen:** Greywolf wandert los, sieht Jack und wechselt in den Block `SeenHero` (Ziel 22 Greywolf_KillHero, 90 Bilder), dann Ziel 27 **Greywolf_GotoActionPoint**. Dort steht er still (140 Spurzeilen bei (−10090, −620)): Der Port hat für Ziel 27 keinen Zweig. Das ist der nächste Kandidat.
+
+## (1556) Objekttakt bei 50 Hz = 25/s: die Gegnerzähler rechneten fest mit 30
+
+- **Nachtrag zu (1542):** Der Port-Objekttakt `s_tick30` (DAT_8c14b62c) und sieben Zählerstellen in DC-Takten rechneten `dt * 30.0f`:
+  - Wahrnehmung `sense_ticks`, Nachladen `reload_f`, 11502, Gegner-Logikschritt `T` (11693), `notice_ticks`, `near_ticks`, `aim_up`;
+  - dazu `enemy_head_tick`.
+- Das ROM tickt bei 50 Hz mit 25 (`video_tick_rate()`, wie `asb_logic_steps_begin` seit (1542)). Bei 50 Hz liefen Gegner also um 20 % zu schnell.
+- **Gebaut:** `asb_tick_hz()` = `video_tick_rate()`, `HH_TICK30_FIXED=1` = alt. Die Motorradstelle `bike_set_speed(v * 30.0f)` ist eine Einheitenumrechnung und bleibt.
+- **Gemessen MALL_BAS (18), `--video-hz 50`:** eine Wartezeit von Gegner 1 sinkt in 120 Bildern = 2,4 s von 72 auf 12, also 60 Takte = 25/s. Im alten Arm ist sie zum gleichen Zeitpunkt schon bei 37 (30/s).
+- Bei 60 Hz unverändert (30). Regression 11/15/27: err=0.

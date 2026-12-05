@@ -76160,3 +76160,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Korpus:** genau eine Stelle, GLADIATOR.PPF Block `Die`: `8 58 , 0 , -2 , 30 , 0 , 0` = Ereignis 0x1e ans Levelskript.
 - SXX_AQ_MAIN.AHF gibt es nur in dump_v2/cd2, und **cd2 ist außerhalb des Auftrags**. Darum nicht eingebaut; ein Einbau wäre `asb_dispatch_level_event(a[1], a[2], a[3])`.
 - Damit hat jedes Unterziel der cd1-Profile einen ROM-geprüften Fall: 0x16/0x30 sind leer, 0x1a ist unbenutzt.
+
+## (1548) Befund, Einbau zurückgestellt: Ziel 20 Wander = Zufallsgang auf dem Wegegraphen (FUN_8c065400/FUN_8c01decc); Greywolf hängt im Port fest
+
+- **ROM:**
+  - FUN_8c065400 (Ziel 0x14 in FUN_8c059f84) reiht Get_To ein: Tempo 1,0 = Gehen (Rennen erst ab 1,5), Toleranz 1, Zeitlimit 99999999.
+  - Ziel ist der Knoten, den FUN_8c01decc liefert: ein ZUFÄLLIGER Nachbar des aktuellen Knotens +0x30 (Knotensatz 0x18 Bytes, +0x10 Nachbarzahl, +0x14 Liste), `FUN_8c0b6cc4(0, n−1)`, bis zu 7-mal neu gezogen, solange er gleich +0x34 ist. Bei nur einem Nachbarn ist es dieser.
+  - Mit +0x4bac geht es über Change Path zum ersten Knoten des Suchwegs +0x38; bei Fehlschlag (+0x148) zurück auf Knoten +0x34.
+  - Mit dem Helden hat Wander nichts zu tun.
+- **Korpus (cd1):** nur GREYWOLF.PPF Block `Default`: `8 54 / 8 7 , 0 , 0 / 7 20 , 0 , 99999999`.
+- **Port:** Ziel 20 läuft als FindHero-Gruppe (rennt, steht ohne letzte Sichtung). Greywolf steht in S28_30_HQ_4 dauerhaft bei (−9876, 1526, −589).
+- **Versuch:** Zufallsgang im Patrouillengänger (kein Halt an Sackgassen, Gehen statt Rennen, `HH_WANDER_OLD`).
+  - Gemessen mit Messzeile `HH_WANDER_TRACE`: In der ersten Sekunde springt er von der Spawnstelle (−11153, −375) um ~1275 Einheiten auf (−9878, −589), vermutlich eine Skriptplatzierung. Danach kommt er dort nicht weg: Jeder Wegpunkt von GreyWolfPath1 wird nach 2 s als unerreichbar übersprungen.
+  - Damit liefe er im Gehclip gegen ein Hindernis statt zu stehen, also sichtbar schlechter.
+  - **Zurückgenommen.** Der Patch liegt lokal in `.claude/work/wander_1548.patch`.
+- **Offen:** Wer setzt Greywolf auf (−9876, 1526, −589), und ist das ein Balkon oder Stand, von dem der Weg im Original überhaupt erreichbar ist? Am besten live in Flycast nachsehen, wo Greywolf vor dem Kampf herumgeht.

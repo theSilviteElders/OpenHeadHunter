@@ -76234,3 +76234,20 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Nach `act_sweep_move` (Ziel frei → nehmen, Start berührt → bleiben, 0x8c0443a0/0x8c0443ca) wird jeder Schritt < 5 abgewiesen, auch weg von der Wand.
   - Beide Sweeps (Held FUN_8c044e1c, Gegner FUN_8c044f08) laden dieselben Literale 20,0/40,0 (0x8c044eb4/0x8c044f94), also Radius 40 für beide.
 - **Offen:** Der Körperversatz der Gegner ai+0x64 (im Port 0, „nicht gemessen“) verschiebt im ROM den Kugelmittelpunkt. Liegt er bei Greywolf in x, steht seine Kugel im Original womöglich frei. Am besten in Flycast ai+0x64 von Greywolf lesen (nur lesen).
+
+## (1554) Gegner-Sweep je OBJEKTTAKT statt je Bild: Greywolf kommt von der Wand los
+
+- **ROM:** FUN_8c044f08 sitzt im Gegner-Tick FUN_8c058dce (30 Takte/s, bei 50 Hz 25) und sweept den ganzen Taktschritt ab ai+0x58 auf einmal.
+  - `act_sweep_move` nimmt aus einer Berührung heraus nur einen Schritt, der FREI endet (0x8c0443a0, dann 0x8c0443ca).
+  - Der Körperversatz ai+0x64/+0x6c ist 0 (FUN_8c0fb6f0: ai+0x64 = 0, ai+0x68 = ai+0x50 − ai+0x38 + Konstante, ai+0x6c = 0). Die Kugel liegt in xz also auf der Gegnerlage, wie im Port.
+- **Port:** Der Sweep lief jedes gezeichnete Bild. Bei 60 Hz sind das Halbschritte von 2,3 Einheiten, die 35 vor der Wand (Polygon #66, 1553) nie frei enden.
+- **Gebaut** (src/object.c, `asb_enemy_tick_this_frame()` in asb_api.c/asb_level.h): `enemy_walk_sweep` nur in Bildern mit Objekttakt. Dazwischen bleibt `phys_last_safe_*` stehen, sodass der nächste Sweep beide Bilder als einen Schritt prüft. Schalter: `HH_ENEMY_SWEEP_FRAME=1` = alt.
+- **Gemessen:**
+  - S28_30_HQ_4 mit Wander (1555), 60 Hz: neu von x −9876 nach −10061 losgekommen, alt bleibt bei −9876. Bei 50 Hz ebenfalls los (−9946).
+  - MALL_BAS (18): beide Arme 2× „cannot reach“, 12 verschiedene Lagen, gleich.
+  - Regression 11/15/27: err=0.
+
+## (1555) Ziel 20 Wander gebaut (Patch aus (1548)): Zufallsnachbar auf dem Weg, Gehtempo, kein Sackgassenhalt
+
+- Wie in (1548) beschrieben: FUN_8c065400/FUN_8c01decc, `HH_WANDER_OLD=1` = alt, Messzeile `HH_WANDER_TRACE`.
+- **Mit (1554) gemessen:** Greywolf wandert los, sieht Jack und wechselt in den Block `SeenHero` (Ziel 22 Greywolf_KillHero, 90 Bilder), dann Ziel 27 **Greywolf_GotoActionPoint**. Dort steht er still (140 Spurzeilen bei (−10090, −620)): Der Port hat für Ziel 27 keinen Zweig. Das ist der nächste Kandidat.

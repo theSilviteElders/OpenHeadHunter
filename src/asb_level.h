@@ -118,6 +118,7 @@ int  asb_emitter_start_named(int handle, const char *name);
 void asb_laser_render(void);
 void asb_emitters_render(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
+int  asb_enemy_tick_this_frame(void);   /* (1554) object tick (30/s) in this frame */
 int  asb_enemy_alert_category(int idx);     /* (906) enemy+0x4c8c, 0..3 */
 void asb_enemy_hero_roll_forward(void);     /* (1399) FUN_8c05dd5c */
 int  asb_enemy_is_dead(int idx);

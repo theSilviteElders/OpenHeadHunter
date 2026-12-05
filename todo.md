@@ -76134,3 +76134,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Neu 72 erledigte Drehungen in 40 s; alt 0, die Gegner standen still.
 - Nicht verglichen: die Drehdauer im Original (Flycast, Lizenz A02).
 - Regression 11/15/27: err=0.
+
+## (1546) Unterziele 0x35/0x36 = Schussbit 0x1000 des Gegnertyps aus/an (Greywolf/Adam2 explosionsfest); 0x30 ist schon im Interpreter leer
+
+- **ROM:**
+  - FUN_8c05a510, Fall '5'/'6' (eingereiht von FUN_8c0e247c/FUN_8c0e2408, beide ohne Namen): `*(gegner+0x1c)+4` → +0x50 `&= ~0x1000` (0x35) bzw. `|= 0x1000` (0x36), sofort erledigt.
+  - +0x50 des Typs ist das ODER der COLS-Masken (954). Es hat nur zwei Leser, die Explosionsschleifen FUN_8c06f978 (0x8c06f9c4) und FUN_8c06fd20. Kugeln fragen es NICHT ab.
+  - Derselbe Schalter steht auch in FUN_8c01fdb0 (Ducken, +0xd 4/6).
+- **Korpus:** nur GREYWOLF.PPF (S28_30_HQ_4; 0x36 10×, 0x35 1×) und ADAM2.PPF.
+  - Block `Greywolf_Hitcounter`: 53 (aus), 55 (Trefferzähler 0), Ziel 26 Greywolf_Falldown, 54 (an).
+  - Alle anderen Greywolf-Blöcke beginnen mit 54.
+- **0x30:** FUN_8c05c234 Fall 0x30 ist leer (`break`), eingereiht wird nichts. Der Vorgabezweig des Ports ist gleichwertig.
+- **Port vorher:** Vorgabezweig, also nichts. Greywolf blieb während seines Sturzes für Granaten treffbar.
+- **Gebaut:** 0x35/0x36 löschen bzw. setzen `col_flags & 0x1000` am Modell. Daran misst der Port seine Explosion schon ((954), `HH_BLAST_TYPEMASK`); das Modell gilt wie der DC-Typ für alle Exemplare. Kontrollarm `HH_SHOT_BIT_OLD=1`, Spur `HH_SHOT_BIT_TRACE=1`.
+- **Gemessen** (S28_30_HQ_4, Index 16, `HH_POST_ENEMY=900:0:0x10080`): „Shot-Bit an“ beim Start (Default), nach dem Vorspielen „aus“ → Block Greywolf_Hitcounter, Ziel 26 Greywolf_Falldown → „an“. Alt: keine Zeile.
+- **Nicht gemessen:** eine Granate während des Sturzes.
+- Regression 11/15/27: err=0.

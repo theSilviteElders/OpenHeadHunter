@@ -10039,6 +10039,7 @@ typedef struct {
     int   last_seen_valid;
     int   head_lastseen;      /* (1536) Set Head Mode 5: head on +0x4bb0 */
     int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
+    int   wander;                 /* (1548) goal 20: random walk on the path graph */
     float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
     int   hit_window_frames;
     int   hit_window_count;
@@ -10698,6 +10699,8 @@ static uint32_t s_tick30, s_tick30_prev;
 /* (825) object ticks since the last frame (0, 1, rarely 2) -- what every
  * counter in DC units has to count down by, not 1 per drawn frame */
 static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
+/* (1554) for object.c: did this frame carry an object tick? */
+int asb_enemy_tick_this_frame(void) { return asb_ai_ticks() > 0; }
 static int asb_enemy_fire_wait_on(void);                       /* (1508) */
 static int asb_enemy_clip_running(const AsbEnemySpawn *e);
 static int asb_enemy_scan_due(int i)
@@ -12117,6 +12120,13 @@ static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking)
     if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }     /* (1115) */
 }
 
+static int asb_wander_on(void)   /* (1548) HH_WANDER_OLD=1 = alt */
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_WANDER_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
+
 static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float dt)
 {
     const AgdFile *agd = level_agd_file();
@@ -12173,7 +12183,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
          * HALTEPUNKT haelt der Patrouillierende erst 0x5a = 90 Bilder an,
          * bevor er weitergeht. `stuck` ist davon ausgenommen -- das ist
          * kein Ankommen, sondern ein Aufgeben. */
-        if (!stuck && e->patrol_halt <= 0 && !e->patrol_halted_here &&
+        if (!stuck && !e->wander && e->patrol_halt <= 0 && !e->patrol_halted_here &&
             (pt->link_count == 1 || patrol_halt_is(e->patrol_idx, e->patrol_node))) {
             e->patrol_halt = PATROL_HALT_FRAMES;
             e->patrol_halted_here = 1;
@@ -12193,7 +12203,17 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         /* Next: a linked point other than the one we came from; a dead end
          * turns around; a point without links (a one-point path) stands. */
         int next = -1;
-        for (int k = 0; k < pt->link_count; k++) {
+        /* (1548) Wander (FUN_8c065400 -> FUN_8c01decc): a RANDOM linked
+         * point, FUN_8c0b6cc4(0, n-1), re-drawn up to 7 times while it is
+         * the one we came from; one link = that one. */
+        if (e->wander && pt->link_count >= 2) {
+            for (int tries = 0; tries < 7; tries++) {
+                int cand = pt->links[dc_rand_range(0, pt->link_count - 1)];
+                if (cand >= 0 && cand < ap->point_count) next = cand;
+                if (cand != e->patrol_prev) break;
+            }
+        }
+        for (int k = 0; next < 0 && k < pt->link_count; k++) {
             int cand = pt->links[k];
             if (cand == e->patrol_prev) continue;
             if (cand >= 0 && cand < ap->point_count) { next = cand; break; }
@@ -12224,6 +12244,11 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
     }
     o->rot[1] = obj_yaw_for_direction(dx, dz);
     asb_enemy_set_walk(e, o, 1);
+    if (e->wander && getenv("HH_WANDER_TRACE")) {   /* (1548) Messzeile */
+        static unsigned cnt; if ((cnt++ % 60) == 0)
+            fprintf(stderr, "[wander] enemy %d pos (%.0f, %.0f, %.0f) -> Knoten %d (%.0f, %.0f) step %.1f\n",
+                    i, o->pos[0], o->pos[1], o->pos[2], e->patrol_node, pt->pos[0], pt->pos[2], step);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -13199,7 +13224,7 @@ static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int c
     /* (664) FindHero, Alerted, Wander, GetToLastSeen and the combat goals
      * move at a run; investigation and patrol walk. */
     c->e->run = (goal == 1 || goal == 2 || goal == 11 || goal == 12 || goal == 13 ||
-                 goal == 19 || goal == 20 || goal == 21 ||
+                 goal == 19 || (goal == 20 && !asb_wander_on()) || goal == 21 ||
                  (goal == 42 && asb_investigate_rom())) ? 1 : 0;   /* (934) 42 rennt */
     c->e->fh_look = 0; c->e->fh_then49 = 0;
     c->e->dodge_state = 0; c->e->dodge_ticks = 0;
@@ -14767,6 +14792,14 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         e->ap_step = 0; e->ap_replan = 1; e->tactic = 0; e->g2_approach = 0;
     }
     if (goal == 2 && asb_goal2_on()) { asb_enemy_goal2_tick(i, e, o, pl, dt); return; }
+    /* (1548) Wander = FUN_8c065400: Get_To (speed 1.0 = walk, tolerance 1)
+     * a random linked point of the patrol path (+0x24) from FUN_8c01decc,
+     * again on every arrival -- nothing about the hero.  Greywolf's Default
+     * block (`7 20 , 0 , 99999999`) is the only user.  The port ran it as
+     * FindHero (stood still without a last-seen point).
+     * HH_WANDER_OLD=1 = alt. */
+    if (goal == 20 && asb_wander_on()) { e->wander = 1; asb_enemy_patrol_tick(i, e, o, dt); return; }
+    e->wander = 0;
     if (goal == 1 && asb_findhero_on() && fh_pool()) { asb_enemy_findhero_tick(i, e, o, pl, dt); return; }
     switch (goal) {
     case 1: case 2: case 11: case 12: case 13: case 19: case 20: case 21: {
@@ -14882,6 +14915,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         break;
     }
     case 5:                                   /* Patrol */
+        e->wander = 0;
         asb_enemy_patrol_tick(i, e, o, dt);
         break;
     case 3: case 4: {                         /* (935) Guard FUN_8c0633e0 / Guard2 FUN_8c0634e0 */

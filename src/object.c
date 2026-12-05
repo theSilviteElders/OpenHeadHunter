@@ -836,8 +836,18 @@ void objman_update_all(ObjectManager *mgr, float dt)
              * first frame against a wall.  HH_SCENE_SWEEP_OLD=1 = alt. */
             static int sso = -1;
             if (sso < 0) { const char *e = getenv("HH_SCENE_SWEEP_OLD"); sso = (e && e[0] == '1'); }
+            /* (1554) FUN_8c044f08 sits in the enemy TICK (30/s, 25/s at 50 Hz),
+             * so it sweeps a whole tick's step from ai+0x58 at once; the
+             * port swept every drawn frame, half steps at 60 Hz.  From a
+             * contact (the start touches) only a step that ENDS clear is
+             * taken (0x8c0443a0) -- 35 from a wall, 2.3 never is, 4.6/5.5
+             * may be.  Between ticks the step waits (phys_last_safe_* stays).
+             * HH_ENEMY_SWEEP_FRAME=1 = alt (every frame). */
+            static int swf = -1;
+            if (swf < 0) { const char *e = getenv("HH_ENEMY_SWEEP_FRAME"); swf = (e && e[0] == '1'); }
             if (!sso && enemy_scene_held(i)) obj->phys_last_safe_valid = 0;
-            else enemy_walk_sweep(obj);                 /* (1274) FUN_8c044f08, mask 0x200 */
+            else if (swf || asb_enemy_tick_this_frame())
+                enemy_walk_sweep(obj);                  /* (1274) FUN_8c044f08, mask 0x200 */
         }
         else {
             objman_horizontal_collision_object(obj);

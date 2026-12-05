@@ -4,6 +4,7 @@
 
 #include "level_flags.h"
 #include "dc_rng.h"      /* (1525) */
+static float asb_tick_hz(void);   /* (1556) */
 #include "asb_vm.h"
 #include "hull_world.h"   /* (1226) obj_slot_point_world */
 #include "lighting.h"
@@ -10678,7 +10679,7 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
 static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
 {
     if (e->sense_ticks <= 0.0f) return 0;
-    e->sense_ticks -= projectile_last_dt() * 30.0f;
+    e->sense_ticks -= projectile_last_dt() * asb_tick_hz();
     if (e->sense_ticks > 0.0f) return 0;
     e->sense_ticks = 0.0f;
     if (!pl) return 0;
@@ -10696,6 +10697,14 @@ static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
  * switch DAT_8c14ad9c, ENEMY OPTIONS, forces every tick).  s_tick30 is the
  * port's DAT_8c14b62c, advanced in asb_enemy_tick. */
 static uint32_t s_tick30, s_tick30_prev;
+/* (1556) the object tick is 30/s at 60 Hz and 25/s at 50 Hz (video_tick_rate,
+ * 1542); every counter in DC ticks used a fixed 30.  HH_TICK30_FIXED=1 = alt. */
+static float asb_tick_hz(void)
+{
+    static int fixed = -1;
+    if (fixed < 0) { const char *e = getenv("HH_TICK30_FIXED"); fixed = (e && e[0] == '1'); }
+    return fixed ? 30.0f : (float)video_tick_rate();
+}
 /* (825) object ticks since the last frame (0, 1, rarely 2) -- what every
  * counter in DC units has to count down by, not 1 per drawn frame */
 static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
@@ -11010,7 +11019,7 @@ static void asb_enemy_reload_tick(int i, AsbEnemySpawn *e, GameObject *o)
 {
     if (!e->reload_on) return;
     float before = e->reload_f;
-    e->reload_f += projectile_last_dt() * 30.0f;
+    e->reload_f += projectile_last_dt() * asb_tick_hz();
     static const struct { int w, f; const char *n; float gain, ref, reach; } k[] = {
         { 1, 10, "Weapons\\RemoveClip",    0.3f,   0.0f,  500.0f }, { 1, 24, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
         { 2, 28, "Weapons\\InsertClip",    0.3f,   0.0f,  500.0f }, { 2, 44, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
@@ -11499,7 +11508,7 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
 {
     (void)i;
-    float ticks = projectile_last_dt() * 30.0f;
+    float ticks = projectile_last_dt() * asb_tick_hz();
     if (e->fire_frame >= 0.0f) {
         e->fire_frame += ticks;
         if (e->fire_frame >= (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5)) e->fire_frame = -1.0f;
@@ -11690,7 +11699,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
         sc  = g_asb_enemy_profiles[e->profile].ppf.pair[set][0];
         deg = g_asb_enemy_profiles[e->profile].ppf.pair[set][1];
     }
-    float T = dt * 30.0f;                               /* logic ticks this frame */
+    float T = dt * asb_tick_hz();                               /* logic ticks this frame */
     float k = sc * T; if (k < 0.0f) k = 0.0f; if (k > 1.0f) k = 1.0f;
     float rate = deg * T * 0.01745329f;
     float d = asb_wrap_pi(tgt - e->yaw_mid);
@@ -12328,7 +12337,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         if (d < notice && (hud_radar_get_alert() > 0 || fabsf(dy) <= 250.0f)) {
             if (cosang >= 0.9397f) {                      /* 0x8c059690 = 0.349 rad */
                 noticed = 1;
-                e->notice_ticks += projectile_last_dt() * 30.0f;
+                e->notice_ticks += projectile_last_dt() * asb_tick_hz();
             }
         } else e->notice_ticks = 0.0f;
     }
@@ -12469,7 +12478,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         static int on = -1;
         if (on < 0) { const char *ae = getenv("HH_ALERTED"); on = !(ae && ae[0] == '0'); }
         if (on && d < 200.0f) {
-            e->near_ticks += projectile_last_dt() * 30.0f;
+            e->near_ticks += projectile_last_dt() * asb_tick_hz();
             if (e->near_ticks >= 300.0f) {
                 bits |= 0x4u; e->near_ticks = 0.0f;
                 memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1;
@@ -15123,7 +15132,7 @@ void asb_enemy_tick(void)
          * thing, so every counter below sees this frame's ticks */
         static float acc = 0.0f;
         s_tick30_prev = s_tick30;
-        acc += projectile_last_dt() * 30.0f;
+        acc += projectile_last_dt() * asb_tick_hz();
         while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
     }
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
@@ -15278,7 +15287,7 @@ void asb_enemy_tick(void)
         }
         asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
         if (!e->sees_player && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
-            e->aim_up -= 0.2f * projectile_last_dt() * 30.0f;
+            e->aim_up -= 0.2f * projectile_last_dt() * asb_tick_hz();
             if (e->aim_up < 0.0f) e->aim_up = 0.0f;
         }
         if (e->flame_t > 0.0f) {                         /* (1076) 0x8c0fd99a */
@@ -15343,7 +15352,7 @@ void asb_enemy_tick(void)
             if (e->sense_ticks <= 0.0f) e->sense_ticks = 60.0f;   /* enemy+0x4c68 = 60 */
         }
     }
-    enemy_head_tick(dt * 30.0f);        /* (719) one solver step for every head */
+    enemy_head_tick(dt * asb_tick_hz());        /* (719) one solver step for every head */
 }
 
 /* (733) Der lautlose Angriff auf dem Weg des DC: `FUN_8c05cb50` setzt im

@@ -76281,3 +76281,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Er bleibt ~130 vor dem Punkt stehen (Ende des Wegegraphen, letzter gerader Abschnitt blockiert?), Ziel 27 wird nicht fertig.
   - Mit einer geraden Linie (`asb_enemy_step_towards`) blieb er schon bei (−10363, −526) an einer Wand hängen.
   - Ob das ROM den `_dec`- oder den `_col`-Baum für die Sichtlinie nimmt, ist mit `asb_enemy_sight_line` nur angenähert. Das ROM übergibt r7 = 0, obj_use nimmt 0x400.
+
+## (1558) Befund zu (1557): Greywolf hält am Zielknoten 0, 99 vor dem ActionPoint, nach der Get_To-Regel (932)
+
+- Der Navigationsweg zu ActionPoint 0 (−11202, 1625, −332) führt über GreyWolfPath1 18 → 14 → 15 → 16 → 17 → **0** (−11195, −431).
+- Nach (932) (FUN_8c0dd57c, FUN_8c01de98) läuft Get_To nur bis zum Knotenpunkt; fertig ist es erst, wenn der xz-Abstand zum Ziel kleiner als die Toleranz ist. Knoten 0 liegt **99** vom Punkt entfernt, die Toleranz ist 70: Greywolf steht dort, Ziel 27 bleibt bis zu seiner Frist (99999) oder bis ein höherer Block (ShotByHero, GreywolfFeelingBad) unterbricht.
+- Das ist ROM-treu nach dem bisherigen Stand von (932) und kein Fehler von (1557).
+- **Offen:** ob das Original dort wirklich hält oder ob sein A* einen anderen Graphen nimmt (enemy+0x38 Suchweg statt +0x24). Am besten in Flycast Greywolfs Lage im Kampf ablesen (nur lesen).

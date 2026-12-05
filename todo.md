@@ -76114,3 +76114,23 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Alt: 3 Gegner einschließlich des Rufers. Gegner 1 und 3 liefen **Alerted_By_Sound** mit Ziel 42 (zum Geräusch gehen) vor FindHero.
 - In S05_LAB (Index 11) tickt kopflos kein Gegner (0 `ai-trace`-Zeilen in 40 s); die Wachen werden dort per Skript geweckt. Index 18 ist der Messort.
 - Regression 11/15/27: err=0.
+
+## (1545) Unterziel 0x0e Align with dir: drehen, bis die Gier sitzt (FUN_8c0de3fe); Speech (0x16) ist im ROM leer, Dodge (0x1a) im Korpus unbenutzt
+
+- **Bestandsaufnahme Unterziele:** Alle Zeilen `8 <n> , …` der 100 cd1-Profile gezählt: 30 verschiedene Unterziele. Ohne eigenen Fall im Port waren 0x0e (10×), 0x16 (435×), 0x30 (91×), 0x35 (2×), 0x36 (11×) und 0x3a (1×). **Dodge 0x1a kommt nie vor**; der Platzhalter dort ist toter Code und bleibt.
+- **0x16 Speech** (alle 435 Stellen `8 22 , 1 , 9 , 1`): Der Ausführer `FUN_8c0de722` ist roh `mov #1,r0; rts`, also sofort erledigt und sonst nichts. Der Vorgabezweig des Ports (`return 0`) ist gleichwertig.
+- **0x0e Align with dir, ROM:**
+  - Der Profilinterpreter FUN_8c05c234, Fall 0xe, rechnet Argument × π/180 (0x8c05c988) und reiht es über FUN_8c0e0c38 ein (Satz+0x3c).
+  - Der Ausführer FUN_8c0de3fe (roh 0x8c0de3fe..0x8c0de43c) setzt je Takt ai+0x318 = diese Gier. Fertig ist er erst, wenn `|wrap(ai+0x318 − ai+0x74)| < 0,0174533` (0x8c0de444, 1 Grad), also wenn die GEDREHTE Gier angekommen ist.
+- **Korpus:** nur die VR-Lizenzgegner A02/C02/C04 (`*_TURN*.PPF`), z. B. `8 17 , 0 , 20 / 8 14 , 0 , 0 / 8 17 , 0 , 20 / 8 14 , 0 , 180` als Dauerschleife.
+- **Port vorher:** Der Vorgabezweig meldete sofort fertig, der Gegner drehte sich nie.
+- **Gebaut:**
+  - Ziel-`rot[1]` = Grad·π/180 + π (Port-Gier = DC-Gegnergier + π, (1014)).
+  - Die Warteschlange bleibt belegt (−1). Vor dem Drehfilter (1114) wird das Ziel je Bild gehalten; danach meldet `enemy_directive_queue_done`, sobald die gefilterte Gier unter 1 Grad liegt.
+  - Wird die Warteschlange anderweitig geleert, fällt das Ziel weg.
+  - Kontrollarm `HH_ALIGN_OLD=1`, Spur `HH_ALIGN_TRACE=1`.
+- **Gemessen** (LICENCE_A02, Index 34, 60 Bilder/s):
+  - Gegner 3: 0 Grad sofort fertig (blickt schon so). 180 Grad ab Bild 85, fertig in Bild 255 = 85 Logiktakte mit den Ruhe-Drehwerten (0,07; 8 Grad/Takt). Zurück auf 0 Grad: Bild 297 → 467.
+  - Neu 72 erledigte Drehungen in 40 s; alt 0, die Gegner standen still.
+- Nicht verglichen: die Drehdauer im Original (Flycast, Lizenz A02).
+- Regression 11/15/27: err=0.

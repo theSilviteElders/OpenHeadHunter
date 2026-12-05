@@ -76150,3 +76150,13 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gemessen** (S28_30_HQ_4, Index 16, `HH_POST_ENEMY=900:0:0x10080`): „Shot-Bit an“ beim Start (Default), nach dem Vorspielen „aus“ → Block Greywolf_Hitcounter, Ziel 26 Greywolf_Falldown → „an“. Alt: keine Zeile.
 - **Nicht gemessen:** eine Granate während des Sturzes.
 - Regression 11/15/27: err=0.
+
+## (1547) Befund ohne Einbau: Unterziel 0x3a Script Message = FUN_8c0dc7e4(Ziel, Ereignis, a0, a1); einzige Stelle liegt auf Disc 2
+
+- **ROM:**
+  - FUN_8c0e2674 reiht ein: Ziel → +0x54, Ereignis → +0x6c, a0 → +0x7c (−1 = der Gegner selbst), a1 → +0x80.
+  - FUN_8c05a510 Fall ':' (roh 0x8c05afa4..0x8c05afcc) ruft FUN_8c0df55c(Gegner, +0x54, +0x6c, +0x7c, Stapel +0x80) → `FUN_8c0dc7e4(Ziel, Ereignis, a0, a1)`, sofort erledigt.
+  - −1/−2/−3 sind die Skripte DAT_8c151dec/de8/de4 (−2 = Levelskript, vgl. Scheinwerfer in game_main.c); −4 heißt alle registrierten Skripte.
+- **Korpus:** genau eine Stelle, GLADIATOR.PPF Block `Die`: `8 58 , 0 , -2 , 30 , 0 , 0` = Ereignis 0x1e ans Levelskript.
+- SXX_AQ_MAIN.AHF gibt es nur in dump_v2/cd2, und **cd2 ist außerhalb des Auftrags**. Darum nicht eingebaut; ein Einbau wäre `asb_dispatch_level_event(a[1], a[2], a[3])`.
+- Damit hat jedes Unterziel der cd1-Profile einen ROM-geprüften Fall: 0x16/0x30 sind leer, 0x1a ist unbenutzt.

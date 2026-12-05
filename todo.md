@@ -76222,3 +76222,15 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. Im ROM nachlesen, wie FUN_8c044f08/FUN_8c045000 einen Startpunkt in Berührung behandeln. Erlaubt es Schritte, die den Abstand vergrößern, oder schiebt es heraus?
   2. Das im Port nachbauen, mit Schalter, und mit den Helden-Referenzläufen (1277/1278) gegenprüfen, da der Held denselben `sw_sweep` nutzt.
   3. Danach den Wander-Patch `.claude/work/wander_1548.patch` einspielen und messen.
+
+## (1553) Gegner-Sweep ruht, solange die Szene den Akteur hält (FUN_8c058cfc setzt ai+0x58); Greywolfs Wand ist Polygon #66, 35 vor ihm
+
+- **ROM (roh, `sh4_disasm.py`):** FUN_8c058cfc, der Gegner-Platzierer beim Szenenende, kopiert die neue Lage nach enemy+0x4b80, enemy+0x5c, enemy+0x68, ai+0x34 und **ai+0x58**, den Startpunkt des Sweeps FUN_8c044f08.
+  - Der Sweep läuft nur im Gegner-Tick FUN_8c058dce, und den überspringt das ROM für Akteure, die eine Szene hält (810, Satz +0 = 0).
+  - Der Port sweepte jedes Bild und machte so die Wurzelbewegung des Szenenclips rückgängig.
+  - **Gebaut** (src/object.c): Solange `enemy_scene_held(i)` gilt, kein `enemy_walk_sweep`, und `phys_last_safe_valid = 0`. Der erste Schritt danach gilt dann als Platzierung, wie ai+0x58 = Lage. Schalter: `HH_SCENE_SWEEP_OLD=1` = alt.
+- **Gemessen S28_30_HQ_4:** keine Wirkung, weil Greywolfs Szenenclip CUT12_GREYWOLF_1 nur ±3 Einheiten um (−9876, −589) pendelt (`HH_ACM_ROOT_TRACE`). Regression 11/15/27: err=0.
+- **Die Wand** (vorübergehende Messzeile, wieder entfernt): `act_sphere_contacts` r = 40 liefert genau Polygon #66 in der Ebene x = −9841 (z −627..−127, y 1473..2070). Greywolf steht 35 davor.
+  - Nach `act_sweep_move` (Ziel frei → nehmen, Start berührt → bleiben, 0x8c0443a0/0x8c0443ca) wird jeder Schritt < 5 abgewiesen, auch weg von der Wand.
+  - Beide Sweeps (Held FUN_8c044e1c, Gegner FUN_8c044f08) laden dieselben Literale 20,0/40,0 (0x8c044eb4/0x8c044f94), also Radius 40 für beide.
+- **Offen:** Der Körperversatz der Gegner ai+0x64 (im Port 0, „nicht gemessen“) verschiebt im ROM den Kugelmittelpunkt. Liegt er bei Greywolf in x, steht seine Kugel im Original womöglich frei. Am besten in Flycast ai+0x64 von Greywolf lesen (nur lesen).

@@ -76198,3 +76198,11 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. An (−9876, −589) die `_col`-ACT und `asw_ground_probe` bei y = 1640 abfragen. Fehlt die Laufebene ~1632 in beiden, oder verwirft der Fang sie?
   2. Der ROM-Bodenfang für Gegner: Welche Funktion setzt die Gegnerhöhe, nur GBSP wie beim Helden (1284)?
   3. Erst danach den Wander-Patch (`.claude/work/wander_1548.patch`) wieder messen.
+
+## (1551) Korrektur zu (1550): Der Bodenfang hat recht, 1525,8 ist der einzige Boden; Greywolf steckt SEITLICH fest
+
+- **Gemessen** (vorübergehende Messzeile im Gegner-Bodenfang, wieder entfernt): An (−9876, −589) liefern der `_col`-ACT-Strahl ab y = 1700/1650/1600/1550 und `asw_ground_probe` beide **1525,8**. Eine Ebene bei ~1632 gibt es nicht.
+- **(1550) widerrufen:** ACM-y 1632,8 = Boden + 107, Spawn 1624 = Boden + 98, Weg 1671 = Boden + 145. Das sind Körpermitten- oder Hüfthöhen, keine Fußhöhen. Der Fall auf 1525,8 ist richtig.
+- **Bleibt aus (1549):** `obj_walk_sweep` (Maske 0x200) meldet an seinem Platz statische Berührung bei Füße+20 bis +160 und stoppt jeden Schritt.
+  - Die Steckdiagnose fragt mit dem Helden-`SW_MASK`, nicht mit 0x200. Zu prüfen ist also: Was berührt die r = 40-Kugel dort (Wand, Geländer, Säule)? Und blockiert die Gegnermaske 0x200 hier Polygone, die den Helden nicht blockieren?
+- **Wander-Patch:** weiterhin `.claude/work/wander_1548.patch`, erst nach dieser Klärung.

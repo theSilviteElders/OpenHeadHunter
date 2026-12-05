@@ -76188,3 +76188,13 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. Den ACM-Datensatz des Greywolf-Akteurs roh lesen, also Endposition und Höhe.
   2. In Flycast nach der Szene Greywolfs Position ablesen (Lesen genügt).
   3. Danach den Wander-Patch `.claude/work/wander_1548.patch` erneut prüfen.
+
+## (1550) Befund zu (1549): ACM setzt Greywolf auf y = 1632,8; der Port-Bodenfang zieht ihn auf 1525,8 (poly −1)
+
+- **ROM-Daten roh:** `E2_HQ_CUT12.ACM` +0x10c = (−9875,9; **1632,8**; −588,9), der Greywolf-Akteur (Name bei +0xb5). Das Skript (S28_30_HQ_4_AS.ASB Instr. 206–208) spawnt ihn bei (−11152, 1624, −373). Der Weg GreyWolfPath1 liegt durchgehend auf 1671, also 38–47 über beiden Höhen: Er geht auf einer Ebene um ~1630.
+- **Port:** `objman_ground_snap_object` (src/object.c, Gegnerzweig) findet unter ihm keinen Boden bei ~1630, lässt ihn fallen (1624 → 1574,5 → …) und landet ihn mit `ground-snap … landed at Y 1525.8 (poly=-1)` auf der groben Raumstufe.
+  - Dort meldet `obj_walk_sweep` statische ACT-Berührung bei Füße+20 bis +160 (1546..1686), in jeder Richtung (1549).
+- **Offen, als nächster Schritt:**
+  1. An (−9876, −589) die `_col`-ACT und `asw_ground_probe` bei y = 1640 abfragen. Fehlt die Laufebene ~1632 in beiden, oder verwirft der Fang sie?
+  2. Der ROM-Bodenfang für Gegner: Welche Funktion setzt die Gegnerhöhe, nur GBSP wie beim Helden (1284)?
+  3. Erst danach den Wander-Patch (`.claude/work/wander_1548.patch`) wieder messen.

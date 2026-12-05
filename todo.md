@@ -76261,3 +76261,23 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gebaut:** `asb_tick_hz()` = `video_tick_rate()`, `HH_TICK30_FIXED=1` = alt. Die Motorradstelle `bike_set_speed(v * 30.0f)` ist eine Einheitenumrechnung und bleibt.
 - **Gemessen MALL_BAS (18), `--video-hz 50`:** eine Wartezeit von Gegner 1 sinkt in 120 Bildern = 2,4 s von 72 auf 12, also 60 Takte = 25/s. Im alten Arm ist sie zum gleichen Zeitpunkt schon bei 37 (30/s).
 - Bei 60 Hz unverändert (30). Regression 11/15/27: err=0.
+
+## (1557) Ziel 27 Greywolf_GotoActionPoint gebaut (FUN_8c01d7e4): der FERNSTE, vor Jack verdeckte ActionPoint
+
+- **ROM** (roh, `sh4_disasm.py` 0x8c01d7e4..0x8c01d920):
+  - Schleife über den ActionPoint-Pool (`_DAT_8c189a74`, 0x30 je Punkt, Anzahl `_DAT_8c189a6c`).
+  - d = FUN_8c01155a(Heldenlage 0x8c2e1a64, Punkt). Liefert FUN_8c0476e0(*0x8c148ce0 = `_dec`, Held, Punkt, 0) ≠ 0, also Linie blockiert, gilt d × 2,0 (`fldi1; fadd fr3,fr3; fmul`).
+  - `fcmp/gt fr3,fr2` bei 0x8c01d884 übernimmt den Punkt, wenn d > bisher: Gewählt wird das **Maximum**.
+  - LIFO eingereiht: Goal_Completed (FUN_8c0e13e4), Go_To (FUN_8c0e02b0, Tempo 1,0, Toleranz 40,0 @0x8c01d90c, 99999), Get_To (FUN_8c0e03bc, Tempo 2,0, Toleranz 70,0 @0x8c01d918, 99999).
+- **Port:**
+  - Ziel 27 hatte keinen Zweig, Greywolf stand nach Ziel 22 dauerhaft bei (−10090, −620).
+  - **Gebaut:** `asb_enemy_gw_ap_tick` wählt den Punkt wie oben. Die Heldenlage ist das Becken (Füße + 97,6, (1411)), der Sichttest ist `asb_enemy_sight_line`. Dann rennt er per `asb_enemy_walk_nav` (Wegegraph) mit Toleranz 70 hin und geht mit Toleranz 40 nach; danach `enemy_directive_goal_completed`.
+  - Schalter: `HH_GW_AP_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
+- **Gemessen S28_30_HQ_4 (16):**
+  - Wahl: Punkt 0 von 2, (−11202, 1625, −332), Wert 4658. Er rennt von (−10090, −620) bis (−11190, −461).
+  - Alt: steht bei (−10090, −620).
+  - Regression 11/15/27: err=0.
+- **Offen:**
+  - Er bleibt ~130 vor dem Punkt stehen (Ende des Wegegraphen, letzter gerader Abschnitt blockiert?), Ziel 27 wird nicht fertig.
+  - Mit einer geraden Linie (`asb_enemy_step_towards`) blieb er schon bei (−10363, −526) an einer Wand hängen.
+  - Ob das ROM den `_dec`- oder den `_col`-Baum für die Sichtlinie nimmt, ist mit `asb_enemy_sight_line` nur angenähert. Das ROM übergibt r7 = 0, obj_use nimmt 0x400.

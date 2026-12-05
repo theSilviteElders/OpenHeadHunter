@@ -76097,3 +76097,20 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - `tools/refshots.py`: alle 11 Referenzbilder mit und ohne `HH_HUD_MULTITEX_OLD` pixelgleich. Außerhalb von 5060HZ ändert sich also nichts Sichtbares.
 - **Achtung Prüfstände:** Kopflose Titelläufe mit `--ahf-index 1` (z. B. `HH_TITLE_TEST`) laufen jetzt erst durch die Auswahl. Mit `--pal-console 0` startet der Titel direkt wie vorher.
 - **Offen:** Unter dem Testbild steht eine dünne weiße Linie, wohl der untere Rand von `HZ_PIC1` (die Textur ist dort weiß). Nicht mit dem Original verglichen.
+
+## (1544) Unterziel 0x13 Alert Others = Bit 4 an die KAMERADEN plus letzte Heldenposition (FUN_8c0de4aa); ein Helfer mit All Search
+
+- **ROM, roh gelesen** (0x8c0de4aa..0x8c0de5c8; Aufruf aus dem Zielausführer FUN_8c05a510 bei 0x8c05a9b8, r5 = Zielsatz+0x58 = erstes Argument):
+  - Dieselbe Schleife wie All Search (1538): jeder ANDERE lebende Gegner mit gleichem +0xc0, der näher als 2000 ist (Quadrat < 4e6, 0x8c0de574) oder Kategorie +0x4c8c > 0 hat, bekommt per FUN_8c05ddcc **Bit 4**, wenn das Argument 0 ist, sonst 0x8000000 (0x8c0de578).
+  - Danach kopiert FUN_8c123e20 12 Bytes ab +0x4bb0 (letzte bekannte Heldenposition) in den Kameraden (0x8c0de5a6..b2).
+- **Korpus:** alle 350 Stellen lauten `8 19 , 0`: Warteschlange 0, KEIN Argument. Im Spiel gilt also immer Bit 4, der Block „Alerted“.
+- **Port vorher:** `asb_alert_enemies_at(eigene Position, 2000)` setzte 0x8000000 (Alerted_By_Sound) bei jedem Gegner im Umkreis, **den Rufer eingeschlossen**. Die Kategorie wurde nicht abgefragt, und eine Position ging nicht mit.
+- **Gebaut:**
+  - `asb_enemy_tell_comrades()` ist die gemeinsame Schleife von 0x13 und 0x3b. All Search verhält sich unverändert.
+  - 0x13 schickt 4 (Argument 0) oder 0x8000000. Kontrollarm `HH_ALERT_OTHERS_OLD=1`.
+  - +0xc0 (Fraktion) führt der Port weiterhin nicht, alle Gegner zählen als eine Fraktion.
+- **Gemessen** (MALL_BAS, Index 18; `HH_BLIND_FROM=1 HH_POST_ENEMY=300:0:0x2` spielt Gegner 0 Sichtkontakt vor, Block Seen_Hero_PatrolGuard):
+  - Neu: „Alert Others: 2 Gegner alarmiert (0x4)“. Gegner 1 und 3 laufen Block **Alerted** → FindHero → Find_hero_lose_interest.
+  - Alt: 3 Gegner einschließlich des Rufers. Gegner 1 und 3 liefen **Alerted_By_Sound** mit Ziel 42 (zum Geräusch gehen) vor FindHero.
+- In S05_LAB (Index 11) tickt kopflos kein Gegner (0 `ai-trace`-Zeilen in 40 s); die Wachen werden dort per Skript geweckt. Index 18 ist der Messort.
+- Regression 11/15/27: err=0.

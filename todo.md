@@ -76206,3 +76206,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Bleibt aus (1549):** `obj_walk_sweep` (Maske 0x200) meldet an seinem Platz statische Berührung bei Füße+20 bis +160 und stoppt jeden Schritt.
   - Die Steckdiagnose fragt mit dem Helden-`SW_MASK`, nicht mit 0x200. Zu prüfen ist also: Was berührt die r = 40-Kugel dort (Wand, Geländer, Säule)? Und blockiert die Gegnermaske 0x200 hier Polygone, die den Helden nicht blockieren?
 - **Wander-Patch:** weiterhin `.claude/work/wander_1548.patch`, erst nach dieser Klärung.
+
+## (1552) Befund zu (1551): Greywolf steht 20–40 vor einer Wand, und der Gegner-Sweep lässt aus Berührung heraus KEINEN Schritt zu
+
+- **Gemessen** (vorübergehende Messzeile in `obj_walk_sweep`, wieder entfernt), am Szenenplatz (−9876, 1633→1526, −589):
+  - `act_query_sphere_rom` r = 40 meldet Berührung bei Füße+20/55/90/125/160, sowohl mit Maske 0x200 (Gegner) als auch 0x100 (Held).
+  - Mit r = 20 meldet sie nichts; Hüllen sind nicht beteiligt.
+  - Also eine senkrechte Wand 20–40 neben ihm, kein Maskenunterschied.
+- **Folge:** `sw_sweep` stoppt dort jeden Schritt in jede Richtung (1549), auch vom Wandkontakt weg. Damit wird jeder Wegpunkt nach 2 s „unerreichbar“ (1548).
+- **Ursachenkette (1548)–(1552):**
+  - ACM `E2_HQ_CUT12` setzt Greywolf an die Wand.
+  - Der Port-Sweep kann aus einer Berührung nicht heraus.
+  - Wander (und jedes andere Laufziel) kommt deshalb nicht vom Fleck.
+- **Nächster Schritt:**
+  1. Im ROM nachlesen, wie FUN_8c044f08/FUN_8c045000 einen Startpunkt in Berührung behandeln. Erlaubt es Schritte, die den Abstand vergrößern, oder schiebt es heraus?
+  2. Das im Port nachbauen, mit Schalter, und mit den Helden-Referenzläufen (1277/1278) gegenprüfen, da der Held denselben `sw_sweep` nutzt.
+  3. Danach den Wander-Patch `.claude/work/wander_1548.patch` einspielen und messen.

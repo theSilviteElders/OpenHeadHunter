@@ -76288,3 +76288,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Nach (932) (FUN_8c0dd57c, FUN_8c01de98) läuft Get_To nur bis zum Knotenpunkt; fertig ist es erst, wenn der xz-Abstand zum Ziel kleiner als die Toleranz ist. Knoten 0 liegt **99** vom Punkt entfernt, die Toleranz ist 70: Greywolf steht dort, Ziel 27 bleibt bis zu seiner Frist (99999) oder bis ein höherer Block (ShotByHero, GreywolfFeelingBad) unterbricht.
 - Das ist ROM-treu nach dem bisherigen Stand von (932) und kein Fehler von (1557).
 - **Offen:** ob das Original dort wirklich hält oder ob sein A* einen anderen Graphen nimmt (enemy+0x38 Suchweg statt +0x24). Am besten in Flycast Greywolfs Lage im Kampf ablesen (nur lesen).
+
+## (1559) Korrektur zu (1557): FUN_8c01155a/FUN_8c011574 sind ABSTANDSQUADRATE; Befund Ziel 24 Greywolf_WalkToFinalPos
+
+- **Roh gelesen:**
+  - FUN_8c01155a = 3D-Abstand² (`fsub` ×3, `fldi0 fr3`, `fipr fv0,fv0`).
+  - FUN_8c011574 = xz-Abstand² (`fmul fr0,fr0; fmul fr1,fr1; fadd`).
+  - In Ziel 27 verdoppelt das ROM also das QUADRAT. Ein verdeckter Punkt zählt mit √2 auf den Abstand, nicht mit 2.
+- **Korrigiert** in `asb_enemy_gw_ap_tick` (d² × 2). S28_30_HQ_4: unverändert Punkt 0 (d² 10 849 625). Regression 11/15/27: err=0.
+- **Befund Ziel 24 WalkToFinalPos = FUN_8c01d5bc (0x18):**
+  - Fester Punkt (−11415, 1626, −810) (Literale 0x8c01d618..20).
+  - xz-Abstand² der Gegnerlage enemy+0x5c zum Punkt < 900,0 (@0x8c01d628), also innerhalb von **30**: Ziel erledigt (+0x144 = 1), +0x44 = 0 und FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2), noch ungedeutet.
+  - Sonst: +0x44 = 2, Blickziel +0x54 = 0x8c14b0d0, LIFO Go_To und Get_To zum Punkt (Tempo 1,0, Frist 999).
+  - Nur im Block `GreywolfFeelingBad` (Bit 16384), danach Ziel 23 FinalPos (FUN_8c01d498).
+  - **Nicht gebaut:** Den Block auslösen und messen schaffte ich headless in der Zeit nicht. Nächster Schritt: FUN_8c0dc278 mit Ereignis 0xb deuten, Ziel 23 lesen, dann beide mit Schalter bauen.

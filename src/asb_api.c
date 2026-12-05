@@ -14544,14 +14544,16 @@ static void asb_enemy_gw_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, const G
             const float *A = asb_ap_pos(k);
             float P[3] = { pl->pos[0], pl->pos[1] + 97.6f, pl->pos[2] };   /* DC hero lage = pelvis (1411) */
             float dx = A[0]-P[0], dy = A[1]-P[1], dz = A[2]-P[2];
-            float d = sqrtf(dx*dx + dy*dy + dz*dz);
-            if (!asb_enemy_sight_line(P, A)) d *= 2.0f;               /* blocked: counts double */
+            /* (1559) FUN_8c01155a is the SQUARED distance (fipr fv0,fv0): the
+             * ROM doubles d^2, not d */
+            float d = dx*dx + dy*dy + dz*dz;
+            if (!asb_enemy_sight_line(P, A)) d *= 2.0f;               /* blocked: d^2 counts double */
             if (d > bd) { bd = d; best = k; }
         }
         if (best < 0) { asb_enemy_set_walk(e, o, 0); enemy_directive_goal_completed(&e->dir); return; }
         e->gw_ap = best; e->gw_stage = 0;
         if (getenv("HH_GW_AP_TRACE"))
-            fprintf(stderr, "[gw-ap] enemy %d: ActionPoint %d von %d bei (%.0f %.0f %.0f), Wert %.0f\n", i, best,
+            fprintf(stderr, "[gw-ap] enemy %d: ActionPoint %d von %d bei (%.0f %.0f %.0f), Wert d^2 %.0f\n", i, best,
                     asb_ap_count(), asb_ap_pos(best)[0], asb_ap_pos(best)[1], asb_ap_pos(best)[2], bd);
     }
     const float *A = asb_ap_pos(e->gw_ap);

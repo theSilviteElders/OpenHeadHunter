@@ -80,7 +80,7 @@
  * `0x7fffffff` als Bilderzahl ist die Selbstauskunft des Systems, dass die
  * zweite Zahl eine DAUER ist und kein Pegel: "nie aufhoeren".
  *
- * ---- Art 2 wird hier NICHT erzeugt ----
+ * ---- Art 2: kein Skript-Erzeuger, aber DISSAPEAR (1571)/(1573) ----
  *
  * Der Blinker schaltet `objekt+3` um -- dasselbe Byte, das `FUN_8c0f1bd8`
  * gleich danach abfragt, um `FUN_8c0f1d84` zu rufen. Kein Eintrag der
@@ -89,7 +89,7 @@
  * (FUN_8c05a510 Fall ','), Knoten Art 2, 50 Bilder, Arbeitsfeld 2,
  * `objekt+3` = 0. `FUN_8c0e683c` schaltet das Byte jedes dritte Bild um
  * (16 Mal in 50 Bildern), am Ende steht es wieder auf 0. Im Port noch nicht
- * gebaut: dort versteckt 0x2c das Objekt sofort.
+ *  (1573) gebaut, HH_DIE_SEQ_OLD=1 = sofort verstecken wie vorher.
  *
  * ================= Was dieser Port daraus macht =================
  *
@@ -111,7 +111,7 @@
 
 #define OBJ_TWEEN_ROTATE 0   /* FUN_8c0e6768, *knoten = 0 */
 #define OBJ_TWEEN_MOVE   1   /* FUN_8c0e67a8, *knoten = 1 */
-#define OBJ_TWEEN_BLINK  2   /* im ROM vorhanden, kein Erzeuger in der API */
+#define OBJ_TWEEN_BLINK  2   /* FUN_8c0e67e8 (DISSAPEAR, Ziel 6 Klasse 0), (1573) gebaut */
 
 /* Wie viele Spuren gleichzeitig laufen koennen. Die DC kennt keine Grenze
  * (Poolgroesse); gemessen am Korpus sind es je Level hoechstens 14. */

@@ -10501,6 +10501,7 @@ void asb_api185_probe(void);         /* (779) */
 static void asb_enemy_reset_home(AsbEnemySpawn *e);
 
 static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage);   /* (966) */
+static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o);   /* (1573) */
 static void asb_enemy_die(int idx, int variant)
 {
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
@@ -10510,7 +10511,28 @@ static void asb_enemy_die(int idx, int variant)
     int handle = ASB_ENEMY_HANDLE_BASE + idx;
     GameObject *o = asb_resolve_obj(e->object);
     const char *clip = NULL;
-    if (o) {
+    /* (1573) Ziel 6 = FUN_8c0648a4: nur Klasse 0 (ai+0x28 == 0) reiht LIFO
+     * DISSAPEAR, Deactivate, Fall_Down ein -- ausgefuehrt: der Sturzclip
+     * nach Schussrichtung (FUN_8c0de018), dann der Blinkknoten FUN_8c0e67e8
+     * (50 Bilder).  Port: die Verzoegerung des Knotens = die Cliptakte.
+     * Bosse (Klasse 1..6): nichts.  HH_DIE_SEQ_OLD=1 = alt (FALL-Name). */
+    static int die_old = -1;
+    if (die_old < 0) { const char *v = getenv("HH_DIE_SEQ_OLD"); die_old = (v && v[0] == '1'); }
+    char seqclip[24] = "";
+    if (o && !die_old && !variant) {
+        if (e->behaviour == 0 && !e->lying) {
+            int t = asb_enemy_fall_down_start(e, o);
+            o->anim_once = 1;
+            e->lying = 1;
+            obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, t > 0 ? t : 0, 50);
+            snprintf(seqclip, sizeof seqclip, "Sturz %d (%d Takte)", e->fall_clip, t);
+        } else if (e->behaviour == 0) {
+            obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
+            snprintf(seqclip, sizeof seqclip, "liegt schon");
+        } else snprintf(seqclip, sizeof seqclip, "Boss: keiner");
+        clip = seqclip;
+        hud_radar_set_enemy_alert(e->object, 0);
+    } else if (o) {
         const char *model = asb_named_res_ahf_path(e->res_handle);
         if (model) clip = objtype_find_clip_like_t(e->res_handle, model, "FALL");
         if (clip) { obj_play_anim(o, clip, 0); o->anim_once = 1; }
@@ -13202,7 +13224,12 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         if (!e->last_seen_valid) return 0;
         asb_enemy_walk_to(e, 3, queue, NULL, 0.0f, 0.0f);
         return -1;
-    case 0x2c: o->flags &= ~OBJ_FLAG_VISIBLE; return 0;                /* DISSAPEAR */
+    case 0x2c: {                                                       /* DISSAPEAR */
+        /* (1573) FUN_8c0e67e8: der Blinkknoten, 50 Bilder; vorher sofort weg */
+        const char *v = getenv("HH_DIE_SEQ_OLD");
+        if (!(v && v[0] == '1')) { obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50); return 0; }
+        o->flags &= ~OBJ_FLAG_VISIBLE; return 0;
+    }
     case 0x2d: asb_enemy_die(c->idx, 0); return 0;                     /* DIE */
     case 0x2e: e->fire_forever = 1; e->aim_at_player = 1; return -1;   /* FIRE FOREVER */
     case 0x33: e->walk_active = 0; e->fire_forever = 0; e->gun_attack_frames = 0; return 0;

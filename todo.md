@@ -76396,3 +76396,13 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Port:** `asb_enemy_focus_gait` schaltete den Fokus nur bei `fire_forever`/`ap_firing_run` und Sicht ein. Beim Strafe aus (1563) lief deshalb der Vorwärtsgang quer zur Bewegung.
 - **Gebaut:** neues Feld `gw_strafe`, das der Strafe-Zweig je Bild setzt; der Fokus gilt dann auch ohne Sicht. Schalter: `HH_GW_STRAFE_GAIT=0` = alt.
 - **Gemessen S28_30_HQ_4** (Sonde `HH_GW_FORCE_BLOCK=1`): neu 6 von 7 Spurzeilen Sektorclip 2 = LEFT (die erste vor dem Umschalten), passend zu Gierung − π/2. Alt: 7× Clip 0. Regression 11/15/27: err=0 (band 4/5 ist Lastrauschen, (1564)).
+
+## (1567) Ziel 24: Ankunft meldet Ereignis 0xb an das _AS-Skript, Greywolf ruft „GreywolfTaunt4“
+
+- **ROM:** FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) bei Ankunft in FUN_8c01d5bc. 0x8c151dec ist das „_AS“-Skript des Levels, Platz −1; im Port `asb_cue_target_script()`, vgl. acm_play.c (860).
+- **Skript:** S28_30_HQ_4_AS.ASB, Handler Ereignis 0xb (Instr. 968):
+  - arg1 == 1: zufälliger Ruf GreywolfTaunt1..3 über API[48](2).
+  - arg1 == 2: einmalig über Flagge (189, 10) API[359](3, „GreywolfTaunt4“), API[363](3, 1,0), API[353](3).
+- **Gebaut:** `asb_script_fire(asb_cue_target_script(), 0xb, 0, 2)` vor Goal_Completed. Schalter: `HH_GW_TAUNT_OLD=1` = alt.
+- **Gemessen** (Sonden wie (1560)): erste Ankunft → `prepare_stream_slot(3, 'GreywolfTaunt4')` → STREAMS/GREYWOLFTAUNT4.ADP, zweite Ankunft ohne Ruf (Flagge). Alt: kein Ruf. Regression 11/15/27: err=0.
+- **Offen:** Wer feuert 0xb mit arg1 == 1 (Taunt1..3)? Vermutlich ein anderes Greywolf-Ziel oder Unterziel, noch nicht gesucht.

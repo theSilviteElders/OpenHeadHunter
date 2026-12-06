@@ -15020,6 +15020,12 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         if (fx*fx + fz*fz < 900.0f) {
             asb_enemy_set_walk(e, o, 0);
             if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-final] enemy %d: Endpunkt erreicht (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+            /* (1567) FUN_8c0dc278(*0x8c151dec = the level's _AS script, 0xb, 0, 2):
+             * S28_30_HQ_4_AS.ASB's event-0xb handler, arg1 == 2, plays
+             * 'GreywolfTaunt4' once (flag 189,10).  HH_GW_TAUNT_OLD=1 = alt. */
+            static int tw_old = -1;
+            if (tw_old < 0) { const char *v = getenv("HH_GW_TAUNT_OLD"); tw_old = (v && v[0] == '1'); }
+            if (!tw_old) { asb_script_t *as = asb_cue_target_script(); if (as) asb_script_fire(as, 0xb, 0, 2); }
             enemy_directive_goal_completed(&e->dir);
             return;
         }

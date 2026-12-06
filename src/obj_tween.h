@@ -84,9 +84,12 @@
  *
  * Der Blinker schaltet `objekt+3` um -- dasselbe Byte, das `FUN_8c0f1bd8`
  * gleich danach abfragt, um `FUN_8c0f1d84` zu rufen. Kein Eintrag der
- * Skript-API legt so einen Knoten an; sein Erzeuger liegt woanders und ist
- * hier nicht gesucht worden. Die Konstante steht trotzdem im Kopf, damit der
- * naechste, der darauf stoesst, nicht wieder bei null anfaengt.
+ * Skript-API legt so einen Knoten an. (1571) Der Erzeuger ist gefunden:
+ * `FUN_8c0e67e8`, der Ausfuehrer des Gegner-Teilziels 0x2c DISSAPEAR
+ * (FUN_8c05a510 Fall ','), Knoten Art 2, 50 Bilder, Arbeitsfeld 2,
+ * `objekt+3` = 0. `FUN_8c0e683c` schaltet das Byte jedes dritte Bild um
+ * (16 Mal in 50 Bildern), am Ende steht es wieder auf 0. Im Port noch nicht
+ * gebaut: dort versteckt 0x2c das Objekt sofort.
  *
  * ================= Was dieser Port daraus macht =================
  *

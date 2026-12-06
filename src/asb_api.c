@@ -14920,7 +14920,27 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         if (e->gw_stage == 2) return;
         float a[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
         float b[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
-        if (!asb_enemy_sight_line(a, b) && d > 100.0f) return;   /* blocked: (strafe), no shot */
+        /* HH_GW_FORCE_BLOCK=1: PROBE, not ROM -- the weapon line counts as
+         * blocked, to exercise the strafe (1563) */
+        static int fb = -1;
+        if (fb < 0) { const char *v = getenv("HH_GW_FORCE_BLOCK"); fb = (v && v[0] == '1'); }
+        if ((fb || !asb_enemy_sight_line(a, b)) && d > 100.0f) {   /* blocked: strafe, no shot */
+            /* (1563) FUN_8c0fe930(ai, ai+0x74 - pi/2, 0.8): sideways at 0.8
+             * of the walk, the facing stays on the hero (the gait mixer
+             * picks the side clip).  HH_GW_STRAFE_OLD=1 = stand (1562). */
+            static int so = -1;
+            if (so < 0) { const char *v = getenv("HH_GW_STRAFE_OLD"); so = (v && v[0] == '1'); }
+            if (so) return;
+            float y = (e->yaw_init ? e->yaw_cur : tgt) - 1.5707964f;
+            float step = 0.8f * ENEMY_WALK_SPEED * dt;
+            o->pos[0] += -sinf(y) * step; o->pos[2] += -cosf(y) * step;
+            asb_enemy_set_walk(e, o, 1);
+            if (getenv("HH_GW_AP_TRACE")) {
+                static int c; if ((c++ % 30) == 0)
+                    fprintf(stderr, "[gw-kill] enemy %d: Waffenlinie blockiert, seitwaerts bei (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+            }
+            return;
+        }
         const PpfProfile *pp = e->dir.profile;
         float R = (pp && pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;
         float tol = (20.0f - d * 20.0f / R) * 0.01745329238f;

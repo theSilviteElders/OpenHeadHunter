@@ -76491,3 +76491,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - FUN_8c0e692e-Feinheit `frames == 0`, siehe Kopf von obj_tween.c.
 - **Nicht gemacht:** Refshots. Die zehn Referenzbilder zeigen keinen Tod, die Änderung greift nur im Todesweg.
 - **Offen:** Teilziel 0x2d DIE (FUN_8c0e20e0) und die Variante 0x29 (Stealth_Attacked) laufen weiter über den alten Weg. Ob sie im ROM dieselbe Folge einreihen, ist nicht gelesen.
+
+## (1574) Stealth_Attacked (Teilziel 0x29) nach dem ROM: Clip 38, Tod erst nach dessen Ende, dann Blinken (`HH_STEALTH_SEQ_OLD`)
+
+- **ROM FUN_8c0df116:**
+  - Bei Zustand enemy+0xd ≠ 0x16: FUN_8c0fb460(ai, 0x26, 3, 3, 2, …), AAD-Clip 38, dann Zustand 0x16.
+  - Sobald ai+0x12c ≠ 0 (Clip zu Ende): Zustand 5, *enemy = 0, Ereignis 0x10 (arg 1) an alle Skripte, `_DAT_8c2388e0`++, Blinkknoten FUN_8c0e67e8 (50 Bilder, vgl. (1571)).
+  - Profile: 87 Zeilen `8 41, 0`.
+- **Port vorher:** Sofort `asb_enemy_die(., 1)` mit dem ersten FALL-Clip. Tod und Ereignis 0x10 kamen also um die Cliplänge zu früh, kein Blinken.
+- **Gebaut:**
+  - 0x29 spielt Clip 38 und zählt `stealth_wait` herunter, im Gegner-Takt vor `asb_enemy_aim_tick`. Bei 0 folgt `asb_enemy_die(., 1)`.
+  - Diese Variante legt dort den Blinkknoten an und lässt den Clip stehen.
+- **Gemessen** (Index 15, `HH_HERO_STEALTH_TEST=900 HH_STEALTH_BEHIND=0`):
+  - Neu: „Clip 38 (103 Takte)“. Laufender Clip ist durchgehend `NORMAL_STEALTH_ATTACKED` (Bild 930…1080, Spur `HH_ENEMY_POS_EVERY=30`), dann Tod, Blinken, „fertig … (unsichtbar)“.
+  - Alt: sofort Tod mit `NORMAL_FALL1.AOA`.
+  - Regression 11/15/27: err=0.
+- **Offen:**
+  - Teilziel 0x2d DIE (FUN_8c0df278) nicht gelesen. Es kommt in keinem Profil vor (keine Zeile `8 45`).
+  - Die Flags 3, 3, 2 von FUN_8c0fb460 (Blende/Schleife) sind nicht nachgebildet, der Port spielt den Clip einmal.

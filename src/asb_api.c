@@ -9975,6 +9975,7 @@ typedef struct {
     int   dodge_ticks;          /* (938) Rest des Ausweichclips (KI-Takte) */
     float dodge_step[2];        /* (938) XZ-Verschiebung je KI-Takt */
     int   lying;                /* (941) liegt nach Fall_Down: kein Rueckfall auf den Ruheclip */
+    int   stealth_wait;         /* (1574) Takte bis zum Tod nach Clip 38 (Zustand 0x16) */
     float shot_dir[3];          /* (946) +0x4bc4: Flugrichtung des letzten Betaeubungsschusses */
     int   shot_dir_valid;
     int   fall_heavy;           /* (946) +0x4c58: 1 nach einer Explosion (0x8c05b7b8), 0 sonst */
@@ -10502,6 +10503,13 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e);
 
 static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage);   /* (966) */
 static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o);   /* (1573) */
+/* (1574) HH_STEALTH_SEQ_OLD=1 = alt: 0x29 toetet sofort mit FALL-Clip */
+static int asb_stealth_seq_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_STEALTH_SEQ_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
 static void asb_enemy_die(int idx, int variant)
 {
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
@@ -10531,6 +10539,11 @@ static void asb_enemy_die(int idx, int variant)
             snprintf(seqclip, sizeof seqclip, "liegt schon");
         } else snprintf(seqclip, sizeof seqclip, "Boss: keiner");
         clip = seqclip;
+        hud_radar_set_enemy_alert(e->object, 0);
+    } else if (o && variant && asb_stealth_seq_on()) {
+        /* (1574) FUN_8c0df116: Clip 38 ist schon gelaufen; Blinken folgt */
+        obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
+        clip = "Clip 38 (gelaufen), Blinken";
         hud_radar_set_enemy_alert(e->object, 0);
     } else if (o) {
         const char *model = asb_named_res_ahf_path(e->res_handle);
@@ -13215,7 +13228,20 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         if (t > 0) return t;
         asb_enemy_play_like(e, o, "SHOT_FRONT", 1); return 30;
     }
-    case 0x29: asb_enemy_die(c->idx, 1); return 0;                     /* Stealth Attacked */
+    case 0x29: {                                                       /* Stealth Attacked */
+        /* (1574) FUN_8c0df116: Zustand != 0x16 -> FUN_8c0fb460(ai, 0x26 ..)
+         * = AAD-Clip 38, Zustand 0x16; sobald ai+0x12c (Clip zu Ende):
+         * Zustand 5, Ereignis 0x10 (arg 1), Abschusszaehler, Blinkknoten
+         * FUN_8c0e67e8.  Port: Takte zaehlen, dann asb_enemy_die(., 1). */
+        if (!asb_stealth_seq_on() || e->dead) { asb_enemy_die(c->idx, 1); return 0; }
+        if (e->stealth_wait > 0) return e->stealth_wait;
+        asb_enemy_set_walk(e, o, 0); e->walk_active = 0;
+        int t = asb_enemy_play_index(e, o, 38);
+        o->anim_once = 1;
+        e->stealth_wait = t > 0 ? t : 1;
+        fprintf(stderr, "[asb] enemy %d Stealth_Attacked: Clip 38 (%d Takte), Tod danach\n", c->idx, t);
+        return e->stealth_wait;
+    }
     case 0x2a:                                 /* (935) Set Guard Pos here: 0x8c05adde */
         memcpy(e->guard_pos, o->pos, sizeof e->guard_pos);
         e->guard_yaw = o->rot[1];
@@ -15597,6 +15623,10 @@ void asb_enemy_tick(void)
                         o->pos[0], o->pos[1], o->pos[2], o->rot[1], o->blend_alpha, o->anim ? o->anim->clip_count : 0,
                         (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "-",
                         asb_enemy_gait_speed(o));
+        }
+        if (e->stealth_wait > 0 && !e->dead) {           /* (1574) Zustand 0x16 */
+            e->stealth_wait -= asb_ai_ticks();
+            if (e->stealth_wait <= 0) { e->stealth_wait = 0; asb_enemy_die(i, 1); }
         }
         asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
         if (!e->sees_player && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */

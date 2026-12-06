@@ -76414,3 +76414,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Dazu sofort FUN_8c0dc278(_AS, 0xb, 0, 1): Handler-Zweig arg1 == 1 im S28_30_HQ_4_AS.ASB, ein Zufallsruf GreywolfTaunt1..3 über API[48](2). Das ist die zweite und letzte Aufrufstelle von Ereignis 0xb, siehe (1567).
 - **Bau:** fertig als `.claude/work/falldown_1568.patch` (`HH_GW_FALL_OLD`, Spur `[gw-fall]`), aber **nicht eingespielt**. Die Sonde `HH_POST_ENEMY=1500:0:16512` (128|16384) löst nicht Block `Greywolf_BadHealthHitcounter` aus, sondern wieder FeelingBad/Ziel 24. Der Block verlangt zusätzlich ein laufendes Ziel aus 22/20/21 (Bedingungsfeld `22 | 20 | 21`).
 - **Nächster Schritt:** Bit 128 posten, während Ziel 22 läuft (ohne Blindsonde, nach Sicht), oder Greywolf per Schaden bis zur BadHealth-Schwelle treiben. Dann den Patch einspielen und messen.
+
+## (1569) Ziel 26 Greywolf_Falldown gebaut (Patch aus (1568)) und gemessen; Auslösung über Treffer von HINTEN
+
+- **Warum (1568) nicht auslöste:**
+  - Die Hitcounter-Bits 0x80 (Treffer ≥ Tag 9), 0x4000 (hp ≤ 25 %) und 0x10000 (Treffer > 90° gegen den Blick) rechnet der Wahrnehmungsscan jedes Bild neu; ein gepostetes Bit hält nicht.
+  - `HH_BLIND_FROM` kehrt vor diesem Teil des Scans zurück.
+  - Ziel 26 steht nur in den Blöcken mit **0x10000**. Ohne Trefferrichtung wählte der Port richtig die Variante `128 | 16384`, die direkt mit Ziel 24 beginnt.
+  - Gegengeprüft mit vorübergehender Messzeile in `run_sequence`: Der Zielschritt läuft im selben Takt wie `8 55`, Warteschlangen frei.
+- **Sonde** `HH_ENEMY_HURT_AT=<Bild>:<Gegner>:<hp>:<Treffer>[:<hinten>]` (nicht ROM): setzt einmalig hp und Trefferzahl. Mit hinten = 1 kommt die Trefferrichtung von hinten dazu (−Blick, Differenz π).
+- **Gemessen** (`HH_ENEMY_HURT_AT=1150:0:60:5:1`):
+  - Wander → Block BadHealthHitcounter (0x80|0x4000|0x10000) → `8 55` → Ziel 26.
+  - Ziel 26: `prepare_stream_slot(3, 'GreywolfTaunt1')` (Zufall aus 1–3 über Ereignis 0xb arg1 = 1), Sturzclip 7 (34 Takte) mit Schussbit aus, dann Bit an, erledigt, weiter mit Ziel 24.
+  - Alt (`HH_GW_FALL_OLD=1`): bleibt in Ziel 26.
+  - Regression 11/15/27: err=0.
+- **Damit haben alle Greywolf-Ziele des cd1-Profils (20–24, 26, 27) einen gemessenen ROM-Zweig.**

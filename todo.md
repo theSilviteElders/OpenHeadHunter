@@ -76322,3 +76322,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Alt: steht bei (−10768, −812) in Ziel 24.
   - Regression 11/15/27: err=0.
 - **Eigener Fehler, behoben:** Der erste Schalter prüfte `!getenv(...)`, sodass `HH_GW_FINAL_OLD=0` den neuen Zweig abschaltete. Jetzt die übliche Form `v[0] == '1'`.
+
+## (1561) Ziel 23 Greywolf_FinalPos gebaut (FUN_8c01d498): feste Schussfolge auf drei Punkte
+
+- **ROM (roh):**
+  - Je Handlerlauf ein Eintrag der Bytetabelle 0x8c147c38 = `01 01 02 00 00 02 00 ff`. Der Index ist der GLOBALE Zähler 0x8c147c40 (nachinkrementiert).
+  - Eintrag 0/1/2: LIFO Fire (FUN_8c0e0820) + Turn_Towards (FUN_8c0e0ae0) auf einen der drei Punkte. Ausgeführt wird also erst Drehen, dann Schießen.
+    - P0 (−10877,2; 1623,4; 113,7) @0x8c01d528
+    - P1 (−9988,9; 1623,4; −597,5) @0x8c01d5a0
+    - P2 (−9116,4; 1623,4; −774,8) @0x8c01d5ac/0x8c01d5a4/0x8c01d5b0
+  - Sonst: Wait 30 (FUN_8c0e0e00(e, 0, 30)) und Zähler = 0.
+  - Vorab: ai+0x314 = ai+0x31c = 0, +0x44 = 0.
+  - Nicht nachgebaut: Zweig enemy+0xd == 10 → 11 bei ai+0x328 == 0.
+- **Gebaut:** Zweig für Ziel 23 mit `asb_enemy_fire_delay_wait`, `asb_enemy_shoot` und `asb_ap_fire_ticks` je Schuss. Die Drehung ist sofort (Turn_Towards nicht als Drehfilter). Schalter: `HH_GW_FINALPOS_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
+- **Gemessen S28_30_HQ_4** (Sonden wie (1560)): nach Ziel 24 am Endpunkt (−11389, −800) Schüsse in Tabellenfolge P1, P1, P2, P0, P0, P2, P0, Wait 30, von vorn. Verteilung über den Lauf 117 : 78 : 78 = 3 : 2 : 2, 38 Wartezyklen. Alt: er steht. Regression 11/15/27: err=0.
+- **Damit sind die Greywolf-Ziele 20, 23, 24 und 27 gebaut.** Offen: Ziel 22 Greywolf_KillHero (FUN_8c01d0f4, 279 Zeilen) und das Ereignis FUN_8c0dc278(…, 0xb, 0, 2) aus Ziel 24.

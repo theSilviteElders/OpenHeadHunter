@@ -12395,6 +12395,23 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     {
         static int on = -1;
         if (on < 0) { const char *he = getenv("HH_HEALTH_BITS"); on = !(he && he[0] == '0'); }
+        {   /* HH_ENEMY_HURT_AT=<frame>:<enemy>:<hp>:<hits>[:<behind>]: PROBE, not
+             * ROM -- once, from that frame, the enemy's hp and hit count, and
+             * with behind=1 a hit direction from behind (bit 0x10000), to reach
+             * Greywolf's BadHealth/Hitcounter blocks headless (1569) */
+            static int hf = -2, he_i, he_hits, he_back, done; static float he_hp;
+            if (hf == -2) { const char *v = getenv("HH_ENEMY_HURT_AT"); hf = -1; he_back = 0;
+                if (v && sscanf(v, "%d:%d:%f:%d:%d", &hf, &he_i, &he_hp, &he_hits, &he_back) < 4) hf = -1; }
+            if (hf >= 0 && !done && i == he_i && (int)kmyGetFrameCount() >= hf) {
+                done = 1; e->hp = he_hp; e->hit_count = he_hits;
+                if (he_back) {   /* -forward: yaw_for_direction(...) - rot[1] = pi */
+                    e->hit_dir[0] = sinf(o->rot[1]); e->hit_dir[1] = 0.0f; e->hit_dir[2] = cosf(o->rot[1]);
+                    e->hit_dir_valid = 1;
+                }
+                fprintf(stderr, "[probe] enemy %d: hp %.1f, Treffer %d%s (HH_ENEMY_HURT_AT)\n", i, he_hp, he_hits,
+                        he_back ? ", von hinten" : "");
+            }
+        }
         if (on) {
             if (e->hit_count >= pp->hits_before_react) {
                 uint32_t hb = 0x80u;
@@ -14925,6 +14942,33 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         e->gw_ticks = len > 0 ? len : 30;
         if (getenv("HH_GW_AP_TRACE"))
             fprintf(stderr, "[ramirez] enemy %d: Holdground Zufall %d -> Clip %d, %d Takte\n", i, r, clip, len);
+        return;
+    }
+    /* (1568) Greywolf_Falldown 0x1a = FUN_8c01d770: LIFO Goal_Completed,
+     * 0x36 (shot bit on, FUN_8c0e2408), Play_Other_Anim 7 (FUN_8c0e15b0),
+     * 0x35 (shot bit off, FUN_8c0e247c) -- run as: bit off, clip 7, bit on,
+     * done -- and at once FUN_8c0dc278(_AS, 0xb, 0, 1): the random taunt.
+     * HH_GW_FALL_OLD=1 = alt. */
+    static int gf_old = -1;
+    if (gf_old < 0) { const char *v = getenv("HH_GW_FALL_OLD"); gf_old = (v && v[0] == '1'); }
+    if (goal == 26 && !gf_old) {
+        asb_enemy_set_walk(e, o, 0);
+        if (e->gw_stage == 0) {
+            if (o->aob_model) o->aob_model->col_flags &= ~0x1000u;          /* 0x35 */
+            int len = asb_enemy_play_index(e, o, 7);
+            e->gw_ticks = len > 0 ? len : 1; e->gw_stage = 1;
+            asb_script_t *as = asb_cue_target_script(); if (as) asb_script_fire(as, 0xb, 0, 1);
+            if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-fall] enemy %d: Sturzclip 7, %d Takte, Schussbit aus\n", i, len);
+            return;
+        }
+        if (e->gw_stage == 1) {
+            e->gw_ticks -= asb_ai_ticks();
+            if (e->gw_ticks > 0) return;
+            if (o->aob_model) o->aob_model->col_flags |= 0x1000u;           /* 0x36 */
+            e->gw_stage = 2;
+            if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-fall] enemy %d: Clip zu Ende, Schussbit an, Ziel erledigt\n", i);
+            enemy_directive_goal_completed(&e->dir);
+        }
         return;
     }
     static int gw_kill_old = -1;

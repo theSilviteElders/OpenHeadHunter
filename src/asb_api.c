@@ -10042,6 +10042,7 @@ typedef struct {
     int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
     int   wander;                 /* (1548) goal 20: random walk on the path graph */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
+    int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
     float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
     int   hit_window_frames;
     int   hit_window_count;
@@ -13247,7 +13248,7 @@ static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int c
     c->e->dodge_state = 0; c->e->dodge_ticks = 0;
     if (goal != 7 && goal != 43 && goal != 8) c->e->lying = 0;   /* (941) unterbrochen: aufstehen lassen */
     c->e->g2_rolled = 0; c->e->throw_ticks = 0;                   /* (942) */
-    c->e->gw_ap = -1; c->e->gw_stage = 0;                         /* (1557) */
+    c->e->gw_ap = -1; c->e->gw_stage = 0; c->e->gw_ticks = 0;     /* (1557)/(1560) */
     c->e->flee_node = -1;                                         /* (943) */
     /* (936) Ziel 18 Find_hero_lose_interest (FUN_8c0650ec): Play_Other_Anim
      * 49 (SHAKE_SHOULDERS), Synchronize, Halt, UnReady_Weapon -- dann steht er. */
@@ -14536,6 +14537,25 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
 static int asb_ap_count(void);              /* (1557) */
 static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[3], float tol, float speed, float dt);
 static const float *asb_ap_pos(int k);
+/* (1560) The ROM pair "LIFO Go_To, Get_To" (960): Get_To walks the graph
+ * (FUN_8c0dd57c, done within tol or at its time limit), then Go_To walks
+ * STRAIGHT (subgoal executor case 0, 0x8c05a622 -> FUN_8c01dae6), done
+ * within tol or at its limit.  Returns 1 when both are done. */
+static int asb_enemy_get_then_go(AsbEnemySpawn *e, GameObject *o, const float A[3],
+                                 float tol_get, float spd_get, int cap_get,
+                                 float tol_go, float spd_go, int cap_go, float dt)
+{
+    e->gw_ticks += asb_ai_ticks();
+    if (e->gw_stage == 0) {
+        int r = asb_enemy_walk_nav(e, o, A, tol_get, spd_get, dt);
+        if (r != 0 || e->gw_ticks > cap_get) { e->gw_stage = 1; e->gw_ticks = 0; }
+        return 0;
+    }
+    int r = asb_enemy_step_towards(e, o, A, tol_go, spd_go, 0, dt);
+    if (r != 0 || e->gw_ticks > cap_go) { asb_enemy_set_walk(e, o, 0); e->gw_stage = 0; e->gw_ticks = 0; return 1; }
+    return 0;
+}
+
 static void asb_enemy_gw_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, const GameObject *pl, float dt)
 {
     if (e->gw_ap < 0) {
@@ -14557,14 +14577,11 @@ static void asb_enemy_gw_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, const G
                     asb_ap_count(), asb_ap_pos(best)[0], asb_ap_pos(best)[1], asb_ap_pos(best)[2], bd);
     }
     const float *A = asb_ap_pos(e->gw_ap);
-    if (e->gw_stage == 0) {                                   /* Get_To 2.0, 70 */
-        e->run = 1;
-        if (asb_enemy_walk_nav(e, o, A, 70.0f, ENEMY_WALK_SPEED * 1.55f, dt) != 0) e->gw_stage = 1;
-        return;
-    }
-    e->run = 0;                                               /* Go_To 1.0, 40 */
-    if (asb_enemy_walk_nav(e, o, A, 40.0f, ENEMY_WALK_SPEED, dt) != 0) {
-        asb_enemy_set_walk(e, o, 0);
+    /* Get_To 2.0 / 70 / 99999, then Go_To 1.0 / 40 / 99999 (the ROM's own
+     * limits: at a goal node 99 short he waits out 99999 -- (1558)) */
+    e->run = (e->gw_stage == 0);
+    if (asb_enemy_get_then_go(e, o, A, 70.0f, ENEMY_WALK_SPEED * 1.55f, 99999,
+                              40.0f, ENEMY_WALK_SPEED, 99999, dt)) {
         if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-ap] enemy %d: am ActionPoint %d, Ziel erledigt\n", i, e->gw_ap);
         e->gw_ap = -1;
         enemy_directive_goal_completed(&e->dir);
@@ -14865,6 +14882,31 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * tolerance 70), Go_To(point, 1.0, 40), Goal_Completed; time 99999.
      * The port had no branch: Greywolf stood.  HH_GW_AP_OLD=1 = alt. */
     if (goal == 27 && asb_gw_ap_on()) { asb_enemy_gw_ap_tick(i, e, o, pl, dt); return; }
+    /* (1560) Greywolf_WalkToFinalPos 0x18 = FUN_8c01d5bc: done once the xz
+     * distance^2 (FUN_8c011574) to (-11415, 1626, -810) is below 900.0, i.e.
+     * within 30; else look at the hero (+0x54 = 0x8c14b0d0) and Get_To /
+     * Go_To the point at speed 1.0 (time 999).  Not ported: the
+     * FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) call on arrival.
+     * HH_GW_FINAL_OLD=1 = alt. */
+    static int gw_final_old = -1;
+    if (gw_final_old < 0) { const char *v = getenv("HH_GW_FINAL_OLD"); gw_final_old = (v && v[0] == '1'); }
+    if (goal == 24 && asb_gw_ap_on() && !gw_final_old) {
+        static const float FP[3] = { -11415.0f, 1626.0f, -810.0f };
+        float fx = FP[0] - o->pos[0], fz = FP[2] - o->pos[2];
+        if (fx*fx + fz*fz < 900.0f) {
+            asb_enemy_set_walk(e, o, 0);
+            if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-final] enemy %d: Endpunkt erreicht (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+            enemy_directive_goal_completed(&e->dir);
+            return;
+        }
+        e->run = 0;
+        /* Get_To / Go_To at 1.0, time 999 each (FUN_8c01d5bc); the handler
+         * re-runs once both are done and checks the 30 again */
+        if (asb_enemy_get_then_go(e, o, FP, 30.0f, ENEMY_WALK_SPEED, 999, 30.0f, ENEMY_WALK_SPEED, 999, dt)
+            && getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[gw-final] enemy %d: Get_To+Go_To durch, bei (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+        return;
+    }
     e->wander = 0;
     if (goal == 1 && asb_findhero_on() && fh_pool()) { asb_enemy_findhero_tick(i, e, o, pl, dt); return; }
     switch (goal) {

@@ -76302,3 +76302,23 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Sonst: +0x44 = 2, Blickziel +0x54 = 0x8c14b0d0, LIFO Go_To und Get_To zum Punkt (Tempo 1,0, Frist 999).
   - Nur im Block `GreywolfFeelingBad` (Bit 16384), danach Ziel 23 FinalPos (FUN_8c01d498).
   - **Nicht gebaut:** Den Block auslösen und messen schaffte ich headless in der Zeit nicht. Nächster Schritt: FUN_8c0dc278 mit Ereignis 0xb deuten, Ziel 23 lesen, dann beide mit Schalter bauen.
+
+## (1560) Ziel 24 Greywolf_WalkToFinalPos gebaut; Get_To (Graph) + Go_To (gerade) mit den ROM-Fristen für 24 und 27
+
+- **Ziel 24** (FUN_8c01d5bc, gelesen in (1559)):
+  - Fertig bei xz-Abstand² < 900 zu (−11415, 1626, −810).
+  - Sonst LIFO Go_To und Get_To mit Tempo 1,0 und Frist 999.
+  - Nicht nachgebaut: FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) bei Ankunft.
+  - Schalter: `HH_GW_FINAL_OLD=1` = alt.
+- **Gemeinsamer Helfer** `asb_enemy_get_then_go`, nach (960):
+  - Get_To läuft über den Graphen (`asb_enemy_walk_nav`) und ist fertig innerhalb der Toleranz oder an seiner Zeitgrenze.
+  - Danach Go_To GERADE (`asb_enemy_step_towards`, Fall 0 des Ausführers 0x8c05a622), ebenso fertig an Toleranz oder Frist.
+  - Ziel 27 nutzt ihn jetzt auch: Get_To 2,0/70/99999, Go_To 1,0/40/99999. Am Zielknoten 99 vor dem Punkt wartet er also die Frist ab, wie in (1558).
+- **Gemessen S28_30_HQ_4** (`HH_BLIND_FROM=1 HH_POST_ENEMY=1500:0:16384`, Block GreywolfFeelingBad):
+  1. Wander bis (−10899, −777).
+  2. Ziel 24 über den Graphen bis Zielknoten 17 bei (−11098, −702), dort 16 Spurzeilen ≈ 999 Takte Frist.
+  3. Gerade weiter bis (−11389, −800), 28 vom Punkt: „Endpunkt erreicht“.
+  4. Ziel 23 FinalPos beginnt (noch ohne Zweig, er steht).
+  - Alt: steht bei (−10768, −812) in Ziel 24.
+  - Regression 11/15/27: err=0.
+- **Eigener Fehler, behoben:** Der erste Schalter prüfte `!getenv(...)`, sodass `HH_GW_FINAL_OLD=0` den neuen Zweig abschaltete. Jetzt die übliche Form `v[0] == '1'`.

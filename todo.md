@@ -76337,3 +76337,24 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gebaut:** Zweig für Ziel 23 mit `asb_enemy_fire_delay_wait`, `asb_enemy_shoot` und `asb_ap_fire_ticks` je Schuss. Die Drehung ist sofort (Turn_Towards nicht als Drehfilter). Schalter: `HH_GW_FINALPOS_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
 - **Gemessen S28_30_HQ_4** (Sonden wie (1560)): nach Ziel 24 am Endpunkt (−11389, −800) Schüsse in Tabellenfolge P1, P1, P2, P0, P0, P2, P0, Wait 30, von vorn. Verteilung über den Lauf 117 : 78 : 78 = 3 : 2 : 2, 38 Wartezyklen. Alt: er steht. Regression 11/15/27: err=0.
 - **Damit sind die Greywolf-Ziele 20, 23, 24 und 27 gebaut.** Offen: Ziel 22 Greywolf_KillHero (FUN_8c01d0f4, 279 Zeilen) und das Ereignis FUN_8c0dc278(…, 0xb, 0, 2) aus Ziel 24.
+
+## (1562) Ziel 22 Greywolf_KillHero gebaut (FUN_8c01d0f4): zielen, EIN Schuss bei Winkeltoleranz (20 − 20 d/R)°, dann erledigt
+
+- **ROM (roh, 0x8c01d0f4..0x8c01d498), je Takt:**
+  - **Waffenlinie:** FUN_8c04769a(*0x8c148ce0, Knoten ai+0x1c8 → Held, Maske 0x1000).
+    - Blockiert und FUN_8c011542-Abstand > 100,0 (@0x8c01d298): Strafe FUN_8c0fe930(ai, ai+0x74 + (−π/2) @0x8c01d2a0, 0,8 @0x8c01d29c), kein Schuss.
+    - Frei: ai+0x31c = ai+0x314 = 0 (stehen).
+  - **Zielen:** Zustand enemy+0xd ≠ 10 → ai+0x318 = FUN_8c01dd0e(Lage, Held 0x8c14b0d0, 0).
+  - **Schuss:** Bei ai+0xbc ≥ 1 und erlaubtem Schuss gilt Toleranz = (20 − 20·d / enemy+0x4cb4)·0,0175 rad (d = FUN_8c011526, enemy+0x4cb4 = R = Tag 11). Ist |ai+0x74 − ai+0x318| < Toleranz → ai+0x328 = 1 (Feueranforderung), Zustand 10.
+  - **Ende:** Zustand 10 und ai+0x328 = 0 (Schuss verbraucht) → Zustand 11, Goal_Completed (FUN_8c0e13e4).
+  - 0x8c189e8c..0x8c189ec8 bekommen Kopien der Strahlpunkte, vermutlich Debuglinien.
+- **Port:** Ziel 22 hatte keinen Zweig, Greywolf stand 90 Bilder.
+- **Gebaut:**
+  - Blickziel Held (`o->rot[1]`, der Drehfilter dreht).
+  - Waffenlinie über `asb_enemy_sight_line` (+120 beidseits).
+  - Toleranz mit R = `sight_range`.
+  - Ein Schuss über `asb_enemy_fire_delay_wait`/`asb_enemy_shoot`, nach `asb_ap_fire_ticks` Goal_Completed.
+  - Schalter: `HH_GW_KILL_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
+  - **Nicht nachgebaut:** der Strafe-Schritt (bei blockierter Linie steht er nur) und die Sperre ai+0xbc.
+- **Gemessen S28_30_HQ_4:** d 1191, R 10000, Toleranz 17,6°. Er dreht von 161° Fehler ein, feuert einen Schuss (−10090, 1646, −620) → Jack, dann Ziel 27. Alt: kein Schuss, 90 Bilder stehen. Regression 11/15/27: err=0.
+- **Damit sind alle Greywolf-Ziele des cd1-Profils (20–24, 27) ROM-belegt.** Offen: Strafe in 22, Ereignis FUN_8c0dc278(…, 0xb, …) in 24, Zustandszweige enemy+0xd 10/11.

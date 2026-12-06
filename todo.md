@@ -76406,3 +76406,11 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gebaut:** `asb_script_fire(asb_cue_target_script(), 0xb, 0, 2)` vor Goal_Completed. Schalter: `HH_GW_TAUNT_OLD=1` = alt.
 - **Gemessen** (Sonden wie (1560)): erste Ankunft → `prepare_stream_slot(3, 'GreywolfTaunt4')` → STREAMS/GREYWOLFTAUNT4.ADP, zweite Ankunft ohne Ruf (Flagge). Alt: kein Ruf. Regression 11/15/27: err=0.
 - **Offen:** Wer feuert 0xb mit arg1 == 1 (Taunt1..3)? Vermutlich ein anderes Greywolf-Ziel oder Unterziel, noch nicht gesucht.
+
+## (1568) Befund Ziel 26 Greywolf_Falldown (FUN_8c01d770): Schussbit aus, Sturzclip 7, Schussbit an + zufälliger Ruf; Bau zurückgestellt
+
+- **ROM:** LIFO Goal_Completed (FUN_8c0e13e4), 0x36 (FUN_8c0e2408), Play_Other_Anim 7 (FUN_8c0e15b0(e, 0, 7, …)), 0x35 (FUN_8c0e247c).
+  - Ausgeführt wird: Schussbit 0x1000 aus, Clip 7, Schussbit an, erledigt. Das ist die Klammer aus (1546).
+  - Dazu sofort FUN_8c0dc278(_AS, 0xb, 0, 1): Handler-Zweig arg1 == 1 im S28_30_HQ_4_AS.ASB, ein Zufallsruf GreywolfTaunt1..3 über API[48](2). Das ist die zweite und letzte Aufrufstelle von Ereignis 0xb, siehe (1567).
+- **Bau:** fertig als `.claude/work/falldown_1568.patch` (`HH_GW_FALL_OLD`, Spur `[gw-fall]`), aber **nicht eingespielt**. Die Sonde `HH_POST_ENEMY=1500:0:16512` (128|16384) löst nicht Block `Greywolf_BadHealthHitcounter` aus, sondern wieder FeelingBad/Ziel 24. Der Block verlangt zusätzlich ein laufendes Ziel aus 22/20/21 (Bedingungsfeld `22 | 20 | 21`).
+- **Nächster Schritt:** Bit 128 posten, während Ziel 22 läuft (ohne Blindsonde, nach Sicht), oder Greywolf per Schaden bis zur BadHealth-Schwelle treiben. Dann den Patch einspielen und messen.

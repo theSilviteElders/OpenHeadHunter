@@ -76358,3 +76358,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **Nicht nachgebaut:** der Strafe-Schritt (bei blockierter Linie steht er nur) und die Sperre ai+0xbc.
 - **Gemessen S28_30_HQ_4:** d 1191, R 10000, Toleranz 17,6°. Er dreht von 161° Fehler ein, feuert einen Schuss (−10090, 1646, −620) → Jack, dann Ziel 27. Alt: kein Schuss, 90 Bilder stehen. Regression 11/15/27: err=0.
 - **Damit sind alle Greywolf-Ziele des cd1-Profils (20–24, 27) ROM-belegt.** Offen: Strafe in 22, Ereignis FUN_8c0dc278(…, 0xb, …) in 24, Zustandszweige enemy+0xd 10/11.
+
+## (1563) Ziel 22: Strafe bei blockierter Waffenlinie (FUN_8c0fe930, Gierung − π/2, Tempo 0,8)
+
+- **Nachtrag zu (1562):** Ist die Waffenlinie blockiert und der Held > 100 entfernt, geht Greywolf seitwärts: Richtung = aktuelle Gierung − π/2 (gleich in Port- und DC-Gierung, da sie sich nur um π unterscheiden), Tempo 0,8 × `ENEMY_WALK_SPEED`. Der Blick bleibt beim Helden, die Wand begrenzt der Gegner-Sweep je Takt (1554).
+  - Schalter: `HH_GW_STRAFE_OLD=1` = stehen (Stand 1562).
+  - Sonde `HH_GW_FORCE_BLOCK=1` (nicht ROM): Linie gilt als blockiert.
+- **Gemessen S28_30_HQ_4:**
+  - Mit Sonde: von (−10089, −622) über (−10051, −626), (−10044, −570) nach (−10037, −515), ~55 je 30 Aufrufe (Soll 0,8·140/2 = 56), quer zu Jack (+x). Alt: steht bei (−10090, −620).
+  - Ohne Sonde ist die Linie in diesem Lauf frei: Zweig unbenutzt, ein Schuss wie (1562).
+  - Regression 11/15/27: err=0.
+- **Offen:** ob der Gangmischer hier den Seitwärtsclip wählt. `asb_enemy_focus_gait` verlangt `fire_forever`/`ap_firing_run`; sonst läuft der Vorwärtsgang quer.

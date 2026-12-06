@@ -14979,6 +14979,17 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         float d = sqrtf(dx*dx + dy*dy + dz*dz);
         float tgt = obj_yaw_for_direction(dx, dz);
         o->rot[1] = tgt;                                       /* ai+0x318 */
+        /* (1570) 0x8c01d472: every tick ai+0x320 = 1 -> the class-1 weapon
+         * module FUN_8c06b818 (0x8c06b892) springs ai+0xbc to 1.0 with
+         * FUN_8c069ee0(1.0, 0.2, 1.0): up in 5 ticks.  The shot needs
+         * ai+0xbc >= 1.0 (0x8c01d2fe..306).  HH_GW_AIM_OLD=1 = alt. */
+        static int gaim_old = -1;
+        if (gaim_old < 0) { const char *v = getenv("HH_GW_AIM_OLD"); gaim_old = (v && v[0] == '1'); }
+        if (!gaim_old) {
+            e->target_latch = 1;
+            e->aim_up += 0.2f * (float)asb_ai_ticks();
+            if (e->aim_up > 1.0f) e->aim_up = 1.0f;
+        }
         if (e->gw_stage == 1) {                                /* state 10: the shot runs */
             e->gw_ticks -= asb_ai_ticks();
             if (e->gw_ticks <= 0) { e->gw_stage = 2; enemy_directive_goal_completed(&e->dir); }
@@ -15019,8 +15030,10 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 fprintf(stderr, "[gw-kill] enemy %d: d %.0f R %.0f Toleranz %.1f Grad, Fehler %.1f Grad\n", i, d, R,
                         tol * 57.29578f, err * 57.29578f);
         }
+        if (!gaim_old && e->aim_up < 1.0f) return;             /* (1570) still raising */
         if (!(err < tol)) return;
         if (asb_enemy_fire_delay_wait(e)) return;
+        if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-kill] enemy %d: Schuss, Zielhaltung %.2f\n", i, e->aim_up);
         float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
         asb_enemy_shoot(i, e, o, at, "the player (KillHero)");
         e->gw_stage = 1; e->gw_ticks = asb_ap_fire_ticks(e);

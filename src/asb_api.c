@@ -14904,6 +14904,23 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * >= 1; state 10 with the request used -> Goal_Completed.  Not ported:
      * the strafe step (he stands, no shot) and the ai+0xbc gate.
      * HH_GW_KILL_OLD=1 = alt. */
+    /* (1565) Ramirez_Holdground 0x1c = FUN_8c01faec: whenever the clip has
+     * ended (ai+0x12c != 0, (1399)), FUN_8c0b6cc4(0,4): 0..2 -> clip 0xb,
+     * 3/4 -> clip 0xc (FUN_8c0fb460 by .AAD number), and DAT_8c147c48 = the
+     * clock DAT_8c147b30 (not ported).  HH_RAMIREZ_HOLD_OLD=1 = alt. */
+    static int rh_old = -1;
+    if (rh_old < 0) { const char *v = getenv("HH_RAMIREZ_HOLD_OLD"); rh_old = (v && v[0] == '1'); }
+    if (goal == 28 && !rh_old) {
+        asb_enemy_set_walk(e, o, 0);
+        if (e->gw_ticks > 0) { e->gw_ticks -= asb_ai_ticks(); return; }
+        int r = dc_rand_range(0, 4);
+        int clip = (r <= 2) ? 0xb : 0xc;
+        int len = asb_enemy_play_index(e, o, clip);
+        e->gw_ticks = len > 0 ? len : 30;
+        if (getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[ramirez] enemy %d: Holdground Zufall %d -> Clip %d, %d Takte\n", i, r, clip, len);
+        return;
+    }
     static int gw_kill_old = -1;
     if (gw_kill_old < 0) { const char *v = getenv("HH_GW_KILL_OLD"); gw_kill_old = (v && v[0] == '1'); }
     if (goal == 22 && asb_gw_ap_on() && !gw_kill_old && pl) {
@@ -16463,6 +16480,10 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
             asb_pop_int(s);
             int idx = (int)(raw - 0x40000000ull);
             GameObject *o = asb_enemy_spawn_object(idx);
+            /* HH_FORCE_IN_PLAY=<enemy>: PROBE, not ROM -- that enemy is never
+             * taken out of play (to measure goals of scripted-in bosses, 1565) */
+            {   const char *fp = getenv("HH_FORCE_IN_PLAY");
+                if (fp && atoi(fp) == idx && !value) { value = 1; } }
             if (o) {
                 o->render_mode = value ? 0 : 2;
                 static int said183 = 0;

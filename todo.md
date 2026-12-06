@@ -76376,3 +76376,16 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Mit zwei parallelen Headless-Läufen als Zusatzlast: wieder `band=4`.
 - **Ursache:** `tools/reg.sh` begrenzt jeden Lauf mit `timeout` in Wanduhrsekunden bei `HH_FIXED_DT=60`. Die Zahl der simulierten Bilder und damit der Bandkamera-Auslösungen hängt an der Last. Die `headhunter.cfg` des Nutzers ist unverändert (10.11.).
 - **Regel:** Nur `err` ist belastbar. `band`/`fort`-Abweichungen von ±1 erst mit Kontrollarm und unter gleicher Last wiederholen.
+
+## (1565) Ziel 28 Ramirez_Holdground gebaut (FUN_8c01faec): Standclips 11/12 im Verhältnis 3 : 2
+
+- **ROM:** Steht ai+0x12c ≠ 0 (Clip zu Ende, vgl. (1399)), zieht der Handler FUN_8c0b6cc4(0, 4). Bei 0..2 spielt FUN_8c0fb460(ai, 0xb, 0, 0, 0, 1, 0, 0, 1), bei 3/4 Clip 0xc (Nummern des .AAD). Dazu DAT_8c147c48 = Uhr DAT_8c147b30 (nicht nachgebaut, kein Leser gesucht).
+  - Einziger Nutzer im cd1-Korpus: RAMIREZ.PPF Block `Default` (`7 28 , 0 , 99999999`).
+- **Port:** Ziel 28 hatte keinen Zweig. **Gebaut:** nach Ablauf des Clips (Länge aus `asb_enemy_play_index` in Takten) neu ziehen mit `dc_rand_range(0, 4)`. Schalter: `HH_RAMIREZ_HOLD_OLD=1` = alt.
+- **Sonde** `HH_FORCE_IN_PLAY=<Gegner>` (nicht ROM, in `api_183`): Der Gegner wird nie aus dem Spiel genommen. Ramirez steht zu Levelbeginn per API[183] außerhalb des Spiels und kommt erst später im Bankablauf dazu.
+- **Gemessen S41_46_BANK (24)** mit `HH_FORCE_IN_PLAY=0`:
+  - 64 Wahlen, Clip 11 : 12 = 37 : 27 (Soll 3 : 2 = 38,4 : 25,6), beide 92 Takte.
+  - Wahlen im Muster 1, 1, 0 je Spurintervall (120 Bilder), also eine je ~3 s.
+  - 192 s Spielzeit in 60 s Wanduhr, weil headless schneller als Echtzeit läuft.
+  - Alt: 0 Wahlen. Regression 11/15/27: err=0.
+- **Damit haben alle im cd1-Korpus benutzten Bossziele (20–24, 27, 28) einen ROM-belegten Zweig.**

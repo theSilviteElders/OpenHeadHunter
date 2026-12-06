@@ -76429,3 +76429,15 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Alt (`HH_GW_FALL_OLD=1`): bleibt in Ziel 26.
   - Regression 11/15/27: err=0.
 - **Damit haben alle Greywolf-Ziele des cd1-Profils (20–24, 26, 27) einen gemessenen ROM-Zweig.**
+
+## (1570) Ziel 22: Schuss erst bei erhobener Waffe; Ziel 22 setzt jeden Takt den Riegel +0x320, die Klasse-1-Feder hebt ai+0xbc (`HH_GW_AIM_OLD`)
+
+- **ROM:**
+  - FUN_8c01d0f4 setzt am gemeinsamen Ausgang 0x8c01d472 **jeden Takt** ai+0x320 = 1.
+  - Der Schusszweig verlangt ai+0xbc ≥ 1,0 (0x8c01d2fe..306, `fcmp/gt` gegen `fldi1`).
+  - Waffenmodul je Klasse über den Verteiler 0x8c0fea8e (ai+0x28): 0 → 0x8c068330, 1 → 0x8c06b818, 2 → 0x8c06e2f4, 3 → 0x8c069c40, 4 → 0x8c05ec4c, 5 → 0x8c060e48, 6 → 0x8c062dec.
+  - Greywolf = Klasse 1. FUN_8c06b818 ruft bei ai+0x320 ≠ 0 FUN_8c069ee0(&+0xbc, &+0xc0, Ziel 1,0, Tempo 0,2, k 1,0) auf (0x8c06b892). Ohne Riegel und bei +0xd4 = 0 dasselbe mit Ziel 0 (0x8c06b8da).
+  - Die Feder FUN_8c069ee0: +0xc0 schreitet um Tempo·G (G = DAT_8c147b44 = 1 je 30-Hz-Takt) auf das Ziel zu und wird dort geklemmt; +0xbc folgt mit k·G ∈ [0, 1]. Das ist dieselbe 5-Takte-Rampe wie bei Klasse 0, vgl. (1098).
+- **Gebaut:** In Ziel 22 jeden Takt `target_latch` = 1 und `aim_up` += 0,2·Takte, Schuss erst bei `aim_up` ≥ 1. Das Absenken besorgt der vorhandene Pfad (1098), ohne Sicht 0,2 je Takt. Spur `[gw-kill] … Schuss, Zielhaltung x`.
+- **Gemessen** (Index 16, ohne Sonden): neu „Schuss, Zielhaltung 1.00“, alt „0.00“. In beiden Läufen ein Schuss aus 1191 Einheiten: Die Drehung zum Helden dauert länger als die 5 Takte Anheben, darum gleiche Schusszeit. Regression 11/15/27: err=0.
+- **Nebenbefund für Ziel 6 (Die), FUN_8c0648a4:** Fall_Down (0x0c), Deactivate und DISSAPEAR werden nur bei **ai+0x28 == 0**, also Klasse 0, eingereiht. Bosse (Klasse 1..6) sterben ohne Sturzclip. Der Port (`asb_enemy_die`) sucht für alle einen Clip mit „FALL“ im Namen; bei Greywolf gibt es keinen (Manifest: 10 Clips), deshalb „clip none“, im Ergebnis richtig. Nicht geprüft: Bosse mit FALL-Clip im Manifest (Ramirez?) würden im Port fälschlich fallen.

@@ -76389,3 +76389,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - 192 s Spielzeit in 60 s Wanduhr, weil headless schneller als Echtzeit läuft.
   - Alt: 0 Wahlen. Regression 11/15/27: err=0.
 - **Damit haben alle im cd1-Korpus benutzten Bossziele (20–24, 27, 28) einen ROM-belegten Zweig.**
+
+## (1566) Ziel-22-Strafe spielt den Seitwärtsclip (Gangmischer-Fokus auch beim KillHero-Strafe)
+
+- **ROM:** FUN_8c0fe930 übergibt dem Gangmischer Blick und Laufrichtung getrennt. Der Mischer (0x8c066c14..0x8c066e7c, vgl. (1127)) wählt den Sektorclip immer nach Laufrichtung gegen Blick, nicht nur unter FIRE_FOREVER.
+- **Port:** `asb_enemy_focus_gait` schaltete den Fokus nur bei `fire_forever`/`ap_firing_run` und Sicht ein. Beim Strafe aus (1563) lief deshalb der Vorwärtsgang quer zur Bewegung.
+- **Gebaut:** neues Feld `gw_strafe`, das der Strafe-Zweig je Bild setzt; der Fokus gilt dann auch ohne Sicht. Schalter: `HH_GW_STRAFE_GAIT=0` = alt.
+- **Gemessen S28_30_HQ_4** (Sonde `HH_GW_FORCE_BLOCK=1`): neu 6 von 7 Spurzeilen Sektorclip 2 = LEFT (die erste vor dem Umschalten), passend zu Gierung − π/2. Alt: 7× Clip 0. Regression 11/15/27: err=0 (band 4/5 ist Lastrauschen, (1564)).

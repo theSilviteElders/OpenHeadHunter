@@ -76441,3 +76441,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gebaut:** In Ziel 22 jeden Takt `target_latch` = 1 und `aim_up` += 0,2·Takte, Schuss erst bei `aim_up` ≥ 1. Das Absenken besorgt der vorhandene Pfad (1098), ohne Sicht 0,2 je Takt. Spur `[gw-kill] … Schuss, Zielhaltung x`.
 - **Gemessen** (Index 16, ohne Sonden): neu „Schuss, Zielhaltung 1.00“, alt „0.00“. In beiden Läufen ein Schuss aus 1191 Einheiten: Die Drehung zum Helden dauert länger als die 5 Takte Anheben, darum gleiche Schusszeit. Regression 11/15/27: err=0.
 - **Nebenbefund für Ziel 6 (Die), FUN_8c0648a4:** Fall_Down (0x0c), Deactivate und DISSAPEAR werden nur bei **ai+0x28 == 0**, also Klasse 0, eingereiht. Bosse (Klasse 1..6) sterben ohne Sturzclip. Der Port (`asb_enemy_die`) sucht für alle einen Clip mit „FALL“ im Namen; bei Greywolf gibt es keinen (Manifest: 10 Clips), deshalb „clip none“, im Ergebnis richtig. Nicht geprüft: Bosse mit FALL-Clip im Manifest (Ramirez?) würden im Port fälschlich fallen.
+
+## (1571) Befund Ziel 6 (Die) und DISSAPEAR: Klasse 0 fällt richtungsabhängig, wird deaktiviert und **blinkt 50 Bilder** aus; DAT_8c147c48 ist ein toter Zeitstempel
+
+- **Ziel 6 = FUN_8c0648a4:**
+  - Nur bei ai+0x28 == 0 (Klasse 0, Fußsoldat) reiht es LIFO ein: DISSAPEAR (0x2c), Deactivate (0x1d), bei enemy+0xd ≠ 5 Fall_Down (0x0c).
+  - Ausgeführt also: Sturzclip nach Schussrichtung (FUN_8c0de018, im Port `asb_enemy_fall_down_start` aus (1534)), dann Deactivate, dann DISSAPEAR.
+  - Danach für alle Klassen Ereignis 0x10 an alle Skripte und `_DAT_8c2388e0`++ (Abschusszähler).
+- **DISSAPEAR (0x2c):**
+  - Ausführer FUN_8c05a510 Fall ',' → FUN_8c0e67e8(enemy+0x1c).
+  - Das ist der in `obj_tween.h` als „kein Erzeuger“ geführte Blinkknoten Art 2: 50 Bilder, Arbeitsfeld 2, objekt+3 = 0.
+  - FUN_8c0e683c schaltet objekt+3 jedes dritte Bild um (16 Mal), am Ende steht es auf 0. Die Leiche blinkt also rund 1,7 s und ist dann weg.
+  - Kommentar in `obj_tween.h` berichtigt.
+- **Port heute:**
+  - `asb_enemy_die` spielt für jede Klasse einen Clip mit „FALL“ im Namen (eigene Annahme, ohne Richtung) und reiht nichts ein.
+  - Teilziel 0x2c versteckt sofort.
+  - Bosse: kein Manifest der Klassen 1..6 hat einen FALL-Clip (Greywolf, Ramirez, RamirezShip, Gladiator, Adam1..3 geprüft), das Ergebnis stimmt dort also schon.
+- **DAT_8c147c48:** Drei Literalverweise im ganzen Abbild (0x8c01fb88, 0x8c01fe50, 0x8c01fee8), alle in den Schreibern FUN_8c01faec (Ziel 28) und FUN_8c01fdb0. Kein Leser, also nichts zu portieren. Der Hinweis „not ported“ in (1565) ist damit erledigt. Ramirez' cd1-Profil nutzt nur Ziel 28.
+- **Nächster Schritt (Bau):** Ziel 6 für Klasse 0 als Folge Fall_Down → Deactivate → Blinken (`obj_tween` Art 2 mit Erzeuger) bauen, Schalter `HH_DIE_SEQ_OLD`. Messen an einem Level mit Soldaten (S22_GS), Leiche blinkt und verschwindet. Achtung: Wirkung in allen Levels, darum `tools/refshots.py` vorher und nachher.

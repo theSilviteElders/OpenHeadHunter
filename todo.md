@@ -76509,3 +76509,9 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Offen:**
   - Teilziel 0x2d DIE (FUN_8c0df278) nicht gelesen. Es kommt in keinem Profil vor (keine Zeile `8 45`).
   - Die Flags 3, 3, 2 von FUN_8c0fb460 (Blende/Schleife) sind nicht nachgebildet, der Port spielt den Clip einmal.
+
+## (1575) Gegenprobe Ziel 22, Zustand 10/11: Die Wartezeit nach dem Schuss stimmt bereits, keine Änderung
+
+- **ROM:** Nach dem Schuss setzt FUN_8c01d0f4 ai+0x328 = 1 und Zustand 10, dann wartet es auf ai+0x328 == 0 (→ Zustand 11, Goal_Completed, 0x8c01d3ac..3ca).
+- Das Klasse-1-Modul FUN_8c06b818 löscht +0x328, wenn der Feuerzähler +0xd0 die Bildzahl des Waffenclips − 1 erreicht (Tabelle über ai+0x160/+0x1ac, Feld +10). Außerdem löscht es, wenn kein Feuern läuft.
+- **Port:** `gw_stage` 1 wartet `asb_ap_fire_ticks(e)` = `fire_clip_ticks`, also dieselbe Dauer, bis auf ein Bild. Keine Änderung. Der offene Punkt „Zustand 10/11“ aus der Liste ist damit erledigt.

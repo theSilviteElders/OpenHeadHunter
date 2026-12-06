@@ -14895,6 +14895,49 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * points (literals 0x8c01d528.., 0x8c01d5a0..); anything else -> Wait
      * 30 (FUN_8c0e0e00) and counter = 0.  The state-10 branch (enemy+0xd ==
      * 10 -> 11 while ai+0x328 == 0) is not ported.  HH_GW_FINALPOS_OLD=1 = alt. */
+    /* (1562) Greywolf_KillHero 0x16 = FUN_8c01d0f4, per tick: the weapon line
+     * (FUN_8c04769a, node ai+0x1c8 -> hero, mask 0x1000) blocked and the hero
+     * > 100 away -> strafe (FUN_8c0fe930, yaw ai+0x74 - pi/2, 0.8), no shot;
+     * clear -> stand.  Target yaw ai+0x318 = to the hero (FUN_8c01dd0e); one
+     * shot (ai+0x328 = 1, state 10) once |ai+0x74 - ai+0x318| < (20 - 20 d / R)
+     * degrees (d = FUN_8c011526, R = enemy+0x4cb4 = PPF tag 11) and ai+0xbc
+     * >= 1; state 10 with the request used -> Goal_Completed.  Not ported:
+     * the strafe step (he stands, no shot) and the ai+0xbc gate.
+     * HH_GW_KILL_OLD=1 = alt. */
+    static int gw_kill_old = -1;
+    if (gw_kill_old < 0) { const char *v = getenv("HH_GW_KILL_OLD"); gw_kill_old = (v && v[0] == '1'); }
+    if (goal == 22 && asb_gw_ap_on() && !gw_kill_old && pl) {
+        asb_enemy_set_walk(e, o, 0);
+        float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+        float d = sqrtf(dx*dx + dy*dy + dz*dz);
+        float tgt = obj_yaw_for_direction(dx, dz);
+        o->rot[1] = tgt;                                       /* ai+0x318 */
+        if (e->gw_stage == 1) {                                /* state 10: the shot runs */
+            e->gw_ticks -= asb_ai_ticks();
+            if (e->gw_ticks <= 0) { e->gw_stage = 2; enemy_directive_goal_completed(&e->dir); }
+            return;
+        }
+        if (e->gw_stage == 2) return;
+        float a[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
+        float b[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        if (!asb_enemy_sight_line(a, b) && d > 100.0f) return;   /* blocked: (strafe), no shot */
+        const PpfProfile *pp = e->dir.profile;
+        float R = (pp && pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;
+        float tol = (20.0f - d * 20.0f / R) * 0.01745329238f;
+        float cur = e->yaw_init ? e->yaw_cur : o->rot[1];
+        float err = fabsf(asb_wrap_pi(tgt - cur));
+        if (getenv("HH_GW_AP_TRACE")) {
+            static int c; if ((c++ % 30) == 0)
+                fprintf(stderr, "[gw-kill] enemy %d: d %.0f R %.0f Toleranz %.1f Grad, Fehler %.1f Grad\n", i, d, R,
+                        tol * 57.29578f, err * 57.29578f);
+        }
+        if (!(err < tol)) return;
+        if (asb_enemy_fire_delay_wait(e)) return;
+        float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        asb_enemy_shoot(i, e, o, at, "the player (KillHero)");
+        e->gw_stage = 1; e->gw_ticks = asb_ap_fire_ticks(e);
+        return;
+    }
     static int gw_fp_old = -1;
     if (gw_fp_old < 0) { const char *v = getenv("HH_GW_FINALPOS_OLD"); gw_fp_old = (v && v[0] == '1'); }
     if (goal == 23 && asb_gw_ap_on() && !gw_fp_old) {

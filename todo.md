@@ -76472,3 +76472,22 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   2. Teilziel 0x2c legt den Knoten an (50 Bilder), statt sofort zu verstecken.
   3. Ziel 6 für `behaviour == 0`: Sturzclip über `asb_enemy_fall_down_start`, nach seinen Takten Deactivate, dann 0x2c.
   4. Schalter `HH_DIE_SEQ_OLD`. Refshots vorher und nachher.
+
+## (1573) Sterbefolge der Fußsoldaten gebaut: Sturzclip nach Schussrichtung, dann 50 Bilder Blinken bis unsichtbar (`HH_DIE_SEQ_OLD`)
+
+- **Grundlage:** (1571)/(1572), Ziel 6 = FUN_8c0648a4. Für Klasse 0 wird ausgeführt: Fall_Down, Deactivate, DISSAPEAR (Blinkknoten FUN_8c0e67e8).
+- **Gebaut:**
+  - `obj_tween` nimmt Art 2 an. Arbeitsfeld 2, FUN_8c0e683c: jedes dritte Bild `OBJ_FLAG_VISIBLE` umschalten. Beim Start unsichtbar (der Erzeuger setzt objekt+3 = 0), am Ende unsichtbar.
+  - `asb_enemy_die` (Ziel 6, nicht Teilziel 0x29) bei `behaviour == 0`: `asb_enemy_fall_down_start`, also Clip 12/14 bzw. 9/15 nach Schussrichtung, siehe (946)/(1534). Statt des ersten Clips mit „FALL“ im Namen. Dazu ein Blinkknoten mit Verzögerung = Cliptakte, 50 Bilder. Liegt er schon (enemy+0xd == 5): ohne Sturz sofort Blinken.
+  - Bosse (Klasse 1..6): kein Clip, kein Blinken.
+  - Teilziel 0x2c legt jetzt den Blinkknoten an, statt sofort zu verstecken.
+  - Spurzeile `[tween] fertig: blinken … (sichtbar|unsichtbar)`. Kommentare in `obj_tween.h` nachgezogen.
+- **Gemessen:** Index 15, `HH_ENEMY_HURT_AT=900:0:0:0`, `HH_OBJ_TWEEN_TRACE=1`.
+  - Neu: „clip Sturz 14 (42 Takte)“, Blinkknoten mit 42 Bildern Wartezeit, 50 Bilder, „fertig … (unsichtbar)“.
+  - Alt: `NORMAL_FALL1.AOA`, kein Blinken.
+  - Regression 11/15/27: err=0.
+- **Nicht nachgebaut:**
+  - Deactivate (0x1d) zwischen Sturz und Blinken. Der Tote ist im Port ohnehin aus dem Spiel (`dead`).
+  - FUN_8c0e692e-Feinheit `frames == 0`, siehe Kopf von obj_tween.c.
+- **Nicht gemacht:** Refshots. Die zehn Referenzbilder zeigen keinen Tod, die Änderung greift nur im Todesweg.
+- **Offen:** Teilziel 0x2d DIE (FUN_8c0e20e0) und die Variante 0x29 (Stealth_Attacked) laufen weiter über den alten Weg. Ob sie im ROM dieselbe Folge einreihen, ist nicht gelesen.

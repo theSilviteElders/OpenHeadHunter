@@ -10043,6 +10043,7 @@ typedef struct {
     int   wander;                 /* (1548) goal 20: random walk on the path graph */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
     int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
+    int   gw_strafe;              /* (1566) goal 22 strafes this frame */
     float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
     int   hit_window_frames;
     int   hit_window_count;
@@ -11635,7 +11636,12 @@ static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObje
     float mx = o->pos[0] - e->focus_prev[0], mz = o->pos[2] - e->focus_prev[1];
     e->focus_prev[0] = o->pos[0]; e->focus_prev[1] = o->pos[2];
     int was = e->focus_on;
-    e->focus_on = asb_enemy_focus_on_env() && pl && e->sees_player && (e->fire_forever || e->ap_firing_run) &&
+    /* (1566) also Greywolf_KillHero's strafe (FUN_8c0fe930 hands the mixer a
+     * facing != path direction); HH_GW_STRAFE_GAIT=0 = alt */
+    static int sg = -1;
+    if (sg < 0) { const char *v = getenv("HH_GW_STRAFE_GAIT"); sg = !(v && v[0] == '0'); }
+    int strafing = sg && e->gw_strafe; e->gw_strafe = 0;
+    e->focus_on = asb_enemy_focus_on_env() && pl && (strafing || (e->sees_player && (e->fire_forever || e->ap_firing_run))) &&
                   e->walking > 0 && !e->reacting;
     if (!e->focus_on) {
         if (was && e->focus_clip) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); }
@@ -14952,9 +14958,10 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             float step = 0.8f * ENEMY_WALK_SPEED * dt;
             o->pos[0] += -sinf(y) * step; o->pos[2] += -cosf(y) * step;
             asb_enemy_set_walk(e, o, 1);
+            e->gw_strafe = 1;                                  /* (1566) side clip */
             if (getenv("HH_GW_AP_TRACE")) {
                 static int c; if ((c++ % 30) == 0)
-                    fprintf(stderr, "[gw-kill] enemy %d: Waffenlinie blockiert, seitwaerts bei (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+                    fprintf(stderr, "[gw-kill] enemy %d: Waffenlinie blockiert, seitwaerts bei (%.0f %.0f), Sektorclip %d\n", i, o->pos[0], o->pos[2], e->focus_clip);
             }
             return;
         }

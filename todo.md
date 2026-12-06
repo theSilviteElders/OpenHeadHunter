@@ -76369,3 +76369,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Ohne Sonde ist die Linie in diesem Lauf frei: Zweig unbenutzt, ein Schuss wie (1562).
   - Regression 11/15/27: err=0.
 - **Offen:** ob der Gangmischer hier den Seitwärtsclip wählt. `asb_enemy_focus_gait` verlangt `fire_forever`/`ap_firing_run`; sonst läuft der Vorwärtsgang quer.
+
+## (1564) Befund: reg.sh `band=` ist lastabhängig, nicht codeabhängig
+
+- Nach (1563) zeigte Index 15 (S27_HQ_2) `band=5` statt 4, stabil in drei Läufen, auch mit allen Kontrollarmen dieser Sitzung (`HH_GW_*_OLD`, `HH_WANDER_OLD`, `HH_TICK30_FIXED`, `HH_ENEMY_SWEEP_FRAME`, `HH_SCENE_SWEEP_OLD`).
+- Mit zwei parallelen Headless-Läufen als Zusatzlast: wieder `band=4`.
+- **Ursache:** `tools/reg.sh` begrenzt jeden Lauf mit `timeout` in Wanduhrsekunden bei `HH_FIXED_DT=60`. Die Zahl der simulierten Bilder und damit der Bandkamera-Auslösungen hängt an der Last. Die `headhunter.cfg` des Nutzers ist unverändert (10.11.).
+- **Regel:** Nur `err` ist belastbar. `band`/`fort`-Abweichungen von ±1 erst mit Kontrollarm und unter gleicher Last wiederholen.

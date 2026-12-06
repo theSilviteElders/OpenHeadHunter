@@ -76459,3 +76459,16 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Bosse: kein Manifest der Klassen 1..6 hat einen FALL-Clip (Greywolf, Ramirez, RamirezShip, Gladiator, Adam1..3 geprüft), das Ergebnis stimmt dort also schon.
 - **DAT_8c147c48:** Drei Literalverweise im ganzen Abbild (0x8c01fb88, 0x8c01fe50, 0x8c01fee8), alle in den Schreibern FUN_8c01faec (Ziel 28) und FUN_8c01fdb0. Kein Leser, also nichts zu portieren. Der Hinweis „not ported“ in (1565) ist damit erledigt. Ramirez' cd1-Profil nutzt nur Ziel 28.
 - **Nächster Schritt (Bau):** Ziel 6 für Klasse 0 als Folge Fall_Down → Deactivate → Blinken (`obj_tween` Art 2 mit Erzeuger) bauen, Schalter `HH_DIE_SEQ_OLD`. Messen an einem Level mit Soldaten (S22_GS), Leiche blinkt und verschwindet. Achtung: Wirkung in allen Levels, darum `tools/refshots.py` vorher und nachher.
+
+## (1572) Ergänzung zu (1571): objekt+3 = sichtbar/aktiv; DISSAPEAR kommt nur über Ziel 6
+
+- **objekt+3:**
+  - FUN_8c0f1bd8 ruft den Objekttakt FUN_8c0f1d84 nur bei objekt+3 ≠ 0.
+  - FUN_8c0f1cc8 trägt nur solche Objekte in die BSPT-Zellen ein (FUN_8c1157e4), vgl. docs/formats.md „Who fills cell+0x14“.
+  - Das Blinken des Knotens Art 2 ist also echtes Sichtbarkeitsblinken. Im Port entspricht das `OBJ_FLAG_VISIBLE`. Endzustand 0 = weg.
+- **Profile:** Keine Zeile `8 44` (DISSAPEAR) in allen .PPF. Der Blinkknoten entsteht nur über Ziel 6 für Klasse 0. Blinken lässt sich also nicht getrennt bauen und messen, nur zusammen mit der Sterbefolge aus (1571).
+- **Bauplan (nächster Block):**
+  1. `obj_tween_add` nimmt Art 2 an: Arbeitsfeld 2, jedes dritte Bild `OBJ_FLAG_VISIBLE` umschalten, Start und Ende unsichtbar.
+  2. Teilziel 0x2c legt den Knoten an (50 Bilder), statt sofort zu verstecken.
+  3. Ziel 6 für `behaviour == 0`: Sturzclip über `asb_enemy_fall_down_start`, nach seinen Takten Deactivate, dann 0x2c.
+  4. Schalter `HH_DIE_SEQ_OLD`. Refshots vorher und nachher.

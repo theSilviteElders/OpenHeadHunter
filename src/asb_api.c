@@ -14888,6 +14888,43 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * Go_To the point at speed 1.0 (time 999).  Not ported: the
      * FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) call on arrival.
      * HH_GW_FINAL_OLD=1 = alt. */
+    /* (1561) Greywolf_FinalPos 0x17 = FUN_8c01d498: one entry of the byte
+     * table 0x8c147c38 = 01 01 02 00 00 02 00 ff per handler run, index =
+     * the GLOBAL counter 0x8c147c40 (post-increment): 0/1/2 -> LIFO Fire
+     * (FUN_8c0e0820) + Turn_Towards (FUN_8c0e0ae0) to one of three fixed
+     * points (literals 0x8c01d528.., 0x8c01d5a0..); anything else -> Wait
+     * 30 (FUN_8c0e0e00) and counter = 0.  The state-10 branch (enemy+0xd ==
+     * 10 -> 11 while ai+0x328 == 0) is not ported.  HH_GW_FINALPOS_OLD=1 = alt. */
+    static int gw_fp_old = -1;
+    if (gw_fp_old < 0) { const char *v = getenv("HH_GW_FINALPOS_OLD"); gw_fp_old = (v && v[0] == '1'); }
+    if (goal == 23 && asb_gw_ap_on() && !gw_fp_old) {
+        static const unsigned char SEQ[8] = { 1, 1, 2, 0, 0, 2, 0, 0xff };
+        static const float PT[3][3] = { { -10877.2f, 1623.4f, 113.7f },
+                                        {  -9988.9f, 1623.4f, -597.5f },
+                                        {  -9116.4f, 1623.4f, -774.8f } };
+        static int seq_ctr = 0;                              /* 0x8c147c40 */
+        asb_enemy_set_walk(e, o, 0);
+        if (e->gw_ap >= 0) {                                 /* Turn_Towards, then Fire */
+            const float *P = PT[e->gw_ap];
+            o->rot[1] = obj_yaw_for_direction(P[0] - o->pos[0], P[2] - o->pos[2]);
+            if (e->gw_stage == 0) {
+                if (asb_enemy_fire_delay_wait(e)) return;
+                asb_enemy_shoot(i, e, o, P, "FinalPos point");
+                e->gw_stage = 1; e->gw_ticks = asb_ap_fire_ticks(e);
+                return;
+            }
+        }
+        if (e->gw_ticks > 0) { e->gw_ticks -= asb_ai_ticks(); return; }
+        int entry = seq_ctr;
+        int v = (seq_ctr >= 0 && seq_ctr < 8) ? SEQ[seq_ctr] : 0xff;
+        seq_ctr++;
+        if (v <= 2) { e->gw_ap = v; e->gw_stage = 0; }
+        else { e->gw_ap = -1; e->gw_ticks = 30; seq_ctr = 0; }      /* Wait 30 */
+        if (getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[gw-finalpos] enemy %d: Eintrag %d -> %s\n", i, entry,
+                    v <= 2 ? (v == 0 ? "Punkt 0" : v == 1 ? "Punkt 1" : "Punkt 2") : "Wait 30");
+        return;
+    }
     static int gw_final_old = -1;
     if (gw_final_old < 0) { const char *v = getenv("HH_GW_FINAL_OLD"); gw_final_old = (v && v[0] == '1'); }
     if (goal == 24 && asb_gw_ap_on() && !gw_final_old) {

@@ -76671,3 +76671,26 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gegen (1584): gleich. Innerhalb der Aufnahmebilder wird kein Gegner getroffen.
 - **Noch offen:** VM-Opcode 0x0e (`asb_vm.c`), `asb_api.c:7049` (Gewichtswurf), `decal.c:124`.
 - **Nachtrag (1585), Verkehr `asb_api.c:7057`:** Die gewichtete Fahrzeugwahl (libc-`rand()`, Gleitkomma) hängt am Kommentar „aus dem Rumpf“ FUN_8c03a368. Dessen Körper (0x8c03a368..rts 0x8c03a47c) ruft aber **keinen** Würfel; seine Ziele sind 0x8c0c9316, 0x8c0f0f1c, 0x8c151d14 und Globale 0x8c148928..38. Der nächste FUN_8c0b6cc4-Aufruf liegt bei 0x8c03a6ea in einer späteren Funktion. Nächster Schritt: diese Funktion bestimmen (Anfang vor 0x8c03a6ea) und die Wahl samt Ganzzahl- oder Gleitkommaform roh lesen, erst dann umstellen.
+
+## (1586) Verkehr, Erstbelegung: vier DC-LCG-Würfe je Fahrzeug in ROM-Reihenfolge; Befund zur Typwahl
+
+- **ROM (roh, FUN_8c03a368; das `rts` bei 0x8c03a47c ist nur ein früher Rücksprung, der Rumpf läuft bis über 0x8c03a9e4):** je Fahrzeug
+  1. Straße: FUN_8c0b6cc4(0, *0x8c151d14 − 1) @0x8c03a6ea, ohne Nachwürfeln.
+  2. frand @0x8c03a758 (Tempo, (890)/(1211)).
+  3. Kategorie: cc4(0, Straße+0x36 − 1) @0x8c03a900.
+  4. Spur: cc4(0, Straße+0x37+Kat − 1) @0x8c03a978.
+  5. Danach FUN_8c098d44 (Lage).
+  - **Kein Startpunktwurf:** +0x7c (`local_1c[0x1f]`) = 1, die Lage kommt aus Straßenpunkt 0/1.
+- **Port vorher:** alle Würfe mit libc-`rand()`, und die Spur vor dem Tempo.
+- **Gebaut** (`traffic.c`, `trng()`): Straße, Kategorie und Spur der Erstbelegung mit `dc_rand_range`, die Spur jetzt **nach** dem Tempo-frand.
+  - Bei libc-`rand()` bleiben: der Startpunktwurf und die Ausweichwürfe bei belegtem Platz (beides Port-Zutaten, sie sollen die DC-Folge nicht verschieben) sowie die Kreuzungswahl zur Laufzeit (ROM ungelesen).
+  - `HH_TRAFFIC_RNG_OLD=1` = alt.
+- **Gemessen:**
+  - S27_HQ_1 (Index 13): 5 Fahrzeuge auf 9 Straßen. Zwei Läufe pixelgleich, gegen alt ein Ausschnitt (518,0)-(645,133) verschieden.
+  - Regression 11/15/27: err=0.
+  - refshots zweimal 0 Pixel, gegen (1585) gleich (kein Referenzbild zeigt Verkehr).
+- **Befund, nicht gebaut, Typwahl:**
+  - Das ROM wählt bei der Erstbelegung **einen** Typ für alle Fahrzeuge, ohne Würfel: `local_4c`, den registrierten Platz (von 17, Sätze 0x34 ab 0x8c148920) mit den meisten Untereinträgen der Art 4. Alle `*0x8c2070c0` Fahrzeuge bekommen FUN_8c0992fc dieses Typs.
+  - Die Gewichte (+0x2c, aufsummiert nach +0x30) werden zwar vorbereitet, aber in diesem Rumpf nicht gewürfelt.
+  - Der Port würfelt dagegen je Fahrzeug gewichtet (`asb_api.c` ~7057, libc).
+  - Nächster Schritt: Wo verwendet das ROM die Tabelle +0x30? Vermutlich der Takt FUN_8c03ae0a beim Neusetzen eines Fahrzeugs. Erst dann die Erstbelegung angleichen, denn die Wirkung ist sichtbar: zu Beginn alle Fahrzeuge gleich.

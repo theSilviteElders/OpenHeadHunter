@@ -1045,8 +1045,9 @@ static int car_box_gap(const TrafficCar *c, const TrafficCar *o, float *gap_out,
  *   d <= 0: fr = frand(); +0x4c = Tempo < 4 ? cc4(10,25) + (int)(20 fr^8)
  *                                         : cc4(0,6);
  *           d > -1 ? Tempo = Ziel : Tempo -= (+0x118 > 0 ? 10 : 1)
- * +0x118 (Haltezeit 5 s, Ziel 0, Auslöser ueber **0x8c151ddc == 1) fehlt
- * im Port; damit immer -1.  Vorher: +-10 je Takt in beide Richtungen
+ * +0x118 (Haltezeit 5 s, Ziel 0) braucht **0x8c151ddc == 1; den Satz legt
+ * nur API[276] an, das im cd1-Korpus keinen Aufrufer hat (1598) -- auf cd1
+ * also nie, immer -1 wie hier.  Vorher: +-10 je Takt in beide Richtungen
  * (die Notbremsstufe), keine Reaktionszeit.  HH_TRAFFIC_ACCEL_OLD=1 = alt. */
 static int accel_old(void)
 {

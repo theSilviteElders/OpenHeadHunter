@@ -77138,3 +77138,32 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
     - Lampenreihe je GameObject (Byteindex → Wert), da die Modelle geteilt sind.
     - Im Lader die Reihe „OBJS/COLS/PSYS in Dateireihenfolge → Knoten“ ablegen und `AOB_SURF_ALPHA` dafür erweitern.
     - In traffic.c Blinkertakt, Rampe und Bremslicht je Logiktakt einbauen.
+
+## (1606) Verkehr: Blinker, Bremslicht und Nachtlichter gebaut (Lampenreihe je Objekt); gleiche Spur bleibt Vordermann
+
+- **Lampenreihe je Objekt:**
+  - `AOBModel::node_row[]`/`row_count`: Zeile der ROM-Reihe obj+0x1a4 je Knoten. Gezählt werden OBJS, COLS und PSYS in Dateireihenfolge ((1605) Nachtrag).
+  - `GameObject::row_ovr[16]`/`row_ovr_mask`. `object.c` setzt sie für die Dauer von obj_render als `g_aob_row_ovr`/`g_aob_row_mask`.
+  - `AOB_SURF_ALPHA` gibt ihnen Vorrang vor (964) und dem Datei-ALPA. Ohne Maske bleibt alles beim Alten.
+  - Fahrzeugmodelle: 9 Zeilen (normal), 11 (`_NIGHT`). Gemessen: Lampen laufen nur dort, wo die Reihe 9 oder 11 Zeilen hat.
+- **traffic.c `lamps_tick`** (FUN_8c03ae0a 0x8c03db26..0x8c03ddb0 und FUN_8c03ad28), je Logiktakt:
+  - Rampe −85/+127.
+  - Blinkertakt `(dc_rand_range(0,4)+25)/2`, Zustände 0..3.
+  - Bremslicht bei Δv ≤ −0,5, v == 0 oder (Δv < 0 und v < 18,52). Stapelwert 32 = Tempoänderung im Takt (0x8c03d888/0x8c03da86).
+  - Bytes 7/6/8 = linker/rechter Blinker/Bremslicht. Bei 11 Zeilen Byte 9 = 255 und Byte 10 nach Kameraabstand 1000..3000.
+  - Blinker setzen: im Spurwechselwurf (frand > +0x10, Spur < Ziel → 1, sonst 2).
+  - Schalter: `HH_TRAFFIC_CARLAMPS=0` = alt, Lampen wie in der Datei. Die Abstandsspur zählt `Lampenbilder / Blinktakte`.
+- **Näherungen**, offen markiert:
+  - Startwert +0xfc ungelesen, gesetzt auf 1.
+  - Löschen des Blinkers beim Erreichen eines Punktes mit Querabweichung ≤ 10. Im ROM ist es der Abstand zum Lenkziel ≤ 10 (0x8c03b870).
+  - Der Kreuzungsblinker (0x8c03d728, Kategorie 0 → 2, 2 → 1, mit eigenem frand) ist nicht gebaut; die Vorbedingung bei 0x8c03d720 ist ungelesen.
+  - Warnblinker über car+0x0c ist nicht gebaut.
+- **Vordermann-Korrektur zu (1604):** Die Lampen verbrauchen Würfe, dadurch verlief der Verkehr anders. In S36_BA zeigte die Diagnose dann „nur alt 54“: gleichspurige Vordermänner wurden abgelehnt, solange der eigene Wechsel > 60 Takte entfernt war.
+  - Nach (1603) Nachtrag 2 ist +0x50 fast immer 1. Damit greift im ROM der Fall 116/112, und gleiche Spur ist Kandidat. Die Aussage in Nachtrag 3, er wirke nur einen Takt, war zu schnell.
+  - Näherung: `|| o->lane == c->lane`. Danach „nur alt 0“.
+  - Flagge 116 und 112 genau lesen, das bleibt offen.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1: kleinster Abstand 718, Paarbilder < 150: 0, Lampenbilder 17926, Blinktakte 0 (Wechsel nur auf kurzen Straßen, q < 1, ohne Wurf).
+  - S36_BA: 600 / 0 / 17990 / **18 Blinktakte**. Zwei Läufe gleich.
+  - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+  - **Kein Sichtbild**; ob die Blinkerflächen im Port wirklich auf- und abblenden, ist noch nicht mit dem Auge geprüft.

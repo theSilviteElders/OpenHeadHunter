@@ -1318,6 +1318,8 @@ static int aob_load_data(const uint8_t *data, int file_size,
     }
     memset(model->node_alpha_cut, 0, sizeof(model->node_alpha_cut));   /* (926) */
     model->first_obj_node = -1;                                         /* (964) */
+    memset(model->node_row, -1, sizeof(model->node_row));              /* (1606) */
+    model->row_count = 0;
     for (int i = 0; i < AOB_MAX_VERTICES; i++) {
         model->vert_owner_bone[i] = -1;
         model->vert_obli[i]       = -1;
@@ -1508,6 +1510,10 @@ static int aob_load_data(const uint8_t *data, int file_size,
             /* (964) Byte 0 von obj+0x1a4 = das erste UNTERobjekt (OBJS);
              * OBJ_ ist der Wurzelbehaelter ohne eigene Oberflaechen */
             if (model->first_obj_node < 0 && tag == TAG('O','B','J','S')) model->first_obj_node = pc.cur;
+            if (tag == TAG('O','B','J','S')) {   /* (1606) */
+                if (pc.cur >= 0 && pc.cur < AOB_MAX_BONES && model->row_count < 127) model->node_row[pc.cur] = (int8_t)model->row_count;
+                model->row_count++;
+            }
             cur_obj_2d = 0;
             break;
         }
@@ -2309,6 +2315,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
          * variant seen once. */
         case TAG('C','O','L','S'): {
             uint16_t cf = 0;
+            model->row_count++;   /* (1606) COLS belegt eine Zeile der Reihe */
             if (buf_read(&cf, 2, 1, data, &offset, file_size)) model->col_flags |= cf;
             /* (1055) open a hull record */
             cur_hull = -1;
@@ -2359,6 +2366,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
          * fixed 188-byte parameter struct, POBJ a TEXT-style u16-length
          * name (the particle sprite/texture). */
         case TAG('P','S','Y','S'):
+            model->row_count++;   /* (1606) */
             /* Opens an emitter. The NAME that follows is what API[408]/[409]
              * match on, so the block is tracked instead of skipped. */
             if (model->emitter_count < AOB_MAX_EMITTERS) {
@@ -3318,6 +3326,8 @@ static int aob_cull_for_matrix(const float *m)
 }
 
 int g_aob_alpa0_override = -1;   /* (964) */
+const uint8_t *g_aob_row_ovr = NULL;   /* (1606) */
+unsigned g_aob_row_mask = 0;
 
 int aob_alpa_enabled(void)
 {

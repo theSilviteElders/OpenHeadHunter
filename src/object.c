@@ -1599,6 +1599,7 @@ void objman_render_all(const ObjectManager *mgr)
         if (!obj_visible(obj)) continue;
         if (obj->draw_type == OBJ_DRAW_OPAQUE || obj->draw_type == OBJ_DRAW_PUNCHTHROUGH) {
             g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
+            g_aob_row_ovr = obj->row_ovr; g_aob_row_mask = obj->row_ovr_mask;   /* (1606) */
             if (obj->alpa0_set && obj->aob_model && getenv("HH_MINE_TRACE")) {
                 static int n = 0;
                 const AOBModel *mm = obj->aob_model;
@@ -1615,6 +1616,7 @@ void objman_render_all(const ObjectManager *mgr)
             obj_render(obj);
             if (obj->depth_always) kmySetStripDepthAlways(0);
             g_aob_alpa0_override = -1;
+            g_aob_row_mask = 0;
         }
     }
     // Second pass: transparent (back-to-front)
@@ -1625,10 +1627,12 @@ void objman_render_all(const ObjectManager *mgr)
         if (!obj_visible(obj)) continue;
         if (obj->draw_type == OBJ_DRAW_TRANSPARENT || obj->draw_type == OBJ_DRAW_ADDITIVE) {
             g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
+            g_aob_row_ovr = obj->row_ovr; g_aob_row_mask = obj->row_ovr_mask;   /* (1606) */
             if (obj->depth_always) kmySetStripDepthAlways(1);   /* (1318) */
             obj_render(obj);
             if (obj->depth_always) kmySetStripDepthAlways(0);
             g_aob_alpa0_override = -1;
+            g_aob_row_mask = 0;
         }
     }
 }

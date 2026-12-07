@@ -295,6 +295,10 @@ typedef struct AOBNode {
 } AOBNode;
 
 extern int g_aob_alpa0_override;   /* (964) siehe AOB_SURF_ALPHA */
+/* (1606) Laufzeit-ALPA je OBJEKT fuer beliebige Bytes der Reihe obj+0x1a4
+ * (Fahrzeuglampen): Bit i von g_aob_row_mask = Byte i gesetzt. */
+extern const uint8_t *g_aob_row_ovr;
+extern unsigned g_aob_row_mask;
 
 typedef struct {
     int vertex_count;
@@ -432,9 +436,13 @@ typedef struct {
  * Port setzt fuer die Dauer eines obj_render() g_aob_alpa0_override (-1 =
  * keine), und es ersetzt das ALPA der Oberflaechen des ERSTEN Unterobjekts
  * (first_obj_node). */
-#define AOB_SURF_ALPHA(m, si) ((g_aob_alpa0_override >= 0 && (m)->first_obj_node >= 0 && \
+#define AOB_ROW_OF(m, si) ((m)->surf_obj_node[si] >= 0 ? (int)(m)->node_row[(m)->surf_obj_node[si]] : -1)
+#define AOB_ROW_HIT(m, si) (g_aob_row_mask && AOB_ROW_OF(m, si) >= 0 && AOB_ROW_OF(m, si) < 16 && \
+                            ((g_aob_row_mask >> AOB_ROW_OF(m, si)) & 1u))
+#define AOB_SURF_ALPHA(m, si) (AOB_ROW_HIT(m, si) ? (unsigned)g_aob_row_ovr[AOB_ROW_OF(m, si)] : \
+                               ((g_aob_alpa0_override >= 0 && (m)->first_obj_node >= 0 && \
                                 (m)->surf_obj_node[si] == (m)->first_obj_node) ? (unsigned)g_aob_alpa0_override : \
-                               (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u))
+                               (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u)))
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is
@@ -458,6 +466,10 @@ typedef struct {
     uint8_t  surf_alpha_cut[AOB_MAX_SURFACES];
     uint8_t  node_alpha_cut[AOB_MAX_BONES];
     int      first_obj_node;   /* (964) das erste OBJS-Unterobjekt (obj+0x1a4 Byte 0), -1 = keins */
+    /* (1606) Zeile der Reihe obj+0x1a4 je Knoten (-1 = keine): FUN_8c0bfd48
+     * haengt COLS (Fall 12), OBJS (13) und PSYS (14) in Dateireihenfolge an. */
+    int8_t   node_row[AOB_MAX_BONES];
+    int      row_count;
     /* (869) Das Schattennetz. `SHAD` (Eintrag 3 der 27er-Unterobjekttabelle,
      * `FUN_8c0bdd40` Fall 3) macht sein Unterobjekt zum Schattenkoerper:
      * u16 an/aus, dann u16 Wurflaenge -> `typ+0x48` Satz +0x1a, und

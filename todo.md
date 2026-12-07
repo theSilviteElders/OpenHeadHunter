@@ -76784,3 +76784,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Sonst mit f = u16 Straße+0x2e (Tempofeld, gemessen 50): s = 0,5·f (0,5 @0x8c039538), dann s = s·f + s = 0,5·f² + 0,5·f, bei f = 50 also **1275**. Abgelegt auf Stapel +120.
   - Danach (Dekompilat Z. 88–236) für jedes aktive Fahrzeug derselben Straße (+0x78 == Straße, +0x84 == 0) ein Vergleich mit dem Typwert 0x8c148914 (Satz 0x34 je Typ). Fällt er positiv aus → das Fahrzeug kommt zurück auf den Stapel, kein Einsetzen.
   - Der genaue Vergleich (Abstand² gegen s·Typwert?) ist vor dem Bau roh zu lesen, Bereich 0x8c03964e ff.
+- **Nachtrag 7 (1587), Abstandsvergleich roh (0x8c03953c..0x8c039648):** je Fahrzeug j (Satz 0x128 ab 0x8c2059a0−4…; aktiv, +0x84 == 0, gleiche Straße):
+  - Schwelle = s + T₁ − T₂ + **1000,0** (@0x8c03961c). T₁ = f32 bei 0x8c148914 + 0x34·Typ (Index aus r2, vor 0x8c039584 zu klären: Typ des neuen oder des alten Fahrzeugs). T₂ = f32 bei 0x8c148918 + 0x34·Typ(j).
+  - Abstand² in xz zwischen Einsetzpunkt (+0x94/+0x9c) und j. Bei Schwelle² > Abstand² (0x8c03962a) → Fahrzeug zurück auf den Stapel, Ende (0x8c039d74).
+  - Mit s = 1275 (f = 50) und T = 0 wäre der Mindestabstand also rund 2275 Einheiten.
+  - **Bauplan damit vollständig bis auf den Index von T₁.**

@@ -1114,8 +1114,10 @@ static int rom_lane_cand(const TrafficCar *c, const TrafficCar *o)
     if (old || !drive_mode() || lc_old()) return fabsf(o->lane_off - c->lane_off) <= 1.0f;
     int r = (c->lc_timer <= 60 && in_iv(o->lane, c->lane, c->lane_tgt))       /* 124 */
          || (o->lc_timer <= 60 && in_iv(c->lane, o->lane, o->lane_tgt))       /* 120 */
-         || o->lane == c->lane;   /* (1606) Naeherung 116/112: +0x50 ist fast immer 1
-                                   * ((1603) Nachtrag 2), +0x54 = Spur ausser im Wechseltakt */
+         || o->lane == c->lane;   /* (1606) 116 = seine Spur in [meine Spur, meine vorige]
+                                   * (0x8c03d3f6..0x8c03d450), 112 umgekehrt (..0x8c03d4a6),
+                                   * je mit +0x50; +0x54 = Spur ausser im Wechseltakt -> "gleiche
+                                   * Spur". +0x50 (Abstand zum Lenkziel > 10) als 1 angenommen. */
     int same = fabsf(o->lane_off - c->lane_off) <= 1.0f;
     if (r && !same) s_cand_extra++;      /* Diagnose: nur die ROM-Regel */
     if (!r && same) s_cand_lost++;       /* Diagnose: nur die alte Regel */

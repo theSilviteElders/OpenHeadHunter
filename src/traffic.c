@@ -1086,6 +1086,30 @@ static void speed_step(TrafficCar *c, float tgt, float rate, float dt, int nt)
     c->speed = v * rate;
 }
 
+/* (1604) Vordermann ueber Spuren hinweg, FUN_8c03ae0a 0x8c03d304..0x8c03d522:
+ * gleiche Strasse, anderer vorn, keiner im Uebergang; Kandidat, wenn
+ *   (eigene+0x60 <= 60 und Flagge 124: seine Spur in [meine Spur, mein Ziel])
+ *   oder (seine+0x60 <= 60 und Flagge 120: meine Spur in [seine Spur, sein Ziel])
+ *   (oder die +0x50-Faelle 116/112 -- wirken nur im Wechseltakt, nicht gebaut).
+ * Ohne anstehenden Wechsel (Ziel = Spur, Zaehler 0) ist das "gleiche Spur".
+ * HH_TRAFFIC_LANECAND_OLD=1 = nur gleicher Versatz (alt). */
+static int drive_mode(void);
+static long s_cand_extra, s_cand_lost;   /* (1604) */
+static int in_iv(int x, int a, int b) { return (a <= b) ? (x >= a && x <= b) : (x <= a && x >= b); }
+static int lc_old(void);
+static int rom_lane_cand(const TrafficCar *c, const TrafficCar *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_LANECAND_OLD"); old = (e && e[0] == '1'); }
+    if (old || !drive_mode() || lc_old()) return fabsf(o->lane_off - c->lane_off) <= 1.0f;
+    int r = (c->lc_timer <= 60 && in_iv(o->lane, c->lane, c->lane_tgt))       /* 124 */
+         || (o->lc_timer <= 60 && in_iv(c->lane, o->lane, o->lane_tgt));      /* 120 */
+    int same = fabsf(o->lane_off - c->lane_off) <= 1.0f;
+    if (r && !same) s_cand_extra++;      /* Diagnose: nur die ROM-Regel */
+    if (!r && same) s_cand_lost++;       /* Diagnose: nur die alte Regel */
+    return r;
+}
+
 static void traffic_follow(float dt)
 {
     static int on = -1;
@@ -1110,7 +1134,7 @@ static void traffic_follow(float dt)
                 TrafficCar *o = &s_cars[j];
                 if (j == i || !o->active) continue;
                 int cand;
-                if (!o->in_jct) cand = (o->road == c->road && fabsf(o->lane_off - c->lane_off) <= 1.0f);
+                if (!o->in_jct) cand = (o->road == c->road && (c->in_jct ? fabsf(o->lane_off - c->lane_off) <= 1.0f : rom_lane_cand(c, o)));   /* (1604) */
                 else if (!c->in_jct) cand = (o->old_road != c->road) || fabsf(o->old_off - c->lane_off) <= 1.0f;
                 else cand = (o->old_road != c->old_road) || fabsf(o->old_off - c->old_off) <= 1.0f;
                 if (!cand) continue;
@@ -1467,8 +1491,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost);
         }
     }
 

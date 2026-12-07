@@ -77076,3 +77076,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **+0x54 hat genau einen Schreiber** (0x8c03b454). Er läuft **jeden Takt**, solange +0x60 == 0 ist: +0x54 = +0x80, dann +0x80 = +0x64. Die vorige Spur weicht also nur im Takt des Wechsels von der aktuellen ab. Die Fälle mit +0x50 (Flaggen 112/116) wirken damit praktisch einen Takt lang; die Sorge aus Nachtrag 2 ist erledigt.
   - Tragend sind die Fälle **120** (sein Wechsel ≤ 60 Takte, überquert meine Spur) und **124** (mein Wechsel ≤ 60 Takte, überquert seine Spur). Beides kann der Port mit `lane`, `lane_tgt` und `lc_timer` abbilden.
   - **Unsicher bei 124** (0x8c03d354..0x8c03d39e): Nach den Sprungrichtungen allein wäre 124 bei „seine Spur ≥ meine Spur“ immer 1. Das widerspricht der offensichtlichen Absicht „mein Intervall [Spur, Ziel] enthält seine Spur“. Vor dem Bau 0x8c03d330..0x8c03d354 lesen; dort setzt eine weitere Vorbedingung an, `r1` wird vorher geladen. Dann die bf/bt-Richtungen gegen ein Zahlenbeispiel prüfen.
+
+## (1604) Vordermann-Kandidaten nach der ROM-Spurintervall-Regel (120/124); Wirkung in S27/S36 nicht beobachtbar
+
+- **Lesart korrigiert** (Unsicherheit aus (1603) Nachtrag 3): Bei 0x8c03d34a ist r2 = **eigenes**, r3 = **anderes** Fahrzeug. Die vorige Lesart hatte die Rollen vertauscht.
+  - Vorbedingungen: dieselbe Straße (0x8c03d304) und das andere vorn, andere+0x74 > eigene+0x74 (0x8c03d31c). Dann werden die Flaggen 112..124 genullt.
+  - **124** = seine Spur ∈ [meine Spur, meine Zielspur], in beiden Richtungen (0x8c03d354..0x8c03d39e).
+  - **120** = meine Spur ∈ [seine Spur, seine Zielspur] (0x8c03d3a0..0x8c03d3f4).
+  - Kandidat, wenn (eigene+0x60 ≤ 60 und 124) oder (seine+0x60 ≤ 60 und 120), oder die +0x50-Fälle (nur im Wechseltakt, nicht gebaut). Ohne anstehenden Wechsel ist das genau „gleiche Spur“, die alte Port-Regel.
+- **Gebaut:** `rom_lane_cand` im Kandidatenfall von `traffic_follow` (1238), nur wenn das eigene Fahrzeug nicht in der Kreuzung ist; sonst gilt die alte Regel. `HH_TRAFFIC_LANECAND_OLD=1` = alt. Die Abstandsspur zählt `Kandidaten nur ROM / nur alt`.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1 und S36_BA: **0 / 0**. Die Regel weicht nie von der alten ab, und S36_BA ist mit beiden Armen bitgleich (kleinster Abstand 591, langsame Fahrzeugbilder 3731).
+  - Grund: nur 1–4 Spurwechsel je Lauf, und selten zwei Fahrzeuge nah auf derselben Straße.
+  - **Die Wirkung ist damit nicht belegt**, nur dass sie nichts stört. Regression 11/15/27: err=0.
+- Offen: eine Gegenprobe mit erzwungenen Wechseln (z. B. Straße+0x58 künstlich groß, damit q ≥ 1 und Zähler laufen) oder ein Level mit mehr Verkehr.

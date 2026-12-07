@@ -732,6 +732,65 @@ static void car_place_at(TrafficCar *c, const float p[3])
     if (c - s_cars >= 0 && c - s_cars < TRAFFIC_MAX) s_placed_frame[c - s_cars] = kmyGetFrameCount();
 }
 
+/* (1594) Einsetzpunkte wie FUN_8c039d90 (roh 0x8c039e8e..0x8c03a162):
+ * KEINE Schnittsuche, sondern Zuschneiden des Abschnitts S=Punkt k,
+ * T=Punkt k+1 am Trapez (Sutherland-Hodgman), Kante fuer Kante.  Je Kante:
+ *   c1 = Seite von S, c2 = Seite von T (positiv = innen), eps 0.001;
+ *   c1 >  eps: T aussen (c2 < -eps) -> T := Schnitt, Bit 4;
+ *   c1 < -eps: T innen  (c2 >  eps) -> S := Schnitt, Bit 2;
+ *              sonst Bit 1 (beide aussen) -> Abbruch, Abschnitt verworfen;
+ *   |c1| <= eps: nichts.
+ * Die naechste Kante prueft den GEKUERZTEN Abschnitt -- darum liegen die
+ * Endpunkte am Schluss auf dem Rand.  Eingesetzt wird an S (Bit 2), dann an
+ * T (Bit 4); nur x/z werden geschnitten, y bleibt vom Endpunkt.  Innen =
+ * Seite des Trapezmittelpunkts (die Portwelt ist gespiegelt, (661)).
+ * (1593) war der gescheiterte Versuch ohne Kuerzen.
+ * HH_TRAFFIC_EDGE_OLD=1 = traffic_border_crossings (Strecke/Strecke). */
+static int edge_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_EDGE_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static int rom_clip_points(const float quad[4][3], float out[][3], int max)
+{
+    float cen[3] = { 0, 0, 0 };
+    for (int i = 0; i < 4; i++) { cen[0] += quad[i][0] * 0.25f; cen[2] += quad[i][2] * 0.25f; }
+    const float eps = 0.001f;
+    int found = 0;
+    for (int r = 0; r < g_roas.node_count; r++) {
+        if (!road_usable(r)) continue;
+        const RoasNode *nd = &g_roas.nodes[r];
+        for (int k = 0; k + 1 < nd->point_count; k++) {
+            float S[3], T[3];
+            road_point(r, k, S); road_point(r, k + 1, T);
+            int mask = 0;
+            for (int i = 0; i < 4 && !(mask & 1); i++) {
+                const float *E = quad[i], *F = quad[(i + 1) & 3];
+                float sg = cross2(E, F, cen) >= 0.0f ? 1.0f : -1.0f;
+                float c1 = sg * cross2(E, F, S), c2 = sg * cross2(E, F, T);
+                if (c1 > eps) {
+                    if (c2 < -eps) {
+                        float t = c1 / (c1 - c2);          /* S + t (T - S) liegt auf der Geraden */
+                        T[0] = S[0] + t * (T[0] - S[0]); T[2] = S[2] + t * (T[2] - S[2]);
+                        mask |= 4;
+                    }
+                } else if (c1 < -eps) {
+                    if (c2 > eps) {
+                        float t = c1 / (c1 - c2);
+                        S[0] = S[0] + t * (T[0] - S[0]); S[2] = S[2] + t * (T[2] - S[2]);
+                        mask |= 2;
+                    } else mask |= 1;
+                }
+            }
+            if ((mask & 1) || !mask) continue;
+            if ((mask & 2) && found < max) { memcpy(out[found], S, sizeof S); found++; }
+            if ((mask & 4) && found < max) { memcpy(out[found], T, sizeof T); found++; }
+        }
+    }
+    return found;
+}
+
 /* Der Ring, ein Bild. Reihenfolge wie im Tick der DC: erst `FUN_8c039d90`
  * (nachsetzen), dann `FUN_8c039008` (abwerfen). */
 static void ring_tick(void)
@@ -757,7 +816,7 @@ static void ring_tick(void)
     if (s_free_top <= 0) return;          /* Freiliste leer -> raus, wie im ROM */
 
     float xs[32][3];
-    int nx = traffic_border_crossings(near_q, xs, 32);
+    int nx = edge_old() ? traffic_border_crossings(near_q, xs, 32) : rom_clip_points(near_q, xs, 32);
     if (nx > 32) nx = 32;
     for (int k = 0; k < nx && s_free_top > 0; k++) {
         int idx = s_free[--s_free_top];

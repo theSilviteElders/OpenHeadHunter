@@ -76838,3 +76838,33 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Schluss:** Meine Lesart erlaubt Schnitte mit der Geraden einer Kante, wenn der Abschnitt an einer ANDEREN Kante innen-außen-umgekehrt liegt. Das ROM muss das anders ausschließen, etwa durch eine andere Zuordnung von A/B zu Bit 1 oder durch eine Prüfung des Punktes nach dem Schnitt. Noch nicht gelesen.
 - **Zurückgenommen, nichts committet außer diesem Eintrag.** `traffic_border_crossings` (Strecke gegen Strecke) bleibt.
 - Nächster Schritt: den Zweig nach der Kantenschleife (ab ca. 0x8c03a0c8 bis zum Aufruf FUN_8c0394a6) roh lesen. Erst danach neu bauen.
+
+## (1594) Einsetzpunkte wie FUN_8c039d90: Abschnitt am Trapez ZUSCHNEIDEN (Sutherland–Hodgman), nicht Schnitte suchen
+
+- Roh gelesen 0x8c039e8e..0x8c03a162, Stapelplätze:
+  - 0x8c = S = Punkt k, 0x80 = T = Punkt k+1 (beide per Blockkopierer FUN_8c123e20 geholt).
+  - 0xa4 = Maske, 0xa8 = Kantenzähler 0..3.
+  - Toleranzen 0x8c03a040/44/d8/dc = +0,001 / −0,001 / −0,001 / +0,001.
+- Je Kante, mit c1 = Seite von S und c2 = Seite von T (`(S−Q).z·e.x − (S−Q).x·e.z`):
+
+  | Fall | Wirkung |
+  |---|---|
+  | c1 > 0,001 und c2 < −0,001 | **T überschrieben** mit S + d·(c1/n), Bit 4 |
+  | c1 < −0,001 und c2 > 0,001 | **S überschrieben**, Bit 2 |
+  | c1 < −0,001, T nicht innen | Bit 1 und Abbruch |
+  | \|c1\| ≤ 0,001 | nichts |
+
+- Die nächste Kante prüft also den **gekürzten** Abschnitt. Das ist der Grund, warum (1593) Punkte außerhalb lieferte: Dort blieb der Abschnitt ungekürzt.
+- Danach (0x8c03a0f8): Ist Bit 1 gesetzt oder die Maske 0, wird nichts eingesetzt. Sonst FUN_8c0394a6(r4, r5) mit S (Bit 2), dann mit T (Bit 4).
+- **Gebaut**: `rom_clip_points` in `traffic.c`. „Innen“ ist die Seite des Trapezmittelpunkts (gespiegelte Welt, (661)), nur x/z werden geschnitten. `HH_TRAFFIC_EDGE_OLD=1` = `traffic_border_crossings` (alt).
+- **Gemessen** S27_HQ_1 (13), `HH_TRAFFIC_TEST=3000`:
+
+  | | neu | alt |
+  |---|---|---|
+  | nachgesetzt / abgeworfen | 47 / 42 | 47 / 42 |
+  | Fahrzeuge außerhalb des fernen Trapezes | 0 | 0 |
+  | kleinster Abstand gleicher Spur | 708 | 699 |
+  | Fahrzeugbilder unter 100/s | 2271 | 2759 |
+
+  - Zwei neue Läufe sind pixelgleich (Bild 1500). Das Bild unterscheidet sich vom alten Arm nur im Fahrzeugbereich.
+  - Regression 11/15/27: err=0.

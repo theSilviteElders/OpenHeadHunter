@@ -76721,3 +76721,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
     - Sonst wird beim Schnitt der Schnittpunkt interpoliert und Bit 2 (Z. 500) bzw. Bit 4 (Z. 590) gesetzt.
   - Mit Bit 1 = 0 und Maske ≠ 0 folgt je Schnitt ein Aufruf FUN_8c0394a6(Straße, Abschnitt), mit dem Schnittpunkt über die Blockkopien FUN_8c123e20.
   - **Fahrzeuge erscheinen also genau dort, wo eine Straße den Bildrand kreuzt**, solange der Freistapel nicht leer ist.
+
+## (1588) ASB-Opcode 0x0e ist INT_DIV, nicht RAND_INT
+
+- **ROM (roh, Interpreter FUN_8c0dc278 @0x8c0dc49c..0x8c0dc4be):** zwei Pops über FUN_8c0dc150. Der erste (oben, b) geht nach r0, der zweite (a) nach r1. Dann `jsr` 0x8c123b38 = **`__divls`** (FID, libsh4) und Ablage per FUN_8c0dc18a.
+  - Die Hitachi-Konvention `r1 / r0` ist über den Zwilling `__modls` 0x8c123c94 belegt: FUN_8c0b6cc4 übergibt r1 = LCG-Wert, r0 = Bereich und rechnet mit dem Rest.
+  - Also a / b, in derselben Familie wie 0x0a/0x0b MUL, 0x0c/0x0d SUB, 0x0f FLT_DIV, 0x10 MOD (`__modls`, Fall 0x10 @0x8c0dc4f8..).
+- **Port vorher:** „RAND_INT: pop range, pop seed“, `rand() % range`. Auch `tools/inspect_asb.py` benennt 0x0e so; das Werkzeug ist nicht geändert (tools/* nur mit Zustimmung).
+- **Gebaut:** `a / b` (b = 0 → 0). `HH_VM_0E_OLD=1` = alt, `HH_VM_0E_TRACE` druckt die ersten 40 Divisionen.
+- **Nachfrage:** `inspect_asb.py --all` über alle cd1-Archive findet 0x0e **null Mal**. Kontrolle S27_HQ_1: 45 INT_MUL, 47 INT_ADD, 7 FLT_DIV werden gezählt. Headless in Index 11/13/15: keine Ausführung.
+  - Ohne Wirkung auf cd1, aber der falsche Name lud dazu ein, ihn für Zufallsfragen heranzuziehen (siehe (1583) „offen“).
+- Regression 11/15/27: err=0.

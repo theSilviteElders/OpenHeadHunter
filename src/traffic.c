@@ -381,12 +381,34 @@ static int road_usable(int i)
            g_roas.nodes[i].points != NULL;
 }
 
+/* (1586) Die Erstbelegung FUN_8c03a368 wuerfelt je Fahrzeug mit dem
+ * GEMEINSAMEN DC-LCG, in dieser Reihenfolge (roh): Strasse cc4(0, n-1)
+ * @0x8c03a6ea, frand @0x8c03a758 (Tempo), Kategorie cc4(0, Byte+0x36 - 1)
+ * @0x8c03a900, Spur cc4(0, Byte+0x37+Kat - 1) @0x8c03a978.  Einen
+ * Startpunkt wuerfelt das ROM NICHT (+0x7c = 1, Lage aus Punkt 0/1); der
+ * Punktwurf und die Ausweichwuerfe des Ports sind eigene Zutaten und
+ * bleiben bei libc-rand, damit sie die DC-Folge nicht verschieben.  Die
+ * Kreuzungswahl zur Laufzeit ist ungelesen und bleibt ebenfalls libc.
+ * HH_TRAFFIC_RNG_OLD=1 = alt. */
+static int s_use_dc = 0;
+static int trng(int n)
+{
+    if (n <= 0) return 0;
+    return s_use_dc ? dc_rand_range(0, n - 1) : rand() % n;
+}
+static int traffic_rng_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_RNG_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+
 static int pick_road(void)
 {
     if (g_roas.node_count <= 0) return -1;
     /* Wie im ROM ein Wurf ueber den ganzen Bereich; taugt der Treffer
      * nicht, wird linear weitergesucht, statt endlos zu wuerfeln. */
-    int start = rand() % g_roas.node_count;
+    int start = trng(g_roas.node_count);
     for (int k = 0; k < g_roas.node_count; k++) {
         int i = (start + k) % g_roas.node_count;
         if (road_usable(i)) return i;
@@ -487,7 +509,9 @@ int traffic_add(int slot, int type_handle, int type_space,
     if (s_count >= s_want || s_count >= TRAFFIC_MAX) return 0;
     if (!aob_path || !aob_path[0]) return 0;
 
+    s_use_dc = !traffic_rng_old();
     int road = pick_road();
+    s_use_dc = 0;
     if (road < 0) return 0;
 
     TrafficCar *c = &s_cars[s_count];
@@ -495,7 +519,7 @@ int traffic_add(int slot, int type_handle, int type_space,
     c->road  = road;
     c->point = rand() % (g_roas.nodes[road].point_count - 1);
     c->t     = 0.0f;
-    car_pick_lane(c);
+    if (traffic_rng_old()) car_pick_lane(c);   /* alt: Spur VOR dem Tempo */
     /* (890) FUN_8c03a368, roh gelesen (0x8c03a758..0x8c03a86e):
      *     rec+0x10 = frand()                       FUN_8c0b6d16
      *     rec+0x14 = 1 + 0.5 * rec+0x10            (0.5 bei 0x8c03a7c0)
@@ -521,6 +545,7 @@ int traffic_add(int slot, int type_handle, int type_space,
          * (>= 0.99) -- so the fastest 1 % are the ones that run red. */
         c->rnd = (old || f2e <= 0) ? dc_frand() : (c->speed / ((float)f2e * (float)video_tick_rate()) - 1.0f) * 2.0f;
     }
+    if (!traffic_rng_old()) { s_use_dc = 1; car_pick_lane(c); s_use_dc = 0; }   /* (1586) nach dem Tempo */
     road_point(road, c->point, c->pos);
     for (int tries = 0; tries < 8 && car_spot_taken(c); tries++) {   /* (1201) */
         int r2 = pick_road(); if (r2 < 0) break;
@@ -609,9 +634,9 @@ static void car_pick_lane(TrafficCar *c)
     int present[3], np = 0;
     for (int cat = 0; cat < 3; cat++) if (cnt[cat]) present[np++] = cat;
     if (np == 0) return;
-    int cat = present[rand() % np];
+    int cat = present[trng(np)];
     if (c->cat >= 0 && c->cat < 3 && cnt[c->cat] && c->in_jct) cat = c->cat;   /* (1204) keep the category */
-    int lane = list[cat][rand() % cnt[cat]];
+    int lane = list[cat][trng(cnt[cat])];
     if (c->in_jct && c->cat == cat)   /* (1204) keep the lane when it serves the category */
         for (int k = 0; k < cnt[cat]; k++) if (list[cat][k] == c->lane) lane = c->lane;
     c->cat = cat; c->lane = lane;

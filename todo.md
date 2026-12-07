@@ -76533,3 +76533,25 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **API[192]:** Die Hülle FUN_8c0246bc popt 8 Werte. In Skriptreihenfolge: Gegner, Clip, n_in, n_out, Abspielart, Rücksetzflag, +0x128, Startbild (u16 → +0x114). Weiter gehen 0, 0 als a8/a9.
   - Der bisherige Name „configure_enemy_attack_cycle“ war erfunden (vgl. Gedächtnis „Ein API-Name ist kein Beleg“).
   - `tools/api_num_args.py` findet **keine** Aufrufstelle im cd1-Korpus. Der Stub bleibt beim Stapelausgleich, Kommentar und docs/formats.md sind berichtigt.
+
+## (1577) Weißer Strich unter dem 5060HZ-Testbild: Kantengleichstand bei 1,5-facher Skalierung, nicht die Textur; `hud_sprite` um 1/64 Pixel versetzt (`HH_HUD_EDGE_OLD`)
+
+- **Befund:**
+  - TESTPIC.AOB hat drei Oberflächen: einen schwarzen Vollbildhintergrund (ohne Textur, ARGB 0xff000000) und zwei Bildhälften hz_pic2/hz_pic1, beide `FILT NONE`.
+  - UV v reicht bis **exakt 0,8125 = 208/256**. Die Texturen sind bis Zeile 207 Bild (unten schwarz), ab Zeile 208 weiß (246).
+  - Gezeichnet wird über `hud_sprite`, nicht über die Kamui-Kontexte. `HH_SKIP_CTX` 0..8 lässt Bild und Strich stehen.
+  - Erzwungen bilinear (vorübergehend) wird der Strich **123 = 246/2**. Zeile 460 tastet also genau v = 208/256.
+  - **Ursache:** Die Unterkante liegt im DC-Raster auf einer Pixelgrenze (y = 307). Bei 1,5-facher Vergrößerung auf 720 Zeilen landet sie auf 460,5, **genau auf einer Pixelmitte**. GL zeichnet diese Zeile mit dem Kantenwert der UV, `GL_NEAREST` nimmt Texel 208. Auf der DC (1 : 1) liegt die Kante zwischen zwei Pixeln.
+  - Die Vermutung aus (1543) („unterer Rand von HZ_PIC1“) stimmt also nur halb: Die weiße Zeile gehört zur Textur, getroffen wird sie aber nur durch den Rasterfehler des Ports.
+- **Gebaut:** `draw_geometry` versetzt alle Ecken um 1/64 Pixel nach oben links. Gleichstände an unteren und rechten Kanten fallen heraus, an oberen und linken bleiben sie. Schalter `HH_HUD_EDGE_OLD=1` = alt.
+- **Messsonde:** `HH_CONFIRM_AT=<Bild>` in API[92] (nicht ROM), ein einzelner Bestätigungsdruck über 4 Bilder. `HH_CONFIRM_FROM` drückt im Vierertakt und verlässt das Testbild sofort wieder.
+  - Aufnahme: `HH_PAD_KEY_AT=600:12,640:12 HH_CONFIRM_AT=700 HH_SHOT_AT=760:<datei>`, `--ahf-index 1`.
+- **Gemessen:**
+  - Zeile 460 bei x = 500: neu (0, 0, 0), alt (246, 246, 246). Flagge und Countdown-Ziffer unverändert.
+  - Refshots (`.claude/work/ref_{old,new}_1577`):
+    - villa/hq2/office/gs_fog/tunnel pixelgleich.
+    - lab/vr_a03/mall/mall_night: 54–74 Pixel, das ∞-Zeichen der Munitionsanzeige um eine Zeile versetzt (Gleichstand).
+    - c1: 304 Pixel, CHECKPOINT-Kästen um ein Pixel versetzt.
+    - hq3: 13 584 Pixel, aber der Gegner hinter dem Gitter in anderer Haltung. Spielzustand, nicht HUD, der Lauf ist nicht deterministisch.
+  - Regression 11/15/27: err=0.
+- **Offen:** Der Kamui-Weg (3D-Objekte über glOrtho 0..640 × 0..480) hat denselben Gleichstand bei 1,5-facher Skalierung. Dort ohne bekannten sichtbaren Fehler, darum nicht angefasst.

@@ -6698,6 +6698,9 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pre
                 const char *cf = getenv("HH_CONFIRM_FROM");
                 long fr = (long)kmyGetFrameCount();
                 if (cf && fr >= atol(cf) && ((fr / 4) & 1) == 0) now = 1;
+                /* (1577) HH_CONFIRM_AT=<Bild>: Messsonde, EIN Druck (4 Bilder) */
+                const char *ca = getenv("HH_CONFIRM_AT");
+                if (ca && fr >= atol(ca) && fr < atol(ca) + 4) now = 1;
             }
             down = now && !prev2;
             prev2 = now;

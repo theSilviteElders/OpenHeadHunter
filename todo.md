@@ -76732,3 +76732,16 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Nachfrage:** `inspect_asb.py --all` über alle cd1-Archive findet 0x0e **null Mal**. Kontrolle S27_HQ_1: 45 INT_MUL, 47 INT_ADD, 7 FLT_DIV werden gezählt. Headless in Index 11/13/15: keine Ausführung.
   - Ohne Wirkung auf cd1, aber der falsche Name lud dazu ein, ihn für Zufallsfragen heranzuziehen (siehe (1583) „offen“).
 - Regression 11/15/27: err=0.
+
+## (1589) Befund Verkehr-Takt: Am ENDE des Kreuzungsübergangs würfelt das ROM Kategorie und Spur neu (nicht gebaut); Würfelinventar FUN_8c03ae0a
+
+- **ROM (Dekompilat FUN_8c03ae0a, Z. 258–400):**
+  - Ist der Übergang fertig (+0x84 gesetzt, Fortschritt +0xa0 ≥ 1,0): +0x84 = 0, +0x7c = 1, Lage auf Punkt 0 der neuen Straße (FUN_8c098d44), +0x30 = *0x8c2070d0.
+  - Dann **Kategorie** cc4(0, Straße+0x36 − 1) → +0x40 (k-te vorhandene) und **Spur** cc4(0, Straße+0x37+Kat − 1) → +100 = Byte +0x3a + 5·Kat + k, beide ohne Beibehalten.
+- **Port (1204):** wählt die Spur beim EINTRITT in den Übergang (`car_pick_lane` mit `in_jct`), behält Kategorie und Spur, wenn sie passen, und würfelt mit libc.
+  - Abweichung: Zeitpunkt (Eintritt statt Ende), Beibehalten (im ROM keines) und Würfelquelle.
+  - Offen vor einem Umbau: Auf welche Spur zielt das ROM WÄHREND des Übergangs (Kurve aus +0x40/+100 der alten Straße)? Sonst springt das Fahrzeug am Ende seitlich.
+- **Würfelinventar des Takts** (alle DC-LCG, im Port noch nicht zugeordnet):
+  - cc4 bei Z. 382/397 (oben), 2014 (`iVar8 − 1`), 2025 (Straße+0x24 − 1), 4913 (0..0x3b), 5087 (0..6), 5093 (10..0x19), 5321 (0..4)
+  - frand bei Z. 479, 501, 2501, 2646, 4748, 5023
+  - Jeder davon verschiebt die gemeinsame Folge, sobald Verkehr fährt. Solange der Port diese Würfe nicht in derselben Zahl macht, laufen Gegner in Levels mit Verkehr vom ROM weg.

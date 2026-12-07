@@ -77178,3 +77178,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Da +0x54 außer im Wechseltakt gleich +0x80 ist, heißen beide „gleiche Spur“, jeweils mit eigenem bzw. seinem +0x50.
   - Die Port-Ergänzung `o->lane == c->lane` ist damit bis auf die Annahme +0x50 = 1 exakt. Im ROM fehlt der Fall nur, wenn beide Fahrzeuge bis auf 10 an ihrem Lenkziel sind und ein Wechsel mit Zähler > 60 ansteht; das ist selten.
   - Nur der Kommentar wurde geändert, das Verhalten ist dasselbe wie in (1606).
+- (1606) Nachtrag 3: **Startwerte belegt.** Das Einsetzen FUN_8c03a368 setzt `+0xf8 = 0` und `+0xfc = 1` (Ghidra `local_1c[0x3e]`/`[0x3f]`), wie im Port angenommen. Die Lampenfelder +0x100..+0x114 setzt es nicht; im ROM bleiben sie also vom vorigen Fahrzeug im Slot stehen, der Port nullt sie. Der Unterschied ist höchstens eine Rampe lang (≤ 3 Takte) sichtbar.

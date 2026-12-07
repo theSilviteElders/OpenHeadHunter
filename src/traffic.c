@@ -1405,6 +1405,11 @@ static void lc_arm(TrafficCar *c)
             c->lc_timer = (ifv != 0 ? 1000 / ifv : 0) + (int)(dc_frand() * q);
         }
     }
+    {   /* Diagnose (1604): HH_TRAFFIC_LC_FORCE=<Takte> erzwingt eine lange
+         * Ankuendigung, damit die Kandidatenregel ueberhaupt greifen kann. */
+        const char *e = getenv("HH_TRAFFIC_LC_FORCE");
+        if (e && c->lane != c->lane_tgt) c->lc_timer = atoi(e);
+    }
     s_lc_armed++;
     if (c->lc_timer == 0 && c->lane != c->lane_tgt) { c->lane = c->lane_tgt; c->lane_off = c->tgt_off; s_lc_done++; }
 }

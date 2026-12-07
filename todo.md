@@ -76827,3 +76827,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
 - FUN_8c03ae0a (Dekompilat Z. 91–95): `if (*0x8c205998 != 0) { FUN_8c039008(); FUN_8c039d90(); for (j < *0x8c2070c0) … }`.
 - Der Port (`traffic_tick`: `ring_tick` → Ampeln → Folgen → Bewegung) hatte die Reihenfolge schon so gewählt. Nur der Kommentar „nicht gelesen“ in `ring_tick` ist durch den Beleg ersetzt. Keine Verhaltensänderung.
+
+## (1593) Versuch: Schnittsuche nach FUN_8c039d90 (Bit 1/2/4) gegen die Kanten-GERADEN, gescheitert und zurückgenommen
+
+- Roh gelesen (0x8c039f1a..): Je Abschnitt A→B und Kante E→F werden c = Kreuz(E,F,B), a = Kreuz(E,F,A) und n = d.x·e.z − d.z·e.x gebildet, mit ε = 0,001. Der Schnittpunkt X = B + (c/n)·d liegt auf der Geraden; das ist nachgerechnet.
+- Der Bau prüfte Bit 4/2 als Schnitt, Bit 1 als Abbruch und setzte einen Punkt je Abschnitt. „Innen“ wurde über den Trapezmittelpunkt bestimmt, wegen der gespiegelten Welt (661).
+- **Ergebnis** S27_HQ_1:
+  - 6000 nachgesetzt / 5998 abgeworfen bis Bild 3000, 2 Fahrzeuge außerhalb des fernen Trapezes.
+  - Spur: Die Punkte liegen auf der verlängerten Kantengeraden, **außerhalb des nahen** Trapezes, ab Bild 4 auch außerhalb des fernen. Sie werden sofort wieder abgeworfen, jedes Bild aufs Neue.
+- **Schluss:** Meine Lesart erlaubt Schnitte mit der Geraden einer Kante, wenn der Abschnitt an einer ANDEREN Kante innen-außen-umgekehrt liegt. Das ROM muss das anders ausschließen, etwa durch eine andere Zuordnung von A/B zu Bit 1 oder durch eine Prüfung des Punktes nach dem Schnitt. Noch nicht gelesen.
+- **Zurückgenommen, nichts committet außer diesem Eintrag.** `traffic_border_crossings` (Strecke gegen Strecke) bleibt.
+- Nächster Schritt: den Zweig nach der Kantenschleife (ab ca. 0x8c03a0c8 bis zum Aufruf FUN_8c0394a6) roh lesen. Erst danach neu bauen.

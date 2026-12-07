@@ -76790,3 +76790,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Mit s = 1275 (f = 50) und T = 0 wäre der Mindestabstand also rund 2275 Einheiten.
   - **Bauplan damit vollständig bis auf den Index von T₁.**
 - **Nachtrag 8 (1587):** T₁ und T₂ gehören beide zum fahrenden Fahrzeug j: Typ = Satz+4 (0x8c2059a0 + 0x128·j). T₁ = Typsatz+0x14 (0x8c148914), T₂ = Typsatz+0x18 (0x8c148918). Bedingungen roh: Satz+8 ≠ 0 (aktiv, 0x8c2059a4), Satz+0x84 == 0 (nicht im Kreuzungsübergang, 0x8c205a20), Satz+0x78 == Straße (0x8c205a14). **Bauplan vollständig.**
+
+## (1590) KORREKTUR zu (1587): Das Ringmodell ist im Port seit (346)/(352)/(353) gebaut und Standard
+
+- (1587) behauptete: „Port setzt alle Fahrzeuge bei API[103] sofort an zufällige Punkte“. **Falsch.** `traffic.c` hat seit (346)ff.:
+  - `build_quad` mit nahem und fernem Trapez (R/R2, 4,0, dieselben Punkte wie in Korrektur 3)
+  - `traffic_border_crossings`
+  - Freistapel `s_free` (API[103] legt im Ringmodus inaktiv ab)
+  - `car_place_at` und `ring_tick` (Abwurf außerhalb fern, Einsetzen am Schnitt mit nah)
+  - Schalter `HH_TRAFFIC_RING=0` = alt
+- Ich habe vor dem Befund nicht in `traffic.c`/todo gegrept. Das ist die bekannte Falle „grep gegen die eigene Doku zuerst“.
+- **Was aus (1587) tatsächlich neu ist** (gegen `ring_tick`/`car_place_at` geprüft):
+  1. Beim Einsetzen würfelt FUN_8c0394a6 frand (Tempo +0x10/+0x14), Kategorie und Spur mit dem DC-LCG neu und wählt den **Typ gewichtet** (frand gegen die Summe +0x30, Modelltausch). `car_place_at` behält Tempo und Typ und würfelt die Spur mit libc.
+  2. Abstandstest: ROM `(s + T₁ − T₂ + 1000)² > d²` über alle Fahrzeuge derselben Straße außerhalb eines Kreuzungsübergangs. Port `car_spot_taken`: 700, gleiche Spur.
+  3. Bit 1: Das ROM verwirft einen Abschnitt, sobald er außerhalb einer Kante liegt (Abbruch vor weiteren Kanten). Je Abschnitt höchstens zwei Einsetzungen (Bit 2, Bit 4). Der Port nimmt jeden Schnitt.

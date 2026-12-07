@@ -804,7 +804,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
     }
     car_set_height(c);
     c->lane_tgt = c->lane; c->tgt_off = c->lane_off; c->lc_timer = 0;   /* (1602) */
-    c->blink = 0; c->blink_cnt = 1; c->blink_pt = -1;   /* (1606) Startwert +0xfc ungelesen: 1 = sofort */
+    c->blink = 0; c->blink_cnt = 1; c->blink_pt = -1;   /* (1606) FUN_8c03a368: +0xf8 = 0, +0xfc = 1 */
     memset(c->lamp_cur, 0, sizeof c->lamp_cur); memset(c->lamp_tgt, 0, sizeof c->lamp_tgt);
     c->v_rom = 0.0f; c->dv_rom = 0.0f;
     c->active = 1;

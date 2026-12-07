@@ -76625,3 +76625,20 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - refshots hq3/lab/mall zweimal: 0 Pixel (deterministisch). Gegen den Satz vor der Änderung: lab gleich, hq3 13 650 und mall 20 060 Pixel (Gegnerhaltungen).
   - Regression 11/15/27: err=0.
 - **Nicht modelliert:** der Heldenpfad mit materialabhängigen Bänken (`extra_step`: 20 %-Tor, CrouchDown 1/3 …). Dessen `rand()`-Aufrufe sind noch nicht gegen das ROM gelesen.
+
+## (1583) API[48] random_int: DC-LCG statt libc-rand, Bereich [0, max] EINSCHLIESSLICH
+
+- **ROM (roh):** FUN_8c022004 holt max (FUN_8c0dc150), ruft FUN_8c0b6cc4(0, max) und legt das Ergebnis ab (FUN_8c0dc18a).
+  - FUN_8c0b6cc4: lo ≥ hi → lo; sonst `hi − lo` (0x8c0b6ce6), **`add #1`** (0x8c0b6ce8), LCG FUN_8c0b6c4c modulo. Also [0, max] einschließlich, wie der Prüfstand (1210) für die Gegnerstellen fand.
+- **Port vorher:** `rand() % max`, also [0, max − 1]. Die Folge war die libc-Folge, die alte Kommentarbegründung lautete „Skripte sehen nur die Verteilung“.
+  - Das übersah, dass FUN_8c0b6cc4 die **gemeinsame** Folge ist: 143 Aufrufstellen in 45 Skripten rücken im ROM die Würfe von Gegnern, Ratten und Schritten weiter.
+  - Und der Höchstwert max kam nie heraus.
+- **Gebaut:** `dc_rand_range(0, max)`. `HH_API48_OLD=1` = alt. Die Begründung im Kommentar ist berichtigt.
+- **Gemessen:**
+  - Regression 11/15/27: err=0.
+  - Voller refshots-Satz zweimal: 0 Pixel (deterministisch).
+  - Gegen (1582): alle 11 Bilder gleich. In den ersten 900 Bildern dieser Levels wirkt kein Skriptwurf sichtbar.
+  - Gesamtwirkung (1582)+(1583) gegen den Satz vom Blockanfang: hq3 13 650, mall 20 060, mall_night 9 750, vr_a03 445 Pixel (Gegner- bzw. Figurenhaltungen), Rest gleich.
+- **Offen, gleiche Art:**
+  - ASB-Opcode 0x0e RAND_INT (`asb_vm.c`, `rand() % range`): Ob das ROM dort FUN_8c0b6cc4 nimmt, ist ungelesen.
+  - `rand()` in `asb_api.c` 7049 (Gewichtswurf) und 11219/11221 (Trefferruf), in `enemy_head.c:121` und `decal.c:124`: jeweils gegen das ROM prüfen.

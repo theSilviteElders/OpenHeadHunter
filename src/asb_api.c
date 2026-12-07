@@ -5137,8 +5137,16 @@ static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004  random_int */
      * porting the exact LCG bit-for-bit -- scripts only observe the
      * distribution/range, not the specific sequence, so an honest
      * substitute RNG is a safe, faithful port here. */
+    /* (1583) KORREKTUR der Begruendung oben: FUN_8c022004 ruft
+     * FUN_8c0b6cc4(0, max) -- der GEMEINSAME DC-LCG, den auch Gegner, Ratten
+     * und Schrittklaenge ziehen; libc-rand() liess die Folge stehen.  Und
+     * der Bereich ist [0, max] EINSCHLIESSLICH (0x8c0b6ce6 sub, 0x8c0b6ce8
+     * add #1; Pruefstand (1210)), max <= 0 -> 0.  HH_API48_OLD=1 = alt. */
     int32_t max = asb_pop_int(s);
-    asb_push_int(s, max > 0 ? rand() % max : 0);
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_API48_OLD"); old = (e && e[0] == '1'); }
+    if (old) asb_push_int(s, max > 0 ? rand() % max : 0);
+    else     asb_push_int(s, dc_rand_range(0, max));
 }
 
 static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_handle */

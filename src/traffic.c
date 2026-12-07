@@ -1249,6 +1249,88 @@ static void car_segment(const TrafficCar *c, float a[3], float b[3])
     road_point(c->road, c->point + 1, b);
 }
 
+/* (1600) Fahren ENTLANG DER GIERUNG auf offener Strasse, wie FUN_8c03ae0a:
+ *   Lenken (0x8c03b4b4..0x8c03b670, Gesetz aus (1207)) auf das Ziel
+ *   P[k] + Spurversatz, k = +0x7c = point+1;
+ *   Fahren entlang +0x30 mit Tempo * 0.9259259 (0x8c03b69c, FUN_8c038f10);
+ *   Weiterschalten (0x8c03bcca..0x8c03bd60): FUN_8c0977c2 = Seitentest der
+ *   Lage gegen die Gerade durch P[k] in Richtung des Versatzvektors, also
+ *   die Senkrechte durch P[k] -- hier als Skalarprodukt mit der
+ *   Abschnittsrichtung (spiegelungsfest).  `t` ist nur noch die Projektion
+ *   (fuer Folgen, Ampel, Strassenende).  Vorher klebte die Lage an der
+ *   Spurlinie; Spurwechsel/Neuwuerfe waeren Seitenspruenge gewesen.
+ *   HH_TRAFFIC_DRIVE=0 = alt.  In der Kreuzung bleibt die Kurve (1206). */
+static int drive_mode(void)
+{
+    static int m = -1;
+    if (m < 0) { const char *e = getenv("HH_TRAFFIC_DRIVE"); m = !(e && e[0] == '0'); }
+    return m;
+}
+static float steer_toward(float y, float tgt, float ticks)
+{
+    const float DEG = 0.01745329f, PI = 3.14159265f;
+    for (int it = 0; it < 8 && ticks > 1e-4f; it++) {
+        float f = ticks > 1.0f ? 1.0f : ticks; ticks -= f;
+        float d = tgt - y; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI;
+        float k = fabsf(d) > PI * 0.5f ? 1.0f : fabsf(d) * 0.6366197f;
+        float step = DEG * (0.5f + 10.0f * k) * f;
+        if (fabsf(d) < DEG || fabsf(d) <= step) y = tgt;
+        else y += d > 0 ? step : -step;
+    }
+    while (y > PI) y -= 2 * PI;
+    while (y < -PI) y += 2 * PI;
+    return y;
+}
+static void lane_target(const TrafficCar *c, int k, float out[3])
+{
+    float a[3], b[3];
+    road_point(c->road, k - 1, a); road_point(c->road, k, b);
+    out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
+    float dx = b[0] - a[0], dz = b[2] - a[2], l = sqrtf(dx * dx + dz * dz);
+    if (l > 1e-3f && c->lane_off != 0.0f) { out[0] += dz / l * c->lane_off; out[2] += -dx / l * c->lane_off; }
+}
+static float s_xte_max; static long s_xte_frames, s_xte_n;   /* (1600) Diagnose */
+static void drive_step(TrafficCar *c, int i, float dt)
+{
+    int n = g_roas.nodes[c->road].point_count;
+    if (c->point + 1 >= n) return;
+    unsigned now = kmyGetFrameCount();
+    float T[3]; lane_target(c, c->point + 1, T);
+    float tx = T[0] - c->pos[0], tz = T[2] - c->pos[2];
+    float tgt = (tx * tx + tz * tz > 1e-6f) ? obj_yaw_for_direction(tx, tz) : c->yaw;
+    if (c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now) c->yaw = tgt;
+    else c->yaw = steer_toward(c->yaw, tgt, dt * (float)video_tick_rate());
+    c->yaw_frame = now;
+    static float k926 = -1.0f;
+    if (k926 < 0.0f) { const char *e = getenv("HH_TRAFFIC_926"); k926 = (e && e[0] == '0') ? 1.0f : 0.9259259f; }
+    float fx = 0.0f, fz = 0.0f; obj_forward_from_yaw(c->yaw, &fx, &fz);
+    float stepl = c->speed * k926 * dt;
+    c->pos[0] += fx * stepl; c->pos[2] += fz * stepl;
+    /* Weiterschalten: Senkrechte durch P[point+1] ueberquert? */
+    while (c->point + 1 < n) {
+        float a[3], b[3];
+        road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+        float dx = b[0] - a[0], dz = b[2] - a[2];
+        if ((c->pos[0] - b[0]) * dx + (c->pos[2] - b[2]) * dz >= 0.0f) c->point++;
+        else break;
+    }
+    if (c->point + 1 < n) {
+        float a[3], b[3];
+        road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+        float dx = b[0] - a[0], dz = b[2] - a[2], l2 = dx * dx + dz * dz;
+        float t = l2 > 1e-6f ? ((c->pos[0] - a[0]) * dx + (c->pos[2] - a[2]) * dz) / l2 : 0.0f;
+        c->t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+        float l = sqrtf(l2);   /* Abweichung von der Spurlinie (quer) */
+        if (l > 1e-3f) {
+            float q = ((c->pos[0] - a[0]) * dz - (c->pos[2] - a[2]) * dx) / l;
+            float e = fabsf(q - c->lane_off);
+            s_xte_n++;
+            if (e > s_xte_max) s_xte_max = e;
+            if (e > 50.0f) s_xte_frames++;
+        }
+    } else c->t = 0.0f;
+}
+
 void traffic_tick(float dt)
 {
     {   /* HH_TRAFFIC_WATCH=<von>:<bis>: every car's road/point/t/lane/jct each frame in the window */
@@ -1321,8 +1403,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n);
         }
     }
 
@@ -1353,7 +1435,9 @@ void traffic_tick(float dt)
         } else {
             len = hh_dist2d(b, a);
         }
-        if (len < 1e-3f) {
+        if (drive_mode() && !c->in_jct && !(s_placed_frame[i] + 1 >= kmyGetFrameCount())) {
+            drive_step(c, i, dt);   /* (1600) */
+        } else if (len < 1e-3f) {
             /* Doppelter Punkt: einen weiter, sonst steht das Fahrzeug fuer
              * immer auf der Nullstrecke. */
             if (c->in_jct) c->in_jct = 0; else c->point++;
@@ -1420,10 +1504,16 @@ void traffic_tick(float dt)
          * von Strasse und Punkt. Die Fassung davor hat Position und Blick
          * aus der alten Strecke gebaut. */
         car_segment(c, a, b);   /* (1204) */
+        int drv_pos = drive_mode() && !c->in_jct && !(s_placed_frame[i] + 1 >= kmyGetFrameCount());
+        if (drv_pos) {   /* (1600) Lage ist Zustand; nur y aus der Strasse */
+            c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
+        } else {
         c->pos[0] = a[0] + (b[0] - a[0]) * c->t;
         c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
         c->pos[2] = a[2] + (b[2] - a[2]) * c->t;
-        if (c->in_jct && c->jlen > 1e-3f) {   /* (1206) on the curve, no extra shift */
+        }
+        if (drv_pos) {
+        } else if (c->in_jct && c->jlen > 1e-3f) {   /* (1206) on the curve, no extra shift */
             float q[2], q2[2];
             bez_eval(c->bz, c->t, q);
             bez_eval(c->bz, c->t + 0.02f > 1.0f ? 1.0f : c->t + 0.02f, q2);
@@ -1451,7 +1541,8 @@ void traffic_tick(float dt)
                 static int steer = -1;
                 if (steer < 0) { const char *e = getenv("HH_TRAFFIC_STEER"); steer = !(e && e[0] == '0'); }
                 unsigned now = kmyGetFrameCount();
-                if (!steer || c->in_jct || c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now)
+                if (drv_pos) { tgt = c->yaw; }   /* (1600) gelenkt in drive_step */
+                else if (!steer || c->in_jct || c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now)
                     c->yaw = tgt;   /* in the junction the DC skips this block (0x8c03b3aa) */
                 else {
                     float ticks = dt * (float)video_tick_rate(), y = c->yaw;

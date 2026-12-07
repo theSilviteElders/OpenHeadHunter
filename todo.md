@@ -76970,3 +76970,30 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Der Bau muss `pos` als eigenen Zustand führen: Schritt = Richtung(yaw)·Tempo·0,926·Takte. Punkt/`t` werden nur noch für die Zielwahl und das Straßenende fortgeschrieben (Projektion auf den Abschnitt).
   - Dann gleiten Spurwechsel (+0x60), Kreuzungs-Neuwurf (1596) und Knicke ohne Sondercode.
   - Schalter wie üblich. Messung: Lenkverzug und Drehsprünge mit `HH_TRAFFIC_GAP_TRACE` in S27_HQ_1 **und S36_BA** (dort liegen die Knicke).
+
+## (1600) Verkehr fährt ENTLANG DER GIERUNG auf offener Straße (Voraussetzung aus (1599) Nachtrag 4)
+
+- **ROM** (FUN_8c03ae0a), nur außerhalb der Kreuzung:
+  1. Lenken auf das Ziel P[k] + Spurversatz, k = +0x7c (Gesetz aus (1207)).
+  2. Fahren entlang +0x30 mit Tempo·0,926 (0x8c03b69c).
+  3. Weiterschalten 0x8c03bcca..0x8c03bd60: zwei Kopien von P[k] (Platz 0xc0 und 0xcc). Der Blockkopierer FUN_8c123e20 verändert r2 nicht (`mov.l @(r0,r2)`), also ist beides P[k]. Auf eine Kopie kommt der Vektor (Platz 52/56).
+  4. FUN_8c0977c2(A, B, C), roh gelesen: 1, wenn (C−A)ₓ·(B−A)_z − (C−A)_z·(B−A)ₓ ≤ 0. Ist 1 → +0x7c += 1.
+- Ist der Vektor der Spurversatz, liegt diese Gerade senkrecht zur Straße durch P[k].
+  - **Offen:** Woher 52/56 stammt. Wäre es der Spurversatz selbst, entartete der Test bei Versatz 0 (mittlere Spur) zu „immer 1“. Das ist nicht geprüft.
+  - Der Port testet deshalb spiegelungsfest mit dem Skalarprodukt `(Lage − P[k])·(P[k] − P[k−1]) ≥ 0`.
+- **Gebaut** (`traffic.c`):
+  - `drive_step`: Lenken je Takt (`steer_toward`, dasselbe Gesetz), Bewegen entlang der Gierung, Weiterschalten.
+  - `t` ist nur noch die Projektion auf den Abschnitt (für Folgen, Ampel, Straßenende). y kommt aus der Straße.
+  - In der Kreuzung und im Bild des Einsetzens gilt das alte Verfahren (Kurve (1206), Einrasten).
+  - `HH_TRAFFIC_DRIVE=0` = alt.
+  - Die Abstandsspur meldet neu `Spurabweichung max …, Fahrzeugbilder > 50`, die Querabweichung von der versetzten Spurlinie.
+- **Gemessen** (3600 Bilder, `HH_TRAFFIC_TEST` + `GAP_TRACE`):
+
+  | Level | Spurabweichung max / Bilder > 50 | Paarbilder < 150 | Drehsprünge > 0,2 rad (neu / alt) | außerhalb des fernen Trapezes |
+  |---|---|---|---|---|
+  | S27_HQ_1 (13) | 0 / 0 von 17058 (gerade Straßen) | 0 | 0 / 0 | 0 |
+  | S36_BA (61) | 220 / 421 von 13688 | 0 | 2 / 3 | 0 |
+
+  - In S36_BA schneiden die Fahrzeuge die Knicke (bis 34°), wie es das Lenkgesetz verlangt. Die Zeile „Lenkverzug“ ist im neuen Arm 0, weil sie nur der alte Lenkzweig misst. Sie ist **kein** Ergebnis.
+  - Regression 11/15/27: err=0.
+- Damit können Spurwechsel (+0x60, (1599)) und der Kreuzungs-Neuwurf (1596) gleiten. Beide sind der nächste Schritt.

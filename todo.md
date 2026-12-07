@@ -76997,3 +76997,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - In S36_BA schneiden die Fahrzeuge die Knicke (bis 34°), wie es das Lenkgesetz verlangt. Die Zeile „Lenkverzug“ ist im neuen Arm 0, weil sie nur der alte Lenkzweig misst. Sie ist **kein** Ergebnis.
   - Regression 11/15/27: err=0.
 - Damit können Spurwechsel (+0x60, (1599)) und der Kreuzungs-Neuwurf (1596) gleiten. Beide sind der nächste Schritt.
+
+## (1601) Neuwurf von Kategorie und Spur am Kreuzungsende (1589)/(1596), jetzt gleitend
+
+- Am Ende des Übergangs (der Port löscht `in_jct`, das ROM +0x84 bei +0xa0 ≥ 1) würfelt `car_pick_lane` Kategorie und Spur frisch mit dem DC-LCG, ohne Beibehalten. Weil der Wagen seit (1600) entlang der Gierung fährt, lenkt er in die neue Spur hinüber.
+- Gilt nur mit `HH_TRAFFIC_DRIVE` an. `HH_TRAFFIC_JCT_REROLL=0` = alt (Spur vom Eintritt bleibt). Die Abstandsspur zählt die `Kreuzungs-Neuwuerfe`.
+- **Gemessen** (3600 Bilder):
+
+  | Level | Neuwürfe | Spurabweichung max / Bilder > 50 | Paarbilder < 150 |
+  |---|---|---|---|
+  | S27_HQ_1 (13) | 8 | 200 / 58 von 17144 (alt: 0 / 0) | 0 |
+  | S36_BA (61) | 16 | 450 / 1232 von 14528 | 0 |
+
+  - Alle Fahrzeuge im fernen Trapez, zwei Läufe identisch. 200 = eine Spurbreite (gleitender Wechsel). Regression 11/15/27: err=0.
+- Offen: ob das ROM auch beim **Eintritt** würfelt. Der Port nimmt dort `car_pick_lane` mit Beibehalten und libc-Würfen, siehe (1204).

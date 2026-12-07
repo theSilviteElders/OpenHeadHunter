@@ -76654,3 +76654,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gegen (1583): alle 11 Bilder gleich.
   - Ob ein Leerlaufblick innerhalb der Aufnahmebilder neu würfelt, ist **nicht gemessen**. Die Änderung ist ROM-belegt, aber in diesen Bildern unsichtbar.
 - **Noch offen aus (1583):** VM-Opcode 0x0e, `asb_api.c` 7049/11219/11221, `decal.c:124`.
+
+## (1585) Trefferruf der Gegner: Münze und Variante mit dem DC-LCG
+
+- **ROM (roh, 0x8c0fe0fc..0x8c0fe156):**
+  1. FUN_8c07100c(0x84, 0xff) ≠ 0 → kein Ruf.
+  2. **FUN_8c0b6cc4(0, 1)** ≠ 0 → kein Ruf.
+  3. Sperre 0x8c152100 gegen den Takt 0x8c14a220.
+  4. FUN_8c0d6228(*0x8c24010c, Lage, 1,0, …) würfelt die Variante selbst, einmal mit dem LCG (1582).
+  5. Neue Sperre = Takt + (int)(… · *0x8c147b38).
+  - Reihenfolge und Kurzschluss stimmten im Port; beide Würfe nahmen libc-`rand()`.
+- **Gebaut:** `dc_rand_range(0, 1) == 0` und `1 + dc_rand_range(0, 4)` (5 Rufe Hit1..5, wie bisher angenommen). `HH_HIT_RNG_OLD=1` = alt.
+- **Gemessen:**
+  - Regression 11/15/27: err=0.
+  - Voller refshots-Satz zweimal: 0 Pixel.
+  - Gegen (1584): gleich. Innerhalb der Aufnahmebilder wird kein Gegner getroffen.
+- **Noch offen:** VM-Opcode 0x0e (`asb_vm.c`), `asb_api.c:7049` (Gewichtswurf), `decal.c:124`.

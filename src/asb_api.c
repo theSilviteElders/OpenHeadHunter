@@ -11224,9 +11224,14 @@ static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int
     e->flinch_on = 1; e->flinch_up = 1; e->flinch_w = 0.0f;
     /* the grunt, 0x8c0fe102..0x8c0fe156 */
     static uint32_t lock = 0;
-    if (!asb_cond_flag_get(0x84, 255) && (rand() & 1) == 0 && s_tick30 > lock) {
+    /* (1585) Beide Wuerfe mit dem DC-LCG: Muenze FUN_8c0b6cc4(0, 1) == 0
+     * (0x8c0fe10e), Variante in FUN_8c0d6228 (Gruppe *0x8c24010c, 0x8c0fe136;
+     * ein Wurf 0..Anzahl-1, (1582)).  HH_HIT_RNG_OLD=1 = alt (libc rand). */
+    static int hit_rng_old = -1;
+    if (hit_rng_old < 0) { const char *v = getenv("HH_HIT_RNG_OLD"); hit_rng_old = (v && v[0] == '1'); }
+    if (!asb_cond_flag_get(0x84, 255) && (hit_rng_old ? (rand() & 1) : dc_rand_range(0, 1)) == 0 && s_tick30 > lock) {
         char name[32];
-        snprintf(name, sizeof name, "Enemies\\Hit%d", 1 + rand() % 5);
+        snprintf(name, sizeof name, "Enemies\\Hit%d", 1 + (hit_rng_old ? rand() % 5 : dc_rand_range(0, 4)));
         int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 100.0f, 1000.0f, 1.0f, 0, 1);
         lock = s_tick30 + 30;
         if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d Schmerzlaut %s -> %s\n", idx, name, h >= 0 ? "spielt" : "kein Klang");

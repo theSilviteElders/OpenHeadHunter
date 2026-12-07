@@ -76952,3 +76952,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Davor (0x8c03b36c..0x8c03b394): `*r9 = (int)(f·[+0x14]) / 1000 + (int)(frand()·Platz 0x9c)` mit `__divls`. Noch nicht zugeordnet.
 - **Folge:** Das ROM hat **Spurwechsel auf der Straße** mit Zähler +0x60 und Zielspur. Der Port setzt die Spur nur beim Einsetzen und an Kreuzungen. Erst wenn Spurwechsel gebaut sind (Zähler +0x60, Zielspur, seitliches Gleiten, siehe (1596)), lohnen Blinker. Die Lampen +0x10c/+0x110 brauchen dazu ihren Leser im Zeichenweg (nicht gesucht).
 - Offen: Was Typ 9/11 an obj+4 → +6 bedeutet; Leser von +0x10c/+0x110; Setzer von +0x60.
+- (1599) Nachtrag: Einstieg für den Spurwechsel-Bau (0x8c03b2c2..0x8c03b340):
+  - Platz 0xf8 = cc4(0, n−1), wohl die Kategorie. Zielspur Platz 100 = Byte (Straße+0x3a + 5·Kat + k).
+  - Platz 0x9c = ([Straße …] + Konstante 0x8c03b350) / (Straße+0x2e · +0x14). Ist er < 1, gilt +0x60 = 0 (einziger Schreiber auf den Satz). Sonst geht es ab 0x8c03b354 weiter, ungelesen.
+  - Lesereihenfolge für den nächsten Block: 0x8c03b354..0x8c03b396 (Erhöhen von +0x60?) → Spurwechsel-Bewegung → Blinker.

@@ -76956,3 +76956,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Platz 0xf8 = cc4(0, n−1), wohl die Kategorie. Zielspur Platz 100 = Byte (Straße+0x3a + 5·Kat + k).
   - Platz 0x9c = ([Straße …] + Konstante 0x8c03b350) / (Straße+0x2e · +0x14). Ist er < 1, gilt +0x60 = 0 (einziger Schreiber auf den Satz). Sonst geht es ab 0x8c03b354 weiter, ungelesen.
   - Lesereihenfolge für den nächsten Block: 0x8c03b354..0x8c03b396 (Erhöhen von +0x60?) → Spurwechsel-Bewegung → Blinker.
+- (1599) Nachtrag 2: **+0x60 ist ein Zähler in Takten**:
+  - Gesetzt bei 0x8c03b394: `(int)(Straße+0x2e · +0x14) / 1000 + (int)(frand() · Platz 0x9c)`, oder 0, wenn 0x9c < 1.
+  - Herabgezählt bei 0x8c03b436, im Blinkerzweig.
+  - Verglichen: < 90 als Blinkerfenster (0x8c03b3c6), > 60 in der Folgeprüfung (0x8c03d4d4..0x8c03d522, eigenes Fahrzeug und das vorausfahrende, Platz 84).
+  - Es geht also um einen bevorstehenden Spur- oder Abbiegewechsel, dessen Ankündigung (Blinker ab < 90 Takten) die Folgeentscheidung anderer Fahrzeuge beeinflusst. Vor dem Bau den Zweig 0x8c03d4d4..0x8c03d5c8 ganz lesen.

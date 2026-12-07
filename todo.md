@@ -76966,3 +76966,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Danach wird der Zielpunkt aus Straßenpunkt[Platz 124] (Blockkopie nach Platz 0xd8) plus Seitenversatz (Plätze 60/64) gebildet und über die Gierung angelenkt.
   - Der Wechsel **gleitet** also über die Lenkung, wie am Kreuzungsende (1596).
 - **Gemeinsame Voraussetzung** für Spurwechsel, Kreuzungs-Neuwurf (1596) und Blinker: ein Port-Gegenstück zur Lenkung auf einen Zielpunkt mit Seitenversatz, statt `pos = Straßenpunkt + lane_off`. Das ist der nächste große Verkehrsbaustein. Zuerst die Lenkung (FUN_8c0a812a, siehe (1209)) roh lesen.
+- (1599) Nachtrag 4, Bauplan: Das Lenkgesetz ist seit (1207) im Port (`TrafficCar.yaw`, 1°·(0,5 + 10k) je Takt, Ziel = nächster Straßenpunkt + Spurversatz). Es fehlt nur der letzte Schritt des ROM, **Fahren entlang der Gierung** (Tempo·0,926, FUN_8c038f10). Im Port gilt `pos = Spurlinie`.
+  - Der Bau muss `pos` als eigenen Zustand führen: Schritt = Richtung(yaw)·Tempo·0,926·Takte. Punkt/`t` werden nur noch für die Zielwahl und das Straßenende fortgeschrieben (Projektion auf den Abschnitt).
+  - Dann gleiten Spurwechsel (+0x60), Kreuzungs-Neuwurf (1596) und Knicke ohne Sondercode.
+  - Schalter wie üblich. Messung: Lenkverzug und Drehsprünge mit `HH_TRAFFIC_GAP_TRACE` in S27_HQ_1 **und S36_BA** (dort liegen die Knicke).

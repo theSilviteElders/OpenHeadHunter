@@ -7,6 +7,7 @@
 #include "asw_loader.h"
 #include "asb_level.h"
 #include "asb_vm.h"
+#include "dc_rng.h"
 #include <math.h>
 #include <strings.h>
 #include <stdio.h>
@@ -63,9 +64,21 @@ static int pick_variant(const char *mat, unsigned material)
     have_full = game_ahf_find_entry(probe) != 0;
     }
     int v;
-    for (int tries = 0; tries < 4; tries++) {
-        v = have_full ? full[rand() % 7] : 5 + rand() % 2;
-        if (v != s_last_variant) break;      /* FUN_8c0d6228 does not repeat either */
+    /* (1582) FUN_8c0d6228 wuerfelt die Variante GENAU EINMAL mit dem DC-LCG,
+     * FUN_8c0b6cc4(0, Anzahl - 1) @0x8c0d62d8, und hat keine
+     * Wiederholungssperre (roh gelesen bis rts 0x8c0d645e; die Schleife bis 32
+     * davor sucht einen freien KANAL).  Die alte Schleife hier war erfunden
+     * und zog libc-rand(), so dass Schrittklaenge die gemeinsame Zufallsfolge
+     * nicht weiterrueckten wie im ROM.  HH_STEP_RNG_OLD=1 = alt. */
+    static int rng_old = -1;
+    if (rng_old < 0) { const char *e = getenv("HH_STEP_RNG_OLD"); rng_old = (e && e[0] == '1'); }
+    if (!rng_old) {
+        v = have_full ? full[dc_rand_range(0, 6)] : 5 + dc_rand_range(0, 1);
+    } else {
+        for (int tries = 0; tries < 4; tries++) {
+            v = have_full ? full[rand() % 7] : 5 + rand() % 2;
+            if (v != s_last_variant) break;
+        }
     }
     s_last_variant = v;
     return v;
@@ -293,7 +306,13 @@ void footsteps_tick_enemy(int slot, const GameObject *o)
     if (gain > 1.0f) gain = 1.0f;
     static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
     char name[96];
-    snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rand() % 7]);
+    /* (1582) FUN_8c0d5640(emitter, group, vol) wuerfelt die Variante mit dem
+     * DC-LCG, FUN_8c0b6cc4(0, Anzahl - 1) @0x8c0d568c, sofern die Sperrliste
+     * FUN_8c0d1cc8 (Tabelle 0x8c296280/0x8c297280) den Emitter nicht fuehrt.
+     * HH_STEP_RNG_OLD=1 = alt (libc rand). */
+    static int rng_old = -1;
+    if (rng_old < 0) { const char *e = getenv("HH_STEP_RNG_OLD"); rng_old = (e && e[0] == '1'); }
+    snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rng_old ? rand() % 7 : dc_rand_range(0, 6)]);
     int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 150.0f, 1200.0f, gain, 0, 1);
     static int lg = -1;
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;

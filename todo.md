@@ -76597,3 +76597,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - refshots `hq3 c1 mall` dreimal: alle drei paarweise 0 Pixel (vorher hq3 2 500..13 600).
   - Regression 11/15/27: err=0.
 - **Folge:** `hq3` ist wieder ein vollwertiges Referenzbild. Bei künftigem Nichtdeterminismus zuerst `HH_OBJ_POS_EVERY` mit zwei Läufen.
+
+## (1581) Befund Ziel 25 Greywolf_FinalPosKillHero (FUN_8c01d69c): auf cd1 von keinem Profil gesetzt, nicht gebaut
+
+- **ROM (roh, 0x8c01d69c..0x8c01d770):** das Gegenstück zu Ziel 24 (FUN_8c01d5bc), mit umgekehrter Bedingung.
+  - Gleicher Punkt (−11415, 1626, −810), xz-Abstand² (FUN_8c011574) gegen 900,0.
+  - Nur wenn **weiter** als 30: ai+0x320 = 1 (Zielerfassung), +0x44 = 2, Blickziel +0x54 = 0x8c14b0d0, FUN_8c0e13e4(e, 0), LIFO Go_To (Tempo 1,0, Toleranz 100,0 @0x8c01d764, 999) und Get_To (1,0, 30,0 @0x8c01d75c, 999), dann FUN_8c0e2168(e, 1) = FIRE_FOREVER.
+  - Innerhalb von 30: nichts, insbesondere kein Goal_Completed (anders als 24).
+  - Also: unter Dauerfeuer zum Endpunkt laufen.
+- **Nachfrage:** Die Blöcke aller `.PPF` (Parser aus `tools/ppf_profile.py`) enthalten Ziel 25 nirgends. GREYWOLF.PPF (S28_30_HQ_4) setzt die Ziele 6, 20, 21, 22, 23, 24, 26 und 27.
+  - Mit (1332) (29/30 ebenfalls ungenutzt) sind damit alle Greywolf- und Ramirez-Ziele, die cd1 setzt, gebaut.
+- **Nebenbei:** `.PPF` ist UTF-16 bzw. in Leerzeichen/Tabs kodiert; `strings` und `grep` finden darin nichts. Immer über `ppf_profile.parse()` gehen.

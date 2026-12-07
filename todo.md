@@ -76789,3 +76789,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Abstand² in xz zwischen Einsetzpunkt (+0x94/+0x9c) und j. Bei Schwelle² > Abstand² (0x8c03962a) → Fahrzeug zurück auf den Stapel, Ende (0x8c039d74).
   - Mit s = 1275 (f = 50) und T = 0 wäre der Mindestabstand also rund 2275 Einheiten.
   - **Bauplan damit vollständig bis auf den Index von T₁.**
+- **Nachtrag 8 (1587):** T₁ und T₂ gehören beide zum fahrenden Fahrzeug j: Typ = Satz+4 (0x8c2059a0 + 0x128·j). T₁ = Typsatz+0x14 (0x8c148914), T₂ = Typsatz+0x18 (0x8c148918). Bedingungen roh: Satz+8 ≠ 0 (aktiv, 0x8c2059a4), Satz+0x84 == 0 (nicht im Kreuzungsübergang, 0x8c205a20), Satz+0x78 == Straße (0x8c205a14). **Bauplan vollständig.**

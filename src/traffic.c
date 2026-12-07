@@ -660,6 +660,41 @@ static int car_spot_taken(const TrafficCar *c)
     return 0;
 }
 
+/* (1591) Einsetzen nach FUN_8c0394a6 (todo (1587) Nachtraege 6-8, (1590)).
+ * Abstandstest VOR allen Wuerfen: fuer jedes aktive Fahrzeug j derselben
+ * Strasse, das nicht im Kreuzungsuebergang ist (+0x84 == 0):
+ *   s   = 0.5 f^2 + 0.5 f,  f = Strasse+0x2e        (0x8c0394ec..0x8c03951a)
+ *   thr = s + T1[typ j] - T2[typ j] + 1000           (0x8c039584..0x8c0395ae)
+ *   thr^2 > d^2 (xz, Einsetzpunkt zu j)  -> zurueck auf den Stapel.
+ * T1/T2 = Tabelle 0x8c148914/0x8c148918 (Schritt 0x34), nur gelesen, Werte
+ * aus dem Abbild.  Danach frand (Tempo), Kategorie, Spur, frand (Typwahl) --
+ * alle DC-LCG.  Der Typ-MODELLTAUSCH ist nicht gebaut; sein Wurf wird
+ * verbraucht, damit die gemeinsame Folge gleich lang bleibt.
+ * HH_TRAFFIC_PLACE_OLD=1 = alt (700 je Spur, Tempo/Typ behalten, libc). */
+static const float s_type_t1[17] = { 95,110,82,82,82,82,103,82,82,79,99,86,103,98,123,124,88 };
+static const float s_type_t2[17] = { 499,557,490,490,490,490,490,570,570,559,448,502,517,585,517,508,505 };
+static int place_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_PLACE_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static int rom_gap_blocked(int road, const float p[3])
+{
+    int f = traffic_road_field_2e(road);
+    float ff = (float)(f > 0 ? f : 0);
+    float sv = 0.5f * ff * ff + 0.5f * ff;
+    for (int j = 0; j < s_count; j++) {
+        const TrafficCar *o = &s_cars[j];
+        if (!o->active || o->in_jct || o->road != road) continue;
+        int t = (o->slot >= 0 && o->slot < 17) ? o->slot : 0;
+        float thr = sv + s_type_t1[t] - s_type_t2[t] + 1000.0f;
+        float dx = o->pos[0] - p[0], dz = o->pos[2] - p[2];
+        if (thr * thr > dx * dx + dz * dz) return 1;
+    }
+    return 0;
+}
+
 static void car_place_at(TrafficCar *c, const float p[3])
 {
     int road = -1, pt = -1; float t = 0.0f;
@@ -670,9 +705,23 @@ static void car_place_at(TrafficCar *c, const float p[3])
     c->in_jct = 0;   /* (1205) a car dropped mid-junction kept its old junction segment */
     c->jlen = 0.0f;
     c->rear_ok = 0;   /* (1214) */
+    if (!place_old()) {
+        if (rom_gap_blocked(road, p)) return;          /* (1591) vor allen Wuerfen */
+        int f2e = traffic_road_field_2e(road);
+        float fr = dc_frand();                            /* Tempo */
+        if (f2e > 0) {
+            c->speed = (float)f2e * (1.0f + 0.5f * fr) * (float)video_tick_rate();
+            c->cruise = c->speed;
+        }
+        c->rnd = fr;
+        s_use_dc = 1; car_pick_lane(c); s_use_dc = 0;     /* Kategorie, Spur */
+        (void)dc_frand();                                 /* Typwahl: Wurf verbraucht, Tausch offen */
+        c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
+    } else {
     car_pick_lane(c);
     c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
     if (car_spot_taken(c)) return;   /* (1201) stays inactive -> back to the free list */
+    }
     car_set_height(c);
     c->active = 1;
     if (c->obj) {

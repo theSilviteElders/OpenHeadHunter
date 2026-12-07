@@ -77066,3 +77066,9 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **124** wird vor 0x8c03d3b4 gesetzt, nicht gelesen. Vermutlich das Spiegelstück zu 120, mein Ziel gegen seine Spur.
   - Kandidat, wenn: (eigene+0x60 ≤ 60 und 124) oder (andere+0x60 ≤ 60 und 120) oder (eigene+0x50 und 116) oder (andere+0x50 und 112). Danach folgt der Abstandstest.
   - **+0x50** ist offen, vermutlich „Wechsel läuft noch“. Seinen Setzer suchen, bevor gebaut wird. Ohne ihn fehlte die Hälfte der Fälle (das Gleiten nach dem Wechsel).
+- (1603) Nachtrag 2, **+0x50** (Setzer 0x8c03b786, Löscher 0x8c03b882):
+  - Vektor (Platz 0xec/0xf0) = (Straßenpunkt[+0x7c] + Spurversatz, Plätze 60/64) − Lage (+0x18/+0x20).
+  - Länge über FUN_8c0a7fda, roh gelesen: `sqrt(v[0]² + v[4]²)`, also 2D (x, z).
+  - Ist die Länge 0 → Sprung nach 0x8c03b8be. Größer als 10,0 (0x8c03b824) → +0x50 = 1. Sonst +0x50 = 0, und war es gesetzt, auch Blinker +0xf8 = 0.
+  - **Folge, wörtlich genommen:** Beim Fahren ist der Abstand zum Lenkziel fast immer > 10, +0x50 also fast immer 1. +0x54 (vorige Spur) bleibt bis zum nächsten Wechsel stehen. Nach einem Wechsel zählt ein Fahrzeug für Flagge 112/116 damit in beiden Spuren.
+  - Ob das eine ROM-Eigenart ist oder ob +0x54 anderswo zurückgesetzt wird (Setzer von +0x54 außer 0x8c03b454 suchen), ist offen. **Erst klären, dann bauen.**

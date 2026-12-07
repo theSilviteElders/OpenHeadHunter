@@ -76515,3 +76515,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **ROM:** Nach dem Schuss setzt FUN_8c01d0f4 ai+0x328 = 1 und Zustand 10, dann wartet es auf ai+0x328 == 0 (→ Zustand 11, Goal_Completed, 0x8c01d3ac..3ca).
 - Das Klasse-1-Modul FUN_8c06b818 löscht +0x328, wenn der Feuerzähler +0xd0 die Bildzahl des Waffenclips − 1 erreicht (Tabelle über ai+0x160/+0x1ac, Feld +10). Außerdem löscht es, wenn kein Feuern läuft.
 - **Port:** `gw_stage` 1 wartet `asb_ap_fire_ticks(e)` = `fire_clip_ticks`, also dieselbe Dauer, bis auf ein Bild. Keine Änderung. Der offene Punkt „Zustand 10/11“ aus der Liste ist damit erledigt.
+
+## (1576) FUN_8c0fb460 vollständig belegt; API[192] ist „Körperclip am Gegner abspielen“ (Korrektur des Namens), im cd1-Korpus ungenutzt; Clip 38 aus (1574) bereits richtig
+
+- **FUN_8c0fb460(ai, clip, n_in, n_out, a5..a9)** roh (0x8c0fb460..0x8c0fb548):
+  - r5 → +0x11c (Clip), r6/r7 → +0x10c = 1/n_in, +0x110 = 1/n_out (0 → 1).
+  - Stapelargumente: a5 → **+0x138 Abspielart**, a6 → +0x124 (Rücksetzflag, (1513)), a7 → +0x128, a8 → +0x130, a9 → **+0x134 „Hocke beenden“**.
+  - Außerdem +0x114 = 0 (Bildzähler), +0x118 = 1, +0x12c = 0, +0x13c = 0, +0x120 = 1.
+- **+0x138 (Leser FUN_8c0fb6f0, FUN_8c0fb652):**
+  - 1 = Schleife, FUN_8c0fab18 lässt +0x114 umlaufen.
+  - 2 = einmal: bei Bild n−1 wird +0x12c = 1 („Clip zu Ende“), dann gehalten.
+- **+0x134 ≠ 0:** Beim Start und in FUN_8c0fb6f0 (0x8c0fb6f0, Z. 174) werden +0x230/+0x330 gelöscht, also der Hockzustand ((956) `ap_crouched`).
+- **Stealth_Attacked (1574)** ruft (ai, 0x26, 3, 3, 2, 0, 0, 0, 1). Der Port deckt das schon ab:
+  - Ein- und Ausblenden 1/3 über `reacting`, (1125).
+  - Einmal und halten über `anim_once`.
+  - Das Hockende hat keine sichtbare Wirkung, der Gegner stirbt am Clipende. Nicht nachgebaut, die Notiz in (1574) ist erledigt.
+- **API[192]:** Die Hülle FUN_8c0246bc popt 8 Werte. In Skriptreihenfolge: Gegner, Clip, n_in, n_out, Abspielart, Rücksetzflag, +0x128, Startbild (u16 → +0x114). Weiter gehen 0, 0 als a8/a9.
+  - Der bisherige Name „configure_enemy_attack_cycle“ war erfunden (vgl. Gedächtnis „Ein API-Name ist kein Beleg“).
+  - `tools/api_num_args.py` findet **keine** Aufrufstelle im cd1-Korpus. Der Stub bleibt beim Stapelausgleich, Kommentar und docs/formats.md sind berichtigt.

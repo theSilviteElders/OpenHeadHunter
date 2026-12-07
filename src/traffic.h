@@ -144,6 +144,12 @@ int  traffic_begin(int count, int radius);
  * = die Typnummer aus der Registrierung (>= 95 wie G_8c24dabc), die das
  * Objekt als obj->type_handle traegt.
  * Rueckgabe: 1 wenn platziert. */
+/* (1595) Typvorrat und Summentabelle fuer die Typwahl beim Einsetzen. */
+int  traffic_add_spare(int slot, int type_handle, int type_space,
+                       const char *aob_path, const char *archive);
+void traffic_set_type_cum(const float cum[17], const int ok[17]);
+int  traffic_swap_count(void);
+int  traffic_slot(int i);
 int  traffic_add(int slot, int type_handle, int type_space,
                  const char *aob_path, const char *archive);
 

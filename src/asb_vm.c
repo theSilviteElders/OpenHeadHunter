@@ -2056,9 +2056,9 @@ static void asb_traffic_selftest(void)
         if (traffic_point_in_quad(far_q, p)) inside++; else outside++;
     }
     fprintf(stderr, "[verkehr-test] Ring: angelegt=%d aktiv=%d  "
-                    "nachgesetzt=%d abgeworfen=%d\n",
+                    "nachgesetzt=%d abgeworfen=%d typtausch=%d\n",
             traffic_count(), traffic_active_count(),
-            traffic_spawn_count(), traffic_drop_count());
+            traffic_spawn_count(), traffic_drop_count(), traffic_swap_count());
     fprintf(stderr, "[verkehr-test] aktive Fahrzeuge im FERNEN Trapez: "
                     "%d innen, %d aussen  (aussen muss 0 sein)\n",
             inside, outside);

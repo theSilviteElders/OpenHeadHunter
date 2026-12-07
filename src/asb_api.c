@@ -7086,6 +7086,42 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
                     g_vehicle_types[pick].ahf, arch[0] ? arch : NULL);
     }
 
+    /* (1595) Summentabelle wie FUN_8c03a368 (normierte laufende Summe der
+     * Gewichte geladener Typen) und je Typ ein Vorrat fuer den Tausch beim
+     * Einsetzen: so viele Objekte, wie Fahrzeuge angelegt sind, abzueglich
+     * der Fahrzeuge, die den Typ schon tragen. */
+    {
+        const char *po = getenv("HH_TRAFFIC_PLACE_OLD");
+        float cum[17] = {0}; int ok[17] = {0}; float run = 0.0f;
+        for (int i = 0; i < ASB_VEHICLE_SLOTS && i < 17; i++) {
+            const AsbVehicleType *v = &g_vehicle_types[i];
+            if (!v->registered || !v->ahf[0] || v->weight <= 0.0f) { cum[i] = run; continue; }
+            run += v->weight / total;
+            cum[i] = run; ok[i] = 1;
+        }
+        traffic_set_type_cum(cum, ok);
+        if (!(po && po[0] == '1')) {
+            int have[17] = {0};
+            for (int k = 0; k < traffic_count(); k++) {
+                int sl = traffic_slot(k);
+                if (sl >= 0 && sl < 17) have[sl]++;
+            }
+            for (int i = 0; i < 17; i++) {
+                if (!ok[i]) continue;
+                char arch[64] = {0};
+                const char *pp = g_vehicle_types[i].ahf;
+                const char *a = strchr(pp, '/');
+                if (a) { a++; const char *b = strchr(a, '/');
+                         if (b && b > a) { size_t len = (size_t)(b - a); if (len >= sizeof(arch)) len = sizeof(arch) - 1;
+                                           memcpy(arch, a, len); arch[len] = 0; } }
+                for (int k = have[i]; k < traffic_count(); k++)
+                    traffic_add_spare(i, g_vehicle_types[i].type_handle > 0 ? g_vehicle_types[i].type_handle : i + 1,
+                                      g_vehicle_types[i].type_handle > 0 ? OBJTYPE_SPACE_NAMEDRES : OBJTYPE_SPACE_VEHICLE,
+                                      pp, arch[0] ? arch : NULL);
+            }
+        }
+    }
+
     fprintf(stderr, "[traffic] API[103](anzahl=%d, radius=%d): %d Strassen, "
                     "%d Fahrzeuge gesetzt\n",
             count, radius, traffic_road_count(), traffic_count());

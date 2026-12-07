@@ -150,8 +150,32 @@ static int        s_free_top;
 static int        s_want;      /* was API[103] bestellt hat */
 static float      s_radius;    /* radius*100, wie *0x8c2070c4 */
 
+/* (1595) Typwahl beim Einsetzen (FUN_8c0394a6 0x8c039be4..0x8c039d5e):
+ * fr = frand(); erster Slot i (0..16) mit Eintrag+0x28 != 0 und
+ * fr <= Summe[i] (+0x30, von FUN_8c03a368 als normierte laufende Summe der
+ * Gewichte gebaut) -> Typ i, Modell aus *0x8c24dab8[Typhandle], TEXA-Rahmen
+ * +0x08; dann Abbruch (bra 0x8c039d74).  Die DC tauscht nur den
+ * Modellzeiger; der Port haelt dafuer je Typ einen Vorrat fertiger Objekte
+ * (Animation, Morph und Lichtsaetze haengen am Objekt) und tauscht das
+ * ganze Objekt.  HH_TRAFFIC_PLACE_OLD=1 = kein Tausch. */
+static float       s_type_cum[17];
+static int         s_type_ok[17];
+static GameObject *s_spare[17][TRAFFIC_MAX];
+static int         s_spare_n[17];
+static int         s_swaps;
+int traffic_swap_count(void) { return s_swaps; }
+
+void traffic_set_type_cum(const float cum[17], const int ok[17])
+{
+    for (int i = 0; i < 17; i++) { s_type_cum[i] = cum[i]; s_type_ok[i] = ok[i]; }
+}
+
 void traffic_reset(void)
 {
+    memset(s_spare, 0, sizeof(s_spare));
+    memset(s_spare_n, 0, sizeof(s_spare_n));
+    memset(s_type_ok, 0, sizeof(s_type_ok));
+    s_swaps = 0;
     for (int g = 0; g < 3; g++) {   /* (1203) FUN_8c0f0e80: phase 0, timer 1 */
         s_tl_phase[g] = 0; s_tl_next[g] = 1; s_tl_timer[g] = 0.0f; s_tl_prev_green[g] = 0;
     }
@@ -604,6 +628,53 @@ int traffic_add(int slot, int type_handle, int type_space,
     return 1;
 }
 
+/* (1595) Ein Vorratsobjekt fuer Typ `slot` anlegen, unsichtbar. */
+int traffic_add_spare(int slot, int type_handle, int type_space,
+                      const char *aob_path, const char *archive)
+{
+    if (slot < 0 || slot >= 17 || s_spare_n[slot] >= TRAFFIC_MAX) return 0;
+    if (!aob_path || !aob_path[0]) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    const char *cur = game_ahf_get_name();
+    int swapped = 0;
+    if (archive && archive[0] && (!cur || strcasecmp(archive, cur) != 0))
+        swapped = game_ahf_swap_to(archive);
+    GameObject *o = objman_create_from_aob(mgr, aob_path, 0.0f, 0.0f, 0.0f, 1.0f);
+    if (swapped) game_ahf_swap_restore();
+    if (!o) return 0;
+    o->flags &= ~OBJ_FLAG_ACTIVE;
+    if (!o->aob_model) return 0;
+    o->type_handle = type_handle;
+    o->type_space  = type_space;
+    aob_texa_index_set(o->aob_model, 0, s_colour_frame[slot]);
+    s_spare[slot][s_spare_n[slot]++] = o;
+    return 1;
+}
+
+static int pick_type_rom(float fr)
+{
+    for (int i = 0; i < 17; i++)
+        if (s_type_ok[i] && !(fr > s_type_cum[i])) return i;
+    return -1;
+}
+
+static void car_swap_type(TrafficCar *c, int pick)
+{
+    if (getenv("HH_TRAFFIC_TYPE_TRACE"))   /* (1595) Diagnose: gewuerfelter Typ */
+        fprintf(stderr, "[traffic-typ] fr%u wurf %d (vorher %d, vorrat %d)\n", kmyGetFrameCount(), pick, c->slot,
+                pick >= 0 ? s_spare_n[pick] : -1);
+    if (pick < 0 || pick == c->slot || s_spare_n[pick] <= 0) return;
+    GameObject *n = s_spare[pick][--s_spare_n[pick]];
+    if (c->obj && c->slot >= 0 && c->slot < 17 && s_spare_n[c->slot] < TRAFFIC_MAX) {
+        c->obj->flags &= ~OBJ_FLAG_ACTIVE;
+        s_spare[c->slot][s_spare_n[c->slot]++] = c->obj;
+    }
+    c->obj = n;
+    c->slot = pick;
+    s_swaps++;
+}
+
 /* Ein Fahrzeug an einem Schnittpunkt in Dienst stellen. Strasse, Punktindex
  * und `t` kommen aus der Kandidatensuche (348), die aus denselben zwei
  * ROM-Primitiven gebaut ist, die der Nachsetzer benutzt. */
@@ -715,7 +786,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
         }
         c->rnd = fr;
         s_use_dc = 1; car_pick_lane(c); s_use_dc = 0;     /* Kategorie, Spur */
-        (void)dc_frand();                                 /* Typwahl: Wurf verbraucht, Tausch offen */
+        car_swap_type(c, pick_type_rom(dc_frand()));      /* (1595) Typwahl + Objekttausch */
         c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
     } else {
     car_pick_lane(c);
@@ -1400,6 +1471,7 @@ void traffic_tick(float dt)
 }
 
 int traffic_count(void) { return s_count; }
+int traffic_slot(int i) { return (i >= 0 && i < s_count) ? s_cars[i].slot : -1; }   /* (1595) */
 
 struct GameObject *traffic_object(int i)
 {

@@ -76868,3 +76868,28 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
   - Zwei neue Läufe sind pixelgleich (Bild 1500). Das Bild unterscheidet sich vom alten Arm nur im Fahrzeugbereich.
   - Regression 11/15/27: err=0.
+
+## (1595) Typwahl beim Einsetzen nach Gewicht, mit Objekttausch (FUN_8c0394a6 0x8c039be4..0x8c039d5e)
+
+- **Roh gelesen:**
+  - fr = frand() (0x8c039bec). Schleife i = 0..16: übersprungen wird, wenn Eintrag+0x28 (0x8c148928) == 0 oder wenn fr > Summe[i] (0x8c148930).
+  - Sonst: car+4 = i, Objektmodell = `*0x8c24dab8[Typhandle +0x38]`, TEXA-Rahmen aus +0x08 (0x8c148908). Danach **Abbruch** (`bra 0x8c039d74`): Es gilt der erste passende Slot.
+  - Die Summentabelle baut FUN_8c03a368: Typen ohne geladenes Modell bekommen +0x28 = 0, total = Summe der Gewichte, Summe[i] = laufende Summe von Gewicht/total.
+- **Gebaut:**
+  - API[103] setzt die Summentabelle (`traffic_set_type_cum`) und legt je gewichtetem Typ einen **Vorrat** unsichtbarer Objekte an: so viele wie Fahrzeuge, minus die Fahrzeuge, die den Typ schon tragen (`traffic_add_spare`).
+  - `car_place_at` würfelt den Typ mit dem DC-LCG. Weicht er ab, wird das Objekt getauscht: Das alte kommt in den Vorrat seines Typs, das neue wird aktiv.
+  - Die DC tauscht nur den Modellzeiger. Der Port tauscht ganze Objekte, weil Animation, Morph und Lichtsätze am Objekt hängen.
+  - `HH_TRAFFIC_PLACE_OLD=1` = kein Tausch, kein Vorrat. `HH_TRAFFIC_TYPE_TRACE=1` druckt jeden Wurf. Die Selbsttest-Zeile `Ring:` zeigt jetzt `typtausch=`.
+- **Gemessen** S27_HQ_1 (13):
+  - `HH_TRAFFIC_TEST=3000`: 50 nachgesetzt, 45 Tausche, alle aktiven Fahrzeuge im fernen Trapez. Zwei Läufe pixelgleich (Bild 1500). Kleinster Abstand gleicher Spur 729.
+  - 150 s mit Typspur, 283 Würfe: Slots 1/2/6/7/9/11/12/13/16 je 28–36, Bigfoot (8, Gewicht 0,1) 2 (erwartet ≈ 3,1). Der Vorrat war nie leer.
+  - Regression 11/15/27: err=0.
+
+## (1596) Zwei Befunde im Verkehrstakt, bewusst nicht gebaut
+
+- **Neuwurf am Kreuzungsende** (1589): Im Port ist die Position der Straßenpunkt plus `lane_off`, unmittelbar. Die DC lenkt über die Gierung aufs Ziel (1209). Ein Spurwechsel am Kreuzungsende wäre im Port deshalb ein Seitensprung. Erst bauen, wenn der Port seitlich gleitend lenkt.
+- **Zeitgeber +0x124** (0x8c03d81c..0x8c03d87e):
+  - Bedingung: Platz 100 („Hindernis voraus wirkt“, gesetzt von der Folgeprüfung 0x8c03cb18/0x8c03d27e/0x8c03d59c) ≠ 0 **und** (Zieltempo vor dem Block 0x94 − 30) > Zieltempo danach 0x90, also Abbremsen um mehr als 30. Dazu muss +0x124 < Takt − 150 sein.
+  - Dann wird Platz 16 = 1,0 gesetzt und +0x124 = Takt + cc4(0, 59).
+  - Platz 16 wird danach nicht mehr gelesen; die Leser liegen alle davor bei 0x8c03cca4/cd34, nach dem Schreiber 0x8c03cc8a. Er ist also tot, die einzige Wirkung ist **ein verbrauchter LCG-Wurf**. Vermutlich eine ausgebaute Hupe.
+  - Nicht gebaut: Die Bedingung hängt an Zieltempi, die der Port nur ungefähr hat. Der Nutzen wäre allein die Länge der Zufallsfolge.

@@ -77179,3 +77179,20 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die Port-Ergänzung `o->lane == c->lane` ist damit bis auf die Annahme +0x50 = 1 exakt. Im ROM fehlt der Fall nur, wenn beide Fahrzeuge bis auf 10 an ihrem Lenkziel sind und ein Wechsel mit Zähler > 60 ansteht; das ist selten.
   - Nur der Kommentar wurde geändert, das Verhalten ist dasselbe wie in (1606).
 - (1606) Nachtrag 3: **Startwerte belegt.** Das Einsetzen FUN_8c03a368 setzt `+0xf8 = 0` und `+0xfc = 1` (Ghidra `local_1c[0x3e]`/`[0x3f]`), wie im Port angenommen. Die Lampenfelder +0x100..+0x114 setzt es nicht; im ROM bleiben sie also vom vorigen Fahrzeug im Slot stehen, der Port nullt sie. Der Unterschied ist höchstens eine Rampe lang (≤ 3 Takte) sichtbar.
+
+## (1607) Verkehr: Kreuzungsblinker gebaut (0x8c03d6e2..0x8c03d764)
+
+- **ROM:** nur wenn das Fahrzeug nicht in der Kreuzung ist (+0x84 == 0).
+  - Restweg = Straße+0x58 − +0x74·Straße+0x58 − 300 (0x8c03d778), Bedingung < 1500 (0x8c03d77c).
+  - Straße+0x36 (Kategorienzahl) > 1.
+  - Dann **je Takt** ein frand. Ist er > +0x10 (Fahrerzufall): Kategorie 0 → +0xf8 = 2 (links), Kategorie 2 → 1 (rechts).
+- **Port:** im Taktschleifen-Teil von `lc_tick`, nach dem Spurwechselwurf (ROM-Reihenfolge 0x8c03b3.. vor 0x8c03d7..).
+  - `road_rem2d` = Restweg in der Ebene entlang der Punkte.
+  - `road_ncat` = Kategorien mit mindestens einer Spur, wie in `car_pick_lane`.
+  - `HH_TRAFFIC_JCT_BLINK=0` = aus. Die Abstandsspur zählt `Kreuzungswuerfe`.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1: 1167 Würfe, 83 Blinktakte, kleinster Abstand 691, Paarbilder < 150: 0.
+  - S36_BA: 2758 Würfe, 275 Blinktakte, 608 / 0. Zwei Läufe gleich.
+  - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- Die Würfe verschieben die gemeinsame Zufallsfolge, wie im ROM. Ob die Reihenfolge innerhalb eines Takts der ROM-Folge entspricht (Port: `lc_tick` im Fahrschritt, `speed_step` in `traffic_follow`), ist nicht geprüft.
+- Blinker aus: weiter die Näherung aus (1606). Die ROM-Löscher 0x8c03aeaa und 0x8c03b396 sind noch nicht gelesen.

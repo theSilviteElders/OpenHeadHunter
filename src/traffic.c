@@ -1412,6 +1412,33 @@ static float road_len2d(int r)
     return L;
 }
 static long s_lc_armed, s_lc_done;
+static long s_jct_rolls;   /* (1607) */
+static int jct_blink_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_JCT_BLINK"); on = !(e && e[0] == '0'); }
+    return on;
+}
+/* Restweg in der Ebene vom Fahrzeug bis zum Strassenende (ROM:
+ * Strasse+0x58 * (1 - +0x74)). */
+static float road_rem2d(const TrafficCar *c)
+{
+    int n = g_roas.nodes[c->road].point_count;
+    if (c->point + 1 >= n) return 0.0f;
+    float a[3], b[3]; road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+    float L = hh_dist2d(a, b) * (1.0f - c->t);
+    for (int k = c->point + 1; k + 1 < n; k++) { road_point(c->road, k, a); road_point(c->road, k + 1, b); L += hh_dist2d(a, b); }
+    return L;
+}
+/* Zahl der Kategorien mit mindestens einer Spur (Strasse+0x36). */
+static int road_ncat(int r)
+{
+    if (r < 0 || r >= g_roas.node_count) return 0;
+    const uint8_t *h = g_roas.nodes[r].header;
+    int nl = h[0], np = 0; if (nl < 1 || nl > 5) return 0;
+    for (int cat = 0; cat < 3; cat++) { int any = 0; for (int i = 0; i < nl; i++) if (h[14 + 3 * i + cat]) any = 1; np += any; }
+    return np;
+}
 static void lc_arm(TrafficCar *c)
 {
     float f = (float)traffic_road_field_2e(c->road);
@@ -1443,6 +1470,15 @@ static void lc_tick(TrafficCar *c)
             }
             c->lc_timer--;
             if (c->lc_timer == 0 && c->lane != c->lane_tgt) { c->lane = c->lane_tgt; c->lane_off = c->tgt_off; s_lc_done++; }
+        }
+        /* (1607) Kreuzungsblinker, 0x8c03d6e2..0x8c03d764: nicht in der
+         * Kreuzung, Restweg L*(1-Fortschritt) - 300 < 1500, mehr als eine
+         * Kategorie (Strasse+0x36): je Takt frand; > Fahrerzufall ->
+         * Kategorie 0 = links (2), 2 = rechts (1).  HH_TRAFFIC_JCT_BLINK=0 = aus. */
+        if (jct_blink_on() && !c->in_jct && road_rem2d(c) - 300.0f < 1500.0f && road_ncat(c->road) > 1) {
+            float fr = dc_frand();
+            if (fr > c->rnd) { if (c->cat == 0) c->blink = 2; else if (c->cat == 2) c->blink = 1; }
+            s_jct_rolls++;
         }
     }
 }
@@ -1579,8 +1615,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls);
         }
     }
 

@@ -76961,3 +76961,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Herabgezählt bei 0x8c03b436, im Blinkerzweig.
   - Verglichen: < 90 als Blinkerfenster (0x8c03b3c6), > 60 in der Folgeprüfung (0x8c03d4d4..0x8c03d522, eigenes Fahrzeug und das vorausfahrende, Platz 84).
   - Es geht also um einen bevorstehenden Spur- oder Abbiegewechsel, dessen Ankündigung (Blinker ab < 90 Takten) die Folgeentscheidung anderer Fahrzeuge beeinflusst. Vor dem Bau den Zweig 0x8c03d4d4..0x8c03d5c8 ganz lesen.
+- (1599) Nachtrag 3: **Der Wechsel selbst** (0x8c03b43c..0x8c03b464):
+  - Ist +0x60 == 0 (nach dem Herabzählen bei 0x8c03b436): +0x54 = alte Spur (+0x80), +0x80 = Zielspur (Platz 100).
+  - Danach wird der Zielpunkt aus Straßenpunkt[Platz 124] (Blockkopie nach Platz 0xd8) plus Seitenversatz (Plätze 60/64) gebildet und über die Gierung angelenkt.
+  - Der Wechsel **gleitet** also über die Lenkung, wie am Kreuzungsende (1596).
+- **Gemeinsame Voraussetzung** für Spurwechsel, Kreuzungs-Neuwurf (1596) und Blinker: ein Port-Gegenstück zur Lenkung auf einen Zielpunkt mit Seitenversatz, statt `pos = Straßenpunkt + lane_off`. Das ist der nächste große Verkehrsbaustein. Zuerst die Lenkung (FUN_8c0a812a, siehe (1209)) roh lesen.

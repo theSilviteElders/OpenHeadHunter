@@ -76608,3 +76608,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Nachfrage:** Die Blöcke aller `.PPF` (Parser aus `tools/ppf_profile.py`) enthalten Ziel 25 nirgends. GREYWOLF.PPF (S28_30_HQ_4) setzt die Ziele 6, 20, 21, 22, 23, 24, 26 und 27.
   - Mit (1332) (29/30 ebenfalls ungenutzt) sind damit alle Greywolf- und Ramirez-Ziele, die cd1 setzt, gebaut.
 - **Nebenbei:** `.PPF` ist UTF-16 bzw. in Leerzeichen/Tabs kodiert; `strings` und `grep` finden darin nichts. Immer über `ppf_profile.parse()` gehen.
+- **Nachtrag (1580), Audit:** Andere Leser des Audiostands in der Spiellogik gibt es nicht. `positional_audio.c` fragt AL_SOURCE_STATE sonst nur beim Anhalten im Menü, beim Lautstärkeübergang und für den 2D-Strom (kein Rückgabewert an die Logik), `sdk/impl/audio64.c` hat nur Stubs. Die lastabhängige `band=`-Zahl aus (1564) hat eine andere Ursache (Wanduhr-`timeout` in `tools/reg.sh`) und bleibt.

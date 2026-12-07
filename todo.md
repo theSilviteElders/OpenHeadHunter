@@ -77172,3 +77172,9 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Rechter Blinker (Zustand 1) ab Bild 2540: 0 → 127 → 254 → 255, rund 14 Takte gehalten, dann 170 → 85 → 0, wieder rund 14 Takte aus. Das ist ein Wechsel von etwa 0,93 s bei 30 Takten je Sekunde.
   - Linker Blinker und Bremse blieben dabei 0. Regression 11/15/27: err=0.
   - Ein Sichtbild fehlt weiterhin.
+- (1606) Nachtrag 2, **Flaggen 116/112 gelesen** (0x8c03d3f6..0x8c03d4a6, ungefiltert; A = Platz 88 eigenes Fahrzeug, B = Platz 84 anderes):
+  - **116** = B+0x80 ∈ [A+0x80, A+0x54] (seine Spur zwischen meiner Spur und meiner vorigen).
+  - **112** = A+0x80 ∈ [B+0x80, B+0x54].
+  - Da +0x54 außer im Wechseltakt gleich +0x80 ist, heißen beide „gleiche Spur“, jeweils mit eigenem bzw. seinem +0x50.
+  - Die Port-Ergänzung `o->lane == c->lane` ist damit bis auf die Annahme +0x50 = 1 exakt. Im ROM fehlt der Fall nur, wenn beide Fahrzeuge bis auf 10 an ihrem Lenkziel sind und ein Wechsel mit Zähler > 60 ansteht; das ist selten.
+  - Nur der Kommentar wurde geändert, das Verhalten ist dasselbe wie in (1606).

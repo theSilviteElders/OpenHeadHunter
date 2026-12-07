@@ -76753,3 +76753,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Nachtrag 2 (1587):** FUN_8c0cd164(v, M) baut keine Ebenen, sondern dreht einen Vektor mit dem Rotationsteil von M (in place). FUN_8c039d90 dreht so vier vorher gesetzte Kameraraum-Normalen (`local_b8`) mit der aktiven Kamera DAT_8c148848 in den Weltraum.
   - In die Vorbereitung gehen die Konstante **4,0** (@0x8c039e18) und der API[103]-Radius `*0x8c2070c4` (= Radius·100, im Port `s_radius`) ein. Vermutlich liegt die Einsetzkante also um den Radius außerhalb des Sichtkegels.
   - Für den Bau zuerst Z. 100–170 roh lesen: die vier Normalen und Ebenenabstände.
+- **Korrektur 3 (1587), roh 0x8c039d90..0x8c039e0a:** Es sind **keine Sichtkegel-Ebenen**. Mit R = `*0x8c2070c4` (API[103]-Radius·100) legt die Funktion vier **Punkte** im Kameraraum auf y = 0 ab:
+  - v0 = (R, 0, R), v1 = (−R, 0, R), v2 = (−R/4, 0, −R/4), v3 = (R/4, 0, −R/4); die 4,0 @0x8c039e18 ist der Teiler.
+  - FUN_8c0cd164 dreht sie mit der aktiven Kamera DAT_8c148848.
+  - Ergebnis: ein **Trapez um die Kamera**, vorne R voraus und ±R breit, hinten R/4.
+  - Die vier Kanten werden gegen jeden Straßenabschnitt geschnitten. Am Schnittpunkt (Bit 2/4) setzt FUN_8c0394a6 ein, Bit 1 ist der Abbruchfall (Abschnitt ganz auf einer Seite; Bedeutung noch roh zu bestätigen).
+  - Fahrzeuge erscheinen also an einem kamerafesten Rand **in der Entfernung R**, vorne weit, hinten nah. Dort ist das Bild im Spiel meist schon durch Nebel oder Gebäude verdeckt.
+  - Die Worte „Sichtkegel“ und „Bildrand“ oben bitte so lesen.

@@ -1482,6 +1482,16 @@ static void lamps_tick(TrafficCar *c)
         }
     }
     c->obj->row_ovr_mask = (1u << 6) | (1u << 7) | (1u << 8);
+    {   /* (1606) Diagnose: HH_TRAFFIC_LAMP_TRACE=1 druckt die Lampen blinkender/bremsender Fahrzeuge, =2 nur blinkender */
+        static int tr = -1, said = 0;
+        if (tr < 0) { const char *e = getenv("HH_TRAFFIC_LAMP_TRACE"); tr = e ? atoi(e) : 0; }
+        if (tr && said < 60 && (tr == 2 ? c->blink != 0 : (c->blink || c->lamp_cur[2]))) {
+            said++;
+            fprintf(stderr, "[lampe] Bild %u Fahrzeug %ld: Blinker %d Takt %d, links %d rechts %d Bremse %d (v %.2f dv %.2f)\n",
+                    kmyGetFrameCount(), (long)(c - s_cars), c->blink, c->blink_cnt,
+                    c->obj->row_ovr[7], c->obj->row_ovr[6], c->obj->row_ovr[8], (double)c->v_rom, (double)c->dv_rom);
+        }
+    }
     if (rc == 11) {
         float eye[3], up[3], d = 0.0f;
         if (camera_view_eye_up(eye, up)) {

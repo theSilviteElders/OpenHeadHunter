@@ -741,9 +741,9 @@ static void ring_tick(void)
     if (!traffic_build_far_quad(far_q))   return;
 
     /* Abwurf zuerst, damit die freigewordenen Plaetze noch in diesem Bild
-     * nachgesetzt werden koennen. **In welcher Reihenfolge `FUN_8c03ae0a`
-     * seine beiden Haelften ruft, ist nicht gelesen** -- die Wahl hier ist
-     * eine des Ports und macht hoechstens ein Bild Verzoegerung aus. */
+     * nachgesetzt werden koennen.  (1592) BELEGT: FUN_8c03ae0a ruft unter
+     * `*0x8c205998 != 0` erst FUN_8c039008 (Abwurf), dann FUN_8c039d90
+     * (Einsetzen), beide VOR der Fahrzeugschleife -- wie hier. */
     for (int i = 0; i < s_count; i++) {
         TrafficCar *c = &s_cars[i];
         if (!c->active) continue;

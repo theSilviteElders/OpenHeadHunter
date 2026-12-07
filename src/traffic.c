@@ -46,6 +46,7 @@ typedef struct {
     int   rear_ok;        /* (1214) 0 = beim naechsten Schritt neu setzen */
     int   old_road;       /* (1237) eintrag+0xb0: Strasse vor der Kreuzung  */
     float old_off;        /* (1237) eintrag+0xb4: Spur vor der Kreuzung     */
+    int   delay;          /* (1597) eintrag+0x4c: Reaktionszeit in Takten   */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -1036,12 +1037,59 @@ static int car_box_gap(const TrafficCar *c, const TrafficCar *o, float *gap_out,
     return 1;
 }
 
+/* (1597) Anfahren/Bremsen wie FUN_8c03ae0a 0x8c03d93c..0x8c03da76, je
+ * Logiktakt, Tempo in ROM-Einheiten je Takt (Port: je Sekunde = * rate):
+ *   d = Ziel - Tempo
+ *   d > 0:  Verzoegerung +0x4c == 0 ? (d < 1 ? Tempo = Ziel : Tempo += 1)
+ *                                   : +0x4c -= 1
+ *   d <= 0: fr = frand(); +0x4c = Tempo < 4 ? cc4(10,25) + (int)(20 fr^8)
+ *                                         : cc4(0,6);
+ *           d > -1 ? Tempo = Ziel : Tempo -= (+0x118 > 0 ? 10 : 1)
+ * +0x118 (Haltezeit 5 s, Ziel 0, Auslöser ueber **0x8c151ddc == 1) fehlt
+ * im Port; damit immer -1.  Vorher: +-10 je Takt in beide Richtungen
+ * (die Notbremsstufe), keine Reaktionszeit.  HH_TRAFFIC_ACCEL_OLD=1 = alt. */
+static int accel_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_ACCEL_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static void speed_step(TrafficCar *c, float tgt, float rate, float dt, int nt)
+{
+    if (accel_old()) {
+        float step = 10.0f * rate * (dt * rate);
+        if (c->speed > tgt) { c->speed -= step; if (c->speed < tgt) c->speed = tgt; }
+        else if (c->speed < tgt) { c->speed += step; if (c->speed > tgt) c->speed = tgt; }
+        return;
+    }
+    if (rate <= 0.0f) return;
+    float v = c->speed / rate, t = tgt / rate;
+    for (int k = 0; k < nt; k++) {
+        float d = t - v;
+        if (d > 0.0f) {
+            if (c->delay == 0) v = (d < 1.0f) ? t : v + 1.0f;
+            else c->delay--;
+        } else {
+            float fr = dc_frand();
+            float f8 = fr * fr; f8 *= f8; f8 *= f8;
+            if (v < 4.0f) c->delay = dc_rand_range(10, 25) + (int)(20.0f * f8);
+            else          c->delay = dc_rand_range(0, 6);
+            v = (d > -1.0f) ? t : v - 1.0f;
+        }
+    }
+    c->speed = v * rate;
+}
+
 static void traffic_follow(float dt)
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_TRAFFIC_FOLLOW"); on = !(e && e[0] == '0'); }
     if (!on) return;
     float rate = (float)video_tick_rate();
+    static float tick_acc = 0.0f;   /* (1597) Logiktakte dieses Bildes */
+    tick_acc += dt * rate;
+    int nt = (int)tick_acc;
+    tick_acc -= (float)nt;
     for (int i = 0; i < s_count; i++) {
         TrafficCar *c = &s_cars[i];
         if (!c->active) continue;
@@ -1116,9 +1164,7 @@ static void traffic_follow(float dt)
                             h[12], s_tl_phase[h[12]], h[13], (double)car_road_left(c), (double)stop);
                 if (stop > 0.0f && stop < 4000.0f && stop < best) {
                     float tgt = (stop / 4000.0f) * c->cruise;
-                    float step = 10.0f * rate * (dt * rate);
-                    if (c->speed > tgt) { c->speed -= step; if (c->speed < tgt) c->speed = tgt; }
-                    else if (c->speed < tgt) { c->speed += step; if (c->speed > tgt) c->speed = tgt; }
+                    speed_step(c, tgt, rate, dt, nt);   /* (1597) */
                     continue;
                 }
             }
@@ -1129,9 +1175,7 @@ static void traffic_follow(float dt)
             else               target = vlead * 0.5f;
             if (best < 50.0f && c->speed > vlead) { c->speed = vlead; continue; }
         }
-        float step = 10.0f * rate * (dt * rate);
-        if (c->speed > target) { c->speed -= step; if (c->speed < target) c->speed = target; }
-        else if (c->speed < target) { c->speed += step; if (c->speed > target) c->speed = target; }
+        speed_step(c, target, rate, dt, nt);   /* (1597) */
         if (c->speed < 0.0f) c->speed = 0.0f;
     }
 }

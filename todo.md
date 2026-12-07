@@ -77167,3 +77167,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - S36_BA: 600 / 0 / 17990 / **18 Blinktakte**. Zwei Läufe gleich.
   - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
   - **Kein Sichtbild**; ob die Blinkerflächen im Port wirklich auf- und abblenden, ist noch nicht mit dem Auge geprüft.
+- (1606) Nachtrag, **Werteprobe** mit `HH_TRAFFIC_LAMP_TRACE=1` (Blinker und Bremse) bzw. `=2` (nur Blinker), S36_BA:
+  - Bremslicht bei Δv = −1: 0 → 127 → 254 → 255.
+  - Rechter Blinker (Zustand 1) ab Bild 2540: 0 → 127 → 254 → 255, rund 14 Takte gehalten, dann 170 → 85 → 0, wieder rund 14 Takte aus. Das ist ein Wechsel von etwa 0,93 s bei 30 Takten je Sekunde.
+  - Linker Blinker und Bremse blieben dabei 0. Regression 11/15/27: err=0.
+  - Ein Sichtbild fehlt weiterhin.

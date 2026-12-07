@@ -846,10 +846,18 @@ void asb_script_run_handler(asb_script_t *s)
             s->stack[s->stack_top++] = result;
             break;
         }
-        case 0x0e: { /* RAND_INT: pop range, pop seed → push random */
-            int32_t range = asb_pop_int(s);
-            asb_pop_int(s); /* seed unused on PC */
-            asb_push_int(s, range > 0 ? rand() % range : 0);
+        case 0x0e: { /* (1588) INT_DIV -- war als RAND_INT falsch gedeutet.
+             * ROM FUN_8c0dc278 @0x8c0dc49c..: erster Pop (oben, b) -> r0,
+             * zweiter (a) -> r1, __divls 0x8c123b38 (FID) = r1 / r0, Ergebnis
+             * per FUN_8c0dc18a zurueck.  Dieselbe Familie wie 0x0a/0x0b MUL,
+             * 0x0c/0x0d SUB, 0x0f FLT_DIV, 0x10 MOD (__modls 0x8c123c94).
+             * HH_VM_0E_OLD=1 = alt (Zufall), HH_VM_0E_TRACE = Werte. */
+            static int old = -1, tr = -1, shown = 0;
+            if (old < 0) { const char *e = getenv("HH_VM_0E_OLD"); old = (e && e[0] == '1'); tr = getenv("HH_VM_0E_TRACE") ? 1 : 0; }
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            int32_t r = old ? (b > 0 ? rand() % b : 0) : (b != 0 ? a / b : 0);
+            if (tr && shown < 40) { shown++; fprintf(stderr, "[vm0e] '%s': %d / %d -> %d\n", s->name ? s->name : "?", a, b, r); }
+            asb_push_int(s, r);
             break;
         }
         case 0x10: { /* MOD_INT */

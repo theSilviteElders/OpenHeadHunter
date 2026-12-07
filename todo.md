@@ -76930,3 +76930,25 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Trifft das zu: +0x118 = (Takt/2)·5 (5 s), Ziel 0, Bremsen mit −10.
 - `0x8c151ddc` legt nur **API[276]** an (Spline-Verfolgerkamera, todo Z. 72224). `tools/api_corpus_calls.py`: API[276] **0 Aufrufe** in 0 Skripten auf beiden Platten. Kontrolle: API[103] 15 Aufrufe, 12 auf cd1.
 - Folge: Auf cd1 bremst jedes Verkehrsfahrzeug mit −1 je Takt, wie der Port seit (1597). Nur der Kommentar in `speed_step` ist berichtigt, keine Verhaltensänderung. Regression 11/15/27: err=0.
+
+## (1599) Befund: Blinker und Warnblinker der Verkehrsfahrzeuge (+0xf8/+0xfc/+0x10c/+0x110) hängen an SPURWECHSELN auf offener Straße; nicht gebaut
+
+- **Blinktakt** (FUN_8c03ae0a 0x8c03dae0..0x8c03dc64):
+  - Nur für Fahrzeuge, deren Typsatz (obj+4 → +6, u16) 11 oder 9 ist; sonst Sprung nach 0x8c03dcda.
+  - Ist +0x0c ≠ 0, wird +0xf8 = 3 gesetzt.
+  - Jeden Takt +0xfc −= 1. Bei 0 schaltet der Zustand +0xf8, danach +0xfc = (cc4(0,4) + 25) / 2, also 12–14 Takte:
+
+    | +0xf8 | Wirkung |
+    |---|---|
+    | 0 | +0x10c = +0x110 = 0 |
+    | 1 | +0x110 kippt (0xff, wenn +0x104 < 0xff, sonst 0); +0x10c = 0 |
+    | 2 | +0x10c kippt (nach +0x100); +0x110 = 0 |
+    | 3 | beide kippen (Warnblinker) |
+
+  - Der Wurf fällt also nur alle 12–14 Takte und nur bei Typ 9/11.
+- **Setzer von +0xf8** (0x8c03b39c..0x8c03b42c), je Takt:
+  - Zuerst +0xf8 = 0.
+  - Ist das Fahrzeug **nicht** im Kreuzungsübergang (+0x84 == 0) und gilt 0 < +0x60 < 90, wird frand() gewürfelt. Bei frand() > +0x10 (Fahrerwert): Zielspur (Platz 100) > Spur (+0x80) → 1, Zielspur < Spur → 2.
+  - Davor (0x8c03b36c..0x8c03b394): `*r9 = (int)(f·[+0x14]) / 1000 + (int)(frand()·Platz 0x9c)` mit `__divls`. Noch nicht zugeordnet.
+- **Folge:** Das ROM hat **Spurwechsel auf der Straße** mit Zähler +0x60 und Zielspur. Der Port setzt die Spur nur beim Einsetzen und an Kreuzungen. Erst wenn Spurwechsel gebaut sind (Zähler +0x60, Zielspur, seitliches Gleiten, siehe (1596)), lohnen Blinker. Die Lampen +0x10c/+0x110 brauchen dazu ihren Leser im Zeichenweg (nicht gesucht).
+- Offen: Was Typ 9/11 an obj+4 → +6 bedeutet; Leser von +0x10c/+0x110; Setzer von +0x60.

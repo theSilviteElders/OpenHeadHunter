@@ -76893,3 +76893,31 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Dann wird Platz 16 = 1,0 gesetzt und +0x124 = Takt + cc4(0, 59).
   - Platz 16 wird danach nicht mehr gelesen; die Leser liegen alle davor bei 0x8c03cca4/cd34, nach dem Schreiber 0x8c03cc8a. Er ist also tot, die einzige Wirkung ist **ein verbrauchter LCG-Wurf**. Vermutlich eine ausgebaute Hupe.
   - Nicht gebaut: Die Bedingung hängt an Zieltempi, die der Port nur ungefähr hat. Der Nutzen wäre allein die Länge der Zufallsfolge.
+
+## (1597) Verkehr: Anfahren und Bremsen um 1 je Takt mit Reaktionszeit +0x4c (FUN_8c03ae0a 0x8c03d93c..0x8c03da76)
+
+- **Roh gelesen**, mit d = Zieltempo (Platz 0x90) − Tempo (+0x38), Einheiten je Takt:
+
+  | Fall | Wirkung |
+  |---|---|
+  | d > 0, +0x4c == 0 | d < 1 → Tempo = Ziel, sonst Tempo += 1 |
+  | d > 0, +0x4c > 0 | +0x4c −= 1 |
+  | d ≤ 0, Tempo < 4,0 (0x8c03da58) | fr = frand(); +0x4c = cc4(10,25) + (int)(20·fr⁸) (20,0 = 0x41a00000) |
+  | d ≤ 0, Tempo ≥ 4,0 | fr = frand(); +0x4c = cc4(0,6) |
+
+  Danach, im Fall d ≤ 0: d > −1 → Tempo = Ziel; sonst Tempo −= 10, wenn +0x118 > 0, andernfalls −= 1.
+  - Im Fall d ≤ 0 fallen also **zwei LCG-Würfe je Fahrzeug und Takt**, auch beim gleichmäßigen Fahren (d = 0).
+- **+0x118 = Haltezeit** (Setzer 0x8c03cd8e): (Takt/2)·5 = 5 s, wenn `**0x8c151ddc == 1`, +0x118 == 0 und eine Nahbedingung r12 gilt (0x8c03cd62, nicht gelesen). Solange sie läuft, ist das Ziel 0 und +0x118 läuft ab (0x8c03d5e8..0x8c03d5fe). **Im Port nicht gebaut**, deshalb wird immer mit −1 gebremst.
+- **Port vorher:** ±10 je Takt in beide Richtungen (die Notbremsstufe), keine Reaktionszeit.
+- **Gebaut:** `speed_step` in `traffic.c`, gemeinsam für Folgen und Ampel. Die Logiktakte werden über die Bilder aufsummiert, Feld `delay` = +0x4c. `HH_TRAFFIC_ACCEL_OLD=1` = alt.
+- **Gemessen** S27_HQ_1 (13), `HH_TRAFFIC_TEST=3000` + `GAP_TRACE`:
+
+  | | neu | alt |
+  |---|---|---|
+  | kleinster Abstand gleicher Spur | 723 | 729 |
+  | Paarbilder unter 150 | 0 | 0 |
+  | Fahrzeugbilder unter 100/s | 2866 | 1677 |
+
+  - Der Anstieg ist erwartet: Anfahren 0 → 50 dauert jetzt 50 Takte, dazu kommen 10–45 Takte Reaktionszeit nach dem Stehen.
+  - 5 aktiv, alle im fernen Trapez. Zwei Läufe pixelgleich. Regression 11/15/27: err=0.
+- **Offen:** Auslöser der Haltezeit +0x118 (Bedingung bei 0x8c03cd40..0x8c03cd66 und was `*0x8c151ddc` ist).

@@ -76822,3 +76822,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Offen:**
   - Modelltausch nach Gewicht (Typ +4, Modell aus `_DAT_8c24dab8[+0x38]`, TEXA-Rahmen +0x08, 4 Matrizen). Dafür müsste je Typ ein Objekt vorgehalten werden.
   - Bit-1-Abbruch und höchstens zwei Einsetzungen je Abschnitt in `traffic_border_crossings`.
+
+## (1592) Ring-Reihenfolge belegt: erst Abwurf, dann Einsetzen, vor der Fahrzeugschleife
+
+- FUN_8c03ae0a (Dekompilat Z. 91–95): `if (*0x8c205998 != 0) { FUN_8c039008(); FUN_8c039d90(); for (j < *0x8c2070c0) … }`.
+- Der Port (`traffic_tick`: `ring_tick` → Ampeln → Folgen → Bewegung) hatte die Reihenfolge schon so gewählt. Nur der Kommentar „nicht gelesen“ in `ring_tick` ist durch den Beleg ersetzt. Keine Verhaltensänderung.

@@ -77059,3 +77059,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. Flaggen 112–124 und +0x50 lesen (etwa 0x8c03d3xx).
   2. Den Port-Vordermann (`traffic_follow`, Kandidatenfall (1238)) um Fahrzeuge **anderer** Spuren erweitern, die ihren Wechsel ankündigen (+0x60 ≤ 60) oder deren Zielspur die eigene Spur ist.
   3. Abstand über die Projektion `point + t` statt +0x74.
+- (1603) Nachtrag, Flaggen gelesen (0x8c03d3b4..0x8c03d48c). Felder: +0x80 = Spur, +0x64 = Zielspur, +0x54 = vorige Spur.
+  - **120** = andere.Ziel > eigene.Spur und andere.Spur ≤ eigene.Spur, oder andere.Spur > eigene.Spur und andere.Ziel ≤ eigene.Spur. Der Wechsel des anderen überquert oder erreicht meine Spur.
+  - **116** = dieselbe Intervallprüfung mit eigener **voriger** Spur (+0x54) gegen die Spur des anderen.
+  - **112** = Intervallprüfung mit der vorigen Spur des anderen gegen meine Spur (Z. 0x8c03d452..0x8c03d4a6).
+  - **124** wird vor 0x8c03d3b4 gesetzt, nicht gelesen. Vermutlich das Spiegelstück zu 120, mein Ziel gegen seine Spur.
+  - Kandidat, wenn: (eigene+0x60 ≤ 60 und 124) oder (andere+0x60 ≤ 60 und 120) oder (eigene+0x50 und 116) oder (andere+0x50 und 112). Danach folgt der Abstandstest.
+  - **+0x50** ist offen, vermutlich „Wechsel läuft noch“. Seinen Setzer suchen, bevor gebaut wird. Ohne ihn fehlte die Hälfte der Fälle (das Gleiten nach dem Wechsel).

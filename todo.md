@@ -76670,3 +76670,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Voller refshots-Satz zweimal: 0 Pixel.
   - Gegen (1584): gleich. Innerhalb der Aufnahmebilder wird kein Gegner getroffen.
 - **Noch offen:** VM-Opcode 0x0e (`asb_vm.c`), `asb_api.c:7049` (Gewichtswurf), `decal.c:124`.
+- **Nachtrag (1585), Verkehr `asb_api.c:7057`:** Die gewichtete Fahrzeugwahl (libc-`rand()`, Gleitkomma) hängt am Kommentar „aus dem Rumpf“ FUN_8c03a368. Dessen Körper (0x8c03a368..rts 0x8c03a47c) ruft aber **keinen** Würfel; seine Ziele sind 0x8c0c9316, 0x8c0f0f1c, 0x8c151d14 und Globale 0x8c148928..38. Der nächste FUN_8c0b6cc4-Aufruf liegt bei 0x8c03a6ea in einer späteren Funktion. Nächster Schritt: diese Funktion bestimmen (Anfang vor 0x8c03a6ea) und die Wahl samt Ganzzahl- oder Gleitkommaform roh lesen, erst dann umstellen.

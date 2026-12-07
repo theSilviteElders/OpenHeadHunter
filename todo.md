@@ -77039,3 +77039,23 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Der ROAS-Lader FUN_8c0ba8d8 schreibt **keine** Float-Felder (roh geprüft; einziger Aufruf FUN_8c0a2388).
   - Das Init FUN_8c03a368 (Dekompilat Z. 410–423) rechnet `Fahrzeug+0x70 = Länge2D(P[1], P[0]) / Straße+0x58`. Ein Abschnittsanteil an +0x58 stützt „+0x58 = Gesamtlänge“, beweist es aber nicht.
   - Der Schreiber von +0x58 ist weiter ungelesen. Kandidat: wer die Straßensätze nach dem Laden vervollständigt (die Gruppierung +0x33..+0x3a stammt auch nicht aus dem Lader-Float-Pfad).
+
+## (1603) Befund: Vordermann-Wahl über Spuren hinweg mit dem Spurwechsel-Zähler +0x60 (FUN_8c03ae0a 0x8c03d490..0x8c03d5c6); nicht gebaut
+
+- Paar: eigenes Fahrzeug (Platz 88), anderes Fahrzeug (Platz 84).
+  - Zuerst Flagge 112 = (andere+0x80 ≥ eigene+0x80), ein Spurvergleich.
+  - Ist eines der beiden im Kreuzungsübergang (+0x84), entfällt die Prüfung.
+- Bedingungen, nur teilweise gelesen:
+  - (eigene+0x60 > 60 oder Flagge 124 = 0) **und** (andere+0x60 > 60 oder Flagge 120 = 0), sonst Sprung zur Abstandsrechnung.
+  - Danach wird über eigene+0x50 / Flagge 116 und andere+0x50 / Flagge 112 entschieden, ob gerechnet wird.
+  - Die Flaggen 112–124 entstehen weiter vorn im Takt und sind noch nicht gelesen.
+- Abstand:
+
+  `g = (andere+0x74 − eigene+0x74) · Straße+0x58 + (T₂[eigen] − T₁[eigen]) − T₁[andere]`
+
+  mit T₁ = 0x8c148914, T₂ = 0x8c148918. Ist g kleiner als der beste bisherige Abstand (Platz 0x98), gilt: neuer Vordermann, Zieltempo-Quelle = andere+0x38, Flaggen 104/108 = 1, Platz 80 = anderes Fahrzeug.
+- **Nebenbefund zu (1602):** +0x74 ist offenbar der Anteil der zurückgelegten Straße (Init setzt +0x70 = Abschnittslänge / +0x58). Anteil·Straße+0x58 = Strecke stützt **Straße+0x58 = Gesamtlänge**.
+- Bauplan:
+  1. Flaggen 112–124 und +0x50 lesen (etwa 0x8c03d3xx).
+  2. Den Port-Vordermann (`traffic_follow`, Kandidatenfall (1238)) um Fahrzeuge **anderer** Spuren erweitern, die ihren Wechsel ankündigen (+0x60 ≤ 60) oder deren Zielspur die eigene Spur ist.
+  3. Abstand über die Projektion `point + t` statt +0x74.

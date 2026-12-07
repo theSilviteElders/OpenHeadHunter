@@ -76642,3 +76642,15 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Offen, gleiche Art:**
   - ASB-Opcode 0x0e RAND_INT (`asb_vm.c`, `rand() % range`): Ob das ROM dort FUN_8c0b6cc4 nimmt, ist ungelesen.
   - `rand()` in `asb_api.c` 7049 (Gewichtswurf) und 11219/11221 (Trefferruf), in `enemy_head.c:121` und `decal.c:124`: jeweils gegen das ROM prüfen.
+
+## (1584) Leerlaufblick: Münzwurf mit dem DC-LCG (FUN_8c0b6c4c & 1) statt libc-rand
+
+- **ROM (roh, 0x8c0fe36e..0x8c0fe3c2):** frand (0x8c0fe374) → Zeitgeber +0x2a8, frand (0x8c0fe39e) → Neigung +0x2ac, **FUN_8c0b6c4c() & 1** (0x8c0fe3b0, `tst #1` 0x8c0fe3b6), bei 1 frand (0x8c0fe3c2) → Gier +0x2b0.
+  - Die Reihenfolge stimmte im Port schon; nur der Münzwurf zog libc-`rand()` und rückte die gemeinsame Folge nicht weiter.
+- **Gebaut:** `dc_lcg() & 1` in `enemy_head.c`. `HH_HEAD_COIN_OLD=1` = alt.
+- **Gemessen:**
+  - Regression 11/15/27: err=0.
+  - Voller refshots-Satz zweimal: 0 Pixel.
+  - Gegen (1583): alle 11 Bilder gleich.
+  - Ob ein Leerlaufblick innerhalb der Aufnahmebilder neu würfelt, ist **nicht gemessen**. Die Änderung ist ROM-belegt, aber in diesen Bildern unsichtbar.
+- **Noch offen aus (1583):** VM-Opcode 0x0e, `asb_api.c` 7049/11219/11221, `decal.c:124`.

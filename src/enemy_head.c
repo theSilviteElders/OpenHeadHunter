@@ -118,7 +118,12 @@ void enemy_head_tick(float g)
                 h->idle_timer = 60.0f + frand() * 30.0f;   /* (826) ticks, 2-3 s */
                 h->idle_blend = 0.0f;
                 h->idle_pitch = -DEG(20) + frand() * DEG(50);
-                if (rand() & 1) h->idle_yaw = -DEG(80) + frand() * DEG(160);
+                /* (1584) Muenzwurf = FUN_8c0b6c4c() & 1 (0x8c0fe3b0 jsr,
+                 * 0x8c0fe3b6 tst #1), der GEMEINSAME DC-LCG -- nicht libc-rand.
+                 * HH_HEAD_COIN_OLD=1 = alt. */
+                static int coin_old = -1;
+                if (coin_old < 0) { const char *e = getenv("HH_HEAD_COIN_OLD"); coin_old = (e && e[0] == '1'); }
+                if (coin_old ? (rand() & 1) : (dc_lcg() & 1)) h->idle_yaw = -DEG(80) + frand() * DEG(160);
             }
             h->idle_timer -= g;
             h->idle_blend += (1.0f - h->idle_blend) * g * 0.1f;

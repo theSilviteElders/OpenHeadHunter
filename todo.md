@@ -76714,3 +76714,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. FUN_8c039d90 roh lesen: Bedeutung der Maskenbits, Sichttest (Kamera? Radius aus API[103]?).
   2. Wann ein Fahrzeug auf den Freistapel zurückkehrt (Takt FUN_8c03ae0a, Schreiber von `_DAT_8c207128`).
   3. Dann den Port auf Freistapel + Einsetzer umstellen, mit Schalter. Die Typwahl gehört dann in den Einsetzer, mit `dc_frand` gegen die Summentabelle.
+- **Nachtrag (1587), FUN_8c039d90 (Dekompilat; Richtungen roh noch zu bestätigen):**
+  - FUN_8c0cd164 baut aus der aktiven Kamera DAT_8c148848 **vier Ebenen**, die Seitenflächen des Sichtkegels (`local_b8 + 3i`).
+  - Je Straßenabschnitt (Punkt k → k+1, Punkte zu 0xc Byte ab Straße+4) und je Ebene:
+    - Beide Endpunkte außerhalb → Bit 1, Abbruch (Z. 444).
+    - Sonst wird beim Schnitt der Schnittpunkt interpoliert und Bit 2 (Z. 500) bzw. Bit 4 (Z. 590) gesetzt.
+  - Mit Bit 1 = 0 und Maske ≠ 0 folgt je Schnitt ein Aufruf FUN_8c0394a6(Straße, Abschnitt), mit dem Schnittpunkt über die Blockkopien FUN_8c123e20.
+  - **Fahrzeuge erscheinen also genau dort, wo eine Straße den Bildrand kreuzt**, solange der Freistapel nicht leer ist.

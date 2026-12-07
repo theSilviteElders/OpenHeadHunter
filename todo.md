@@ -76804,3 +76804,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   1. Beim Einsetzen würfelt FUN_8c0394a6 frand (Tempo +0x10/+0x14), Kategorie und Spur mit dem DC-LCG neu und wählt den **Typ gewichtet** (frand gegen die Summe +0x30, Modelltausch). `car_place_at` behält Tempo und Typ und würfelt die Spur mit libc.
   2. Abstandstest: ROM `(s + T₁ − T₂ + 1000)² > d²` über alle Fahrzeuge derselben Straße außerhalb eines Kreuzungsübergangs. Port `car_spot_taken`: 700, gleiche Spur.
   3. Bit 1: Das ROM verwirft einen Abschnitt, sobald er außerhalb einer Kante liegt (Abbruch vor weiteren Kanten). Je Abschnitt höchstens zwei Einsetzungen (Bit 2, Bit 4). Der Port nimmt jeden Schnitt.
+
+## (1591) Einsetzen im Ring nach FUN_8c0394a6: ROM-Abstandstest, Tempo/Kategorie/Spur neu mit dem DC-LCG, Typwurf verbraucht
+
+- **Gebaut** (`traffic.c`, `car_place_at`, nur der Ringweg):
+  1. **Abstandstest vor allen Würfen** wie (1587) Nachtrag 6–8. s = 0,5·f² + 0,5·f (f = Straße+0x2e). Je aktivem Fahrzeug j derselben Straße außerhalb eines Kreuzungsübergangs: (s + T₁[j] − T₂[j] + 1000)² > d² → zurück auf den Stapel.
+     - T₁/T₂ als Tabellen aus dem Abbild (0x8c148914/18, Schritt 0x34; nur Leser im ROM): T₁ 79..124, T₂ 448..585.
+     - Ersetzt im Ringweg den Port-Test `car_spot_taken` (700, gleiche Spur).
+  2. **frand** → Tempo = f·(1 + 0,5·fr)·Takt, `rnd` = fr. Dann **Kategorie und Spur** mit dem DC-LCG, dann ein **frand für die Typwahl**.
+     - Der Wurf wird verbraucht, der Modelltausch ist **nicht gebaut**: Die Fahrzeuge behalten ihr Modell aus API[104]/[103].
+  - `HH_TRAFFIC_PLACE_OLD=1` = alt.
+- **Gemessen** S27_HQ_1 (13), `HH_TRAFFIC_TEST=3000`:
+  - Neu: 47 nachgesetzt / 42 abgeworfen, 5 aktiv, alle im fernen Trapez. Alt: 52 / 47. Zwei neue Läufe identisch (Bild 1500 pixelgleich).
+  - `HH_TRAFFIC_GAP_TRACE=3000`: kleinster Abstand gleicher Spur neu 699, alt 696; keine Paarbilder unter 150. Fahrzeugbilder unter 100/s: neu 2759, alt 530.
+  - Gegenprobe `HH_TRAFFIC_LIGHTS=0`: beide 0. Der Unterschied ist also Wartezeit an Ampeln (andere Fahrzeuge treffen Rot), kein Tempofehler.
+  - Regression 11/15/27: err=0.
+- **Offen:**
+  - Modelltausch nach Gewicht (Typ +4, Modell aus `_DAT_8c24dab8[+0x38]`, TEXA-Rahmen +0x08, 4 Matrizen). Dafür müsste je Typ ein Objekt vorgehalten werden.
+  - Bit-1-Abbruch und höchstens zwei Einsetzungen je Abschnitt in `traffic_border_crossings`.

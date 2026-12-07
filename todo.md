@@ -76561,3 +76561,22 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Versuch: `font2d.c` Glyph-Quads um 1/64 Pixel nach oben links versetzt (wie (1577)). Refshots gegen `ref_new_1577`: villa 96, lab 711, office 83, gs_fog 2032, c1 7933, mall 956 Pixel.
 - Vergrößert (villa „Stern Mansion“): Vorher **keine** Reste des Nachbarglyphen, nachher nur ein anderes Pixelmuster derselben Buchstaben. Ohne belegten Fehler ist das kein Gewinn, darum per umgekehrtem Patch zurückgenommen (Patch liegt im Scratchpad, nicht im Repo).
 - Damit bleibt die Korrektur auf `hud_sprite` beschränkt, wo sie einen sichtbaren Fehler behebt.
+
+## (1579) Befund: Index 15 (S27_HQ_3, refshots `hq3`) ist trotz `HH_FIXED_DT` nicht deterministisch; Eingrenzung, Ursache offen
+
+- **Beobachtung:** Zwei Läufe desselben Baus, Bild 900, `--ahf-index 15`, liefern 2 500 bis 13 600 Pixel Unterschied. Das gilt für refshots (`max_fps=0`) und genauso mit `.claude/work/reg/h.cfg`.
+  - Betroffen ist nur der Bereich hinter dem Aufzugsgitter, x 377..1016: Schachtwand und Figuren dahinter stehen verschieden hoch bzw. in anderer Haltung, einmal auch die Pfeile am Bedienfeld.
+- **Ausgeschlossen:**
+  - Gegnerlagen und -clips: `HH_ENEMY_POS_EVERY=150`, 48 Zeilen bis Bild 900, gleich.
+  - Alle protokollierten Ereignisse bis Bild 900 (asb, ai, tween mit `HH_OBJ_TWEEN_TRACE=1`): gleich, nur die Pooladresse unterscheidet sich.
+  - SDL-Audio (`SDL_AUDIODRIVER=dummy`) und OpenAL (`ALSOFT_DRIVERS=null`): weiter abweichend.
+  - Adressverwürfelung (`setarch -R`, gleiche Pooladresse): weiter abweichend.
+  - Untertiteluhr: läuft unter `HH_FIXED_DT` nach Bildzahl, (1477).
+  - Zufall: `rand()` ungesät (fest), `dc_srand(DC_RNG_LEVEL_SEED)`.
+  - Der Bildschritt ist fest (`kamui2.c`, g_delta_time).
+- **Noch nicht geprüft:**
+  - Die Wanduhr-Leser `level_chase_camera` (`SDL_GetTicks`, nur für Eingaben) und `rumble.c`.
+  - Leistungsabhängige Sparpfade, die je nach gemessener Bildzeit Animationen auslassen könnten.
+  - GPU-Rücklesungen (Tiefen-FBO (1455)), falls Spiellogik sie liest.
+  - Der Aufzug selbst: Welcher Code bewegt die Kabine bzw. die Schachtwand, und mit welchem dt?
+- **Folge für Messungen:** `hq3` in refshots nur mit Paarbild beurteilen. Für deterministische Vergleiche Index 15 meiden.

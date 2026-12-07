@@ -76750,3 +76750,6 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Z. 5087: +0x4c = cc4(0, 6), Variante; Z. 5093: cc4(10, 25), Dauer.
   - Z. 5321: +0xfc = (cc4(0, 4) + 25) / 2 nach Lichtzustand 0xff (+0x10c/+0x110), wohl Blinktakt.
   - Keiner davon hat ein Gegenstück im Port. Erst mit diesen Zeitgebern würfelt der Port so oft wie das ROM.
+- **Nachtrag 2 (1587):** FUN_8c0cd164(v, M) baut keine Ebenen, sondern dreht einen Vektor mit dem Rotationsteil von M (in place). FUN_8c039d90 dreht so vier vorher gesetzte Kameraraum-Normalen (`local_b8`) mit der aktiven Kamera DAT_8c148848 in den Weltraum.
+  - In die Vorbereitung gehen die Konstante **4,0** (@0x8c039e18) und der API[103]-Radius `*0x8c2070c4` (= Radius·100, im Port `s_radius`) ein. Vermutlich liegt die Einsetzkante also um den Radius außerhalb des Sichtkegels.
+  - Für den Bau zuerst Z. 100–170 roh lesen: die vier Normalen und Ebenenabstände.

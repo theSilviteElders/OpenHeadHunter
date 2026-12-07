@@ -77090,3 +77090,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Grund: nur 1–4 Spurwechsel je Lauf, und selten zwei Fahrzeuge nah auf derselben Straße.
   - **Die Wirkung ist damit nicht belegt**, nur dass sie nichts stört. Regression 11/15/27: err=0.
 - Offen: eine Gegenprobe mit erzwungenen Wechseln (z. B. Straße+0x58 künstlich groß, damit q ≥ 1 und Zähler laufen) oder ein Level mit mehr Verkehr.
+- (1604) Nachtrag, **Gegenprobe**: Diagnoseschalter `HH_TRAFFIC_LC_FORCE=<Takte>` setzt bei abweichender Zielspur den Zähler +0x60 fest. Ohne den Schalter ändert sich nichts.
+  - Mit 300 Takten, 3600 Bilder:
+    - S36_BA: 12 Zähler, 2 Wechsel, **Kandidaten nur ROM 134** / nur alt 0, Paarbilder < 150: 0.
+    - S27_HQ_1: 7 Zähler, 0 Wechsel (jedes Fahrzeug wird vorher abgeworfen), 0 / 0.
+  - Die Regel greift also, sobald Wechsel lang genug angekündigt sind, und erzeugt keine Überlappung. Regression 11/15/27: err=0.

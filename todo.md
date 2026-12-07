@@ -76609,3 +76609,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Mit (1332) (29/30 ebenfalls ungenutzt) sind damit alle Greywolf- und Ramirez-Ziele, die cd1 setzt, gebaut.
 - **Nebenbei:** `.PPF` ist UTF-16 bzw. in Leerzeichen/Tabs kodiert; `strings` und `grep` finden darin nichts. Immer über `ppf_profile.parse()` gehen.
 - **Nachtrag (1580), Audit:** Andere Leser des Audiostands in der Spiellogik gibt es nicht. `positional_audio.c` fragt AL_SOURCE_STATE sonst nur beim Anhalten im Menü, beim Lautstärkeübergang und für den 2D-Strom (kein Rückgabewert an die Logik), `sdk/impl/audio64.c` hat nur Stubs. Die lastabhängige `band=`-Zahl aus (1564) hat eine andere Ursache (Wanduhr-`timeout` in `tools/reg.sh`) und bleibt.
+
+## (1582) Schrittklänge würfeln mit dem DC-LCG, genau einmal, ohne Wiederholungssperre (FUN_8c0d6228/FUN_8c0d5640)
+
+- **ROM (roh):**
+  - Klanggruppen-Spieler FUN_8c0d6228: Gruppe −1 → 0. Dann Schleife bis 32 über die Kanalsätze (0x5c, 0x8c2c18a0..) nach einem **freien Kanal**. Danach genau ein Wurf FUN_8c0b6cc4(0, Anzahl − 1) @0x8c0d62d8, Anzahl = u16 bei 0x8c2c1690 + 8·Gruppe. Bis rts 0x8c0d645e kein zweiter Wurf.
+  - Emitter-Spieler FUN_8c0d5640(Emitter, Gruppe, Lautstärke), den der Gegnerauslöser FUN_8c0fb6f0 nutzt (0x8c0fc6b2/6de/70a): Gruppe −1 → zurück. FUN_8c0d1cc8(Emitter) ≠ 0 → zurück. Sonst ein Wurf FUN_8c0b6cc4(0, Anzahl − 1) @0x8c0d568c.
+  - FUN_8c0d1cc8 sucht die Kennung in der Tabelle 0x8c296280 (Anzahl 0x8c151d78) und liefert ein Flaggenbyte aus 0x8c297280: eine Sperrliste, kein Wiedergabestand.
+- **Port vorher:** `footsteps.c` wählte die Variante mit libc-`rand()`. Der Heldenpfad wiederholte bis zu viermal, um dieselbe Variante zu vermeiden (Kommentar „FUN_8c0d6228 does not repeat either“ — **falsch**, die Schleife sucht einen Kanal).
+  - Folge: Schrittklänge rückten die gemeinsame DC-Zufallsfolge nicht weiter. Alles, was danach würfelt (Gegnerentscheidungen, Leerlaufblick, Ratten), lief also auf einer anderen Folge als im ROM.
+- **Gebaut:** Beide Pfade nehmen `dc_rand_range(0, 6)` bzw. `dc_rand_range(0, 1)`, einmal je Schritt. `HH_STEP_RNG_OLD=1` = alt.
+- **Gemessen** S27_HQ_3, 60 s:
+  - Neu: 193 Gegnerschritte, alle 7 Varianten (35/30/20/23/31/24/30), zwei Läufe identisch.
+  - Alt: 191 Schritte. Die Zahl weicht ab, weil die Gegner jetzt aus einer anders weitergerückten Folge würfeln.
+  - refshots hq3/lab/mall zweimal: 0 Pixel (deterministisch). Gegen den Satz vor der Änderung: lab gleich, hq3 13 650 und mall 20 060 Pixel (Gegnerhaltungen).
+  - Regression 11/15/27: err=0.
+- **Nicht modelliert:** der Heldenpfad mit materialabhängigen Bänken (`extra_step`: 20 %-Tor, CrouchDown 1/3 …). Dessen `rand()`-Aufrufe sind noch nicht gegen das ROM gelesen.

@@ -76555,3 +76555,9 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
     - hq3: 13 584 Pixel, aber der Gegner hinter dem Gitter in anderer Haltung. Spielzustand, nicht HUD, der Lauf ist nicht deterministisch.
   - Regression 11/15/27: err=0.
 - **Offen:** Der Kamui-Weg (3D-Objekte über glOrtho 0..640 × 0..480) hat denselben Gleichstand bei 1,5-facher Skalierung. Dort ohne bekannten sichtbaren Fehler, darum nicht angefasst.
+
+## (1578) Gegenprobe Schrift: derselbe Gleichstand wie (1577) richtet bei font2d keinen sichtbaren Schaden an, nicht übernommen
+
+- Versuch: `font2d.c` Glyph-Quads um 1/64 Pixel nach oben links versetzt (wie (1577)). Refshots gegen `ref_new_1577`: villa 96, lab 711, office 83, gs_fog 2032, c1 7933, mall 956 Pixel.
+- Vergrößert (villa „Stern Mansion“): Vorher **keine** Reste des Nachbarglyphen, nachher nur ein anderes Pixelmuster derselben Buchstaben. Ohne belegten Fehler ist das kein Gewinn, darum per umgekehrtem Patch zurückgenommen (Patch liegt im Scratchpad, nicht im Repo).
+- Damit bleibt die Korrektur auf `hud_sprite` beschränkt, wo sie einen sichtbaren Fehler behebt.

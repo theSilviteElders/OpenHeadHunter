@@ -77095,3 +77095,34 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
     - S36_BA: 12 Zähler, 2 Wechsel, **Kandidaten nur ROM 134** / nur alt 0, Paarbilder < 150: 0.
     - S27_HQ_1: 7 Zähler, 0 Wechsel (jedes Fahrzeug wird vorher abgeworfen), 0 / 0.
   - Die Regel greift also, sobald Wechsel lang genug angekündigt sind, und erzeugt keine Überlappung. Regression 11/15/27: err=0.
+
+## (1605) Befund: Blinker, Bremslicht und Nachtlichter der Verkehrsfahrzeuge (FUN_8c03ae0a 0x8c03db26..0x8c03ddb0), nicht gebaut
+
+- **Lampenrampe** `FUN_8c03ad28(car, slot, byte)`:
+  - Ist = car+0x100+4·slot, Soll = car+0x10c+4·slot.
+  - Ist > Soll: Ist −= 85 (0x55), nicht unter 0. Ist < Soll: Ist += 127 (0x7f), nicht über 255.
+  - Danach `obj+0x1a4[byte] = Ist` (Laufzeit-ALPA, (964)).
+  - Aufrufe je Takt: (slot 0, Byte 7), (slot 1, Byte 6), (slot 2, Byte 8).
+- **Nur für Modelle mit typ+6 == 9** (0x8c03db28; typ+6 = Länge der Reihe obj+0x1a4, (965)). **Typ+6 == 11** (0x8c03dce6) zusätzlich:
+  - Byte 9 = 255.
+  - Byte 10 = Einblendung nach dem Kameraabstand d (FUN_8c0111c8, Kamera 0x8c148848): d > 3000 → 255, d < 1000 → 0, sonst (d − 1000)/2000·255.
+- **Blinkertakt:**
+  - car+0x0c ≠ 0 → +0xf8 = 3 (Warnblinker).
+  - +0xfc−−. Bei 0 werden die Sollwerte nach +0xf8 gesetzt und +0xfc = (dc_rand_range(0,4) + 25)/2 neu geladen, also 12..14 Takte.
+    - 0: beide Soll 0.
+    - 1: Soll1 = Ist1 < 255 ? 255 : 0, Soll0 = 0.
+    - 2: Soll0 entsprechend umgeschaltet, Soll1 = 0.
+    - 3: beide nach Ist0 umgeschaltet.
+- **Bremslicht (slot 2, Soll +0x114, 0x8c03dc66..0x8c03dcae):** 255, wenn das Tempo +0x38 == 0 ist. Ebenso 255, wenn ein Stapelwert (Platz 32, vermutlich die Tempoänderung) < 0 ist und das Tempo < 18,52 (0x8c03dd24). Sonst 0. Die erste Bedingung bei 0x8c03dc70 ist noch nicht gelesen.
+- **+0xf8-Setzer:**
+  - **Spurwechsel** (0x8c03b3ca..0x8c03b42c): bei 0 < +0x60 < 90 und frand > +0x10 (Fahrerzufall) wird +0xf8 = 1 bei Spur < Ziel, sonst 2. Der Port verbraucht diesen Wurf schon (1602).
+  - **Kreuzung** (0x8c03d728..0x8c03d764): bei frand > +0x10 wird Kategorie 0 → 2, Kategorie 2 → 1. Die Vorbedingung bei 0x8c03d720 (Byte > 1) ist ungelesen.
+  - **Löscher:** 0x8c03aeaa, 0x8c03b396 und 0x8c03b870 (mit +0x50, (1603) Nachtrag 2).
+- **Zuordnung zu den Modellen:**
+  - Normale Fahrzeuge haben in der Datei **8** OBJS: 0 Karosserie, 1–4 Räder, 5 Indicator_right, 6 Indicator_left, 7 Break_light.
+  - Die `_NIGHT`-Modelle haben **10**: zusätzlich 8 `lykter` (norwegisch „Lichter“; bei MITSUBISHIJEEP `lampa`) und 9 `Flares_Rear`. Bei CHEVYPICKUP_NIGHT und HONDA_NIGHT sind die beiden vertauscht.
+  - Das ROM prüft aber auf 9 bzw. 11. Die Reihe hat also **einen Eintrag mehr** als die Datei OBJS hat. Eine PSYS ist in diesen Dateien nicht zu sehen.
+  - Liegt der Zusatzeintrag vorn, passt alles: Byte 6 = rechter, Byte 7 = linker Blinker, Byte 8 = Bremslicht, Byte 9 = Lichter (immer an), Byte 10 = hintere Flares (mit Abstand eingeblendet). Spurwechsel nach Spur < Ziel ergibt +0xf8 = 1 und damit den rechten Blinker.
+  - **Widerspruch zu (964)/(965)**, wo bei MINE.AOB Byte 0 = erstes OBJS gilt. MINE hat ebenfalls `OBJ_` am Dateianfang, das erklärt den Versatz also nicht.
+  - **Vor dem Bau klären:** woher der neunte Eintrag kommt (FUN_8c0bfd48, Fälle 13/14; gibt es einen dritten Anhänger?).
+- **Port:** Fahrzeuglampen fehlen ganz. `g_aob_alpa0_override` (964) kennt nur das erste Teilobjekt. Für Lampen je Fahrzeug braucht es eine Reihe je Objekt; die Modelle teilen sich alle Fahrzeuge eines Typs.

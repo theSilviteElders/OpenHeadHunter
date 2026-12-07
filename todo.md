@@ -77035,3 +77035,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
   - Zwei Läufe identisch, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
 - **Offen:** Schreiber von Straße+0x58 im Lader (FUN_8c0ba8d8 o. ä.); Blinker (+0xf8/+0x10c/+0x110) samt Leser im Zeichenweg; die Folgeprüfung mit +0x60 > 60 (0x8c03d4d4).
+- (1602) Nachtrag zur Annahme Straße+0x58:
+  - Der ROAS-Lader FUN_8c0ba8d8 schreibt **keine** Float-Felder (roh geprüft; einziger Aufruf FUN_8c0a2388).
+  - Das Init FUN_8c03a368 (Dekompilat Z. 410–423) rechnet `Fahrzeug+0x70 = Länge2D(P[1], P[0]) / Straße+0x58`. Ein Abschnittsanteil an +0x58 stützt „+0x58 = Gesamtlänge“, beweist es aber nicht.
+  - Der Schreiber von +0x58 ist weiter ungelesen. Kandidat: wer die Straßensätze nach dem Laden vervollständigt (die Gruppierung +0x33..+0x3a stammt auch nicht aus dem Lader-Float-Pfad).

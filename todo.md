@@ -77011,3 +77011,27 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
   - Alle Fahrzeuge im fernen Trapez, zwei Läufe identisch. 200 = eine Spurbreite (gleitender Wechsel). Regression 11/15/27: err=0.
 - Offen: ob das ROM auch beim **Eintritt** würfelt. Der Port nimmt dort `car_pick_lane` mit Beibehalten und libc-Würfen, siehe (1204).
+
+## (1602) KORREKTUR zu (1601): Am Kreuzungsende wird die Spur nur ZIELspur (+0x64); gewechselt wird erst nach dem Zähler +0x60
+
+- **Roh gelesen** (0x8c03b17e..0x8c03b394): Am Kreuzungsende setzt das ROM:
+  - Lage über FUN_8c098d44, Gierung = `*0x8c2070d0`
+  - Kategorie = cc4(0, Straße+0x36 − 1) → k-te vorhandene, **sofort** nach +0x40
+  - Spur cc4(0, Straße+0x37+Kat − 1) → Byte (Straße+0x3a + 5·Kat + k) nach **+0x64** (`mov #100,r1; add r3,r1` mit r3 = Fahrzeug)
+  - In (1596)/(1599) hatte ich Platz 100 als Stapelplatz gelesen, weil mein grep die Zeile `mov #88,r0` (Fahrzeugzeiger laden) ausgefiltert hatte. Es ist das Fahrzeugfeld +0x64.
+- **Zähler +0x60:** q = (Straße+0x58 − 4000)/(f·v), f = Straße+0x2e, v = +0x14. Bei q < 1 gilt +0x60 = 0. Sonst `+0x60 = 1000/(int)(f·v) + (int)(frand()·q)` (`__divls` r1/r0, 0x8c03b378). Konstante −4000 bei 0x8c03b350.
+  - Straße+0x58 = Länge in der Bodenebene: **Annahme**. Das Init vergleicht +0x58 mit Abschnittslängen aus FUN_8c0a8198; der Schreiber im ROAS-Lader ist nicht gelesen.
+- **Je Takt** außerhalb der Kreuzung: Ist 0 < +0x60 < 90, fällt frand() (Blinkerwurf). Dann +0x60 −= 1; bei 0 gilt +0x54 = +0x80, +0x80 = +0x64 (0x8c03b43c..0x8c03b464).
+- **Gebaut:**
+  - `lc_arm` am Kreuzungsende, `lc_tick` in `drive_step` je Logiktakt (Taktzahl aus `traffic_follow`). Beim Einsetzen gilt Zielspur = Spur.
+  - Den Blinker selbst (+0xf8, nur Typ 9/11) gibt es nicht, der Wurf wird verbraucht.
+  - `HH_TRAFFIC_LC_OLD=1` = (1601), die Spur gilt sofort. Die Abstandsspur meldet `Spurwechsel-Zaehler gesetzt / Wechsel`.
+- **Gemessen** (3600 Bilder):
+
+  | Level | Zähler / Wechsel | Spurabweichung > 50 | Paarbilder < 150 |
+  |---|---|---|---|
+  | S27_HQ_1 (13) | 8 / 4 | 58 von 17144, wie (1601): kurze Straßen → q < 1 → sofort | 0 |
+  | S36_BA (61) | 15 / 1 | 562 von 14867 (1601: 1232) | 0 |
+
+  - Zwei Läufe identisch, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- **Offen:** Schreiber von Straße+0x58 im Lader (FUN_8c0ba8d8 o. ä.); Blinker (+0xf8/+0x10c/+0x110) samt Leser im Zeichenweg; die Folgeprüfung mit +0x60 > 60 (0x8c03d4d4).

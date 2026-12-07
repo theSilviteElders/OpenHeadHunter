@@ -76921,3 +76921,12 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Der Anstieg ist erwartet: Anfahren 0 → 50 dauert jetzt 50 Takte, dazu kommen 10–45 Takte Reaktionszeit nach dem Stehen.
   - 5 aktiv, alle im fernen Trapez. Zwei Läufe pixelgleich. Regression 11/15/27: err=0.
 - **Offen:** Auslöser der Haltezeit +0x118 (Bedingung bei 0x8c03cd40..0x8c03cd66 und was `*0x8c151ddc` ist).
+
+## (1598) Haltezeit +0x118 der Verkehrsfahrzeuge ist auf cd1 tot: Ihr Auslöser braucht den Satz aus API[276], das nie gerufen wird
+
+- Setzer 0x8c03cb8a..0x8c03cd90:
+  - Voraussetzung: `*0x8c151ddc != 0`, `**0x8c151ddc == 1`, +0x118 == 0.
+  - Dann ein Abschnitt von der Fahrzeuglage nach vorn gegen die Strecke des Satzes (+20..+32), geprüft über FUN_8c0964da und den Punkt-Strecken-Abstand FUN_8c097a9a mit Typwert 0x8c14891c.
+  - Trifft das zu: +0x118 = (Takt/2)·5 (5 s), Ziel 0, Bremsen mit −10.
+- `0x8c151ddc` legt nur **API[276]** an (Spline-Verfolgerkamera, todo Z. 72224). `tools/api_corpus_calls.py`: API[276] **0 Aufrufe** in 0 Skripten auf beiden Platten. Kontrolle: API[103] 15 Aufrufe, 12 auf cd1.
+- Folge: Auf cd1 bremst jedes Verkehrsfahrzeug mit −1 je Takt, wie der Port seit (1597). Nur der Kommentar in `speed_step` ist berichtigt, keine Verhaltensänderung. Regression 11/15/27: err=0.

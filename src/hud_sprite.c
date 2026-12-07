@@ -332,6 +332,16 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
         glDisable(GL_TEXTURE_2D);
     }
 
+    /* (1577) Kantengleichstand: Der Port vergroessert das DC-Bild 1,5-fach,
+     * eine Kante auf einer DC-Pixelgrenze (ganzzahlig) landet dann genau auf
+     * einer Pixelmitte (n + 0,5).  GL zeichnet diese Zeile mit dem
+     * KANTENwert der UV -- bei 5060HZ' TESTPIC v = 208/256, mit GL_NEAREST
+     * Texel 208 = die weisse Zeile unter dem Bild (weisser Strich).  Auf der
+     * DC (1:1) liegt die Kante ZWISCHEN zwei Pixeln.  1/64 Pixel nach oben
+     * links laesst untere/rechte Gleichstaende draussen, obere/linke drin.
+     * HH_HUD_EDGE_OLD=1 = alt. */
+    static float edge_eps = -1.0f;
+    if (edge_eps < 0.0f) { const char *e = getenv("HH_HUD_EDGE_OLD"); edge_eps = (e && e[0] == '1') ? 0.0f : 1.0f / 64.0f; }
     glBegin(GL_TRIANGLES);
     for (int i = 0; i < sp->count; i++) {
         const HudSpriteVert *v = &sp->verts[i];
@@ -340,7 +350,7 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
                   (float)v->b / 255.0f * mb, (float)v->a / 255.0f * ma * al);
         glTexCoord2f(v->u, v->v);
         /* Model Y is up, screen Y is down. */
-        glVertex2f(cx + v->x * scale, cy - v->y * scale);
+        glVertex2f(cx + v->x * scale - edge_eps, cy - v->y * scale - edge_eps);
     }
     glEnd();
 

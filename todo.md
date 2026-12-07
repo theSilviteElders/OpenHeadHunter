@@ -76771,3 +76771,11 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   2. Je Takt erst die Rückgabe (äußeres Trapez), dann das Einsetzen: Schnitt jedes Abschnitts mit den Kanten des inneren Trapezes, Abstandstest (FUN_8c0394a6 Kopf, Typradius 0x8c148914), Typwahl mit `dc_frand` gegen die Summe.
   3. Schalter `HH_TRAFFIC_BAND_OLD=1` = heutige Sofortbelegung.
   - Vorher roh bestätigen: die Bedeutung von Bit 1 und die Richtung der Kreuzprodukte (innen/außen).
+- **Nachtrag 5 (1587), Kantentest roh (0x8c039f50..0x8c03a0c8):**
+  - Je Trapezkante ein 2D-Segment-Segment-Schnitt in xz: Abschnittsrichtung d (Stapel +56/+64), Kantenvektoren (+68/+76, +80/+88). Daraus Zähler c = +0x9c und Nenner n = +0x98 (je `a·b − c·d`). ε = 0,001 (@0x8c03a040/44/d8/dc).
+  - c > +ε und zweites Kreuzprodukt < −ε: t = c / n, Schnittpunkt P + t·d (+0x80/+0x88) → **Bit 4**.
+  - c < −ε und zweites > +ε: Schnitt ebenso → **Bit 2**.
+  - c < −ε ohne Schnitt → **Bit 1**, `bra 0x8c03a0f8` bricht die Kantenschleife ab: Abschnitt außerhalb dieser Kante.
+  - |c| ≤ ε → nichts für diese Kante.
+  - Eingesetzt wird nur ohne Bit 1, je gesetztem Bit 2 bzw. 4 einmal (`bsr 0x8c0394a6` @0x8c03a134/0x8c03a15c), mit dem zuletzt berechneten Schnittpunkt.
+  - **Damit sind die Vorbedingungen des Bauplans erfüllt;** offen bleibt nur, welcher Umlaufsinn (v0→v1→v2→v3) „innen“ ist. Das ergibt sich beim Bau aus einem Testpunkt.

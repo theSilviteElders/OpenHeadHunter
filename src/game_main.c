@@ -3542,6 +3542,23 @@ static int level_scene_update(float dt)
 
 #undef GP_BTN
     objman_update_all(objman_get_global(), sim ? dt : 0.0f);
+    {   /* (1580) HH_OBJ_POS_EVERY=<n>: Messsonde, alle n Bilder jedes Objekt
+         * mit Lage, Drehung, Animationszeit und Flaggen -- zwei Laeufe
+         * vergleichen, um Nichtdeterminismus einem Objekt zuzuordnen. */
+        static int every = -1;
+        if (every < 0) { const char *e = getenv("HH_OBJ_POS_EVERY"); every = e ? atoi(e) : 0; }
+        unsigned fr = (unsigned)kmyGetFrameCount();
+        if (every > 0 && fr % (unsigned)every == 0) {
+            ObjectManager *om = objman_get_global();
+            for (int i = 0; om && i < MAX_OBJECTS; i++) {
+                GameObject *o = om->slots[i];
+                if (!o) continue;
+                fprintf(stderr, "[objpos] %u %d '%s' f%08x p(%.3f %.3f %.3f) r(%.4f %.4f %.4f) t%.4f c%d b%.4f\n", fr, i, o->name,
+                        (unsigned)o->flags, o->pos[0], o->pos[1], o->pos[2], o->rot[0], o->rot[1], o->rot[2], o->anim_time,
+                        o->anim_clip, o->blend_alpha);
+            }
+        }
+    }
 
     /* Automatic room-trigger detection (API[565] connected to the grid) --
      * classify the camera target against every registered room-trigger

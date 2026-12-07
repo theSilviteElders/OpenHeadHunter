@@ -42,7 +42,27 @@ typedef struct {
     float  ref_dist;    /* satz+0x1c -- innerhalb davon volle Lautstaerke */
     int    menu_paused; /* (1348) vom Klangmodus angehalten */
     int    layer;       /* (1351) Ebene (DC rec+0x4a): der Modus beim Start */
+    /* (1580) Wiedergabestand in BILDZEIT, nur unter HH_FIXED_DT gelesen. */
+    unsigned start_frame; float dur_s; int loop; int stopped;
 } PosSource;
+
+/* (1580) Unter HH_FIXED_DT ist jede andere Uhr Bildzeit; der von OpenAL
+ * gemeldete Wiedergabestand laeuft aber in Echtzeit auf dem Geraetefaden.
+ * rat_pool.c fragt ihn VOR dc_rand() ab (`!playing && dc_rand(..)`), also
+ * entschied die Maschinenlast, ob die Zufallsfolge einen Schritt weiterlief
+ * -- danach liefen Ratten und alle spaeter wuerfelnden Gegner auseinander
+ * (S27_HQ_3, todo (1579)). Hier: Startbild + Pufferlaenge statt OpenAL.
+ * HH_AUDIO_STATE_OLD=1 = alt. */
+extern unsigned int kmyGetFrameCount(void);
+static int det_fps(void)
+{
+    static int f = -1;
+    if (f < 0) {
+        const char *e = getenv("HH_FIXED_DT"), *o = getenv("HH_AUDIO_STATE_OLD");
+        f = (e && atoi(e) > 0 && !(o && o[0] == '1')) ? atoi(e) : 0;
+    }
+    return f;
+}
 
 /* Hoererposition, wie sie zuletzt gesetzt wurde. Auf der DC steht sie in
  * `DAT_8c2c1684` und wird von `FUN_8c0d2a70` fuer beides gebraucht:
@@ -347,6 +367,11 @@ static int claim_slot(void)
         ALint state = 0, looping = 0;
         alGetSourcei(s_sources[i].src, AL_SOURCE_STATE, &state);
         alGetSourcei(s_sources[i].src, AL_LOOPING,      &looping);
+        if (det_fps() > 0) {   /* (1580) Platzvergabe ebenfalls nach Bildzeit */
+            const PosSource *ps = &s_sources[i];
+            state = (!ps->stopped && !ps->menu_paused && (ps->loop ||
+                     (float)(kmyGetFrameCount() - ps->start_frame) < ps->dur_s * (float)det_fps())) ? AL_PLAYING : AL_STOPPED;
+        }
         if (state != AL_PLAYING && !looping) {
             alDeleteSources(1, &s_sources[i].src);
             s_sources[i].in_use = 0;
@@ -396,6 +421,11 @@ static int start_source(const char *wsnd_name,
         alSourcef (ps->src, AL_ROLLOFF_FACTOR,  0.0f);
     }
     alSourcePlay(ps->src);
+    {   ALint sz = 0, fq = 0, ch = 0, bits = 0;
+        alGetBufferi(buf, AL_SIZE, &sz); alGetBufferi(buf, AL_FREQUENCY, &fq);
+        alGetBufferi(buf, AL_CHANNELS, &ch); alGetBufferi(buf, AL_BITS, &bits);
+        ps->dur_s = (fq > 0 && ch > 0 && bits > 0) ? (float)sz / (float)(fq * ch * (bits / 8)) : 0.0f;
+        ps->start_frame = kmyGetFrameCount(); ps->loop = loop ? 1 : 0; ps->stopped = 0; }
     ps->in_use    = 1;
     ps->menu_paused = 0;
     ps->layer     = s_snd_mode;   /* (1351) started under mode m -> not held by m */
@@ -445,12 +475,19 @@ void pos_audio_emitter_stop(int handle)
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
     if (!s_sources[handle].in_use) return;
     alSourceStop(s_sources[handle].src);
+    s_sources[handle].stopped = 1;
 }
 
 int pos_audio_emitter_playing(int handle)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return 0;
     if (!s_sources[handle].in_use) return 0;
+    if (det_fps() > 0) {
+        const PosSource *ps = &s_sources[handle];
+        if (ps->stopped) return 0;
+        if (ps->loop) return 1;
+        return (float)(kmyGetFrameCount() - ps->start_frame) < ps->dur_s * (float)det_fps();
+    }
     ALint st = 0;
     alGetSourcei(s_sources[handle].src, AL_SOURCE_STATE, &st);
     return st == AL_PLAYING;

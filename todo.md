@@ -76585,3 +76585,15 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gemessene Bildrate: `kmyGetFPS()` liest nur `debug_overlay.c`.
   - Wanduhr-Leser gibt es nur in fmv_player, asb_vm (Selbsttest), rumble, game_main (Ladezeit, Kameraeingabe), scene_manager/kamui2 (Messung, Bildratenbremse) und ui_text (unter `HH_FIXED_DT` Bildzahl).
   - Nächster Ansatz: das Objekt hinter dem Gitter benennen (Objektliste mit Lage je Bild für zwei Läufe ausgeben und die erste Abweichung suchen). Danach seinen Zeichen- oder Bewegungsweg lesen.
+
+## (1580) (1579) gelöst: OpenAL-Wiedergabestand in Echtzeit steuerte die Zufallsfolge, unter `HH_FIXED_DT` jetzt Bildzeit
+
+- **Eingrenzung:** Neue Sonde `HH_OBJ_POS_EVERY=<n>` (game_main.c nach `objman_update_all`) gibt alle n Bilder jedes Objekt mit Lage, Drehung, Animationszeit, Clip und Blende aus. Drei Läufe auf Index 15 zeigen die erste Abweichung ab Bild 270 bei `OBJECT\Rat\Sewer_Rat.AOB`.
+- **Ursache:** `rat_pool.c` fragt `!pos_audio_emitter_playing(s_walk_snd) && dc_rand(..)`. Ob `dc_rand` überhaupt läuft, hing am OpenAL-Quellenstatus, und der läuft in Echtzeit auf dem Gerätefaden (auch mit `ALSOFT_DRIVERS=null`). Ein Takt Versatz verschob die gemeinsame RNG-Folge; danach liefen Ratten und alle später würfelnden Gegner auseinander (Haltung der Figuren hinter dem Aufzugsgitter).
+  - Zweite Stelle derselben Art: `claim_slot()` vergab Plätze neu, sobald OpenAL eine Quelle als fertig meldete. Damit hingen die Handle-Nummern von der Last ab, sichtbar erst bei drei refshots-Läufen parallel.
+- **Abhilfe** (nur unter `HH_FIXED_DT`, Normalspiel unverändert): `PosSource` merkt sich Startbild, Pufferlänge (AL_SIZE / Frequenz·Kanäle·Bytes), Schleife und Stopp. `pos_audio_emitter_playing()` und `claim_slot()` rechnen den Status daraus. `HH_AUDIO_STATE_OLD=1` = alt.
+- **Messung:**
+  - h.cfg, Index 15, Bild 900, je 3 Läufe parallel: neu 3/3 pixelgleich; alt 2 von 3 Paaren abweichend (379,0)-(540,186).
+  - refshots `hq3 c1 mall` dreimal: alle drei paarweise 0 Pixel (vorher hq3 2 500..13 600).
+  - Regression 11/15/27: err=0.
+- **Folge:** `hq3` ist wieder ein vollwertiges Referenzbild. Bei künftigem Nichtdeterminismus zuerst `HH_OBJ_POS_EVERY` mit zwei Läufen.

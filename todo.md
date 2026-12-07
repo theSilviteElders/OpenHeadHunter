@@ -76779,3 +76779,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - |c| ≤ ε → nichts für diese Kante.
   - Eingesetzt wird nur ohne Bit 1, je gesetztem Bit 2 bzw. 4 einmal (`bsr 0x8c0394a6` @0x8c03a134/0x8c03a15c), mit dem zuletzt berechneten Schnittpunkt.
   - **Damit sind die Vorbedingungen des Bauplans erfüllt;** offen bleibt nur, welcher Umlaufsinn (v0→v1→v2→v3) „innen“ ist. Das ergibt sich beim Bau aus einem Testpunkt.
+- **Nachtrag 6 (1587), Kopf FUN_8c0394a6 roh (0x8c0394a6..0x8c039520):**
+  - Leerer Freistapel (`*0x8c207128 == 0x8c2070d8`) → sofort zurück (0x8c039d74).
+  - Sonst mit f = u16 Straße+0x2e (Tempofeld, gemessen 50): s = 0,5·f (0,5 @0x8c039538), dann s = s·f + s = 0,5·f² + 0,5·f, bei f = 50 also **1275**. Abgelegt auf Stapel +120.
+  - Danach (Dekompilat Z. 88–236) für jedes aktive Fahrzeug derselben Straße (+0x78 == Straße, +0x84 == 0) ein Vergleich mit dem Typwert 0x8c148914 (Satz 0x34 je Typ). Fällt er positiv aus → das Fahrzeug kommt zurück auf den Stapel, kein Einsetzen.
+  - Der genaue Vergleich (Abstand² gegen s·Typwert?) ist vor dem Bau roh zu lesen, Bereich 0x8c03964e ff.

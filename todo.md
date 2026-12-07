@@ -76580,3 +76580,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - GPU-Rücklesungen (Tiefen-FBO (1455)), falls Spiellogik sie liest.
   - Der Aufzug selbst: Welcher Code bewegt die Kabine bzw. die Schachtwand, und mit welchem dt?
 - **Folge für Messungen:** `hq3` in refshots nur mit Paarbild beurteilen. Für deterministische Vergleiche Index 15 meiden.
+- **Nachtrag, ebenfalls ausgeschlossen:**
+  - Objektanimation: `object.c:359` bekommt `dt` aus `kmyGetDeltaTime()` = fester Bildschritt.
+  - Gemessene Bildrate: `kmyGetFPS()` liest nur `debug_overlay.c`.
+  - Wanduhr-Leser gibt es nur in fmv_player, asb_vm (Selbsttest), rumble, game_main (Ladezeit, Kameraeingabe), scene_manager/kamui2 (Messung, Bildratenbremse) und ui_text (unter `HH_FIXED_DT` Bildzahl).
+  - Nächster Ansatz: das Objekt hinter dem Gitter benennen (Objektliste mit Lage je Bild für zwei Läufe ausgeben und die erste Abweichung suchen). Danach seinen Zeichen- oder Bewegungsweg lesen.

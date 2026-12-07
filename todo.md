@@ -76760,3 +76760,14 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die vier Kanten werden gegen jeden Straßenabschnitt geschnitten. Am Schnittpunkt (Bit 2/4) setzt FUN_8c0394a6 ein, Bit 1 ist der Abbruchfall (Abschnitt ganz auf einer Seite; Bedeutung noch roh zu bestätigen).
   - Fahrzeuge erscheinen also an einem kamerafesten Rand **in der Entfernung R**, vorne weit, hinten nah. Dort ist das Bild im Spiel meist schon durch Nebel oder Gebäude verdeckt.
   - Die Worte „Sichtkegel“ und „Bildrand“ oben bitte so lesen.
+- **Nachtrag 4 (1587), Rückgabe = FUN_8c039008** (Aufrufer: Takt FUN_8c03ae0a; Literal 0x8c207128 @0x8c0391bc):
+  - Gleiches Muster wie beim Einsetzen, aber mit dem **fernen** Radius R2 = `*0x8c2070c8` (im Port `traffic.c:230`, der verdoppelte): vier Trapezpunkte, mit der Kamera DAT_8c148848 gedreht.
+  - Je aktivem Fahrzeug 2D-Kreuzprodukte (`dx·ez − dz·ex`) gegen die Kanten. Liegt es außerhalb: +8 = 0 (inaktiv), Objekt +3 = 0 (unsichtbar), zurück auf den Freistapel (`*sp++ = car`), `break`.
+- **Damit ist das Laufzeitmodell vollständig umrissen:**
+  - Fahrzeuge leben in einem kamerafesten Band. Sie entstehen am Rand des inneren Trapezes (R) dort, wo eine Straße ihn kreuzt, und verschwinden außerhalb des äußeren (R2).
+  - Beim Entstehen bekommen sie Straße/Abschnitt vom Schnitt, frand-Tempo, Kategorie, Spur und einen gewichteten Typ (FUN_8c0394a6).
+- **Bauplan (nächster Block):**
+  1. Freistapel und aktiv-Flagge je `TrafficCar`.
+  2. Je Takt erst die Rückgabe (äußeres Trapez), dann das Einsetzen: Schnitt jedes Abschnitts mit den Kanten des inneren Trapezes, Abstandstest (FUN_8c0394a6 Kopf, Typradius 0x8c148914), Typwahl mit `dc_frand` gegen die Summe.
+  3. Schalter `HH_TRAFFIC_BAND_OLD=1` = heutige Sofortbelegung.
+  - Vorher roh bestätigen: die Bedeutung von Bit 1 und die Richtung der Kreuzprodukte (innen/außen).

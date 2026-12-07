@@ -1290,6 +1290,8 @@ static void lane_target(const TrafficCar *c, int k, float out[3])
     if (l > 1e-3f && c->lane_off != 0.0f) { out[0] += dz / l * c->lane_off; out[2] += -dx / l * c->lane_off; }
 }
 static float s_xte_max; static long s_xte_frames, s_xte_n;   /* (1600) Diagnose */
+static long s_rerolls;   /* (1601) */
+long traffic_reroll_count(void) { return s_rerolls; }
 static void drive_step(TrafficCar *c, int i, float dt)
 {
     int n = g_roas.nodes[c->road].point_count;
@@ -1403,8 +1405,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls);
         }
     }
 
@@ -1451,7 +1453,18 @@ void traffic_tick(float dt)
             c->t += (c->speed * k926 * dt) / len;
             while (c->t >= 1.0f) {
                 c->t -= 1.0f;
-                if (c->in_jct) { c->in_jct = 0; c->t = 0.0f; break; }   /* (1204) on the new road */
+                if (c->in_jct) {   /* (1204) on the new road */
+                    c->in_jct = 0; c->t = 0.0f;
+                    /* (1601) FUN_8c03ae0a: am ENDE des Uebergangs (+0xa0 >= 1)
+                     * Kategorie cc4(0, Strasse+0x36-1) und Spur cc4(0, ...-1)
+                     * frisch, ohne Beibehalten (todo (1589)).  Mit (1600)
+                     * gleitet der Wagen ueber die Lenkung hinueber.
+                     * HH_TRAFFIC_JCT_REROLL=0 = alt (Spur vom Eintritt). */
+                    static int rr = -1;
+                    if (rr < 0) { const char *e = getenv("HH_TRAFFIC_JCT_REROLL"); rr = !(e && e[0] == '0'); }
+                    if (rr && drive_mode()) { s_use_dc = 1; car_pick_lane(c); s_use_dc = 0; s_rerolls++; }
+                    break;
+                }
                 c->point++;
             }
             {   /* HH_TRAFFIC_TRACE=1: Fahrzeug 0 alle 60 Bilder */

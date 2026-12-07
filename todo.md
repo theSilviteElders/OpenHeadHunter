@@ -77126,3 +77126,15 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **Widerspruch zu (964)/(965)**, wo bei MINE.AOB Byte 0 = erstes OBJS gilt. MINE hat ebenfalls `OBJ_` am Dateianfang, das erklärt den Versatz also nicht.
   - **Vor dem Bau klären:** woher der neunte Eintrag kommt (FUN_8c0bfd48, Fälle 13/14; gibt es einen dritten Anhänger?).
 - **Port:** Fahrzeuglampen fehlen ganz. `g_aob_alpa0_override` (964) kennt nur das erste Teilobjekt. Für Lampen je Fahrzeug braucht es eine Reihe je Objekt; die Modelle teilen sich alle Fahrzeuge eines Typs.
+- (1605) Nachtrag, **Versatz geklärt; (965) war falsch:**
+  - Im AOB-Lader FUN_8c0bfd48 hängen **drei** Fälle an die Reihe `S+0x160` an (Sprungtabelle 0x8c0bff78, Tag-Tabelle 0x8c13de50, aufgelöst): Fall 12 **COLS** → FUN_8c0bfb48 („ReadDynamicCollision“, 0x8c0c031c), Fall 13 OBJS (0x8c0c033c) und Fall 14 PSYS (0x8c0c0370).
+  - **COLS zählt also mit**; die Aussage in (965) „COLS hängt nicht an“ ist widerlegt.
+  - Fahrzeuge (Dateireihenfolge): 0 Karosserie, 1–4 Räder, **5 COLS**, 6 Indicator_right, 7 Indicator_left, 8 Break_light, bei `_NIGHT` 9 Lichter, 10 Flares_Rear. Das ergibt 9 bzw. 11 Einträge, wie das ROM prüft.
+  - Damit gilt: Byte 6 = rechter Blinker (slot 1, +0xf8 = 1), Byte 7 = linker (slot 0, +0xf8 = 2), Byte 8 = Bremslicht, Byte 9 = Lichter immer an, Byte 10 = hintere Flares nach Abstand.
+  - Bei CHEVYPICKUP_NIGHT und HONDA_NIGHT sind 9/10 in der Datei vertauscht. Dort leuchten im Original die Flares immer, und die Lichter werden nach Abstand eingeblendet. Das ist vermutlich ein Datenfehler und im Port ROM-treu so zu übernehmen.
+  - MINE.AOB: Mine 0, **COLS 1**, Flare 2. Die Minenpulsierung (964) auf Byte 0 bleibt richtig.
+  - Port-Prüfung: `aob_set_surface_alpha_by_name` (1311) und `bike.c` arbeiten über Namen und sind nicht betroffen. Wer künftig Byteindizes der Reihe übersetzt, muss COLS mitzählen.
+  - **Bauplan:**
+    - Lampenreihe je GameObject (Byteindex → Wert), da die Modelle geteilt sind.
+    - Im Lader die Reihe „OBJS/COLS/PSYS in Dateireihenfolge → Knoten“ ablegen und `AOB_SURF_ALPHA` dafür erweitern.
+    - In traffic.c Blinkertakt, Rampe und Bremslicht je Logiktakt einbauen.

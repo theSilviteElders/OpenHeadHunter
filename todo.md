@@ -76694,3 +76694,23 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die Gewichte (+0x2c, aufsummiert nach +0x30) werden zwar vorbereitet, aber in diesem Rumpf nicht gewürfelt.
   - Der Port würfelt dagegen je Fahrzeug gewichtet (`asb_api.c` ~7057, libc).
   - Nächster Schritt: Wo verwendet das ROM die Tabelle +0x30? Vermutlich der Takt FUN_8c03ae0a beim Neusetzen eines Fahrzeugs. Erst dann die Erstbelegung angleichen, denn die Wirkung ist sichtbar: zu Beginn alle Fahrzeuge gleich.
+
+## (1587) Befund Verkehr: Das ROM setzt Fahrzeuge zur LAUFZEIT außerhalb des Bildes ein; die gewichtete Typwahl sitzt im Einsetzer FUN_8c0394a6 (nicht gebaut)
+
+- **Lesestand (Ghidra-Dekompilat + Literalsuche; FPSCR-Zweige erschweren das Lesen, Vergleichsrichtungen noch roh zu prüfen):**
+  - **Erstbelegung** FUN_8c03a368 (1586) legt jedes Fahrzeug auf den **Freistapel** `_DAT_8c207128` (Boden 0x8c2070d8). Das Modell ist ein Platzhalter vom Typ `local_4c`. Würfe: Straße, frand, Kategorie, Spur.
+  - **Takt** FUN_8c03ae0a ruft FUN_8c039d90. Dieser läuft `for i < 4` (gedeckelt durch `*0x8c151d14`) über Straßen und deren Abschnitte (u16 +0 der Straße − 1).
+    - Bei leerem Freistapel: nichts.
+    - Sonst eine Maske `local_14`: Bit 0 = gesehen?, Bit 1/2 = Ende/Anfang des Abschnitts nicht im Bild? Sie wird gegen die Kamera berechnet, Zeilen ~190–595.
+    - Je gesetztem Bit 2 bzw. 4 ruft er FUN_8c0394a6(Straße, Abschnitt).
+  - **Einsetzer** FUN_8c0394a6(Straße, Abschnitt):
+    - Nimmt das oberste Fahrzeug vom Freistapel.
+    - Abstandstest gegen aktive Fahrzeuge derselben Straße, Feld +0x6c... und Typradius 0x8c148914; zu nah → zurück auf den Stapel.
+    - Sonst: Straße nach +0x78, Felder genullt, frand (Z. 269) für das Tempo, Kategorie cc4(0, +0x36 − 1) (Z. 560), Spur cc4(0, +0x37+Kat − 1) (Z. 574), Lage FUN_8c098d44.
+    - Am Ende frand (Z. 824) und Schleife über die 17 Plätze gegen die Summe +0x30 (gebaut in FUN_8c03a368, Gewicht +0x2c). Der Treffer wird Typ (+4), das Modell kommt aus `_DAT_8c24dab8[+0x38]`, +0x1a8-Wert aus +0x08 des Platzes, vier Matrizen (FUN_8c09aeb2/FUN_8c011130).
+  - **Folge:** Im Original tauchen Fahrzeuge am Rand des Sichtfelds auf, Typen nach Gewicht (Typ 8 mit 0,1 selten, (1201)ff.). Freigewordene Fahrzeuge (wohl hinter der Kamera oder am Straßenende ohne Nachfolger) kehren auf den Stapel zurück.
+- **Port:** setzt alle Fahrzeuge bei API[103] sofort an zufällige Punkte (Punktwurf erfunden), Typ gewichtet je Fahrzeug (libc), und tauscht nie Typ oder Lage außer am Straßenende.
+- **Nächste Schritte:**
+  1. FUN_8c039d90 roh lesen: Bedeutung der Maskenbits, Sichttest (Kamera? Radius aus API[103]?).
+  2. Wann ein Fahrzeug auf den Freistapel zurückkehrt (Takt FUN_8c03ae0a, Schreiber von `_DAT_8c207128`).
+  3. Dann den Port auf Freistapel + Einsetzer umstellen, mit Schalter. Die Typwahl gehört dann in den Einsetzer, mit `dc_frand` gegen die Summentabelle.

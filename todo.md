@@ -76745,3 +76745,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - cc4 bei Z. 382/397 (oben), 2014 (`iVar8 − 1`), 2025 (Straße+0x24 − 1), 4913 (0..0x3b), 5087 (0..6), 5093 (10..0x19), 5321 (0..4)
   - frand bei Z. 479, 501, 2501, 2646, 4748, 5023
   - Jeder davon verschiebt die gemeinsame Folge, sobald Verkehr fährt. Solange der Port diese Würfe nicht in derselben Zahl macht, laufen Gegner in Levels mit Verkehr vom ROM weg.
+- **Nachtrag (1589), Zuordnung (Dekompilat):**
+  - Z. 4913: +0x124 = Takt + cc4(0, 59), sobald +0x124 < Takt − 150; ein Zeitgeber, wohl Hupe oder Zwischenruf.
+  - Z. 5087: +0x4c = cc4(0, 6), Variante; Z. 5093: cc4(10, 25), Dauer.
+  - Z. 5321: +0xfc = (cc4(0, 4) + 25) / 2 nach Lichtzustand 0xff (+0x10c/+0x110), wohl Blinktakt.
+  - Keiner davon hat ein Gegenstück im Port. Erst mit diesen Zeitgebern würfelt der Port so oft wie das ROM.

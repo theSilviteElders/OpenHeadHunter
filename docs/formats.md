@@ -1570,7 +1570,9 @@ if (fr0 >= 1.0) { aiobj[0x108] = 1.0; aiobj[0x70] = aiobj[0x120]; }
 
 so `+0x108` is a 0..1 normalised cycle phase, `+0x10c` its per-frame step (`FUN_8c0fb652` sets it to
 `-(+0x110)`, i.e. running backwards), `+0x120` the state to enter on completion. `+0x120 = 1` is the
-"active" flag already documented on `API[192]`/`configure_enemy_attack_cycle` (`FUN_8c0fb460`).
+"active" flag set by `FUN_8c0fb460` -- which is **Play_Other_Anim, the full-body clip starter**, not an
+"attack cycle" configuration (correction, `todo.md` (1576); `API[192]` = `enemy_play_body_clip`, unused on cd1).
+`+0x138` is its play mode: 1 = loop (`FUN_8c0fab18` wraps `+0x114`), 2 = once, hold the last frame and set `+0x12c`.
 Both state blocks share a frame counter `+0x114` (advanced by `FUN_8c0fab18`, "increment and wrap at
 `limit`") and a sign field `+0x118` (`+1`/`-1`). What states 1 and 2 mean individually is open.
 

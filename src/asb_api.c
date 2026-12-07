@@ -17036,25 +17036,18 @@ static void api_191(asb_script_t *s)   /* [191] FUN_8c024694  tick_enemy_ai_now 
     asb_pop_int(s);
 }
 
-static void api_192(asb_script_t *s)   /* [192] configure_enemy_attack_cycle(enemy, ...) (tentative) — FUN_8c0246bc -> FUN_8c0fb460 */
+static void api_192(asb_script_t *s)   /* [192] enemy_play_body_clip — FUN_8c0246bc -> FUN_8c0fb460 (1576) */
 {
-    /* DC: pops 8 values (7 ints + 1 u16), forwards 6 of them plus the
-     * enemy's AI record to FUN_8c0fb460, and writes the u16 into
-     * enemy+0x20+0x114. FUN_8c0fb460 writes a full weapon/attack-cycle
-     * configuration block into the enemy record: two inverse-rate floats
-     * (`1/burst_count`, `1/rate`, defaulting the divisor to 1 if 0), an
-     * "active" flag (`+0x120=1`), and 4 more raw parameters
-     * (`+0x124`/`0x128`/`0x130`/`0x134`) — and, if the last of those is
-     * non-zero, clears `enemy+0x230`/`+0x330` to `0`. Those exact two
-     * fields are the **same ones `FUN_8c0fb6f0`'s per-class weapon-fire
-     * logic clears when starting an attack-animation cycle** (already
-     * ground-truthed in the systematic-sweep enemy-AI work) — confirming
-     * this is the **attack-cycle configuration/setup call** feeding that
-     * dispatcher (burst count, fire rate, and weapon parameters).
-     * Ground-truthed via FUN_8c0246bc -> FUN_8c0fb460. No enemy AI
-     * record is modeled on this port, so pop the 8 values to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* (1576) Korrektur: FUN_8c0fb460 ist Play_Other_Anim, der Startpunkt
+     * eines Ganzkoerper-Clips, keine Angriffskonfiguration.  FUN_8c0246bc
+     * popt 8 Werte -- in Skriptreihenfolge Gegner, AAD-Clip (+0x11c),
+     * Einblendtakte (+0x10c = 1/n), Ausblendtakte (+0x110 = 1/n), Abspielart
+     * (+0x138: 1 = Schleife, 2 = einmal und am letzten Bild halten, setzt
+     * dann +0x12c), Ruecksetzflag (+0x124: am Ende FUN_8c0fdcfc, vgl.
+     * (1513)), +0x128 und als letztes ein u16 = Startbild (+0x114, der
+     * Bildzaehler) -- und reicht 0, 0 als 8./9. Argument weiter (+0x130,
+     * +0x134 = "Hocke beenden").  Im cd1-Korpus ruft KEIN Skript API[192]
+     * (tools/api_num_args.py), darum nur Stapelausgleich. */
     for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
 

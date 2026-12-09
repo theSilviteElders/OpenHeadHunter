@@ -1499,6 +1499,7 @@ static void obj_render_inner(GameObject *obj)
            Set local X/Y/Z to right/up/back respectively. */
         float mv[16];
         glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        { const char *bt = getenv("HH_BB_TRACE"); static int n; if (bt && strstr(obj->name, bt) && n++ < 3) fprintf(stderr, "[bb] '%s' mv %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f | t %.0f %.0f %.0f\n", obj->name, mv[0], mv[4], mv[8], mv[1], mv[5], mv[9], mv[2], mv[6], mv[10], mv[12], mv[13], mv[14]); }
         mat[0]  = mv[0]*s;  mat[1]  = mv[4]*s;  mat[2]  = mv[8]*s;
         mat[4]  = mv[1]*s;  mat[5]  = mv[5]*s;  mat[6]  = mv[9]*s;
         mat[8]  = mv[2]*s;  mat[9]  = mv[6]*s;  mat[10] = mv[10]*s;
@@ -1544,6 +1545,25 @@ static void obj_render_inner(GameObject *obj)
         mat[15] = 1.0f;
     }
 
+    { const char *bt = getenv("HH_BB_TRACE"); static int n2;
+      if (bt && (obj->flags & OBJ_FLAG_BILLBOARD) && strstr(obj->name, bt) && obj->aob_model && n2++ < 2)
+          for (int v = 0; v < obj->aob_model->vertex_count && v < 4; v++) {
+              const float *q = &obj->aob_model->vertices[v].x;
+              fprintf(stderr, "[bb]   Ecke %d lokal (%.0f %.0f %.0f) -> Welt (%.0f %.0f %.0f), Typ %d\n", v, q[0], q[1], q[2],
+                      mat[0]*q[0] + mat[4]*q[1] + mat[8]*q[2] + mat[12], mat[1]*q[0] + mat[5]*q[1] + mat[9]*q[2] + mat[13],
+                      mat[2]*q[0] + mat[6]*q[1] + mat[10]*q[2] + mat[14], (int)obj->draw_type);
+          } }
+    /* (1618) A 2DOB is drawn by the ROM's screen-space branch of
+     * FUN_8c0c3fa4 (satz+1 == 1, 0x8c0c4000..: centre projected with F =
+     * *0x8c23fcb0, quad laid out around it in the view plane), not through
+     * the winding rule (708) -- under the camera-basis matrix every quad
+     * showed the cull side (the mirror fix and the det rule cancel), so
+     * sign poles and lamp masts vanished.  Billboards are drawn unculled.
+     * HH_BB_CULL_OLD=1 = the old way. */
+    static int bb_old = -1;
+    if (bb_old < 0) { const char *e = getenv("HH_BB_CULL_OLD"); bb_old = (e && e[0] == '1'); }
+    extern int g_aob_billboard_nocull;
+    if ((obj->flags & OBJ_FLAG_BILLBOARD) && !bb_old) g_aob_billboard_nocull = 1;
     switch (obj->draw_type) {
     case OBJ_DRAW_OPAQUE:
     case OBJ_DRAW_PUNCHTHROUGH:
@@ -1556,6 +1576,7 @@ static void obj_render_inner(GameObject *obj)
     default:
         break;
     }
+    g_aob_billboard_nocull = 0;
 }
 
 /* (558) Sichtbarkeitspruefung ueber die Bounding-Sphere, die `asw_loader.c`

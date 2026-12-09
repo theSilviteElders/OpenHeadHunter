@@ -5105,6 +5105,12 @@ int asw_load_to_global(const char *path)
             fprintf(stderr, "[objfind] %d '%s' pos (%.0f %.0f %.0f) Flaggen %#x mode %d Ecken %d Flaechen %d  x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f  Kugel (%.0f %.0f %.0f) r %.0f\n",
                     i, o->name, o->pos[0], o->pos[1], o->pos[2], (unsigned)o->flags, (int)o->render_mode,
                     m ? m->vertex_count : -1, m ? m->surface_count : -1, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], o->bounds[0], o->bounds[1], o->bounds[2], o->bounds[3]);
+            if (m && getenv("HH_OBJ_FIND_SURF"))
+                for (int si = 0; si < m->surface_count && si < AOB_MAX_SURFACES; si++)
+                    fprintf(stderr, "[objfind]     Flaeche %d '%s' vram %08x hat_alpha %d alpha_cut %d\n", si, m->surf_texture[si],
+                            (unsigned)m->surf_vram[si], (int)m->surf_has_alpha[si], (int)m->surf_alpha_cut[si]);
+            if (m && getenv("HH_OBJ_FIND_SURF"))
+                fprintf(stderr, "[objfind]     draw_type %d render_mode %d asw_alpha %d alpa0_set %d\n", (int)o->draw_type, (int)o->render_mode, (int)o->asw_alpha, (int)o->alpa0_set);
             if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX)
                 fprintf(stderr, "[objfind]     MATR %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f  tag %.4s\n",
                         o->world_matrix[0], o->world_matrix[1], o->world_matrix[2], o->world_matrix[4], o->world_matrix[5], o->world_matrix[6],

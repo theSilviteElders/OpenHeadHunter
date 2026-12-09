@@ -352,6 +352,21 @@ int game_ahf_entry_count(void)
 // Get entry path by index (index 0..count-1, or -1 for current)
 const char *game_ahf_entry_path(int index)
 {
+    /* (1620) "Aktueller Eintrag" muss dem Archiv des LETZTEN Treffers folgen,
+     * wie game_ahf_entry_size()/_data() es schon tun. Vorher gab -1 immer den
+     * (veralteten) Index des Hauptarchivs zurueck: ein Treffer im Zusatzarchiv
+     * meldete den Pfad des zuletzt im Hauptarchiv gefundenen Eintrags, und der
+     * Texturcache (Schluessel = dieser Pfad) gab dessen Textur heraus. In
+     * S36_FA trug so jeder Van die Schattentextur carshadow.
+     * HH_AHF_PATH_FIX=0 = alt. */
+    static int fix = -1;
+    if (fix < 0) { const char *e = getenv("HH_AHF_PATH_FIX"); fix = !(e && e[0] == '0'); }
+    if (index < 0 && fix && g_ahf_last_hit_supp == 2)
+        return (g_resident_hit >= 0 && g_resident_hit < g_resident_n) ? g_resident[g_resident_hit].path : NULL;
+    if (index < 0 && fix && g_ahf_last_hit_supp == 1) {
+        if (!g_ahf_supp || g_ahf_supp_entry_idx < 0 || g_ahf_supp_entry_idx >= g_ahf_supp->entry_count) return NULL;
+        return g_ahf_supp->entries[g_ahf_supp_entry_idx].path;
+    }
     if (!g_ahf) return NULL;
     if (index < 0) index = _DAT_8c189b20;
     if (index < 0 || index >= g_ahf->entry_count) return NULL;

@@ -77494,3 +77494,25 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Posenmischung gegen ROM 0x8c0f853a..0x8c0f8900 roh gegenlesen: Gewicht und Vorzeichen von K, welche Clips links/rechts.
   - Rollgröße (Faktor 2) gegen ROM prüfen.
 - Regression 11/15/27: err=0.
+
+## (1623) Motorrad-Schräglage: Rolle wirkte um die WELT-z-Achse; jetzt um die eigene Längsachse
+
+- **Gemeldet:** „Jack neigt sich immer noch falsch bei Links- bzw. Rechtskurven.“
+- **Diagnose:**
+  - Feste Posengewichte (`HH_BIKE_POSE_FORCE="L:K:V"`): K = +1 neigt Jack nach rechts, die Posen sind richtig herum.
+  - ROM 0x8c0f3e70..0x8c0f3f12: K = min(1, v/(vmax − c)) · 0x154, Vorzeichen von satz+0x24; L = satz+0x2c / *0x8c2e1558.
+  - ROM 0x8c0f8390..0x8c0f8480: L < 0 → TurnLeft (2/11), K < 0 → LeanLeft (8, 5/6, 17, 14/15). Identisch zum Port.
+  - Fehler: Die Wurzelmatrix (`obj_update`, Skinned-Weg) ist v × Rx × Ry × Rz. Die Rolle wirkt **zuletzt um die Welt-z-Achse**.
+    - Kurs ≈ 0: richtige Schräglage.
+    - Kurs ≈ π: spiegelverkehrt.
+    - Fahrt entlang ±x: Die Rolle wird zum Nicken. Bildbeleg: S36_FA Kurs 1,57, Rechtskurve, Unterseite des Motorrads sichtbar, Jack hängt nach außen.
+  - Das erklärt das Hin und Her von (1424) und (1436): verschiedene Fahrtrichtungen.
+- **Fix:** Für Motorrad und Fahrer v × Rz × Rx × Ry, also Rollen um die eigene Längsachse, dann Nicken, dann Gieren. Schalter `HH_BIKE_ROLL_LOCAL=0` = alt.
+- **Ergebnis:**
+  - Rechtskurve: Motorrad nach rechts, Oberkörper nach innen, äußeres Knie heraus. Linkskurve spiegelbildlich.
+  - Deckt sich mit dem Originalvideo (`docs/2026-11-30 08-44-21.mp4`, 7,5/18,5/28 s).
+  - Bild (lokal, nicht im Repo): `docs/bike_rolle_lokal_1623.png` (Original 7,5 s | Port rechts | Port links).
+- Regression 11/15/27: err=0.
+- **Offen:**
+  - Rollgröße ≈ 2× Original (1622).
+  - (1622) Sitzfolge prüfen, ob sie jetzt etwas bringt (bisher aus).

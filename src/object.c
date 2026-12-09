@@ -795,6 +795,29 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 root[9]  = (ca*sb*sc - sa*cc) * s;
                 root[10] = (ca*cb)            * s;
                 root[11] = obj->pos[2];
+                {   /* (1623) Motorrad und Fahrer: Rollen um die EIGENE Laengsachse.
+                     * Die Formel oben ist v x Rx x Ry x Rz -- die Rolle wirkt
+                     * zuletzt, um die WELT-z-Achse.  Nur bei Kurs ~0 ist das eine
+                     * Schraeglage; Richtung -z kippte das Motorrad aus der Kurve
+                     * heraus, entlang +-x wurde die Rolle zum NICKEN (Unterseite
+                     * sichtbar).  Daher das Hin und Her von (1424)/(1436): die
+                     * Tests liefen in verschiedenen Fahrtrichtungen.  Hier
+                     * v x Rz x Rx x Ry (Rollen, Nicken, Gieren).
+                     * HH_BIKE_ROLL_LOCAL=0 = alt. */
+                    static int rl = -1;
+                    if (rl < 0) { const char *e = getenv("HH_BIKE_ROLL_LOCAL"); rl = !(e && e[0] == '0'); }
+                    if (rl && obj->rot[2] != 0.0f && (bike_ridden_by(obj) || bike_is_vehicle(obj))) {
+                        const float Z[3][3] = { { cc, sc, 0 }, { -sc, cc, 0 }, { 0, 0, 1 } };
+                        const float X[3][3] = { { 1, 0, 0 }, { 0, ca, sa }, { 0, -sa, ca } };
+                        const float Y[3][3] = { { cb, 0, -sb }, { 0, 1, 0 }, { sb, 0, cb } };
+                        float ZX[3][3], M[3][3];
+                        for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) {
+                            ZX[r][c2] = Z[r][0] * X[0][c2] + Z[r][1] * X[1][c2] + Z[r][2] * X[2][c2]; }
+                        for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) {
+                            M[r][c2] = ZX[r][0] * Y[0][c2] + ZX[r][1] * Y[1][c2] + ZX[r][2] * Y[2][c2]; }
+                        for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) root[r * 4 + c2] = M[r][c2] * s;
+                    }
+                }
                 {   /* (1421) der Fahrer sitzt auf dem SITZKNOTEN des Motorrads
                      * (BikeJack Knoten 1, lokal (-0.4, 89.8, -40.3)); der DC
                      * kopiert dessen Matrix in die Fahrermatrix (0x8c0f892a..

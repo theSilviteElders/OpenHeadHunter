@@ -2286,6 +2286,17 @@ static void asw_lodo_add(int owner_reg, int ref_reg, int level)
     r->owner_obj = r->ref_obj = -1;
 }
 
+static void asw_matr_fix(float *m)   /* (1619) Probe: Drehteil transponieren */
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_MATR_T"); on = !(e && e[0] == '0'); }
+    if (!on) return;
+    float t;
+    t = m[1]; m[1] = m[4]; m[4] = t;
+    t = m[2]; m[2] = m[8]; m[8] = t;
+    t = m[6]; m[6] = m[9]; m[9] = t;
+}
+static int g_inob_ref_obj[8192], g_inob_ref_val[8192], g_inob_ref_n;   /* (1619) INOB u16 je Objekt */
 static AswRegEntry *g_registry;
 static int          g_registry_count, g_registry_cap;
 static int          g_reg_objs, g_reg_lgts;
@@ -4131,7 +4142,7 @@ gbsp_done:
                     strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                     obj->data_tag = TAG_INMA;
                     obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
-                    memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                    memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr)); asw_matr_fix(obj->world_matrix);
                     /* (658) HH_MIRROR_CENSUS=1: placements whose 3x3 has a
                      * negative determinant are MIRRORED instances -- the
                      * candidates for the mirrored "NO PARKING" of (657). */
@@ -4231,8 +4242,9 @@ gbsp_done:
                                 g_registry[g_registry_count - 1].obj_index = mgr->count - 1;
                             strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                             obj->data_tag = TAG_INOB;
+                            if (g_inob_ref_n < 8192) { g_inob_ref_obj[g_inob_ref_n] = mgr->count - 1; g_inob_ref_val[g_inob_ref_n++] = inob_size; }
                             obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
-                            memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                            memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr)); asw_matr_fix(obj->world_matrix);
                             obj->pos[0] = prop_matr[3];
                             obj->pos[1] = prop_matr[7];
                             obj->pos[2] = prop_matr[11];
@@ -4708,6 +4720,56 @@ done:
             }
         }
     }
+    {   /* (1619) INOB = instance: FUN_8c0bade4 case 1 stores its u16, and that
+         * u16 is the REGISTER index of the template object of the same tier
+         * (LOD1_car_audi03 -> LOD1_car_audi04, LODdummy -> LODdummy; checked
+         * in FACTORYAREA with HH_INOB_REF_TRACE).  The template carries the
+         * geometry (INMA, model-local); the instance shares it under its own
+         * MATR.  Before, the port looked for OBJECT\<name>.AOB (never there),
+         * so parked cars were missing while their shadow volume still drew.
+         * Chains are followed (a template may itself be an instance).
+         * HH_INOB_REF=0 = off. */
+        const char *e = getenv("HH_INOB_REF");
+        int on = !(e && e[0] == '0'), applied = 0, unresolved = 0;
+        for (int i = 0; on && i < g_inob_ref_n; i++) {
+            GameObject *o = objman_get(mgr, g_inob_ref_obj[i]);
+            if (!o || o->aob_model) continue;
+            int v = g_inob_ref_val[i];
+            GameObject *t = NULL;
+            for (int hop = 0; hop < 8; hop++) {
+                if (v < 0 || v >= g_registry_count || g_registry[v].obj_index < 0) { t = NULL; break; }
+                t = objman_get(mgr, g_registry[v].obj_index);
+                if (!t || t == o) { t = NULL; break; }
+                if (t->aob_model) break;
+                int nv = -1;   /* the template is itself an instance: follow it */
+                for (int j = 0; j < g_inob_ref_n; j++) if (objman_get(mgr, g_inob_ref_obj[j]) == t) { nv = g_inob_ref_val[j]; break; }
+                if (nv < 0) { t = NULL; break; }
+                v = nv;
+            }
+            if (t && t->aob_model) {
+                o->aob_model = t->aob_model;
+                o->model_shared = 1;
+                if (o->bounds[3] <= 0.0f) o->bounds[3] = t->bounds[3] > 0.0f ? t->bounds[3] : t->aob_model->radius;
+                applied++;
+            } else unresolved++;
+        }
+        if (on && g_inob_ref_n) fprintf(stderr, "[asw] INOB-Instanzen: %d mit Vorlagenmodell, %d ohne (von %d)\n", applied, unresolved, g_inob_ref_n);
+    }
+    if (getenv("HH_INOB_REF_TRACE")) {   /* (1619) wohin zeigt die u16 hinter INOB? */
+        const char *flt = getenv("HH_INOB_REF_TRACE");
+        int shown = 0;
+        for (int i = 0; i < g_inob_ref_n; i++) {
+            GameObject *o = objman_get(mgr, g_inob_ref_obj[i]);
+            if (!o || (flt[0] != '1' && !strcasestr(o->name, flt))) continue;
+            int v = g_inob_ref_val[i];
+            GameObject *t = (v >= 0 && v < g_registry_count && g_registry[v].obj_index >= 0) ? objman_get(mgr, g_registry[v].obj_index) : NULL;
+            GameObject *t1 = (v + 1 < g_registry_count && g_registry[v + 1].obj_index >= 0) ? objman_get(mgr, g_registry[v + 1].obj_index) : NULL;
+            GameObject *tm = (v - 1 >= 0 && v - 1 < g_registry_count && g_registry[v - 1].obj_index >= 0) ? objman_get(mgr, g_registry[v - 1].obj_index) : NULL;
+            if (shown++ < 40)
+                fprintf(stderr, "[inob] '%s' u16 %d -> reg[v-1] '%s' | reg[v] '%s' (%s) | reg[v+1] '%s'  (Register %d)\n", o->name, v,
+                        tm ? tm->name : "-", t ? t->name : "-", t && t->aob_model ? "Modell" : "leer", t1 ? t1->name : "-", g_registry_count);
+        }
+    }
     /* (408) LODO aufloesen: Registerindex -> GameObject. Erst hier, denn ein
      * Verweis darf auf ein Objekt zeigen, das spaeter in der Datei steht. */
     {
@@ -5043,6 +5105,10 @@ int asw_load_to_global(const char *path)
             fprintf(stderr, "[objfind] %d '%s' pos (%.0f %.0f %.0f) Flaggen %#x mode %d Ecken %d Flaechen %d  x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f  Kugel (%.0f %.0f %.0f) r %.0f\n",
                     i, o->name, o->pos[0], o->pos[1], o->pos[2], (unsigned)o->flags, (int)o->render_mode,
                     m ? m->vertex_count : -1, m ? m->surface_count : -1, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], o->bounds[0], o->bounds[1], o->bounds[2], o->bounds[3]);
+            if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX)
+                fprintf(stderr, "[objfind]     MATR %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f  tag %.4s\n",
+                        o->world_matrix[0], o->world_matrix[1], o->world_matrix[2], o->world_matrix[4], o->world_matrix[5], o->world_matrix[6],
+                        o->world_matrix[8], o->world_matrix[9], o->world_matrix[10], (const char *)&o->data_tag);
         }
     }
     {   /* (1169) HH_HIDE_OBJ=<name part>: hide matching objects -- a probe to

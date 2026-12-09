@@ -77398,3 +77398,28 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - refshots alt (`HH_BB_CULL_OLD=1`) gegen neu: 10/11 pixelgleich, nur c1 (Lizenzprüfung) geändert, dort stehen jetzt die Masten.
   - Regression 11/15/27: err=0.
 - **Offen:** Durchsichtige Billboards (Bäume, Palmen, Leuchten) laufen durch einen anderen Durchgang. Nicht geprüft, ob dort dieselbe Regel greift.
+
+## (1619) Geparkte Autos: INOB = Instanz per Registerindex; INMA/INOB-Matrizen waren transponiert
+
+- **Gemeldet:**
+  - Ein unsichtbares Auto mit Kollision.
+  - Ein dunkler, durchscheinender Autokasten (Nutzerbild, Parkplatz unter der Brücke in S36_FA, Motorrad bei (23438, −359, −46908)).
+  - „Einige geparkte Autos sehen falsch aus“.
+- **Teil 1, INOB:** FUN_8c0bade4 Fall 1 liest nur eine u16. Diese u16 ist der **Registerindex der Vorlage derselben Stufe**.
+  - Beispiele: `LOD1_car_audi03` → `LOD1_car_audi04`, `LOD2_…` → `LOD2_…`, `LODdummy_…` → `LODdummy_…`. Gemessen mit `HH_INOB_REF_TRACE=<Namensteil>`, das reg[v−1]/reg[v]/reg[v+1] druckt.
+  - Bisher suchte der Port `OBJECT\<Name>.AOB` (gibt es nie): 2091 Objekte in FACTORYAREA ohne Modell.
+  - Jetzt teilt die Instanz das Modell der Vorlage (`model_shared`), Ketten werden verfolgt: **2091/2091 aufgelöst**. Schalter `HH_INOB_REF=0` = aus.
+  - Damit ist die Notiz „fehlende Fahrzeuge = fehlende Daten“ (project_lod_object_resolution) widerlegt.
+- **Teil 2, Matrix:** Die MATR der INMA/INOB-Objekte ist zeilenweise zu lesen (v × M).
+  - Der Port las sie spaltenweise. Bei Achsvertauschungen (Audi-Vorlage: Maßstab 2,14, Z-oben → Y-oben) standen die Autos auf der Nase; Laternen verloren ihre Ausleger.
+  - Jetzt wird der Drehteil beim Laden transponiert (`asw_matr_fix`, beide Stellen). Schalter `HH_MATR_T=0` = alt.
+  - Belege, headless (`HH_BIKE_TEST=5:…` + `HH_BIKE_HOLD`):
+    - blaue Autos liegen flach;
+    - Laternen haben Ausleger;
+    - refshots gegen den Stand vor (1619): 10/11 pixelgleich, c1 zeigt Ausleger und einen Baum.
+- Neue Diagnose: `HH_OBJ_FIND` druckt bei Weltmatrix-Objekten auch MATR und Tag. Regression 11/15/27: err=0.
+- **Kosten:** In der Parkplatzansicht steigen die Zeichenaufrufe von ≈1700 auf ≈4400 (headless 103 → ≈50 B/s).
+- **Offen:**
+  - Der dunkle, durchscheinende Kasten ist `car_Dodgevan` (gewöhnliches Modell, Flagge 0x7, nicht das Schattenvolumen: `HH_SHADOW_OFF` ändert nichts). Warum durchscheinend?
+  - Bei einigen Autos hängen Räder/Teile schief.
+  - Abgleich mit Flycast-Bildern derselben Stelle.

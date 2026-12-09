@@ -3307,8 +3307,10 @@ void aob_texa_pause(AOBModel *model)
 /* (708) the cull mode for strips under a 3x4 matrix: the PVR culls by the
  * screen winding, which a reflecting matrix (det < 0) flips -- so mode 1
  * there, mode 2 (the un-culled scene, pixel for pixel) otherwise. */
+int g_aob_billboard_nocull = 0;   /* (1618) set by obj_render around a 2DOB */
 static int aob_cull_for_matrix(const float *m)
 {
+    if (g_aob_billboard_nocull) return 0;
     /* (713) RE-EXAMINED, kept: the DC's own strip contexts that are
      * readable set nCullingMode = 0 (the FMV head FUN_8c11e490 word [8],
      * six shadow heads in FUN_8c03f256) or 3 (the modifier head,

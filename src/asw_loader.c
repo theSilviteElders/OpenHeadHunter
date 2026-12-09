@@ -3786,7 +3786,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
-                        if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
+                        if (is_billboard && !getenv("HH_BB_OFF")) obj->flags |= OBJ_FLAG_BILLBOARD;
                         obj->asw_alpha = inline_alpha;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         aob_bind_textures(&model);
@@ -3834,7 +3834,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
-                        if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
+                        if (is_billboard && !getenv("HH_BB_OFF")) obj->flags |= OBJ_FLAG_BILLBOARD;
                         obj->asw_alpha = inline_alpha;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         objects_created++;
@@ -5028,6 +5028,23 @@ int asw_load_to_global(const char *path)
     int n = asw_load(path, mgr);
     if (n > 0 && path)
         snprintf(g_asw_current_path, sizeof(g_asw_current_path), "%s", path);
+    {   /* (1618) HH_OBJ_FIND=<name part>: list matching objects (pos, flags,
+         * vertex bounds in model space) without hiding them */
+        const char *h = getenv("HH_OBJ_FIND");
+        for (int i = 0; h && h[0] && i < mgr->count; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o || !o->name[0] || !strcasestr(o->name, h)) continue;
+            const AOBModel *m = o->aob_model;
+            float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+            for (int v = 0; m && v < m->vertex_count; v++) {
+                float q[3] = { m->vertices[v].x, m->vertices[v].y, m->vertices[v].z };
+                for (int k = 0; k < 3; k++) { if (q[k] < lo[k]) lo[k] = q[k]; if (q[k] > hi[k]) hi[k] = q[k]; }
+            }
+            fprintf(stderr, "[objfind] %d '%s' pos (%.0f %.0f %.0f) Flaggen %#x mode %d Ecken %d Flaechen %d  x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f  Kugel (%.0f %.0f %.0f) r %.0f\n",
+                    i, o->name, o->pos[0], o->pos[1], o->pos[2], (unsigned)o->flags, (int)o->render_mode,
+                    m ? m->vertex_count : -1, m ? m->surface_count : -1, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], o->bounds[0], o->bounds[1], o->bounds[2], o->bounds[3]);
+        }
+    }
     {   /* (1169) HH_HIDE_OBJ=<name part>: hide matching objects -- a probe to
          * find which object draws something on screen */
         const char *h = getenv("HH_HIDE_OBJ");

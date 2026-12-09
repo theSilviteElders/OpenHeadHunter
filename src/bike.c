@@ -1544,7 +1544,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             /* =1: straight on from frame 400, a second of left at 700;
              * =2: a quarter turn right first (400..455), then straight. */
             frame++;
-            if (frame >= 400 && !(test == 4 && frame >= 520)) throttle = 1.0f;   /* =4: coast after 520 */
+            if (frame >= 400 && !(test == 4 && frame >= 520) && !getenv("HH_BIKE_HOLD")) throttle = 1.0f;   /* =4: coast after 520; HH_BIKE_HOLD: stehen */
             steer = 0.0f;
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
             if (test == 11 && frame == 400) {   /* (1617) frontal auf Verkehrsauto 0 */

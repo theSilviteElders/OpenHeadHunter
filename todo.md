@@ -77380,3 +77380,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Held zu Fuß gegen Verkehrsautos: `hero_body.c` filtert ebenfalls auf ACTIVE.
   - Reagiert das Auto im ROM auf das Motorrad (Vordermann)?
   - Unsichtbares geparktes Auto mit Kollision (Nutzerbild, Parkplatz S36_FA).
+
+## (1618) Schilderstangen und Laternenmasten wieder sichtbar: Billboards (2DOB) ohne Rückseitenentfernung
+
+- **Gemeldet:** Straßenschilder ohne Stange, sie hängen in der Luft (Bildschirmfoto „San Carlo Street“, S36_FA).
+- **Befund:**
+  - Die Tafeln (`A0x_Signs…`) sind Vierecke mit 4 Ecken. Die Stange ist ein eigenes 2DOB-Billboard direkt darunter, z. B. `A05_Signs30`: 6 breit, 244 hoch, Flagge 0x17. Laternenmasten wie in (372).
+  - Neuer Schalter `HH_OBJ_FIND=<Namensteil>` listet Objekte mit Lage, Ausdehnung und Kugel.
+  - `HH_BB_OFF=1` (Flagge beim Laden weglassen) machte die Stangen sichtbar.
+  - Lage und Matrix stimmen (`HH_BB_TRACE=<Name>` druckt Modelview und Weltecken).
+- **Ursache:** die Wickelregel (708) `aob_cull_for_matrix`. Unter der Kamerabasis-Matrix zeigt jedes Billboard der Kamera seine weggeschnittene Seite. Die Spiegelkorrektur (1169) dreht Wicklung UND Cull-Seite (über die Determinante) gemeinsam um; deshalb änderte `HH_BB_MIRROR_OLD` nichts.
+- **ROM:** FUN_8c0c3fa4 hat für `satz+1 == 1` einen eigenen Bildschirmzweig. Er projiziert den Mittelpunkt mit F = *0x8c23fcb0 (dazu 0x8c23fcb8..fcec, Bildmitte/Maßstab) und legt das Viereck in die Bildebene; die Wickelregel gilt dort nicht.
+  - Damit ist (372)/(373) beantwortet: Das ROM dreht weder kugelförmig noch zylindrisch, es zeichnet bildschirmparallel. Das entspricht der Kugeldrehung des Ports ohne Kameraneigung um die Blickachse.
+- **Gebaut:** obj_render setzt `g_aob_billboard_nocull` um Billboards herum; `aob_cull_for_matrix` gibt dann 0 zurück. Schalter `HH_BB_CULL_OLD=1` = alt.
+- **Gemessen:**
+  - `HH_BIKE_TEST=5:4437:4344:3.14` mit neuem `HH_BIKE_HOLD=1` (kein Gas), Bild 3000: Laternenmast und Schilderpfosten sichtbar, vorher schwebende Köpfe.
+  - refshots alt (`HH_BB_CULL_OLD=1`) gegen neu: 10/11 pixelgleich, nur c1 (Lizenzprüfung) geändert, dort stehen jetzt die Masten.
+  - Regression 11/15/27: err=0.
+- **Offen:** Durchsichtige Billboards (Bäume, Palmen, Leuchten) laufen durch einen anderen Durchgang. Nicht geprüft, ob dort dieselbe Regel greift.

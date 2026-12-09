@@ -77214,3 +77214,30 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die Setzer sind 0x8c03cb64/cb7e (Hindernis ohne Fahrzeug, Platz 80 = 0; direkt danach wird der Halte-Datensatz 0x8c151ddc geprüft, (1598): auf cd1 tot), 0x8c03d290/d2ae und 0x8c03d5a4/d5ba (Vordermann-Fahrzeug) sowie 0x8c03d7e8/d80e (Platz 104 = 0).
 - **Port:** nicht gebaut. Fahrzeuge kommen sich nie näher als 150 (alle Messungen seit (1590)). `speed_step` ändert das Tempo nur um ±1 je Takt, eine Änderung < −9,26 tritt nie auf. Der Warnblinker wäre im Port also unerreichbar.
 - **Offen:** Wo das ROM +0x38 hart setzt (die Zuweisungen aus Platz 0x88 vor 0x8c03da80). Das wäre eine Notbremsung, die der Port vielleicht nicht hat. Erst lesen, dann prüfen, ob sie im Port fehlt.
+
+## (1609) Befund: Vordermann-Zieltempo vollständig gelesen; Reisetempo +0x3c ist im ROM an Straße/Kategorie gebunden (Port: lebenslang fest), nicht gebaut
+
+- **Zieltempo Platz 0x90** (0x8c03d5e2..0x8c03d6d8), erst nach der Hindernissuche (Plätze 0x98 Abstand, 0x80 erlaubtes Tempo):
+  - +0x118 > 0 → Ziel 0 (Halten, auf cd1 tot, (1598)).
+  - car+0x0c ≠ 0 (Warnblinker, (1608)) → **Ziel 0**.
+  - Abstand == 1e10 → Ziel = +0x3c.
+  - Abstand < 250 und Tempo < 5 und Tempo < erlaubt → **Ziel 0** (nicht anrollen).
+  - Abstand > 3000 → +0x3c.
+  - Abstand > 200 → erlaubt + (Abstand + (−200))/2800·(+0x3c − erlaubt).
+  - Sonst erlaubt·0,5.
+- **Erlaubtes Tempo** Platz 0x80 = Tempo des Vordermanns·s36², s36 = 2D-Skalarprodukt der Vorwärtsachsen (FUN_8c09ae84 + FUN_8c0a7fae, 0x8c03d1f8..0x8c03d2a6), < 0 → 0. Der Port hat das in `car_box_gap` seit (1238); vor dem Behaupten einer Lücke gegreppt, alles in Ordnung.
+- **Notbremse** (0x8c03d880..0x8c03d8ca):
+  - Abstand < 50 und Platz 108 (Vordermann ist Fahrzeug) und Tempo > erlaubt → Tempo **und +0x3c** = erlaubt; danach läuft der normale Temposchritt (0x8c03d93c..) trotzdem.
+  - Tempo < 1 → 0 und car+0x68 = 1 (0x8c03d8f4..0x8c03d930).
+  - Port: `if (best < 50 && speed > vlead) { speed = vlead; continue; }` – ohne +0x3c, ohne Temposchritt. Wegen der Neusetzung unten wirkt die +0x3c-Absenkung im ROM nur bis zur nächsten Kreuzung.
+- **Neusetzungen von +0x3c:**
+  - 0x8c03c2f4..0x8c03c312: neue Straße ohne Kreuzung (+0x84 == 0) → Straße+0x2e·car+0x14 (wie beim Einsetzen).
+  - 0x8c03c5ae: Kreuzungseintritt → **Kategorietempo** `Straße[+0x4c + 4·Kategorie]`, auch nach car+0xb8.
+  - 0x8c03b0b4..0x8c03b0c2: in der Kreuzung **jeden Takt** +0x3c = +0xb8.
+- **Port:** `cruise` wird nur beim Einsetzen gesetzt (Z. 575/794) und nie wieder. Ein Fahrzeug behält sein Starttempo auf allen Straßen und in jeder Kreuzung; das Kategorietempo fehlt ganz.
+- **Bauplan:**
+  1. Lage von Straße+0x4c (3 Floats je Kategorie) im Port-Straßenkopf `g_roas.nodes[r].header` bestimmen. Der ROM-Satz ist nicht der Dateikopf; den Lader der ROAS lesen (FUN_8c039008?).
+  2. Am Kreuzungseintritt `cruise = Kategorietempo·rate`, am Kreuzungsende bzw. bei direktem Straßenwechsel `cruise = f2e(neu)·(1 + 0,5·rnd)·rate`.
+  3. Regel „Abstand < 250 und Tempo < 5 → Ziel 0“ ergänzen.
+  4. Die Notbremse ohne `continue` laufen lassen, also mit Temposchritt.
+  5. Jeder Punkt hinter einem eigenen Schalter; messen, ob die Paarbilder < 150 bei 0 bleiben.

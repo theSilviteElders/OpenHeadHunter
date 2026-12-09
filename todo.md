@@ -77200,3 +77200,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - **0x8c03b396** sitzt direkt hinter dem Setzen von +0x60. Der q<1-Zweig springt über 0x8c03b340 hinein, also löschen beide Zweige +0xf8. Port: `c->blink = 0` in `lc_arm`. Damit erlischt der Kreuzungsblinker, sobald auf der neuen Straße der Spurwechsel angekündigt wird.
   - **0x8c03aeaa:** car+0x0c ist ein Zähler für den Warnblinker; bei 0 wird +0xf8 = 0. Der Port hat keinen Warnblinker (Setzer von +0x0c unbekannt).
   - Gemessen (3600 Bilder): S27_HQ_1 83 Blinktakte, unverändert. S36_BA 275 → 197. Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+
+## (1608) Befund: Warnblinker der Verkehrsfahrzeuge (0x8c03da88..0x8c03db0a), nicht gebaut
+
+- **Setzer von car+0x0c** (Ghidra FUN_8c03ae0a Z. 5267/5275, roh 0x8c03da88..0x8c03db0a):
+  - Bedingung: Abstand zum Hindernis (Platz 0x98) < 50,0 (0x8c03daec), Hindernis vorhanden (Platz 104 ≠ 0) und Tempoänderung im Takt (Platz 32) < −9,259 (0x8c03daf0), also eine Vollbremsung.
+  - Dann eigenes +0x0c = 15·(Takte/s) und, falls das Hindernis ein Fahrzeug ist (Platz 80 ≠ 0), dessen +0x0c = 10·(Takte/s). Takte/s = (DAT_8c149f5c ? 60 : 50)/2, also 15 s bzw. 10 s Warnblinker.
+  - Der Blinkertakt setzt bei +0x0c ≠ 0 den Zustand +0xf8 = 3 und zählt +0x0c herunter; bei 0 setzt er +0xf8 = 0 (0x8c03aeaa).
+- **Plätze der Hindernissuche:**
+  - 0x98 = Abstand.
+  - 104 = Hindernis vorhanden.
+  - 80 = Hindernis-Fahrzeug.
+  - Die Setzer sind 0x8c03cb64/cb7e (Hindernis ohne Fahrzeug, Platz 80 = 0; direkt danach wird der Halte-Datensatz 0x8c151ddc geprüft, (1598): auf cd1 tot), 0x8c03d290/d2ae und 0x8c03d5a4/d5ba (Vordermann-Fahrzeug) sowie 0x8c03d7e8/d80e (Platz 104 = 0).
+- **Port:** nicht gebaut. Fahrzeuge kommen sich nie näher als 150 (alle Messungen seit (1590)). `speed_step` ändert das Tempo nur um ±1 je Takt, eine Änderung < −9,26 tritt nie auf. Der Warnblinker wäre im Port also unerreichbar.
+- **Offen:** Wo das ROM +0x38 hart setzt (die Zuweisungen aus Platz 0x88 vor 0x8c03da80). Das wäre eine Notbremsung, die der Port vielleicht nicht hat. Erst lesen, dann prüfen, ob sie im Port fehlt.

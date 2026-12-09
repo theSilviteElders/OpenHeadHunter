@@ -77492,7 +77492,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Diagnose:** `HH_BIKE_SEAT_TRACE=1` druckt Sitz gegen Becken, Lage und Drehung beider Objekte. Die Zeile „Sitz“ zeigt die Matrix des Vorbilds. `STEER_AT` meldet die Zuordnung Motorradbild → Spielbild.
 - **Nächster Schritt:**
   - Posenmischung gegen ROM 0x8c0f853a..0x8c0f8900 roh gegenlesen: Gewicht und Vorzeichen von K, welche Clips links/rechts.
-  - Rollgröße (Faktor 2) gegen ROM prüfen.
+  - Rollgröße (Faktor 2) gegen ROM prüfen. **Erledigt (1624): kein Faktor 2, Messartefakt.**
 - Regression 11/15/27: err=0.
 
 ## (1623) Motorrad-Schräglage: Rolle wirkte um die WELT-z-Achse; jetzt um die eigene Längsachse
@@ -77514,5 +77514,22 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Bild (lokal, nicht im Repo): `docs/bike_rolle_lokal_1623.png` (Original 7,5 s | Port rechts | Port links).
 - Regression 11/15/27: err=0.
 - **Offen:**
-  - Rollgröße ≈ 2× Original (1622).
+  - ~~Rollgröße ≈ 2× Original (1622)~~ -- widerlegt in (1624).
   - (1622) Sitzfolge prüfen, ob sie jetzt etwas bringt (bisher aus).
+
+## (1624) Schräglage-Größe: kein Faktor 2 -- Messartefakt aus (1622); ROM-Kette der Rolle gelesen
+
+- **ROM (Fahrertakt):**
+  - 0x8c0f3916..0x8c0f3928: Stapel 0x130 (Höchstrolle) = G(0x8c2e1564) · (1 − s^N), N = *0x8c151fe4. Port: 0,5236 · (1 − s³).
+  - 0x8c0f39da: Stapel 0x124 = 0x130 / 0x12c (Höchstrolle / Lenkanschlag).
+  - 0x8c0f6760: Stapel 0x148 = 0x124 · satz+0x24 (Lenkwinkel) = Rollziel.
+  - 0x8c0f6940..0x8c0f6964: Zusatz += satz+0xc4 · (…) -- satz+0xc4 ist 0 (siehe (1390)), wirkt nicht.
+  - 0x8c0f7e70..0x8c0f7e8a: satz+0x118 = satz+0x124 + 0,2 · (Ziel − satz+0x124).
+  - 0x8c0f7ed0..0x8c0f7ee4: FUN_8c123e20 kopiert 12 Bytes satz+0x110 → satz+0x11c. satz+0x124 ist also die Rolle des Vorbilds; der Port-Glätter `roll += 0.2·(ziel − roll)` ist richtig.
+  - 0x8c0f7e9a: FUN_8c09aa16(obj+8, satz+0x110) baut aus (0x110, 0x114, 0x118) die Objektmatrix.
+- **Messung** (Original `bike_kurven_20261209.txt` gegen Port `fahrt_port.txt`, Median je Tempoband, nur Proben mit |Lenkwinkel| > 0,03):
+  - Rolle/Lenkwinkel: 0,95/1,17 (50–80), 2,14/2,63 (80–110), 3,95/3,82 (110–140), 7,72/7,93 (140–180).
+  - Drehrate/Lenkwinkel: 8,1/8,4, 10,0/10,3, 11,5/12,5, 13,3/15,2 1/s.
+  - Ergebnis: Port und Original stimmen auf ~10 % überein.
+- Der „Faktor 2“ aus (1622) kam aus der Auswahl |Drehrate| > 0,4: Sie erfasste in beiden Fahrten verschieden große Lenkausschläge, und die Rolle hinkt der Lenkung nach.
+- Kein Code geändert.

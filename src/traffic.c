@@ -1632,6 +1632,19 @@ static float cat_speed(int A, int B)
 
 void traffic_tick(float dt)
 {
+    {   /* (1615) Diagnose: HH_TRAFFIC_CATSPEED=1 druckt einmal je Level die
+         * Kategorietempi aller Abzweige (Vergleich mit dem Original). */
+        static int said_n = -1;
+        if (getenv("HH_TRAFFIC_CATSPEED") && g_roas.node_count > 0 && said_n != g_roas.node_count) {
+            said_n = g_roas.node_count;
+            for (int r = 0; r < g_roas.node_count; r++)
+                for (int k = 0; k < 3; k++) {
+                    int nx = traffic_road_header_u16(r, 1 + k);
+                    if (nx < 0 || nx >= g_roas.node_count) continue;
+                    fprintf(stderr, "[katv] S%d -> S%d Kat %d: %.2f (f_neu %d)\n", r, nx, k, (double)cat_speed(r, nx), traffic_road_field_2e(nx));
+                }
+        }
+    }
     {   /* HH_TRAFFIC_WATCH=<von>:<bis>: every car's road/point/t/lane/jct each frame in the window */
         static long w0 = -2, w1 = 0;
         if (w0 == -2) { const char *e = getenv("HH_TRAFFIC_WATCH"); w0 = -1; if (e) { w0 = atol(e); const char *c2 = strchr(e, ':'); w1 = c2 ? atol(c2 + 1) : w0 + 100; } }

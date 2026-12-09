@@ -77318,3 +77318,26 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Port: in `traffic_tick` bei `point + 1 == n − 1` und Abstand zum letzten Punkt ≤ 2000. Schalter `HH_TRAFFIC_CRUISE_EARLY=0` = erst am Eintritt (1610). Die Abstandsspur zählt `Reisetempo vorab`.
   - Gemessen, S36_BA: kleinster Abstand 732 (vorher 580), langsame Bilder 2910 (vorher 3048), Paarbilder < 150: 0. S27_HQ_1: 707 / 2600 / 0. Regression 11/15/27: err=0.
 - **Noch offen aus der Aufzeichnung:** F1, F5 und F6 haben konstant v 36,0 und würfeln etwa alle 7 Bilder Straße, Kategorie, Spur und Reise neu (Straßen 14/53). Vermutlich Plätze im Einsetzring, die keinen Ort finden. Mit dem Port-Ring (1590)–(1595) vergleichen.
+
+## (1615) Kategorietempo exakt bestätigt: Port gleich Original in S36_FA (live, gemeinsam)
+
+- **Ort im Original** aus dem RAM gelesen: geladen war `AHFDATA\S36_FA.AHF` (0x8c2dfbd0); im Port ist das `--ahf-index 62`.
+- **Zweite Aufzeichnung** an einer Kreuzung: `.claude/work/flycast_walk/verkehr_20261209_kreuzung.txt`, Bild 6693..11143, 46 Kreuzungseintritte.
+  - Das Kategorietempo ist je Abzweig ein fester Wert. Das Reisetempo springt vor dem Eintritt darauf, und die Fahrzeuge fahren mit etwa diesem Tempo ein. Das bestätigt (1614).
+  - Neuer Diagnoseschalter `HH_TRAFFIC_CATSPEED=1` druckt die Port-Werte aller Abzweige.
+
+  | Abzweig | Kategorie | Original | Port |
+  |---|---|---|---|
+  | S54 → S59 | 0 | 29,99 | 29,99 |
+  | S54 → S62 | 2 | 39,41 | 39,41 |
+  | S58 → S53 | 2 | 30,03 | 30,03 |
+  | S58 → S62 | 1 | 40,59 | 40,59 |
+  | S62 → S14 | 1 | 44,90 | 44,90 |
+  | S62 → S65 | 2 | 25,81 | 25,81 |
+
+- **Blinkerseite mit dem Auge bestätigt** (der Nutzer stand an der Kreuzung): Zustand 1 = rechts abbiegen (Kategorie 2), Zustand 2 = links (Kategorie 0).
+  - Aufzeichnung: 7 von 7 Linksabbiegern blinkten, 9 von 10 Rechtsabbiegern (einer ohne Blinker: Wurf ≤ Fahrerzufall, wie im ROM), 0 von 4 Geradeausfahrern.
+  - Der Nutzer zählte zwischendurch 2 Rechts- und 4 Linksabbieger.
+- **Bremslicht:** an bei 67 % der stehenden Zeilen (der Rest: Modelle ohne 9/11 Teilobjekte) und bei 6,6 % der Zeilen mit v > 30 (die bremsenden).
+- **Offen:** Einsetzring. F0, F2, F8 und F9 standen zeitweise auf v = 36,0 und sprangen zwischen den Straßen 14/53/54/58/59/62, also suchende Plätze. Mit dem Port-Ring vergleichen. Kein Warnblinker in dieser Aufzeichnung.
+- Regression 11/15/27: err=0.

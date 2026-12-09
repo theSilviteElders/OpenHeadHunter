@@ -77262,3 +77262,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - S27_HQ_1: kleinster Abstand 686, 0 Paarbilder < 150, 11 Eintritte und 3 Enden.
   - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
 - Noch offen aus (1609): Regel „Abstand < 250 und Tempo < 5 → Ziel 0“, Notbremse mit Temposchritt und +0x3c-Absenkung.
+
+## (1611) Verkehr: Anrollsperre und Notbremse nach ROM (aus (1609))
+
+- **Anrollsperre** (0x8c03d630..0x8c03d66a): Abstand < 250 und Tempo < 5 (ROM-Einheiten je Takt) und Tempo < erlaubt ergibt Ziel 0. Ein stehendes Fahrzeug rollt nicht an, solange der Vordermann nah ist.
+- **Notbremse** (0x8c03d88c..0x8c03d8ca): Abstand < 50 und Tempo > erlaubt ergibt Tempo, Ziel **und +0x3c** = erlaubt. Danach folgt der normale Temposchritt; bisher sprang der Port mit `continue` darüber. Die +0x3c-Absenkung hält bis zur nächsten Kreuzung (1610).
+- Schalter `HH_TRAFFIC_STOPRULE=0` = alt. Die Abstandsspur zählt `Anrollsperre / Notbremse`.
+- **Gemessen** (3600 Bilder):
+
+  | Level | Anrollsperre | Notbremse | kleinster Abstand | langsame Bilder | Paarbilder < 150 |
+  |---|---|---|---|---|---|
+  | S27_HQ_1 | 88 | 0 | 699 | 3394 | 0 |
+  | S36_BA | 77 | 3 | 580 | 3048 (vorher 1572) | 0 |
+
+  Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- **Korrektur zu (1608):** Die Notbremse feuert im Port (Box-Abstand < 50). Ein Tempoeinbruch > 9,26 je Takt ist damit möglich, und der Warnblinker ist **erreichbar**. Bauen.

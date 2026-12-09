@@ -1124,6 +1124,7 @@ static int rom_lane_cand(const TrafficCar *c, const TrafficCar *o)
     return r;
 }
 
+static long s_stop_hold, s_emerg;   /* (1611) */
 static void traffic_follow(float dt)
 {
     static int on = -1;
@@ -1218,6 +1219,17 @@ static void traffic_follow(float dt)
         if (best <= 3000.0f) {
             if (best > 200.0f) target = vlead + (c->cruise - vlead) * ((best - 200.0f) / 2800.0f);
             else               target = vlead * 0.5f;
+            static int sr = -1;
+            if (sr < 0) { const char *e = getenv("HH_TRAFFIC_STOPRULE"); sr = !(e && e[0] == '0'); }
+            if (sr) {
+                /* (1611) 0x8c03d630..0x8c03d66a: Abstand < 250, Tempo < 5 (ROM-
+                 * Einheiten je Takt) und < erlaubt -> Ziel 0 (nicht anrollen).
+                 * 0x8c03d88c..0x8c03d8ca: Abstand < 50, Tempo > erlaubt -> Tempo,
+                 * Ziel UND +0x3c = erlaubt; danach der normale Temposchritt
+                 * (0x8c03d93c..).  Die +0x3c-Absenkung haelt bis zur Kreuzung (1610). */
+                if (best < 250.0f && c->speed < 5.0f * rate && c->speed < vlead) { target = 0.0f; s_stop_hold++; }
+                if (best < 50.0f && c->speed > vlead) { c->speed = vlead; c->cruise = vlead; target = vlead; s_emerg++; }
+            } else
             if (best < 50.0f && c->speed > vlead) { c->speed = vlead; continue; }
         }
         speed_step(c, target, rate, dt, nt);   /* (1597) */
@@ -1649,8 +1661,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo Eintritt %ld / Ende %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_jct, s_cruise_end);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo Eintritt %ld / Ende %ld; Anrollsperre %ld, Notbremse %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_jct, s_cruise_end, s_stop_hold, s_emerg);
         }
     }
 

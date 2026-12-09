@@ -3575,6 +3575,11 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
 {
     if (model->env_mode == 0 || model->vertex_count == 0) return;
+    {   /* HH_ENV_OFF=1: Spiegelungsschicht weglassen (Diagnose) */
+        static int off = -1;
+        if (off < 0) { const char *e = getenv("HH_ENV_OFF"); off = (e && e[0] == '1'); }
+        if (off) return;
+    }
 
     Camera *cam = camera_get_active();
     if (!cam) return;

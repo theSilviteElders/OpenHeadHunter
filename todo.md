@@ -77600,5 +77600,5 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Ergebnis:** Physik und Kollision stimmen mit der Szene. Ob das Original auf der Kante ebenso hüpft, ist nicht gemessen; es läge an derselben Radprofilfunktion FUN_8c0f9058 (1306).
 - **Nebenfund, offen:** `ground_tri_world` rechnet Weltmatrix-Objekte spaltenweise (`x·M[0]+y·M[4]+z·M[8]`). Seit (1619) ist `world_matrix` transponiert (Zeichnen zeilenweise).
   - Bei gedreht platzierten Bodenstücken (INMA/INOB mit Kollision) wären Boden und Bild dann gegeneinander gedreht.
-  - Hier nicht betroffen: Die Kante passt zum Bild. Prüfen, ob es Bodendreiecke aus gedrehten Weltmatrix-Objekten gibt.
+  - Hier nicht betroffen: Die Kante passt zum Bild. Zählung (Sonde, wieder entfernt): S36_FA hat 7603 Bodendreiecke, **0** aus Weltmatrix-Objekten -- der Nebenfund wirkt dort nicht. In anderen Leveln noch ungezählt.
 - Regression 11/15/27: err=0.

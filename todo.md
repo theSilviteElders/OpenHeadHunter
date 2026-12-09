@@ -77423,3 +77423,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Der dunkle, durchscheinende Kasten ist `car_Dodgevan` (gewöhnliches Modell, Flagge 0x7, nicht das Schattenvolumen: `HH_SHADOW_OFF` ändert nichts). Warum durchscheinend?
   - Bei einigen Autos hängen Räder/Teile schief.
   - Abgleich mit Flycast-Bildern derselben Stelle.
+
+## (1620) Geparkter Van war ein dunkler Geisterkasten: Texturcache gab für Zusatzarchiv-Treffer die falsche Textur
+
+- **Gemeldet:** Der Kasten aus (1619) ist `car_Dodgevan` (S36_FA, 22058/−46766). Im Original (Flycast-Bilder vom 2026-12-09 in `original_screenshots/`) ist er ein weißer, deckender Van.
+- **Messung:** Alle 5 Flächen (carshadow, 3× dodge_Ram, wheel_texture) trugen dieselbe vram 008e0000 = CARSHADOW.PVR (`HH_OBJ_FIND=<Name> HH_OBJ_FIND_SURF=1` druckt jetzt vram/hat_alpha je Fläche).
+- **Ursache:** `dodge_Ram.PVR` liegt im Zusatzarchiv.
+  - `game_ahf_find_entry()` merkt sich den Treffer dort (`g_ahf_last_hit_supp`), `game_ahf_entry_size()`/`_data()` folgen dem.
+  - `game_ahf_entry_path(-1)` aber nicht: Es gab den alten Index des Hauptarchivs zurück, also den Pfad der zuletzt dort geladenen Textur (carshadow, Fläche 0).
+  - Der Texturcache in `kmyTextureLoadFromAhf` schlüsselt nach diesem Pfad und gab deren Handle heraus.
+  - Gemessen mit `HH_TEX_BIND_TRACE=dodge_Ram`: vorher 48× carshadow + je 1× steelbeam/tank/forestwall, nach dem Fix 101/101 DODGE_RAM.
+- **Fix:** `game_ahf_entry_path(-1)` folgt dem Archiv des letzten Treffers (Zusatz/resident). Einziger Verbraucher ist der Texturcache. Schalter `HH_AHF_PATH_FIX=0` = alt.
+- **Ergebnis:** Van weiß und deckend; die bisher blau/falsch gefärbten Autos tragen ihre Lacktexturen.
+- **Prüfung:** refshots 11/11 pixelgleich zu (1619) (betrifft nur Level mit Zusatzarchiv-Texturen); Regression 11/15/27 err=0.
+- **Offen:** Räder einzelner Autos sitzen schief bzw. stehen über (Abgleich mit dem Flycast-Bild des goldenen Acura).

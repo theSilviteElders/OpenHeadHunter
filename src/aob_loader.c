@@ -2946,11 +2946,20 @@ int aob_bind_textures(AOBModel *model)
     int loaded = 0;
     for (int si = 0; si < model->surface_count; si++) {
         char tex_path[256];
+        {   /* HH_TEX_BIND_TRACE=<Texturname>: Stand der Flaeche VOR dem Binden */
+            const char *bt = getenv("HH_TEX_BIND_TRACE");
+            if (bt && strcasecmp(bt, model->surf_texture[si]) == 0)
+                fprintf(stderr, "[texbind] '%s' Flaeche %d vram vorher %08x\n", model->surf_texture[si], si, (unsigned)model->surf_vram[si]);
+        }
 
         if (model->surf_texture[si][0] != '\0' && model->surf_vram[si] == 0) {
             snprintf(tex_path, sizeof(tex_path), "HEADHUNTER\\TEXTURE\\%s.PVR",
                      model->surf_texture[si]);
             uint32_t vram = kmyTextureLoadFromAhf(tex_path);
+            {   const char *bt = getenv("HH_TEX_BIND_TRACE");
+                if (bt && strcasecmp(bt, model->surf_texture[si]) == 0)
+                    fprintf(stderr, "[texbind]   -> %08x (%s)\n", (unsigned)vram, game_ahf_entry_path(-1) ? game_ahf_entry_path(-1) : "-");
+            }
             if (vram) {
                 model->surf_vram[si] = vram;
                 /* 0=opaque, 1=blend (ARGB4444), 2=punch-through (ARGB1555) */

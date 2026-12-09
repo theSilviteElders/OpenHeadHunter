@@ -77533,3 +77533,16 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Ergebnis: Port und Original stimmen auf ~10 % überein.
 - Der „Faktor 2“ aus (1622) kam aus der Auswahl |Drehrate| > 0,4: Sie erfasste in beiden Fahrten verschieden große Lenkausschläge, und die Rolle hinkt der Lenkung nach.
 - Kein Code geändert.
+
+## (1625) Motorrad-Auspuff: man sah die INNENSEITE der Röhre -- Spiegelung in der Knotenkette der Datei zählt nicht für die Kappung
+
+- **Gemeldet:** „der Auspuff des Bikes sieht komisch aus“ -- im Port lag er quer nach außen, im Original zeigt die Endkappe zur Kamera.
+- **Diagnose:**
+  - Der ROM-Fahrertakt fasst den Auspuff nicht an (FUN_8c09a69c-Aufrufe nur für Räder/Lenker/Schwinge). Bild unabhängig von der Fahrtrichtung (Kurs 0/0,78/3,14).
+  - BikeJack Pipe (Platz 18, Knoten 19) und Windshield (Platz 19, Knoten 20) haben eine Dateimatrix mit det −1 (Spiegelung in z).
+  - object.c (708) wählt bei det(Weltmatrix) < 0 Kappmodus 1. Für die Pipe zeigte das die Rückseiten: Innenseite der Röhre, die wie eine nach außen kippende Röhre wirkt.
+  - `HH_STRIPCULL=0` und `=2` zeigen die Außenseite mit Endkappe und Auslassloch nach hinten -- wie im Original (`original_screenshots/Flycast-2026-12-09 11-32-23.png`).
+  - Schluss: Der Exporter hat die Spiegelung der Knotenkette schon in den Umlaufsinn der Strips eingerechnet.
+- **Fix** (Skinned-Weg, object.c): det(Welt) mit dem Vorzeichen der Knotenkette (Produkt der det der local_matrix bis zur Wurzel) multiplizieren -- es zählt nur die Händigkeit der Objektlage. Schalter `HH_CULL_NODE_MIRROR=1` = alt.
+- Referenzbilder (`tools/refshots.py`, alt = `HH_CULL_NODE_MIRROR=1`): 9 von 11 pixelgleich; c1 und tunnel ändern sich nur am Auspuff (Außenseite mit Endkappe statt Innenseite).
+- Regression 11/15/27: err=0.

@@ -8,6 +8,7 @@
 #include "hero_stairs.h"
 #include "crate_push.h"
 #include "bike.h"
+#include "traffic.h"
 #include "game_mode.h"
 #include "camera_script.h"
 #include "tracer.h"
@@ -3541,6 +3542,24 @@ static int level_scene_update(float dt)
     }
 
 #undef GP_BTN
+    /* (1628) Verkehr VOR der Knotenrechnung: traffic_tick lief in
+     * asb_manager_execute_all, also NACH objman_update_all -- gezeichnet
+     * wurde jedes Verkehrsauto an seiner Lage des VORIGEN Bildes (26..45
+     * Einheiten hinter pos), waehrend Huelle und Motorradkollision die neue
+     * Lage nahmen: der Fahrer prallte gegen einen unsichtbaren Klotz vor
+     * dem Auto.  HH_TRAFFIC_EARLY=0 = alt. */
+    {
+        extern int g_traffic_ticked_early;
+        static int early = -1;
+        if (early < 0) { const char *e = getenv("HH_TRAFFIC_EARLY"); early = !(e && e[0] == '0'); }
+        g_traffic_ticked_early = 0;
+        if (early) {
+            float fdt = kmyGetDeltaTime();
+            if (fdt > 1.0f / 15.0f) fdt = 1.0f / 15.0f;
+            traffic_tick(fdt);
+            g_traffic_ticked_early = 1;
+        }
+    }
     objman_update_all(objman_get_global(), sim ? dt : 0.0f);
     {   /* (1580) HH_OBJ_POS_EVERY=<n>: Messsonde, alle n Bilder jedes Objekt
          * mit Lage, Drehung, Animationszeit und Flaggen -- zwei Laeufe
@@ -3777,6 +3796,7 @@ static int level_scene_update(float dt)
         }
     }
     asb_manager_execute_all(&g_level_scripts);
+    { extern int g_traffic_ticked_early; g_traffic_ticked_early = 0; }   /* (1628) */
 
     /* (646) The level change.  FUN_8c0954b4 runs once per frame from the
      * top-level loop and, with DAT_8c150e64 raised by API[229]/[232]/[234]

@@ -2697,6 +2697,7 @@ static void asb_poke_step(asb_manager_t *m)
     }
 }
 
+int g_traffic_ticked_early = 0;   /* (1628) */
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_poke_step(m);
@@ -2724,6 +2725,7 @@ void asb_manager_execute_all(asb_manager_t *m)
     {
         float fdt = kmyGetDeltaTime();
         if (fdt > 1.0f / 15.0f) fdt = 1.0f / 15.0f;
+        if (!g_traffic_ticked_early)   /* (1628) game_main ran it before objman_update_all */
         traffic_tick(fdt);
         seq_tick(fdt);            /* .SEQ-Schrittwechsel, siehe seq_loader.h */
     }

@@ -77292,3 +77292,12 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - S27_HQ_1: 0 Auslösungen.
   - Regression 11/15/27: err=0.
 - **Fehler unterwegs:** Zuerst kroch Fahrzeug 1 weiter, weil der Ampelzweig sein eigenes Ziel setzt und mit `continue` vorbeigeht. Korrigiert.
+
+## (1613) Verkehr: Blinker-Löscher +0x50 genau nach ROM (ersetzt die Näherung aus (1606))
+
+- **ROM** (0x8c03b76a..0x8c03b882, (1603) Nachtrag 2): +0x50 = 1, solange der 2D-Abstand zum versetzten Lenkziel > 10 ist. Fällt er auf ≤ 10 (und ist > 0), während +0x50 gesetzt ist, werden +0x50 **und** +0xf8 gelöscht.
+- **Port:** In `drive_step` wird der Abstand zum `lane_target(point+1)` geprüft; Feld `off50`. Die Näherung „beim Punktwechsel mit Querabweichung ≤ 10“ gilt nur noch mit `HH_TRAFFIC_OFF50=0`. Die Abstandsspur zählt `+0x50-Loeschungen`.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1: 7 Löschungen, 85 Blinktakte.
+  - S36_BA: 25 Löschungen, 121 Blinktakte (Näherung: 145).
+  - Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.

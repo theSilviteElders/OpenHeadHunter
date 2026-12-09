@@ -77462,3 +77462,35 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Gefühlstest durch den Nutzer.
   - Jacks Kurvenlage: Er lehnt sich falsch, im Original legt sich der Fahrer in die Kurve. Abgleich mit Flycast-Aufzeichnung (links/rechts angesagt) steht aus.
   - Auspuff (`Pipe`, Knoten 18, ENVM): auch ohne Spiegelung schräg nach außen, im Original zeigt er nach hinten.
+
+## (1622) Motorrad-Kurvenlage: Original- und Port-Fahrt aufgezeichnet, Physik-Vorzeichen stimmen, Fehler liegt in der Fahrerpose (OFFEN)
+
+- **Aufzeichnungen:**
+  - Original: `.claude/work/flycast_walk/bike_kurven_20261209.txt` (Flycast, 227 s, S36_FA).
+  - Port: Fahrt des Nutzers vom selben Tag (`HH_BIKE_REC`).
+- **Vorzeichen:** In beiden zeigen Lenkung (+0x24), Neigung (+0x2c) und Rolle (+0x118) in über 95 % der Kurvenproben in Drehrichtung. Die Physik-Vorzeichen stimmen also.
+- **Größe:** Rolle pro Drehrate liegt im Port etwa beim Doppelten.
+
+  | km/h | Original | Port |
+  |---|---|---|
+  | 80–140 | 0,23 | 0,46 |
+  | 140+ | 0,09 | 0,84 |
+
+  Möglicher Ansatzpunkt; Auswerteskript im Scratchpad: kurven.py.
+- **Bild headless** (`HH_BIKE_TEST=5:21500:-18522:1.57:1`, `HH_BIKE_STEER_AT=540:60:±1`, Bild 2285 bei 133 km/h):
+  - Bei +1 hängt Jack tief seitlich herunter.
+  - Bei −1 schwebt er über dem Sitz, das Bein hochgezogen.
+- **Original** (Video `docs/2026-11-30 08-44-21.mp4`, 7,5/18,5/28 s): Oberkörper in die Kurve, äußeres Knie heraus, Becken bleibt auf dem Sitz.
+- **Gebaut, Vorgabe AUS:**
+  - `HH_BIKE_SEAT_FOLLOW=1`: Der Fahrer folgt der Matrix des Sitzknotens (Platz 1), wie (1421) es für den DC beschreibt.
+  - Wurzel = C × (Knotenkette × aktuelle Motorradmatrix nach der Skinned-Wurzelformel).
+  - C wird nach 60 Ruhebildern festgehalten.
+  - Gemessen ändert das die Kurven- und Wheelie-Bilder kaum. Der Fehler sitzt also in der Posenmischung (`bike_rider_bone`, L/K/V, Plätze 15–22), nicht in der Lage des Fahrers.
+- **Fallen dabei:**
+  - `obj_local_to_world` ist die Konvention des nicht-skinned Wegs, gegen die Knotenkette transponiert: Bei Gier 1,78 stand Jack quer.
+  - Die Knoten-`world_matrix` des Motorrads ist ein Bild alt.
+- **Diagnose:** `HH_BIKE_SEAT_TRACE=1` druckt Sitz gegen Becken, Lage und Drehung beider Objekte. Die Zeile „Sitz“ zeigt die Matrix des Vorbilds. `STEER_AT` meldet die Zuordnung Motorradbild → Spielbild.
+- **Nächster Schritt:**
+  - Posenmischung gegen ROM 0x8c0f853a..0x8c0f8900 roh gegenlesen: Gewicht und Vorzeichen von K, welche Clips links/rechts.
+  - Rollgröße (Faktor 2) gegen ROM prüfen.
+- Regression 11/15/27: err=0.

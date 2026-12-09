@@ -1457,6 +1457,7 @@ static void lc_arm(TrafficCar *c)
         const char *e = getenv("HH_TRAFFIC_LC_FORCE");
         if (e && c->lane != c->lane_tgt) c->lc_timer = atoi(e);
     }
+    c->blink = 0;   /* (1607) 0x8c03b396: beide Zweige (q < 1 ueber 0x8c03b340) loeschen +0xf8 */
     s_lc_armed++;
     if (c->lc_timer == 0 && c->lane != c->lane_tgt) { c->lane = c->lane_tgt; c->lane_off = c->tgt_off; s_lc_done++; }
 }

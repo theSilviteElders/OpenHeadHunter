@@ -555,6 +555,72 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
 }
 
+/* (1622) Der Fahrer folgt dem SITZKNOTEN des Motorrads (Knochenplatz 1),
+ * wie der DC dessen Matrix in die Fahrermatrix kopiert (0x8c0f892a..
+ * 0x8c0f8a30, siehe (1421)).  Vorher hing Jack starr am Objektursprung: Der
+ * Sitz bewegt sich aber mit Federung und Schraeglage (lokale Sitzhoehe 81 ->
+ * 65 bei Rolle 0,41, 110 im Wheelie), Jack schwebte in Rechts- und hing in
+ * Linkskurven seitlich herunter.  `root` kommt mit dem bisherigen Ergebnis
+ * (Objektmatrix + Sitzversatz) herein; C = root0 * inv(sitz0) wird beim
+ * ersten Aufruf festgehalten (Motorrad in Ruhe), danach root = C * sitz.
+ * VORGABE AUS (kein sichtbarer Gewinn gemessen); HH_BIKE_SEAT_FOLLOW=1 = an. */
+static void inv_3x4(float o[12], const float m[12])
+{
+    o[0] = m[0]; o[1] = m[4]; o[2] = m[8];
+    o[4] = m[1]; o[5] = m[5]; o[6] = m[9];
+    o[8] = m[2]; o[9] = m[6]; o[10] = m[10];
+    o[3]  = -(m[3] * m[0] + m[7] * m[1] + m[11] * m[2]);
+    o[7]  = -(m[3] * m[4] + m[7] * m[5] + m[11] * m[6]);
+    o[11] = -(m[3] * m[8] + m[7] * m[9] + m[11] * m[10]);
+}
+static void rider_follow_seat(const GameObject *rider, float root[12])
+{
+    static int on = -1; static int have = 0; static float C[12]; static const GameObject *cb = NULL;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SEAT_FOLLOW"); on = (e && e[0] == '1'); }
+    if (!on) return;
+    const GameObject *bike = bike_ridden_by(rider);
+    if (!bike || !bike->aob_model) return;
+    const AOBModel *bm = bike->aob_model;
+    int sn = bm->slot_to_node[1];
+    if (sn < 0 || sn >= bm->node_count) return;
+    /* Sitz = Knotenkette (lokal, aktuelle Pose) x AKTUELLE Motorradmatrix --
+     * die world_matrix der Knoten stammt aus dem vorigen Bild (das Motorrad
+     * wird nach dem Fahrer posiert) und liess Jack um einen Bildweg hinterher
+     * haengen. */
+    float B[12], seatbuf[12], chain[12], tmp[12];
+    {   /* dieselbe Wurzelformel wie der Skinned-Weg in obj_update (rot -> root) */
+        float sa = sinf(bike->rot[0]), ca = cosf(bike->rot[0]);
+        float sb = sinf(bike->rot[1]), cb = cosf(bike->rot[1]);
+        float sc = sinf(bike->rot[2]), cc = cosf(bike->rot[2]);
+        float sk = bike->scale != 0.0f ? bike->scale : 1.0f;
+        B[0] = (cb*cc) * sk;            B[1] = (cb*sc) * sk;            B[2] = (-sb) * sk;     B[3] = bike->pos[0];
+        B[4] = (sa*sb*cc - ca*sc) * sk; B[5] = (sa*sb*sc + ca*cc) * sk; B[6] = (sa*cb) * sk;   B[7] = bike->pos[1];
+        B[8] = (ca*sb*cc + sa*sc) * sk; B[9] = (ca*sb*sc - sa*cc) * sk; B[10] = (ca*cb) * sk;  B[11] = bike->pos[2];
+    }
+    memcpy(chain, bm->nodes[sn].local_matrix, sizeof chain);
+    for (int ni = bm->nodes[sn].parent, g = 0; ni >= 0 && ni < bm->node_count && g < 32; ni = bm->nodes[ni].parent, g++) {
+        mul_3x4(tmp, chain, bm->nodes[ni].local_matrix); memcpy(chain, tmp, sizeof chain);
+    }
+    mul_3x4(seatbuf, chain, B);
+    const float *seat = seatbuf;
+    {   /* Sitz muss am Motorrad liegen (sonst stammt die Pose noch vom Ursprung) */
+        float dx = seat[3] - bike->pos[0], dy = seat[7] - bike->pos[1], dz = seat[11] - bike->pos[2];
+        if (dx * dx + dy * dy + dz * dz > 300.0f * 300.0f) return;
+    }
+    if (!have || cb != bike) {
+        float dx = root[3] - bike->pos[0], dz = root[11] - bike->pos[2];
+        if (dx * dx + dz * dz > 300.0f * 300.0f) return;
+        if (fabsf(bike->rot[0]) > 0.01f || fabsf(bike->rot[2]) > 0.01f) return;   /* in Ruhe festhalten */
+        {   static int wait = 0; if (++wait < 60) return; }   /* erst nach der ersten Animationspose */
+        float is[12]; inv_3x4(is, seat);
+        mul_3x4(C, root, is);
+        have = 1; cb = bike;
+        fprintf(stderr, "[bike] (1622) Fahrer folgt dem Sitzknoten: C t (%.1f %.1f %.1f)\n", C[3], C[7], C[11]);
+        return;
+    }
+    mul_3x4(root, C, seat);
+}
+
 /* (1312) The bike's wheels and handlebar, the rider tick 0x8c0f7ee8..
  * 0x8c0f8276: FUN_8c09a69c(m, x, y, z) writes the 3x3 of m from the same
  * Euler terms as the object root below (0x8c011434) and leaves the
@@ -739,6 +805,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
                         root[3]  += so[0] * root[0] + so[1] * root[4] + so[2] * root[8];
                         root[7]  += so[0] * root[1] + so[1] * root[5] + so[2] * root[9];
                         root[11] += so[0] * root[2] + so[1] * root[6] + so[2] * root[10];
+                        rider_follow_seat(obj, root);
                     }
                 }
                 {   /* (1327) a DYNO object's file angles: transposed, as the

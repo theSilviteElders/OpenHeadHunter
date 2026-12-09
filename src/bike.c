@@ -1244,6 +1244,13 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
 }
 
 /* (1421) Sitzknoten des Motorradmodells (BikeJack, Knoten 1). HH_BIKE_SEAT_OLD=1 = alt (kein Versatz). */
+/* (1622) the bike the rider sits on, for object.c's seat-node follow */
+const GameObject *bike_ridden_by(const GameObject *rider)
+{
+    if (!g_rider || rider != g_rider || !bike_active()) return NULL;
+    return bike_obj(g.vehicle);
+}
+
 int bike_rider_seat_offset(const GameObject *obj, float out[3])
 {
     static int old = -1;
@@ -1606,7 +1613,10 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
             {   /* (1423) HH_BIKE_STEER_AT="<bild>:<bilder>:<wert>" -- lenken im Test */
                 const char *se = getenv("HH_BIKE_STEER_AT"); int f0, n0; float sv;
-                if (se && sscanf(se, "%d:%d:%f", &f0, &n0, &sv) == 3 && frame >= f0 && frame < f0 + n0) steer = sv;
+                if (se && sscanf(se, "%d:%d:%f", &f0, &n0, &sv) == 3 && frame >= f0 && frame < f0 + n0) {
+                    steer = sv;
+                    if (frame == f0) fprintf(stderr, "[bike] STEER_AT: Motorradbild %d = Spielbild %ld\n", frame, (long)kmyGetFrameCount());
+                }
             }
             /* (1406) =10: Wegprobe -- kein Gas, immer bremsen (Stillstand) */
             if (test == 10) { throttle = 0.0f; brake = 1.0f; }
@@ -1950,6 +1960,22 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     bike->rot[2] = bike_rom() ? (roll_old ? g_drv.roll : -g_drv.roll)   /* (910) satz+0x118, in die Kurve */
                               : -g.steer_vis * 0.30f * k;          /* the lean */
     player->rot[2] = bike->rot[2];
+    {   /* (1622) HH_BIKE_SEAT_TRACE=1: Sitzknoten des Motorrads gegen Jacks Becken, Welt */
+        static int st = -1; static long sn = 0;
+        if (st < 0) st = getenv("HH_BIKE_SEAT_TRACE") ? 1 : 0;
+        if (st && (sn++ % 15) == 0 && bike->aob_model && player->aob_model) {
+            const AOBModel *bm = bike->aob_model, *pm = player->aob_model;
+            int bn = bm->slot_to_node[1], pn = pm->slot_to_node[1];
+            if (bn >= 0 && pn >= 0) {
+                const float *a = bm->nodes[bn].world_matrix, *b = pm->nodes[pn].world_matrix;
+                fprintf(stderr, "[seat] Rolle %+.3f | Sitz (%.0f %.0f %.0f) Becken (%.0f %.0f %.0f) | Sitz-Achse y (%+.2f %+.2f %+.2f) Becken-Achse y (%+.2f %+.2f %+.2f)\n",
+                        bike->rot[2], a[3], a[7], a[11], b[3], b[7], b[11], a[1], a[5], a[9], b[1], b[5], b[9]);
+                fprintf(stderr, "[seat]   Motorrad pos (%.0f %.0f %.0f) rot (%.3f %.3f %.3f) | Jack pos (%.0f %.0f %.0f) rot (%.3f %.3f %.3f)\n",
+                        bike->pos[0], bike->pos[1], bike->pos[2], bike->rot[0], bike->rot[1], bike->rot[2],
+                        player->pos[0], player->pos[1], player->pos[2], player->rot[0], player->rot[1], player->rot[2]);
+            }
+        }
+    }
 
     rider_pose(player, throttle);
     engine_tick(player, throttle);

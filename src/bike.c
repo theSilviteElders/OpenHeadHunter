@@ -21,6 +21,8 @@
 #include "bike_drive.h"
 #include "hud_sprite.h"
 #include "act_vehicle.h"
+#include "hull_world.h"
+#include "traffic.h"
 #include "locale.h"
 
 #include <GL/gl.h>
@@ -793,6 +795,118 @@ static int bike_col_sweep(GameObject *player, const float from[3], float yaw0)
     return contact;
 }
 
+/* (1617) FUN_8c0406c8 / FUN_8c040820 / FUN_8c0408ec / FUN_8c041860: the
+ * steered vehicle against its NEIGHBOURS' COLS hulls, before the static
+ * `_col` test (0x8c04d870: FUN_8c0406c8, then FUN_8c044df4).
+ *   FUN_8c040820: every object with hulls (type+0x30 != 0) except itself,
+ *       the bike and the hero, centre distance < both radii;
+ *   FUN_8c0406c8: the frame's move from the start in n = |move|/50 + 1
+ *       sub-steps (50.0 at 0x8c040770), each one against every neighbour,
+ *       stop at the first hit;
+ *   FUN_8c0408ec: per hull its triangles in world space as 20-byte records;
+ *   FUN_8c041860: the outline (FUN_8c040638 -- only the steered vehicle
+ *       has one) against them, crossing records (FUN_8c03e308), resolver
+ *       FUN_8c041114, the object put there; the bike (state 6) then takes
+ *       the wall verdict FUN_8c041a5c when the correction is > 0.1
+ *       (0.01 squared at 0x8c041a4c).
+ * Port: the static path's pieces (act_vehicle.c); record normals turned
+ * away from the hull's centre (the resolver pushes along their sum).
+ * FUN_8c04101e's plane-clip pre-test is stood in for by "any crossing
+ * record".  The verdict uses the bike's own velocity; the ROM hands in the
+ * other object's (pos - prev) as push speed.  HH_BIKE_CARS=0 = off. */
+static int bike_cars_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_CARS"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static int bike_car_hit(GameObject *player, const GameObject *bike, const float tg[3], float yaw, float out[3])
+{
+    static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
+    static GameObject tmp;
+    tmp = *player; tmp.pos[0] = tg[0]; tmp.pos[1] = tg[1]; tmp.pos[2] = tg[2]; tmp.rot[1] = yaw;
+    ActPoly h; h.n = 9;
+    for (int k = 0; k < 9; k++) obj_local_to_world(&tmp, hull[k], h.p[k]);
+    ActRec hr; actv_rec_from_poly(&hr, &h);
+    ObjectManager *m = objman_get_global();
+    static ActRec recs[128];
+    {   /* HH_BIKE_COL_TRACE=2: Nachbarn mit Huellen in 1500 alle 60 Aufrufe */
+        static long calls; const char *e = getenv("HH_BIKE_COL_TRACE");
+        if (e && e[0] == '2' && (calls++ % 60) == 0) {
+            int nh = 0, nv = 0, ntr = 0; float best = 1e9f;
+            for (int i = 0; i < m->count; i++) {
+                const GameObject *ob = m->slots[i];
+                if (!ob || ob == player || ob == bike) continue;
+                float dx = ob->pos[0] - tg[0], dz = ob->pos[2] - tg[2], dd = sqrtf(dx * dx + dz * dz);
+                for (int t = 0; t < traffic_count(); t++) if (traffic_object(t) == ob) { ntr++; if (dd < best) best = dd;
+                    if (calls < 2) fprintf(stderr, "[bike_car] Verkehr %d: Huellen %d, Radius %.0f, Flaggen %#x\n", t, ob->aob_model ? ob->aob_model->hull_count : -1, ob->aob_model ? ob->aob_model->radius : 0.0f, (unsigned)ob->flags); }
+                if (dd > 1500.0f) continue;
+                if (ob->aob_model && ob->aob_model->hull_count > 0) { nh++; if (ob->flags & OBJ_FLAG_VISIBLE) nv++; }
+            }
+            fprintf(stderr, "[bike_car] Nachbarn in 1500 mit Huelle %d (sichtbar %d); Verkehrsobjekte %d, naechstes %.0f\n", nh, nv, ntr, best);
+        }
+    }
+    for (int i = 0; i < m->count; i++) {
+        const GameObject *ob = m->slots[i];
+        /* FUN_8c040820 tests byte 3 (present), not "active": traffic cars are
+         * driven by traffic.c and carry VISIBLE only */
+        if (!ob || ob == player || ob == bike || !(ob->flags & OBJ_FLAG_VISIBLE)) continue;
+        const AOBModel *md = ob->aob_model;
+        if (!md || md->hull_count <= 0) continue;
+        float dx = ob->pos[0] - tg[0], dy = ob->pos[1] - tg[1], dz = ob->pos[2] - tg[2];
+        float reach = md->radius + 110.0f;   /* + the outline's reach */
+        if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+        for (int hh = 0; hh < md->hull_count; hh++) {
+            int n = 0; float c[3] = { 0, 0, 0 }; int nc = 0;
+            for (int v = 0; v < md->hulls[hh].nvert; v++) {
+                float w[3]; obj_hull_point_world(ob, hh, md->hull_verts[md->hulls[hh].vert0 + v], w);
+                c[0] += w[0]; c[1] += w[1]; c[2] += w[2]; nc++;
+            }
+            if (nc) { c[0] /= nc; c[1] /= nc; c[2] /= nc; }
+            for (int k = 0; k < md->hulls[hh].ntri && n < 128; k++) {
+                const uint16_t *tr = md->hull_tris[md->hulls[hh].tri0 + k];
+                if (tr[0] >= md->hulls[hh].nvert || tr[1] >= md->hulls[hh].nvert || tr[2] >= md->hulls[hh].nvert) continue;
+                ActPoly tp; tp.n = 3;
+                for (int j = 0; j < 3; j++) obj_hull_point_world(ob, hh, md->hull_verts[md->hulls[hh].vert0 + tr[j]], tp.p[j]);
+                ActRec r; actv_rec_from_poly(&r, &tp);
+                float tc[3] = { (tp.p[0][0] + tp.p[1][0] + tp.p[2][0]) / 3.0f - c[0], (tp.p[0][1] + tp.p[1][1] + tp.p[2][1]) / 3.0f - c[1], (tp.p[0][2] + tp.p[1][2] + tp.p[2][2]) / 3.0f - c[2] };
+                if (r.n[0] * tc[0] + r.n[1] * tc[1] + r.n[2] * tc[2] < 0.0f) {
+                    r.n[0] = -r.n[0]; r.n[1] = -r.n[1]; r.n[2] = -r.n[2]; r.d = -r.d;
+                }
+                if (actv_recs_cross(&hr, &r)) recs[n++] = r;
+            }
+            if (n <= 0) continue;
+            float res[3];
+            if (!actv_resolve(&h, tg, recs, n, res)) { out[0] = tg[0]; out[1] = tg[1]; out[2] = tg[2]; return 2; }   /* stuck: hold */
+            out[0] = res[0]; out[1] = res[1]; out[2] = res[2];
+            if (getenv("HH_BIKE_COL_TRACE"))
+                fprintf(stderr, "[bike_car] Objekt %d Huelle %d: %d Dreiecke, (%.0f %.0f) -> (%.0f %.0f)\n", i, hh, n, tg[0], tg[2], res[0], res[2]);
+            return 1;
+        }
+    }
+    return 0;
+}
+/* returns 1 when a neighbour stopped the move; player->pos is then the
+ * resolved place */
+static int bike_cars_sweep(GameObject *player, const GameObject *bike, const float from[3], float yaw0)
+{
+    float to[3] = { player->pos[0], player->pos[1], player->pos[2] };
+    float d[3] = { to[0] - from[0], to[1] - from[1], to[2] - from[2] };
+    float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    int n = (int)(len / 50.0f) + 1;                           /* 0x8c040770 */
+    float yaw1 = player->rot[1];
+    float cur[3] = { from[0], from[1], from[2] };
+    for (int i = 1; i <= n; i++) {
+        float tg[3] = { from[0] + d[0] * i / n, from[1] + d[1] * i / n, from[2] + d[2] * i / n };
+        float out[3];
+        int r = bike_car_hit(player, bike, tg, yaw0 + (yaw1 - yaw0) * (float)i / n, out);
+        if (r == 2) { player->pos[0] = cur[0]; player->pos[2] = cur[2]; return 1; }
+        if (r == 1) { player->pos[0] = out[0]; player->pos[2] = out[2]; return 1; }
+        cur[0] = tg[0]; cur[1] = tg[1]; cur[2] = tg[2];
+    }
+    return 0;
+}
+
 static void hud_overlay(void);
 static float g_expect[2]; static int g_expect_valid;   /* the wall test's memory */
 
@@ -1433,6 +1547,16 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (frame >= 400 && !(test == 4 && frame >= 520)) throttle = 1.0f;   /* =4: coast after 520 */
             steer = 0.0f;
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
+            if (test == 11 && frame == 400) {   /* (1617) frontal auf Verkehrsauto 0 */
+                GameObject *car = traffic_object(0);
+                if (car) {
+                    float fx, fz; obj_forward_from_yaw(car->rot[1], &fx, &fz);
+                    player->pos[0] = car->pos[0] + fx * 800.0f; player->pos[2] = car->pos[2] + fz * 800.0f;
+                    player->pos[1] = car->pos[1];
+                    player->rot[1] = obj_yaw_for_direction(car->pos[0] - player->pos[0], car->pos[2] - player->pos[2]);
+                    fprintf(stderr, "[bike_car] Test: Motorrad (%.0f %.0f) vor Auto (%.0f %.0f)\n", player->pos[0], player->pos[2], car->pos[0], car->pos[2]);
+                }
+            }
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
             {   /* (1423) HH_BIKE_STEER_AT="<bild>:<bilder>:<wert>" -- lenken im Test */
                 const char *se = getenv("HH_BIKE_STEER_AT"); int f0, n0; float sv;
@@ -1668,7 +1792,9 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     player->pos[2] += fz * g.speed * dt;
     g_expect[0] = player->pos[0]; g_expect[1] = player->pos[2]; g_expect_valid = 1;
     float want_x = player->pos[0], want_z = player->pos[2];
-    if (bike_col_rom() && bike_col_sweep(player, from, yaw_before) && bike_verdict_rom()) {
+    int car_hit = bike_cars_on() && bike_cars_sweep(player, bike, from, yaw_before);   /* (1617) before `_col`, as 0x8c04d870 */
+    int wall_hit = bike_col_rom() && bike_col_sweep(player, from, yaw_before);
+    if ((car_hit || wall_hit) && bike_verdict_rom()) {
         g_expect_valid = 0;                               /* (1298) the ROM's verdict replaces the ray */
         /* S[0x3b0] is read from the object at entry = the INTENDED end
          * (0x8c044934, before FUN_8c0110ca puts the start back), and

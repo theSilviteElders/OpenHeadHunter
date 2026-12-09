@@ -77357,3 +77357,26 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Vom Nutzer gemeldet, offen:**
   - (a) Jack fährt durch Fahrzeuge hindurch, keine Kollision. Prüfen, ob das ROM Held gegen Verkehr prüft.
   - (b) Straßenschilder ohne Stange, hängen in der Luft.
+
+## (1617) Motorrad prallt an Verkehrsautos ab (FUN_8c0406c8: Nachbarhüllen vor `_col`)
+
+- **Gemeldet:** Im Port fährt man durch Autos hindurch; im Original nicht (Nutzer in Flycast bestätigt).
+- **ROM, Aufrufstelle 0x8c04d870:** Erst `FUN_8c0406c8(Fahrzeug)`, dann `FUN_8c044df4(_col, Fahrzeug)`. Der Port hatte nur den zweiten Teil.
+  - `FUN_8c040820`: Nachbarn sind Objekte mit Byte 0 = 3, Byte 3 ≠ 0 und Typ+0x30 (Hüllenzahl) ≠ 0, ohne sich selbst, Motorrad und Held. Bedingung: Abstand < Summe der Radien.
+  - `FUN_8c0406c8`: Die Bewegung wird in |Weg|/50 + 1 Teilschritte zerlegt (50,0 bei 0x8c040770). Jeder Teilschritt wird gegen jeden Nachbarn geprüft; Abbruch beim ersten Treffer.
+  - `FUN_8c0408ec`: je Hülle die Dreiecke in Weltlage als 0x14-Sätze.
+  - `FUN_8c041860`: Umriss (`FUN_8c040638`, nur das gesteuerte Fahrzeug hat einen), kreuzende Sätze (`FUN_8c03e308`), Löser `FUN_8c041114`, Lage setzen. Das Motorrad (Zustand 6) bekommt bei einer Korrektur > 0,1 (0,01² bei 0x8c041a4c) das Wandurteil `FUN_8c041a5c`.
+- **Port:** `bike_cars_sweep`/`bike_car_hit` in bike.c aus den vorhandenen Bausteinen (act_vehicle.c), vor `bike_col_sweep`. Das Urteil läuft über denselben Weg wie an Wänden. Schalter `HH_BIKE_CARS=0` = aus.
+  - **Falle:** Verkehrsobjekte tragen nur VISIBLE (0x2), nicht ACTIVE. Ein Filter auf ACTIVE fand keine Nachbarn. Das ROM prüft nur Byte 3.
+  - **Annäherungen:**
+    - `FUN_8c04101e` (Vorprüfung per Ebenenschnitt) ist durch „irgendein kreuzender Satz“ ersetzt.
+    - Die Normalen sind vom Hüllenmittelpunkt weg gedreht.
+    - Das Urteil nimmt die eigene Geschwindigkeit; das ROM gibt die des anderen (pos − prev) als Stoß mit.
+- **Gemessen:** `HH_BIKE_TEST=11` (neu) setzt das Motorrad 800 vor Verkehrsauto 0 und gibt Vollgas.
+  - Mit Kollision: Das Auto schiebt das Motorrad zurück (z −67056 → −67155), Urteil Faktor 0,85.
+  - Mit `HH_BIKE_CARS=0`: Das Motorrad fährt durch und trifft erst mit 204 km/h eine Wand.
+- Diagnose: `HH_BIKE_COL_TRACE=1` druckt Kontakte, `=2` die Nachbarzählung. Regression 11/15/27: err=0.
+- **Offen:**
+  - Held zu Fuß gegen Verkehrsautos: `hero_body.c` filtert ebenfalls auf ACTIVE.
+  - Reagiert das Auto im ROM auf das Motorrad (Vordermann)?
+  - Unsichtbares geparktes Auto mit Kollision (Nutzerbild, Parkplatz S36_FA).

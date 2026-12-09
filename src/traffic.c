@@ -1106,6 +1106,7 @@ static void speed_step(TrafficCar *c, float tgt, float rate, float dt, int nt)
  * Ohne anstehenden Wechsel (Ziel = Spur, Zaehler 0) ist das "gleiche Spur".
  * HH_TRAFFIC_LANECAND_OLD=1 = nur gleicher Versatz (alt). */
 static int drive_mode(void);
+static int off50_exact(void);   /* (1613) */
 static long s_cand_extra, s_cand_lost;   /* (1604) */
 static int in_iv(int x, int a, int b) { return (a <= b) ? (x >= a && x <= b) : (x <= a && x >= b); }
 static int lc_old(void);
@@ -1116,7 +1117,7 @@ static int rom_lane_cand(const TrafficCar *c, const TrafficCar *o)
     if (old || !drive_mode() || lc_old()) return fabsf(o->lane_off - c->lane_off) <= 1.0f;
     int r = (c->lc_timer <= 60 && in_iv(o->lane, c->lane, c->lane_tgt))       /* 124 */
          || (o->lc_timer <= 60 && in_iv(c->lane, o->lane, o->lane_tgt))       /* 120 */
-         || o->lane == c->lane;   /* (1606) 116 = seine Spur in [meine Spur, meine vorige]
+         || (o->lane == c->lane && (!off50_exact() || c->off50 || o->off50));   /* (1613) mit +0x50; (1606) 116 = seine Spur in [meine Spur, meine vorige]
                                    * (0x8c03d3f6..0x8c03d450), 112 umgekehrt (..0x8c03d4a6),
                                    * je mit +0x50; +0x54 = Spur ausser im Wechseltakt -> "gleiche
                                    * Spur". +0x50 (Abstand zum Lenkziel > 10) als 1 angenommen. */

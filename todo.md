@@ -77301,3 +77301,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - S27_HQ_1: 7 Löschungen, 85 Blinktakte.
   - S36_BA: 25 Löschungen, 121 Blinktakte (Näherung: 145).
   - Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- (1613) Nachtrag: Die Vordermann-Fälle 116/112 aus (1606) verlangen jetzt das echte +0x50 (`c->off50 || o->off50`), nicht mehr die Annahme +0x50 = 1. Gemessen in S27_HQ_1 und S36_BA bitgleich mit vorher (kleinster Abstand 699/580, „nur ROM 0 / nur alt 0“); der Unterschied wird hier nie sichtbar. Regression 11/15/27: err=0.

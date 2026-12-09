@@ -77341,3 +77341,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Bremslicht:** an bei 67 % der stehenden Zeilen (der Rest: Modelle ohne 9/11 Teilobjekte) und bei 6,6 % der Zeilen mit v > 30 (die bremsenden).
 - **Offen:** Einsetzring. F0, F2, F8 und F9 standen zeitweise auf v = 36,0 und sprangen zwischen den Straßen 14/53/54/58/59/62, also suchende Plätze. Mit dem Port-Ring vergleichen. Kein Warnblinker in dieser Aufzeichnung.
 - Regression 11/15/27: err=0.
+
+## (1616) Verkehr: Fahrzeuge sprangen unter Brücken auf die Fahrbahndecke; jetzt ROM-Bodenwahl FUN_8c078758
+
+- **Gesehen:** Der Nutzer im Port in S36_FA (Index 62): Fahrzeuge unter der Brücke springen nach oben auf die Brücke (Bildschirmfoto, Räder ragen durch die Decke).
+- **Ursache:** `car_set_height` schoss ein Segment ab Straßenhöhe + 300 nach unten und nahm den ersten Treffer. Eine Brückendecke 100..300 über der Straße gewann.
+- **ROM, roh gelesen:** FUN_8c078758 (0x8c078bd4..0x8c078d86, Schwelle 100,0 bei 0x8c078c2c) wählt unter allen Böden unter (x, z):
+  1. den höchsten innerhalb ±100 um die Straßenhöhe,
+  2. sonst den höchsten darunter,
+  3. sonst den niedrigsten.
+  Den Nachbau gab es schon: `asb_ground_height_dc` aus (957)/(1282). Der Verkehr nutzt ihn jetzt; `HH_TRAFFIC_GROUND_DC=0` = altes Segment.
+- **Gemessen, S36_FA:** `HH_TRAFFIC_GROUND_CMP=1` vergleicht beide Wege. Bei 4163 von 100 000 Abfragen lagen sie mehr als 50 auseinander. Beispiel (19226, −49341), Straße y 45: ROM −212, Segment 158 (Brücke).
+- **Live im Original gegengelesen** (Lage y = +0x1c): Fahrzeuge auf Straße 54 stehen bei y ≈ −168 = −212 + Fahrwerkshöhe. Bestätigt.
+- Paarbilder < 150: 0. Regression 11/15/27: err=0.
+- **Vom Nutzer gemeldet, offen:**
+  - (a) Jack fährt durch Fahrzeuge hindurch, keine Kollision. Prüfen, ob das ROM Held gegen Verkehr prüft.
+  - (b) Straßenschilder ohne Stange, hängen in der Luft.

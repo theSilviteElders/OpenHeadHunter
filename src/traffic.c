@@ -470,12 +470,36 @@ static void road_point(int road, int idx, float out[3])
  * a vertical segment through the .ACT collision, else the GBSP ground
  * (FUN_8c077d9c), else the road y as before. HH_TRAFFIC_ROAD_Y=1 = control
  * arm (the old stand-in). */
+int asb_ground_height_dc(float x, float y, float z, float *out_y);   /* asb_api.c */
 static void car_set_height(TrafficCar *c)
 {
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_TRAFFIC_ROAD_Y"); old = (e && e[0] == '1'); }
     float ride = c->slot >= 0 ? s_ride_height[c->slot] : 0.0f;
     if (!old) {
+        /* (1616) FUN_8c078758 waehlt unter allen Boeden unter (x, z) zuerst
+         * den hoechsten innerhalb 100 um die Strassenhoehe, sonst den
+         * hoechsten darunter, sonst den niedrigsten (0x8c078bd4..; Schwelle
+         * 100.0 bei 0x8c078c2c).  Das Segment ab y+300 traf dagegen eine
+         * Bruecke 100..300 ueber der Strasse zuerst -- in S36_FA sprangen
+         * Fahrzeuge unter der Bruecke auf die Fahrbahndecke (live gesehen).
+         * HH_TRAFFIC_GROUND_DC=0 = das Segment wie bisher. */
+        static int dc = -1;
+        if (dc < 0) { const char *e = getenv("HH_TRAFFIC_GROUND_DC"); dc = !(e && e[0] == '0'); }
+        float gy0;
+        if (dc && asb_ground_height_dc(c->pos[0], c->pos[1], c->pos[2], &gy0)) {
+            if (getenv("HH_TRAFFIC_GROUND_CMP")) {   /* Diagnose: gegen das alte Segment */
+                static long n, diff;
+                float a[3] = { c->pos[0], c->pos[1] + 300.0f, c->pos[2] }, b[3] = { c->pos[0], c->pos[1] - 3000.0f, c->pos[2] };
+                ActHit h; memset(&h, 0, sizeof(h));
+                n++;
+                if (asb_collision_query_segment(a, b, &h) && fabsf(h.point[1] - gy0) > 50.0f) {
+                    if (diff++ < 5) fprintf(stderr, "[verkehr-boden] (%.0f, %.0f, %.0f) Strasse y %.0f: ROM %.0f, Segment %.0f\n", c->pos[0], c->pos[1], c->pos[2], c->pos[1], gy0, h.point[1]);
+                }
+                if (n % 20000 == 0) fprintf(stderr, "[verkehr-boden] %ld Abfragen, %ld abweichend > 50\n", n, diff);
+            }
+            c->pos[1] = gy0 + ride; return;
+        }
         float a[3] = { c->pos[0], c->pos[1] + 300.0f,  c->pos[2] };
         float b[3] = { c->pos[0], c->pos[1] - 3000.0f, c->pos[2] };
         ActHit h; memset(&h, 0, sizeof(h));

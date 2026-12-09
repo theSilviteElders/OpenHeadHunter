@@ -319,6 +319,17 @@ static void bike_vertical(GameObject *player, float dt)
         int susp = bike_susp_rom();
         if (susp) { bike_susp_axes(); susp = g_susp_have; }
         const float rear_vy_old = g_wh[1].vy;                         /* satz+0x94 */
+        {   /* (1629) HH_GROUND_PROFILE="x:z0:z1:schritt:y" -- Bodenhoehe je Radkugel entlang z */
+            static int done = 0; const char *gp = getenv("HH_GROUND_PROFILE"); float gx, z0, z1, st, gy;
+            if (gp && !done && sscanf(gp, "%f:%f:%f:%f:%f", &gx, &z0, &z1, &st, &gy) == 5 && st != 0.0f) { done = 1;
+                for (float z = z0; (st > 0 ? z <= z1 : z >= z1); z += st) {
+                    int sf = -1; float P[3] = { gx, gy, z }; float g27 = asw_wheel_ground(ax, P, 27.26f, &sf);
+                    float g0 = asw_wheel_ground(ax, P, 1.0f, NULL);
+                    fprintf(stderr, "[boden] z %.0f  Rad27 %.2f  r1 %.2f  Flaeche %d\n", z, g27, g0, sf); }
+                const char *gq = getenv("HH_GROUND_PROFILE_X");   /* "z:x0:x1:schritt:y" */
+                if (gq && sscanf(gq, "%f:%f:%f:%f:%f", &gx, &z0, &z1, &st, &gy) == 5)
+                    for (float x = z0; x <= z1; x += st) { float P[3] = { x, gy, gx }; int sf = -1; float P2[3] = { x, gy - 20.0f, gx };
+                        fprintf(stderr, "[bodenx] x %.0f  r1 %.2f  r1(y-20) %.2f\n", x, asw_wheel_ground(ax, P, 1.0f, &sf), asw_wheel_ground(ax, P2, 1.0f, NULL)); } } }
         for (int w = 0; w < 2; w++) {
             BkWheel *k = &g_wh[w];
             float px = player->pos[0] + fx * k->off, pz = player->pos[2] + fz * k->off;

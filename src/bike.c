@@ -900,7 +900,7 @@ static int bike_car_hit(GameObject *player, const GameObject *bike, const float 
                         fprintf(stderr, "[bike_car] %d weitere Objekte teilen das Modell; Knoten 0 Welt (%.0f %.0f %.0f)\n", same,
                                 ob->aob_model->nodes[0].world_matrix[3], ob->aob_model->nodes[0].world_matrix[7], ob->aob_model->nodes[0].world_matrix[11]);
                     } }
-                {   static int once; if (!once++) {
+                {   static int once; if (!once++ || getenv("HH_BIKE_COL_EXT")) {   /* (1628) HH_BIKE_COL_EXT: bei JEDEM Kontakt */
                         float lo[3] = {1e9f,1e9f,1e9f}, hi[3] = {-1e9f,-1e9f,-1e9f}, hl[3] = {1e9f,1e9f,1e9f}, hh2[3] = {-1e9f,-1e9f,-1e9f};
                         for (int si = 0; si < md->surface_count; si++)
                         for (int ix = md->surf_idx_start[si]; ix < md->surf_idx_start[si] + md->surf_idx_count[si] && ix < md->index_count; ix++) {

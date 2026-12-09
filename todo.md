@@ -77569,3 +77569,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Seit (1621)** sind gezeichnete Verkehrsautos ACTIVE + VISIBLE (Flaggen 0x3); geparkte/getauschte nicht -- genau die Menge, gegen die auch das Motorrad prüft.
 - **Gemessen** (Probe, wieder entfernt; S36_FA, `HH_BIKE_TEST=11`): Hülle 0 des `Cars\Volvo.AOB` trägt die Flaggen 0x307, also das Heldenbit 0x100 und das Gegnerbit 0x200. Ein Heldenstrahl (`hero_dyn_hull_hit`) quer und längs durch das fahrende Auto trifft: t 0,369 / 0,391, in drei Bildern gleich.
 - **Nicht geprüft:** Verhalten in einem Level, in dem Jack zu Fuß neben Verkehr läuft (Ausweichen, Schaden durch Anfahren).
+
+## (1628) Verkehrsautos wurden ein Bild zu spät gezeichnet: unsichtbarer Klotz vor dem Auto
+
+- **Gemeldet:** „bei manchen Autos ist das Modell immer noch langsamer als das Kollisions-Objekt (ich fahre gegen einen unsichtbaren Klotz)“.
+- **Aufzeichnung** der Nutzerfahrt (`HH_BIKE_REC`, `HH_BIKE_COL_TRACE=1`, neu `HH_BIKE_COL_EXT=1` = Modell-/Hüllenausdehnung bei jedem Kontakt): Kontakte mit ChevyPickup (53), Honda (35), Chevrolet (4). Im selben Augenblick gerechnet decken sich Modell und Hülle (±10).
+- **Ursache:** die Reihenfolge im Bildtakt: `bike_tick` → `objman_update_all` (Knotenmatrizen aus `pos`) → `asb_manager_execute_all` (darin `traffic_tick`, **bewegt die Autos**) → Zeichnen.
+  - Gezeichnet wurde jedes Verkehrsauto an der Lage des vorigen Bildes. Hülle und Motorradkollision nahmen die neue.
+  - Messsonde beim Zeichnen (Knoten 0 gegen `pos`): 25–33 Einheiten Abstand, bei schnelleren Autos mehr.
+- **Fix:** `game_main.c` ruft `traffic_tick` vor `objman_update_all`; `asb_manager_execute_all` überspringt ihn dann in diesem Bild (`g_traffic_ticked_early`). Schalter `HH_TRAFFIC_EARLY=0` = alt.
+- **Ergebnis:** Abstand Modell–`pos` 0,0 bei allen gemessenen Autos (vorher 25–33).
+- Regression 11/15/27: err=0.
+- **Nebenbefund zum gemeldeten „Hüpfen“:**
+  - Die ~1-s-Wheelies bei 60 km/h hat das Original genauso: 18 in 227 s, Nick 0,19–0,35.
+  - Die Lagehöhe des Ports zeigt keinen Stoß: 1 in 1131 s, Original 18, meist Rampen.
+  - Offen: Ort des Hüpfens vom Nutzer.

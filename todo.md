@@ -77196,3 +77196,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
 - Die Würfe verschieben die gemeinsame Zufallsfolge, wie im ROM. Ob die Reihenfolge innerhalb eines Takts der ROM-Folge entspricht (Port: `lc_tick` im Fahrschritt, `speed_step` in `traffic_follow`), ist nicht geprüft.
 - Blinker aus: weiter die Näherung aus (1606). Die ROM-Löscher 0x8c03aeaa und 0x8c03b396 sind noch nicht gelesen.
+- (1607) Nachtrag, **Blinker-Löscher gelesen:**
+  - **0x8c03b396** sitzt direkt hinter dem Setzen von +0x60. Der q<1-Zweig springt über 0x8c03b340 hinein, also löschen beide Zweige +0xf8. Port: `c->blink = 0` in `lc_arm`. Damit erlischt der Kreuzungsblinker, sobald auf der neuen Straße der Spurwechsel angekündigt wird.
+  - **0x8c03aeaa:** car+0x0c ist ein Zähler für den Warnblinker; bei 0 wird +0xf8 = 0. Der Port hat keinen Warnblinker (Setzer von +0x0c unbekannt).
+  - Gemessen (3600 Bilder): S27_HQ_1 83 Blinktakte, unverändert. S36_BA 275 → 197. Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.

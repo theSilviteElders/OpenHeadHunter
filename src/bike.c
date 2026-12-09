@@ -1202,6 +1202,10 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
     if (!g_rider || obj != g_rider || !bike_posemix() || !bike_active()) return;
     if (!obj->anim || obj->anim->clip_count < 20) return;
     float L = bike_drive_pose_L(&g_drv), K = bike_drive_pose_K(&g_drv), V = g_drv.pose_fwd;
+    {   /* (1623) HH_BIKE_POSE_FORCE="L:K:V" -- feste Posengewichte (Diagnose) */
+        const char *pf = getenv("HH_BIKE_POSE_FORCE"); float a, b, c;
+        if (pf && sscanf(pf, "%f:%f:%f", &a, &b, &c) == 3) { L = a; K = b; V = c; }
+    }
     {   /* (1429) Posenseiten gespiegelt, wie die Schraeglage in (1424): der
          * Fahrer neigt sich in der Kurve nach INNEN (Nutzer am Original,
          * Flycast-Bildserie).  Vorher hing er nach aussen.
@@ -1244,6 +1248,13 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
 }
 
 /* (1421) Sitzknoten des Motorradmodells (BikeJack, Knoten 1). HH_BIKE_SEAT_OLD=1 = alt (kein Versatz). */
+/* (1623) obj is the ridden bike itself */
+int bike_is_vehicle(const GameObject *obj)
+{
+    if (!obj || !bike_active()) return 0;
+    return bike_obj(g.vehicle) == obj;
+}
+
 /* (1622) the bike the rider sits on, for object.c's seat-node follow */
 const GameObject *bike_ridden_by(const GameObject *rider)
 {

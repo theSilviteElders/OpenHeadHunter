@@ -77277,3 +77277,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
   Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
 - **Korrektur zu (1608):** Die Notbremse feuert im Port (Box-Abstand < 50). Ein Tempoeinbruch > 9,26 je Takt ist damit möglich, und der Warnblinker ist **erreichbar**. Bauen.
+
+## (1612) Verkehr: Warnblinker gebaut (aus (1608), seit (1611) erreichbar)
+
+- **Auslöser** (0x8c03da88..0x8c03db0a): Abstand < 50, Hindernis vorhanden (Port: Vordermann `lead`) und Tempoänderung im Takt < −9,259 (ROM-Einheiten; Platz 32 = Tempo vor dem Takt, also einschließlich Notbremse). Dann eigenes `hazard` (car+0x0c) = 15·Takte/s und das des Vordermanns = 10·Takte/s.
+- **Wirkung:**
+  - Je Takt `hazard−−`; bei 0 Blinker 0 (0x8c03ae8c). Solange er läuft, Blinker = 3, beide Seiten (0x8c03db36).
+  - Ziel 0 (0x8c03d608). Die Prüfung steht im ROM vor allen anderen Zielregeln, daher auch im Ampelzweig.
+- Schalter `HH_TRAFFIC_HAZARD=0` = aus. Die Abstandsspur zählt `Warnblinker`, `HH_TRAFFIC_LAMP_TRACE=3` druckt nur Warnblinker.
+- **Gemessen**, S36_BA, 3600 Bilder:
+  - 1 Auslösung bei 3 Notbremsungen; zwei Läufe gleich.
+  - Fahrzeug 2 (Vordermann) und 1 blinken mit links und rechts gemeinsam (0 → 127 → 255) und halten an (Tempo 2,97 → 0,97 → 0).
+  - Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez.
+  - S27_HQ_1: 0 Auslösungen.
+  - Regression 11/15/27: err=0.
+- **Fehler unterwegs:** Zuerst kroch Fahrzeug 1 weiter, weil der Ampelzweig sein eigenes Ziel setzt und mit `continue` vorbeigeht. Korrigiert.

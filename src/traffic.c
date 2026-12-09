@@ -56,6 +56,7 @@ typedef struct {
     float v_rom, dv_rom;  /* (1606) +0x38 und seine Aenderung im letzten Takt */
     int   blink_pt;       /* (1606) Punkt der letzten Loeschpruefung */
     int   hazard;         /* (1612) eintrag+0x0c: Warnblinker-Takte */
+    int   off50;          /* (1613) eintrag+0x50: Abstand zum Lenkziel > 10 */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -805,7 +806,7 @@ static void car_place_at(TrafficCar *c, const float p[3])
     }
     car_set_height(c);
     c->lane_tgt = c->lane; c->tgt_off = c->lane_off; c->lc_timer = 0;   /* (1602) */
-    c->blink = 0; c->blink_cnt = 1; c->blink_pt = -1; c->hazard = 0;   /* (1606) FUN_8c03a368: +0xf8 = 0, +0xfc = 1 */
+    c->blink = 0; c->blink_cnt = 1; c->blink_pt = -1; c->hazard = 0; c->off50 = 0;   /* (1606) FUN_8c03a368: +0xf8 = 0, +0xfc = 1 */
     memset(c->lamp_cur, 0, sizeof c->lamp_cur); memset(c->lamp_tgt, 0, sizeof c->lamp_tgt);
     c->v_rom = 0.0f; c->dv_rom = 0.0f;
     c->active = 1;
@@ -1368,6 +1369,16 @@ static long s_rerolls;   /* (1601) */
 long traffic_reroll_count(void) { return s_rerolls; }
 static void lc_tick(TrafficCar *c);
 static int lc_old(void);
+/* (1613) Blinker aus genau nach ROM: +0x50 = 2D-Abstand zum versetzten
+ * Lenkziel > 10 (FUN_8c0a7fda); faellt er auf <= 10 (und > 0), werden +0x50
+ * und +0xf8 geloescht.  HH_TRAFFIC_OFF50=0 = Naeherung aus (1606). */
+static long s_off50_clears;
+static int off50_exact(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_OFF50"); on = !(e && e[0] == '0'); }
+    return on;
+}
 static void drive_step(TrafficCar *c, int i, float dt)
 {
     if (!lc_old()) lc_tick(c);   /* (1602) */
@@ -1376,6 +1387,11 @@ static void drive_step(TrafficCar *c, int i, float dt)
     unsigned now = kmyGetFrameCount();
     float T[3]; lane_target(c, c->point + 1, T);
     float tx = T[0] - c->pos[0], tz = T[2] - c->pos[2];
+    if (off50_exact()) {   /* (1613) 0x8c03b76a..0x8c03b882 */
+        float dd = sqrtf(tx * tx + tz * tz);
+        if (dd > 10.0f) c->off50 = 1;
+        else if (dd > 0.0f && c->off50) { c->off50 = 0; c->blink = 0; s_off50_clears++; }
+    }
     float tgt = (tx * tx + tz * tz > 1e-6f) ? obj_yaw_for_direction(tx, tz) : c->yaw;
     if (c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now) c->yaw = tgt;
     else c->yaw = steer_toward(c->yaw, tgt, dt * (float)video_tick_rate());
@@ -1408,7 +1424,7 @@ static void drive_step(TrafficCar *c, int i, float dt)
             if (e > 50.0f) s_xte_frames++;
             /* (1606) Blinker aus (0x8c03b870): naeherungsweise beim Erreichen
              * eines Punktes auf der Spur (ROM: Abstand zum Lenkziel <= 10). */
-            if (c->point != c->blink_pt) {
+            if (!off50_exact() && c->point != c->blink_pt) {
                 c->blink_pt = c->point;
                 if (e <= 10.0f && c->lc_timer == 0 && c->lane == c->lane_tgt) c->blink = 0;
             }
@@ -1679,8 +1695,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo Eintritt %ld / Ende %ld; Anrollsperre %ld, Notbremse %ld, Warnblinker %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_jct, s_cruise_end, s_stop_hold, s_emerg, s_hazards);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo Eintritt %ld / Ende %ld; Anrollsperre %ld, Notbremse %ld, Warnblinker %ld, +0x50-Loeschungen %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_jct, s_cruise_end, s_stop_hold, s_emerg, s_hazards, s_off50_clears);
         }
     }
 

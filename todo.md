@@ -77241,3 +77241,24 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   3. Regel „Abstand < 250 und Tempo < 5 → Ziel 0“ ergänzen.
   4. Die Notbremse ohne `continue` laufen lassen, also mit Temposchritt.
   5. Jeder Punkt hinter einem eigenen Schalter; messen, ob die Paarbilder < 150 bei 0 bleiben.
+
+## (1610) Verkehr: Reisetempo je Straße und Kategorie (Kategorietempo in Kreuzungen), bisher lebenslang das Starttempo
+
+- **ROM, Kategorietempo:** Die Nachbearbeitung FUN_8c0c9316 (0x8c0c9368..0x8c0c93d8) setzt für jede Kategorie mit Zähler +51/+52/+53 ≠ 0: Straße+0x4c/+0x50/+0x54 = FUN_8c0c9164(Straße, Nachfolger +40/+42/+44). Die Nachfolger sind im Port-Kopf [3..8]. Danach Straße+0x58 = 0, später die Länge.
+- **FUN_8c0c9164(A, B)**, roh gelesen:
+  - u = A.P[n−2] − A.P[n−1], w = B.Q0 − B.Q1, beide in (x, z); FUN_8c0a8100 rechnet a −= b. Beide werden normiert (FUN_8c0a8094) und skalar multipliziert (FUN_8c0a7fae).
+  - Dann Kappung auf [−1, 1] (FUN_8c0c90e4) und x = π − acos (FUN_8c124170 = acos).
+  - x > π/2: (x − π/2)/(π/2)·(B+0x2e − 30) + 30.
+  - Sonst: 20·x/(π/2) + 10.
+  - Geradeaus ergibt also f_neu, rechtwinklig 30, Spitzkehre 10.
+- **ROM, Verwendung:** Kreuzungseintritt +0x3c = +0xb8 = Kategorietempo (0x8c03c5ae), in der Kreuzung jeden Takt +0x3c = +0xb8 (0x8c03b0b4). Auf der neuen Straße +0x3c = f_neu·+0x14 (0x8c03c2f4..0x8c03c312).
+- **Port:**
+  - Kreuzungseintritt (`traffic_tick`, Nachfolgerwahl): `cruise = cat_speed(alt, neu)·rate`.
+  - Kreuzungsende: `cruise = f2e(neu)·(1 + 0,5·rnd)·rate`.
+  - Schalter `HH_TRAFFIC_CRUISE=0` = alt. `HH_TRAFFIC_CRUISE_TRACE=1` druckt die ersten 12 Werte. Die Abstandsspur zählt `Reisetempo Eintritt / Ende`.
+- **Gemessen** (3600 Bilder):
+  - S36_BA: Kategorietempi 29,9–46,7 bei f_neu 50, statt Fahrertempo 56–82. Bisher fuhren die Fahrzeuge mit vollem Tempo durch die Kurven.
+  - S36_BA neu gegen alt: kleinster Abstand 788 gegen 608, langsame Fahrzeugbilder (< 100/s) 1572 gegen 3011, Paarbilder < 150: 0. 23 Eintritte und 14 Enden.
+  - S27_HQ_1: kleinster Abstand 686, 0 Paarbilder < 150, 11 Eintritte und 3 Enden.
+  - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- Noch offen aus (1609): Regel „Abstand < 250 und Tempo < 5 → Ziel 0“, Notbremse mit Temposchritt und +0x3c-Absenkung.

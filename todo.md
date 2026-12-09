@@ -77560,4 +77560,5 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - Die Spiegelregel aus (708) war an Knochenmatrizen des Skinned-Wegs (S05_LAB) gewonnen und für Weltmatrix-Requisiten nie geprüft.
 - **Fix:** `obj_render` setzt für OBJ_FLAG_USE_WORLD_MATRIX-Objekte `g_aob_cull_ignore_mirror`; `aob_cull_for_matrix` liefert dann Modus 2. Schalter `HH_WM_CULL_MIRROR=1` = alt.
 - **Prüfung:** refshots alt/neu 11/11 pixelgleich (keine gespiegelten Requisiten in den Referenzszenen); Regression 11/15/27 err=0.
-- **Offen:** Die Gespiegelt-Liste (`HH_MIRROR_CENSUS=1`, (658), z. B. das gespiegelte „NO PARKING“ aus (657)) im Bild nachprüfen.
+- **Nachprüfung:** `HH_MIRROR_CENSUS=1` in S36_FA: 14 gespiegelte INMA (Acura LOD2/3, Audi, `truck_yellow_12`, Mautpfosten, Büsche). `truck_yellow_12` (6593/−10390, Bild von 7500/−11000 Kurs 1,57): alt offener Auflieger (Innenseite), neu geschlossen.
+- **Offen:** das gespiegelte „NO PARKING“ aus (657) in seinem Level im Bild nachprüfen.

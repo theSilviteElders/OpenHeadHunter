@@ -844,13 +844,25 @@ static int bike_car_hit(GameObject *player, const GameObject *bike, const float 
                 if (ob->aob_model && ob->aob_model->hull_count > 0) { nh++; if (ob->flags & OBJ_FLAG_VISIBLE) nv++; }
             }
             fprintf(stderr, "[bike_car] Nachbarn in 1500 mit Huelle %d (sichtbar %d); Verkehrsobjekte %d, naechstes %.0f\n", nh, nv, ntr, best);
+            {   int geist = 0, echt = 0;   /* (1621) ganze Szene: Huellen-Objekte sichtbar, aber nicht aktiv */
+                for (int i = 0; i < m->count; i++) { const GameObject *ob = m->slots[i];
+                    if (!ob || !ob->aob_model || ob->aob_model->hull_count <= 0 || !(ob->flags & OBJ_FLAG_VISIBLE)) continue;
+                    if (ob->flags & OBJ_FLAG_ACTIVE) echt++; else { geist++; static int pr; if (pr++ < 12) fprintf(stderr, "[bike_car]   Geist %d '%s' (%.0f %.0f %.0f)\n", i, ob->name, ob->pos[0], ob->pos[1], ob->pos[2]); } }
+                fprintf(stderr, "[bike_car] Szene: %d Huellenobjekte aktiv+sichtbar, %d sichtbar aber NICHT aktiv (ungezeichnet)\n", echt, geist);
+            }
         }
     }
     for (int i = 0; i < m->count; i++) {
         const GameObject *ob = m->slots[i];
-        /* FUN_8c040820 tests byte 3 (present), not "active": traffic cars are
-         * driven by traffic.c and carry VISIBLE only */
+        /* FUN_8c040820 tests byte 3 (present).  (1621) In the port that is
+         * ACTIVE as well: traffic.c parks despawned and type-swapped cars by
+         * clearing ACTIVE only (VISIBLE stays), and obj_render skips them --
+         * their hulls stayed on the road as invisible walls (the rider's
+         * seven one-frame stops at 105..184 km/h).  HH_BIKE_CARS_ACTIVE=0 = alt. */
+        static int need_act = -1;
+        if (need_act < 0) { const char *e = getenv("HH_BIKE_CARS_ACTIVE"); need_act = !(e && e[0] == '0'); }
         if (!ob || ob == player || ob == bike || !(ob->flags & OBJ_FLAG_VISIBLE)) continue;
+        if (need_act && !(ob->flags & OBJ_FLAG_ACTIVE)) continue;
         const AOBModel *md = ob->aob_model;
         if (!md || md->hull_count <= 0) continue;
         float dx = ob->pos[0] - tg[0], dy = ob->pos[1] - tg[1], dz = ob->pos[2] - tg[2];
@@ -880,7 +892,29 @@ static int bike_car_hit(GameObject *player, const GameObject *bike, const float 
             if (!actv_resolve(&h, tg, recs, n, res)) { out[0] = tg[0]; out[1] = tg[1]; out[2] = tg[2]; return 2; }   /* stuck: hold */
             out[0] = res[0]; out[1] = res[1]; out[2] = res[2];
             if (getenv("HH_BIKE_COL_TRACE"))
-                fprintf(stderr, "[bike_car] Objekt %d Huelle %d: %d Dreiecke, (%.0f %.0f) -> (%.0f %.0f)\n", i, hh, n, tg[0], tg[2], res[0], res[2]);
+                {   static int once2; if (!once2++) {   /* (1621) teilen sich Verkehrsautos das Modell? */
+                        const ObjectManager *mm = objman_get_global(); int same = 0;
+                        for (int q = 0; q < mm->count; q++) if (mm->slots[q] && mm->slots[q] != ob && mm->slots[q]->aob_model == ob->aob_model) {
+                            same++; fprintf(stderr, "[bike_car]   teilt Modell: %d '%s' pos (%.0f %.0f %.0f) Flaggen %#x\n", q, mm->slots[q]->name,
+                                            mm->slots[q]->pos[0], mm->slots[q]->pos[1], mm->slots[q]->pos[2], (unsigned)mm->slots[q]->flags); }
+                        fprintf(stderr, "[bike_car] %d weitere Objekte teilen das Modell; Knoten 0 Welt (%.0f %.0f %.0f)\n", same,
+                                ob->aob_model->nodes[0].world_matrix[3], ob->aob_model->nodes[0].world_matrix[7], ob->aob_model->nodes[0].world_matrix[11]);
+                    } }
+                {   static int once; if (!once++) {
+                        float lo[3] = {1e9f,1e9f,1e9f}, hi[3] = {-1e9f,-1e9f,-1e9f}, hl[3] = {1e9f,1e9f,1e9f}, hh2[3] = {-1e9f,-1e9f,-1e9f};
+                        for (int si = 0; si < md->surface_count; si++)
+                        for (int ix = md->surf_idx_start[si]; ix < md->surf_idx_start[si] + md->surf_idx_count[si] && ix < md->index_count; ix++) {
+                            int q = md->indices[ix]; if (q < 0 || q >= md->vertex_count) continue;
+                            float w[3]; float v0[3] = { md->vertices[q].x, md->vertices[q].y, md->vertices[q].z };
+                            int sl = md->vert_owner_bone[q] >= 0 ? md->vert_owner_bone[q] : md->surf_bone[si];
+                            obj_slot_point_world(ob, sl, v0, w); for (int a = 0; a < 3; a++) { if (w[a] < lo[a]) lo[a] = w[a]; if (w[a] > hi[a]) hi[a] = w[a]; } }
+                        for (int v = 0; v < md->hulls[hh].nvert; v++) { float w[3]; obj_hull_point_world(ob, hh, md->hull_verts[md->hulls[hh].vert0 + v], w);
+                            for (int a = 0; a < 3; a++) { if (w[a] < hl[a]) hl[a] = w[a]; if (w[a] > hh2[a]) hh2[a] = w[a]; } }
+                        fprintf(stderr, "[bike_car] Modell (ueber Knotenkette) x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f | Huelle x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f | Knoten %d\n",
+                                lo[0],hi[0],lo[1],hi[1],lo[2],hi[2], hl[0],hh2[0],hl[1],hh2[1],hl[2],hh2[2], md->node_count);
+                    } }
+                fprintf(stderr, "[bike_car] Objekt %d '%s' Huelle %d (Knoten %d): %d Dreiecke, (%.0f %.0f) -> (%.0f %.0f) Motorrad y %.0f; Auto pos (%.0f %.0f %.0f) gier %.2f, Huellmitte (%.0f %.0f %.0f), Flaggen %#x render_mode %d draw_type %d skala %.2f\n",
+                        i, ob->name, hh, md->hulls[hh].node, n, tg[0], tg[2], res[0], res[2], tg[1], ob->pos[0], ob->pos[1], ob->pos[2], ob->rot[1], c[0], c[1], c[2], (unsigned)ob->flags, (int)ob->render_mode, (int)ob->draw_type, ob->scale);
             return 1;
         }
     }
@@ -1547,15 +1581,27 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (frame >= 400 && !(test == 4 && frame >= 520) && !getenv("HH_BIKE_HOLD")) throttle = 1.0f;   /* =4: coast after 520; HH_BIKE_HOLD: stehen */
             steer = 0.0f;
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
-            if (test == 11 && frame == 400) {   /* (1617) frontal auf Verkehrsauto 0 */
+            if (test == 11 && frame == (getenv("HH_BIKE_TEST_FRAME") ? atoi(getenv("HH_BIKE_TEST_FRAME")) : 400)) {   /* (1617) frontal auf Verkehrsauto 0 */
                 GameObject *car = traffic_object(0);
                 if (car) {
                     float fx, fz; obj_forward_from_yaw(car->rot[1], &fx, &fz);
                     player->pos[0] = car->pos[0] + fx * 800.0f; player->pos[2] = car->pos[2] + fz * 800.0f;
+                    if (getenv("HH_BIKE_TEST_SIDE")) { player->pos[0] = car->pos[0] - fz * 900.0f; player->pos[2] = car->pos[2] + fx * 900.0f; }
                     player->pos[1] = car->pos[1];
                     player->rot[1] = obj_yaw_for_direction(car->pos[0] - player->pos[0], car->pos[2] - player->pos[2]);
                     fprintf(stderr, "[bike_car] Test: Motorrad (%.0f %.0f) vor Auto (%.0f %.0f)\n", player->pos[0], player->pos[2], car->pos[0], car->pos[2]);
                 }
+            }
+            if (test == 12 && frame == (getenv("HH_BIKE_TEST_FRAME") ? atoi(getenv("HH_BIKE_TEST_FRAME")) : 400)) {
+                /* (1621) vor den ersten Geist (Huelle, sichtbar, NICHT aktiv, abseits des Ursprungs) */
+                const ObjectManager *mm = objman_get_global();
+                for (int q = 0; q < mm->count; q++) { const GameObject *g = mm->slots[q];
+                    if (!g || !g->aob_model || g->aob_model->hull_count <= 0 || !(g->flags & OBJ_FLAG_VISIBLE) || (g->flags & OBJ_FLAG_ACTIVE)) continue;
+                    if (fabsf(g->pos[0]) + fabsf(g->pos[2]) < 1.0f) continue;
+                    player->pos[0] = g->pos[0] + 700.0f; player->pos[1] = g->pos[1]; player->pos[2] = g->pos[2];
+                    player->rot[1] = obj_yaw_for_direction(-1.0f, 0.0f);
+                    fprintf(stderr, "[bike_car] Test 12: vor Geist %d '%s' (%.0f %.0f %.0f)\n", q, g->name, g->pos[0], g->pos[1], g->pos[2]);
+                    break; }
             }
             if (test == 2 && frame >= 400 && frame < 456) steer = 1.0f;
             {   /* (1423) HH_BIKE_STEER_AT="<bild>:<bilder>:<wert>" -- lenken im Test */

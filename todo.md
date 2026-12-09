@@ -77437,3 +77437,28 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Ergebnis:** Van weiß und deckend; die bisher blau/falsch gefärbten Autos tragen ihre Lacktexturen.
 - **Prüfung:** refshots 11/11 pixelgleich zu (1619) (betrifft nur Level mit Zusatzarchiv-Texturen); Regression 11/15/27 err=0.
 - **Offen:** Räder einzelner Autos sitzen schief bzw. stehen über (Abgleich mit dem Flycast-Bild des goldenen Acura).
+
+## (1621) Motorrad hing an unsichtbaren Verkehrsautos: Kollision nur noch gegen GEZEICHNETE Autos
+
+- **Gemeldet:**
+  - Das Fahrverhalten ist nicht optimal, man „hängt im Nichts“.
+  - Port-Fahrt aufgezeichnet (`HH_BIKE_REC`, 71 s, S36_FA): sieben Stopps in EINEM Bild (184→0, 130→1, 147→1 km/h …), auf gerader, ebener Straße ohne Lenkeinschlag.
+  - Dieselbe Strecke headless ohne Verkehrskontakt: kein Stopp. Also keine Wand.
+- **Ursache:** `traffic.c` parkt verschwundene und typgetauschte Autos (1595), indem es nur `OBJ_FLAG_ACTIVE` löscht; VISIBLE bleibt.
+  - `obj_render` zeichnet nur ACTIVE.
+  - `bike_car_hit` (1617) prüfte nur VISIBLE.
+  - Gemessen (`HH_BIKE_COL_TRACE=2`, Zeile „Szene:“): **90 ungezeichnete Hüllenobjekte gegen 34 gezeichnete**, auf Straßen verteilt, z. B. ein Volvo bei (25894, −18280), etwa 150 neben dem Stopp der Fahrt bei (26046, −18374).
+- **Fix:** Der Nachbarfilter verlangt zusätzlich ACTIVE. Schalter `HH_BIKE_CARS_ACTIVE=0` = alt. Echte Autos treffen weiterhin (Testmodus 11, Flaggen 0x3).
+- **Diagnose:**
+  - Trefferzeile mit Name, Lage, Hüllmitte, Flaggen, Zeichenmodus.
+  - Einmalig Modell- gegen Hüllenausdehnung (deckungsgleich).
+  - Liste der Geister.
+  - `HH_BIKE_TEST_FRAME` (Bild für Test 11/12), `HH_BIKE_TEST_SIDE`.
+  - Neuer Testmodus 12: vor den ersten Geist.
+  - Weitere Diagnoseschalter: `HH_ENV_OFF=1` (Spiegelungsschicht aus), `HH_TEX_BIND_TRACE`.
+- **Achtung:** In den Testmodi 11/12 folgen Kamera und Darstellung dem Versetzen NICHT; Bilder daraus zeigen die alte Stelle. Nur die Zahlen gelten.
+- Regression 11/15/27 err=0.
+- **Offen:**
+  - Gefühlstest durch den Nutzer.
+  - Jacks Kurvenlage: Er lehnt sich falsch, im Original legt sich der Fahrer in die Kurve. Abgleich mit Flycast-Aufzeichnung (links/rechts angesagt) steht aus.
+  - Auspuff (`Pipe`, Knoten 18, ENVM): auch ohne Spiegelung schräg nach außen, im Original zeigt er nach hinten.

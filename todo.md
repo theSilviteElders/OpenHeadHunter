@@ -77377,7 +77377,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Mit `HH_BIKE_CARS=0`: Das Motorrad fährt durch und trifft erst mit 204 km/h eine Wand.
 - Diagnose: `HH_BIKE_COL_TRACE=1` druckt Kontakte, `=2` die Nachbarzählung. Regression 11/15/27: err=0.
 - **Offen:**
-  - Held zu Fuß gegen Verkehrsautos: `hero_body.c` filtert ebenfalls auf ACTIVE.
+  - ~~Held zu Fuß gegen Verkehrsautos~~ -- erledigt, siehe (1627).
   - Reagiert das Auto im ROM auf das Motorrad (Vordermann)?
   - Unsichtbares geparktes Auto mit Kollision (Nutzerbild, Parkplatz S36_FA).
 
@@ -77562,3 +77562,10 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Prüfung:** refshots alt/neu 11/11 pixelgleich (keine gespiegelten Requisiten in den Referenzszenen); Regression 11/15/27 err=0.
 - **Nachprüfung:** `HH_MIRROR_CENSUS=1` in S36_FA: 14 gespiegelte INMA (Acura LOD2/3, Audi, `truck_yellow_12`, Mautpfosten, Büsche). `truck_yellow_12` (6593/−10390, Bild von 7500/−11000 Kurs 1,57): alt offener Auflieger (Innenseite), neu geschlossen.
 - **Offen:** das gespiegelte „NO PARKING“ aus (657) in seinem Level im Bild nachprüfen.
+
+## (1627) Held zu Fuß gegen Verkehrsautos: geht bereits -- kein Code geändert
+
+- **Offener Punkt aus (1617):** `hero_body.c` (`dyn_hull_hit_mask`, `sw_hull_polys`) verlangt ACTIVE + VISIBLE; damals trugen Verkehrsautos nur VISIBLE.
+- **Seit (1621)** sind gezeichnete Verkehrsautos ACTIVE + VISIBLE (Flaggen 0x3); geparkte/getauschte nicht -- genau die Menge, gegen die auch das Motorrad prüft.
+- **Gemessen** (Probe, wieder entfernt; S36_FA, `HH_BIKE_TEST=11`): Hülle 0 des `Cars\Volvo.AOB` trägt die Flaggen 0x307, also das Heldenbit 0x100 und das Gegnerbit 0x200. Ein Heldenstrahl (`hero_dyn_hull_hit`) quer und längs durch das fahrende Auto trifft: t 0,369 / 0,391, in drei Bildern gleich.
+- **Nicht geprüft:** Verhalten in einem Level, in dem Jack zu Fuß neben Verkehr läuft (Ausweichen, Schaden durch Anfahren).

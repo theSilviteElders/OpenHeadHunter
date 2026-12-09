@@ -1369,6 +1369,22 @@ static void obj_render_opaque_skinned(GameObject *obj)
                 float det = m[0] * (m[5] * m[10] - m[6] * m[9])
                           - m[1] * (m[4] * m[10] - m[6] * m[8])
                           + m[2] * (m[4] * m[9]  - m[5] * m[8]);
+                /* (1625) a mirror inside the FILE's node chain (BikeJack's Pipe
+                 * and Windshield, nodes 19/20, det -1) is baked into the strip
+                 * winding by the exporter: flipping for it showed the pipe's
+                 * INSIDE.  Only the object's own hand counts -- det(world) /
+                 * det(node chain).  HH_CULL_NODE_MIRROR=1 = old (whole det). */
+                static int nm = -1;
+                if (nm < 0) { const char *e = getenv("HH_CULL_NODE_MIRROR"); nm = (e && e[0] == '1'); }
+                if (!nm && bni >= 0 && bni < model->node_count) {
+                    float chain = 1.0f; int guard = 0;
+                    for (int q = bni; q >= 0 && q < model->node_count && guard++ < 64; q = model->nodes[q].parent) {
+                        const float *l = model->nodes[q].local_matrix;
+                        float dl = l[0] * (l[5] * l[10] - l[6] * l[9]) - l[1] * (l[4] * l[10] - l[6] * l[8]) + l[2] * (l[4] * l[9] - l[5] * l[8]);
+                        if (dl < 0.0f) chain = -chain;
+                    }
+                    det *= chain;
+                }
                 kmySetStripCull(skin_cull >= 0 ? skin_cull : (det < 0.0f ? 1 : 2));
             }
             kmStartStrip(NULL, header);

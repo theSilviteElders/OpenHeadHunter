@@ -77584,3 +77584,21 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die ~1-s-Wheelies bei 60 km/h hat das Original genauso: 18 in 227 s, Nick 0,19–0,35.
   - Die Lagehöhe des Ports zeigt keinen Stoß: 1 in 1131 s, Original 18, meist Rampen.
   - Offen: Ort des Hüpfens vom Nutzer.
+
+## (1629) „Motorrad hüpft auf der Straße“: Fahrt auf der Bordsteinkante -- kein Kollisionsfehler; Bodenprofil-Sonde
+
+- **Gemeldet:** „manchmal hüpft das Bike aus unerklärlichen Gründen auf der Straße“.
+- **Nutzerfahrt** (`HH_BIKE_REC`, 1131 s): Die Lagehöhe zeigt praktisch keinen Stoß. Wheelies um 60 km/h wie im Original (18 in 227 s Flycast).
+- Auffällig waren Vorderradstöße (vy ±5) bei x ≈ −29200, z 4336..833.
+- **Nachgestellt:** `HH_BIKE_TEST=5:-29200:4600:0` (Vollgas nach −z). Bei 175–229 km/h an festen Stellen (z −7580, −10096, −19902, −25804): Vorderrad vy +5..+6, ein Bild später das Hinterrad, kurz beide in der Luft.
+- **Neue Sonde:**
+  - `HH_GROUND_PROFILE="x:z0:z1:schritt:y"` = Bodenhöhe entlang z (Radkugel 27,26 und r 1);
+  - `HH_GROUND_PROFILE_X="z:x0:x1:schritt:y"` = quer dazu.
+- **Befund:** Bei z −7600 Boden 300,98 für x ≤ −29225 (Straße), 315,8..316,0 für x ≥ −29200 (Gehweg). Eine 15 Einheiten hohe Kante läuft längs der Fahrtrichtung.
+  - Bild: Motorrad auf dem roten Bordstein (x −29200), bei x −29400 mitten auf der Straße.
+  - Die Fahrt lief genau auf dieser Kante, das Rad fängt immer wieder die Gehwegstufe.
+- **Ergebnis:** Physik und Kollision stimmen mit der Szene. Ob das Original auf der Kante ebenso hüpft, ist nicht gemessen; es läge an derselben Radprofilfunktion FUN_8c0f9058 (1306).
+- **Nebenfund, offen:** `ground_tri_world` rechnet Weltmatrix-Objekte spaltenweise (`x·M[0]+y·M[4]+z·M[8]`). Seit (1619) ist `world_matrix` transponiert (Zeichnen zeilenweise).
+  - Bei gedreht platzierten Bodenstücken (INMA/INOB mit Kollision) wären Boden und Bild dann gegeneinander gedreht.
+  - Hier nicht betroffen: Die Kante passt zum Bild. Prüfen, ob es Bodendreiecke aus gedrehten Weltmatrix-Objekten gibt.
+- Regression 11/15/27: err=0.

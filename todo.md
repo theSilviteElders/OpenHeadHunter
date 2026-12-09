@@ -77302,3 +77302,19 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - S36_BA: 25 Löschungen, 121 Blinktakte (Näherung: 145).
   - Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
 - (1613) Nachtrag: Die Vordermann-Fälle 116/112 aus (1606) verlangen jetzt das echte +0x50 (`c->off50 || o->off50`), nicht mehr die Annahme +0x50 = 1. Gemessen in S27_HQ_1 und S36_BA bitgleich mit vorher (kleinster Abstand 699/580, „nur ROM 0 / nur alt 0“); der Unterschied wird hier nie sichtbar. Regression 11/15/27: err=0.
+
+## (1614) Verkehr live im Original gemessen (Flycast, gemeinsam); Kategorietempo gilt schon VOR der Kreuzung
+
+- **Mitleser** `.claude/work/flycast_walk/trafrec.py` (`--probe` oder `<sekunden> <datei>`): Fahrzeugsätze 0x8c20599c + 0x128·i, Anzahl *0x8c2070c0. Spalten: Straße +0x78, Zielpunkt +0x7c, Kategorie +0x40, Spur/Ziel/Zähler +0x80/+0x64/+0x60, Kreuzung +0x84, v +0x38, Reise +0x3c, Blinker +0xf8/+0xfc, Warn +0x0c, Lampen +0x104 (Byte 6, rechts)/+0x100 (Byte 7, links)/+0x108 (Bremse), Lage +0x18/+0x20.
+  - Aufzeichnung: `.claude/work/flycast_walk/verkehr_20261209.txt`, Bild 1372..2040, 10 Fahrzeuge.
+- **Bestätigt:**
+  - **Warnblinker** gibt es im Original: F2 mit Zustand 3, noch 34 Takte, beide Seiten 85, Bremse 255, v 0.
+  - **Abbiegeblinker:** Kategorie 2 → Zustand 1, Kategorie 0 → Zustand 2 (F5/F7/F9), wie (1607).
+  - **Spurwechselblinker:** Zähler < 90 und Spur < Ziel → 1, Spur > Ziel → 2 (F2, F3), wie (1606).
+  - **Bremslicht:** 255 bei stehenden und bremsenden, 0 bei fahrenden Fahrzeugen, wie (1606).
+  - **Kreuzungsende:** Reise = f·Fahrerfaktor (F2 40,59 → 72,97; F4 40,59 → 59,13), wie (1610).
+- **Abweichung gefunden und gebaut:** Das Kategorietempo gilt im Original **schon vor** der Kreuzung (F4 59,13 → 40,59 in Bild 1452, Eintritt erst 1500; F3 in Bild 1495, Eintritt 1548).
+  - ROM 0x8c03c3fe..0x8c03c5b0: 2D-Abstand zum Zielpunkt ≤ 2000 (0x8c03c448) und Zielpunkt = letzter Punkt der Straße → +0x3c = +0xb8 = Kategorietempo der Ausfahrt.
+  - Port: in `traffic_tick` bei `point + 1 == n − 1` und Abstand zum letzten Punkt ≤ 2000. Schalter `HH_TRAFFIC_CRUISE_EARLY=0` = erst am Eintritt (1610). Die Abstandsspur zählt `Reisetempo vorab`.
+  - Gemessen, S36_BA: kleinster Abstand 732 (vorher 580), langsame Bilder 2910 (vorher 3048), Paarbilder < 150: 0. S27_HQ_1: 707 / 2600 / 0. Regression 11/15/27: err=0.
+- **Noch offen aus der Aufzeichnung:** F1, F5 und F6 haben konstant v 36,0 und würfeln etwa alle 7 Bilder Straße, Kategorie, Spur und Reise neu (Straßen 14/53). Vermutlich Plätze im Einsetzring, die keinen Ort finden. Mit dem Port-Ring (1590)–(1595) vergleichen.

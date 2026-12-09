@@ -1599,7 +1599,13 @@ static void lamps_tick(TrafficCar *c)
  * x > pi/2: (x - pi/2)/(pi/2) * (f_neu - 30) + 30, sonst 20 * x/(pi/2) + 10.
  * Kreuzungsende: f_neu * (1 + 0.5 rnd) (0x8c03c2f4..0x8c03c312).
  * HH_TRAFFIC_CRUISE=0 = alt. */
-static long s_cruise_jct, s_cruise_end;
+static long s_cruise_jct, s_cruise_end, s_cruise_early;
+static int cruise_early(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_CRUISE_EARLY"); on = !(e && e[0] == '0'); }
+    return on;
+}
 static int cruise_rom(void)
 {
     static int on = -1;
@@ -1696,8 +1702,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo Eintritt %ld / Ende %ld; Anrollsperre %ld, Notbremse %ld, Warnblinker %ld, +0x50-Loeschungen %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_jct, s_cruise_end, s_stop_hold, s_emerg, s_hazards, s_off50_clears);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo vorab %ld / Eintritt %ld / Ende %ld; Anrollsperre %ld, Notbremse %ld, Warnblinker %ld, +0x50-Loeschungen %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_early, s_cruise_jct, s_cruise_end, s_stop_hold, s_emerg, s_hazards, s_off50_clears);
         }
     }
 
@@ -1727,6 +1733,21 @@ void traffic_tick(float dt)
             len = sqrtf(dx * dx + dy * dy + dz * dz);
         } else {
             len = hh_dist2d(b, a);
+        }
+        if (cruise_rom() && cruise_early() && !c->in_jct && c->cat >= 0 && c->cat < 3) {
+            /* (1614) 0x8c03c3fe..0x8c03c5b0: Zielpunkt = letzter Punkt der
+             * Strasse und 2D-Abstand dorthin <= 2000 -> +0x3c = +0xb8 =
+             * Kategorietempo der gewaehlten Ausfahrt (live gemessen: F4 ~48
+             * Bilder vor dem Eintritt).  HH_TRAFFIC_CRUISE_EARLY=0 = erst am Eintritt. */
+            int n = g_roas.nodes[c->road].point_count;
+            if (n >= 2 && c->point + 1 == n - 1) {
+                float L[3]; road_point(c->road, n - 1, L);
+                if (hh_dist2d(c->pos, L) <= 2000.0f) {
+                    int nx = traffic_road_header_u16(c->road, 1 + c->cat);
+                    float v = cat_speed(c->road, nx);
+                    if (v > 0.0f) { float cr = v * (float)video_tick_rate(); if (c->cruise != cr) s_cruise_early++; c->cruise = cr; }
+                }
+            }
         }
         if (hazard_on()) for (int k = 0; k < s_frame_ticks; k++)   /* (1612) 0x8c03ae8c / 0x8c03db36 */
             if (c->hazard > 0 && --c->hazard == 0) c->blink = 0;

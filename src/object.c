@@ -1582,6 +1582,15 @@ static void obj_render_inner(GameObject *obj)
         mat[1]  = r[4];  mat[5]  = r[5];  mat[9]  = r[6];  mat[13] = r[7];
         mat[2]  = r[8];  mat[6]  = r[9];  mat[10] = r[10]; mat[14] = r[11];
         mat[15] = 1.0f;
+        /* (1626) placed props (INMA/INOB MATR): a MIRRORED placement keeps
+         * the strips' own winding -- the parked Audis of S36_FA (det -9..-11,
+         * template and instances alike) showed their inside (far wheels,
+         * bumper backs) under the (708) mirror rule; mode 2 = the car of the
+         * Flycast frame.  HH_WM_CULL_MIRROR=1 = old. */
+        extern int g_aob_cull_ignore_mirror;
+        static int wm_old = -1;
+        if (wm_old < 0) { const char *e = getenv("HH_WM_CULL_MIRROR"); wm_old = (e && e[0] == '1'); }
+        if (!wm_old) g_aob_cull_ignore_mirror = 1;
         switch (obj->draw_type) {
         case OBJ_DRAW_OPAQUE:
         case OBJ_DRAW_PUNCHTHROUGH:
@@ -1591,6 +1600,7 @@ static void obj_render_inner(GameObject *obj)
         default:
             break;
         }
+        g_aob_cull_ignore_mirror = 0;
         return;
     }
 

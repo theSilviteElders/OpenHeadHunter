@@ -77546,3 +77546,18 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Fix** (Skinned-Weg, object.c): det(Welt) mit dem Vorzeichen der Knotenkette (Produkt der det der local_matrix bis zur Wurzel) multiplizieren -- es zählt nur die Händigkeit der Objektlage. Schalter `HH_CULL_NODE_MIRROR=1` = alt.
 - Referenzbilder (`tools/refshots.py`, alt = `HH_CULL_NODE_MIRROR=1`): 9 von 11 pixelgleich; c1 und tunnel ändern sich nur am Auspuff (Außenseite mit Endkappe statt Innenseite).
 - Regression 11/15/27: err=0.
+
+## (1626) Geparkte Autos mit „schiefen, übergroßen Rädern“: gespiegelte MATR -- man sah das Wageninnere
+
+- **Gemeldet** (1619)/(1620): Räder einzelner Autos sitzen schief bzw. stehen über.
+- **Gesehen:** S36_FA, `HH_BIKE_TEST=5:22650:-46747:1.57:1` + `HH_BIKE_HOLD=1`, Bild 2300: der weiße `LOD1_car_audi` (22413/−46689) mit riesigen Rädern unter der Karosserie und herunterklappender Stoßstange.
+- **Ausgeschlossen:**
+  - LOD-Überlagerung: LOD2/3 ohne VISIBLE testweise ausgelassen, Bild unverändert. Nebenbefund: Die Zeichenschleife prüft OBJ_FLAG_VISIBLE nicht.
+  - Teilknoten: Das INMA-Modell hat 0 Knoten. Die Räder (Flächen 2/3, z −40..−2) liegen innerhalb der Karosserie (x −140..81, y ±47).
+- **Ursache:** Die Audi-MATR sind gespiegelt -- Vorlage `LOD1_car_audi04` (INMA) det −9,13, Instanzen und andere INMA det −9,1..−11,5; LOD2 desselben Autos nicht.
+  - `aob_cull_for_matrix` (708) schaltet bei det < 0 auf Modus 1. Gezeigt wurden die Rückseiten: Innenseiten der fernen Räder und der Stoßstange.
+  - `HH_STRIPCULL=0` und `=2` zeigen den richtigen Wagen (wie im Flycast-Bild `original_screenshots/Flycast-2026-12-09 11-32-43.png`).
+- Die Spiegelregel aus (708) war an Knochenmatrizen des Skinned-Wegs (S05_LAB) gewonnen und für Weltmatrix-Requisiten nie geprüft.
+- **Fix:** `obj_render` setzt für OBJ_FLAG_USE_WORLD_MATRIX-Objekte `g_aob_cull_ignore_mirror`; `aob_cull_for_matrix` liefert dann Modus 2. Schalter `HH_WM_CULL_MIRROR=1` = alt.
+- **Prüfung:** refshots alt/neu 11/11 pixelgleich (keine gespiegelten Requisiten in den Referenzszenen); Regression 11/15/27 err=0.
+- **Offen:** Die Gespiegelt-Liste (`HH_MIRROR_CENSUS=1`, (658), z. B. das gespiegelte „NO PARKING“ aus (657)) im Bild nachprüfen.

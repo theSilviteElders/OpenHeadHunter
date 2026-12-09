@@ -3317,6 +3317,7 @@ void aob_texa_pause(AOBModel *model)
  * screen winding, which a reflecting matrix (det < 0) flips -- so mode 1
  * there, mode 2 (the un-culled scene, pixel for pixel) otherwise. */
 int g_aob_billboard_nocull = 0;   /* (1618) set by obj_render around a 2DOB */
+int g_aob_cull_ignore_mirror = 0;   /* (1626) set by obj_render around a MATR prop */
 static int aob_cull_for_matrix(const float *m)
 {
     if (g_aob_billboard_nocull) return 0;
@@ -3333,6 +3334,7 @@ static int aob_cull_for_matrix(const float *m)
     float det = m[0] * (m[5] * m[10] - m[6] * m[9])
               - m[1] * (m[4] * m[10] - m[6] * m[8])
               + m[2] * (m[4] * m[9]  - m[5] * m[8]);
+    if (g_aob_cull_ignore_mirror) return 2;
     return det < 0.0f ? 1 : 2;
 }
 

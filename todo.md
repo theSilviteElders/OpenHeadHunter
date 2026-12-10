@@ -77697,3 +77697,22 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **(1629) bestätigt:** Auch im Original hüpft das Motorrad. Es bleibt bei der Deutung „Fahrt auf der Bordsteinkante“; kein Kollisionsfehler.
 - **Schilder:** Der Nutzer sieht in Flycast Schilder, die im Port fehlen bzw. abweichen. Das ist offen und wird als Nächstes eingegrenzt.
 - **Nachtrag Schilder:** Der Nutzer hat im Fenster (S36_FA, North District, Straße südlich von Wolfpack HQ) gegen Flycast verglichen. Das „NO PARKING“-Schild sieht im Port richtig aus. Der offene Punkt „gespiegeltes NO PARKING“ aus (657) ist damit **erledigt**; vermutlich hat ihn die Weltspiegelung (661) behoben.
+
+## (1635) Pausenmenü gegen Flycast, Teil 1: ADDI, ALPA, Lizenzkarte, Knotendrehung
+
+Grundlage sind die Nutzer-Screenshots (Flycast links, Port rechts). Gemessen wurde headless mit `HH_PM_START_AT=2400 HH_PAUSEMENU_TAB=2/3`.
+
+- **ADDI:** Der 2D-Zeichner des Menüs zeichnete jede Fläche mit `GL_ONE_MINUS_SRC_ALPHA`. Flächen mit ADDI-Tag (`surf_additive`) addieren aber, genau wie im 3D-Pfad (TSP-Bit 28, siehe aob_loader.c). Vorher deckten die schwarzen `BOTTOM_blue_*`-Bänder die Reiterbeschriftung (MAP/VM/ITEM/STAT) und den Platinen-Hintergrund zu, und `BG_Ring` lag deckend obenauf. Schalter `HH_PM_ADDI_OLD=1` = alt.
+- **ALPA:** Die Deckkraft je Fläche (`AOB_SURF_ALPHA`) wurde ignoriert. Gemessen: Beehive 178, Ring 21, TOP_frame 221, TOP_plate 86, BOTTOM_blue 127, info_line 221, info_plate 117. Platten sind jetzt durchscheinend, der Ring ist dezent wie im Original. Schalter `HH_PM_ALPA_OLD=1` = alt.
+- **Lizenzkarte:** Der STAT-Zeichner FUN_8c087d28 wählt bei 0x8c087db0 `STAT_license` (G_8c246124), wenn `_DAT_8c2e1a3c == 0` (Jack), sonst `STAT_license_angela` (G_8c246128). Der Port zeichnete beide übereinander, Angelas Karte obenauf. Jetzt entscheidet `asb_get_active_character()`. Schalter `HH_PM_LICENSE_OLD=1` = alt.
+- **Knotendrehung:** Der 2D-Zeichner nahm nur die Verschiebung der Knotenmatrix. `DATA_arrow_down` und `STAT_license` tragen als Wurzel aber `[-1 0 0 | 0 0 -1 | 0 -1 0]` statt `[1 0 0 | 0 0 -1 | 0 1 0]`, also eine Drehung um 180°. Folge: Die Abwärtspfeile zeigten nach oben, die Lizenzkarte stand auf dem Kopf. Jetzt läuft jede Ecke durch die Knotenkette bis zur Wurzel (`pm_node_xform`, v × L), Bildschirm = Welt-x/Welt-y. Bei gewöhnlicher Wurzel ist das genau die alte Rechnung. Schalter `HH_PM_NODE_ROT_OLD=1` = alt.
+- **Sonde** `HH_PM_WIDGET_DUMP=1`: Gibt je Widget einmal Name, Reiter, Bildschirmbox, Knotenmatrizen und je Fläche Textur, vram, argb, ADDI, ALPA und TEXA-Bildzahl aus.
+
+Regression 11/15/27 err=0. Die Änderungen wirken nur im Pausenmenü.
+
+Noch offen (Screenshot-Vergleich):
+- Die Welt ist ober- und unterhalb des Menüs sichtbar. Im Original ist dort Schwarz.
+- Das HUD (Waffe, „10' ∞“, Ortsname) wird im Menü weiter gezeichnet.
+- STAT zeichnet ~28 Widgets, der ROM-Zeichner nur ~8. Die Reitermaske lässt zu viel durch.
+- ITEM: Die Kreuze sitzen über jedem Feld, eine vierte Reihe kommt dazu, die Gegenstandssymbole fehlen.
+- STAT: Die 3D-Vorschau (Jack auf dem Motorrad) fehlt, auch mit `HH_REVERSED_Z=0`.

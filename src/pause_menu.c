@@ -1324,6 +1324,28 @@ static void pause_menu_draw(void)
         /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
          * fehlte hier -- `pause_menu_slide()` wurde gezaehlt und nie
          * gezeichnet, das Schieben war also unsichtbar. */
+        {   /* (1638) FUN_8c0854c0 0x8c08550c..0x8c08555e: ruht der Anker auf
+             * ITEM (G_8c14b73c == 0, G_8c14b730 == 2), schreibt das ROM zwei
+             * Tiefenmasken FUN_8c084cc0(x 53, b 169, y 99, h 79) und (53, 169,
+             * 357, 150) und zeichnet die Rastersymbole bei 0x8c085734 mit dem
+             * ISP-Vergleich "groesser": in DC-y 99..178 und 357..507 bleiben
+             * sie unsichtbar. Der Port liess Platz k=3 (y -147) unter dem
+             * Pfeil aus dem Rahmen ragen. Hier als Scherenrechteck DC-y
+             * 178..357 (die Spalten liegen ganz in x 53..222).
+             * HH_PM_ITEMCLIP_OLD=1 = alt. */
+            static int clip_old = -1;
+            if (clip_old < 0) { const char *e = getenv("HH_PM_ITEMCLIP_OLD"); clip_old = (e && e[0] == '1'); }
+            glDisable(GL_SCISSOR_TEST);
+            if (!clip_old && g_tab == PM_TAB_ITEM && g_anchor == 0.0f && g_anchor_hold == 0.0f
+                && (i == 66 || i == 67 || (i >= 70 && i <= 85))) {
+                float x0, y0, x1, y1, s0;
+                pause_menu_place_text(vw, vh, 53.0f, 178.0f, PM_ALIGN_L, 0.0f, &x0, &y0, &s0);
+                pause_menu_place_text(vw, vh, 222.0f, 357.0f, PM_ALIGN_L, 0.0f, &x1, &y1, &s0);
+                GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+                glEnable(GL_SCISSOR_TEST);
+                glScissor((GLint)x0, (GLint)(vp[3] - y1), (GLsizei)(x1 - x0), (GLsizei)(y1 - y0));
+            }
+        }
         float wx = k_widgets[i].pos[0];
         /* (1637) FUN_8c0866a4 0x8c086802/0x8c08680e setzt vor dem Zeichnen
          * jedes Bild G_8c244640.x = -279 (submenu_arrow_left, 87) und
@@ -1527,6 +1549,7 @@ static void pause_menu_draw(void)
     }
 
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);   /* (1635) nach ADDI zuruecksetzen */
+    glDisable(GL_SCISSOR_TEST);                          /* (1638) */
     if (g_tab == PM_TAB_MAP) pm_draw_map_plan(cx, cy, sc);   /* (1334) */
 
     /* Der Text zuletzt: er liegt auf den Widgets, nicht darunter. Noch

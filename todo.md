@@ -77676,3 +77676,17 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Regression 11/15/27: err=0.
   - Der Nutzer hat im Fenster getestet.
 - **Nebenmeldung offen:** Das Motorrad rollt im Stand von selbst vorwärts; der Nutzer musste zurücksetzen.
+
+## (1633) Motorrad rollt im Stand auf Gefälle von selbst -- ORIGINAL (Flycast bestätigt), kein Fehler
+
+- **Meldung (Nutzer, S36_FA):** Das Motorrad bewegt sich im Stand von selbst vorwärts, man muss zurücksetzen.
+- **Messung (Port, Parkplatz x −11700 z 11450, Gas/Bremse 0):**
+  - Der Boden fällt nach +z/+x um ~1 Einheit je 1400 ab.
+  - Das Motorrad beschleunigt auf 1–2 km/h und rollt bis 62 m (yaw 3,14), bis ein Anstieg es stoppt.
+  - Bei Nase oben (+0,03°) klingt Restschwung über ~100 Einheiten aus.
+- **ROM roh:**
+  - Tempo v += (Antrieb·carry − Luft − g·0,1·Nick·3,82)/Masse (0x8c0f7a74). Im Stand ist ausgekuppelt, der Rollwiderstand auf Asphalt ist 0 (0x8c0f5bd2).
+  - Kein Halten im Rückwärtskriechen (0x8c0f4d94..e78) und keine Totzone in der Positionsfortschreibung (0x8c0f5d72).
+  - satz+0x1b8 (0x8c2e1724) setzt das Tempo auf 0, gehört aber zum Absetzen und Freigeben (Schreiber 0x8c0b0f10 = 1, 0x8c0afb5e/0x8c0afb8c = 0), nicht zum Leerlauf.
+- **Gegenprobe:** Der Nutzer hat in Flycast bestätigt, dass das Original genauso rollt. Es gibt nichts zu ändern.
+- **Nebenbei:** Sonde `HH_SHOT_SERIES="<start>:<n>:<präfix>"` (game_main.c) nimmt n Folgebilder auf (Flackersuche in (1632)).

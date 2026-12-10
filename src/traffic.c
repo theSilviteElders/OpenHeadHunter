@@ -18,6 +18,7 @@
 #include "camera.h"
 #include "kamui2.h"
 #include "camera_script.h"   /* (1606) */
+#include "bike.h"   /* (1631) */
 
 /* Der DC-Satz ist 0x128 Byte breit und liegt in einem Feld, dessen Groesse
  * `API[103]`s Anzahl bestimmt. Der Korpus fordert hoechstens 10; 32 laesst
@@ -1159,6 +1160,46 @@ static int hazard_on(void)
     if (on < 0) { const char *e = getenv("HH_TRAFFIC_HAZARD"); on = !(e && e[0] == '0'); }
     return on;
 }
+/* (1631) Der SPIELER als Vordermann, ROM FUN_8c03ae0a 0x8c03c900..0x8c03cb88,
+ * VOR der Fahrzeugschleife (sie vergleicht dann gegen dieses Ergebnis):
+ *   H = Blickrichtung des eigenen Wagens (Objektmatrix 0x8c09ae84, negiert),
+ *   P = Lage des besessenen Objekts *0x8c25abac (0x8c09aeb2);
+ *   t = Projektion von P auf die Linie Wagen -> Wagen+H (FUN_8c097a9a);
+ *   0 <= t <= 3000, sonst kein Kandidat;
+ *   Querabstand |Wagen + t*H - P| (2D) < 200 + 0.5*Breite (0x8c14891c);
+ *   Luecke = t + Tabelle+0xc - Tabelle+0x10 - 100 (0x8c03cb4a..cb5e);
+ *   Tempo  = *0x8c2e1584 (Fahrzeugtempo, km/h) * d^2, d = Skalarprodukt der
+ *            beiden 2D-Blickrichtungen, < 0 -> 0 (0x8c03cae8..cb78).
+ * Die km/h-Zahl steht im ROM unmittelbar neben Wagentempi in Einheiten je
+ * Takt (100 km/h = 2778 cm/s ~ 93 Einheiten je 1/30 s); der Port fuehrt
+ * Wagentempi je Sekunde, also * Takt.  Zu Fuss ist das Fahrzeugtempo 0 --
+ * die Wagen halten vor Jack.  HH_TRAFFIC_PLAYER_LEAD=0 = alt (Spieler
+ * unsichtbar fuer den Verkehr). */
+static int player_lead(const TrafficCar *c, float *gap_out, float *v_out)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_PLAYER_LEAD"); on = !(e && e[0] == '0'); }
+    if (!on || !c->obj) return 0;
+    int ps = asb_get_player_slot();
+    const GameObject *p = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;
+    if (!p) return 0;
+    float fx, fz, px, pz;
+    obj_forward_from_yaw(c->obj->rot[1], &fx, &fz);
+    obj_forward_from_yaw(p->rot[1], &px, &pz);
+    float dx = p->pos[0] - c->pos[0], dz = p->pos[2] - c->pos[2];
+    float t = dx * fx + dz * fz;
+    if (t < 0.0f || t > 3000.0f) return 0;
+    float qx = c->pos[0] + t * fx - p->pos[0], qz = c->pos[2] + t * fz - p->pos[2];
+    int cs = (c->slot >= 0 && c->slot < 17) ? c->slot : 0;
+    if (!(sqrtf(qx * qx + qz * qz) < 200.0f + 0.5f * s_veh_width[cs])) return 0;
+    float d = fx * px + fz * pz;
+    if (d < 0.0f) d = 0.0f;
+    float kmh = bike_active() ? bike_speed() * 0.036f : 0.0f;
+    *gap_out = t + s_veh_front[cs] - s_veh_len[cs] - 100.0f;
+    *v_out = kmh * d * d * (float)video_tick_rate();
+    return 1;
+}
+
 static void traffic_follow(float dt)
 {
     static int on = -1;
@@ -1176,10 +1217,19 @@ static void traffic_follow(float dt)
         if (c->cruise <= 0.0f) c->cruise = c->speed;
         float prog = (float)c->point + c->t, best = 1e10f, vlead = 0.0f;
         int lead = -1;   /* (1612) Platz 80 */
+        int lead_player = 0;   /* (1631) Stapel+0x6c == 0 */
         float vpre = c->speed;   /* (1612) Platz 32 vor dem Takt */
         float li = (c->slot >= 0 && c->slot < 17) ? s_veh_len[c->slot] : 500.0f;
         static int boxr = -1;
         if (boxr < 0) { const char *e = getenv("HH_TRAFFIC_BOX"); boxr = !(e && e[0] == '0'); }
+        {   /* (1631) erst der Spieler, dann die Wagen */
+            float g, v;
+            if (player_lead(c, &g, &v) && g < best) { best = g; vlead = v; lead = -1; lead_player = 1;
+                static int pt = -1; if (pt < 0) pt = getenv("HH_TRAFFIC_PLAYER_TRACE") != NULL;
+                if (pt && kmyGetFrameCount() % 30 == 0)
+                    fprintf(stderr, "[spielerlead] Bild %u: #%d Luecke %.0f v_lead %.0f eigenes %.0f Reise %.0f Wagen %.1f %.1f\n",
+                            kmyGetFrameCount(), i, (double)g, (double)v, (double)c->speed, (double)c->cruise, (double)c->pos[0], (double)c->pos[2]); }
+        }
         if (boxr) {   /* (1238) ROM candidate cases 0x8c03cde0..0x8c03cf32 + box gap */
             for (int j = 0; j < s_count; j++) {
                 TrafficCar *o = &s_cars[j];
@@ -1196,7 +1246,7 @@ static void traffic_follow(float dt)
                             kmyGetFrameCount(), i, c->road, c->in_jct, c->old_road, j, o->road, o->in_jct, o->old_road,
                             (double)o->pos[0], (double)o->pos[2], (double)o->speed, hit2 ? "TREFFER" : "frei", hit2 ? (double)g : 0.0, hit2 ? (double)v : 0.0);
                 }
-                if (car_box_gap(c, o, &g, &v) && g < best) { best = g; vlead = v; lead = j;
+                if (car_box_gap(c, o, &g, &v) && g < best) { best = g; vlead = v; lead = j; lead_player = 0;
                     static long nk[4]; static int said_k = 0; static const char *bt = (const char *)1;
                     if (bt == (const char *)1) bt = getenv("HH_TRAFFIC_BOX_TRACE");
                     if (bt) { int k = !o->in_jct ? 0 : (!c->in_jct ? (o->old_road != c->road ? 1 : 2) : (o->old_road != c->old_road ? 3 : 2));
@@ -1234,7 +1284,7 @@ static void traffic_follow(float dt)
             }
             float lj = (o->slot >= 0 && o->slot < 17) ? s_veh_len[o->slot] : 500.0f;
             float gap = hh_dist2d(o->pos, c->pos) - 0.5f * (li + lj);
-            if (gap < best) { best = gap; vlead = o->speed; lead = j; }
+            if (gap < best) { best = gap; vlead = o->speed; lead = j; lead_player = 0; }
         }
     have_leader:
         if (traffic_lights_on() && c->road >= 0 && c->road < g_roas.node_count) {   /* (1202) red light */
@@ -1265,7 +1315,10 @@ static void traffic_follow(float dt)
                  * Ziel UND +0x3c = erlaubt; danach der normale Temposchritt
                  * (0x8c03d93c..).  Die +0x3c-Absenkung haelt bis zur Kreuzung (1610). */
                 if (best < 250.0f && c->speed < 5.0f * rate && c->speed < vlead) { target = 0.0f; s_stop_hold++; }
-                if (best < 50.0f && c->speed > vlead) { c->speed = vlead; c->cruise = vlead; target = vlead; s_emerg++; }
+                /* (1631) nur hinter einem WAGEN: 0x8c03d898 fragt Stapel+0x6c, den
+                 * die Wagenfaelle auf 1 setzen (0x8c03d2a8, 0x8c03d5b4), der
+                 * Spielerfall auf 0 (0x8c03cb78). */
+                if (best < 50.0f && c->speed > vlead && !lead_player) { c->speed = vlead; c->cruise = vlead; target = vlead; s_emerg++; }
             } else
             if (best < 50.0f && c->speed > vlead) { c->speed = vlead; continue; }
         }

@@ -1614,7 +1614,8 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
                 GameObject *car = traffic_object(0);
                 if (car) {
                     float fx, fz; obj_forward_from_yaw(car->rot[1], &fx, &fz);
-                    player->pos[0] = car->pos[0] + fx * 800.0f; player->pos[2] = car->pos[2] + fz * 800.0f;
+                    float td = getenv("HH_BIKE_TEST_DIST") ? (float)atof(getenv("HH_BIKE_TEST_DIST")) : 800.0f;   /* (1631) */
+                    player->pos[0] = car->pos[0] + fx * td; player->pos[2] = car->pos[2] + fz * td;
                     if (getenv("HH_BIKE_TEST_SIDE")) { player->pos[0] = car->pos[0] - fz * 900.0f; player->pos[2] = car->pos[2] + fx * 900.0f; }
                     player->pos[1] = car->pos[1];
                     player->rot[1] = obj_yaw_for_direction(car->pos[0] - player->pos[0], car->pos[2] - player->pos[2]);

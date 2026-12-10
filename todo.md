@@ -77619,3 +77619,27 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Fix:** `asw_wm_rowvec()` (asw_loader.c/.h) gibt die v×M-Form zurück: transponiert zurück, solange `HH_MATR_T` aktiv ist. Eingesetzt an den drei Stellen. Schalter `HH_WM_ROWVEC=0` = alt.
 - **Zählung** `HH_WM_CENSUS=1` (beim ersten Bodenzugriff), Levels 11/12/14/15/16/27/32/47/52/62: jeweils **0** Bodendreiecke aus Weltmatrix-Objekten, **0** Partikelbesitzer mit Weltmatrix. Kein Bildunterschied zu erwarten. Die Korrektur verhindert den Fehler, sobald ein Level solche Objekte hat.
 - Regression 11/15/27: err=0.
+
+## (1631) Verkehr bremst vor dem Spieler: das besessene Objekt ist ein Vordermann (ROM FUN_8c03ae0a 0x8c03c900..0x8c03cb88)
+
+- **Frage aus (1617):** Reagieren Verkehrsautos auf das Motorrad? Ja. Der Verkehrstakt prüft **vor** der Wagenschleife das besessene Objekt `*0x8c25abac` als Vordermann. Gelesen per Literalzählung: zweimal 0x8c25abac, einmal das Fahrzeugtempo 0x8c2e1584.
+- **Regel, roh gelesen:**
+  - t = Projektion der Spielerlage auf die Blickrichtung des Wagens (FUN_8c097a9a), gültig bei 0 ≤ t ≤ 3000.
+  - Querabstand < 200 + 0,5·Breite (0x8c14891c).
+  - Lücke = t + Tabelle+0xc − Tabelle+0x10 − 100.
+  - Vordermann-Tempo = `*0x8c2e1584` (km/h) · d², d = Skalarprodukt der Blickrichtungen, < 0 → 0.
+  - Die Wagenfälle vergleichen danach gegen dieses Ergebnis.
+- **Notbremse nur hinter Wagen:** Die Regel „Lücke < 50 → Tempo und Reisetempo +0x3c = Vordermann“ (0x8c03d898) fragt Stapel+0x6c ab. Die Wagenfälle setzen diese Flagge auf 1 (0x8c03d2a8, 0x8c03d5b4), der Spielerfall auf 0 (0x8c03cb78). Vor dem Spieler bleibt das Reisetempo erhalten, und der Wagen fährt wieder an, sobald der Weg frei ist.
+  - Erster Bau ohne diese Unterscheidung: Reisetempo 0, der Wagen stand für immer.
+- **Bau:**
+  - `player_lead()` in traffic.c, Schalter `HH_TRAFFIC_PLAYER_LEAD=0` = alt (der Spieler ist für den Verkehr unsichtbar).
+  - Sonde `HH_TRAFFIC_PLAYER_TRACE=1`.
+  - Testabstand `HH_BIKE_TEST_DIST` für `HH_BIKE_TEST=11`.
+  - Port-Tempo = km/h · Takt. Im ROM steht die km/h-Zahl direkt neben Wagentempi je Takt; 100 km/h ≈ 93 Einheiten je 1/30 s.
+  - Zu Fuß ist das Fahrzeugtempo 0, die Wagen halten also auch vor Jack.
+- **Messung** S36_FA, Motorrad steht 3500 vor Auto 0:
+  - Neu: Der Wagen bremst weich (1549 → 0 in ~18 s Spielzeit), hält mit Lücke ~180, 0 Kontakte, Reisetempo bleibt 1699.
+  - Alt: 340 Kontaktzeilen, der Wagen schiebt das Motorrad.
+  - Bei 800 Abstand reicht die ROM-Bremsrampe (Schritt 10 je Takt) nicht; der Wagen fährt auf. Das ist so im ROM angelegt.
+- Regression 11/15/27: err=0.
+- **Offen:** Live im Original prüfen (Flycast, gemeinsam), ob ein Wagen hinter dem stehenden Motorrad hält und danach wieder anfährt.

@@ -77552,7 +77552,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Gemeldet** (1619)/(1620): Räder einzelner Autos sitzen schief bzw. stehen über.
 - **Gesehen:** S36_FA, `HH_BIKE_TEST=5:22650:-46747:1.57:1` + `HH_BIKE_HOLD=1`, Bild 2300: der weiße `LOD1_car_audi` (22413/−46689) mit riesigen Rädern unter der Karosserie und herunterklappender Stoßstange.
 - **Ausgeschlossen:**
-  - LOD-Überlagerung: LOD2/3 ohne VISIBLE testweise ausgelassen, Bild unverändert. Nebenbefund: Die Zeichenschleife prüft OBJ_FLAG_VISIBLE nicht.
+  - LOD-Überlagerung: LOD2/3 ohne VISIBLE testweise ausgelassen, Bild unverändert. ~~Nebenbefund: Die Zeichenschleife prüft OBJ_FLAG_VISIBLE nicht.~~ Falsch -- `obj_render` prüft VISIBLE in der ersten Zeile; die Schleife selbst braucht es nicht (berichtigt in (1630)).
   - Teilknoten: Das INMA-Modell hat 0 Knoten. Die Räder (Flächen 2/3, z −40..−2) liegen innerhalb der Karosserie (x −140..81, y ±47).
 - **Ursache:** Die Audi-MATR sind gespiegelt -- Vorlage `LOD1_car_audi04` (INMA) det −9,13, Instanzen und andere INMA det −9,1..−11,5; LOD2 desselben Autos nicht.
   - `aob_cull_for_matrix` (708) schaltet bei det < 0 auf Modus 1. Gezeigt wurden die Rückseiten: Innenseiten der fernen Räder und der Stoßstange.

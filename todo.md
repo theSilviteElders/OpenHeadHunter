@@ -77696,3 +77696,4 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **(1631) bestätigt:** Im Original bleiben die Verkehrsautos vor dem stehenden Motorrad stehen und fahren wieder an, sobald es weg ist. Der Port verhält sich gleich.
 - **(1629) bestätigt:** Auch im Original hüpft das Motorrad. Es bleibt bei der Deutung „Fahrt auf der Bordsteinkante“; kein Kollisionsfehler.
 - **Schilder:** Der Nutzer sieht in Flycast Schilder, die im Port fehlen bzw. abweichen. Das ist offen und wird als Nächstes eingegrenzt.
+- **Nachtrag Schilder:** Der Nutzer hat im Fenster (S36_FA, North District, Straße südlich von Wolfpack HQ) gegen Flycast verglichen. Das „NO PARKING“-Schild sieht im Port richtig aus. Der offene Punkt „gespiegeltes NO PARKING“ aus (657) ist damit **erledigt**; vermutlich hat ihn die Weltspiegelung (661) behoben.

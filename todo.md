@@ -77602,3 +77602,20 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Bei gedreht platzierten Bodenstücken (INMA/INOB mit Kollision) wären Boden und Bild dann gegeneinander gedreht.
   - Hier nicht betroffen: Die Kante passt zum Bild. Zählung (Sonde, wieder entfernt): S36_FA hat 7603 Bodendreiecke, **0** aus Weltmatrix-Objekten -- der Nebenfund wirkt dort nicht. In anderen Leveln noch ungezählt.
 - Regression 11/15/27: err=0.
+
+## (1630) Weltmatrix-Leser in v×M-Form vereinheitlicht (Boden, Bodenauszug, Partikelbesitzer) -- vorsorglich, wirkt in 10 geprüften Levels nicht
+
+- **Anlass:** Nebenfund aus (1629). Seit (1619) liegt `world_matrix` transponiert vor (das Zeichnen rechnet zeilenweise: w = m[0]x + m[1]y + m[2]z).
+- **Leser, die weiter in v×M-Form (w = x·m[0] + y·m[4] + z·m[8]) rechneten:**
+  - `ground_tri_world` (Bodendreiecke, asw_loader.c);
+  - `ground_vert_dump` (`HH_GVERT_DUMP`, Prüfstand);
+  - `owner_matrix` (particle_fx.c, weiter mit `mul_3x4`).
+  Bei gedreht platzierten Weltmatrix-Objekten wären Boden bzw. Emitter gegen das Bild gedreht gewesen.
+- **Geprüft und in Ordnung** (zeilenweise wie das Zeichnen):
+  - `obj_local_to_world` (Hüllen über hull_world.c);
+  - shadow_volume.c;
+  - `asb_obj_forward_up`.
+  Knochen-/Knotenmatrizen (hull_world.c `node_point`, projectile.c `bone_point`) sind eine eigene Konvention.
+- **Fix:** `asw_wm_rowvec()` (asw_loader.c/.h) gibt die v×M-Form zurück: transponiert zurück, solange `HH_MATR_T` aktiv ist. Eingesetzt an den drei Stellen. Schalter `HH_WM_ROWVEC=0` = alt.
+- **Zählung** `HH_WM_CENSUS=1` (beim ersten Bodenzugriff), Levels 11/12/14/15/16/27/32/47/52/62: jeweils **0** Bodendreiecke aus Weltmatrix-Objekten, **0** Partikelbesitzer mit Weltmatrix. Kein Bildunterschied zu erwarten. Die Korrektur verhindert den Fehler, sobald ein Level solche Objekte hat.
+- Regression 11/15/27: err=0.

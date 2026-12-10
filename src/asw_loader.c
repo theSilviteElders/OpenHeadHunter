@@ -2286,11 +2286,31 @@ static void asw_lodo_add(int owner_reg, int ref_reg, int level)
     r->owner_obj = r->ref_obj = -1;
 }
 
-static void asw_matr_fix(float *m)   /* (1619) Probe: Drehteil transponieren */
+static int asw_matr_t_on(void)
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_MATR_T"); on = !(e && e[0] == '0'); }
-    if (!on) return;
+    return on;
+}
+/* (1630) An object's world_matrix in the v x M form the bone/node code uses
+ * (w = x*m[0] + y*m[4] + z*m[8] + m[3]).  Since (1619) world_matrix holds
+ * the MATR transposed for the renderer (rows: w = m[0]x + m[1]y + m[2]z),
+ * so readers in v x M form must transpose it back -- the ground triangles
+ * and the particle owner still read it as before (1619) and turned rotated
+ * placements the other way.  HH_WM_ROWVEC=0 = old (plain copy). */
+void asw_wm_rowvec(const float wm[12], float out[12])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WM_ROWVEC"); on = !(e && e[0] == '0'); }
+    memcpy(out, wm, sizeof(float) * 12);
+    if (!on || !asw_matr_t_on()) return;
+    out[1] = wm[4]; out[4] = wm[1];
+    out[2] = wm[8]; out[8] = wm[2];
+    out[6] = wm[9]; out[9] = wm[6];
+}
+static void asw_matr_fix(float *m)   /* (1619) Probe: Drehteil transponieren */
+{
+    if (!asw_matr_t_on()) return;
     float t;
     t = m[1]; m[1] = m[4]; m[4] = t;
     t = m[2]; m[2] = m[8]; m[8] = t;
@@ -2760,7 +2780,7 @@ static int ground_tri_world(const GbspGroundTri *t, float w[3][3])
         if (t->v[k] >= m->vertex_count) return 0;
         const AOBVertex *v = &m->vertices[t->v[k]];
         if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
-            const float *M = o->world_matrix;
+            float M[12]; asw_wm_rowvec(o->world_matrix, M);   /* (1630) */
             w[k][0] = v->x * M[0] + v->y * M[4] + v->z * M[8]  + M[3];
             w[k][1] = v->x * M[1] + v->y * M[5] + v->z * M[9]  + M[7];
             w[k][2] = v->x * M[2] + v->y * M[6] + v->z * M[10] + M[11];
@@ -2830,6 +2850,24 @@ static void ground_vert_dump(void)
     static int done = 0;
     if (done) return;
     done = 1;
+    if (getenv("HH_WM_CENSUS")) {   /* (1630) wo wirkt asw_wm_rowvec? */
+        int wm = 0, rot = 0, pem = 0, prot = 0;
+        for (int k = 0; k < g_ground_count; k++) {
+            const AswRegEntry *e = asw_registry_entry(g_ground_tris[k].obj_index);
+            const GameObject *o = (e && e->obj_index >= 0) ? objman_get(objman_get_global(), e->obj_index) : NULL;
+            if (!o || !(o->flags & OBJ_FLAG_USE_WORLD_MATRIX)) continue;
+            wm++; const float *M = o->world_matrix;
+            if (fabsf(M[1] - M[4]) > 1e-3f || fabsf(M[2] - M[8]) > 1e-3f || fabsf(M[6] - M[9]) > 1e-3f) rot++;
+        }
+        ObjectManager *om = objman_get_global();
+        for (int i = 0; om && i < om->count; i++) { const GameObject *o = om->slots[i];
+            if (!o || !(o->flags & OBJ_FLAG_USE_WORLD_MATRIX) || !o->aob_model || o->aob_model->emitter_count <= 0) continue;
+            pem++; const float *M = o->world_matrix;
+            if (fabsf(M[1] - M[4]) > 1e-3f || fabsf(M[2] - M[8]) > 1e-3f || fabsf(M[6] - M[9]) > 1e-3f) { prot++;
+                if (prot <= 5) fprintf(stderr, "[wm-census]   Partikelbesitzer '%s' (%d Emitter)\n", o->name, o->aob_model->emitter_count); } }
+        fprintf(stderr, "[wm-census] Boden: %d Dreiecke, %d aus Weltmatrix-Objekten, %d davon gedreht | Partikelbesitzer mit Weltmatrix: %d, %d gedreht\n",
+                g_ground_count, wm, rot, pem, prot);
+    }
     const char *dp = getenv("HH_GVERT_DUMP");
     FILE *df = dp ? fopen(dp, "w") : NULL;
     if (!df) return;
@@ -2846,7 +2884,7 @@ static void ground_vert_dump(void)
             /* world, the same transform as ground_tri_world() */
             const AOBVertex *v = &m->vertices[k]; float w[3];
             if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
-                const float *M = o->world_matrix;
+                float M[12]; asw_wm_rowvec(o->world_matrix, M);   /* (1630) */
                 w[0] = v->x * M[0] + v->y * M[4] + v->z * M[8]  + M[3];
                 w[1] = v->x * M[1] + v->y * M[5] + v->z * M[9]  + M[7];
                 w[2] = v->x * M[2] + v->y * M[6] + v->z * M[10] + M[11];

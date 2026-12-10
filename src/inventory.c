@@ -479,12 +479,20 @@ static int slot_id(int i)
     return g_slots[i].id;
 }
 
-/* An unusable id belongs to no ring. This is FUN_8c0ae260's gate: it walks
- * the same {id,count} bank and only takes an entry when the flag is set. */
+/* (1639) The rings take an entry by CATEGORY alone: FUN_8c083850 tests only
+ * record+0x08 (0x8c14dafc, 0x8c0838ca/0x8c0838ee/0x8c08395e) and never the
+ * usable flag +0x10. The availability gate that used to sit here is
+ * FUN_8c0ae260's -- the quick-select wheel, mode 5, which quick_select.c
+ * already models on its own. The pause menu's ITEM page relies on locked
+ * entries being in the ring: FUN_8c0854c0 draws them with the Cross overlay
+ * (0x8c0858c6), and using one is refused (pm_item_use, (837)).
+ * HH_INV_RING_AVAIL_OLD=1 = the old gate. */
 static int slot_cat(int i)
 {
+    static int avail_old = -1;
+    if (avail_old < 0) { const char *e = getenv("HH_INV_RING_AVAIL_OLD"); avail_old = (e && e[0] == '1'); }
     int id = slot_id(i);
-    if (!inventory_is_available(id)) return -1;
+    if (avail_old && !inventory_is_available(id)) return -1;
     return inventory_item_category(id);
 }
 

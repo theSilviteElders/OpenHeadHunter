@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "particle_fx.h"
+#include "asw_loader.h"
 #include "object.h"
 #include "asset_index.h"
 #include "ahf_manager.h"
@@ -177,7 +178,7 @@ static void node_local_chain(const AOBModel *m, int node, float out[12])
 
 static void owner_matrix(const GameObject *o, float m[12])
 {
-    if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) { memcpy(m, o->world_matrix, sizeof(float) * 12); return; }
+    if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) { asw_wm_rowvec(o->world_matrix, m); return; }   /* (1630) */
     const float sa = sinf(o->rot[0]), ca = cosf(o->rot[0]);
     const float sb = sinf(o->rot[1]), cb = cosf(o->rot[1]);
     const float sc = sinf(o->rot[2]), cc = cosf(o->rot[2]);

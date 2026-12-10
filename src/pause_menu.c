@@ -1224,9 +1224,16 @@ static void pause_menu_draw(void)
         int si;
         if (g_only_widget >= 0 && i != g_only_widget) continue;
         if (g_widget_model[i] < 0) continue;
-        if (i < (int)sizeof(k_widget_tabs) && k_widget_tabs[i]
-            && !(k_widget_tabs[i] & (1 << (int)g_tab)))
-            continue;                       /* 0x10 = no drawer at all (680) */
+        {   /* (1637) SELECT_frame[0]/SELECT_glow[0] (40/44, 0x8c2445e4/
+             * 0x8c2445f4) zeichnet auch FUN_8c087d28 (0x8c087d9c/0x8c087da6),
+             * die nur laeuft, wenn der STAT-Zeichner G_8c14da98 = 1 gesetzt
+             * hat. Die Maske (0x05) kennt nur MAP und ITEM: in STAT fehlte
+             * der Kasten um "Status". HH_PM_STATSEL_OLD=1 = alt. */
+            unsigned char tm = i < (int)sizeof(k_widget_tabs) ? k_widget_tabs[i] : 0;
+            if ((i == 40 || i == 44) && !getenv("HH_PM_STATSEL_OLD")) tm |= 0x08;
+            if (tm && !(tm & (1 << (int)g_tab)))
+                continue;                       /* 0x10 = no drawer at all (680) */
+        }
         /* (679) FUN_8c0866a4 draws by sub-page: the two DATA frames on
          * 0/1/3, savegame_frame/_bottom and ONE savegame_select (the
          * cursor row's) on the SAVE page. */
@@ -1317,7 +1324,16 @@ static void pause_menu_draw(void)
         /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
          * fehlte hier -- `pause_menu_slide()` wurde gezaehlt und nie
          * gezeichnet, das Schieben war also unsichtbar. */
-        ox = cx + (k_widgets[i].pos[0]
+        float wx = k_widgets[i].pos[0];
+        /* (1637) FUN_8c0866a4 0x8c086802/0x8c08680e setzt vor dem Zeichnen
+         * jedes Bild G_8c244640.x = -279 (submenu_arrow_left, 87) und
+         * G_8c24463c.x = 95 (submenu_arrow_right, 86). Die Tabelle traegt
+         * nur den Erzeugungswert 0: beide Pfeile lagen in der Mitte
+         * uebereinander, zwischen "Save" und "Options". HH_PM_SUBARROW_OLD=1
+         * = alt. */
+        if ((i == 86 || i == 87) && !getenv("HH_PM_SUBARROW_OLD"))
+            wx = i == 86 ? 95.0f : -279.0f;
+        ox = cx + (wx
                    + (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor)) * sc;
         oy = cy - k_widgets[i].pos[1] * sc;
 

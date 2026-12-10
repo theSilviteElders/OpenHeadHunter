@@ -77735,3 +77735,14 @@ Offen:
 - Platz k=3 (y −147) ragt unter dem ▼ aus dem Rahmen. Das ROM stellt vor der Schleife den ISP-Tiefenvergleich auf „größer“ (0x8c085734, 0x80000000); vermutlich verdecken damit früher gezeichnete Flächen die Zeile. Nicht nachgebaut.
 - Der Ring im Port lässt gesperrte Gegenstände aus (`slot_cat`, die Regel von FUN_8c0ae260). FUN_8c083850 prüft nur die Kategorie, und das ROM zeigt gesperrte Gegenstände mit Kreuz. Eine Änderung würde auch die Schnellwahl treffen und ist deshalb nicht umgesetzt.
 - Waffe und „10' ∞“ neben JACK WADE: FUN_8c07d808 zeichnet sie auch im Menü, sobald G_8c2e1bc0 ≠ 0 (gezogene Waffe). Im Flycast-Bild war die Waffe offenbar eingesteckt. Das ist Zustand, kein Fehler.
+
+## (1637) Pausenmenü, Teil 3: Unterreiter-Pfeile in DATA, „Status“-Kasten in STAT
+
+- **Unterreiter-Pfeile:** FUN_8c0866a4 setzt bei 0x8c086802/0x8c08680e jedes Bild vor dem Zeichnen G_8c244640.x = −279 (`submenu_arrow_left`, 87) und G_8c24463c.x = 95 (`submenu_arrow_right`, 86). Die Widgettabelle trägt nur den Erzeugungswert 0. Deshalb lagen beide Pfeile übereinander in der Mitte, zwischen „Save“ und „Options“, und sahen aus wie ein „▼“. Jetzt stehen sie wie im Original links neben „Database“ und rechts neben „Options“. Schalter `HH_PM_SUBARROW_OLD=1` = alt.
+- **„Status“-Kasten:** SELECT_frame[0] und SELECT_glow[0] (40/44, 0x8c2445e4/0x8c2445f4) zeichnet auch FUN_8c087d28 (0x8c087d9c/0x8c087da6). Diese Funktion läuft nur, wenn der STAT-Zeichner FUN_8c087998 G_8c14da98 = 1 gesetzt hat. Die Reitermaske (0x05) kannte nur MAP und ITEM, deshalb stand „Status“ ohne Kasten da. Schalter `HH_PM_STATSEL_OLD=1` = alt.
+
+Bildvergleich gegen die Flycast-Bilder (4:3-Ausschnitt): Aufbau, Reiterleiste, Rahmen, Platten, Lizenzkarte und Kopfzeilen stimmen. Die übrigen Unterschiede sind Zustand: Spielerposition auf der Karte, Punktestand 164/800 gegen 0/500, Lizenzstufe, gezogene Waffe neben JACK WADE.
+
+Regression 11/15/27 err=0.
+
+Offen: **Heldenvorschau in STAT** (FUN_8c087354, aus FUN_8c087998 bei 0x8c087b86). Das ROM zeichnet das echte Heldenobjekt G_8c2e1a38 im Menü: drehend (G_8c14da94 += 1° je Bild) bei (Anker − 170, −10, −40) mit eigener Pose (FUN_8c07f370/FUN_8c07ec14). Fährt der Held (G_8c2e1a34 == 0 und G_8c2e156c ≠ 0), zeichnet es Held und Motorrad G_8c2e1570 gemeinsam (Zweig 0x8c087688). Im Port fehlt das ganz. Es braucht gehäutetes Rendern zweier Spielobjekte mit eigener Kamera im Overlay.

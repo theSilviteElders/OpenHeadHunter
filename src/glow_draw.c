@@ -6,6 +6,7 @@
 #include "asset_index.h"
 
 #include <GL/gl.h>
+#include "kamui2.h"   /* (1632) kmyPolygonOffset */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,7 +166,7 @@ void glow_draw(void)
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-1.0f, -2.0f);
+    kmyPolygonOffset(-1.0f, -2.0f);
 
     unsigned col = glow_pool_color();             /* 0x80ffffff, goggles 0x8000ff00 */
     float cr = ((col >> 16) & 0xff) / 255.0f, cg = ((col >> 8) & 0xff) / 255.0f, cb = (col & 0xff) / 255.0f;

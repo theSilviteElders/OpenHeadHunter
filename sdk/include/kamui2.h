@@ -176,6 +176,16 @@ void kmyShadowVolumeTri(const float a[3], const float b[3], const float c[3]);
 void kmyShadowVolumeEnd(void);
 int  kmyShadowVolumesDrawn(void);
 int  kmyShadowVolumesAvailable(void);   /* Stencilpuffer da? */
+/* (1632) Reversed-Z: Szene in einem FBO mit 32-Bit-Float-Tiefe, glClipControl
+ * ZERO_TO_ONE, Nahebene = Tiefe 1 (DC: 1/w als float). HH_REVERSED_Z=0 = alt.
+ * Wer selbst Tiefenvergleiche oder Polygonversatz setzt, geht ueber diese
+ * Helfer: kmyDepthFn tauscht LESS<->GREATER, LEQUAL<->GEQUAL; kmyPolygonOffset
+ * dreht das Vorzeichen; kmyDepthClassic(1) schaltet fuer eigene glOrtho-/
+ * glFrustum-Abschnitte auf die alte Tiefenkonvention (Clear 1, -1..1). */
+int          kmyReversedZ(void);
+unsigned int kmyDepthFn(unsigned int gl_func);
+void         kmyPolygonOffset(float factor, float units);
+void         kmyDepthClassic(int on);
 /* _kmSetCheapShadowMode: Intensitaet 0..255 und ein/aus (API[153]). */
 void kmySetShadowIntensity(int value, int enabled);
 /* API[51]: folgende Streifen empfangen keinen Schatten (Oberflaechenbit 0x20). */

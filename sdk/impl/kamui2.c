@@ -639,6 +639,148 @@ void kmySetInitialWindowSize(int w, int h)
     if (h >= 240) init_h = h;
 }
 
+/* ── (1632) Reversed-Z ──────────────────────────────────────────────────
+ *
+ * Die DC speichert je Pixel 1/w als 32-Bit-Float (PowerVR ISP). Der Port
+ * zeichnete in den Standard-Framebuffer mit 24 Bit Festkomma-Tiefe und
+ * Nahebene 1,0: in 2000 Einheiten Abstand loest das nur ~0,24 Einheiten auf.
+ * Flaechen, die die Modelle bewusst knapp voreinander legen, kaempften
+ * darum, sobald sich die Kamera bewegte -- die Radscheiben der Vans (1,17
+ * auseinander), das `carshadow`-Quad unter jedem Auto, Graffiti an Waenden.
+ *
+ * Nachbildung: Szene in ein FBO mit GL_DEPTH32F_STENCIL8, glClipControl
+ * (LOWER_LEFT, ZERO_TO_ONE), Perspektive bildet Nah -> 1, Fern -> 0
+ * (sh4math.c, Tiefe = A + B/w), Clear 0, Vergleich GEQUAL. Vor dem Tausch
+ * wird die Farbe ins Fenster kopiert. HH_REVERSED_Z=0 = alt. */
+#ifndef GL_ZERO_TO_ONE
+#define GL_ZERO_TO_ONE 0x935F
+#endif
+#ifndef GL_NEGATIVE_ONE_TO_ONE
+#define GL_NEGATIVE_ONE_TO_ONE 0x935E
+#endif
+extern int g_mat4_reversed_z;
+static int    g_rz = 0;        /* Reversed-Z-Konvention aktiv */
+static int    g_fbo_on = 0;    /* Szene laeuft im FBO */
+static GLuint g_scene_fbo = 0, g_scene_color = 0, g_scene_depth = 0;
+static int    g_scene_w = 0, g_scene_h = 0;
+typedef void   (*RzGenFn)(GLsizei, GLuint *);
+typedef void   (*RzBindFn)(GLenum, GLuint);
+typedef void   (*RzRbStoreFn)(GLenum, GLenum, GLsizei, GLsizei);
+typedef void   (*RzFbRbFn)(GLenum, GLenum, GLenum, GLuint);
+typedef void   (*RzBlitFn)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+typedef GLenum (*RzStatFn)(GLenum);
+typedef void   (*RzClipFn)(GLenum, GLenum);
+static RzGenFn rz_genfb, rz_genrb; static RzBindFn rz_bindfb, rz_bindrb;
+static RzRbStoreFn rz_rbstore; static RzFbRbFn rz_fbrb; static RzBlitFn rz_blit;
+static RzStatFn rz_stat; static RzClipFn rz_clip;
+#define RZ_FB (g_fbo_on ? g_scene_fbo : 0)   /* Ziel statt Fenster-Framebuffer 0 */
+
+int kmyReversedZ(void) { return g_rz; }
+
+unsigned int kmyDepthFn(unsigned int f)
+{
+    if (!g_rz) return f;
+    switch (f) {
+    case GL_LESS:    return GL_GREATER;
+    case GL_LEQUAL:  return GL_GEQUAL;
+    case GL_GREATER: return GL_LESS;
+    case GL_GEQUAL:  return GL_LEQUAL;
+    default:         return f;
+    }
+}
+
+/* Zur Kamera hin heisst bei Reversed-Z groessere Tiefe: Vorzeichen drehen. */
+void kmyPolygonOffset(float factor, float units)
+{
+    glPolygonOffset(g_rz ? -factor : factor, g_rz ? -units : units);
+}
+
+void kmyDepthClassic(int on)
+{
+    if (!g_rz) return;
+    rz_clip(GL_LOWER_LEFT, on ? GL_NEGATIVE_ONE_TO_ONE : GL_ZERO_TO_ONE);
+    glClearDepth(on ? 1.0 : 0.0);
+}
+
+/* FBO an die Zeichenflaeche anpassen und binden. */
+static int rz_scene_bind(void)
+{
+    int w = 0, h = 0;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+    if (w <= 0 || h <= 0) return 0;
+    if (!g_scene_fbo || w != g_scene_w || h != g_scene_h) {
+        if (!g_scene_fbo) { rz_genfb(1, &g_scene_fbo); rz_genrb(1, &g_scene_color); rz_genrb(1, &g_scene_depth); }
+        rz_bindrb(GL_RENDERBUFFER, g_scene_color);
+        rz_rbstore(GL_RENDERBUFFER, GL_RGBA8, w, h);
+        rz_bindrb(GL_RENDERBUFFER, g_scene_depth);
+        rz_rbstore(GL_RENDERBUFFER, GL_DEPTH32F_STENCIL8, w, h);
+        rz_bindrb(GL_RENDERBUFFER, 0);
+        rz_bindfb(GL_FRAMEBUFFER, g_scene_fbo);
+        rz_fbrb(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, g_scene_color);
+        rz_fbrb(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g_scene_depth);
+        GLenum st = rz_stat(GL_FRAMEBUFFER);
+        if (st != GL_FRAMEBUFFER_COMPLETE) {
+            fprintf(stderr, "[kamui2] (1632) Szenen-FBO unvollstaendig (0x%x)\n", st);
+            rz_bindfb(GL_FRAMEBUFFER, 0);
+            return 0;
+        }
+        g_scene_w = w; g_scene_h = h;
+    }
+    rz_bindfb(GL_FRAMEBUFFER, g_scene_fbo);
+    return 1;
+}
+
+static void rz_init(void)
+{
+    const char *e = getenv("HH_REVERSED_Z");
+    if (e && e[0] == '0') { fprintf(stderr, "[kamui2] (1632) Reversed-Z aus (HH_REVERSED_Z=0)\n"); return; }
+    rz_genfb   = (RzGenFn)SDL_GL_GetProcAddress("glGenFramebuffers");
+    rz_genrb   = (RzGenFn)SDL_GL_GetProcAddress("glGenRenderbuffers");
+    rz_bindfb  = (RzBindFn)SDL_GL_GetProcAddress("glBindFramebuffer");
+    rz_bindrb  = (RzBindFn)SDL_GL_GetProcAddress("glBindRenderbuffer");
+    rz_rbstore = (RzRbStoreFn)SDL_GL_GetProcAddress("glRenderbufferStorage");
+    rz_fbrb    = (RzFbRbFn)SDL_GL_GetProcAddress("glFramebufferRenderbuffer");
+    rz_blit    = (RzBlitFn)SDL_GL_GetProcAddress("glBlitFramebuffer");
+    rz_stat    = (RzStatFn)SDL_GL_GetProcAddress("glCheckFramebufferStatus");
+    rz_clip    = (RzClipFn)SDL_GL_GetProcAddress("glClipControl");
+    if (!(rz_genfb && rz_genrb && rz_bindfb && rz_bindrb && rz_rbstore && rz_fbrb && rz_blit && rz_stat && rz_clip)) {
+        fprintf(stderr, "[kamui2] (1632) Reversed-Z: GL-Einstiege fehlen (glClipControl?), alte Tiefe\n");
+        return;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+    if (!rz_scene_bind()) return;
+    g_fbo_on = 1;
+    if (getenv("HH_RZ_FBO_ONLY")) {   /* SONDE: FBO mit Float-Tiefe, alte Konvention -- trennt FBO- von Z-Wirkung */
+        fprintf(stderr, "[kamui2] (1632) SONDE: nur FBO, alte Tiefenkonvention\n");
+        return;
+    }
+    rz_clip(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+    GLenum er = glGetError();
+    if (er != GL_NO_ERROR) {
+        fprintf(stderr, "[kamui2] (1632) Reversed-Z: GL-Fehler 0x%x, alte Tiefe\n", er);
+        rz_bindfb(GL_FRAMEBUFFER, 0);
+        g_fbo_on = 0;
+        return;
+    }
+    glClearDepth(0.0);
+    glDepthFunc(GL_GEQUAL);
+    g_rz = 1;
+    g_mat4_reversed_z = 1;
+    fprintf(stderr, "[kamui2] (1632) Reversed-Z: Szenen-FBO %dx%d, Tiefe 32F, ClipControl 0..1\n", g_scene_w, g_scene_h);
+}
+
+/* Farbe des Szenen-FBO ins Fenster, tauschen, FBO wieder binden. */
+static void rz_swap(void)
+{
+    if (g_fbo_on) {
+        rz_bindfb(GL_READ_FRAMEBUFFER, g_scene_fbo);
+        rz_bindfb(GL_DRAW_FRAMEBUFFER, 0);
+        rz_blit(0, 0, g_scene_w, g_scene_h, 0, 0, g_scene_w, g_scene_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    SDL_GL_SwapWindow(window);
+    if (g_fbo_on) rz_bindfb(GL_FRAMEBUFFER, g_scene_fbo);
+}
+
 int kmyInitializeDriver(void)
 {
     if (initialized) return 0;
@@ -658,6 +800,7 @@ int kmyInitializeDriver(void)
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         init_w, init_h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     ctx = SDL_GL_CreateContext(window);
+    rz_init();
     {   GLint sb = 0;
         glGetIntegerv(GL_STENCIL_BITS, &sb);
         g_have_stencil = (sb >= 8);
@@ -716,7 +859,7 @@ int  kmyGetInterruptLevel(void) { return 0; }
 void kmyWaitVBlank(void)
 {
     if (g_vsync_enabled)
-        SDL_GL_SwapWindow(window);
+        rz_swap();
 }
 
 float kmyGetDeltaTime(void)
@@ -1100,7 +1243,7 @@ static void context_flush(int ctx)
               rc->ignore_tex_alpha ? GL_REPLACE : GL_MODULATE);
 
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
 
     /* (1155) The fixed GL sun (asw_loader.c switches it on for every level
      * with a SUN light, from before the ROM lighting model) used to light
@@ -1176,7 +1319,7 @@ static void context_flush(int ctx)
         if (st_changed) { batch_flush(); g_stat_state_changes++; }
         if (tsh_ctx && st_changed) { g_tsh_cur = !rs->no_modvol; b_nomv = rs->no_modvol; }   /* (1455) */
         if (st_changed && rs->depth_always != b_dalw) {          /* (1318) */
-            glDepthFunc(rs->depth_always ? GL_ALWAYS : GL_LEQUAL);
+            glDepthFunc(rs->depth_always ? GL_ALWAYS : kmyDepthFn(GL_LEQUAL));
             b_dalw = rs->depth_always;
         }
         if (fog_ctx && st_changed && rs->no_fog != b_nofog) {   /* (1220) NFOG */
@@ -1322,7 +1465,7 @@ static void context_flush(int ctx)
         }
     }
     if (fog_ctx && b_nofog == 1) { batch_flush(); glEnable(GL_FOG); }   /* (1220) leave fog as the context set it */
-    if (b_dalw) { batch_flush(); glDepthFunc(GL_LEQUAL); }   /* (1318) */
+    if (b_dalw) { batch_flush(); glDepthFunc(kmyDepthFn(GL_LEQUAL)); }   /* (1318) */
 
     batch_flush();
     g_tsh_cur = 0;                     /* (1455) */
@@ -1497,7 +1640,7 @@ static void sv_parity(void)
         int first = g_sv_vol_start[v], n = g_sv_vol_start[v + 1] - first;
         /* Paritaet: jede Flaeche VOR dem Pixel kippt Bit 0x01. */
         glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_LESS);
+        glDepthFunc(kmyDepthFn(GL_LESS));
         glStencilMask(0x01);
         glStencilFunc(GL_ALWAYS, 0, 0xff);
         glStencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
@@ -1563,12 +1706,12 @@ static void trans_shadow_prepare(float f)
     if (!fbo || w != fw || h != fh) {
         if (!fbo) { genfb(1, &fbo); genrb(1, &rb); }
         bindrb(GL_RENDERBUFFER, rb);
-        rbstore(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+        rbstore(GL_RENDERBUFFER, g_fbo_on ? GL_DEPTH32F_STENCIL8 : GL_DEPTH24_STENCIL8, w, h);   /* (1632) Blit braucht gleiches Format */
         bindrb(GL_RENDERBUFFER, 0);
         bindfb(GL_FRAMEBUFFER, fbo);
         fbrb(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb);
         GLenum st = fbstat(GL_FRAMEBUFFER);
-        bindfb(GL_FRAMEBUFFER, 0);
+        bindfb(GL_FRAMEBUFFER, RZ_FB);
         if (st != GL_FRAMEBUFFER_COMPLETE) {
             fprintf(stderr, "[kamui2] (1455) Tiefen-FBO unvollstaendig (0x%x), aus\n", st);
             arm = 0; return;
@@ -1576,9 +1719,9 @@ static void trans_shadow_prepare(float f)
         fw = w; fh = h;
     }
     while (glGetError() != GL_NO_ERROR) {}
-    bindfb(GL_READ_FRAMEBUFFER, 0); bindfb(GL_DRAW_FRAMEBUFFER, fbo);
+    bindfb(GL_READ_FRAMEBUFFER, RZ_FB); bindfb(GL_DRAW_FRAMEBUFFER, fbo);
     blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-    bindfb(GL_FRAMEBUFFER, 0);
+    bindfb(GL_FRAMEBUFFER, RZ_FB);
     {   GLenum er = glGetError();
         if (er != GL_NO_ERROR) {
             fprintf(stderr, "[kamui2] (1455) Tiefe sichern: GL-Fehler 0x%x, aus\n", er);
@@ -1591,7 +1734,7 @@ static void trans_shadow_prepare(float f)
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
@@ -1642,9 +1785,9 @@ static void trans_shadow_prepare(float f)
 
     /* Tiefe zurueck */
     glDepthMask(GL_TRUE);
-    bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, 0);
+    bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, RZ_FB);
     blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-    bindfb(GL_FRAMEBUFFER, 0);
+    bindfb(GL_FRAMEBUFFER, RZ_FB);
 
     if (!g_tsh_gray_tex) glGenTextures(1, &g_tsh_gray_tex);
     {   GLubyte k = (GLubyte)(f * 255.0f + 0.5f), px[4] = { k, k, k, 255 };
@@ -1656,7 +1799,7 @@ static void trans_shadow_prepare(float f)
     }
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     g_tsh_live = 1;
     if (getenv("HH_TRANS_SHADOW_TRACE") && frame_count % 60 == 0)
         fprintf(stderr, "[tshadow] Bild %lu: %d durchscheinende Empfaengerstreifen, Intensitaet %.2f\n",
@@ -1739,7 +1882,7 @@ static void shadow_volume_pass(void)
     glStencilMask(0xff);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     if (g_cheap_on) trans_shadow_prepare((float)g_cheap_intensity / 255.0f);   /* (1455) */
     glDisableClientState(GL_VERTEX_ARRAY);
     g_sv_ntri = g_sv_nvol = g_sv_lost = 0;
@@ -2267,6 +2410,8 @@ int kmRender(int flip)
         g_window_resized = 0;
     }
 
+    if (g_fbo_on) rz_scene_bind();
+    if (g_rz) glClearDepth(0.0);   /* (1632) Groesse folgt dem Fenster */
     glClearStencil(0);
     glStencilMask(0xff);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
@@ -2434,7 +2579,7 @@ int kmRender(int flip)
         }
     }
 
-    SDL_GL_SwapWindow(window);
+    rz_swap();
     if (km_phase_win() > 0.0) {
         double w = km_phase_win();
         kmp_swap += km_now_ms() - kmp_t0;

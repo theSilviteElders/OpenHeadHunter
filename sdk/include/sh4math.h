@@ -20,6 +20,7 @@ float  mat4_det(const float m[16]);
 int    mat4_invert(float out[16], const float m[16]);
 void   mat4_look_at(float m[16], const float eye[3], const float target[3], const float up[3]);
 void   mat4_perspective(float m[16], float fov_y, float aspect, float znear, float zfar);
+extern int g_mat4_reversed_z;   /* (1632) von kamui2 gesetzt */
 void   mat4_transpose(float out[16], const float m[16]);
 
 // SH-4 intrinsic ABI compatibility (used by Ghidra ported code)

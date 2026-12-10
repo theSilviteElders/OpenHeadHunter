@@ -1104,6 +1104,34 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
 }
 
 static int pm_gauge_old(void);
+/* (1635) Eine Menue-Ecke durch die Knotenkette bis zur Wurzel, Zeilenvektor
+ * v x L (Translation in L[3]/L[7]/L[11]). Bildschirm: Welt-x nach rechts,
+ * Welt-y nach oben. Fuer die meisten Menue-Meshes ist die Wurzel
+ * [1 0 0 | 0 0 -1 | 0 1 0] und Welt-y = Mesh-z -- genau die alte Annahme.
+ * DATA_arrow_down und STAT_license tragen aber [-1 0 0 | 0 0 -1 | 0 -1 0],
+ * eine Drehung um 180 Grad: ohne die Kette zeigten die Abwaertspfeile nach
+ * oben und die Lizenzkarten standen auf dem Kopf. */
+static void pm_node_xform(const AOBModel *m, int node, const float in[3], float out[3])
+{
+    float p[3] = { in[0], in[1], in[2] };
+    for (int depth = 0; node >= 0 && node < m->node_count && depth < 16; depth++) {
+        const float *L = m->nodes[node].local_matrix;
+        float q[3];
+        for (int c = 0; c < 3; c++)
+            q[c] = p[0] * L[0 * 4 + c] + p[1] * L[1 * 4 + c] + p[2] * L[2 * 4 + c] + L[c * 4 + 3];
+        p[0] = q[0]; p[1] = q[1]; p[2] = q[2];
+        node = m->nodes[node].parent;
+    }
+    out[0] = p[0]; out[1] = p[1]; out[2] = p[2];
+}
+
+static int pm_node_rot_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_NODE_ROT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+
 static void pause_menu_draw(void)
 {
     int vw = 0, vh = 0, i;
@@ -1186,6 +1214,15 @@ static void pause_menu_draw(void)
          * the DATA drawer picks k = the sub-page (line 271/272); the other
          * tabs' own index is not read yet -- their first. */
         if ((i >= 40 && i <= 47) && ((i - 40) & 3) != (g_tab == PM_TAB_DATA ? g_data_sub : 0)) continue;
+        {   /* (1635) FUN_8c087d28 0x8c087db0: STAT_license (0x8c246124) nur
+             * bei _DAT_8c2e1a3c == 0 (Jack), STAT_license_angela (0x8c246128)
+             * sonst. Vorher lagen beide uebereinander, Angelas obenauf.
+             * HH_PM_LICENSE_OLD=1 = alt. */
+            static int lic_old = -1;
+            if (lic_old < 0) { const char *e = getenv("HH_PM_LICENSE_OLD"); lic_old = (e && e[0] == '1'); }
+            if (!lic_old && i == 63 && asb_get_active_character() != 0) continue;
+            if (!lic_old && i == 64 && asb_get_active_character() == 0) continue;
+        }
         m = g_model[g_widget_model[i]];
         aob_uvan_apply((AOBModel *)m);   /* (866) BACK_* rollen */
         if (!m) continue;
@@ -1215,6 +1252,30 @@ static void pause_menu_draw(void)
                 if (m->vertices[v].z < zlo) zlo = m->vertices[v].z;  if (m->vertices[v].z > zhi) zhi = m->vertices[v].z;
             }
             flat_xy = (zhi - zlo) < 0.01f && (yhi - ylo) > 1.0f;   /* the mesh lies in XY */
+        }
+        {   /* SONDE HH_PM_WIDGET_DUMP=1: je Widget einmal Oberflaechen + Box */
+            static int dump = -1; static unsigned char said[PM_WIDGET_COUNT];
+            if (dump < 0) dump = getenv("HH_PM_WIDGET_DUMP") ? 1 : 0;
+            if (dump && !said[i]) {
+                float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+                said[i] = 1;
+                for (int v = 0; v < m->vertex_count; v++) {
+                    float px = ox + m->vertices[v].x * sc, py = oy - (flat_xy ? m->vertices[v].y : m->vertices[v].z) * sc;
+                    if (px < lo[0]) lo[0] = px; if (px > hi[0]) hi[0] = px;
+                    if (py < lo[1]) lo[1] = py; if (py > hi[1]) hi[1] = py;
+                }
+                fprintf(stderr, "[pmdump] %3d %-22s tab %d box x %5.0f..%5.0f y %5.0f..%5.0f flat_xy %d Oberfl %d\n",
+                        i, k_widgets[i].name, (int)g_tab, lo[0], hi[0], lo[1], hi[1], flat_xy, m->surface_count);
+                for (int nd = 0; nd < m->node_count && nd < 6; nd++) {
+                    const float *L = m->nodes[nd].local_matrix;
+                    fprintf(stderr, "[pmdump]       Knoten %d lokal [%.2f %.2f %.2f %.1f | %.2f %.2f %.2f %.1f | %.2f %.2f %.2f %.1f]\n", nd,
+                            L[0], L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8], L[9], L[10], L[11]);
+                }
+                for (int s3 = 0; s3 < m->surface_count; s3++)
+                    fprintf(stderr, "[pmdump]       s%d %s tex '%s' vram %08x argb %08x alpha %d add %d alpa %u texa %d\n", s3,
+                            m->surf_visible[s3] ? "an " : "aus", m->surf_texture[s3], (unsigned)aob_surf_vram_now(m, s3),
+                            (unsigned)m->surf_argb[s3], (int)m->surf_has_alpha[s3], (int)m->surf_additive[s3], AOB_SURF_ALPHA(m, s3), m->surf_texa[s3] >= 0 && m->surf_texa[s3] < m->texa_anim_count ? m->texa_anims[m->surf_texa[s3]].frame_count : -1);
+            }
         }
         for (si = 0; si < m->surface_count; si++) {
             uint32_t argb;
@@ -1250,11 +1311,27 @@ static void pause_menu_draw(void)
                 if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); hud_sprite_bind_filter(m->surf_filter[si]); }
                 else        glDisable(GL_TEXTURE_2D);
             }
+            {   /* (1635) ADDI: additiv mischen wie der 3D-Pfad (kamui2,
+                 * blend_additive -> SRC_ALPHA, ONE). Ohne das deckten die
+                 * schwarzen BOTTOM_blue_*-Baender Reiterschrift und
+                 * Hintergrund zu, und BG_Ring lag deckend obenauf.
+                 * HH_PM_ADDI_OLD=1 = alt. */
+                static int addi_old = -1;
+                if (addi_old < 0) { const char *e = getenv("HH_PM_ADDI_OLD"); addi_old = (e && e[0] == '1'); }
+                glBlendFunc(GL_SRC_ALPHA, (!addi_old && m->surf_additive[si]) ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+            }
             argb = m->surf_argb[si];
-            glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
-                      (float)((argb >>  8) & 0xff) / 255.0f,
-                      (float)( argb        & 0xff) / 255.0f,
-                      (float)((argb >> 24) & 0xff) / 255.0f);
+            {   /* (1635) ALPA (Deckkraft je Unterobjekt) wie im 3D-Pfad;
+                 * die Platten unter Reitern und Ortsfeld sind im Original
+                 * durchscheinend. HH_PM_ALPA_OLD=1 = alt. */
+                static int alpa_old = -1;
+                if (alpa_old < 0) { const char *e = getenv("HH_PM_ALPA_OLD"); alpa_old = (e && e[0] == '1'); }
+                float a = (float)((argb >> 24) & 0xff) / 255.0f;
+                if (!alpa_old) a *= (float)AOB_SURF_ALPHA(m, si) / 255.0f;
+                glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
+                          (float)((argb >>  8) & 0xff) / 255.0f,
+                          (float)( argb        & 0xff) / 255.0f, a);
+            }
             c   = m->surf_idx_start[si];
             end = c + m->surf_idx_count[si];
             for (k = 0; k < m->surf_strip_count[si]; k++) {
@@ -1270,6 +1347,11 @@ static void pause_menu_draw(void)
                      * in aob_loader.h. */
                     if (ui >= 0 && ui < m->uv_count)
                         glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                    if (!pm_node_rot_old() && bni >= 0 && bni < m->node_count) {
+                        float w[3], v3[3] = { m->vertices[vi].x, m->vertices[vi].y, m->vertices[vi].z };
+                        pm_node_xform(m, bni, v3, w);
+                        glVertex2f(ox + w[0] * sc, oy - w[1] * sc);
+                    } else
                     glVertex2f(ox + (m->vertices[vi].x + sx) * sc,
                                oy - ((flat_xy ? m->vertices[vi].y : m->vertices[vi].z) + sz) * sc);
                 }
@@ -1340,6 +1422,7 @@ static void pause_menu_draw(void)
         g_drawn_widgets++;
     }
 
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);   /* (1635) nach ADDI zuruecksetzen */
     if (g_tab == PM_TAB_MAP) pm_draw_map_plan(cx, cy, sc);   /* (1334) */
 
     /* Der Text zuletzt: er liegt auf den Widgets, nicht darunter. Noch

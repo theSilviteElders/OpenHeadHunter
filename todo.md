@@ -77690,3 +77690,9 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - satz+0x1b8 (0x8c2e1724) setzt das Tempo auf 0, gehört aber zum Absetzen und Freigeben (Schreiber 0x8c0b0f10 = 1, 0x8c0afb5e/0x8c0afb8c = 0), nicht zum Leerlauf.
 - **Gegenprobe:** Der Nutzer hat in Flycast bestätigt, dass das Original genauso rollt. Es gibt nichts zu ändern.
 - **Nebenbei:** Sonde `HH_SHOT_SERIES="<start>:<n>:<präfix>"` (game_main.c) nimmt n Folgebilder auf (Flackersuche in (1632)).
+
+## (1634) Flycast-Gegenproben (Nutzer, 2026-12-10): Verkehr vor dem Motorrad und Hüpfen sind original
+
+- **(1631) bestätigt:** Im Original bleiben die Verkehrsautos vor dem stehenden Motorrad stehen und fahren wieder an, sobald es weg ist. Der Port verhält sich gleich.
+- **(1629) bestätigt:** Auch im Original hüpft das Motorrad. Es bleibt bei der Deutung „Fahrt auf der Bordsteinkante“; kein Kollisionsfehler.
+- **Schilder:** Der Nutzer sieht in Flycast Schilder, die im Port fehlen bzw. abweichen. Das ist offen und wird als Nächstes eingegrenzt.

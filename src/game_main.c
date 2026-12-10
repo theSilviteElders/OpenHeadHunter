@@ -2716,6 +2716,13 @@ static int level_scene_update(float dt)
                         if (e && sscanf(e, "%d:%399[^\n]", &at, path) != 2) at = -1; }
         if (at >= 0 && (int)kmyGetFrameCount() == at) { kmySaveScreenshot(path); fprintf(stderr, "[shot] Bild %d -> %s\n", at, path); }
     }
+    {   /* HH_SHOT_SERIES="<start>:<n>:<prefix>": n Bilder hintereinander (Flackern) */
+        static int st = -2, n = 0; static char pre[380];
+        if (st == -2) { const char *e = getenv("HH_SHOT_SERIES"); st = -1;
+                        if (e && sscanf(e, "%d:%d:%379[^\n]", &st, &n, pre) != 3) st = -1; }
+        int f = (int)kmyGetFrameCount();
+        if (st >= 0 && f >= st && f < st + n) { char p2[400]; snprintf(p2, sizeof p2, "%s%03d.ppm", pre, f - st); kmySaveScreenshot(p2); }
+    }
     if (g_save_screenshot_flag) {
         g_save_screenshot_flag = 0;
         /* Fixed name so scripted captures stay predictable; the directory

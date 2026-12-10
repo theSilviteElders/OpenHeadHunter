@@ -605,8 +605,9 @@ static const PmTextSlot k_text_slots[] = {
     { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21, PM_ALIGN_R, -1 },   /* Save */
     { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2, PM_ALIGN_L, -1 },   /* Cancel */
     { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
-    /* ITEM -- 7 Zeilen */
+    /* ITEM -- 8 Zeilen */
     { PM_TAB_ITEM, "font_small",  93, 100, 1, PM_WHITE,  10, PM_ALIGN_C, -1 },   /* Inventory */
+    { PM_TAB_ITEM, "font_small",  91, 140, 1, PM_CYAN ,  11, PM_ALIGN_C, -1 },   /* Item -- (1636) 0x8c085626: G_8c2e2f38 bei Anker+91, fehlte */
     { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
     { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
     { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1, PM_ALIGN_C, -1 },   /* Ammo */
@@ -960,6 +961,25 @@ static void pm_draw_text(void)
         pm_item_preview_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (845) */
     if (g_tab == PM_TAB_ITEM)
         pm_item_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (836) */
+    if (g_tab == PM_TAB_ITEM && !getenv("HH_PM_ITEMGRID_OLD")) {
+        /* (1636) FUN_8c0854c0 0x8c0858ca..0x8c0859ac: steht mehr als 1 Stueck
+         * im Platz, druckt das ROM die Anzahl (FUN_8c0e9a1c, font_small, -1 =
+         * weiss) bei (Anker + Widget-x + 342, 248 - Widget-y); Zeilen mit
+         * 258 - y >= 347 laesst es aus. Widget-x/-y sind die DC-Lagen der
+         * Felder 70..77 (Spalte -227 / -138, Zeile 33 - 60k). */
+        float an = g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor;
+        for (int r = 0; r < 2; r++)
+            for (int k = 0; k < 4; k++) {
+                int sl = inventory_ring_window(r, k);
+                const InvSlot *is = sl >= 0 ? inventory_slot(sl) : NULL;
+                if (!is || is->id <= 0 || is->count <= 1) continue;
+                float wx = r ? -138.0f : -227.0f, wy = 33.0f - 60.0f * (float)k;
+                if ((int)(258.0f - wy) >= 347) continue;
+                char buf[16];
+                snprintf(buf, sizeof buf, "%d", is->count);
+                pm_text_at("font_small", an + wx + 342.0f, 248.0f - wy, 0xffffffffu, buf, PM_ALIGN_L);
+            }
+    }
 
     for (i = 0; i < PM_TEXT_SLOTS; i++) {
         const char *t = g_slot_text[i];
@@ -1162,6 +1182,24 @@ static void pause_menu_draw(void)
      * Lizenztafel aus (575)-(578) im Bild nicht von einem leeren Rechteck
      * zu unterscheiden war. */
     glDisable(GL_DEPTH_TEST);
+    /* (1636) Schwarzer Grund. Im Original (Flycast) ist hinter und neben dem
+     * Menue keine Welt zu sehen: die Flaechen sind zum Teil additiv bzw.
+     * durchscheinend (1635) und liegen auf Schwarz. Im Port schien die Welt
+     * durch und stand ober- und unterhalb des 4:3-Bereichs. HH_PM_BLACK_OLD=1
+     * = alt. */
+    {
+        static int black_old = -1;
+        if (black_old < 0) { const char *e = getenv("HH_PM_BLACK_OLD"); black_old = (e && e[0] == '1'); }
+        if (!black_old && g_only_widget < 0) {
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_BLEND);
+            glColor4f(0.0f, 0.0f, 0.0f, 1.0f);
+            glBegin(GL_QUADS);
+            glVertex2f(0.0f, 0.0f); glVertex2f((float)vw, 0.0f);
+            glVertex2f((float)vw, (float)vh); glVertex2f(0.0f, (float)vh);
+            glEnd();
+        }
+    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -1223,7 +1261,57 @@ static void pause_menu_draw(void)
             if (!lic_old && i == 63 && asb_get_active_character() != 0) continue;
             if (!lic_old && i == 64 && asb_get_active_character() == 0) continue;
         }
+        /* (1636) FUN_8c0854c0 0x8c08574a..0x8c0859d6: je Ring r (0 Objekte,
+         * 1 Waffen) und Fensterplatz k zeichnet das ROM nur, wenn das Fenster
+         * einen Platz hat -- das Symbol (EquippedWeapon 70..77, 0x8c2460a4,
+         * TEXA-Bild = Gegenstands-id ueber obj+0x1a8[+8]) und das Kreuz
+         * (78..85, 0x8c2460d0) NUR fuer gesperrte Gegenstaende (Satz+0x10,
+         * 0x8c14db04, == 0). Der Port zeichnete alle 16 immer: ein Raster aus
+         * Kreuzen und leeren "noitem"-Feldern. HH_PM_ITEMGRID_OLD=1 = alt. */
+        int item_texa = -1;
+        {   /* Ein Mesh je Name: der fuer 70..77 gesetzte TEXA-Index gilt sonst
+             * auch fuer 65/88/93 (rechte Spalte) -- vor jedem Widget zurueck. */
+            static AOBModel *dirty;
+            static uint16_t saved[AOB_MAX_SURFACES];
+            AOBModel *cur = g_model[g_widget_model[i]];
+            if (dirty && (cur != dirty || i < 70 || i > 77)) {
+                memcpy(dirty->texa_index, saved, sizeof(saved));
+                dirty = NULL;
+            }
+            if (!dirty && i >= 70 && i <= 77) {
+                memcpy(saved, cur->texa_index, sizeof(saved));
+                dirty = cur;
+            }
+        }
+        /* 66/67 (0x8c2460f0[r]) zeichnet FUN_8c0854c0 bei 0x8c0857e6 nur,
+         * solange ein Ring rollt (G_8c24605c) -- der Port rollt nicht. */
+        if ((i == 66 || i == 67) && !getenv("HH_PM_ITEMGRID_OLD")) continue;
+        if (i >= 70 && i <= 85) {
+            static int grid_old = -1;
+            if (grid_old < 0) { const char *e = getenv("HH_PM_ITEMGRID_OLD"); grid_old = (e && e[0] == '1'); }
+            if (!grid_old) {
+                int r = ((i - 70) % 8) / 4, k = (i - 70) % 4;
+                int sl = inventory_ring_window(r, k);
+                const InvSlot *is = sl >= 0 ? inventory_slot(sl) : NULL;
+                {
+                    static unsigned char said[16];
+                    static int dump = -1;
+                    if (dump < 0) dump = getenv("HH_PM_WIDGET_DUMP") != NULL;
+                    if (dump && !said[i - 70]) {
+                        said[i - 70] = 1;
+                        fprintf(stderr, "[pmgrid] %d Ring %d Platz %d -> Slot %d id %d %s\n", i, r, k, sl,
+                                is ? is->id : -1, is && !inventory_is_available(is->id) ? "gesperrt" : "");
+                    }
+                }
+                if (!is || is->id <= 0) continue;
+                if (i >= 78 && inventory_is_available(is->id)) continue;
+                if (i < 78) item_texa = is->id;
+            }
+        }
         m = g_model[g_widget_model[i]];
+        if (item_texa >= 0)
+            for (int s4 = 0; s4 < m->surface_count && s4 < AOB_MAX_SURFACES; s4++)
+                ((AOBModel *)m)->texa_index[s4] = (uint16_t)item_texa;
         aob_uvan_apply((AOBModel *)m);   /* (866) BACK_* rollen */
         if (!m) continue;
         /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
@@ -1771,6 +1859,27 @@ static void pm_open_menu(void)
         pm_sound_open();                         /* (1348) */
         pm_clock_open();                         /* (1358) */
         pm_gauge_open();                         /* (1352) */
+        {   /* (1636) Sonde HH_PM_GIVE="id[:anzahl],..." -- legt beim ersten
+             * Oeffnen Gegenstaende ins Inventar, damit die ITEM-Seite headless
+             * etwas zu zeigen hat. "id-" sperrt die id zusaetzlich (Kreuz). */
+            static int given = 0;
+            const char *e = getenv("HH_PM_GIVE");
+            if (!given && e && *e) {
+                given = 1;
+                while (*e) {
+                    char *end; long id = strtol(e, &end, 0), n = 1;
+                    if (end == e) break;
+                    e = end;
+                    if (*e == ':') { n = strtol(e + 1, &end, 0); e = end; }
+                    int lock = 0;
+                    if (*e == '-') { lock = 1; e++; }
+                    inventory_add((int)id, (int)n);
+                    if (lock) inventory_set_available((int)id, 0);
+                    fprintf(stderr, "[pm-give] id %ld x%ld %s -> %d\n", id, n, lock ? "gesperrt" : "", inventory_count((int)id));
+                    while (*e == ',' || *e == ' ') e++;
+                }
+            }
+        }
         inventory_rings_rebuild();               /* (833) FUN_8c08a434 -> FUN_8c083850 */
         g_item_state = 0;                        /* (836) */
         g_prev_model = NULL;                     /* (845) FUN_8c08a434: _DAT_8c246074 = 0 */

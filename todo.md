@@ -77716,3 +77716,22 @@ Noch offen (Screenshot-Vergleich):
 - STAT zeichnet ~28 Widgets, der ROM-Zeichner nur ~8. Die Reitermaske lässt zu viel durch.
 - ITEM: Die Kreuze sitzen über jedem Feld, eine vierte Reihe kommt dazu, die Gegenstandssymbole fehlen.
 - STAT: Die 3D-Vorschau (Jack auf dem Motorrad) fehlt, auch mit `HH_REVERSED_Z=0`.
+
+## (1636) Pausenmenü, Teil 2: schwarzer Grund, ITEM-Raster nach ROM, Spaltenkopf „Item“, Anzahl
+
+- **Schwarzer Grund:** Vor den Widgets wird ein schwarzes Vollbild gezeichnet. Im Original scheint keine Welt durch, die additiven bzw. durchscheinenden Flächen aus (1635) liegen auf Schwarz. Schalter `HH_PM_BLACK_OLD=1` = alt.
+- **ITEM-Raster** (FUN_8c0854c0, 0x8c08574a..0x8c0859d6): Je Ring r (0 = Objekte, 1 = Waffen) und Fensterplatz k zeichnet das ROM nur dann etwas, wenn das Fenster einen Platz hat:
+  - das Symbol: `EquippedWeapon` 70..77 (0x8c2460a4). Das TEXA-Bild ist die Gegenstands-id und wird über obj+0x1a8[+8] gesetzt.
+  - das Kreuz: 78..85 (0x8c2460d0), nur bei gesperrtem Gegenstand (Satz+0x10, 0x8c14db04, == 0).
+
+  Der Port zeichnete dagegen alle 16 Felder immer: ein Raster aus Kreuzen und leeren „noitem“-Feldern. Der TEXA-Index wird je Widget gesetzt und danach zurückgenommen, weil das Mesh mit 65/88/93 geteilt ist. Die Widgets 66/67 (0x8c2460f0) zeichnet das ROM nur, solange ein Ring rollt (G_8c24605c); der Port rollt nicht, also bleiben sie aus. Schalter `HH_PM_ITEMGRID_OLD=1` = alt.
+- **Anzahl:** Steht mehr als 1 Stück im Platz, druckt das ROM die Zahl (0x8c0859ac) bei (Anker + x + 342, 248 − y) in font_small, weiß. Zeilen mit 258 − y ≥ 347 entfallen. Im Original ist das die „5“ bei der Granate.
+- **Spaltenkopf:** Der Kopf „Item“ der linken Spalte fehlte (im Deutschen „Objekt“). Das ROM druckt ihn bei 0x8c085626: G_8c2e2f38 bei Anker+91, y 140, Cyan.
+- **Sonde** `HH_PM_GIVE="13,19,28,4,7:5,9-"`: Legt beim ersten Öffnen Gegenstände ins Inventar, `-` sperrt die id. Im Regressionslauf ist das Inventar leer, und das ROM zeigt dann gar keine Felder.
+
+Gemessen mit der Sonde: Medikit/Spritze/Batterie links, Pistole/Granate (5) rechts, Auswahlzeile k=1. Das entspricht dem Flycast-Bild. Regression 11/15/27 err=0.
+
+Offen:
+- Platz k=3 (y −147) ragt unter dem ▼ aus dem Rahmen. Das ROM stellt vor der Schleife den ISP-Tiefenvergleich auf „größer“ (0x8c085734, 0x80000000); vermutlich verdecken damit früher gezeichnete Flächen die Zeile. Nicht nachgebaut.
+- Der Ring im Port lässt gesperrte Gegenstände aus (`slot_cat`, die Regel von FUN_8c0ae260). FUN_8c083850 prüft nur die Kategorie, und das ROM zeigt gesperrte Gegenstände mit Kreuz. Eine Änderung würde auch die Schnellwahl treffen und ist deshalb nicht umgesetzt.
+- Waffe und „10' ∞“ neben JACK WADE: FUN_8c07d808 zeichnet sie auch im Menü, sobald G_8c2e1bc0 ≠ 0 (gezogene Waffe). Im Flycast-Bild war die Waffe offenbar eingesteckt. Das ist Zustand, kein Fehler.

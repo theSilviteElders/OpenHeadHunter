@@ -64,3 +64,6 @@ headhunter.cfg
 # Spielbilder und aus dem ROM gezogene Texte: bleiben lokal
 docs/*.png
 docs/headhunter_strings.csv
+
+# Vergleichsbilder (Flycast gegen Port) zum Abgleich: bleiben lokal
+/todos/

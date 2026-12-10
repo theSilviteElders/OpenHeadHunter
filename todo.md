@@ -77746,3 +77746,9 @@ Bildvergleich gegen die Flycast-Bilder (4:3-Ausschnitt): Aufbau, Reiterleiste, R
 Regression 11/15/27 err=0.
 
 Offen: **Heldenvorschau in STAT** (FUN_8c087354, aus FUN_8c087998 bei 0x8c087b86). Das ROM zeichnet das echte Heldenobjekt G_8c2e1a38 im Menü: drehend (G_8c14da94 += 1° je Bild) bei (Anker − 170, −10, −40) mit eigener Pose (FUN_8c07f370/FUN_8c07ec14). Fährt der Held (G_8c2e1a34 == 0 und G_8c2e156c ≠ 0), zeichnet es Held und Motorrad G_8c2e1570 gemeinsam (Zweig 0x8c087688). Im Port fehlt das ganz. Es braucht gehäutetes Rendern zweier Spielobjekte mit eigener Kamera im Overlay.
+
+## (1638) ITEM-Raster wird oben und unten abgeschnitten wie im ROM
+
+FUN_8c0854c0 schreibt bei 0x8c08550c..0x8c08555e zwei Tiefenmasken, aber nur wenn der Anker auf ITEM ruht (G_8c14b73c == 0, G_8c14b730 == 2): FUN_8c084cc0(x 53, b 169, y 99, h 79) und (53, 169, 357, 150). Bei 0x8c085734 stellt es dann den ISP-Vergleich auf „größer“ (0x80000000) und zeichnet die Rastersymbole. In DC-y 99..178 und 357..507 bleiben sie deshalb unsichtbar. Das ist die Klammer, die (1636) als offen notiert hatte: Platz k=3 (y −147) ragte im Port unter dem ▼ aus dem Rahmen.
+
+Im Port ist das ein Scherenrechteck DC-y 178..357 für die Widgets 66/67 und 70..85. Die beiden Spalten liegen ganz in x 53..222. Gemessen mit `HH_PM_GIVE=13,19,28,30,4,7:5,9-`: Die vierte Zeile (Batterie) ist weg, die drei sichtbaren Zeilen sind unverändert. Schalter `HH_PM_ITEMCLIP_OLD=1` = alt. Regression 11/15/27 err=0.

@@ -2073,6 +2073,7 @@ static void pm_item_preview_draw(float a)
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vp[2], vp[3], 0, 0.0, 10000.0);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    kmyDepthClassic(1);   /* (1632) eigenes glOrtho 0..10000: alte Tiefenkonvention */
     glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
@@ -2117,6 +2118,7 @@ static void pm_item_preview_draw(float a)
     glPopAttrib();
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    kmyDepthClassic(0);
 }
 
 /* (844) FUN_8c084cc0(x, w, y, h, alpha, rgb): a filled DC-space rectangle */

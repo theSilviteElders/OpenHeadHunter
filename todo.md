@@ -77643,3 +77643,36 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Bei 800 Abstand reicht die ROM-Bremsrampe (Schritt 10 je Takt) nicht; der Wagen fährt auf. Das ist so im ROM angelegt.
 - Regression 11/15/27: err=0.
 - **Offen:** Live im Original prüfen (Flycast, gemeinsam), ob ein Wagen hinter dem stehenden Motorrad hält und danach wieder anfährt.
+
+## (1632) Reversed-Z: Szene mit 32-Bit-Float-Tiefe wie die DC (1/w) -- Flackern von Felgen, Autoschatten und Graffiti behoben
+
+- **Meldung (Nutzer, S36_FA, Fenster):** Unter den Autos flackert der Schatten, die Felgen der Vans werden kurz schwarz, ebenso flackern Graffiti an Wänden. Das passiert nur, wenn sich Spieler oder Kamera bewegen.
+- **Befund:**
+  - Schatten und Felgen gehören zum Automodell selbst (`car_Dodgevan13`):
+    - Fläche 0 ist `carshadow`, ein Quad an der Unterkante (y −97,5), also knapp über dem Boden.
+    - Fläche 4 ist `wheel_texture`: Je Rad gibt es parallele Scheiben, die äußeren beiden nur **1,17** auseinander (x −88,48 / −87,31).
+  - Die `car_Jeep*`-Schattenquads sind es nicht; der Schatten bleibt auch mit `HH_HIDE_OBJ=car_Jeep`.
+- **Ursache: Tiefengenauigkeit.**
+  - Der Port zeichnete in den Fenster-Framebuffer mit 24 Bit Festkomma und Nahebene 1,0 (1517). In 2000 Einheiten Abstand sind das ~0,24 Einheiten je Stufe, und mit den GPU-Rundungen kippen Flächen 1–4 Stufen auseinander je Bild.
+  - Beleg: `HH_NEAR_CLIP=0.1` (10× schlechter) macht schon im Standbild die Van-Felge schwarz.
+  - Die DC speichert 1/w als 32-Bit-Float und hat dieses Problem nicht.
+- **Bau (kamui2.c `rz_init`/`rz_scene_bind`/`rz_swap`):**
+  - Die Szene läuft in einem FBO mit `GL_DEPTH32F_STENCIL8`, dazu `glClipControl(LOWER_LEFT, ZERO_TO_ONE)`, Clear 0 und Vergleich GEQUAL.
+  - `mat4_perspective` bildet Nah → 1 und Fern → 0 ab (`g_mat4_reversed_z`); die Tiefe ist A + B/w, also proportional zu 1/w.
+  - Vor dem Tausch wird die Farbe ins Fenster kopiert. Der Screenshot liest aus dem FBO.
+  - Helfer in kamui2.h:
+    - `kmyDepthFn` (LESS↔GREATER, LEQUAL↔GEQUAL): kamui2, asw_loader.
+    - `kmyPolygonOffset` dreht das Vorzeichen: decal, glow_draw, skidmark, object_type.
+    - `kmyDepthClassic(1/0)` für Abschnitte mit eigenem glOrtho/glFrustum und Tiefe: Pausenmenü-Vorschau, Bankhack-3D.
+  - Himmelsverlauf und Panorama liegen auf der Fernebene NDC 0 statt 1. Ohne diese Änderung übermalten sie alles, erster Bau.
+  - Der Tiefen-FBO für Schatten auf Durchscheinendem (1455) blittet jetzt gegen den Szenen-FBO mit gleichem Format.
+  - Schalter: `HH_REVERSED_Z=0` = alt. Sonde `HH_RZ_FBO_ONLY=1` nutzt das FBO mit alter Konvention und trennt so die FBO- von der Z-Wirkung.
+- **Messung:**
+  - Parkplatz S36_FA: Mit Reversed-Z bleiben die Felgen selbst bei `HH_NEAR_CLIP=0.01` ganz.
+  - refshots alt/neu: 18–1802 Pixel je Bild.
+    - Davon stammen 882/884 (vr_a03) bzw. 1610/1802 (c1) allein vom FBO, nachgewiesen mit `HH_RZ_FBO_ONLY`. Es sind Rasterungs-Gleichstände an Glyphenkanten des HUD (eine Teilzeile über „TIME“), keine Verschiebung.
+    - Reversed-Z selbst ändert in c1 196 vereinzelte Kantenpixel.
+    - Alt gegen alt: 0.
+  - Regression 11/15/27: err=0.
+  - Der Nutzer hat im Fenster getestet.
+- **Nebenmeldung offen:** Das Motorrad rollt im Stand von selbst vorwärts; der Nutzer musste zurücksetzen.

@@ -170,7 +170,7 @@ void skidmark_draw(void)
     glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
-    glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -2.0f);
+    glEnable(GL_POLYGON_OFFSET_FILL); kmyPolygonOffset(-1.0f, -2.0f);
     int k = s.tail, open = 0, strips = 0;
     unsigned prev = (unsigned)s.runs[k] - 1u;
     for (int n = 0; n < s.fill; n++, k++) {

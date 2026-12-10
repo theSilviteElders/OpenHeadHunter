@@ -5347,7 +5347,7 @@ static void render_backdrop_gradient(void)
      * already written depth so the floor was not drawn over him, and the
      * gradient was what remained. Sky-blue Jack, from a background. */
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     glDepthMask(GL_FALSE);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
@@ -5355,11 +5355,13 @@ static void render_backdrop_gradient(void)
 
     glBegin(GL_QUADS);
         glColor4f(bot[0], bot[1], bot[2], 1.0f);
-        glVertex3f(-1.0f, -1.0f, 1.0f);
-        glVertex3f( 1.0f, -1.0f, 1.0f);
+        /* (1632) Fernebene: NDC 1 alt, 0 bei Reversed-Z */
+        const float zf = kmyReversedZ() ? 0.0f : 1.0f;
+        glVertex3f(-1.0f, -1.0f, zf);
+        glVertex3f( 1.0f, -1.0f, zf);
         glColor4f(top[0], top[1], top[2], 1.0f);
-        glVertex3f( 1.0f,  1.0f, 1.0f);
-        glVertex3f(-1.0f,  1.0f, 1.0f);
+        glVertex3f( 1.0f,  1.0f, zf);
+        glVertex3f(-1.0f,  1.0f, zf);
     glEnd();
 
     glMatrixMode(GL_PROJECTION); glPopMatrix();
@@ -5509,7 +5511,7 @@ static void render_backdrop_geometry(void)
     /* Same depth discipline as the gradient: at the far plane, depth test on,
      * depth writes off, so nothing already drawn is overpainted. */
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     glDepthMask(GL_FALSE);
 glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     static int argb_old = -1;
@@ -5579,7 +5581,7 @@ glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
                         glVertex3f((cx + rx) / half_w - 1.0f,
                                    1.0f - (cy + ry) / half_h,
-                                   1.0f);
+                                   kmyReversedZ() ? 0.0f : 1.0f);   /* (1632) Fernebene */
                     }
                     glEnd();
                     corner += len;

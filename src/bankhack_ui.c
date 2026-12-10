@@ -268,6 +268,7 @@ static int draw3d(void)
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
     glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
     glClearColor(0, 0, 0, 1);
+    kmyDepthClassic(1);   /* (1632) eigenes glFrustum: alte Tiefenkonvention */
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -316,6 +317,7 @@ static int draw3d(void)
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
+    kmyDepthClassic(0);
     return 1;
 }
 

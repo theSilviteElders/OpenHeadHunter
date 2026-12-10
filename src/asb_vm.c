@@ -2088,7 +2088,7 @@ static void asb_traffic_selftest(void)
             }
             float nx = c[0]/c[3], ny = c[1]/c[3], nz = c[2]/c[3];
             int vis = (nx >= -1 && nx <= 1 && ny >= -1 && ny <= 1 &&
-                       nz >= -1 && nz <= 1);
+                       nz >= (kmyReversedZ() ? 0 : -1) && nz <= 1);   /* (1632) */
             if (vis) on++; else off++;
             fprintf(stderr, "[verkehr-test]   #%d NDC (%.2f, %.2f, %.2f) "
                             "Tiefe %.0f  %s\n",

@@ -77752,3 +77752,13 @@ Offen: **Heldenvorschau in STAT** (FUN_8c087354, aus FUN_8c087998 bei 0x8c087b86
 FUN_8c0854c0 schreibt bei 0x8c08550c..0x8c08555e zwei Tiefenmasken, aber nur wenn der Anker auf ITEM ruht (G_8c14b73c == 0, G_8c14b730 == 2): FUN_8c084cc0(x 53, b 169, y 99, h 79) und (53, 169, 357, 150). Bei 0x8c085734 stellt es dann den ISP-Vergleich auf „größer“ (0x80000000) und zeichnet die Rastersymbole. In DC-y 99..178 und 357..507 bleiben sie deshalb unsichtbar. Das ist die Klammer, die (1636) als offen notiert hatte: Platz k=3 (y −147) ragte im Port unter dem ▼ aus dem Rahmen.
 
 Im Port ist das ein Scherenrechteck DC-y 178..357 für die Widgets 66/67 und 70..85. Die beiden Spalten liegen ganz in x 53..222. Gemessen mit `HH_PM_GIVE=13,19,28,30,4,7:5,9-`: Die vierte Zeile (Batterie) ist weg, die drei sichtbaren Zeilen sind unverändert. Schalter `HH_PM_ITEMCLIP_OLD=1` = alt. Regression 11/15/27 err=0.
+
+## (1639) Menüringe behalten gesperrte Gegenstände (FUN_8c083850 prüft nur die Kategorie)
+
+`slot_cat()` in inventory.c ließ gesperrte Gegenstände aus den beiden Ringen. Ein gesperrter Gegenstand hat Satz+0x10 = 0, gesetzt über API[325]. Die Regel stammt aus FUN_8c0ae260, also dem Schnellwahlrad (Modus 5); quick_select.c bildet sie dort schon selbst nach. Der Ringaufbau FUN_8c083850 vergleicht dagegen nur Satz+0x08, die Kategorie (0x8c14dafc, bei 0x8c0838ca/0x8c0838ee/0x8c08395e). Die Verfügbarkeitsflagge liest er nie.
+
+Die ITEM-Seite braucht die gesperrten Einträge: FUN_8c0854c0 legt das Kreuz bei 0x8c0858c6 genau über sie, siehe (1636). Das Benutzen lehnt `pm_item_use` schon ab, siehe (837).
+
+Gemessen mit `HH_PM_GIVE=13,19,4,9-,7:5`: Im Waffenring stehen 4, 9 (gesperrt) und 7. Die MP5 erscheint an Platz k=2 mit Kreuz. Vorher fehlte sie, und die Granate rückte nach. Schalter `HH_INV_RING_AVAIL_OLD=1` = alt. Regression 11/15/27 err=0.
+
+Mitbetroffen ist `puzzle_input.c`, das Durchblättern der Ringe im Rätsel: Gesperrte Gegenstände lassen sich dort jetzt anwählen. Das ist ROM-treu, denn auch dort laufen die Ringe von FUN_8c083850.

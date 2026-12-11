@@ -322,6 +322,7 @@ void      obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx);
 void      obj_append_anim_clip(GameObject *obj, const char *aoa_path);
 void      obj_stop_anim(GameObject *obj);
 int       obj_update_anim(GameObject *obj, float dt);
+int       obj_pose_model_space(GameObject *obj, float t);   /* (1641) Menuevorschau, siehe object.c */
 /* Switch to clip_idx with a smooth blend from the current pose over ANIM_BLEND_DURATION seconds. */
 void      obj_blend_to_clip(GameObject *obj, int clip_idx);
 

@@ -77791,3 +77791,18 @@ Im Lizenzkurs C01 (45) öffnet sich kein Pausenmenü, weil Flagge 0xbd gesetzt i
 - `HH_PM_HERO_OLD=1` = keine Vorschau.
 - Sonde `HH_PM_HERO_DUMP=1`: lokale Hüllkästen.
 - `HH_PM_HERO_TUNE=dx,dy,dz,dgier` zum Nachjustieren.
+
+## (1641) Heldenvorschau: Der Clip läuft weiter
+
+Zu (1640). FUN_8c087354 spielt zu Fuß den laufenden Clip des Helden mit eigener Uhr G_8c2e1c3c weiter (FUN_8c07f370/FUN_8c07f258/FUN_8c07ec14). Die Matrizen schreibt es in hero+0x174, das nächste Spielbild überschreibt sie wieder. Im Port stand die Figur bisher in der eingefrorenen Pose des letzten Bilds.
+
+**Gebaut:** `obj_pose_model_space(obj, t)` in object.c:
+- Ruft `obj_update_anim(obj, 0)` zur Zeit t auf, ohne Blende, und setzt die Animationsfelder danach zurück.
+- Baut die Knotenkette mit der Wurzel als Einheitsmatrix im Modellraum auf und gleicht `bone_table` ab.
+- `obj_update_anim` rechnet nur die Pose, ohne Klang- oder Ereignis-Nebenwirkungen.
+
+pause_menu.c sichert vorher `local_matrix`/`world_matrix` aller Knoten und `bone_table` und setzt sie nach dem Zeichnen zurück. Die Welt sieht deshalb nach dem Schließen die unveränderte Pose.
+
+Die Uhr läuft mit Echtzeit und dem Clip-fps-Wert, umgebrochen auf die Cliplänge. Die Schrittweite des ROM (Werte 0x8c087514/0x8c087518, 120 und 50, mit der Bildrate) ist aus dem Dekompilat nicht eindeutig zu lesen. Auf dem Motorrad bleibt es beim Stand von (1640), denn das ROM spielt dort keinen Clip.
+
+Gemessen in HQ (27): Sonde `HH_PM_HERO_DUMP` meldet „Pose 1 Clip 0“, die Hülle bewegt sich mit dem Standclip. Schalter `HH_PM_HERO_ANIM_OLD=1` = eingefrorene Pose.

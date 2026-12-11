@@ -2236,6 +2236,13 @@ static const char *pm_item_row_text(int row)
  * focal 500 on the 640-wide screen.  (A level CAMS record for slot 1 could
  * have changed it; none is assumed.) */
 static float g_prev_dist, g_prev_yaw, g_prev_pitch;
+/* (1650) HH_PM_PREV_LIGHT_OLD=1 = unbeleuchtet (Flaechenfarbe) wie vorher */
+static int pm_prev_light_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_PREV_LIGHT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
 static int   g_prev_in;
 #define PM_PREV_FOCAL 500.0f      /* (846) the camera constructor's +0x124 */
 
@@ -2385,6 +2392,37 @@ static void pm_item_preview_draw(float a)
                 }
                 float X = x1 + tx, Y = y1 + ty, Z = z3 + tz + 500.0f;
                 if (Z < 1.0f) Z = 1.0f;
+                if (!pm_prev_light_old() && hh_lighting_active()) {
+                    /* (1650) FUN_8c08529c richtet dem Objekt eine eigene
+                     * Lichtlage ein: obj+0x1ac -> genullte Zelle (keine
+                     * Weltlichter), Objektsatz obj+0xf8: Typ +0x1c = 3
+                     * (Sonne), Richtung +4 = (0,0,1), Farbe +0x20 = (1,1,1),
+                     * Skalar obj+0x1c8 = 1.  FUN_8c0c7216 nimmt diesen Satz
+                     * als Licht 0 (0x8c0c72ee..f8); Sonne: Richtung zum
+                     * Licht = -(0,0,1), also zur Kamera. */
+                    uint32_t vcol = aob_corner_argb(m, c, vi);
+                    if (!vcol) vcol = argb;
+                    const float *nr = aob_corner_normal(m, c, vi);
+                    float n0 = nr[0], n1 = nr[1], n2 = nr[2];
+                    if (W) {
+                        float a0 = W[0]*n0 + W[4]*n1 + W[8]*n2;
+                        float a1 = W[1]*n0 + W[5]*n1 + W[9]*n2;
+                        float a2 = W[2]*n0 + W[6]*n1 + W[10]*n2;
+                        n0 = a0; n1 = a1; n2 = a2;
+                    }
+                    float ny = cp * n1 - sp * n2, nz1 = sp * n1 + cp * n2;
+                    float nz = -sy * n0 + cy * nz1;
+                    if (ro) { float nz0 = -sy * n0 + cy * n2; ny = cp * n1 - sp * nz0; nz = sp * n1 + cp * nz0; }
+                    (void)ny;
+                    HhShadeConst shc; hh_shade_const_for_corner(m, c, vi, &shc);
+                    float best = shc.diffuse * -nz + shc.intensity * 1.0f;
+                    if (best < shc.floor) best = shc.floor;
+                    if (best > 1.0f) best = 1.0f;
+                    int r = (int)(((vcol >> 16) & 0xff) * best + 0.5f);
+                    int g = (int)(((vcol >> 8) & 0xff) * best + 0.5f);
+                    int b = (int)((vcol & 0xff) * best + 0.5f);
+                    glColor4ub(r, g, b, (uint8_t)((((vcol >> 24) & 0xff) * AOB_SURF_ALPHA(m, si)) / 255u));
+                }
                 if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
                 glVertex3f(cxp + PM_PREV_FOCAL * X / Z * sc, cyp - PM_PREV_FOCAL * Y / Z * sc, -Z);
             }

@@ -77965,3 +77965,31 @@ Als `v × M` angewandt (der Lader der Objektmatrix, siehe (1648)) heißt das: zu
 - Ein Flycast-Bild der offenen Vorschau fehlt (Punkt in `docs/gemeinsam.md` aus (1648)).
 
 Regression 11/15/27: err=0.
+
+## (1650) Gegenstandsvorschau beleuchtet: eigene Objektsonne aus FUN_8c08529c, keine Weltlichter
+
+FUN_8c08529c richtet dem Vorschauobjekt vor dem Zeichnen (FUN_8c0c3c04) eine eigene Lichtlage ein (0x8c0852b0..0x8c085324, Versatzwörter aus dem Abbild bei 0x8c085384..96):
+- obj+0x1ac zeigt auf einen 36-Byte-Block im Stapel, mit FUN_8c124640 genullt. Das ist eine leere Zelle, also gibt es keine Weltlichter (Zählwort cell+0x1c = 0).
+- obj+0xf8.. ist der objekteigene Lichtsatz: Typ obj+0x114 = 3 (Sonne), Richtung obj+0xfc = (0, 0, 1), Farbe obj+0x118 = (1, 1, 1), obj+0x138 = 1.
+- obj+0x1c8 = 1, der Sonnenskalar aus (1168).
+- FUN_8c09a69c(sp; 0,6, 1, 0,3) baut zwar eine Matrix in den Stapel, aber niemand liest sie danach.
+
+Die Lichtsammlung FUN_8c0c7216 setzt nach der Sonnenblende FUN_8c0c7054 immer `obj + 0xf8` als Licht 0 ein (0x8c0c72ee..0x8c0c72f8, Versatz 0xf8 bei 0x8c0c736c). Erst danach kommen die Zelllichter. Die Sonne zeigt mit `-rec[4]` zum Licht, also mit (0, 0, −1) zur Menükamera.
+
+Je Ecke ergibt das `max(floor, diffuse · dot(n, (0,0,−1)) + intensity · 1)`, begrenzt auf 1, mal Eckfarbe. Tönung Weiß. Die Normale wird mit W (v × M) und der Vorschaudrehung aus (1649) gedreht.
+
+**Gebaut:** in `pm_item_preview_draw`, mit Eckfarben (`aob_corner_argb`) statt der Flächenfarbe. Folgt `hh_lighting_active()` (Taste H). Schalter `HH_PM_PREV_LIGHT_OLD=1` = unbeleuchtet wie vorher.
+
+**Gemessen:** HQ, Bild 2520, Graustufenmittel über die Pixel > 20 im Ausschnitt 540..900 × 550..900.
+
+| Gegenstand | alt | neu |
+|---|---|---|
+| Erste-Hilfe-Kasten | 114,6 | 93,4 |
+| Brille | 57,4 | 60,0 |
+
+- Beim Kasten bleibt die Vorderseite hell (gesättigt), die Seitenflächen sind abgedunkelt.
+- Die Brille ist schattiert statt flach.
+
+**Offen, ungeprüft:** ob FUN_8c0c7054 bei einem frisch erzeugten Objekt die Felder obj+0xfc.. überschreibt. Das wäre nur der Fall, wenn obj+0x1b0 an einen Lichtsatz gebunden ist; die Vorschau bindet keinen. Ein Flycast-Bild der Vorschau fehlt weiter (siehe (1648)).
+
+Regression 11/15/27: err=0.

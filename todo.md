@@ -78084,3 +78084,16 @@ Roh gesucht über alle `mov.w`-Literale 0x1c4: Der Objekterzeuger FUN_8c09934a s
 **Nebenfrage, offen:** Auch Weltobjekte bekommen im ROM immer ihren eigenen Satz obj+0xf8 als Licht 0. Was dieser Satz bei ungebundenen Objekten enthält (Typ, Stärke), ist nicht gelesen. Davon hängt ab, ob Objekte in Levels ohne Lichter im Original auf der OBLI-Untergrenze liegen (dunkler) oder wie im Port unbeleuchtet voll hell sind.
 
 Regression 11/15/27: err=0.
+
+### (1654) Nachtrag: Neue Objekte werden an Satz 0 der benannten Levellichter gebunden
+
+Roh gelesen im Objekterzeuger FUN_8c09934a, 0x8c099b86..0x8c099c84. In beiden Zweigen, also gleich ob die Anzahl DAT_8c151cb4 ≠ 0 ist, gilt:
+- `obj+0x1c4 = 1.0` (keine Blende)
+- `obj+0x1b0 = 0x8c26edc8`, die Basis der Tabelle benannter Lichter (LGTS, Satz 0x7c, Anzahl DAT_8c151cb4, siehe asb_api.c)
+- Die 124 Byte von Satz 0 werden nach obj+0xf8 kopiert (FUN_8c123eb8, `mov #124,r0`).
+
+Nur der Zweig mit Anzahl ≠ 0 setzt zusätzlich obj+0x5c = 1 und kopiert die Farbfelder +0x118..+0x12c nach obj+0x60..+0x78.
+
+**Damit ist die Nebenfrage aus (1654) beantwortet:** Licht 0 jedes Objekts ist eine Kopie des **ersten** Levellichts, gewöhnlich die Sonne, die API[24] an Objekte bindet.
+- Der Port reicht alle Levellichter als Kandidaten an jedes Objekt, die Sonne mit dem Skalar obj+0x1c8 = 1, siehe (1168). Das deckt diesen Fall ab, solange Satz 0 das einzige Sonnenlicht ist.
+- Abweichen kann es nur in Levels ohne Lichter. Dort zeigt obj+0x1b0 auf Satz 0 einer leeren Tabelle (Inhalt unbekannt, vermutlich Reste oder Nullen), und der Port zeichnet unbeleuchtet. Nicht gebaut, weil der Inhalt in diesem Fall nicht belegt ist.

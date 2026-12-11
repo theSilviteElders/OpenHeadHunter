@@ -77889,3 +77889,8 @@ Die Bildgier des Motorrads (π + 0,4) ist am Flycast-Bild eingepasst und enthäl
 Gebaut: `g_pm_light_yaw` (−0,6 bzw. `g_hero_yaw`) dreht nur die Normalen. Schalter `HH_PM_LIGHT_YAW_OLD=1` = Bildgier.
 
 Gemessen in North District (62), Motorrad, Felder wie (1645): Kopf 40,6 → 40,9, Hemd 25,6 → 27,7, Flycast 44,3 / 34,5. Leicht näher am Original. Regression 11/15/27: err=0.
+
+**Nachtrag (1646), Motorradzweig roh (0x8c087688..0x8c087734):**
+- Das Motorrad (G_8c2e1570) bekommt FUN_8c011130(obj+8, (a − 170, −10 − 80, −40)) und FUN_8c09aa16(obj+8, (0, −0,6, G_8c2e1684)). Die Drehung hat also zusätzlich eine Rolle um z aus G_8c2e1684 (Motorradsatz +0x118).
+- Der Held liegt bei Menülage + (Held − Motorrad), den Weltabständen der gesicherten Matrizen (Stapel 0x25c0/0x25c4/0x25c8).
+- Port: Beide Modelle nehmen die Menülage des Motorrads als Lichtursprung, und die Rolle fehlt in der Lichtgier. Der Held sitzt etwa 80 Einheiten höher. Gegen Sonne und Grundlicht macht das keinen Unterschied, gegen Punktlichter am Weltursprung einen kleinen. Nicht gebaut.

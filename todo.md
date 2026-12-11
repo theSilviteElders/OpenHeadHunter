@@ -78045,3 +78045,13 @@ Im ROM übernimmt FUN_8c0c3fa4 die Keulungsbits für alle Polygonköpfe eines Ob
 - **tunnel:** 9 Pixel.
 
 Regression 11/15/27: err=0.
+
+### (1652) Nachtrag: Die gespiegelte Schrift in gs_fog ist die opake Innenseite des Schaufensters
+
+Eingegrenzt mit `HH_HIDE_OBJ` auf der refshots-Aufnahme gs_fog:
+- `sign`, `glass` und `carwash_windows_indoor` ändern die Abweichung nicht.
+- `window` und `Dirtywindow` ändern sie.
+
+Das Objekt ist `Outside_Dirtywindow` (S22_GS, Platz 381). Es hat vier Flächen: zweimal `Signs_foodgasetc` (opak) und zweimal `Window_transp_64` (Alpha, TRANS0).
+
+Die gespiegelte Schrift ist die **opake** innere Schildfläche, gesehen durch das Glas. Sie war schon vorher schwach sichtbar: Die größte Abweichung alt/neu beträgt nur 22 Tonstufen. (1652) keult jetzt eine der beiden Glasscheiben als Rückseite, deshalb ist die Schrift klarer. Die opake Fläche selbst ändert (1652) nicht; ob das Original sie von außen zeigt, bleibt die Frage aus (657).

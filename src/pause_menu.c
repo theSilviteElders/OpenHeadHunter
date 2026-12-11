@@ -2389,8 +2389,9 @@ static void pm_item_preview_draw(float a)
  *   auf dem Motorrad (G_8c2e156c != 0): Held und Motorrad G_8c2e1570
  *     gemeinsam, feste Gier -0,6 (0x8c08776c/0x8c087824), um 80 naeher
  *     (0x8c087764), ohne Drehung (Zweig 0x8c087688).
- * Die Menükamera des ROM ist nicht gelesen; Massstab und Tiefe hier sind
- * am Flycast-Bild eingepasst (Fahrer + Motorrad im linken Kasten DC x
+ * (1647) Seit (1647) mit der Menuekamera des ROM ((846): Auge (0, 0, -500),
+ * Blick +z, Brennweite 500) und der ROM-Gier -0,6.  Vorher (Schalter
+ * HH_PM_HERO_CAM_OLD=1): Massstab und Tiefe am Flycast-Bild eingepasst (Fahrer + Motorrad im linken Kasten DC x
  * 75..192, y 156..357).  Der Port friert die Animation in der Pause ein:
  * die Figur steht in der Pose des letzten Bildes.  Gehaeutet wie
  * obj_render_opaque_skinned (aob_resolve_vertex_matrix + BWGT), dann aus
@@ -2433,6 +2434,15 @@ static int pm_hero_vertex(const AOBModel *m, int vi, const float *sm, const floa
 
 /* (1645) HH_PM_HERO_LIGHT_OLD=1: Flaechenfarbe, unbeleuchtet (bis (1644)) */
 static float g_pm_light_yaw;   /* (1646) die ROM-Gier in WELTkoordinaten, fuer die Normalen */
+/* (1647) die Menuekamera des ROM (846): Auge (0, 0, -500), Blick +z,
+ * Brennweite 500 -- dieselbe, mit der die Widgets bei z = 0 im Massstab 1
+ * erscheinen.  HH_PM_HERO_CAM_OLD=1 = die eingepasste Kamera (D 1500, f 1713). */
+static int pm_cam_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_HERO_CAM_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
 static int pm_light_old(void)
 {
     static int v = -1;
@@ -2516,9 +2526,10 @@ static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const f
                     glColor4ub((vcol >> 16) & 0xff, (vcol >> 8) & 0xff, vcol & 0xff,
                                (uint8_t)((((vcol >> 24) & 0xff) * AOB_SURF_ALPHA(m, si)) / 255u));
                 }
-                float Z = PM_HERO_CAM_D - Zm;
+                float Z = pm_cam_old() ? PM_HERO_CAM_D - Zm : Zm + 500.0f;
+                float F = pm_cam_old() ? PM_HERO_FOCAL : PM_PREV_FOCAL;
                 if (Z < 1.0f) Z = 1.0f;
-                glVertex3f(cxp + PM_HERO_FOCAL * X / Z * sc, cyp - PM_HERO_FOCAL * Y / Z * sc, -Z);
+                glVertex3f(cxp + F * X / Z * sc, cyp - F * Y / Z * sc, -Z);
             }
             if (pass == 1) glEnd();
         }
@@ -2572,7 +2583,7 @@ static void pm_hero_preview_draw(float a)
          * Modell der Kamera entgegen, und der Drehsinn ist gespiegelt.
          * pi + 0,4 trifft das Flycast-Bild (Vorderrad vorn rechts, Auspuff
          * hinten links, Breite 245 gegen 235 Pixel); pi + 0,6 war zu seitlich. */
-        yaw = g_pm_hero_tune[3] + 3.14159265f + 0.4f;
+        yaw = g_pm_hero_tune[3] + (pm_cam_old() ? 3.14159265f + 0.4f : -0.6f);   /* (1647) ROM -0,6 */
         g_pm_light_yaw = -0.6f;   /* (1646) 0x8c087824 */
         pos[0] = a + PM_HERO_X; pos[1] = -10.0f - 80.0f; pos[2] = -40.0f;
     } else {    /* die Wurzel (Knotenplatz 0) liegt auf der Menülage */

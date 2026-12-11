@@ -30,6 +30,7 @@
 #include "seq_puzzle.h"
 #include "hud_gauge.h"
 #include "player_hp.h"
+#include "lighting.h"   /* (1645) */
 #include "video_mode.h"
 #include "positional_audio.h"
 #include "bike.h"
@@ -2430,6 +2431,14 @@ static int pm_hero_vertex(const AOBModel *m, int vi, const float *sm, const floa
     return 1;
 }
 
+/* (1645) HH_PM_HERO_LIGHT_OLD=1: Flaechenfarbe, unbeleuchtet (bis (1644)) */
+static int pm_light_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_HERO_LIGHT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+
 /* one model: pass 0 = Huellkasten sammeln, pass 1 = zeichnen */
 static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const float t[3],
                           float lo[3], float hi[3], float yaw, const float off[3], const float pos[3],
@@ -2437,6 +2446,7 @@ static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const f
 {
     static const float ident[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
     float cy = cosf(yaw), sy = sinf(yaw);
+    uint32_t surf_col = 0xffffffffu;
     for (int si = 0; si < m->surface_count; si++) {
         if (!m->surf_visible[si]) continue;
         int bone = m->surf_bone[si];
@@ -2446,6 +2456,7 @@ static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const f
             uint32_t vram = aob_surf_vram_now(m, si);
             if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
             uint32_t argb = vram ? 0xffffffffu : (m->surf_argb[si] ? m->surf_argb[si] : 0xffffffffu);
+            surf_col = argb;
             unsigned al = AOB_SURF_ALPHA(m, si);
             glColor4ub((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, al);
             if (m->surf_additive[si]) glBlendFunc(GL_SRC_ALPHA, GL_ONE);
@@ -2473,6 +2484,30 @@ static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const f
                 float x = p[0] - off[0], y = p[1] - off[1], z = p[2] - off[2];
                 float x1 = cy * x + sy * z, z1 = -sy * x + cy * z;
                 float X = x1 + pos[0], Y = y + pos[1], Zm = z1 + pos[2];
+                if (!pm_light_old()) {
+                    /* (1645) wie FUN_8c0c3c04: Eckfarbe (SIND-ARGB) und das
+                     * Levellicht an der Menuelage -- obj+8 steht dort in
+                     * WELTkoordinaten, gedreht um die Vorschau-Gier */
+                    uint32_t vcol = aob_corner_argb(m, c, vi);
+                    if (!vcol) vcol = surf_col;
+                    if (hh_lighting_active()) {
+                        const float *bm = aob_resolve_vertex_matrix(m, vi, sm);
+                        const float *nr = aob_corner_normal(m, c, vi);
+                        float wn[3] = {
+                            bm[0]*nr[0] + bm[4]*nr[1] + bm[8]*nr[2],
+                            bm[1]*nr[0] + bm[5]*nr[1] + bm[9]*nr[2],
+                            bm[2]*nr[0] + bm[6]*nr[1] + bm[10]*nr[2],
+                        };
+                        float ln[3];
+                        for (int r = 0; r < 3; r++) ln[r] = wn[0] * R[r*3] + wn[1] * R[r*3+1] + wn[2] * R[r*3+2];
+                        float mn[3] = { cy * ln[0] + sy * ln[2], ln[1], -sy * ln[0] + cy * ln[2] };
+                        float wp[3] = { X, Y, Zm };
+                        HhShadeConst shc; hh_shade_const_for_corner(m, c, vi, &shc);
+                        vcol = hh_light_vertex(vcol, wp, mn, &shc);
+                    }
+                    glColor4ub((vcol >> 16) & 0xff, (vcol >> 8) & 0xff, vcol & 0xff,
+                               (uint8_t)((((vcol >> 24) & 0xff) * AOB_SURF_ALPHA(m, si)) / 255u));
+                }
                 float Z = PM_HERO_CAM_D - Zm;
                 if (Z < 1.0f) Z = 1.0f;
                 glVertex3f(cxp + PM_HERO_FOCAL * X / Z * sc, cyp - PM_HERO_FOCAL * Y / Z * sc, -Z);
@@ -2582,8 +2617,15 @@ static void pm_hero_preview_draw(float a)
     glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.0f);
     glEnable(GL_BLEND);
     float lo[3], hi[3];
+    /* (1645) Lichtauswahl wie fuer ein Objekt an der Menuelage (obj+8 = pos) */
+    float lb[4] = { pos[0], pos[1], pos[2], 400.0f };
+    if (!pm_light_old()) { hh_light_begin_object(lb); hh_light_set_origin(pos); hh_light_begin_model(hero->aob_model); }
     pm_hero_model(hero->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
-    if (bk) pm_hero_model(bk->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
+    if (bk) {
+        if (!pm_light_old()) hh_light_begin_model(bk->aob_model);
+        pm_hero_model(bk->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
+    }
+    if (!pm_light_old()) hh_light_end_object();
     glPopAttrib();
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();

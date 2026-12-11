@@ -78179,3 +78179,11 @@ Aufzeichnung `.claude/work/flycast_walk/bike_20261211.txt` (bikerec_voll.py, 561
 - **Luftphasen:** In 5-s-Abschnitten bergauf bis 46 % der Zeit mindestens ein Rad in der Luft (80 s: 46 %, 130 s: 20 %, 180 s: 25 %, 330 s: 19 %), Nick dabei −0,1..+0,35. Bergab ähnlich (15–32 %). Das gemeldete Wippen bergauf (gemeinsam.md, Lauf 22) ist damit Verhalten des Originals; (1426) hatte nur die überhöhte Fassung behoben.
 - **Lenkung:** Mittelwert auf geraden Abschnitten ±0,01. Ausschläge −0,13..−0,2 nur beim Bremsen und Wenden. Das Original zieht nicht nach links. Ob der Port es tut, ist noch an einer Port-Fahrt zu messen.
 - **Hände am Lenker:** nicht geprüft, kein Bild.
+
+## (1660) Punktetafel in der freien Fahrt: Im Original steht der Zähler schon auf dem Ziel; (1448) bestätigt, Port richtig
+
+Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
+- `0x8c20c3b8` (in gemeinsam.md als Zählerstand genannt) ist nicht der Zähler; es liest −0. Richtig sind die Felder aus `skillpoint_hud.c`: `0x8c149f38` Anzeige, `0x8c149f3c` Ziel, `0x8c149f30` Zuwachs, `0x8c149f34` dessen Grenze, `0x8c149f2c` Spitze.
+- Gemessen: Anzeige 250, Ziel 250, Grenze 0,35. Über 150 km/h steigt der Zuwachs bis 0,35 und bleibt dort, die Spitze folgt dem Tempo (0,2 bei 150, 0,29 bei 222 km/h); unter 150 km/h fallen beide wieder ab. Die Anzeige bleibt 250.
+- Die Gutschrift FUN_8c049978 (einziger Aufrufer 0x8c0f8368 im Motorradtakt) multipliziert mit der Stufentabelle 0x8c133d9c = (0,5, 0,4, 0,3, 0,25, 0,2), im Speicher gleich dem Abbild.
+- **Folgerung:** Die Tafel gleitet nur bei einer Änderung der ganzen Zahl ein (1448); mit Anzeige = Ziel ändert sich nichts. Das Video vom 2026-11-30 zeigt dasselbe. Der Port startet direkt mit 0 Punkten und zeigt die Tafel deshalb; das ist Spielstand, kein Fehler.

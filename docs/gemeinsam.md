@@ -388,7 +388,7 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 - **Klärt:** um wie viel die Phase je Takt wächst. Ist sie unabhängig vom Clip konstant (Vermutung 50/3600 bei 60 Hz), stellt der Port seine Vorschau-Uhr von Echtzeit auf diesen Schritt um.
 - **Dazu (1645):** Ein Bild vom STAT-Reiter **zu Fuß in Wolfpack HQ** (S48_HQ_2/S27_HQ). Der Port zeichnet die Vorschau dort seit (1645) fast schwarz, weil die Figur in der Welt nahe dem Ursprung beleuchtet wird. Zeigt das Original sie hell, ist die Lichtauswahl falsch.
 
-- (1643) Nachtrag 3: Einfacher als die Speichermessung: Im Original zu Fuß Start drücken, STAT-Reiter. **Bewegt Jack Arme und Beine (Clip läuft), oder steht er in fester Pose und dreht sich nur?** Steht er, ist die Schrittweite 0, und der Port muss die Uhr anhalten.
+- (1655) **Erledigt aus dem ROM:** Die Uhr läuft mit 2,4 s je Clipdurchlauf, unabhängig von der Cliplänge. Optional zur Bestätigung: Im Original zu Fuß Start drücken, STAT-Reiter, und grob stoppen, wie lange Jacks Standbewegung für einen Durchlauf braucht (erwartet etwa 2,4 s).
 
 ## ITEM-Vorschau: Lage gedrehter Gegenstände (todo (1648)), offen
 - Seit (1648) wendet der Port die Knotenmatrizen der Gegenstandsvorschau wie alle anderen Zeichner an (v × M). Das ist aus dem ROM belegt, aber nicht am Bild geprüft.

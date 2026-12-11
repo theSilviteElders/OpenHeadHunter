@@ -2460,6 +2460,17 @@ static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const f
     }
 }
 
+static float s_sv_local[AOB_MAX_BONES][12], s_sv_world[AOB_MAX_BONES][12];
+static float s_sv_bones[AOB_MAX_BONE_SLOTS][12];
+static void pm_hero_restore(AOBModel *m)
+{
+    for (int i = 0; i < m->node_count && i < AOB_MAX_BONES; i++) {
+        memcpy(m->nodes[i].local_matrix, s_sv_local[i], sizeof s_sv_local[i]);
+        memcpy(m->nodes[i].world_matrix, s_sv_world[i], sizeof s_sv_world[i]);
+    }
+    memcpy(m->bone_table, s_sv_bones, sizeof s_sv_bones);
+}
+
 static void pm_hero_preview_draw(float a)
 {
     static int old = -1;
@@ -2485,6 +2496,9 @@ static void pm_hero_preview_draw(float a)
         g_hero_yaw += 0.017453292f * (float)st;
         if (g_hero_yaw > 6.2831853f) g_hero_yaw -= 6.2831853f;
     }
+    static int anim_old = -1;
+    if (anim_old < 0) { const char *e = getenv("HH_PM_HERO_ANIM_OLD"); anim_old = (e && e[0] == '1'); }
+    int posed = 0;
     const GameObject *ref = bk ? bk : hero;
     float R[9], t[3], off[3] = { 0, 0, 0 }, pos[3], yaw;
     pm_hero_frame(ref, R, t);
@@ -2497,6 +2511,22 @@ static void pm_hero_preview_draw(float a)
         pos[0] = a + PM_HERO_X; pos[1] = -10.0f - 80.0f; pos[2] = -40.0f;
     } else {    /* die Wurzel (Knotenplatz 0) liegt auf der Menülage */
         const AOBModel *hm = hero->aob_model;
+        /* (1641) der Clip laeuft weiter (FUN_8c07f258 mit eigener Uhr
+         * G_8c2e1c3c): Pose im Modellraum, Weltpose danach zurueck */
+        if (!anim_old && hero->anim && (hm->node_count <= AOB_MAX_BONES)) {
+            static float clk;
+            clk += kmyGetDeltaTime();
+            for (int i = 0; i < hm->node_count; i++) {
+                memcpy(s_sv_local[i], hm->nodes[i].local_matrix, sizeof s_sv_local[i]);
+                memcpy(s_sv_world[i], hm->nodes[i].world_matrix, sizeof s_sv_world[i]);
+            }
+            memcpy(s_sv_bones, hm->bone_table, sizeof s_sv_bones);
+            posed = obj_pose_model_space(hero, clk);
+            if (posed) {
+                static const float I9[9] = { 1,0,0, 0,1,0, 0,0,1 };
+                memcpy(R, I9, sizeof R); t[0] = t[1] = t[2] = 0.0f;
+            } else pm_hero_restore(hero->aob_model);
+        }
         int rn = hm->slot_to_node[0];
         if (rn < 0 || rn >= hm->node_count) rn = 0;
         const float *w = hm->nodes[rn].world_matrix;
@@ -2535,8 +2565,8 @@ static void pm_hero_preview_draw(float a)
         if (said++ % 60 == 0) {
             lo[0] = lo[1] = lo[2] = 1e9f; hi[0] = hi[1] = hi[2] = -1e9f;
             pm_hero_model(hero->aob_model, 0, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
-            fprintf(stderr, "[pmhero] Held lokal x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f off (%.0f %.0f %.0f) bike %d\n",
-                    lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], off[0], off[1], off[2], bk != NULL);
+            fprintf(stderr, "[pmhero] Held lokal x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f off (%.0f %.0f %.0f) bike %d Pose %d Clip %d\n",
+                    lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], off[0], off[1], off[2], bk != NULL, posed, hero->anim_clip);
             if (bk) {
                 lo[0] = lo[1] = lo[2] = 1e9f; hi[0] = hi[1] = hi[2] = -1e9f;
                 pm_hero_model(bk->aob_model, 0, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
@@ -2545,6 +2575,7 @@ static void pm_hero_preview_draw(float a)
             }
         }
     }
+    if (posed) pm_hero_restore(hero->aob_model);
 }
 /* (844) FUN_8c084cc0(x, w, y, h, alpha, rgb): a filled DC-space rectangle */
 static void pm_rect(float x, float w, float y, float h, unsigned alpha, unsigned rgb)

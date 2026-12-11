@@ -555,6 +555,36 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
 }
 
+/* (1641) Menuevorschau (FUN_8c087354, Pausenmenue STAT): die Pose des
+ * laufenden Clips zur Zeit t, im MODELLraum (Wurzel = Einheit), in
+ * nodes[].world_matrix und bone_table.  Der Aufrufer sichert und setzt
+ * diese beiden zurueck; die Animationsfelder setzt die Funktion selbst
+ * zurueck.  t wird auf die Cliplaenge umgebrochen.  1 = gelungen. */
+int obj_pose_model_space(GameObject *obj, float t)
+{
+    if (!obj || !obj->anim || !obj->aob_model || obj->aob_model->node_count == 0) return 0;
+    if (obj->anim_clip < 0 || obj->anim_clip >= obj->anim->clip_count) return 0;
+    const AoaClip *clip = &obj->anim->clips[obj->anim_clip];
+    if (clip->fps <= 0 || clip->frame_count <= 1) return 0;
+    float len = (float)(clip->frame_count - 1) / (float)clip->fps;
+    if (len <= 0.0f) return 0;
+    t = fmodf(t, len); if (t < 0.0f) t += len;
+    float sv_t = obj->anim_time, sv_ba = obj->blend_alpha;
+    int sv_play = obj->anim_playing; uint8_t sv_fr = obj->anim_frozen;
+    obj->anim_time = t; obj->blend_alpha = 1.0f; obj->anim_playing = 1; obj->anim_frozen = 0;
+    int ok = obj_update_anim(obj, 0.0f);
+    obj->anim_time = sv_t; obj->blend_alpha = sv_ba; obj->anim_playing = sv_play; obj->anim_frozen = sv_fr;
+    if (!ok) return 0;
+    AOBModel *model = obj->aob_model;
+    for (int ni = 0; ni < model->node_count; ni++) {
+        AOBNode *n = &model->nodes[ni];
+        if (n->parent < 0 || n->parent >= model->node_count) memcpy(n->world_matrix, n->local_matrix, sizeof n->world_matrix);
+        else mul_3x4(n->world_matrix, n->local_matrix, model->nodes[n->parent].world_matrix);
+    }
+    aob_bone_table_sync(model);
+    return 1;
+}
+
 /* (1622) Der Fahrer folgt dem SITZKNOTEN des Motorrads (Knochenplatz 1),
  * wie der DC dessen Matrix in die Fahrermatrix kopiert (0x8c0f892a..
  * 0x8c0f8a30, siehe (1421)).  Vorher hing Jack starr am Objektursprung: Der

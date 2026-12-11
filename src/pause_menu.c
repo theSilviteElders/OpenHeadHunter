@@ -2357,9 +2357,16 @@ static void pm_item_preview_draw(float a)
                 if (vi < 0 || vi >= m->vertex_count) continue;
                 float x = m->vertices[vi].x, y = m->vertices[vi].y, z = m->vertices[vi].z;
                 if (W) {
-                    float x2 = W[0]*x + W[1]*y + W[2]*z + W[3];
-                    float y2 = W[4]*x + W[5]*y + W[6]*z + W[7];
-                    float z2 = W[8]*x + W[9]*y + W[10]*z + W[11];
+                    /* (1648) v x M wie aob_xform_point und alle Spielzeichner;
+                     * vorher die Transponierte. HH_PM_PREV_XFORM_OLD=1 = alt. */
+                    static int xo = -1;
+                    if (xo < 0) { const char *e = getenv("HH_PM_PREV_XFORM_OLD"); xo = (e && e[0] == '1'); }
+                    float x2, y2, z2;
+                    if (xo) {
+                        x2 = W[0]*x + W[1]*y + W[2]*z + W[3];
+                        y2 = W[4]*x + W[5]*y + W[6]*z + W[7];
+                        z2 = W[8]*x + W[9]*y + W[10]*z + W[11];
+                    } else aob_xform_point(W, x, y, z, &x2, &y2, &z2);
                     x = x2; y = y2; z = z2;
                 }
                 /* yaw about y, then pitch about x */

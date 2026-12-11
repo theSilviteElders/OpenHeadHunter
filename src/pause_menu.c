@@ -2532,6 +2532,12 @@ static void pm_hero_preview_draw(float a)
         yaw = g_pm_hero_tune[3] + 3.14159265f + 0.4f;
         pos[0] = a + PM_HERO_X; pos[1] = -10.0f - 80.0f; pos[2] = -40.0f;
     } else {    /* die Wurzel (Knotenplatz 0) liegt auf der Menülage */
+        /* (1644) 0x8c0873d6..0x8c0873e8: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 --
+         * vor dem Posieren neu ausgeruestet, die Muendungsflamme ist aus.
+         * HH_PM_HERO_EQUIP_OLD=1 = Flaechen wie im Spielbild. */
+        static int equip_old = -1;
+        if (equip_old < 0) { const char *e = getenv("HH_PM_HERO_EQUIP_OLD"); equip_old = (e && e[0] == '1'); }
+        if (!equip_old) hero_weapon_reequip_now(hero);
         const AOBModel *hm = hero->aob_model;
         /* (1641) der Clip laeuft weiter (FUN_8c07f258 mit eigener Uhr
          * G_8c2e1c3c): Pose im Modellraum, Weltpose danach zurueck */

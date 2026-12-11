@@ -78103,3 +78103,19 @@ Nur der Zweig mit Anzahl ≠ 0 setzt zusätzlich obj+0x5c = 1 und kopiert die Fa
 `HH_LIGHT_STATS=1` in HQ (27) meldet `LGTS lights: 20 (omni 5, spot 11, direct 3, sun 1)`. Die Bindung lautet `bind 'SunLight' (SUN)`. Je Typ behalten werden an der Menülage nur Sonnenecken (Typ 3: 200000/200000).
 
 Mit (1654) Nachtrag (Licht 0 = Satz 0 bzw. die gebundene Sonne) bekommt die Vorschau auch im ROM genau diese eine Sonne. Die fast schwarze HQ-Vorschau aus (1645) ist damit die Farbe von SunLight (dunkelblau, Sonde in (1645)) und keine Abweichung der Lichtauswahl. Gegen das Original weiter ungeprüft (Punkt in docs/gemeinsam.md).
+
+## (1655) Heldenvorschau: Clipuhr nach ROM, 2,4 s je Durchlauf (Schreiber von aus+0x41c gefunden)
+
+Offen aus (1643) bis Nachtrag 3. Der Schreiber ist FUN_8c07ec14 selbst, nur nicht als Literal 0x41c:
+- 0x8c07ec30: fr4 = 50/((Hz/2)·120) wird nach sp+0x298c gelegt.
+- 0x8c07edf0..0x8c07edfa: Der Wert wird geladen und nach **sp+0x254c** und **sp+0x2970** geschrieben (dasselbe nochmals bei 0x8c07f0ce/f0d2).
+- Die Ebenen liegen bei sp+0x2130 und sp+0x2554 und sind 0x424 groß, die Größe des Ausgabepuffers. Daher ist 0x2130 + 0x41c = 0x254c und 0x2554 + 0x41c = 0x2970: Feld +0x41c beider Ebenen.
+- Der Mischer FUN_8c07e924 bildet aus+0x41c = A + w·(B − A) = Schritt.
+
+Die Uhr G_8c2e1c3c wächst also je Aufruf um 50/((Hz/2)·120). Bei Hz/2 Aufrufen je Sekunde sind das **50/120 Durchläufe je Sekunde, 2,4 s je Durchlauf**, bei 50 und 60 Hz gleich und unabhängig von der Cliplänge. Die Uhr steht also nicht still; die Frage aus Nachtrag 3 ist damit erledigt.
+
+**Gebaut:** Phase += Δt · 50/120, Abtastzeit = Phase · (Bilder − 1)/fps. Die letzte ROM-Strecke (letztes Bild → Bild 0) kann `obj_pose_model_space` nicht abtasten; es bricht wie bisher beim letzten Bild um. Schalter `HH_PM_HERO_CLOCK_OLD=1` = Echtzeit mit Clip-fps (1641). `HH_PM_HERO_DUMP` gibt jetzt Bildzahl und fps des Clips aus.
+
+**Gemessen:** HQ (27), zu Fuß: Clip 0 mit 20 Bildern bei 30 fps. Vorher dauerte ein Durchlauf 0,63 s, jetzt 2,4 s, also rund 3,8-mal langsamer. Die Bilder 2500 und 2536 zeigen in beiden Uhren leicht verschiedene Kopfhaltungen; der Clip läuft.
+
+Regression 11/15/27: err=0.

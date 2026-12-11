@@ -78136,3 +78136,15 @@ Im Port ist Fach 0 des Helden `STAND` (128 Clips, Reihenfolge des .AAD). Bisher 
 **Gemessen:** HQ (27), `HH_PM_HERO_TEST_CLIP=3` (STAND_WALL_HW), Bild 2500. Alt zeigt Jack mit erhobener Waffe an der Wand, neu steht er in STAND.
 
 Regression 11/15/27: err=0.
+
+### (1650) Nachtrag 2: Der Öffner FUN_8c08a1ce setzt andere Lichtwerte, die der Zeichner aber jedes Bild überschreibt
+
+FUN_8c08a1ce (Öffnen der Vorschau, 0x8c08a2f4..0x8c08a38e) füllt den Lichtsatz des neuen Objekts:
+- obj+0x100/+0x104 = 0/1
+- Farbe A obj+0x118..+0x120 = (0,89, 0,92, 1,0)
+- Farbe B obj+0x124..+0x12c = 0
+- obj+0x5c = 1, obj+0x60..+0x68 = 0
+- obj+0x1c4 = 1, und obj+0x1c8/+0x1cc/+0x1d0 = 0,4
+- Startwerte Gier 0x8c246054 = 0,2 und Neigung 0x8c246058 = 0,3; der Port hat beide schon so.
+
+FUN_8c08529c überschreibt bei jedem Aufruf unbedingt, direkt nach der Nullprüfung (0x8c0852c0..0x8c085306): Farbe (1, 1, 1), Skalar obj+0x1c8 = 1, Typ 3, Richtung (0, 0, 1). Erst danach zeichnet es. Die Werte des Öffners kommen also nie ins Bild; der Bau aus (1650) bleibt richtig.

@@ -363,7 +363,8 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
   - Nächster Schritt: im Original fühlen, wie träge die Lenkung bei Tempo ist. Im Port eine freie, gerade Teststrecke suchen und den Kurs bei ±1 sauber messen; die Schräglage ist im Port nur ein Stand-in.
 - **Hände nicht am Lenker:** offen. Die Fahrerposen kommen aus JackOnBike (20 Posen); ob die Hände über Knochen oder eine Lenkerbindung am Griff sitzen, ist ungeprüft.
 
-## Motorrad wippt bei hohem Tempo (S14_AP_OUT, Port-Aufzeichnung Lauf 22)
+## Motorrad wippt bei hohem Tempo (S14_AP_OUT, Port-Aufzeichnung Lauf 22) -- ERLEDIGT (1659): Original hüpft auch
+- **(1659) Live 2026-12-11** (`.claude/work/flycast_walk/bike_20261211.txt`, 9 min): Das Original hebt bergauf ebenso ab (Luftanteil je 5 s bis 46 %, Nick −0,1..+0,35), bergab ähnlich (15–32 %). Lenkung auf Geraden im Mittel ±0,01, kein Zug nach links. Hände nicht geprüft (kein Bild).
 - Aufzeichnung: `HH_BIKE_PITCH_TRACE=2` (je 2 Bilder: Nick, Höhe, Tempo, Federung vorn/hinten, Luft vorn/hinten, Schräglage), Datei `.claude/work/play/run22_wippen.log`.
 - **Bergab ruhig:** Federung bleibt voll eingefedert (0,82/0,82), keine Luftphasen, Nick −2…−5°.
 - **Bergauf hüpft es:** Ab y −566 aufwärts heben die Räder abwechselnd ab (Luft 1/0, 0/1, 1/1), Nick springt zwischen −3° und +12°. 242 Luftbilder insgesamt.

@@ -78172,3 +78172,10 @@ Gemeinsame Flycast-Sitzung 2026-12-11.
 - Port Index 13 (`HH_LGTS_DUMP`): `SunLight` Farbe (1, 0,988, 0,922), B (0,204, 0,247, 0,290), Richtung (−0,439, −0,862, 0,253), INTE 3; `Sunlight_inside` (0,561, 0,588, 0,620), B 0, Richtung (−0,471, −0,861, 0,190). Das sind Wert für Wert LGTS0/LGTS1 aus dem Speicher des Originals.
 - Verteilung der Figur (ohne Blaugrund), Flycast/Port: Median (37, 36, 34)/(35, 35, 37), unteres Viertel (25, 23, 23)/(24, 23, 23), **oberes Zehntel (206, 127, 92)/(174, 111, 85)**. Schatten und Mitteltöne stimmen; nur die hellsten Hautstellen sind im Port etwa 15 % schwächer.
 - Möglicher Grund, nicht geprüft: Der Port bietet der Vorschau beide Sonnen an (Statistik „3: 400000/400000“, zwei je Ecke), das ROM nur die eine in obj+0xf8 plus Zelllichter. Das müsste den Port aber heller machen, nicht dunkler. Kein Bau; Abweichung zu klein für einen sicheren Schluss aus einem Bild.
+
+## (1659) Flycast-Fahrt S14_AP_OUT 2026-12-11: Das Original hüpft bergauf auch; kein Zug nach links
+
+Aufzeichnung `.claude/work/flycast_walk/bike_20261211.txt` (bikerec_voll.py, 561 s, 13 969 Zeilen, nur lesend).
+- **Luftphasen:** In 5-s-Abschnitten bergauf bis 46 % der Zeit mindestens ein Rad in der Luft (80 s: 46 %, 130 s: 20 %, 180 s: 25 %, 330 s: 19 %), Nick dabei −0,1..+0,35. Bergab ähnlich (15–32 %). Das gemeldete Wippen bergauf (gemeinsam.md, Lauf 22) ist damit Verhalten des Originals; (1426) hatte nur die überhöhte Fassung behoben.
+- **Lenkung:** Mittelwert auf geraden Abschnitten ±0,01. Ausschläge −0,13..−0,2 nur beim Bremsen und Wenden. Das Original zieht nicht nach links. Ob der Port es tut, ist noch an einer Port-Fahrt zu messen.
+- **Hände am Lenker:** nicht geprüft, kein Bild.

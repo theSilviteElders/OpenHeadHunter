@@ -78072,3 +78072,15 @@ Die Annahme aus (1602) stimmt also. `road_len2d()` in traffic.c rechnet bereits 
 FUN_8c0c7054 blendet nur, solange w = obj+0x1c4 < 1 ist. Bei 0x8c0c7062..0x8c0c706a steht `fldi1; fcmp/gt`, sonst springt sie ans Ende 0x8c0c7208; die Versatzwörter 0x1c4/0x1cc/0x1d0/0x1c8/0x1b0 stehen bei 0x8c0c70f6..fe. Nur beim Blenden liest sie den gebundenen Satz *(obj+0x1b0).
 
 Roh gesucht über alle `mov.w`-Literale 0x1c4: Der Objekterzeuger FUN_8c09934a setzt `obj+0x1c4 = 1.0` (`fldi1 fr3` / `fmov.s fr3,@(r0,r1)` bei 0x8c099b92 und 0x8c099c30). Mit ihm legt FUN_8c08a1ce das Vorschauobjekt an, siehe (845). Ein frisches Objekt blendet also nicht, und die von FUN_8c08529c gesetzten Felder obj+0xfc/0x114/0x118 bleiben stehen. Der Bau aus (1650) gilt damit ohne Vorbehalt.
+
+## (1654) Gegenstandsvorschau: Objektsonne auch in Levels ohne Levellichter
+
+`hh_lighting_active()` verlangt `g_asw_lights.count > 0`. Die Vorschau aus (1650) blieb deshalb in Levels ohne Levellichter unbeleuchtet. Im ROM hängt ihr Licht aber nur am eigenen Satz obj+0xf8, siehe (1650); Levellichter braucht es dafür nicht.
+
+**Gebaut:** `pm_prev_light_on()` verlangt nur Hauptschalter (H), `HH_LIGHTMODEL` und keine Nachtsicht. Bei Nachtsicht schreibt das ROM 1,0 je Ecke, siehe (1137). Schalter `HH_PM_PREV_LIGHT_LVL_OLD=1` = alt.
+
+**Gemessen:** HQ (mit Levellichtern), Erste-Hilfe-Kasten: alt und neu pixelgleich. Ein Level ohne Levellichter ist nicht gemessen.
+
+**Nebenfrage, offen:** Auch Weltobjekte bekommen im ROM immer ihren eigenen Satz obj+0xf8 als Licht 0. Was dieser Satz bei ungebundenen Objekten enthält (Typ, Stärke), ist nicht gelesen. Davon hängt ab, ob Objekte in Levels ohne Lichter im Original auf der OBLI-Untergrenze liegen (dunkler) oder wie im Port unbeleuchtet voll hell sind.
+
+Regression 11/15/27: err=0.

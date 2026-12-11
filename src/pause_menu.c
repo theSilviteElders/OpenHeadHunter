@@ -2236,6 +2236,14 @@ static const char *pm_item_row_text(int row)
  * focal 500 on the 640-wide screen.  (A level CAMS record for slot 1 could
  * have changed it; none is assumed.) */
 static float g_prev_dist, g_prev_yaw, g_prev_pitch;
+static int pm_prev_light_on(void)
+{
+    static int model = -1, old = -1;
+    if (model < 0) { const char *e = getenv("HH_LIGHTMODEL"); model = !(e && e[0] == '0'); }
+    if (old < 0) { const char *e = getenv("HH_PM_PREV_LIGHT_LVL_OLD"); old = (e && e[0] == '1'); }
+    if (old) return hh_lighting_active();
+    return model && g_lighting_enabled && !kmyNightVision();
+}
 /* (1650) HH_PM_PREV_LIGHT_OLD=1 = unbeleuchtet (Flaechenfarbe) wie vorher */
 static int pm_prev_light_old(void)
 {
@@ -2392,7 +2400,10 @@ static void pm_item_preview_draw(float a)
                 }
                 float X = x1 + tx, Y = y1 + ty, Z = z3 + tz + 500.0f;
                 if (Z < 1.0f) Z = 1.0f;
-                if (!pm_prev_light_old() && hh_lighting_active()) {
+                /* (1654) die Objektsonne braucht keine Levellichter:
+                 * nur Hauptschalter (H), HH_LIGHTMODEL und Nachtsicht wie
+                 * hh_lighting_active(), ohne g_asw_lights.count > 0 */
+                if (!pm_prev_light_old() && pm_prev_light_on()) {
                     /* (1650) FUN_8c08529c richtet dem Objekt eine eigene
                      * Lichtlage ein: obj+0x1ac -> genullte Zelle (keine
                      * Weltlichter), Objektsatz obj+0xf8: Typ +0x1c = 3

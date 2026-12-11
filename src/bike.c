@@ -1273,6 +1273,14 @@ const GameObject *bike_ridden_by(const GameObject *rider)
     return bike_obj(g.vehicle);
 }
 
+/* (1640) FUN_8c087354 fragt nur den Fahrzeugsatz (G_8c2e156c != 0), nicht
+ * den Spielmodus: im Pausenmenue ist der Modus nicht 6. */
+const GameObject *bike_vehicle_of_rider(const GameObject *rider)
+{
+    if (!rider || !g_rider || rider != g_rider || g.vehicle < 0) return NULL;
+    return bike_obj(g.vehicle);
+}
+
 int bike_rider_seat_offset(const GameObject *obj, float out[3])
 {
     static int old = -1;

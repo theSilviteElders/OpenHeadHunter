@@ -84,5 +84,6 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
 
 int bike_rider_seat_offset(const GameObject *obj, float out[3]);   /* (1421) */
 const GameObject *bike_ridden_by(const GameObject *rider);         /* (1622) */
+const GameObject *bike_vehicle_of_rider(const GameObject *rider);  /* (1640) ohne Moduspruefung */
 int bike_is_vehicle(const GameObject *obj);                         /* (1623) */
 #endif /* BIKE_H */

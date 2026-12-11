@@ -32,6 +32,7 @@
 #include "player_hp.h"
 #include "video_mode.h"
 #include "positional_audio.h"
+#include "bike.h"
 
 #include <GL/gl.h>
 
@@ -680,6 +681,7 @@ static int g_save_cur;          /* (679) DAT_8c14da48 */
 static void pm_save_draw(float a);
 static void pm_item_draw(float a);
 static void pm_item_preview_draw(float a);
+static void pm_hero_preview_draw(float a);   /* (1640) */
 static AOBModel *g_prev_model;     /* (845) _DAT_8c246074's model */
 static int g_item_state;          /* (836) DAT_8c14da60 */
 static int g_item_use_on;         /* (847) DAT_8c14da50: the item to use on an object */
@@ -959,6 +961,8 @@ static void pm_draw_text(void)
     }
     if (g_tab == PM_TAB_ITEM)
         pm_item_preview_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (845) */
+    if (g_tab == PM_TAB_STAT)
+        pm_hero_preview_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (1640) */
     if (g_tab == PM_TAB_ITEM)
         pm_item_draw(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (836) */
     if (g_tab == PM_TAB_ITEM && !getenv("HH_PM_ITEMGRID_OLD")) {
@@ -2352,6 +2356,196 @@ static void pm_item_preview_draw(float a)
     kmyDepthClassic(0);
 }
 
+
+/* (1640) Heldenvorschau in STAT: FUN_8c087354 (aus FUN_8c087998 bei
+ * 0x8c087b86).  Das ROM zeichnet die echten Spielobjekte noch einmal an
+ * einer Menülage:
+ *   zu Fuss (G_8c2e1a34 != 0): den Helden G_8c2e1a38 mit seinem laufenden
+ *     Clip, Wurzel bei (Anker - 170, -10, -40) (0x8c087448..0x8c087450),
+ *     drehend: G_8c14da94 += 1 Grad je Bild (0x8c087660 * 0x8c147b44);
+ *   auf dem Motorrad (G_8c2e156c != 0): Held und Motorrad G_8c2e1570
+ *     gemeinsam, feste Gier -0,6 (0x8c08776c/0x8c087824), um 80 naeher
+ *     (0x8c087764), ohne Drehung (Zweig 0x8c087688).
+ * Die Menükamera des ROM ist nicht gelesen; Massstab und Tiefe hier sind
+ * am Flycast-Bild eingepasst (Fahrer + Motorrad im linken Kasten DC x
+ * 75..192, y 156..357).  Der Port friert die Animation in der Pause ein:
+ * die Figur steht in der Pose des letzten Bildes.  Gehaeutet wie
+ * obj_render_opaque_skinned (aob_resolve_vertex_matrix + BWGT), dann aus
+ * der Welt in den Rahmen des Bezugsobjekts zurueckgerechnet.
+ * HH_PM_HERO_OLD=1 = keine Vorschau. */
+#define PM_HERO_CAM_D 1500.0f
+#define PM_HERO_FOCAL 1713.0f   /* 1,11 Pixel je Einheit auf der Menülage */
+#define PM_HERO_X (-170.0f)       /* 0x8c087448 */
+static float g_hero_yaw;
+static float g_pm_hero_tune[4];   /* HH_PM_HERO_TUNE=dx,dy,dz,dyaw (Einpassung) */
+
+static void pm_hero_frame(const GameObject *o, float R[9], float t[3])
+{
+    float sa = sinf(o->rot[0]), ca = cosf(o->rot[0]);
+    float sb = sinf(o->rot[1]), cb = cosf(o->rot[1]);
+    float sc = sinf(o->rot[2]), cc = cosf(o->rot[2]);
+    R[0] = cb*cc;            R[1] = cb*sc;            R[2] = -sb;
+    R[3] = sa*sb*cc - ca*sc; R[4] = sa*sb*sc + ca*cc; R[5] = sa*cb;
+    R[6] = ca*sb*cc + sa*sc; R[7] = ca*sb*sc - sa*cc; R[8] = ca*cb;
+    t[0] = o->pos[0]; t[1] = o->pos[1]; t[2] = o->pos[2];
+}
+
+/* world -> Bezugsrahmen: v_r = sum_c (w - t)_c * R[r][c] (R orthonormal) */
+static void pm_hero_local(const float R[9], const float t[3], const float w[3], float out[3])
+{
+    float d0 = w[0] - t[0], d1 = w[1] - t[1], d2 = w[2] - t[2];
+    for (int r = 0; r < 3; r++) out[r] = d0 * R[r*3] + d1 * R[r*3+1] + d2 * R[r*3+2];
+}
+
+static int pm_hero_vertex(const AOBModel *m, int vi, const float *sm, const float R[9],
+                          const float t[3], float out[3])
+{
+    float w[3];
+    const float *bm = aob_resolve_vertex_matrix(m, vi, sm);
+    aob_xform_point(bm, m->vertices[vi].x, m->vertices[vi].y, m->vertices[vi].z, &w[0], &w[1], &w[2]);
+    { float bw[3]; if (aob_bwgt_world(m, vi, sm, bw)) { w[0] = bw[0]; w[1] = bw[1]; w[2] = bw[2]; } }
+    pm_hero_local(R, t, w, out);
+    return 1;
+}
+
+/* one model: pass 0 = Huellkasten sammeln, pass 1 = zeichnen */
+static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const float t[3],
+                          float lo[3], float hi[3], float yaw, const float off[3], const float pos[3],
+                          float cxp, float cyp, float sc)
+{
+    static const float ident[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+    float cy = cosf(yaw), sy = sinf(yaw);
+    for (int si = 0; si < m->surface_count; si++) {
+        if (!m->surf_visible[si]) continue;
+        int bone = m->surf_bone[si];
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+        const float *sm = (bni >= 0 && bni < m->node_count) ? m->nodes[bni].world_matrix : ident;
+        if (pass == 1) {
+            uint32_t vram = aob_surf_vram_now(m, si);
+            if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); } else glDisable(GL_TEXTURE_2D);
+            uint32_t argb = vram ? 0xffffffffu : (m->surf_argb[si] ? m->surf_argb[si] : 0xffffffffu);
+            unsigned al = AOB_SURF_ALPHA(m, si);
+            glColor4ub((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, al);
+            if (m->surf_additive[si]) glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        int c = m->surf_idx_start[si], end = c + m->surf_idx_count[si];
+        if (end > m->index_count) end = m->index_count;
+        for (int k = 0; k < m->surf_strip_count[si]; k++) {
+            int len = m->surf_strip_lens[si][k];
+            if (len < 3 || c + len > end) break;
+            if (pass == 1) glBegin(GL_TRIANGLE_STRIP);
+            for (int q = 0; q < len; q++, c++) {
+                int vi = m->indices[c];
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                float p[3];
+                pm_hero_vertex(m, vi, sm, R, t, p);
+                if (pass == 0) {
+                    for (int a = 0; a < 3; a++) { if (p[a] < lo[a]) lo[a] = p[a]; if (p[a] > hi[a]) hi[a] = p[a]; }
+                    continue;
+                }
+                int ui = m->has_explicit_uvs ? (int)m->uv_indices[c] : -1;
+                if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                /* Gier um y, dann in die Menülage; Tiefe: die Kamera schaut
+                 * von +z, der Held blickt lokal -z (bike_rider_seat_offset) */
+                float x = p[0] - off[0], y = p[1] - off[1], z = p[2] - off[2];
+                float x1 = cy * x + sy * z, z1 = -sy * x + cy * z;
+                float X = x1 + pos[0], Y = y + pos[1], Zm = z1 + pos[2];
+                float Z = PM_HERO_CAM_D - Zm;
+                if (Z < 1.0f) Z = 1.0f;
+                glVertex3f(cxp + PM_HERO_FOCAL * X / Z * sc, cyp - PM_HERO_FOCAL * Y / Z * sc, -Z);
+            }
+            if (pass == 1) glEnd();
+        }
+    }
+}
+
+static void pm_hero_preview_draw(float a)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_PM_HERO_OLD"); old = (e && e[0] == '1'); }
+    if (old) return;
+    {   static int tuned;
+        if (!tuned) { const char *e = getenv("HH_PM_HERO_TUNE"); tuned = 1;
+            if (e) sscanf(e, "%f,%f,%f,%f", &g_pm_hero_tune[0], &g_pm_hero_tune[1], &g_pm_hero_tune[2], &g_pm_hero_tune[3]); } }
+    ObjectManager *mgr = objman_get_global();
+    int ps = asb_get_player_slot();
+    GameObject *hero = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
+    if (!hero || !hero->aob_model || hero->aob_model->node_count == 0) return;
+    GameObject *bk = NULL;
+    if (g_saved_mode == 6) {   /* vor dem Oeffnen gefahren (Modus 6) */
+        bk = (GameObject *)bike_vehicle_of_rider(hero);
+        if (bk && (!bk->aob_model || bk->aob_model->node_count == 0)) bk = NULL;
+    }
+    {   /* G_8c14da94 += 1 Grad je DC-Bild (30 Hz) */
+        static float acc = 0.0f;
+        acc += kmyGetDeltaTime() * 30.0f;
+        int st = (int)acc; if (st > 4) st = 4;
+        acc -= (float)(int)acc;
+        g_hero_yaw += 0.017453292f * (float)st;
+        if (g_hero_yaw > 6.2831853f) g_hero_yaw -= 6.2831853f;
+    }
+    const GameObject *ref = bk ? bk : hero;
+    float R[9], t[3], off[3] = { 0, 0, 0 }, pos[3], yaw;
+    pm_hero_frame(ref, R, t);
+    if (bk) {   /* Zweig 0x8c087688: Motorradursprung 80 unter der Heldenlage, feste Gier */
+        /* ROM -0,6 (0x8c08776c) in seinem Kameraraum.  Hier blickt das
+         * Modell der Kamera entgegen, und der Drehsinn ist gespiegelt.
+         * pi + 0,4 trifft das Flycast-Bild (Vorderrad vorn rechts, Auspuff
+         * hinten links, Breite 245 gegen 235 Pixel); pi + 0,6 war zu seitlich. */
+        yaw = g_pm_hero_tune[3] + 3.14159265f + 0.4f;
+        pos[0] = a + PM_HERO_X; pos[1] = -10.0f - 80.0f; pos[2] = -40.0f;
+    } else {    /* die Wurzel (Knotenplatz 0) liegt auf der Menülage */
+        const AOBModel *hm = hero->aob_model;
+        int rn = hm->slot_to_node[0];
+        if (rn < 0 || rn >= hm->node_count) rn = 0;
+        const float *w = hm->nodes[rn].world_matrix;
+        float wr[3] = { w[3], w[7], w[11] };
+        pm_hero_local(R, t, wr, off);
+        yaw = g_hero_yaw;
+        pos[0] = a + PM_HERO_X; pos[1] = -10.0f; pos[2] = -40.0f;
+    }
+    for (int i = 0; i < 3; i++) pos[i] += g_pm_hero_tune[i];
+
+    int vw = 640, vh = 480;
+    float cxp, cyp, sc;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    pause_menu_place_text(vw, vh, 320.0f, 240.0f, PM_ALIGN_L, 0.0f, &cxp, &cyp, &sc);
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, 0.0, 10000.0);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    kmyDepthClassic(1);
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
+    glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.0f);
+    glEnable(GL_BLEND);
+    float lo[3], hi[3];
+    pm_hero_model(hero->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
+    if (bk) pm_hero_model(bk->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
+    glPopAttrib();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    kmyDepthClassic(0);
+    if (getenv("HH_PM_HERO_DUMP")) {
+        static long said;
+        if (said++ % 60 == 0) {
+            lo[0] = lo[1] = lo[2] = 1e9f; hi[0] = hi[1] = hi[2] = -1e9f;
+            pm_hero_model(hero->aob_model, 0, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
+            fprintf(stderr, "[pmhero] Held lokal x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f off (%.0f %.0f %.0f) bike %d\n",
+                    lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], off[0], off[1], off[2], bk != NULL);
+            if (bk) {
+                lo[0] = lo[1] = lo[2] = 1e9f; hi[0] = hi[1] = hi[2] = -1e9f;
+                pm_hero_model(bk->aob_model, 0, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
+                fprintf(stderr, "[pmhero] Motorrad lokal x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f\n",
+                        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+            }
+        }
+    }
+}
 /* (844) FUN_8c084cc0(x, w, y, h, alpha, rgb): a filled DC-space rectangle */
 static void pm_rect(float x, float w, float y, float h, unsigned alpha, unsigned rgb)
 {

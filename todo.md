@@ -78166,3 +78166,9 @@ Gemeinsame Flycast-Sitzung 2026-12-11.
 - Beide Farben stehen nur in S27_HQ_1.AHF (Bytesuche über alle cd1-Archive). Das ist **Port-Index 13** (`E2_HQ_1.ASW`, 15 Lichter, davon 2 Sonnen).
 - **Port, Index 13, Bild 2500:** Jack hell, Schattierung wie im Original. Mittelwert der Figur (ohne Blaugrund): Flycast (64, 48, 43), Port (51, 41, 44), also etwa 20 % dunkler. Vermutung: andere der beiden Sonnen gebunden; nicht untersucht.
 - **Korrektur zu (1645)/(1651):** Die fast schwarze Vorschau stammt aus Index 27 = **S48_HQ_2** (`E3_HQ_2.ASW`, eine Sonne `SunLight` (0,196, 0,310, 0,416)). „HQ“ in jenen Einträgen meint dieses spätere Level, nicht HQ F1. Ob Jack dort im Original auch dunkel ist, ist offen.
+
+### (1658) Nachtrag: Die „20 % dunkler“ sind fast nur Glanzlichter; beide Sonnen sind im Port gleich
+
+- Port Index 13 (`HH_LGTS_DUMP`): `SunLight` Farbe (1, 0,988, 0,922), B (0,204, 0,247, 0,290), Richtung (−0,439, −0,862, 0,253), INTE 3; `Sunlight_inside` (0,561, 0,588, 0,620), B 0, Richtung (−0,471, −0,861, 0,190). Das sind Wert für Wert LGTS0/LGTS1 aus dem Speicher des Originals.
+- Verteilung der Figur (ohne Blaugrund), Flycast/Port: Median (37, 36, 34)/(35, 35, 37), unteres Viertel (25, 23, 23)/(24, 23, 23), **oberes Zehntel (206, 127, 92)/(174, 111, 85)**. Schatten und Mitteltöne stimmen; nur die hellsten Hautstellen sind im Port etwa 15 % schwächer.
+- Möglicher Grund, nicht geprüft: Der Port bietet der Vorschau beide Sonnen an (Statistik „3: 400000/400000“, zwei je Ecke), das ROM nur die eine in obj+0xf8 plus Zelllichter. Das müsste den Port aber heller machen, nicht dunkler. Kein Bau; Abweichung zu klein für einen sicheren Schluss aus einem Bild.

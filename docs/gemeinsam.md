@@ -389,6 +389,7 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 - **Dazu (1645):** Ein Bild vom STAT-Reiter **zu Fuß in Wolfpack HQ** (S48_HQ_2/S27_HQ). Der Port zeichnet die Vorschau dort seit (1645) fast schwarz, weil die Figur in der Welt nahe dem Ursprung beleuchtet wird. Zeigt das Original sie hell, ist die Lichtauswahl falsch.
 
 - (1643) Nachtrag 3: Einfacher als die Speichermessung: Im Original zu Fuß Start drücken, STAT-Reiter. **Bewegt Jack Arme und Beine (Clip läuft), oder steht er in fester Pose und dreht sich nur?** Steht er, ist die Schrittweite 0, und der Port muss die Uhr anhalten.
+
 ## ITEM-Vorschau: Lage gedrehter Gegenstände (todo (1648)), offen
 - Seit (1648) wendet der Port die Knotenmatrizen der Gegenstandsvorschau wie alle anderen Zeichner an (v × M). Das ist aus dem ROM belegt, aber nicht am Bild geprüft.
 - **Im Original bitte ein Foto machen:** im Pausenmenü ITEM die Nachtsichtbrille oder den Dietrich auswählen (Auswahl offen, 3D-Vorschau sichtbar). Vergleich: Port mit `HH_PM_GIVE=50 HH_PM_KEYS="2450:;"`.

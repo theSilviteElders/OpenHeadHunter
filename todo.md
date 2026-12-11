@@ -77834,3 +77834,16 @@ Roh gelesen in FUN_8c087354, Zweig zu Fuß, 0x8c087414..0x8c0875c6:
 - **Nebenbefund:** Der Zweig zu Fuß ruft vor dem Posieren FUN_8c101f9c (alle Waffenflächen aus), setzt G_8c2e1bc4 = 1 und ruft FUN_8c1022c8 (neu ausrüsten). In der Vorschau ist damit die Mündungsflamme immer aus. Im Port nicht nachgebaut; sichtbar nur, wenn die Pause genau im Schussbild beginnt.
 
 Port unverändert: Die Uhr läuft weiter mit Echtzeit und dem Clip-fps-Wert ((1641)). Der Schritt lässt sich nur mit dem Schreiber von +0x41c oder mit einer Flycast-Messung der Phase G_8c2e1c3c bei offenem STAT-Reiter festlegen. Die Messung wäre ein Lesezugriff je Bild auf 0x8c2e1c3c; Kandidat für docs/gemeinsam.md.
+
+## (1644) Heldenvorschau zu Fuß: vor dem Posieren neu ausgerüstet (Nebenbefund aus (1643))
+
+FUN_8c087354 ruft im Zweig zu Fuß (0x8c0873d6..0x8c0873e8) FUN_8c101f9c (alle Waffenflächen aus) auf, setzt G_8c2e1bc4 = 1 und ruft FUN_8c1022c8. FUN_8c1022c8 rüstet sofort neu aus: die Waffe und ihr Zusatzteil an, die Mündungsflamme aus. Der Port zeichnete die Flächen so, wie das letzte Spielbild sie hinterlassen hatte.
+
+**Gebaut:**
+- `hero_weapon.c`: Der Ausrüstblock aus `hero_weapon_tick` ist jetzt die Funktion `equip_now()`. Neu ist `hero_weapon_reequip_now(hero)`, das FUN_8c101f9c und FUN_8c1022c8 zusammen ausführt.
+- `pause_menu.c`: Die Vorschau zu Fuß ruft die Funktion vor dem Posieren auf. Auf dem Motorrad nicht, denn dort fehlt der Aufruf auch im ROM.
+- Der nächste Spieltakt setzt die Flamme nach ihrem Zähler wieder, wie im ROM (0x8c10aa9e).
+
+Schalter `HH_PM_HERO_EQUIP_OLD=1` = alter Weg.
+
+**Gemessen** (HQ, Index 27, STAT): Die Vorschau ist pixelgleich mit dem alten Weg, weil im Testlauf keine Flamme brennt. Sichtbar wird der Unterschied nur, wenn die Pause innerhalb der 2 Flammenbilder nach einem Schuss beginnt. Die Ablaufspur `HH_WEAPON_TRACE=1` zeigt je gezeichnetem Menübild „equip 1: Wp_BlackGuardian“. Regression 11/15/27: err=0.

@@ -450,6 +450,29 @@ int hero_weapon_charge_tick(GameObject *hero, int aim_ok, float g)
     return 0;
 }
 
+/* FUN_8c1022c8 with ctx+0x1b0 set: hide all, then show the current
+ * weapon's own surfaces (the flame stays off). */
+static void equip_now(AOBModel *m)
+{
+    int w = hero_weapon_current();
+    s_equip = 0;
+    hide_all(m);
+    if ((w >= 1 && w <= 5) || w == 10) { set_surf(m, w, 0, 1); set_surf(m, w, 4, 1); }
+    if (w == 3) s_lights = 1;   /* (806) +0x1c = WP_NeuroCharge_01 is on: the charge's
+                                 * idle branch (0x8c1060c0) puts it out next frame */
+    else if (w >= 6 && w <= 9)           set_surf(m, w, 0, 1);
+    if (trace()) fprintf(stderr, "[weapon] equip %d: %s%s%s\n", w,
+                         k_surf[w][0][0] ? k_surf[w][0] : "(nothing)",
+                         k_surf[w][4][0] ? " + " : "", k_surf[w][4]);
+}
+
+/* (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c,
+ * G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. */
+void hero_weapon_reequip_now(GameObject *hero)
+{
+    if (hero && hero->aob_model) equip_now(hero->aob_model);
+}
+
 void hero_weapon_tick(GameObject *hero, float g)
 {
     if (!hero || !hero->aob_model) return;
@@ -526,17 +549,7 @@ void hero_weapon_tick(GameObject *hero, float g)
         }
     }
     int w = hero_weapon_current();
-    if (s_equip) {                                      /* FUN_8c1022c8 */
-        s_equip = 0;
-        hide_all(m);
-        if ((w >= 1 && w <= 5) || w == 10) { set_surf(m, w, 0, 1); set_surf(m, w, 4, 1); }
-        if (w == 3) s_lights = 1;   /* (806) +0x1c = WP_NeuroCharge_01 is on: the charge's
-                                     * idle branch (0x8c1060c0) puts it out next frame */
-        else if (w >= 6 && w <= 9)           set_surf(m, w, 0, 1);
-        if (trace()) fprintf(stderr, "[weapon] equip %d: %s%s%s\n", w,
-                             k_surf[w][0][0] ? k_surf[w][0] : "(nothing)",
-                             k_surf[w][4][0] ? " + " : "", k_surf[w][4]);
-    }
+    if (s_equip) equip_now(m);                          /* FUN_8c1022c8 */
     /* 0x8c10aa9e: the flame at 255 * left / total */
     int on = s_flame_len > 0.0f && s_flame > 0.0f;
     set_surf(m, w, 3, on);

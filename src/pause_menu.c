@@ -2369,9 +2369,20 @@ static void pm_item_preview_draw(float a)
                     } else aob_xform_point(W, x, y, z, &x2, &y2, &z2);
                     x = x2; y = y2; z = z2;
                 }
-                /* yaw about y, then pitch about x */
-                float x1 = cy * x + sy * z, z1 = -sy * x + cy * z;
-                float y1 = cp * y - sp * z1, z3 = sp * y + cp * z1;
+                /* (1649) FUN_8c09ab4a(obj+8, Neigung 0x8c246058, Gier
+                 * 0x8c246054) baut m0=cB m2=-sB, m4=sA*sB m5=cA m6=sA*cB,
+                 * m8=cA*sB m9=-sA m10=cA*cB; als v x M: erst Neigung um x,
+                 * dann Gier um y.  HH_PM_PREV_ROT_OLD=1 = alt (erst Gier). */
+                static int ro = -1;
+                if (ro < 0) { const char *e = getenv("HH_PM_PREV_ROT_OLD"); ro = (e && e[0] == '1'); }
+                float x1, y1, z3;
+                if (ro) {
+                    x1 = cy * x + sy * z; float z1 = -sy * x + cy * z;
+                    y1 = cp * y - sp * z1; z3 = sp * y + cp * z1;
+                } else {
+                    y1 = cp * y - sp * z; float z1 = sp * y + cp * z;
+                    x1 = cy * x + sy * z1; z3 = -sy * x + cy * z1;
+                }
                 float X = x1 + tx, Y = y1 + ty, Z = z3 + tz + 500.0f;
                 if (Z < 1.0f) Z = 1.0f;
                 if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);

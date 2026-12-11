@@ -77946,3 +77946,22 @@ Korrektur zu (1645): Das Vergleichsbild dort ist `…145122.png`, nicht `…1452
 - Für die ITEM-Vorschau gibt es kein Flycast-Bild (`…145057.png` zeigt sie geschlossen). Die Richtung ist deshalb nur aus der Konvention belegt, nicht am Bild. Ein Punkt dazu steht in `docs/gemeinsam.md`.
 
 Regression 11/15/27: err=0.
+
+## (1649) Gegenstandsvorschau: erst Neigung, dann Gier (FUN_8c09ab4a roh gelesen)
+
+FUN_8c08529c baut die Drehung der Vorschau über `FUN_8c09ab4a(obj+8, fr4 = [0x8c246058] Neigung, fr5 = [0x8c246054] Gier)` (0x8c085326..0x8c085336). Ghidra verliert die FPU-Argumente; deshalb roh gelesen, 0x8c09ab4a..0x8c09ac30 (fsca: fr0 = sin, fr1 = cos). A ist die Neigung, B die Gier:
+
+    m0 = cB      m1 = 0     m2 = -sB
+    m4 = sA·sB   m5 = cA    m6 = sA·cB
+    m8 = cA·sB   m9 = -sA   m10 = cA·cB
+
+Als `v × M` angewandt (der Lader der Objektmatrix, siehe (1648)) heißt das: zuerst Neigung um x im Objektraum, danach Gier um die Senkrechte. Der Port drehte umgekehrt, erst Gier, dann Neigung. Die Vorzeichen beider Einzeldrehungen stimmten bereits.
+
+**Gebaut:** ROM-Reihenfolge. Schalter `HH_PM_PREV_ROT_OLD=1` = alt.
+
+**Gemessen:** Erste-Hilfe-Kasten (13) in HQ, Bild 2520.
+- Neu kippt der Kasten um seine eigene Querachse und dreht sich dann um die Senkrechte; er steht im Bild schräg.
+- Vorher blieb seine Oberkante waagerecht wie auf einer schräg betrachteten Drehscheibe.
+- Ein Flycast-Bild der offenen Vorschau fehlt (Punkt in `docs/gemeinsam.md` aus (1648)).
+
+Regression 11/15/27: err=0.

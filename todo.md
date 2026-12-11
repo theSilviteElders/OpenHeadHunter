@@ -77993,3 +77993,19 @@ Je Ecke ergibt das `max(floor, diffuse · dot(n, (0,0,−1)) + intensity · 1)`,
 **Offen, ungeprüft:** ob FUN_8c0c7054 bei einem frisch erzeugten Objekt die Felder obj+0xfc.. überschreibt. Das wäre nur der Fall, wenn obj+0x1b0 an einen Lichtsatz gebunden ist; die Vorschau bindet keinen. Ein Flycast-Bild der Vorschau fehlt weiter (siehe (1648)).
 
 Regression 11/15/27: err=0.
+
+## (1651) Heldenvorschau: Lichtkandidaten um die echte Heldenlage (Zelle obj+0x1ac), ausgewertet an der Menülage
+
+FUN_8c0c7216 nimmt die Zelllichter aus obj+0x1ac. Diese Zelle setzt nur die Weltaktualisierung je Bild, an der echten Lage: FUN_8c04d830 → FUN_8c0f1cc8 → FUN_8c1157e4, `obj[0x1ac] = FUN_8c012024(p)` (docs/formats.md). Roh gesucht steht das Literal 0x8c012024 nur in FUN_8c077d9c, FUN_8c0d3798 und FUN_8c1157e4/58ec/5c40. Im Zeichenweg FUN_8c087354 → FUN_8c0c3c04 kommt es nicht vor. FUN_8c087354 versetzt nur obj+8.
+
+Im Original sind die Kandidaten also die Lichter der Zelle, in der Jack wirklich steht. Gedämpft werden sie aber am Ursprung obj+8, der Menülage (1191). (1645) wählte die Kandidaten stattdessen per Kugel um die Menülage.
+
+**Gebaut:** Kugel (r 400) um `hero->pos` als Ersatz für die Zelle, Ursprung weiter die Menülage. Schalter `HH_PM_LIGHT_CELL_OLD=1` = alt.
+
+**Gemessen:** North District (62) und HQ (27), STAT, Bild 2500. Alt und neu sind **pixelgleich** (Differenz-bbox leer).
+- Begrenzte Lichter aus Jacks Umgebung liefern an der Menülage ohnehin 0.
+- Was wirkt, sind Lichter ohne Reichweitengrenze (Sonne). Die bleiben in beiden Fällen Kandidaten.
+- Die dunkle HQ-Vorschau aus (1645) kommt damit **nicht** aus der Kandidatenwahl.
+- Die Änderung wirkt nur dort, wo nahe der Menülage (Weltursprung) ein begrenztes Licht steht, das nicht in Jacks Zelle liegt. Das ist ROM-näher, in beiden Testleveln aber ohne Wirkung.
+
+Regression 11/15/27: err=0.

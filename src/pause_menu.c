@@ -2696,6 +2696,15 @@ static void pm_hero_preview_draw(float a)
     float lo[3], hi[3];
     /* (1645) Lichtauswahl wie fuer ein Objekt an der Menuelage (obj+8 = pos) */
     float lb[4] = { pos[0], pos[1], pos[2], 400.0f };
+    {   /* (1651) Die Zelle obj+0x1ac setzt nur die Weltaktualisierung
+         * (FUN_8c04d830 -> FUN_8c0f1cc8 -> FUN_8c1157e4) an der ECHTEN Lage;
+         * FUN_8c087354 versetzt nur obj+8.  Kandidaten also um die echte
+         * Heldenlage (Ersatz fuer die Zelle), ausgewertet an der Menuelage.
+         * HH_PM_LIGHT_CELL_OLD=1 = Kugel um die Menuelage. */
+        static int co = -1;
+        if (co < 0) { const char *e = getenv("HH_PM_LIGHT_CELL_OLD"); co = (e && e[0] == '1'); }
+        if (!co) { lb[0] = hero->pos[0]; lb[1] = hero->pos[1]; lb[2] = hero->pos[2]; }
+    }
     if (!pm_light_old()) { hh_light_begin_object(lb); hh_light_set_origin(pos); hh_light_begin_model(hero->aob_model); }
     pm_hero_model(hero->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
     if (bk) {

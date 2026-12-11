@@ -1297,6 +1297,28 @@ static void pause_menu_draw(void)
         /* 66/67 (0x8c2460f0[r]) zeichnet FUN_8c0854c0 bei 0x8c0857e6 nur,
          * solange ein Ring rollt (G_8c24605c) -- der Port rollt nicht. */
         if ((i == 66 || i == 67) && !getenv("HH_PM_ITEMGRID_OLD")) continue;
+        /* (1642) FUN_8c0854c0 (Dekompilat Z. 175-203): der Auswahlrahmen
+         * ITEM_select_bottom kommt aus der Tabelle 0x8c24609c[Spalte
+         * DAT_8c14da5c] -- nur EINER, und nur wenn einer der beiden Ringe
+         * einen aktuellen Platz hat.  Die Pfeile (FUN_8c083bcc: 0x8c14da88/90
+         * = Objekte x -228, 0x8c14da84/8c = Waffen x -138) nur, wenn der
+         * Fensterplatz davor (k 0) bzw. danach (k 2) belegt ist.  Der Port
+         * zeichnete beide Rahmen und alle vier Pfeile.  HH_PM_ITEMSEL_OLD=1
+         * = alt. */
+        if (g_tab == PM_TAB_ITEM && (i == 68 || i == 69 || (i >= 56 && i <= 59))) {
+            static int sel_old = -1;
+            if (sel_old < 0) { const char *e = getenv("HH_PM_ITEMSEL_OLD"); sel_old = (e && e[0] == '1'); }
+            if (!sel_old) {
+                if (i == 68 || i == 69) {
+                    if (i - 68 != g_item_col) continue;
+                    if (inventory_ring_cursor(0) < 0 && inventory_ring_cursor(1) < 0) continue;
+                } else {
+                    int r = (i == 57 || i == 59) ? 0 : 1;          /* 57/59 x -228 Objekte */
+                    int k = (i == 56 || i == 57) ? 0 : 2;          /* 56/57 hoch, 58/59 runter */
+                    if (inventory_ring_window(r, k) < 0) continue;
+                }
+            }
+        }
         if (i >= 70 && i <= 85) {
             static int grid_old = -1;
             if (grid_old < 0) { const char *e = getenv("HH_PM_ITEMGRID_OLD"); grid_old = (e && e[0] == '1'); }

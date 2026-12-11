@@ -77806,3 +77806,16 @@ pause_menu.c sichert vorher `local_matrix`/`world_matrix` aller Knoten und `bone
 Die Uhr läuft mit Echtzeit und dem Clip-fps-Wert, umgebrochen auf die Cliplänge. Die Schrittweite des ROM (Werte 0x8c087514/0x8c087518, 120 und 50, mit der Bildrate) ist aus dem Dekompilat nicht eindeutig zu lesen. Auf dem Motorrad bleibt es beim Stand von (1640), denn das ROM spielt dort keinen Clip.
 
 Gemessen in HQ (27): Sonde `HH_PM_HERO_DUMP` meldet „Pose 1 Clip 0“, die Hülle bewegt sich mit dem Standclip. Schalter `HH_PM_HERO_ANIM_OLD=1` = eingefrorene Pose.
+
+## (1642) ITEM: nur ein Auswahlrahmen, Pfeile nur bei Nachbarn
+
+Flycast-Abgleich ITEM (`todos/…145057.png`). FUN_8c0854c0 (Dekompilat Z. 175–203):
+
+- **Auswahlrahmen:** `ITEM_select_bottom` kommt aus der Tabelle 0x8c24609c[Spalte DAT_8c14da5c]. Es wird nur **einer** gezeichnet, und nur wenn einer der beiden Ringe einen aktuellen Platz hat. Der Port hob in beiden Spalten den aktuellen Platz hervor; Flycast nur in der aktiven.
+- **Pfeile** (FUN_8c083bcc legt sie an: 0x8c14da88/90 ▲/▼ der Objektspalte x −228, 0x8c14da84/8c der Waffenspalte x −138): Jeder Pfeil erscheint nur, wenn der Fensterplatz davor (k 0, 0x8c246028/2c) bzw. danach (k 2, 0x8c246038/3c) belegt ist. Das Fenster liegt k-major bei 0x8c246028 + k·8 + r·4; deshalb bedeutet Zeile 59 „Objektspalte ohne aktuellen Platz → Waffenspalte“. Im Port standen alle vier Pfeile immer; in Flycast fehlte ▲ über der Waffenspalte, deren voriger Platz leer ist.
+
+Port: Widgets 68/69 nur bei `g_item_col`, 56–59 nach `inventory_ring_window(r, 0/2)`. Schalter `HH_PM_ITEMSEL_OLD=1` = alt.
+
+Gemessen (`HH_PM_GIVE=13,19,28,4,7:5`, North District): nur der Objektrahmen ist hervorgehoben, kein ▲, beide ▼.
+
+Geprüft und **kein Fehler**: Der Gegenstandsname rechtsbündig bei 481 (FUN_8c0e9598, Font_menu, y 352) endet im Port bei DC 477,5, genau wie in Flycast. Die Port-Messung von „Scorpion Neuroschocker“ (230,5) passt zur Flycast-Tinte. Die übrigen Unterschiede im ITEM-Reiter sind Zustand: gewählte Spalte, Ringstellung.

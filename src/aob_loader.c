@@ -3359,7 +3359,8 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
     if (model->vertex_count == 0) return;
 
     int base_ctx = kmyGetRenderContext();
-    kmySetStripCull(aob_cull_for_matrix(m));   /* (708) object strips are one-sided */
+    int cull_m = aob_cull_for_matrix(m);
+    kmySetStripCull(cull_m);   /* (708) object strips are one-sided */
     for (int si = 0; si < model->surface_count; si++) {
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
@@ -3405,7 +3406,9 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
               if (on < 0) { const char *e = getenv("HH_ASW_ALPA"); on = (e && e[0]=='0') ? 0 : 1; }
               if (on) amode = 1;
           }
-          kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
+          kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx);
+          /* (1652) the cull belongs to the context just selected */
+          if (!kmyCullCtxOld()) kmySetStripCull(cull_m); }
         /* Surface-level fallback color — used when no per-vertex baked color is set */
         uint32_t surf_col = model->surf_argb[si];
         uint32_t surf_fallback = vram ? 0xFFFFFFFF : (surf_col ? surf_col : 0xFFFFFFFF);
@@ -3507,6 +3510,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 
     aob_render_env_pass(model, m, 0);
     kmySetStripCull(0);
+    kmyResetStripCullAll();   /* (1652) */
     kmySetStripNoFog(0);   /* (1220) */
 }
 
@@ -3629,6 +3633,10 @@ void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
         /* The reflection is a translucent overlay whatever the texture is:
          * its alpha comes from the strength byte, not from the image. */
         kmySetRenderContext(HH_CTX_TRANS0);
+        /* (1652) explicit cull for the overlay instead of whatever TRANS0
+         * last held: the object's hand (static), none (skinned -- the
+         * overlay is depth-tested on its own opaque body) */
+        if (!kmyCullCtxOld()) kmySetStripCull(skinned ? 0 : aob_cull_for_matrix(m));
         uint8_t alpha = model->surf_env_strength[si];
 
         int n_strips = model->surf_strip_count[si];
@@ -3965,6 +3973,7 @@ void aob_render_skinned(const AOBModel *model)
      * row-major layout aob_resolve_vertex_matrix expects. */
     aob_render_env_pass(model, identity, 1);
     kmySetStripCull(0);
+    kmyResetStripCullAll();   /* (1652) */
     kmySetStripNoFog(0);   /* (1220) */
 }
 

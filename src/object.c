@@ -1523,6 +1523,7 @@ static void obj_render_opaque_skinned(GameObject *obj)
      * 3x4 row-major identity the loop starts from. */
     aob_render_env_pass(model, identity, 1);
     kmySetStripCull(0);
+    kmyResetStripCullAll();   /* (1652) */
     kmySetStripNoFog(0);   /* (1220) */
 }
 

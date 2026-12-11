@@ -393,3 +393,7 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 ## ITEM-Vorschau: Lage gedrehter Gegenstände (todo (1648)), offen
 - Seit (1648) wendet der Port die Knotenmatrizen der Gegenstandsvorschau wie alle anderen Zeichner an (v × M). Das ist aus dem ROM belegt, aber nicht am Bild geprüft.
 - **Im Original bitte ein Foto machen:** im Pausenmenü ITEM die Nachtsichtbrille oder den Dietrich auswählen (Auswahl offen, 3D-Vorschau sichtbar). Vergleich: Port mit `HH_PM_GIVE=50 HH_PM_KEYS="2450:;"`.
+
+## Tankstelle (S22_GS): gespiegelte Schrift im Schaufenster (todo (1652) Nachtrag), offen
+- Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
+- **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.

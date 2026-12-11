@@ -78064,3 +78064,5 @@ Offen aus (1602). Roh gesucht nach allen Float-Schreibzugriffen mit Versatz 0x58
 - Danach werden Straße+0x37/+0x38/+0x39 genullt (0x8c0c947a..0x8c0c9492, Kategoriezähler) und neu gruppiert.
 
 Die Annahme aus (1602) stimmt also. `road_len2d()` in traffic.c rechnet bereits genau das; nur der Kommentar ist von „ANNAHME“ auf den Beleg geändert. Kein Verhalten geändert, keine Regression nötig.
+- Lage (aus `HH_OBJ_FIND`): Das Objekt ist 600 tief (x 0..599, z ±372, y ±40). Die zwei Schildflächen liegen an beiden Enden. „FOOD“ ist die nahe Fläche, die gespiegelte Schrift die ferne, gesehen durch beide Scheiben. Nach der Wickelregel zeigt die ferne Fläche zur Kamera, ist also eine Vorderseite.
+- **Vermutung, nicht belegt:** Das ist ein Kniff der Grafiker. Ein Aufkleber am gegenüberliegenden Schaufenster erscheint, durch den Laden hindurch gesehen, auch in Wirklichkeit spiegelverkehrt. Prüfpunkt in docs/gemeinsam.md.

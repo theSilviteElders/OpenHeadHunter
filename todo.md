@@ -77931,3 +77931,18 @@ Neu roh gelesen (Motorradzweig 0x8c087778..0x8c0877e0):
 Regression 11/15/27: err=0.
 
 Korrektur zu (1645): Das Vergleichsbild dort ist `…145122.png`, nicht `…145214.png`.
+
+## (1648) Gegenstandsvorschau: Knotenmatrix als v × M wie alle Spielzeichner (vorher die Transponierte)
+
+`pm_item_preview_draw` (ITEM-Reiter, 3D-Vorschau aus (845)) hat die `world_matrix` der AOB-Knoten als `M × v` angewandt. Gerechnet wurde also mit der Transponierten. Alle anderen Zeichner (`aob_loader.c` 3800/3910, `object.c` 1438) nehmen `aob_xform_point`, also `v × M`. Diese Konvention belegt der 3×4→XMTRX-Lader des ROM (siehe die Gedächtnisnotiz zur Matrixtransponierung, Commit 7f9fb4f). Die Vorschau war die übrig gebliebene vierte Stelle.
+
+**Betroffen:** Ein Offline-Abgleich über `aob_viewer --export-split` aller 55 HIGHPOLY-Modelle findet 31 Modelle mit unsymmetrischem Drehteil (|R − Rᵀ| > 0,01). Bei ihnen zeigte die Vorschau das Teil falsch gedreht, zum Beispiel H_GOGGLES, LOCKPICK, H_BLACKGUARDIAN, die Schlüsselkarten und MEDALLION. Beim Erste-Hilfe-Kasten (13) sind Drehteile nur Einheitsmatrizen, deshalb waren dort alt und neu pixelgleich.
+
+**Gebaut:** `aob_xform_point(W, …)`. Schalter `HH_PM_PREV_XFORM_OLD=1` = alt.
+
+**Gemessen:** HQ (27), `HH_PM_GIVE=50` bzw. `49`, `HH_PM_KEYS="2450:;"`, Bild 2520.
+- Die Brille liegt jetzt anders: Bügel oben, Gläser unten.
+- Der Dietrich steht jetzt senkrecht statt schräg.
+- Für die ITEM-Vorschau gibt es kein Flycast-Bild (`…145057.png` zeigt sie geschlossen). Die Richtung ist deshalb nur aus der Konvention belegt, nicht am Bild. Ein Punkt dazu steht in `docs/gemeinsam.md`.
+
+Regression 11/15/27: err=0.

@@ -77901,3 +77901,12 @@ Gemessen in North District (62), Motorrad, Felder wie (1645): Kopf 40,6 → 40,9
 - FUN_8c07f286(buf, aus) kopiert bei genau einer Ebene diese unverändert zurück; sonst mischt es die Ebenen mit FUN_8c07e924.
 
 Das Feld aus+0x41c, um das die Vorschau-Uhr wächst, schreibt also FUN_8c07ec14 selbst. Bekannt vom Ausgabesatz: +0x000..0x3ff Knotendaten (16 Byte je Knoten), +0x400 ein Vektor, den FUN_8c0a79e4 am Ende mit fr4 · Frames (bei Rückwärtslauf negativ) skaliert, also die Wurzelbewegung, und +0x420 das Gewicht (fr5, auf [0, 1] begrenzt). +0x41c steht in keinem Literal von FUN_8c07ec14; sein Schreiber ist weiter offen.
+
+**Nachtrag 2 (1643), Ausgabesatz weiter eingegrenzt (roh):**
+- FUN_8c07ec14, Normalzweig: Zwei Ebenen A (r15+0x2554) und B (r15+0x2130) werden gefüllt:
+  - ANGL über FUN_8c0201e2 bei Frame bzw. Folgeframe;
+  - **POS2-Kanal 1** über FUN_8c020296(r6 = 1) (0x8c07ee84..0x8c07eea4) nach Ebene+0x40c (Vektor, 3 Floats);
+  - Gewichte über Ebene+0x420: A = 0 (0x8c07eec8), B = der Frame-Bruchteil (0x8c07eefa).
+  - Danach hängt FUN_8c07f384 beide Ebenen an, FUN_8c07f286 mischt sie in den Ausgabesatz, und FUN_8c020296(r6 = 0) schreibt den Wurzelweg nach aus+0x400.
+- FUN_8c07e924 (Mischung) mischt +0x418 und +0x41c linear (0x8c07e95c..0x8c07e994) und nutzt +0x41c als Teiler für einen Anteil (0x8c07e9ce..0x8c07ea06, Schwelle 0,0001).
+- **Wer +0x418/+0x41c einer Ebene füllt, ist weiter offen.** In FUN_8c07ec14 steht dafür kein Schreiber, nur +0x40c (Kanal 1) und +0x420. Beim nächsten Versuch die Ebenen-Schreiber in FUN_8c07efac (zweiter Abtaster, 0x8c07f1d4: FUN_8c020296(aus + 0x400 + 12, …, r6 = 1) = **aus+0x40c**) und den Mischer FUN_8c08ef88/FUN_8c08f004 lesen. Vermutung, nicht belegt: Die Uhr wächst um eine Größe aus POS2-Kanal 1.

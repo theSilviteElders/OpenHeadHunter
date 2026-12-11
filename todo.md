@@ -77819,3 +77819,18 @@ Port: Widgets 68/69 nur bei `g_item_col`, 56–59 nach `inventory_ring_window(r,
 Gemessen (`HH_PM_GIVE=13,19,28,4,7:5`, North District): nur der Objektrahmen ist hervorgehoben, kein ▲, beide ▼.
 
 Geprüft und **kein Fehler**: Der Gegenstandsname rechtsbündig bei 481 (FUN_8c0e9598, Font_menu, y 352) endet im Port bei DC 477,5, genau wie in Flycast. Die Port-Messung von „Scorpion Neuroschocker“ (230,5) passt zur Flycast-Tinte. Die übrigen Unterschiede im ITEM-Reiter sind Zustand: gewählte Spalte, Ringstellung.
+
+## (1643) Befund zu (1641): Die Uhr der Heldenvorschau im ROM roh gelesen; Schrittweite weiter offen, nichts gebaut
+
+Roh gelesen in FUN_8c087354, Zweig zu Fuß, 0x8c087414..0x8c0875c6:
+
+- **Die Uhr G_8c2e1c3c ist eine Phase in [0, 1), keine Zeit in Sekunden.**
+  - 0x8c087416: Die Phase geht als fr4 an FUN_8c07f258(buf r15+0x424, Knoten 0 .. Knotenzahl − 1). Dort landet sie in buf+0x212c, Knotenbereich in +0x2124/+0x2128.
+  - FUN_8c07ec14, Normalzweig 0x8c07ed3c..0x8c07ee00: Abtastphase = buf+0x212c + r7 / (Frames − 1). Hier ist r7 = 0, die Abtastphase ist also die Uhr selbst. Umbruch bei ≥ 1, Frame = Phase · Frames, Folgeframe + 1 (0 am Ende), Bruchteil = Rest.
+  - 0x8c0875a6..0x8c0875c4: Die Uhr wächst um den Wert bei r15+0x41c (Ausgabepuffer r15+0 … +0x423) und wird um 1 vermindert, sobald sie größer als 1 ist. Danach wird r15+0x41c genullt.
+- **Was fr4/fr5 an FUN_8c07ec14 sind:** fr4 = 50 / ((Hz/2) · 120), also 50/3600 bei 60 Hz und 50/3000 bei 50 Hz (0x8c0874a0..0x8c0874c8, Konstanten 0x8c087514 = 120, 0x8c087518 = 50). FUN_8c07ec14 legt diesen Wert nur in zwei eigene Stapelplätze (0x254c/0x2970). fr5 = 0 wird auf [0, 1] begrenzt und nach Ausgabe+0x420 geschrieben (FUN_8c07e8a4 ist eine Klammer, keine Uhr).
+- **Offen:** Wer Ausgabe+0x41c schreibt, also die eigentliche Schrittweite je Aufruf. In FUN_8c07ec14 steht kein Literal 0x41c. FUN_8c07f286 kopiert ganze Blöcke mit FUN_8c123eb8; der Wert kommt vermutlich darüber. Naheliegend, aber **nicht belegt**: ein Schritt von 50/(Hz/2·120) Clipdurchläufen je Takt. Das wären bei NTSC 72 Takte = 2,4 s je Durchlauf, unabhängig von der Cliplänge.
+- **Drehung bestätigt:** Gier G_8c14da94 += G_8c147b44 · π/180 je Aufruf (0x8c0875e6..0x8c087604, fmac). G_8c147b44 ist der Takt in 30-Hz-Bildern, also wie im Port 1° je 30-Hz-Takt.
+- **Nebenbefund:** Der Zweig zu Fuß ruft vor dem Posieren FUN_8c101f9c (alle Waffenflächen aus), setzt G_8c2e1bc4 = 1 und ruft FUN_8c1022c8 (neu ausrüsten). In der Vorschau ist damit die Mündungsflamme immer aus. Im Port nicht nachgebaut; sichtbar nur, wenn die Pause genau im Schussbild beginnt.
+
+Port unverändert: Die Uhr läuft weiter mit Echtzeit und dem Clip-fps-Wert ((1641)). Der Schritt lässt sich nur mit dem Schreiber von +0x41c oder mit einer Flycast-Messung der Phase G_8c2e1c3c bei offenem STAT-Reiter festlegen. Die Messung wäre ein Lesezugriff je Bild auf 0x8c2e1c3c; Kandidat für docs/gemeinsam.md.

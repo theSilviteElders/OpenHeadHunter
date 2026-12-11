@@ -37,7 +37,9 @@ void kmySetCheapShadowMode(int on);
 void kmySetPixelClippingX(int x);
 void kmySetCullingValue(int val);
 int  kmyWorldMirrored(void);   /* (661) 1: the projection mirrors X (left-handed world) */
-void kmySetStripCull(int mode); /* (708) cull mode recorded per strip: 0 none, 2 = the DC's KM_CULLCW as GL sees it here */
+void kmySetStripCull(int mode);
+void kmyResetStripCullAll(void); /* (1652) cull 0 in EVERY context (current_cull is per context) */
+int  kmyCullCtxOld(void);        /* (1652) HH_CULL_CTX_OLD=1 */ /* (708) cull mode recorded per strip: 0 none, 2 = the DC's KM_CULLCW as GL sees it here */
 void kmySetColorClampMIN(int clamp);
 void kmySetPunchThroughThreshold(int thresh);
 void kmySetStrideWidth(int w);

@@ -78022,3 +78022,26 @@ Im Ebenenfüller FUN_8c07ec14 steht kein Zugriff auf +0x41c, weder als Literal n
 - FUN_8c0a79e4 skaliert den Vektor +0x400 mit `clip+10 · Schritt`.
 
 Damit bleibt als Quelle für +0x41c der Ebenen nur ein Blockkopierer (FUN_8c123eb8 in FUN_8c07f286/f384), oder der Wert ist **immer 0**. Im zweiten Fall stünde die Uhr G_8c2e1c3c in der Vorschau still, Jack hätte eine feste Pose und nur die Gier drehte. Das lässt sich am Original ohne Speicherzugriff entscheiden: Bewegt sich Jack zu Fuß in der STAT-Vorschau, oder dreht er sich nur? Der Punkt ist in docs/gemeinsam.md ergänzt. Nichts gebaut.
+
+## (1652) Keulung je Kontext: durchsichtige und ausgestanzte Objektflächen erbten eine fremde Keulung
+
+`kmySetStripCull` schreibt `current_cull` des **aktiven** Kontexts (kamui2.c), die Streifen übernehmen ihn beim Einreihen. Zwei Fehler kamen dabei zusammen:
+- `aob_render_with_matrix` setzte die Keulung (708) einmal **vor** der Flächenschleife, also nur im Ausgangskontext. Danach wechselt es je Fläche nach TRANS0 bzw. PUNCHTHROUGH (Alphatextur, ADDI, ALPA ≠ 255). Diese Flächen bekamen die Keulung, die zuletzt in jenem Kontext stand.
+- Alle drei Objektzeichner (statisch, gehäutet in aob_loader.c und `obj_render_opaque_skinned` in object.c) stellten am Ende nur den Ausgangskontext auf 0 zurück. In TRANS0/PUNCHTHROUGH blieb die Keulung der letzten gehäuteten Fläche stehen, oft Jacks, und wirkte auf das nächste Objekt. Damit hing die Keulung durchsichtiger Flächen von der Zeichenreihenfolge ab.
+
+Im ROM übernimmt FUN_8c0c3fa4 die Keulungsbits für alle Polygonköpfe eines Objekts aus derselben Vorlage (657). Die Liste (opak, durchsichtig, ausgestanzt) ändert daran nichts.
+
+**Gebaut:**
+- Der statische Zweig setzt die Objektkeulung nach jedem Kontextwechsel.
+- `aob_render_env_pass` setzt nach dem Wechsel nach TRANS0 ausdrücklich: statisch die Objektkeulung, gehäutet 0 (die Schicht ist tiefengeprüft auf dem eigenen opaken Körper).
+- Neu `kmyResetStripCullAll()` (alle Kontexte auf 0) am Ende der drei Zeichner.
+- Schalter `HH_CULL_CTX_OLD=1` = alt.
+
+**Gemessen:** refshots alt (`HH_CULL_CTX_OLD=1`) gegen neu, 8/11 pixelgleich.
+- **lab:** 62 190 Pixel im oberen Bildteil. Der rote Lichtschein oben rechts ist schwächer, weil die Rückseiten der durchsichtigen bzw. additiven Leuchtflächen jetzt wie ihre opaken Nachbarn gekeult werden.
+- **gs_fog:** 1 333 Pixel. Hinter „FOOD“ erscheint eine spiegelverkehrte Schrift („Car WASH“ am Zaun).
+  - Gegenproben: Auch mit `HH_BB_CULL_OLD=1` erscheint sie, also ist es kein Billboard. Auch mit `HH_ENV_OFF=1`, also ist es nicht die Spiegelschicht.
+  - Laut (657) ist genau diese Fläche eine **Vorderseite** mit gespiegelter Schrift. Bisher verdeckte sie nur die zufällig geerbte Keulung. Die Spiegelung selbst ist weiter die offene Frage aus (657), keine Folge dieser Änderung.
+- **tunnel:** 9 Pixel.
+
+Regression 11/15/27: err=0.

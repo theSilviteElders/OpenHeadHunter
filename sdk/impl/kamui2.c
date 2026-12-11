@@ -2899,6 +2899,22 @@ void kmySetStripCull(int mode)
     g_ctx[g_active_ctx].current_cull = mode;
 }
 
+/* (1652) current_cull is per context: an object renderer that switches to
+ * TRANS0/PUNCHTHROUGH for a surface and resets only its base context left
+ * the last surface's cull in those lists -- inherited by every later
+ * drawer there.  HH_CULL_CTX_OLD=1 = the old behaviour (no-op here). */
+int kmyCullCtxOld(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_CULL_CTX_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+void kmyResetStripCullAll(void)
+{
+    if (kmyCullCtxOld()) return;
+    for (int i = 0; i < CTX_COUNT; i++) g_ctx[i].current_cull = 0;
+}
+
 void kmChangeStripCullingMode(int m)
 {
     g_ctx[g_active_ctx].culling_mode = m;

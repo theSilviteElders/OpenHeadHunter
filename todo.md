@@ -77910,3 +77910,24 @@ Das Feld aus+0x41c, um das die Vorschau-Uhr wächst, schreibt also FUN_8c07ec14 
   - Danach hängt FUN_8c07f384 beide Ebenen an, FUN_8c07f286 mischt sie in den Ausgabesatz, und FUN_8c020296(r6 = 0) schreibt den Wurzelweg nach aus+0x400.
 - FUN_8c07e924 (Mischung) mischt +0x418 und +0x41c linear (0x8c07e95c..0x8c07e994) und nutzt +0x41c als Teiler für einen Anteil (0x8c07e9ce..0x8c07ea06, Schwelle 0,0001).
 - **Wer +0x418/+0x41c einer Ebene füllt, ist weiter offen.** In FUN_8c07ec14 steht dafür kein Schreiber, nur +0x40c (Kanal 1) und +0x420. Beim nächsten Versuch die Ebenen-Schreiber in FUN_8c07efac (zweiter Abtaster, 0x8c07f1d4: FUN_8c020296(aus + 0x400 + 12, …, r6 = 1) = **aus+0x40c**) und den Mischer FUN_8c08ef88/FUN_8c08f004 lesen. Vermutung, nicht belegt: Die Uhr wächst um eine Größe aus POS2-Kanal 1.
+
+## (1647) Heldenvorschau mit der Menükamera des ROM statt der eingepassten Kamera
+
+Die Menükamera ist seit (846) gelesen, für die Gegenstandsvorschau: Platz 1 mit Auge (0, 0, −500), Blick +z, Brennweite 500 aus dem Konstruktor (FUN_8c08a434, 0x8c08a5ca..0x8c08a632). Mit ihr erscheinen die Widgets bei z = 0 im Maßstab 1 zu 1, genau so zeichnet der Port sie. FUN_8c087354 zeichnet Held und Motorrad mit FUN_8c0c3c04 in denselben Durchgang, also mit derselben Kamera. (1640) hatte stattdessen Abstand 1500, Brennweite 1713 und Gier π + 0,4 am Bild eingepasst.
+
+Neu roh gelesen (Motorradzweig 0x8c087778..0x8c0877e0):
+- Der Held bekommt die Translation Menülage + Abstand und rotY(−0,6) über FUN_8c09acc8.
+- FUN_8c042294 setzt ihn auf den Sitz.
+- Dann werden Held und Motorrad gezeichnet, danach beide obj+8 zurückkopiert.
+
+**Gebaut:** Projektion `Z = z + 500`, Brennweite 500 (`PM_PREV_FOCAL`) und Motorradgier −0,6 aus dem ROM. Die Lichtgier aus (1646) ist jetzt dieselbe wie die Bildgier. Schalter `HH_PM_HERO_CAM_OLD=1` = eingepasste Kamera.
+
+**Gemessen** gegen `todos/…145122.png` (Flycast links im geteilten Fenster, 2 Pixel je DC-Pixel wie das Port-Bild 1280 × 1378; gleicher Ausschnitt 90..450 × 450..950):
+- Die Ansicht stimmt jetzt: Auspuff links, Vorderrad rechts, Blick schräg von vorn links. Die alte Kamera zeigte das Motorrad fast frontal ohne Auspuff.
+- Breite Auspuff bis Vorderrad: Port 220 Pixel, Flycast 220 Pixel.
+- Die Höhe der Figur weicht ab: Port 435, Flycast ≈ 395 (Flycast-Bild etwa 15 Pixel höher, siehe (1640)). Jack sitzt in Flycast tiefer und vorgebeugt; das ist die Pose, also Zustand.
+- HQ (27) zu Fuß: Die Figur steht von Kopf bis Fuß im Kasten.
+
+Regression 11/15/27: err=0.
+
+Korrektur zu (1645): Das Vergleichsbild dort ist `…145122.png`, nicht `…145214.png`.

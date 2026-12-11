@@ -77894,3 +77894,10 @@ Gemessen in North District (62), Motorrad, Felder wie (1645): Kopf 40,6 → 40,9
 - Das Motorrad (G_8c2e1570) bekommt FUN_8c011130(obj+8, (a − 170, −10 − 80, −40)) und FUN_8c09aa16(obj+8, (0, −0,6, G_8c2e1684)). Die Drehung hat also zusätzlich eine Rolle um z aus G_8c2e1684 (Motorradsatz +0x118).
 - Der Held liegt bei Menülage + (Held − Motorrad), den Weltabständen der gesicherten Matrizen (Stapel 0x25c0/0x25c4/0x25c8).
 - Port: Beide Modelle nehmen die Menülage des Motorrads als Lichtursprung, und die Rolle fehlt in der Lichtgier. Der Held sitzt etwa 80 Einheiten höher. Gegen Sonne und Grundlicht macht das keinen Unterschied, gegen Punktlichter am Weltursprung einen kleinen. Nicht gebaut.
+
+**Nachtrag (1643), Ebenenpuffer roh:**
+- FUN_8c07f370(buf) setzt nur die Ebenenzahl buf+0x2120 = 0.
+- FUN_8c07f384(buf, aus) hängt `aus` (0x424 Byte, FUN_8c123eb8) als Ebene buf + n·0x424 an.
+- FUN_8c07f286(buf, aus) kopiert bei genau einer Ebene diese unverändert zurück; sonst mischt es die Ebenen mit FUN_8c07e924.
+
+Das Feld aus+0x41c, um das die Vorschau-Uhr wächst, schreibt also FUN_8c07ec14 selbst. Bekannt vom Ausgabesatz: +0x000..0x3ff Knotendaten (16 Byte je Knoten), +0x400 ein Vektor, den FUN_8c0a79e4 am Ende mit fr4 · Frames (bei Rückwärtslauf negativ) skaliert, also die Wurzelbewegung, und +0x420 das Gewicht (fr5, auf [0, 1] begrenzt). +0x41c steht in keinem Literal von FUN_8c07ec14; sein Schreiber ist weiter offen.

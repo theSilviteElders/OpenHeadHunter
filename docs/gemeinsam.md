@@ -386,3 +386,4 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 - **Du tust:** Im Original zu Fuß das Pausenmenü öffnen, Reiter STAT, 10 s stehen lassen. Dazu je ein Lauf in 60 Hz und, wenn möglich, in 50 Hz.
 - **Ich lese mit:** je Spielbild die Phase `0x8c2e1c3c` (float, läuft in [0, 1) und bricht um) und die Gier `0x8c14da94`.
 - **Klärt:** um wie viel die Phase je Takt wächst. Ist sie unabhängig vom Clip konstant (Vermutung 50/3600 bei 60 Hz), stellt der Port seine Vorschau-Uhr von Echtzeit auf diesen Schritt um.
+- **Dazu (1645):** Ein Bild vom STAT-Reiter **zu Fuß in Wolfpack HQ** (S48_HQ_2/S27_HQ). Der Port zeichnet die Vorschau dort seit (1645) fast schwarz, weil die Figur in der Welt nahe dem Ursprung beleuchtet wird. Zeigt das Original sie hell, ist die Lichtauswahl falsch.

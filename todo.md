@@ -77847,3 +77847,32 @@ FUN_8c087354 ruft im Zweig zu Fuß (0x8c0873d6..0x8c0873e8) FUN_8c101f9c (alle W
 Schalter `HH_PM_HERO_EQUIP_OLD=1` = alter Weg.
 
 **Gemessen** (HQ, Index 27, STAT): Die Vorschau ist pixelgleich mit dem alten Weg, weil im Testlauf keine Flamme brennt. Sichtbar wird der Unterschied nur, wenn die Pause innerhalb der 2 Flammenbilder nach einem Schuss beginnt. Die Ablaufspur `HH_WEAPON_TRACE=1` zeigt je gezeichnetem Menübild „equip 1: Wp_BlackGuardian“. Regression 11/15/27: err=0.
+
+## (1645) Heldenvorschau: Eckfarben und Levellicht wie FUN_8c0c3c04; im Flycast-Vergleich war die Figur zu hell
+
+FUN_8c087354 zeichnet Held und Motorrad mit dem normalen Objektzeichner FUN_8c0c3c04 (Fuß 0x8c0875e2, Motorrad 0x8c087688ff.). Roh gelesen:
+- Am Anfang wird obj+8 gesichert (FUN_8c123e14, 48 Byte nach r15+0x255c), am Ende zurückkopiert.
+- Vor dem Zeichnen setzt FUN_8c011130(obj+8, r15+0x25cc) nur die Translation auf (a − 170, −10, −40) (Motorrad y −90). Das sind **Weltkoordinaten**.
+- Die Drehung ist rotY(G_8c14da94) aus FUN_8c09acc8. Sie wird nach dem Zeichnen in die gesicherte Matrix geschrieben und wirkt deshalb ein Bild später.
+
+FUN_8c0c3c04 beleuchtet also wie jedes Objekt: mit den SIND-Eckfarben und den Levellichtern, die die Lage (a − 170, −10, −40) erreichen (FUN_8c0c7216). Die Vorschau im Port nahm bisher je Fläche eine feste Farbe (Weiß bei Textur) und blieb unbeleuchtet.
+
+**Gebaut** (`pm_hero_model` in pause_menu.c):
+- Je Ecke `aob_corner_argb` (Rückfall Flächenfarbe) und `hh_light_vertex`.
+- Die Weltlage ist die Menülage (X, Y, Zm). Die Normale geht durch die Knotenmatrix wie in object.c, dann durch den Bezugsrahmen und die Vorschau-Gier.
+- Lichtauswahl `hh_light_begin_object` mit Kugel um die Menülage (r 400), Ursprung = Menülage, `hh_light_begin_model` je Modell. Alpha = Eck-Alpha × Flächen-Alpha.
+- Schalter `HH_PM_HERO_LIGHT_OLD=1` = alter Weg.
+
+**Gemessen:**
+- North District (62), Motorrad, gegen das Flycast-Bild `todos/…145214.png` (mittlere Graustufe, grobe Felder mit etwas Hintergrund):
+
+  | | Kopf | Hemd |
+  |---|---|---|
+  | alt | 74,0 | 52,1 |
+  | neu | 40,6 | 25,6 |
+  | Flycast | 44,3 | 34,5 |
+
+  Neu liegt deutlich näher am Original.
+- HQ (27), zu Fuß: Die Figur wird fast schwarz (Feld 34,4 → 7,7). An der Weltlage nahe dem Ursprung erreicht dort kaum ein Licht die Figur. Das folgt aus derselben Regel, ist aber **nicht gegen das Original geprüft**: Es gibt kein Flycast-Bild zu Fuß. Messpunkt in docs/gemeinsam.md. Erweist sich HQ im Original als hell, liegt der Fehler in der Lichtauswahl (Zellen-Gather statt Kugel) und nicht in der Regel.
+
+Regression 11/15/27: err=0.

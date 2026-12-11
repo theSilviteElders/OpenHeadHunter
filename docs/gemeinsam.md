@@ -381,19 +381,22 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 
 - **(1531) Tankstelle, Eröffnungsszene:** Im Port alarmieren sich Gegner 3/4 während der Szene `E2_Gasstation` und erschießen Jack, bevor er steuerbar ist ((1399)/(1400)). Live mit `gegnerfeuer` + Weltalarm 0x8c235594 vom Funkspruch bis zum Ende der Szene aufzeichnen: Bleibt der Alarm im Original 0?
 
-## STAT-Heldenvorschau: Schrittweite der Clipuhr (todo (1643)), offen
+## STAT-Heldenvorschau: Schrittweite der Clipuhr (todo (1643)) -- ERLEDIGT (1657), live bestätigt
 
 - **Du tust:** Im Original zu Fuß das Pausenmenü öffnen, Reiter STAT, 10 s stehen lassen. Dazu je ein Lauf in 60 Hz und, wenn möglich, in 50 Hz.
 - **Ich lese mit:** je Spielbild die Phase `0x8c2e1c3c` (float, läuft in [0, 1) und bricht um) und die Gier `0x8c14da94`.
 - **Klärt:** um wie viel die Phase je Takt wächst. Ist sie unabhängig vom Clip konstant (Vermutung 50/3600 bei 60 Hz), stellt der Port seine Vorschau-Uhr von Echtzeit auf diesen Schritt um.
 - **Dazu (1645):** Ein Bild vom STAT-Reiter **zu Fuß in Wolfpack HQ** (S48_HQ_2/S27_HQ). Der Port zeichnet die Vorschau dort seit (1645) fast schwarz, weil die Figur in der Welt nahe dem Ursprung beleuchtet wird. Zeigt das Original sie hell, ist die Lichtauswahl falsch.
 
+- **(1657) Live 2026-12-11 (S22_GS, 50 Hz):** Phase `0x8c2e1c3c` 148 s mitgelesen. Schritt je Takt durchweg 0,016667 = 50/(25·120), 25 Takte/s, 0,417 Durchläufe/s = **2,4 s je Durchlauf**, genau wie (1655). Das HQ-Bild (1645) steht noch aus.
 - (1655) **Erledigt aus dem ROM:** Die Uhr läuft mit 2,4 s je Clipdurchlauf, unabhängig von der Cliplänge. Optional zur Bestätigung: Im Original zu Fuß Start drücken, STAT-Reiter, und grob stoppen, wie lange Jacks Standbewegung für einen Durchlauf braucht (erwartet etwa 2,4 s).
 
-## ITEM-Vorschau: Lage gedrehter Gegenstände (todo (1648)), offen
+## ITEM-Vorschau: Lage gedrehter Gegenstände (todo (1648)) -- ERLEDIGT (1657)
+- **(1657) 2026-12-11:** Im Original angesehen; Urteil des Nutzers: „der Item-Reiter sieht sehr gut aus“. Kein Bild, kein pixelgenauer Vergleich.
 - Seit (1648) wendet der Port die Knotenmatrizen der Gegenstandsvorschau wie alle anderen Zeichner an (v × M). Das ist aus dem ROM belegt, aber nicht am Bild geprüft.
 - **Im Original bitte ein Foto machen:** im Pausenmenü ITEM die Nachtsichtbrille oder den Dietrich auswählen (Auswahl offen, 3D-Vorschau sichtbar). Vergleich: Port mit `HH_PM_GIVE=50 HH_PM_KEYS="2450:;"`.
 
-## Tankstelle (S22_GS): gespiegelte Schrift im Schaufenster (todo (1652) Nachtrag), offen
+## Tankstelle (S22_GS): gespiegelte Schrift im Schaufenster (todo (1652) Nachtrag) -- ERLEDIGT (1657): im Original auch da
+- **(1657) Live 2026-12-11** (`<Home-Dir>/Bilder/Flycast/Flycast-2026-12-11 17-55-27.png`): Links neben „FOOD“ steht auch im Original spiegelverkehrt „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“. Die Keulung des Ports ist also richtig. Im Original ist die Spiegelschrift aber deutlich **blasser** als im Port (Port-Bild aus anderem Abstand, mit Nebel; noch nicht vom selben Standort verglichen).
 - Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
 - **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.

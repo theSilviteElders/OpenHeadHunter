@@ -78148,3 +78148,9 @@ FUN_8c08a1ce (Öffnen der Vorschau, 0x8c08a2f4..0x8c08a38e) füllt den Lichtsatz
 - Startwerte Gier 0x8c246054 = 0,2 und Neigung 0x8c246058 = 0,3; der Port hat beide schon so.
 
 FUN_8c08529c überschreibt bei jedem Aufruf unbedingt, direkt nach der Nullprüfung (0x8c0852c0..0x8c085306): Farbe (1, 1, 1), Skalar obj+0x1c8 = 1, Typ 3, Richtung (0, 0, 1). Erst danach zeichnet es. Die Werte des Öffners kommen also nie ins Bild; der Bau aus (1650) bleibt richtig.
+
+## (1657) Gemeinsame Flycast-Sitzung 2026-12-11 an der Tankstelle (S22_GS): drei Punkte aus docs/gemeinsam.md erledigt
+
+- **STAT-Vorschau-Uhr live bestätigt** ((1643)/(1655)): Phase `0x8c2e1c3c` 148 s lang aus dem Flycast-Speicher mitgelesen (nur lesend). Jeder Schritt ist 0,016667 = 50/((50/2)·120); 25 Takte/s ergeben 0,417 Durchläufe/s, also 2,4 s je Durchlauf. Das deckt sich genau mit dem Bau aus (1655). Abschnitte mit weniger Takten: Menü zu oder anderer Reiter. Die Gier 0x8c14da94 lief dabei von 0 auf 2,28.
+- **Spiegelschrift im Schaufenster** ((1652) Nachtrag): Auch im Original steht links neben „FOOD“ ein spiegelverkehrtes „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“ (Bild `Flycast-2026-12-11 17-55-27.png`). Die Keulung je Kontext aus (1652) ist damit richtig. **Offen:** Im Original ist die Schrift deutlich blasser als im Port. Noch nicht vom selben Standort verglichen; möglich ist, dass das Glas im Port zu wenig deckt.
+- **ITEM-Vorschau** ((1648)–(1650)): Der Nutzer hat sie im Original angesehen, Urteil „sieht sehr gut aus“. Kein Bild, kein pixelgenauer Vergleich.

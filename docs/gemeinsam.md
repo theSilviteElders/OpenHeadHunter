@@ -380,3 +380,9 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blendet sie bei über 150 km/h ein. Laut ROM gibt es außerhalb des VR-Teils keine Sperre. Bitte bei der nächsten Motorradfahrt im Original mitlesen: Zählerstand `0x8c20c3b8` (float), Ziel `0x8c149f3c`, Stufe (nummerierte Flagge 12) und Flagge (0xbd,1). Steht der Zähler schon auf dem Ziel, wäre alles erklärt.
 
 - **(1531) Tankstelle, Eröffnungsszene:** Im Port alarmieren sich Gegner 3/4 während der Szene `E2_Gasstation` und erschießen Jack, bevor er steuerbar ist ((1399)/(1400)). Live mit `gegnerfeuer` + Weltalarm 0x8c235594 vom Funkspruch bis zum Ende der Szene aufzeichnen: Bleibt der Alarm im Original 0?
+
+## STAT-Heldenvorschau: Schrittweite der Clipuhr (todo (1643)), offen
+
+- **Du tust:** Im Original zu Fuß das Pausenmenü öffnen, Reiter STAT, 10 s stehen lassen. Dazu je ein Lauf in 60 Hz und, wenn möglich, in 50 Hz.
+- **Ich lese mit:** je Spielbild die Phase `0x8c2e1c3c` (float, läuft in [0, 1) und bricht um) und die Gier `0x8c14da94`.
+- **Klärt:** um wie viel die Phase je Takt wächst. Ist sie unabhängig vom Clip konstant (Vermutung 50/3600 bei 60 Hz), stellt der Port seine Vorschau-Uhr von Echtzeit auf diesen Schritt um.

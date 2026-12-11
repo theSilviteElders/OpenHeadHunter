@@ -2432,6 +2432,7 @@ static int pm_hero_vertex(const AOBModel *m, int vi, const float *sm, const floa
 }
 
 /* (1645) HH_PM_HERO_LIGHT_OLD=1: Flaechenfarbe, unbeleuchtet (bis (1644)) */
+static float g_pm_light_yaw;   /* (1646) die ROM-Gier in WELTkoordinaten, fuer die Normalen */
 static int pm_light_old(void)
 {
     static int v = -1;
@@ -2500,7 +2501,14 @@ static void pm_hero_model(const AOBModel *m, int pass, const float R[9], const f
                         };
                         float ln[3];
                         for (int r = 0; r < 3; r++) ln[r] = wn[0] * R[r*3] + wn[1] * R[r*3+1] + wn[2] * R[r*3+2];
-                        float mn[3] = { cy * ln[0] + sy * ln[2], ln[1], -sy * ln[0] + cy * ln[2] };
+                        /* (1646) Normalen mit der ROM-Drehung rotY(G_8c14da94) bzw.
+                         * rotY(-0,6) -- die Bildgier ist am Flycast-Bild eingepasst
+                         * und enthaelt die Blickrichtung der Menuekamera.
+                         * HH_PM_LIGHT_YAW_OLD=1 = Bildgier. */
+                        static int lyo = -1;
+                        if (lyo < 0) { const char *e = getenv("HH_PM_LIGHT_YAW_OLD"); lyo = (e && e[0] == '1'); }
+                        float ly = lyo ? yaw : g_pm_light_yaw, lc = cosf(ly), ls = sinf(ly);
+                        float mn[3] = { lc * ln[0] + ls * ln[2], ln[1], -ls * ln[0] + lc * ln[2] };
                         float wp[3] = { X, Y, Zm };
                         HhShadeConst shc; hh_shade_const_for_corner(m, c, vi, &shc);
                         vcol = hh_light_vertex(vcol, wp, mn, &shc);
@@ -2565,6 +2573,7 @@ static void pm_hero_preview_draw(float a)
          * pi + 0,4 trifft das Flycast-Bild (Vorderrad vorn rechts, Auspuff
          * hinten links, Breite 245 gegen 235 Pixel); pi + 0,6 war zu seitlich. */
         yaw = g_pm_hero_tune[3] + 3.14159265f + 0.4f;
+        g_pm_light_yaw = -0.6f;   /* (1646) 0x8c087824 */
         pos[0] = a + PM_HERO_X; pos[1] = -10.0f - 80.0f; pos[2] = -40.0f;
     } else {    /* die Wurzel (Knotenplatz 0) liegt auf der Menülage */
         /* (1644) 0x8c0873d6..0x8c0873e8: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 --
@@ -2596,6 +2605,7 @@ static void pm_hero_preview_draw(float a)
         float wr[3] = { w[3], w[7], w[11] };
         pm_hero_local(R, t, wr, off);
         yaw = g_hero_yaw;
+        g_pm_light_yaw = g_hero_yaw;   /* (1646) G_8c14da94 */
         pos[0] = a + PM_HERO_X; pos[1] = -10.0f; pos[2] = -40.0f;
     }
     for (int i = 0; i < 3; i++) pos[i] += g_pm_hero_tune[i];

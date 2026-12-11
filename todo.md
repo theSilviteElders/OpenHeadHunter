@@ -77877,3 +77877,15 @@ FUN_8c0c3c04 beleuchtet also wie jedes Objekt: mit den SIND-Eckfarben und den Le
   - Vorübergehende Sonde (nicht committet): In HQ erreicht ein Licht die Menülage (Helligkeit 0,7–1,7, OBLI Untergrenze 0,2, diffus 1,5). Seine Farbe ist dunkelblau; die gewichtete Tönung liegt bei etwa (0,16, 0,25, 0,33), Ecke weiß → ff283f54. Die Dunkelheit kommt also aus der **Lichtfarbe** an dieser Weltstelle, nicht aus fehlendem Licht. In North District liefert dieselbe Sonde graue bis weiße Töne (ff727d80 … ffcadde2).
 
 Regression 11/15/27: err=0.
+
+## (1646) Vorschau-Licht: Normalen mit der ROM-Drehung statt der eingepassten Bildgier
+
+Zu (1645). Die Lichtrichtungen sind Weltrichtungen, deshalb müssen die Normalen mit der Drehung gedreht werden, die das ROM in obj+8 schreibt:
+- zu Fuß rotY(G_8c14da94), im Port `g_hero_yaw`; das war schon gleich;
+- auf dem Motorrad rotY(−0,6) (Literal 0x8c087824).
+
+Die Bildgier des Motorrads (π + 0,4) ist am Flycast-Bild eingepasst und enthält die Blickrichtung der Menükamera, gehört also nicht in die Lichtrechnung. Die Drehformel der Vorschau (x' = cos·x + sin·z, z' = −sin·x + cos·z) ist dieselbe wie die von object.c mit rot[1] = Gier (Zeilenvektor), was mit spider_pool.c übereinstimmt (FUN_8c09acc8 ≙ rot[1]).
+
+Gebaut: `g_pm_light_yaw` (−0,6 bzw. `g_hero_yaw`) dreht nur die Normalen. Schalter `HH_PM_LIGHT_YAW_OLD=1` = Bildgier.
+
+Gemessen in North District (62), Motorrad, Felder wie (1645): Kopf 40,6 → 40,9, Hemd 25,6 → 27,7, Flycast 44,3 / 34,5. Leicht näher am Original. Regression 11/15/27: err=0.

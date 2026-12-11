@@ -1514,9 +1514,10 @@ static void drive_step(TrafficCar *c, int i, float dt)
  *   q = (Strasse+0x58 - 4000) / (f * v),  f = Strasse+0x2e, v = +0x14
  *   q < 1:  +0x60 = 0 (sofort)
  *   sonst:  +0x60 = 1000 / (int)(f * v) + (int)(frand() * q)   (__divls r1/r0)
- * Strasse+0x58 = Laenge der Strasse in der Bodenebene -- ANNAHME (das Init
- * vergleicht +0x58 mit Abschnittslaengen aus FUN_8c0a8198; der Schreiber
- * im Lader ist nicht gelesen).  Je Takt (nicht in der Kreuzung): ist
+ * Strasse+0x58 = Laenge der Strasse in der Bodenebene -- BELEGT (1653):
+ * die Nachbearbeitung FUN_8c0c9316 setzt +0x58 = 0 (0x8c0c93e0) und
+ * summiert FUN_8c0a8198((P[i].x,P[i].z),(P[i+1].x,P[i+1].z)) fuer
+ * i = 0..n-2 (0x8c0c93f0..0x8c0c9478), n = u16 Strasse+0.  Je Takt (nicht in der Kreuzung): ist
  * 0 < +0x60 < 90, ein frand (Blinkerwurf, 0x8c03b3ca; der Blinker selbst
  * ist nicht gebaut); dann +0x60 -= 1; bei 0 +0x80 = +0x64.
  * HH_TRAFFIC_LC_OLD=1 = (1601): Spur sofort. */

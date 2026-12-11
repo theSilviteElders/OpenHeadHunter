@@ -78055,3 +78055,12 @@ Eingegrenzt mit `HH_HIDE_OBJ` auf der refshots-Aufnahme gs_fog:
 Das Objekt ist `Outside_Dirtywindow` (S22_GS, Platz 381). Es hat vier Flächen: zweimal `Signs_foodgasetc` (opak) und zweimal `Window_transp_64` (Alpha, TRANS0).
 
 Die gespiegelte Schrift ist die **opake** innere Schildfläche, gesehen durch das Glas. Sie war schon vorher schwach sichtbar: Die größte Abweichung alt/neu beträgt nur 22 Tonstufen. (1652) keult jetzt eine der beiden Glasscheiben als Rückseite, deshalb ist die Schrift klarer. Die opake Fläche selbst ändert (1652) nicht; ob das Original sie von außen zeigt, bleibt die Frage aus (657).
+
+## (1653) Straße+0x58 belegt: Gesamtlänge in der Bodenebene, geschrieben von der Nachbearbeitung FUN_8c0c9316
+
+Offen aus (1602). Roh gesucht nach allen Float-Schreibzugriffen mit Versatz 0x58 (`mov #88,r0`, danach `fmov.s frX,@(r0,rY)`): 64 Stellen im Abbild. Die richtige ist 0x8c0c93e0 in FUN_8c0c9316, der Nachbearbeitung der Straßensätze (Satzlänge 108, Basis *0x8c270d3c). Sie rechnet dort auch die Kategorietempi +0x4c/+0x50/+0x54 mit FUN_8c0c9164, siehe (1610).
+- 0x8c0c93dc..0x8c0c93e0: `Straße+0x58 = 0.0`
+- 0x8c0c93f0..0x8c0c9478: für i = 0 … n−2 (n = u16 bei Straße+0) wird `Straße+0x58 += FUN_8c0a8198((P[i].x, P[i].z), (P[i+1].x, P[i+1].z))`. P liegt bei *(Straße+4) mit Schrittweite 12.
+- Danach werden Straße+0x37/+0x38/+0x39 genullt (0x8c0c947a..0x8c0c9492, Kategoriezähler) und neu gruppiert.
+
+Die Annahme aus (1602) stimmt also. `road_len2d()` in traffic.c rechnet bereits genau das; nur der Kommentar ist von „ANNAHME“ auf den Beleg geändert. Kein Verhalten geändert, keine Regression nötig.

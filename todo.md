@@ -78119,3 +78119,20 @@ Die Uhr G_8c2e1c3c wächst also je Aufruf um 50/((Hz/2)·120). Bei Hz/2 Aufrufen
 **Gemessen:** HQ (27), zu Fuß: Clip 0 mit 20 Bildern bei 30 fps. Vorher dauerte ein Durchlauf 0,63 s, jetzt 2,4 s, also rund 3,8-mal langsamer. Die Bilder 2500 und 2536 zeigen in beiden Uhren leicht verschiedene Kopfhaltungen; der Clip läuft.
 
 Regression 11/15/27: err=0.
+
+## (1656) Heldenvorschau spielt immer Fach 0 des Clipsatzes (STAND), nicht den laufenden Clip
+
+Roh gelesen in FUN_8c087354, Zweig zu Fuß:
+- 0x8c0873ea..0x8c087408: `sp+0x2558 = *(*(held+4) + 0x18 + 4·Byte[held+0x1e7]) + 8`. Das ist die Cliptabelle des Clipsatzes der Kleidungsvariante obj+0x1e7 (typ+0x18 → Satz → +8, wie in (936)/(937)).
+- 0x8c0874ca..0x8c0874ce: r6 = **(sp+0x255c), nach dem Push derselbe Platz. FUN_8c07ec14 bekommt also den **ersten** Eintrag der Tabelle.
+
+Im Port ist Fach 0 des Helden `STAND` (128 Clips, Reihenfolge des .AAD). Bisher posierte die Vorschau mit `hero->anim_clip`, also dem gerade laufenden Clip. Wer mitten im Lauf oder an der Wand pausierte, sah diese Pose.
+
+**Gebaut:** In `pm_hero_preview_draw` wird um `obj_pose_model_space` herum vorübergehend Clip 0 gesetzt; die Phase aus (1655) gilt für dessen Länge. Der Motorradzweig ist nicht betroffen, dort posiert das ROM nicht neu.
+- Schalter `HH_PM_HERO_CLIP0_OLD=1` = laufender Clip.
+- Messsonde `HH_PM_HERO_TEST_CLIP=<n>` setzt den laufenden Clip auf n.
+- `HH_PM_HERO_DUMP` nennt jetzt Clipzahl, Name von Fach 0 und den laufenden Clip.
+
+**Gemessen:** HQ (27), `HH_PM_HERO_TEST_CLIP=3` (STAND_WALL_HW), Bild 2500. Alt zeigt Jack mit erhobener Waffe an der Wand, neu steht er in STAND.
+
+Regression 11/15/27: err=0.

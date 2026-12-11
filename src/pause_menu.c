@@ -2688,7 +2688,25 @@ static void pm_hero_preview_draw(float a)
                 memcpy(s_sv_world[i], hm->nodes[i].world_matrix, sizeof s_sv_world[i]);
             }
             memcpy(s_sv_bones, hm->bone_table, sizeof s_sv_bones);
-            posed = obj_pose_model_space(hero, tpose);
+            {   /* (1656) FUN_8c087354 0x8c0873ea..0x8c087408 und 0x8c0874ca..ce:
+                 * Clip = **(typ+0x18 -> [obj+0x1e7] -> +8), also IMMER Fach 0
+                 * des Clipsatzes (STAND), nicht der laufende Clip.
+                 * HH_PM_HERO_CLIP0_OLD=1 = laufender Clip (1641).
+                 * HH_PM_HERO_TEST_CLIP=<n>: Messsonde, laufender Clip = n. */
+                static int c0old = -1, tclip = -2;
+                if (c0old < 0) { const char *e = getenv("HH_PM_HERO_CLIP0_OLD"); c0old = (e && e[0] == '1'); }
+                if (tclip == -2) { const char *e = getenv("HH_PM_HERO_TEST_CLIP"); tclip = e ? atoi(e) : -1; }
+                if (tclip >= 0 && tclip < hero->anim->clip_count) hero->anim_clip = tclip;
+                int sv_clip = hero->anim_clip;
+                if (!c0old && hero->anim->clip_count > 0) {
+                    hero->anim_clip = 0;
+                    const AoaClip *cl = &hero->anim->clips[0];
+                    if (!cold && cl->fps > 0 && cl->frame_count > 1)
+                        tpose = phase * (float)(cl->frame_count - 1) / (float)cl->fps;
+                }
+                posed = obj_pose_model_space(hero, tpose);
+                hero->anim_clip = sv_clip;
+            }
             if (posed) {
                 static const float I9[9] = { 1,0,0, 0,1,0, 0,0,1 };
                 memcpy(R, I9, sizeof R); t[0] = t[1] = t[2] = 0.0f;
@@ -2751,7 +2769,9 @@ static void pm_hero_preview_draw(float a)
             pm_hero_model(hero->aob_model, 0, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
             int cf = 0, cfps = 0;
             if (hero->anim && hero->anim_clip >= 0 && hero->anim_clip < hero->anim->clip_count) {
-                cf = hero->anim->clips[hero->anim_clip].frame_count; cfps = (int)hero->anim->clips[hero->anim_clip].fps; }
+                cf = hero->anim->clips[hero->anim_clip].frame_count; cfps = (int)hero->anim->clips[hero->anim_clip].fps;
+                fprintf(stderr, "[pmhero] Clips %d: [0] '%s' laufend '%s'\n", hero->anim->clip_count,
+                        hero->anim->clips[0].name, hero->anim->clips[hero->anim_clip].name); }
             fprintf(stderr, "[pmhero] Held lokal x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f off (%.0f %.0f %.0f) bike %d Pose %d Clip %d (%d Bilder, %d fps)\n",
                     lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], off[0], off[1], off[2], bk != NULL, posed, hero->anim_clip, cf, cfps);
             if (bk) {

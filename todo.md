@@ -77762,3 +77762,32 @@ Die ITEM-Seite braucht die gesperrten Einträge: FUN_8c0854c0 legt das Kreuz bei
 Gemessen mit `HH_PM_GIVE=13,19,4,9-,7:5`: Im Waffenring stehen 4, 9 (gesperrt) und 7. Die MP5 erscheint an Platz k=2 mit Kreuz. Vorher fehlte sie, und die Granate rückte nach. Schalter `HH_INV_RING_AVAIL_OLD=1` = alt. Regression 11/15/27 err=0.
 
 Mitbetroffen ist `puzzle_input.c`, das Durchblättern der Ringe im Rätsel: Gesperrte Gegenstände lassen sich dort jetzt anwählen. Das ist ROM-treu, denn auch dort laufen die Ringe von FUN_8c083850.
+
+## (1640) Pausenmenü STAT: Heldenvorschau (FUN_8c087354)
+
+Der STAT-Zeichner FUN_8c087998 ruft bei 0x8c087b86 FUN_8c087354 auf. Diese Funktion zeichnet die echten Spielobjekte ein zweites Mal im linken Kasten:
+
+- **Zu Fuß** (G_8c2e1a34 ≠ 0): der Held G_8c2e1a38 mit seinem laufenden Clip. Die Wurzel liegt bei (Anker − 170, −10, −40) (0x8c087448..0x8c087450). Die Figur dreht sich um 1° je Bild (G_8c14da94 += 0x8c087660 · 0x8c147b44).
+- **Auf dem Motorrad** (G_8c2e156c ≠ 0): Held und Motorrad G_8c2e1570 zusammen, mit fester Gier −0,6 (0x8c08776c/0x8c087824). Der Motorradursprung liegt 80 unter der Heldenlage (0x8c087764). Es gibt keine Drehung (Zweig 0x8c087688).
+
+**Gebaut:** `pm_hero_preview_draw()` in pause_menu.c.
+
+- Gehäutet wie `obj_render_opaque_skinned` (`aob_resolve_vertex_matrix` + BWGT), danach aus der Welt in den Rahmen des Bezugsobjekts zurückgerechnet (Motorrad, sonst Held).
+- Eigene Projektion wie bei der Gegenstandsvorschau (845).
+- Die Fahrbedingung ist der vor dem Öffnen gesicherte Spielmodus 6 zusammen mit dem neuen `bike_vehicle_of_rider()` (bike.c). `bike_ridden_by()` verlangt Modus 6, und der gilt in der Pause nicht.
+
+**Nicht aus dem ROM:** Die Menükamera ist nicht gelesen. Kameraabstand 1500, Brennweite 1713 (1,11 Pixel je Einheit) und Gier π + 0,4 sind am Flycast-Bild eingepasst (`todos/…145122.png`). Ergebnis Fahrer + Motorrad: Port 239 × 396 Pixel, Flycast 235 × 395; Mitte etwa 7 DC-Pixel weiter rechts. π + 0,6 war deutlich zu seitlich. Die x-Lage −170 ist der ROM-Wert.
+
+**Abweichung:** Der Port friert die Animation in der Pause ein. Die Figur steht deshalb in der Pose des letzten Bildes, während das ROM den Clip weiterspielt (FUN_8c07f258 mit G_8c2e1c3c). Beleuchtung gibt es keine, nur Textur und Flächenfarbe.
+
+**Gemessen:**
+- S14_FA (`--ahf-index 52`, `HH_BIKE_TEST=1 HH_BIKE_HOLD=1`): Motorrad mit Fahrer.
+- North District (62): Auch dort sitzt Jack im Headless-Lauf auf dem Motorrad. Die „Sprungpose“ der ersten Probe war die Sitzpose ohne Motorrad.
+- HQ (27): stehender Jack, Kopf bis Füße im Kasten.
+
+Im Lizenzkurs C01 (45) öffnet sich kein Pausenmenü, weil Flagge 0xbd gesetzt ist; das stimmt mit dem ROM überein.
+
+**Schalter:**
+- `HH_PM_HERO_OLD=1` = keine Vorschau.
+- Sonde `HH_PM_HERO_DUMP=1`: lokale Hüllkästen.
+- `HH_PM_HERO_TUNE=dx,dy,dz,dgier` zum Nachjustieren.

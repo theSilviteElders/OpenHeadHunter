@@ -78097,3 +78097,9 @@ Nur der Zweig mit Anzahl ≠ 0 setzt zusätzlich obj+0x5c = 1 und kopiert die Fa
 **Damit ist die Nebenfrage aus (1654) beantwortet:** Licht 0 jedes Objekts ist eine Kopie des **ersten** Levellichts, gewöhnlich die Sonne, die API[24] an Objekte bindet.
 - Der Port reicht alle Levellichter als Kandidaten an jedes Objekt, die Sonne mit dem Skalar obj+0x1c8 = 1, siehe (1168). Das deckt diesen Fall ab, solange Satz 0 das einzige Sonnenlicht ist.
 - Abweichen kann es nur in Levels ohne Lichter. Dort zeigt obj+0x1b0 auf Satz 0 einer leeren Tabelle (Inhalt unbekannt, vermutlich Reste oder Nullen), und der Port zeichnet unbeleuchtet. Nicht gebaut, weil der Inhalt in diesem Fall nicht belegt ist.
+
+### (1651) Nachtrag: HQ hat genau eine Sonne; die dunkle Vorschau folgt aus deren Farbe
+
+`HH_LIGHT_STATS=1` in HQ (27) meldet `LGTS lights: 20 (omni 5, spot 11, direct 3, sun 1)`. Die Bindung lautet `bind 'SunLight' (SUN)`. Je Typ behalten werden an der Menülage nur Sonnenecken (Typ 3: 200000/200000).
+
+Mit (1654) Nachtrag (Licht 0 = Satz 0 bzw. die gebundene Sonne) bekommt die Vorschau auch im ROM genau diese eine Sonne. Die fast schwarze HQ-Vorschau aus (1645) ist damit die Farbe von SunLight (dunkelblau, Sonde in (1645)) und keine Abweichung der Lichtauswahl. Gegen das Original weiter ungeprüft (Punkt in docs/gemeinsam.md).

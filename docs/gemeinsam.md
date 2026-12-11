@@ -388,6 +388,7 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 - **Klärt:** um wie viel die Phase je Takt wächst. Ist sie unabhängig vom Clip konstant (Vermutung 50/3600 bei 60 Hz), stellt der Port seine Vorschau-Uhr von Echtzeit auf diesen Schritt um.
 - **Dazu (1645):** Ein Bild vom STAT-Reiter **zu Fuß in Wolfpack HQ** (S48_HQ_2/S27_HQ). Der Port zeichnet die Vorschau dort seit (1645) fast schwarz, weil die Figur in der Welt nahe dem Ursprung beleuchtet wird. Zeigt das Original sie hell, ist die Lichtauswahl falsch.
 
+- **(1658) HQ-Bild 2026-12-11** (`Flycast-2026-12-11 18-06-12.png`, Wolfpack HQ F1 = S27_HQ_1): Jack im Original hell, auch im Schatten stehend. Port Index 13 (S27_HQ_1) ebenfalls hell, etwa 20 % dunkler. Die schwarze Vorschau aus (1645) war Index 27 = **S48_HQ_2**, ein anderes Level. **Offen:** S48_HQ_2 im Original (später im Spiel).
 - **(1657) Live 2026-12-11 (S22_GS, 50 Hz):** Phase `0x8c2e1c3c` 148 s mitgelesen. Schritt je Takt durchweg 0,016667 = 50/(25·120), 25 Takte/s, 0,417 Durchläufe/s = **2,4 s je Durchlauf**, genau wie (1655). Das HQ-Bild (1645) steht noch aus.
 - (1655) **Erledigt aus dem ROM:** Die Uhr läuft mit 2,4 s je Clipdurchlauf, unabhängig von der Cliplänge. Optional zur Bestätigung: Im Original zu Fuß Start drücken, STAT-Reiter, und grob stoppen, wie lange Jacks Standbewegung für einen Durchlauf braucht (erwartet etwa 2,4 s).
 

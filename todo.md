@@ -78154,3 +78154,15 @@ FUN_8c08529c überschreibt bei jedem Aufruf unbedingt, direkt nach der Nullprüf
 - **STAT-Vorschau-Uhr live bestätigt** ((1643)/(1655)): Phase `0x8c2e1c3c` 148 s lang aus dem Flycast-Speicher mitgelesen (nur lesend). Jeder Schritt ist 0,016667 = 50/((50/2)·120); 25 Takte/s ergeben 0,417 Durchläufe/s, also 2,4 s je Durchlauf. Das deckt sich genau mit dem Bau aus (1655). Abschnitte mit weniger Takten: Menü zu oder anderer Reiter. Die Gier 0x8c14da94 lief dabei von 0 auf 2,28.
 - **Spiegelschrift im Schaufenster** ((1652) Nachtrag): Auch im Original steht links neben „FOOD“ ein spiegelverkehrtes „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“ (Bild `Flycast-2026-12-11 17-55-27.png`). Die Keulung je Kontext aus (1652) ist damit richtig. **Offen:** Im Original ist die Schrift deutlich blasser als im Port. Noch nicht vom selben Standort verglichen; möglich ist, dass das Glas im Port zu wenig deckt.
 - **ITEM-Vorschau** ((1648)–(1650)): Der Nutzer hat sie im Original angesehen, Urteil „sieht sehr gut aus“. Kein Bild, kein pixelgenauer Vergleich.
+
+## (1658) STAT-Vorschau in Wolfpack HQ F1: Original und Port hell; die schwarze Vorschau aus (1645) war S48_HQ_2
+
+Gemeinsame Flycast-Sitzung 2026-12-11.
+- **Original** (Bild `Flycast-2026-12-11 18-06-12.png`, Ortsname „Wolfpack HQ F1“): Jack in der STAT-Vorschau hell beleuchtet. Der Nutzer hat sich zusätzlich in den Schatten gestellt; die Vorschau blieb hell.
+- **Speicher des Originals:** DAT_8c151cb4 = 2 benannte Lichter, beide Typ 3 (Sonne).
+  - LGTS0: Farbe (1,0, 0,988, 0,922), B (0,204, 0,247, 0,290), Richtung (−0,439, −0,862, 0,253).
+  - LGTS1: Farbe (0,561, 0,588, 0,620), B 0, Richtung (−0,471, −0,861, 0,190).
+  - Jacks obj+0xf8 trug zuerst LGTS1 (obj+0x1b0 = 0x8c26ee44 = Satz 1), im Schatten LGTS0 (obj+0x1b0 = 0x8c2444b4, Farbe wie Satz 0). Die Bindung wechselt also mit dem Ort; beide Sonnen sind hell. obj+0x1c4 = obj+0x1c8 = 1.
+- Beide Farben stehen nur in S27_HQ_1.AHF (Bytesuche über alle cd1-Archive). Das ist **Port-Index 13** (`E2_HQ_1.ASW`, 15 Lichter, davon 2 Sonnen).
+- **Port, Index 13, Bild 2500:** Jack hell, Schattierung wie im Original. Mittelwert der Figur (ohne Blaugrund): Flycast (64, 48, 43), Port (51, 41, 44), also etwa 20 % dunkler. Vermutung: andere der beiden Sonnen gebunden; nicht untersucht.
+- **Korrektur zu (1645)/(1651):** Die fast schwarze Vorschau stammt aus Index 27 = **S48_HQ_2** (`E3_HQ_2.ASW`, eine Sonne `SunLight` (0,196, 0,310, 0,416)). „HQ“ in jenen Einträgen meint dieses spätere Level, nicht HQ F1. Ob Jack dort im Original auch dunkel ist, ist offen.

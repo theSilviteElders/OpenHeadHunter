@@ -78009,3 +78009,16 @@ Im Original sind die Kandidaten also die Lichter der Zelle, in der Jack wirklich
 - Die Änderung wirkt nur dort, wo nahe der Menülage (Weltursprung) ein begrenztes Licht steht, das nicht in Jacks Zelle liegt. Das ist ROM-näher, in beiden Testleveln aber ohne Wirkung.
 
 Regression 11/15/27: err=0.
+
+## (1643) Nachtrag 3: Alle 0x41c-Literale im Abbild gezählt; im Clipweg schreibt nur der Mischer aus+0x41c
+
+Roh gesucht nach `mov.w @(disp,pc)` mit dem Literal 0x41c: 29 Stellen im ganzen Abbild.
+- 18 liegen im Mischer FUN_8c07e924. Er schreibt `aus+0x41c = A+0x41c + w·(B+0x41c − A+0x41c)` (0x8c07e976..0x8c07e994, ebenso +0x418), bildet also nur die Mischung der Ebenen.
+- 2 liegen in FUN_8c087354 selbst (Lesen 0x8c0875a8, Nullen 0x8c0875c8).
+- Die übrigen (FUN_8c0d3798, 0x8c101d46, 0x8c106d44, 0x8c12c76c) gehören zu anderen Strukturen.
+
+Im Ebenenfüller FUN_8c07ec14 steht kein Zugriff auf +0x41c, weder als Literal noch als Versatz 12/16/20/24/28 über einen Zeiger auf +0x400/+0x40c. Seine Hilfsfunktionen schreiben nur Vektoren aus 3 Floats:
+- FUN_8c020296 schreibt POS2-Kanal 1 nach +0x40c..+0x414 und Kanal 0 nach +0x400..+0x408.
+- FUN_8c0a79e4 skaliert den Vektor +0x400 mit `clip+10 · Schritt`.
+
+Damit bleibt als Quelle für +0x41c der Ebenen nur ein Blockkopierer (FUN_8c123eb8 in FUN_8c07f286/f384), oder der Wert ist **immer 0**. Im zweiten Fall stünde die Uhr G_8c2e1c3c in der Vorschau still, Jack hätte eine feste Pose und nur die Gier drehte. Das lässt sich am Original ohne Speicherzugriff entscheiden: Bewegt sich Jack zu Fuß in der STAT-Vorschau, oder dreht er sich nur? Der Punkt ist in docs/gemeinsam.md ergänzt. Nichts gebaut.

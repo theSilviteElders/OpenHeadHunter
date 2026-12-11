@@ -77874,5 +77874,6 @@ FUN_8c0c3c04 beleuchtet also wie jedes Objekt: mit den SIND-Eckfarben und den Le
 
   Neu liegt deutlich näher am Original.
 - HQ (27), zu Fuß: Die Figur wird fast schwarz (Feld 34,4 → 7,7). An der Weltlage nahe dem Ursprung erreicht dort kaum ein Licht die Figur. Das folgt aus derselben Regel, ist aber **nicht gegen das Original geprüft**: Es gibt kein Flycast-Bild zu Fuß. Messpunkt in docs/gemeinsam.md. Erweist sich HQ im Original als hell, liegt der Fehler in der Lichtauswahl (Zellen-Gather statt Kugel) und nicht in der Regel.
+  - Vorübergehende Sonde (nicht committet): In HQ erreicht ein Licht die Menülage (Helligkeit 0,7–1,7, OBLI Untergrenze 0,2, diffus 1,5). Seine Farbe ist dunkelblau; die gewichtete Tönung liegt bei etwa (0,16, 0,25, 0,33), Ecke weiß → ff283f54. Die Dunkelheit kommt also aus der **Lichtfarbe** an dieser Weltstelle, nicht aus fehlendem Licht. In North District liefert dieselbe Sonde graue bis weiße Töne (ff727d80 … ffcadde2).
 
 Regression 11/15/27: err=0.

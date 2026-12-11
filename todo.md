@@ -78066,3 +78066,9 @@ Offen aus (1602). Roh gesucht nach allen Float-Schreibzugriffen mit Versatz 0x58
 Die Annahme aus (1602) stimmt also. `road_len2d()` in traffic.c rechnet bereits genau das; nur der Kommentar ist von „ANNAHME“ auf den Beleg geändert. Kein Verhalten geändert, keine Regression nötig.
 - Lage (aus `HH_OBJ_FIND`): Das Objekt ist 600 tief (x 0..599, z ±372, y ±40). Die zwei Schildflächen liegen an beiden Enden. „FOOD“ ist die nahe Fläche, die gespiegelte Schrift die ferne, gesehen durch beide Scheiben. Nach der Wickelregel zeigt die ferne Fläche zur Kamera, ist also eine Vorderseite.
 - **Vermutung, nicht belegt:** Das ist ein Kniff der Grafiker. Ein Aufkleber am gegenüberliegenden Schaufenster erscheint, durch den Laden hindurch gesehen, auch in Wirklichkeit spiegelverkehrt. Prüfpunkt in docs/gemeinsam.md.
+
+### (1650) Nachtrag: Die Sonnenblende lässt die Vorschaulichtlage stehen (Punkt geschlossen)
+
+FUN_8c0c7054 blendet nur, solange w = obj+0x1c4 < 1 ist. Bei 0x8c0c7062..0x8c0c706a steht `fldi1; fcmp/gt`, sonst springt sie ans Ende 0x8c0c7208; die Versatzwörter 0x1c4/0x1cc/0x1d0/0x1c8/0x1b0 stehen bei 0x8c0c70f6..fe. Nur beim Blenden liest sie den gebundenen Satz *(obj+0x1b0).
+
+Roh gesucht über alle `mov.w`-Literale 0x1c4: Der Objekterzeuger FUN_8c09934a setzt `obj+0x1c4 = 1.0` (`fldi1 fr3` / `fmov.s fr3,@(r0,r1)` bei 0x8c099b92 und 0x8c099c30). Mit ihm legt FUN_8c08a1ce das Vorschauobjekt an, siehe (845). Ein frisches Objekt blendet also nicht, und die von FUN_8c08529c gesetzten Felder obj+0xfc/0x114/0x118 bleiben stehen. Der Bau aus (1650) gilt damit ohne Vorbehalt.

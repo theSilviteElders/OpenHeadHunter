@@ -401,5 +401,6 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 
 ## Tankstelle (S22_GS): gespiegelte Schrift im Schaufenster (todo (1652) Nachtrag) -- ERLEDIGT (1657): im Original auch da
 - **(1657) Live 2026-12-11** (`<Home-Dir>/Bilder/Flycast/Flycast-2026-12-11 17-55-27.png`): Links neben „FOOD“ steht auch im Original spiegelverkehrt „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“. Die Keulung des Ports ist also richtig. Im Original ist die Spiegelschrift aber deutlich **blasser** als im Port (Port-Bild aus anderem Abstand, mit Nebel; noch nicht vom selben Standort verglichen).
+- **(1662) Nächste Sitzung:** Im Original an der Tankstelle stehen bleiben und „steht“ sagen. Ich lese Lage und Blickrichtung aus dem Speicher und stelle den Port genauso hin. Klärt, ob der Port seit (1652) durchscheinende Rückseiten fälschlich weglässt.
 - Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
 - **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.

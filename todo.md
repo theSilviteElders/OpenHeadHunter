@@ -78193,3 +78193,12 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
 - **Port, headless:** North District (Index 62), `HH_BIKE_TEST=5:-29400:4600:0` (Vollgas nach −z, Straßenmitte), `HH_BIKE_REC`. Lenkung 0, Rolle 0, und x bleibt von z 4463 bis −36602 (bis 243 km/h) auf **−29400**. Kein Zug in der Physik.
 - **Original** (1659): Lenkmittel auf Geraden ±0,01.
 - Die Meldung aus der Spielsitzung 2026-11-28 lässt sich damit weder in der Physik des Ports noch im Original finden. Verbleibende Möglichkeit: Eingabe. Der Port nimmt je Achse 12 % Totzone (`gp_axis_norm`, `sdk/impl/kamui2.c`); die Totzone des ROM ist nicht gelesen. Ohne neue Meldung kein Bau.
+
+## (1662) Befund: Spiegelschrift an der Tankstelle im Original blass, im Port kräftig; spricht gegen das Keulen durchscheinender Rückseiten, nicht gebaut
+
+- **Original** (1657): Die gespiegelte Schrift in `Outside_Dirtywindow` ist sichtbar, aber blass.
+- **Port vor (1652):** Laut Nachtrag zu (1652) war sie ebenfalls nur schwach zu sehen. Durchscheinende Streifen erbten damals die Keulung des zuletzt gezeichneten Objekts, meist Jack (0 = keine Keulung), sodass beide Scheiben `Window_transp_64` gezeichnet wurden.
+- **Port seit (1652):** Die Scheibe vor der fernen Schildfläche ist von außen eine Rückseite und wird gekeult. Damit bleibt nur eine Glasschicht übrig, und die Schrift wird kräftig.
+- **Deutung, nicht belegt:** Das Original zeichnet diese durchscheinende Rückseite. Die Keulung der Modellflächen im ROM ist weiter ungelesen ((713): „MODEL surfaces' heads are built elsewhere, unread“). Gesucht: Die Kamui-Umsetzung des Modus in ISP-Bits liegt bei 0x8c16d620..0x8c16d656 (0 → nichts, 1 → 0x08000000, 2 → 0x10000000, 3 → 0x18000000, 4 → 0x20000000), Eingang @r15. Wer sie für Modellstreifen mit welchem Modus aufruft, ist nicht verfolgt.
+- **Nicht gebaut:** Ein Bild aus anderem Blickwinkel reicht nicht, um die Regel für alle Levels umzustellen. (1652) hatte in lab und gs_fog sichtbare Folgen; ein Gegenbeweis bräuchte gleiche Blickpunkte oder den Aufrufer.
+- **Nächster Schritt:** den Aufrufer von 0x8c16d5xx (kmGenerateStripHead o. ä.) für die Modellkontexte finden und dessen Moduswert lesen, oder in Flycast vom selben Standort ein Bild machen und mit `HH_CULL_CTX_OLD=1` gegen den heutigen Stand vergleichen.

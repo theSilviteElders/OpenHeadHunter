@@ -78214,3 +78214,16 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
   - Wort 1 (ISP): `w1 & 0xfffc0000 | 8 bzw. 0x80`. Die Bits 27/28 (Keulung) bleiben also stehen, KM_CULLCW aus FUN_8c091ef0 (Nachtrag 2).
   - Damit gilt die Keulung für jede Liste, auch die durchscheinende. (1652) liegt richtig; die Deutung aus (1662), das Original zeichne die durchscheinende Rückseite, ist **widerlegt**.
 - **Die blasse Spiegelschrift im Original hat also einen anderen Grund.** Möglich wären Glasalpha bzw. Eckfarbe, die Sortierung der durchscheinenden Liste (Autosort, (1453)/(1454)), Nebel oder Licht im Laden, oder schlicht der Blickwinkel. Klären lässt sich das nur mit einem Bild vom selben Standort (Punkt in gemeinsam.md).
+
+## (1663) Eine Sonne je Objekt, wie FUN_8c0c7216; in Levels mit zwei Sonnen bekam jedes Objekt beide
+
+- **ROM:** Licht 0 ist immer der eigene Satz obj+0xf8, eine Kopie des gebundenen Satzes *(obj+0x1b0); ohne Bindung ist das Satz 0 der benannten Lichter ((1650), (1654) Nachtrag). Danach kommen nur Zelllichter. Die Sonnen (SUNL) stehen nicht im Objektregister ((417)), also in keiner Zelle. Jedes Objekt hat damit genau eine Sonne.
+- **Port bisher:** Jede Sonne des Levels war Kandidat jedes Objekts (`light_reaches_sphere` gibt für SUN immer 1). S27_HQ_1 und die Levels hinter hq3 und tunnel haben je zwei Sonnen.
+- **Gebaut** (`src/lighting.c`): `hh_light_begin_model` wählt `s_sun_pick`. Bei einer API[24]/[25]-Bindung an eine Sonne ist es diese (Index aus `hh_light_note_sun_light`/`hh_light_blend_sun`), bei einer Bindung an ein Nicht-Sonnenlicht keine, ohne Bindung die erste Sonne in Dateireihenfolge (≈ Satz 0). Die Vertexschleife und die Offset-Schleife überspringen alle anderen Sonnen. Schalter `HH_SUN_ONE_OLD=1` = alle Sonnen.
+- **refshots alt/neu:** 9 von 11 Bildern pixelgleich. hq3 (9815 px, max 33) und tunnel (4406 px, max 37): Jack bzw. Motorrad und Fahrer leicht dunkler. Für den Tunnel passt das zum Originalvideo ((1451): dort fast schwarz).
+- **Gegen das Original** (Flycast-Bild 2026-12-11, STAT-Vorschau HQ F1, Port Index 13, Figur ohne Blaugrund):
+  - Flycast: Median (37, 36, 34), oberes Zehntel (206, 127, 92), unteres Viertel (25, 23, 23).
+  - alt: (35, 35, 37), (174, 111, 85), (24, 23, 23).
+  - neu: (39, 38, 42), (220, 137, 99), (25, 24, 23).
+  - Die Glanzlichter liegen jetzt 7 % über statt 15 % unter dem Original. Damit ist die Restabweichung aus (1658) Nachtrag weitgehend erklärt. Heller statt dunkler wird es, weil die Lichtmischung mehrere Lichter gegeneinander gewichtet; die graue zweite Sonne zog die Farbe herunter.
+- Regression 11/15/27: err=0.

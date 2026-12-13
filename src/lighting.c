@@ -322,12 +322,36 @@ void hh_light_bindings_reset(void)
     s_sun_current_on = 0;
 }
 
+/* (1663) EINE Sonne je Objekt.  FUN_8c0c7216 nimmt als Licht 0 immer den
+ * eigenen Satz obj+0xf8 -- eine Kopie des gebundenen Satzes *(obj+0x1b0),
+ * ohne Bindung Satz 0 der benannten Lichter (FUN_8c09934a, (1654)
+ * Nachtrag) -- und danach nur Zelllichter.  Die Sonnen (SUNL) stehen nicht
+ * im Objektregister ((417)), also in keiner Zelle.  Der Port bot jede Sonne
+ * jedem Objekt an: in S27_HQ_1 (zwei Sonnen) doppeltes Sonnenlicht.
+ * s_sun_pick = Index der einen Sonne in g_asw_lights, -2 = keine (an ein
+ * Nicht-Sonnenlicht gebunden), -1 = alle (alt).  HH_SUN_ONE_OLD=1 = alt. */
+static int s_sun_pick = -1;
+
+static int sun_pick_for(const HhSunBinding *b)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SUN_ONE_OLD"); old = (e && e[0] == '1'); }
+    if (old) return -1;
+    if (b && b->light >= 0 && b->light < g_asw_lights.count)
+        return g_asw_lights.lights[b->light].type == ASW_LIGHT_SUN ? b->light : -2;
+    for (int i = 0; i < g_asw_lights.count; i++)
+        if (g_asw_lights.lights[i].type == ASW_LIGHT_SUN) return i;
+    return -1;
+}
+
 void hh_light_begin_model(const void *model_key)
 {
     static int obj_old = -1;
     if (obj_old < 0) { const char *e = getenv("HH_SUN_OBJ_OLD"); obj_old = (e && e[0] == '1'); }
     s_sun_current_on = 0;
+    s_sun_pick = -1;
     if (!model_key) return;
+    s_sun_pick = sun_pick_for(sun_slot(model_key, 0));
     /* (1168) no API[24] binding: the object's own obj+0x1c8, 1.0 */
     if (!obj_old) { s_sun_current = 1.0f; s_sun_current_on = 1; }
     for (int i = 0; i < s_sun_count; i++) {
@@ -482,6 +506,7 @@ void hh_light_begin_object(const float bounds[4])
         for (int k = 0; k < n; k++) {
             const AswLight *l = &s_cand_light[k];
             if (l->intensity <= 0.0f) continue;
+            if (l->type == ASW_LIGHT_SUN && s_sun_pick != -1 && s_cand[k] != s_sun_pick) continue;   /* (1663) */
             float d[3];
             float s = light_at(l, s_origin_on ? s_origin : bounds, d);
             if (l->type == ASW_LIGHT_SUN && s_sun_current_on) s = s_sun_current;
@@ -588,6 +613,7 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
             l = &tmp;
         }
         if (l->intensity <= 0.0f) continue;
+        if (l->type == ASW_LIGHT_SUN && s_sun_pick != -1 && i != s_sun_pick) continue;   /* (1663) */
 
         float d[3];
         float s = light_at(l, s_origin_on ? s_origin : wp, d);

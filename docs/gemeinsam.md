@@ -356,7 +356,7 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 ## Motorrad S14_AP_OUT, Spielsitzung 2026-11-28 (Läufe 16–18)
 - **Doppelter Jack:** erledigt (1418).
 - **Kamera taucht ab / Sturz durch den Boden:** Lauf 18 ohne Befund (Nutzer: „passiert nicht mehr“).
-- **Lenkung unzuverlässig, „zieht nach links“:** offen. Aus dem Lageprotokoll von Lauf 18 (alle 2 s):
+- **Lenkung unzuverlässig, „zieht nach links“:** **(1661) geschlossen:** Original (1659) und Port (Geradeausfahrt ohne Lenkeingabe, x über 41 000 Einheiten konstant) ziehen beide nicht. Falls es wieder auffällt: Gamepad-Totzone (Port 12 % je Achse, `kamui2.c` gp_axis_norm) prüfen. Aus dem Lageprotokoll von Lauf 18 (alle 2 s):
   - Mit Stick 0 bleibt der Lenkwinkel bei 0 bis −1,3°. Ein Zug im Stick oder im Lenkwinkel ist damit nicht zu sehen.
   - Bei x 21588 → 20111 stand der Stick 4 s auf +1, der Lenkwinkel bei +24°, der Kurs blieb trotzdem 1,40. Danach lief das Motorrad gegen eine Wand. Wahrscheinlich hat es an der Wand entlanggeschliffen; das ist aber nicht belegt.
   - Kopflos bei Fahrt (Stick ±1 ab Bild 500) dreht der Kurs nach beiden Seiten. Die Messung ist wegen Wandkontakt verrauscht.

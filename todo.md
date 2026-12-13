@@ -78187,3 +78187,9 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
 - Gemessen: Anzeige 250, Ziel 250, Grenze 0,35. Über 150 km/h steigt der Zuwachs bis 0,35 und bleibt dort, die Spitze folgt dem Tempo (0,2 bei 150, 0,29 bei 222 km/h); unter 150 km/h fallen beide wieder ab. Die Anzeige bleibt 250.
 - Die Gutschrift FUN_8c049978 (einziger Aufrufer 0x8c0f8368 im Motorradtakt) multipliziert mit der Stufentabelle 0x8c133d9c = (0,5, 0,4, 0,3, 0,25, 0,2), im Speicher gleich dem Abbild.
 - **Folgerung:** Die Tafel gleitet nur bei einer Änderung der ganzen Zahl ein (1448); mit Anzeige = Ziel ändert sich nichts. Das Video vom 2026-11-30 zeigt dasselbe. Der Port startet direkt mit 0 Punkten und zeigt die Tafel deshalb; das ist Spielstand, kein Fehler.
+
+## (1661) „Motorrad zieht nach links“ geschlossen: Port fährt ohne Lenkeingabe exakt geradeaus
+
+- **Port, headless:** North District (Index 62), `HH_BIKE_TEST=5:-29400:4600:0` (Vollgas nach −z, Straßenmitte), `HH_BIKE_REC`. Lenkung 0, Rolle 0, und x bleibt von z 4463 bis −36602 (bis 243 km/h) auf **−29400**. Kein Zug in der Physik.
+- **Original** (1659): Lenkmittel auf Geraden ±0,01.
+- Die Meldung aus der Spielsitzung 2026-11-28 lässt sich damit weder in der Physik des Ports noch im Original finden. Verbleibende Möglichkeit: Eingabe. Der Port nimmt je Achse 12 % Totzone (`gp_axis_norm`, `sdk/impl/kamui2.c`); die Totzone des ROM ist nicht gelesen. Ohne neue Meldung kein Bau.

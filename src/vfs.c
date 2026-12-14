@@ -183,34 +183,112 @@ static void load_archives(int disc)
     free(names);
 }
 
-static void walk_mod(const char *root, const char *rel)
+/* Liefert die Zahl der Dateien des Mods (auch die, die ein Mod mit hoeherem
+ * Vorrang schon belegt hat); *won = davon neu eingetragene. */
+static int walk_mod(const char *root, const char *rel, int *won)
 {
     char dir[VP];
     snprintf(dir, sizeof dir, "%s%s%s", root, rel[0] ? "/" : "", rel);
     char **names = NULL;
-    int n = list_dir_sorted(dir, &names);
+    int n = list_dir_sorted(dir, &names), files = 0;
     for (int i = 0; i < n; i++) {
         char sub[VP], full[VP];
         snprintf(sub, sizeof sub, "%s%s%s", rel, rel[0] ? "/" : "", names[i]);
         snprintf(full, sizeof full, "%s/%s", root, sub);
         struct stat st;
         if (stat(full, &st) == 0) {
-            if (S_ISDIR(st.st_mode)) walk_mod(root, sub);
+            if (S_ISDIR(st.st_mode)) files += walk_mod(root, sub, won);
             else if (S_ISREG(st.st_mode)) {
                 char key[VP];
                 snprintf(key, sizeof key, "%s", sub);
                 upper_ascii(key);
-                if (h_put(&g_mods, key, strdup(full)))
-                    fprintf(stderr, "[vfs] Mod: %s -> %s\n", key, full);
+                files++;
+                if (h_put(&g_mods, key, strdup(full))) {
+                    if (++*won <= 20) fprintf(stderr, "[vfs] Mod: %s -> %s\n", key, full);
+                }
             }
         }
         free(names[i]);
     }
     free(names);
+    return files;
 }
 
 static int g_wanted = 0;
 void vfs_want(void) { g_wanted = 1; }
+
+static char g_cfg_dir[512], g_cfg_mods[2048];
+void vfs_configure(const char *install_dir, const char *mods)
+{
+    snprintf(g_cfg_dir, sizeof g_cfg_dir, "%s", install_dir ? install_dir : "");
+    snprintf(g_cfg_mods, sizeof g_cfg_mods, "%s", mods ? mods : "");
+}
+
+typedef struct { char name[256]; int active, files, won; } ModInfo;
+static ModInfo g_modinfo[256];
+static int     g_modinfo_n;
+
+static int mod_index(const char *name)
+{
+    for (int i = 0; i < g_modinfo_n; i++) if (strcasecmp(g_modinfo[i].name, name) == 0) return i;
+    return -1;
+}
+
+/* Reihenfolge nach headhunter.cfg `mods`: genannte zuerst, "-name" aus,
+ * "-*" alle nicht genannten aus, Rest alphabetisch. */
+static void load_mods(void)
+{
+    char mroot[VP];
+    snprintf(mroot, sizeof mroot, "%s/mods", g_inst);
+    char **avail = NULL;
+    int na = list_dir_sorted(mroot, &avail);
+    int isdir[256] = {0};
+    for (int i = 0; i < na && i < 256; i++) {
+        char r[VP]; struct stat st;
+        snprintf(r, sizeof r, "%s/%s", mroot, avail[i]);
+        isdir[i] = stat(r, &st) == 0 && S_ISDIR(st.st_mode);
+    }
+    int all_off = 0;
+    char list[2048];
+    snprintf(list, sizeof list, "%s", g_cfg_mods);
+    /* 1. genannte, in Listenreihenfolge */
+    for (char *t = strtok(list, ";"); t; t = strtok(NULL, ";")) {
+        while (*t == ' ') t++;
+        size_t l = strlen(t);
+        while (l && t[l-1] == ' ') t[--l] = 0;
+        if (!*t) continue;
+        int off = (*t == '-');
+        const char *nm = off ? t + 1 : t;
+        if (off && strcmp(nm, "*") == 0) { all_off = 1; continue; }
+        int k = -1;
+        for (int i = 0; i < na && i < 256; i++) if (isdir[i] && strcasecmp(avail[i], nm) == 0) k = i;
+        if (k < 0) { fprintf(stderr, "[vfs] Mod '%s' aus headhunter.cfg nicht in %s -- uebergangen\n", nm, mroot); continue; }
+        if (mod_index(avail[k]) >= 0 || g_modinfo_n >= 256) continue;
+        ModInfo *m = &g_modinfo[g_modinfo_n++];
+        snprintf(m->name, sizeof m->name, "%s", avail[k]);
+        m->active = !off;
+    }
+    /* 2. nicht genannte, alphabetisch */
+    for (int i = 0; i < na && i < 256; i++) {
+        if (isdir[i] && mod_index(avail[i]) < 0 && g_modinfo_n < 256) {
+            ModInfo *m = &g_modinfo[g_modinfo_n++];
+            snprintf(m->name, sizeof m->name, "%s", avail[i]);
+            m->active = !all_off;
+        }
+    }
+    for (int i = 0; i < na; i++) free(avail[i]);
+    free(avail);
+    /* 3. eintragen; der erste Mod mit einem Pfad gewinnt */
+    for (int i = 0; i < g_modinfo_n; i++) {
+        ModInfo *m = &g_modinfo[i];
+        if (!m->active) continue;
+        char r[VP];
+        snprintf(r, sizeof r, "%s/%s", mroot, m->name);
+        m->files = walk_mod(r, "", &m->won);
+        g_mod_n++;
+        fprintf(stderr, "[vfs] Mod %d '%s': %d Dateien, davon %d wirksam\n", g_mod_n, m->name, m->files, m->won);
+    }
+}
 
 void vfs_init(void)
 {
@@ -219,13 +297,16 @@ void vfs_init(void)
     done = 1;
     const char *off = getenv("HH_INSTALL");
     if (off && strcmp(off, "0") == 0) return;
-    const char *cand[3] = { getenv("HH_INSTALL_DIR"), "install", "../install" };
-    for (int i = 0; i < 3 && !g_active; i++) {
+    const char *cand[4] = { getenv("HH_INSTALL_DIR"), g_cfg_dir, "install", "../install" };
+    for (int i = 0; i < 4 && !g_active; i++) {
         if (!cand[i] || !cand[i][0]) continue;
         char p[VP];
         snprintf(p, sizeof p, "%s/install.txt", cand[i]);
         FILE *f = fopen(p, "rb");
-        if (!f) continue;
+        if (!f) {
+            if (i < 2) fprintf(stderr, "[vfs] keine Installation in '%s' (install.txt fehlt)\n", cand[i]);
+            continue;
+        }
         fclose(f);
         snprintf(g_inst, sizeof g_inst, "%s", cand[i]);
         size_t l = strlen(g_inst);
@@ -240,21 +321,18 @@ void vfs_init(void)
     g_view_len = strlen(g_view);
     load_archives(1);
     load_archives(2);
-
-    char mroot[VP];
-    snprintf(mroot, sizeof mroot, "%s/mods", g_inst);
-    char **mods = NULL;
-    int nm = list_dir_sorted(mroot, &mods);
-    for (int i = 0; i < nm; i++) {
-        char r[VP];
-        snprintf(r, sizeof r, "%s/%s", mroot, mods[i]);
-        struct stat st;
-        if (stat(r, &st) == 0 && S_ISDIR(st.st_mode)) { walk_mod(r, ""); g_mod_n++; }
-        free(mods[i]);
-    }
-    free(mods);
-    fprintf(stderr, "[vfs] Installation '%s': %d Archive, %d Ansichtsdateien, %d Mods (%zu Moddateien)\n",
+    load_mods();
+    fprintf(stderr, "[vfs] Installation '%s': %d Archive, %d Ansichtsdateien, %d Mods aktiv (%zu Moddateien)\n",
             g_inst, g_ar_n, g_ve_n, g_mod_n, g_mods.n);
+}
+
+int vfs_mod_info(int i, const char **name, int *active, int *files)
+{
+    if (i < 0 || i >= g_modinfo_n) return 0;
+    if (name) *name = g_modinfo[i].name;
+    if (active) *active = g_modinfo[i].active;
+    if (files) *files = g_modinfo[i].won;
+    return 1;
 }
 
 int         vfs_active(void)      { return g_active; }

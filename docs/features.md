@@ -61,4 +61,18 @@ install/
 1. Installer aus entpackten Disc-Ordnern (`dump_v2/cd1`, `cd2`): `data/`, `discN/`, `archives/`, Prüfsummen, Konfliktprüfung. Aufruf `./headhunter --install <disc-ordner> [<disc-ordner>] [--install-dir <ziel>]`. **ERLEDIGT (1664).**
 2. Port liest aus `install/`: Archivsuche über die Inhaltslisten aus `data/`, `mods/` davor; alte Pfade als Rückfall. Prüfen: Regression + refshots pixelgleich. **ERLEDIGT (1665):** `src/vfs.c`. Mods liegen schon jetzt als `install/mods/<name>/<pfad>` (Groß/Klein egal, alphabetisch, der erste gewinnt). `HH_INSTALL=0` schaltet auf den alten Weg.
 3. Abbildleser: GDI, dann CUE/BIN, dann CHD (libchdr optional, Make-Schalter). **ERLEDIGT (1666):** `src/disc_image.c` liest GDI und CUE/BIN selbst (Sektoren + ISO 9660). CHD geht über `chdman extractcd` (MAME-Werkzeuge) in ein temporäres GDI im Zielordner; libchdr ist nicht nötig, solange chdman da ist. `./headhunter --install "Disc 1.gdi" "Disc 2.gdi"` (oder `.cue`/`.chd`).
-4. Mod-Liste in `headhunter.cfg` (Reihenfolge, an/aus).
+4. Mod-Liste in `headhunter.cfg` (Reihenfolge, an/aus). **ERLEDIGT (1667).**
+
+**Bedienung (Stand 1667):**
+```
+./headhunter --install "all_images/…(Disc 1 of 2)[!].chd" "all_images/…(Disc 2 of 2)[!].chd"   # oder .gdi/.cue/Ordner
+./headhunter                       # liest automatisch aus install/, falls vorhanden
+./headhunter --print-config        # zeigt Installation und Mods mit Status
+```
+- Ein Mod ist ein Ordner `install/mods/<name>/` mit Dateien unter den Originalpfaden, z. B. `install/mods/meinmod/HEADHUNTER/TEXTURE/JACK/JACK_BODY_NEW.PVR`. Groß/Klein ist egal.
+- `headhunter.cfg`:
+  - `mods=a;b` gibt den Vorrang vor (der erste gewinnt).
+  - `-name` schaltet einen Mod ab, `-*` alle nicht genannten.
+  - Nicht genannte Mods folgen alphabetisch. Leer heißt alle alphabetisch.
+  - Auf der Kommandozeile: `--mods "…"`.
+- `install_dir=` (bzw. `--install-dir`) legt einen anderen Ort fest. `HH_INSTALL=0` schaltet auf die alten Pfade (`dump_v2/`, `assets/`).

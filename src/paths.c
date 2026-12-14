@@ -161,7 +161,10 @@ void paths_init(void)
      * vorgibt; dann ersetzt es die eingebauten Vorgaben unten. */
     int cfg_ahf = config_split_list(g_config.ahf_roots, items, MAX_ROOTS);
     int cfg_ast = config_split_list(g_config.asset_roots, items, MAX_ROOTS);
-    if (cfg_ahf == 0 && cfg_ast == 0) vfs_init();
+    if (cfg_ahf == 0 && cfg_ast == 0) {
+        vfs_configure(g_config.install_dir, g_config.mods);   /* (1667) */
+        vfs_init();
+    }
 
     /* ---- archive roots ---- */
     g_ahf_root_n = 0;
@@ -359,9 +362,16 @@ void paths_report(void)
     ensure_init();
 
     printf("resolved paths\n");
-    if (vfs_active())
-        printf("  installation         : %s (aktiv; Archive aus archives/, Dateien aus data/, %d Mods)\n",
+    if (vfs_active()) {
+        printf("  installation         : %s (aktiv; Archive aus archives/, Dateien aus data/, %d Mods aktiv)\n",
                vfs_install_dir(), vfs_mod_count());
+        const char *mn; int act, nf;
+        for (int i = 0; vfs_mod_info(i, &mn, &act, &nf); i++) {
+            if (!act)    printf("    mod %-2d %-24s aus\n", i + 1, mn);
+            else if (nf) printf("    mod %-2d %-24s aktiv, %d wirksame Dateien\n", i + 1, mn, nf);
+            else         printf("    mod %-2d %-24s aktiv, aber jede Datei schon von einem frueheren Mod belegt\n", i + 1, mn);
+        }
+    }
     else
         printf("  installation         : keine (./headhunter --install ../dump_v2/cd1 ../dump_v2/cd2)\n");
     printf("  discs enabled        : %s%s%s\n",

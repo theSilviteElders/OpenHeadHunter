@@ -48,6 +48,15 @@ typedef struct {
      * fallback. Models and textures do NOT come from here -- see paths.h. */
     char  asset_roots[HH_CFG_STR];
 
+    /* Installationsverzeichnis (1665/1667): leer = "install", sonst
+     * "../install"; $HH_INSTALL_DIR geht vor. */
+    char  install_dir[HH_CFG_STR];
+
+    /* Mod-Liste (1667): ';'-getrennt, Vorrang in Listenreihenfolge (der erste
+     * gewinnt). "-name" schaltet einen Mod ab, "-*" alle nicht genannten.
+     * Nicht genannte Mods folgen alphabetisch.  Leer = alle alphabetisch. */
+    char  mods[HH_CFG_STR];
+
     /* Font atlases, relative to an asset root. Default
      * "HEADHUNTER/TEXTURE/FONTS". */
     char  font_subdir[HH_CFG_STR];

@@ -34,6 +34,11 @@
  * die Installation (headhunter: main.c).  Werkzeuge wie asset_debug, die
  * die Wurzeln selbst mit opendir durchsuchen, bleiben beim alten Weg. */
 void        vfs_want(void);
+/* Werte aus headhunter.cfg (paths.c reicht sie durch, damit vfs.o ohne
+ * config.o linkt); vor vfs_init().  NULL/"" = Vorgabe. */
+void        vfs_configure(const char *install_dir, const char *mods);
+/* Mod-Bericht: i-ter Mod in Vorrangreihenfolge, auch abgeschaltete. */
+int         vfs_mod_info(int i, const char **name, int *active, int *files);
 void        vfs_init(void);               /* aus paths_init(), vor den Wurzeln */
 int         vfs_active(void);
 const char *vfs_install_dir(void);        /* NULL, wenn nicht aktiv */

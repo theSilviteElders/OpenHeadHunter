@@ -78282,3 +78282,18 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
   - `data/`, `archives/`, `disc1/`, `disc2/` und `shadowed/` sind laut `diff -r` byte-gleich.
   - Dauer: GDI/CUE etwa 4 s, CHD etwa 65 s (Entpacken durch chdman).
 - **Folge:** `dump_v2/` wird für die Installation nicht mehr gebraucht. `asset_debug` und die Python-Werkzeuge lesen aber noch daraus.
+
+## (1667) Installationsverzeichnis, Schritt 4: Mod-Liste und Installationsort in `headhunter.cfg`
+
+- **Neue Schlüssel** (`config.c`/`.h`, auch als `--mods`/`--install-dir`):
+  - `install_dir`: leer = `install`, sonst `../install`; `$HH_INSTALL_DIR` geht vor. Ein falscher Wert führt zu einer Warnung, danach gilt die Vorgabe.
+  - `mods`: `;`-Liste mit Vorrang in Listenreihenfolge (der erste gewinnt). `-name` = aus, `-*` = alle nicht genannten aus. Nicht genannte Mods folgen alphabetisch, damit ein neuer Ordner ohne Konfigurationsänderung wirkt. Nicht vorhandene Namen werden gemeldet und übergangen.
+- **Durchreichen:** `paths.c` gibt beide Werte per `vfs_configure()` an `vfs.c` weiter. So bleibt `vfs.o` ohne `config.o` linkbar (font_preview, acm_walk, adp_walk, txt_walk).
+- **Bericht:** `--print-config` führt jeden Mod mit Status: aus, aktiv mit Zahl der wirksamen Dateien, oder aktiv, aber jede Datei schon von einem früheren Mod belegt. Beim Start werden höchstens 20 Moddateien je Mod einzeln protokolliert.
+- **Messung** mit zwei Test-Mods, die beide `JACK_BODY_NEW.PVR` ersetzen (`a_outfit`, `b_haare`):
+  - `--print-config` ergibt für `""`, `b_haare`, `-a_outfit`, `-*`, `b_haare;-*` und einen unbekannten Namen jeweils die erwartete Reihenfolge und den erwarteten Status. Die Konfigurationsdatei bleibt dabei unverändert.
+  - Bild hq3 mit der refshots-Konfiguration:
+    - `-*` ist pixelgleich zu `ref_inst_new/hq3.ppm`.
+    - `""` lässt `a_outfit` wirken (42 295 px anders).
+    - `b_haare` lässt `b_haare` wirken (42 331 px gegenüber `""`).
+  - `config_save` schreibt beide Schlüssel leer und mit Erklärung (an einer Kopie geprüft).

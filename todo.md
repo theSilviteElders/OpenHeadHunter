@@ -78305,3 +78305,14 @@ Gezählt wurde in allen 72 `.ASW` unter `install/data`: das erste `LGTS` und der
 - **Satz 0 ist `SUN_`** in 70 Levels. Der Port nimmt ohne API[24]-Bindung die erste Sonne (`sun_pick_for`); das ist derselbe Satz.
 - **Satz 0 ist `OMNI`** nur in `OBJECT/HQ/E2_HQ_2.ASW` (Archiv S27_HQ_2; 3 Lichter, keine Sonne). Laut FUN_8c09934a ist Licht 0 jedes ungebundenen Objekts dort eine Kopie dieses Omni (obj+0xf8). FUN_8c0c7216 hängt danach die Zelllichter an. Ob derselbe Omni dort ein zweites Mal vorkommt, also doppelt wirkt, ist nicht gelesen. Der Port zählt ihn einmal als Kandidaten.
 - **Nicht gebaut.** Es betrifft ein einziges Level, und die Doppelzählung ist nicht belegt. Belegt würde sie durch einen Flycast-Vergleich von S27_HQ_2 (Helligkeit nahe dem Omni) oder durch das Lesen, wie die Zellliste aus LGTS befüllt wird.
+
+## (1669) Ohne Spieldaten bricht `headhunter` mit einer Installationsanleitung ab
+
+Vorher: In einem Ordner ohne `install/` und ohne `dump_v2/` meldete der Port 26-mal `Cannot find AHF file`, öffnete aber trotzdem ein leeres Fenster und lief weiter (Exit 0). Ein Hinweis, was zu tun ist, fehlte.
+
+**Gebaut:** `game_init.c` prüft nach `paths_check()`, ob sich `HEADHUNTER.AHF` öffnen lässt; jedes Level braucht dieses Archiv. Fehlt es, steht auf stderr der Aufruf `./headhunter --install "Disc 1.gdi" "Disc 2.gdi"` (auch .cue, .chd, Ordner), dazu `install_dir=`/`--install-dir` und `--print-config`, und der Port endet mit Exit 1. Die Prüfung läuft vor der Fenstererzeugung.
+
+**Gemessen:**
+- Leerer Ordner mit einer Kopie des Programms: Hinweis erscheint, Exit 1.
+- Mit `install/` und mit `HH_INSTALL=0` (`dump_v2`): kein Hinweis, kein `Cannot find`.
+- Regression 11/15/27: err=0.

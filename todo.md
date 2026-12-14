@@ -77214,6 +77214,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Die Setzer sind 0x8c03cb64/cb7e (Hindernis ohne Fahrzeug, Platz 80 = 0; direkt danach wird der Halte-Datensatz 0x8c151ddc geprüft, (1598): auf cd1 tot), 0x8c03d290/d2ae und 0x8c03d5a4/d5ba (Vordermann-Fahrzeug) sowie 0x8c03d7e8/d80e (Platz 104 = 0).
 - **Port:** nicht gebaut. Fahrzeuge kommen sich nie näher als 150 (alle Messungen seit (1590)). `speed_step` ändert das Tempo nur um ±1 je Takt, eine Änderung < −9,26 tritt nie auf. Der Warnblinker wäre im Port also unerreichbar.
 - **Offen:** Wo das ROM +0x38 hart setzt (die Zuweisungen aus Platz 0x88 vor 0x8c03da80). Das wäre eine Notbremsung, die der Port vielleicht nicht hat. Erst lesen, dann prüfen, ob sie im Port fehlt.
+  - **Erledigt in (1611)/(1612)** (Vermerk 2026-12-14): 0x8c03d88c..0x8c03d8ca setzt bei Abstand < 50 hinter einem Wagen und Tempo > erlaubt Tempo, Ziel und +0x3c hart auf das erlaubte Tempo; `traffic.c` hat das (`s_emerg`). Daneben 0x8c03d8cc..0x8c03d932: Stillstandsflagge car+104 (Tempo < 1 → 0, Flagge 1; Ziel < 1 mit Flagge → Tempo 1, Flagge 0). Im Mittel ergibt das dasselbe Tempo wie der Port, deshalb nicht gebaut.
 
 ## (1609) Befund: Vordermann-Zieltempo vollständig gelesen; Reisetempo +0x3c ist im ROM an Straße/Kategorie gebunden (Port: lebenslang fest), nicht gebaut
 

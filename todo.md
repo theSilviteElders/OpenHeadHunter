@@ -78723,3 +78723,17 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Offen:**
   - FUN_8c087d28 wickelt den Anker für sieben Widgets (rechte Spalte, SELECT_frame[0], Lizenz) um ±640. Der Port bildet das nicht nach; die rechte Spalte steht bei ITEM ↔ STAT trotzdem, weil sie zu beiden Masken gehört.
   - Seitenvorschauen (Held, Gegenstand) werden im zweiten Durchgang nochmals gerufen. Ob sie dabei ihre Uhr doppelt weiterdrehen, ist ungeprüft (8 Bilder je Wechsel).
+
+## (1686) Kein Rütteln im Pausenmenü
+
+- **Meldung (Nutzer, 2026-12-14):** Im Menü vibriert das Pad, wenn R gedrückt wird, als ob das Motorrad beschleunigt.
+- **Gemessen (S14_FA, `--ahf-index 52`, `HH_BIKE_TEST=1`, Gas per `HH_STICK`, Menü ab Bild 400, Vibration an):**
+  - Nach dem Öffnen keine `bike_drive`-Zeile mehr; `bike_tick` läuft nicht (Modus 2 ohne `GM_TICK_LEVEL`).
+  - Keine Rüttelanfrage im Menü. Kein Skript der 217 `.ASB` ruft API[388..393]/[395]; die `pdVib*`-Nachbauten sind leer.
+  - Die Quelle beim Nutzer ist also im Headless-Lauf nicht nachgestellt.
+- **Gebaut (`rumble.c`, `pause_menu.c`):**
+  - `rumble_request` verwirft Anfragen, solange der Spielmodus keine Levelsimulation hat (im ROM sitzen alle Rufer von FUN_8c1154c0 im Takt FUN_8c04d830).
+  - `rumble_stop()` beim Öffnen des Menüs: Ein laufender Stoß (bis 500 ms) endet sofort.
+  - Spur `HH_RUMBLE_TRACE=1` nennt jetzt den Modus und druckt verworfene Anfragen. `HH_RUMBLE_MENU_OLD=1` = alt.
+- **Geprüft:** Fahren gegen die Wand rüttelt weiter (Modus 6, Stärke 4, 500 ms). Regression 11/15/27: err=0.
+- **Offen:** Rüttelt es beim Nutzer weiterhin, ist die Quelle außerhalb des Spiels (Steam Input, Treiber) oder ein Weg, den der Headless-Lauf nicht nimmt. Mit `HH_RUMBLE_TRACE=1` starten und R im Menü drücken; ohne `[rumble]`-Zeile kommt es nicht vom Port.

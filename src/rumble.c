@@ -13,6 +13,7 @@
  * is not needed: a request starts the motor for d*250 ms at |p|/7. */
 #include "rumble.h"
 #include "config.h"
+#include "game_mode.h"
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -44,6 +45,19 @@ void rumble_request(int power, int duration)
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_RUMBLE_TRACE") ? 1 : 0;
     if (!rumble_enabled() || duration <= 0) return;
+    /* (1686) Ohne Levelsimulation (Pausenmenue, Ergebnisbild, VR-Menue)
+     * ruft das ROM FUN_8c1154c0 nicht -- alle Rufer sitzen im Takt
+     * FUN_8c04d830.  Hier als Sperre, damit kein Weg vorbeigeht.
+     * HH_RUMBLE_MENU_OLD=1 = alt. */
+    {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_RUMBLE_MENU_OLD"); old = (e && e[0] == '1'); }
+        if (!old && !(game_mode_tick_flags(game_mode_get()) & GM_TICK_LEVEL)) {
+            if (tr) fprintf(stderr, "[rumble] verworfen: Modus %d ohne Levelsimulation (Anfrage %d)\n",
+                            game_mode_get(), power);
+            return;
+        }
+    }
     int a = abs(power);
     if (a > 7) a = 7;                                   /* the pack's range */
     Uint32 now = SDL_GetTicks();
@@ -55,6 +69,14 @@ void rumble_request(int power, int duration)
     Uint16 lvl = (Uint16)(a * 0xffff / 7);
     SDL_GameController *c = first_pad();
     int ok = c ? SDL_GameControllerRumble(c, lvl, lvl, ms) : -1;
-    if (tr) fprintf(stderr, "[rumble] Staerke %d (Anfrage %d), %u ms, Pad %s%s\n",
-                    a, power, ms, c ? "ja" : "nein", c ? (ok == 0 ? "" : " (ohne Motor)") : "");
+    if (tr) fprintf(stderr, "[rumble] Staerke %d (Anfrage %d), %u ms, Modus %d, Pad %s%s\n",
+                    a, power, ms, game_mode_get(), c ? "ja" : "nein", c ? (ok == 0 ? "" : " (ohne Motor)") : "");
+}
+
+/* (1686) Laufendes Ruetteln sofort beenden (Pausenmenue auf). */
+void rumble_stop(void)
+{
+    SDL_GameController *c = first_pad();
+    g_power = 0; g_until = SDL_GetTicks();
+    if (c) SDL_GameControllerRumble(c, 0, 0, 0);
 }

@@ -1,6 +1,7 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
 #include "pause_menu.h"
+#include "rumble.h"
 #include "hud_sprite.h"   /* (1464) hud_sprite_bind_filter */
 #include "hero_gear.h"
 #include "asb_vm.h"
@@ -1990,6 +1991,7 @@ static void pm_open_menu(void)
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
         hero_gear_pause_open();                  /* (819) FUN_8c08a434: Brille ab, gesichert */
+        rumble_stop();                           /* (1686) kein Nachruetteln im Menue */
         pm_sound_open();                         /* (1348) */
         pm_clock_open();                         /* (1358) */
         pm_gauge_open();                         /* (1352) */

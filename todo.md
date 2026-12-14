@@ -78627,3 +78627,22 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Gebaut:** Die Zeichnung in `ui_text.c` ist aus. Der Text bleibt gespeichert für Pausenmenü (`pause_menu.c`) und Spielstand (`save_game.c`). `HH_LEVEL_CAPTION=1` = alt; der Selbsttest `HH_TEXT_TEST` zeigt die Zeile weiter.
 - **Geprüft:** S22_GS Bild 440: Funkspruch ohne Ortsname (`.claude/work/licht/rs/r_neu2.png`). Regression 11/15/27: err=0.
 - **Offen:** Der Port zeigt beim Laden „Gas Station“, also den Schlüssel; das Original zeigt die zweite CSV-Spalte „Wolfpack Gas Station“. Das ist nur relevant, falls das Pausenmenü den Schlüssel statt des Textes zeigt.
+
+## (1682) Level-Texttabellen wurden nie geladen: Ortsname im Pausenmenü jetzt „Wolfpack Gas Station“
+
+- **Nutzer (Flycast):** Im Pausenmenü steht neben Gesundheit und Waffe „Wolfpack Gas Station“. Der Port zeigte „Gas Station“, den Schlüssel.
+- **Zwei Fehler im Port:**
+  1. `asb_ensure_ui_text()` suchte `AHFDATA_S22_GS.csv`. Die Tabelle heißt `LOCALE\S22_GS.CSV`, das Präfix `AHFDATA_` blieb hängen. Keine einzige Level-Tabelle wurde je geladen.
+  2. `locale_load_from_memory()` übersprang jede Zeile ohne Anführungszeichen. Die 95 Level- und Dialogdateien sind aber unquotiert: `Schlüssel;EN;DE;FR;ES;[IT;]`. Die erste Zeile jeder Level-Datei ist `LEVELLOCATION;<Ort>;…`.
+- **ROM FUN_8c07b0a0:** Spalte 0 → Schlüssel; Spalte `Sprache + 1` → Text; beides in den Hash `&DAT_8c14b658` (FUN_8c07ae5a). Die quotierten Zeilentabellen (STRING_COLLECTION, INVENTORY, DATABASE_CAPTIONS) haben keinen Schlüssel, Spalte 0 = Englisch. Das bleibt wie gehabt.
+- **Gebaut:**
+  - `LocaleRecord.key`. Unquotierte Zeilen: Schlüssel = Spalte 0, `fields[0..3]` = EN/DE/FR/ES, Italienisch und das leere Ende abgeschnitten.
+  - `locale_get()` vergleicht mit `key`.
+  - Das Präfix `AHFDATA_` wird abgestreift; neue Logzeile `[locale] Archiv … -> Tabelle …`.
+  - `HH_LOCALE_UNQUOTED=0` = alt.
+- **Folge:** Alle Leveltexte (API[237] Ortsname, API[351] Meldungsfenster usw.) kommen jetzt aus der Tabelle, auch in Deutsch. Bisher stand bei Deutsch immer der englische Schlüssel.
+- **Geprüft:**
+  - S22_GS: `+28 records`, Pausenmenü STAT zeigt „Wolfpack Gas Station“ (`.claude/work/licht/rs/pm.png`).
+  - `\n` in 22 englischen und 44 deutschen Texten wandelt `ui_text` schon um.
+  - Regression 11/15/27: err=0.
+- **Offen:** Deutsche Texte im Spiel ansehen (language=1); Meldungsfenster-Breite bei längeren deutschen Texten.

@@ -626,8 +626,13 @@ static void asb_ensure_ui_text(void)
     if (dot) *dot = '\0';
     const char *slash = strrchr(base, '/');
     const char *name  = slash ? slash + 1 : base;
+    /* (1682) Die Archive heissen AHFDATA_<LEVEL>.AHF, die Tabelle
+     * Locale\<LEVEL>.csv -- mit dem Praefix fand die Suche nie etwas,
+     * und jeder Leveltext fiel auf seinen Schluessel zurueck. */
+    if (strncasecmp(name, "AHFDATA_", 8) == 0) name += 8;
 
     /* Per-level table first so its keys win, then the shared tables. */
+    fprintf(stderr, "[locale] Archiv '%s' -> Tabelle '%s'\n", cur, name);
     locale_clear();
     int loaded = 0;
     if (locale_load_from_ahf(name) > 0) loaded = 1;

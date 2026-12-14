@@ -78297,3 +78297,11 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
     - `""` lässt `a_outfit` wirken (42 295 px anders).
     - `b_haare` lässt `b_haare` wirken (42 331 px gegenüber `""`).
   - `config_save` schreibt beide Schlüssel leer und mit Erklärung (an einer Kopie geprüft).
+
+## (1668) Befund zu (1654): Levels ohne Levellichter gibt es nicht; nur E2_HQ_2 hat kein Sonnenlicht als Satz 0
+
+Gezählt wurde in allen 72 `.ASW` unter `install/data`: das erste `LGTS` und der erste Typ-Tag dahinter.
+- **Ohne LGTS** ist nur `OBJECT/DUMMY/DUMMY.ASW`, kein spielbares Level. Die offene Frage aus (1654) („Objekte in Levels ohne Lichter: OBLI-Untergrenze oder voll hell?“) betrifft also kein Level. Abgeschlossen.
+- **Satz 0 ist `SUN_`** in 70 Levels. Der Port nimmt ohne API[24]-Bindung die erste Sonne (`sun_pick_for`); das ist derselbe Satz.
+- **Satz 0 ist `OMNI`** nur in `OBJECT/HQ/E2_HQ_2.ASW` (Archiv S27_HQ_2; 3 Lichter, keine Sonne). Laut FUN_8c09934a ist Licht 0 jedes ungebundenen Objekts dort eine Kopie dieses Omni (obj+0xf8). FUN_8c0c7216 hängt danach die Zelllichter an. Ob derselbe Omni dort ein zweites Mal vorkommt, also doppelt wirkt, ist nicht gelesen. Der Port zählt ihn einmal als Kandidaten.
+- **Nicht gebaut.** Es betrifft ein einziges Level, und die Doppelzählung ist nicht belegt. Belegt würde sie durch einen Flycast-Vergleich von S27_HQ_2 (Helligkeit nahe dem Omni) oder durch das Lesen, wie die Zellliste aus LGTS befüllt wird.

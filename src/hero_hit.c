@@ -234,6 +234,13 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
                 float sum[3] = {0, 0, 0}, d[3];
                 for (int f = 0; f < c->frame_count; f++) { root_motion_frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; }
                 fprintf(stderr, "[hero_hit] %s: %d Bilder, Wurzelspur (%.1f, %.1f, %.1f)\n", want, c->frame_count, sum[0], sum[1], sum[2]);
+                float acc = 0.0f;
+                fprintf(stderr, "[hero_hit] %s Verlauf:", want);
+                for (int f = 0; f < c->frame_count; f++) {
+                    root_motion_frame_delta(c, f, d); acc += sqrtf(d[0]*d[0] + d[2]*d[2]);
+                    if (f == 2 || f == 5 || f == 10 || f == 16 || f == 20 || f == 30 || f == 50 || f == c->frame_count - 1) fprintf(stderr, " %d:%.0f", f, acc);
+                }
+                fprintf(stderr, "\n");
             }
             return kind;
         }

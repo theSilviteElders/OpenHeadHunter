@@ -78535,3 +78535,18 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Gemessen (Aquadome, Mittelfeld):** Nach dem vollen Einschlag fliegt Jack von z −8746 nach −8462. Modus 4 löst die Feldsperre d88; 138 Nachtreffer werden übergangen.
 - Regression 11/15/27: err=0.
 - **Offen:** Rückstoß an einer Wand im Spiel ansehen (S48_HQ_2 Stoß/Granate).
+
+## (1676) Rückstoß gegen das Original geprüft (Flycast, Granate, gemeinsam mit dem Nutzer)
+
+- **Aufzeichnung:** `.claude/work/gren/hitrec.py` las ctx 0x8c2e1a14 (+0x50 Lage, +0x198 Zustand, +0x194 Clip, +0x18c Clipbild) nach `.claude/work/gren/hit_flycast.txt`. Vier Reaktionen in Zustand 12: zweimal Clip 77 EXPLOSION_FRONT, einmal 78 EXPLOSION_BACK, einmal 80 STUMBLE_BACKWARD.
+- **Verlauf im Original:** Die Bewegung kommt in den ersten rund 16 Bildern, danach liegt Jack still.
+  - EXPLOSION_FRONT: 97/188/247 nach 5/10/16 Bildern (zweiter Versuch 117/208/267).
+  - EXPLOSION_BACK: 81/133/188, zusammen 215.
+  - STUMBLE_BACKWARD: 28/55/89.
+  - Im ersten Versuch fiel Jack dabei 82 Einheiten über eine Kante.
+- **Port-Wurzelspur** (`HH_HERO_HIT_TRACE` druckt den Verlauf):
+  - FRONT 137/215/272/285 nach 5/10/16/20 Bildern;
+  - STUMBLE_BACKWARD 33/53/78/90;
+  - im Spiel 119/189/240/272/284 nach 4/8/12/16/20 Takten.
+- **Ergebnis:** Form, Strecke und Takt stimmen mit dem Original überein. Der Port liegt höchstens 1–2 Bilder vorn (das Original bewegt sich ab Bild 2).
+- **Offen:** Die Gegenprobe an der Wand ist in der Aufzeichnung nicht eindeutig zu erkennen (Blickrichtung nicht mitgeschrieben).

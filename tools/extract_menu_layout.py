@@ -36,13 +36,15 @@ auffielen, als die Zuordnung nicht aufging:
     callee-saved Register (es muss den `jsr` ueberleben). Ohne diesen
     einen Befehl im Verfolger blieben 36 der 95 unzugeordnet.
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import struct
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROM = os.path.join(ROOT, '..', 'dump_v2', 'cd1', '1ST_READ.BIN')
+ROM = hh_data.rom_path()
 BASE = 0x8C010000
 BUILDER = (0x8C083BCC, 0x8C0879A0)      # FUN_8c083bcc .. sein Ende
 CREATE = 0x8C09CCAC
@@ -575,7 +577,7 @@ def csv_en(n):
     try:
         _CSV
     except NameError:
-        path = os.path.join(ROOT, 'assets', 'HEADHUNTER', 'LOCALE',
+        path = os.path.join(hh_data.assets_root(), 'HEADHUNTER', 'LOCALE',
                             'STRING_COLLECTION.CSV')
         try:
             raw = open(path, 'rb').read().decode('iso-8859-1')

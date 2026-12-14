@@ -40,6 +40,8 @@ ist die Zahl exakt und nicht geschaetzt.
 selbst den Korpus zu durchlaufen.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import argparse
 import glob
 import hashlib
@@ -52,7 +54,8 @@ ASB_MAGIC_MASK = 0xFFFF0000   # die Version steht im oberen Wort
 CALL_API = 0x07
 API_COUNT = 619
 
-DEFAULT_GLOBS = ('assets/*/SCRIPT/*.ASB', 'assets/*/*.ASB')
+DEFAULT_GLOBS = (os.path.join(hh_data.assets_root(), '*', 'SCRIPT', '*.ASB'),
+                 os.path.join(hh_data.assets_root(), '*', '*.ASB'))
 
 # (759) Wo die Archive der ERSTEN Platte liegen. Dieselbe Suchreihenfolge wie
 # `src/ahf_manager.c`, nur ohne die Kleinschreibungsvarianten -- hier zaehlt
@@ -71,6 +74,9 @@ def cd1_archives():
     einziges Skript (`SXX_AQ_MAIN`) auf cd2 liegt und auf cd1 nie laeuft.
     Leere Menge heisst "unbekannt": dann wird nichts als unerreichbar
     gemeldet, statt alles zu verdaechtigen."""
+    names = hh_data.disc_archives(1)   # (1670) install/archives/cd1/*.lst
+    if names:
+        return names
     for d in CD1_DIRS:
         if not os.path.isdir(d):
             continue

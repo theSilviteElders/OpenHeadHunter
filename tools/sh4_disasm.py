@@ -80,6 +80,8 @@ Notes / limitations:
     call site (FUN_8c018480) which was independently hand-decoded first.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import sys
 import struct
 
@@ -89,7 +91,7 @@ except ImportError:
     sys.exit("capstone not installed -- run `pip install capstone` or "
              "`sudo pacman -S python-capstone` first.")
 
-DEFAULT_ROM = "dump_v2/cd1/1ST_READ.BIN"
+DEFAULT_ROM = hh_data.rom_path()
 DEFAULT_BASE = 0x8c010000
 
 # Mirrors ahf_manager.c's own search order (this project's established

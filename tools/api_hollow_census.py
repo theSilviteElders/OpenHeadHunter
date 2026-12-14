@@ -68,6 +68,8 @@ solchen Weiterleitungen EINE Ebene und urteilt ueber das Ziel.
     python3 tools/api_hollow_census.py 549 157 336
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import sys
 import struct
@@ -91,11 +93,9 @@ VM_HELPERS = {
 
 
 def _load_rom():
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for rel in ("../dump_v2/cd1/1ST_READ.BIN", "../dump/cd1/data/1ST_READ.BIN"):
-        p = os.path.normpath(os.path.join(here, rel))
-        if os.path.exists(p):
-            return open(p, "rb").read()
+    p = hh_data.rom_path()
+    if os.path.exists(p):
+        return open(p, "rb").read()
     sys.exit("1ST_READ.BIN nicht gefunden")
 
 

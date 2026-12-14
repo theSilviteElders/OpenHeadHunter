@@ -36,14 +36,15 @@ Zugriff ueber `@(R0,Rm)` mit berechnetem Index, ein weit entfernter Zugriff
 oder ein Byte-/Wortzugriff faellt durch. Ein Treffer ist ein Beleg; ein
 Nullergebnis grenzt ein, es beweist nicht.
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import collections
 import os
 import random
 import struct
 import sys
 
-ROM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                   '..', 'dump_v2', 'cd1', '1ST_READ.BIN')
+ROM = hh_data.rom_path()
 BASE = 0x8c010000
 LO, HI = 0x8c200000, 0x8c400000
 

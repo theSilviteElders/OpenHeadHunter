@@ -33,6 +33,8 @@ caught that: a function whose disassembly is already known by hand must
 come out whole.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import re
 import struct
@@ -45,7 +47,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from sh4_disasm import _CS_MODE          # noqa: E402  -- the one true mode
 
-ROM_PATH = os.path.join(ROOT, '..', 'dump_v2', 'cd1', '1ST_READ.BIN')
+ROM_PATH = hh_data.rom_path()
 BASE = 0x8c010000
 LO, HI = 0x8c010000, 0x8c186000          # past the highest known function
 

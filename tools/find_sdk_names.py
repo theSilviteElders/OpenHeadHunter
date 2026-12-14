@@ -70,6 +70,8 @@ CRC names 23 in the block against this tool's 62; they overlap on 19 and agree o
 17. Where they disagree, CRC (a byte-exact match) wins.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import bisect
 import collections
 import glob
@@ -80,7 +82,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = 0x8c010000
-ROMS = ["../dump_v2/cd1/1ST_READ.BIN", "dump_v2/cd1/1ST_READ.BIN",
+ROMS = [hh_data.rom_path(), "../dump_v2/cd1/1ST_READ.BIN", "dump_v2/cd1/1ST_READ.BIN",
         os.path.join(HERE, "..", "..", "dump_v2", "cd1", "1ST_READ.BIN")]
 DECOMP = [os.path.join(HERE, "..", "..", "ghidra_output", "cd1", "1ST_READ.BIN"),
           os.path.join(HERE, "..", "ghidra_output", "cd1", "1ST_READ.BIN")]

@@ -27,10 +27,12 @@ Runs of 2 are frequently real (`CHLD`/`3DTM`, `YES_`/`NO__`) but also where
 false positives live, so they are off by default.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import struct
 import sys
 
-ROM_PATHS = ["../dump_v2/cd1/1ST_READ.BIN", "dump_v2/cd1/1ST_READ.BIN",
+ROM_PATHS = [hh_data.rom_path(), "../dump_v2/cd1/1ST_READ.BIN", "dump_v2/cd1/1ST_READ.BIN",
              "../../dump_v2/cd1/1ST_READ.BIN"]
 BASE = 0x8C010000
 # Where string data lives; keeps the scan from matching code words by accident.

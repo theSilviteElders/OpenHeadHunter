@@ -28,6 +28,8 @@ existing entry to a real subsystem, or adds a new file format loader,
 then paste the printed markdown block into AGENTS.md (replacing the
 block between the PROGRESS-BARS-START/END markers).
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import glob
 import os
 import re
@@ -397,6 +399,18 @@ def compute_bar3():
 def compute_bar2():
     ext_counts = {}
     total = 0
+    # (1670) Aus der Installation: install/archives/cd{1,2}/*.lst fuehren
+    # jeden Archiveintrag beider Discs (141 Archive), wie die .AHF-Koepfe.
+    inst = hh_data.install_dir()
+    if inst:
+        lsts = sorted(glob.glob(os.path.join(inst, "archives", "cd*", "*.lst")))
+        for lst in lsts:
+            for _i, _sz, path in hh_data.read_lst(lst):
+                ext = os.path.splitext(path)[1].upper()
+                ext_counts[ext] = ext_counts.get(ext, 0) + 1
+                total += 1
+        supported = sum(c for e, c in ext_counts.items() if e in SUPPORTED_EXTS)
+        return supported, total, ext_counts, len(lsts)
     archives = glob.glob(os.path.join(ROOT, "dump", "**", "*.AHF"), recursive=True)
     archives += glob.glob(os.path.join(ROOT, "dump", "**", "*.ahf"), recursive=True)
     for ahf in archives:

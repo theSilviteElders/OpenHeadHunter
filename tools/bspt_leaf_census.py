@@ -19,6 +19,8 @@ kann daher nie Kind sein).
 
 Aufruf:  python3 tools/bspt_leaf_census.py [assets-Verzeichnis]
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import glob
 import os
 import struct
@@ -46,7 +48,7 @@ def sections(data):
 
 
 def main():
-    root = sys.argv[1] if len(sys.argv) > 1 else 'assets'
+    root = sys.argv[1] if len(sys.argv) > 1 else hh_data.assets_root()
     files = sorted(glob.glob(os.path.join(root, '**', '*.ASW'), recursive=True) +
                    glob.glob(os.path.join(root, '**', '*.asw'), recursive=True))
     n_files = n_secs = 0

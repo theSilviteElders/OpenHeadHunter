@@ -78326,3 +78326,31 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **E2_HQ_2.ASW hat kein `SUNL`.** Die drei LGTS sind gewöhnliche Lichter, der Omni kommt also nur über die Zelle, nicht doppelt. Die Frage aus (1668) ist damit beantwortet.
 - **Dafür ist dort Satz 0 ein Rest:** FUN_8c04c00c setzt beim Levelwechsel nur die Anzahl `DAT_8c151cb4 = 0` und leert die Tabelle nicht. FUN_8c09934a kopiert Satz 0 trotzdem nach obj+0xf8 (Zweig „Anzahl 0“), und FUN_8c0c7216 nimmt obj+0xf8 immer als Licht 0. In E2_HQ_2 bekommt also jedes Objekt die **erste Sonne des zuvor geladenen Levels**; nach einem Kaltstart direkt in das Level wäre es vermutlich ein genullter Satz. Der Port zeichnet dort ohne Sonne.
 - **Nicht gebaut:** Das Verhalten hängt vom Spielverlauf ab, und ob die Sonne des Vorgängers sichtbar wirkt, ist nicht gemessen. Ein Flycast-Bild in S27_HQ_2 (Aufzugsstock E2) gegen den Port würde es entscheiden. Kandidat für docs/gemeinsam.md.
+
+## (1670) Python-Werkzeuge lesen aus `install/` (Nutzerauftrag 2026-12-14)
+
+- **Neu: `tools/hh_data.py`**, ein gemeinsamer Helfer. Ohne Installation (oder mit `HH_INSTALL=0`) fallen alle Funktionen auf die alten Orte zurück, `dump_v2/` und `assets/`.
+  - `rom_path()` → `install/disc1/1ST_READ.BIN`.
+  - `disc_archives(n)` → Archivnamen aus `install/archives/cdN/*.lst`.
+  - `iter_archives(n)` → Einträge (Pfad, Größe, Leser) aus `.lst` + `data/`.
+  - `assets_root()` → `install/assets_view/`. Das ist ein Symlinkbaum `<ARCHIV>/<Pfad ohne HEADHUNTER\>` nach `data/`, im Aufbau wie das frühere `assets/` und mit denselben Regeln wie `src/vfs.c` (cd1 gewinnt, Einträge der Größe 0 fehlen wie bei unpack_ahf). Er wird beim ersten Aufruf in etwa 1 s gebaut und neu gebaut, wenn sich `install.txt` ändert.
+- **Umgestellt:** 29 Python-Werkzeuge (ROM-Vorgabe bzw. `assets`-Vorgabe bzw. cd1-Archivliste).
+  - `tag_fuzzer.py` liest die Archiveinträge ohne `.AHF`.
+  - `progress_bars.py` zählt Balken 2 aus den `.lst`. Seit dem Aufräumen ((1665), `pc_port/dump/cd*` gelöscht) zählte er 0 Archive; der Fehler ist dabei behoben.
+  - `scene_preview` nimmt bei einem bloßen Archivnamen (`S22_GS.AHF`) die Installation, Pfade mit `/` weiter direkt.
+  - `asw_walk_sweep.sh` nimmt ohne Argument die cd1-Archive der Installation.
+  - `regression_sweep.sh` kopiert `install/` und `all_images/` nicht mehr mit und verlinkt `install` in beide Laufordner.
+- **Nebenfehler behoben:** `getter_audit.py` und `pop_order_audit.py` lasen den ganzen Zwischenspeicher `$TMPDIR/hh_asb_disasm`. Der ist nach Pfad benannt, also zählten nach einem Wurzelwechsel alle Skripte doppelt (getter_audit: 112 statt 56). Jetzt lesen sie nur die Dateien des aktuellen Korpus.
+- **Gemessen:** jedes Werkzeug zweimal, `HH_INSTALL=0` (dump_v2/assets) gegen Installation.
+  - Gleiche Ausgabe bei api_hollow_census, find_sdk_names, find_tag_tables, api_corpus_calls, wiring_inventory (auch `--disc1`), api_string_args, name_case_audit, ppf_profile, bspt_leaf_census, mixs_ama_link, inspect_aad/inspect_seq `--corpus`, flag_bank_census, gen_level_spawns, gen_scene_registry, extract_menu_layout `--text`, find_hidden_functions, find_neighbour_base_reads, asb_event_catalog, asb_stack_sim, rom_hollow, decoder_census, sh4_disasm, getter_audit, pop_order_audit und tag_fuzzer `--json`.
+  - gen_push_grid unterscheidet sich nur im Quellpfad im Kopfkommentar.
+  - Die drei Balken sind gleich zu AGENTS.md (612/612, 48067/48067, 454/619).
+  - scene_preview S22_GS: Bild alt/neu byte-gleich.
+  - asw_walk_sweep im Installationszweig an zwei Archiven (S05_LAB, S22_GS): beide ok.
+  - Vollständig nicht gelaufen ist regression_sweep.sh (ein Sweep).
+- **Ansicht gegen `assets/`:** 38 812 Dateien auf beiden Seiten, drei Inhalte verschieden.
+  - Die zwei Locale-CSVs von HEADHUNTER: gewollt, die Disc-Fassung gewinnt ((1664)).
+  - `HIGHPOLY/TEXTURE/HIGHPOLY/BOKSIDE.PVR`: In `assets/` liegt eine nachträglich ersetzte Datei (196 623 Byte vom 13.07.); die Disc hat 18 448 Byte. Die Ansicht ist hier die richtige.
+  - `FOAJé_FAKE_2D.PVR` heißt in der Ansicht UTF-8, in `assets/` rohes Latin-1.
+  - Die 7 091 `*_split`-Exportordner in `assets/` sind abgeleitet; kein Werkzeug liest sie.
+- **Lesen weiterhin aus `dump_v2/`, nicht umgestellt:** `tools/asset_debug.c` (Datei des Nutzers), `recomp/` (Makefile, sh4rec.py, bench.c) und `../scripts/decompile_*.sh`, `force_asb_functions.sh` samt Ghidra-Skill.

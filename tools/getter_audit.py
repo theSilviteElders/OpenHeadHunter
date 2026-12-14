@@ -67,6 +67,8 @@ literal count as invented.
 Usage:  tools/getter_audit.py [--api N] [--sink BRANCH|ARG|STORE|DROP]
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import argparse
 import collections
 import os
@@ -80,7 +82,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
-CORPUS = os.path.join(ROOT, 'assets', '**', '*.ASB')
+CORPUS = os.path.join(hh_data.assets_root(), '**', '*.ASB')
 
 # A push whose argument is one of these is invented, not computed.
 LITERAL = re.compile(r'^\s*(?:-?\d+(?:\.\d*)?f?|0[xX][0-9a-fA-F]+|NULL)\s*$')
@@ -123,6 +125,9 @@ def arities():
     return out
 
 
+_CORPUS_CACHE_NAMES = []   # (1670)
+
+
 def disassemble_corpus(cache_dir):
     import glob
     os.makedirs(cache_dir, exist_ok=True)
@@ -130,6 +135,7 @@ def disassemble_corpus(cache_dir):
     files = sorted(glob.glob(CORPUS, recursive=True))
     for path in files:
         dst = os.path.join(cache_dir, path.replace(os.sep, '_') + '.txt')
+        _CORPUS_CACHE_NAMES.append(os.path.basename(dst))
         if os.path.exists(dst):
             continue
         try:
@@ -146,7 +152,10 @@ def trace_sinks(cache_dir, getters, arity, pushes_any):
     sinks = collections.defaultdict(collections.Counter)
     consumers = collections.defaultdict(collections.Counter)
 
-    for fn in sorted(os.listdir(cache_dir)):
+    # (1670) nur die Skripte DIESES Korpus: der Zwischenspeicher ist nach
+    # Pfad benannt und haelt sonst auch die eines anderen Wurzelordners
+    # (assets/ und install/assets_view) -- jede Zahl doppelt.
+    for fn in sorted(_CORPUS_CACHE_NAMES or os.listdir(cache_dir)):
         text = open(os.path.join(cache_dir, fn), encoding='utf-8',
                     errors='replace').read()
         # Shadow stack of tokens: None for an ordinary value, or the api

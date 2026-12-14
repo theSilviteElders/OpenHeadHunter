@@ -32,13 +32,15 @@ macht aus "hohl" hoechstens "wirkt" -- nie umgekehrt.
     python3 tools/rom_hollow.py 139 74 387        # diese Eintraege
     python3 tools/rom_hollow.py --faithful        # der ganze "hohl"-Eimer
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import argparse
 import os
 import re
 import subprocess
 import sys
 
-ROM = '../dump_v2/cd1/1ST_READ.BIN'
+ROM = hh_data.rom_path()
 IMAGE_LO, IMAGE_HI = 0x8c010000, 0x8c190000
 
 # Die Pop-/Push-Helfer der ASB-VM (FUN_8c0dc150/162/178/18a). Ein Aufruf darauf

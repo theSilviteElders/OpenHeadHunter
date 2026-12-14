@@ -13,14 +13,26 @@
 # Gerendert wird auf 64x64 -- das Bild interessiert nicht, nur der Lader.
 #
 #   tools/asw_walk_sweep.sh [AHFDATA-Verzeichnis]
+#
+# (1670) Ohne Verzeichnis: die cd1-Archive der Installation
+# (install/archives/cd1/*.lst), an scene_preview als blosser Name.
 set -u
-DIR="${1:-../dump_v2/cd1/AHFDATA}"
+DIR="${1:-}"
+if [ -z "$DIR" ]; then
+    INST=$(python3 tools/hh_data.py 2>/dev/null | sed -n 's/^installation : //p')
+    if [ -n "$INST" ] && [ "$INST" != "None" ]; then
+        LIST=$(ls "$INST"/archives/cd1/*.lst | sed 's#.*/##; s#\.lst$#.AHF#')
+    else
+        DIR=../dump_v2/cd1/AHFDATA
+    fi
+fi
+[ -n "$DIR" ] && LIST=$(ls "$DIR"/*.AHF)
 OUT="${SWEEP_OUT:-/tmp/asw_walk_sweep.log}"
 : > "$OUT"
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 tot=0; ok=0; noasw=0; bad=0; grind=0
-for f in "$DIR"/*.AHF; do
+while IFS= read -r f; do
     name=$(basename "$f" .AHF)
     tot=$((tot+1))
     log="$tmp/$name.log"
@@ -56,7 +68,7 @@ for f in "$DIR"/*.AHF; do
                "$name" "$a" "$b" "$g" >> "$OUT"
         grep -a "Blindlauf" "$log" | sed 's/^/    /' >> "$OUT"
     fi
-done
+done <<< "$LIST"
 {
   echo
   echo "Archive gesamt      $tot"

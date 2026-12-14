@@ -24,10 +24,12 @@ the port's copy has the same shape as the DC's.
 Usage: python3 tools/gen_push_grid.py [rom] > src/push_grid_data.h
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import struct
 import sys
 
-ROM = sys.argv[1] if len(sys.argv) > 1 else '../dump_v2/cd1/1ST_READ.BIN'
+ROM = sys.argv[1] if len(sys.argv) > 1 else hh_data.rom_path()
 BASE = 0x8c010000
 TABLE = 0x8c149284
 COUNT = 30

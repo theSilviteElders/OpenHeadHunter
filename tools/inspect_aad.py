@@ -30,6 +30,8 @@ Usage:
     python3 tools/inspect_aad.py --corpus [assets_dir]   # parse+summarize all
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import glob
 import hashlib
 import os
@@ -139,7 +141,7 @@ def main():
     if not args:
         sys.exit(__doc__)
     if args[0] == "--corpus":
-        corpus(args[1] if len(args) > 1 else "assets")
+        corpus(args[1] if len(args) > 1 else hh_data.assets_root())
         return
     for f in args:
         dump(f)

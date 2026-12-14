@@ -4,6 +4,8 @@ Wünsche des Nutzers für spätere Ausbaustufen, nicht für den laufenden ROM-Ab
 
 ## Spieldaten direkt aus Disc-Abbildern lesen (aufgenommen 2026-12-04)
 
+**ABGELÖST (2026-12-14)** durch das Installationsverzeichnis unten: Statt zur Laufzeit liest `./headhunter --install` die Abbilder (GDI, CUE/BIN, CHD) einmalig, (1664)–(1667). Der Abschnitt bleibt als Hintergrund stehen.
+
 **Heute:** Der Port liest nur entpackte Dateien. Die Suchpfade stehen in `src/paths.c` (`dump_v2/cd1/AHFDATA/`, `dump/…`, `assets/`), dazu kommt die Pfadauflösung der Konfig-Suite.
 
 **Wunsch:** Die Spieldaten direkt aus dem Abbild der GD-ROM lesen, ohne vorheriges Entpacken:

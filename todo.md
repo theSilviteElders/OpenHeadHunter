@@ -78753,3 +78753,43 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Regression 11/15/27: err=0.
 - **Offen:** die Gleitanimation beim Wechsel (`0x8c14da68 = −60`, `0x8c14da70 = 10`) und Menüklang 1 bei jedem Schritt -- im Port nicht gefunden, obwohl ein späterer Eintrag „gebaut (835)“ sagt.
 - **Werkzeug-Hinweis:** `HH_SHOT_SERIES` nimmt nur EINEN Eintrag `start:n:prefix`; mit Kommaliste entsteht kein Bild.
+
+## (1688) Pausenmenü: Klickklänge wie im ROM (FUN_8c0d6a64, Gruppe 0x26)
+
+- **ROM:** `sh4_disasm.py --find-calls 8c0d6a64` im Eingabeteil 0x8c087e00..0x8c08a500 findet 28 Aufrufe, Klang n in r5.
+  - 0 `Menu\InputHorizontal`, 1 `InputVertical`, 2 `InputOK`, 3 `InputCancel`; Lautstärke 1.0 (fr5).
+  - Zugeordnet über den Code um jede Stelle:
+
+    | Aktion | ROM-Stelle(n) | Klang |
+    |---|---|---|
+    | Reiterwechsel (`b730 ± 1`, Umlauf) | 0x8c0883be / 0x8c08854c | 1 |
+    | DATA-Unterseite (`da20`, Umlauf bei 4) | 0x8c088adc / 0x8c088bbe, im Optionszweig 0x8c0892d2 / 0x8c08936c | 0 |
+    | Speichercursor (`da48`) | 0x8c088df8 / 0x8c088eae | 1 |
+    | Optionscursor (`d7b0`) | 0x8c089036 / 0x8c0890f2 | 1 |
+    | Option umschalten (A) | 0x8c08912e | 2 |
+    | ITEM: Spalte (`da5c`) | 0x8c089558 / 0x8c08960c | 0 |
+    | ITEM: Schritt (`da70 = ±10`) | 0x8c08974a / 0x8c0898b2 | 1 |
+    | ITEM: A öffnet, auch bei gesperrtem Gegenstand | 0x8c089988 | 2 |
+    | ITEM-Auswahl: Zeile wechseln | 0x8c089dc6 / 0x8c089ea2 | 1 |
+    | ITEM-Auswahl: Zeile 0 ausführen | 0x8c089b62 | 2 |
+    | ITEM-Auswahl: Cancel | 0x8c089cce | 3 |
+    | ITEM-Auswahl: B | 0x8c089d28 | 3 |
+    | Zielliste blättern | 0x8c088c52 / 0x8c088cf6 (seit (1342) gebaut) | 1 |
+
+  - Nicht gebaut:
+    - MAP-B-Abbruch 0x8c0886c2 (3), siehe (1347)-Notiz: unerreichbar bzw. folgt dem Schließen.
+    - Ein weiterer ITEM-Zustand mit `0x8c246048 ± 1` (0x8c089f8e / 0x8c089ffe, Klang 0) und A/B 0x8c08a096 / 0x8c08a0e6 (2/3); den Zustand hat der Port nicht.
+    - Meldung 0x8c083714 (Klang 0, Freischalt-Popup).
+- **Port vorher:** nur die Zielliste klickte, mit 0.5.
+- **Gebaut (`pause_menu.c`):**
+  - `pm_click(n)` (`HH_PM_CLICK_OLD=1` = stumm, Spur `HH_PM_CLICK_TRACE=1`).
+  - Ein Zustandsvergleich vor/nach `pm_tab_keys`/`pm_data_keys`/`pm_b_keys` spielt den Klang der Änderung: Tastatur und Pad gleich, Klang nur bei echter Änderung (Rand ohne Klang wie im ROM).
+  - Die ITEM-Auswahl ruft direkt (A immer 2, Cancel/B 3).
+  - Zielliste auf 1.0.
+  - Die Wahl in der Speicherabfrage bleibt stumm: dafür fand sich kein Aufruf.
+- **Gemessen (S52_FA, Spur):**
+  - Reiter 1, Unterseiten 0, Speichercursor 1, Optionscursor 1, Option umschalten 2.
+  - ITEM: Schritt 1, A 2, Zeile 1, Cancel 3; gehalten am Listenende nur ein Klang.
+  - Menüklänge starten auf Ebene 4 und werden von der Menüpause nicht angehalten.
+  - Selbsttest 0 Abweichungen. Regression 11/15/27: err=0.
+- **Offen:** Die ITEM-Gleitanimation beim Schritt (`da70 = ±10`, `da68`) fehlt weiter.

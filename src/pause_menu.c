@@ -2988,9 +2988,34 @@ static void pm_item_draw(float a)
 
 static void pm_item_use(int id, int tr);
 
+/* (1688) Die vier Menueklaenge, FUN_8c0d6a64(*0x8c24011c, n, 4, 0.0, 1.0):
+ * 0 Menu\InputHorizontal, 1 InputVertical, 2 InputOK, 3 InputCancel.
+ * Belegt im Eingabeteil 0x8c0881d0..0x8c08a0f6 (28 Aufrufe):
+ *   Reiterwechsel 0x8c0883be/0x8c08854c          -> 1
+ *   DATA-Unterseite 0x8c088adc/bbe, 0x8c0892d2/936c -> 0
+ *   Speichercursor da48 0x8c088df8/eae           -> 1
+ *   Optionen d7b0 0x8c089036/0f2 -> 1, A 0x8c08912e -> 2
+ *   ITEM Spalte da5c 0x8c089558/60c -> 0, Schritt 0x8c08974a/8b2 -> 1,
+ *     A 0x8c089988 -> 2, Auswahlzeile 0x8c089dc6/ea2 -> 1,
+ *     Zeile 0 ausfuehren 0x8c089b62 -> 2, Cancel 0x8c089cce -> 3,
+ *     B 0x8c089d28 -> 3.
+ * HH_PM_CLICK_OLD=1 = stumm wie vorher. */
+static void pm_click(int n)
+{
+    static int old = -1;
+    static const char *k[4] = { "Menu\\InputHorizontal", "Menu\\InputVertical",
+                                "Menu\\InputOK", "Menu\\InputCancel" };
+    if (old < 0) { const char *e = getenv("HH_PM_CLICK_OLD"); old = (e && e[0] == '1'); }
+    if (old || n < 0 || n > 3) return;
+    pos_audio_emitter_start(k[n], 0, 0, 0, 0, 0, 1.0f, 0, 0);
+    if (getenv("HH_PM_CLICK_TRACE"))
+        fprintf(stderr, "[pause-klang] Bild %u: %d %s\n", (unsigned)kmyGetFrameCount(), n, k[n]);
+}
+
 static void pm_item_cancel_choice(void)          /* (1345) 0x8c089d14 */
 {
     g_item_state = 0; g_prev_in = 0;
+    pm_click(3);                                 /* 0x8c089d28 */
     fprintf(stderr, "[pause] ITEM: Auswahl abgebrochen (B)\n");
 }
 
@@ -3001,12 +3026,14 @@ static void pm_item_keys(int left, int right, int next, int use)
         if (tr1 < 0) tr1 = getenv("HH_PM_ITEM_TRACE") ? 1 : 0;
         if (left) {                              /* [ = button 3: cancel */
             g_item_state = 0; g_prev_in = 0;     /* (845) 0x8c089d14 */
+            pm_click(3);
             if (tr1) fprintf(stderr, "[pause-item] choice cancelled\n");
         } else if (next) {
             g_item_row = !g_item_row;
             if (tr1) fprintf(stderr, "[pause-item] choice row %d (%s)\n", g_item_row, pm_item_row_text(g_item_row));
         } else if (use) {
             int id = inventory_ring_current_id(g_item_col);
+            pm_click(g_item_row == 0 ? 2 : 3);   /* 0x8c089b62 / 0x8c089cce */
             if (g_item_row == 0 && id > 0) pm_item_use(id, tr1);
             else if (tr1) fprintf(stderr, "[pause-item] choice: Cancel\n");
             g_item_state = 0; g_prev_in = 0;     /* (845) 0x8c089af0 */
@@ -3024,6 +3051,7 @@ static void pm_item_keys(int left, int right, int next, int use)
     if ((left || right || next) && tr)
         fprintf(stderr, "[pause-item] column %d -> %d (%s)\n", g_item_col, id, inventory_item_name(id));
     if (!use || id <= 0) return;
+    pm_click(2);                                 /* 0x8c089988, vor der Verfuegbarkeit */
     if (!inventory_is_available(id)) {          /* (837) record +0x10 = FUN_8c08fad0's flag */
         if (tr) fprintf(stderr, "[pause-item] %d (%s): not available\n", id, inventory_item_name(id));
         return;
@@ -3090,12 +3118,12 @@ static void pm_objpage_keys(void)
     if (up) {
         if (!pm_repeat(13)) return;
         g_obj_page--; g_map_out_t = 10;
-        pos_audio_emitter_start("Menu\\InputVertical", 0, 0, 0, 0, 0, 0.5f, 0, 0);
+        pm_click(1);
         fprintf(stderr, "[pause] Zielliste: Seite %d (UP)\n", g_obj_page);
     } else if (dn) {
         if (!pm_repeat(14)) return;
         g_obj_page++; g_map_in_t = 10;
-        pos_audio_emitter_start("Menu\\InputVertical", 0, 0, 0, 0, 0, 0.5f, 0, 0);
+        pm_click(1);
         fprintf(stderr, "[pause] Zielliste: Seite %d (DOWN)\n", g_obj_page);
     }
 }
@@ -3308,10 +3336,33 @@ void pause_menu_tick(float dt)
      *
      * Deshalb je BILD ein Schritt, nicht `dt * konstante`: das ROM
      * zaehlt Bilder... */
+    /* (1688) Klaenge nach Aenderung: Zustand vor der Eingabe merken. */
+    const int c_tab = (int)g_tab, c_sub = g_data_sub, c_save = g_save_cur,
+              c_opt = menu_options_cursor(), c_col = g_item_col,
+              c_ring = inventory_ring_cursor(g_item_col), c_row = g_item_row,
+              c_ist = g_item_state, c_choice = g_save_choice;
+    int c_val[MO_ROWS];
+    for (int r = 0; r < MO_ROWS; r++) c_val[r] = menu_options_value(r);
     pm_tab_keys();
     pm_data_keys();
     pm_objpage_keys();                          /* (1342) */
     pm_b_keys();                                /* (1345) */
+    if (g_open) {
+        int vchg = 0;
+        for (int r = 0; r < MO_ROWS; r++) vchg |= menu_options_value(r) != c_val[r];
+        if ((int)g_tab != c_tab)                       pm_click(1);
+        else if (g_tab == PM_TAB_DATA && g_data_sub != c_sub) pm_click(0);
+        else if (g_tab == PM_TAB_DATA && g_data_sub == PM_DATA_SAVE
+                 && g_save_cur != c_save)              pm_click(1);   /* Abfragewahl: kein Beleg, stumm */
+        else if (g_tab == PM_TAB_DATA && g_data_sub == PM_DATA_OPTIONS && vchg) pm_click(2);
+        else if (g_tab == PM_TAB_DATA && g_data_sub == PM_DATA_OPTIONS
+                 && menu_options_cursor() != c_opt)    pm_click(1);
+        else if (g_tab == PM_TAB_ITEM && g_item_col != c_col) pm_click(0);
+        else if (g_tab == PM_TAB_ITEM && c_ist == 0 && g_item_state == 0
+                 && inventory_ring_cursor(g_item_col) != c_ring) pm_click(1);
+        else if (g_tab == PM_TAB_ITEM && c_ist == 1 && g_item_state == 1
+                 && g_item_row != c_row)               pm_click(1);
+    }
     pm_map_keys();                              /* (1335) */
     if (g_item_use_on) {
         /* (847) 0x8c08a134, after the menu's own pass: FUN_8c09e400(id)

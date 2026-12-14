@@ -150,7 +150,7 @@ Bitte im Original ein Bild vom MAP-Reiter machen, am besten in der Mall-Oberetag
 ## Lichtanimationen (COLA) gegen das Original (1357)/(1358)
 
 - [ ] **Alarmpuls im Laborkorridor** (1357). Im Port pulsiert der Fluchtkorridor in S05_LAB rot/türkis, etwa 3× je Sekunde (`HH_COLA_ANIM=0` = alt, steht türkis). Gefragt: Sieht das Original genauso aus? Ein kurzes Video oder zwei Bilder genügen.
-- [ ] **Kartenmarker blinken** (1358). Im MAP-Reiter pulsieren Jacks Marker (weiß ↔ graublau) und das Hauptziel (orange ↔ dunkel), einmal je Sekunde. Gefragt: im Original auch?
+- [x] **Kartenmarker blinken** (1358) — ERLEDIGT (1679), 2026-12-14: Im Original pulsiert nur das Hauptziel (1,2 s, PAL), Jacks Pfeil steht. Port angepasst.
 - [ ] **Auslöser 15 in HQ_3** (1358). Türen 17/18, Aufzugsgerät und -knopf in S48_HQ_3 haben Farbbänke, die erst über Auslöser 15 laufen. Gefragt: Wann leuchten/wechseln sie im Original (Aufzug rufen? Tür öffnen?)
 
 ## Ergebnisse der Live-Fahrt 2026-11-21 (S14_FA, North District → Wolfpack HQ → Tankstelle)

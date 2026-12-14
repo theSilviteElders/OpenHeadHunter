@@ -78354,3 +78354,19 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - `FOAJé_FAKE_2D.PVR` heißt in der Ansicht UTF-8, in `assets/` rohes Latin-1.
   - Die 7 091 `*_split`-Exportordner in `assets/` sind abgeleitet; kein Werkzeug liest sie.
 - **Lesen weiterhin aus `dump_v2/`, nicht umgestellt:** `tools/asset_debug.c` (Datei des Nutzers), `recomp/` (Makefile, sh4rec.py, bench.c) und `../scripts/decompile_*.sh`, `force_asb_functions.sh` samt Ghidra-Skill.
+
+### (1670) Nachtrag: `recomp/` und die Ghidra-Skripte lesen aus `install/`
+
+- **`recomp/Makefile`:**
+  - `ROM ?=` ist jetzt `../install/disc1/1ST_READ.BIN`, falls vorhanden, sonst wie bisher `../../dump_v2/cd1/1ST_READ.BIN`.
+  - `make bench` ruft vorher `tools/hh_data.py` auf, damit `install/assets_view` steht.
+- **`bench.c`:** Die Vorgaben laufen über `bench_rom()`/`bench_assets()`/`bench_ahfx()`, nämlich `../install/disc1`, `../install/assets_view` und `../install/data`, sonst die alten Orte. Die `ahfx`-Tests (SEQ/AVT/AMA/HINT/SUB/ACM/CANI) zeigten auf `.claude/work/ahfx`, das ich beim Aufräumen gelöscht hatte; sie suchen nur per `find` nach Endungen, `install/data` reicht.
+- **Eigener Fehler aus (1665):** `recomp/build/bench` linkte nicht mehr, weil die mitkompilierten Lader `hh_fopen`/`vfs_find_stream` brauchen. `../src/vfs.c` ist jetzt in Link- und Abhängigkeitszeile.
+- **Untertiteltest:** `install/data` enthält die leere `SCENELEILA_X.TXT` (0 Byte, eine der 7 leeren Archivdateien, die die alte Extraktion wegließ). Der Port-Leser lehnt sie ab. Statt das als Abweichung zu zählen, liest jetzt das ROM dieselbe Datei; es baut ebenfalls keine Untertitel, also GLEICH. Der Kontrollarm `BENCH_SUB_BREAK=text` meldet weiter 335.
+- **Gemessen:** `make bench` mit Exit 0, „0 Pruefung(en) mit Abweichung“; nur die bekannte ACT-Normalen-Zeile aus (1241) mit 143. Ein Vollauf mit alter ROM und `../assets` gegen die Installation ist in allen 39 Ergebniszeilen gleich.
+- **Ghidra-Skripte** (`../scripts/`, außerhalb des Git-Repos, nur geändert):
+  - `decompile_headhunter.sh` nimmt `pc_port/install` als Wurzel und macht aus `disc1`/`disc2` die Bezeichnungen `cd1`/`cd2`, sodass die Ausgabe weiter nach `ghidra_output/cd1` und `cd2` geht.
+  - `force_asb_functions.sh` und `decompile_audio_driver.sh` nehmen zuerst `install/disc1/`.
+  - Es gelten `$HH_INSTALL_DIR` und `HH_INSTALL=0` wie im Port.
+  - Die Auswahl ist trocken geprüft; ein Ghidra-Lauf war es nicht.
+  - Die ROM-Dateien sind byte-gleich zu `dump_v2` (cmp: cd1/cd2 1ST_READ.BIN, AUDIO64.DRV).

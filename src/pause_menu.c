@@ -206,6 +206,18 @@ static PmTab g_tab = PM_TAB_DATA;
  * er laeuft in PM_SLIDE_STEP-Schritten je Bild auf 0 zu. */
 static float g_anchor;
 static float g_anchor_hold;    /* HH_PAUSEMENU_ANCHOR, nur zum Messen */
+/* (1685) FUN_8c087ff4: waehrend eines Wechsels zeichnet das ROM ZWEI Seiten,
+ * die alte (DAT_8c14b740) mit ihrem Anker b748 und die neue mit b74c; die
+ * gemeinsamen Teile (Hintergrund, Reiterleiste, Ortsfeld, Anzeige) ohne
+ * Anker.  Hier: der alte Reiter und die Richtung; der alte Anker ist
+ * g_anchor - Richtung * 640. */
+static int g_prev_tab = -1, g_slide_dir, g_pm_old_pass;
+static int pm_twopage_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_TWOPAGE_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
 
 int pause_menu_widget_count(void) { return PM_WIDGET_COUNT; }
 int pause_menu_open(void)         { return g_open; }
@@ -992,6 +1004,7 @@ static void pm_draw_text(void)
         const char *t = g_slot_text[i];
         int x;
         if (k_text_slots[i].tab != (unsigned char)g_tab) continue;
+        if (g_pm_old_pass && !k_text_slots[i].anchored) continue;   /* (1685) */
         /* Die vier Optionszeilen gehoeren `menu_options.c`. Die feste
          * Tabelle kann sie nicht zeichnen: ihre Farbe haengt am ZUSTAND
          * (gueltiger Wert hell, anderer gedimmt, Cursorzeile weiss), und
@@ -1233,10 +1246,31 @@ static void pause_menu_draw(void)
         g_only_widget = only;
     }
 
+  /* (1685) Durchgang 0 = der normale (gemeinsame Teile + neue Seite),
+   * Durchgang 1 = die alte Seite, solange der Wechsel laeuft. */
+  {
+    const int two = !pm_twopage_old() && g_anchor != 0.0f && g_anchor_hold == 0.0f
+                    && g_prev_tab >= 0 && g_prev_tab != (int)g_tab;
+    for (int pass = 0; pass < (two ? 2 : 1); pass++) {
+    const PmTab keep_tab = g_tab; const float keep_anchor = g_anchor;
+    if (pass == 1) {
+        /* pm_draw_text() des ersten Durchgangs stellt Projektion und
+         * Mischung auf seine eigenen um -- fuer die Widgets neu setzen. */
+        glMatrixMode(GL_PROJECTION); glLoadIdentity();
+        glOrtho(0, vw, vh, 0, -1, 1);
+        glMatrixMode(GL_MODELVIEW);  glLoadIdentity();
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        g_tab = (PmTab)g_prev_tab;
+        g_anchor = keep_anchor - (float)g_slide_dir * PM_SLIDE_WIDTH;
+        g_pm_old_pass = 1;
+    }
     for (i = 0; i < PM_WIDGET_COUNT; i++) {
         const AOBModel *m;
         float ox, oy;
         int si;
+        int wtm = 0;
         if (g_only_widget >= 0 && i != g_only_widget) continue;
         if (g_widget_model[i] < 0) continue;
         {   /* (1637) SELECT_frame[0]/SELECT_glow[0] (40/44, 0x8c2445e4/
@@ -1248,6 +1282,12 @@ static void pause_menu_draw(void)
             if ((i == 40 || i == 44) && !getenv("HH_PM_STATSEL_OLD")) tm |= 0x08;
             if (tm && !(tm & (1 << (int)g_tab)))
                 continue;                       /* 0x10 = no drawer at all (680) */
+            wtm = tm;
+            /* (1685) Die Reiterbeschriftungen TOP_text_* (14..21) haengen nur
+             * fuer die hi-Variante am Reiter; im Original steht die Leiste
+             * still -- wie die gemeinsamen Teile behandeln. */
+            if (i >= 14 && i <= 21) wtm = 0;
+            if (g_pm_old_pass && !wtm) continue;     /* (1685) gemeinsame Teile nur einmal */
         }
         /* (679) FUN_8c0866a4 draws by sub-page: the two DATA frames on
          * 0/1/3, savegame_frame/_bottom and ONE savegame_select (the
@@ -1392,8 +1432,11 @@ static void pause_menu_draw(void)
          * = alt. */
         if ((i == 86 || i == 87) && !getenv("HH_PM_SUBARROW_OLD"))
             wx = i == 86 ? 95.0f : -279.0f;
+        /* (1685) Gemeinsame Teile (Maske 0) zeichnet das ROM ohne
+         * FUN_8c0837ac, also ohne Anker: Reiterleiste, Hintergrund und
+         * Ortsfeld stehen im Original still. */
         ox = cx + (wx
-                   + (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor)) * sc;
+                   + ((wtm || pm_twopage_old()) ? (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor) : 0.0f)) * sc;
         oy = cy - k_widgets[i].pos[1] * sc;
 
         /* (1343) Die Senkrechte ist Mesh-z nur, weil die Wurzel der
@@ -1583,6 +1626,8 @@ static void pause_menu_draw(void)
             }
         }
         g_drawn_widgets++;
+        if (g_pm_old_pass && getenv("HH_PM_PASS_TRACE"))
+            fprintf(stderr, "[pm-pass] alt Reiter %d: %d %s x %.0f\n", (int)g_tab, i, k_widgets[i].name, ox);
     }
 
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);   /* (1635) nach ADDI zuruecksetzen */
@@ -1593,6 +1638,9 @@ static void pause_menu_draw(void)
      * in der eigenen Ortho -- `ui_text_draw_now()` rechnet selbst in
      * 640x480 und setzt seinen Zustand, aber der Haken muss aktiv sein. */
     pm_draw_text();
+    g_tab = keep_tab; g_anchor = keep_anchor; g_pm_old_pass = 0;
+    }
+  }
 
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -1693,6 +1741,7 @@ void pause_menu_set_tab(PmTab t)
             if (d == -(PM_TAB_COUNT - 1)) d = 1;
         }
         g_anchor = (float)d * PM_SLIDE_WIDTH;
+        g_prev_tab = (int)g_tab; g_slide_dir = d > 0 ? 1 : -1;
     }
     g_tab = t;
 }

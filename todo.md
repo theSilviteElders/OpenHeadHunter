@@ -78695,3 +78695,31 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Das ROM zeichnet beim Schieben ZWEI Seiten (Anker b748/b74c, einer ± 640): Die alte fährt hinaus. Der Port zeichnet nur die neue, die andere Hälfte bleibt schwarz.
   - Der Ortsname unten fährt nicht mit.
   - Options-Sprung über Zeile 1, wenn FUN_8c115584() == 0, ist nicht gebaut.
+
+## (1685) Reiterwechsel mit ZWEI Seiten wie im Original (FUN_8c087ff4); Reiterleiste und Rahmen stehen still
+
+- **Original-Video `todos/menu_2.webm` (Flycast, 2026-12-14):**
+  - Beim Reiterwechsel fährt die alte Seite hinaus, die neue herein; beide sind sichtbar.
+  - Hintergrund, Reiterleiste (MAP/VM/ITEM/STAT), Ortsfeld und Jacks Anzeige stehen still.
+  - Die VM-Unterseiten wechseln ohne Schieben.
+  - Speichern: Cursorzeile hervorgehoben, „Überschreiben? Speichern / Abbrechen“, dann „Speichervorgang läuft …“.
+  - Optionen: Der Cursor überspringt die graue Zeile VIBRATION (kein Rüttelpaket).
+- **ROM FUN_8c087ff4 (je Bild):**
+  - Solange b740 (alter Reiter) ≠ −1: b73c = b744 × 80 + b748 → alte Seite zeichnen. Dann b73c = b744 × 80 + b74c → neue Seite; bei 0 endet der Wechsel.
+  - MAP/ITEM setzen nur Flags (d758/d75c) und werden später mit dem passenden b73c gezeichnet.
+  - Den Anker addiert nur FUN_8c0837ac, das nur die Seitenzeichner rufen. Die gemeinsamen Teile kommen ohne Anker.
+- **Port vorher:** Nur die neue Seite. ALLE Widgets bekamen den Anker, auch Hintergrund und Reiterleiste, und die andere Bildhälfte war schwarz.
+- **Gebaut (`pause_menu.c`):**
+  - `g_prev_tab`/`g_slide_dir` aus `pause_menu_set_tab`.
+  - In `pause_menu_draw` zwei Durchgänge:
+    - Durchgang 0: gemeinsame Teile + neue Seite.
+    - Durchgang 1: alte Seite mit Anker `g_anchor − Richtung × 640`; nur Widgets mit Reitermaske ≠ 0 und verankerte Texte; GL-Projektion und Mischung davor neu gesetzt, weil `pm_draw_text` sie umstellt.
+  - Widgets mit Maske 0 und `TOP_text_*` (14..21) ohne Anker.
+  - `HH_PM_TWOPAGE_OLD=1` = alt; Spur `HH_PM_PASS_TRACE=1`.
+- **Gemessen (S52_FA):**
+  - VM → ITEM → STAT → MAP: Leiste und Hintergrund fest; ITEM fährt links hinaus, während STAT hereinkommt; STAT samt Lizenz fährt hinaus, während die Karte im Rahmen hereinkommt (`.claude/work/licht/slide_s044.png`).
+  - Pausenmenü-Selbsttest: 0 Abweichungen. Regression 11/15/27: err=0.
+- **Bewusst nicht übernommen:** der Sprung über VIBRATION. Der Port hat Gamepad-Rütteln (`rumble.c`); das Original war in Flycast ohne Rüttelpaket.
+- **Offen:**
+  - FUN_8c087d28 wickelt den Anker für sieben Widgets (rechte Spalte, SELECT_frame[0], Lizenz) um ±640. Der Port bildet das nicht nach; die rechte Spalte steht bei ITEM ↔ STAT trotzdem, weil sie zu beiden Masken gehört.
+  - Seitenvorschauen (Held, Gegenstand) werden im zweiten Durchgang nochmals gerufen. Ob sie dabei ihre Uhr doppelt weiterdrehen, ist ungeprüft (8 Bilder je Wechsel).

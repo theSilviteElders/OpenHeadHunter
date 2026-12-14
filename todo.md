@@ -77399,6 +77399,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - refshots alt (`HH_BB_CULL_OLD=1`) gegen neu: 10/11 pixelgleich, nur c1 (Lizenzprüfung) geändert, dort stehen jetzt die Masten.
   - Regression 11/15/27: err=0.
 - **Offen:** Durchsichtige Billboards (Bäume, Palmen, Leuchten) laufen durch einen anderen Durchgang. Nicht geprüft, ob dort dieselbe Regel greift.
+  - **Geklärt (Vermerk 2026-12-14, Codelesung):** Es gibt keinen eigenen Objektdurchgang. `obj->draw_type` ist immer OPAQUE (einzige Zuweisung object.c:86). Durchscheinende Flächen wählt `aob_render_with_matrix` je Fläche (TRANS0/PUNCHTHROUGH) und setzt danach seit (1652) die Keulung des Kontexts auf `cull_m` = `aob_cull_for_matrix(m)`, also 0, solange `g_aob_billboard_nocull` steht. Durchscheinende Billboard-Flächen sind damit genauso ungekeult. Das ROM legt das Viereck für 2DOB ohnehin bildschirmparallel (FUN_8c0c3fa4, Zweig satz+1 == 1).
 
 ## (1619) Geparkte Autos: INOB = Instanz per Registerindex; INMA/INOB-Matrizen waren transponiert
 

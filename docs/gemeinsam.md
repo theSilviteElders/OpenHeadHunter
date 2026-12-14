@@ -404,3 +404,9 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 - **(1662) Nächste Sitzung:** Im Original an der Tankstelle stehen bleiben und „steht“ sagen. Ich lese Lage und Blickrichtung aus dem Speicher und stelle den Port genauso hin. Das Keulen der Rückseiten ist laut ROM richtig ((1662) Nachtrag 3); der Vergleich klärt, warum die Schrift im Original blasser ist (Glasalpha, Sortierung, Licht?).
 - Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
 - **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.
+
+## HQ-Stock E2 (S27_HQ_2): Helligkeit der Objekte (todo (1668) Nachtrag) -- offen
+
+Das Level hat kein Sonnenlicht. Laut ROM bekommt dort jedes Objekt als Licht 0 die erste Sonne des **zuvor** geladenen Levels, weil die Tabelle beim Wechsel nicht geleert wird. Der Port zeichnet ohne Sonne.
+- **Ablauf:** In Flycast über den Aufzug nach E2 fahren, ein Bild von einem Raum mit Möbeln/Figuren machen, Standort notieren. Ich mache dasselbe Bild im Port.
+- **Entscheidet:** Wirken die Objekte im Original heller oder anders getönt als im Port? Dann übernehme ich die Sonne des Vorgängerlevels.

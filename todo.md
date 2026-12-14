@@ -78316,3 +78316,11 @@ Vorher: In einem Ordner ohne `install/` und ohne `dump_v2/` meldete der Port 26-
 - Leerer Ordner mit einer Kopie des Programms: Hinweis erscheint, Exit 1.
 - Mit `install/` und mit `HH_INSTALL=0` (`dump_v2`): kein Hinweis, kein `Cannot find`.
 - Regression 11/15/27: err=0.
+
+### (1668) Nachtrag: In E2_HQ_2 ist Licht 0 ein Rest des vorigen Levels
+
+Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Lichter hinter dem `SUNL`-Schild kommen in die Tabelle benannter Lichter 0x8c26edc8 (FUN_8c0bc854, (417)); die übrigen sind gewöhnliche Registerobjekte in den Zellen.
+- In 70 Levels steht hinter dem ersten `SUNL` ein `SUN_` (1 bis 4 SUNL je Level). Satz 0 ist dort die erste Sonne, wie der Port sie wählt.
+- **E2_HQ_2.ASW hat kein `SUNL`.** Die drei LGTS sind gewöhnliche Lichter, der Omni kommt also nur über die Zelle, nicht doppelt. Die Frage aus (1668) ist damit beantwortet.
+- **Dafür ist dort Satz 0 ein Rest:** FUN_8c04c00c setzt beim Levelwechsel nur die Anzahl `DAT_8c151cb4 = 0` und leert die Tabelle nicht. FUN_8c09934a kopiert Satz 0 trotzdem nach obj+0xf8 (Zweig „Anzahl 0“), und FUN_8c0c7216 nimmt obj+0xf8 immer als Licht 0. In E2_HQ_2 bekommt also jedes Objekt die **erste Sonne des zuvor geladenen Levels**; nach einem Kaltstart direkt in das Level wäre es vermutlich ein genullter Satz. Der Port zeichnet dort ohne Sonne.
+- **Nicht gebaut:** Das Verhalten hängt vom Spielverlauf ab, und ob die Sonne des Vorgängers sichtbar wirkt, ist nicht gemessen. Ein Flycast-Bild in S27_HQ_2 (Aufzugsstock E2) gegen den Port würde es entscheiden. Kandidat für docs/gemeinsam.md.

@@ -148,11 +148,21 @@ const Projectile *projectile_get(int slot)
  * and spawns nothing rather than recycling the oldest.  Kept. */
 /* Read out of 1ST_READ.BIN at 0x8C14B288, stride 0x48. See projectile.h.
  * Authored constants, so the exact bits are kept. */
-static const ProjDescriptor s_desc[PROJ_DESC_COUNT] = {
+static ProjDescriptor s_desc[PROJ_DESC_COUNT] = {   /* (1674) nicht mehr const: FUN_8c01c040 schreibt +0x08 */
     { 1, 0, 210.0f, 13000.0f, 10.0f },   /* (1081) +0x08 damage */
     { 0, 0, 100.0f, 13000.0f,  5.0f },
     { 1, 0, 400.0f, 13000.0f,  5.0f },
 };
+
+/* (1674) FUN_8c01c040 Modus 0/5: 0x8c14b290 = Zeile 0 +0x08 (Wp_Gun-Schaden)
+ * fuer die Dauer des Aquadome-Kampfs auf 2,0 und zurueck. */
+float projectile_descriptor_set_damage(int idx, float dmg)
+{
+    if (idx < 0 || idx >= PROJ_DESC_COUNT) return 0.0f;
+    float old = s_desc[idx].damage;
+    s_desc[idx].damage = dmg;
+    return old;
+}
 
 const ProjDescriptor *projectile_descriptor(int idx)
 { return (idx >= 0 && idx < PROJ_DESC_COUNT) ? &s_desc[idx] : NULL; }

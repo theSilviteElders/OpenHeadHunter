@@ -104,6 +104,7 @@ SRC_OBJS = \
     src/seq_puzzle.o \
     src/spider_pool.o \
     src/searchlight.o \
+    src/aquadome_fight.o \
     src/glow_pool.o \
     src/glow_draw.o \
     src/vr_status.o \

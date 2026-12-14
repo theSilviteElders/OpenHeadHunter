@@ -1,4 +1,5 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
+#include "root_motion.h"
 #include "rumble.h"
 #include "dc_rng.h"   /* (1211) */
 #include "player_hp.h"
@@ -190,6 +191,11 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
             if (g_trace)
                 fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, %s for %.2f s\n",
                         amount, g_total, kind, want, g_left);
+            if (g_trace) {   /* (1674) Wurzelspur des Clips: versetzt er Jack? */
+                float sum[3] = {0, 0, 0}, d[3];
+                for (int f = 0; f < c->frame_count; f++) { root_motion_frame_delta(c, f, d); sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; }
+                fprintf(stderr, "[hero_hit] %s: %d Bilder, Wurzelspur (%.1f, %.1f, %.1f)\n", want, c->frame_count, sum[0], sum[1], sum[2]);
+            }
             return kind;
         }
     }

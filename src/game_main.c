@@ -78,6 +78,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "audio64.h"
 #include "positional_audio.h"
 #include "asb_vm.h"
+#include "aquadome_fight.h"
 #include "asb_level.h"
 #include "spider_pool.h"
 #include "searchlight.h"
@@ -3838,6 +3839,7 @@ static int level_scene_update(float dt)
                         g_ahf_list[g_current_ahf], dest, idx,
                         r == 2 ? ", with entry transform" : "");
                 asb_disc_end_clear();   /* (1672) FUN_8c0954b4 -> FUN_8c0dc9a8: neue Momentaufnahme */
+                aquadome_fight_reset();   /* (1674) Waffenschaden zurueck, Zustand weg */
                 level_scene_shutdown();
                 g_current_ahf = idx;
                 level_scene_init();

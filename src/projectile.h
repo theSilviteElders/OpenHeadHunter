@@ -209,6 +209,8 @@ typedef struct {
 #define PROJ_DESC_SPEED_SCALE 100.0f    /* 0x8c0d82a0 */
 
 const ProjDescriptor *projectile_descriptor(int idx);
+/* (1674) setzt +0x08 einer Zeile, gibt den alten Wert zurueck */
+float projectile_descriptor_set_damage(int idx, float dmg);
 
 /* FUN_8c0d80c8 with a descriptor index instead of unrolled physics.
  * `damage` and `life` stay the caller's: they are not in the descriptor.

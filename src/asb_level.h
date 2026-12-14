@@ -122,6 +122,16 @@ int  asb_emitter_start_named(int handle, const char *name);
 void asb_laser_render(void);
 void asb_emitters_render(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
+/* (1674) fuer aquadome_fight.c */
+int   asb_enemy_index_of_handle(int handle);
+float asb_enemy_hp_get(int idx);
+void  asb_enemy_hp_set(int idx, float hp);
+float asb_enemy_hp_max(int idx);
+void  asb_enemy_post(int idx, uint32_t bits);
+int   asb_enemy_object_handle(int idx);
+void  asb_dispatch_all(uint32_t ev, uint32_t a0, uint32_t a1);
+void  asb_trigger_activate(int id);
+int   asb_enemy_play_clip_like(int idx, const char *like);
 int  asb_enemy_tick_this_frame(void);   /* (1554) object tick (30/s) in this frame */
 int  asb_enemy_alert_category(int idx);     /* (906) enemy+0x4c8c, 0..3 */
 void asb_enemy_hero_roll_forward(void);     /* (1399) FUN_8c05dd5c */

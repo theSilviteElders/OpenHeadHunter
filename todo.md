@@ -78502,3 +78502,27 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   4. API[171] + Ereignis 0x18 für die Fahrer.
   5. Danach die Gladiator-Ziele 38–41 (Laufen, Ansturm, Angriff, Taumeln) aus FUN_8c068e7c.
 - Werkzeughinweis: `asb_event_catalog.py` nimmt ein erstes Argument als Ordner (`--help` gibt „0 scanned“).
+
+## (1674) Aquadome-Arena GEBAUT: API[589] FUN_8c01c040 + Bildschleife FUN_8c01c694 (src/aquadome_fight.c)
+
+- **Gebaut:**
+  - Modi 0–6 und die Bildschleife nach dem Bauplan (1673). Die Schleife läuft je Logiktakt aus `asb_enemy_tick()`.
+  - API[589] mit der Pop-Folge von FUN_8c02a828: erster Pop = Wert, dann Objekt, dann Modus.
+  - Wp_Gun-Schaden während des Kampfs 2 statt 10 (`projectile_descriptor_set_damage`); Radar-Störung aus.
+  - Blitzmodell `AQUADOME\GLADIATOR_BOLT.AOB`, `Bolt_FX` und `Ps_Bolt_01/02` am Gladiator.
+  - Tod: DIE-Clip, nach 135 Takten Ereignis 0x1e an alle Skripte.
+  - Reset bei jedem Levelwechsel.
+- **Schalter:** `HH_AQ_FIGHT=0` = alt (keine Wirkung), `HH_AQ_TRACE=1` = Ablauf drucken, Prüfschalter `HH_AQ_GLAD_GOTO="<takt>:x:z"`.
+- **Ladetakt:** Der Port schickt Ereignis 9 jedes Bild, die DC einmal je Logiktakt (FUN_8c04efe0). Das Laden zählt darum höchstens einmal je Logiktakt; `HH_AQ_ZONE_RATE_OLD=1` = je Bild. Gemessen: rund 150 Bilder bis voll (72 Takte) und rund 150 bis zum Einschlag.
+- **Gemessen (HH_GOD, Jack per HH_HERO_GOTO auf den Feldern):**
+  - Feld 2 ohne Gladiator: laden, halb, voll, Blitz ohne Treffer.
+  - Mittelfeld mit Gladiator: −3000, 10000 → 7000.
+  - Feld 2 halb geladen und verlassen: −1000.
+  - Die Feldzonen sind klein: (15002, −8746) liegt in Zone 6, (15060, −8746) in keiner.
+- **Offen:**
+  - **Rückstoß fehlt.** Nach dem vollen Einschlag sperrt d88 das Feld, bis Jack die Zone verlässt. Auf der DC schleudert ihn EXPLOSION_FRONT (Wurzelspur z +283,5 über 101 Bilder) vom Feld; der Port spielt die Trefferclips ohne Wurzelbewegung ab (STUMBLE_BACKWARD hätte +98). Folge: Bleibt Jack stehen, kommt kein zweiter Blitz. Messung über `HH_HERO_HIT_TRACE` (hero_hit.c druckt die Wurzelspur).
+  - Klänge (Bank 0x8c240144 unbekannt).
+  - Zweite Lichttabelle FUN_8c056080 und Verwandte.
+  - API[171] reset_enemy (Rückkehr der Fahrer über Ereignis 0x18).
+  - Gladiator-Verhalten (Ziele 38–41).
+- Regression 11/15/27: err=0.

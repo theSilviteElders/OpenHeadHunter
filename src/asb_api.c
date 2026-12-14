@@ -48,6 +48,7 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "txt_loader.h"
 #include "objectives.h"
 #include "aad_loader.h"
+#include "aquadome_fight.h"
 #include "asb_level.h"
 #include "screen_fade.h"
 #include "player_hp.h"
@@ -10649,6 +10650,47 @@ static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int
 static int  asb_enemy_aim_acc_on(void);                                   /* (1399) */
 static void asb_enemy_acc_lower(AsbEnemySpawn *e, float a, float floor_);   /* (1399) */
 static int  asb_enemy_flinch_on(void);
+
+/* (1674) Zugriffe fuer aquadome_fight.c (FUN_8c01c040/FUN_8c01c694 lesen
+ * und schreiben den Gegnersatz direkt: +0x10 HP, +0x18 Profil (+0x18 Hoechst-
+ * HP), +0x114 Postfach). */
+int asb_enemy_index_of_handle(int handle)
+{
+    int i = handle - ASB_ENEMY_HANDLE_BASE;
+    return (i >= 0 && i < g_enemy_spawn_count) ? i : -1;
+}
+float asb_enemy_hp_get(int idx) { return (idx >= 0 && idx < g_enemy_spawn_count) ? g_enemy_spawns[idx].hp : 0.0f; }
+void  asb_enemy_hp_set(int idx, float hp) { if (idx >= 0 && idx < g_enemy_spawn_count) g_enemy_spawns[idx].hp = hp; }
+float asb_enemy_hp_max(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0.0f;
+    const AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count && g_asb_enemy_profiles[e->profile].ppf_loaded)
+        return g_asb_enemy_profiles[e->profile].ppf.max_health;
+    return 40.0f;
+}
+void asb_enemy_post(int idx, uint32_t bits)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count || !g_enemy_spawns[idx].has_dir) return;
+    enemy_directive_post(&g_enemy_spawns[idx].dir, bits);
+}
+int asb_enemy_object_handle(int idx) { return (idx >= 0 && idx < g_enemy_spawn_count) ? g_enemy_spawns[idx].object : -1; }
+/* (1674) einen Clip des Gegnertyps nach Namensteil einmal abspielen */
+int asb_enemy_play_clip_like(int idx, const char *like)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    GameObject *o = asb_resolve_obj(e->object);
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip = (o && model) ? objtype_find_clip_like_t(e->res_handle, model, like) : NULL;
+    if (!clip) return 0;
+    obj_play_anim(o, clip, 0);
+    o->anim_once = 1;
+    e->reacting = 1;
+    return 1;
+}
+void asb_dispatch_all(uint32_t ev, uint32_t a0, uint32_t a1) { if (g_asb_manager) asb_manager_dispatch_all(g_asb_manager, ev, a0, a1); }
+
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
 {
     int idx = asb_enemy_index_for_object(obj_slot);
@@ -15527,6 +15569,7 @@ void asb_enemy_tick(void)
         acc += projectile_last_dt() * asb_tick_hz();
         while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
     }
+    aquadome_fight_tick(asb_ai_ticks());   /* (1674) FUN_8c01c694 aus FUN_8c04d830 */
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (pl) asb_player_death_tick(pl);
     {   /* (956) FUN_8c018424 + FUN_8c018c60: die Gueltigkeitsliste der
@@ -26154,6 +26197,13 @@ static void api_422(asb_script_t *s)   /* [422] FUN_8c028050  add_radar_named_ta
     hud_radar_blip_add_point(x422, z422, k422, f422);
 }
 
+/* (1674) FUN_8c114abc als Ganzes, auch fuer aquadome_fight.c */
+void asb_trigger_activate(int id)
+{
+    asb_trigger_set(id, 1);
+    asw_cola_broadcast(id, 10);
+}
+
 static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger */
 {
     /* DC: pops 1 int (trigger_id), forwards it to FUN_8c114abc —
@@ -33472,10 +33522,15 @@ static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_seq
      * stand hier vorher allein und war damit die falsche Begruendung: sie
      * las sich wie eine Luecke im Port, wo eine Platte fehlt. Nachbar mit
      * Gegenprobe: `hud_radar.h` nennt `FUN_8c01c040` als den einzigen
-     * Aufrufer des Radar-Stoerungsschalters. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * Aufrufer des Radar-Stoerungsschalters.
+     *
+     * (1674) GEBAUT seit Disc 2 im Rahmen ist: aquadome_fight.c.  Pop-Folge
+     * wie FUN_8c02a828: erster Pop = Wert (r6), zweiter = Objekt, dritter =
+     * Modus.  HH_AQ_FIGHT=0 = alt (wirkungslos). */
+    int value = asb_pop_int(s);
+    int obj   = asb_pop_int(s);
+    int mode  = asb_pop_int(s);
+    aquadome_fight_api(mode, obj, value);
 }
 
 static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  boss_encounter_director(sub_cmd, arg2, arg3) (war: ramirez_spiders_director) */

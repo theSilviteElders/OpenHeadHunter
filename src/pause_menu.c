@@ -2067,6 +2067,10 @@ static void pm_open_menu(void)
                 {   /* Sonde gewinnt (1358); pm_force_tab() wirkt nur einmal */
                     const char *te = getenv("HH_PAUSEMENU_TAB");
                     if (te && *te >= '0' && *te <= '3') g_tab = (PmTab)(*te - '0');
+                    /* (1690) die Unterseiten-Sonde ebenso -- sonst blieb
+                     * HH_PAUSEMENU_SUB bei anliegendem Ziel auf 1 */
+                    te = getenv("HH_PAUSEMENU_SUB");
+                    if (te && *te >= '0' && *te <= '3') pause_menu_set_data_submode(*te - '0');
                 }
             }
         }

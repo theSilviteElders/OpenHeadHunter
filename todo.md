@@ -78808,3 +78808,10 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - `HH_PM_RING_SLIDE_OLD=1` = ohne.
 - **Gemessen (S52_FA, `HH_PM_GIVE`):** Runter gleitet Erste Hilfe nach oben aus dem Feld, Filofax von unten herein; hoch umgekehrt (`.claude/work/licht/ring_slide.png`).
 - **Nicht übernommen:** Den Rahmen `0x8c2460f0[Spalte]` bewegt das ROM nur, wenn `0x8c24605c` gesetzt ist; dessen Schreiber ist nicht gelesen.
+
+## (1690) Testsonde HH_PAUSEMENU_SUB wirkte bei anliegendem Ziel nicht
+
+- **Symptom:** `HH_PAUSEMENU_SUB=3` landete auf Unterseite 1. Bemerkt beim Klangtest (1688).
+- **Ursache:** Beim Öffnen löst `FUN_8c08a434` ein anliegendes Ziel ein und springt auf DATA/Objective (richtig, ROM). Der Port setzte danach nur die Reiter-Sonde erneut durch, nicht die Unterseiten-Sonde.
+- **Fix:** Die Unterseiten-Sonde wird ebenso erneut durchgesetzt. Betrifft nur Tests.
+- **Geprüft:** S52_FA (Ziel 17 BOMB_HUNT liegt an), `HH_PAUSEMENU_SUB=3` → Unterseite 3, Optionscursor bewegt sich.

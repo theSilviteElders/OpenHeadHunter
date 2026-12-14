@@ -1078,7 +1078,15 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
     if (frame < 0 || g_widget_model[frame] < 0) return;
     const AOBModel *fm = g_model[g_widget_model[frame]];
     if (!fm) return;
-    float ox = cx + k_widgets[frame].pos[0] * sc, oy = cy - k_widgets[frame].pos[1] * sc;
+    /* (1684) Der Anker gilt auch fuer die Karte: FUN_8c0837ac addiert
+     * DAT_8c14b73c zur x jedes Widgets, also auch zu MAP_frame, an dem
+     * Fenster, Beschnitt und Mitte haengen.  Vorher stand die Karte schon
+     * am Endplatz, waehrend ihr Rahmen noch hereinfuhr (Nutzer-Video).
+     * HH_PM_MAP_ANCHOR_OLD=1 = alt. */
+    static int anc_old = -1;
+    if (anc_old < 0) { const char *e = getenv("HH_PM_MAP_ANCHOR_OLD"); anc_old = (e && e[0] == '1'); }
+    float an = anc_old ? 0.0f : (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+    float ox = cx + (k_widgets[frame].pos[0] + an) * sc, oy = cy - k_widgets[frame].pos[1] * sc;
     float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
     for (int v = 0; v < fm->vertex_count; v++) {
         float px = ox + fm->vertices[v].x * sc, py = oy - fm->vertices[v].z * sc;
@@ -1675,6 +1683,15 @@ void pause_menu_set_tab(PmTab t)
      * Blatt kommt von rechts herein. */
     {
         int d = (int)t - (int)g_tab;
+        /* (1684) Umlauf (STAT -> MAP, MAP -> STAT) ist EIN Schritt: das ROM
+         * setzt die Richtung DAT_8c14b744 = +-1 und schiebt eine Breite
+         * (0x8c08836a); vorher fuhr der Port hier drei Breiten weit.
+         * HH_PM_WRAP_SLIDE_OLD=1 = alt. */
+        const char *wo = getenv("HH_PM_WRAP_SLIDE_OLD");
+        if (!(wo && wo[0] == '1')) {
+            if (d == PM_TAB_COUNT - 1)  d = -1;
+            if (d == -(PM_TAB_COUNT - 1)) d = 1;
+        }
         g_anchor = (float)d * PM_SLIDE_WIDTH;
     }
     g_tab = t;
@@ -3072,6 +3089,54 @@ static void pm_data_keys(void)
         }
         if (getenv("HH_PM_NAV_TRACE"))
             fprintf(stderr, "[pause-nav] Bild %u: Unterseite %d, Wahl %d\n", (unsigned)kmyGetFrameCount(), g_data_sub, g_save_choice);
+    }
+    /* (1684) Kreuz hoch/runter (Tasten 13/14 = 0x8c/0x8d) bzw. Stick ueber
+     * 0,95 (Achsen 9/10), mit Haltewiederholung, und A (Taste 2 = 0x65):
+     *   Speichern 0x8c088d5c..0x8c088f58: hoch = Cursor da48 - 1 (ab 0),
+     *     runter = + 1 bis zur leeren Zeile (FUN_8c09c47c), nur ohne
+     *     Abfrage; A: in der Abfrage (da9c) Speichern/Abbrechen nach daa8,
+     *     sonst belegte Datei -> "Ueberschreiben?", leere Zeile -> sofort.
+     *   Optionen 0x8c088fba..0x8c089212: hoch/runter mit Umlauf ueber
+     *     d7b0, A schaltet die Zeile um.
+     * HH_PM_PAD_LISTS=0 = alt (nur \ und ;). */
+    static int padl = -1;
+    if (padl < 0) { const char *e = getenv("HH_PM_PAD_LISTS"); padl = !(e && e[0] == '0'); }
+    {
+        static PmRepeat ru, rd; static int a_prev = 1;
+        int u = g_input.keys[SDL_SCANCODE_UP]   || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP))
+             || g_input.gp_left_y < -0.95f;
+        int d = g_input.keys[SDL_SCANCODE_DOWN] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN))
+             || g_input.gp_left_y >  0.95f;
+        int a = g_input.keys[SDL_SCANCODE_RETURN] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+        int fu = pm_hold_repeat(&ru, u), fd = pm_hold_repeat(&rd, d), fa = a && !a_prev;
+        a_prev = a;
+        if (padl && g_tab == PM_TAB_DATA && g_anchor == 0.0f && (fu || fd || fa)) {
+            if (g_data_sub == PM_DATA_SAVE) {
+                if (g_save_msg_frames > 0) { /* Meldung laeuft */ }
+                else if (g_save_prompt) {
+                    if (fa) {
+                        g_save_prompt = 0;
+                        if (g_save_choice == 0) pm_save_commit(g_save_cur);
+                    }
+                } else {
+                    int rows = pm_save_rows();
+                    if (fu && g_save_cur > 0) g_save_cur--;
+                    if (fd && g_save_cur < rows - 1) g_save_cur++;
+                    if (fa) {
+                        if (g_save_cur < save_game_count()) { g_save_prompt = 1; g_save_choice = 0; }
+                        else pm_save_commit(g_save_cur);
+                    }
+                }
+            } else if (g_data_sub == PM_DATA_OPTIONS) {
+                int c = menu_options_cursor();
+                if (fu) menu_options_move(c <= 0 ? MO_ROWS - 1 : -1);
+                if (fd) menu_options_move(c >= MO_ROWS - 1 ? -(MO_ROWS - 1) : 1);
+                if (fa) menu_options_toggle();
+            }
+            if (getenv("HH_PM_NAV_TRACE"))
+                fprintf(stderr, "[pause-nav] Bild %u: Unterseite %d, Speichercursor %d, Abfrage %d, Wahl %d, Optionscursor %d\n",
+                        (unsigned)kmyGetFrameCount(), g_data_sub, g_save_cur, g_save_prompt, g_save_choice, menu_options_cursor());
+        }
     }
     if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
         if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt) && !g_disc_end)

@@ -78669,3 +78669,29 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Offen:**
   - Wiederholung während des Reiterschiebens: Der Port verwirft einen Schritt, solange der Anker läuft. Das ROM-Verhalten (b744) ist ungeprüft.
   - Kreuz hoch/runter auf den Unterseiten (Listencursor) ist im ROM vorhanden (Tasten 13/14), im Port noch über `\`.
+
+## (1684) Pausenmenü: Karte fährt mit, Umlauf = ein Schritt, Speichern und Optionen mit Steuerkreuz und A
+
+- **Nutzer-Video (Port, 2026-12-14):**
+  - Die Karte „spawnte“ falsch: Sie stand sofort am Endplatz, während ihr Rahmen noch hereinfuhr.
+  - Beim Umlauf STAT → MAP war das Menü lange ganz weg.
+  - Steuerkreuz runter und Speichern gingen nicht.
+- **Ursachen und Bau:**
+  1. **Karte:** `pm_draw_map_plan` nahm `MAP_frame` ohne den Anker. FUN_8c0837ac addiert DAT_8c14b73c zur x jedes Widgets. Jetzt wandern Fenster, Beschnitt und Mitte mit (`HH_PM_MAP_ANCHOR_OLD=1` = alt).
+  2. **Umlauf:** `pause_menu_set_tab` setzte den Anker auf Δ × 640, bei 3 → 0 also 3 Breiten. Das ROM schiebt mit Richtung b744 = ±1 immer eine Breite (0x8c08836a). Jetzt ±1 (`HH_PM_WRAP_SLIDE_OLD=1` = alt).
+  3. **Speichern** (ROM 0x8c088d5c..0x8c088f58):
+     - Kreuz/Pfeil/Stick hoch: Cursor da48 − 1 (nicht unter 0); runter: + 1 bis zur leeren Zeile; nur ohne Abfrage, mit Haltewiederholung.
+     - A/Eingabe: belegte Datei → „Überschreiben?“; leere Zeile → sofort speichern; in der Abfrage nach daa8 speichern oder schließen.
+     - Kreuz links/rechts wählt in der Abfrage (1683).
+  4. **Optionen** (0x8c088fba..0x8c089212): hoch/runter mit Umlauf, A schaltet die Zeile.
+  - `HH_PM_PAD_LISTS=0` = alt (nur `\` `;`).
+- **Gemessen** (S52_FA, `HH_SAVE_DIR`, `HH_KEYS`):
+  - Leere Zeile + A → `H_HUNTER_001.sav` geschrieben.
+  - Belegte Datei + A → Abfrage; rechts → Wahl 1; A → zu, ohne zu speichern. Nochmal A, A → überschrieben.
+  - Optionen runter → Cursor 1.
+  - Schieben STAT → MAP: eine Breite, die Karte fährt im Rahmen mit (`.claude/work/licht/slide_sheet2.png`).
+- Regression 11/15/27: err=0.
+- **Offen:**
+  - Das ROM zeichnet beim Schieben ZWEI Seiten (Anker b748/b74c, einer ± 640): Die alte fährt hinaus. Der Port zeichnet nur die neue, die andere Hälfte bleibt schwarz.
+  - Der Ortsname unten fährt nicht mit.
+  - Options-Sprung über Zeile 1, wenn FUN_8c115584() == 0, ist nicht gebaut.

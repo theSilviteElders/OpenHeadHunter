@@ -78737,3 +78737,19 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Spur `HH_RUMBLE_TRACE=1` nennt jetzt den Modus und druckt verworfene Anfragen. `HH_RUMBLE_MENU_OLD=1` = alt.
 - **Geprüft:** Fahren gegen die Wand rüttelt weiter (Modus 6, Stärke 4, 500 ms). Regression 11/15/27: err=0.
 - **Offen:** Rüttelt es beim Nutzer weiterhin, ist die Quelle außerhalb des Spiels (Steam Input, Treiber) oder ein Weg, den der Headless-Lauf nicht nimmt. Mit `HH_RUMBLE_TRACE=1` starten und R im Menü drücken; ohne `[rumble]`-Zeile kommt es nicht vom Port.
+
+## (1687) ITEM-Seite mit dem Steuerkreuz: hoch/runter blättert, A wählt
+
+- **Original-Video `todos/menu_2.webm`:** Auf ITEM blättert das Steuerkreuz hoch/runter durch die Gegenstände.
+- **ROM, schon in (833)/(835)/(836) gelesen:**
+  - Zustand 0: Knopf 13 (hoch) = `FUN_8c083ab0(1)`, voriger Platz der Spaltenkategorie; Knopf 14 (runter) = `FUN_8c083ab0(0)`, nächster; kein Umlauf. Knopf 2 (A) öffnet die Auswahl.
+  - Zustand 1: hoch/runter wechseln die Zeile mit Umlauf (0x8c089df4); A führt sie aus.
+- **Port vorher:** nur Tasten `\` (nächster, kein „voriger“) und `;`; Steuerkreuz hoch/runter und A taten auf ITEM nichts. Links/rechts (Spalte) gab es seit (1683).
+- **Gebaut (`pause_menu.c`, im Steuerkreuz-Block aus (1684)):** hoch/runter mit Haltewiederholung → `inventory_ring_step(Spalte, ±1)`, in der Auswahl Zeilenwechsel; A → `pm_item_keys(.., use)`. Ausschalten wie dort mit `HH_PM_PAD_LISTS=0`. Spur in `HH_PM_NAV_TRACE`.
+- **Gemessen (S52_FA, `HH_PM_GIVE="13:2,24,50,56"`):**
+  - runter 13 → 24 → 50, hoch → 24; gehalten bleibt der Cursor bei 56 stehen.
+  - A öffnet „Use / Cancel“, runter → Zeile 1, A schließt ohne Benutzen.
+  - Bilder `.claude/work/licht/item_sheet.png`.
+  - Regression 11/15/27: err=0.
+- **Offen:** die Gleitanimation beim Wechsel (`0x8c14da68 = −60`, `0x8c14da70 = 10`) und Menüklang 1 bei jedem Schritt -- im Port nicht gefunden, obwohl ein späterer Eintrag „gebaut (835)“ sagt.
+- **Werkzeug-Hinweis:** `HH_SHOT_SERIES` nimmt nur EINEN Eintrag `start:n:prefix`; mit Kommaliste entsteht kein Bild.

@@ -3188,6 +3188,28 @@ static void pm_data_keys(void)
                 fprintf(stderr, "[pause-nav] Bild %u: Unterseite %d, Speichercursor %d, Abfrage %d, Wahl %d, Optionscursor %d\n",
                         (unsigned)kmyGetFrameCount(), g_data_sub, g_save_cur, g_save_prompt, g_save_choice, menu_options_cursor());
         }
+        /* (1687) ITEM-Seite, FUN_8c08821c Reiter 2 (833)/(835)/(836):
+         *   Zustand 0: Knopf 13 (hoch) = FUN_8c083ab0(1), der vorige Platz
+         *     der Spaltenkategorie, Knopf 14 (runter) = FUN_8c083ab0(0), der
+         *     naechste; kein Umlauf.  A (Knopf 2) oeffnet die Auswahl.
+         *   Zustand 1: hoch/runter wechseln die Zeile mit Umlauf
+         *     (0x8c089df4), A fuehrt sie aus (0x8c089cb6/0x8c089cc0).
+         * Original-Video menu_2.webm: das Steuerkreuz blaettert die Liste. */
+        if (padl && g_tab == PM_TAB_ITEM && g_anchor == 0.0f && (fu || fd || fa)) {
+            if (g_item_state == 1) {
+                if (fu || fd) g_item_row = !g_item_row;
+                if (fa) pm_item_keys(0, 0, 0, 1);
+            } else if (g_item_state == 0) {
+                if ((fu || fd) && inventory_ring_cursor(g_item_col) >= 0)
+                    inventory_ring_step(g_item_col, fd ? +1 : -1);
+                if (fa) pm_item_keys(0, 0, 0, 1);
+            }
+            if (getenv("HH_PM_NAV_TRACE")) {
+                int id = inventory_ring_current_id(g_item_col);
+                fprintf(stderr, "[pause-nav] Bild %u: ITEM Spalte %d, Gegenstand %d (%s), Zustand %d, Zeile %d\n",
+                        (unsigned)kmyGetFrameCount(), g_item_col, id, inventory_item_name(id), g_item_state, g_item_row);
+            }
+        }
     }
     if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
         if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt) && !g_disc_end)

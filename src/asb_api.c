@@ -18791,6 +18791,30 @@ void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam)
 /* (678) The flag spaces and the player's place, to and from a save file.
  * Sections are length-prefixed so a wider array on either side still
  * reads.  Returns 1 on success. */
+/* (1672) Ende von Disc 1: der Fortsetzungspunkt, den der DC-Spielstand
+ * traegt.  S65_MOVIE.ASB ruft API[234] (Startpunkt auf Disc 2), API[229]
+ * ("SXX_AQ_MAIN" -> FUN_8c095444 schreibt den Namen SOFORT nach 0x8c2476ac),
+ * API[58] (FUN_8c0dc9a8: Momentaufnahme -- Levelname 0x8c2476ac ->
+ * 0x8c24d444, Spawnsatz 0x8c248364.. -> 0x8c2cf04c..) und erst dann
+ * API[596], das nur die Wechselflagge 0x8c150e64 nullt.  Der Spielstand
+ * (FUN_8c09c5ec) schreibt Name 0x8c24d444 und Disc 0x8c15174c = 2: geladen
+ * wird also SXX_AQ_MAIN am Startpunkt, nicht S65_MOVIE.  Der Port-Spielstand
+ * schrieb das laufende Level + Heldenlage + Disc 1.  HH_DISC_END_SAVE_OLD=1
+ * = alt. */
+static char  g_disc_end_scene[64];
+static float g_disc_end_pos[3], g_disc_end_yaw;
+static int   g_disc_end_set;
+
+int asb_disc_end_continue(char *scene, size_t cap, float pos[3], float *yaw_deg)
+{
+    if (!g_disc_end_set) return 0;
+    if (scene) snprintf(scene, cap, "%s", g_disc_end_scene);
+    if (pos) { pos[0] = g_disc_end_pos[0]; pos[1] = g_disc_end_pos[1]; pos[2] = g_disc_end_pos[2]; }
+    if (yaw_deg) *yaw_deg = g_disc_end_yaw;
+    return 1;
+}
+void asb_disc_end_clear(void) { g_disc_end_set = 0; }
+
 int asb_state_serialize(FILE *f)
 {
     uint32_t n = ASB_COND_RECORDS * 8, m = ASB_NUMBERED_FLAGS;
@@ -18798,6 +18822,10 @@ int asb_state_serialize(FILE *f)
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (pl) { pos[0] = pl->pos[0]; pos[1] = pl->pos[1]; pos[2] = pl->pos[2]; yaw = pl->rot[1] * 180.0f / 3.14159265f; }
     else if (g_asb_scripted_anchor_valid) { pos[0] = g_asb_scripted_anchor[0]; pos[1] = g_asb_scripted_anchor[1]; pos[2] = g_asb_scripted_anchor[2]; }
+    if (g_disc_end_set) {                       /* (1672) 0x8c2cf04c.. = Startpunkt auf Disc 2 */
+        pos[0] = g_disc_end_pos[0]; pos[1] = g_disc_end_pos[1]; pos[2] = g_disc_end_pos[2];
+        yaw = g_disc_end_yaw;
+    }
     if (fwrite(&n, 4, 1, f) != 1 || fwrite(g_asb_cond_flags, 4, n, f) != n) return 0;
     if (fwrite(&m, 4, 1, f) != 1 || fwrite(g_asb_numbered_flags, 1, m, f) != m) return 0;
     if (fwrite(pos, 4, 3, f) != 3 || fwrite(&yaw, 4, 1, f) != 1) return 0;
@@ -33935,6 +33963,22 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  show_insert_disc2_
     }
     if (g_pending_level_set)
         fprintf(stderr, "[asb] API[596]: Levelwechsel nach '%s' zurueckgenommen (0x8c150e64 = 0)\n", g_pending_level);
+    {   /* (1672) der Name bleibt in 0x8c2476ac, der Spawnsatz im Spielstand */
+        const char *e = getenv("HH_DISC_END_SAVE_OLD");
+        if (!(e && e[0] == '1') && g_pending_level_set && g_pending_level[0]) {
+            snprintf(g_disc_end_scene, sizeof g_disc_end_scene, "%s", g_pending_level);
+            if (g_next_spawn_set) {
+                g_disc_end_pos[0] = g_next_spawn_pos[0]; g_disc_end_pos[1] = g_next_spawn_pos[1];
+                g_disc_end_pos[2] = g_next_spawn_pos[2]; g_disc_end_yaw = g_next_spawn_yaw;
+            } else {
+                g_disc_end_pos[0] = g_disc_end_pos[1] = g_disc_end_pos[2] = 0.0f; g_disc_end_yaw = 0.0f;
+            }
+            g_disc_end_set = 1;
+            save_game_set_disc(2);                 /* 0x8c15174c = 2 */
+            fprintf(stderr, "[asb] API[596]: Fortsetzungspunkt fuer den Spielstand: %s bei (%.0f, %.0f, %.0f) Gier %.0f, Disc 2\n",
+                    g_disc_end_scene, g_disc_end_pos[0], g_disc_end_pos[1], g_disc_end_pos[2], g_disc_end_yaw);
+        }
+    }
     g_pending_level_set = 0;
     pause_menu_disc_end();
 }

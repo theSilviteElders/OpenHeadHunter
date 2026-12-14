@@ -78400,3 +78400,34 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - `make -C recomp bench`: 0 Abweichungen.
   - `progress_bars` 48067/48067; `api_corpus_calls` läuft.
 - **`HH_INSTALL=0`** (alter Weg) findet jetzt keine Daten mehr. Der Port bricht dann mit der Installationsanleitung aus (1669) ab.
+
+## (1672) Disc 2 (Nutzerauftrag 2026-12-14): Bestandsaufnahme; Übergang Disc 1 → Disc 2 gebaut (Fortsetzungspunkt, Disc im Spielstand, Discwechsel)
+
+- **Rahmen:** Der Nutzer hebt die Regel „Disc 2 außerhalb des Rahmens“ (2026-08-02) auf.
+- **Bestandsaufnahme:** Alle 32 Archive, die es nur auf Disc 2 gibt (Gesamtkatalog `--discs 3`, Index 81–112), je 25 s kopflos angelaufen.
+  - Kein Absturz, keine Fehlerzeile. Die zwei Treffer in S69_DN sind das Wort „Terrorist“.
+  - S83_BA, S83_FA und SXX_FA_NIGHT haben keine .ASW; das sind Szenen, die nur aus Skripten bestehen.
+- **Werkzeugfehler aus (1670) behoben:**
+  - `tools/api_corpus_calls.py` `archive_of()` nahm die zweite Pfadkomponente, unter `install/assets_view/<ARCHIV>/…` also „ASSETS_VIEW“. Folge: Jede API galt als „0 Aufrufe auf cd1“, „449 nur von cd2“.
+  - Jetzt wieder 43 reine cd2-APIs, wie in (759).
+  - Die Aussage der letzten Runde („alle 165 wirkungslosen APIs ohne cd1-Aufruf“) beruhte darauf. Richtig sind 23 mit cd1-Aufruf, alle in (1395) als begründet wirkungslos eingeordnet; am Schluss ändert sich nichts.
+- **ROM, Ende von Disc 1** (S65_MOVIE.ASB, roh): API[234](7, 15315, −621, −9148, 130), API[229]("SXX_AQ_MAIN"), API[237]("Aquadome"), **API[58]**, API[596].
+  - FUN_8c095444 (API[229]) schreibt den Namen **sofort** nach 0x8c2476ac und setzt die Wechselflagge 0x8c150e64.
+  - FUN_8c02ab84 (API[58]) → FUN_8c0dc9a8, die Momentaufnahme für den Spielstand: 0x8c2476ac → 0x8c24d444 (Levelname), Spawnsatz 0x8c248364.. → 0x8c2cf04c.. (Fortsetzungspunkt).
+  - FUN_8c02a974 (API[596]) nullt nur die Wechselflagge und setzt 0x8c15174c = 2.
+  - FUN_8c09c5ec (Satzbau) schreibt Levelname 0x8c24d444 und Disc 0x8c15174c (+0x48). Geladen (FUN_8c0dcb04) wird also **SXX_AQ_MAIN am Startpunkt mit Disc 2**.
+  - Die Disc-Variable 0x8c15174c (Schreiber FUN_8c09ebc4 Starterkennung, FUN_8c02a974 → 2, FUN_8c072420 Endbild → 1 für den NG+-Stand, danach FUN_8c0866a4 → 2) ist die Disc, mit der ein Stand fortgesetzt wird. Das Hauptmenü vergleicht sie mit der eingelegten (FUN_8c0eea20) und bietet NEW GAME nur mit Disc 1 an (FUN_8c0ed6c0).
+  - Nach dem Discwechsel startet die DC neu: HEADHUNTER.ASB ruft API[561] (Disc lesen), dann Titel und Laden.
+- **Port vorher:** Der Disc-Ende-Spielstand trug `S65_MOVIE`, die Heldenlage und Disc 1; das Schwarzbild blieb für immer. Disc 2 war im Spielverlauf nicht erreichbar.
+- **Gebaut:**
+  - API[596] merkt sich `g_pending_level` + `g_next_spawn_*` als Fortsetzungspunkt (`asb_disc_end_continue()`). `save_game_write` nimmt dessen Levelnamen, `asb_state_serialize` dessen Lage/Gier.
+  - Gelöscht wird er bei jedem Levelwechsel (`game_main.c`, wie die neue Momentaufnahme in FUN_8c0954b4).
+  - `save_game_disc()`/`save_game_set_disc()`: 1 bei NEW GAME, 2 an API[596], beim Laden der Wert der Datei. Der Spielstand schrieb vorher fest 1.
+  - Discwechsel: Nach dem Schwarzbild steht Start/Esc, Eingabe, `;` oder Pad A/Start für „Disc 2 eingelegt“. Danach Titel bei PRESS START wie beim Soft-Reset. Probe `HH_DISC_SWAP_AT=<Bild>`.
+  - Kontrollarm `HH_DISC_END_SAVE_OLD=1` = alt.
+  - Bewusst nicht gebaut: die Sperre „falsche Disc“ im Ladebildschirm (der Port hat beide Discs) und NEW GAME nur mit Disc 1.
+- **Gemessen** (`HH_SAVE_DIR` im Scratchpad, `saves/` unberührt):
+  - Index 79 mit `HH_PM_KEYS="300:;" HH_DISC_SWAP_AT=420`: „slot 1 written: SXX_AQ_MAIN 'Aquadome'“, Datei Disc 2. Dann Schwarzbild, Discwechsel, Titel blendet auf (TitleScreenGM).
+  - Titel `HH_TITLE_TEST="360:s,440:d,500:a,620:a"`: „loaded: -> SXX_AQ_MAIN at (15315, −621, −9148) yaw 130“, AQUADOME_INT.ASW (179 Objekte), Jack auf dem Boden (Y −719). Danach schießen die Motorradfahrer den reglosen Jack nieder (Gladiatorenarena); das ist Spielgeschehen.
+  - Kontrolle: Normaler Stand in Index 27 trägt Disc 1. `HH_DISC_END_SAVE_OLD=1` schreibt wieder S65_MOVIE.
+  - Regression 11/15/27: err=0.

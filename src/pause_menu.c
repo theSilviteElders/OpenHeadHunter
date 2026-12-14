@@ -21,6 +21,7 @@
 #include "game_mode.h"
 #include "kamui2.h"
 #include "asb_level.h"
+#include "title_screen.h"
 #include <SDL2/SDL.h>
 #include "interaction_mode.h"
 #include "ui_text.h"
@@ -3040,10 +3041,37 @@ void pause_menu_tick(float dt)
     if (g_disc_end_ctr > 0) {                    /* (1395) 0x8c086c8a..: counted per frame */
         g_disc_end_ctr++;
         if (g_disc_end_ctr == 21) {
-            fprintf(stderr, "[pause] Ende von Disc 1: Schwarzbild, wartet auf Disc 2\n");
+            fprintf(stderr, "[pause] Ende von Disc 1: Schwarzbild, wartet auf Disc 2 "
+                            "(Start/Eingabe = Disc gewechselt)\n");
         }
         /* from here the DC draws a black 640x480 rectangle every frame; the
          * port's fade-out above already holds full black over everything */
+        /* (1672) Der Discwechsel.  Die DC wartet hier, bis Disc 2 eingelegt
+         * ist; danach startet sie von vorn: HEADHUNTER.ASB, API[561] liest
+         * die Disc (0x8c15174c = 2), Titel, Hauptmenue, "Laden" -> der eben
+         * geschriebene Spielstand (SXX_AQ_MAIN).  Der Port hat beide Discs:
+         * eine Taste steht fuer das Wechseln, dann derselbe Weg wie der
+         * Soft-Reset (Titel bei PRESS START).  HH_DISC_SWAP_AT=<Bild> =
+         * Probe.  HH_DISC_END_SAVE_OLD=1 = alt (bleibt schwarz). */
+        static int prev = 1;
+        int key = g_input.keys[SDL_SCANCODE_ESCAPE] || g_input.keys[SDL_SCANCODE_RETURN] ||
+                  g_input.keys[SDL_SCANCODE_SEMICOLON] ||
+                  (g_input.gp_buttons & ((1u << SDL_CONTROLLER_BUTTON_START) |
+                                         (1u << SDL_CONTROLLER_BUTTON_BACK) |
+                                         (1u << SDL_CONTROLLER_BUTTON_A))) != 0;
+        int edge = key && !prev;
+        prev = key;
+        const char *at = getenv("HH_DISC_SWAP_AT");
+        if (at && atol(at) == (long)kmyGetFrameCount()) edge = 1;
+        const char *old = getenv("HH_DISC_END_SAVE_OLD");
+        if (g_disc_end_ctr > 21 && edge && !(old && old[0] == '1')) {
+            fprintf(stderr, "[pause] Disc 2 eingelegt: Neustart zum Titel (wie Soft-Reset)\n");
+            g_disc_end = 0; g_disc_end_ctr = 0;
+            asb_disc_end_clear();
+            pm_close("Discwechsel");
+            title_screen_set_start_state(5);
+            asb_request_level_change("MainMenu");
+        }
     }
     int mode;
     pm_start_button();

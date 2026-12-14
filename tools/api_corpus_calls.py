@@ -112,8 +112,14 @@ def scan_file(path):
 
 
 def archive_of(path):
-    """assets/<ARCHIV>/... -> <ARCHIV>, gross geschrieben."""
+    """assets/<ARCHIV>/... oder install/assets_view/<ARCHIV>/... -> <ARCHIV>,
+    gross geschrieben.  (1672) Seit (1670) liegt der Korpus unter
+    install/assets_view; die feste Stelle parts[1] lieferte dort
+    "ASSETS_VIEW", und jede API galt als "0 auf cd1"."""
     parts = path.replace('\\', '/').split('/')
+    for i, p in enumerate(parts[:-2]):
+        if p.lower() in ('assets_view', 'assets'):
+            return parts[i + 1].upper()
     return parts[1].upper() if len(parts) > 2 else ''
 
 

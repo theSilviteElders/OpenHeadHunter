@@ -562,6 +562,7 @@ static void handler(int a, int b, int start)
             screen_fade_start(0, 10, 1);
             int arg = g.cur_y == 0 ? 20 : 30;
             asb_event_to_level_script(8, (uint32_t)arg, 0);
+            save_game_set_disc(1);     /* (1672) NEW GAME gibt es nur mit Disc 1 (FUN_8c0ed6c0) */
             g.fired = 1;
             fprintf(stderr, "[title] %s: event 8 arg %d to the level script\n",
                     g.cur_y == 0 ? "Play" : "Skip", arg);

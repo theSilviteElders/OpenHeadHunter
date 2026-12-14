@@ -110,8 +110,11 @@ int save_game_write(int slot)
         char v[16]; snprintf(v, sizeof(v), " V%d", h.ngplus + 1);
         if (strlen(h.caption) + 4 <= sizeof(h.caption)) strncat(h.caption, v, 3);
     }
-    h.disc = 1;
+    h.disc = save_game_disc();                  /* (1672) 0x8c15174c, war fest 1 */
     scene_name(h.scene, sizeof(h.scene));
+    /* (1672) Ende von Disc 1: der Levelname der Momentaufnahme (SXX_AQ_MAIN,
+     * API[229] vor API[58]), nicht das laufende S65_MOVIE */
+    asb_disc_end_continue(h.scene, sizeof(h.scene), NULL, NULL);
     uint32_t ver = SAVE_VERSION;
     int ok = fwrite(SAVE_MAGIC, 1, 4, f) == 4 && fwrite(&ver, 4, 1, f) == 1 &&
              fwrite(&h.character, 4, 1, f) == 1 &&
@@ -153,6 +156,10 @@ int save_game_ngplus(void)
 
 void save_game_set_ngplus(int n) { s_ngplus = n < 0 ? 0 : n; }
 
+static int s_disc = 1;
+int  save_game_disc(void) { return s_disc; }
+void save_game_set_disc(int disc) { if (disc == 1 || disc == 2) s_disc = disc; }
+
 int save_game_load(int slot)
 {
     char path[256];
@@ -178,6 +185,7 @@ int save_game_load(int slot)
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;
     save_game_set_ngplus(h.ngplus);                     /* FUN_8c09c6c2 */
+    save_game_set_disc(h.disc);                         /* (1672) geladen wird von der Disc des Stands */
     asb_stage_entry_transform(pos, yaw, -1);
     asb_request_level_change(h.scene);
     fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, '%s'\n",

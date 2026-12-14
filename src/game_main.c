@@ -3837,6 +3837,7 @@ static int level_scene_update(float dt)
                 fprintf(stderr, "[level] level change: '%s' -> '%s' (archive %d)%s\n",
                         g_ahf_list[g_current_ahf], dest, idx,
                         r == 2 ? ", with entry transform" : "");
+                asb_disc_end_clear();   /* (1672) FUN_8c0954b4 -> FUN_8c0dc9a8: neue Momentaufnahme */
                 level_scene_shutdown();
                 g_current_ahf = idx;
                 level_scene_init();

@@ -671,15 +671,29 @@ void map_hud_draw_plan(int index, float ox, float oy, float k, float jx, float j
     }
 }
 
-static void draw_marker_mesh(const AOBModel *m, int sub, float px, float py, float size, float th)
+/* (1679) Nur das HAUPTZIEL pulsiert: FUN_8c08b014 laeuft ueber die Slots
+ * (r14); Slot 0 (Jack) geht ueber 0x8c08b1d4 ohne FUN_8c113f14, Slots > 0
+ * rufen ihn nur, wenn Slot+0x18 - 1 == 0 (0x8c08b47a) -- und +0x18 = 1
+ * setzt allein FUN_8c08ad90 fuer Slot 1 (G_8c245ca0).  Im Original live
+ * bestaetigt (Video 2026-12-14: Jacks Pfeil 899 Bilder unveraendert, das
+ * Ziel pulsiert).  HH_MAP_COLA_ALL=1 = alt (jede Bank pulsiert). */
+static int map_cola_all(void)
 {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_MAP_COLA_ALL"); v = (e && e[0] == '1'); }
+    return v;
+}
+
+static void draw_marker_mesh(const AOBModel *m, int sub, float px, float py, float size, float th, int cola)
+{
+    if (map_cola_all()) cola = 1;
     float c = cosf(th), sn = sinf(th);
     for (int si = 0; si < m->surface_count; si++) {
         if (sub >= 0 && si != sub) continue;
         uint32_t vram = aob_surf_vram_now(m, si);
         if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); hud_sprite_bind_filter(m->surf_filter[si]); } else glDisable(GL_TEXTURE_2D);
         uint32_t argb = m->surf_argb[si];
-        {   /* (1358) Ein Unterobjekt mit COLA-Bank (MapTargetPrimary/-Jack:
+        if (cola) {   /* (1358) Ein Unterobjekt mit COLA-Bank (MapTargetPrimary/-Jack:
              * eine Farbe, zwei Zustaende, Schleife -- das Pulsieren) traegt
              * die LAUFENDE Farbe in seinem ARGB-Bereich; FUN_8c08b014 ruft
              * FUN_8c113f14 dafuer selbst.  Der Port taktet die Bank in
@@ -744,7 +758,7 @@ void map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, floa
         if (!m) continue;
         float px = ox + k * (ic->x - jx), py = oy - k * (ic->y - jz);
         int sub = (ic->arg5 > 0 && ic->arg5 < m->surface_count) ? ic->arg5 : 0;
-        draw_marker_mesh(m, sub, px, py, size, th);
+        draw_marker_mesh(m, sub, px, py, size, th, 0);
         drawn++;
         if (said < 8 && getenv("HH_MAP_TRACE")) { said++;
             fprintf(stderr, "[map] Symbol %d: Art %d Markierung %d Teil %d bei (%.0f, %.0f) -> Bild (%.0f, %.0f)\n",
@@ -766,7 +780,7 @@ int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
     ObjectManager *mgr = objman_get_global();
     int h = g_marker[3];
     if (h < 0 || !mgr || h >= mgr->count || !mgr->slots[h] || !mgr->slots[h]->aob_model) return 0;
-    draw_marker_mesh(mgr->slots[h]->aob_model, -1, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f);
+    draw_marker_mesh(mgr->slots[h]->aob_model, -1, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f, 0);
     return 1;
 }
 
@@ -803,7 +817,7 @@ int map_hud_draw_primary(int index, float ox, float oy, float k, float zoom, flo
     int h = g_marker[1];
     if (h < 0 || !mgr || h >= mgr->count || !mgr->slots[h] || !mgr->slots[h]->aob_model) return 0;
     float px = ox + k * (ic->x - jx), py = oy - k * (ic->y - jz);
-    draw_marker_mesh(mgr->slots[h]->aob_model, 0, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f);
+    draw_marker_mesh(mgr->slots[h]->aob_model, 0, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f, 1);
     static int said = 0;
     if (!said && getenv("HH_MAP_TRACE")) { said = 1;
         fprintf(stderr, "[map] Hauptziel (%.0f, %.0f) -> Bild (%.0f, %.0f), Held (%.0f, %.0f) -> (%.0f, %.0f)\n",

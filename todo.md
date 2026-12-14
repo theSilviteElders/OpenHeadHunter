@@ -78595,3 +78595,23 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Klänge (Bank 0x8c240144).
   - API[171] reset_enemy (Rückkehr der Fahrer).
   - Ob Script Message(−2, 30) im Port Modus 6 auslöst, ist ungeprüft.
+
+## (1679) Kartenmarker: nur das HAUPTZIEL pulsiert (Original-Video des Nutzers)
+
+- **Original (Flycast, 2026-12-14, zwei Bildschirmaufnahmen):** Jacks Pfeil bleibt in 899 bzw. 912 Bildern auf derselben Farbe. Das Hauptziel pulsiert gleichmäßig Orange ↔ fast Schwarz (Rotanteil 249 ↔ 33), ein Durchgang in 1,2 s = 30 Spielbilder bei 25 Hz (PAL).
+- **ROM FUN_8c08b014:** Die Schleife läuft über die Slots (r14).
+  - Slot 0 (Jack) geht über 0x8c08b1d4 und ruft FUN_8c113f14 nicht.
+  - Slots > 0 werten die Bank nur aus, wenn `Slot+0x18 − 1 == 0` (0x8c08b47a); sonst `Unterobjekt+4 = 127` und feste Farbe über FUN_8c010514.
+  - `+0x18 = 1` setzt allein FUN_8c08ad90 für Slot 1, das Hauptziel (`G_8c245ca0 = 1`, 0x8c08ae5c).
+- **Port vorher (1358):** Jeder Marker mit Farbbank pulsierte, auch Jacks Pfeil (weiß ↔ graublau).
+- **Gebaut:** `draw_marker_mesh(..., cola)` in `map_hud.c`; nur `map_hud_draw_primary` übergibt 1. `HH_MAP_COLA_ALL=1` = alt.
+- **Gemessen (S52_FA, Menü ab Bild 300, 31 Bilder ab 440):** Jacks Marker neu konstant 524 (Summe RGB), alt 327…445. Im ganzen Bild ändert sich neu nur noch der laufende Ziffernhintergrund.
+- Regression 11/15/27: err=0.
+- Nebenbefund, offen: Der Port-Kommentar (1336) legt den Pi-Zweig (0x8c08b3aa) auf Slot 0. Laut `tst r14` nehmen ihn aber die Slots > 0, also auch das Hauptziel. Noch nicht gegen das Original geprüft.
+
+## (1680) Funkspruch deckt den ganzen Bildschirm ab
+
+- **Nutzer:** Im Original geht der Funkspruch (Videofon) über den ganzen Schirm.
+- **Port vorher:** Die Grundfläche `1_bg_black` (x −320…320, z −271…240 = der 4:3-Schirm) lag im mittigen 4:3-Kern (`hud_space2`). Bei anderem Fensterformat schien in den Randstreifen die Welt durch (Testfenster 1280×1378: oben Himmel, unten Boden).
+- **Gebaut:** `radio_screen.c` zieht die ungetexturierte `1_bg_black` in ihrer Farbe über das ganze Fenster, vor den Ebenen. `HH_RADIO_FULLBG=0` = alt.
+- **Geprüft:** S22_GS (Archiv 12), Bild 440, alt/neu nebeneinander: `.claude/work/licht/rs/vergleich.png`. Regression 11/15/27: err=0.

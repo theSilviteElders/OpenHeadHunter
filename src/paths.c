@@ -373,7 +373,7 @@ void paths_report(void)
         }
     }
     else
-        printf("  installation         : keine (./headhunter --install ../dump_v2/cd1 ../dump_v2/cd2)\n");
+        printf("  installation         : keine (./headhunter --install \"Disc 1.gdi\" \"Disc 2.gdi\", auch .cue/.chd/Ordner)\n");
     printf("  discs enabled        : %s%s%s\n",
            paths_disc_enabled(1) ? "cd1" : "",
            (paths_disc_enabled(1) && paths_disc_enabled(2)) ? " + " : "",

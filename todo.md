@@ -78431,3 +78431,74 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Titel `HH_TITLE_TEST="360:s,440:d,500:a,620:a"`: „loaded: -> SXX_AQ_MAIN at (15315, −621, −9148) yaw 130“, AQUADOME_INT.ASW (179 Objekte), Jack auf dem Boden (Y −719). Danach schießen die Motorradfahrer den reglosen Jack nieder (Gladiatorenarena); das ist Spielgeschehen.
   - Kontrolle: Normaler Stand in Index 27 trägt Disc 1. `HH_DISC_END_SAVE_OLD=1` schreibt wieder S65_MOVIE.
   - Regression 11/15/27: err=0.
+
+## (1673) Befund + Bauplan: Gladiator-Kampf im Aquadome (SXX_AQ_MAIN, cd2) -- API[589] FUN_8c01c040 + Bildschleife FUN_8c01c694, nicht gebaut
+
+- **Skript SXX_AQ_MAIN.ASB**, alle Aufrufe von API[589] (FUN_8c02a828 → FUN_8c01c040(Modus r4, Objekt r5, Wert r6)):
+  - Init Modus 1;
+  - Ereignis 7: Modus 0 mit dem Gladiator;
+  - 0x0d: Modus 5;
+  - 9/10 (Held in Zone / verlässt sie): Modus 3/4 mit Held und Zone;
+  - 0x1a/0x1b (Gegner in Zone): Modus 3/4 mit Gegner und Zone;
+  - 0x10 (Fahrer tot): Modus 2 mit Platz 0/1;
+  - 0x18: Fahrer neu setzen (API[171], an 11900 oder 18000);
+  - 0x1e mit dem Gladiator: Filme, API[234](8, 2244, 80, −60760, 100), API[229]("S69_DN"), sonst Modus 6.
+  - Der Port liefert 9/10/0x1a/0x1b schon.
+- **Modi:**
+  - 0 (Start):
+    - 0x8c147bd0 = 1 (Kampf), Gladiatorsatz 0x8c189d4c, Boss-HP-Anzeige (FUN_8c07e598 = `hud_gauge_set_value(hp, max, 0)`);
+    - COLA-Gruppen 2..6 auf Stufe 0; Phase 0x8c189d64 = 1; Fahrer-Wiederkehrtakt d60 = 15·(fps/2);
+    - **Wp_Gun-Schaden 0x8c14b290 (Waffenzeile 0 +0x08, sonst 10) = 2,0**, alter Wert nach d94;
+    - Partikel Ps_Bolt_01/02 und Untermasche „Bolt_FX“ des Gladiators aus; FUN_8c0b37c4(1).
+  - 1: Blitzmodell `Aquadome\Gladiator_Bolt` anlegen (d98), unsichtbar.
+  - 2: Fahrer-Takt d58[Platz] = d60, d60 −= 1, mindestens 5·(fps/2).
+  - 3, Held:
+    - nur ohne laufenden Einschlag (d88 == 0, d6c == 0, nicht tot). d84 = Zone.
+    - Zone 6 (Mitte): Schaden Höchst-HP/(30·60) je Aufruf (FUN_8c1125b0).
+    - Gleiche Zone wie d78: d7c += 1 bis 0x48 (72). Bei 0x24 halbe Ladung d90 = 1. Bei 0x48 volle Ladung d8c = 1, d80 = 3·(fps/2), Auslöser aus (FUN_8c114af4).
+    - Neue Zone: Zähler zurück, d78 = Zone, FUN_8c114abc(Zone) (Auslöser an + COLA-Rundruf, im Port wie API[423]).
+  - 3, Gladiator: d74 = Zone.
+  - 4, Held (wenn d70 == 0 oder d88, nicht tot):
+    - ohne halbe Ladung: Rückblende FUN_8c114c7c/FUN_8c056610, d78 = 0;
+    - sonst: ohne volle Ladung d70 = Zone und Auslöser aus. Ist d88 == 0, dann d54 = (int)(0,5·fps/2), d80 = 0, d70 = Zone; sonst d88 = 0.
+  - 4, Gladiator: d74 = 0.
+  - 5: Waffenschaden zurück, Kampf aus.
+  - 6: 0x8c147bd4 = 1, aiobj+0x8c = 1,0.
+- **Bildschleife FUN_8c01c694** (roher Lift: `tools/sh4_lift.py install/disc1/1ST_READ.BIN 0x8c01c694 0x8c01cf84`):
+  - Kampf aus → zurück.
+  - Gladiator aiobj+0x11c == 15:
+    - bei aiobj+0x114 == 10 ein Klang;
+    - bei 135: Kampf aus, Ereignis 0x1e(Gladiator) an alle Skripte.
+  - Held-HP ≤ 0 → zurück.
+  - Phase 1 → 2, wenn Gladiator-HP ≤ Höchst-HP/2; dann d5c = d60.
+  - d80 läuft ab:
+    - d88 = 1, d54 = 1, d70 = d84;
+    - Held weggeschleudert vom Feld (Richtung Held − Feld[d70−2]), FUN_8c10e8b6(Held, 0, Art 3, 16,67);
+    - Gladiator-Postfach |= 0x800.
+  - d54 läuft ab:
+    - d6c = fps (Blitzdauer), d68 = d70 − 2;
+    - steht der Gladiator in der Zone (d74 == d70): d9c = 1, HP −= 2000 (Mitte 3000; ohne volle Ladung halb), Anzeige neu;
+    - HP ≤ 0 → Postfach |= 8 (Died), bd4 = 1, aiobj+0x8c = 1;
+    - sonst Postfach |= 0x10000000 (Betäubung);
+    - Klang 0 am Gladiator.
+    - Gladiator < 200 vom Feld → Postfach |= 0x400, sonst da0 = 1.
+    - Klänge 5 und 6 am Feld.
+  - Solange d6c > 0:
+    - Blitzmodell sichtbar: bei Treffer am Gladiator mit Bolt_FX = 255 und Partikeln, sonst am Feld;
+    - Held < 200 vom Feld → FUN_8c10e8b6(Art 2, 1,0);
+    - da0 und Gladiator < 200 → Postfach |= 0x400.
+    - Ende: aus, COLA-Gruppe d78 auf Stufe 0, d78 = 0.
+  - Fahrer-Takte d58[0..Phase−1] laufen ab: Ereignis 0x18(Platz+1, Held näher an 0x8c147bd8 (11900, −500, −8735) als an (18000, −500, −8735)).
+  - Klangschlange 0x8c147c2c/34 (10 Plätze bei 0x8c189dc4; Erzeuger nicht gesucht).
+- **Felder 0x8c147bf0** (Zone 2..6): (14176, −720, −8130), (15512, −720, −8050), (15595, −720, −9384), (14176, −720, −9389), Mitte (14942, −720, −8746).
+- **Port-Stand:**
+  - API[589]/[590] ohne Wirkung;
+  - der Gladiator bekommt Ziel 38 (Gladiator_PrimaryBehavior), aber die Klasse-3-Ziele 38–41 (FUN_8c068e7c/FUN_8c069dbc; Charge ≤ 300, Attack ≤ 110) haben keine Handler, er steht;
+  - API[171] (reset_enemy) ist ein Stumpf.
+- **Bauplan:**
+  1. `src/aquadome_fight.c` mit den Modi und der Schleife; Zugriff auf `g_enemy_spawns` über kleine Exporte aus asb_api.c (HP, Höchst-HP aus dem Profil, Postfach, Lage). Port-Gegenstücke: `hud_gauge_set_value`, `hero_hit_damage`, `player_hp_damage`, `asw_cola_broadcast`/`asw_apply_color_state`, `asb_trigger_enable`, `asb_manager_dispatch_all`.
+  2. Waffenschaden-Überschreibung für `projectile_descriptor(0)->damage`.
+  3. Tod: DIE-Clip, Ereignis 0x1e nach 135 Objekttakten.
+  4. API[171] + Ereignis 0x18 für die Fahrer.
+  5. Danach die Gladiator-Ziele 38–41 (Laufen, Ansturm, Angriff, Taumeln) aus FUN_8c068e7c.
+- Werkzeughinweis: `asb_event_catalog.py` nimmt ein erstes Argument als Ordner (`--help` gibt „0 scanned“).

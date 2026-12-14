@@ -3,6 +3,7 @@
  */
 
 #include "font2d.h"
+#include "vfs.h"
 #include "pvr_texture.h"
 
 #include <GL/gl.h>
@@ -517,7 +518,7 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
 int font2d_load(const char *path, Font2DFont *out)
 {
     if (!path || !out) return -1;
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return -2;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -3; }
     long size = ftell(f);

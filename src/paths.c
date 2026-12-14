@@ -1,5 +1,6 @@
 #include "paths.h"
 #include "config.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +73,7 @@ static int  g_inited = 0;
 static int dir_exists(const char *p)
 {
     struct stat st;
-    return p && *p && stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+    return p && *p && hh_stat(p, &st) == 0 && S_ISDIR(st.st_mode);   /* (1665) kennt @install */
 }
 
 /* Which disc a root belongs to, from the "cd1"/"cd2" component the extraction
@@ -156,10 +157,20 @@ void paths_init(void)
 {
     char items[MAX_ROOTS][512];
 
+    /* Installationsverzeichnis (1665): nur wenn die cfg keine Wurzeln
+     * vorgibt; dann ersetzt es die eingebauten Vorgaben unten. */
+    int cfg_ahf = config_split_list(g_config.ahf_roots, items, MAX_ROOTS);
+    int cfg_ast = config_split_list(g_config.asset_roots, items, MAX_ROOTS);
+    if (cfg_ahf == 0 && cfg_ast == 0) vfs_init();
+
     /* ---- archive roots ---- */
     g_ahf_root_n = 0;
     int n = config_split_list(g_config.ahf_roots, items, MAX_ROOTS);
-    if (n == 0) {
+    if (n == 0 && vfs_active()) {
+        snprintf(items[0], sizeof(items[0]), "%s/archives/cd1/", vfs_install_dir());
+        snprintf(items[1], sizeof(items[1]), "%s/archives/cd2/", vfs_install_dir());
+        n = 2;
+    } else if (n == 0) {
         for (int i = 0; i < DEFAULT_AHF_ROOT_N && i < MAX_ROOTS; i++)
             snprintf(items[i], sizeof(items[i]), "%s", DEFAULT_AHF_ROOTS[i]);
         n = DEFAULT_AHF_ROOT_N;
@@ -177,7 +188,10 @@ void paths_init(void)
     /* ---- asset roots ---- */
     g_asset_root_n = 0;
     n = config_split_list(g_config.asset_roots, items, MAX_ROOTS);
-    if (n == 0) {
+    if (n == 0 && vfs_active()) {
+        snprintf(items[0], sizeof(items[0]), "%s", vfs_view_root());
+        n = 1;
+    } else if (n == 0) {
         for (int i = 0; i < DEFAULT_ASSET_ROOT_N && i < MAX_ROOTS; i++)
             snprintf(items[i], sizeof(items[i]), "%s", DEFAULT_ASSET_ROOTS[i]);
         n = DEFAULT_ASSET_ROOT_N;
@@ -228,6 +242,35 @@ const char *paths_ahf_root(int i)
     ensure_init();
     if (i < 0 || i >= g_ahf_root_n) return NULL;
     return g_ahf_roots[i];
+}
+
+/* Disc-Ordner (dort liegen STREAMS/, MOVIES/ ...): ohne Installation der
+ * Elternordner jeder Archivwurzel (".../AHFDATA/" -> ".../"), mit
+ * Installation nur <install>/data/.  Immer mit abschliessendem '/'. */
+int paths_disc_dir_count(void)
+{
+    ensure_init();
+    return vfs_active() ? 1 : g_ahf_root_n;
+}
+
+const char *paths_disc_dir(int i)
+{
+    static char buf[MAX_ROOTS][512];
+    ensure_init();
+    if (vfs_active()) {
+        if (i != 0) return NULL;
+        snprintf(buf[0], sizeof(buf[0]), "%s/data/", vfs_install_dir());
+        return buf[0];
+    }
+    if (i < 0 || i >= g_ahf_root_n) return NULL;
+    char *b = buf[i];
+    snprintf(b, sizeof(buf[0]), "%s", g_ahf_roots[i]);
+    size_t n = strlen(b);
+    while (n > 0 && (b[n-1] == '/' || b[n-1] == '\\')) n--;
+    while (n > 0 && b[n-1] != '/' && b[n-1] != '\\') n--;
+    b[n] = '\0';
+    if (!n) snprintf(b, sizeof(buf[0]), "./");
+    return b;
 }
 
 int paths_asset_root_count(void) { ensure_init(); return g_asset_root_n; }
@@ -316,6 +359,11 @@ void paths_report(void)
     ensure_init();
 
     printf("resolved paths\n");
+    if (vfs_active())
+        printf("  installation         : %s (aktiv; Archive aus archives/, Dateien aus data/, %d Mods)\n",
+               vfs_install_dir(), vfs_mod_count());
+    else
+        printf("  installation         : keine (./headhunter --install ../dump_v2/cd1 ../dump_v2/cd2)\n");
     printf("  discs enabled        : %s%s%s\n",
            paths_disc_enabled(1) ? "cd1" : "",
            (paths_disc_enabled(1) && paths_disc_enabled(2)) ? " + " : "",

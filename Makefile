@@ -26,6 +26,7 @@ SRC_OBJS = \
     src/config.o \
     src/paths.o \
     src/install.o \
+    src/vfs.o \
     src/game_init.o \
     src/game_main.o \
     src/game_state.o \
@@ -162,7 +163,8 @@ AOB_VIEWER_OBJS := \
     $(AOB_VIEWER_DIR)/shader.o \
     sdk/impl/pvr_texture.o \
     src/config.o \
-    src/paths.o
+    src/paths.o \
+    src/vfs.o
 
 .PHONY: all clean
 
@@ -177,7 +179,7 @@ aob_viewer: $(AOB_VIEWER_OBJS)
 pvr_to_ppm: tools/pvr_to_ppm.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-font_preview: tools/font_preview.o src/font2d.o sdk/impl/pvr_texture.o
+font_preview: tools/font_preview.o src/font2d.o src/vfs.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 # Renders one .AOB through the GAME's loader and renderer (not aob_viewer's
@@ -202,7 +204,7 @@ aoa_walk: tools/aoa_walk.o sdk/external/aob_viewer/aob_anim.o sdk/external/aob_v
 tools/adp_walk.o: tools/adp_walk.c
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
-adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o
+adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^ $(shell pkg-config --libs sdl2) -lm
 
 # asset_debug -- interaktives Sichtgeraet fuer .AOB/.AOA, .ADP und .4XM
@@ -219,7 +221,7 @@ asset_debug: tools/asset_debug.o \
     $(AOB_VIEWER_DIR)/aob_parser.o $(AOB_VIEWER_DIR)/aob_anim.o \
     $(AOB_VIEWER_DIR)/renderer.o $(AOB_VIEWER_DIR)/shader.o \
     sdk/impl/pvr_texture.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o \
-    src/config.o src/paths.o
+    src/config.o src/paths.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 tools/txt_walk.o: tools/txt_walk.c
@@ -227,10 +229,10 @@ tools/txt_walk.o: tools/txt_walk.c
 
 # txt_walk -- Korpusprobe ueber die Rich-Text-Dokumente. Haengt nur an
 # src/txt_loader.o, kein SDL/GL noetig.
-txt_walk: tools/txt_walk.o src/txt_loader.o
+txt_walk: tools/txt_walk.o src/txt_loader.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^
 
-acm_walk: tools/acm_walk.o src/acm_loader.o
+acm_walk: tools/acm_walk.o src/acm_loader.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^
 
 aob_walk: tools/aob_walk.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))

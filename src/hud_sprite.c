@@ -1,6 +1,7 @@
 /* hud_sprite.c -- see hud_sprite.h. */
 
 #include "hud_sprite.h"
+#include "vfs.h"
 #include "aob_loader.h"
 #include "ahf_manager.h"
 #include "pvr_texture.h"
@@ -52,7 +53,7 @@ static unsigned int upload_named_texture(const char *texname, int *additive)
      * in whatever level archive happens to be open. */
     char disk[1024];
     if (!asset_index_find(want, disk, sizeof(disk))) return 0;
-    FILE *f = fopen(disk, "rb");
+    FILE *f = hh_fopen(disk, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     if (n <= 0 || n > (16 << 20)) { fclose(f); return 0; }

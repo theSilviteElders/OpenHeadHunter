@@ -2,6 +2,7 @@
  * for the format specs and the ROM functions each parser was ported from. */
 
 #include "txt_loader.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +38,7 @@ static void strip_trailing_cr(char *s)
  * malloc'd, NUL-terminated buffer and writes the byte count, or NULL. */
 static char *read_capped(const char *path, size_t *out_len)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return NULL;
     char *buf = (char *)malloc(TXT_MAX_FILE_BYTES + 1);
     if (!buf) { fclose(f); return NULL; }

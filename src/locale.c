@@ -1,6 +1,7 @@
 /* locale.c — localized string lookup. See locale.h for the format writeup. */
 
 #include "locale.h"
+#include "vfs.h"
 #include "config.h"
 #include "paths.h"
 #include "ahf_manager.h"
@@ -142,7 +143,7 @@ int locale_load_from_memory(const char *data, int len, const char *name)
 /* Load a CSV straight off disk. */
 static int locale_load_file(const char *path, const char *name)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return -1;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
     long size = ftell(f);

@@ -1,4 +1,5 @@
 #include "aob_loader.h"
+#include "vfs.h"
 #include "video_mode.h"
 #include "ama_loader.h"
 #include "paths.h"
@@ -2818,7 +2819,7 @@ void aob_sum_print(const AobSum *s, const char *name)
 
 int aob_load_disk(const char *disk_path, AOBModel *model)
 {
-    FILE *f = fopen(disk_path, "rb");
+    FILE *f = hh_fopen(disk_path, "rb");
     if (!f) { memset(model, 0, sizeof(*model)); return 0; }
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
@@ -4379,7 +4380,7 @@ void aob_morph_selftest(void)
 
     r = 0;
     {
-        FILE *f = fopen(ama_path, "rb");
+        FILE *f = hh_fopen(ama_path, "rb");
         long n; unsigned char *buf;
         if (f) {
             fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
@@ -4481,9 +4482,8 @@ void aob_morph_selftest(void)
         int targets = 0, deltas = 0, found = 0;
         FILE *fp;
         for (root = 0; root < paths_asset_root_count() && !found; root++) {
-            snprintf(cmd, sizeof(cmd), "find '%s' -iname '*.AOB' 2>/dev/null",
-                     paths_asset_root(root));
-            fp = popen(cmd, "r");
+            (void)cmd;   /* (1665) find kennt den virtuellen Baum nicht */
+            fp = vfs_find_stream(paths_asset_root(root), ".AOB");
             if (!fp) continue;
             while (fgets(line, sizeof(line), fp)) {
                 size_t L = strlen(line);
@@ -4502,7 +4502,7 @@ void aob_morph_selftest(void)
                             line, model.morph_rest_mismatch, model.morph_vert_count);
                 }
             }
-            pclose(fp);
+            fclose(fp);
         }
         fprintf(stderr, "[morph-test] Korpus: %d .AOB gelesen, %d mit Morphdaten, "
                 "%d Ziele, %d Deltas, %d Dateien mit falscher Ruhelage\n",

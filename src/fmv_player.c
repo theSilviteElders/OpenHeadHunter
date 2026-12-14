@@ -18,6 +18,7 @@
 
 #include "fmv_player.h"
 #include "paths.h"
+#include "vfs.h"
 #include "kamui2.h"
 
 typedef struct { pid_t pid; int fd; } proc_t;
@@ -114,23 +115,29 @@ static int find_movie(const char *scene, char *out, size_t outsz)
 {
     char want[96];
     snprintf(want, sizeof(want), "Scene%s.4xm", scene);
-    for (int i = 0; i < paths_ahf_root_count(); i++) {
-        const char *root = paths_ahf_root(i);
-        size_t n = strlen(root);
-        if (n < 9 || strcasecmp(root + n - 8, "AHFDATA/") != 0) continue;
+    for (int i = 0; i < paths_disc_dir_count(); i++) {
+        /* (1665) Disc-Ordner aus paths.c; ohne Installation wie vorher nur
+         * Wurzeln, die auf AHFDATA/ enden */
+        if (!vfs_active()) {
+            const char *root = paths_ahf_root(i);
+            size_t n = root ? strlen(root) : 0;
+            if (n < 9 || strcasecmp(root + n - 8, "AHFDATA/") != 0) continue;
+        }
         char dir[1024];
-        snprintf(dir, sizeof(dir), "%.*sMOVIES", (int)(n - 8), root);
-        DIR *d = opendir(dir);
+        snprintf(dir, sizeof(dir), "%sMOVIES", paths_disc_dir(i));
+        HhDir *d = hh_opendir(dir);
         if (!d) continue;
         struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
+        while ((e = hh_readdir(d)) != NULL) {
             if (strcasecmp(e->d_name, want) == 0) {
-                snprintf(out, outsz, "%s/%s", dir, e->d_name);
-                closedir(d);
+                char vp[1100];
+                snprintf(vp, sizeof(vp), "%s/%s", dir, e->d_name);
+                vfs_real_path(vp, out, outsz);      /* (1665) Mod vor data/, fuer ffmpeg */
+                hh_closedir(d);
                 return 1;
             }
         }
-        closedir(d);
+        hh_closedir(d);
     }
     return 0;
 }

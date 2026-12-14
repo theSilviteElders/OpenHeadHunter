@@ -2,6 +2,7 @@
  * See asset_index.h for why this exists and how the ranking works. */
 
 #include <stdio.h>
+#include "vfs.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -50,10 +51,10 @@ static void idx_push(const char *rel, int root)
 static void walk(const char *abs, const char *rel, int root, int depth)
 {
     if (depth > 8) return;                 /* the tree is 4 deep; a guard only */
-    DIR *d = opendir(abs);
+    HhDir *d = hh_opendir(abs);
     if (!d) return;
     struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
+    while ((e = hh_readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
         char nabs[1024], nrel[512];
         snprintf(nabs, sizeof(nabs), "%s/%s", abs, e->d_name);
@@ -62,15 +63,15 @@ static void walk(const char *abs, const char *rel, int root, int depth)
         int is_dir;
 #ifdef DT_DIR
         if (e->d_type == DT_DIR)          is_dir = 1;
-        else if (e->d_type == DT_UNKNOWN) { struct stat st; is_dir = (stat(nabs, &st) == 0 && S_ISDIR(st.st_mode)); }
+        else if (e->d_type == DT_UNKNOWN) { struct stat st; is_dir = (hh_stat(nabs, &st) == 0 && S_ISDIR(st.st_mode)); }
         else                              is_dir = 0;
 #else
-        { struct stat st; is_dir = (stat(nabs, &st) == 0 && S_ISDIR(st.st_mode)); }
+        { struct stat st; is_dir = (hh_stat(nabs, &st) == 0 && S_ISDIR(st.st_mode)); }
 #endif
         if (is_dir) walk(nabs, nrel, root, depth + 1);
         else        idx_push(nrel, root);
     }
-    closedir(d);
+    hh_closedir(d);
 }
 
 static void build(void)

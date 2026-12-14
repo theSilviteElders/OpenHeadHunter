@@ -78248,3 +78248,20 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
 - **Unabhängige Gegenprobe** (Python, liest die AHF selbst): alle 48 302 Dateien byte-gleich, `.lst` ohne Abweichung. Ein zweiter Lauf ergibt eine identische `install.txt`.
 - **Befund für Schritt 2:** Der Port liest die Sprachtabellen zuerst aus dem Archiv (`locale.c` „Archive first, then disk“, `document_screen.c:370` `locale_load_from_ahf("DATABASE_CAPTIONS")`). Das ROM nimmt nur die lose Disc-Datei (`FUN_8c07b3b8` mit `_DAT_8c147b6c` = 0). Bei `DATABASE_CAPTIONS`/`STRING_COLLECTION` liest der Port damit die tote Archivfassung mit anderem Text. Mit dem Installationsverzeichnis erledigt sich das von selbst, weil `data/` die Disc-Fassung enthält.
 - Regression 11/15/27: err=0.
+
+## (1665) Installationsverzeichnis, Schritt 2: `headhunter` liest aus `install/` (Archive, Dateien, Mods)
+
+- **Gebaut:** `src/vfs.c`/`vfs.h`. Aktiv, wenn `install/install.txt` existiert (sonst `../install`, oder `$HH_INSTALL_DIR`), die cfg weder `ahf_roots` noch `asset_roots` setzt und `HH_INSTALL` nicht `0` ist. Nur `headhunter` schaltet es ein (`vfs_want()` in `main.c`). `asset_debug` (Datei des Nutzers) und die übrigen Werkzeuge durchsuchen die Wurzeln selbst und bleiben deshalb beim alten Weg.
+  - **Archive:** `paths_ahf_root()` liefert `install/archives/cd1/` und `cd2/`. `ahf_open_from_search_paths` findet `X.lst`, `vfs_archive_open` setzt daraus ein `ahf_archive_t` aus `data/` zusammen. Der Katalog liest `.lst` als `.AHF`; Indizes und Reihenfolge bleiben gleich.
+  - **`assets/`-Baum:** `paths_asset_root()` = `@install`, ein virtueller Baum `<ARCHIV>/<pfad ohne HEADHUNTER\>`, errechnet aus den Listen; so hat ihn früher `tools/unpack_ahf.py` angelegt. Die Wurzel muss **ein** Pfadbestandteil sein: `asb_named_res_ahf` und der Archivwechsel zerlegen Asset-Pfade am ersten `/`. Mit `install/.view` lieferten sie das Archiv „.view“.
+  - **Lesestellen:** 22 Dateien in `src/` sowie `audio64.c` und `kamui2.c` mechanisch auf `hh_fopen`/`hh_opendir`/`hh_readdir`/`hh_closedir`/`hh_stat` umgestellt. Diese laufen ohne Installation unverändert durch. Die drei `popen("find …")`-Selbsttests (`HH_AMA_TEST`, `HH_MORPH_TEST`) laufen jetzt über `vfs_find_stream`.
+  - **Disc-Ordner:** neu `paths_disc_dir()`, mit Installation `install/data/`. Musik (`music.c`), Szenenton (`acm_play.c`) und Videos (`fmv_player.c`, für ffmpeg über `vfs_real_path`) nutzen es statt „Elternordner der Archivwurzel“. HIGHPOLY im Pausenmenü öffnet über `game_ahf_open_file`.
+  - **Mods:** `install/mods/<name>/<pfad>` verdeckt `data/<pfad>`. Pfade sind ohne Rücksicht auf Groß/Klein, die Mods werden alphabetisch geordnet, der erste gewinnt. Das gilt für Archive, den virtuellen Baum und lose Dateien.
+- **Messungen:**
+  - Zugriffsprotokoll (LD_PRELOAD auf fopen/opendir): im Installationsmodus 0 Zugriffe auf `dump_v2/` oder `assets/`.
+  - refshots alt (`HH_INSTALL=0`) gegen neu: alle 11 Bilder pixelgleich. Laut Protokollen liefen alle 11 neuen Läufe aus `install/`, keiner der alten.
+  - Archive einzeln (Testprogramm mit `vfs.o` + `ahf_archive.o`): 141 Archive, 48 067 Einträge; Name, Größe und Bytes stimmen bis auf 4 überein. Die 4 sind `DATABASE_CAPTIONS.CSV`/`STRING_COLLECTION.CSV` in `HEADHUNTER.AHF` beider Discs, die jetzt die Disc-Fassung liefern. Damit liest der Port, was das ROM liest ((1664), Befund für Schritt 2).
+  - Mod-Test: `mods/test_angela/headhunter/texture/jack/Jack_Body_New.pvr` (Angelas Outfit, kleingeschrieben). hq3 ändert sich (38 214 px), Jack trägt das Outfit. Ohne Mod ist das Bild wieder pixelgleich.
+  - Ladezeit der Level: im Mittel etwa +7 % (7 Level, −15 % bis +17 %).
+- **Restrisiko:** Der virtuelle Baum liefert Ordnerinhalte in Listenreihenfolge, ext4 in Hash-Reihenfolge. Suchen mit Teilnamen-Rückfall („erster Treffer“) könnten bei mehreren Kandidaten anders wählen. In refshots und Regression war davon nichts zu sehen.
+- Regression 11/15/27: err=0. Alle Programme bauen; `asset_debug --selftest`: alle Proben bestanden.

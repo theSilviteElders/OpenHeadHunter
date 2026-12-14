@@ -1,5 +1,6 @@
 /* glow_draw.c -- see glow_draw.h; the numbers are todo.md (1143)/(1144). */
 #include "glow_draw.h"
+#include "vfs.h"
 #include "glow_pool.h"
 #include "ahf_manager.h"
 #include "pvr_texture.h"
@@ -108,7 +109,7 @@ static unsigned int lightmap_tex(int idx)
         /* the lightmaps live in HERO.AHF, not in the level's archive */
         char disk[1024];
         if (asset_index_find(path, disk, sizeof disk)) {
-            FILE *fp = fopen(disk, "rb");
+            FILE *fp = hh_fopen(disk, "rb");
             if (fp) {
                 fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
                 unsigned char *buf = (sz > 0) ? (unsigned char *)malloc((size_t)sz) : NULL;

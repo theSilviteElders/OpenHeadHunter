@@ -59,6 +59,6 @@ install/
 
 **Schritte:**
 1. Installer aus entpackten Disc-Ordnern (`dump_v2/cd1`, `cd2`): `data/`, `discN/`, `archives/`, Prüfsummen, Konfliktprüfung. Aufruf `./headhunter --install <disc-ordner> [<disc-ordner>] [--install-dir <ziel>]`. **ERLEDIGT (1664).**
-2. Port liest aus `install/`: Archivsuche über die Inhaltslisten aus `data/`, `mods/` davor; alte Pfade als Rückfall. Prüfen: Regression + refshots pixelgleich.
+2. Port liest aus `install/`: Archivsuche über die Inhaltslisten aus `data/`, `mods/` davor; alte Pfade als Rückfall. Prüfen: Regression + refshots pixelgleich. **ERLEDIGT (1665):** `src/vfs.c`. Mods liegen schon jetzt als `install/mods/<name>/<pfad>` (Groß/Klein egal, alphabetisch, der erste gewinnt). `HH_INSTALL=0` schaltet auf den alten Weg.
 3. Abbildleser: GDI, dann CUE/BIN, dann CHD (libchdr optional, Make-Schalter).
 4. Mod-Liste in `headhunter.cfg` (Reihenfolge, an/aus).

@@ -1,4 +1,5 @@
 #include "audio64.h"
+#include "vfs.h"
 #include "adpcm.h"
 #include "ahf_manager.h"
 #include <stdio.h>
@@ -200,7 +201,7 @@ int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out
                                  int *out_channels)
 {
     *out_samples = 0;
-    FILE *f = fopen(fs_path, "rb");
+    FILE *f = hh_fopen(fs_path, "rb");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);

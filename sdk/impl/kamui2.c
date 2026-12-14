@@ -1,4 +1,5 @@
 #include "kamui2.h"
+#include "vfs.h"
 #include "pvr_texture.h"
 #include "ahf_manager.h"
 #include "asset_index.h"
@@ -308,7 +309,7 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
             if (asset_index_find(ahf_path, disk_path, sizeof(disk_path)) ||
                 (n >= 4 && strcasecmp(ahf_path + n - 4, ".PVR") == 0 &&
                  asset_index_find(alt, disk_path, sizeof(disk_path)))) {
-                FILE *f = fopen(disk_path, "rb");
+                FILE *f = hh_fopen(disk_path, "rb");
                 if (f) {
                     fseek(f, 0, SEEK_END);
                     long sz = ftell(f);
@@ -3069,7 +3070,7 @@ static void kmy_capture_now(const char *path)
         unsigned char *r1 = buf + (size_t)(h - 1 - y) * w * 3;
         for (int x = 0; x < w * 3; x++) { unsigned char t = r0[x]; r0[x] = r1[x]; r1[x] = t; }
     }
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = hh_fopen(path, "wb");
     if (fp) {
         fprintf(fp, "P6\n%d %d\n255\n", w, h);
         fwrite(buf, 1, n, fp);

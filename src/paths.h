@@ -54,6 +54,11 @@ void paths_init(void);
 int         paths_ahf_root_count(void);
 const char *paths_ahf_root(int i);
 
+/* Disc-Ordner fuer lose Disc-Dateien (STREAMS/, MOVIES/), mit '/'. Ohne
+ * Installation: Elternordner jeder Archivwurzel; mit: <install>/data/. */
+int         paths_disc_dir_count(void);
+const char *paths_disc_dir(int i);
+
 /* Extracted-asset roots (directories, no trailing separator). */
 int         paths_asset_root_count(void);
 const char *paths_asset_root(int i);

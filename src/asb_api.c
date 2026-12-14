@@ -3,6 +3,7 @@
  * Known implementations are marked; the rest are stubs. */
 
 #include "level_flags.h"
+#include "vfs.h"
 #include "dc_rng.h"      /* (1525) */
 static float asb_tick_hz(void);   /* (1556) */
 #include "asb_vm.h"
@@ -871,17 +872,17 @@ static int     g_dec_collision_loaded = 0;
 static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
                             char *out_path, size_t out_size)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);
     if (!d) return 0;
     struct dirent *ent;
     int found = 0;
-    while (!found && (ent = readdir(d)) != NULL) {
+    while (!found && (ent = hh_readdir(d)) != NULL) {
         if (ent->d_name[0] == '.') continue;
         char child[1024];
         snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
 
         struct stat st;
-        if (stat(child, &st) != 0) continue;
+        if (hh_stat(child, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             found = act_find_in_dir(child, want, substring_ok, out_path, out_size);
             continue;
@@ -901,7 +902,7 @@ static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
             found = 1;
         }
     }
-    closedir(d);
+    hh_closedir(d);
     return found;
 }
 
@@ -1006,7 +1007,7 @@ static int asb_asset_path(const char *dir, const char *name,
                 struct stat st;
                 snprintf(out, out_size, "%s/%s/%s/%s.%s",
                          paths_asset_root(i), levels[l], category, rels[r], ext);
-                if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) return 1;
+                if (hh_stat(out, &st) == 0 && S_ISREG(st.st_mode)) return 1;
             }
         }
     }
@@ -1019,19 +1020,19 @@ static int asb_asset_path(const char *dir, const char *name,
      * a cross-archive hit is the right file, not a coincidence. */
     for (int i = 0; i < nroots; i++) {
         const char *root = paths_asset_root(i);
-        DIR *d = opendir(root);
+        HhDir *d = hh_opendir(root);
         if (!d) continue;
         struct dirent *ent;
-        while ((ent = readdir(d)) != NULL) {
+        while ((ent = hh_readdir(d)) != NULL) {
             if (ent->d_name[0] == '.') continue;
             for (int r = 0; r < 2; r++) {
                 struct stat st;
                 snprintf(out, out_size, "%s/%s/%s/%s.%s",
                          root, ent->d_name, category, rels[r], ext);
-                if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) { closedir(d); return 1; }
+                if (hh_stat(out, &st) == 0 && S_ISREG(st.st_mode)) { hh_closedir(d); return 1; }
             }
         }
-        closedir(d);
+        hh_closedir(d);
     }
 
     out[0] = '\0';
@@ -1432,17 +1433,17 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
 static int apt_find_in_dir(const char *dir, const char *want, int substring_ok,
                             char *out_path, size_t out_size)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);
     if (!d) return 0;
     struct dirent *ent;
     int found = 0;
-    while (!found && (ent = readdir(d)) != NULL) {
+    while (!found && (ent = hh_readdir(d)) != NULL) {
         if (ent->d_name[0] == '.') continue;
         char child[1024];
         snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
 
         struct stat st;
-        if (stat(child, &st) != 0) continue;
+        if (hh_stat(child, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             found = apt_find_in_dir(child, want, substring_ok, out_path, out_size);
             continue;
@@ -1462,7 +1463,7 @@ static int apt_find_in_dir(const char *dir, const char *want, int substring_ok,
             found = 1;
         }
     }
-    closedir(d);
+    hh_closedir(d);
     return found;
 }
 
@@ -1536,16 +1537,16 @@ static int             g_asb_enemy_profile_count = 0;
 static int ppf_find_in_dir(const char *dir, const char *want,
                            char *out_path, size_t out_size)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);
     if (!d) return 0;
     struct dirent *ent;
     int found = 0;
-    while (!found && (ent = readdir(d)) != NULL) {
+    while (!found && (ent = hh_readdir(d)) != NULL) {
         if (ent->d_name[0] == '.') continue;
         char child[1024];
         snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
         struct stat st;
-        if (stat(child, &st) != 0) continue;
+        if (hh_stat(child, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             found = ppf_find_in_dir(child, want, out_path, out_size);
             continue;
@@ -1567,7 +1568,7 @@ static int ppf_find_in_dir(const char *dir, const char *want,
             found = 1;
         }
     }
-    closedir(d);
+    hh_closedir(d);
     return found;
 }
 

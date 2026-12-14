@@ -2,6 +2,7 @@
 #include "game.h"
 #include "config.h"
 #include "install.h"
+#include "vfs.h"
 
 /* argc/argv used to be discarded outright. They now feed the config suite:
  * config_parse_args() stages any --key overrides and records which config file
@@ -18,6 +19,7 @@ int main(int argc, char **argv)
         int ir = install_main(argc, argv);
         if (ir >= 0) return ir;
     }
+    vfs_want();     /* (1665) Spieldaten aus install/, wenn vorhanden */
     int r = config_parse_args(argc, argv, NULL);
     if (r != 0)
         return r < 0 ? 2 : 0;      /* -1 = usage error, 1 = already did its job */

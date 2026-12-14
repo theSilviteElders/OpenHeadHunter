@@ -259,7 +259,15 @@ int ahf_catalog_build(const char **seed, int seed_count)
         struct dirent *e;
         while ((e = readdir(d)) != NULL) {
             size_t n = strlen(e->d_name);
-            if (n < 5 || strcasecmp(e->d_name + n - 4, ".AHF") != 0)
+            /* Installationsverzeichnis (1665): X.lst steht fuer X.AHF */
+            char lstname[256];
+            const char *dn = e->d_name;
+            if (n >= 5 && n < sizeof(lstname) && strcasecmp(e->d_name + n - 4, ".lst") == 0) {
+                snprintf(lstname, sizeof(lstname), "%.*s.AHF", (int)(n - 4), e->d_name);
+                dn = lstname;
+            }
+            n = strlen(dn);
+            if (n < 5 || strcasecmp(dn + n - 4, ".AHF") != 0)
                 continue;
 
             // The loader tries original case, then upper, then lower; store
@@ -267,8 +275,8 @@ int ahf_catalog_build(const char **seed, int seed_count)
             char upper[256];
             size_t k = 0;
             for (; k < n && k < sizeof(upper) - 1; k++)
-                upper[k] = (e->d_name[k] >= 'a' && e->d_name[k] <= 'z')
-                         ? (char)(e->d_name[k] - 32) : e->d_name[k];
+                upper[k] = (dn[k] >= 'a' && dn[k] <= 'z')
+                         ? (char)(dn[k] - 32) : dn[k];
             upper[k] = '\0';
             cat_add(upper);
         }

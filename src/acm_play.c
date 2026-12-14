@@ -1,5 +1,6 @@
 /* (445) Siehe acm_play.h fuer die Herkunft jedes Schrittes. */
 #include "acm_play.h"
+#include "vfs.h"
 #include "game_mode.h"
 #include "enemy_freeze.h"
 #include "acm_loader.h"
@@ -90,18 +91,14 @@ int acm_play_frame(void)  { return g_frame; }
 int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
 {
     if (!cue || !*cue) return 0;
-    for (int i = 0; i < paths_ahf_root_count(); i++) {
-        const char *r = paths_ahf_root(i);
+    for (int i = 0; i < paths_disc_dir_count(); i++) {
+        const char *r = paths_disc_dir(i);     /* (1665) Disc-Ordner aus paths.c */
         if (!r) continue;
         char base[512];
         snprintf(base, sizeof(base), "%s", r);
-        /* letzten Pfadbestandteil (AHFDATA/) durch STREAMS/ ersetzen */
-        size_t n = strlen(base);
-        while (n > 0 && (base[n-1] == '/' || base[n-1] == '\\')) n--;
-        while (n > 0 && base[n-1] != '/' && base[n-1] != '\\') n--;
-        base[n] = '\0';
+        if (!strcmp(base, "./")) base[0] = '\0';   /* wie vorher: "STREAMS/..." */
         snprintf(out, out_sz, "%sSTREAMS/%s.ADP", base, cue);
-        FILE *f = fopen(out, "rb");
+        FILE *f = hh_fopen(out, "rb");
         if (f) { fclose(f); return 1; }
         /* Grossschreibung wie im Verzeichnis */
         char up[256];
@@ -110,7 +107,7 @@ int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
             up[k] = (cue[k] >= 'a' && cue[k] <= 'z') ? (char)(cue[k] - 32) : cue[k];
         up[k] = '\0';
         snprintf(out, out_sz, "%sSTREAMS/%s.ADP", base, up);
-        f = fopen(out, "rb");
+        f = hh_fopen(out, "rb");
         if (f) { fclose(f); return 1; }
     }
     return 0;

@@ -8,6 +8,7 @@
 #include "obj_use.h"
 #include "ahf_archive.h"
 #include "paths.h"
+#include "ahf_manager.h"
 #include "inventory.h"
 #include "punch_grid.h"
 #include "quick_select.h"
@@ -2266,15 +2267,7 @@ static AOBModel *pm_highpoly_model(const char *name)
     for (int i = 0; i < n; i++) if (strcasecmp(cache[i].name, name) == 0) return cache[i].m;
     if (!tried) {
         tried = 1;
-        for (int r = 0; r < paths_ahf_root_count() && !arc; r++) {
-            static const char *f[2] = { "HIGHPOLY.AHF", "AHFDATA_HIGHPOLY.AHF" };
-            for (int k = 0; k < 2 && !arc; k++) {
-                char p[512];
-                snprintf(p, sizeof p, "%s/%s", paths_ahf_root(r), f[k]);
-                FILE *t = fopen(p, "rb");
-                if (t) { fclose(t); arc = ahf_open(p); }
-            }
-        }
+        arc = game_ahf_open_file("HIGHPOLY.AHF");   /* (1665) auch aus install/ */
     }
     if (!arc || n >= 16) return NULL;
     char path[256];

@@ -1,4 +1,5 @@
 #include "ahf_archive.h"
+#include "vfs.h"
 #include "ahf_manager.h"
 #include "ahf_fileio.h"
 #include "game_state.h"
@@ -140,9 +141,28 @@ static ahf_archive_t *ahf_open_from_search_paths(const char *filename, char *fil
             test = fopen(filepath_out, "rb");
         }
     }
-    if (!test) return NULL;
+    if (!test) {
+        /* Installationsverzeichnis (1665): X.AHF ist dort archives/cdN/X.lst */
+        char stem[256];
+        snprintf(stem, sizeof(stem), "%s", basename_upper);
+        size_t sl = strlen(stem);
+        if (sl > 4 && strcasecmp(stem + sl - 4, ".AHF") == 0) stem[sl - 4] = '\0';
+        for (int s = 0; s < ahf_search_path_count(); s++) {
+            snprintf(filepath_out, filepath_out_sz, "%s%s.lst", ahf_search_path(s), stem);
+            FILE *t = fopen(filepath_out, "rb");
+            if (t) { fclose(t); return vfs_archive_open(filepath_out); }
+        }
+        return NULL;
+    }
     fclose(test);
     return ahf_open(filepath_out);
+}
+
+/* Archiv unabhaengig vom aktiven oeffnen (eigene Lebensdauer, ahf_close). */
+ahf_archive_t *game_ahf_open_file(const char *filename)
+{
+    char p[512];
+    return ahf_open_from_search_paths(filename, p, sizeof(p));
 }
 
 // Find a known supplement for this primary archive's base name (see

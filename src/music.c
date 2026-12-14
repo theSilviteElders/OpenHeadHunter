@@ -1,6 +1,7 @@
 /* music.c -- siehe music.h. */
 
 #include <stdio.h>
+#include "vfs.h"
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -41,19 +42,11 @@ static struct {
  * so folgt die Musik automatisch derselben Disc-Auswahl wie alles andere. */
 static int stream_root(int i, char *out, size_t n)
 {
-    int ahf = paths_ahf_root_count();
+    int ahf = paths_disc_dir_count();   /* (1665) Disc-Ordner aus paths.c */
     if (i < ahf) {
-        const char *r = paths_ahf_root(i);
+        const char *r = paths_disc_dir(i);
         if (!r) return 0;
-        size_t len = strlen(r);
-        /* abschliessendes Trennzeichen weg, dann den letzten Bestandteil */
-        char buf[1024];
-        snprintf(buf, sizeof(buf), "%s", r);
-        while (len && (buf[len-1] == '/' || buf[len-1] == '\\')) buf[--len] = 0;
-        char *slash = strrchr(buf, '/');
-        if (!slash) slash = strrchr(buf, '\\');
-        if (slash) *slash = 0; else buf[0] = 0;
-        snprintf(out, n, "%s/STREAMS/", buf[0] ? buf : ".");
+        snprintf(out, n, "%sSTREAMS/", r);
         return 1;
     }
     i -= ahf;
@@ -68,7 +61,7 @@ static int stream_root(int i, char *out, size_t n)
 
 static int stream_root_count(void)
 {
-    return paths_ahf_root_count() + paths_asset_root_count();
+    return paths_disc_dir_count() + paths_asset_root_count();
 }
 
 /* Grossschreibung -- die Dateien auf der Disc sind durchgehend gross, die
@@ -91,12 +84,12 @@ static int find_track_file(const char *track, char *out, size_t n)
             char p[1024];
             snprintf(p, sizeof(p), "%s%s.ADP", root, names[v]);
             struct stat sb;
-            if (stat(p, &sb) == 0 && S_ISREG(sb.st_mode)) {
+            if (hh_stat(p, &sb) == 0 && S_ISREG(sb.st_mode)) {
                 snprintf(out, n, "%s", p);
                 return 1;
             }
             snprintf(p, sizeof(p), "%s%s.adp", root, names[v]);
-            if (stat(p, &sb) == 0 && S_ISREG(sb.st_mode)) {
+            if (hh_stat(p, &sb) == 0 && S_ISREG(sb.st_mode)) {
                 snprintf(out, n, "%s", p);
                 return 1;
             }
@@ -176,7 +169,7 @@ int music_play(const char *track, int a, int b)
         return 0;
     }
 
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) { fprintf(stderr, "[music] %s nicht lesbar\n", path); return 0; }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);

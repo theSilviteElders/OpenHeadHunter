@@ -1,5 +1,6 @@
 /* .ACM-Lader -- siehe acm_loader.h fuer die Herkunft jedes Feldes. */
 #include "acm_loader.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,7 +99,7 @@ static AcmKey *track_add_key(AcmTrack *t, int kind, uint32_t sub)
 int acm_load(const char *path, AcmScene *out)
 {
     memset(out, 0, sizeof(*out));
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) { snprintf(g_err, sizeof(g_err), "nicht zu oeffnen"); return -1; }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);

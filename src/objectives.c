@@ -1,4 +1,5 @@
 #include "objectives.h"
+#include "vfs.h"
 
 #include "kamui2.h"
 
@@ -213,7 +214,7 @@ static char *load_objective(int slot)
             FILE *f;
             snprintf(path, sizeof(path), "%s/%s/LOCALE/%s/OBJECTIVE_%s.TXT",
                      root, OBJ_ARCHIVE, dir, k_objective_file[slot]);
-            f = fopen(path, "rb");
+            f = hh_fopen(path, "rb");
             if (!f) continue;
             {
                 long sz;

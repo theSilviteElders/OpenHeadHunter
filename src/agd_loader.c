@@ -3,6 +3,7 @@
 // writeup.
 
 #include "level_flags.h"
+#include "vfs.h"
 #include "hull_world.h"
 #include "agd_loader.h"
 #include "head_look.h"
@@ -71,7 +72,7 @@ int agd_load(AgdFile *file, const uint8_t *data, size_t size)
 
 int agd_load_file(AgdFile *file, const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long size = ftell(f);

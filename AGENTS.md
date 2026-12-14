@@ -62,11 +62,22 @@ extracted tree leaves the `[aob] not found` count **unchanged at 33** while
 catalog 113→31 (the hardcoded seed) and nothing loads at all. If models came from
 disk the first number would have exploded — it didn't.
 
-So: **drop the archives → no geometry, no textures. Drop `assets/` → no collision,
-no action points, no fonts, no text.** Neither is optional, and neither failure
-announces itself; `./headhunter --check` reports on both.
+So (measured with the old layout): **drop the archives → no geometry, no textures.
+Drop the extracted tree → no collision, no action points, no fonts, no text.**
 
-Extract an archive: `tools/unpack_ahf.py <file.AHF> [outdir]`
+**Since todo (1665)/(1671) both come from the installation directory `install/`**
+(`./headhunter --install <disc images>`; `dump_v2/` and `assets/` are deleted):
+- the "archive" side is `install/archives/cd{1,2}/<ARCHIVE>.lst` — `src/vfs.c`
+  rebuilds each archive from its list + `install/data/`;
+- the "disk" side (`.ACT`, `.APT`, font/locale fallback) is the virtual tree
+  `@install/<ARCHIVE>/<path>` that `hh_fopen()`/`hh_opendir()` resolve into
+  `install/data/` (mods in `install/mods/` first).
+
+The split above still holds inside the port — loaders that `fopen()` still never
+see an archive — but both halves now have the same single source. Missing
+`install/` → the port stops at startup with install instructions (todo (1669)).
+
+Extract an archive by hand (still works on any `.AHF`): `tools/unpack_ahf.py <file.AHF> [outdir]`
 
 ### Configuration suite
 

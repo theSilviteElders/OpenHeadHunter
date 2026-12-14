@@ -31,8 +31,9 @@
 #include "ahf_archive.h"
 
 /* Nur Programme, die vfs_want() vor dem ersten Pfadzugriff rufen, nutzen
- * die Installation (headhunter: main.c).  Werkzeuge wie asset_debug, die
- * die Wurzeln selbst mit opendir durchsuchen, bleiben beim alten Weg. */
+ * die Installation: headhunter (main.c), asset_debug (seit (1670), Listen
+ * ueber hh_opendir, Laden ueber install/assets_view) und scene_preview bei
+ * einem blossen Archivnamen.  Alle anderen bleiben beim alten Weg. */
 void        vfs_want(void);
 /* Werte aus headhunter.cfg (paths.c reicht sie durch, damit vfs.o ohne
  * config.o linkt); vor vfs_init().  NULL/"" = Vorgabe. */

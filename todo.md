@@ -78370,3 +78370,17 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Es gelten `$HH_INSTALL_DIR` und `HH_INSTALL=0` wie im Port.
   - Die Auswahl ist trocken geprüft; ein Ghidra-Lauf war es nicht.
   - Die ROM-Dateien sind byte-gleich zu `dump_v2` (cmp: cd1/cd2 1ST_READ.BIN, AUDIO64.DRV).
+
+### (1670) Nachtrag 2: `asset_debug` liest aus `install/` (Nutzerauftrag 2026-12-14)
+
+- **`tools/asset_debug.c`:**
+  - Ruft `vfs_want()` vor `paths_init()`. Die Asset-Wurzel ist damit die Archivansicht `@install`.
+  - `scan_tree` und die Animationssuche neben dem Modell laufen über `hh_opendir`/`hh_readdir`/`hh_stat`. Die Listen tragen `@install/<ARCHIV>/<Pfad>`, wie früher `assets/<ARCHIV>/<Pfad>`.
+  - Geladen wird über `real_path()`: zuerst `install/assets_view/<ARCHIV>/<Pfad>`, das `tools/hh_data.py` bei Bedarf baut (Stempel gegen `install.txt`), sonst `install/data/`.
+    - Grund: Der freistehende Renderer (`aob_viewer/renderer.c`) sucht Texturen rekursiv **oberhalb** des Modellpfads. Unter `data/` wären das alle Archive zusammen, und gleichnamige Texturen anderer Archive könnten gewinnen (`BOKSIDE.PVR` in HIGHPOLY und LAB, verschiedener Inhalt).
+  - Filme kommen aus `install/data/MOVIES`, mit 53 statt 26, weil die Filme beider Discs zusammen gelistet werden (26 + 29, 2 gemeinsam).
+  - `HH_INSTALL=0` gibt den alten Weg (`assets/`, `dump_v2/cd1/MOVIES`).
+- **Gemessen:**
+  - **`--selftest`:** alt und neu bestanden, Ausgabe zeilengleich bis auf den Pfadpräfix, die Filmanzahl 26 → 53 und den Filmpfad. Gleich sind 10443 .AOB, 8808 .ADP, JACKHALFACTION mit 123 Animationen daneben und der gesetzten Pose sowie Klang und Film. `HH_INSTALL=0` ist byte-gleich zur Ausgabe vor der Änderung.
+  - **Bilder** `--mode 1 --shot` (JACKHALFACTION, ANGELA, erstes Modell): Alt und neu weichen nur im Streifen y = 30..44 ab, der Kopfzeile mit dem Dateipfad. Geladen werden dieselben Texturen (27 bzw. 4).
+- **Damit liest nichts im Repo mehr aus `dump_v2/` oder `assets/`**, außer über `HH_INSTALL=0` oder ausdrückliche Pfadargumente.

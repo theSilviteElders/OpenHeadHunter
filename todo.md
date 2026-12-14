@@ -78550,3 +78550,15 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - im Spiel 119/189/240/272/284 nach 4/8/12/16/20 Takten.
 - **Ergebnis:** Form, Strecke und Takt stimmen mit dem Original überein. Der Port liegt höchstens 1–2 Bilder vorn (das Original bewegt sich ab Bild 2).
 - **Offen:** Die Gegenprobe an der Wand ist in der Aufzeichnung nicht eindeutig zu erkennen (Blickrichtung nicht mitgeschrieben).
+
+## (1677) Wandtest in Flycast + Jack dreht sich bei schweren Treffern zur Quelle
+
+- **Aufzeichnung:** `.claude/work/gren/hitrec2.py` mit der Drehung des Heldenobjekts (`*0x8c2e1a38` +8: m0 m2 m8 m10) nach `hit_wand.txt`. Die lokale +Z-Achse liegt in der Welt bei (m8, m10); bestätigt, weil EXPLOSION_FRONT genau entlang (m8, m10) trägt. ctx+0x50 ist die HÜFTE: Die Höhe 625 → 543 ist das Hinfallen, kein Sturz über eine Kante (gilt auch für (1676)).
+- **Wand:** Gebremst wurde nur ein Versuch: EXPLOSION_BACK kam auf 120 statt 188–215. Die anderen FRONT-Versuche erreichten frei 245–261. Eine eindeutige Wandlage ist in der Aufzeichnung nicht zu erkennen; der Port fängt Wände über den Körper-Sweep.
+- **Neuer Befund: Jack DREHT sich in jeder schweren Reaktion,** −35° bis +53° in rund 10 Bildern.
+  - ROM: FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a. Ziel ctx+0x2e0 = atan2 der vom Aufrufer übergebenen Richtung (Stapelargumente, Jack − Quelle). Bei Abweichung zur Gier ctx+0x88 über 90°: „von hinten“ (ctx+0x2d8 = 1, Clip 78/79), Ziel + π.
+  - In Zustand 12/13 zieht 0x8c109aa2 je Takt `FUN_8c0ff0ae(&ctx+0x88, ctx+0x2e0, 0.3)`: Gier += Abstand (gefaltet) × 0,3 × G_8c147b44 (1,0).
+  - Clipwahl bestätigt: Art 3 = 77/78, Art 2 = 80/79.
+- **Gebaut (hero_hit.c):** Ziel aus Jack − Quelle (Port: lokales +Z = (sin b, cos b)), von hinten + π, Annäherung je 30-Hz-Takt mit 0,3. `HH_HIT_TURN=0` = alt.
+- **Gemessen:** Aquadome, Jack schräg neben der Feldmitte: EXPLOSION_BACK, Gier 0 → −30°, Flug 177 weg von der Mitte.
+- Regression 11/15/27: err=0.

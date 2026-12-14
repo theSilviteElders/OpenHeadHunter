@@ -120,6 +120,9 @@ static void seq_step(void)
 }
 
 static RootMotionState s_rm;      /* (1675) siehe hit_root_on() */
+static float s_turn_target;        /* (1677) ctx+0x2e0 */
+static int   s_turn_on;
+static float s_turn_acc;
 static int s_rm_clip = -1;
 static float g_total = 0.0f;
 static int   g_prev_clip = -1;
@@ -223,6 +226,24 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
             if (g_left <= 0.0f) g_prev_clip = pl->anim_clip;
             obj_blend_to_clip(pl, idx);
             pl->anim_once = 1;
+            /* (1677) FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a: Ziel ctx+0x2e0 =
+             * atan2 der Richtung Jack - Quelle (lokales +Z, sein Ruecken, zeigt
+             * dorthin), von hinten (> 90 Grad) + pi.  Zustand 12 zieht die Gier
+             * je Takt mit 0,3 hin (0x8c109aa2 FUN_8c0ff0ae).  Gemessen in
+             * Flycast: -35..+53 Grad Drehung in ~10 Bildern.  HH_HIT_TURN=0 = alt. */
+            {
+                static int on = -1;
+                if (on < 0) { const char *e = getenv("HH_HIT_TURN"); on = !(e && e[0] == '0'); }
+                s_turn_on = 0;
+                if (on && from) {
+                    float vx = pl->pos[0] - from[0], vz = pl->pos[2] - from[2];
+                    if (vx * vx + vz * vz > 1e-4f) {
+                        float t = atan2f(vx, vz);       /* lokales +Z -> Welt (sin b, cos b) */
+                        if (!from_front) t += 3.14159265f;
+                        s_turn_target = t; s_turn_on = 1; s_turn_acc = 0.0f;
+                    }
+                }
+            }
             root_motion_reset(&s_rm);
             s_rm_clip = idx;
             const AoaClip *c = &pl->anim->clips[idx];
@@ -279,6 +300,18 @@ void hero_hit_tick(struct GameObject *pl, float dt)
         while (s_seq_acc >= 1.0f) { s_seq_acc -= 1.0f; seq_step(); }
     }
     if (g_left <= 0.0f || !pl) return;
+    if (s_turn_on && s_rm_clip >= 0 && pl->anim_clip == s_rm_clip) {   /* (1677) je Takt */
+        s_turn_acc += dt * 30.0f;
+        while (s_turn_acc >= 1.0f) {
+            s_turn_acc -= 1.0f;
+            float d = s_turn_target - pl->rot[1];
+            while (d >  3.14159265f) d -= 6.2831853f;
+            while (d < -3.14159265f) d += 6.2831853f;
+            pl->rot[1] += d * 0.3f;
+            while (pl->rot[1] >  3.14159265f) pl->rot[1] -= 6.2831853f;
+            while (pl->rot[1] < -3.14159265f) pl->rot[1] += 6.2831853f;
+        }
+    }
     if (hit_root_on() && s_rm_clip >= 0 && pl->anim_clip == s_rm_clip) {
         int n = root_motion_step(pl, &s_rm, 0, RM_X | RM_Z);
         if (g_trace && n > 0) {

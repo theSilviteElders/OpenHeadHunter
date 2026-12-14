@@ -78615,3 +78615,15 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Port vorher:** Die Grundfläche `1_bg_black` (x −320…320, z −271…240 = der 4:3-Schirm) lag im mittigen 4:3-Kern (`hud_space2`). Bei anderem Fensterformat schien in den Randstreifen die Welt durch (Testfenster 1280×1378: oben Himmel, unten Boden).
 - **Gebaut:** `radio_screen.c` zieht die ungetexturierte `1_bg_black` in ihrer Farbe über das ganze Fenster, vor den Ebenen. `HH_RADIO_FULLBG=0` = alt.
 - **Geprüft:** S22_GS (Archiv 12), Bild 440, alt/neu nebeneinander: `.claude/work/licht/rs/vergleich.png`. Regression 11/15/27: err=0.
+
+## (1681) Ortsname nicht mehr im Spiel: API[237] beschriftet nur den LADEBILDSCHIRM
+
+- **Nutzer-Video (Flycast, 2026-12-14, S22_GS):** Der Ortsname „WOLFPACK GAS STATION“ steht nur auf dem Ladebildschirm unter der Werbetafel. Während des Funkspruchs und im Spiel fehlt er; im Pausenmenü steht er unten.
+- **ROM:**
+  - FUN_8c0260f4 (API[237]) formatiert den CSV-Text nach 0x8c24766c, `_DAT_8c2461c0` = Zeiger.
+  - Einziger Zeichner: FUN_8c08e9b2, nur solange `DAT_8c14dadc` steht. Das ist der Ladebildschirm (Intermission-Modell mit eigener Kamera, todo 775).
+  - FUN_8c08ec7a schaltet ihn ab und setzt `_DAT_8c2461c0 = 0`.
+- **Port vorher:** `ui_text` zeichnete die Zeile dauerhaft unten mittig, über jedem Bild, auch über dem Funkspruch.
+- **Gebaut:** Die Zeichnung in `ui_text.c` ist aus. Der Text bleibt gespeichert für Pausenmenü (`pause_menu.c`) und Spielstand (`save_game.c`). `HH_LEVEL_CAPTION=1` = alt; der Selbsttest `HH_TEXT_TEST` zeigt die Zeile weiter.
+- **Geprüft:** S22_GS Bild 440: Funkspruch ohne Ortsname (`.claude/work/licht/rs/r_neu2.png`). Regression 11/15/27: err=0.
+- **Offen:** Der Port zeigt beim Laden „Gas Station“, also den Schlüssel; das Original zeigt die zweite CSV-Spalte „Wolfpack Gas Station“. Das ist nur relevant, falls das Pausenmenü den Schlüssel statt des Textes zeigt.

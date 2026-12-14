@@ -463,6 +463,7 @@ static void draw_subtitle_track(int vw, int vh)
  * message box was drawing the literal string `font_big` as a title. That
  * argument is the FONT NAME, not a title -- see ui_text_show_message_box(). */
 
+static int g_text_test;   /* (1681) HH_TEXT_TEST zeigt die Zeile weiter */
 static void ui_text_selftest_stage(void)
 {
     static int off = 0;
@@ -470,6 +471,7 @@ static void ui_text_selftest_stage(void)
     const char *e = getenv("HH_TEXT_TEST");
     if (!e || e[0] != '1') { off = 1; return; }
     g_subtitles_enabled = 1;
+    g_text_test = 1;
     snprintf(g_subtitle, sizeof(g_subtitle), "%s", "HEADHUNTER TEXT LAYER TEST 0123");
 }
 
@@ -498,7 +500,17 @@ static void ui_text_overlay(void)
 
     draw_subtitle_track(vw, vh);
 
-    if (g_small_ok && g_subtitles_enabled && g_subtitle[0]) {
+    /* (1681) Die Zeile aus API[237] ist der ORTSNAME des Levels, und das
+     * ROM zeichnet ihn nur im LADEBILDSCHIRM: FUN_8c08e9b2 laeuft nur,
+     * solange DAT_8c14dadc steht (das Intermission-Bild), und FUN_8c08ec7a
+     * loescht _DAT_8c2461c0 beim Abschalten.  Im Spiel steht er nicht
+     * (Nutzer-Video 2026-12-14: waehrend des Funkspruchs kein Ortsname).
+     * Der Port hat keinen Ladebildschirm (todo 775); der Text bleibt
+     * gespeichert fuer Pausenmenue und Spielstand.  HH_LEVEL_CAPTION=1 =
+     * alt (im Spiel unten mittig). */
+    static int caption_old = -1;
+    if (caption_old < 0) { const char *e = getenv("HH_LEVEL_CAPTION"); caption_old = (e && e[0] == '1'); }
+    if ((caption_old || g_text_test) && g_small_ok && g_subtitles_enabled && g_subtitle[0]) {
         /* Fixed lower-centre position, matching the DC's own fixed-position
          * subtitle renderer. Scale is chosen so a 256px-wide atlas font reads
          * at 640x480 and above rather than being pinned to the DC's exact

@@ -30,6 +30,7 @@ static float asb_tick_hz(void);   /* (1556) */
 #include "paths.h"
 #include "kamui2.h"
 #include "hero_hit.h"
+#include "hero_crouch.h"
 #include "act_loader.h"
 #include "apt_loader.h"
 #include "ppf_loader.h"
@@ -10092,6 +10093,7 @@ typedef struct {
     int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
     int   wander;                 /* (1548) goal 20: random walk on the path graph */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
+    int   gl_state, gl_ticks, gl_hitf, gl_gait, gl_fresh;   /* (1678) Gladiator-Ziele 38..41 */
     int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
     int   gw_strafe;              /* (1566) goal 22 strafes this frame */
     float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
@@ -12279,6 +12281,152 @@ static int asb_wander_on(void)   /* (1548) HH_WANDER_OLD=1 = alt */
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_WANDER_OLD"); on = !(v && v[0] == '1'); }
     return on;
+}
+
+
+/* (1678) Die Gladiator-Ziele 38..41 (Klasse 3, Profil GLADIATOR.PPF:
+ * PrimBehavior 38 immer, Charge 39 bei < 300 (Band 0x100, 150 Bilder),
+ * Attack 40 bei < 110 aus Ziel 39, Stumble 41 auf 0x400).
+ *   38 FUN_8c01be48 / 39 FUN_8c01be5e -> FUN_8c01bce0(e, 1,0 / 1,5): freie
+ *      Sicht (FUN_8c046e96, Maske 0x400) -> Get_To gerade, sonst mit A*
+ *      (FUN_8c0e02b0), Ziel Jack (0x8c2e1a64), Toleranz 100.  Tempo 1,0 =
+ *      WALK (Clip 1), 1,5 = RUN (Clip 2).
+ *   40 FUN_8c01be7c: Synchronize + Typ 57 (FUN_8c0e25ec -> FUN_8c0df444):
+ *      Ueberlagerung ATTACK_LOW (6) wenn Jack geduckt ist, sonst 3..5
+ *      zufaellig, Ein-/Ausblenden 2; Rueckruf 0x8c01ba04 im Bild
+ *      0x8c151e00[clip-3] = 12/13/12/12: ohne 0x800 (ShowOff) und mit
+ *      |Winkel zu Jack| < 1,309 (75 Grad) -> FUN_8c10e8b6(Art 3, 16,67) in
+ *      seiner Blickrichtung, danach SHOWOFF 11..13; sonst nur fertig.
+ *   41 FUN_8c01beac: 500/1000 HP (aquadome_fight_stumble), dann
+ *      STUMBLE_FORWARDS (9) / _BACKWARDS (10).
+ * Der Port fand fuer den Gladiator weder Lauf- noch Angriffsclips (er sucht
+ * "_WALK"/"_RUN" und die Hiebkennung 36).  HH_GLAD_GOALS=0 = alt (steht). */
+static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float tgt[3],
+                                  float tol, float speed, int follow_height, float dt);
+static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[3], float tol, float speed, float dt);
+static void asb_enemy_face_point(GameObject *o, const float at[3]);
+static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index);
+static int asb_glad_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_GLAD_GOALS"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static float asb_glad_clip_speed(AsbEnemySpawn *e, GameObject *o, int idx, float fallback)
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, idx) : NULL;
+    if (!path || !o->anim) return fallback;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    char nm[48]; int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { nm[n] = (char)toupper((unsigned char)b[n]); n++; }
+    nm[n] = 0;
+    if (asb_enemy_clip_index(o, nm) < 0) obj_append_anim_clip(o, path);
+    int ci = asb_enemy_clip_index(o, nm);
+    if (ci < 0) return fallback;
+    const AoaClip *c = &o->anim->clips[ci];
+    float t[3];
+    if (c->frame_count <= 0 || c->fps <= 0 || !root_motion_clip_total(c, t)) return fallback;
+    float d = sqrtf(t[0]*t[0] + t[2]*t[2]);
+    float v = d * (float)c->fps / (float)c->frame_count;
+    return v > 10.0f ? v : fallback;
+}
+static void asb_glad_gait(AsbEnemySpawn *e, GameObject *o, int g)
+{
+    if (e->gl_gait == g || e->reacting) return;
+    e->gl_gait = g;
+    e->walking = g;
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip = model ? objtype_find_clip_index_t(e->res_handle, model, g == 2 ? 2 : g == 1 ? 1 : 0) : NULL;
+    if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }
+}
+static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
+{
+    if (!asb_glad_on() || goal < 38 || goal > 41 || !o) return 0;
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_GLAD_TRACE") ? 1 : 0;
+    /* Zielbeginn: frames bleibt bei 60 Bildern/s zwei Bilder lang 0 (es zaehlt
+     * Logiktakte) -- nur einmal zuruecksetzen, sonst startet der Hieb doppelt */
+    if (e->dir.frames == 0) { if (!e->gl_fresh) { e->gl_state = 0; e->gl_ticks = 0; e->gl_fresh = 1; } }
+    else e->gl_fresh = 0;
+    if (goal == 38 || goal == 39) {
+        if (!pl) { asb_glad_gait(e, o, 0); return 1; }
+        static float vw = -1.0f, vr = -1.0f;
+        if (vw < 0.0f) { vw = asb_glad_clip_speed(e, o, 1, ENEMY_WALK_SPEED); vr = asb_glad_clip_speed(e, o, 2, ENEMY_WALK_SPEED * 1.5f);
+                         fprintf(stderr, "[glad] Tempo aus den Wurzelspuren: WALK %.0f, RUN %.0f /s\n", vw, vr); }
+        int run = (goal == 39);
+        float speed = run ? vr : vw;
+        float eye[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };   /* +0x5c, y - 50 bei y-unten */
+        float hp_[3] = { pl->pos[0], pl->pos[1] + (hero_crouch_active() ? 30.0f : 60.0f), pl->pos[2] };
+        int clear = asb_shot_line_clear(eye, hp_);
+        int r;
+        if (clear) r = asb_enemy_step_towards(e, o, pl->pos, 100.0f, speed, 1, dt);
+        else       r = asb_enemy_walk_nav(e, o, pl->pos, 100.0f, speed, dt);
+        float dx = o->pos[0] - pl->pos[0], dz = o->pos[2] - pl->pos[2];
+        int near_ = dx*dx + dz*dz <= 100.0f * 100.0f;
+        if (near_) { asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); }
+        else asb_glad_gait(e, o, run ? 2 : 1);
+        if (tr && (e->gl_ticks += asb_ai_ticks()) >= 30) {
+            e->gl_ticks = 0;
+            fprintf(stderr, "[glad] Ziel %d: %s zu Jack, Abstand %.0f, %s\n", goal, run ? "rennt" : "geht",
+                    sqrtf(dx*dx + dz*dz), clear ? "gerade" : "Wegnetz");
+        }
+        (void)r;
+        return 1;
+    }
+    if (goal == 40) {
+        if (e->gl_state == 0) {
+            int clip = (pl && hero_crouch_active()) ? 6 : 3 + (rand() % 3);   /* FUN_8c0b6cc4(3, 5) */
+            static const int hitf[4] = { 12, 13, 12, 12 };                 /* 0x8c151e00 */
+            asb_glad_gait(e, o, 0);
+            if (pl) asb_enemy_face_point(o, pl->pos);
+            e->ov_w = 0.0f;
+            int n = asb_enemy_overlay_start(e, o, clip, 2, 2);
+            if (n <= 0) { enemy_directive_goal_completed(&e->dir); e->gl_state = 3; return 1; }
+            e->gl_hitf = hitf[clip - 3];
+            e->gl_state = 1;
+            if (tr) fprintf(stderr, "[glad] Ziel 40: Hieb %s (%d Bilder, Treffer in Bild %d)\n", e->ov_clip, n, e->gl_hitf);
+        } else if (e->gl_state == 1) {
+            if (e->ov_frame >= e->gl_hitf || !e->ov_on) {
+                e->gl_state = 2;
+                int hit = 0;
+                if (pl && !(e->dir.cond & 0x800u)) {
+                    float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+                    float want = obj_yaw_for_direction(dx, dz);
+                    if (fabsf(asb_wrap_pi(want - o->rot[1])) < 1.308997f) {
+                        float fx, fz; obj_forward_from_yaw(o->rot[1], &fx, &fz);
+                        float from[3] = { pl->pos[0] - fx * 100.0f, pl->pos[1], pl->pos[2] - fz * 100.0f };
+                        hero_hit_damage(pl, from, 16.67f, 3);
+                        hit = 1;
+                    }
+                }
+                if (tr) fprintf(stderr, "[glad] Ziel 40: Hieb %s\n", hit ? "TRIFFT" : "daneben");
+                if (hit) { asb_enemy_play_index(e, o, 11 + rand() % 3); }   /* SHOWOFF1..3 */
+                e->gl_ticks = 0;
+            }
+        } else if (e->gl_state == 2) {
+            e->gl_ticks += asb_ai_ticks();
+            if (!e->ov_on && (!e->reacting || e->gl_ticks > 200)) {
+                e->gl_state = 3;
+                enemy_directive_goal_completed(&e->dir);
+            }
+        }
+        return 1;
+    }
+    /* goal 41 */
+    if (e->gl_state == 0) {
+        asb_glad_gait(e, o, 0);
+        float fx, fz; obj_forward_from_yaw(o->rot[1], &fx, &fz);
+        int side = aquadome_fight_stumble(o->pos, fx, fz);
+        int t = asb_enemy_play_index(e, o, side ? side : 9);
+        e->gl_ticks = t > 0 ? t : 30;
+        e->gl_state = 1;
+    } else if (e->gl_state == 1) {
+        e->gl_ticks -= asb_ai_ticks();
+        if (e->gl_ticks <= 0) { e->gl_state = 2; enemy_directive_goal_completed(&e->dir); }
+    }
+    return 1;
 }
 
 static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float dt)
@@ -15044,6 +15192,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * block (`7 20 , 0 , 99999999`) is the only user.  The port ran it as
      * FindHero (stood still without a last-seen point).
      * HH_WANDER_OLD=1 = alt. */
+    if (asb_enemy_gladiator_tick(i, e, o, pl, goal, dt)) return;   /* (1678) */
     if (goal == 20 && asb_wander_on()) { e->wander = 1; asb_enemy_patrol_tick(i, e, o, dt); return; }
     /* (1557) Greywolf_GotoActionPoint 0x1b = FUN_8c01d7e4: over the
      * ActionPoint pool (_DAT_8c189a74, 0x30 a point, count _DAT_8c189a6c)

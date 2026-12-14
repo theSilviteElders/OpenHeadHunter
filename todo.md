@@ -78562,3 +78562,36 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Gebaut (hero_hit.c):** Ziel aus Jack − Quelle (Port: lokales +Z = (sin b, cos b)), von hinten + π, Annäherung je 30-Hz-Takt mit 0,3. `HH_HIT_TURN=0` = alt.
 - **Gemessen:** Aquadome, Jack schräg neben der Feldmitte: EXPLOSION_BACK, Gier 0 → −30°, Flug 177 weg von der Mitte.
 - Regression 11/15/27: err=0.
+
+## (1678) Gladiator-Verhalten GEBAUT: Ziele 38–41 (asb_api.c `asb_enemy_gladiator_tick`)
+
+- **Profil GLADIATOR.PPF** (Regelblöcke; das Regelwerk lief im Port schon):
+
+  | Block | Bedingung | Priorität | Inhalt |
+  |---|---|---|---|
+  | Die | 8 | 22 | Set Focus, Script Message(−2, 30), HIT, Get_To Feldmitte, DIE |
+  | Hit | 0x10000000 | 14 | Clip 8 |
+  | Stumble | 0x400 | 13 | Ziel 41 |
+  | ShowOff | 0x800 | 12 | Clip 11 |
+  | Attack | 0x200, nur aus Ziel 39 | 11 | Ziel 40 |
+  | Charge | 0x100 | 2 | Ziel 39, 150 Bilder |
+  | PrimBehavior | immer | 0 | Ziel 38 |
+
+  Tag 13 = 300, Tag 14 = 110. Die Clipnummern sind die .AAD-Reihenfolge (0 STAND … 15 DIE).
+- **Ziele (Verteiler FUN_8c059f84, Fälle 0x26–0x29):**
+  - 38 FUN_8c01be48 / 39 FUN_8c01be5e → FUN_8c01bce0(e, 1,0 / 1,5): zu Jack, Toleranz 100; freie Sicht (FUN_8c046e96) → gerade, sonst mit A* (FUN_8c0e02b0). Port: WALK/RUN über die Clipnummern 1/2 (asb_enemy_set_walk sucht `_WALK`/`_RUN` und fand nichts); Tempo aus den Wurzelspuren: WALK 175/s, RUN 623/s.
+  - 40 FUN_8c01be7c: Synchronize + Typ 57, eigener Ausführer FUN_8c0df444 (NICHT Gun_Attack 0x14/FUN_8c0de5f0 mit Clip 36, den der Gladiator nicht hat).
+    - Clip: ATTACK_LOW (6), wenn Jack geduckt ist (ctx+0x1fc), sonst ATTACK1–3 zufällig; Überlagerung, Ein- und Ausblenden je 2.
+    - Rückruf 0x8c01ba04 in Bild 0x8c151e00[Clip − 3] = 12/13/12/12: ohne 0x800 und mit |Winkel zu Jack| < 75° → FUN_8c10e8b6(Art 3, 16,67), danach SHOWOFF 11–13 + Synchronize + Halt; sonst nur fertig.
+  - 41 FUN_8c01beac: 1000 HP, wenn er beim Einschlag schon am Feld stand (0x8c189da0 == 0), sonst 500; ohne volle Ladung die Hälfte. Danach STUMBLE_FORWARDS/_BACKWARDS (9/10) nach der Seite des Feldes (`aquadome_fight_stumble`).
+- **Kampfmodul angepasst:** HIT/DIE spielen jetzt die Profilblöcke. Die 135 Bilder bis Ereignis 0x1e zählen erst, wenn der DIE-Clip läuft (ROM: aiobj+0x11c == 15); `HH_AQ_DIE_OLD=1` = ab dem Tod.
+- **Schalter:** `HH_GLAD_GOALS=0` = alt (steht), `HH_GLAD_TRACE=1`, Prüfschalter `HH_AQ_HP=<n>`.
+- **Gemessen (HH_GOD):**
+  - Geht aus 1100 auf Jack zu, rennt ab rund 300 an, schlägt (ATTACK1–3), trifft mit Art 3, posiert 161 Bilder.
+  - Taumeln am Feld −1000.
+  - Mit HH_AQ_HP=500: Blitz tötet → Die-Block (Gang zur Mitte, DIE) → Ereignis 0x1e → Wechsel nach S69_DN.
+- Regression 11/15/27: err=0.
+- **Offen:**
+  - Klänge (Bank 0x8c240144).
+  - API[171] reset_enemy (Rückkehr der Fahrer).
+  - Ob Script Message(−2, 30) im Port Modus 6 auslöst, ist ungeprüft.

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <math.h>
 #include <stdint.h>
 #include "aquadome_fight.h"
@@ -147,6 +148,10 @@ void aquadome_fight_api(int mode, int obj, int value)
         if (F.gidx < 0) { fprintf(stderr, "[aq] Modus 0: Objekt %d ist kein Gegner\n", obj); return; }
         F.active = 1; F.over = 0; F.glad = obj;
         asb_enemy_hp_set(F.gidx, asb_enemy_hp_max(F.gidx));   /* +0x10 = Profil +0x18 */
+        {   /* Pruefschalter HH_AQ_HP=<n>: Start-HP herabsetzen (Todesablauf testen) */
+            const char *e = getenv("HH_AQ_HP");
+            if (e && atof(e) > 0.0) asb_enemy_hp_set(F.gidx, (float)atof(e));
+        }
         gauge();
         F.d5c = F.d58[0] = F.d58[1] = F.d6c = F.d80 = F.d78 = F.d88 = 0;
         F.d54 = 0;
@@ -267,11 +272,9 @@ static void strike(GameObject *pl)
         if (!(hp > 0.0f)) {
             asb_enemy_post(F.gidx, 0x8u);           /* Died */
             F.over = 1;
-            F.dying = 1; F.die_ticks = 0;
-            asb_enemy_play_clip_like(F.gidx, "DIE");
+            F.dying = 1; F.die_ticks = 0;        /* (1678) DIE spielt der Profilblock "Die" */
         } else {
-            asb_enemy_post(F.gidx, 0x10000000u);    /* betaeubt */
-            asb_enemy_play_clip_like(F.gidx, "HIT");
+            asb_enemy_post(F.gidx, 0x10000000u);    /* Profilblock "Hit": Clip 8 */
         }
         fprintf(stderr, "[aq] Blitz trifft den Gladiator auf Feld %d: -%.0f -> %.0f HP\n", F.d70, dmg, hp);
     } else if (trace()) fprintf(stderr, "[aq] Blitz auf Feld %d (Gladiator in Zone %d)\n", F.d70, F.d74);
@@ -279,6 +282,26 @@ static void strike(GameObject *pl)
     if (g && dist2d(g->pos, panel) < 200.0f) { F.da0 = 0; asb_enemy_post(F.gidx, 0x400u); }
     else F.da0 = 1;
     (void)pl;
+}
+
+int aquadome_fight_stumble(const float gp[3], float fwd_x, float fwd_z)
+{
+    if (!fight_on() || F.gidx < 0 || F.d68 < 0 || F.d68 > 4) return 0;
+    const float *panel = k_panel[F.d68];
+    /* FUN_8c0a792c(Lage, Feld) + FUN_8c0114ac(., Vorwaerts) < 0 -> 9 */
+    float dx = gp[0] - panel[0], dz = gp[2] - panel[2];
+    int side = (dx * fwd_x + dz * fwd_z < 0.0f) ? 9 : 10;
+    float dmg = F.da0 ? 500.0f : 1000.0f;             /* 0x8c01bf88 / 0x8c01c024 */
+    if (!F.d8c) dmg *= 0.5f;
+    float hp = asb_enemy_hp_get(F.gidx) - dmg;
+    asb_enemy_hp_set(F.gidx, hp);
+    gauge();
+    if (!(hp > 0.0f)) {
+        asb_enemy_post(F.gidx, 0x8u);
+        F.over = 1; F.dying = 1; F.die_ticks = 0;
+    }
+    fprintf(stderr, "[aq] Gladiator taumelt am Feld %d: -%.0f -> %.0f HP\n", F.d68 + 2, dmg, hp);
+    return side;
 }
 
 /* FUN_8c01c694, je Logiktakt */
@@ -289,7 +312,15 @@ void aquadome_fight_tick(int ticks)
     for (int t = 0; t < ticks; t++) {
         if (!F.active) return;
         if (F.dying) {                              /* aiobj+0x11c == 15, Bild 135 */
-            if (++F.die_ticks == 135) {
+            /* (1678) erst zaehlen, wenn der DIE-Clip (Nr. 15) laeuft: der
+             * Profilblock "Die" geht vorher zur Feldmitte (Get_To 14942/-8746) */
+            GameObject *g = glad_obj();
+            int die_clip = g && g->anim && g->anim_clip >= 0 && g->anim_clip < g->anim->clip_count &&
+                           strcasecmp(g->anim->clips[g->anim_clip].name, "DIE") == 0;
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_AQ_DIE_OLD"); old = (e && e[0] == '1'); }
+            if (!die_clip && !old) { F.die_ticks = 0; }
+            else if (++F.die_ticks == 135) {
                 F.active = 0;
                 fprintf(stderr, "[aq] Gladiator besiegt: Ereignis 0x1e\n");
                 asb_dispatch_all(0x1e, (uint32_t)F.glad, 0);   /* FUN_8c0dc7e4(-2, 0x1e, glad, 0) */

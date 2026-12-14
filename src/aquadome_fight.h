@@ -17,5 +17,10 @@ void aquadome_fight_api(int mode, int obj, int value);   /* API[589] */
 void aquadome_fight_tick(int ticks);                      /* FUN_8c01c694 */
 void aquadome_fight_reset(void);                          /* Levelwechsel */
 int  aquadome_fight_active(void);
+/* (1678) Ziel 41 Gladiator_Stumble (FUN_8c01beac): 1000 HP, wenn er schon beim
+ * Einschlag am Feld stand (0x8c189da0 == 0), sonst 500; ohne volle Ladung die
+ * Haelfte.  Gibt die Seite zurueck: 9 = Feld vor ihm (STUMBLE_FORWARDS),
+ * 10 = dahinter; 0 = kein Kampf. */
+int  aquadome_fight_stumble(const float glad_pos[3], float fwd_x, float fwd_z);
 
 #endif

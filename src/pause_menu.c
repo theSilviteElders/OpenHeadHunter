@@ -702,6 +702,40 @@ static AOBModel *g_prev_model;     /* (845) _DAT_8c246074's model */
 static int g_item_state;          /* (836) DAT_8c14da60 */
 static int g_item_use_on;         /* (847) DAT_8c14da50: the item to use on an object */
 static int g_item_col;            /* DAT_8c14da5c */
+/* (1689) Das Rollen der Ringspalte beim Blaettern: DAT_8c14da68[Spalte]
+ * (Versatz) und DAT_8c14da70[Spalte] (Schritt).  Runter (FUN_8c083ab0(0))
+ * setzt -60/+10 (0x8c08972e/0x8c089738), hoch +60/-10 (0x8c089896/
+ * 0x8c0898a0); der Zeichner FUN_8c0854c0 (0x8c085794..) addiert je Bild
+ * den Schritt, bei 0 endet es, und gibt den Versatz FUN_8c0837f8 als
+ * y-Zugabe fuer jedes Ringsymbol (0x8c2460a4) und jede Sperrmarke
+ * (0x8c2460d0).  60 = ein Feld (y 33/-27/-87/-147).  HH_PM_RING_SLIDE_OLD=1
+ * = ohne. */
+static int g_ring_slide[2], g_ring_step[2];
+static int pm_ring_slide_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_RING_SLIDE_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static void pm_ring_slide_start(int col, int down)
+{
+    if (pm_ring_slide_old() || col < 0 || col > 1) return;
+    g_ring_slide[col] = down ? -60 : 60;
+    g_ring_step[col]  = down ? 10 : -10;
+}
+static void pm_ring_slide_tick(void)
+{
+    static float acc = 0.0f;             /* je DC-Bild (30 Hz), wie pm_item_draw */
+    acc += kmyGetDeltaTime() * 30.0f;
+    int st = (int)acc; if (st > 6) st = 6;
+    acc -= (float)(int)acc;
+    for (; st > 0; st--)
+        for (int c = 0; c < 2; c++)
+            if (g_ring_slide[c] != 0) {
+                g_ring_slide[c] += g_ring_step[c];
+                if (g_ring_slide[c] == 0) g_ring_step[c] = 0;
+            }
+}
 
 int  pause_menu_data_submode(void) { return g_data_sub; }
 void pause_menu_set_data_submode(int m)
@@ -1438,7 +1472,8 @@ static void pause_menu_draw(void)
          * Ortsfeld stehen im Original still. */
         ox = cx + (wx
                    + ((wtm || pm_twopage_old()) ? (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor) : 0.0f)) * sc;
-        oy = cy - k_widgets[i].pos[1] * sc;
+        oy = cy - (k_widgets[i].pos[1]
+                   + ((i >= 70 && i <= 85 && g_tab == PM_TAB_ITEM) ? (float)g_ring_slide[((i - 70) % 8) / 4] : 0.0f)) * sc;
 
         /* (1343) Die Senkrechte ist Mesh-z nur, weil die Wurzel der
          * meisten Menue-Meshes eine Achsvertauschung traegt (Zeile 1 der
@@ -3359,9 +3394,13 @@ void pause_menu_tick(float dt)
                  && menu_options_cursor() != c_opt)    pm_click(1);
         else if (g_tab == PM_TAB_ITEM && g_item_col != c_col) pm_click(0);
         else if (g_tab == PM_TAB_ITEM && c_ist == 0 && g_item_state == 0
-                 && inventory_ring_cursor(g_item_col) != c_ring) pm_click(1);
+                 && inventory_ring_cursor(g_item_col) != c_ring) {
+            pm_click(1);
+            pm_ring_slide_start(g_item_col, inventory_ring_cursor(g_item_col) > c_ring);
+        }
         else if (g_tab == PM_TAB_ITEM && c_ist == 1 && g_item_state == 1
                  && g_item_row != c_row)               pm_click(1);
+        pm_ring_slide_tick();
     }
     pm_map_keys();                              /* (1335) */
     if (g_item_use_on) {

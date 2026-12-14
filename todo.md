@@ -78793,3 +78793,18 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Menüklänge starten auf Ebene 4 und werden von der Menüpause nicht angehalten.
   - Selbsttest 0 Abweichungen. Regression 11/15/27: err=0.
 - **Offen:** Die ITEM-Gleitanimation beim Schritt (`da70 = ±10`, `da68`) fehlt weiter.
+
+## (1689) ITEM-Seite: Ringspalte rollt beim Blättern (DAT_8c14da68/da70)
+
+- **ROM:**
+  - Runter (`FUN_8c083ab0(0)`) setzt je Spalte `da68 = −60`, `da70 = +10` (0x8c08972e/0x8c089738); hoch `+60`/`−10` (0x8c089896/0x8c0898a0).
+  - Der Zeichner `FUN_8c0854c0` (0x8c085794..0x8c0857ca) addiert je Bild `da70` und nullt `da70` bei 0.
+  - Er gibt `da68` an die Platzierungshilfe `FUN_8c0837f8(w, dy)` (x = w.x + Anker, y = w.y + dy) für jedes Ringsymbol (`0x8c2460a4`) und jede Sperrmarke (`0x8c2460d0`). 60 = ein Feld (y 33/−27/−87/−147), also sechs Bilder für eine Feldhöhe.
+- **Port vorher:** Die Spalte sprang.
+- **Gebaut (`pause_menu.c`):**
+  - `g_ring_slide/g_ring_step[2]`, gestartet im Zustandsvergleich aus (1688), wenn sich der Ringcursor ändert (größerer Platz = runter).
+  - Takt je DC-Bild (30 Hz) einmal je Bild im Eingabeteil.
+  - y-Zugabe für Widgets 70..85 der Spalte; die Schere aus (1638) schneidet am Rahmen ab.
+  - `HH_PM_RING_SLIDE_OLD=1` = ohne.
+- **Gemessen (S52_FA, `HH_PM_GIVE`):** Runter gleitet Erste Hilfe nach oben aus dem Feld, Filofax von unten herein; hoch umgekehrt (`.claude/work/licht/ring_slide.png`).
+- **Nicht übernommen:** Den Rahmen `0x8c2460f0[Spalte]` bewegt das ROM nur, wenn `0x8c24605c` gesetzt ist; dessen Schreiber ist nicht gelesen.

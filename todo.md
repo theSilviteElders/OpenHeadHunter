@@ -78815,3 +78815,35 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Ursache:** Beim Öffnen löst `FUN_8c08a434` ein anliegendes Ziel ein und springt auf DATA/Objective (richtig, ROM). Der Port setzte danach nur die Reiter-Sonde erneut durch, nicht die Unterseiten-Sonde.
 - **Fix:** Die Unterseiten-Sonde wird ebenso erneut durchgesetzt. Betrifft nur Tests.
 - **Geprüft:** S52_FA (Ziel 17 BOMB_HUNT liegt an), `HH_PAUSEMENU_SUB=3` → Unterseite 3, Optionscursor bewegt sich.
+
+## (1691) Aquadome: die 13 Gladiatorklänge (Gruppe 48, *0x8c240144)
+
+- **ROM:**
+  - Lader 0x8c0767b4 legt 13 Klänge in Cache-Platz 48 (Strings 0x8c139d30..): 0 AQCry1, 1 AQGLACRY, 2 AQGLMOAN, 3 AQIMPACT, 4 AQGOAL, 5 AQBeem, 6 AQBeem2, 7/8 AQSWIPE1/2, 9–11 AQFOOT1–3, 12 AQCHEER2.
+  - `FUN_8c0d686c(G, n, 0, 1.0)` spielt ohne Ort; `FUN_8c0d6462(G, n, Lage, 1.0, 10000, 10000)` am Ort.
+  - Neun Literalstellen, alle zugeordnet:
+
+    | Auslöser | Stelle | Klang |
+    |---|---|---|
+    | Hieb, Schlagbild (FUN_8c0df444 nach FUN_8c0fb572) | 0x8c0df4ac..e0 | AQSWIPE1/2 zufällig am Gladiator + AQGLMOAN ohne Ort |
+    | Hieb trifft Jack (Rückruf 0x8c01ba04, Treffer-Zweig nach FUN_8c10e8b6) | 0x8c01ba98..bb18 | AQIMPACT sofort; AQGLACRY und AQCHEER2 über die Schlange nach int(0,5 + 30·G) = 30 Takten |
+    | Taumeln (FUN_8c01beac) | 0x8c01bf38 | AQGLMOAN nach 10 Takten |
+    | Blitz trifft, Gladiator lebt (Post 0x10000000) | 0x8c01caba | AQCry1 am Gladiator |
+    | Jeder Blitz, nach der Nähe-Prüfung (beide Zweige → 0x8c01cb5e) | 0x8c01cb7a/cba0 | AQBeem + AQBeem2 am Feld |
+    | DIE-Clip (aiobj+0x11c == 15), Bild aiobj+0x114 == 10 | 0x8c01c6c0 | AQGLMOAN |
+    | Gegnerschritt Klasse 3, Phase 0,1 / 0,6 | 0x8c0fc630 / 0x8c0fc884 | AQFOOT2–3 / AQFOOT1–3 ohne Ort; Klasse 4 bei 0,1 stumm |
+
+  - Schlange FUN_8c01cfb4: Ring aus 10 Sätzen ab 0x8c189dc4, Startbild = DAT_8c14a218 + Verzug. Der Kampftakt spielt je Takt höchstens einen fälligen Satz (0x8c01cf14..7a).
+  - AQGOAL (4) hat keinen Aufrufer im ROM.
+- **Port vorher:** Der Kampf war stumm. Gegnerschritte fehlten dem Gladiator ganz: `footsteps_tick_enemy` suchte Clipnamen mit `_WALK`/`_RUN`, die Gladiatorclips heißen `WALK`/`RUN`.
+- **Gebaut:**
+  - `aquadome_fight.c`: `aquadome_snd`/`_at`/`_queue`/`_glad_hits_hero`, Schlange im Kampftakt, Auslöser in `strike()`, `aquadome_fight_stumble`, DIE-Zählung. `HH_AQ_SND_OLD=1` = stumm, Spur `HH_AQ_SND_TRACE=1`.
+  - `asb_api.c`: Ziel 40 bekommt Hieb- und Trefferklänge.
+  - `footsteps.c`: `footsteps_tick_enemy(.., behaviour)` mit den Klassenzweigen 3/4. `HH_ENEMY_STEP_CLASS_OLD=1` = alt.
+- **Gemessen (SXX_AQ_MAIN, `--ahf-index 89 --discs 3`, HH_GOD):**
+  - 4000 Bilder: Schritte AQFOOT1–3, Hiebe AQSWIPE1/2 + Stöhnen, je Treffer AQIMPACT → Siegesschrei + Jubel, Strahlen beim Blitz; alle 13 Dateien gefunden.
+  - Mit `HH_AQ_GLAD_GOTO="200:15595:-9384"`:
+    - `HH_AQ_HP=5000`: Blitz trifft → AQCry1 + Strahlen.
+    - `HH_AQ_HP=500`: tödlich → Strahlen, Todesstöhnen in DIE-Bild 10, Ereignis 0x1e.
+  - Regression 11/15/27: err=0.
+- **Offen:** Ob die Schritte ohne Ort (Lautstärke 1,0) im Original wirklich arenaweit gleich laut sind, wäre mit Flycast zu hören.

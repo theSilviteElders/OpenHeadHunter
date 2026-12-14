@@ -46,7 +46,7 @@ int  footsteps_tick_hero(const struct GameObject *o, int moving, unsigned materi
  * `col_material` (the _col layer's) instead. */
 unsigned hero_ground_material(const struct GameObject *o, unsigned col_material);
 /* (1066) FUN_8c0fb6f0's steps for enemy `slot` (one phase per slot). */
-void footsteps_tick_enemy(int slot, const struct GameObject *o);
+void footsteps_tick_enemy(int slot, const struct GameObject *o, int behaviour);   /* (1691) Klasse aiobj+0x28 */
 
 /* Forget the stride (level change). */
 void footsteps_reset(void);

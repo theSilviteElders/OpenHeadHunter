@@ -8,6 +8,7 @@
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "dc_rng.h"
+#include "aquadome_fight.h"
 #include <math.h>
 #include <strings.h>
 #include <stdio.h>
@@ -261,8 +262,17 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
  * concrete everywhere.  The class branches (aiobj+0x28: 4 Adam1 silent at
  * 0.1, 3 the Gladiator's AQFOOT1..3 from group 0x30) only concern cd2
  * (SXX_AQ_MAIN, SXX_LAB_BOSSROOM) and are not built. */
-void footsteps_tick_enemy(int slot, const GameObject *o)
+void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
 {
+    /* (1691) Klassenzweige 0x8c0fc61e..0x8c0fc64a (Phase 0,1) und
+     * 0x8c0fc7b6/0x8c0fc884 (Phase 0,6): Klasse 4 (Adam 1) bei 0,1 stumm;
+     * Klasse 3 (Gladiator) FUN_8c0d686c(Gruppe 48, FUN_8c0b6cc4(10, 11))
+     * bei 0,1 und (9, 11) bei 0,6 -- AQFOOT1..3, ohne Ort, Lautstaerke 1.0.
+     * Die Gladiatorclips heissen WALK/RUN ohne Typvorsilbe.
+     * HH_ENEMY_STEP_CLASS_OLD=1 = alt (Gladiator ohne Schritte). */
+    static int cls_old = -1;
+    if (cls_old < 0) { const char *e = getenv("HH_ENEMY_STEP_CLASS_OLD"); cls_old = (e && e[0] == '1'); }
+    if (cls_old) behaviour = -1;
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_ENEMY_STEPS"); on = !(e && e[0] == '0'); }
     static float last_p[ENEMY_STEP_SLOTS]; static int last_clip[ENEMY_STEP_SLOTS], init = 0;
@@ -284,7 +294,8 @@ void footsteps_tick_enemy(int slot, const GameObject *o)
     }
     /* enemy gait clips carry their type prefix: FODDER_WALK, .._WALK_WEAPON,
      * .._RUN (the port picks them so, asb_api.c's enemy animation) */
-    if (!(strstr(c->name, "_WALK") || strstr(c->name, "_RUN") || strstr(c->name, "_STRAFE")) ||
+    int glad_gait = behaviour == 3 && (strncmp(c->name, "WALK", 4) == 0 || strncmp(c->name, "RUN", 3) == 0);
+    if (!(glad_gait || strstr(c->name, "_WALK") || strstr(c->name, "_RUN") || strstr(c->name, "_STRAFE")) ||
         c->frame_count < 2 || c->fps <= 0) {
         last_p[slot] = -1.0f; return;
     }
@@ -294,14 +305,19 @@ void footsteps_tick_enemy(int slot, const GameObject *o)
     if (o->anim_clip != last_clip[slot] || last_p[slot] < 0.0f) {
         last_clip[slot] = o->anim_clip; last_p[slot] = p; return;
     }
-    float lp = last_p[slot]; int step = 0;
+    float lp = last_p[slot]; int step = 0, which = -1;
     static const float k_at[2] = { 0.1f, 0.6f };
     for (int i = 0; i < 2; i++) {
         float t = k_at[i];
-        if (p >= lp ? (lp < t && t <= p) : (t > lp || t <= p)) step = 1;
+        if (p >= lp ? (lp < t && t <= p) : (t > lp || t <= p)) { step = 1; which = i; }
     }
     last_p[slot] = p;
     if (!step) return;
+    if (behaviour == 4 && which == 0) return;                /* Adam 1: 0x8c0fc61e */
+    if (behaviour == 3) {                                    /* Gladiator */
+        aquadome_snd(which == 0 ? dc_rand_range(10, 11) : dc_rand_range(9, 11));
+        return;
+    }
     float gain = (1.0f / (n - 1.0f)) * (30.0f * 120.0f / 212.5f) * 0.5f;
     if (gain > 1.0f) gain = 1.0f;
     static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };

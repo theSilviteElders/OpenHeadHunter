@@ -5,8 +5,7 @@
  * daneben lesen kann.
  *
  * Nicht nachgebaut, mit Grund:
- *   - die Klaenge (FUN_8c0d6462/FUN_8c0d686c aus der Bank 0x8c240144, die
- *     dieser Port nicht kennt) und die Klangschlange 0x8c147c2c/34;
+ *   - (1691) die Klaenge sind gebaut, siehe aquadome_snd();
  *   - FUN_8c05606c/FUN_8c056080/FUN_8c056610, die zweite Lichttabelle
  *     (Objekte Typ 1, +0x74) -- im Port gibt es nur die COLA-Baenke;
  *   - aiobj+0x8c (Modus 0: 0, Modus 6: 1,0) und 0x8c189da4/da8 (Wurfzustand
@@ -32,6 +31,72 @@
 #include "hud_radar.h"
 #include "projectile.h"
 #include "video_mode.h"
+#include "positional_audio.h"
+#include "dc_rng.h"
+
+/* (1691) Die Klanggruppe des Kampfes, Cache-Platz 48 (*0x8c240144), Lader
+ * 0x8c0767b4 -- 13 Klaenge in dieser Reihenfolge (Strings 0x8c139d30..).
+ * FUN_8c0d686c(G, n, 0, 1.0) spielt ohne Ort, FUN_8c0d6462(G, n, Lage,
+ * 1.0, 10000, 10000) am Ort.  HH_AQ_SND_OLD=1 = stumm, HH_AQ_SND_TRACE=1. */
+static const char *const k_aq_snd[13] = {
+    "Enemies\\Gladiator\\AQCry1",   "Enemies\\Gladiator\\AQGLACRY", "Enemies\\Gladiator\\AQGLMOAN",
+    "Enemies\\Gladiator\\AQIMPACT", "Enemies\\Gladiator\\AQGOAL",   "Enemies\\Gladiator\\AQBeem",
+    "Enemies\\Gladiator\\AQBeem2",  "Enemies\\Gladiator\\AQSWIPE1", "Enemies\\Gladiator\\AQSWIPE2",
+    "Enemies\\Gladiator\\AQFOOT1",  "Enemies\\Gladiator\\AQFOOT2",  "Enemies\\Gladiator\\AQFOOT3",
+    "Enemies\\Gladiator\\AQCHEER2",
+};
+static int aq_snd_off(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_AQ_SND_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static void aq_snd_log(int n, const char *how, int h)
+{
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_AQ_SND_TRACE") ? 1 : 0;
+    if (tr) fprintf(stderr, "[aq-klang] %d %s %s -> %s\n", n, k_aq_snd[n], how, h >= 0 ? "spielt" : "fehlt");
+}
+void aquadome_snd(int n)
+{
+    if (aq_snd_off() || n < 0 || n > 12) return;
+    int h = pos_audio_emitter_start(k_aq_snd[n], 0, 0, 0, 0, 0, 1.0f, 0, 0);
+    aq_snd_log(n, "ohne Ort", h);
+}
+void aquadome_snd_at(int n, const float p[3])
+{
+    if (aq_snd_off() || n < 0 || n > 12 || !p) return;
+    int h = pos_audio_emitter_start(k_aq_snd[n], p[0], p[1], p[2], 10000.0f, 10000.0f, 1.0f, 0, 1);
+    aq_snd_log(n, "am Ort", h);
+}
+/* FUN_8c01cfb4: Ring aus 10 Saetzen (0x8c189dc4, 0x14 Bytes), Startbild =
+ * DAT_8c14a218 + Verzug; der Kampftakt spielt je Takt hoechstens einen
+ * faelligen (0x8c01cf14..0x8c01cf7a). */
+static struct { int at, n; } g_aq_q[10];
+static int g_aq_qh, g_aq_qt, g_aq_qc, g_aq_clock;
+void aquadome_snd_queue(int delay, int n)
+{
+    if (aq_snd_off()) return;
+    g_aq_q[g_aq_qt].at = g_aq_clock + delay; g_aq_q[g_aq_qt].n = n;
+    g_aq_qt = (g_aq_qt + 1) % 10; g_aq_qc++;
+    if (g_aq_qc > 10) { g_aq_qc = 10; g_aq_qh = g_aq_qt; }
+}
+static void aq_snd_queue_tick(void)
+{
+    g_aq_clock++;
+    if (g_aq_qc > 0 && g_aq_clock >= g_aq_q[g_aq_qh].at) {
+        aquadome_snd(g_aq_q[g_aq_qh].n);
+        g_aq_qh = (g_aq_qh + 1) % 10; g_aq_qc--;
+    }
+}
+/* 0x8c01ba04, der Rueckruf des Hiebs (Ziel 40), Treffer-Zweig: AQIMPACT
+ * sofort, AQGLACRY und AQCHEER2 nach int(0,5 + 30 G) = 30 Takten. */
+void aquadome_snd_glad_hits_hero(void)
+{
+    aquadome_snd(3);
+    aquadome_snd_queue(30, 1);
+    aquadome_snd_queue(30, 12);
+}
 
 /* 0x8c147bf0: Feld der Zone 2..6 (x, y, z) */
 static const float k_panel[5][3] = {
@@ -127,6 +192,7 @@ static void restore_damage(void)
 
 void aquadome_fight_reset(void)
 {
+    g_aq_qh = g_aq_qt = g_aq_qc = 0;
     restore_damage();
     int bolt = F.bolt;
     memset(&F, 0, sizeof F);
@@ -275,12 +341,16 @@ static void strike(GameObject *pl)
             F.dying = 1; F.die_ticks = 0;        /* (1678) DIE spielt der Profilblock "Die" */
         } else {
             asb_enemy_post(F.gidx, 0x10000000u);    /* Profilblock "Hit": Clip 8 */
+            { GameObject *g0 = glad_obj();          /* (1691) 0x8c01caba: AQCry1 am Gladiator */
+              if (g0) aquadome_snd_at(0, g0->pos); }
         }
         fprintf(stderr, "[aq] Blitz trifft den Gladiator auf Feld %d: -%.0f -> %.0f HP\n", F.d70, dmg, hp);
     } else if (trace()) fprintf(stderr, "[aq] Blitz auf Feld %d (Gladiator in Zone %d)\n", F.d70, F.d74);
     GameObject *g = glad_obj();
     if (g && dist2d(g->pos, panel) < 200.0f) { F.da0 = 0; asb_enemy_post(F.gidx, 0x400u); }
     else F.da0 = 1;
+    aquadome_snd_at(5, panel);                       /* (1691) 0x8c01cb7a/0x8c01cba0 */
+    aquadome_snd_at(6, panel);
     (void)pl;
 }
 
@@ -300,6 +370,7 @@ int aquadome_fight_stumble(const float gp[3], float fwd_x, float fwd_z)
         asb_enemy_post(F.gidx, 0x8u);
         F.over = 1; F.dying = 1; F.die_ticks = 0;
     }
+    aquadome_snd_queue(10, 2);                       /* (1691) 0x8c01bf38: AQGLMOAN, int(0,5 + 10 G) */
     fprintf(stderr, "[aq] Gladiator taumelt am Feld %d: -%.0f -> %.0f HP\n", F.d68 + 2, dmg, hp);
     return side;
 }
@@ -311,6 +382,7 @@ void aquadome_fight_tick(int ticks)
     if (F.active) { F.zone_budget += ticks; if (F.zone_budget > 4) F.zone_budget = 4; }
     for (int t = 0; t < ticks; t++) {
         if (!F.active) return;
+        aq_snd_queue_tick();                         /* (1691) 0x8c01cf14 */
         if (F.dying) {                              /* aiobj+0x11c == 15, Bild 135 */
             /* (1678) erst zaehlen, wenn der DIE-Clip (Nr. 15) laeuft: der
              * Profilblock "Die" geht vorher zur Feldmitte (Get_To 14942/-8746) */
@@ -320,7 +392,8 @@ void aquadome_fight_tick(int ticks)
             static int old = -1;
             if (old < 0) { const char *e = getenv("HH_AQ_DIE_OLD"); old = (e && e[0] == '1'); }
             if (!die_clip && !old) { F.die_ticks = 0; }
-            else if (++F.die_ticks == 135) {
+            else if (++F.die_ticks == 10) aquadome_snd(2);   /* (1691) 0x8c01c6c0: aiobj+0x114 == 10 */
+            else if (F.die_ticks == 135) {
                 F.active = 0;
                 fprintf(stderr, "[aq] Gladiator besiegt: Ereignis 0x1e\n");
                 asb_dispatch_all(0x1e, (uint32_t)F.glad, 0);   /* FUN_8c0dc7e4(-2, 0x1e, glad, 0) */

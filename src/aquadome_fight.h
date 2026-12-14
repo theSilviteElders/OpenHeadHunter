@@ -21,6 +21,10 @@ int  aquadome_fight_active(void);
  * Einschlag am Feld stand (0x8c189da0 == 0), sonst 500; ohne volle Ladung die
  * Haelfte.  Gibt die Seite zurueck: 9 = Feld vor ihm (STUMBLE_FORWARDS),
  * 10 = dahinter; 0 = kein Kampf. */
+void aquadome_snd(int n);                                   /* (1691) FUN_8c0d686c, Gruppe 48 */
+void aquadome_snd_at(int n, const float p[3]);              /* (1691) FUN_8c0d6462 */
+void aquadome_snd_queue(int delay, int n);                  /* (1691) FUN_8c01cfb4 */
+void aquadome_snd_glad_hits_hero(void);                     /* (1691) 0x8c01ba04 */
 int  aquadome_fight_stumble(const float glad_pos[3], float fwd_x, float fwd_z);
 
 #endif

@@ -12396,6 +12396,10 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
             if (e->ov_frame >= e->gl_hitf || !e->ov_on) {
                 e->gl_state = 2;
                 int hit = 0;
+                /* (1691) FUN_8c0df444 0x8c0df4ac..0x8c0df4e0 im Schlagbild:
+                 * AQSWIPE1/2 (FUN_8c0b6cc4(7, 8)) am Gladiator, AQGLMOAN ohne Ort */
+                aquadome_snd_at(dc_rand_range(7, 8), o->pos);
+                aquadome_snd(2);
                 if (pl && !(e->dir.cond & 0x800u)) {
                     float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
                     float want = obj_yaw_for_direction(dx, dz);
@@ -12404,6 +12408,7 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
                         float from[3] = { pl->pos[0] - fx * 100.0f, pl->pos[1], pl->pos[2] - fz * 100.0f };
                         hero_hit_damage(pl, from, 16.67f, 3);
                         hit = 1;
+                        aquadome_snd_glad_hits_hero();   /* (1691) 0x8c01ba04 */
                     }
                 }
                 if (tr) fprintf(stderr, "[glad] Ziel 40: Hieb %s\n", hit ? "TRIFFT" : "daneben");
@@ -15754,7 +15759,7 @@ void asb_enemy_tick(void)
     /* (1066) FUN_8c0fb6f0's footsteps, per live enemy (footsteps.c) */
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         GameObject *so = asb_resolve_obj(g_enemy_spawns[i].object);
-        footsteps_tick_enemy(i, (so && !g_enemy_spawns[i].dead) ? so : NULL);
+        footsteps_tick_enemy(i, (so && !g_enemy_spawns[i].dead) ? so : NULL, g_enemy_spawns[i].behaviour);
     }
     /* (772) FUN_8c0582f4's head: DISABLE ALL ENEMIES (enemy_freeze.h).
      * The flag goes on/off on the EDGE, for the enemies alive then. */

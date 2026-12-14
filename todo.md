@@ -78384,3 +78384,19 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - **`--selftest`:** alt und neu bestanden, Ausgabe zeilengleich bis auf den Pfadpräfix, die Filmanzahl 26 → 53 und den Filmpfad. Gleich sind 10443 .AOB, 8808 .ADP, JACKHALFACTION mit 123 Animationen daneben und der gesetzten Pose sowie Klang und Film. `HH_INSTALL=0` ist byte-gleich zur Ausgabe vor der Änderung.
   - **Bilder** `--mode 1 --shot` (JACKHALFACTION, ANGELA, erstes Modell): Alt und neu weichen nur im Streifen y = 30..44 ab, der Kopfzeile mit dem Dateipfad. Geladen werden dieselben Texturen (27 bzw. 4).
 - **Damit liest nichts im Repo mehr aus `dump_v2/` oder `assets/`**, außer über `HH_INSTALL=0` oder ausdrückliche Pfadargumente.
+
+## (1671) `dump_v2/` und `assets/` gelöscht (Nutzerauftrag 2026-12-14)
+
+- **Vorher geprüft:**
+  - Alle 235 losen Dateien aus `dump_v2/cd{1,2}` liegen byte-gleich in `install/discN` bzw. `install/data` (MD5).
+  - Die Inhalte der 141 Archive wurden in (1664) byte-geprüft; die Installation aus den Disc-Abbildern in `all_images/` ist identisch (1666).
+  - `headhunter.cfg` hat leere `ahf_roots`/`asset_roots`, also ist der Installationsmodus aktiv. Kein Symlink zeigt in die Ordner.
+  - `assets/` enthielt darüber hinaus nur die 7 091 abgeleiteten `*_split`-Exporte und die nachträglich ersetzte `HIGHPOLY/.../BOKSIDE.PVR` (196 623 Byte; die Disc hat 18 448).
+- **Gelöscht:** `Headhunter/dump_v2` (1,8 GB) und `pc_port/assets` (669 MB).
+- **Gegenprobe danach:**
+  - Regression 11/15/27: err=0.
+  - refshots gegen `ref_inst_new`: 11/11 pixelgleich.
+  - `asset_debug --selftest` besteht.
+  - `make -C recomp bench`: 0 Abweichungen.
+  - `progress_bars` 48067/48067; `api_corpus_calls` läuft.
+- **`HH_INSTALL=0`** (alter Weg) findet jetzt keine Daten mehr. Der Port bricht dann mit der Installationsanleitung aus (1669) ab.

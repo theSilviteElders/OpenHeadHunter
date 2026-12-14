@@ -78526,3 +78526,12 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - API[171] reset_enemy (Rückkehr der Fahrer über Ereignis 0x18).
   - Gladiator-Verhalten (Ziele 38–41).
 - Regression 11/15/27: err=0.
+
+## (1675) Jacks Rückstoß bei schweren Treffern (hero_hit.c)
+
+- **ROM:** Zustand 12 (0x8c109294) spielt den Trefferclip mit derselben Abfolge wie die Rolle (Zustand 3, 0x8c107b94): FUN_8c07f258, dann FUN_8c07eb2c mit dem Wurzelpuffer &S[0x90], Bild +1 je Takt. Die POS2-Wurzelspur bewegt Jack also mit: EXPLOSION_FRONT +283,5 nach hinten über 101 Bilder, STUMBLE_BACKWARD +98.
+- **Gebaut:** `root_motion_step(X|Z)`, solange der schwere Clip läuft. Wände fängt der Körper-Sweep im Objekttakt ab (läuft danach). `HH_HIT_ROOT_MOTION=0` = alt.
+- **Sperre aus FUN_8c10e8b6 0x8c10ea0c..0x8c10ea84:** In Zustand 12 bekommt Art 2 keine neue Reaktion; Art 3 nur, wenn kein EXPLOSION-Clip (77/78) läuft. Der Schaden zählt trotzdem. Vorher startete jeder Treffer neu, und der Blitz (Art 2 je Takt) hielt Jack mit immer neuem STUMBLE fest. Die Zusatzbedingung ctx+0x188 != 0 ist nicht übertragen. `HH_HIT_RESTART_OLD=1` = alt.
+- **Gemessen (Aquadome, Mittelfeld):** Nach dem vollen Einschlag fliegt Jack von z −8746 nach −8462. Modus 4 löst die Feldsperre d88; 138 Nachtreffer werden übergangen.
+- Regression 11/15/27: err=0.
+- **Offen:** Rückstoß an einer Wand im Spiel ansehen (S48_HQ_2 Stoß/Granate).

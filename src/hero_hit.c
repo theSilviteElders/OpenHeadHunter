@@ -119,6 +119,8 @@ static void seq_step(void)
     }
 }
 
+static RootMotionState s_rm;      /* (1675) siehe hit_root_on() */
+static int s_rm_clip = -1;
 static float g_total = 0.0f;
 static int   g_prev_clip = -1;
 static float g_left = 0.0f;
@@ -132,6 +134,7 @@ void hero_hit_reset(void)
     g_total = 0.0f;
     g_prev_clip = -1;
     g_left = 0.0f;
+    s_rm_clip = -1;
 }
 
 static int find_clip(const struct GameObject *pl, const char *name)
@@ -144,6 +147,20 @@ static int find_clip(const struct GameObject *pl, const char *name)
 
 /* (977) DAT_8c15211c, API[265]: FUN_8c10e8b6's very first test
  * (0x8c10e8ca) -- set, every hit is kind 2 (the heavy reaction). */
+/* (1675) Zustand 12 (0x8c109294) spielt den schweren Trefferclip mit der
+ * Abfolge der Rolle (Zustand 3, 0x8c107b94): FUN_8c07f258, dann
+ * FUN_8c07eb2c(&S[0x4b4], &S[0x90] = Wurzelpuffer, Clip, Bild), Bild +1 je
+ * Takt (FUN_8c100b8c).  Die POS2-Wurzelspur bewegt Jack also mit:
+ * EXPLOSION_FRONT +283,5 nach hinten (101 Bilder), STUMBLE_BACKWARD +98.
+ * Der Port spielte den Clip auf der Stelle.  X/Z; die Hoehe macht der Boden.
+ * HH_HIT_ROOT_MOTION=0 = alt. */
+static int hit_root_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HIT_ROOT_MOTION"); on = !(e && e[0] == '0'); }
+    return on;
+}
+
 static int g_force_heavy;
 void hero_hit_force_heavy(int on) { g_force_heavy = on; }
 
@@ -174,6 +191,26 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
         from_front = (dx * fx + dz * fz) >= 0.0f;
     }
 
+    /* (1675) FUN_8c10e8b6 0x8c10ea0c..0x8c10ea84: waehrend Zustand 12 laeuft
+     * (hier: g_left > 0), bekommt Art 2 keine neue Reaktion, und Art 3 nur,
+     * wenn gerade gestolpert wird -- ein laufender EXPLOSION-Clip (77/78)
+     * bleibt.  Der Schaden ist da schon abgezogen.  Der Port startete jeden
+     * Treffer neu: der Blitz im Aquadome (Art 2 je Takt) hielt Jack mit
+     * immer neuem STUMBLE fest.  Die zusaetzliche Bedingung ctx+0x188 != 0
+     * ist nicht uebertragen.  HH_HIT_RESTART_OLD=1 = alt. */
+    {
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_HIT_RESTART_OLD"); old = (e && e[0] == '1'); }
+        if (!old && g_left > 0.0f && kind >= 2 && pl->anim && pl->anim_clip >= 0 && pl->anim_clip < pl->anim->clip_count) {
+            const char *cur = pl->anim->clips[pl->anim_clip].name;
+            int expl = cur && strncasecmp(cur, "EXPLOSION_", 10) == 0;
+            if (kind == 2 || expl) {
+                if (g_trace) fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, laufende Reaktion %s bleibt\n",
+                                     amount, g_total, kind, cur);
+                return kind;
+            }
+        }
+    }
     if (kind >= 2) {
         /* hit from the front throws him backwards and the other way round;
          * (1008) kind 3, the blast over 30 (0x8c06fcc0), is EXPLOSION_FRONT /
@@ -186,6 +223,8 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
             if (g_left <= 0.0f) g_prev_clip = pl->anim_clip;
             obj_blend_to_clip(pl, idx);
             pl->anim_once = 1;
+            root_motion_reset(&s_rm);
+            s_rm_clip = idx;
             const AoaClip *c = &pl->anim->clips[idx];
             g_left = (c->fps > 0) ? (float)c->frame_count / (float)c->fps : 0.6f;
             if (g_trace)
@@ -233,6 +272,14 @@ void hero_hit_tick(struct GameObject *pl, float dt)
         while (s_seq_acc >= 1.0f) { s_seq_acc -= 1.0f; seq_step(); }
     }
     if (g_left <= 0.0f || !pl) return;
+    if (hit_root_on() && s_rm_clip >= 0 && pl->anim_clip == s_rm_clip) {
+        int n = root_motion_step(pl, &s_rm, 0, RM_X | RM_Z);
+        if (g_trace && n > 0) {
+            static int said = 0;
+            if ((++said % 20) == 0)
+                fprintf(stderr, "[hero_hit] Wurzelbewegung: Jack bei (%.0f, %.0f)\n", pl->pos[0], pl->pos[2]);
+        }
+    }
     g_left -= dt;
     if (g_left > 0.0f) return;
     if (pl->anim && g_prev_clip >= 0 && g_prev_clip < pl->anim->clip_count) {
@@ -240,6 +287,7 @@ void hero_hit_tick(struct GameObject *pl, float dt)
         pl->anim_once = 0;
     }
     g_prev_clip = -1;
+    s_rm_clip = -1;
 }
 
 float hero_hit_damage(struct GameObject *pl, const float from[3], float amount, int kind)

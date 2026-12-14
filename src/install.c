@@ -2,6 +2,7 @@
  * Siehe install.h und docs/features.md. */
 #define _DEFAULT_SOURCE
 #include "install.h"
+#include "disc_image.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -191,13 +192,11 @@ static void put_data(const char *ziel, const char *rel, const unsigned char *b, 
 /* Kopf: "AHFF", u32 Version, u32 Anzahl, u32 Groesse der Namenstabelle; ab
  * 16 je Eintrag u32 Versatz, u32 Groesse, u32 0, Pfad mit Null, auf 4
  * ausgerichtet (wie tools/unpack_ahf.py). */
-static int install_ahf(const char *ziel, int disc, const char *ahf_path, const char *ahf_name, int *n_entries)
+static int install_ahf_buf(const char *ziel, int disc, const unsigned char *d, size_t n,
+                           const char *ahf_name, int *n_entries)
 {
-    size_t n = 0;
-    unsigned char *d = read_all(ahf_path, &n);
-    if (!d) { fprintf(stderr, "[install] '%s' nicht lesbar\n", ahf_path); return -1; }
     if (n < 16 || memcmp(d, "AHFF", 4) != 0) {
-        fprintf(stderr, "[install] '%s': kein AHFF-Kopf\n", ahf_path); free(d); return -1;
+        fprintf(stderr, "[install] '%s': kein AHFF-Kopf\n", ahf_name); return -1;
     }
     uint32_t ver, cnt;
     memcpy(&ver, d + 4, 4); memcpy(&cnt, d + 8, 4);
@@ -209,9 +208,9 @@ static int install_ahf(const char *ziel, int disc, const char *ahf_path, const c
     for (char *p = base; *p; p++) *p = (char)toupper((unsigned char)*p);
     char lst[INST_PATH];
     snprintf(lst, sizeof lst, "%s/archives/cd%d/%s.lst", ziel, disc, base);
-    if (mkdirs_for_file(lst) != 0) { free(d); return -1; }
+    if (mkdirs_for_file(lst) != 0) return -1;
     FILE *lf = fopen(lst, "w");
-    if (!lf) { free(d); return -1; }
+    if (!lf) return -1;
     fprintf(lf, "# AHF %s disc %d version %u entries %u\n# index size path (size -1 = Daten ausserhalb des Archivs)\n",
             ahf_name, disc, (unsigned)ver, (unsigned)cnt);
 
@@ -245,14 +244,42 @@ static int install_ahf(const char *ziel, int disc, const char *ahf_path, const c
         if (valid) put_data(ziel, rel, d + o, s, quelle);
     }
     fclose(lf);
-    free(d);
     *n_entries = (int)cnt;
     return 0;
+}
+
+static int install_ahf(const char *ziel, int disc, const char *ahf_path, const char *ahf_name, int *n_entries)
+{
+    size_t n = 0;
+    unsigned char *d = read_all(ahf_path, &n);
+    if (!d) { fprintf(stderr, "[install] '%s' nicht lesbar\n", ahf_path); return -1; }
+    int r = install_ahf_buf(ziel, disc, d, n, ahf_name, n_entries);
+    free(d);
+    return r;
 }
 
 /* ---- Disc-Ordner -------------------------------------------------------- */
 
 static int g_n_loose, g_n_root, g_n_ahf, g_n_entries;
+
+/* Eine lose Disc-Datei: Wurzel -> discN/, sonst data/.  sub = Disc-Pfad mit
+ * '/'; utf8 = 1, wenn der Name vom Dateisystem kommt (sonst ISO, ASCII). */
+static void put_loose(const char *ziel, int disc, const char *sub, const unsigned char *b, size_t n, int utf8)
+{
+    char np[INST_PATH];
+    if (norm_path_x(sub, np, sizeof np, utf8) != 0) { g_n_errors++; return; }
+    if (!strchr(np, '/')) {      /* Disc-Wurzel: je Disc verschieden (1ST_READ.BIN, IP.BIN) */
+        char out[INST_PATH];
+        snprintf(out, sizeof out, "%s/disc%d/%s", ziel, disc, np);
+        if (write_checked(out, b, n) != 0) g_n_errors++; else g_n_root++;
+    } else {
+        char q[INST_PATH];
+        snprintf(q, sizeof q, "cd%d lose", disc);
+        int before = g_n_files;
+        put_data(ziel, np, b, n, q);
+        if (g_n_files > before) g_n_loose++;
+    }
+}
 
 static void walk_loose(const char *ziel, int disc, const char *root, const char *rel)
 {
@@ -277,25 +304,20 @@ static void walk_loose(const char *ziel, int disc, const char *root, const char 
         size_t n = 0;
         unsigned char *b = read_all(full, &n);
         if (!b) { fprintf(stderr, "[install] '%s' nicht lesbar\n", full); g_n_errors++; continue; }
-        char np[INST_PATH];
-        if (norm_path_x(sub, np, sizeof np, 1) != 0) { free(b); g_n_errors++; continue; }
-        if (!rel[0]) {      /* Disc-Wurzel: je Disc verschieden (1ST_READ.BIN, IP.BIN) */
-            char out[INST_PATH];
-            snprintf(out, sizeof out, "%s/disc%d/%s", ziel, disc, np);
-            if (write_checked(out, b, n) != 0) g_n_errors++; else g_n_root++;
-        } else {
-            char q[INST_PATH];
-            snprintf(q, sizeof q, "cd%d lose", disc);
-            int before = g_n_files;
-            put_data(ziel, np, b, n, q);
-            if (g_n_files > before) g_n_loose++;
-        }
+        put_loose(ziel, disc, sub, b, n, 1);
         free(b);
     }
     closedir(dh);
 }
 
 /* "GD-ROM1/2" in IP.BIN +0x20.. */
+static int disc_number_buf(const unsigned char *b, size_t n, int fallback)
+{
+    for (size_t i = 0; i + 9 < n && i < 0x100; i++)
+        if (memcmp(b + i, "GD-ROM", 6) == 0 && isdigit(b[i + 6])) return b[i + 6] - '0';
+    return fallback;
+}
+
 static int disc_number(const char *root, int fallback)
 {
     char p[INST_PATH];
@@ -303,11 +325,66 @@ static int disc_number(const char *root, int fallback)
     size_t n = 0;
     unsigned char *b = read_all(p, &n);
     if (!b) return fallback;
-    int d = fallback;
-    for (size_t i = 0; i + 9 < n && i < 0x100; i++)
-        if (memcmp(b + i, "GD-ROM", 6) == 0 && isdigit(b[i + 6])) { d = b[i + 6] - '0'; break; }
+    int d = disc_number_buf(b, n, fallback);
     free(b);
     return d;
+}
+
+/* ---- Disc-Abbild (GDI, CUE/BIN, CHD) ------------------------------------ */
+
+static int is_ahf_in_ahfdata(const char *path, const char **name)
+{
+    const char *s = strchr(path, '/');
+    size_t l = strlen(path);
+    if (!s || strchr(s + 1, '/') || (size_t)(s - path) != 7 || strncasecmp(path, "AHFDATA", 7) != 0) return 0;
+    if (l < 5 || strcasecmp(path + l - 4, ".AHF") != 0) return 0;
+    *name = s + 1;
+    return 1;
+}
+
+static int install_image(const char *ziel, const char *image, int fallback_disc)
+{
+    DiscImage *di = disc_open(image);
+    if (!di) return -1;
+    unsigned char ip[32768];
+    if (disc_read_ip_bin(di, ip) != 0) { fprintf(stderr, "[install] IP.BIN nicht lesbar\n"); disc_close(di); return -1; }
+    int disc = disc_number_buf(ip, sizeof ip, fallback_disc);
+    fprintf(stderr, "[install] Disc %d aus Abbild '%s' (%s)\n", disc, image, disc_describe(di));
+    put_loose(ziel, disc, "IP.BIN", ip, sizeof ip, 0);       /* Sektoren 0..15, nicht im Dateisystem */
+
+    /* wie bei Ordnern: erst die Archive (Namen sortiert), dann alles andere */
+    for (int pass = 0; pass < 2; pass++) {
+        int nf = disc_file_count(di);
+        int *order = malloc(sizeof(int) * (nf ? nf : 1));
+        int k = 0;
+        for (int i = 0; i < nf; i++) {
+            const char *nm;
+            if (is_ahf_in_ahfdata(disc_file(di, i)->path, &nm) == (pass == 0)) order[k++] = i;
+        }
+        for (int a = 1; a < k; a++)          /* Einfuegesortierung nach Pfad */
+            for (int b = a; b > 0 && strcmp(disc_file(di, order[b - 1])->path, disc_file(di, order[b])->path) > 0; b--) {
+                int t = order[b]; order[b] = order[b - 1]; order[b - 1] = t;
+            }
+        for (int j = 0; j < k; j++) {
+            const DiscFile *f = disc_file(di, order[j]);
+            unsigned char *b = malloc(f->size ? f->size : 1);
+            if (!b || disc_read(di, f->lba, f->size, b) != 0) {
+                fprintf(stderr, "[install] %s: Lesefehler im Abbild\n", f->path); free(b); g_n_errors++; continue;
+            }
+            const char *nm;
+            if (pass == 0 && is_ahf_in_ahfdata(f->path, &nm)) {
+                int ne = 0;
+                if (install_ahf_buf(ziel, disc, b, f->size, nm, &ne) == 0) { g_n_ahf++; g_n_entries += ne; }
+                else g_n_errors++;
+            } else {
+                put_loose(ziel, disc, f->path, b, f->size, 0);
+            }
+            free(b);
+        }
+        free(order);
+    }
+    disc_close(di);
+    return 0;
 }
 
 static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
@@ -352,11 +429,13 @@ static int cmp_slot(const void *a, const void *b)
 
 static void write_manifest(const char *ziel, int n_src, char **src)
 {
+    /* Nur ein fehlerfreier Lauf schreibt install.txt (daran erkennt vfs.c
+     * die Installation); sonst bleibt eine vorhandene stehen. */
     char p[INST_PATH];
-    snprintf(p, sizeof p, "%s/install.txt", ziel);
+    snprintf(p, sizeof p, "%s/%s", ziel, (g_n_errors || g_n_conflicts) ? "install_fehler.txt" : "install.txt");
     FILE *f = fopen(p, "w");
     if (!f) { g_n_errors++; return; }
-    fprintf(f, "# Headhunter-Installation (Schritt 1: aus entpackten Disc-Ordnern)\n");
+    fprintf(f, "# Headhunter-Installation (aus Disc-Abbildern oder entpackten Disc-Ordnern)\n");
     for (int i = 0; i < n_src; i++) fprintf(f, "quelle %s\n", src[i]);
     fprintf(f, "archive %d\neintraege %d\ndateien %d\nbytes %zu\ndoppelungen %d\nlose %d\nwurzel %d\nverdeckt %d\nkonflikte %d\nfehler %d\n",
             g_n_ahf, g_n_entries, g_n_files, g_bytes, g_n_dups, g_n_loose, g_n_root, g_n_shadowed, g_n_conflicts, g_n_errors);
@@ -377,10 +456,18 @@ int install_run(int n_src, char **src, const char *ziel)
     tab_reset();
     g_n_loose = g_n_root = g_n_ahf = g_n_entries = 0;
     if (mkdirs(ziel) != 0) { fprintf(stderr, "[install] Ziel '%s' nicht anlegbar\n", ziel); return 2; }
+    /* CHD-Spuren (1,3 GB je Disc) neben dem Ziel entpacken statt in /tmp,
+     * das oft im Arbeitsspeicher liegt; ein gesetztes TMPDIR gilt weiter. */
+    if (!getenv("TMPDIR")) setenv("TMPDIR", ziel, 1);
     for (int i = 0; i < n_src; i++) {
-        int disc = disc_number(src[i], i + 1);
-        fprintf(stderr, "[install] Disc %d aus '%s'\n", disc, src[i]);
-        if (install_disc(ziel, src[i], disc) != 0) g_n_errors++;
+        struct stat st;
+        if (stat(src[i], &st) == 0 && S_ISDIR(st.st_mode)) {
+            int disc = disc_number(src[i], i + 1);
+            fprintf(stderr, "[install] Disc %d aus Ordner '%s'\n", disc, src[i]);
+            if (install_disc(ziel, src[i], disc) != 0) g_n_errors++;
+        } else if (install_image(ziel, src[i], i + 1) != 0) {
+            g_n_errors++;
+        }
     }
     write_manifest(ziel, n_src, src);
     fprintf(stderr, "[install] %d Archive, %d Eintraege -> %d Dateien in data/ (%.1f MB), %d Doppelungen, "
@@ -403,8 +490,10 @@ int install_main(int argc, char **argv)
         if (ns < 8) src[ns++] = argv[i];
     }
     if (!ns) {
-        fprintf(stderr, "Aufruf: headhunter --install <disc-ordner> [<disc-ordner>] [--install-dir <ziel>]\n"
-                        "  z. B. headhunter --install ../dump_v2/cd1 ../dump_v2/cd2\n");
+        fprintf(stderr, "Aufruf: headhunter --install <quelle> [<quelle>] [--install-dir <ziel>]\n"
+                        "  quelle = Disc-Abbild (.gdi, .cue, .chd ueber chdman) oder entpackter Disc-Ordner\n"
+                        "  z. B. headhunter --install \"Disc 1.gdi\" \"Disc 2.gdi\"\n"
+                        "       headhunter --install ../dump_v2/cd1 ../dump_v2/cd2\n");
         return 2;
     }
     return install_run(ns, src, ziel);

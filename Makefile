@@ -26,6 +26,7 @@ SRC_OBJS = \
     src/config.o \
     src/paths.o \
     src/install.o \
+    src/disc_image.o \
     src/vfs.o \
     src/game_init.o \
     src/game_main.o \

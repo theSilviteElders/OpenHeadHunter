@@ -78265,3 +78265,20 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
   - Ladezeit der Level: im Mittel etwa +7 % (7 Level, −15 % bis +17 %).
 - **Restrisiko:** Der virtuelle Baum liefert Ordnerinhalte in Listenreihenfolge, ext4 in Hash-Reihenfolge. Suchen mit Teilnamen-Rückfall („erster Treffer“) könnten bei mehreren Kandidaten anders wählen. In refshots und Regression war davon nichts zu sehen.
 - Regression 11/15/27: err=0. Alle Programme bauen; `asset_debug --selftest`: alle Proben bestanden.
+
+## (1666) Installationsverzeichnis, Schritt 3: Installation direkt aus Disc-Abbildern (GDI, CUE/BIN, CHD)
+
+- **Gebaut:** `src/disc_image.c`/`.h`, ohne neue Abhängigkeit.
+  - **GDI-Spurliste** (`nr lba typ sektorgröße datei versatz`, Namen in Anführungszeichen).
+  - **CUE:** `REM HIGH-DENSITY AREA` setzt die nächste Datei auf LBA 45000 (Redump-Schreibweise), eine Spur je Datei.
+  - **Sektoren:** 2352 Byte (Mode 1 Nutzdaten ab +16, Mode 2 Form 1 ab +24) oder 2048 Byte.
+  - **ISO 9660:** Primärdeskriptor bei Spurbeginn + 16. Die LBAs im Dateisystem sind **absolut** (Headhunter-Wurzel bei LBA 45020). Leere Satzlängen springen zum nächsten Sektor, `;1` wird abgeschnitten.
+  - **`IP.BIN`** steht nicht im Dateisystem, sondern ist Sektor 0–15 der Spur 3 (32 KiB, gleich `dump_v2/cd1/IP.BIN`).
+  - **CHD:** `chdman extractcd` erzeugt ein temporäres GDI im Zielordner (`/tmp` ist hier ein tmpfs, 1,3 GB je Disc). Mit `TMPDIR` lässt sich der Ort ändern; nach dem Lesen wird der temporäre Ordner gelöscht.
+- **`install.c`:** Eine Quelle ist jetzt entweder ein Ordner oder ein Abbild. Archive werden aus einem Puffer installiert (`install_ahf_buf`), lose Dateien über `put_loose`; die Reihenfolge ist wie bei Ordnern, erst die Archive sortiert, dann alles andere.
+- **Fehler aus Schritt 1 behoben:** Ein fehlgeschlagener Lauf schreibt `install_fehler.txt` statt `install.txt`. Vorher hatte mein Fehlerfall-Test `--install /gibtsnicht` die `install/install.txt` der echten Installation mit lauter Nullen überschrieben; die Daten blieben unberührt. `install/` ist neu erzeugt.
+- **Messung:** Installation aus GDI, aus CUE und aus CHD (mit `chdman createcd` aus den GDI erzeugt) jeweils für beide Discs, verglichen mit der Installation aus `dump_v2`:
+  - `install.txt` ist ohne die `quelle`-Zeilen in jeder Zeile gleich, einschließlich Prüfsummen und Herkunftsspalte.
+  - `data/`, `archives/`, `disc1/`, `disc2/` und `shadowed/` sind laut `diff -r` byte-gleich.
+  - Dauer: GDI/CUE etwa 4 s, CHD etwa 65 s (Entpacken durch chdman).
+- **Folge:** `dump_v2/` wird für die Installation nicht mehr gebraucht. `asset_debug` und die Python-Werkzeuge lesen aber noch daraus.

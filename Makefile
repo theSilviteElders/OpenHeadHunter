@@ -25,6 +25,7 @@ SRC_OBJS = \
     src/main.o \
     src/config.o \
     src/paths.o \
+    src/install.o \
     src/game_init.o \
     src/game_main.o \
     src/game_state.o \

@@ -67,3 +67,6 @@ docs/headhunter_strings.csv
 
 # Vergleichsbilder (Flycast gegen Port) zum Abgleich: bleiben lokal
 /todos/
+
+# Installationsverzeichnis (headhunter --install): Spieldaten, gehoeren nie ins Repo
+/install/

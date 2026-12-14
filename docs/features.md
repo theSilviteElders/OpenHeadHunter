@@ -49,8 +49,16 @@ install/
   install.txt            Quellen, Zählerstände, Prüfsummen
 ```
 
+**Regeln aus Schritt 1** (gebaut 2026-12-14, todo (1664)):
+- **Lose Disc-Datei schlägt Archiveintrag.** Einziger Fall: `HEADHUNTER\LOCALE\DATABASE_CAPTIONS.CSV` und `STRING_COLLECTION.CSV` liegen lose auf beiden Discs und in `HEADHUNTER.AHF`, mit verschiedenem Text. Das ROM liest nur die Disc-Fassung (`FUN_8c07b3b8` setzt `_DAT_8c147b6c` = 0, `FUN_8c0a1ff8` geht dann über `gdFs`). Die Archivfassungen liegen unverändert unter `install/shadowed/cdN/HEADHUNTER.AHF/…`.
+- **Namen:** ASCII-Buchstaben groß, Trenner `/`, Latin-1-Bytes als UTF-8 (einziger Fall: `TEXTURE/LAB/FOAJé_FAKE_2D.PVR`). Die `.lst` führen den Originalnamen in Originalschreibweise (UTF-8).
+- **7 Archiveinträge haben Größe 0:** Sie werden als leere Dateien installiert.
+- **Quelle muss das Disc-Layout haben:** `dump_v2/cdN` ja. `dump/cdN/data` nein, dort ist `HEADHUNTER/` plattgedrückt (`LOCALE/` statt `HEADHUNTER/LOCALE/`) und `IP.BIN` fehlt; das ROM verlangt aber `Headhunter\Texture\Icons\…`.
+- **Größe:** `data/` 1,5 GB, davon 191 MB Archivinhalte; der Rest sind Videos (`MOVIES/`, 476 MB je Disc) und Sprachströme (`STREAMS/`).
+- **Disc 1 und 2:** `1ST_READ.BIN`, `IP.BIN` und `AUDIO64.DRV` liegen trotzdem je Disc getrennt in `discN/`; heute sind beide Fassungen gleich.
+
 **Schritte:**
-1. Installer aus entpackten Disc-Ordnern (`dump_v2/cd1`, `cd2`): `data/`, `discN/`, `archives/`, Prüfsummen, Konfliktprüfung. Aufruf `./headhunter --install <disc-ordner> [<disc-ordner>] [--install-dir <ziel>]`.
+1. Installer aus entpackten Disc-Ordnern (`dump_v2/cd1`, `cd2`): `data/`, `discN/`, `archives/`, Prüfsummen, Konfliktprüfung. Aufruf `./headhunter --install <disc-ordner> [<disc-ordner>] [--install-dir <ziel>]`. **ERLEDIGT (1664).**
 2. Port liest aus `install/`: Archivsuche über die Inhaltslisten aus `data/`, `mods/` davor; alte Pfade als Rückfall. Prüfen: Regression + refshots pixelgleich.
 3. Abbildleser: GDI, dann CUE/BIN, dann CHD (libchdr optional, Make-Schalter).
 4. Mod-Liste in `headhunter.cfg` (Reihenfolge, an/aus).

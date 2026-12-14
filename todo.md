@@ -78227,3 +78227,24 @@ Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
   - neu: (39, 38, 42), (220, 137, 99), (25, 24, 23).
   - Die Glanzlichter liegen jetzt 7 % über statt 15 % unter dem Original. Damit ist die Restabweichung aus (1658) Nachtrag weitgehend erklärt. Heller statt dunkler wird es, weil die Lichtmischung mehrere Lichter gegeneinander gewichtet; die graue zweite Sonne zog die Farbe herunter.
 - Regression 11/15/27: err=0.
+
+## (1664) Installationsverzeichnis, Schritt 1: `headhunter --install` aus entpackten Disc-Ordnern
+
+- **Wunsch des Nutzers** (2026-12-14): Spieldaten lokal in einem Installationsverzeichnis, damit Mods funktionieren. Plan und Regeln in `docs/features.md`.
+- **Gebaut:** `src/install.c`/`install.h`; `main.c` fängt `--install` vor der Konfig-Suite ab (kein Fenster).
+  - `./headhunter --install ../dump_v2/cd1 ../dump_v2/cd2` erzeugt `install/`:
+    - `data/` mit jedem Archiveintrag einmal und den losen Disc-Dateien;
+    - `discN/` mit den Dateien im Disc-Wurzelverzeichnis;
+    - `archives/cdN/*.lst` mit den Archiveinträgen in Originalreihenfolge;
+    - `shadowed/` und `install.txt`.
+  - Jede Datei wird nach dem Schreiben zurückgelesen und verglichen.
+  - Die Disc-Nummer stammt aus `IP.BIN` („GD-ROM1/2“).
+  - `install/` steht in `.gitignore`.
+- **Ergebnis:**
+  - 141 Archive, 48 067 Einträge → 11 116 Dateien (37 176 Doppelungen).
+  - 185 lose Dateien, 6 Wurzeldateien.
+  - 4 verdeckte Archivfassungen, 0 Konflikte, 0 Fehler.
+  - Laufzeit etwa 4 s.
+- **Unabhängige Gegenprobe** (Python, liest die AHF selbst): alle 48 302 Dateien byte-gleich, `.lst` ohne Abweichung. Ein zweiter Lauf ergibt eine identische `install.txt`.
+- **Befund für Schritt 2:** Der Port liest die Sprachtabellen zuerst aus dem Archiv (`locale.c` „Archive first, then disk“, `document_screen.c:370` `locale_load_from_ahf("DATABASE_CAPTIONS")`). Das ROM nimmt nur die lose Disc-Datei (`FUN_8c07b3b8` mit `_DAT_8c147b6c` = 0). Bei `DATABASE_CAPTIONS`/`STRING_COLLECTION` liest der Port damit die tote Archivfassung mit anderem Text. Mit dem Installationsverzeichnis erledigt sich das von selbst, weil `data/` die Disc-Fassung enthält.
+- Regression 11/15/27: err=0.

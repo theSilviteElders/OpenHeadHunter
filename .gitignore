@@ -70,3 +70,6 @@ docs/headhunter_strings.csv
 
 # Installationsverzeichnis (headhunter --install): Spieldaten, gehoeren nie ins Repo
 /install/
+
+# Disc-Abbilder des Nutzers (Quelle fuer headhunter --install), nie ins Repo
+/all_images/

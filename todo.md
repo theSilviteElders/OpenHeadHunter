@@ -78646,3 +78646,26 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - `\n` in 22 englischen und 44 deutschen Texten wandelt `ui_text` schon um.
   - Regression 11/15/27: err=0.
 - **Offen:** Deutsche Texte im Spiel ansehen (language=1); Meldungsfenster-Breite bei längeren deutschen Texten.
+
+## (1683) Pausenmenü-Steuerung wie im Original: Trigger = Reiter, Steuerkreuz = Unterseite
+
+- **Nutzer:** Linker und rechter Trigger wechseln den Reiter (MAP/VM/ITEM/STAT), das Steuerkreuz die Unterseite (Datenbank, Ziel, Speichern, Optionen).
+- **ROM:**
+  - Pausenbelegung FUN_8c08dce8 Fall 2: Taste 0 → 0x79, Taste 1 → 0x78. FUN_8c09155c listet die Gerätecodes: 0x64–0x6b Knöpfe, 0x78/0x79 die zwei analogen Trigger, 0x82–0x85 Stick, 0x8c–0x8f Steuerkreuz. Taste 1 ist im Spiel Ducken = L-Trigger, also 0x78 = L.
+  - Menütakt 0x8c08826c (Taste 1): Reiter 0x8c14b730 − 1, unter 0 → 3. 0x8c0883ca (Taste 0): + 1 mit Umlauf.
+  - DATA-Reiter 0x8c088a4a..0x8c088bf0: Kreuz rechts (Taste 12) oder Stick > 0,95 → Unterseite `DAT_8c14da20` + 1 (4 → 0); links (Taste 11) → − 1 (−1 → 3); Cursor `da48` = 0. In der Speichern-Abfrage (`da9c`) wählen links/rechts Save/Cancel (`daa8`).
+  - Haltewiederholung FUN_8c0881d0 + 0x8c08822a: Wartezeit `7 − n`, n zählt je Wiederholung bis 3, Loslassen setzt n = 0.
+- **Port vorher:** Steuerkreuz links/rechts wechselte den Reiter ohne Umlauf, gleichzeitig mit dem Kartenschieben im MAP-Reiter. Die Unterseiten gingen nur über die Port-Tasten `[ ]`. Der Kommentar „Auswahl nicht gefunden“ ist widerrufen.
+- **Gebaut (`pause_menu.c`):**
+  - `pm_tab_keys`: L-Trigger/`,` zurück, R-Trigger/`.` vor, mit Umlauf und Haltewiederholung `pm_hold_repeat`.
+  - `pm_cross_lr`: Kreuz, Pfeiltasten oder Stick > 0,95 für die DATA-Unterseiten und die ITEM-Spalte.
+  - `HH_PM_DPAD_TABS=1` = alt; Spur `HH_PM_NAV_TRACE=1`.
+- **Gemessen** (S52_FA, `HH_KEYS`):
+  - `.` ab DATA → ITEM; gehalten → STAT, dann MAP (Umlauf).
+  - Rechts: Unterseite 1 → 2 → 3 → 0; links 0 → 3.
+  - Rechts gehalten: Wiederholung nach 7/6/5/4/4 Bildern.
+- Regression 11/15/27: err=0.
+- **Nicht testbar über `HH_KEYS`:** das Komma (es ist dort das Trennzeichen). Der Rückwärtsweg der Reiter ist derselbe Code wie vorwärts.
+- **Offen:**
+  - Wiederholung während des Reiterschiebens: Der Port verwirft einen Schritt, solange der Anker läuft. Das ROM-Verhalten (b744) ist ungeprüft.
+  - Kreuz hoch/runter auf den Unterseiten (Listencursor) ist im ROM vorhanden (Tasten 13/14), im Port noch über `\`.

@@ -2059,27 +2059,79 @@ static void pm_map_keys(void)
     }
 }
 
+/* (1683) Haltewiederholung des Menues, FUN_8c0881d0 + 0x8c08822a..: eine
+ * Taste wirkt beim Druck sofort, dann erst nach 7 Bildern wieder, jede
+ * weitere Wiederholung ein Bild schneller (7 - n, n bis 3 = 4 Bilder);
+ * Loslassen setzt n zurueck.  Je Taste ein eigener Zaehler. */
+typedef struct { int held, wait, n; } PmRepeat;
+static int pm_hold_repeat(PmRepeat *r, int down)
+{
+    if (!down) { r->held = 0; r->n = 0; return 0; }
+    if (!r->held) { r->held = 1; r->wait = 7; r->n = 0; return 1; }
+    if (--r->wait > 0) return 0;
+    if (r->n < 3) r->n++;
+    r->wait = 7 - r->n;
+    return 1;
+}
+static int pm_dpad_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_DPAD_TABS"); v = (e && e[0] == '1'); }
+    return v;
+}
+
+/* (1683) Reiterwechsel ueber die TRIGGER: Pausenbelegung FUN_8c08dce8 Fall 2
+ * legt Taste 1 auf 0x78 (L, im Spiel Ducken) und Taste 0 auf 0x79 (R); der
+ * Menuetakt 0x8c08826c (Taste 1) zaehlt den Reiter 0x8c14b730 herunter,
+ * 0x8c0883ca (Taste 0) hinauf, beide mit Umlauf (0 <-> 3).  Das
+ * Steuerkreuz gehoert dem Reiterinhalt (MAP schiebt, DATA blaettert die
+ * Unterseiten, ITEM waehlt die Spalte).  `,` / `.` bleiben als Tastatur.
+ * HH_PM_DPAD_TABS=1 = alt (Kreuz links/rechts wechselt den Reiter, ohne Umlauf). */
 static void pm_tab_keys(void)
 {
-    int left  = (g_input.keys[SDL_SCANCODE_COMMA] != 0)
-             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT)) != 0;
-    int right = (g_input.keys[SDL_SCANCODE_PERIOD] != 0)
-             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0;
-    int down  = left || right;
-    int edge  = down && !g_tabkey_prev;
-    g_tabkey_prev = down;
-    if (!edge || g_anchor != 0.0f || g_disc_end) return;   /* (1395) 0x8c088278 */
-    if (left  && g_tab > 0)                pause_menu_set_tab((PmTab)(g_tab - 1));
-    if (right && g_tab < PM_TAB_COUNT - 1) pause_menu_set_tab((PmTab)(g_tab + 1));
+    if (pm_dpad_old()) {
+        int left  = (g_input.keys[SDL_SCANCODE_COMMA] != 0)
+                 || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT)) != 0;
+        int right = (g_input.keys[SDL_SCANCODE_PERIOD] != 0)
+                 || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0;
+        int down  = left || right;
+        int edge  = down && !g_tabkey_prev;
+        g_tabkey_prev = down;
+        if (!edge || g_anchor != 0.0f || g_disc_end) return;   /* (1395) 0x8c088278 */
+        if (left  && g_tab > 0)                pause_menu_set_tab((PmTab)(g_tab - 1));
+        if (right && g_tab < PM_TAB_COUNT - 1) pause_menu_set_tab((PmTab)(g_tab + 1));
+        return;
+    }
+    static PmRepeat rl, rr;
+    int left  = g_input.keys[SDL_SCANCODE_COMMA]  || g_input.gp_trigger_l >= 0.5f;
+    int right = g_input.keys[SDL_SCANCODE_PERIOD] || g_input.gp_trigger_r >= 0.5f;
+    int fl = pm_hold_repeat(&rl, left), fr = pm_hold_repeat(&rr, right);
+    if (g_anchor != 0.0f || g_disc_end) return;            /* (1395) 0x8c088278 */
+    if (fl) pause_menu_set_tab((PmTab)((g_tab + PM_TAB_COUNT - 1) % PM_TAB_COUNT));
+    else if (fr) pause_menu_set_tab((PmTab)((g_tab + 1) % PM_TAB_COUNT));
+    if ((fl || fr) && getenv("HH_PM_NAV_TRACE"))
+        fprintf(stderr, "[pause-nav] Bild %u: Reiter -> %d\n", (unsigned)kmyGetFrameCount(), (int)g_tab);
+}
+
+/* (1683) Steuerkreuz links/rechts (Tasten 11/12 = 0x8e/0x8f) oder der Stick
+ * ueber 0,95 (Achsen 7/8), mit Haltewiederholung -- fuer DATA und ITEM. */
+static void pm_cross_lr(int *fl, int *fr)
+{
+    static PmRepeat rl, rr;
+    int l = g_input.keys[SDL_SCANCODE_LEFT]  || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT))
+         || g_input.gp_left_x < -0.95f;
+    int r = g_input.keys[SDL_SCANCODE_RIGHT] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT))
+         || g_input.gp_left_x >  0.95f;
+    *fl = pm_hold_repeat(&rl, l);
+    *fr = pm_hold_repeat(&rr, r);
+    if (pm_dpad_old()) *fl = *fr = 0;
 }
 
 /* Die Unterseiten des DATA-Reiters, und der Cursor der Optionsseite.
  *
- * Das ROM wechselt die Unterseite EREIGNISGETRIEBEN (neues Dokument, neues
- * Ziel, Speichern) -- eine Auswahl unter den vier Kopfzeilen habe ich
- * nicht gefunden, und ich erfinde sie nicht. Die vier Tasten hier sind
- * ausdruecklich eine Bequemlichkeit dieses Ports zum Ansehen, kein
- * nachgebauter Mechanismus:
+ * (1683) KORREKTUR: Die Auswahl gibt es doch -- Steuerkreuz links/rechts
+ * (0x8c088a4a..0x8c088bf0, siehe pm_cross_lr), im Port jetzt gebaut. Die
+ * vier Tasten hier bleiben als Tastaturbequemlichkeit des Ports:
  *
  *     [  ]   Unterseite zurueck / vor
  *     \      Cursor der Optionsseite eine Zeile weiter (umlaufend)
@@ -3004,6 +3056,23 @@ static void pm_data_keys(void)
             c += 2; if (*c == ',') c++;
         }
     }
+    int cl = 0, cr = 0;
+    pm_cross_lr(&cl, &cr);
+    if (g_tab == PM_TAB_DATA && g_anchor == 0.0f && (cl || cr)) {
+        /* (1683) 0x8c088a4a..0x8c088bf0: in der Speichern-Abfrage (da9c)
+         * waehlen links/rechts Save (0) / Cancel (1), sonst blaettert das
+         * Kreuz die Unterseite DAT_8c14da20 mit Umlauf (3 -> 0, 0 -> 3)
+         * und setzt den Cursor DAT_8c14da48 auf 0. */
+        if (g_data_sub == PM_DATA_SAVE && g_save_prompt) {
+            g_save_choice = cr ? 1 : 0;
+        } else if (!g_disc_end) {
+            int n = cr ? (g_data_sub + 1) % PM_DATA_COUNT : (g_data_sub + PM_DATA_COUNT - 1) % PM_DATA_COUNT;
+            pause_menu_set_data_submode(n);
+            g_save_cur = 0;
+        }
+        if (getenv("HH_PM_NAV_TRACE"))
+            fprintf(stderr, "[pause-nav] Bild %u: Unterseite %d, Wahl %d\n", (unsigned)kmyGetFrameCount(), g_data_sub, g_save_choice);
+    }
     if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
         if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt) && !g_disc_end)
             pause_menu_set_data_submode(g_data_sub - 1);
@@ -3021,7 +3090,8 @@ static void pm_data_keys(void)
         }
     }
     if (g_tab == PM_TAB_ITEM && g_anchor == 0.0f)
-        pm_item_keys(now[0] && !g_subkey_prev[0], now[1] && !g_subkey_prev[1],
+        pm_item_keys((now[0] && !g_subkey_prev[0]) || (cl && g_item_state != 1),
+                     (now[1] && !g_subkey_prev[1]) || cr,
                      now[2] && !g_subkey_prev[2], now[3] && !g_subkey_prev[3]);
     for (i = 0; i < 4; i++) g_subkey_prev[i] = now[i];
 }

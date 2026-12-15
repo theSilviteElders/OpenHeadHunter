@@ -19,9 +19,21 @@
 #include "hero_target.h"
 #include "hero_weapon.h"
 #include "hero_aim_pose.h"
+#include "hero_wall.h"
 
 /* (792) ctx+0x290 != 0 -> ctx+0x240, the yaw to the locked object
  * (hero_turn.h); hero_target.c keeps the lock */
+
+/* (1715) 0x8c106f10..0x8c106f24 is the only way into the turn block
+ * (0x8c107064), and it needs ctx+0x328 == 0: with wall contact he never
+ * turns to the target, he keeps his back to the wall.
+ * HH_WALL_LOCK_TURN_OLD=1 = old: the trigger turned him to the wall. */
+static int hero_wall_holds_yaw(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WALL_LOCK_TURN_OLD"); old = (e && e[0] == '1'); }
+    return !old && hero_wall_contact() > 0.0f;
+}
 
 static float lock_yaw;
 static int hero_lock_yaw(const GameObject *pl, float *out)
@@ -33,6 +45,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_LOCK_TURN_OLD"); old = (e && e[0] == '1'); }
     if (!old && (!(hero_run_factor() > 0.1f) || hero_target_x_held())) return 0;
+    if (hero_wall_holds_yaw()) return 0;
     int o = hero_target_locked();
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && o >= 0 && o < mgr->count) ? mgr->slots[o] : NULL;
@@ -3180,7 +3193,9 @@ static int level_scene_update(float dt)
                 if (!moving && (bto || !bike_active()))
                     player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f,
                                                     hero_lock_yaw(player, &lock_yaw), lock_yaw,
-                                                    hero_run_factor(), dt * 30.0f);
+                                                    /* (1715) 0x8c10703a: on the wall the target IS his
+                                                     * yaw; run > 0.1 would keep the old stick direction */
+                                                    hero_wall_holds_yaw() ? 0.0f : hero_run_factor(), dt * 30.0f);
                 /* (718) the steer value now exists: it leans the head into
                  * the turn (ctx+0xe0 / ctx+0xe8 on the DC) */
                 float steer = hero_turn_steer();

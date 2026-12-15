@@ -79150,4 +79150,15 @@ Offener Punkt aus Sewers: In der Deckung lag ein roter Marker auf Jacks Schulter
 
 **Gemessen:** Sewers an der Ecke: Marker weg, alter Schalter zeigt ihn auf der Schulter. Laden (Katalog 22): am Boden nur noch der obere Pfeil, wie im Original. Regression 11/15/27: err=0.
 
-**Offen:** Hält man in der Deckung den Abzug, ohne herauszutreten, dreht sich Jack mit dem Gesicht zur Wand. Im Original steht er mit dem Rücken daran.
+Jacks falsche Drehung in der Deckung, die dabei auffiel: siehe (1715).
+
+## (1715) Abzug in der Deckung: Jack bleibt mit dem Rücken an der Wand
+
+Hielt man in der Deckung den Abzug, ohne herauszutreten, drehte sich Jack mit dem Gesicht zur Wand.
+
+- **ROM:** In den Drehblock (0x8c107064) führt nur ein Sprung, 0x8c106f24, und nur bei `ctx+0x328` == 0. Mit Wandkontakt dreht Jack sich also nie zum Ziel.
+- **Auch das alte Laufziel ruht:** 0x8c10703a setzt die Zielgier an der Wand auf die eigene.
+
+**Schalter:** `HH_WALL_LOCK_TURN_OLD=1` = alt.
+
+**Gemessen:** Sewers an der Ecke, Abzug beim Anlehnen und erst danach gehalten: beide Male Rücken an der Wand, wie `sewer.webm` 1:32. Alter Schalter: Gesicht zur Wand. Regression 11/15/27: err=0.

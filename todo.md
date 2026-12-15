@@ -79067,3 +79067,10 @@ Schalter: `HH_CAM_FOV80=1` = alt. Regression 11/15/27: err=0.
 **Nebenbei belegt, offen seit (1701):** Alarm 2 zeigt das gelbe DANGER und gelbe Gegnerpfeile, wie im Video bei 1:53.
 
 Regression 11/15/27: err=0.
+
+## (1709) Höhenwinkel der erhobenen Waffe: ab Waffenhöhe statt ab Füße + 80
+
+- **ROM** (0x8c10e2d4..0x8c10e3a4): `ctx+0x1c8` ist die Waffenmatrix. Der Strahl geht von Jacks Achse in Höhe der Waffe zur Objektmatrix des Ziels (bei Figuren die Hüfte) plus Satzversatz. Damit ist der offene Punkt aus (1705) erledigt.
+- **Port:** Waffenhand = Knochenplatz 10 (rechts, an der Lage im Knochenabzug bestimmt), Lage aus dem vorigen Bild. `HH_AIM_PITCH_OLD=1` = alt.
+- **Gemessen** (Deckungsszene Sewers): Höhenanteil +0,08..+0,10 (nach unten) → −0,12..+0,02. Im Bild liegt die Pistole jetzt waagerecht.
+- **Offen:** Die Trefferrechnung in `player_fire.c` nimmt weiter eine feste Brusthöhe statt der Waffenlage. Regression 11/15/27: err=0.

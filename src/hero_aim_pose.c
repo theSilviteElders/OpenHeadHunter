@@ -6,6 +6,7 @@
 #include "hero_weapon.h"
 #include "object.h"
 #include "aoa_loader.h"
+#include "aob_loader.h"
 #include "hero_hit.h"
 #include "asb_vm.h"
 #include "positional_audio.h"
@@ -40,6 +41,7 @@
 #define AIM_PITCH_DECAY 0.7f      /* 0x8c10f740 */
 /* (795) the weapon Jack carries, ctx+0x1ac */
 #define AIM_WEAPON      hero_weapon_current()
+#define AIM_WEAPON_SLOT 10        /* the weapon hand's bone slot */
 #define AIM_EYE_Y       80.0f     /* hero_target.c's E: ctx+0x50 + (0, 80, 0) */
 
 static float s_v, s_m;            /* ctx+0x104, ctx+0x108 */
@@ -225,8 +227,23 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     } else if (t) {
         spring(1.0f, 0.4f, 0.6f, g);
         /* ctx+0x23c: the pitch from the eye to the lock, up positive */
+        /* (1709) 0x8c10e2d4..0x8c10e3a4: from Jack's axis at the height of the
+         * WEAPON matrix ctx+0x1c8 (last frame's) to the target's object matrix
+         * (the hip for a figure) + the record's offset.  Before: feet + 80 to
+         * feet + offset.  HH_AIM_PITCH_OLD=1 = alt. */
+        static int pold = -1;
+        if (pold < 0) { const char *v = getenv("HH_AIM_PITCH_OLD"); pold = (v && v[0] == '1'); }
         float E[3] = { hero->pos[0], hero->pos[1] + AIM_EYE_Y, hero->pos[2] };
         float ty = t->pos[1] + hero_target_aim_height();
+        const AOBModel *hm = hero->aob_model;
+        int hn = (hm && !pold) ? hm->slot_to_node[AIM_WEAPON_SLOT] : -1;
+        if (hn >= 0 && hn < hm->node_count) {
+            float wy = hm->nodes[hn].world_matrix[7];
+            if (wy - hero->pos[1] > 10.0f && wy - hero->pos[1] < 250.0f) {
+                E[1] = wy;
+                ty = hero_target_base_y(t, hero_target_locked_class()) + hero_target_aim_height();
+            }
+        }
         float dx = t->pos[0] - E[0], dz = t->pos[2] - E[2];
         float pitch = atan2f(ty - E[1], sqrtf(dx * dx + dz * dz));
         s_height = weapon_aim_height(pitch);

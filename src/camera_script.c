@@ -687,12 +687,18 @@ static void approach(float *cur, float *lim, float goal, float rate, float smoot
  * common pass's start (0x8c037274) all copy it and put their own height on
  * top.  The port used the feet: the band camera (slot 8, eye 200 up, 350
  * back) looked 70 instead of 150 above them and tilted ~20 degrees down
- * instead of ~8.  HH_CAM_LOOK_OLD=1 = alt. */
+ * instead of ~8.  HH_CAM_LOOK_OLD=1 = alt.
+ * (1718) Its height ctx+0x60 is not fixed: FUN_8c0ff998 (0x8c0ffaf0) eases
+ * it to feet + 30 while he crouches (ctx+0x1fc) or rolls.  The eye hangs on
+ * ctx+0x68 (the ground) and stays up, so the camera tilts down and Jack sits
+ * higher in the picture.  HH_CAM_CROUCH_OLD=1 = a fixed 80. */
 static float cs_ref_y(void)
 {
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_CAM_LOOK_OLD"); old = (e && e[0] == '1'); }
-    return old ? 0.0f : 80.0f;
+    static int co = -1;
+    if (co < 0) { const char *e = getenv("HH_CAM_CROUCH_OLD"); co = (e && e[0] == '1'); }
+    return old ? 0.0f : co ? 80.0f : hero_crouch_head_height();
 }
 
 /* FUN_8c03679c: the look-at half */

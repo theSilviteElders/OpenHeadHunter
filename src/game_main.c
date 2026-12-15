@@ -1488,7 +1488,7 @@ static void level_chase_camera(GameObject *player, float dt)
 
     /* The lagged target, DC style: per 60 Hz frame 5 % of the way. */
     static float tgt[3]; static int tgt_valid = 0;
-    float want_t[3] = { player->pos[0], player->pos[1] + CHASE_TARGET_Y, player->pos[2] };
+    float want_t[3] = { player->pos[0], player->pos[1] + CHASE_TARGET_Y - 80.0f + hero_crouch_head_height(), player->pos[2] };   /* (1718) ctx+0x60 */
     if (!tgt_valid || getenv("HH_CAM_NO_LAG")) {
         tgt[0] = want_t[0]; tgt[1] = want_t[1]; tgt[2] = want_t[2]; tgt_valid = 1;
     } else {

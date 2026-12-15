@@ -79189,3 +79189,16 @@ Gefunden beim Vergleich mit `sewer.webm` 0:31. Dort rennt eine Ratte quer durchs
 **Gemessen** (Sewers, rund 60 s, Ratten 0–2, Lage einmal je Sekunde): Weg mindestens 6130 / 10922 / 7746 statt 715 / 912 / 666 Einheiten. Keine läuft mehr durch die Wand bei z = 25603 (alt bis 25567). Tempo bei 50 Hz 300–450 Einheiten/s, im Video grob 340. Regression 11/15/27: err=0.
 
 **Andere Nutzer des Laufs:** Geschosse, Starrkörper, Wandführung und die meisten Kamerastellen richten die Normale selbst aus. Ausnahme ist `band_collide` (`camera_script.c`): Es schiebt um 0,01 entlang der ungedrehten Normale, also vermutlich auf die falsche Wandseite. Nicht geändert, ROM-Stelle noch nicht gelesen.
+
+## (1718) Kamera in der Hocke: Der Blickpunkt sinkt mit Jack von 80 auf 30 über den Füßen
+
+Vergleichsbild des Nutzers (`todos/cam_hocke.png`, Port links, Flycast rechts): Im Port saß der hockende Jack deutlich tiefer im Bild.
+
+- **ROM:** Blick (`FUN_8c03679c`), Drehpunkt (`FUN_8c03390c`) und Wandprüfung (0x8c037274) lesen `0x8c2e1a70` = ctx+0x5c. Dessen Höhe ctx+0x60 zieht `FUN_8c0ff998` (0x8c0ffaf0) in der Hocke und beim Abrollen auf Füße + 30. Das Auge der Bandkamera hängt an `0x8c2e1a7c` = Boden und bleibt oben, die Kamera neigt sich also stärker.
+- **Port:** `cs_ref_y()` lieferte fest 80, jetzt `hero_crouch_head_height()`. Die Ersatz-Verfolgerkamera (`game_main.c`) ebenso, dort nicht gemessen.
+
+**Schalter:** `HH_CAM_CROUCH_OLD=1` = alt (nur Skriptkameras).
+
+**Gemessen** (Sewers, Levelstart, 4:3): Neigung 0,33 statt 0,17 rad, Auge unverändert. Jacks Scheitel bei Bildzeile 312 von 720 (alt 433), im Original 315 von 708, aber an anderer Stelle im Level. Stehend unverändert 0,17. Live in Flycast nur stehend gelesen (ctx+0x60 = Boden + 80). Regression 11/15/27: err=0.
+
+**Nicht gebaut:** Bei ctx+0xc4 ungleich 0 oder Clip 48 folgt ctx+0x60 im ROM einer anderen Höhe (0x8c0ffaa4).

@@ -33499,7 +33499,6 @@ static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_letterbox(on) 
      * sind die KINOBALKEN. API[580] = **set_letterbox(on)**, und die
      * HUD-Sperre in FUN_8c04ddb4 ist die Folge, nicht der Zweck.
      * Verdrahtet: src/letterbox.c. */
-    letterbox_init();
     letterbox_set(asb_pop_int(s));
 }
 

@@ -11,7 +11,7 @@
  * (*0x8c1899f4) at alpha 0xfe: one 100 high at y = 0 and one from y = 376
  * to 480 -- letterbox bars, 100 px top and 104 px bottom of a 640x480
  * frame. The same routine runs for an .ACM scene whose header flag +0x28
- * is set (acm_play.h), which is not yet mirrored here.
+ * is set: acm_play_letterbox(), (1699).
  *
  * The corpus is all 0/1 (17x off, 12x on) from the terminal set-piece
  * levels (Gas Station, HQ, Mall Sewer, Bank). The flag is never cleared by
@@ -20,6 +20,6 @@
 
 void letterbox_set(int on);
 int  letterbox_on(void);
-void letterbox_init(void);   /* registers the overlay hook, idempotent */
+void letterbox_draw(void);   /* (1699) called by ui_text's overlay, under the text */
 
 #endif /* HH_LETTERBOX_H */

@@ -416,7 +416,10 @@ static void acm_apply_fov(Camera *cam)
     if (old < 0) { const char *e = getenv("HH_ACM_FOV_OLD"); old = (e && e[0] == '1'); }
     if (old || !cam || g_cam_fov_deg <= 0) return;
     float a = cam->aspect > 0.0f ? cam->aspect : 4.0f / 3.0f;
-    float fy = 2.0f * atanf(tanf((float)g_cam_fov_deg * 3.14159265f / 360.0f) / a);
+    /* (1699) im Breitbild gilt der Winkel fuer die mittige 4:3-Flaeche, sonst
+     * schnitte der Streifen zwischen den Balken die Koepfe an */
+    float ac = a > 4.0f / 3.0f ? 4.0f / 3.0f : a;
+    float fy = 2.0f * atanf(tanf((float)g_cam_fov_deg * 3.14159265f / 360.0f) / ac);
     mat4_perspective(cam->proj, fy, a, cam->near_clip, cam->far_clip);
 }
 
@@ -614,6 +617,18 @@ static void acm_force_once(void)
             return;
         }
     }
+}
+
+/* (1699) 0x8c04bb68, der Bildrumpf der Szene: szene[+0x28] (AMCT, erstes
+ * Zusatzwort ab Unterversion 2) ungleich 0 -> FUN_8c04b9f8, die Balken.
+ * 58 von 60 Szenen tragen 1, LAB_REDFIGHT und LAB_REDFIGHTDIE 0.  Nicht in
+ * der Vorblende: die laeuft im Modus 0x11, ohne diesen Rumpf.
+ * HH_ACM_BARS_OLD=1 = alt (keine). */
+int acm_play_letterbox(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ACM_BARS_OLD"); old = (e && e[0] == '1'); }
+    return !old && g_scene && g_pre <= 0 && g_scene->extra1 != 0;
 }
 
 /* (1697) Die Huefte einer Szenenfigur haengt an der Lage ihres CHCK-

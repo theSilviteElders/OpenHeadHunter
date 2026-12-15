@@ -78920,3 +78920,10 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - Neu `crate_push_clip_rise()`: zieht den schon in `pos[1]` steckenden Anstieg von HGT_ dieses Clips ab, auch in der Überblendung danach. `HH_CLIMB_HIP_OLD=1` = alt.
 - Geprüft: 24 Bilder im Abstand von 10 (Gitter 23, Anlaufen wie (1696)); Ablauf wie im Original `todos/sewer.webm` ab 1:17. Gilt auch für sichtbare Kletterkisten, derselbe Codeweg. Regression 11/15/27: err=0.
 - Berichtigung zu (1696): Dort war nur die Endhöhe von `pos` gemessen, das Schweben in den Bildern übersehen.
+
+## (1699) Schwarze Balken in den Zwischenszenen
+
+- Der Bildrumpf der Szene (0x8c04bb68) zeichnet die Kinobalken FUN_8c04b9f8 (y 0–100 und 376–480), wenn Szene[+0x28] gesetzt ist. Das ist das erste Zusatzwort von AMCT (FUN_8c049c4c, Index 10, ab Unterversion 2). 58 von 60 Szenen tragen 1, LAB_REDFIGHT und LAB_REDFIGHTDIE 0. Bisher kannte der Port nur den Weg über API[580]. `HH_ACM_BARS_OLD=1` = alt.
+- Reihenfolge: Balken am Ende des 2D-Durchgangs FUN_8c04dc12, Bildschirmtext erst danach (FUN_8c04ddb4). Der Port zeichnete die Balken als eigenen Haken über dem Untertitel; jetzt `letterbox_draw()` in ui_text vor dem Text. Das gilt auch für API[580].
+- Abweichung im Breitbild: Der Öffnungswinkel der Szene gilt für die mittige 4:3-Fläche, an den Seiten ist mehr zu sehen. Vorher galt er für die volle Breite, das schnitt oben und unten ab.
+- Geprüft an der Wächterszene E3_MALL_SEWER in 4:3, 16:9 und dem Fensterformat der Testkonfiguration; nach der Szene sind die Balken weg. Bildausschnitt wie `todos/sewer.webm` bei 0:45. Regression 11/15/27: err=0. Nicht eigens getestet: API[580], Szenen anderer Levels.

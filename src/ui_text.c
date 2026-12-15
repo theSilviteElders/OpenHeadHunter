@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hud_space.h"
+#include "letterbox.h"
 
 #define UI_TEXT_MAX 512
 
@@ -493,6 +494,7 @@ static void ui_text_overlay(void)
 {
     ui_text_selftest_stage();
     for (int i = 0; i < 4; i++) if (g_underlays[i]) g_underlays[i]();   /* (1001) */
+    letterbox_draw();               /* (1699) end of FUN_8c04dc12, before the text */
     if (g_underlay) g_underlay();   /* (864) */
 
     int vw = 640, vh = 480;

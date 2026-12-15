@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "enemy_freeze.h"
 #include "obj_tween.h"
 #include "object.h"
 
@@ -196,6 +197,17 @@ int obj_tween_tick(int steps)
             /* FUN_8c0e683c, Reihenfolge wie im ROM: erst die Verzoegerung,
              * dann anwenden, dann die Bilderzahl herunter. Der Kehrer
              * FUN_8c0e692e entfernt danach, was auf null steht. */
+            /* (1716) The delay of a death blink stands for the Fall_Down
+             * subgoal before it, which runs in the enemy tick FUN_8c0582f4.
+             * That tick skips an enemy a cutscene holds (FUN_8c04ad62 clears
+             * his word +0), so he finishes dying after the scene.  A blink
+             * already running is its own node and goes on.
+             * HH_DIE_SCENE_OLD=1 = old: he vanished in mid-scene. */
+            if (t->delay > 0 && t->kind == OBJ_TWEEN_BLINK && enemy_scene_held(t->handle)) {
+                static int old = -1;
+                if (old < 0) { const char *e = getenv("HH_DIE_SCENE_OLD"); old = (e && e[0] == '1'); }
+                if (!old) continue;
+            }
             if (t->delay > 0) { t->delay--; continue; }
             if (!t->started) {
                 t->started = 1;

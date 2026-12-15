@@ -79162,3 +79162,16 @@ Hielt man in der Deckung den Abzug, ohne herauszutreten, drehte sich Jack mit de
 **Schalter:** `HH_WALL_LOCK_TURN_OLD=1` = alt.
 
 **Gemessen:** Sewers an der Ecke, Abzug beim Anlehnen und erst danach gehalten: beide Male Rücken an der Wand, wie `sewer.webm` 1:32. Alter Schalter: Gesicht zur Wand. Regression 11/15/27: err=0.
+
+## (1716) Wache stirbt kurz vor einer Zwischenszene: Sie spielt die Szene zu Ende und stirbt danach fertig
+
+Offener Punkt aus (1697). Die Wachen lösten sich mitten in der Szene in Luft auf.
+
+- **ROM:** Der Sturz ist ein Teilziel (`FUN_8c0648a4`) und läuft im Gegnertakt `FUN_8c0582f4`. Der überspringt Gegner mit Satzwort +0 == 0, und genau das setzt `FUN_8c04ad62` für jeden Darsteller der Szene. Danach geht der Sturz weiter, dann folgt das Blinken.
+- **Port:** Die Wartezeit vor dem Blinken steht jetzt still, solange die Szene den Gegner hält. Läuft das Blinken schon, läuft es weiter (eigener Knoten im ROM). Wachen, die nicht mitspielen, sterben wie bisher während der Szene.
+
+**Schalter:** `HH_DIE_SCENE_OLD=1` = alt. Neue Testhilfe: `HH_ACM_FORCE_AT=<Bild>` startet die mit `HH_ACM_FORCE` gewählte Szene erst ab diesem Bild.
+
+**Gemessen:** Sewers, E3_MALL_CUT02, alle 5 Wachen im Takt 290 getötet, Szene ab Bild 330. Neu: Die beiden Darsteller sind in der Szene zu sehen und blinken nach ihrem Ende, die drei anderen währenddessen. Alt: Szene leer. Regression 11/15/27: err=0.
+
+**Nicht geprüft:** wie der Sturzclip nach der Szene im Bild weiterläuft.

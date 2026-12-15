@@ -599,6 +599,10 @@ static void acm_force_once(void)
     if (done) return;
     const char *want = getenv("HH_ACM_FORCE");
     if (!want || !*want) { done = 1; return; }
+    {   /* HH_ACM_FORCE_AT=<bild>: erst ab diesem Bild (1716) */
+        const char *at = getenv("HH_ACM_FORCE_AT");
+        if (at && (int)kmyGetFrameCount() < atoi(at)) return;
+    }
     int n = asb_cutscene_count();
     for (int i = 0; i < n; i++) {
         const AcmScene *sc = asb_get_cutscene(i);

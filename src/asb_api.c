@@ -27008,6 +27008,39 @@ static int acm_load_pose(GameObject *obj, const char *name)
     return 0;
 }
 
+/* (1697) The slot remembered by API[431] is only good while the object keeps
+ * its clip list.  On the DC the clips hang at the TYPE (API[82]) and stay; in
+ * the port obj_play_anim() throws an object's whole list away, and every
+ * enemy reaction (hit, look-around, reload) calls it.  An alerted guard then
+ * entered the scene with the index pointing at whatever lay there since --
+ * standing or walking -- or past the end.  So look the pose up by NAME at
+ * the start and load it again if it is gone.  HH_ACM_POSE_OLD=1 = old. */
+static int acm_pose_slot_is(const GameObject *o, int c, const char *bn)
+{
+    size_t n = strlen(bn);
+    const char *cn = o->anim->clips[c].name;
+    return strncasecmp(cn, bn, n) == 0 && (cn[n] == '\0' || strcmp(cn + n, "_1") == 0);
+}
+
+int acm_pose_clip(GameObject *o, const char *pose, int slot)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ACM_POSE_OLD"); old = (e && e[0] == '1'); }
+    if (old || !o || !pose || !*pose) return slot;
+    const char *bn = pose;
+    for (const char *q = pose; *q; q++) if (*q == '\\' || *q == '/') bn = q + 1;
+    if (o->anim && slot >= 0 && slot < o->anim->clip_count && acm_pose_slot_is(o, slot, bn)) return slot;
+    const char *was = (o->anim && slot >= 0 && slot < o->anim->clip_count) ? o->anim->clips[slot].name : "-";
+    char wasb[64]; snprintf(wasb, sizeof(wasb), "%s", was);
+    int found = -1;
+    for (int c = 0; o->anim && c < o->anim->clip_count; c++)
+        if (acm_pose_slot_is(o, c, bn)) { found = c; break; }
+    if (found < 0 && acm_load_pose(o, pose)) found = o->anim->clip_count - 1;
+    fprintf(stderr, "[acm] Pose '%s': Platz %d traegt jetzt '%s' -> %s %d\n",
+            bn, slot, wasb, found < 0 ? "nicht ladbar, Platz" : "Platz", found);
+    return found;
+}
+
 static void api_431(asb_script_t *s)   /* [431] FUN_8c028258  resolve_cutscene_actors */
 {
     (void)s;   /* nimmt nichts vom Stapel -- FUN_8c04a6d4 laeuft ueber ALLE

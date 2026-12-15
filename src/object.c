@@ -1,4 +1,5 @@
 #include "object.h"
+#include "acm_play.h"
 #include "enemy_freeze.h"   /* (1553) */
 #include "hero_fall.h"
 #include "hero_body.h"
@@ -503,6 +504,12 @@ int obj_update_anim(GameObject *obj, float dt)
                  * taken as the hip's world height.  HH_HGT_ABS=0 = alt. */
                 static int habs = -1;
                 if (habs < 0) { const char *ha = getenv("HH_HGT_ABS"); habs = !(ha && ha[0] == '0'); }
+                float hip_b;
+                if (acm_actor_hip_base(obj, &hip_b)) {     /* (1697) a figure posed by the running scene */
+                    h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
+                    if (hon) model->nodes[ni].local_matrix[7] = h + hip_b - obj->pos[1];
+                    continue;
+                }
                 if (habs && (h > 250.0f || h < 0.0f)) h -= obj->pos[1];
                 if (hon && h > 10.0f) model->nodes[ni].local_matrix[7] = h;
             }

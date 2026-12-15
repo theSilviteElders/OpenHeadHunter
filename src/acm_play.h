@@ -41,6 +41,10 @@ void acm_play_stop(void);
 int  acm_play_active(void);
 /* (1106) 1 when object `slot` is an actor of the running scene */
 int  acm_play_is_actor(int slot);
+/* (1697) hip height of a figure posed by the running scene = HGT_(frame) + *b */
+struct GameObject;
+int  acm_actor_hip_base(const struct GameObject *o, float *b);
+
 
 /* Einmal je Bild aufrufen. Der Bildzaehler laeuft mit 30 Hz, wie der
  * `_DAT_8c20cc74` der Konsole auf NTSC (siehe todo (440)). */

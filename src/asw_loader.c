@@ -5495,7 +5495,7 @@ static void render_backdrop_geometry(void)
     if (istrip <= 0) return;
     float hoff = (float)(ioff % istrip);
 
-    float focal = ((float)win_h * 0.5f) / tanf(cam->fov_y * 0.5f);
+    float focal = ((float)win_h * 0.5f) * cam->proj[5];   /* (1697) = 1/tan(fov_y/2), auch unter einer Szenenbrennweite */
     float voff  = sinf(pitch) * (BACKDROP_W * focal) / (BACKDROP_W + focal);
 
     float cx = (float)win_w * 0.5f, cy = (float)win_h * 0.5f;

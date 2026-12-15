@@ -78896,3 +78896,11 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Untertitel im Hauptmenü:** Wird der Film 01_06 abgebrochen, lief seine Textspur weiter. `fmv_player_stop()` beendet sie jetzt; im ROM zeichnen nur Film, Zwischensequenz und Funk (`FUN_8c0e4006`). Im Log belegt, der sichtbare Text im Menü wurde kopflos nicht nachgestellt. `HH_FMV_SUB_KEEP=1` = alt.
 - Regression 11/15/27: err=0.
 - **Offen:** In `asb_enemy_patrol_tick` läuft der 2-s-Zähler „kommt nicht voran" während des Halts von 90 Takten mit und kürzt ihn; das ROM (`FUN_8c0635e0`) hält ihn ganz ein.
+
+## (1696) Auf den Steg klettern (S37_39_MALL_SEWER, Nutzermeldung): unsichtbare Kletterkisten, eigene Zelle ohne Grenzprüfung; schwerer Treffer bricht das Klettern ab
+
+- **Wie das Original es macht:** Zustand 7 / Clip 48 CLIMB_OBSTACLE hat nur einen Setzer (0x8c10b9b2 in `FUN_8c10b6d4`), den Kistencode. S37_39_MALL_SEWER_AS.ASB setzt 19 Kisten (Gitter 15..23) und versteckt sie mit API[21]. Sie reichen vom Kanalboden (-142) bis zur Stegfläche (-32); der Clip hebt um 110. Hochklettern geht also nur an diesen Stellen. Berichtigung zu (696): -32 ist der Steg, nicht das Wasser.
+- **Fehler:** `FUN_8c048a0a` liest die Maske der eigenen Zelle als `cells[cy*w+cx]` ohne Grenzprüfung. In den Gittern 16, 21, 22, 23 liegen Startzellen außerhalb von w x h; das ROM liest dort die Zellen des nächsten Gitters, alle 0x0f. Der Port lehnte ab: 9 der 19 Kisten waren tot. Neu `push_grid_entry_flags()`, `HH_CLIMB_CELL_OLD=1` = alt.
+- **Gemessen** (Anlaufen mit `HH_WALK_DIR` bei (-3245, 28726), Gitter 23): neu von y -139 auf -32 in rund 180 Bildern, alt bleibt er stehen. Mit der Sonde auch Gitter 15, 16, 22. Gitter 21 nicht gemessen, der Sondenplatz lag außerhalb des Levels.
+- **Zweiter Fehler:** Ein schwerer Treffer setzt im ROM Zustand 12 und löscht ctx+0x35c (0x8c10ec88), Tod ebenso (`FUN_8c102c98`). Im Port lief der Kletterzustand mit dem Taumelclip weiter, Jack zappelte sekundenlang am Rand. Jetzt bricht `crate_push_tick` ab, sobald ein anderer Clip auf dem Helden liegt; das gilt auch fürs Schieben und Ziehen.
+- Regression 11/15/27: err=0.

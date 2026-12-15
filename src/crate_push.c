@@ -42,6 +42,7 @@ static struct {
 } g = { ST_NONE, -1, -1, 0, 0, 0, 0, {0}, {0}, 0, -1, 0.0f, 0.0f, { -1, -1 }, CP_CLIMB_FRAMES, {0} };
 
 int crate_push_active(void) { return g.state != ST_NONE; }
+static int g_clip_own = -1;            /* (1696) the clip this module last started on the hero */
 int crate_push_climbing(void) { return g.state == ST_CLIMB; }
 const GameObject *crate_push_held(void) { return g.state != ST_NONE ? push_grid_entry_object(g.grid, g.entry) : NULL; }
 
@@ -60,6 +61,7 @@ static int play_once(GameObject *o, const char *name)
     if (idx < 0) { fprintf(stderr, "[crate] clip %s missing\n", name); return 0; }
     obj_blend_to_clip(o, idx);
     o->anim_once = 1;
+    g_clip_own = idx;
     root_motion_reset(&g.rm);
     return 1;
 }
@@ -179,11 +181,10 @@ static int scan(GameObject *hero, int action, float mx, float mz)
                  * x -1 -> 4, +1 -> 1, z -1 -> 2, +1 -> 8) and the stick
                  * into it (+0x224 > 0.5) count DAT_8c20bd84 down from 10;
                  * at 0 FUN_8c10b6d4 starts the climb. */
-                int cx, cy; unsigned char f[4];
-                push_grid_entry_cell(gi, e, &cx, &cy);
+                unsigned char f[4];
                 int bit = dx < 0 ? 4 : (dx > 0 ? 1 : (dz < 0 ? 2 : 8));
                 float stick = mx * (float)dx + mz * (float)dz;
-                if (push_grid_cell_flags(gi, cx, cy, f) && (f[2] & bit) && stick > CP_STICK) {
+                if (push_grid_entry_flags(gi, e, f) && (f[2] & bit) && stick > CP_STICK) {
                     in_front = 1;
                     if (g.hint > 0) { g.hint--; continue; }
                     float cx2 = crate->pos[0] - (float)dx * CP_CLIMB_OFS;
@@ -321,6 +322,17 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
 
     GameObject *crate = push_grid_entry_object(g.grid, g.entry);
     if (!crate || !hero->anim) { crate_push_reset(); return 0; }
+    /* (1696) A heavy hit (FUN_8c10e8b6 0x8c10ec88: state 12, ctx+0x35c = 0)
+     * or death (FUN_8c102c98: state 13, the same) ends state 7/8 at once.
+     * Both put their own clip on the hero; the port went on climbing with
+     * that clip's root motion and he jittered at the edge for seconds. */
+    if (hero->anim_clip != g_clip_own) {
+        fprintf(stderr, "[crate] state %d broken off: another clip took the hero\n", g.state);
+        hero->phys_vel_y = 0.0f;
+        hero->phys_last_safe_valid = 0;
+        crate_push_reset();
+        return 0;
+    }
 
     /* The stick along the axis: +0x80 > 0.5 pushes, < -0.5 pulls. */
     float stick = mx * (float)g.dx + mz * (float)g.dz;

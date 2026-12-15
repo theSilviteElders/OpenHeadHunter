@@ -10177,6 +10177,9 @@ typedef struct {
     int   patrol_halt;          /* (751) Restbilder des Halts */
     int   patrol_halted_here;   /* schon an DIESEM Knoten gehalten */
     int   patrol_turn;          /* (1700) dreht am Wegende auf der Stelle */
+    float still_pos[3];         /* (1702) enemy+0x68: Ort beim letzten KI-Takt */
+    int   still_ticks;          /* (1702) enemy+0x78: Takte ohne Bewegung beim Gehen */
+    int   back_count;           /* (1702) Umkehren ohne Ankunft dazwischen */
     int   idle_age;             /* (1700) +0x4c38: KI-Takte seit der letzten Geste */
     unsigned gait_patrol_fr;    /* (1700) letztes Bild des Patrouillengangs (Tempo 1,15) */
     float gait_wr;              /* (1700) ai+0xa4, Laufanteil */
@@ -12699,6 +12702,23 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
      * count the point as reached and go on -- archive 20's two Path_Search
      * patrols stood 1690 frames against one wall. */
     int stuck = 0;
+    /* (1702) FUN_8c01dae6, 0x8c01dc24..: while walking, 21 AI ticks in a row
+     * with a squared move below 0.2 (enemy+0x74 = FUN_8c01155a(last, now),
+     * 0x8c058e5c) set enemy+0x148; FUN_8c0635e0 answers with Clear and a walk
+     * to point[enemy+0x34], the one he came from: he turns back, he does not
+     * push on past the obstacle.  HH_PATROL_BACK=0 = old. */
+    static int back = -1;
+    if (back < 0) { const char *v = getenv("HH_PATROL_BACK"); back = !(v && v[0] == '0'); }
+    int turn = 0;
+    if (rom && back && asb_ai_ticks() > 0) {
+        float mx = o->pos[0] - e->still_pos[0], my = o->pos[1] - e->still_pos[1], mz = o->pos[2] - e->still_pos[2];
+        int walking = e->walking && e->patrol_halt <= 0 && !e->patrol_halted_here;
+        memcpy(e->still_pos, o->pos, sizeof(e->still_pos));
+        if (walking && mx*mx + my*my + mz*mz < 0.2f * (float)(asb_ai_ticks() * asb_ai_ticks())) {
+            e->still_ticks += asb_ai_ticks();
+            if (e->still_ticks > 20) turn = 1;
+        } else e->still_ticks = 0;
+    }
     if (rom && (e->patrol_halt > 0 || e->patrol_halted_here)) {
         e->patrol_stuck = 0;                               /* (1700) standing on purpose: the halt was cut at 2 s */
     } else if (e->patrol_best <= 0.0f || e->patrol_best_node != e->patrol_node) {
@@ -12707,11 +12727,32 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         e->patrol_best = d; e->patrol_stuck = 0;
     } else if (++e->patrol_stuck >= 2 * video_tick_rate()) {
         stuck = 1; e->patrol_best = 0.0f; e->patrol_stuck = 0;
+        /* (1702) PORT: the skip sent him on to points behind the wall, off the
+         * graph, until he was wedged for good; sliding without progress turns
+         * him back like standing still does. */
+        if (rom && back) { turn = 1; stuck = 0; }
         static int shown = 0;
-        if (shown < 6) { shown++;
+        if (!turn && shown < 6) { shown++;
             fprintf(stderr, "[ai] enemy %d cannot reach patrol point %d of '%s' (%.0f short): skipped\n",
                     i, e->patrol_node, ap->name, d); }
     }
+    if (turn && d > arrive) {
+        int from = e->patrol_prev >= 0 && e->patrol_prev < ap->point_count ? e->patrol_prev : -1;
+        e->still_ticks = 0; e->patrol_best = 0.0f; e->patrol_stuck = 0;
+        if (from < 0)                                      /* nothing behind him yet: any link */
+            for (int k = 0; k < pt->link_count && from < 0; k++)
+                if (pt->links[k] < ap->point_count) from = pt->links[k];
+        if (patrol_halt_tracing())
+            fprintf(stderr, "[patrol] Gegner %d steht bei (%.0f, %.0f) vor Knoten %d (%.0f weit): zurueck zu %d\n",
+                    i, o->pos[0], o->pos[2], e->patrol_node, d, from);
+        /* PORT: the DC reaches point[+0x34] by A* from the nearest node
+         * (Get_To, FUN_8c0dd57c); turned back twice without an arrival, he
+         * starts over at the nearest point. */
+        if (from < 0 || ++e->back_count > 2) { e->back_count = 0; e->patrol_idx = -2; return; }
+        e->patrol_prev = e->patrol_node; e->patrol_node = from;
+        return;
+    }
+    if (d <= arrive) e->back_count = 0;
     if (d <= arrive || stuck || (rom && e->patrol_halted_here)) {
         /* (751) FUN_8c0635e0: an einer SACKGASSE oder einem registrierten
          * HALTEPUNKT haelt der Patrouillierende erst 0x5a = 90 Bilder an,

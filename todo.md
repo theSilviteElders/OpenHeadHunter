@@ -78952,3 +78952,34 @@ Abgleich mit `todos/sewer.webm` 1:22–2:20, Zeichner FUN_8c0b2758.
 - Schalter: `HH_RADAR_TEXT_OLD=1`, `HH_RADAR_ARROW=0`, `HH_RADAR_CLIP=0` = alt. Geprüft in Sewers (Alarm 0 und 3); Alarm 1 und 2 nicht im Bild gesehen. Regression 11/15/27: err=0.
 
 **Nebenbefund Klettern Sewers:** Gitter 22 (Eintrag 2 von +z) klettert richtig. Gitter 21 ist unerreichbar: Einträge 1 und 2 liegen außerhalb des begehbaren Bereichs, Eintrag 0 unter einem geschlossenen Steg (Boden −32), der Kanal davor liegt auf −257. Kein Fehler des Ports.
+
+## (1702) Gegner kehren um, statt an einem Hindernis weiterzulaufen (FUN_8c01dae6, `gegner+0x78`)
+
+**Anlass:** In Sewers (Index 20) traten Patrouillen auf `path_search` auf der Stelle: zwei Gegner, die sich im Gang begegnen, und Gegner 2 allein bei (−1825, 26603).
+
+**ROM:**
+- FUN_8c058dcc (0x8c058e5c) legt je KI-Takt `gegner+0x74` = **quadrierter** Abstand zur Lage des letzten Takts ab (FUN_8c01155a).
+- FUN_8c01dae6, 0x8c01dc24..: Liegt er unter 0,2, zählt `gegner+0x78` hoch, sonst zurück auf 0. Beim 21. Takt (0,7 s) wird `+0x148` = 1, falls `+0x15c` gesetzt ist, und die Schrittliste ist leer.
+- FUN_8c0635e0 (Patrol) antwortet auf `+0x148` mit Clear und einem Gang zum Punkt `+0x34`, also **zurück, woher er kam** (0x8c06360c..0x8c063658).
+- Ein Ausweichen zur Seite gibt es nicht; die Körpertrennung (813) schiebt nur entlang der Verbindungslinie.
+
+**Daten:** Das Wegnetz hat Kanten durch feste Wände (Kugel r 40, Maske 0x200): 0–1 (Wand bis y 500), 36–41 (bis 276), 12–40 (bis 79), 39–40. Dort läuft der Gegner an die Wand und kehrt um. Das ist kein Kollisionsfehler des Ports, und Türen hat das Level keine.
+
+**Gebaut** (`asb_enemy_patrol_tick`): die Umkehrregel wie oben.
+
+Zwei Zusätze sind Regeln des **Ports**:
+- Wer 2 s lang ohne Fortschritt an einer Wand entlangrutscht, kehrt ebenfalls um. Vorher galt der Punkt als erreicht, und Gegner 2 lief auf Knoten hinter der Wand zu, bis er bei (−1745, 27315) für immer klemmte.
+- Nach zwei Umkehren ohne Ankunft beginnt er am nächstgelegenen Punkt neu (die DC sucht den Rückweg per A*).
+
+**Gemessen** (Index 20, Gegner blind, rund 200 Spielsekunden, ein Lauf je Arm, Wege zufällig):
+
+| | alt | neu |
+|---|---|---|
+| längstes Treten auf der Stelle, Gegner 2 | 8,5 s | 5,5 s |
+| längstes Treten auf der Stelle, Gegner 4 | 4,0 s | 3,2 s |
+| Geh-Proben im Stand, Gegner 2 | 81 von 689 | 34 von 567 |
+| Geh-Proben im Stand, Gegner 4 | 38 von 648 | 38 von 664 |
+
+- Dauerhaft klemmt keiner mehr. In den engen Gängen kehren zwei Gegner aber mehrmals hintereinander um, bis sie sich trennen. Ob das Original dort genauso aussieht, ist nicht gemessen.
+- Nur für Patrol gebaut. Die übrigen Gänge (`asb_enemy_step_towards`) behalten ihre 2-s-Regel.
+- Schalter: `HH_PATROL_BACK=0` = alt; `HH_PATROL_HALT_TRACE=1` druckt jedes Umkehren. Regression 11/15/27: err=0.

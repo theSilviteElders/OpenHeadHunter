@@ -10225,6 +10225,7 @@ typedef struct {
     int   fire_pend, fire_pend_queue;   /* (1508) a Fire subgoal waiting for the running fire clip */
     int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
     uint32_t last_shot_tick;
+    int   aim_req;              /* (1712) ai+0x324: a Fire waits for the gun to come up */
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
     RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
     int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
@@ -10918,6 +10919,8 @@ static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
 int asb_enemy_tick_this_frame(void) { return asb_ai_ticks() > 0; }
 static int asb_enemy_fire_wait_on(void);                       /* (1508) */
 static int asb_enemy_clip_running(const AsbEnemySpawn *e);
+static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S[3], float F[3]);   /* (1712) */
+static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o);
 static int asb_enemy_scan_due(int i)
 {
     static int every = -1;
@@ -11264,6 +11267,10 @@ static void asb_enemy_reload_tick(int i, AsbEnemySpawn *e, GameObject *o)
     if (e->reload_f >= (float)e->reload_n) {          /* 0x8c06778c: +0xdc back at 0 */
         e->reload_on = 0;
         e->ammo = asb_enemy_magazine(e);              /* 0x8c067882 */
+        /* (1712) the last reload frame still weighs 1/7 on the arms; the
+         * ROM's next Fire only passes 0x8c0ddee0 (+0xd8 == 0) a tick later
+         * and shoots from a clean pose.  PORT: hold the trigger two ticks. */
+        if (e->fire_delay < 2.0f) e->fire_delay = 2.0f;
         if (getenv("HH_ENEMY_RELOAD_TRACE"))
             fprintf(stderr, "[asb] enemy %d: nachgeladen, %d Schuss\n", i, e->ammo);
     }
@@ -11870,7 +11877,7 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
         if (e->fire_frame >= (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5)) e->fire_frame = -1.0f;
     }
     /* FIRE_FOREVER raises it in asb_enemy_fire_forever_step (once a tick) */
-    if (e->aim_layered && !e->fire_forever && e->fire_frame >= 0.0f && e->sees_player) {
+    if (e->aim_layered && !e->fire_forever && ((e->fire_frame >= 0.0f && e->sees_player) || e->aim_req)) {   /* (1712) */
         e->aim_up += 0.2f * ticks;                       /* 0x8c06851e: +0x324 holds it up */
         if (e->aim_up > 1.0f) e->aim_up = 1.0f;
     }
@@ -11878,6 +11885,25 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
         float fy = o->pos[1] + 120.0f;
         float ty = pl->pos[1] + (asb_enemy_weapon(e) == 2 ? 0.0f : 120.0f);
         float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+        /* (1712) +0x264, dispatched by class in 0x8c0fde0e:
+         *   class 0 (FUN_8c068be8): from ai+0x34 (the hip) + 60 to the hero's
+         *     record, his hip + 40;
+         *   classes 1..4, 6 (FUN_8c06bc62 / 06e502 / 062fce): from the MUZZLE
+         *     to the GROUND under him (FUN_8c077d9c);
+         *   class 5 (FUN_8c061256) likewise, with the Spas to his hip.
+         * (1102) had only read class 5 and took it for everybody. */
+        float mS[3], mF[3];
+        static int hold = -1;
+        if (hold < 0) { const char *v = getenv("HH_ENEMY_PITCH_OLD"); hold = (v && v[0] == '1'); }
+        if (hold) { /* alt */ }
+        else if (e->behaviour == 0) {
+            fy = hero_target_base_y(o, 1) + 60.0f;
+            ty = pl->pos[1] + hero_hip_height() + 40.0f;
+        } else if (asb_enemy_muzzle(e, o, mS, mF)) {
+            fy = mS[1];
+            ty = pl->pos[1] + (e->behaviour == 5 && asb_enemy_weapon_raw(e) == 2 ? hero_hip_height() : 0.0f);
+            dx = pl->pos[0] - mS[0]; dz = pl->pos[2] - mS[2];
+        }
         float el = atan2f(ty - fy, sqrtf(dx*dx + dz*dz));
         float h = el / 0.6108652f;                        /* 1.637022 = 1/35 deg */
         e->aim_height = h > 1.0f ? 1.0f : h < -1.0f ? -1.0f : h;
@@ -12216,6 +12242,25 @@ static int asb_enemy_aim_curve_on(void)
     if (on < 0) { const char *v = getenv("HH_ENEMY_AIM_CURVE"); on = !(v && v[0] == '0'); }
     return on;
 }
+/* (1712) the weapon matrix ai+0x1c8: the muzzle emitter of the weapon in
+ * hand, S = its place, F = row 1, the barrel.  0 = the model has none or was
+ * not posed yet (PORT: more than 350 from the feet). */
+static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S[3], float F[3])
+{
+    static const char *const nm[4] = { NULL, "Wp_Gun_P", "Wp_Spas_P", "Wp_Mp5_P" };
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_MUZZLE_OLD"); old = (v && v[0] == '1'); }
+    int w = asb_enemy_weapon_raw(e);
+    float M[12];
+    if (old || !o || !o->aob_model || w < 1 || w > 3 || !aob_emitter_world(o->aob_model, nm[w], M)) return 0;
+    S[0] = M[3]; S[1] = M[7]; S[2] = M[11];
+    float x = S[0] - o->pos[0], y = S[1] - o->pos[1], z = S[2] - o->pos[2];
+    float l = sqrtf(M[4]*M[4] + M[5]*M[5] + M[6]*M[6]);
+    if (x*x + y*y + z*z > 350.0f * 350.0f || l < 1e-4f) return 0;
+    F[0] = M[4] / l; F[1] = M[5] / l; F[2] = M[6] / l;
+    return 1;
+}
+
 static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread)
 {
     /* (1097) FUN_8c0fb6f0 0x8c0fbf10: no shot before the detection level
@@ -12254,6 +12299,28 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
 
     float muzzle[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
     float dir[3]    = { at[0] - muzzle[0], at[1] - muzzle[1], at[2] - muzzle[2] };
+    /* (1712) 0x8c067d00..0x8c067e34: from the muzzle; the target only when it
+     * lies within 5 degrees of the barrel (0x8c067e20), else straight along
+     * the barrel, 5000 far (0x8c067e24).  PORT: only shots at the hero -- a
+     * script's aim point stays a direct line. */
+    float mS[3], mF[3];
+    if (strcmp(what, "the player") == 0 && asb_enemy_muzzle(e, o, mS, mF)) {
+        float ty = at[1];                                  /* the hero's record: his matrix (hip) + 40 */
+        ObjectManager *mg = objman_get_global();
+        const GameObject *pl = mg ? objman_get(mg, g_asb_player_slot) : NULL;
+        if (pl) ty = pl->pos[1] + hero_hip_height() + 40.0f;
+        float D[3] = { at[0] - mS[0], ty - mS[1], at[2] - mS[2] };
+        float dl = sqrtf(D[0]*D[0] + D[1]*D[1] + D[2]*D[2]);
+        float c = dl > 1e-3f ? (D[0]*mF[0] + D[1]*mF[1] + D[2]*mF[2]) / dl : 1.0f;
+        c = c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c;
+        int aimed = acosf(c) < 0.08726646f;
+        memcpy(muzzle, mS, sizeof muzzle);
+        for (int k = 0; k < 3; k++) dir[k] = aimed ? D[k] : mF[k] * 5000.0f;
+        if (getenv("HH_ENEMY_SHOT_TRACE"))
+            fprintf(stderr, "[asb] Gegner %d Schuss Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
+                    i, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
+                    mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl);
+    }
     float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     int ps;
     /* (1079) The Spas fires TEN pellets (0x8c067f0c..0x8c067f6a: FUN_8c0d80c8
@@ -13463,6 +13530,27 @@ static int asb_enemy_gun_attack_start(int idx, AsbEnemySpawn *e, GameObject *o, 
     return t;
 }
 
+/* (1712) 0x8c0dde3e / 0x8c0fbf1a: Fire waits until the gun is up, ai+0xbc ==
+ * 1.0 (five ticks, 0.2 each) -- the first shot used to leave a gun still
+ * hanging down.  Only where the FIRE_* layer exists.  HH_ENEMY_RAISE_OLD=1 = alt. */
+static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_RAISE_OLD"); old = (v && v[0] == '1'); }
+    if (old || !asb_enemy_aim_layer_on() || e->reload_on) return 0;
+    if (!e->aim_layered) {
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        char needle[32];
+        snprintf(needle, sizeof needle, "%sFIRE_MID", asb_enemy_weapon_prefix(e));
+        const char *clip = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+        if (!clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "GUN_FIRE_MID");
+        if (!clip || !asb_enemy_aim_clips(e, o, clip)) return 0;
+    }
+    if (e->aim_up >= 1.0f) return 0;
+    e->aim_req = 1;
+    return 1;
+}
+
 static int enemy_op_push(void *vctx, const PpfBlockRow *row)
 {
     EnemyCtx *c = (EnemyCtx *)vctx;
@@ -13536,7 +13624,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
             }
         }
         if (pl && (e->aim_at_player || e->sees_player) && asb_enemy_fire_wait_on() &&
-            (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e)) &&   /* (1525) +0x7c too */
+            (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e) || asb_enemy_raise_wait(e, o)) &&   /* (1525) +0x7c, (1712) +0xbc too */
             queue >= 0 && queue < ED_QUEUES) {
             asb_enemy_face_point(o, pl->pos);          /* (1508) wait for the clip's end */
             e->fire_pend = 1; e->fire_pend_queue = queue;
@@ -14288,6 +14376,7 @@ static int asb_laser_muzzle(int i, float pos[3], float dir[3])
     if (i < 0 || i >= g_enemy_spawn_count || g_enemy_spawns[i].dead) return 0;
     GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
     if (!o) return 0;
+    if (asb_enemy_muzzle(&g_enemy_spawns[i], o, pos, dir)) return 1;   /* (1712) FUN_8c092d38: row 1 * 3000 */
     pos[0] = o->pos[0]; pos[1] = o->pos[1] + 120.0f; pos[2] = o->pos[2];
     obj_forward_from_yaw(o->rot[1], &dir[0], &dir[2]);
     dir[1] = 0.0f;
@@ -14723,6 +14812,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
         if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
+        if (asb_enemy_raise_wait(e, o)) return;          /* (1712) and for the gun */
         e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
@@ -14798,6 +14888,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
         if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
+        if (asb_enemy_raise_wait(e, o)) return;          /* (1712) and for the gun */
         e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
@@ -14838,6 +14929,7 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
         else { e->fire_cooldown = ENEMY_FIRE_PERIOD; asb_enemy_shoot(i, e, o, at, "the player"); }
         return;
     }
+    asb_enemy_raise_wait(e, o); e->aim_req = 0;        /* (1712) the FIRE_* layer must exist before it is raised */
     if (e->fire_wait_tick != s_tick30) {               /* once per frame, whichever site runs */
         e->fire_wait -= (float)asb_ai_ticks();
         e->fire_wait_tick = s_tick30;
@@ -15993,7 +16085,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         int q = e->fire_pend_queue;
         if (e->dir.busy[q] != -1) e->fire_pend = 0;      /* the goal was cleaned up meanwhile */
         else if (!pl || player_hp_get() <= 0.0f) { e->fire_pend = 0; enemy_directive_queue_done(&e->dir, q); }
-        else if (!asb_enemy_clip_running(e) && !asb_enemy_fire_delay_wait(e)) {   /* (1525) */
+        else if (!asb_enemy_clip_running(e) && !asb_enemy_fire_delay_wait(e) && !asb_enemy_raise_wait(e, o)) {   /* (1525), (1712) */
             float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
             e->fire_pend = 0;
             asb_enemy_face_point(o, pl->pos);
@@ -16237,10 +16329,11 @@ void asb_enemy_tick(void)
             if (e->stealth_wait <= 0) { e->stealth_wait = 0; asb_enemy_die(i, 1); }
         }
         asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
-        if (!e->sees_player && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
+        if (!e->sees_player && !e->aim_req && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
             e->aim_up -= 0.2f * projectile_last_dt() * asb_tick_hz();
             if (e->aim_up < 0.0f) e->aim_up = 0.0f;
         }
+        e->aim_req = 0;
         if (e->flame_t > 0.0f) {                         /* (1076) 0x8c0fd99a */
             e->flame_t -= projectile_last_dt();
             if (e->flame_t <= 0.0f) asb_enemy_weapon_flame(e, o, 0);

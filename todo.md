@@ -79103,3 +79103,20 @@ Bisher startete jeder Schuss 120 Einheiten über den Füßen, flog immer genau z
 **Gemessen (Sewers):** Aus der Deckung liegt der Winkel bei 2–8° statt 13–19°, 5 von 6 Schüssen treffen. Frei stehend auf 390–820 Einheiten etwa 1°; Pistole 18 Treffer bei 20 Schüssen, Spas 14 Kugeltreffer bei 2 Schüssen, Raketen treffen. Regression 11/15/27: err=0.
 
 **Offen:** Gegner und ihr Laser starten weiter 120 über den Füßen (ROM: eigene Mündung, 5°, 0x8c067d00..0x8c067f6a). Das Ziel bekommt im ROM zusätzlich einen Vorhalt in `ctx+0x24c`, der beim Heraustreten nicht nachgebaut ist.
+
+## (1712) Gegner schießen aus der Mündung, Waffe erst oben, Laser entlang des Laufs
+
+Fortsetzung von (1711). Bisher starteten Schuss und Laser der Gegner 120 Einheiten über den Füßen.
+
+- **Schuss** (0x8c067d00..0x8c067f6a): Start ist der Emitter `Wp_Gun_P` / `Wp_Spas_P` / `Wp_Mp5_P` (`ai+0x1c8`). Liegt das Ziel höchstens 5° neben dem Lauf, fliegt der Schuss dorthin, sonst 5000 weit entlang des Laufs.
+- **Zielpunkt:** Satz des Helden (FUN_8c0caa44, Höhe 40) ab seiner Matrix, also Hüfte + 40. Geduckt liegt er damit tiefer; der Port zielte immer auf Füße + 120.
+- **Höhenwinkel `+0x264` ist je Klasse verschieden** (Verteiler 0x8c0fde0e). Klasse 0 (FUN_8c068be8): Gegnerhüfte + 60 zu Jacks Hüfte + 40. Klassen 1–4 und 6: Mündung zum Boden unter Jack. Klasse 5 ebenso, mit Spas zur Hüfte. **Berichtigt (1102):** Dort war nur Klasse 5 gelesen und auf alle übertragen.
+- **Waffe erst oben:** Fire wartet auf `+0xbc` == 1 (0x8c0dde3e, 0x8c0fbf1a). Vorher fiel der erste Schuss jedes Gegners mit hängender Waffe.
+- **Nach dem Nachladen** zwei Takte Pause (Port-Näherung): Das letzte Nachladebild wiegt noch 1/7, der Lauf lag 8° zu tief.
+- **Laser:** Start und Richtung aus derselben Matrix (FUN_8c092d38).
+
+**Schalter:** `HH_ENEMY_MUZZLE_OLD=1`, `HH_ENEMY_PITCH_OLD=1`, `HH_ENEMY_RAISE_OLD=1` = alt; `HH_ENEMY_SHOT_TRACE=1` druckt Mündung, Lauf und Winkel.
+
+**Gemessen:** Sewers, stehender Jack, gleiche Laufzeit: 866 von 871 Schüssen liegen im 5°-Kegel (nur mit der Mündung allein 639 von 814), meist unter 1°. Laden (Katalog 22): auf 1000–1600 Einheiten 0,2–0,7°. Dort treffen 133 statt 173 Schüsse in 45 s. Der Laser folgt dort der gesenkten Waffe. Regression 11/15/27: err=0.
+
+**Offen:** Der erste Schuss nach dem Heben liegt noch 9–27° daneben. Spas-Gegner und Bosse (Klassen 1–6) sind nicht im Lauf geprüft. Schüsse auf Skriptpunkte (Dosen in S22_GS) starten weiter 120 über den Füßen.

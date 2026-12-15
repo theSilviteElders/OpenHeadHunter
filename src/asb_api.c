@@ -1989,6 +1989,49 @@ static float nearest_walkable_centroid_y(float cx, float cy, float cz, int has_y
  * behaviour. */
 #define LEVEL_SPAWN_MAX_FLOOR_DIST 1500.0f
 
+/* (1695) Which entrance does a level started DIRECTLY use?  The engine has its
+ * own answer: the default transform of the scene table 0x8c14a250
+ * (scene_registry.h).  "Closest to some floor polygon's centroid" was chance --
+ * S37_39_MALL_SEWER got the way BACK from the cellar (-1273, 25516), in view of
+ * the guards, instead of the tunnel Jack arrives in from S36 (-4954, 29169;
+ * default -4992, 29165).  Taken: the scripted entrance within 1000 units of
+ * the default (it carries the real facing), else the default itself.
+ * A real level change does not come here (asb_set_entry_transform).
+ * HH_SPAWN_PICK_OLD=1 = the centroid rule. */
+static const LevelSpawn *level_spawn_default(const char *level)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_SPAWN_PICK_OLD"); old = (v && v[0] == '1'); }
+    if (old) return NULL;
+    for (int i = 0; i < SCENE_REGISTRY_COUNT; i++) {
+        const SceneRegistryEntry *r = &g_scene_registry[i];
+        if (strcasecmp(r->name, level) != 0) continue;
+        if (!r->x && !r->y && !r->z && !r->yaw_deg) return NULL;   /* menu or movie */
+        const LevelSpawn *best = NULL;
+        float bd = 1000.0f * 1000.0f, c[3];
+        for (int pass = 0; pass < 2 && !best; pass++)
+            for (int k = 0; k < HH_LEVEL_SPAWN_COUNT; k++) {
+                const LevelSpawn *e = &g_level_spawns[k];
+                if (e->debug_skip != pass || strcasecmp(e->level, level) != 0) continue;
+                float dx = e->x - r->x, dy = e->y - r->y, dz = e->z - r->z, d = dx*dx + dy*dy + dz*dz;
+                if (d < bd) { bd = d; best = e; }
+            }
+        static LevelSpawn reg;
+        if (!best) {
+            reg = (LevelSpawn){ .level = r->name, .camera_slot = r->camera_slot, .x = r->x, .y = r->y, .z = r->z,
+                                .yaw_deg = r->yaw_deg, .source = "ROM scene registry", .debug_skip = 0 };
+            best = &reg;
+        }
+        float f = nearest_walkable_centroid(best->x, best->z, c);
+        if (f < 0.0f || f > LEVEL_SPAWN_MAX_FLOOR_DIST * LEVEL_SPAWN_MAX_FLOOR_DIST) return NULL;
+        fprintf(stderr, "[asb] level spawn: '%s' -> (%.0f, %.0f, %.0f) yaw %.0f, cam slot %d, from %s "
+                        "(the ROM's default start is (%.0f, %.0f, %.0f))\n",
+                level, best->x, best->y, best->z, best->yaw_deg, best->camera_slot, best->source, r->x, r->y, r->z);
+        return best;
+    }
+    return NULL;
+}
+
 static const LevelSpawn *level_spawn_pick(const char *level)
 {
     if (!level || !*level || !g_collision_tree_loaded) return NULL;
@@ -2007,6 +2050,9 @@ static const LevelSpawn *level_spawn_pick(const char *level)
                 }
         }
     }
+
+    const LevelSpawn *def = level_spawn_default(level);      /* (1695) */
+    if (def) return def;
 
     const LevelSpawn *best = NULL;
     float best_d = 0.0f, best_floor_y = 0.0f;
@@ -10794,6 +10840,19 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
 #define ENEMY_FIRE_SPREAD    0.25f   /* port value: about every second shot at 450 units */
 #define ENEMY_EYE_Y        150.0f
 
+/* (1695) the two ends of the enemy -> hero sight line, FUN_8c01dfe8: enemy
+ * feet (+0x5c) + 70 (0x8c01e040) to hero feet (0x8c2e1a64) + 80 (0x8c01e0b4),
+ * crouched (ctx+0x1fc) + 60 (0x8c01e04c).  150 -> 120 looked over every low
+ * wall the ROM line runs into.  HH_SIGHT_HEIGHT_OLD=1 = 150 -> 120. */
+static void asb_enemy_sight_ends(const GameObject *o, const GameObject *pl, float eye[3], float chest[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_SIGHT_HEIGHT_OLD"); old = (v && v[0] == '1'); }
+    eye[0]   = o->pos[0];  eye[1]   = o->pos[1]  + (old ? ENEMY_EYE_Y : 70.0f); eye[2]   = o->pos[2];
+    chest[0] = pl->pos[0]; chest[1] = pl->pos[1] + (old ? 120.0f : hero_crouch_active() ? 60.0f : 80.0f);
+    chest[2] = pl->pos[2];
+}
+
 static void asb_enemy_shoot(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what);
 static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread);
 
@@ -10903,8 +10962,8 @@ static void asb_enemy_attack_tick(int i, AsbEnemySpawn *e, GameObject *o, GameOb
     /* (808) the sight sphere, not a cone (asb_enemy_in_sight_sphere);
      * (823) both answers only on the enemy's tick slot */
     if (asb_enemy_scan_due(i)) {
-        float eye[3]   = { o->pos[0], o->pos[1] + ENEMY_EYE_Y, o->pos[2] };
-        float chest[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        float eye[3], chest[3];
+        asb_enemy_sight_ends(o, pl, eye, chest);            /* (1695) */
         e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
         e->los_cached    = asb_enemy_sight_line(eye, chest);
     }
@@ -12621,8 +12680,8 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     /* (823) the DC's stagger, not the port's every-third-frame of (654):
      * line and sphere on the enemy's 8-tick slot, cached in between */
     if (asb_enemy_scan_due(i)) {
-        float eye[3]   = { o->pos[0], o->pos[1] + ENEMY_EYE_Y, o->pos[2] };
-        float chest[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        float eye[3], chest[3];
+        asb_enemy_sight_ends(o, pl, eye, chest);            /* (1695) */
         e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
         e->los_cached    = asb_enemy_sight_line(eye, chest);
     }

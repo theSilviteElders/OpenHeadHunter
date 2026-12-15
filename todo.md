@@ -78874,6 +78874,8 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 
 ## (1694) Abgleich S37_39_MALL_SEWER (20) nach Nutzervideo `todos/sewer.webm`: Wende beim Zielen, Rattenziel, Zielrahmen sind ROM-treu; keine Codeänderung
 
+> **Berichtigung (1695):** `todos/sewer.webm` zeigt das ORIGINAL in Flycast, nicht den Port. Die ROM-Werte unten gelten weiter; 0:11, 1:37 und 1:48 sind Verhalten des Originals, keine Portmeldungen. Das Video ist damit auch das Vergleichsbild für die Helligkeit.
+
 - **0:11, Kamera streift Jack, er ist kurz aus dem Bild:** folgt aus den ROM-Werten.
   - Drehung 0,16 · 4 (Aufschaltung), höchstens 15° je Takt (0x8c107304/08/10).
   - Aufschaltkamera Lage 35 / 0,2 und Blick 15 / 0,08 (0x8c035da8..db8); freie Zielkamera 25 / 0,2 / 25 / 0,15 (0x8c035e0c..18).
@@ -78881,3 +78883,16 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Ratten als Ziel:** `FUN_8c0b7194` meldet sie mit `FUN_8c0e6084(0.0, 0.5, 3, 1, 1, obj)` an: Klasse 3, Höhe 0. Der Rahmen sitzt deshalb an den Füßen. Aufschaltbar erst nach kurzem X-Tipp (Modus 2), nicht bei Alarm 2/3 (789)/(792).
 - **1:48, Lebensverlust:** Schaden je Pistolentreffer 10 nach (1081); die Zahl der Treffer im Video ist nicht ausgezählt.
 - **Offen:** Reaktion des zweiten Gegners bei 1:37; Helligkeit (kein Originalbild). Aus den Startbildern: brauner Schleier in Level 65, grüne Fläche neben der Wand in Level 30.
+
+## (1695) S37_39_MALL_SEWER: vier Nutzermeldungen (Alarm beim Start, Nachladen, Untertitel im Menü, Grundkamera)
+
+- **Grundkamera, gilt für alle Levels:** Die Kameras messen ab dem Vektor `0x8c2e1a70` (ctx+0x5c = Füße + 80), nicht ab den Füßen. Das tun Blick `FUN_8c03679c` (0x8c0367d0), Drehpunkt `FUN_8c03390c` (0x8c03392a) und die gemeinsame `_cam`-Abfrage (0x8c037274).
+  - Der Port nahm die Füße: Die Bandkamera (Platz 8) blickte auf 70 statt 150 Höhe. Gemessen am Start: Neigung 0,42 → 0,17 rad.
+  - Jack und der Gang sitzen im Bild jetzt wie in den ersten Bildern des Originalvideos. `HH_CAM_LOOK_OLD=1` = alt.
+  - Offen: Wer ctx+0x5c in jedem Bild schreibt, ist weiter nicht gefunden (siehe (666)); geduckt ist die Höhe ungeprüft.
+- **Startort beim Direktstart:** Der Port wählte den Rückweg aus MALL_BAS, mitten unter den Gegnern. `level_spawn_default()` nimmt jetzt den Skripteingang höchstens 1000 Einheiten neben dem Vorgabestart der Szenentabelle 0x8c14a250, hier (-4954, -67, 29169) aus S36_BA. `HH_SPAWN_PICK_OLD=1` = alt.
+- **Alarm beim Start:** Sichtstrahl nach `FUN_8c01dfe8` von Gegner + 70 zu Held + 80 (geduckt + 60); der Port zog ihn von 150 nach 120 und sah über Brüstungen. `HH_SIGHT_HEIGHT_OLD=1` = alt. Am neuen Startort 60 s stehend: kein Alarm.
+- **Nachladen:** Beim Direktstart fehlte der Munitionsposten 79. `FUN_8c102ef8` lehnt bei Magazin == Vorrat ab, also auch bei 0 == 0. Der Direktstart erhält jetzt die Ausrüstung aus NEWGAME.ASB. Level 29: vorher 10 Schuss und dann 540-mal Leerklick, jetzt wird nachgeladen und weitergeschossen. `HH_START_KIT=0` = alt.
+- **Untertitel im Hauptmenü:** Wird der Film 01_06 abgebrochen, lief seine Textspur weiter. `fmv_player_stop()` beendet sie jetzt; im ROM zeichnen nur Film, Zwischensequenz und Funk (`FUN_8c0e4006`). Im Log belegt, der sichtbare Text im Menü wurde kopflos nicht nachgestellt. `HH_FMV_SUB_KEEP=1` = alt.
+- Regression 11/15/27: err=0.
+- **Offen:** In `asb_enemy_patrol_tick` läuft der 2-s-Zähler „kommt nicht voran" während des Halts von 90 Takten mit und kürzt ihn; das ROM (`FUN_8c0635e0`) hält ihn ganz ein.

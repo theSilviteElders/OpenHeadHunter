@@ -20,6 +20,7 @@
 #include "paths.h"
 #include "vfs.h"
 #include "kamui2.h"
+#include "ui_text.h"
 
 typedef struct { pid_t pid; int fd; } proc_t;
 
@@ -160,6 +161,19 @@ void fmv_player_stop(void)
     g_have = 0; g_w = g_h = 0;
     g_frames_shown = 0; g_have_picture = 0; g_ended = 0;
     g_audio_queued = 0; g_audio_done = 0; g_audio_done_t = 0.0;
+    /* (1695) The film draws its own subtitles: FUN_8c09e904 starts the clock
+     * (FUN_8c0e3dd8) and only its frame loop FUN_8c11eca4 walks the track
+     * (FUN_8c0e4006; the other callers are the cutscene and the radio link).
+     * The title never does, so a skipped intro must not leave its lines over
+     * the menu.  HH_FMV_SUB_KEEP=1 = the track runs on as before. */
+    if (g_playing) {
+        static int keep = -1;
+        if (keep < 0) { const char *e = getenv("HH_FMV_SUB_KEEP"); keep = (e && e[0] == '1'); }
+        if (!keep && ui_text_subtitle_track_playing()) {
+            ui_text_stop_subtitle_track();
+            fprintf(stderr, "[fmv] subtitle track stopped with the film\n");
+        }
+    }
     if (g_playing) { fprintf(stderr, "[fmv] '%s' ended\n", g_name); kmySetOverlaySuppress(0); if (fmv_music_rom()) music_pause(0); }
     g_playing = 0;
 }

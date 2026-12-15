@@ -1,5 +1,6 @@
 #include "hero_roll.h"
 #include "hero_crouch.h"
+#include "inventory.h"
 #include "hit_record.h"
 #include "game.h"
 #include "map_hud.h"
@@ -4145,6 +4146,22 @@ int game_main_loop_tick(void)
                         fprintf(stderr, "[boot] PAL console: 50/60-Hz choice (5060HZ) before the title\n");
                         break;
                     }
+            }
+        }
+
+        /* (1695) A level started directly (--ahf-index) never runs
+         * NEWGAME.ASB, so Jack had no pistol ammo item 79 -- and FUN_8c102ef8
+         * refuses a reload when magazine == reserve, i.e. exactly when the
+         * pistol was EMPTY (0 == 0).  The same grants as NEWGAME.ASB
+         * (instr 23..47, also 0x8c072f44): 2, 79 x 1000, 90, Angela's 12.
+         * HH_START_KIT=0 = empty pockets as before. */
+        if (g_config.starting_scene == 1 && g_current_ahf < g_ahf_count &&
+            strcasecmp(g_ahf_list[g_current_ahf], "MAINMENU.AHF") != 0 &&
+            strcasecmp(g_ahf_list[g_current_ahf], "5060HZ.AHF") != 0 && inventory_slot_count() == 0) {
+            const char *sk = getenv("HH_START_KIT");
+            if (!(sk && sk[0] == '0')) {
+                inventory_add(2, 1); inventory_add(79, 1000); inventory_add(90, 1); inventory_add(12, 1);
+                fprintf(stderr, "[boot] direct level start: NEWGAME.ASB's equipment granted (pistol, ammo, shades, Wp_Gun)\n");
             }
         }
 

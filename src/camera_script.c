@@ -670,11 +670,25 @@ static void approach(float *cur, float *lim, float goal, float rate, float smoot
     if (angle) *cur = wrap_pi(*cur);
 }
 
+/* (1695) the cameras measure from the vec3 at 0x8c2e1a70 (ctx+0x5c = the
+ * feet + 80, FUN_8c10bf4c), not from the hero's feet: the look-at
+ * (FUN_8c03679c, 0x8c0367d0), the pivot (FUN_8c03390c, 0x8c03392a) and the
+ * common pass's start (0x8c037274) all copy it and put their own height on
+ * top.  The port used the feet: the band camera (slot 8, eye 200 up, 350
+ * back) looked 70 instead of 150 above them and tilted ~20 degrees down
+ * instead of ~8.  HH_CAM_LOOK_OLD=1 = alt. */
+static float cs_ref_y(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CAM_LOOK_OLD"); old = (e && e[0] == '1'); }
+    return old ? 0.0f : 80.0f;
+}
+
 /* FUN_8c03679c: the look-at half */
 static void look_at(CsCamera *k, const float hero_pos[3])
 {
     float P[3];
-    if (k->attach) { P[0] = hero_pos[0]; P[1] = hero_pos[1] + k->attach_h; P[2] = hero_pos[2]; }
+    if (k->attach) { P[0] = hero_pos[0]; P[1] = hero_pos[1] + cs_ref_y() + k->attach_h; P[2] = hero_pos[2]; }
     else memcpy(P, k->fixed_pt, sizeof(P));
     float ang[3];
     look_at_euler(k->eye, P, ang);
@@ -752,7 +766,7 @@ static void rail_step(CsCamera *k, const float hero_pos[3])
  * hero (+ attach height), R from the pivot; the height held when f29 says so. */
 static void pivot_step(CsCamera *k, const float hero_pos[3])
 {
-    float h[3] = { hero_pos[0], hero_pos[1] + k->attach_h, hero_pos[2] };
+    float h[3] = { hero_pos[0], hero_pos[1] + cs_ref_y() + k->attach_h, hero_pos[2] };
     float d[3] = { h[0] - k->pivot[0], h[1] - k->pivot[1], h[2] - k->pivot[2] };
     float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (l > 0.0f) for (int i = 0; i < 3; i++) d[i] = d[i] / l * k->pivot_r;
@@ -1332,7 +1346,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
      * so the target slot's own common pass does not run */
     if (s_sw_on && slot == s_sw_slot) common = 0;
     if (camcol && common) {
-        float a[3] = { hero_pos[0], hero_pos[1] + CS_HERO_Y, hero_pos[2] };
+        float a[3] = { hero_pos[0], hero_pos[1] + cs_ref_y() + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
         /* PORT DEVIATION, stated: a hit within the first 2 % of the
          * segment is the hero standing against the polygon (the bike

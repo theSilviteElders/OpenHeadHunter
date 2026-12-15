@@ -100,3 +100,10 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
     if (s_busy) show(jack, clip);
     return s_busy;
 }
+
+float hero_hip_height(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HERO_HIP_OLD"); old = (e && e[0] == '1'); }
+    return old ? 0.0f : hero_crouch_active() ? 40.6f : 97.6f;
+}

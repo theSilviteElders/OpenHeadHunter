@@ -1,11 +1,13 @@
 /* hero_target.c -- (789) see hero_target.h. */
 #include "hero_target.h"
+#include "aob_loader.h"
 #include "object.h"
 #include "asb_vm.h"
 #include "asb_level.h"
 #include "act_loader.h"
 #include "hero_input.h"
 #include "hero_wall.h"
+#include "hero_crouch.h"
 #include "hud_radar.h"
 #include "camera.h"
 #include <math.h>
@@ -162,15 +164,27 @@ static int g_trace = -1;
 static int g_wall = 0;                               /* (1704) ctx+0x340 */
 static int g_eye = 0; static float g_eye_pos[3], g_eye_yaw;   /* ctx+0x16c / +0x160 */
 
+/* the translation of the target's object matrix: the animated root (hip)
+ * for a figure, the position for a prop */
+float hero_target_base_y(const GameObject *o, int cls)
+{
+    if (cls == 1 && o->aob_model && o->aob_model->node_count > 0 && o->aob_model->nodes[0].parent < 0) {
+        float y = o->aob_model->nodes[0].world_matrix[7];
+        if (y - o->pos[1] > -50.0f && y - o->pos[1] < 250.0f) return y;   /* PORT: never posed yet */
+    }
+    return o->pos[1];
+}
+
 /* FUN_8c10dad4: score every entry, keep the chain */
 static void score_pass(const GameObject *hero, float aim)
 {
     int run_edge = !(g_prev_run > HT_RUN_EDGE) && aim > HT_RUN_EDGE;
     int plain = hero_wall_side() == 0;                   /* ctx+0x338 == 0, no peek */
-    float E[3] = { hero->pos[0], hero->pos[1] + HT_EYE_Y, hero->pos[2] };
+    float hip = hero_hip_height();                       /* (1705) ctx+0x50 is the hip */
+    float E[3] = { hero->pos[0], hero->pos[1] + hip + HT_EYE_Y, hero->pos[2] };
     float body = hero->rot[1];                           /* ctx+0x88 */
     if (g_eye) {                                         /* (1704) 0x8c10db12 */
-        E[0] = g_eye_pos[0]; E[1] = g_eye_pos[1] + HT_EYE_Y; E[2] = g_eye_pos[2];
+        E[0] = g_eye_pos[0]; E[1] = g_eye_pos[1] + hip + HT_EYE_Y; E[2] = g_eye_pos[2];
         body = g_eye_yaw;
     }
     Camera *cam = camera_get_active();
@@ -193,7 +207,7 @@ static void score_pass(const GameObject *hero, float aim)
         int ei = asb_enemy_index_for_object(owner);
         if (en && o && (o->flags & OBJ_FLAG_VISIBLE) && (o->flags & OBJ_FLAG_ACTIVE) &&
             !(ei >= 0 && asb_enemy_on_ground(ei))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
-            float T[3] = { o->pos[0], o->pos[1] + hgt, o->pos[2] };
+            float T[3] = { o->pos[0], (hip > 0.0f ? hero_target_base_y(o, cls) : o->pos[1]) + hgt, o->pos[2] };
             float r[3];
             look_at_euler(E, T, r);
             float pitch = -r[0];

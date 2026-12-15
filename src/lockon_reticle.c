@@ -94,9 +94,7 @@ static int mode_ok(void)
 /* the target point and the same pulled 100 toward the eye */
 static void target_point(const GameObject *o, int cls, float h, float tp[3], float B[3])
 {
-    float base = o->pos[1];
-    if (cls == 1 && o->aob_model && o->aob_model->node_count > 0 && o->aob_model->nodes[0].parent < 0)
-        base = o->aob_model->nodes[0].world_matrix[7];
+    float base = hero_target_base_y(o, cls);
     tp[0] = o->pos[0]; tp[1] = base + h; tp[2] = o->pos[2];
     Camera *cam = camera_get_active();
     memcpy(B, tp, 3 * sizeof(float));

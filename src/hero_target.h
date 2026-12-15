@@ -63,6 +63,7 @@ int  hero_target_locked(void);          /* objman slot or -1 */
 int  hero_target_locked_class(void);    /* the record's class, -1 */
 float hero_target_aim_height(void);     /* rec+0x14 of the locked record */
 int  hero_target_mode(void);            /* ctx+0x264 */
+float hero_target_base_y(const struct GameObject *o, int cls);   /* (1705) */
 int  hero_target_wall(void);            /* (1704) ctx+0x340 */
 int  hero_target_next(int *cls, float *height);   /* (1704) ctx+0x298: objman slot or -1 */
 void hero_target_reset(void);

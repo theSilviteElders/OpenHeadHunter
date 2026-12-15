@@ -397,6 +397,17 @@ static unsigned mode_flags(int type)
     }
 }
 
+/* (1706) the constructor FUN_8c0326fc gives EVERY camera focal +0x124 = 500.0
+ * (0x8c0328a8..0x8c0328ae) at 640 wide; of the engine's own cameras only
+ * mode 12 writes it again (0x8c0359d4).  2 atan(320 / 500) = 65.2 degrees.
+ * The 80 degrees that used to be here were assumed.  HH_CAM_FOV80=1 = old. */
+static float engine_fov_h(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CAM_FOV80"); old = (e && e[0] == '1'); }
+    return old ? 80.0f * 3.14159265f / 180.0f : 2.0f * atanf(320.0f / 500.0f);
+}
+
 static int as_int(float f) { int v; memcpy(&v, &f, sizeof(v)); return v; }
 
 void camera_script_register(const AgdCamera *c)
@@ -422,7 +433,7 @@ void camera_script_register(const AgdCamera *c)
     k->scale[2] = (float)as_int(c->f16) / 100.0f;
     k->attach   = (k->type == 2 || k->type == 4 || k->type == 7 || k->type == 8);
     k->attach_h = (float)as_int(c->f13);
-    k->fov_h    = c->f25 > 0.0f ? c->f25 : 80.0f * 3.14159265f / 180.0f;
+    k->fov_h    = c->f25 > 0.0f ? c->f25 : engine_fov_h();
     memcpy(k->eye, k->goal, sizeof(k->eye));
     memcpy(k->lim, k->goal, sizeof(k->lim));
     if (k->type == 7) {
@@ -806,12 +817,12 @@ static int g_m12[5] = { -500, 680, 0, 100, 80 };
  *   live smoothing 25 / 0.2 (position), 0.2 / 0.15 (rotation) -- every
  *   frame (FUN_8c0324f4, FUN_8c032540);
  *   yaw = look_at(ctx+0x32c, origin): facing INTO the wall; M = that yaw
- *   (FUN_8c09acc8) at ctx+0x50, the feet; eye P = (L, 80, -250) x M, look
+ *   (FUN_8c09acc8) at ctx+0x50, the HIP (1705); eye P = (L, 80, -250) x M, look
  *   point T = (L, 60, -30) x M -- 250 out from the wall, beside Jack;
- *   _cam (mode 1): feet -> feet + 100 n; a hit moves the start to the
+ *   _cam (mode 1): hip -> hip + 100 n; a hit moves the start to the
  *   hit point + its normal; start -> P; a hit puts P there.
  *   goal = P, goal_rot = look_at(P, T).
- * The handler sets no focal length; 80 degrees as for slot 8, stated. */
+ * The handler sets no focal length: the constructor's 500 (1706). */
 static void wall_cam_local(const float pos[3], float yaw, float lx, float ly, float lz, float out[3])
 {
     float s = sinf(yaw), c = cosf(yaw);
@@ -829,9 +840,9 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
     float zero[3] = { 0.0f, 0.0f, 0.0f }, r[3];
     look_at_euler(n, zero, r);
     float P[3], T[3];
-    wall_cam_local(hero_pos, r[1], L, 80.0f, -250.0f, P);
-    wall_cam_local(hero_pos, r[1], L, 60.0f, -30.0f, T);
-    float A[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
+    float A[3] = { hero_pos[0], hero_pos[1] + hero_hip_height(), hero_pos[2] };   /* (1705) ctx+0x50 = hip */
+    wall_cam_local(A, r[1], L, 80.0f, -250.0f, P);
+    wall_cam_local(A, r[1], L, 60.0f, -30.0f, T);
     float B[3] = { A[0] + n[0] * 100.0f, A[1] + n[1] * 100.0f, A[2] + n[2] * 100.0f };
     ActHit h;
     if (cs_cam_q(A, B, 1, &h)) {
@@ -1217,7 +1228,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
         k->used = 1; k->type = 13; k->flags = 0x401;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->attach = 1; k->attach_h = 70.0f;
-        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+        k->fov_h = engine_fov_h();
     }
     /* (788) and slot 4: type 10, flags 0x080 (FUN_8c0326fc(10, 4)) */
     if (!g_cs[4].used) {
@@ -1225,7 +1236,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
         memset(k, 0, sizeof(*k));
         k->used = 1; k->type = 10; k->flags = 0x080;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
-        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+        k->fov_h = engine_fov_h();
     }
     /* (786) and slot 6: type 11, flags 0x100 (FUN_8c0326fc(0xb, 6)) */
     if (!g_cs[6].used) {
@@ -1233,7 +1244,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
         memset(k, 0, sizeof(*k));
         k->used = 1; k->type = 11; k->flags = 0x100;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
-        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+        k->fov_h = engine_fov_h();
     }
     /* (785) slot 7 likewise: type 12, flags 0x200 (FUN_8c032584 ->
      * FUN_8c0326fc(0xc, 7)), unless a CAMS record took the slot */

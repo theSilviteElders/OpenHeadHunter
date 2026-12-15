@@ -3412,7 +3412,14 @@ static int level_scene_update(float dt)
                     g_cam.yaw = rot[1] + 3.14159265f;
                     g_cam.pitch = rot[0];
                     if (fov_y_saved < 0.0f) fov_y_saved = g_cam.fov_y;
-                    float fy = 2.0f * atanf(tanf(fov_h * 0.5f) / (g_cam.aspect > 0.0f ? g_cam.aspect : 1.333f));
+                    /* (1706) as in the cutscenes (1699): the angle is for the middle
+                     * 4:3 area, a wider window sees more at the sides.
+                     * HH_CAM_FOV80=1 = old, across the whole width. */
+                    float fa = g_cam.aspect > 0.0f ? g_cam.aspect : 4.0f / 3.0f;
+                    static int fold = -1;
+                    if (fold < 0) { const char *e = getenv("HH_CAM_FOV80"); fold = (e && e[0] == '1'); }
+                    if (!fold && fa > 4.0f / 3.0f) fa = 4.0f / 3.0f;
+                    float fy = 2.0f * atanf(tanf(fov_h * 0.5f) / fa);
                     if (fabsf(fy - g_cam.fov_y) > 0.001f) {
                         g_cam.fov_y = fy; g_cam.target_fov = fy;
                         camera_set_perspective(&g_cam, fy, g_cam.aspect, g_cam.near_clip, g_cam.far_clip);

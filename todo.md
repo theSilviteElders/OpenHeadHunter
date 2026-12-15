@@ -79017,6 +79017,28 @@ Anlass: `todos/sewer.webm` ab 1:32 (Original in Flycast). Jack lehnt an der Ecke
 
 **Bekannt:**
 - Die drei roten Dreiecke an Jacks Hüfte sind der LOAT-Marker 4 bei (−2002, 103, 26957). Das ROM prüft für ihn keine Sicht. Im Video fehlt er; ob der Gegenstand dort schon benutzt war, ist nicht geklärt.
-- Die Wandkamera steht weiter weg und tiefer als im Video. Offen.
+- Die Wandkamera stand weiter weg und tiefer als im Video: erledigt in (1705) und (1706).
 
 Schalter: `HH_WALL_EDGE_TARGET=0`, `HH_RETICLE_NEXT=0`, `HH_LOCK_TURN_OLD=1`, `HH_STEADY_OLD=1` = jeweils alt.
+
+## (1705) `ctx+0x50` ist Jacks Hüfte, nicht seine Füße: Wandkamera und Zielwertung lagen 98 zu tief
+
+**Beleg:** (1058) und (1277) kannten es schon (Flycast: Hüfte = Boden + 97,6 stehend, + 40,6 hockend), aber drei Stellen lasen „`ctx+0x50` = Füße“.
+- **Wandkamera** FUN_8c035568: Auge = `ctx+0x50` + 80, also 178 über dem Boden stehend und 121 hockend. Im Video sieht man genau diese zwei Ruhelagen.
+- **Zielwertung** FUN_8c10dad4: Auge = `ctx+0x50` + 80, Ziel = Verschiebung der Objektmatrix (Wurzelknochen der Figur) + Satzhöhe. Beide Enden des Sichtstrahls lagen zu tief.
+
+**Gebaut:** `hero_hip_height()` in `hero_crouch.c`, `hero_target_base_y()` in `hero_target.c`. Schalter `HH_HERO_HIP_OLD=1` = alt.
+
+**Offen:** Der Waffenwinkel (`hero_aim_pose.c`, `AIM_EYE_Y`) rechnet weiter ab Füße + 80. Das ROM nimmt dort (0x8c10e2d4) die Höhe aus `ctx+0x1c8`; das Feld ist nicht gelesen.
+
+## (1706) Öffnungswinkel: 65,2° statt 80° für die Lauf-, Wand- und Zielkamera, gilt in allen Levels
+
+**ROM:** Der Kamerakonstruktor FUN_8c0326fc schreibt jeder Kamera die Brennweite `+0x124` = **500,0** (0x8c0328a8..0x8c0328ae) bei 640 Breite, also 2·atan(320/500) = 65,2°. Von den eigenen Kameras der Engine (Plätze 0..9) setzt nur Modus 12 sie neu (0x8c0359d4). Die 80° für die Plätze 4, 6 und 8 waren im Port angenommen.
+
+**Geprüft:**
+- Wandkamera gegen `todos/sewer.webm` 1:32 und 1:33,5 in 4:3: stehend und hockend fast deckungsgleich.
+- Laufkamera: bei 350 Abstand ergibt 65,2° für Jack rund 321 Pixel Höhe (bei 600 Bildhöhe), im Video sind es 327.
+
+**Breitbild:** Der Winkel gilt wie in (1699) für die mittige 4:3-Fläche. In 16:9 bleibt das Bild damit fast gleich (senkrecht 50,5° → 51,3°), in 4:3 und schmaler wird der Ausschnitt enger. Das gilt auch für die CAMS-Kameras der Levels; die sind nicht eigens angesehen.
+
+Schalter: `HH_CAM_FOV80=1` = alt. Regression 11/15/27: err=0.

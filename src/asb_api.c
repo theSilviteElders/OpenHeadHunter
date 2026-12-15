@@ -45,6 +45,9 @@ static float asb_tick_hz(void);   /* (1556) */
 
 
 static void asb_reset_all_enemies(void);   /* (773) API[170] */
+static void asb_enemy_reset_one(int handle);  /* (1692) API[171] */
+static int  asb_enemy_reset_old(void);
+int asb_ground_height_dc(float x, float y, float z, float *out_y);
 static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "txt_loader.h"
 #include "objectives.h"
@@ -9781,13 +9784,11 @@ static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  reset_all_enemies_
 
 static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc  reset_enemy */
 {
-    /* DC: pops 1 ref (enemy_ptr), calls the large enemy-record field-reset
-     * routine (FUN_8c056dd8), then sets a flag byte at enemy_ptr+0
-     * (*enemy_ptr = 1). Ground-truthed via FUN_8c0241cc. No per-enemy AI
-     * record is modeled on this port, so pop the ref to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_ref(s);
+    /* FUN_8c0241cc: FUN_8c056dd8(enemy) -- the one-enemy half of API[170] --
+     * then enemy+0 = 1 (in play).  BUILT (1692): asb_enemy_reset_one().
+     * 3 corpus sites: SXX_AQ_MAIN's event 0x18 (a fallen rider returns) and
+     * SXX_SHIP_MAIN_F4 twice; each then places the enemy with API[181]. */
+    asb_enemy_reset_one(asb_pop_int(s));
 }
 
 static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profile -- was mislabeled "find_scene_object" */
@@ -13762,10 +13763,10 @@ static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[
     const AgdPath *path = asb_enemy_search_path(e);
     if (!path) return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
     /* (932) ROM-Ausfuehrer von Get_To/Get_Within (FUN_8c0dd57c/7f0): fertig
-     * nur ueber FUN_8c01de98 = tol^2 > XZ-Abstand^2 zum Ziel; gelaufen wird
+     * ueber FUN_8c01de98 = tol^2 > XZ-Abstand^2 zum Ziel; gelaufen wird
      * ausschliesslich zum Knotenpunkt (+0x4b80, FUN_8c01dae6). Liefert A*
-     * den eigenen Knoten, tut der Schritt nichts -- ein gerades Endstueck
-     * zum Ziel gibt es nicht. HH_NAV_STRAIGHT=1 = das alte Endstueck unter
+     * den eigenen Knoten, ist das Teilziel FERTIG (1692) -- ein gerades
+     * Endstueck zum Ziel gibt es nicht. HH_NAV_STRAIGHT=1 = das alte Endstueck unter
      * 400 Einheiten (Kontrollarm). */
     static int straight = -1;
     if (straight < 0) { const char *se = getenv("HH_NAV_STRAIGHT"); straight = (se && se[0] == '1'); }
@@ -13801,6 +13802,20 @@ static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[
         }
         if (nr == 0) {
             if (straight) return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
+            /* (1692) eigener Knoten = Zielknoten: FERTIG, ohne Blick auf die
+             * Toleranz -- FUN_8c0dd57c gibt an 0x8c0dd654 und 0x8c0dd7c6 eins
+             * zurueck, FUN_8c0dd7f0 ebenso.  (932) liess ihn dort fuer immer
+             * stehen.  HH_GETTO_NODE_OLD=1 = (932). */
+            static int node_old = -1;
+            if (node_old < 0) { const char *q = getenv("HH_GETTO_NODE_OLD"); node_old = (q && q[0] == '1'); }
+            if (!node_old) {
+                static int said1692 = 0;
+                if (said1692 < 8) { said1692++;
+                    fprintf(stderr, "[ai] nav '%s': am Zielknoten %d, Ziel (%.0f, %.0f) noch %.0f entfernt -- Get_To fertig\n",
+                            path->name, e->nav_node, goal[0], goal[2], sqrtf(gx*gx + gz*gz)); }
+                asb_enemy_set_walk(e, o, 0);
+                return 1;
+            }
             /* (932) eigener Knoten = Zielknoten: zum Knotenpunkt, dann stehen */
             if (e->nav_node >= 0 && e->nav_node < path->point_count) {
                 const float *np = path->points[e->nav_node].pos;
@@ -14907,7 +14922,8 @@ static void asb_enemy_gw_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, const G
     }
     const float *A = asb_ap_pos(e->gw_ap);
     /* Get_To 2.0 / 70 / 99999, then Go_To 1.0 / 40 / 99999 (the ROM's own
-     * limits: at a goal node 99 short he waits out 99999 -- (1558)) */
+     * limits).  (1692) At the goal node Get_To is DONE whatever the distance;
+     * the "waits out 99999" of (1558) is retracted. */
     e->run = (e->gw_stage == 0);
     if (asb_enemy_get_then_go(e, o, A, 70.0f, ENEMY_WALK_SPEED * 1.55f, 99999,
                               40.0f, ENEMY_WALK_SPEED, 99999, dt)) {
@@ -16718,14 +16734,21 @@ static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_near
         AsbEnemySpawn *e = &g_enemy_spawns[i181];
         GameObject *o = asb_resolve_obj(e->object);
         if (o) {
-            obj_set_pos(o, (float)x181, (float)y181, (float)z181);
+            /* (1692) Der Gegnertakt fragt den Boden in jeder Tiefe ab
+             * (0x8c0fb772 -> FUN_8c0791f2 -> FUN_8c077d9c); der Bodenfang des
+             * Ports reicht nur +-500.  Im Aquadome steht y 0 im Skript und
+             * der Boden auf -665: der Rueckkehrer schwebte. */
+            float y0 = (float)y181, g0;
+            if (!asb_enemy_reset_old() && asb_ground_height_dc((float)x181, y0, (float)z181, &g0) &&
+                fabsf(g0 - y0) > 500.0f) y0 = g0;
+            obj_set_pos(o, (float)x181, y0, (float)z181);
             o->phys_last_safe_valid = 0;
             e->patrol_idx = -2;            /* nearest node again, from the new place */
             e->nav_node = -1; e->nav_wp_valid = 0;
             e->walk_active = 0; e->walking = 0;
             static int said181 = 0;
             if (said181 < 8) { said181++;
-                fprintf(stderr, "[asb] warp_enemy: Gegner %d -> (%d, %d, %d)\n", i181, x181, y181, z181); }
+                fprintf(stderr, "[asb] warp_enemy: Gegner %d -> (%d, %d, %d), y %.0f\n", i181, x181, y181, z181, y0); }
         }
     }
 }
@@ -32697,6 +32720,12 @@ static AsbRoom *g_asb_room_snapshot = NULL;
 
 static void asb_room_snapshot(void) { g_asb_room_snapshot = g_asb_current_room; }
 
+static int asb_enemy_reset_old(void)      /* (1692) HH_ENEMY_RESET_OLD=1: API[171] leer, Reset unvollstaendig */
+{
+    static int v = -1;
+    if (v < 0) { const char *q = getenv("HH_ENEMY_RESET_OLD"); v = (q && q[0] == '1'); }
+    return v;
+}
 static void asb_enemy_reset_home(AsbEnemySpawn *e)
 {
     GameObject *o = asb_resolve_obj(e->object);
@@ -32724,8 +32753,49 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
     e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
     e->hit_window_frames = 0; e->fire_forever = 0; e->gun_attack_frames = 0;
     e->weapon_ready = 0; e->run = 0;
+    if (!asb_enemy_reset_old()) {
+        /* (1692) Der Rest von FUN_8c056dd8: Zustandsbyte +0xd = 1 (nicht mehr
+         * 4/5 = am Boden, sonst ueberspringt enemy_down() ihn), +0x4be0
+         * Treffer, +0x4bd0 Vorbeiflieger, +0x4c6c Stoss, +0x4c34 Deckungspunkt
+         * frei, +0x4cbc[6]/+0x4cd4[5] Granaten/Minen. */
+        e->lying = 0; e->stealth_wait = 0;
+        e->hit_count = 0; e->whiz_s = 0.0f; e->stumble_push = 0;
+        if (e->ap > 0) asb_ap_release(e->ap);
+        e->ap = 0; e->ap_crouched = 0;
+        memset(e->gr_seen, 0, sizeof e->gr_seen);
+        memset(e->mine_seen, 0, sizeof e->mine_seen);
+        memset(e->mine_asked, 0, sizeof e->mine_asked);
+        obj_tween_reset_object(e->object);
+    }
     if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
     if (was_dead) hud_radar_blip_add_object(e->object, (int)(e - g_enemy_spawns) + ASB_ENEMY_HANDLE_BASE);
+}
+
+static void asb_enemy_reset_one(int handle)
+{
+    int idx = handle - ASB_ENEMY_HANDLE_BASE;
+    if (asb_enemy_reset_old() || idx < 0 || idx >= g_enemy_spawn_count) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    int was_dead = e->dead;
+    e->dead = 0;      /* the ROM adds no radar blip here: the script does (API[417]) */
+    asb_enemy_reset_home(e);
+    fprintf(stderr, "[asb] reset_enemy: Gegner %d zurueck (%s), HP %.0f\n", idx,
+            was_dead ? "war tot" : "lebte", e->hp);
+}
+
+/* (1692) HH_KILL_ENEMY="<tick>:<idx>[,...]": toetet Gegner auf dem echten Weg */
+static void asb_kill_enemy_probe(void)
+{
+    static int tick = 0;
+    const char *q = getenv("HH_KILL_ENEMY");
+    if (!q) return;
+    tick++;
+    while (*q) {
+        int at, idx, n = 0;
+        if (sscanf(q, "%d:%d%n", &at, &idx, &n) != 2) break;
+        if (at == tick && idx >= 0 && idx < g_enemy_spawn_count) asb_enemy_die(idx, 0);
+        q += n; if (*q == ',') q++;
+    }
 }
 
 static void asb_reset_all_enemies(void)
@@ -32792,6 +32862,7 @@ void asb_api170_probe(void)
         const char *e = getenv("HH_API170_TEST");
         if (e) at = atoi(e);
     }
+    asb_kill_enemy_probe();
     if (at < 0) return;
     tick++;
     if (tick == at) {

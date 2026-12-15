@@ -78847,3 +78847,19 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
     - `HH_AQ_HP=500`: tödlich → Strahlen, Todesstöhnen in DIE-Bild 10, Ereignis 0x1e.
   - Regression 11/15/27: err=0.
 - **Offen:** Ob die Schritte ohne Ort (Lautstärke 1,0) im Original wirklich arenaweit gleich laut sind, wäre mit Flycast zu hören.
+
+## (1692) API[171]: Die Motorradfahrer im Aquadome kehren zurück; Get_To ist am Zielknoten FERTIG (Berichtigung zu (932)/(1558))
+
+- **API[171] = `FUN_8c0241cc`:** `FUN_8c056dd8(gegner)`, dann `gegner+0 = 1`. Das ist die Einzelform von API[170] (773). Korpus: 3 Stellen (SXX_AQ_MAIN Ereignis 0x18, SXX_SHIP_MAIN_F4 zweimal), danach folgt jeweils API[181].
+  - **Gebaut:** `asb_enemy_reset_one()`. `asb_enemy_reset_home()` setzt jetzt auch `lying`, Trefferzähler, Deckungspunkt, gesehene Granaten/Minen und die Bewegungsspuren zurück (gilt damit auch für API[170]).
+  - Vorher wurde nur der Tote ans Tor versetzt.
+- **Skriptnachricht 0x8000** (Block „OnRamp“ in AQUABOSSBIKER1/2.PPF): `Get_To 14942, -665, 8747`. Das Vorzeichen von z ist in den Spieldaten verdreht (die Arena liegt bei −8747). Der Weg endet am nächstgelegenen Knoten 26.
+- **Get_To:** `FUN_8c0dd57c` gibt 1 zurück, wenn A* den eigenen Knoten liefert (0x8c0dd654, 0x8c0dd7c6), `FUN_8c0dd7f0` (Get_Within) ebenso. Die Toleranz spielt dabei keine Rolle.
+  - **(932) und (1558) sind darin falsch:** Dort hieß es, der Gegner bleibe stehen. Der Rückkehrer stand deshalb mit Priorität 21 für immer am Knoten 26.
+  - Ziel 2 (`Normal Attack`, eigener Suchaufruf) ist nicht geändert.
+- **API[181]:** Der Gegnertakt fragt den Boden in jeder Tiefe ab (0x8c0fb772 → `FUN_8c0791f2`). Der Bodenfang des Ports reicht nur ±500; mit y = 0 im Skript schwebte der Fahrer 532 über der Rampe. Jetzt wird nur bei mehr als 500 Abstand direkt auf den Boden gesetzt (Podeste aus (1365) bleiben).
+- **Gemessen SXX_AQ_MAIN** (89, `--discs 3`, `HH_GOD=1 HH_KILL_ENEMY=1500:1`): Tod → 450 Takte → Ereignis 0x18 → HP 40, (11900, −532, −8735), Radarpunkt → Rampe hinunter bis (14905, −719, −7572) → sieht Jack, Ziel 2. Ein zweiter Tod löst die nächste Rückkehr aus. Alter Arm: bleibt tot bzw. steht am Knoten.
+- **Gemessen S28_30_HQ_4** (16): Greywolf erledigt Ziel 27 und wechselt zwischen 20, 22 und 27. Alt: Er hält 131 vor dem ActionPoint. Damit ist der offene Punkt aus (1557) erledigt.
+- S22_GS, S48_HQ_4, LICENCE_AA02 je alt/neu: keine Abstürze. Regression 11/15/27: err=0.
+- **Schalter:** `HH_ENEMY_RESET_OLD=1`, `HH_GETTO_NODE_OLD=1` = alt. Sonde `HH_KILL_ENEMY="takt:gegner,..."`.
+- **Offen:** Der zweite Fahrer kehrt nur in Phase 2 zurück (`F.d64`); das ist nicht eigens durchgespielt. SXX_SHIP_MAIN_F4 ist nicht gemessen.

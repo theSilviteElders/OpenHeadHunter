@@ -2752,6 +2752,21 @@ int aob_load(const char *path, AOBModel *model)
     return ok;
 }
 
+int aob_emitter_world(const AOBModel *model, const char *name, float out[12])
+{
+    if (!model || !name || !name[0]) return 0;
+    for (int i = 0; i < model->emitter_count; i++) {
+        const AobEmitter *e = &model->emitters[i];
+        if (strcasecmp(e->name, name) != 0) continue;
+        int ni = (e->node >= 0 && e->node < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[e->node] : -1;
+        if (ni < 0 || ni >= model->node_count) return 0;
+        if (e->have_matrix) mul_3x4(out, e->matrix, model->nodes[ni].world_matrix);
+        else memcpy(out, model->nodes[ni].world_matrix, 12 * sizeof(float));
+        return 1;
+    }
+    return 0;
+}
+
 /* One line per model that carries emitters, gated on HH_PSYS_DEBUG so a normal
  * run stays quiet. Used to validate the PSYS walk over the whole corpus. */
 void aob_report_emitters(const AOBModel *model, const char *path)

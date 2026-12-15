@@ -384,6 +384,13 @@ float hero_target_aim_height(void)
     return h;
 }
 
+float hero_target_weight(void)
+{
+    float w = 1.0f;
+    if (g_lock >= 0) asb_target_record_info(g_lock, NULL, NULL, NULL, NULL, NULL, &w);
+    return w;
+}
+
 int hero_target_mode(void) { return g_mode; }
 
 void hero_target_reset(void)

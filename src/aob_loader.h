@@ -1257,3 +1257,7 @@ static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
  *
  * -1, wenn der Slot keinen Knoten hat. */
 int aob_anim_node_for_slot(const AOBModel *model, int slot);
+/* (1711) world matrix of the emitter `name`: its 3DTM (x) the world matrix of
+ * its bone slot, as FUN_8c011236 builds ctx+0x1c8 (0x8c10a7c8..0x8c10a834).
+ * Uses the matrices of the last pose; 0 = no such emitter or never posed. */
+int aob_emitter_world(const AOBModel *model, const char *name, float out[12]);

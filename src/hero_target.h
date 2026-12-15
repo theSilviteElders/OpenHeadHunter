@@ -61,6 +61,7 @@ struct GameObject;
 int  hero_target_tick(const struct GameObject *hero, float dt);
 int  hero_target_locked(void);          /* objman slot or -1 */
 int  hero_target_locked_class(void);    /* the record's class, -1 */
+float hero_target_weight(void);         /* rec+0x18, scales the shot deviation (1711) */
 float hero_target_aim_height(void);     /* rec+0x14 of the locked record */
 int  hero_target_mode(void);            /* ctx+0x264 */
 float hero_target_base_y(const struct GameObject *o, int cls);   /* (1705) */

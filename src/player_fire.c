@@ -107,6 +107,96 @@ static void fire_anim_tick(GameObject *pl, float dt)
 
 int player_fire_target(void) { return g_target; }
 
+/* (1711) THE SHOT, FUN_8c1000c8 0x8c100126..0x8c1004aa.
+ *   S = translation, F = row 1 of the muzzle matrix ctx+0x1c8
+ *   lock and X not held: T = the target's matrix + rec+0x14, D = T - S;
+ *     acos(D . F) < 15 degrees (0x8c100278): AIMED -- F = D and T leads the
+ *     target by its velocity * |D| / speed
+ *   not aimed, desc+0x0c < 0 (Spas, launcher) or X held: T = S + F * range
+ *   deviation = ramp(|T-S|) * (1 - 0.7 * steadiness; only desc+0x0c >= 0)
+ *     * |desc+0x0c| * rec+0x18 (aimed and desc+0x0c >= 0)
+ *   weapon 5 fires TEN, the rest one; speed desc+0x14 * 100, damage
+ *   desc+0x08, range desc+0x18 -- each from the weapon's OWN row.
+ * Before: feet + 120, always the pistol's row, one pellet.  HH_SHOT_OLD=1 = alt. */
+#define SHOT_AIM_CONE   0.2617994f
+typedef struct { float S[3], dir[3], len, spread, weight; int aimed, pellets; const WeaponDesc *d; } HeroShot;
+
+static int shot_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_SHOT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+
+static float g_tvel[3];                /* the locked target's velocity, units/s */
+
+static void shot_track_target(const GameObject *t, float dt)
+{
+    static const GameObject *last; static float lp[3];
+    g_tvel[0] = g_tvel[1] = g_tvel[2] = 0.0f;
+    if (t && t == last && dt > 1e-4f)
+        for (int k = 0; k < 3; k++) g_tvel[k] = (t->pos[k] - lp[k]) / dt;
+    if (g_tvel[0]*g_tvel[0] + g_tvel[1]*g_tvel[1] + g_tvel[2]*g_tvel[2] > 3000.0f * 3000.0f)
+        g_tvel[0] = g_tvel[1] = g_tvel[2] = 0.0f;         /* PORT: a script moved it */
+    last = t;
+    if (t) memcpy(lp, t->pos, sizeof lp);
+}
+
+/* 0 = no muzzle on this model */
+static int shot_solve(const GameObject *pl, const GameObject *e, HeroShot *h)
+{
+    float M[12];
+    if (!hero_weapon_muzzle(pl, M)) return 0;
+    memset(h, 0, sizeof *h);
+    h->S[0] = M[3]; h->S[1] = M[7]; h->S[2] = M[11];
+    float rx = h->S[0] - pl->pos[0], ry = h->S[1] - pl->pos[1], rz = h->S[2] - pl->pos[2];
+    if (rx*rx + ry*ry + rz*rz > 350.0f * 350.0f) return 0;   /* PORT: not posed this frame */
+    float F[3] = { M[4], M[5], M[6] };
+    float fl = sqrtf(F[0]*F[0] + F[1]*F[1] + F[2]*F[2]);
+    if (fl < 1e-4f) return 0;
+    F[0] /= fl; F[1] /= fl; F[2] /= fl;
+    h->d = weapon_desc(hero_weapon_desc_row(hero_weapon_current()));
+    if (!h->d) return 0;
+    h->pellets = hero_weapon_current() == 5 ? 10 : 1;
+    h->weight = 1.0f;
+    int x = hero_target_x_held();
+    float T[3] = { 0, 0, 0 };
+    if (e && !x) {
+        T[0] = e->pos[0]; T[2] = e->pos[2];
+        T[1] = hero_target_base_y(e, hero_target_locked_class()) + hero_target_aim_height();
+        float D[3] = { T[0] - h->S[0], T[1] - h->S[1], T[2] - h->S[2] };
+        float dist = sqrtf(D[0]*D[0] + D[1]*D[1] + D[2]*D[2]);
+        if (dist > 1e-3f) {
+            D[0] /= dist; D[1] /= dist; D[2] /= dist;
+            float c = D[0]*F[0] + D[1]*F[1] + D[2]*F[2];
+            c = c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c;
+            float ang = acosf(c);
+            h->aimed = ang < SHOT_AIM_CONE;
+            if (getenv("HH_FIRE_TRACE"))
+                fprintf(stderr, "[fire] Bild %u Gier %.2f Gewicht %.2f: Muendung (%+.0f, %+.0f, %+.0f) ab Fuessen, Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
+                        (unsigned)kmyGetFrameCount(), pl->rot[1], hero_aim_pose_weight(), rx, ry, rz, F[0], F[1], F[2], D[0], D[1], D[2], ang * 57.2958f, dist);
+            if (h->aimed) {
+                float sp = h->d->ammo_max * 100.0f;
+                float t = sp > 0.0f ? dist / sp : 0.0f;
+                for (int k = 0; k < 3; k++) { T[k] += g_tvel[k] * t; F[k] = D[k]; }
+            }
+        }
+    }
+    int neg = h->d->dev_scale < 0.0f;
+    if (!h->aimed || neg || x)
+        for (int k = 0; k < 3; k++) T[k] = h->S[k] + F[k] * h->d->range;
+    for (int k = 0; k < 3; k++) h->dir[k] = T[k] - h->S[k];
+    h->len = sqrtf(h->dir[0]*h->dir[0] + h->dir[1]*h->dir[1] + h->dir[2]*h->dir[2]);
+    if (h->len < 1e-3f) return 0;
+    for (int k = 0; k < 3; k++) h->dir[k] /= h->len;
+    float dev = weapon_aim_assist_radius(h->len) * fabsf(h->d->dev_scale);
+    if (!neg) dev *= 1.0f - 0.7f * g_steady;
+    if (h->aimed && !neg) dev *= hero_target_weight();
+    if (h->d->projectile == PROJ_MOTION_GUIDED) dev = 0.0f;   /* 0x8c10041c: fldi0 fr4 */
+    h->spread = atan2f(dev > 0.0f ? dev : 0.0f, h->len);
+    return 1;
+}
+
 static int pick_target(const GameObject *pl, float chest[3])
 {
     float fx = -sinf(pl->rot[1]), fz = -cosf(pl->rot[1]);   /* object.h: facing */
@@ -188,6 +278,8 @@ void player_fire_tick(int pressed)
             fprintf(stderr, "[fire] lock-on -> %s%d\n", g_target < 0 ? "none " : "enemy ", g_target); }
     }
 
+    shot_track_target((mgr && tobj >= 0 && tobj < mgr->count) ? mgr->slots[tobj] : NULL, projectile_last_dt());
+
     /* (794) the weapon layer: the gun comes up (hero_aim_pose.h) */
     hero_aim_pose_tick(pl, hero_run_factor(), projectile_last_dt() * 30.0f);
     /* (795) which weapon surfaces show, the muzzle flame */
@@ -203,7 +295,10 @@ void player_fire_tick(int pressed)
      * leaves once the weight ctx+0x104 > 0.99 and the aim ctx+0xfc > 0.9 */
     if (hero_aim_pose_enabled()) {
         static int pending = 0;
-        if (pressed && g_target >= 0) pending = 1;
+        /* (1711) 0x8c105c3c: no press is parked while ctx+0x328 != 0 -- with
+         * his back to the wall the gun hangs down and he never fires; he
+         * must have stepped out (contact 0 from ctx+0x154 = 0.3 on) */
+        if (pressed && g_target >= 0 && (shot_old() || hero_wall_contact() <= 0.0f)) pending = 1;
         if (g_target < 0 || hero_run_factor() <= 0.0f) pending = 0;
         if (!hero_aim_pose_pending() && pending && hero_weapon_reloading()) pending = 0;  /* cleared at the reload's end */
         hero_aim_pose_set_pending(pending);
@@ -266,6 +361,10 @@ void player_fire_tick(int pressed)
     float dev = weapon_shot_deviation(len, g_steady, HERO_WEAPON_DESC);
     float spread = (len > 1.0f) ? atan2f(dev, len) : FIRE_SPREAD_RAD;
     int ps;
+    HeroShot hs; int rom = !shot_old() && shot_solve(pl, e, &hs);   /* (1711) */
+    float from[3] = { chest[0], chest[1], chest[2] };
+    if (rom) { memcpy(from, hs.S, sizeof from); memcpy(dir, hs.dir, sizeof dir); spread = hs.spread; }
+    int drow = rom ? hero_weapon_desc_row(hero_weapon_current()) : HERO_WEAPON_DESC;
     const WeaponDesc *wrow = weapon_desc(hero_weapon_desc_row(hero_weapon_current()));
     static int guided_on = -1;
     if (guided_on < 0) { const char *ge = getenv("HH_MISSILE"); guided_on = !(ge && ge[0] == '0'); }
@@ -283,23 +382,35 @@ void player_fire_tick(int pressed)
         const char *off = getenv("HH_MISSILE_OFFSET");   /* Pruefstand: Startkurs um N Grad drehen */
         if (off) { float o = (float)atof(off) / 57.2958f, c = cosf(o), sn = sinf(o);
                    float x = dir[0] * c + dir[2] * sn, z = -dir[0] * sn + dir[2] * c; dir[0] = x; dir[2] = z; }
-        ps = projectile_spawn(chest, dir, PROJ_MOTION_GUIDED, wrow->ammo_max * 100.0f, wrow->damage,
+        ps = projectile_spawn(from, dir, PROJ_MOTION_GUIDED, wrow->ammo_max * 100.0f, wrow->damage,
                               0.0f, FIRE_LIFE_S, 1, spread, slot);
         projectile_set_guided(ps, tslot, aim_y);
         projectile_set_blast(ps, wrow->blast_inner, wrow->blast_outer);
         missile_pool_attach(ps);                          /* (968) die sichtbare Rakete */
         fprintf(stderr, "[fire] Rakete %d auf Objekt %d (Tempo %.0f, Wirkradius %.0f/%.0f)\n", ps, tslot,
                 wrow->ammo_max * 100.0f, wrow->blast_inner, wrow->blast_inner + wrow->blast_outer);
+    } else if (rom) {
+        float sp = hs.d->ammo_max * 100.0f;
+        ps = -1;
+        for (int k = 0; k < hs.pellets; k++) {
+            int q = projectile_spawn(from, dir, hs.d->projectile, sp, hs.d->damage, 0.0f,
+                                     sp > 0.0f ? hs.d->range / sp : FIRE_LIFE_S, 1, spread, slot);
+            if (q >= 0) {
+                projectile_set_kind(q, (int)(hs.d->flags >> 24));
+                projectile_set_trail(q, (int)((hs.d->flags >> 8) & 0xff));
+            }
+            if (ps < 0) ps = q;
+        }
     } else
     ps = projectile_spawn_desc(chest, dir, FIRE_DESC_IDX, FIRE_DAMAGE, FIRE_LIFE_S,
                                1, spread, slot);
-    {   /* (946) rec+0x2c = the weapon's descriptor row; byte 3 is the kind */
+    if (!rom || hs.pellets == 1) {   /* (946) rec+0x2c = the weapon's descriptor row; byte 3 is the kind */
         const WeaponDesc *wd = weapon_desc(hero_weapon_desc_row(hero_weapon_current()));
         if (wd) projectile_set_kind(ps, (int)(wd->flags >> 24));
         if (wd) projectile_set_trail(ps, (int)((wd->flags >> 8) & 0xff));   /* (1317) row byte +1 */
     }
     /* FUN_8c0ff4dc: the shot spoils the aim */
-    g_steady -= weapon_shot_spoil(HERO_WEAPON_DESC);
+    g_steady -= weapon_shot_spoil(drow);
     if (g_steady < 0.0f) g_steady = 0.0f;
     /* (720) the aim height: the pitch to the target over 35 degrees */
     float flat = sqrtf(dir[0]*dir[0] + dir[2]*dir[2]);
@@ -311,7 +422,13 @@ void player_fire_tick(int pressed)
     /* FUN_8c1000c8's noise alarm (project_noise_alert_system.md): r4 = 1,
      * i.e. FUN_8c05cbbe -- the NEAREST enemy within the weapon's radius,
      * line of sight on -- and Wp_Gun (type 10) carries radius 500. */
-    asb_alert_enemies_at(chest, 500.0f, 1, 0);
+    {   /* (1711) 0x8c1004ac..0x8c100540: 500 only for weapon 10 (Angela's
+         * Wp_Gun), NONE for the NeuroStunner (3), 2500 for the rest; Jack's
+         * pistol is weapon 1 / 2, not 10. */
+        int w = hero_weapon_current();
+        float r = shot_old() || w == 10 ? 500.0f : w == 3 ? 0.0f : 2500.0f;
+        if (r > 0.0f) asb_alert_enemies_at(from, r, 1, 0);
+    }
     fprintf(stderr, "[fire] shot at %s %d (%.0f away) -> projectile %d, aim %+.2f clip %s\n",
             g_target >= 1000000 ? "object" : "enemy",
             g_target >= 1000000 ? g_target - 1000000 : g_target, len, ps, aim,
@@ -321,7 +438,7 @@ void player_fire_tick(int pressed)
         if (tr2 < 0) tr2 = getenv("HH_FIRE_TRACE") ? 1 : 0;
         if (tr2) fprintf(stderr, "[fire] steadiness %.2f -> deviation %.0f units "
                                  "(%.3f rad) at %.0f, after the shot %.2f\n",
-                         g_steady + weapon_shot_spoil(HERO_WEAPON_DESC),
-                         dev, spread, len, g_steady);
+                         g_steady + weapon_shot_spoil(drow),
+                         rom ? tanf(spread) * hs.len : dev, spread, rom ? hs.len : len, g_steady);
     }
 }

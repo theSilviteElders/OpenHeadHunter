@@ -57,6 +57,9 @@ void hero_weapon_reset(void);
 int  hero_weapon_item(int w);
 /* (946) the descriptor row (0x8c15225c) behind weapon w, FUN_8c103034 */
 int  hero_weapon_desc_row(int w);
+/* (1711) ctx+0x1c8: the matrix of the weapon's muzzle emitter Wp_*_P
+ * (surface ctx+0x1b8[0]); 0 = the model has none */
+int  hero_weapon_muzzle(const struct GameObject *hero, float m[12]);
 /* (797) THE MAGAZINE, record +0x00 of the surface table (0x8c2e1e3c +
  * w*0x48).  Its size is the low short of the clip row's flags word
  * (0x8c152128 + w*0x1c): -10 Jack's pistol, -16 the upgrade and Wp_Gun,

@@ -79087,3 +79087,19 @@ Nutzerfund an der Mine in den Sewers, mit Vergleichsbild (`todos/einsammeln.png`
 **Gebaut:** `use_prompt.c`, gilt für alle Gegenstände. `HH_PROMPT_OLD=1` = alt, `HH_PROMPT_TEST_ID=<Kennung>` zeigt mit `HH_PROMPT_TEST` eine einzelne Box.
 
 **Geprüft:** Im Modus 50 Hz liegen Platte, Symbol und Text deckungsgleich mit dem Original. Die kleine Box ohne Text (`API[350]`) folgt demselben ROM-Weg, hat aber kein Vergleichsbild. Regression 11/15/27: err=0.
+
+## (1711) Jacks Schuss kommt aus der Mündung und folgt dem Lauf
+
+Bisher startete jeder Schuss 120 Einheiten über den Füßen, flog immer genau zum Ziel und nahm für jede Waffe die Pistolenzeile. Grundlage: FUN_8c1000c8 (0x8c100126..0x8c1004aa).
+
+- **Start und Richtung:** Start ist der Emitter `Wp_*_P` (`ctx+0x1c8`), seine Zeile 1 ist die Laufachse. Liegt das Ziel höchstens 15° neben dem Lauf (0x8c100278), fliegt der Schuss mit Vorhalt zum Ziel, sonst entlang des Laufs.
+- **Je Waffe:** Tempo, Schaden, Reichweite und Streuung kommen aus der eigenen Zeile. Die Spas verschießt 10 Schrotkugeln, der Werfer streut nicht.
+- **Lärm** (0x8c1004ac): Radius 500 nur bei Waffe 10 (Angela), keiner beim NeuroStunner, sonst 2500. Der Port nahm immer 500.
+- **An der Wand kein Schuss:** 0x8c105c3c merkt den Abzug nur bei Wandkontakt `ctx+0x328` = 0 vor. Der Port schoss auch mit dem Rücken zur Wand und hängender Waffe.
+- **Drehung beim Heraustreten:** FUN_8c111428 setzt in jedem Takt den Versatz `ctx+0x168` auf den Winkel zum Ziel, bei mehr als 45° auf 0. Im Port stand Jack parallel zur Wand und zielte daneben.
+
+**Schalter:** `HH_SHOT_OLD=1` und `HH_PEEK_TURN_OLD=1` = alt, `HH_FIRE_TRACE=1` druckt Mündung, Lauf und Winkel.
+
+**Gemessen (Sewers):** Aus der Deckung liegt der Winkel bei 2–8° statt 13–19°, 5 von 6 Schüssen treffen. Frei stehend auf 390–820 Einheiten etwa 1°; Pistole 18 Treffer bei 20 Schüssen, Spas 14 Kugeltreffer bei 2 Schüssen, Raketen treffen. Regression 11/15/27: err=0.
+
+**Offen:** Gegner und ihr Laser starten weiter 120 über den Füßen (ROM: eigene Mündung, 5°, 0x8c067d00..0x8c067f6a). Das Ziel bekommt im ROM zusätzlich einen Vorhalt in `ctx+0x24c`, der beim Heraustreten nicht nachgebaut ist.

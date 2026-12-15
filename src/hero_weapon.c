@@ -142,6 +142,16 @@ static int desc_of(int w)
 
 int hero_weapon_desc_row(int w) { return desc_of(w); }
 
+int hero_weapon_muzzle(const GameObject *hero, float m[12])
+{
+    static const char *const k_muzzle[HW_WEAPONS] = {
+        "", "Wp_BlackGuardian_P", "Wp_BlackGuardian_P", "Wp_NeuroStunner_P", "Wp_Mp5_P", "Wp_Spas_P",
+        "Wp_MissileLauncher_P", "", "", "", "Wp_Gun_P" };
+    int w = hero_weapon_current();
+    if (!hero || !hero->aob_model || w < 0 || w >= HW_WEAPONS) return 0;
+    return aob_emitter_world(hero->aob_model, k_muzzle[w], m);
+}
+
 /* the ammo item behind weapon w's descriptor -- desc+0x40 */
 static int ammo_id_of(int w)
 {

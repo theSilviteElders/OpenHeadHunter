@@ -79175,3 +79175,17 @@ Offener Punkt aus (1697). Die Wachen lösten sich mitten in der Szene in Luft au
 **Gemessen:** Sewers, E3_MALL_CUT02, alle 5 Wachen im Takt 290 getötet, Szene ab Bild 330. Neu: Die beiden Darsteller sind in der Szene zu sehen und blinken nach ihrem Ende, die drei anderen währenddessen. Alt: Szene leer. Regression 11/15/27: err=0.
 
 **Nicht geprüft:** wie der Sturzclip nach der Szene im Bild weiterläuft.
+
+## (1717) Ratten laufen wieder: Sie drehten sich zur Wand statt von ihr weg (Fehler aus (1262)); Takt nach 50/60 Hz
+
+Gefunden beim Vergleich mit `sewer.webm` 0:31. Dort rennt eine Ratte quer durchs Bild, im Port standen fast alle auf der Stelle.
+
+- **Ursache:** `ActHit` trägt die **negierte** ROM-Normale. Der einseitige Lauf (`FUN_8c046664`) nimmt nur Wände, deren ROM-Normale zum Start zeigt. Seit (1262) drehte `face()` die Ratte damit in die Wand hinein: aufrichten, wieder dagegen, endlos. `rat_q()` dreht die Normale jetzt um.
+- **Takt:** 25 statt fest 30 Takte je Sekunde bei 50 Hz, wie (1556) bei den Gegnern.
+- **Berichtigt (1262):** „im neuen laufen sie weiter“ war schon dieser Fehler.
+
+**Schalter:** `HH_RAT_NORMAL_OLD=1` = alt.
+
+**Gemessen** (Sewers, rund 60 s, Ratten 0–2, Lage einmal je Sekunde): Weg mindestens 6130 / 10922 / 7746 statt 715 / 912 / 666 Einheiten. Keine läuft mehr durch die Wand bei z = 25603 (alt bis 25567). Tempo bei 50 Hz 300–450 Einheiten/s, im Video grob 340. Regression 11/15/27: err=0.
+
+**Andere Nutzer des Laufs:** Geschosse, Starrkörper, Wandführung und die meisten Kamerastellen richten die Normale selbst aus. Ausnahme ist `band_collide` (`camera_script.c`): Es schiebt um 0,01 entlang der ungedrehten Normale, also vermutlich auf die falsche Wandseite. Nicht geändert, ROM-Stelle noch nicht gelesen.

@@ -78863,3 +78863,11 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - S22_GS, S48_HQ_4, LICENCE_AA02 je alt/neu: keine Abstürze. Regression 11/15/27: err=0.
 - **Schalter:** `HH_ENEMY_RESET_OLD=1`, `HH_GETTO_NODE_OLD=1` = alt. Sonde `HH_KILL_ENEMY="takt:gegner,..."`.
 - **Offen:** Der zweite Fahrer kehrt nur in Phase 2 zurück (`F.d64`); das ist nicht eigens durchgespielt. SXX_SHIP_MAIN_F4 ist nicht gemessen.
+
+## (1693) Aquadome Phase 2: Der zweite Fahrer kommt jetzt von selbst (0x8c189d5c = d58[1])
+
+- **ROM** `FUN_8c01c694`: Fällt der Gladiator auf die Hälfte seiner HP, wird Phase 2 gesetzt und `0x8c189d5c = 0x8c189d60` (0x8c01c7ae..b4). Die Rückkehrschleife liest `0x8c189d58 + i*4` für i < Phase. `0x8c189d5c` ist also der Zähler des **zweiten** Fahrers.
+- **Fehler im Port:** `d5c` war ein eigenes Feld, das niemand las. Der zweite Fahrer wird zu Kampfbeginn aus dem Spiel genommen und kam in Phase 2 nie.
+- **Gebaut:** `F.d58[1] = F.d60`. Schalter `HH_AQ_RIDER2_OLD=1` = alt.
+- **Gemessen** (89, `HH_AQ_HP=4000`): „Phase 2“ → „Fahrer 2 kommt zurueck“ → HP 40, am Tor, im Spiel. Alt: keine Zeile. Beim Tod des zweiten Fahrers in Phase 2 folgt nach 450 Takten die nächste Rückkehr (schon mit (1692) gemessen). Regression 11/15/27: err=0.
+- Damit ist der erste offene Punkt aus (1692) erledigt; SXX_SHIP_MAIN_F4 bleibt ungemessen.

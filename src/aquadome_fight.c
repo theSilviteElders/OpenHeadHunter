@@ -118,8 +118,8 @@ static struct {
     int   glad;            /* 0x8c189d4c, das Gegner-Handle */
     int   gidx;            /* Index in g_enemy_spawns */
     int   d54;             /* Takte bis zum Einschlag */
-    int   d58[2];          /* Wiederkehrtakte der Fahrer */
-    int   d5c, d60, d64;   /* -, Wiederkehrtakt, Phase 1/2 */
+    int   d58[2];          /* Wiederkehrtakte der Fahrer; 0x8c189d5c = d58[1] (1693) */
+    int   d60, d64;        /* Wiederkehrtakt, Phase 1/2 */
     int   d68, d6c;        /* Feld des Blitzes (Zone - 2), Blitzdauer */
     int   d70, d74, d78;   /* Einschlagzone, Zone des Gladiators, ladende Zone */
     int   d7c, d80, d84;   /* Ladezaehler, Takte bis voll, Zone des Helden */
@@ -219,7 +219,7 @@ void aquadome_fight_api(int mode, int obj, int value)
             if (e && atof(e) > 0.0) asb_enemy_hp_set(F.gidx, (float)atof(e));
         }
         gauge();
-        F.d5c = F.d58[0] = F.d58[1] = F.d6c = F.d80 = F.d78 = F.d88 = 0;
+        F.d58[0] = F.d58[1] = F.d6c = F.d80 = F.d78 = F.d88 = 0;
         F.d54 = 0;
         for (int g = 2; g < 7; g++) asw_apply_color_state(g, 0);   /* FUN_8c11483e(g, 10) */
         F.d90 = F.d8c = F.d9c = F.da0 = 0;
@@ -417,7 +417,10 @@ void aquadome_fight_tick(int ticks)
         GameObject *pl = obj_of(asb_get_player_slot());
         int r = half_rate();
         if (F.d64 == 1 && !(asb_enemy_hp_get(F.gidx) > asb_enemy_hp_max(F.gidx) * 0.5f)) {
-            F.d64 = 2; F.d5c = F.d60;
+            /* (1693) 0x8c01c7b4: 0x8c189d5c = d58[1] -- der zweite Fahrer kommt
+             * d60 Takte nach Beginn der Phase 2.  HH_AQ_RIDER2_OLD=1 = nie. */
+            F.d64 = 2;
+            if (!getenv("HH_AQ_RIDER2_OLD")) F.d58[1] = F.d60;
             fprintf(stderr, "[aq] Phase 2: zwei Fahrer\n");
         }
         if (F.d8c && F.d80 > 0 && --F.d80 == 0) {   /* voller Einschlag gestellt */

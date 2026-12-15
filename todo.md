@@ -79119,4 +79119,19 @@ Fortsetzung von (1711). Bisher starteten Schuss und Laser der Gegner 120 Einheit
 
 **Gemessen:** Sewers, stehender Jack, gleiche Laufzeit: 866 von 871 Schüssen liegen im 5°-Kegel (nur mit der Mündung allein 639 von 814), meist unter 1°. Laden (Katalog 22): auf 1000–1600 Einheiten 0,2–0,7°. Dort treffen 133 statt 173 Schüsse in 45 s. Der Laser folgt dort der gesenkten Waffe. Regression 11/15/27: err=0.
 
-**Offen:** Der erste Schuss nach dem Heben liegt noch 9–27° daneben. Spas-Gegner und Bosse (Klassen 1–6) sind nicht im Lauf geprüft. Schüsse auf Skriptpunkte (Dosen in S22_GS) starten weiter 120 über den Füßen.
+**Erster Schuss nach dem Heben, 9–27° daneben: kein Fehler, nach dem gelesenen Code** (nicht live am Original gemessen). Ziel 2 setzt Fokus und Fire im selben Takt, das Heben dauert 5 Takte, das Drehen (0,3 / 33° je Takt) ist dann noch nicht fertig. Fire fragt den Drehrest nicht ab; `+0x238` wird bei Klasse 0 nur geschrieben.
+
+**Offen:** Spas-Gegner und Bosse (Klassen 1–6) sind nicht im Lauf geprüft. Schüsse auf Skriptpunkte (Dosen in S22_GS) starten weiter 120 über den Füßen.
+
+## (1713) Schriftbreiten wie im ROM: „JACK WADE“, Menüs, Munitionsziffern
+
+Offener Punkt aus (1708), gilt für alle Texte.
+
+- **Leerzeichen** (FUN_8c0e79ba, 0x8c0e7c6a): Zellen ohne Tinte bekommen Zellbreite / 3, ganzzahlig. Der Port nahm die Hälfte.
+- **Buchstaben:** FUN_8c0e73f0 liefert den rohen Texel, jeder Wert ungleich 0 zählt als Tinte. Der Port ließ den schwachen Rand weg, dadurch waren die Zeichen bis zu 2 Pixel zu schmal. Eine einzelne Spalte am rechten Zellrand zählt nicht mit.
+
+**Schalter:** `HH_FONT_SPACE_OLD=1`, `HH_FONT_WIDTH_OLD=1` = alt, `HH_FONT_WIDTH_TRACE=1` druckt die Breiten.
+
+**Gemessen:** „JACK WADE“ gegen `sewer.webm` 1:43: 547 statt 520, Original 548 (vergrößertes Bild). „LEILA“ im Hauptmenü gegen `02_start_game_menu.png`: 124 statt 113, Original 123. Regression 11/15/27: err=0.
+
+**Nicht angesehen:** lange umgebrochene Texte (Dokumente, Funksprüche) können jetzt an anderer Stelle umbrechen.

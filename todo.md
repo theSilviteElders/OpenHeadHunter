@@ -79074,3 +79074,16 @@ Regression 11/15/27: err=0.
 - **Port:** Waffenhand = Knochenplatz 10 (rechts, an der Lage im Knochenabzug bestimmt), Lage aus dem vorigen Bild. `HH_AIM_PITCH_OLD=1` = alt.
 - **Gemessen** (Deckungsszene Sewers): Höhenanteil +0,08..+0,10 (nach unten) → −0,12..+0,02. Im Bild liegt die Pistole jetzt waagerecht.
 - **Offen:** Die Trefferrechnung in `player_fire.c` nimmt weiter eine feste Brusthöhe statt der Waffenlage. Regression 11/15/27: err=0.
+
+## (1710) Gegenstandsbox beim Aufsammeln: das Symbol ragte aus der Platte
+
+Nutzerfund an der Mine in den Sewers, mit Vergleichsbild (`todos/einsammeln.png`, Original bei 50 Hz).
+
+- **Lage und Größe:** 1,2 und 1,1 im Feld `w` sind keine Maßstäbe, sondern die Tiefe. FUN_8c0c57ec nimmt die Größe aus fr4, und das ist an allen vier Zeichenstellen 1,0. Der Modellursprung liegt auf der Lage. `IndicatorBG` reicht von y = +3 bis −50; der Port zentrierte die Hülle und hob die Platte damit um rund 28 Punkte an.
+- **Einschub:** 20 · G Bilder (G = 0x8c147b38), also 20 bei 60 Hz und 16 bei 50 Hz. Ruhelage x = −247,7 bzw. −273,2. Das Vergleichsbild zeigt −273.
+- **Keine Blende:** Das ROM hält die Deckkraft auf 255 (0x8c08218c). Die Rampe gehört zur Nachbartabelle (`indicator.c`).
+- **Variante mit Ablaufzeit** (FUN_8c082966) beginnt bei y = 180 statt 160.
+
+**Gebaut:** `use_prompt.c`, gilt für alle Gegenstände. `HH_PROMPT_OLD=1` = alt, `HH_PROMPT_TEST_ID=<Kennung>` zeigt mit `HH_PROMPT_TEST` eine einzelne Box.
+
+**Geprüft:** Im Modus 50 Hz liegen Platte, Symbol und Text deckungsgleich mit dem Original. Die kleine Box ohne Text (`API[350]`) folgt demselben ROM-Weg, hat aber kein Vergleichsbild. Regression 11/15/27: err=0.

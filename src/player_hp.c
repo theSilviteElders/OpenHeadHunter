@@ -197,7 +197,7 @@ static void rom_label(float ga)
  *     reserve = pool - magazine, "%d" <= 999, LEFT-aligned (FUN_8c0e8460)
  *       at (x+170-s, y+17) -- or, with a negative clip size, item 0x5b or
  *       DAT_8c14addc, the `infinite` model at (x-185, y-215);
- *     s += 10: `hud_ammo` (the separator) at (x-s-10-150, y-217); s += 8;
+ *     s += 10: `hud_ammo` (the three bars) at (x-s-150, y-217); s += 8;
  *     magazine, RIGHT-aligned (FUN_8c0e9598) at (x+170-s, y+17)
  *   other weapon: s += 18; its item count right-aligned at (x+170-s, y+17),
  *     or `infinite` at (x-185, y-215)
@@ -246,7 +246,7 @@ static void rom_ammo(float ga, float sx, float sy)
             x1 = x + 170.0f - s;                                     /* left-aligned */
         } else AT(sp_inf, x - 185.0f, y - 215.0f);
         s += 10.0f;
-        AT(sp_sep, x - s - 10.0f - 150.0f, y - 217.0f);
+        AT(sp_sep, x - s - 150.0f, y - 217.0f);          /* (1708) s holds the 10 already (0x8c07e1a0); it was taken off twice */
         s += 8.0f;
         int m = hero_weapon_magazine();
         if (m > 999) m = 999;

@@ -79042,3 +79042,28 @@ Schalter: `HH_WALL_EDGE_TARGET=0`, `HH_RETICLE_NEXT=0`, `HH_LOCK_TURN_OLD=1`, `H
 **Breitbild:** Der Winkel gilt wie in (1699) für die mittige 4:3-Fläche. In 16:9 bleibt das Bild damit fast gleich (senkrecht 50,5° → 51,3°), in 4:3 und schmaler wird der Ausschnitt enger. Das gilt auch für die CAMS-Kameras der Levels; die sind nicht eigens angesehen.
 
 Schalter: `HH_CAM_FOV80=1` = alt. Regression 11/15/27: err=0.
+
+## (1707) Gegner reagierten zehnmal zu langsam und kehrten Jack im Kampf den Rücken zu, gilt in allen Levels
+
+**Anlass:** `todos/sewer.webm` 1:37. Nach Jacks erstem Schuss haben sich beide Wächter binnen etwa einer halben Sekunde umgedreht. Im Port stand Gegner 1 bis zu seinem Tod mit dem Rücken zu Jack.
+
+**Reaktionszeit (Teilziel 18 „Reaction“):** Das Argument ist ein **Prozentwert**. FUN_8c05c234 teilt es durch 100,0 (0x8c05c540..0x8c05c556), FUN_8c0e0eb0 multipliziert mit `profil+0x34` (Tag 10) und rundet. Im Korpus stehen nur 70, 80 und 100. Beim Wächter der Sewers ist Tag 10 = 10, das sind 10 Takte (0,33 s). Der Port wartete 100 Takte (3,3 s).
+
+**Fokus ist ein Zustand, keine Bedingung:** FUN_8c05d370 legt ihn in `gegner+0x44/+0x54` ab, FUN_8c058a68 dreht `ai+0x318` jeden Takt dorthin, ob der Gegner Jack sieht oder nicht.
+- Setzen auf Jacks Lage 0x8c14b0d0: Ziel 2 (Normal Attack 0x8c064390, Action Point 0x8c06393e, beide vor jeder Reichweiten- oder Sichtprüfung) und Ziel 11 (0x8c064f38).
+- Löschen: Ziele 1, 3, 4, 5, 14, 17, 19, 20, 42 und der stumme Lauf in die Deckung (0x8c063bfa). Die übrigen lassen ihn stehen.
+- Der Port drehte nur bei freier Sichtlinie in Reichweite.
+
+**Gebaut:** `focus_hero` und `asb_enemy_focus_goal()` in `asb_api.c`. Schalter `HH_REACTION_OLD=1` und `HH_FOCUS_STATE=0` = alt.
+
+**Gemessen** (Sewers, 30 s, Jack steht an der Ecke, unverwundbar): Treffer auf Jack 102 → 112. Je ein Lauf.
+
+**Offen:** Ziel 9 (Investigate) setzt den Fokus auf die letzte bekannte Lage `+0x4bb0`, Ziel 17 bei der Rakete auf `+0x4c70`. Dort ist der Port unverändert.
+
+## (1708) Munitionsanzeige: die drei Striche lagen unter der Zahl
+
+`hud_ammo` steht im ROM bei x − s − 150, nachdem s um 10 erhöht wurde (0x8c07e1a0..0x8c07e1b2). Der Port zog die 10 zweimal ab, sichtbar blieb ein Strich. Geprüft gegen `sewer.webm` 1:43. Offen: In „JACK WADE“ ist der Wortabstand im Port größer und die Buchstaben sind etwas schmaler.
+
+**Nebenbei belegt, offen seit (1701):** Alarm 2 zeigt das gelbe DANGER und gelbe Gegnerpfeile, wie im Video bei 1:53.
+
+Regression 11/15/27: err=0.

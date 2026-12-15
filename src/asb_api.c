@@ -10255,6 +10255,7 @@ typedef struct {
     char  turn_clip[3][48];     /* STAND, WALK, WALK_WEAPON (clips 0, 2, 3) */
     char  turn_path[3][160];
     int   focus_on;             /* (1127) gegner+0x44 = 2: facing the hero while walking */
+    int   focus_hero;           /* (1707) gegner+0x44 = 2 on the hero, until a goal clears it */
     int   focus_clip;           /* the sector clip in use: 0 none (forward), 1..6 */
     float focus_prev[2];        /* last frame's position (the walk direction) */
     char  ov_clip[48], ov_path[160];
@@ -11985,6 +11986,33 @@ static int asb_enemy_focus_on_env(void)
 }
 static void asb_enemy_blend_clip(GameObject *o, const char *path);
 static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking);
+/* (1707) THE FOCUS IS A STATE, NOT A CONDITION.  FUN_8c05d370(enemy, mode,
+ * point) stores gegner+0x44/+0x54 and FUN_8c058a68 turns ai+0x318 to it
+ * every tick, seen or not.  Goal handlers set it on the way in: 2 on the
+ * HERO's own position 0x8c14b0d0 (Normal Attack 0x8c064390 and Action Point
+ * 0x8c06393e, both before any range or sight test), 11 likewise
+ * (0x8c064f38); 1, 3, 4, 5, 14, 17, 19, 20 and 42 clear it; the rest leave it
+ * alone (12 dodges sideways to the hero).  The port turned an enemy only
+ * while the line was clear: at his own graph node without one he stood with
+ * his back to Jack until he was shot.  HH_FOCUS_STATE=0 = alt. */
+static int asb_enemy_focus_hero_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_FOCUS_STATE"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_focus_goal(AsbEnemySpawn *e)
+{
+    switch (e->dir.goal) {
+    case 2:                                              /* the silent run to cover clears it (0x8c063bfa) */
+        e->focus_hero = !(e->tactic == 1 && e->run && !e->ap_firing_run);
+        break;
+    case 11: e->focus_hero = 1; break;
+    case 1: case 3: case 4: case 5: case 14: case 17: case 19: case 20: case 42:
+        e->focus_hero = 0; break;
+    default: break;
+    }
+}
 static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObject *pl)
 {
     float mx = o->pos[0] - e->focus_prev[0], mz = o->pos[2] - e->focus_prev[1];
@@ -11995,8 +12023,11 @@ static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObje
     static int sg = -1;
     if (sg < 0) { const char *v = getenv("HH_GW_STRAFE_GAIT"); sg = !(v && v[0] == '0'); }
     int strafing = sg && e->gw_strafe; e->gw_strafe = 0;
-    e->focus_on = asb_enemy_focus_on_env() && pl && (strafing || (e->sees_player && (e->fire_forever || e->ap_firing_run))) &&
+    int fh = e->focus_hero && asb_enemy_focus_hero_on() && pl && !e->lying && !e->align_on;
+    e->focus_on = asb_enemy_focus_on_env() && pl && (strafing || fh || (e->sees_player && (e->fire_forever || e->ap_firing_run))) &&
                   e->walking > 0 && !e->reacting;
+    if (fh && !e->focus_on)                              /* (1707) standing: the focus tick turns him all the same */
+        o->rot[1] = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]);
     if (!e->focus_on) {
         if (was && e->focus_clip) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); }
         e->focus_clip = 0;
@@ -13645,6 +13676,18 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     case 0x11: case 0x2f:                      /* Do Nothing (frames) */
         return na >= 1 && a[0] > 0 ? a[0] : 0;
     case 0x12: {                               /* Reaction (frames; 0 = the profile's tag 10) */
+        /* (1707) The argument is a PERCENTAGE of the profile's tag 10:
+         * FUN_8c05c234 (0x8c05c540..0x8c05c556) divides it by 100.0, the push
+         * FUN_8c0e0eb0 multiplies by profile+0x34 and rounds (+0.5).  Tag 10
+         * is 10 for most guards, so "8 18 , 0 , 100" is 10 ticks = 0.33 s;
+         * the port waited 100.  HH_REACTION_OLD=1 = alt. */
+        static int rtold = -1;
+        if (rtold < 0) { const char *v = getenv("HH_REACTION_OLD"); rtold = (v && v[0] == '1'); }
+        if (!rtold) {
+            int base = e->dir.profile->reaction_frames;
+            if (base <= 0) base = 20;
+            return (int)((float)base * (na >= 1 ? (float)a[0] / 100.0f : 1.0f) + 0.5f);
+        }
         int f = na >= 1 && a[0] > 0 ? a[0] : e->dir.profile->reaction_frames;
         return f > 0 ? f : 20;
     }
@@ -13715,7 +13758,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         e->head_lastseen = 0;
         /* (719) the DC's mode comes from subgoal+124 with a point at
          * subgoal+28 or an object at subgoal+104: the head follows it. */
-        e->aim_at_player = 0; e->aim_point_set = 0;
+        e->aim_at_player = 0; e->aim_point_set = 0; e->focus_hero = 0;   /* (1707) */
         if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1;
                        enemy_head_set(e->object, 1, pos, -1); }
         else enemy_head_set(e->object, 0, NULL, -1);
@@ -15967,7 +16010,10 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             asb_enemy_fire_forever_step(i, e, o, pl);   /* (1096) */
         }
     }
-    if (run_goal && !e->walk_active) asb_enemy_goal_tick(i, e, o, pl, dt);
+    if (run_goal && !e->walk_active) {
+        asb_enemy_goal_tick(i, e, o, pl, dt);
+        asb_enemy_focus_goal(e);                         /* (1707) */
+    }
     /* (719) Alerted (FUN_8c05d444 mode 4) and Gun_Attack look at the hero;
      * an enemy that lost him keeps the focus his Set_Focus subgoal set. */
     if (pl && (e->sees_player || e->aim_at_player))

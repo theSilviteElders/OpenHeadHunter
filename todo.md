@@ -78871,3 +78871,13 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Gebaut:** `F.d58[1] = F.d60`. Schalter `HH_AQ_RIDER2_OLD=1` = alt.
 - **Gemessen** (89, `HH_AQ_HP=4000`): „Phase 2“ → „Fahrer 2 kommt zurueck“ → HP 40, am Tor, im Spiel. Alt: keine Zeile. Beim Tod des zweiten Fahrers in Phase 2 folgt nach 450 Takten die nächste Rückkehr (schon mit (1692) gemessen). Regression 11/15/27: err=0.
 - Damit ist der erste offene Punkt aus (1692) erledigt; SXX_SHIP_MAIN_F4 bleibt ungemessen.
+
+## (1694) Abgleich S37_39_MALL_SEWER (20) nach Nutzervideo `todos/sewer.webm`: Wende beim Zielen, Rattenziel, Zielrahmen sind ROM-treu; keine Codeänderung
+
+- **0:11, Kamera streift Jack, er ist kurz aus dem Bild:** folgt aus den ROM-Werten.
+  - Drehung 0,16 · 4 (Aufschaltung), höchstens 15° je Takt (0x8c107304/08/10).
+  - Aufschaltkamera Lage 35 / 0,2 und Blick 15 / 0,08 (0x8c035da8..db8); freie Zielkamera 25 / 0,2 / 25 / 0,15 (0x8c035e0c..18).
+  - Nachgerechnet für 175°: Mit 0,08 ist Jack etwa 0,5–0,8 s außerhalb von ±45°, kleinster Abstand ~107. Mit 0,15 bleibt er im Bild (37°). Das passt zum Video. Nur gerechnet, nicht kopflos nachgestellt und nicht im Original gesehen.
+- **Ratten als Ziel:** `FUN_8c0b7194` meldet sie mit `FUN_8c0e6084(0.0, 0.5, 3, 1, 1, obj)` an: Klasse 3, Höhe 0. Der Rahmen sitzt deshalb an den Füßen. Aufschaltbar erst nach kurzem X-Tipp (Modus 2), nicht bei Alarm 2/3 (789)/(792).
+- **1:48, Lebensverlust:** Schaden je Pistolentreffer 10 nach (1081); die Zahl der Treffer im Video ist nicht ausgezählt.
+- **Offen:** Reaktion des zweiten Gegners bei 1:37; Helligkeit (kein Originalbild). Aus den Startbildern: brauner Schleier in Level 65, grüne Fläche neben der Wand in Level 30.

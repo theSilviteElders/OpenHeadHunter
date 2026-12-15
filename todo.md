@@ -79135,3 +79135,19 @@ Offener Punkt aus (1708), gilt für alle Texte.
 **Gemessen:** „JACK WADE“ gegen `sewer.webm` 1:43: 547 statt 520, Original 548 (vergrößertes Bild). „LEILA“ im Hauptmenü gegen `02_start_game_menu.png`: 124 statt 113, Original 123. Regression 11/15/27: err=0.
 
 **Nicht angesehen:** lange umgebrochene Texte (Dokumente, Funksprüche) können jetzt an anderer Stelle umbrechen.
+
+## (1714) Rote Markierungspfeile (LOAT): weg beim Zielen, und Wände verdecken sie
+
+Offener Punkt aus Sewers: In der Deckung lag ein roter Marker auf Jacks Schulter, im Original nicht. Es ist die Sprengladung (LOAT 4) hinter der Wand.
+
+- **Beim Zielen aus** (0x8c083032): Das Tor `0x8c2e1b10` ist `ctx+0xfc`, der Zielfaktor. Im Port setzte es niemand. **Berichtigt:** Die alte Notiz nannte es „Gerätering“.
+- **Tiefe:** Der Marker ist kein Overlay. 0x8c082e0c legt die Sichttiefe in `pos[2]`, `FUN_8c0c57ec` gibt 1 / `pos[2]` als Eckentiefe weiter. Der dort gesetzte Vergleich ALWAYS wirkt nicht: `FUN_8c04dc12` zeichnet in Durchgang 0, und der ist AUTOSORT ((1453)).
+- **Abstand** zählt ab der Hüfte (`ctx+0x50`), nicht ab den Füßen.
+
+**Schalter:** `HH_LOAT_AIM_OLD=1`, `HH_LOAT_DEPTH_OLD=1` = alt.
+
+**Beleg im Original** (`todos/sewer.webm`): 0:31 zeigt ein Gegenstand am Boden nur den oberen Pfeil, die unteren stecken im Boden; 2:03 schneidet der Maschendraht in die Pfeile. Beides ist die Tiefenprüfung.
+
+**Gemessen:** Sewers an der Ecke: Marker weg, alter Schalter zeigt ihn auf der Schulter. Laden (Katalog 22): am Boden nur noch der obere Pfeil, wie im Original. Regression 11/15/27: err=0.
+
+**Offen:** Hält man in der Deckung den Abzug, ohne herauszutreten, dreht sich Jack mit dem Gesicht zur Wand. Im Original steht er mit dem Rücken daran.

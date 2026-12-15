@@ -8,6 +8,8 @@
 #include "kamui2.h"
 #include "hud_sprite.h"
 #include "game_mode.h"
+#include "hero_input.h"
+#include "hero_crouch.h"
 
 #include <GL/gl.h>
 #include <math.h>
@@ -43,7 +45,6 @@ static int   g_installed  = 0;
 static int   g_drawn      = 0;
 
 void loat_marker_set_suppressed(int on) { g_suppressed = on ? 1 : 0; }
-int  loat_marker_suppressed(void)       { return g_suppressed; }
 int  loat_marker_drawn_count(void)      { return g_drawn; }
 
 /* FUN_8c082ca0: 0.5 * (1 - cos(pi*x)). Drives both the alpha ramp and the
@@ -59,6 +60,22 @@ static float ease_fade(float x)
     return 1.0f - cosf((float)M_PI * 0.5f * x);
 }
 
+/* (1714) 0x8c083032: the gate word 0x8c2e1b10 is the hero context's +0xfc,
+ * the aim factor (0x8c2e1a14 + 0xfc) -- the markers fade out while Jack has
+ * his weapon up.  The flag existed here but nothing ever raised it.
+ * HH_LOAT_AIM_OLD=1 = old: markers stay. */
+static int aim_old(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_LOAT_AIM_OLD"); on = (e && e[0] == '1'); }
+    return on;
+}
+static int markers_suppressed(void)
+{
+    return g_suppressed || (!aim_old() && hero_run_factor() > 0.0f);
+}
+int loat_marker_suppressed(void) { return markers_suppressed(); }
+
 /* Where the marker distance is measured FROM. The DC reads the hero position
  * global 0x8c2e1a64 directly (copied at 0x8c082f0e). This port uses the
  * player object when one is spawned; the camera target is a port-only
@@ -71,6 +88,7 @@ static int reference_point(float out[3])
     if (mgr && ps >= 0 && ps < mgr->count && mgr->slots[ps]) {
         const GameObject *p = mgr->slots[ps];
         out[0] = p->pos[0]; out[1] = p->pos[1]; out[2] = p->pos[2];
+        if (!aim_old()) out[1] += hero_hip_height();     /* (1714) ctx+0x50 = the hip, see (1705) */
         return 1;
     }
     Camera *cam = camera_get_active();
@@ -114,6 +132,32 @@ static int project(const Camera *cam, const float p[3],
     *out_y = (0.5f - clip_y / clip_w * 0.5f) * DC_SCREEN_H;
     *out_w = clip_w;
     return 1;
+}
+
+/* (1714) The marker is NOT an overlay on the DC: 0x8c082e0c puts the view
+ * depth into pos[2], and FUN_8c0c57ec hands the TA 1 / pos[2] as the vertex
+ * depth -- so walls hide it.  That is what the 10-unit nudge is for.
+ * FUN_8c0c57ec does ask for depth compare ALWAYS (0x8c0c593e, 0xe0000000),
+ * but FUN_8c04dc12 draws the marker in pass 0, before the switch to the HUD
+ * pass, and that pass is AUTOSORT (docs/render_plan.md): the PVR ignores the
+ * mode for translucent polygons there.  Seen in the original
+ * (todos/sewer.webm): 0:31 an item on the floor shows only the top arrow,
+ * 2:03 a wire fence cuts through the arrows.
+ * window_depth(): a point's depth in whatever convention the scene used.
+ * HH_LOAT_DEPTH_OLD=1 = old: markers shine through everything. */
+static int depth_old(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_LOAT_DEPTH_OLD"); on = (e && e[0] == '1'); }
+    return on;
+}
+static double window_depth(const Camera *cam, const float p[3], float w)
+{
+    const float *v = cam->view, *m = cam->proj;
+    float cz = v[2]*p[0] + v[6]*p[1] + v[10]*p[2] + v[14];
+    double d = (m[10]*cz + m[14]) / w;
+    if (!kmyReversedZ()) d = d * 0.5 + 0.5;
+    return d < 0.0 ? 0.0 : d > 1.0 ? 1.0 : d;
 }
 
 /* RESOLVED 2026-08-22 -- this is no longer a stand-in.
@@ -181,7 +225,7 @@ static void loat_marker_selftest(int fired, float ref[3], int have_ref)
     fprintf(stderr, "[loat-test] frame %lu: %d point(s), phase=%.3f step=%.3f "
                     "suppressed=%d drawn=%d ref=%s(%.1f %.1f %.1f)\n",
             (unsigned long)kmyGetFrameCount(), agd_loat_count(),
-            g_phase, g_step, g_suppressed, fired,
+            g_phase, g_step, markers_suppressed(), fired,
             have_ref ? "yes" : "NONE", ref[0], ref[1], ref[2]);
 
     Camera *cam = camera_get_active();
@@ -285,7 +329,7 @@ static void loat_marker_overlay(void)
          * the other only applies it while runtime is still above 0. */
         float rt = agd_loat_runtime(i);
         int apply_fade;
-        if (g_suppressed) {
+        if (markers_suppressed()) {
             if (!(rt < 1.0f)) { agd_loat_set_runtime(i, 1.0f); continue; }
             rt += 0.05f * dtf;
             if (rt > 1.0f) rt = 1.0f;
@@ -322,10 +366,22 @@ static void loat_marker_overlay(void)
         /* The DC's factor scales the widget's own model units, so with the
          * real model in hand there is nothing left to invent -- the extent
          * constant survives only for the fallback shape below. */
+        if (!depth_old()) {
+            double d = window_depth(cam, wp, w);
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(kmyDepthFn(GL_LEQUAL));
+            glDepthMask(GL_FALSE);
+            glDepthRange(d, d);
+        }
         if (!hud_sprite_draw(&g_sprite, px, py, scale, mod)) {
             float r = scale * LOAT_MARKER_WORLD_SIZE;
             if (r < 2.0f) r = 2.0f;
             draw_marker_fallback(px, py, r, alpha);
+        }
+        if (!depth_old()) {
+            glDepthRange(0.0, 1.0);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_DEPTH_TEST);
         }
         g_drawn++;
         {   /* HH_LOAT_TRACE=<frame>: every drawn marker of that frame */
@@ -348,9 +404,7 @@ static void loat_marker_overlay(void)
 void loat_marker_init(void)
 {
     if (g_installed) return;
-    /* The suppression gate has no driver on this port yet (it is a game-mode
-     * signal on the DC), so it is also the one arm of the behaviour that a
-     * measurement cannot reach otherwise -- hence the override. */
+    /* (1714) the gate follows the aim factor; this forces it for a test */
     const char *e = getenv("HH_LOAT_SUPPRESS");
     if (e && e[0] && e[0] != '0') g_suppressed = 1;
     kmyAddOverlayHook(loat_marker_overlay);

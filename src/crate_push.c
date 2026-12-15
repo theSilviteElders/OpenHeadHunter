@@ -4,6 +4,7 @@
 #include "push_grid.h"
 #include "positional_audio.h"
 #include "root_motion.h"
+#include "asb_vm.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -43,6 +44,25 @@ static struct {
 
 int crate_push_active(void) { return g.state != ST_NONE; }
 static int g_clip_own = -1;            /* (1696) the clip this module last started on the hero */
+static int   g_climb_clip = -1;           /* (1698) CLIMB_OBSTACLE's index on the hero ... */
+static float g_climb_y0, g_climb_rise;   /* ... where he stood, and how far pos[1] has gone up since */
+
+/* (1698) CLIMB_OBSTACLE carries the same 110 twice: POS2's y sum, and HGT_
+ * 99 -> 209.  On the DC the origin IS the hip, so it moves by POS2 alone and
+ * HGT_ only says where the feet are (FUN_8c0ff994).  The port's pos is the
+ * feet and the hip hangs at pos + HGT_: with pos carried up by POS2 he rose
+ * 220, floated above the walkway and dropped.  Returns what to take off this
+ * clip's HGT_ -- also while it is blended out after the climb.
+ * HH_CLIMB_HIP_OLD=1 = old. */
+float crate_push_clip_rise(const GameObject *o, int clip)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CLIMB_HIP_OLD"); old = (e && e[0] == '1'); }
+    if (old || clip < 0 || clip != g_climb_clip) return 0.0f;
+    ObjectManager *mgr = objman_get_global();
+    return mgr && o == objman_get(mgr, asb_get_player_slot()) ? g_climb_rise : 0.0f;
+}
+
 int crate_push_climbing(void) { return g.state == ST_CLIMB; }
 const GameObject *crate_push_held(void) { return g.state != ST_NONE ? push_grid_entry_object(g.grid, g.entry) : NULL; }
 
@@ -197,6 +217,7 @@ static int scan(GameObject *hero, int action, float mx, float mz)
                     hero->rot[1] = yaw;
                     g.state = ST_CLIMB;
                     play_once(hero, "CLIMB_OBSTACLE");   /* clip 48, state 7 */
+                    g_climb_clip = hero->anim_clip; g_climb_y0 = hero->pos[1]; g_climb_rise = 0.0f;   /* (1698) */
                     fprintf(stderr, "[crate] climb: grid %d entry %d axis (%d,%d) from (%.0f, %.0f, %.0f)\n",
                             gi, e, dx, dz, hero->pos[0], hero->pos[1], hero->pos[2]);
                     return 1;
@@ -417,6 +438,7 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
         float tz = g.grab_from[2] + (g.target[2] - g.grab_from[2]) * w;
         if (w < 1.0f) { hero->pos[0] = tx; hero->pos[2] = tz; }
         root_motion_step(hero, &g.rm, 0, RM_Y | RM_Z);
+        g_climb_rise = hero->pos[1] - g_climb_y0;            /* (1698) */
         hero->phys_vel_y = 0.0f;
         if (hero->anim_playing) break;
         fprintf(stderr, "[crate] climbed: hero at (%.0f, %.0f, %.0f)\n", hero->pos[0], hero->pos[1], hero->pos[2]);

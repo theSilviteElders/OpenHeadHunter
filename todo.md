@@ -78913,3 +78913,10 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Hüfthöhe:** CHCK-y ist die Hüfthöhe in der Welt. In allen 24 geprüften Szenendateien mit Gegnern gleich HGT_ Bild 0, außer LAB_CUT03 (HGT_ zählt dort ab Boden). Der Port nahm sie als Fußhöhe; die Faustregel aus (1200) (> 250 oder < 0) griff bei 70,5 nicht, die Wachen standen 32 zu tief. Jetzt Hüfte = CHCK-y + HGT_(Bild) - HGT_(0), `acm_actor_hip_base()`. `HH_ACM_HIP_OLD=1` = alt.
 - **Geprüft:** Bildtafel gegen `todos/sewer.webm` (Schnitte, Ausschnitt, Haltung stimmen überein); GAS_CUT03 (Index 12) und E2_HQ_CUT12 (Index 16) angesehen. Regression 11/15/27: err=0.
 - **Offen:** Die schwarzen Balken des Originals fehlen in der Szene; nicht untersucht. Stirbt eine Wache unmittelbar vor der Szene, läuft ihre Sterbefolge in die Pose hinein (nur im Treffertest gesehen).
+
+## (1698) Hochklettern: Höhe doppelt gezählt (Nutzervideo `todos/hochklettern_falsch.webm`)
+
+- CLIMB_OBSTACLE trägt dieselben 110 zweimal: als y-Summe der POS2-Spur und in HGT_ (99 -> 209). Auf der DC ist der Objektursprung die Hüfte; sie bewegt sich nur mit POS2, HGT_ sagt, wo die Füße sind. Im Port ist `pos` der Fußpunkt und die Hüfte hängt bei `pos` + HGT_ (seit (1129)). Mit POS2 auf `pos` stieg Jack um 220, schwebte über dem Steg und sank beim Überblenden nach STAND ab.
+- Neu `crate_push_clip_rise()`: zieht den schon in `pos[1]` steckenden Anstieg von HGT_ dieses Clips ab, auch in der Überblendung danach. `HH_CLIMB_HIP_OLD=1` = alt.
+- Geprüft: 24 Bilder im Abstand von 10 (Gitter 23, Anlaufen wie (1696)); Ablauf wie im Original `todos/sewer.webm` ab 1:17. Gilt auch für sichtbare Kletterkisten, derselbe Codeweg. Regression 11/15/27: err=0.
+- Berichtigung zu (1696): Dort war nur die Endhöhe von `pos` gemessen, das Schweben in den Bildern übersehen.

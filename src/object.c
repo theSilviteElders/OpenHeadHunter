@@ -490,10 +490,12 @@ int obj_update_anim(GameObject *obj, float dt)
                 static int hon = -1;
                 if (hon < 0) { const char *he = getenv("HH_ROOT_HGT"); hon = !(he && he[0] == '0'); }
                 float h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
+                h -= crate_push_clip_rise(obj, obj->anim_clip);                  /* (1698) */
                 if (blending && old_clip && old_clip->height_track && old_clip->frame_count > 0) {
                     int of = (int)(obj->blend_prev_time * (float)(old_clip->fps > 0 ? old_clip->fps : 30));
                     of %= old_clip->frame_count; if (of < 0) of += old_clip->frame_count;
-                    h = old_clip->height_track[of] + obj->blend_alpha * (h - old_clip->height_track[of]);
+                    float oh = old_clip->height_track[of] - crate_push_clip_rise(obj, obj->blend_prev_clip);
+                    h = oh + obj->blend_alpha * (h - oh);
                 }
                 /* (1200) Cutscene clips carry HGT_ as an ABSOLUTE world height:
                  * CUTY_JACK_1 (Angelas_CutY) has 640.5 = villa floor 542 + hip

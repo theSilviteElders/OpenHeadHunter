@@ -10176,6 +10176,12 @@ typedef struct {
     float patrol_best; int patrol_best_node; int patrol_stuck;
     int   patrol_halt;          /* (751) Restbilder des Halts */
     int   patrol_halted_here;   /* schon an DIESEM Knoten gehalten */
+    int   patrol_turn;          /* (1700) dreht am Wegende auf der Stelle */
+    int   idle_age;             /* (1700) +0x4c38: KI-Takte seit der letzten Geste */
+    unsigned gait_patrol_fr;    /* (1700) letztes Bild des Patrouillengangs (Tempo 1,15) */
+    float gait_wr;              /* (1700) ai+0xa4, Laufanteil */
+    int   gait_tried;
+    char  gait_clip[3][48], gait_path[3][160];   /* WALK, WALK_WEAPON, RUN (AAD 2, 3, 8) */
     float fail_tgt[3]; int fail_frames;   /* a target given up on, and for how long */
     float stuck_best_tgt[3];
     float home_yaw;             /* (773) enemy+0x4c9c: API[175] without the >360 flag writes it */
@@ -11654,6 +11660,132 @@ void asb_enemy_hero_roll_forward(void)
             was, g_enemy_spawns[0].aim_acc, g_enemy_spawn_count);
 }
 
+/* (1700) THE GAIT MIX, class 0 (FUN_8c066550, FUN_8c0fb6f0).  The speed a
+ * Get_To passes goes to ai+0x314; +0x240 = half of it; the run weight +0xa4
+ * moves 0.3 a tick towards 2 * (+0x240 - 0.5) = speed - 1: patrol 1.15 ->
+ * 0.15, walk 1.0 -> 0, the "run" 1.55 -> only 0.55.  Each clip steps the
+ * common phase ai+0x30 by rate / 120 a second: WALK 90 (0x8c066bdc),
+ * WALK_WEAPON 146 (0x8c066bec), RUN 212.5 (0x8c066fb8) -- not by its fps.
+ * FUN_8c07e924 lerps pose, hip and phase step by the weight w, the root step
+ * by w * mixed step / step of the faster clip.  The port played either clip
+ * alone at its own fps: patrol 70 instead of 120 units/s, run 357 instead of
+ * 258 (310 from the weapon walk).  The bosses (classes 1..6) have other
+ * rates and stay as they are.  HH_ENEMY_GAIT_MIX=0 = alt. */
+static int asb_enemy_gait_mix_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_GAIT_MIX"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static const float k_gait_rate[3] = { 90.0f / 120.0f, 146.0f / 120.0f, 212.5f / 120.0f };
+
+/* which of the three the object plays now, -1 = none */
+static int asb_enemy_gait_base(const AsbEnemySpawn *e, const GameObject *o)
+{
+    if (!asb_enemy_gait_mix_on() || e->behaviour != 0 || !e->gait_tried || !o || !o->anim || o->anim_frozen ||
+        o->anim_reverse || o->anim_once || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return -1;
+    for (int k = 0; k < 3; k++)
+        if (e->gait_clip[k][0] && strcasecmp(o->anim->clips[o->anim_clip].name, e->gait_clip[k]) == 0) return k;
+    return -1;
+}
+/* The other clip of the mix and its weight over the base clip. */
+static const AoaClip *asb_enemy_gait_layer(const AsbEnemySpawn *e, const GameObject *o, int base, float *w, int *k_out)
+{
+    int k = base == 2 ? (e->weapon_ready && e->gait_clip[1][0] ? 1 : 0) : 2;
+    *w = base == 2 ? 1.0f - e->gait_wr : e->gait_wr;
+    *k_out = k;
+    if (*w <= 0.0f || !e->gait_clip[k][0]) return NULL;
+    int ci = asb_enemy_clip_index(o, e->gait_clip[k]);
+    return ci >= 0 && o->anim->clips[ci].frame_count > 1 ? &o->anim->clips[ci] : NULL;
+}
+static float asb_enemy_clip_path_len(const AoaClip *c)
+{
+    float t[3] = { 0, 0, 0 };
+    return root_motion_clip_total(c, t) > 0 ? sqrtf(t[0]*t[0] + t[2]*t[2]) : 0.0f;
+}
+/* units/s of the mix and the cycles/s of the common phase; 0 = not a gait */
+static float asb_enemy_gait_mix(const AsbEnemySpawn *e, const GameObject *o, float *cycles)
+{
+    *cycles = 0.0f;
+    int b = asb_enemy_gait_base(e, o), k = 0;
+    if (b < 0) return 0.0f;
+    const AoaClip *cb = &o->anim->clips[o->anim_clip];
+    float w = 0.0f, step = k_gait_rate[b], v = asb_enemy_clip_path_len(cb) * step;
+    const AoaClip *cl = asb_enemy_gait_layer(e, o, b, &w, &k);
+    if (cl) {
+        float vl = asb_enemy_clip_path_len(cl) * k_gait_rate[k];
+        float wr = b == 2 ? 1.0f - w : w, sr = k_gait_rate[2], sw = b == 2 ? k_gait_rate[k] : step;
+        float vr = b == 2 ? v : vl, vw = b == 2 ? vl : v;
+        step = sw + wr * (sr - sw);
+        v = vw + wr * step / sr * (vr - vw);
+    }
+    *cycles = step;
+    return v;
+}
+static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
+{
+    if (!asb_enemy_gait_mix_on() || e->behaviour != 0 || !o || !o->anim) return;
+    if (!e->gait_tried) {
+        e->gait_tried = 1;
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        static const int k_idx[3] = { 2, 3, 8 };
+        for (int k = 0; k < 3; k++) {
+            const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, k_idx[k]) : NULL;
+            e->gait_clip[k][0] = 0;
+            if (!path || !strstr(path, k < 2 ? "WALK" : "RUN")) continue;
+            snprintf(e->gait_path[k], sizeof e->gait_path[k], "%s", path);
+            const char *b = path;
+            for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+            int n = 0;
+            while (b[n] && b[n] != '.' && n < 47) { e->gait_clip[k][n] = (char)toupper((unsigned char)b[n]); n++; }
+            e->gait_clip[k][n] = 0;
+        }
+    }
+    int b = asb_enemy_gait_base(e, o);
+    float t = 0.0f;
+    if (b == 2) t = 0.55f;
+    else if (b >= 0 && (unsigned)kmyGetFrameCount() - e->gait_patrol_fr <= 2u) t = 0.15f;
+    if (e->gait_wr > t) {                                /* 0x8c0fba9c / 0x8c0fbb3e */
+        float k = 0.3f * ticks; if (k > 1.0f) k = 1.0f;
+        e->gait_wr += b < 0 ? -0.3f * ticks : k * (t - e->gait_wr);
+        if (e->gait_wr < 0.01f) e->gait_wr = 0.0f;
+    } else {
+        e->gait_wr += 0.3f * ticks;
+        if (e->gait_wr > t) e->gait_wr = t;
+    }
+    o->anim_rate = 0.0f;
+    if (b < 0) return;
+    for (int k = 0; k < 3; k++)                          /* obj_play_anim drops appended clips */
+        if (e->gait_clip[k][0] && asb_enemy_clip_index(o, e->gait_clip[k]) < 0) obj_append_anim_clip(o, e->gait_path[k]);
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    float cyc = 0.0f;
+    asb_enemy_gait_mix(e, o, &cyc);
+    if (cyc > 0.0f && c->fps > 0) o->anim_rate = cyc * (float)c->frame_count / (float)c->fps;
+}
+static float asb_enemy_gait_phase(const GameObject *o)
+{
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    float p = c->frame_count > 1 && c->fps > 0 ? o->anim_time * (float)c->fps / (float)c->frame_count : 0.0f;
+    return p - floorf(p);
+}
+/* object.c: the hip height of the mixed pose */
+float asb_enemy_gait_hip(const GameObject *o, float h)
+{
+    if (!o || o->anim_rate <= 0.0f) return h;            /* only a gait carries a rate */
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; mgr && i < g_enemy_spawn_count; i++) {
+        const AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->object < 0 || objman_get(mgr, e->object) != o) continue;
+        int b = asb_enemy_gait_base(e, o), k; float w;
+        const AoaClip *c = b >= 0 ? asb_enemy_gait_layer(e, o, b, &w, &k) : NULL;
+        if (!c || !c->height_track) return h;
+        int f = (int)(asb_enemy_gait_phase(o) * (float)c->frame_count);
+        if (f >= c->frame_count) f = c->frame_count - 1;
+        return h + w * (c->height_track[f] - h);
+    }
+    return h;
+}
+
 static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 {
     if (!asb_enemy_wiggle_on() || !o || !o->anim) return;
@@ -11692,6 +11824,7 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
     /* +0xa4, then +0x9c */
     e->wig_run += (run ? 0.3f : -0.3f) * ticks;
     e->wig_run = e->wig_run < 0.0f ? 0.0f : e->wig_run > 1.0f ? 1.0f : e->wig_run;
+    if (asb_enemy_gait_mix_on() && e->behaviour == 0) e->wig_run = e->gait_wr;   /* (1700) the same +0xa4 */
     float t = gait ? 1.0f : 0.0f;
     if (e->wig_run > 0.0f) e->wig_walk = 1.0f;
     else if (e->wig_walk > t) {
@@ -11731,7 +11864,9 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
             if (e->aim_clip[k][0] && asb_enemy_clip_index(o, e->aim_clip[k]) < 0) { e->aim_layered = 0; break; }
     }
     if (e->fire_delay > 0.0f) { e->fire_delay -= ticks; if (e->fire_delay < 0.0f) e->fire_delay = 0.0f; }   /* (1525) FUN_8c058dcc */
+    asb_enemy_gait_tick(e, o, ticks);                    /* (1700) */
     asb_enemy_wiggle_tick(e, o, ticks);                  /* (1119) */
+    e->idle_age += asb_ai_ticks();                       /* (1700) 0x8c058ee8 */
     if (asb_enemy_aim_acc_on()) asb_enemy_acc_tick((int)(e - g_enemy_spawns), e, ticks);   /* (1399) */
     asb_enemy_flinch_tick(e, o);                         /* (1122) */
     asb_enemy_overlay_tick(e, o);                        /* (1123) */
@@ -11947,6 +12082,16 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         AsbEnemySpawn *e = &g_enemy_spawns[i];
         if (e->object < 0 || objman_get(mgr, e->object) != obj) continue;
+        {   /* (1700) walk and run mixed, every slot */
+            int b = asb_enemy_gait_base(e, obj), k; float w, qs[4];
+            const AoaClip *c = b >= 0 ? asb_enemy_gait_layer(e, obj, b, &w, &k) : NULL;
+            if (c && c->fps > 0 &&
+                pose_clip_time(obj, slot, e->gait_clip[k], asb_enemy_gait_phase(obj) * (float)(c->frame_count - 1) / (float)c->fps, qs)) {
+                float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+                pose_slerp(out, base, qs, w);
+                *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            }
+        }
         {   /* (1126) the turning step on the gait pose, every slot */
             float tq[4], tw = 0.0f;
             if (asb_enemy_turn_step_on() && asb_enemy_turn_pose(obj, slot, e, laser_detect_level(i), tq, &tw)) {
@@ -12232,8 +12377,10 @@ static void asb_player_death_tick(GameObject *pl)
  * ENEMY_WALK_SPEED-based speeds (the profile's percent included); the step
  * scales them by clip tempo / ENEMY_WALK_SPEED.  0 = no usable gait clip.
  * HH_ENEMY_GAIT_SPEED=0 = alt. */
-static float asb_enemy_gait_speed(const GameObject *o)
+static float asb_enemy_gait_speed(const AsbEnemySpawn *e, const GameObject *o)
 {
+    float cyc, vm = asb_enemy_gait_mix(e, o, &cyc);        /* (1700) */
+    if (cyc > 0.0f) return vm > 10.0f ? vm : 0.0f;
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_ENEMY_GAIT_SPEED"); on = !(v && v[0] == '0'); }
     if (!on || !o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return 0.0f;
@@ -12274,7 +12421,7 @@ static int asb_enemy_investigate_tick(AsbEnemySpawn *e, GameObject *o, float dt)
         e->patrol_idx = -2;             /* re-anchor the patrol at the nearest point */
         return 0;
     }
-    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait : ENEMY_WALK_SPEED) * dt;
     if (step > d) step = d;
     {   float ux, uz; asb_enemy_move_dir(e, d, ENEMY_INVESTIGATE_DIST, dx, dz, &ux, &uz);   /* (1116) */
@@ -12504,6 +12651,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
     const AgdFile *agd = level_agd_file();
     if (e->patrol_idx == -2) {
         e->patrol_idx = -1;
+        e->patrol_halt = 0; e->patrol_halted_here = 0; e->patrol_turn = 0;   /* (1700) */
         if (agd && e->patrol_path[0]) {
             for (int k = 0; k < agd->path_count; k++) {
                 const AgdPath *ap = &agd->paths[k];
@@ -12534,12 +12682,26 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
 
     float dx = pt->pos[0] - o->pos[0], dz = pt->pos[2] - o->pos[2];
     float d = sqrtf(dx*dx + dz*dz);
+    static int pold = -1;                                  /* (1700) HH_PATROL_ROM=0 = alt */
+    if (pold < 0) { const char *v = getenv("HH_PATROL_ROM"); pold = (v && v[0] == '0'); }
+    int rom = !pold && !e->wander;
+    if (rom && e->fh_look > 0) { e->fh_look -= asb_ai_ticks(); return; }   /* the gesture runs */
+    if (rom && e->patrol_turn) {                           /* Turn_Towards, on the spot */
+        const AgdPathPoint *nb = pt->link_count > 0 && pt->links[0] < ap->point_count ? &ap->points[pt->links[0]] : NULL;
+        float tgt = nb ? obj_yaw_for_direction(nb->pos[0] - o->pos[0], nb->pos[2] - o->pos[2]) : o->rot[1];
+        asb_enemy_set_walk(e, o, 0);
+        if (nb && e->yaw_init && fabsf(asb_wrap_pi(tgt - e->yaw_cur)) > 0.0523599f) { o->rot[1] = tgt; return; }   /* 3 degrees, 0x8c0de344 */
+        e->patrol_turn = 0;
+    }
+    float arrive = rom ? 50.0f : ENEMY_ARRIVE_DIST;        /* 0x8c063824 */
     /* (660) No progress toward the point for two seconds (a link through
      * a closed door or a wall the `_col` hull has and the graph has not):
      * count the point as reached and go on -- archive 20's two Path_Search
      * patrols stood 1690 frames against one wall. */
     int stuck = 0;
-    if (e->patrol_best <= 0.0f || e->patrol_best_node != e->patrol_node) {
+    if (rom && (e->patrol_halt > 0 || e->patrol_halted_here)) {
+        e->patrol_stuck = 0;                               /* (1700) standing on purpose: the halt was cut at 2 s */
+    } else if (e->patrol_best <= 0.0f || e->patrol_best_node != e->patrol_node) {
         e->patrol_best = d; e->patrol_best_node = e->patrol_node; e->patrol_stuck = 0;
     } else if (d < e->patrol_best - 20.0f) {
         e->patrol_best = d; e->patrol_stuck = 0;
@@ -12550,7 +12712,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
             fprintf(stderr, "[ai] enemy %d cannot reach patrol point %d of '%s' (%.0f short): skipped\n",
                     i, e->patrol_node, ap->name, d); }
     }
-    if (d <= ENEMY_ARRIVE_DIST || stuck) {
+    if (d <= arrive || stuck || (rom && e->patrol_halted_here)) {
         /* (751) FUN_8c0635e0: an einer SACKGASSE oder einem registrierten
          * HALTEPUNKT haelt der Patrouillierende erst 0x5a = 90 Bilder an,
          * bevor er weitergeht. `stuck` ist davon ausgenommen -- das ist
@@ -12569,6 +12731,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         if (e->patrol_halt > 0) {
             e->patrol_halt -= asb_ai_ticks();            /* (825) 90 ticks = 3 s, not frames */
             asb_enemy_set_walk(e, o, 0);
+            if (rom && e->patrol_halt <= 0 && pt->link_count == 1) e->patrol_turn = 1;   /* (1700) */
             return;
         }
         e->patrol_halted_here = 0;
@@ -12578,7 +12741,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         /* (1548) Wander (FUN_8c065400 -> FUN_8c01decc): a RANDOM linked
          * point, FUN_8c0b6cc4(0, n-1), re-drawn up to 7 times while it is
          * the one we came from; one link = that one. */
-        if (e->wander && pt->link_count >= 2) {
+        if ((e->wander || rom) && pt->link_count >= 2) {   /* (1700) Patrol asks FUN_8c01decc too */
             for (int tries = 0; tries < 7; tries++) {
                 int cand = pt->links[dc_rand_range(0, pt->link_count - 1)];
                 if (cand >= 0 && cand < ap->point_count) next = cand;
@@ -12595,12 +12758,20 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         e->patrol_prev = e->patrol_node;
         if (next >= 0) e->patrol_node = next;
         else { asb_enemy_set_walk(e, o, 0); return; }
+        /* (1700) 0x8c063830..: +0x4c38 > 100, 1 in 11, the next point no
+         * dead end -> Halt, Play_Other_Anim 41 + rand(0,6), then on */
+        if (rom && e->idle_age > 100 && dc_rand_range(0, 10) == 0 && ap->points[next].link_count > 1) {
+            asb_enemy_set_walk(e, o, 0);
+            int t = asb_enemy_play_index(e, o, 41 + dc_rand_range(0, 6));
+            if (t > 0) { e->fh_look = t; e->idle_age = -t; }   /* FUN_8c01b840 clears it at the end */
+        }
         return;
     }
-    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait : ENEMY_WALK_SPEED) * dt;
     if (step > d) step = d;
-    {   float ux, uz; asb_enemy_move_dir(e, d, ENEMY_ARRIVE_DIST, dx, dz, &ux, &uz);   /* (1116) */
+    if (rom) e->gait_patrol_fr = (unsigned)kmyGetFrameCount();   /* (1700) speed 1.15, 0x8c063664 */
+    {   float ux, uz; asb_enemy_move_dir(e, d, arrive, dx, dz, &ux, &uz);   /* (1116) */
         o->pos[0] += ux * step;
         o->pos[2] += uz * step; }
     /* (660) Height from the ground snap, not from the path: the points
@@ -13769,7 +13940,7 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
         return 2;
     }
     memcpy(e->stuck_pos, o->pos, sizeof(e->stuck_pos));
-    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait * (speed / ENEMY_WALK_SPEED)
                               : (e->run ? speed * 2.2f : speed)) * dt;    /* NORMAL_RUN covers ~2.2x the walk */
     if (step > d) step = d;
@@ -15598,8 +15769,8 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     case 3: case 4: {                         /* (935) Guard FUN_8c0633e0 / Guard2 FUN_8c0634e0 */
 #define ASB_MAX_ENEMY_SPAWNS_GUARD 256
         /* Get_To +0x4b94 (Toleranz 50, Tempo 1,0), Halt, Ausrichten auf
-         * +0x4b90 (FUN_8c0e0c38). Das Ruhe-Zufallsspiel (Alter > 100, 1/100:
-         * Anim 41+rand(6) bzw. 41+rand(1)) laesst der Port weg.
+         * +0x4b90 (FUN_8c0e0c38). Das Ruhe-Zufallsspiel (+0x4c38 > 100, 1/100:
+         * Anim 41 + rand(0,6) bzw. rand(0,1)) steht unten.
          * Kontrollarm HH_GUARD=0 = stehen, wo er ist. */
         static int on = -1;
         if (on < 0) { const char *ge = getenv("HH_GUARD"); on = !(ge && ge[0] == '0'); }
@@ -15625,9 +15796,9 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         o->rot[1] = e->guard_yaw;
         /* (936) Alter > 100, je Takt 1/100: Anim 41+rand(6) bzw. 41+rand(1) */
         for (int k = 0; k < asb_ai_ticks(); k++)
-            if (e->dir.frames > 100 && rand() % 99 == 0) {
-                int t = asb_enemy_play_index(e, o, 41 + rand() % (goal == 3 ? 6 : 1));
-                if (t > 0) { e->fh_look = t; break; }
+            if (e->idle_age > 100 && dc_rand_range(0, 99) == 0) {        /* (1700) +0x4c38, both ends included */
+                int t = asb_enemy_play_index(e, o, 41 + dc_rand_range(0, goal == 3 ? 6 : 1));
+                if (t > 0) { e->fh_look = t; e->idle_age = -t; break; }
             }
         break;
     }
@@ -15952,7 +16123,7 @@ void asb_enemy_tick(void)
                 fprintf(stderr, "[enemypos] Bild %d Gegner %d (%.0f, %.0f, %.0f) Gier %.2f Blende %.2f/%d Clip %s Tempo %.1f\n", fr, i,
                         o->pos[0], o->pos[1], o->pos[2], o->rot[1], o->blend_alpha, o->anim ? o->anim->clip_count : 0,
                         (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "-",
-                        asb_enemy_gait_speed(o));
+                        asb_enemy_gait_speed(e, o));
         }
         if (e->stealth_wait > 0 && !e->dead) {           /* (1574) Zustand 0x16 */
             e->stealth_wait -= asb_ai_ticks();
@@ -16255,6 +16426,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->fire_frame = -1.0f; e->aim_height = 0.0f; e->aim_layered = 0;     /* (1102) */
     e->wiggle_clip[0] = 0; e->wiggle_path[0] = 0; e->wiggle_tried = 0;  /* (1119) */
     e->wig_walk = e->wig_run = e->wig_phase = 0.0f;
+    e->gait_tried = 0; e->gait_wr = 0.0f; e->gait_patrol_fr = 0; e->idle_age = 0; e->patrol_turn = 0;   /* (1700) */
     e->flinch_on = e->flinch_up = 0; e->flinch_w = 0.0f; e->flinch_clip[0] = 0;   /* (1122) */
     e->ov_on = 0; e->ov_w = 0.0f; e->ov_clip[0] = 0;                     /* (1123) */
     e->other_w = 0.0f;                                                    /* (1125) */

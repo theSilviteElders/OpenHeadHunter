@@ -184,6 +184,7 @@ typedef struct GameObject {
     AoaAnim *anim;                   // loaded AOA animation (or NULL)
     int      anim_clip;              // current clip index within anim
     float    anim_time;              // current animation time (seconds)
+    float    anim_rate;              // (1700) playback factor, 0 = 1.0; set per frame by the enemy gait
     int      anim_playing;           // 1 if actively playing
     uint8_t  anim_once;              // (642) play to the last frame and hold it (death clips)
     uint8_t  anim_frozen;            // (772) obj+0x1e2: FUN_8c0f1d84 holds the frame (enemy_freeze.h)

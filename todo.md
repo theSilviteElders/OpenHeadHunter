@@ -78927,3 +78927,14 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - Reihenfolge: Balken am Ende des 2D-Durchgangs FUN_8c04dc12, Bildschirmtext erst danach (FUN_8c04ddb4). Der Port zeichnete die Balken als eigenen Haken über dem Untertitel; jetzt `letterbox_draw()` in ui_text vor dem Text. Das gilt auch für API[580].
 - Abweichung im Breitbild: Der Öffnungswinkel der Szene gilt für die mittige 4:3-Fläche, an den Seiten ist mehr zu sehen. Vorher galt er für die volle Breite, das schnitt oben und unten ab.
 - Geprüft an der Wächterszene E3_MALL_SEWER in 4:3, 16:9 und dem Fensterformat der Testkonfiguration; nach der Szene sind die Balken weg. Bildausschnitt wie `todos/sewer.webm` bei 0:45. Regression 11/15/27: err=0. Nicht eigens getestet: API[580], Szenen anderer Levels.
+
+## (1700) Gegner: Patrouille und Gangmischung wie im ROM
+
+- **Halt am Wegende:** Der Port zählte während des Halts „kommt nicht voran" mit und brach ihn nach 2 s ab („cannot reach patrol point … 1 short"). Danach lief der Gegner im Bogen los. Im ROM (Patrol FUN_8c0635e0): Halt 90 Takte, am Wegende Turn_Towards zum Nachbarknoten auf der Stelle (Ende unter 3° Rest, 0x8c0de344), dann gehen. Ankunft bei 50 statt 40.
+- **Nächster Knoten** zufällig aus den Verbindungen, nicht der vorige (FUN_8c01decc). Der Port nahm immer die erste.
+- **Gesten:** eigener Zähler +0x4c38 (> 100 Takte). Patrouille 1 von 11 je Knoten: 41 + rand(0,6). Guard 1 von 100: 41 + rand(0,6), Guard2 41 + rand(0,1). Grenzen im ROM einschließlich, vorher fehlte die letzte Geste.
+- **Gangmischung, nur Klasse 0** (FUN_8c066550, FUN_8c0fb6f0, FUN_8c07e924): WALK, WALK_WEAPON und RUN laufen auf einer gemeinsamen Phase mit 90/146/212,5 je 120 Umläufen/s und werden nach Laufanteil = Tempo − 1 gemischt: Patrouille 1,15 → 15 %, Rennen 1,55 → 55 %. Haltung, Hüfthöhe, Phase und Weg werden gemischt. Vorher lief je ein Clip allein mit eigener Bildrate.
+- Gemessen (FODDER, Sewers, HH_ENEMY_POS_EVERY), alt → neu: Patrouille 83,6 → 114, Rennen 338,9 → 245, Gehen ohne Patrouille 66,9 → 83,6. Das Originaltempo ist aus dem ROM gerechnet, nicht im laufenden Original gemessen.
+- Wirkt auf Fußsoldaten in **allen** Levels. Bosse (Klassen 1–6) haben andere Raten und sind unverändert.
+- Offen: Die Kürzung des Laufanteils bei scharfem Drehen (0x8c0fc068..0x8c0fc0d2) ist nicht gebaut. Die Zahl der Stockmeldungen auf `path_search` ist gleich geblieben (6 je 60 s), an anderen Stellen; dazu kamen im neuen Lauf zwei „walk given up". Ursache nicht untersucht.
+- Schalter: `HH_PATROL_ROM=0`, `HH_ENEMY_GAIT_MIX=0` = alt. Regression 11/15/27: err=0.

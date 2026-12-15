@@ -266,6 +266,7 @@ void obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx)
     if (clip_idx >= obj->anim->clip_count) clip_idx = 0;
     obj->anim_clip = clip_idx;
     obj->anim_time = 0;
+    obj->anim_rate = 0.0f;                          /* (1700) */
     obj->anim_playing = 1;
     obj->anim_reverse = 0;
 }
@@ -322,6 +323,7 @@ void obj_blend_to_clip(GameObject *obj, int clip_idx)
     obj->blend_dur       = 0.0f;                    /* (1115) callers set it after */
     obj->anim_clip   = clip_idx;
     obj->anim_time   = 0.0f;
+    obj->anim_rate   = 0.0f;                        /* (1700) */
     obj->anim_playing = 1;
     obj->anim_reverse = 0;
 }
@@ -356,6 +358,7 @@ int obj_update_anim(GameObject *obj, float dt)
         if (fb_old < 0) { const char *e = getenv("HH_FROZEN_BLEND_OLD"); fb_old = (e && e[0] == '1'); }
         if (fb_old) blend_dt = dt;
     }
+    if (obj->anim_rate > 0.0f) dt *= obj->anim_rate;   /* (1700) */
     float prev_anim_time = obj->anim_time;
     obj->anim_time += dt;
     float frame_float = obj->anim_time * clip->fps;
@@ -491,6 +494,7 @@ int obj_update_anim(GameObject *obj, float dt)
                 if (hon < 0) { const char *he = getenv("HH_ROOT_HGT"); hon = !(he && he[0] == '0'); }
                 float h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
                 h -= crate_push_clip_rise(obj, obj->anim_clip);                  /* (1698) */
+                h = asb_enemy_gait_hip(obj, h);                                  /* (1700) */
                 if (blending && old_clip && old_clip->height_track && old_clip->frame_count > 0) {
                     int of = (int)(obj->blend_prev_time * (float)(old_clip->fps > 0 ? old_clip->fps : 30));
                     of %= old_clip->frame_count; if (of < 0) of += old_clip->frame_count;

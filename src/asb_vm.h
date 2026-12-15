@@ -258,5 +258,6 @@ void          asb_manager_clear(asb_manager_t *m);
 /* (1101) per-bone hook for object.c: an enemy's reload layer (slots 0..14) */
 struct GameObject;
 void asb_enemy_pose_bone(const struct GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);
+float asb_enemy_gait_hip(const struct GameObject *obj, float h);   /* (1700) hip height of the mixed gait */
 
 #endif /* HH_ASB_VM_H */

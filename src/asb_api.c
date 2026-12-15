@@ -10228,6 +10228,7 @@ typedef struct {
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
     RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
     int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
+    float yaw_left;             /* (1703) Zielgier - Istgier nach dem Filter (0x8c0fc056) */
     float yaw_cur, yaw_mid;     /* (1114) FUN_8c0fa798's ai+0x74 / ai+0x7c */
     float yaw_pos[2];           /* position at the last filter step (teleport test) */
     int   yaw_init;
@@ -11756,6 +11757,24 @@ static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
         e->gait_wr += 0.3f * ticks;
         if (e->gait_wr > t) e->gait_wr = t;
     }
+    {   /* (1703) 0x8c0fc046..0x8c0fc0d2, per tick, d = |target yaw - yaw| after
+         * the turn filter: d >= 120 degrees -> no run at all; above 75 degrees
+         * the share is multiplied by (d - 75) / 45 (so it is smallest just
+         * above 75 -- the ROM's own ramp).  HH_ENEMY_TURN_SLOW=0 = old. */
+        static int ts = -1;
+        if (ts < 0) { const char *v = getenv("HH_ENEMY_TURN_SLOW"); ts = !(v && v[0] == '0'); }
+        float a = fabsf(e->yaw_left);
+        if (ts && ticks > 0.0f) {
+            if (a >= 2.0943952f) e->gait_wr = 0.0f;
+            else if (a >= 1.3089969f) {
+                float f = (a - 1.3089969f) / 0.7853982f;
+                if (f < 1.0f) e->gait_wr *= powf(f, ticks);
+            }
+        }
+        if (getenv("HH_GAIT_TURN_TRACE") && a >= 1.3089969f && e->walking)
+            fprintf(stderr, "[gang] Bild %u Gegner %d: Restdrehung %.0f Grad, Laufanteil %.2f (Ziel %.2f)\n",
+                    (unsigned)kmyGetFrameCount(), (int)(e - g_enemy_spawns), a * 57.29578f, e->gait_wr, t);
+    }
     o->anim_rate = 0.0f;
     if (b < 0) return;
     for (int k = 0; k < 3; k++)                          /* obj_play_anim drops appended clips */
@@ -12028,7 +12047,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
     float jx = o->pos[0] - e->yaw_pos[0], jz = o->pos[2] - e->yaw_pos[1];
     e->yaw_pos[0] = o->pos[0]; e->yaw_pos[1] = o->pos[2];
     if (!on || !e->yaw_init || jx*jx + jz*jz > 150.0f * 150.0f || dt <= 0.0f) {
-        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1;
+        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1; e->yaw_left = 0.0f;
         return;
     }
     float sc = 0.07f, deg = 8.0f;                       /* walk, record+0x38/0x3c */
@@ -12049,6 +12068,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
     if (fabsf(d) > rate) e->yaw_mid = asb_wrap_pi(e->yaw_mid + (d > 0.0f ? rate : -rate));
     else e->yaw_mid = tgt;
     e->yaw_cur = asb_wrap_pi(e->yaw_cur + asb_wrap_pi(e->yaw_mid - e->yaw_cur) * k);
+    e->yaw_left = asb_wrap_pi(tgt - e->yaw_cur);
     o->rot[1] = e->yaw_cur;
 }
 

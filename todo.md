@@ -78983,3 +78983,18 @@ Zwei Zusätze sind Regeln des **Ports**:
 - Dauerhaft klemmt keiner mehr. In den engen Gängen kehren zwei Gegner aber mehrmals hintereinander um, bis sie sich trennen. Ob das Original dort genauso aussieht, ist nicht gemessen.
 - Nur für Patrol gebaut. Die übrigen Gänge (`asb_enemy_step_towards`) behalten ihre 2-s-Regel.
 - Schalter: `HH_PATROL_BACK=0` = alt; `HH_PATROL_HALT_TRACE=1` druckt jedes Umkehren. Regression 11/15/27: err=0.
+
+## (1703) Gegner laufen beim scharfen Wenden nicht weiter (Laufanteil nach Restdrehung, 0x8c0fc046..0x8c0fc0d2)
+
+**ROM:** Nach dem Drehfilter (FUN_8c0fa798) bildet der Takt d = Zielgier (`ai+0x318`) − Istgier (`ai+0x74`) und ändert den Laufanteil `ai+0xa4`:
+- |d| ≥ 120° (2,0944): Anteil = 0.
+- |d| ≥ 75° (1,309): f = (|d| − 1,309) / 0,7854; ist f < 1, Anteil × f.
+- Darunter bleibt er. Die Rampe läuft so herum, wie sie im ROM steht: Kurz über 75° ist der Faktor am kleinsten.
+
+**Gebaut:** `yaw_left` in `asb_enemy_turn`, Anwendung in `asb_enemy_gait_tick` (wirkt einen Takt später, damit Phase und Tempo denselben Wert benutzen). Nur Klasse 0, wie (1700).
+
+**Gemessen** (Index 20, Alarm, `HH_GAIT_TURN_TRACE=1`):
+- alt: Gegner 2 und 3 wenden um 75–86° mit vollem Laufanteil 0,55;
+- neu: 134°…122° → 0,00; 118° → 0,15; 104° → 0,42; 83° → 0,18.
+
+Schalter: `HH_ENEMY_TURN_SLOW=0` = alt. Regression 11/15/27: err=0.

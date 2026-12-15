@@ -11,6 +11,7 @@
 #include "projectile.h"
 #include "missile_pool.h"
 #include "hero_target.h"
+#include "hero_wall.h"
 #include "hero_aim_pose.h"
 #include "hero_weapon.h"
 #include "hero_mine.h"
@@ -47,9 +48,8 @@ static int   g_fire_clip_prev = -1;
 static float g_fire_clip_left = 0.0f;
 /* (725) ctx+0x114, the hero's steadiness: 0.9 standing, 0.75 at full
  * tempo, one second to travel there, and every shot knocks
- * weapon_shot_spoil() off it.  The DC's movement measure is ctx+0xe4 /
- * ctx+0xe8; this port has no such pair in here and uses the run factor
- * (hero_input.c) instead -- the one substitution. */
+ * weapon_shot_spoil() off it.  The movement measure is ctx+0xe4 /
+ * ctx+0xe8, hero_aim_pose.c (1704). */
 static float g_steady = 0.9f;
 
 float player_fire_steadiness(void) { return g_steady; }
@@ -58,7 +58,18 @@ static void steady_tick(float dt)
 {
     float g = dt * 30.0f;
     if (g <= 0.0f) return;
-    float target = weapon_steady_target(hero_run_factor());
+    /* (1704) 0x8c0ff530..0x8c0ff54a: max(|ctx+0xe8|, ctx+0xe4), the walking
+     * weights.  (725) took the trigger factor ctx+0xfc for it, which (792)
+     * showed to be AIMING: raising the gun made him unsteady. */
+    float mv = hero_aim_pose_side(), fw = hero_aim_pose_forward();
+    if (fw > mv) mv = fw;
+    static int so = -1;
+    if (so < 0) { const char *e = getenv("HH_STEADY_OLD"); so = (e && e[0] == '1'); }
+    float target = weapon_steady_target(so ? hero_run_factor() : mv);
+    /* (1704) 0x8c0ff55e..0x8c0ff584: at a free wall end, not stepped out
+     * (ctx+0x340, ctx+0x154 == 0), times |ctx+0xe8| -- standing there the
+     * steadiness falls to 0 and the red bracket stays at its full 30 px */
+    if (hero_target_wall() && hero_wall_peek_time() <= 0.0f) target *= hero_aim_pose_side();
     float rate = 1.0f / 30.0f;                 /* FUN_8c0ff514: 1/(fps/2) */
     float step = rate * g;
     if (g_steady < target) { g_steady += step; if (g_steady > target) g_steady = target; }

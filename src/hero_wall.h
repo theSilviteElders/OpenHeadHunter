@@ -115,6 +115,9 @@ void  hero_wall_cover_leave(void);
 struct GameObject;
 int hero_wall_peek_tick(struct GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g);
 int hero_wall_peek_active(void);
+/* (1704) ctx+0x340 (free wall end) and the eye behind the edge; NOT
+ * hero_wall_end(), which is ctx+0x34c.  HH_WALL_EDGE_TARGET=0 = old. */
+int hero_wall_edge_view(const struct GameObject *jack, float E[3], float *yaw, int *eye);
 int hero_wall_peek_dir(void);      /* ctx+0x158: 0, 1 hinaus, -1 zurueck */
 float hero_wall_peek_time(void);   /* ctx+0x154 */
 

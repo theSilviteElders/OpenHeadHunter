@@ -187,6 +187,9 @@ static void wiggle_tick(const GameObject *hero, float g)
     wig_step(&s_wig_run, tr, g);
 }
 
+float hero_aim_pose_side(void)    { return s_wig_side; }
+float hero_aim_pose_forward(void) { return s_wig_fwd; }
+
 void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 {
     if (g <= 0.0f || !hero) return;

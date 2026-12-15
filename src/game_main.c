@@ -15,6 +15,7 @@
 #include "tracer.h"
 #include "skidmark.h"
 #include "race_track.h"
+#include "hero_input.h"
 #include "hero_target.h"
 #include "hero_weapon.h"
 #include "hero_aim_pose.h"
@@ -25,6 +26,13 @@
 static float lock_yaw;
 static int hero_lock_yaw(const GameObject *pl, float *out)
 {
+    /* (1704) 0x8c1071a8: only with S[0x74] -- the gun up (ctx+0xfc > 0.1,
+     * 0x8c10376a) and X not held (0x8c103818).  A wall end gives a target
+     * WITHOUT aiming; he must stay with his back to the wall then.
+     * HH_LOCK_TURN_OLD=1 = any target turns him. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LOCK_TURN_OLD"); old = (e && e[0] == '1'); }
+    if (!old && (!(hero_run_factor() > 0.1f) || hero_target_x_held())) return 0;
     int o = hero_target_locked();
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && o >= 0 && o < mgr->count) ? mgr->slots[o] : NULL;

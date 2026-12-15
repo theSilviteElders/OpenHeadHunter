@@ -78998,3 +78998,25 @@ Zwei Zusätze sind Regeln des **Ports**:
 - neu: 134°…122° → 0,00; 118° → 0,15; 104° → 0,42; 83° → 0,18.
 
 Schalter: `HH_ENEMY_TURN_SLOW=0` = alt. Regression 11/15/27: err=0.
+
+## (1704) Deckung an der freien Wandkante: Ziele werden ohne Zielen markiert, rot das gewählte, weiß das nächste
+
+Anlass: `todos/sewer.webm` ab 1:32 (Original in Flycast). Jack lehnt an der Ecke, und beide Gegner tragen schon Klammern; der Port zeigte keine.
+
+**ROM:**
+- `ctx+0x340` wird jeden Takt gelöscht (0x8c104078) und gesetzt (0x8c104320), wenn Jack Wandkontakt hat, an einem Wandende steht (`ctx+0x338` ≠ 0) und Kugel 40 sowie Weg zum Punkt 90 neben ihm frei sind. Beim Heraustreten bleibt es 1 (0x8c1046d0). Es ist **nicht** `ctx+0x34c`; der Port las dafür `hero_wall_end()`, also das falsche Feld.
+- FUN_8c10dad4 bewertet dann vom Punkt hinter der Kante (`ctx+0x16c` + 80) mit der Gier an der Wand vorbei (`ctx+0x160`) statt von Jack mit seiner Körpergier.
+- FUN_8c10e0c0 merkt das nächste Ziel `ctx+0x298` in jedem Takt vor, außer dem, in dem X losgelassen wird. Der Port tat es nur bei gehaltenem X.
+- FUN_8c07c680 (am Ende von FUN_8c07c896) zeichnet um dieses Ziel die weiße Klammer: Größe 17,2 fest, Deckkraft 38 + 64·ease(|Phase|), Phase −0,1 je Takt.
+- 0x8c1071a8: Das Ziel dreht den Körper nur mit gehobener Waffe und ohne X (`S[0x74]`). Ohne diese Bedingung drehte sich Jack nach der ersten Änderung aus der Deckung heraus.
+- FUN_8c0ff514: An der freien Kante wird das Ruheziel mit |`ctx+0xe8`| malgenommen; im Stand ist es 0, die rote Klammer bleibt bei 30 DC-Pixeln. Das Bewegungsmaß selbst ist max(|`ctx+0xe8`|, `ctx+0xe4`), nicht `ctx+0xfc`. (725) nahm den Abzug, wodurch Zielen Jack unruhiger machte (0,75 statt 0,9).
+
+**Gebaut:** `hero_wall_edge_view()`, Auge und Gier in `score_pass`, `hero_target_next()`, weiße Klammer in `lockon_reticle.c`, Bedingung in `hero_lock_yaw()`, Ruhe in `steady_tick()`.
+
+**Gemessen** (Index 20, 4:3, Deckung bei (−1895, 27300)): Ziel Gegner 0 rot, Gegner 1 weiß, Lage und Größe wie im Video, stehend, hockend und herausgetreten. Beim Heraustreten schrumpft die rote Klammer wie dort. Regression 11/15/27: err=0.
+
+**Bekannt:**
+- Die drei roten Dreiecke an Jacks Hüfte sind der LOAT-Marker 4 bei (−2002, 103, 26957). Das ROM prüft für ihn keine Sicht. Im Video fehlt er; ob der Gegenstand dort schon benutzt war, ist nicht geklärt.
+- Die Wandkamera steht weiter weg und tiefer als im Video. Offen.
+
+Schalter: `HH_WALL_EDGE_TARGET=0`, `HH_RETICLE_NEXT=0`, `HH_LOCK_TURN_OLD=1`, `HH_STEADY_OLD=1` = jeweils alt.

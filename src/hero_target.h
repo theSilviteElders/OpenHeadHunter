@@ -50,7 +50,8 @@
  *   camera button and the lock goes to the best entry.
  * The body turns to the lock (hero_turn.h, ctx+0x240) -- game_main.c.
  *
- * Not built, named: the peek eye (ctx+0x16c), weapon types.
+ * (1704) The eye behind the wall edge (ctx+0x16c) is built, hero_wall_edge_view().
+ * Not built, named: weapon types.
  * HH_TARGET_TRACE=1/2/3, HH_XTAP_TEST="<call>,...", HH_HERO_TARGET=0. */
 
 struct GameObject;
@@ -62,6 +63,8 @@ int  hero_target_locked(void);          /* objman slot or -1 */
 int  hero_target_locked_class(void);    /* the record's class, -1 */
 float hero_target_aim_height(void);     /* rec+0x14 of the locked record */
 int  hero_target_mode(void);            /* ctx+0x264 */
+int  hero_target_wall(void);            /* (1704) ctx+0x340 */
+int  hero_target_next(int *cls, float *height);   /* (1704) ctx+0x298: objman slot or -1 */
 void hero_target_reset(void);
 /* (792) the pad's X (virtual key 4) this frame -- a tap cycles the target */
 void hero_target_note_x(int held);

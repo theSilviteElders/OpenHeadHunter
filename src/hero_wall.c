@@ -494,6 +494,39 @@ static int peek_sphere_blocked(const GameObject *jack, const float to[3])
     return 0;
 }
 
+/* (1704) ctx+0x340 and the eye behind the edge, ctx+0x16c / ctx+0x160.
+ * FUN_8c103... clears the flag every tick (0x8c104078) and sets it
+ * (0x8c104320) with wall contact (ctx+0x328 != 0), a wall end (ctx+0x338 !=
+ * 0), sphere and way to the point behind the edge free; stepping out
+ * (ctx+0x158 == 1) sets it too (0x8c1046d0).  Returns the flag; *eye = 1
+ * when FUN_8c10dad4 scores from E / yaw (0x8c10daec..0x8c10db10: the flag, or
+ * stepping out or back with ctx+0x154 < 1). */
+int hero_wall_edge_view(const GameObject *jack, float E[3], float *yaw, int *eye)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WALL_EDGE_TARGET"); on = !(e && e[0] == '0'); }
+    *eye = 0;
+    if (!on || !jack) return hero_wall_end();
+    if (g_peek) {
+        memcpy(E, g_peek_to, sizeof g_peek_to); *yaw = g_peek_yaw1;
+        *eye = g_peek == 1 || g_peek_t < 1.0f;
+        if (g_peek == 1 && g_peek_t >= 1.0f) *yaw = jack->rot[1];   /* PORT: the stick's turn (ctx+0x168) */
+        return g_peek == 1;
+    }
+    if (!(g_cover && g_side != 0 && g_contact > 0.0f)) return 0;
+    float sx = (g_side < 0) ? -g_normal[2] : g_normal[2];
+    float sz = (g_side < 0) ?  g_normal[0] : -g_normal[0];
+    float to[3] = { jack->pos[0] + sx * 90.0f, jack->pos[1], jack->pos[2] + sz * 90.0f };
+    float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
+    float b[3] = { to[0], to[1] + 80.0f, to[2] };
+    ActHit h;
+    if (peek_sphere_blocked(jack, to) || wall_q(a, b, &h)) return 0;
+    memcpy(E, to, sizeof to);
+    *yaw = obj_yaw_for_direction(g_normal[0], g_normal[2]) + 3.14159265f;
+    *eye = 1;
+    return 1;
+}
+
 int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g)
 {
     static int on = -1, tr = -1;

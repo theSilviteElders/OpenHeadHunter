@@ -2532,6 +2532,7 @@ static int cola_anim_on(void)
 
 static void cola_write(AOBModel *m, const AobCola *c, const uint32_t *src)
 {
+    if (c->sink) { memcpy(c->sink, src, sizeof(uint32_t) * (size_t)c->width); return; }   /* (1701) */
     if (c->nd < 0) {
         for (int k = 0; k < c->width; k++) {
             int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
@@ -2647,6 +2648,11 @@ static void cola_eval(AOBModel *m, AobCola *c, int32_t now)
     }
     cola_write(m, c, tmp);
     if (tmp != stackbuf) free(tmp);
+}
+
+void asw_cola_eval_sink(AobCola *c)
+{
+    if (c && c->sink && c->rows && c->nd >= 0 && cola_anim_on()) cola_eval(NULL, c, (int32_t)aob_game_clock());
 }
 
 /* (1358) Ein AOB-Modell kann von mehreren Objekten geteilt werden; die

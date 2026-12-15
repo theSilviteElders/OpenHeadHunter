@@ -270,6 +270,7 @@ typedef struct AobCola {
     int       frame;
     int32_t   start, end, period;
     int       cur;            /* +0xf0, -1 = noch keine Zeile */
+    uint32_t *sink;           /* (1701) Ziel ausserhalb eines Modells (Radar), sonst NULL */
 } AobCola;
 
 /* (865) one UVAN block, see AOBModel.uvan */

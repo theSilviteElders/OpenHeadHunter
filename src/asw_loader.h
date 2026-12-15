@@ -116,6 +116,8 @@ const AswLodmEntry *asw_lodm_entry(int i);
 int                asw_apply_color_state(int group, int level);
 /* (1357) FUN_8c113f14 je Bild ueber alle COLA-Baenke; Rundruf FUN_8c114b42 */
 int                asw_cola_tick(void);
+/* (1701) eine herausgeloeste Bank (c->rows, c->sink gesetzt) auswerten */
+void               asw_cola_eval_sink(struct AobCola *c);
 int                asw_cola_broadcast(int id, int value);
 
 /* API[407]: Helligkeitsversatz auf allen Vertexfarben (FUN_8c113514).

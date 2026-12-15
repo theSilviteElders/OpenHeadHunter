@@ -78938,3 +78938,17 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - Wirkt auf Fußsoldaten in **allen** Levels. Bosse (Klassen 1–6) haben andere Raten und sind unverändert.
 - Offen: Die Kürzung des Laufanteils bei scharfem Drehen (0x8c0fc068..0x8c0fc0d2) ist nicht gebaut. Die Zahl der Stockmeldungen auf `path_search` ist gleich geblieben (6 je 60 s), an anderen Stellen; dazu kamen im neuen Lauf zwei „walk given up". Ursache nicht untersucht.
 - Schalter: `HH_PATROL_ROM=0`, `HH_ENEMY_GAIT_MIX=0` = alt. Regression 11/15/27: err=0.
+
+## (1701) Radar: DANGER im Rahmen und pulsierend, Gegner als Pfeile, Kegel an der Karte beschnitten
+
+Abgleich mit `todos/sewer.webm` 1:22–2:20, Zeichner FUN_8c0b2758.
+
+- **Schriftzug** (0x8c0b36a2..0x8c0b36de): Mitte bei y + h − 15, also IN der Karte, Größe 1:1. Der Port hatte ihn darunter.
+- **Pulsieren und Farbe:** Das Modell HUD_RADAR_TEXT trägt je Zustand eine COLA-Bank (1357). Gelb: 12 Takte Übergang nach Schwarz, 24 dunkel, 12 nach Gelb, 12 stehen. Rot: 8/12/8/12. Das Radar wertete sie nie aus. Achtung: `AobCola.nd` = Knoten + 1.
+- **Gegner** (FUN_8c0b1eec, 0x8c0b214a..0x8c0b222a) sind einfarbige Dreiecke in Blickrichtung: Spitze 6 vorn, Ende 6 hinten, ±3 breit. Der Port zeichnete das Punktmodell RADAR_TARGET. Das gilt nur für Kontakte ohne Gegner. Tote Gegner verschwinden (Satz +0 == 0, 0x8c0b2e8a).
+- **Beschnitt:** Suchkegel und Kontakte enden am Kartenrand. Beleg ist das Video, die Beschneidestelle im ROM habe ich nicht gesucht.
+- **Störschicht** in Modellgröße (126 statt 128), der Rahmen bleibt schwarz.
+- Offen: RADAR_TARGET und RADAR_LOCATION tragen ebenfalls COLA-Banken, der Port färbt sie weiter aus der Tabelle.
+- Schalter: `HH_RADAR_TEXT_OLD=1`, `HH_RADAR_ARROW=0`, `HH_RADAR_CLIP=0` = alt. Geprüft in Sewers (Alarm 0 und 3); Alarm 1 und 2 nicht im Bild gesehen. Regression 11/15/27: err=0.
+
+**Nebenbefund Klettern Sewers:** Gitter 22 (Eintrag 2 von +z) klettert richtig. Gitter 21 ist unerreichbar: Einträge 1 und 2 liegen außerhalb des begehbaren Bereichs, Eintrag 0 unter einem geschlossenen Steg (Boden −32), der Kanal davor liegt auf −257. Kein Fehler des Ports.

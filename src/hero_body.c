@@ -52,6 +52,13 @@ int hero_dyn_hull_hit(const GameObject *self, const float a[3], const float b[3]
     return dyn_hull_hit_mask(self, a, b, 0x100u, t, n);
 }
 
+static int s_hit_obj = -1;          /* (1739) */
+int dyn_hull_hit_object(const float a[3], const float b[3], unsigned mask)
+{
+    float t, n[3];
+    return dyn_hull_hit_mask(NULL, a, b, mask, &t, n) ? s_hit_obj : -1;
+}
+
 int dyn_hull_hit_mask(const GameObject *self, const float a[3], const float b[3], unsigned mask,
                       float *t, float n[3])
 {
@@ -98,7 +105,7 @@ int dyn_hull_hit_mask(const GameObject *self, const float a[3], const float b[3]
                 if (!ok) continue;
                 float tt, nn[3];
                 if (seg_tri(a, b, w[0], w[1], w[2], &tt, nn) && tt < best) {
-                    best = tt; memcpy(n, nn, sizeof nn); hit = 1;
+                    best = tt; memcpy(n, nn, sizeof nn); hit = 1; s_hit_obj = i;
                 }
             }
         }

@@ -79400,3 +79400,15 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Gemessen:** Angela (Disc 2, Index 79) und Jack (Disc 1, Index 15), je alt und neu im Bild: Arme gespreizt an der Wand. Regression 11/15/27 err=0.
 - **Angelas übrige Aktionen, im Lauf geprüft und in Ordnung:** Tür öffnen mit Levelwechsel (Index 79 -> 80), Aufheben (Adrenalin, Index 74), Rolle, Hocken, Sterben mit „Game Over“ und „Weiter“.
 - **Nicht geprüft:** Schritte im Wasser. In den Läufen von Index 68 und 74 trat nur Beton auf.
+
+## (1739) SXX_LAB_ELEVATOR: Laserschranken, Containertransporter und untere Brücke arbeiten
+
+- **Anlass:** Mehrere Befehle galten als wirkungslos, „weil nur auf cd2“. Seit 2026-12-14 ist Disc 2 im Rahmen.
+- **API[588] = Stolperdraht** (FUN_8c098864, FUN_8c0988c0 je Bild aus FUN_8c04d830): Strecke gegen die Hüllen der Objekte, Maske 0xffc0. Treffer -> Ereignis 0x12 (Objekt, Drahtnummer) an das Levelskript. Das Level nutzt sechs: fünf Laserschranken (Laser aus, solange ein Container hindurchfährt; Zeitgeber schaltet sie wieder ein) und einen unten im Aufzugschacht (untere Brücke fährt aus).
+- **API[219] = Schiebekasten, keine Plattform** (FUN_8c03f760, FUN_8c03f7ac): Grundfläche in den Achsen des Objekts, halbe Seiten 25 + 0,5 · Länge. Figuren darin werden zur nächsten Seite hinausgeschoben, Höhe egal. Erst die Gegner, dann der Held. (164) hatte „trägt Figuren“ vermutet.
+- **API[203] = Schaden an einem Gegner** (FUN_8c05b1f4): zieht nur Gesundheit ab, ohne Treffermeldung. Die Boss-Untergrenze 1,0 ist nicht übernommen.
+- **Port:** neu `src/world_sensors.c`; `HH_WORLD_SENSORS=0` = alt, `HH_SENSOR_TRACE=1` = Spur.
+- **Nebenfund, gilt für ALLE Level:** `objman_check_los_to_player()` drehte jede animierte Requisite zu Jack, sobald sie ihn „sah“, und warf sie auf Clip 0, wenn sie ihn verlor. Das war ein alter Ersatz für die Gegnerwahrnehmung, ohne Vorbild im ROM. Die Transporter fuhren dadurch um 178° gedreht an allen Schranken vorbei. Jetzt aus, `HH_PROP_LOOK_OLD=1` = alt.
+- **Beleg für die Bahn:** Die Wurzelspur des Clips kreuzt nur ungedreht alle fünf Drähte, in der Reihenfolge 0–4.
+- **Gemessen (Disc 2, Index 64):** alle drei Transporter durch alle fünf Schranken; Laser im Bild aus und wieder an; Jack wird vor dem Container hergeschoben; Brücke mit und ohne Draht verglichen. Start der Transporter (`HH_FIRE_EVENT=0x1e:100`) und des Aufzugs (`HH_POSE_TEST`) von Hand ausgelöst. API[203] lief dabei nicht. Regression 11/15/27 err=0.
+- **Weitere Disc-2-Befehle ohne Wirkung, noch offen:** API[582] Zweikampf mit Tasteneinblendung (SXX_LAB_SEWER), API[399] Schiffsrätsel (SXX_SHIP_MAIN_F2), API[401]/[402]/[404] Rätselbrett und Tresor (SXX_LAB_ZWEIBERGS, 401 auch CATHEDRAL), API[590] Bossregie (SXX_SHIP_DECK_BOSS), API[53] (SXX_LAB_UGROUND, neun Aufrufe), API[481]/[482] Wegsperre (DSO_LAB_CONSOLE).

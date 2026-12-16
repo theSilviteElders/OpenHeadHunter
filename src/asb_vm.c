@@ -4,6 +4,7 @@
 #include "asb_fire.h"
 #include "music_fade.h"
 #include "obj_tween.h"
+#include "world_sensors.h"
 #include "enemy_alert.h"
 #include "leila_help.h"
 #include "room_spawn.h"
@@ -2935,6 +2936,7 @@ void asb_manager_clear(asb_manager_t *m)
      * der DC am Objekt und sterben mit ihm; dieser Port fuehrt sie in einem
      * eigenen Pool, der deshalb beim Levelwechsel geleert werden muss. */
     obj_tween_reset();
+    world_sensors_reset();        /* (1739) */
     /* Die Typdatensaetze haengen an den Griffen aus API[49]/API[104], und
      * die werden beim Levelwechsel neu vergeben -- ein Schatten aus dem
      * vorigen Level gehoerte sonst zum falschen Modell. */

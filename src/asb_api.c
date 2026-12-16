@@ -91,6 +91,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "music_fade.h"
 #include "patrol_halt.h"
 #include "obj_tween.h"
+#include "world_sensors.h"
 #include "enemy_alert.h"
 #include "leila_help.h"
 #include "room_spawn.h"
@@ -10746,6 +10747,17 @@ int asb_enemy_play_clip_like(int idx, const char *like)
 }
 void asb_dispatch_all(uint32_t ev, uint32_t a0, uint32_t a1) { if (g_asb_manager) asb_manager_dispatch_all(g_asb_manager, ev, a0, a1); }
 
+/* (1739) FUN_8c03fb08: the active enemies, then the hero */
+void asb_world_sensors_tick(GameObject *hero)
+{
+    if (push_box_count()) {
+        for (int i = 0; i < g_enemy_spawn_count; i++)
+            if (!g_enemy_spawns[i].dead && !g_enemy_spawns[i].inactive) push_boxes_apply(asb_resolve_obj(g_enemy_spawns[i].object));
+        push_boxes_apply(hero);
+    }
+    trip_wires_tick();
+}
+
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
 {
     int idx = asb_enemy_index_for_object(obj_slot);
@@ -18735,12 +18747,20 @@ static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  damage_enemy(enemy
      * the Adam boss fight, the same encounter whose ADAM_ARMOR.ASB raises the
      * LosingArmor condition bit (todo.md (242)).
      *
-     * Not implemented: this port has no enemy health field. The pop shape was
-     * already correct, so this is a label + documentation fix only. */
+     * Implemented in (1739). */
     asb_pop_int(s);       /* ignored by the DC handler */
     asb_pop_int(s);       /* ignored by the DC handler */
-    asb_pop_float(s);     /* damage amount */
-    asb_pop_int(s);       /* enemy */
+    float amount = asb_pop_float(s);
+    int idx = asb_pop_int(s) - ASB_ENEMY_HANDLE_BASE;
+    /* (1739) FUN_8c05b1f4: only enemy+0x10 goes down -- no Shot message, no
+     * reaction; the perception scan raises Died.  The two boss clamps to 1.0
+     * are not taken over. */
+    if (idx < 0 || idx >= g_enemy_spawn_count) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (enemy_down(e) || e->ai_override[1]) return;
+    e->hp -= amount;
+    fprintf(stderr, "[asb] API[203]: enemy %d -%.0f -> %.0f hp\n", idx, (double)amount, (double)e->hp);
+    if (!e->has_dir && !(e->hp > 0.0f)) asb_enemy_die(idx, 0);
 }
 
 static void api_204(asb_script_t *s)   /* [204] get_enemy_by_name(name_ref) -> enemy_ptr — FUN_8c024a08 -> FUN_8c05ced6 */
@@ -19429,13 +19449,12 @@ static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8  register_carrier_v
      * "radius, height" is the shape of the two floats, not a verified
      * meaning.
      *
-     * Not modelled on this port; pop the 3 values to keep the stack
-     * balanced (pop order was already correct).
-     * INERT: its only callers are in SXX_LAB_ELEVATOR, which ships on cd2
-     * alone (checked 2026-11-06, todo.md (1183)) -- out of scope. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * (1739): the paragraph above guessed wrong, see below. */
+    /* (1739) The consumer is read now and it is no carrier: a figure
+     * inside the box is pushed out of it, see src/world_sensors.c. */
+    float lz = asb_pop_float(s);
+    float lx = asb_pop_float(s);
+    push_box_add(asb_pop_int(s), lx, lz);
 }
 
 static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4  load_collision_tree_primary */
@@ -34699,13 +34718,13 @@ static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558  register_tracked_s
      * something crosses/blocks it"** primitive — a genuinely new
      * gameplay-scripting mechanism, distinct from the passive
      * `.ACT`/BSP raycasts used elsewhere. Ground-truthed via
-     * FUN_8c02a558/FUN_8c098864/FUN_8c0988c0/FUN_8c11658c. No such
-     * sightline-sensor system exists on this port, so pop the 6 values
-     * and push a 0 sentinel (previous stub already did this correctly
-     * — label-only fix). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_push_int(s, 0);
+     * FUN_8c02a558/FUN_8c098864/FUN_8c0988c0/FUN_8c11658c. */
+    /* (1739) built: src/world_sensors.c.  Order as the DC pops: last
+     * pushed first, so to = z, y, x and then from = z, y, x. */
+    float a[3], b[3];
+    for (int k = 2; k >= 0; k--) b[k] = asb_pop_float(s);
+    for (int k = 2; k >= 0; k--) a[k] = asb_pop_float(s);
+    asb_push_int(s, trip_wire_add(a, b));
 }
 
 static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_sequence(mode, ...) */

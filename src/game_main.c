@@ -3229,6 +3229,7 @@ static int level_scene_update(float dt)
                          (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A));
                 /* (722) the hit reaction gives the walk clip back when it is over */
                 hero_hit_tick(player, dt);
+                asb_world_sensors_tick(player);      /* (1739) FUN_8c03fb08, FUN_8c0988c0 */
                 int r = player_death_tick(player, dt, nav != prev_nav ? nav : 0, ok && !prev_ok);
                 prev_nav = nav; prev_ok = ok;
                 if (r == PLAYER_DEATH_CONTINUE || r == PLAYER_DEATH_EXIT) {

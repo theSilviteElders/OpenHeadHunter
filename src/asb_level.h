@@ -210,6 +210,8 @@ const char *asb_placeholder_caption(void);
 /* (670) FUN_8c0dc7e4(-2, ...): the event goes to the level's own script
  * (DAT_8c151de8) alone -- the title screen's event 8 to MAINMENU.ASB. */
 void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);
+struct GameObject;
+void asb_world_sensors_tick(struct GameObject *hero);   /* (1739) */
 
 /* (670) FUN_8c095444(name): stage a level change by name, as API[229]
  * does; "MainMenu" resolves to MAINMENU.AHF.  Applied by the scene code

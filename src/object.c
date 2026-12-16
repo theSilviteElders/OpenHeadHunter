@@ -1249,6 +1249,16 @@ static void objman_horizontal_collision_object(GameObject *obj)
  * enemy visibly tracks the player as he moves, not a one-shot snap. */
 static void objman_check_los_to_player(void)
 {
+    /* (1739) OFF.  This was the port's own stand-in for enemies; since (654)
+     * they have the ROM's perception, and what was left to it were the
+     * animated PROPS: every one that "saw" Jack turned to face him and fell
+     * back to clip 0 when it lost him.  Nothing in the ROM does that.  The
+     * container carriers of SXX_LAB_ELEVATOR drove their 100 s loop turned
+     * by 178 degrees and missed all five laser gates.  HH_PROP_LOOK_OLD=1 = alt. */
+    static int look_old = -1;
+    if (look_old < 0) { const char *e = getenv("HH_PROP_LOOK_OLD"); look_old = (e && e[0] == '1'); }
+    if (!look_old) return;
+
     int player_slot = asb_get_player_slot();
     if (player_slot < 0) return;
     ObjectManager *mgr = objman_get_global();

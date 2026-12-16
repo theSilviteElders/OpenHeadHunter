@@ -300,6 +300,9 @@ extern int g_aob_alpa0_override;   /* (964) siehe AOB_SURF_ALPHA */
  * (Fahrzeuglampen): Bit i von g_aob_row_mask = Byte i gesetzt. */
 extern const uint8_t *g_aob_row_ovr;
 extern unsigned g_aob_row_mask;
+/* (1722) the running clip's ALLI row, one opacity per sub-object; NULL = none */
+extern const uint8_t *g_aob_alli;
+extern int g_aob_alli_n;
 
 typedef struct {
     int vertex_count;
@@ -440,7 +443,9 @@ typedef struct {
 #define AOB_ROW_OF(m, si) ((m)->surf_obj_node[si] >= 0 ? (int)(m)->node_row[(m)->surf_obj_node[si]] : -1)
 #define AOB_ROW_HIT(m, si) (g_aob_row_mask && AOB_ROW_OF(m, si) >= 0 && AOB_ROW_OF(m, si) < 16 && \
                             ((g_aob_row_mask >> AOB_ROW_OF(m, si)) & 1u))
-#define AOB_SURF_ALPHA(m, si) (AOB_ROW_HIT(m, si) ? (unsigned)g_aob_row_ovr[AOB_ROW_OF(m, si)] : \
+#define AOB_ALLI_HIT(m, si) (g_aob_alli && AOB_ROW_OF(m, si) >= 0 && AOB_ROW_OF(m, si) < g_aob_alli_n)
+#define AOB_SURF_ALPHA(m, si) (AOB_ALLI_HIT(m, si) ? (unsigned)g_aob_alli[AOB_ROW_OF(m, si)] : \
+                               AOB_ROW_HIT(m, si) ? (unsigned)g_aob_row_ovr[AOB_ROW_OF(m, si)] : \
                                ((g_aob_alpa0_override >= 0 && (m)->first_obj_node >= 0 && \
                                 (m)->surf_obj_node[si] == (m)->first_obj_node) ? (unsigned)g_aob_alpa0_override : \
                                (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u)))

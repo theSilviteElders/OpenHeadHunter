@@ -1387,7 +1387,9 @@ static int blast_now(int slot, Projectile *p, const float at[3])
     if (p->blast_outer <= 0.0f && p->blast_inner <= 0.0f) return 0;
     fprintf(stderr, "[projectile] slot %d explodes at (%.0f, %.0f, %.0f): inner %.0f, radius %.0f, damage %.0f\n",
             slot, at[0], at[1], at[2], p->blast_inner, p->blast_inner + p->blast_outer, p->damage);
-    if (s_blast_cb) s_blast_cb(p->owner_slot, at, p->blast_inner, p->blast_inner + p->blast_outer, p->damage);
+    if (s_blast_cb) s_blast_cb(p->owner_slot, at, p->blast_inner, p->blast_inner + p->blast_outer, p->damage,
+                               (p->kind == 1 || p->kind == 5) ? 5 : 7);   /* (1722) 0x8c0d8e0e / 0x8c0d8f08 */
+    memcpy(p->pos, at, sizeof p->pos);
     p->stopped = 1;
     p->life = 0.0f;
     return 1;

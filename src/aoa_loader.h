@@ -94,6 +94,11 @@ typedef struct {
     float *pos_tracks;          // [pos_slot_count][3][frame_count], or NULL
     int    pos_slot_count;      // 0, 1 (POSI), or 2 (POS2)
     float *height_track;        // [frame_count], or NULL (from HGT_)
+    /* (1722) ALLI: the opacity of every sub-object, [frame * bone_count +
+     * row] -- FUN_8c0c3c54 (the object's draw) copies the running frame's
+     * row into obj+0x1a4.  13 clips carry it, all with values below 255:
+     * the shards of broken glass vanish, the shock waves fade. */
+    uint8_t *alli;
 } AoaClip;
 
 // Loaded animation resource

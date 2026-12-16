@@ -3357,6 +3357,8 @@ static int aob_cull_for_matrix(const float *m)
 int g_aob_alpa0_override = -1;   /* (964) */
 const uint8_t *g_aob_row_ovr = NULL;   /* (1606) */
 unsigned g_aob_row_mask = 0;
+const uint8_t *g_aob_alli;      /* (1722) */
+int g_aob_alli_n;
 
 int aob_alpa_enabled(void)
 {

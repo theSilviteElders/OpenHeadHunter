@@ -264,7 +264,7 @@ void projectile_set_stun_callback(ProjStunFn fn);
  * inner + outer, damage) -- instead of the bullet path. */
 void projectile_set_guided(int slot, int target_obj, float target_h);
 void projectile_set_blast(int slot, float inner, float outer);
-typedef void (*ProjBlastFn)(int owner_slot, const float pos[3], float inner, float radius, float damage);
+typedef void (*ProjBlastFn)(int owner_slot, const float pos[3], float inner, float radius, float damage, int mask);
 void projectile_set_blast_callback(ProjBlastFn fn);
 
 #endif /* HH_PROJECTILE_H */

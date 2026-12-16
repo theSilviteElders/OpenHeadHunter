@@ -79240,3 +79240,29 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Dritter Gegner:** Die Reserve von Raum 41 kommt bei Alarm 2 nach 3 s. Sie blieb am Einstieg stehen: Die Skripthöhe ist die HÜFTE, der Port setzte die Füße dorthin. Im Fallen rutschte sie über eine Mauerkante und stand unten 36 vor der Wand (Kugelradius 40). Jetzt gleich auf dem Boden (`asb_ground_height_dc`), Wegknoten und Gier neu. Schalter: `HH_RESPAWN_DROP=1` = alt.
 - **Gemessen:** beide Wachen gehen ihre Strecken nach ausgespielter und nach abgebrochener Szene. Bei Alarm rennt Gegner 2 von (−2408, 27304) zu Jack und sucht danach mit. Regression 11/15/27: err=0.
 - **Am Original bestätigt (Nutzer, 2026-12-16):** Werden beide Wachen ohne Alarm getötet (mit der Spas), gilt der Raum als geräumt und der dritte kommt nicht, wie in `FUN_8c06f084` gelesen.
+
+## (1722) Greywolf schießt mit seiner Kanone und geht, statt zu gleiten; Spas-Wachen geprüft
+
+- **Anlass:** Durchsicht der Spas-Gegner und Bosse (Verhaltensklassen 1–6) im laufenden Level.
+- **Befund Greywolf (Level 16, Klasse 1):** Er rutschte mit dem Clip STAND durch den Raum und schoss wie eine Wache mit der Pistole (8 Schuss, Sofortkugel, 10 Schaden).
+- **Gehclip:** Die Boss-Clips heißen ohne Vorsilbe `WALK`/`RUN`. Die Suche nach `_WALK`/`_RUN` fand sie nicht. Jetzt folgt ein zweiter Versuch mit dem genauen Namen; `asb_clip_is_run()` gilt an allen Stellen, die einen Gangclip erkennen. Gemessen: WALK mit 153,3/s, GREY_RUN mit 544,7/s. `HH_BOSS_GAIT_OLD=1` = alt.
+- **Kanone (`src/greywolf_cannon.c`, FUN_8c06b388, Waffensatz 0x8c14b39c):**
+  - Bild 0: Farbbank von `Charging_FX` läuft die Zustände 0..2 (FUN_8c1146e6 → `asw_cola_play()`), blaues Licht an der Mündung, Klang `GreywolfCannon_Charge`.
+  - Bild 26: Geschoss `TRON_Projectile` geradeaus entlang des Laufs, ohne Streuung, 4000/s, 40 Schaden, Reichweite 13000; Klang `GreywolfCannon_Shot`.
+  - Einschlag: Explosion 100 + 100 mit **Maske 5** (Held und Objekte, nicht die Gegner), beide Schockwellen 1 über dem Boden, Licht, Klang `GreywolfCannonRing`.
+  - Das Magazin ist endlos (ROM −1), er lädt nie nach.
+  - Wird er getroffen oder stirbt er, verfällt das Laden.
+- **Gemessen:** laden in Bild 951, Schuss in Bild 1003 (52 Bilder = 26 Takte), Einschlag 77 neben Jack wirft ihn 270 weit. Bilder zeigen Ladeglühen, Geschoss und Einschlaglicht. `HH_GW_CANNON=0` = alt.
+- **Spas-Wachen (Level 28, Gegner 2): stimmen.** 10 Kugeln zu je 5 aus `Wp_Spas_P`, 40 Takte Abstand, nach 12 Schuss `FODDER_SPAS_RELOAD` (81 Bilder) mit `InsertClip` ×2 und `ShotgunReload`, danach weiter. Bei 101 Abstand schlägt er stattdessen mit dem Kolben (Schadenswert 10). Keine Änderung nötig.
+- **Offen:**
+  - Das Punktlicht `JackFireLight` an der Waffe während der 26 Ladetakte (FUN_8c0fa92c) fehlt.
+  - `GREY_STUMBLE_BACK` während des Ladens ist nicht eigens geprüft.
+
+## (1723) Vertex-Morph lief doppelt so schnell; Deckkraftspur ALLI der Clips gebaut
+
+- **Morph:** FUN_8c0f1d84 zählt die Bildnummer je Objekttakt um 1 weiter, also 30 (25) Bilder/s. Der Port rechnete mit 60 (50). Beleg: `.AMA` und `.AOA` desselben Modells sind gleich lang (SHOCKWAVE_1 26/26). Betrifft alle Morph-Modelle, auch Palmen und Ratten. `HH_MORPH_RATE_OLD=1` = alt.
+- **ALLI:** Je Bild und Unterobjekt ein Deckkraft-Byte. FUN_8c0c3c54 kopiert die Zeile des laufenden Bildes nach obj+0x1a4. Der Port übersprang das Feld.
+  - 13 Clips tragen es, alle mit Werten unter 255: beide Schockwellen, zerspringende Scheiben, Kisten und Planken, `LBLOODYMARY_ANTI`.
+  - Wirkung: Scherben verschwinden am Ende und Schockwellen blenden ein und aus.
+  - `HH_ALLI_OLD=1` = alt.
+- **Nicht im Bild geprüft:** die Scheiben und Kisten, nur die Schockwellen.

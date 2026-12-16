@@ -108,6 +108,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "acm_loader.h"
 #include "avt_loader.h"
 #include "ama_loader.h"
+#include "greywolf_cannon.h"
 #include "follow_job.h"
 #include "ui_marker.h"
 #include "pause_menu.h"
@@ -10145,6 +10146,7 @@ typedef struct {
     int   head_lastseen;      /* (1536) Set Head Mode 5: head on +0x4bb0 */
     int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
     int   wander;                 /* (1548) goal 20: random walk on the path graph */
+    float gw_charge;              /* (1722) ticks until Greywolf's bolt leaves, 0 = not charging */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
     int   gl_state, gl_ticks, gl_hitf, gl_gait, gl_fresh;   /* (1678) Gladiator-Ziele 38..41 */
     int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
@@ -10627,7 +10629,7 @@ void asb_shoot_probe(void);          /* (776) */
 void asb_api185_probe(void);         /* (779) */
 static void asb_enemy_reset_home(AsbEnemySpawn *e);
 
-static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage);   /* (966) */
+static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage, int mask);   /* (966) */
 static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o);   /* (1573) */
 /* (1574) HH_STEALTH_SEQ_OLD=1 = alt: 0x29 toetet sofort mit FALL-Clip */
 static int asb_stealth_seq_on(void)
@@ -10932,6 +10934,8 @@ static int asb_enemy_fire_wait_on(void);                       /* (1508) */
 static int asb_enemy_clip_running(const AsbEnemySpawn *e);
 static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S[3], float F[3]);   /* (1712) */
 static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o);
+/* (1722) FODDER_RUN, GREY_RUN -- and the bosses' bare RUN */
+static int asb_clip_is_run(const char *n) { return strstr(n, "_RUN") != NULL || strcmp(n, "RUN") == 0; }
 static int asb_enemy_scan_due(int i)
 {
     static int every = -1;
@@ -11129,8 +11133,11 @@ static int asb_enemy_reload_on(void)
     if (on < 0) { const char *v = getenv("HH_ENEMY_RELOAD"); on = !(v && v[0] == '0'); }
     return on;
 }
+static int asb_enemy_is_gw(const AsbEnemySpawn *e)         /* (1722) class 1's own weapon module */
+{ return e->behaviour == 1 && asb_enemy_weapon_raw(e) == 1 && gw_cannon_on(); }
 static int asb_enemy_magazine(const AsbEnemySpawn *e)
 {
+    if (asb_enemy_is_gw(e)) return 1 << 28;              /* (1722) 0x8c14b380 = -1: never empty */
     switch (asb_enemy_weapon(e)) { case 2: return 12; case 3: return 30; default: return 8; }
 }
 /* (1525) The Fire executor FUN_8c0ddda4 raises the shot wish only while
@@ -11560,7 +11567,7 @@ static void asb_enemy_turn_step_tick(AsbEnemySpawn *e, GameObject *o)
     e->turn_last = o->rot[1];
     {   /* 0x8c066816: only while |+0x9c| < 0.9 -- standing, starting, stopping */
         const AoaClip *c = (o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
-        int gait = c && (strstr(c->name, "WALK") || strstr(c->name, "_RUN") || strstr(c->name, "STRAFE"));
+        int gait = c && (strstr(c->name, "WALK") || asb_clip_is_run(c->name) || strstr(c->name, "STRAFE"));
         e->turn_walking = e->wiggle_clip[0] ? fabsf(e->wig_walk) >= 0.9f : gait;
     }
     float t = d / 0.1047198f;
@@ -11853,8 +11860,8 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
         if (asb_enemy_clip_index(o, e->wiggle_clip) < 0) { e->wiggle_clip[0] = 0; return; }
     }
     const AoaClip *c = (o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
-    int gait = c && (strstr(c->name, "WALK") || strstr(c->name, "_RUN")) && !o->anim_frozen;
-    int run  = gait && strstr(c->name, "_RUN") != NULL;
+    int gait = c && (strstr(c->name, "WALK") || asb_clip_is_run(c->name)) && !o->anim_frozen;
+    int run  = gait && asb_clip_is_run(c->name);
     if (gait && c->frame_count > 1 && c->fps > 0) {      /* ai+0x30, then +0.25 */
         float n = (float)c->frame_count;
         float p = fmodf(o->anim_time * (float)c->fps, n) / n;
@@ -11883,6 +11890,16 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
 {
     (void)i;
     float ticks = projectile_last_dt() * asb_tick_hz();
+    if (e->gw_charge > 0.0f) {                           /* (1722) FUN_8c06b388, frame 26 */
+        float S[3], F[3];
+        int ok = asb_enemy_muzzle(e, o, S, F);
+        if (e->dead || !e->last_shot_valid) e->gw_charge = 0.0f;   /* FUN_8c0fdcfc cleared +0xd0/+0xd4 */
+        else {
+            if (ok) gw_cannon_charge_at(S);
+            e->gw_charge -= ticks;
+            if (e->gw_charge <= 0.0f) { e->gw_charge = 0.0f; if (ok) gw_cannon_fire(e->object, S, F); }
+        }
+    }
     if (e->fire_frame >= 0.0f) {
         e->fire_frame += ticks;
         if (e->fire_frame >= (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5)) e->fire_frame = -1.0f;
@@ -11948,7 +11965,7 @@ static void asb_enemy_clip_root(int i, AsbEnemySpawn *e, GameObject *o)
     if (on < 0) { const char *v = getenv("HH_ENEMY_CLIP_ROOT"); on = !(v && v[0] == '0'); }
     if (!on || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { root_motion_reset(&e->clip_rm); return; }
     const char *n = o->anim->clips[o->anim_clip].name;
-    if (strstr(n, "WALK") || strstr(n, "_RUN") || strstr(n, "STRAFE")) {
+    if (strstr(n, "WALK") || asb_clip_is_run(n) || strstr(n, "STRAFE")) {
         const AoaClip *c = &o->anim->clips[o->anim_clip];
         int f = (int)(o->anim_time * (float)c->fps);
         e->clip_rm.clip = o->anim_clip;
@@ -12263,7 +12280,8 @@ static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S
     if (old < 0) { const char *v = getenv("HH_ENEMY_MUZZLE_OLD"); old = (v && v[0] == '1'); }
     int w = asb_enemy_weapon_raw(e);
     float M[12];
-    if (old || !o || !o->aob_model || w < 1 || w > 3 || !aob_emitter_world(o->aob_model, nm[w], M)) return 0;
+    if (old || !o || !o->aob_model || w < 1 || w > 3 ||
+        !aob_emitter_world(o->aob_model, asb_enemy_is_gw(e) ? "Particle System01" : nm[w], M)) return 0;   /* (1722) */
     S[0] = M[3]; S[1] = M[7]; S[2] = M[11];
     float x = S[0] - o->pos[0], y = S[1] - o->pos[1], z = S[2] - o->pos[2];
     float l = sqrtf(M[4]*M[4] + M[5]*M[5] + M[6]*M[6]);
@@ -12307,6 +12325,14 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         if (lgc < 4 && getenv("HH_ENEMY_RELOAD_TRACE") && o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) { lgc++;
             fprintf(stderr, "[asb] enemy %d Feuerclip %s: %d Bilder bei %d fps\n", i, clip,
                     o->anim->clips[o->anim_clip].frame_count, o->anim->clips[o->anim_clip].fps); } }
+
+    if (asb_enemy_is_gw(e)) {                              /* (1722) frame 0: charge, the bolt 26 ticks later */
+        float cS[3], cF[3];
+        if (!asb_enemy_muzzle(e, o, cS, cF)) { cS[0] = o->pos[0]; cS[1] = o->pos[1] + 120.0f; cS[2] = o->pos[2]; }
+        gw_cannon_charge(e->object, cS);
+        e->gw_charge = (float)GW_CANNON_CHARGE_TICKS;
+        return;
+    }
 
     float muzzle[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
     float dir[3]    = { at[0] - muzzle[0], at[1] - muzzle[1], at[2] - muzzle[2] };
@@ -12607,8 +12633,15 @@ static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking)
     /* (664) walking 1 = walk, 2 = run (FindHero and the combat goals);
      * with the weapon readied the _WEAPON variants (NORMAL_WALK_WEAPON). */
     if (walking == 2 && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_RUN");
+    /* (1722) the bosses' clips carry no prefix: Greywolf STAND WALK GREY_RUN,
+     * Ramirez STAND WALK RUN -- "_WALK" found nothing and they slid along
+     * in STAND.  HH_BOSS_GAIT_OLD=1 = alt. */
+    static int bare_old = -1;
+    if (bare_old < 0) { const char *v = getenv("HH_BOSS_GAIT_OLD"); bare_old = (v && v[0] == '1'); }
+    if (walking == 2 && !clip && model && !bare_old) clip = objtype_find_clip_t(e->res_handle, model, "RUN");
     if (walking && !clip && model && e->weapon_ready) clip = objtype_find_clip_like_t(e->res_handle, model, "WALK_WEAPON");
     if (walking && !clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_WALK");
+    if (walking && !clip && model && !bare_old) clip = objtype_find_clip_t(e->res_handle, model, "WALK");
     if (!walking) clip = e->idle_clip[0] ? e->idle_clip : NULL;
     if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }     /* (1115) */
 }
@@ -16755,6 +16788,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
              * (0x8c0576c2..0x8c0576d4) -- what hero_target.c aims at. */
             asb_target_record_add(e->object, 1, 1, 1, 40.0f, 1.0f);
             asb_enemy_weapon_dress(g_enemy_spawn_count, e, o);   /* (1076) FUN_8c065d74 + FUN_8c06877c */
+            if (asb_enemy_is_gw(e)) gw_cannon_init();            /* (1722) FUN_8c069f84 -> FUN_8c11c938 */
             /* Die Rueckverweisung auf den Typ -- siehe object.h. */
             o->type_handle = arg2;
             o->type_space  = OBJTYPE_SPACE_NAMEDRES;
@@ -18425,9 +18459,9 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
 /* (966) FUN_8c0d8d98, Fall Byte 3 == 3 (die Rakete): FUN_8c06ffbc(Quelle,
  * Punkt, 7, innen, innen + aussen, Schaden) -- Quelle = das Objekt des
  * Schuetzen (rec+0x24 -> +0x1c), sonst der Held. */
-static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage)
+static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage, int mask)
 {
-    asb_area_hazard(owner >= 0 ? owner : g_asb_player_slot, pos[0], pos[1], pos[2], inner, radius, damage, 7);
+    asb_area_hazard(owner >= 0 ? owner : g_asb_player_slot, pos[0], pos[1], pos[2], inner, radius, damage, mask);
 }
 
 void asb_area_hazard(int src, float bx, float by, float bz, float inner, float outer,

@@ -119,6 +119,8 @@ int                asw_cola_tick(void);
 /* (1701) eine herausgeloeste Bank (c->rows, c->sink gesetzt) auswerten */
 void               asw_cola_eval_sink(struct AobCola *c);
 int                asw_cola_broadcast(int id, int value);
+/* (1722) FUN_8c1146e6(id, from, to): run the states from..to-1 once */
+int                asw_cola_play(int id, int from, int to);
 
 /* API[407]: Helligkeitsversatz auf allen Vertexfarben (FUN_8c113514).
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (399). */

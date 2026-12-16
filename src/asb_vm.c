@@ -15,6 +15,7 @@
 #include "grenade_pool.h"
 #include "decoy_pool.h"
 #include "missile_pool.h"
+#include "greywolf_cannon.h"
 #include "rigid_body.h"
 #include "agd_loader.h"
 #include "anim_state.h"
@@ -2778,6 +2779,7 @@ void asb_manager_execute_all(asb_manager_t *m)
         mine_pool_tick(projectile_last_dt());
         grenade_pool_tick(projectile_last_dt());   /* (942) FUN_8c07746c */
         missile_pool_tick(projectile_last_dt());   /* (968) */
+        gw_cannon_tick(projectile_last_dt());      /* (1722) */
         /* Armed doors advance one frame per script pass -- API[338]/[339] arm
          * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
         for (int st = 0; st < s_logic_steps; st++)   /* (829) rate per DC frame */
@@ -2937,6 +2939,7 @@ void asb_manager_clear(asb_manager_t *m)
     grenade_pool_reset();         /* (942) */
     decoy_pool_reset();           /* (1005) */
     missile_pool_reset();         /* (968) */
+    gw_cannon_reset();            /* (1722) */
     agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */
     race_clock_reset();           /* (691) */
     race_track_reset();           /* (694) */

@@ -2730,6 +2730,39 @@ int asw_cola_broadcast(int id, int value)
     return n;
 }
 
+/* (1722) FUN_8c1146e6(id, from, to) -> FUN_8c114608: start the bank at state
+ * `from`, end it after state `to` - 1; (0, 0) = FUN_8c114954(bank, 0). */
+int asw_cola_play(int id, int from, int to)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!cola_anim_on() || !mgr) return 0;
+    int32_t now = (int32_t)aob_game_clock();
+    int n = 0;
+    static uint32_t stamp = 0x40000000u;                 /* apart from asw_cola_broadcast's */
+    stamp++;
+    asb_trigger_enable(id, 1);                           /* 0x8c2e31cc[id] = 1 */
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (m->cola_bcast_stamp == stamp) continue;
+        m->cola_bcast_stamp = stamp;
+        for (int k = 0; k < m->cola_count; k++) {
+            AobCola *c = &m->colas[k];
+            if (c->group != id) continue;
+            if (!c->armed) cola_arm(c, now);
+            if (from == 0 && to == 0) { cola_phase(c, 0, now); n++; continue; }
+            if (from >= to) continue;
+            c->start = now; c->cur = (int)(int8_t)from;
+            for (int q = 0; q < from && q < c->n; q++) c->start -= (int32_t)c->trans[q] + (int32_t)c->dwell[q];
+            c->end = c->start;
+            for (int q = 0; q < to && q < c->n; q++) c->end += (int32_t)c->trans[q] + (int32_t)c->dwell[q];
+            n++;
+        }
+    }
+    return n;
+}
+
 int asw_registry_count(void) { return g_registry_count; }
 
 const AswRegEntry *asw_registry_entry(int i)

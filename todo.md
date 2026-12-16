@@ -79239,4 +79239,4 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
   - Schalter: `HH_ACM_ENEMY_STAY=1` = alt.
 - **Dritter Gegner:** Die Reserve von Raum 41 kommt bei Alarm 2 nach 3 s. Sie blieb am Einstieg stehen: Die Skripthöhe ist die HÜFTE, der Port setzte die Füße dorthin. Im Fallen rutschte sie über eine Mauerkante und stand unten 36 vor der Wand (Kugelradius 40). Jetzt gleich auf dem Boden (`asb_ground_height_dc`), Wegknoten und Gier neu. Schalter: `HH_RESPAWN_DROP=1` = alt.
 - **Gemessen:** beide Wachen gehen ihre Strecken nach ausgespielter und nach abgebrochener Szene. Bei Alarm rennt Gegner 2 von (−2408, 27304) zu Jack und sucht danach mit. Regression 11/15/27: err=0.
-- **Offen:** Werden beide Wachen ohne Alarm getötet, gilt der Raum als geräumt und der dritte kommt nicht. So steht es in `FUN_8c06f084`; Vergleich mit dem Original fehlt.
+- **Am Original bestätigt (Nutzer, 2026-12-16):** Werden beide Wachen ohne Alarm getötet (mit der Spas), gilt der Raum als geräumt und der dritte kommt nicht, wie in `FUN_8c06f084` gelesen.

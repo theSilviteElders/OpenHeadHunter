@@ -2,6 +2,7 @@
  * 619 entries matching DC function pointer table at 0x8C147D58.
  * Known implementations are marked; the rest are stubs. */
 
+#include "hero_turn.h"
 #include "level_flags.h"
 #include "vfs.h"
 #include "dc_rng.h"      /* (1525) */
@@ -111,6 +112,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "greywolf_cannon.h"
 #include "adam2_weapons.h"
 #include "adam3_finale.h"
+#include "adam1_pipes.h"
 #include "follow_job.h"
 #include "ui_marker.h"
 #include "pause_menu.h"
@@ -10151,6 +10153,7 @@ typedef struct {
     float gw_charge;              /* (1722) ticks until Greywolf's bolt leaves, 0 = not charging */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
     int   gl_state, gl_ticks, gl_hitf, gl_gait, gl_fresh;   /* (1678) Gladiator-Ziele 38..41 */
+    int   ad_goal;                                          /* (1726) goal the ad_* state belongs to, +1 */
     int   ad_state, ad_fresh, ad_weapon, ad_frame, ad_n;    /* (1724) Adam2-Ziele 49..54 */
     float ad_b, ad_w, ad_low, ad_yaw, ad_sweep;             /* ai+0xb0, +0xbc, +0x23c, +0x318 */
     char  ad_clip[2][48];
@@ -10745,6 +10748,7 @@ int asb_enemy_index_of_handle(int handle)
 }
 float asb_enemy_hp_get(int idx) { return (idx >= 0 && idx < g_enemy_spawn_count) ? g_enemy_spawns[idx].hp : 0.0f; }
 void  asb_enemy_hp_set(int idx, float hp) { if (idx >= 0 && idx < g_enemy_spawn_count) g_enemy_spawns[idx].hp = hp; }
+void  asb_enemy_hit_count_clear(int idx) { if (idx >= 0 && idx < g_enemy_spawn_count) g_enemy_spawns[idx].hit_count = 0; }
 float asb_enemy_hp_max(int idx)
 {
     if (idx < 0 || idx >= g_enemy_spawn_count) return 0.0f;
@@ -10932,7 +10936,7 @@ static float asb_tick_hz(void)
 }
 /* (825) object ticks since the last frame (0, 1, rarely 2) -- what every
  * counter in DC units has to count down by, not 1 per drawn frame */
-static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
+int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
 /* (1554) for object.c: did this frame carry an object tick? */
 int asb_enemy_tick_this_frame(void) { return asb_ai_ticks() > 0; }
 static int asb_enemy_fire_wait_on(void);                       /* (1508) */
@@ -12730,7 +12734,7 @@ static void asb_glad_gait(AsbEnemySpawn *e, GameObject *o, int g)
     e->gl_gait = g;
     e->walking = g;
     const char *model = asb_named_res_ahf_path(e->res_handle);
-    const char *clip = model ? objtype_find_clip_index_t(e->res_handle, model, g == 2 ? 2 : g == 1 ? 1 : 0) : NULL;
+    const char *clip = model ? objtype_find_clip_index_t(e->res_handle, model, g > 0 ? g : 0) : NULL;
     if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }
 }
 static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
@@ -12859,6 +12863,20 @@ static int asb_adam2_clip(AsbEnemySpawn *e, GameObject *o, int index, char out[4
     if (ci < 0) { out[0] = 0; return 0; }
     return o->anim->clips[ci].frame_count;
 }
+
+/* (1726) first tick of a boss goal?  dir.frames == 0 alone is not enough: a
+ * goal that ends in its very first tick is followed by the next one at
+ * frames == 0 again, and that one kept the old ad_state -- Adam1 stood in
+ * "Attack" for good. */
+static int asb_boss_goal_begins(AsbEnemySpawn *e, int goal)
+{
+    int first = 0;
+    if (e->dir.frames == 0) { first = !e->ad_fresh || e->ad_goal != goal + 1; e->ad_fresh = 1; }
+    else e->ad_fresh = 0;
+    if (first) e->ad_state = 0;
+    e->ad_goal = goal + 1;
+    return first;
+}
 static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal)
 {
     if (e->behaviour != 5 || !ad2_on() || !o) return 0;
@@ -12867,8 +12885,7 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         return 0;
     }
     if (goal == 45) return 1;
-    if (e->dir.frames == 0) { if (!e->ad_fresh) { e->ad_state = 0; e->ad_fresh = 1; e->ad_yaw = o->rot[1]; } }
-    else e->ad_fresh = 0;
+    if (asb_boss_goal_begins(e, goal)) e->ad_yaw = o->rot[1];
     const float hx = -15723.0f, hz = 220.0f;
     float to_hero = pl ? obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]) : o->rot[1];
     if (goal == 49) {
@@ -12940,6 +12957,144 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     return 1;
 }
 
+/* (1726) ADAM1, class 4 (SXX_LAB_BOSSROOM).  Bullets only slow him; the gas
+ * of the four pipes kills him (adam1_pipes.h).  _DAT_8c189d08 = his urge w:
+ *   31 PrimaryBehavior  FUN_8c019754 -> FUN_8c019598(1.0); in the gas also
+ *                       the overlay clip 9 GAS_PROTECT (5/5)
+ *   32 Charge           FUN_8c0197a0 -> FUN_8c019598(2.0)
+ *      FUN_8c019598: w > asked -> w -= 0.25, w < asked -> w = asked; clear
+ *      line -> Go_To, else Get_To to Jack, tolerance 100, (fps >> 3) ticks,
+ *      then the goal runs again.
+ *   33 Attack           FUN_8c0197c4  sound Adam3/Adam6, subgoal 0x38
+ *                       (FUN_8c0df382): overlay ATTACK_BAT 4, or _LOW 5 when
+ *                       Jack crouches, 2/2, hit at frame 15 / 12 (0x8c151df8)
+ *                       -> FUN_8c01b8e4: within 1.309 rad 25 damage, kind 3
+ *   34 ShotAt           FUN_8c01987c  counts hits while he is in 31; more
+ *                       than 3 (1 at 50 Hz) -> 0x80; a hit less every 7 ticks
+ *   35 Stumble          FUN_8c019904  clip 7 STUNNED
+ *   36 LoseInterest     FUN_8c019974  sound Adam8; walks to that of the four
+ *                       points 0x8c147b80 with the largest
+ *                       distance-to-Jack / distance-to-him (not the nearest
+ *                       to him), w = 1
+ *   37 Die              FUN_8c019bac  sound Adam15, wounded walk to
+ *                       (-15350, -50), clip 6 DIE; at its frame 128 event
+ *                       0x1e to the level script (adam1_pipes.c)
+ * Gait FUN_8c05de9c: WALK 151.2/120 cycles a second, WALK_WOUNDED 117.6/120
+ * by ai+0x8c, RUN 204/120.  PORT: between w 1 and 2 the speeds are mixed and
+ * the clip is RUN.  NOT BUILT: ai+0x314, his step after Jack in the blow.
+ * HH_ADAM_GOALS=0 = alt. */
+static float asb_adam1_speed(AsbEnemySpawn *e, GameObject *o, int idx, float cycles)
+{
+    char nm[48];
+    int n = asb_adam2_clip(e, o, idx, nm), ci = n > 0 ? asb_enemy_clip_index(o, nm) : -1;
+    float v = asb_glad_clip_speed(e, o, idx, ENEMY_WALK_SPEED);
+    if (ci < 0 || o->anim->clips[ci].fps <= 0) return v;
+    return v * cycles * (float)n / (float)o->anim->clips[ci].fps;
+}
+static float asb_adam1_floor(float y, const float at[3])
+{
+    float g;
+    return asw_ground_probe(at[0], y + 50.0f, at[2], &g, NULL) ? g : y;
+}
+static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
+{
+    static const float k_pt[4][2] = { { -17420, 890 }, { -17420, -450 }, { -13800, 890 }, { -13800, -450 } };
+    if (e->behaviour != 4 || !ad2_on() || !o || goal < 31 || goal > 37) return 0;
+    if (asb_boss_goal_begins(e, goal)) { e->nav_node = -1; e->nav_wp_valid = 0; }
+    int ticks = asb_ai_ticks();
+    e->fail_frames = 0;
+    if (goal == 34) { if (e->ad_state == 0) { e->ad_state = 1; a1p_shot_at(); } return 1; }
+    a1p_primary(goal == 31);
+    if (goal == 31 || goal == 32) {
+        float want = goal == 32 ? 2.0f : 1.0f;
+        if (e->ad_state == 0) { e->ad_state = 1; e->ad_frame = 0; a1p_urge(want); }
+        if (goal == 31 && a1p_in_gas() && !e->ov_on) asb_enemy_overlay_start(e, o, 9, 5, 5);
+        for (int t = 0; t < ticks; t++)
+            if (++e->ad_frame >= video_tick_rate() / 4) { e->ad_frame = 0; a1p_urge(want); }
+        if (!pl || e->reacting) return 1;
+        float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2], w = a1p_urge(0.0f);
+        if (dx*dx + dz*dz <= 100.0f * 100.0f) { o->anim_rate = 0.0f; asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); return 1; }
+        float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
+        float v = w > 1.0f ? v1 + (v2 - v1) * (w - 1.0f) : v1;
+        static int said; if (!said) { said = 1; fprintf(stderr, "[adam1] WALK %.0f, RUN %.0f /s\n", v1, v2); }
+        /* both ends 20 over the FLOOR (FUN_8c077d9c): a low barrier sends him round */
+        float eye[3] = { o->pos[0], asb_adam1_floor(pl->pos[1], o->pos) + 20.0f, o->pos[2] };
+        float hp_[3] = { pl->pos[0], asb_adam1_floor(pl->pos[1], pl->pos) + 20.0f, pl->pos[2] };
+        if (asb_enemy_sight_line(eye, hp_)) {
+            e->nav_node = -1; e->nav_wp_valid = 0;      /* off the graph: the old node is stale */
+            asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
+        }
+        else                               asb_enemy_walk_nav(e, o, pl->pos, 100.0f, v, dt);
+        asb_glad_gait(e, o, w > 1.0f ? 2 : 1);
+        if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count && o->anim->clips[o->anim_clip].fps > 0)
+            o->anim_rate = (w > 1.0f ? 204.0f : 151.2f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
+        return 1;
+    }
+    o->anim_rate = 0.0f;
+    if (goal == 33) {
+        if (e->ad_state == 0) {
+            int low = pl && hero_crouch_active();
+            asb_glad_gait(e, o, 0);
+            if (pl) asb_enemy_face_point(o, pl->pos);
+            a1p_voice(3, dc_rand_range(0, 1) == 1 ? 2 : 5, o->pos);
+            e->ov_w = 0.0f;
+            if (asb_enemy_overlay_start(e, o, low ? 5 : 4, 2, 2) <= 0) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); return 1; }
+            e->ad_n = low ? 12 : 15; e->ad_state = 1;
+        } else if (e->ad_state == 1 && (e->ov_frame >= e->ad_n || !e->ov_on)) {
+            int hit = 0;
+            if (pl) {
+                float d = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]) - o->rot[1];
+                if (fabsf(asb_wrap_pi(d)) < 1.308997f) {
+                    hit = 1;
+                    hero_hit_damage(pl, o->pos, 25.0f, 3);
+                    pos_audio_emitter_start("Misc\\PunchGun", pl->pos[0], pl->pos[1], pl->pos[2], 1000.0f, 1000.0f, 1.0f, 0, 1);
+                }
+            }
+            fprintf(stderr, "[adam1] Hieb Bild %d: %s\n", e->ad_n, hit ? "trifft" : "daneben");
+            e->ad_state = 2;
+        } else if (e->ad_state == 2 && !e->ov_on) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); }
+        return 1;
+    }
+    if (goal == 35) {
+        if (e->ad_state == 0) { asb_glad_gait(e, o, 0); e->ad_n = asb_enemy_play_index(e, o, 7); e->ad_frame = 0; e->ad_state = 1; }
+        else if (e->ad_state == 1 && (e->ad_frame += ticks) >= e->ad_n) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); }
+        return 1;
+    }
+    float to[3] = { -15350.0f, o->pos[1], -50.0f };
+    if (goal == 36) {
+        if (e->ad_state == 0) {
+            float ds[4], dh[4], best = 0.0f; int near_ = 0; e->ad_n = 0;
+            for (int k = 0; k < 4; k++) {
+                ds[k] = hypotf(k_pt[k][0] - o->pos[0], k_pt[k][1] - o->pos[2]);
+                dh[k] = pl ? hypotf(k_pt[k][0] - pl->pos[0], k_pt[k][1] - pl->pos[2]) : 0.0f;
+                if (ds[k] < ds[near_]) near_ = k;
+            }
+            for (int k = 0; k < 4; k++) if (k != near_ && dh[k] / ds[k] > best) { best = dh[k] / ds[k]; e->ad_n = k; }
+            a1p_voice(1, 7, o->pos); a1p_urge(-1.0f); e->ad_frame = 0; e->ad_state = 1;
+            fprintf(stderr, "[adam1] laesst ab, geht zu Punkt %d\n", e->ad_n);
+        }
+        to[0] = k_pt[e->ad_n][0]; to[2] = k_pt[e->ad_n][1];
+    } else if (e->ad_state == 0) { a1p_wounded(); a1p_voice(2, 14, o->pos); e->ad_state = 1; e->ad_frame = 0; fprintf(stderr, "[adam1] stirbt\n"); }
+    if (e->ad_state == 1 && !e->reacting) {
+        int hurt = goal == 37;
+        float v = asb_adam1_speed(e, o, hurt ? 3 : 1, (hurt ? 117.6f : 151.2f) / 120.0f);
+        e->ad_frame += ticks;
+        float dx = to[0] - o->pos[0], dz = to[2] - o->pos[2];
+        int there = dx*dx + dz*dz <= 100.0f * 100.0f || asb_enemy_walk_nav(e, o, to, 100.0f, v, dt) != 0;
+        if (!there) {
+            asb_glad_gait(e, o, hurt ? 3 : 1);
+            if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count && o->anim->clips[o->anim_clip].fps > 0)
+                o->anim_rate = (hurt ? 117.6f : 151.2f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
+        }
+        if (!hurt && (there || e->ad_frame >= 150)) { e->ad_state = 9; asb_glad_gait(e, o, 0); enemy_directive_goal_completed(&e->dir); }
+        if (hurt && there) { asb_glad_gait(e, o, 0); e->ad_n = asb_enemy_play_index(e, o, 6); e->ad_frame = 0; e->ad_state = 2; }
+    } else if (e->ad_state == 2) {                       /* FUN_8c01a0fa: clip 6, frame 0x80 */
+        if ((e->ad_frame += ticks) >= 128) { e->ad_state = 3; a1p_dead(); }
+    }
+    (void)i;
+    return 1;
+}
+
 /* (1725) ADAM3, class 6.  He cannot be hurt (10000 HP, event 0x1d on no
  * answer of his profile); he walks at Jack and strikes.
  *   46 Wander   FUN_8c01ad30  closer than 150 (distance^2 < 22500): message
@@ -12955,8 +13110,7 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
 static int asb_enemy_adam3_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
 {
     if (e->behaviour != 6 || !ad2_on() || !o || (goal != 46 && goal != 47)) return 0;
-    if (e->dir.frames == 0) { if (!e->ad_fresh) { e->ad_state = 0; e->ad_fresh = 1; } }
-    else e->ad_fresh = 0;
+    asb_boss_goal_begins(e, goal);
     if (!pl) return 1;
     float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
     if (goal == 46) {
@@ -15898,6 +16052,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * FindHero (stood still without a last-seen point).
      * HH_WANDER_OLD=1 = alt. */
     if (asb_enemy_gladiator_tick(i, e, o, pl, goal, dt)) return;   /* (1678) */
+    if (asb_enemy_adam1_tick(i, e, o, pl, goal, dt)) return;       /* (1726) */
     if (asb_enemy_adam2_tick(i, e, o, pl, goal)) return;           /* (1724) */
     if (asb_enemy_adam3_tick(i, e, o, pl, goal, dt)) return;       /* (1725) */
     if (goal == 20 && asb_wander_on()) { e->wander = 1; asb_enemy_patrol_tick(i, e, o, dt); return; }
@@ -21064,64 +21219,52 @@ static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac  hero_move_to_objec
     asb_hero_action_begin(s, obj, 1);
 }
 
-static void api_254(asb_script_t *s)   /* [254] set_subtitle_box_position (tentative) — FUN_8c025c40 */
+/* (1727) FUN_8c0ff994 / FUN_8c0ffb94 on 0x8c2e1a14 = the HERO context: put the
+ * hero at `at` (the PELVIS, as every ctx+0x50), all last-position copies
+ * (+0x34, +0x5c/+0x68/+0x74, obj+0x50) with it, and find the floor there
+ * (FUN_8c077d9c).  Without a ground triangle: pelvis - 97.6 = the feet. */
+static void asb_hero_warp(const float at[3], const char *who)
 {
-    /* DC: pops 3 floats (x,y, + a 3rd unused/reserved by this variant),
-     * forwards to FUN_8c0ff994(0x8c2e1a14, buffer) — same subtitle-
-     * cluster player-context global as API[240]/[246]/[249]/[252]/[253]/
-     * [255]. Structural sibling of the immediately-following, already-
-     * documented API[255] (`FUN_8c0ffb94`): both mirror the popped (x,y)
-     * into the identical 3 buffered field-pairs on the subtitle-render
-     * struct and both read the same nested render-context chain into the
-     * confirmed text-render primitive `FUN_8c10b000`. The one concrete
-     * difference: API[255]'s callee first *eases* the current position
-     * toward the target via 3 calls to an interpolate-toward helper
-     * (`FUN_8c0a78f0`) before mirroring it; this API's callee
-     * (`FUN_8c0ff994`) mirrors the popped values directly with no easing
-     * step at all — i.e. this is the "snap/reset the subtitle box
-     * position immediately" variant, `API[255]` is the "ease toward a
-     * new position" variant. 13 real corpus call sites, e.g.
-     * `LEILA_OFFICE.ASB`. Ground-truthed via FUN_8c025c40/FUN_8c0ff994;
-     * see API[255] below for the shared cluster context. No subtitle
-     * system exists on this port, so the existing 3x asb_pop_float shape
-     * is already correct (label-only fix).
-     *
-     * BLOCKER RETRACTED 2026-08-20 (todo.md (282)): "No subtitle system
-     * exists on this port" is false -- src/txt_loader.c parses the
-     * subtitle grammar and src/ui_text.c's draw_subtitle_track() renders
-     * a live track (API[597]/[598] drive it). What is missing is only a
-     * settable box ORIGIN: the renderer hardcodes the DC's 640x480
-     * constants. Wiring this means storing the popped (x,y) and
-     * offsetting that draw.
-     *
-     * IMPLEMENTED 2026-08-20. draw_subtitle_track() now reads the origin out
-     * of ui_text.c instead of its two literals, and this is the snapping
-     * variant (`ease = 0`) with API[255] the easing one. LIFO pop order: the
-     * DC's wrapper takes the 3rd call-site argument off the stack first, so
-     * the reserved value is popped first and x last -- the same order the
-     * neighbouring 3-float APIs in this cluster use. */
-    (void)asb_pop_float(s);            /* 3rd argument, unused by this variant */
-    float y254 = asb_pop_float(s);
-    float x254 = asb_pop_float(s);
-    ui_text_set_subtitle_origin(x254, y254, 0);
+    GameObject *h = asb_resolve_obj(asb_get_player_slot());
+    float g;
+    if (!h) return;
+    if (!asw_ground_probe(at[0], at[1], at[2], &g, NULL)) g = at[1] - 97.6f;
+    obj_set_pos(h, at[0], g, at[2]);
+    h->phys_vel_y = 0.0f;
+    h->phys_last_safe_valid = 0;
+    hero_turn_reset();
+    fprintf(stderr, "[asb] %s: hero -> (%.0f, %.0f, %.0f)\n", who, h->pos[0], h->pos[1], h->pos[2]);
+}
+static int api_254_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_API254_OLD"); v = (e && e[0] == '1'); }
+    return v;
 }
 
-static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80  ease_subtitle_box_position (tentative) */
+static void api_254(asb_script_t *s)   /* [254] set_hero_position(x, y, z) -- FUN_8c025c40 */
 {
-    /* DC: pops 3 floats, forwards a computed buffer to
-     * FUN_8c0ffb94(0x8c2e1a14, buffer) — same subtitle-cluster global
-     * as API[240]/[246]/[249]/[252]/[253]. Ground-truthed via
-     * FUN_8c025c80. Pop the 3 values (previous stub popped nothing —
-     * same bug class as API[397] etc.).
-     *
-     * IMPLEMENTED 2026-08-20 alongside API[254], as its easing twin: same
-     * destination, reached over several frames rather than at once. See
-     * ui_text.h for what is exact here (the destination) and what is not
-     * (the rate). */
-    (void)asb_pop_float(s);            /* 3rd argument */
-    float y255 = asb_pop_float(s);
-    float x255 = asb_pop_float(s);
-    ui_text_set_subtitle_origin(x255, y255, 1);
+    /* (1727) war "set_subtitle_box_position": FUN_8c0ff994(0x8c2e1a14, vec3),
+     * and 0x8c2e1a14 is the hero context (795), not a text one.  All corpus
+     * sites pass world coordinates, mostly right after a film, next to
+     * API[256] (hero yaw) and API[151].  The old reading left the hero where
+     * he was AND moved the subtitles off the screen.  HH_API254_OLD=1 = old. */
+    float z = asb_pop_float(s), y = asb_pop_float(s), x = asb_pop_float(s);
+    if (api_254_old()) { ui_text_set_subtitle_origin(x, y, 0); return; }
+    float at[3] = { x, y, z };
+    asb_hero_warp(at, "API[254]");
+}
+
+static void api_255(asb_script_t *s)   /* [255] move_hero_by(dx, dy, dz) -- FUN_8c025c80 */
+{
+    /* (1727) war "ease_subtitle_box_position": FUN_8c0a78f0 is a plain vector
+     * ADD, applied to ctx+0x50, ctx+0x34 and obj+0x50.  No call site on disc. */
+    float z = asb_pop_float(s), y = asb_pop_float(s), x = asb_pop_float(s);
+    if (api_254_old()) { ui_text_set_subtitle_origin(x, y, 1); return; }
+    GameObject *h = asb_resolve_obj(asb_get_player_slot());
+    if (!h) return;
+    float at[3] = { h->pos[0] + x, h->pos[1] + 97.6f + y, h->pos[2] + z };
+    asb_hero_warp(at, "API[255]");
 }
 
 static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading(angle) (tentative) */
@@ -26557,6 +26700,18 @@ static void asb_emitter_start_index(int handle, int idx, const char *woher)
                 g_running_emitter_count);
 }
 
+/* (1726) FUN_8c0cace2 on an object's first emitter, and its state for
+ * adam1_pipes.c: 2 = it still emits (+0x1c), 1 = only its last particles are
+ * left (+0x14), 0 = idle. */
+void asb_emitter_start_first(int handle) { asb_emitter_start_index(handle, 0, "Gasrohr"); }
+int  asb_emitter_first_state(int handle)
+{
+    GameObject *o = asb_resolve_obj(handle);
+    if (!o || !o->aob_model || o->aob_model->emitter_count < 1 || asb_emitter_slot(handle, 0) < 0) return 0;
+    return particle_fx_emitting(o, &o->aob_model->emitters[0]) ? 2 : 1;
+}
+void asb_target_set_enabled(int owner, int on) { AsbTargetRecord *r = asb_target_find(owner); if (r) r->enabled = on; }
+
 static void asb_emitter_stop_index(int handle, int idx)
 {
     int slot = asb_emitter_slot(handle, idx);
@@ -28218,6 +28373,7 @@ static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label
      * pass "Jack Wade". */
     const char *label = asb_pop_str(s);
     player_hp_set_label(label);
+    hud_gauge_set_player_label(label);     /* (1728) the same buffer on the DC */
 }
 
 static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_menu -- was mislabeled "dialog_op" */
@@ -34203,29 +34359,16 @@ static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_letterbox(on) 
     letterbox_set(asb_pop_int(s));
 }
 
-static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c  dynamic_head_mode2_direct(a,b,c,d) (tentative) */
+static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c -> FUN_8c019c84  adam1_fight(mode, arg, sound, 0) */
 {
-    /* DC: pops 4 ints, forwards them to FUN_8c019c84 — the same
-     * function targeted by the "Dynamic Head mode" API (batch-1's
-     * GASPIPE_100 example object lead), mode 2 called directly here
-     * (the same mode value API[187]/set_dynamic_head_mode specifically
-     * disallows); relationship not fully resolved. Pushes 1 int result.
-     * Ground-truthed via FUN_8c02a37c (todo.md's "Block 2 deep pass,
-     * batch 7" find).  Der frueher hier stehende Grund ("no head-tracking
-     * system exists on this port") ist seit (717)/(719) ueberholt --
-     * head_look.c und enemy_head.c gibt es.  Der Grund, der bleibt:
-     * INERT: 0 Aufrufstellen im Korpus -- geprueft 2026-09-12, todo.md (623).
-     * Dabei aufgefallen und NICHT weiterverfolgt: `FUN_8c019c84` ruft
-     * `FUN_8c07e598(wert, 0)`, den Wertschreiber der Boss-Anzeige aus
-     * `src/hud_gauge.c` -- das Etikett „dynamic head" passt dazu nicht.
-     * Ohne Aufrufer keine Messung, deshalb nur der Vermerk.
-     * pop the 4 values and push a 0 sentinel (previous stub did neither
-     * — same bug class as API[397] etc.). */
+    /* (1726) BUILT: adam1_pipes.c.  Six call sites, all in
+     * SXX_LAB_BOSSROOM.ASB -- the old note "0 Aufrufstellen" had only looked
+     * at disc 1, and "dynamic head" was a guess. */
     asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    int snd  = asb_pop_int(s);
+    int arg  = asb_pop_int(s);
+    int mode = asb_pop_int(s);
+    asb_push_int(s, a1p_call(mode, arg, asb_sound_name(snd)));
 }
 
 static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc  launch_redwood_qte */

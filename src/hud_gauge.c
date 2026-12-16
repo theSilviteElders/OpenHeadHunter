@@ -7,6 +7,7 @@
 #include <GL/gl.h>
 #include "hud_gauge.h"
 #include "ui_text.h"
+#include "player_hp.h"
 #include "kamui2.h"
 #include "hud_space.h"
 
@@ -176,6 +177,11 @@ float hud_gauge_x(int slot)     { const HudGauge *g = rec(slot); return g ? g->x
 float hud_gauge_y(int slot)     { const HudGauge *g = rec(slot); return g ? g->y : 0.0f; }
 float hud_gauge_value(int slot) { const HudGauge *g = rec(slot); return g ? g->value : 0.0f; }
 float hud_gauge_max(int slot)   { const HudGauge *g = rec(slot); return g ? g->max : 0.0f; }
+/* (1728) API[443] -> FUN_8c07d1e8: strcpy to 0x8c2437fc = record 1 (0x8c2437e0) + 0x1c */
+void hud_gauge_set_player_label(const char *label)
+{
+    snprintf(g_rec[1].label, sizeof g_rec[1].label, "%s", label ? label : "");
+}
 const char *hud_gauge_label(int slot) { const HudGauge *g = rec(slot); return g ? g->label : ""; }
 
 /* ---- drawing: records 0 and 2 --------------------------------------- */
@@ -262,7 +268,7 @@ void hud_gauge_init(void)
      * runs that script, so record 1 -- the HP widget -- was never active.
      * Activated here, stably hidden, as after the first level reset. */
     if (hud_gauge_rom_rules()) {
-        activate(1, 421, 403, "JACK WADE");
+        activate(1, 421, 403, player_hp_label()[0] ? player_hp_label() : "JACK WADE");   /* (1728) API[443] came first */
         g_rec[1].cur = g_rec[1].target = GAUGE_HIDDEN;
     }
 }

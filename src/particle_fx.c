@@ -877,6 +877,13 @@ int particle_fx_finished(const GameObject *owner, const AobEmitter *e)
     return 0;
 }
 
+int particle_fx_emitting(const GameObject *owner, const AobEmitter *e)   /* (1726) satz+0x1c */
+{
+    for (int i = 0; i < PFX_MAXSYS; i++)
+        if (g_sys[i].owner == owner && g_sys[i].e == e) return g_sys[i].active && g_sys[i].emitting;
+    return 1;                                                    /* started, not drawn yet */
+}
+
 int particle_fx_sim_active(void) { return particle_fx_enabled() && pfx_sim_on(); }
 
 void particle_fx_draw_orphans(void)

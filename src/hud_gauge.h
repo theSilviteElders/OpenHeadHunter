@@ -59,6 +59,7 @@ float       hud_gauge_alpha(int slot);
 float       hud_gauge_x(int slot);
 float       hud_gauge_y(int slot);
 const char *hud_gauge_label(int slot);
+void hud_gauge_set_player_label(const char *label);                  /* API[443] */
 float       hud_gauge_value(int slot);
 float       hud_gauge_max(int slot);
 

@@ -319,8 +319,8 @@ static void draw_centred(const Font2DFont *f, float y, float scale,
  * whatever the previous one set, which is why they are hoisted out of the
  * loop here too. */
 /* Subtitle box origin in the DC's 640x480 screen space -- see ui_text.h.
- * `g_sub_org` is what the renderer uses, `g_sub_target` where API[255] is
- * easing it toward; API[254] sets both. */
+ * Nothing on the DC moves it (1727): API[254]/[255] place the hero.  The
+ * target/ease half only serves HH_API254_OLD=1. */
 static float g_sub_org[2]    = { 320.0f, 410.0f };
 static float g_sub_target[2] = { 320.0f, 410.0f };
 

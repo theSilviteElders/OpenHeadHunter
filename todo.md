@@ -25163,6 +25163,8 @@ wurden.
 
 ### `API[254]`/`[255]` — Untertitel-Ursprung
 
+> **WIDERRUFEN, siehe (1727):** beide versetzen die SPIELFIGUR, mit Untertiteln haben sie nichts zu tun.
+
 `draw_subtitle_track()` hatte die DC-Konstanten 320/410 fest im Code. Beide APIs schreiben dieselbe
 Zielposition, `API[255]` ueber `FUN_8c0a78f0` weich angenaehert, `API[254]` hart. Jetzt liest der
 Renderer `g_sub_org` und die beiden Handler setzen es (`ease`-Schalter). Exakt ist das **Ziel**; die
@@ -79286,3 +79288,28 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Höhe der Waffe:** +97,6, weil Jacks Objektlage auf der DC das Becken ist (1411).
 - **Gemessen:** Gewinnlauf bis `S92_MOVIE` und `GameEnd`; Abbruch in Bild 57 durch Adam3. Bilder von vorn und von der Seite zeigen die Waffe in der Hand.
 - **Offen:** steht ein Pult zwischen beiden, läuft Adam3 dagegen und bleibt bei (−16023, 17) hängen. Ob das Original das auch tut, ist nicht geprüft.
+
+## (1726) Adam1 (Labor-Bossraum): der Kampf an den Gasrohren gebaut
+
+- **Vorher:** Adam1 stand reglos im Raum. Jetzt `src/adam1_pipes.c` (API[581] = FUN_8c019c84, FUN_8c01a0fa) und Ziele 31–37 in `asb_api.c`.
+- **Ablauf:** beide Ventile öffnen (Modus 1), dann das Rohr anschießen, bei dem Adam steht (Modus 2). Gas zieht 20 HP je Takt ab, 10 bei `in_gas`, von 7500. Schüsse auf ihn zählen nicht.
+- **Reaktionen:** Schutzhaltung und Taumeln im Gas, Sturm nach mehr als 3 Treffern, nach jedem Hieb lässt er 150 Takte ab. Hieb: 25 Schaden, Kegel ±75°, Bild 15 (geduckt 12).
+- **Tod:** verletzter Gang zur Mitte, Clip 6, Bild 128 → Ereignis 0x1e → das Skript blendet ab und versetzt Angela.
+- **API[581] hat sechs Aufrufstellen**, alle in `SXX_LAB_BOSSROOM.ASB`. Die alte Notiz „0 Aufrufstellen“ war falsch.
+- **Gemessen:** Zone 17 → Film 76–79 → Kampf → 7500 bis 0 HP im Gas → Tod → Ereignis 0x1e. Ventile und Rohrschüsse kamen dabei aus der Probe `HH_A1P_GAS=<Bild>`, nicht aus echtem Benutzen und Schießen.
+- **Hänger behoben:** endete ein Bossziel im ersten Takt, übernahm das nächste dessen Zustand und blieb stehen. Jetzt `asb_boss_goal_begins()`, auch für Adam2 und Adam3.
+- **Testfalle:** `HH_FORCE_IN_PLAY=4` lässt Adam1 unsichtbar kämpfen, weil ihn das Skript bis zum Film versteckt (API[21]). Echt auslösen: `HH_CONDFLAG="96:68" HH_HERO_GOTO="100:-17760:-10217:160:180"`, Disc 2, Index 59.
+- **Offen:** der Schritt auf die Figur zu während des Hiebs (ai+0x314); das Rohr nächst der FIGUR, wenn eine Wand Adam verdeckt; kleine weiße Dreiecke auf Adams Oberkörper (Bild nach dem Tod), Ursache ungeklärt.
+
+## (1727) API[254]/[255] versetzen die Spielfigur, nicht die Untertitel
+
+- **ROM:** FUN_8c0ff994(0x8c2e1a14, Vektor). 0x8c2e1a14 ist der HELDENKONTEXT (795). Die Funktion setzt ctx+0x50 samt allen Kopien und obj+0x50 und sucht den Boden mit FUN_8c077d9c.
+- **API[255]** addiert nur (FUN_8c0a78f0 ist eine Vektoraddition). Auf den Discs ruft sie niemand auf.
+- **Korpus:** jede ausgelesene Stelle übergibt Weltkoordinaten, meist nach einem Film und neben API[256] (Gier): Leilas Büro, Praxis A–C, Labor, HQ, Bank, Mall.
+- **Wirkung:** bisher blieb die Figur nach solchen Szenen stehen, wo sie war. Im Labor löste sie so den Film jedes Mal neu aus. Außerdem rutschte der Untertitelursprung aus dem Bild.
+- **y ist die Hüfte**, die Füße liegen 97,6 tiefer. Gemessen: Leilas Büro −250 → −350, Praxis 97 → 0, Labor −10222 → −10317.
+- `HH_API254_OLD=1` = alt.
+
+## (1728) Die Lebensanzeige nennt „Angela Stern“
+
+- API[443] schreibt nach 0x8c2437fc, und das ist der Namenspuffer von Anzeigesatz 1 (0x8c2437e0 + 0x1c). Der Port hatte zwei Puffer und zeigte immer „JACK WADE“.

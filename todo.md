@@ -79266,3 +79266,23 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
   - Wirkung: Scherben verschwinden am Ende und Schockwellen blenden ein und aus.
   - `HH_ALLI_OLD=1` = alt.
 - **Nicht im Bild geprüft:** die Scheiben und Kisten, nur die Schockwellen.
+
+## (1724) Adam2 (Laborkuppel): Kanone, Laser und Panzerung gebaut
+
+- **Vorher:** Adam2 hatte seine Ziele 45 und 49–54, aber keine Wirkung. Jetzt `src/adam2_weapons.c`.
+- **Waffe heben:** ai+0xb0 federt mit 0,4 (voll ab 0,99; Absenken 0,2), danach ai+0xbc ±0,2 je Takt (0x8c060eb6). Erst dann läuft der Clip.
+- **Kanone (Satz 0x8c14b1b4):** 40 Schaden, Explosion 100 + 200, `LightMap_Blue`. Sie verfolgt Jack bis Bild 42.
+- **Laser (Satz 0x8c14b16c):** 20 Schaden, `LightMap`. Ab Bild 60 schwenkt er mit ±0,033 rad je Takt, die Seite fällt in Bild 57.
+- **Panzerung (ADAM_ARMOR.ASB, API[604]–[606]):** acht Teile mit zusammen 1176 HP. Gemessen: nach 118 Treffern zu je 10 ist sie weg, erst dann verliert Adam2 selbst HP (2000).
+- **Kein Portfehler:** solange die Panzerung hält, schiebt das Levelskript Jack mit 1 Schaden weg (API[206], Radius 1000). Und der Kanonenstrahl geht durch den Boden, weil `_dec`/`_col` der Kuppel dort keine Bodenflächen haben (act_probe: 0 Polygone an 4 Stellen).
+- **Merke:** Modelle MIT Knoten ignorieren `world_matrix`; der Strahl lag deshalb zuerst verkehrt herum. Er läuft jetzt über `pos`/`rot` und die z-Zeile der Wurzelknoten.
+
+## (1725) Adam3 und das Finale mit Adams Waffe
+
+- **Adam3 (Ziele 46/47):** geht mit 324/s auf Jack zu, schlägt unter 150 Abstand zu (Bild 13, 30 Schaden, Kegel ±45°) und spielt danach seinen Siegesclip. Nach 20 Treffern schützt er sich (`PROTECT_HIMSELF`, Bit 0x80). Er gibt die Verfolgung nie auf.
+- **Finale (`src/adam3_finale.c`, API[357] = FUN_8c027462):** Benutzen an der liegenden Waffe spielt `JACK_ADAM_GUN` (301 Bilder), dazu `ADAM_GUN_FINAL_CUT` in seinen Händen. Beide drehen sich zu Adam3. Letztes Bild → Ereignis 8 → `S92_MOVIE`.
+- **Trifft Adam3 vorher,** fällt die Waffe wieder hin und Jack kann es erneut versuchen.
+- **API[357] nimmt KEIN Argument** vom Stapel; der alte Stub nahm eines.
+- **Höhe der Waffe:** +97,6, weil Jacks Objektlage auf der DC das Becken ist (1411).
+- **Gemessen:** Gewinnlauf bis `S92_MOVIE` und `GameEnd`; Abbruch in Bild 57 durch Adam3. Bilder von vorn und von der Seite zeigen die Waffe in der Hand.
+- **Offen:** steht ein Pult zwischen beiden, läuft Adam3 dagegen und bleibt bei (−16023, 17) hängen. Ob das Original das auch tut, ist nicht geprüft.

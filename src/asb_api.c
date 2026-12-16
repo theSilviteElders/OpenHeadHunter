@@ -109,6 +109,8 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "avt_loader.h"
 #include "ama_loader.h"
 #include "greywolf_cannon.h"
+#include "adam2_weapons.h"
+#include "adam3_finale.h"
 #include "follow_job.h"
 #include "ui_marker.h"
 #include "pause_menu.h"
@@ -10149,6 +10151,9 @@ typedef struct {
     float gw_charge;              /* (1722) ticks until Greywolf's bolt leaves, 0 = not charging */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
     int   gl_state, gl_ticks, gl_hitf, gl_gait, gl_fresh;   /* (1678) Gladiator-Ziele 38..41 */
+    int   ad_state, ad_fresh, ad_weapon, ad_frame, ad_n;    /* (1724) Adam2-Ziele 49..54 */
+    float ad_b, ad_w, ad_low, ad_yaw, ad_sweep;             /* ai+0xb0, +0xbc, +0x23c, +0x318 */
+    char  ad_clip[2][48];
     int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
     int   gw_strafe;              /* (1566) goal 22 strafes this frame */
     float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
@@ -12208,6 +12213,15 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
                 *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
             }
         }
+        if (e->behaviour == 5 && e->ad_b > 0.0f && e->ad_clip[0][0]) {   /* (1724) FUN_8c05faf8, slots 0..0x21 */
+            float base[4] = { *qx, *qy, *qz, *qw }, L[4], low[4], buf[4], out[4];
+            if (slot > 0x21 || !pose_clip_frame(obj, slot, e->ad_clip[0], e->ad_frame, L)) return;
+            if (e->ad_low > 0.0f && pose_clip_frame(obj, slot, e->ad_clip[1], e->ad_frame, low)) pose_slerp(L, L, low, e->ad_low);
+            pose_slerp(buf, base, L, e->ad_w);
+            pose_split_upper(slot, base, buf, 1.0f, e->ad_b, e->split_cache, out);
+            *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            return;
+        }
         if (slot > 14) return;
         if (asb_enemy_wiggle_on() && e->wiggle_clip[0]) {   /* (1119) the weapon layer stack */
             float base[4] = { *qx, *qy, *qz, *qw }, L[4], out[4];
@@ -12281,7 +12295,8 @@ static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S
     int w = asb_enemy_weapon_raw(e);
     float M[12];
     if (old || !o || !o->aob_model || w < 1 || w > 3 ||
-        !aob_emitter_world(o->aob_model, asb_enemy_is_gw(e) ? "Particle System01" : nm[w], M)) return 0;   /* (1722) */
+        !aob_emitter_world(o->aob_model, asb_enemy_is_gw(e) ? "Particle System01" :
+                           e->behaviour == 5 && ad2_on() ? "Adam_Particle" : nm[w], M)) return 0;   /* (1722)/(1724) */
     S[0] = M[3]; S[1] = M[7]; S[2] = M[11];
     float x = S[0] - o->pos[0], y = S[1] - o->pos[1], z = S[2] - o->pos[2];
     float l = sqrtf(M[4]*M[4] + M[5]*M[5] + M[6]*M[6]);
@@ -12808,6 +12823,200 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
         e->gl_ticks -= asb_ai_ticks();
         if (e->gl_ticks <= 0) { e->gl_state = 2; enemy_directive_goal_completed(&e->dir); }
     }
+    return 1;
+}
+
+/* (1724) ADAM2, class 5.  He never walks: the goals hold him at
+ * (-15723, 220) (subgoal 0x46, 3 a tick).
+ *   49 FaceHero            FUN_8c01a6a0  placed there, yaw ai+0x318 to Jack
+ *   50 FireCannon          FUN_8c01a744  subgoal 0x3d with tracking
+ *   51 FireLaser           FUN_8c01a878  subgoal 0x3e
+ *   52 RandomTurn          FUN_8c01a908  Quick_Turn to a random direction
+ *   53 FireCannonNoTrack   FUN_8c01a7e4  subgoal 0x3d without
+ *   54 FireWeapon_Random   FUN_8c01aa2c  rand(0..100) < 75 laser, else cannon
+ * Subgoals 0x3d / 0x3e (FUN_8c0df6a0, FUN_8c0dfa24): ai+0x320 raises the
+ * gun -- ai+0xb0 springs up by 0.4 (full above 0.99), ai+0xbc by 0.2 a tick
+ * once +0xb0 > 0.9 (0x8c060eb6) -- then the overlay clip runs one frame a
+ * tick (clips 2/3 or 4/5, MID mixed with LOW by 1.637 * the angle down to
+ * Jack, FUN_8c05faf8) and FUN_8c060018 fires by its frame number; after it
+ * both weights fall again and the subgoal is done.  Tracking: the yaw
+ * follows Jack while the frame is below 42.  The laser picks at frame 57 the
+ * side Jack is on and sweeps 0.033 rad a tick from frame 61 on.
+ * HH_ADAM_GOALS=0 = alt (the names existed, nothing behind them). */
+static int asb_adam2_clip(AsbEnemySpawn *e, GameObject *o, int index, char out[48])
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, index) : NULL;
+    out[0] = 0;
+    if (!path) return 0;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { out[n] = (char)toupper((unsigned char)b[n]); n++; }
+    out[n] = 0;
+    if (asb_enemy_clip_index(o, out) < 0) obj_append_anim_clip(o, path);
+    int ci = asb_enemy_clip_index(o, out);
+    if (ci < 0) { out[0] = 0; return 0; }
+    return o->anim->clips[ci].frame_count;
+}
+static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal)
+{
+    if (e->behaviour != 5 || !ad2_on() || !o) return 0;
+    if (goal != 45 && (goal < 49 || goal > 54)) {
+        if (e->ad_state) { ad2_stop(e->object); e->ad_state = 0; e->ad_b = e->ad_w = 0.0f; }
+        return 0;
+    }
+    if (goal == 45) return 1;
+    if (e->dir.frames == 0) { if (!e->ad_fresh) { e->ad_state = 0; e->ad_fresh = 1; e->ad_yaw = o->rot[1]; } }
+    else e->ad_fresh = 0;
+    const float hx = -15723.0f, hz = 220.0f;
+    float to_hero = pl ? obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]) : o->rot[1];
+    if (goal == 49) {
+        o->pos[0] = hx; o->pos[2] = hz;
+        o->rot[1] = e->ad_yaw = to_hero;
+        return 1;
+    }
+    float dx = hx - o->pos[0], dz = hz - o->pos[2], d2 = dx*dx + dz*dz;
+    int ticks = asb_ai_ticks();
+    if (d2 < 9.0f) { o->pos[0] = hx; o->pos[2] = hz; }
+    else if (ticks > 0) { float k = 3.0f * (float)ticks / sqrtf(d2); if (k > 1.0f) k = 1.0f; o->pos[0] += dx * k; o->pos[2] += dz * k; }
+    if (goal == 52) {
+        if (e->ad_state == 0) { e->ad_yaw = dc_rand_range(0, 359) * 0.01745329f; e->ad_state = 1; }
+        o->rot[1] = e->ad_yaw;
+        if (e->ad_state == 1 && ticks > 0 && e->dir.frames > 2 && fabsf(e->yaw_left) < 0.05f) {
+            e->ad_state = 9; enemy_directive_goal_completed(&e->dir);
+        }
+        return 1;
+    }
+    if (e->ad_state == 0) {
+        e->ad_weapon = goal == 51 || (goal == 54 && dc_rand_range(0, 100) < 75) ? 2 : 1;
+        int k = e->ad_weapon == 2 ? 4 : 2;
+        e->ad_n = asb_adam2_clip(e, o, k, e->ad_clip[0]);
+        asb_adam2_clip(e, o, k + 1, e->ad_clip[1]);
+        if (e->ad_n <= 0) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); return 1; }
+        e->ad_frame = 0; e->ad_low = 0.0f; e->ad_sweep = 0.0f; e->ad_state = 1;
+        fprintf(stderr, "[adam2] Ziel %d: %s, %d Bilder (%s)\n", goal, e->ad_weapon == 2 ? "Laser" : "Kanone", e->ad_n, e->ad_clip[0]);
+    }
+    for (int k = 0; k < 2; k++)                          /* a clip change replaced the set */
+        if (e->ad_clip[k][0] && asb_enemy_clip_index(o, e->ad_clip[k]) < 0) asb_adam2_clip(e, o, (e->ad_weapon == 2 ? 4 : 2) + k, e->ad_clip[k]);
+    float S[3], F[3];
+    int ok = asb_enemy_muzzle(e, o, S, F);
+    if (pl && ok && e->ad_state <= 2) {                  /* FUN_8c061256: the laser to his hip, the cannon to the floor */
+        float ty = pl->pos[1] + (e->ad_weapon == 2 ? hero_hip_height() : 0.0f);
+        float ax = pl->pos[0] - S[0], az = pl->pos[2] - S[2];
+        float h = -1.637f * atan2f(ty - S[1], sqrtf(ax*ax + az*az));
+        e->ad_low = h < 0.0f ? 0.0f : h > 1.0f ? 1.0f : h;
+    }
+    for (int t = 0; t < ticks; t++) {
+        if (e->ad_state == 1) {
+            e->ad_b += 0.4f * (1.0f - e->ad_b); if (e->ad_b > 0.99f) e->ad_b = 1.0f;
+            if (e->ad_b > 0.9f) { e->ad_w += 0.2f; if (e->ad_w > 0.999f) e->ad_w = 1.0f; }
+            if (e->ad_b == 1.0f && e->ad_w == 1.0f) { e->ad_state = 2; e->ad_frame = 0; if (ok) ad2_frame(e->object, e->ad_weapon, 0, S, F); }
+        } else if (e->ad_state == 2) {
+            if (++e->ad_frame >= e->ad_n - 1) { e->ad_state = 3; ad2_stop(e->object); continue; }
+            if (ok) ad2_frame(e->object, e->ad_weapon, e->ad_frame, S, F);
+            if (e->ad_weapon == 2) {
+                if (e->ad_frame == 57) e->ad_sweep = asb_wrap_pi(to_hero - o->rot[1]) < 0.0f ? -0.033f : 0.033f;
+                if (e->ad_frame > 60) e->ad_yaw = asb_wrap_pi(e->ad_yaw + e->ad_sweep);
+            }
+        } else if (e->ad_state == 3) {
+            e->ad_w -= 0.2f; if (e->ad_w < 0.001f) e->ad_w = 0.0f;
+            e->ad_b -= 0.2f * e->ad_b; if (e->ad_b < 0.001f) e->ad_b = 0.0f;
+            if (e->ad_b == 0.0f && e->ad_w == 0.0f) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); break; }
+        }
+    }
+    if (e->ad_weapon == 1 && goal != 53 && e->ad_state <= 2 && e->ad_frame < 42) {
+        /* FUN_8c0df6a0: yaw to Jack + (himself - muzzle) (FUN_8c0a7a48 negates),
+         * so that the BARREL points at Jack, not the body */
+        e->ad_yaw = ok && pl ? obj_yaw_for_direction(pl->pos[0] - S[0], pl->pos[2] - S[2]) : to_hero;
+    }
+    o->rot[1] = e->ad_yaw;
+    if (getenv("HH_ADAM_TRACE") && ticks > 0 && e->ad_frame % 10 == 0 && e->ad_state == 2 && ok && pl) {
+        float ax = pl->pos[0] - S[0], az = pl->pos[2] - S[2], l = sqrtf(ax*ax + az*az);
+        fprintf(stderr, "[adam2] Bild %d Gier %.2f Ziel %.2f Jack %.2f; LOW %.2f; Lauf (%.2f, %.2f, %.2f), zu Jack (%.2f, %.2f, %.2f) %.0f\n",
+                e->ad_frame, e->yaw_cur, e->ad_yaw, to_hero, e->ad_low, F[0], F[1], F[2], ax / l, (pl->pos[1] - S[1]) / l, az / l, l);
+    }
+    (void)i;
+    return 1;
+}
+
+/* (1725) ADAM3, class 6.  He cannot be hurt (10000 HP, event 0x1d on no
+ * answer of his profile); he walks at Jack and strikes.
+ *   46 Wander   FUN_8c01ad30  closer than 150 (distance^2 < 22500): message
+ *               0x10000; else yaw ai+0x318 to Jack, walk weight ai+0x314 0.87
+ *   47 HitHero  FUN_8c01abc8  stop; sound Adam1/Adam9 or Adam7/Adam17, clip 2
+ *               HIT_ONEHAND, one time in two backwards (ai+0x128), COLA 0x10
+ *   subgoal 0x42 FUN_8c0dff86: at clip frame 13, Jack closer than 250 and
+ *               within 0.7854 of his facing -> 30 damage of kind 3, he drops
+ *               Adam's gun (FUN_8c01b148); after the clip message 0x8000 =
+ *               block Adam3_Victory (clip 5)
+ * FUN_8c062290 plays WALK at 145/120 cycles a second, weighted against STAND
+ * by ai+0x314 -- PORT: the clip alone, the weight in the speed.  */
+static int asb_enemy_adam3_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
+{
+    if (e->behaviour != 6 || !ad2_on() || !o || (goal != 46 && goal != 47)) return 0;
+    if (e->dir.frames == 0) { if (!e->ad_fresh) { e->ad_state = 0; e->ad_fresh = 1; } }
+    else e->ad_fresh = 0;
+    if (!pl) return 1;
+    float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+    if (goal == 46) {
+        static float v = -1.0f; static const void *v_for;
+        if (v < 0.0f || v_for != (const void *)o->aob_model) {
+            v_for = o->aob_model;
+            v = asb_glad_clip_speed(e, o, 1, ENEMY_WALK_SPEED) * (145.0f / 120.0f) * 0.87f;
+            /* the clip's own speed is d * fps / frames; the ROM's d * 145/120 */
+            int ci = asb_enemy_clip_index(o, "ADAM3_WALK");
+            if (ci >= 0) v *= (float)o->anim->clips[ci].frame_count / (float)o->anim->clips[ci].fps;
+            fprintf(stderr, "[adam3] Gang %.0f /s\n", v);
+        }
+        if (e->reacting) return 1;
+        if (dx*dx + dy*dy + dz*dz < 22500.0f) {
+            asb_glad_gait(e, o, 0);
+            enemy_directive_post(&e->dir, 0x10000u);
+            return 1;
+        }
+        e->stuck_frames = 0; e->stuck_best = 0.0f; e->fail_frames = 0;   /* he never gives up (no +0x148 test here) */
+        asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
+        asb_glad_gait(e, o, 1);
+        int ci = asb_enemy_clip_index(o, "ADAM3_WALK");
+        if (ci >= 0 && o->anim_clip == ci)
+            o->anim_rate = (145.0f / 120.0f) * (float)o->anim->clips[ci].frame_count / (float)o->anim->clips[ci].fps;
+        return 1;
+    }
+    if (e->ad_state == 0) {
+        static const char *const k_snd[4] = { "Enemies\\Adam\\Adam1", "Enemies\\Adam\\Adam9",
+                                              "Enemies\\Adam\\Adam7", "Enemies\\Adam\\Adam17" };
+        int back = dc_rand_range(0, 1) != 1, w = dc_rand_range(0, 1) != 1;
+        o->anim_rate = 0.0f;
+        asb_glad_gait(e, o, 0);
+        pos_audio_emitter_start(k_snd[back * 2 + w], o->pos[0], o->pos[1], o->pos[2], 10000.0f, 10000.0f, 1.0f, 0, 1);
+        e->ad_n = asb_enemy_play_index(e, o, 2);
+        o->anim_reverse = (uint8_t)back;
+        e->ad_b = 0.0f;                                  /* subgoal+0x58: he hit */
+        e->ad_frame = 0;
+        e->ad_state = e->ad_n > 0 ? 1 : 2;
+        asw_cola_broadcast(0x10, 10);
+        fprintf(stderr, "[adam3] schlaegt%s, %d Bilder, Jack %.0f entfernt\n", back ? " (rueckwaerts)" : "",
+                e->ad_n, sqrtf(dx*dx + dz*dz));
+    }
+    for (int t = asb_ai_ticks(); t > 0 && e->ad_state == 1; t--) {
+        e->ad_frame++;
+        if (e->ad_frame == 13 && dx*dx + dz*dz < 250.0f * 250.0f &&
+            fabsf(asb_wrap_pi(obj_yaw_for_direction(dx, dz) - o->rot[1])) < 0.7854f) {
+            e->ad_b = 1.0f;
+            a3f_drop(pl);
+            hero_hit_damage(pl, o->pos, 30.0f, 3);
+            fprintf(stderr, "[adam3] trifft Jack\n");
+        }
+        if (e->ad_frame >= e->ad_n) e->ad_state = 2;
+    }
+    if (e->ad_state == 2) {
+        e->ad_state = 9;
+        o->anim_reverse = 0;
+        if (e->ad_b > 0.0f) enemy_directive_post(&e->dir, 0x8000u);
+        enemy_directive_goal_completed(&e->dir);
+    }
+    (void)i;
     return 1;
 }
 
@@ -15689,6 +15898,8 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
      * FindHero (stood still without a last-seen point).
      * HH_WANDER_OLD=1 = alt. */
     if (asb_enemy_gladiator_tick(i, e, o, pl, goal, dt)) return;   /* (1678) */
+    if (asb_enemy_adam2_tick(i, e, o, pl, goal)) return;           /* (1724) */
+    if (asb_enemy_adam3_tick(i, e, o, pl, goal, dt)) return;       /* (1725) */
     if (goal == 20 && asb_wander_on()) { e->wander = 1; asb_enemy_patrol_tick(i, e, o, dt); return; }
     /* (1557) Greywolf_GotoActionPoint 0x1b = FUN_8c01d7e4: over the
      * ActionPoint pool (_DAT_8c189a74, 0x30 a point, count _DAT_8c189a6c)
@@ -16789,6 +17000,8 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
             asb_target_record_add(e->object, 1, 1, 1, 40.0f, 1.0f);
             asb_enemy_weapon_dress(g_enemy_spawn_count, e, o);   /* (1076) FUN_8c065d74 + FUN_8c06877c */
             if (asb_enemy_is_gw(e)) gw_cannon_init();            /* (1722) FUN_8c069f84 -> FUN_8c11c938 */
+            if (e->behaviour == 5) ad2_init(e->object);          /* (1724) FUN_8c05ef98 */
+            if (e->behaviour == 6 && ad2_on()) a3f_init(e->object);   /* (1725) FUN_8c06205c */
             /* Die Rueckverweisung auf den Typ -- siehe object.h. */
             o->type_handle = arg2;
             o->type_space  = OBJTYPE_SPACE_NAMEDRES;
@@ -24781,9 +24994,13 @@ static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  enter_captured_cam
      * paths -- two copies here would be a divergence waiting to happen.
      * Not reproduced: the gadget deferral, the pathfinder start toward
      * node 0, and the camera activation. */
-    int arg = asb_pop_int(s);
-    game_mode_set(0x11);
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
+    /* (1725) BUILT: adam3_finale.c.  FUN_8c027462 pops NOTHING -- its r4 is
+     * the script pointer handed through, and the only call site
+     * (SXX_LAB_DOME_BOSS_AS 101) pushes nothing before it. */
+    if (ad2_on() && a3f_start(player)) return;
+    int arg = 0;
+    game_mode_set(0x11);
     if (player && player->aob_model)
         asb_hide_weapon_surfaces(player->aob_model);
     fprintf(stderr, "[asb] enter_captured_camera_sequence: arg=%d, mode -> 17\n", arg);
@@ -35232,6 +35449,57 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_m
     (void)s;
 }
 
+/* (1724) THE ARMOUR ON ADAM2.  API[604]/[605]/[606] (FUN_8c061d7e / 061ddc
+ * / 061e2c) keep {object, index of the named locator on enemy 0}; three
+ * pools because of their flags, the transform is the same: FUN_8c06176c puts
+ * every VISIBLE piece at R * locator * bone each frame, R = FUN_8c09aa62
+ * (pi/2, 0) = rows (1,0,0) (0,0,1) (0,-1,0).  (Its tail at 0x8c061ba2, a
+ * phase counter over the pools, is behind an unconditional bra: dead.)  The
+ * pieces are invisible collision hulls (Dummy_Coll_*): the shot hits them,
+ * their script takes event 0x1d to ADAM_ARMOR.  Without this they lay at the
+ * world's origin and his armour could not be shot off. */
+typedef struct { int obj; char loc[32]; int said; } AdamPiece;
+static AdamPiece s_adam_piece[16 + 4 + 2];
+static int       s_adam_pieces;
+void asb_adam_armour_reset(void) { s_adam_pieces = 0; }
+static void asb_adam_attach(asb_script_t *s)
+{
+    const char *loc = asb_pop_str(s);
+    int obj = asb_pop_int(s);
+    if (!loc || s_adam_pieces >= (int)(sizeof s_adam_piece / sizeof s_adam_piece[0])) return;
+    AdamPiece *p = &s_adam_piece[s_adam_pieces++];
+    p->obj = obj; p->said = 0;
+    snprintf(p->loc, sizeof p->loc, "%s", loc);
+}
+void asb_adam_armour_tick(void)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!s_adam_pieces || !mgr || g_enemy_spawn_count <= 0 || !ad2_on()) return;
+    GameObject *a = objman_get(mgr, g_enemy_spawns[0].object);
+    if (!a || !a->aob_model) return;
+    for (int i = 0; i < s_adam_pieces; i++) {
+        AdamPiece *p = &s_adam_piece[i];
+        GameObject *o = asb_resolve_obj(p->obj);
+        float M[12];
+        if (!o || !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+        int ok = aob_emitter_world(a->aob_model, p->loc, M);
+        if (!p->said) {
+            p->said = 1;
+            fprintf(stderr, "[adam2] Panzerteil %d an %s: %s, Huellen %d, (%.0f, %.0f, %.0f) ueber den Fuessen\n", p->obj, p->loc,
+                    ok ? "sitzt" : "Anker fehlt", o->aob_model ? o->aob_model->hull_count : -1,
+                    ok ? M[3] - a->pos[0] : 0.0f, ok ? M[7] - a->pos[1] : 0.0f, ok ? M[11] - a->pos[2] : 0.0f);
+        }
+        if (!ok) continue;
+        float *w = o->world_matrix;                      /* columns = the images of x, y, z */
+        for (int k = 0; k < 3; k++) {
+            w[k*4] = M[k]; w[k*4 + 1] = M[8 + k]; w[k*4 + 2] = -M[4 + k];
+        }
+        w[3] = M[3]; w[7] = M[7]; w[11] = M[11];
+        o->pos[0] = M[3]; o->pos[1] = M[7]; o->pos[2] = M[11];
+        o->flags |= OBJ_FLAG_USE_WORLD_MATRIX;
+    }
+}
+
 static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  attach_to_locator_pool_a(name, obj) -- 16-slot named-locator registry */
 {
     /* DC: pops 1 ref then 1 int, forwards to FUN_8c061d7e — now traced:
@@ -35319,12 +35587,8 @@ static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  attach_to_locator_
      *      C  count 0x8c235720, arrays 0x8c235724 / 0x8c23572c  →  2
      * The corpus uses 5 / 2 / 1 of those — consistent, no overflow.
      *
-     * Still popping only: this port has bone tables (`aob_loader.c`)
-     * but no concept of one object parented to another object's named
-     * sub-object, so there is nowhere to put the effect yet. See
-     * todo.md (37). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+     * (1724) GEBAUT: asb_adam_armour_tick(). */
+    asb_adam_attach(s);
 }
 
 static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  attach_to_locator_pool_b(name, obj) -- 4-slot, thigh armour */
@@ -35335,8 +35599,7 @@ static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  attach_to_locator_
      * full 3-way family writeup. Ground-truthed via FUN_8c02aab0/
      * FUN_8c061ddc. Pop the 2 values (previous stub already did this
      * correctly — label-only fix). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+    asb_adam_attach(s);                                  /* (1724) */
 }
 
 static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  attach_to_locator_pool_c(name, obj) -- 2-slot, helmet */
@@ -35347,8 +35610,7 @@ static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  attach_to_locator_
      * comment for the full 3-way family writeup. Ground-truthed via
      * FUN_8c02aae4/FUN_8c061e2c. Pop the 2 values (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+    asb_adam_attach(s);                                  /* (1724) */
 }
 
 static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels */

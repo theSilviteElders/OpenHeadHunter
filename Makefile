@@ -79,6 +79,7 @@ SRC_OBJS = \
     src/grenade_pool.o \
     src/missile_pool.o \
     src/greywolf_cannon.o \
+    src/adam2_weapons.o src/adam3_finale.o \
     src/hero_mine.o \
     src/map_hud.o \
     src/push_grid.o \

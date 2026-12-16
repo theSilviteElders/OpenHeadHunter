@@ -16,6 +16,9 @@
 #include "decoy_pool.h"
 #include "missile_pool.h"
 #include "greywolf_cannon.h"
+#include "adam2_weapons.h"
+#include "adam3_finale.h"
+void asb_adam_armour_tick(void); void asb_adam_armour_reset(void);
 #include "rigid_body.h"
 #include "agd_loader.h"
 #include "anim_state.h"
@@ -2780,6 +2783,8 @@ void asb_manager_execute_all(asb_manager_t *m)
         grenade_pool_tick(projectile_last_dt());   /* (942) FUN_8c07746c */
         missile_pool_tick(projectile_last_dt());   /* (968) */
         gw_cannon_tick(projectile_last_dt());      /* (1722) */
+        ad2_tick(projectile_last_dt());            /* (1724) */
+        asb_adam_armour_tick();
         /* Armed doors advance one frame per script pass -- API[338]/[339] arm
          * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
         for (int st = 0; st < s_logic_steps; st++)   /* (829) rate per DC frame */
@@ -2940,6 +2945,7 @@ void asb_manager_clear(asb_manager_t *m)
     decoy_pool_reset();           /* (1005) */
     missile_pool_reset();         /* (968) */
     gw_cannon_reset();            /* (1722) */
+    ad2_reset(); a3f_reset(); asb_adam_armour_reset();   /* (1724) */
     agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */
     race_clock_reset();           /* (691) */
     race_track_reset();           /* (694) */

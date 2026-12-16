@@ -62,6 +62,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "hero_turn.h"
 #include "hero_wall.h"
 #include "hero_action.h"
+#include "adam3_finale.h"
 #include "hero_stealth.h"
 #include "obj_use.h"
 #include "hero_trace.h"
@@ -2939,6 +2940,10 @@ static int level_scene_update(float dt)
             /* (1042) a scripted hero action (hero state 6/7, hero_action.c)
              * owns him: approach, clip, report -- no stick movement */
             if (hero_sim && !player_death_active() && hero_action_tick(player, dt)) {
+                moving = 0; dx = dz = 0.0f; crate_owned = 1;
+            }
+            if (hero_sim && a3f_hero_tick(player, dt)) {    /* (1725) Adam's gun */
+                obj_use_tick(NULL);                         /* no target, no hint */
                 moving = 0; dx = dz = 0.0f; crate_owned = 1;
             }
             /* (658) Footsteps by distance walked, on the material under him. */

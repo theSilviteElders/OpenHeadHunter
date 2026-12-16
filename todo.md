@@ -79287,7 +79287,7 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **API[357] nimmt KEIN Argument** vom Stapel; der alte Stub nahm eines.
 - **Höhe der Waffe:** +97,6, weil Jacks Objektlage auf der DC das Becken ist (1411).
 - **Gemessen:** Gewinnlauf bis `S92_MOVIE` und `GameEnd`; Abbruch in Bild 57 durch Adam3. Bilder von vorn und von der Seite zeigen die Waffe in der Hand.
-- **Offen:** steht ein Pult zwischen beiden, läuft Adam3 dagegen und bleibt bei (−16023, 17) hängen. Ob das Original das auch tut, ist nicht geprüft.
+- **Pult (geklärt 2026-12-16):** steht eines zwischen beiden, läuft Adam3 dagegen und bleibt bei (−16023, 17) hängen. Das gehört zum Original: FUN_8c01ad30 setzt die Gier ai+0x318 jeden Takt direkt auf Jack, ohne Wegnetz und ohne Abbruch. Im laufenden Original nicht angesehen.
 
 ## (1726) Adam1 (Labor-Bossraum): der Kampf an den Gasrohren gebaut
 
@@ -79380,5 +79380,6 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Schmerzlaut** fehlte ganz. ROM: Ende von FUN_8c10e8b6 (0x8c10eda4): schwerer Treffer immer, leichter mit 50 %, Sperre 30 Takte, einer von fünf aus Bank 0x8c240104 (`Hero\JackHit1..5`, `Hero\AngelaHit1..5`).
 - **Leichter Treffer** startet nichts, solange eine Trefferfolge läuft (0x8c10e9dc). Der Port begann jedes Mal neu. Die zweite Bedingung ctx+0x188 ist weiterhin nicht übertragen.
 - **Treffer- und Wandposen** kamen immer von Jack und nur einmal je Programmlauf; nach einem Levelwechsel fehlten sie. Jetzt je Figur.
-- **Gemessen:** Disc 2, Index 59 mit Angela und mit Jack, alle protokollierten Schmerzlaute und Schritte auf Beton spielen. Metall, Wasser und der Levelwechsel sind nur am Code und am Archivbestand geprüft, nicht im Lauf. Regression 11/15/27 err=0.
+- **Gemessen:** Disc 2, Index 59 mit Angela und mit Jack, alle protokollierten Schmerzlaute und Schritte auf Beton spielen. Regression 11/15/27 err=0.
+- **Nachgeprüft im Lauf:** Metall in SXX_SHIP_CARGO (alt „no sample“, neu Metal1/2) und SXX_LAB_DOME (alle 706 Bodendreiecke sind Metall). Trefferposen nach S27_HQ_3 -> S27_HQ_1: erst nicht vorhanden, beim Treffer 12 von 12 nachgeladen. Wasser nur am Code und Archivbestand geprüft.
 - `HH_STEP_BANK_OLD=1`, `HH_HERO_CRY=0` = alt.

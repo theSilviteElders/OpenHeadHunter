@@ -2947,6 +2947,7 @@ void asb_manager_clear(asb_manager_t *m)
     decoy_pool_reset();           /* (1005) */
     missile_pool_reset();         /* (968) */
     gw_cannon_reset();            /* (1722) */
+    player_control_set(1);        /* (1729) a new hero object is born with +3 = 1 */
     ad2_reset(); a3f_reset(); a1p_reset(); asb_adam_armour_reset();   /* (1724) */
     agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */
     race_clock_reset();           /* (691) */

@@ -12,11 +12,10 @@
  *   mode 15's own callback: 0 at the start of a focus sequence, 1 at its end
  *   (0x8c0a71fa / 0x8c0a723e), around the camera move and the message box.
  *
- * CORRECTION. `asb_api.c` filed API[257]/[258] as
- * `set/clear_player_visible_flag (tentative)` and offered "player targetable
- * by AI" or "player visible on radar" as candidates. Both are wrong in kind:
- * every single write site brackets a mode switch or a blocking beat, and none
- * of them touches AI or the radar. It is the agency gate.
+ * (1729) The byte IS visibility: obj+3 is what API[21]/[22] hide/show on any
+ * object, and the scripts bracket it camera cut -> 258 -> wait -> 257 -> back
+ * to camera 8.  asb_hero_show() does that half.  The control lock here is the
+ * PORT's: whether the stick still moves a hidden hero on the DC is open.
  *
  * What this port does with it: `kmySetPlayerInputSuppressed()` drops exactly
  * the movement inputs (WASD, arrows, left stick) while it is clear. Not all
@@ -31,6 +30,9 @@
 /* 1 = the player is driving (the DC's byte = 1), 0 = a scripted beat owns it. */
 void player_control_set(int enabled);
 int  player_control_enabled(void);
+
+/* (1729) the hero object's visible byte; lives in asb_api.c */
+void asb_hero_show(int on);
 
 /* How many frames the port has spent with control taken away -- the direct
  * measure of the gate, in the same spirit as asb_block_skip_count(). */

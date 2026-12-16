@@ -79313,3 +79313,14 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 ## (1728) Die Lebensanzeige nennt „Angela Stern“
 
 - API[443] schreibt nach 0x8c2437fc, und das ist der Namenspuffer von Anzeigesatz 1 (0x8c2437e0 + 0x1c). Der Port hatte zwei Puffer und zeigte immer „JACK WADE“.
+
+## (1729) API[257]/[258] zeigen und verstecken die Spielfigur
+
+- **ROM:** FUN_8c025d0c/FUN_8c025d1e schreiben obj+3 am Heldenobjekt (ctx+0x24). Dasselbe Byte schreiben API[21]/[22] an jedem anderen Objekt: Sichtbarkeit. Die Deutung „nur Steuerungssperre“ in `player_control.h` war falsch.
+- **Muster in den Skripten:** Kamera umschalten → 258 → warten → 257 → Kamera 8. 78 und 75 Aufrufstellen.
+- **Weitere Schreiber desselben Bytes:** API[524]/[525], Aufzug (FUN_8c07f5bc), FUN_8c07fe70 und PIN-Eingabe (FUN_8c080e58). Alle laufen jetzt über `asb_hero_show()`.
+- **Gemessen:** Level 15, Aufzug. Vorher verdeckte Jacks Rücken die Tafel, jetzt ist sie frei.
+- **Levelwechsel** gibt die Steuerung wieder frei; mehrere Skripte wechseln nach 258 ohne 257.
+- `HH_HERO_HIDE_OLD=1` = alt, `HH_HERO_HIDE_TRACE=1` druckt die Wechsel.
+- **Offen:** ob der Stick eine versteckte Figur auf der DC noch bewegt. Der Port sperrt die Steuerung weiterhin.
+- **Kein Portfehler:** „Go to which floor?“ bleibt auch auf Deutsch englisch. FUN_8c07f5bc kopiert den Text ohne FUN_8c07b640, obwohl die CSV „Auf welche Etage?“ kennt.

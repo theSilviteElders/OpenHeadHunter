@@ -176,8 +176,9 @@ static void modal_finish(int answer, const char *why)
      * lassen -- ohne Pausenmenue und ohne Zonen. */
     game_mode_pop(g_m.mode_handle);
     g_m.mode_handle = 0;
-    if (g_m.kind != IMODAL_CONFIRM)   /* [470] fasst den Schalter nie an */
-        player_control_set(1);
+    if (g_m.kind != IMODAL_CONFIRM) { /* [470] fasst den Schalter nie an */
+        player_control_set(1); asb_hero_show(1);
+    }
 
     fprintf(stderr, "[imode] fertig: Art=%d Antwort=%d Modus zurueck auf %d "
                     "nach %ld Bildern (%s)\n",
@@ -211,7 +212,7 @@ static int modal_begin(int kind, int mode, int default_answer, int take_player)
     g_m.kind       = kind;
     g_m.answer     = default_answer;
     g_m.saved_mode = game_mode_get();
-    if (take_player) player_control_set(0);
+    if (take_player) { player_control_set(0); asb_hero_show(0); }   /* (1729) FUN_8c07f5bc/7fe70/80e58 */
     g_m.mode_handle = game_mode_push(mode);
     return 1;
 }
@@ -295,7 +296,7 @@ void imode_exit_special(void)
      * ueberschreiben, den gerade ein anderes wartendes Skript haelt. Also
      * nur, wenn noch Modus 9 steht. */
     if (game_mode_get() == 9) game_mode_set(g_m.saved_mode);
-    player_control_set(1);
+    player_control_set(1); asb_hero_show(1);
     fprintf(stderr, "[imode] API[478] ohne offenen Sondermodus -- Modus %d, "
                     "Spieler frei\n", g_m.saved_mode);
 }
@@ -304,7 +305,7 @@ void imode_exit_pin(void)
 {
     if (g_m.kind == IMODAL_KEYPAD) { modal_finish(g_m.answer, "API[475]"); return; }
     if (game_mode_get() == 9) game_mode_set(g_m.saved_mode);   /* (854) wie oben */
-    player_control_set(1);
+    player_control_set(1); asb_hero_show(1);
     fprintf(stderr, "[imode] API[475] ohne offene PIN-Eingabe -- Modus %d, "
                     "Spieler frei\n", g_m.saved_mode);
 }

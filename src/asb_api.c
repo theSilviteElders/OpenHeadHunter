@@ -21219,6 +21219,20 @@ static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac  hero_move_to_objec
     asb_hero_action_begin(s, obj, 1);
 }
 
+/* (1729) *(ctx+0x24) + 3 = 0/1: the hero OBJECT's visible byte, the very byte
+ * API[21]/[22] (FUN_8c0217c0/e4) write on any object.  HH_HERO_HIDE_OLD=1 =
+ * old (the player's control only). */
+void asb_hero_show(int on)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HERO_HIDE_OLD"); old = (e && e[0] == '1'); }
+    GameObject *h = old ? NULL : asb_resolve_obj(asb_get_player_slot());
+    if (!h) return;
+    if (on) h->flags |= OBJ_FLAG_VISIBLE; else h->flags &= ~OBJ_FLAG_VISIBLE;
+    if (getenv("HH_HERO_HIDE_TRACE"))
+        fprintf(stderr, "[hero] Bild %u: %s\n", (unsigned)kmyGetFrameCount(), on ? "sichtbar" : "versteckt");
+}
+
 /* (1727) FUN_8c0ff994 / FUN_8c0ffb94 on 0x8c2e1a14 = the HERO context: put the
  * hero at `at` (the PELVIS, as every ctx+0x50), all last-position copies
  * (+0x34, +0x5c/+0x68/+0x74, obj+0x50) with it, and find the floor there
@@ -21326,7 +21340,7 @@ static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading
     }
 }
 
-static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible_flag (tentative) */
+static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  show_hero -- plus the control gate (1729) */
 {
     /* DC: confirmed genuine no-op in terms of VM operands — takes none
      * (void void) — sets a byte flag on the confirmed player-object
@@ -21344,9 +21358,10 @@ static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible
      * src/player_control.h. */
     (void)s;
     player_control_set(1);
+    asb_hero_show(1);                     /* (1729) */
 }
 
-static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visible_flag (tentative) */
+static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  hide_hero -- plus the control gate (1729) */
 {
     /* DC: takes no VM operand — sets _DAT_8c2e1a38+3 = 0, the disable
      * counterpart to API[257] above. Ground-truthed via FUN_8c025d1e.
@@ -21354,6 +21369,7 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
     /* IMPLEMENTED 2026-08-22 -- see API[257] for the correction. */
     (void)s;
     player_control_set(0);
+    asb_hero_show(0);                     /* (1729) */
 }
 
 /* The step's own timing, fully recovered from mode 15's callback (entry
@@ -21418,13 +21434,7 @@ static int focus_prompt_old(void)
     if (v < 0) { const char *e = getenv("HH_FOCUS_PROMPT_OLD"); v = (e && e[0] == '1'); }
     return v;
 }
-static void focus_hero_visible(int on)
-{
-    int ps = asb_get_player_slot();
-    GameObject *h = ps >= 0 ? asb_resolve_obj(ps) : NULL;
-    if (!h) return;
-    if (on) h->flags |= OBJ_FLAG_VISIBLE; else h->flags &= ~OBJ_FLAG_VISIBLE;
-}
+static void focus_hero_visible(int on) { asb_hero_show(on); }
 
 /* Begin step `n`, or finish the sequence when there is none. */
 static void asb_focus_enter_step(int n)
@@ -31322,6 +31332,7 @@ static void api_524(asb_script_t *s)   /* [524] FUN_8c029724  show_title_card */
     (void)asb_pop_int(s);
     (void)door524;
     player_control_set(0);
+    asb_hero_show(0);                     /* (1729) */
     asb_show_message_box_blocking(s, "font_big", key524);
 }
 
@@ -31336,6 +31347,7 @@ static void api_525(asb_script_t *s)   /* [525] FUN_8c029798  hide_title_card */
      * on -- see API[524] for the corrected reading. */
     asb_pop_int(s);
     player_control_set(1);
+    asb_hero_show(1);                     /* (1729) */
 }
 
 static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  get_object_field0(ptr) -> value (tentative) */

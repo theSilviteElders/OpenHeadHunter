@@ -56,7 +56,7 @@ That means:
 
 ### ROM functions
 
-Counted on 2026-12-16 from the Ghidra export of `1ST_READ.BIN` (disc 1; both discs carry the same program).
+Counted on 2026-12-16 with `tools/count_functions.py` from the Ghidra export of `1ST_READ.BIN` (disc 1; both discs carry the same program).
 
 | | Total | Known | of which in the port | Unknown |
 |---|---:|---:|---:|---:|

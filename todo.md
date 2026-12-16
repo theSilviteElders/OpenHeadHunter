@@ -79345,5 +79345,13 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Befund:** S52_BOMB_SEWER_1 zeigte beim Start rechts neben der Wand eine grüne Fläche: die Löschfarbe, vom Port auf die Nebelfarbe (24,44,0) gesetzt. Dafür gab es keinen ROM-Beleg.
 - **ROM:** Die Hintergrundebene (Puffer 0x8c32a9b8) schreibt nur FUN_8c17bfc0 bei der Geräteinitialisierung: drei Ecken in 0xff000000, Nebelbits „kein Nebel“. Der SDK-Setzer ab 0x8c17c26x hat weder Literal noch `bsr` als Aufrufer.
 - **Port:** `kmySetFog()` löscht jetzt schwarz. `HH_CLEAR_FOG=1` = alt.
-- **Gemessen:** je ein Bild aus 20 Leveln, alt gegen neu. Nur Index 30 ändert sich, sonst nichts über die Größe der FPS-Anzeige hinaus; Außenlevel füllt das Panorama.
+- **Gemessen:** je ein Bild aus 19 Leveln, alt gegen neu. Nur Index 30 ändert sich, sonst nichts über die Größe der FPS-Anzeige hinaus; Außenlevel füllt das Panorama.
 - **Kamera außerhalb des Raums: kein Portfehler.** Der Strahl Held -> Auge geht im `_cam`-Baum durch die Wand (z 24896,7), weil Trennebene und Dreieck 922 nur etwa 0,001 auseinanderliegen. Der ROM-Code FUN_8c045f7c/FUN_8c046664 im Prüfstand verfehlt dieselbe Strecke; von 4000 Nachbarstrecken je Modus stimmen ROM und Port in allen überein (12 bis 13 % verfehlen dort die Wand). Grenze der Aussage: Die Rundung von `fipr` auf echter Hardware bildet der Prüfstand nicht exakt nach.
+
+## (1733) Schattenrichtung bleibt außerhalb der Modi 5 und 6 stehen
+
+- **Befund:** S27_HQ_3, Aufzugtafel: Sobald Text oder Menü kam (Modus 9/10), sprang Jacks langer Schatten auf einen kurzen senkrecht unter den Füßen.
+- **ROM:** FUN_8c03f60c kopiert in Modus 5 (Held) und 6 (Motorrad) die Lichtrichtung obj+0xfc in den Satz bei obj+0x1b8. Kein Zweig setzt sie zurück.
+- **Port:** letzte Richtung je Held und Motorrad gemerkt (`g_cast`), solange Objekt und Modell dieselben sind. `HH_SHADOW_KEEP_OLD=1` = alt.
+- **Dazu:** `shadow_desc_clear_all()` rief nur der Selbsttest. Jetzt auch beim Level-Reset, sonst blieben die Sätze aus API[154] für fremde Objekte mit derselben Nummer liegen.
+- **(1729) nachgeprüft:** Nach dem Aufzugmenü ist Jack wieder sichtbar, bei gleicher Etage und nach dem Wechsel nach S27_HQ_1.

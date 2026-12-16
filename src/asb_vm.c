@@ -1,3 +1,4 @@
+#include "shadow_volume.h"
 #include "asb_vm.h"
 #include "video_mode.h"   /* (1542) */
 #include "asb_fire.h"
@@ -2947,6 +2948,7 @@ void asb_manager_clear(asb_manager_t *m)
     decoy_pool_reset();           /* (1005) */
     missile_pool_reset();         /* (968) */
     gw_cannon_reset();            /* (1722) */
+    shadow_desc_clear_all();   /* (1733) the records belong to the objects of the level that ends */
     player_control_set(1);        /* (1729) a new hero object is born with +3 = 1 */
     ad2_reset(); a3f_reset(); a1p_reset(); asb_adam_armour_reset();   /* (1724) */
     agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */

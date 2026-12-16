@@ -79383,3 +79383,11 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Gemessen:** Disc 2, Index 59 mit Angela und mit Jack, alle protokollierten Schmerzlaute und Schritte auf Beton spielen. Regression 11/15/27 err=0.
 - **Nachgeprüft im Lauf:** Metall in SXX_SHIP_CARGO (alt „no sample“, neu Metal1/2) und SXX_LAB_DOME (alle 706 Bodendreiecke sind Metall). Trefferposen nach S27_HQ_3 -> S27_HQ_1: erst nicht vorhanden, beim Treffer 12 von 12 nachgeladen. Wasser nur am Code und Archivbestand geprüft.
 - `HH_STEP_BANK_OLD=1`, `HH_HERO_CRY=0` = alt.
+
+## (1737) Angela trägt ihre eigene Pistole
+
+- **Befund:** Angela hob beim Zielen leere Hände. Protokoll: „setup: Jack, weapon 1“, obwohl Angela gespielt wurde. Ihr Modell kennt nur `WP_Gun`, Granate und Mine.
+- **ROM:** FUN_8c0caa44 (API[241]) ruft bei Modus 5 oder Flagge (0xbd,3) den Aufbau 0x8c100c7c, also erst nachdem API[242] die Figur benannt hat. Angela nimmt Gegenstand 12 (aus `NEWGAME.ASB`), Jack gibt ihn für 2 oder 3 zurück. Danach werden die Magazine gefüllt.
+- **Port:** `hero_weapon_possessed()`. Bisher lief der Aufbau nur beim Anlegen des Platzhalters, mit der Figur des vorigen Levels. `HH_POSSESS_WEAPON=0` = alt.
+- **Gemessen:** Disc 2, Index 79 (Waffe im Bild) und 75 (Anzeige 16 Schuss); Jack in Index 15 unverändert. Regression 11/15/27 err=0.
+- **Kein Portfehler:** SXX_LAB_CATHEDRAL wechselt mit Flagge 96:68 sofort nach SXX_LAB_CORRIDOR. Das Skript spielt beim ersten Betreten nur die Filme 66/67 (API[0](1,1) -> Ereignis 0).

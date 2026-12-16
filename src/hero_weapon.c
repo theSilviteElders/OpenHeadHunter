@@ -4,6 +4,7 @@
 #include "dc_rng.h"   /* (1211) */
 #include "hero_weapon.h"
 #include "hero_gear.h"
+#include "game_mode.h"
 #include "inventory.h"
 #include "object.h"
 #include "aob_loader.h"
@@ -232,6 +233,7 @@ void hero_weapon_note_reload_key(int held, int shot_pending)
     }
 }
 
+static void setup_weapon(void);
 void hero_weapon_reset(void)
 {
     s_shell_head = s_shell_count = s_shell_pending = 0; /* (1069) */
@@ -240,6 +242,27 @@ void hero_weapon_reset(void)
     s_equip = 1;
     s_reloading = 0;
     s_reload_armed = 1;
+    setup_weapon();
+    s_flame = s_flame_len = 0.0f;
+}
+
+/* (1737) FUN_8c0caa44, API[241]: with mode 5 or flag (0xbd,3) the possession
+ * itself runs the setup 0x8c100c7c -- AFTER API[242] named the character.
+ * The port ran it only when the level's placeholder was built, with the
+ * character of the level before: Angela came with the Black Guardian, which
+ * her model does not have, and aimed with empty hands.
+ * HH_POSSESS_WEAPON=0 = alt. */
+void hero_weapon_possessed(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_POSSESS_WEAPON"); on = !(e && e[0] == '0'); }
+    if (!on || (game_mode_get() != 5 && !asb_cond_flag_query(0xbd, 3))) return;
+    s_equip = 1;
+    setup_weapon();
+}
+
+static void setup_weapon(void)
+{
     /* (800) FUN_8c100c7e, 0x8c101eec..0x8c101f70, before the refill: Jack
      * (ctx+0x28 == 0) carrying nothing or Angela's Wp_Gun takes his pistol
      * back -- item 3 (the upgrade) if held, else 2; Angela (ctx+0x28 == 1)
@@ -257,7 +280,6 @@ void hero_weapon_reset(void)
                              angela ? "Angela" : "Jack", w, hero_weapon_current());
     }
     hero_weapon_refill_all();                           /* FUN_8c100c7e, 0x8c101f74 */
-    s_flame = s_flame_len = 0.0f;
 }
 
 static void set_surf(AOBModel *m, int w, int f, int on)

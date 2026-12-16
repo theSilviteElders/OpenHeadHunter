@@ -20619,6 +20619,7 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
         fprintf(stderr, "[asb] possess_as_player: handle %d now IS '%s' "
                         "(placeholder retired into slot %d)\n",
                 handle, player->name[0] ? player->name : "?", pslot);
+        hero_weapon_possessed();            /* (1737) */
     } else {
         /* (1418) Port: der Platzhalter-Held (JackHalfAction) blieb beim Wechsel
          * aufs Motorrad sichtbar stehen -- "Jack zweimal".  Ein abgeloester
@@ -20636,6 +20637,7 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
         asb_possess_attach_clips(target);   /* (1735) */
         fprintf(stderr, "[asb] possess_as_player: handle %d ('%s')\n",
                 handle, target->name[0] ? target->name : "?");
+        hero_weapon_possessed();            /* (1737) */
     }
 }
 

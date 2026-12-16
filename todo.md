@@ -79338,4 +79338,12 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **ROM:** FUN_8c0339e4 stellt die Kamera von Platz 8 hinter die Figur, gedreht um den übergebenen Winkel in Grad. Der Bestand übergibt 0, 90, −90 und 180. API[150] setzt dazu Abstand und Höhe, keinen Weltpunkt.
 - **Entfernt:** die zweite Hälfte von `api_151`, die den Blickpunkt mit dem Winkel als Faktor auf das (als Punkt gelesene) Band zog, samt `g_cam_track_*` und dem Schreiber in der Gegenstandssequenz.
 - **Gemessen:** S52_BOMB_SEWER_1/2/3 (Index 30/73/74), alt gegen neu: vier Bilder je Level, gleich bis auf Abweichungen in der Größe der FPS-Anzeige. Also Bereinigung ohne sichtbare Wirkung in diesen Leveln.
-- **Offen, dabei gesehen:** S52_BOMB_SEWER_1 zeigt beim Start rechts eine einfarbig grüne Fläche (Nebelfarbe?) neben der Wand, alt wie neu. Ursache nicht untersucht.
+- **Dabei gesehen:** grüne Fläche in S52_BOMB_SEWER_1 beim Start -> (1732).
+
+## (1732) Hintergrund ist schwarz, nicht die Nebelfarbe
+
+- **Befund:** S52_BOMB_SEWER_1 zeigte beim Start rechts neben der Wand eine grüne Fläche: die Löschfarbe, vom Port auf die Nebelfarbe (24,44,0) gesetzt. Dafür gab es keinen ROM-Beleg.
+- **ROM:** Die Hintergrundebene (Puffer 0x8c32a9b8) schreibt nur FUN_8c17bfc0 bei der Geräteinitialisierung: drei Ecken in 0xff000000, Nebelbits „kein Nebel“. Der SDK-Setzer ab 0x8c17c26x hat weder Literal noch `bsr` als Aufrufer.
+- **Port:** `kmySetFog()` löscht jetzt schwarz. `HH_CLEAR_FOG=1` = alt.
+- **Gemessen:** je ein Bild aus 20 Leveln, alt gegen neu. Nur Index 30 ändert sich, sonst nichts über die Größe der FPS-Anzeige hinaus; Außenlevel füllt das Panorama.
+- **Kamera außerhalb des Raums: kein Portfehler.** Der Strahl Held -> Auge geht im `_cam`-Baum durch die Wand (z 24896,7), weil Trennebene und Dreieck 922 nur etwa 0,001 auseinanderliegen. Der ROM-Code FUN_8c045f7c/FUN_8c046664 im Prüfstand verfehlt dieselbe Strecke; von 4000 Nachbarstrecken je Modus stimmen ROM und Port in allen überein (12 bis 13 % verfehlen dort die Wand). Grenze der Aussage: Die Rundung von `fipr` auf echter Hardware bildet der Prüfstand nicht exakt nach.

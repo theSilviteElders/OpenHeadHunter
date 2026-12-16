@@ -2705,8 +2705,15 @@ void kmySetFog(int enabled, float density, float r, float g, float b)
     g_fog_color[1] = g;
     g_fog_color[2] = b;
     g_fog_color[3] = 1.0f;
-    /* Also update the GL clear color to match fog so distant surfaces blend in */
-    glClearColor(r, g, b, 1.0f);
+    /* (1732) The background stays BLACK: the DC's background plane is written
+     * once, FUN_8c17bfc0 at device init, three vertices of colour 0xff000000
+     * with the TSP fog bits at "no fog"; kmSetBackGround (0x8c17c25x) has no
+     * caller in the ROM.  The port used to clear to the fog colour, so every
+     * gap showed a lit, coloured sheet.  HH_CLEAR_FOG=1 = the old way. */
+    static int clr_fog = -1;
+    if (clr_fog < 0) { const char *e = getenv("HH_CLEAR_FOG"); clr_fog = (e && e[0] == '1'); }
+    if (clr_fog) glClearColor(r, g, b, 1.0f);
+    else         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 }
 void kmySetFogEnabled(int on) { g_fog_enabled = on ? 1 : 0; }
 int  kmyFogEnabled(void)       { return g_fog_enabled; }

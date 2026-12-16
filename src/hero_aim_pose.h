@@ -93,5 +93,6 @@ int   pose_wiggle(const struct GameObject *obj, int slot, const char *clip, floa
  * from the running clip */
 float hero_aim_pose_side(void);
 float hero_aim_pose_forward(void);
+float hero_aim_pose_run(void);      /* ctx+0xec */
 
 #endif

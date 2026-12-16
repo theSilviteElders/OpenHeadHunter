@@ -79355,3 +79355,19 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Port:** letzte Richtung je Held und Motorrad gemerkt (`g_cast`), solange Objekt und Modell dieselben sind. `HH_SHADOW_KEEP_OLD=1` = alt.
 - **Dazu:** `shadow_desc_clear_all()` rief nur der Selbsttest. Jetzt auch beim Level-Reset, sonst blieben die Sätze aus API[154] für fremde Objekte mit derselben Nummer liegen.
 - **(1729) nachgeprüft:** Nach dem Aufzugmenü ist Jack wieder sichtbar, bei gleicher Etage und nach dem Wechsel nach S27_HQ_1.
+
+## (1734) Adam1 setzt beim Schlag nach
+
+- **ROM:** FUN_8c01a0fa (0x8c01a17a..0x8c01a208), solange 0x8c189cf4 gesetzt ist (Beginn des Schlags bis Trefferbild): `ai+0x314 = clamp(eigene Bewegungsrichtung · Blickrichtung des Helden, 0, 1) * (ctx+0xe4 + ctx+0xec)`. Er folgt also mit dem Geh- und Laufgewicht des Helden, soweit beide in dieselbe Richtung gehen.
+- **Port:** Ziel 33 in `asb_enemy_adam1_tick`, Glättung 0,3 je Takt, bis zum Treffer dreht er sich mit. Steht Adam still, hätte die DC 0/0; der Port nimmt „kein Schritt“.
+- **Gemessen:** fliehende Angela, Abstand beim Treffer 62 statt rund 350; steht sie, rund 141 (er läuft nur aus).
+- **Kein Portfehler:** Der Treffer selbst prüft nur den Winkel (1,309 rad), keine Entfernung. FUN_8c01b8e4 nachgelesen.
+- `HH_ADAM1_STEP=0` = alt, `HH_ADAM_TRACE=1` druckt die Gewichte.
+
+## (1735) Angela bewegt sich; kein zweiter Jack in ihren Leveln
+
+- **Befund:** In den 13 Angela-Skripten von Disc 2 (Flagge 96:68) rutschte sie starr durch den Raum, und neben ihr stand Jack.
+- **Ursache 1:** Nur `level_spawn_jack()` füllte eine Clipliste. Die Figur aus API[241] hatte keine, obwohl ANGELA.AAD (81 Clips) längst am Typ hing. `asb_possess_attach_clips()` hängt sie an, STAND zuerst.
+- **Ursache 2:** Der Platzhalter-Held wurde nur beim Motorrad ausgeblendet (1418). Er fing auch Schüsse ab.
+- **Gemessen:** im Bild geprüft in Index 59, 60, 75 und 79; Clips angehängt auch in 51, 70 und 74. Übrige Angela-Level nicht einzeln gestartet. Regression 11/15/27 err=0.
+- `HH_POSSESS_CLIPS=0` und `HH_POSSESS_KEEP_OLD=1` = alt.

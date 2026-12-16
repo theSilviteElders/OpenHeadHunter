@@ -191,6 +191,7 @@ static void wiggle_tick(const GameObject *hero, float g)
 
 float hero_aim_pose_side(void)    { return s_wig_side; }
 float hero_aim_pose_forward(void) { return s_wig_fwd; }
+float hero_aim_pose_run(void)     { return s_wig_run; }   /* ctx+0xec (1734) */
 
 void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 {

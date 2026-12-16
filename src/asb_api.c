@@ -10122,6 +10122,7 @@ typedef struct {
     int   ad_goal;                                          /* (1726) goal the ad_* state belongs to, +1 */
     int   ad_state, ad_fresh, ad_weapon, ad_frame, ad_n;    /* (1724) Adam2-Ziele 49..54 */
     float ad_b, ad_w, ad_low, ad_yaw, ad_sweep;             /* ai+0xb0, +0xbc, +0x23c, +0x318 */
+    float a1_px, a1_pz, a1_w;     /* (1734) Adam1: 0x8c189cf8 last place, smoothed ai+0x314 */
     char  ad_clip[2][48];
     int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
     int   gw_strafe;              /* (1566) goal 22 strafes this frame */
@@ -12947,8 +12948,23 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
  *                       0x1e to the level script (adam1_pipes.c)
  * Gait FUN_8c05de9c: WALK 151.2/120 cycles a second, WALK_WOUNDED 117.6/120
  * by ai+0x8c, RUN 204/120.  PORT: between w 1 and 2 the speeds are mixed and
- * the clip is RUN.  NOT BUILT: ai+0x314, his step after Jack in the blow.
- * HH_ADAM_GOALS=0 = alt. */
+ * the clip is RUN.  HH_ADAM_GOALS=0 = alt.
+ * (1734) In the blow he keeps up with a fleeing Jack, FUN_8c01a0fa
+ * 0x8c01a17a..0x8c01a208, while 0x8c189cf4 is set (FUN_8c0df382 sets it with
+ * the overlay, FUN_8c01b8e4 clears it at the hit frame):
+ *   ai+0x314 = clamp(dot(unit(his own step since the last tick),
+ *                        Jack's facing), 0, 1) * (ctx+0xe4 + ctx+0xec)
+ * i.e. Jack's walk + run weight, as far as both go the same way.  The gait
+ * follows by 0.3 a tick (FUN_8c0fb6f0), the body keeps turning to Jack
+ * (FUN_8c05d370(e, 2, 0x8c2e1a64)).  The first vector of a standing Adam is
+ * 0/0 on the DC; PORT: no step.  HH_ADAM1_STEP=0 = he stands. */
+static void asb_adam1_remember(AsbEnemySpawn *e, const GameObject *o) { e->a1_px = o->pos[0]; e->a1_pz = o->pos[2]; }
+static int asb_adam1_step_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ADAM1_STEP"); on = !(v && v[0] == '0'); }
+    return on;
+}
 static float asb_adam1_speed(AsbEnemySpawn *e, GameObject *o, int idx, float cycles)
 {
     char nm[48];
@@ -12971,6 +12987,8 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     e->fail_frames = 0;
     if (goal == 34) { if (e->ad_state == 0) { e->ad_state = 1; a1p_shot_at(); } return 1; }
     a1p_primary(goal == 31);
+    float step_[2] = { o->pos[0] - e->a1_px, o->pos[2] - e->a1_pz };   /* (1734) */
+    if (ticks > 0) asb_adam1_remember(e, o);
     if (goal == 31 || goal == 32) {
         float want = goal == 32 ? 2.0f : 1.0f;
         if (e->ad_state == 0) { e->ad_state = 1; e->ad_frame = 0; a1p_urge(want); }
@@ -12979,7 +12997,8 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             if (++e->ad_frame >= video_tick_rate() / 4) { e->ad_frame = 0; a1p_urge(want); }
         if (!pl || e->reacting) return 1;
         float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2], w = a1p_urge(0.0f);
-        if (dx*dx + dz*dz <= 100.0f * 100.0f) { o->anim_rate = 0.0f; asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); return 1; }
+        if (dx*dx + dz*dz <= 100.0f * 100.0f) { e->a1_w = 0.0f; o->anim_rate = 0.0f; asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); return 1; }
+        e->a1_w = w > 1.0f ? w : 1.0f;
         float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
         float v = w > 1.0f ? v1 + (v2 - v1) * (w - 1.0f) : v1;
         static int said; if (!said) { said = 1; fprintf(stderr, "[adam1] WALK %.0f, RUN %.0f /s\n", v1, v2); }
@@ -13000,7 +13019,7 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     if (goal == 33) {
         if (e->ad_state == 0) {
             int low = pl && hero_crouch_active();
-            asb_glad_gait(e, o, 0);
+            if (!asb_adam1_step_on() || e->a1_w <= 0.0f) asb_glad_gait(e, o, 0);
             if (pl) asb_enemy_face_point(o, pl->pos);
             a1p_voice(3, dc_rand_range(0, 1) == 1 ? 2 : 5, o->pos);
             e->ov_w = 0.0f;
@@ -13017,7 +13036,27 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 }
             }
             fprintf(stderr, "[adam1] Hieb Bild %d: %s\n", e->ad_n, hit ? "trifft" : "daneben");
-            e->ad_state = 2;
+            e->ad_state = 2; e->a1_w = 0.0f; asb_glad_gait(e, o, 0);
+        } else if (e->ad_state == 1 && pl && asb_adam1_step_on()) {      /* (1734) */
+            float l = hypotf(step_[0], step_[1]), want = 0.0f;
+            if (l > 0.01f) {
+                float c = -(step_[0] * sinf(pl->rot[1]) + step_[1] * cosf(pl->rot[1])) / l;   /* facing = -z */
+                want = (c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c) * (hero_aim_pose_forward() + hero_aim_pose_run());
+                if (want < 0.0f) want = 0.0f;
+            }
+            for (int t = 0; t < ticks; t++) e->a1_w += want > e->a1_w + 0.3f ? 0.3f : want > e->a1_w ? want - e->a1_w : 0.3f * (want - e->a1_w);
+            if (e->a1_w < 0.02f) e->a1_w = 0.0f;
+            asb_enemy_face_point(o, pl->pos);
+            if (e->a1_w > 0.0f) {
+                float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
+                float v = e->a1_w > 1.0f ? v1 + (v2 - v1) * (e->a1_w - 1.0f) : v1 * e->a1_w;
+                asb_enemy_step_towards(e, o, pl->pos, 60.0f, v, 1, dt);
+            }
+            asb_glad_gait(e, o, e->a1_w > 1.0f ? 2 : e->a1_w > 0.1f ? 1 : 0);
+            if (getenv("HH_ADAM_TRACE") && ticks > 0)
+                fprintf(stderr, "[adam1] Hieb Bild %d: Wunsch %.2f Gewicht %.2f, Held %s%s vor %.2f rennt %.2f, Abstand %.0f\n", e->ov_frame, want, e->a1_w,
+                        !pl->anim ? "ohne Clips" : pl->anim_clip >= 0 && pl->anim_clip < pl->anim->clip_count ? pl->anim->clips[pl->anim_clip].name : "-", pl->anim_frozen ? "(steht)" : "",
+                        hero_aim_pose_forward(), hero_aim_pose_run(), hypotf(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]));
         } else if (e->ad_state == 2 && !e->ov_on) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); }
         return 1;
     }
@@ -20447,6 +20486,36 @@ static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  register_glow_seco
 }
 
 static void asb_hide_weapon_surfaces(AOBModel *model);
+/* (1735) The port's hero code picks its clips by NAME from the object's own
+ * list (jack_clip_index), and only level_spawn_jack() ever filled one.  A
+ * possessed Angela -- 13 levels of disc 2 -- came with her bare model: she
+ * slid through the level without a pose, and every reader of the gait clip
+ * (footsteps, weapon swing ctx+0xe4/+0xec) saw nothing.  On the DC the clips
+ * hang on the TYPE, filled by the manifest (API[88], ANGELA.AAD, 81 clips);
+ * take them from there.  STAND first: the pick falls back to index 0.
+ * HH_POSSESS_CLIPS=0 = alt. */
+static void asb_possess_attach_clips(GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_POSSESS_CLIPS"); on = !(e && e[0] == '0'); }
+    if (!on || !o || o->type_handle <= 0 || strcasestr(o->name, "OnBike")) return;
+    int n = objtype_type_clip_count(o->type_handle), stand = -1, added = 0;
+    for (int i = 0; i < n; i++) {
+        const char *nm = objtype_type_clip_name(o->type_handle, i);
+        if (nm && strcasecmp(nm, "STAND") == 0) stand = i;
+    }
+    if (stand < 0) return;                       /* not a walking figure */
+    if (!o->anim) obj_play_anim(o, objtype_type_clip(o->type_handle, stand), 0);
+    if (!o->anim) return;
+    for (int i = 0; i < n; i++) {
+        const char *nm = objtype_type_clip_name(o->type_handle, i), *pth = objtype_type_clip(o->type_handle, i);
+        if (!nm || !pth || asb_enemy_clip_index(o, nm) >= 0) continue;
+        obj_append_anim_clip(o, pth); added++;
+    }
+    fprintf(stderr, "[asb] possess_as_player: '%s' bekommt %d Clips ihres Typs %d, zusammen %d\n",
+            o->name, added, o->type_handle, o->anim->clip_count);
+}
+
 static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN_8c025f48 */
 {
     /* DC: pops one object handle, resolves it (FUN_8c0dc150, the same
@@ -20556,12 +20625,15 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
          * Spieler mit eigenem Modell wird ausgeblendet.  HH_POSSESS_KEEP_OLD=1 = alt. */
         const char *ke = getenv("HH_POSSESS_KEEP_OLD");
         if (!(ke && ke[0] == '1') && player && player != target && target->aob_model &&
-            strcasestr(target->name, "OnBike")) {
+            (strcasestr(target->name, "OnBike") || strcasecmp(player->name, "JackHalfAction") == 0)) {
+            /* (1735) not only for the bike: in the 13 Angela levels the
+             * placeholder stood beside her and stopped shots */
             player->flags &= ~(OBJ_FLAG_ACTIVE | OBJ_FLAG_VISIBLE);
             fprintf(stderr, "[asb] possess_as_player: alter Spieler '%s' (Slot %d) ausgeblendet\n",
                     player->name[0] ? player->name : "?", pslot);
         }
         asb_set_player_slot(handle);
+        asb_possess_attach_clips(target);   /* (1735) */
         fprintf(stderr, "[asb] possess_as_player: handle %d ('%s')\n",
                 handle, target->name[0] ? target->name : "?");
     }

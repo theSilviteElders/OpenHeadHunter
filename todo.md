@@ -79391,3 +79391,12 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Port:** `hero_weapon_possessed()`. Bisher lief der Aufbau nur beim Anlegen des Platzhalters, mit der Figur des vorigen Levels. `HH_POSSESS_WEAPON=0` = alt.
 - **Gemessen:** Disc 2, Index 79 (Waffe im Bild) und 75 (Anzeige 16 Schuss); Jack in Index 15 unverändert. Regression 11/15/27 err=0.
 - **Kein Portfehler:** SXX_LAB_CATHEDRAL wechselt mit Flagge 96:68 sofort nach SXX_LAB_CORRIDOR. Das Skript spielt beim ersten Betreten nur die Filme 66/67 (API[0](1,1) -> Ereignis 0).
+
+## (1738) In Deckung stehen die Figuren mit dem Rücken an der Wand (`STAND_WALL`)
+
+- **Befund:** Beim Durchprobieren von Angelas Aktionen stand sie in der Deckung wie im normalen Stand. Jack ebenso.
+- **ROM:** FUN_8c10c266 legt im Stehen Tabellenplatz 0 (`STAND`) ab und darüber Platz 2 (`STAND_WALL`) mit dem Gewicht ctx+0x328, dem Wandkontakt (0x8c10c420..0x8c10c492). (1025) hatte nur die Schiebe- und Hockclips gebaut.
+- **Port:** `game_main.c`, `wall_clip` = `STAND_WALL`. Das Einblenden übernimmt die übliche Clipblende, nicht die Rampe von ctx+0x328. `HH_STAND_WALL_OLD=1` = alt.
+- **Gemessen:** Angela (Disc 2, Index 79) und Jack (Disc 1, Index 15), je alt und neu im Bild: Arme gespreizt an der Wand. Regression 11/15/27 err=0.
+- **Angelas übrige Aktionen, im Lauf geprüft und in Ordnung:** Tür öffnen mit Levelwechsel (Index 79 -> 80), Aufheben (Adrenalin, Index 74), Rolle, Hocken, Sterben mit „Game Over“ und „Weiter“.
+- **Nicht geprüft:** Schritte im Wasser. In den Läufen von Index 68 und 74 trat nur Beton auf.

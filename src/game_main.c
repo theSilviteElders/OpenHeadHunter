@@ -3022,7 +3022,15 @@ static int level_scene_update(float dt)
                     side = 0.0f;
                 }
                 else if (side != 0.0f) wall_clip = cr ? "CROUCH_WALL" : (side > 0.0f ? "STRAFE_LEFT_WALL" : "STRAFE_RIGHT_WALL");
-                else              wall_clip = cr ? "CROUCH_STAND_WALL" : NULL;
+                else {
+                    /* (1738) FUN_8c10c266, 0x8c10c420..0x8c10c492: standing, the
+                     * clip table's [2] STAND_WALL lies over [0] STAND with
+                     * weight ctx+0x328 (the wall contact) -- the port kept the
+                     * plain STAND.  HH_STAND_WALL_OLD=1 = alt. */
+                    static int sw_old = -1;
+                    if (sw_old < 0) { const char *e = getenv("HH_STAND_WALL_OLD"); sw_old = (e && e[0] == '1'); }
+                    wall_clip = cr ? "CROUCH_STAND_WALL" : sw_old ? NULL : "STAND_WALL";
+                }
                 moving = (side != 0.0f);
                 dx = dz = 0.0f;
             } else

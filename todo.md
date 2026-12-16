@@ -79324,3 +79324,11 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - `HH_HERO_HIDE_OLD=1` = alt, `HH_HERO_HIDE_TRACE=1` druckt die Wechsel.
 - **Offen:** ob der Stick eine versteckte Figur auf der DC noch bewegt. Der Port sperrt die Steuerung weiterhin.
 - **Kein Portfehler:** „Go to which floor?“ bleibt auch auf Deutsch englisch. FUN_8c07f5bc kopiert den Text ohne FUN_8c07b640, obwohl die CSV „Auf welche Etage?“ kennt.
+
+## (1730) Löcher in Figuren: Strip- und Flächengrenze des Laders waren zu klein
+
+- **Befund:** Adam1 hatte Löcher an Hüfte, Achsel und Arm. Das Netz selbst ist geschlossen (2288 Dreiecke, 0 Randkanten), Rückseitenausblendung und BWGT waren es nicht.
+- **Ursache:** `AOB_MAX_STRIPS` war 256, Adams Oberkörper hat 306 Strips. Der Rest fiel ohne Meldung weg.
+- **Umfang (ganzer Bestand gezählt):** 22 von 54454 SLEN-Blöcken liegen darüber, u. a. GOGGLES 448, REDWOOD 430, GLADIATOR 365, RAMIREZ_SITTING 355, ADAM1–3, H_BLACKGUARDIAN, dazu E3_BANK, E3_MALL_SEWER_B, E4_LAB_BOSSROOM und weitere Level. Jetzt 512.
+- **Zweite Grenze:** `AOB_MAX_SURFACES` war 64. FX_LAB_CONSOLE hat 90 Flächen, DSO_HQ2_WINDOW_EXPLOSION_01 82, FX_MALLSTORE_GLASSBREAK 75, FX_BIG_GLASSBREAK 72, POLICECARS 67. Jetzt 96.
+- **Geprüft:** Adam1 vorher/nachher im Bild, Löcher weg; Regression 11/15/27. Die übrigen Modelle sind gezählt, aber nicht einzeln angesehen.

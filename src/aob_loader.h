@@ -179,7 +179,10 @@ typedef struct {
  * exactly that mistake, see todo.md (261).) */
 #define AOB_MAX_LIGHTS 16
 
-#define AOB_MAX_SURFACES 64
+/* (1730) was 64: FX_LAB_CONSOLE carries 90, DSO_HQ2_WINDOW_EXPLOSION_01 82,
+ * FX_MALLSTORE_GLASSBREAK 75, FX_BIG_GLASSBREAK 72, POLICECARS 67 -- counted
+ * over every .AOB in install/data. */
+#define AOB_MAX_SURFACES 96
 
 /* TEXA texture animations. Caps sized from the real corpus, not guessed:
  * across 786 blocks in 342 files the maxima are 67 frames, a 1385-entry
@@ -204,7 +207,10 @@ typedef struct {
 int         aob_parse_texa(const uint8_t *data, int offset, int end, AOBTexAnim *out);
 
 const char *aob_texa_current(const AOBTexAnim *a, int tick);
-#define AOB_MAX_STRIPS   256
+/* (1730) was 256: 22 surfaces of the corpus have more (GOGGLES 448, REDWOOD
+ * 430, GLADIATOR 365, ADAM1 306, several .ASW levels); the strips past the
+ * cap were dropped without a word and left holes in the figure. */
+#define AOB_MAX_STRIPS   512
 #define AOB_MAX_TEXTURES 16
 /* Bumped 32 -> 256: a single complex multi-object file (e.g.
  * JACKHALFACTION.AOB, loaded via this path for the J-key bone-hierarchy

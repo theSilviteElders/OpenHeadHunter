@@ -22,7 +22,7 @@ static int   s_last_variant = -1;
 
 /* (715) API[378]'s 13-slot material table (0x8c240168, FUN_8c076fc4): the
  * tier a level registers per .ACT material -- 1 = the seven-variant set,
- * 2 = the cheap 5/6 pair, 0 = no bank registered for that material.
+ * 2 = the cheap pair, 0 = no bank registered for that material.
  * Cleared per level by FUN_8c074160 (API[374]). */
 static int   s_tier[16];
 static int   s_tier_set;          /* any API[378] this level? else the archive probe decides */
@@ -47,8 +47,25 @@ static const char *material_name(unsigned material)
     }
 }
 
+/* (1736) FUN_8c0741b8 fills the banks per character (keys 0x1d Jack, 0x1e
+ * Angela, 0x8c0741b8..0x8c075d5a): the cheap pair is 1/2 for concrete and
+ * metal, 5/6 for wood only, and water is always Jack's 1..4.  The port asked
+ * for METAL5/6, which no small set ships: silent steps.  Angela has her own
+ * walk and scuff samples; crouch, jump into water and water steps are Jack's
+ * for both.  HH_STEP_BANK_OLD=1 = alt. */
+static int bank_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_STEP_BANK_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static const char *walker(unsigned material)
+{
+    return (!bank_old() && asb_get_active_character() == 1 && (material & 0xfu) != 5u) ? "Angela" : "Jack";
+}
+
 /* The bank as shipped: the seven-variant set when the level carries it,
- * else the cheap 5/6 pair (docs/formats.md: 68 levels measured). */
+ * else the cheap pair (docs/formats.md: 68 levels measured). */
 static int pick_variant(const char *mat, unsigned material)
 {
     static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
@@ -60,11 +77,19 @@ static int pick_variant(const char *mat, unsigned material)
         have_full = (t == 1);
     } else {
     char probe[128];
-    snprintf(probe, sizeof(probe), "HEADHUNTER\\SAMPLES\\WALKSOUNDS\\JACK\\JACKFOOTSWALK%s1.ADP", mat);
+    snprintf(probe, sizeof(probe), "HEADHUNTER\\SAMPLES\\WALKSOUNDS\\%s\\%sFOOTSWALK%s%d.ADP",
+             walker(material), walker(material), mat, bank_old() ? 1 : 3);   /* 3: the pair has a 1 too */
     for (char *p = probe; *p; p++) *p = (char)((*p >= 'a' && *p <= 'z') ? *p - 32 : *p);
     have_full = game_ahf_find_entry(probe) != 0;
     }
     int v;
+    if (!bank_old()) {
+        if ((material & 0xfu) == 5u) v = 1 + dc_rand_range(0, 3);
+        else if (have_full)          v = full[dc_rand_range(0, 6)];
+        else                         v = ((material & 0xfu) == 6u ? 5 : 1) + dc_rand_range(0, 1);
+        s_last_variant = v;
+        return v;
+    }
     /* (1582) FUN_8c0d6228 wuerfelt die Variante GENAU EINMAL mit dem DC-LCG,
      * FUN_8c0b6cc4(0, Anzahl - 1) @0x8c0d62d8, und hat keine
      * Wiederholungssperre (roh gelesen bis rts 0x8c0d645e; die Schleife bis 32
@@ -94,7 +119,7 @@ static void play_step(unsigned material, const float pos[3], float gain)
     int v = pick_variant(mat, mkey);
     if (v == 0) return;
     char name[96];
-    snprintf(name, sizeof(name), "Hero\\JackFootsWalk%s%d", mat, v);
+    snprintf(name, sizeof(name), "Hero\\%sFootsWalk%s%d", walker(mkey), mat, v);
     int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2], 150.0f, 2500.0f, gain, 0, 1);
     static int lg = -1;   /* HH_FOOTSTEP_LOG=1: every step, with its time */
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;
@@ -160,7 +185,8 @@ static void extra_step(unsigned material, const float pos[3])
     } else if (m == 5) {
         snprintf(name, sizeof name, "WalkSounds\\Jack\\JackWater%s", (rand() & 1) ? "CrouchDown" : "StandUp");
     } else {
-        snprintf(name, sizeof name, "WalkSounds\\Jack\\JackFootsSCUFFConcrete%d", 3 + (rand() & 1));
+        snprintf(name, sizeof name, "WalkSounds\\%s\\%sFootsSCUFFConcrete%d", walker(2), walker(2),
+                 (walker(2)[0] == 'A' ? 1 : 3) + (rand() & 1));
     }
     int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2], 0.0f, 1000.0f, 0.1f, 0, 1);
     if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Zusatz %s -> %s\n", name, h >= 0 ? "spielt" : "kein Klang");
@@ -328,7 +354,12 @@ void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
      * HH_STEP_RNG_OLD=1 = alt (libc rand). */
     static int rng_old = -1;
     if (rng_old < 0) { const char *e = getenv("HH_STEP_RNG_OLD"); rng_old = (e && e[0] == '1'); }
-    snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rng_old ? rand() % 7 : dc_rand_range(0, 6)]);
+    if (bank_old()) snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rng_old ? rand() % 7 : dc_rand_range(0, 6)]);
+    else {          /* (1736) the enemies read the hero's own concrete bank S[0x8c2400b8] (0x8c0fc748) */
+        int v = pick_variant("Concrete", 2);
+        if (v == 0) return;
+        snprintf(name, sizeof(name), "Hero\\%sFootsWalkConcrete%d", walker(2), v);
+    }
     int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 150.0f, 1200.0f, gain, 0, 1);
     static int lg = -1;
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;

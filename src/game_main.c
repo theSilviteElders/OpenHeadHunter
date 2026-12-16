@@ -3010,8 +3010,8 @@ static int level_scene_update(float dt)
                 if (edge_on && ((side > 0.0f && ws == -1) || (side < 0.0f && ws == 1))) {
                     static const char *const k_wall_poses[4] = { "STANDWALLLEFT", "STANDWALLRIGHT",
                                                                  "CROUCHSTANDWALLLEFT", "CROUCHSTANDWALLRIGHT" };
-                    static int loaded = 0;
-                    if (!loaded) { loaded = 1;
+                    static const void *loaded = NULL;   /* (1736) je Figur, nicht je Programmlauf */
+                    if (loaded != (const void *)player->anim) { loaded = player->anim;
                         fprintf(stderr, "[hero_wall] Wandposen aus HERO: %d von 4\n", hero_poses_from_hero(player, k_wall_poses, 4)); }
                     edge = k_wall_poses[(ws == -1 ? 0 : 1) + (cr ? 2 : 0)];
                 }

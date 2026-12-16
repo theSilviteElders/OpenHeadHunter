@@ -4,6 +4,8 @@
 #include "dc_rng.h"   /* (1211) */
 #include "player_hp.h"
 #include "asb_level.h"
+#include "asb_vm.h"
+#include "positional_audio.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -39,6 +41,26 @@ static int   s_pose_a, s_pose_b;  /* ctx+0x2f0, ctx+0x2f4 */
 static float s_pose_w;            /* ctx+0x2ec */
 static float s_seq_acc;
 
+/* (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin
+ * flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock
+ * G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5
+ * or AngelaHit1..5 -- at ctx+0x50, gain 1, reach 1000; then the lock is
+ * clock + trunc(0.5 + 30 * 1.0).  HH_HERO_CRY=0 = alt. */
+static float s_cry_lock;           /* ticks */
+static void hero_cry(const struct GameObject *pl, int kind)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_CRY"); on = !(e && e[0] == '0'); }
+    if (!on) return;
+    int coin = dc_rand_range(0, 1) == 0;
+    if (!(coin || kind == 2 || kind == 3) || s_cry_lock > 0.0f) return;
+    char nm[32];
+    snprintf(nm, sizeof nm, "Hero\\%sHit%d", asb_get_active_character() == 1 ? "Angela" : "Jack", 1 + dc_rand_range(0, 4));
+    int h = pos_audio_emitter_start(nm, pl->pos[0], pl->pos[1], pl->pos[2], 0.0f, 1000.0f, 1.0f, 0, 1);
+    s_cry_lock = 31.0f;            /* strictly past clock + 30 */
+    if (getenv("HH_HERO_HIT_TRACE")) fprintf(stderr, "[hero_hit] Schmerzlaut %s -> %s\n", nm, h >= 0 ? "spielt" : "nicht im Archiv");
+}
+
 static int light_enabled(void)
 {
     static int on = -1;
@@ -63,7 +85,7 @@ int hero_poses_from_hero(struct GameObject *pl, const char *const *names, int n)
     for (int i = 0; i < n; i++) {
         if (find_clip(pl, names[i]) >= 0) continue;
         char want[64];
-        snprintf(want, sizeof want, "JACK\\%s.AIA", names[i]);
+        snprintf(want, sizeof want, "%s\\%s.AIA", asb_get_active_character() == 1 ? "ANGELA" : "JACK", names[i]);   /* (1736) API[242] */
         int wl = (int)strlen(want), ne = game_ahf_entry_count();
         for (int e = 0; e < ne; e++) {
             const char *pth = game_ahf_entry_path(e);
@@ -85,9 +107,8 @@ int hero_poses_from_hero(struct GameObject *pl, const char *const *names, int n)
 
 static void load_poses(struct GameObject *pl)
 {
-    static int tried;
-    if (tried || !pl || !pl->anim) return;
-    tried = 1;
+    /* (1736) no "once" flag: a level change builds a new figure without them */
+    if (!pl || !pl->anim || find_clip(pl, k_pose[10]) >= 0) return;
     int got = hero_poses_from_hero(pl, &k_pose[10], 12);
     fprintf(stderr, "[hero_hit] Trefferposen aus HERO: %d von 12 geladen\n", got);
 }
@@ -263,9 +284,13 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
                 }
                 fprintf(stderr, "\n");
             }
+            hero_cry(pl, kind);
             return kind;
         }
     }
+    /* (1736) 0x8c10e9dc: a light hit while the light sequence still runs
+     * (ctx+0x2d4) starts nothing, no cry either */
+    if (s_seq_on && light_enabled() && (kind == 0 || kind == 1)) return kind;
     /* (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1
      * FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind",
      * ctx+0x2d8) the record's own +0x1c = 3, HitBack */
@@ -278,11 +303,13 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     if (g_trace)
         fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, Posenfolge %d (%s)\n",
                 amount, g_total, kind, s_seq_rec, from_front ? "vorn" : "hinten");
+    hero_cry(pl, kind);
     return kind;
 }
 
 void hero_hit_tick(struct GameObject *pl, float dt)
 {
+    if (s_cry_lock > 0.0f) s_cry_lock -= dt * 30.0f;
     {   /* (1022) HH_FLINCH_TEST=<bild>[:h] -- ein leichter Treffer (Art 1,
          * 5 Schaden) von vorn bzw. hinten, ohne Schuetzen */
         static int at = -2, fr = 0; static char side = 'v';

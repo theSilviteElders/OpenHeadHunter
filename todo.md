@@ -79371,3 +79371,14 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Ursache 2:** Der Platzhalter-Held wurde nur beim Motorrad ausgeblendet (1418). Er fing auch Schüsse ab.
 - **Gemessen:** im Bild geprüft in Index 59, 60, 75 und 79; Clips angehängt auch in 51, 70 und 74. Übrige Angela-Level nicht einzeln gestartet. Regression 11/15/27 err=0.
 - `HH_POSSESS_CLIPS=0` und `HH_POSSESS_KEEP_OLD=1` = alt.
+
+## (1736) Schmerzlaute, Metallschritte, Angelas Klänge
+
+- **ROM, Klangbänke:** FUN_8c0741b8 füllt sie je Figur (0x1d Jack, 0x1e Angela). Kleines Schrittset: Beton und Metall 1/2, Holz 5/6. Wasser immer Jacks 1–4. Hocken, Aufstehen und Sprung ins Wasser sind für beide Jacks Klänge.
+- **Befund Metall:** Der Port verlangte beim kleinen Set immer 5/6. In 28 von 29 Archiven mit Metallschritten liegen nur 1/2, die Schritte waren dort stumm. Bei Wasser würfelte er bis 8.
+- **Gegner** lesen dieselbe Betonbank wie die Spielfigur (FUN_8c0fc748).
+- **Schmerzlaut** fehlte ganz. ROM: Ende von FUN_8c10e8b6 (0x8c10eda4): schwerer Treffer immer, leichter mit 50 %, Sperre 30 Takte, einer von fünf aus Bank 0x8c240104 (`Hero\JackHit1..5`, `Hero\AngelaHit1..5`).
+- **Leichter Treffer** startet nichts, solange eine Trefferfolge läuft (0x8c10e9dc). Der Port begann jedes Mal neu. Die zweite Bedingung ctx+0x188 ist weiterhin nicht übertragen.
+- **Treffer- und Wandposen** kamen immer von Jack und nur einmal je Programmlauf; nach einem Levelwechsel fehlten sie. Jetzt je Figur.
+- **Gemessen:** Disc 2, Index 59 mit Angela und mit Jack, alle protokollierten Schmerzlaute und Schritte auf Beton spielen. Metall, Wasser und der Levelwechsel sind nur am Code und am Archivbestand geprüft, nicht im Lauf. Regression 11/15/27 err=0.
+- `HH_STEP_BANK_OLD=1`, `HH_HERO_CRY=0` = alt.

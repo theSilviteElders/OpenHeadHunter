@@ -285,7 +285,9 @@ static void band_collide(CsCamera *k, const float L[3], const float old_anchor[3
     ActHit h;
     if (asb_camera_tree_present()) {
         if (dist_xz_(A, C) > dist_xz_(A, B) && cam_query_mode2(B, C, &h)) {
-            for (int i = 0; i < 3; i++) C[i] = h.point[i] + 0.01f * h.normal[i];
+            /* (1719) 0x8c0341a0..b8: hit + 0.01 * the ROM normal, i.e. in FRONT
+             * of the wall; ActHit carries the negated one. */
+            for (int i = 0; i < 3; i++) C[i] = h.point[i] - 0.01f * h.normal[i];
             C[1] = B[1];
         }
         if (hit_from_lead(A, C, &h)) {

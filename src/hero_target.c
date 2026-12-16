@@ -206,7 +206,7 @@ static void score_pass(const GameObject *hero, float aim)
         float why_t = -1.0f;
         int ei = asb_enemy_index_for_object(owner);
         if (en && o && (o->flags & OBJ_FLAG_VISIBLE) && (o->flags & OBJ_FLAG_ACTIVE) &&
-            !(ei >= 0 && asb_enemy_on_ground(ei))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
+            !(ei >= 0 && (asb_enemy_on_ground(ei) || asb_enemy_out_of_level(ei)))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
             float T[3] = { o->pos[0], (hip > 0.0f ? hero_target_base_y(o, cls) : o->pos[1]) + hgt, o->pos[2] };
             float r[3];
             look_at_euler(E, T, r);

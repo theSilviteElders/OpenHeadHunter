@@ -79202,3 +79202,21 @@ Vergleichsbild des Nutzers (`todos/cam_hocke.png`, Port links, Flycast rechts): 
 **Gemessen** (Sewers, Levelstart, 4:3): Neigung 0,33 statt 0,17 rad, Auge unverändert. Jacks Scheitel bei Bildzeile 312 von 720 (alt 433), im Original 315 von 708, aber an anderer Stelle im Level. Stehend unverändert 0,17. Live in Flycast nur stehend gelesen (ctx+0x60 = Boden + 80). Regression 11/15/27: err=0.
 
 **Nicht gebaut:** Bei ctx+0xc4 ungleich 0 oder Clip 48 folgt ctx+0x60 im ROM einer anderen Höhe (0x8c0ffaa4).
+
+## (1719) Zu viele Gegner: Das Raumsystem hat nie jemanden ausgeblendet
+
+Meldung des Nutzers (`todos/enemies_cutsceen.png`): In der Szene E3_MALL_CUT02 stehen im Port vier statt zwei Wachen. `todos/sewer.webm` bestätigt zwei.
+
+- **ROM:** `FUN_8c06ecc8` (API[566]) schaltet jede einem Raum zugeordnete Wache ab und unsichtbar, außer der Raum ist gerade aktiv. Ist das dritte Argument 0, gilt sie zusätzlich als nicht im Spiel (+0x4c5c = 1): Reserve für den Nachschub oder für API[570]. `FUN_8c06ed68` blendet beim Betreten nur die Mitglieder ein, die im Spiel sind.
+- **Ursache:** Die Logik war gebaut, gab aber die Gegnerkennung (0x40000000 + Nummer) an `asb_resolve_obj()`, das nur Objektplätze kennt. Ergebnis immer NULL, es geschah nichts. „room N activated“ stand trotzdem im Protokoll.
+- **Wirkung:** alle Levels mit Räumen (45 Skripte auf Disc 1 und 2). Gegner späterer Räume und die Reserve liefen von Anfang an herum, in S37_39_MALL_MF auch der ganze Hinterhalt.
+- **Dazu gebaut:** Reserve zählt beim Nachschub mit (`FUN_8c06f084` fragt nur +0x4c5c); API[570] trägt die Wache wieder als Mitglied ein; Betreten eines geräumten Raums setzt „kein Raum“; Checkpoint stellt die Räume wieder her; Radar, Alarmstufe, Zielerfassung und Zonenereignisse übergehen Abwesende.
+- **Kamera:** `band_collide` setzt den Punkt jetzt 0,01 VOR die Wand (0x8c0341a0, negierte Normale wie (1717)). Im Bild nicht geprüft.
+
+**Schalter:** `HH_ROOM_GATE_OLD=1` = alt (nur das Ausblenden).
+
+**Gemessen:** Sewers: in der Szene 2 von 5 Wachen im Level statt 5. Nachschub: Wache 0 kehrt einmal zurück, danach ist Raum 41 nach dem Tod von 0 und 1 geräumt. Index 17: API[570] holt genau eine Wache herein. Levelstart Index 12–30 (ohne 20) auf aktive Gegner angesehen; 12, 19 und 26 liefen dabei nur in Anfangsszenen. Regression 11/15/27: err=0.
+
+**Offen:**
+- Checkpoint nach Tod nicht im Lauf geprüft. Disc 2 nicht geprüft.
+- `FUN_8c06ed68` schickt den Wachen eines Raums bei Alarm > 1 beim Betreten eine Nachricht (0x20000000), `FUN_8c06f444` setzt fremde Räume zurück, wenn der Alarm endet. Beides nicht gebaut.

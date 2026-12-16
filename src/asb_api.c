@@ -819,6 +819,7 @@ int  asb_get_player_slot(void)     { return g_asb_player_slot; }
 static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
                                  int *out_verts, int *out_space);
 
+static void asb_rooms_after_checkpoint(void);   /* (1719) */
 static GameObject *asb_resolve_obj(int handle)
 {
     ObjectManager *mgr = objman_get_global();
@@ -10498,6 +10499,7 @@ int asb_checkpoint_restore(void)
         if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
         reset++;
     }
+    asb_rooms_after_checkpoint();                    /* (1719) */
     asb_enemy_alerts_reset();
     hud_radar_set_alert(0);
     /* (687) the DOOR and ITEM table walks, after the flag memcpy */
@@ -10608,6 +10610,15 @@ int asb_enemy_alert_category(int idx)
 }
 
 static void asb_room_note_enemy_down(int enemy_handle);
+
+/* (1719) enemy record +0 == 0: the room system holds him out of the level
+ * (hidden, no tick).  Also 1 for a handle without an object. */
+int asb_enemy_out_of_level(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    GameObject *o = asb_resolve_obj(g_enemy_spawns[idx].object);
+    return !o || o->render_mode == 2;
+}
 void asb_room_respawn_tick(float dt);
 void asb_api570_probe(void);   /* (755) */
 void asb_room_replace_probe(void);   /* (770) */
@@ -32300,11 +32311,26 @@ static AsbRoom *asb_room_find(int id)
  * This function used to apply the gate in both directions, which kept enemies
  * assigned with start_dormant == 0 alive across a room transition that the DC
  * switches off for good (23 of 212 API[566] sites in 13 scripts). */
+/* (1719) the object of a room member.  API[566] gets an ENEMY handle
+ * (ASB_ENEMY_HANDLE_BASE + index); the room code fed it to
+ * asb_resolve_obj(), which only knows object slots and returned NULL -- so
+ * no member was ever hidden, and the enemies of rooms not entered yet and
+ * the respawn reserve (third argument 0) all walked about from the start.
+ * HH_ROOM_GATE_OLD=1 = old. */
+static GameObject *asb_room_member_obj(int handle)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ROOM_GATE_OLD"); old = (e && e[0] == '1'); }
+    if (old) return asb_resolve_obj(handle);
+    int idx = asb_enemy_index_of_handle(handle);
+    return asb_resolve_obj(idx >= 0 ? g_enemy_spawns[idx].object : handle);
+}
+
 static void asb_room_set_enemies_active(AsbRoom *room, int active)
 {
     for (int i = 0; i < room->enemy_count; i++) {
         if (active && !room->enemy_dormant[i]) continue;   /* out of play: never re-activated */
-        GameObject *obj = asb_resolve_obj(room->enemy_slot[i]);
+        GameObject *obj = asb_room_member_obj(room->enemy_slot[i]);
         if (obj) obj->render_mode = active ? 0 : 2;
     }
 }
@@ -32354,7 +32380,8 @@ static int asb_room_respawn(AsbRoom *room, int member)
     int idx = handle - ASB_ENEMY_HANDLE_BASE;
     if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
-    if (!e->dead) return 0;
+    int reserve = !e->dead;                              /* (1719) never in play yet */
+    if (reserve && !asb_enemy_out_of_level(idx)) return 0;
     GameObject *o = asb_resolve_obj(e->object);
     if (!o || room->trigger_count <= 0) return 0;
 
@@ -32424,7 +32451,7 @@ static int asb_room_respawn(AsbRoom *room, int member)
     if (enemy_alert_deliver(e->last_seen))
         e->last_seen_valid = 1;
     room->enemy_dormant[member] = 1;                 /* back in play (enemy+0x4c5c = 0) */
-    hud_radar_blip_add_object(e->object, handle);
+    if (!reserve) hud_radar_blip_add_object(e->object, handle);   /* the reserve still has API[417]'s */
     room->respawns++;
     fprintf(stderr, "[asb] room %d respawns enemy %d at spawn point %d (%.0f, %.0f, %.0f), "
                     "budget left %d (FUN_8c06e9b0)\n", room->id, idx, best,
@@ -32445,7 +32472,9 @@ void asb_room_respawn_tick(float dt)
     for (int i = 0; i < room->enemy_count; i++) {
         if (room->enemy_dormant[i]) continue;        /* in play */
         int idx = room->enemy_slot[i] - ASB_ENEMY_HANDLE_BASE;
-        if (idx < 0 || idx >= g_enemy_spawn_count || !g_enemy_spawns[idx].dead) continue;
+        if (idx < 0 || idx >= g_enemy_spawn_count) continue;
+        /* (1719) FUN_8c06f084 asks +0x4c5c alone: the reserve counts too */
+        if (!g_enemy_spawns[idx].dead && !asb_enemy_out_of_level(idx)) continue;
         if (room->deadline <= 0.0) {
             room->deadline = g_room_clock + (double)room->respawn_delay;
         } else if (g_room_clock >= room->deadline) {
@@ -32491,6 +32520,7 @@ static void asb_room_enter(int room_id)
         return;
     }
     if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room_id)) {
+        g_asb_current_room = NULL;       /* (1719) 0x8c06ed68's else branch */
         fprintf(stderr, "[asb] enter_room: room %d already cleared, no activation\n", room_id);
         return;
     }
@@ -32725,7 +32755,7 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
     /* The DC deactivates unconditionally here too and only switches the enemy
      * back on when the room it was assigned to is already the current one --
      * the start_dormant value plays no part in that decision. */
-    GameObject *obj = asb_resolve_obj(enemy_handle);
+    GameObject *obj = asb_room_member_obj(enemy_handle);
     if (obj) obj->render_mode = (r == g_asb_current_room) ? 0 : 2;
 }
 
@@ -32946,7 +32976,7 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
         if (e->object < 0) { e->zone = 0; continue; }
         ObjectManager *mgr = objman_get_global();
         GameObject *o = (mgr && e->object < mgr->count) ? mgr->slots[e->object] : NULL;
-        if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) { e->zone = 0; continue; }
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2) { e->zone = 0; continue; }
         int z = act_zone_query(&g_ambience_zone_tree, o->pos);
         if (z == ACT_CELL_NONE) z = 0;
         if (z == 0) {
@@ -33182,6 +33212,23 @@ static void asb_room_replace(int x, int y)
  * leaves every member as the enemy loop left it: revived and active. */
 static AsbRoom *g_asb_room_snapshot = NULL;
 
+/* (1719) the checkpoint brings every enemy record back into play; put the
+ * rooms' members out again and the current room's back, as FUN_8c06f378 +
+ * FUN_8c06ed68 do (the flag banks are restored by then). */
+static void asb_rooms_after_checkpoint(void)
+{
+    for (int r = 0; r < g_asb_room_count; r++) {
+        AsbRoom *room = &g_asb_rooms[r];
+        int cleared = asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room->id);
+        for (int m = 0; m < room->enemy_count; m++)
+            room->enemy_dormant[m] = cleared ? 0 : room->enemy_dormant_init[m];
+        room->budget = cleared ? 0 : room->budget_init;
+        room->deadline = 0.0;
+        asb_room_set_enemies_active(room, 0);
+    }
+    if (g_asb_current_room) asb_room_set_enemies_active(g_asb_current_room, 1);
+}
+
 static void asb_room_snapshot(void) { g_asb_room_snapshot = g_asb_current_room; }
 
 static int asb_enemy_reset_old(void)      /* (1692) HH_ENEMY_RESET_OLD=1: API[171] leer, Reset unvollstaendig */
@@ -33277,7 +33324,7 @@ static void asb_reset_all_enemies(void)
         for (int m = 0; m < room->enemy_count; m++) {      /* FUN_8c06f378 */
             int idx = room->enemy_slot[m] - ASB_ENEMY_HANDLE_BASE;
             if (idx >= 0 && idx < g_enemy_spawn_count) asb_enemy_reset_home(&g_enemy_spawns[idx]);
-            GameObject *mo = asb_resolve_obj(room->enemy_slot[m]);
+            GameObject *mo = asb_room_member_obj(room->enemy_slot[m]);
             if (mo) mo->render_mode = 2;
             room->enemy_dormant[m] = room->enemy_dormant_init[m];
         }
@@ -33476,6 +33523,11 @@ static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, va
 static void enemy_reset_and_alert(int ei, int melden)
 {
     if (ei < 0 || ei >= g_enemy_spawn_count) return;
+    /* (1719) FUN_8c056dd8: +0x4c5c = 0, the member counts for his room again
+     * (S37_39_MALL_MF brings its whole ambush into play this way) */
+    for (int r = 0; r < g_asb_room_count; r++)
+        for (int m = 0; m < g_asb_rooms[r].enemy_count; m++)
+            if (g_asb_rooms[r].enemy_slot[m] == ASB_ENEMY_HANDLE_BASE + ei) g_asb_rooms[r].enemy_dormant[m] = 1;
     AsbEnemySpawn *e = &g_enemy_spawns[ei];
     GameObject *o = asb_resolve_obj(e->object);
 

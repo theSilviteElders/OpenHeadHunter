@@ -228,6 +228,7 @@ static int alert_max(void)
     int m = g_alert_floor;
     for (int i = 0; i < g_enemy_alert_n; i++) {
         if (enemy_scene_held(g_enemy_alert[i].ref)) continue;   /* (810) record +0 = 0 */
+        if (asb_enemy_out_of_level(asb_enemy_index_for_object(g_enemy_alert[i].ref))) continue;   /* (1719) */
         if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
     }
     return m > 3 ? 3 : m;
@@ -1311,6 +1312,7 @@ void hud_radar_draw(void)
         if (alert_old < 0) alert_old = getenv("HH_RADAR_ALERTCOL_OLD") ? 1 : 0;
         int slot = use_pool ? g_blips[i].handle : i;
         int ei   = slot >= 0 ? asb_enemy_index_for_object(slot) : -1;
+        if (asb_enemy_out_of_level(ei)) continue;                /* (1719) 0x8c0b2e8a: record +0 == 0 */
         uint32_t rgb = BLIP_RGB[(ei >= 0 && !alert_old) ? asb_enemy_alert_category(ei) : 0];
         /* (905) The pool loop (0x8c0b2ddc..0x8c0b30d2) has two branches:
          * a record with an enemy (+0x18) takes the alert table above, every

@@ -140,6 +140,7 @@ int  asb_enemy_is_dead(int idx);
  * may be NULL; returns 0 for an index out of range. */
 int  asb_target_record_count(void);
 int  asb_enemy_on_ground(int idx);   /* (1353) FUN_8c05d57c: falling, lying or dead */
+void asb_enemy_place(int obj_slot, const float pos[3]);   /* (1721) FUN_8c058cfc */
 int  asb_enemy_out_of_level(int idx);   /* (1719) record +0 == 0: held out by the room system */
 int  asb_target_record_info(int i, int *owner, int *cls, int *enabled,
                             int *audience, float *range, float *weight);

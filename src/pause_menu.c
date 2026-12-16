@@ -1980,6 +1980,9 @@ static void pm_b_keys(void)
     pm_close("B");
 }
 
+/* (1720) the press that skipped a cutscene must not open the menu as well */
+void pause_menu_swallow_start(void) { g_toggle_prev = 1; }
+
 static void pm_start_button(void)
 {
     int down = (g_input.keys[SDL_SCANCODE_ESCAPE] != 0)

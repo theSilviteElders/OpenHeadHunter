@@ -17140,6 +17140,20 @@ static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path 
     fprintf(stderr, "[asb] API[180]: Gegner %d patrouilliert jetzt '%s' (Platz %d)\n", idx, e->patrol_path, slot);
 }
 
+/* (1721) FUN_8c058cfc for an object slot: the place, and the path node anew */
+void asb_enemy_place(int obj_slot, const float pos[3])
+{
+    int i = asb_enemy_index_for_object(obj_slot);
+    GameObject *o = asb_resolve_obj(obj_slot);
+    if (i < 0 || !o) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[i];
+    obj_set_pos(o, pos[0], pos[1], pos[2]);
+    o->phys_last_safe_valid = 0;
+    e->patrol_idx = -2;
+    e->nav_node = -1; e->nav_wp_valid = 0;
+    e->walk_active = 0; e->walking = 0;
+}
+
 static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_nearest_path_point */
 {
     /* DC: pops 4 ints -- (x,y,z) numerically converted to float via a
@@ -32419,7 +32433,18 @@ static int asb_room_respawn(AsbRoom *room, int member)
     const AsbRoomTrigger *t = &room->triggers[best];
 
     /* FUN_8c056dd8 + FUN_8c058cfc + FUN_8c05b8a0 */
-    obj_set_pos(o, t->point[0], t->point[1], t->point[2]);
+    float y0 = t->point[1];
+    {   /* (1721) the script's y is the HIP (the DC object's origin, 98 over the
+         * feet); the port put the feet there.  Running while he fell, the
+         * Sewers' third guard slid over the top edge of a wall and stood 36
+         * from it on the floor: inside his own 40 sphere, stuck for good.
+         * HH_RESPAWN_DROP=1 = old. */
+        static int drop = -1;
+        if (drop < 0) { const char *v = getenv("HH_RESPAWN_DROP"); drop = (v && v[0] == '1'); }
+        float g0;
+        if (!drop && asb_ground_height_dc(t->point[0], y0, t->point[2], &g0)) y0 = g0;
+    }
+    obj_set_pos(o, t->point[0], y0, t->point[2]);
     {   /* (1017) FUN_8c05b8a0 schreibt ki+0x74 (Blick +z bei 0); Port-Gier = + pi
          * wie API[175] (1014).  HH_API175_RAW=1 = alt. */
         const char *re = getenv("HH_API175_RAW");
@@ -32438,6 +32463,7 @@ static int asb_room_respawn(AsbRoom *room, int member)
     if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
     if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
     e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
+    e->nav_node = -1; e->yaw_init = 0;               /* (1721) FUN_8c058cfc: nearest node anew; FUN_8c05b8a0 */
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
     if (e->has_dir) {

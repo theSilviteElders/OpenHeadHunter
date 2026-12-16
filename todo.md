@@ -79220,3 +79220,23 @@ Meldung des Nutzers (`todos/enemies_cutsceen.png`): In der Szene E3_MALL_CUT02 s
 **Offen:**
 - Checkpoint nach Tod nicht im Lauf geprüft. Disc 2 nicht geprüft.
 - `FUN_8c06ed68` schickt den Wachen eines Raums bei Alarm > 1 beim Betreten eine Nachricht (0x20000000), `FUN_8c06f444` setzt fremde Räume zurück, wenn der Alarm endet. Beides nicht gebaut.
+
+## (1720) Zwischenszenen abbrechen (Start), dazu die Abblende am Szenenende
+
+- **ROM `FUN_8c04bb68`:** Solange kein Haken in 0x8c20ccd0 sitzt, bricht Taste 6 (START) die Szene ab. Untertitel aus (`FUN_8c0e3fb8`), dann laufen alle restlichen Bilder sofort durch: Objekttakt jedes Darstellers und Spurschritt. So kommen alle Szenenereignisse (0x14) im Skript an, und die Darsteller enden richtig. In der Vorblende geht der Abbruch nicht.
+- **Port** (`src/acm_play.c`): `acm_one_frame()` ist der gemeinsame Bildschritt, `acm_skip_to_end()` der Durchlauf. Tasten: Enter, Escape, am Pad Start/Back. `pause_menu_swallow_start()` verhindert, dass derselbe Druck das Pausenmenü öffnet.
+- **Abblende:** 15 Bilder vor Schluss blendet das ROM nach Schwarz (0x8c04b968); das fehlte. Schalter: `HH_ACM_ENDFADE_OLD=1` = alt.
+- **Sonde:** `HH_ACM_SKIP_AT=<Szenenbild>`.
+- **Gemessen:** Sewers, Abbruch bei Bild 60: alle 1100 Ereignisse, das Skript läuft danach weiter. Escape über `HH_KEYS`: Abbruch, kein Pausenmenü. E2_HQ_CUT01 (erzwungen): Abbruch läuft durch.
+- **Offen:** API[612] (`FUN_8c0c333a`, LAB_REDFIGHT) hat im ROM eigene Haken, dort bricht Start nicht ab; der Port spielt diese Folge noch nicht.
+
+## (1721) Sewers: Wachen liefen nach der Szene auf der Stelle, der dritte Gegner klemmte an der Wand
+
+Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus der Szene, der dritte kommt von hinten; die Patrouille stimmt nicht.
+
+- **Patrouille:** `FUN_8c04ad62` merkt sich beim Betreten gegner+0x5c (12 Byte, 0x8c04af2e) und gibt es beim Verlassen an `FUN_8c058cfc`: Die Wache steht nach der Szene wieder, wo sie VORHER stand, und sucht den nächsten Wegpunkt. Der Port ließ sie auf der Szenenmarke, in Berührung mit ihrer Umgebung; von dort nimmt der Sweep nur Schritte an, die frei enden.
+  - **Korrektur zu (810)/(1553):** „wo die Szene sie ließ“ war falsch.
+  - Schalter: `HH_ACM_ENEMY_STAY=1` = alt.
+- **Dritter Gegner:** Die Reserve von Raum 41 kommt bei Alarm 2 nach 3 s. Sie blieb am Einstieg stehen: Die Skripthöhe ist die HÜFTE, der Port setzte die Füße dorthin. Im Fallen rutschte sie über eine Mauerkante und stand unten 36 vor der Wand (Kugelradius 40). Jetzt gleich auf dem Boden (`asb_ground_height_dc`), Wegknoten und Gier neu. Schalter: `HH_RESPAWN_DROP=1` = alt.
+- **Gemessen:** beide Wachen gehen ihre Strecken nach ausgespielter und nach abgebrochener Szene. Bei Alarm rennt Gegner 2 von (−2408, 27304) zu Jack und sucht danach mit. Regression 11/15/27: err=0.
+- **Offen:** Werden beide Wachen ohne Alarm getötet, gilt der Raum als geräumt und der dritte kommt nicht. So steht es in `FUN_8c06f084`; Vergleich mit dem Original fehlt.

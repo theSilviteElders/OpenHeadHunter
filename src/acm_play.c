@@ -14,6 +14,10 @@
 #include "asb_fire.h"
 #include "screen_fade.h"
 #include "root_motion.h"
+#include "ui_text.h"
+#include "pause_menu.h"
+#include "game_state.h"
+#include <SDL2/SDL.h>
 
 #include "sh4math.h"
 #include <math.h>
@@ -124,6 +128,15 @@ int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
 }
 
 
+/* (1721) FUN_8c04ad62: entering copies enemy+0x5c (his place, 12 bytes,
+ * 0x8c04af2e..3a) to track+0x7c; leaving hands it to FUN_8c058cfc
+ * (0x8c04af5a..70) -- the enemy is put back where he stood BEFORE the scene
+ * and looks for his nearest path node.  The port left him on his mark: the two
+ * Sewers guards stayed 77 apart at a wall and walked on the spot.
+ * HH_ACM_ENEMY_STAY=1 = old. */
+static float g_enemy_home[ACM_MAX_TRACKS][3];
+static int   g_enemy_home_set[ACM_MAX_TRACKS];
+
 /* (810) Gegner-Akteure fuer die Dauer der Szene anhalten (enemy_freeze.h). */
 static void acm_hold_enemies(const AcmScene *sc, int on)
 {
@@ -133,6 +146,20 @@ static void acm_hold_enemies(const AcmScene *sc, int on)
         const AcmTrack *tr = &sc->tracks[t];
         if (tr->kind != ACM_CTCH || tr->f[0] != ACM_ACTOR_ENEMY || tr->port_slot < 0) continue;
         enemy_scene_hold(tr->port_slot, on);
+        if (t < ACM_MAX_TRACKS) {                          /* (1721) */
+            static int stay = -1;
+            if (stay < 0) { const char *e = getenv("HH_ACM_ENEMY_STAY"); stay = (e && e[0] == '1'); }
+            GameObject *o = objman_get_global() ? objman_get(objman_get_global(), tr->port_slot) : NULL;
+            if (on) {
+                g_enemy_home_set[t] = (o != NULL);
+                if (o) memcpy(g_enemy_home[t], o->pos, sizeof(g_enemy_home[t]));
+            } else if (o && g_enemy_home_set[t] && !stay) {
+                asb_enemy_place(tr->port_slot, g_enemy_home[t]);
+                fprintf(stderr, "[acm] Gegner-Akteur Spur %d zurueck an seinen Platz (%.0f, %.0f, %.0f)\n",
+                        t, o->pos[0], o->pos[1], o->pos[2]);
+            }
+            if (!on) g_enemy_home_set[t] = 0;
+        }
         n++;
     }
     if (n) fprintf(stderr, "[acm] %d Gegner-Akteur%s %s\n", n, n == 1 ? "" : "e",
@@ -698,8 +725,80 @@ static void acm_root_motion(void)
     }
 }
 
+/* One 30 Hz frame of the scene, FUN_8c04b51a: beat, counter, tracks.
+ * 0 = a handler ended the scene. */
+static int acm_one_frame(void)
+{
+    /* (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild
+     * FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1
+     * (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den
+     * FUN_8c04b1bc auf 0 setzt. Die Skripte vergleichen arg0 mit dem
+     * Griff aus API[430] und arg1 mit einer Bildnummer -- LEILA_OFFICE
+     * blendet bei Bild 0 die Objekte 8 und 7 aus. Darum vor dem
+     * Hochzaehlen: das erste Ereignis traegt Bild 0. */
+    static int beat_off = -1;   /* HH_CUTSCENE_BEAT_OFF=1: der Kontrollarm */
+    if (beat_off < 0) beat_off = (getenv("HH_CUTSCENE_BEAT_OFF") && getenv("HH_CUTSCENE_BEAT_OFF")[0] == '1');
+    if (!beat_off) {
+        asb_event_to_level_script(0x14, (uint32_t)g_handle, (uint32_t)g_frame);
+        asb_script_t *lg = asb_cue_target_script();
+        if (lg) asb_script_fire(lg, 0x14, (uint32_t)g_handle, (uint32_t)g_frame);
+        if (!g_scene) return 0;   /* ein Handler kann die Szene beenden */
+    }
+    g_frame++;
+    acm_play_step();
+    /* (1720) 0x8c04b968..0x8c04b988: counter + 15 == length and szene[0xb] == 0
+     * (always, see (861)) -> FUN_8c070114(0, 1, 0xf), the fade to black.
+     * HH_ACM_ENDFADE_OLD=1 = old (none). */
+    static int ef_old = -1;
+    if (ef_old < 0) { const char *e = getenv("HH_ACM_ENDFADE_OLD"); ef_old = (e && e[0] == '1'); }
+    if (!ef_old && g_frame + 15 == (int)g_scene->length_frames) screen_fade_start(0u, 0xf, 1);
+    return 1;
+}
+
+/* (1720) virtual key 6 = START. Called every frame, also without a scene, so
+ * a key still held from a skipped film does not skip the scene after it. */
+static int acm_abort_pressed(void)
+{
+    static int prev = 0;
+    int now = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER]
+           || g_input.keys[SDL_SCANCODE_ESCAPE]
+           || (g_input.gp_buttons & ((1u << SDL_CONTROLLER_BUTTON_START) | (1u << SDL_CONTROLLER_BUTTON_BACK)));
+    int edge = now && !prev;
+    prev = now;
+    /* HH_ACM_SKIP_AT=<scene frame>: the key from the outside */
+    static int at = -2;
+    if (at == -2) { const char *e = getenv("HH_ACM_SKIP_AT"); at = e ? atoi(e) : -1; }
+    if (at >= 0 && g_scene && g_pre <= 0 && g_frame >= at) edge = 1;
+    return edge;
+}
+
+/* (1720) FUN_8c04bb68 after the key: subtitles off (FUN_8c0e3fb8), then every
+ * remaining frame at once -- each actor's object tick (FUN_8c0f1d84) and the
+ * track step, so all beats (event 0x14) still reach the scripts and actors end
+ * up where the scene leaves them. */
+static void acm_skip_to_end(void)
+{
+    int from = g_frame;
+    ui_text_stop_subtitle_track();
+    while (g_frame < (int)g_scene->length_frames) {
+        ObjectManager *mgr = objman_get_global();
+        for (int ti = 0; mgr && ti < g_scene->tracks_open; ti++) {
+            const AcmTrack *t = &g_scene->tracks[ti];
+            GameObject *o = (t->kind == ACM_CTCH && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
+            if (o) obj_update_anim(o, 1.0f / ACM_PLAY_FPS);
+        }
+        acm_root_motion();
+        if (!acm_one_frame()) return;
+    }
+    acm_root_motion();
+    fprintf(stderr, "[acm] abgebrochen bei Bild %d, Rest bis %d durchgelaufen (FUN_8c04bb68)\n", from, g_frame);
+    pause_menu_swallow_start();
+    acm_play_stop();
+}
+
 void acm_play_tick(float dt)
 {
+    int abort_key = acm_abort_pressed();
     if (!g_scene) { acm_force_once(); return; }
     acm_root_motion();                                     /* (1105) */
     if (dt < 0.0f || dt > 1.0f) dt = 1.0f / ACM_PLAY_FPS;   /* Sprung nach einem Ladevorgang */
@@ -712,28 +811,13 @@ void acm_play_tick(float dt)
         acm_begin();
         return;
     }
+    if (abort_key) { acm_skip_to_end(); return; }
     g_acc += dt;
     const float step = 1.0f / ACM_PLAY_FPS;
     int guard = 0;
     while (g_acc >= step && guard++ < 64) {
         g_acc -= step;
-        /* (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild
-         * FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1
-         * (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den
-         * FUN_8c04b1bc auf 0 setzt. Die Skripte vergleichen arg0 mit dem
-         * Griff aus API[430] und arg1 mit einer Bildnummer -- LEILA_OFFICE
-         * blendet bei Bild 0 die Objekte 8 und 7 aus. Darum vor dem
-         * Hochzaehlen: das erste Ereignis traegt Bild 0. */
-        static int beat_off = -1;   /* HH_CUTSCENE_BEAT_OFF=1: der Kontrollarm */
-        if (beat_off < 0) beat_off = (getenv("HH_CUTSCENE_BEAT_OFF") && getenv("HH_CUTSCENE_BEAT_OFF")[0] == '1');
-        if (!beat_off) {
-            asb_event_to_level_script(0x14, (uint32_t)g_handle, (uint32_t)g_frame);
-            asb_script_t *lg = asb_cue_target_script();
-            if (lg) asb_script_fire(lg, 0x14, (uint32_t)g_handle, (uint32_t)g_frame);
-            if (!g_scene) return;   /* ein Handler kann die Szene beenden */
-        }
-        g_frame++;
-        acm_play_step();
+        if (!acm_one_frame()) return;
         /* Die Kamera NACH dem Spurschritt stellen -- und damit auch nach
          * `level_frame_camera()`, das in derselben `scene_update()`-Runde
          * jedes Bild `CAMERA_FOLLOW` setzt. */

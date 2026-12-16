@@ -79332,3 +79332,10 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Umfang (ganzer Bestand gezählt):** 22 von 54454 SLEN-Blöcken liegen darüber, u. a. GOGGLES 448, REDWOOD 430, GLADIATOR 365, RAMIREZ_SITTING 355, ADAM1–3, H_BLACKGUARDIAN, dazu E3_BANK, E3_MALL_SEWER_B, E4_LAB_BOSSROOM und weitere Level. Jetzt 512.
 - **Zweite Grenze:** `AOB_MAX_SURFACES` war 64. FX_LAB_CONSOLE hat 90 Flächen, DSO_HQ2_WINDOW_EXPLOSION_01 82, FX_MALLSTORE_GLASSBREAK 75, FX_BIG_GLASSBREAK 72, POLICECARS 67. Jetzt 96.
 - **Geprüft:** Adam1 vorher/nachher im Bild, Löcher weg; Regression 11/15/27. Die übrigen Modelle sind gezählt, aber nicht einzeln angesehen.
+
+## (1731) API[151] ist ein Winkel, kein Überblendmaß
+
+- **ROM:** FUN_8c0339e4 stellt die Kamera von Platz 8 hinter die Figur, gedreht um den übergebenen Winkel in Grad. Der Bestand übergibt 0, 90, −90 und 180. API[150] setzt dazu Abstand und Höhe, keinen Weltpunkt.
+- **Entfernt:** die zweite Hälfte von `api_151`, die den Blickpunkt mit dem Winkel als Faktor auf das (als Punkt gelesene) Band zog, samt `g_cam_track_*` und dem Schreiber in der Gegenstandssequenz.
+- **Gemessen:** S52_BOMB_SEWER_1/2/3 (Index 30/73/74), alt gegen neu: vier Bilder je Level, gleich bis auf Abweichungen in der Größe der FPS-Anzeige. Also Bereinigung ohne sichtbare Wirkung in diesen Leveln.
+- **Offen, dabei gesehen:** S52_BOMB_SEWER_1 zeigt beim Start rechts eine einfarbig grüne Fläche (Nebelfarbe?) neben der Wand, alt wie neu. Ursache nicht untersucht.

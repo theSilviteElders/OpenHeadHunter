@@ -665,17 +665,6 @@ void asb_show_message_box_blocking(struct asb_script *s,
 }
 
 /* ------------------------------------------------------------------ */
-/* Camera auto-tracking target (API[150] sets, API[151] blends)        */
-/* ------------------------------------------------------------------ */
-
-/* Mirrors the DC's DAT_8c14885c/_860/_864 global trio: API[150] stashes a
- * world-space point here, API[151] eases the active camera's look-at target
- * toward it. Kept separate from Camera itself because it is script state,
- * not camera state -- it outlives any particular camera. */
-static float g_cam_track_target[3] = { 0.0f, 0.0f, 0.0f };
-static int   g_cam_track_valid     = 0;
-
-/* ------------------------------------------------------------------ */
 /* Resource / ammo inventory (API[309]-[313], [615])                   */
 /* ------------------------------------------------------------------ */
 
@@ -8661,20 +8650,15 @@ static void api_150(asb_script_t *s)   /* [150] set_camera_track_target (tentati
      * 2026-07-25: IMPLEMENTED, and the previous "No such camera-tracking
      * system exists on this port" note is retracted -- the port's Camera
      * has always had a look-at `target[]` for API[151] to ease toward.
-     * Pop order is z, y, x, the LIFO convention every other multi-float
-     * API in this file follows. The point is only stashed here; API[151]
-     * is what actually moves the camera, exactly as on the DC. */
+     * (1731) Retracted too: it is no point but the band (near, far, height)
+     * of the chase camera.  Pop order is z, y, x. */
     float z = asb_pop_float(s);
     float y = asb_pop_float(s);
     float x = asb_pop_float(s);
-    g_cam_track_target[0] = x;
-    g_cam_track_target[1] = y;
-    g_cam_track_target[2] = z;
-    g_cam_track_valid     = 1;
     camera_script_set_band(x, y, z);          /* (709) the mode-13 band: [a, b] and height c */
 }
 
-static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (tentative) — FUN_8c023b18 -> FUN_8c0339e4 */
+static void api_151(asb_script_t *s)   /* [151] camera_behind_hero(angle_deg) — FUN_8c023b18 -> FUN_8c0339e4 */
 {
     /* DC: pops 1 float (rate), scales it by a fixed constant
      * (`DAT_8c023b44`), and forwards it plus a fixed global object
@@ -8695,32 +8679,14 @@ static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (te
      * FUN_8c0339e4. No such camera-tracking system exists on this port,
      * so pop the value (previous stub popped nothing — same bug class
      * as API[397] etc.). */
-    /* 2026-07-25: IMPLEMENTED as the blend half of the pair. The DC
-     * smooths its camera's +0x118/+0x11c toward the target API[150]
-     * stashed; this port's Camera is a plain look-at, so the equivalent
-     * is to ease `target[]` toward the stashed point.
-     *
-     * The DC scales the popped rate by a fixed constant (DAT_8c023b44)
-     * that was not read out, and its blend is magnitude-threshold-gated
-     * across two branches that were not decoded. So the rate is used
-     * directly as a per-call blend factor, clamped to [0,1] -- the same
-     * shape of easing, not a claim to reproduce the DC's exact curve.
-     * Does nothing until API[150] has actually set a target, so a stray
-     * call cannot drag the camera to the origin. */
-    float rate = asb_pop_float(s);
-    {   /* (709) FUN_8c0339e4: slot 8's anchor b behind the hero at this angle (degrees) */
-        GameObject *pl = asb_resolve_obj(g_asb_player_slot);
-        if (pl) camera_script_init_behind(rate * 0.01745329f, pl->pos, pl->rot[1]);
-    }
-
-    if (!g_cam_track_valid) return;
-    Camera *cam = camera_get_active();
-    if (!cam) return;
-
-    if (rate < 0.0f) rate = 0.0f;
-    if (rate > 1.0f) rate = 1.0f;
-    for (int i = 0; i < 3; i++)
-        cam->target[i] += (g_cam_track_target[i] - cam->target[i]) * rate;
+    /* (1731) The popped float is an ANGLE in degrees (corpus: 0, 90, -90,
+     * 180), not a rate: FUN_8c0339e4 puts slot 8's camera behind the hero,
+     * turned by it, at the band API[150] stored.  The "ease target[] toward
+     * the API[150] point" half that stood here read band (near, far, height)
+     * as a world point and the angle as a blend factor; it is gone. */
+    float deg = asb_pop_float(s);
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);   /* (709) */
+    if (pl) camera_script_init_behind(deg * 0.01745329f, pl->pos, pl->rot[1]);
 }
 
 static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground_shadow_quad */
@@ -21555,18 +21521,6 @@ static void asb_focus_step_frame(void)
     }
     if (g_focus_frame != ASB_FOCUS_ITEM_FRAME) return;
 
-    int h = agd_item_object_handle(idx);
-    GameObject *o = asb_resolve_obj(h);
-    if (!o) {
-        int ps = asb_get_player_slot();
-        if (ps >= 0) o = asb_resolve_obj(ps);
-    }
-    if (o) {
-        g_cam_track_target[0] = o->pos[0];
-        g_cam_track_target[1] = o->pos[1];
-        g_cam_track_target[2] = o->pos[2];
-        g_cam_track_valid     = 1;
-    }
     /* 0x8c0a742a..0x8c0a7458, the line this port was missing entirely: the
      * step reads the AGD ITEM record `idx` names and GRANTS it. That is what
      * a mode-15 focus sequence is for -- it is the "you found X" beat, and

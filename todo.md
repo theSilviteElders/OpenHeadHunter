@@ -79558,3 +79558,5 @@ Nachtrag zu (1711)/(1712). FUN_8c065d74 sucht den Emitter der Pistole (`ai+0x18c
 ## Angelas Level: Kathedrale (60), Keller (69) und F3 (78)
 
 Alle drei laden mit Angela, Modell, Musik und Karte stimmen; in F3 Gefecht mit Treffern geprüft. Die Kathedrale braucht neben 96:68 auch 112:71, sonst schickt ihr Skript sofort in den Korridor weiter (siehe 1737).
+
+**Ausgänge mit Angela ausgelöst** (`HH_DOOR_USE_TEST`, `HH_USE_TEST`): Kathedrale → Zweibergs Büro (Türen 0 und 1), F3 → Treppenhaus (1) und F2 (3), Keller → Dom (Tür 2, erst nach der Sicherheitskonsole, Flagge 96/76) und → Foyer (Aufzugknopf). Die Konsole läuft bis zum Ende durch: Text, Knopf, Szene `Lab_cut05`, Laser aus. Im Foyer übernimmt laut Skript wieder Jack. **Nicht geprüft:** F3 Tür 2 (braucht „Chemikalie Alpha“) und der zusammenhängende Weg von Hand.

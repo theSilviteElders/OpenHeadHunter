@@ -8,8 +8,13 @@
 #include <string.h>
 #include <strings.h>
 
+#include "act_loader.h"
 #include "adam2_weapons.h"
+#include "asb_vm.h"
 #include "dc_rng.h"
+#include "hero_body.h"
+#include "hero_target.h"
+#include "hero_weapon.h"
 #include "hud_gauge.h"
 #include "object.h"
 #include "player_hp.h"
@@ -29,6 +34,8 @@ int   asb_ai_ticks(void);
 void  asb_emitter_start_first(int handle);
 int   asb_emitter_first_state(int handle);
 void  asb_target_set_enabled(int owner, int on);
+float asb_target_height(int owner);
+int   asb_get_player_slot(void);
 void  asb_trigger_activate(int id);
 void  asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);
 
@@ -63,6 +70,48 @@ void a1p_voice(int slot, int n, const float at[3])
     if (P.voice[slot] >= 0 && pos_audio_emitter_playing(P.voice[slot])) return;
     snprintf(name, sizeof name, "Enemies\\Adam\\%s", k[n]);
     P.voice[slot] = pos_audio_emitter_start(name, at[0], at[1], at[2], 100000.0f, 100000.0f, 1.0f, 0, 1);
+}
+
+/* (1756) 0x8c01a236..0x8c01a2f0: from the muzzle (ctx+0x1b4/+0x1c8) to Adam at
+ * his target height, mode 2, mask 0x400; anything hit but Adam = hidden. */
+static int adam_hidden(GameObject *hero, GameObject *o)
+{
+    float M[12], a[3], b[3], t, n[3]; ActHit h;
+    if (!hero || !hero_weapon_muzzle(hero, M)) return 0;
+    a[0] = M[3]; a[1] = M[7]; a[2] = M[11];
+    b[0] = o->pos[0]; b[2] = o->pos[2];
+    b[1] = hero_target_base_y(o, 1) + asb_target_height(asb_enemy_object_handle(P.enemy));
+    int tree = asb_dec_query_segment_rom(a, b, 2, 0x400u, &h);
+    int hull = !tree && dyn_hull_hit_mask(o, a, b, 0x400u, &t, n);
+    static int tr = -1;
+    if (tr < 0) { const char *v = getenv("HH_A1P_TRACE"); tr = v ? atoi(v) : 0; }
+    if (tr >= 2) fprintf(stderr, "[adam1] Bild %u Sicht (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f): %s %.0f\n", (unsigned)kmyGetFrameCount(),
+                         a[0], a[1], a[2], b[0], b[1], b[2], tree ? "Wand" : hull ? "Objekt" : "frei",
+                         tree ? hypotf(h.point[0] - a[0], h.point[2] - a[2]) : hull ? t : 0.0f);
+    return tree || hull;
+}
+
+/* 0x8c01a2f2..0x8c01a442: the pipe nearest to Adam, or, when he is hidden,
+ * the one nearest to the hero among those in front of him.  None = pipe 0. */
+static int pipe_choice(GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_A1P_CHOICE_OLD"); old = (v && v[0] == '1'); }
+    GameObject *hero = old ? NULL : obj_of(asb_get_player_slot());
+    int hidden = adam_hidden(hero, o), best = 0;
+    const GameObject *from = hidden ? hero : o;
+    float bd = 1e7f;
+    for (int k = 0; k < 4; k++) {
+        GameObject *q = obj_of(P.pipe[k]);
+        if (!q) continue;
+        float dx = q->pos[0] - from->pos[0], dz = q->pos[2] - from->pos[2];
+        if (hidden && !(-sinf(hero->rot[1]) * dx - cosf(hero->rot[1]) * dz > 0.0f)) continue;
+        float d = hypotf(dx, dz);
+        if (d < bd) { bd = d; best = k; }
+    }
+    if (best != P.near_ && getenv("HH_A1P_TRACE"))
+        fprintf(stderr, "[adam1] Bild %u: Rohr %d anvisierbar (Adam %s, %.0f weit)\n", (unsigned)kmyGetFrameCount(), best, hidden ? "verdeckt" : "frei", bd);
+    return best;
 }
 
 static void gas_voice(void)
@@ -160,13 +209,7 @@ void a1p_tick(void)
         if (--P.timer < 0) {
             P.timer = 6;
             if (--P.shots < 0) P.shots = 0;
-            int best = 0; float bd = 1e30f;
-            for (int k = 0; k < 4; k++) {
-                GameObject *q = obj_of(P.pipe[k]);
-                if (!q) continue;
-                float d = hypotf(q->pos[0] - o->pos[0], q->pos[2] - o->pos[2]);
-                if (d < bd) { bd = d; best = k; }
-            }
+            int best = pipe_choice(o);
             if (best != P.near_) {
                 asb_target_set_enabled(P.pipe[best], 1);
                 if (P.near_ >= 0) asb_target_set_enabled(P.pipe[P.near_], 0);

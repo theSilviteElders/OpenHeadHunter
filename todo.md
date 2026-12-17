@@ -79299,7 +79299,7 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Gemessen:** Zone 17 → Film 76–79 → Kampf → 7500 bis 0 HP im Gas → Tod → Ereignis 0x1e. Ventile und Rohrschüsse kamen dabei aus der Probe `HH_A1P_GAS=<Bild>`, nicht aus echtem Benutzen und Schießen.
 - **Hänger behoben:** endete ein Bossziel im ersten Takt, übernahm das nächste dessen Zustand und blieb stehen. Jetzt `asb_boss_goal_begins()`, auch für Adam2 und Adam3.
 - **Testfalle:** `HH_FORCE_IN_PLAY=4` lässt Adam1 unsichtbar kämpfen, weil ihn das Skript bis zum Film versteckt (API[21]). Echt auslösen: `HH_CONDFLAG="96:68" HH_HERO_GOTO="100:-17760:-10217:160:180"`, Disc 2, Index 59.
-- **Offen:** der Schritt auf die Figur zu während des Hiebs (ai+0x314); das Rohr nächst der FIGUR, wenn eine Wand Adam verdeckt; kleine weiße Dreiecke auf Adams Oberkörper (Bild nach dem Tod), Ursache ungeklärt.
+- **Offen:** der Schritt auf die Figur zu während des Hiebs (ai+0x314)(gebaut in (1734)); das Rohr nächst der FIGUR, wenn eine Wand Adam verdeckt (gebaut in (1756)); kleine weiße Dreiecke auf Adams Oberkörper (Bild nach dem Tod), Ursache ungeklärt.
 
 ## (1727) API[254]/[255] versetzen die Spielfigur, nicht die Untertitel
 
@@ -79584,3 +79584,9 @@ Alle drei laden mit Angela, Modell, Musik und Karte stimmen; in F3 Gefecht mit T
 Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb und das berichtigte Stolperfenster.
 
 **Berichtigung zu F3 (78):** Tür 2 ist ein Schrank, der die „Chemikalie Alpha“ **enthält**; er braucht sie nicht. `HH_DOOR_USE_TEST=2:900`: Nahansicht, Flasche verschwindet, Gegenstand und Dokument landen im Inventar.
+
+## (1756) Adam1: welches Gasrohr anvisierbar ist, wenn eine Wand ihn verdeckt (FUN_8c01a0fa)
+
+- **ROM** (0x8c01a236..0x8c01a442): Alle 7 Takte ein Strahl von der Waffenmündung zu Adam auf seiner Zielhöhe, Modus 2, Maske 0x400. Trifft er etwas anderes als Adam, gilt das Rohr, das der **Figur** am nächsten ist und vor ihr liegt. Liegt keines vor ihr, bleibt es bei Rohr 0. Sonst gilt das Rohr, das Adam am nächsten ist.
+- **Port:** `pipe_choice()` in `src/adam1_pipes.c`. `HH_A1P_CHOICE_OLD=1` = alt, `HH_A1P_TRACE=1|2` druckt Wahl und Sichtstrahl.
+- **Gemessen** (Bossraum, Index 59, Angela): 1110 Prüfungen, 50 verdeckt, alle durch Wände. Echtes Anschießen von Hand nicht geprüft.

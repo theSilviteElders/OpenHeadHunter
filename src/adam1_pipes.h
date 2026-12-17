@@ -20,8 +20,8 @@
  * Jack can lock on to; while the remembered pipe still has particles he loses
  * 20 HP a tick (10 in the gas) of 7500, at 0 message 8 and the wounded walk.
  * His DIE clip at frame 0x80 sends event 0x1e to the level script.
- * PORT: if a wall hides Adam from Jack the ROM takes the pipe nearest to JACK
- * in front of him; here always the one nearest to Adam. */
+ * (1756) If something hides Adam from the hero's muzzle, the pipe nearest to
+ * the HERO among those in front of the hero. */
 #ifndef HH_ADAM1_PIPES_H
 #define HH_ADAM1_PIPES_H
 

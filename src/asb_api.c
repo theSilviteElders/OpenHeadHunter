@@ -26865,6 +26865,7 @@ int  asb_emitter_first_state(int handle)
     if (!o || !o->aob_model || o->aob_model->emitter_count < 1 || asb_emitter_slot(handle, 0) < 0) return 0;
     return particle_fx_emitting(o, &o->aob_model->emitters[0]) ? 2 : 1;
 }
+float asb_target_height(int owner) { AsbTargetRecord *r = asb_target_find(owner); return r ? r->range : 0.0f; }   /* (1756) rec+0x14 */
 void asb_target_set_enabled(int owner, int on) { AsbTargetRecord *r = asb_target_find(owner); if (r) r->enabled = on; }
 
 static void asb_emitter_stop_index(int handle, int idx)

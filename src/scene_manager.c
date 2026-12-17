@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "acm_play.h"
 #include "redfight.h"
+#include "ship_puzzle.h"
 #include "follow_job.h"
 #include "pause_menu.h"
 #include "scene_manager.h"
@@ -151,6 +152,7 @@ static void scene_update_inner(float dt)
      * andere. Tut nichts, solange keine Szene laeuft. */
     acm_play_tick(dt);
     redfight_tick();                            /* (1740) */
+    ship_puzzle_tick(dt);                       /* (1745) */
     /* Positions-Folgeauftraege (API[40]/[41], todo.md 553) -- der DC
      * arbeitet sie in FUN_8c0a1340 je Bild ab. */
     follow_job_tick();

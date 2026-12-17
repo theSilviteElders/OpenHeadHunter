@@ -646,6 +646,7 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
 
     glBegin(GL_QUADS);
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (*p == '\n') { y += (float)f->cell_h * scale; cx = x; continue; }   /* (1745) FUN_8c0e8460, char 10 */
         if (*p == ' ') { cx += f->space_advance * scale; continue; }
         int slot = f->ascii_to_slot[*p];
         if (slot < 0) { cx += f->space_advance * scale; continue; }

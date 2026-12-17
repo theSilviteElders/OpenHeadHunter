@@ -85,6 +85,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "choice_menu.h"
 #include "player_death.h"
 #include "redfight.h"
+#include "ship_puzzle.h"
 #include "bankhack_ui.h"
 #include "keycard_vignette.h"
 #include "radio_screen.h"
@@ -554,6 +555,7 @@ static int asb_script_is_blocked(struct asb_script *s)
      * das Skript unabhaengig von einer laufenden Fokusfolge anhaelt. */
     if (interaction_mode_blocks(s)) return 1;
     if (redfight_blocks(s)) return 1;                       /* (1740) */
+    if (ship_puzzle_blocks(s)) return 1;                    /* (1745) */
     if (choice_menu_blocks(s)) return 1;                    /* (985) */
     if (bankhack_ui_blocks(s)) return 1;                    /* (988) */
     if (keycard_vignette_blocks(s)) return 1;               /* (997) */
@@ -26457,31 +26459,18 @@ static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70  run_modal_minigame
     if (!bankhack_ui_open(s)) asb_push_int(s, 0);
 }
 
-static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  launch_ship_puzzle -- was mislabeled "gadget_op" */
+static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  ship_puzzle_load() */
 {
-    /* Real body (FUN_8c0ab790) loads "Puzzle_Ship" resources (localized
-     * per DAT_8c152470, same language global as the other puzzle
-     * launchers) -- another confirmed member of the already-documented
-     * Phase 6 minigame family (Ship/ColorCode/Bankhack/Camera/Safe/...),
-     * not gadget logic. Nothing to do with the previously-investigated-
-     * and-declined FUN_8c0ab9a8 steering logic either (that's the ship
-     * puzzle's actual interactive gameplay, a level deeper than this
-     * launcher). FUN_8c0ab790 takes no popped ASB args and returns
-     * nothing -- the previous stub's push_int(0) had no basis in the
-     * decompile (the same kind of stack-imbalance guess already found
-     * and fixed for API[397]); corrected to a true no-op. */
-    (void)s;
+    (void)s;                /* (1745) FUN_8c0ab790, no operands, pushes nothing -- ship_puzzle.h */
+    ship_puzzle_load();
 }
 
-static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac  run_modal_minigame_sub_e (tentative) */
+static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac  ship_puzzle_play() -> solved, blocking */
 {
-    /* DC: takes no VM operand — the same mode-0xc modal-minigame
-     * sub-loop shape as API[398]/[404] (save current mode, switch to
-     * mode 0xc, register event 0x205, run until completion, restore
-     * mode), pushes 1 int result. Ground-truthed via FUN_8c027bac
-     * (todo.md's "Block 2 deep pass, batch 21" find). No modal-minigame
-     * subsystem exists on this port, so push a 0 sentinel (previous
-     * stub pushed nothing — same bug class as API[397] etc.). */
+    /* (1745) FUN_8c0abd4c: the chemicals puzzle of SXX_SHIP_MAIN_F2; 1 =
+     * solved, 0 = left.  The pushed 0 is overwritten when it ends. */
+    asb_ensure_ui_text();
+    if (ship_puzzle_start(s)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 0);
 }
 

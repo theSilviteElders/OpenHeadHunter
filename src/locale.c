@@ -139,6 +139,14 @@ int locale_load_from_memory(const char *data, int len, const char *name)
         memcpy(r->storage, data + start, (size_t)(end - start));
         r->storage[end - start] = '\0';
         if (quoted) {
+            /* (1745) FUN_8c07b3b8, the row-table reader: backslash + n is one
+             * newline character */
+            char *w = r->storage;
+            for (char *q = r->storage; *q; q++) {
+                if (q[0] == '\\' && q[1] == 'n') { *w++ = '\n'; q++; }
+                else *w++ = *q;
+            }
+            *w = '\0';
             split_record(r);
             r->key = r->fields[0];
         } else {

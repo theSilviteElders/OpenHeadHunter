@@ -79444,3 +79444,12 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Befund:** lange deutsche Zeilen liefen links und rechts aus dem Bild.
 - **ROM:** FUN_8c0e3dd8 setzt bei jedem Spurbeginn `Font_Big` (0x8c13f9e8). Der alte Kommentar nannte `Font_EstileSmall`, der Port nahm `FONT_ESTILE`.
 - **Gemessen:** die 58 Zeichen lange Zeile aus SCENE65 passt mit Rand. `HH_SUBTITLE_ESTILE=1` = alt.
+
+## (1745) SXX_SHIP_MAIN_F2: das Chemierätsel ist spielbar
+
+- **ROM:** API[399] lädt nur die Bilder. Gespielt wird mit API[400] (FUN_8c0abd4c, Bildhaken FUN_8c0abe50), das bisher immer 0 = „abgebrochen“ lieferte. Der Weg war damit versperrt: ohne Lösung kein Sprengstoff (Gegenstand 64) für Jacks Zelle.
+- **Regel:** fünfmal Alpha, Beta oder Gamma wählen. Rot, Grün und Blau mischen sich nach Anzahl. Gelöst, wenn die Anzahlen mit der Farbprobe übereinstimmen; die Reihenfolge ist egal. Sonst kommt eine neue Probe.
+- **Port:** neu `src/ship_puzzle.c`. Pfeile oder A/D, E oder Enter (Pad: A), Rücktaste (Pad: B) bricht ab. `HH_SHIP_PUZZLE=0` = alt, `HH_SHIP_PUZZLE_AUTO=win|lose` spielt selbst.
+- **Nebenfund:** Zeilenumbrüche (`\n`) in den Zeilentabellen (STRING_COLLECTION u. a.) wurden als „n“ gezeichnet. FUN_8c07b3b8 wandelt sie beim Lesen um, FUN_8c0e8460 setzt die nächste Zeile eine Zellhöhe tiefer.
+- **Gemessen (Disc 2, Index 76, `HH_CONDFLAG=96:68,134:42`, `HH_FIRE_EVENT=0x1e:1`):** gelöst -> Maschine und „Sprengstoff“ im Bild; zweimal falsch -> neue Probe, danach Abbruch -> 0. Regression 11/15/27 err=0. Das Einlegen der drei Chemikalien ist nicht im Lauf geprüft.
+- **Kein Portfehler:** über Angelas Anzeige steht „JACK WADE“. Nur API[443] schreibt den Namen, und alle 44 Aufrufe übergeben „Jack Wade“.

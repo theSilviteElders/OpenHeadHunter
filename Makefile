@@ -129,6 +129,7 @@ SRC_OBJS = \
     src/interaction_mode.o \
     src/choice_menu.o \
     src/redfight.o \
+    src/ship_puzzle.o \
     src/bankhack.o \
     src/bankhack_ui.o \
     src/keycard_vignette.o \

@@ -583,6 +583,14 @@ take:
     return best;
 }
 
+/* (1748) the first object on a segment, boxes and hulls -- the dynamic
+ * phase of a `_dec` query */
+int projectile_object_on_segment(const float a[3], const float b[3], float *t)
+{
+    float p[3];
+    return sweep_objects(a, b, 0.0f, -1, t, p);
+}
+
 /* (1085) THE IMPACT SOUNDS of FUN_8c0d8410.  Group 33 (G_8c240108,
  * filled at 0x8c0762de): 0 PunchGun, 1 PunchGun2, 2 ConcreteImpact1,
  * 3 MetalImpact1, 4 FleshImpact1, 5 GlassImpact1.  Each use has its own

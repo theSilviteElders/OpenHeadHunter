@@ -86,6 +86,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "player_death.h"
 #include "redfight.h"
 #include "deck_boss.h"
+#include "laser_gate.h"
 #include "ship_puzzle.h"
 #include "safe_puzzle.h"
 #include "bankhack_ui.h"
@@ -4706,6 +4707,7 @@ static int api34_loop_get(const void *obj, int clip)
     return 0;
 }
 
+void object_start_clip0(GameObject *obj, int variant_byte);
 static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_mode_2 -- was mislabeled "kill_object" */
 {
     /* CORRECTED 2026-07-31. This was `kill_object`, and it set
@@ -4736,8 +4738,12 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
     int variant_byte = asb_pop_int(s);  /* -> the selected clip record's +1 */
     int handle       = asb_pop_int(s);
     GameObject *obj  = asb_resolve_obj(handle);
-    (void)variant_byte;                 /* no per-clip sub-record on PC yet */
-    if (!obj) return;
+    if (obj) object_start_clip0(obj, variant_byte);
+}
+
+/* FUN_8c0ca764(obj, loop): API[34]'s body, also the laser gates' (1748) */
+void object_start_clip0(GameObject *obj, int variant_byte)
+{
     obj->dc_draw_mode = 2;
     api34_loop_set(obj, 0, variant_byte != 0);   /* (1199) */
     obj->anim_clip    = 0;              /* DC obj+0x1d8 = 0 */
@@ -4757,7 +4763,7 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
         {   const char *lo = getenv("HH_API34_LOOP_OLD");
             obj->anim_once = (lo && lo[0] == '1') ? 1 : (variant_byte ? 0 : 1); }
         if (getenv("HH_API37_TRACE"))
-            fprintf(stderr, "[asb] API[34]: Objekt %d '%s' spielt '%s' (Bild %u, %s)\n", handle, obj->name, clip,
+            fprintf(stderr, "[asb] API[34]: Objekt '%s' spielt '%s' (Bild %u, %s)\n", obj->name, clip,
                     (unsigned)kmyGetFrameCount(), obj->anim_once ? "einmal" : "Schleife");
         if (getenv("HH_POSE_ROOT_TRACE") && obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count) {
             float tot[3] = { 0, 0, 0 };
@@ -4781,7 +4787,7 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
             obj->anim_playing = 1;
             obj->anim_once    = variant_byte ? 0 : 1;
             if (getenv("HH_API37_TRACE"))
-                fprintf(stderr, "[asb] API[34]: Objekt %d '%s' spielt eigenen Clip 0 '%s' (%s)\n", handle, obj->name,
+                fprintf(stderr, "[asb] API[34]: Objekt '%s' spielt eigenen Clip 0 '%s' (%s)\n", obj->name,
                         obj->anim->clips[0].name, variant_byte ? "Schleife" : "einmal");
         }
     }
@@ -5421,24 +5427,15 @@ static void api_052(asb_script_t *s)   /* [ 52] scale_object_type_byte_field(typ
     asb_pop_int(s);
 }
 
-static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c  register_and_revive_object_triple (tentative) */
+static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c  register_laser_gate(beam, end_a, end_b) */
 {
-    /* DC: pops 3 ints (object handles), forwards to FUN_8c092ba0 — now
-     * traced: registers the 3 handles into a growable 0xc-byte-stride
-     * table, then calls `FUN_8c0ca764(handle, 1)` on each — which
-     * resets the confirmed death-state field (`handle+0x1e5`, this
-     * project's boss-encounter writeup ground truth) to `2` and zeroes
-     * 2 adjacent u16 fields (`+0x1d8`/`+0x1da`) — reads as "reset to
-     * alive/default combat state," i.e. a revive/reset primitive.
-     * Plausibly a squad-spawn-and-reset call for a group of 3 linked
-     * enemies. **0 real corpus call sites** — never invoked by any of
-     * the 297 scripts in this project's corpus, so this is dead/unused
-     * script surface, not something any real level actually triggers.
-     * Ground-truthed via FUN_8c02140c/FUN_8c092ba0/FUN_8c0ca764. No
-     * such registration/revive system exists on this port, so pop the
-     * 3 values (previous stub already did this correctly — label-only
-     * fix). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* (1748) FUN_8c092ba0 fills the table 0x8c247508 (beam, end A, end B),
+     * count 0x8c150e08, and starts clip 0 of all three, looping
+     * (FUN_8c0ca764(obj, 1)).  The reader is FUN_8c092916, see
+     * laser_gate.h.  The old text here ("revive triple", "0 corpus call
+     * sites") was wrong: nine calls in SXX_LAB_UGROUND (cd2). */
+    int b = asb_pop_int(s), a = asb_pop_int(s), beam = asb_pop_int(s);
+    laser_gate_add(beam, a, b);
 }
 
 static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_chain */
@@ -16630,6 +16627,7 @@ void asb_enemy_tick(void)
         while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
     }
     aquadome_fight_tick(asb_ai_ticks());   /* (1674) FUN_8c01c694 aus FUN_8c04d830 */
+    laser_gate_tick(asb_ai_ticks());       /* (1748) FUN_8c092916 */
     deck_boss_tick(asb_ai_ticks());        /* (1747) FUN_8c0b4306 */
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (pl) asb_player_death_tick(pl);
@@ -29476,6 +29474,24 @@ static void asb_path_edge(const char *name, const float a[3], const float b[3], 
                 enemy_nav_broken_count(path)); }
 }
 
+/* (1749) API[481]/[482]: the same by node -- FUN_8c01f4bc/FUN_8c01f530 take
+ * the node nearest one point, FUN_8c01eddc/FUN_8c01ef14 block every edge of
+ * it / clear every pair that names it. */
+static void asb_path_node(const char *name, const float p[3], int brk)
+{
+    const AgdFile *agd = level_agd_file();
+    const AgdPath *path = NULL;
+    if (agd && name)
+        for (int k = 0; k < agd->path_count; k++)
+            if (agd->paths[k].name && strcasecmp(agd->paths[k].name, name) == 0) { path = &agd->paths[k]; break; }
+    int n = path ? enemy_nav_nearest(path, p) : -1;
+    if (n >= 0) { if (brk) enemy_nav_break_node(path, n); else enemy_nav_repair_node(path, n); }
+    static int shown = 0;
+    if (shown < 24) { shown++;
+        fprintf(stderr, "[asb] %s_path_node '%s' %d (%.0f, %.0f, %.0f) -> %d broken\n", brk ? "break" : "repair",
+                name ? name : "(null)", n, p[0], p[1], p[2], path ? enemy_nav_broken_count(path) : 0); }
+}
+
 static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(name, ax,ay,az, bx,by,bz) */
 {
     /* CORRECTED 2026-08-07 — was "resolve_nearest_path_segment", read as
@@ -29603,9 +29619,10 @@ static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  break_path_node */
      * The corpus settles it: the ONLY caller is DSO_LAB_CONSOLE.ASB (the
      * Adam boss console) and the only string in that file is
      * "Adam2Path" — a path name, in an arena that opens up in stages.
-     * Not modeled on this port; pop the 4 values to stay balanced. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_ref(s);
+     * (1749) BUILT: asb_path_node(). */
+    float p[3];
+    p[2] = asb_pop_float(s); p[1] = asb_pop_float(s); p[0] = asb_pop_float(s);
+    asb_path_node(asb_pop_str(s), p, 1);
 }
 
 static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  repair_path_node */
@@ -29614,9 +29631,10 @@ static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  repair_path_node *
      * API[481], but forwards to FUN_8c01f530 → FUN_8c01ef14, which
      * REMOVES every blocked-edge pair mentioning that node (matching in
      * either slot). It is the exact inverse of API[481], not a second
-     * decal variant. Not modeled on this port. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_ref(s);
+     * decal variant.  (1749) BUILT. */
+    float p[3];
+    p[2] = asb_pop_float(s); p[1] = asb_pop_float(s); p[0] = asb_pop_float(s);
+    asb_path_node(asb_pop_str(s), p, 0);
 }
 
 static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes — FUN_8c028c40 */

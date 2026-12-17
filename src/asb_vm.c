@@ -7,6 +7,7 @@
 #include "world_sensors.h"
 #include "redfight.h"
 #include "deck_boss.h"
+#include "laser_gate.h"
 #include "ship_puzzle.h"
 #include "safe_puzzle.h"
 #include "enemy_alert.h"
@@ -2945,6 +2946,7 @@ void asb_manager_clear(asb_manager_t *m)
     ship_puzzle_reset();          /* (1745) */
     safe_puzzle_reset();          /* (1746) */
     deck_boss_reset();            /* (1747) */
+    laser_gate_reset();           /* (1748) FUN_8c09290c */
     /* Die Typdatensaetze haengen an den Griffen aus API[49]/API[104], und
      * die werden beim Levelwechsel neu vergeben -- ein Schatten aus dem
      * vorigen Level gehoerte sonst zum falschen Modell. */

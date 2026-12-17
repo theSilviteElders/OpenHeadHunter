@@ -58,6 +58,8 @@ float enemy_nav_last_length(void);
 
 void enemy_nav_break_edge(const AgdPath *path, int a, int b);
 void enemy_nav_repair_edge(const AgdPath *path, int a, int b);
+void enemy_nav_break_node(const AgdPath *path, int n);    /* (1749) FUN_8c01eddc: every edge (n, neighbour), no check for doubles */
+void enemy_nav_repair_node(const AgdPath *path, int n);   /* FUN_8c01ef14: every pair that names n */
 int  enemy_nav_edge_broken(const AgdPath *path, int u, int v);
 int  enemy_nav_broken_count(const AgdPath *path);
 void enemy_nav_broken_reset(void);        /* with the level's .AGD */

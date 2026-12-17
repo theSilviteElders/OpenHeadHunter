@@ -267,4 +267,6 @@ void projectile_set_blast(int slot, float inner, float outer);
 typedef void (*ProjBlastFn)(int owner_slot, const float pos[3], float inner, float radius, float damage, int mask);
 void projectile_set_blast_callback(ProjBlastFn fn);
 
+int projectile_object_on_segment(const float a[3], const float b[3], float *t);   /* (1748) handle or -1 */
+
 #endif /* HH_PROJECTILE_H */

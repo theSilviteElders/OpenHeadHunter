@@ -79488,3 +79488,21 @@ Vorher standen Geschütz und Ramirez still, die Kamera war die gewöhnliche, und
 - Der Port feuert 190 Einheiten vor dem Geschütz los, das ROM am Geschütz selbst.
 - Die Feuerpause während Jacks Lockvogelwurf (`ctx+0x188`, Clip 77/78) ist nicht übertragen.
 - Ramirez hat keine Trefferquader, er wird über seine Kugel getroffen.
+
+## (1748) Laserschranken in `SXX_LAB_UGROUND`: `API[53]` (FUN_8c092ba0, Takt FUN_8c092916)
+
+Der alte Kommentar („Dreiergruppe wiederbeleben, 0 Aufrufstellen") war falsch. Die Tabelle `0x8c247508` hält je Schranke Strahl, Ende A und Ende B, das Kellerskript meldet neun davon an.
+
+**Gebaut** (`src/laser_gate.c`): Die Enden schwingen auf ihren eigenen Schleifenclips (FUN_8c0ca764). Je Takt geht ein Strahl von A nach B durch `_dec` und die Objekte. Trifft er zuerst Jack oder einen Gegner, gibt es 20 Schaden (Gegner 5) je Takt. Sichtbar ist der Strahl nur mit Nachtsichtbrille (`0x8c147b54`).
+
+**Geprüft** (Archiv 69): alle neun bewegen sich quer durch den Gang, Jack stirbt im Strahl nach fünf Takten, Bild im Nachtsichtmodus. **Nicht geprüft:** Aufsetzen der Brille im Spiel (das Bild erzwang die Sichtbarkeit), Gegner im Strahl.
+
+**Schalter:** `HH_LASERGATE=0` = alt, `=2` = immer sichtbar; `HH_LASERGATE_TRACE=1|2`.
+
+**Port-Abweichung:** Ist Jack tot, trifft der Strahl ihn nicht mehr; im ROM ist diese Schranke nicht gefunden.
+
+## (1749) `API[481]`/`[482]` sperren und öffnen Wegknoten: Adam 2 läuft um die Konsolen
+
+Wie 479/480 (771), aber für alle Kanten des nächsten Knotens (FUN_8c01eddc / FUN_8c01ef14). Einziger Aufrufer ist `DSO_LAB_CONSOLE.ASB` mit `Adam2Path` in `SXX_LAB_DOME_BOSS`.
+
+**Geprüft** (Archiv 63): drei Konsolen sperren die Knoten 22, 2 und 37 (12 Kanten), das Ereignis 0/1 gibt alle wieder frei. **Nicht geprüft:** Adam 2 auf einem Weg, der an einer Konsole vorbeiführt.

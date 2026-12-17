@@ -36085,6 +36085,7 @@ static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels *
      * multipliziert ihn mit der Blende des Kanals und mit dem Hauptregler.
      * music_fade.c fuehrt die drei anderen Faktoren. */
     music_fade_set_base(v607[0]);
+    music_alert_set_levels(v607[1], v607[2], v607[3]);   /* (1764) */
     int vol607 = music_fade_volume255();
     {
         static int shown = 0;

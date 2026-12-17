@@ -79672,3 +79672,21 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **Gemessen:** GAMEEND (Disc 2, Index 33): drei Bilder geprüft, gespeichert, Hauptmenü, Stand geladen, Jack steht im Labor. Über einen Levelwechsel gezählt: 24 s, 1 Gegner. Regression 11/15/27 err=0.
 - **Nicht geprüft:** Rattenzähler und Tempo im Lauf, die Sonderauszeichnung im Bild, der volle Abspann in Echtzeit gegen die Musik (rund 220 s), Vergleich mit dem laufenden Original.
 - Schalter: `HH_END_CREDITS=0` = alt, `HH_END_CREDITS_AT=<Zeile>`, `HH_END_CREDITS_START=<s>`.
+
+## (1764) Alarmmusik: Titelwechsel bei Alarmstufe 3, Halteton und Schlagzeug danach
+
+- **Vorher:** Die Levelmusik lief bei Alarm unverändert weiter. Die drei Alarmtitel lagen ungenutzt auf der Disc.
+- **`API[609](Name, a, b)`:** `a` = dieses Level hat Alarmmusik (0x8c24d7c8), `b` = Schleife (ADXT_SetLpFlg). Beide galten als „nicht belegt“. Über 30 Level setzen `a` = 1: HQ, Mall, Bank, Schiff, Labor.
+- **ROM** (FUN_8c09f72a, je Bild):
+  1. Alarmstufe 3: Levelmusik hält an, `AlertModeLongGML` oder `AlertModeShortGML` (je Level ausgelost) beginnt von vorn.
+  2. Stufe fällt auf 0/1: Titel blendet in 120 Takten aus, der Halteton `misc\stringnote` ein. Seine Tonhöhe folgt der Harmonie an dieser Stelle des Titels (Tabellen 0x8c15177c und 0x8c151754: Millisekunden → Cent).
+  3. 120 Takte Halteton allein.
+  4. `AlertModePercGML` setzt ein, der Halteton verklingt in 300 Takten, danach das Schlagzeug in 1020.
+  5. Die Levelmusik läuft an ihrer Stelle weiter und blendet in 60 Takten ein. Wartet ein Titel aus `API[611]`, kommt stattdessen dieser.
+  - Stufe 2 hält den Ablauf an und schneidet nur den Halteton ab.
+- **`API[607]`:** Die drei Werte, die der Port bisher verwarf, sind die Pegel von Alarmtitel, Schlagzeug und Halteton.
+- **Port:** `src/music.c` (`music_alert_tick`), zweite Quelle im Mischer (`a64SetAlertSource`).
+- **Gemessen** mit erzwungener Stufe: S27_HQ_1 („Long“, Halteton −100 Cent) und MALL_SEWER („Short“) laufen alle Zustände durch; in der mitgeschnittenen Tonspur kehrt die Levelmusik zurück, nichts übersteuert.
+- **Erschlossen, nicht belegt:** dass der Halteton in Schleife läuft. Das Feld wird im ROM dort nicht beschrieben, die Probe ist aber kürzer als ihre Einblendung.
+- **Nicht geprüft:** mit den Ohren gegen das Original. Der Vorgabepegel der Levelmusik ist im ROM 1/3 (0x8c09eed0), im Port 1; das zählt nur für Level ohne `API[607]`.
+- Schalter: `HH_ALERT_MUSIC=0` = alt, `HH_ALERT_MUSIC_TRACE=1`, `HH_ALERT_MUSIC_TEST=<von>:<bis>` (Takte mit Stufe 3).

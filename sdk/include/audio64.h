@@ -98,6 +98,9 @@ int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out
  * `a64SetMusicSource` benutzen -- das sperrt das Geraet. */
 typedef long (*A64MusicPull)(int16_t *out, long frames);
 void a64SetMusicSource(A64MusicPull pull);
+/* (1764) second stream, mixed at its own level (the alert music: its slots
+ * have levels of their own and must not follow the level music's fade). */
+void a64SetAlertSource(A64MusicPull pull);
 void a64SetMusicVolume(int vol255);
 int  a64GetMusicVolume(void);
 /* Wie viele Rahmen der Mischer seit dem Start aus der Musikquelle gezogen

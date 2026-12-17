@@ -2828,6 +2828,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * nicht jedes Bild gegen API[607] antritt. */
     if (music_fade_tick(s_logic_steps))
         a64SetMusicVolume(music_fade_volume255());
+    music_alert_tick(s_logic_steps, hud_radar_get_alert());   /* (1764) */
 
     /* (754) Die Bewegungsspuren aus API[216]/[217] -- auf der DC laeuft ihr
      * Takt aus FUN_8c0f1bd8 ueber das globale Objektfeld, also je Bild. */

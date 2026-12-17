@@ -104,6 +104,13 @@ static void begin_game_over(void)
             g_saved_mode, (double)GO_TIMEOUT, g_frames);
 }
 
+void player_death_game_over(void)
+{
+    if (g_state == ST_GAMEOVER || g_state == ST_LICENCE || g_state == ST_DONE) return;
+    kmySetPlayerInputSuppressed(1);
+    begin_game_over();
+}
+
 int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
 {
     /* HH_DIE_TEST=<frame>: kill the hero at that frame (headless check of

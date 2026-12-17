@@ -83,6 +83,8 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit);   /* (776) */
 #include "interaction_mode.h"
 #include "choice_menu.h"
+#include "player_death.h"
+#include "redfight.h"
 #include "bankhack_ui.h"
 #include "keycard_vignette.h"
 #include "radio_screen.h"
@@ -551,6 +553,7 @@ static int asb_script_is_blocked(struct asb_script *s)
      * interaction_mode.c. Vor den anderen Faellen, weil ein Modalzustand
      * das Skript unabhaengig von einer laufenden Fokusfolge anhaelt. */
     if (interaction_mode_blocks(s)) return 1;
+    if (redfight_blocks(s)) return 1;                       /* (1740) */
     if (choice_menu_blocks(s)) return 1;                    /* (985) */
     if (bankhack_ui_blocks(s)) return 1;                    /* (988) */
     if (keycard_vignette_blocks(s)) return 1;               /* (997) */
@@ -2170,6 +2173,8 @@ static void spawn_arrival_camera(const float pos[3], float yaw_rad, int slot)
                 pos[0], pos[1], pos[2], yaw_rad, slot);
 }
 
+static void checkpoint_entry_moved(const float pos[3], float yaw_rad);   /* (1743) */
+
 static void asb_apply_level_spawn(const asb_script_t *s)
 {
     char level[64];
@@ -2187,6 +2192,7 @@ static void asb_apply_level_spawn(const asb_script_t *s)
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (player) player->rot[1] = e->yaw_deg * 3.14159265f / 180.0f;
     { float p[3] = { e->x, e->y, e->z }; spawn_arrival_camera(p, e->yaw_deg * 3.14159265f / 180.0f, e->camera_slot); }
+    { float p[3] = { e->x, e->y, e->z }; checkpoint_entry_moved(p, e->yaw_deg * 3.14159265f / 180.0f); }
 }
 
 /* (646) The entry transform API[234] staged in the PREVIOUS level, applied
@@ -2204,6 +2210,7 @@ void asb_set_entry_transform(const float pos[3], float yaw_rad)
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (player) player->rot[1] = yaw_rad;
     asb_place_player_on_floor();
+    camera_script_cut(); camera_script_note_hero_yaw(yaw_rad);   /* (1743) */
     spawn_arrival_camera(pos, yaw_rad, g_entry_camera_slot);
     g_entry_camera_slot = -1;
 }
@@ -10396,6 +10403,7 @@ static uint32_t    g_ck_cond[ASB_COND_RECORDS][8];
 static signed char g_ck_numbered[ASB_NUMBERED_FLAGS];
 static float       g_ck_pos[3], g_ck_yaw;
 static int         g_ck_valid;
+static int         g_ck_cam = -1;          /* (1743) the entry record's camera slot, 0x8c248364 */
 static int         g_ck_refresh_pending;   /* (1520) */
 
 /* (1520) FUN_8c0954b4 takes the checkpoint AFTER the init handlers have run
@@ -10419,6 +10427,20 @@ void asb_checkpoint_refresh_on_start(void)
             inventory_slot_count());
 }
 
+/* (1743) The level script's own entrance (asb_apply_level_spawn) is put in
+ * after asb_checkpoint_save() ran, before the first event 7.  The DC takes the
+ * checkpoint only then (FUN_8c0954b4 -> FUN_8c0dc9a8), so its Continue knows
+ * the entrance; the port went back to the place from before it.
+ * HH_CK_ENTRY_OLD=1 = old. */
+static void checkpoint_entry_moved(const float pos[3], float yaw_rad)
+{
+    if (!g_ck_valid || !g_ck_refresh_pending || asb_cond_flag_get(0xbc, 0)) return;
+    if (getenv("HH_CK_ENTRY_OLD")) return;
+    g_ck_pos[0] = pos[0]; g_ck_pos[1] = pos[1]; g_ck_pos[2] = pos[2];
+    g_ck_yaw = yaw_rad;
+    g_ck_cam = camera_slot_get_active();
+}
+
 void asb_checkpoint_save(void)
 {
     if (asb_cond_flag_get(0xbc, 0)) {
@@ -10435,6 +10457,7 @@ void asb_checkpoint_save(void)
         g_ck_pos[0] = pl->pos[0]; g_ck_pos[1] = pl->pos[1]; g_ck_pos[2] = pl->pos[2];
     }
     g_ck_yaw = pl ? pl->rot[1] : 0.0f;
+    g_ck_cam = camera_slot_get_active();
     g_ck_valid = 1;
     g_ck_refresh_pending = 1;
     fprintf(stderr, "[checkpoint] saved: flags, %d items, entry (%.0f, %.0f, %.0f)\n",
@@ -10498,7 +10521,7 @@ int asb_checkpoint_restore(void)
             if (g_asb_manager->scripts[i]) { asb_script_cancel_scheduled(g_asb_manager->scripts[i]); timers++; }
     fprintf(stderr, "[checkpoint] %d doors re-initialised, %d items back in view, %d crates on their start cells, projectiles cleared, timers of %d scripts dropped\n",
             doors, items, crates, timers);
-    g_entry_camera_slot = -1;
+    g_entry_camera_slot = g_ck_cam;                  /* FUN_8c037520(0x8c248364) */
     asb_set_entry_transform(g_ck_pos, g_ck_yaw);
     {
         extern void asb_manager_request_level_start(asb_manager_t *m);
@@ -12614,8 +12637,9 @@ static void asb_enemy_blend_clip(GameObject *o, const char *path)
     for (int c = 0; c < o->anim->clip_count; c++)
         if (strcasecmp(o->anim->clips[c].name, want) == 0) { idx = c; break; }
     if (idx < 0) {
-        if (o->anim->clip_count >= 12 || aoa_append_clip_from_path(o->anim, path) != 0) { obj_play_anim(o, path, 0); return; }
-        idx = o->anim->clip_count - 1;
+        int before = o->anim->clip_count;
+        if (before >= 12 || aoa_append_clip_from_path(o->anim, path) != 0) { obj_play_anim(o, path, 0); return; }
+        idx = before;                        /* (1741) not the last: that is the other video mode's take */
     }
     if (idx == o->anim_clip) return;
     obj_blend_to_clip(o, idx);
@@ -19617,10 +19641,6 @@ static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8  set_input_context 
 /* The global game-mode register, DC DAT_8c14b61c. See game_mode.h for the
  * mode space and for the mode-13 deferral that is deliberately not modelled. */
 static int g_game_mode = 0;
-/* API[436] saves the pre-game-over mode here, mirroring DC `_DAT_8c238748`.
- * Nothing restores it yet -- the DC's restore path is part of the continue/
- * retry flow this port does not have. */
-static int g_game_over_saved_mode = 0;
 /* (855) HH_MODE_TRACE=1: jeder Moduswechsel mit Bildnummer. */
 void game_mode_set(int mode)
 {
@@ -27642,6 +27662,57 @@ static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  play_placeholder_c
     asb_placeholder_start(s, name, arg, limit, cancel, no_text);
 }
 
+/* (1740) the loader of API[430], also used by API[582] (FUN_8c049c4c) */
+int asb_acm_load(const char *name)
+{
+    if (!name || !*name) { return -1; }
+
+    for (int i = 0; i < g_acm_count; i++) {
+        if (strcasecmp(g_acm_names[i], name) == 0) { return i; }
+    }
+    if (g_acm_count >= ACM_REGISTRY_MAX) {
+        fprintf(stderr, "[asb] load_cutscene_acm: Registry voll (%d), '%s' verworfen\n",
+                ACM_REGISTRY_MAX, name);
+        return -1;
+    }
+
+    char want[256];
+    snprintf(want, sizeof(want), "%s.acm", name);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    int wlen = (int)strlen(want);
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
+    }
+    if (!found) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht im aktuellen AHF\n", want);
+        return -1;
+    }
+
+    char entry[256];
+    snprintf(entry, sizeof(entry), "%s", found);   /* der Zeiger zeigt in die Namenstabelle */
+    if (!game_ahf_find_entry(entry)) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht zu oeffnen\n", entry);
+        return -1;
+    }
+    int len = game_ahf_entry_size();
+    const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
+    AcmScene *sc = &g_acm_scenes[g_acm_count];
+    if (!data || len <= 0 || acm_parse(data, len, entry, sc) != 0) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht lesbar: %s\n", entry, acm_error());
+        return -1;
+    }
+    snprintf(g_acm_names[g_acm_count], sizeof(g_acm_names[0]), "%s", name);
+    int handle = g_acm_count++;
+    fprintf(stderr, "[asb] load_cutscene_acm: '%s' -> Kennung %d, Raum '%s%s', %d Spuren\n",
+            name, handle, sc->room_dir ? sc->room_dir : "",
+            sc->room_name ? sc->room_name : "", sc->track_count);
+    return handle;
+}
+
 static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm */
 {
     /* DC: `FUN_8c028218` holt zwei Werte vom Stapel und ruft
@@ -27665,57 +27736,7 @@ static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm 
     const char *name   = asb_pop_str(s);
     const char *folder = asb_pop_str(s);
     (void)folder;
-
-    if (!name || !*name) { asb_push_int(s, -1); return; }
-
-    for (int i = 0; i < g_acm_count; i++) {
-        if (strcasecmp(g_acm_names[i], name) == 0) { asb_push_int(s, i); return; }
-    }
-    if (g_acm_count >= ACM_REGISTRY_MAX) {
-        fprintf(stderr, "[asb] load_cutscene_acm: Registry voll (%d), '%s' verworfen\n",
-                ACM_REGISTRY_MAX, name);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    char want[256];
-    snprintf(want, sizeof(want), "%s.acm", name);
-    const char *found = NULL;
-    int n = game_ahf_entry_count();
-    int wlen = (int)strlen(want);
-    for (int i = 0; i < n; i++) {
-        const char *p = game_ahf_entry_path(i);
-        if (!p) continue;
-        int plen = (int)strlen(p);
-        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
-    }
-    if (!found) {
-        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht im aktuellen AHF\n", want);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    char entry[256];
-    snprintf(entry, sizeof(entry), "%s", found);   /* der Zeiger zeigt in die Namenstabelle */
-    if (!game_ahf_find_entry(entry)) {
-        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht zu oeffnen\n", entry);
-        asb_push_int(s, -1);
-        return;
-    }
-    int len = game_ahf_entry_size();
-    const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
-    AcmScene *sc = &g_acm_scenes[g_acm_count];
-    if (!data || len <= 0 || acm_parse(data, len, entry, sc) != 0) {
-        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht lesbar: %s\n", entry, acm_error());
-        asb_push_int(s, -1);
-        return;
-    }
-    snprintf(g_acm_names[g_acm_count], sizeof(g_acm_names[0]), "%s", name);
-    int handle = g_acm_count++;
-    fprintf(stderr, "[asb] load_cutscene_acm: '%s' -> Kennung %d, Raum '%s%s', %d Spuren\n",
-            name, handle, sc->room_dir ? sc->room_dir : "",
-            sc->room_name ? sc->room_name : "", sc->track_count);
-    asb_push_int(s, handle);
+    asb_push_int(s, asb_acm_load(name));
 }
 
 /* (444) Namensvergleich fuer `.ACM`-Akteure: ohne Ordneranteil und ohne
@@ -27852,7 +27873,12 @@ static int acm_resolve_actor(const AcmTrack *t)
  * (Kategorie, Name) -- die DC baut daraus `Object\<cat><name>.aoa` und
  * uebergibt es `FUN_8c0bcf24`. Hier wird ueber den Dateinamen im Archiv
  * gesucht, `.aoa` zuerst, dann `.aia` (dieselbe Reihenfolge wie
- * objman_create_from_aob's Rueckfall). */
+ * objman_create_from_aob's Rueckfall).
+ * (1741) Gibt den Platz + 1 zurueck, 0 = nicht geladen.  Eine .AOA bringt zwei
+ * Fassungen mit (60 Hz, dann 50 Hz, Bildzahl 1,2 : 1); aoa_loader legt die zum
+ * Videomodus passende nach vorn.  Frueher galt der LETZTE Clip: alle 88 Posen
+ * aller Szenen liefen in der anderen Fassung, bei 60 Hz also 1,2-fach zu
+ * schnell, und fingen vor dem Szenenende von vorn an.  HH_ACM_POSE_LAST=1 = alt. */
 static int acm_load_pose(GameObject *obj, const char *name)
 {
     if (!obj || !name || !*name) return 0;
@@ -27863,7 +27889,9 @@ static int acm_load_pose(GameObject *obj, const char *name)
         int before = obj->anim ? obj->anim->clip_count : 0;
         obj_append_anim_clip(obj, found);
         int after = obj->anim ? obj->anim->clip_count : 0;
-        if (after > before) return 1;
+        static int last = -1;
+        if (last < 0) { const char *v = getenv("HH_ACM_POSE_LAST"); last = (v && v[0] == '1'); }
+        if (after > before) return last ? after : before + 1;
     }
     return 0;
 }
@@ -27879,7 +27907,7 @@ static int acm_pose_slot_is(const GameObject *o, int c, const char *bn)
 {
     size_t n = strlen(bn);
     const char *cn = o->anim->clips[c].name;
-    return strncasecmp(cn, bn, n) == 0 && (cn[n] == '\0' || strcmp(cn + n, "_1") == 0);
+    return strncasecmp(cn, bn, n) == 0 && (cn[n] == '\0' || (getenv("HH_ACM_POSE_LAST") && strcmp(cn + n, "_1") == 0));
 }
 
 int acm_pose_clip(GameObject *o, const char *pose, int slot)
@@ -27895,7 +27923,7 @@ int acm_pose_clip(GameObject *o, const char *pose, int slot)
     int found = -1;
     for (int c = 0; o->anim && c < o->anim->clip_count; c++)
         if (acm_pose_slot_is(o, c, bn)) { found = c; break; }
-    if (found < 0 && acm_load_pose(o, pose)) found = o->anim->clip_count - 1;
+    if (found < 0) found = acm_load_pose(o, pose) - 1;
     fprintf(stderr, "[acm] Pose '%s': Platz %d traegt jetzt '%s' -> %s %d\n",
             bn, slot, wasb, found < 0 ? "nicht ladbar, Platz" : "Platz", found);
     return found;
@@ -27957,13 +27985,14 @@ static void api_431(asb_script_t *s)   /* [431] FUN_8c028258  resolve_cutscene_a
                     /* (443) Zwei Gruende, getrennt gezaehlt -- eine Zahl fuer
                      * beide waere nicht deutbar (siehe (439)). */
                     if (!o) { pose_no_actor++; continue; }
-                    if (acm_load_pose(o, pose)) {
+                    int at = acm_load_pose(o, pose);
+                    if (at > 0) {
                         poses++;
                         /* (451) Den Platz in der Clipliste merken. Die DC tut
                          * hier dasselbe: `FUN_8c04a6d4` schreibt beim Leeren
                          * der Warteschlange `schluessel[0x40] = index`, und der
                          * Abspieler gibt genau den an `FUN_8c04ab9c`. */
-                        t->keys[k].port_clip = o->anim ? o->anim->clip_count - 1 : -1;
+                        t->keys[k].port_clip = at - 1;
                     } else {
                         pose_no_file++;
                     }
@@ -28170,25 +28199,13 @@ static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  trigger_game_over 
      * Ground-truthed via FUN_8c028306 (todo.md's "Block 2 deep pass,
      * batch 1" find).
      *
-     * PARTLY IMPLEMENTED 2026-08-19 (todo.md (258)).  "No game-over flow
-     * is wired up on this port, so there's nothing to trigger" was
-     * written before the game-mode register existed.  Reading
-     * FUN_8c073190 shows the trigger IS a mode change, and a very
-     * specific one:
-     *
-     *     _DAT_8c238748 = FUN_8c073980();   // save the current mode
-     *     FUN_8c073870(0x1c);               // enter mode 28
-     *
-     * Mode 28 is inside the 26..30 band `game_mode.h` records as
-     * engine-entered-only -- no script ever sets it directly, which fits
-     * a game-over state entered from code.  Both halves are reproduced
-     * here.  Everything else FUN_8c073190 does (fading via FUN_8c09fe68,
-     * the +0x184/+0x194/+0x80 fields on the calling script's own object,
-     * the 0x84 flag-bank guard) still has no equivalent here. */
+     * (1742) FUN_8c073190 is the whole Game Over screen, the one the hero's
+     * death ends in: player_death.c has had it since (667).  This call only
+     * changed the mode to 28 and left the player in a world standing still.
+     * HH_API436_OLD=1 = that. */
     (void)s;
-    g_game_over_saved_mode = game_mode_get();
-    game_mode_set(0x1c);
-    fprintf(stderr, "[asb] trigger_game_over: mode %d -> 28\n", g_game_over_saved_mode);
+    if (getenv("HH_API436_OLD")) { game_mode_set(0x1c); return; }
+    player_death_game_over();
 }
 
 static void api_437(asb_script_t *s)   /* [437] FUN_8c028328  noop_437 (confirmed) */
@@ -34430,34 +34447,17 @@ static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c -> FUN_8c019c84  ad
     asb_push_int(s, a1p_call(mode, arg, asb_sound_name(snd)));
 }
 
-static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc  launch_redwood_qte */
+static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc  redfight_load() */
 {
-    /* Completing a trace a prior session left as "untraced": FUN_8c0c2cb8
-     * loads 3 animation clips (via the same FUN_8c049c4c lookup used
-     * elsewhere for AOA clips) named "Lab_RedFight"/"Lab_RedFightDie"/
-     * "Lab_RedFightWin", then creates 4 UI widgets (the confirmed generic
-     * widget-creation call FUN_8c09934a, same family as the other puzzle
-     * launchers) named "Interface_Redwood_redwood_arrow_down"/"_left"/
-     * "_right"/"_button_a". A directional-arrow + button-A quick-time-
-     * event sequence for a fight/boss animation -- "Redwood" from
-     * todo.md's puzzle-family list (a character named "Hank Redwood" is
-     * separately referenced elsewhere in the corpus, s_Hank_Redwood).
-     * Takes no VM operand, forwards the calling script's own pointer.
-     * Correct empty pop/push shape already. No menu/HUD widget or QTE
-     * system exists on this port, so this stays a no-op. */
-    (void)s;
+    (void)s;                /* (1740) FUN_8c0c2cb8, no operands -- redfight.h */
+    redfight_load();
 }
 
-static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
+static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  redfight_play() -> won, blocking */
 {
-    /* DC: takes no VM operand — calls FUN_8c0c333a() (a genuine
-     * void(void) that pokes some globals and returns 0 or 1 via C
-     * return) and pushes that return value via FUN_8c0dc18a. Ground-
-     * truthed via FUN_8c02a3e0. Fixed a real bug: the previous stub had
-     * this exactly backwards (popped 1 int, pushed nothing) — same
-     * "pop vs. push swapped" class as API[456]/menu_get_result above.
-     * Push a 0 placeholder (real value needs FUN_8c0c333a's untraced
-     * globals, not modeled here). */
+    /* (1740) FUN_8c0c333a: the fight with Redwood; 0 = lost (the script calls
+     * the game over), 1 = won.  The pushed 0 is overwritten when it ends. */
+    if (redfight_start(s)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 0);
 }
 

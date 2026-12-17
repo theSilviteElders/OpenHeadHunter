@@ -628,6 +628,17 @@ int camera_script_active(void)
     return slot >= 0 && slot < CS_SLOTS && g_cs[slot].used;
 }
 
+/* (1743) The hero was put somewhere else (arrival, Continue): the DC builds
+ * the level camera anew there.  The active camera is activated again on the
+ * next tick and starts at its goal instead of gliding over from the old eye. */
+void camera_script_cut(void)
+{
+    g_prev_active = -1;
+    g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0; g_prev_rot_valid = 0;
+    g_wall_state = 0;
+    s_sw_on = 0; s_sw_init = 0; s_sw_t = 0.0f;
+}
+
 void camera_script_reset(void)
 {
     memset(g_cs, 0, sizeof(g_cs));

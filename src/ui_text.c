@@ -19,19 +19,15 @@
 #include <string.h>
 #include "hud_space.h"
 #include "letterbox.h"
+#include "redfight.h"
 
 #define UI_TEXT_MAX 512
 
-/* DELIBERATE FONT DIVERGENCE. The DC draws subtitles with Font_EstileSmall.
- * That atlas turns out to be ALL-CAPS -- it carries no lowercase glyphs at
- * all (9 columns, 'A' at slot 23, nothing past 'Z' but accented capitals) --
- * so routing mixed-case CSV text through it drops most of every line; the
- * first in-game capture of this module showed a subtitle rendered as two
- * stray marks. Subtitles therefore use FONT_ESTILE, which has a full
- * lowercase range, at a reduced scale. Whether the DC uppercases subtitle
- * text before drawing was not established -- if it does, switching back is a
- * one-line change plus an uppercasing pass. */
-static Font2DFont g_font_small;     /* subtitles   — FONT_ESTILE, see above */
+/* (1744) Subtitles are set in Font_Big: FUN_8c0e3dd8 copies that name
+ * (0x8c13f9e8) into the sticky font buffer when a track starts, and no
+ * subtitle file names another font.  The port had FONT_ESTILE, a third wider:
+ * long German lines ran off both sides of the screen. */
+static Font2DFont g_font_small;     /* subtitles   -- Font_Big */
 static Font2DFont g_font_msg;       /* message box — DC uses Font_Estile    */
 static int        g_small_ok = 0;
 static int        g_msg_ok   = 0;
@@ -494,6 +490,7 @@ static void ui_text_overlay(void)
 {
     ui_text_selftest_stage();
     for (int i = 0; i < 4; i++) if (g_underlays[i]) g_underlays[i]();   /* (1001) */
+    redfight_draw();                /* (1740) the model pass, under the bars */
     letterbox_draw();               /* (1699) end of FUN_8c04dc12, before the text */
     if (g_underlay) g_underlay();   /* (864) */
 
@@ -669,7 +666,11 @@ const Font2DFont *ui_text_font(const char *name)
 
 void ui_text_init(void)
 {
-    if (!g_small_ok && load_font("FONT_ESTILE", &g_font_small) == 0) g_small_ok = 1;
+    if (!g_small_ok) {
+        const char *e = getenv("HH_SUBTITLE_ESTILE");   /* (1744) =1: the old font */
+        const char *fn = (e && e[0] == '1') ? "FONT_ESTILE" : "FONT_BIG";
+        if (load_font(fn, &g_font_small) == 0 || load_font("FONT_ESTILE", &g_font_small) == 0) g_small_ok = 1;
+    }
     if (!g_msg_ok   && load_font("FONT_ESTILE",      &g_font_msg)   == 0) g_msg_ok   = 1;
 
     if (!g_installed) {

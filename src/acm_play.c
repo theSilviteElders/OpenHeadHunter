@@ -67,7 +67,7 @@ static RootMotionState g_rm[ACM_MAX_TRACKS];
 static int   g_rm_clip[ACM_MAX_TRACKS];         /* -1 = keine Pose dieser Spur laeuft */
 static int   g_rm_last[ACM_MAX_TRACKS];
 static float g_rm_off[ACM_MAX_TRACKS][3];       /* angewandter Versatz x, z, y -- am Szenenende zurueck */
-static int   g_prev_playing[ACM_MAX_TRACKS];
+static int   g_prev_playing[ACM_MAX_TRACKS], g_prev_once[ACM_MAX_TRACKS];
 
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
  * `cani_play_start()`s eigenem Zeitgeber. Begruendung in cani_loader.h. */
@@ -82,6 +82,8 @@ static int   g_pre;
 static int   g_pre_handle;
 static float g_pre_acc;
 static void  acm_begin(void);
+static int (*g_hook)(float);   /* (1740) *0x8c20ccd0 */
+void acm_play_set_hook(int (*fn)(float sec)) { g_hook = fn; }
 int acm_play_active(void) { return g_scene != NULL; }
 /* (1106) is object `slot` an actor of the running scene (pose_root.c leaves
  * those to acm_root_motion) */
@@ -341,6 +343,7 @@ void acm_play_stop(void)
             if (!o || !o->anim || g_prev_clip[ti] >= o->anim->clip_count) continue;
             obj_blend_to_clip(o, g_prev_clip[ti]);
             o->anim_playing = g_prev_playing[ti];
+            o->anim_once = g_prev_once[ti];
         }
     }
     g_scene = NULL;
@@ -528,10 +531,17 @@ static void acm_play_step(void)
                     if (ti < ACM_MAX_TRACKS && g_prev_clip[ti] < 0) {   /* (793) */
                         g_prev_clip[ti]    = o->anim_clip;
                         g_prev_playing[ti] = o->anim_playing;
+                        g_prev_once[ti]    = o->anim_once;
                     }
                     o->anim_clip    = clip;
                     o->anim_time    = 0.0f;
                     o->anim_playing = 1;
+                    /* (1742) FUN_8c04ab9c clears the clip's loop byte (+1): at the end
+                     * the object tick holds the last frame (0x8c0f25d4..0x8c0f2608).
+                     * The port started over -- shot Jack stood up again.
+                     * HH_ACM_POSE_LOOP=1 = old. */
+                    { static int lp = -1; if (lp < 0) { const char *e = getenv("HH_ACM_POSE_LOOP"); lp = (e && e[0] == '1'); }
+                      if (!lp) o->anim_once = 1; }
                     g_poses_started++;
                     if (ti < ACM_MAX_TRACKS) {             /* (1105) */
                         root_motion_reset(&g_rm[ti]);
@@ -811,13 +821,18 @@ void acm_play_tick(float dt)
         acm_begin();
         return;
     }
-    if (abort_key) { acm_skip_to_end(); return; }
+    if (abort_key && !g_hook) { acm_skip_to_end(); return; }   /* (1740) 0x8c04bbda */
     g_acc += dt;
     const float step = 1.0f / ACM_PLAY_FPS;
     int guard = 0;
     while (g_acc >= step && guard++ < 64) {
         g_acc -= step;
         if (!acm_one_frame()) return;
+        if (g_hook && !g_hook((float)g_frame / ACM_PLAY_FPS)) {      /* (1740) 0x8c04bb8a..0x8c04bbe0 */
+            ui_text_stop_subtitle_track();
+            acm_play_stop();
+            return;
+        }
         /* Die Kamera NACH dem Spurschritt stellen -- und damit auch nach
          * `level_frame_camera()`, das in derselben `scene_update()`-Runde
          * jedes Bild `CAMERA_FOLLOW` setzt. */

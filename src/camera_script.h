@@ -46,6 +46,7 @@
 #include "agd_loader.h"
 
 void camera_script_register(const AgdCamera *c);     /* from agd_load() */
+void camera_script_cut(void);                         /* (1743) next tick: no glide from the old place */
 void camera_script_reset(void);                       /* level teardown */
 int  camera_script_active(void);                      /* the active slot is a CAMS camera */
 /* API[144] (FUN_8c032cbc): the next activation glides from the previous

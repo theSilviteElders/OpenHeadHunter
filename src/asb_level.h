@@ -109,6 +109,7 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
  * event 0x10, the fall clip, the kill counter, and the room-cleared check
  * (event 0x22).  `variant` is the 0/1 the projectile resolver passes. */
 int  asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3]);  /* from: shooter/impact origin, may be NULL */
+int  asb_enemy_hit_ex(int obj_slot, float damage, int variant, const float from[3], int heavy);   /* (1755) heavy = descriptor byte +2 */
 /* (946) FUN_8c05b558: a stun shot (descriptor byte 3 == 2) -- no damage;
  * +0x4bc4 = the shot's direction, message 0x10000000 (Stun), and 0x10000
  * too while the global alarm is above 1.  1 = the object is an enemy. */

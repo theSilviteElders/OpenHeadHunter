@@ -717,7 +717,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             if (stun_on < 0) { const char *se = getenv("HH_STUN"); stun_on = !(se && se[0] == '0'); }
             int enemy = (stun_on && s_stun_cb && p->kind == 2 && variant == 1)
                       ? s_stun_cb(hit->object_slot, p->vel)
-                      : asb_enemy_hit(hit->object_slot, p->damage, variant, p->prev);
+                      : asb_enemy_hit_ex(hit->object_slot, p->damage, variant, p->prev, p->heavy);
             if (enemy) impact_play(&s_lock_enemy, 2, "Weapons\\FleshImpact1", hit->point, 1.0f, 0.0f, 1000.0f);   /* (1085) */
             /* (653) FUN_8c0d8410, first branch: an object that owns a
              * rigid-body world (FUN_8c0cfc8c finds it by owner) is KICKED
@@ -1434,6 +1434,11 @@ static void guided_tick(Projectile *p)
                     atan2f(dx, dz) * 57.2958f, sqrtf(dx*dx + dz*dz));
         }
     }
+}
+
+void projectile_set_heavy(int slot, int heavy)
+{
+    if (slot >= 0 && slot < PROJ_MAX && s_pool[slot].active) s_pool[slot].heavy = (uint8_t)(heavy != 0);
 }
 
 void projectile_set_kind(int slot, int kind)

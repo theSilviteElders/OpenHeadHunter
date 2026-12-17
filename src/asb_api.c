@@ -10238,6 +10238,8 @@ typedef struct {
     int   ov_on, ov_n, ov_frame, ov_n_out;  /* (1123) the upper-body overlay ai+0x13c: on, clip frames, +0x148 */
     float ov_w, ov_rate;        /* +0x13c, +0x140 */
     float other_w;              /* (1125) ai+0x108, the full-body Play_Other_Anim weight */
+    int   other_idx;            /* (1755) ai+0x11c of the running body clip */
+    int   hit_pellets;          /* (1755) +0x4ce8, heavy pellets this tick */
     int   other_cancel;         /* (1754) the running body clip ends with its goal (+0x138 != 2) */
     float turn_t, turn_last;    /* (1126) ai+0x98 = yaw step / 6 deg, last tick's yaw */
     float turn_ph[2];           /* the two gait phases of the turning step */
@@ -10640,6 +10642,7 @@ static int asb_stealth_seq_on(void)
     if (on < 0) { const char *v = getenv("HH_STEALTH_SEQ_OLD"); on = !(v && v[0] == '1'); }
     return on;
 }
+static void asb_enemy_throw_drop(int idx, AsbEnemySpawn *e, GameObject *o);
 static void asb_enemy_die(int idx, int variant)
 {
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
@@ -10648,6 +10651,7 @@ static void asb_enemy_die(int idx, int variant)
     e->hp   = 0.0f;
     int handle = ASB_ENEMY_HANDLE_BASE + idx;
     GameObject *o = asb_resolve_obj(e->object);
+    asb_enemy_throw_drop(idx, e, o);                      /* (1755) before the fall turns him */
     const char *clip = NULL;
     /* (1573) Ziel 6 = FUN_8c0648a4: nur Klasse 0 (ai+0x28 == 0) reiht LIFO
      * DISSAPEAR, Deactivate, Fall_Down ein -- ausgefuehrt: der Sturzclip
@@ -10784,7 +10788,29 @@ void asb_world_sensors_tick(GameObject *hero)
     trip_wires_tick();
 }
 
+/* (1755) FUN_8c05b28c's gates.  Shot (0x40), Shot_By_Enemy (0x4000000) and
+ * the stumble are not posted while a class-0 enemy runs body clip 0x35
+ * (0x8c05b2ac..0x8c05b2cc), the two messages also not while he throws a
+ * grenade (+0x4c50).  HH_ENEMY_HIT_OLD=1 = alt, this and the Spas branch. */
+static int asb_enemy_hit_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_HIT_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
+static int asb_enemy_hit_dodging(const AsbEnemySpawn *e)
+{
+    return !asb_enemy_hit_old() && e->behaviour == 0 && e->reacting && e->other_idx == 0x35;
+}
+static int asb_enemy_hit_silent(const AsbEnemySpawn *e)
+{
+    return !asb_enemy_hit_old() && (asb_enemy_hit_dodging(e) || e->throw_ticks > 0);
+}
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
+{
+    return asb_enemy_hit_ex(obj_slot, damage, variant, from, 0);
+}
+int asb_enemy_hit_ex(int obj_slot, float damage, int variant, const float from[3], int heavy)
 {
     int idx = asb_enemy_index_for_object(obj_slot);
     if (idx < 0) return 0;
@@ -10799,7 +10825,7 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
     if (variant == 0) {
         /* FUN_8c05b28c, param_7 == 0: no damage, the Shot_By_Enemy message
          * (0x4000000) -- the profile answers with Evade_Friendly_Fire. */
-        if (e->has_dir) enemy_directive_post(&e->dir, 0x4000000u);
+        if (e->has_dir && !asb_enemy_hit_silent(e)) enemy_directive_post(&e->dir, 0x4000000u);
         return 1;
     }
     if (e->ai_override[1]) damage = 0.0f;      /* (921) FUN_8c05b1f4 0x8c05b206: +0x4d18 -> kein Abzug */
@@ -10812,20 +10838,42 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
          * (0x400) too.  The hero's position becomes the last-known one.
          * Death is not decided here: hp <= 0 raises Died (0x8) in the
          * perception scan and the profile's Died block answers it. */
-        enemy_directive_post(&e->dir, 0x40u);
+        if (!asb_enemy_hit_silent(e)) enemy_directive_post(&e->dir, 0x40u);
         e->hit_count++;                                  /* (948) 0x8c05b50a: +0x4be0 += 1 */
         if (from) {
             GameObject *ho = objman_get(objman_get_global(), e->object);
             if (ho) { e->hit_dir[0] = ho->pos[0] - from[0]; e->hit_dir[1] = 0.0f;
                       e->hit_dir[2] = ho->pos[2] - from[2]; e->hit_dir_valid = 1; }
         }
+        if (heavy && !asb_enemy_hit_old()) {
+            /* (1755) 0x8c05b45c..: descriptor byte +2 (Spas 0x8c152334,
+             * launcher): +0x4ce8 counts the pellets of this tick (zeroed
+             * by FUN_8c0582f4) -- up to six, a stumble at once; from the
+             * seventh he falls.  Class 0 only. */
+            if (++e->hit_pellets >= 7 && e->behaviour == 0) {
+                enemy_directive_post(&e->dir, 0x1000000u); e->fall_heavy = 1;
+                if (e->hit_dir_valid) {
+                    float l = sqrtf(e->hit_dir[0] * e->hit_dir[0] + e->hit_dir[2] * e->hit_dir[2]);
+                    if (l > 1e-3f) { e->shot_dir[0] = e->hit_dir[0] / l; e->shot_dir[1] = 0.0f; e->shot_dir[2] = e->hit_dir[2] / l; e->shot_dir_valid = 1; }
+                }
+            } else if (e->behaviour == 0 && !asb_enemy_hit_dodging(e)) {
+                enemy_directive_post(&e->dir, 0x400u); e->stumble_push = 0;
+            }
+            if (getenv("HH_ENEMY_SHOT_TRACE"))
+                fprintf(stderr, "[asb] enemy %d: Kugel %d dieses Takts -> %s\n", idx, e->hit_pellets, e->hit_pellets >= 7 ? "Sturz" : "Stolpern");
+            goto counted;
+        }
         if (e->hit_window_frames > 0) e->hit_window_count++;
         else { e->hit_window_count = 1; }
-        e->hit_window_frames = (int)(1.5f * (float)video_tick_rate());   /* (825) (60>>1)*1.5 = 45, 0x8c05b3c6 */
-        if (e->hit_window_count > 3) {
+        /* (1755) +0x4bc0 is set by the FIRST hit only: four hits inside one
+         * 45-tick window.  The port renewed it with every hit. */
+        if (asb_enemy_hit_old() || e->hit_window_frames <= 0)
+            e->hit_window_frames = (int)(1.5f * (float)video_tick_rate());   /* (825) (60>>1)*1.5 = 45, 0x8c05b3c6 */
+        if (e->hit_window_count > 3 && (asb_enemy_hit_old() || (e->behaviour == 0 && !asb_enemy_hit_dodging(e)))) {
             enemy_directive_post(&e->dir, 0x400u);
             e->hit_window_count = 0; e->hit_window_frames = 0;
         }
+    counted:
         if (from) { memcpy(e->last_seen, from, sizeof(e->last_seen)); e->last_seen_valid = 1; }
     } else {
         e->inactive = 0;
@@ -13884,6 +13932,7 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
     obj_play_anim(o, clip, 0);
     o->anim_once = 1;
     e->reacting = 1;
+    e->other_idx = index;
     e->other_cancel = e->behaviour != 5 && (index == 37 || (index >= 39 && index <= 47) || (index >= 49 && index <= 51) || index == 53);
     int ticks = 60;
     if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
@@ -13899,13 +13948,43 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
     return ticks;
 }
 
+/* (1755) The rest of FUN_8c059ae0: FUN_8c0fb612 turns the upper-body
+ * overlay round (+0x140 = -(+0x144), clips 36 and 52), and an enemy cut off
+ * in a throw before the release (+0x4c50, not yet +0x4c54) DROPS the live
+ * grenade: FUN_8c05b61c puts it at his local (-40, 50, -40) and gives it
+ * normalize(0, 0.5, -0.5) * 5 and the usual spin.  HH_GRENADE_DROP=0 = alt. */
+static void asb_enemy_throw_drop(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_GRENADE_DROP"); on = !(v && v[0] == '0'); }
+    int left = e->throw_ticks;
+    if (!on || left <= 0) return;
+    e->throw_ticks = 0;
+    if (!o || left <= e->throw_release || grenade_pool_init() <= 0) return;
+    float sb = sinf(o->rot[1]), cb = cosf(o->rot[1]);
+    float at[3] = { o->pos[0] - 40.0f * cb - 40.0f * sb, o->pos[1] + 50.0f, o->pos[2] + 40.0f * sb - 40.0f * cb };
+    float sp = 5.0f * 100.0f / 30.0f * 0.70710678f;       /* the unit of (979) */
+    float vel[3] = { -sb * sp, sp, -cb * sp };
+    int slot = grenade_pool_throw(at, vel, e->object);
+    fprintf(stderr, "[ai] enemy %d laesst die Granate fallen (Platz %d, %d Takte vor der Freigabe)\n", idx, slot, left - e->throw_release);
+}
+static void asb_enemy_upper_cancel(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    asb_enemy_throw_drop(idx, e, o);
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_CLIP_RUNS_OUT"); old = (v && v[0] == '1'); }
+    if (old) return;
+    if (e->ov_on && e->ov_w > 0.0f) e->ov_rate = -1.0f / (float)(e->ov_n_out > 0 ? e->ov_n_out : 1);
+    if (e->gun_hit_wait > 4) e->gun_hit_wait = 0;          /* the blow only while the overlay still runs */
+    e->gun_busy = 0;
+}
+
 /* (1754) FUN_8c059ae0 -> FUN_8c05d5ec -> FUN_8c0fb652: whenever the goal
  * ends or is overridden, a running body clip fades out (+0x10c = -(+0x110)),
  * except the hold-at-end kind (+0x138 == 2: rolls, landings, the throttled
  * man).  The port let it run out: a guard who saw Jack while scratching his
  * head (301 ticks) went on scratching and fired with his arm hanging.
- * Still held in the port: the overlays 36 and 52 (gun butt, grenade), which
- * FUN_8c0fb612 ends too.  HH_ENEMY_CLIP_RUNS_OUT=1 = alt. */
+ * HH_ENEMY_CLIP_RUNS_OUT=1 = alt. */
 static void asb_enemy_other_cancel(int idx, AsbEnemySpawn *e, GameObject *o)
 {
     static int old = -1;
@@ -13914,7 +13993,7 @@ static void asb_enemy_other_cancel(int idx, AsbEnemySpawn *e, GameObject *o)
     if (getenv("HH_ENEMY_SHOT_TRACE"))
         fprintf(stderr, "[ai] enemy %d: Koerperclip %s endet mit dem Ziel\n", idx,
                 o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].name : "-");
-    e->reacting = 0; e->other_cancel = 0;
+    e->reacting = 0; e->other_cancel = 0; e->other_idx = 0;
     o->anim_once = 0;
     if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
 }
@@ -14512,6 +14591,7 @@ static void enemy_op_cleanup(void *vctx)
     c->e->fire_forever = 0;
     c->e->gun_attack_frames = 0;
     c->e->nav_wp_valid = 0;
+    asb_enemy_upper_cancel(c->idx, c->e, c->o);
     asb_enemy_other_cancel(c->idx, c->e, c->o);
 }
 
@@ -15489,6 +15569,20 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
     float d = sqrtf(dx*dx + dz*dz);
     if (e->throw_ticks > 0) {                      /* (942) wirft gerade */
         int before = e->throw_ticks;
+        {   /* (1755) HH_THROW_HIT=<n>[:d]: hit a thrower <n> ticks before he lets go;
+             * d = blast damage (default 35 = Sturz), 0 = one plain hit */
+            static int left = -2; static float dmg = 35.0f;
+            if (left == -2) { const char *v = getenv("HH_THROW_HIT"), *c = v ? strchr(v, ':') : NULL;
+                              left = v ? atoi(v) : -1; if (c) dmg = (float)atof(c + 1); }
+            if (left >= 0 && before - e->throw_release <= left) {
+                int asb_enemy_blast_from(int obj_slot, float damage, const float centre[3]);
+                GameObject *hp = asb_resolve_obj(g_asb_player_slot);
+                left = -1;
+                fprintf(stderr, "[throw-test] Gegner %d, Rest %d (Freigabe bei %d)\n", i, before, e->throw_release);
+                if (dmg > 0.0f) asb_enemy_blast_from(e->object, dmg, hp ? hp->pos : o->pos);
+                else            asb_enemy_hit(e->object, 1.0f, 1, hp ? hp->pos : o->pos);
+            }
+        }
         e->throw_ticks -= asb_ai_ticks();
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
@@ -16572,6 +16666,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             laser_detect_tick(i, lold ? tg : (e->target_latch || busy));
         }
         if (e->hit_window_frames > 0) e->hit_window_frames--;
+        e->hit_pellets = 0;                              /* (1755) 0x8c0582f4: +0x4ce8 = 0 */
         if (e->gun_attack_frames > 0) e->gun_attack_frames--;
     }
     if (ticks > 0) e->perc_acc = 0;

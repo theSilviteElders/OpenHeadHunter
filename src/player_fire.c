@@ -399,6 +399,7 @@ void player_fire_tick(int pressed)
                                      sp > 0.0f ? hs.d->range / sp : FIRE_LIFE_S, 1, spread, slot);
             if (q >= 0) {
                 projectile_set_kind(q, (int)(hs.d->flags >> 24));
+                projectile_set_heavy(q, (int)((hs.d->flags >> 16) & 0xff));
                 projectile_set_trail(q, (int)((hs.d->flags >> 8) & 0xff));
             }
             if (ps < 0) ps = q;
@@ -409,6 +410,7 @@ void player_fire_tick(int pressed)
     if (!rom || hs.pellets == 1) {   /* (946) rec+0x2c = the weapon's descriptor row; byte 3 is the kind */
         const WeaponDesc *wd = weapon_desc(hero_weapon_desc_row(hero_weapon_current()));
         if (wd) projectile_set_kind(ps, (int)(wd->flags >> 24));
+        if (wd) projectile_set_heavy(ps, (int)((wd->flags >> 16) & 0xff));   /* (1755) */
         if (wd) projectile_set_trail(ps, (int)((wd->flags >> 8) & 0xff));   /* (1317) row byte +1 */
     }
     /* FUN_8c0ff4dc: the shot spoils the aim */

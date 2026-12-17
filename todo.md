@@ -79553,10 +79553,34 @@ Nachtrag zu (1711)/(1712). FUN_8c065d74 sucht den Emitter der Pistole (`ai+0x18c
 - **ROM:** Endet ein Ziel oder wird es überstimmt, blendet FUN_8c0fb652 den Ganzkörperclip aus. Ausnahme ist die Abspielart 2 (Rollen, Landungen, Würgegriff), die läuft zu Ende. Auch ein Stolpern wird so abgebrochen.
 - **Port:** `asb_enemy_other_cancel()` in der Aufräumfunktion der Zielmaschine, für die Clips 37, 39–47, 49–51 und 53. `HH_ENEMY_CLIP_RUNS_OUT=1` = alt.
 - **Gemessen:** F3 (78): Der Wächter legt an, Lauf 0,6° neben dem Ziel statt senkrecht nach unten; im Bild geprüft. Regression 11/15/27 err=0.
-- **Offen:** FUN_8c0fb612 beendet an derselben Stelle auch die Oberkörperclips 36 (Kolbenhieb) und 52 (Granatwurf). Der Port lässt sie auslaufen.
+- **Offen:** FUN_8c0fb612 beendet an derselben Stelle auch die Oberkörperclips 36 (Kolbenhieb) und 52 (Granatwurf). Erledigt in (1755).
 
 ## Angelas Level: Kathedrale (60), Keller (69) und F3 (78)
 
 Alle drei laden mit Angela, Modell, Musik und Karte stimmen; in F3 Gefecht mit Treffern geprüft. Die Kathedrale braucht neben 96:68 auch 112:71, sonst schickt ihr Skript sofort in den Korridor weiter (siehe 1737).
 
-**Ausgänge mit Angela ausgelöst** (`HH_DOOR_USE_TEST`, `HH_USE_TEST`): Kathedrale → Zweibergs Büro (Türen 0 und 1), F3 → Treppenhaus (1) und F2 (3), Keller → Dom (Tür 2, erst nach der Sicherheitskonsole, Flagge 96/76) und → Foyer (Aufzugknopf). Die Konsole läuft bis zum Ende durch: Text, Knopf, Szene `Lab_cut05`, Laser aus. Im Foyer übernimmt laut Skript wieder Jack. **Nicht geprüft:** F3 Tür 2 (braucht „Chemikalie Alpha“) und der zusammenhängende Weg von Hand.
+**Ausgänge mit Angela ausgelöst** (`HH_DOOR_USE_TEST`, `HH_USE_TEST`): Kathedrale → Zweibergs Büro (Türen 0 und 1), F3 → Treppenhaus (1) und F2 (3), Keller → Dom (Tür 2, erst nach der Sicherheitskonsole, Flagge 96/76) und → Foyer (Aufzugknopf). Die Konsole läuft bis zum Ende durch: Text, Knopf, Szene `Lab_cut05`, Laser aus. Im Foyer übernimmt laut Skript wieder Jack. F3 Tür 2: siehe (1755). **Nicht geprüft:** der zusammenhängende Weg von Hand.
+
+## (1755) Treffer auf Gegner: Schrotregel, Stolperfenster, abgebrochener Granatwurf (FUN_8c05b28c, FUN_8c059ae0, FUN_8c05b61c)
+
+**ROM:**
+- **Schrot:** Ist Byte +2 des Projektildeskriptors gesetzt (Spas 0x8c152334, Raketenwerfer 0x8c15237c), zählt `+0x4ce8` die Kugeln eines Takts. Bis zur sechsten stolpert der Gegner (0x400), ab der siebten stürzt er (0x1000000, schwerer Sturz). Nur Klasse 0.
+- **Stolperfenster:** Vier Treffer in 45 Takten lösen das Stolpern aus. Das Fenster beginnt mit dem ersten Treffer und wird nicht verlängert. Nur Klasse 0. Der Port verlängerte es mit jedem Treffer.
+- **Keine Treffermeldung** (0x40, 0x4000000), solange der Gegner eine Granate wirft oder Clip 53 läuft.
+- **Abbruch des Ziels:** FUN_8c0fb612 blendet auch Kolbenhieb (36) und Granatwurf (52) aus. Stand der Wurf noch vor der Freigabe, fällt die Granate scharf zu Boden: lokal (−40, 50, −40), Stärke 5 gegen rund 250 beim echten Wurf.
+
+**Port:** `asb_enemy_hit_ex()`, `asb_enemy_upper_cancel()`, `asb_enemy_throw_drop()` (auch beim Tod), `projectile_set_heavy()`. Alt: `HH_ENEMY_HIT_OLD=1`, `HH_GRENADE_DROP=0`. Prüfstand `HH_THROW_HIT=<Takte vor der Freigabe>[:Schaden]`.
+
+**Gemessen** (Tankstelle S22_GS, Index 12):
+
+| Fall | Ergebnis |
+|---|---|
+| Spas aus 143 | 10 Kugeln in einem Takt, ab der 7. Sturz |
+| Spas aus 1000 bis 1500 | 1 bis 3 Kugeln je Takt, Stolpern |
+| Sprengtreffer 20 Takte vor der Freigabe | Granate fällt, Werfer und Nachbar werden verletzt |
+| Dasselbe mit `HH_GRENADE_DROP=0` | keine Granate |
+| Einfacher Treffer im Wurf | der Wurf läuft weiter |
+
+Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb und das berichtigte Stolperfenster.
+
+**Berichtigung zu F3 (78):** Tür 2 ist ein Schrank, der die „Chemikalie Alpha“ **enthält**; er braucht sie nicht. `HH_DOOR_USE_TEST=2:900`: Nahansicht, Flasche verschwindet, Gegenstand und Dokument landen im Inventar.

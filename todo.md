@@ -79741,3 +79741,25 @@ Gefunden durch einen Abgleich aller Abspielstellen von Gruppenklängen (FUN_8c07
 - **Gemessen** (MALL_SEWER, Index 20, `HH_AIM_TEST=1 HH_FREE_AMMO=1 HH_HERO_GOTO=600:-1322:-32:27050:0 HH_QUICK_ITEMS=91,82 HH_WEAPON=4 HH_FIRE_MASH=3000`): erster Schuss in Bild 1044; ab Bild 1056 steht Rauch vor der Mündung, der im alten Lauf fehlt. Black Guardian (Waffe 1) startet beide Emitter ebenfalls.
 - **Nicht getestet:** NeuroStunner, Spas, Raketenwerfer, schallgedämpfte Pistole.
 - Regression 11/15/27 err=0.
+
+## (1772) Ja/Nein, Aufzug und Tastenfeld: Richtung, Ränder, Abbrechen und Klänge nach dem ROM
+
+Gefunden über die Klangstellen von 0x8c07f7a0 (Aufzug), 0x8c081280 (Tastenfeld) und 0x8c080a84 (Ja/Nein). Das Stanzrätsel (848) war schon richtig.
+
+| | ROM | Port bisher |
+|---|---|---|
+| Ja/Nein | links = JA (1), rechts = NEIN (0) | vertauscht |
+| Ja/Nein, B | Antwort 0 | ohne Wirkung |
+| Aufzug | Anschlag bei 1 und oberster Etage | Umlauf |
+| Aufzug, B | Etagenzahl + 1 (0x8c07f9ae..0x8c07f9b6); die Skripte behandeln den Wert nicht, es geschieht nichts | Startetage, also „Sie sind schon hier“ |
+| Tastenfeld | Beginn auf der 5, Anschlag an allen Rändern; von der 0 links auf 7, rechts auf 9 | Beginn auf der 0, senkrechter Umlauf, von der 0 kein Weg zur Seite |
+| Klang | 0 waagerecht, 1 senkrecht, 2 OK, 3 Abbruch; am Rand stumm | stumm |
+| Halten | wiederholt alle 6 Takte (Kreuz am Aufzug 9) | nur Flanke |
+
+- **Gebaut:** `confirm_step()`, `elevator_step()`, `keypad_step()` in `src/interaction_mode.c`, im 30-Hz-Takt.
+- **Portzugabe:** Oben/unten am Aufzug und die Zifferntasten bleiben; die DC kennt sie dort nicht.
+- **Prüfstand:** `HH_IUI_TEST=600 HH_IUI_HOLD=j|a|t` öffnet Ja/Nein, Aufzug oder Tastenfeld und lässt es offen, `HH_IMODE_KEYS` spielt Tasten ein.
+- **Gemessen** (Index 14): alle Wege der Tabelle außer dem Halten; Tastenfeld mit 1984 am Steuerkreuz gelöst. Nicht mit dem Aufzugsskript selbst gespielt, nicht angehört.
+- `choice_menu.c` (Modus 8, FUN_8c0c8490) ist auch im ROM stumm.
+- Die Seite „Bildlage anpassen“ (0x8c0ee814, `adjust_*`) bleibt weg: Sie verschiebt das Fernsehbild. `add_on_mod_low` gibt es in keinem Modell, `PunchGun2` spielt keine Stelle im ROM.
+- Regression 11/15/27 err=0.

@@ -429,6 +429,19 @@ static void interaction_selftest(void)
     }
     long f = (long)kmyGetFrameCount();
     if (f < want) return;
+    {   /* (1772) HH_IUI_HOLD=j|a|t: nur Ja/Nein, Aufzug (3 Etagen) oder
+         * Tastenfeld (1984) aufziehen und offen lassen, fuer HH_IMODE_KEYS */
+        const char *h = getenv("HH_IUI_HOLD");
+        if (h && h[0]) {
+            int k = h[0] == 'a' ? IMODAL_ELEVATOR : h[0] == 't' ? IMODAL_KEYPAD : IMODAL_CONFIRM;
+            interaction_ui_build(k);
+            if (k == IMODAL_ELEVATOR)    imode_elevator_begin(NULL, "Font_Estile", "Go to which floor?", 3, 2);
+            else if (k == IMODAL_KEYPAD) imode_keypad_begin(NULL, 1, 9, 8, 4);
+            else                         imode_confirm_begin(NULL, "SPIEL BEENDEN?", "Interface_selection_");
+            off = 1;
+            return;
+        }
+    }
     if (f > want + 20) {
         if (!off) { interaction_mode_reset(); off = 1; }
         return;

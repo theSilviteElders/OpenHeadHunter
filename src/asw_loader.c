@@ -1401,15 +1401,10 @@ int lgts_parse_block(const uint8_t *data, int offset, int size, AswLight *out)
         case TAG_NAER: if (offset+4 > size) return -1; memcpy(&out->near_end,  data+offset, 4); offset += 4; break;
 
         case TAG_LGAN: {
-            /* Light animation: five header dwords (the fifth is the keyframe
-               count, the second lands at anim+0xd0), then count × 12 bytes --
-               a time plus two value channels. The ROM allocates a 232-byte
-               struct for it; we only need to step over it correctly. */
-            if (offset + 20 > size) return -1;
-            int32_t kf;
-            memcpy(&kf, data + offset + 16, 4);
-            if (kf < 0 || kf > 16) return -1;      /* the struct holds 16 at most */
-            offset += 20 + kf * 12;
+            /* (1750) brightness over time, see light_anim.h */
+            int len = light_anim_parse(&out->anim, data + offset, size - offset);
+            if (len < 0) return -1;
+            offset += len;
             out->has_anim = 1;
             break;
         }
@@ -2724,6 +2719,31 @@ int asw_cola_broadcast(int id, int value)
             if (c->group != id) continue;
             if (!c->armed) cola_arm(c, now);
             cola_phase(c, value - 10, now);
+            n++;
+        }
+    }
+    return n;
+}
+
+/* (1750) FUN_8c114c7c(id): a ping-pong bank still on its way up runs back
+ * the way it came, and its channel goes off when it is down.  The ROM walks
+ * only the level's own objects (type 0 of _DAT_8c2d3030, +0x4c). */
+int asw_cola_reverse(int id)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!cola_anim_on() || !mgr) return 0;
+    int32_t now = (int32_t)aob_game_clock();
+    int n = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        for (int k = 0; k < o->aob_model->cola_count; k++) {
+            AobCola *c = &o->aob_model->colas[k];
+            if (c->nd >= 0 || c->group != id || !c->armed || c->pp != 1) continue;
+            int32_t t = now - c->start;
+            if (t >= c->period) continue;
+            c->start = now - 2 * c->period + t;
+            c->end = now + t;
             n++;
         }
     }

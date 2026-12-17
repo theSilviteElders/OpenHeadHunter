@@ -79,6 +79,11 @@ int asb_static_light_count(void);
 /* The i-th registered light, with its world position written to `out_world`
  * (may be NULL). Returns NULL for an out-of-range index. */
 const AobLight *asb_static_light_at(int i, float out_world[3]);
+AobLight *asb_static_light_rec(int i);                         /* (1750) */
+int  asb_static_light_owner(int i);                            /* (1751) */
+int  asb_static_light_remove(int owner);                       /* FUN_8c055e24, returns how many */
+int  asb_static_light_add_object(int handle);                  /* FUN_8c0559ae: the lights of that object's model */
+int  asb_static_light_point(int owner, const float pos[3], const float rgb[3], float intensity);   /* JackFireLight at a place */
 
 void asb_static_lights_reset(void);
 /* (877) FUN_8c09934a -> FUN_8c0559ae: ein frisch angelegtes Objekt traegt

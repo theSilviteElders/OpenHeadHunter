@@ -158,6 +158,7 @@ void missile_pool_tick(float dt)
         memcpy(sl->last, p->pos, sizeof(sl->last));
         if (r) {
             obj_set_pos(r, p->pos[0], p->pos[1], p->pos[2]);
+            if (s_lightmap >= 0) glow_pool_keep(sl->rocket, s_lightmap, 300.0f, 0.001f, 96.0f);   /* (1751) FUN_8c0d92e0 */
             /* (971) FUN_8c098b88(out, V, 0): gier = atan2(-Vx, -Vz),
              * neigung = asin(Vy/|V|); FUN_8c09ab4a(rakete, neigung, gier) */
             r->rot[1] = obj_yaw_for_direction(p->vel[0], p->vel[2]);

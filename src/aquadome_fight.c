@@ -6,8 +6,8 @@
  *
  * Nicht nachgebaut, mit Grund:
  *   - (1691) die Klaenge sind gebaut, siehe aquadome_snd();
- *   - FUN_8c05606c/FUN_8c056080/FUN_8c056610, die zweite Lichttabelle
- *     (Objekte Typ 1, +0x74) -- im Port gibt es nur die COLA-Baenke;
+ *   - (1750) FUN_8c05606c/FUN_8c056080/FUN_8c056610, die Lichter mit
+ *     LGAN-Spur, sind gebaut: light_anim.c;
  *   - aiobj+0x8c (Modus 0: 0, Modus 6: 1,0) und 0x8c189da4/da8 (Wurfzustand
  *     des Helden 0x4d/0x4e) -- Leser liegen in der Klasse-3-KI;
  *   - die Blitzausrichtung zur Kamera (FUN_8c011130): das Modell steht am
@@ -222,6 +222,7 @@ void aquadome_fight_api(int mode, int obj, int value)
         F.d58[0] = F.d58[1] = F.d6c = F.d80 = F.d78 = F.d88 = 0;
         F.d54 = 0;
         for (int g = 2; g < 7; g++) asw_apply_color_state(g, 0);   /* FUN_8c11483e(g, 10) */
+        light_anim_set_key(10);                   /* (1750) FUN_8c056080(g, 10) */
         F.d90 = F.d8c = F.d9c = F.da0 = 0;
         F.d60 = r * 15;
         F.d64 = 1;
@@ -274,6 +275,7 @@ void aquadome_fight_api(int mode, int obj, int value)
                         F.d8c = 1;
                         F.d80 = r * 3;
                         asb_trigger_enable(F.d78, 0);   /* FUN_8c114af4 */
+                        light_anim_channel_off(F.d78);  /* (1750) FUN_8c05606c */
                         if (trace()) fprintf(stderr, "[aq] Feld %d voll geladen\n", value);
                     } else if (F.d7c == 0x24) {
                         F.d90 = 1;
@@ -294,11 +296,11 @@ void aquadome_fight_api(int mode, int obj, int value)
         if (obj == asb_get_player_slot()) {
             if (!((F.d70 == 0 || F.d88) && !F.over)) break;
             if (!F.d90) {
-                asw_apply_color_state(F.d78, 0);   /* FUN_8c114c7c/FUN_8c056610: Rueckblende */
-                asb_trigger_enable(F.d78, 0);
+                asw_cola_reverse(F.d78);           /* (1750) FUN_8c114c7c: Rueckblende, der */
+                light_anim_reverse(F.d78);         /* Ausloeser geht erst an ihrem Ende aus */
                 F.d78 = 0;
             } else {
-                if (!F.d8c) { F.d70 = value; asb_trigger_enable(F.d78, 0); }
+                if (!F.d8c) { F.d70 = value; asb_trigger_enable(F.d78, 0); light_anim_channel_off(F.d78); }
                 if (!F.d88) {
                     F.d54 = (int)((float)r * 0.5f);
                     F.d80 = 0;
@@ -442,6 +444,7 @@ void aquadome_fight_tick(int ticks)
                 bolt_show(0, NULL);
                 F.d9c = 0;
                 asw_apply_color_state(F.d78, 0);        /* FUN_8c11483e(d78, 10) */
+                light_anim_set_key(10);                 /* (1750) FUN_8c056080 */
                 F.d78 = 0;
             }
             if (pl && dist2d(pl->pos, panel) < 200.0f && F.d70 >= 2 && F.d70 <= 6)

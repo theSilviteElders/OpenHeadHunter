@@ -20,6 +20,8 @@
  * truncated JACK.AAD -- see todo.md (261). Hence the measurement.) */
 #define AOB_MAX_SCRIPTS 4
 
+#include "light_anim.h"
+
 /* What a model's own LGTS block contributes. Deliberately NOT `AswLight`:
  * including asw_loader.h here would close a cycle (asw_loader.h -> object.h ->
  * aob_loader.h). The .c parses into an AswLight with the shared
@@ -41,6 +43,7 @@ typedef struct {
     float far_end;
     float near_end;
     int   node;          /* (1226) bone SLOT the light hangs on (LGTS NODE) */
+    LightAnim anim;      /* (1750) LGAN, anim.n == 0 = steady */
 } AobLight;
 
 /* A PSYS particle emitter.

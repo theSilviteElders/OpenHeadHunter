@@ -75,5 +75,7 @@ int         hero_poses_from_hero(struct GameObject *pl, const char *const *names
 /* The running total ctx+0xa8, and the level reset. */
 float hero_hit_total(void);
 void  hero_hit_reset(void);
+/* (1752) ctx+0x188 != 0 and ctx+0x194 == 77 / 78: a blast has thrown him down */
+int   hero_hit_knocked_down(const struct GameObject *pl);
 
 #endif

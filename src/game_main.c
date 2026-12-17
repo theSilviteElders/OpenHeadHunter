@@ -4135,6 +4135,7 @@ static void level_scene_render(void)
     camera_frustum_update();
     camera_frustum_selftest();
     asw_cola_tick();            /* (1357) FUN_8c113f14: COLA-Farbbaenke ueber die Zeit */
+    light_anim_tick();          /* (1750) FUN_8c05617c: LGAN-Lichter */
     objman_render_all(objman_get_global());
     asb_emitters_render();      /* (763) die laufenden Partikelemitter */
 }

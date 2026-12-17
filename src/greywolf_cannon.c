@@ -181,6 +181,7 @@ void gw_cannon_tick(float dt)
     }
     memcpy(G.last, p->pos, sizeof G.last);
     if (b) obj_set_pos(b, p->pos[0], p->pos[1], p->pos[2]);   /* FUN_8c0d8fa4 */
+    if (G.lightmap >= 0) glow_pool_keep(G.bolt, G.lightmap, 100.0f, 0.002f, 96.0f);   /* (1751) FUN_8c0d8fd4 */
 }
 
 void gw_cannon_reset(void)

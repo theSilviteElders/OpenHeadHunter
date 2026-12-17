@@ -3130,7 +3130,7 @@ static void asb_trigger_set(int id, int on)
 {
     if (id < 0 || id >= ASB_TRIGGER_SLOTS) return;
     g_asb_trigger_enabled[id] = on ? 1 : 0;
-    if (on) g_asb_trigger_stamp[id] = kmyGetFrameCount();
+    if (on) g_asb_trigger_stamp[id] = aob_game_clock();   /* (1750) DAT_8c14a218, not drawn pictures */
 }
 
 /* (1357) FUN_8c114a14 / FUN_8c113f14 schreiben dasselbe Feld 0x8c2e31cc */
@@ -3154,7 +3154,7 @@ uint32_t asb_trigger_activated_frame(int id)
 
 void asb_triggers_reset(void)      /* FUN_8c114b08 */
 {
-    uint32_t now = kmyGetFrameCount();
+    uint32_t now = aob_game_clock();
     for (int i = 0; i < ASB_TRIGGER_SLOTS; i++) {
         g_asb_trigger_enabled[i] = 0;
         g_asb_trigger_stamp[i]   = now;   /* the DC stamps, it does not zero */
@@ -12353,6 +12353,8 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         float cS[3], cF[3];
         if (!asb_enemy_muzzle(e, o, cS, cF)) { cS[0] = o->pos[0]; cS[1] = o->pos[1] + 120.0f; cS[2] = o->pos[2]; }
         gw_cannon_charge(e->object, cS);
+        static const float rgb[3] = { 0.2f, 0.0f, 1.0f };   /* (1751) 0x8c06b406: row 0x8c14b39c, 26 up, 1 hold, 3 down */
+        muzzle_light(e->object, cS, rgb, 1.0f, GW_CANNON_CHARGE_TICKS, 1, 3);
         e->gw_charge = (float)GW_CANNON_CHARGE_TICKS;
         return;
     }
@@ -12468,6 +12470,13 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
                                spread, e->object);
     pos_audio_emitter_start(asb_enemy_weapon_sound(e), muzzle[0], muzzle[1], muzzle[2],
                             200.0f, 4000.0f, 1.0f, 0, 1);
+    {   /* (1751) 0x8c067fd0..0x8c06803a: the spot on floor and walls, the
+         * flash light; colour, peak, ticks = row +0x2c, +0x38, +0x3c, the same
+         * in all three rows */
+        static const float rgb[3] = { 1.0f, 0.847f, 0.0f };
+        glow_muzzle(muzzle, 1.0f, 5);
+        muzzle_light(e->object, muzzle, rgb, 1.0f, 0, 0, 5);
+    }
     asb_enemy_weapon_flame(e, o, 1);                       /* (1076) 0x8c0680c4 */
     {   /* (1077) the shot starts the weapon's shell emitter: FUN_8c06801a..
          * 0x8c0680b0 runs FUN_8c0cace2 over aiobj+0x1b8[1 .. +0x1b4-1], and
@@ -14487,8 +14496,8 @@ static const EnemyDirectiveOps k_enemy_ops = {
  * bleibt der Rahmen, den das Skript gesetzt hat. Ein Wechsel greift erst,
  * wenn er im zweiten Takt noch ansteht (+0x4d34). Geschrieben wird in
  * jede animierte Flaeche, mit derselben `wert <= Zahl`-Pruefung wie
- * API[26]. Die Farbe fuer FUN_8c055a68 und das Zeichen ueber
- * FUN_8c0959bc (nur bei DAT_8c150e44) sind nicht nachgebaut. */
+ * API[26]. (1751) Der Lichtfleck ueber FUN_8c0959bc steht nur
+ * im VR-Test (vr_status_icons() = DAT_8c150e44). */
 static void asb_static_lights_set_colour(int owner, const float rgb[3]);   /* (877) */
 
 static void asb_enemy_texa_tick(AsbEnemySpawn *e, GameObject *o)
@@ -14533,6 +14542,12 @@ static void asb_enemy_texa_tick(AsbEnemySpawn *e, GameObject *o)
         }
         if (ok) {
             asb_static_lights_set_colour(e->object, rgb);
+            /* (1751) 0x8c0933a0..: in the VR tests a spot of that colour under him */
+            const int *vr = vr_status_icons();
+            static int vg = -1;
+            if (vg < 0) { const char *v = getenv("HH_VR_GLOW"); vg = !(v && v[0] == '0'); }
+            if (vg && vr && want <= 3 && (o->flags & OBJ_FLAG_VISIBLE))
+                glow_pool_keep(e->object, vr[want], 300.0f, 0.002f, 255.0f);
             static int tr = -1, shown = 0;
             if (tr < 0) tr = getenv("HH_ENEMY_TEXA_TRACE") ? 1 : 0;
             if (tr && shown < 6 && !e->texa_hold) { shown++;
@@ -27340,7 +27355,9 @@ static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger
      * deliberately does NOT touch the timestamp -- so a deactivated trigger
      * still remembers when it last fired, which is why the two arrays are
      * separate in the first place. Transcribed as found. */
-    asb_trigger_set(asb_pop_int(s), 0);
+    int id = asb_pop_int(s);
+    light_anim_channel_off(id);              /* (1750) FUN_8c05606c */
+    asb_trigger_set(id, 0);
 }
 
 /* (853) Wer gerade in API[426] steht, und unter welchem Griff des
@@ -30481,6 +30498,7 @@ static const AOBModel *asb_fx_model_for(const char *path)
                 dst->far_start = l.far_start;
                 dst->far_end   = l.far_end;
                 dst->near_end  = l.near_end;
+                dst->anim      = l.anim;   /* (1750) */
                 o = next - 1;
             }
             if (m && m->light_count == 0) { free(m); m = NULL; }
@@ -30517,6 +30535,10 @@ void asb_static_lights_reset(void)
 }
 
 int asb_static_light_count(void) { return g_static_light_count; }
+AobLight *asb_static_light_rec(int i)        /* (1750) the record itself */
+{
+    return i >= 0 && i < g_static_light_count ? &g_static_lights[i].light : NULL;
+}
 
 const AobLight *asb_static_light_at(int i, float out_world[3])
 {
@@ -30585,6 +30607,8 @@ static int asb_static_lights_add(int handle, const GameObject *obj, const AOBMod
         AsbStaticLight *dst = &g_static_lights[g_static_light_count++];
         dst->owner = handle;
         dst->light = *src;
+        if (dst->light.anim.n > 0)           /* (1750) 0x8c0559ae: +0xd4 = now */
+            light_anim_arm(&dst->light.anim, (int32_t)aob_game_clock());
         dst->local[0] = src->pos[0];
         dst->local[1] = src->pos[1];
         dst->local[2] = src->pos[2];
@@ -30626,6 +30650,48 @@ void asb_static_lights_register_object(GameObject *obj)
                 (double)l->colour[0], (double)l->colour[1], (double)l->colour[2],
                 (double)l->intensity, (double)l->far_start, (double)l->far_end);
     }
+}
+
+/* (1751) see asb_level.h */
+int asb_static_light_owner(int i) { return i >= 0 && i < g_static_light_count ? g_static_lights[i].owner : -1; }
+
+int asb_static_light_remove(int owner)
+{
+    int removed = 0;
+    for (int i = 0; i < g_static_light_count; ) {
+        if (g_static_lights[i].owner != owner) { i++; continue; }
+        for (int k = i; k < g_static_light_count - 1; k++) g_static_lights[k] = g_static_lights[k + 1];
+        g_static_light_count--;
+        removed++;
+    }
+    return removed;
+}
+
+int asb_static_light_add_object(int handle)
+{
+    GameObject *o = asb_resolve_obj(handle);
+    const AOBModel *m = o ? o->aob_model : NULL;
+    if ((!m || m->light_count <= 0) && o && o->name[0]) m = asb_fx_model_for(o->name);
+    return m ? asb_static_lights_add(handle, o, m) : 0;
+}
+
+int asb_static_light_point(int owner, const float pos[3], const float rgb[3], float intensity)
+{
+    AsbStaticLight *l = NULL;
+    for (int i = 0; i < g_static_light_count; i++) if (g_static_lights[i].owner == owner) l = &g_static_lights[i];
+    if (!l) {
+        if (g_static_light_count >= ASB_STATIC_LIGHTS_MAX) return 0;
+        l = &g_static_lights[g_static_light_count++];
+        memset(l, 0, sizeof *l);
+        l->owner = owner;
+        l->light.type = ASW_LIGHT_OMNI;
+        l->light.far_start = 200.0f;         /* JACKFIRELIGHT.AOB */
+        l->light.far_end   = 300.0f;
+    }
+    memcpy(l->world, pos, sizeof l->world);
+    memcpy(l->light.colour, rgb, sizeof l->light.colour);
+    l->light.intensity = intensity;
+    return 1;
 }
 
 /* (877) FUN_8c055a68(obj, rgb): Farbe A (Satz +0x20) jedes Lichts, das obj

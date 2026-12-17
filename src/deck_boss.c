@@ -20,6 +20,7 @@
 #include "hud_gauge.h"
 #include "object.h"
 #include "player_hp.h"
+#include "hero_hit.h"
 #include "positional_audio.h"
 #include "projectile.h"
 #include "ui_text.h"
@@ -234,7 +235,10 @@ static void step(GameObject *hero)
     }
     if (D.start > 0) { D.start--; return; }
 
-    D.sees = gun_sees(hero);
+    /* (1752) 0x8c0b45e0..0x8c0b4634: while a blast has Jack on the ground
+     * (clips 77 / 78, EXPLOSION_FRONT / _BACK) there is no sight test and
+     * no shot; the grenade's clock runs on as if he were hidden. */
+    D.sees = !hero_hit_knocked_down(hero) && gun_sees(hero);
     if (D.sees) {
         if (++D.sight > r * 2) D.sight = r * 2;
         D.turn = (float)D.sight * 0.8f / (float)(r * 2) + 0.2f;
@@ -244,8 +248,6 @@ static void step(GameObject *hero)
     if (D.mode == 0 && D.decoy_left > 0) { D.decoy_left--; to = D.decoy; }
     float pitch = gun_turn(to);
 
-    /* ctx+0x188 and clip 77/78: the decoy throw, in which he is not shot at.
-     * The port's throw runs through hero_grenade.c. */
     int hit = 0;
     if (!D.clip && D.sees) {
         float v[3], w[3];
@@ -356,9 +358,10 @@ void deck_boss_api(int sub, int a, int b)
             if (hypotf(q[0] - D.at[0], q[2] - D.at[2]) < 10000.0f) D.decoy_left = r * 7;
         }
         break;
+    case 5: light_anim_set_key(a); break;   /* (1750) FUN_8c056080(10, a) */
     case 6: D.active = 0; break;
     case 7: D.invulnerable = a != 0; break;
-    default: break;                                       /* 5: no light banks here; 8: sounds load by name */
+    default: break;                                       /* 8: sounds load by name */
     }
 }
 

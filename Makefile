@@ -81,6 +81,7 @@ SRC_OBJS = \
     src/greywolf_cannon.o \
     src/deck_boss.o \
     src/laser_gate.o \
+    src/light_anim.o \
     src/adam2_weapons.o src/adam3_finale.o src/adam1_pipes.o \
     src/hero_mine.o \
     src/map_hud.o \

@@ -2971,6 +2971,7 @@ void asb_manager_clear(asb_manager_t *m)
     crate_push_reset();           /* (693) the hero's crate, if he held one */
     camera_script_reset();        /* (708) the CAMS cameras of the level */
     agd_item_reset();             /* AGD ITEM runtime table -- API[320] */
+    light_anim_reset();           /* (1750) */
     asb_triggers_reset();         /* FUN_8c114b08 -- API[423]/[425]'s 100 slots */
     ui_text_reset_subtitle_origin(); /* API[254]/[255]'s subtitle box origin */
     map_hud_reset();              /* radar/map instance pool -- API[292]/[293]/[297] */

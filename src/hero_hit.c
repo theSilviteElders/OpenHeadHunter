@@ -188,6 +188,13 @@ static int hit_root_on(void)
 static int g_force_heavy;
 void hero_hit_force_heavy(int on) { g_force_heavy = on; }
 
+int hero_hit_knocked_down(const GameObject *pl)
+{
+    if (g_left <= 0.0f || !pl || !pl->anim || pl->anim_clip < 0 || pl->anim_clip >= pl->anim->clip_count) return 0;
+    const char *n = pl->anim->clips[pl->anim_clip].name;
+    return n && strncasecmp(n, "EXPLOSION_", 10) == 0;
+}
+
 int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind)
 {
     if (g_trace < 0) g_trace = getenv("HH_HERO_HIT_TRACE") ? 1 : 0;

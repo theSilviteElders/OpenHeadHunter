@@ -79484,9 +79484,9 @@ Vorher standen Geschütz und Ramirez still, die Kamera war die gewöhnliche, und
 **Schalter:** `HH_DECK_BOSS=0` = alt; `HH_DECK_TRACE=1|2`; Sonden `HH_DECK_TEST="<Takt>[:<alle n>]"`, `HH_DECK_LURE="<Takt>:<x>:<z>"`.
 
 **Offen:**
-- Unterbefehl 5 (Lichtzeilen FUN_8c056080, Lichter vom Typ 1) hat keinen Gegenpart im Port.
+- ~~Unterbefehl 5 hat keinen Gegenpart im Port.~~ Gebaut in (1750). Auf diesem Deck bewirkt er nichts: `E4_SHIP_DECK_BOSS.ASW` hat kein `LGAN`-Licht. Das Decklicht wechselt schon über `API[503]`.
 - Der Port feuert 190 Einheiten vor dem Geschütz los, das ROM am Geschütz selbst.
-- Die Feuerpause während Jacks Lockvogelwurf (`ctx+0x188`, Clip 77/78) ist nicht übertragen.
+- ~~Feuerpause während Jacks Lockvogelwurf.~~ Falsch gedeutet, siehe (1752).
 - Ramirez hat keine Trefferquader, er wird über seine Kugel getroffen.
 
 ## (1748) Laserschranken in `SXX_LAB_UGROUND`: `API[53]` (FUN_8c092ba0, Takt FUN_8c092916)
@@ -79506,3 +79506,37 @@ Der alte Kommentar („Dreiergruppe wiederbeleben, 0 Aufrufstellen") war falsch.
 Wie 479/480 (771), aber für alle Kanten des nächsten Knotens (FUN_8c01eddc / FUN_8c01ef14). Einziger Aufrufer ist `DSO_LAB_CONSOLE.ASB` mit `Adam2Path` in `SXX_LAB_DOME_BOSS`.
 
 **Geprüft** (Archiv 63): drei Konsolen sperren die Knoten 22, 2 und 37 (12 Kanten), das Ereignis 0/1 gibt alle wieder frei. **Nicht geprüft:** Adam 2 auf einem Weg, der an einer Konsole vorbeiführt.
+
+## (1750) Animierte Lichter: `LGAN` (FUN_8c05617c), 91 Lichter in 18 Dateien
+
+Der Port übersprang das Tag ganz, alle diese Lichter standen still. Jetzt in `src/light_anim.c`.
+
+- **Format:** fünf Wörter (Schleife, gebunden, Kanal, Pingpong, Anzahl ≤ 16), dann je Schlüssel Helligkeit × 100, Blendtakte, Haltetakte. Leser 0x8c0ba080..0x8c0ba186, Aufbau FUN_8c056574 (Satz `licht+0x74`, 232 Bytes).
+- **Auswertung:** Zwilling von FUN_8c113f14 (1357), aber mit einer eigenen Kanaltabelle `0x8c2353dc`, die der COLA-Tabelle `0x8c2e31cc` folgt. Ein gebundenes Pingpong-Licht endet nach P statt 2P: Es steigt einmal und bleibt an.
+- **Helfer:** FUN_8c056080(id, wert) setzt ALLE Lichter mit Spur auf Schlüssel wert − 10, die Id wird nicht gelesen. FUN_8c05606c = Kanal aus, auch in `API[425]`. FUN_8c056610 und FUN_8c114c7c lassen Licht und Farbbank rückwärts laufen (`asw_cola_reverse`). Damit ist die Lücke im Aquadome-Kampf (1674) zu.
+- **Uhr:** `API[423]` stempelte mit gezeichneten Bildern statt mit `DAT_8c14a218`. Berichtigt.
+- **Schalter:** `HH_LIGHT_ANIM=0` = alt, `HH_LIGHT_ANIM_TRACE=<Takte>`.
+
+**Gemessen:** Frachtraum (72) 4 Lichter 0,2 ↔ 1,0; Bosslabor (59) 2; Zweibergs Büro (70) 16; `BOMB_SEWER_1` (30) 11. Aquadome: Bodenfeld 2 steigt in 70 Takten auf 2,87, nach dem Blitz stehen alle auf 0.
+
+## (1751) Mündungslicht und Lichtflecke: alle 19 Erzeuger von FUN_8c0959bc durchgesehen
+
+Nachtrag zu (84), das „no muzzle flashes" als Lücke nannte.
+
+- **Mündungslicht** (`Jack\JackFireLight`, 200..300 Einheiten): FUN_8c0fa92c(ki, Farbe, Spitze, Anstieg, Halten, Abfall) für Gegner, FUN_8c0ffeec für den Helden. Farbe (1; 0,847; 0), 5 Takte Abfall, Raketenwerfer 30. Greywolfs Kanone: (0,2; 0; 1), 26 Takte Anstieg, 1 Halten, 3 Abfall. Im Port `muzzle_light()`.
+- **Lichtfleck beim Schuss** (Held 0x8c1007b6, Klasse 0 0x8c067fd0): Radius 300, Wert 40, Rate −5, Zuwachs 1/6, 5 Takte (`glow_muzzle()`).
+- **Mine** 0x8c09d728: derselbe Fleck wie bei der Granate, fehlte ganz.
+- **Granate:** Der Zuwachs ist 1,0 (`fldi1 fr8`, 0x8c07768c), nicht 0. Dazu das Licht `GrenadeExplosionLight` (Platz +0x24): in 20 Takten von 3,0 auf 0.
+- **Im Flug, je Takt neu:** Rakete 300/0,001/96 (FUN_8c0d92e0), Greywolfs Geschoss 100/0,002/96 (FUN_8c0d8fd4).
+- **VR-Prüfungen:** FUN_8c09326c wirft je sichtbarem Gegner einen Fleck in Alarmfarbe (`VR_Green`/`Yellow`/`Red`). Die Texturen lud der Port seit (538), benutzt hat er sie nie.
+- **Schalter:** `HH_MUZZLE_LIGHT=0`, `HH_VR_GLOW=0`.
+
+**Gemessen:** Tankstelle (12): Bildvergleich mit und ohne Licht, Jack leuchtet 4 Takte sichtbar gelb; drei Gegner blitzen. `LICENCE_A` (35): roter Fleck unter dem alarmierten VR-Gegner. Deck (73): Granatenlicht 2,85 → 0 in 20 Takten.
+
+**Offen:** Der Port hält die Mündung am Ort des Schusses fest, das ROM führt sie mit der Waffe mit. Minenfleck und Raketenfleck sind nicht im Bild geprüft.
+
+## (1752) Ramirez am Geschütz schießt nicht auf einen umgeworfenen Jack
+
+Berichtigung zu (1747): `ctx+0x194 == 77/78` ist nicht der Lockvogelwurf, sondern `EXPLOSION_FRONT`/`EXPLOSION_BACK` (1008). Solange Jack nach einer Explosion liegt, überspringt 0x8c0b45e0..0x8c0b4634 Sichttest und Feuer, die Granatenuhr läuft weiter. Im Port `hero_hit_knocked_down()`.
+
+**Gemessen** (73): Granate wirft Jack für 3,37 s um, in der Zeit 0 Schüsse. Jack lag dabei hinter der Kiste; auf freiem Deck nicht geprüft.

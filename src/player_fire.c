@@ -14,6 +14,8 @@
 #include "hero_wall.h"
 #include "hero_aim_pose.h"
 #include "hero_weapon.h"
+#include "glow_pool.h"
+#include "light_anim.h"
 #include "hero_mine.h"
 #include "hero_grenade.h"
 #include "positional_audio.h"
@@ -418,6 +420,16 @@ void player_fire_tick(int pressed)
     if (hero_aim_pose_enabled()) hero_aim_pose_fire();   /* (794) on the layer */
     else fire_anim_start(pl, aim);
     hero_weapon_shot();                                    /* (795) the flame */
+    {   /* (1751) 0x8c1007b6..0x8c100812: spot and flash light at the muzzle */
+        static const float rgb[3] = { 1.0f, 0.847f, 0.0f };
+        int w = hero_weapon_current(), life = w == 6 ? 30 : 5;   /* row +0x3c */
+        float m[12];
+        if (w != 0 && (w < 7 || w > 9) && hero_weapon_muzzle(pl, m)) {
+            float at[3] = { m[3], m[7], m[11] };
+            glow_muzzle(at, 1.0f, life);
+            muzzle_light(slot, at, rgb, 1.0f, 0, 0, life);
+        }
+    }
     hero_weapon_shot_sound(chest);                         /* (803) per weapon */
     /* FUN_8c1000c8's noise alarm (project_noise_alert_system.md): r4 = 1,
      * i.e. FUN_8c05cbbe -- the NEAREST enemy within the weapon's radius,

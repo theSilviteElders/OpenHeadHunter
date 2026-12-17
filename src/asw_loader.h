@@ -121,6 +121,7 @@ void               asw_cola_eval_sink(struct AobCola *c);
 int                asw_cola_broadcast(int id, int value);
 /* (1722) FUN_8c1146e6(id, from, to): run the states from..to-1 once */
 int                asw_cola_play(int id, int from, int to);
+int  asw_cola_reverse(int id);   /* (1750) FUN_8c114c7c */
 
 /* API[407]: Helligkeitsversatz auf allen Vertexfarben (FUN_8c113514).
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (399). */
@@ -757,6 +758,7 @@ typedef struct {
      * lights carry a non-zero NODE (CHECKPOINT, CARGO_ALARM_ON, VR_DOOR_LIGHT,
      * SPOTLIGHT_*, START/FINISHBANNER). */
     uint16_t node;
+    LightAnim anim;        /* (1750) LGAN, anim.n == 0 = steady */
 } AswLight;
 
 typedef struct {

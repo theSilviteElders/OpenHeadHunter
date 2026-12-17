@@ -10238,6 +10238,7 @@ typedef struct {
     int   ov_on, ov_n, ov_frame, ov_n_out;  /* (1123) the upper-body overlay ai+0x13c: on, clip frames, +0x148 */
     float ov_w, ov_rate;        /* +0x13c, +0x140 */
     float other_w;              /* (1125) ai+0x108, the full-body Play_Other_Anim weight */
+    int   other_cancel;         /* (1754) the running body clip ends with its goal (+0x138 != 2) */
     float turn_t, turn_last;    /* (1126) ai+0x98 = yaw step / 6 deg, last tick's yaw */
     float turn_ph[2];           /* the two gait phases of the turning step */
     int   turn_init, turn_walking;  /* turn_walking: |ai+0x9c| >= 0.9 (0x8c066816) */
@@ -12302,9 +12303,15 @@ static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S
     if (old < 0) { const char *v = getenv("HH_ENEMY_MUZZLE_OLD"); old = (v && v[0] == '1'); }
     int w = asb_enemy_weapon_raw(e);
     float M[12];
-    if (old || !o || !o->aob_model || w < 1 || w > 3 ||
-        !aob_emitter_world(o->aob_model, asb_enemy_is_gw(e) ? "Particle System01" :
-                           e->behaviour == 5 && ad2_on() ? "Adam_Particle" : nm[w], M)) return 0;   /* (1722)/(1724) */
+    /* (1753) FUN_8c065d74 (+0x18c): the Gun's emitter is "Particle System01",
+     * and only without one "Wp_Gun_P" -- the dock workers, bikers and the
+     * like carry only the first.  Greywolf has no second choice (1722). */
+    static int ps = -1;
+    if (ps < 0) { const char *v = getenv("HH_GUN_EMITTER_OLD"); ps = !(v && v[0] == '1'); }
+    if (old || !o || !o->aob_model || w < 1 || w > 3) return 0;
+    if (e->behaviour == 5 && ad2_on()) { if (!aob_emitter_world(o->aob_model, "Adam_Particle", M)) return 0; }   /* (1724) */
+    else if (w == 1 && (ps || asb_enemy_is_gw(e)) && aob_emitter_world(o->aob_model, "Particle System01", M)) ;
+    else if (asb_enemy_is_gw(e) || !aob_emitter_world(o->aob_model, nm[w], M)) return 0;
     S[0] = M[3]; S[1] = M[7]; S[2] = M[11];
     float x = S[0] - o->pos[0], y = S[1] - o->pos[1], z = S[2] - o->pos[2];
     float l = sqrtf(M[4]*M[4] + M[5]*M[5] + M[6]*M[6]);
@@ -13877,6 +13884,7 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
     obj_play_anim(o, clip, 0);
     o->anim_once = 1;
     e->reacting = 1;
+    e->other_cancel = e->behaviour != 5 && (index == 37 || (index >= 39 && index <= 47) || (index >= 49 && index <= 51) || index == 53);
     int ticks = 60;
     if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
         const AoaClip *c = &o->anim->clips[o->anim_clip];
@@ -13889,6 +13897,26 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
                 o->anim && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].frame_count : -1,
                 o->anim && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].fps : -1); }
     return ticks;
+}
+
+/* (1754) FUN_8c059ae0 -> FUN_8c05d5ec -> FUN_8c0fb652: whenever the goal
+ * ends or is overridden, a running body clip fades out (+0x10c = -(+0x110)),
+ * except the hold-at-end kind (+0x138 == 2: rolls, landings, the throttled
+ * man).  The port let it run out: a guard who saw Jack while scratching his
+ * head (301 ticks) went on scratching and fired with his arm hanging.
+ * Still held in the port: the overlays 36 and 52 (gun butt, grenade), which
+ * FUN_8c0fb612 ends too.  HH_ENEMY_CLIP_RUNS_OUT=1 = alt. */
+static void asb_enemy_other_cancel(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_CLIP_RUNS_OUT"); old = (v && v[0] == '1'); }
+    if (old || !o || !e->reacting || !e->other_cancel || e->dead || e->lying || !o->anim_playing) return;
+    if (getenv("HH_ENEMY_SHOT_TRACE"))
+        fprintf(stderr, "[ai] enemy %d: Koerperclip %s endet mit dem Ziel\n", idx,
+                o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].name : "-");
+    e->reacting = 0; e->other_cancel = 0;
+    o->anim_once = 0;
+    if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
 }
 
 typedef struct { int idx; AsbEnemySpawn *e; GameObject *o; GameObject *pl; } EnemyCtx;
@@ -14484,6 +14512,7 @@ static void enemy_op_cleanup(void *vctx)
     c->e->fire_forever = 0;
     c->e->gun_attack_frames = 0;
     c->e->nav_wp_valid = 0;
+    asb_enemy_other_cancel(c->idx, c->e, c->o);
 }
 
 static const EnemyDirectiveOps k_enemy_ops = {

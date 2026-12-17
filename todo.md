@@ -79540,3 +79540,21 @@ Nachtrag zu (84), das „no muzzle flashes" als Lücke nannte.
 Berichtigung zu (1747): `ctx+0x194 == 77/78` ist nicht der Lockvogelwurf, sondern `EXPLOSION_FRONT`/`EXPLOSION_BACK` (1008). Solange Jack nach einer Explosion liegt, überspringt 0x8c0b45e0..0x8c0b4634 Sichttest und Feuer, die Granatenuhr läuft weiter. Im Port `hero_hit_knocked_down()`.
 
 **Gemessen** (73): Granate wirft Jack für 3,37 s um, in der Zeit 0 Schüsse. Jack lag dabei hinter der Kiste; auf freiem Deck nicht geprüft.
+
+## (1753) Pistolenschützen mit `Particle System01`: Biker und Hafenarbeiter schossen nicht aus der Mündung
+
+Nachtrag zu (1711)/(1712). FUN_8c065d74 sucht den Emitter der Pistole (`ai+0x18c`) zuerst unter `Particle System01`, erst danach unter `Wp_Gun_P`. Der Port kannte nur den zweiten Namen. Zwölf Modelle (zehn Biker, `DOCKWORKER1`/`2`) haben nur den ersten; ihre Schüsse starteten 120 über den Füßen und flogen immer genau auf Jack, auch wenn die Waffe woandershin zeigte.
+
+**Port:** `asb_enemy_muzzle()`. `HH_GUN_EMITTER_OLD=1` = alt. **Gemessen:** F3 (78) und Tankstelle (12), Schüsse aus der Mündung, Abweichung des Laufs vom Ziel nach dem Anlegen 0,2–0,6°.
+
+## (1754) Ein Zielwechsel bricht den Körperclip des Gegners ab (FUN_8c059ae0 → FUN_8c05d5ec → FUN_8c0fb652)
+
+- **Befund:** Durch (1753) sichtbar geworden. Ein Hafenarbeiter, der Angela beim Kopfkratzen bemerkte (Clip 45, 301 Takte), kratzte sich weiter und schoss mit hängendem Arm.
+- **ROM:** Endet ein Ziel oder wird es überstimmt, blendet FUN_8c0fb652 den Ganzkörperclip aus. Ausnahme ist die Abspielart 2 (Rollen, Landungen, Würgegriff), die läuft zu Ende. Auch ein Stolpern wird so abgebrochen.
+- **Port:** `asb_enemy_other_cancel()` in der Aufräumfunktion der Zielmaschine, für die Clips 37, 39–47, 49–51 und 53. `HH_ENEMY_CLIP_RUNS_OUT=1` = alt.
+- **Gemessen:** F3 (78): Der Wächter legt an, Lauf 0,6° neben dem Ziel statt senkrecht nach unten; im Bild geprüft. Regression 11/15/27 err=0.
+- **Offen:** FUN_8c0fb612 beendet an derselben Stelle auch die Oberkörperclips 36 (Kolbenhieb) und 52 (Granatwurf). Der Port lässt sie auslaufen.
+
+## Angelas Level: Kathedrale (60), Keller (69) und F3 (78)
+
+Alle drei laden mit Angela, Modell, Musik und Karte stimmen; in F3 Gefecht mit Treffern geprüft. Die Kathedrale braucht neben 96:68 auch 112:71, sonst schickt ihr Skript sofort in den Korridor weiter (siehe 1737).

@@ -77,6 +77,7 @@ static struct {
     char brief[LICENCE_COUNT][320];     /* _DAT_8c30f3c8[]: LICENCEBRIEFINGS.TXT */
     GameObject *w[W_COUNT];
     int loaded;
+    int chair;              /* _DAT_8c30f368 + 1: Leila\LECHAIR_Loop */
 } g;
 
 static ObjectManager *g_mgr;
@@ -292,6 +293,9 @@ void vr_menu_page(int page, int arg)
             memset(&g, 0, sizeof(g));
             g_mgr = objman_get_global();
             g.active = 1; g.glow = 1;
+            /* (1765) FUN_8c0d44c0(0.2, flat, loop) + FUN_8c0d4a32 */
+            g.chair = pos_audio_emitter_start("Leila\\LECHAIR_Loop", 0, 0, 0, 0, 0, 0.2f, 1, 0) + 1;
+            fprintf(stderr, "[vrmenu] LECHAIR_Loop: Platz %d\n", g.chair - 1);
             g.from_title = g_from_title;    /* DAT_8c152620 lives on across a test run */
         }
         for (int i = 0; i < W_COUNT; i++) {
@@ -352,6 +356,8 @@ void vr_menu_stop(void)
         if (g.w[i] && g_mgr) objman_free(g_mgr, g.w[i]);
         g.w[i] = NULL;
     }
+    if (g.chair > 0) pos_audio_emitter_free(g.chair - 1);
+    g.chair = 0;
     g.active = 0;
     fprintf(stderr, "[vrmenu] stop\n");
 }

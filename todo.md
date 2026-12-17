@@ -79690,3 +79690,9 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **Erschlossen, nicht belegt:** dass der Halteton in Schleife läuft. Das Feld wird im ROM dort nicht beschrieben, die Probe ist aber kürzer als ihre Einblendung.
 - **Nicht geprüft:** mit den Ohren gegen das Original. Der Vorgabepegel der Levelmusik ist im ROM 1/3 (0x8c09eed0), im Port 1; das zählt nur für Level ohne `API[607]`.
 - Schalter: `HH_ALERT_MUSIC=0` = alt, `HH_ALERT_MUSIC_TRACE=1`, `HH_ALERT_MUSIC_TEST=<von>:<bis>` (Takte mit Stufe 3).
+
+## (1765) VR-Menü: Leilas Stuhlklang
+
+- **ROM** FUN_8c1190d8 startet beim Öffnen der VR-Tafel den Dauerklang `Leila\LECHAIR_Loop` mit Pegel 0,2, ohne Ort. Im Port fehlte er.
+- **Port:** `vr_menu_page()` startet ihn, `vr_menu_stop()` gibt ihn frei.
+- **Gemessen:** Levelwechsel nach VRMENU, Klang geladen und auf Platz 0 gestartet. Nicht angehört.

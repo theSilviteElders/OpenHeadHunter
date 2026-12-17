@@ -111,6 +111,12 @@ void player_death_game_over(void)
     begin_game_over();
 }
 
+static void go_sound(const char *n)
+{
+    int h = pos_audio_emitter_start(n, 0, 0, 0, 0, 0, 1.0f, 0, 0);
+    fprintf(stderr, "[death] Klang %s -> %s\n", n, h >= 0 ? "spielt" : "kein Klang");
+}
+
 int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
 {
     /* HH_DIE_TEST=<frame>: kill the hero at that frame (headless check of
@@ -164,9 +170,13 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
     case ST_GAMEOVER:
         g_t += dt;
         if (g_t < GO_MENU_DELAY) return PLAYER_DEATH_BUSY;
-        if (nav < 0 && g_cursor > 0) g_cursor--;
-        if (nav > 0 && g_cursor < 1) g_cursor++;
+        /* (1773) the clicks: InputVertical on a real move (0x8c0735ca,
+         * 0x8c07365c), InputOk for Continue only (0x8c0736fc) -- EXIT
+         * leaves without one */
+        if (nav < 0 && g_cursor > 0) { g_cursor--; go_sound("Menu\\InputVertical"); }
+        if (nav > 0 && g_cursor < 1) { g_cursor++; go_sound("Menu\\InputVertical"); }
         if (confirm) {
+            if (g_cursor == 0) go_sound("Menu\\InputOK");
             g_result = g_cursor == 0 ? PLAYER_DEATH_CONTINUE : PLAYER_DEATH_EXIT;
             g_state = ST_DONE;
             fprintf(stderr, "[death] %s chosen\n", g_cursor == 0 ? "Continue" : "EXIT");

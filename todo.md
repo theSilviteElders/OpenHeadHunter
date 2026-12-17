@@ -79739,7 +79739,7 @@ Gefunden durch einen Abgleich aller Abspielstellen von Gruppenklängen (FUN_8c07
 - **Port bisher:** Nur der Aufschlagklang der Hülse (1069) lief; die Emitter startete bei Jack niemand. Bei den Gegnern war der Hülsenauswurf seit (1077) gebaut.
 - **Gebaut:** `hero_weapon_shot_fx()` in `src/hero_weapon.c`, aufgerufen aus `player_fire.c`. `HH_HERO_SHOT_FX=0` = alt.
 - **Gemessen** (MALL_SEWER, Index 20, `HH_AIM_TEST=1 HH_FREE_AMMO=1 HH_HERO_GOTO=600:-1322:-32:27050:0 HH_QUICK_ITEMS=91,82 HH_WEAPON=4 HH_FIRE_MASH=3000`): erster Schuss in Bild 1044; ab Bild 1056 steht Rauch vor der Mündung, der im alten Lauf fehlt. Black Guardian (Waffe 1) startet beide Emitter ebenfalls.
-- **Nicht getestet:** NeuroStunner, Spas, Raketenwerfer, schallgedämpfte Pistole.
+- Nachgetestet am selben Ort: Spas, NeuroStunner (mit `HH_FIRE_MASH=90`) und Raketenwerfer starten ihre Emitter. Die schallgedämpfte Pistole startet keinen: Jacks Modelle haben kein `Wp_Gun_P`, die Liste bleibt leer wie im ROM.
 - Regression 11/15/27 err=0.
 
 ## (1772) Ja/Nein, Aufzug und Tastenfeld: Richtung, Ränder, Abbrechen und Klänge nach dem ROM
@@ -79763,3 +79763,10 @@ Gefunden über die Klangstellen von 0x8c07f7a0 (Aufzug), 0x8c081280 (Tastenfeld)
 - `choice_menu.c` (Modus 8, FUN_8c0c8490) ist auch im ROM stumm.
 - Die Seite „Bildlage anpassen“ (0x8c0ee814, `adjust_*`) bleibt weg: Sie verschiebt das Fernsehbild. `add_on_mod_low` gibt es in keinem Modell, `PunchGun2` spielt keine Stelle im ROM.
 - Regression 11/15/27 err=0.
+
+## (1773) Klänge im Continue-Menü und bei der sechsten Mine
+
+- **Continue/EXIT nach dem Tod** (0x8c0735ca, 0x8c07365c, 0x8c0736fc): `InputVertical` bei jeder echten Bewegung, `InputOk` nur bei „Continue“. EXIT und der Ablauf der 15 Sekunden sind stumm. Port: `go_sound()` in `src/player_death.c`.
+- **Mine** (0x8c1052c4..0x8c1052e0): Liegen schon fünf Minen, ergibt der Druck nur `InputCancel`. Port: `src/hero_mine.c`.
+- **Gemessen:** `HH_DIE_TEST=300 HH_DIE_TEST_PICK=900` spielt den OK-Klang.
+- **Nicht getestet:** Cursorklang im Continue-Menü; die Minenabsage, weil Jack höchstens drei Minen trägt und fünf nur nach erneutem Aufsammeln liegen können.

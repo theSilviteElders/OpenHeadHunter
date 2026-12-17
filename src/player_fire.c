@@ -422,6 +422,7 @@ void player_fire_tick(int pressed)
     if (hero_aim_pose_enabled()) hero_aim_pose_fire();   /* (794) on the layer */
     else fire_anim_start(pl, aim);
     hero_weapon_shot();                                    /* (795) the flame */
+    hero_weapon_shot_fx(slot, pl);                         /* (1771) the weapon's emitters */
     {   /* (1751) 0x8c1007b6..0x8c100812: spot and flash light at the muzzle */
         static const float rgb[3] = { 1.0f, 0.847f, 0.0f };
         int w = hero_weapon_current(), life = w == 6 ? 30 : 5;   /* row +0x3c */

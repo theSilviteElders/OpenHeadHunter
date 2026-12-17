@@ -368,6 +368,31 @@ void hero_weapon_shot(void)
     if (size > 0 && !free_ammo()) inventory_remove(ammo_id(), 1);
 }
 
+/* (1771) The list ctx+0x1b4/+0x1b8, filled when a weapon is drawn
+ * (0x8c1023d0..0x8c102572): weapons 1..5 and 10 have two, the launcher only
+ * the muzzle, 7/8/9 none; one name missing on the model empties the list.
+ * The NeuroStunner's row really names the Black Guardian's shell.
+ * FUN_8c0cace2 leaves a running emitter alone.  HH_HERO_SHOT_FX=0 = alt. */
+void hero_weapon_shot_fx(int slot, const GameObject *hero)
+{
+    static const char *const k[HW_WEAPONS][2] = {
+        { NULL }, { "Wp_BlackGuardian_P", "Wp_BlackGuardian_Shell_P" }, { "Wp_BlackGuardian_P", "Wp_BlackGuardian_Shell_P" },
+        { "Wp_NeuroStunner_P", "Wp_BlackGuardian_Shell_P" }, { "Wp_Mp5_P", "Wp_Mp5_Shell_P" },
+        { "Wp_Spas_P", "Wp_Spas_Shell_P" }, { "Wp_MissileLauncher_P" }, { NULL }, { NULL }, { NULL },
+        { "Wp_Gun_P", "Wp_Gun_Shell_P" } };
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_SHOT_FX"); on = !(e && e[0] == '0'); }
+    int w = hero_weapon_current();
+    if (!on || !hero || !hero->aob_model || w < 0 || w >= HW_WEAPONS) return;
+    float m[12];
+    for (int i = 0; i < 2 && k[w][i]; i++)
+        if (!aob_emitter_world(hero->aob_model, k[w][i], m)) return;
+    for (int i = 0; i < 2 && k[w][i]; i++) {
+        int ok = asb_emitter_named(slot, k[w][i], 1);
+        if (trace()) fprintf(stderr, "[weapon] Emitter %s %s\n", k[w][i], ok ? "laeuft" : "nicht gestartet");
+    }
+}
+
 /* (803) FUN_8c1000c8's shot sounds, per weapon (0x8c10082a switch):
  * FUN_8c0d5204(emitter[ctx+0x398], cache[group], 0, ...) on the hero's
  * rotating emitters (3000..10000, see hero_aim_pose.c), gain 1.0 (flag

@@ -79731,3 +79731,13 @@ Gefunden durch einen Abgleich aller Abspielstellen von Gruppenklängen (FUN_8c07
 - **Gemessen:** Reitertaste im laufenden Pausenmenü, Reiter 1 → 2. Nicht angehört.
 - Regression 11/15/27 err=0 für (1767) bis (1770).
 - Ohne Datei auf der Disc, also herausgeschnitten: alle 17 Gegnerrufe (`There_He_Is`, `Lost_Him`, …), `CarEngine`, `CarHorn`, `UziShot`, `EmptyShells1..8`.
+
+## (1771) Jacks Waffen werfen Hülsen aus und rauchen
+
+- **ROM:** Beim Ziehen einer Waffe füllt 0x8c1023d0..0x8c102572 die Liste ctx+0x1b4/+0x1b8 aus der Waffenzeile (0x8c2e1e40 + 0x48·w): Mündungsemitter (+0x24) und Hülsenemitter (+0x28). Jeder Schuss startet alle Einträge (0x8c100558..0x8c100594, FUN_8c0cace2).
+- Waffen 1–5 und 10 haben zwei Emitter, der Raketenwerfer nur die Mündung, 7/8/9 keinen. Fehlt ein Name am Modell, bleibt die Liste leer. Die Zeile des NeuroStunners nennt tatsächlich `Wp_BlackGuardian_Shell_P`.
+- **Port bisher:** Nur der Aufschlagklang der Hülse (1069) lief; die Emitter startete bei Jack niemand. Bei den Gegnern war der Hülsenauswurf seit (1077) gebaut.
+- **Gebaut:** `hero_weapon_shot_fx()` in `src/hero_weapon.c`, aufgerufen aus `player_fire.c`. `HH_HERO_SHOT_FX=0` = alt.
+- **Gemessen** (MALL_SEWER, Index 20, `HH_AIM_TEST=1 HH_FREE_AMMO=1 HH_HERO_GOTO=600:-1322:-32:27050:0 HH_QUICK_ITEMS=91,82 HH_WEAPON=4 HH_FIRE_MASH=3000`): erster Schuss in Bild 1044; ab Bild 1056 steht Rauch vor der Mündung, der im alten Lauf fehlt. Black Guardian (Waffe 1) startet beide Emitter ebenfalls.
+- **Nicht getestet:** NeuroStunner, Spas, Raketenwerfer, schallgedämpfte Pistole.
+- Regression 11/15/27 err=0.

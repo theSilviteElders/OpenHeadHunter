@@ -126,4 +126,8 @@ void hero_weapon_charge_stop(struct GameObject *hero);
 /* surface name of field off (0x04, 0x0c, 0x10, 0x18, 0x1c, 0x20, 0x24) */
 const char *hero_weapon_surface(int w, int off);
 
+/* (1771) FUN_8c1000c8 0x8c100558..0x8c100594: every shot starts the drawn
+ * weapon's emitters -- muzzle (row +0x24) and shell (+0x28). */
+void hero_weapon_shot_fx(int slot, const struct GameObject *hero);
+
 #endif

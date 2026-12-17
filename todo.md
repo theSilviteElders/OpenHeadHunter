@@ -79652,3 +79652,23 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **Gemessen:** LICENCE_A02, S05_LAB, S28_30_HQ_4, MALL_SF, MALL_BAS, BOSSROOM und DECK_BOSS → nächstes Level: Handler läuft, Inventar zurück (4 Arten), Flaggen 0. Regression 11/15/27 err=0.
 - **Nicht gespielt:** ein Lizenztest von Hand bis zum VR-Menü.
 - Schalter: `HH_EVENT13=0` = alt. Neue Sonde `HH_LEVEL_CHANGE="<Bild>:<Level>"`.
+
+## (1762) Safecode in Zweibergs Büro: jetzt in jedem Spiel anders
+
+- **ROM:** Der Startwert des Codes ist Zahlenflagge 30 (siehe (1746)). Gesetzt wird sie beim Neuen Spiel aus der Uhr (0x8c0edb24, `Uhr * 17 & 0x7f`) und bei den Übergaben Jack ↔ Angela in SXX_LAB_CATHEDRAL und SXX_LAB_DOME aus `API[47]`, dem Objekttaktzähler DAT_8c14b62c.
+- **Vorher:** `API[47]` lieferte fest 0, der Titel schrieb die Flagge nicht. Der Code war immer derselbe (7 4 8 2 3 2 7 5 0). Die Notiz „Flagge 30 hat keinen Leser“ war falsch: FUN_8c0ac4e4 liest sie.
+- **Gemessen:** nach der Übergabe (Ereignis 0, Argument 1) steht auf der Platte 2 8 5 5 6 1 2 3 7, mit `HH_API47_OLD=1` der alte Code. Titelstart: Flagge 30 = 79. Neu gewürfelt wird nur, bevor man den Code ablesen kann.
+
+## (1763) Das Spielende: Abspann, Statistik und New Game Plus
+
+- **Vorher:** Nach dem Finale lädt S92_MOVIE das Level GAMEEND, und dort geschah **nichts**: `API[603]` war leer, das Bild blieb schwarz. Die Notiz „0 Aufrufstellen“ aus (627) hatte nur Disc 1 gezählt.
+- **ROM** (FUN_8c07209c, FUN_8c072420, Spielmodus 0x16):
+  1. **Abspann:** Bild `end_picture`, darüber `LOCALE\CREDITS.TXT` (290 Zeilen), 21 Takte je Zeile. Eine Zeile nach einer Leerzeile ist Überschrift (Font_ESTILE).
+  2. **Statistik:** Das Fenster schrumpft in 30 Takten auf (20, 100, 600, 200). Spielzeit, besiegte Gegner, Durchschnittstempo, getötete Ratten (Zeilen 136–139); Sonderauszeichnung (Zeile 125), wenn alle 16 Lizenzwerte gesetzt sind.
+  3. **START:** Durchgangszähler 0x8c238738 + 1, alle Flaggen gelöscht, Anfangsausrüstung, Einstieg S05_LAB (−8851, 0, 385). Dann die Speicherseite wie am Ende von Disc 1 und nach dem Speichern das Hauptmenü. Weiter geht es über „Spiel laden“, Ort „HeadHunter V2“.
+- **Zähler:** neu `src/game_stats.c` (0x8c2388dc.., Summen bei 0x8c2cf04c + 0x134c). Sie stehen am Ende des Spielstands; ältere Stände laden weiter und beginnen bei null.
+- **Port:** neu `src/end_credits.c`, `asb_new_game_plus()`, `pause_menu_new_game_plus()`.
+- **Abweichung:** Beim Neuen Spiel setzt der Port die Summen auf null; im ROM ist dafür keine Stelle gefunden.
+- **Gemessen:** GAMEEND (Disc 2, Index 33): drei Bilder geprüft, gespeichert, Hauptmenü, Stand geladen, Jack steht im Labor. Über einen Levelwechsel gezählt: 24 s, 1 Gegner. Regression 11/15/27 err=0.
+- **Nicht geprüft:** Rattenzähler und Tempo im Lauf, die Sonderauszeichnung im Bild, der volle Abspann in Echtzeit gegen die Musik (rund 220 s), Vergleich mit dem laufenden Original.
+- Schalter: `HH_END_CREDITS=0` = alt, `HH_END_CREDITS_AT=<Zeile>`, `HH_END_CREDITS_START=<s>`.

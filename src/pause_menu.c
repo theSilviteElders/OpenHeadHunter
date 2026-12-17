@@ -3314,9 +3314,26 @@ void pause_menu_disc_end(void)
 }
 int pause_menu_disc_end_active(void) { return g_disc_end; }
 
+/* (1763) 0x8c14d7ac = 1: after the save (0x8c086c50..0x8c086c86) the fade,
+ * 20 frames, then "MainMenu" by itself. */
+static int g_ngp_end;
+void pause_menu_new_game_plus(void)
+{
+    pause_menu_disc_end();
+    g_ngp_end = 1;
+}
+
 void pause_menu_tick(float dt)
 {
-    if (g_disc_end_ctr > 0) {                    /* (1395) 0x8c086c8a..: counted per frame */
+    if (g_disc_end_ctr > 0 && g_ngp_end) {       /* (1763) */
+        if (++g_disc_end_ctr > 20) {
+            fprintf(stderr, "[pause] New Game Plus gespeichert: zum Hauptmenue\n");
+            g_ngp_end = g_disc_end = g_disc_end_ctr = 0;
+            asb_disc_end_clear();
+            pm_close("New Game Plus");
+            asb_request_level_change("MainMenu");
+        }
+    } else if (g_disc_end_ctr > 0) {             /* (1395) 0x8c086c8a..: counted per frame */
         g_disc_end_ctr++;
         if (g_disc_end_ctr == 21) {
             fprintf(stderr, "[pause] Ende von Disc 1: Schwarzbild, wartet auf Disc 2 "

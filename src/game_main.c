@@ -1,6 +1,7 @@
 #include "hero_roll.h"
 #include "hero_crouch.h"
 #include "asb_fire.h"
+#include "end_credits.h"
 #include "inventory.h"
 #include "hit_record.h"
 #include "game.h"
@@ -4184,6 +4185,7 @@ static void level_scene_shutdown(void)
     kmySetPostRenderHook(NULL);
     kmySetPreTranslucentHook(NULL);   /* (1449) */
     title_screen_stop();        /* (670) before the objects go */
+    end_credits_close();        /* (1763) */
     vr_menu_stop();             /* (676) */
     licence_test_reset();       /* (677) */
     camera_set_path_hook(NULL);

@@ -8,6 +8,7 @@
 #include "act_loader.h"
 #include "asw_loader.h"
 #include "morph_anim.h"
+#include "game_stats.h"
 #include "positional_audio.h"
 #include <math.h>
 #include <stdio.h>
@@ -297,6 +298,7 @@ void rat_pool_shot(int obj_slot, const float hero[3])
             s_walk_snd = squeak(dc_rand(2, 3), r->pos);
         if (r->state == 2 || r->state == 3) return;
         s_shots++;
+        game_stats_rat();                          /* (1763) */
         r->state = 2;
         r->shot = RAT_SHOT_TICKS;
         r->speed = 0.0f;

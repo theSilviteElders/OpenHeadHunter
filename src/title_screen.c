@@ -17,6 +17,7 @@
 #include "screen_fade.h"
 #include "game_mode.h"
 #include "asb_level.h"
+#include "video_mode.h"
 #include "positional_audio.h"
 #include "pause_menu.h"
 #include "menu_options.h"
@@ -557,11 +558,13 @@ static void handler(int a, int b, int start)
         g.a_target = ST_NEWGAME; g.b_target = ST_SELECT; g.start_target = ST_NEWGAME;
         if (a && g.state == g.next && !g.fired) {
             /* FUN_8c048f90, sound 2, fade (0,1,10), event 8 with 20 / 30,
-             * FUN_8c071064(0x1e, 127) */
+             * (1762) then numbered flag 30 = clock * 17 & 0x7f (0x8c0edb24):
+             * the seed of this game's safe code */
             menu_sound(2);
             screen_fade_start(0, 10, 1);
             int arg = g.cur_y == 0 ? 20 : 30;
             asb_event_to_level_script(8, (uint32_t)arg, 0);
+            asb_numbered_flag_write(0x1e, (int)(video_frames() * 17u & 0x7fu));
             save_game_set_disc(1);     /* (1672) NEW GAME gibt es nur mit Disc 1 (FUN_8c0ed6c0) */
             g.fired = 1;
             fprintf(stderr, "[title] %s: event 8 arg %d to the level script\n",

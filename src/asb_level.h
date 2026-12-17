@@ -44,6 +44,7 @@ int  asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out);
  * statt des laufenden Levels traegt (Disc 2).  0 = keiner gesetzt. */
 int  asb_disc_end_continue(char *scene, size_t cap, float pos[3], float *yaw_deg);
 void asb_disc_end_clear(void);
+void asb_new_game_plus(int award);                 /* (1763) */
 int  asb_get_active_character(void);
 
 /* Resolve a script by name against the level's script pool, loading it from

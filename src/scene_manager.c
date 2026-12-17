@@ -6,6 +6,9 @@
 #include "redfight.h"
 #include "ship_puzzle.h"
 #include "safe_puzzle.h"
+#include "end_credits.h"
+#include "game_stats.h"
+#include "bike.h"
 #include "follow_job.h"
 #include "pause_menu.h"
 #include "scene_manager.h"
@@ -155,6 +158,9 @@ static void scene_update_inner(float dt)
     redfight_tick();                            /* (1740) */
     ship_puzzle_tick(dt);                       /* (1745) */
     safe_puzzle_tick(dt);                       /* (1746) */
+    end_credits_tick(dt);                       /* (1763) */
+    game_stats_tick(dt);
+    if (bike_active()) game_stats_bike(dt, (float)bike_kmh());
     /* Positions-Folgeauftraege (API[40]/[41], todo.md 553) -- der DC
      * arbeitet sie in FUN_8c0a1340 je Bild ab. */
     follow_job_tick();

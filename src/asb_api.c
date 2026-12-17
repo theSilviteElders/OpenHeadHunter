@@ -11,6 +11,8 @@ static float asb_tick_hz(void);   /* (1556) */
 #include "hull_world.h"   /* (1226) obj_slot_point_world */
 #include "lighting.h"
 #include "mine_pool.h"
+#include "end_credits.h"
+#include "game_stats.h"
 #include "grenade_pool.h"
 #include "rigid_body.h"
 #include "object.h"
@@ -5170,15 +5172,16 @@ static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  play_uv_animation(
     if (obj && obj->aob_model) aob_uvan_play(obj->aob_model, times);   /* (868) */
 }
 
-static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_script_slot_4 (tentative, low confidence) */
+static uint32_t s_tick30_now(void);      /* DAT_8c14b62c, below */
+static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_object_ticks() -> DAT_8c14b62c */
 {
-    /* DC: takes no VM operand — pushes a fixed singleton global
-     * (DAT_8c14b62c) directly, same call shape as the -1/-2/-3 "current
-     * script slot" globals from the fire_event investigation (possibly a
-     * 4th such slot, not confirmed). Ground-truthed via FUN_8c021fe4.
-     * That global isn't modeled on this port, so push a 0 sentinel
-     * (previous stub pushed nothing — same bug class as API[397] etc.). */
-    asb_push_int(s, 0);
+    /* (1762) The object tick counter, 30 a second.  Both call sites (the end
+     * of SXX_LAB_CATHEDRAL and SXX_LAB_DOME) store it as numbered flag 30, the
+     * seed of the safe code in Zweiberg's office (FUN_8c0ac4e4, safe_puzzle.c).
+     * With the old constant 0 the code was the same in every game.
+     * HH_API47_OLD=1 = alt. */
+    const char *v = getenv("HH_API47_OLD");
+    asb_push_int(s, (v && v[0] == '1') ? 0 : (int)s_tick30_now());
 }
 
 static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004  random_int */
@@ -10428,6 +10431,7 @@ void asb_checkpoint_refresh_on_start(void)
     memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
     memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
     inventory_checkpoint_save();
+    game_stats_checkpoint();                         /* (1763) FUN_8c073f28 */
     fprintf(stderr, "[checkpoint] flags and inventory re-taken after the init handlers (before event 7), %d items\n",
             inventory_slot_count());
 }
@@ -10455,6 +10459,7 @@ void asb_checkpoint_save(void)
     memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
     memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
     inventory_checkpoint_save();
+    game_stats_checkpoint();
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (g_asb_scripted_anchor_valid) {
         g_ck_pos[0] = g_asb_scripted_anchor[0]; g_ck_pos[1] = g_asb_scripted_anchor[1]; g_ck_pos[2] = g_asb_scripted_anchor[2];
@@ -10517,6 +10522,7 @@ int asb_checkpoint_restore(void)
      * not fire into the restored level).  FUN_8c0570b4/06f50c are the
      * enemy tables (above), FUN_8c048724 the push grids (push_grid_restore). */
     g_enemy_kill_count = 0;
+    game_stats_continue();
     projectile_reset_all();
     crate_push_reset();                               /* (693) before the crates move back */
     int crates = push_grid_restore();                 /* FUN_8c048724 */
@@ -10687,6 +10693,7 @@ static void asb_enemy_die(int idx, int variant)
         hud_radar_set_enemy_alert(e->object, 0);
     }
     g_enemy_kill_count++;
+    game_stats_enemy();
     hud_radar_blip_remove(handle);      /* the contact goes with the enemy */
     fprintf(stderr, "[asb] enemy %d died (%s): event 0x10, kill %d, clip %s\n",
             idx, variant ? "subgoal 0x29" : "goal Die", g_enemy_kill_count,
@@ -10979,6 +10986,7 @@ static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
  * switch DAT_8c14ad9c, ENEMY OPTIONS, forces every tick).  s_tick30 is the
  * port's DAT_8c14b62c, advanced in asb_enemy_tick. */
 static uint32_t s_tick30, s_tick30_prev;
+static uint32_t s_tick30_now(void) { return s_tick30; }
 /* (1556) the object tick is 30/s at 60 Hz and 25/s at 50 Hz (video_tick_rate,
  * 1542); every counter in DC ticks used a fixed 30.  HH_TICK30_FIXED=1 = alt. */
 static float asb_tick_hz(void)
@@ -20105,6 +20113,33 @@ int asb_disc_end_continue(char *scene, size_t cap, float pos[3], float *yaw_deg)
 }
 void asb_disc_end_clear(void) { g_disc_end_set = 0; }
 
+/* (1763) FUN_8c072420 state 2 (0x8c072e84..0x8c072fa2): the game a New Game
+ * Plus starts from.  Entrance and level are S01_04_MOVIE's for S05_LAB, the
+ * equipment is NEWGAME.ASB's; only the save page after it writes it out. */
+static int g_asb_active_character;
+void asb_new_game_plus(int award)
+{
+    snprintf(g_disc_end_scene, sizeof g_disc_end_scene, "S05_LAB");
+    g_disc_end_pos[0] = -8851.0f; g_disc_end_pos[1] = 0.0f; g_disc_end_pos[2] = 385.0f;
+    g_disc_end_yaw = -80.0f;
+    g_disc_end_set = 1;
+    g_pending_level_set = 0;                             /* 0x8c150e64 = 0 */
+    save_game_set_disc(1);
+    ui_text_set_subtitle("HeadHunter");                  /* 0x8c24766c, the save's place: "HeadHunter V2" */
+    asb_flags_reset_all();                               /* FUN_8c070f60 */
+    if (award) asb_cond_flag_set(0xbd, 8, 1);
+    hero_weapon_new_game();                              /* FUN_8c11256a */
+    inventory_reset();                                   /* FUN_8c08f13c */
+    game_stats_drop_running();                           /* FUN_8c073ef4 */
+    asb_numbered_flag_set(12, -1);
+    g_asb_active_character = 0;
+    inventory_add(2, 1);  inventory_add(79, 1000); inventory_add(90, 1);
+    g_asb_active_character = 1;
+    inventory_add(12, 1); inventory_add(79, 1000); inventory_add(90, 1);
+    g_asb_active_character = 0;
+    hero_weapon_select_item(2);                          /* FUN_8c08feb4 */
+}
+
 int asb_state_serialize(FILE *f)
 {
     uint32_t n = ASB_COND_RECORDS * 8, m = ASB_NUMBERED_FLAGS;
@@ -23622,6 +23657,7 @@ static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  new_game_reset_her
     player_hp_armour_reset();           /* (807) ctx+0xa0 = 0, ctx+0xa4 = 50 */
     hero_weapon_new_game();             /* (807) FUN_8c11256a: the magazines zeroed */
     inventory_reset();
+    game_stats_new_game();              /* (1763) FUN_8c073ef4 */
     fprintf(stderr, "[asb] new_game_reset: hero health %.0f of %.0f, inventory cleared (FUN_8c026a5c)\n",
             (double)player_hp_get(), (double)player_hp_max());
 }
@@ -35818,11 +35854,12 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_m
      * FUN_8c0a1914(s_menu_, s_end_picture_) -- i.e. sets up the
      * end-of-level/"end picture" results-screen menu widget, not level
      * asset loading. Takes no VM operand, forwards the calling script's
-     * own pointer. No menu/HUD widget system exists on this port, so this
-     * stays a no-op.
-     * INERT: 0 Aufrufstellen im Korpus; das Endbild-Menue ist hier nicht
-     * gebaut -- geprueft 2026-09-12, todo.md (627). */
+     * own pointer. 
+     * (1763) BUILT: end_credits.c -- the roll, the statistics and New Game
+     * Plus.  The "0 call sites" of todo (627) counted disc 1 only; GAMEEND.ASB
+     * on disc 2 calls it, and without it the game ended on a black screen. */
     (void)s;
+    end_credits_open();
 }
 
 /* (1724) THE ARMOUR ON ADAM2.  API[604]/[605]/[606] (FUN_8c061d7e / 061ddc

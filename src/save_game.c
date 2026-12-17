@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <sys/stat.h>
 #include "save_game.h"
+#include "game_stats.h"
 #include "punch_grid.h"
 #include "asb_level.h"
 #include "inventory.h"
@@ -130,6 +131,7 @@ int save_game_write(int slot)
     /* (851) FUN_8c0dc9a8: _DAT_8c2d0394 = DAT_8c15143c, das Stanzgitter.
      * Hinter der Waffe, aus demselben Grund. */
     if (ok) { uint32_t g = punch_grid_value(); ok = fwrite(&g, 4, 1, f) == 1; }
+    if (ok) ok = game_stats_write(f);                    /* (1763) 0x8c2cf04c + 0x134c */
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
     fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s\n", slot + 1, h.scene, h.caption, h.stamp, path);
@@ -181,6 +183,7 @@ int save_game_load(int slot)
      * enden davor; dann bleibt das Gitter, wie es ist. */
     uint32_t grid;
     if (have_w && fread(&grid, 4, 1, f) == 1) punch_grid_set(grid);
+    if (ok) game_stats_read(f);                          /* (1763) older files end before it: zeros */
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;

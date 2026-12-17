@@ -13143,7 +13143,7 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 if (fabsf(asb_wrap_pi(d)) < 1.308997f) {
                     hit = 1;
                     hero_hit_damage(pl, o->pos, 25.0f, 3);
-                    pos_audio_emitter_start("Misc\\PunchGun", pl->pos[0], pl->pos[1], pl->pos[2], 1000.0f, 1000.0f, 1.0f, 0, 1);
+                    pos_audio_emitter_start("Misc\\PunchGun", pl->pos[0], pl->pos[1], pl->pos[2], 0.0f, 1000.0f, 1.0f, 0, 1);   /* (1774) 0x8c01b960..0x8c01b9a2 */
                 }
             }
             fprintf(stderr, "[adam1] Hieb Bild %d: %s\n", e->ad_n, hit ? "trifft" : "daneben");

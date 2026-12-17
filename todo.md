@@ -79770,3 +79770,18 @@ Gefunden über die Klangstellen von 0x8c07f7a0 (Aufzug), 0x8c081280 (Tastenfeld)
 - **Mine** (0x8c1052c4..0x8c1052e0): Liegen schon fünf Minen, ergibt der Druck nur `InputCancel`. Port: `src/hero_mine.c`.
 - **Gemessen:** `HH_DIE_TEST=300 HH_DIE_TEST_PICK=900` spielt den OK-Klang.
 - **Nicht getestet:** Cursorklang im Continue-Menü; die Minenabsage, weil Jack höchstens drei Minen trägt und fünf nur nach erneutem Aufsammeln liegen können.
+
+## (1774) Klangwerte: alle Aufrufstellen gegen das ROM gestellt
+
+Für jede Aufrufstelle von FUN_8c0d6462 und FUN_8c0d6a64 Lautstärke, Bezugs- und Reichweite aus den Opcodes gelesen und mit den Werten im Port verglichen. Drei Abweichungen, behoben:
+
+| Klang | ROM | Port bisher |
+|---|---|---|
+| `CRATEWOODEND` (0x8c108e34) | 100000 / 100000, also ungedämpft | 200 / 3500 |
+| `CRATEWOOD_LOOP` (0x8c108dd4) | Jacks Emitter ctx+0x3c4, 3000 / 10000 | 200 / 3500 |
+| Adam1s Hieb, `PunchGun` (0x8c01b99c) | 0 / 1000 | 1000 / 1000 |
+
+- Gleich waren unter anderem Nachladen, Einschläge, Mine, Ratten, Schnellwahl, Schmerzlaute, Kartenleser und Rätsel.
+- Nicht vergleichbar mit diesem Weg: Klänge über FUN_8c0d5204, deren Reichweite am Emitter steht (Motoren, Schüsse).
+- **Gemessen:** Kiste in S22_GS mit `HH_CRATE_TEST="9:0:-z"` zwei Zellen geschoben. Nicht angehört.
+- Regression 11/15/27 err=0.

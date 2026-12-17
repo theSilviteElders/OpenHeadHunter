@@ -121,12 +121,15 @@ static void cell_checks(int grid, int entry, int dx, int dz, int *can_push, int 
                 push_grid_cell_flags(grid, cx - dx, cy - dz, f) && f[0] && !f[3];
 }
 
+/* (1774) the loop runs on the hero's own emitter ctx+0x3c4 (0x8c108dd4;
+ * 3000..10000, as the NeuroStunner's charge), the end knock is a one-shot
+ * with ref = reach = 100000 (0x8c108e34) -- never attenuated */
 static void sound_stop(const float at[3])
 {
     if (g.loop_sound >= 0) {
         pos_audio_emitter_free(g.loop_sound);
         g.loop_sound = -1;
-        pos_audio_emitter_start("Misc\\CRATEWOODEND", at[0], at[1], at[2], 200.0f, 3500.0f, 1.0f, 0, 1);
+        pos_audio_emitter_start("Misc\\CRATEWOODEND", at[0], at[1], at[2], 100000.0f, 100000.0f, 1.0f, 0, 1);
     }
 }
 
@@ -134,7 +137,7 @@ static void sound_start(const float at[3])
 {
     if (g.loop_sound < 0)
         g.loop_sound = pos_audio_emitter_start("Misc\\CRATEWOOD_LOOP", at[0], at[1], at[2],
-                                               200.0f, 3500.0f, 1.0f, 1, 1);
+                                               3000.0f, 10000.0f, 1.0f, 1, 1);
 }
 
 static void let_go(GameObject *hero)

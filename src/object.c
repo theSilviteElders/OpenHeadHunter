@@ -1,3 +1,4 @@
+#include "deck_boss.h"
 #include "object.h"
 #include "acm_play.h"
 #include "enemy_freeze.h"   /* (1553) */
@@ -948,6 +949,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 continue;
             }
         }
+        if (deck_boss_owns(i)) continue;        /* (1747) he sits on the gun */
         if (spider_pool_owns(i)) continue;      /* the pool moves its spiders itself */
         if (i == player_slot && crate_push_climbing()) continue;   /* (696) the climb clip carries him */
         if (i == player_slot && hero_action_no_collision()) continue;   /* (1042) Held+0x1e3 = 0: door/ladder */

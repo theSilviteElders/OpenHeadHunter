@@ -79464,3 +79464,27 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Spielmodus 0x16:** FUN_8c073eba trägt die Modusflaggen erst zur Laufzeit ein, hier 0x0205: Bild und Ton laufen, Level und HUD ruhen. Gilt jetzt auch für das Chemierätsel (1745); das Radar lag vorher über dem Bild.
 - **Gemessen (Index 70, `HH_CONDFLAG=96:68`):** Monitor über `HH_FIRE_EVENT=0:99` (mit 96:67), auf die Platte gezoomt; Schloss über `6:442` (links) und `6:443` (rechts) mit `HH_MSGBOX_AUTO=20`. Die Zeichen auf der Platte und im gelösten Schloss stimmen im Bildvergleich überein, der Code in der Kathedrale ist derselbe wie beim rechten Schloss. Links gelöst -> halber Schlüssel sichtbar, rechts gelöst -> Schloss offen, Abbruch -> 0. Chemierätsel erneut gelöst. Regression 11/15/27 err=0.
 - **Nicht geprüft:** mit echtem Pad, der Weg zum Monitor (Dietrich) und die Klänge.
+
+## (1747) Deckboss gebaut: Ramirez am Geschütz in `SXX_SHIP_DECK_BOSS`, `API[590]` (FUN_8c0b3f6c, Takt FUN_8c0b4306)
+
+Vorher standen Geschütz und Ramirez still, die Kamera war die gewöhnliche, und der Kampf hatte kein Ende.
+
+**Gebaut** (`src/deck_boss.c`, Unterbefehle im Kopf von `deck_boss.h`):
+- **Sichttest** FUN_8c0b4d9c: fünf Punkte an Jack (Knochen 4, 6, 6 + 15, 8, 12), Abfrage FUN_8c046e96 gegen `_dec`, danach gegen die Hüllen der Objekte, Maske 0x400. Gegen `_col` gefragt deckte keine einzige Kiste; eine Sichtkarte über das Deck zeigt jetzt den Schatten jeder Kiste.
+- **Feuer:** fünf Schuss je Sekunde (Zeile `Wp_Gun`, Schaden 10), sobald das Geschütz auf weniger als 50 Einheiten an Jack zeigt. Nach sieben Sekunden in Deckung wirft Ramirez eine Granate.
+- **Lockvogel** (`DECOY.ASB`, Unterbefehl 4): zieht das Geschütz sieben Sekunden auf sich und hält den Granatenzähler an.
+- **Zweite Phase**, wenn alle vier Scheinwerfer zerschossen sind: nur noch Granaten, jede Sekunde eine, nach jeder dritten fünf Sekunden Pause.
+- **Tod:** Clip `RAMIREZ_CANNON_DIE`, Jack ist solange unverwundbar (`0x8c14adac`), danach Filme und Levelwechsel nach `S83_AP_OUT`.
+- **Kamera** FUN_8c035080, Platz 0, Flagge 0x1000: auf der Linie Geschütz → Jack, 1,1 d + 300 entfernt, 80° Öffnungswinkel aus dem Skript (`API[137]`).
+- Ramirez sitzt auf Knoten 4 des Geschützes, die Arme folgen der Neigung. Jacks Schatten fällt vom Geschütz weg, die Fahne schwingt.
+- `projectile.c`: Ramirez steht nicht in der Gegnertabelle und galt deshalb als Requisit ohne Hülle, kein Schuss traf ihn.
+
+**Geprüft** (Archiv 73): Jack offen (wird nach 10 Treffern getötet), hinter der Kiste (Granate nach sieben Sekunden), Lockvogel, vier Scheinwerfer, 50 Treffer auf Ramirez, Tod, Übergang. Lockvogel und Treffer kamen aus Sonden, nicht aus der Steuerung.
+
+**Schalter:** `HH_DECK_BOSS=0` = alt; `HH_DECK_TRACE=1|2`; Sonden `HH_DECK_TEST="<Takt>[:<alle n>]"`, `HH_DECK_LURE="<Takt>:<x>:<z>"`.
+
+**Offen:**
+- Unterbefehl 5 (Lichtzeilen FUN_8c056080, Lichter vom Typ 1) hat keinen Gegenpart im Port.
+- Der Port feuert 190 Einheiten vor dem Geschütz los, das ROM am Geschütz selbst.
+- Die Feuerpause während Jacks Lockvogelwurf (`ctx+0x188`, Clip 77/78) ist nicht übertragen.
+- Ramirez hat keine Trefferquader, er wird über seine Kugel getroffen.

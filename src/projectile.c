@@ -1,6 +1,7 @@
 /* The 30-slot projectile pool.  See projectile.h for the ground truth,
  * the DC record layout, and the four places this port knowingly diverges. */
 
+#include "deck_boss.h"
 #include "projectile.h"
 #include "video_mode.h"
 #include "tracer.h"
@@ -534,7 +535,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
         {
             static int skip_all = -1;
             if (skip_all < 0) { const char *e = getenv("HH_PROJ_INSIDE_SKIP_ALL"); skip_all = (e && e[0] == '1'); }
-            int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0;
+            int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0 || deck_boss_is_boss(i);   /* (1747) */
             float sx = a[0]-c[0], sy = a[1]-c[1], sz = a[2]-c[2];
             int inside = sx*sx + sy*sy + sz*sz < r*r;
             if (!figure && prop_hulls_on()) {             /* (1093) props: the hulls decide */

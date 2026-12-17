@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <GL/gl.h>
+#include "deck_boss.h"
 #include "player_hp.h"
 #include "hud_gauge.h"
 #include "kamui2.h"
@@ -67,6 +68,7 @@ void player_hp_set_max(float max_hp)
 float player_hp_damage(float amount)
 {
     if (amount <= 0.0f) return g_hp;
+    if (deck_boss_invulnerable()) return g_hp;  /* (1747) 0x8c14adac, API[590](7, 1, 0) */
     if (getenv("HH_GOD")) return g_hp;          /* (1439) Testhilfe fuer kopflose Wegproben, kein Spielverhalten */
     float pool = g_armour;
     g_hp -= armour_add(-amount);              /* (807) FUN_8c1125b0: the pool first */

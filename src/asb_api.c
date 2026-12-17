@@ -85,6 +85,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "choice_menu.h"
 #include "player_death.h"
 #include "redfight.h"
+#include "deck_boss.h"
 #include "ship_puzzle.h"
 #include "safe_puzzle.h"
 #include "bankhack_ui.h"
@@ -16629,6 +16630,7 @@ void asb_enemy_tick(void)
         while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
     }
     aquadome_fight_tick(asb_ai_ticks());   /* (1674) FUN_8c01c694 aus FUN_8c04d830 */
+    deck_boss_tick(asb_ai_ticks());        /* (1747) FUN_8c0b4306 */
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (pl) asb_player_death_tick(pl);
     {   /* (956) FUN_8c018424 + FUN_8c018c60: die Gueltigkeitsliste der
@@ -34736,12 +34738,11 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  boss_encounter_dir
      *      `"Boss_Flag"` und `"Font_Big"`. Eine Bossbegegnung mit
      *      Bildschirmtext.
      *
-     * INERT: `SXX_SHIP_DECK_BOSS.AHF` liegt nur auf **cd2**. Auf cd1
-     * bleibt ein einziger Aufruf aus DECOY.ASB uebrig, und der Regisseur
-     * einer Begegnung, die dieser Port nie laedt, hat nichts zu tun. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * (1747) GEBAUT: deck_boss.c.  Push-Folge (Unterbefehl, a, b). */
+    int b   = asb_pop_int(s);
+    int a   = asb_pop_int(s);
+    int sub = asb_pop_int(s);
+    deck_boss_api(sub, a, b);
 }
 
 /* (461) Definiert weiter unten, bei den Untertitelspuren -- `API[591]` steht

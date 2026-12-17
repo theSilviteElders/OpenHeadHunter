@@ -1,5 +1,6 @@
 /* shadow_volume.c -- siehe shadow_volume.h fuer die Grundwahrheit. */
 
+#include "deck_boss.h"
 #include "shadow_volume.h"
 #include "object.h"
 #include "aob_loader.h"
@@ -407,7 +408,9 @@ int shadow_volume_emit(const GameObject *obj)
         float ld[3];
         if (mode == 5 && h >= 0 && h == asb_get_player_slot()) ok = 1;
         if (mode == 6 && h >= 0 && h == bike_vehicle_handle()) ok = 1;
-        if (ok && hh_light_bound_dir(model, ld)) {
+        if (h >= 0 && h == asb_get_player_slot() && deck_boss_shadow_dir(ld)) {   /* (1747) 0x8c148cb0 = 2 */
+            cd.dir[0] = ld[0]; cd.dir[1] = ld[1]; cd.dir[2] = ld[2];
+        } else if (ok && hh_light_bound_dir(model, ld)) {
             static float last[3];
             if (ld[0] != last[0] || ld[1] != last[1] || ld[2] != last[2]) {
                 fprintf(stderr, "[shadow] Modus %d: Objekt %d wirft entlang seines Lichts "

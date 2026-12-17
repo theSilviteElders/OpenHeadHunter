@@ -1187,8 +1187,37 @@ static void mode12_step(CsCamera *k, const float hero_pos[3])
  * FUN_8c032cbc: the eye and rotation start where the previous camera
  * left them (unless b / d are 1.0), and the limiter's rate becomes
  * a * |lim - goal|, the smoothing b; c / d the same for the rotation. */
+/* (1747) 0x8c0350c8..0x8c03522e: on the line gun -> Jack's hip, 1.1 d + 300
+ * from the gun, 100 - (3000 - d) / 15 above it, cut where the _cam layer
+ * blocks the line from the gun; it looks at the gun, d / 3 lower. */
+static float g_boss_gun[3];
+void camera_script_boss(const float gun[3])
+{
+    CsCamera *k = &g_cs[0];
+    memset(k, 0, sizeof(*k));
+    k->used = 1; k->type = 1; k->flags = 0x1001;
+    k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
+    k->fov_h = 80.0f * 3.14159265f / 180.0f;   /* the level script's API[137](0, 80); nothing writes slot 0 after it */
+    memcpy(g_boss_gun, gun, sizeof(g_boss_gun));
+    if (g_prev_active == 0) g_prev_active = -1;
+}
+static void boss_step(CsCamera *k, const float hero_pos[3])
+{
+    g_rate_pos = 25.0f; g_smooth_pos = 0.15f; g_rate_rot = 0.15f; g_smooth_rot = 0.15f;
+    float dx = hero_pos[0] - g_boss_gun[0], dz = hero_pos[2] - g_boss_gun[2];
+    float d = sqrtf(dx * dx + dz * dz);
+    float f = d > 0.0f ? (300.0f + 1.1f * d) / d : 0.0f;
+    k->goal[0] = g_boss_gun[0] + dx * f;
+    k->goal[1] = g_boss_gun[1] + 100.0f - (3000.0f - d) * 200.0f / 3000.0f;
+    k->goal[2] = g_boss_gun[2] + dz * f;
+    ActHit hit;
+    if (cs_cam_q(g_boss_gun, k->goal, 2, &hit)) memcpy(k->goal, hit.point, sizeof(k->goal));
+    k->fixed_pt[0] = g_boss_gun[0]; k->fixed_pt[1] = g_boss_gun[1] - d / 3.0f; k->fixed_pt[2] = g_boss_gun[2];
+}
+
 static void activate(CsCamera *k, const float hero_pos[3])
 {
+    if (k->flags & 0x1000) boss_step(k, hero_pos);
     if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
@@ -1354,6 +1383,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
                 slot, k->type, k->flags, k->eye[0], k->eye[1], k->eye[2], k->rot[0], k->rot[1],
                 k->fov_h * 180.0f / 3.14159265f, k->attach ? ", looking at the hero" : "");
     }
+    if (k->flags & 0x1000) boss_step(k, hero_pos);      /* (1747) */
     if (k->flags & 0x20) rail_step(k, hero_pos);
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);

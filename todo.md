@@ -79702,3 +79702,14 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **Vorher:** Jeder ADX-Titel lief in Schleife. Alle Aufrufe beider Discs, deren Titel sich auflösen lässt, geben für ADX `b` = 1 und für RIFF `b` = 0. Einzige Ausnahme: S69_DN spielt `AngelasWalkGML` mit `b` = 0, also einmal.
 - **Port:** Die Flagge geht jetzt an den Dekoder.
 - **Echter Alarm zu (1764):** MALL_SEWER, Jack neben Wache 0 (`HH_HERO_GOTO=600:-1322:-32:26900:3.14`): Die Alarmmusik springt ohne erzwungene Stufe an, nach 112 s folgt der Halteton. In S27_HQ_3 blieb die Stufe nach dem Teleport 0; die Gegner nahmen Jack dort nicht wahr (vermutlich Raumsperre, nicht untersucht).
+
+## (1767) Lautloses Ausschalten: Genickbruch und Aufprall sind zu hören
+
+- **ROM** FUN_8c0fb6f0 (0x8c0fcb04..0x8c0fcb98), nur Klasse 0 im Clip 38: bei Clipbild 16 `Enemies\AirLossAndSnapNeck` (Pegel 1, Reichweite 500), bei Bild 85 `Enemies\BodyFall4` (Pegel 0,5, Reichweite 1000). Im Port war die Szene stumm.
+- **Gemessen:** MALL_SEWER, `HH_HERO_STEALTH_TEST=1200 HH_STEALTH_BEHIND=0`: beide Klänge starten bei Bild 16 und 85.
+- **Zu (1766):** Derselbe Versuch in S27_HQ_3 findet kein Ziel: Gegner 0 ist dort von der Raumsperre ausgeblendet (`render_mode` 2). Deshalb kam nach dem Teleport auch kein Alarm.
+
+## (1768) Greywolf: Regentropfen auf Kopf und Schultern
+
+- **ROM** FUN_8c069f84 startet beim Aufbau die Emitter `Raindrops_Head`, `Raindrops_Shoulders_01` und `_02` seines Modells.
+- **Gemessen:** S28_30_HQ_4 (Index 16): „3 von 3 Regenemittern laufen“. Im Bild nicht beurteilt.

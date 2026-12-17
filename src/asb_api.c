@@ -10062,6 +10062,7 @@ typedef struct {
     int   dodge_ticks;          /* (938) Rest des Ausweichclips (KI-Takte) */
     float dodge_step[2];        /* (938) XZ-Verschiebung je KI-Takt */
     int   lying;                /* (941) liegt nach Fall_Down: kein Rueckfall auf den Ruheclip */
+    uint8_t stealth_snd;        /* (1767) bit 0 = neck, bit 1 = body fall played */
     int   stealth_wait;         /* (1574) Takte bis zum Tod nach Clip 38 (Zustand 0x16) */
     float shot_dir[3];          /* (946) +0x4bc4: Flugrichtung des letzten Betaeubungsschusses */
     int   shot_dir_valid;
@@ -14489,6 +14490,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         int t = asb_enemy_play_index(e, o, 38);
         o->anim_once = 1;
         e->stealth_wait = t > 0 ? t : 1;
+        e->stealth_snd = 0;
         fprintf(stderr, "[asb] enemy %d Stealth_Attacked: Clip 38 (%d Takte), Tod danach\n", c->idx, t);
         return e->stealth_wait;
     }
@@ -16936,6 +16938,20 @@ void asb_enemy_tick(void)
                         asb_enemy_gait_speed(e, o));
         }
         if (e->stealth_wait > 0 && !e->dead) {           /* (1574) Zustand 0x16 */
+            /* (1767) FUN_8c0fb6f0 0x8c0fcb04..0x8c0fcb98: class 0, clip 0x26 --
+             * clip frame 0x10 plays group 47 sound 1 (volume 1, reach 500),
+             * frame 0x55 sound 0 (volume 0.5, reach 1000). */
+            if (e->behaviour == 0 && o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+                float f = o->anim_time * (float)o->anim->clips[o->anim_clip].fps;
+                for (int k = 0; k < 2; k++) {
+                    if ((e->stealth_snd >> k & 1) || f < (k ? 85.0f : 16.0f)) continue;
+                    e->stealth_snd |= (uint8_t)(1 << k);
+                    pos_audio_emitter_start(k ? "Enemies\\BodyFall4" : "Enemies\\AirLossAndSnapNeck",
+                                            o->pos[0], o->pos[1], o->pos[2], 0.0f, k ? 1000.0f : 500.0f,
+                                            k ? 0.5f : 1.0f, 0, 1);
+                    fprintf(stderr, "[asb] enemy %d Clip 38 Bild %.0f: %s\n", i, f, k ? "BodyFall4" : "AirLossAndSnapNeck");
+                }
+            }
             e->stealth_wait -= asb_ai_ticks();
             if (e->stealth_wait <= 0) { e->stealth_wait = 0; asb_enemy_die(i, 1); }
         }
@@ -17356,6 +17372,12 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
             asb_target_record_add(e->object, 1, 1, 1, 40.0f, 1.0f);
             asb_enemy_weapon_dress(g_enemy_spawn_count, e, o);   /* (1076) FUN_8c065d74 + FUN_8c06877c */
             if (asb_enemy_is_gw(e)) gw_cannon_init();            /* (1722) FUN_8c069f84 -> FUN_8c11c938 */
+            if (asb_enemy_is_gw(e)) {                            /* (1768) FUN_8c069f84: the rain on Greywolf */
+                static const char *const k_rain[3] = { "Raindrops_Head", "Raindrops_Shoulders_01", "Raindrops_Shoulders_02" };
+                int n = 0;
+                for (int k = 0; k < 3; k++) n += asb_emitter_named(e->object, k_rain[k], 1);
+                fprintf(stderr, "[asb] Greywolf: %d von 3 Regenemittern laufen\n", n);
+            }
             if (e->behaviour == 5) ad2_init(e->object);          /* (1724) FUN_8c05ef98 */
             if (e->behaviour == 6 && ad2_on()) a3f_init(e->object);   /* (1725) FUN_8c06205c */
             /* Die Rueckverweisung auf den Typ -- siehe object.h. */

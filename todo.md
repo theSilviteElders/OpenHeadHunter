@@ -79604,4 +79604,22 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
   - Titelbild: M[0] = 1,000, Bild pixelgleich. Pausenmenü (3 Reiter) pixelgleich.
   - Motorrad von hinten: M[0] = −1,000, das Halo steht auf dem Kopf, kaum sichtbar.
   - Übrige Referenzbilder pixelgleich, Regression 11/15/27 err=0.
-- **Nicht geprüft:** Adam2, Adam3, Gladiator und die NeuroStunner-Ladung im Bild; Vergleich mit dem laufenden Original.
+- **Im Bild geprüft:** Adam2, Adam3, Gladiator. **Nicht geprüft:** die NeuroStunner-Ladung und der Vergleich mit dem laufenden Original.
+
+## (1758) Adam2 verliert seine Panzerung sichtbar: `API[204]` war noch ein Stummel
+
+- **ROM:** FUN_8c05ced6 sucht den Gegner, dessen Name (`gegner+0x4c80`, gesetzt von API[199]) passt. Zehn Aufrufstellen, alle in den neun Panzerungsskripten von Adam2.
+- **Vorher:** Der Port lieferte immer 0. Die Skripte fanden Adam nicht, und deshalb fehlte:
+  - das Ausblenden der `Armor_*`-Teile, wenn die Panzerung weg ist
+  - die abspringenden Schulterplatten und der Rauch (`PS_*`-Emitter)
+  - die Nachricht 0x8000 und damit sein Wanken (`ADAM2_PREDIE_STAND`)
+  - 85 % jedes Körpertreffers als Schaden an ihm selbst (API[203])
+- **Berichtigung zu (1724):** Adam2 verliert also auch mit Panzerung schon Lebenspunkte, wenn der Körper getroffen wird.
+- **Gemessen** (Index 63): 118 Körpertreffer, 2000 → 547 HP, dann Nachricht 0x8000, Platten weg, Clip 7 (161 Takte), danach normale Treffer bis zum Tod, Adam3 übernimmt. Bilder vorher und nachher verglichen. `HH_API204_OLD=1` = alt.
+
+## (1759) Der Lebensbalken der Bosse läuft mit (FUN_8c058dcc)
+
+- **ROM** (0x8c05916e..0x8c05918c): In jedem Gegnertakt schreibt jeder Gegner mit Klasse ungleich 0 seine Lebenspunkte und sein Höchstmaß in Anzeigesatz 0.
+- **Vorher:** Nur Adam1, der Gladiator und der Deckboss taten das, bei allen anderen blieb der Balken voll.
+- **Port:** Ende der KI-Takte in `asb_enemy_directive_frame()`. `HH_BOSS_GAUGE=0` = alt. Am Deckgeschütz schreibt weiterhin nur `deck_boss.c`.
+- **Gemessen:** Adam2 im Bild. Greywolf und Ramirez gehen denselben Weg, sind aber nicht eigens geprüft. Regression 11/15/27 err=0.

@@ -16669,6 +16669,15 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         e->hit_pellets = 0;                              /* (1755) 0x8c0582f4: +0x4ce8 = 0 */
         if (e->gun_attack_frames > 0) e->gun_attack_frames--;
     }
+    if (ticks > 0 && e->behaviour != 0 && !deck_boss_active()) {
+        /* (1759) FUN_8c058dcc 0x8c05916e..0x8c05918c: every boss class
+         * (ai+0x28 != 0) writes its own life into gauge slot 0, each tick.
+         * At the deck gun FUN_8c0b3f6c writes after it (deck_boss.c).
+         * HH_BOSS_GAUGE=0 = alt (only Adam1 and the gladiator). */
+        static int bg = -1;
+        if (bg < 0) { const char *v = getenv("HH_BOSS_GAUGE"); bg = !(v && v[0] == '0'); }
+        if (bg) hud_gauge_set_value(e->hp > 0.0f ? e->hp : 0.0f, asb_enemy_hp_max(i), 0);
+    }
     if (ticks > 0) e->perc_acc = 0;
     e->run_goal_last = run_goal;
     if (e->dead) return;
@@ -18941,11 +18950,21 @@ static void api_204(asb_script_t *s)   /* [204] get_enemy_by_name(name_ref) -> e
      * confirmed string-compare `FUN_8c0dd3a4`. Returns the matching
      * enemy record pointer, or logs `"Enemy name not found: %s"` and
      * returns 0 if none match. Pushes 1 int result. Ground-truthed via
-     * FUN_8c024a08 -> FUN_8c05ced6. No per-enemy AI record is modeled on
-     * this port, so push a 0 sentinel (previous stub did neither — same
-     * bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * FUN_8c024a08 -> FUN_8c05ced6. 
+     * (1758) BUILT.  The name is the one API[199] gives (FUN_8c05cec2 writes
+     * enemy+0x4c80).  The ten call sites are Adam2's nine armour scripts:
+     * with 0 they could not switch his Armor_* parts on and off, nor pass
+     * 85 % of a body hit on to him.  HH_API204_OLD=1 = alt. */
+    const char *name = asb_pop_str(s);
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_API204_OLD"); old = (v && v[0] == '1'); }
+    int h = name && !old ? asb_entity_registry_get(name) : -1;
+    int i = h - ASB_ENEMY_HANDLE_BASE;
+    if (h < 0 || i < 0 || i >= g_enemy_spawn_count) {
+        fprintf(stderr, "[asb] Enemy name not found:>%s\n", name ? name : "?");
+        h = 0;
+    }
+    asb_push_int(s, h);
 }
 
 static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_type_stats */

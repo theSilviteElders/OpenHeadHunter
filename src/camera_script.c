@@ -1236,6 +1236,12 @@ static int band_enabled(void)
     return v;
 }
 
+static int g_aim_on; static float g_aim[3];       /* (1746) */
+void camera_script_aim(int on, float pitch, float yaw, float fov_h)
+{
+    g_aim_on = on; g_aim[0] = pitch; g_aim[1] = yaw; g_aim[2] = fov_h;
+}
+
 int camera_script_frame(float dt, const float hero_pos[3],
                         float out_eye[3], float out_rot[3], float *out_fov_h)
 {
@@ -1357,6 +1363,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);
+    if (g_aim_on) { k->goal_rot[0] = g_aim[0]; k->goal_rot[1] = g_aim[1]; }
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], g_rate_rot, g_smooth_rot, G, 1);
     static int camcol = -1;                    /* HH_CAMCOL=0: the common pass off, for a look at what a camera was placed to see */
@@ -1398,7 +1405,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (s_sw_on && slot == s_sw_slot) { cam_swing_apply(hero_pos, k->goal, k->goal_rot, out_eye, out_rot); if (s_sw_on) { memcpy(k->eye, out_eye, sizeof(k->eye)); memcpy(k->lim, out_eye, sizeof(k->lim)); memcpy(k->rot, out_rot, sizeof(k->rot)); memcpy(k->lim_rot, out_rot, sizeof(k->lim_rot)); } }   /* (1487) */
     camera_script_note_eye(k->eye);
     memcpy(g_prev_rot, k->rot, sizeof(g_prev_rot)); g_prev_rot_valid = 1;   /* (1328) */
-    *out_fov_h = k->fov_h;
+    *out_fov_h = g_aim_on ? g_aim[2] : k->fov_h;
     static int trace = -1, n = 0;
     if (trace < 0) trace = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;
     static int every = -1; if (every < 0) { const char *e = getenv("HH_CAMSCRIPT_EVERY"); every = e ? atoi(e) : 60; if (every < 1) every = 1; }

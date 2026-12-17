@@ -11,6 +11,7 @@
 #include "asb_level.h"
 #include "config.h"
 #include "dc_rng.h"
+#include "game_mode.h"
 #include "hud_sprite.h"
 #include "kamui2.h"
 #include "locale.h"
@@ -25,7 +26,7 @@ static struct { HudSpriteGroups g; int ok; } g_mod[M_COUNT];   /* 0x8c25af1c..af
 static int   g_open, g_move, g_cursor, g_pick[5], g_sample[5];
 static float g_now, g_last_input, g_picked;      /* 0x8c147b28 / 0x8c25aee8 / aeec */
 static asb_script_t *g_waiter;
-static int   g_slot = -1, g_auto;
+static int   g_slot = -1, g_auto, g_mode;        /* g_mode: game mode 0x16 while open */
 static float g_auto_at;
 
 static int sp_off(void)                          /* HH_SHIP_PUZZLE=0: the old stub */
@@ -80,6 +81,7 @@ int ship_puzzle_start(asb_script_t *s)
     g_open = 1;
     g_waiter = s; g_slot = s->stack_top;         /* where the caller pushes its placeholder */
     player_control_set(0);
+    g_mode = game_mode_push(0x16);
     new_round();
     return 1;
 }
@@ -92,6 +94,7 @@ static void finish(int answer)
         g_waiter->stack[g_slot] = (uint64_t)(uint32_t)answer;
     fprintf(stderr, "[ship] over -> %d\n", answer);
     g_open = 0; g_waiter = NULL; g_slot = -1;
+    game_mode_pop(g_mode);
     player_control_set(1);
 }
 
@@ -205,6 +208,6 @@ void ship_puzzle_draw(void)
 
 void ship_puzzle_reset(void)
 {
-    if (g_open) player_control_set(1);
+    if (g_open) { game_mode_pop(g_mode); player_control_set(1); }
     g_open = 0; g_waiter = NULL; g_slot = -1;
 }

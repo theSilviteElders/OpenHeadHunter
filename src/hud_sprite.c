@@ -362,6 +362,12 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
 /* ------------------------------------------------------------------ */
 /* Grouped load -- see hud_sprite.h.                                    */
 
+unsigned int hud_sprite_named_texture(const char *texname)
+{
+    int add = 0;
+    return upload_named_texture(texname, &add);
+}
+
 void hud_sprite_free_groups(HudSpriteGroups *g)
 {
     if (!g) return;

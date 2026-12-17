@@ -79453,3 +79453,14 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Nebenfund:** Zeilenumbrüche (`\n`) in den Zeilentabellen (STRING_COLLECTION u. a.) wurden als „n“ gezeichnet. FUN_8c07b3b8 wandelt sie beim Lesen um, FUN_8c0e8460 setzt die nächste Zeile eine Zellhöhe tiefer.
 - **Gemessen (Disc 2, Index 76, `HH_CONDFLAG=96:68,134:42`, `HH_FIRE_EVENT=0x1e:1`):** gelöst -> Maschine und „Sprengstoff“ im Bild; zweimal falsch -> neue Probe, danach Abbruch -> 0. Regression 11/15/27 err=0. Das Einlegen der drei Chemikalien ist nicht im Lauf geprüft.
 - **Kein Portfehler:** über Angelas Anzeige steht „JACK WADE“. Nur API[443] schreibt den Namen, und alle 44 Aufrufe übergeben „Jack Wade“.
+
+## (1746) SXX_LAB_ZWEIBERGS: Überwachungsmonitor und Codeschloss hinter den Gemälden
+
+- **ROM:** Der Code besteht aus neun Zeichen (0–8). FUN_8c0ac4e4 würfelt sie mit dem Startwert Variante * 40 + Zahlenflagge 30 und stellt den Zufallsgenerator danach zurück.
+  - API[401](Platz, Variante) schreibt den Code auf eine Platte: in der Brust der Eva-Statue (ZWEIBERGS, Variante 0) und in der Kathedrale (Variante 1). **Der erste Wert ist der Platz in der DYNO-Liste, nicht die Kennung** (`agd_dyno_object_at()`); mit der Kennung kam ein Stuhl heraus.
+  - API[403] ist der versteckte Monitor: Kamera 110 schwenken (0..1,9), neigen (0..0,8), zoomen (Brennweite 280 + z², z bis 95).
+  - API[404](Variante) ist das Schloss: links/rechts wählt den Ring, A dreht ihn eins weiter, hoch/runter geht zu ABBRECHEN. Es springt auf, sobald alle neun Zeichen stimmen. Die Stellung bleibt beim Verlassen erhalten.
+- **Port:** neu `src/safe_puzzle.c`, dazu `camera_script_aim()`. Am Monitor: Pfeile/WASD, Q heran, E weg, Rücktaste zurück (Pad: Stick, X, A, B). `HH_SAFE_PUZZLE=0` = alt, `HH_SAFE_PUZZLE_AUTO=win|lose|view`.
+- **Spielmodus 0x16:** FUN_8c073eba trägt die Modusflaggen erst zur Laufzeit ein, hier 0x0205: Bild und Ton laufen, Level und HUD ruhen. Gilt jetzt auch für das Chemierätsel (1745); das Radar lag vorher über dem Bild.
+- **Gemessen (Index 70, `HH_CONDFLAG=96:68`):** Monitor über `HH_FIRE_EVENT=0:99` (mit 96:67), auf die Platte gezoomt; Schloss über `6:442` (links) und `6:443` (rechts) mit `HH_MSGBOX_AUTO=20`. Die Zeichen auf der Platte und im gelösten Schloss stimmen im Bildvergleich überein, der Code in der Kathedrale ist derselbe wie beim rechten Schloss. Links gelöst -> halber Schlüssel sichtbar, rechts gelöst -> Schloss offen, Abbruch -> 0. Chemierätsel erneut gelöst. Regression 11/15/27 err=0.
+- **Nicht geprüft:** mit echtem Pad, der Weg zum Monitor (Dietrich) und die Klänge.

@@ -86,6 +86,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "player_death.h"
 #include "redfight.h"
 #include "ship_puzzle.h"
+#include "safe_puzzle.h"
 #include "bankhack_ui.h"
 #include "keycard_vignette.h"
 #include "radio_screen.h"
@@ -556,6 +557,7 @@ static int asb_script_is_blocked(struct asb_script *s)
     if (interaction_mode_blocks(s)) return 1;
     if (redfight_blocks(s)) return 1;                       /* (1740) */
     if (ship_puzzle_blocks(s)) return 1;                    /* (1745) */
+    if (safe_puzzle_blocks(s)) return 1;                    /* (1746) */
     if (choice_menu_blocks(s)) return 1;                    /* (985) */
     if (bankhack_ui_blocks(s)) return 1;                    /* (988) */
     if (keycard_vignette_blocks(s)) return 1;               /* (997) */
@@ -26474,87 +26476,35 @@ static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac  ship_puzzle_play()
     asb_push_int(s, 0);
 }
 
-static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0  reset_puzzle_board(value, entity_idx) (tentative) */
+static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0  safe_puzzle_show_code(dyno_index, variant) */
 {
-    /* DC: pops 2 ints (a value + a live-entity-table index), resets a
-     * 9-element sub-object array by index into the live-entity table
-     * (DAT_8c14b0ac) via FUN_8c0ac5c0 — the same target API[404]'s
-     * puzzle sub-loop calls, together reading as a 3x3-grid puzzle
-     * board reset (API[401]) + interactive run (API[404]). Ground-
-     * truthed via FUN_8c027bd0. No puzzle-board subsystem exists on
-     * this port, so pop the 2 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (1746) FUN_8c0ac5c0: the nine symbols of a dial plate show the code.
+     * The object is named by its place in the DYNO registry, not by its id. */
+    int variant = asb_pop_int(s);
+    GameObject *o = asb_resolve_obj(agd_dyno_object_at(asb_pop_int(s)));
+    safe_puzzle_show_code(o, variant);
 }
 
-static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  launch_camera_safe_puzzle */
+static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  safe_puzzle_load() */
 {
-    /* Completing a trace a prior session left as "untraced": FUN_8c0ac664
-     * is a UI widget initializer for TWO puzzle minigames back to back
-     * (same family as the already-found ColorCode/Bankhack/Ship/Elevator/
-     * TenDigit launchers, all via the confirmed generic widget-creation
-     * call FUN_8c09934a) -- first "Puzzle_Camera_camera_interface", then
-     * a large "Puzzle_Safe_*" cluster (safe_back/cancel_on/cancel_off/
-     * ok_on/ok_off/pinne, cancel_on/off localized per DAT_8c152470 across
-     * German/French/Spanish/Italian, plus a 2x9 loop building
-     * "safe_circle_%d"/"safe_select_%d" widget names). This is the combo
-     * lock / security-camera-bypass puzzle's UI setup, NOT necessarily
-     * the same "3x3-grid puzzle board" API[401]/[404]'s comments describe
-     * -- that clustering claim wasn't re-verified here, just this
-     * function's own actual body. Takes no VM operand, forwards the
-     * calling script's own pointer. Correct empty pop/push shape already.
-     * No menu/HUD widget system exists on this port, so this stays a
-     * no-op.
-     * INERT: 0 Aufrufstellen im Korpus; die Puzzle_Camera-/Puzzle_Safe-
-     * Widgets sind hier nicht gebaut -- geprueft 2026-09-12, todo.md (627). */
-    (void)s;
+    (void)s;                /* (1746) FUN_8c0ac664, no operands, pushes nothing */
+    safe_puzzle_load();
 }
 
-static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  capture_bg_snapshot (was mislabeled "get_ammo") */
+static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  safe_puzzle_monitor() -> 1, blocking */
 {
-    /* Re-read FUN_8c0acb10 in full (2026-07-17, todo.md's "Inventory /
-     * gadget wheel" pass): the "mode 0xc" claim in an older pass here
-     * was wrong — FUN_8c073eba (called with an opaque id, 0x205 in this
-     * case) unconditionally hardcodes FUN_8c073870(0x16) itself; the id
-     * argument (0x205 here, 0x200/0x203/0x207 at 3 sibling call sites)
-     * is stored to DAT_8c14b5b0 as a "waiting reason" tag, not a mode
-     * number, and is unrelated to mode 0xc. What FUN_8c0acb10 actually
-     * does: saves the CURRENT mode (DAT_8c25af30 = FUN_8c073980()),
-     * switches to 0x16, sets a render target (FUN_8c08e704(0xc)), forces
-     * exactly one manual game-tick (FUN_8c04efe0(0)) to render into it,
-     * tears the render target back down, then restores the original
-     * mode (FUN_8c073870(_DAT_8c25af30)) before returning — i.e. it's a
-     * one-frame "capture the current 3D view into an offscreen texture"
-     * utility, most likely for a frozen/blurred background behind a
-     * menu overlay, and it does NOT itself switch into the item wheel's
-     * mode 5 (see the "Inventory / gadget wheel" todo.md entry — mode 5
-     * is switched into elsewhere, by an unrelated object-interaction
-     * code path, and the connection between the two is not resolved).
-     * Ground-truthed via FUN_8c027c2c: takes no VM operand, pushes the
-     * confirmed constant 1 (previous stub pushed nothing — same bug
-     * class as API[397] etc., fixed here since "always returns 1" is a
-     * confirmed fact regardless of the mode-number correction above). */
+    /* (1746) FUN_8c0acb10: the hidden monitor, a camera to turn and zoom */
+    asb_ensure_ui_text();
+    if (safe_puzzle_monitor(s)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 1);
 }
 
-static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54  run_puzzle_board(entity_idx) (tentative) */
+static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54  safe_puzzle_lock(variant) -> solved, blocking */
 {
-    /* DC: pops 1 int (the puzzle-board index, same as API[401] above),
-     * forwards it to FUN_8c0ad0d4 — the interactive sub-loop half of
-     * the 3x3-grid puzzle (copies the 9-int board array to/from scratch
-     * space around the same mode-0xc/event-0x205 sub-loop shape as
-     * API[398]/[400]), pushes 1 int result. Ground-truthed via
-     * FUN_8c027c54. No puzzle-board subsystem exists on this port, so
-     * pop the value and push a 0 sentinel (previous stub did neither —
-     * same bug class as API[397] etc.).
-     *
-     * INERT: geprueft 2026-09-08 (todo.md 561). `tools/stale_refusals.py`
-     * schlaegt hier auf `seq_puzzle` an -- ein STICHWORTtreffer, kein
-     * Befund: `src/seq_puzzle.c` ist das SEQUENZraetsel (`API[448]`-`[453]`),
-     * dies hier ist das 3x3-BRETT (`API[398]`/`[400]`/`[401]`/`[404]`). Zwei
-     * verschiedene Raetsel, ein gemeinsames Wort. Ein Brett gibt es nicht. */
-    asb_pop_int(s);
+    /* (1746) FUN_8c0ad0d4: the code lock behind the paintings */
+    int variant = asb_pop_int(s);
+    asb_ensure_ui_text();
+    if (safe_puzzle_lock(s, variant)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 0);
 }
 

@@ -218,6 +218,12 @@ int agd_dyno_object_from_id(int id)
     return -1;
 }
 
+int agd_dyno_object_at(int index)
+{
+    if (index < 0 || index >= g_dyno_count || !dyno_handle_still_valid(&g_dyno_records[index])) return -1;
+    return g_dyno_records[index].handle;
+}
+
 int agd_dyno_id_from_object(int handle)
 {
     if (handle < 0) return -1;

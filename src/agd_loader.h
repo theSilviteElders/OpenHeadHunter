@@ -257,6 +257,10 @@ int agd_dyno_spawn_all(const AgdFile *file);
 /* FUN_8c0567f8: id -> objman slot, or -1. */
 int agd_dyno_object_from_id(int id);
 
+/* (1746) record n of the registry in file order -> objman slot, or -1: API[401]
+ * reads DAT_8c14b0ac + n * 12 directly instead of searching for an id. */
+int agd_dyno_object_at(int index);
+
 /* FUN_8c0568d8: objman slot -> id, or -1. */
 int agd_dyno_id_from_object(int handle);
 

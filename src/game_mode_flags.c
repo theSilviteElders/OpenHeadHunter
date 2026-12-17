@@ -15,6 +15,9 @@
  *   0x200  FUN_8c04ef1c (the LISTENER's map zone, events 0xb/0xc) and
  *          FUN_8c0d5b9e (the sound-emitter table's per-frame step)
  *
+ * Entry 0x16 is the blocking puzzles': FUN_8c073eba(flags, hook, 0) fills it at
+ * run time; (1746) 0x0205 is what the code lock, the monitor and the chemicals
+ * puzzle pass -- the picture and the sound go on, the level and its HUD rest.
  * The 32 words below are the table read out of 1ST_READ.BIN.  What made
  * it matter: the licence result screen is mode 0x1a = 0x0201, so the zone
  * pass stops the moment API[536](0) switches modes -- the "CLEARED" branch
@@ -28,7 +31,7 @@
 static const unsigned short k_flags[32] = {
     0xffff, 0x021f, 0x0280, 0x0201, 0x0041, 0xffff, 0xffff, 0xffff,
     0x0241, 0x025f, 0x021f, 0x0259, 0x0000, 0x0000, 0x0a3f, 0x0247,
-    0x025f, 0x0a67, 0x0827, 0x0247, 0x0000, 0x0241, 0x0000, 0x0827,
+    0x025f, 0x0a67, 0x0827, 0x0247, 0x0000, 0x0241, 0x0205, 0x0827,
     0x020f, 0x020f, 0x0201, 0x0241, 0x0200, 0x0a1f, 0x0200, 0x0006,
 };
 

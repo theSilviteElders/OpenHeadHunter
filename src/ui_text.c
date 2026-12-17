@@ -21,6 +21,7 @@
 #include "letterbox.h"
 #include "redfight.h"
 #include "ship_puzzle.h"
+#include "safe_puzzle.h"
 
 #define UI_TEXT_MAX 512
 
@@ -493,6 +494,7 @@ static void ui_text_overlay(void)
     for (int i = 0; i < 4; i++) if (g_underlays[i]) g_underlays[i]();   /* (1001) */
     redfight_draw();                /* (1740) the model pass, under the bars */
     ship_puzzle_draw();             /* (1745) */
+    safe_puzzle_draw();             /* (1746) */
     letterbox_draw();               /* (1699) end of FUN_8c04dc12, before the text */
     if (g_underlay) g_underlay();   /* (864) */
 

@@ -161,6 +161,8 @@ typedef struct {
 
 int  hud_sprite_load_groups(HudSpriteGroups *g, const char *basename);
 void hud_sprite_free_groups(HudSpriteGroups *g);
+/* (1746) a texture by name, for a caller that swaps group[].tex itself */
+unsigned int hud_sprite_named_texture(const char *texname);
 
 /* FUN_8c0c57ec: a model as a screen figure at (320, 240) + (px, py), model
  * y up (697); `skip` draws nothing.  Lives in bankhack_ui.c; (1323) the bomb

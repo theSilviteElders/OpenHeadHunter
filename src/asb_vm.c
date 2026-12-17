@@ -7,6 +7,7 @@
 #include "world_sensors.h"
 #include "redfight.h"
 #include "ship_puzzle.h"
+#include "safe_puzzle.h"
 #include "enemy_alert.h"
 #include "leila_help.h"
 #include "room_spawn.h"
@@ -2941,6 +2942,7 @@ void asb_manager_clear(asb_manager_t *m)
     world_sensors_reset();        /* (1739) */
     redfight_reset();             /* (1740) */
     ship_puzzle_reset();          /* (1745) */
+    safe_puzzle_reset();          /* (1746) */
     /* Die Typdatensaetze haengen an den Griffen aus API[49]/API[104], und
      * die werden beim Levelwechsel neu vergeben -- ein Schatten aus dem
      * vorigen Level gehoerte sonst zum falschen Modell. */

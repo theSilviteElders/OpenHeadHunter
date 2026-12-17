@@ -1,5 +1,6 @@
 #include "hero_roll.h"
 #include "hero_crouch.h"
+#include "asb_fire.h"
 #include "inventory.h"
 #include "hit_record.h"
 #include "game.h"
@@ -2099,6 +2100,7 @@ static void searchlight_hide_surfaces(int obj)
 
 
 static void level_scene_shutdown(void);
+static void level_send_shutdown_event(void);
 
 static Uint32 g_level_init_t0;   /* (775) how long a level load keeps the screen black */
 static int level_scene_init(void)
@@ -3758,6 +3760,11 @@ static int level_scene_update(float dt)
      * nur `pc`, ausgefuehrt wird erst unten. Wer zuerst verteilt, verliert --
      * beim ersten Versuch stand die Sonde davor, und Ereignis 0 hat den
      * Einsprungpunkt sofort ueberschrieben. */
+    {   /* (1761) HH_LEVEL_CHANGE="<frame>:<name>": API[229] by hand, once */
+        static int done = 0, fr = 0;
+        const char *lc = getenv("HH_LEVEL_CHANGE");
+        if (lc && !done && strchr(lc, ':') && ++fr >= atoi(lc)) { done = 1; asb_request_level_change(strchr(lc, ':') + 1); }
+    }
     /* HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse
      * EINMAL an die Levelskripte, je eines pro Bild in der angegebenen
      * Reihenfolge. Kein erfundener Aufrufort: mehrere Systeme (Scheinwerfer
@@ -3890,6 +3897,7 @@ static int level_scene_update(float dt)
                         r == 2 ? ", with entry transform" : "");
                 asb_disc_end_clear();   /* (1672) FUN_8c0954b4 -> FUN_8c0dc9a8: neue Momentaufnahme */
                 aquadome_fight_reset();   /* (1674) Waffenschaden zurueck, Zustand weg */
+                level_send_shutdown_event();      /* (1761) */
                 level_scene_shutdown();
                 g_current_ahf = idx;
                 level_scene_init();
@@ -4143,6 +4151,32 @@ static void level_scene_render(void)
     light_anim_tick();          /* (1750) FUN_8c05617c: LGAN-Lichter */
     objman_render_all(objman_get_global());
     asb_emitters_render();      /* (763) die laufenden Partikelemitter */
+}
+
+/* (1761) Event 0x0d, "shut down, you are being replaced": FUN_8c0954b4 fires
+ * 0x0e at HEADHUNTER.ASB, whose handler (instr 165) passes 0x0d to the level
+ * script it loaded before; that one hands it on to its own child scripts.
+ * 107 scripts clean up there: the licence tests clear (132,255) and the VR
+ * flag (189,1), S05_LAB takes an item back.  The port runs no boot script, so
+ * the level's own script gets it here.  HH_EVENT13=0 = alt (never sent). */
+static void level_send_shutdown_event(void)
+{
+    const char *v = getenv("HH_EVENT13");
+    if (v && v[0] == '0') return;
+    const char *lv = (g_current_ahf >= 0 && g_current_ahf < g_ahf_count) ? g_ahf_list[g_current_ahf] : "";
+    size_t ll = strlen(lv);
+    if (ll > 4 && strcasecmp(lv + ll - 4, ".AHF") == 0) ll -= 4;
+    for (int i = 0; i < g_level_scripts.count; i++) {
+        asb_script_t *sc = g_level_scripts.scripts[i];
+        if (!sc || !sc->name) continue;
+        const char *nb = strrchr(sc->name, '\\');
+        nb = nb ? nb + 1 : sc->name;
+        if (strlen(nb) != ll + 4 || strncasecmp(nb, lv, ll) != 0) continue;
+        int r = asb_script_fire(sc, 0x0d, 0, 0);
+        fprintf(stderr, "[level] event 0x0d an '%s'%s; Flaggen (132,255)=%d (189,1)=%d\n", nb,
+                r ? "" : " (kein Handler)", asb_cond_flag_query(0x84, 0xff), asb_cond_flag_query(0xbd, 1));
+        return;
+    }
 }
 
 static void level_scene_shutdown(void)

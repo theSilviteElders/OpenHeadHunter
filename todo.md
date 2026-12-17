@@ -79638,3 +79638,17 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
   - F3 (78): Am Eingang vom Treppenhaus (3449, −532) streift der Strahl alle 20 s vorbei, zuerst nach gut 4 s. Die Sichtlinie ist in `_dec` frei. Der Registry-Start (3413, 202) liegt direkt unter der Lampe, gilt aber nur beim direkten Levelstart.
 - Im Korridor enthält `_dec` keinen Boden; der Strahl läuft dort bis zur Höchstreichweite 4,5. So rechnet auch das ROM.
 - Schalter: `HH_SEARCHLIGHT_DIR=0`, `HH_API558=0` = alt. Selbsttest 28 Zeilen ohne Abweichung, Regression 11/15/27 err=0. Nicht mit dem laufenden Original verglichen.
+
+## (1761) Ereignis 0x0d beim Levelwechsel: 107 Skripte räumen jetzt auf
+
+- **ROM:** FUN_8c0954b4 schickt 0x0e an HEADHUNTER.ASB, dessen Handler (Instr. 165) 0x0d an das bisherige Levelskript. Das reicht es an seine Kindskripte weiter (Beschreibung seit (122)).
+- **Vorher:** Der Port hat 0x0d **nie** geschickt. Folgen:
+  - **Lizenztests:** Sie leeren beim Start das Inventar (`API[529](3)`) und geben es erst in 0x0d zurück (`API[529](4)`). Ein direkter Wechsel aus dem Test ließ Jack ohne Ausrüstung.
+  - Flagge (189,1) „VR-Modus“ blieb gesetzt. Daran hängen Waffenschaden (`projectile.c`), Pausenmenü und Punktetafel.
+  - Flagge (132,255) blieb gesetzt; `player_death.c` behandelt dann jeden Tod wie einen Lizenztest.
+  - S05_LAB nimmt Jack die Pistole (Gegenstand 2) nicht ab. Zurück bekommt er sie mit der C-Lizenz (FUN_8c11b1bc, schon gebaut).
+  - Bossraum, Deck und Aquadome beendeten ihre Kampfleitung nicht (`API[581]/[590]/[589]`).
+- **Port:** `level_send_shutdown_event()` (`game_main.c`) vor dem Abbau beim Levelwechsel, nur an das Skript des Levels selbst. Nicht beim Neustart eines Tests oder nach dem Tod: Dort stellt die DC den Prüfpunkt wieder her.
+- **Gemessen:** LICENCE_A02, S05_LAB, S28_30_HQ_4, MALL_SF, MALL_BAS, BOSSROOM und DECK_BOSS → nächstes Level: Handler läuft, Inventar zurück (4 Arten), Flaggen 0. Regression 11/15/27 err=0.
+- **Nicht gespielt:** ein Lizenztest von Hand bis zum VR-Menü.
+- Schalter: `HH_EVENT13=0` = alt. Neue Sonde `HH_LEVEL_CHANGE="<Bild>:<Level>"`.

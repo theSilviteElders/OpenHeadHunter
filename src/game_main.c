@@ -2081,6 +2081,7 @@ static void searchlight_tick_all(const float hero[3])
          * kann dieser Port ihn noch nicht; der Eintrag steht trotzdem,
          * damit die Werte messbar sind. */
         searchlight_build_glow(i);
+        searchlight_place_fx(i);                 /* (1760) */
     }
 }
 
@@ -3681,7 +3682,11 @@ static int level_scene_update(float dt)
              * Spinnenzaehler (FUN_8c04d830). Die Heldenposition wird
              * hereingereicht, weil FUN_8c05da66 sie aus 0x8c2e1a64 liest. */
             fake_soldier_tick();
-            searchlight_tick_all(room_check_pos);
+            {   /* 0x8c2e1a64 = ctx+0x50, the hip (1705) */
+                float hip[3] = { room_check_pos[0], room_check_pos[1], room_check_pos[2] };
+                if (have_player) hip[1] += hero_hip_height();
+                searchlight_tick_all(hip);
+            }
             /* FUN_8c095b08; der Scheinwerfer schreibt seinen Platz direkt
              * davor neu, deshalb steht der Takt danach. */
             glow_pool_tick();

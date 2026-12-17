@@ -130,6 +130,20 @@ void searchlight_set_target(int slot, int obj)
     g_slot[slot].point[2] = o->pos[2];
 }
 
+/* (1760) API[558] / FUN_8c0e43d8 (on), FUN_8c0e441c (off): +0x34 gates the
+ * whole per-frame tick, and the FX model's visibility byte obj+3 follows. */
+void searchlight_set_enabled(int slot, int on)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX || !g_slot[slot].used) return;
+    g_slot[slot].alive = on ? 1 : 0;
+    ObjectManager *mgr = objman_get_global();
+    int fx = g_slot[slot].fx_obj;
+    GameObject *o = (mgr && fx >= 0 && fx < mgr->count) ? mgr->slots[fx] : NULL;
+    if (!o) return;
+    if (on) o->flags |= OBJ_FLAG_VISIBLE;
+    else    o->flags &= ~OBJ_FLAG_VISIBLE;
+}
+
 int   searchlight_count(void) { return g_count; }
 int   searchlight_alive(int slot)
 { return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].alive : 0; }
@@ -387,15 +401,49 @@ float searchlight_cone_cos(int slot)
     return 1.0f / sqrtf(1.0f + h * h);
 }
 
+static int searchlight_dir_rom(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_SEARCHLIGHT_DIR"); v = !(e && e[0] == '0'); }
+    return v;
+}
+
+/* (1760) 0x8c0e55fc..0x8c0e5822: the FX cone's matrix is
+ * Ry(yaw) * Rx(pitch) * diag(size*reach*0.6, reach*0.6, size*reach*0.6) and
+ * its place is the light. */
+void searchlight_place_fx(int slot)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX || !g_slot[slot].used || !searchlight_dir_rom()) return;
+    const SearchlightSlot *s = &g_slot[slot];
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = (mgr && s->fx_obj >= 0 && s->fx_obj < mgr->count) ? mgr->slots[s->fx_obj] : NULL;
+    if (!o) return;
+    float k[3];
+    searchlight_fx_scale(slot, k);
+    float sa = sinf(s->aim_pitch), ca = cosf(s->aim_pitch), sb = sinf(s->aim_yaw), cb = cosf(s->aim_yaw);
+    float *m = o->world_matrix;
+    m[0] =  cb * k[0];  m[1] = sa * sb * k[1];  m[2]  = ca * sb * k[2];  m[3]  = s->point[0];
+    m[4] = 0.0f;        m[5] = ca * k[1];       m[6]  = -sa * k[2];      m[7]  = s->point[1];
+    m[8] = -sb * k[0];  m[9] = sa * cb * k[1];  m[10] = ca * cb * k[2];  m[11] = s->point[2];
+    o->flags |= OBJ_FLAG_USE_WORLD_MATRIX;
+    for (int i = 0; i < 3; i++) o->pos[i] = s->point[i];
+}
+
 void searchlight_aim_direction(int slot, float out[3])
 {
     if (!out) return;
     float y = searchlight_aim_yaw(slot);
     float p = searchlight_aim_pitch(slot);
     float sp = sinf(p);
-    out[0] = sp * sinf(y);
-    out[1] = cosf(p);
-    out[2] = sp * cosf(y);
+    /* (1760) 0x8c0e517c..0x8c0e51c6: the beam is the turned vector
+     * (0, -L, 0) -- the light looks along its local -Y.  yaw/pitch are measured
+     * from the aim object UP to the light, so the beam is their negative.
+     * The port sent it into the ceiling (28 units) and no camera ever saw
+     * Jack.  HH_SEARCHLIGHT_DIR=0 = alt. */
+    float k = searchlight_dir_rom() ? -1.0f : 1.0f;
+    out[0] = k * sp * sinf(y);
+    out[1] = k * cosf(p);
+    out[2] = k * sp * cosf(y);
 }
 
 int searchlight_detect(int slot, const float hero[3], const float *dir)
@@ -535,7 +583,14 @@ void searchlight_build_glow(int slot)
     g.rate     = SEARCHLIGHT_GLOW_RATE;
     g.accel    = 0.0f;
     const float *p = searchlight_point(slot);
-    if (p) { g.pos[0] = p[0]; g.pos[1] = p[1]; g.pos[2] = p[2]; }
+    if (p) {
+        /* (1760) 0x8c0e5840..0x8c0e58dc: at the far end of the beam,
+         * reach * 1000 along it from the light */
+        float d[3];
+        searchlight_aim_direction(slot, d);
+        float l = searchlight_dir_rom() ? g_slot[slot].reach * SEARCHLIGHT_REACH_UNIT : 0.0f;
+        for (int i = 0; i < 3; i++) g.pos[i] = p[i] + d[i] * l;
+    }
     glow_pool_write(slot, &g);
 }
 
@@ -917,9 +972,9 @@ void searchlight_selftest(void)
     fprintf(stderr, "[searchlight-test] Richtung: neig 0 -> (%.2f, %.2f, %.2f), "
                     "neig pi/2 gier 0 -> (%.2f, %.2f, %.2f)  %s\n",
             dir_a[0], dir_a[1], dir_a[2], dir_b[0], dir_b[1], dir_b[2],
-            (fabsf(dir_a[1] - 1.0f) < 0.001f && fabsf(dir_a[0]) < 0.001f &&
-             fabsf(dir_b[2] - 1.0f) < 0.001f && fabsf(dir_b[1]) < 0.001f)
-                ? "+Y bei 0, +Z bei pi/2 -- wie acos/atan2 es definieren"
+            (fabsf(dir_a[1] + 1.0f) < 0.001f && fabsf(dir_a[0]) < 0.001f &&
+             fabsf(dir_b[2] + 1.0f) < 0.001f && fabsf(dir_b[1]) < 0.001f)
+                ? "-Y bei 0, -Z bei pi/2 -- lokales -Y, (1760)"
                 : "ABWEICHUNG");
     /* ---- Erfassung und Reichweite -------------------------------- */
 

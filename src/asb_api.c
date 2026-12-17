@@ -18380,14 +18380,15 @@ static void api_192(asb_script_t *s)   /* [192] enemy_play_body_clip — FUN_8c0
     for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
 
-static void api_193(asb_script_t *s)   /* [193] FUN_8c024744  copy_enemy_transform_snapshot(enemy_ref) (tentative) */
+static void api_193(asb_script_t *s)   /* [193] FUN_8c024744  set_enemy_guard_rotation(enemy_ref) */
 {
-    /* DC: pops 1 int (enemy ref); the 8-byte transform copy (object+0x74
-     * -> enemy+0x4b90) is entirely internal, no further VM operands.
-     * Ground-truthed via FUN_8c024744. No per-enemy AI record is modeled
-     * on this port, so pop the ref to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+    /* (1760) enemy+0x4b90 = the object's rotation (+0x74, three words): the
+     * enemy keeps its present facing as guard direction, as subgoal 0x2a
+     * does.  One call site, SXX_SHIP_MAIN_F4. */
+    int idx = asb_pop_int(s) - ASB_ENEMY_HANDLE_BASE;
+    if (idx < 0 || idx >= g_enemy_spawn_count) return;
+    GameObject *o = objman_get(objman_get_global(), g_enemy_spawns[idx].object);
+    if (o) g_enemy_spawns[idx].guard_yaw = o->rot[1];
 }
 
 static void api_194(asb_script_t *s)   /* [194] FUN_8c024788  despawn_enemy(enemy_ref) */
@@ -32775,14 +32776,19 @@ static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98  set_bone_aim_angle
     asb_pop_int(s);
 }
 
-static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54  dispatch_mode_value(mode, value) (tentative, low confidence) */
+static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54  set_searchlight_enabled(slot, on) */
 {
-    /* DC: pops (mode, value); mode==0 forwards value to FUN_8c0e441c,
-     * else to FUN_8c0e43d8 — a bool-branched dispatch, no return value.
-     * Ground-truthed via FUN_8c029e54. Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (1760) The last pushed word is the state, below it the slot:
+     * 0 -> FUN_8c0e441c, otherwise FUN_8c0e43d8 (record +0x34 and obj+3 of the
+     * FX model).  Both call sites are in SXX_LAB_CORRIDOR: at the level start
+     * the six scan cameras get `!flag(96,81)`, and the event that sets the
+     * flag's event switches them off.  HH_API558=0 = alt (nothing). */
+    int on   = asb_pop_int(s);
+    int slot = asb_pop_int(s);
+    const char *v = getenv("HH_API558");
+    if (v && v[0] == '0') return;
+    searchlight_set_enabled(slot, on);
+    fprintf(stderr, "[searchlight] API[558]: Platz %d %s\n", slot, on ? "an" : "aus");
 }
 
 static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00  set_subtitle_display_enabled */

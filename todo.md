@@ -79623,3 +79623,18 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **Vorher:** Nur Adam1, der Gladiator und der Deckboss taten das, bei allen anderen blieb der Balken voll.
 - **Port:** Ende der KI-Takte in `asb_enemy_directive_frame()`. `HH_BOSS_GAUGE=0` = alt. Am Deckgeschütz schreibt weiterhin nur `deck_boss.c`.
 - **Gemessen:** Adam2 im Bild. Greywolf und Ramirez gehen denselben Weg, sind aber nicht eigens geprüft. Regression 11/15/27 err=0.
+
+## (1760) Scan-Kameras und Suchscheinwerfer: sichtbar, sehend und abschaltbar
+
+- **Strahlrichtung verkehrt** (0x8c0e517c..0x8c0e51c6): Das ROM dreht (0, −L, 0). Die Winkel sind vom Zielobjekt zum Licht gemessen, der Strahl ist also ihr Negatives. Der Port schickte ihn in die Decke, und **keine Kamera hat die Figur je erfasst**. Die Annahme stand seit (528) als solche im Header.
+- **Kegelmodell** (0x8c0e55fc..0x8c0e5822): Matrix Ry(Gier) · Rx(Neigung) · diag(Größe·Reichweite·0,6, Reichweite·0,6, Größe·Reichweite·0,6), Ort = Lampe. Vorher blieb es am Platzhalter (3534, 915, −2848) liegen.
+- **Lichtfleck** (0x8c0e5840..0x8c0e58dc): sitzt 1000·Reichweite den Strahl entlang, nicht an der Lampe.
+- **Heldenpunkt:** 0x8c2e1a64 ist die Hüfte (1705), nicht die Füße.
+- **`API[558](Platz, an)`** (FUN_8c029e54): schaltet Satz +0x34 und die Sichtbarkeit des Kegels. Im Labor-Korridor sind die sechs Kameras aus, wenn Flagge (96,81) gesetzt ist. Vorher ein Stummel.
+- **`API[193]`** (FUN_8c024744): Heimrichtung eines Gegners = jetziger Blick (SXX_SHIP_MAIN_F4). Gebaut, in F4 nicht eigens gemessen.
+- **Gemessen:**
+  - Korridor (61), Figur im Kegel: 46 Erfassungen, mit Flagge 96/81 keine, alte Richtung keine. Die Kamerabahnen liegen auf der Karte genau an den Wänden.
+  - Lizenztest A04 (36) und Deck (74): Kegel im Bild richtig; A04 erfasst, am Deck am Startpunkt nicht.
+  - F3 (78): Am Eingang vom Treppenhaus (3449, −532) streift der Strahl alle 20 s vorbei, zuerst nach gut 4 s. Die Sichtlinie ist in `_dec` frei. Der Registry-Start (3413, 202) liegt direkt unter der Lampe, gilt aber nur beim direkten Levelstart.
+- Im Korridor enthält `_dec` keinen Boden; der Strahl läuft dort bis zur Höchstreichweite 4,5. So rechnet auch das ROM.
+- Schalter: `HH_SEARCHLIGHT_DIR=0`, `HH_API558=0` = alt. Selbsttest 28 Zeilen ohne Abweichung, Regression 11/15/27 err=0. Nicht mit dem laufenden Original verglichen.

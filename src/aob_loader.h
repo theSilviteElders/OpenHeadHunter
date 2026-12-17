@@ -543,6 +543,9 @@ typedef struct {
      * JACKHALFACTION the two WP_NeuroCharge glows).  Recorded per LINK
      * block (one per sub-object) and resolved per vertex like the bone. */
     uint8_t  link_block_2d[AOB_MAX_LINK_BLOCKS];
+    /* (1757) `2DPS` (FUN_8c0bdd40 case 7: sub+3 = 1, sub+8 = vec3): the
+     * sprite's middle in its bone's space, FUN_8c0c3fa4 0x8c0c40c2. */
+    float    link_block_2dps[AOB_MAX_LINK_BLOCKS][3];
 
     /* (1234) BWGT -- the joint smoothing of the figures (23 models: Jack,
      * Angela, Adam, Greywolf, Ramirez, SWAT, guards ...).  ROM: FUN_8c0bdd40
@@ -572,6 +575,7 @@ typedef struct {
     float    bwgt_ch_w[AOB_MAX_BWGT_CH];
     uint16_t vert_bwgt[AOB_MAX_VERTICES];     /* entry + 1, 0 = none */
     uint8_t  vert_2d[AOB_MAX_VERTICES];
+    int16_t  vert_2dps[AOB_MAX_VERTICES];   /* (1757) LINK block of a 2D vertex, +1 */
 
     /* OBLI -- the model's own shading constants, and LGLI, which says which
      * of them applies to which vertices. Ground truth: todo.md (79).

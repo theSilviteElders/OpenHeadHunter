@@ -715,7 +715,7 @@ Extracted from the Dreamcast binary string pool at 0x8C13DBEC (108 bytes of poin
 | 4 |2DOB | 0x04 | 2D object |
 | 5 |3DND | 0x05 | 3D node flag clear |
 | 6 |2DND | 0x06 | 2D node flag set |
-| 7 |2DPS | 0x07 | 2D polygon strip (12 bytes) |
+| 7 |2DPS | 0x07 | Middle of a `2DOB` sprite in its bone's space (vec3; todo (1757)) |
 | 8 |LINK | 0x08 | Surface/bone index list (u16 count + u32[]) |
 | 9 |UVVE | 0x09 | UV vertex data (8-byte entries) |
 |10 |UVAN | 0x0A | UV animation |

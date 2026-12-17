@@ -1356,6 +1356,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
      * See surf_obj_node[]'s comment in aob_loader.h. */
     int cur_obj_node = -1;
     int cur_obj_2d = 0;             /* (670) 2DOB seen in the open OBJS */
+    float cur_obj_2dps[3] = { 0.0f, 0.0f, 0.0f };   /* (1757) */
     model->last_link_bone = -1;
     model->link_count = 0;
     model->link_index = 0;
@@ -1516,6 +1517,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
                 model->row_count++;
             }
             cur_obj_2d = 0;
+            cur_obj_2dps[0] = cur_obj_2dps[1] = cur_obj_2dps[2] = 0.0f;
             break;
         }
 
@@ -1532,6 +1534,13 @@ static int aob_load_data(const uint8_t *data, int file_size,
             uint16_t flag = 0;
             buf_read(&flag, 2, 1, data, &offset, file_size);
             if (flag != 0) offset += 2;
+            cur_obj_2d = 1;
+            break;
+        }
+
+        case TAG('2','D','P','S'): {                  /* (1757) */
+            float p[3];
+            if (buf_read(p, 4, 3, data, &offset, file_size)) memcpy(cur_obj_2dps, p, sizeof p);
             cur_obj_2d = 1;
             break;
         }
@@ -1839,6 +1848,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
             if (have_block) {
                 model->link_block_base[blk] = model->vertex_count;
                 model->link_block_2d[blk]   = (uint8_t)cur_obj_2d;
+                memcpy(model->link_block_2dps[blk], cur_obj_2dps, sizeof cur_obj_2dps);
             }
             for (int i = 0; i < (int)cnt; i++) {
                 uint32_t val = 0;
@@ -2127,10 +2137,6 @@ static int aob_load_data(const uint8_t *data, int file_size,
             }
             break;
         }
-
-        case TAG('2','D','P','S'):
-            offset += 12;
-            break;
 
         case TAG('N','V','E','R'): {
             /* Vertex normals -- same stride-12 reader as POIN. Written onto
@@ -2523,6 +2529,7 @@ done:
                 if (vi >= 0 && vi < AOB_MAX_VERTICES) {
                     model->vert_owner_bone[vi] = slot;
                     model->vert_2d[vi] = model->link_block_2d[b];
+                    model->vert_2dps[vi] = (int16_t)(model->link_block_2d[b] ? b + 1 : 0);
                 }
             }
         }
@@ -3781,7 +3788,13 @@ int aob_anim_node_for_slot(const AOBModel *model, int slot)
  * length 500 that is 1 unit = 1 pixel, the layout the menu meshes are
  * drawn in).  The world is left-handed and the projection mirrors X
  * (661), so the view matrix's right is negated to get "screen right". */
-static const float *aob_sprite_matrix(const float *node_m)
+/* (1757) FUN_8c0c3fa4 0x8c0c4088..0x8c0c41b2, M = the bone in view space:
+ *   middle = M * 2DPS          (FUN_8c0cd2d2, only if the tag is there)
+ *   corner = middle + M[0] * (raw x, raw y)
+ * M[0] is the bone's X axis along the screen's right: 1 in the menus, and a
+ * glow on a turned limb shrinks with it.  HH_SPRITE_2DPS=0 / HH_SPRITE_M0=0
+ * = the old drawing (at the joint, full size). */
+static const float *aob_sprite_matrix(const float *node_m, const float *ps)
 {
     static float sm[12];
     const Camera *cam = camera_get_active();
@@ -3799,9 +3812,28 @@ static const float *aob_sprite_matrix(const float *node_m)
      * covers the row exactly (y 127 - 20 n over FUN_8c09c714's rows at
      * 179 + 20 n).  The depth is the node origin's alone. */
     (void)b;
-    sm[0] = r[0]; sm[1] = r[1]; sm[2]  = r[2]; sm[3]  = node_m ? node_m[3]  : 0.0f;
-    sm[4] = u[0]; sm[5] = u[1]; sm[6]  = u[2]; sm[7]  = node_m ? node_m[7]  : 0.0f;
-    sm[8] = 0.0f; sm[9] = 0.0f; sm[10] = 0.0f; sm[11] = node_m ? node_m[11] : 0.0f;
+    static int ps_on = -1, m0_on = -1;
+    if (ps_on < 0) {
+        const char *v = getenv("HH_SPRITE_2DPS"); ps_on = !(v && v[0] == '0');
+        v = getenv("HH_SPRITE_M0"); m0_on = !(v && v[0] == '0');
+    }
+    float at[3] = { 0.0f, 0.0f, 0.0f };
+    if (node_m) {
+        at[0] = node_m[3]; at[1] = node_m[7]; at[2] = node_m[11];
+        if (ps_on && ps) aob_xform_point(node_m, ps[0], ps[1], ps[2], &at[0], &at[1], &at[2]);
+        if (m0_on) {
+            float k = node_m[0] * r[0] + node_m[1] * r[1] + node_m[2] * r[2];
+            static int tr = -1;
+            if (tr < 0) { const char *v = getenv("HH_SPRITE_TRACE"); tr = v ? atoi(v) : 0; }
+            if (tr && (int)kmyGetFrameCount() >= tr && (int)kmyGetFrameCount() < tr + 2)
+                fprintf(stderr, "[sprite] M0 %.3f  X (%.2f %.2f %.2f)  rechts (%.2f %.2f %.2f)  Mitte (%.0f %.0f %.0f)\n", k,
+                        node_m[0], node_m[1], node_m[2], r[0], r[1], r[2], at[0], at[1], at[2]);
+            for (int i = 0; i < 3; i++) { r[i] *= k; u[i] *= k; }
+        }
+    }
+    sm[0] = r[0]; sm[1] = r[1]; sm[2]  = r[2]; sm[3]  = at[0];
+    sm[4] = u[0]; sm[5] = u[1]; sm[6]  = u[2]; sm[7]  = at[1];
+    sm[8] = 0.0f; sm[9] = 0.0f; sm[10] = 0.0f; sm[11] = at[2];
     return sm;
 }
 
@@ -3811,7 +3843,7 @@ const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const floa
     int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
     const float *m = (ni >= 0 && ni < model->node_count) ? model->nodes[ni].world_matrix : fallback_m;
     if (vi >= 0 && vi < AOB_MAX_VERTICES && model->vert_2d[vi])
-        return aob_sprite_matrix(m);
+        return aob_sprite_matrix(m, model->vert_2dps[vi] > 0 ? model->link_block_2dps[model->vert_2dps[vi] - 1] : NULL);
     return m;
 }
 

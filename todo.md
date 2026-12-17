@@ -79299,7 +79299,7 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Gemessen:** Zone 17 → Film 76–79 → Kampf → 7500 bis 0 HP im Gas → Tod → Ereignis 0x1e. Ventile und Rohrschüsse kamen dabei aus der Probe `HH_A1P_GAS=<Bild>`, nicht aus echtem Benutzen und Schießen.
 - **Hänger behoben:** endete ein Bossziel im ersten Takt, übernahm das nächste dessen Zustand und blieb stehen. Jetzt `asb_boss_goal_begins()`, auch für Adam2 und Adam3.
 - **Testfalle:** `HH_FORCE_IN_PLAY=4` lässt Adam1 unsichtbar kämpfen, weil ihn das Skript bis zum Film versteckt (API[21]). Echt auslösen: `HH_CONDFLAG="96:68" HH_HERO_GOTO="100:-17760:-10217:160:180"`, Disc 2, Index 59.
-- **Offen:** der Schritt auf die Figur zu während des Hiebs (ai+0x314)(gebaut in (1734)); das Rohr nächst der FIGUR, wenn eine Wand Adam verdeckt (gebaut in (1756)); kleine weiße Dreiecke auf Adams Oberkörper (Bild nach dem Tod), Ursache ungeklärt.
+- **Offen:** der Schritt auf die Figur zu während des Hiebs (ai+0x314)(gebaut in (1734)); das Rohr nächst der FIGUR, wenn eine Wand Adam verdeckt (gebaut in (1756)); kleine weiße Dreiecke auf Adams Oberkörper (Bild nach dem Tod): behoben in (1757).
 
 ## (1727) API[254]/[255] versetzen die Spielfigur, nicht die Untertitel
 
@@ -79590,3 +79590,18 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **ROM** (0x8c01a236..0x8c01a442): Alle 7 Takte ein Strahl von der Waffenmündung zu Adam auf seiner Zielhöhe, Modus 2, Maske 0x400. Trifft er etwas anderes als Adam, gilt das Rohr, das der **Figur** am nächsten ist und vor ihr liegt. Liegt keines vor ihr, bleibt es bei Rohr 0. Sonst gilt das Rohr, das Adam am nächsten ist.
 - **Port:** `pipe_choice()` in `src/adam1_pipes.c`. `HH_A1P_CHOICE_OLD=1` = alt, `HH_A1P_TRACE=1|2` druckt Wahl und Sichtstrahl.
 - **Gemessen** (Bossraum, Index 59, Angela): 1110 Prüfungen, 50 verdeckt, alle durch Wände. Echtes Anschießen von Hand nicht geprüft.
+
+## (1757) Leucht-Sprites saßen am Gelenk: `2DPS` ist der Drehpunkt, M[0] die Größe (FUN_8c0c3fa4)
+
+- **Befund:** Die weißen Dreiecke auf Adam1 waren seine 19 Leuchtflächen `Glow_01` bis `Glow_19`. Der Port übersprang `2DPS` und zeichnete sie alle am Gelenk, wo sie den Körper schnitten.
+- **ROM** (0x8c0c4088..0x8c0c41b2, M = Knochenmatrix im Kameraraum):
+  - Mitte = M · `2DPS` (FUN_8c0cd2d2), nur wenn der Tag da ist
+  - Ecke = Mitte + M[0] · (x, y). M[0] ist die X-Achse des Knochens entlang der Bildwaagerechten.
+- **Korpus:** `2DPS` steht in 8 Modellen mit 82 Sprites: ADAM1 bis ADAM3, GLADIATOR und Jacks vier Outfits (NeuroStunner-Ladung). Der Größenfaktor gilt für alle `2DOB`-Sprites an Figuren und Objekten. Partikel und Billboards im Level haben eigene Wege und bleiben unverändert.
+- **Port:** `aob_sprite_matrix()` in `src/aob_loader.c`. Alt: `HH_SPRITE_2DPS=0`, `HH_SPRITE_M0=0`. `HH_SPRITE_TRACE=<Bild>` druckt den Faktor.
+- **Gemessen:**
+  - Adams Tod: Flecken an Knie, Hüfte und Kopf weg.
+  - Titelbild: M[0] = 1,000, Bild pixelgleich. Pausenmenü (3 Reiter) pixelgleich.
+  - Motorrad von hinten: M[0] = −1,000, das Halo steht auf dem Kopf, kaum sichtbar.
+  - Übrige Referenzbilder pixelgleich, Regression 11/15/27 err=0.
+- **Nicht geprüft:** Adam2, Adam3, Gladiator und die NeuroStunner-Ladung im Bild; Vergleich mit dem laufenden Original.

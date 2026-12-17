@@ -79713,3 +79713,21 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 
 - **ROM** FUN_8c069f84 startet beim Aufbau die Emitter `Raindrops_Head`, `Raindrops_Shoulders_01` und `_02` seines Modells.
 - **Gemessen:** S28_30_HQ_4 (Index 16): „3 von 3 Regenemittern laufen“. Im Bild nicht beurteilt.
+
+## (1769) Jack klingt: Waffe heben und senken, Hinhocken und Aufstehen
+
+Gefunden durch einen Abgleich aller Abspielstellen von Gruppenklängen (FUN_8c0741b8, Zeiger ab 0x8c240084) gegen `src/`.
+
+- **Waffe heben** (0x8c103f48, Zielfaktor ctx+0xfc steigt über 0,2; an der Wand nur beim Spähen): `Jack<Belag>CrouchDown` mit 0,2, `ArmWoosh` mit 0,1, bei Schusswaffen (nicht 0/7/8/9) `CockHammer` mit 0,2.
+- **Waffe senken** (fällt unter 0,9): `Jack<Belag>StandUp` mit 0,3.
+- **Hinhocken** (0x8c10541c): `…CrouchDown` mit 0,2. **Aufstehen** (0x8c1054e4): `…StandUp` mit 0,3.
+- Belag nach dem Boden unter Jack: Concrete, WOOD, METAL, Water. Reichweite überall 1000.
+- **Port:** `hero_rustle()` in `src/footsteps.c`, aufgerufen aus `hero_aim_pose.c` und `hero_crouch.c`. `HH_HERO_RUSTLE=0` schaltet nur die Stoffgeräusche ab.
+- **Gemessen** (MALL_SEWER, `HH_AIM_TEST=900:1100 HH_CROUCH_TEST=1400:1500 HH_FOOTSTEP_LOG=1`): alle vier Anlässe lösen aus, die Klänge werden gefunden.
+
+## (1770) Pausenmenü: Blättern zwischen den Reitern rauscht
+
+- **Korrektur zu (1688):** 0x8c0883b8 und 0x8c088546 laden die Gruppe 0x8c240118, nicht 0x8c24011c. Der Reiterwechsel spielt `Menu\LR_Scroll_2` mit 0,25 und keinen der vier Menüklicks; im Port war er stumm.
+- **Gemessen:** Reitertaste im laufenden Pausenmenü, Reiter 1 → 2. Nicht angehört.
+- Regression 11/15/27 err=0 für (1767) bis (1770).
+- Ohne Datei auf der Disc, also herausgeschnitten: alle 17 Gegnerrufe (`There_He_Is`, `Lost_Him`, …), `CarEngine`, `CarHorn`, `UziShot`, `EmptyShells1..8`.

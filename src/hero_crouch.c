@@ -8,6 +8,7 @@
 
 #include "object.h"
 #include "hero_roll.h"
+#include "footsteps.h"
 
 #define CROUCH_CLIP "CROUCH"          /* JACK.AAD 24 */
 
@@ -72,11 +73,13 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
                 s_busy = 1; s_frame = 0.0f;
                 obj_blend_to_clip(jack, clip);
                 jack->anim_frozen = 1;
+                hero_rustle(jack, 0, 0.2f);            /* (1769) 0x8c10541c */
                 { static int fr0; (void)fr0; } fprintf(stderr, "[crouch] runter (Clip %d, %d Bilder)\n", clip, last + 1);
             } else if (!held && s_crouched) {          /* 0x8c10546c */
                 s_busy = 1; s_frame = (float)last;     /* ctx+0x1fc stays set until 0x8c107818 */
                 obj_blend_to_clip(jack, clip);
                 jack->anim_frozen = 1;
+                hero_rustle(jack, 1, 0.3f);            /* (1769) 0x8c1054e4 */
                 fprintf(stderr, "[crouch] hoch\n");
             }
             continue;

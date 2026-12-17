@@ -218,6 +218,19 @@ static void water_drops_tick(const GameObject *o)
     }
 }
 
+void hero_rustle(const GameObject *o, int stand_up, float gain)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_RUSTLE"); on = !(e && e[0] == '0'); }
+    if (!on || !o) return;
+    unsigned m = hero_ground_material(o, 0) & 0xfu;
+    char name[96];
+    snprintf(name, sizeof name, "WalkSounds\\Jack\\Jack%s%s", m == 6 ? "WOOD" : m == 7 ? "METAL" : m == 5 ? "Water" : "Concrete",
+             stand_up ? "StandUp" : "CrouchDown");
+    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1] + 80.0f, o->pos[2], 0.0f, 1000.0f, gain, 0, 1);
+    if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] %s gain %.2f -> %s\n", name, gain, h >= 0 ? "spielt" : "kein Klang");
+}
+
 int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
 {
     if (o) water_drops_tick(o);

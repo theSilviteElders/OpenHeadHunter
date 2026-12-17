@@ -2219,6 +2219,9 @@ static void pm_tab_keys(void)
     if (g_anchor != 0.0f || g_disc_end) return;            /* (1395) 0x8c088278 */
     if (fl) pause_menu_set_tab((PmTab)((g_tab + PM_TAB_COUNT - 1) % PM_TAB_COUNT));
     else if (fr) pause_menu_set_tab((PmTab)((g_tab + 1) % PM_TAB_COUNT));
+    /* (1770) 0x8c0883ae / 0x8c08853c: FUN_8c0d6a64(*0x8c240118, 1, 4, 0.0, 0.25)
+     * -- group 37 sound 1, the page swish, not one of the four clicks */
+    if (fl || fr) pos_audio_emitter_start("Menu\\LR_Scroll_2", 0, 0, 0, 0, 0, 0.25f, 0, 0);
     if ((fl || fr) && getenv("HH_PM_NAV_TRACE"))
         fprintf(stderr, "[pause-nav] Bild %u: Reiter -> %d\n", (unsigned)kmyGetFrameCount(), (int)g_tab);
 }
@@ -3033,7 +3036,7 @@ static void pm_item_use(int id, int tr);
 /* (1688) Die vier Menueklaenge, FUN_8c0d6a64(*0x8c24011c, n, 4, 0.0, 1.0):
  * 0 Menu\InputHorizontal, 1 InputVertical, 2 InputOK, 3 InputCancel.
  * Belegt im Eingabeteil 0x8c0881d0..0x8c08a0f6 (28 Aufrufe):
- *   Reiterwechsel 0x8c0883be/0x8c08854c          -> 1
+ *   Reiterwechsel 0x8c0883be/0x8c08854c          -> Gruppe 37 (1770), keiner der vier
  *   DATA-Unterseite 0x8c088adc/bbe, 0x8c0892d2/936c -> 0
  *   Speichercursor da48 0x8c088df8/eae           -> 1
  *   Optionen d7b0 0x8c089036/0f2 -> 1, A 0x8c08912e -> 2

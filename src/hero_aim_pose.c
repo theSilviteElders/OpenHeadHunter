@@ -16,6 +16,7 @@
 #include "hero_action.h"
 #include "hero_stealth.h"
 #include "hero_turn.h"
+#include "footsteps.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -196,6 +197,19 @@ float hero_aim_pose_run(void)     { return s_wig_run; }   /* ctx+0xec (1734) */
 void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 {
     if (g <= 0.0f || !hero) return;
+    /* (1769) 0x8c103f48..0x8c104070: the sounds of the gun coming up (ctx+0xfc
+     * crosses 0.2; not at the wall, ctx+0x328, unless peeking, ctx+0x158) and
+     * going down (below 0.9 again). */
+    if (aim > 0.2f && s_aim <= 0.2f && (hero_wall_contact() == 0.0f || hero_wall_peek_dir() != 0)) {
+        int wp = hero_weapon_current();
+        hero_rustle(hero, 0, 0.2f);
+        pos_audio_emitter_start("WalkSounds\\Jack\\ArmWoosh", hero->pos[0], hero->pos[1] + 80.0f, hero->pos[2], 0.0f, 1000.0f, 0.1f, 0, 1);
+        if (wp != 0 && wp != 7 && wp != 8 && wp != 9) 
+            pos_audio_emitter_start("Weapons\\CockHammer", hero->pos[0], hero->pos[1] + 80.0f, hero->pos[2], 0.0f, 1000.0f, 0.2f, 0, 1);   /* 0x8c14aea4 */
+        if (getenv("HH_WEAPON_TRACE")) fprintf(stderr, "[weapon] Waffe %d hoch: ArmWoosh, CockHammer\n", wp);
+    } else if (aim < 0.9f && s_aim > 0.9f) {
+        hero_rustle(hero, 1, 0.3f);                      /* 0x8c14aec8 */
+    }
     s_aim = aim;
     wiggle_tick(hero, g);                                /* (1119) */
     s_turn_ph += 170.0f / (30.0f * 120.0f) * g;          /* (1131) 170 / ((fps>>1) * 120) a tick */

@@ -79696,3 +79696,9 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 - **ROM** FUN_8c1190d8 startet beim Öffnen der VR-Tafel den Dauerklang `Leila\LECHAIR_Loop` mit Pegel 0,2, ohne Ort. Im Port fehlte er.
 - **Port:** `vr_menu_page()` startet ihn, `vr_menu_stop()` gibt ihn frei.
 - **Gemessen:** Levelwechsel nach VRMENU, Klang geladen und auf Platz 0 gestartet. Nicht angehört.
+
+## (1766) Musik: Schleifenflagge aus `API[609]`
+
+- **Vorher:** Jeder ADX-Titel lief in Schleife. Alle Aufrufe beider Discs, deren Titel sich auflösen lässt, geben für ADX `b` = 1 und für RIFF `b` = 0. Einzige Ausnahme: S69_DN spielt `AngelasWalkGML` mit `b` = 0, also einmal.
+- **Port:** Die Flagge geht jetzt an den Dekoder.
+- **Echter Alarm zu (1764):** MALL_SEWER, Jack neben Wache 0 (`HH_HERO_GOTO=600:-1322:-32:26900:3.14`): Die Alarmmusik springt ohne erzwungene Stufe an, nach 112 s folgt der Halteton. In S27_HQ_3 blieb die Stufe nach dem Teleport 0; die Gegner nahmen Jack dort nicht wahr (vermutlich Raumsperre, nicht untersucht).

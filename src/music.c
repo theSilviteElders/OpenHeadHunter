@@ -127,7 +127,7 @@ static long music_pull(int16_t *out, long frames)
         return n;
     }
     if (!g_m.file) return 0;
-    long got = adx_decode(&g_m.st, out, frames, 1);
+    long got = adx_decode(&g_m.st, out, frames, g_m.last_b != 0);   /* (1766) API[609] b = loop flag */
     if (got <= 0) { g_m.playing = 0; return 0; }
     g_m.delivered += (unsigned long)got;
     return got;
@@ -539,6 +539,9 @@ void music_alert_tick(int steps, int alert_level)
     }
     tick += steps;
     if (tick >= from && tick < to) alert_level = 3;
+    static int shown = -1;
+    if (alert_trace() && alert_level != shown)
+        fprintf(stderr, "[music] Alarmstufe %d (Takt %d, scharf=%d)\n", shown = alert_level, tick, g_al.armed);
     if (!g_al.armed || g_paused) return;
     for (int i = 0; i < steps && g_al.armed; i++) alert_step(alert_level);
 }

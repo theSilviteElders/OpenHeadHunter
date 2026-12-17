@@ -38,8 +38,8 @@
 #define HH_MUSIC_H
 
 /* `API[609]`. (1764) `a` != 0: this level has alert music (0x8c24d7c8 = 0);
- * `b` = loop flag (ADXT_SetLpFlg, FUN_8c159170).  The port loops ADX titles
- * and plays RIFF ones once, which is what every script asks for.
+ * `b` = loop flag (ADXT_SetLpFlg, FUN_8c159170).  RIFF titles
+ * always play once; every script passes 0 for them.
  * Returns 1 when the title plays. */
 int  music_play(const char *track, int a, int b);
 

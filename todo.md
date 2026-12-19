@@ -79947,7 +79947,8 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Texte:** Frage bzw. Überschrift links bei (49, 263), Ortszeile rechtsbündig bei (583, 377). Tastenfeld: „ENTER CODE:“ (übersetzt) bei (63, 194), Ziffern bei (81, 219), Ortszeile bei (577, 420). Ortszeile in Font_EstileSmall, 0xff3f8bc9.
 - `iui_text` schrieb Font_Estile fest groß. Die Faltung macht jetzt allein font2d.c, damit ist auch die Meldung des Stanzrätsels gemischt geschrieben.
 - **Bilder:** Bank (Schloss), `HH_IUI_TEST=300 HH_IUI_HOLD=a|t` in Level 13. Regression 11/15/27 err=0. Stanzrätsel nicht neu angesehen.
-- **Aufzüge über die echten Skripte gefahren:** HQ_1, HQ_2, HQ_3, S48_HQ_2 (innerhalb des Levels per API[254]), S48_HQ_3, MALL_SF. Aufruf: `HH_CONDFLAG=96:12 HH_USE_GOTO=500:319:40 HH_IMODE_AUTO=30 HH_IMODE_ANSWER=2|3` (Level 13). Abstand 40 angeben, mit 90 steht Jack in der Mitte des Fahrkorbs. MALL_SHOP öffnete den Dialog in meinem Lauf nicht, nicht weiter verfolgt. Tastenfeld und Stanzrätsel über die Skripte nicht geprüft.
+- **Aufzüge über die echten Skripte gefahren:** HQ_1, HQ_2, HQ_3, S48_HQ_2 (innerhalb des Levels per API[254]), S48_HQ_3, MALL_SF. Aufruf: `HH_CONDFLAG=96:12 HH_USE_GOTO=500:319:40 HH_IMODE_AUTO=30 HH_IMODE_ANSWER=2|3` (Level 13). Abstand 40 angeben, mit 90 steht Jack in der Mitte des Fahrkorbs. MALL_SHOP verlangt laut Skript erst einen Gegenstand (Nummer 200), ohne ihn passiert dort zu Recht nichts.
+- **Stanzrätsel und Tastenfeld über die echten Skripte:** Level 14 `HH_FIRE_EVENT=0x11:403:22`, Level 15 `HH_CONDFLAG=0:108,0:109,112:8 HH_FIRE_EVENT=0x08:0` (Code 1993). Beide deutsch beschriftet, alle Teile am Platz.
 
 ### (1790) Nach einem Levelwechsel stand der Held am Standardstart statt an der Tür (2026-12-19)
 

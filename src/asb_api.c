@@ -32366,7 +32366,7 @@ void asb_spider_ride_test(int frame, const float hero[3])
             q = strchr(q, ','); if (q) q++;
         }
     }
-    static int at = -2; static float p[3]; static int given, slot = -1;
+    static int at = -2; static float p[3]; static int given, slot = -1, rides;
     if (at == -2) {
         const char *e = getenv("HH_SPIDER_RIDE");
         at = -1;
@@ -32394,6 +32394,7 @@ void asb_spider_ride_test(int frame, const float hero[3])
         }
     if (frame == at) {
         if (!given) { p[0] = hero[0] + 200.0f; p[1] = hero[1]; p[2] = hero[2]; }
+        if (rides++ && !spider_pool_enabled()) { at = -1; return; }   /* the script has ended the fight */
         spider_pool_enable(1);
         slot = spider_pool_spawn(p[0], p[1], p[2]);
         if (slot >= 0) asb_fire_first_linked(spider_pool_coll(slot), 0x1e, 0, 0);

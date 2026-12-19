@@ -693,6 +693,12 @@ static int fly(int i)
 int spider_pool_tick(const float player_pos[3])
 {
     if (spider_pool_count() == 0) return 0;      /* kein Vorrat */
+    /* (1786) 0x8c0b65e8: DAT_8c151bf8 == 0 (API[540](0)) ends the whole tick,
+     * the wave timer with it. The port went on sending waves after the Bank's
+     * door was open. HH_SPIDER_ENABLE_OLD=1 = alt. */
+    static int en_old = -1;
+    if (en_old < 0) { const char *e = getenv("HH_SPIDER_ENABLE_OLD"); en_old = e && e[0] == '1'; }
+    if (!g_enabled && !en_old && !g_in_selftest) return 0;
     control_tick();                              /* (1783) */
 
     /* FUN_8c0b5738: erst die Hoehe an den Boden heften, dann den Satz ins

@@ -79913,3 +79913,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** sechs gesteuerte Spinnen zu je 16,4 Punkten → Tür offen, API[254] setzt Jack nach (-4395, 725, 196), Checkpoint gespeichert. Der Schaden hängt vom Abstand zur Türmitte ab (7,5 bis 16,4 gemessen, höchstens 30). Regression 11/15/27 err=0.
 - **Selbsttest** (`HH_SPIDER_TEST=1`) läuft beim Laden in Modus 10 und ist deshalb von der neuen Sperre ausgenommen. Seine Abweichung „Klammerwechsel" (MOVE_1 statt MOVE) stand schon vor (1785) im Protokoll und ist nicht untersucht.
 - **Nicht geprüft:** Der Durchbruch lief mit Sonden (`HH_SPIDER_RIDE_EVERY`), nicht von Hand gespielt.
+
+### (1786) Nach der Panzertür kommen keine Spinnen mehr (2026-12-19)
+
+- **ROM:** `FUN_8c0b65d0` kehrt bei DAT_8c151bf8 = 0 (API[540](0)) sofort zurück (0x8c0b65e8). Steuerung, Wellenzähler und der Takt aller Plätze liegen dahinter.
+- **Port bisher:** Er prüfte den Schalter nirgends. Rund 260 Bilder nach dem Durchbruch lief eine neue Welle auf Jack los.
+- **Gemessen:** Kontrollarm `HH_SPIDER_ENABLE_OLD=1` spawnt die Welle, der neue Stand bis Bild 3300 keine. Regression 11/15/27 err=0.
+- Bild nach dem Durchbruch: Jack steht bei Ramirez, der am Boden sitzt.

@@ -79883,7 +79883,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Das Skript fehlte.** `SPIDER_COLL.AOB` nennt sein Skript selbst (`dso_spider`), der Vorrat hängte es nie an. Deshalb blieben Treffer, Betäubung, Benutzen und alle Klänge der Spinnen wirkungslos. `HH_SPIDER_SCRIPT=0` = alt.
 - **Die Explosion fehlte.** `FUN_8c0b51f4` ruft bei jedem Spinnentod `FUN_8c06ffbc(50, 150, 30)`. Im Port kamen die Spinnen bei Jack an und taten nichts; jetzt kostet jede 30 Punkte. `HH_SPIDER_BLAST=0` = alt.
 - **Steuern** (Modus 29, `FUN_8c0b65d0`): betäubte Spinne benutzen, links/rechts dreht (0,14 im Stand, 0,035 im Lauf je Takt), A läuft los, ein zweites A springt (Zustand 11). Sicht aus der Spinne mit 110° Breite. Tasten: A/D oder Pfeile, E oder Enter; am Pad Stick und A. `HH_SPIDER_VIEW=0` schaltet Sicht und Steuerung ab.
-- **Sprung** (0x8c0b6124): Die Klammer JUMP trägt die Spinne, bis die Strecke `_col` mit Maske 0x400 trifft. Welt = Maske 5, Objekt = Maske 1. Die Notiz „Zustand 11 ist toter Code" ist widerrufen; tot sind nur 2 und 8.
+- **Sprung** (0x8c0b6124): Die Klammer JUMP trägt die Spinne, bis die Strecke `_col` mit Maske 0x400 trifft. ~~Welt = Maske 5, Objekt = Maske 1.~~ Umgekehrt, siehe (1785). Die Notiz „Zustand 11 ist toter Code" ist widerrufen; tot sind nur 2 und 8.
 - **Anzeige** (`FUN_8c0b6b34`): `SPIDER_INTERFACE` mit STRING_COLLECTION 147/148 bei (103,432) und (537,432); die Lebensleiste geht aus.
 - **Klänge:** Ereignis 0x1e mit 3 (Verfolgung), 4 (gesteuert), 5 (Streife), 6 (Sprung) je Takt. Auch die Spinnen einer Welle bekommen jetzt das Startereignis 0.
 - **Boden:** Die Bodenabfrage nahm die höchste Fläche, in der Bank also die obere Etage (y 1057 statt 733). Jetzt mit Höhe wie `FUN_8c078758`. `HH_SPIDER_GROUND_OLD=1` = alt.
@@ -79891,7 +79891,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Hinweisfenster** (Modus 10) hält die Spinnen an (0x8c0b574c).
 - **Gemessen** in der Bank (Index 24): Treffer 10 → betäubt → E → Modus 29 → Lauf → Sprung → Wandtreffer → Explosion → Modus 5; Jack bei drei Spinnen 100 → 70 → 40 → 10. Regression 11/15/27 err=0.
 - **Panzerglas:** `DSO_Bankglas_*` trägt die Maske 0x6009/0x7009, nicht 0x400. Die springende Spinne fliegt also hindurch, auch im ROM.
-- **Offen:** Treffer einer gesteuerten Spinne auf Ramirez selbst; der Objektteil der Sprungstrecke läuft über die Kugelabfrage des Ports (Radius 1) statt `FUN_8c0470da`.
+- ~~**Offen:** Treffer auf Ramirez selbst; Objektteil der Sprungstrecke.~~ Geklärt in (1785): Ziel ist die Panzertür.
 - Sonden: `HH_SPIDER_RIDE=<Bild>[:x:y:z]`, `HH_SPIDER_PAD="<Bild>:<Lenkung|9=A>,..."`, `HH_SHOOT_N=<n>`.
 
 ### (1784) Explosionen an Jack: Abstand ab der Hüfte, und Deckung schützt (2026-12-19)
@@ -79903,3 +79903,13 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - Der Gegnerzweig (`FUN_8c06f978`) bleibt, seine Lage gegner+0x5c sind die Füße.
 - `HH_BLAST_HERO_OLD=1` = alt. Regression 11/15/27 err=0.
 - Sonden: `HH_BLAST_AT="<Bild>:<x>:<y>:<z>,..."`, `HH_SPIDER_RIDE_LIST=<Namensteil>`.
+
+### (1785) Ramirez' Panzertür lässt sich mit den Spinnen aufsprengen (2026-12-19)
+
+- **Ziel des Abschnitts:** `DSO_BankSafetyDoor` hat 90 Punkte und nimmt nur Treffer, deren Quelle eine Spinne ist (API[528] + API[544]). Die Anzeige „SAFETY DOOR" ist ihr Rest. Bei 0: Überblendung, Spinnen aus, Checkpoint, Jack steht bei Ramirez.
+- **Berichtigung zu (1783):** `rec+0x1c` ist 1 bei Geometrie und 0 bei einem Objekt (`docs/formats.md`). Der Sprung in ein OBJEKT gibt Maske 5, in eine Wand Maske 1. Es war vertauscht, die Tür blieb heil.
+- **Objektteil der Strecke:** jetzt gegen die COLS-Hüllen mit Maske 0x400 (`projectile_hull_on_segment`), der nähere Treffer gewinnt. Die Kugelabfrage ging durch die Tür hindurch.
+- **Sprunghöhe:** Die Zustände 7, 9 und 11 heften nicht an den Boden (0x8c0b6244), die Höhe kommt aus der Klammer JUMP (2,7 bis 109). Der Port ließ den Sprung am Boden. `HH_SPIDER_JUMP_FLAT=1` = alt.
+- **Gemessen:** sechs gesteuerte Spinnen zu je 16,4 Punkten → Tür offen, API[254] setzt Jack nach (-4395, 725, 196), Checkpoint gespeichert. Der Schaden hängt vom Abstand zur Türmitte ab (7,5 bis 16,4 gemessen, höchstens 30). Regression 11/15/27 err=0.
+- **Selbsttest** (`HH_SPIDER_TEST=1`) läuft beim Laden in Modus 10 und ist deshalb von der neuen Sperre ausgenommen. Seine Abweichung „Klammerwechsel" (MOVE_1 statt MOVE) stand schon vor (1785) im Protokoll und ist nicht untersucht.
+- **Nicht geprüft:** Der Durchbruch lief mit Sonden (`HH_SPIDER_RIDE_EVERY`), nicht von Hand gespielt.

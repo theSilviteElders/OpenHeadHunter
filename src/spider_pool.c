@@ -42,6 +42,7 @@ static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
 static SpiderLosFn    g_los_fn;
 static SpiderKilledFn g_killed_fn;
+static int            g_in_selftest;     /* runs while the level loads, in mode 10 */
 static SpiderEventFn  g_event_fn;        /* (1783) */
 static SpiderHitFn    g_hit_fn;
 static float    g_steer;                 /* axis 8 - axis 7, right positive */
@@ -529,6 +530,17 @@ static int descend(SpiderSlot *s)
     return 9;
 }
 
+/* (1785) States 7, 9 and 11 skip the ground snap (0x8c0b6244) and the record
+ * is the body's matrix position, so the JUMP clip's height (2.7 -> 109 -> 2.7)
+ * is part of it: that is how the jump meets the Bank's door at mid height.
+ * HH_SPIDER_JUMP_FLAT=1 = alt. */
+static int jump_axes(void)
+{
+    static int flat = -1;
+    if (flat < 0) { const char *e = getenv("HH_SPIDER_JUMP_FLAT"); flat = e && e[0] == '1'; }
+    return flat ? (RM_X | RM_Z) : (RM_X | RM_Y | RM_Z);
+}
+
 /* Zustand 7, 0x8c0b5e20 -- der Sprung.  (1280) jetzt mit Bewegung:
  *   0x8c0b5e64: gelenkt wird nur, solange der Bildzaehler der Klammer
  *     koerper[0x1da] < (int)(0.5 + 12 * 1.0) = 12 ist;
@@ -563,7 +575,7 @@ static void leap(int i, const float hero[3])
     if (!b) return;
     b->pos[0] = s->pos[0]; b->pos[1] = s->pos[1]; b->pos[2] = s->pos[2];
     b->rot[1] = s->facing;
-    root_motion_step(b, &s->rm, 0, RM_X | RM_Z);
+    root_motion_step(b, &s->rm, 0, jump_axes());
     const GameObject *self = (s->coll >= 0 && s->coll < mgr->count) ? mgr->slots[s->coll] : NULL;
     float to[3] = { b->pos[0], b->pos[1], b->pos[2] }, res[3];
     walk_sweep_point(self, s->prev_pos, to, 15.0f, 0x400u, res);
@@ -654,7 +666,7 @@ static void control_tick(void)
 
 /* (1783) State 11, 0x8c0b6124: the JUMP clip carries it (the record is read
  * back from the body at 0x8c0b57a8), and the straight line from the last
- * position is tested with mask 0x400. A wall ends it with mask 5, an object
+ * position is tested with mask 0x400. An object ends it with mask 5, a wall
  * with mask 1. Returns 1 when it is gone. */
 static int fly(int i)
 {
@@ -664,12 +676,12 @@ static int fly(int i)
     if (b) {
         b->pos[0] = s->pos[0]; b->pos[1] = s->pos[1]; b->pos[2] = s->pos[2];
         b->rot[1] = s->facing;
-        root_motion_step(b, &s->rm, 0, RM_X | RM_Z);
+        root_motion_step(b, &s->rm, 0, jump_axes());
         memcpy(s->pos, b->pos, sizeof s->pos);
     }
     int hit = g_hit_fn ? g_hit_fn(s->prev_pos, s->pos) : 0;
     if (!hit) return 0;
-    fprintf(stderr, "[spider] Platz %d: Sprung trifft %s bei (%.0f, %.0f, %.0f)\n", i, hit == 5 ? "die Welt" : "ein Objekt",
+    fprintf(stderr, "[spider] Platz %d: Sprung trifft %s bei (%.0f, %.0f, %.0f)\n", i, hit == 5 ? "ein Objekt" : "die Welt",
             s->pos[0], s->pos[1], s->pos[2]);
     kill_slot(i);
     g_tracked = -1;
@@ -690,7 +702,7 @@ int spider_pool_tick(const float player_pos[3])
      * von push_position() im naechsten Bild wieder ueberschrieben. */
     for (int i = 0; i < SPIDER_SLOTS; i++) {
         if (!g_slot[i].alive) continue;
-        if (game_mode_get() == 10) continue;   /* (1783) 0x8c0b574c: a message box stops them */
+        if (game_mode_get() == 10 && !g_in_selftest) continue;   /* (1783) 0x8c0b574c: a message box stops them */
 
         /* FUN_8c0b5738 sichert +0x04 nach +0x10, bevor irgendein Zustand
          * laeuft -- der Streifzug misst daran seinen Anlauf. */
@@ -920,7 +932,16 @@ static int t_killed_n, t_killed_slot, t_killed_tracked;
 static void killed_probe(int slot, int was_tracked, int reason)
 { t_killed_n++; t_killed_slot = slot; t_killed_tracked = was_tracked; }
 
+static void selftest_run(void);
 void spider_pool_selftest(void)
+{
+    SpiderEventFn ev = g_event_fn;
+    g_in_selftest = 1; g_event_fn = NULL;
+    selftest_run();
+    g_in_selftest = 0; g_event_fn = ev;
+}
+
+static void selftest_run(void)
 {
     const char *env = getenv("HH_SPIDER_TEST");
     if (!env || !*env || env[0] == '0') return;

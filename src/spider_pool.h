@@ -526,11 +526,11 @@ void spider_pool_set_los_fn(SpiderLosFn fn);
  * `was_tracked` = 1 bedeutet, dass der DC zusaetzlich Modus 5 setzt und
  * Ereignis 0x1e mit Wert 10 schickt. */
 /* (1783) `reason` = r5 of FUN_8c0b51f4, the mask of the blast there:
- * 1 = hurts the hero only, 5 = also pushes objects (the jump into a wall). */
+ * 1 = hurts the hero only, 5 = also objects (the jump into one, e.g. the Bank's door). */
 typedef void (*SpiderKilledFn)(int slot, int was_tracked, int reason);
 typedef void (*SpiderEventFn)(int slot, int what, int on);   /* event 0x1e, 3..6 */
 void spider_pool_set_event_fn(SpiderEventFn fn);
-typedef int (*SpiderHitFn)(const float from[3], const float to[3]);   /* 0 nothing, 1 object, 5 world */
+typedef int (*SpiderHitFn)(const float from[3], const float to[3]);   /* 0 nothing, 1 world, 5 object */
 void spider_pool_set_hit_fn(SpiderHitFn fn);
 /* (1783) mode 29, read per logic tick by FUN_8c0b65d0; see spider_view.h */
 void spider_pool_control(float steer, int a_pressed);

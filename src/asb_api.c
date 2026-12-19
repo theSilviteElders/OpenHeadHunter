@@ -32376,10 +32376,22 @@ void asb_spider_ride_test(int frame, const float hero[3])
     const char *lf = frame == at ? getenv("HH_SPIDER_RIDE_LIST") : NULL;   /* <name part>: where such objects stand */
     ObjectManager *lm = objman_get_global();
     for (int i = 0; lf && lm && i < lm->count; i++)
-        if (lm->slots[i] && strcasestr(lm->slots[i]->name, lf))
+        if (lm->slots[i] && strcasestr(lm->slots[i]->name, lf)) {
             fprintf(stderr, "[ride] %d '%s' (%.0f, %.0f, %.0f) yaw %.2f flags %#x col %#x\n", i, lm->slots[i]->name, lm->slots[i]->pos[0],
                     lm->slots[i]->pos[1], lm->slots[i]->pos[2], lm->slots[i]->rot[1], (unsigned)lm->slots[i]->flags,
                     lm->slots[i]->aob_model ? (unsigned)lm->slots[i]->aob_model->col_flags : 0u);
+            const AOBModel *hm = lm->slots[i]->aob_model;
+            for (int h = 0; hm && h < hm->hull_count; h++) {
+                float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+                for (int v = 0; v < hm->hulls[h].nvert; v++) {
+                    float w[3];
+                    obj_hull_point_world(lm->slots[i], h, hm->hull_verts[hm->hulls[h].vert0 + v], w);
+                    for (int k = 0; k < 3; k++) { if (w[k] < lo[k]) lo[k] = w[k]; if (w[k] > hi[k]) hi[k] = w[k]; }
+                }
+                fprintf(stderr, "[ride]   hull %d flags %#x x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f\n", h, (unsigned)hm->hulls[h].flags,
+                        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+            }
+        }
     if (frame == at) {
         if (!given) { p[0] = hero[0] + 200.0f; p[1] = hero[1]; p[2] = hero[2]; }
         spider_pool_enable(1);
@@ -32387,6 +32399,11 @@ void asb_spider_ride_test(int frame, const float hero[3])
         if (slot >= 0) asb_fire_first_linked(spider_pool_coll(slot), 0x1e, 0, 0);
     }
     if (frame == at + 30 && slot >= 0 && spider_pool_alive(slot)) asb_spider_engage(spider_pool_coll(slot));
+    {   /* HH_SPIDER_RIDE_EVERY=<frames>: the same again, for the 90 points of the Bank's door */
+        static int every = -1;
+        if (every < 0) { const char *e = getenv("HH_SPIDER_RIDE_EVERY"); every = e ? atoi(e) : 0; }
+        if (every > 60 && frame == at + every - 1) at += every;
+    }
 }
 
 static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
@@ -32432,17 +32449,24 @@ void asb_spider_event(int slot, int what, int on)
     asb_fire_first_linked(spider_pool_coll(slot), 0x1e, (uint32_t)what, (uint32_t)on);
 }
 
-/* (1783) State 11's line, FUN_8c0470da(_col, from, to, 2, rec) with mask
- * 0x400: the static tree, and as the objects' part the sphere sweep that also
- * knows the moving bodies. */
+/* (1783)/(1785) State 11's line, FUN_8c0470da(_col, from, to, 2, rec) with
+ * mask 0x400: the NEARER of the static tree and the objects. rec+0x1c is 1
+ * for geometry and 0 for an object (0x8c0b6176): an object gets mask 5, so
+ * the blast reaches it (the Bank's safety door), a wall mask 1. The objects'
+ * part asks their COLS hulls. */
 int asb_spider_hit(const float from[3], const float to[3])
 {
     ActHit h;
-    if (asb_collision_query_segment_rom(from, to, 2, 0x400u, &h)) return 5;
+    int world = asb_collision_query_segment_rom(from, to, 2, 0x400u, &h);
     int i = spider_pool_tracked();
     GameObject *self = i >= 0 ? asb_resolve_obj(spider_pool_coll(i)) : NULL;
-    float res[3];
-    return walk_sweep_point(self, from, to, 1.0f, 0x400u, res) ? 1 : 0;
+    float t, dw = 0.0f, len = 0.0f;
+    int ob = projectile_hull_on_segment(from, to, 0x400u, self, &t);
+    if (ob < 0) return world ? 1 : 0;
+    for (int k = 0; world && k < 3; k++) { dw += (h.point[k] - from[k]) * (h.point[k] - from[k]); len += (to[k] - from[k]) * (to[k] - from[k]); }
+    if (world && t * sqrtf(len) > sqrtf(dw)) return 1;
+    fprintf(stderr, "[spider] Sprung trifft Objekt %d '%s'\n", ob, objman_get_global()->slots[ob]->name);
+    return 5;
 }
 
 static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */

@@ -350,6 +350,7 @@ static int prop_hulls_on(void)
  * facing the shooter -- the frame's +0x2a / +0x0c for an object hit */
 static unsigned s_hull_flags;
 static float    s_hull_normal[3];
+static unsigned s_hull_mask;        /* (1785) 0 = every hull, else only those with one of the bits */
 static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[3], float *t_out)
 {
     const AOBModel *m = obj->aob_model;
@@ -357,6 +358,7 @@ static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[
     int any = 0; float best = 2.0f;
     for (int h = 0; h < m->hull_count; h++)
         for (int k = 0; k < m->hulls[h].ntri; k++) {
+            if (s_hull_mask && !(m->hulls[h].flags & s_hull_mask)) break;
             const uint16_t *tr = m->hull_tris[m->hulls[h].tri0 + k];
             float w[3][3]; int ok = 1;
             for (int j = 0; j < 3; j++) {
@@ -580,6 +582,25 @@ take:
     if (best >= 0 && out_t) *out_t = best_t;
     s_sweep_flags = (best >= 0 && best_hull) ? best_flags : 0;
     memcpy(s_sweep_normal, best_n, sizeof s_sweep_normal);
+    return best;
+}
+
+/* (1785) FUN_8c116800 for props: the nearest object hull on a segment whose
+ * flags share a bit with `mask` (rec+0x28). -1 = none. */
+int projectile_hull_on_segment(const float a[3], const float b[3], unsigned mask, const GameObject *self, float *t_out)
+{
+    ObjectManager *mgr = objman_get_global();
+    int best = -1; float best_t = 2.0f;
+    s_hull_mask = mask;
+    for (int i = 0; mgr && i < mgr->count; i++) {
+        const GameObject *o = mgr->slots[i];
+        if (!o || o == self || !(o->flags & OBJ_FLAG_ACTIVE) || !(o->flags & OBJ_FLAG_VISIBLE) || o->hit_off) continue;
+        if (!o->aob_model || !(o->aob_model->col_flags & mask)) continue;
+        float t;
+        if (prop_hull_hit(o, a, b, &t) == 1 && t < best_t) { best_t = t; best = i; }
+    }
+    s_hull_mask = 0;
+    if (best >= 0 && t_out) *t_out = best_t;
     return best;
 }
 

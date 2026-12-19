@@ -48,10 +48,10 @@ import glob
 import os
 import re
 
-ROOT = "<Home-Dir>/Coding/Reverse Engineering/Headhunter/pc_port"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GHIDRA_ROOTS = [
-    "<Home-Dir>/Coding/Reverse Engineering/Headhunter/ghidra_output/cd1/1ST_READ.BIN",
-    "<Home-Dir>/Coding/Reverse Engineering/Headhunter/ghidra_output/cd2/1ST_READ.BIN",
+    os.path.join(os.path.dirname(ROOT), "ghidra_output", "cd1", "1ST_READ.BIN"),
+    os.path.join(os.path.dirname(ROOT), "ghidra_output", "cd2", "1ST_READ.BIN"),
 ]
 
 POP_HELPERS = ["FUN_8c0dc150(", "FUN_8c0dc162(", "FUN_8c0dc178("]

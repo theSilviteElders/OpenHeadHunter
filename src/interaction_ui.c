@@ -308,9 +308,15 @@ static void interaction_overlay(void)
 
         const char *msg = imode_message();
         if (msg && msg[0])
-            ui_text_draw_now("font_estilesmall",
-                             (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(msg) * 4),
+        {   /* (1788) FUN_8c0808e8 draws it in the script's own font (Font_Estile),
+             * from (49, 263) to the right. The panel's place is still a stand-in,
+             * so the line stays centred on it -- by its real width. */
+            const char *font = imode_special_text();   /* g_m.prompt: str_a, the font */
+            if (!font || !font[0]) font = "Font_Estile";
+            ui_text_draw_now(font,
+                             (int)(DC_SCREEN_W * 0.5f - ui_text_measure(font, msg) * 0.5f),
                              (int)(DC_SCREEN_H * 0.5f + IUI_TEXT_Y), W, msg);
+        }
     } else if (kind == IMODAL_ELEVATOR) {
         /* Rueckwand, n Tasten untereinander, die Marke auf der gewaehlten.
          * Die Bildschirmkoordinaten sind wie bei den anderen Modalen

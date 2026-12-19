@@ -503,6 +503,14 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
         int has_upper = 0, has_lower = 0;
         for (int c = 'A'; c <= 'Z'; c++) if (out->ascii_to_slot[c] >= 0) has_upper++;
         for (int c = 'a'; c <= 'z'; c++) if (out->ascii_to_slot[c] >= 0) has_lower++;
+        /* (1788) the accent pairs FUN_8c0e6ab0 swaps as well; without them
+         * "Möchtest du die Tür" came out as "M CHTEST DU DIE T R". */
+        static const unsigned char k_acc[] = {
+            0xe0, 0xe1, 0xe2, 0xe4, 0xe5, 0xe7, 0xe8, 0xe9, 0xea, 0xed, 0xee,
+            0xef, 0xf1, 0xf3, 0xf4, 0xf6, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd };
+        for (size_t k = 0; k < sizeof k_acc && has_upper && !has_lower; k++)
+            if (out->ascii_to_slot[k_acc[k]] < 0)
+                out->ascii_to_slot[k_acc[k]] = out->ascii_to_slot[k_acc[k] - 32];
         if (has_upper && !has_lower) {
             for (int c = 'a'; c <= 'z'; c++)
                 out->ascii_to_slot[c] = out->ascii_to_slot[c - 32];

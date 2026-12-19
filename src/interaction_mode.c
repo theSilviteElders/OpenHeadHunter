@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "locale.h"
 #include "interaction_mode.h"
 #include "asb_level.h"
 #include "interaction_ui.h"
@@ -222,7 +223,9 @@ int imode_confirm_begin(asb_script_t *s, const char *msg, const char *prompt_ref
 {
     /* FUN_8c0809ec: Vorgabeantwort 1, Modus 11, Spielerschalter unberuehrt. */
     if (!modal_begin(IMODAL_CONFIRM, 11, 1, 0)) return 0;
-    snprintf(g_m.message, sizeof(g_m.message), "%s", msg ? msg : "");
+    /* (1788) 0x8c243e1c = FUN_8c07b640(str_b): the question goes through the
+     * string table; it used to stand in English between JA and NEIN. */
+    snprintf(g_m.message, sizeof(g_m.message), "%s", msg ? locale_get(msg) : "");
     snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", prompt_ref ? prompt_ref : "");
     modal_park(s, 1);
     fprintf(stderr, "[imode] Bestaetigung: \"%s\" (Vorgabe=1, Modus 11, "
@@ -243,7 +246,7 @@ int imode_elevator_begin(asb_script_t *s, const char *font,
     if (current < 1 || current > floors) current = 1;
     if (!modal_begin(IMODAL_ELEVATOR, 9, current, 1)) return 0;
     g_m.floors = floors;
-    snprintf(g_m.message, sizeof(g_m.message), "%s", prompt ? prompt : "");
+    snprintf(g_m.message, sizeof(g_m.message), "%s", prompt ? locale_get(prompt) : "");
     snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", font ? font : "");
     modal_park(s, current);
     fprintf(stderr, "[imode] Aufzug: \"%s\" in %s, %d Etagen, Start %d, "

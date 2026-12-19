@@ -79931,3 +79931,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - Folge von (1783): Game Over merkt sich den Modus und stellt ihn nach Continue wieder her. Im Modus 29 ohne Spinne war Jack gesperrt und das Radar aus.
 - Jetzt wird 29 durch 5 ersetzt. Gemessen mit `HH_SPIDER_RIDE=400 HH_DIE_TEST=470 HH_DIE_TEST_PICK=900`: Radar wieder da. Regression 11/15/27 err=0.
 - Nicht geprüft: was das ROM beim Tod im Modus 29 zeigt, und das Steuern einer zweiten Spinne nach Continue (die Sonde hört dort auf).
+
+### (1788) Ja/Nein-Fragen standen auf Englisch, Umlaute fehlten (2026-12-19)
+
+- **ROM:** `FUN_8c0809ec` (API[470]) schickt die Frage durch die Sprachtabelle (`FUN_8c07b640`), der Aufzug seine Überschrift ebenso (0x8c243d58). Der Port nahm den englischen Schlüssel. Neun Fragen in sieben Skripten.
+- **Schrift:** Der Zeichner `FUN_8c0808e8` nimmt die Schrift des Skripts (Font_Estile), der Port nahm fest Font_EstileSmall.
+- **Umlaute:** `FUN_8c0e6ab0` tauscht neben a–z auch 21 Akzentpaare. Der Port faltete nur a–z, in Schriften ohne Kleinbuchstaben fehlten ä, ö, ü, é usw.
+- **Gemessen:** Bank, Schloss: „Möchtest du die Tür öffnen?“ vollständig. Regression 11/15/27 err=0. Aufzugsüberschrift nicht angesehen.
+- **Offen:** Das ROM zeichnet die Frage linksbündig ab (49, 263) und dazu eine Zeile in Font_EstileSmall bei (583, 377), Farbe 0xff3f8bc9 (Text aus *0x8c24766c). Die Tafel zeichnet es mit Maßstab 1 am Ursprung. Lage und Größe der Tafel sind im Port weiter geschätzt, die zweite Zeile fehlt.

@@ -79938,4 +79938,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Schrift:** Der Zeichner `FUN_8c0808e8` nimmt die Schrift des Skripts (Font_Estile), der Port nahm fest Font_EstileSmall.
 - **Umlaute:** `FUN_8c0e6ab0` tauscht neben a–z auch 21 Akzentpaare. Der Port faltete nur a–z, in Schriften ohne Kleinbuchstaben fehlten ä, ö, ü, é usw.
 - **Gemessen:** Bank, Schloss: „Möchtest du die Tür öffnen?“ vollständig. Regression 11/15/27 err=0. Aufzugsüberschrift nicht angesehen.
-- **Offen:** Das ROM zeichnet die Frage linksbündig ab (49, 263) und dazu eine Zeile in Font_EstileSmall bei (583, 377), Farbe 0xff3f8bc9 (Text aus *0x8c24766c). Die Tafel zeichnet es mit Maßstab 1 am Ursprung. Lage und Größe der Tafel sind im Port weiter geschätzt, die zweite Zeile fehlt.
+- Lage der Tafel und zweite Zeile: siehe (1789).
+
+### (1789) Dialogtafeln nach dem ROM platziert (2026-12-19)
+
+- **ROM:** Ja/Nein (`FUN_8c0808e8`), Aufzug (`FUN_8c07f688`) und Tastenfeld (`FUN_8c08116c`) zeichnen jedes Teil mit Maßstab 1 bei (0, 0), die Modelle tragen ihre Lage selbst. Nur die Marken sind versetzt: Aufzug x = (Etage−1)·30, Tastenfeld (Spalte, Reihe)·30.
+- **Port bisher:** geschätzte Lagen, Marke und Tasten des Aufzugs senkrecht statt waagerecht.
+- **Texte:** Frage bzw. Überschrift links bei (49, 263), Ortszeile rechtsbündig bei (583, 377). Tastenfeld: „ENTER CODE:“ (übersetzt) bei (63, 194), Ziffern bei (81, 219), Ortszeile bei (577, 420). Ortszeile in Font_EstileSmall, 0xff3f8bc9.
+- `iui_text` schrieb Font_Estile fest groß. Die Faltung macht jetzt allein font2d.c, damit ist auch die Meldung des Stanzrätsels gemischt geschrieben.
+- **Bilder:** Bank (Schloss), `HH_IUI_TEST=300 HH_IUI_HOLD=a|t` in Level 13. Regression 11/15/27 err=0. Stanzrätsel nicht neu angesehen.

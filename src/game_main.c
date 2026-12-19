@@ -344,6 +344,17 @@ static void ensure_ahf_catalog(void)
            n - (int)(sizeof(g_ahf_seed) / sizeof(g_ahf_seed[0])));
 }
 
+/* (1796) is there an archive for this level name ("S27_HQ_1")? */
+int game_level_exists(const char *name)
+{
+    size_t dl = strlen(name);
+    for (int i = 0; i < g_ahf_count; i++) {
+        const char *n = g_ahf_list[i];
+        if (strncasecmp(n, name, dl) == 0 && (n[dl] == 0 || strcasecmp(n + dl, ".AHF") == 0)) return 1;
+    }
+    return 0;
+}
+
 // Render modes
 enum { RENDER_PVR_GRID = 0, RENDER_AOB, RENDER_COMBINED };
 

@@ -615,7 +615,7 @@ static void handler(int a, int b, int start)
                 g.fired = 1; g.loading = 1;
                 screen_fade_start(0, 10, 1);
                 fprintf(stderr, "[title] LOAD GAME: file %d (slot %d)\n", g.cur_y, slot + 1);
-            }
+            } else menu_sound(3);                        /* (1796) refused: the menu stays */
         }
         if (b && g.state == g.next && !g.fired) { menu_sound(3); g.next = ST_SELECT; }
         break;

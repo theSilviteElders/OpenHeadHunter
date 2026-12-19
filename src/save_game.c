@@ -181,6 +181,16 @@ int save_game_load(int slot)
     if (!f) return 0;
     SaveHeader h;
     float pos[3] = { 0, 0, 0 }, yaw = 0.0f;
+    /* (1796) The DC refuses a save of the other disc.  Here that is a level
+     * whose archive is missing, e.g. a disc 2 save with discs=1: say so before
+     * anything is changed, instead of fading the title out into nothing. */
+    if (read_header(f, &h) && h.scene[0] && !game_level_exists(h.scene)) {
+        fclose(f);
+        fprintf(stderr, "[save] slot %d: level '%s' (disc %d) is not available -- check discs= in headhunter.cfg and the installation\n",
+                slot + 1, h.scene, h.disc);
+        return 0;
+    }
+    rewind(f);
     int ok = read_header(f, &h) && asb_state_deserialize(f, pos, &yaw) && inventory_deserialize(f);
     /* (796) FUN_8c0dcb04: the inventory first, then FUN_8c08feb4 with the
      * saved weapon row's item id -- the pick goes through the bank like a

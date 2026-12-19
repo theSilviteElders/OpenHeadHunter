@@ -80012,3 +80012,9 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Angelas Stand über das Titelmenü geladen (`discs=3`; die Disc-Nummer im Kopf von Hand auf 2, weil ein Direktstart immer 1 schreibt): Bank und Waffe 10 stimmen.
   - Ein vor (1795) geschriebener Stand lädt. Regression 11/15/27 err=0.
 - **Nicht geprüft:** Aufsammeln als Angela und das Auswahlrad im Bild; Vergleich mit dem laufenden Original.
+
+## (1796) Spielstand eines nicht vorhandenen Levels wird im Ladebildschirm abgelehnt
+
+- **Anlass:** Mit `discs=1` in der cfg führte ein Disc-2-Stand in eine Sackgasse: Der Titel blendete aus, „no such archive -- ignored“, schwarzes Bild. Das ROM sperrt an dieser Stelle Stände der falschen Disc.
+- **Jetzt:** `save_game_load()` prüft vor jeder Änderung, ob das Archiv da ist (`game_level_exists()`). Sonst Abbruchklang und eine Protokollzeile mit Hinweis auf `discs=`; das Menü bleibt bedienbar. Eine sichtbare Meldung gibt es noch nicht.
+- **Gemessen** (Titelmenü, Angelas Stand aus (1795)): `discs=1` abgelehnt, danach nimmt das Menü weiter Tasten an; `discs=3` lädt. Regression 11/15/27 err=0.

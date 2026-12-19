@@ -28,6 +28,8 @@ Re-run whenever the asset corpus changes; the output is committed so a build
 never depends on the assets being present.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import struct
 import sys
@@ -230,7 +232,7 @@ def main():
         i = args.index('-o')
         out = args[i + 1]
         del args[i:i + 2]
-    assets = args[0] if args else 'assets'
+    assets = args[0] if args else hh_data.assets_root()
     if not os.path.isdir(assets):
         sys.exit('no such assets directory: %s' % assets)
     rows, scanned, dropped_zero = collect(assets)

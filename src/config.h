@@ -24,6 +24,11 @@ typedef struct {
     /* (682) the four DATA/Options rows, the DC's H_HUNTER_SYS half:
      * 1 = stereo / on / on / rotating, 0 = mono / off / off / static */
     int   opt_audio, opt_vibration, opt_subtitle, opt_radar;
+    /* (1542) 60 = NTSC/PAL-60 (30 Logiktakte/s), 50 = PAL-50 (25/s) -- DAT_8c149f5c */
+    int   video_hz;
+    /* (1543) DAT_8c147b40, the PAL console: 1 = boot at 50 Hz and ask 50/60
+     * before the title (5060HZ.ASB, like the PAL Dreamcast), 0 = NTSC */
+    int   pal_console;
 
     /* ---- Paths ----------------------------------------------------------
      * Every one of these was a hardcoded literal before; see paths.h for the
@@ -42,6 +47,15 @@ typedef struct {
      * (which are never read from an archive), plus the font and locale
      * fallback. Models and textures do NOT come from here -- see paths.h. */
     char  asset_roots[HH_CFG_STR];
+
+    /* Installationsverzeichnis (1665/1667): leer = "install", sonst
+     * "../install"; $HH_INSTALL_DIR geht vor. */
+    char  install_dir[HH_CFG_STR];
+
+    /* Mod-Liste (1667): ';'-getrennt, Vorrang in Listenreihenfolge (der erste
+     * gewinnt). "-name" schaltet einen Mod ab, "-*" alle nicht genannten.
+     * Nicht genannte Mods folgen alphabetisch.  Leer = alle alphabetisch. */
+    char  mods[HH_CFG_STR];
 
     /* Font atlases, relative to an asset root. Default
      * "HEADHUNTER/TEXTURE/FONTS". */

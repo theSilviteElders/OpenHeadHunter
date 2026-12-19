@@ -32,7 +32,7 @@ int  enemy_freeze_frames(void);
  * entering a cutscene (FUN_8c04b1bc), walks the actors; for each enemy
  * (kind 2, FUN_8c05ced6(label)) it saves the enemy record's word +0 into
  * actor+0x78 and stores 0; on leaving (.., 0) it writes it back and puts
- * the enemy where the scene left it (FUN_8c058cfc).  Word +0 is the
+ * the enemy back where he stood before it (FUN_8c058cfc, (1721)).  Word +0 is the
  * record's live flag: the enemy manager FUN_8c0582f4 ticks only records
  * with +0 != 0, and the alert scan FUN_8c0591ac counts only those.  So
  * an enemy actor neither perceives, nor shoots, nor raises the alarm

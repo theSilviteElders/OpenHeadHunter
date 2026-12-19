@@ -160,6 +160,12 @@ void skillpoint_hud_spawn(void)
 int   skillpoint_hud_goal_reached(void) { return g_goal; }
 float skillpoint_hud_value(void)        { return g_cur; }
 float skillpoint_hud_target(void)       { return g_target; }
+void  skillpoint_hud_restore(float value)
+{
+    if (value != g_cur) fprintf(stderr, "[skillpoint] %.1f -> %.1f (snapshot)\n", g_cur, value);
+    g_cur = value;
+}
+void  skillpoint_hud_new_game(void)     { g_cur = 0.0f; g_ramp = 0.0f; }
 
 /* FUN_8c049978 */
 void skillpoint_hud_award(float x)

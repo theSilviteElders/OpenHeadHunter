@@ -46,6 +46,13 @@
 #include "agd_loader.h"
 
 void camera_script_register(const AgdCamera *c);     /* from agd_load() */
+void camera_script_cut(void);                         /* (1743) next tick: no glide from the old place */
+/* (1746) the monitor of SXX_LAB_ZWEIBERGS: while on, this pitch and yaw are the
+ * active camera's goal rotation and fov_h (radians) its picture. */
+void camera_script_aim(int on, float pitch, float yaw, float fov_h);
+/* (1747) FUN_8c03550c(0): slot 0 becomes the camera of the deck boss
+ * (flag 0x1000, FUN_8c035080 case 0), `gun` = its attached object's place */
+void camera_script_boss(const float gun[3]);
 void camera_script_reset(void);                       /* level teardown */
 int  camera_script_active(void);                      /* the active slot is a CAMS camera */
 /* API[144] (FUN_8c032cbc): the next activation glides from the previous

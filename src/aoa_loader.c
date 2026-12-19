@@ -268,6 +268,7 @@ int aoa_parse(const char *path, AoaAnim *out_anim)
              * sdk/external/aob_viewer/aob_anim.c. */
             int frame_count = 0, bone_count = 0;
             int have_angl = 0;
+            int alli_off = 0, alli_n = 0;                /* (1722) */
             int hit_eof = 0;
             int apos_yes = 0;   /* (1231) */
             AoaClip *clip = NULL;
@@ -319,6 +320,7 @@ int aoa_parse(const char *path, AoaAnim *out_anim)
                 case TAG_ALLI: {
                     uint16_t n = 0;
                     if (off + 2 <= sz) memcpy(&n, d + off, 2);
+                    if (off + 2 + n <= sz) { alli_off = off + 2; alli_n = n; }   /* (1722) before DATA/ANGL */
                     off += 2 + n;
                     break;
                 }
@@ -344,6 +346,9 @@ int aoa_parse(const char *path, AoaAnim *out_anim)
                             clip->fps = 30; /* not encoded in this format */
                             clip->total_keyframes = bone_count * frame_count;
                             clip->keyframes = calloc((size_t)clip->total_keyframes, sizeof(AoaBoneKeyframe));
+                            if (alli_n > 0 && alli_n == bone_count * frame_count &&
+                                (clip->alli = malloc((size_t)alli_n)) != NULL)
+                                memcpy(clip->alli, d + alli_off, (size_t)alli_n);   /* (1722) */
                             /* Clip name: basename of path without extension,
                              * upper-cased. Enables API[25] to find clips by
                              * name ("STAND", "CROUCH_WALK", etc.). */
@@ -523,6 +528,7 @@ void aoa_clip_free(AoaClip *clip)
     if (clip->keyframes)    free(clip->keyframes);
     if (clip->pos_tracks)   free(clip->pos_tracks);
     if (clip->height_track) free(clip->height_track);
+    free(clip->alli);
     memset(clip, 0, sizeof(*clip));
 }
 

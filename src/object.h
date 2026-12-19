@@ -184,11 +184,14 @@ typedef struct GameObject {
     AoaAnim *anim;                   // loaded AOA animation (or NULL)
     int      anim_clip;              // current clip index within anim
     float    anim_time;              // current animation time (seconds)
+    float    anim_rate;              // (1700) playback factor, 0 = 1.0; set per frame by the enemy gait
     int      anim_playing;           // 1 if actively playing
     uint8_t  anim_once;              // (642) play to the last frame and hold it (death clips)
     uint8_t  anim_frozen;            // (772) obj+0x1e2: FUN_8c0f1d84 holds the frame (enemy_freeze.h)
     uint8_t  depth_always;           // (1318) drawn with ISP depth compare ALWAYS (the race arrow)
     uint8_t  alpa0_set, alpa0;       // (964) obj+0x1a4[0]: Laufzeit-ALPA des ersten Unterobjekts (Minenblinken)
+    uint8_t  row_ovr[16];            // (1606) obj+0x1a4[i] je Objekt (Fahrzeuglampen)
+    uint16_t row_ovr_mask;           // (1606) Bit i = row_ovr[i] gilt
     uint8_t  anim_reverse;           // (959) aiobj+0x128: FUN_8c07eb2c samples frame count-1-f (reset by every clip start)
     uint8_t  hit_off;                // (777) obj+0x1ec->+4 = 0: collider off, shots pass (rat_pool.h)
     char     aoa_path[128];          // path to current animation AOA/AIA
@@ -320,6 +323,7 @@ void      obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx);
 void      obj_append_anim_clip(GameObject *obj, const char *aoa_path);
 void      obj_stop_anim(GameObject *obj);
 int       obj_update_anim(GameObject *obj, float dt);
+int       obj_pose_model_space(GameObject *obj, float t);   /* (1641) Menuevorschau, siehe object.c */
 /* Switch to clip_idx with a smooth blend from the current pose over ANIM_BLEND_DURATION seconds. */
 void      obj_blend_to_clip(GameObject *obj, int clip_idx);
 

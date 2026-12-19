@@ -1,7 +1,15 @@
+#include "shadow_volume.h"
 #include "asb_vm.h"
+#include "video_mode.h"   /* (1542) */
 #include "asb_fire.h"
 #include "music_fade.h"
 #include "obj_tween.h"
+#include "world_sensors.h"
+#include "redfight.h"
+#include "deck_boss.h"
+#include "laser_gate.h"
+#include "ship_puzzle.h"
+#include "safe_puzzle.h"
 #include "enemy_alert.h"
 #include "leila_help.h"
 #include "room_spawn.h"
@@ -14,6 +22,11 @@
 #include "grenade_pool.h"
 #include "decoy_pool.h"
 #include "missile_pool.h"
+#include "greywolf_cannon.h"
+#include "adam2_weapons.h"
+#include "adam3_finale.h"
+#include "adam1_pipes.h"
+void asb_adam_armour_tick(void); void asb_adam_armour_reset(void);
 #include "rigid_body.h"
 #include "agd_loader.h"
 #include "anim_state.h"
@@ -42,6 +55,8 @@
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_gauge.h"
+#include "player_hp.h"
+#include "hero_input.h"
 #include "fmv_player.h"
 #include "hud_radar.h"
 #include "player_control.h"
@@ -845,10 +860,18 @@ void asb_script_run_handler(asb_script_t *s)
             s->stack[s->stack_top++] = result;
             break;
         }
-        case 0x0e: { /* RAND_INT: pop range, pop seed → push random */
-            int32_t range = asb_pop_int(s);
-            asb_pop_int(s); /* seed unused on PC */
-            asb_push_int(s, range > 0 ? rand() % range : 0);
+        case 0x0e: { /* (1588) INT_DIV -- war als RAND_INT falsch gedeutet.
+             * ROM FUN_8c0dc278 @0x8c0dc49c..: erster Pop (oben, b) -> r0,
+             * zweiter (a) -> r1, __divls 0x8c123b38 (FID) = r1 / r0, Ergebnis
+             * per FUN_8c0dc18a zurueck.  Dieselbe Familie wie 0x0a/0x0b MUL,
+             * 0x0c/0x0d SUB, 0x0f FLT_DIV, 0x10 MOD (__modls 0x8c123c94).
+             * HH_VM_0E_OLD=1 = alt (Zufall), HH_VM_0E_TRACE = Werte. */
+            static int old = -1, tr = -1, shown = 0;
+            if (old < 0) { const char *e = getenv("HH_VM_0E_OLD"); old = (e && e[0] == '1'); tr = getenv("HH_VM_0E_TRACE") ? 1 : 0; }
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            int32_t r = old ? (b > 0 ? rand() % b : 0) : (b != 0 ? a / b : 0);
+            if (tr && shown < 40) { shown++; fprintf(stderr, "[vm0e] '%s': %d / %d -> %d\n", s->name ? s->name : "?", a, b, r); }
+            asb_push_int(s, r);
             break;
         }
         case 0x10: { /* MOD_INT */
@@ -1229,7 +1252,8 @@ static void asb_logic_steps_begin(void)
     static int per_frame = -1;
     if (per_frame < 0) { const char *e = getenv("HH_TIMER_PER_FRAME"); per_frame = (e && e[0] && e[0] != '0') ? 1 : 0; }
     if (per_frame) { s_logic_steps = 1; return; }
-    acc += kmyGetDeltaTime() * 30.0f;
+    /* (1542) fps >> 1: 30 ticks a second at 60 Hz, 25 at PAL-50 */
+    acc += kmyGetDeltaTime() * (float)video_tick_rate();
     int steps = (int)acc;
     if (steps > 4) { steps = 4; acc = 0.0f; }
     else acc -= (float)steps;
@@ -2046,9 +2070,9 @@ static void asb_traffic_selftest(void)
         if (traffic_point_in_quad(far_q, p)) inside++; else outside++;
     }
     fprintf(stderr, "[verkehr-test] Ring: angelegt=%d aktiv=%d  "
-                    "nachgesetzt=%d abgeworfen=%d\n",
+                    "nachgesetzt=%d abgeworfen=%d typtausch=%d\n",
             traffic_count(), traffic_active_count(),
-            traffic_spawn_count(), traffic_drop_count());
+            traffic_spawn_count(), traffic_drop_count(), traffic_swap_count());
     fprintf(stderr, "[verkehr-test] aktive Fahrzeuge im FERNEN Trapez: "
                     "%d innen, %d aussen  (aussen muss 0 sein)\n",
             inside, outside);
@@ -2078,7 +2102,7 @@ static void asb_traffic_selftest(void)
             }
             float nx = c[0]/c[3], ny = c[1]/c[3], nz = c[2]/c[3];
             int vis = (nx >= -1 && nx <= 1 && ny >= -1 && ny <= 1 &&
-                       nz >= -1 && nz <= 1);
+                       nz >= (kmyReversedZ() ? 0 : -1) && nz <= 1);   /* (1632) */
             if (vis) on++; else off++;
             fprintf(stderr, "[verkehr-test]   #%d NDC (%.2f, %.2f, %.2f) "
                             "Tiefe %.0f  %s\n",
@@ -2687,6 +2711,7 @@ static void asb_poke_step(asb_manager_t *m)
     }
 }
 
+int g_traffic_ticked_early = 0;   /* (1628) */
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_poke_step(m);
@@ -2714,6 +2739,7 @@ void asb_manager_execute_all(asb_manager_t *m)
     {
         float fdt = kmyGetDeltaTime();
         if (fdt > 1.0f / 15.0f) fdt = 1.0f / 15.0f;
+        if (!g_traffic_ticked_early)   /* (1628) game_main ran it before objman_update_all */
         traffic_tick(fdt);
         seq_tick(fdt);            /* .SEQ-Schrittwechsel, siehe seq_loader.h */
     }
@@ -2766,6 +2792,10 @@ void asb_manager_execute_all(asb_manager_t *m)
         mine_pool_tick(projectile_last_dt());
         grenade_pool_tick(projectile_last_dt());   /* (942) FUN_8c07746c */
         missile_pool_tick(projectile_last_dt());   /* (968) */
+        gw_cannon_tick(projectile_last_dt());      /* (1722) */
+        ad2_tick(projectile_last_dt());            /* (1724) */
+        a1p_tick();                                /* (1726) */
+        asb_adam_armour_tick();
         /* Armed doors advance one frame per script pass -- API[338]/[339] arm
          * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
         for (int st = 0; st < s_logic_steps; st++)   /* (829) rate per DC frame */
@@ -2774,6 +2804,8 @@ void asb_manager_execute_all(asb_manager_t *m)
     }
     ui_marker_sync();                  /* (692) FUN_8c0c36b4: the marker sprites */
     hud_radar_alert_frame();           /* (702) FUN_8c0591ac: alert max once a frame, event 0x16 */
+    if (sim && game_mode_get() == 5 && asb_get_player_slot() >= 0)         /* (1781) */
+        hud_gauge_hero_tick(s_logic_steps, hero_run_factor(), player_hp_armour(), hud_radar_get_alert());
     asb_items_link_level_script();   /* FUN_8c090010 */
     map_hud_refresh();               /* radar/map per-surface reveal */
     map_hud_selftest();
@@ -2800,6 +2832,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * nicht jedes Bild gegen API[607] antritt. */
     if (music_fade_tick(s_logic_steps))
         a64SetMusicVolume(music_fade_volume255());
+    music_alert_tick(s_logic_steps, hud_radar_get_alert());   /* (1764) */
 
     /* (754) Die Bewegungsspuren aus API[216]/[217] -- auf der DC laeuft ihr
      * Takt aus FUN_8c0f1bd8 ueber das globale Objektfeld, also je Bild. */
@@ -2913,6 +2946,12 @@ void asb_manager_clear(asb_manager_t *m)
      * der DC am Objekt und sterben mit ihm; dieser Port fuehrt sie in einem
      * eigenen Pool, der deshalb beim Levelwechsel geleert werden muss. */
     obj_tween_reset();
+    world_sensors_reset();        /* (1739) */
+    redfight_reset();             /* (1740) */
+    ship_puzzle_reset();          /* (1745) */
+    safe_puzzle_reset();          /* (1746) */
+    deck_boss_reset();            /* (1747) */
+    laser_gate_reset();           /* (1748) FUN_8c09290c */
     /* Die Typdatensaetze haengen an den Griffen aus API[49]/API[104], und
      * die werden beim Levelwechsel neu vergeben -- ein Schatten aus dem
      * vorigen Level gehoerte sonst zum falschen Modell. */
@@ -2925,6 +2964,10 @@ void asb_manager_clear(asb_manager_t *m)
     grenade_pool_reset();         /* (942) */
     decoy_pool_reset();           /* (1005) */
     missile_pool_reset();         /* (968) */
+    gw_cannon_reset();            /* (1722) */
+    shadow_desc_clear_all();   /* (1733) the records belong to the objects of the level that ends */
+    player_control_set(1);        /* (1729) a new hero object is born with +3 = 1 */
+    ad2_reset(); a3f_reset(); a1p_reset(); asb_adam_armour_reset();   /* (1724) */
     agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */
     race_clock_reset();           /* (691) */
     race_track_reset();           /* (694) */
@@ -2933,6 +2976,7 @@ void asb_manager_clear(asb_manager_t *m)
     crate_push_reset();           /* (693) the hero's crate, if he held one */
     camera_script_reset();        /* (708) the CAMS cameras of the level */
     agd_item_reset();             /* AGD ITEM runtime table -- API[320] */
+    light_anim_reset();           /* (1750) */
     asb_triggers_reset();         /* FUN_8c114b08 -- API[423]/[425]'s 100 slots */
     ui_text_reset_subtitle_origin(); /* API[254]/[255]'s subtitle box origin */
     map_hud_reset();              /* radar/map instance pool -- API[292]/[293]/[297] */
@@ -2940,6 +2984,7 @@ void asb_manager_clear(asb_manager_t *m)
     hud_gauge_deactivate_boss();  /* FUN_8c094e6c line 84: FUN_8c07d000, record 0 only (623) */
     kmySetFogEnabled(0);          /* FUN_8c071c98: DAT_8c14b428 = 0 -- fog off until API[165] (625) */
     kmyFogVolumesClear();         /* FUN_8c071c98: Volumenpool leer (920) */
+    hud_radar_set_state(0);       /* (1779) FUN_8c094e6c -> FUN_8c0b1378(0); the level script switches it on (API[416]) */
     hud_radar_blips_reset();      /* FUN_8c0b1424 -- API[413]/[414]/[415]/[417]/[422] */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */

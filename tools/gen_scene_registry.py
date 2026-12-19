@@ -34,6 +34,8 @@ Usage:
     python3 tools/gen_scene_registry.py --compare
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import argparse
 import os
 import struct
@@ -45,7 +47,7 @@ STRIDE    = 0x18
 COUNT     = 107          # what HEADHUNTER.ASB's own API[233](0, 106) sweeps
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_ROM = os.path.join(os.path.dirname(ROOT), "dump_v2", "cd1", "1ST_READ.BIN")
+DEFAULT_ROM = hh_data.rom_path()
 DEFAULT_OUT = os.path.join(ROOT, "src", "scene_registry.h")
 
 

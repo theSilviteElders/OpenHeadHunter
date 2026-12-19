@@ -27,9 +27,10 @@
  *   - the visibility gate `_DAT_8c2e1b10 > 0` FADES THE MARKERS OUT, it does
  *     not switch them on: in that branch `runtime` ramps up by 0.05/frame and
  *     drawing stops once it reaches 1.0; in the other branch `runtime` ramps
- *     back down to 0 and the marker keeps drawing. `FUN_8c09e178` reads the
- *     same global as `game_mode() == 5 && gate > 0`, which is the gadget
- *     wheel -- so it is a suppressor, not an enable.
+ *     back down to 0 and the marker keeps drawing. (1714) The gate is the
+ *     hero context's +0xfc, the AIM factor: no markers while Jack aims.
+ *   - (1714) the marker is tested against the world's depth, see
+ *     loat_marker.c.
  *   - the two easing curves are cosine: `FUN_8c082ca0(x) = 0.5*(1-cos(pi*x))`
  *     and `FUN_8c082cce(x) = 1-cos(pi/2*x)` (both via `FUN_8c1243b8`, the
  *     errno-checking `cos` wrapper around `FUN_8c1264d0`).
@@ -58,9 +59,8 @@ void loat_marker_init(void);
 void loat_marker_shutdown(void);
 
 /* The DC's `_DAT_8c2e1b10 > 0` gate. Non-zero fades every marker out over
- * 20 frames and then stops drawing; zero fades them back in. This port has
- * no game-mode system to drive it yet, so it defaults to 0 and this setter
- * is the seam for whoever adds one. */
+ * 20 frames and then stops drawing; zero fades them back in. (1714) Driven by
+ * hero_run_factor(); the setter forces it on top of that. */
 void loat_marker_set_suppressed(int on);
 int  loat_marker_suppressed(void);
 

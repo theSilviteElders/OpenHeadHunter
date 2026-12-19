@@ -50,11 +50,18 @@ int  hero_weapon_shot_sound(const float pos[3]);
 void hero_weapon_tick(struct GameObject *hero, float g);
 /* FUN_8c101f9c on a model, and mark the hero for re-equipping. */
 void hero_weapon_hide_all(struct GameObject *hero);
+/* (1644) FUN_8c101f9c + FUN_8c1022c8 at once (pause-menu hero preview) */
+void hero_weapon_reequip_now(struct GameObject *hero);
+void hero_weapon_possessed(void);   /* (1737) API[241] */
 void hero_weapon_reset(void);
 /* 0x8c152140 + w*0x1c: the inventory item behind weapon row w (-1 for 0) */
 int  hero_weapon_item(int w);
+void hero_weapon_checkpoint(int restore);       /* (1778) the magazines */
 /* (946) the descriptor row (0x8c15225c) behind weapon w, FUN_8c103034 */
 int  hero_weapon_desc_row(int w);
+/* (1711) ctx+0x1c8: the matrix of the weapon's muzzle emitter Wp_*_P
+ * (surface ctx+0x1b8[0]); 0 = the model has none */
+int  hero_weapon_muzzle(const struct GameObject *hero, float m[12]);
 /* (797) THE MAGAZINE, record +0x00 of the surface table (0x8c2e1e3c +
  * w*0x48).  Its size is the low short of the clip row's flags word
  * (0x8c152128 + w*0x1c): -10 Jack's pistol, -16 the upgrade and Wp_Gun,
@@ -119,5 +126,9 @@ void hero_weapon_charge_stop(struct GameObject *hero);
 
 /* surface name of field off (0x04, 0x0c, 0x10, 0x18, 0x1c, 0x20, 0x24) */
 const char *hero_weapon_surface(int w, int off);
+
+/* (1771) FUN_8c1000c8 0x8c100558..0x8c100594: every shot starts the drawn
+ * weapon's emitters -- muzzle (row +0x24) and shell (+0x28). */
+void hero_weapon_shot_fx(int slot, const struct GameObject *hero);
 
 #endif

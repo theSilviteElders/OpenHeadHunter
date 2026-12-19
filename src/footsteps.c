@@ -7,6 +7,8 @@
 #include "asw_loader.h"
 #include "asb_level.h"
 #include "asb_vm.h"
+#include "dc_rng.h"
+#include "aquadome_fight.h"
 #include <math.h>
 #include <strings.h>
 #include <stdio.h>
@@ -20,7 +22,7 @@ static int   s_last_variant = -1;
 
 /* (715) API[378]'s 13-slot material table (0x8c240168, FUN_8c076fc4): the
  * tier a level registers per .ACT material -- 1 = the seven-variant set,
- * 2 = the cheap 5/6 pair, 0 = no bank registered for that material.
+ * 2 = the cheap pair, 0 = no bank registered for that material.
  * Cleared per level by FUN_8c074160 (API[374]). */
 static int   s_tier[16];
 static int   s_tier_set;          /* any API[378] this level? else the archive probe decides */
@@ -45,8 +47,25 @@ static const char *material_name(unsigned material)
     }
 }
 
+/* (1736) FUN_8c0741b8 fills the banks per character (keys 0x1d Jack, 0x1e
+ * Angela, 0x8c0741b8..0x8c075d5a): the cheap pair is 1/2 for concrete and
+ * metal, 5/6 for wood only, and water is always Jack's 1..4.  The port asked
+ * for METAL5/6, which no small set ships: silent steps.  Angela has her own
+ * walk and scuff samples; crouch, jump into water and water steps are Jack's
+ * for both.  HH_STEP_BANK_OLD=1 = alt. */
+static int bank_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_STEP_BANK_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static const char *walker(unsigned material)
+{
+    return (!bank_old() && asb_get_active_character() == 1 && (material & 0xfu) != 5u) ? "Angela" : "Jack";
+}
+
 /* The bank as shipped: the seven-variant set when the level carries it,
- * else the cheap 5/6 pair (docs/formats.md: 68 levels measured). */
+ * else the cheap pair (docs/formats.md: 68 levels measured). */
 static int pick_variant(const char *mat, unsigned material)
 {
     static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
@@ -58,14 +77,34 @@ static int pick_variant(const char *mat, unsigned material)
         have_full = (t == 1);
     } else {
     char probe[128];
-    snprintf(probe, sizeof(probe), "HEADHUNTER\\SAMPLES\\WALKSOUNDS\\JACK\\JACKFOOTSWALK%s1.ADP", mat);
+    snprintf(probe, sizeof(probe), "HEADHUNTER\\SAMPLES\\WALKSOUNDS\\%s\\%sFOOTSWALK%s%d.ADP",
+             walker(material), walker(material), mat, bank_old() ? 1 : 3);   /* 3: the pair has a 1 too */
     for (char *p = probe; *p; p++) *p = (char)((*p >= 'a' && *p <= 'z') ? *p - 32 : *p);
     have_full = game_ahf_find_entry(probe) != 0;
     }
     int v;
-    for (int tries = 0; tries < 4; tries++) {
-        v = have_full ? full[rand() % 7] : 5 + rand() % 2;
-        if (v != s_last_variant) break;      /* FUN_8c0d6228 does not repeat either */
+    if (!bank_old()) {
+        if ((material & 0xfu) == 5u) v = 1 + dc_rand_range(0, 3);
+        else if (have_full)          v = full[dc_rand_range(0, 6)];
+        else                         v = ((material & 0xfu) == 6u ? 5 : 1) + dc_rand_range(0, 1);
+        s_last_variant = v;
+        return v;
+    }
+    /* (1582) FUN_8c0d6228 wuerfelt die Variante GENAU EINMAL mit dem DC-LCG,
+     * FUN_8c0b6cc4(0, Anzahl - 1) @0x8c0d62d8, und hat keine
+     * Wiederholungssperre (roh gelesen bis rts 0x8c0d645e; die Schleife bis 32
+     * davor sucht einen freien KANAL).  Die alte Schleife hier war erfunden
+     * und zog libc-rand(), so dass Schrittklaenge die gemeinsame Zufallsfolge
+     * nicht weiterrueckten wie im ROM.  HH_STEP_RNG_OLD=1 = alt. */
+    static int rng_old = -1;
+    if (rng_old < 0) { const char *e = getenv("HH_STEP_RNG_OLD"); rng_old = (e && e[0] == '1'); }
+    if (!rng_old) {
+        v = have_full ? full[dc_rand_range(0, 6)] : 5 + dc_rand_range(0, 1);
+    } else {
+        for (int tries = 0; tries < 4; tries++) {
+            v = have_full ? full[rand() % 7] : 5 + rand() % 2;
+            if (v != s_last_variant) break;
+        }
     }
     s_last_variant = v;
     return v;
@@ -80,7 +119,7 @@ static void play_step(unsigned material, const float pos[3], float gain)
     int v = pick_variant(mat, mkey);
     if (v == 0) return;
     char name[96];
-    snprintf(name, sizeof(name), "Hero\\JackFootsWalk%s%d", mat, v);
+    snprintf(name, sizeof(name), "Hero\\%sFootsWalk%s%d", walker(mkey), mat, v);
     int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2], 150.0f, 2500.0f, gain, 0, 1);
     static int lg = -1;   /* HH_FOOTSTEP_LOG=1: every step, with its time */
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;
@@ -146,7 +185,8 @@ static void extra_step(unsigned material, const float pos[3])
     } else if (m == 5) {
         snprintf(name, sizeof name, "WalkSounds\\Jack\\JackWater%s", (rand() & 1) ? "CrouchDown" : "StandUp");
     } else {
-        snprintf(name, sizeof name, "WalkSounds\\Jack\\JackFootsSCUFFConcrete%d", 3 + (rand() & 1));
+        snprintf(name, sizeof name, "WalkSounds\\%s\\%sFootsSCUFFConcrete%d", walker(2), walker(2),
+                 (walker(2)[0] == 'A' ? 1 : 3) + (rand() & 1));
     }
     int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2], 0.0f, 1000.0f, 0.1f, 0, 1);
     if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Zusatz %s -> %s\n", name, h >= 0 ? "spielt" : "kein Klang");
@@ -176,6 +216,19 @@ static void water_drops_tick(const GameObject *o)
         if (shown < 3 && getenv("HH_FOOTSTEP_LOG")) { shown++;
             fprintf(stderr, "[steps] Wasser: %s %s\n", k_drops[i], ok ? "laeuft" : "nicht am Modell"); }
     }
+}
+
+void hero_rustle(const GameObject *o, int stand_up, float gain)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_RUSTLE"); on = !(e && e[0] == '0'); }
+    if (!on || !o) return;
+    unsigned m = hero_ground_material(o, 0) & 0xfu;
+    char name[96];
+    snprintf(name, sizeof name, "WalkSounds\\Jack\\Jack%s%s", m == 6 ? "WOOD" : m == 7 ? "METAL" : m == 5 ? "Water" : "Concrete",
+             stand_up ? "StandUp" : "CrouchDown");
+    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1] + 80.0f, o->pos[2], 0.0f, 1000.0f, gain, 0, 1);
+    if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] %s gain %.2f -> %s\n", name, gain, h >= 0 ? "spielt" : "kein Klang");
 }
 
 int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
@@ -248,8 +301,17 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
  * concrete everywhere.  The class branches (aiobj+0x28: 4 Adam1 silent at
  * 0.1, 3 the Gladiator's AQFOOT1..3 from group 0x30) only concern cd2
  * (SXX_AQ_MAIN, SXX_LAB_BOSSROOM) and are not built. */
-void footsteps_tick_enemy(int slot, const GameObject *o)
+void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
 {
+    /* (1691) Klassenzweige 0x8c0fc61e..0x8c0fc64a (Phase 0,1) und
+     * 0x8c0fc7b6/0x8c0fc884 (Phase 0,6): Klasse 4 (Adam 1) bei 0,1 stumm;
+     * Klasse 3 (Gladiator) FUN_8c0d686c(Gruppe 48, FUN_8c0b6cc4(10, 11))
+     * bei 0,1 und (9, 11) bei 0,6 -- AQFOOT1..3, ohne Ort, Lautstaerke 1.0.
+     * Die Gladiatorclips heissen WALK/RUN ohne Typvorsilbe.
+     * HH_ENEMY_STEP_CLASS_OLD=1 = alt (Gladiator ohne Schritte). */
+    static int cls_old = -1;
+    if (cls_old < 0) { const char *e = getenv("HH_ENEMY_STEP_CLASS_OLD"); cls_old = (e && e[0] == '1'); }
+    if (cls_old) behaviour = -1;
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_ENEMY_STEPS"); on = !(e && e[0] == '0'); }
     static float last_p[ENEMY_STEP_SLOTS]; static int last_clip[ENEMY_STEP_SLOTS], init = 0;
@@ -271,7 +333,8 @@ void footsteps_tick_enemy(int slot, const GameObject *o)
     }
     /* enemy gait clips carry their type prefix: FODDER_WALK, .._WALK_WEAPON,
      * .._RUN (the port picks them so, asb_api.c's enemy animation) */
-    if (!(strstr(c->name, "_WALK") || strstr(c->name, "_RUN") || strstr(c->name, "_STRAFE")) ||
+    int glad_gait = behaviour == 3 && (strncmp(c->name, "WALK", 4) == 0 || strncmp(c->name, "RUN", 3) == 0);
+    if (!(glad_gait || strstr(c->name, "_WALK") || strstr(c->name, "_RUN") || strstr(c->name, "_STRAFE")) ||
         c->frame_count < 2 || c->fps <= 0) {
         last_p[slot] = -1.0f; return;
     }
@@ -281,19 +344,35 @@ void footsteps_tick_enemy(int slot, const GameObject *o)
     if (o->anim_clip != last_clip[slot] || last_p[slot] < 0.0f) {
         last_clip[slot] = o->anim_clip; last_p[slot] = p; return;
     }
-    float lp = last_p[slot]; int step = 0;
+    float lp = last_p[slot]; int step = 0, which = -1;
     static const float k_at[2] = { 0.1f, 0.6f };
     for (int i = 0; i < 2; i++) {
         float t = k_at[i];
-        if (p >= lp ? (lp < t && t <= p) : (t > lp || t <= p)) step = 1;
+        if (p >= lp ? (lp < t && t <= p) : (t > lp || t <= p)) { step = 1; which = i; }
     }
     last_p[slot] = p;
     if (!step) return;
+    if (behaviour == 4 && which == 0) return;                /* Adam 1: 0x8c0fc61e */
+    if (behaviour == 3) {                                    /* Gladiator */
+        aquadome_snd(which == 0 ? dc_rand_range(10, 11) : dc_rand_range(9, 11));
+        return;
+    }
     float gain = (1.0f / (n - 1.0f)) * (30.0f * 120.0f / 212.5f) * 0.5f;
     if (gain > 1.0f) gain = 1.0f;
     static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
     char name[96];
-    snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rand() % 7]);
+    /* (1582) FUN_8c0d5640(emitter, group, vol) wuerfelt die Variante mit dem
+     * DC-LCG, FUN_8c0b6cc4(0, Anzahl - 1) @0x8c0d568c, sofern die Sperrliste
+     * FUN_8c0d1cc8 (Tabelle 0x8c296280/0x8c297280) den Emitter nicht fuehrt.
+     * HH_STEP_RNG_OLD=1 = alt (libc rand). */
+    static int rng_old = -1;
+    if (rng_old < 0) { const char *e = getenv("HH_STEP_RNG_OLD"); rng_old = (e && e[0] == '1'); }
+    if (bank_old()) snprintf(name, sizeof(name), "Hero\\JackFootsWalkConcrete%d", full[rng_old ? rand() % 7 : dc_rand_range(0, 6)]);
+    else {          /* (1736) the enemies read the hero's own concrete bank S[0x8c2400b8] (0x8c0fc748) */
+        int v = pick_variant("Concrete", 2);
+        if (v == 0) return;
+        snprintf(name, sizeof(name), "Hero\\%sFootsWalkConcrete%d", walker(2), v);
+    }
     int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 150.0f, 1200.0f, gain, 0, 1);
     static int lg = -1;
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;

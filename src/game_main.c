@@ -1,5 +1,8 @@
 #include "hero_roll.h"
 #include "hero_crouch.h"
+#include "asb_fire.h"
+#include "end_credits.h"
+#include "inventory.h"
 #include "hit_record.h"
 #include "game.h"
 #include "map_hud.h"
@@ -8,21 +11,43 @@
 #include "hero_stairs.h"
 #include "crate_push.h"
 #include "bike.h"
+#include "traffic.h"
 #include "game_mode.h"
 #include "camera_script.h"
 #include "tracer.h"
 #include "skidmark.h"
 #include "race_track.h"
+#include "hero_input.h"
 #include "hero_target.h"
 #include "hero_weapon.h"
 #include "hero_aim_pose.h"
+#include "hero_wall.h"
 
 /* (792) ctx+0x290 != 0 -> ctx+0x240, the yaw to the locked object
  * (hero_turn.h); hero_target.c keeps the lock */
 
+/* (1715) 0x8c106f10..0x8c106f24 is the only way into the turn block
+ * (0x8c107064), and it needs ctx+0x328 == 0: with wall contact he never
+ * turns to the target, he keeps his back to the wall.
+ * HH_WALL_LOCK_TURN_OLD=1 = old: the trigger turned him to the wall. */
+static int hero_wall_holds_yaw(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WALL_LOCK_TURN_OLD"); old = (e && e[0] == '1'); }
+    return !old && hero_wall_contact() > 0.0f;
+}
+
 static float lock_yaw;
 static int hero_lock_yaw(const GameObject *pl, float *out)
 {
+    /* (1704) 0x8c1071a8: only with S[0x74] -- the gun up (ctx+0xfc > 0.1,
+     * 0x8c10376a) and X not held (0x8c103818).  A wall end gives a target
+     * WITHOUT aiming; he must stay with his back to the wall then.
+     * HH_LOCK_TURN_OLD=1 = any target turns him. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LOCK_TURN_OLD"); old = (e && e[0] == '1'); }
+    if (!old && (!(hero_run_factor() > 0.1f) || hero_target_x_held())) return 0;
+    if (hero_wall_holds_yaw()) return 0;
     int o = hero_target_locked();
     ObjectManager *mgr = objman_get_global();
     GameObject *t = (mgr && o >= 0 && o < mgr->count) ? mgr->slots[o] : NULL;
@@ -39,6 +64,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "hero_turn.h"
 #include "hero_wall.h"
 #include "hero_action.h"
+#include "adam3_finale.h"
 #include "hero_stealth.h"
 #include "obj_use.h"
 #include "hero_trace.h"
@@ -77,8 +103,10 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "audio64.h"
 #include "positional_audio.h"
 #include "asb_vm.h"
+#include "aquadome_fight.h"
 #include "asb_level.h"
 #include "spider_pool.h"
+#include "spider_view.h"
 #include "searchlight.h"
 #include "glow_pool.h"
 #include "decal.h"
@@ -314,6 +342,17 @@ static void ensure_ahf_catalog(void)
     printf("[ahf] catalog: %d archives (%d seeded, %d discovered)\n",
            n, (int)(sizeof(g_ahf_seed) / sizeof(g_ahf_seed[0])),
            n - (int)(sizeof(g_ahf_seed) / sizeof(g_ahf_seed[0])));
+}
+
+/* (1796) is there an archive for this level name ("S27_HQ_1")? */
+int game_level_exists(const char *name)
+{
+    size_t dl = strlen(name);
+    for (int i = 0; i < g_ahf_count; i++) {
+        const char *n = g_ahf_list[i];
+        if (strncasecmp(n, name, dl) == 0 && (n[dl] == 0 || strcasecmp(n + dl, ".AHF") == 0)) return 1;
+    }
+    return 0;
 }
 
 // Render modes
@@ -1464,7 +1503,7 @@ static void level_chase_camera(GameObject *player, float dt)
 
     /* The lagged target, DC style: per 60 Hz frame 5 % of the way. */
     static float tgt[3]; static int tgt_valid = 0;
-    float want_t[3] = { player->pos[0], player->pos[1] + CHASE_TARGET_Y, player->pos[2] };
+    float want_t[3] = { player->pos[0], player->pos[1] + CHASE_TARGET_Y - 80.0f + hero_crouch_head_height(), player->pos[2] };   /* (1718) ctx+0x60 */
     if (!tgt_valid || getenv("HH_CAM_NO_LAG")) {
         tgt[0] = want_t[0]; tgt[1] = want_t[1]; tgt[2] = want_t[2]; tgt_valid = 1;
     } else {
@@ -2056,6 +2095,7 @@ static void searchlight_tick_all(const float hero[3])
          * kann dieser Port ihn noch nicht; der Eintrag steht trotzdem,
          * damit die Werte messbar sind. */
         searchlight_build_glow(i);
+        searchlight_place_fx(i);                 /* (1760) */
     }
 }
 
@@ -2073,11 +2113,13 @@ static void searchlight_hide_surfaces(int obj)
 
 
 static void level_scene_shutdown(void);
+static void level_send_shutdown_event(void);
 
 static Uint32 g_level_init_t0;   /* (775) how long a level load keeps the screen black */
 static int level_scene_init(void)
 {
     g_level_init_t0 = SDL_GetTicks();
+    asb_entry_transform_clear();        /* (1790) */
     fprintf(stderr, "[level_scene] init\n");
     kmySetWindowTitle("Headhunter PC [Level Browser]");
     player_death_init();        /* (667) overlay hook, once */
@@ -2217,13 +2259,15 @@ static int level_scene_init(void)
      * .AGD des Levels, dessen Datei hier liegt -- also wird der Pfad von
      * hier gereicht. Ohne Treffer bleibt der Vorrat ohne Pfad, und der
      * Index ist dann -1. */
-    spider_pool_set_ground_fn(asb_ground_height);
+    spider_pool_set_ground_fn(getenv("HH_SPIDER_GROUND_OLD") ? asb_spider_ground_old : asb_ground_height_dc);
     {   /* (1268) 0x8c0b56d6/0x8c0b57f2: FUN_8c0476e0(_dec, ...) with rec+0x28 =
          * 0x400 -- the enemy sight line.  HH_SPIDER_ROM=0 = the old _col test. */
         const char *e = getenv("HH_SPIDER_ROM");
         spider_pool_set_los_fn((e && e[0] == '0') ? asb_line_of_sight : asb_enemy_sight_line);
     }
     spider_pool_set_killed_fn(asb_spider_killed);
+    spider_pool_set_event_fn(asb_spider_event);     /* (1783) */
+    spider_pool_set_hit_fn(asb_spider_hit);
     searchlight_set_hide_fn(searchlight_hide_surfaces);
     searchlight_set_ray_fn(searchlight_ray);
     searchlight_set_caught_fn(searchlight_caught);
@@ -2366,6 +2410,26 @@ static int level_scene_update(float dt)
      * in modes 0/18/23/29 (0x8c0f1dfc): during a cutscene (0x17, (808)) Jack
      * neither moves nor fires, while the world keeps running. */
     int hero_sim = sim && game_mode_runs_hero(game_mode_get());
+    {   /* (1783) mode 29: the pad steers the spider, Jack stands */
+        float st = g_input.gp_left_x;
+        if (g_input.keys[SDL_SCANCODE_A] || g_input.keys[SDL_SCANCODE_LEFT])  st = -1.0f;
+        if (g_input.keys[SDL_SCANCODE_D] || g_input.keys[SDL_SCANCODE_RIGHT]) st =  1.0f;
+        int a = g_input.keys[SDL_SCANCODE_E] || g_input.keys[SDL_SCANCODE_RETURN] ||
+                (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+        {   /* HH_SPIDER_PAD="<f>:<steer>,..." with steer 9 = A on that frame */
+            static const char *e = NULL; static int init = 0; static float held = 0.0f;
+            if (!init) { init = 1; e = getenv("HH_SPIDER_PAD"); }
+            for (const char *p = e; p && *p; ) {
+                int f = 0; float v = 0.0f, pressed = 0.0f;
+                if (sscanf(p, "%d:%f", &f, &v) == 2 && f == (int)kmyGetFrameCount()) { if (v == 9.0f) pressed = 1.0f; else held = v; }
+                if (pressed > 0.0f) a = 1;
+                p = strchr(p, ','); if (p) p++;
+            }
+            if (e) st = held;
+        }
+        if (sim) spider_view_input(st, a != 0);
+        if (spider_view_active()) hero_sim = 0;
+    }
     /* (707) objman_update_all() used to be called HERE as well as after
      * the movement block below -- every clip advanced 2/60 s per 60-Hz
      * frame, i.e. 60 clip frames a second against the DC's 30 (one tick
@@ -2411,7 +2475,9 @@ static int level_scene_update(float dt)
         {   /* (1415) HH_FIRE_MASH=N: Feuertaste N Bilder an, N aus (Dauerhaemmern) */
             static int fm = -1, mf = 0;
             if (fm < 0) { const char *me = getenv("HH_FIRE_MASH"); fm = me ? atoi(me) : 0; }
-            if (fm > 0) { fire_now = ((mf++ / fm) & 1) == 0; if (hero_weapon_magazine() <= 0) hero_weapon_refill_all(); }
+            static int nr = -1;   /* (1540) HH_FIRE_MASH_NOREFILL=1: das leere Magazin stehen lassen */
+            if (nr < 0) { const char *ne = getenv("HH_FIRE_MASH_NOREFILL"); nr = (ne && ne[0] == '1'); }
+            if (fm > 0) { fire_now = ((mf++ / fm) & 1) == 0; if (!nr && hero_weapon_magazine() <= 0) hero_weapon_refill_all(); }
         }
         if (hero_sim) {   /* (809) aim, fire, weapon, armour: all hero tick */
             hero_weapon_note_fire_held(fire_now && !player_death_active());     /* (804) */
@@ -2713,6 +2779,13 @@ static int level_scene_update(float dt)
                         if (e && sscanf(e, "%d:%399[^\n]", &at, path) != 2) at = -1; }
         if (at >= 0 && (int)kmyGetFrameCount() == at) { kmySaveScreenshot(path); fprintf(stderr, "[shot] Bild %d -> %s\n", at, path); }
     }
+    {   /* HH_SHOT_SERIES="<start>:<n>:<prefix>": n Bilder hintereinander (Flackern) */
+        static int st = -2, n = 0; static char pre[380];
+        if (st == -2) { const char *e = getenv("HH_SHOT_SERIES"); st = -1;
+                        if (e && sscanf(e, "%d:%d:%379[^\n]", &st, &n, pre) != 3) st = -1; }
+        int f = (int)kmyGetFrameCount();
+        if (st >= 0 && f >= st && f < st + n) { char p2[400]; snprintf(p2, sizeof p2, "%s%03d.ppm", pre, f - st); kmySaveScreenshot(p2); }
+    }
     if (g_save_screenshot_flag) {
         g_save_screenshot_flag = 0;
         /* Fixed name so scripted captures stay predictable; the directory
@@ -2908,6 +2981,10 @@ static int level_scene_update(float dt)
             if (hero_sim && !player_death_active() && hero_action_tick(player, dt)) {
                 moving = 0; dx = dz = 0.0f; crate_owned = 1;
             }
+            if (hero_sim && a3f_hero_tick(player, dt)) {    /* (1725) Adam's gun */
+                obj_use_tick(NULL);                         /* no target, no hint */
+                moving = 0; dx = dz = 0.0f; crate_owned = 1;
+            }
             /* (658) Footsteps by distance walked, on the material under him. */
             {
                 float mag0 = sqrtf(dx*dx + dz*dz);
@@ -2972,8 +3049,8 @@ static int level_scene_update(float dt)
                 if (edge_on && ((side > 0.0f && ws == -1) || (side < 0.0f && ws == 1))) {
                     static const char *const k_wall_poses[4] = { "STANDWALLLEFT", "STANDWALLRIGHT",
                                                                  "CROUCHSTANDWALLLEFT", "CROUCHSTANDWALLRIGHT" };
-                    static int loaded = 0;
-                    if (!loaded) { loaded = 1;
+                    static const void *loaded = NULL;   /* (1736) je Figur, nicht je Programmlauf */
+                    if (loaded != (const void *)player->anim) { loaded = player->anim;
                         fprintf(stderr, "[hero_wall] Wandposen aus HERO: %d von 4\n", hero_poses_from_hero(player, k_wall_poses, 4)); }
                     edge = k_wall_poses[(ws == -1 ? 0 : 1) + (cr ? 2 : 0)];
                 }
@@ -2984,7 +3061,15 @@ static int level_scene_update(float dt)
                     side = 0.0f;
                 }
                 else if (side != 0.0f) wall_clip = cr ? "CROUCH_WALL" : (side > 0.0f ? "STRAFE_LEFT_WALL" : "STRAFE_RIGHT_WALL");
-                else              wall_clip = cr ? "CROUCH_STAND_WALL" : NULL;
+                else {
+                    /* (1738) FUN_8c10c266, 0x8c10c420..0x8c10c492: standing, the
+                     * clip table's [2] STAND_WALL lies over [0] STAND with
+                     * weight ctx+0x328 (the wall contact) -- the port kept the
+                     * plain STAND.  HH_STAND_WALL_OLD=1 = alt. */
+                    static int sw_old = -1;
+                    if (sw_old < 0) { const char *e = getenv("HH_STAND_WALL_OLD"); sw_old = (e && e[0] == '1'); }
+                    wall_clip = cr ? "CROUCH_STAND_WALL" : sw_old ? NULL : "STAND_WALL";
+                }
                 moving = (side != 0.0f);
                 dx = dz = 0.0f;
             } else
@@ -3160,7 +3245,9 @@ static int level_scene_update(float dt)
                 if (!moving && (bto || !bike_active()))
                     player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f,
                                                     hero_lock_yaw(player, &lock_yaw), lock_yaw,
-                                                    hero_run_factor(), dt * 30.0f);
+                                                    /* (1715) 0x8c10703a: on the wall the target IS his
+                                                     * yaw; run > 0.1 would keep the old stick direction */
+                                                    hero_wall_holds_yaw() ? 0.0f : hero_run_factor(), dt * 30.0f);
                 /* (718) the steer value now exists: it leans the head into
                  * the turn (ctx+0xe0 / ctx+0xe8 on the DC) */
                 float steer = hero_turn_steer();
@@ -3181,6 +3268,7 @@ static int level_scene_update(float dt)
                          (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A));
                 /* (722) the hit reaction gives the walk clip back when it is over */
                 hero_hit_tick(player, dt);
+                asb_world_sensors_tick(player);      /* (1739) FUN_8c03fb08, FUN_8c0988c0 */
                 int r = player_death_tick(player, dt, nav != prev_nav ? nav : 0, ok && !prev_ok);
                 prev_nav = nav; prev_ok = ok;
                 if (r == PLAYER_DEATH_CONTINUE || r == PLAYER_DEATH_EXIT) {
@@ -3189,7 +3277,9 @@ static int level_scene_update(float dt)
                      * transform, event 7) -- (668).  EXIT = "MainMenu", a
                      * scene this port does not have: logged, and the level
                      * rebuilt instead so the game stays playable. */
-                    if (r == PLAYER_DEATH_CONTINUE && asb_checkpoint_restore()) {
+                    int bomb = r == PLAYER_DEATH_CONTINUE && asb_checkpoint_bomb_continue();   /* (1775) */
+                    if (bomb) player_death_reset();   /* the change is applied at the end of this frame */
+                    if (!bomb && r == PLAYER_DEATH_CONTINUE && asb_checkpoint_restore()) {
                         player_death_revive(player);
                         jack_was_moving = 0;
                         return 1;
@@ -3201,7 +3291,7 @@ static int level_scene_update(float dt)
                          * return: that block sits after the script pass). */
                         asb_request_level_change("MainMenu");
                         player_death_reset();
-                    } else {
+                    } else if (!bomb) {
                         level_scene_shutdown();
                         level_scene_init();
                         player_hp_heal(player_hp_max());
@@ -3384,7 +3474,10 @@ static int level_scene_update(float dt)
                     }
                     prev = now;
                 }
-                if (camera_script_frame(dt, player->pos, eye, rot, &fov_h)) {
+                float sv_yaw;
+                int sv = spider_view_camera(dt, eye, &sv_yaw);      /* (1783) */
+                if (sv) { rot[0] = 0.0f; rot[1] = sv_yaw; rot[2] = 0.0f; fov_h = SPIDER_VIEW_FOV_H; }
+                if (sv || camera_script_frame(dt, player->pos, eye, rot, &fov_h)) {
                     float d[3]; camera_script_forward(rot, d);
                     const float D = 200.0f;
                     g_cam.target[0] = eye[0] + d[0] * D; g_cam.target[1] = eye[1] + d[1] * D; g_cam.target[2] = eye[2] + d[2] * D;
@@ -3392,7 +3485,14 @@ static int level_scene_update(float dt)
                     g_cam.yaw = rot[1] + 3.14159265f;
                     g_cam.pitch = rot[0];
                     if (fov_y_saved < 0.0f) fov_y_saved = g_cam.fov_y;
-                    float fy = 2.0f * atanf(tanf(fov_h * 0.5f) / (g_cam.aspect > 0.0f ? g_cam.aspect : 1.333f));
+                    /* (1706) as in the cutscenes (1699): the angle is for the middle
+                     * 4:3 area, a wider window sees more at the sides.
+                     * HH_CAM_FOV80=1 = old, across the whole width. */
+                    float fa = g_cam.aspect > 0.0f ? g_cam.aspect : 4.0f / 3.0f;
+                    static int fold = -1;
+                    if (fold < 0) { const char *e = getenv("HH_CAM_FOV80"); fold = (e && e[0] == '1'); }
+                    if (!fold && fa > 4.0f / 3.0f) fa = 4.0f / 3.0f;
+                    float fy = 2.0f * atanf(tanf(fov_h * 0.5f) / fa);
                     if (fabsf(fy - g_cam.fov_y) > 0.001f) {
                         g_cam.fov_y = fy; g_cam.target_fov = fy;
                         camera_set_perspective(&g_cam, fy, g_cam.aspect, g_cam.near_clip, g_cam.far_clip);
@@ -3400,7 +3500,7 @@ static int level_scene_update(float dt)
                 } else {
                     camera_script_note_eye(g_cam.pos);       /* the chase eye: a glide starts here */
                 }
-                if (!camera_script_active() && fov_y_saved > 0.0f) {
+                if (!sv && !camera_script_active() && fov_y_saved > 0.0f) {
                     g_cam.fov_y = fov_y_saved; g_cam.target_fov = fov_y_saved;
                     camera_set_perspective(&g_cam, fov_y_saved, g_cam.aspect, g_cam.near_clip, g_cam.far_clip);
                     fov_y_saved = -1.0f;
@@ -3539,7 +3639,42 @@ static int level_scene_update(float dt)
     }
 
 #undef GP_BTN
+    /* (1628) Verkehr VOR der Knotenrechnung: traffic_tick lief in
+     * asb_manager_execute_all, also NACH objman_update_all -- gezeichnet
+     * wurde jedes Verkehrsauto an seiner Lage des VORIGEN Bildes (26..45
+     * Einheiten hinter pos), waehrend Huelle und Motorradkollision die neue
+     * Lage nahmen: der Fahrer prallte gegen einen unsichtbaren Klotz vor
+     * dem Auto.  HH_TRAFFIC_EARLY=0 = alt. */
+    {
+        extern int g_traffic_ticked_early;
+        static int early = -1;
+        if (early < 0) { const char *e = getenv("HH_TRAFFIC_EARLY"); early = !(e && e[0] == '0'); }
+        g_traffic_ticked_early = 0;
+        if (early) {
+            float fdt = kmyGetDeltaTime();
+            if (fdt > 1.0f / 15.0f) fdt = 1.0f / 15.0f;
+            traffic_tick(fdt);
+            g_traffic_ticked_early = 1;
+        }
+    }
     objman_update_all(objman_get_global(), sim ? dt : 0.0f);
+    {   /* (1580) HH_OBJ_POS_EVERY=<n>: Messsonde, alle n Bilder jedes Objekt
+         * mit Lage, Drehung, Animationszeit und Flaggen -- zwei Laeufe
+         * vergleichen, um Nichtdeterminismus einem Objekt zuzuordnen. */
+        static int every = -1;
+        if (every < 0) { const char *e = getenv("HH_OBJ_POS_EVERY"); every = e ? atoi(e) : 0; }
+        unsigned fr = (unsigned)kmyGetFrameCount();
+        if (every > 0 && fr % (unsigned)every == 0) {
+            ObjectManager *om = objman_get_global();
+            for (int i = 0; om && i < MAX_OBJECTS; i++) {
+                GameObject *o = om->slots[i];
+                if (!o) continue;
+                fprintf(stderr, "[objpos] %u %d '%s' f%08x p(%.3f %.3f %.3f) r(%.4f %.4f %.4f) t%.4f c%d b%.4f\n", fr, i, o->name,
+                        (unsigned)o->flags, o->pos[0], o->pos[1], o->pos[2], o->rot[0], o->rot[1], o->rot[2], o->anim_time,
+                        o->anim_clip, o->blend_alpha);
+            }
+        }
+    }
 
     /* Automatic room-trigger detection (API[565] connected to the grid) --
      * classify the camera target against every registered room-trigger
@@ -3583,6 +3718,7 @@ static int level_scene_update(float dt)
          * searchlights and the glow pool FUN_8c095b08 step per DC frame
          * too -- per drawn frame their sweeps, fades and ages ran 2x */
         fake_soldier_set_hero_pos(room_check_pos);
+        asb_spider_ride_test((int)kmyGetFrameCount(), room_check_pos);
         for (int st = 0; st < asb_logic_steps(); st++) {
             video_clock_advance();
             spider_pool_tick(room_check_pos);
@@ -3590,7 +3726,11 @@ static int level_scene_update(float dt)
              * Spinnenzaehler (FUN_8c04d830). Die Heldenposition wird
              * hereingereicht, weil FUN_8c05da66 sie aus 0x8c2e1a64 liest. */
             fake_soldier_tick();
-            searchlight_tick_all(room_check_pos);
+            {   /* 0x8c2e1a64 = ctx+0x50, the hip (1705) */
+                float hip[3] = { room_check_pos[0], room_check_pos[1], room_check_pos[2] };
+                if (have_player) hip[1] += hero_hip_height();
+                searchlight_tick_all(hip);
+            }
             /* FUN_8c095b08; der Scheinwerfer schreibt seinen Platz direkt
              * davor neu, deshalb steht der Takt danach. */
             glow_pool_tick();
@@ -3662,6 +3802,28 @@ static int level_scene_update(float dt)
      * nur `pc`, ausgefuehrt wird erst unten. Wer zuerst verteilt, verliert --
      * beim ersten Versuch stand die Sonde davor, und Ereignis 0 hat den
      * Einsprungpunkt sofort ueberschrieben. */
+    {   /* (1777) HH_HP_SET="<frame>:<value>": the hero's health, once */
+        static int hfr = 0, hdone = 0;
+        const char *hs = getenv("HH_HP_SET");
+        if (hs && !hdone && strchr(hs, ':') && ++hfr >= atoi(hs)) { hdone = 1; float hv = (float)atof(strchr(hs, ':') + 1);
+            if (hv < 0.0f) player_hp_damage(-hv); else player_hp_set(hv); }   /* negative: a hit */
+    }
+    {   /* (1761) HH_LEVEL_CHANGE="<frame>:<name>": API[229] by hand, once */
+        static int done = 0, fr = 0;
+        const char *lc = getenv("HH_LEVEL_CHANGE");
+        if (lc && !done && strchr(lc, ':') && ++fr >= atoi(lc)) {
+            /* (1776) "<frame>:<name>@x,y,z,yaw_deg,camera": with API[234]'s entry */
+            char nm[128]; done = 1;
+            snprintf(nm, sizeof nm, "%s", strchr(lc, ':') + 1);
+            char *at = strchr(nm, '@');
+            if (at) {
+                float p[3] = { 0, 0, 0 }, yw = 0.0f; int cam = 8;
+                *at = 0;
+                if (sscanf(at + 1, "%f,%f,%f,%f,%d", &p[0], &p[1], &p[2], &yw, &cam) >= 4) asb_stage_entry_transform(p, yw, cam);
+            }
+            asb_request_level_change(nm);
+        }
+    }
     /* HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse
      * EINMAL an die Levelskripte, je eines pro Bild in der angegebenen
      * Reihenfolge. Kein erfundener Aufrufort: mehrere Systeme (Scheinwerfer
@@ -3758,6 +3920,7 @@ static int level_scene_update(float dt)
         }
     }
     asb_manager_execute_all(&g_level_scripts);
+    { extern int g_traffic_ticked_early; g_traffic_ticked_early = 0; }   /* (1628) */
 
     /* (646) The level change.  FUN_8c0954b4 runs once per frame from the
      * top-level loop and, with DAT_8c150e64 raised by API[229]/[232]/[234]
@@ -3791,14 +3954,31 @@ static int level_scene_update(float dt)
                 fprintf(stderr, "[level] level change: '%s' -> '%s' (archive %d)%s\n",
                         g_ahf_list[g_current_ahf], dest, idx,
                         r == 2 ? ", with entry transform" : "");
+                asb_disc_end_clear();   /* (1672) FUN_8c0954b4 -> FUN_8c0dc9a8: neue Momentaufnahme */
+                aquadome_fight_reset();   /* (1674) Waffenschaden zurueck, Zustand weg */
+                level_send_shutdown_event();      /* (1761) */
                 level_scene_shutdown();
                 g_current_ahf = idx;
                 level_scene_init();
-                if (r == 2) { asb_set_entry_transform(spos, syaw); asb_checkpoint_save(); }
-                /* A fresh entry: the DC restores the player's stat block
-                 * from the checkpoint it took on the way in (FUN_8c0dc9a8,
-                 * API[58]); the block comes back full. */
-                player_hp_heal(player_hp_max());
+                /* (1776) API[234] keeps DEGREES (FUN_8c026048 multiplies by
+                 * 0x8c0260ac = pi/180); they went in here as radians, so the
+                 * hero faced 117 instead of 90 after every level change.
+                 * HH_ENTRY_YAW_OLD=1 = old. */
+                if (r == 2) {
+                    asb_set_entry_transform(spos, getenv("HH_ENTRY_YAW_OLD") ? syaw : syaw * 0.01745329f);
+                    asb_checkpoint_save();
+                }
+                /* (1777) WITHDRAWN: "a fresh entry comes back full".  The
+                 * level change (FUN_8c0954b4) does not touch 0x8c2e1ab0; only
+                 * Continue (FUN_8c0dcc50) sets it to the maximum.  What heals
+                 * on the way are items and API[267] -- S52_FA calls it with
+                 * 100 at its first entry, pointless if entering healed.  Only
+                 * a dead hero (Game Over -> MainMenu) is filled up, for the
+                 * starts that skip NEWGAME's API[307].
+                 * HH_LEVEL_HEAL_OLD=1 = old. */
+                if (player_hp_get() <= 0.0f || getenv("HH_LEVEL_HEAL_OLD")) player_hp_heal(player_hp_max());
+                if (getenv("HH_HP_TRACE")) fprintf(stderr, "[hp] after the level change: %.2f of %.2f\n",
+                                                   (double)player_hp_get(), (double)player_hp_max());
                 return 1;
             }
         }
@@ -4041,8 +4221,35 @@ static void level_scene_render(void)
     camera_frustum_update();
     camera_frustum_selftest();
     asw_cola_tick();            /* (1357) FUN_8c113f14: COLA-Farbbaenke ueber die Zeit */
+    light_anim_tick();          /* (1750) FUN_8c05617c: LGAN-Lichter */
     objman_render_all(objman_get_global());
     asb_emitters_render();      /* (763) die laufenden Partikelemitter */
+}
+
+/* (1761) Event 0x0d, "shut down, you are being replaced": FUN_8c0954b4 fires
+ * 0x0e at HEADHUNTER.ASB, whose handler (instr 165) passes 0x0d to the level
+ * script it loaded before; that one hands it on to its own child scripts.
+ * 107 scripts clean up there: the licence tests clear (132,255) and the VR
+ * flag (189,1), S05_LAB takes an item back.  The port runs no boot script, so
+ * the level's own script gets it here.  HH_EVENT13=0 = alt (never sent). */
+static void level_send_shutdown_event(void)
+{
+    const char *v = getenv("HH_EVENT13");
+    if (v && v[0] == '0') return;
+    const char *lv = (g_current_ahf >= 0 && g_current_ahf < g_ahf_count) ? g_ahf_list[g_current_ahf] : "";
+    size_t ll = strlen(lv);
+    if (ll > 4 && strcasecmp(lv + ll - 4, ".AHF") == 0) ll -= 4;
+    for (int i = 0; i < g_level_scripts.count; i++) {
+        asb_script_t *sc = g_level_scripts.scripts[i];
+        if (!sc || !sc->name) continue;
+        const char *nb = strrchr(sc->name, '\\');
+        nb = nb ? nb + 1 : sc->name;
+        if (strlen(nb) != ll + 4 || strncasecmp(nb, lv, ll) != 0) continue;
+        int r = asb_script_fire(sc, 0x0d, 0, 0);
+        fprintf(stderr, "[level] event 0x0d an '%s'%s; Flaggen (132,255)=%d (189,1)=%d\n", nb,
+                r ? "" : " (kein Handler)", asb_cond_flag_query(0x84, 0xff), asb_cond_flag_query(0xbd, 1));
+        return;
+    }
 }
 
 static void level_scene_shutdown(void)
@@ -4050,6 +4257,7 @@ static void level_scene_shutdown(void)
     kmySetPostRenderHook(NULL);
     kmySetPreTranslucentHook(NULL);   /* (1449) */
     title_screen_stop();        /* (670) before the objects go */
+    end_credits_close();        /* (1763) */
     vr_menu_stop();             /* (676) */
     licence_test_reset();       /* (677) */
     camera_set_path_hook(NULL);
@@ -4075,6 +4283,48 @@ int game_main_loop_tick(void)
         ensure_ahf_catalog();
         g_current_ahf = g_config.ahf_index;
         if (g_current_ahf < 0 || g_current_ahf >= g_ahf_count) g_current_ahf = 0;
+        /* (1543) The DC's boot: FUN_8c04e7de sets the PAL flag DAT_8c147b40
+         * and, on a PAL console, the 60-Hz flag to 0; then HEADHUNTER.ASB
+         * (instr 161) requests the level "5060hz" before anything else.
+         * 5060HZ.ASB asks API[534] and on NTSC goes straight on to
+         * "MainMenu" -- so here a GAME start (the MAINMENU archive) on a PAL
+         * console goes through 5060HZ first, at 50 Hz until the choice;
+         * NTSC starts the title directly, as before.  Level starts (any
+         * other archive) keep video_hz.  HH_BOOT_5060_OLD=1 = never. */
+        if (g_config.starting_scene == 1 && g_current_ahf < g_ahf_count &&
+            strcasecmp(g_ahf_list[g_current_ahf], "MAINMENU.AHF") == 0) {
+            const char *bo = getenv("HH_BOOT_5060_OLD");
+            const char *pr = getenv("HH_PAL_REGION");
+            int pal = (pr && pr[0]) ? (pr[0] == '1') : g_config.pal_console;
+            if (pal && !(bo && bo[0] == '1')) {
+                for (int i = 0; i < g_ahf_count; i++)
+                    if (strcasecmp(g_ahf_list[i], "5060HZ.AHF") == 0) {
+                        g_current_ahf = i;
+                        video_set_60hz(0);
+                        fprintf(stderr, "[boot] PAL console: 50/60-Hz choice (5060HZ) before the title\n");
+                        break;
+                    }
+            }
+        }
+
+        /* (1695) A level started directly (--ahf-index) never runs
+         * NEWGAME.ASB, so Jack had no pistol ammo item 79 -- and FUN_8c102ef8
+         * refuses a reload when magazine == reserve, i.e. exactly when the
+         * pistol was EMPTY (0 == 0).  The same grants as NEWGAME.ASB
+         * (instr 23..47, also 0x8c072f44): 2, 79 x 1000, 90, Angela's 12.
+         * HH_START_KIT=0 = empty pockets as before. */
+        if (g_config.starting_scene == 1 && g_current_ahf < g_ahf_count &&
+            strcasecmp(g_ahf_list[g_current_ahf], "MAINMENU.AHF") != 0 &&
+            strcasecmp(g_ahf_list[g_current_ahf], "5060HZ.AHF") != 0 && inventory_slot_count() == 0) {
+            const char *sk = getenv("HH_START_KIT");
+            if (!(sk && sk[0] == '0')) {
+                /* (1795) as NEWGAME.ASB does: each character's own bank */
+                inventory_set_character(0); inventory_add(2, 1); inventory_add(79, 1000); inventory_add(90, 1);
+                inventory_set_character(1); inventory_add(12, 1); inventory_add(90, 1);
+                inventory_set_character(asb_get_active_character());
+                fprintf(stderr, "[boot] direct level start: NEWGAME.ASB's equipment granted (pistol, ammo, shades, Wp_Gun)\n");
+            }
+        }
 
         object_system_init();
         scene_manager_init();

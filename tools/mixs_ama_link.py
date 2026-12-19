@@ -28,6 +28,8 @@ liefert je Bild das Gewicht jedes dieser `NUMT` Ziele.
 
 Aufruf:  python3 tools/mixs_ama_link.py [assets-Wurzel]
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import glob
 import os
 import struct
@@ -246,7 +248,7 @@ def rest_position_check(b):
 
 
 def main():
-    root = sys.argv[1] if len(sys.argv) > 1 else "assets"
+    root = sys.argv[1] if len(sys.argv) > 1 else hh_data.assets_root()
     amas = sorted(glob.glob(os.path.join(root, "**", "*.AMA"), recursive=True))
     if not amas:
         print("keine .AMA unter %r" % root)

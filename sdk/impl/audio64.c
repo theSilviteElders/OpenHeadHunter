@@ -1,4 +1,5 @@
 #include "audio64.h"
+#include "vfs.h"
 #include "adpcm.h"
 #include "ahf_manager.h"
 #include <stdio.h>
@@ -42,6 +43,7 @@ typedef struct {
 /* Die Musikquelle -- siehe audio64.h. Getrennt von den 16 Kanaelen, weil sie
  * stereo ist und stroemend geliefert wird. */
 static A64MusicPull  g_music_pull = NULL;
+static A64MusicPull  g_alert_pull = NULL;        /* (1764) */
 static int           g_music_vol = 160;          /* etwas unter den Effekten */
 static unsigned long g_music_frames = 0;
 static int16_t       g_music_buf[BUFFER_SAMPLES * 2];
@@ -79,6 +81,15 @@ static void audio_callback(void *userdata, uint8_t *stream, int len)
                 out[i * 2]     = (int16_t)((int32_t)g_music_buf[i * 2]     * g_music_vol / 255);
                 out[i * 2 + 1] = (int16_t)((int32_t)g_music_buf[i * 2 + 1] * g_music_vol / 255);
             }
+        }
+    }
+
+    if (g_alert_pull && samples > 0) {            /* (1764) */
+        long want = samples > BUFFER_SAMPLES ? BUFFER_SAMPLES : samples;
+        long got = g_alert_pull(g_music_buf, want);
+        for (long i = 0; i < got * 2; i++) {
+            int32_t v = (int32_t)out[i] + g_music_buf[i];
+            out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
         }
     }
 
@@ -200,7 +211,7 @@ int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out
                                  int *out_channels)
 {
     *out_samples = 0;
-    FILE *f = fopen(fs_path, "rb");
+    FILE *f = hh_fopen(fs_path, "rb");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
@@ -243,6 +254,13 @@ int a64FileInit(void)
     fprintf(stderr, "[audio64] Initialized: %d Hz, %d channels, buffer=%d\n",
             g_audio.spec.freq, g_audio.spec.channels, g_audio.spec.samples);
     return 0;
+}
+
+void a64SetAlertSource(A64MusicPull pull)
+{
+    if (g_audio.initialized) SDL_LockAudioDevice(g_audio.dev);
+    g_alert_pull = pull;
+    if (g_audio.initialized) SDL_UnlockAudioDevice(g_audio.dev);
 }
 
 void a64SetMusicSource(A64MusicPull pull)

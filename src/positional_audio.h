@@ -33,7 +33,9 @@ void pos_audio_add_source(const char *wsnd_name,
  *
  * The DC keeps a single 0x5c-byte-stride emitter pool that all six
  * registration APIs allocate into; each returns the slot index, which the
- * script stores and later hands to API[369] (stop) or API[375] (free).
+ * script stores and later hands to API[369] (START) or API[375] (stop).
+ * (1782) Corrected: this used to say "stop" and "free", and registering
+ * used to play at once. See pos_audio_emitter_create()/_play().
  * These three calls are that pool's PC-side equivalent.
  *
  * `world_space` 0 reproduces the DC's non-positional emitter modes (type
@@ -47,12 +49,21 @@ int  pos_audio_emitter_start(const char *wsnd_name,
                              float ref_dist, float max_dist, float gain,
                              int loop, int world_space);
 
-/* API[369]: stop the emitter but leave the slot claimed. */
+/* (1782) API[368]/[371]: register without a sound; API[369] (FUN_8c0d4a32):
+ * start it, nothing while it plays. `layer` is the script's last argument
+ * (rec+0x4a), see pos_audio_set_mode(). */
+int  pos_audio_emitter_create(const char *name, float x, float y, float z,
+                              float ref_dist, float max_dist, float gain,
+                              int loop, int world_space, int layer);
+void pos_audio_emitter_play(int handle);
+void pos_audio_emitter_set_layer(int handle, int layer);
+
+/* API[375] (FUN_8c0d4b9c): stop the emitter but leave the slot claimed. */
 void pos_audio_emitter_stop(int handle);
 /* (777) FUN_8c0d4bdc: 1 while the emitter's source is still playing. */
 int  pos_audio_emitter_playing(int handle);
 
-/* API[375]: stop and release the slot for reuse. */
+/* Stop and release the slot for reuse (the port's own emitters only). */
 void pos_audio_emitter_free(int handle);
 /* (1348) FUN_8c0d7918(4/0): hold every playing source but `keep` while the pause menu is open. */
 void pos_audio_menu_pause(int on, int keep);   /* = pos_audio_set_mode(on ? 4 : 0) */

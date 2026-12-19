@@ -51,6 +51,7 @@
 struct GameObject;
 
 void rat_pool_reset(void);
+int  rat_pool_revive_all(void);        /* (1778) FUN_8c0b7da4 */
 /* API[499]: the capacity. */
 void rat_pool_init(int count);
 /* API[500], per rat, after the object exists: placed at (x, ground+5, z),

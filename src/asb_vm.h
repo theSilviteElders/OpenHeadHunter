@@ -187,6 +187,7 @@ void          asb_enemy_post_all(uint32_t bits);
  * and from API[58]; restore = the Game Over screen's "Continue" */
 void          asb_checkpoint_save(void);
 void          asb_checkpoint_refresh_on_start(void);   /* (1520) */
+int           asb_checkpoint_bomb_continue(void);                /* (1775) 1 = level change to S52_FA staged */
 int           asb_checkpoint_restore(void);      /* 0 = nothing saved */   /* (667) FUN_8c05cb68: one message to every enemy */
 int           asb_camera_query_segment(const float a[3], const float b[3], ActHit *out);   /* (656) the _cam layer */
 int           asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1257) _dec, ROM walk */
@@ -258,5 +259,6 @@ void          asb_manager_clear(asb_manager_t *m);
 /* (1101) per-bone hook for object.c: an enemy's reload layer (slots 0..14) */
 struct GameObject;
 void asb_enemy_pose_bone(const struct GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw);
+float asb_enemy_gait_hip(const struct GameObject *obj, float h);   /* (1700) hip height of the mixed gait */
 
 #endif /* HH_ASB_VM_H */

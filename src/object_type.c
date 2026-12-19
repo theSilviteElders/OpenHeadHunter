@@ -424,7 +424,7 @@ static void ground_shadow_draw(void)
     /* Ein flaches Viereck auf Bodenhoehe liegt regelmaessig genau IM Boden.
      * Der Versatz haelt es davor, ohne die Hoehe zu faelschen. */
     glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-2.0f, -2.0f);
+    kmyPolygonOffset(-2.0f, -2.0f);
 
     glBegin(GL_QUADS);
     for (int i = 0; i < mgr->count; i++) {

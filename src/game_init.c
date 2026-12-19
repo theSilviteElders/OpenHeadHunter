@@ -1,4 +1,5 @@
 #include "game.h"
+#include "video_mode.h"   /* (1542) */
 #include "asb_vm.h"
 #include "kamui2.h"
 #include "config.h"
@@ -11,6 +12,7 @@
 #include "sg_mwa.h"
 #include "ahf_manager.h"
 #include "memory.h"
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -128,6 +130,8 @@ void game_init(void)
     config_load(config_path());
     config_apply_args();
     paths_init();
+    /* (1542) the 50/60-Hz choice: DAT_8c149f5c before anything reads it */
+    video_set_60hz(g_config.video_hz != 50);
 
     /* FUN_8c032584 -- die zehn festen Kameras, ohne die dieser Port jede
      * Anforderung von Slot 0 oder 8 absagt (todo.md 543). */
@@ -143,6 +147,24 @@ void game_init(void)
     // writes into the data set itself.
     if (g_config.check_assets)
         paths_check();
+
+    /* (1669) Ohne Spieldaten lief der Port stumm weiter: 26 Zeilen
+     * "Cannot find AHF file" und ein leeres Fenster, ohne Hinweis, was zu
+     * tun ist.  HEADHUNTER.AHF braucht jedes Level; fehlt es, abbrechen. */
+    {
+        ahf_archive_t *probe = game_ahf_open_file("AHFDATA_HEADHUNTER.AHF");
+        if (!probe) {
+            fprintf(stderr,
+                "\n[headhunter] Keine Spieldaten gefunden (HEADHUNTER.AHF fehlt).\n"
+                "  Einmalig installieren, aus den Disc-Abbildern beider Discs:\n"
+                "    ./headhunter --install \"Disc 1.gdi\" \"Disc 2.gdi\"   (auch .cue, .chd oder entpackte Ordner)\n"
+                "  Das legt install/ neben dem Programm an.  Ein anderer Ort:\n"
+                "    install_dir= in headhunter.cfg oder --install-dir <ordner>\n"
+                "  Gesuchte Pfade zeigt: ./headhunter --print-config\n\n");
+            exit(1);
+        }
+        ahf_close(probe);
+    }
 
     // Apply config before driver init so window opens at the right size
     kmySetInitialWindowSize(g_config.window_width, g_config.window_height);

@@ -1,6 +1,7 @@
 /* avt_loader.c -- siehe avt_loader.h fuer Herkunft und Messung. */
 
 #include "avt_loader.h"
+#include "vfs.h"
 #include "ahf_manager.h"
 #include "paths.h"
 
@@ -146,7 +147,7 @@ static unsigned char *slurp(const char *rel, int *size_out)
         char full[512];
         FILE *fp;
         snprintf(full, sizeof(full), "%s/%s", paths_asset_root(r), rel);
-        fp = fopen(full, "rb");
+        fp = hh_fopen(full, "rb");
         if (!fp) continue;
         fseek(fp, 0, SEEK_END);
         long n = ftell(fp);

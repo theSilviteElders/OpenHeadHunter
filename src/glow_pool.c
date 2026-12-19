@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <math.h>
 
@@ -87,6 +88,39 @@ int glow_pool_add(int obj, int lightmap, float radius, float uv_scale,
     return -1;
 }
 
+#define GLOW_FIXED (-2)        /* a place, not an object */
+int glow_pool_add_at(const float pos[3], int lightmap, float radius, float uv_scale,
+                     int life, float value, float rate, float accel)
+{
+    int i = pos ? glow_pool_add(GLOW_FIXED, lightmap, radius, uv_scale, life, value, rate, accel) : -1;
+    if (i >= 0) memcpy(g_slot[i].pos, pos, sizeof g_slot[i].pos);
+    return i;
+}
+
+int glow_pool_keep(int obj, int lightmap, float radius, float uv_scale, float value)
+{
+    for (int i = 0; i < GLOW_POOL_MAX; i++) {
+        GlowSlot *s = &g_slot[i];
+        if (!s->active || s->obj != obj || s->life != 1 || s->radius != radius) continue;
+        s->age = 0; s->value = value; s->lightmap = lightmap;
+        return i;
+    }
+    return glow_pool_add(obj, lightmap, radius, uv_scale, 1, value, 0.0f, 0.0f);
+}
+
+int glow_lightmap_named(const char *name)
+{
+    for (int i = 0; name && i < g_lightmap_count; i++)
+        if (strcasecmp(g_lightmap[i].name, name) == 0) return i;
+    return name && g_lightmap_count < GLOW_LIGHTMAP_MAX ? glow_lightmap_load(name) : -1;
+}
+
+void glow_muzzle(const float pos[3], float peak, int life)
+{
+    int map = glow_lightmap_named("LightMap");
+    if (map >= 0) glow_pool_add_at(pos, map, 300.0f, 0.002f, life, 40.0f * peak, -5.0f * peak, peak / 6.0f);
+}
+
 int glow_pool_add_seconds(int obj, int lightmap, float radius, float uv_scale,
                           float life_seconds, float value, float rate,
                           float accel)
@@ -110,9 +144,9 @@ void glow_pool_tick(void)
         if (!s->active) continue;
         if (s->age >= s->life) { s->active = 0; continue; }   /* VOR der Rechnung */
 
-        if (s->obj >= 0) {
+        if (s->obj >= 0 || s->obj == GLOW_FIXED) {
             float p[3];
-            if (g_pos_fn && g_pos_fn(s->obj, p)) {
+            if (s->obj >= 0 && g_pos_fn && g_pos_fn(s->obj, p)) {
                 s->pos[0] = p[0]; s->pos[1] = p[1]; s->pos[2] = p[2];
             }
             s->value += s->rate;

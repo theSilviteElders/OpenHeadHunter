@@ -104,6 +104,15 @@ int  seq_play_at(const SeqSound *s, float x, float y, float z,
  * Aufrufer nicht selbst unterscheiden muss. */
 void seq_stop(int handle);
 
+/* (1782) Anlegen ohne Ton (API[370]/[372]), starten (API[369]), Lautstaerke
+ * (API[379]). */
+int  seq_create(const SeqSound *s, float x, float y, float z,
+                float ref_dist, float max_dist, float gain,
+                int loop, int world, int layer);
+void seq_play(int handle);
+int  seq_get_volume(int handle, float *a, float *b);
+void seq_set_volume(int handle, int mode, float value);
+
 /* Eine laufende Sequenz an ein Objekt haengen. Auf der DC ist eine laufende
  * Sequenz KEIN eigener Satz: sie haengt als Zeiger auf +0x4c IM Emittersatz
  * (dort liest FUN_8c0d3798s Bildtakt sie), also gilt der Besitzerzeiger auf

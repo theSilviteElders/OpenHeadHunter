@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "enemy_freeze.h"
 #include "obj_tween.h"
 #include "object.h"
 
@@ -13,6 +14,7 @@ typedef struct {
     float d[3];       /* knoten+0x10 */
     int   delay;      /* knoten+0x08 */
     int   frames;     /* knoten+0x04 */
+    int   work;       /* knoten+0x0c, nur Art 2: Bilder bis zum naechsten Umschalten */
     int   started;    /* nur fuer die Spur -- im ROM gibt es das nicht */
     int   applied;    /* dito: wie oft schon angewandt, fuer die Messung */
     /* Womit die Spur das Feld zuletzt verlassen hat, und wie oft sie es beim
@@ -69,7 +71,7 @@ static const char *kind_name(int kind)
 int obj_tween_add(int kind, int obj_handle,
                   float x, float y, float z, int delay, int frames)
 {
-    if (kind != OBJ_TWEEN_ROTATE && kind != OBJ_TWEEN_MOVE) return 0;
+    if (kind != OBJ_TWEEN_ROTATE && kind != OBJ_TWEEN_MOVE && kind != OBJ_TWEEN_BLINK) return 0;
     /* Die DC laesst `frames == 0` durchlaufen: FUN_8c0e683c zaehlt auf -1
      * herunter, und der Kehrer FUN_8c0e692e prueft auf GENAU 0, also wird so
      * ein Knoten nie entfernt. Keine der 33 Aufrufstellen tut das (die
@@ -94,6 +96,7 @@ int obj_tween_add(int kind, int obj_handle,
         g_tw[i].delay  = delay;
         g_tw[i].frames = frames;
         g_tw[i].started = 0;
+        g_tw[i].work    = 2;          /* (1573) FUN_8c0e67e8: knoten[3] = 2 */
         if (obj_tween_tracing())
             fprintf(stderr, "[tween] %s Objekt %d um (%.4f, %.4f, %.4f) je Bild, "
                             "%d Bilder nach %d Bildern Wartezeit\n",
@@ -194,6 +197,17 @@ int obj_tween_tick(int steps)
             /* FUN_8c0e683c, Reihenfolge wie im ROM: erst die Verzoegerung,
              * dann anwenden, dann die Bilderzahl herunter. Der Kehrer
              * FUN_8c0e692e entfernt danach, was auf null steht. */
+            /* (1716) The delay of a death blink stands for the Fall_Down
+             * subgoal before it, which runs in the enemy tick FUN_8c0582f4.
+             * That tick skips an enemy a cutscene holds (FUN_8c04ad62 clears
+             * his word +0), so he finishes dying after the scene.  A blink
+             * already running is its own node and goes on.
+             * HH_DIE_SCENE_OLD=1 = old: he vanished in mid-scene. */
+            if (t->delay > 0 && t->kind == OBJ_TWEEN_BLINK && enemy_scene_held(t->handle)) {
+                static int old = -1;
+                if (old < 0) { const char *e = getenv("HH_DIE_SCENE_OLD"); old = (e && e[0] == '1'); }
+                if (!old) continue;
+            }
             if (t->delay > 0) { t->delay--; continue; }
             if (!t->started) {
                 t->started = 1;
@@ -202,7 +216,17 @@ int obj_tween_tick(int steps)
                             kind_name(t->kind), t->handle,
                             o ? "" : " (Objekt fehlt -- laeuft leer)");
             }
-            if (o) {
+            if (o && t->kind == OBJ_TWEEN_BLINK) {
+                /* (1573) FUN_8c0e683c Art 2: alle drei Bilder objekt+3
+                 * umschalten (16 Mal in 50 Bildern, Ende unsichtbar). Den
+                 * Anfangswert 0 setzt der Erzeuger FUN_8c0e67e8; hier beim
+                 * Start, weil der Port die Verzoegerung davor nutzt. */
+                if (t->applied == 0) o->flags &= ~OBJ_FLAG_VISIBLE;
+                if (t->work == 0) { t->work = 2; o->flags ^= OBJ_FLAG_VISIBLE; }
+                else t->work--;
+                t->applied++;
+                ran = 1;
+            } else if (o) {
                 float *f = (t->kind == OBJ_TWEEN_MOVE) ? o->pos : o->rot;
                 if (t->have_left &&
                     (f[0] != t->left[0] || f[1] != t->left[1] || f[2] != t->left[2]))
@@ -227,8 +251,10 @@ int obj_tween_tick(int steps)
             if (--t->frames == 0) {
                 t->used = 0;
                 if (obj_tween_tracing())
-                    fprintf(stderr, "[tween] fertig: %s Objekt %d\n",
-                            kind_name(t->kind), t->handle);
+                    fprintf(stderr, "[tween] fertig: %s Objekt %d%s\n",
+                            kind_name(t->kind), t->handle,
+                            (t->kind == OBJ_TWEEN_BLINK && o)
+                                ? ((o->flags & OBJ_FLAG_VISIBLE) ? " (sichtbar)" : " (unsichtbar)") : "");
             }
         }
         moved += ran;

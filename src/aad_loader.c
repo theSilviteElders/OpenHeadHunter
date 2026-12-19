@@ -2,6 +2,7 @@
  * See aad_loader.h for the on-disk shape and its ground truth. */
 
 #include <stdio.h>
+#include "vfs.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -112,7 +113,7 @@ int aad_parse(AadManifest *m, const uint8_t *data, size_t size)
 
 int aad_parse_file(AadManifest *m, const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);

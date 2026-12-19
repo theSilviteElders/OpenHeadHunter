@@ -7,6 +7,7 @@
 #include <GL/gl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "hud_space.h"
 
 #define RS_W 640.0f
@@ -102,6 +103,27 @@ static void radio_screen_underlay(void)
     /* Die Gruppen kommen in Dateireihenfolge; die Namen tragen die Ebene
      * als Ziffer (1_bg_black .. 6_scanline), und bei HAWKE steht
      * 6_scanline VOR 2_shadow -- also nach der Ziffer sortiert zeichnen. */
+    /* (1680) 1_bg_black deckt im Modell genau den 4:3-Schirm ab; auf der
+     * DC ist das der ganze Bildschirm.  Der Port zeichnet in den mittigen
+     * 4:3-Kern (hud_space2), bei anderem Fensterformat schien die Welt in
+     * den Randstreifen durch (Nutzer: "der Funkspruch geht ueber den ganzen
+     * Screen").  Also die ungetexturierte Grundflaeche in ihrer Farbe ueber
+     * das GANZE Fenster ziehen.  HH_RADIO_FULLBG=0 = alt (nur der Kern). */
+    static int fullbg = -1;
+    if (fullbg < 0) { const char *e = getenv("HH_RADIO_FULLBG"); fullbg = !(e && e[0] == '0'); }
+    for (int i = 0; fullbg && i < f->ngroups; i++) {
+        const HudSpriteGroup *g = &f->group[i];
+        if (g->tex || g->count < 3 || strncmp(g->objname, "1_bg_black", 10) != 0) continue;
+        const HudSpriteGVert *v = &g->verts[0];
+        glDisable(GL_TEXTURE_2D);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(v->r / 255.0f, v->g / 255.0f, v->b / 255.0f, v->a / 255.0f);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(0, 0); glVertex2f((float)vw, 0); glVertex2f((float)vw, (float)vh);
+        glVertex2f(0, 0); glVertex2f((float)vw, (float)vh); glVertex2f(0, (float)vh);
+        glEnd();
+        break;
+    }
     for (int layer = 0; layer <= 9; layer++)
         for (int i = 0; i < f->ngroups; i++) {
             if (group_layer(&f->group[i]) != layer) continue;

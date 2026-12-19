@@ -38,6 +38,8 @@ counted or the picture is wrong:
 Usage:  python3 tools/flag_bank_census.py [assets_dir]
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import collections
 import glob
 import os
@@ -284,17 +286,17 @@ def main():
         i = args.index('--bank')
         bank = int(args[i + 1], 0)
         del args[i:i + 2]
-        bank_detail(args[0] if args else 'assets', bank)
+        bank_detail(args[0] if args else hh_data.assets_root(), bank)
         return
     if '--numbered' in args:
         args.remove('--numbered')
-        numbered_flags(args[0] if args else 'assets')
+        numbered_flags(args[0] if args else hh_data.assets_root())
         return
     if '--shared' in args:
         args.remove('--shared')
-        shared_bits(args[0] if args else 'assets')
+        shared_bits(args[0] if args else hh_data.assets_root())
         return
-    assets = args[0] if args else 'assets'
+    assets = args[0] if args else hh_data.assets_root()
     rom, nonconst = rom_census()
     scr, wide, tot, unres, maxbit = script_census(assets)
 

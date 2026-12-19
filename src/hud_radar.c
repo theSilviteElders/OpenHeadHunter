@@ -16,6 +16,7 @@
 #include "kamui2.h"
 #include "pvr_texture.h"
 #include "aob_loader.h"
+#include "asw_loader.h"
 #include "game_mode.h"
 
 #include <GL/gl.h>
@@ -103,6 +104,8 @@ typedef struct {
     int      strip_count;
     uint8_t  strip_len[SPR_MAX_STRIPS];
     int      textured;                /* 0 = vertex colours only (RADAR_SCAN) */
+    AobCola *cola;                    /* (1701) the object's own one-colour COLA bank */
+    uint32_t cola_argb;
 } SpriteMesh;
 
 typedef struct {
@@ -225,6 +228,7 @@ static int alert_max(void)
     int m = g_alert_floor;
     for (int i = 0; i < g_enemy_alert_n; i++) {
         if (enemy_scene_held(g_enemy_alert[i].ref)) continue;   /* (810) record +0 = 0 */
+        if (asb_enemy_out_of_level(asb_enemy_index_for_object(g_enemy_alert[i].ref))) continue;   /* (1719) */
         if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
     }
     return m > 3 ? 3 : m;
@@ -584,6 +588,20 @@ static void load_sprite_model(int spr, const char *basename)
         for (int k = 0; k < st->strip_count; k++)
             st->strip_len[k] = m->surf_strip_lens[si][k];
 
+        /* (1701) HUD_RADAR_TEXT pulses through its COLA: yellow 12 in, 12
+         * held, 12 out to black, 24 dark; red 8/12/8/12.  The sheet is
+         * additive, so black is invisible.  The bank outlives the model. */
+        for (int k = 0; k < m->cola_count; k++) {
+            AobCola *c = &m->colas[k];
+            if (c->nd != node + 1 || c->width != 1 || !c->rows || st->cola) continue;
+            AobCola *own = (AobCola *)malloc(sizeof *own);
+            if (!own) break;
+            *own = *c; c->rows = NULL;
+            st->cola = own; st->cola_argb = own->rows[0];
+        }
+        if (getenv("HH_RADAR_TRACE") && st->cola)
+            fprintf(stderr, "[radar] %s Zustand %d '%s': COLA %d Zeilen, %08x %08x %08x\n", basename, sm->count, st->name,
+                    st->cola->states, st->cola->rows[0], st->cola->rows[1], st->cola->rows[st->cola->states - 1]);
         sm->count++;
     }
 
@@ -1228,6 +1246,17 @@ void hud_radar_draw(void)
         }
     }
 
+    /* (1701) The DC's window clips the contacts and the sweep to the box:
+     * the wedge is 91.5 long in a half width of 64, and the original cuts it
+     * at the frame (sewer.webm 1:24).  HH_RADAR_CLIP=0 = alt. */
+    static int clip = -1;
+    if (clip < 0) { const char *e = getenv("HH_RADAR_CLIP"); clip = !(e && e[0] == '0'); }
+    if (clip) {
+        GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor((GLint)rx, (GLint)(vp[3] - (ry + rh)), (GLsizei)rw, (GLsizei)rh);
+    }
+
     int use_pool = g_blip_object_seen;
     int n_contacts = use_pool ? hud_radar_blip_count() : mgr->count;
 
@@ -1268,7 +1297,10 @@ void hud_radar_draw(void)
         float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
         float mz = s_my * (dx * sy_ + dz * cy_) * g_scale * sy;
         int is_point = use_pool && g_blips[i].handle < 0 && edge_on();   /* (1338) FUN_8c0b1aac */
-        if (!is_point && mx * mx + mz * mz > radius * radius) continue;   /* out of range */
+        static int rom_arrow = -1;                         /* (1701) HH_RADAR_ARROW=0 = dots */
+        if (rom_arrow < 0) { const char *e = getenv("HH_RADAR_ARROW"); rom_arrow = !(e && e[0] == '0'); }
+        if (!is_point && !(rom_arrow && fabsf(mx) < radius + 6.0f * sx && fabsf(mz) < radius + 6.0f * sy) &&
+            mx * mx + mz * mz > radius * radius) continue;   /* out of range; the box clips the rest */
 
         /* (906) The DC keys the colour on the enemy's own +0x4c8c (alert
          * category 0..3, the directive's `category`). This used to be level 0
@@ -1280,6 +1312,7 @@ void hud_radar_draw(void)
         if (alert_old < 0) alert_old = getenv("HH_RADAR_ALERTCOL_OLD") ? 1 : 0;
         int slot = use_pool ? g_blips[i].handle : i;
         int ei   = slot >= 0 ? asb_enemy_index_for_object(slot) : -1;
+        if (asb_enemy_out_of_level(ei)) continue;                /* (1719) 0x8c0b2e8a: record +0 == 0 */
         uint32_t rgb = BLIP_RGB[(ei >= 0 && !alert_old) ? asb_enemy_alert_category(ei) : 0];
         /* (905) The pool loop (0x8c0b2ddc..0x8c0b30d2) has two branches:
          * a record with an enemy (+0x18) takes the alert table above, every
@@ -1322,6 +1355,25 @@ void hud_radar_draw(void)
 
         if (is_point && !point_contact_edge(cx, cy, rx, ry, rw, rh, sx, sy, cx + mx, cy + mz, g_blips[i].flag, col))
             continue;
+        if (rom_arrow && ei >= 0 && asb_enemy_is_dead(ei)) continue;   /* 0x8c0b2e8a: record +0 == 0 */
+        if (rom_arrow && ei >= 0) {
+            /* (1701) FUN_8c0b1eec 0x8c0b214a..0x8c0b222a: an enemy is not the
+             * dot but a flat triangle, tip 6 ahead along the way he faces,
+             * tail 6 behind and 3 to either side (0x8c0b2214 / 0x8c0b221c).
+             * Forward = (-sin yaw, -cos yaw), the hero's convention (1175). */
+            float j = mgr->slots[slot]->rot[1], fx = -sinf(j), fz = -cosf(j);
+            float ax = fx * cy_ - fz * sy_, ay = s_my * (fx * sy_ + fz * cy_);
+            glDisable(GL_TEXTURE_2D);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glColor4fv(col);
+            glBegin(GL_TRIANGLES);
+                glVertex2f(cx + mx + 6.0f * ax * sx,               cy + mz + 6.0f * ay * sy);
+                glVertex2f(cx + mx + (-6.0f * ax - 3.0f * ay) * sx, cy + mz + (-6.0f * ay + 3.0f * ax) * sy);
+                glVertex2f(cx + mx + (-6.0f * ax + 3.0f * ay) * sx, cy + mz + (-6.0f * ay - 3.0f * ax) * sy);
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
+            continue;
+        }
         if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
     }
@@ -1395,6 +1447,7 @@ void hud_radar_draw(void)
         if (!draw_mesh(SPR_SCAN, 0, cx, cy, sw, g_sweep, col, 0))
             quad(SPR_SCAN, cx, cy, radius, radius, g_sweep, col);
     }
+    if (clip) glDisable(GL_SCISSOR_TEST);
     /* (1172) The frame, FUN_8c0b2758 0x8c0b32ce..0x8c0b3560: four 2-unit
      * bars along the radar rect's edges (left, right, top, bottom), each
      * through G_8c1899f4 in 0xff000000 -- after the map, the contacts and
@@ -1456,7 +1509,9 @@ void hud_radar_draw(void)
          * makes, which only ever writes the alpha byte into the widget. */
         col[0] = col[1] = col[2] = 1.0f;
         col[3] = 1.0f - g_jam;
-        if (!draw_mesh(SPR_JAM, 0, cx, cy, radius, 0.0f, col, 0))
+        /* (1701) FUN_8c0c57ec with scale 1 (fldi1 fr4): 126 wide in the 128
+         * box, so half the black frame stays black */
+        if (!draw_mesh(SPR_JAM, 0, cx, cy, g_model[SPR_JAM].hw > 0.0f ? g_model[SPR_JAM].hw * (sx < sy ? sx : sy) : radius, 0.0f, col, 0))
             quad(SPR_JAM, cx, cy, radius, radius, 0.0f, col);
     }
 
@@ -1467,9 +1522,22 @@ void hud_radar_draw(void)
     if (g_alert > 0) {
         unpack_color(g_colors[4] ? g_colors[4] : 0xffffffffu, col);
         if (col[3] <= 0.0f) col[3] = 1.0f;
-        if (!draw_mesh(SPR_TEXT, g_alert - 1, cx, ry + rh + radius * 0.45f,
-                       radius * 0.8f, 0.0f, col, 0))
-            quad(SPR_TEXT, cx, ry + rh + radius * 0.45f, radius * 0.8f, radius * 0.4f, 0.0f, col);
+        /* (1701) 0x8c0b36a2..0x8c0b36de: centre x = the box's, centre y =
+         * y + h - 15 (the -255 is -240 - 15), model units 1:1 -- INSIDE the
+         * box.  The port had it below, at 103 %.  HH_RADAR_TEXT_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_RADAR_TEXT_OLD"); old = (e && e[0] == '1'); }
+        float ty = old ? ry + rh + radius * 0.45f : ry + rh - 15.0f * sy;
+        float tw = old || g_model[SPR_TEXT].hw <= 0.0f ? radius * 0.8f : g_model[SPR_TEXT].hw * (sx < sy ? sx : sy);
+        int ti = g_alert - 1;
+        if (!old && ti < g_model[SPR_TEXT].count && g_model[SPR_TEXT].state[ti].cola) {
+            SpriteMesh *st = &g_model[SPR_TEXT].state[ti];
+            st->cola->sink = &st->cola_argb;
+            asw_cola_eval_sink(st->cola);
+            for (int c = 0; c < st->corner_count; c++) st->argb[c] = st->cola_argb;
+        }
+        if (!draw_mesh(SPR_TEXT, ti, cx, ty, tw, 0.0f, col, 0))
+            quad(SPR_TEXT, cx, ty, tw, tw * 0.5f, 0.0f, col);
     }
 
     /* (1177) STALE, kept for the history: HUD_RADAR_JAM IS drawn now, above,

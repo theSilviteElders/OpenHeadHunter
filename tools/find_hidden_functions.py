@@ -51,6 +51,8 @@ Grenzen
 
 Aufruf:  python3 tools/find_hidden_functions.py [rom] [ghidra_output_dir]
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import collections
 import os
 import re
@@ -81,7 +83,7 @@ def is_frame(w):
 
 
 def main():
-    rom = sys.argv[1] if len(sys.argv) > 1 else '../dump_v2/cd1/1ST_READ.BIN'
+    rom = sys.argv[1] if len(sys.argv) > 1 else hh_data.rom_path()
     gdir = sys.argv[2] if len(sys.argv) > 2 else '../ghidra_output/cd1/1ST_READ.BIN'
     data = open(rom, 'rb').read()
 

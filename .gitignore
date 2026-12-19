@@ -64,3 +64,12 @@ headhunter.cfg
 # Spielbilder und aus dem ROM gezogene Texte: bleiben lokal
 docs/*.png
 docs/headhunter_strings.csv
+
+# Vergleichsbilder (Flycast gegen Port) zum Abgleich: bleiben lokal
+/todos/
+
+# Installationsverzeichnis (headhunter --install): Spieldaten, gehoeren nie ins Repo
+/install/
+
+# Disc-Abbilder des Nutzers (Quelle fuer headhunter --install), nie ins Repo
+/all_images/

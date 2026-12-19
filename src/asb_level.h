@@ -35,11 +35,20 @@ int asb_take_pending_level(char *name_out, size_t name_cap,
                            float pos[3], float *yaw, int *camera_slot);
 /* (646) Apply a staged entry transform once the destination is built. */
 void asb_set_entry_transform(const float pos[3], float yaw_rad);
+void asb_entry_transform_clear(void);   /* (1790) before every level build */
 /* (678) Stage one for the next level change (API[234]'s record), and the
  * flag spaces + the player's place to/from a save file (save_game.c). */
 void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam);
+/* (1793) what a saved game takes from the last checkpoint; 0 = save the live state */
+typedef struct { char scene[64]; int weapon, cam; unsigned int grid; float hp, points; } AsbCheckpointSave;
+int  asb_save_from_checkpoint(AsbCheckpointSave *o);
 int  asb_state_serialize(FILE *f);
 int  asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out);
+/* (1672) Ende von Disc 1 (API[596]): Level + Startpunkt, die der Spielstand
+ * statt des laufenden Levels traegt (Disc 2).  0 = keiner gesetzt. */
+int  asb_disc_end_continue(char *scene, size_t cap, float pos[3], float *yaw_deg);
+void asb_disc_end_clear(void);
+void asb_new_game_plus(int award);                 /* (1763) */
 int  asb_get_active_character(void);
 
 /* Resolve a script by name against the level's script pool, loading it from
@@ -75,6 +84,11 @@ int asb_static_light_count(void);
 /* The i-th registered light, with its world position written to `out_world`
  * (may be NULL). Returns NULL for an out-of-range index. */
 const AobLight *asb_static_light_at(int i, float out_world[3]);
+AobLight *asb_static_light_rec(int i);                         /* (1750) */
+int  asb_static_light_owner(int i);                            /* (1751) */
+int  asb_static_light_remove(int owner);                       /* FUN_8c055e24, returns how many */
+int  asb_static_light_add_object(int handle);                  /* FUN_8c0559ae: the lights of that object's model */
+int  asb_static_light_point(int owner, const float pos[3], const float rgb[3], float intensity);   /* JackFireLight at a place */
 
 void asb_static_lights_reset(void);
 /* (877) FUN_8c09934a -> FUN_8c0559ae: ein frisch angelegtes Objekt traegt
@@ -100,6 +114,7 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
  * event 0x10, the fall clip, the kill counter, and the room-cleared check
  * (event 0x22).  `variant` is the 0/1 the projectile resolver passes. */
 int  asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3]);  /* from: shooter/impact origin, may be NULL */
+int  asb_enemy_hit_ex(int obj_slot, float damage, int variant, const float from[3], int heavy);   /* (1755) heavy = descriptor byte +2 */
 /* (946) FUN_8c05b558: a stun shot (descriptor byte 3 == 2) -- no damage;
  * +0x4bc4 = the shot's direction, message 0x10000000 (Stun), and 0x10000
  * too while the global alarm is above 1.  1 = the object is an enemy. */
@@ -118,6 +133,17 @@ int  asb_emitter_start_named(int handle, const char *name);
 void asb_laser_render(void);
 void asb_emitters_render(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
+/* (1674) fuer aquadome_fight.c */
+int   asb_enemy_index_of_handle(int handle);
+float asb_enemy_hp_get(int idx);
+void  asb_enemy_hp_set(int idx, float hp);
+float asb_enemy_hp_max(int idx);
+void  asb_enemy_post(int idx, uint32_t bits);
+int   asb_enemy_object_handle(int idx);
+void  asb_dispatch_all(uint32_t ev, uint32_t a0, uint32_t a1);
+void  asb_trigger_activate(int id);
+int   asb_enemy_play_clip_like(int idx, const char *like);
+int  asb_enemy_tick_this_frame(void);   /* (1554) object tick (30/s) in this frame */
 int  asb_enemy_alert_category(int idx);     /* (906) enemy+0x4c8c, 0..3 */
 void asb_enemy_hero_roll_forward(void);     /* (1399) FUN_8c05dd5c */
 int  asb_enemy_is_dead(int idx);
@@ -125,6 +151,8 @@ int  asb_enemy_is_dead(int idx);
  * may be NULL; returns 0 for an index out of range. */
 int  asb_target_record_count(void);
 int  asb_enemy_on_ground(int idx);   /* (1353) FUN_8c05d57c: falling, lying or dead */
+void asb_enemy_place(int obj_slot, const float pos[3]);   /* (1721) FUN_8c058cfc */
+int  asb_enemy_out_of_level(int idx);   /* (1719) record +0 == 0: held out by the room system */
 int  asb_target_record_info(int i, int *owner, int *cls, int *enabled,
                             int *audience, float *range, float *weight);
 /* (789) FUN_8c0e6084's create, for engine-side registrations */
@@ -193,6 +221,8 @@ const char *asb_placeholder_caption(void);
 /* (670) FUN_8c0dc7e4(-2, ...): the event goes to the level's own script
  * (DAT_8c151de8) alone -- the title screen's event 8 to MAINMENU.ASB. */
 void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);
+struct GameObject;
+void asb_world_sensors_tick(struct GameObject *hero);   /* (1739) */
 
 /* (670) FUN_8c095444(name): stage a level change by name, as API[229]
  * does; "MainMenu" resolves to MAINMENU.AHF.  Applied by the scene code
@@ -258,6 +288,8 @@ void asb_res_scope_pop(void);
  * begehbares Polygon geladen ist; `*out_y` bleibt dann unberuehrt.
  * todo.md (505). */
 int  asb_ground_height(float x, float z, float *out_y);
+int  asb_ground_height_dc(float x, float y, float z, float *out_y);
+int  asb_spider_ground_old(float x, float y, float z, float *out_y);   /* (1783) the highest floor */
 
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
@@ -305,6 +337,9 @@ void asb_show_message_box_blocking(struct asb_script *s,
  * statt in `spider_pool.c`, weil beides nicht zum Vorrat gehoert --
  * derselbe Schnitt wie bei Boden, Sichtlinie und Archivzugriff.
  * `game_main.c` haengt es per `spider_pool_set_killed_fn()` ein. */
-void asb_spider_killed(int slot, int was_tracked);
+void asb_spider_killed(int slot, int was_tracked, int reason);
+void asb_spider_event(int slot, int what, int on);          /* (1783) */
+void asb_spider_ride_test(int frame, const float hero[3]);
+int  asb_spider_hit(const float from[3], const float to[3]);
 
 #endif /* HH_ASB_LEVEL_H */

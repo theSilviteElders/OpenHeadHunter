@@ -1,4 +1,5 @@
 #include "ppf_loader.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -318,7 +319,7 @@ int ppf_load(PpfProfile *p, const uint8_t *data, size_t size)
 int ppf_load_file(PpfProfile *p, const char *path)
 {
     if (p) memset(p, 0, sizeof(*p));
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long n = ftell(f);

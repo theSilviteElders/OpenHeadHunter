@@ -79,6 +79,8 @@ Usage:  tools/pop_order_audit.py [--all] [--api N]
         --api   restrict output to one handler
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import argparse
 import collections
 import os
@@ -89,7 +91,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
-CORPUS = os.path.join(ROOT, 'assets', '*', 'SCRIPT', '*.ASB')
+CORPUS = os.path.join(hh_data.assets_root(), '*', 'SCRIPT', '*.ASB')
 
 POP_KIND = {'asb_pop_ref': 'REF', 'asb_pop_str': 'REF', 'asb_pop_out': 'REF',
             'asb_pop_int': 'INT', 'asb_pop_float': 'FLT'}
@@ -130,6 +132,9 @@ def port_pop_orders():
     return out
 
 
+_CORPUS_CACHE_NAMES = []   # (1670)
+
+
 def disassemble_corpus(cache_dir):
     """Run inspect_asb.py over every script once, caching the text."""
     import glob
@@ -138,6 +143,7 @@ def disassemble_corpus(cache_dir):
     files = sorted(glob.glob(CORPUS))
     for path in files:
         dst = os.path.join(cache_dir, path.replace(os.sep, '_') + '.txt')
+        _CORPUS_CACHE_NAMES.append(os.path.basename(dst))
         if os.path.exists(dst):
             continue
         try:
@@ -152,7 +158,10 @@ def disassemble_corpus(cache_dir):
 def corpus_push_shapes(cache_dir, arity, pushes):
     """api index -> Counter of observed push-order shapes."""
     shapes = collections.defaultdict(collections.Counter)
-    for fn in sorted(os.listdir(cache_dir)):
+    # (1670) nur die Skripte DIESES Korpus: der Zwischenspeicher ist nach
+    # Pfad benannt und haelt sonst auch die eines anderen Wurzelordners
+    # (assets/ und install/assets_view) -- jede Zahl doppelt.
+    for fn in sorted(_CORPUS_CACHE_NAMES or os.listdir(cache_dir)):
         text = open(os.path.join(cache_dir, fn), encoding='utf-8',
                     errors='replace').read()
         stack = []

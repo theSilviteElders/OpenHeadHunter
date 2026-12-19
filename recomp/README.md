@@ -17,11 +17,20 @@ python3 recomp/sh4rec.py --rom <rom> --entries-file recomp/build/entries.txt \
 | `sh4rec.py` | Dekodierer (rohe Opcodes), Funktionskoerper per Durchlauf, Aufrufziele rekursiv, Sprungtabellen (`mov.l @(r0,rX)` + `jmp`), Literale gefaltet, eine C-Funktion je ROM-Funktion |
 | `sh4rt.h/.c` | CPU-Zustand, 16 MB RAM (0x0c/0x8c/0xac gefaltet), Dispatcher + Haken, FPU mit FPSCR.PR/SZ/FR/RM/DN zur Laufzeit |
 | `extra_entries.txt` | Einspruenge, die Ghidra nicht kennt; der Dispatcher nennt fehlende mit Adresse |
+| `bench/dcr_diff.cpp` | Gegenprobe der eigenen Uebersetzung am Interpreter von DreamcastRecompiled |
 | `bench/bench.c` | Pruefstand: gleiche Zufallseingaben an ROM und Port, groesste Abweichung + Beispiel |
 
 **Bekannte Naeherungen** (in `sh4rt.h` benannt): `fsca` per sin/cos statt Chiptabelle, `fsrra` exakt,
-`fipr`/`ftrv` in double summiert. **Offen:** die Speicherreihenfolge der zwei Haelften bei `fmov` mit
-SZ=1 (`SH4_DPAIR`); alle bisherigen Pruefungen sind in beiden Reihenfolgen gleich.
+`fipr`/`ftrv` in double summiert.
+
+**Zweite Meinung (1792):** `make -C recomp dcrdiff` (Funktionen des Pruefstands) und `dcrdiff-all`
+(alle 4163 uebersetzbaren, rund 2 Minuten mit `DIFF_JOBS=13`) lassen dieselben ROM-Funktionen mit denselben Zufallswerten
+durch den Interpreter von DreamcastRecompiled (MIT) laufen und vergleichen alle Register und 16 MB RAM.
+Braucht einen Klon: `git clone https://github.com/Duw0ng/DreamcastRecompiled
+.claude/work/ref/DreamcastRecompiled` (oder `DCR=<pfad>`); von dort ist nichts uebernommen, nur gelinkt.
+`DIFF_BREAK=1` = Kontrollarm. Nach jeder Aenderung an `sh4rec.py`/`sh4rt.c` laufen lassen: Soll ist 0 ANDERS.
+Gefunden und berichtigt: Haelftenreihenfolge von `fmov` mit SZ=1, `fmac` mit einer Rundung, `fcmp` mit denormalen
+Werten. Beide Seiten naehern `fsca`/`fipr`/`ftrv` gleich an; dazu sagt der Vergleich nichts.
 
 **Modell:** `rts` = C-`return`; Verzoegerungsschlitz nach dem Erfassen von Bedingung/Ziel/PR;
 `bra` auf einen anderen Einsprung = Endaufruf; unbekannte `jmp`/`braf`-Ziele ueber ein `switch`

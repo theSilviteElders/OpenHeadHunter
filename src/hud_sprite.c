@@ -1,6 +1,7 @@
 /* hud_sprite.c -- see hud_sprite.h. */
 
 #include "hud_sprite.h"
+#include "vfs.h"
 #include "aob_loader.h"
 #include "ahf_manager.h"
 #include "pvr_texture.h"
@@ -52,7 +53,7 @@ static unsigned int upload_named_texture(const char *texname, int *additive)
      * in whatever level archive happens to be open. */
     char disk[1024];
     if (!asset_index_find(want, disk, sizeof(disk))) return 0;
-    FILE *f = fopen(disk, "rb");
+    FILE *f = hh_fopen(disk, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     if (n <= 0 || n > (16 << 20)) { fclose(f); return 0; }
@@ -112,10 +113,25 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
 
     float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
 
+    /* (1543) more than one distinct texture name -> one segment per surface */
+    static int mt_old = -1;
+    if (mt_old < 0) { const char *e = getenv("HH_HUD_MULTITEX_OLD"); mt_old = (e && e[0] == '1'); }
+    int multi = 0;
+    if (!mt_old) {
+        const char *first = NULL;
+        for (int si = 0; si < m->surface_count; si++) {
+            const char *tn = m->surf_texture[si];
+            if (m->surf_idx_count[si] <= 0 || !tn[0]) continue;
+            if (!first) first = tn;
+            else if (strcasecmp(first, tn) != 0) { multi = 1; break; }
+        }
+    }
+
     for (int si = 0; si < m->surface_count; si++) {
         int base    = m->surf_idx_start[si];
         int corners = m->surf_idx_count[si];
         if (corners <= 0) continue;
+        int seg_start = sp->count;
         if (!sp->tex) {
             sp->tex = upload_named_texture(m->surf_texture[si], &sp->additive);
             /* (735) Die Mischart steht im MODELL, nicht in der Textur:
@@ -195,6 +211,24 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
             }
             off += slen;
         }
+        if (multi && sp->nseg < HUD_SPRITE_MAX_SEGS && sp->count > seg_start) {
+            int k = sp->nseg++;
+            sp->seg[k].start = seg_start;
+            sp->seg[k].count = sp->count - seg_start;
+            sp->seg[k].tex = 0;
+            /* a texture already uploaded under the same name is reused */
+            for (int j = 0; j < k; j++)
+                if (sp->seg[j].tex && strcasecmp(m->surf_texture[sp->seg[j].filter >> 8], m->surf_texture[si]) == 0) {
+                    sp->seg[k].tex = sp->seg[j].tex; break; }
+            if (!sp->seg[k].tex && m->surf_texture[si][0]) {
+                int add = 0;
+                sp->seg[k].tex = upload_named_texture(m->surf_texture[si], &add);
+            }
+            if (!sp->seg[k].tex) sp->seg[k].tex = sp->tex;   /* old fallback */
+            sp->seg[k].additive = m->surf_additive[si] ? 1 : 0;
+            /* low bit: FILT; bits 8+: the surface index, for the name reuse above */
+            sp->seg[k].filter = (m->surf_filter[si] ? 1 : 0) | (si << 8);
+        }
     }
     aob_morph_free(m); free(m);
 
@@ -245,6 +279,22 @@ int hud_sprite_draw_frame(HudSprite *sp, float cx, float cy, float scale,
 int hud_sprite_draw(const HudSprite *sp, float cx, float cy, float scale,
                     unsigned int argb)
 {
+    if (sp && sp->ok && sp->nseg > 1) {   /* (1543) one texture per surface */
+        HudSprite part = *sp;
+        GLint src = GL_SRC_ALPHA, dst = GL_ONE_MINUS_SRC_ALPHA;
+        glGetIntegerv(GL_BLEND_SRC, &src); glGetIntegerv(GL_BLEND_DST, &dst);
+        int any = 0;
+        part.nseg = 0;
+        for (int k = 0; k < sp->nseg; k++) {
+            part.verts  = sp->verts + sp->seg[k].start;
+            part.count  = sp->seg[k].count;
+            part.filter = sp->seg[k].filter & 1;
+            if (part.count < 3) continue;
+            any |= draw_geometry(&part, cx, cy, scale, argb, sp->seg[k].tex, sp->seg[k].additive);
+            glBlendFunc((GLenum)src, (GLenum)dst);   /* additive must not leak */
+        }
+        return any;
+    }
     return draw_geometry(sp, cx, cy, scale, argb, sp->tex, sp->additive);
 }
 
@@ -283,6 +333,16 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
         glDisable(GL_TEXTURE_2D);
     }
 
+    /* (1577) Kantengleichstand: Der Port vergroessert das DC-Bild 1,5-fach,
+     * eine Kante auf einer DC-Pixelgrenze (ganzzahlig) landet dann genau auf
+     * einer Pixelmitte (n + 0,5).  GL zeichnet diese Zeile mit dem
+     * KANTENwert der UV -- bei 5060HZ' TESTPIC v = 208/256, mit GL_NEAREST
+     * Texel 208 = die weisse Zeile unter dem Bild (weisser Strich).  Auf der
+     * DC (1:1) liegt die Kante ZWISCHEN zwei Pixeln.  1/64 Pixel nach oben
+     * links laesst untere/rechte Gleichstaende draussen, obere/linke drin.
+     * HH_HUD_EDGE_OLD=1 = alt. */
+    static float edge_eps = -1.0f;
+    if (edge_eps < 0.0f) { const char *e = getenv("HH_HUD_EDGE_OLD"); edge_eps = (e && e[0] == '1') ? 0.0f : 1.0f / 64.0f; }
     glBegin(GL_TRIANGLES);
     for (int i = 0; i < sp->count; i++) {
         const HudSpriteVert *v = &sp->verts[i];
@@ -291,7 +351,7 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
                   (float)v->b / 255.0f * mb, (float)v->a / 255.0f * ma * al);
         glTexCoord2f(v->u, v->v);
         /* Model Y is up, screen Y is down. */
-        glVertex2f(cx + v->x * scale, cy - v->y * scale);
+        glVertex2f(cx + v->x * scale - edge_eps, cy - v->y * scale - edge_eps);
     }
     glEnd();
 
@@ -301,6 +361,12 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
 
 /* ------------------------------------------------------------------ */
 /* Grouped load -- see hud_sprite.h.                                    */
+
+unsigned int hud_sprite_named_texture(const char *texname)
+{
+    int add = 0;
+    return upload_named_texture(texname, &add);
+}
 
 void hud_sprite_free_groups(HudSpriteGroups *g)
 {

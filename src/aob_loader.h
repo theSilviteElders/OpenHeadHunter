@@ -20,6 +20,8 @@
  * truncated JACK.AAD -- see todo.md (261). Hence the measurement.) */
 #define AOB_MAX_SCRIPTS 4
 
+#include "light_anim.h"
+
 /* What a model's own LGTS block contributes. Deliberately NOT `AswLight`:
  * including asw_loader.h here would close a cycle (asw_loader.h -> object.h ->
  * aob_loader.h). The .c parses into an AswLight with the shared
@@ -41,6 +43,7 @@ typedef struct {
     float far_end;
     float near_end;
     int   node;          /* (1226) bone SLOT the light hangs on (LGTS NODE) */
+    LightAnim anim;      /* (1750) LGAN, anim.n == 0 = steady */
 } AobLight;
 
 /* A PSYS particle emitter.
@@ -179,7 +182,10 @@ typedef struct {
  * exactly that mistake, see todo.md (261).) */
 #define AOB_MAX_LIGHTS 16
 
-#define AOB_MAX_SURFACES 64
+/* (1730) was 64: FX_LAB_CONSOLE carries 90, DSO_HQ2_WINDOW_EXPLOSION_01 82,
+ * FX_MALLSTORE_GLASSBREAK 75, FX_BIG_GLASSBREAK 72, POLICECARS 67 -- counted
+ * over every .AOB in install/data. */
+#define AOB_MAX_SURFACES 96
 
 /* TEXA texture animations. Caps sized from the real corpus, not guessed:
  * across 786 blocks in 342 files the maxima are 67 frames, a 1385-entry
@@ -204,7 +210,10 @@ typedef struct {
 int         aob_parse_texa(const uint8_t *data, int offset, int end, AOBTexAnim *out);
 
 const char *aob_texa_current(const AOBTexAnim *a, int tick);
-#define AOB_MAX_STRIPS   256
+/* (1730) was 256: 22 surfaces of the corpus have more (GOGGLES 448, REDWOOD
+ * 430, GLADIATOR 365, ADAM1 306, several .ASW levels); the strips past the
+ * cap were dropped without a word and left holes in the figure. */
+#define AOB_MAX_STRIPS   512
 #define AOB_MAX_TEXTURES 16
 /* Bumped 32 -> 256: a single complex multi-object file (e.g.
  * JACKHALFACTION.AOB, loaded via this path for the J-key bone-hierarchy
@@ -270,6 +279,7 @@ typedef struct AobCola {
     int       frame;
     int32_t   start, end, period;
     int       cur;            /* +0xf0, -1 = noch keine Zeile */
+    uint32_t *sink;           /* (1701) Ziel ausserhalb eines Modells (Radar), sonst NULL */
 } AobCola;
 
 /* (865) one UVAN block, see AOBModel.uvan */
@@ -295,6 +305,13 @@ typedef struct AOBNode {
 } AOBNode;
 
 extern int g_aob_alpa0_override;   /* (964) siehe AOB_SURF_ALPHA */
+/* (1606) Laufzeit-ALPA je OBJEKT fuer beliebige Bytes der Reihe obj+0x1a4
+ * (Fahrzeuglampen): Bit i von g_aob_row_mask = Byte i gesetzt. */
+extern const uint8_t *g_aob_row_ovr;
+extern unsigned g_aob_row_mask;
+/* (1722) the running clip's ALLI row, one opacity per sub-object; NULL = none */
+extern const uint8_t *g_aob_alli;
+extern int g_aob_alli_n;
 
 typedef struct {
     int vertex_count;
@@ -432,9 +449,15 @@ typedef struct {
  * Port setzt fuer die Dauer eines obj_render() g_aob_alpa0_override (-1 =
  * keine), und es ersetzt das ALPA der Oberflaechen des ERSTEN Unterobjekts
  * (first_obj_node). */
-#define AOB_SURF_ALPHA(m, si) ((g_aob_alpa0_override >= 0 && (m)->first_obj_node >= 0 && \
+#define AOB_ROW_OF(m, si) ((m)->surf_obj_node[si] >= 0 ? (int)(m)->node_row[(m)->surf_obj_node[si]] : -1)
+#define AOB_ROW_HIT(m, si) (g_aob_row_mask && AOB_ROW_OF(m, si) >= 0 && AOB_ROW_OF(m, si) < 16 && \
+                            ((g_aob_row_mask >> AOB_ROW_OF(m, si)) & 1u))
+#define AOB_ALLI_HIT(m, si) (g_aob_alli && AOB_ROW_OF(m, si) >= 0 && AOB_ROW_OF(m, si) < g_aob_alli_n)
+#define AOB_SURF_ALPHA(m, si) (AOB_ALLI_HIT(m, si) ? (unsigned)g_aob_alli[AOB_ROW_OF(m, si)] : \
+                               AOB_ROW_HIT(m, si) ? (unsigned)g_aob_row_ovr[AOB_ROW_OF(m, si)] : \
+                               ((g_aob_alpa0_override >= 0 && (m)->first_obj_node >= 0 && \
                                 (m)->surf_obj_node[si] == (m)->first_obj_node) ? (unsigned)g_aob_alpa0_override : \
-                               (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u))
+                               (aob_alpa_enabled() ? 255u - (m)->surf_alpha_cut[si] : 255u)))
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is
@@ -458,6 +481,10 @@ typedef struct {
     uint8_t  surf_alpha_cut[AOB_MAX_SURFACES];
     uint8_t  node_alpha_cut[AOB_MAX_BONES];
     int      first_obj_node;   /* (964) das erste OBJS-Unterobjekt (obj+0x1a4 Byte 0), -1 = keins */
+    /* (1606) Zeile der Reihe obj+0x1a4 je Knoten (-1 = keine): FUN_8c0bfd48
+     * haengt COLS (Fall 12), OBJS (13) und PSYS (14) in Dateireihenfolge an. */
+    int8_t   node_row[AOB_MAX_BONES];
+    int      row_count;
     /* (869) Das Schattennetz. `SHAD` (Eintrag 3 der 27er-Unterobjekttabelle,
      * `FUN_8c0bdd40` Fall 3) macht sein Unterobjekt zum Schattenkoerper:
      * u16 an/aus, dann u16 Wurflaenge -> `typ+0x48` Satz +0x1a, und
@@ -516,6 +543,9 @@ typedef struct {
      * JACKHALFACTION the two WP_NeuroCharge glows).  Recorded per LINK
      * block (one per sub-object) and resolved per vertex like the bone. */
     uint8_t  link_block_2d[AOB_MAX_LINK_BLOCKS];
+    /* (1757) `2DPS` (FUN_8c0bdd40 case 7: sub+3 = 1, sub+8 = vec3): the
+     * sprite's middle in its bone's space, FUN_8c0c3fa4 0x8c0c40c2. */
+    float    link_block_2dps[AOB_MAX_LINK_BLOCKS][3];
 
     /* (1234) BWGT -- the joint smoothing of the figures (23 models: Jack,
      * Angela, Adam, Greywolf, Ramirez, SWAT, guards ...).  ROM: FUN_8c0bdd40
@@ -545,6 +575,7 @@ typedef struct {
     float    bwgt_ch_w[AOB_MAX_BWGT_CH];
     uint16_t vert_bwgt[AOB_MAX_VERTICES];     /* entry + 1, 0 = none */
     uint8_t  vert_2d[AOB_MAX_VERTICES];
+    int16_t  vert_2dps[AOB_MAX_VERTICES];   /* (1757) LINK block of a 2D vertex, +1 */
 
     /* OBLI -- the model's own shading constants, and LGLI, which says which
      * of them applies to which vertices. Ground truth: todo.md (79).
@@ -1244,3 +1275,7 @@ static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
  *
  * -1, wenn der Slot keinen Knoten hat. */
 int aob_anim_node_for_slot(const AOBModel *model, int slot);
+/* (1711) world matrix of the emitter `name`: its 3DTM (x) the world matrix of
+ * its bone slot, as FUN_8c011236 builds ctx+0x1c8 (0x8c10a7c8..0x8c10a834).
+ * Uses the matrices of the last pose; 0 = no such emitter or never posed. */
+int aob_emitter_world(const AOBModel *model, const char *name, float out[12]);

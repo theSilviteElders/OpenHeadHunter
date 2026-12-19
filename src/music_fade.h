@@ -122,6 +122,7 @@ int   music_fade_tick(int steps);
 
 /* Der zusammengesetzte Pegel [0,1] und sein 0..255-Gegenstueck. */
 float music_fade_level(void);
+float music_fade_master(void);   /* (1764) FUN_8c09ed38(0): master base * channel 0 */
 int   music_fade_volume255(void);
 
 /* Die aktuelle Blende eines Kanals -- fuer Messung und Selbsttest. */

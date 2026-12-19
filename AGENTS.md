@@ -12,8 +12,8 @@ _Milestone: all 612 entries have a stack-correct pop/push shape — zero bare `(
 `▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓` **100.0%** (48067/48067)
 
 **3. ASB script-API effect coverage** — CALL_API entries that actually *do* something, not just balance the stack
-`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░` **73.3%** (454/619)
-_The gap between Bar 1 and Bar 3 is the real remaining work: 165 entries are correctly identified and stack-correct, but inert — the DC does something there and this port does not._
+`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░` **77.5%** (480/619)
+_The gap between Bar 1 and Bar 3 is the real remaining work: 139 entries are correctly identified and stack-correct, but inert — the DC does something there and this port does not._
 
 _Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.AAD` `.ABD` `.ACM` `.ACT` `.ADP` `.AGD` `.AIA` `.AMA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.AVQ` `.AVT` `.CSV` `.PPF` `.PVR` `.SEQ` `.TXT`); it measures asset-pipeline ingestion only. Bar 3 counts the same 619 entries as Bar 1, but by whether the handler body contains any statement beyond `asb_pop_*(s);` / `asb_push_*(s, <numeric literal>);` / `for (…) asb_pop_*(s);` / `(void)s;` — i.e. whether the behaviour runs, not whether it is understood. Bars 1 and 2 measure knowledge and ingestion and both saturated; Bar 3 is the one that still has room, and it is deliberately the pessimistic reading. None of the three implies the game is playable at 100%; all are necessary, none is sufficient. Regenerate: `python3 tools/progress_bars.py` (`--verbose` also lists the extension breakdown and the inert API indices). `--verbose` also splits the inert handlers by WHY they are inert; that split reads the handler comments, so a handler whose reason is written in wording the phrase list does not know counts as unexplained and lands back on the work queue. Write a new refusal as an explicit `INERT: <reason>` marker in the comment -- that is recognised outright and needs no phrase to match. Recompute after implementing/relabeling ASB APIs, wiring an existing API to a real subsystem, or adding a new file-format loader.
 
@@ -62,11 +62,22 @@ extracted tree leaves the `[aob] not found` count **unchanged at 33** while
 catalog 113→31 (the hardcoded seed) and nothing loads at all. If models came from
 disk the first number would have exploded — it didn't.
 
-So: **drop the archives → no geometry, no textures. Drop `assets/` → no collision,
-no action points, no fonts, no text.** Neither is optional, and neither failure
-announces itself; `./headhunter --check` reports on both.
+So (measured with the old layout): **drop the archives → no geometry, no textures.
+Drop the extracted tree → no collision, no action points, no fonts, no text.**
 
-Extract an archive: `tools/unpack_ahf.py <file.AHF> [outdir]`
+**Since todo (1665)/(1671) both come from the installation directory `install/`**
+(`./headhunter --install <disc images>`; `dump_v2/` and `assets/` are deleted):
+- the "archive" side is `install/archives/cd{1,2}/<ARCHIVE>.lst` — `src/vfs.c`
+  rebuilds each archive from its list + `install/data/`;
+- the "disk" side (`.ACT`, `.APT`, font/locale fallback) is the virtual tree
+  `@install/<ARCHIVE>/<path>` that `hh_fopen()`/`hh_opendir()` resolve into
+  `install/data/` (mods in `install/mods/` first).
+
+The split above still holds inside the port — loaders that `fopen()` still never
+see an archive — but both halves now have the same single source. Missing
+`install/` → the port stops at startup with install instructions (todo (1669)).
+
+Extract an archive by hand (still works on any `.AHF`): `tools/unpack_ahf.py <file.AHF> [outdir]`
 
 ### Configuration suite
 
@@ -704,7 +715,7 @@ Extracted from the Dreamcast binary string pool at 0x8C13DBEC (108 bytes of poin
 | 4 |2DOB | 0x04 | 2D object |
 | 5 |3DND | 0x05 | 3D node flag clear |
 | 6 |2DND | 0x06 | 2D node flag set |
-| 7 |2DPS | 0x07 | 2D polygon strip (12 bytes) |
+| 7 |2DPS | 0x07 | Middle of a `2DOB` sprite in its bone's space (vec3; todo (1757)) |
 | 8 |LINK | 0x08 | Surface/bone index list (u16 count + u32[]) |
 | 9 |UVVE | 0x09 | UV vertex data (8-byte entries) |
 |10 |UVAN | 0x0A | UV animation |

@@ -25,6 +25,9 @@ SRC_OBJS = \
     src/main.o \
     src/config.o \
     src/paths.o \
+    src/install.o \
+    src/disc_image.o \
+    src/vfs.o \
     src/game_init.o \
     src/game_main.o \
     src/game_state.o \
@@ -69,12 +72,17 @@ SRC_OBJS = \
     src/vr_menu.o \
     src/licence_test.o \
     src/list_widget.o \
-    src/anim_state.o src/crate_push.o src/race_track.o src/root_motion.o src/bike.o src/game_mode_flags.o src/camera_script.o src/hero_body.o src/hero_input.o src/head_look.o src/hero_turn.o src/hero_wall.o src/hero_target.o src/hero_aim_pose.o src/hero_weapon.o src/quick_select.o src/body_push.o src/hero_gear.o src/hero_stealth.o src/hero_trace.o src/obj_use.o src/music_fade.o src/patrol_halt.o src/obj_tween.o src/enemy_alert.o src/leila_help.o src/room_spawn.o src/particle_fx.o src/enemy_head.o src/weapon_table.o src/hero_hit.o src/rumble.o src/level_flags.o \
+    src/anim_state.o src/crate_push.o src/race_track.o src/root_motion.o src/bike.o src/game_mode_flags.o src/camera_script.o src/hero_body.o src/world_sensors.o src/hero_input.o src/head_look.o src/hero_turn.o src/hero_wall.o src/hero_target.o src/hero_aim_pose.o src/hero_weapon.o src/quick_select.o src/body_push.o src/hero_gear.o src/hero_stealth.o src/hero_trace.o src/obj_use.o src/music_fade.o src/patrol_halt.o src/obj_tween.o src/enemy_alert.o src/leila_help.o src/room_spawn.o src/particle_fx.o src/enemy_head.o src/weapon_table.o src/hero_hit.o src/rumble.o src/level_flags.o \
     src/save_game.o \
     src/player_fire.o \
     src/mine_pool.o \
     src/grenade_pool.o \
     src/missile_pool.o \
+    src/greywolf_cannon.o \
+    src/deck_boss.o \
+    src/laser_gate.o \
+    src/light_anim.o \
+    src/adam2_weapons.o src/adam3_finale.o src/adam1_pipes.o \
     src/hero_mine.o \
     src/map_hud.o \
     src/push_grid.o \
@@ -100,7 +108,9 @@ SRC_OBJS = \
     src/counter_widget.o \
     src/seq_puzzle.o \
     src/spider_pool.o \
+    src/spider_view.o \
     src/searchlight.o \
+    src/aquadome_fight.o \
     src/glow_pool.o \
     src/glow_draw.o \
     src/vr_status.o \
@@ -122,6 +132,11 @@ SRC_OBJS = \
     src/video_mode.o \
     src/interaction_mode.o \
     src/choice_menu.o \
+    src/redfight.o \
+    src/ship_puzzle.o \
+    src/safe_puzzle.o \
+    src/end_credits.o \
+    src/game_stats.o \
     src/bankhack.o \
     src/bankhack_ui.o \
     src/keycard_vignette.o \
@@ -161,7 +176,8 @@ AOB_VIEWER_OBJS := \
     $(AOB_VIEWER_DIR)/shader.o \
     sdk/impl/pvr_texture.o \
     src/config.o \
-    src/paths.o
+    src/paths.o \
+    src/vfs.o
 
 .PHONY: all clean
 
@@ -176,7 +192,7 @@ aob_viewer: $(AOB_VIEWER_OBJS)
 pvr_to_ppm: tools/pvr_to_ppm.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-font_preview: tools/font_preview.o src/font2d.o sdk/impl/pvr_texture.o
+font_preview: tools/font_preview.o src/font2d.o src/vfs.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 # Renders one .AOB through the GAME's loader and renderer (not aob_viewer's
@@ -201,7 +217,7 @@ aoa_walk: tools/aoa_walk.o sdk/external/aob_viewer/aob_anim.o sdk/external/aob_v
 tools/adp_walk.o: tools/adp_walk.c
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
-adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o
+adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^ $(shell pkg-config --libs sdl2) -lm
 
 # asset_debug -- interaktives Sichtgeraet fuer .AOB/.AOA, .ADP und .4XM
@@ -218,7 +234,7 @@ asset_debug: tools/asset_debug.o \
     $(AOB_VIEWER_DIR)/aob_parser.o $(AOB_VIEWER_DIR)/aob_anim.o \
     $(AOB_VIEWER_DIR)/renderer.o $(AOB_VIEWER_DIR)/shader.o \
     sdk/impl/pvr_texture.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o \
-    src/config.o src/paths.o
+    src/config.o src/paths.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 tools/txt_walk.o: tools/txt_walk.c
@@ -226,10 +242,10 @@ tools/txt_walk.o: tools/txt_walk.c
 
 # txt_walk -- Korpusprobe ueber die Rich-Text-Dokumente. Haengt nur an
 # src/txt_loader.o, kein SDL/GL noetig.
-txt_walk: tools/txt_walk.o src/txt_loader.o
+txt_walk: tools/txt_walk.o src/txt_loader.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^
 
-acm_walk: tools/acm_walk.o src/acm_loader.o
+acm_walk: tools/acm_walk.o src/acm_loader.o src/vfs.o
 	$(CC) $(CFLAGS) -o $@ $^
 
 aob_walk: tools/aob_walk.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))

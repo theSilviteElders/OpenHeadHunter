@@ -7,6 +7,7 @@
 #include <GL/gl.h>
 #include "hud_gauge.h"
 #include "ui_text.h"
+#include "player_hp.h"
 #include "kamui2.h"
 #include "hud_space.h"
 
@@ -116,6 +117,40 @@ static void select_and(int sel, int snap, int target, int is_hide)
 void hud_gauge_show(int sel, int snap) { select_and(sel, snap, GAUGE_SHOWN,  0); }
 void hud_gauge_hide(int sel, int snap) { select_and(sel, snap, GAUGE_HIDDEN, 1); }
 
+/* (1781) The HP widget's own rules in the hero tick.  DAT_8c152124 = 5 s of
+ * ticks, set by every health change (FUN_8c1125b0, also by a hit that does
+ * nothing); while it runs the widget is asked for (0x8c1031a2..0x8c1031b6).
+ * Further on (0x8c1038ce..0x8c103932): gun up past 0.6 (ctx+0xfc) or armour
+ * left (ctx+0xa0) -> shown; else, unless the alert level is 2 or 3 or the
+ * timer runs, hidden.  The hero tick comes from the script round (API[615],
+ * FUN_8c0cef40), BEFORE the enemies (FUN_8c04d830), so what a boss or the
+ * deck fight asks for wins.  HH_HP_GAUGE_OLD=1 = only the change of level. */
+static int g_hp_ticks;
+void hud_gauge_hp_changed(void) { g_hp_ticks = 150; }
+
+static int gauge_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HP_GAUGE_OLD"); old = (e && e[0] == '1') || !hud_gauge_rom_rules(); }
+    return old;
+}
+
+void hud_gauge_boss_tick(void) { if (!gauge_old()) hud_gauge_show(1, 0); }
+
+void hud_gauge_hero_tick(int ticks, float aim, float armour, int alert)
+{
+    static int said = -1;
+    if (gauge_old() || ticks <= 0) return;
+    g_hp_ticks = g_hp_ticks > ticks ? g_hp_ticks - ticks : 0;
+    int why = g_hp_ticks > 0 ? 1 : aim > 0.6f ? 2 : armour > 0.0f ? 3 : (alert == 2 || alert == 3) ? 4 : 0;
+    if (why >= 1 && why <= 3) hud_gauge_show(1, 0);
+    else if (!why)            hud_gauge_hide(1, 0);
+    if (why != said && getenv("HH_HP_GAUGE_TRACE"))
+        fprintf(stderr, "[gauge] HP-Leiste: %s\n", why == 1 ? "an, HP geaendert" : why == 2 ? "an, Waffe oben" :
+                why == 3 ? "an, Ruestung" : why == 4 ? "bleibt, Alarm" : "aus");
+    said = why;
+}
+
 void hud_gauge_deactivate_boss(void) { g_rec[0].enabled = 0; }
 
 /* FUN_8c07d200, verbatim: nothing while current == target; count the delay
@@ -176,6 +211,11 @@ float hud_gauge_x(int slot)     { const HudGauge *g = rec(slot); return g ? g->x
 float hud_gauge_y(int slot)     { const HudGauge *g = rec(slot); return g ? g->y : 0.0f; }
 float hud_gauge_value(int slot) { const HudGauge *g = rec(slot); return g ? g->value : 0.0f; }
 float hud_gauge_max(int slot)   { const HudGauge *g = rec(slot); return g ? g->max : 0.0f; }
+/* (1728) API[443] -> FUN_8c07d1e8: strcpy to 0x8c2437fc = record 1 (0x8c2437e0) + 0x1c */
+void hud_gauge_set_player_label(const char *label)
+{
+    snprintf(g_rec[1].label, sizeof g_rec[1].label, "%s", label ? label : "");
+}
 const char *hud_gauge_label(int slot) { const HudGauge *g = rec(slot); return g ? g->label : ""; }
 
 /* ---- drawing: records 0 and 2 --------------------------------------- */
@@ -262,7 +302,7 @@ void hud_gauge_init(void)
      * runs that script, so record 1 -- the HP widget -- was never active.
      * Activated here, stably hidden, as after the first level reset. */
     if (hud_gauge_rom_rules()) {
-        activate(1, 421, 403, "JACK WADE");
+        activate(1, 421, 403, player_hp_label()[0] ? player_hp_label() : "JACK WADE");   /* (1728) API[443] came first */
         g_rec[1].cur = g_rec[1].target = GAUGE_HIDDEN;
     }
 }

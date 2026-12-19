@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <GL/gl.h>
+#include "deck_boss.h"
 #include "player_hp.h"
 #include "hud_gauge.h"
 #include "kamui2.h"
@@ -66,7 +67,9 @@ void player_hp_set_max(float max_hp)
 
 float player_hp_damage(float amount)
 {
+    hud_gauge_hp_changed();                     /* (1781) before every refusal, as FUN_8c1125b0 */
     if (amount <= 0.0f) return g_hp;
+    if (deck_boss_invulnerable()) return g_hp;  /* (1747) 0x8c14adac, API[590](7, 1, 0) */
     if (getenv("HH_GOD")) return g_hp;          /* (1439) Testhilfe fuer kopflose Wegproben, kein Spielverhalten */
     float pool = g_armour;
     g_hp -= armour_add(-amount);              /* (807) FUN_8c1125b0: the pool first */
@@ -85,8 +88,14 @@ void player_hp_kill(void)
     if (getenv("HH_HP_TRACE")) fprintf(stderr, "[hp] kill: health -> 0\n");
 }
 
+void player_hp_set(float hp)                         /* (1777) */
+{
+    g_hp = hp < 0.0f ? 0.0f : hp > g_hp_max ? g_hp_max : hp;
+}
+
 float player_hp_heal(float amount)
 {
+    hud_gauge_hp_changed();                     /* (1781) */
     if (amount <= 0.0f) return g_hp;
     g_hp += amount;
     if (g_hp > g_hp_max) g_hp = g_hp_max;
@@ -197,7 +206,7 @@ static void rom_label(float ga)
  *     reserve = pool - magazine, "%d" <= 999, LEFT-aligned (FUN_8c0e8460)
  *       at (x+170-s, y+17) -- or, with a negative clip size, item 0x5b or
  *       DAT_8c14addc, the `infinite` model at (x-185, y-215);
- *     s += 10: `hud_ammo` (the separator) at (x-s-10-150, y-217); s += 8;
+ *     s += 10: `hud_ammo` (the three bars) at (x-s-150, y-217); s += 8;
  *     magazine, RIGHT-aligned (FUN_8c0e9598) at (x+170-s, y+17)
  *   other weapon: s += 18; its item count right-aligned at (x+170-s, y+17),
  *     or `infinite` at (x-185, y-215)
@@ -246,7 +255,7 @@ static void rom_ammo(float ga, float sx, float sy)
             x1 = x + 170.0f - s;                                     /* left-aligned */
         } else AT(sp_inf, x - 185.0f, y - 215.0f);
         s += 10.0f;
-        AT(sp_sep, x - s - 10.0f - 150.0f, y - 217.0f);
+        AT(sp_sep, x - s - 150.0f, y - 217.0f);          /* (1708) s holds the 10 already (0x8c07e1a0); it was taken off twice */
         s += 8.0f;
         int m = hero_weapon_magazine();
         if (m > 999) m = 999;

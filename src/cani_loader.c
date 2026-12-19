@@ -13,6 +13,7 @@
  */
 
 #include "cani_loader.h"
+#include "vfs.h"
 #include "camera.h"
 
 #include <math.h>
@@ -121,7 +122,7 @@ int cani_parse_memory(const uint8_t *data, int size, const char *name, CaniPath 
 int cani_parse(const char *path, CaniPath *out)
 {
     if (!path || !out) return -1;
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return -8;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -9; }
     long size = ftell(f);

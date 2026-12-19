@@ -1401,15 +1401,10 @@ int lgts_parse_block(const uint8_t *data, int offset, int size, AswLight *out)
         case TAG_NAER: if (offset+4 > size) return -1; memcpy(&out->near_end,  data+offset, 4); offset += 4; break;
 
         case TAG_LGAN: {
-            /* Light animation: five header dwords (the fifth is the keyframe
-               count, the second lands at anim+0xd0), then count × 12 bytes --
-               a time plus two value channels. The ROM allocates a 232-byte
-               struct for it; we only need to step over it correctly. */
-            if (offset + 20 > size) return -1;
-            int32_t kf;
-            memcpy(&kf, data + offset + 16, 4);
-            if (kf < 0 || kf > 16) return -1;      /* the struct holds 16 at most */
-            offset += 20 + kf * 12;
+            /* (1750) brightness over time, see light_anim.h */
+            int len = light_anim_parse(&out->anim, data + offset, size - offset);
+            if (len < 0) return -1;
+            offset += len;
             out->has_anim = 1;
             break;
         }
@@ -2286,6 +2281,37 @@ static void asw_lodo_add(int owner_reg, int ref_reg, int level)
     r->owner_obj = r->ref_obj = -1;
 }
 
+static int asw_matr_t_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_MATR_T"); on = !(e && e[0] == '0'); }
+    return on;
+}
+/* (1630) An object's world_matrix in the v x M form the bone/node code uses
+ * (w = x*m[0] + y*m[4] + z*m[8] + m[3]).  Since (1619) world_matrix holds
+ * the MATR transposed for the renderer (rows: w = m[0]x + m[1]y + m[2]z),
+ * so readers in v x M form must transpose it back -- the ground triangles
+ * and the particle owner still read it as before (1619) and turned rotated
+ * placements the other way.  HH_WM_ROWVEC=0 = old (plain copy). */
+void asw_wm_rowvec(const float wm[12], float out[12])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WM_ROWVEC"); on = !(e && e[0] == '0'); }
+    memcpy(out, wm, sizeof(float) * 12);
+    if (!on || !asw_matr_t_on()) return;
+    out[1] = wm[4]; out[4] = wm[1];
+    out[2] = wm[8]; out[8] = wm[2];
+    out[6] = wm[9]; out[9] = wm[6];
+}
+static void asw_matr_fix(float *m)   /* (1619) Probe: Drehteil transponieren */
+{
+    if (!asw_matr_t_on()) return;
+    float t;
+    t = m[1]; m[1] = m[4]; m[4] = t;
+    t = m[2]; m[2] = m[8]; m[8] = t;
+    t = m[6]; m[6] = m[9]; m[9] = t;
+}
+static int g_inob_ref_obj[8192], g_inob_ref_val[8192], g_inob_ref_n;   /* (1619) INOB u16 je Objekt */
 static AswRegEntry *g_registry;
 static int          g_registry_count, g_registry_cap;
 static int          g_reg_objs, g_reg_lgts;
@@ -2501,6 +2527,7 @@ static int cola_anim_on(void)
 
 static void cola_write(AOBModel *m, const AobCola *c, const uint32_t *src)
 {
+    if (c->sink) { memcpy(c->sink, src, sizeof(uint32_t) * (size_t)c->width); return; }   /* (1701) */
     if (c->nd < 0) {
         for (int k = 0; k < c->width; k++) {
             int vi = (m->argb_slots && k < m->argb_slot_count) ? m->argb_slots[k] : -1;
@@ -2618,6 +2645,11 @@ static void cola_eval(AOBModel *m, AobCola *c, int32_t now)
     if (tmp != stackbuf) free(tmp);
 }
 
+void asw_cola_eval_sink(AobCola *c)
+{
+    if (c && c->sink && c->rows && c->nd >= 0 && cola_anim_on()) cola_eval(NULL, c, (int32_t)aob_game_clock());
+}
+
 /* (1358) Ein AOB-Modell kann von mehreren Objekten geteilt werden; die
  * Bank liegt im Modell wie auf der DC (am Unterobjekt des geladenen
  * Modells) -- je Bild genuegt EIN Durchgang. */
@@ -2693,6 +2725,64 @@ int asw_cola_broadcast(int id, int value)
     return n;
 }
 
+/* (1750) FUN_8c114c7c(id): a ping-pong bank still on its way up runs back
+ * the way it came, and its channel goes off when it is down.  The ROM walks
+ * only the level's own objects (type 0 of _DAT_8c2d3030, +0x4c). */
+int asw_cola_reverse(int id)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!cola_anim_on() || !mgr) return 0;
+    int32_t now = (int32_t)aob_game_clock();
+    int n = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        for (int k = 0; k < o->aob_model->cola_count; k++) {
+            AobCola *c = &o->aob_model->colas[k];
+            if (c->nd >= 0 || c->group != id || !c->armed || c->pp != 1) continue;
+            int32_t t = now - c->start;
+            if (t >= c->period) continue;
+            c->start = now - 2 * c->period + t;
+            c->end = now + t;
+            n++;
+        }
+    }
+    return n;
+}
+
+/* (1722) FUN_8c1146e6(id, from, to) -> FUN_8c114608: start the bank at state
+ * `from`, end it after state `to` - 1; (0, 0) = FUN_8c114954(bank, 0). */
+int asw_cola_play(int id, int from, int to)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!cola_anim_on() || !mgr) return 0;
+    int32_t now = (int32_t)aob_game_clock();
+    int n = 0;
+    static uint32_t stamp = 0x40000000u;                 /* apart from asw_cola_broadcast's */
+    stamp++;
+    asb_trigger_enable(id, 1);                           /* 0x8c2e31cc[id] = 1 */
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (m->cola_bcast_stamp == stamp) continue;
+        m->cola_bcast_stamp = stamp;
+        for (int k = 0; k < m->cola_count; k++) {
+            AobCola *c = &m->colas[k];
+            if (c->group != id) continue;
+            if (!c->armed) cola_arm(c, now);
+            if (from == 0 && to == 0) { cola_phase(c, 0, now); n++; continue; }
+            if (from >= to) continue;
+            c->start = now; c->cur = (int)(int8_t)from;
+            for (int q = 0; q < from && q < c->n; q++) c->start -= (int32_t)c->trans[q] + (int32_t)c->dwell[q];
+            c->end = c->start;
+            for (int q = 0; q < to && q < c->n; q++) c->end += (int32_t)c->trans[q] + (int32_t)c->dwell[q];
+            n++;
+        }
+    }
+    return n;
+}
+
 int asw_registry_count(void) { return g_registry_count; }
 
 const AswRegEntry *asw_registry_entry(int i)
@@ -2749,7 +2839,7 @@ static int ground_tri_world(const GbspGroundTri *t, float w[3][3])
         if (t->v[k] >= m->vertex_count) return 0;
         const AOBVertex *v = &m->vertices[t->v[k]];
         if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
-            const float *M = o->world_matrix;
+            float M[12]; asw_wm_rowvec(o->world_matrix, M);   /* (1630) */
             w[k][0] = v->x * M[0] + v->y * M[4] + v->z * M[8]  + M[3];
             w[k][1] = v->x * M[1] + v->y * M[5] + v->z * M[9]  + M[7];
             w[k][2] = v->x * M[2] + v->y * M[6] + v->z * M[10] + M[11];
@@ -2819,6 +2909,24 @@ static void ground_vert_dump(void)
     static int done = 0;
     if (done) return;
     done = 1;
+    if (getenv("HH_WM_CENSUS")) {   /* (1630) wo wirkt asw_wm_rowvec? */
+        int wm = 0, rot = 0, pem = 0, prot = 0;
+        for (int k = 0; k < g_ground_count; k++) {
+            const AswRegEntry *e = asw_registry_entry(g_ground_tris[k].obj_index);
+            const GameObject *o = (e && e->obj_index >= 0) ? objman_get(objman_get_global(), e->obj_index) : NULL;
+            if (!o || !(o->flags & OBJ_FLAG_USE_WORLD_MATRIX)) continue;
+            wm++; const float *M = o->world_matrix;
+            if (fabsf(M[1] - M[4]) > 1e-3f || fabsf(M[2] - M[8]) > 1e-3f || fabsf(M[6] - M[9]) > 1e-3f) rot++;
+        }
+        ObjectManager *om = objman_get_global();
+        for (int i = 0; om && i < om->count; i++) { const GameObject *o = om->slots[i];
+            if (!o || !(o->flags & OBJ_FLAG_USE_WORLD_MATRIX) || !o->aob_model || o->aob_model->emitter_count <= 0) continue;
+            pem++; const float *M = o->world_matrix;
+            if (fabsf(M[1] - M[4]) > 1e-3f || fabsf(M[2] - M[8]) > 1e-3f || fabsf(M[6] - M[9]) > 1e-3f) { prot++;
+                if (prot <= 5) fprintf(stderr, "[wm-census]   Partikelbesitzer '%s' (%d Emitter)\n", o->name, o->aob_model->emitter_count); } }
+        fprintf(stderr, "[wm-census] Boden: %d Dreiecke, %d aus Weltmatrix-Objekten, %d davon gedreht | Partikelbesitzer mit Weltmatrix: %d, %d gedreht\n",
+                g_ground_count, wm, rot, pem, prot);
+    }
     const char *dp = getenv("HH_GVERT_DUMP");
     FILE *df = dp ? fopen(dp, "w") : NULL;
     if (!df) return;
@@ -2835,7 +2943,7 @@ static void ground_vert_dump(void)
             /* world, the same transform as ground_tri_world() */
             const AOBVertex *v = &m->vertices[k]; float w[3];
             if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
-                const float *M = o->world_matrix;
+                float M[12]; asw_wm_rowvec(o->world_matrix, M);   /* (1630) */
                 w[0] = v->x * M[0] + v->y * M[4] + v->z * M[8]  + M[3];
                 w[1] = v->x * M[1] + v->y * M[5] + v->z * M[9]  + M[7];
                 w[2] = v->x * M[2] + v->y * M[6] + v->z * M[10] + M[11];
@@ -3786,7 +3894,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
-                        if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
+                        if (is_billboard && !getenv("HH_BB_OFF")) obj->flags |= OBJ_FLAG_BILLBOARD;
                         obj->asw_alpha = inline_alpha;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         aob_bind_textures(&model);
@@ -3834,7 +3942,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
-                        if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
+                        if (is_billboard && !getenv("HH_BB_OFF")) obj->flags |= OBJ_FLAG_BILLBOARD;
                         obj->asw_alpha = inline_alpha;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         objects_created++;
@@ -4131,7 +4239,7 @@ gbsp_done:
                     strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                     obj->data_tag = TAG_INMA;
                     obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
-                    memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                    memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr)); asw_matr_fix(obj->world_matrix);
                     /* (658) HH_MIRROR_CENSUS=1: placements whose 3x3 has a
                      * negative determinant are MIRRORED instances -- the
                      * candidates for the mirrored "NO PARKING" of (657). */
@@ -4231,8 +4339,9 @@ gbsp_done:
                                 g_registry[g_registry_count - 1].obj_index = mgr->count - 1;
                             strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                             obj->data_tag = TAG_INOB;
+                            if (g_inob_ref_n < 8192) { g_inob_ref_obj[g_inob_ref_n] = mgr->count - 1; g_inob_ref_val[g_inob_ref_n++] = inob_size; }
                             obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
-                            memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                            memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr)); asw_matr_fix(obj->world_matrix);
                             obj->pos[0] = prop_matr[3];
                             obj->pos[1] = prop_matr[7];
                             obj->pos[2] = prop_matr[11];
@@ -4708,6 +4817,56 @@ done:
             }
         }
     }
+    {   /* (1619) INOB = instance: FUN_8c0bade4 case 1 stores its u16, and that
+         * u16 is the REGISTER index of the template object of the same tier
+         * (LOD1_car_audi03 -> LOD1_car_audi04, LODdummy -> LODdummy; checked
+         * in FACTORYAREA with HH_INOB_REF_TRACE).  The template carries the
+         * geometry (INMA, model-local); the instance shares it under its own
+         * MATR.  Before, the port looked for OBJECT\<name>.AOB (never there),
+         * so parked cars were missing while their shadow volume still drew.
+         * Chains are followed (a template may itself be an instance).
+         * HH_INOB_REF=0 = off. */
+        const char *e = getenv("HH_INOB_REF");
+        int on = !(e && e[0] == '0'), applied = 0, unresolved = 0;
+        for (int i = 0; on && i < g_inob_ref_n; i++) {
+            GameObject *o = objman_get(mgr, g_inob_ref_obj[i]);
+            if (!o || o->aob_model) continue;
+            int v = g_inob_ref_val[i];
+            GameObject *t = NULL;
+            for (int hop = 0; hop < 8; hop++) {
+                if (v < 0 || v >= g_registry_count || g_registry[v].obj_index < 0) { t = NULL; break; }
+                t = objman_get(mgr, g_registry[v].obj_index);
+                if (!t || t == o) { t = NULL; break; }
+                if (t->aob_model) break;
+                int nv = -1;   /* the template is itself an instance: follow it */
+                for (int j = 0; j < g_inob_ref_n; j++) if (objman_get(mgr, g_inob_ref_obj[j]) == t) { nv = g_inob_ref_val[j]; break; }
+                if (nv < 0) { t = NULL; break; }
+                v = nv;
+            }
+            if (t && t->aob_model) {
+                o->aob_model = t->aob_model;
+                o->model_shared = 1;
+                if (o->bounds[3] <= 0.0f) o->bounds[3] = t->bounds[3] > 0.0f ? t->bounds[3] : t->aob_model->radius;
+                applied++;
+            } else unresolved++;
+        }
+        if (on && g_inob_ref_n) fprintf(stderr, "[asw] INOB-Instanzen: %d mit Vorlagenmodell, %d ohne (von %d)\n", applied, unresolved, g_inob_ref_n);
+    }
+    if (getenv("HH_INOB_REF_TRACE")) {   /* (1619) wohin zeigt die u16 hinter INOB? */
+        const char *flt = getenv("HH_INOB_REF_TRACE");
+        int shown = 0;
+        for (int i = 0; i < g_inob_ref_n; i++) {
+            GameObject *o = objman_get(mgr, g_inob_ref_obj[i]);
+            if (!o || (flt[0] != '1' && !strcasestr(o->name, flt))) continue;
+            int v = g_inob_ref_val[i];
+            GameObject *t = (v >= 0 && v < g_registry_count && g_registry[v].obj_index >= 0) ? objman_get(mgr, g_registry[v].obj_index) : NULL;
+            GameObject *t1 = (v + 1 < g_registry_count && g_registry[v + 1].obj_index >= 0) ? objman_get(mgr, g_registry[v + 1].obj_index) : NULL;
+            GameObject *tm = (v - 1 >= 0 && v - 1 < g_registry_count && g_registry[v - 1].obj_index >= 0) ? objman_get(mgr, g_registry[v - 1].obj_index) : NULL;
+            if (shown++ < 40)
+                fprintf(stderr, "[inob] '%s' u16 %d -> reg[v-1] '%s' | reg[v] '%s' (%s) | reg[v+1] '%s'  (Register %d)\n", o->name, v,
+                        tm ? tm->name : "-", t ? t->name : "-", t && t->aob_model ? "Modell" : "leer", t1 ? t1->name : "-", g_registry_count);
+        }
+    }
     /* (408) LODO aufloesen: Registerindex -> GameObject. Erst hier, denn ein
      * Verweis darf auf ein Objekt zeigen, das spaeter in der Datei steht. */
     {
@@ -5028,6 +5187,33 @@ int asw_load_to_global(const char *path)
     int n = asw_load(path, mgr);
     if (n > 0 && path)
         snprintf(g_asw_current_path, sizeof(g_asw_current_path), "%s", path);
+    {   /* (1618) HH_OBJ_FIND=<name part>: list matching objects (pos, flags,
+         * vertex bounds in model space) without hiding them */
+        const char *h = getenv("HH_OBJ_FIND");
+        for (int i = 0; h && h[0] && i < mgr->count; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o || !o->name[0] || !strcasestr(o->name, h)) continue;
+            const AOBModel *m = o->aob_model;
+            float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+            for (int v = 0; m && v < m->vertex_count; v++) {
+                float q[3] = { m->vertices[v].x, m->vertices[v].y, m->vertices[v].z };
+                for (int k = 0; k < 3; k++) { if (q[k] < lo[k]) lo[k] = q[k]; if (q[k] > hi[k]) hi[k] = q[k]; }
+            }
+            fprintf(stderr, "[objfind] %d '%s' pos (%.0f %.0f %.0f) Flaggen %#x mode %d Ecken %d Flaechen %d  x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f  Kugel (%.0f %.0f %.0f) r %.0f\n",
+                    i, o->name, o->pos[0], o->pos[1], o->pos[2], (unsigned)o->flags, (int)o->render_mode,
+                    m ? m->vertex_count : -1, m ? m->surface_count : -1, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], o->bounds[0], o->bounds[1], o->bounds[2], o->bounds[3]);
+            if (m && getenv("HH_OBJ_FIND_SURF"))
+                for (int si = 0; si < m->surface_count && si < AOB_MAX_SURFACES; si++)
+                    fprintf(stderr, "[objfind]     Flaeche %d '%s' vram %08x hat_alpha %d alpha_cut %d\n", si, m->surf_texture[si],
+                            (unsigned)m->surf_vram[si], (int)m->surf_has_alpha[si], (int)m->surf_alpha_cut[si]);
+            if (m && getenv("HH_OBJ_FIND_SURF"))
+                fprintf(stderr, "[objfind]     draw_type %d render_mode %d asw_alpha %d alpa0_set %d\n", (int)o->draw_type, (int)o->render_mode, (int)o->asw_alpha, (int)o->alpa0_set);
+            if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX)
+                fprintf(stderr, "[objfind]     MATR %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f  tag %.4s\n",
+                        o->world_matrix[0], o->world_matrix[1], o->world_matrix[2], o->world_matrix[4], o->world_matrix[5], o->world_matrix[6],
+                        o->world_matrix[8], o->world_matrix[9], o->world_matrix[10], (const char *)&o->data_tag);
+        }
+    }
     {   /* (1169) HH_HIDE_OBJ=<name part>: hide matching objects -- a probe to
          * find which object draws something on screen */
         const char *h = getenv("HH_HIDE_OBJ");
@@ -5220,7 +5406,7 @@ static void render_backdrop_gradient(void)
      * already written depth so the floor was not drawn over him, and the
      * gradient was what remained. Sky-blue Jack, from a background. */
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     glDepthMask(GL_FALSE);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
@@ -5228,11 +5414,13 @@ static void render_backdrop_gradient(void)
 
     glBegin(GL_QUADS);
         glColor4f(bot[0], bot[1], bot[2], 1.0f);
-        glVertex3f(-1.0f, -1.0f, 1.0f);
-        glVertex3f( 1.0f, -1.0f, 1.0f);
+        /* (1632) Fernebene: NDC 1 alt, 0 bei Reversed-Z */
+        const float zf = kmyReversedZ() ? 0.0f : 1.0f;
+        glVertex3f(-1.0f, -1.0f, zf);
+        glVertex3f( 1.0f, -1.0f, zf);
         glColor4f(top[0], top[1], top[2], 1.0f);
-        glVertex3f( 1.0f,  1.0f, 1.0f);
-        glVertex3f(-1.0f,  1.0f, 1.0f);
+        glVertex3f( 1.0f,  1.0f, zf);
+        glVertex3f(-1.0f,  1.0f, zf);
     glEnd();
 
     glMatrixMode(GL_PROJECTION); glPopMatrix();
@@ -5366,7 +5554,7 @@ static void render_backdrop_geometry(void)
     if (istrip <= 0) return;
     float hoff = (float)(ioff % istrip);
 
-    float focal = ((float)win_h * 0.5f) / tanf(cam->fov_y * 0.5f);
+    float focal = ((float)win_h * 0.5f) * cam->proj[5];   /* (1697) = 1/tan(fov_y/2), auch unter einer Szenenbrennweite */
     float voff  = sinf(pitch) * (BACKDROP_W * focal) / (BACKDROP_W + focal);
 
     float cx = (float)win_w * 0.5f, cy = (float)win_h * 0.5f;
@@ -5382,7 +5570,7 @@ static void render_backdrop_geometry(void)
     /* Same depth discipline as the gradient: at the far plane, depth test on,
      * depth writes off, so nothing already drawn is overpainted. */
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(kmyDepthFn(GL_LEQUAL));
     glDepthMask(GL_FALSE);
 glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     static int argb_old = -1;
@@ -5452,7 +5640,7 @@ glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
                         glVertex3f((cx + rx) / half_w - 1.0f,
                                    1.0f - (cy + ry) / half_h,
-                                   1.0f);
+                                   kmyReversedZ() ? 0.0f : 1.0f);   /* (1632) Fernebene */
                     }
                     glEnd();
                     corner += len;

@@ -14,6 +14,8 @@ The point is the exceptions -- a field that is one constant in 94 profiles and
 something else in three names those three profiles.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import glob
 import os
 import sys
@@ -97,7 +99,7 @@ def parse(path):
 
 def main():
     files = sorted(glob.glob(sys.argv[1] if len(sys.argv) > 1
-                             else 'assets/*/ENEMYPROFILES/*.PPF'))
+                             else os.path.join(hh_data.assets_root(), '*', 'ENEMYPROFILES', '*.PPF')))
     vals = defaultdict(list)
     setflags = defaultdict(list)
     names = {}

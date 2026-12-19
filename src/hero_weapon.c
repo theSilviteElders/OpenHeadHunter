@@ -4,6 +4,7 @@
 #include "dc_rng.h"   /* (1211) */
 #include "hero_weapon.h"
 #include "hero_gear.h"
+#include "game_mode.h"
 #include "inventory.h"
 #include "object.h"
 #include "aob_loader.h"
@@ -11,6 +12,7 @@
 #include "asb_level.h"
 #include "positional_audio.h"
 #include "quick_select.h"
+#include "kamui2.h"   /* kmyGetFrameCount: Bild in der Schussspur */
 #include "player_hp.h"
 #include "footsteps.h"
 #include "hero_crouch.h"
@@ -117,6 +119,16 @@ int hero_weapon_magazine_size(int w)
     return c ? (int)(short)(c->flags & 0xffffu) : 0;
 }
 
+/* (1778) 0x8c2e1e3c, 0x318 bytes = eleven rows of 0x48: FUN_8c0dc9a8 keeps
+ * them, FUN_8c0dcc50 and FUN_8c0dcb04 bring them back -- the rounds in every
+ * magazine */
+static int s_ck_mag[HW_WEAPONS], s_ck_mag_ok;
+void hero_weapon_checkpoint(int restore)
+{
+    if (!restore) { memcpy(s_ck_mag, s_mag, sizeof s_mag); s_ck_mag_ok = s_mag_init; }
+    else if (s_ck_mag_ok) memcpy(s_mag, s_ck_mag, sizeof s_mag);
+}
+
 /* a level starts loaded: the hero's setup refills (see hero_weapon_reset) */
 static void mag_init(void)
 {
@@ -141,6 +153,16 @@ static int desc_of(int w)
 
 int hero_weapon_desc_row(int w) { return desc_of(w); }
 
+int hero_weapon_muzzle(const GameObject *hero, float m[12])
+{
+    static const char *const k_muzzle[HW_WEAPONS] = {
+        "", "Wp_BlackGuardian_P", "Wp_BlackGuardian_P", "Wp_NeuroStunner_P", "Wp_Mp5_P", "Wp_Spas_P",
+        "Wp_MissileLauncher_P", "", "", "", "Wp_Gun_P" };
+    int w = hero_weapon_current();
+    if (!hero || !hero->aob_model || w < 0 || w >= HW_WEAPONS) return 0;
+    return aob_emitter_world(hero->aob_model, k_muzzle[w], m);
+}
+
 /* the ammo item behind weapon w's descriptor -- desc+0x40 */
 static int ammo_id_of(int w)
 {
@@ -151,7 +173,14 @@ static int ammo_id_of(int w)
 static int ammo_id(void) { return ammo_id_of(hero_weapon_current()); }
 
 /* DAT_8c14addc (a debug gate, never set in the port) or item 0x5b held */
-static int free_ammo(void) { return inventory_count(0x5b) > 0; }
+static int free_ammo(void)
+{
+    /* HH_FREE_AMMO=1 sets the ROM's own debug gate DAT_8c14addc (probe for
+     * cadence measurements: no reserve needed) */
+    static int g = -1;
+    if (g < 0) { const char *e = getenv("HH_FREE_AMMO"); g = (e && e[0] == '1'); }
+    return g || inventory_count(0x5b) > 0;
+}
 
 void hero_weapon_new_game(void)
 {
@@ -214,6 +243,7 @@ void hero_weapon_note_reload_key(int held, int shot_pending)
     }
 }
 
+static void setup_weapon(void);
 void hero_weapon_reset(void)
 {
     s_shell_head = s_shell_count = s_shell_pending = 0; /* (1069) */
@@ -222,6 +252,27 @@ void hero_weapon_reset(void)
     s_equip = 1;
     s_reloading = 0;
     s_reload_armed = 1;
+    setup_weapon();
+    s_flame = s_flame_len = 0.0f;
+}
+
+/* (1737) FUN_8c0caa44, API[241]: with mode 5 or flag (0xbd,3) the possession
+ * itself runs the setup 0x8c100c7c -- AFTER API[242] named the character.
+ * The port ran it only when the level's placeholder was built, with the
+ * character of the level before: Angela came with the Black Guardian, which
+ * her model does not have, and aimed with empty hands.
+ * HH_POSSESS_WEAPON=0 = alt. */
+void hero_weapon_possessed(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_POSSESS_WEAPON"); on = !(e && e[0] == '0'); }
+    if (!on || (game_mode_get() != 5 && !asb_cond_flag_query(0xbd, 3))) return;
+    s_equip = 1;
+    setup_weapon();
+}
+
+static void setup_weapon(void)
+{
     /* (800) FUN_8c100c7e, 0x8c101eec..0x8c101f70, before the refill: Jack
      * (ctx+0x28 == 0) carrying nothing or Angela's Wp_Gun takes his pistol
      * back -- item 3 (the upgrade) if held, else 2; Angela (ctx+0x28 == 1)
@@ -239,7 +290,6 @@ void hero_weapon_reset(void)
                              angela ? "Angela" : "Jack", w, hero_weapon_current());
     }
     hero_weapon_refill_all();                           /* FUN_8c100c7e, 0x8c101f74 */
-    s_flame = s_flame_len = 0.0f;
 }
 
 static void set_surf(AOBModel *m, int w, int f, int on)
@@ -328,6 +378,31 @@ void hero_weapon_shot(void)
     if (size > 0 && !free_ammo()) inventory_remove(ammo_id(), 1);
 }
 
+/* (1771) The list ctx+0x1b4/+0x1b8, filled when a weapon is drawn
+ * (0x8c1023d0..0x8c102572): weapons 1..5 and 10 have two, the launcher only
+ * the muzzle, 7/8/9 none; one name missing on the model empties the list.
+ * The NeuroStunner's row really names the Black Guardian's shell.
+ * FUN_8c0cace2 leaves a running emitter alone.  HH_HERO_SHOT_FX=0 = alt. */
+void hero_weapon_shot_fx(int slot, const GameObject *hero)
+{
+    static const char *const k[HW_WEAPONS][2] = {
+        { NULL }, { "Wp_BlackGuardian_P", "Wp_BlackGuardian_Shell_P" }, { "Wp_BlackGuardian_P", "Wp_BlackGuardian_Shell_P" },
+        { "Wp_NeuroStunner_P", "Wp_BlackGuardian_Shell_P" }, { "Wp_Mp5_P", "Wp_Mp5_Shell_P" },
+        { "Wp_Spas_P", "Wp_Spas_Shell_P" }, { "Wp_MissileLauncher_P" }, { NULL }, { NULL }, { NULL },
+        { "Wp_Gun_P", "Wp_Gun_Shell_P" } };
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_SHOT_FX"); on = !(e && e[0] == '0'); }
+    int w = hero_weapon_current();
+    if (!on || !hero || !hero->aob_model || w < 0 || w >= HW_WEAPONS) return;
+    float m[12];
+    for (int i = 0; i < 2 && k[w][i]; i++)
+        if (!aob_emitter_world(hero->aob_model, k[w][i], m)) return;
+    for (int i = 0; i < 2 && k[w][i]; i++) {
+        int ok = asb_emitter_named(slot, k[w][i], 1);
+        if (trace()) fprintf(stderr, "[weapon] Emitter %s %s\n", k[w][i], ok ? "laeuft" : "nicht gestartet");
+    }
+}
+
 /* (803) FUN_8c1000c8's shot sounds, per weapon (0x8c10082a switch):
  * FUN_8c0d5204(emitter[ctx+0x398], cache[group], 0, ...) on the hero's
  * rotating emitters (3000..10000, see hero_aim_pose.c), gain 1.0 (flag
@@ -364,8 +439,8 @@ int hero_weapon_shot_sound(const float pos[3])
     }
     if (w == 4)
         pos_audio_emitter_start("Weapons\\Mp5_Shot_Mec", pos[0], pos[1], pos[2], 200.0f, 1500.0f, 1.0f, 0, 1);
-    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d, pitch %+d\n", w, k[w],
-                         w == 4 ? " + Mp5_Shot_Mec" : "", h, pit);
+    if (trace()) fprintf(stderr, "[weapon] shot sound %d: %s%s -> source %d, pitch %+d (Bild %u)\n", w, k[w],
+                         w == 4 ? " + Mp5_Shot_Mec" : "", h, pit, (unsigned)kmyGetFrameCount());
     return h;
 }
 
@@ -440,6 +515,29 @@ int hero_weapon_charge_tick(GameObject *hero, int aim_ok, float g)
         return 1;                                                   /* ctx+0x128 = 1 */
     }
     return 0;
+}
+
+/* FUN_8c1022c8 with ctx+0x1b0 set: hide all, then show the current
+ * weapon's own surfaces (the flame stays off). */
+static void equip_now(AOBModel *m)
+{
+    int w = hero_weapon_current();
+    s_equip = 0;
+    hide_all(m);
+    if ((w >= 1 && w <= 5) || w == 10) { set_surf(m, w, 0, 1); set_surf(m, w, 4, 1); }
+    if (w == 3) s_lights = 1;   /* (806) +0x1c = WP_NeuroCharge_01 is on: the charge's
+                                 * idle branch (0x8c1060c0) puts it out next frame */
+    else if (w >= 6 && w <= 9)           set_surf(m, w, 0, 1);
+    if (trace()) fprintf(stderr, "[weapon] equip %d: %s%s%s\n", w,
+                         k_surf[w][0][0] ? k_surf[w][0] : "(nothing)",
+                         k_surf[w][4][0] ? " + " : "", k_surf[w][4]);
+}
+
+/* (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c,
+ * G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. */
+void hero_weapon_reequip_now(GameObject *hero)
+{
+    if (hero && hero->aob_model) equip_now(hero->aob_model);
 }
 
 void hero_weapon_tick(GameObject *hero, float g)
@@ -518,17 +616,7 @@ void hero_weapon_tick(GameObject *hero, float g)
         }
     }
     int w = hero_weapon_current();
-    if (s_equip) {                                      /* FUN_8c1022c8 */
-        s_equip = 0;
-        hide_all(m);
-        if ((w >= 1 && w <= 5) || w == 10) { set_surf(m, w, 0, 1); set_surf(m, w, 4, 1); }
-        if (w == 3) s_lights = 1;   /* (806) +0x1c = WP_NeuroCharge_01 is on: the charge's
-                                     * idle branch (0x8c1060c0) puts it out next frame */
-        else if (w >= 6 && w <= 9)           set_surf(m, w, 0, 1);
-        if (trace()) fprintf(stderr, "[weapon] equip %d: %s%s%s\n", w,
-                             k_surf[w][0][0] ? k_surf[w][0] : "(nothing)",
-                             k_surf[w][4][0] ? " + " : "", k_surf[w][4]);
-    }
+    if (s_equip) equip_now(m);                          /* FUN_8c1022c8 */
     /* 0x8c10aa9e: the flame at 255 * left / total */
     int on = s_flame_len > 0.0f && s_flame > 0.0f;
     set_surf(m, w, 3, on);

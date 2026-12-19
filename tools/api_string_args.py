@@ -42,6 +42,8 @@ Two limits worth knowing before trusting a row:
   45% <var>, so its 57 resolved names are a lower bound on its vocabulary.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import re
 import sys
@@ -50,7 +52,7 @@ import struct
 from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ASSETS = os.path.join(ROOT, 'assets')
+ASSETS = hh_data.assets_root()
 
 OP_PUSH_INT, OP_PUSH_FLT = 0x00, 0x01
 OP_ADDR_A, OP_ADDR_B, OP_CALL_API = 0x22, 0x23, 0x07

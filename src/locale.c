@@ -1,6 +1,7 @@
 /* locale.c — localized string lookup. See locale.h for the format writeup. */
 
 #include "locale.h"
+#include "vfs.h"
 #include "config.h"
 #include "paths.h"
 #include "ahf_manager.h"
@@ -15,6 +16,9 @@
 typedef struct {
     char *fields[LOCALE_FIELDS];   /* into the record's own storage */
     char *storage;                 /* one allocation per record */
+    const char *key;               /* (1682) lookup key: fields[0] for the quoted
+                                      tables, the separate column 0 for the
+                                      unquoted level/dialogue files */
 } LocaleRecord;
 
 static LocaleRecord g_recs[LOCALE_MAX_RECORDS];
@@ -114,8 +118,19 @@ int locale_load_from_memory(const char *data, int len, const char *name)
          * than guessed at. */
         while (start < end && (data[start] == ' ' || data[start] == '\t')) start++;
         while (end > start && (data[end - 1] == ' ' || data[end - 1] == '\t')) end--;
-        if (end - start < 2 || data[start] != '"' || data[end - 1] != '"') continue;
-        start++; end--;
+        /* (1682) Two formats.  Quoted ("EN;DE;FR;ES", the row tables
+         * STRING_COLLECTION/INVENTORY/DATABASE_CAPTIONS) as before.  The 95
+         * level/dialogue files (S22_GS.CSV, ANGELA_F1.CSV, ...) are NOT
+         * quoted: `key;EN;DE;FR;ES;[IT;]` -- and FUN_8c07b0a0 hashes column
+         * 0 as the key and column language+1 as the text.  Those lines used
+         * to be skipped entirely, so every level text fell back to its key
+         * ("Gas Station" instead of "Wolfpack Gas Station", and never
+         * German).  HH_LOCALE_UNQUOTED=0 = alt (skip). */
+        static int unq = -1;
+        if (unq < 0) { const char *e = getenv("HH_LOCALE_UNQUOTED"); unq = !(e && e[0] == '0'); }
+        int quoted = (end - start >= 2 && data[start] == '"' && data[end - 1] == '"');
+        if (!quoted && !unq) continue;
+        if (quoted) { start++; end--; }
         if (end <= start) continue;
 
         LocaleRecord *r = &g_recs[g_rec_count];
@@ -123,7 +138,38 @@ int locale_load_from_memory(const char *data, int len, const char *name)
         if (!r->storage) break;
         memcpy(r->storage, data + start, (size_t)(end - start));
         r->storage[end - start] = '\0';
-        split_record(r);
+        if (quoted) {
+            /* (1745) FUN_8c07b3b8, the row-table reader: backslash + n is one
+             * newline character */
+            char *w = r->storage;
+            for (char *q = r->storage; *q; q++) {
+                if (q[0] == '\\' && q[1] == 'n') { *w++ = '\n'; q++; }
+                else *w++ = *q;
+            }
+            *w = '\0';
+            split_record(r);
+            r->key = r->fields[0];
+        } else {
+            char *q = strchr(r->storage, ';');
+            if (!q) { free(r->storage); r->storage = NULL; continue; }   /* no text column */
+            *q = '\0';
+            r->key = r->storage;
+            char *rest = q + 1;
+            /* split_record works on storage; shift the view temporarily */
+            char *own = r->storage;
+            r->storage = rest;
+            split_record(r);
+            r->storage = own;
+            /* drop the trailing empty field produced by the final ';' */
+            for (int f = 0; f < LOCALE_FIELDS; f++) {
+                char *t = r->fields[f];
+                if (!t) continue;
+                size_t L = strlen(t);
+                if (L && t[L - 1] == ';') t[L - 1] = '\0';   /* last field kept the rest */
+                char *semi = strchr(t, ';');
+                if (semi && f == LOCALE_FIELDS - 1) *semi = '\0';   /* Italian/empty tail */
+            }
+        }
         g_rec_count++;
     }
 
@@ -142,7 +188,7 @@ int locale_load_from_memory(const char *data, int len, const char *name)
 /* Load a CSV straight off disk. */
 static int locale_load_file(const char *path, const char *name)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return -1;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
     long size = ftell(f);
@@ -210,10 +256,11 @@ const char *locale_get(const char *key)
 
     for (int i = 0; i < g_rec_count; i++) {
         /* Field 0 is both the key and the English text — see locale.h. */
-        if (g_recs[i].fields[0] && strcasecmp(g_recs[i].fields[0], key) == 0) {
+        if (g_recs[i].key && strcasecmp(g_recs[i].key, key) == 0) {
             const char *t = g_recs[i].fields[lang];
             if (t && *t) return t;
-            return g_recs[i].fields[0];
+            if (g_recs[i].fields[0] && *g_recs[i].fields[0]) return g_recs[i].fields[0];
+            return g_recs[i].key;
         }
     }
     /* Mirrors the DC: an unresolved key renders as the key itself. */

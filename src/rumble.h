@@ -11,5 +11,6 @@ void rumble_request(int power, int duration);
 /* FUN_8c115574: the options page's VIBRATION row (1 = on). */
 void rumble_set_enabled(int on);
 int  rumble_enabled(void);
+void rumble_stop(void);   /* (1686) */
 
 #endif

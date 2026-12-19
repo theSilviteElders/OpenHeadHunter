@@ -5,6 +5,7 @@
 #include "pvr_texture.h"
 
 #include <GL/gl.h>
+#include "kamui2.h"   /* (1632) kmyPolygonOffset */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -280,7 +281,7 @@ void decal_draw(void)
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-1.0f, -2.0f);
+    kmyPolygonOffset(-1.0f, -2.0f);
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);                         /* 0xffffffff, opacity 255 */
     glBegin(GL_QUADS);
     for (int i = 0; i < DECAL_POOL; i++) {

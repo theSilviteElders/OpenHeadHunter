@@ -143,6 +143,27 @@ void enemy_nav_repair_edge(const AgdPath *path, int a, int b)
     }
 }
 
+/* (1749) by node.  FUN_8c01eddc appends without looking for doubles, and
+ * FUN_8c01ef14 removes every pair of the node, so a doubled one does no harm;
+ * the port's record stops at 128 pairs. */
+void enemy_nav_break_node(const AgdPath *path, int n)
+{
+    if (!path || n < 0 || n >= path->point_count) return;
+    for (int i = 0; i < path->points[n].link_count; i++) enemy_nav_break_edge(path, n, path->points[n].links[i]);
+}
+
+void enemy_nav_repair_node(const AgdPath *path, int n)
+{
+    int r = broken_find(path);
+    if (r < 0) return;
+    for (int i = 0; i < s_broken[r].count; ) {
+        if (s_broken[r].pair[i][0] != n && s_broken[r].pair[i][1] != n) { i++; continue; }
+        s_broken[r].count--;
+        memmove(&s_broken[r].pair[i], &s_broken[r].pair[i + 1],
+                (size_t)(s_broken[r].count - i) * sizeof(s_broken[r].pair[0]));
+    }
+}
+
 int enemy_nav_edge_broken(const AgdPath *path, int u, int v)
 {
     static int off = -1;             /* HH_NAV_BROKEN=0: the control -- ignore the table */

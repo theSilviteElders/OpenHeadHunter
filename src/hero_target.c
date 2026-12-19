@@ -1,11 +1,13 @@
 /* hero_target.c -- (789) see hero_target.h. */
 #include "hero_target.h"
+#include "aob_loader.h"
 #include "object.h"
 #include "asb_vm.h"
 #include "asb_level.h"
 #include "act_loader.h"
 #include "hero_input.h"
 #include "hero_wall.h"
+#include "hero_crouch.h"
 #include "hud_radar.h"
 #include "camera.h"
 #include <math.h>
@@ -159,14 +161,32 @@ static int best_rec(int only_unflagged)
 }
 
 static int g_trace = -1;
+static int g_wall = 0;                               /* (1704) ctx+0x340 */
+static int g_eye = 0; static float g_eye_pos[3], g_eye_yaw;   /* ctx+0x16c / +0x160 */
+
+/* the translation of the target's object matrix: the animated root (hip)
+ * for a figure, the position for a prop */
+float hero_target_base_y(const GameObject *o, int cls)
+{
+    if (cls == 1 && o->aob_model && o->aob_model->node_count > 0 && o->aob_model->nodes[0].parent < 0) {
+        float y = o->aob_model->nodes[0].world_matrix[7];
+        if (y - o->pos[1] > -50.0f && y - o->pos[1] < 250.0f) return y;   /* PORT: never posed yet */
+    }
+    return o->pos[1];
+}
 
 /* FUN_8c10dad4: score every entry, keep the chain */
 static void score_pass(const GameObject *hero, float aim)
 {
     int run_edge = !(g_prev_run > HT_RUN_EDGE) && aim > HT_RUN_EDGE;
     int plain = hero_wall_side() == 0;                   /* ctx+0x338 == 0, no peek */
-    float E[3] = { hero->pos[0], hero->pos[1] + HT_EYE_Y, hero->pos[2] };
+    float hip = hero_hip_height();                       /* (1705) ctx+0x50 is the hip */
+    float E[3] = { hero->pos[0], hero->pos[1] + hip + HT_EYE_Y, hero->pos[2] };
     float body = hero->rot[1];                           /* ctx+0x88 */
+    if (g_eye) {                                         /* (1704) 0x8c10db12 */
+        E[0] = g_eye_pos[0]; E[1] = g_eye_pos[1] + hip + HT_EYE_Y; E[2] = g_eye_pos[2];
+        body = g_eye_yaw;
+    }
     Camera *cam = camera_get_active();
     float far = (cam && cam->far_clip > 0.0f) ? cam->far_clip : 20000.0f;   /* 0x8c23fcc0 */
     float farm = far - HT_FAR_MARGIN;
@@ -186,8 +206,8 @@ static void score_pass(const GameObject *hero, float aim)
         float why_t = -1.0f;
         int ei = asb_enemy_index_for_object(owner);
         if (en && o && (o->flags & OBJ_FLAG_VISIBLE) && (o->flags & OBJ_FLAG_ACTIVE) &&
-            !(ei >= 0 && asb_enemy_on_ground(ei))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
-            float T[3] = { o->pos[0], o->pos[1] + hgt, o->pos[2] };
+            !(ei >= 0 && (asb_enemy_on_ground(ei) || asb_enemy_out_of_level(ei)))) {     /* 0x8c10dbc4 + (1353) FUN_8c05b810's -100 */
+            float T[3] = { o->pos[0], (hip > 0.0f ? hero_target_base_y(o, cls) : o->pos[1]) + hgt, o->pos[2] };
             float r[3];
             look_at_euler(E, T, r);
             float pitch = -r[0];
@@ -263,7 +283,7 @@ int hero_target_tick(const GameObject *hero, float dt)
     if (g_trace < 0) { const char *t = getenv("HH_TARGET_TRACE"); g_trace = t ? atoi(t) : 0; }
     float g = dt * 30.0f;
     float aim = hero_run_factor();                       /* ctx+0xfc, the gun up (792) */
-    int wall = hero_wall_end();                          /* ctx+0x340 */
+    int wall = g_wall = hero_wall_edge_view(hero, g_eye_pos, &g_eye_yaw, &g_eye);   /* ctx+0x340, (1704) */
 
     /* FUN_8c10e0c0's head: the mode */
     if (wall) { if (g_mode == 0) g_mode = 1; }
@@ -281,8 +301,10 @@ int hero_target_tick(const GameObject *hero, float dt)
         fprintf(stderr, "[target] tick: x %d prev %d frames %.1f aim %.2f wall %d mode %d next %d\n",
                 g_x_now, g_x_prev, g_x_frames, aim, wall, g_mode, g_next);
     if (aim > HT_RUN_EDGE || wall) {
-        if (g_x_now) consider = 1;
-        else if (g_x_prev) {
+        /* (1704) 0x8c10e1ba/0x8c10e1c8: every tick but the one X is released
+         * in -- the port queued the next target only while X was held */
+        if (g_x_now || !g_x_prev) consider = 1;
+        else {
             int cyc = 0;
             if (g_x_frames < 8.0f || wall) {
                 if (g_lock >= 0) cyc = 1;
@@ -327,6 +349,17 @@ int hero_target_tick(const GameObject *hero, float dt)
     return hero_target_locked();
 }
 
+int hero_target_wall(void) { return g_wall; }
+
+/* (1704) ctx+0x298, the white bracket */
+int hero_target_next(int *cls, float *height)
+{
+    if (g_next < 0) return -1;
+    int owner = -1;
+    asb_target_record_info(g_next, &owner, cls, NULL, NULL, height, NULL);
+    return owner;
+}
+
 int hero_target_locked(void)
 {
     if (g_lock < 0) return -1;
@@ -351,11 +384,18 @@ float hero_target_aim_height(void)
     return h;
 }
 
+float hero_target_weight(void)
+{
+    float w = 1.0f;
+    if (g_lock >= 0) asb_target_record_info(g_lock, NULL, NULL, NULL, NULL, NULL, &w);
+    return w;
+}
+
 int hero_target_mode(void) { return g_mode; }
 
 void hero_target_reset(void)
 {
     g_mode = 0; g_lock = -1; g_prev_run = 0.0f;
-    g_chain_n = 0; g_next = -1; g_sn = 0;
+    g_chain_n = 0; g_next = -1; g_sn = 0; g_wall = g_eye = 0;
     g_x_prev = g_x_now = 0; g_x_frames = 0.0f;
 }

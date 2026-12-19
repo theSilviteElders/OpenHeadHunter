@@ -30,18 +30,17 @@
  * ein erneutes Anfordern desselben Titels ihn **nicht** neu startet (die DC
  * fuehrt in `FUN_8c09f010` denselben Vergleich).
  *
- * Nicht nachgebaut: die Ueberblendung zwischen zwei Titeln, die
- * Alarmstinger-Logik um `AlertModeLongGML`/`ShortGML`/`PercGML` (die DC
- * waehlt sie in `FUN_8c09edbe` nach Alarmstufe), und die beiden Ganzzahlen,
- * die `API[609]` neben dem Namen bekommt -- ihre Bedeutung ist nicht belegt,
- * sie werden nur mitprotokolliert.
+ * (1764) Die Alarmmusik (`AlertModeLongGML`/`ShortGML`/`PercGML`) ist
+ * nachgebaut, siehe music_alert_tick() = FUN_8c09f72a.
  */
 
 #ifndef HH_MUSIC_H
 #define HH_MUSIC_H
 
-/* `API[609]`. `a`/`b` sind die zwei unbelegten Ganzzahlen; sie werden
- * mitgefuehrt, aber nicht gedeutet. Rueckgabe 1, wenn gespielt wird. */
+/* `API[609]`. (1764) `a` != 0: this level has alert music (0x8c24d7c8 = 0);
+ * `b` = loop flag (ADXT_SetLpFlg, FUN_8c159170).  RIFF titles
+ * always play once; every script passes 0 for them.
+ * Returns 1 when the title plays. */
 int  music_play(const char *track, int a, int b);
 
 /* `API[611]`: nur den Namen vormerken. Der naechste `music_play(NULL, ...)`
@@ -49,6 +48,10 @@ int  music_play(const char *track, int a, int b);
 void music_queue(const char *track);
 
 void music_stop(void);
+/* (1764) alert music: levels 0x8c24d858 / 85c / 860 from API[607], and the
+ * per-frame state machine FUN_8c09f72a on the global alert level. */
+void music_alert_set_levels(float alert, float perc, float note);
+void music_alert_tick(int steps, int alert_level);
 /* (1382) hold / resume the stream around a movie (FUN_8c09ffd4/FUN_8c0a007a) */
 void music_pause(int on);
 

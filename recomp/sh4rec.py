@@ -10,7 +10,7 @@ Written from the SH-4 programming manual (Renesas/Hitachi) for this project; no
 code from other recompilers or emulators.
 
 usage:
-    sh4rec.py --rom ../dump_v2/cd1/1ST_READ.BIN --out build/rom_funcs.c \\
+    sh4rec.py --rom ../install/disc1/1ST_READ.BIN --out build/rom_funcs.c \\
               [--stop 8c0a1234 ...] [--max N] 8c0b6cc4 8c0a8198 ...
 
 Every listed entry and, transitively, every statically known call target is

@@ -150,7 +150,7 @@ Bitte im Original ein Bild vom MAP-Reiter machen, am besten in der Mall-Oberetag
 ## Lichtanimationen (COLA) gegen das Original (1357)/(1358)
 
 - [ ] **Alarmpuls im Laborkorridor** (1357). Im Port pulsiert der Fluchtkorridor in S05_LAB rot/türkis, etwa 3× je Sekunde (`HH_COLA_ANIM=0` = alt, steht türkis). Gefragt: Sieht das Original genauso aus? Ein kurzes Video oder zwei Bilder genügen.
-- [ ] **Kartenmarker blinken** (1358). Im MAP-Reiter pulsieren Jacks Marker (weiß ↔ graublau) und das Hauptziel (orange ↔ dunkel), einmal je Sekunde. Gefragt: im Original auch?
+- [x] **Kartenmarker blinken** (1358) — ERLEDIGT (1679), 2026-12-14: Im Original pulsiert nur das Hauptziel (1,2 s, PAL), Jacks Pfeil steht. Port angepasst.
 - [ ] **Auslöser 15 in HQ_3** (1358). Türen 17/18, Aufzugsgerät und -knopf in S48_HQ_3 haben Farbbänke, die erst über Auslöser 15 laufen. Gefragt: Wann leuchten/wechseln sie im Original (Aufzug rufen? Tür öffnen?)
 
 ## Ergebnisse der Live-Fahrt 2026-11-21 (S14_FA, North District → Wolfpack HQ → Tankstelle)
@@ -356,14 +356,15 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 ## Motorrad S14_AP_OUT, Spielsitzung 2026-11-28 (Läufe 16–18)
 - **Doppelter Jack:** erledigt (1418).
 - **Kamera taucht ab / Sturz durch den Boden:** Lauf 18 ohne Befund (Nutzer: „passiert nicht mehr“).
-- **Lenkung unzuverlässig, „zieht nach links“:** offen. Aus dem Lageprotokoll von Lauf 18 (alle 2 s):
+- **Lenkung unzuverlässig, „zieht nach links“:** **(1661) geschlossen:** Original (1659) und Port (Geradeausfahrt ohne Lenkeingabe, x über 41 000 Einheiten konstant) ziehen beide nicht. Falls es wieder auffällt: Gamepad-Totzone (Port 12 % je Achse, `kamui2.c` gp_axis_norm) prüfen. Aus dem Lageprotokoll von Lauf 18 (alle 2 s):
   - Mit Stick 0 bleibt der Lenkwinkel bei 0 bis −1,3°. Ein Zug im Stick oder im Lenkwinkel ist damit nicht zu sehen.
   - Bei x 21588 → 20111 stand der Stick 4 s auf +1, der Lenkwinkel bei +24°, der Kurs blieb trotzdem 1,40. Danach lief das Motorrad gegen eine Wand. Wahrscheinlich hat es an der Wand entlanggeschliffen; das ist aber nicht belegt.
   - Kopflos bei Fahrt (Stick ±1 ab Bild 500) dreht der Kurs nach beiden Seiten. Die Messung ist wegen Wandkontakt verrauscht.
   - Nächster Schritt: im Original fühlen, wie träge die Lenkung bei Tempo ist. Im Port eine freie, gerade Teststrecke suchen und den Kurs bei ±1 sauber messen; die Schräglage ist im Port nur ein Stand-in.
 - **Hände nicht am Lenker:** offen. Die Fahrerposen kommen aus JackOnBike (20 Posen); ob die Hände über Knochen oder eine Lenkerbindung am Griff sitzen, ist ungeprüft.
 
-## Motorrad wippt bei hohem Tempo (S14_AP_OUT, Port-Aufzeichnung Lauf 22)
+## Motorrad wippt bei hohem Tempo (S14_AP_OUT, Port-Aufzeichnung Lauf 22) -- ERLEDIGT (1659): Original hüpft auch
+- **(1659) Live 2026-12-11** (`.claude/work/flycast_walk/bike_20261211.txt`, 9 min): Das Original hebt bergauf ebenso ab (Luftanteil je 5 s bis 46 %, Nick −0,1..+0,35), bergab ähnlich (15–32 %). Lenkung auf Geraden im Mittel ±0,01, kein Zug nach links. Hände nicht geprüft (kein Bild).
 - Aufzeichnung: `HH_BIKE_PITCH_TRACE=2` (je 2 Bilder: Nick, Höhe, Tempo, Federung vorn/hinten, Luft vorn/hinten, Schräglage), Datei `.claude/work/play/run22_wippen.log`.
 - **Bergab ruhig:** Federung bleibt voll eingefedert (0,82/0,82), keine Luftphasen, Nick −2…−5°.
 - **Bergauf hüpft es:** Ab y −566 aufwärts heben die Räder abwechselnd ab (Luft 1/0, 0/1, 1/1), Nick springt zwischen −3° und +12°. 242 Luftbilder insgesamt.
@@ -376,7 +377,36 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 - ANGELA_F1_AS ruft API[269](6) direkt nach API[259] (FUN_8c025448 → FUN_8c0a6e7c, Fokusfolge). Die Fokusfolge versteckt das Objekt am Ende nur (obj+3 = 0, 0x8c0a757c); Satz+8 und Position bleiben. Nach dieser Lesart bliebe der Pfeil **auch im Original** stehen.
 - **Im Original bitte prüfen:** Nach dem Aufheben des Adrenalins bei Angela, ist das rote Pfeilsymbol über der Stelle weg? Wenn ja, fehlt im Port noch ein Schritt (z. B. ein Entfernen des Gegenstandsobjekts beim Gutschreiben).
 
-## Punktetafel in der freien Motorradfahrt (todo (1448))
+## Punktetafel in der freien Motorradfahrt (todo (1448)) -- ERLEDIGT (1660): Zähler im Original schon am Ziel
+- **(1660) Live 2026-12-11:** Anzeige `0x8c149f38` = 250 = Ziel `0x8c149f3c`; über 150 km/h steigen Zuwachs `0x8c149f30` (bis 0,35) und Spitze `0x8c149f2c` wie im Port, die Anzeige bleibt 250. Die Adresse `0x8c20c3b8` unten war falsch (liest −0).
 Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blendet sie bei über 150 km/h ein. Laut ROM gibt es außerhalb des VR-Teils keine Sperre. Bitte bei der nächsten Motorradfahrt im Original mitlesen: Zählerstand `0x8c20c3b8` (float), Ziel `0x8c149f3c`, Stufe (nummerierte Flagge 12) und Flagge (0xbd,1). Steht der Zähler schon auf dem Ziel, wäre alles erklärt.
 
 - **(1531) Tankstelle, Eröffnungsszene:** Im Port alarmieren sich Gegner 3/4 während der Szene `E2_Gasstation` und erschießen Jack, bevor er steuerbar ist ((1399)/(1400)). Live mit `gegnerfeuer` + Weltalarm 0x8c235594 vom Funkspruch bis zum Ende der Szene aufzeichnen: Bleibt der Alarm im Original 0?
+
+## STAT-Heldenvorschau: Schrittweite der Clipuhr (todo (1643)) -- ERLEDIGT (1657), live bestätigt
+
+- **Du tust:** Im Original zu Fuß das Pausenmenü öffnen, Reiter STAT, 10 s stehen lassen. Dazu je ein Lauf in 60 Hz und, wenn möglich, in 50 Hz.
+- **Ich lese mit:** je Spielbild die Phase `0x8c2e1c3c` (float, läuft in [0, 1) und bricht um) und die Gier `0x8c14da94`.
+- **Klärt:** um wie viel die Phase je Takt wächst. Ist sie unabhängig vom Clip konstant (Vermutung 50/3600 bei 60 Hz), stellt der Port seine Vorschau-Uhr von Echtzeit auf diesen Schritt um.
+- **Dazu (1645):** Ein Bild vom STAT-Reiter **zu Fuß in Wolfpack HQ** (S48_HQ_2/S27_HQ). Der Port zeichnet die Vorschau dort seit (1645) fast schwarz, weil die Figur in der Welt nahe dem Ursprung beleuchtet wird. Zeigt das Original sie hell, ist die Lichtauswahl falsch.
+
+- **(1658) HQ-Bild 2026-12-11** (`Flycast-2026-12-11 18-06-12.png`, Wolfpack HQ F1 = S27_HQ_1): Jack im Original hell, auch im Schatten stehend. Port Index 13 (S27_HQ_1) ebenfalls hell, etwa 20 % dunkler. Die schwarze Vorschau aus (1645) war Index 27 = **S48_HQ_2**, ein anderes Level. **Offen:** S48_HQ_2 im Original (später im Spiel).
+- **(1657) Live 2026-12-11 (S22_GS, 50 Hz):** Phase `0x8c2e1c3c` 148 s mitgelesen. Schritt je Takt durchweg 0,016667 = 50/(25·120), 25 Takte/s, 0,417 Durchläufe/s = **2,4 s je Durchlauf**, genau wie (1655). Das HQ-Bild (1645) steht noch aus.
+- (1655) **Erledigt aus dem ROM:** Die Uhr läuft mit 2,4 s je Clipdurchlauf, unabhängig von der Cliplänge. Optional zur Bestätigung: Im Original zu Fuß Start drücken, STAT-Reiter, und grob stoppen, wie lange Jacks Standbewegung für einen Durchlauf braucht (erwartet etwa 2,4 s).
+
+## ITEM-Vorschau: Lage gedrehter Gegenstände (todo (1648)) -- ERLEDIGT (1657)
+- **(1657) 2026-12-11:** Im Original angesehen; Urteil des Nutzers: „der Item-Reiter sieht sehr gut aus“. Kein Bild, kein pixelgenauer Vergleich.
+- Seit (1648) wendet der Port die Knotenmatrizen der Gegenstandsvorschau wie alle anderen Zeichner an (v × M). Das ist aus dem ROM belegt, aber nicht am Bild geprüft.
+- **Im Original bitte ein Foto machen:** im Pausenmenü ITEM die Nachtsichtbrille oder den Dietrich auswählen (Auswahl offen, 3D-Vorschau sichtbar). Vergleich: Port mit `HH_PM_GIVE=50 HH_PM_KEYS="2450:;"`.
+
+## Tankstelle (S22_GS): gespiegelte Schrift im Schaufenster (todo (1652) Nachtrag) -- ERLEDIGT (1657): im Original auch da
+- **(1657) Live 2026-12-11** (`<Home-Dir>/Bilder/Flycast/Flycast-2026-12-11 17-55-27.png`): Links neben „FOOD“ steht auch im Original spiegelverkehrt „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“. Die Keulung des Ports ist also richtig. Im Original ist die Spiegelschrift aber deutlich **blasser** als im Port (Port-Bild aus anderem Abstand, mit Nebel; noch nicht vom selben Standort verglichen).
+- **(1662) Nächste Sitzung:** Im Original an der Tankstelle stehen bleiben und „steht“ sagen. Ich lese Lage und Blickrichtung aus dem Speicher und stelle den Port genauso hin. Das Keulen der Rückseiten ist laut ROM richtig ((1662) Nachtrag 3); der Vergleich klärt, warum die Schrift im Original blasser ist (Glasalpha, Sortierung, Licht?).
+- Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
+- **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.
+
+## HQ-Stock E2 (S27_HQ_2): Helligkeit der Objekte (todo (1668) Nachtrag) -- offen
+
+Das Level hat kein Sonnenlicht. Laut ROM bekommt dort jedes Objekt als Licht 0 die erste Sonne des **zuvor** geladenen Levels, weil die Tabelle beim Wechsel nicht geleert wird. Der Port zeichnet ohne Sonne.
+- **Ablauf:** In Flycast über den Aufzug nach E2 fahren, ein Bild von einem Raum mit Möbeln/Figuren machen, Standort notieren. Ich mache dasselbe Bild im Port.
+- **Entscheidet:** Wirken die Objekte im Original heller oder anders getönt als im Port? Dann übernehme ich die Sonne des Vorgängerlevels.

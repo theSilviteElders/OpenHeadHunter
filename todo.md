@@ -295,8 +295,8 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 | Full Sewer_Rat per-frame state machine traced (`FUN_8c0b7350`) — confirms dead rats persist forever as inert corpses, and the `.ACT` collision query is used for death-pose ground-snapping | ℹ️ | Traced the per-frame update loop over the whole rat pool (iterates `DAT_8c151c30` live rats, called once per frame, presumably from the same top-level dispatcher as everything else). Each rat record's state field (offset `0`, same one API[502]/`FUN_8c0b7be4` writes) drives a 4-state machine: **state 0** (idle/patrol) — occasionally plays a randomized ambient sound (`FUN_8c0b6cc4` random-pick + `FUN_8c0d6462` sound trigger, reusing the `RATSWILD`-adjacent `_DAT_8c24014c` sound-group handle), updates facing/orientation each frame, and does a distance/random check (`FUN_8c0b6cc4(0,199)`) that either re-orients the rat or calls `FUN_8c0b77e8` (a "startle/flee" trigger, also called once at spawn — not traced further). **State 1** (startled/standup) — counts down a timer (`piStack_10[0xb]`, set by `FUN_8c0b77e8`) each frame; when it hits `0`, transitions back to state 0, sets a new random wander-velocity (`FUN_8c0b6cc4(-3,3)` on 2 axes), and plays clip index `0` (`Sewer_Rat_Walk`) via `FUN_8c0ca634`. **State 2** (dying, entered by API[502]'s hit handler) — counts down the 21-frame timer set at the hit; each frame it re-queries the level's `.ACT` collision/BSP tree via **`FUN_8c046e96`** (the same real recursive segment-query function ground-truthed earlier this session for the `.ACT` format) to snap the rat's death-fall position onto the floor geometry beneath it — the first confirmed *runtime gameplay* consumer of that query (previously only traced structurally, not seen actually driving behavior). When the countdown reaches `0`: clears a lighting-attachment field and **sets state `3`**. **State 3 (dead) has no case in the switch at all** — the loop just does nothing further for that record every frame after that. This directly answers a piece of the long-standing "kill/despawn" question (left open for the generic object system): at least for this dedicated rat subsystem, "killed" does **not** mean the slot is freed or reclaimed — a dead rat's 72-byte record, and its rendered corpse, persist in the pool for the rest of the level, matching the visible "dead rat corpses stay on the ground" behavior players would expect. Not implemented on the PC port (APIs 499-502 are still bare stubs, per the previous row). |
 | Behavior class 1 ("Greywolf" cannon enemy) confirmed as an outdoor/rain-exposed rider, plus a generic "equip visual variant" submesh idiom found reused across 3 different actor types | ℹ️ | Read class 1's full setup/update pair (`FUN_8c069f84` setup, `FUN_8c06b7a4`/`FUN_8c06bb00` update — the latter two are the actual per-frame pair wired by `FUN_8c0571f4`'s dispatch, not the `FUN_8c06bd10` sound-emitter init documented earlier). Setup attaches **3 rain-droplet particle emitters** by name — `Raindrops_Head`, `Raindrops_Shoulders_01`, `Raindrops_Shoulders_02` — into a small dedicated 0x24-byte weather-FX sub-record (`obj+0x340`), plus a `LightMap_Blue` colored lightmap variant and a `"Jack_"/"JackFireLight"` muzzle-flash prop (same shared prop as class 2). This strongly confirms class 1 is an **outdoors, weather-exposed character** — consistent with it being the biker enemy ("PUBERTBIKER", named in the earlier string-literal corpus scan) riding an open motorcycle through rain, armed with the "Greywolf Cannon" (group `0x23` from the sound-group-cache row above). The update function (`FUN_8c06bb00`) drives a **cannon "mod" state machine**: state `0` = base cannon submesh only (`add_on_mod_low`), state `1` = an upgraded mod visually attached (activates the `Particle_System01`/`TRON_Smoke` particle effects) that also **round-robins through 4 of its own registered sound emitters** (`obj+0x2e8` index into `obj+0x2ec` array — the same `FUN_8c0d5884` emitter slots documented in the earlier sound-emitter-family rows) each time an **in-animation event marker fires** (`*(short*)(obj+0xdc) == 1`, gated by `obj+0xd8 != 0` — see the Phase 2 animation-events row, now updated). The submesh hide/show call underneath (`FUN_8c0fb3c0`, hide 5 named submeshes via `FUN_8c06b7a4`, reveal 1-2 depending on mod state) is **the exact same mechanism** already found for `API[613]` (Jack's equipped-weapon switcher) and behavior class 2 (the Jack-rig NPC) — confirming this "hide N named submeshes, reveal the active 1-2" idiom is a **generic, reused equip/variant-selection utility** across the whole game's asset pipeline, not something special-cased per feature. |
 | **Ground-truthed 3 more mislabeled puzzle-launcher APIs (397/399/402) and found the real language-selection global** | ℹ️ | Following up on the `PuzzleColorCode`/API[396] row below with its sibling APIs. **API[397]** (`FUN_8c027b54`→`FUN_8c0aa0b8`), currently mislabeled `weapon_op` in `asb_api.c` (a no-op that just pushes two zeros) — real body takes **no args**, sets up camera mode 2 (`FUN_8c0326fc`, the 15-mode camera constructor documented earlier), loads 4 named UI resources from `AHFDATA_Puzzle_Bankhack_.ahf` (`puzzle_bank_box`, `puzzle_bank_tunnel`, `puzzle_bank_bar`, `bank_interface`), and pre-warms sound group `0x34` (`Puzzles_Bank_*`, from the sound-group-cache row above) — this is **launch_bankhack_puzzle()**, exactly matching the predicted shape. **API[399]** (`FUN_8c027b8c`→`FUN_8c0ab790`), currently mislabeled `gadget_op` (a no-op pushing one zero) — this is **launch_ship_puzzle()**: spawns 5 UI-widget objects via the same generic `FUN_8c09934a` object-spawn call already documented (UI buttons/panels are just regular spawned objects, textured by a name lookup, not a separate UI-object system), and — the interesting part — **3 of those 5 texture names are chosen by a global language-selection variable, `DAT_8c152470`** (values `0`=default/English, `1`=German, `2`=French, `3`=Spanish, `4`=Italian — e.g. `ship_cancel_off`/`ship_cancel_off_german`/`_french`/`_spanish`/`_italian`). **API[402]** (`FUN_8c027c18`→`FUN_8c0ac664`), currently a bare stub — launches **two** puzzle UIs at once: the `Puzzle_Camera_` interface *and* a full `Puzzle_Safe_` combination-lock UI (spawns a 9-position rotary dial via two families of numbered sprites, `safe_circle_1..9`/`safe_select_1..9`, built with `FUN_8c124748`-formatted names in a loop), independently re-confirming `DAT_8c152470`'s same 5-language mapping on the safe's cancel/ok buttons, then pre-warms sound group `0x35` (`Puzzles_Camera_*`). Minor dev-time bug noted in passing: the safe-dial sprite-generation loop is bounded `local_30 < 2`, so its `local_30==2` branch (which would generate `safe_flash_%d` sprites) is dead code — those flash-icon assets are referenced by name in the binary but never actually spawned. **`DAT_8c152470` is now a confirmed, doubly-cross-referenced find**: the real language-selection global driving all localized UI texture selection (English/German/French/Spanish/Italian) — useful groundwork for anyone wanting to expose language switching on the PC port, though no localized string/audio tables have been located yet (this only covers puzzle-minigame button textures). None of APIs 397/399/402 are implemented on the PC port. |
-| Ground-truthed the remaining 4 named `Interface_*`/`Puzzle_*` UI-launcher APIs (471/473/476/582) — one more confirmed mislabel, plus a newly found QTE fight minigame | ℹ️ | Rounding out the puzzle/UI-launcher cluster started with API[396]/[397]/[399]/[402]. **API[471]** (`FUN_8c0283ac`→`FUN_8c07f470`, currently a bare stub) = **launch_elevator_interface()** — a floor-select panel: `elevator_back`/`elevator_select` plus 4 numbered `elevator_key_%d` buttons, all spawned via the same generic `FUN_8c09934a` UI-widget pattern. No sound-group warm call (unlike the hacking puzzles) — makes sense as plain navigation UI, not a minigame. **API[473]** (`FUN_8c028418`→`FUN_8c080d58`, bare stub) = **launch_tendigit_interface()** — a numeric keypad (`tendigit_back`/`tendigit_key`/`tendigit_select`), presumably for PIN/code entry. **API[476]** (`FUN_8c028494`→`FUN_8c07fabc`) is **mislabeled `map_op`** in `asb_api.c` (currently just pops an int and discards it) — real body is **launch_punch_interface()**, a 16-hole "punch card" UI (`punch_full0_1`..`punch_full0_9` then `punch_full_10`..`punch_full_16`) with per-language (`DAT_8c152470`, the language-select global confirmed in the row above) start-highlight buttons — nothing to do with a map. **API[582]** (`FUN_8c02a3cc`→`FUN_8c0c2cb8`, bare stub) is the most interesting: it loads 3 **music/track resources** (`FUN_8c049c4c`, a different resource loader than the `FUN_8c02c58e` sound-effect one used everywhere else) named `Lab_RedFight`, `Lab_RedFightDie`, `Lab_RedFightWin`, plus 4 directional-input-prompt UI widgets (`redwood_arrow_down`/`_left`/`_right`, `redwood_button_a`) from `Interface_Redwood_` — this reads as a **QTE-style fight/struggle minigame** ("RedFight", win/die outcome music, directional-button prompts), a minigame type not previously identified in the corpus scan (distinct from the code-breaking `Puzzle_*` family). None of these 4 APIs are implemented on the PC port. |
-| Traced the "RedFight" QTE minigame's win/lose outcome handler (`FUN_8c0c333a`) | ℹ️ | Followed up on the newly-found `Interface_Redwood_`/"RedFight" QTE minigame (API[582] row above) by tracing what reads its music-track handles. `FUN_8c0c333a` is the **outcome resolver**: it resets 4 QTE-state globals to `0`, installs a per-frame callback (`FUN_8c04b1a6(&LAB_8c0c2e70)`) and starts the main `Lab_RedFight` loop track, then branches on a result-state global (`_DAT_8c25f254`) once that callback presumably finishes running the QTE: **`== 2`** → lose branch — swaps to a different callback, adjusts some sound engine parameters (`FUN_8c0d686c`), plays the cached **silenced-pistol-shot sound** (`_DAT_8c2400ac` — sound group `9`, `Weapons_GunSilenced_Shot`, from the sound-group-cache row above), plays `Lab_RedFightDie`, and returns `0` — i.e. **failing this QTE ends with Jack (or the NPC) being shot**, not just a generic fail state. **anything else** → win branch — plays `Lab_RedFightWin`, returns `1`. Where `_DAT_8c25f254` actually gets set to `2` (the real per-frame arrow/button QTE-input logic) lives inside `LAB_8c0c2e70` — an internal label inside a *different*, not-yet-force-exported function (same "Ghidra never auto-discovers this address as a function entry" problem solved earlier this session for the 619 ASB API targets via `scripts/ForceAsbApiFunctions.java`) — flagging as a concrete, scoped next step: force that address (and its sibling `FUN_8c0c32d0`) into a function and re-export to get the actual QTE timing/input-window logic. |
+| Ground-truthed the remaining 4 named `Interface_*`/`Puzzle_*` UI-launcher APIs (471/473/476/582) — one more confirmed mislabel, plus a newly found QTE fight minigame | ℹ️ | Rounding out the puzzle/UI-launcher cluster started with API[396]/[397]/[399]/[402]. **API[471]** (`FUN_8c0283ac`→`FUN_8c07f470`, currently a bare stub) = **launch_elevator_interface()** — a floor-select panel: `elevator_back`/`elevator_select` plus 4 numbered `elevator_key_%d` buttons, all spawned via the same generic `FUN_8c09934a` UI-widget pattern. No sound-group warm call (unlike the hacking puzzles) — makes sense as plain navigation UI, not a minigame. **API[473]** (`FUN_8c028418`→`FUN_8c080d58`, bare stub) = **launch_tendigit_interface()** — a numeric keypad (`tendigit_back`/`tendigit_key`/`tendigit_select`), presumably for PIN/code entry. **API[476]** (`FUN_8c028494`→`FUN_8c07fabc`) is **mislabeled `map_op`** in `asb_api.c` (currently just pops an int and discards it) — real body is **launch_punch_interface()**, a 16-hole "punch card" UI (`punch_full0_1`..`punch_full0_9` then `punch_full_10`..`punch_full_16`) with per-language (`DAT_8c152470`, the language-select global confirmed in the row above) start-highlight buttons — nothing to do with a map. **API[582]** (`FUN_8c02a3cc`→`FUN_8c0c2cb8`, bare stub) is the most interesting: it loads 3 **music/track resources** (`FUN_8c049c4c`, a different resource loader than the `FUN_8c02c58e` sound-effect one used everywhere else) named `Lab_RedFight`, `Lab_RedFightDie`, `Lab_RedFightWin`, plus 4 directional-input-prompt UI widgets (`redwood_arrow_down`/`_left`/`_right`, `redwood_button_a`) from `Interface_Redwood_` — this reads as a **QTE-style fight/struggle minigame** ("RedFight", win/die outcome music, directional-button prompts), a minigame type not previously identified in the corpus scan (distinct from the code-breaking `Puzzle_*` family). None of these 4 APIs are implemented on the PC port. **Korrigiert in (1740):** API[582] lädt, API[583] (`FUN_8c02a3e0` -> `FUN_8c0c333a`) startet das Duell; Taste 3 ist L, nicht „unten“. |
+| Traced the "RedFight" QTE minigame's win/lose outcome handler (`FUN_8c0c333a`) | ℹ️ | Followed up on the newly-found `Interface_Redwood_`/"RedFight" QTE minigame (API[582] row above) by tracing what reads its music-track handles. `FUN_8c0c333a` is the **outcome resolver**: it resets 4 QTE-state globals to `0`, installs a per-frame callback (`FUN_8c04b1a6(&LAB_8c0c2e70)`) and starts the main `Lab_RedFight` loop track, then branches on a result-state global (`_DAT_8c25f254`) once that callback presumably finishes running the QTE: **`== 2`** → lose branch — swaps to a different callback, adjusts some sound engine parameters (`FUN_8c0d686c`), plays the cached **silenced-pistol-shot sound** (`_DAT_8c2400ac` — sound group `9`, `Weapons_GunSilenced_Shot`, from the sound-group-cache row above), plays `Lab_RedFightDie`, and returns `0` — i.e. **failing this QTE ends with Jack (or the NPC) being shot**, not just a generic fail state. **anything else** → win branch — plays `Lab_RedFightWin`, returns `1`. Where `_DAT_8c25f254` actually gets set to `2` (the real per-frame arrow/button QTE-input logic) lives inside `LAB_8c0c2e70` — an internal label inside a *different*, not-yet-force-exported function (same "Ghidra never auto-discovers this address as a function entry" problem solved earlier this session for the 619 ASB API targets via `scripts/ForceAsbApiFunctions.java`) — flagging as a concrete, scoped next step: force that address (and its sibling `FUN_8c0c32d0`) into a function and re-export to get the actual QTE timing/input-window logic. **Korrigiert in (1740):** API[582] lädt, API[583] (`FUN_8c02a3e0` -> `FUN_8c0c333a`) startet das Duell; Taste 3 ist L, nicht „unten“. |
 | Read the sound-emitter table's per-frame consumer (`FUN_8c0d3798`, 664 lines) in full — confirms emitters support playlists, and confirms the engine's general "never free per-slot records mid-level" pattern | ℹ️ | Fully read `FUN_8c0d3798`, previously only structurally traced (see the "Sound-emitter table detail" row). Two halves: (1) a **3D-audio-listener update** — branches on `DAT_8c151d94` (0/1/3 = different listener-attachment modes, e.g. following a specific bone/object transform vs. a fixed camera) to fetch the current listener position/orientation via `FUN_8c09aeb2`/`FUN_8c09ae84`, feeding the pan/attenuation math used elsewhere. (2) the **main per-emitter loop**, iterating all `_DAT_8c2c1898` registered emitters at fixed stride `0x5c`. This confirms sound emitters support **playlists, not just single one-shot clips**: each emitter has a "kind" byte (`+0x3e`, values 1/2/5/6/9/10 as already documented) and, if `+0x4c` is non-null, a pointer to a playlist array — the loop advances a per-sample-rate playback-position counter (a lookup table keyed by literal DC sample rates `0x2b11`/`0x5622`/`0xac44`/`48000` = 11025/22050/44100/48000 Hz) and, once the current playlist entry's duration expires, steps to the next entry (`+0x46` index, wrapping via a stored count at `playlist+4`) — with kinds 1/5/10 wrapping via modulo (true seamless loop) vs. 2/6/9 clamping (play-once-then-stop). **No slot-removal/free logic exists anywhere in this function** — active emitters are iterated and advanced forever once registered, exactly mirroring the "dead rats persist forever, never reclaimed" pattern found in the row above. Combined, these are now **two independent confirmations of the same architectural trait**: this engine's per-level object/emitter pools are allocate-once, iterate-forever — nothing is individually freed mid-level, only reset in bulk at level load/unload (matching the earlier `FUN_8c094e6c` full-reset finding). This is a meaningful data point for the still-open generic-object "kill/despawn" question: it's now much more likely that generic objects behave the same way (a "dead" state flag, not slot reclamation) rather than there being an undiscovered free-list mechanism — worth prioritizing a search for a `set_obj_state`-style "state=dead" write over continuing to search for a "remove from array" function that may simply not exist. |
 | **Found the actual "dead/suspended, skip update" gate for objects** — following up on the previous row's despawn hypothesis | ⚠️ | Went looking for a `set_obj_state`-style "state=dead" write per the previous row's suggestion, and instead found something more directly useful: `FUN_8c0fb6f0` (a large, ~3500-line per-frame update function — this is the **enemy behavior-class update dispatcher**, since it calls out to the same class-specific update functions already ground-truthed this session: `iVar1 = *(enemy+0x28)`, then `0`→`FUN_8c06877c`, `1`→`FUN_8c06bb00` (confirmed class 1 "Greywolf" update above), `2`→`FUN_8c06e448` (confirmed class 2 Jack-rig update above), `5`→`FUN_8c061114`; classes 3/4/6 aren't dispatched by this particular switch, so either they're handled by a separate function or this switch's index isn't a 1:1 match to the spawn-time `param_10` class — not yet resolved). Right at the top, **before doing anything else**, it reads the underlying generic object record (`obj = *(int*)(enemy+0x2c)`, the same AOB-model-holding sub-object referenced throughout the enemy-class functions) and **bails out entirely** if `*(char*)(obj+0x1e5) == 2` (the already-documented render-mode field, previously only known to take values 1/2/3 and be cleared to `0` by API[35]) **or** `*(char*)(obj+0x1e2) != 0` (a previously uncatalogued flag, right next to the other state bytes at `0x1e2`-`0x1e8`). This is a strong, concrete lead on the generic "kill/despawn" question: **render-mode `2` looks like it doubles as a "dead/inactive, skip me entirely" sentinel**, not just a rendering hint — an object in this state gets no movement, no animation dispatch, nothing, every frame, forever (consistent with the "never reclaim the slot, just stop processing it" pattern already confirmed independently for rat corpses and sound emitters). The second gate, `obj+0x1e2`, is a distinct, simpler boolean — possibly a manual "freeze/pause" flag separate from death. Neither has been cross-referenced against a *setter* yet (i.e. what specifically writes render-mode `= 2`, as opposed to `1`/`3`) — that's the natural next step to fully close this out. Not yet acted on in `asb_api.c` — flagging as ground truth, not implementing. |
 | **Closed the kill/despawn question**: found the real `kill_object`/`show_object` API pair (34/35) and the exact "dead" byte-value encoding, cross-confirmed at 2 independent sites | ⚠️ | Followed up on the previous row by searching for every writer of render-mode (`obj+0x1e5`) `= 2`. Found a clean, already-half-documented pair: **API[34]** (`FUN_8c021ab4`→`FUN_8c0ca764`), currently an unlabeled stub in `asb_api.c` — pops `(obj, byte)` and calls a dedicated helper that sets render-mode `= 2`, clears the outfit-variant fields `0x1d8`/`0x1da` (`0x1da` is the already-documented outfit/skin-variant index), and writes the popped byte into a sub-record resolved through the outfit-variant table — i.e. **this is `kill_object`/`hide_object`**, the write counterpart of the "skip me entirely" gate found in the previous row. **API[35]** (`FUN_8c021ae4`, already known to clear render-mode) is exactly its inverse — `show_object`/reset, setting render-mode back to `0`. Independently, in the enemy-damage-handling code (`FUN_8c0b4306`), found the *exact* pairing this triggers in practice: when render-mode was `3` (a third, previously-unexplained value — reads as "dying/about to die"), it writes **`obj+0x1e8 = 5`** (the already-documented generic "state" attribute byte, readable via API[32] `get_obj_state`) together with **`obj+0x1e5 = 2`**, then calls `FUN_8c0204e8(obj, 1_or_2)` — traced that function fully and it turned out to be a **generic animation blend-graph pathfinder** (walks a table of animation-node bitflags/edges to compute a transition route to a target node, queuing intermediate nodes via `FUN_8c123c94`), not a loot/quest handler as initially guessed — so this final call is "play the appropriate death-animation transition through the object's blend graph," with the `1` vs `2` argument selecting between two different death-animation targets (cause-of-death-specific, not yet distinguished). **A second, fully independent site** (`FUN_8c0208ee`, an outfit/variant-swap utility that sets `obj+0x1e7` = variant index) writes the *identical* pair — `0x1e8=5` + `0x1e5=2` — when swapping to a non-default (`!= 0`) variant, first stashing the previous render-mode/state into the variant table for later restoration. Two unrelated code paths converging on the same `state=5, render-mode=2` encoding is strong confirmation this is the canonical "dead" combination, not a coincidence. **Conclusion, closing the long-open kill/despawn question**: killing a generic object is a **state write, not a slot free** — `render-mode=2` (skip-all-updates, per the row above) + `state-byte=5` (semantically "dead", readable back via the already-implemented `api_032`) — fully consistent with the "allocate once, iterate forever, never reclaim" pattern already confirmed independently for rat corpses and sound emitters. `api_034` is a concrete, low-risk implementation target: wire it to write render-mode`=2`+the popped byte, mirroring `FUN_8c0ca764` exactly (not yet implemented). |
@@ -25162,6 +25162,8 @@ Nachtrag zu (282), wo acht Blockersaetze geprueft und zwei als falsch, einer als
 wurden.
 
 ### `API[254]`/`[255]` — Untertitel-Ursprung
+
+> **WIDERRUFEN, siehe (1727):** beide versetzen die SPIELFIGUR, mit Untertiteln haben sie nichts zu tun.
 
 `draw_subtitle_track()` hatte die DC-Konstanten 320/410 fest im Code. Beide APIs schreiben dieselbe
 Zielposition, `API[255]` ueber `FUN_8c0a78f0` weich angenaehert, `API[254]` hart. Jetzt liest der
@@ -75856,3 +75858,4165 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
   - Der Wandtest (1530) lief also elfmal und traf nie; der Riegel (1529) ändert hier nichts. Die Biker stehen im Freien.
 - **Folge für (1438):** Hält das Original die Gegner in der Szene blind (Live-Frage), läuft das Zielschießen wie am 2026-11-26.
 - Regression 11/15/27: err=0.
+
+## (1533) Gun_Attack (0x14) ist ein HIEB, kein Dauerfeuer; Close_Combat (Ziel 11) wählt nach Entfernung; `HH_GUN_ATTACK_OLD`, `HH_CC_RANGE_OLD`
+
+- **Prüfung vorab:** Die übrigen Todes-Levels der Durchspielliste (17, 18, 22, 29) sterben alle im Spielmodus 5, ohne Szene und Funkspruch. Das Tankstellen-Muster aus (1531) ist ein Einzelfall.
+- **Anlass:** In MALL_MF (idx 17) schossen die zwei MP5-Wachen aus 80 und 168 Einheiten alle 6 Bilder; Tod nach 509 Bildern.
+- **ROM Gun_Attack**, FUN_8c0de5f0:
+  - Startet die Oberkörper-Einblendung `FUN_8c0fb572(ai, Clip 36, 4, 4, 0, 1 Ereignis, Bilder 0x8c151df0 = {10}, FUN_8c01b308)` und endet, wenn sie abgelaufen ist.
+  - Der Rückruf FUN_8c01b308 ist ein **Hieb**: Bei |gegner+0xc8| < 0,349 rad und gegner+0xd0 < 110 folgt `FUN_8c10e8b6(Held, 10, Trefferart 2)`, Richtung aus der Gegnergier, dazu ein Klang über FUN_8c0d6462.
+  - Der Port hielt hier 90 Bilder Dauerfeuer.
+- **ROM Close_Combat**, FUN_8c064f14, roh (Ghidra ist hier unbrauchbar):
+  1. |Heldengier 0x8c2e1a9c − Gegnergier| < π/2 und 110 < d < 200: Halt, Gun_Attack, 2× Synchronize, Go_To (Held, Toleranz 109, Tempo 1,55, 30 Takte). LIFO: heranlaufen, dann zuschlagen.
+  2. d ≤ 110: nur Gun_Attack, ai+0x314/+0x31c = 0.
+  3. Sonst: bei +0x4ca0 ≠ 0 FUN_8c01f7c0; MP5 → FUN_8c01f97a(e, 1, 0); andere Waffen → Fire. Danach 2× Synchronize, Wait_Other_Anim, Remove_Aim.
+- **Gebaut:**
+  - `asb_enemy_gun_attack_start()`: Einblendung Clip 36 (Rückfall: ganzer Clip) und Treffer nach 10 Takten mit Winkel- und Abstandsprüfung, `hero_hit_damage(…, 10, 2)`. Genutzt von Teilziel 0x14 und Ziel 11. Kontrollarm `HH_GUN_ATTACK_OLD=1`.
+  - Ziel 11 im Port: bei d ≤ 110 (oder laufendem Hieb) Hieb; bei abgewandtem Helden und d < 200 rennend heran (Toleranz 109); sonst wie bisher `fire_forever_step`. Kontrollarm `HH_CC_RANGE_OLD=1`.
+  - **Nicht gebaut:** der Klang des Hiebs; die Synchronize-/Wait_Other_Anim-/Remove_Aim-Folge im Zweig 3.
+- **Gemessen** (untätig bis Bild 6000, neu / alt):
+  - MALL_MF: 0/29 Schüsse, 11/0 Hiebe (10 Treffer), Tod 512/509. Clip 36 hat 23 Takte; beide Wachen schlagen je einmal pro Clip.
+  - HQ_3: 348/424 Schüsse, 0 Hiebe; Tod 8991/keiner, Laufrauschen wie in (1530).
+  - MALL_SHOP: 42/42, Tod 3414/3414.
+- **Offen (live):** Landet Jack im Original auch direkt bei den Wachen von MALL_MF ((1512)/(1519))?
+- Regression 11/15/27: err=0.
+- **Nachtrag (1533), Klang:** Der Rückruf spielt nach dem Treffer 0x8c01b3bc..0x8c01b3f8 `FUN_8c0d6462(Gruppe 33 = G_8c240108, Platz 0 = „Misc\PunchGun“, Heldenlage ctx+0x50, Lautstärke clamp(2·frand + 0,2 − 1, 0, 1), 0, 1000)`. Die Lautstärke ist zufällig, bei etwa 40 % der Hiebe 0.
+  - Gebaut über `pos_audio_emitter_start`, mit dem Hieb und `HH_GUN_ATTACK_OLD` geschaltet.
+  - MALL_MF selbst führt `PUNCHGUN.ADP` nicht im Archiv (nur MALL_SHOP, MALL_SF_B, S05_LAB, ANGELA_F1 …). Dort bleibt der Hieb still, wie jeder archivfremde Klang im Port.
+  - Regression 11/15/27: err=0.
+- **Nachtrag 2 (1533):**
+  - **Aufrufer von FUN_8c0e100c:** Close_Combat (0x8c064f80, 0x8c065008) und der Push-Verteiler FUN_8c05c234 (0x8c05c57a, Teilziel 0x14 aus .PPF-Zeilen). Alle drei laufen jetzt über den Hieb.
+  - **Remove_Aim im Zweig 3** wird mit Wert 1 aufgerufen (0x8c0650c6: r6 = 1), schaltet das Zielen also EIN. Zwischen den Salven entsteht keine Pause; nichts zu bauen.
+  - **Gegenprobe** (untätig bis Bild 4000): Index 10/18/22/29/41/51 zeigen 0 Gun_Attack, Schüsse 0/197/42/10/0/0 wie zuvor. Der Hieb tritt bisher nur in MALL_MF auf.
+
+## (1534) Teilziel Reload (0x06) füllt sofort nach (FUN_8c0ddfdc), statt 30 Takte zu warten; `HH_SUBGOAL_RELOAD_OLD`
+
+- **Systematischer Abgleich** der Platzhalter in `enemy_op_push` mit dem Ausführer-Verteiler FUN_8c05a510: 0x06 → FUN_8c0ddfdc, 0x0c → FUN_8c0de018, 0x1a → FUN_8c0de770 (Dodge; Clip 0x28/0x27 je nach Richtung, Zustand 0x14).
+- **ROM Reload:** `ai+0x164 = (short)Waffenzeile[ai+0x160]` (Zeile ai+0x1ac, Schrittweite 0x1c), Rückgabe 1. Das Magazin ist sofort voll, das Teilziel im selben Takt fertig.
+- **Port vorher:** `return 30` ohne Nachfüllen.
+- **Gebaut:** Magazin über `asb_enemy_magazine()` füllen, Rückgabe 0. Spur `HH_ENEMY_RELOAD_TRACE`, Kontrollarm `HH_SUBGOAL_RELOAD_OLD=1`.
+- **Gemessen** (untätig bis Bild 5000, Index 12/15/17/18/22/29): Kein .PPF-Block stellt Reload; nachgeladen wird über den Magazin-Weg (1075), mit 0/41/0/24/5/1 leeren Magazinen. Ohne Wirkung in diesen Läufen.
+- **Offen:** 0x0c (FUN_8c0de018, Zustandsautomat +0xd 4/5 mit Drehung) und 0x1a Dodge (Clips 39/40 statt „DODGE“) sind im Port noch Platzhalter.
+- Regression 11/15/27: err=0.
+
+## (1535) Teilziel Fall Down (0x0c) aus den .PPF-Explosionsblöcken nimmt den Richtungssturz von FUN_8c0de018; `HH_FALLDOWN_OLD`
+
+- **Korpus** (Zählung der Tag-8-Zeilen über 100 .PPF): Reload (6), Gun_Attack (20) und Dodge (26) kommen als Zeile **nie** vor, nur aus ROM-Zielcode. **Fall Down (12) steht in 95 Zeilen** in 52 Archiven, fast immer `8 12 , 0 , 1` im Block „Explosions“ mit Bedingung 0x1000000 | 8 (Died), gefolgt von Ziel 6 (Die).
+- **Port vorher:** Der Fall 0x0c spielte irgendeinen Clip mit „FALL“ im Namen für 30 Takte. Die wörtliche Richtungswahl von FUN_8c0de018 ((946): Schussrichtung +0x4bc4 gegen Blick → 9/12 bzw. 15/14) gab es nur in den Zielen 7/43.
+- **Gebaut:** Die Wahl steckt jetzt im Helfer `asb_enemy_fall_down_start()`. Ziele 7/43 und das Teilziel 0x0c nutzen ihn; Rückgabe ist die Cliplänge, `lying` = 1. Kontrollarm `HH_FALLDOWN_OLD=1`.
+- **Gemessen** (S27_HQ_3, `HH_HIT_ENEMY=300:3:2 HH_HIT_ONCE=1 HH_BLAST_TEST_DMG=400`):
+  - Neu: Gegner 3 bekommt 400 (−150 HP) und das Teilziel „Fall Down“, dann Clip 9 `NORMAL_FALL1` (34 Takte). Danach folgen Ziel 6 und „died … clip NORMAL_FALL1“.
+  - Alt: kein Richtungsclip.
+  - Mit 100 Schaden (Gegner überlebt) bleibt der Sturz aus Ziel 7/43 unverändert.
+- Regression 11/15/27: err=0.
+
+## (1536) Teilziel Set Head Mode (0x17, 1218 .PPF-Zeilen) gebaut: Kopf auf die letzte bekannte Heldenposition; `HH_HEAD_MODE_OLD`, Probe `HH_BLIND_FROM`
+
+- **Korpusabgleich** (Fortsetzung von (1534)): Die Teilziele 14, 22, 23, 48, 53, 54, 58 und 59 haben im Port keinen Fall.
+  - **22 = Speech** (435 Zeilen, `1 9 1`): Der Ausführer FUN_8c0de722 ist `return 1`, im ROM also wirkungslos. Der Port-Standardfall (Rückgabe 0) stimmt damit überein; nichts zu bauen.
+  - **23 = Set Head Mode:** 1218 Zeilen, ausnahmslos `8 23 , 0 , 5`, in den Blöcken Noticed_Hero, NoticedSomething, Seen_Hero_Search und Seen_Hero_Invest.
+- **ROM:**
+  - Der Push FUN_8c0e1814 legt Modus = a[0] nach +0x7c; nur Modus 1 kopiert den Punkt a[1..3] nach +0x1c.
+  - Der Ausführer (0x8c05a510, Fall 0x17) ruft FUN_8c05d444(gegner, Modus, Punkt) und ist sofort fertig.
+  - Modus 5 bedeutet `FUN_8c0fe728(0, ki, 2, gegner+0x4bb0)`: Selektor 2 mit einem **Zeiger** auf die letzte bekannte Heldenposition (Y + 80). Solange der Held gesehen wird, wandert der Wert mit; danach bleibt er stehen.
+- **Port vorher:** Der Fall fehlte, Rückgabe 0. Verlor ein Gegner Jack, ging sein Kopf in die Ruhe zurück (Selektor 0).
+- **Gebaut:**
+  - Feld `head_lastseen`. Modus 5 setzt es; Set Focus (0x1f), andere Modi und die drei Rücksetzer löschen es.
+  - Im Tick gilt: Held gesehen → Selektor 3 (Held, wie bisher). Sonst, wenn `head_lastseen` gesetzt ist → Punkt `last_seen` + 80.
+  - Modus 1/2 mit Punkt, 3 (Blick umher) und 0 werden wie bei API[187] abgebildet.
+  - Kontrollarm `HH_HEAD_MODE_OLD=1`, Spur `HH_ENEMY_HEAD_TRACE`.
+- **Probe `HH_BLIND_FROM=<Bild>`:** kein ROM-Verhalten. Sie stellt den Debugschalter „Gegner blind“ (0x8c14adcc) ab dem angegebenen Bild nach, damit ein Gegner den Helden verliert.
+- **Gemessen** (MALL_BAS, Index 18, `HH_GOD=1 HH_BLIND_FROM=1500`, bis Bild 2500):
+  - Neu: 143 Zeilen Selektor 3, danach 1496 Zeilen Selektor 1 (Kopf bleibt auf der letzten Position).
+  - Alt: 143 Zeilen Selektor 3, danach 9 Zeilen Selektor 0 (Kopf geht in die Ruhe).
+  - Ohne Probe (bis Bild 4000): 220 Mal Set Head Mode 5, Schüsse wie zuvor.
+- **Offen:** Die ROM-Zielhandler, die den Kopf auf 0 stellen (0x8c064a54, 0x8c0653d4, Sit_and_Sleep), löschen `head_lastseen` im Port nicht. Ein Gegner, der danach in einen solchen Handler wechselt, schaut weiter auf die alte Stelle.
+- Regression 11/15/27: err=0.
+
+## (1537) Set Head Mode 5 hält nur bis zum Nachfüllen des Zielhandlers; Ziele 1/3/4/16/19 stellen den Kopf selbst
+
+- **Offener Punkt aus (1536), geklärt:** FUN_8c059f84 (aufgerufen aus FUN_8c0582f4, jedes Bild) ist **kein einmaliger Zieleintritt**. Es führt den Zielhandler aus, sobald alle vier Warteschlangen (+0x4b60..) leer sind. Das ist dieselbe Bedingung wie `run_goal` im Port (`queues_idle`).
+- **Handler mit unbedingtem FUN_8c05d444 am Anfang:**
+  - 1 FindHero (FUN_8c064938, Modus 0)
+  - 3/4 Guard (FUN_8c0633e0/0634e0, Modus 3)
+  - 16 Sit_and_Sleep (FUN_8c0653bc, Modus 0)
+  - 19 Alerted (FUN_8c065184, Modus 4)
+  - 17 Avoid_Danger (FUN_8c0658e0) ruft FUN_8c05d444 nur in einem Zweig (+0x4d10 == 1 && +0x4d00 == 0) und ist nicht übernommen.
+- **Folge:** Ein Set Head Mode 5 aus einem Block gilt nur, bis einer dieser Handler nachfüllt. Unter den übrigen Zielen (Kampf, Investigate, …) bleibt er stehen.
+- **Gebaut:** `asb_enemy_goal_tick` löscht `head_lastseen` für die Ziele 1/3/4/16/19.
+- **Gemessen** (MALL_BAS, `HH_GOD=1 HH_BLIND_FROM=1500`, bis Bild 2500):
+  - Neu: 143× Selektor 3, 16× Selektor 1 (kurz auf die letzte Stelle), dann 9× Selektor 0, sobald FindHero (17 Mal gesetzt) nachfüllt.
+  - (1536) allein hatte 1496× Selektor 1 ergeben; alt bleibt bei 143× 3 und 9× 0.
+- Regression 11/15/27: err=0.
+
+## (1538) Teilziel All Search (0x3b, 348 .PPF-Zeilen) gebaut, aber im Lauf noch NICHT erreicht; `HH_ALL_SEARCH_OLD`, Probe `HH_POST_ENEMY[2]`
+
+- **ROM, roh gelesen** (FUN_8c0df58c, 0x8c0df58c..0x8c0df672; Capstone setzt bei den FPU-Wörtern aus, die habe ich von Hand dekodiert):
+  - Schleife über alle anderen Gegnersätze: Schrittweite 0x4d3c ab `*0x8c14b0bc`, Anzahl `*0x8c14b0cc`. Erster Wert ≠ 0 bedeutet „lebt“.
+  - **Gleiche Fraktion +0xc0** ist Pflicht.
+  - Dann `ff0a`/`f2f8`/`f325` = fcmp/gt: Ist der quadrierte Abstand FUN_8c01155a(+0x5c, +0x5c) < 4.000.000 (0x8c0df684, also 2000 Einheiten), gilt der Gegner sofort. Sonst nur, wenn seine Kategorie +0x4c8c > 0 ist (cmp/pl).
+  - Treffer: FUN_8c05ddcc(anderer, 0x20000000), also Alerted ins Postfach, und FUN_8c123e20 kopiert 12 Byte von unserem +0x4bb0 (letzte Heldenposition) in seines.
+  - Rückgabe 1.
+- **Gebaut:**
+  - Fall 0x3b in `enemy_op_push`: `enemy_directive_post(0x20000000)`, `last_seen` wird kopiert.
+  - Die Kategorie liest der Port über `hud_radar_enemy_alert()`.
+  - Abweichung: Die Fraktion +0xc0 führt der Port nicht; alle Gegner gelten als eine Fraktion.
+  - Kontrollarm `HH_ALL_SEARCH_OLD=1`, Spur über `HH_ALERT_TRACE`.
+- **Probe `HH_POST_ENEMY` / `HH_POST_ENEMY2` = `<Bild>:<Gegner>:<Bits>`:** kein ROM-Verhalten. Sie legt einmal Bedingungsbits in die Wahrnehmung eines Gegners.
+- **Gemessen** (MALL_BAS, Gegner 0 = SyndicateMember_Patrol mit den Blöcken Shot_Goal_All und Fired_At_Search): Gepusht wurde All Search **in keinem Lauf**.
+  - Bit 64 in Bild 600: Es greift ein anderer Block (Ziel 2, Priorität 8, Kategorie 3).
+  - 0x100000 in Bild 800 unter FindHero: wieder Ziel 2.
+  - `HH_FIRE_TEST=1` erzeugt in 2000 Bildern kein Fired_At. `HH_HIT_ENEMY` in HQ_3: ebenfalls kein All Search.
+- **Offen:** Warum gewinnt in der Blockauswahl (FUN_8c059bc8 / `enemy_directive.c`) nicht Shot_Goal_All bzw. Fired_At_Search (Priorität 5, Filter „alle“ bzw. Ziel 1)? Entweder ein Block mit höherer Priorität passt auch, was in den Profilzeilen nachzuzählen ist, oder die Auswahl des Ports weicht ab.
+- Regression 11/15/27: err=0.
+- **Nachtrag (1538), Blockauswahl nachgezählt** (SYNDICATEMEMBER_PATROL.PPF):
+  - Bit 64 tragen Shot_Kill_Hero (Ziel 2, Priorität 10) und Shot_Goal_All (alle, 5).
+  - Bit 0x100000 tragen Fired_At_Search (Ziel 1, 5), Fired_At_Investigate (9|10, 5) und Fired_At (alle, 5).
+  - Alle vier Gegner bemerken Jack in MALL_BAS schon vor Bild 100 und stehen dann in Ziel 2 (Priorität 8). Bit 64 trifft dort Shot_Kill_Hero; die 0x100000-Blöcke mit Priorität 5 schlagen das laufende Ziel nicht.
+  - Kein Fehler des Ports, nur eine falsche Teststellung. Für die Messung braucht es einen Gegner unter einem Ziel mit Priorität < 5 (Patrouille, FindHero) und Jack außer Sicht, z. B. `HH_BLIND_FROM=1` + `HH_POST_ENEMY=<Bild>:<Gegner>:0x100000` in FindHero. Für diesen Block war das zu knapp.
+- **Nachtrag 2 (1538): gemessen** (MALL_BAS, `HH_GOD=1 HH_BLIND_FROM=1 HH_POST_ENEMY=300:0:0x100000`):
+  - Gegner 0 patrouilliert, bekommt Fired_At, der Block Fired_At (alle Ziele, Priorität 5) pusht All Search.
+  - Neu: „All Search: 2 Gegner alarmiert“. Gegner 1 und 3 gehen mit Gegner 0 in FindHero (Ziel 1) und danach in Find_hero_lose_interest (18).
+  - Alt (`HH_ALL_SEARCH_OLD=1`): Nur Gegner 0 sucht, die Kameraden patrouillieren weiter.
+  - Gegner 2, 4 und 5 bekommen nichts. Vermutlich weiter als 2000 und Kategorie 0; die Abstände habe ich NICHT nachgemessen.
+
+## (1539) Feuertakt MP5 und Regulator (SPAS) im ORIGINAL gemessen (Flycast live), Port-Vergleich offen
+
+- **Aufbau:**
+  - Flycast 2.7 (Flatpak), `/proc/<pid>/mem` ungepuffert, Abtastung alle 2 ms, Wert nur bei Änderung notiert.
+  - Spieltakt `0x8c14b62c` zählt 25 pro Sekunde (PAL, Logik jedes zweite Bild).
+  - Magazine bei `0x8c2e1e3c + w·0x48` (MP5 w = 4, SPAS w = 5).
+  - Munitionsvorräte bei `0x8c247344 + k·4`; Sorte k → Gegenstand bei `0x8c15229c + k·0x48`: 79, 80, 82 (MP5), 81 (SPAS), 83.
+  - Der Nutzer schoss am Pad.
+  - Rohdaten und Werkzeuge: `.claude/work/flycast_weapons/` (`mp5rec.txt`, `spasrec.txt`, `dcinv.py`, `wrec.py`).
+- **MP5** (je 90 Schuss = 3 Magazine, zwei Läufe, deckungsgleich):
+  - Bei gehaltenem Abzug **genau 2 Takte** pro Schuss (12,5/s, Wanduhr im Mittel 0,078 s).
+  - **Leeres Magazin lädt automatisch nach:** 0 → 30 nach 1–2 Takten, ohne Taste, 3 von 3 Mal.
+  - Erster Schuss nach dem Nachladen 50–53 Takte später (≈ 2 s).
+- **SPAS / Regulator** (Magazin 8, Vorrat 12, zwei Läufe):
+  - Lauf 1 (schnelles Drücken, Nutzer bestätigt; Halten gibt nur einen Schuss): Abstand 33–34 Takte.
+  - Lauf 2 (Einzeldrücke): 33–65 Takte, kürzester 33. Die Sperre liegt also bei etwa 33 Takten.
+  - **Leeres Magazin lädt ebenfalls automatisch nach**, aber erst 32–34 Takte nach dem letzten Schuss (nach dem Feuerclip), und zwar nur mit dem Rest des Vorrats (0 → 4).
+  - Nächster Schuss danach 69–98 Takte später.
+- **Vorrat:** zählt das Magazin mit und sinkt bei beiden Waffen je Schuss um 1; das Nachladen ändert ihn nicht.
+- **Widersprüche zum Port** (`hero_weapon.h` (797)/(1415)):
+  1. Der Port nimmt an, dass „no automatic reload, except a size-1 weapon right after its fire clip (0x8c10f8c0)“ gilt. Das Original lädt MP5 und SPAS bei leerem Magazin selbst nach. Die Ausnahme bei 0x8c10f8c0 roh lesen; vermutlich prüft sie „Magazin leer“ und nicht „Größe 1“.
+  2. ~~SPAS bei gehaltenem Abzug?~~ **Geklärt (Nutzer):** Halten gibt nur EINEN Schuss; in beiden Läufen hat er schnell gedrückt. Damit stimmt (1415) (Zeilenbyte +2 = 0: neuer Druck je Schuss). Die 33–34 Takte in Lauf 1 sind die Sperre, gegen die sein Drücken lief; 33 Takte ist der kürzeste Abstand.
+  3. Die Schussabstände sollten die Feuerclip-Längen sein (ctx+0x118 bis Länge − 1, Sperre +3 = 0 für MP5 und SPAS): MP5 2 Takte, SPAS 33 Takte. Gegen die Cliplängen von `MP5_FIRE_*` / `SPAS_FIRE_*` prüfen.
+- **Port-Seite noch nicht gemessen:**
+  - In MALL_MF (Index 17) kommt mit `HH_WEAPON=4 HH_FREE_AMMO=1 HH_FIRE_MASH=100000` kein Lock-on zustande.
+  - In S48_HQ_2 (Index 27, Aufbau aus (1415)) mit zusätzlichem `HH_FIRE_TEST=1` hängt der Lauf vor dem Level; beide Läufe liefen ins Zeitlimit von 200 s.
+  - Erst den Prüfstand reparieren, dann Takt für Takt vergleichen (Port-Logik 30 Takte/s gegen PAL 25: in TAKTEN vergleichen, nicht in Sekunden).
+
+## (1540) Druck auf leeres Magazin lädt nach (0x8c105be6), statt nur zu klicken; Prüfstand für Heldenwaffen; 50/60 Hz erklärt die SPAS
+
+- **ROM, roh gelesen** (0x8c105bc6..0x8c105c16, Abzugsweg in FUN_8c10ee2c):
+  - Magazin m = `0x8c2e1e3c + w·0x48`.
+  - Gilt `m ≠ 0` und Zeilenbyte +2 ≠ 0 (Dauerfeuer), geht es ohne Riegel weiter; sonst ist der Druckriegel ctx+0x12c Pflicht.
+  - **Ist m == 0:** sofort `FUN_8c102ef8` (Nachladen). Nur wenn das Magazin danach IMMER NOCH 0 ist (kein Vorrat), wird ctx+0x128 = 1 gesetzt (der geparkte Schuss wird zum Klick bei 0x8c10f7b6) und der Riegel gelöscht.
+  - Die Stelle 0x8c10f8c0 am Clipende lädt dagegen nur, wenn `FUN_8c124110(Größe)` (= abs) == 1 ist, also nur NeuroStunner und Werfer. Die Port-Notiz dazu stimmt, sie ist aber nicht der einzige Nachladeweg.
+- **Port vorher:** Ein Druck auf das leere Magazin klickte immer. Nachladen gab es nur per Taste.
+- **Gebaut:** In `player_fire.c` ruft ein Druck auf das leere Magazin zuerst `hero_weapon_reload()` auf; der Klick kommt nur, wenn danach nichts geladen wird. Kontrollarm `HH_EMPTY_RELOAD_OLD=1`.
+- **Prüfstand** (endlich schussfähig):
+  - Aufruf: `HH_WEAPON=4|5 HH_QUICK_ITEMS="9,82,82,…" HH_FIRE_TEST=1 HH_HERO_GOTO=60:3837:931:20535:1.5708 HH_FIRE_MASH=100000 HH_FIRE_MASH_NOREFILL=1 HH_WEAPON_TRACE=1` in MALL_MF (Index 17). Jack blickt auf die Wachen.
+  - Neu `HH_FIRE_MASH_NOREFILL=1`: `HH_FIRE_MASH` füllte das leere Magazin selbst auf und verdeckte damit genau diesen Fall.
+  - Die Spur zeigt die Bildnummer je Schuss und die Clipdaten `[weapon] fire clip …`.
+  - Fallen: `HH_QUIT_AT` gibt es nicht (alle Läufe enden per `timeout`). Ohne Blick auf ein Ziel gibt es kein Lock-on und damit keinen Schuss.
+- **Gemessen (MP5, 60 Schuss Vorrat):**
+  - Neu: 30 Schuss, dann der nächste Druck in Bild 1022 → Nachladen (Magazin 30) → nächster Schuss in Bild 1145. Das sind 123 Bilder = **2,05 s**; Original 50–53 Takte bei 25/s = **2,0–2,1 s**.
+  - Alt: Das Magazin ist beim Start leer (die Munition kam nach der Einrichtung) und wird nie geladen: 4865 Klicks, 0 Schüsse.
+- **50/60 Hz** (Hinweis des Nutzers): Auf PAL zählt die Logik 25 Takte/s, und jeder Takt schiebt den Feuerclip um G = 1,2 Frames.
+  - **SPAS:** Clip `SPAS_FIRE_MID` hat 41 Frames bei 30 fps. Original 33 Takte × 1,2 ≈ 40 = Länge − 1 → 1,33 s; Port 83 Bilder = 1,38 s. **In Sekunden gleich, keine Korrektur nötig.** Die Vorgabe aus (1539), in Takten zu vergleichen, war falsch: Es ist in Sekunden zu vergleichen.
+  - **MP5, offen:** Clip `MP5_FIRE_MID` hat 4 Frames bei 30 fps. Der Port schießt alle 8 Bilder = 0,133 s (= Cliplänge), das Original alle 2 Takte = **0,08 s**, schneller als der Clip. Bei Länge − 1 = 3 und G = 1,2 wären 3 Takte (0,12 s) zu erwarten. Den Zähler ctx+0x118 (Schrittweite? Rücksetzen beim Dauerfeuer?) im Heldentakt roh lesen.
+- Regression 11/15/27: err=0.
+
+## (1541) Feuerclip endet bei Länge − 1 (FUN_8c10ee2c 0x8c10f86e); MP5 3 statt 4 Takte; `HH_FIRE_LEN_OLD`
+
+- **ROM, gelesen** (FUN_8c10ee2c, roh 0x8c10f84e..0x8c10f876):
+  - ctx+0x118 (short) steigt um **genau 1 je Heldentakt**, nicht um G.
+  - Sobald `ctx+0x118 >= (clip+10) − 1` ist, wird ctx+0x118 = 0 und ctx+0x128 = 0 gesetzt, und die Sperre ctx+0x11c bekommt Zeilenbyte +3.
+  - Der Clip ist der Eintrag `0x8c152134 + w·0x1c` der Heldenclip-Tabelle: Pistole 57 GUN_FIRE_MID, MP5 62 MP5_FIRE_MID, SPAS 66 SPAS_FIRE_MID.
+  - Der Schuss geht bei ctx+0x118 == 0 ab (`_DAT_8c2e2e18 = 1`).
+- **Clips im Port:** MP5_FIRE_MID 4 Frames, SPAS_FIRE_MID 41 Frames, beide 30 fps.
+- **Live (1539) gegen PAL:** MP5 2 Takte, SPAS 33 Takte, beide **genau** `round_down(Frames · 25/30) − 1` (3 − 1, 34 − 1). Dass das PAL-Spiel die Cliplänge beim Laden auf 25 Hz umrechnet, ist aus diesen zwei Treffern **abgeleitet**, nicht im Code gesehen. Auf NTSC (30 Takte/s, wie der Port) ergibt die ROM-Regel MP5 3 und SPAS 40 Takte.
+- **Port vorher:** Das Clipende lag bei der vollen Länge (`frame_count / fps`), also MP5 4 und SPAS 41,5 Takte.
+- **Gebaut:** Ende bei `(frame_count − 1) / fps` in `hero_aim_pose.c`. Kontrollarm `HH_FIRE_LEN_OLD=1`.
+- **Gemessen** (Prüfstand aus (1540), MALL_MF, 60 Bilder/s):
+  - MP5: neu 6 Bilder (= 3 Takte, 0,10 s) gegen alt 8 Bilder (0,133 s).
+  - SPAS: neu 81 Bilder (1,35 s) gegen alt 83 Bilder (1,38 s).
+  - Original PAL: MP5 0,08 s, SPAS 1,33 s. Die verbleibende MP5-Differenz ist die PAL-Abrundung (3,33 → 3 Frames); der Port folgt dem NTSC-Verhalten.
+- **Offen:** Der Port läuft fest mit NTSC-Takt, unsere Discs sind PAL. Ob eine PAL-Betriebsart (25 Takte/s plus umgerechnete Cliplängen) gewollt ist, entscheidet der Nutzer.
+- Regression 11/15/27: err=0.
+
+## (1542) 50 und 60 Hz wählbar: `video_hz` (Konfiguration, `--video-hz`), Logiktakt 25 oder 30 je Sekunde; Feuertakt bei 50 Hz gleich dem PAL-Original
+
+- **Wunsch des Nutzers:** beide Betriebsarten unterstützen. Die Discs sind PAL, das ROM kennt beide Modi über die Flagge `DAT_8c149f5c`: Gesetzt wird sie von API[533], aufgerufen aus `5060HZ.ASB` (Archiv 31, Auswahl beim Start); gelesen wird sie in 75 Funktionen.
+- **Gebaut:**
+  - `video_hz` in `headhunter.cfg` und als `--video-hz`: 60 (Vorgabe) oder 50. Andere Werte werden zu 60.
+  - `game_init.c` setzt die Flagge direkt nach dem Laden der Konfiguration, bevor ein Lader sie liest.
+  - API[533] schreibt die Wahl in `g_config.video_hz` zurück, sie wird also wie die anderen Optionen gespeichert.
+  - `asb_logic_steps_begin()` zählt jetzt `dt · video_tick_rate()` statt `dt · 30`. Damit laufen alle Logiktakt-Zähler (Skriptzeitgeber, Sekundenuhr, Spinnen, Scheinwerfer …) bei 50 Hz mit 25/s.
+  - Unverändert bleiben die stetigen `dt · 30`-Stellen (G-Faktor). Auf PAL ist G = 1,2 je Takt, also in Echtzeit dasselbe.
+  - Heldenfeuer: Bei 50 Hz liefert `aoa_loader.c` schon den 25-Hz-Block der .AOA ((1232): MP5 3, SPAS 34 Frames @ 25). Das Clipende „Länge − 1“ aus (1541) gilt in dessen eigenen Frames.
+  - Die Sperre ctx+0x11c (Zeilenbyte +3) zählt in Logiktakten. Ein erster Versuch rechnete die Cliplänge zusätzlich um und war damit doppelt (MP5 alle 3 Bilder); verworfen.
+- **Gemessen** (Prüfstand (1540), 60 Bilder/s):
+
+  | | 60 Hz | 50 Hz | Original PAL (1539) |
+  |---|---|---|---|
+  | MP5 | 6 Bilder = 0,10 s | 5 Bilder = 0,083 s | 2 Takte = 0,08 s |
+  | SPAS | 81 Bilder = 1,35 s | 80 Bilder = 1,33 s | 33 Takte = 1,32 s |
+
+- Regression 11/15/27 bei 60 Hz: err=0. Dieselben drei Level bei 50 Hz: je eine Umschaltung, keine Fehler, kein Absturz.
+- **Offen:**
+  - Das Auswahlmenü `5060HZ` wird beim Start nicht gezeigt. Die Wahl erfolgt nur über Konfiguration oder Befehlszeile.
+  - Ein Umschalten zur Laufzeit lädt bereits geladene Clips nicht neu (auf dem DC fällt die Wahl vor dem Laden).
+  - Ausgabe und Bildrate bleiben vom Logiktakt unabhängig.
+
+## (1543) 50/60-Hz-Auswahl beim Spielstart wie auf der PAL-Dreamcast (5060HZ); HUD-Sprites mit mehreren Texturen
+
+- **ROM, gelesen:**
+  - Die Startroutine `FUN_8c04e7de` setzt nach der Landeskennung `DAT_8c147b40` (PAL-Gerät). Auf PAL ist zugleich die 60-Hz-Flagge `DAT_8c149f5c` = 0, das Gerät startet also mit 50 Hz.
+  - Danach fordert das Bootskript `HEADHUNTER.ASB` (Befehl 161) per API[229] das Level „5060hz“ an, Eintrag 3 der Leveltabelle 0x8c14a250 (0 = MAINMENU).
+  - `5060HZ.ASB` fragt API[534]:
+    - NTSC: sofort Ereignis 8 → API[535] → API[235]("MainMenu").
+    - PAL: Auswahl 50HZ / 60HZ / TEST. Die Wahl geht per API[533](0/1); TEST schaltet auf 60 Hz, zeigt ein Testbild mit Countdown und fragt Ja/Nein. Dann geht es ins Hauptmenü.
+- **Port vorher:**
+  - API[534] lieferte immer 0 (NTSC), die Auswahl kam also nie.
+  - Mit `HH_PAL_REGION=1` erschien sie, aber unlesbar: `hud_sprite_load` band die Textur der ERSTEN Oberfläche (`hz_bg1`) für alle Dreiecke. Die Textflächen (`hz_txt1`, `hz_txt_<Sprache>`) tasteten so den Hintergrund ab und wurden schwarz.
+- **Gebaut:**
+  - `pal_console` in `headhunter.cfg` und als `--pal-console`, Vorgabe 1 (unsere Discs sind PAL). API[534] liest den Schlüssel; `HH_PAL_REGION=0/1` übersteuert weiterhin.
+  - **Spielstart:** Ist das Startarchiv MAINMENU (Szene Level) und gilt PAL, startet der Port erst 5060HZ und setzt bis zur Wahl 50 Hz, wie die Startroutine. Die Wahl landet über API[533] in `video_hz` und wird gespeichert.
+  - Levelstarts (jedes andere Archiv) behalten `video_hz`. NTSC startet das Titelbild wie bisher direkt. Kontrollarm `HH_BOOT_5060_OLD=1`.
+  - `hud_sprite`: Nennen die Oberflächen verschiedene Texturen, bekommt jede Oberfläche ihren eigenen Abschnitt mit eigener Textur, Mischart und Filter. Oberflächen ohne Texturnamen behalten den alten Rückfall. Kontrollarm `HH_HUD_MULTITEX_OLD=1`.
+  - Messsonde `HH_PAD_KEY_AT="<Bild>:<Taste>[,…]"` in API[92]: hält Taste 3/11..14 vier Bilder lang gedrückt.
+- **Gemessen** (kopflos, `--ahf-index 1`):
+  - Auswahl lesbar; das Textfeld ist im Mittel doppelt so hell wie im Kontrollarm (47 gegen 24).
+  - Bestätigen auf 50HZ → Titelbild bei 50 Hz.
+  - `HH_PAD_KEY_AT=600:12` + Bestätigen → `[video] 60 Hz` → Titelbild.
+  - TEST (`600:12,640:12`): Testbild mit ACN-Wappen und Countdown, danach Hauptmenü.
+- Regression 11/15/27: err=0.
+- `tools/refshots.py`: alle 11 Referenzbilder mit und ohne `HH_HUD_MULTITEX_OLD` pixelgleich. Außerhalb von 5060HZ ändert sich also nichts Sichtbares.
+- **Achtung Prüfstände:** Kopflose Titelläufe mit `--ahf-index 1` (z. B. `HH_TITLE_TEST`) laufen jetzt erst durch die Auswahl. Mit `--pal-console 0` startet der Titel direkt wie vorher.
+- **Offen:** Unter dem Testbild steht eine dünne weiße Linie, wohl der untere Rand von `HZ_PIC1` (die Textur ist dort weiß). Nicht mit dem Original verglichen.
+
+## (1544) Unterziel 0x13 Alert Others = Bit 4 an die KAMERADEN plus letzte Heldenposition (FUN_8c0de4aa); ein Helfer mit All Search
+
+- **ROM, roh gelesen** (0x8c0de4aa..0x8c0de5c8; Aufruf aus dem Zielausführer FUN_8c05a510 bei 0x8c05a9b8, r5 = Zielsatz+0x58 = erstes Argument):
+  - Dieselbe Schleife wie All Search (1538): jeder ANDERE lebende Gegner mit gleichem +0xc0, der näher als 2000 ist (Quadrat < 4e6, 0x8c0de574) oder Kategorie +0x4c8c > 0 hat, bekommt per FUN_8c05ddcc **Bit 4**, wenn das Argument 0 ist, sonst 0x8000000 (0x8c0de578).
+  - Danach kopiert FUN_8c123e20 12 Bytes ab +0x4bb0 (letzte bekannte Heldenposition) in den Kameraden (0x8c0de5a6..b2).
+- **Korpus:** alle 350 Stellen lauten `8 19 , 0`: Warteschlange 0, KEIN Argument. Im Spiel gilt also immer Bit 4, der Block „Alerted“.
+- **Port vorher:** `asb_alert_enemies_at(eigene Position, 2000)` setzte 0x8000000 (Alerted_By_Sound) bei jedem Gegner im Umkreis, **den Rufer eingeschlossen**. Die Kategorie wurde nicht abgefragt, und eine Position ging nicht mit.
+- **Gebaut:**
+  - `asb_enemy_tell_comrades()` ist die gemeinsame Schleife von 0x13 und 0x3b. All Search verhält sich unverändert.
+  - 0x13 schickt 4 (Argument 0) oder 0x8000000. Kontrollarm `HH_ALERT_OTHERS_OLD=1`.
+  - +0xc0 (Fraktion) führt der Port weiterhin nicht, alle Gegner zählen als eine Fraktion.
+- **Gemessen** (MALL_BAS, Index 18; `HH_BLIND_FROM=1 HH_POST_ENEMY=300:0:0x2` spielt Gegner 0 Sichtkontakt vor, Block Seen_Hero_PatrolGuard):
+  - Neu: „Alert Others: 2 Gegner alarmiert (0x4)“. Gegner 1 und 3 laufen Block **Alerted** → FindHero → Find_hero_lose_interest.
+  - Alt: 3 Gegner einschließlich des Rufers. Gegner 1 und 3 liefen **Alerted_By_Sound** mit Ziel 42 (zum Geräusch gehen) vor FindHero.
+- In S05_LAB (Index 11) tickt kopflos kein Gegner (0 `ai-trace`-Zeilen in 40 s); die Wachen werden dort per Skript geweckt. Index 18 ist der Messort.
+- Regression 11/15/27: err=0.
+
+## (1545) Unterziel 0x0e Align with dir: drehen, bis die Gier sitzt (FUN_8c0de3fe); Speech (0x16) ist im ROM leer, Dodge (0x1a) im Korpus unbenutzt
+
+- **Bestandsaufnahme Unterziele:** Alle Zeilen `8 <n> , …` der 100 cd1-Profile gezählt: 30 verschiedene Unterziele. Ohne eigenen Fall im Port waren 0x0e (10×), 0x16 (435×), 0x30 (91×), 0x35 (2×), 0x36 (11×) und 0x3a (1×). **Dodge 0x1a kommt nie vor**; der Platzhalter dort ist toter Code und bleibt.
+- **0x16 Speech** (alle 435 Stellen `8 22 , 1 , 9 , 1`): Der Ausführer `FUN_8c0de722` ist roh `mov #1,r0; rts`, also sofort erledigt und sonst nichts. Der Vorgabezweig des Ports (`return 0`) ist gleichwertig.
+- **0x0e Align with dir, ROM:**
+  - Der Profilinterpreter FUN_8c05c234, Fall 0xe, rechnet Argument × π/180 (0x8c05c988) und reiht es über FUN_8c0e0c38 ein (Satz+0x3c).
+  - Der Ausführer FUN_8c0de3fe (roh 0x8c0de3fe..0x8c0de43c) setzt je Takt ai+0x318 = diese Gier. Fertig ist er erst, wenn `|wrap(ai+0x318 − ai+0x74)| < 0,0174533` (0x8c0de444, 1 Grad), also wenn die GEDREHTE Gier angekommen ist.
+- **Korpus:** nur die VR-Lizenzgegner A02/C02/C04 (`*_TURN*.PPF`), z. B. `8 17 , 0 , 20 / 8 14 , 0 , 0 / 8 17 , 0 , 20 / 8 14 , 0 , 180` als Dauerschleife.
+- **Port vorher:** Der Vorgabezweig meldete sofort fertig, der Gegner drehte sich nie.
+- **Gebaut:**
+  - Ziel-`rot[1]` = Grad·π/180 + π (Port-Gier = DC-Gegnergier + π, (1014)).
+  - Die Warteschlange bleibt belegt (−1). Vor dem Drehfilter (1114) wird das Ziel je Bild gehalten; danach meldet `enemy_directive_queue_done`, sobald die gefilterte Gier unter 1 Grad liegt.
+  - Wird die Warteschlange anderweitig geleert, fällt das Ziel weg.
+  - Kontrollarm `HH_ALIGN_OLD=1`, Spur `HH_ALIGN_TRACE=1`.
+- **Gemessen** (LICENCE_A02, Index 34, 60 Bilder/s):
+  - Gegner 3: 0 Grad sofort fertig (blickt schon so). 180 Grad ab Bild 85, fertig in Bild 255 = 85 Logiktakte mit den Ruhe-Drehwerten (0,07; 8 Grad/Takt). Zurück auf 0 Grad: Bild 297 → 467.
+  - Neu 72 erledigte Drehungen in 40 s; alt 0, die Gegner standen still.
+- Nicht verglichen: die Drehdauer im Original (Flycast, Lizenz A02).
+- Regression 11/15/27: err=0.
+
+## (1546) Unterziele 0x35/0x36 = Schussbit 0x1000 des Gegnertyps aus/an (Greywolf/Adam2 explosionsfest); 0x30 ist schon im Interpreter leer
+
+- **ROM:**
+  - FUN_8c05a510, Fall '5'/'6' (eingereiht von FUN_8c0e247c/FUN_8c0e2408, beide ohne Namen): `*(gegner+0x1c)+4` → +0x50 `&= ~0x1000` (0x35) bzw. `|= 0x1000` (0x36), sofort erledigt.
+  - +0x50 des Typs ist das ODER der COLS-Masken (954). Es hat nur zwei Leser, die Explosionsschleifen FUN_8c06f978 (0x8c06f9c4) und FUN_8c06fd20. Kugeln fragen es NICHT ab.
+  - Derselbe Schalter steht auch in FUN_8c01fdb0 (Ducken, +0xd 4/6).
+- **Korpus:** nur GREYWOLF.PPF (S28_30_HQ_4; 0x36 10×, 0x35 1×) und ADAM2.PPF.
+  - Block `Greywolf_Hitcounter`: 53 (aus), 55 (Trefferzähler 0), Ziel 26 Greywolf_Falldown, 54 (an).
+  - Alle anderen Greywolf-Blöcke beginnen mit 54.
+- **0x30:** FUN_8c05c234 Fall 0x30 ist leer (`break`), eingereiht wird nichts. Der Vorgabezweig des Ports ist gleichwertig.
+- **Port vorher:** Vorgabezweig, also nichts. Greywolf blieb während seines Sturzes für Granaten treffbar.
+- **Gebaut:** 0x35/0x36 löschen bzw. setzen `col_flags & 0x1000` am Modell. Daran misst der Port seine Explosion schon ((954), `HH_BLAST_TYPEMASK`); das Modell gilt wie der DC-Typ für alle Exemplare. Kontrollarm `HH_SHOT_BIT_OLD=1`, Spur `HH_SHOT_BIT_TRACE=1`.
+- **Gemessen** (S28_30_HQ_4, Index 16, `HH_POST_ENEMY=900:0:0x10080`): „Shot-Bit an“ beim Start (Default), nach dem Vorspielen „aus“ → Block Greywolf_Hitcounter, Ziel 26 Greywolf_Falldown → „an“. Alt: keine Zeile.
+- **Nicht gemessen:** eine Granate während des Sturzes.
+- Regression 11/15/27: err=0.
+
+## (1547) Befund ohne Einbau: Unterziel 0x3a Script Message = FUN_8c0dc7e4(Ziel, Ereignis, a0, a1); einzige Stelle liegt auf Disc 2
+
+- **ROM:**
+  - FUN_8c0e2674 reiht ein: Ziel → +0x54, Ereignis → +0x6c, a0 → +0x7c (−1 = der Gegner selbst), a1 → +0x80.
+  - FUN_8c05a510 Fall ':' (roh 0x8c05afa4..0x8c05afcc) ruft FUN_8c0df55c(Gegner, +0x54, +0x6c, +0x7c, Stapel +0x80) → `FUN_8c0dc7e4(Ziel, Ereignis, a0, a1)`, sofort erledigt.
+  - −1/−2/−3 sind die Skripte DAT_8c151dec/de8/de4 (−2 = Levelskript, vgl. Scheinwerfer in game_main.c); −4 heißt alle registrierten Skripte.
+- **Korpus:** genau eine Stelle, GLADIATOR.PPF Block `Die`: `8 58 , 0 , -2 , 30 , 0 , 0` = Ereignis 0x1e ans Levelskript.
+- SXX_AQ_MAIN.AHF gibt es nur in dump_v2/cd2, und **cd2 ist außerhalb des Auftrags**. Darum nicht eingebaut; ein Einbau wäre `asb_dispatch_level_event(a[1], a[2], a[3])`.
+- Damit hat jedes Unterziel der cd1-Profile einen ROM-geprüften Fall: 0x16/0x30 sind leer, 0x1a ist unbenutzt.
+
+## (1548) Befund, Einbau zurückgestellt: Ziel 20 Wander = Zufallsgang auf dem Wegegraphen (FUN_8c065400/FUN_8c01decc); Greywolf hängt im Port fest
+
+- **ROM:**
+  - FUN_8c065400 (Ziel 0x14 in FUN_8c059f84) reiht Get_To ein: Tempo 1,0 = Gehen (Rennen erst ab 1,5), Toleranz 1, Zeitlimit 99999999.
+  - Ziel ist der Knoten, den FUN_8c01decc liefert: ein ZUFÄLLIGER Nachbar des aktuellen Knotens +0x30 (Knotensatz 0x18 Bytes, +0x10 Nachbarzahl, +0x14 Liste), `FUN_8c0b6cc4(0, n−1)`, bis zu 7-mal neu gezogen, solange er gleich +0x34 ist. Bei nur einem Nachbarn ist es dieser.
+  - Mit +0x4bac geht es über Change Path zum ersten Knoten des Suchwegs +0x38; bei Fehlschlag (+0x148) zurück auf Knoten +0x34.
+  - Mit dem Helden hat Wander nichts zu tun.
+- **Korpus (cd1):** nur GREYWOLF.PPF Block `Default`: `8 54 / 8 7 , 0 , 0 / 7 20 , 0 , 99999999`.
+- **Port:** Ziel 20 läuft als FindHero-Gruppe (rennt, steht ohne letzte Sichtung). Greywolf steht in S28_30_HQ_4 dauerhaft bei (−9876, 1526, −589).
+- **Versuch:** Zufallsgang im Patrouillengänger (kein Halt an Sackgassen, Gehen statt Rennen, `HH_WANDER_OLD`).
+  - Gemessen mit Messzeile `HH_WANDER_TRACE`: In der ersten Sekunde springt er von der Spawnstelle (−11153, −375) um ~1275 Einheiten auf (−9878, −589), vermutlich eine Skriptplatzierung. Danach kommt er dort nicht weg: Jeder Wegpunkt von GreyWolfPath1 wird nach 2 s als unerreichbar übersprungen.
+  - Damit liefe er im Gehclip gegen ein Hindernis statt zu stehen, also sichtbar schlechter.
+  - **Zurückgenommen.** Der Patch liegt lokal in `.claude/work/wander_1548.patch`.
+- **Offen:** Wer setzt Greywolf auf (−9876, 1526, −589), und ist das ein Balkon oder Stand, von dem der Weg im Original überhaupt erreichbar ist? Am besten live in Flycast nachsehen, wo Greywolf vor dem Kampf herumgeht.
+
+## (1549) Befund zu (1548): Greywolf steckt nach der Eingangsszene in statischer Geometrie
+
+- **Wer setzt ihn:** gdb-Watchpoint auf `pos[0]` → `acm_play_step` (src/acm_play.c:435) in der Eingangsszene `HQ\E2_HQ_4`. Das Protokoll meldet „2 Positionen gesetzt“. Er springt von der Spawnstelle (−11152, 1624, −373) nach (−9876, 1526, −589).
+- **Warum er nicht wegkommt:** `obj_walk_sweep` (Maske 0x200) stoppt jeden Schritt in jede Richtung.
+  - Die Steckdiagnose (`HH_HERO_SWEEP_WHY`, vorübergehend auch für Gegner) zeigt: Die Kugel steckt bei Füße+20 bis +160 in **statischer** ACT-Geometrie, nicht in einer Hülle.
+- **Der Weg GreyWolfPath1 (AGD ausgelesen):** 19 Knoten auf y = 1671, ein Ring um x −11195..−9130, z −864..118. Querverbindung 18 bei (−10063, −384) mit Links 14/6.
+  - Greywolfs Szenenplatz liegt innerhalb des Rings, 145 tiefer.
+- **Vermutung, ungeprüft:** Entweder rechnet der Port die ACM-POS2-Position falsch um (Achse oder Spiegelung, vgl. (661)), oder der Bodenfang zieht ihn von einem Steg auf eine tiefere Fläche, die im Kollisionsbaum massiv ist.
+- **Nächster Schritt:**
+  1. Den ACM-Datensatz des Greywolf-Akteurs roh lesen, also Endposition und Höhe.
+  2. In Flycast nach der Szene Greywolfs Position ablesen (Lesen genügt).
+  3. Danach den Wander-Patch `.claude/work/wander_1548.patch` erneut prüfen.
+
+## (1550) Befund zu (1549): ACM setzt Greywolf auf y = 1632,8; der Port-Bodenfang zieht ihn auf 1525,8 (poly −1)
+
+- **ROM-Daten roh:** `E2_HQ_CUT12.ACM` +0x10c = (−9875,9; **1632,8**; −588,9), der Greywolf-Akteur (Name bei +0xb5). Das Skript (S28_30_HQ_4_AS.ASB Instr. 206–208) spawnt ihn bei (−11152, 1624, −373). Der Weg GreyWolfPath1 liegt durchgehend auf 1671, also 38–47 über beiden Höhen: Er geht auf einer Ebene um ~1630.
+- **Port:** `objman_ground_snap_object` (src/object.c, Gegnerzweig) findet unter ihm keinen Boden bei ~1630, lässt ihn fallen (1624 → 1574,5 → …) und landet ihn mit `ground-snap … landed at Y 1525.8 (poly=-1)` auf der groben Raumstufe.
+  - Dort meldet `obj_walk_sweep` statische ACT-Berührung bei Füße+20 bis +160 (1546..1686), in jeder Richtung (1549).
+- **Offen, als nächster Schritt:**
+  1. An (−9876, −589) die `_col`-ACT und `asw_ground_probe` bei y = 1640 abfragen. Fehlt die Laufebene ~1632 in beiden, oder verwirft der Fang sie?
+  2. Der ROM-Bodenfang für Gegner: Welche Funktion setzt die Gegnerhöhe, nur GBSP wie beim Helden (1284)?
+  3. Erst danach den Wander-Patch (`.claude/work/wander_1548.patch`) wieder messen.
+
+## (1551) Korrektur zu (1550): Der Bodenfang hat recht, 1525,8 ist der einzige Boden; Greywolf steckt SEITLICH fest
+
+- **Gemessen** (vorübergehende Messzeile im Gegner-Bodenfang, wieder entfernt): An (−9876, −589) liefern der `_col`-ACT-Strahl ab y = 1700/1650/1600/1550 und `asw_ground_probe` beide **1525,8**. Eine Ebene bei ~1632 gibt es nicht.
+- **(1550) widerrufen:** ACM-y 1632,8 = Boden + 107, Spawn 1624 = Boden + 98, Weg 1671 = Boden + 145. Das sind Körpermitten- oder Hüfthöhen, keine Fußhöhen. Der Fall auf 1525,8 ist richtig.
+- **Bleibt aus (1549):** `obj_walk_sweep` (Maske 0x200) meldet an seinem Platz statische Berührung bei Füße+20 bis +160 und stoppt jeden Schritt.
+  - Die Steckdiagnose fragt mit dem Helden-`SW_MASK`, nicht mit 0x200. Zu prüfen ist also: Was berührt die r = 40-Kugel dort (Wand, Geländer, Säule)? Und blockiert die Gegnermaske 0x200 hier Polygone, die den Helden nicht blockieren?
+- **Wander-Patch:** weiterhin `.claude/work/wander_1548.patch`, erst nach dieser Klärung.
+
+## (1552) Befund zu (1551): Greywolf steht 20–40 vor einer Wand, und der Gegner-Sweep lässt aus Berührung heraus KEINEN Schritt zu
+
+- **Gemessen** (vorübergehende Messzeile in `obj_walk_sweep`, wieder entfernt), am Szenenplatz (−9876, 1633→1526, −589):
+  - `act_query_sphere_rom` r = 40 meldet Berührung bei Füße+20/55/90/125/160, sowohl mit Maske 0x200 (Gegner) als auch 0x100 (Held).
+  - Mit r = 20 meldet sie nichts; Hüllen sind nicht beteiligt.
+  - Also eine senkrechte Wand 20–40 neben ihm, kein Maskenunterschied.
+- **Folge:** `sw_sweep` stoppt dort jeden Schritt in jede Richtung (1549), auch vom Wandkontakt weg. Damit wird jeder Wegpunkt nach 2 s „unerreichbar“ (1548).
+- **Ursachenkette (1548)–(1552):**
+  - ACM `E2_HQ_CUT12` setzt Greywolf an die Wand.
+  - Der Port-Sweep kann aus einer Berührung nicht heraus.
+  - Wander (und jedes andere Laufziel) kommt deshalb nicht vom Fleck.
+- **Nächster Schritt:**
+  1. Im ROM nachlesen, wie FUN_8c044f08/FUN_8c045000 einen Startpunkt in Berührung behandeln. Erlaubt es Schritte, die den Abstand vergrößern, oder schiebt es heraus?
+  2. Das im Port nachbauen, mit Schalter, und mit den Helden-Referenzläufen (1277/1278) gegenprüfen, da der Held denselben `sw_sweep` nutzt.
+  3. Danach den Wander-Patch `.claude/work/wander_1548.patch` einspielen und messen.
+
+## (1553) Gegner-Sweep ruht, solange die Szene den Akteur hält (FUN_8c058cfc setzt ai+0x58); Greywolfs Wand ist Polygon #66, 35 vor ihm
+
+- **ROM (roh, `sh4_disasm.py`):** FUN_8c058cfc, der Gegner-Platzierer beim Szenenende, kopiert die neue Lage nach enemy+0x4b80, enemy+0x5c, enemy+0x68, ai+0x34 und **ai+0x58**, den Startpunkt des Sweeps FUN_8c044f08.
+  - Der Sweep läuft nur im Gegner-Tick FUN_8c058dce, und den überspringt das ROM für Akteure, die eine Szene hält (810, Satz +0 = 0).
+  - Der Port sweepte jedes Bild und machte so die Wurzelbewegung des Szenenclips rückgängig.
+  - **Gebaut** (src/object.c): Solange `enemy_scene_held(i)` gilt, kein `enemy_walk_sweep`, und `phys_last_safe_valid = 0`. Der erste Schritt danach gilt dann als Platzierung, wie ai+0x58 = Lage. Schalter: `HH_SCENE_SWEEP_OLD=1` = alt.
+- **Gemessen S28_30_HQ_4:** keine Wirkung, weil Greywolfs Szenenclip CUT12_GREYWOLF_1 nur ±3 Einheiten um (−9876, −589) pendelt (`HH_ACM_ROOT_TRACE`). Regression 11/15/27: err=0.
+- **Die Wand** (vorübergehende Messzeile, wieder entfernt): `act_sphere_contacts` r = 40 liefert genau Polygon #66 in der Ebene x = −9841 (z −627..−127, y 1473..2070). Greywolf steht 35 davor.
+  - Nach `act_sweep_move` (Ziel frei → nehmen, Start berührt → bleiben, 0x8c0443a0/0x8c0443ca) wird jeder Schritt < 5 abgewiesen, auch weg von der Wand.
+  - Beide Sweeps (Held FUN_8c044e1c, Gegner FUN_8c044f08) laden dieselben Literale 20,0/40,0 (0x8c044eb4/0x8c044f94), also Radius 40 für beide.
+- **Offen:** Der Körperversatz der Gegner ai+0x64 (im Port 0, „nicht gemessen“) verschiebt im ROM den Kugelmittelpunkt. Liegt er bei Greywolf in x, steht seine Kugel im Original womöglich frei. Am besten in Flycast ai+0x64 von Greywolf lesen (nur lesen).
+
+## (1554) Gegner-Sweep je OBJEKTTAKT statt je Bild: Greywolf kommt von der Wand los
+
+- **ROM:** FUN_8c044f08 sitzt im Gegner-Tick FUN_8c058dce (30 Takte/s, bei 50 Hz 25) und sweept den ganzen Taktschritt ab ai+0x58 auf einmal.
+  - `act_sweep_move` nimmt aus einer Berührung heraus nur einen Schritt, der FREI endet (0x8c0443a0, dann 0x8c0443ca).
+  - Der Körperversatz ai+0x64/+0x6c ist 0 (FUN_8c0fb6f0: ai+0x64 = 0, ai+0x68 = ai+0x50 − ai+0x38 + Konstante, ai+0x6c = 0). Die Kugel liegt in xz also auf der Gegnerlage, wie im Port.
+- **Port:** Der Sweep lief jedes gezeichnete Bild. Bei 60 Hz sind das Halbschritte von 2,3 Einheiten, die 35 vor der Wand (Polygon #66, 1553) nie frei enden.
+- **Gebaut** (src/object.c, `asb_enemy_tick_this_frame()` in asb_api.c/asb_level.h): `enemy_walk_sweep` nur in Bildern mit Objekttakt. Dazwischen bleibt `phys_last_safe_*` stehen, sodass der nächste Sweep beide Bilder als einen Schritt prüft. Schalter: `HH_ENEMY_SWEEP_FRAME=1` = alt.
+- **Gemessen:**
+  - S28_30_HQ_4 mit Wander (1555), 60 Hz: neu von x −9876 nach −10061 losgekommen, alt bleibt bei −9876. Bei 50 Hz ebenfalls los (−9946).
+  - MALL_BAS (18): beide Arme 2× „cannot reach“, 12 verschiedene Lagen, gleich.
+  - Regression 11/15/27: err=0.
+
+## (1555) Ziel 20 Wander gebaut (Patch aus (1548)): Zufallsnachbar auf dem Weg, Gehtempo, kein Sackgassenhalt
+
+- Wie in (1548) beschrieben: FUN_8c065400/FUN_8c01decc, `HH_WANDER_OLD=1` = alt, Messzeile `HH_WANDER_TRACE`.
+- **Mit (1554) gemessen:** Greywolf wandert los, sieht Jack und wechselt in den Block `SeenHero` (Ziel 22 Greywolf_KillHero, 90 Bilder), dann Ziel 27 **Greywolf_GotoActionPoint**. Dort steht er still (140 Spurzeilen bei (−10090, −620)): Der Port hat für Ziel 27 keinen Zweig. Das ist der nächste Kandidat.
+
+## (1556) Objekttakt bei 50 Hz = 25/s: die Gegnerzähler rechneten fest mit 30
+
+- **Nachtrag zu (1542):** Der Port-Objekttakt `s_tick30` (DAT_8c14b62c) und sieben Zählerstellen in DC-Takten rechneten `dt * 30.0f`:
+  - Wahrnehmung `sense_ticks`, Nachladen `reload_f`, 11502, Gegner-Logikschritt `T` (11693), `notice_ticks`, `near_ticks`, `aim_up`;
+  - dazu `enemy_head_tick`.
+- Das ROM tickt bei 50 Hz mit 25 (`video_tick_rate()`, wie `asb_logic_steps_begin` seit (1542)). Bei 50 Hz liefen Gegner also um 20 % zu schnell.
+- **Gebaut:** `asb_tick_hz()` = `video_tick_rate()`, `HH_TICK30_FIXED=1` = alt. Die Motorradstelle `bike_set_speed(v * 30.0f)` ist eine Einheitenumrechnung und bleibt.
+- **Gemessen MALL_BAS (18), `--video-hz 50`:** eine Wartezeit von Gegner 1 sinkt in 120 Bildern = 2,4 s von 72 auf 12, also 60 Takte = 25/s. Im alten Arm ist sie zum gleichen Zeitpunkt schon bei 37 (30/s).
+- Bei 60 Hz unverändert (30). Regression 11/15/27: err=0.
+
+## (1557) Ziel 27 Greywolf_GotoActionPoint gebaut (FUN_8c01d7e4): der FERNSTE, vor Jack verdeckte ActionPoint
+
+- **ROM** (roh, `sh4_disasm.py` 0x8c01d7e4..0x8c01d920):
+  - Schleife über den ActionPoint-Pool (`_DAT_8c189a74`, 0x30 je Punkt, Anzahl `_DAT_8c189a6c`).
+  - d = FUN_8c01155a(Heldenlage 0x8c2e1a64, Punkt). Liefert FUN_8c0476e0(*0x8c148ce0 = `_dec`, Held, Punkt, 0) ≠ 0, also Linie blockiert, gilt d × 2,0 (`fldi1; fadd fr3,fr3; fmul`).
+  - `fcmp/gt fr3,fr2` bei 0x8c01d884 übernimmt den Punkt, wenn d > bisher: Gewählt wird das **Maximum**.
+  - LIFO eingereiht: Goal_Completed (FUN_8c0e13e4), Go_To (FUN_8c0e02b0, Tempo 1,0, Toleranz 40,0 @0x8c01d90c, 99999), Get_To (FUN_8c0e03bc, Tempo 2,0, Toleranz 70,0 @0x8c01d918, 99999).
+- **Port:**
+  - Ziel 27 hatte keinen Zweig, Greywolf stand nach Ziel 22 dauerhaft bei (−10090, −620).
+  - **Gebaut:** `asb_enemy_gw_ap_tick` wählt den Punkt wie oben. Die Heldenlage ist das Becken (Füße + 97,6, (1411)), der Sichttest ist `asb_enemy_sight_line`. Dann rennt er per `asb_enemy_walk_nav` (Wegegraph) mit Toleranz 70 hin und geht mit Toleranz 40 nach; danach `enemy_directive_goal_completed`.
+  - Schalter: `HH_GW_AP_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
+- **Gemessen S28_30_HQ_4 (16):**
+  - Wahl: Punkt 0 von 2, (−11202, 1625, −332), Wert 4658. Er rennt von (−10090, −620) bis (−11190, −461).
+  - Alt: steht bei (−10090, −620).
+  - Regression 11/15/27: err=0.
+- **Offen:**
+  - Er bleibt ~130 vor dem Punkt stehen (Ende des Wegegraphen, letzter gerader Abschnitt blockiert?), Ziel 27 wird nicht fertig.
+  - Mit einer geraden Linie (`asb_enemy_step_towards`) blieb er schon bei (−10363, −526) an einer Wand hängen.
+  - Ob das ROM den `_dec`- oder den `_col`-Baum für die Sichtlinie nimmt, ist mit `asb_enemy_sight_line` nur angenähert. Das ROM übergibt r7 = 0, obj_use nimmt 0x400.
+
+## (1558) Befund zu (1557): Greywolf hält am Zielknoten 0, 99 vor dem ActionPoint, nach der Get_To-Regel (932)
+
+- Der Navigationsweg zu ActionPoint 0 (−11202, 1625, −332) führt über GreyWolfPath1 18 → 14 → 15 → 16 → 17 → **0** (−11195, −431).
+- Nach (932) (FUN_8c0dd57c, FUN_8c01de98) läuft Get_To nur bis zum Knotenpunkt; fertig ist es erst, wenn der xz-Abstand zum Ziel kleiner als die Toleranz ist. Knoten 0 liegt **99** vom Punkt entfernt, die Toleranz ist 70: Greywolf steht dort, Ziel 27 bleibt bis zu seiner Frist (99999) oder bis ein höherer Block (ShotByHero, GreywolfFeelingBad) unterbricht.
+- Das ist ROM-treu nach dem bisherigen Stand von (932) und kein Fehler von (1557).
+- **Offen:** ob das Original dort wirklich hält oder ob sein A* einen anderen Graphen nimmt (enemy+0x38 Suchweg statt +0x24). Am besten in Flycast Greywolfs Lage im Kampf ablesen (nur lesen).
+
+## (1559) Korrektur zu (1557): FUN_8c01155a/FUN_8c011574 sind ABSTANDSQUADRATE; Befund Ziel 24 Greywolf_WalkToFinalPos
+
+- **Roh gelesen:**
+  - FUN_8c01155a = 3D-Abstand² (`fsub` ×3, `fldi0 fr3`, `fipr fv0,fv0`).
+  - FUN_8c011574 = xz-Abstand² (`fmul fr0,fr0; fmul fr1,fr1; fadd`).
+  - In Ziel 27 verdoppelt das ROM also das QUADRAT. Ein verdeckter Punkt zählt mit √2 auf den Abstand, nicht mit 2.
+- **Korrigiert** in `asb_enemy_gw_ap_tick` (d² × 2). S28_30_HQ_4: unverändert Punkt 0 (d² 10 849 625). Regression 11/15/27: err=0.
+- **Befund Ziel 24 WalkToFinalPos = FUN_8c01d5bc (0x18):**
+  - Fester Punkt (−11415, 1626, −810) (Literale 0x8c01d618..20).
+  - xz-Abstand² der Gegnerlage enemy+0x5c zum Punkt < 900,0 (@0x8c01d628), also innerhalb von **30**: Ziel erledigt (+0x144 = 1), +0x44 = 0 und FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2), noch ungedeutet.
+  - Sonst: +0x44 = 2, Blickziel +0x54 = 0x8c14b0d0, LIFO Go_To und Get_To zum Punkt (Tempo 1,0, Frist 999).
+  - Nur im Block `GreywolfFeelingBad` (Bit 16384), danach Ziel 23 FinalPos (FUN_8c01d498).
+  - **Nicht gebaut:** Den Block auslösen und messen schaffte ich headless in der Zeit nicht. Nächster Schritt: FUN_8c0dc278 mit Ereignis 0xb deuten, Ziel 23 lesen, dann beide mit Schalter bauen.
+
+## (1560) Ziel 24 Greywolf_WalkToFinalPos gebaut; Get_To (Graph) + Go_To (gerade) mit den ROM-Fristen für 24 und 27
+
+- **Ziel 24** (FUN_8c01d5bc, gelesen in (1559)):
+  - Fertig bei xz-Abstand² < 900 zu (−11415, 1626, −810).
+  - Sonst LIFO Go_To und Get_To mit Tempo 1,0 und Frist 999.
+  - Nicht nachgebaut: FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) bei Ankunft.
+  - Schalter: `HH_GW_FINAL_OLD=1` = alt.
+- **Gemeinsamer Helfer** `asb_enemy_get_then_go`, nach (960):
+  - Get_To läuft über den Graphen (`asb_enemy_walk_nav`) und ist fertig innerhalb der Toleranz oder an seiner Zeitgrenze.
+  - Danach Go_To GERADE (`asb_enemy_step_towards`, Fall 0 des Ausführers 0x8c05a622), ebenso fertig an Toleranz oder Frist.
+  - Ziel 27 nutzt ihn jetzt auch: Get_To 2,0/70/99999, Go_To 1,0/40/99999. Am Zielknoten 99 vor dem Punkt wartet er also die Frist ab, wie in (1558).
+- **Gemessen S28_30_HQ_4** (`HH_BLIND_FROM=1 HH_POST_ENEMY=1500:0:16384`, Block GreywolfFeelingBad):
+  1. Wander bis (−10899, −777).
+  2. Ziel 24 über den Graphen bis Zielknoten 17 bei (−11098, −702), dort 16 Spurzeilen ≈ 999 Takte Frist.
+  3. Gerade weiter bis (−11389, −800), 28 vom Punkt: „Endpunkt erreicht“.
+  4. Ziel 23 FinalPos beginnt (noch ohne Zweig, er steht).
+  - Alt: steht bei (−10768, −812) in Ziel 24.
+  - Regression 11/15/27: err=0.
+- **Eigener Fehler, behoben:** Der erste Schalter prüfte `!getenv(...)`, sodass `HH_GW_FINAL_OLD=0` den neuen Zweig abschaltete. Jetzt die übliche Form `v[0] == '1'`.
+
+## (1561) Ziel 23 Greywolf_FinalPos gebaut (FUN_8c01d498): feste Schussfolge auf drei Punkte
+
+- **ROM (roh):**
+  - Je Handlerlauf ein Eintrag der Bytetabelle 0x8c147c38 = `01 01 02 00 00 02 00 ff`. Der Index ist der GLOBALE Zähler 0x8c147c40 (nachinkrementiert).
+  - Eintrag 0/1/2: LIFO Fire (FUN_8c0e0820) + Turn_Towards (FUN_8c0e0ae0) auf einen der drei Punkte. Ausgeführt wird also erst Drehen, dann Schießen.
+    - P0 (−10877,2; 1623,4; 113,7) @0x8c01d528
+    - P1 (−9988,9; 1623,4; −597,5) @0x8c01d5a0
+    - P2 (−9116,4; 1623,4; −774,8) @0x8c01d5ac/0x8c01d5a4/0x8c01d5b0
+  - Sonst: Wait 30 (FUN_8c0e0e00(e, 0, 30)) und Zähler = 0.
+  - Vorab: ai+0x314 = ai+0x31c = 0, +0x44 = 0.
+  - Nicht nachgebaut: Zweig enemy+0xd == 10 → 11 bei ai+0x328 == 0.
+- **Gebaut:** Zweig für Ziel 23 mit `asb_enemy_fire_delay_wait`, `asb_enemy_shoot` und `asb_ap_fire_ticks` je Schuss. Die Drehung ist sofort (Turn_Towards nicht als Drehfilter). Schalter: `HH_GW_FINALPOS_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
+- **Gemessen S28_30_HQ_4** (Sonden wie (1560)): nach Ziel 24 am Endpunkt (−11389, −800) Schüsse in Tabellenfolge P1, P1, P2, P0, P0, P2, P0, Wait 30, von vorn. Verteilung über den Lauf 117 : 78 : 78 = 3 : 2 : 2, 38 Wartezyklen. Alt: er steht. Regression 11/15/27: err=0.
+- **Damit sind die Greywolf-Ziele 20, 23, 24 und 27 gebaut.** Offen: Ziel 22 Greywolf_KillHero (FUN_8c01d0f4, 279 Zeilen) und das Ereignis FUN_8c0dc278(…, 0xb, 0, 2) aus Ziel 24.
+
+## (1562) Ziel 22 Greywolf_KillHero gebaut (FUN_8c01d0f4): zielen, EIN Schuss bei Winkeltoleranz (20 − 20 d/R)°, dann erledigt
+
+- **ROM (roh, 0x8c01d0f4..0x8c01d498), je Takt:**
+  - **Waffenlinie:** FUN_8c04769a(*0x8c148ce0, Knoten ai+0x1c8 → Held, Maske 0x1000).
+    - Blockiert und FUN_8c011542-Abstand > 100,0 (@0x8c01d298): Strafe FUN_8c0fe930(ai, ai+0x74 + (−π/2) @0x8c01d2a0, 0,8 @0x8c01d29c), kein Schuss.
+    - Frei: ai+0x31c = ai+0x314 = 0 (stehen).
+  - **Zielen:** Zustand enemy+0xd ≠ 10 → ai+0x318 = FUN_8c01dd0e(Lage, Held 0x8c14b0d0, 0).
+  - **Schuss:** Bei ai+0xbc ≥ 1 und erlaubtem Schuss gilt Toleranz = (20 − 20·d / enemy+0x4cb4)·0,0175 rad (d = FUN_8c011526, enemy+0x4cb4 = R = Tag 11). Ist |ai+0x74 − ai+0x318| < Toleranz → ai+0x328 = 1 (Feueranforderung), Zustand 10.
+  - **Ende:** Zustand 10 und ai+0x328 = 0 (Schuss verbraucht) → Zustand 11, Goal_Completed (FUN_8c0e13e4).
+  - 0x8c189e8c..0x8c189ec8 bekommen Kopien der Strahlpunkte, vermutlich Debuglinien.
+- **Port:** Ziel 22 hatte keinen Zweig, Greywolf stand 90 Bilder.
+- **Gebaut:**
+  - Blickziel Held (`o->rot[1]`, der Drehfilter dreht).
+  - Waffenlinie über `asb_enemy_sight_line` (+120 beidseits).
+  - Toleranz mit R = `sight_range`.
+  - Ein Schuss über `asb_enemy_fire_delay_wait`/`asb_enemy_shoot`, nach `asb_ap_fire_ticks` Goal_Completed.
+  - Schalter: `HH_GW_KILL_OLD=1` = alt, Spur `HH_GW_AP_TRACE`.
+  - **Nicht nachgebaut:** der Strafe-Schritt (bei blockierter Linie steht er nur) und die Sperre ai+0xbc.
+- **Gemessen S28_30_HQ_4:** d 1191, R 10000, Toleranz 17,6°. Er dreht von 161° Fehler ein, feuert einen Schuss (−10090, 1646, −620) → Jack, dann Ziel 27. Alt: kein Schuss, 90 Bilder stehen. Regression 11/15/27: err=0.
+- **Damit sind alle Greywolf-Ziele des cd1-Profils (20–24, 27) ROM-belegt.** Offen: Strafe in 22, Ereignis FUN_8c0dc278(…, 0xb, …) in 24, Zustandszweige enemy+0xd 10/11.
+
+## (1563) Ziel 22: Strafe bei blockierter Waffenlinie (FUN_8c0fe930, Gierung − π/2, Tempo 0,8)
+
+- **Nachtrag zu (1562):** Ist die Waffenlinie blockiert und der Held > 100 entfernt, geht Greywolf seitwärts: Richtung = aktuelle Gierung − π/2 (gleich in Port- und DC-Gierung, da sie sich nur um π unterscheiden), Tempo 0,8 × `ENEMY_WALK_SPEED`. Der Blick bleibt beim Helden, die Wand begrenzt der Gegner-Sweep je Takt (1554).
+  - Schalter: `HH_GW_STRAFE_OLD=1` = stehen (Stand 1562).
+  - Sonde `HH_GW_FORCE_BLOCK=1` (nicht ROM): Linie gilt als blockiert.
+- **Gemessen S28_30_HQ_4:**
+  - Mit Sonde: von (−10089, −622) über (−10051, −626), (−10044, −570) nach (−10037, −515), ~55 je 30 Aufrufe (Soll 0,8·140/2 = 56), quer zu Jack (+x). Alt: steht bei (−10090, −620).
+  - Ohne Sonde ist die Linie in diesem Lauf frei: Zweig unbenutzt, ein Schuss wie (1562).
+  - Regression 11/15/27: err=0.
+- **Offen:** ob der Gangmischer hier den Seitwärtsclip wählt. `asb_enemy_focus_gait` verlangt `fire_forever`/`ap_firing_run`; sonst läuft der Vorwärtsgang quer.
+
+## (1564) Befund: reg.sh `band=` ist lastabhängig, nicht codeabhängig
+
+- Nach (1563) zeigte Index 15 (S27_HQ_2) `band=5` statt 4, stabil in drei Läufen, auch mit allen Kontrollarmen dieser Sitzung (`HH_GW_*_OLD`, `HH_WANDER_OLD`, `HH_TICK30_FIXED`, `HH_ENEMY_SWEEP_FRAME`, `HH_SCENE_SWEEP_OLD`).
+- Mit zwei parallelen Headless-Läufen als Zusatzlast: wieder `band=4`.
+- **Ursache:** `tools/reg.sh` begrenzt jeden Lauf mit `timeout` in Wanduhrsekunden bei `HH_FIXED_DT=60`. Die Zahl der simulierten Bilder und damit der Bandkamera-Auslösungen hängt an der Last. Die `headhunter.cfg` des Nutzers ist unverändert (10.11.).
+- **Regel:** Nur `err` ist belastbar. `band`/`fort`-Abweichungen von ±1 erst mit Kontrollarm und unter gleicher Last wiederholen.
+
+## (1565) Ziel 28 Ramirez_Holdground gebaut (FUN_8c01faec): Standclips 11/12 im Verhältnis 3 : 2
+
+- **ROM:** Steht ai+0x12c ≠ 0 (Clip zu Ende, vgl. (1399)), zieht der Handler FUN_8c0b6cc4(0, 4). Bei 0..2 spielt FUN_8c0fb460(ai, 0xb, 0, 0, 0, 1, 0, 0, 1), bei 3/4 Clip 0xc (Nummern des .AAD). Dazu DAT_8c147c48 = Uhr DAT_8c147b30 (nicht nachgebaut, kein Leser gesucht).
+  - Einziger Nutzer im cd1-Korpus: RAMIREZ.PPF Block `Default` (`7 28 , 0 , 99999999`).
+- **Port:** Ziel 28 hatte keinen Zweig. **Gebaut:** nach Ablauf des Clips (Länge aus `asb_enemy_play_index` in Takten) neu ziehen mit `dc_rand_range(0, 4)`. Schalter: `HH_RAMIREZ_HOLD_OLD=1` = alt.
+- **Sonde** `HH_FORCE_IN_PLAY=<Gegner>` (nicht ROM, in `api_183`): Der Gegner wird nie aus dem Spiel genommen. Ramirez steht zu Levelbeginn per API[183] außerhalb des Spiels und kommt erst später im Bankablauf dazu.
+- **Gemessen S41_46_BANK (24)** mit `HH_FORCE_IN_PLAY=0`:
+  - 64 Wahlen, Clip 11 : 12 = 37 : 27 (Soll 3 : 2 = 38,4 : 25,6), beide 92 Takte.
+  - Wahlen im Muster 1, 1, 0 je Spurintervall (120 Bilder), also eine je ~3 s.
+  - 192 s Spielzeit in 60 s Wanduhr, weil headless schneller als Echtzeit läuft.
+  - Alt: 0 Wahlen. Regression 11/15/27: err=0.
+- **Damit haben alle im cd1-Korpus benutzten Bossziele (20–24, 27, 28) einen ROM-belegten Zweig.**
+
+## (1566) Ziel-22-Strafe spielt den Seitwärtsclip (Gangmischer-Fokus auch beim KillHero-Strafe)
+
+- **ROM:** FUN_8c0fe930 übergibt dem Gangmischer Blick und Laufrichtung getrennt. Der Mischer (0x8c066c14..0x8c066e7c, vgl. (1127)) wählt den Sektorclip immer nach Laufrichtung gegen Blick, nicht nur unter FIRE_FOREVER.
+- **Port:** `asb_enemy_focus_gait` schaltete den Fokus nur bei `fire_forever`/`ap_firing_run` und Sicht ein. Beim Strafe aus (1563) lief deshalb der Vorwärtsgang quer zur Bewegung.
+- **Gebaut:** neues Feld `gw_strafe`, das der Strafe-Zweig je Bild setzt; der Fokus gilt dann auch ohne Sicht. Schalter: `HH_GW_STRAFE_GAIT=0` = alt.
+- **Gemessen S28_30_HQ_4** (Sonde `HH_GW_FORCE_BLOCK=1`): neu 6 von 7 Spurzeilen Sektorclip 2 = LEFT (die erste vor dem Umschalten), passend zu Gierung − π/2. Alt: 7× Clip 0. Regression 11/15/27: err=0 (band 4/5 ist Lastrauschen, (1564)).
+
+## (1567) Ziel 24: Ankunft meldet Ereignis 0xb an das _AS-Skript, Greywolf ruft „GreywolfTaunt4“
+
+- **ROM:** FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) bei Ankunft in FUN_8c01d5bc. 0x8c151dec ist das „_AS“-Skript des Levels, Platz −1; im Port `asb_cue_target_script()`, vgl. acm_play.c (860).
+- **Skript:** S28_30_HQ_4_AS.ASB, Handler Ereignis 0xb (Instr. 968):
+  - arg1 == 1: zufälliger Ruf GreywolfTaunt1..3 über API[48](2).
+  - arg1 == 2: einmalig über Flagge (189, 10) API[359](3, „GreywolfTaunt4“), API[363](3, 1,0), API[353](3).
+- **Gebaut:** `asb_script_fire(asb_cue_target_script(), 0xb, 0, 2)` vor Goal_Completed. Schalter: `HH_GW_TAUNT_OLD=1` = alt.
+- **Gemessen** (Sonden wie (1560)): erste Ankunft → `prepare_stream_slot(3, 'GreywolfTaunt4')` → STREAMS/GREYWOLFTAUNT4.ADP, zweite Ankunft ohne Ruf (Flagge). Alt: kein Ruf. Regression 11/15/27: err=0.
+- **Offen:** Wer feuert 0xb mit arg1 == 1 (Taunt1..3)? Vermutlich ein anderes Greywolf-Ziel oder Unterziel, noch nicht gesucht.
+
+## (1568) Befund Ziel 26 Greywolf_Falldown (FUN_8c01d770): Schussbit aus, Sturzclip 7, Schussbit an + zufälliger Ruf; Bau zurückgestellt
+
+- **ROM:** LIFO Goal_Completed (FUN_8c0e13e4), 0x36 (FUN_8c0e2408), Play_Other_Anim 7 (FUN_8c0e15b0(e, 0, 7, …)), 0x35 (FUN_8c0e247c).
+  - Ausgeführt wird: Schussbit 0x1000 aus, Clip 7, Schussbit an, erledigt. Das ist die Klammer aus (1546).
+  - Dazu sofort FUN_8c0dc278(_AS, 0xb, 0, 1): Handler-Zweig arg1 == 1 im S28_30_HQ_4_AS.ASB, ein Zufallsruf GreywolfTaunt1..3 über API[48](2). Das ist die zweite und letzte Aufrufstelle von Ereignis 0xb, siehe (1567).
+- **Bau:** fertig als `.claude/work/falldown_1568.patch` (`HH_GW_FALL_OLD`, Spur `[gw-fall]`), aber **nicht eingespielt**. Die Sonde `HH_POST_ENEMY=1500:0:16512` (128|16384) löst nicht Block `Greywolf_BadHealthHitcounter` aus, sondern wieder FeelingBad/Ziel 24. Der Block verlangt zusätzlich ein laufendes Ziel aus 22/20/21 (Bedingungsfeld `22 | 20 | 21`).
+- **Nächster Schritt:** Bit 128 posten, während Ziel 22 läuft (ohne Blindsonde, nach Sicht), oder Greywolf per Schaden bis zur BadHealth-Schwelle treiben. Dann den Patch einspielen und messen.
+
+## (1569) Ziel 26 Greywolf_Falldown gebaut (Patch aus (1568)) und gemessen; Auslösung über Treffer von HINTEN
+
+- **Warum (1568) nicht auslöste:**
+  - Die Hitcounter-Bits 0x80 (Treffer ≥ Tag 9), 0x4000 (hp ≤ 25 %) und 0x10000 (Treffer > 90° gegen den Blick) rechnet der Wahrnehmungsscan jedes Bild neu; ein gepostetes Bit hält nicht.
+  - `HH_BLIND_FROM` kehrt vor diesem Teil des Scans zurück.
+  - Ziel 26 steht nur in den Blöcken mit **0x10000**. Ohne Trefferrichtung wählte der Port richtig die Variante `128 | 16384`, die direkt mit Ziel 24 beginnt.
+  - Gegengeprüft mit vorübergehender Messzeile in `run_sequence`: Der Zielschritt läuft im selben Takt wie `8 55`, Warteschlangen frei.
+- **Sonde** `HH_ENEMY_HURT_AT=<Bild>:<Gegner>:<hp>:<Treffer>[:<hinten>]` (nicht ROM): setzt einmalig hp und Trefferzahl. Mit hinten = 1 kommt die Trefferrichtung von hinten dazu (−Blick, Differenz π).
+- **Gemessen** (`HH_ENEMY_HURT_AT=1150:0:60:5:1`):
+  - Wander → Block BadHealthHitcounter (0x80|0x4000|0x10000) → `8 55` → Ziel 26.
+  - Ziel 26: `prepare_stream_slot(3, 'GreywolfTaunt1')` (Zufall aus 1–3 über Ereignis 0xb arg1 = 1), Sturzclip 7 (34 Takte) mit Schussbit aus, dann Bit an, erledigt, weiter mit Ziel 24.
+  - Alt (`HH_GW_FALL_OLD=1`): bleibt in Ziel 26.
+  - Regression 11/15/27: err=0.
+- **Damit haben alle Greywolf-Ziele des cd1-Profils (20–24, 26, 27) einen gemessenen ROM-Zweig.**
+
+## (1570) Ziel 22: Schuss erst bei erhobener Waffe; Ziel 22 setzt jeden Takt den Riegel +0x320, die Klasse-1-Feder hebt ai+0xbc (`HH_GW_AIM_OLD`)
+
+- **ROM:**
+  - FUN_8c01d0f4 setzt am gemeinsamen Ausgang 0x8c01d472 **jeden Takt** ai+0x320 = 1.
+  - Der Schusszweig verlangt ai+0xbc ≥ 1,0 (0x8c01d2fe..306, `fcmp/gt` gegen `fldi1`).
+  - Waffenmodul je Klasse über den Verteiler 0x8c0fea8e (ai+0x28): 0 → 0x8c068330, 1 → 0x8c06b818, 2 → 0x8c06e2f4, 3 → 0x8c069c40, 4 → 0x8c05ec4c, 5 → 0x8c060e48, 6 → 0x8c062dec.
+  - Greywolf = Klasse 1. FUN_8c06b818 ruft bei ai+0x320 ≠ 0 FUN_8c069ee0(&+0xbc, &+0xc0, Ziel 1,0, Tempo 0,2, k 1,0) auf (0x8c06b892). Ohne Riegel und bei +0xd4 = 0 dasselbe mit Ziel 0 (0x8c06b8da).
+  - Die Feder FUN_8c069ee0: +0xc0 schreitet um Tempo·G (G = DAT_8c147b44 = 1 je 30-Hz-Takt) auf das Ziel zu und wird dort geklemmt; +0xbc folgt mit k·G ∈ [0, 1]. Das ist dieselbe 5-Takte-Rampe wie bei Klasse 0, vgl. (1098).
+- **Gebaut:** In Ziel 22 jeden Takt `target_latch` = 1 und `aim_up` += 0,2·Takte, Schuss erst bei `aim_up` ≥ 1. Das Absenken besorgt der vorhandene Pfad (1098), ohne Sicht 0,2 je Takt. Spur `[gw-kill] … Schuss, Zielhaltung x`.
+- **Gemessen** (Index 16, ohne Sonden): neu „Schuss, Zielhaltung 1.00“, alt „0.00“. In beiden Läufen ein Schuss aus 1191 Einheiten: Die Drehung zum Helden dauert länger als die 5 Takte Anheben, darum gleiche Schusszeit. Regression 11/15/27: err=0.
+- **Nebenbefund für Ziel 6 (Die), FUN_8c0648a4:** Fall_Down (0x0c), Deactivate und DISSAPEAR werden nur bei **ai+0x28 == 0**, also Klasse 0, eingereiht. Bosse (Klasse 1..6) sterben ohne Sturzclip. Der Port (`asb_enemy_die`) sucht für alle einen Clip mit „FALL“ im Namen; bei Greywolf gibt es keinen (Manifest: 10 Clips), deshalb „clip none“, im Ergebnis richtig. Nicht geprüft: Bosse mit FALL-Clip im Manifest (Ramirez?) würden im Port fälschlich fallen.
+
+## (1571) Befund Ziel 6 (Die) und DISSAPEAR: Klasse 0 fällt richtungsabhängig, wird deaktiviert und **blinkt 50 Bilder** aus; DAT_8c147c48 ist ein toter Zeitstempel
+
+- **Ziel 6 = FUN_8c0648a4:**
+  - Nur bei ai+0x28 == 0 (Klasse 0, Fußsoldat) reiht es LIFO ein: DISSAPEAR (0x2c), Deactivate (0x1d), bei enemy+0xd ≠ 5 Fall_Down (0x0c).
+  - Ausgeführt also: Sturzclip nach Schussrichtung (FUN_8c0de018, im Port `asb_enemy_fall_down_start` aus (1534)), dann Deactivate, dann DISSAPEAR.
+  - Danach für alle Klassen Ereignis 0x10 an alle Skripte und `_DAT_8c2388e0`++ (Abschusszähler).
+- **DISSAPEAR (0x2c):**
+  - Ausführer FUN_8c05a510 Fall ',' → FUN_8c0e67e8(enemy+0x1c).
+  - Das ist der in `obj_tween.h` als „kein Erzeuger“ geführte Blinkknoten Art 2: 50 Bilder, Arbeitsfeld 2, objekt+3 = 0.
+  - FUN_8c0e683c schaltet objekt+3 jedes dritte Bild um (16 Mal), am Ende steht es auf 0. Die Leiche blinkt also rund 1,7 s und ist dann weg.
+  - Kommentar in `obj_tween.h` berichtigt.
+- **Port heute:**
+  - `asb_enemy_die` spielt für jede Klasse einen Clip mit „FALL“ im Namen (eigene Annahme, ohne Richtung) und reiht nichts ein.
+  - Teilziel 0x2c versteckt sofort.
+  - Bosse: kein Manifest der Klassen 1..6 hat einen FALL-Clip (Greywolf, Ramirez, RamirezShip, Gladiator, Adam1..3 geprüft), das Ergebnis stimmt dort also schon.
+- **DAT_8c147c48:** Drei Literalverweise im ganzen Abbild (0x8c01fb88, 0x8c01fe50, 0x8c01fee8), alle in den Schreibern FUN_8c01faec (Ziel 28) und FUN_8c01fdb0. Kein Leser, also nichts zu portieren. Der Hinweis „not ported“ in (1565) ist damit erledigt. Ramirez' cd1-Profil nutzt nur Ziel 28.
+- **Nächster Schritt (Bau):** Ziel 6 für Klasse 0 als Folge Fall_Down → Deactivate → Blinken (`obj_tween` Art 2 mit Erzeuger) bauen, Schalter `HH_DIE_SEQ_OLD`. Messen an einem Level mit Soldaten (S22_GS), Leiche blinkt und verschwindet. Achtung: Wirkung in allen Levels, darum `tools/refshots.py` vorher und nachher.
+
+## (1572) Ergänzung zu (1571): objekt+3 = sichtbar/aktiv; DISSAPEAR kommt nur über Ziel 6
+
+- **objekt+3:**
+  - FUN_8c0f1bd8 ruft den Objekttakt FUN_8c0f1d84 nur bei objekt+3 ≠ 0.
+  - FUN_8c0f1cc8 trägt nur solche Objekte in die BSPT-Zellen ein (FUN_8c1157e4), vgl. docs/formats.md „Who fills cell+0x14“.
+  - Das Blinken des Knotens Art 2 ist also echtes Sichtbarkeitsblinken. Im Port entspricht das `OBJ_FLAG_VISIBLE`. Endzustand 0 = weg.
+- **Profile:** Keine Zeile `8 44` (DISSAPEAR) in allen .PPF. Der Blinkknoten entsteht nur über Ziel 6 für Klasse 0. Blinken lässt sich also nicht getrennt bauen und messen, nur zusammen mit der Sterbefolge aus (1571).
+- **Bauplan (nächster Block):**
+  1. `obj_tween_add` nimmt Art 2 an: Arbeitsfeld 2, jedes dritte Bild `OBJ_FLAG_VISIBLE` umschalten, Start und Ende unsichtbar.
+  2. Teilziel 0x2c legt den Knoten an (50 Bilder), statt sofort zu verstecken.
+  3. Ziel 6 für `behaviour == 0`: Sturzclip über `asb_enemy_fall_down_start`, nach seinen Takten Deactivate, dann 0x2c.
+  4. Schalter `HH_DIE_SEQ_OLD`. Refshots vorher und nachher.
+
+## (1573) Sterbefolge der Fußsoldaten gebaut: Sturzclip nach Schussrichtung, dann 50 Bilder Blinken bis unsichtbar (`HH_DIE_SEQ_OLD`)
+
+- **Grundlage:** (1571)/(1572), Ziel 6 = FUN_8c0648a4. Für Klasse 0 wird ausgeführt: Fall_Down, Deactivate, DISSAPEAR (Blinkknoten FUN_8c0e67e8).
+- **Gebaut:**
+  - `obj_tween` nimmt Art 2 an. Arbeitsfeld 2, FUN_8c0e683c: jedes dritte Bild `OBJ_FLAG_VISIBLE` umschalten. Beim Start unsichtbar (der Erzeuger setzt objekt+3 = 0), am Ende unsichtbar.
+  - `asb_enemy_die` (Ziel 6, nicht Teilziel 0x29) bei `behaviour == 0`: `asb_enemy_fall_down_start`, also Clip 12/14 bzw. 9/15 nach Schussrichtung, siehe (946)/(1534). Statt des ersten Clips mit „FALL“ im Namen. Dazu ein Blinkknoten mit Verzögerung = Cliptakte, 50 Bilder. Liegt er schon (enemy+0xd == 5): ohne Sturz sofort Blinken.
+  - Bosse (Klasse 1..6): kein Clip, kein Blinken.
+  - Teilziel 0x2c legt jetzt den Blinkknoten an, statt sofort zu verstecken.
+  - Spurzeile `[tween] fertig: blinken … (sichtbar|unsichtbar)`. Kommentare in `obj_tween.h` nachgezogen.
+- **Gemessen:** Index 15, `HH_ENEMY_HURT_AT=900:0:0:0`, `HH_OBJ_TWEEN_TRACE=1`.
+  - Neu: „clip Sturz 14 (42 Takte)“, Blinkknoten mit 42 Bildern Wartezeit, 50 Bilder, „fertig … (unsichtbar)“.
+  - Alt: `NORMAL_FALL1.AOA`, kein Blinken.
+  - Regression 11/15/27: err=0.
+- **Nicht nachgebaut:**
+  - Deactivate (0x1d) zwischen Sturz und Blinken. Der Tote ist im Port ohnehin aus dem Spiel (`dead`).
+  - FUN_8c0e692e-Feinheit `frames == 0`, siehe Kopf von obj_tween.c.
+- **Nicht gemacht:** Refshots. Die zehn Referenzbilder zeigen keinen Tod, die Änderung greift nur im Todesweg.
+- **Offen:** Teilziel 0x2d DIE (FUN_8c0e20e0) und die Variante 0x29 (Stealth_Attacked) laufen weiter über den alten Weg. Ob sie im ROM dieselbe Folge einreihen, ist nicht gelesen.
+
+## (1574) Stealth_Attacked (Teilziel 0x29) nach dem ROM: Clip 38, Tod erst nach dessen Ende, dann Blinken (`HH_STEALTH_SEQ_OLD`)
+
+- **ROM FUN_8c0df116:**
+  - Bei Zustand enemy+0xd ≠ 0x16: FUN_8c0fb460(ai, 0x26, 3, 3, 2, …), AAD-Clip 38, dann Zustand 0x16.
+  - Sobald ai+0x12c ≠ 0 (Clip zu Ende): Zustand 5, *enemy = 0, Ereignis 0x10 (arg 1) an alle Skripte, `_DAT_8c2388e0`++, Blinkknoten FUN_8c0e67e8 (50 Bilder, vgl. (1571)).
+  - Profile: 87 Zeilen `8 41, 0`.
+- **Port vorher:** Sofort `asb_enemy_die(., 1)` mit dem ersten FALL-Clip. Tod und Ereignis 0x10 kamen also um die Cliplänge zu früh, kein Blinken.
+- **Gebaut:**
+  - 0x29 spielt Clip 38 und zählt `stealth_wait` herunter, im Gegner-Takt vor `asb_enemy_aim_tick`. Bei 0 folgt `asb_enemy_die(., 1)`.
+  - Diese Variante legt dort den Blinkknoten an und lässt den Clip stehen.
+- **Gemessen** (Index 15, `HH_HERO_STEALTH_TEST=900 HH_STEALTH_BEHIND=0`):
+  - Neu: „Clip 38 (103 Takte)“. Laufender Clip ist durchgehend `NORMAL_STEALTH_ATTACKED` (Bild 930…1080, Spur `HH_ENEMY_POS_EVERY=30`), dann Tod, Blinken, „fertig … (unsichtbar)“.
+  - Alt: sofort Tod mit `NORMAL_FALL1.AOA`.
+  - Regression 11/15/27: err=0.
+- **Offen:**
+  - Teilziel 0x2d DIE (FUN_8c0df278) nicht gelesen. Es kommt in keinem Profil vor (keine Zeile `8 45`).
+  - Die Flags 3, 3, 2 von FUN_8c0fb460 (Blende/Schleife) sind nicht nachgebildet, der Port spielt den Clip einmal.
+
+## (1575) Gegenprobe Ziel 22, Zustand 10/11: Die Wartezeit nach dem Schuss stimmt bereits, keine Änderung
+
+- **ROM:** Nach dem Schuss setzt FUN_8c01d0f4 ai+0x328 = 1 und Zustand 10, dann wartet es auf ai+0x328 == 0 (→ Zustand 11, Goal_Completed, 0x8c01d3ac..3ca).
+- Das Klasse-1-Modul FUN_8c06b818 löscht +0x328, wenn der Feuerzähler +0xd0 die Bildzahl des Waffenclips − 1 erreicht (Tabelle über ai+0x160/+0x1ac, Feld +10). Außerdem löscht es, wenn kein Feuern läuft.
+- **Port:** `gw_stage` 1 wartet `asb_ap_fire_ticks(e)` = `fire_clip_ticks`, also dieselbe Dauer, bis auf ein Bild. Keine Änderung. Der offene Punkt „Zustand 10/11“ aus der Liste ist damit erledigt.
+
+## (1576) FUN_8c0fb460 vollständig belegt; API[192] ist „Körperclip am Gegner abspielen“ (Korrektur des Namens), im cd1-Korpus ungenutzt; Clip 38 aus (1574) bereits richtig
+
+- **FUN_8c0fb460(ai, clip, n_in, n_out, a5..a9)** roh (0x8c0fb460..0x8c0fb548):
+  - r5 → +0x11c (Clip), r6/r7 → +0x10c = 1/n_in, +0x110 = 1/n_out (0 → 1).
+  - Stapelargumente: a5 → **+0x138 Abspielart**, a6 → +0x124 (Rücksetzflag, (1513)), a7 → +0x128, a8 → +0x130, a9 → **+0x134 „Hocke beenden“**.
+  - Außerdem +0x114 = 0 (Bildzähler), +0x118 = 1, +0x12c = 0, +0x13c = 0, +0x120 = 1.
+- **+0x138 (Leser FUN_8c0fb6f0, FUN_8c0fb652):**
+  - 1 = Schleife, FUN_8c0fab18 lässt +0x114 umlaufen.
+  - 2 = einmal: bei Bild n−1 wird +0x12c = 1 („Clip zu Ende“), dann gehalten.
+- **+0x134 ≠ 0:** Beim Start und in FUN_8c0fb6f0 (0x8c0fb6f0, Z. 174) werden +0x230/+0x330 gelöscht, also der Hockzustand ((956) `ap_crouched`).
+- **Stealth_Attacked (1574)** ruft (ai, 0x26, 3, 3, 2, 0, 0, 0, 1). Der Port deckt das schon ab:
+  - Ein- und Ausblenden 1/3 über `reacting`, (1125).
+  - Einmal und halten über `anim_once`.
+  - Das Hockende hat keine sichtbare Wirkung, der Gegner stirbt am Clipende. Nicht nachgebaut, die Notiz in (1574) ist erledigt.
+- **API[192]:** Die Hülle FUN_8c0246bc popt 8 Werte. In Skriptreihenfolge: Gegner, Clip, n_in, n_out, Abspielart, Rücksetzflag, +0x128, Startbild (u16 → +0x114). Weiter gehen 0, 0 als a8/a9.
+  - Der bisherige Name „configure_enemy_attack_cycle“ war erfunden (vgl. Gedächtnis „Ein API-Name ist kein Beleg“).
+  - `tools/api_num_args.py` findet **keine** Aufrufstelle im cd1-Korpus. Der Stub bleibt beim Stapelausgleich, Kommentar und docs/formats.md sind berichtigt.
+
+## (1577) Weißer Strich unter dem 5060HZ-Testbild: Kantengleichstand bei 1,5-facher Skalierung, nicht die Textur; `hud_sprite` um 1/64 Pixel versetzt (`HH_HUD_EDGE_OLD`)
+
+- **Befund:**
+  - TESTPIC.AOB hat drei Oberflächen: einen schwarzen Vollbildhintergrund (ohne Textur, ARGB 0xff000000) und zwei Bildhälften hz_pic2/hz_pic1, beide `FILT NONE`.
+  - UV v reicht bis **exakt 0,8125 = 208/256**. Die Texturen sind bis Zeile 207 Bild (unten schwarz), ab Zeile 208 weiß (246).
+  - Gezeichnet wird über `hud_sprite`, nicht über die Kamui-Kontexte. `HH_SKIP_CTX` 0..8 lässt Bild und Strich stehen.
+  - Erzwungen bilinear (vorübergehend) wird der Strich **123 = 246/2**. Zeile 460 tastet also genau v = 208/256.
+  - **Ursache:** Die Unterkante liegt im DC-Raster auf einer Pixelgrenze (y = 307). Bei 1,5-facher Vergrößerung auf 720 Zeilen landet sie auf 460,5, **genau auf einer Pixelmitte**. GL zeichnet diese Zeile mit dem Kantenwert der UV, `GL_NEAREST` nimmt Texel 208. Auf der DC (1 : 1) liegt die Kante zwischen zwei Pixeln.
+  - Die Vermutung aus (1543) („unterer Rand von HZ_PIC1“) stimmt also nur halb: Die weiße Zeile gehört zur Textur, getroffen wird sie aber nur durch den Rasterfehler des Ports.
+- **Gebaut:** `draw_geometry` versetzt alle Ecken um 1/64 Pixel nach oben links. Gleichstände an unteren und rechten Kanten fallen heraus, an oberen und linken bleiben sie. Schalter `HH_HUD_EDGE_OLD=1` = alt.
+- **Messsonde:** `HH_CONFIRM_AT=<Bild>` in API[92] (nicht ROM), ein einzelner Bestätigungsdruck über 4 Bilder. `HH_CONFIRM_FROM` drückt im Vierertakt und verlässt das Testbild sofort wieder.
+  - Aufnahme: `HH_PAD_KEY_AT=600:12,640:12 HH_CONFIRM_AT=700 HH_SHOT_AT=760:<datei>`, `--ahf-index 1`.
+- **Gemessen:**
+  - Zeile 460 bei x = 500: neu (0, 0, 0), alt (246, 246, 246). Flagge und Countdown-Ziffer unverändert.
+  - Refshots (`.claude/work/ref_{old,new}_1577`):
+    - villa/hq2/office/gs_fog/tunnel pixelgleich.
+    - lab/vr_a03/mall/mall_night: 54–74 Pixel, das ∞-Zeichen der Munitionsanzeige um eine Zeile versetzt (Gleichstand).
+    - c1: 304 Pixel, CHECKPOINT-Kästen um ein Pixel versetzt.
+    - hq3: 13 584 Pixel, aber der Gegner hinter dem Gitter in anderer Haltung. Spielzustand, nicht HUD, der Lauf ist nicht deterministisch.
+  - Regression 11/15/27: err=0.
+- **Offen:** Der Kamui-Weg (3D-Objekte über glOrtho 0..640 × 0..480) hat denselben Gleichstand bei 1,5-facher Skalierung. Dort ohne bekannten sichtbaren Fehler, darum nicht angefasst.
+
+## (1578) Gegenprobe Schrift: derselbe Gleichstand wie (1577) richtet bei font2d keinen sichtbaren Schaden an, nicht übernommen
+
+- Versuch: `font2d.c` Glyph-Quads um 1/64 Pixel nach oben links versetzt (wie (1577)). Refshots gegen `ref_new_1577`: villa 96, lab 711, office 83, gs_fog 2032, c1 7933, mall 956 Pixel.
+- Vergrößert (villa „Stern Mansion“): Vorher **keine** Reste des Nachbarglyphen, nachher nur ein anderes Pixelmuster derselben Buchstaben. Ohne belegten Fehler ist das kein Gewinn, darum per umgekehrtem Patch zurückgenommen (Patch liegt im Scratchpad, nicht im Repo).
+- Damit bleibt die Korrektur auf `hud_sprite` beschränkt, wo sie einen sichtbaren Fehler behebt.
+
+## (1579) Befund: Index 15 (S27_HQ_3, refshots `hq3`) ist trotz `HH_FIXED_DT` nicht deterministisch; Eingrenzung, Ursache offen
+
+- **Beobachtung:** Zwei Läufe desselben Baus, Bild 900, `--ahf-index 15`, liefern 2 500 bis 13 600 Pixel Unterschied. Das gilt für refshots (`max_fps=0`) und genauso mit `.claude/work/reg/h.cfg`.
+  - Betroffen ist nur der Bereich hinter dem Aufzugsgitter, x 377..1016: Schachtwand und Figuren dahinter stehen verschieden hoch bzw. in anderer Haltung, einmal auch die Pfeile am Bedienfeld.
+- **Ausgeschlossen:**
+  - Gegnerlagen und -clips: `HH_ENEMY_POS_EVERY=150`, 48 Zeilen bis Bild 900, gleich.
+  - Alle protokollierten Ereignisse bis Bild 900 (asb, ai, tween mit `HH_OBJ_TWEEN_TRACE=1`): gleich, nur die Pooladresse unterscheidet sich.
+  - SDL-Audio (`SDL_AUDIODRIVER=dummy`) und OpenAL (`ALSOFT_DRIVERS=null`): weiter abweichend.
+  - Adressverwürfelung (`setarch -R`, gleiche Pooladresse): weiter abweichend.
+  - Untertiteluhr: läuft unter `HH_FIXED_DT` nach Bildzahl, (1477).
+  - Zufall: `rand()` ungesät (fest), `dc_srand(DC_RNG_LEVEL_SEED)`.
+  - Der Bildschritt ist fest (`kamui2.c`, g_delta_time).
+- **Noch nicht geprüft:**
+  - Die Wanduhr-Leser `level_chase_camera` (`SDL_GetTicks`, nur für Eingaben) und `rumble.c`.
+  - Leistungsabhängige Sparpfade, die je nach gemessener Bildzeit Animationen auslassen könnten.
+  - GPU-Rücklesungen (Tiefen-FBO (1455)), falls Spiellogik sie liest.
+  - Der Aufzug selbst: Welcher Code bewegt die Kabine bzw. die Schachtwand, und mit welchem dt?
+- **Folge für Messungen:** `hq3` in refshots nur mit Paarbild beurteilen. Für deterministische Vergleiche Index 15 meiden.
+- **Nachtrag, ebenfalls ausgeschlossen:**
+  - Objektanimation: `object.c:359` bekommt `dt` aus `kmyGetDeltaTime()` = fester Bildschritt.
+  - Gemessene Bildrate: `kmyGetFPS()` liest nur `debug_overlay.c`.
+  - Wanduhr-Leser gibt es nur in fmv_player, asb_vm (Selbsttest), rumble, game_main (Ladezeit, Kameraeingabe), scene_manager/kamui2 (Messung, Bildratenbremse) und ui_text (unter `HH_FIXED_DT` Bildzahl).
+  - Nächster Ansatz: das Objekt hinter dem Gitter benennen (Objektliste mit Lage je Bild für zwei Läufe ausgeben und die erste Abweichung suchen). Danach seinen Zeichen- oder Bewegungsweg lesen.
+
+## (1580) (1579) gelöst: OpenAL-Wiedergabestand in Echtzeit steuerte die Zufallsfolge, unter `HH_FIXED_DT` jetzt Bildzeit
+
+- **Eingrenzung:** Neue Sonde `HH_OBJ_POS_EVERY=<n>` (game_main.c nach `objman_update_all`) gibt alle n Bilder jedes Objekt mit Lage, Drehung, Animationszeit, Clip und Blende aus. Drei Läufe auf Index 15 zeigen die erste Abweichung ab Bild 270 bei `OBJECT\Rat\Sewer_Rat.AOB`.
+- **Ursache:** `rat_pool.c` fragt `!pos_audio_emitter_playing(s_walk_snd) && dc_rand(..)`. Ob `dc_rand` überhaupt läuft, hing am OpenAL-Quellenstatus, und der läuft in Echtzeit auf dem Gerätefaden (auch mit `ALSOFT_DRIVERS=null`). Ein Takt Versatz verschob die gemeinsame RNG-Folge; danach liefen Ratten und alle später würfelnden Gegner auseinander (Haltung der Figuren hinter dem Aufzugsgitter).
+  - Zweite Stelle derselben Art: `claim_slot()` vergab Plätze neu, sobald OpenAL eine Quelle als fertig meldete. Damit hingen die Handle-Nummern von der Last ab, sichtbar erst bei drei refshots-Läufen parallel.
+- **Abhilfe** (nur unter `HH_FIXED_DT`, Normalspiel unverändert): `PosSource` merkt sich Startbild, Pufferlänge (AL_SIZE / Frequenz·Kanäle·Bytes), Schleife und Stopp. `pos_audio_emitter_playing()` und `claim_slot()` rechnen den Status daraus. `HH_AUDIO_STATE_OLD=1` = alt.
+- **Messung:**
+  - h.cfg, Index 15, Bild 900, je 3 Läufe parallel: neu 3/3 pixelgleich; alt 2 von 3 Paaren abweichend (379,0)-(540,186).
+  - refshots `hq3 c1 mall` dreimal: alle drei paarweise 0 Pixel (vorher hq3 2 500..13 600).
+  - Regression 11/15/27: err=0.
+- **Folge:** `hq3` ist wieder ein vollwertiges Referenzbild. Bei künftigem Nichtdeterminismus zuerst `HH_OBJ_POS_EVERY` mit zwei Läufen.
+
+## (1581) Befund Ziel 25 Greywolf_FinalPosKillHero (FUN_8c01d69c): auf cd1 von keinem Profil gesetzt, nicht gebaut
+
+- **ROM (roh, 0x8c01d69c..0x8c01d770):** das Gegenstück zu Ziel 24 (FUN_8c01d5bc), mit umgekehrter Bedingung.
+  - Gleicher Punkt (−11415, 1626, −810), xz-Abstand² (FUN_8c011574) gegen 900,0.
+  - Nur wenn **weiter** als 30: ai+0x320 = 1 (Zielerfassung), +0x44 = 2, Blickziel +0x54 = 0x8c14b0d0, FUN_8c0e13e4(e, 0), LIFO Go_To (Tempo 1,0, Toleranz 100,0 @0x8c01d764, 999) und Get_To (1,0, 30,0 @0x8c01d75c, 999), dann FUN_8c0e2168(e, 1) = FIRE_FOREVER.
+  - Innerhalb von 30: nichts, insbesondere kein Goal_Completed (anders als 24).
+  - Also: unter Dauerfeuer zum Endpunkt laufen.
+- **Nachfrage:** Die Blöcke aller `.PPF` (Parser aus `tools/ppf_profile.py`) enthalten Ziel 25 nirgends. GREYWOLF.PPF (S28_30_HQ_4) setzt die Ziele 6, 20, 21, 22, 23, 24, 26 und 27.
+  - Mit (1332) (29/30 ebenfalls ungenutzt) sind damit alle Greywolf- und Ramirez-Ziele, die cd1 setzt, gebaut.
+- **Nebenbei:** `.PPF` ist UTF-16 bzw. in Leerzeichen/Tabs kodiert; `strings` und `grep` finden darin nichts. Immer über `ppf_profile.parse()` gehen.
+- **Nachtrag (1580), Audit:** Andere Leser des Audiostands in der Spiellogik gibt es nicht. `positional_audio.c` fragt AL_SOURCE_STATE sonst nur beim Anhalten im Menü, beim Lautstärkeübergang und für den 2D-Strom (kein Rückgabewert an die Logik), `sdk/impl/audio64.c` hat nur Stubs. Die lastabhängige `band=`-Zahl aus (1564) hat eine andere Ursache (Wanduhr-`timeout` in `tools/reg.sh`) und bleibt.
+
+## (1582) Schrittklänge würfeln mit dem DC-LCG, genau einmal, ohne Wiederholungssperre (FUN_8c0d6228/FUN_8c0d5640)
+
+- **ROM (roh):**
+  - Klanggruppen-Spieler FUN_8c0d6228: Gruppe −1 → 0. Dann Schleife bis 32 über die Kanalsätze (0x5c, 0x8c2c18a0..) nach einem **freien Kanal**. Danach genau ein Wurf FUN_8c0b6cc4(0, Anzahl − 1) @0x8c0d62d8, Anzahl = u16 bei 0x8c2c1690 + 8·Gruppe. Bis rts 0x8c0d645e kein zweiter Wurf.
+  - Emitter-Spieler FUN_8c0d5640(Emitter, Gruppe, Lautstärke), den der Gegnerauslöser FUN_8c0fb6f0 nutzt (0x8c0fc6b2/6de/70a): Gruppe −1 → zurück. FUN_8c0d1cc8(Emitter) ≠ 0 → zurück. Sonst ein Wurf FUN_8c0b6cc4(0, Anzahl − 1) @0x8c0d568c.
+  - FUN_8c0d1cc8 sucht die Kennung in der Tabelle 0x8c296280 (Anzahl 0x8c151d78) und liefert ein Flaggenbyte aus 0x8c297280: eine Sperrliste, kein Wiedergabestand.
+- **Port vorher:** `footsteps.c` wählte die Variante mit libc-`rand()`. Der Heldenpfad wiederholte bis zu viermal, um dieselbe Variante zu vermeiden (Kommentar „FUN_8c0d6228 does not repeat either“ — **falsch**, die Schleife sucht einen Kanal).
+  - Folge: Schrittklänge rückten die gemeinsame DC-Zufallsfolge nicht weiter. Alles, was danach würfelt (Gegnerentscheidungen, Leerlaufblick, Ratten), lief also auf einer anderen Folge als im ROM.
+- **Gebaut:** Beide Pfade nehmen `dc_rand_range(0, 6)` bzw. `dc_rand_range(0, 1)`, einmal je Schritt. `HH_STEP_RNG_OLD=1` = alt.
+- **Gemessen** S27_HQ_3, 60 s:
+  - Neu: 193 Gegnerschritte, alle 7 Varianten (35/30/20/23/31/24/30), zwei Läufe identisch.
+  - Alt: 191 Schritte. Die Zahl weicht ab, weil die Gegner jetzt aus einer anders weitergerückten Folge würfeln.
+  - refshots hq3/lab/mall zweimal: 0 Pixel (deterministisch). Gegen den Satz vor der Änderung: lab gleich, hq3 13 650 und mall 20 060 Pixel (Gegnerhaltungen).
+  - Regression 11/15/27: err=0.
+- **Nicht modelliert:** der Heldenpfad mit materialabhängigen Bänken (`extra_step`: 20 %-Tor, CrouchDown 1/3 …). Dessen `rand()`-Aufrufe sind noch nicht gegen das ROM gelesen.
+
+## (1583) API[48] random_int: DC-LCG statt libc-rand, Bereich [0, max] EINSCHLIESSLICH
+
+- **ROM (roh):** FUN_8c022004 holt max (FUN_8c0dc150), ruft FUN_8c0b6cc4(0, max) und legt das Ergebnis ab (FUN_8c0dc18a).
+  - FUN_8c0b6cc4: lo ≥ hi → lo; sonst `hi − lo` (0x8c0b6ce6), **`add #1`** (0x8c0b6ce8), LCG FUN_8c0b6c4c modulo. Also [0, max] einschließlich, wie der Prüfstand (1210) für die Gegnerstellen fand.
+- **Port vorher:** `rand() % max`, also [0, max − 1]. Die Folge war die libc-Folge, die alte Kommentarbegründung lautete „Skripte sehen nur die Verteilung“.
+  - Das übersah, dass FUN_8c0b6cc4 die **gemeinsame** Folge ist: 143 Aufrufstellen in 45 Skripten rücken im ROM die Würfe von Gegnern, Ratten und Schritten weiter.
+  - Und der Höchstwert max kam nie heraus.
+- **Gebaut:** `dc_rand_range(0, max)`. `HH_API48_OLD=1` = alt. Die Begründung im Kommentar ist berichtigt.
+- **Gemessen:**
+  - Regression 11/15/27: err=0.
+  - Voller refshots-Satz zweimal: 0 Pixel (deterministisch).
+  - Gegen (1582): alle 11 Bilder gleich. In den ersten 900 Bildern dieser Levels wirkt kein Skriptwurf sichtbar.
+  - Gesamtwirkung (1582)+(1583) gegen den Satz vom Blockanfang: hq3 13 650, mall 20 060, mall_night 9 750, vr_a03 445 Pixel (Gegner- bzw. Figurenhaltungen), Rest gleich.
+- **Offen, gleiche Art:**
+  - ASB-Opcode 0x0e RAND_INT (`asb_vm.c`, `rand() % range`): Ob das ROM dort FUN_8c0b6cc4 nimmt, ist ungelesen.
+  - `rand()` in `asb_api.c` 7049 (Gewichtswurf) und 11219/11221 (Trefferruf), in `enemy_head.c:121` und `decal.c:124`: jeweils gegen das ROM prüfen.
+
+## (1584) Leerlaufblick: Münzwurf mit dem DC-LCG (FUN_8c0b6c4c & 1) statt libc-rand
+
+- **ROM (roh, 0x8c0fe36e..0x8c0fe3c2):** frand (0x8c0fe374) → Zeitgeber +0x2a8, frand (0x8c0fe39e) → Neigung +0x2ac, **FUN_8c0b6c4c() & 1** (0x8c0fe3b0, `tst #1` 0x8c0fe3b6), bei 1 frand (0x8c0fe3c2) → Gier +0x2b0.
+  - Die Reihenfolge stimmte im Port schon; nur der Münzwurf zog libc-`rand()` und rückte die gemeinsame Folge nicht weiter.
+- **Gebaut:** `dc_lcg() & 1` in `enemy_head.c`. `HH_HEAD_COIN_OLD=1` = alt.
+- **Gemessen:**
+  - Regression 11/15/27: err=0.
+  - Voller refshots-Satz zweimal: 0 Pixel.
+  - Gegen (1583): alle 11 Bilder gleich.
+  - Ob ein Leerlaufblick innerhalb der Aufnahmebilder neu würfelt, ist **nicht gemessen**. Die Änderung ist ROM-belegt, aber in diesen Bildern unsichtbar.
+- **Noch offen aus (1583):** VM-Opcode 0x0e, `asb_api.c` 7049/11219/11221, `decal.c:124`.
+
+## (1585) Trefferruf der Gegner: Münze und Variante mit dem DC-LCG
+
+- **ROM (roh, 0x8c0fe0fc..0x8c0fe156):**
+  1. FUN_8c07100c(0x84, 0xff) ≠ 0 → kein Ruf.
+  2. **FUN_8c0b6cc4(0, 1)** ≠ 0 → kein Ruf.
+  3. Sperre 0x8c152100 gegen den Takt 0x8c14a220.
+  4. FUN_8c0d6228(*0x8c24010c, Lage, 1,0, …) würfelt die Variante selbst, einmal mit dem LCG (1582).
+  5. Neue Sperre = Takt + (int)(… · *0x8c147b38).
+  - Reihenfolge und Kurzschluss stimmten im Port; beide Würfe nahmen libc-`rand()`.
+- **Gebaut:** `dc_rand_range(0, 1) == 0` und `1 + dc_rand_range(0, 4)` (5 Rufe Hit1..5, wie bisher angenommen). `HH_HIT_RNG_OLD=1` = alt.
+- **Gemessen:**
+  - Regression 11/15/27: err=0.
+  - Voller refshots-Satz zweimal: 0 Pixel.
+  - Gegen (1584): gleich. Innerhalb der Aufnahmebilder wird kein Gegner getroffen.
+- **Noch offen:** VM-Opcode 0x0e (`asb_vm.c`), `asb_api.c:7049` (Gewichtswurf), `decal.c:124`.
+- **Nachtrag (1585), Verkehr `asb_api.c:7057`:** Die gewichtete Fahrzeugwahl (libc-`rand()`, Gleitkomma) hängt am Kommentar „aus dem Rumpf“ FUN_8c03a368. Dessen Körper (0x8c03a368..rts 0x8c03a47c) ruft aber **keinen** Würfel; seine Ziele sind 0x8c0c9316, 0x8c0f0f1c, 0x8c151d14 und Globale 0x8c148928..38. Der nächste FUN_8c0b6cc4-Aufruf liegt bei 0x8c03a6ea in einer späteren Funktion. Nächster Schritt: diese Funktion bestimmen (Anfang vor 0x8c03a6ea) und die Wahl samt Ganzzahl- oder Gleitkommaform roh lesen, erst dann umstellen.
+
+## (1586) Verkehr, Erstbelegung: vier DC-LCG-Würfe je Fahrzeug in ROM-Reihenfolge; Befund zur Typwahl
+
+- **ROM (roh, FUN_8c03a368; das `rts` bei 0x8c03a47c ist nur ein früher Rücksprung, der Rumpf läuft bis über 0x8c03a9e4):** je Fahrzeug
+  1. Straße: FUN_8c0b6cc4(0, *0x8c151d14 − 1) @0x8c03a6ea, ohne Nachwürfeln.
+  2. frand @0x8c03a758 (Tempo, (890)/(1211)).
+  3. Kategorie: cc4(0, Straße+0x36 − 1) @0x8c03a900.
+  4. Spur: cc4(0, Straße+0x37+Kat − 1) @0x8c03a978.
+  5. Danach FUN_8c098d44 (Lage).
+  - **Kein Startpunktwurf:** +0x7c (`local_1c[0x1f]`) = 1, die Lage kommt aus Straßenpunkt 0/1.
+- **Port vorher:** alle Würfe mit libc-`rand()`, und die Spur vor dem Tempo.
+- **Gebaut** (`traffic.c`, `trng()`): Straße, Kategorie und Spur der Erstbelegung mit `dc_rand_range`, die Spur jetzt **nach** dem Tempo-frand.
+  - Bei libc-`rand()` bleiben: der Startpunktwurf und die Ausweichwürfe bei belegtem Platz (beides Port-Zutaten, sie sollen die DC-Folge nicht verschieben) sowie die Kreuzungswahl zur Laufzeit (ROM ungelesen).
+  - `HH_TRAFFIC_RNG_OLD=1` = alt.
+- **Gemessen:**
+  - S27_HQ_1 (Index 13): 5 Fahrzeuge auf 9 Straßen. Zwei Läufe pixelgleich, gegen alt ein Ausschnitt (518,0)-(645,133) verschieden.
+  - Regression 11/15/27: err=0.
+  - refshots zweimal 0 Pixel, gegen (1585) gleich (kein Referenzbild zeigt Verkehr).
+- **Befund, nicht gebaut, Typwahl:**
+  - Das ROM wählt bei der Erstbelegung **einen** Typ für alle Fahrzeuge, ohne Würfel: `local_4c`, den registrierten Platz (von 17, Sätze 0x34 ab 0x8c148920) mit den meisten Untereinträgen der Art 4. Alle `*0x8c2070c0` Fahrzeuge bekommen FUN_8c0992fc dieses Typs.
+  - Die Gewichte (+0x2c, aufsummiert nach +0x30) werden zwar vorbereitet, aber in diesem Rumpf nicht gewürfelt.
+  - Der Port würfelt dagegen je Fahrzeug gewichtet (`asb_api.c` ~7057, libc).
+  - Nächster Schritt: Wo verwendet das ROM die Tabelle +0x30? Vermutlich der Takt FUN_8c03ae0a beim Neusetzen eines Fahrzeugs. Erst dann die Erstbelegung angleichen, denn die Wirkung ist sichtbar: zu Beginn alle Fahrzeuge gleich.
+
+## (1587) Befund Verkehr: Das ROM setzt Fahrzeuge zur LAUFZEIT außerhalb des Bildes ein; die gewichtete Typwahl sitzt im Einsetzer FUN_8c0394a6 (nicht gebaut)
+
+- **Lesestand (Ghidra-Dekompilat + Literalsuche; FPSCR-Zweige erschweren das Lesen, Vergleichsrichtungen noch roh zu prüfen):**
+  - **Erstbelegung** FUN_8c03a368 (1586) legt jedes Fahrzeug auf den **Freistapel** `_DAT_8c207128` (Boden 0x8c2070d8). Das Modell ist ein Platzhalter vom Typ `local_4c`. Würfe: Straße, frand, Kategorie, Spur.
+  - **Takt** FUN_8c03ae0a ruft FUN_8c039d90. Dieser läuft `for i < 4` (gedeckelt durch `*0x8c151d14`) über Straßen und deren Abschnitte (u16 +0 der Straße − 1).
+    - Bei leerem Freistapel: nichts.
+    - Sonst eine Maske `local_14`: Bit 0 = gesehen?, Bit 1/2 = Ende/Anfang des Abschnitts nicht im Bild? Sie wird gegen die Kamera berechnet, Zeilen ~190–595.
+    - Je gesetztem Bit 2 bzw. 4 ruft er FUN_8c0394a6(Straße, Abschnitt).
+  - **Einsetzer** FUN_8c0394a6(Straße, Abschnitt):
+    - Nimmt das oberste Fahrzeug vom Freistapel.
+    - Abstandstest gegen aktive Fahrzeuge derselben Straße, Feld +0x6c... und Typradius 0x8c148914; zu nah → zurück auf den Stapel.
+    - Sonst: Straße nach +0x78, Felder genullt, frand (Z. 269) für das Tempo, Kategorie cc4(0, +0x36 − 1) (Z. 560), Spur cc4(0, +0x37+Kat − 1) (Z. 574), Lage FUN_8c098d44.
+    - Am Ende frand (Z. 824) und Schleife über die 17 Plätze gegen die Summe +0x30 (gebaut in FUN_8c03a368, Gewicht +0x2c). Der Treffer wird Typ (+4), das Modell kommt aus `_DAT_8c24dab8[+0x38]`, +0x1a8-Wert aus +0x08 des Platzes, vier Matrizen (FUN_8c09aeb2/FUN_8c011130).
+  - **Folge:** Im Original tauchen Fahrzeuge am Rand des Sichtfelds auf, Typen nach Gewicht (Typ 8 mit 0,1 selten, (1201)ff.). Freigewordene Fahrzeuge (wohl hinter der Kamera oder am Straßenende ohne Nachfolger) kehren auf den Stapel zurück.
+- **Port:** setzt alle Fahrzeuge bei API[103] sofort an zufällige Punkte (Punktwurf erfunden), Typ gewichtet je Fahrzeug (libc), und tauscht nie Typ oder Lage außer am Straßenende.
+- **Nächste Schritte:**
+  1. FUN_8c039d90 roh lesen: Bedeutung der Maskenbits, Sichttest (Kamera? Radius aus API[103]?).
+  2. Wann ein Fahrzeug auf den Freistapel zurückkehrt (Takt FUN_8c03ae0a, Schreiber von `_DAT_8c207128`).
+  3. Dann den Port auf Freistapel + Einsetzer umstellen, mit Schalter. Die Typwahl gehört dann in den Einsetzer, mit `dc_frand` gegen die Summentabelle.
+- **Nachtrag (1587), FUN_8c039d90 (Dekompilat; Richtungen roh noch zu bestätigen):**
+  - FUN_8c0cd164 baut aus der aktiven Kamera DAT_8c148848 **vier Ebenen**, die Seitenflächen des Sichtkegels (`local_b8 + 3i`).
+  - Je Straßenabschnitt (Punkt k → k+1, Punkte zu 0xc Byte ab Straße+4) und je Ebene:
+    - Beide Endpunkte außerhalb → Bit 1, Abbruch (Z. 444).
+    - Sonst wird beim Schnitt der Schnittpunkt interpoliert und Bit 2 (Z. 500) bzw. Bit 4 (Z. 590) gesetzt.
+  - Mit Bit 1 = 0 und Maske ≠ 0 folgt je Schnitt ein Aufruf FUN_8c0394a6(Straße, Abschnitt), mit dem Schnittpunkt über die Blockkopien FUN_8c123e20.
+  - **Fahrzeuge erscheinen also genau dort, wo eine Straße den Bildrand kreuzt**, solange der Freistapel nicht leer ist.
+
+## (1588) ASB-Opcode 0x0e ist INT_DIV, nicht RAND_INT
+
+- **ROM (roh, Interpreter FUN_8c0dc278 @0x8c0dc49c..0x8c0dc4be):** zwei Pops über FUN_8c0dc150. Der erste (oben, b) geht nach r0, der zweite (a) nach r1. Dann `jsr` 0x8c123b38 = **`__divls`** (FID, libsh4) und Ablage per FUN_8c0dc18a.
+  - Die Hitachi-Konvention `r1 / r0` ist über den Zwilling `__modls` 0x8c123c94 belegt: FUN_8c0b6cc4 übergibt r1 = LCG-Wert, r0 = Bereich und rechnet mit dem Rest.
+  - Also a / b, in derselben Familie wie 0x0a/0x0b MUL, 0x0c/0x0d SUB, 0x0f FLT_DIV, 0x10 MOD (`__modls`, Fall 0x10 @0x8c0dc4f8..).
+- **Port vorher:** „RAND_INT: pop range, pop seed“, `rand() % range`. Auch `tools/inspect_asb.py` benennt 0x0e so; das Werkzeug ist nicht geändert (tools/* nur mit Zustimmung).
+- **Gebaut:** `a / b` (b = 0 → 0). `HH_VM_0E_OLD=1` = alt, `HH_VM_0E_TRACE` druckt die ersten 40 Divisionen.
+- **Nachfrage:** `inspect_asb.py --all` über alle cd1-Archive findet 0x0e **null Mal**. Kontrolle S27_HQ_1: 45 INT_MUL, 47 INT_ADD, 7 FLT_DIV werden gezählt. Headless in Index 11/13/15: keine Ausführung.
+  - Ohne Wirkung auf cd1, aber der falsche Name lud dazu ein, ihn für Zufallsfragen heranzuziehen (siehe (1583) „offen“).
+- Regression 11/15/27: err=0.
+
+## (1589) Befund Verkehr-Takt: Am ENDE des Kreuzungsübergangs würfelt das ROM Kategorie und Spur neu (nicht gebaut); Würfelinventar FUN_8c03ae0a
+
+- **ROM (Dekompilat FUN_8c03ae0a, Z. 258–400):**
+  - Ist der Übergang fertig (+0x84 gesetzt, Fortschritt +0xa0 ≥ 1,0): +0x84 = 0, +0x7c = 1, Lage auf Punkt 0 der neuen Straße (FUN_8c098d44), +0x30 = *0x8c2070d0.
+  - Dann **Kategorie** cc4(0, Straße+0x36 − 1) → +0x40 (k-te vorhandene) und **Spur** cc4(0, Straße+0x37+Kat − 1) → +100 = Byte +0x3a + 5·Kat + k, beide ohne Beibehalten.
+- **Port (1204):** wählt die Spur beim EINTRITT in den Übergang (`car_pick_lane` mit `in_jct`), behält Kategorie und Spur, wenn sie passen, und würfelt mit libc.
+  - Abweichung: Zeitpunkt (Eintritt statt Ende), Beibehalten (im ROM keines) und Würfelquelle.
+  - Offen vor einem Umbau: Auf welche Spur zielt das ROM WÄHREND des Übergangs (Kurve aus +0x40/+100 der alten Straße)? Sonst springt das Fahrzeug am Ende seitlich.
+- **Würfelinventar des Takts** (alle DC-LCG, im Port noch nicht zugeordnet):
+  - cc4 bei Z. 382/397 (oben), 2014 (`iVar8 − 1`), 2025 (Straße+0x24 − 1), 4913 (0..0x3b), 5087 (0..6), 5093 (10..0x19), 5321 (0..4)
+  - frand bei Z. 479, 501, 2501, 2646, 4748, 5023
+  - Jeder davon verschiebt die gemeinsame Folge, sobald Verkehr fährt. Solange der Port diese Würfe nicht in derselben Zahl macht, laufen Gegner in Levels mit Verkehr vom ROM weg.
+- **Nachtrag (1589), Zuordnung (Dekompilat):**
+  - Z. 4913: +0x124 = Takt + cc4(0, 59), sobald +0x124 < Takt − 150; ein Zeitgeber, wohl Hupe oder Zwischenruf.
+  - Z. 5087: +0x4c = cc4(0, 6), Variante; Z. 5093: cc4(10, 25), Dauer.
+  - Z. 5321: +0xfc = (cc4(0, 4) + 25) / 2 nach Lichtzustand 0xff (+0x10c/+0x110), wohl Blinktakt.
+  - Keiner davon hat ein Gegenstück im Port. Erst mit diesen Zeitgebern würfelt der Port so oft wie das ROM.
+- **Nachtrag 2 (1587):** FUN_8c0cd164(v, M) baut keine Ebenen, sondern dreht einen Vektor mit dem Rotationsteil von M (in place). FUN_8c039d90 dreht so vier vorher gesetzte Kameraraum-Normalen (`local_b8`) mit der aktiven Kamera DAT_8c148848 in den Weltraum.
+  - In die Vorbereitung gehen die Konstante **4,0** (@0x8c039e18) und der API[103]-Radius `*0x8c2070c4` (= Radius·100, im Port `s_radius`) ein. Vermutlich liegt die Einsetzkante also um den Radius außerhalb des Sichtkegels.
+  - Für den Bau zuerst Z. 100–170 roh lesen: die vier Normalen und Ebenenabstände.
+- **Korrektur 3 (1587), roh 0x8c039d90..0x8c039e0a:** Es sind **keine Sichtkegel-Ebenen**. Mit R = `*0x8c2070c4` (API[103]-Radius·100) legt die Funktion vier **Punkte** im Kameraraum auf y = 0 ab:
+  - v0 = (R, 0, R), v1 = (−R, 0, R), v2 = (−R/4, 0, −R/4), v3 = (R/4, 0, −R/4); die 4,0 @0x8c039e18 ist der Teiler.
+  - FUN_8c0cd164 dreht sie mit der aktiven Kamera DAT_8c148848.
+  - Ergebnis: ein **Trapez um die Kamera**, vorne R voraus und ±R breit, hinten R/4.
+  - Die vier Kanten werden gegen jeden Straßenabschnitt geschnitten. Am Schnittpunkt (Bit 2/4) setzt FUN_8c0394a6 ein, Bit 1 ist der Abbruchfall (Abschnitt ganz auf einer Seite; Bedeutung noch roh zu bestätigen).
+  - Fahrzeuge erscheinen also an einem kamerafesten Rand **in der Entfernung R**, vorne weit, hinten nah. Dort ist das Bild im Spiel meist schon durch Nebel oder Gebäude verdeckt.
+  - Die Worte „Sichtkegel“ und „Bildrand“ oben bitte so lesen.
+- **Nachtrag 4 (1587), Rückgabe = FUN_8c039008** (Aufrufer: Takt FUN_8c03ae0a; Literal 0x8c207128 @0x8c0391bc):
+  - Gleiches Muster wie beim Einsetzen, aber mit dem **fernen** Radius R2 = `*0x8c2070c8` (im Port `traffic.c:230`, der verdoppelte): vier Trapezpunkte, mit der Kamera DAT_8c148848 gedreht.
+  - Je aktivem Fahrzeug 2D-Kreuzprodukte (`dx·ez − dz·ex`) gegen die Kanten. Liegt es außerhalb: +8 = 0 (inaktiv), Objekt +3 = 0 (unsichtbar), zurück auf den Freistapel (`*sp++ = car`), `break`.
+- **Damit ist das Laufzeitmodell vollständig umrissen:**
+  - Fahrzeuge leben in einem kamerafesten Band. Sie entstehen am Rand des inneren Trapezes (R) dort, wo eine Straße ihn kreuzt, und verschwinden außerhalb des äußeren (R2).
+  - Beim Entstehen bekommen sie Straße/Abschnitt vom Schnitt, frand-Tempo, Kategorie, Spur und einen gewichteten Typ (FUN_8c0394a6).
+- **Bauplan (nächster Block):**
+  1. Freistapel und aktiv-Flagge je `TrafficCar`.
+  2. Je Takt erst die Rückgabe (äußeres Trapez), dann das Einsetzen: Schnitt jedes Abschnitts mit den Kanten des inneren Trapezes, Abstandstest (FUN_8c0394a6 Kopf, Typradius 0x8c148914), Typwahl mit `dc_frand` gegen die Summe.
+  3. Schalter `HH_TRAFFIC_BAND_OLD=1` = heutige Sofortbelegung.
+  - Vorher roh bestätigen: die Bedeutung von Bit 1 und die Richtung der Kreuzprodukte (innen/außen).
+- **Nachtrag 5 (1587), Kantentest roh (0x8c039f50..0x8c03a0c8):**
+  - Je Trapezkante ein 2D-Segment-Segment-Schnitt in xz: Abschnittsrichtung d (Stapel +56/+64), Kantenvektoren (+68/+76, +80/+88). Daraus Zähler c = +0x9c und Nenner n = +0x98 (je `a·b − c·d`). ε = 0,001 (@0x8c03a040/44/d8/dc).
+  - c > +ε und zweites Kreuzprodukt < −ε: t = c / n, Schnittpunkt P + t·d (+0x80/+0x88) → **Bit 4**.
+  - c < −ε und zweites > +ε: Schnitt ebenso → **Bit 2**.
+  - c < −ε ohne Schnitt → **Bit 1**, `bra 0x8c03a0f8` bricht die Kantenschleife ab: Abschnitt außerhalb dieser Kante.
+  - |c| ≤ ε → nichts für diese Kante.
+  - Eingesetzt wird nur ohne Bit 1, je gesetztem Bit 2 bzw. 4 einmal (`bsr 0x8c0394a6` @0x8c03a134/0x8c03a15c), mit dem zuletzt berechneten Schnittpunkt.
+  - **Damit sind die Vorbedingungen des Bauplans erfüllt;** offen bleibt nur, welcher Umlaufsinn (v0→v1→v2→v3) „innen“ ist. Das ergibt sich beim Bau aus einem Testpunkt.
+- **Nachtrag 6 (1587), Kopf FUN_8c0394a6 roh (0x8c0394a6..0x8c039520):**
+  - Leerer Freistapel (`*0x8c207128 == 0x8c2070d8`) → sofort zurück (0x8c039d74).
+  - Sonst mit f = u16 Straße+0x2e (Tempofeld, gemessen 50): s = 0,5·f (0,5 @0x8c039538), dann s = s·f + s = 0,5·f² + 0,5·f, bei f = 50 also **1275**. Abgelegt auf Stapel +120.
+  - Danach (Dekompilat Z. 88–236) für jedes aktive Fahrzeug derselben Straße (+0x78 == Straße, +0x84 == 0) ein Vergleich mit dem Typwert 0x8c148914 (Satz 0x34 je Typ). Fällt er positiv aus → das Fahrzeug kommt zurück auf den Stapel, kein Einsetzen.
+  - Der genaue Vergleich (Abstand² gegen s·Typwert?) ist vor dem Bau roh zu lesen, Bereich 0x8c03964e ff.
+- **Nachtrag 7 (1587), Abstandsvergleich roh (0x8c03953c..0x8c039648):** je Fahrzeug j (Satz 0x128 ab 0x8c2059a0−4…; aktiv, +0x84 == 0, gleiche Straße):
+  - Schwelle = s + T₁ − T₂ + **1000,0** (@0x8c03961c). T₁ = f32 bei 0x8c148914 + 0x34·Typ (Index aus r2, vor 0x8c039584 zu klären: Typ des neuen oder des alten Fahrzeugs). T₂ = f32 bei 0x8c148918 + 0x34·Typ(j).
+  - Abstand² in xz zwischen Einsetzpunkt (+0x94/+0x9c) und j. Bei Schwelle² > Abstand² (0x8c03962a) → Fahrzeug zurück auf den Stapel, Ende (0x8c039d74).
+  - Mit s = 1275 (f = 50) und T = 0 wäre der Mindestabstand also rund 2275 Einheiten.
+  - **Bauplan damit vollständig bis auf den Index von T₁.**
+- **Nachtrag 8 (1587):** T₁ und T₂ gehören beide zum fahrenden Fahrzeug j: Typ = Satz+4 (0x8c2059a0 + 0x128·j). T₁ = Typsatz+0x14 (0x8c148914), T₂ = Typsatz+0x18 (0x8c148918). Bedingungen roh: Satz+8 ≠ 0 (aktiv, 0x8c2059a4), Satz+0x84 == 0 (nicht im Kreuzungsübergang, 0x8c205a20), Satz+0x78 == Straße (0x8c205a14). **Bauplan vollständig.**
+
+## (1590) KORREKTUR zu (1587): Das Ringmodell ist im Port seit (346)/(352)/(353) gebaut und Standard
+
+- (1587) behauptete: „Port setzt alle Fahrzeuge bei API[103] sofort an zufällige Punkte“. **Falsch.** `traffic.c` hat seit (346)ff.:
+  - `build_quad` mit nahem und fernem Trapez (R/R2, 4,0, dieselben Punkte wie in Korrektur 3)
+  - `traffic_border_crossings`
+  - Freistapel `s_free` (API[103] legt im Ringmodus inaktiv ab)
+  - `car_place_at` und `ring_tick` (Abwurf außerhalb fern, Einsetzen am Schnitt mit nah)
+  - Schalter `HH_TRAFFIC_RING=0` = alt
+- Ich habe vor dem Befund nicht in `traffic.c`/todo gegrept. Das ist die bekannte Falle „grep gegen die eigene Doku zuerst“.
+- **Was aus (1587) tatsächlich neu ist** (gegen `ring_tick`/`car_place_at` geprüft):
+  1. Beim Einsetzen würfelt FUN_8c0394a6 frand (Tempo +0x10/+0x14), Kategorie und Spur mit dem DC-LCG neu und wählt den **Typ gewichtet** (frand gegen die Summe +0x30, Modelltausch). `car_place_at` behält Tempo und Typ und würfelt die Spur mit libc.
+  2. Abstandstest: ROM `(s + T₁ − T₂ + 1000)² > d²` über alle Fahrzeuge derselben Straße außerhalb eines Kreuzungsübergangs. Port `car_spot_taken`: 700, gleiche Spur.
+  3. Bit 1: Das ROM verwirft einen Abschnitt, sobald er außerhalb einer Kante liegt (Abbruch vor weiteren Kanten). Je Abschnitt höchstens zwei Einsetzungen (Bit 2, Bit 4). Der Port nimmt jeden Schnitt.
+
+## (1591) Einsetzen im Ring nach FUN_8c0394a6: ROM-Abstandstest, Tempo/Kategorie/Spur neu mit dem DC-LCG, Typwurf verbraucht
+
+- **Gebaut** (`traffic.c`, `car_place_at`, nur der Ringweg):
+  1. **Abstandstest vor allen Würfen** wie (1587) Nachtrag 6–8. s = 0,5·f² + 0,5·f (f = Straße+0x2e). Je aktivem Fahrzeug j derselben Straße außerhalb eines Kreuzungsübergangs: (s + T₁[j] − T₂[j] + 1000)² > d² → zurück auf den Stapel.
+     - T₁/T₂ als Tabellen aus dem Abbild (0x8c148914/18, Schritt 0x34; nur Leser im ROM): T₁ 79..124, T₂ 448..585.
+     - Ersetzt im Ringweg den Port-Test `car_spot_taken` (700, gleiche Spur).
+  2. **frand** → Tempo = f·(1 + 0,5·fr)·Takt, `rnd` = fr. Dann **Kategorie und Spur** mit dem DC-LCG, dann ein **frand für die Typwahl**.
+     - Der Wurf wird verbraucht, der Modelltausch ist **nicht gebaut**: Die Fahrzeuge behalten ihr Modell aus API[104]/[103].
+  - `HH_TRAFFIC_PLACE_OLD=1` = alt.
+- **Gemessen** S27_HQ_1 (13), `HH_TRAFFIC_TEST=3000`:
+  - Neu: 47 nachgesetzt / 42 abgeworfen, 5 aktiv, alle im fernen Trapez. Alt: 52 / 47. Zwei neue Läufe identisch (Bild 1500 pixelgleich).
+  - `HH_TRAFFIC_GAP_TRACE=3000`: kleinster Abstand gleicher Spur neu 699, alt 696; keine Paarbilder unter 150. Fahrzeugbilder unter 100/s: neu 2759, alt 530.
+  - Gegenprobe `HH_TRAFFIC_LIGHTS=0`: beide 0. Der Unterschied ist also Wartezeit an Ampeln (andere Fahrzeuge treffen Rot), kein Tempofehler.
+  - Regression 11/15/27: err=0.
+- **Offen:**
+  - Modelltausch nach Gewicht (Typ +4, Modell aus `_DAT_8c24dab8[+0x38]`, TEXA-Rahmen +0x08, 4 Matrizen). Dafür müsste je Typ ein Objekt vorgehalten werden.
+  - Bit-1-Abbruch und höchstens zwei Einsetzungen je Abschnitt in `traffic_border_crossings`.
+
+## (1592) Ring-Reihenfolge belegt: erst Abwurf, dann Einsetzen, vor der Fahrzeugschleife
+
+- FUN_8c03ae0a (Dekompilat Z. 91–95): `if (*0x8c205998 != 0) { FUN_8c039008(); FUN_8c039d90(); for (j < *0x8c2070c0) … }`.
+- Der Port (`traffic_tick`: `ring_tick` → Ampeln → Folgen → Bewegung) hatte die Reihenfolge schon so gewählt. Nur der Kommentar „nicht gelesen“ in `ring_tick` ist durch den Beleg ersetzt. Keine Verhaltensänderung.
+
+## (1593) Versuch: Schnittsuche nach FUN_8c039d90 (Bit 1/2/4) gegen die Kanten-GERADEN, gescheitert und zurückgenommen
+
+- Roh gelesen (0x8c039f1a..): Je Abschnitt A→B und Kante E→F werden c = Kreuz(E,F,B), a = Kreuz(E,F,A) und n = d.x·e.z − d.z·e.x gebildet, mit ε = 0,001. Der Schnittpunkt X = B + (c/n)·d liegt auf der Geraden; das ist nachgerechnet.
+- Der Bau prüfte Bit 4/2 als Schnitt, Bit 1 als Abbruch und setzte einen Punkt je Abschnitt. „Innen“ wurde über den Trapezmittelpunkt bestimmt, wegen der gespiegelten Welt (661).
+- **Ergebnis** S27_HQ_1:
+  - 6000 nachgesetzt / 5998 abgeworfen bis Bild 3000, 2 Fahrzeuge außerhalb des fernen Trapezes.
+  - Spur: Die Punkte liegen auf der verlängerten Kantengeraden, **außerhalb des nahen** Trapezes, ab Bild 4 auch außerhalb des fernen. Sie werden sofort wieder abgeworfen, jedes Bild aufs Neue.
+- **Schluss:** Meine Lesart erlaubt Schnitte mit der Geraden einer Kante, wenn der Abschnitt an einer ANDEREN Kante innen-außen-umgekehrt liegt. Das ROM muss das anders ausschließen, etwa durch eine andere Zuordnung von A/B zu Bit 1 oder durch eine Prüfung des Punktes nach dem Schnitt. Noch nicht gelesen.
+- **Zurückgenommen, nichts committet außer diesem Eintrag.** `traffic_border_crossings` (Strecke gegen Strecke) bleibt.
+- Nächster Schritt: den Zweig nach der Kantenschleife (ab ca. 0x8c03a0c8 bis zum Aufruf FUN_8c0394a6) roh lesen. Erst danach neu bauen.
+
+## (1594) Einsetzpunkte wie FUN_8c039d90: Abschnitt am Trapez ZUSCHNEIDEN (Sutherland–Hodgman), nicht Schnitte suchen
+
+- Roh gelesen 0x8c039e8e..0x8c03a162, Stapelplätze:
+  - 0x8c = S = Punkt k, 0x80 = T = Punkt k+1 (beide per Blockkopierer FUN_8c123e20 geholt).
+  - 0xa4 = Maske, 0xa8 = Kantenzähler 0..3.
+  - Toleranzen 0x8c03a040/44/d8/dc = +0,001 / −0,001 / −0,001 / +0,001.
+- Je Kante, mit c1 = Seite von S und c2 = Seite von T (`(S−Q).z·e.x − (S−Q).x·e.z`):
+
+  | Fall | Wirkung |
+  |---|---|
+  | c1 > 0,001 und c2 < −0,001 | **T überschrieben** mit S + d·(c1/n), Bit 4 |
+  | c1 < −0,001 und c2 > 0,001 | **S überschrieben**, Bit 2 |
+  | c1 < −0,001, T nicht innen | Bit 1 und Abbruch |
+  | \|c1\| ≤ 0,001 | nichts |
+
+- Die nächste Kante prüft also den **gekürzten** Abschnitt. Das ist der Grund, warum (1593) Punkte außerhalb lieferte: Dort blieb der Abschnitt ungekürzt.
+- Danach (0x8c03a0f8): Ist Bit 1 gesetzt oder die Maske 0, wird nichts eingesetzt. Sonst FUN_8c0394a6(r4, r5) mit S (Bit 2), dann mit T (Bit 4).
+- **Gebaut**: `rom_clip_points` in `traffic.c`. „Innen“ ist die Seite des Trapezmittelpunkts (gespiegelte Welt, (661)), nur x/z werden geschnitten. `HH_TRAFFIC_EDGE_OLD=1` = `traffic_border_crossings` (alt).
+- **Gemessen** S27_HQ_1 (13), `HH_TRAFFIC_TEST=3000`:
+
+  | | neu | alt |
+  |---|---|---|
+  | nachgesetzt / abgeworfen | 47 / 42 | 47 / 42 |
+  | Fahrzeuge außerhalb des fernen Trapezes | 0 | 0 |
+  | kleinster Abstand gleicher Spur | 708 | 699 |
+  | Fahrzeugbilder unter 100/s | 2271 | 2759 |
+
+  - Zwei neue Läufe sind pixelgleich (Bild 1500). Das Bild unterscheidet sich vom alten Arm nur im Fahrzeugbereich.
+  - Regression 11/15/27: err=0.
+
+## (1595) Typwahl beim Einsetzen nach Gewicht, mit Objekttausch (FUN_8c0394a6 0x8c039be4..0x8c039d5e)
+
+- **Roh gelesen:**
+  - fr = frand() (0x8c039bec). Schleife i = 0..16: übersprungen wird, wenn Eintrag+0x28 (0x8c148928) == 0 oder wenn fr > Summe[i] (0x8c148930).
+  - Sonst: car+4 = i, Objektmodell = `*0x8c24dab8[Typhandle +0x38]`, TEXA-Rahmen aus +0x08 (0x8c148908). Danach **Abbruch** (`bra 0x8c039d74`): Es gilt der erste passende Slot.
+  - Die Summentabelle baut FUN_8c03a368: Typen ohne geladenes Modell bekommen +0x28 = 0, total = Summe der Gewichte, Summe[i] = laufende Summe von Gewicht/total.
+- **Gebaut:**
+  - API[103] setzt die Summentabelle (`traffic_set_type_cum`) und legt je gewichtetem Typ einen **Vorrat** unsichtbarer Objekte an: so viele wie Fahrzeuge, minus die Fahrzeuge, die den Typ schon tragen (`traffic_add_spare`).
+  - `car_place_at` würfelt den Typ mit dem DC-LCG. Weicht er ab, wird das Objekt getauscht: Das alte kommt in den Vorrat seines Typs, das neue wird aktiv.
+  - Die DC tauscht nur den Modellzeiger. Der Port tauscht ganze Objekte, weil Animation, Morph und Lichtsätze am Objekt hängen.
+  - `HH_TRAFFIC_PLACE_OLD=1` = kein Tausch, kein Vorrat. `HH_TRAFFIC_TYPE_TRACE=1` druckt jeden Wurf. Die Selbsttest-Zeile `Ring:` zeigt jetzt `typtausch=`.
+- **Gemessen** S27_HQ_1 (13):
+  - `HH_TRAFFIC_TEST=3000`: 50 nachgesetzt, 45 Tausche, alle aktiven Fahrzeuge im fernen Trapez. Zwei Läufe pixelgleich (Bild 1500). Kleinster Abstand gleicher Spur 729.
+  - 150 s mit Typspur, 283 Würfe: Slots 1/2/6/7/9/11/12/13/16 je 28–36, Bigfoot (8, Gewicht 0,1) 2 (erwartet ≈ 3,1). Der Vorrat war nie leer.
+  - Regression 11/15/27: err=0.
+
+## (1596) Zwei Befunde im Verkehrstakt, bewusst nicht gebaut
+
+- **Neuwurf am Kreuzungsende** (1589): Im Port ist die Position der Straßenpunkt plus `lane_off`, unmittelbar. Die DC lenkt über die Gierung aufs Ziel (1209). Ein Spurwechsel am Kreuzungsende wäre im Port deshalb ein Seitensprung. Erst bauen, wenn der Port seitlich gleitend lenkt.
+- **Zeitgeber +0x124** (0x8c03d81c..0x8c03d87e):
+  - Bedingung: Platz 100 („Hindernis voraus wirkt“, gesetzt von der Folgeprüfung 0x8c03cb18/0x8c03d27e/0x8c03d59c) ≠ 0 **und** (Zieltempo vor dem Block 0x94 − 30) > Zieltempo danach 0x90, also Abbremsen um mehr als 30. Dazu muss +0x124 < Takt − 150 sein.
+  - Dann wird Platz 16 = 1,0 gesetzt und +0x124 = Takt + cc4(0, 59).
+  - Platz 16 wird danach nicht mehr gelesen; die Leser liegen alle davor bei 0x8c03cca4/cd34, nach dem Schreiber 0x8c03cc8a. Er ist also tot, die einzige Wirkung ist **ein verbrauchter LCG-Wurf**. Vermutlich eine ausgebaute Hupe.
+  - Nicht gebaut: Die Bedingung hängt an Zieltempi, die der Port nur ungefähr hat. Der Nutzen wäre allein die Länge der Zufallsfolge.
+
+## (1597) Verkehr: Anfahren und Bremsen um 1 je Takt mit Reaktionszeit +0x4c (FUN_8c03ae0a 0x8c03d93c..0x8c03da76)
+
+- **Roh gelesen**, mit d = Zieltempo (Platz 0x90) − Tempo (+0x38), Einheiten je Takt:
+
+  | Fall | Wirkung |
+  |---|---|
+  | d > 0, +0x4c == 0 | d < 1 → Tempo = Ziel, sonst Tempo += 1 |
+  | d > 0, +0x4c > 0 | +0x4c −= 1 |
+  | d ≤ 0, Tempo < 4,0 (0x8c03da58) | fr = frand(); +0x4c = cc4(10,25) + (int)(20·fr⁸) (20,0 = 0x41a00000) |
+  | d ≤ 0, Tempo ≥ 4,0 | fr = frand(); +0x4c = cc4(0,6) |
+
+  Danach, im Fall d ≤ 0: d > −1 → Tempo = Ziel; sonst Tempo −= 10, wenn +0x118 > 0, andernfalls −= 1.
+  - Im Fall d ≤ 0 fallen also **zwei LCG-Würfe je Fahrzeug und Takt**, auch beim gleichmäßigen Fahren (d = 0).
+- **+0x118 = Haltezeit** (Setzer 0x8c03cd8e): (Takt/2)·5 = 5 s, wenn `**0x8c151ddc == 1`, +0x118 == 0 und eine Nahbedingung r12 gilt (0x8c03cd62, nicht gelesen). Solange sie läuft, ist das Ziel 0 und +0x118 läuft ab (0x8c03d5e8..0x8c03d5fe). **Im Port nicht gebaut**, deshalb wird immer mit −1 gebremst.
+- **Port vorher:** ±10 je Takt in beide Richtungen (die Notbremsstufe), keine Reaktionszeit.
+- **Gebaut:** `speed_step` in `traffic.c`, gemeinsam für Folgen und Ampel. Die Logiktakte werden über die Bilder aufsummiert, Feld `delay` = +0x4c. `HH_TRAFFIC_ACCEL_OLD=1` = alt.
+- **Gemessen** S27_HQ_1 (13), `HH_TRAFFIC_TEST=3000` + `GAP_TRACE`:
+
+  | | neu | alt |
+  |---|---|---|
+  | kleinster Abstand gleicher Spur | 723 | 729 |
+  | Paarbilder unter 150 | 0 | 0 |
+  | Fahrzeugbilder unter 100/s | 2866 | 1677 |
+
+  - Der Anstieg ist erwartet: Anfahren 0 → 50 dauert jetzt 50 Takte, dazu kommen 10–45 Takte Reaktionszeit nach dem Stehen.
+  - 5 aktiv, alle im fernen Trapez. Zwei Läufe pixelgleich. Regression 11/15/27: err=0.
+- **Offen:** Auslöser der Haltezeit +0x118 (Bedingung bei 0x8c03cd40..0x8c03cd66 und was `*0x8c151ddc` ist).
+
+## (1598) Haltezeit +0x118 der Verkehrsfahrzeuge ist auf cd1 tot: Ihr Auslöser braucht den Satz aus API[276], das nie gerufen wird
+
+- Setzer 0x8c03cb8a..0x8c03cd90:
+  - Voraussetzung: `*0x8c151ddc != 0`, `**0x8c151ddc == 1`, +0x118 == 0.
+  - Dann ein Abschnitt von der Fahrzeuglage nach vorn gegen die Strecke des Satzes (+20..+32), geprüft über FUN_8c0964da und den Punkt-Strecken-Abstand FUN_8c097a9a mit Typwert 0x8c14891c.
+  - Trifft das zu: +0x118 = (Takt/2)·5 (5 s), Ziel 0, Bremsen mit −10.
+- `0x8c151ddc` legt nur **API[276]** an (Spline-Verfolgerkamera, todo Z. 72224). `tools/api_corpus_calls.py`: API[276] **0 Aufrufe** in 0 Skripten auf beiden Platten. Kontrolle: API[103] 15 Aufrufe, 12 auf cd1.
+- Folge: Auf cd1 bremst jedes Verkehrsfahrzeug mit −1 je Takt, wie der Port seit (1597). Nur der Kommentar in `speed_step` ist berichtigt, keine Verhaltensänderung. Regression 11/15/27: err=0.
+
+## (1599) Befund: Blinker und Warnblinker der Verkehrsfahrzeuge (+0xf8/+0xfc/+0x10c/+0x110) hängen an SPURWECHSELN auf offener Straße; nicht gebaut
+
+- **Blinktakt** (FUN_8c03ae0a 0x8c03dae0..0x8c03dc64):
+  - Nur für Fahrzeuge, deren Typsatz (obj+4 → +6, u16) 11 oder 9 ist; sonst Sprung nach 0x8c03dcda.
+  - Ist +0x0c ≠ 0, wird +0xf8 = 3 gesetzt.
+  - Jeden Takt +0xfc −= 1. Bei 0 schaltet der Zustand +0xf8, danach +0xfc = (cc4(0,4) + 25) / 2, also 12–14 Takte:
+
+    | +0xf8 | Wirkung |
+    |---|---|
+    | 0 | +0x10c = +0x110 = 0 |
+    | 1 | +0x110 kippt (0xff, wenn +0x104 < 0xff, sonst 0); +0x10c = 0 |
+    | 2 | +0x10c kippt (nach +0x100); +0x110 = 0 |
+    | 3 | beide kippen (Warnblinker) |
+
+  - Der Wurf fällt also nur alle 12–14 Takte und nur bei Typ 9/11.
+- **Setzer von +0xf8** (0x8c03b39c..0x8c03b42c), je Takt:
+  - Zuerst +0xf8 = 0.
+  - Ist das Fahrzeug **nicht** im Kreuzungsübergang (+0x84 == 0) und gilt 0 < +0x60 < 90, wird frand() gewürfelt. Bei frand() > +0x10 (Fahrerwert): Zielspur (Platz 100) > Spur (+0x80) → 1, Zielspur < Spur → 2.
+  - Davor (0x8c03b36c..0x8c03b394): `*r9 = (int)(f·[+0x14]) / 1000 + (int)(frand()·Platz 0x9c)` mit `__divls`. Noch nicht zugeordnet.
+- **Folge:** Das ROM hat **Spurwechsel auf der Straße** mit Zähler +0x60 und Zielspur. Der Port setzt die Spur nur beim Einsetzen und an Kreuzungen. Erst wenn Spurwechsel gebaut sind (Zähler +0x60, Zielspur, seitliches Gleiten, siehe (1596)), lohnen Blinker. Die Lampen +0x10c/+0x110 brauchen dazu ihren Leser im Zeichenweg (nicht gesucht).
+- Offen: Was Typ 9/11 an obj+4 → +6 bedeutet; Leser von +0x10c/+0x110; Setzer von +0x60.
+- (1599) Nachtrag: Einstieg für den Spurwechsel-Bau (0x8c03b2c2..0x8c03b340):
+  - Platz 0xf8 = cc4(0, n−1), wohl die Kategorie. Zielspur Platz 100 = Byte (Straße+0x3a + 5·Kat + k).
+  - Platz 0x9c = ([Straße …] + Konstante 0x8c03b350) / (Straße+0x2e · +0x14). Ist er < 1, gilt +0x60 = 0 (einziger Schreiber auf den Satz). Sonst geht es ab 0x8c03b354 weiter, ungelesen.
+  - Lesereihenfolge für den nächsten Block: 0x8c03b354..0x8c03b396 (Erhöhen von +0x60?) → Spurwechsel-Bewegung → Blinker.
+- (1599) Nachtrag 2: **+0x60 ist ein Zähler in Takten**:
+  - Gesetzt bei 0x8c03b394: `(int)(Straße+0x2e · +0x14) / 1000 + (int)(frand() · Platz 0x9c)`, oder 0, wenn 0x9c < 1.
+  - Herabgezählt bei 0x8c03b436, im Blinkerzweig.
+  - Verglichen: < 90 als Blinkerfenster (0x8c03b3c6), > 60 in der Folgeprüfung (0x8c03d4d4..0x8c03d522, eigenes Fahrzeug und das vorausfahrende, Platz 84).
+  - Es geht also um einen bevorstehenden Spur- oder Abbiegewechsel, dessen Ankündigung (Blinker ab < 90 Takten) die Folgeentscheidung anderer Fahrzeuge beeinflusst. Vor dem Bau den Zweig 0x8c03d4d4..0x8c03d5c8 ganz lesen.
+- (1599) Nachtrag 3: **Der Wechsel selbst** (0x8c03b43c..0x8c03b464):
+  - Ist +0x60 == 0 (nach dem Herabzählen bei 0x8c03b436): +0x54 = alte Spur (+0x80), +0x80 = Zielspur (Platz 100).
+  - Danach wird der Zielpunkt aus Straßenpunkt[Platz 124] (Blockkopie nach Platz 0xd8) plus Seitenversatz (Plätze 60/64) gebildet und über die Gierung angelenkt.
+  - Der Wechsel **gleitet** also über die Lenkung, wie am Kreuzungsende (1596).
+- **Gemeinsame Voraussetzung** für Spurwechsel, Kreuzungs-Neuwurf (1596) und Blinker: ein Port-Gegenstück zur Lenkung auf einen Zielpunkt mit Seitenversatz, statt `pos = Straßenpunkt + lane_off`. Das ist der nächste große Verkehrsbaustein. Zuerst die Lenkung (FUN_8c0a812a, siehe (1209)) roh lesen.
+- (1599) Nachtrag 4, Bauplan: Das Lenkgesetz ist seit (1207) im Port (`TrafficCar.yaw`, 1°·(0,5 + 10k) je Takt, Ziel = nächster Straßenpunkt + Spurversatz). Es fehlt nur der letzte Schritt des ROM, **Fahren entlang der Gierung** (Tempo·0,926, FUN_8c038f10). Im Port gilt `pos = Spurlinie`.
+  - Der Bau muss `pos` als eigenen Zustand führen: Schritt = Richtung(yaw)·Tempo·0,926·Takte. Punkt/`t` werden nur noch für die Zielwahl und das Straßenende fortgeschrieben (Projektion auf den Abschnitt).
+  - Dann gleiten Spurwechsel (+0x60), Kreuzungs-Neuwurf (1596) und Knicke ohne Sondercode.
+  - Schalter wie üblich. Messung: Lenkverzug und Drehsprünge mit `HH_TRAFFIC_GAP_TRACE` in S27_HQ_1 **und S36_BA** (dort liegen die Knicke).
+
+## (1600) Verkehr fährt ENTLANG DER GIERUNG auf offener Straße (Voraussetzung aus (1599) Nachtrag 4)
+
+- **ROM** (FUN_8c03ae0a), nur außerhalb der Kreuzung:
+  1. Lenken auf das Ziel P[k] + Spurversatz, k = +0x7c (Gesetz aus (1207)).
+  2. Fahren entlang +0x30 mit Tempo·0,926 (0x8c03b69c).
+  3. Weiterschalten 0x8c03bcca..0x8c03bd60: zwei Kopien von P[k] (Platz 0xc0 und 0xcc). Der Blockkopierer FUN_8c123e20 verändert r2 nicht (`mov.l @(r0,r2)`), also ist beides P[k]. Auf eine Kopie kommt der Vektor (Platz 52/56).
+  4. FUN_8c0977c2(A, B, C), roh gelesen: 1, wenn (C−A)ₓ·(B−A)_z − (C−A)_z·(B−A)ₓ ≤ 0. Ist 1 → +0x7c += 1.
+- Ist der Vektor der Spurversatz, liegt diese Gerade senkrecht zur Straße durch P[k].
+  - **Offen:** Woher 52/56 stammt. Wäre es der Spurversatz selbst, entartete der Test bei Versatz 0 (mittlere Spur) zu „immer 1“. Das ist nicht geprüft.
+  - Der Port testet deshalb spiegelungsfest mit dem Skalarprodukt `(Lage − P[k])·(P[k] − P[k−1]) ≥ 0`.
+- **Gebaut** (`traffic.c`):
+  - `drive_step`: Lenken je Takt (`steer_toward`, dasselbe Gesetz), Bewegen entlang der Gierung, Weiterschalten.
+  - `t` ist nur noch die Projektion auf den Abschnitt (für Folgen, Ampel, Straßenende). y kommt aus der Straße.
+  - In der Kreuzung und im Bild des Einsetzens gilt das alte Verfahren (Kurve (1206), Einrasten).
+  - `HH_TRAFFIC_DRIVE=0` = alt.
+  - Die Abstandsspur meldet neu `Spurabweichung max …, Fahrzeugbilder > 50`, die Querabweichung von der versetzten Spurlinie.
+- **Gemessen** (3600 Bilder, `HH_TRAFFIC_TEST` + `GAP_TRACE`):
+
+  | Level | Spurabweichung max / Bilder > 50 | Paarbilder < 150 | Drehsprünge > 0,2 rad (neu / alt) | außerhalb des fernen Trapezes |
+  |---|---|---|---|---|
+  | S27_HQ_1 (13) | 0 / 0 von 17058 (gerade Straßen) | 0 | 0 / 0 | 0 |
+  | S36_BA (61) | 220 / 421 von 13688 | 0 | 2 / 3 | 0 |
+
+  - In S36_BA schneiden die Fahrzeuge die Knicke (bis 34°), wie es das Lenkgesetz verlangt. Die Zeile „Lenkverzug“ ist im neuen Arm 0, weil sie nur der alte Lenkzweig misst. Sie ist **kein** Ergebnis.
+  - Regression 11/15/27: err=0.
+- Damit können Spurwechsel (+0x60, (1599)) und der Kreuzungs-Neuwurf (1596) gleiten. Beide sind der nächste Schritt.
+
+## (1601) Neuwurf von Kategorie und Spur am Kreuzungsende (1589)/(1596), jetzt gleitend
+
+- Am Ende des Übergangs (der Port löscht `in_jct`, das ROM +0x84 bei +0xa0 ≥ 1) würfelt `car_pick_lane` Kategorie und Spur frisch mit dem DC-LCG, ohne Beibehalten. Weil der Wagen seit (1600) entlang der Gierung fährt, lenkt er in die neue Spur hinüber.
+- Gilt nur mit `HH_TRAFFIC_DRIVE` an. `HH_TRAFFIC_JCT_REROLL=0` = alt (Spur vom Eintritt bleibt). Die Abstandsspur zählt die `Kreuzungs-Neuwuerfe`.
+- **Gemessen** (3600 Bilder):
+
+  | Level | Neuwürfe | Spurabweichung max / Bilder > 50 | Paarbilder < 150 |
+  |---|---|---|---|
+  | S27_HQ_1 (13) | 8 | 200 / 58 von 17144 (alt: 0 / 0) | 0 |
+  | S36_BA (61) | 16 | 450 / 1232 von 14528 | 0 |
+
+  - Alle Fahrzeuge im fernen Trapez, zwei Läufe identisch. 200 = eine Spurbreite (gleitender Wechsel). Regression 11/15/27: err=0.
+- Offen: ob das ROM auch beim **Eintritt** würfelt. Der Port nimmt dort `car_pick_lane` mit Beibehalten und libc-Würfen, siehe (1204).
+
+## (1602) KORREKTUR zu (1601): Am Kreuzungsende wird die Spur nur ZIELspur (+0x64); gewechselt wird erst nach dem Zähler +0x60
+
+- **Roh gelesen** (0x8c03b17e..0x8c03b394): Am Kreuzungsende setzt das ROM:
+  - Lage über FUN_8c098d44, Gierung = `*0x8c2070d0`
+  - Kategorie = cc4(0, Straße+0x36 − 1) → k-te vorhandene, **sofort** nach +0x40
+  - Spur cc4(0, Straße+0x37+Kat − 1) → Byte (Straße+0x3a + 5·Kat + k) nach **+0x64** (`mov #100,r1; add r3,r1` mit r3 = Fahrzeug)
+  - In (1596)/(1599) hatte ich Platz 100 als Stapelplatz gelesen, weil mein grep die Zeile `mov #88,r0` (Fahrzeugzeiger laden) ausgefiltert hatte. Es ist das Fahrzeugfeld +0x64.
+- **Zähler +0x60:** q = (Straße+0x58 − 4000)/(f·v), f = Straße+0x2e, v = +0x14. Bei q < 1 gilt +0x60 = 0. Sonst `+0x60 = 1000/(int)(f·v) + (int)(frand()·q)` (`__divls` r1/r0, 0x8c03b378). Konstante −4000 bei 0x8c03b350.
+  - Straße+0x58 = Länge in der Bodenebene: **Annahme**. Das Init vergleicht +0x58 mit Abschnittslängen aus FUN_8c0a8198; der Schreiber im ROAS-Lader ist nicht gelesen.
+- **Je Takt** außerhalb der Kreuzung: Ist 0 < +0x60 < 90, fällt frand() (Blinkerwurf). Dann +0x60 −= 1; bei 0 gilt +0x54 = +0x80, +0x80 = +0x64 (0x8c03b43c..0x8c03b464).
+- **Gebaut:**
+  - `lc_arm` am Kreuzungsende, `lc_tick` in `drive_step` je Logiktakt (Taktzahl aus `traffic_follow`). Beim Einsetzen gilt Zielspur = Spur.
+  - Den Blinker selbst (+0xf8, nur Typ 9/11) gibt es nicht, der Wurf wird verbraucht.
+  - `HH_TRAFFIC_LC_OLD=1` = (1601), die Spur gilt sofort. Die Abstandsspur meldet `Spurwechsel-Zaehler gesetzt / Wechsel`.
+- **Gemessen** (3600 Bilder):
+
+  | Level | Zähler / Wechsel | Spurabweichung > 50 | Paarbilder < 150 |
+  |---|---|---|---|
+  | S27_HQ_1 (13) | 8 / 4 | 58 von 17144, wie (1601): kurze Straßen → q < 1 → sofort | 0 |
+  | S36_BA (61) | 15 / 1 | 562 von 14867 (1601: 1232) | 0 |
+
+  - Zwei Läufe identisch, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- **Offen:** Schreiber von Straße+0x58 im Lader (FUN_8c0ba8d8 o. ä.); Blinker (+0xf8/+0x10c/+0x110) samt Leser im Zeichenweg; die Folgeprüfung mit +0x60 > 60 (0x8c03d4d4).
+- (1602) Nachtrag zur Annahme Straße+0x58:
+  - Der ROAS-Lader FUN_8c0ba8d8 schreibt **keine** Float-Felder (roh geprüft; einziger Aufruf FUN_8c0a2388).
+  - Das Init FUN_8c03a368 (Dekompilat Z. 410–423) rechnet `Fahrzeug+0x70 = Länge2D(P[1], P[0]) / Straße+0x58`. Ein Abschnittsanteil an +0x58 stützt „+0x58 = Gesamtlänge“, beweist es aber nicht.
+  - Der Schreiber von +0x58 ist weiter ungelesen. Kandidat: wer die Straßensätze nach dem Laden vervollständigt (die Gruppierung +0x33..+0x3a stammt auch nicht aus dem Lader-Float-Pfad).
+
+## (1603) Befund: Vordermann-Wahl über Spuren hinweg mit dem Spurwechsel-Zähler +0x60 (FUN_8c03ae0a 0x8c03d490..0x8c03d5c6); nicht gebaut
+
+- Paar: eigenes Fahrzeug (Platz 88), anderes Fahrzeug (Platz 84).
+  - Zuerst Flagge 112 = (andere+0x80 ≥ eigene+0x80), ein Spurvergleich.
+  - Ist eines der beiden im Kreuzungsübergang (+0x84), entfällt die Prüfung.
+- Bedingungen, nur teilweise gelesen:
+  - (eigene+0x60 > 60 oder Flagge 124 = 0) **und** (andere+0x60 > 60 oder Flagge 120 = 0), sonst Sprung zur Abstandsrechnung.
+  - Danach wird über eigene+0x50 / Flagge 116 und andere+0x50 / Flagge 112 entschieden, ob gerechnet wird.
+  - Die Flaggen 112–124 entstehen weiter vorn im Takt und sind noch nicht gelesen.
+- Abstand:
+
+  `g = (andere+0x74 − eigene+0x74) · Straße+0x58 + (T₂[eigen] − T₁[eigen]) − T₁[andere]`
+
+  mit T₁ = 0x8c148914, T₂ = 0x8c148918. Ist g kleiner als der beste bisherige Abstand (Platz 0x98), gilt: neuer Vordermann, Zieltempo-Quelle = andere+0x38, Flaggen 104/108 = 1, Platz 80 = anderes Fahrzeug.
+- **Nebenbefund zu (1602):** +0x74 ist offenbar der Anteil der zurückgelegten Straße (Init setzt +0x70 = Abschnittslänge / +0x58). Anteil·Straße+0x58 = Strecke stützt **Straße+0x58 = Gesamtlänge**.
+- Bauplan:
+  1. Flaggen 112–124 und +0x50 lesen (etwa 0x8c03d3xx).
+  2. Den Port-Vordermann (`traffic_follow`, Kandidatenfall (1238)) um Fahrzeuge **anderer** Spuren erweitern, die ihren Wechsel ankündigen (+0x60 ≤ 60) oder deren Zielspur die eigene Spur ist.
+  3. Abstand über die Projektion `point + t` statt +0x74.
+- (1603) Nachtrag, Flaggen gelesen (0x8c03d3b4..0x8c03d48c). Felder: +0x80 = Spur, +0x64 = Zielspur, +0x54 = vorige Spur.
+  - **120** = andere.Ziel > eigene.Spur und andere.Spur ≤ eigene.Spur, oder andere.Spur > eigene.Spur und andere.Ziel ≤ eigene.Spur. Der Wechsel des anderen überquert oder erreicht meine Spur.
+  - **116** = dieselbe Intervallprüfung mit eigener **voriger** Spur (+0x54) gegen die Spur des anderen.
+  - **112** = Intervallprüfung mit der vorigen Spur des anderen gegen meine Spur (Z. 0x8c03d452..0x8c03d4a6).
+  - **124** wird vor 0x8c03d3b4 gesetzt, nicht gelesen. Vermutlich das Spiegelstück zu 120, mein Ziel gegen seine Spur.
+  - Kandidat, wenn: (eigene+0x60 ≤ 60 und 124) oder (andere+0x60 ≤ 60 und 120) oder (eigene+0x50 und 116) oder (andere+0x50 und 112). Danach folgt der Abstandstest.
+  - **+0x50** ist offen, vermutlich „Wechsel läuft noch“. Seinen Setzer suchen, bevor gebaut wird. Ohne ihn fehlte die Hälfte der Fälle (das Gleiten nach dem Wechsel).
+- (1603) Nachtrag 2, **+0x50** (Setzer 0x8c03b786, Löscher 0x8c03b882):
+  - Vektor (Platz 0xec/0xf0) = (Straßenpunkt[+0x7c] + Spurversatz, Plätze 60/64) − Lage (+0x18/+0x20).
+  - Länge über FUN_8c0a7fda, roh gelesen: `sqrt(v[0]² + v[4]²)`, also 2D (x, z).
+  - Ist die Länge 0 → Sprung nach 0x8c03b8be. Größer als 10,0 (0x8c03b824) → +0x50 = 1. Sonst +0x50 = 0, und war es gesetzt, auch Blinker +0xf8 = 0.
+  - **Folge, wörtlich genommen:** Beim Fahren ist der Abstand zum Lenkziel fast immer > 10, +0x50 also fast immer 1. +0x54 (vorige Spur) bleibt bis zum nächsten Wechsel stehen. Nach einem Wechsel zählt ein Fahrzeug für Flagge 112/116 damit in beiden Spuren.
+  - Ob das eine ROM-Eigenart ist oder ob +0x54 anderswo zurückgesetzt wird (Setzer von +0x54 außer 0x8c03b454 suchen), ist offen. **Erst klären, dann bauen.**
+- (1603) Nachtrag 3:
+  - **+0x54 hat genau einen Schreiber** (0x8c03b454). Er läuft **jeden Takt**, solange +0x60 == 0 ist: +0x54 = +0x80, dann +0x80 = +0x64. Die vorige Spur weicht also nur im Takt des Wechsels von der aktuellen ab. Die Fälle mit +0x50 (Flaggen 112/116) wirken damit praktisch einen Takt lang; die Sorge aus Nachtrag 2 ist erledigt.
+  - Tragend sind die Fälle **120** (sein Wechsel ≤ 60 Takte, überquert meine Spur) und **124** (mein Wechsel ≤ 60 Takte, überquert seine Spur). Beides kann der Port mit `lane`, `lane_tgt` und `lc_timer` abbilden.
+  - **Unsicher bei 124** (0x8c03d354..0x8c03d39e): Nach den Sprungrichtungen allein wäre 124 bei „seine Spur ≥ meine Spur“ immer 1. Das widerspricht der offensichtlichen Absicht „mein Intervall [Spur, Ziel] enthält seine Spur“. Vor dem Bau 0x8c03d330..0x8c03d354 lesen; dort setzt eine weitere Vorbedingung an, `r1` wird vorher geladen. Dann die bf/bt-Richtungen gegen ein Zahlenbeispiel prüfen.
+
+## (1604) Vordermann-Kandidaten nach der ROM-Spurintervall-Regel (120/124); Wirkung in S27/S36 nicht beobachtbar
+
+- **Lesart korrigiert** (Unsicherheit aus (1603) Nachtrag 3): Bei 0x8c03d34a ist r2 = **eigenes**, r3 = **anderes** Fahrzeug. Die vorige Lesart hatte die Rollen vertauscht.
+  - Vorbedingungen: dieselbe Straße (0x8c03d304) und das andere vorn, andere+0x74 > eigene+0x74 (0x8c03d31c). Dann werden die Flaggen 112..124 genullt.
+  - **124** = seine Spur ∈ [meine Spur, meine Zielspur], in beiden Richtungen (0x8c03d354..0x8c03d39e).
+  - **120** = meine Spur ∈ [seine Spur, seine Zielspur] (0x8c03d3a0..0x8c03d3f4).
+  - Kandidat, wenn (eigene+0x60 ≤ 60 und 124) oder (seine+0x60 ≤ 60 und 120), oder die +0x50-Fälle (nur im Wechseltakt, nicht gebaut). Ohne anstehenden Wechsel ist das genau „gleiche Spur“, die alte Port-Regel.
+- **Gebaut:** `rom_lane_cand` im Kandidatenfall von `traffic_follow` (1238), nur wenn das eigene Fahrzeug nicht in der Kreuzung ist; sonst gilt die alte Regel. `HH_TRAFFIC_LANECAND_OLD=1` = alt. Die Abstandsspur zählt `Kandidaten nur ROM / nur alt`.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1 und S36_BA: **0 / 0**. Die Regel weicht nie von der alten ab, und S36_BA ist mit beiden Armen bitgleich (kleinster Abstand 591, langsame Fahrzeugbilder 3731).
+  - Grund: nur 1–4 Spurwechsel je Lauf, und selten zwei Fahrzeuge nah auf derselben Straße.
+  - **Die Wirkung ist damit nicht belegt**, nur dass sie nichts stört. Regression 11/15/27: err=0.
+- Offen: eine Gegenprobe mit erzwungenen Wechseln (z. B. Straße+0x58 künstlich groß, damit q ≥ 1 und Zähler laufen) oder ein Level mit mehr Verkehr.
+- (1604) Nachtrag, **Gegenprobe**: Diagnoseschalter `HH_TRAFFIC_LC_FORCE=<Takte>` setzt bei abweichender Zielspur den Zähler +0x60 fest. Ohne den Schalter ändert sich nichts.
+  - Mit 300 Takten, 3600 Bilder:
+    - S36_BA: 12 Zähler, 2 Wechsel, **Kandidaten nur ROM 134** / nur alt 0, Paarbilder < 150: 0.
+    - S27_HQ_1: 7 Zähler, 0 Wechsel (jedes Fahrzeug wird vorher abgeworfen), 0 / 0.
+  - Die Regel greift also, sobald Wechsel lang genug angekündigt sind, und erzeugt keine Überlappung. Regression 11/15/27: err=0.
+
+## (1605) Befund: Blinker, Bremslicht und Nachtlichter der Verkehrsfahrzeuge (FUN_8c03ae0a 0x8c03db26..0x8c03ddb0), nicht gebaut
+
+- **Lampenrampe** `FUN_8c03ad28(car, slot, byte)`:
+  - Ist = car+0x100+4·slot, Soll = car+0x10c+4·slot.
+  - Ist > Soll: Ist −= 85 (0x55), nicht unter 0. Ist < Soll: Ist += 127 (0x7f), nicht über 255.
+  - Danach `obj+0x1a4[byte] = Ist` (Laufzeit-ALPA, (964)).
+  - Aufrufe je Takt: (slot 0, Byte 7), (slot 1, Byte 6), (slot 2, Byte 8).
+- **Nur für Modelle mit typ+6 == 9** (0x8c03db28; typ+6 = Länge der Reihe obj+0x1a4, (965)). **Typ+6 == 11** (0x8c03dce6) zusätzlich:
+  - Byte 9 = 255.
+  - Byte 10 = Einblendung nach dem Kameraabstand d (FUN_8c0111c8, Kamera 0x8c148848): d > 3000 → 255, d < 1000 → 0, sonst (d − 1000)/2000·255.
+- **Blinkertakt:**
+  - car+0x0c ≠ 0 → +0xf8 = 3 (Warnblinker).
+  - +0xfc−−. Bei 0 werden die Sollwerte nach +0xf8 gesetzt und +0xfc = (dc_rand_range(0,4) + 25)/2 neu geladen, also 12..14 Takte.
+    - 0: beide Soll 0.
+    - 1: Soll1 = Ist1 < 255 ? 255 : 0, Soll0 = 0.
+    - 2: Soll0 entsprechend umgeschaltet, Soll1 = 0.
+    - 3: beide nach Ist0 umgeschaltet.
+- **Bremslicht (slot 2, Soll +0x114, 0x8c03dc66..0x8c03dcae):** 255, wenn das Tempo +0x38 == 0 ist. Ebenso 255, wenn ein Stapelwert (Platz 32, vermutlich die Tempoänderung) < 0 ist und das Tempo < 18,52 (0x8c03dd24). Sonst 0. Die erste Bedingung bei 0x8c03dc70 ist noch nicht gelesen.
+- **+0xf8-Setzer:**
+  - **Spurwechsel** (0x8c03b3ca..0x8c03b42c): bei 0 < +0x60 < 90 und frand > +0x10 (Fahrerzufall) wird +0xf8 = 1 bei Spur < Ziel, sonst 2. Der Port verbraucht diesen Wurf schon (1602).
+  - **Kreuzung** (0x8c03d728..0x8c03d764): bei frand > +0x10 wird Kategorie 0 → 2, Kategorie 2 → 1. Die Vorbedingung bei 0x8c03d720 (Byte > 1) ist ungelesen.
+  - **Löscher:** 0x8c03aeaa, 0x8c03b396 und 0x8c03b870 (mit +0x50, (1603) Nachtrag 2).
+- **Zuordnung zu den Modellen:**
+  - Normale Fahrzeuge haben in der Datei **8** OBJS: 0 Karosserie, 1–4 Räder, 5 Indicator_right, 6 Indicator_left, 7 Break_light.
+  - Die `_NIGHT`-Modelle haben **10**: zusätzlich 8 `lykter` (norwegisch „Lichter“; bei MITSUBISHIJEEP `lampa`) und 9 `Flares_Rear`. Bei CHEVYPICKUP_NIGHT und HONDA_NIGHT sind die beiden vertauscht.
+  - Das ROM prüft aber auf 9 bzw. 11. Die Reihe hat also **einen Eintrag mehr** als die Datei OBJS hat. Eine PSYS ist in diesen Dateien nicht zu sehen.
+  - Liegt der Zusatzeintrag vorn, passt alles: Byte 6 = rechter, Byte 7 = linker Blinker, Byte 8 = Bremslicht, Byte 9 = Lichter (immer an), Byte 10 = hintere Flares (mit Abstand eingeblendet). Spurwechsel nach Spur < Ziel ergibt +0xf8 = 1 und damit den rechten Blinker.
+  - **Widerspruch zu (964)/(965)**, wo bei MINE.AOB Byte 0 = erstes OBJS gilt. MINE hat ebenfalls `OBJ_` am Dateianfang, das erklärt den Versatz also nicht.
+  - **Vor dem Bau klären:** woher der neunte Eintrag kommt (FUN_8c0bfd48, Fälle 13/14; gibt es einen dritten Anhänger?).
+- **Port:** Fahrzeuglampen fehlen ganz. `g_aob_alpa0_override` (964) kennt nur das erste Teilobjekt. Für Lampen je Fahrzeug braucht es eine Reihe je Objekt; die Modelle teilen sich alle Fahrzeuge eines Typs.
+- (1605) Nachtrag, **Versatz geklärt; (965) war falsch:**
+  - Im AOB-Lader FUN_8c0bfd48 hängen **drei** Fälle an die Reihe `S+0x160` an (Sprungtabelle 0x8c0bff78, Tag-Tabelle 0x8c13de50, aufgelöst): Fall 12 **COLS** → FUN_8c0bfb48 („ReadDynamicCollision“, 0x8c0c031c), Fall 13 OBJS (0x8c0c033c) und Fall 14 PSYS (0x8c0c0370).
+  - **COLS zählt also mit**; die Aussage in (965) „COLS hängt nicht an“ ist widerlegt.
+  - Fahrzeuge (Dateireihenfolge): 0 Karosserie, 1–4 Räder, **5 COLS**, 6 Indicator_right, 7 Indicator_left, 8 Break_light, bei `_NIGHT` 9 Lichter, 10 Flares_Rear. Das ergibt 9 bzw. 11 Einträge, wie das ROM prüft.
+  - Damit gilt: Byte 6 = rechter Blinker (slot 1, +0xf8 = 1), Byte 7 = linker (slot 0, +0xf8 = 2), Byte 8 = Bremslicht, Byte 9 = Lichter immer an, Byte 10 = hintere Flares nach Abstand.
+  - Bei CHEVYPICKUP_NIGHT und HONDA_NIGHT sind 9/10 in der Datei vertauscht. Dort leuchten im Original die Flares immer, und die Lichter werden nach Abstand eingeblendet. Das ist vermutlich ein Datenfehler und im Port ROM-treu so zu übernehmen.
+  - MINE.AOB: Mine 0, **COLS 1**, Flare 2. Die Minenpulsierung (964) auf Byte 0 bleibt richtig.
+  - Port-Prüfung: `aob_set_surface_alpha_by_name` (1311) und `bike.c` arbeiten über Namen und sind nicht betroffen. Wer künftig Byteindizes der Reihe übersetzt, muss COLS mitzählen.
+  - **Bauplan:**
+    - Lampenreihe je GameObject (Byteindex → Wert), da die Modelle geteilt sind.
+    - Im Lader die Reihe „OBJS/COLS/PSYS in Dateireihenfolge → Knoten“ ablegen und `AOB_SURF_ALPHA` dafür erweitern.
+    - In traffic.c Blinkertakt, Rampe und Bremslicht je Logiktakt einbauen.
+
+## (1606) Verkehr: Blinker, Bremslicht und Nachtlichter gebaut (Lampenreihe je Objekt); gleiche Spur bleibt Vordermann
+
+- **Lampenreihe je Objekt:**
+  - `AOBModel::node_row[]`/`row_count`: Zeile der ROM-Reihe obj+0x1a4 je Knoten. Gezählt werden OBJS, COLS und PSYS in Dateireihenfolge ((1605) Nachtrag).
+  - `GameObject::row_ovr[16]`/`row_ovr_mask`. `object.c` setzt sie für die Dauer von obj_render als `g_aob_row_ovr`/`g_aob_row_mask`.
+  - `AOB_SURF_ALPHA` gibt ihnen Vorrang vor (964) und dem Datei-ALPA. Ohne Maske bleibt alles beim Alten.
+  - Fahrzeugmodelle: 9 Zeilen (normal), 11 (`_NIGHT`). Gemessen: Lampen laufen nur dort, wo die Reihe 9 oder 11 Zeilen hat.
+- **traffic.c `lamps_tick`** (FUN_8c03ae0a 0x8c03db26..0x8c03ddb0 und FUN_8c03ad28), je Logiktakt:
+  - Rampe −85/+127.
+  - Blinkertakt `(dc_rand_range(0,4)+25)/2`, Zustände 0..3.
+  - Bremslicht bei Δv ≤ −0,5, v == 0 oder (Δv < 0 und v < 18,52). Stapelwert 32 = Tempoänderung im Takt (0x8c03d888/0x8c03da86).
+  - Bytes 7/6/8 = linker/rechter Blinker/Bremslicht. Bei 11 Zeilen Byte 9 = 255 und Byte 10 nach Kameraabstand 1000..3000.
+  - Blinker setzen: im Spurwechselwurf (frand > +0x10, Spur < Ziel → 1, sonst 2).
+  - Schalter: `HH_TRAFFIC_CARLAMPS=0` = alt, Lampen wie in der Datei. Die Abstandsspur zählt `Lampenbilder / Blinktakte`.
+- **Näherungen**, offen markiert:
+  - Startwert +0xfc ungelesen, gesetzt auf 1.
+  - Löschen des Blinkers beim Erreichen eines Punktes mit Querabweichung ≤ 10. Im ROM ist es der Abstand zum Lenkziel ≤ 10 (0x8c03b870).
+  - Der Kreuzungsblinker (0x8c03d728, Kategorie 0 → 2, 2 → 1, mit eigenem frand) ist nicht gebaut; die Vorbedingung bei 0x8c03d720 ist ungelesen.
+  - Warnblinker über car+0x0c ist nicht gebaut.
+- **Vordermann-Korrektur zu (1604):** Die Lampen verbrauchen Würfe, dadurch verlief der Verkehr anders. In S36_BA zeigte die Diagnose dann „nur alt 54“: gleichspurige Vordermänner wurden abgelehnt, solange der eigene Wechsel > 60 Takte entfernt war.
+  - Nach (1603) Nachtrag 2 ist +0x50 fast immer 1. Damit greift im ROM der Fall 116/112, und gleiche Spur ist Kandidat. Die Aussage in Nachtrag 3, er wirke nur einen Takt, war zu schnell.
+  - Näherung: `|| o->lane == c->lane`. Danach „nur alt 0“.
+  - Flagge 116 und 112 genau lesen, das bleibt offen.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1: kleinster Abstand 718, Paarbilder < 150: 0, Lampenbilder 17926, Blinktakte 0 (Wechsel nur auf kurzen Straßen, q < 1, ohne Wurf).
+  - S36_BA: 600 / 0 / 17990 / **18 Blinktakte**. Zwei Läufe gleich.
+  - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+  - **Kein Sichtbild**; ob die Blinkerflächen im Port wirklich auf- und abblenden, ist noch nicht mit dem Auge geprüft.
+- (1606) Nachtrag, **Werteprobe** mit `HH_TRAFFIC_LAMP_TRACE=1` (Blinker und Bremse) bzw. `=2` (nur Blinker), S36_BA:
+  - Bremslicht bei Δv = −1: 0 → 127 → 254 → 255.
+  - Rechter Blinker (Zustand 1) ab Bild 2540: 0 → 127 → 254 → 255, rund 14 Takte gehalten, dann 170 → 85 → 0, wieder rund 14 Takte aus. Das ist ein Wechsel von etwa 0,93 s bei 30 Takten je Sekunde.
+  - Linker Blinker und Bremse blieben dabei 0. Regression 11/15/27: err=0.
+  - Ein Sichtbild fehlt weiterhin.
+- (1606) Nachtrag 2, **Flaggen 116/112 gelesen** (0x8c03d3f6..0x8c03d4a6, ungefiltert; A = Platz 88 eigenes Fahrzeug, B = Platz 84 anderes):
+  - **116** = B+0x80 ∈ [A+0x80, A+0x54] (seine Spur zwischen meiner Spur und meiner vorigen).
+  - **112** = A+0x80 ∈ [B+0x80, B+0x54].
+  - Da +0x54 außer im Wechseltakt gleich +0x80 ist, heißen beide „gleiche Spur“, jeweils mit eigenem bzw. seinem +0x50.
+  - Die Port-Ergänzung `o->lane == c->lane` ist damit bis auf die Annahme +0x50 = 1 exakt. Im ROM fehlt der Fall nur, wenn beide Fahrzeuge bis auf 10 an ihrem Lenkziel sind und ein Wechsel mit Zähler > 60 ansteht; das ist selten.
+  - Nur der Kommentar wurde geändert, das Verhalten ist dasselbe wie in (1606).
+- (1606) Nachtrag 3: **Startwerte belegt.** Das Einsetzen FUN_8c03a368 setzt `+0xf8 = 0` und `+0xfc = 1` (Ghidra `local_1c[0x3e]`/`[0x3f]`), wie im Port angenommen. Die Lampenfelder +0x100..+0x114 setzt es nicht; im ROM bleiben sie also vom vorigen Fahrzeug im Slot stehen, der Port nullt sie. Der Unterschied ist höchstens eine Rampe lang (≤ 3 Takte) sichtbar.
+
+## (1607) Verkehr: Kreuzungsblinker gebaut (0x8c03d6e2..0x8c03d764)
+
+- **ROM:** nur wenn das Fahrzeug nicht in der Kreuzung ist (+0x84 == 0).
+  - Restweg = Straße+0x58 − +0x74·Straße+0x58 − 300 (0x8c03d778), Bedingung < 1500 (0x8c03d77c).
+  - Straße+0x36 (Kategorienzahl) > 1.
+  - Dann **je Takt** ein frand. Ist er > +0x10 (Fahrerzufall): Kategorie 0 → +0xf8 = 2 (links), Kategorie 2 → 1 (rechts).
+- **Port:** im Taktschleifen-Teil von `lc_tick`, nach dem Spurwechselwurf (ROM-Reihenfolge 0x8c03b3.. vor 0x8c03d7..).
+  - `road_rem2d` = Restweg in der Ebene entlang der Punkte.
+  - `road_ncat` = Kategorien mit mindestens einer Spur, wie in `car_pick_lane`.
+  - `HH_TRAFFIC_JCT_BLINK=0` = aus. Die Abstandsspur zählt `Kreuzungswuerfe`.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1: 1167 Würfe, 83 Blinktakte, kleinster Abstand 691, Paarbilder < 150: 0.
+  - S36_BA: 2758 Würfe, 275 Blinktakte, 608 / 0. Zwei Läufe gleich.
+  - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- Die Würfe verschieben die gemeinsame Zufallsfolge, wie im ROM. Ob die Reihenfolge innerhalb eines Takts der ROM-Folge entspricht (Port: `lc_tick` im Fahrschritt, `speed_step` in `traffic_follow`), ist nicht geprüft.
+- Blinker aus: weiter die Näherung aus (1606). Die ROM-Löscher 0x8c03aeaa und 0x8c03b396 sind noch nicht gelesen.
+- (1607) Nachtrag, **Blinker-Löscher gelesen:**
+  - **0x8c03b396** sitzt direkt hinter dem Setzen von +0x60. Der q<1-Zweig springt über 0x8c03b340 hinein, also löschen beide Zweige +0xf8. Port: `c->blink = 0` in `lc_arm`. Damit erlischt der Kreuzungsblinker, sobald auf der neuen Straße der Spurwechsel angekündigt wird.
+  - **0x8c03aeaa:** car+0x0c ist ein Zähler für den Warnblinker; bei 0 wird +0xf8 = 0. Der Port hat keinen Warnblinker (Setzer von +0x0c unbekannt).
+  - Gemessen (3600 Bilder): S27_HQ_1 83 Blinktakte, unverändert. S36_BA 275 → 197. Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+
+## (1608) Befund: Warnblinker der Verkehrsfahrzeuge (0x8c03da88..0x8c03db0a), nicht gebaut
+
+- **Setzer von car+0x0c** (Ghidra FUN_8c03ae0a Z. 5267/5275, roh 0x8c03da88..0x8c03db0a):
+  - Bedingung: Abstand zum Hindernis (Platz 0x98) < 50,0 (0x8c03daec), Hindernis vorhanden (Platz 104 ≠ 0) und Tempoänderung im Takt (Platz 32) < −9,259 (0x8c03daf0), also eine Vollbremsung.
+  - Dann eigenes +0x0c = 15·(Takte/s) und, falls das Hindernis ein Fahrzeug ist (Platz 80 ≠ 0), dessen +0x0c = 10·(Takte/s). Takte/s = (DAT_8c149f5c ? 60 : 50)/2, also 15 s bzw. 10 s Warnblinker.
+  - Der Blinkertakt setzt bei +0x0c ≠ 0 den Zustand +0xf8 = 3 und zählt +0x0c herunter; bei 0 setzt er +0xf8 = 0 (0x8c03aeaa).
+- **Plätze der Hindernissuche:**
+  - 0x98 = Abstand.
+  - 104 = Hindernis vorhanden.
+  - 80 = Hindernis-Fahrzeug.
+  - Die Setzer sind 0x8c03cb64/cb7e (Hindernis ohne Fahrzeug, Platz 80 = 0; direkt danach wird der Halte-Datensatz 0x8c151ddc geprüft, (1598): auf cd1 tot), 0x8c03d290/d2ae und 0x8c03d5a4/d5ba (Vordermann-Fahrzeug) sowie 0x8c03d7e8/d80e (Platz 104 = 0).
+- **Port:** nicht gebaut. Fahrzeuge kommen sich nie näher als 150 (alle Messungen seit (1590)). `speed_step` ändert das Tempo nur um ±1 je Takt, eine Änderung < −9,26 tritt nie auf. Der Warnblinker wäre im Port also unerreichbar.
+- **Offen:** Wo das ROM +0x38 hart setzt (die Zuweisungen aus Platz 0x88 vor 0x8c03da80). Das wäre eine Notbremsung, die der Port vielleicht nicht hat. Erst lesen, dann prüfen, ob sie im Port fehlt.
+  - **Erledigt in (1611)/(1612)** (Vermerk 2026-12-14): 0x8c03d88c..0x8c03d8ca setzt bei Abstand < 50 hinter einem Wagen und Tempo > erlaubt Tempo, Ziel und +0x3c hart auf das erlaubte Tempo; `traffic.c` hat das (`s_emerg`). Daneben 0x8c03d8cc..0x8c03d932: Stillstandsflagge car+104 (Tempo < 1 → 0, Flagge 1; Ziel < 1 mit Flagge → Tempo 1, Flagge 0). Im Mittel ergibt das dasselbe Tempo wie der Port, deshalb nicht gebaut.
+
+## (1609) Befund: Vordermann-Zieltempo vollständig gelesen; Reisetempo +0x3c ist im ROM an Straße/Kategorie gebunden (Port: lebenslang fest), nicht gebaut
+
+- **Zieltempo Platz 0x90** (0x8c03d5e2..0x8c03d6d8), erst nach der Hindernissuche (Plätze 0x98 Abstand, 0x80 erlaubtes Tempo):
+  - +0x118 > 0 → Ziel 0 (Halten, auf cd1 tot, (1598)).
+  - car+0x0c ≠ 0 (Warnblinker, (1608)) → **Ziel 0**.
+  - Abstand == 1e10 → Ziel = +0x3c.
+  - Abstand < 250 und Tempo < 5 und Tempo < erlaubt → **Ziel 0** (nicht anrollen).
+  - Abstand > 3000 → +0x3c.
+  - Abstand > 200 → erlaubt + (Abstand + (−200))/2800·(+0x3c − erlaubt).
+  - Sonst erlaubt·0,5.
+- **Erlaubtes Tempo** Platz 0x80 = Tempo des Vordermanns·s36², s36 = 2D-Skalarprodukt der Vorwärtsachsen (FUN_8c09ae84 + FUN_8c0a7fae, 0x8c03d1f8..0x8c03d2a6), < 0 → 0. Der Port hat das in `car_box_gap` seit (1238); vor dem Behaupten einer Lücke gegreppt, alles in Ordnung.
+- **Notbremse** (0x8c03d880..0x8c03d8ca):
+  - Abstand < 50 und Platz 108 (Vordermann ist Fahrzeug) und Tempo > erlaubt → Tempo **und +0x3c** = erlaubt; danach läuft der normale Temposchritt (0x8c03d93c..) trotzdem.
+  - Tempo < 1 → 0 und car+0x68 = 1 (0x8c03d8f4..0x8c03d930).
+  - Port: `if (best < 50 && speed > vlead) { speed = vlead; continue; }` – ohne +0x3c, ohne Temposchritt. Wegen der Neusetzung unten wirkt die +0x3c-Absenkung im ROM nur bis zur nächsten Kreuzung.
+- **Neusetzungen von +0x3c:**
+  - 0x8c03c2f4..0x8c03c312: neue Straße ohne Kreuzung (+0x84 == 0) → Straße+0x2e·car+0x14 (wie beim Einsetzen).
+  - 0x8c03c5ae: Kreuzungseintritt → **Kategorietempo** `Straße[+0x4c + 4·Kategorie]`, auch nach car+0xb8.
+  - 0x8c03b0b4..0x8c03b0c2: in der Kreuzung **jeden Takt** +0x3c = +0xb8.
+- **Port:** `cruise` wird nur beim Einsetzen gesetzt (Z. 575/794) und nie wieder. Ein Fahrzeug behält sein Starttempo auf allen Straßen und in jeder Kreuzung; das Kategorietempo fehlt ganz.
+- **Bauplan:**
+  1. Lage von Straße+0x4c (3 Floats je Kategorie) im Port-Straßenkopf `g_roas.nodes[r].header` bestimmen. Der ROM-Satz ist nicht der Dateikopf; den Lader der ROAS lesen (FUN_8c039008?).
+  2. Am Kreuzungseintritt `cruise = Kategorietempo·rate`, am Kreuzungsende bzw. bei direktem Straßenwechsel `cruise = f2e(neu)·(1 + 0,5·rnd)·rate`.
+  3. Regel „Abstand < 250 und Tempo < 5 → Ziel 0“ ergänzen.
+  4. Die Notbremse ohne `continue` laufen lassen, also mit Temposchritt.
+  5. Jeder Punkt hinter einem eigenen Schalter; messen, ob die Paarbilder < 150 bei 0 bleiben.
+
+## (1610) Verkehr: Reisetempo je Straße und Kategorie (Kategorietempo in Kreuzungen), bisher lebenslang das Starttempo
+
+- **ROM, Kategorietempo:** Die Nachbearbeitung FUN_8c0c9316 (0x8c0c9368..0x8c0c93d8) setzt für jede Kategorie mit Zähler +51/+52/+53 ≠ 0: Straße+0x4c/+0x50/+0x54 = FUN_8c0c9164(Straße, Nachfolger +40/+42/+44). Die Nachfolger sind im Port-Kopf [3..8]. Danach Straße+0x58 = 0, später die Länge.
+- **FUN_8c0c9164(A, B)**, roh gelesen:
+  - u = A.P[n−2] − A.P[n−1], w = B.Q0 − B.Q1, beide in (x, z); FUN_8c0a8100 rechnet a −= b. Beide werden normiert (FUN_8c0a8094) und skalar multipliziert (FUN_8c0a7fae).
+  - Dann Kappung auf [−1, 1] (FUN_8c0c90e4) und x = π − acos (FUN_8c124170 = acos).
+  - x > π/2: (x − π/2)/(π/2)·(B+0x2e − 30) + 30.
+  - Sonst: 20·x/(π/2) + 10.
+  - Geradeaus ergibt also f_neu, rechtwinklig 30, Spitzkehre 10.
+- **ROM, Verwendung:** Kreuzungseintritt +0x3c = +0xb8 = Kategorietempo (0x8c03c5ae), in der Kreuzung jeden Takt +0x3c = +0xb8 (0x8c03b0b4). Auf der neuen Straße +0x3c = f_neu·+0x14 (0x8c03c2f4..0x8c03c312).
+- **Port:**
+  - Kreuzungseintritt (`traffic_tick`, Nachfolgerwahl): `cruise = cat_speed(alt, neu)·rate`.
+  - Kreuzungsende: `cruise = f2e(neu)·(1 + 0,5·rnd)·rate`.
+  - Schalter `HH_TRAFFIC_CRUISE=0` = alt. `HH_TRAFFIC_CRUISE_TRACE=1` druckt die ersten 12 Werte. Die Abstandsspur zählt `Reisetempo Eintritt / Ende`.
+- **Gemessen** (3600 Bilder):
+  - S36_BA: Kategorietempi 29,9–46,7 bei f_neu 50, statt Fahrertempo 56–82. Bisher fuhren die Fahrzeuge mit vollem Tempo durch die Kurven.
+  - S36_BA neu gegen alt: kleinster Abstand 788 gegen 608, langsame Fahrzeugbilder (< 100/s) 1572 gegen 3011, Paarbilder < 150: 0. 23 Eintritte und 14 Enden.
+  - S27_HQ_1: kleinster Abstand 686, 0 Paarbilder < 150, 11 Eintritte und 3 Enden.
+  - Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- Noch offen aus (1609): Regel „Abstand < 250 und Tempo < 5 → Ziel 0“, Notbremse mit Temposchritt und +0x3c-Absenkung.
+
+## (1611) Verkehr: Anrollsperre und Notbremse nach ROM (aus (1609))
+
+- **Anrollsperre** (0x8c03d630..0x8c03d66a): Abstand < 250 und Tempo < 5 (ROM-Einheiten je Takt) und Tempo < erlaubt ergibt Ziel 0. Ein stehendes Fahrzeug rollt nicht an, solange der Vordermann nah ist.
+- **Notbremse** (0x8c03d88c..0x8c03d8ca): Abstand < 50 und Tempo > erlaubt ergibt Tempo, Ziel **und +0x3c** = erlaubt. Danach folgt der normale Temposchritt; bisher sprang der Port mit `continue` darüber. Die +0x3c-Absenkung hält bis zur nächsten Kreuzung (1610).
+- Schalter `HH_TRAFFIC_STOPRULE=0` = alt. Die Abstandsspur zählt `Anrollsperre / Notbremse`.
+- **Gemessen** (3600 Bilder):
+
+  | Level | Anrollsperre | Notbremse | kleinster Abstand | langsame Bilder | Paarbilder < 150 |
+  |---|---|---|---|---|---|
+  | S27_HQ_1 | 88 | 0 | 699 | 3394 | 0 |
+  | S36_BA | 77 | 3 | 580 | 3048 (vorher 1572) | 0 |
+
+  Alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- **Korrektur zu (1608):** Die Notbremse feuert im Port (Box-Abstand < 50). Ein Tempoeinbruch > 9,26 je Takt ist damit möglich, und der Warnblinker ist **erreichbar**. Bauen.
+
+## (1612) Verkehr: Warnblinker gebaut (aus (1608), seit (1611) erreichbar)
+
+- **Auslöser** (0x8c03da88..0x8c03db0a): Abstand < 50, Hindernis vorhanden (Port: Vordermann `lead`) und Tempoänderung im Takt < −9,259 (ROM-Einheiten; Platz 32 = Tempo vor dem Takt, also einschließlich Notbremse). Dann eigenes `hazard` (car+0x0c) = 15·Takte/s und das des Vordermanns = 10·Takte/s.
+- **Wirkung:**
+  - Je Takt `hazard−−`; bei 0 Blinker 0 (0x8c03ae8c). Solange er läuft, Blinker = 3, beide Seiten (0x8c03db36).
+  - Ziel 0 (0x8c03d608). Die Prüfung steht im ROM vor allen anderen Zielregeln, daher auch im Ampelzweig.
+- Schalter `HH_TRAFFIC_HAZARD=0` = aus. Die Abstandsspur zählt `Warnblinker`, `HH_TRAFFIC_LAMP_TRACE=3` druckt nur Warnblinker.
+- **Gemessen**, S36_BA, 3600 Bilder:
+  - 1 Auslösung bei 3 Notbremsungen; zwei Läufe gleich.
+  - Fahrzeug 2 (Vordermann) und 1 blinken mit links und rechts gemeinsam (0 → 127 → 255) und halten an (Tempo 2,97 → 0,97 → 0).
+  - Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez.
+  - S27_HQ_1: 0 Auslösungen.
+  - Regression 11/15/27: err=0.
+- **Fehler unterwegs:** Zuerst kroch Fahrzeug 1 weiter, weil der Ampelzweig sein eigenes Ziel setzt und mit `continue` vorbeigeht. Korrigiert.
+
+## (1613) Verkehr: Blinker-Löscher +0x50 genau nach ROM (ersetzt die Näherung aus (1606))
+
+- **ROM** (0x8c03b76a..0x8c03b882, (1603) Nachtrag 2): +0x50 = 1, solange der 2D-Abstand zum versetzten Lenkziel > 10 ist. Fällt er auf ≤ 10 (und ist > 0), während +0x50 gesetzt ist, werden +0x50 **und** +0xf8 gelöscht.
+- **Port:** In `drive_step` wird der Abstand zum `lane_target(point+1)` geprüft; Feld `off50`. Die Näherung „beim Punktwechsel mit Querabweichung ≤ 10“ gilt nur noch mit `HH_TRAFFIC_OFF50=0`. Die Abstandsspur zählt `+0x50-Loeschungen`.
+- **Gemessen** (3600 Bilder):
+  - S27_HQ_1: 7 Löschungen, 85 Blinktakte.
+  - S36_BA: 25 Löschungen, 121 Blinktakte (Näherung: 145).
+  - Paarbilder < 150: 0, alle Fahrzeuge im fernen Trapez. Regression 11/15/27: err=0.
+- (1613) Nachtrag: Die Vordermann-Fälle 116/112 aus (1606) verlangen jetzt das echte +0x50 (`c->off50 || o->off50`), nicht mehr die Annahme +0x50 = 1. Gemessen in S27_HQ_1 und S36_BA bitgleich mit vorher (kleinster Abstand 699/580, „nur ROM 0 / nur alt 0“); der Unterschied wird hier nie sichtbar. Regression 11/15/27: err=0.
+
+## (1614) Verkehr live im Original gemessen (Flycast, gemeinsam); Kategorietempo gilt schon VOR der Kreuzung
+
+- **Mitleser** `.claude/work/flycast_walk/trafrec.py` (`--probe` oder `<sekunden> <datei>`): Fahrzeugsätze 0x8c20599c + 0x128·i, Anzahl *0x8c2070c0. Spalten: Straße +0x78, Zielpunkt +0x7c, Kategorie +0x40, Spur/Ziel/Zähler +0x80/+0x64/+0x60, Kreuzung +0x84, v +0x38, Reise +0x3c, Blinker +0xf8/+0xfc, Warn +0x0c, Lampen +0x104 (Byte 6, rechts)/+0x100 (Byte 7, links)/+0x108 (Bremse), Lage +0x18/+0x20.
+  - Aufzeichnung: `.claude/work/flycast_walk/verkehr_20261209.txt`, Bild 1372..2040, 10 Fahrzeuge.
+- **Bestätigt:**
+  - **Warnblinker** gibt es im Original: F2 mit Zustand 3, noch 34 Takte, beide Seiten 85, Bremse 255, v 0.
+  - **Abbiegeblinker:** Kategorie 2 → Zustand 1, Kategorie 0 → Zustand 2 (F5/F7/F9), wie (1607).
+  - **Spurwechselblinker:** Zähler < 90 und Spur < Ziel → 1, Spur > Ziel → 2 (F2, F3), wie (1606).
+  - **Bremslicht:** 255 bei stehenden und bremsenden, 0 bei fahrenden Fahrzeugen, wie (1606).
+  - **Kreuzungsende:** Reise = f·Fahrerfaktor (F2 40,59 → 72,97; F4 40,59 → 59,13), wie (1610).
+- **Abweichung gefunden und gebaut:** Das Kategorietempo gilt im Original **schon vor** der Kreuzung (F4 59,13 → 40,59 in Bild 1452, Eintritt erst 1500; F3 in Bild 1495, Eintritt 1548).
+  - ROM 0x8c03c3fe..0x8c03c5b0: 2D-Abstand zum Zielpunkt ≤ 2000 (0x8c03c448) und Zielpunkt = letzter Punkt der Straße → +0x3c = +0xb8 = Kategorietempo der Ausfahrt.
+  - Port: in `traffic_tick` bei `point + 1 == n − 1` und Abstand zum letzten Punkt ≤ 2000. Schalter `HH_TRAFFIC_CRUISE_EARLY=0` = erst am Eintritt (1610). Die Abstandsspur zählt `Reisetempo vorab`.
+  - Gemessen, S36_BA: kleinster Abstand 732 (vorher 580), langsame Bilder 2910 (vorher 3048), Paarbilder < 150: 0. S27_HQ_1: 707 / 2600 / 0. Regression 11/15/27: err=0.
+- **Noch offen aus der Aufzeichnung:** F1, F5 und F6 haben konstant v 36,0 und würfeln etwa alle 7 Bilder Straße, Kategorie, Spur und Reise neu (Straßen 14/53). Vermutlich Plätze im Einsetzring, die keinen Ort finden. Mit dem Port-Ring (1590)–(1595) vergleichen.
+
+## (1615) Kategorietempo exakt bestätigt: Port gleich Original in S36_FA (live, gemeinsam)
+
+- **Ort im Original** aus dem RAM gelesen: geladen war `AHFDATA\S36_FA.AHF` (0x8c2dfbd0); im Port ist das `--ahf-index 62`.
+- **Zweite Aufzeichnung** an einer Kreuzung: `.claude/work/flycast_walk/verkehr_20261209_kreuzung.txt`, Bild 6693..11143, 46 Kreuzungseintritte.
+  - Das Kategorietempo ist je Abzweig ein fester Wert. Das Reisetempo springt vor dem Eintritt darauf, und die Fahrzeuge fahren mit etwa diesem Tempo ein. Das bestätigt (1614).
+  - Neuer Diagnoseschalter `HH_TRAFFIC_CATSPEED=1` druckt die Port-Werte aller Abzweige.
+
+  | Abzweig | Kategorie | Original | Port |
+  |---|---|---|---|
+  | S54 → S59 | 0 | 29,99 | 29,99 |
+  | S54 → S62 | 2 | 39,41 | 39,41 |
+  | S58 → S53 | 2 | 30,03 | 30,03 |
+  | S58 → S62 | 1 | 40,59 | 40,59 |
+  | S62 → S14 | 1 | 44,90 | 44,90 |
+  | S62 → S65 | 2 | 25,81 | 25,81 |
+
+- **Blinkerseite mit dem Auge bestätigt** (der Nutzer stand an der Kreuzung): Zustand 1 = rechts abbiegen (Kategorie 2), Zustand 2 = links (Kategorie 0).
+  - Aufzeichnung: 7 von 7 Linksabbiegern blinkten, 9 von 10 Rechtsabbiegern (einer ohne Blinker: Wurf ≤ Fahrerzufall, wie im ROM), 0 von 4 Geradeausfahrern.
+  - Der Nutzer zählte zwischendurch 2 Rechts- und 4 Linksabbieger.
+- **Bremslicht:** an bei 67 % der stehenden Zeilen (der Rest: Modelle ohne 9/11 Teilobjekte) und bei 6,6 % der Zeilen mit v > 30 (die bremsenden).
+- **Offen:** Einsetzring. F0, F2, F8 und F9 standen zeitweise auf v = 36,0 und sprangen zwischen den Straßen 14/53/54/58/59/62, also suchende Plätze. Mit dem Port-Ring vergleichen. Kein Warnblinker in dieser Aufzeichnung.
+- Regression 11/15/27: err=0.
+
+## (1616) Verkehr: Fahrzeuge sprangen unter Brücken auf die Fahrbahndecke; jetzt ROM-Bodenwahl FUN_8c078758
+
+- **Gesehen:** Der Nutzer im Port in S36_FA (Index 62): Fahrzeuge unter der Brücke springen nach oben auf die Brücke (Bildschirmfoto, Räder ragen durch die Decke).
+- **Ursache:** `car_set_height` schoss ein Segment ab Straßenhöhe + 300 nach unten und nahm den ersten Treffer. Eine Brückendecke 100..300 über der Straße gewann.
+- **ROM, roh gelesen:** FUN_8c078758 (0x8c078bd4..0x8c078d86, Schwelle 100,0 bei 0x8c078c2c) wählt unter allen Böden unter (x, z):
+  1. den höchsten innerhalb ±100 um die Straßenhöhe,
+  2. sonst den höchsten darunter,
+  3. sonst den niedrigsten.
+  Den Nachbau gab es schon: `asb_ground_height_dc` aus (957)/(1282). Der Verkehr nutzt ihn jetzt; `HH_TRAFFIC_GROUND_DC=0` = altes Segment.
+- **Gemessen, S36_FA:** `HH_TRAFFIC_GROUND_CMP=1` vergleicht beide Wege. Bei 4163 von 100 000 Abfragen lagen sie mehr als 50 auseinander. Beispiel (19226, −49341), Straße y 45: ROM −212, Segment 158 (Brücke).
+- **Live im Original gegengelesen** (Lage y = +0x1c): Fahrzeuge auf Straße 54 stehen bei y ≈ −168 = −212 + Fahrwerkshöhe. Bestätigt.
+- Paarbilder < 150: 0. Regression 11/15/27: err=0.
+- **Vom Nutzer gemeldet, offen:**
+  - (a) Jack fährt durch Fahrzeuge hindurch, keine Kollision. Prüfen, ob das ROM Held gegen Verkehr prüft.
+  - (b) Straßenschilder ohne Stange, hängen in der Luft.
+
+## (1617) Motorrad prallt an Verkehrsautos ab (FUN_8c0406c8: Nachbarhüllen vor `_col`)
+
+- **Gemeldet:** Im Port fährt man durch Autos hindurch; im Original nicht (Nutzer in Flycast bestätigt).
+- **ROM, Aufrufstelle 0x8c04d870:** Erst `FUN_8c0406c8(Fahrzeug)`, dann `FUN_8c044df4(_col, Fahrzeug)`. Der Port hatte nur den zweiten Teil.
+  - `FUN_8c040820`: Nachbarn sind Objekte mit Byte 0 = 3, Byte 3 ≠ 0 und Typ+0x30 (Hüllenzahl) ≠ 0, ohne sich selbst, Motorrad und Held. Bedingung: Abstand < Summe der Radien.
+  - `FUN_8c0406c8`: Die Bewegung wird in |Weg|/50 + 1 Teilschritte zerlegt (50,0 bei 0x8c040770). Jeder Teilschritt wird gegen jeden Nachbarn geprüft; Abbruch beim ersten Treffer.
+  - `FUN_8c0408ec`: je Hülle die Dreiecke in Weltlage als 0x14-Sätze.
+  - `FUN_8c041860`: Umriss (`FUN_8c040638`, nur das gesteuerte Fahrzeug hat einen), kreuzende Sätze (`FUN_8c03e308`), Löser `FUN_8c041114`, Lage setzen. Das Motorrad (Zustand 6) bekommt bei einer Korrektur > 0,1 (0,01² bei 0x8c041a4c) das Wandurteil `FUN_8c041a5c`.
+- **Port:** `bike_cars_sweep`/`bike_car_hit` in bike.c aus den vorhandenen Bausteinen (act_vehicle.c), vor `bike_col_sweep`. Das Urteil läuft über denselben Weg wie an Wänden. Schalter `HH_BIKE_CARS=0` = aus.
+  - **Falle:** Verkehrsobjekte tragen nur VISIBLE (0x2), nicht ACTIVE. Ein Filter auf ACTIVE fand keine Nachbarn. Das ROM prüft nur Byte 3.
+  - **Annäherungen:**
+    - `FUN_8c04101e` (Vorprüfung per Ebenenschnitt) ist durch „irgendein kreuzender Satz“ ersetzt.
+    - Die Normalen sind vom Hüllenmittelpunkt weg gedreht.
+    - Das Urteil nimmt die eigene Geschwindigkeit; das ROM gibt die des anderen (pos − prev) als Stoß mit.
+- **Gemessen:** `HH_BIKE_TEST=11` (neu) setzt das Motorrad 800 vor Verkehrsauto 0 und gibt Vollgas.
+  - Mit Kollision: Das Auto schiebt das Motorrad zurück (z −67056 → −67155), Urteil Faktor 0,85.
+  - Mit `HH_BIKE_CARS=0`: Das Motorrad fährt durch und trifft erst mit 204 km/h eine Wand.
+- Diagnose: `HH_BIKE_COL_TRACE=1` druckt Kontakte, `=2` die Nachbarzählung. Regression 11/15/27: err=0.
+- **Offen:**
+  - ~~Held zu Fuß gegen Verkehrsautos~~ -- erledigt, siehe (1627).
+  - Reagiert das Auto im ROM auf das Motorrad (Vordermann)?
+  - Unsichtbares geparktes Auto mit Kollision (Nutzerbild, Parkplatz S36_FA).
+
+## (1618) Schilderstangen und Laternenmasten wieder sichtbar: Billboards (2DOB) ohne Rückseitenentfernung
+
+- **Gemeldet:** Straßenschilder ohne Stange, sie hängen in der Luft (Bildschirmfoto „San Carlo Street“, S36_FA).
+- **Befund:**
+  - Die Tafeln (`A0x_Signs…`) sind Vierecke mit 4 Ecken. Die Stange ist ein eigenes 2DOB-Billboard direkt darunter, z. B. `A05_Signs30`: 6 breit, 244 hoch, Flagge 0x17. Laternenmasten wie in (372).
+  - Neuer Schalter `HH_OBJ_FIND=<Namensteil>` listet Objekte mit Lage, Ausdehnung und Kugel.
+  - `HH_BB_OFF=1` (Flagge beim Laden weglassen) machte die Stangen sichtbar.
+  - Lage und Matrix stimmen (`HH_BB_TRACE=<Name>` druckt Modelview und Weltecken).
+- **Ursache:** die Wickelregel (708) `aob_cull_for_matrix`. Unter der Kamerabasis-Matrix zeigt jedes Billboard der Kamera seine weggeschnittene Seite. Die Spiegelkorrektur (1169) dreht Wicklung UND Cull-Seite (über die Determinante) gemeinsam um; deshalb änderte `HH_BB_MIRROR_OLD` nichts.
+- **ROM:** FUN_8c0c3fa4 hat für `satz+1 == 1` einen eigenen Bildschirmzweig. Er projiziert den Mittelpunkt mit F = *0x8c23fcb0 (dazu 0x8c23fcb8..fcec, Bildmitte/Maßstab) und legt das Viereck in die Bildebene; die Wickelregel gilt dort nicht.
+  - Damit ist (372)/(373) beantwortet: Das ROM dreht weder kugelförmig noch zylindrisch, es zeichnet bildschirmparallel. Das entspricht der Kugeldrehung des Ports ohne Kameraneigung um die Blickachse.
+- **Gebaut:** obj_render setzt `g_aob_billboard_nocull` um Billboards herum; `aob_cull_for_matrix` gibt dann 0 zurück. Schalter `HH_BB_CULL_OLD=1` = alt.
+- **Gemessen:**
+  - `HH_BIKE_TEST=5:4437:4344:3.14` mit neuem `HH_BIKE_HOLD=1` (kein Gas), Bild 3000: Laternenmast und Schilderpfosten sichtbar, vorher schwebende Köpfe.
+  - refshots alt (`HH_BB_CULL_OLD=1`) gegen neu: 10/11 pixelgleich, nur c1 (Lizenzprüfung) geändert, dort stehen jetzt die Masten.
+  - Regression 11/15/27: err=0.
+- **Offen:** Durchsichtige Billboards (Bäume, Palmen, Leuchten) laufen durch einen anderen Durchgang. Nicht geprüft, ob dort dieselbe Regel greift.
+  - **Geklärt (Vermerk 2026-12-14, Codelesung):** Es gibt keinen eigenen Objektdurchgang. `obj->draw_type` ist immer OPAQUE (einzige Zuweisung object.c:86). Durchscheinende Flächen wählt `aob_render_with_matrix` je Fläche (TRANS0/PUNCHTHROUGH) und setzt danach seit (1652) die Keulung des Kontexts auf `cull_m` = `aob_cull_for_matrix(m)`, also 0, solange `g_aob_billboard_nocull` steht. Durchscheinende Billboard-Flächen sind damit genauso ungekeult. Das ROM legt das Viereck für 2DOB ohnehin bildschirmparallel (FUN_8c0c3fa4, Zweig satz+1 == 1).
+
+## (1619) Geparkte Autos: INOB = Instanz per Registerindex; INMA/INOB-Matrizen waren transponiert
+
+- **Gemeldet:**
+  - Ein unsichtbares Auto mit Kollision.
+  - Ein dunkler, durchscheinender Autokasten (Nutzerbild, Parkplatz unter der Brücke in S36_FA, Motorrad bei (23438, −359, −46908)).
+  - „Einige geparkte Autos sehen falsch aus“.
+- **Teil 1, INOB:** FUN_8c0bade4 Fall 1 liest nur eine u16. Diese u16 ist der **Registerindex der Vorlage derselben Stufe**.
+  - Beispiele: `LOD1_car_audi03` → `LOD1_car_audi04`, `LOD2_…` → `LOD2_…`, `LODdummy_…` → `LODdummy_…`. Gemessen mit `HH_INOB_REF_TRACE=<Namensteil>`, das reg[v−1]/reg[v]/reg[v+1] druckt.
+  - Bisher suchte der Port `OBJECT\<Name>.AOB` (gibt es nie): 2091 Objekte in FACTORYAREA ohne Modell.
+  - Jetzt teilt die Instanz das Modell der Vorlage (`model_shared`), Ketten werden verfolgt: **2091/2091 aufgelöst**. Schalter `HH_INOB_REF=0` = aus.
+  - Damit ist die Notiz „fehlende Fahrzeuge = fehlende Daten“ (project_lod_object_resolution) widerlegt.
+- **Teil 2, Matrix:** Die MATR der INMA/INOB-Objekte ist zeilenweise zu lesen (v × M).
+  - Der Port las sie spaltenweise. Bei Achsvertauschungen (Audi-Vorlage: Maßstab 2,14, Z-oben → Y-oben) standen die Autos auf der Nase; Laternen verloren ihre Ausleger.
+  - Jetzt wird der Drehteil beim Laden transponiert (`asw_matr_fix`, beide Stellen). Schalter `HH_MATR_T=0` = alt.
+  - Belege, headless (`HH_BIKE_TEST=5:…` + `HH_BIKE_HOLD`):
+    - blaue Autos liegen flach;
+    - Laternen haben Ausleger;
+    - refshots gegen den Stand vor (1619): 10/11 pixelgleich, c1 zeigt Ausleger und einen Baum.
+- Neue Diagnose: `HH_OBJ_FIND` druckt bei Weltmatrix-Objekten auch MATR und Tag. Regression 11/15/27: err=0.
+- **Kosten:** In der Parkplatzansicht steigen die Zeichenaufrufe von ≈1700 auf ≈4400 (headless 103 → ≈50 B/s).
+- **Offen:**
+  - Der dunkle, durchscheinende Kasten ist `car_Dodgevan` (gewöhnliches Modell, Flagge 0x7, nicht das Schattenvolumen: `HH_SHADOW_OFF` ändert nichts). Warum durchscheinend?
+  - Bei einigen Autos hängen Räder/Teile schief.
+  - Abgleich mit Flycast-Bildern derselben Stelle.
+
+## (1620) Geparkter Van war ein dunkler Geisterkasten: Texturcache gab für Zusatzarchiv-Treffer die falsche Textur
+
+- **Gemeldet:** Der Kasten aus (1619) ist `car_Dodgevan` (S36_FA, 22058/−46766). Im Original (Flycast-Bilder vom 2026-12-09 in `original_screenshots/`) ist er ein weißer, deckender Van.
+- **Messung:** Alle 5 Flächen (carshadow, 3× dodge_Ram, wheel_texture) trugen dieselbe vram 008e0000 = CARSHADOW.PVR (`HH_OBJ_FIND=<Name> HH_OBJ_FIND_SURF=1` druckt jetzt vram/hat_alpha je Fläche).
+- **Ursache:** `dodge_Ram.PVR` liegt im Zusatzarchiv.
+  - `game_ahf_find_entry()` merkt sich den Treffer dort (`g_ahf_last_hit_supp`), `game_ahf_entry_size()`/`_data()` folgen dem.
+  - `game_ahf_entry_path(-1)` aber nicht: Es gab den alten Index des Hauptarchivs zurück, also den Pfad der zuletzt dort geladenen Textur (carshadow, Fläche 0).
+  - Der Texturcache in `kmyTextureLoadFromAhf` schlüsselt nach diesem Pfad und gab deren Handle heraus.
+  - Gemessen mit `HH_TEX_BIND_TRACE=dodge_Ram`: vorher 48× carshadow + je 1× steelbeam/tank/forestwall, nach dem Fix 101/101 DODGE_RAM.
+- **Fix:** `game_ahf_entry_path(-1)` folgt dem Archiv des letzten Treffers (Zusatz/resident). Einziger Verbraucher ist der Texturcache. Schalter `HH_AHF_PATH_FIX=0` = alt.
+- **Ergebnis:** Van weiß und deckend; die bisher blau/falsch gefärbten Autos tragen ihre Lacktexturen.
+- **Prüfung:** refshots 11/11 pixelgleich zu (1619) (betrifft nur Level mit Zusatzarchiv-Texturen); Regression 11/15/27 err=0.
+- **Offen:** Räder einzelner Autos sitzen schief bzw. stehen über (Abgleich mit dem Flycast-Bild des goldenen Acura).
+
+## (1621) Motorrad hing an unsichtbaren Verkehrsautos: Kollision nur noch gegen GEZEICHNETE Autos
+
+- **Gemeldet:**
+  - Das Fahrverhalten ist nicht optimal, man „hängt im Nichts“.
+  - Port-Fahrt aufgezeichnet (`HH_BIKE_REC`, 71 s, S36_FA): sieben Stopps in EINEM Bild (184→0, 130→1, 147→1 km/h …), auf gerader, ebener Straße ohne Lenkeinschlag.
+  - Dieselbe Strecke headless ohne Verkehrskontakt: kein Stopp. Also keine Wand.
+- **Ursache:** `traffic.c` parkt verschwundene und typgetauschte Autos (1595), indem es nur `OBJ_FLAG_ACTIVE` löscht; VISIBLE bleibt.
+  - `obj_render` zeichnet nur ACTIVE.
+  - `bike_car_hit` (1617) prüfte nur VISIBLE.
+  - Gemessen (`HH_BIKE_COL_TRACE=2`, Zeile „Szene:“): **90 ungezeichnete Hüllenobjekte gegen 34 gezeichnete**, auf Straßen verteilt, z. B. ein Volvo bei (25894, −18280), etwa 150 neben dem Stopp der Fahrt bei (26046, −18374).
+- **Fix:** Der Nachbarfilter verlangt zusätzlich ACTIVE. Schalter `HH_BIKE_CARS_ACTIVE=0` = alt. Echte Autos treffen weiterhin (Testmodus 11, Flaggen 0x3).
+- **Diagnose:**
+  - Trefferzeile mit Name, Lage, Hüllmitte, Flaggen, Zeichenmodus.
+  - Einmalig Modell- gegen Hüllenausdehnung (deckungsgleich).
+  - Liste der Geister.
+  - `HH_BIKE_TEST_FRAME` (Bild für Test 11/12), `HH_BIKE_TEST_SIDE`.
+  - Neuer Testmodus 12: vor den ersten Geist.
+  - Weitere Diagnoseschalter: `HH_ENV_OFF=1` (Spiegelungsschicht aus), `HH_TEX_BIND_TRACE`.
+- **Achtung:** In den Testmodi 11/12 folgen Kamera und Darstellung dem Versetzen NICHT; Bilder daraus zeigen die alte Stelle. Nur die Zahlen gelten.
+- Regression 11/15/27 err=0.
+- **Offen:**
+  - Gefühlstest durch den Nutzer.
+  - Jacks Kurvenlage: Er lehnt sich falsch, im Original legt sich der Fahrer in die Kurve. Abgleich mit Flycast-Aufzeichnung (links/rechts angesagt) steht aus.
+  - Auspuff (`Pipe`, Knoten 18, ENVM): auch ohne Spiegelung schräg nach außen, im Original zeigt er nach hinten.
+
+## (1622) Motorrad-Kurvenlage: Original- und Port-Fahrt aufgezeichnet, Physik-Vorzeichen stimmen, Fehler liegt in der Fahrerpose (OFFEN)
+
+- **Aufzeichnungen:**
+  - Original: `.claude/work/flycast_walk/bike_kurven_20261209.txt` (Flycast, 227 s, S36_FA).
+  - Port: Fahrt des Nutzers vom selben Tag (`HH_BIKE_REC`).
+- **Vorzeichen:** In beiden zeigen Lenkung (+0x24), Neigung (+0x2c) und Rolle (+0x118) in über 95 % der Kurvenproben in Drehrichtung. Die Physik-Vorzeichen stimmen also.
+- **Größe:** Rolle pro Drehrate liegt im Port etwa beim Doppelten.
+
+  | km/h | Original | Port |
+  |---|---|---|
+  | 80–140 | 0,23 | 0,46 |
+  | 140+ | 0,09 | 0,84 |
+
+  Möglicher Ansatzpunkt; Auswerteskript im Scratchpad: kurven.py.
+- **Bild headless** (`HH_BIKE_TEST=5:21500:-18522:1.57:1`, `HH_BIKE_STEER_AT=540:60:±1`, Bild 2285 bei 133 km/h):
+  - Bei +1 hängt Jack tief seitlich herunter.
+  - Bei −1 schwebt er über dem Sitz, das Bein hochgezogen.
+- **Original** (Video `docs/2026-11-30 08-44-21.mp4`, 7,5/18,5/28 s): Oberkörper in die Kurve, äußeres Knie heraus, Becken bleibt auf dem Sitz.
+- **Gebaut, Vorgabe AUS:**
+  - `HH_BIKE_SEAT_FOLLOW=1`: Der Fahrer folgt der Matrix des Sitzknotens (Platz 1), wie (1421) es für den DC beschreibt.
+  - Wurzel = C × (Knotenkette × aktuelle Motorradmatrix nach der Skinned-Wurzelformel).
+  - C wird nach 60 Ruhebildern festgehalten.
+  - Gemessen ändert das die Kurven- und Wheelie-Bilder kaum. Der Fehler sitzt also in der Posenmischung (`bike_rider_bone`, L/K/V, Plätze 15–22), nicht in der Lage des Fahrers.
+- **Fallen dabei:**
+  - `obj_local_to_world` ist die Konvention des nicht-skinned Wegs, gegen die Knotenkette transponiert: Bei Gier 1,78 stand Jack quer.
+  - Die Knoten-`world_matrix` des Motorrads ist ein Bild alt.
+- **Diagnose:** `HH_BIKE_SEAT_TRACE=1` druckt Sitz gegen Becken, Lage und Drehung beider Objekte. Die Zeile „Sitz“ zeigt die Matrix des Vorbilds. `STEER_AT` meldet die Zuordnung Motorradbild → Spielbild.
+- **Nächster Schritt:**
+  - Posenmischung gegen ROM 0x8c0f853a..0x8c0f8900 roh gegenlesen: Gewicht und Vorzeichen von K, welche Clips links/rechts.
+  - Rollgröße (Faktor 2) gegen ROM prüfen. **Erledigt (1624): kein Faktor 2, Messartefakt.**
+- Regression 11/15/27: err=0.
+
+## (1623) Motorrad-Schräglage: Rolle wirkte um die WELT-z-Achse; jetzt um die eigene Längsachse
+
+- **Gemeldet:** „Jack neigt sich immer noch falsch bei Links- bzw. Rechtskurven.“
+- **Diagnose:**
+  - Feste Posengewichte (`HH_BIKE_POSE_FORCE="L:K:V"`): K = +1 neigt Jack nach rechts, die Posen sind richtig herum.
+  - ROM 0x8c0f3e70..0x8c0f3f12: K = min(1, v/(vmax − c)) · 0x154, Vorzeichen von satz+0x24; L = satz+0x2c / *0x8c2e1558.
+  - ROM 0x8c0f8390..0x8c0f8480: L < 0 → TurnLeft (2/11), K < 0 → LeanLeft (8, 5/6, 17, 14/15). Identisch zum Port.
+  - Fehler: Die Wurzelmatrix (`obj_update`, Skinned-Weg) ist v × Rx × Ry × Rz. Die Rolle wirkt **zuletzt um die Welt-z-Achse**.
+    - Kurs ≈ 0: richtige Schräglage.
+    - Kurs ≈ π: spiegelverkehrt.
+    - Fahrt entlang ±x: Die Rolle wird zum Nicken. Bildbeleg: S36_FA Kurs 1,57, Rechtskurve, Unterseite des Motorrads sichtbar, Jack hängt nach außen.
+  - Das erklärt das Hin und Her von (1424) und (1436): verschiedene Fahrtrichtungen.
+- **Fix:** Für Motorrad und Fahrer v × Rz × Rx × Ry, also Rollen um die eigene Längsachse, dann Nicken, dann Gieren. Schalter `HH_BIKE_ROLL_LOCAL=0` = alt.
+- **Ergebnis:**
+  - Rechtskurve: Motorrad nach rechts, Oberkörper nach innen, äußeres Knie heraus. Linkskurve spiegelbildlich.
+  - Deckt sich mit dem Originalvideo (`docs/2026-11-30 08-44-21.mp4`, 7,5/18,5/28 s).
+  - Bild (lokal, nicht im Repo): `docs/bike_rolle_lokal_1623.png` (Original 7,5 s | Port rechts | Port links).
+- Regression 11/15/27: err=0.
+- **Offen:**
+  - ~~Rollgröße ≈ 2× Original (1622)~~ -- widerlegt in (1624).
+  - (1622) Sitzfolge prüfen, ob sie jetzt etwas bringt (bisher aus).
+
+## (1624) Schräglage-Größe: kein Faktor 2 -- Messartefakt aus (1622); ROM-Kette der Rolle gelesen
+
+- **ROM (Fahrertakt):**
+  - 0x8c0f3916..0x8c0f3928: Stapel 0x130 (Höchstrolle) = G(0x8c2e1564) · (1 − s^N), N = *0x8c151fe4. Port: 0,5236 · (1 − s³).
+  - 0x8c0f39da: Stapel 0x124 = 0x130 / 0x12c (Höchstrolle / Lenkanschlag).
+  - 0x8c0f6760: Stapel 0x148 = 0x124 · satz+0x24 (Lenkwinkel) = Rollziel.
+  - 0x8c0f6940..0x8c0f6964: Zusatz += satz+0xc4 · (…) -- satz+0xc4 ist 0 (siehe (1390)), wirkt nicht.
+  - 0x8c0f7e70..0x8c0f7e8a: satz+0x118 = satz+0x124 + 0,2 · (Ziel − satz+0x124).
+  - 0x8c0f7ed0..0x8c0f7ee4: FUN_8c123e20 kopiert 12 Bytes satz+0x110 → satz+0x11c. satz+0x124 ist also die Rolle des Vorbilds; der Port-Glätter `roll += 0.2·(ziel − roll)` ist richtig.
+  - 0x8c0f7e9a: FUN_8c09aa16(obj+8, satz+0x110) baut aus (0x110, 0x114, 0x118) die Objektmatrix.
+- **Messung** (Original `bike_kurven_20261209.txt` gegen Port `fahrt_port.txt`, Median je Tempoband, nur Proben mit |Lenkwinkel| > 0,03):
+  - Rolle/Lenkwinkel: 0,95/1,17 (50–80), 2,14/2,63 (80–110), 3,95/3,82 (110–140), 7,72/7,93 (140–180).
+  - Drehrate/Lenkwinkel: 8,1/8,4, 10,0/10,3, 11,5/12,5, 13,3/15,2 1/s.
+  - Ergebnis: Port und Original stimmen auf ~10 % überein.
+- Der „Faktor 2“ aus (1622) kam aus der Auswahl |Drehrate| > 0,4: Sie erfasste in beiden Fahrten verschieden große Lenkausschläge, und die Rolle hinkt der Lenkung nach.
+- Kein Code geändert.
+
+## (1625) Motorrad-Auspuff: man sah die INNENSEITE der Röhre -- Spiegelung in der Knotenkette der Datei zählt nicht für die Kappung
+
+- **Gemeldet:** „der Auspuff des Bikes sieht komisch aus“ -- im Port lag er quer nach außen, im Original zeigt die Endkappe zur Kamera.
+- **Diagnose:**
+  - Der ROM-Fahrertakt fasst den Auspuff nicht an (FUN_8c09a69c-Aufrufe nur für Räder/Lenker/Schwinge). Bild unabhängig von der Fahrtrichtung (Kurs 0/0,78/3,14).
+  - BikeJack Pipe (Platz 18, Knoten 19) und Windshield (Platz 19, Knoten 20) haben eine Dateimatrix mit det −1 (Spiegelung in z).
+  - object.c (708) wählt bei det(Weltmatrix) < 0 Kappmodus 1. Für die Pipe zeigte das die Rückseiten: Innenseite der Röhre, die wie eine nach außen kippende Röhre wirkt.
+  - `HH_STRIPCULL=0` und `=2` zeigen die Außenseite mit Endkappe und Auslassloch nach hinten -- wie im Original (`original_screenshots/Flycast-2026-12-09 11-32-23.png`).
+  - Schluss: Der Exporter hat die Spiegelung der Knotenkette schon in den Umlaufsinn der Strips eingerechnet.
+- **Fix** (Skinned-Weg, object.c): det(Welt) mit dem Vorzeichen der Knotenkette (Produkt der det der local_matrix bis zur Wurzel) multiplizieren -- es zählt nur die Händigkeit der Objektlage. Schalter `HH_CULL_NODE_MIRROR=1` = alt.
+- Referenzbilder (`tools/refshots.py`, alt = `HH_CULL_NODE_MIRROR=1`): 9 von 11 pixelgleich; c1 und tunnel ändern sich nur am Auspuff (Außenseite mit Endkappe statt Innenseite).
+- Regression 11/15/27: err=0.
+
+## (1626) Geparkte Autos mit „schiefen, übergroßen Rädern“: gespiegelte MATR -- man sah das Wageninnere
+
+- **Gemeldet** (1619)/(1620): Räder einzelner Autos sitzen schief bzw. stehen über.
+- **Gesehen:** S36_FA, `HH_BIKE_TEST=5:22650:-46747:1.57:1` + `HH_BIKE_HOLD=1`, Bild 2300: der weiße `LOD1_car_audi` (22413/−46689) mit riesigen Rädern unter der Karosserie und herunterklappender Stoßstange.
+- **Ausgeschlossen:**
+  - LOD-Überlagerung: LOD2/3 ohne VISIBLE testweise ausgelassen, Bild unverändert. ~~Nebenbefund: Die Zeichenschleife prüft OBJ_FLAG_VISIBLE nicht.~~ Falsch -- `obj_render` prüft VISIBLE in der ersten Zeile; die Schleife selbst braucht es nicht (berichtigt in (1630)).
+  - Teilknoten: Das INMA-Modell hat 0 Knoten. Die Räder (Flächen 2/3, z −40..−2) liegen innerhalb der Karosserie (x −140..81, y ±47).
+- **Ursache:** Die Audi-MATR sind gespiegelt -- Vorlage `LOD1_car_audi04` (INMA) det −9,13, Instanzen und andere INMA det −9,1..−11,5; LOD2 desselben Autos nicht.
+  - `aob_cull_for_matrix` (708) schaltet bei det < 0 auf Modus 1. Gezeigt wurden die Rückseiten: Innenseiten der fernen Räder und der Stoßstange.
+  - `HH_STRIPCULL=0` und `=2` zeigen den richtigen Wagen (wie im Flycast-Bild `original_screenshots/Flycast-2026-12-09 11-32-43.png`).
+- Die Spiegelregel aus (708) war an Knochenmatrizen des Skinned-Wegs (S05_LAB) gewonnen und für Weltmatrix-Requisiten nie geprüft.
+- **Fix:** `obj_render` setzt für OBJ_FLAG_USE_WORLD_MATRIX-Objekte `g_aob_cull_ignore_mirror`; `aob_cull_for_matrix` liefert dann Modus 2. Schalter `HH_WM_CULL_MIRROR=1` = alt.
+- **Prüfung:** refshots alt/neu 11/11 pixelgleich (keine gespiegelten Requisiten in den Referenzszenen); Regression 11/15/27 err=0.
+- **Nachprüfung:** `HH_MIRROR_CENSUS=1` in S36_FA: 14 gespiegelte INMA (Acura LOD2/3, Audi, `truck_yellow_12`, Mautpfosten, Büsche). `truck_yellow_12` (6593/−10390, Bild von 7500/−11000 Kurs 1,57): alt offener Auflieger (Innenseite), neu geschlossen.
+- **Offen:** das gespiegelte „NO PARKING“ aus (657) in seinem Level im Bild nachprüfen.
+
+## (1627) Held zu Fuß gegen Verkehrsautos: geht bereits -- kein Code geändert
+
+- **Offener Punkt aus (1617):** `hero_body.c` (`dyn_hull_hit_mask`, `sw_hull_polys`) verlangt ACTIVE + VISIBLE; damals trugen Verkehrsautos nur VISIBLE.
+- **Seit (1621)** sind gezeichnete Verkehrsautos ACTIVE + VISIBLE (Flaggen 0x3); geparkte/getauschte nicht -- genau die Menge, gegen die auch das Motorrad prüft.
+- **Gemessen** (Probe, wieder entfernt; S36_FA, `HH_BIKE_TEST=11`): Hülle 0 des `Cars\Volvo.AOB` trägt die Flaggen 0x307, also das Heldenbit 0x100 und das Gegnerbit 0x200. Ein Heldenstrahl (`hero_dyn_hull_hit`) quer und längs durch das fahrende Auto trifft: t 0,369 / 0,391, in drei Bildern gleich.
+- **Nicht geprüft:** Verhalten in einem Level, in dem Jack zu Fuß neben Verkehr läuft (Ausweichen, Schaden durch Anfahren).
+
+## (1628) Verkehrsautos wurden ein Bild zu spät gezeichnet: unsichtbarer Klotz vor dem Auto
+
+- **Gemeldet:** „bei manchen Autos ist das Modell immer noch langsamer als das Kollisions-Objekt (ich fahre gegen einen unsichtbaren Klotz)“.
+- **Aufzeichnung** der Nutzerfahrt (`HH_BIKE_REC`, `HH_BIKE_COL_TRACE=1`, neu `HH_BIKE_COL_EXT=1` = Modell-/Hüllenausdehnung bei jedem Kontakt): Kontakte mit ChevyPickup (53), Honda (35), Chevrolet (4). Im selben Augenblick gerechnet decken sich Modell und Hülle (±10).
+- **Ursache:** die Reihenfolge im Bildtakt: `bike_tick` → `objman_update_all` (Knotenmatrizen aus `pos`) → `asb_manager_execute_all` (darin `traffic_tick`, **bewegt die Autos**) → Zeichnen.
+  - Gezeichnet wurde jedes Verkehrsauto an der Lage des vorigen Bildes. Hülle und Motorradkollision nahmen die neue.
+  - Messsonde beim Zeichnen (Knoten 0 gegen `pos`): 25–33 Einheiten Abstand, bei schnelleren Autos mehr.
+- **Fix:** `game_main.c` ruft `traffic_tick` vor `objman_update_all`; `asb_manager_execute_all` überspringt ihn dann in diesem Bild (`g_traffic_ticked_early`). Schalter `HH_TRAFFIC_EARLY=0` = alt.
+- **Ergebnis:** Abstand Modell–`pos` 0,0 bei allen gemessenen Autos (vorher 25–33).
+- Regression 11/15/27: err=0.
+- **Nebenbefund zum gemeldeten „Hüpfen“:**
+  - Die ~1-s-Wheelies bei 60 km/h hat das Original genauso: 18 in 227 s, Nick 0,19–0,35.
+  - Die Lagehöhe des Ports zeigt keinen Stoß: 1 in 1131 s, Original 18, meist Rampen.
+  - Offen: Ort des Hüpfens vom Nutzer.
+
+## (1629) „Motorrad hüpft auf der Straße“: Fahrt auf der Bordsteinkante -- kein Kollisionsfehler; Bodenprofil-Sonde
+
+- **Gemeldet:** „manchmal hüpft das Bike aus unerklärlichen Gründen auf der Straße“.
+- **Nutzerfahrt** (`HH_BIKE_REC`, 1131 s): Die Lagehöhe zeigt praktisch keinen Stoß. Wheelies um 60 km/h wie im Original (18 in 227 s Flycast).
+- Auffällig waren Vorderradstöße (vy ±5) bei x ≈ −29200, z 4336..833.
+- **Nachgestellt:** `HH_BIKE_TEST=5:-29200:4600:0` (Vollgas nach −z). Bei 175–229 km/h an festen Stellen (z −7580, −10096, −19902, −25804): Vorderrad vy +5..+6, ein Bild später das Hinterrad, kurz beide in der Luft.
+- **Neue Sonde:**
+  - `HH_GROUND_PROFILE="x:z0:z1:schritt:y"` = Bodenhöhe entlang z (Radkugel 27,26 und r 1);
+  - `HH_GROUND_PROFILE_X="z:x0:x1:schritt:y"` = quer dazu.
+- **Befund:** Bei z −7600 Boden 300,98 für x ≤ −29225 (Straße), 315,8..316,0 für x ≥ −29200 (Gehweg). Eine 15 Einheiten hohe Kante läuft längs der Fahrtrichtung.
+  - Bild: Motorrad auf dem roten Bordstein (x −29200), bei x −29400 mitten auf der Straße.
+  - Die Fahrt lief genau auf dieser Kante, das Rad fängt immer wieder die Gehwegstufe.
+- **Ergebnis:** Physik und Kollision stimmen mit der Szene. Ob das Original auf der Kante ebenso hüpft, ist nicht gemessen; es läge an derselben Radprofilfunktion FUN_8c0f9058 (1306).
+- **Nebenfund, offen:** `ground_tri_world` rechnet Weltmatrix-Objekte spaltenweise (`x·M[0]+y·M[4]+z·M[8]`). Seit (1619) ist `world_matrix` transponiert (Zeichnen zeilenweise).
+  - Bei gedreht platzierten Bodenstücken (INMA/INOB mit Kollision) wären Boden und Bild dann gegeneinander gedreht.
+  - Hier nicht betroffen: Die Kante passt zum Bild. Zählung (Sonde, wieder entfernt): S36_FA hat 7603 Bodendreiecke, **0** aus Weltmatrix-Objekten -- der Nebenfund wirkt dort nicht. In anderen Leveln noch ungezählt.
+- Regression 11/15/27: err=0.
+
+## (1630) Weltmatrix-Leser in v×M-Form vereinheitlicht (Boden, Bodenauszug, Partikelbesitzer) -- vorsorglich, wirkt in 10 geprüften Levels nicht
+
+- **Anlass:** Nebenfund aus (1629). Seit (1619) liegt `world_matrix` transponiert vor (das Zeichnen rechnet zeilenweise: w = m[0]x + m[1]y + m[2]z).
+- **Leser, die weiter in v×M-Form (w = x·m[0] + y·m[4] + z·m[8]) rechneten:**
+  - `ground_tri_world` (Bodendreiecke, asw_loader.c);
+  - `ground_vert_dump` (`HH_GVERT_DUMP`, Prüfstand);
+  - `owner_matrix` (particle_fx.c, weiter mit `mul_3x4`).
+  Bei gedreht platzierten Weltmatrix-Objekten wären Boden bzw. Emitter gegen das Bild gedreht gewesen.
+- **Geprüft und in Ordnung** (zeilenweise wie das Zeichnen):
+  - `obj_local_to_world` (Hüllen über hull_world.c);
+  - shadow_volume.c;
+  - `asb_obj_forward_up`.
+  Knochen-/Knotenmatrizen (hull_world.c `node_point`, projectile.c `bone_point`) sind eine eigene Konvention.
+- **Fix:** `asw_wm_rowvec()` (asw_loader.c/.h) gibt die v×M-Form zurück: transponiert zurück, solange `HH_MATR_T` aktiv ist. Eingesetzt an den drei Stellen. Schalter `HH_WM_ROWVEC=0` = alt.
+- **Zählung** `HH_WM_CENSUS=1` (beim ersten Bodenzugriff), Levels 11/12/14/15/16/27/32/47/52/62: jeweils **0** Bodendreiecke aus Weltmatrix-Objekten, **0** Partikelbesitzer mit Weltmatrix. Kein Bildunterschied zu erwarten. Die Korrektur verhindert den Fehler, sobald ein Level solche Objekte hat.
+- Regression 11/15/27: err=0.
+
+## (1631) Verkehr bremst vor dem Spieler: das besessene Objekt ist ein Vordermann (ROM FUN_8c03ae0a 0x8c03c900..0x8c03cb88)
+
+- **Frage aus (1617):** Reagieren Verkehrsautos auf das Motorrad? Ja. Der Verkehrstakt prüft **vor** der Wagenschleife das besessene Objekt `*0x8c25abac` als Vordermann. Gelesen per Literalzählung: zweimal 0x8c25abac, einmal das Fahrzeugtempo 0x8c2e1584.
+- **Regel, roh gelesen:**
+  - t = Projektion der Spielerlage auf die Blickrichtung des Wagens (FUN_8c097a9a), gültig bei 0 ≤ t ≤ 3000.
+  - Querabstand < 200 + 0,5·Breite (0x8c14891c).
+  - Lücke = t + Tabelle+0xc − Tabelle+0x10 − 100.
+  - Vordermann-Tempo = `*0x8c2e1584` (km/h) · d², d = Skalarprodukt der Blickrichtungen, < 0 → 0.
+  - Die Wagenfälle vergleichen danach gegen dieses Ergebnis.
+- **Notbremse nur hinter Wagen:** Die Regel „Lücke < 50 → Tempo und Reisetempo +0x3c = Vordermann“ (0x8c03d898) fragt Stapel+0x6c ab. Die Wagenfälle setzen diese Flagge auf 1 (0x8c03d2a8, 0x8c03d5b4), der Spielerfall auf 0 (0x8c03cb78). Vor dem Spieler bleibt das Reisetempo erhalten, und der Wagen fährt wieder an, sobald der Weg frei ist.
+  - Erster Bau ohne diese Unterscheidung: Reisetempo 0, der Wagen stand für immer.
+- **Bau:**
+  - `player_lead()` in traffic.c, Schalter `HH_TRAFFIC_PLAYER_LEAD=0` = alt (der Spieler ist für den Verkehr unsichtbar).
+  - Sonde `HH_TRAFFIC_PLAYER_TRACE=1`.
+  - Testabstand `HH_BIKE_TEST_DIST` für `HH_BIKE_TEST=11`.
+  - Port-Tempo = km/h · Takt. Im ROM steht die km/h-Zahl direkt neben Wagentempi je Takt; 100 km/h ≈ 93 Einheiten je 1/30 s.
+  - Zu Fuß ist das Fahrzeugtempo 0, die Wagen halten also auch vor Jack.
+- **Messung** S36_FA, Motorrad steht 3500 vor Auto 0:
+  - Neu: Der Wagen bremst weich (1549 → 0 in ~18 s Spielzeit), hält mit Lücke ~180, 0 Kontakte, Reisetempo bleibt 1699.
+  - Alt: 340 Kontaktzeilen, der Wagen schiebt das Motorrad.
+  - Bei 800 Abstand reicht die ROM-Bremsrampe (Schritt 10 je Takt) nicht; der Wagen fährt auf. Das ist so im ROM angelegt.
+- Regression 11/15/27: err=0.
+- **Offen:** Live im Original prüfen (Flycast, gemeinsam), ob ein Wagen hinter dem stehenden Motorrad hält und danach wieder anfährt.
+
+## (1632) Reversed-Z: Szene mit 32-Bit-Float-Tiefe wie die DC (1/w) -- Flackern von Felgen, Autoschatten und Graffiti behoben
+
+- **Meldung (Nutzer, S36_FA, Fenster):** Unter den Autos flackert der Schatten, die Felgen der Vans werden kurz schwarz, ebenso flackern Graffiti an Wänden. Das passiert nur, wenn sich Spieler oder Kamera bewegen.
+- **Befund:**
+  - Schatten und Felgen gehören zum Automodell selbst (`car_Dodgevan13`):
+    - Fläche 0 ist `carshadow`, ein Quad an der Unterkante (y −97,5), also knapp über dem Boden.
+    - Fläche 4 ist `wheel_texture`: Je Rad gibt es parallele Scheiben, die äußeren beiden nur **1,17** auseinander (x −88,48 / −87,31).
+  - Die `car_Jeep*`-Schattenquads sind es nicht; der Schatten bleibt auch mit `HH_HIDE_OBJ=car_Jeep`.
+- **Ursache: Tiefengenauigkeit.**
+  - Der Port zeichnete in den Fenster-Framebuffer mit 24 Bit Festkomma und Nahebene 1,0 (1517). In 2000 Einheiten Abstand sind das ~0,24 Einheiten je Stufe, und mit den GPU-Rundungen kippen Flächen 1–4 Stufen auseinander je Bild.
+  - Beleg: `HH_NEAR_CLIP=0.1` (10× schlechter) macht schon im Standbild die Van-Felge schwarz.
+  - Die DC speichert 1/w als 32-Bit-Float und hat dieses Problem nicht.
+- **Bau (kamui2.c `rz_init`/`rz_scene_bind`/`rz_swap`):**
+  - Die Szene läuft in einem FBO mit `GL_DEPTH32F_STENCIL8`, dazu `glClipControl(LOWER_LEFT, ZERO_TO_ONE)`, Clear 0 und Vergleich GEQUAL.
+  - `mat4_perspective` bildet Nah → 1 und Fern → 0 ab (`g_mat4_reversed_z`); die Tiefe ist A + B/w, also proportional zu 1/w.
+  - Vor dem Tausch wird die Farbe ins Fenster kopiert. Der Screenshot liest aus dem FBO.
+  - Helfer in kamui2.h:
+    - `kmyDepthFn` (LESS↔GREATER, LEQUAL↔GEQUAL): kamui2, asw_loader.
+    - `kmyPolygonOffset` dreht das Vorzeichen: decal, glow_draw, skidmark, object_type.
+    - `kmyDepthClassic(1/0)` für Abschnitte mit eigenem glOrtho/glFrustum und Tiefe: Pausenmenü-Vorschau, Bankhack-3D.
+  - Himmelsverlauf und Panorama liegen auf der Fernebene NDC 0 statt 1. Ohne diese Änderung übermalten sie alles, erster Bau.
+  - Der Tiefen-FBO für Schatten auf Durchscheinendem (1455) blittet jetzt gegen den Szenen-FBO mit gleichem Format.
+  - Schalter: `HH_REVERSED_Z=0` = alt. Sonde `HH_RZ_FBO_ONLY=1` nutzt das FBO mit alter Konvention und trennt so die FBO- von der Z-Wirkung.
+- **Messung:**
+  - Parkplatz S36_FA: Mit Reversed-Z bleiben die Felgen selbst bei `HH_NEAR_CLIP=0.01` ganz.
+  - refshots alt/neu: 18–1802 Pixel je Bild.
+    - Davon stammen 882/884 (vr_a03) bzw. 1610/1802 (c1) allein vom FBO, nachgewiesen mit `HH_RZ_FBO_ONLY`. Es sind Rasterungs-Gleichstände an Glyphenkanten des HUD (eine Teilzeile über „TIME“), keine Verschiebung.
+    - Reversed-Z selbst ändert in c1 196 vereinzelte Kantenpixel.
+    - Alt gegen alt: 0.
+  - Regression 11/15/27: err=0.
+  - Der Nutzer hat im Fenster getestet.
+- **Nebenmeldung offen:** Das Motorrad rollt im Stand von selbst vorwärts; der Nutzer musste zurücksetzen.
+
+## (1633) Motorrad rollt im Stand auf Gefälle von selbst -- ORIGINAL (Flycast bestätigt), kein Fehler
+
+- **Meldung (Nutzer, S36_FA):** Das Motorrad bewegt sich im Stand von selbst vorwärts, man muss zurücksetzen.
+- **Messung (Port, Parkplatz x −11700 z 11450, Gas/Bremse 0):**
+  - Der Boden fällt nach +z/+x um ~1 Einheit je 1400 ab.
+  - Das Motorrad beschleunigt auf 1–2 km/h und rollt bis 62 m (yaw 3,14), bis ein Anstieg es stoppt.
+  - Bei Nase oben (+0,03°) klingt Restschwung über ~100 Einheiten aus.
+- **ROM roh:**
+  - Tempo v += (Antrieb·carry − Luft − g·0,1·Nick·3,82)/Masse (0x8c0f7a74). Im Stand ist ausgekuppelt, der Rollwiderstand auf Asphalt ist 0 (0x8c0f5bd2).
+  - Kein Halten im Rückwärtskriechen (0x8c0f4d94..e78) und keine Totzone in der Positionsfortschreibung (0x8c0f5d72).
+  - satz+0x1b8 (0x8c2e1724) setzt das Tempo auf 0, gehört aber zum Absetzen und Freigeben (Schreiber 0x8c0b0f10 = 1, 0x8c0afb5e/0x8c0afb8c = 0), nicht zum Leerlauf.
+- **Gegenprobe:** Der Nutzer hat in Flycast bestätigt, dass das Original genauso rollt. Es gibt nichts zu ändern.
+- **Nebenbei:** Sonde `HH_SHOT_SERIES="<start>:<n>:<präfix>"` (game_main.c) nimmt n Folgebilder auf (Flackersuche in (1632)).
+
+## (1634) Flycast-Gegenproben (Nutzer, 2026-12-10): Verkehr vor dem Motorrad und Hüpfen sind original
+
+- **(1631) bestätigt:** Im Original bleiben die Verkehrsautos vor dem stehenden Motorrad stehen und fahren wieder an, sobald es weg ist. Der Port verhält sich gleich.
+- **(1629) bestätigt:** Auch im Original hüpft das Motorrad. Es bleibt bei der Deutung „Fahrt auf der Bordsteinkante“; kein Kollisionsfehler.
+- **Schilder:** Der Nutzer sieht in Flycast Schilder, die im Port fehlen bzw. abweichen. Das ist offen und wird als Nächstes eingegrenzt.
+- **Nachtrag Schilder:** Der Nutzer hat im Fenster (S36_FA, North District, Straße südlich von Wolfpack HQ) gegen Flycast verglichen. Das „NO PARKING“-Schild sieht im Port richtig aus. Der offene Punkt „gespiegeltes NO PARKING“ aus (657) ist damit **erledigt**; vermutlich hat ihn die Weltspiegelung (661) behoben.
+
+## (1635) Pausenmenü gegen Flycast, Teil 1: ADDI, ALPA, Lizenzkarte, Knotendrehung
+
+Grundlage sind die Nutzer-Screenshots (Flycast links, Port rechts). Gemessen wurde headless mit `HH_PM_START_AT=2400 HH_PAUSEMENU_TAB=2/3`.
+
+- **ADDI:** Der 2D-Zeichner des Menüs zeichnete jede Fläche mit `GL_ONE_MINUS_SRC_ALPHA`. Flächen mit ADDI-Tag (`surf_additive`) addieren aber, genau wie im 3D-Pfad (TSP-Bit 28, siehe aob_loader.c). Vorher deckten die schwarzen `BOTTOM_blue_*`-Bänder die Reiterbeschriftung (MAP/VM/ITEM/STAT) und den Platinen-Hintergrund zu, und `BG_Ring` lag deckend obenauf. Schalter `HH_PM_ADDI_OLD=1` = alt.
+- **ALPA:** Die Deckkraft je Fläche (`AOB_SURF_ALPHA`) wurde ignoriert. Gemessen: Beehive 178, Ring 21, TOP_frame 221, TOP_plate 86, BOTTOM_blue 127, info_line 221, info_plate 117. Platten sind jetzt durchscheinend, der Ring ist dezent wie im Original. Schalter `HH_PM_ALPA_OLD=1` = alt.
+- **Lizenzkarte:** Der STAT-Zeichner FUN_8c087d28 wählt bei 0x8c087db0 `STAT_license` (G_8c246124), wenn `_DAT_8c2e1a3c == 0` (Jack), sonst `STAT_license_angela` (G_8c246128). Der Port zeichnete beide übereinander, Angelas Karte obenauf. Jetzt entscheidet `asb_get_active_character()`. Schalter `HH_PM_LICENSE_OLD=1` = alt.
+- **Knotendrehung:** Der 2D-Zeichner nahm nur die Verschiebung der Knotenmatrix. `DATA_arrow_down` und `STAT_license` tragen als Wurzel aber `[-1 0 0 | 0 0 -1 | 0 -1 0]` statt `[1 0 0 | 0 0 -1 | 0 1 0]`, also eine Drehung um 180°. Folge: Die Abwärtspfeile zeigten nach oben, die Lizenzkarte stand auf dem Kopf. Jetzt läuft jede Ecke durch die Knotenkette bis zur Wurzel (`pm_node_xform`, v × L), Bildschirm = Welt-x/Welt-y. Bei gewöhnlicher Wurzel ist das genau die alte Rechnung. Schalter `HH_PM_NODE_ROT_OLD=1` = alt.
+- **Sonde** `HH_PM_WIDGET_DUMP=1`: Gibt je Widget einmal Name, Reiter, Bildschirmbox, Knotenmatrizen und je Fläche Textur, vram, argb, ADDI, ALPA und TEXA-Bildzahl aus.
+
+Regression 11/15/27 err=0. Die Änderungen wirken nur im Pausenmenü.
+
+Noch offen (Screenshot-Vergleich):
+- Die Welt ist ober- und unterhalb des Menüs sichtbar. Im Original ist dort Schwarz.
+- Das HUD (Waffe, „10' ∞“, Ortsname) wird im Menü weiter gezeichnet.
+- STAT zeichnet ~28 Widgets, der ROM-Zeichner nur ~8. Die Reitermaske lässt zu viel durch.
+- ITEM: Die Kreuze sitzen über jedem Feld, eine vierte Reihe kommt dazu, die Gegenstandssymbole fehlen.
+- STAT: Die 3D-Vorschau (Jack auf dem Motorrad) fehlt, auch mit `HH_REVERSED_Z=0`.
+
+## (1636) Pausenmenü, Teil 2: schwarzer Grund, ITEM-Raster nach ROM, Spaltenkopf „Item“, Anzahl
+
+- **Schwarzer Grund:** Vor den Widgets wird ein schwarzes Vollbild gezeichnet. Im Original scheint keine Welt durch, die additiven bzw. durchscheinenden Flächen aus (1635) liegen auf Schwarz. Schalter `HH_PM_BLACK_OLD=1` = alt.
+- **ITEM-Raster** (FUN_8c0854c0, 0x8c08574a..0x8c0859d6): Je Ring r (0 = Objekte, 1 = Waffen) und Fensterplatz k zeichnet das ROM nur dann etwas, wenn das Fenster einen Platz hat:
+  - das Symbol: `EquippedWeapon` 70..77 (0x8c2460a4). Das TEXA-Bild ist die Gegenstands-id und wird über obj+0x1a8[+8] gesetzt.
+  - das Kreuz: 78..85 (0x8c2460d0), nur bei gesperrtem Gegenstand (Satz+0x10, 0x8c14db04, == 0).
+
+  Der Port zeichnete dagegen alle 16 Felder immer: ein Raster aus Kreuzen und leeren „noitem“-Feldern. Der TEXA-Index wird je Widget gesetzt und danach zurückgenommen, weil das Mesh mit 65/88/93 geteilt ist. Die Widgets 66/67 (0x8c2460f0) zeichnet das ROM nur, solange ein Ring rollt (G_8c24605c); der Port rollt nicht, also bleiben sie aus. Schalter `HH_PM_ITEMGRID_OLD=1` = alt.
+- **Anzahl:** Steht mehr als 1 Stück im Platz, druckt das ROM die Zahl (0x8c0859ac) bei (Anker + x + 342, 248 − y) in font_small, weiß. Zeilen mit 258 − y ≥ 347 entfallen. Im Original ist das die „5“ bei der Granate.
+- **Spaltenkopf:** Der Kopf „Item“ der linken Spalte fehlte (im Deutschen „Objekt“). Das ROM druckt ihn bei 0x8c085626: G_8c2e2f38 bei Anker+91, y 140, Cyan.
+- **Sonde** `HH_PM_GIVE="13,19,28,4,7:5,9-"`: Legt beim ersten Öffnen Gegenstände ins Inventar, `-` sperrt die id. Im Regressionslauf ist das Inventar leer, und das ROM zeigt dann gar keine Felder.
+
+Gemessen mit der Sonde: Medikit/Spritze/Batterie links, Pistole/Granate (5) rechts, Auswahlzeile k=1. Das entspricht dem Flycast-Bild. Regression 11/15/27 err=0.
+
+Offen:
+- Platz k=3 (y −147) ragt unter dem ▼ aus dem Rahmen. Das ROM stellt vor der Schleife den ISP-Tiefenvergleich auf „größer“ (0x8c085734, 0x80000000); vermutlich verdecken damit früher gezeichnete Flächen die Zeile. Nicht nachgebaut.
+- Der Ring im Port lässt gesperrte Gegenstände aus (`slot_cat`, die Regel von FUN_8c0ae260). FUN_8c083850 prüft nur die Kategorie, und das ROM zeigt gesperrte Gegenstände mit Kreuz. Eine Änderung würde auch die Schnellwahl treffen und ist deshalb nicht umgesetzt.
+- Waffe und „10' ∞“ neben JACK WADE: FUN_8c07d808 zeichnet sie auch im Menü, sobald G_8c2e1bc0 ≠ 0 (gezogene Waffe). Im Flycast-Bild war die Waffe offenbar eingesteckt. Das ist Zustand, kein Fehler.
+
+## (1637) Pausenmenü, Teil 3: Unterreiter-Pfeile in DATA, „Status“-Kasten in STAT
+
+- **Unterreiter-Pfeile:** FUN_8c0866a4 setzt bei 0x8c086802/0x8c08680e jedes Bild vor dem Zeichnen G_8c244640.x = −279 (`submenu_arrow_left`, 87) und G_8c24463c.x = 95 (`submenu_arrow_right`, 86). Die Widgettabelle trägt nur den Erzeugungswert 0. Deshalb lagen beide Pfeile übereinander in der Mitte, zwischen „Save“ und „Options“, und sahen aus wie ein „▼“. Jetzt stehen sie wie im Original links neben „Database“ und rechts neben „Options“. Schalter `HH_PM_SUBARROW_OLD=1` = alt.
+- **„Status“-Kasten:** SELECT_frame[0] und SELECT_glow[0] (40/44, 0x8c2445e4/0x8c2445f4) zeichnet auch FUN_8c087d28 (0x8c087d9c/0x8c087da6). Diese Funktion läuft nur, wenn der STAT-Zeichner FUN_8c087998 G_8c14da98 = 1 gesetzt hat. Die Reitermaske (0x05) kannte nur MAP und ITEM, deshalb stand „Status“ ohne Kasten da. Schalter `HH_PM_STATSEL_OLD=1` = alt.
+
+Bildvergleich gegen die Flycast-Bilder (4:3-Ausschnitt): Aufbau, Reiterleiste, Rahmen, Platten, Lizenzkarte und Kopfzeilen stimmen. Die übrigen Unterschiede sind Zustand: Spielerposition auf der Karte, Punktestand 164/800 gegen 0/500, Lizenzstufe, gezogene Waffe neben JACK WADE.
+
+Regression 11/15/27 err=0.
+
+Offen: **Heldenvorschau in STAT** (FUN_8c087354, aus FUN_8c087998 bei 0x8c087b86). Das ROM zeichnet das echte Heldenobjekt G_8c2e1a38 im Menü: drehend (G_8c14da94 += 1° je Bild) bei (Anker − 170, −10, −40) mit eigener Pose (FUN_8c07f370/FUN_8c07ec14). Fährt der Held (G_8c2e1a34 == 0 und G_8c2e156c ≠ 0), zeichnet es Held und Motorrad G_8c2e1570 gemeinsam (Zweig 0x8c087688). Im Port fehlt das ganz. Es braucht gehäutetes Rendern zweier Spielobjekte mit eigener Kamera im Overlay.
+
+## (1638) ITEM-Raster wird oben und unten abgeschnitten wie im ROM
+
+FUN_8c0854c0 schreibt bei 0x8c08550c..0x8c08555e zwei Tiefenmasken, aber nur wenn der Anker auf ITEM ruht (G_8c14b73c == 0, G_8c14b730 == 2): FUN_8c084cc0(x 53, b 169, y 99, h 79) und (53, 169, 357, 150). Bei 0x8c085734 stellt es dann den ISP-Vergleich auf „größer“ (0x80000000) und zeichnet die Rastersymbole. In DC-y 99..178 und 357..507 bleiben sie deshalb unsichtbar. Das ist die Klammer, die (1636) als offen notiert hatte: Platz k=3 (y −147) ragte im Port unter dem ▼ aus dem Rahmen.
+
+Im Port ist das ein Scherenrechteck DC-y 178..357 für die Widgets 66/67 und 70..85. Die beiden Spalten liegen ganz in x 53..222. Gemessen mit `HH_PM_GIVE=13,19,28,30,4,7:5,9-`: Die vierte Zeile (Batterie) ist weg, die drei sichtbaren Zeilen sind unverändert. Schalter `HH_PM_ITEMCLIP_OLD=1` = alt. Regression 11/15/27 err=0.
+
+## (1639) Menüringe behalten gesperrte Gegenstände (FUN_8c083850 prüft nur die Kategorie)
+
+`slot_cat()` in inventory.c ließ gesperrte Gegenstände aus den beiden Ringen. Ein gesperrter Gegenstand hat Satz+0x10 = 0, gesetzt über API[325]. Die Regel stammt aus FUN_8c0ae260, also dem Schnellwahlrad (Modus 5); quick_select.c bildet sie dort schon selbst nach. Der Ringaufbau FUN_8c083850 vergleicht dagegen nur Satz+0x08, die Kategorie (0x8c14dafc, bei 0x8c0838ca/0x8c0838ee/0x8c08395e). Die Verfügbarkeitsflagge liest er nie.
+
+Die ITEM-Seite braucht die gesperrten Einträge: FUN_8c0854c0 legt das Kreuz bei 0x8c0858c6 genau über sie, siehe (1636). Das Benutzen lehnt `pm_item_use` schon ab, siehe (837).
+
+Gemessen mit `HH_PM_GIVE=13,19,4,9-,7:5`: Im Waffenring stehen 4, 9 (gesperrt) und 7. Die MP5 erscheint an Platz k=2 mit Kreuz. Vorher fehlte sie, und die Granate rückte nach. Schalter `HH_INV_RING_AVAIL_OLD=1` = alt. Regression 11/15/27 err=0.
+
+Mitbetroffen ist `puzzle_input.c`, das Durchblättern der Ringe im Rätsel: Gesperrte Gegenstände lassen sich dort jetzt anwählen. Das ist ROM-treu, denn auch dort laufen die Ringe von FUN_8c083850.
+
+## (1640) Pausenmenü STAT: Heldenvorschau (FUN_8c087354)
+
+Der STAT-Zeichner FUN_8c087998 ruft bei 0x8c087b86 FUN_8c087354 auf. Diese Funktion zeichnet die echten Spielobjekte ein zweites Mal im linken Kasten:
+
+- **Zu Fuß** (G_8c2e1a34 ≠ 0): der Held G_8c2e1a38 mit seinem laufenden Clip. Die Wurzel liegt bei (Anker − 170, −10, −40) (0x8c087448..0x8c087450). Die Figur dreht sich um 1° je Bild (G_8c14da94 += 0x8c087660 · 0x8c147b44).
+- **Auf dem Motorrad** (G_8c2e156c ≠ 0): Held und Motorrad G_8c2e1570 zusammen, mit fester Gier −0,6 (0x8c08776c/0x8c087824). Der Motorradursprung liegt 80 unter der Heldenlage (0x8c087764). Es gibt keine Drehung (Zweig 0x8c087688).
+
+**Gebaut:** `pm_hero_preview_draw()` in pause_menu.c.
+
+- Gehäutet wie `obj_render_opaque_skinned` (`aob_resolve_vertex_matrix` + BWGT), danach aus der Welt in den Rahmen des Bezugsobjekts zurückgerechnet (Motorrad, sonst Held).
+- Eigene Projektion wie bei der Gegenstandsvorschau (845).
+- Die Fahrbedingung ist der vor dem Öffnen gesicherte Spielmodus 6 zusammen mit dem neuen `bike_vehicle_of_rider()` (bike.c). `bike_ridden_by()` verlangt Modus 6, und der gilt in der Pause nicht.
+
+**Nicht aus dem ROM:** Die Menükamera ist nicht gelesen. Kameraabstand 1500, Brennweite 1713 (1,11 Pixel je Einheit) und Gier π + 0,4 sind am Flycast-Bild eingepasst (`todos/…145122.png`). Ergebnis Fahrer + Motorrad: Port 239 × 396 Pixel, Flycast 235 × 395; Mitte etwa 7 DC-Pixel weiter rechts. π + 0,6 war deutlich zu seitlich. Die x-Lage −170 ist der ROM-Wert.
+
+**Abweichung:** Der Port friert die Animation in der Pause ein. Die Figur steht deshalb in der Pose des letzten Bildes, während das ROM den Clip weiterspielt (FUN_8c07f258 mit G_8c2e1c3c). Beleuchtung gibt es keine, nur Textur und Flächenfarbe.
+
+**Gemessen:**
+- S14_FA (`--ahf-index 52`, `HH_BIKE_TEST=1 HH_BIKE_HOLD=1`): Motorrad mit Fahrer.
+- North District (62): Auch dort sitzt Jack im Headless-Lauf auf dem Motorrad. Die „Sprungpose“ der ersten Probe war die Sitzpose ohne Motorrad.
+- HQ (27): stehender Jack, Kopf bis Füße im Kasten.
+
+Im Lizenzkurs C01 (45) öffnet sich kein Pausenmenü, weil Flagge 0xbd gesetzt ist; das stimmt mit dem ROM überein.
+
+**Schalter:**
+- `HH_PM_HERO_OLD=1` = keine Vorschau.
+- Sonde `HH_PM_HERO_DUMP=1`: lokale Hüllkästen.
+- `HH_PM_HERO_TUNE=dx,dy,dz,dgier` zum Nachjustieren.
+
+## (1641) Heldenvorschau: Der Clip läuft weiter
+
+Zu (1640). FUN_8c087354 spielt zu Fuß den laufenden Clip des Helden mit eigener Uhr G_8c2e1c3c weiter (FUN_8c07f370/FUN_8c07f258/FUN_8c07ec14). Die Matrizen schreibt es in hero+0x174, das nächste Spielbild überschreibt sie wieder. Im Port stand die Figur bisher in der eingefrorenen Pose des letzten Bilds.
+
+**Gebaut:** `obj_pose_model_space(obj, t)` in object.c:
+- Ruft `obj_update_anim(obj, 0)` zur Zeit t auf, ohne Blende, und setzt die Animationsfelder danach zurück.
+- Baut die Knotenkette mit der Wurzel als Einheitsmatrix im Modellraum auf und gleicht `bone_table` ab.
+- `obj_update_anim` rechnet nur die Pose, ohne Klang- oder Ereignis-Nebenwirkungen.
+
+pause_menu.c sichert vorher `local_matrix`/`world_matrix` aller Knoten und `bone_table` und setzt sie nach dem Zeichnen zurück. Die Welt sieht deshalb nach dem Schließen die unveränderte Pose.
+
+Die Uhr läuft mit Echtzeit und dem Clip-fps-Wert, umgebrochen auf die Cliplänge. Die Schrittweite des ROM (Werte 0x8c087514/0x8c087518, 120 und 50, mit der Bildrate) ist aus dem Dekompilat nicht eindeutig zu lesen. Auf dem Motorrad bleibt es beim Stand von (1640), denn das ROM spielt dort keinen Clip.
+
+Gemessen in HQ (27): Sonde `HH_PM_HERO_DUMP` meldet „Pose 1 Clip 0“, die Hülle bewegt sich mit dem Standclip. Schalter `HH_PM_HERO_ANIM_OLD=1` = eingefrorene Pose.
+
+## (1642) ITEM: nur ein Auswahlrahmen, Pfeile nur bei Nachbarn
+
+Flycast-Abgleich ITEM (`todos/…145057.png`). FUN_8c0854c0 (Dekompilat Z. 175–203):
+
+- **Auswahlrahmen:** `ITEM_select_bottom` kommt aus der Tabelle 0x8c24609c[Spalte DAT_8c14da5c]. Es wird nur **einer** gezeichnet, und nur wenn einer der beiden Ringe einen aktuellen Platz hat. Der Port hob in beiden Spalten den aktuellen Platz hervor; Flycast nur in der aktiven.
+- **Pfeile** (FUN_8c083bcc legt sie an: 0x8c14da88/90 ▲/▼ der Objektspalte x −228, 0x8c14da84/8c der Waffenspalte x −138): Jeder Pfeil erscheint nur, wenn der Fensterplatz davor (k 0, 0x8c246028/2c) bzw. danach (k 2, 0x8c246038/3c) belegt ist. Das Fenster liegt k-major bei 0x8c246028 + k·8 + r·4; deshalb bedeutet Zeile 59 „Objektspalte ohne aktuellen Platz → Waffenspalte“. Im Port standen alle vier Pfeile immer; in Flycast fehlte ▲ über der Waffenspalte, deren voriger Platz leer ist.
+
+Port: Widgets 68/69 nur bei `g_item_col`, 56–59 nach `inventory_ring_window(r, 0/2)`. Schalter `HH_PM_ITEMSEL_OLD=1` = alt.
+
+Gemessen (`HH_PM_GIVE=13,19,28,4,7:5`, North District): nur der Objektrahmen ist hervorgehoben, kein ▲, beide ▼.
+
+Geprüft und **kein Fehler**: Der Gegenstandsname rechtsbündig bei 481 (FUN_8c0e9598, Font_menu, y 352) endet im Port bei DC 477,5, genau wie in Flycast. Die Port-Messung von „Scorpion Neuroschocker“ (230,5) passt zur Flycast-Tinte. Die übrigen Unterschiede im ITEM-Reiter sind Zustand: gewählte Spalte, Ringstellung.
+
+## (1643) Befund zu (1641): Die Uhr der Heldenvorschau im ROM roh gelesen; Schrittweite weiter offen, nichts gebaut
+
+Roh gelesen in FUN_8c087354, Zweig zu Fuß, 0x8c087414..0x8c0875c6:
+
+- **Die Uhr G_8c2e1c3c ist eine Phase in [0, 1), keine Zeit in Sekunden.**
+  - 0x8c087416: Die Phase geht als fr4 an FUN_8c07f258(buf r15+0x424, Knoten 0 .. Knotenzahl − 1). Dort landet sie in buf+0x212c, Knotenbereich in +0x2124/+0x2128.
+  - FUN_8c07ec14, Normalzweig 0x8c07ed3c..0x8c07ee00: Abtastphase = buf+0x212c + r7 / (Frames − 1). Hier ist r7 = 0, die Abtastphase ist also die Uhr selbst. Umbruch bei ≥ 1, Frame = Phase · Frames, Folgeframe + 1 (0 am Ende), Bruchteil = Rest.
+  - 0x8c0875a6..0x8c0875c4: Die Uhr wächst um den Wert bei r15+0x41c (Ausgabepuffer r15+0 … +0x423) und wird um 1 vermindert, sobald sie größer als 1 ist. Danach wird r15+0x41c genullt.
+- **Was fr4/fr5 an FUN_8c07ec14 sind:** fr4 = 50 / ((Hz/2) · 120), also 50/3600 bei 60 Hz und 50/3000 bei 50 Hz (0x8c0874a0..0x8c0874c8, Konstanten 0x8c087514 = 120, 0x8c087518 = 50). FUN_8c07ec14 legt diesen Wert nur in zwei eigene Stapelplätze (0x254c/0x2970). fr5 = 0 wird auf [0, 1] begrenzt und nach Ausgabe+0x420 geschrieben (FUN_8c07e8a4 ist eine Klammer, keine Uhr).
+- **Offen:** Wer Ausgabe+0x41c schreibt, also die eigentliche Schrittweite je Aufruf. In FUN_8c07ec14 steht kein Literal 0x41c. FUN_8c07f286 kopiert ganze Blöcke mit FUN_8c123eb8; der Wert kommt vermutlich darüber. Naheliegend, aber **nicht belegt**: ein Schritt von 50/(Hz/2·120) Clipdurchläufen je Takt. Das wären bei NTSC 72 Takte = 2,4 s je Durchlauf, unabhängig von der Cliplänge.
+- **Drehung bestätigt:** Gier G_8c14da94 += G_8c147b44 · π/180 je Aufruf (0x8c0875e6..0x8c087604, fmac). G_8c147b44 ist der Takt in 30-Hz-Bildern, also wie im Port 1° je 30-Hz-Takt.
+- **Nebenbefund:** Der Zweig zu Fuß ruft vor dem Posieren FUN_8c101f9c (alle Waffenflächen aus), setzt G_8c2e1bc4 = 1 und ruft FUN_8c1022c8 (neu ausrüsten). In der Vorschau ist damit die Mündungsflamme immer aus. Im Port nicht nachgebaut; sichtbar nur, wenn die Pause genau im Schussbild beginnt.
+
+Port unverändert: Die Uhr läuft weiter mit Echtzeit und dem Clip-fps-Wert ((1641)). Der Schritt lässt sich nur mit dem Schreiber von +0x41c oder mit einer Flycast-Messung der Phase G_8c2e1c3c bei offenem STAT-Reiter festlegen. Die Messung wäre ein Lesezugriff je Bild auf 0x8c2e1c3c; Kandidat für docs/gemeinsam.md.
+
+## (1644) Heldenvorschau zu Fuß: vor dem Posieren neu ausgerüstet (Nebenbefund aus (1643))
+
+FUN_8c087354 ruft im Zweig zu Fuß (0x8c0873d6..0x8c0873e8) FUN_8c101f9c (alle Waffenflächen aus) auf, setzt G_8c2e1bc4 = 1 und ruft FUN_8c1022c8. FUN_8c1022c8 rüstet sofort neu aus: die Waffe und ihr Zusatzteil an, die Mündungsflamme aus. Der Port zeichnete die Flächen so, wie das letzte Spielbild sie hinterlassen hatte.
+
+**Gebaut:**
+- `hero_weapon.c`: Der Ausrüstblock aus `hero_weapon_tick` ist jetzt die Funktion `equip_now()`. Neu ist `hero_weapon_reequip_now(hero)`, das FUN_8c101f9c und FUN_8c1022c8 zusammen ausführt.
+- `pause_menu.c`: Die Vorschau zu Fuß ruft die Funktion vor dem Posieren auf. Auf dem Motorrad nicht, denn dort fehlt der Aufruf auch im ROM.
+- Der nächste Spieltakt setzt die Flamme nach ihrem Zähler wieder, wie im ROM (0x8c10aa9e).
+
+Schalter `HH_PM_HERO_EQUIP_OLD=1` = alter Weg.
+
+**Gemessen** (HQ, Index 27, STAT): Die Vorschau ist pixelgleich mit dem alten Weg, weil im Testlauf keine Flamme brennt. Sichtbar wird der Unterschied nur, wenn die Pause innerhalb der 2 Flammenbilder nach einem Schuss beginnt. Die Ablaufspur `HH_WEAPON_TRACE=1` zeigt je gezeichnetem Menübild „equip 1: Wp_BlackGuardian“. Regression 11/15/27: err=0.
+
+## (1645) Heldenvorschau: Eckfarben und Levellicht wie FUN_8c0c3c04; im Flycast-Vergleich war die Figur zu hell
+
+FUN_8c087354 zeichnet Held und Motorrad mit dem normalen Objektzeichner FUN_8c0c3c04 (Fuß 0x8c0875e2, Motorrad 0x8c087688ff.). Roh gelesen:
+- Am Anfang wird obj+8 gesichert (FUN_8c123e14, 48 Byte nach r15+0x255c), am Ende zurückkopiert.
+- Vor dem Zeichnen setzt FUN_8c011130(obj+8, r15+0x25cc) nur die Translation auf (a − 170, −10, −40) (Motorrad y −90). Das sind **Weltkoordinaten**.
+- Die Drehung ist rotY(G_8c14da94) aus FUN_8c09acc8. Sie wird nach dem Zeichnen in die gesicherte Matrix geschrieben und wirkt deshalb ein Bild später.
+
+FUN_8c0c3c04 beleuchtet also wie jedes Objekt: mit den SIND-Eckfarben und den Levellichtern, die die Lage (a − 170, −10, −40) erreichen (FUN_8c0c7216). Die Vorschau im Port nahm bisher je Fläche eine feste Farbe (Weiß bei Textur) und blieb unbeleuchtet.
+
+**Gebaut** (`pm_hero_model` in pause_menu.c):
+- Je Ecke `aob_corner_argb` (Rückfall Flächenfarbe) und `hh_light_vertex`.
+- Die Weltlage ist die Menülage (X, Y, Zm). Die Normale geht durch die Knotenmatrix wie in object.c, dann durch den Bezugsrahmen und die Vorschau-Gier.
+- Lichtauswahl `hh_light_begin_object` mit Kugel um die Menülage (r 400), Ursprung = Menülage, `hh_light_begin_model` je Modell. Alpha = Eck-Alpha × Flächen-Alpha.
+- Schalter `HH_PM_HERO_LIGHT_OLD=1` = alter Weg.
+
+**Gemessen:**
+- North District (62), Motorrad, gegen das Flycast-Bild `todos/…145214.png` (mittlere Graustufe, grobe Felder mit etwas Hintergrund):
+
+  | | Kopf | Hemd |
+  |---|---|---|
+  | alt | 74,0 | 52,1 |
+  | neu | 40,6 | 25,6 |
+  | Flycast | 44,3 | 34,5 |
+
+  Neu liegt deutlich näher am Original.
+- HQ (27), zu Fuß: Die Figur wird fast schwarz (Feld 34,4 → 7,7). An der Weltlage nahe dem Ursprung erreicht dort kaum ein Licht die Figur. Das folgt aus derselben Regel, ist aber **nicht gegen das Original geprüft**: Es gibt kein Flycast-Bild zu Fuß. Messpunkt in docs/gemeinsam.md. Erweist sich HQ im Original als hell, liegt der Fehler in der Lichtauswahl (Zellen-Gather statt Kugel) und nicht in der Regel.
+  - Vorübergehende Sonde (nicht committet): In HQ erreicht ein Licht die Menülage (Helligkeit 0,7–1,7, OBLI Untergrenze 0,2, diffus 1,5). Seine Farbe ist dunkelblau; die gewichtete Tönung liegt bei etwa (0,16, 0,25, 0,33), Ecke weiß → ff283f54. Die Dunkelheit kommt also aus der **Lichtfarbe** an dieser Weltstelle, nicht aus fehlendem Licht. In North District liefert dieselbe Sonde graue bis weiße Töne (ff727d80 … ffcadde2).
+
+Regression 11/15/27: err=0.
+
+## (1646) Vorschau-Licht: Normalen mit der ROM-Drehung statt der eingepassten Bildgier
+
+Zu (1645). Die Lichtrichtungen sind Weltrichtungen, deshalb müssen die Normalen mit der Drehung gedreht werden, die das ROM in obj+8 schreibt:
+- zu Fuß rotY(G_8c14da94), im Port `g_hero_yaw`; das war schon gleich;
+- auf dem Motorrad rotY(−0,6) (Literal 0x8c087824).
+
+Die Bildgier des Motorrads (π + 0,4) ist am Flycast-Bild eingepasst und enthält die Blickrichtung der Menükamera, gehört also nicht in die Lichtrechnung. Die Drehformel der Vorschau (x' = cos·x + sin·z, z' = −sin·x + cos·z) ist dieselbe wie die von object.c mit rot[1] = Gier (Zeilenvektor), was mit spider_pool.c übereinstimmt (FUN_8c09acc8 ≙ rot[1]).
+
+Gebaut: `g_pm_light_yaw` (−0,6 bzw. `g_hero_yaw`) dreht nur die Normalen. Schalter `HH_PM_LIGHT_YAW_OLD=1` = Bildgier.
+
+Gemessen in North District (62), Motorrad, Felder wie (1645): Kopf 40,6 → 40,9, Hemd 25,6 → 27,7, Flycast 44,3 / 34,5. Leicht näher am Original. Regression 11/15/27: err=0.
+
+**Nachtrag (1646), Motorradzweig roh (0x8c087688..0x8c087734):**
+- Das Motorrad (G_8c2e1570) bekommt FUN_8c011130(obj+8, (a − 170, −10 − 80, −40)) und FUN_8c09aa16(obj+8, (0, −0,6, G_8c2e1684)). Die Drehung hat also zusätzlich eine Rolle um z aus G_8c2e1684 (Motorradsatz +0x118).
+- Der Held liegt bei Menülage + (Held − Motorrad), den Weltabständen der gesicherten Matrizen (Stapel 0x25c0/0x25c4/0x25c8).
+- Port: Beide Modelle nehmen die Menülage des Motorrads als Lichtursprung, und die Rolle fehlt in der Lichtgier. Der Held sitzt etwa 80 Einheiten höher. Gegen Sonne und Grundlicht macht das keinen Unterschied, gegen Punktlichter am Weltursprung einen kleinen. Nicht gebaut.
+
+**Nachtrag (1643), Ebenenpuffer roh:**
+- FUN_8c07f370(buf) setzt nur die Ebenenzahl buf+0x2120 = 0.
+- FUN_8c07f384(buf, aus) hängt `aus` (0x424 Byte, FUN_8c123eb8) als Ebene buf + n·0x424 an.
+- FUN_8c07f286(buf, aus) kopiert bei genau einer Ebene diese unverändert zurück; sonst mischt es die Ebenen mit FUN_8c07e924.
+
+Das Feld aus+0x41c, um das die Vorschau-Uhr wächst, schreibt also FUN_8c07ec14 selbst. Bekannt vom Ausgabesatz: +0x000..0x3ff Knotendaten (16 Byte je Knoten), +0x400 ein Vektor, den FUN_8c0a79e4 am Ende mit fr4 · Frames (bei Rückwärtslauf negativ) skaliert, also die Wurzelbewegung, und +0x420 das Gewicht (fr5, auf [0, 1] begrenzt). +0x41c steht in keinem Literal von FUN_8c07ec14; sein Schreiber ist weiter offen.
+
+**Nachtrag 2 (1643), Ausgabesatz weiter eingegrenzt (roh):**
+- FUN_8c07ec14, Normalzweig: Zwei Ebenen A (r15+0x2554) und B (r15+0x2130) werden gefüllt:
+  - ANGL über FUN_8c0201e2 bei Frame bzw. Folgeframe;
+  - **POS2-Kanal 1** über FUN_8c020296(r6 = 1) (0x8c07ee84..0x8c07eea4) nach Ebene+0x40c (Vektor, 3 Floats);
+  - Gewichte über Ebene+0x420: A = 0 (0x8c07eec8), B = der Frame-Bruchteil (0x8c07eefa).
+  - Danach hängt FUN_8c07f384 beide Ebenen an, FUN_8c07f286 mischt sie in den Ausgabesatz, und FUN_8c020296(r6 = 0) schreibt den Wurzelweg nach aus+0x400.
+- FUN_8c07e924 (Mischung) mischt +0x418 und +0x41c linear (0x8c07e95c..0x8c07e994) und nutzt +0x41c als Teiler für einen Anteil (0x8c07e9ce..0x8c07ea06, Schwelle 0,0001).
+- **Wer +0x418/+0x41c einer Ebene füllt, ist weiter offen.** In FUN_8c07ec14 steht dafür kein Schreiber, nur +0x40c (Kanal 1) und +0x420. Beim nächsten Versuch die Ebenen-Schreiber in FUN_8c07efac (zweiter Abtaster, 0x8c07f1d4: FUN_8c020296(aus + 0x400 + 12, …, r6 = 1) = **aus+0x40c**) und den Mischer FUN_8c08ef88/FUN_8c08f004 lesen. Vermutung, nicht belegt: Die Uhr wächst um eine Größe aus POS2-Kanal 1.
+
+## (1647) Heldenvorschau mit der Menükamera des ROM statt der eingepassten Kamera
+
+Die Menükamera ist seit (846) gelesen, für die Gegenstandsvorschau: Platz 1 mit Auge (0, 0, −500), Blick +z, Brennweite 500 aus dem Konstruktor (FUN_8c08a434, 0x8c08a5ca..0x8c08a632). Mit ihr erscheinen die Widgets bei z = 0 im Maßstab 1 zu 1, genau so zeichnet der Port sie. FUN_8c087354 zeichnet Held und Motorrad mit FUN_8c0c3c04 in denselben Durchgang, also mit derselben Kamera. (1640) hatte stattdessen Abstand 1500, Brennweite 1713 und Gier π + 0,4 am Bild eingepasst.
+
+Neu roh gelesen (Motorradzweig 0x8c087778..0x8c0877e0):
+- Der Held bekommt die Translation Menülage + Abstand und rotY(−0,6) über FUN_8c09acc8.
+- FUN_8c042294 setzt ihn auf den Sitz.
+- Dann werden Held und Motorrad gezeichnet, danach beide obj+8 zurückkopiert.
+
+**Gebaut:** Projektion `Z = z + 500`, Brennweite 500 (`PM_PREV_FOCAL`) und Motorradgier −0,6 aus dem ROM. Die Lichtgier aus (1646) ist jetzt dieselbe wie die Bildgier. Schalter `HH_PM_HERO_CAM_OLD=1` = eingepasste Kamera.
+
+**Gemessen** gegen `todos/…145122.png` (Flycast links im geteilten Fenster, 2 Pixel je DC-Pixel wie das Port-Bild 1280 × 1378; gleicher Ausschnitt 90..450 × 450..950):
+- Die Ansicht stimmt jetzt: Auspuff links, Vorderrad rechts, Blick schräg von vorn links. Die alte Kamera zeigte das Motorrad fast frontal ohne Auspuff.
+- Breite Auspuff bis Vorderrad: Port 220 Pixel, Flycast 220 Pixel.
+- Die Höhe der Figur weicht ab: Port 435, Flycast ≈ 395 (Flycast-Bild etwa 15 Pixel höher, siehe (1640)). Jack sitzt in Flycast tiefer und vorgebeugt; das ist die Pose, also Zustand.
+- HQ (27) zu Fuß: Die Figur steht von Kopf bis Fuß im Kasten.
+
+Regression 11/15/27: err=0.
+
+Korrektur zu (1645): Das Vergleichsbild dort ist `…145122.png`, nicht `…145214.png`.
+
+## (1648) Gegenstandsvorschau: Knotenmatrix als v × M wie alle Spielzeichner (vorher die Transponierte)
+
+`pm_item_preview_draw` (ITEM-Reiter, 3D-Vorschau aus (845)) hat die `world_matrix` der AOB-Knoten als `M × v` angewandt. Gerechnet wurde also mit der Transponierten. Alle anderen Zeichner (`aob_loader.c` 3800/3910, `object.c` 1438) nehmen `aob_xform_point`, also `v × M`. Diese Konvention belegt der 3×4→XMTRX-Lader des ROM (siehe die Gedächtnisnotiz zur Matrixtransponierung, Commit 7f9fb4f). Die Vorschau war die übrig gebliebene vierte Stelle.
+
+**Betroffen:** Ein Offline-Abgleich über `aob_viewer --export-split` aller 55 HIGHPOLY-Modelle findet 31 Modelle mit unsymmetrischem Drehteil (|R − Rᵀ| > 0,01). Bei ihnen zeigte die Vorschau das Teil falsch gedreht, zum Beispiel H_GOGGLES, LOCKPICK, H_BLACKGUARDIAN, die Schlüsselkarten und MEDALLION. Beim Erste-Hilfe-Kasten (13) sind Drehteile nur Einheitsmatrizen, deshalb waren dort alt und neu pixelgleich.
+
+**Gebaut:** `aob_xform_point(W, …)`. Schalter `HH_PM_PREV_XFORM_OLD=1` = alt.
+
+**Gemessen:** HQ (27), `HH_PM_GIVE=50` bzw. `49`, `HH_PM_KEYS="2450:;"`, Bild 2520.
+- Die Brille liegt jetzt anders: Bügel oben, Gläser unten.
+- Der Dietrich steht jetzt senkrecht statt schräg.
+- Für die ITEM-Vorschau gibt es kein Flycast-Bild (`…145057.png` zeigt sie geschlossen). Die Richtung ist deshalb nur aus der Konvention belegt, nicht am Bild. Ein Punkt dazu steht in `docs/gemeinsam.md`.
+
+Regression 11/15/27: err=0.
+
+## (1649) Gegenstandsvorschau: erst Neigung, dann Gier (FUN_8c09ab4a roh gelesen)
+
+FUN_8c08529c baut die Drehung der Vorschau über `FUN_8c09ab4a(obj+8, fr4 = [0x8c246058] Neigung, fr5 = [0x8c246054] Gier)` (0x8c085326..0x8c085336). Ghidra verliert die FPU-Argumente; deshalb roh gelesen, 0x8c09ab4a..0x8c09ac30 (fsca: fr0 = sin, fr1 = cos). A ist die Neigung, B die Gier:
+
+    m0 = cB      m1 = 0     m2 = -sB
+    m4 = sA·sB   m5 = cA    m6 = sA·cB
+    m8 = cA·sB   m9 = -sA   m10 = cA·cB
+
+Als `v × M` angewandt (der Lader der Objektmatrix, siehe (1648)) heißt das: zuerst Neigung um x im Objektraum, danach Gier um die Senkrechte. Der Port drehte umgekehrt, erst Gier, dann Neigung. Die Vorzeichen beider Einzeldrehungen stimmten bereits.
+
+**Gebaut:** ROM-Reihenfolge. Schalter `HH_PM_PREV_ROT_OLD=1` = alt.
+
+**Gemessen:** Erste-Hilfe-Kasten (13) in HQ, Bild 2520.
+- Neu kippt der Kasten um seine eigene Querachse und dreht sich dann um die Senkrechte; er steht im Bild schräg.
+- Vorher blieb seine Oberkante waagerecht wie auf einer schräg betrachteten Drehscheibe.
+- Ein Flycast-Bild der offenen Vorschau fehlt (Punkt in `docs/gemeinsam.md` aus (1648)).
+
+Regression 11/15/27: err=0.
+
+## (1650) Gegenstandsvorschau beleuchtet: eigene Objektsonne aus FUN_8c08529c, keine Weltlichter
+
+FUN_8c08529c richtet dem Vorschauobjekt vor dem Zeichnen (FUN_8c0c3c04) eine eigene Lichtlage ein (0x8c0852b0..0x8c085324, Versatzwörter aus dem Abbild bei 0x8c085384..96):
+- obj+0x1ac zeigt auf einen 36-Byte-Block im Stapel, mit FUN_8c124640 genullt. Das ist eine leere Zelle, also gibt es keine Weltlichter (Zählwort cell+0x1c = 0).
+- obj+0xf8.. ist der objekteigene Lichtsatz: Typ obj+0x114 = 3 (Sonne), Richtung obj+0xfc = (0, 0, 1), Farbe obj+0x118 = (1, 1, 1), obj+0x138 = 1.
+- obj+0x1c8 = 1, der Sonnenskalar aus (1168).
+- FUN_8c09a69c(sp; 0,6, 1, 0,3) baut zwar eine Matrix in den Stapel, aber niemand liest sie danach.
+
+Die Lichtsammlung FUN_8c0c7216 setzt nach der Sonnenblende FUN_8c0c7054 immer `obj + 0xf8` als Licht 0 ein (0x8c0c72ee..0x8c0c72f8, Versatz 0xf8 bei 0x8c0c736c). Erst danach kommen die Zelllichter. Die Sonne zeigt mit `-rec[4]` zum Licht, also mit (0, 0, −1) zur Menükamera.
+
+Je Ecke ergibt das `max(floor, diffuse · dot(n, (0,0,−1)) + intensity · 1)`, begrenzt auf 1, mal Eckfarbe. Tönung Weiß. Die Normale wird mit W (v × M) und der Vorschaudrehung aus (1649) gedreht.
+
+**Gebaut:** in `pm_item_preview_draw`, mit Eckfarben (`aob_corner_argb`) statt der Flächenfarbe. Folgt `hh_lighting_active()` (Taste H). Schalter `HH_PM_PREV_LIGHT_OLD=1` = unbeleuchtet wie vorher.
+
+**Gemessen:** HQ, Bild 2520, Graustufenmittel über die Pixel > 20 im Ausschnitt 540..900 × 550..900.
+
+| Gegenstand | alt | neu |
+|---|---|---|
+| Erste-Hilfe-Kasten | 114,6 | 93,4 |
+| Brille | 57,4 | 60,0 |
+
+- Beim Kasten bleibt die Vorderseite hell (gesättigt), die Seitenflächen sind abgedunkelt.
+- Die Brille ist schattiert statt flach.
+
+**Offen, ungeprüft:** ob FUN_8c0c7054 bei einem frisch erzeugten Objekt die Felder obj+0xfc.. überschreibt. Das wäre nur der Fall, wenn obj+0x1b0 an einen Lichtsatz gebunden ist; die Vorschau bindet keinen. Ein Flycast-Bild der Vorschau fehlt weiter (siehe (1648)).
+
+Regression 11/15/27: err=0.
+
+## (1651) Heldenvorschau: Lichtkandidaten um die echte Heldenlage (Zelle obj+0x1ac), ausgewertet an der Menülage
+
+FUN_8c0c7216 nimmt die Zelllichter aus obj+0x1ac. Diese Zelle setzt nur die Weltaktualisierung je Bild, an der echten Lage: FUN_8c04d830 → FUN_8c0f1cc8 → FUN_8c1157e4, `obj[0x1ac] = FUN_8c012024(p)` (docs/formats.md). Roh gesucht steht das Literal 0x8c012024 nur in FUN_8c077d9c, FUN_8c0d3798 und FUN_8c1157e4/58ec/5c40. Im Zeichenweg FUN_8c087354 → FUN_8c0c3c04 kommt es nicht vor. FUN_8c087354 versetzt nur obj+8.
+
+Im Original sind die Kandidaten also die Lichter der Zelle, in der Jack wirklich steht. Gedämpft werden sie aber am Ursprung obj+8, der Menülage (1191). (1645) wählte die Kandidaten stattdessen per Kugel um die Menülage.
+
+**Gebaut:** Kugel (r 400) um `hero->pos` als Ersatz für die Zelle, Ursprung weiter die Menülage. Schalter `HH_PM_LIGHT_CELL_OLD=1` = alt.
+
+**Gemessen:** North District (62) und HQ (27), STAT, Bild 2500. Alt und neu sind **pixelgleich** (Differenz-bbox leer).
+- Begrenzte Lichter aus Jacks Umgebung liefern an der Menülage ohnehin 0.
+- Was wirkt, sind Lichter ohne Reichweitengrenze (Sonne). Die bleiben in beiden Fällen Kandidaten.
+- Die dunkle HQ-Vorschau aus (1645) kommt damit **nicht** aus der Kandidatenwahl.
+- Die Änderung wirkt nur dort, wo nahe der Menülage (Weltursprung) ein begrenztes Licht steht, das nicht in Jacks Zelle liegt. Das ist ROM-näher, in beiden Testleveln aber ohne Wirkung.
+
+Regression 11/15/27: err=0.
+
+## (1643) Nachtrag 3: Alle 0x41c-Literale im Abbild gezählt; im Clipweg schreibt nur der Mischer aus+0x41c
+
+Roh gesucht nach `mov.w @(disp,pc)` mit dem Literal 0x41c: 29 Stellen im ganzen Abbild.
+- 18 liegen im Mischer FUN_8c07e924. Er schreibt `aus+0x41c = A+0x41c + w·(B+0x41c − A+0x41c)` (0x8c07e976..0x8c07e994, ebenso +0x418), bildet also nur die Mischung der Ebenen.
+- 2 liegen in FUN_8c087354 selbst (Lesen 0x8c0875a8, Nullen 0x8c0875c8).
+- Die übrigen (FUN_8c0d3798, 0x8c101d46, 0x8c106d44, 0x8c12c76c) gehören zu anderen Strukturen.
+
+Im Ebenenfüller FUN_8c07ec14 steht kein Zugriff auf +0x41c, weder als Literal noch als Versatz 12/16/20/24/28 über einen Zeiger auf +0x400/+0x40c. Seine Hilfsfunktionen schreiben nur Vektoren aus 3 Floats:
+- FUN_8c020296 schreibt POS2-Kanal 1 nach +0x40c..+0x414 und Kanal 0 nach +0x400..+0x408.
+- FUN_8c0a79e4 skaliert den Vektor +0x400 mit `clip+10 · Schritt`.
+
+Damit bleibt als Quelle für +0x41c der Ebenen nur ein Blockkopierer (FUN_8c123eb8 in FUN_8c07f286/f384), oder der Wert ist **immer 0**. Im zweiten Fall stünde die Uhr G_8c2e1c3c in der Vorschau still, Jack hätte eine feste Pose und nur die Gier drehte. Das lässt sich am Original ohne Speicherzugriff entscheiden: Bewegt sich Jack zu Fuß in der STAT-Vorschau, oder dreht er sich nur? Der Punkt ist in docs/gemeinsam.md ergänzt. Nichts gebaut.
+
+## (1652) Keulung je Kontext: durchsichtige und ausgestanzte Objektflächen erbten eine fremde Keulung
+
+`kmySetStripCull` schreibt `current_cull` des **aktiven** Kontexts (kamui2.c), die Streifen übernehmen ihn beim Einreihen. Zwei Fehler kamen dabei zusammen:
+- `aob_render_with_matrix` setzte die Keulung (708) einmal **vor** der Flächenschleife, also nur im Ausgangskontext. Danach wechselt es je Fläche nach TRANS0 bzw. PUNCHTHROUGH (Alphatextur, ADDI, ALPA ≠ 255). Diese Flächen bekamen die Keulung, die zuletzt in jenem Kontext stand.
+- Alle drei Objektzeichner (statisch, gehäutet in aob_loader.c und `obj_render_opaque_skinned` in object.c) stellten am Ende nur den Ausgangskontext auf 0 zurück. In TRANS0/PUNCHTHROUGH blieb die Keulung der letzten gehäuteten Fläche stehen, oft Jacks, und wirkte auf das nächste Objekt. Damit hing die Keulung durchsichtiger Flächen von der Zeichenreihenfolge ab.
+
+Im ROM übernimmt FUN_8c0c3fa4 die Keulungsbits für alle Polygonköpfe eines Objekts aus derselben Vorlage (657). Die Liste (opak, durchsichtig, ausgestanzt) ändert daran nichts.
+
+**Gebaut:**
+- Der statische Zweig setzt die Objektkeulung nach jedem Kontextwechsel.
+- `aob_render_env_pass` setzt nach dem Wechsel nach TRANS0 ausdrücklich: statisch die Objektkeulung, gehäutet 0 (die Schicht ist tiefengeprüft auf dem eigenen opaken Körper).
+- Neu `kmyResetStripCullAll()` (alle Kontexte auf 0) am Ende der drei Zeichner.
+- Schalter `HH_CULL_CTX_OLD=1` = alt.
+
+**Gemessen:** refshots alt (`HH_CULL_CTX_OLD=1`) gegen neu, 8/11 pixelgleich.
+- **lab:** 62 190 Pixel im oberen Bildteil. Der rote Lichtschein oben rechts ist schwächer, weil die Rückseiten der durchsichtigen bzw. additiven Leuchtflächen jetzt wie ihre opaken Nachbarn gekeult werden.
+- **gs_fog:** 1 333 Pixel. Hinter „FOOD“ erscheint eine spiegelverkehrte Schrift („Car WASH“ am Zaun).
+  - Gegenproben: Auch mit `HH_BB_CULL_OLD=1` erscheint sie, also ist es kein Billboard. Auch mit `HH_ENV_OFF=1`, also ist es nicht die Spiegelschicht.
+  - Laut (657) ist genau diese Fläche eine **Vorderseite** mit gespiegelter Schrift. Bisher verdeckte sie nur die zufällig geerbte Keulung. Die Spiegelung selbst ist weiter die offene Frage aus (657), keine Folge dieser Änderung.
+- **tunnel:** 9 Pixel.
+
+Regression 11/15/27: err=0.
+
+### (1652) Nachtrag: Die gespiegelte Schrift in gs_fog ist die opake Innenseite des Schaufensters
+
+Eingegrenzt mit `HH_HIDE_OBJ` auf der refshots-Aufnahme gs_fog:
+- `sign`, `glass` und `carwash_windows_indoor` ändern die Abweichung nicht.
+- `window` und `Dirtywindow` ändern sie.
+
+Das Objekt ist `Outside_Dirtywindow` (S22_GS, Platz 381). Es hat vier Flächen: zweimal `Signs_foodgasetc` (opak) und zweimal `Window_transp_64` (Alpha, TRANS0).
+
+Die gespiegelte Schrift ist die **opake** innere Schildfläche, gesehen durch das Glas. Sie war schon vorher schwach sichtbar: Die größte Abweichung alt/neu beträgt nur 22 Tonstufen. (1652) keult jetzt eine der beiden Glasscheiben als Rückseite, deshalb ist die Schrift klarer. Die opake Fläche selbst ändert (1652) nicht; ob das Original sie von außen zeigt, bleibt die Frage aus (657).
+
+## (1653) Straße+0x58 belegt: Gesamtlänge in der Bodenebene, geschrieben von der Nachbearbeitung FUN_8c0c9316
+
+Offen aus (1602). Roh gesucht nach allen Float-Schreibzugriffen mit Versatz 0x58 (`mov #88,r0`, danach `fmov.s frX,@(r0,rY)`): 64 Stellen im Abbild. Die richtige ist 0x8c0c93e0 in FUN_8c0c9316, der Nachbearbeitung der Straßensätze (Satzlänge 108, Basis *0x8c270d3c). Sie rechnet dort auch die Kategorietempi +0x4c/+0x50/+0x54 mit FUN_8c0c9164, siehe (1610).
+- 0x8c0c93dc..0x8c0c93e0: `Straße+0x58 = 0.0`
+- 0x8c0c93f0..0x8c0c9478: für i = 0 … n−2 (n = u16 bei Straße+0) wird `Straße+0x58 += FUN_8c0a8198((P[i].x, P[i].z), (P[i+1].x, P[i+1].z))`. P liegt bei *(Straße+4) mit Schrittweite 12.
+- Danach werden Straße+0x37/+0x38/+0x39 genullt (0x8c0c947a..0x8c0c9492, Kategoriezähler) und neu gruppiert.
+
+Die Annahme aus (1602) stimmt also. `road_len2d()` in traffic.c rechnet bereits genau das; nur der Kommentar ist von „ANNAHME“ auf den Beleg geändert. Kein Verhalten geändert, keine Regression nötig.
+- Lage (aus `HH_OBJ_FIND`): Das Objekt ist 600 tief (x 0..599, z ±372, y ±40). Die zwei Schildflächen liegen an beiden Enden. „FOOD“ ist die nahe Fläche, die gespiegelte Schrift die ferne, gesehen durch beide Scheiben. Nach der Wickelregel zeigt die ferne Fläche zur Kamera, ist also eine Vorderseite.
+- **Vermutung, nicht belegt:** Das ist ein Kniff der Grafiker. Ein Aufkleber am gegenüberliegenden Schaufenster erscheint, durch den Laden hindurch gesehen, auch in Wirklichkeit spiegelverkehrt. Prüfpunkt in docs/gemeinsam.md.
+
+### (1650) Nachtrag: Die Sonnenblende lässt die Vorschaulichtlage stehen (Punkt geschlossen)
+
+FUN_8c0c7054 blendet nur, solange w = obj+0x1c4 < 1 ist. Bei 0x8c0c7062..0x8c0c706a steht `fldi1; fcmp/gt`, sonst springt sie ans Ende 0x8c0c7208; die Versatzwörter 0x1c4/0x1cc/0x1d0/0x1c8/0x1b0 stehen bei 0x8c0c70f6..fe. Nur beim Blenden liest sie den gebundenen Satz *(obj+0x1b0).
+
+Roh gesucht über alle `mov.w`-Literale 0x1c4: Der Objekterzeuger FUN_8c09934a setzt `obj+0x1c4 = 1.0` (`fldi1 fr3` / `fmov.s fr3,@(r0,r1)` bei 0x8c099b92 und 0x8c099c30). Mit ihm legt FUN_8c08a1ce das Vorschauobjekt an, siehe (845). Ein frisches Objekt blendet also nicht, und die von FUN_8c08529c gesetzten Felder obj+0xfc/0x114/0x118 bleiben stehen. Der Bau aus (1650) gilt damit ohne Vorbehalt.
+
+## (1654) Gegenstandsvorschau: Objektsonne auch in Levels ohne Levellichter
+
+`hh_lighting_active()` verlangt `g_asw_lights.count > 0`. Die Vorschau aus (1650) blieb deshalb in Levels ohne Levellichter unbeleuchtet. Im ROM hängt ihr Licht aber nur am eigenen Satz obj+0xf8, siehe (1650); Levellichter braucht es dafür nicht.
+
+**Gebaut:** `pm_prev_light_on()` verlangt nur Hauptschalter (H), `HH_LIGHTMODEL` und keine Nachtsicht. Bei Nachtsicht schreibt das ROM 1,0 je Ecke, siehe (1137). Schalter `HH_PM_PREV_LIGHT_LVL_OLD=1` = alt.
+
+**Gemessen:** HQ (mit Levellichtern), Erste-Hilfe-Kasten: alt und neu pixelgleich. Ein Level ohne Levellichter ist nicht gemessen.
+
+**Nebenfrage, offen:** Auch Weltobjekte bekommen im ROM immer ihren eigenen Satz obj+0xf8 als Licht 0. Was dieser Satz bei ungebundenen Objekten enthält (Typ, Stärke), ist nicht gelesen. Davon hängt ab, ob Objekte in Levels ohne Lichter im Original auf der OBLI-Untergrenze liegen (dunkler) oder wie im Port unbeleuchtet voll hell sind.
+
+Regression 11/15/27: err=0.
+
+### (1654) Nachtrag: Neue Objekte werden an Satz 0 der benannten Levellichter gebunden
+
+Roh gelesen im Objekterzeuger FUN_8c09934a, 0x8c099b86..0x8c099c84. In beiden Zweigen, also gleich ob die Anzahl DAT_8c151cb4 ≠ 0 ist, gilt:
+- `obj+0x1c4 = 1.0` (keine Blende)
+- `obj+0x1b0 = 0x8c26edc8`, die Basis der Tabelle benannter Lichter (LGTS, Satz 0x7c, Anzahl DAT_8c151cb4, siehe asb_api.c)
+- Die 124 Byte von Satz 0 werden nach obj+0xf8 kopiert (FUN_8c123eb8, `mov #124,r0`).
+
+Nur der Zweig mit Anzahl ≠ 0 setzt zusätzlich obj+0x5c = 1 und kopiert die Farbfelder +0x118..+0x12c nach obj+0x60..+0x78.
+
+**Damit ist die Nebenfrage aus (1654) beantwortet:** Licht 0 jedes Objekts ist eine Kopie des **ersten** Levellichts, gewöhnlich die Sonne, die API[24] an Objekte bindet.
+- Der Port reicht alle Levellichter als Kandidaten an jedes Objekt, die Sonne mit dem Skalar obj+0x1c8 = 1, siehe (1168). Das deckt diesen Fall ab, solange Satz 0 das einzige Sonnenlicht ist.
+- Abweichen kann es nur in Levels ohne Lichter. Dort zeigt obj+0x1b0 auf Satz 0 einer leeren Tabelle (Inhalt unbekannt, vermutlich Reste oder Nullen), und der Port zeichnet unbeleuchtet. Nicht gebaut, weil der Inhalt in diesem Fall nicht belegt ist.
+
+### (1651) Nachtrag: HQ hat genau eine Sonne; die dunkle Vorschau folgt aus deren Farbe
+
+`HH_LIGHT_STATS=1` in HQ (27) meldet `LGTS lights: 20 (omni 5, spot 11, direct 3, sun 1)`. Die Bindung lautet `bind 'SunLight' (SUN)`. Je Typ behalten werden an der Menülage nur Sonnenecken (Typ 3: 200000/200000).
+
+Mit (1654) Nachtrag (Licht 0 = Satz 0 bzw. die gebundene Sonne) bekommt die Vorschau auch im ROM genau diese eine Sonne. Die fast schwarze HQ-Vorschau aus (1645) ist damit die Farbe von SunLight (dunkelblau, Sonde in (1645)) und keine Abweichung der Lichtauswahl. Gegen das Original weiter ungeprüft (Punkt in docs/gemeinsam.md).
+
+## (1655) Heldenvorschau: Clipuhr nach ROM, 2,4 s je Durchlauf (Schreiber von aus+0x41c gefunden)
+
+Offen aus (1643) bis Nachtrag 3. Der Schreiber ist FUN_8c07ec14 selbst, nur nicht als Literal 0x41c:
+- 0x8c07ec30: fr4 = 50/((Hz/2)·120) wird nach sp+0x298c gelegt.
+- 0x8c07edf0..0x8c07edfa: Der Wert wird geladen und nach **sp+0x254c** und **sp+0x2970** geschrieben (dasselbe nochmals bei 0x8c07f0ce/f0d2).
+- Die Ebenen liegen bei sp+0x2130 und sp+0x2554 und sind 0x424 groß, die Größe des Ausgabepuffers. Daher ist 0x2130 + 0x41c = 0x254c und 0x2554 + 0x41c = 0x2970: Feld +0x41c beider Ebenen.
+- Der Mischer FUN_8c07e924 bildet aus+0x41c = A + w·(B − A) = Schritt.
+
+Die Uhr G_8c2e1c3c wächst also je Aufruf um 50/((Hz/2)·120). Bei Hz/2 Aufrufen je Sekunde sind das **50/120 Durchläufe je Sekunde, 2,4 s je Durchlauf**, bei 50 und 60 Hz gleich und unabhängig von der Cliplänge. Die Uhr steht also nicht still; die Frage aus Nachtrag 3 ist damit erledigt.
+
+**Gebaut:** Phase += Δt · 50/120, Abtastzeit = Phase · (Bilder − 1)/fps. Die letzte ROM-Strecke (letztes Bild → Bild 0) kann `obj_pose_model_space` nicht abtasten; es bricht wie bisher beim letzten Bild um. Schalter `HH_PM_HERO_CLOCK_OLD=1` = Echtzeit mit Clip-fps (1641). `HH_PM_HERO_DUMP` gibt jetzt Bildzahl und fps des Clips aus.
+
+**Gemessen:** HQ (27), zu Fuß: Clip 0 mit 20 Bildern bei 30 fps. Vorher dauerte ein Durchlauf 0,63 s, jetzt 2,4 s, also rund 3,8-mal langsamer. Die Bilder 2500 und 2536 zeigen in beiden Uhren leicht verschiedene Kopfhaltungen; der Clip läuft.
+
+Regression 11/15/27: err=0.
+
+## (1656) Heldenvorschau spielt immer Fach 0 des Clipsatzes (STAND), nicht den laufenden Clip
+
+Roh gelesen in FUN_8c087354, Zweig zu Fuß:
+- 0x8c0873ea..0x8c087408: `sp+0x2558 = *(*(held+4) + 0x18 + 4·Byte[held+0x1e7]) + 8`. Das ist die Cliptabelle des Clipsatzes der Kleidungsvariante obj+0x1e7 (typ+0x18 → Satz → +8, wie in (936)/(937)).
+- 0x8c0874ca..0x8c0874ce: r6 = **(sp+0x255c), nach dem Push derselbe Platz. FUN_8c07ec14 bekommt also den **ersten** Eintrag der Tabelle.
+
+Im Port ist Fach 0 des Helden `STAND` (128 Clips, Reihenfolge des .AAD). Bisher posierte die Vorschau mit `hero->anim_clip`, also dem gerade laufenden Clip. Wer mitten im Lauf oder an der Wand pausierte, sah diese Pose.
+
+**Gebaut:** In `pm_hero_preview_draw` wird um `obj_pose_model_space` herum vorübergehend Clip 0 gesetzt; die Phase aus (1655) gilt für dessen Länge. Der Motorradzweig ist nicht betroffen, dort posiert das ROM nicht neu.
+- Schalter `HH_PM_HERO_CLIP0_OLD=1` = laufender Clip.
+- Messsonde `HH_PM_HERO_TEST_CLIP=<n>` setzt den laufenden Clip auf n.
+- `HH_PM_HERO_DUMP` nennt jetzt Clipzahl, Name von Fach 0 und den laufenden Clip.
+
+**Gemessen:** HQ (27), `HH_PM_HERO_TEST_CLIP=3` (STAND_WALL_HW), Bild 2500. Alt zeigt Jack mit erhobener Waffe an der Wand, neu steht er in STAND.
+
+Regression 11/15/27: err=0.
+
+### (1650) Nachtrag 2: Der Öffner FUN_8c08a1ce setzt andere Lichtwerte, die der Zeichner aber jedes Bild überschreibt
+
+FUN_8c08a1ce (Öffnen der Vorschau, 0x8c08a2f4..0x8c08a38e) füllt den Lichtsatz des neuen Objekts:
+- obj+0x100/+0x104 = 0/1
+- Farbe A obj+0x118..+0x120 = (0,89, 0,92, 1,0)
+- Farbe B obj+0x124..+0x12c = 0
+- obj+0x5c = 1, obj+0x60..+0x68 = 0
+- obj+0x1c4 = 1, und obj+0x1c8/+0x1cc/+0x1d0 = 0,4
+- Startwerte Gier 0x8c246054 = 0,2 und Neigung 0x8c246058 = 0,3; der Port hat beide schon so.
+
+FUN_8c08529c überschreibt bei jedem Aufruf unbedingt, direkt nach der Nullprüfung (0x8c0852c0..0x8c085306): Farbe (1, 1, 1), Skalar obj+0x1c8 = 1, Typ 3, Richtung (0, 0, 1). Erst danach zeichnet es. Die Werte des Öffners kommen also nie ins Bild; der Bau aus (1650) bleibt richtig.
+
+## (1657) Gemeinsame Flycast-Sitzung 2026-12-11 an der Tankstelle (S22_GS): drei Punkte aus docs/gemeinsam.md erledigt
+
+- **STAT-Vorschau-Uhr live bestätigt** ((1643)/(1655)): Phase `0x8c2e1c3c` 148 s lang aus dem Flycast-Speicher mitgelesen (nur lesend). Jeder Schritt ist 0,016667 = 50/((50/2)·120); 25 Takte/s ergeben 0,417 Durchläufe/s, also 2,4 s je Durchlauf. Das deckt sich genau mit dem Bau aus (1655). Abschnitte mit weniger Takten: Menü zu oder anderer Reiter. Die Gier 0x8c14da94 lief dabei von 0 auf 2,28.
+- **Spiegelschrift im Schaufenster** ((1652) Nachtrag): Auch im Original steht links neben „FOOD“ ein spiegelverkehrtes „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“ (Bild `Flycast-2026-12-11 17-55-27.png`). Die Keulung je Kontext aus (1652) ist damit richtig. **Offen:** Im Original ist die Schrift deutlich blasser als im Port. Noch nicht vom selben Standort verglichen; möglich ist, dass das Glas im Port zu wenig deckt.
+- **ITEM-Vorschau** ((1648)–(1650)): Der Nutzer hat sie im Original angesehen, Urteil „sieht sehr gut aus“. Kein Bild, kein pixelgenauer Vergleich.
+
+## (1658) STAT-Vorschau in Wolfpack HQ F1: Original und Port hell; die schwarze Vorschau aus (1645) war S48_HQ_2
+
+Gemeinsame Flycast-Sitzung 2026-12-11.
+- **Original** (Bild `Flycast-2026-12-11 18-06-12.png`, Ortsname „Wolfpack HQ F1“): Jack in der STAT-Vorschau hell beleuchtet. Der Nutzer hat sich zusätzlich in den Schatten gestellt; die Vorschau blieb hell.
+- **Speicher des Originals:** DAT_8c151cb4 = 2 benannte Lichter, beide Typ 3 (Sonne).
+  - LGTS0: Farbe (1,0, 0,988, 0,922), B (0,204, 0,247, 0,290), Richtung (−0,439, −0,862, 0,253).
+  - LGTS1: Farbe (0,561, 0,588, 0,620), B 0, Richtung (−0,471, −0,861, 0,190).
+  - Jacks obj+0xf8 trug zuerst LGTS1 (obj+0x1b0 = 0x8c26ee44 = Satz 1), im Schatten LGTS0 (obj+0x1b0 = 0x8c2444b4, Farbe wie Satz 0). Die Bindung wechselt also mit dem Ort; beide Sonnen sind hell. obj+0x1c4 = obj+0x1c8 = 1.
+- Beide Farben stehen nur in S27_HQ_1.AHF (Bytesuche über alle cd1-Archive). Das ist **Port-Index 13** (`E2_HQ_1.ASW`, 15 Lichter, davon 2 Sonnen).
+- **Port, Index 13, Bild 2500:** Jack hell, Schattierung wie im Original. Mittelwert der Figur (ohne Blaugrund): Flycast (64, 48, 43), Port (51, 41, 44), also etwa 20 % dunkler. Vermutung: andere der beiden Sonnen gebunden; nicht untersucht.
+- **Korrektur zu (1645)/(1651):** Die fast schwarze Vorschau stammt aus Index 27 = **S48_HQ_2** (`E3_HQ_2.ASW`, eine Sonne `SunLight` (0,196, 0,310, 0,416)). „HQ“ in jenen Einträgen meint dieses spätere Level, nicht HQ F1. Ob Jack dort im Original auch dunkel ist, ist offen.
+
+### (1658) Nachtrag: Die „20 % dunkler“ sind fast nur Glanzlichter; beide Sonnen sind im Port gleich
+
+- Port Index 13 (`HH_LGTS_DUMP`): `SunLight` Farbe (1, 0,988, 0,922), B (0,204, 0,247, 0,290), Richtung (−0,439, −0,862, 0,253), INTE 3; `Sunlight_inside` (0,561, 0,588, 0,620), B 0, Richtung (−0,471, −0,861, 0,190). Das sind Wert für Wert LGTS0/LGTS1 aus dem Speicher des Originals.
+- Verteilung der Figur (ohne Blaugrund), Flycast/Port: Median (37, 36, 34)/(35, 35, 37), unteres Viertel (25, 23, 23)/(24, 23, 23), **oberes Zehntel (206, 127, 92)/(174, 111, 85)**. Schatten und Mitteltöne stimmen; nur die hellsten Hautstellen sind im Port etwa 15 % schwächer.
+- Möglicher Grund, nicht geprüft: Der Port bietet der Vorschau beide Sonnen an (Statistik „3: 400000/400000“, zwei je Ecke), das ROM nur die eine in obj+0xf8 plus Zelllichter. Das müsste den Port aber heller machen, nicht dunkler. Kein Bau; Abweichung zu klein für einen sicheren Schluss aus einem Bild.
+
+## (1659) Flycast-Fahrt S14_AP_OUT 2026-12-11: Das Original hüpft bergauf auch; kein Zug nach links
+
+Aufzeichnung `.claude/work/flycast_walk/bike_20261211.txt` (bikerec_voll.py, 561 s, 13 969 Zeilen, nur lesend).
+- **Luftphasen:** In 5-s-Abschnitten bergauf bis 46 % der Zeit mindestens ein Rad in der Luft (80 s: 46 %, 130 s: 20 %, 180 s: 25 %, 330 s: 19 %), Nick dabei −0,1..+0,35. Bergab ähnlich (15–32 %). Das gemeldete Wippen bergauf (gemeinsam.md, Lauf 22) ist damit Verhalten des Originals; (1426) hatte nur die überhöhte Fassung behoben.
+- **Lenkung:** Mittelwert auf geraden Abschnitten ±0,01. Ausschläge −0,13..−0,2 nur beim Bremsen und Wenden. Das Original zieht nicht nach links. Ob der Port es tut, ist noch an einer Port-Fahrt zu messen.
+- **Hände am Lenker:** nicht geprüft, kein Bild.
+
+## (1660) Punktetafel in der freien Fahrt: Im Original steht der Zähler schon auf dem Ziel; (1448) bestätigt, Port richtig
+
+Live 2026-12-11, S14_AP_OUT, Flycast-Speicher nur gelesen.
+- `0x8c20c3b8` (in gemeinsam.md als Zählerstand genannt) ist nicht der Zähler; es liest −0. Richtig sind die Felder aus `skillpoint_hud.c`: `0x8c149f38` Anzeige, `0x8c149f3c` Ziel, `0x8c149f30` Zuwachs, `0x8c149f34` dessen Grenze, `0x8c149f2c` Spitze.
+- Gemessen: Anzeige 250, Ziel 250, Grenze 0,35. Über 150 km/h steigt der Zuwachs bis 0,35 und bleibt dort, die Spitze folgt dem Tempo (0,2 bei 150, 0,29 bei 222 km/h); unter 150 km/h fallen beide wieder ab. Die Anzeige bleibt 250.
+- Die Gutschrift FUN_8c049978 (einziger Aufrufer 0x8c0f8368 im Motorradtakt) multipliziert mit der Stufentabelle 0x8c133d9c = (0,5, 0,4, 0,3, 0,25, 0,2), im Speicher gleich dem Abbild.
+- **Folgerung:** Die Tafel gleitet nur bei einer Änderung der ganzen Zahl ein (1448); mit Anzeige = Ziel ändert sich nichts. Das Video vom 2026-11-30 zeigt dasselbe. Der Port startet direkt mit 0 Punkten und zeigt die Tafel deshalb; das ist Spielstand, kein Fehler.
+
+## (1661) „Motorrad zieht nach links“ geschlossen: Port fährt ohne Lenkeingabe exakt geradeaus
+
+- **Port, headless:** North District (Index 62), `HH_BIKE_TEST=5:-29400:4600:0` (Vollgas nach −z, Straßenmitte), `HH_BIKE_REC`. Lenkung 0, Rolle 0, und x bleibt von z 4463 bis −36602 (bis 243 km/h) auf **−29400**. Kein Zug in der Physik.
+- **Original** (1659): Lenkmittel auf Geraden ±0,01.
+- Die Meldung aus der Spielsitzung 2026-11-28 lässt sich damit weder in der Physik des Ports noch im Original finden. Verbleibende Möglichkeit: Eingabe. Der Port nimmt je Achse 12 % Totzone (`gp_axis_norm`, `sdk/impl/kamui2.c`); die Totzone des ROM ist nicht gelesen. Ohne neue Meldung kein Bau.
+
+## (1662) Befund: Spiegelschrift an der Tankstelle im Original blass, im Port kräftig; spricht gegen das Keulen durchscheinender Rückseiten, nicht gebaut
+
+- **Original** (1657): Die gespiegelte Schrift in `Outside_Dirtywindow` ist sichtbar, aber blass.
+- **Port vor (1652):** Laut Nachtrag zu (1652) war sie ebenfalls nur schwach zu sehen. Durchscheinende Streifen erbten damals die Keulung des zuletzt gezeichneten Objekts, meist Jack (0 = keine Keulung), sodass beide Scheiben `Window_transp_64` gezeichnet wurden.
+- **Port seit (1652):** Die Scheibe vor der fernen Schildfläche ist von außen eine Rückseite und wird gekeult. Damit bleibt nur eine Glasschicht übrig, und die Schrift wird kräftig.
+- **Deutung, nicht belegt:** Das Original zeichnet diese durchscheinende Rückseite. Die Keulung der Modellflächen im ROM ist weiter ungelesen ((713): „MODEL surfaces' heads are built elsewhere, unread“). Eine Literalsuche nach den Keulungsbits 0x08000000/0x10000000/0x18000000 führte nur zu FUN_8c16d5a0 (0x8c16d620..0x8c16d656). Das ist **keine** Keulung, sondern die Umsetzung des Texturpixelformats (Bits 27–29 des Texturworts; r7 = Format 0x500..0x1100 und Untertyp 0..4). Die Keulung der Modellstreifen bleibt ungelesen.
+- **Nicht gebaut:** Ein Bild aus anderem Blickwinkel reicht nicht, um die Regel für alle Levels umzustellen. (1652) hatte in lab und gs_fog sichtbare Folgen; ein Gegenbeweis bräuchte gleiche Blickpunkte oder den Aufrufer.
+- **Nächster Schritt:** den Bau der Polygonköpfe für Modellstreifen finden (kmGenerateStripHead bzw. direkte TA-Kopfwörter) und dessen ISP-Wort lesen, oder in Flycast vom selben Standort ein Bild machen und mit `HH_CULL_CTX_OLD=1` gegen den heutigen Stand vergleichen.
+- **Nachtrag Suche:** `_kmChangeStripCullingMode` (0x8c15a640) hat entgegen (713) einen Aufrufer, die Hülle FUN_8c090c3e(modus) auf den gemeinsamen Streifenkopf `*0x8c150dfc`. Diese Hülle ist aber tot (kein Literal, kein bsr im Abbild). Die übrigen Literale 0x08000000/0x10000000 im Spielcode (0x8c01caa0, 0x8c05b5e0, 0x8c05ce4c, 0x8c0de54a) sind Objekt- bzw. Gegnerflaggen, keine ISP-Bits. Das Spiel ändert die Keulung des Streifenkopfs also nirgends. Sie bleibt beim Wert, mit dem `*0x8c150dfc` angelegt wird; den Anleger zu lesen ist der nächste Schritt.
+- **Nachtrag 2: Die Keulung der Modelle ist gelesen.** Der Streifenkopf aller Modellzeichner ist `*0x8c150dfc` = 0x8c2473b0. Nur FUN_8c0c4ce0 (Schatten, 0x8c0c4ea0/ee8/f18) hängt ihn kurz auf 0x8c2071c0/200/240 um und stellt ihn bei 0x8c0c4fe6 zurück; eine Rohsuche nach allen Schreibern bestätigt das. Angelegt wird er in FUN_8c091ef0 per `kmGenerateStripHead03` mit dem Kontext 0x8c2473f4 (`km2stcxt.h`):
+  - +4 nListType 0 (opak), +0x18 bGouraud 1, **+0x1c nDepthCompare 6** (KM_GREATEREQUAL), **+0x20 nCullingMode 3 = KM_CULLCW**, +0x24 bZWriteDisable 0.
+  - (713) nannte diesen Kopf „modifier head“; das stimmt nicht, er ist der opake Standardkopf.
+  - Die Modellzeichner (FUN_8c0c503c, FUN_8c0c57ec, FUN_8c0c9930, FUN_8c09346c, FUN_8c090d50) ändern am ISP-Wort +4 nur Tiefenvergleich (Bits 29–31) und Z-Schreiben (Bit 26), **nie die Keulungsbits 27/28**.
+  - **Folgerung:** Opake Modellflächen keult das ROM im Uhrzeigersinn. Die Windungsregel des Ports ((708)/(713)) ist damit für opake Flächen belegt.
+  - **Offen:** Wie durchscheinende Modellflächen in die durchscheinende Liste kommen. Wort 0 (Listentyp, Bits 24–26) des Kopfs liest FUN_8c090974, aber kein Schreiber wurde gefunden (keine Literale 0x8c2473b0 außer Anleger und Schattenrückstellung, keine Masken 0xf8ffffff). Läuft die durchscheinende Liste über einen anderen Weg (eigene Köpfe aus den Modelldaten?), gilt für sie vielleicht eine andere Keulung. Das würde die blasse Spiegelschrift im Original erklären.
+- **Nachtrag 3: Auch durchscheinende Modellflächen keult das ROM.** Die gehäuteten Modellzeichner FUN_8c0c3fa4, FUN_8c0c503c, FUN_8c0c57ec, FUN_8c0c5d5a und FUN_8c0d0c12 bauen je Fläche den Kopf im gemeinsamen Streifenkopf um, ebenso der Lichtfleckzeichner FUN_8c095ba8:
+  - Wort 0: `w0 & maske | … | ((tex+4) << 1 | (tex+5) | 1) << 25`. Der Listentyp (opak/durchscheinend) kommt aus den Bytes +4/+5 des Texturdatensatzes.
+  - Wort 1 (ISP): `w1 & 0xfffc0000 | 8 bzw. 0x80`. Die Bits 27/28 (Keulung) bleiben also stehen, KM_CULLCW aus FUN_8c091ef0 (Nachtrag 2).
+  - Damit gilt die Keulung für jede Liste, auch die durchscheinende. (1652) liegt richtig; die Deutung aus (1662), das Original zeichne die durchscheinende Rückseite, ist **widerlegt**.
+- **Die blasse Spiegelschrift im Original hat also einen anderen Grund.** Möglich wären Glasalpha bzw. Eckfarbe, die Sortierung der durchscheinenden Liste (Autosort, (1453)/(1454)), Nebel oder Licht im Laden, oder schlicht der Blickwinkel. Klären lässt sich das nur mit einem Bild vom selben Standort (Punkt in gemeinsam.md).
+
+## (1663) Eine Sonne je Objekt, wie FUN_8c0c7216; in Levels mit zwei Sonnen bekam jedes Objekt beide
+
+- **ROM:** Licht 0 ist immer der eigene Satz obj+0xf8, eine Kopie des gebundenen Satzes *(obj+0x1b0); ohne Bindung ist das Satz 0 der benannten Lichter ((1650), (1654) Nachtrag). Danach kommen nur Zelllichter. Die Sonnen (SUNL) stehen nicht im Objektregister ((417)), also in keiner Zelle. Jedes Objekt hat damit genau eine Sonne.
+- **Port bisher:** Jede Sonne des Levels war Kandidat jedes Objekts (`light_reaches_sphere` gibt für SUN immer 1). S27_HQ_1 und die Levels hinter hq3 und tunnel haben je zwei Sonnen.
+- **Gebaut** (`src/lighting.c`): `hh_light_begin_model` wählt `s_sun_pick`. Bei einer API[24]/[25]-Bindung an eine Sonne ist es diese (Index aus `hh_light_note_sun_light`/`hh_light_blend_sun`), bei einer Bindung an ein Nicht-Sonnenlicht keine, ohne Bindung die erste Sonne in Dateireihenfolge (≈ Satz 0). Die Vertexschleife und die Offset-Schleife überspringen alle anderen Sonnen. Schalter `HH_SUN_ONE_OLD=1` = alle Sonnen.
+- **refshots alt/neu:** 9 von 11 Bildern pixelgleich. hq3 (9815 px, max 33) und tunnel (4406 px, max 37): Jack bzw. Motorrad und Fahrer leicht dunkler. Für den Tunnel passt das zum Originalvideo ((1451): dort fast schwarz).
+- **Gegen das Original** (Flycast-Bild 2026-12-11, STAT-Vorschau HQ F1, Port Index 13, Figur ohne Blaugrund):
+  - Flycast: Median (37, 36, 34), oberes Zehntel (206, 127, 92), unteres Viertel (25, 23, 23).
+  - alt: (35, 35, 37), (174, 111, 85), (24, 23, 23).
+  - neu: (39, 38, 42), (220, 137, 99), (25, 24, 23).
+  - Die Glanzlichter liegen jetzt 7 % über statt 15 % unter dem Original. Damit ist die Restabweichung aus (1658) Nachtrag weitgehend erklärt. Heller statt dunkler wird es, weil die Lichtmischung mehrere Lichter gegeneinander gewichtet; die graue zweite Sonne zog die Farbe herunter.
+- Regression 11/15/27: err=0.
+
+## (1664) Installationsverzeichnis, Schritt 1: `headhunter --install` aus entpackten Disc-Ordnern
+
+- **Wunsch des Nutzers** (2026-12-14): Spieldaten lokal in einem Installationsverzeichnis, damit Mods funktionieren. Plan und Regeln in `docs/features.md`.
+- **Gebaut:** `src/install.c`/`install.h`; `main.c` fängt `--install` vor der Konfig-Suite ab (kein Fenster).
+  - `./headhunter --install ../dump_v2/cd1 ../dump_v2/cd2` erzeugt `install/`:
+    - `data/` mit jedem Archiveintrag einmal und den losen Disc-Dateien;
+    - `discN/` mit den Dateien im Disc-Wurzelverzeichnis;
+    - `archives/cdN/*.lst` mit den Archiveinträgen in Originalreihenfolge;
+    - `shadowed/` und `install.txt`.
+  - Jede Datei wird nach dem Schreiben zurückgelesen und verglichen.
+  - Die Disc-Nummer stammt aus `IP.BIN` („GD-ROM1/2“).
+  - `install/` steht in `.gitignore`.
+- **Ergebnis:**
+  - 141 Archive, 48 067 Einträge → 11 116 Dateien (37 176 Doppelungen).
+  - 185 lose Dateien, 6 Wurzeldateien.
+  - 4 verdeckte Archivfassungen, 0 Konflikte, 0 Fehler.
+  - Laufzeit etwa 4 s.
+- **Unabhängige Gegenprobe** (Python, liest die AHF selbst): alle 48 302 Dateien byte-gleich, `.lst` ohne Abweichung. Ein zweiter Lauf ergibt eine identische `install.txt`.
+- **Befund für Schritt 2:** Der Port liest die Sprachtabellen zuerst aus dem Archiv (`locale.c` „Archive first, then disk“, `document_screen.c:370` `locale_load_from_ahf("DATABASE_CAPTIONS")`). Das ROM nimmt nur die lose Disc-Datei (`FUN_8c07b3b8` mit `_DAT_8c147b6c` = 0). Bei `DATABASE_CAPTIONS`/`STRING_COLLECTION` liest der Port damit die tote Archivfassung mit anderem Text. Mit dem Installationsverzeichnis erledigt sich das von selbst, weil `data/` die Disc-Fassung enthält.
+- Regression 11/15/27: err=0.
+
+## (1665) Installationsverzeichnis, Schritt 2: `headhunter` liest aus `install/` (Archive, Dateien, Mods)
+
+- **Gebaut:** `src/vfs.c`/`vfs.h`. Aktiv, wenn `install/install.txt` existiert (sonst `../install`, oder `$HH_INSTALL_DIR`), die cfg weder `ahf_roots` noch `asset_roots` setzt und `HH_INSTALL` nicht `0` ist. Nur `headhunter` schaltet es ein (`vfs_want()` in `main.c`). `asset_debug` (Datei des Nutzers) und die übrigen Werkzeuge durchsuchen die Wurzeln selbst und bleiben deshalb beim alten Weg.
+  - **Archive:** `paths_ahf_root()` liefert `install/archives/cd1/` und `cd2/`. `ahf_open_from_search_paths` findet `X.lst`, `vfs_archive_open` setzt daraus ein `ahf_archive_t` aus `data/` zusammen. Der Katalog liest `.lst` als `.AHF`; Indizes und Reihenfolge bleiben gleich.
+  - **`assets/`-Baum:** `paths_asset_root()` = `@install`, ein virtueller Baum `<ARCHIV>/<pfad ohne HEADHUNTER\>`, errechnet aus den Listen; so hat ihn früher `tools/unpack_ahf.py` angelegt. Die Wurzel muss **ein** Pfadbestandteil sein: `asb_named_res_ahf` und der Archivwechsel zerlegen Asset-Pfade am ersten `/`. Mit `install/.view` lieferten sie das Archiv „.view“.
+  - **Lesestellen:** 22 Dateien in `src/` sowie `audio64.c` und `kamui2.c` mechanisch auf `hh_fopen`/`hh_opendir`/`hh_readdir`/`hh_closedir`/`hh_stat` umgestellt. Diese laufen ohne Installation unverändert durch. Die drei `popen("find …")`-Selbsttests (`HH_AMA_TEST`, `HH_MORPH_TEST`) laufen jetzt über `vfs_find_stream`.
+  - **Disc-Ordner:** neu `paths_disc_dir()`, mit Installation `install/data/`. Musik (`music.c`), Szenenton (`acm_play.c`) und Videos (`fmv_player.c`, für ffmpeg über `vfs_real_path`) nutzen es statt „Elternordner der Archivwurzel“. HIGHPOLY im Pausenmenü öffnet über `game_ahf_open_file`.
+  - **Mods:** `install/mods/<name>/<pfad>` verdeckt `data/<pfad>`. Pfade sind ohne Rücksicht auf Groß/Klein, die Mods werden alphabetisch geordnet, der erste gewinnt. Das gilt für Archive, den virtuellen Baum und lose Dateien.
+- **Messungen:**
+  - Zugriffsprotokoll (LD_PRELOAD auf fopen/opendir): im Installationsmodus 0 Zugriffe auf `dump_v2/` oder `assets/`.
+  - refshots alt (`HH_INSTALL=0`) gegen neu: alle 11 Bilder pixelgleich. Laut Protokollen liefen alle 11 neuen Läufe aus `install/`, keiner der alten.
+  - Archive einzeln (Testprogramm mit `vfs.o` + `ahf_archive.o`): 141 Archive, 48 067 Einträge; Name, Größe und Bytes stimmen bis auf 4 überein. Die 4 sind `DATABASE_CAPTIONS.CSV`/`STRING_COLLECTION.CSV` in `HEADHUNTER.AHF` beider Discs, die jetzt die Disc-Fassung liefern. Damit liest der Port, was das ROM liest ((1664), Befund für Schritt 2).
+  - Mod-Test: `mods/test_angela/headhunter/texture/jack/Jack_Body_New.pvr` (Angelas Outfit, kleingeschrieben). hq3 ändert sich (38 214 px), Jack trägt das Outfit. Ohne Mod ist das Bild wieder pixelgleich.
+  - Ladezeit der Level: im Mittel etwa +7 % (7 Level, −15 % bis +17 %).
+- **Restrisiko:** Der virtuelle Baum liefert Ordnerinhalte in Listenreihenfolge, ext4 in Hash-Reihenfolge. Suchen mit Teilnamen-Rückfall („erster Treffer“) könnten bei mehreren Kandidaten anders wählen. In refshots und Regression war davon nichts zu sehen.
+- Regression 11/15/27: err=0. Alle Programme bauen; `asset_debug --selftest`: alle Proben bestanden.
+
+## (1666) Installationsverzeichnis, Schritt 3: Installation direkt aus Disc-Abbildern (GDI, CUE/BIN, CHD)
+
+- **Gebaut:** `src/disc_image.c`/`.h`, ohne neue Abhängigkeit.
+  - **GDI-Spurliste** (`nr lba typ sektorgröße datei versatz`, Namen in Anführungszeichen).
+  - **CUE:** `REM HIGH-DENSITY AREA` setzt die nächste Datei auf LBA 45000 (Redump-Schreibweise), eine Spur je Datei.
+  - **Sektoren:** 2352 Byte (Mode 1 Nutzdaten ab +16, Mode 2 Form 1 ab +24) oder 2048 Byte.
+  - **ISO 9660:** Primärdeskriptor bei Spurbeginn + 16. Die LBAs im Dateisystem sind **absolut** (Headhunter-Wurzel bei LBA 45020). Leere Satzlängen springen zum nächsten Sektor, `;1` wird abgeschnitten.
+  - **`IP.BIN`** steht nicht im Dateisystem, sondern ist Sektor 0–15 der Spur 3 (32 KiB, gleich `dump_v2/cd1/IP.BIN`).
+  - **CHD:** `chdman extractcd` erzeugt ein temporäres GDI im Zielordner (`/tmp` ist hier ein tmpfs, 1,3 GB je Disc). Mit `TMPDIR` lässt sich der Ort ändern; nach dem Lesen wird der temporäre Ordner gelöscht.
+- **`install.c`:** Eine Quelle ist jetzt entweder ein Ordner oder ein Abbild. Archive werden aus einem Puffer installiert (`install_ahf_buf`), lose Dateien über `put_loose`; die Reihenfolge ist wie bei Ordnern, erst die Archive sortiert, dann alles andere.
+- **Fehler aus Schritt 1 behoben:** Ein fehlgeschlagener Lauf schreibt `install_fehler.txt` statt `install.txt`. Vorher hatte mein Fehlerfall-Test `--install /gibtsnicht` die `install/install.txt` der echten Installation mit lauter Nullen überschrieben; die Daten blieben unberührt. `install/` ist neu erzeugt.
+- **Messung:** Installation aus GDI, aus CUE und aus CHD (mit `chdman createcd` aus den GDI erzeugt) jeweils für beide Discs, verglichen mit der Installation aus `dump_v2`:
+  - `install.txt` ist ohne die `quelle`-Zeilen in jeder Zeile gleich, einschließlich Prüfsummen und Herkunftsspalte.
+  - `data/`, `archives/`, `disc1/`, `disc2/` und `shadowed/` sind laut `diff -r` byte-gleich.
+  - Dauer: GDI/CUE etwa 4 s, CHD etwa 65 s (Entpacken durch chdman).
+- **Folge:** `dump_v2/` wird für die Installation nicht mehr gebraucht. `asset_debug` und die Python-Werkzeuge lesen aber noch daraus.
+
+## (1667) Installationsverzeichnis, Schritt 4: Mod-Liste und Installationsort in `headhunter.cfg`
+
+- **Neue Schlüssel** (`config.c`/`.h`, auch als `--mods`/`--install-dir`):
+  - `install_dir`: leer = `install`, sonst `../install`; `$HH_INSTALL_DIR` geht vor. Ein falscher Wert führt zu einer Warnung, danach gilt die Vorgabe.
+  - `mods`: `;`-Liste mit Vorrang in Listenreihenfolge (der erste gewinnt). `-name` = aus, `-*` = alle nicht genannten aus. Nicht genannte Mods folgen alphabetisch, damit ein neuer Ordner ohne Konfigurationsänderung wirkt. Nicht vorhandene Namen werden gemeldet und übergangen.
+- **Durchreichen:** `paths.c` gibt beide Werte per `vfs_configure()` an `vfs.c` weiter. So bleibt `vfs.o` ohne `config.o` linkbar (font_preview, acm_walk, adp_walk, txt_walk).
+- **Bericht:** `--print-config` führt jeden Mod mit Status: aus, aktiv mit Zahl der wirksamen Dateien, oder aktiv, aber jede Datei schon von einem früheren Mod belegt. Beim Start werden höchstens 20 Moddateien je Mod einzeln protokolliert.
+- **Messung** mit zwei Test-Mods, die beide `JACK_BODY_NEW.PVR` ersetzen (`a_outfit`, `b_haare`):
+  - `--print-config` ergibt für `""`, `b_haare`, `-a_outfit`, `-*`, `b_haare;-*` und einen unbekannten Namen jeweils die erwartete Reihenfolge und den erwarteten Status. Die Konfigurationsdatei bleibt dabei unverändert.
+  - Bild hq3 mit der refshots-Konfiguration:
+    - `-*` ist pixelgleich zu `ref_inst_new/hq3.ppm`.
+    - `""` lässt `a_outfit` wirken (42 295 px anders).
+    - `b_haare` lässt `b_haare` wirken (42 331 px gegenüber `""`).
+  - `config_save` schreibt beide Schlüssel leer und mit Erklärung (an einer Kopie geprüft).
+
+## (1668) Befund zu (1654): Levels ohne Levellichter gibt es nicht; nur E2_HQ_2 hat kein Sonnenlicht als Satz 0
+
+Gezählt wurde in allen 72 `.ASW` unter `install/data`: das erste `LGTS` und der erste Typ-Tag dahinter.
+- **Ohne LGTS** ist nur `OBJECT/DUMMY/DUMMY.ASW`, kein spielbares Level. Die offene Frage aus (1654) („Objekte in Levels ohne Lichter: OBLI-Untergrenze oder voll hell?“) betrifft also kein Level. Abgeschlossen.
+- **Satz 0 ist `SUN_`** in 70 Levels. Der Port nimmt ohne API[24]-Bindung die erste Sonne (`sun_pick_for`); das ist derselbe Satz.
+- **Satz 0 ist `OMNI`** nur in `OBJECT/HQ/E2_HQ_2.ASW` (Archiv S27_HQ_2; 3 Lichter, keine Sonne). Laut FUN_8c09934a ist Licht 0 jedes ungebundenen Objekts dort eine Kopie dieses Omni (obj+0xf8). FUN_8c0c7216 hängt danach die Zelllichter an. Ob derselbe Omni dort ein zweites Mal vorkommt, also doppelt wirkt, ist nicht gelesen. Der Port zählt ihn einmal als Kandidaten.
+- **Nicht gebaut.** Es betrifft ein einziges Level, und die Doppelzählung ist nicht belegt. Belegt würde sie durch einen Flycast-Vergleich von S27_HQ_2 (Helligkeit nahe dem Omni) oder durch das Lesen, wie die Zellliste aus LGTS befüllt wird.
+
+## (1669) Ohne Spieldaten bricht `headhunter` mit einer Installationsanleitung ab
+
+Vorher: In einem Ordner ohne `install/` und ohne `dump_v2/` meldete der Port 26-mal `Cannot find AHF file`, öffnete aber trotzdem ein leeres Fenster und lief weiter (Exit 0). Ein Hinweis, was zu tun ist, fehlte.
+
+**Gebaut:** `game_init.c` prüft nach `paths_check()`, ob sich `HEADHUNTER.AHF` öffnen lässt; jedes Level braucht dieses Archiv. Fehlt es, steht auf stderr der Aufruf `./headhunter --install "Disc 1.gdi" "Disc 2.gdi"` (auch .cue, .chd, Ordner), dazu `install_dir=`/`--install-dir` und `--print-config`, und der Port endet mit Exit 1. Die Prüfung läuft vor der Fenstererzeugung.
+
+**Gemessen:**
+- Leerer Ordner mit einer Kopie des Programms: Hinweis erscheint, Exit 1.
+- Mit `install/` und mit `HH_INSTALL=0` (`dump_v2`): kein Hinweis, kein `Cannot find`.
+- Regression 11/15/27: err=0.
+
+### (1668) Nachtrag: In E2_HQ_2 ist Licht 0 ein Rest des vorigen Levels
+
+Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Lichter hinter dem `SUNL`-Schild kommen in die Tabelle benannter Lichter 0x8c26edc8 (FUN_8c0bc854, (417)); die übrigen sind gewöhnliche Registerobjekte in den Zellen.
+- In 70 Levels steht hinter dem ersten `SUNL` ein `SUN_` (1 bis 4 SUNL je Level). Satz 0 ist dort die erste Sonne, wie der Port sie wählt.
+- **E2_HQ_2.ASW hat kein `SUNL`.** Die drei LGTS sind gewöhnliche Lichter, der Omni kommt also nur über die Zelle, nicht doppelt. Die Frage aus (1668) ist damit beantwortet.
+- **Dafür ist dort Satz 0 ein Rest:** FUN_8c04c00c setzt beim Levelwechsel nur die Anzahl `DAT_8c151cb4 = 0` und leert die Tabelle nicht. FUN_8c09934a kopiert Satz 0 trotzdem nach obj+0xf8 (Zweig „Anzahl 0“), und FUN_8c0c7216 nimmt obj+0xf8 immer als Licht 0. In E2_HQ_2 bekommt also jedes Objekt die **erste Sonne des zuvor geladenen Levels**; nach einem Kaltstart direkt in das Level wäre es vermutlich ein genullter Satz. Der Port zeichnet dort ohne Sonne.
+- **Nicht gebaut:** Das Verhalten hängt vom Spielverlauf ab, und ob die Sonne des Vorgängers sichtbar wirkt, ist nicht gemessen. Ein Flycast-Bild in S27_HQ_2 (Aufzugsstock E2) gegen den Port würde es entscheiden. Kandidat für docs/gemeinsam.md.
+
+## (1670) Python-Werkzeuge lesen aus `install/` (Nutzerauftrag 2026-12-14)
+
+- **Neu: `tools/hh_data.py`**, ein gemeinsamer Helfer. Ohne Installation (oder mit `HH_INSTALL=0`) fallen alle Funktionen auf die alten Orte zurück, `dump_v2/` und `assets/`.
+  - `rom_path()` → `install/disc1/1ST_READ.BIN`.
+  - `disc_archives(n)` → Archivnamen aus `install/archives/cdN/*.lst`.
+  - `iter_archives(n)` → Einträge (Pfad, Größe, Leser) aus `.lst` + `data/`.
+  - `assets_root()` → `install/assets_view/`. Das ist ein Symlinkbaum `<ARCHIV>/<Pfad ohne HEADHUNTER\>` nach `data/`, im Aufbau wie das frühere `assets/` und mit denselben Regeln wie `src/vfs.c` (cd1 gewinnt, Einträge der Größe 0 fehlen wie bei unpack_ahf). Er wird beim ersten Aufruf in etwa 1 s gebaut und neu gebaut, wenn sich `install.txt` ändert.
+- **Umgestellt:** 29 Python-Werkzeuge (ROM-Vorgabe bzw. `assets`-Vorgabe bzw. cd1-Archivliste).
+  - `tag_fuzzer.py` liest die Archiveinträge ohne `.AHF`.
+  - `progress_bars.py` zählt Balken 2 aus den `.lst`. Seit dem Aufräumen ((1665), `pc_port/dump/cd*` gelöscht) zählte er 0 Archive; der Fehler ist dabei behoben.
+  - `scene_preview` nimmt bei einem bloßen Archivnamen (`S22_GS.AHF`) die Installation, Pfade mit `/` weiter direkt.
+  - `asw_walk_sweep.sh` nimmt ohne Argument die cd1-Archive der Installation.
+  - `regression_sweep.sh` kopiert `install/` und `all_images/` nicht mehr mit und verlinkt `install` in beide Laufordner.
+- **Nebenfehler behoben:** `getter_audit.py` und `pop_order_audit.py` lasen den ganzen Zwischenspeicher `$TMPDIR/hh_asb_disasm`. Der ist nach Pfad benannt, also zählten nach einem Wurzelwechsel alle Skripte doppelt (getter_audit: 112 statt 56). Jetzt lesen sie nur die Dateien des aktuellen Korpus.
+- **Gemessen:** jedes Werkzeug zweimal, `HH_INSTALL=0` (dump_v2/assets) gegen Installation.
+  - Gleiche Ausgabe bei api_hollow_census, find_sdk_names, find_tag_tables, api_corpus_calls, wiring_inventory (auch `--disc1`), api_string_args, name_case_audit, ppf_profile, bspt_leaf_census, mixs_ama_link, inspect_aad/inspect_seq `--corpus`, flag_bank_census, gen_level_spawns, gen_scene_registry, extract_menu_layout `--text`, find_hidden_functions, find_neighbour_base_reads, asb_event_catalog, asb_stack_sim, rom_hollow, decoder_census, sh4_disasm, getter_audit, pop_order_audit und tag_fuzzer `--json`.
+  - gen_push_grid unterscheidet sich nur im Quellpfad im Kopfkommentar.
+  - Die drei Balken sind gleich zu AGENTS.md (612/612, 48067/48067, 454/619).
+  - scene_preview S22_GS: Bild alt/neu byte-gleich.
+  - asw_walk_sweep im Installationszweig an zwei Archiven (S05_LAB, S22_GS): beide ok.
+  - Vollständig nicht gelaufen ist regression_sweep.sh (ein Sweep).
+- **Ansicht gegen `assets/`:** 38 812 Dateien auf beiden Seiten, drei Inhalte verschieden.
+  - Die zwei Locale-CSVs von HEADHUNTER: gewollt, die Disc-Fassung gewinnt ((1664)).
+  - `HIGHPOLY/TEXTURE/HIGHPOLY/BOKSIDE.PVR`: In `assets/` liegt eine nachträglich ersetzte Datei (196 623 Byte vom 13.07.); die Disc hat 18 448 Byte. Die Ansicht ist hier die richtige.
+  - `FOAJé_FAKE_2D.PVR` heißt in der Ansicht UTF-8, in `assets/` rohes Latin-1.
+  - Die 7 091 `*_split`-Exportordner in `assets/` sind abgeleitet; kein Werkzeug liest sie.
+- **Lesen weiterhin aus `dump_v2/`, nicht umgestellt:** `tools/asset_debug.c` (Datei des Nutzers), `recomp/` (Makefile, sh4rec.py, bench.c) und `../scripts/decompile_*.sh`, `force_asb_functions.sh` samt Ghidra-Skill.
+
+### (1670) Nachtrag: `recomp/` und die Ghidra-Skripte lesen aus `install/`
+
+- **`recomp/Makefile`:**
+  - `ROM ?=` ist jetzt `../install/disc1/1ST_READ.BIN`, falls vorhanden, sonst wie bisher `../../dump_v2/cd1/1ST_READ.BIN`.
+  - `make bench` ruft vorher `tools/hh_data.py` auf, damit `install/assets_view` steht.
+- **`bench.c`:** Die Vorgaben laufen über `bench_rom()`/`bench_assets()`/`bench_ahfx()`, nämlich `../install/disc1`, `../install/assets_view` und `../install/data`, sonst die alten Orte. Die `ahfx`-Tests (SEQ/AVT/AMA/HINT/SUB/ACM/CANI) zeigten auf `.claude/work/ahfx`, das ich beim Aufräumen gelöscht hatte; sie suchen nur per `find` nach Endungen, `install/data` reicht.
+- **Eigener Fehler aus (1665):** `recomp/build/bench` linkte nicht mehr, weil die mitkompilierten Lader `hh_fopen`/`vfs_find_stream` brauchen. `../src/vfs.c` ist jetzt in Link- und Abhängigkeitszeile.
+- **Untertiteltest:** `install/data` enthält die leere `SCENELEILA_X.TXT` (0 Byte, eine der 7 leeren Archivdateien, die die alte Extraktion wegließ). Der Port-Leser lehnt sie ab. Statt das als Abweichung zu zählen, liest jetzt das ROM dieselbe Datei; es baut ebenfalls keine Untertitel, also GLEICH. Der Kontrollarm `BENCH_SUB_BREAK=text` meldet weiter 335.
+- **Gemessen:** `make bench` mit Exit 0, „0 Pruefung(en) mit Abweichung“; nur die bekannte ACT-Normalen-Zeile aus (1241) mit 143. Ein Vollauf mit alter ROM und `../assets` gegen die Installation ist in allen 39 Ergebniszeilen gleich.
+- **Ghidra-Skripte** (`../scripts/`, außerhalb des Git-Repos, nur geändert):
+  - `decompile_headhunter.sh` nimmt `pc_port/install` als Wurzel und macht aus `disc1`/`disc2` die Bezeichnungen `cd1`/`cd2`, sodass die Ausgabe weiter nach `ghidra_output/cd1` und `cd2` geht.
+  - `force_asb_functions.sh` und `decompile_audio_driver.sh` nehmen zuerst `install/disc1/`.
+  - Es gelten `$HH_INSTALL_DIR` und `HH_INSTALL=0` wie im Port.
+  - Die Auswahl ist trocken geprüft; ein Ghidra-Lauf war es nicht.
+  - Die ROM-Dateien sind byte-gleich zu `dump_v2` (cmp: cd1/cd2 1ST_READ.BIN, AUDIO64.DRV).
+
+### (1670) Nachtrag 2: `asset_debug` liest aus `install/` (Nutzerauftrag 2026-12-14)
+
+- **`tools/asset_debug.c`:**
+  - Ruft `vfs_want()` vor `paths_init()`. Die Asset-Wurzel ist damit die Archivansicht `@install`.
+  - `scan_tree` und die Animationssuche neben dem Modell laufen über `hh_opendir`/`hh_readdir`/`hh_stat`. Die Listen tragen `@install/<ARCHIV>/<Pfad>`, wie früher `assets/<ARCHIV>/<Pfad>`.
+  - Geladen wird über `real_path()`: zuerst `install/assets_view/<ARCHIV>/<Pfad>`, das `tools/hh_data.py` bei Bedarf baut (Stempel gegen `install.txt`), sonst `install/data/`.
+    - Grund: Der freistehende Renderer (`aob_viewer/renderer.c`) sucht Texturen rekursiv **oberhalb** des Modellpfads. Unter `data/` wären das alle Archive zusammen, und gleichnamige Texturen anderer Archive könnten gewinnen (`BOKSIDE.PVR` in HIGHPOLY und LAB, verschiedener Inhalt).
+  - Filme kommen aus `install/data/MOVIES`, mit 53 statt 26, weil die Filme beider Discs zusammen gelistet werden (26 + 29, 2 gemeinsam).
+  - `HH_INSTALL=0` gibt den alten Weg (`assets/`, `dump_v2/cd1/MOVIES`).
+- **Gemessen:**
+  - **`--selftest`:** alt und neu bestanden, Ausgabe zeilengleich bis auf den Pfadpräfix, die Filmanzahl 26 → 53 und den Filmpfad. Gleich sind 10443 .AOB, 8808 .ADP, JACKHALFACTION mit 123 Animationen daneben und der gesetzten Pose sowie Klang und Film. `HH_INSTALL=0` ist byte-gleich zur Ausgabe vor der Änderung.
+  - **Bilder** `--mode 1 --shot` (JACKHALFACTION, ANGELA, erstes Modell): Alt und neu weichen nur im Streifen y = 30..44 ab, der Kopfzeile mit dem Dateipfad. Geladen werden dieselben Texturen (27 bzw. 4).
+- **Damit liest nichts im Repo mehr aus `dump_v2/` oder `assets/`**, außer über `HH_INSTALL=0` oder ausdrückliche Pfadargumente.
+
+## (1671) `dump_v2/` und `assets/` gelöscht (Nutzerauftrag 2026-12-14)
+
+- **Vorher geprüft:**
+  - Alle 235 losen Dateien aus `dump_v2/cd{1,2}` liegen byte-gleich in `install/discN` bzw. `install/data` (MD5).
+  - Die Inhalte der 141 Archive wurden in (1664) byte-geprüft; die Installation aus den Disc-Abbildern in `all_images/` ist identisch (1666).
+  - `headhunter.cfg` hat leere `ahf_roots`/`asset_roots`, also ist der Installationsmodus aktiv. Kein Symlink zeigt in die Ordner.
+  - `assets/` enthielt darüber hinaus nur die 7 091 abgeleiteten `*_split`-Exporte und die nachträglich ersetzte `HIGHPOLY/.../BOKSIDE.PVR` (196 623 Byte; die Disc hat 18 448).
+- **Gelöscht:** `Headhunter/dump_v2` (1,8 GB) und `pc_port/assets` (669 MB).
+- **Gegenprobe danach:**
+  - Regression 11/15/27: err=0.
+  - refshots gegen `ref_inst_new`: 11/11 pixelgleich.
+  - `asset_debug --selftest` besteht.
+  - `make -C recomp bench`: 0 Abweichungen.
+  - `progress_bars` 48067/48067; `api_corpus_calls` läuft.
+- **`HH_INSTALL=0`** (alter Weg) findet jetzt keine Daten mehr. Der Port bricht dann mit der Installationsanleitung aus (1669) ab.
+
+## (1672) Disc 2 (Nutzerauftrag 2026-12-14): Bestandsaufnahme; Übergang Disc 1 → Disc 2 gebaut (Fortsetzungspunkt, Disc im Spielstand, Discwechsel)
+
+- **Rahmen:** Der Nutzer hebt die Regel „Disc 2 außerhalb des Rahmens“ (2026-08-02) auf.
+- **Bestandsaufnahme:** Alle 32 Archive, die es nur auf Disc 2 gibt (Gesamtkatalog `--discs 3`, Index 81–112), je 25 s kopflos angelaufen.
+  - Kein Absturz, keine Fehlerzeile. Die zwei Treffer in S69_DN sind das Wort „Terrorist“.
+  - S83_BA, S83_FA und SXX_FA_NIGHT haben keine .ASW; das sind Szenen, die nur aus Skripten bestehen.
+- **Werkzeugfehler aus (1670) behoben:**
+  - `tools/api_corpus_calls.py` `archive_of()` nahm die zweite Pfadkomponente, unter `install/assets_view/<ARCHIV>/…` also „ASSETS_VIEW“. Folge: Jede API galt als „0 Aufrufe auf cd1“, „449 nur von cd2“.
+  - Jetzt wieder 43 reine cd2-APIs, wie in (759).
+  - Die Aussage der letzten Runde („alle 165 wirkungslosen APIs ohne cd1-Aufruf“) beruhte darauf. Richtig sind 23 mit cd1-Aufruf, alle in (1395) als begründet wirkungslos eingeordnet; am Schluss ändert sich nichts.
+- **ROM, Ende von Disc 1** (S65_MOVIE.ASB, roh): API[234](7, 15315, −621, −9148, 130), API[229]("SXX_AQ_MAIN"), API[237]("Aquadome"), **API[58]**, API[596].
+  - FUN_8c095444 (API[229]) schreibt den Namen **sofort** nach 0x8c2476ac und setzt die Wechselflagge 0x8c150e64.
+  - FUN_8c02ab84 (API[58]) → FUN_8c0dc9a8, die Momentaufnahme für den Spielstand: 0x8c2476ac → 0x8c24d444 (Levelname), Spawnsatz 0x8c248364.. → 0x8c2cf04c.. (Fortsetzungspunkt).
+  - FUN_8c02a974 (API[596]) nullt nur die Wechselflagge und setzt 0x8c15174c = 2.
+  - FUN_8c09c5ec (Satzbau) schreibt Levelname 0x8c24d444 und Disc 0x8c15174c (+0x48). Geladen (FUN_8c0dcb04) wird also **SXX_AQ_MAIN am Startpunkt mit Disc 2**.
+  - Die Disc-Variable 0x8c15174c (Schreiber FUN_8c09ebc4 Starterkennung, FUN_8c02a974 → 2, FUN_8c072420 Endbild → 1 für den NG+-Stand, danach FUN_8c0866a4 → 2) ist die Disc, mit der ein Stand fortgesetzt wird. Das Hauptmenü vergleicht sie mit der eingelegten (FUN_8c0eea20) und bietet NEW GAME nur mit Disc 1 an (FUN_8c0ed6c0).
+  - Nach dem Discwechsel startet die DC neu: HEADHUNTER.ASB ruft API[561] (Disc lesen), dann Titel und Laden.
+- **Port vorher:** Der Disc-Ende-Spielstand trug `S65_MOVIE`, die Heldenlage und Disc 1; das Schwarzbild blieb für immer. Disc 2 war im Spielverlauf nicht erreichbar.
+- **Gebaut:**
+  - API[596] merkt sich `g_pending_level` + `g_next_spawn_*` als Fortsetzungspunkt (`asb_disc_end_continue()`). `save_game_write` nimmt dessen Levelnamen, `asb_state_serialize` dessen Lage/Gier.
+  - Gelöscht wird er bei jedem Levelwechsel (`game_main.c`, wie die neue Momentaufnahme in FUN_8c0954b4).
+  - `save_game_disc()`/`save_game_set_disc()`: 1 bei NEW GAME, 2 an API[596], beim Laden der Wert der Datei. Der Spielstand schrieb vorher fest 1.
+  - Discwechsel: Nach dem Schwarzbild steht Start/Esc, Eingabe, `;` oder Pad A/Start für „Disc 2 eingelegt“. Danach Titel bei PRESS START wie beim Soft-Reset. Probe `HH_DISC_SWAP_AT=<Bild>`.
+  - Kontrollarm `HH_DISC_END_SAVE_OLD=1` = alt.
+  - Bewusst nicht gebaut: die Sperre „falsche Disc“ im Ladebildschirm (der Port hat beide Discs) und NEW GAME nur mit Disc 1.
+- **Gemessen** (`HH_SAVE_DIR` im Scratchpad, `saves/` unberührt):
+  - Index 79 mit `HH_PM_KEYS="300:;" HH_DISC_SWAP_AT=420`: „slot 1 written: SXX_AQ_MAIN 'Aquadome'“, Datei Disc 2. Dann Schwarzbild, Discwechsel, Titel blendet auf (TitleScreenGM).
+  - Titel `HH_TITLE_TEST="360:s,440:d,500:a,620:a"`: „loaded: -> SXX_AQ_MAIN at (15315, −621, −9148) yaw 130“, AQUADOME_INT.ASW (179 Objekte), Jack auf dem Boden (Y −719). Danach schießen die Motorradfahrer den reglosen Jack nieder (Gladiatorenarena); das ist Spielgeschehen.
+  - Kontrolle: Normaler Stand in Index 27 trägt Disc 1. `HH_DISC_END_SAVE_OLD=1` schreibt wieder S65_MOVIE.
+  - Regression 11/15/27: err=0.
+
+## (1673) Befund + Bauplan: Gladiator-Kampf im Aquadome (SXX_AQ_MAIN, cd2) -- API[589] FUN_8c01c040 + Bildschleife FUN_8c01c694, nicht gebaut
+
+- **Skript SXX_AQ_MAIN.ASB**, alle Aufrufe von API[589] (FUN_8c02a828 → FUN_8c01c040(Modus r4, Objekt r5, Wert r6)):
+  - Init Modus 1;
+  - Ereignis 7: Modus 0 mit dem Gladiator;
+  - 0x0d: Modus 5;
+  - 9/10 (Held in Zone / verlässt sie): Modus 3/4 mit Held und Zone;
+  - 0x1a/0x1b (Gegner in Zone): Modus 3/4 mit Gegner und Zone;
+  - 0x10 (Fahrer tot): Modus 2 mit Platz 0/1;
+  - 0x18: Fahrer neu setzen (API[171], an 11900 oder 18000);
+  - 0x1e mit dem Gladiator: Filme, API[234](8, 2244, 80, −60760, 100), API[229]("S69_DN"), sonst Modus 6.
+  - Der Port liefert 9/10/0x1a/0x1b schon.
+- **Modi:**
+  - 0 (Start):
+    - 0x8c147bd0 = 1 (Kampf), Gladiatorsatz 0x8c189d4c, Boss-HP-Anzeige (FUN_8c07e598 = `hud_gauge_set_value(hp, max, 0)`);
+    - COLA-Gruppen 2..6 auf Stufe 0; Phase 0x8c189d64 = 1; Fahrer-Wiederkehrtakt d60 = 15·(fps/2);
+    - **Wp_Gun-Schaden 0x8c14b290 (Waffenzeile 0 +0x08, sonst 10) = 2,0**, alter Wert nach d94;
+    - Partikel Ps_Bolt_01/02 und Untermasche „Bolt_FX“ des Gladiators aus; FUN_8c0b37c4(1).
+  - 1: Blitzmodell `Aquadome\Gladiator_Bolt` anlegen (d98), unsichtbar.
+  - 2: Fahrer-Takt d58[Platz] = d60, d60 −= 1, mindestens 5·(fps/2).
+  - 3, Held:
+    - nur ohne laufenden Einschlag (d88 == 0, d6c == 0, nicht tot). d84 = Zone.
+    - Zone 6 (Mitte): Schaden Höchst-HP/(30·60) je Aufruf (FUN_8c1125b0).
+    - Gleiche Zone wie d78: d7c += 1 bis 0x48 (72). Bei 0x24 halbe Ladung d90 = 1. Bei 0x48 volle Ladung d8c = 1, d80 = 3·(fps/2), Auslöser aus (FUN_8c114af4).
+    - Neue Zone: Zähler zurück, d78 = Zone, FUN_8c114abc(Zone) (Auslöser an + COLA-Rundruf, im Port wie API[423]).
+  - 3, Gladiator: d74 = Zone.
+  - 4, Held (wenn d70 == 0 oder d88, nicht tot):
+    - ohne halbe Ladung: Rückblende FUN_8c114c7c/FUN_8c056610, d78 = 0;
+    - sonst: ohne volle Ladung d70 = Zone und Auslöser aus. Ist d88 == 0, dann d54 = (int)(0,5·fps/2), d80 = 0, d70 = Zone; sonst d88 = 0.
+  - 4, Gladiator: d74 = 0.
+  - 5: Waffenschaden zurück, Kampf aus.
+  - 6: 0x8c147bd4 = 1, aiobj+0x8c = 1,0.
+- **Bildschleife FUN_8c01c694** (roher Lift: `tools/sh4_lift.py install/disc1/1ST_READ.BIN 0x8c01c694 0x8c01cf84`):
+  - Kampf aus → zurück.
+  - Gladiator aiobj+0x11c == 15:
+    - bei aiobj+0x114 == 10 ein Klang;
+    - bei 135: Kampf aus, Ereignis 0x1e(Gladiator) an alle Skripte.
+  - Held-HP ≤ 0 → zurück.
+  - Phase 1 → 2, wenn Gladiator-HP ≤ Höchst-HP/2; dann d5c = d60.
+  - d80 läuft ab:
+    - d88 = 1, d54 = 1, d70 = d84;
+    - Held weggeschleudert vom Feld (Richtung Held − Feld[d70−2]), FUN_8c10e8b6(Held, 0, Art 3, 16,67);
+    - Gladiator-Postfach |= 0x800.
+  - d54 läuft ab:
+    - d6c = fps (Blitzdauer), d68 = d70 − 2;
+    - steht der Gladiator in der Zone (d74 == d70): d9c = 1, HP −= 2000 (Mitte 3000; ohne volle Ladung halb), Anzeige neu;
+    - HP ≤ 0 → Postfach |= 8 (Died), bd4 = 1, aiobj+0x8c = 1;
+    - sonst Postfach |= 0x10000000 (Betäubung);
+    - Klang 0 am Gladiator.
+    - Gladiator < 200 vom Feld → Postfach |= 0x400, sonst da0 = 1.
+    - Klänge 5 und 6 am Feld.
+  - Solange d6c > 0:
+    - Blitzmodell sichtbar: bei Treffer am Gladiator mit Bolt_FX = 255 und Partikeln, sonst am Feld;
+    - Held < 200 vom Feld → FUN_8c10e8b6(Art 2, 1,0);
+    - da0 und Gladiator < 200 → Postfach |= 0x400.
+    - Ende: aus, COLA-Gruppe d78 auf Stufe 0, d78 = 0.
+  - Fahrer-Takte d58[0..Phase−1] laufen ab: Ereignis 0x18(Platz+1, Held näher an 0x8c147bd8 (11900, −500, −8735) als an (18000, −500, −8735)).
+  - Klangschlange 0x8c147c2c/34 (10 Plätze bei 0x8c189dc4; Erzeuger nicht gesucht).
+- **Felder 0x8c147bf0** (Zone 2..6): (14176, −720, −8130), (15512, −720, −8050), (15595, −720, −9384), (14176, −720, −9389), Mitte (14942, −720, −8746).
+- **Port-Stand:**
+  - API[589]/[590] ohne Wirkung;
+  - der Gladiator bekommt Ziel 38 (Gladiator_PrimaryBehavior), aber die Klasse-3-Ziele 38–41 (FUN_8c068e7c/FUN_8c069dbc; Charge ≤ 300, Attack ≤ 110) haben keine Handler, er steht;
+  - API[171] (reset_enemy) ist ein Stumpf.
+- **Bauplan:**
+  1. `src/aquadome_fight.c` mit den Modi und der Schleife; Zugriff auf `g_enemy_spawns` über kleine Exporte aus asb_api.c (HP, Höchst-HP aus dem Profil, Postfach, Lage). Port-Gegenstücke: `hud_gauge_set_value`, `hero_hit_damage`, `player_hp_damage`, `asw_cola_broadcast`/`asw_apply_color_state`, `asb_trigger_enable`, `asb_manager_dispatch_all`.
+  2. Waffenschaden-Überschreibung für `projectile_descriptor(0)->damage`.
+  3. Tod: DIE-Clip, Ereignis 0x1e nach 135 Objekttakten.
+  4. API[171] + Ereignis 0x18 für die Fahrer.
+  5. Danach die Gladiator-Ziele 38–41 (Laufen, Ansturm, Angriff, Taumeln) aus FUN_8c068e7c.
+- Werkzeughinweis: `asb_event_catalog.py` nimmt ein erstes Argument als Ordner (`--help` gibt „0 scanned“).
+
+## (1674) Aquadome-Arena GEBAUT: API[589] FUN_8c01c040 + Bildschleife FUN_8c01c694 (src/aquadome_fight.c)
+
+- **Gebaut:**
+  - Modi 0–6 und die Bildschleife nach dem Bauplan (1673). Die Schleife läuft je Logiktakt aus `asb_enemy_tick()`.
+  - API[589] mit der Pop-Folge von FUN_8c02a828: erster Pop = Wert, dann Objekt, dann Modus.
+  - Wp_Gun-Schaden während des Kampfs 2 statt 10 (`projectile_descriptor_set_damage`); Radar-Störung aus.
+  - Blitzmodell `AQUADOME\GLADIATOR_BOLT.AOB`, `Bolt_FX` und `Ps_Bolt_01/02` am Gladiator.
+  - Tod: DIE-Clip, nach 135 Takten Ereignis 0x1e an alle Skripte.
+  - Reset bei jedem Levelwechsel.
+- **Schalter:** `HH_AQ_FIGHT=0` = alt (keine Wirkung), `HH_AQ_TRACE=1` = Ablauf drucken, Prüfschalter `HH_AQ_GLAD_GOTO="<takt>:x:z"`.
+- **Ladetakt:** Der Port schickt Ereignis 9 jedes Bild, die DC einmal je Logiktakt (FUN_8c04efe0). Das Laden zählt darum höchstens einmal je Logiktakt; `HH_AQ_ZONE_RATE_OLD=1` = je Bild. Gemessen: rund 150 Bilder bis voll (72 Takte) und rund 150 bis zum Einschlag.
+- **Gemessen (HH_GOD, Jack per HH_HERO_GOTO auf den Feldern):**
+  - Feld 2 ohne Gladiator: laden, halb, voll, Blitz ohne Treffer.
+  - Mittelfeld mit Gladiator: −3000, 10000 → 7000.
+  - Feld 2 halb geladen und verlassen: −1000.
+  - Die Feldzonen sind klein: (15002, −8746) liegt in Zone 6, (15060, −8746) in keiner.
+- **Offen:**
+  - **Rückstoß fehlt.** Nach dem vollen Einschlag sperrt d88 das Feld, bis Jack die Zone verlässt. Auf der DC schleudert ihn EXPLOSION_FRONT (Wurzelspur z +283,5 über 101 Bilder) vom Feld; der Port spielt die Trefferclips ohne Wurzelbewegung ab (STUMBLE_BACKWARD hätte +98). Folge: Bleibt Jack stehen, kommt kein zweiter Blitz. Messung über `HH_HERO_HIT_TRACE` (hero_hit.c druckt die Wurzelspur).
+  - Klänge (Bank 0x8c240144 unbekannt).
+  - Zweite Lichttabelle FUN_8c056080 und Verwandte.
+  - API[171] reset_enemy (Rückkehr der Fahrer über Ereignis 0x18).
+  - Gladiator-Verhalten (Ziele 38–41).
+- Regression 11/15/27: err=0.
+
+## (1675) Jacks Rückstoß bei schweren Treffern (hero_hit.c)
+
+- **ROM:** Zustand 12 (0x8c109294) spielt den Trefferclip mit derselben Abfolge wie die Rolle (Zustand 3, 0x8c107b94): FUN_8c07f258, dann FUN_8c07eb2c mit dem Wurzelpuffer &S[0x90], Bild +1 je Takt. Die POS2-Wurzelspur bewegt Jack also mit: EXPLOSION_FRONT +283,5 nach hinten über 101 Bilder, STUMBLE_BACKWARD +98.
+- **Gebaut:** `root_motion_step(X|Z)`, solange der schwere Clip läuft. Wände fängt der Körper-Sweep im Objekttakt ab (läuft danach). `HH_HIT_ROOT_MOTION=0` = alt.
+- **Sperre aus FUN_8c10e8b6 0x8c10ea0c..0x8c10ea84:** In Zustand 12 bekommt Art 2 keine neue Reaktion; Art 3 nur, wenn kein EXPLOSION-Clip (77/78) läuft. Der Schaden zählt trotzdem. Vorher startete jeder Treffer neu, und der Blitz (Art 2 je Takt) hielt Jack mit immer neuem STUMBLE fest. Die Zusatzbedingung ctx+0x188 != 0 ist nicht übertragen. `HH_HIT_RESTART_OLD=1` = alt.
+- **Gemessen (Aquadome, Mittelfeld):** Nach dem vollen Einschlag fliegt Jack von z −8746 nach −8462. Modus 4 löst die Feldsperre d88; 138 Nachtreffer werden übergangen.
+- Regression 11/15/27: err=0.
+- **Offen:** Rückstoß an einer Wand im Spiel ansehen (S48_HQ_2 Stoß/Granate).
+
+## (1676) Rückstoß gegen das Original geprüft (Flycast, Granate, gemeinsam mit dem Nutzer)
+
+- **Aufzeichnung:** `.claude/work/gren/hitrec.py` las ctx 0x8c2e1a14 (+0x50 Lage, +0x198 Zustand, +0x194 Clip, +0x18c Clipbild) nach `.claude/work/gren/hit_flycast.txt`. Vier Reaktionen in Zustand 12: zweimal Clip 77 EXPLOSION_FRONT, einmal 78 EXPLOSION_BACK, einmal 80 STUMBLE_BACKWARD.
+- **Verlauf im Original:** Die Bewegung kommt in den ersten rund 16 Bildern, danach liegt Jack still.
+  - EXPLOSION_FRONT: 97/188/247 nach 5/10/16 Bildern (zweiter Versuch 117/208/267).
+  - EXPLOSION_BACK: 81/133/188, zusammen 215.
+  - STUMBLE_BACKWARD: 28/55/89.
+  - Im ersten Versuch fiel Jack dabei 82 Einheiten über eine Kante.
+- **Port-Wurzelspur** (`HH_HERO_HIT_TRACE` druckt den Verlauf):
+  - FRONT 137/215/272/285 nach 5/10/16/20 Bildern;
+  - STUMBLE_BACKWARD 33/53/78/90;
+  - im Spiel 119/189/240/272/284 nach 4/8/12/16/20 Takten.
+- **Ergebnis:** Form, Strecke und Takt stimmen mit dem Original überein. Der Port liegt höchstens 1–2 Bilder vorn (das Original bewegt sich ab Bild 2).
+- **Offen:** Die Gegenprobe an der Wand ist in der Aufzeichnung nicht eindeutig zu erkennen (Blickrichtung nicht mitgeschrieben).
+
+## (1677) Wandtest in Flycast + Jack dreht sich bei schweren Treffern zur Quelle
+
+- **Aufzeichnung:** `.claude/work/gren/hitrec2.py` mit der Drehung des Heldenobjekts (`*0x8c2e1a38` +8: m0 m2 m8 m10) nach `hit_wand.txt`. Die lokale +Z-Achse liegt in der Welt bei (m8, m10); bestätigt, weil EXPLOSION_FRONT genau entlang (m8, m10) trägt. ctx+0x50 ist die HÜFTE: Die Höhe 625 → 543 ist das Hinfallen, kein Sturz über eine Kante (gilt auch für (1676)).
+- **Wand:** Gebremst wurde nur ein Versuch: EXPLOSION_BACK kam auf 120 statt 188–215. Die anderen FRONT-Versuche erreichten frei 245–261. Eine eindeutige Wandlage ist in der Aufzeichnung nicht zu erkennen; der Port fängt Wände über den Körper-Sweep.
+- **Neuer Befund: Jack DREHT sich in jeder schweren Reaktion,** −35° bis +53° in rund 10 Bildern.
+  - ROM: FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a. Ziel ctx+0x2e0 = atan2 der vom Aufrufer übergebenen Richtung (Stapelargumente, Jack − Quelle). Bei Abweichung zur Gier ctx+0x88 über 90°: „von hinten“ (ctx+0x2d8 = 1, Clip 78/79), Ziel + π.
+  - In Zustand 12/13 zieht 0x8c109aa2 je Takt `FUN_8c0ff0ae(&ctx+0x88, ctx+0x2e0, 0.3)`: Gier += Abstand (gefaltet) × 0,3 × G_8c147b44 (1,0).
+  - Clipwahl bestätigt: Art 3 = 77/78, Art 2 = 80/79.
+- **Gebaut (hero_hit.c):** Ziel aus Jack − Quelle (Port: lokales +Z = (sin b, cos b)), von hinten + π, Annäherung je 30-Hz-Takt mit 0,3. `HH_HIT_TURN=0` = alt.
+- **Gemessen:** Aquadome, Jack schräg neben der Feldmitte: EXPLOSION_BACK, Gier 0 → −30°, Flug 177 weg von der Mitte.
+- Regression 11/15/27: err=0.
+
+## (1678) Gladiator-Verhalten GEBAUT: Ziele 38–41 (asb_api.c `asb_enemy_gladiator_tick`)
+
+- **Profil GLADIATOR.PPF** (Regelblöcke; das Regelwerk lief im Port schon):
+
+  | Block | Bedingung | Priorität | Inhalt |
+  |---|---|---|---|
+  | Die | 8 | 22 | Set Focus, Script Message(−2, 30), HIT, Get_To Feldmitte, DIE |
+  | Hit | 0x10000000 | 14 | Clip 8 |
+  | Stumble | 0x400 | 13 | Ziel 41 |
+  | ShowOff | 0x800 | 12 | Clip 11 |
+  | Attack | 0x200, nur aus Ziel 39 | 11 | Ziel 40 |
+  | Charge | 0x100 | 2 | Ziel 39, 150 Bilder |
+  | PrimBehavior | immer | 0 | Ziel 38 |
+
+  Tag 13 = 300, Tag 14 = 110. Die Clipnummern sind die .AAD-Reihenfolge (0 STAND … 15 DIE).
+- **Ziele (Verteiler FUN_8c059f84, Fälle 0x26–0x29):**
+  - 38 FUN_8c01be48 / 39 FUN_8c01be5e → FUN_8c01bce0(e, 1,0 / 1,5): zu Jack, Toleranz 100; freie Sicht (FUN_8c046e96) → gerade, sonst mit A* (FUN_8c0e02b0). Port: WALK/RUN über die Clipnummern 1/2 (asb_enemy_set_walk sucht `_WALK`/`_RUN` und fand nichts); Tempo aus den Wurzelspuren: WALK 175/s, RUN 623/s.
+  - 40 FUN_8c01be7c: Synchronize + Typ 57, eigener Ausführer FUN_8c0df444 (NICHT Gun_Attack 0x14/FUN_8c0de5f0 mit Clip 36, den der Gladiator nicht hat).
+    - Clip: ATTACK_LOW (6), wenn Jack geduckt ist (ctx+0x1fc), sonst ATTACK1–3 zufällig; Überlagerung, Ein- und Ausblenden je 2.
+    - Rückruf 0x8c01ba04 in Bild 0x8c151e00[Clip − 3] = 12/13/12/12: ohne 0x800 und mit |Winkel zu Jack| < 75° → FUN_8c10e8b6(Art 3, 16,67), danach SHOWOFF 11–13 + Synchronize + Halt; sonst nur fertig.
+  - 41 FUN_8c01beac: 1000 HP, wenn er beim Einschlag schon am Feld stand (0x8c189da0 == 0), sonst 500; ohne volle Ladung die Hälfte. Danach STUMBLE_FORWARDS/_BACKWARDS (9/10) nach der Seite des Feldes (`aquadome_fight_stumble`).
+- **Kampfmodul angepasst:** HIT/DIE spielen jetzt die Profilblöcke. Die 135 Bilder bis Ereignis 0x1e zählen erst, wenn der DIE-Clip läuft (ROM: aiobj+0x11c == 15); `HH_AQ_DIE_OLD=1` = ab dem Tod.
+- **Schalter:** `HH_GLAD_GOALS=0` = alt (steht), `HH_GLAD_TRACE=1`, Prüfschalter `HH_AQ_HP=<n>`.
+- **Gemessen (HH_GOD):**
+  - Geht aus 1100 auf Jack zu, rennt ab rund 300 an, schlägt (ATTACK1–3), trifft mit Art 3, posiert 161 Bilder.
+  - Taumeln am Feld −1000.
+  - Mit HH_AQ_HP=500: Blitz tötet → Die-Block (Gang zur Mitte, DIE) → Ereignis 0x1e → Wechsel nach S69_DN.
+- Regression 11/15/27: err=0.
+- **Offen:**
+  - Klänge (Bank 0x8c240144).
+  - API[171] reset_enemy (Rückkehr der Fahrer).
+  - Ob Script Message(−2, 30) im Port Modus 6 auslöst, ist ungeprüft.
+
+## (1679) Kartenmarker: nur das HAUPTZIEL pulsiert (Original-Video des Nutzers)
+
+- **Original (Flycast, 2026-12-14, zwei Bildschirmaufnahmen):** Jacks Pfeil bleibt in 899 bzw. 912 Bildern auf derselben Farbe. Das Hauptziel pulsiert gleichmäßig Orange ↔ fast Schwarz (Rotanteil 249 ↔ 33), ein Durchgang in 1,2 s = 30 Spielbilder bei 25 Hz (PAL).
+- **ROM FUN_8c08b014:** Die Schleife läuft über die Slots (r14).
+  - Slot 0 (Jack) geht über 0x8c08b1d4 und ruft FUN_8c113f14 nicht.
+  - Slots > 0 werten die Bank nur aus, wenn `Slot+0x18 − 1 == 0` (0x8c08b47a); sonst `Unterobjekt+4 = 127` und feste Farbe über FUN_8c010514.
+  - `+0x18 = 1` setzt allein FUN_8c08ad90 für Slot 1, das Hauptziel (`G_8c245ca0 = 1`, 0x8c08ae5c).
+- **Port vorher (1358):** Jeder Marker mit Farbbank pulsierte, auch Jacks Pfeil (weiß ↔ graublau).
+- **Gebaut:** `draw_marker_mesh(..., cola)` in `map_hud.c`; nur `map_hud_draw_primary` übergibt 1. `HH_MAP_COLA_ALL=1` = alt.
+- **Gemessen (S52_FA, Menü ab Bild 300, 31 Bilder ab 440):** Jacks Marker neu konstant 524 (Summe RGB), alt 327…445. Im ganzen Bild ändert sich neu nur noch der laufende Ziffernhintergrund.
+- Regression 11/15/27: err=0.
+- Nebenbefund, offen: Der Port-Kommentar (1336) legt den Pi-Zweig (0x8c08b3aa) auf Slot 0. Laut `tst r14` nehmen ihn aber die Slots > 0, also auch das Hauptziel. Noch nicht gegen das Original geprüft.
+
+## (1680) Funkspruch deckt den ganzen Bildschirm ab
+
+- **Nutzer:** Im Original geht der Funkspruch (Videofon) über den ganzen Schirm.
+- **Port vorher:** Die Grundfläche `1_bg_black` (x −320…320, z −271…240 = der 4:3-Schirm) lag im mittigen 4:3-Kern (`hud_space2`). Bei anderem Fensterformat schien in den Randstreifen die Welt durch (Testfenster 1280×1378: oben Himmel, unten Boden).
+- **Gebaut:** `radio_screen.c` zieht die ungetexturierte `1_bg_black` in ihrer Farbe über das ganze Fenster, vor den Ebenen. `HH_RADIO_FULLBG=0` = alt.
+- **Geprüft:** S22_GS (Archiv 12), Bild 440, alt/neu nebeneinander: `.claude/work/licht/rs/vergleich.png`. Regression 11/15/27: err=0.
+
+## (1681) Ortsname nicht mehr im Spiel: API[237] beschriftet nur den LADEBILDSCHIRM
+
+- **Nutzer-Video (Flycast, 2026-12-14, S22_GS):** Der Ortsname „WOLFPACK GAS STATION“ steht nur auf dem Ladebildschirm unter der Werbetafel. Während des Funkspruchs und im Spiel fehlt er; im Pausenmenü steht er unten.
+- **ROM:**
+  - FUN_8c0260f4 (API[237]) formatiert den CSV-Text nach 0x8c24766c, `_DAT_8c2461c0` = Zeiger.
+  - Einziger Zeichner: FUN_8c08e9b2, nur solange `DAT_8c14dadc` steht. Das ist der Ladebildschirm (Intermission-Modell mit eigener Kamera, todo 775).
+  - FUN_8c08ec7a schaltet ihn ab und setzt `_DAT_8c2461c0 = 0`.
+- **Port vorher:** `ui_text` zeichnete die Zeile dauerhaft unten mittig, über jedem Bild, auch über dem Funkspruch.
+- **Gebaut:** Die Zeichnung in `ui_text.c` ist aus. Der Text bleibt gespeichert für Pausenmenü (`pause_menu.c`) und Spielstand (`save_game.c`). `HH_LEVEL_CAPTION=1` = alt; der Selbsttest `HH_TEXT_TEST` zeigt die Zeile weiter.
+- **Geprüft:** S22_GS Bild 440: Funkspruch ohne Ortsname (`.claude/work/licht/rs/r_neu2.png`). Regression 11/15/27: err=0.
+- **Offen:** Der Port zeigt beim Laden „Gas Station“, also den Schlüssel; das Original zeigt die zweite CSV-Spalte „Wolfpack Gas Station“. Das ist nur relevant, falls das Pausenmenü den Schlüssel statt des Textes zeigt.
+
+## (1682) Level-Texttabellen wurden nie geladen: Ortsname im Pausenmenü jetzt „Wolfpack Gas Station“
+
+- **Nutzer (Flycast):** Im Pausenmenü steht neben Gesundheit und Waffe „Wolfpack Gas Station“. Der Port zeigte „Gas Station“, den Schlüssel.
+- **Zwei Fehler im Port:**
+  1. `asb_ensure_ui_text()` suchte `AHFDATA_S22_GS.csv`. Die Tabelle heißt `LOCALE\S22_GS.CSV`, das Präfix `AHFDATA_` blieb hängen. Keine einzige Level-Tabelle wurde je geladen.
+  2. `locale_load_from_memory()` übersprang jede Zeile ohne Anführungszeichen. Die 95 Level- und Dialogdateien sind aber unquotiert: `Schlüssel;EN;DE;FR;ES;[IT;]`. Die erste Zeile jeder Level-Datei ist `LEVELLOCATION;<Ort>;…`.
+- **ROM FUN_8c07b0a0:** Spalte 0 → Schlüssel; Spalte `Sprache + 1` → Text; beides in den Hash `&DAT_8c14b658` (FUN_8c07ae5a). Die quotierten Zeilentabellen (STRING_COLLECTION, INVENTORY, DATABASE_CAPTIONS) haben keinen Schlüssel, Spalte 0 = Englisch. Das bleibt wie gehabt.
+- **Gebaut:**
+  - `LocaleRecord.key`. Unquotierte Zeilen: Schlüssel = Spalte 0, `fields[0..3]` = EN/DE/FR/ES, Italienisch und das leere Ende abgeschnitten.
+  - `locale_get()` vergleicht mit `key`.
+  - Das Präfix `AHFDATA_` wird abgestreift; neue Logzeile `[locale] Archiv … -> Tabelle …`.
+  - `HH_LOCALE_UNQUOTED=0` = alt.
+- **Folge:** Alle Leveltexte (API[237] Ortsname, API[351] Meldungsfenster usw.) kommen jetzt aus der Tabelle, auch in Deutsch. Bisher stand bei Deutsch immer der englische Schlüssel.
+- **Geprüft:**
+  - S22_GS: `+28 records`, Pausenmenü STAT zeigt „Wolfpack Gas Station“ (`.claude/work/licht/rs/pm.png`).
+  - `\n` in 22 englischen und 44 deutschen Texten wandelt `ui_text` schon um.
+  - Regression 11/15/27: err=0.
+- **Offen:** Deutsche Texte im Spiel ansehen (language=1); Meldungsfenster-Breite bei längeren deutschen Texten.
+
+## (1683) Pausenmenü-Steuerung wie im Original: Trigger = Reiter, Steuerkreuz = Unterseite
+
+- **Nutzer:** Linker und rechter Trigger wechseln den Reiter (MAP/VM/ITEM/STAT), das Steuerkreuz die Unterseite (Datenbank, Ziel, Speichern, Optionen).
+- **ROM:**
+  - Pausenbelegung FUN_8c08dce8 Fall 2: Taste 0 → 0x79, Taste 1 → 0x78. FUN_8c09155c listet die Gerätecodes: 0x64–0x6b Knöpfe, 0x78/0x79 die zwei analogen Trigger, 0x82–0x85 Stick, 0x8c–0x8f Steuerkreuz. Taste 1 ist im Spiel Ducken = L-Trigger, also 0x78 = L.
+  - Menütakt 0x8c08826c (Taste 1): Reiter 0x8c14b730 − 1, unter 0 → 3. 0x8c0883ca (Taste 0): + 1 mit Umlauf.
+  - DATA-Reiter 0x8c088a4a..0x8c088bf0: Kreuz rechts (Taste 12) oder Stick > 0,95 → Unterseite `DAT_8c14da20` + 1 (4 → 0); links (Taste 11) → − 1 (−1 → 3); Cursor `da48` = 0. In der Speichern-Abfrage (`da9c`) wählen links/rechts Save/Cancel (`daa8`).
+  - Haltewiederholung FUN_8c0881d0 + 0x8c08822a: Wartezeit `7 − n`, n zählt je Wiederholung bis 3, Loslassen setzt n = 0.
+- **Port vorher:** Steuerkreuz links/rechts wechselte den Reiter ohne Umlauf, gleichzeitig mit dem Kartenschieben im MAP-Reiter. Die Unterseiten gingen nur über die Port-Tasten `[ ]`. Der Kommentar „Auswahl nicht gefunden“ ist widerrufen.
+- **Gebaut (`pause_menu.c`):**
+  - `pm_tab_keys`: L-Trigger/`,` zurück, R-Trigger/`.` vor, mit Umlauf und Haltewiederholung `pm_hold_repeat`.
+  - `pm_cross_lr`: Kreuz, Pfeiltasten oder Stick > 0,95 für die DATA-Unterseiten und die ITEM-Spalte.
+  - `HH_PM_DPAD_TABS=1` = alt; Spur `HH_PM_NAV_TRACE=1`.
+- **Gemessen** (S52_FA, `HH_KEYS`):
+  - `.` ab DATA → ITEM; gehalten → STAT, dann MAP (Umlauf).
+  - Rechts: Unterseite 1 → 2 → 3 → 0; links 0 → 3.
+  - Rechts gehalten: Wiederholung nach 7/6/5/4/4 Bildern.
+- Regression 11/15/27: err=0.
+- **Nicht testbar über `HH_KEYS`:** das Komma (es ist dort das Trennzeichen). Der Rückwärtsweg der Reiter ist derselbe Code wie vorwärts.
+- **Offen:**
+  - Wiederholung während des Reiterschiebens: Der Port verwirft einen Schritt, solange der Anker läuft. Das ROM-Verhalten (b744) ist ungeprüft.
+  - Kreuz hoch/runter auf den Unterseiten (Listencursor) ist im ROM vorhanden (Tasten 13/14), im Port noch über `\`.
+
+## (1684) Pausenmenü: Karte fährt mit, Umlauf = ein Schritt, Speichern und Optionen mit Steuerkreuz und A
+
+- **Nutzer-Video (Port, 2026-12-14):**
+  - Die Karte „spawnte“ falsch: Sie stand sofort am Endplatz, während ihr Rahmen noch hereinfuhr.
+  - Beim Umlauf STAT → MAP war das Menü lange ganz weg.
+  - Steuerkreuz runter und Speichern gingen nicht.
+- **Ursachen und Bau:**
+  1. **Karte:** `pm_draw_map_plan` nahm `MAP_frame` ohne den Anker. FUN_8c0837ac addiert DAT_8c14b73c zur x jedes Widgets. Jetzt wandern Fenster, Beschnitt und Mitte mit (`HH_PM_MAP_ANCHOR_OLD=1` = alt).
+  2. **Umlauf:** `pause_menu_set_tab` setzte den Anker auf Δ × 640, bei 3 → 0 also 3 Breiten. Das ROM schiebt mit Richtung b744 = ±1 immer eine Breite (0x8c08836a). Jetzt ±1 (`HH_PM_WRAP_SLIDE_OLD=1` = alt).
+  3. **Speichern** (ROM 0x8c088d5c..0x8c088f58):
+     - Kreuz/Pfeil/Stick hoch: Cursor da48 − 1 (nicht unter 0); runter: + 1 bis zur leeren Zeile; nur ohne Abfrage, mit Haltewiederholung.
+     - A/Eingabe: belegte Datei → „Überschreiben?“; leere Zeile → sofort speichern; in der Abfrage nach daa8 speichern oder schließen.
+     - Kreuz links/rechts wählt in der Abfrage (1683).
+  4. **Optionen** (0x8c088fba..0x8c089212): hoch/runter mit Umlauf, A schaltet die Zeile.
+  - `HH_PM_PAD_LISTS=0` = alt (nur `\` `;`).
+- **Gemessen** (S52_FA, `HH_SAVE_DIR`, `HH_KEYS`):
+  - Leere Zeile + A → `H_HUNTER_001.sav` geschrieben.
+  - Belegte Datei + A → Abfrage; rechts → Wahl 1; A → zu, ohne zu speichern. Nochmal A, A → überschrieben.
+  - Optionen runter → Cursor 1.
+  - Schieben STAT → MAP: eine Breite, die Karte fährt im Rahmen mit (`.claude/work/licht/slide_sheet2.png`).
+- Regression 11/15/27: err=0.
+- **Offen:**
+  - Das ROM zeichnet beim Schieben ZWEI Seiten (Anker b748/b74c, einer ± 640): Die alte fährt hinaus. Der Port zeichnet nur die neue, die andere Hälfte bleibt schwarz.
+  - Der Ortsname unten fährt nicht mit.
+  - Options-Sprung über Zeile 1, wenn FUN_8c115584() == 0, ist nicht gebaut.
+
+## (1685) Reiterwechsel mit ZWEI Seiten wie im Original (FUN_8c087ff4); Reiterleiste und Rahmen stehen still
+
+- **Original-Video `todos/menu_2.webm` (Flycast, 2026-12-14):**
+  - Beim Reiterwechsel fährt die alte Seite hinaus, die neue herein; beide sind sichtbar.
+  - Hintergrund, Reiterleiste (MAP/VM/ITEM/STAT), Ortsfeld und Jacks Anzeige stehen still.
+  - Die VM-Unterseiten wechseln ohne Schieben.
+  - Speichern: Cursorzeile hervorgehoben, „Überschreiben? Speichern / Abbrechen“, dann „Speichervorgang läuft …“.
+  - Optionen: Der Cursor überspringt die graue Zeile VIBRATION (kein Rüttelpaket).
+- **ROM FUN_8c087ff4 (je Bild):**
+  - Solange b740 (alter Reiter) ≠ −1: b73c = b744 × 80 + b748 → alte Seite zeichnen. Dann b73c = b744 × 80 + b74c → neue Seite; bei 0 endet der Wechsel.
+  - MAP/ITEM setzen nur Flags (d758/d75c) und werden später mit dem passenden b73c gezeichnet.
+  - Den Anker addiert nur FUN_8c0837ac, das nur die Seitenzeichner rufen. Die gemeinsamen Teile kommen ohne Anker.
+- **Port vorher:** Nur die neue Seite. ALLE Widgets bekamen den Anker, auch Hintergrund und Reiterleiste, und die andere Bildhälfte war schwarz.
+- **Gebaut (`pause_menu.c`):**
+  - `g_prev_tab`/`g_slide_dir` aus `pause_menu_set_tab`.
+  - In `pause_menu_draw` zwei Durchgänge:
+    - Durchgang 0: gemeinsame Teile + neue Seite.
+    - Durchgang 1: alte Seite mit Anker `g_anchor − Richtung × 640`; nur Widgets mit Reitermaske ≠ 0 und verankerte Texte; GL-Projektion und Mischung davor neu gesetzt, weil `pm_draw_text` sie umstellt.
+  - Widgets mit Maske 0 und `TOP_text_*` (14..21) ohne Anker.
+  - `HH_PM_TWOPAGE_OLD=1` = alt; Spur `HH_PM_PASS_TRACE=1`.
+- **Gemessen (S52_FA):**
+  - VM → ITEM → STAT → MAP: Leiste und Hintergrund fest; ITEM fährt links hinaus, während STAT hereinkommt; STAT samt Lizenz fährt hinaus, während die Karte im Rahmen hereinkommt (`.claude/work/licht/slide_s044.png`).
+  - Pausenmenü-Selbsttest: 0 Abweichungen. Regression 11/15/27: err=0.
+- **Bewusst nicht übernommen:** der Sprung über VIBRATION. Der Port hat Gamepad-Rütteln (`rumble.c`); das Original war in Flycast ohne Rüttelpaket.
+- **Offen:**
+  - FUN_8c087d28 wickelt den Anker für sieben Widgets (rechte Spalte, SELECT_frame[0], Lizenz) um ±640. Der Port bildet das nicht nach; die rechte Spalte steht bei ITEM ↔ STAT trotzdem, weil sie zu beiden Masken gehört.
+  - Seitenvorschauen (Held, Gegenstand) werden im zweiten Durchgang nochmals gerufen. Ob sie dabei ihre Uhr doppelt weiterdrehen, ist ungeprüft (8 Bilder je Wechsel).
+
+## (1686) Kein Rütteln im Pausenmenü
+
+- **Meldung (Nutzer, 2026-12-14):** Im Menü vibriert das Pad, wenn R gedrückt wird, als ob das Motorrad beschleunigt.
+- **Gemessen (S14_FA, `--ahf-index 52`, `HH_BIKE_TEST=1`, Gas per `HH_STICK`, Menü ab Bild 400, Vibration an):**
+  - Nach dem Öffnen keine `bike_drive`-Zeile mehr; `bike_tick` läuft nicht (Modus 2 ohne `GM_TICK_LEVEL`).
+  - Keine Rüttelanfrage im Menü. Kein Skript der 217 `.ASB` ruft API[388..393]/[395]; die `pdVib*`-Nachbauten sind leer.
+  - Die Quelle beim Nutzer ist also im Headless-Lauf nicht nachgestellt.
+- **Gebaut (`rumble.c`, `pause_menu.c`):**
+  - `rumble_request` verwirft Anfragen, solange der Spielmodus keine Levelsimulation hat (im ROM sitzen alle Rufer von FUN_8c1154c0 im Takt FUN_8c04d830).
+  - `rumble_stop()` beim Öffnen des Menüs: Ein laufender Stoß (bis 500 ms) endet sofort.
+  - Spur `HH_RUMBLE_TRACE=1` nennt jetzt den Modus und druckt verworfene Anfragen. `HH_RUMBLE_MENU_OLD=1` = alt.
+- **Geprüft:** Fahren gegen die Wand rüttelt weiter (Modus 6, Stärke 4, 500 ms). Regression 11/15/27: err=0.
+- **Offen:** Rüttelt es beim Nutzer weiterhin, ist die Quelle außerhalb des Spiels (Steam Input, Treiber) oder ein Weg, den der Headless-Lauf nicht nimmt. Mit `HH_RUMBLE_TRACE=1` starten und R im Menü drücken; ohne `[rumble]`-Zeile kommt es nicht vom Port.
+
+## (1687) ITEM-Seite mit dem Steuerkreuz: hoch/runter blättert, A wählt
+
+- **Original-Video `todos/menu_2.webm`:** Auf ITEM blättert das Steuerkreuz hoch/runter durch die Gegenstände.
+- **ROM, schon in (833)/(835)/(836) gelesen:**
+  - Zustand 0: Knopf 13 (hoch) = `FUN_8c083ab0(1)`, voriger Platz der Spaltenkategorie; Knopf 14 (runter) = `FUN_8c083ab0(0)`, nächster; kein Umlauf. Knopf 2 (A) öffnet die Auswahl.
+  - Zustand 1: hoch/runter wechseln die Zeile mit Umlauf (0x8c089df4); A führt sie aus.
+- **Port vorher:** nur Tasten `\` (nächster, kein „voriger“) und `;`; Steuerkreuz hoch/runter und A taten auf ITEM nichts. Links/rechts (Spalte) gab es seit (1683).
+- **Gebaut (`pause_menu.c`, im Steuerkreuz-Block aus (1684)):** hoch/runter mit Haltewiederholung → `inventory_ring_step(Spalte, ±1)`, in der Auswahl Zeilenwechsel; A → `pm_item_keys(.., use)`. Ausschalten wie dort mit `HH_PM_PAD_LISTS=0`. Spur in `HH_PM_NAV_TRACE`.
+- **Gemessen (S52_FA, `HH_PM_GIVE="13:2,24,50,56"`):**
+  - runter 13 → 24 → 50, hoch → 24; gehalten bleibt der Cursor bei 56 stehen.
+  - A öffnet „Use / Cancel“, runter → Zeile 1, A schließt ohne Benutzen.
+  - Bilder `.claude/work/licht/item_sheet.png`.
+  - Regression 11/15/27: err=0.
+- **Offen:** die Gleitanimation beim Wechsel (`0x8c14da68 = −60`, `0x8c14da70 = 10`) und Menüklang 1 bei jedem Schritt -- im Port nicht gefunden, obwohl ein späterer Eintrag „gebaut (835)“ sagt.
+- **Werkzeug-Hinweis:** `HH_SHOT_SERIES` nimmt nur EINEN Eintrag `start:n:prefix`; mit Kommaliste entsteht kein Bild.
+
+## (1688) Pausenmenü: Klickklänge wie im ROM (FUN_8c0d6a64, Gruppe 0x26)
+
+- **ROM:** `sh4_disasm.py --find-calls 8c0d6a64` im Eingabeteil 0x8c087e00..0x8c08a500 findet 28 Aufrufe, Klang n in r5.
+  - 0 `Menu\InputHorizontal`, 1 `InputVertical`, 2 `InputOK`, 3 `InputCancel`; Lautstärke 1.0 (fr5).
+  - Zugeordnet über den Code um jede Stelle:
+
+    | Aktion | ROM-Stelle(n) | Klang |
+    |---|---|---|
+    | Reiterwechsel (`b730 ± 1`, Umlauf) | 0x8c0883be / 0x8c08854c | 1 |
+    | DATA-Unterseite (`da20`, Umlauf bei 4) | 0x8c088adc / 0x8c088bbe, im Optionszweig 0x8c0892d2 / 0x8c08936c | 0 |
+    | Speichercursor (`da48`) | 0x8c088df8 / 0x8c088eae | 1 |
+    | Optionscursor (`d7b0`) | 0x8c089036 / 0x8c0890f2 | 1 |
+    | Option umschalten (A) | 0x8c08912e | 2 |
+    | ITEM: Spalte (`da5c`) | 0x8c089558 / 0x8c08960c | 0 |
+    | ITEM: Schritt (`da70 = ±10`) | 0x8c08974a / 0x8c0898b2 | 1 |
+    | ITEM: A öffnet, auch bei gesperrtem Gegenstand | 0x8c089988 | 2 |
+    | ITEM-Auswahl: Zeile wechseln | 0x8c089dc6 / 0x8c089ea2 | 1 |
+    | ITEM-Auswahl: Zeile 0 ausführen | 0x8c089b62 | 2 |
+    | ITEM-Auswahl: Cancel | 0x8c089cce | 3 |
+    | ITEM-Auswahl: B | 0x8c089d28 | 3 |
+    | Zielliste blättern | 0x8c088c52 / 0x8c088cf6 (seit (1342) gebaut) | 1 |
+
+  - Nicht gebaut:
+    - MAP-B-Abbruch 0x8c0886c2 (3), siehe (1347)-Notiz: unerreichbar bzw. folgt dem Schließen.
+    - Ein weiterer ITEM-Zustand mit `0x8c246048 ± 1` (0x8c089f8e / 0x8c089ffe, Klang 0) und A/B 0x8c08a096 / 0x8c08a0e6 (2/3); den Zustand hat der Port nicht.
+    - Meldung 0x8c083714 (Klang 0, Freischalt-Popup).
+- **Port vorher:** nur die Zielliste klickte, mit 0.5.
+- **Gebaut (`pause_menu.c`):**
+  - `pm_click(n)` (`HH_PM_CLICK_OLD=1` = stumm, Spur `HH_PM_CLICK_TRACE=1`).
+  - Ein Zustandsvergleich vor/nach `pm_tab_keys`/`pm_data_keys`/`pm_b_keys` spielt den Klang der Änderung: Tastatur und Pad gleich, Klang nur bei echter Änderung (Rand ohne Klang wie im ROM).
+  - Die ITEM-Auswahl ruft direkt (A immer 2, Cancel/B 3).
+  - Zielliste auf 1.0.
+  - Die Wahl in der Speicherabfrage bleibt stumm: dafür fand sich kein Aufruf.
+- **Gemessen (S52_FA, Spur):**
+  - Reiter 1, Unterseiten 0, Speichercursor 1, Optionscursor 1, Option umschalten 2.
+  - ITEM: Schritt 1, A 2, Zeile 1, Cancel 3; gehalten am Listenende nur ein Klang.
+  - Menüklänge starten auf Ebene 4 und werden von der Menüpause nicht angehalten.
+  - Selbsttest 0 Abweichungen. Regression 11/15/27: err=0.
+- **Offen:** Die ITEM-Gleitanimation beim Schritt (`da70 = ±10`, `da68`) fehlt weiter.
+
+## (1689) ITEM-Seite: Ringspalte rollt beim Blättern (DAT_8c14da68/da70)
+
+- **ROM:**
+  - Runter (`FUN_8c083ab0(0)`) setzt je Spalte `da68 = −60`, `da70 = +10` (0x8c08972e/0x8c089738); hoch `+60`/`−10` (0x8c089896/0x8c0898a0).
+  - Der Zeichner `FUN_8c0854c0` (0x8c085794..0x8c0857ca) addiert je Bild `da70` und nullt `da70` bei 0.
+  - Er gibt `da68` an die Platzierungshilfe `FUN_8c0837f8(w, dy)` (x = w.x + Anker, y = w.y + dy) für jedes Ringsymbol (`0x8c2460a4`) und jede Sperrmarke (`0x8c2460d0`). 60 = ein Feld (y 33/−27/−87/−147), also sechs Bilder für eine Feldhöhe.
+- **Port vorher:** Die Spalte sprang.
+- **Gebaut (`pause_menu.c`):**
+  - `g_ring_slide/g_ring_step[2]`, gestartet im Zustandsvergleich aus (1688), wenn sich der Ringcursor ändert (größerer Platz = runter).
+  - Takt je DC-Bild (30 Hz) einmal je Bild im Eingabeteil.
+  - y-Zugabe für Widgets 70..85 der Spalte; die Schere aus (1638) schneidet am Rahmen ab.
+  - `HH_PM_RING_SLIDE_OLD=1` = ohne.
+- **Gemessen (S52_FA, `HH_PM_GIVE`):** Runter gleitet Erste Hilfe nach oben aus dem Feld, Filofax von unten herein; hoch umgekehrt (`.claude/work/licht/ring_slide.png`).
+- **Nicht übernommen:** Den Rahmen `0x8c2460f0[Spalte]` bewegt das ROM nur, wenn `0x8c24605c` gesetzt ist; dessen Schreiber ist nicht gelesen.
+
+## (1690) Testsonde HH_PAUSEMENU_SUB wirkte bei anliegendem Ziel nicht
+
+- **Symptom:** `HH_PAUSEMENU_SUB=3` landete auf Unterseite 1. Bemerkt beim Klangtest (1688).
+- **Ursache:** Beim Öffnen löst `FUN_8c08a434` ein anliegendes Ziel ein und springt auf DATA/Objective (richtig, ROM). Der Port setzte danach nur die Reiter-Sonde erneut durch, nicht die Unterseiten-Sonde.
+- **Fix:** Die Unterseiten-Sonde wird ebenso erneut durchgesetzt. Betrifft nur Tests.
+- **Geprüft:** S52_FA (Ziel 17 BOMB_HUNT liegt an), `HH_PAUSEMENU_SUB=3` → Unterseite 3, Optionscursor bewegt sich.
+
+## (1691) Aquadome: die 13 Gladiatorklänge (Gruppe 48, *0x8c240144)
+
+- **ROM:**
+  - Lader 0x8c0767b4 legt 13 Klänge in Cache-Platz 48 (Strings 0x8c139d30..): 0 AQCry1, 1 AQGLACRY, 2 AQGLMOAN, 3 AQIMPACT, 4 AQGOAL, 5 AQBeem, 6 AQBeem2, 7/8 AQSWIPE1/2, 9–11 AQFOOT1–3, 12 AQCHEER2.
+  - `FUN_8c0d686c(G, n, 0, 1.0)` spielt ohne Ort; `FUN_8c0d6462(G, n, Lage, 1.0, 10000, 10000)` am Ort.
+  - Neun Literalstellen, alle zugeordnet:
+
+    | Auslöser | Stelle | Klang |
+    |---|---|---|
+    | Hieb, Schlagbild (FUN_8c0df444 nach FUN_8c0fb572) | 0x8c0df4ac..e0 | AQSWIPE1/2 zufällig am Gladiator + AQGLMOAN ohne Ort |
+    | Hieb trifft Jack (Rückruf 0x8c01ba04, Treffer-Zweig nach FUN_8c10e8b6) | 0x8c01ba98..bb18 | AQIMPACT sofort; AQGLACRY und AQCHEER2 über die Schlange nach int(0,5 + 30·G) = 30 Takten |
+    | Taumeln (FUN_8c01beac) | 0x8c01bf38 | AQGLMOAN nach 10 Takten |
+    | Blitz trifft, Gladiator lebt (Post 0x10000000) | 0x8c01caba | AQCry1 am Gladiator |
+    | Jeder Blitz, nach der Nähe-Prüfung (beide Zweige → 0x8c01cb5e) | 0x8c01cb7a/cba0 | AQBeem + AQBeem2 am Feld |
+    | DIE-Clip (aiobj+0x11c == 15), Bild aiobj+0x114 == 10 | 0x8c01c6c0 | AQGLMOAN |
+    | Gegnerschritt Klasse 3, Phase 0,1 / 0,6 | 0x8c0fc630 / 0x8c0fc884 | AQFOOT2–3 / AQFOOT1–3 ohne Ort; Klasse 4 bei 0,1 stumm |
+
+  - Schlange FUN_8c01cfb4: Ring aus 10 Sätzen ab 0x8c189dc4, Startbild = DAT_8c14a218 + Verzug. Der Kampftakt spielt je Takt höchstens einen fälligen Satz (0x8c01cf14..7a).
+  - AQGOAL (4) hat keinen Aufrufer im ROM.
+- **Port vorher:** Der Kampf war stumm. Gegnerschritte fehlten dem Gladiator ganz: `footsteps_tick_enemy` suchte Clipnamen mit `_WALK`/`_RUN`, die Gladiatorclips heißen `WALK`/`RUN`.
+- **Gebaut:**
+  - `aquadome_fight.c`: `aquadome_snd`/`_at`/`_queue`/`_glad_hits_hero`, Schlange im Kampftakt, Auslöser in `strike()`, `aquadome_fight_stumble`, DIE-Zählung. `HH_AQ_SND_OLD=1` = stumm, Spur `HH_AQ_SND_TRACE=1`.
+  - `asb_api.c`: Ziel 40 bekommt Hieb- und Trefferklänge.
+  - `footsteps.c`: `footsteps_tick_enemy(.., behaviour)` mit den Klassenzweigen 3/4. `HH_ENEMY_STEP_CLASS_OLD=1` = alt.
+- **Gemessen (SXX_AQ_MAIN, `--ahf-index 89 --discs 3`, HH_GOD):**
+  - 4000 Bilder: Schritte AQFOOT1–3, Hiebe AQSWIPE1/2 + Stöhnen, je Treffer AQIMPACT → Siegesschrei + Jubel, Strahlen beim Blitz; alle 13 Dateien gefunden.
+  - Mit `HH_AQ_GLAD_GOTO="200:15595:-9384"`:
+    - `HH_AQ_HP=5000`: Blitz trifft → AQCry1 + Strahlen.
+    - `HH_AQ_HP=500`: tödlich → Strahlen, Todesstöhnen in DIE-Bild 10, Ereignis 0x1e.
+  - Regression 11/15/27: err=0.
+- **Offen:** Ob die Schritte ohne Ort (Lautstärke 1,0) im Original wirklich arenaweit gleich laut sind, wäre mit Flycast zu hören.
+
+## (1692) API[171]: Die Motorradfahrer im Aquadome kehren zurück; Get_To ist am Zielknoten FERTIG (Berichtigung zu (932)/(1558))
+
+- **API[171] = `FUN_8c0241cc`:** `FUN_8c056dd8(gegner)`, dann `gegner+0 = 1`. Das ist die Einzelform von API[170] (773). Korpus: 3 Stellen (SXX_AQ_MAIN Ereignis 0x18, SXX_SHIP_MAIN_F4 zweimal), danach folgt jeweils API[181].
+  - **Gebaut:** `asb_enemy_reset_one()`. `asb_enemy_reset_home()` setzt jetzt auch `lying`, Trefferzähler, Deckungspunkt, gesehene Granaten/Minen und die Bewegungsspuren zurück (gilt damit auch für API[170]).
+  - Vorher wurde nur der Tote ans Tor versetzt.
+- **Skriptnachricht 0x8000** (Block „OnRamp“ in AQUABOSSBIKER1/2.PPF): `Get_To 14942, -665, 8747`. Das Vorzeichen von z ist in den Spieldaten verdreht (die Arena liegt bei −8747). Der Weg endet am nächstgelegenen Knoten 26.
+- **Get_To:** `FUN_8c0dd57c` gibt 1 zurück, wenn A* den eigenen Knoten liefert (0x8c0dd654, 0x8c0dd7c6), `FUN_8c0dd7f0` (Get_Within) ebenso. Die Toleranz spielt dabei keine Rolle.
+  - **(932) und (1558) sind darin falsch:** Dort hieß es, der Gegner bleibe stehen. Der Rückkehrer stand deshalb mit Priorität 21 für immer am Knoten 26.
+  - Ziel 2 (`Normal Attack`, eigener Suchaufruf) ist nicht geändert.
+- **API[181]:** Der Gegnertakt fragt den Boden in jeder Tiefe ab (0x8c0fb772 → `FUN_8c0791f2`). Der Bodenfang des Ports reicht nur ±500; mit y = 0 im Skript schwebte der Fahrer 532 über der Rampe. Jetzt wird nur bei mehr als 500 Abstand direkt auf den Boden gesetzt (Podeste aus (1365) bleiben).
+- **Gemessen SXX_AQ_MAIN** (89, `--discs 3`, `HH_GOD=1 HH_KILL_ENEMY=1500:1`): Tod → 450 Takte → Ereignis 0x18 → HP 40, (11900, −532, −8735), Radarpunkt → Rampe hinunter bis (14905, −719, −7572) → sieht Jack, Ziel 2. Ein zweiter Tod löst die nächste Rückkehr aus. Alter Arm: bleibt tot bzw. steht am Knoten.
+- **Gemessen S28_30_HQ_4** (16): Greywolf erledigt Ziel 27 und wechselt zwischen 20, 22 und 27. Alt: Er hält 131 vor dem ActionPoint. Damit ist der offene Punkt aus (1557) erledigt.
+- S22_GS, S48_HQ_4, LICENCE_AA02 je alt/neu: keine Abstürze. Regression 11/15/27: err=0.
+- **Schalter:** `HH_ENEMY_RESET_OLD=1`, `HH_GETTO_NODE_OLD=1` = alt. Sonde `HH_KILL_ENEMY="takt:gegner,..."`.
+- **Offen:** Der zweite Fahrer kehrt nur in Phase 2 zurück (`F.d64`); das ist nicht eigens durchgespielt. SXX_SHIP_MAIN_F4 ist nicht gemessen.
+
+## (1693) Aquadome Phase 2: Der zweite Fahrer kommt jetzt von selbst (0x8c189d5c = d58[1])
+
+- **ROM** `FUN_8c01c694`: Fällt der Gladiator auf die Hälfte seiner HP, wird Phase 2 gesetzt und `0x8c189d5c = 0x8c189d60` (0x8c01c7ae..b4). Die Rückkehrschleife liest `0x8c189d58 + i*4` für i < Phase. `0x8c189d5c` ist also der Zähler des **zweiten** Fahrers.
+- **Fehler im Port:** `d5c` war ein eigenes Feld, das niemand las. Der zweite Fahrer wird zu Kampfbeginn aus dem Spiel genommen und kam in Phase 2 nie.
+- **Gebaut:** `F.d58[1] = F.d60`. Schalter `HH_AQ_RIDER2_OLD=1` = alt.
+- **Gemessen** (89, `HH_AQ_HP=4000`): „Phase 2“ → „Fahrer 2 kommt zurueck“ → HP 40, am Tor, im Spiel. Alt: keine Zeile. Beim Tod des zweiten Fahrers in Phase 2 folgt nach 450 Takten die nächste Rückkehr (schon mit (1692) gemessen). Regression 11/15/27: err=0.
+- Damit ist der erste offene Punkt aus (1692) erledigt; SXX_SHIP_MAIN_F4 bleibt ungemessen.
+
+## (1694) Abgleich S37_39_MALL_SEWER (20) nach Nutzervideo `todos/sewer.webm`: Wende beim Zielen, Rattenziel, Zielrahmen sind ROM-treu; keine Codeänderung
+
+> **Berichtigung (1695):** `todos/sewer.webm` zeigt das ORIGINAL in Flycast, nicht den Port. Die ROM-Werte unten gelten weiter; 0:11, 1:37 und 1:48 sind Verhalten des Originals, keine Portmeldungen. Das Video ist damit auch das Vergleichsbild für die Helligkeit.
+
+- **0:11, Kamera streift Jack, er ist kurz aus dem Bild:** folgt aus den ROM-Werten.
+  - Drehung 0,16 · 4 (Aufschaltung), höchstens 15° je Takt (0x8c107304/08/10).
+  - Aufschaltkamera Lage 35 / 0,2 und Blick 15 / 0,08 (0x8c035da8..db8); freie Zielkamera 25 / 0,2 / 25 / 0,15 (0x8c035e0c..18).
+  - Nachgerechnet für 175°: Mit 0,08 ist Jack etwa 0,5–0,8 s außerhalb von ±45°, kleinster Abstand ~107. Mit 0,15 bleibt er im Bild (37°). Das passt zum Video. Nur gerechnet, nicht kopflos nachgestellt und nicht im Original gesehen.
+- **Ratten als Ziel:** `FUN_8c0b7194` meldet sie mit `FUN_8c0e6084(0.0, 0.5, 3, 1, 1, obj)` an: Klasse 3, Höhe 0. Der Rahmen sitzt deshalb an den Füßen. Aufschaltbar erst nach kurzem X-Tipp (Modus 2), nicht bei Alarm 2/3 (789)/(792).
+- **1:48, Lebensverlust:** Schaden je Pistolentreffer 10 nach (1081); die Zahl der Treffer im Video ist nicht ausgezählt.
+- **Offen:** Reaktion des zweiten Gegners bei 1:37; Helligkeit (kein Originalbild). Aus den Startbildern: brauner Schleier in Level 65, grüne Fläche neben der Wand in Level 30.
+
+## (1695) S37_39_MALL_SEWER: vier Nutzermeldungen (Alarm beim Start, Nachladen, Untertitel im Menü, Grundkamera)
+
+- **Grundkamera, gilt für alle Levels:** Die Kameras messen ab dem Vektor `0x8c2e1a70` (ctx+0x5c = Füße + 80), nicht ab den Füßen. Das tun Blick `FUN_8c03679c` (0x8c0367d0), Drehpunkt `FUN_8c03390c` (0x8c03392a) und die gemeinsame `_cam`-Abfrage (0x8c037274).
+  - Der Port nahm die Füße: Die Bandkamera (Platz 8) blickte auf 70 statt 150 Höhe. Gemessen am Start: Neigung 0,42 → 0,17 rad.
+  - Jack und der Gang sitzen im Bild jetzt wie in den ersten Bildern des Originalvideos. `HH_CAM_LOOK_OLD=1` = alt.
+  - Offen: Wer ctx+0x5c in jedem Bild schreibt, ist weiter nicht gefunden (siehe (666)); geduckt ist die Höhe ungeprüft.
+- **Startort beim Direktstart:** Der Port wählte den Rückweg aus MALL_BAS, mitten unter den Gegnern. `level_spawn_default()` nimmt jetzt den Skripteingang höchstens 1000 Einheiten neben dem Vorgabestart der Szenentabelle 0x8c14a250, hier (-4954, -67, 29169) aus S36_BA. `HH_SPAWN_PICK_OLD=1` = alt.
+- **Alarm beim Start:** Sichtstrahl nach `FUN_8c01dfe8` von Gegner + 70 zu Held + 80 (geduckt + 60); der Port zog ihn von 150 nach 120 und sah über Brüstungen. `HH_SIGHT_HEIGHT_OLD=1` = alt. Am neuen Startort 60 s stehend: kein Alarm.
+- **Nachladen:** Beim Direktstart fehlte der Munitionsposten 79. `FUN_8c102ef8` lehnt bei Magazin == Vorrat ab, also auch bei 0 == 0. Der Direktstart erhält jetzt die Ausrüstung aus NEWGAME.ASB. Level 29: vorher 10 Schuss und dann 540-mal Leerklick, jetzt wird nachgeladen und weitergeschossen. `HH_START_KIT=0` = alt.
+- **Untertitel im Hauptmenü:** Wird der Film 01_06 abgebrochen, lief seine Textspur weiter. `fmv_player_stop()` beendet sie jetzt; im ROM zeichnen nur Film, Zwischensequenz und Funk (`FUN_8c0e4006`). Im Log belegt, der sichtbare Text im Menü wurde kopflos nicht nachgestellt. `HH_FMV_SUB_KEEP=1` = alt.
+- Regression 11/15/27: err=0.
+- **Offen:** In `asb_enemy_patrol_tick` läuft der 2-s-Zähler „kommt nicht voran" während des Halts von 90 Takten mit und kürzt ihn; das ROM (`FUN_8c0635e0`) hält ihn ganz ein.
+
+## (1696) Auf den Steg klettern (S37_39_MALL_SEWER, Nutzermeldung): unsichtbare Kletterkisten, eigene Zelle ohne Grenzprüfung; schwerer Treffer bricht das Klettern ab
+
+- **Wie das Original es macht:** Zustand 7 / Clip 48 CLIMB_OBSTACLE hat nur einen Setzer (0x8c10b9b2 in `FUN_8c10b6d4`), den Kistencode. S37_39_MALL_SEWER_AS.ASB setzt 19 Kisten (Gitter 15..23) und versteckt sie mit API[21]. Sie reichen vom Kanalboden (-142) bis zur Stegfläche (-32); der Clip hebt um 110. Hochklettern geht also nur an diesen Stellen. Berichtigung zu (696): -32 ist der Steg, nicht das Wasser.
+- **Fehler:** `FUN_8c048a0a` liest die Maske der eigenen Zelle als `cells[cy*w+cx]` ohne Grenzprüfung. In den Gittern 16, 21, 22, 23 liegen Startzellen außerhalb von w x h; das ROM liest dort die Zellen des nächsten Gitters, alle 0x0f. Der Port lehnte ab: 9 der 19 Kisten waren tot. Neu `push_grid_entry_flags()`, `HH_CLIMB_CELL_OLD=1` = alt.
+- **Gemessen** (Anlaufen mit `HH_WALK_DIR` bei (-3245, 28726), Gitter 23): neu von y -139 auf -32 in rund 180 Bildern, alt bleibt er stehen. Mit der Sonde auch Gitter 15, 16, 22. Gitter 21 nicht gemessen, der Sondenplatz lag außerhalb des Levels.
+- **Zweiter Fehler:** Ein schwerer Treffer setzt im ROM Zustand 12 und löscht ctx+0x35c (0x8c10ec88), Tod ebenso (`FUN_8c102c98`). Im Port lief der Kletterzustand mit dem Taumelclip weiter, Jack zappelte sekundenlang am Rand. Jetzt bricht `crate_push_tick` ab, sobald ein anderer Clip auf dem Helden liegt; das gilt auch fürs Schieben und Ziehen.
+- Regression 11/15/27: err=0.
+
+## (1697) Zwischenszene E3_MALL_CUT02 (Nutzermeldung „Feinde stehen nur rum“): verlorene Posen, Öffnungswinkel, Kurs und Hüfthöhe der Szenengegner
+
+- **Verlorene Pose (die Meldung):** API[431] merkt sich je Schlüssel den Platz der Pose in der Clipliste des Objekts. `obj_play_anim()` wirft diese Liste weg, und jede Gegnerreaktion (Treffer, Umschauen, Nachladen) ruft es auf. Waren die Wachen vorher alarmiert, zeigte der Platz ins Leere oder auf einen fremden Clip. Auf der DC hängen die Clips am Typ und bleiben. Neu `acm_pose_clip()`: beim Start über den Namen suchen, notfalls neu laden. Gemessen mit `HH_ENEMY_HIT_TEST=0`: alt 2 statt 3 Posen, Wache 2 spielt NORMAL_GUN_WIGGLE; neu beide CUT02_TERRORIST0x. Auch nach rund 2600 Bildern Alarm. `HH_ACM_POSE_OLD=1` = alt.
+- **Öffnungswinkel:** Das Wort hinter dem Pfadnamen im CACK (Unterversion 2, Schlüssel +0x20) ist ein waagrechter Winkel in Grad. 0x8c04b766..0x8c04b794: Brennweite 0x8c23fcb0 = 0,5 x Breite / tan(f x pi/360); 0 lässt ihn stehen. Der Port las das Feld und benutzte es nicht. Hier 45, ebenso in den meisten Szenen mit Wert; daneben 65 und 74. `HH_ACM_FOV_OLD=1` = alt.
+- **Kurs:** FUN_8c04ad62 setzt beim Betreten die Matrix jedes Akteurs zurück (FUN_8c09a69c auf obj+8). (1432) tat das nur für den Helden; Gegner behielten den Kurs ihrer Streife. Jetzt 0 während der Szene, danach zurück.
+- **Hüfthöhe:** CHCK-y ist die Hüfthöhe in der Welt. In allen 24 geprüften Szenendateien mit Gegnern gleich HGT_ Bild 0, außer LAB_CUT03 (HGT_ zählt dort ab Boden). Der Port nahm sie als Fußhöhe; die Faustregel aus (1200) (> 250 oder < 0) griff bei 70,5 nicht, die Wachen standen 32 zu tief. Jetzt Hüfte = CHCK-y + HGT_(Bild) - HGT_(0), `acm_actor_hip_base()`. `HH_ACM_HIP_OLD=1` = alt.
+- **Geprüft:** Bildtafel gegen `todos/sewer.webm` (Schnitte, Ausschnitt, Haltung stimmen überein); GAS_CUT03 (Index 12) und E2_HQ_CUT12 (Index 16) angesehen. Regression 11/15/27: err=0.
+- **Offen:** Die schwarzen Balken des Originals fehlen in der Szene; nicht untersucht. Stirbt eine Wache unmittelbar vor der Szene, läuft ihre Sterbefolge in die Pose hinein (nur im Treffertest gesehen).
+
+## (1698) Hochklettern: Höhe doppelt gezählt (Nutzervideo `todos/hochklettern_falsch.webm`)
+
+- CLIMB_OBSTACLE trägt dieselben 110 zweimal: als y-Summe der POS2-Spur und in HGT_ (99 -> 209). Auf der DC ist der Objektursprung die Hüfte; sie bewegt sich nur mit POS2, HGT_ sagt, wo die Füße sind. Im Port ist `pos` der Fußpunkt und die Hüfte hängt bei `pos` + HGT_ (seit (1129)). Mit POS2 auf `pos` stieg Jack um 220, schwebte über dem Steg und sank beim Überblenden nach STAND ab.
+- Neu `crate_push_clip_rise()`: zieht den schon in `pos[1]` steckenden Anstieg von HGT_ dieses Clips ab, auch in der Überblendung danach. `HH_CLIMB_HIP_OLD=1` = alt.
+- Geprüft: 24 Bilder im Abstand von 10 (Gitter 23, Anlaufen wie (1696)); Ablauf wie im Original `todos/sewer.webm` ab 1:17. Gilt auch für sichtbare Kletterkisten, derselbe Codeweg. Regression 11/15/27: err=0.
+- Berichtigung zu (1696): Dort war nur die Endhöhe von `pos` gemessen, das Schweben in den Bildern übersehen.
+
+## (1699) Schwarze Balken in den Zwischenszenen
+
+- Der Bildrumpf der Szene (0x8c04bb68) zeichnet die Kinobalken FUN_8c04b9f8 (y 0–100 und 376–480), wenn Szene[+0x28] gesetzt ist. Das ist das erste Zusatzwort von AMCT (FUN_8c049c4c, Index 10, ab Unterversion 2). 58 von 60 Szenen tragen 1, LAB_REDFIGHT und LAB_REDFIGHTDIE 0. Bisher kannte der Port nur den Weg über API[580]. `HH_ACM_BARS_OLD=1` = alt.
+- Reihenfolge: Balken am Ende des 2D-Durchgangs FUN_8c04dc12, Bildschirmtext erst danach (FUN_8c04ddb4). Der Port zeichnete die Balken als eigenen Haken über dem Untertitel; jetzt `letterbox_draw()` in ui_text vor dem Text. Das gilt auch für API[580].
+- Abweichung im Breitbild: Der Öffnungswinkel der Szene gilt für die mittige 4:3-Fläche, an den Seiten ist mehr zu sehen. Vorher galt er für die volle Breite, das schnitt oben und unten ab.
+- Geprüft an der Wächterszene E3_MALL_SEWER in 4:3, 16:9 und dem Fensterformat der Testkonfiguration; nach der Szene sind die Balken weg. Bildausschnitt wie `todos/sewer.webm` bei 0:45. Regression 11/15/27: err=0. Nicht eigens getestet: API[580], Szenen anderer Levels.
+
+## (1700) Gegner: Patrouille und Gangmischung wie im ROM
+
+- **Halt am Wegende:** Der Port zählte während des Halts „kommt nicht voran" mit und brach ihn nach 2 s ab („cannot reach patrol point … 1 short"). Danach lief der Gegner im Bogen los. Im ROM (Patrol FUN_8c0635e0): Halt 90 Takte, am Wegende Turn_Towards zum Nachbarknoten auf der Stelle (Ende unter 3° Rest, 0x8c0de344), dann gehen. Ankunft bei 50 statt 40.
+- **Nächster Knoten** zufällig aus den Verbindungen, nicht der vorige (FUN_8c01decc). Der Port nahm immer die erste.
+- **Gesten:** eigener Zähler +0x4c38 (> 100 Takte). Patrouille 1 von 11 je Knoten: 41 + rand(0,6). Guard 1 von 100: 41 + rand(0,6), Guard2 41 + rand(0,1). Grenzen im ROM einschließlich, vorher fehlte die letzte Geste.
+- **Gangmischung, nur Klasse 0** (FUN_8c066550, FUN_8c0fb6f0, FUN_8c07e924): WALK, WALK_WEAPON und RUN laufen auf einer gemeinsamen Phase mit 90/146/212,5 je 120 Umläufen/s und werden nach Laufanteil = Tempo − 1 gemischt: Patrouille 1,15 → 15 %, Rennen 1,55 → 55 %. Haltung, Hüfthöhe, Phase und Weg werden gemischt. Vorher lief je ein Clip allein mit eigener Bildrate.
+- Gemessen (FODDER, Sewers, HH_ENEMY_POS_EVERY), alt → neu: Patrouille 83,6 → 114, Rennen 338,9 → 245, Gehen ohne Patrouille 66,9 → 83,6. Das Originaltempo ist aus dem ROM gerechnet, nicht im laufenden Original gemessen.
+- Wirkt auf Fußsoldaten in **allen** Levels. Bosse (Klassen 1–6) haben andere Raten und sind unverändert.
+- Offen: Die Kürzung des Laufanteils bei scharfem Drehen (0x8c0fc068..0x8c0fc0d2) ist nicht gebaut. Die Zahl der Stockmeldungen auf `path_search` ist gleich geblieben (6 je 60 s), an anderen Stellen; dazu kamen im neuen Lauf zwei „walk given up". Ursache nicht untersucht.
+- Schalter: `HH_PATROL_ROM=0`, `HH_ENEMY_GAIT_MIX=0` = alt. Regression 11/15/27: err=0.
+
+## (1701) Radar: DANGER im Rahmen und pulsierend, Gegner als Pfeile, Kegel an der Karte beschnitten
+
+Abgleich mit `todos/sewer.webm` 1:22–2:20, Zeichner FUN_8c0b2758.
+
+- **Schriftzug** (0x8c0b36a2..0x8c0b36de): Mitte bei y + h − 15, also IN der Karte, Größe 1:1. Der Port hatte ihn darunter.
+- **Pulsieren und Farbe:** Das Modell HUD_RADAR_TEXT trägt je Zustand eine COLA-Bank (1357). Gelb: 12 Takte Übergang nach Schwarz, 24 dunkel, 12 nach Gelb, 12 stehen. Rot: 8/12/8/12. Das Radar wertete sie nie aus. Achtung: `AobCola.nd` = Knoten + 1.
+- **Gegner** (FUN_8c0b1eec, 0x8c0b214a..0x8c0b222a) sind einfarbige Dreiecke in Blickrichtung: Spitze 6 vorn, Ende 6 hinten, ±3 breit. Der Port zeichnete das Punktmodell RADAR_TARGET. Das gilt nur für Kontakte ohne Gegner. Tote Gegner verschwinden (Satz +0 == 0, 0x8c0b2e8a).
+- **Beschnitt:** Suchkegel und Kontakte enden am Kartenrand. Beleg ist das Video, die Beschneidestelle im ROM habe ich nicht gesucht.
+- **Störschicht** in Modellgröße (126 statt 128), der Rahmen bleibt schwarz.
+- Offen: RADAR_TARGET und RADAR_LOCATION tragen ebenfalls COLA-Banken, der Port färbt sie weiter aus der Tabelle.
+- Schalter: `HH_RADAR_TEXT_OLD=1`, `HH_RADAR_ARROW=0`, `HH_RADAR_CLIP=0` = alt. Geprüft in Sewers (Alarm 0 und 3); Alarm 1 und 2 nicht im Bild gesehen. Regression 11/15/27: err=0.
+
+**Nebenbefund Klettern Sewers:** Gitter 22 (Eintrag 2 von +z) klettert richtig. Gitter 21 ist unerreichbar: Einträge 1 und 2 liegen außerhalb des begehbaren Bereichs, Eintrag 0 unter einem geschlossenen Steg (Boden −32), der Kanal davor liegt auf −257. Kein Fehler des Ports.
+
+## (1702) Gegner kehren um, statt an einem Hindernis weiterzulaufen (FUN_8c01dae6, `gegner+0x78`)
+
+**Anlass:** In Sewers (Index 20) traten Patrouillen auf `path_search` auf der Stelle: zwei Gegner, die sich im Gang begegnen, und Gegner 2 allein bei (−1825, 26603).
+
+**ROM:**
+- FUN_8c058dcc (0x8c058e5c) legt je KI-Takt `gegner+0x74` = **quadrierter** Abstand zur Lage des letzten Takts ab (FUN_8c01155a).
+- FUN_8c01dae6, 0x8c01dc24..: Liegt er unter 0,2, zählt `gegner+0x78` hoch, sonst zurück auf 0. Beim 21. Takt (0,7 s) wird `+0x148` = 1, falls `+0x15c` gesetzt ist, und die Schrittliste ist leer.
+- FUN_8c0635e0 (Patrol) antwortet auf `+0x148` mit Clear und einem Gang zum Punkt `+0x34`, also **zurück, woher er kam** (0x8c06360c..0x8c063658).
+- Ein Ausweichen zur Seite gibt es nicht; die Körpertrennung (813) schiebt nur entlang der Verbindungslinie.
+
+**Daten:** Das Wegnetz hat Kanten durch feste Wände (Kugel r 40, Maske 0x200): 0–1 (Wand bis y 500), 36–41 (bis 276), 12–40 (bis 79), 39–40. Dort läuft der Gegner an die Wand und kehrt um. Das ist kein Kollisionsfehler des Ports, und Türen hat das Level keine.
+
+**Gebaut** (`asb_enemy_patrol_tick`): die Umkehrregel wie oben.
+
+Zwei Zusätze sind Regeln des **Ports**:
+- Wer 2 s lang ohne Fortschritt an einer Wand entlangrutscht, kehrt ebenfalls um. Vorher galt der Punkt als erreicht, und Gegner 2 lief auf Knoten hinter der Wand zu, bis er bei (−1745, 27315) für immer klemmte.
+- Nach zwei Umkehren ohne Ankunft beginnt er am nächstgelegenen Punkt neu (die DC sucht den Rückweg per A*).
+
+**Gemessen** (Index 20, Gegner blind, rund 200 Spielsekunden, ein Lauf je Arm, Wege zufällig):
+
+| | alt | neu |
+|---|---|---|
+| längstes Treten auf der Stelle, Gegner 2 | 8,5 s | 5,5 s |
+| längstes Treten auf der Stelle, Gegner 4 | 4,0 s | 3,2 s |
+| Geh-Proben im Stand, Gegner 2 | 81 von 689 | 34 von 567 |
+| Geh-Proben im Stand, Gegner 4 | 38 von 648 | 38 von 664 |
+
+- Dauerhaft klemmt keiner mehr. In den engen Gängen kehren zwei Gegner aber mehrmals hintereinander um, bis sie sich trennen. Ob das Original dort genauso aussieht, ist nicht gemessen.
+- Nur für Patrol gebaut. Die übrigen Gänge (`asb_enemy_step_towards`) behalten ihre 2-s-Regel.
+- Schalter: `HH_PATROL_BACK=0` = alt; `HH_PATROL_HALT_TRACE=1` druckt jedes Umkehren. Regression 11/15/27: err=0.
+
+## (1703) Gegner laufen beim scharfen Wenden nicht weiter (Laufanteil nach Restdrehung, 0x8c0fc046..0x8c0fc0d2)
+
+**ROM:** Nach dem Drehfilter (FUN_8c0fa798) bildet der Takt d = Zielgier (`ai+0x318`) − Istgier (`ai+0x74`) und ändert den Laufanteil `ai+0xa4`:
+- |d| ≥ 120° (2,0944): Anteil = 0.
+- |d| ≥ 75° (1,309): f = (|d| − 1,309) / 0,7854; ist f < 1, Anteil × f.
+- Darunter bleibt er. Die Rampe läuft so herum, wie sie im ROM steht: Kurz über 75° ist der Faktor am kleinsten.
+
+**Gebaut:** `yaw_left` in `asb_enemy_turn`, Anwendung in `asb_enemy_gait_tick` (wirkt einen Takt später, damit Phase und Tempo denselben Wert benutzen). Nur Klasse 0, wie (1700).
+
+**Gemessen** (Index 20, Alarm, `HH_GAIT_TURN_TRACE=1`):
+- alt: Gegner 2 und 3 wenden um 75–86° mit vollem Laufanteil 0,55;
+- neu: 134°…122° → 0,00; 118° → 0,15; 104° → 0,42; 83° → 0,18.
+
+Schalter: `HH_ENEMY_TURN_SLOW=0` = alt. Regression 11/15/27: err=0.
+
+## (1704) Deckung an der freien Wandkante: Ziele werden ohne Zielen markiert, rot das gewählte, weiß das nächste
+
+Anlass: `todos/sewer.webm` ab 1:32 (Original in Flycast). Jack lehnt an der Ecke, und beide Gegner tragen schon Klammern; der Port zeigte keine.
+
+**ROM:**
+- `ctx+0x340` wird jeden Takt gelöscht (0x8c104078) und gesetzt (0x8c104320), wenn Jack Wandkontakt hat, an einem Wandende steht (`ctx+0x338` ≠ 0) und Kugel 40 sowie Weg zum Punkt 90 neben ihm frei sind. Beim Heraustreten bleibt es 1 (0x8c1046d0). Es ist **nicht** `ctx+0x34c`; der Port las dafür `hero_wall_end()`, also das falsche Feld.
+- FUN_8c10dad4 bewertet dann vom Punkt hinter der Kante (`ctx+0x16c` + 80) mit der Gier an der Wand vorbei (`ctx+0x160`) statt von Jack mit seiner Körpergier.
+- FUN_8c10e0c0 merkt das nächste Ziel `ctx+0x298` in jedem Takt vor, außer dem, in dem X losgelassen wird. Der Port tat es nur bei gehaltenem X.
+- FUN_8c07c680 (am Ende von FUN_8c07c896) zeichnet um dieses Ziel die weiße Klammer: Größe 17,2 fest, Deckkraft 38 + 64·ease(|Phase|), Phase −0,1 je Takt.
+- 0x8c1071a8: Das Ziel dreht den Körper nur mit gehobener Waffe und ohne X (`S[0x74]`). Ohne diese Bedingung drehte sich Jack nach der ersten Änderung aus der Deckung heraus.
+- FUN_8c0ff514: An der freien Kante wird das Ruheziel mit |`ctx+0xe8`| malgenommen; im Stand ist es 0, die rote Klammer bleibt bei 30 DC-Pixeln. Das Bewegungsmaß selbst ist max(|`ctx+0xe8`|, `ctx+0xe4`), nicht `ctx+0xfc`. (725) nahm den Abzug, wodurch Zielen Jack unruhiger machte (0,75 statt 0,9).
+
+**Gebaut:** `hero_wall_edge_view()`, Auge und Gier in `score_pass`, `hero_target_next()`, weiße Klammer in `lockon_reticle.c`, Bedingung in `hero_lock_yaw()`, Ruhe in `steady_tick()`.
+
+**Gemessen** (Index 20, 4:3, Deckung bei (−1895, 27300)): Ziel Gegner 0 rot, Gegner 1 weiß, Lage und Größe wie im Video, stehend, hockend und herausgetreten. Beim Heraustreten schrumpft die rote Klammer wie dort. Regression 11/15/27: err=0.
+
+**Bekannt:**
+- Die drei roten Dreiecke an Jacks Hüfte sind der LOAT-Marker 4 bei (−2002, 103, 26957). Das ROM prüft für ihn keine Sicht. Im Video fehlt er; ob der Gegenstand dort schon benutzt war, ist nicht geklärt.
+- Die Wandkamera stand weiter weg und tiefer als im Video: erledigt in (1705) und (1706).
+
+Schalter: `HH_WALL_EDGE_TARGET=0`, `HH_RETICLE_NEXT=0`, `HH_LOCK_TURN_OLD=1`, `HH_STEADY_OLD=1` = jeweils alt.
+
+## (1705) `ctx+0x50` ist Jacks Hüfte, nicht seine Füße: Wandkamera und Zielwertung lagen 98 zu tief
+
+**Beleg:** (1058) und (1277) kannten es schon (Flycast: Hüfte = Boden + 97,6 stehend, + 40,6 hockend), aber drei Stellen lasen „`ctx+0x50` = Füße“.
+- **Wandkamera** FUN_8c035568: Auge = `ctx+0x50` + 80, also 178 über dem Boden stehend und 121 hockend. Im Video sieht man genau diese zwei Ruhelagen.
+- **Zielwertung** FUN_8c10dad4: Auge = `ctx+0x50` + 80, Ziel = Verschiebung der Objektmatrix (Wurzelknochen der Figur) + Satzhöhe. Beide Enden des Sichtstrahls lagen zu tief.
+
+**Gebaut:** `hero_hip_height()` in `hero_crouch.c`, `hero_target_base_y()` in `hero_target.c`. Schalter `HH_HERO_HIP_OLD=1` = alt.
+
+**Offen:** Der Waffenwinkel (`hero_aim_pose.c`, `AIM_EYE_Y`) rechnet weiter ab Füße + 80. Das ROM nimmt dort (0x8c10e2d4) die Höhe aus `ctx+0x1c8`; das Feld ist nicht gelesen.
+
+## (1706) Öffnungswinkel: 65,2° statt 80° für die Lauf-, Wand- und Zielkamera, gilt in allen Levels
+
+**ROM:** Der Kamerakonstruktor FUN_8c0326fc schreibt jeder Kamera die Brennweite `+0x124` = **500,0** (0x8c0328a8..0x8c0328ae) bei 640 Breite, also 2·atan(320/500) = 65,2°. Von den eigenen Kameras der Engine (Plätze 0..9) setzt nur Modus 12 sie neu (0x8c0359d4). Die 80° für die Plätze 4, 6 und 8 waren im Port angenommen.
+
+**Geprüft:**
+- Wandkamera gegen `todos/sewer.webm` 1:32 und 1:33,5 in 4:3: stehend und hockend fast deckungsgleich.
+- Laufkamera: bei 350 Abstand ergibt 65,2° für Jack rund 321 Pixel Höhe (bei 600 Bildhöhe), im Video sind es 327.
+
+**Breitbild:** Der Winkel gilt wie in (1699) für die mittige 4:3-Fläche. In 16:9 bleibt das Bild damit fast gleich (senkrecht 50,5° → 51,3°), in 4:3 und schmaler wird der Ausschnitt enger. Das gilt auch für die CAMS-Kameras der Levels; die sind nicht eigens angesehen.
+
+Schalter: `HH_CAM_FOV80=1` = alt. Regression 11/15/27: err=0.
+
+## (1707) Gegner reagierten zehnmal zu langsam und kehrten Jack im Kampf den Rücken zu, gilt in allen Levels
+
+**Anlass:** `todos/sewer.webm` 1:37. Nach Jacks erstem Schuss haben sich beide Wächter binnen etwa einer halben Sekunde umgedreht. Im Port stand Gegner 1 bis zu seinem Tod mit dem Rücken zu Jack.
+
+**Reaktionszeit (Teilziel 18 „Reaction“):** Das Argument ist ein **Prozentwert**. FUN_8c05c234 teilt es durch 100,0 (0x8c05c540..0x8c05c556), FUN_8c0e0eb0 multipliziert mit `profil+0x34` (Tag 10) und rundet. Im Korpus stehen nur 70, 80 und 100. Beim Wächter der Sewers ist Tag 10 = 10, das sind 10 Takte (0,33 s). Der Port wartete 100 Takte (3,3 s).
+
+**Fokus ist ein Zustand, keine Bedingung:** FUN_8c05d370 legt ihn in `gegner+0x44/+0x54` ab, FUN_8c058a68 dreht `ai+0x318` jeden Takt dorthin, ob der Gegner Jack sieht oder nicht.
+- Setzen auf Jacks Lage 0x8c14b0d0: Ziel 2 (Normal Attack 0x8c064390, Action Point 0x8c06393e, beide vor jeder Reichweiten- oder Sichtprüfung) und Ziel 11 (0x8c064f38).
+- Löschen: Ziele 1, 3, 4, 5, 14, 17, 19, 20, 42 und der stumme Lauf in die Deckung (0x8c063bfa). Die übrigen lassen ihn stehen.
+- Der Port drehte nur bei freier Sichtlinie in Reichweite.
+
+**Gebaut:** `focus_hero` und `asb_enemy_focus_goal()` in `asb_api.c`. Schalter `HH_REACTION_OLD=1` und `HH_FOCUS_STATE=0` = alt.
+
+**Gemessen** (Sewers, 30 s, Jack steht an der Ecke, unverwundbar): Treffer auf Jack 102 → 112. Je ein Lauf.
+
+**Offen:** Ziel 9 (Investigate) setzt den Fokus auf die letzte bekannte Lage `+0x4bb0`, Ziel 17 bei der Rakete auf `+0x4c70`. Dort ist der Port unverändert.
+
+## (1708) Munitionsanzeige: die drei Striche lagen unter der Zahl
+
+`hud_ammo` steht im ROM bei x − s − 150, nachdem s um 10 erhöht wurde (0x8c07e1a0..0x8c07e1b2). Der Port zog die 10 zweimal ab, sichtbar blieb ein Strich. Geprüft gegen `sewer.webm` 1:43. Offen: In „JACK WADE“ ist der Wortabstand im Port größer und die Buchstaben sind etwas schmaler.
+
+**Nebenbei belegt, offen seit (1701):** Alarm 2 zeigt das gelbe DANGER und gelbe Gegnerpfeile, wie im Video bei 1:53.
+
+Regression 11/15/27: err=0.
+
+## (1709) Höhenwinkel der erhobenen Waffe: ab Waffenhöhe statt ab Füße + 80
+
+- **ROM** (0x8c10e2d4..0x8c10e3a4): `ctx+0x1c8` ist die Waffenmatrix. Der Strahl geht von Jacks Achse in Höhe der Waffe zur Objektmatrix des Ziels (bei Figuren die Hüfte) plus Satzversatz. Damit ist der offene Punkt aus (1705) erledigt.
+- **Port:** Waffenhand = Knochenplatz 10 (rechts, an der Lage im Knochenabzug bestimmt), Lage aus dem vorigen Bild. `HH_AIM_PITCH_OLD=1` = alt.
+- **Gemessen** (Deckungsszene Sewers): Höhenanteil +0,08..+0,10 (nach unten) → −0,12..+0,02. Im Bild liegt die Pistole jetzt waagerecht.
+- **Offen:** Die Trefferrechnung in `player_fire.c` nimmt weiter eine feste Brusthöhe statt der Waffenlage. Regression 11/15/27: err=0.
+
+## (1710) Gegenstandsbox beim Aufsammeln: das Symbol ragte aus der Platte
+
+Nutzerfund an der Mine in den Sewers, mit Vergleichsbild (`todos/einsammeln.png`, Original bei 50 Hz).
+
+- **Lage und Größe:** 1,2 und 1,1 im Feld `w` sind keine Maßstäbe, sondern die Tiefe. FUN_8c0c57ec nimmt die Größe aus fr4, und das ist an allen vier Zeichenstellen 1,0. Der Modellursprung liegt auf der Lage. `IndicatorBG` reicht von y = +3 bis −50; der Port zentrierte die Hülle und hob die Platte damit um rund 28 Punkte an.
+- **Einschub:** 20 · G Bilder (G = 0x8c147b38), also 20 bei 60 Hz und 16 bei 50 Hz. Ruhelage x = −247,7 bzw. −273,2. Das Vergleichsbild zeigt −273.
+- **Keine Blende:** Das ROM hält die Deckkraft auf 255 (0x8c08218c). Die Rampe gehört zur Nachbartabelle (`indicator.c`).
+- **Variante mit Ablaufzeit** (FUN_8c082966) beginnt bei y = 180 statt 160.
+
+**Gebaut:** `use_prompt.c`, gilt für alle Gegenstände. `HH_PROMPT_OLD=1` = alt, `HH_PROMPT_TEST_ID=<Kennung>` zeigt mit `HH_PROMPT_TEST` eine einzelne Box.
+
+**Geprüft:** Im Modus 50 Hz liegen Platte, Symbol und Text deckungsgleich mit dem Original. Die kleine Box ohne Text (`API[350]`) folgt demselben ROM-Weg, hat aber kein Vergleichsbild. Regression 11/15/27: err=0.
+
+## (1711) Jacks Schuss kommt aus der Mündung und folgt dem Lauf
+
+Bisher startete jeder Schuss 120 Einheiten über den Füßen, flog immer genau zum Ziel und nahm für jede Waffe die Pistolenzeile. Grundlage: FUN_8c1000c8 (0x8c100126..0x8c1004aa).
+
+- **Start und Richtung:** Start ist der Emitter `Wp_*_P` (`ctx+0x1c8`), seine Zeile 1 ist die Laufachse. Liegt das Ziel höchstens 15° neben dem Lauf (0x8c100278), fliegt der Schuss mit Vorhalt zum Ziel, sonst entlang des Laufs.
+- **Je Waffe:** Tempo, Schaden, Reichweite und Streuung kommen aus der eigenen Zeile. Die Spas verschießt 10 Schrotkugeln, der Werfer streut nicht.
+- **Lärm** (0x8c1004ac): Radius 500 nur bei Waffe 10 (Angela), keiner beim NeuroStunner, sonst 2500. Der Port nahm immer 500.
+- **An der Wand kein Schuss:** 0x8c105c3c merkt den Abzug nur bei Wandkontakt `ctx+0x328` = 0 vor. Der Port schoss auch mit dem Rücken zur Wand und hängender Waffe.
+- **Drehung beim Heraustreten:** FUN_8c111428 setzt in jedem Takt den Versatz `ctx+0x168` auf den Winkel zum Ziel, bei mehr als 45° auf 0. Im Port stand Jack parallel zur Wand und zielte daneben.
+
+**Schalter:** `HH_SHOT_OLD=1` und `HH_PEEK_TURN_OLD=1` = alt, `HH_FIRE_TRACE=1` druckt Mündung, Lauf und Winkel.
+
+**Gemessen (Sewers):** Aus der Deckung liegt der Winkel bei 2–8° statt 13–19°, 5 von 6 Schüssen treffen. Frei stehend auf 390–820 Einheiten etwa 1°; Pistole 18 Treffer bei 20 Schüssen, Spas 14 Kugeltreffer bei 2 Schüssen, Raketen treffen. Regression 11/15/27: err=0.
+
+**Offen:** Gegner und ihr Laser starten weiter 120 über den Füßen (ROM: eigene Mündung, 5°, 0x8c067d00..0x8c067f6a). Das Ziel bekommt im ROM zusätzlich einen Vorhalt in `ctx+0x24c`, der beim Heraustreten nicht nachgebaut ist.
+
+## (1712) Gegner schießen aus der Mündung, Waffe erst oben, Laser entlang des Laufs
+
+Fortsetzung von (1711). Bisher starteten Schuss und Laser der Gegner 120 Einheiten über den Füßen.
+
+- **Schuss** (0x8c067d00..0x8c067f6a): Start ist der Emitter `Wp_Gun_P` / `Wp_Spas_P` / `Wp_Mp5_P` (`ai+0x1c8`). Liegt das Ziel höchstens 5° neben dem Lauf, fliegt der Schuss dorthin, sonst 5000 weit entlang des Laufs.
+- **Zielpunkt:** Satz des Helden (FUN_8c0caa44, Höhe 40) ab seiner Matrix, also Hüfte + 40. Geduckt liegt er damit tiefer; der Port zielte immer auf Füße + 120.
+- **Höhenwinkel `+0x264` ist je Klasse verschieden** (Verteiler 0x8c0fde0e). Klasse 0 (FUN_8c068be8): Gegnerhüfte + 60 zu Jacks Hüfte + 40. Klassen 1–4 und 6: Mündung zum Boden unter Jack. Klasse 5 ebenso, mit Spas zur Hüfte. **Berichtigt (1102):** Dort war nur Klasse 5 gelesen und auf alle übertragen.
+- **Waffe erst oben:** Fire wartet auf `+0xbc` == 1 (0x8c0dde3e, 0x8c0fbf1a). Vorher fiel der erste Schuss jedes Gegners mit hängender Waffe.
+- **Nach dem Nachladen** zwei Takte Pause (Port-Näherung): Das letzte Nachladebild wiegt noch 1/7, der Lauf lag 8° zu tief.
+- **Laser:** Start und Richtung aus derselben Matrix (FUN_8c092d38).
+
+**Schalter:** `HH_ENEMY_MUZZLE_OLD=1`, `HH_ENEMY_PITCH_OLD=1`, `HH_ENEMY_RAISE_OLD=1` = alt; `HH_ENEMY_SHOT_TRACE=1` druckt Mündung, Lauf und Winkel.
+
+**Gemessen:** Sewers, stehender Jack, gleiche Laufzeit: 866 von 871 Schüssen liegen im 5°-Kegel (nur mit der Mündung allein 639 von 814), meist unter 1°. Laden (Katalog 22): auf 1000–1600 Einheiten 0,2–0,7°. Dort treffen 133 statt 173 Schüsse in 45 s. Der Laser folgt dort der gesenkten Waffe. Regression 11/15/27: err=0.
+
+**Erster Schuss nach dem Heben, 9–27° daneben: kein Fehler, nach dem gelesenen Code** (nicht live am Original gemessen). Ziel 2 setzt Fokus und Fire im selben Takt, das Heben dauert 5 Takte, das Drehen (0,3 / 33° je Takt) ist dann noch nicht fertig. Fire fragt den Drehrest nicht ab; `+0x238` wird bei Klasse 0 nur geschrieben.
+
+**Offen:** Spas-Gegner und Bosse (Klassen 1–6) sind nicht im Lauf geprüft. Schüsse auf Skriptpunkte (Dosen in S22_GS) starten weiter 120 über den Füßen.
+
+## (1713) Schriftbreiten wie im ROM: „JACK WADE“, Menüs, Munitionsziffern
+
+Offener Punkt aus (1708), gilt für alle Texte.
+
+- **Leerzeichen** (FUN_8c0e79ba, 0x8c0e7c6a): Zellen ohne Tinte bekommen Zellbreite / 3, ganzzahlig. Der Port nahm die Hälfte.
+- **Buchstaben:** FUN_8c0e73f0 liefert den rohen Texel, jeder Wert ungleich 0 zählt als Tinte. Der Port ließ den schwachen Rand weg, dadurch waren die Zeichen bis zu 2 Pixel zu schmal. Eine einzelne Spalte am rechten Zellrand zählt nicht mit.
+
+**Schalter:** `HH_FONT_SPACE_OLD=1`, `HH_FONT_WIDTH_OLD=1` = alt, `HH_FONT_WIDTH_TRACE=1` druckt die Breiten.
+
+**Gemessen:** „JACK WADE“ gegen `sewer.webm` 1:43: 547 statt 520, Original 548 (vergrößertes Bild). „LEILA“ im Hauptmenü gegen `02_start_game_menu.png`: 124 statt 113, Original 123. Regression 11/15/27: err=0.
+
+**Nicht angesehen:** lange umgebrochene Texte (Dokumente, Funksprüche) können jetzt an anderer Stelle umbrechen.
+
+## (1714) Rote Markierungspfeile (LOAT): weg beim Zielen, und Wände verdecken sie
+
+Offener Punkt aus Sewers: In der Deckung lag ein roter Marker auf Jacks Schulter, im Original nicht. Es ist die Sprengladung (LOAT 4) hinter der Wand.
+
+- **Beim Zielen aus** (0x8c083032): Das Tor `0x8c2e1b10` ist `ctx+0xfc`, der Zielfaktor. Im Port setzte es niemand. **Berichtigt:** Die alte Notiz nannte es „Gerätering“.
+- **Tiefe:** Der Marker ist kein Overlay. 0x8c082e0c legt die Sichttiefe in `pos[2]`, `FUN_8c0c57ec` gibt 1 / `pos[2]` als Eckentiefe weiter. Der dort gesetzte Vergleich ALWAYS wirkt nicht: `FUN_8c04dc12` zeichnet in Durchgang 0, und der ist AUTOSORT ((1453)).
+- **Abstand** zählt ab der Hüfte (`ctx+0x50`), nicht ab den Füßen.
+
+**Schalter:** `HH_LOAT_AIM_OLD=1`, `HH_LOAT_DEPTH_OLD=1` = alt.
+
+**Beleg im Original** (`todos/sewer.webm`): 0:31 zeigt ein Gegenstand am Boden nur den oberen Pfeil, die unteren stecken im Boden; 2:03 schneidet der Maschendraht in die Pfeile. Beides ist die Tiefenprüfung.
+
+**Gemessen:** Sewers an der Ecke: Marker weg, alter Schalter zeigt ihn auf der Schulter. Laden (Katalog 22): am Boden nur noch der obere Pfeil, wie im Original. Regression 11/15/27: err=0.
+
+Jacks falsche Drehung in der Deckung, die dabei auffiel: siehe (1715).
+
+## (1715) Abzug in der Deckung: Jack bleibt mit dem Rücken an der Wand
+
+Hielt man in der Deckung den Abzug, ohne herauszutreten, drehte sich Jack mit dem Gesicht zur Wand.
+
+- **ROM:** In den Drehblock (0x8c107064) führt nur ein Sprung, 0x8c106f24, und nur bei `ctx+0x328` == 0. Mit Wandkontakt dreht Jack sich also nie zum Ziel.
+- **Auch das alte Laufziel ruht:** 0x8c10703a setzt die Zielgier an der Wand auf die eigene.
+
+**Schalter:** `HH_WALL_LOCK_TURN_OLD=1` = alt.
+
+**Gemessen:** Sewers an der Ecke, Abzug beim Anlehnen und erst danach gehalten: beide Male Rücken an der Wand, wie `sewer.webm` 1:32. Alter Schalter: Gesicht zur Wand. Regression 11/15/27: err=0.
+
+## (1716) Wache stirbt kurz vor einer Zwischenszene: Sie spielt die Szene zu Ende und stirbt danach fertig
+
+Offener Punkt aus (1697). Die Wachen lösten sich mitten in der Szene in Luft auf.
+
+- **ROM:** Der Sturz ist ein Teilziel (`FUN_8c0648a4`) und läuft im Gegnertakt `FUN_8c0582f4`. Der überspringt Gegner mit Satzwort +0 == 0, und genau das setzt `FUN_8c04ad62` für jeden Darsteller der Szene. Danach geht der Sturz weiter, dann folgt das Blinken.
+- **Port:** Die Wartezeit vor dem Blinken steht jetzt still, solange die Szene den Gegner hält. Läuft das Blinken schon, läuft es weiter (eigener Knoten im ROM). Wachen, die nicht mitspielen, sterben wie bisher während der Szene.
+
+**Schalter:** `HH_DIE_SCENE_OLD=1` = alt. Neue Testhilfe: `HH_ACM_FORCE_AT=<Bild>` startet die mit `HH_ACM_FORCE` gewählte Szene erst ab diesem Bild.
+
+**Gemessen:** Sewers, E3_MALL_CUT02, alle 5 Wachen im Takt 290 getötet, Szene ab Bild 330. Neu: Die beiden Darsteller sind in der Szene zu sehen und blinken nach ihrem Ende, die drei anderen währenddessen. Alt: Szene leer. Regression 11/15/27: err=0.
+
+**Nicht geprüft:** wie der Sturzclip nach der Szene im Bild weiterläuft.
+
+## (1717) Ratten laufen wieder: Sie drehten sich zur Wand statt von ihr weg (Fehler aus (1262)); Takt nach 50/60 Hz
+
+Gefunden beim Vergleich mit `sewer.webm` 0:31. Dort rennt eine Ratte quer durchs Bild, im Port standen fast alle auf der Stelle.
+
+- **Ursache:** `ActHit` trägt die **negierte** ROM-Normale. Der einseitige Lauf (`FUN_8c046664`) nimmt nur Wände, deren ROM-Normale zum Start zeigt. Seit (1262) drehte `face()` die Ratte damit in die Wand hinein: aufrichten, wieder dagegen, endlos. `rat_q()` dreht die Normale jetzt um.
+- **Takt:** 25 statt fest 30 Takte je Sekunde bei 50 Hz, wie (1556) bei den Gegnern.
+- **Berichtigt (1262):** „im neuen laufen sie weiter“ war schon dieser Fehler.
+
+**Schalter:** `HH_RAT_NORMAL_OLD=1` = alt.
+
+**Gemessen** (Sewers, rund 60 s, Ratten 0–2, Lage einmal je Sekunde): Weg mindestens 6130 / 10922 / 7746 statt 715 / 912 / 666 Einheiten. Keine läuft mehr durch die Wand bei z = 25603 (alt bis 25567). Tempo bei 50 Hz 300–450 Einheiten/s, im Video grob 340. Regression 11/15/27: err=0.
+
+**Andere Nutzer des Laufs:** Geschosse, Starrkörper, Wandführung und die meisten Kamerastellen richten die Normale selbst aus. Ausnahme ist `band_collide` (`camera_script.c`): Es schiebt um 0,01 entlang der ungedrehten Normale, also vermutlich auf die falsche Wandseite. Nicht geändert, ROM-Stelle noch nicht gelesen.
+
+## (1718) Kamera in der Hocke: Der Blickpunkt sinkt mit Jack von 80 auf 30 über den Füßen
+
+Vergleichsbild des Nutzers (`todos/cam_hocke.png`, Port links, Flycast rechts): Im Port saß der hockende Jack deutlich tiefer im Bild.
+
+- **ROM:** Blick (`FUN_8c03679c`), Drehpunkt (`FUN_8c03390c`) und Wandprüfung (0x8c037274) lesen `0x8c2e1a70` = ctx+0x5c. Dessen Höhe ctx+0x60 zieht `FUN_8c0ff998` (0x8c0ffaf0) in der Hocke und beim Abrollen auf Füße + 30. Das Auge der Bandkamera hängt an `0x8c2e1a7c` = Boden und bleibt oben, die Kamera neigt sich also stärker.
+- **Port:** `cs_ref_y()` lieferte fest 80, jetzt `hero_crouch_head_height()`. Die Ersatz-Verfolgerkamera (`game_main.c`) ebenso, dort nicht gemessen.
+
+**Schalter:** `HH_CAM_CROUCH_OLD=1` = alt (nur Skriptkameras).
+
+**Gemessen** (Sewers, Levelstart, 4:3): Neigung 0,33 statt 0,17 rad, Auge unverändert. Jacks Scheitel bei Bildzeile 312 von 720 (alt 433), im Original 315 von 708, aber an anderer Stelle im Level. Stehend unverändert 0,17. Live in Flycast nur stehend gelesen (ctx+0x60 = Boden + 80). Regression 11/15/27: err=0.
+
+**Nicht gebaut:** Bei ctx+0xc4 ungleich 0 oder Clip 48 folgt ctx+0x60 im ROM einer anderen Höhe (0x8c0ffaa4).
+
+## (1719) Zu viele Gegner: Das Raumsystem hat nie jemanden ausgeblendet
+
+Meldung des Nutzers (`todos/enemies_cutsceen.png`): In der Szene E3_MALL_CUT02 stehen im Port vier statt zwei Wachen. `todos/sewer.webm` bestätigt zwei.
+
+- **ROM:** `FUN_8c06ecc8` (API[566]) schaltet jede einem Raum zugeordnete Wache ab und unsichtbar, außer der Raum ist gerade aktiv. Ist das dritte Argument 0, gilt sie zusätzlich als nicht im Spiel (+0x4c5c = 1): Reserve für den Nachschub oder für API[570]. `FUN_8c06ed68` blendet beim Betreten nur die Mitglieder ein, die im Spiel sind.
+- **Ursache:** Die Logik war gebaut, gab aber die Gegnerkennung (0x40000000 + Nummer) an `asb_resolve_obj()`, das nur Objektplätze kennt. Ergebnis immer NULL, es geschah nichts. „room N activated“ stand trotzdem im Protokoll.
+- **Wirkung:** alle Levels mit Räumen (45 Skripte auf Disc 1 und 2). Gegner späterer Räume und die Reserve liefen von Anfang an herum, in S37_39_MALL_MF auch der ganze Hinterhalt.
+- **Dazu gebaut:** Reserve zählt beim Nachschub mit (`FUN_8c06f084` fragt nur +0x4c5c); API[570] trägt die Wache wieder als Mitglied ein; Betreten eines geräumten Raums setzt „kein Raum“; Checkpoint stellt die Räume wieder her; Radar, Alarmstufe, Zielerfassung und Zonenereignisse übergehen Abwesende.
+- **Kamera:** `band_collide` setzt den Punkt jetzt 0,01 VOR die Wand (0x8c0341a0, negierte Normale wie (1717)). Im Bild nicht geprüft.
+
+**Schalter:** `HH_ROOM_GATE_OLD=1` = alt (nur das Ausblenden).
+
+**Gemessen:** Sewers: in der Szene 2 von 5 Wachen im Level statt 5. Nachschub: Wache 0 kehrt einmal zurück, danach ist Raum 41 nach dem Tod von 0 und 1 geräumt. Index 17: API[570] holt genau eine Wache herein. Levelstart Index 12–30 (ohne 20) auf aktive Gegner angesehen; 12, 19 und 26 liefen dabei nur in Anfangsszenen. Regression 11/15/27: err=0.
+
+**Offen:**
+- Checkpoint nach Tod nicht im Lauf geprüft. Disc 2 nicht geprüft.
+- `FUN_8c06ed68` schickt den Wachen eines Raums bei Alarm > 1 beim Betreten eine Nachricht (0x20000000), `FUN_8c06f444` setzt fremde Räume zurück, wenn der Alarm endet. Beides nicht gebaut.
+
+## (1720) Zwischenszenen abbrechen (Start), dazu die Abblende am Szenenende
+
+- **ROM `FUN_8c04bb68`:** Solange kein Haken in 0x8c20ccd0 sitzt, bricht Taste 6 (START) die Szene ab. Untertitel aus (`FUN_8c0e3fb8`), dann laufen alle restlichen Bilder sofort durch: Objekttakt jedes Darstellers und Spurschritt. So kommen alle Szenenereignisse (0x14) im Skript an, und die Darsteller enden richtig. In der Vorblende geht der Abbruch nicht.
+- **Port** (`src/acm_play.c`): `acm_one_frame()` ist der gemeinsame Bildschritt, `acm_skip_to_end()` der Durchlauf. Tasten: Enter, Escape, am Pad Start/Back. `pause_menu_swallow_start()` verhindert, dass derselbe Druck das Pausenmenü öffnet.
+- **Abblende:** 15 Bilder vor Schluss blendet das ROM nach Schwarz (0x8c04b968); das fehlte. Schalter: `HH_ACM_ENDFADE_OLD=1` = alt.
+- **Sonde:** `HH_ACM_SKIP_AT=<Szenenbild>`.
+- **Gemessen:** Sewers, Abbruch bei Bild 60: alle 1100 Ereignisse, das Skript läuft danach weiter. Escape über `HH_KEYS`: Abbruch, kein Pausenmenü. E2_HQ_CUT01 (erzwungen): Abbruch läuft durch.
+- **Erledigt in (1740):** das Duell LAB_REDFIGHT (`FUN_8c0c333a`) startet API[583], nicht API[612]; es hat im ROM eigene Haken, dort bricht Start nicht ab.
+
+## (1721) Sewers: Wachen liefen nach der Szene auf der Stelle, der dritte Gegner klemmte an der Wand
+
+Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus der Szene, der dritte kommt von hinten; die Patrouille stimmt nicht.
+
+- **Patrouille:** `FUN_8c04ad62` merkt sich beim Betreten gegner+0x5c (12 Byte, 0x8c04af2e) und gibt es beim Verlassen an `FUN_8c058cfc`: Die Wache steht nach der Szene wieder, wo sie VORHER stand, und sucht den nächsten Wegpunkt. Der Port ließ sie auf der Szenenmarke, in Berührung mit ihrer Umgebung; von dort nimmt der Sweep nur Schritte an, die frei enden.
+  - **Korrektur zu (810)/(1553):** „wo die Szene sie ließ“ war falsch.
+  - Schalter: `HH_ACM_ENEMY_STAY=1` = alt.
+- **Dritter Gegner:** Die Reserve von Raum 41 kommt bei Alarm 2 nach 3 s. Sie blieb am Einstieg stehen: Die Skripthöhe ist die HÜFTE, der Port setzte die Füße dorthin. Im Fallen rutschte sie über eine Mauerkante und stand unten 36 vor der Wand (Kugelradius 40). Jetzt gleich auf dem Boden (`asb_ground_height_dc`), Wegknoten und Gier neu. Schalter: `HH_RESPAWN_DROP=1` = alt.
+- **Gemessen:** beide Wachen gehen ihre Strecken nach ausgespielter und nach abgebrochener Szene. Bei Alarm rennt Gegner 2 von (−2408, 27304) zu Jack und sucht danach mit. Regression 11/15/27: err=0.
+- **Am Original bestätigt (Nutzer, 2026-12-16):** Werden beide Wachen ohne Alarm getötet (mit der Spas), gilt der Raum als geräumt und der dritte kommt nicht, wie in `FUN_8c06f084` gelesen.
+
+## (1722) Greywolf schießt mit seiner Kanone und geht, statt zu gleiten; Spas-Wachen geprüft
+
+- **Anlass:** Durchsicht der Spas-Gegner und Bosse (Verhaltensklassen 1–6) im laufenden Level.
+- **Befund Greywolf (Level 16, Klasse 1):** Er rutschte mit dem Clip STAND durch den Raum und schoss wie eine Wache mit der Pistole (8 Schuss, Sofortkugel, 10 Schaden).
+- **Gehclip:** Die Boss-Clips heißen ohne Vorsilbe `WALK`/`RUN`. Die Suche nach `_WALK`/`_RUN` fand sie nicht. Jetzt folgt ein zweiter Versuch mit dem genauen Namen; `asb_clip_is_run()` gilt an allen Stellen, die einen Gangclip erkennen. Gemessen: WALK mit 153,3/s, GREY_RUN mit 544,7/s. `HH_BOSS_GAIT_OLD=1` = alt.
+- **Kanone (`src/greywolf_cannon.c`, FUN_8c06b388, Waffensatz 0x8c14b39c):**
+  - Bild 0: Farbbank von `Charging_FX` läuft die Zustände 0..2 (FUN_8c1146e6 → `asw_cola_play()`), blaues Licht an der Mündung, Klang `GreywolfCannon_Charge`.
+  - Bild 26: Geschoss `TRON_Projectile` geradeaus entlang des Laufs, ohne Streuung, 4000/s, 40 Schaden, Reichweite 13000; Klang `GreywolfCannon_Shot`.
+  - Einschlag: Explosion 100 + 100 mit **Maske 5** (Held und Objekte, nicht die Gegner), beide Schockwellen 1 über dem Boden, Licht, Klang `GreywolfCannonRing`.
+  - Das Magazin ist endlos (ROM −1), er lädt nie nach.
+  - Wird er getroffen oder stirbt er, verfällt das Laden.
+- **Gemessen:** laden in Bild 951, Schuss in Bild 1003 (52 Bilder = 26 Takte), Einschlag 77 neben Jack wirft ihn 270 weit. Bilder zeigen Ladeglühen, Geschoss und Einschlaglicht. `HH_GW_CANNON=0` = alt.
+- **Spas-Wachen (Level 28, Gegner 2): stimmen.** 10 Kugeln zu je 5 aus `Wp_Spas_P`, 40 Takte Abstand, nach 12 Schuss `FODDER_SPAS_RELOAD` (81 Bilder) mit `InsertClip` ×2 und `ShotgunReload`, danach weiter. Bei 101 Abstand schlägt er stattdessen mit dem Kolben (Schadenswert 10). Keine Änderung nötig.
+- **Offen:**
+  - Das Punktlicht `JackFireLight` an der Waffe während der 26 Ladetakte (FUN_8c0fa92c) fehlt.
+  - `GREY_STUMBLE_BACK` während des Ladens ist nicht eigens geprüft.
+
+## (1723) Vertex-Morph lief doppelt so schnell; Deckkraftspur ALLI der Clips gebaut
+
+- **Morph:** FUN_8c0f1d84 zählt die Bildnummer je Objekttakt um 1 weiter, also 30 (25) Bilder/s. Der Port rechnete mit 60 (50). Beleg: `.AMA` und `.AOA` desselben Modells sind gleich lang (SHOCKWAVE_1 26/26). Betrifft alle Morph-Modelle, auch Palmen und Ratten. `HH_MORPH_RATE_OLD=1` = alt.
+- **ALLI:** Je Bild und Unterobjekt ein Deckkraft-Byte. FUN_8c0c3c54 kopiert die Zeile des laufenden Bildes nach obj+0x1a4. Der Port übersprang das Feld.
+  - 13 Clips tragen es, alle mit Werten unter 255: beide Schockwellen, zerspringende Scheiben, Kisten und Planken, `LBLOODYMARY_ANTI`.
+  - Wirkung: Scherben verschwinden am Ende und Schockwellen blenden ein und aus.
+  - `HH_ALLI_OLD=1` = alt.
+- **Nicht im Bild geprüft:** die Scheiben und Kisten, nur die Schockwellen.
+
+## (1724) Adam2 (Laborkuppel): Kanone, Laser und Panzerung gebaut
+
+- **Vorher:** Adam2 hatte seine Ziele 45 und 49–54, aber keine Wirkung. Jetzt `src/adam2_weapons.c`.
+- **Waffe heben:** ai+0xb0 federt mit 0,4 (voll ab 0,99; Absenken 0,2), danach ai+0xbc ±0,2 je Takt (0x8c060eb6). Erst dann läuft der Clip.
+- **Kanone (Satz 0x8c14b1b4):** 40 Schaden, Explosion 100 + 200, `LightMap_Blue`. Sie verfolgt Jack bis Bild 42.
+- **Laser (Satz 0x8c14b16c):** 20 Schaden, `LightMap`. Ab Bild 60 schwenkt er mit ±0,033 rad je Takt, die Seite fällt in Bild 57.
+- **Panzerung (ADAM_ARMOR.ASB, API[604]–[606]):** acht Teile mit zusammen 1176 HP. Gemessen: nach 118 Treffern zu je 10 ist sie weg, erst dann verliert Adam2 selbst HP (2000).
+- **Kein Portfehler:** solange die Panzerung hält, schiebt das Levelskript Jack mit 1 Schaden weg (API[206], Radius 1000). Und der Kanonenstrahl geht durch den Boden, weil `_dec`/`_col` der Kuppel dort keine Bodenflächen haben (act_probe: 0 Polygone an 4 Stellen).
+- **Merke:** Modelle MIT Knoten ignorieren `world_matrix`; der Strahl lag deshalb zuerst verkehrt herum. Er läuft jetzt über `pos`/`rot` und die z-Zeile der Wurzelknoten.
+
+## (1725) Adam3 und das Finale mit Adams Waffe
+
+- **Adam3 (Ziele 46/47):** geht mit 324/s auf Jack zu, schlägt unter 150 Abstand zu (Bild 13, 30 Schaden, Kegel ±45°) und spielt danach seinen Siegesclip. Nach 20 Treffern schützt er sich (`PROTECT_HIMSELF`, Bit 0x80). Er gibt die Verfolgung nie auf.
+- **Finale (`src/adam3_finale.c`, API[357] = FUN_8c027462):** Benutzen an der liegenden Waffe spielt `JACK_ADAM_GUN` (301 Bilder), dazu `ADAM_GUN_FINAL_CUT` in seinen Händen. Beide drehen sich zu Adam3. Letztes Bild → Ereignis 8 → `S92_MOVIE`.
+- **Trifft Adam3 vorher,** fällt die Waffe wieder hin und Jack kann es erneut versuchen.
+- **API[357] nimmt KEIN Argument** vom Stapel; der alte Stub nahm eines.
+- **Höhe der Waffe:** +97,6, weil Jacks Objektlage auf der DC das Becken ist (1411).
+- **Gemessen:** Gewinnlauf bis `S92_MOVIE` und `GameEnd`; Abbruch in Bild 57 durch Adam3. Bilder von vorn und von der Seite zeigen die Waffe in der Hand.
+- **Pult (geklärt 2026-12-16):** steht eines zwischen beiden, läuft Adam3 dagegen und bleibt bei (−16023, 17) hängen. Das gehört zum Original: FUN_8c01ad30 setzt die Gier ai+0x318 jeden Takt direkt auf Jack, ohne Wegnetz und ohne Abbruch. Im laufenden Original nicht angesehen.
+
+## (1726) Adam1 (Labor-Bossraum): der Kampf an den Gasrohren gebaut
+
+- **Vorher:** Adam1 stand reglos im Raum. Jetzt `src/adam1_pipes.c` (API[581] = FUN_8c019c84, FUN_8c01a0fa) und Ziele 31–37 in `asb_api.c`.
+- **Ablauf:** beide Ventile öffnen (Modus 1), dann das Rohr anschießen, bei dem Adam steht (Modus 2). Gas zieht 20 HP je Takt ab, 10 bei `in_gas`, von 7500. Schüsse auf ihn zählen nicht.
+- **Reaktionen:** Schutzhaltung und Taumeln im Gas, Sturm nach mehr als 3 Treffern, nach jedem Hieb lässt er 150 Takte ab. Hieb: 25 Schaden, Kegel ±75°, Bild 15 (geduckt 12).
+- **Tod:** verletzter Gang zur Mitte, Clip 6, Bild 128 → Ereignis 0x1e → das Skript blendet ab und versetzt Angela.
+- **API[581] hat sechs Aufrufstellen**, alle in `SXX_LAB_BOSSROOM.ASB`. Die alte Notiz „0 Aufrufstellen“ war falsch.
+- **Gemessen:** Zone 17 → Film 76–79 → Kampf → 7500 bis 0 HP im Gas → Tod → Ereignis 0x1e. Ventile und Rohrschüsse kamen dabei aus der Probe `HH_A1P_GAS=<Bild>`, nicht aus echtem Benutzen und Schießen.
+- **Hänger behoben:** endete ein Bossziel im ersten Takt, übernahm das nächste dessen Zustand und blieb stehen. Jetzt `asb_boss_goal_begins()`, auch für Adam2 und Adam3.
+- **Testfalle:** `HH_FORCE_IN_PLAY=4` lässt Adam1 unsichtbar kämpfen, weil ihn das Skript bis zum Film versteckt (API[21]). Echt auslösen: `HH_CONDFLAG="96:68" HH_HERO_GOTO="100:-17760:-10217:160:180"`, Disc 2, Index 59.
+- **Offen:** der Schritt auf die Figur zu während des Hiebs (ai+0x314)(gebaut in (1734)); das Rohr nächst der FIGUR, wenn eine Wand Adam verdeckt (gebaut in (1756)); kleine weiße Dreiecke auf Adams Oberkörper (Bild nach dem Tod): behoben in (1757).
+
+## (1727) API[254]/[255] versetzen die Spielfigur, nicht die Untertitel
+
+- **ROM:** FUN_8c0ff994(0x8c2e1a14, Vektor). 0x8c2e1a14 ist der HELDENKONTEXT (795). Die Funktion setzt ctx+0x50 samt allen Kopien und obj+0x50 und sucht den Boden mit FUN_8c077d9c.
+- **API[255]** addiert nur (FUN_8c0a78f0 ist eine Vektoraddition). Auf den Discs ruft sie niemand auf.
+- **Korpus:** jede ausgelesene Stelle übergibt Weltkoordinaten, meist nach einem Film und neben API[256] (Gier): Leilas Büro, Praxis A–C, Labor, HQ, Bank, Mall.
+- **Wirkung:** bisher blieb die Figur nach solchen Szenen stehen, wo sie war. Im Labor löste sie so den Film jedes Mal neu aus. Außerdem rutschte der Untertitelursprung aus dem Bild.
+- **y ist die Hüfte**, die Füße liegen 97,6 tiefer. Gemessen: Leilas Büro −250 → −350, Praxis 97 → 0, Labor −10222 → −10317.
+- `HH_API254_OLD=1` = alt.
+
+## (1728) Die Lebensanzeige nennt „Angela Stern“
+
+- API[443] schreibt nach 0x8c2437fc, und das ist der Namenspuffer von Anzeigesatz 1 (0x8c2437e0 + 0x1c). Der Port hatte zwei Puffer und zeigte immer „JACK WADE“.
+
+## (1729) API[257]/[258] zeigen und verstecken die Spielfigur
+
+- **ROM:** FUN_8c025d0c/FUN_8c025d1e schreiben obj+3 am Heldenobjekt (ctx+0x24). Dasselbe Byte schreiben API[21]/[22] an jedem anderen Objekt: Sichtbarkeit. Die Deutung „nur Steuerungssperre“ in `player_control.h` war falsch.
+- **Muster in den Skripten:** Kamera umschalten → 258 → warten → 257 → Kamera 8. 78 und 75 Aufrufstellen.
+- **Weitere Schreiber desselben Bytes:** API[524]/[525], Aufzug (FUN_8c07f5bc), FUN_8c07fe70 und PIN-Eingabe (FUN_8c080e58). Alle laufen jetzt über `asb_hero_show()`.
+- **Gemessen:** Level 15, Aufzug. Vorher verdeckte Jacks Rücken die Tafel, jetzt ist sie frei.
+- **Levelwechsel** gibt die Steuerung wieder frei; mehrere Skripte wechseln nach 258 ohne 257.
+- `HH_HERO_HIDE_OLD=1` = alt, `HH_HERO_HIDE_TRACE=1` druckt die Wechsel.
+- **Offen:** ob der Stick eine versteckte Figur auf der DC noch bewegt. Der Port sperrt die Steuerung weiterhin.
+- **Kein Portfehler:** „Go to which floor?“ bleibt auch auf Deutsch englisch. FUN_8c07f5bc kopiert den Text ohne FUN_8c07b640, obwohl die CSV „Auf welche Etage?“ kennt.
+
+## (1730) Löcher in Figuren: Strip- und Flächengrenze des Laders waren zu klein
+
+- **Befund:** Adam1 hatte Löcher an Hüfte, Achsel und Arm. Das Netz selbst ist geschlossen (2288 Dreiecke, 0 Randkanten), Rückseitenausblendung und BWGT waren es nicht.
+- **Ursache:** `AOB_MAX_STRIPS` war 256, Adams Oberkörper hat 306 Strips. Der Rest fiel ohne Meldung weg.
+- **Umfang (ganzer Bestand gezählt):** 22 von 54454 SLEN-Blöcken liegen darüber, u. a. GOGGLES 448, REDWOOD 430, GLADIATOR 365, RAMIREZ_SITTING 355, ADAM1–3, H_BLACKGUARDIAN, dazu E3_BANK, E3_MALL_SEWER_B, E4_LAB_BOSSROOM und weitere Level. Jetzt 512.
+- **Zweite Grenze:** `AOB_MAX_SURFACES` war 64. FX_LAB_CONSOLE hat 90 Flächen, DSO_HQ2_WINDOW_EXPLOSION_01 82, FX_MALLSTORE_GLASSBREAK 75, FX_BIG_GLASSBREAK 72, POLICECARS 67. Jetzt 96.
+- **Geprüft:** Adam1 vorher/nachher im Bild, Löcher weg; Regression 11/15/27. Die übrigen Modelle sind gezählt, aber nicht einzeln angesehen.
+
+## (1731) API[151] ist ein Winkel, kein Überblendmaß
+
+- **ROM:** FUN_8c0339e4 stellt die Kamera von Platz 8 hinter die Figur, gedreht um den übergebenen Winkel in Grad. Der Bestand übergibt 0, 90, −90 und 180. API[150] setzt dazu Abstand und Höhe, keinen Weltpunkt.
+- **Entfernt:** die zweite Hälfte von `api_151`, die den Blickpunkt mit dem Winkel als Faktor auf das (als Punkt gelesene) Band zog, samt `g_cam_track_*` und dem Schreiber in der Gegenstandssequenz.
+- **Gemessen:** S52_BOMB_SEWER_1/2/3 (Index 30/73/74), alt gegen neu: vier Bilder je Level, gleich bis auf Abweichungen in der Größe der FPS-Anzeige. Also Bereinigung ohne sichtbare Wirkung in diesen Leveln.
+- **Dabei gesehen:** grüne Fläche in S52_BOMB_SEWER_1 beim Start -> (1732).
+
+## (1732) Hintergrund ist schwarz, nicht die Nebelfarbe
+
+- **Befund:** S52_BOMB_SEWER_1 zeigte beim Start rechts neben der Wand eine grüne Fläche: die Löschfarbe, vom Port auf die Nebelfarbe (24,44,0) gesetzt. Dafür gab es keinen ROM-Beleg.
+- **ROM:** Die Hintergrundebene (Puffer 0x8c32a9b8) schreibt nur FUN_8c17bfc0 bei der Geräteinitialisierung: drei Ecken in 0xff000000, Nebelbits „kein Nebel“. Der SDK-Setzer ab 0x8c17c26x hat weder Literal noch `bsr` als Aufrufer.
+- **Port:** `kmySetFog()` löscht jetzt schwarz. `HH_CLEAR_FOG=1` = alt.
+- **Gemessen:** je ein Bild aus 19 Leveln, alt gegen neu. Nur Index 30 ändert sich, sonst nichts über die Größe der FPS-Anzeige hinaus; Außenlevel füllt das Panorama.
+- **Kamera außerhalb des Raums: kein Portfehler.** Der Strahl Held -> Auge geht im `_cam`-Baum durch die Wand (z 24896,7), weil Trennebene und Dreieck 922 nur etwa 0,001 auseinanderliegen. Der ROM-Code FUN_8c045f7c/FUN_8c046664 im Prüfstand verfehlt dieselbe Strecke; von 4000 Nachbarstrecken je Modus stimmen ROM und Port in allen überein (12 bis 13 % verfehlen dort die Wand). Grenze der Aussage: Die Rundung von `fipr` auf echter Hardware bildet der Prüfstand nicht exakt nach.
+
+## (1733) Schattenrichtung bleibt außerhalb der Modi 5 und 6 stehen
+
+- **Befund:** S27_HQ_3, Aufzugtafel: Sobald Text oder Menü kam (Modus 9/10), sprang Jacks langer Schatten auf einen kurzen senkrecht unter den Füßen.
+- **ROM:** FUN_8c03f60c kopiert in Modus 5 (Held) und 6 (Motorrad) die Lichtrichtung obj+0xfc in den Satz bei obj+0x1b8. Kein Zweig setzt sie zurück.
+- **Port:** letzte Richtung je Held und Motorrad gemerkt (`g_cast`), solange Objekt und Modell dieselben sind. `HH_SHADOW_KEEP_OLD=1` = alt.
+- **Dazu:** `shadow_desc_clear_all()` rief nur der Selbsttest. Jetzt auch beim Level-Reset, sonst blieben die Sätze aus API[154] für fremde Objekte mit derselben Nummer liegen.
+- **(1729) nachgeprüft:** Nach dem Aufzugmenü ist Jack wieder sichtbar, bei gleicher Etage und nach dem Wechsel nach S27_HQ_1.
+
+## (1734) Adam1 setzt beim Schlag nach
+
+- **ROM:** FUN_8c01a0fa (0x8c01a17a..0x8c01a208), solange 0x8c189cf4 gesetzt ist (Beginn des Schlags bis Trefferbild): `ai+0x314 = clamp(eigene Bewegungsrichtung · Blickrichtung des Helden, 0, 1) * (ctx+0xe4 + ctx+0xec)`. Er folgt also mit dem Geh- und Laufgewicht des Helden, soweit beide in dieselbe Richtung gehen.
+- **Port:** Ziel 33 in `asb_enemy_adam1_tick`, Glättung 0,3 je Takt, bis zum Treffer dreht er sich mit. Steht Adam still, hätte die DC 0/0; der Port nimmt „kein Schritt“.
+- **Gemessen:** fliehende Angela, Abstand beim Treffer 62 statt rund 350; steht sie, rund 141 (er läuft nur aus).
+- **Kein Portfehler:** Der Treffer selbst prüft nur den Winkel (1,309 rad), keine Entfernung. FUN_8c01b8e4 nachgelesen.
+- `HH_ADAM1_STEP=0` = alt, `HH_ADAM_TRACE=1` druckt die Gewichte.
+
+## (1735) Angela bewegt sich; kein zweiter Jack in ihren Leveln
+
+- **Befund:** In den 13 Angela-Skripten von Disc 2 (Flagge 96:68) rutschte sie starr durch den Raum, und neben ihr stand Jack.
+- **Ursache 1:** Nur `level_spawn_jack()` füllte eine Clipliste. Die Figur aus API[241] hatte keine, obwohl ANGELA.AAD (81 Clips) längst am Typ hing. `asb_possess_attach_clips()` hängt sie an, STAND zuerst.
+- **Ursache 2:** Der Platzhalter-Held wurde nur beim Motorrad ausgeblendet (1418). Er fing auch Schüsse ab.
+- **Gemessen:** im Bild geprüft in Index 59, 60, 75 und 79; Clips angehängt auch in 51, 70 und 74. Übrige Angela-Level nicht einzeln gestartet. Regression 11/15/27 err=0.
+- `HH_POSSESS_CLIPS=0` und `HH_POSSESS_KEEP_OLD=1` = alt.
+
+## (1736) Schmerzlaute, Metallschritte, Angelas Klänge
+
+- **ROM, Klangbänke:** FUN_8c0741b8 füllt sie je Figur (0x1d Jack, 0x1e Angela). Kleines Schrittset: Beton und Metall 1/2, Holz 5/6. Wasser immer Jacks 1–4. Hocken, Aufstehen und Sprung ins Wasser sind für beide Jacks Klänge.
+- **Befund Metall:** Der Port verlangte beim kleinen Set immer 5/6. In 28 von 29 Archiven mit Metallschritten liegen nur 1/2, die Schritte waren dort stumm. Bei Wasser würfelte er bis 8.
+- **Gegner** lesen dieselbe Betonbank wie die Spielfigur (FUN_8c0fc748).
+- **Schmerzlaut** fehlte ganz. ROM: Ende von FUN_8c10e8b6 (0x8c10eda4): schwerer Treffer immer, leichter mit 50 %, Sperre 30 Takte, einer von fünf aus Bank 0x8c240104 (`Hero\JackHit1..5`, `Hero\AngelaHit1..5`).
+- **Leichter Treffer** startet nichts, solange eine Trefferfolge läuft (0x8c10e9dc). Der Port begann jedes Mal neu. Die zweite Bedingung ctx+0x188 ist weiterhin nicht übertragen.
+- **Treffer- und Wandposen** kamen immer von Jack und nur einmal je Programmlauf; nach einem Levelwechsel fehlten sie. Jetzt je Figur.
+- **Gemessen:** Disc 2, Index 59 mit Angela und mit Jack, alle protokollierten Schmerzlaute und Schritte auf Beton spielen. Regression 11/15/27 err=0.
+- **Nachgeprüft im Lauf:** Metall in SXX_SHIP_CARGO (alt „no sample“, neu Metal1/2) und SXX_LAB_DOME (alle 706 Bodendreiecke sind Metall). Trefferposen nach S27_HQ_3 -> S27_HQ_1: erst nicht vorhanden, beim Treffer 12 von 12 nachgeladen. Wasser nur am Code und Archivbestand geprüft.
+- `HH_STEP_BANK_OLD=1`, `HH_HERO_CRY=0` = alt.
+
+## (1737) Angela trägt ihre eigene Pistole
+
+- **Befund:** Angela hob beim Zielen leere Hände. Protokoll: „setup: Jack, weapon 1“, obwohl Angela gespielt wurde. Ihr Modell kennt nur `WP_Gun`, Granate und Mine.
+- **ROM:** FUN_8c0caa44 (API[241]) ruft bei Modus 5 oder Flagge (0xbd,3) den Aufbau 0x8c100c7c, also erst nachdem API[242] die Figur benannt hat. Angela nimmt Gegenstand 12 (aus `NEWGAME.ASB`), Jack gibt ihn für 2 oder 3 zurück. Danach werden die Magazine gefüllt.
+- **Port:** `hero_weapon_possessed()`. Bisher lief der Aufbau nur beim Anlegen des Platzhalters, mit der Figur des vorigen Levels. `HH_POSSESS_WEAPON=0` = alt.
+- **Gemessen:** Disc 2, Index 79 (Waffe im Bild) und 75 (Anzeige 16 Schuss); Jack in Index 15 unverändert. Regression 11/15/27 err=0.
+- **Kein Portfehler:** SXX_LAB_CATHEDRAL wechselt mit Flagge 96:68 sofort nach SXX_LAB_CORRIDOR. Das Skript spielt beim ersten Betreten nur die Filme 66/67 (API[0](1,1) -> Ereignis 0).
+
+## (1738) In Deckung stehen die Figuren mit dem Rücken an der Wand (`STAND_WALL`)
+
+- **Befund:** Beim Durchprobieren von Angelas Aktionen stand sie in der Deckung wie im normalen Stand. Jack ebenso.
+- **ROM:** FUN_8c10c266 legt im Stehen Tabellenplatz 0 (`STAND`) ab und darüber Platz 2 (`STAND_WALL`) mit dem Gewicht ctx+0x328, dem Wandkontakt (0x8c10c420..0x8c10c492). (1025) hatte nur die Schiebe- und Hockclips gebaut.
+- **Port:** `game_main.c`, `wall_clip` = `STAND_WALL`. Das Einblenden übernimmt die übliche Clipblende, nicht die Rampe von ctx+0x328. `HH_STAND_WALL_OLD=1` = alt.
+- **Gemessen:** Angela (Disc 2, Index 79) und Jack (Disc 1, Index 15), je alt und neu im Bild: Arme gespreizt an der Wand. Regression 11/15/27 err=0.
+- **Angelas übrige Aktionen, im Lauf geprüft und in Ordnung:** Tür öffnen mit Levelwechsel (Index 79 -> 80), Aufheben (Adrenalin, Index 74), Rolle, Hocken, Sterben mit „Game Over“ und „Weiter“.
+- **Nicht geprüft:** Schritte im Wasser. In den Läufen von Index 68 und 74 trat nur Beton auf.
+
+## (1739) SXX_LAB_ELEVATOR: Laserschranken, Containertransporter und untere Brücke arbeiten
+
+- **Anlass:** Mehrere Befehle galten als wirkungslos, „weil nur auf cd2“. Seit 2026-12-14 ist Disc 2 im Rahmen.
+- **API[588] = Stolperdraht** (FUN_8c098864, FUN_8c0988c0 je Bild aus FUN_8c04d830): Strecke gegen die Hüllen der Objekte, Maske 0xffc0. Treffer -> Ereignis 0x12 (Objekt, Drahtnummer) an das Levelskript. Das Level nutzt sechs: fünf Laserschranken (Laser aus, solange ein Container hindurchfährt; Zeitgeber schaltet sie wieder ein) und einen unten im Aufzugschacht (untere Brücke fährt aus).
+- **API[219] = Schiebekasten, keine Plattform** (FUN_8c03f760, FUN_8c03f7ac): Grundfläche in den Achsen des Objekts, halbe Seiten 25 + 0,5 · Länge. Figuren darin werden zur nächsten Seite hinausgeschoben, Höhe egal. Erst die Gegner, dann der Held. (164) hatte „trägt Figuren“ vermutet.
+- **API[203] = Schaden an einem Gegner** (FUN_8c05b1f4): zieht nur Gesundheit ab, ohne Treffermeldung. Die Boss-Untergrenze 1,0 ist nicht übernommen.
+- **Port:** neu `src/world_sensors.c`; `HH_WORLD_SENSORS=0` = alt, `HH_SENSOR_TRACE=1` = Spur.
+- **Nebenfund, gilt für ALLE Level:** `objman_check_los_to_player()` drehte jede animierte Requisite zu Jack, sobald sie ihn „sah“, und warf sie auf Clip 0, wenn sie ihn verlor. Das war ein alter Ersatz für die Gegnerwahrnehmung, ohne Vorbild im ROM. Die Transporter fuhren dadurch um 178° gedreht an allen Schranken vorbei. Jetzt aus, `HH_PROP_LOOK_OLD=1` = alt.
+- **Beleg für die Bahn:** Die Wurzelspur des Clips kreuzt nur ungedreht alle fünf Drähte, in der Reihenfolge 0–4.
+- **Gemessen (Disc 2, Index 64):** alle drei Transporter durch alle fünf Schranken; Laser im Bild aus und wieder an; Jack wird vor dem Container hergeschoben; Brücke mit und ohne Draht verglichen. Start der Transporter (`HH_FIRE_EVENT=0x1e:100`) und des Aufzugs (`HH_POSE_TEST`) von Hand ausgelöst. API[203] lief dabei nicht. Regression 11/15/27 err=0.
+- **Weitere Disc-2-Befehle ohne Wirkung, noch offen:** API[582] Zweikampf mit Tasteneinblendung (SXX_LAB_SEWER), API[399] Schiffsrätsel (SXX_SHIP_MAIN_F2), API[401]/[402]/[404] Rätselbrett und Tresor (SXX_LAB_ZWEIBERGS, 401 auch CATHEDRAL), API[590] Bossregie (SXX_SHIP_DECK_BOSS), API[53] (SXX_LAB_UGROUND, neun Aufrufe), API[481]/[482] Wegsperre (DSO_LAB_CONSOLE).
+
+## (1740) SXX_LAB_SEWER: das Duell mit Hank Redwood ist spielbar
+
+- **ROM:** API[582] lädt drei Szenen und vier Tastenbilder, API[583] (FUN_8c02a3e0 -> FUN_8c0c333a) startet und liefert 1 oder 0. Vier Tastenfenster in Szenensekunden: links 8,33–9,1; rechts 9,67–10,43; L 10,67–11,43 (das Modell heißt `arrow_down`, zeigt aber ein „L“); A 11,67–12,43. Redwood schießt bei 9,23, 10,5 und 11,43 s.
+- **Falsche oder keine Taste:** drei Schussgeräusche, Szene `Lab_RedFightDie`, dann API[436]. Sonst `Lab_RedFightWin`.
+- **Port:** neu `src/redfight.c`. Tasten: ←/A, →/D, X oder L (Pad: linker Trigger), E (Pad: A). Start bricht die Szene nicht ab. `HH_REDFIGHT=0` = alt, `HH_REDFIGHT_AUTO=win|<n>` drückt selbst.
+- **Gemessen (Disc 2, Index 68, `HH_FIRE_EVENT=0x1e:1`):** Sieg mit allen vier Fenstern, Niederlage bei Fenster 1 und 2. Jack weicht im Bild passend zu den Tasten aus; die drei Schüsse gehen vorbei. Nicht selbst am Pad gespielt.
+
+## (1741) Figuren in Zwischensequenzen liefen 1,2-mal zu schnell
+
+- **Ursache:** AOA-Dateien tragen zwei Fassungen, eine für 60 Hz und eine für 50 Hz. `acm_load_pose()` nahm die zuletzt angehängte, also die 50-Hz-Fassung, und spielte sie mit 30 Bildern/s ab.
+- **Umfang:** alle 88 Posen, die .ACM-Szenen benutzen, haben zwei Fassungen.
+- **Port:** die erste Fassung gilt. `HH_ACM_POSE_LAST=1` = alt.
+- **Gemessen:** im Duell verfehlen jetzt alle drei Schüsse (vorher trafen zwei); GAS_CUT03 (Disc 1, Index 12) läuft im Bilderbogen passend zum Text.
+
+## (1742) Game Over aus einem Skript; Szenenposen halten das letzte Bild
+
+- **API[436]** schaltete nur den Modus um, das Spiel blieb stehen. FUN_8c073190 ist der ganze Game-Over-Bildschirm. Jetzt `player_death_game_over()`. Betrifft zwölf Skripte, u. a. alle Bombenlevel (S52_*). `HH_API436_OLD=1` = alt.
+- **Szenenposen:** FUN_8c04ab9c löscht das Schleifenbyte des Clips, der Objekttakt hält dann das letzte Bild (0x8c0f25d4..0x8c0f2608). Im Port begann die Pose von vorn: der erschossene Jack stand wieder auf. `HH_ACM_POSE_LOOP=1` = alt.
+- **Nicht verfolgt:** Objekte mit gesetztem Def+0x44 gehen im ROM einen eigenen Weg über eine Abspielliste.
+
+## (1743) „Weiter“ nach dem Tod: richtiger Platz, richtige Blickrichtung, Kamera sofort dahinter
+
+- **Ursache 1:** Der Port sicherte den Eingang, bevor das Levelskript seinen eigenen setzte. Jack stand nach „Weiter“ in SXX_LAB_SEWER 200 Einheiten daneben und sah in die falsche Richtung. Das ROM sichert erst danach (FUN_8c0954b4 -> FUN_8c0dc9a8). `HH_CK_ENTRY_OLD=1` = alt.
+- **Ursache 2:** Die Kamera glitt vom Todesort herüber und blieb vor Jack hängen. Neu `camera_script_cut()`; der Kameraplatz des Eingangs (0x8c248364) wird mitgesichert.
+- **Gemessen:** nach gewöhnlichem Tod und nach verlorenem Duell dasselbe Bild wie beim Levelstart. Regression 11/15/27 err=0.
+
+## (1744) Untertitel in der Schrift des Originals (`Font_Big`)
+
+- **Befund:** lange deutsche Zeilen liefen links und rechts aus dem Bild.
+- **ROM:** FUN_8c0e3dd8 setzt bei jedem Spurbeginn `Font_Big` (0x8c13f9e8). Der alte Kommentar nannte `Font_EstileSmall`, der Port nahm `FONT_ESTILE`.
+- **Gemessen:** die 58 Zeichen lange Zeile aus SCENE65 passt mit Rand. `HH_SUBTITLE_ESTILE=1` = alt.
+
+## (1745) SXX_SHIP_MAIN_F2: das Chemierätsel ist spielbar
+
+- **ROM:** API[399] lädt nur die Bilder. Gespielt wird mit API[400] (FUN_8c0abd4c, Bildhaken FUN_8c0abe50), das bisher immer 0 = „abgebrochen“ lieferte. Der Weg war damit versperrt: ohne Lösung kein Sprengstoff (Gegenstand 64) für Jacks Zelle.
+- **Regel:** fünfmal Alpha, Beta oder Gamma wählen. Rot, Grün und Blau mischen sich nach Anzahl. Gelöst, wenn die Anzahlen mit der Farbprobe übereinstimmen; die Reihenfolge ist egal. Sonst kommt eine neue Probe.
+- **Port:** neu `src/ship_puzzle.c`. Pfeile oder A/D, E oder Enter (Pad: A), Rücktaste (Pad: B) bricht ab. `HH_SHIP_PUZZLE=0` = alt, `HH_SHIP_PUZZLE_AUTO=win|lose` spielt selbst.
+- **Nebenfund:** Zeilenumbrüche (`\n`) in den Zeilentabellen (STRING_COLLECTION u. a.) wurden als „n“ gezeichnet. FUN_8c07b3b8 wandelt sie beim Lesen um, FUN_8c0e8460 setzt die nächste Zeile eine Zellhöhe tiefer.
+- **Gemessen (Disc 2, Index 76, `HH_CONDFLAG=96:68,134:42`, `HH_FIRE_EVENT=0x1e:1`):** gelöst -> Maschine und „Sprengstoff“ im Bild; zweimal falsch -> neue Probe, danach Abbruch -> 0. Regression 11/15/27 err=0. Das Einlegen der drei Chemikalien ist nicht im Lauf geprüft.
+- **Kein Portfehler:** über Angelas Anzeige steht „JACK WADE“. Nur API[443] schreibt den Namen, und alle 44 Aufrufe übergeben „Jack Wade“.
+
+## (1746) SXX_LAB_ZWEIBERGS: Überwachungsmonitor und Codeschloss hinter den Gemälden
+
+- **ROM:** Der Code besteht aus neun Zeichen (0–8). FUN_8c0ac4e4 würfelt sie mit dem Startwert Variante * 40 + Zahlenflagge 30 und stellt den Zufallsgenerator danach zurück.
+  - API[401](Platz, Variante) schreibt den Code auf eine Platte: in der Brust der Eva-Statue (ZWEIBERGS, Variante 0) und in der Kathedrale (Variante 1). **Der erste Wert ist der Platz in der DYNO-Liste, nicht die Kennung** (`agd_dyno_object_at()`); mit der Kennung kam ein Stuhl heraus.
+  - API[403] ist der versteckte Monitor: Kamera 110 schwenken (0..1,9), neigen (0..0,8), zoomen (Brennweite 280 + z², z bis 95).
+  - API[404](Variante) ist das Schloss: links/rechts wählt den Ring, A dreht ihn eins weiter, hoch/runter geht zu ABBRECHEN. Es springt auf, sobald alle neun Zeichen stimmen. Die Stellung bleibt beim Verlassen erhalten.
+- **Port:** neu `src/safe_puzzle.c`, dazu `camera_script_aim()`. Am Monitor: Pfeile/WASD, Q heran, E weg, Rücktaste zurück (Pad: Stick, X, A, B). `HH_SAFE_PUZZLE=0` = alt, `HH_SAFE_PUZZLE_AUTO=win|lose|view`.
+- **Spielmodus 0x16:** FUN_8c073eba trägt die Modusflaggen erst zur Laufzeit ein, hier 0x0205: Bild und Ton laufen, Level und HUD ruhen. Gilt jetzt auch für das Chemierätsel (1745); das Radar lag vorher über dem Bild.
+- **Gemessen (Index 70, `HH_CONDFLAG=96:68`):** Monitor über `HH_FIRE_EVENT=0:99` (mit 96:67), auf die Platte gezoomt; Schloss über `6:442` (links) und `6:443` (rechts) mit `HH_MSGBOX_AUTO=20`. Die Zeichen auf der Platte und im gelösten Schloss stimmen im Bildvergleich überein, der Code in der Kathedrale ist derselbe wie beim rechten Schloss. Links gelöst -> halber Schlüssel sichtbar, rechts gelöst -> Schloss offen, Abbruch -> 0. Chemierätsel erneut gelöst. Regression 11/15/27 err=0.
+- **Nicht geprüft:** mit echtem Pad, der Weg zum Monitor (Dietrich) und die Klänge.
+
+## (1747) Deckboss gebaut: Ramirez am Geschütz in `SXX_SHIP_DECK_BOSS`, `API[590]` (FUN_8c0b3f6c, Takt FUN_8c0b4306)
+
+Vorher standen Geschütz und Ramirez still, die Kamera war die gewöhnliche, und der Kampf hatte kein Ende.
+
+**Gebaut** (`src/deck_boss.c`, Unterbefehle im Kopf von `deck_boss.h`):
+- **Sichttest** FUN_8c0b4d9c: fünf Punkte an Jack (Knochen 4, 6, 6 + 15, 8, 12), Abfrage FUN_8c046e96 gegen `_dec`, danach gegen die Hüllen der Objekte, Maske 0x400. Gegen `_col` gefragt deckte keine einzige Kiste; eine Sichtkarte über das Deck zeigt jetzt den Schatten jeder Kiste.
+- **Feuer:** fünf Schuss je Sekunde (Zeile `Wp_Gun`, Schaden 10), sobald das Geschütz auf weniger als 50 Einheiten an Jack zeigt. Nach sieben Sekunden in Deckung wirft Ramirez eine Granate.
+- **Lockvogel** (`DECOY.ASB`, Unterbefehl 4): zieht das Geschütz sieben Sekunden auf sich und hält den Granatenzähler an.
+- **Zweite Phase**, wenn alle vier Scheinwerfer zerschossen sind: nur noch Granaten, jede Sekunde eine, nach jeder dritten fünf Sekunden Pause.
+- **Tod:** Clip `RAMIREZ_CANNON_DIE`, Jack ist solange unverwundbar (`0x8c14adac`), danach Filme und Levelwechsel nach `S83_AP_OUT`.
+- **Kamera** FUN_8c035080, Platz 0, Flagge 0x1000: auf der Linie Geschütz → Jack, 1,1 d + 300 entfernt, 80° Öffnungswinkel aus dem Skript (`API[137]`).
+- Ramirez sitzt auf Knoten 4 des Geschützes, die Arme folgen der Neigung. Jacks Schatten fällt vom Geschütz weg, die Fahne schwingt.
+- `projectile.c`: Ramirez steht nicht in der Gegnertabelle und galt deshalb als Requisit ohne Hülle, kein Schuss traf ihn.
+
+**Geprüft** (Archiv 73): Jack offen (wird nach 10 Treffern getötet), hinter der Kiste (Granate nach sieben Sekunden), Lockvogel, vier Scheinwerfer, 50 Treffer auf Ramirez, Tod, Übergang. Lockvogel und Treffer kamen aus Sonden, nicht aus der Steuerung.
+
+**Schalter:** `HH_DECK_BOSS=0` = alt; `HH_DECK_TRACE=1|2`; Sonden `HH_DECK_TEST="<Takt>[:<alle n>]"`, `HH_DECK_LURE="<Takt>:<x>:<z>"`.
+
+**Offen:**
+- ~~Unterbefehl 5 hat keinen Gegenpart im Port.~~ Gebaut in (1750). Auf diesem Deck bewirkt er nichts: `E4_SHIP_DECK_BOSS.ASW` hat kein `LGAN`-Licht. Das Decklicht wechselt schon über `API[503]`.
+- Der Port feuert 190 Einheiten vor dem Geschütz los, das ROM am Geschütz selbst.
+- ~~Feuerpause während Jacks Lockvogelwurf.~~ Falsch gedeutet, siehe (1752).
+- Ramirez hat keine Trefferquader, er wird über seine Kugel getroffen.
+
+## (1748) Laserschranken in `SXX_LAB_UGROUND`: `API[53]` (FUN_8c092ba0, Takt FUN_8c092916)
+
+Der alte Kommentar („Dreiergruppe wiederbeleben, 0 Aufrufstellen") war falsch. Die Tabelle `0x8c247508` hält je Schranke Strahl, Ende A und Ende B, das Kellerskript meldet neun davon an.
+
+**Gebaut** (`src/laser_gate.c`): Die Enden schwingen auf ihren eigenen Schleifenclips (FUN_8c0ca764). Je Takt geht ein Strahl von A nach B durch `_dec` und die Objekte. Trifft er zuerst Jack oder einen Gegner, gibt es 20 Schaden (Gegner 5) je Takt. Sichtbar ist der Strahl nur mit Nachtsichtbrille (`0x8c147b54`).
+
+**Geprüft** (Archiv 69): alle neun bewegen sich quer durch den Gang, Jack stirbt im Strahl nach fünf Takten, Bild im Nachtsichtmodus. **Nicht geprüft:** Aufsetzen der Brille im Spiel (das Bild erzwang die Sichtbarkeit), Gegner im Strahl.
+
+**Schalter:** `HH_LASERGATE=0` = alt, `=2` = immer sichtbar; `HH_LASERGATE_TRACE=1|2`.
+
+**Port-Abweichung:** Ist Jack tot, trifft der Strahl ihn nicht mehr; im ROM ist diese Schranke nicht gefunden.
+
+## (1749) `API[481]`/`[482]` sperren und öffnen Wegknoten: Adam 2 läuft um die Konsolen
+
+Wie 479/480 (771), aber für alle Kanten des nächsten Knotens (FUN_8c01eddc / FUN_8c01ef14). Einziger Aufrufer ist `DSO_LAB_CONSOLE.ASB` mit `Adam2Path` in `SXX_LAB_DOME_BOSS`.
+
+**Geprüft** (Archiv 63): drei Konsolen sperren die Knoten 22, 2 und 37 (12 Kanten), das Ereignis 0/1 gibt alle wieder frei. **Nicht geprüft:** Adam 2 auf einem Weg, der an einer Konsole vorbeiführt.
+
+## (1750) Animierte Lichter: `LGAN` (FUN_8c05617c), 91 Lichter in 18 Dateien
+
+Der Port übersprang das Tag ganz, alle diese Lichter standen still. Jetzt in `src/light_anim.c`.
+
+- **Format:** fünf Wörter (Schleife, gebunden, Kanal, Pingpong, Anzahl ≤ 16), dann je Schlüssel Helligkeit × 100, Blendtakte, Haltetakte. Leser 0x8c0ba080..0x8c0ba186, Aufbau FUN_8c056574 (Satz `licht+0x74`, 232 Bytes).
+- **Auswertung:** Zwilling von FUN_8c113f14 (1357), aber mit einer eigenen Kanaltabelle `0x8c2353dc`, die der COLA-Tabelle `0x8c2e31cc` folgt. Ein gebundenes Pingpong-Licht endet nach P statt 2P: Es steigt einmal und bleibt an.
+- **Helfer:** FUN_8c056080(id, wert) setzt ALLE Lichter mit Spur auf Schlüssel wert − 10, die Id wird nicht gelesen. FUN_8c05606c = Kanal aus, auch in `API[425]`. FUN_8c056610 und FUN_8c114c7c lassen Licht und Farbbank rückwärts laufen (`asw_cola_reverse`). Damit ist die Lücke im Aquadome-Kampf (1674) zu.
+- **Uhr:** `API[423]` stempelte mit gezeichneten Bildern statt mit `DAT_8c14a218`. Berichtigt.
+- **Schalter:** `HH_LIGHT_ANIM=0` = alt, `HH_LIGHT_ANIM_TRACE=<Takte>`.
+
+**Gemessen:** Frachtraum (72) 4 Lichter 0,2 ↔ 1,0; Bosslabor (59) 2; Zweibergs Büro (70) 16; `BOMB_SEWER_1` (30) 11. Aquadome: Bodenfeld 2 steigt in 70 Takten auf 2,87, nach dem Blitz stehen alle auf 0.
+
+## (1751) Mündungslicht und Lichtflecke: alle 19 Erzeuger von FUN_8c0959bc durchgesehen
+
+Nachtrag zu (84), das „no muzzle flashes" als Lücke nannte.
+
+- **Mündungslicht** (`Jack\JackFireLight`, 200..300 Einheiten): FUN_8c0fa92c(ki, Farbe, Spitze, Anstieg, Halten, Abfall) für Gegner, FUN_8c0ffeec für den Helden. Farbe (1; 0,847; 0), 5 Takte Abfall, Raketenwerfer 30. Greywolfs Kanone: (0,2; 0; 1), 26 Takte Anstieg, 1 Halten, 3 Abfall. Im Port `muzzle_light()`.
+- **Lichtfleck beim Schuss** (Held 0x8c1007b6, Klasse 0 0x8c067fd0): Radius 300, Wert 40, Rate −5, Zuwachs 1/6, 5 Takte (`glow_muzzle()`).
+- **Mine** 0x8c09d728: derselbe Fleck wie bei der Granate, fehlte ganz.
+- **Granate:** Der Zuwachs ist 1,0 (`fldi1 fr8`, 0x8c07768c), nicht 0. Dazu das Licht `GrenadeExplosionLight` (Platz +0x24): in 20 Takten von 3,0 auf 0.
+- **Im Flug, je Takt neu:** Rakete 300/0,001/96 (FUN_8c0d92e0), Greywolfs Geschoss 100/0,002/96 (FUN_8c0d8fd4).
+- **VR-Prüfungen:** FUN_8c09326c wirft je sichtbarem Gegner einen Fleck in Alarmfarbe (`VR_Green`/`Yellow`/`Red`). Die Texturen lud der Port seit (538), benutzt hat er sie nie.
+- **Schalter:** `HH_MUZZLE_LIGHT=0`, `HH_VR_GLOW=0`.
+
+**Gemessen:** Tankstelle (12): Bildvergleich mit und ohne Licht, Jack leuchtet 4 Takte sichtbar gelb; drei Gegner blitzen. `LICENCE_A` (35): roter Fleck unter dem alarmierten VR-Gegner. Deck (73): Granatenlicht 2,85 → 0 in 20 Takten.
+
+**Offen:** Der Port hält die Mündung am Ort des Schusses fest, das ROM führt sie mit der Waffe mit. Minenfleck und Raketenfleck sind nicht im Bild geprüft.
+
+## (1752) Ramirez am Geschütz schießt nicht auf einen umgeworfenen Jack
+
+Berichtigung zu (1747): `ctx+0x194 == 77/78` ist nicht der Lockvogelwurf, sondern `EXPLOSION_FRONT`/`EXPLOSION_BACK` (1008). Solange Jack nach einer Explosion liegt, überspringt 0x8c0b45e0..0x8c0b4634 Sichttest und Feuer, die Granatenuhr läuft weiter. Im Port `hero_hit_knocked_down()`.
+
+**Gemessen** (73): Granate wirft Jack für 3,37 s um, in der Zeit 0 Schüsse. Jack lag dabei hinter der Kiste; auf freiem Deck nicht geprüft.
+
+## (1753) Pistolenschützen mit `Particle System01`: Biker und Hafenarbeiter schossen nicht aus der Mündung
+
+Nachtrag zu (1711)/(1712). FUN_8c065d74 sucht den Emitter der Pistole (`ai+0x18c`) zuerst unter `Particle System01`, erst danach unter `Wp_Gun_P`. Der Port kannte nur den zweiten Namen. Zwölf Modelle (zehn Biker, `DOCKWORKER1`/`2`) haben nur den ersten; ihre Schüsse starteten 120 über den Füßen und flogen immer genau auf Jack, auch wenn die Waffe woandershin zeigte.
+
+**Port:** `asb_enemy_muzzle()`. `HH_GUN_EMITTER_OLD=1` = alt. **Gemessen:** F3 (78) und Tankstelle (12), Schüsse aus der Mündung, Abweichung des Laufs vom Ziel nach dem Anlegen 0,2–0,6°.
+
+## (1754) Ein Zielwechsel bricht den Körperclip des Gegners ab (FUN_8c059ae0 → FUN_8c05d5ec → FUN_8c0fb652)
+
+- **Befund:** Durch (1753) sichtbar geworden. Ein Hafenarbeiter, der Angela beim Kopfkratzen bemerkte (Clip 45, 301 Takte), kratzte sich weiter und schoss mit hängendem Arm.
+- **ROM:** Endet ein Ziel oder wird es überstimmt, blendet FUN_8c0fb652 den Ganzkörperclip aus. Ausnahme ist die Abspielart 2 (Rollen, Landungen, Würgegriff), die läuft zu Ende. Auch ein Stolpern wird so abgebrochen.
+- **Port:** `asb_enemy_other_cancel()` in der Aufräumfunktion der Zielmaschine, für die Clips 37, 39–47, 49–51 und 53. `HH_ENEMY_CLIP_RUNS_OUT=1` = alt.
+- **Gemessen:** F3 (78): Der Wächter legt an, Lauf 0,6° neben dem Ziel statt senkrecht nach unten; im Bild geprüft. Regression 11/15/27 err=0.
+- **Offen:** FUN_8c0fb612 beendet an derselben Stelle auch die Oberkörperclips 36 (Kolbenhieb) und 52 (Granatwurf). Erledigt in (1755).
+
+## Angelas Level: Kathedrale (60), Keller (69) und F3 (78)
+
+Alle drei laden mit Angela, Modell, Musik und Karte stimmen; in F3 Gefecht mit Treffern geprüft. Die Kathedrale braucht neben 96:68 auch 112:71, sonst schickt ihr Skript sofort in den Korridor weiter (siehe 1737).
+
+**Ausgänge mit Angela ausgelöst** (`HH_DOOR_USE_TEST`, `HH_USE_TEST`): Kathedrale → Zweibergs Büro (Türen 0 und 1), F3 → Treppenhaus (1) und F2 (3), Keller → Dom (Tür 2, erst nach der Sicherheitskonsole, Flagge 96/76) und → Foyer (Aufzugknopf). Die Konsole läuft bis zum Ende durch: Text, Knopf, Szene `Lab_cut05`, Laser aus. Im Foyer übernimmt laut Skript wieder Jack. F3 Tür 2: siehe (1755). **Nicht geprüft:** der zusammenhängende Weg von Hand.
+
+## (1755) Treffer auf Gegner: Schrotregel, Stolperfenster, abgebrochener Granatwurf (FUN_8c05b28c, FUN_8c059ae0, FUN_8c05b61c)
+
+**ROM:**
+- **Schrot:** Ist Byte +2 des Projektildeskriptors gesetzt (Spas 0x8c152334, Raketenwerfer 0x8c15237c), zählt `+0x4ce8` die Kugeln eines Takts. Bis zur sechsten stolpert der Gegner (0x400), ab der siebten stürzt er (0x1000000, schwerer Sturz). Nur Klasse 0.
+- **Stolperfenster:** Vier Treffer in 45 Takten lösen das Stolpern aus. Das Fenster beginnt mit dem ersten Treffer und wird nicht verlängert. Nur Klasse 0. Der Port verlängerte es mit jedem Treffer.
+- **Keine Treffermeldung** (0x40, 0x4000000), solange der Gegner eine Granate wirft oder Clip 53 läuft.
+- **Abbruch des Ziels:** FUN_8c0fb612 blendet auch Kolbenhieb (36) und Granatwurf (52) aus. Stand der Wurf noch vor der Freigabe, fällt die Granate scharf zu Boden: lokal (−40, 50, −40), Stärke 5 gegen rund 250 beim echten Wurf.
+
+**Port:** `asb_enemy_hit_ex()`, `asb_enemy_upper_cancel()`, `asb_enemy_throw_drop()` (auch beim Tod), `projectile_set_heavy()`. Alt: `HH_ENEMY_HIT_OLD=1`, `HH_GRENADE_DROP=0`. Prüfstand `HH_THROW_HIT=<Takte vor der Freigabe>[:Schaden]`.
+
+**Gemessen** (Tankstelle S22_GS, Index 12):
+
+| Fall | Ergebnis |
+|---|---|
+| Spas aus 143 | 10 Kugeln in einem Takt, ab der 7. Sturz |
+| Spas aus 1000 bis 1500 | 1 bis 3 Kugeln je Takt, Stolpern |
+| Sprengtreffer 20 Takte vor der Freigabe | Granate fällt, Werfer und Nachbar werden verletzt |
+| Dasselbe mit `HH_GRENADE_DROP=0` | keine Granate |
+| Einfacher Treffer im Wurf | der Wurf läuft weiter |
+
+Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb und das berichtigte Stolperfenster.
+
+**Berichtigung zu F3 (78):** Tür 2 ist ein Schrank, der die „Chemikalie Alpha“ **enthält**; er braucht sie nicht. `HH_DOOR_USE_TEST=2:900`: Nahansicht, Flasche verschwindet, Gegenstand und Dokument landen im Inventar.
+
+## (1756) Adam1: welches Gasrohr anvisierbar ist, wenn eine Wand ihn verdeckt (FUN_8c01a0fa)
+
+- **ROM** (0x8c01a236..0x8c01a442): Alle 7 Takte ein Strahl von der Waffenmündung zu Adam auf seiner Zielhöhe, Modus 2, Maske 0x400. Trifft er etwas anderes als Adam, gilt das Rohr, das der **Figur** am nächsten ist und vor ihr liegt. Liegt keines vor ihr, bleibt es bei Rohr 0. Sonst gilt das Rohr, das Adam am nächsten ist.
+- **Port:** `pipe_choice()` in `src/adam1_pipes.c`. `HH_A1P_CHOICE_OLD=1` = alt, `HH_A1P_TRACE=1|2` druckt Wahl und Sichtstrahl.
+- **Gemessen** (Bossraum, Index 59, Angela): 1110 Prüfungen, 50 verdeckt, alle durch Wände. Echtes Anschießen von Hand nicht geprüft.
+
+## (1757) Leucht-Sprites saßen am Gelenk: `2DPS` ist der Drehpunkt, M[0] die Größe (FUN_8c0c3fa4)
+
+- **Befund:** Die weißen Dreiecke auf Adam1 waren seine 19 Leuchtflächen `Glow_01` bis `Glow_19`. Der Port übersprang `2DPS` und zeichnete sie alle am Gelenk, wo sie den Körper schnitten.
+- **ROM** (0x8c0c4088..0x8c0c41b2, M = Knochenmatrix im Kameraraum):
+  - Mitte = M · `2DPS` (FUN_8c0cd2d2), nur wenn der Tag da ist
+  - Ecke = Mitte + M[0] · (x, y). M[0] ist die X-Achse des Knochens entlang der Bildwaagerechten.
+- **Korpus:** `2DPS` steht in 8 Modellen mit 82 Sprites: ADAM1 bis ADAM3, GLADIATOR und Jacks vier Outfits (NeuroStunner-Ladung). Der Größenfaktor gilt für alle `2DOB`-Sprites an Figuren und Objekten. Partikel und Billboards im Level haben eigene Wege und bleiben unverändert.
+- **Port:** `aob_sprite_matrix()` in `src/aob_loader.c`. Alt: `HH_SPRITE_2DPS=0`, `HH_SPRITE_M0=0`. `HH_SPRITE_TRACE=<Bild>` druckt den Faktor.
+- **Gemessen:**
+  - Adams Tod: Flecken an Knie, Hüfte und Kopf weg.
+  - Titelbild: M[0] = 1,000, Bild pixelgleich. Pausenmenü (3 Reiter) pixelgleich.
+  - Motorrad von hinten: M[0] = −1,000, das Halo steht auf dem Kopf, kaum sichtbar.
+  - Übrige Referenzbilder pixelgleich, Regression 11/15/27 err=0.
+- **Im Bild geprüft:** Adam2, Adam3, Gladiator. **Nicht geprüft:** die NeuroStunner-Ladung und der Vergleich mit dem laufenden Original.
+
+## (1758) Adam2 verliert seine Panzerung sichtbar: `API[204]` war noch ein Stummel
+
+- **ROM:** FUN_8c05ced6 sucht den Gegner, dessen Name (`gegner+0x4c80`, gesetzt von API[199]) passt. Zehn Aufrufstellen, alle in den neun Panzerungsskripten von Adam2.
+- **Vorher:** Der Port lieferte immer 0. Die Skripte fanden Adam nicht, und deshalb fehlte:
+  - das Ausblenden der `Armor_*`-Teile, wenn die Panzerung weg ist
+  - die abspringenden Schulterplatten und der Rauch (`PS_*`-Emitter)
+  - die Nachricht 0x8000 und damit sein Wanken (`ADAM2_PREDIE_STAND`)
+  - 85 % jedes Körpertreffers als Schaden an ihm selbst (API[203])
+- **Berichtigung zu (1724):** Adam2 verliert also auch mit Panzerung schon Lebenspunkte, wenn der Körper getroffen wird.
+- **Gemessen** (Index 63): 118 Körpertreffer, 2000 → 547 HP, dann Nachricht 0x8000, Platten weg, Clip 7 (161 Takte), danach normale Treffer bis zum Tod, Adam3 übernimmt. Bilder vorher und nachher verglichen. `HH_API204_OLD=1` = alt.
+
+## (1759) Der Lebensbalken der Bosse läuft mit (FUN_8c058dcc)
+
+- **ROM** (0x8c05916e..0x8c05918c): In jedem Gegnertakt schreibt jeder Gegner mit Klasse ungleich 0 seine Lebenspunkte und sein Höchstmaß in Anzeigesatz 0.
+- **Vorher:** Nur Adam1, der Gladiator und der Deckboss taten das, bei allen anderen blieb der Balken voll.
+- **Port:** Ende der KI-Takte in `asb_enemy_directive_frame()`. `HH_BOSS_GAUGE=0` = alt. Am Deckgeschütz schreibt weiterhin nur `deck_boss.c`.
+- **Gemessen:** Adam2 im Bild. Greywolf und Ramirez gehen denselben Weg, sind aber nicht eigens geprüft. Regression 11/15/27 err=0.
+
+## (1760) Scan-Kameras und Suchscheinwerfer: sichtbar, sehend und abschaltbar
+
+- **Strahlrichtung verkehrt** (0x8c0e517c..0x8c0e51c6): Das ROM dreht (0, −L, 0). Die Winkel sind vom Zielobjekt zum Licht gemessen, der Strahl ist also ihr Negatives. Der Port schickte ihn in die Decke, und **keine Kamera hat die Figur je erfasst**. Die Annahme stand seit (528) als solche im Header.
+- **Kegelmodell** (0x8c0e55fc..0x8c0e5822): Matrix Ry(Gier) · Rx(Neigung) · diag(Größe·Reichweite·0,6, Reichweite·0,6, Größe·Reichweite·0,6), Ort = Lampe. Vorher blieb es am Platzhalter (3534, 915, −2848) liegen.
+- **Lichtfleck** (0x8c0e5840..0x8c0e58dc): sitzt 1000·Reichweite den Strahl entlang, nicht an der Lampe.
+- **Heldenpunkt:** 0x8c2e1a64 ist die Hüfte (1705), nicht die Füße.
+- **`API[558](Platz, an)`** (FUN_8c029e54): schaltet Satz +0x34 und die Sichtbarkeit des Kegels. Im Labor-Korridor sind die sechs Kameras aus, wenn Flagge (96,81) gesetzt ist. Vorher ein Stummel.
+- **`API[193]`** (FUN_8c024744): Heimrichtung eines Gegners = jetziger Blick (SXX_SHIP_MAIN_F4). Gebaut, in F4 nicht eigens gemessen.
+- **Gemessen:**
+  - Korridor (61), Figur im Kegel: 46 Erfassungen, mit Flagge 96/81 keine, alte Richtung keine. Die Kamerabahnen liegen auf der Karte genau an den Wänden.
+  - Lizenztest A04 (36) und Deck (74): Kegel im Bild richtig; A04 erfasst, am Deck am Startpunkt nicht.
+  - F3 (78): Am Eingang vom Treppenhaus (3449, −532) streift der Strahl alle 20 s vorbei, zuerst nach gut 4 s. Die Sichtlinie ist in `_dec` frei. Der Registry-Start (3413, 202) liegt direkt unter der Lampe, gilt aber nur beim direkten Levelstart.
+- Im Korridor enthält `_dec` keinen Boden; der Strahl läuft dort bis zur Höchstreichweite 4,5. So rechnet auch das ROM.
+- Schalter: `HH_SEARCHLIGHT_DIR=0`, `HH_API558=0` = alt. Selbsttest 28 Zeilen ohne Abweichung, Regression 11/15/27 err=0. Nicht mit dem laufenden Original verglichen.
+
+## (1761) Ereignis 0x0d beim Levelwechsel: 107 Skripte räumen jetzt auf
+
+- **ROM:** FUN_8c0954b4 schickt 0x0e an HEADHUNTER.ASB, dessen Handler (Instr. 165) 0x0d an das bisherige Levelskript. Das reicht es an seine Kindskripte weiter (Beschreibung seit (122)).
+- **Vorher:** Der Port hat 0x0d **nie** geschickt. Folgen:
+  - **Lizenztests:** Sie leeren beim Start das Inventar (`API[529](3)`) und geben es erst in 0x0d zurück (`API[529](4)`). Ein direkter Wechsel aus dem Test ließ Jack ohne Ausrüstung.
+  - Flagge (189,1) „VR-Modus“ blieb gesetzt. Daran hängen Waffenschaden (`projectile.c`), Pausenmenü und Punktetafel.
+  - Flagge (132,255) blieb gesetzt; `player_death.c` behandelt dann jeden Tod wie einen Lizenztest.
+  - S05_LAB nimmt Jack die Pistole (Gegenstand 2) nicht ab. Zurück bekommt er sie mit der C-Lizenz (FUN_8c11b1bc, schon gebaut).
+  - Bossraum, Deck und Aquadome beendeten ihre Kampfleitung nicht (`API[581]/[590]/[589]`).
+- **Port:** `level_send_shutdown_event()` (`game_main.c`) vor dem Abbau beim Levelwechsel, nur an das Skript des Levels selbst. Nicht beim Neustart eines Tests oder nach dem Tod: Dort stellt die DC den Prüfpunkt wieder her.
+- **Gemessen:** LICENCE_A02, S05_LAB, S28_30_HQ_4, MALL_SF, MALL_BAS, BOSSROOM und DECK_BOSS → nächstes Level: Handler läuft, Inventar zurück (4 Arten), Flaggen 0. Regression 11/15/27 err=0.
+- **Nicht gespielt:** ein Lizenztest von Hand bis zum VR-Menü.
+- Schalter: `HH_EVENT13=0` = alt. Neue Sonde `HH_LEVEL_CHANGE="<Bild>:<Level>"`.
+
+## (1762) Safecode in Zweibergs Büro: jetzt in jedem Spiel anders
+
+- **ROM:** Der Startwert des Codes ist Zahlenflagge 30 (siehe (1746)). Gesetzt wird sie beim Neuen Spiel aus der Uhr (0x8c0edb24, `Uhr * 17 & 0x7f`) und bei den Übergaben Jack ↔ Angela in SXX_LAB_CATHEDRAL und SXX_LAB_DOME aus `API[47]`, dem Objekttaktzähler DAT_8c14b62c.
+- **Vorher:** `API[47]` lieferte fest 0, der Titel schrieb die Flagge nicht. Der Code war immer derselbe (7 4 8 2 3 2 7 5 0). Die Notiz „Flagge 30 hat keinen Leser“ war falsch: FUN_8c0ac4e4 liest sie.
+- **Gemessen:** nach der Übergabe (Ereignis 0, Argument 1) steht auf der Platte 2 8 5 5 6 1 2 3 7, mit `HH_API47_OLD=1` der alte Code. Titelstart: Flagge 30 = 79. Neu gewürfelt wird nur, bevor man den Code ablesen kann.
+
+## (1763) Das Spielende: Abspann, Statistik und New Game Plus
+
+- **Vorher:** Nach dem Finale lädt S92_MOVIE das Level GAMEEND, und dort geschah **nichts**: `API[603]` war leer, das Bild blieb schwarz. Die Notiz „0 Aufrufstellen“ aus (627) hatte nur Disc 1 gezählt.
+- **ROM** (FUN_8c07209c, FUN_8c072420, Spielmodus 0x16):
+  1. **Abspann:** Bild `end_picture`, darüber `LOCALE\CREDITS.TXT` (290 Zeilen), 21 Takte je Zeile. Eine Zeile nach einer Leerzeile ist Überschrift (Font_ESTILE).
+  2. **Statistik:** Das Fenster schrumpft in 30 Takten auf (20, 100, 600, 200). Spielzeit, besiegte Gegner, Durchschnittstempo, getötete Ratten (Zeilen 136–139); Sonderauszeichnung (Zeile 125), wenn alle 16 Lizenzwerte gesetzt sind.
+  3. **START:** Durchgangszähler 0x8c238738 + 1, alle Flaggen gelöscht, Anfangsausrüstung, Einstieg S05_LAB (−8851, 0, 385). Dann die Speicherseite wie am Ende von Disc 1 und nach dem Speichern das Hauptmenü. Weiter geht es über „Spiel laden“, Ort „HeadHunter V2“.
+- **Zähler:** neu `src/game_stats.c` (0x8c2388dc.., Summen bei 0x8c2cf04c + 0x134c). Sie stehen am Ende des Spielstands; ältere Stände laden weiter und beginnen bei null.
+- **Port:** neu `src/end_credits.c`, `asb_new_game_plus()`, `pause_menu_new_game_plus()`.
+- **Abweichung:** Beim Neuen Spiel setzt der Port die Summen auf null; im ROM ist dafür keine Stelle gefunden.
+- **Gemessen:** GAMEEND (Disc 2, Index 33): drei Bilder geprüft, gespeichert, Hauptmenü, Stand geladen, Jack steht im Labor. Über einen Levelwechsel gezählt: 24 s, 1 Gegner. Regression 11/15/27 err=0.
+- **Nicht geprüft:** Rattenzähler und Tempo im Lauf, die Sonderauszeichnung im Bild, der volle Abspann in Echtzeit gegen die Musik (rund 220 s), Vergleich mit dem laufenden Original.
+- Schalter: `HH_END_CREDITS=0` = alt, `HH_END_CREDITS_AT=<Zeile>`, `HH_END_CREDITS_START=<s>`.
+
+## (1764) Alarmmusik: Titelwechsel bei Alarmstufe 3, Halteton und Schlagzeug danach
+
+- **Vorher:** Die Levelmusik lief bei Alarm unverändert weiter. Die drei Alarmtitel lagen ungenutzt auf der Disc.
+- **`API[609](Name, a, b)`:** `a` = dieses Level hat Alarmmusik (0x8c24d7c8), `b` = Schleife (ADXT_SetLpFlg). Beide galten als „nicht belegt“. Über 30 Level setzen `a` = 1: HQ, Mall, Bank, Schiff, Labor.
+- **ROM** (FUN_8c09f72a, je Bild):
+  1. Alarmstufe 3: Levelmusik hält an, `AlertModeLongGML` oder `AlertModeShortGML` (je Level ausgelost) beginnt von vorn.
+  2. Stufe fällt auf 0/1: Titel blendet in 120 Takten aus, der Halteton `misc\stringnote` ein. Seine Tonhöhe folgt der Harmonie an dieser Stelle des Titels (Tabellen 0x8c15177c und 0x8c151754: Millisekunden → Cent).
+  3. 120 Takte Halteton allein.
+  4. `AlertModePercGML` setzt ein, der Halteton verklingt in 300 Takten, danach das Schlagzeug in 1020.
+  5. Die Levelmusik läuft an ihrer Stelle weiter und blendet in 60 Takten ein. Wartet ein Titel aus `API[611]`, kommt stattdessen dieser.
+  - Stufe 2 hält den Ablauf an und schneidet nur den Halteton ab.
+- **`API[607]`:** Die drei Werte, die der Port bisher verwarf, sind die Pegel von Alarmtitel, Schlagzeug und Halteton.
+- **Port:** `src/music.c` (`music_alert_tick`), zweite Quelle im Mischer (`a64SetAlertSource`).
+- **Gemessen** mit erzwungener Stufe: S27_HQ_1 („Long“, Halteton −100 Cent) und MALL_SEWER („Short“) laufen alle Zustände durch; in der mitgeschnittenen Tonspur kehrt die Levelmusik zurück, nichts übersteuert.
+- **Erschlossen, nicht belegt:** dass der Halteton in Schleife läuft. Das Feld wird im ROM dort nicht beschrieben, die Probe ist aber kürzer als ihre Einblendung.
+- **Nicht geprüft:** mit den Ohren gegen das Original. Der Vorgabepegel der Levelmusik ist im ROM 1/3 (0x8c09eed0), im Port 1; das zählt nur für Level ohne `API[607]`.
+- Schalter: `HH_ALERT_MUSIC=0` = alt, `HH_ALERT_MUSIC_TRACE=1`, `HH_ALERT_MUSIC_TEST=<von>:<bis>` (Takte mit Stufe 3).
+
+## (1765) VR-Menü: Leilas Stuhlklang
+
+- **ROM** FUN_8c1190d8 startet beim Öffnen der VR-Tafel den Dauerklang `Leila\LECHAIR_Loop` mit Pegel 0,2, ohne Ort. Im Port fehlte er.
+- **Port:** `vr_menu_page()` startet ihn, `vr_menu_stop()` gibt ihn frei.
+- **Gemessen:** Levelwechsel nach VRMENU, Klang geladen und auf Platz 0 gestartet. Nicht angehört.
+
+## (1766) Musik: Schleifenflagge aus `API[609]`
+
+- **Vorher:** Jeder ADX-Titel lief in Schleife. Alle Aufrufe beider Discs, deren Titel sich auflösen lässt, geben für ADX `b` = 1 und für RIFF `b` = 0. Einzige Ausnahme: S69_DN spielt `AngelasWalkGML` mit `b` = 0, also einmal.
+- **Port:** Die Flagge geht jetzt an den Dekoder.
+- **Echter Alarm zu (1764):** MALL_SEWER, Jack neben Wache 0 (`HH_HERO_GOTO=600:-1322:-32:26900:3.14`): Die Alarmmusik springt ohne erzwungene Stufe an, nach 112 s folgt der Halteton. In S27_HQ_3 blieb die Stufe nach dem Teleport 0; die Gegner nahmen Jack dort nicht wahr (vermutlich Raumsperre, nicht untersucht).
+
+## (1767) Lautloses Ausschalten: Genickbruch und Aufprall sind zu hören
+
+- **ROM** FUN_8c0fb6f0 (0x8c0fcb04..0x8c0fcb98), nur Klasse 0 im Clip 38: bei Clipbild 16 `Enemies\AirLossAndSnapNeck` (Pegel 1, Reichweite 500), bei Bild 85 `Enemies\BodyFall4` (Pegel 0,5, Reichweite 1000). Im Port war die Szene stumm.
+- **Gemessen:** MALL_SEWER, `HH_HERO_STEALTH_TEST=1200 HH_STEALTH_BEHIND=0`: beide Klänge starten bei Bild 16 und 85.
+- **Zu (1766):** Derselbe Versuch in S27_HQ_3 findet kein Ziel: Gegner 0 ist dort von der Raumsperre ausgeblendet (`render_mode` 2). Deshalb kam nach dem Teleport auch kein Alarm.
+
+## (1768) Greywolf: Regentropfen auf Kopf und Schultern
+
+- **ROM** FUN_8c069f84 startet beim Aufbau die Emitter `Raindrops_Head`, `Raindrops_Shoulders_01` und `_02` seines Modells.
+- **Gemessen:** S28_30_HQ_4 (Index 16): „3 von 3 Regenemittern laufen“. Im Bild nicht beurteilt.
+
+## (1769) Jack klingt: Waffe heben und senken, Hinhocken und Aufstehen
+
+Gefunden durch einen Abgleich aller Abspielstellen von Gruppenklängen (FUN_8c0741b8, Zeiger ab 0x8c240084) gegen `src/`.
+
+- **Waffe heben** (0x8c103f48, Zielfaktor ctx+0xfc steigt über 0,2; an der Wand nur beim Spähen): `Jack<Belag>CrouchDown` mit 0,2, `ArmWoosh` mit 0,1, bei Schusswaffen (nicht 0/7/8/9) `CockHammer` mit 0,2.
+- **Waffe senken** (fällt unter 0,9): `Jack<Belag>StandUp` mit 0,3.
+- **Hinhocken** (0x8c10541c): `…CrouchDown` mit 0,2. **Aufstehen** (0x8c1054e4): `…StandUp` mit 0,3.
+- Belag nach dem Boden unter Jack: Concrete, WOOD, METAL, Water. Reichweite überall 1000.
+- **Port:** `hero_rustle()` in `src/footsteps.c`, aufgerufen aus `hero_aim_pose.c` und `hero_crouch.c`. `HH_HERO_RUSTLE=0` schaltet nur die Stoffgeräusche ab.
+- **Gemessen** (MALL_SEWER, `HH_AIM_TEST=900:1100 HH_CROUCH_TEST=1400:1500 HH_FOOTSTEP_LOG=1`): alle vier Anlässe lösen aus, die Klänge werden gefunden.
+
+## (1770) Pausenmenü: Blättern zwischen den Reitern rauscht
+
+- **Korrektur zu (1688):** 0x8c0883b8 und 0x8c088546 laden die Gruppe 0x8c240118, nicht 0x8c24011c. Der Reiterwechsel spielt `Menu\LR_Scroll_2` mit 0,25 und keinen der vier Menüklicks; im Port war er stumm.
+- **Gemessen:** Reitertaste im laufenden Pausenmenü, Reiter 1 → 2. Nicht angehört.
+- Regression 11/15/27 err=0 für (1767) bis (1770).
+- Ohne Datei auf der Disc, also herausgeschnitten: alle 17 Gegnerrufe (`There_He_Is`, `Lost_Him`, …), `CarEngine`, `CarHorn`, `UziShot`, `EmptyShells1..8`.
+
+## (1771) Jacks Waffen werfen Hülsen aus und rauchen
+
+- **ROM:** Beim Ziehen einer Waffe füllt 0x8c1023d0..0x8c102572 die Liste ctx+0x1b4/+0x1b8 aus der Waffenzeile (0x8c2e1e40 + 0x48·w): Mündungsemitter (+0x24) und Hülsenemitter (+0x28). Jeder Schuss startet alle Einträge (0x8c100558..0x8c100594, FUN_8c0cace2).
+- Waffen 1–5 und 10 haben zwei Emitter, der Raketenwerfer nur die Mündung, 7/8/9 keinen. Fehlt ein Name am Modell, bleibt die Liste leer. Die Zeile des NeuroStunners nennt tatsächlich `Wp_BlackGuardian_Shell_P`.
+- **Port bisher:** Nur der Aufschlagklang der Hülse (1069) lief; die Emitter startete bei Jack niemand. Bei den Gegnern war der Hülsenauswurf seit (1077) gebaut.
+- **Gebaut:** `hero_weapon_shot_fx()` in `src/hero_weapon.c`, aufgerufen aus `player_fire.c`. `HH_HERO_SHOT_FX=0` = alt.
+- **Gemessen** (MALL_SEWER, Index 20, `HH_AIM_TEST=1 HH_FREE_AMMO=1 HH_HERO_GOTO=600:-1322:-32:27050:0 HH_QUICK_ITEMS=91,82 HH_WEAPON=4 HH_FIRE_MASH=3000`): erster Schuss in Bild 1044; ab Bild 1056 steht Rauch vor der Mündung, der im alten Lauf fehlt. Black Guardian (Waffe 1) startet beide Emitter ebenfalls.
+- Nachgetestet am selben Ort: Spas, NeuroStunner (mit `HH_FIRE_MASH=90`) und Raketenwerfer starten ihre Emitter. Die schallgedämpfte Pistole startet keinen: Jacks Modelle haben kein `Wp_Gun_P`, die Liste bleibt leer wie im ROM.
+- Regression 11/15/27 err=0.
+
+## (1772) Ja/Nein, Aufzug und Tastenfeld: Richtung, Ränder, Abbrechen und Klänge nach dem ROM
+
+Gefunden über die Klangstellen von 0x8c07f7a0 (Aufzug), 0x8c081280 (Tastenfeld) und 0x8c080a84 (Ja/Nein). Das Stanzrätsel (848) war schon richtig.
+
+| | ROM | Port bisher |
+|---|---|---|
+| Ja/Nein | links = JA (1), rechts = NEIN (0) | vertauscht |
+| Ja/Nein, B | Antwort 0 | ohne Wirkung |
+| Aufzug | Anschlag bei 1 und oberster Etage | Umlauf |
+| Aufzug, B | Etagenzahl + 1 (0x8c07f9ae..0x8c07f9b6); die Skripte behandeln den Wert nicht, es geschieht nichts | Startetage, also „Sie sind schon hier“ |
+| Tastenfeld | Beginn auf der 5, Anschlag an allen Rändern; von der 0 links auf 7, rechts auf 9 | Beginn auf der 0, senkrechter Umlauf, von der 0 kein Weg zur Seite |
+| Klang | 0 waagerecht, 1 senkrecht, 2 OK, 3 Abbruch; am Rand stumm | stumm |
+| Halten | wiederholt alle 6 Takte (Kreuz am Aufzug 9) | nur Flanke |
+
+- **Gebaut:** `confirm_step()`, `elevator_step()`, `keypad_step()` in `src/interaction_mode.c`, im 30-Hz-Takt.
+- **Portzugabe:** Oben/unten am Aufzug und die Zifferntasten bleiben; die DC kennt sie dort nicht.
+- **Prüfstand:** `HH_IUI_TEST=600 HH_IUI_HOLD=j|a|t` öffnet Ja/Nein, Aufzug oder Tastenfeld und lässt es offen, `HH_IMODE_KEYS` spielt Tasten ein.
+- **Gemessen** (Index 14): alle Wege der Tabelle außer dem Halten; Tastenfeld mit 1984 am Steuerkreuz gelöst. Nicht mit dem Aufzugsskript selbst gespielt, nicht angehört.
+- `choice_menu.c` (Modus 8, FUN_8c0c8490) ist auch im ROM stumm.
+- Die Seite „Bildlage anpassen“ (0x8c0ee814, `adjust_*`) bleibt weg: Sie verschiebt das Fernsehbild. `add_on_mod_low` gibt es in keinem Modell, `PunchGun2` spielt keine Stelle im ROM.
+- Regression 11/15/27 err=0.
+
+## (1773) Klänge im Continue-Menü und bei der sechsten Mine
+
+- **Continue/EXIT nach dem Tod** (0x8c0735ca, 0x8c07365c, 0x8c0736fc): `InputVertical` bei jeder echten Bewegung, `InputOk` nur bei „Continue“. EXIT und der Ablauf der 15 Sekunden sind stumm. Port: `go_sound()` in `src/player_death.c`.
+- **Mine** (0x8c1052c4..0x8c1052e0): Liegen schon fünf Minen, ergibt der Druck nur `InputCancel`. Port: `src/hero_mine.c`.
+- **Gemessen:** `HH_DIE_TEST=300 HH_DIE_TEST_PICK=900` spielt den OK-Klang.
+- **Nicht getestet:** Cursorklang im Continue-Menü; die Minenabsage, weil Jack höchstens drei Minen trägt und fünf nur nach erneutem Aufsammeln liegen können.
+
+## (1774) Klangwerte: alle Aufrufstellen gegen das ROM gestellt
+
+Für jede Aufrufstelle von FUN_8c0d6462 und FUN_8c0d6a64 Lautstärke, Bezugs- und Reichweite aus den Opcodes gelesen und mit den Werten im Port verglichen. Drei Abweichungen, behoben:
+
+| Klang | ROM | Port bisher |
+|---|---|---|
+| `CRATEWOODEND` (0x8c108e34) | 100000 / 100000, also ungedämpft | 200 / 3500 |
+| `CRATEWOOD_LOOP` (0x8c108dd4) | Jacks Emitter ctx+0x3c4, 3000 / 10000 | 200 / 3500 |
+| Adam1s Hieb, `PunchGun` (0x8c01b99c) | 0 / 1000 | 1000 / 1000 |
+
+- Gleich waren unter anderem Nachladen, Einschläge, Mine, Ratten, Schnellwahl, Schmerzlaute, Kartenleser und Rätsel.
+- Nicht vergleichbar mit diesem Weg: Klänge über FUN_8c0d5204, deren Reichweite am Emitter steht (Motoren, Schüsse).
+- **Gemessen:** Kiste in S22_GS mit `HH_CRATE_TEST="9:0:-z"` zwei Zellen geschoben. Nicht angehört.
+- Regression 11/15/27 err=0.
+
+## (1775) „Continue“ im Bombenkapitel führt zurück nach S52_FA
+
+**Anlass:** Durchsicht aller 60 Abfragen der Bedingungsflaggen (`FUN_8c07100c`) gegen den Port.
+
+- ROM `FUN_8c07330c`, 0x8c0736c0..0x8c0736d8: Steht Flagge (0xbc, 0), läuft also die Bombenuhr, ruft „Continue“ nicht `FUN_8c0dcc50`, sondern `FUN_8c0dcb04("S52_FA")`. Flaggen, Inventar, Waffe, Stanzgitter, HP und Statistik kommen aus der Momentaufnahme, danach folgt ein Levelwechsel.
+- `FUN_8c0dc9a8` nimmt bei gesetzter Flagge keine neue Aufnahme. Es gilt also die vom Eintritt in S52_FA, genommen vor Ereignis 7. Erst dieses setzt die Flagge und startet die Uhr, darum beginnt sie neu.
+- **Port vorher:** Jack blieb im aktuellen Kanalraum, aber an den Koordinaten von S52_FA. Im Test folgte ein zweites Game Over und das Hauptmenü.
+- Gebaut: `asb_checkpoint_bomb_continue()`. `HH_BOMB_CONTINUE_OLD=1` = alt.
+- Gemessen (S52_FA → S52_Bomb_Sewer_1, Tod, Continue): Wechsel nach S52_FA, Uhr wieder 3600 Takte.
+
+## (1776) Blickrichtung nach jedem Levelwechsel war falsch
+
+- API[234] liefert die Gier in Grad (das ROM rechnet mit 0x8c0260ac = π/180 um). `game_main.c` gab sie unverändert an `asb_set_entry_transform()`, das Bogenmaß erwartet.
+- Gemessen in MALL_SHOP: 90° ergaben 117°, 180° ergaben −127°. Jetzt 90° und 180°. Auch die Ankunftskamera hängt an diesem Winkel.
+- Betroffen war jeder Wechsel mit Eintrittspunkt, auch das Laden eines Spielstands.
+- Sonde erweitert: `HH_LEVEL_CHANGE="<Bild>:<NAME>@x,y,z,gier,kamera"`. `HH_ENTRY_YAW_OLD=1` = alt.
+
+## (1777) HP bleiben beim Levelwechsel erhalten
+
+- **Widerrufen:** „Ein frischer Eintritt kommt mit vollen HP“ in `game_main.c`. `FUN_8c0954b4` fasst 0x8c2e1ab0 nicht an. Auf das Maximum setzt sie nur „Continue“ (`FUN_8c0dcc50`); sonst heilen Gegenstände und API[267].
+- Beleg aus den Skripten: S52_FA ruft beim ersten Eintritt API[267](100). Mit automatischem Auffüllen wäre das wirkungslos.
+- Der Spielstand trägt die HP jetzt am Ende der Datei (0x8c2cf060). Ältere Dateien laden weiter, dann mit vollen HP.
+- Aufgefüllt wird nur noch ein toter Held (Game Over → Hauptmenü).
+- Gemessen: 40 HP nach S27_HQ_1 → S27_HQ_2 noch 40; Speichern und Laden über das Titelmenü: 40.
+- Sonde: `HH_HP_SET="<Bild>:<Wert>"`. `HH_LEVEL_HEAL_OLD=1` = alt.
+- Nicht geprüft: ob der Rüstungswert (0x8c2e1ab4) beim Laden gleich behandelt wird.
+
+## (1778) „Continue“: die fehlenden Schritte von FUN_8c0dcc50
+
+Der Port holte Flaggen, Inventar, Gegner, Türen, Gegenstände und Kisten zurück. Aus derselben ROM-Funktion fehlten:
+
+| ROM | Wirkung | Port |
+|---|---|---|
+| 0x8c2e1ab4 = 0 | Rüstung weg | `player_hp_armour_reset()` |
+| ctx+0x290/+0x294/+0x264, +0x154/+0x158 = 0 | Zielerfassung und Spähen aus | `hero_target_reset()`, `hero_wall_reset()` |
+| 0x8c2e1e3c, 0x318 Bytes | Magazine aller Waffen | `hero_weapon_checkpoint()` |
+| `FUN_8c08feb4` | Waffe der Momentaufnahme | `hero_weapon_select_item()` |
+| `FUN_8c0e69a8` | Bewegungsspuren der Objekte | `obj_tween_reset()` |
+| `FUN_8c0b7da4` | alle Ratten stehen wieder auf, auch erschossene | `rat_pool_revive_all()` |
+| `FUN_8c09cfe8`, `FUN_8c077280` | Minen und Granaten weg | `mine_pool_deactivate_all()`, `grenade_pool_deactivate_all()` |
+| `FUN_8c0703f0` | „gesehen“-Merker der falschen Soldaten | `fake_soldier_clear_field_48()` |
+| `FUN_8c070294` | 20 Bilder aus Schwarz aufblenden | `screen_fade_reveal()` |
+
+- Gemessen in MALL_SEWER (Tod, Continue): 8 Ratten stehen auf, Aufblende läuft, Jack am Eingang.
+- Magazin: 4 von 10 Schuss verbraucht, Tod, Continue, danach 7 Schüsse ohne Nachladen (Black Guardian, MALL_SEWER).
+- Nicht eigens getestet: Rüstung, Minen und Granaten im Spiel beim Tod.
+- Nicht übernommen: `FUN_8c0b136a` (Radarstörung sofort auf klar), im Port klingt sie von selbst ab.
+- `HH_CONTINUE_OLD=1` = alt.
+
+## (1779) Radar im Game Over aus, nach „Continue“ wieder an
+
+`FUN_8c0b1378` (Radar an/aus, 0x8c25ba5c) hat sechs Aufrufer. Drei fehlten im Port:
+
+- 0x8c0731fc, Beginn des Game Over: aus.
+- 0x8c0736f0, „Continue“ am Ort: an. Auf dem Weg nach S52_FA (1775) nicht.
+- 0x8c094f16, Levelaufbau: aus, bis das Skript API[416] ruft. S28_30_HQ_4 (Greywolf) ruft sie nie.
+
+## (1780) Karte: die Region unter Jack wird in jedem Bild aufgedeckt
+
+- ROM 0x8c04ed20..0x8c04ed5a: Nur Ereignis 0x23 hängt am Wechsel der Region. `FUN_8c08cb60` setzt das Aufdeckbit in jedem Bild, solange die Region nicht 0 ist. Der Port tat beides nur beim Wechsel.
+- Folge: Nach „Continue“ in derselben Region fehlte das Kartenstück unter Jack, weil die Flaggenbank vom Kontrollpunkt stammt. Im Bild geprüft (MALL_SEWER), vorher leer, jetzt blau.
+- `HH_MAP_REVEAL_ONCE=1` = alt.
+
+## (1781) Lebensleiste: 5 s nach einem Treffer, bei erhobener Waffe, mit Rüstung und bei Bossen
+
+Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei weitere Stellen:
+
+| ROM | Regel |
+|---|---|
+| `FUN_8c1125b0` + 0x8c1031a2 | jede Änderung der Lebenspunkte stellt 0x8c152124 auf 5 s; solange an |
+| 0x8c1038ce..0x8c103932 | `ctx+0xfc > 0,6` (Waffe oben) oder Rüstung > 0: an; sonst aus, außer bei Alarmstufe 2/3 oder laufendem Zähler |
+| 0x8c058474 | jeder Gegner mit Klasse `ai+0x28 != 0` (Boss): an |
+
+- Reihenfolge: Der Heldentakt läuft über API[615] in der Skriptrunde, also vor den Gegnern (`FUN_8c04d830`). Boss und Deckkampf setzen sich deshalb durch.
+- Folge für die Skripte: API[440] in S27_HQ_1..3 blendet die Leiste nur noch so lange ein, wie eine der Regeln gilt.
+- Neu: `hud_gauge_hero_tick()`, `hud_gauge_hp_changed()`, `hud_gauge_boss_tick()`. `HH_HP_GAUGE_OLD=1` = alt, `HH_HP_GAUGE_TRACE=1` = Verlauf.
+- Sonde: `HH_HP_SET="<Bild>:-<Wert>"` fügt einen Treffer zu.
+
+### (1782) Skriptklänge: Anlegen ist stumm, API[369] STARTET, API[375] stoppt (2026-12-19)
+
+- **Der Port hatte es genau umgekehrt.** Er spielte beim Anlegen sofort, stoppte mit API[369] und gab mit API[375] den Platz frei. Schleifen liefen dadurch alle ab dem Laden, und Ereignisklänge kamen beim Laden statt beim Ereignis.
+- **ROM, Anlegen:** API[368]/[371] (Sample) und [370]/[372] (Sequenz) → `FUN_8c0d4294`/`44c0`/`468a`/`4892` schreiben satz+0x41 (läuft) und +0x42 (wartet) beide auf 0. `FUN_8c0d2a70` kehrt bei zwei Nullen sofort zurück.
+- **ROM, API[369]** → `FUN_8c0d4a32`: tut nichts, solange der Klang läuft; sonst von vorn, am Ort des Besitzers. Ein Skript darf es also in jedem Takt rufen.
+- **ROM, API[375]** → `FUN_8c0d4b9c`: stoppt, der Platz bleibt. Ein späteres 369 spielt erneut.
+- **ROM, API[379]** → `FUN_8c0d6eb4`/`6f98`: Nur SCHLEIFEN starten und stoppen über die Lautstärke (Produkt 0 = Stopp, darüber = Start, wenn er nicht läuft). Einmalige Klänge werden nur lauter oder leiser. Gilt auch für Sequenzen (Schleifenmerkmal satz+0x44), die der Port bisher gar nicht blendete.
+- **Letztes Argument = Ebene** (satz+0x4a, im Korpus 0/1/3/4), bisher verworfen. Liegt sie unter dem Klangmodus, wartet eine Schleife, und ein einmaliger Klang entfällt.
+- **Korpus:** Von 465 direkt gespeicherten Griffen startet API[369] 401; die übrigen bekommen in den geprüften Fällen ihren Start durch API[379] (279 Aufrufe).
+- **Sequenzen:** schleifende beginnen nach dem letzten Schritt von vorn, nicht räumliche werden auch so gespielt.
+- **Plätze:** 192 statt 64, weil angelegte Klänge ihren Platz behalten.
+- **Gemessen** (je 30 s, `HH_EMITTER_TRACE=1`): S27_HQ_1 legt 18 an und startet 5, zwei davon blendet das Skript nach 10 Bildern wieder aus; S22_GS 32/15/7; Greywolf 12/10/3 (der Regen draußen kommt bei Bild 1108); LEILA_OFFICE 1/1; S05_LAB 17/17. Kein Klang blieb ohne Datei. Regression 11/15/27 err=0. Angehört wurde nichts.
+- `HH_EMIT_START_OLD=1` = alt. Die älteren Einträge, die 369 „stop/reset" und 375 „free" nennen, sind damit widerrufen.
+
+### (1783) Ramirez' Spinnen: Skript angehängt, Explosion, und die Spinne lässt sich steuern (2026-12-19)
+
+- **Das Skript fehlte.** `SPIDER_COLL.AOB` nennt sein Skript selbst (`dso_spider`), der Vorrat hängte es nie an. Deshalb blieben Treffer, Betäubung, Benutzen und alle Klänge der Spinnen wirkungslos. `HH_SPIDER_SCRIPT=0` = alt.
+- **Die Explosion fehlte.** `FUN_8c0b51f4` ruft bei jedem Spinnentod `FUN_8c06ffbc(50, 150, 30)`. Im Port kamen die Spinnen bei Jack an und taten nichts; jetzt kostet jede 30 Punkte. `HH_SPIDER_BLAST=0` = alt.
+- **Steuern** (Modus 29, `FUN_8c0b65d0`): betäubte Spinne benutzen, links/rechts dreht (0,14 im Stand, 0,035 im Lauf je Takt), A läuft los, ein zweites A springt (Zustand 11). Sicht aus der Spinne mit 110° Breite. Tasten: A/D oder Pfeile, E oder Enter; am Pad Stick und A. `HH_SPIDER_VIEW=0` schaltet Sicht und Steuerung ab.
+- **Sprung** (0x8c0b6124): Die Klammer JUMP trägt die Spinne, bis die Strecke `_col` mit Maske 0x400 trifft. ~~Welt = Maske 5, Objekt = Maske 1.~~ Umgekehrt, siehe (1785). Die Notiz „Zustand 11 ist toter Code" ist widerrufen; tot sind nur 2 und 8.
+- **Anzeige** (`FUN_8c0b6b34`): `SPIDER_INTERFACE` mit STRING_COLLECTION 147/148 bei (103,432) und (537,432); die Lebensleiste geht aus.
+- **Klänge:** Ereignis 0x1e mit 3 (Verfolgung), 4 (gesteuert), 5 (Streife), 6 (Sprung) je Takt. Auch die Spinnen einer Welle bekommen jetzt das Startereignis 0.
+- **Boden:** Die Bodenabfrage nahm die höchste Fläche, in der Bank also die obere Etage (y 1057 statt 733). Jetzt mit Höhe wie `FUN_8c078758`. `HH_SPIDER_GROUND_OLD=1` = alt.
+- **Grüne Kiste:** `FUN_8c0b5380` blendet am Kollisionskörper den Knoten `Dummy` aus. Der Port zeichnete ihn auf jeder Spinne.
+- **Hinweisfenster** (Modus 10) hält die Spinnen an (0x8c0b574c).
+- **Gemessen** in der Bank (Index 24): Treffer 10 → betäubt → E → Modus 29 → Lauf → Sprung → Wandtreffer → Explosion → Modus 5; Jack bei drei Spinnen 100 → 70 → 40 → 10. Regression 11/15/27 err=0.
+- **Panzerglas:** `DSO_Bankglas_*` trägt die Maske 0x6009/0x7009, nicht 0x400. Die springende Spinne fliegt also hindurch, auch im ROM.
+- ~~**Offen:** Treffer auf Ramirez selbst; Objektteil der Sprungstrecke.~~ Geklärt in (1785): Ziel ist die Panzertür.
+- Sonden: `HH_SPIDER_RIDE=<Bild>[:x:y:z]`, `HH_SPIDER_PAD="<Bild>:<Lenkung|9=A>,..."`, `HH_SHOOT_N=<n>`.
+
+### (1784) Explosionen an Jack: Abstand ab der Hüfte, und Deckung schützt (2026-12-19)
+
+- **ROM** `FUN_8c06fb7c` (Maske 1 von `FUN_8c06ffbc`): Der Abstand geht zu 0x8c2e1a64 = `ctx+0x50`, also zur Hüfte. Danach prüft 0x8c06fbea die Linie vom Explosionsort dorthin (`_dec`, Maske 0x1000). Ist sie verstellt, gibt es keinen Schaden, außer Jack ist selbst die Quelle (0x8c06fbfe).
+- **Port bisher:** Abstand ab den Füßen und keine Sichtprüfung. Granaten, Minen, Raketen und Spinnen schadeten durch Wände, und am Boden zu stark.
+- **Gemessen:** Spinne an Jack 30 → 17,7 Punkte (Abstand 91 statt 18). Bank, Jack vor der Wand: Explosion dahinter (Abstand 115 und 125) 0 Punkte, davor (53) 29,2; der alte Arm gab durch die Wand 4,3 und 6,9.
+- **Laserschranke mitgezogen:** Ihr Trefferpunkt liegt im ROM ebenfalls auf der Hüfte; ohne die Anpassung hätte der Strahl nicht mehr getroffen. Gemessen in `SXX_LAB_UGROUND`: weiter 20 je Treffer.
+- Der Gegnerzweig (`FUN_8c06f978`) bleibt, seine Lage gegner+0x5c sind die Füße.
+- `HH_BLAST_HERO_OLD=1` = alt. Regression 11/15/27 err=0.
+- Sonden: `HH_BLAST_AT="<Bild>:<x>:<y>:<z>,..."`, `HH_SPIDER_RIDE_LIST=<Namensteil>`.
+
+### (1785) Ramirez' Panzertür lässt sich mit den Spinnen aufsprengen (2026-12-19)
+
+- **Ziel des Abschnitts:** `DSO_BankSafetyDoor` hat 90 Punkte und nimmt nur Treffer, deren Quelle eine Spinne ist (API[528] + API[544]). Die Anzeige „SAFETY DOOR" ist ihr Rest. Bei 0: Überblendung, Spinnen aus, Checkpoint, Jack steht bei Ramirez.
+- **Berichtigung zu (1783):** `rec+0x1c` ist 1 bei Geometrie und 0 bei einem Objekt (`docs/formats.md`). Der Sprung in ein OBJEKT gibt Maske 5, in eine Wand Maske 1. Es war vertauscht, die Tür blieb heil.
+- **Objektteil der Strecke:** jetzt gegen die COLS-Hüllen mit Maske 0x400 (`projectile_hull_on_segment`), der nähere Treffer gewinnt. Die Kugelabfrage ging durch die Tür hindurch.
+- **Sprunghöhe:** Die Zustände 7, 9 und 11 heften nicht an den Boden (0x8c0b6244), die Höhe kommt aus der Klammer JUMP (2,7 bis 109). Der Port ließ den Sprung am Boden. `HH_SPIDER_JUMP_FLAT=1` = alt.
+- **Gemessen:** sechs gesteuerte Spinnen zu je 16,4 Punkten → Tür offen, API[254] setzt Jack nach (-4395, 725, 196), Checkpoint gespeichert. Der Schaden hängt vom Abstand zur Türmitte ab (7,5 bis 16,4 gemessen, höchstens 30). Regression 11/15/27 err=0.
+- **Selbsttest** (`HH_SPIDER_TEST=1`) läuft beim Laden in Modus 10 und ist deshalb von der neuen Sperre ausgenommen. Seine Abweichung „Klammerwechsel" (MOVE_1 statt MOVE) stand schon vor (1785) im Protokoll und ist nicht untersucht.
+- **Nicht geprüft:** Der Durchbruch lief mit Sonden (`HH_SPIDER_RIDE_EVERY`), nicht von Hand gespielt.
+
+### (1786) Nach der Panzertür kommen keine Spinnen mehr (2026-12-19)
+
+- **ROM:** `FUN_8c0b65d0` kehrt bei DAT_8c151bf8 = 0 (API[540](0)) sofort zurück (0x8c0b65e8). Steuerung, Wellenzähler und der Takt aller Plätze liegen dahinter.
+- **Port bisher:** Er prüfte den Schalter nirgends. Rund 260 Bilder nach dem Durchbruch lief eine neue Welle auf Jack los.
+- **Gemessen:** Kontrollarm `HH_SPIDER_ENABLE_OLD=1` spawnt die Welle, der neue Stand bis Bild 3300 keine. Regression 11/15/27 err=0.
+- Bild nach dem Durchbruch: Jack steht bei Ramirez, der am Boden sitzt.
+- **Nachtrag, zweite Folge desselben Fehlers:** Der Schalter steht im Abbild auf 0, erst S41_46_BANK schaltet ihn ein (Ereignis 0x1e, Argument 1, Befehl 821). Im Port kam die erste Welle deshalb schon bei Bild 302 nach dem Levelstart. Jetzt bleibt sie aus (Kontrollarm: kommt).
+- Der echte Beginn, ausgelöst mit `HH_FIRE_EVENT=0x1e:1`: Musik BankGML, Balken SAFETY DOOR, Welle mit drei Spinnen. Mit `HH_AIM_TEST=700:99999 HH_FIRE_MASH=10 HH_HERO_GOTO=650:-3300:824:600:0` rastet die Zielhilfe auf Spinnen ein, Pistolentreffer betäuben und erledigen sie.
+- Der Weg dorthin im Spiel: Schloss `Bank\Lock_Bank` (AGD-Nummer 0x22, Objekt 586) benutzen, zwei Meldungen, Frage „Do you want to open the door?“. „Ja“ startet Musik und Welle, „Nein“ nichts (`HH_CONDFLAG=190:19 HH_USE_GOTO=500:586 HH_IMODE_AUTO=1 HH_IMODE_ANSWER=1|0`).
+- `HH_SPIDER_RIDE_LIST` gibt jetzt auch die AGD-Nummer aus (leer = alle Objekte).
+- Ramirez benutzen (Objekt 615, `HH_USE_GOTO=2300:615`): Ereignis 6 kommt an, zwei Meldungen öffnen sich.
+
+### (1787) Tod beim Steuern einer Spinne: Continue ließ Jack im Modus 29 stehen (2026-12-19)
+
+- Folge von (1783): Game Over merkt sich den Modus und stellt ihn nach Continue wieder her. Im Modus 29 ohne Spinne war Jack gesperrt und das Radar aus.
+- Jetzt wird 29 durch 5 ersetzt. Gemessen mit `HH_SPIDER_RIDE=400 HH_DIE_TEST=470 HH_DIE_TEST_PICK=900`: Radar wieder da. Regression 11/15/27 err=0.
+- Nicht geprüft: was das ROM beim Tod im Modus 29 zeigt, und das Steuern einer zweiten Spinne nach Continue (die Sonde hört dort auf).
+
+### (1788) Ja/Nein-Fragen standen auf Englisch, Umlaute fehlten (2026-12-19)
+
+- **ROM:** `FUN_8c0809ec` (API[470]) schickt die Frage durch die Sprachtabelle (`FUN_8c07b640`), der Aufzug seine Überschrift ebenso (0x8c243d58). Der Port nahm den englischen Schlüssel. Neun Fragen in sieben Skripten.
+- **Schrift:** Der Zeichner `FUN_8c0808e8` nimmt die Schrift des Skripts (Font_Estile), der Port nahm fest Font_EstileSmall.
+- **Umlaute:** `FUN_8c0e6ab0` tauscht neben a–z auch 21 Akzentpaare. Der Port faltete nur a–z, in Schriften ohne Kleinbuchstaben fehlten ä, ö, ü, é usw.
+- **Gemessen:** Bank, Schloss: „Möchtest du die Tür öffnen?“ vollständig. Regression 11/15/27 err=0. Aufzugsüberschrift nicht angesehen.
+- Lage der Tafel und zweite Zeile: siehe (1789).
+
+### (1789) Dialogtafeln nach dem ROM platziert (2026-12-19)
+
+- **ROM:** Ja/Nein (`FUN_8c0808e8`), Aufzug (`FUN_8c07f688`) und Tastenfeld (`FUN_8c08116c`) zeichnen jedes Teil mit Maßstab 1 bei (0, 0), die Modelle tragen ihre Lage selbst. Nur die Marken sind versetzt: Aufzug x = (Etage−1)·30, Tastenfeld (Spalte, Reihe)·30.
+- **Port bisher:** geschätzte Lagen, Marke und Tasten des Aufzugs senkrecht statt waagerecht.
+- **Texte:** Frage bzw. Überschrift links bei (49, 263), Ortszeile rechtsbündig bei (583, 377). Tastenfeld: „ENTER CODE:“ (übersetzt) bei (63, 194), Ziffern bei (81, 219), Ortszeile bei (577, 420). Ortszeile in Font_EstileSmall, 0xff3f8bc9.
+- `iui_text` schrieb Font_Estile fest groß. Die Faltung macht jetzt allein font2d.c, damit ist auch die Meldung des Stanzrätsels gemischt geschrieben.
+- **Bilder:** Bank (Schloss), `HH_IUI_TEST=300 HH_IUI_HOLD=a|t` in Level 13. Regression 11/15/27 err=0. Stanzrätsel nicht neu angesehen.
+- **Aufzüge über die echten Skripte gefahren:** HQ_1, HQ_2, HQ_3, S48_HQ_2 (innerhalb des Levels per API[254]), S48_HQ_3, MALL_SF. Aufruf: `HH_CONDFLAG=96:12 HH_USE_GOTO=500:319:40 HH_IMODE_AUTO=30 HH_IMODE_ANSWER=2|3` (Level 13). Abstand 40 angeben, mit 90 steht Jack in der Mitte des Fahrkorbs. MALL_SHOP verlangt laut Skript erst einen Gegenstand (Nummer 200), ohne ihn passiert dort zu Recht nichts.
+- **Stanzrätsel und Tastenfeld über die echten Skripte:** Level 14 `HH_FIRE_EVENT=0x11:403:22`, Level 15 `HH_CONDFLAG=0:108,0:109,112:8 HH_FIRE_EVENT=0x08:0` (Code 1993). Beide deutsch beschriftet, alle Teile am Platz.
+
+### (1790) Nach einem Levelwechsel stand der Held am Standardstart statt an der Tür (2026-12-19)
+
+- **Gefunden beim Aufzugtest:** Von HQ_3 nach HQ_1 stand Jack im Hof neben dem Motorrad, nicht im Fahrkorb. Von MALL_SF nach MALL_SHOP stand er bei (3036, 831, 21550) statt (6709, 831, 24577).
+- **Ursache:** `asb_set_entry_transform()` setzt den Eingang aus API[234] gleich nach dem Levelaufbau. Lädt das Levelskript die Kollision (API[218]) erst danach, lief `asb_apply_level_spawn()` und legte den Standardstart der Szenentabelle darüber. Auffällig nur, wo Tür und Standardstart verschieden sind.
+- **Auch betroffen:** Weiterspielen nach dem Tod (`checkpoint_entry_moved()` übernahm den falschen Ort) und geladene Spielstände.
+- **Nicht betroffen:** Levels, die die Kollision schon im Aufbau laden (gemessen S37_39_MALL_SEWER, S52_FA, S21_FA): dort kam die Übergabe ohnehin zuletzt.
+- **Jetzt:** Der übergebene Eingang wird gemerkt und beim Laden der Kollision noch einmal eingesetzt. Gelöscht wird er vor jedem Levelaufbau. Ein geladener Stand bringt keinen Kameraplatz mit, dann gilt der aus der Szenentabelle. Alt: `HH_ENTRY_SPAWN_OLD=1`.
+- **Gemessen:** HQ_1, MALL_SHOP, S48_HQ_2, SHIP_MAIN_STAIRS, LAB_ZWEIBERGS und SHIP_MAIN_F2 kommen auf der übergebenen Stelle an. Nach dem Tod in HQ_1 geht es im Fahrkorb weiter. Laden nachgestellt mit `HH_LEVEL_CHANGE="300:S27_HQ_1@-11700,199,540,0,-1"`, nicht über das Menü. Regression 11/15/27 err=0.
+
+### (1791) Speicherpunkt mitten im Level: „Continue“ stellte Jack falsch gedreht an den Eingang (2026-12-19)
+
+- **ROM:** `FUN_8c0dc9a8` (API[58]) sichert den Eingangsdatensatz: Ort 0x8c248368, Winkel 0x8c248374, Kameraplatz 0x8c248364. `FUN_8c0dcc50` (Continue) schreibt genau diese Felder zurück.
+- **Port bisher:** Der Ort stimmte, Winkel und Kamera kamen aber aus dem Augenblick des Speicherns.
+- **Jetzt:** Alle drei aus dem Datensatz, den (1790) ohnehin merkt. Alt: `HH_CK_RECORD_OLD=1`.
+- **Gemessen:** Bank (24), `HH_FIRE_EVENT=0x1e:2 HH_DIE_TEST=400 HH_DIE_TEST_PICK=900`: Das Skript dreht Jack vor API[58] auf 90°. Danach am Eingang alt 90°, neu −90° (wie beim Betreten). Regression 11/15/27 err=0.
+
+## (1792) DreamcastRecompiled als Gegenprobe für den eigenen Recompiler: drei Fehler in `recomp/sh4rt.c` gefunden
+
+**Anlass:** Frage des Nutzers, ob github.com/Duw0ng/DreamcastRecompiled weiterhilft. Für den Port selbst nicht: Es ist ein Windows-Recompiler, Headhunter ist dort ungetestet. Sein SH-4-Interpreter (MIT) ist aber eine unabhängige zweite Umsetzung desselben Prozessors.
+
+**Gebaut:** `recomp/bench/dcr_diff.cpp`, `make -C recomp dcrdiff` / `dcrdiff-all`. Gleiche ROM-Funktion, gleicher Zufallszustand, danach alle Register und 16 MB RAM verglichen; ein Prozess je Funktion. Der Klon liegt außerhalb des Repos, kein Code übernommen.
+
+**Gefunden und berichtigt (`sh4rt.c`):**
+- `fmov` mit SZ=1 legte die zwei Hälften vertauscht ab (offener Punkt aus (1210)). Beleg außerdem: `mat_load` in KallistiOS liest so gewöhnliche Float-Matrizen. Betroffen war eine vergleichbare Funktion, 0x8c01174c; der Prüfstand nutzt keine mit `fschg`.
+- `fmac` rundete zweimal statt einmal.
+- `fcmp` verglich denormale Werte nicht als 0, obwohl das Spiel mit FPSCR.DN=1 rechnet.
+
+**Ergebnis:** von 4163 übersetzten Funktionen 2056 bitgleich, 15 gleich bis auf die letzten Bits, **0 ANDERS**. 2092 ohne verwertbaren Versuch, weil Zufallswerte dort in Hardwareadressen oder wilde Zeiger führen; über diese sagt der Lauf nichts. Kontrollarm (Prüfstand-Auswahl): alle 264 vergleichbaren ANDERS. Beim fremden Interpreter muss dafür das DAZ-Bit gesetzt werden, er behandelt denormale Eingaben sonst nicht als 0 (`DIFF_NODAZ=1` zeigt es).
+
+**Nebenbefund:** `make -C recomp bench` baute nicht mehr, weil `seq_loader.c` zwei neue Klangfunktionen ruft; Stubs ergänzt. Die Prüfungen fallen aus wie vorher: 37 Zeilen GLEICH, `FUN_8c04370c` (ACT-Normalen) wie schon im Stand vom 14.12. ANDERS.
+
+## (1793) Spielstand: geschrieben wird der letzte Speicherpunkt, nicht der Augenblick
+
+- **ROM:** `FUN_8c09c5ec` kopiert beim Speichern den Schnappschuss (0x2be4 Bytes ab 0x8c2cf04c, angelegt von `FUN_8c0dc9a8` beim Betreten des Levels und durch API[58]) und dessen Levelnamen 0x8c24d444. Darin: Ort, Winkel und Kameraplatz des Eingangs, HP, Flaggen, Inventar, Waffe, Stanzgitter, Statistik. `FUN_8c0dcb04` setzt beim Laden genau das wieder ein.
+- **Port bisher:** Flaggen, Inventar, HP, Waffe und die Stelle des Helden im Augenblick des Speicherns. Man konnte also mitten im Kampf mit 40 HP speichern und dort weiterspielen.
+- **Jetzt:** `asb_save_from_checkpoint()`; Pausenmenü und F5 schreiben den Schnappschuss. Der Kameraplatz steht neu am Dateiende, ältere Stände laden weiter. Der Augenblick gilt nur noch ohne Schnappschuss sowie am Ende von Disc 1 und bei New Game Plus, wo der Startpunkt eigens gesetzt wird. Alt: `HH_SAVE_LIVE=1`.
+- **Folge fürs Spielen:** Nach dem Laden steht man wie im Original am Eingang des Levels; was seit dem letzten Speicherpunkt geschah, ist nicht im Stand.
+- **Gemessen** (Bank, 24; HP auf 40, Held bewegt, `HH_SAVE_AT=700`, geladen über das Titelmenü mit `HH_TITLE_TEST="360:s,440:d,500:a,620:a"` und `pal_console=0`): neu Eingang (−3315, 926, 1424), −90°, Kamera 8, 100 HP; alt (−4395, 725, 196), 90°, 40 HP. Eine Datei ohne Kamerafeld lädt am selben Eingang. Regression 11/15/27 err=0.
+- **Nicht geprüft:** Speichern während der Bombenuhr, am Ende von Disc 1 und nach dem Abspann; Vergleich mit dem laufenden Original.
+
+## (1794) Punktestand der Lizenzrennen in Speicherpunkt, Continue und Spielstand
+
+- **ROM:** `FUN_8c0dc9a8` legt `0x8c149f38` (Punktestand, (1299)) nach `0x8c2d1c2c` in den Schnappschuss (0x8c0dc9f8..0x8c0dc9fe); `FUN_8c0dcc50` (Continue) und `FUN_8c0dcb04` (Laden) setzen ihn wieder ein. Auf 0 geht er nur mit `FUN_8c048f90` aus dem Titel (`FUN_8c0ed9d4`) und bei New Game Plus (0x8c072f9e).
+- **Port bisher:** Er stand weder im Speicherpunkt noch im Spielstand. Nach Beenden und Laden waren die gesammelten Punkte weg; Continue behielt sie; ein Neues Spiel in derselben Sitzung begann mit den alten.
+- **Jetzt:** `skillpoint_hud_restore()` / `_new_game()`, Feld am Ende der Spielstanddatei; ältere Stände laden mit 0. Alt für Continue: `HH_CK_POINTS_OLD=1`.
+- **Gemessen** (S14_AP_OUT, 51, Startwert 123 und laufende Gutschrift über `HH_SKILLPOINT_TEST`/`_TICK`): Speichern schreibt 123,0, während der Zähler schon höher steht; Tod und Continue 414,8 → 123,0; Laden über das Titelmenü 0 → 123, der Zähler startet im Level mit 123.
+- **Nicht geprüft:** Neues Spiel nach gesammelten Punkten und New Game Plus im Lauf.
+
+**Nachtrag (1793):** Auch die zwei Sonderfälle sind gemessen. Bei laufender Bombenuhr (S52_FA → S52_BOMB_SEWER_1) trägt der Stand S52_FA aus dem Schnappschuss. Am Ende von Disc 1 (S65_MOVIE) trägt er wie vorher SXX_AQ_MAIN, Disc 2.
+
+## (1795) Zwei Inventare: Jack und Angela haben je ihre eigene Bank
+
+- **ROM:** `0x8c246340` zeigt auf die benutzte Bank, Jack `0x8c246344`, Angela `0x8c246b44` (je 0x800). `FUN_8c111f5e` (API[242], API[243], New Game Plus) schaltet um. Der Munitionsvorrat `0x8c247344` ist gemeinsam. `FUN_8c08f13c` (Neues Spiel) stellt auf Jack und leert nur dessen Bank.
+- **Port bisher:** eine einzige Bank. `NEWGAME.ASB` gibt nach API[243](1) Angela ihre Pistole (12) und Brille (90); beides landete bei Jack. Angela hatte auf Disc 2 umgekehrt Jacks ganzes Inventar, und was sie aufsammelte, gehörte ihm.
+- **Jetzt:** `s_bank[2]` in `inventory.c`, `inventory_set_character()` aus `set_active_character()`. Schnappschuss und Spielstand führen beide; Angelas Bank steht am Dateiende. Ältere Stände laden weiter, beide bekommen dann den alten gemeinsamen Bestand. Direktstart eines Levels verteilt wie `NEWGAME.ASB`. Alt: `HH_INV_ONE_BANK=1`.
+- **Gemessen:**
+  - SHIP_MAIN_F1 (75, `HH_CONDFLAG=96:68`), gespeichert bei Bild 700: neu Jack {2, 90}, Angela {12, 90}; alt Jack {2, 90, 12}, Angela leer.
+  - Angela nimmt beim Aufbau Waffe 10 aus ihrer Bank, auch nach Tod und Continue.
+  - Neues Spiel über das Titelmenü: 12 und 90 gehen in Angelas Bank, danach wieder Jack mit 2 Gegenständen.
+  - Angelas Stand über das Titelmenü geladen (`discs=3`; die Disc-Nummer im Kopf von Hand auf 2, weil ein Direktstart immer 1 schreibt): Bank und Waffe 10 stimmen.
+  - Ein vor (1795) geschriebener Stand lädt. Regression 11/15/27 err=0.
+  - Angela hebt auf (`HH_USE_GOTO=500:<Objekt>:40 HH_INV_TRACE=1`): Granate (7) und Medikit (13) in SHIP_MAIN_F2 (76, Objekte 455/456), goldener Schlangenschlüssel (69) in LAB_ZWEIBERGS (70, 449); alle in ihrer Bank.
+  - New Game Plus nach dem Abspann (GAMEEND, 33): Stand „HeadHunter V2“, S05_LAB; Jack {2, 90}, Angela {12, 90}. Über das Titelmenü geladen, Jack steht mit Pistole im Labor.
+- **Nicht geprüft:** das Auswahlrad im Bild; Vergleich mit dem laufenden Original.
+
+## (1796) Spielstand eines nicht vorhandenen Levels wird im Ladebildschirm abgelehnt
+
+- **Anlass:** Mit `discs=1` in der cfg führte ein Disc-2-Stand in eine Sackgasse: Der Titel blendete aus, „no such archive -- ignored“, schwarzes Bild. Das ROM sperrt an dieser Stelle Stände der falschen Disc.
+- **Jetzt:** `save_game_load()` prüft vor jeder Änderung, ob das Archiv da ist (`game_level_exists()`). Sonst Abbruchklang und eine Protokollzeile mit Hinweis auf `discs=`; das Menü bleibt bedienbar. Eine sichtbare Meldung gibt es noch nicht.
+- **Gemessen** (Titelmenü, Angelas Stand aus (1795)): `discs=1` abgelehnt, danach nimmt das Menü weiter Tasten an; `discs=3` lädt. Regression 11/15/27 err=0.

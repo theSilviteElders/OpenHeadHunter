@@ -26,6 +26,7 @@ typedef struct {
 } MorphSlot;
 
 static MorphSlot g_slots[MORPH_ANIM_SLOTS];
+static float morph_fps(void);
 static int       g_active;
 
 static MorphSlot *slot_of(struct GameObject *obj)
@@ -110,7 +111,7 @@ int morph_anim_attach(struct GameObject *obj, const char *aob_path)
     snprintf(s->path, sizeof(s->path), "%s", path);
     g_active++;
     fprintf(stderr, "[morph] '%s' angehaengt: %d Spuren x %d Bilder @ %d Hz, loop=%d\n",
-            s->path, s->track_count, s->frame_count, video_60hz() ? 60 : 50, s->loop);
+            s->path, s->track_count, s->frame_count, (int)morph_fps(), s->loop);
     return 1;
 }
 
@@ -126,9 +127,7 @@ int morph_anim_update(struct GameObject *obj, float dt)
     model = obj->aob_model;
     if (!model) return 0;
 
-    /* Die gewaehlte Fassung laeuft mit genau der Rate, nach der sie gewaehlt
-     * wurde -- siehe morph_anim.h. */
-    fps = video_60hz() ? 60.0f : 50.0f;
+    fps = morph_fps();                                   /* (1722) */
     {
         float total = (float)s->frame_count / fps;
         s->time += dt;
@@ -147,6 +146,23 @@ int morph_anim_update(struct GameObject *obj, float dt)
         w[t] = s->grid[(size_t)t * s->frame_count + frame];
 
     return aob_morph_apply(model, w, s->track_count) > 0;
+}
+
+void morph_anim_restart(struct GameObject *obj)
+{
+    MorphSlot *s = slot_of(obj);
+    if (s) { s->time = 0.0f; s->finished = 0; }
+}
+
+/* (1722) One frame per OBJECT TICK, 30 (25) a second: FUN_8c0f1d84
+ * 0x8c0f1f3x adds 1 to obj+0x17c[slot]+4 each call, the same tick that
+ * steps the skeleton clip -- and SHOCKWAVE_1's .AMA and .AOA both hold 26
+ * frames.  The port ran the tracks at 60 (50).  HH_MORPH_RATE_OLD=1 = alt. */
+static float morph_fps(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_MORPH_RATE_OLD"); old = (v && v[0] == '1'); }
+    return (float)video_tick_rate() * (old ? 2.0f : 1.0f);
 }
 
 int morph_anim_finished(struct GameObject *obj)
@@ -207,7 +223,7 @@ void morph_anim_selftest(void)
     for (i = 0; i < 10; i++) s->grid[i] = (float)i * 10.0f;
     g_active++;
 
-    fps = video_60hz() ? 60.0f : 50.0f;
+    fps = morph_fps();
     fprintf(stderr, "[morphanim-test] Taktrate %.0f Hz, Satz 10 Bilder = %.4f s\n",
             (double)fps, (double)(10.0f / fps));
 
@@ -287,7 +303,7 @@ void morph_anim_selftest(void)
             any++;
             {
                 MorphSlot *sl = slot_of(&o);
-                float dt = 1.0f / (video_60hz() ? 60.0f : 50.0f);
+                float dt = 1.0f / morph_fps();
                 float maxd = 0.0f, mind = 1e30f;
                 /* Die MAXIMALdistanz je Bild ist ein unempfindliches Mass:
                  * bleibt EIN Vertex immer der weiteste, verdeckt sie, ob
@@ -337,7 +353,7 @@ void morph_anim_selftest(void)
                     if (sum > maxs) maxs = sum;
                     if (sum < mins) mins = sum;
                     {
-                        int t2, fr = (int)(sl->time * (video_60hz() ? 60.0f : 50.0f));
+                        int t2, fr = (int)(sl->time * morph_fps());
                         if (fr < 0) fr = 0;
                         if (fr >= sl->frame_count) fr = sl->frame_count - 1;
                         for (t2 = 0; t2 < sl->track_count; t2++) {

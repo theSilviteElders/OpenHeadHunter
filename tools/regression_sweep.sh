@@ -56,6 +56,7 @@ echo "[sweep] staging baseline (reverting ${#REVERTS[@]} file(s))"
 # run /tmp out of space, which fails in rsync long before any run starts.
 rsync -a --exclude='.git' --exclude='assets' --exclude='*.o' \
       --exclude='dump' --exclude='dump_v2' \
+      --exclude='/install' --exclude='/all_images' \
       --exclude='headhunter' --exclude='aob_viewer' "$ROOT/" "$OUT/baseline/"
 for spec in "${REVERTS[@]}"; do
     file="${spec#*:}"
@@ -74,12 +75,15 @@ for spec in "${REVERTS[@]}"; do
     fi
 done
 ln -sfn "$ROOT/assets" "$OUT/baseline/assets"
+# (1670) Installationsverzeichnis: headhunter sucht ./install (vfs.c)
+[ -d "$ROOT/install" ] && ln -sfn "$ROOT/install" "$OUT/baseline/install"
 make -C "$OUT/baseline" -j"$(nproc)" headhunter > "$OUT/baseline_build.log" 2>&1
 
 echo "[sweep] staging current"
 make -C "$ROOT" -j"$(nproc)" headhunter > "$OUT/current_build.log" 2>&1
 cp "$ROOT/headhunter" "$OUT/current/"
 ln -sfn "$ROOT/assets" "$OUT/current/assets"
+[ -d "$ROOT/install" ] && ln -sfn "$ROOT/install" "$OUT/current/install"
 
 # ../dump_v2 relative to each run directory, matching ahf_manager.c's search.
 ln -sfn "$(cd "$ROOT/.." && pwd)/dump_v2" "$OUT/dump_v2"

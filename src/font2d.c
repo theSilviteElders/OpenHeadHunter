@@ -3,6 +3,7 @@
  */
 
 #include "font2d.h"
+#include "vfs.h"
 #include "pvr_texture.h"
 
 #include <GL/gl.h>
@@ -61,7 +62,7 @@
  *
  * There is deliberately NO space glyph in any atlas -- space is a pure
  * advance (see space_advance). The declarations do list a trailing ' ',
- * which simply maps to an empty cell and is harmless.
+ * which maps to an empty cell; the DC gives it cell_w / 3 (1713).
  */
 
 static const char FONT2D_CS_MENU[] =
@@ -195,6 +196,13 @@ static const char *charset_for(const char *name)
 /* ------------------------------------------------------------------------
  * Atlas analysis
  * ------------------------------------------------------------------------ */
+
+/* (1713) the DC's test: is the 16-bit texel anything but 0? */
+static int px_texel(const uint8_t *rgba, int w, int x, int y, int has_alpha)
+{
+    const uint8_t *p = rgba + ((size_t)y * (size_t)w + (size_t)x) * 4u;
+    return p[0] | p[1] | p[2] | (has_alpha ? p[3] : 0);
+}
 
 /* Alpha/ink test for one pixel of the decoded RGBA buffer. Uses a low
  * threshold on both alpha and luminance: some atlases are punch-through
@@ -372,6 +380,10 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
      * per charset character. */
     int rows = h / out->cell_h;
     int slot = 0;
+    const char *wo = getenv("HH_FONT_WIDTH_OLD");
+    int width_old = wo && wo[0] == '1';
+    int has_alpha = 0;                                   /* without one, alpha says nothing about the texel */
+    for (int i = 0; i < w * h && !has_alpha; i++) has_alpha = rgba[i * 4 + 3] != 255;
     for (int ry = 0; ry < rows && slot < FONT2D_MAX_GLYPHS; ry++) {
         for (int rx = 0; rx < out->cols && slot < FONT2D_MAX_GLYPHS; rx++, slot++) {
             Font2DGlyph *g = &out->glyphs[slot];
@@ -394,6 +406,29 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
             }
             g->valid = (g->x1 >= g->x0);
             if (g->valid) out->glyph_count = slot + 1;
+            /* (1713) FUN_8c0e79ba's own width: FUN_8c0e73f0 returns the raw
+             * texel and any value != 0 is ink, so the faint outer edge counts
+             * (px_on's threshold made the letters up to a pixel narrower).
+             * Scanning from the right, a lone last column is a cell marker
+             * and is skipped unless the column before it has ink too.
+             * HH_FONT_WIDTH_OLD=1 = old. */
+            if (g->valid && !width_old) {
+                int hit_last = 0, wd = 0;
+                for (int x = out->cell_w - 1; x >= 0; x--) {
+                    int occ = 0;
+                    for (int y = 0; y < out->cell_h && !occ; y++)
+                        if (g->cell_x + x < w && g->cell_y + y < h)
+                            occ = px_texel(rgba, w, g->cell_x + x, g->cell_y + y, has_alpha);
+                    if (!occ) continue;
+                    if (x == out->cell_w - 2 && hit_last) break;      /* keeps the full cell */
+                    wd = x + 1;
+                    if (x == out->cell_w - 1) hit_last = 1; else break;
+                }
+                if (getenv("HH_FONT_WIDTH_TRACE"))
+                    fprintf(stderr, "[font2d-w] %s %d: %d -> %d (Zelle %d)\n", name, slot, g->x1 + 1, wd, out->cell_w);
+                if (wd > 0) g->x1 = wd - 1;
+                if (g->x0 > g->x1) g->x0 = 0;
+            }
 
             /* (667) Edge slivers of a neighbouring row -- see Font2DGlyph. */
             g->draw_y0 = 0; g->draw_y1 = out->cell_h;
@@ -468,6 +503,14 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
         int has_upper = 0, has_lower = 0;
         for (int c = 'A'; c <= 'Z'; c++) if (out->ascii_to_slot[c] >= 0) has_upper++;
         for (int c = 'a'; c <= 'z'; c++) if (out->ascii_to_slot[c] >= 0) has_lower++;
+        /* (1788) the accent pairs FUN_8c0e6ab0 swaps as well; without them
+         * "Möchtest du die Tür" came out as "M CHTEST DU DIE T R". */
+        static const unsigned char k_acc[] = {
+            0xe0, 0xe1, 0xe2, 0xe4, 0xe5, 0xe7, 0xe8, 0xe9, 0xea, 0xed, 0xee,
+            0xef, 0xf1, 0xf3, 0xf4, 0xf6, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd };
+        for (size_t k = 0; k < sizeof k_acc && has_upper && !has_lower; k++)
+            if (out->ascii_to_slot[k_acc[k]] < 0)
+                out->ascii_to_slot[k_acc[k]] = out->ascii_to_slot[k_acc[k] - 32];
         if (has_upper && !has_lower) {
             for (int c = 'a'; c <= 'z'; c++)
                 out->ascii_to_slot[c] = out->ascii_to_slot[c - 32];
@@ -481,9 +524,14 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
         }
     }
 
-    /* No space glyph exists; the DC advances by a fixed fraction of the cell.
-     * Half a cell matches the visual spacing of the shipped UI text. */
-    out->space_advance = (float)out->cell_w * 0.5f;
+    /* (1713) No space glyph exists.  FUN_8c0e79ba gives every charset cell
+     * without ink -- all charsets list ' ' -- the width cell_w / 3, integer
+     * (`mov #3,r0`, __divls at 0x8c0e7c6a), in the same table +0x202a as the
+     * letters.  Half a cell was a guess.  HH_FONT_SPACE_OLD=1 = old. */
+    {
+        const char *e = getenv("HH_FONT_SPACE_OLD");
+        out->space_advance = (e && e[0] == '1') ? (float)out->cell_w * 0.5f : (float)(out->cell_w / 3);
+    }
 
     glGenTextures(1, (GLuint *)&out->tex);
     glBindTexture(GL_TEXTURE_2D, out->tex);
@@ -517,7 +565,7 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
 int font2d_load(const char *path, Font2DFont *out)
 {
     if (!path || !out) return -1;
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return -2;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -3; }
     long size = ftell(f);
@@ -606,6 +654,7 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
 
     glBegin(GL_QUADS);
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (*p == '\n') { y += (float)f->cell_h * scale; cx = x; continue; }   /* (1745) FUN_8c0e8460, char 10 */
         if (*p == ' ') { cx += f->space_advance * scale; continue; }
         int slot = f->ascii_to_slot[*p];
         if (slot < 0) { cx += f->space_advance * scale; continue; }

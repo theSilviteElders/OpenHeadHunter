@@ -4,6 +4,7 @@
 #include "push_grid.h"
 #include "positional_audio.h"
 #include "root_motion.h"
+#include "asb_vm.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -42,6 +43,26 @@ static struct {
 } g = { ST_NONE, -1, -1, 0, 0, 0, 0, {0}, {0}, 0, -1, 0.0f, 0.0f, { -1, -1 }, CP_CLIMB_FRAMES, {0} };
 
 int crate_push_active(void) { return g.state != ST_NONE; }
+static int g_clip_own = -1;            /* (1696) the clip this module last started on the hero */
+static int   g_climb_clip = -1;           /* (1698) CLIMB_OBSTACLE's index on the hero ... */
+static float g_climb_y0, g_climb_rise;   /* ... where he stood, and how far pos[1] has gone up since */
+
+/* (1698) CLIMB_OBSTACLE carries the same 110 twice: POS2's y sum, and HGT_
+ * 99 -> 209.  On the DC the origin IS the hip, so it moves by POS2 alone and
+ * HGT_ only says where the feet are (FUN_8c0ff994).  The port's pos is the
+ * feet and the hip hangs at pos + HGT_: with pos carried up by POS2 he rose
+ * 220, floated above the walkway and dropped.  Returns what to take off this
+ * clip's HGT_ -- also while it is blended out after the climb.
+ * HH_CLIMB_HIP_OLD=1 = old. */
+float crate_push_clip_rise(const GameObject *o, int clip)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CLIMB_HIP_OLD"); old = (e && e[0] == '1'); }
+    if (old || clip < 0 || clip != g_climb_clip) return 0.0f;
+    ObjectManager *mgr = objman_get_global();
+    return mgr && o == objman_get(mgr, asb_get_player_slot()) ? g_climb_rise : 0.0f;
+}
+
 int crate_push_climbing(void) { return g.state == ST_CLIMB; }
 const GameObject *crate_push_held(void) { return g.state != ST_NONE ? push_grid_entry_object(g.grid, g.entry) : NULL; }
 
@@ -60,6 +81,7 @@ static int play_once(GameObject *o, const char *name)
     if (idx < 0) { fprintf(stderr, "[crate] clip %s missing\n", name); return 0; }
     obj_blend_to_clip(o, idx);
     o->anim_once = 1;
+    g_clip_own = idx;
     root_motion_reset(&g.rm);
     return 1;
 }
@@ -99,12 +121,15 @@ static void cell_checks(int grid, int entry, int dx, int dz, int *can_push, int 
                 push_grid_cell_flags(grid, cx - dx, cy - dz, f) && f[0] && !f[3];
 }
 
+/* (1774) the loop runs on the hero's own emitter ctx+0x3c4 (0x8c108dd4;
+ * 3000..10000, as the NeuroStunner's charge), the end knock is a one-shot
+ * with ref = reach = 100000 (0x8c108e34) -- never attenuated */
 static void sound_stop(const float at[3])
 {
     if (g.loop_sound >= 0) {
         pos_audio_emitter_free(g.loop_sound);
         g.loop_sound = -1;
-        pos_audio_emitter_start("Misc\\CRATEWOODEND", at[0], at[1], at[2], 200.0f, 3500.0f, 1.0f, 0, 1);
+        pos_audio_emitter_start("Misc\\CRATEWOODEND", at[0], at[1], at[2], 100000.0f, 100000.0f, 1.0f, 0, 1);
     }
 }
 
@@ -112,7 +137,7 @@ static void sound_start(const float at[3])
 {
     if (g.loop_sound < 0)
         g.loop_sound = pos_audio_emitter_start("Misc\\CRATEWOOD_LOOP", at[0], at[1], at[2],
-                                               200.0f, 3500.0f, 1.0f, 1, 1);
+                                               3000.0f, 10000.0f, 1.0f, 1, 1);
 }
 
 static void let_go(GameObject *hero)
@@ -179,11 +204,10 @@ static int scan(GameObject *hero, int action, float mx, float mz)
                  * x -1 -> 4, +1 -> 1, z -1 -> 2, +1 -> 8) and the stick
                  * into it (+0x224 > 0.5) count DAT_8c20bd84 down from 10;
                  * at 0 FUN_8c10b6d4 starts the climb. */
-                int cx, cy; unsigned char f[4];
-                push_grid_entry_cell(gi, e, &cx, &cy);
+                unsigned char f[4];
                 int bit = dx < 0 ? 4 : (dx > 0 ? 1 : (dz < 0 ? 2 : 8));
                 float stick = mx * (float)dx + mz * (float)dz;
-                if (push_grid_cell_flags(gi, cx, cy, f) && (f[2] & bit) && stick > CP_STICK) {
+                if (push_grid_entry_flags(gi, e, f) && (f[2] & bit) && stick > CP_STICK) {
                     in_front = 1;
                     if (g.hint > 0) { g.hint--; continue; }
                     float cx2 = crate->pos[0] - (float)dx * CP_CLIMB_OFS;
@@ -196,6 +220,7 @@ static int scan(GameObject *hero, int action, float mx, float mz)
                     hero->rot[1] = yaw;
                     g.state = ST_CLIMB;
                     play_once(hero, "CLIMB_OBSTACLE");   /* clip 48, state 7 */
+                    g_climb_clip = hero->anim_clip; g_climb_y0 = hero->pos[1]; g_climb_rise = 0.0f;   /* (1698) */
                     fprintf(stderr, "[crate] climb: grid %d entry %d axis (%d,%d) from (%.0f, %.0f, %.0f)\n",
                             gi, e, dx, dz, hero->pos[0], hero->pos[1], hero->pos[2]);
                     return 1;
@@ -321,6 +346,17 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
 
     GameObject *crate = push_grid_entry_object(g.grid, g.entry);
     if (!crate || !hero->anim) { crate_push_reset(); return 0; }
+    /* (1696) A heavy hit (FUN_8c10e8b6 0x8c10ec88: state 12, ctx+0x35c = 0)
+     * or death (FUN_8c102c98: state 13, the same) ends state 7/8 at once.
+     * Both put their own clip on the hero; the port went on climbing with
+     * that clip's root motion and he jittered at the edge for seconds. */
+    if (hero->anim_clip != g_clip_own) {
+        fprintf(stderr, "[crate] state %d broken off: another clip took the hero\n", g.state);
+        hero->phys_vel_y = 0.0f;
+        hero->phys_last_safe_valid = 0;
+        crate_push_reset();
+        return 0;
+    }
 
     /* The stick along the axis: +0x80 > 0.5 pushes, < -0.5 pulls. */
     float stick = mx * (float)g.dx + mz * (float)g.dz;
@@ -405,6 +441,7 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
         float tz = g.grab_from[2] + (g.target[2] - g.grab_from[2]) * w;
         if (w < 1.0f) { hero->pos[0] = tx; hero->pos[2] = tz; }
         root_motion_step(hero, &g.rm, 0, RM_Y | RM_Z);
+        g_climb_rise = hero->pos[1] - g_climb_y0;            /* (1698) */
         hero->phys_vel_y = 0.0f;
         if (hero->anim_playing) break;
         fprintf(stderr, "[crate] climbed: hero at (%.0f, %.0f, %.0f)\n", hero->pos[0], hero->pos[1], hero->pos[2]);

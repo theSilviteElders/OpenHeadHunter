@@ -177,6 +177,7 @@ int  searchlight_spawn(int mode, const float pos[3], float size, int fx_obj);
 void searchlight_set_target(int slot, int obj);
 
 /* Inspektion. */
+void searchlight_set_enabled(int slot, int on);   /* (1760) API[558] */
 int   searchlight_count(void);
 int   searchlight_alive(int slot);
 int   searchlight_mode(int slot);
@@ -322,12 +323,14 @@ float searchlight_aim_pitch(int slot);    /* +0x50 */
  *
  *     dir = ( sin(neig)*sin(gier), cos(neig), sin(neig)*cos(gier) )
  *
- * Das ist zwingend, WENN die Matrixkette dieselbe Konvention benutzt --
- * gelesen ist sie nicht. Deshalb steht die Richtung als eigene Funktion
+ * BERICHTIGT (1760): die Kette ist gelesen, sie dreht (0, -L, 0) -- die
+ * Strahlrichtung ist das NEGATIVE davon (Winkel: Zielobjekt -> Licht,
+ * Strahl: Licht -> Zielobjekt). Deshalb steht die Richtung als eigene Funktion
  * da und nicht fest im Test: wer sie besser kennt, reicht sie herein.
  */
 float searchlight_cone_cos(int slot);
 void  searchlight_aim_direction(int slot, float out[3]);
+void  searchlight_place_fx(int slot);           /* (1760) matrix of the FX cone */
 
 /* Der Strahlwurf hängt am Kollisionsbaum, also am Level -- deshalb
  * herausgereicht. Rückgabe: Abstand des ersten Treffers von `from`

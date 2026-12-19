@@ -1,4 +1,5 @@
 #include "ahf_archive.h"
+#include "vfs.h"
 #include "ahf_manager.h"
 #include "ahf_fileio.h"
 #include "game_state.h"
@@ -140,9 +141,28 @@ static ahf_archive_t *ahf_open_from_search_paths(const char *filename, char *fil
             test = fopen(filepath_out, "rb");
         }
     }
-    if (!test) return NULL;
+    if (!test) {
+        /* Installationsverzeichnis (1665): X.AHF ist dort archives/cdN/X.lst */
+        char stem[256];
+        snprintf(stem, sizeof(stem), "%s", basename_upper);
+        size_t sl = strlen(stem);
+        if (sl > 4 && strcasecmp(stem + sl - 4, ".AHF") == 0) stem[sl - 4] = '\0';
+        for (int s = 0; s < ahf_search_path_count(); s++) {
+            snprintf(filepath_out, filepath_out_sz, "%s%s.lst", ahf_search_path(s), stem);
+            FILE *t = fopen(filepath_out, "rb");
+            if (t) { fclose(t); return vfs_archive_open(filepath_out); }
+        }
+        return NULL;
+    }
     fclose(test);
     return ahf_open(filepath_out);
+}
+
+/* Archiv unabhaengig vom aktiven oeffnen (eigene Lebensdauer, ahf_close). */
+ahf_archive_t *game_ahf_open_file(const char *filename)
+{
+    char p[512];
+    return ahf_open_from_search_paths(filename, p, sizeof(p));
 }
 
 // Find a known supplement for this primary archive's base name (see
@@ -352,6 +372,21 @@ int game_ahf_entry_count(void)
 // Get entry path by index (index 0..count-1, or -1 for current)
 const char *game_ahf_entry_path(int index)
 {
+    /* (1620) "Aktueller Eintrag" muss dem Archiv des LETZTEN Treffers folgen,
+     * wie game_ahf_entry_size()/_data() es schon tun. Vorher gab -1 immer den
+     * (veralteten) Index des Hauptarchivs zurueck: ein Treffer im Zusatzarchiv
+     * meldete den Pfad des zuletzt im Hauptarchiv gefundenen Eintrags, und der
+     * Texturcache (Schluessel = dieser Pfad) gab dessen Textur heraus. In
+     * S36_FA trug so jeder Van die Schattentextur carshadow.
+     * HH_AHF_PATH_FIX=0 = alt. */
+    static int fix = -1;
+    if (fix < 0) { const char *e = getenv("HH_AHF_PATH_FIX"); fix = !(e && e[0] == '0'); }
+    if (index < 0 && fix && g_ahf_last_hit_supp == 2)
+        return (g_resident_hit >= 0 && g_resident_hit < g_resident_n) ? g_resident[g_resident_hit].path : NULL;
+    if (index < 0 && fix && g_ahf_last_hit_supp == 1) {
+        if (!g_ahf_supp || g_ahf_supp_entry_idx < 0 || g_ahf_supp_entry_idx >= g_ahf_supp->entry_count) return NULL;
+        return g_ahf_supp->entries[g_ahf_supp_entry_idx].path;
+    }
     if (!g_ahf) return NULL;
     if (index < 0) index = _DAT_8c189b20;
     if (index < 0 || index >= g_ahf->entry_count) return NULL;

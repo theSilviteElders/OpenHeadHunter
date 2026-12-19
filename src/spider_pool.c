@@ -1,6 +1,7 @@
 /* spider_pool.c -- siehe spider_pool.h fuer die Grundwahrheit. */
 
 #include "spider_pool.h"
+#include "game_mode.h"
 #include "hero_body.h"
 #include "dc_rng.h"   /* (1211) */
 #include "object.h"
@@ -41,6 +42,13 @@ static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
 static SpiderLosFn    g_los_fn;
 static SpiderKilledFn g_killed_fn;
+static int            g_in_selftest;     /* runs while the level loads, in mode 10 */
+static SpiderEventFn  g_event_fn;        /* (1783) */
+static SpiderHitFn    g_hit_fn;
+static float    g_steer;                 /* axis 8 - axis 7, right positive */
+static int      g_a_pressed;             /* held until the next logic tick */
+static float    g_eye[3], g_eye_yaw;
+static unsigned g_eye_serial;
 /* Die vier Klammern des .AAD, nach Namen aufgeloest (todo.md 510). */
 static int g_clip_move = -1, g_clip_elec = -1, g_clip_jump = -1, g_clip_act = -1;
 static int g_moving;                     /* _DAT_8c25c204 */
@@ -147,6 +155,25 @@ static void play_clip(int i, int clip)
     if (!o || !o->anim) return;
     obj_blend_to_clip(o, clip);
 }
+
+void spider_pool_set_event_fn(SpiderEventFn fn) { g_event_fn = fn; }
+void spider_pool_set_hit_fn(SpiderHitFn fn)     { g_hit_fn = fn; }
+
+void spider_pool_control(float steer, int a_pressed)
+{
+    g_steer = steer;
+    if (a_pressed) g_a_pressed = 1;
+}
+
+int spider_pool_eye(float eye[3], float *yaw, unsigned *serial)
+{
+    if (g_tracked < 0) return 0;
+    memcpy(eye, g_eye, sizeof g_eye);
+    *yaw = g_eye_yaw; *serial = g_eye_serial;
+    return 1;
+}
+
+static void spider_event(int i, int what, int on) { if (g_event_fn) g_event_fn(i, what, on); }
 
 void spider_pool_set_moving(int on) { g_moving = (on != 0); }
 int  spider_pool_moving(void)       { return g_moving; }
@@ -312,6 +339,8 @@ void spider_pool_engage(int coll_handle)
     g_slot[i].state = 10;                    /* +0x28 = 10 */
     g_slot[i].timer = 0;                     /* +0x24 = 0 */
     set_visible(g_slot[i].body, 0);          /* der KOERPER verschwindet */
+    g_a_pressed = 0; g_steer = 0.0f;         /* (1783) */
+    memcpy(g_eye, g_slot[i].pos, sizeof g_eye); g_eye_yaw = g_slot[i].facing; g_eye_serial++;
     g_moving = 0;                            /* _DAT_8c25c204 = 0 -- FUN_8c0b6876
                                               * loescht den Bahnschalter selbst */
     g_tracked = i;                           /* _DAT_8c25c1fc = i */
@@ -366,6 +395,7 @@ int spider_pool_spawn_wave(const float player_pos[3])
          * nimmt -- hier steht der zurueckgegebene Platz, weil er auch dann
          * stimmt, wenn die Bedingung einmal nicht gilt. */
         g_slot[slot].state = 9;
+        spider_event(slot, 0, 0);   /* (1783) FUN_8c0b630e, for every spawn */
         made++;
         do { k++; } while (k == nearest);
     }
@@ -493,11 +523,22 @@ static void chase(SpiderSlot *s, const float hero[3])
 static int descend(SpiderSlot *s)
 {
     float h;
-    if (!g_ground_fn || !g_ground_fn(s->pos[0], s->pos[2], &h))
+    if (!g_ground_fn || !g_ground_fn(s->pos[0], s->pos[1], s->pos[2], &h))
         return 9;                       /* ohne Boden kein Ziel: haengen bleiben */
     s->pos[1] -= SPIDER_DESCENT_PER_TICK;
     if (h >= s->pos[1]) { s->pos[1] = h; return 3; }
     return 9;
+}
+
+/* (1785) States 7, 9 and 11 skip the ground snap (0x8c0b6244) and the record
+ * is the body's matrix position, so the JUMP clip's height (2.7 -> 109 -> 2.7)
+ * is part of it: that is how the jump meets the Bank's door at mid height.
+ * HH_SPIDER_JUMP_FLAT=1 = alt. */
+static int jump_axes(void)
+{
+    static int flat = -1;
+    if (flat < 0) { const char *e = getenv("HH_SPIDER_JUMP_FLAT"); flat = e && e[0] == '1'; }
+    return flat ? (RM_X | RM_Z) : (RM_X | RM_Y | RM_Z);
 }
 
 /* Zustand 7, 0x8c0b5e20 -- der Sprung.  (1280) jetzt mit Bewegung:
@@ -534,7 +575,7 @@ static void leap(int i, const float hero[3])
     if (!b) return;
     b->pos[0] = s->pos[0]; b->pos[1] = s->pos[1]; b->pos[2] = s->pos[2];
     b->rot[1] = s->facing;
-    root_motion_step(b, &s->rm, 0, RM_X | RM_Z);
+    root_motion_step(b, &s->rm, 0, jump_axes());
     const GameObject *self = (s->coll >= 0 && s->coll < mgr->count) ? mgr->slots[s->coll] : NULL;
     float to[3] = { b->pos[0], b->pos[1], b->pos[2] }, res[3];
     walk_sweep_point(self, s->prev_pos, to, 15.0f, 0x400u, res);
@@ -549,10 +590,10 @@ static void attack(int i)
 {
     if (g_tracked >= 0 && g_tracked != i) {
         int t = g_tracked;
-        if (kill_slot(t) == 1 && g_killed_fn) g_killed_fn(t, 1);
+        if (kill_slot(t) == 1 && g_killed_fn) g_killed_fn(t, 1, 1);
     }
     int r = kill_slot(i);
-    if (r >= 0 && g_killed_fn) g_killed_fn(i, r == 1);
+    if (r >= 0 && g_killed_fn) g_killed_fn(i, r == 1, 1);
     g_attached = 1;                 /* _DAT_8c25c104 = 1 */
     fprintf(stderr, "[spider] Platz %d hat den Helden erreicht -- Zustand 5\n", i);
 }
@@ -566,7 +607,7 @@ static int pick_state(SpiderSlot *s, const float hero[3])
      * (`_DAT_8c0b5838`), nicht auf seine tatsaechliche Hoehe. */
     float target[3] = { hero[0], hero[1], hero[2] };
     float gy;
-    if (g_ground_fn && g_ground_fn(hero[0], hero[2], &gy))
+    if (g_ground_fn && g_ground_fn(hero[0], hero[1], hero[2], &gy))
         target[1] = gy + SPIDER_GROUND_OFFSET;
     if (!g_los_fn || g_los_fn(s->pos, target))
         want = 4;                       /* nichts im Weg -> gesichtet */
@@ -599,10 +640,66 @@ static int pick_state(SpiderSlot *s, const float hero[3])
     return want;
 }
 
+/* (1783) FUN_8c0b65d0, 0x8c0b668e..0x8c0b680e: the pad half, for the tracked
+ * spider in state 10. */
+static void control_tick(void)
+{
+    int a = g_a_pressed;
+    g_a_pressed = 0;
+    if (g_tracked < 0 || g_slot[g_tracked].state != 10) return;
+    SpiderSlot *s = &g_slot[g_tracked];
+    s->facing += g_steer * (g_moving ? 0.035f : 0.14f);        /* 0x8c0b6764 / 0x8c0b6768 */
+    if (a && g_moving) {
+        s->state = 11;
+        set_visible(s->body, 1);
+        play_clip(g_tracked, g_clip_jump);
+        root_motion_reset(&s->rm);
+        fprintf(stderr, "[spider] Platz %d springt bei (%.0f, %.0f, %.0f)\n", g_tracked, s->pos[0], s->pos[1], s->pos[2]);
+    } else if (a) {
+        g_moving = 1;
+        fprintf(stderr, "[spider] Platz %d laeuft los\n", g_tracked);
+    }
+    memcpy(g_eye, s->pos, sizeof g_eye);                        /* -> camera +0x148, +0x154 */
+    g_eye_yaw = s->facing;
+    g_eye_serial++;
+}
+
+/* (1783) State 11, 0x8c0b6124: the JUMP clip carries it (the record is read
+ * back from the body at 0x8c0b57a8), and the straight line from the last
+ * position is tested with mask 0x400. An object ends it with mask 5, a wall
+ * with mask 1. Returns 1 when it is gone. */
+static int fly(int i)
+{
+    SpiderSlot *s = &g_slot[i];
+    ObjectManager *mgr = objman_get_global();
+    GameObject *b = (mgr && s->body >= 0 && s->body < mgr->count) ? mgr->slots[s->body] : NULL;
+    if (b) {
+        b->pos[0] = s->pos[0]; b->pos[1] = s->pos[1]; b->pos[2] = s->pos[2];
+        b->rot[1] = s->facing;
+        root_motion_step(b, &s->rm, 0, jump_axes());
+        memcpy(s->pos, b->pos, sizeof s->pos);
+    }
+    int hit = g_hit_fn ? g_hit_fn(s->prev_pos, s->pos) : 0;
+    if (!hit) return 0;
+    fprintf(stderr, "[spider] Platz %d: Sprung trifft %s bei (%.0f, %.0f, %.0f)\n", i, hit == 5 ? "ein Objekt" : "die Welt",
+            s->pos[0], s->pos[1], s->pos[2]);
+    kill_slot(i);
+    g_tracked = -1;
+    if (g_killed_fn) g_killed_fn(i, 1, hit);
+    return 1;
+}
+
 /* FUN_8c0b65d0s Zaehlerhaelfte. */
 int spider_pool_tick(const float player_pos[3])
 {
     if (spider_pool_count() == 0) return 0;      /* kein Vorrat */
+    /* (1786) 0x8c0b65e8: DAT_8c151bf8 == 0 (API[540](0)) ends the whole tick,
+     * the wave timer with it. The port went on sending waves after the Bank's
+     * door was open. HH_SPIDER_ENABLE_OLD=1 = alt. */
+    static int en_old = -1;
+    if (en_old < 0) { const char *e = getenv("HH_SPIDER_ENABLE_OLD"); en_old = e && e[0] == '1'; }
+    if (!g_enabled && !en_old && !g_in_selftest) return 0;
+    control_tick();                              /* (1783) */
 
     /* FUN_8c0b5738: erst die Hoehe an den Boden heften, dann den Satz ins
      * Objekt schreiben -- beides je Bild. Die Reihenfolge zaehlt, weil der
@@ -611,6 +708,7 @@ int spider_pool_tick(const float player_pos[3])
      * von push_position() im naechsten Bild wieder ueberschrieben. */
     for (int i = 0; i < SPIDER_SLOTS; i++) {
         if (!g_slot[i].alive) continue;
+        if (game_mode_get() == 10 && !g_in_selftest) continue;   /* (1783) 0x8c0b574c: a message box stops them */
 
         /* FUN_8c0b5738 sichert +0x04 nach +0x10, bevor irgendein Zustand
          * laeuft -- der Streifzug misst daran seinen Anlauf. */
@@ -621,6 +719,18 @@ int spider_pool_tick(const float player_pos[3])
         /* Erst waehlen, dann handeln, dann zurueckschreiben -- genau die
          * Reihenfolge von FUN_8c0b5738. */
         int want = pick_state(&g_slot[i], player_pos);
+
+        {   /* (1783) the script's sounds, 0x8c0b57be..0x8c0b599a: event 0x1e
+             * with 3 = chase, 4 = steered, 5 = patrol, 6 = jump */
+            int st = g_slot[i].state;
+            if (st != 4) spider_event(i, 3, 0);
+            if (st != 10 && st != 11) spider_event(i, 4, 0);
+            else spider_event(i, 5, 0);
+            if (st == 7 || st == 11) spider_event(i, 6, 1);
+            if (st == 4)  spider_event(i, 3, 1);
+            if (st == 10) spider_event(i, 4, 1);
+            if (want == 3) spider_event(i, 5, 1);
+        }
 
         /* Jeder Block beginnt mit `if (zustand != N) { anim zurueck;
          * Klammer spielen }` -- hier einmal zentral, weil die Bedingung in
@@ -659,14 +769,15 @@ int spider_pool_tick(const float player_pos[3])
                                 i, res[0], res[1], res[2]);
                         int r = kill_slot(i);
                         g_tracked = -1;
-                        if (g_killed_fn) g_killed_fn(i, 1);
+                        if (g_killed_fn) g_killed_fn(i, 1, 1);
                         (void)r;
                         continue;
                     }
                 }
             }
             break;
-        default: break;     /* 1 und 6 sind gelesen und LEER; 2, 8 und 11
+        case 11: if (fly(i)) continue; break;   /* (1783) */
+        default: break;     /* 1 und 6 sind gelesen und LEER; 2 und 8
                              * sind toter Code (kein Schreiber setzt sie) */
         }
 
@@ -674,7 +785,7 @@ int spider_pool_tick(const float player_pos[3])
          * diese Ausnahme wuerde sie den Abstieg sofort wieder aufheben. */
         if (want != 7 && want != 11 && want != 9) {
             float y;
-            if (g_ground_fn && g_ground_fn(g_slot[i].pos[0], g_slot[i].pos[2], &y))
+            if (g_ground_fn && g_ground_fn(g_slot[i].pos[0], g_slot[i].pos[1], g_slot[i].pos[2], &y))
                 g_slot[i].pos[1] = y + SPIDER_GROUND_OFFSET;
         }
         push_position(i);
@@ -726,8 +837,7 @@ void spider_pool_reset_one(int coll_handle)
      * setzt, schickt die Spinne in Zustand 6, und dessen Eintritt spielt
      * ELECTRIFIED. Nachgebaut wird trotzdem beides -- so steht es im ROM. */
     play_clip(i, g_clip_move);
-    fprintf(stderr, "[spider] Platz %d zurueckgesetzt, Timer %d Ticks\n",
-            i, g_slot[i].timer);
+    fprintf(stderr, "[spider] Platz %d zurueckgesetzt, Timer %d Ticks, bei (%.0f, %.0f, %.0f)\n", i, g_slot[i].timer, g_slot[i].pos[0], g_slot[i].pos[1], g_slot[i].pos[2]);
 }
 
 /* API[542] / FUN_8c0b69a4 */
@@ -825,10 +935,19 @@ static int los_clear  (const float a[3], const float b[3]) { (void)a; (void)b; r
 
 /* Merkzettel fuer den Toetungsrueckruf im Test. */
 static int t_killed_n, t_killed_slot, t_killed_tracked;
-static void killed_probe(int slot, int was_tracked)
+static void killed_probe(int slot, int was_tracked, int reason)
 { t_killed_n++; t_killed_slot = slot; t_killed_tracked = was_tracked; }
 
+static void selftest_run(void);
 void spider_pool_selftest(void)
+{
+    SpiderEventFn ev = g_event_fn;
+    g_in_selftest = 1; g_event_fn = NULL;
+    selftest_run();
+    g_in_selftest = 0; g_event_fn = ev;
+}
+
+static void selftest_run(void)
 {
     const char *env = getenv("HH_SPIDER_TEST");
     if (!env || !*env || env[0] == '0') return;
@@ -1013,7 +1132,7 @@ void spider_pool_selftest(void)
     g_slot[0].state = 3;      /* die Welle setzt 9, und 9 heftet nicht an */
     float y_spawn = g_slot[0].pos[1];
     float ground = 0.0f;
-    int have = g_ground_fn && g_ground_fn(g_slot[0].pos[0], g_slot[0].pos[2], &ground);
+    int have = g_ground_fn && g_ground_fn(g_slot[0].pos[0], g_slot[0].pos[1], g_slot[0].pos[2], &ground);
     g_active = 0; g_tracked = -1;
     spider_pool_tick(near0);
     float y_after = g_slot[0].pos[1];
@@ -1249,7 +1368,7 @@ void spider_pool_selftest(void)
     SpiderGroundFn probe_ground = NULL;
     (void)probe_ground;
     /* eigene Bodenattrappe: konstant 100.0 */
-    extern int spider_test_ground(float x, float z, float *out_y);
+    extern int spider_test_ground(float x, float y, float z, float *out_y);
     g_ground_fn = spider_test_ground;
 
     /* Der letzte Arm von 19 endet in Zustand 5, und der TOETET seit (509).
@@ -1415,7 +1534,7 @@ void spider_pool_selftest(void)
         fprintf(stderr, "[spider-test] Klammerwechsel: Zustand 3 -> %d '%s', 6 -> %d '%s', "
                         "7 -> %d '%s', 5 -> %d '%s'  %s\n",
                 seen[0], nm[0], seen[1], nm[1], seen[2], nm[2], seen[3], nm[3],
-                (strcasecmp(nm[0], "MOVE") == 0 &&
+                (strncasecmp(nm[0], "MOVE", 4) == 0 && seen[0] == 0 &&   /* (1232) at 50 Hz the second block, "MOVE_1", sits at 0 */
                  strcasecmp(nm[1], "ELECTRIFIED") == 0 &&
                  strcasecmp(nm[2], "JUMP") == 0 &&
                  strcasecmp(nm[3], "JUMP") == 0)
@@ -1463,5 +1582,5 @@ void spider_pool_selftest(void)
 
 /* Bodenattrappe fuer den Abstiegstest: konstant 100.0. Absichtlich keine
  * `static`, damit die Deklaration im Test daneben stehen darf. */
-int spider_test_ground(float x, float z, float *out_y)
+int spider_test_ground(float x, float y, float z, float *out_y)
 { (void)x; (void)z; *out_y = 100.0f; return 1; }

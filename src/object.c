@@ -1,4 +1,7 @@
+#include "deck_boss.h"
 #include "object.h"
+#include "acm_play.h"
+#include "enemy_freeze.h"   /* (1553) */
 #include "hero_fall.h"
 #include "hero_body.h"
 #include "hero_action.h"
@@ -264,6 +267,7 @@ void obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx)
     if (clip_idx >= obj->anim->clip_count) clip_idx = 0;
     obj->anim_clip = clip_idx;
     obj->anim_time = 0;
+    obj->anim_rate = 0.0f;                          /* (1700) */
     obj->anim_playing = 1;
     obj->anim_reverse = 0;
 }
@@ -320,6 +324,7 @@ void obj_blend_to_clip(GameObject *obj, int clip_idx)
     obj->blend_dur       = 0.0f;                    /* (1115) callers set it after */
     obj->anim_clip   = clip_idx;
     obj->anim_time   = 0.0f;
+    obj->anim_rate   = 0.0f;                        /* (1700) */
     obj->anim_playing = 1;
     obj->anim_reverse = 0;
 }
@@ -354,6 +359,7 @@ int obj_update_anim(GameObject *obj, float dt)
         if (fb_old < 0) { const char *e = getenv("HH_FROZEN_BLEND_OLD"); fb_old = (e && e[0] == '1'); }
         if (fb_old) blend_dt = dt;
     }
+    if (obj->anim_rate > 0.0f) dt *= obj->anim_rate;   /* (1700) */
     float prev_anim_time = obj->anim_time;
     obj->anim_time += dt;
     float frame_float = obj->anim_time * clip->fps;
@@ -488,10 +494,13 @@ int obj_update_anim(GameObject *obj, float dt)
                 static int hon = -1;
                 if (hon < 0) { const char *he = getenv("HH_ROOT_HGT"); hon = !(he && he[0] == '0'); }
                 float h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
+                h -= crate_push_clip_rise(obj, obj->anim_clip);                  /* (1698) */
+                h = asb_enemy_gait_hip(obj, h);                                  /* (1700) */
                 if (blending && old_clip && old_clip->height_track && old_clip->frame_count > 0) {
                     int of = (int)(obj->blend_prev_time * (float)(old_clip->fps > 0 ? old_clip->fps : 30));
                     of %= old_clip->frame_count; if (of < 0) of += old_clip->frame_count;
-                    h = old_clip->height_track[of] + obj->blend_alpha * (h - old_clip->height_track[of]);
+                    float oh = old_clip->height_track[of] - crate_push_clip_rise(obj, obj->blend_prev_clip);
+                    h = oh + obj->blend_alpha * (h - oh);
                 }
                 /* (1200) Cutscene clips carry HGT_ as an ABSOLUTE world height:
                  * CUTY_JACK_1 (Angelas_CutY) has 640.5 = villa floor 542 + hip
@@ -502,6 +511,12 @@ int obj_update_anim(GameObject *obj, float dt)
                  * taken as the hip's world height.  HH_HGT_ABS=0 = alt. */
                 static int habs = -1;
                 if (habs < 0) { const char *ha = getenv("HH_HGT_ABS"); habs = !(ha && ha[0] == '0'); }
+                float hip_b;
+                if (acm_actor_hip_base(obj, &hip_b)) {     /* (1697) a figure posed by the running scene */
+                    h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
+                    if (hon) model->nodes[ni].local_matrix[7] = h + hip_b - obj->pos[1];
+                    continue;
+                }
                 if (habs && (h > 250.0f || h < 0.0f)) h -= obj->pos[1];
                 if (hon && h > 10.0f) model->nodes[ni].local_matrix[7] = h;
             }
@@ -552,6 +567,102 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[3]  = a[3]*b[0] + a[7]*b[4] + a[11]*b[8]  + b[3];
     out[7]  = a[3]*b[1] + a[7]*b[5] + a[11]*b[9]  + b[7];
     out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
+}
+
+/* (1641) Menuevorschau (FUN_8c087354, Pausenmenue STAT): die Pose des
+ * laufenden Clips zur Zeit t, im MODELLraum (Wurzel = Einheit), in
+ * nodes[].world_matrix und bone_table.  Der Aufrufer sichert und setzt
+ * diese beiden zurueck; die Animationsfelder setzt die Funktion selbst
+ * zurueck.  t wird auf die Cliplaenge umgebrochen.  1 = gelungen. */
+int obj_pose_model_space(GameObject *obj, float t)
+{
+    if (!obj || !obj->anim || !obj->aob_model || obj->aob_model->node_count == 0) return 0;
+    if (obj->anim_clip < 0 || obj->anim_clip >= obj->anim->clip_count) return 0;
+    const AoaClip *clip = &obj->anim->clips[obj->anim_clip];
+    if (clip->fps <= 0 || clip->frame_count <= 1) return 0;
+    float len = (float)(clip->frame_count - 1) / (float)clip->fps;
+    if (len <= 0.0f) return 0;
+    t = fmodf(t, len); if (t < 0.0f) t += len;
+    float sv_t = obj->anim_time, sv_ba = obj->blend_alpha;
+    int sv_play = obj->anim_playing; uint8_t sv_fr = obj->anim_frozen;
+    obj->anim_time = t; obj->blend_alpha = 1.0f; obj->anim_playing = 1; obj->anim_frozen = 0;
+    int ok = obj_update_anim(obj, 0.0f);
+    obj->anim_time = sv_t; obj->blend_alpha = sv_ba; obj->anim_playing = sv_play; obj->anim_frozen = sv_fr;
+    if (!ok) return 0;
+    AOBModel *model = obj->aob_model;
+    for (int ni = 0; ni < model->node_count; ni++) {
+        AOBNode *n = &model->nodes[ni];
+        if (n->parent < 0 || n->parent >= model->node_count) memcpy(n->world_matrix, n->local_matrix, sizeof n->world_matrix);
+        else mul_3x4(n->world_matrix, n->local_matrix, model->nodes[n->parent].world_matrix);
+    }
+    aob_bone_table_sync(model);
+    return 1;
+}
+
+/* (1622) Der Fahrer folgt dem SITZKNOTEN des Motorrads (Knochenplatz 1),
+ * wie der DC dessen Matrix in die Fahrermatrix kopiert (0x8c0f892a..
+ * 0x8c0f8a30, siehe (1421)).  Vorher hing Jack starr am Objektursprung: Der
+ * Sitz bewegt sich aber mit Federung und Schraeglage (lokale Sitzhoehe 81 ->
+ * 65 bei Rolle 0,41, 110 im Wheelie), Jack schwebte in Rechts- und hing in
+ * Linkskurven seitlich herunter.  `root` kommt mit dem bisherigen Ergebnis
+ * (Objektmatrix + Sitzversatz) herein; C = root0 * inv(sitz0) wird beim
+ * ersten Aufruf festgehalten (Motorrad in Ruhe), danach root = C * sitz.
+ * VORGABE AUS (kein sichtbarer Gewinn gemessen); HH_BIKE_SEAT_FOLLOW=1 = an. */
+static void inv_3x4(float o[12], const float m[12])
+{
+    o[0] = m[0]; o[1] = m[4]; o[2] = m[8];
+    o[4] = m[1]; o[5] = m[5]; o[6] = m[9];
+    o[8] = m[2]; o[9] = m[6]; o[10] = m[10];
+    o[3]  = -(m[3] * m[0] + m[7] * m[1] + m[11] * m[2]);
+    o[7]  = -(m[3] * m[4] + m[7] * m[5] + m[11] * m[6]);
+    o[11] = -(m[3] * m[8] + m[7] * m[9] + m[11] * m[10]);
+}
+static void rider_follow_seat(const GameObject *rider, float root[12])
+{
+    static int on = -1; static int have = 0; static float C[12]; static const GameObject *cb = NULL;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SEAT_FOLLOW"); on = (e && e[0] == '1'); }
+    if (!on) return;
+    const GameObject *bike = bike_ridden_by(rider);
+    if (!bike || !bike->aob_model) return;
+    const AOBModel *bm = bike->aob_model;
+    int sn = bm->slot_to_node[1];
+    if (sn < 0 || sn >= bm->node_count) return;
+    /* Sitz = Knotenkette (lokal, aktuelle Pose) x AKTUELLE Motorradmatrix --
+     * die world_matrix der Knoten stammt aus dem vorigen Bild (das Motorrad
+     * wird nach dem Fahrer posiert) und liess Jack um einen Bildweg hinterher
+     * haengen. */
+    float B[12], seatbuf[12], chain[12], tmp[12];
+    {   /* dieselbe Wurzelformel wie der Skinned-Weg in obj_update (rot -> root) */
+        float sa = sinf(bike->rot[0]), ca = cosf(bike->rot[0]);
+        float sb = sinf(bike->rot[1]), cb = cosf(bike->rot[1]);
+        float sc = sinf(bike->rot[2]), cc = cosf(bike->rot[2]);
+        float sk = bike->scale != 0.0f ? bike->scale : 1.0f;
+        B[0] = (cb*cc) * sk;            B[1] = (cb*sc) * sk;            B[2] = (-sb) * sk;     B[3] = bike->pos[0];
+        B[4] = (sa*sb*cc - ca*sc) * sk; B[5] = (sa*sb*sc + ca*cc) * sk; B[6] = (sa*cb) * sk;   B[7] = bike->pos[1];
+        B[8] = (ca*sb*cc + sa*sc) * sk; B[9] = (ca*sb*sc - sa*cc) * sk; B[10] = (ca*cb) * sk;  B[11] = bike->pos[2];
+    }
+    memcpy(chain, bm->nodes[sn].local_matrix, sizeof chain);
+    for (int ni = bm->nodes[sn].parent, g = 0; ni >= 0 && ni < bm->node_count && g < 32; ni = bm->nodes[ni].parent, g++) {
+        mul_3x4(tmp, chain, bm->nodes[ni].local_matrix); memcpy(chain, tmp, sizeof chain);
+    }
+    mul_3x4(seatbuf, chain, B);
+    const float *seat = seatbuf;
+    {   /* Sitz muss am Motorrad liegen (sonst stammt die Pose noch vom Ursprung) */
+        float dx = seat[3] - bike->pos[0], dy = seat[7] - bike->pos[1], dz = seat[11] - bike->pos[2];
+        if (dx * dx + dy * dy + dz * dz > 300.0f * 300.0f) return;
+    }
+    if (!have || cb != bike) {
+        float dx = root[3] - bike->pos[0], dz = root[11] - bike->pos[2];
+        if (dx * dx + dz * dz > 300.0f * 300.0f) return;
+        if (fabsf(bike->rot[0]) > 0.01f || fabsf(bike->rot[2]) > 0.01f) return;   /* in Ruhe festhalten */
+        {   static int wait = 0; if (++wait < 60) return; }   /* erst nach der ersten Animationspose */
+        float is[12]; inv_3x4(is, seat);
+        mul_3x4(C, root, is);
+        have = 1; cb = bike;
+        fprintf(stderr, "[bike] (1622) Fahrer folgt dem Sitzknoten: C t (%.1f %.1f %.1f)\n", C[3], C[7], C[11]);
+        return;
+    }
+    mul_3x4(root, C, seat);
 }
 
 /* (1312) The bike's wheels and handlebar, the rider tick 0x8c0f7ee8..
@@ -728,6 +839,29 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 root[9]  = (ca*sb*sc - sa*cc) * s;
                 root[10] = (ca*cb)            * s;
                 root[11] = obj->pos[2];
+                {   /* (1623) Motorrad und Fahrer: Rollen um die EIGENE Laengsachse.
+                     * Die Formel oben ist v x Rx x Ry x Rz -- die Rolle wirkt
+                     * zuletzt, um die WELT-z-Achse.  Nur bei Kurs ~0 ist das eine
+                     * Schraeglage; Richtung -z kippte das Motorrad aus der Kurve
+                     * heraus, entlang +-x wurde die Rolle zum NICKEN (Unterseite
+                     * sichtbar).  Daher das Hin und Her von (1424)/(1436): die
+                     * Tests liefen in verschiedenen Fahrtrichtungen.  Hier
+                     * v x Rz x Rx x Ry (Rollen, Nicken, Gieren).
+                     * HH_BIKE_ROLL_LOCAL=0 = alt. */
+                    static int rl = -1;
+                    if (rl < 0) { const char *e = getenv("HH_BIKE_ROLL_LOCAL"); rl = !(e && e[0] == '0'); }
+                    if (rl && obj->rot[2] != 0.0f && (bike_ridden_by(obj) || bike_is_vehicle(obj))) {
+                        const float Z[3][3] = { { cc, sc, 0 }, { -sc, cc, 0 }, { 0, 0, 1 } };
+                        const float X[3][3] = { { 1, 0, 0 }, { 0, ca, sa }, { 0, -sa, ca } };
+                        const float Y[3][3] = { { cb, 0, -sb }, { 0, 1, 0 }, { sb, 0, cb } };
+                        float ZX[3][3], M[3][3];
+                        for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) {
+                            ZX[r][c2] = Z[r][0] * X[0][c2] + Z[r][1] * X[1][c2] + Z[r][2] * X[2][c2]; }
+                        for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) {
+                            M[r][c2] = ZX[r][0] * Y[0][c2] + ZX[r][1] * Y[1][c2] + ZX[r][2] * Y[2][c2]; }
+                        for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) root[r * 4 + c2] = M[r][c2] * s;
+                    }
+                }
                 {   /* (1421) der Fahrer sitzt auf dem SITZKNOTEN des Motorrads
                      * (BikeJack Knoten 1, lokal (-0.4, 89.8, -40.3)); der DC
                      * kopiert dessen Matrix in die Fahrermatrix (0x8c0f892a..
@@ -738,6 +872,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
                         root[3]  += so[0] * root[0] + so[1] * root[4] + so[2] * root[8];
                         root[7]  += so[0] * root[1] + so[1] * root[5] + so[2] * root[9];
                         root[11] += so[0] * root[2] + so[1] * root[6] + so[2] * root[10];
+                        rider_follow_seat(obj, root);
                     }
                 }
                 {   /* (1327) a DYNO object's file angles: transposed, as the
@@ -814,6 +949,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 continue;
             }
         }
+        if (deck_boss_owns(i)) continue;        /* (1747) he sits on the gun */
         if (spider_pool_owns(i)) continue;      /* the pool moves its spiders itself */
         if (i == player_slot && crate_push_climbing()) continue;   /* (696) the climb clip carries him */
         if (i == player_slot && hero_action_no_collision()) continue;   /* (1042) Held+0x1e3 = 0: door/ladder */
@@ -826,8 +962,28 @@ void objman_update_all(ObjectManager *mgr, float dt)
             ;                                           /* (1297) bike_tick swept the vehicle body */
         else if (i == player_slot && hero_walk_sweep_on())
             hero_walk_sweep(obj);                       /* (1273) FUN_8c044e1c, the ROM's swept body */
-        else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on())
-            enemy_walk_sweep(obj);                      /* (1274) FUN_8c044f08, mask 0x200 */
+        else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on()) {
+            /* (1553) FUN_8c044f08 runs inside the enemy tick FUN_8c058dce, which
+             * skips a record its cutscene holds (810, record +0 = 0): the
+             * scene's root motion moves him unswept, and FUN_8c058cfc puts him
+             * where the scene left him (ai+0x58 included).  The port swept
+             * every frame and undid the motion -- Greywolf stayed at CUT12's
+             * first frame against a wall.  HH_SCENE_SWEEP_OLD=1 = alt. */
+            static int sso = -1;
+            if (sso < 0) { const char *e = getenv("HH_SCENE_SWEEP_OLD"); sso = (e && e[0] == '1'); }
+            /* (1554) FUN_8c044f08 sits in the enemy TICK (30/s, 25/s at 50 Hz),
+             * so it sweeps a whole tick's step from ai+0x58 at once; the
+             * port swept every drawn frame, half steps at 60 Hz.  From a
+             * contact (the start touches) only a step that ENDS clear is
+             * taken (0x8c0443a0) -- 35 from a wall, 2.3 never is, 4.6/5.5
+             * may be.  Between ticks the step waits (phys_last_safe_* stays).
+             * HH_ENEMY_SWEEP_FRAME=1 = alt (every frame). */
+            static int swf = -1;
+            if (swf < 0) { const char *e = getenv("HH_ENEMY_SWEEP_FRAME"); swf = (e && e[0] == '1'); }
+            if (!sso && enemy_scene_held(i)) obj->phys_last_safe_valid = 0;
+            else if (swf || asb_enemy_tick_this_frame())
+                enemy_walk_sweep(obj);                  /* (1274) FUN_8c044f08, mask 0x200 */
+        }
         else {
             objman_horizontal_collision_object(obj);
             if (i == player_slot) hero_body_resolve(obj);   /* (714)/(1039) the 40-unit body sphere */
@@ -1095,6 +1251,16 @@ static void objman_horizontal_collision_object(GameObject *obj)
  * enemy visibly tracks the player as he moves, not a one-shot snap. */
 static void objman_check_los_to_player(void)
 {
+    /* (1739) OFF.  This was the port's own stand-in for enemies; since (654)
+     * they have the ROM's perception, and what was left to it were the
+     * animated PROPS: every one that "saw" Jack turned to face him and fell
+     * back to clip 0 when it lost him.  Nothing in the ROM does that.  The
+     * container carriers of SXX_LAB_ELEVATOR drove their 100 s loop turned
+     * by 178 degrees and missed all five laser gates.  HH_PROP_LOOK_OLD=1 = alt. */
+    static int look_old = -1;
+    if (look_old < 0) { const char *e = getenv("HH_PROP_LOOK_OLD"); look_old = (e && e[0] == '1'); }
+    if (!look_old) return;
+
     int player_slot = asb_get_player_slot();
     if (player_slot < 0) return;
     ObjectManager *mgr = objman_get_global();
@@ -1258,6 +1424,22 @@ static void obj_render_opaque_skinned(GameObject *obj)
                 float det = m[0] * (m[5] * m[10] - m[6] * m[9])
                           - m[1] * (m[4] * m[10] - m[6] * m[8])
                           + m[2] * (m[4] * m[9]  - m[5] * m[8]);
+                /* (1625) a mirror inside the FILE's node chain (BikeJack's Pipe
+                 * and Windshield, nodes 19/20, det -1) is baked into the strip
+                 * winding by the exporter: flipping for it showed the pipe's
+                 * INSIDE.  Only the object's own hand counts -- det(world) /
+                 * det(node chain).  HH_CULL_NODE_MIRROR=1 = old (whole det). */
+                static int nm = -1;
+                if (nm < 0) { const char *e = getenv("HH_CULL_NODE_MIRROR"); nm = (e && e[0] == '1'); }
+                if (!nm && bni >= 0 && bni < model->node_count) {
+                    float chain = 1.0f; int guard = 0;
+                    for (int q = bni; q >= 0 && q < model->node_count && guard++ < 64; q = model->nodes[q].parent) {
+                        const float *l = model->nodes[q].local_matrix;
+                        float dl = l[0] * (l[5] * l[10] - l[6] * l[9]) - l[1] * (l[4] * l[10] - l[6] * l[8]) + l[2] * (l[4] * l[9] - l[5] * l[8]);
+                        if (dl < 0.0f) chain = -chain;
+                    }
+                    det *= chain;
+                }
                 kmySetStripCull(skin_cull >= 0 ? skin_cull : (det < 0.0f ? 1 : 2));
             }
             kmStartStrip(NULL, header);
@@ -1366,6 +1548,7 @@ static void obj_render_opaque_skinned(GameObject *obj)
      * 3x4 row-major identity the loop starts from. */
     aob_render_env_pass(model, identity, 1);
     kmySetStripCull(0);
+    kmyResetStripCullAll();   /* (1652) */
     kmySetStripNoFog(0);   /* (1220) */
 }
 
@@ -1455,6 +1638,15 @@ static void obj_render_inner(GameObject *obj)
         mat[1]  = r[4];  mat[5]  = r[5];  mat[9]  = r[6];  mat[13] = r[7];
         mat[2]  = r[8];  mat[6]  = r[9];  mat[10] = r[10]; mat[14] = r[11];
         mat[15] = 1.0f;
+        /* (1626) placed props (INMA/INOB MATR): a MIRRORED placement keeps
+         * the strips' own winding -- the parked Audis of S36_FA (det -9..-11,
+         * template and instances alike) showed their inside (far wheels,
+         * bumper backs) under the (708) mirror rule; mode 2 = the car of the
+         * Flycast frame.  HH_WM_CULL_MIRROR=1 = old. */
+        extern int g_aob_cull_ignore_mirror;
+        static int wm_old = -1;
+        if (wm_old < 0) { const char *e = getenv("HH_WM_CULL_MIRROR"); wm_old = (e && e[0] == '1'); }
+        if (!wm_old) g_aob_cull_ignore_mirror = 1;
         switch (obj->draw_type) {
         case OBJ_DRAW_OPAQUE:
         case OBJ_DRAW_PUNCHTHROUGH:
@@ -1464,6 +1656,7 @@ static void obj_render_inner(GameObject *obj)
         default:
             break;
         }
+        g_aob_cull_ignore_mirror = 0;
         return;
     }
 
@@ -1478,6 +1671,7 @@ static void obj_render_inner(GameObject *obj)
            Set local X/Y/Z to right/up/back respectively. */
         float mv[16];
         glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        { const char *bt = getenv("HH_BB_TRACE"); static int n; if (bt && strstr(obj->name, bt) && n++ < 3) fprintf(stderr, "[bb] '%s' mv %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f | t %.0f %.0f %.0f\n", obj->name, mv[0], mv[4], mv[8], mv[1], mv[5], mv[9], mv[2], mv[6], mv[10], mv[12], mv[13], mv[14]); }
         mat[0]  = mv[0]*s;  mat[1]  = mv[4]*s;  mat[2]  = mv[8]*s;
         mat[4]  = mv[1]*s;  mat[5]  = mv[5]*s;  mat[6]  = mv[9]*s;
         mat[8]  = mv[2]*s;  mat[9]  = mv[6]*s;  mat[10] = mv[10]*s;
@@ -1523,6 +1717,25 @@ static void obj_render_inner(GameObject *obj)
         mat[15] = 1.0f;
     }
 
+    { const char *bt = getenv("HH_BB_TRACE"); static int n2;
+      if (bt && (obj->flags & OBJ_FLAG_BILLBOARD) && strstr(obj->name, bt) && obj->aob_model && n2++ < 2)
+          for (int v = 0; v < obj->aob_model->vertex_count && v < 4; v++) {
+              const float *q = &obj->aob_model->vertices[v].x;
+              fprintf(stderr, "[bb]   Ecke %d lokal (%.0f %.0f %.0f) -> Welt (%.0f %.0f %.0f), Typ %d\n", v, q[0], q[1], q[2],
+                      mat[0]*q[0] + mat[4]*q[1] + mat[8]*q[2] + mat[12], mat[1]*q[0] + mat[5]*q[1] + mat[9]*q[2] + mat[13],
+                      mat[2]*q[0] + mat[6]*q[1] + mat[10]*q[2] + mat[14], (int)obj->draw_type);
+          } }
+    /* (1618) A 2DOB is drawn by the ROM's screen-space branch of
+     * FUN_8c0c3fa4 (satz+1 == 1, 0x8c0c4000..: centre projected with F =
+     * *0x8c23fcb0, quad laid out around it in the view plane), not through
+     * the winding rule (708) -- under the camera-basis matrix every quad
+     * showed the cull side (the mirror fix and the det rule cancel), so
+     * sign poles and lamp masts vanished.  Billboards are drawn unculled.
+     * HH_BB_CULL_OLD=1 = the old way. */
+    static int bb_old = -1;
+    if (bb_old < 0) { const char *e = getenv("HH_BB_CULL_OLD"); bb_old = (e && e[0] == '1'); }
+    extern int g_aob_billboard_nocull;
+    if ((obj->flags & OBJ_FLAG_BILLBOARD) && !bb_old) g_aob_billboard_nocull = 1;
     switch (obj->draw_type) {
     case OBJ_DRAW_OPAQUE:
     case OBJ_DRAW_PUNCHTHROUGH:
@@ -1535,6 +1748,7 @@ static void obj_render_inner(GameObject *obj)
     default:
         break;
     }
+    g_aob_billboard_nocull = 0;
 }
 
 /* (558) Sichtbarkeitspruefung ueber die Bounding-Sphere, die `asw_loader.c`
@@ -1546,6 +1760,24 @@ static int obj_visible(const GameObject *obj)
     if (obj->bounds[3] <= 0.0f) return 1;
     return camera_sphere_visible(obj->bounds, obj->bounds[3]);
 }
+
+/* (1722) FUN_8c0c3c54 0x8c0c3f..: the running clip's ALLI row (aoa_loader.h)
+ * over the object's opacities.  HH_ALLI_OLD=1 = alt (the channel unread). */
+static void obj_alli_begin(const GameObject *obj)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ALLI_OLD"); old = (v && v[0] == '1'); }
+    g_aob_alli = NULL;
+    if (old || !obj->anim || obj->anim_clip < 0 || obj->anim_clip >= obj->anim->clip_count) return;
+    const AoaClip *c = &obj->anim->clips[obj->anim_clip];
+    if (!c->alli || c->frame_count <= 0) return;
+    int f = (int)(obj->anim_time * (float)c->fps);
+    if (f < 0) f = 0;
+    if (f >= c->frame_count) f = c->frame_count - 1;
+    g_aob_alli = c->alli + (size_t)f * (size_t)c->bone_count;
+    g_aob_alli_n = c->bone_count;
+}
+
 
 void objman_render_all(const ObjectManager *mgr)
 {
@@ -1578,6 +1810,8 @@ void objman_render_all(const ObjectManager *mgr)
         if (!obj_visible(obj)) continue;
         if (obj->draw_type == OBJ_DRAW_OPAQUE || obj->draw_type == OBJ_DRAW_PUNCHTHROUGH) {
             g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
+            g_aob_row_ovr = obj->row_ovr; g_aob_row_mask = obj->row_ovr_mask;   /* (1606) */
+            obj_alli_begin(obj);                           /* (1722) */
             if (obj->alpa0_set && obj->aob_model && getenv("HH_MINE_TRACE")) {
                 static int n = 0;
                 const AOBModel *mm = obj->aob_model;
@@ -1594,6 +1828,8 @@ void objman_render_all(const ObjectManager *mgr)
             obj_render(obj);
             if (obj->depth_always) kmySetStripDepthAlways(0);
             g_aob_alpa0_override = -1;
+            g_aob_row_mask = 0;
+            g_aob_alli = NULL;
         }
     }
     // Second pass: transparent (back-to-front)
@@ -1604,10 +1840,14 @@ void objman_render_all(const ObjectManager *mgr)
         if (!obj_visible(obj)) continue;
         if (obj->draw_type == OBJ_DRAW_TRANSPARENT || obj->draw_type == OBJ_DRAW_ADDITIVE) {
             g_aob_alpa0_override = obj->alpa0_set ? obj->alpa0 : -1;   /* (964) */
+            g_aob_row_ovr = obj->row_ovr; g_aob_row_mask = obj->row_ovr_mask;   /* (1606) */
+            obj_alli_begin(obj);                           /* (1722) */
             if (obj->depth_always) kmySetStripDepthAlways(1);   /* (1318) */
             obj_render(obj);
             if (obj->depth_always) kmySetStripDepthAlways(0);
             g_aob_alpa0_override = -1;
+            g_aob_row_mask = 0;
+            g_aob_alli = NULL;
         }
     }
 }

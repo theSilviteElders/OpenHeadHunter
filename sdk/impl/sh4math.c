@@ -156,6 +156,12 @@ void mat4_look_at(float m[16], const float eye[3], const float target[3], const 
     m[14] =  vec3_dot(f, eye);
 }
 
+/* (1632) Reversed-Z: kamui2 setzt das, wenn ein Float-Tiefenpuffer mit
+ * glClipControl(ZERO_TO_ONE) laeuft. Dann bildet die Matrix die Nahebene
+ * auf Tiefe 1 und die Fernebene auf 0 ab -- Tiefe = A + B/Abstand, also
+ * proportional zu 1/w wie der PowerVR-Tiefenspeicher der DC. */
+int g_mat4_reversed_z = 0;
+
 void mat4_perspective(float m[16], float fov_y, float aspect, float znear, float zfar)
 {
     float f = 1.0f / tanf(fov_y * 0.5f);
@@ -164,8 +170,13 @@ void mat4_perspective(float m[16], float fov_y, float aspect, float znear, float
     memset(m, 0, 16 * sizeof(float));
     m[0]  = f / aspect;
     m[5]  = f;
-    m[10] = (znear + zfar) * inv_range;
     m[11] = -1.0f;
+    if (g_mat4_reversed_z) {
+        m[10] = znear / (zfar - znear);
+        m[14] = znear * zfar / (zfar - znear);
+        return;
+    }
+    m[10] = (znear + zfar) * inv_range;
     m[14] = 2.0f * znear * zfar * inv_range;
 }
 

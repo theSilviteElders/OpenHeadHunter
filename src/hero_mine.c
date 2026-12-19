@@ -51,7 +51,14 @@ int hero_mine_tick(GameObject *jack, int pressed, float dt)
         if (item < 0 || inventory_count(item) <= 0) return 0;
         int clip = find_clip(jack, MINE_CLIP);
         if (clip < 0) return 0;
-        if (mine_pool_init() <= 0 || !mine_pool_has_free_slot()) return 0;
+        if (mine_pool_init() <= 0) return 0;
+        if (!mine_pool_has_free_slot()) {
+            /* (1773) 0x8c1052c4..0x8c1052e0: five mines are out, the press
+             * only gives the menu's InputCancel */
+            pos_audio_emitter_start("Menu\\InputCancel", 0, 0, 0, 0, 0, 1.0f, 0, 0);
+            fprintf(stderr, "[mine] alle Plaetze belegt -> InputCancel\n");
+            return 0;
+        }
         obj_blend_to_clip(jack, clip);
         jack->anim_once = 1;
         jack->anim_playing = 1;

@@ -35,7 +35,8 @@
  *   x' = x cos a + y sin a, y' = -x sin a + y cos a.
  *
  * The port runs the motion and the echo shift on 30-Hz ticks (the LOAT
- * markers' rate) and draws every frame.  HH_RETICLE=0 = none. */
+ * markers' rate) and draws every frame.  HH_RETICLE=0 = none,
+ * HH_RETICLE_NEXT=0 = without the white one (1704). */
 #include "lockon_reticle.h"
 #include "hero_target.h"
 #include "hero_input.h"
@@ -65,6 +66,7 @@ static struct {
     float aim_prev;              /* ctx+0x100 */
     Ring  echo[3];               /* 0x8c243604 */
     float acc;
+    float nphase;                /* (1704) 0x8c14b6fc, the white bracket */
 } g = { -1, {0}, {0}, {0}, 0, 0, 0, 0, 1.0f, 0, 0, {{0}}, 0 };
 
 static int on(void)
@@ -89,11 +91,25 @@ static int mode_ok(void)
     return m == 5 || m == 14 || m == 7;
 }
 
+/* the target point and the same pulled 100 toward the eye */
+static void target_point(const GameObject *o, int cls, float h, float tp[3], float B[3])
+{
+    float base = hero_target_base_y(o, cls);
+    tp[0] = o->pos[0]; tp[1] = base + h; tp[2] = o->pos[2];
+    Camera *cam = camera_get_active();
+    memcpy(B, tp, 3 * sizeof(float));
+    if (cam) {
+        float c[3] = { cam->pos[0] - tp[0], cam->pos[1] - tp[1], cam->pos[2] - tp[2] };
+        float l = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+        if (l > 1e-4f) for (int k = 0; k < 3; k++) B[k] += c[k] * 100.0f / l;
+    }
+}
+
 static void motion_tick(void)                     /* FUN_8c07bea0 */
 {
     int tgt = hero_target_locked();
     float aim = hero_run_factor();
-    int wall = hero_wall_end();
+    int wall = hero_target_wall();                 /* (1704) ctx+0x340 */
     GameObject *o = NULL;
     if (tgt >= 0) o = objman_get(objman_get_global(), tgt);
     int hide = !o || (g.aim_prev > aim && !wall) || (hero_target_x_held() && !wall);
@@ -110,18 +126,8 @@ static void motion_tick(void)                     /* FUN_8c07bea0 */
     /* obj+8's translation is the DC's origin: the HIP for a figure (1129),
      * where the port keeps the feet -- the root node's world height is the
      * hip; for a prop the object position */
-    float h = hero_target_aim_height(), base = o->pos[1];
-    if (hero_target_locked_class() == 1 && o->aob_model && o->aob_model->node_count > 0 &&
-        o->aob_model->nodes[0].parent < 0)
-        base = o->aob_model->nodes[0].world_matrix[7];
-    float tp[3] = { o->pos[0], base + h, o->pos[2] };
-    Camera *cam = camera_get_active();
-    memcpy(g.B, tp, sizeof g.B);
-    if (cam) {
-        float c[3] = { cam->pos[0] - tp[0], cam->pos[1] - tp[1], cam->pos[2] - tp[2] };
-        float l = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
-        if (l > 1e-4f) for (int k = 0; k < 3; k++) g.B[k] += c[k] * 100.0f / l;
-    }
+    float tp[3];
+    target_point(o, hero_target_locked_class(), hero_target_aim_height(), tp, g.B);
     if (tgt != g.prev) {
         if (g.prev < 0) memcpy(g.P, tp, sizeof g.P);
         g.prev = tgt;
@@ -151,6 +157,7 @@ static void draw_tick(void)                        /* FUN_8c07c896, the state pa
 {
     g.phase -= 0.2f;
     if (-1.0f > g.phase) g.phase += 2.0f;
+    if (hero_target_next(NULL, NULL) >= 0) { g.nphase -= 0.1f; if (-1.0f > g.nphase) g.nphase += 2.0f; }
     for (int i = 0; i < 3; i++) g.echo[i].a = clamp01(g.echo[i].a - 0.25f);
     g.echo[2] = g.echo[1]; g.echo[1] = g.echo[0];
     ring_now(&g.echo[0]);
@@ -165,6 +172,7 @@ void lockon_reticle_tick(float dt)
     while (g.acc >= 1.0f) { motion_tick(); draw_tick(); g.acc -= 1.0f; }
 }
 
+static void square_draw(const float pos[3], float size, float ang, float cr, float cg, float cb, int a8, float sxs, float sys);
 static void ring_draw(const Ring *r, float sxs, float sys)   /* FUN_8c07c7b0 + FUN_8c07c19c */
 {
     float sq = r->s * r->s;
@@ -172,11 +180,16 @@ static void ring_draw(const Ring *r, float sxs, float sys)   /* FUN_8c07c7b0 + F
     size += (60.0f - size) * ease(r->t);
     int a8 = (int)(r->a * (76.0f + 148.0f * ease(fabsf(r->phase))) * (1.0f - r->t)) & 0xff;
     if (a8 <= 0) return;
+    square_draw(r->pos, size, r->ang, 1.0f, 0.0f, 0.0f, a8, sxs, sys);
+}
+
+static void square_draw(const float pos[3], float size, float ang, float cr, float cg, float cb, int a8, float sxs, float sys)
+{
     float cx, cy;
-    if (!loat_project_dc(r->pos, &cx, &cy)) return;
-    float h = size * 0.5f, c = cosf(r->ang), s = sinf(r->ang);
+    if (!loat_project_dc(pos, &cx, &cy)) return;
+    float h = size * 0.5f, c = cosf(ang), s = sinf(ang);
     static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
-    glColor4f(1.0f, 0.0f, 0.0f, (float)a8 / 255.0f);
+    glColor4f(cr, cg, cb, (float)a8 / 255.0f);
     glBegin(GL_LINES);
     for (int k = 0; k < 4; k++) {
         float x0 = corner[k][0] * h, y0 = corner[k][1] * h;
@@ -196,7 +209,12 @@ static void ring_draw(const Ring *r, float sxs, float sys)   /* FUN_8c07c7b0 + F
 static void overlay(void)
 {
     if (!on() || !mode_ok() || kmyOverlaySuppressed()) return;
-    if (g.t >= 1.0f && g.echo[0].a <= 0.0f && g.echo[1].a <= 0.0f && g.echo[2].a <= 0.0f) return;
+    int ncls = -1; float nh = 0.0f;
+    int ns = hero_target_next(&ncls, &nh);
+    static int white = -1;
+    if (white < 0) { const char *e = getenv("HH_RETICLE_NEXT"); white = !(e && e[0] == '0'); }
+    GameObject *no = (white && ns >= 0) ? objman_get(objman_get_global(), ns) : NULL;
+    if (!no && g.t >= 1.0f && g.echo[0].a <= 0.0f && g.echo[1].a <= 0.0f && g.echo[2].a <= 0.0f) return;
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
@@ -210,6 +228,12 @@ static void overlay(void)
     Ring r; ring_now(&r);
     ring_draw(&r, sxs, sys);
     for (int i = 0; i < 3; i++) if (g.echo[i].a > 0.0f) ring_draw(&g.echo[i], sxs, sys);
+    if (no) {   /* (1704) FUN_8c07c680: the NEXT target ctx+0x298, white, size 17.2, no turn,
+                 * alpha 38 + 64 ease(|phase|), phase -0.1 a tick */
+        float tp[3], B[3];
+        target_point(no, ncls, nh, tp, B);
+        square_draw(B, 17.2f, 0.0f, 1.0f, 1.0f, 1.0f, (int)(38.0f + 64.0f * ease(fabsf(g.nphase))), sxs, sys);
+    }
     glPopAttrib();
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
     glMatrixMode(GL_PROJECTION); glPopMatrix();

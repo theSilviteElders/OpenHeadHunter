@@ -123,6 +123,8 @@ float music_fade_duck(int slot)
     return (slot >= 0 && slot < 4) ? g_duck[slot] : 0.0f;
 }
 
+float music_fade_master(void) { return enabled() ? g_master_base * g_ch[0].cur : 1.0f; }
+
 float music_fade_level(void)
 {
     /* FUN_8c09ed38(1) * FUN_8c09ed38(0), die Form jedes Verbrauchers. */

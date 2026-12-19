@@ -18,7 +18,9 @@
 
 #include "fmv_player.h"
 #include "paths.h"
+#include "vfs.h"
 #include "kamui2.h"
+#include "ui_text.h"
 
 typedef struct { pid_t pid; int fd; } proc_t;
 
@@ -114,23 +116,29 @@ static int find_movie(const char *scene, char *out, size_t outsz)
 {
     char want[96];
     snprintf(want, sizeof(want), "Scene%s.4xm", scene);
-    for (int i = 0; i < paths_ahf_root_count(); i++) {
-        const char *root = paths_ahf_root(i);
-        size_t n = strlen(root);
-        if (n < 9 || strcasecmp(root + n - 8, "AHFDATA/") != 0) continue;
+    for (int i = 0; i < paths_disc_dir_count(); i++) {
+        /* (1665) Disc-Ordner aus paths.c; ohne Installation wie vorher nur
+         * Wurzeln, die auf AHFDATA/ enden */
+        if (!vfs_active()) {
+            const char *root = paths_ahf_root(i);
+            size_t n = root ? strlen(root) : 0;
+            if (n < 9 || strcasecmp(root + n - 8, "AHFDATA/") != 0) continue;
+        }
         char dir[1024];
-        snprintf(dir, sizeof(dir), "%.*sMOVIES", (int)(n - 8), root);
-        DIR *d = opendir(dir);
+        snprintf(dir, sizeof(dir), "%sMOVIES", paths_disc_dir(i));
+        HhDir *d = hh_opendir(dir);
         if (!d) continue;
         struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
+        while ((e = hh_readdir(d)) != NULL) {
             if (strcasecmp(e->d_name, want) == 0) {
-                snprintf(out, outsz, "%s/%s", dir, e->d_name);
-                closedir(d);
+                char vp[1100];
+                snprintf(vp, sizeof(vp), "%s/%s", dir, e->d_name);
+                vfs_real_path(vp, out, outsz);      /* (1665) Mod vor data/, fuer ffmpeg */
+                hh_closedir(d);
                 return 1;
             }
         }
-        closedir(d);
+        hh_closedir(d);
     }
     return 0;
 }
@@ -153,6 +161,19 @@ void fmv_player_stop(void)
     g_have = 0; g_w = g_h = 0;
     g_frames_shown = 0; g_have_picture = 0; g_ended = 0;
     g_audio_queued = 0; g_audio_done = 0; g_audio_done_t = 0.0;
+    /* (1695) The film draws its own subtitles: FUN_8c09e904 starts the clock
+     * (FUN_8c0e3dd8) and only its frame loop FUN_8c11eca4 walks the track
+     * (FUN_8c0e4006; the other callers are the cutscene and the radio link).
+     * The title never does, so a skipped intro must not leave its lines over
+     * the menu.  HH_FMV_SUB_KEEP=1 = the track runs on as before. */
+    if (g_playing) {
+        static int keep = -1;
+        if (keep < 0) { const char *e = getenv("HH_FMV_SUB_KEEP"); keep = (e && e[0] == '1'); }
+        if (!keep && ui_text_subtitle_track_playing()) {
+            ui_text_stop_subtitle_track();
+            fprintf(stderr, "[fmv] subtitle track stopped with the film\n");
+        }
+    }
     if (g_playing) { fprintf(stderr, "[fmv] '%s' ended\n", g_name); kmySetOverlaySuppress(0); if (fmv_music_rom()) music_pause(0); }
     g_playing = 0;
 }

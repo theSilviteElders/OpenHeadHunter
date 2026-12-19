@@ -1,11 +1,13 @@
 /* glow_draw.c -- see glow_draw.h; the numbers are todo.md (1143)/(1144). */
 #include "glow_draw.h"
+#include "vfs.h"
 #include "glow_pool.h"
 #include "ahf_manager.h"
 #include "pvr_texture.h"
 #include "asset_index.h"
 
 #include <GL/gl.h>
+#include "kamui2.h"   /* (1632) kmyPolygonOffset */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,7 +109,7 @@ static unsigned int lightmap_tex(int idx)
         /* the lightmaps live in HERO.AHF, not in the level's archive */
         char disk[1024];
         if (asset_index_find(path, disk, sizeof disk)) {
-            FILE *fp = fopen(disk, "rb");
+            FILE *fp = hh_fopen(disk, "rb");
             if (fp) {
                 fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
                 unsigned char *buf = (sz > 0) ? (unsigned char *)malloc((size_t)sz) : NULL;
@@ -165,7 +167,7 @@ void glow_draw(void)
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-1.0f, -2.0f);
+    kmyPolygonOffset(-1.0f, -2.0f);
 
     unsigned col = glow_pool_color();             /* 0x80ffffff, goggles 0x8000ff00 */
     float cr = ((col >> 16) & 0xff) / 255.0f, cg = ((col >> 8) & 0xff) / 255.0f, cb = (col & 0xff) / 255.0f;

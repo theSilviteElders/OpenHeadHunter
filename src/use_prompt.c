@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hud_space.h"
+#include "video_mode.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -30,6 +31,7 @@
  * off-screen left and the fade counter walks it in. */
 #define PROMPT_START_X   (-380.0f)
 #define PROMPT_START_Y    ( 160.0f)
+#define PROMPT_TIMED_Y    ( 180.0f)   /* FUN_8c082966, 0x8c082a7c */
 #define PROMPT_START_W    (   1.2f)
 /* FUN_8c082b48 (mode 1) uses DIFFERENT literals -- 0x8c082c58/c60/c68 -- and
  * this was a real bug in the first cut here: mode 1 does not slide, so giving
@@ -51,7 +53,16 @@
  *
  * So `Hud\Use_bg` IS drawn -- an earlier note here said no draw of it was
  * found, which was simply reading too little of the block: it is mode 1's
- * plate, exactly where mode 0 puts IndicatorBG. Retracted. */
+ * plate, exactly where mode 0 puts IndicatorBG. Retracted.
+ *
+ * (1710) CORRECTED: `w` is no size.  FUN_8c0c57ec takes pos[2] as the DEPTH
+ * (vertex z and 1/z, 0x8c0c5854..0x8c0c5860) and the size from fr4, which is
+ * 1.0 (`fldi1 fr4`) at all four draws here; a vertex lands at pos + model
+ * coordinate, so the model's ORIGIN sits at pos, not the centre of its hull.
+ * IndicatorBG is authored from y = +3 to -50: centring it lifted the plate
+ * 28 px and left the icon hanging out of its lower edge.  Confirmed against
+ * a picture of the original (plate y 397..450, icon centre 420).
+ * HH_PROMPT_OLD=1 = the old scales, centring, fade and 20-frame slide. */
 #define PROMPT_PLATE_W  1.2f
 #define PROMPT_ICON_W   1.1f
 #define PROMPT_ICON_DX  ( 40.0f)
@@ -65,6 +76,21 @@ typedef struct {
     int   mode;         /* +0x28 */
     char  caption[64];  /* the DC keeps only the string id at +0x24 */
 } PromptSlot;
+
+static int prompt_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PROMPT_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+
+/* (1710) trunc(20 * G_8c147b38), G = 1 at 60 Hz and 25/30 at 50 Hz: 20 or 16
+ * frames.  The slide sums over them, so the plate rests at x = -247.7 (60 Hz)
+ * or -273.1 (50 Hz; the original's picture shows -273). */
+static int prompt_fade_frames(void)
+{
+    return prompt_old() ? PROMPT_FADE_FRAMES : PROMPT_FADE_FRAMES * video_tick_rate() / 30;
+}
 
 static PromptSlot g_slots[USE_PROMPT_MAX_SLOTS];
 static int find_slot(int icon_id);
@@ -117,9 +143,9 @@ static void prompt_show_common(int icon_id, const char *caption, int life, int m
     PromptSlot *s = &g_slots[i];
     s->id   = icon_id;
     s->life = life;
-    s->fade = PROMPT_FADE_FRAMES;
+    s->fade = prompt_fade_frames();
     s->x    = (mode == 1) ? PROMPT_ICON_START_X : PROMPT_START_X;
-    s->y    = PROMPT_START_Y;
+    s->y    = (mode == 0 && life >= 0 && !prompt_old()) ? PROMPT_TIMED_Y : PROMPT_START_Y;
     s->w    = PROMPT_START_W;
     s->mode = mode;
     /* No caption given: take the one the DC would have. `FUN_8c07b210` parses
@@ -154,11 +180,15 @@ void use_prompt_hide(int icon_id, int mode)
     if (i < 0) return;
     PromptSlot *s = &g_slots[i];
     if (s->fade < 0) return;              /* already leaving */
-    s->fade = mode ? -PROMPT_FADE_FRAMES : -1;
+    s->fade = mode ? -prompt_fade_frames() : -1;
 }
 
 static int alpha_for(const PromptSlot *s)
 {
+    /* (1710) the ticker writes 0xff into the models' alpha (0x8c08218c) and
+     * never a ramp; the ramp belongs to the indicator table (FUN_8c081af6's
+     * first loop).  The plate only slides. */
+    if (!prompt_old()) return 255;
     if (s->fade == 0) return 255;
     int m = s->fade < 0 ? -s->fade : s->fade;
     int a = m * 255 / PROMPT_FADE_FRAMES;
@@ -226,14 +256,14 @@ static void prompt_overlay(void)
                 else if (s->life == 0) use_prompt_hide(s->id, 1);
             } else if (s->fade < 0) {
                 if (s->mode == 0) {
-                    float t = fabsf((float)s->fade + 1.0f) / (float)PROMPT_FADE_FRAMES;
+                    float t = fabsf((float)s->fade + 1.0f) / (float)prompt_fade_frames();
                     s->x -= PROMPT_SLIDE_STEP * cosf((float)M_PI * 0.5f * t);
                 }
                 s->fade++;
                 if (s->fade == 0) { s->id = -1; gone = 1; }
             } else {
                 if (s->mode == 0) {
-                    float t = (float)s->fade / (float)PROMPT_FADE_FRAMES;
+                    float t = (float)s->fade / (float)prompt_fade_frames();
                     s->x += PROMPT_SLIDE_STEP * sinf((float)M_PI * 0.5f * t);
                 }
                 s->fade--;
@@ -247,14 +277,16 @@ static void prompt_overlay(void)
         unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
 
         /* The plate: IndicatorBG in mode 0, Use_bg in mode 1. */
-        hud_sprite_draw(s->mode == 0 ? &g_bg : &g_usebg,
-                        px, py, PROMPT_PLATE_W * ry, mod);
+        const HudSprite *pl = s->mode == 0 ? &g_bg : &g_usebg;
+        float pw = PROMPT_PLATE_W, iw = PROMPT_ICON_W, pcx = 0.0f, pcy = 0.0f;
+        if (!prompt_old()) { pw = iw = 1.0f; pcx = pl->ox; pcy = pl->oy; }   /* (1710) */
+        hud_sprite_draw(pl, px + pcx * rx, py - pcy * ry, pw * ry, mod);
 
         /* The icon, offset only in mode 0. */
         float ix = (s->mode == 0) ? px + PROMPT_ICON_DX * rx : px;
         float iy = (s->mode == 0) ? py + PROMPT_ICON_DY * ry : py;
         const char *icon = NULL;
-        hud_sprite_draw_frame(&g_item, ix, iy, PROMPT_ICON_W * ry, mod, s->id, &icon);
+        hud_sprite_draw_frame(&g_item, ix, iy, iw * ry, mod, s->id, &icon);
 
         if (s->mode == 0 && s->caption[0]) {
             /* One frame at a time -- the prompt owns the line, so it is
@@ -289,14 +321,17 @@ static void prompt_selftest(void)
     if (f < want) return;
     if (f > want + 45) { off = 1; return; }
 
-    if (f == want) {
+    const char *one = getenv("HH_PROMPT_TEST_ID");   /* one plate only, this item id */
+    if (one && one[0]) {
+        if (f == want) use_prompt_show(atoi(one), NULL);
+    } else if (f == want) {
         fprintf(stderr, "[prompt-test] frame %ld: show(6,\"USE CROWBAR\"), "
                         "show_timed(1,\"DECOY\",10), show_icon(5)\n", f);
         use_prompt_show(6, NULL);            /* caption from Inventory.csv row 6 */
         use_prompt_show_timed(1, NULL, 10);  /* row 1 */
         use_prompt_show_icon(5);
     }
-    if (f == want + 30) {
+    if (f == want + 30 && !(one && one[0])) {
         fprintf(stderr, "[prompt-test] frame %ld: hide(6, mode 1)\n", f);
         use_prompt_hide(6, 1);
     }

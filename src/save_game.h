@@ -1,5 +1,6 @@
 #ifndef HH_SAVE_GAME_H
 #define HH_SAVE_GAME_H
+#include <stddef.h>
 
 #include <stdint.h>
 
@@ -50,6 +51,16 @@ typedef struct {
 int  save_game_ngplus(void);
 void save_game_set_ngplus(int n);
 
+/* (1672) 0x8c15174c, die Disc, mit der ein Spielstand fortgesetzt wird
+ * (FUN_8c09c5ec schreibt sie nach Satz +0x48).  ROM-Schreiber: die
+ * Erkennung beim Start FUN_8c09ebc4 (eingelegte Disc), das Disc-Ende
+ * API[596] (2), das Endbild-Menue FUN_8c072420 (1 fuer den NG+-Stand).
+ * Port: 1 bei Neues Spiel, 2 am Disc-Ende, beim Laden der Wert der Datei. */
+int  save_game_disc(void);
+void save_game_set_disc(int disc);
+
+void save_game_scene_name(char *out, size_t cap);    /* "AHFDATA_S22_GS.AHF" -> "S22_GS" */
+int  game_level_exists(const char *name);             /* game_main.c */
 int  save_game_write(int slot);                      /* FUN_8c1178c0 */
 int  save_game_header(int slot, SaveHeader *h);      /* the directory record */
 int  save_game_count(void);                          /* FUN_8c09c47c(1) */

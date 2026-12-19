@@ -121,6 +121,7 @@ typedef struct {
     float speed_tick;   /* (966) desc+0x14*100/(fps>>1): units per 30-Hz tick */
     float steer_acc;    /* (966) tick accumulator */
     int   trail;        /* (1317) +0x35: tracer index + 1, 0 = none */
+    uint8_t heavy;      /* (1755) descriptor byte +2: Spas and launcher, FUN_8c05b28c's pellet branch */
     uint8_t trail_on;   /* (1317) the shot carries a tracer (descriptor byte +1) */
 } Projectile;
 
@@ -209,6 +210,8 @@ typedef struct {
 #define PROJ_DESC_SPEED_SCALE 100.0f    /* 0x8c0d82a0 */
 
 const ProjDescriptor *projectile_descriptor(int idx);
+/* (1674) setzt +0x08 einer Zeile, gibt den alten Wert zurueck */
+float projectile_descriptor_set_damage(int idx, float dmg);
 
 /* FUN_8c0d80c8 with a descriptor index instead of unrolled physics.
  * `damage` and `life` stay the caller's: they are not in the descriptor.
@@ -248,6 +251,7 @@ int projectile_fired_at_near(const float pos[3], float radius);
 int projectile_whiz_near(const float pos[3], float radius, int owner);
 /* (946) rec+0x2c's descriptor byte 3 for a spawned slot (0 by default). */
 void projectile_set_kind(int slot, int kind);
+void projectile_set_heavy(int slot, int heavy);   /* (1755) descriptor byte +2 */
 /* (946) FUN_8c05b558's port: called instead of asb_enemy_hit for a kind-2
  * shot; returns 1 when the object is an enemy. */
 typedef int (*ProjStunFn)(int obj_slot, const float vel[3]);
@@ -262,7 +266,11 @@ void projectile_set_stun_callback(ProjStunFn fn);
  * inner + outer, damage) -- instead of the bullet path. */
 void projectile_set_guided(int slot, int target_obj, float target_h);
 void projectile_set_blast(int slot, float inner, float outer);
-typedef void (*ProjBlastFn)(int owner_slot, const float pos[3], float inner, float radius, float damage);
+typedef void (*ProjBlastFn)(int owner_slot, const float pos[3], float inner, float radius, float damage, int mask);
 void projectile_set_blast_callback(ProjBlastFn fn);
+
+struct GameObject;
+int projectile_object_on_segment(const float a[3], const float b[3], float *t);   /* (1748) handle or -1 */
+int projectile_hull_on_segment(const float a[3], const float b[3], unsigned mask, const struct GameObject *self, float *t_out);   /* (1785) */
 
 #endif /* HH_PROJECTILE_H */

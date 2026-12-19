@@ -11,6 +11,7 @@
  * setzt die Kamera dorthin, wo man etwas sehen will.
  *
  *   ./scene_preview <ARCHIV.AHF> <out.ppm> [Optionen]
+ *   ./scene_preview S22_GS.AHF out.ppm   -- ohne Pfad: aus install/ (1670)
  *
  *     --eye X Y Z      Kameraposition       (Vorgabe: aus der Levelgroesse)
  *     --at  X Y Z      Blickziel            (Vorgabe: Levelmitte)
@@ -35,6 +36,7 @@
 #include "camera.h"
 #include "../src/asw_loader.h"
 #include "../src/ahf_manager.h"
+#include "../src/vfs.h"
 #include "../src/object.h"
 #include "../src/aob_loader.h"
 #include "../src/seq_loader.h"
@@ -125,6 +127,10 @@ int main(int argc, char **argv)
      * gibt ihm 4 MB; dasselbe hier, sonst passt ein grosses Level nicht. */
     static uint8_t sys_work[4 * 1024 * 1024];
     mem_init(sys_work, (int)sizeof(sys_work));
+
+    /* (1670) Ein blosser Archivname ("S22_GS.AHF") kommt aus der Installation
+     * (install/archives/cdN/*.lst); ein Pfad mit '/' wie bisher direkt. */
+    if (!strchr(ahf, '/')) vfs_want();
 
     kmySetInitialWindowSize(W, H);
     if (kmyInitializeDriver() != 0) {

@@ -15,9 +15,11 @@ Usage:
   python3 tag_fuzzer.py --min N             # minimum file count (default 3)
   python3 tag_fuzzer.py --context           # show bytes after each unknown tag
 
-Default AHFDATA_DIR: ../../dump_v2/cd1/AHFDATA if present, else ../../dump/cd1/data/AHFDATA (relative to this script)
+Default: the installation (install/archives/cd1/*.lst + install/data, todo (1670)); without one ../../dump_v2/cd1/AHFDATA, else ../../dump/cd1/data/AHFDATA (relative to this script)
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import struct, sys, os, json, argparse
 from collections import defaultdict, Counter
 
@@ -231,25 +233,35 @@ class CorpusResult:
         self.ahf_count    = 0
 
 
-def fuzz_corpus(ahf_dir, filter_ext=None):
-    res = CorpusResult()
-    ahf_files = sorted(f for f in os.listdir(ahf_dir) if f.upper().endswith('.AHF'))
-    res.ahf_count = len(ahf_files)
-
-    for ahf_name in ahf_files:
-        ahf_base = os.path.splitext(ahf_name)[0]
-        ahf_path = os.path.join(ahf_dir, ahf_name)
+def _archives_from_dir(ahf_dir):
+    """-> (name, [(entry_name, entry_data), ...]) je .AHF im Ordner."""
+    for ahf_name in sorted(f for f in os.listdir(ahf_dir) if f.upper().endswith('.AHF')):
         try:
-            raw = open(ahf_path, 'rb').read()
+            raw = open(os.path.join(ahf_dir, ahf_name), 'rb').read()
         except OSError as e:
             print(f"WARN: {ahf_name}: {e}", file=sys.stderr)
             continue
         if raw[:4] != b'AHFF':
             continue
+        yield os.path.splitext(ahf_name)[0], list(ahf_entries(raw))
 
+
+def _archives_from_install(disc=1):
+    """(1670) Dieselben Eintraege aus install/archives/cdN/*.lst + data/."""
+    for name, _d, ents in hh_data.iter_archives(disc):
+        yield name, ((p, rd()) for p, sz, rd in ents if sz > 0)
+
+
+def fuzz_corpus(ahf_dir, filter_ext=None):
+    """ahf_dir = Ordner mit .AHF-Dateien, oder None = Installation (cd1)."""
+    res = CorpusResult()
+    archives = list(_archives_from_dir(ahf_dir) if ahf_dir else _archives_from_install(1))
+    res.ahf_count = len(archives)
+
+    for ahf_base, entries in archives:
         seen_in_file = defaultdict(set)  # ext -> set of tags
 
-        for entry_name, entry_data in ahf_entries(raw):
+        for entry_name, entry_data in entries:
             ext = os.path.splitext(entry_name)[1].upper()
             res.ext_counts[ext] += 1
 
@@ -346,6 +358,15 @@ def main():
 
     if args.ahf_dir:
         ahf_dir = args.ahf_dir
+    elif hh_data.install_dir():
+        # (1670) aus der Installation, ohne .AHF-Dateien
+        print(f"Scanning {hh_data.install_dir()} (cd1) ...", file=sys.stderr)
+        res = fuzz_corpus(None, filter_ext=args.ext)
+        if args.json:
+            print_json(res, min_files=args.min)
+        else:
+            print_report(res, min_files=args.min, show_context=args.context)
+        return 0
     else:
         script_dir = os.path.dirname(os.path.abspath(__file__))
         ahf_dir_v2 = os.path.join(script_dir, '..', '..', 'dump_v2', 'cd1', 'AHFDATA')

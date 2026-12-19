@@ -40,6 +40,8 @@ ist die Zahl exakt und nicht geschaetzt.
 selbst den Korpus zu durchlaufen.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import argparse
 import glob
 import hashlib
@@ -52,7 +54,8 @@ ASB_MAGIC_MASK = 0xFFFF0000   # die Version steht im oberen Wort
 CALL_API = 0x07
 API_COUNT = 619
 
-DEFAULT_GLOBS = ('assets/*/SCRIPT/*.ASB', 'assets/*/*.ASB')
+DEFAULT_GLOBS = (os.path.join(hh_data.assets_root(), '*', 'SCRIPT', '*.ASB'),
+                 os.path.join(hh_data.assets_root(), '*', '*.ASB'))
 
 # (759) Wo die Archive der ERSTEN Platte liegen. Dieselbe Suchreihenfolge wie
 # `src/ahf_manager.c`, nur ohne die Kleinschreibungsvarianten -- hier zaehlt
@@ -71,6 +74,9 @@ def cd1_archives():
     einziges Skript (`SXX_AQ_MAIN`) auf cd2 liegt und auf cd1 nie laeuft.
     Leere Menge heisst "unbekannt": dann wird nichts als unerreichbar
     gemeldet, statt alles zu verdaechtigen."""
+    names = hh_data.disc_archives(1)   # (1670) install/archives/cd1/*.lst
+    if names:
+        return names
     for d in CD1_DIRS:
         if not os.path.isdir(d):
             continue
@@ -106,8 +112,14 @@ def scan_file(path):
 
 
 def archive_of(path):
-    """assets/<ARCHIV>/... -> <ARCHIV>, gross geschrieben."""
+    """assets/<ARCHIV>/... oder install/assets_view/<ARCHIV>/... -> <ARCHIV>,
+    gross geschrieben.  (1672) Seit (1670) liegt der Korpus unter
+    install/assets_view; die feste Stelle parts[1] lieferte dort
+    "ASSETS_VIEW", und jede API galt als "0 auf cd1"."""
     parts = path.replace('\\', '/').split('/')
+    for i, p in enumerate(parts[:-2]):
+        if p.lower() in ('assets_view', 'assets'):
+            return parts[i + 1].upper()
     return parts[1].upper() if len(parts) > 2 else ''
 
 

@@ -66,6 +66,8 @@ int  push_grid_entry_box(int grid, int entry, float out_min[3], float out_max[3]
 /* The four cell bytes {push_ok, pull_ok, dir_mask, occupied}; returns 0
  * when (cx,cy) lies outside the grid -- FUN_8c048a0a's bounds test. */
 int  push_grid_cell_flags(int grid, int cx, int cy, unsigned char out[4]);
+/* (1696) the cell an entry stands on, unchecked like the DC. */
+int  push_grid_entry_flags(int grid, int entry, unsigned char out[4]);
 /* FUN_8c048de4: the old cell freed, the cell (cx+dx, cy+dy) occupied and
  * written into the entry's coord pair.  No checks -- the caller did them. */
 int  push_grid_move_entry(int grid, int entry, int dx, int dy);

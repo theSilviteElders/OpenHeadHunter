@@ -285,7 +285,9 @@ static void band_collide(CsCamera *k, const float L[3], const float old_anchor[3
     ActHit h;
     if (asb_camera_tree_present()) {
         if (dist_xz_(A, C) > dist_xz_(A, B) && cam_query_mode2(B, C, &h)) {
-            for (int i = 0; i < 3; i++) C[i] = h.point[i] + 0.01f * h.normal[i];
+            /* (1719) 0x8c0341a0..b8: hit + 0.01 * the ROM normal, i.e. in FRONT
+             * of the wall; ActHit carries the negated one. */
+            for (int i = 0; i < 3; i++) C[i] = h.point[i] - 0.01f * h.normal[i];
             C[1] = B[1];
         }
         if (hit_from_lead(A, C, &h)) {
@@ -397,6 +399,17 @@ static unsigned mode_flags(int type)
     }
 }
 
+/* (1706) the constructor FUN_8c0326fc gives EVERY camera focal +0x124 = 500.0
+ * (0x8c0328a8..0x8c0328ae) at 640 wide; of the engine's own cameras only
+ * mode 12 writes it again (0x8c0359d4).  2 atan(320 / 500) = 65.2 degrees.
+ * The 80 degrees that used to be here were assumed.  HH_CAM_FOV80=1 = old. */
+static float engine_fov_h(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CAM_FOV80"); old = (e && e[0] == '1'); }
+    return old ? 80.0f * 3.14159265f / 180.0f : 2.0f * atanf(320.0f / 500.0f);
+}
+
 static int as_int(float f) { int v; memcpy(&v, &f, sizeof(v)); return v; }
 
 void camera_script_register(const AgdCamera *c)
@@ -422,7 +435,7 @@ void camera_script_register(const AgdCamera *c)
     k->scale[2] = (float)as_int(c->f16) / 100.0f;
     k->attach   = (k->type == 2 || k->type == 4 || k->type == 7 || k->type == 8);
     k->attach_h = (float)as_int(c->f13);
-    k->fov_h    = c->f25 > 0.0f ? c->f25 : 80.0f * 3.14159265f / 180.0f;
+    k->fov_h    = c->f25 > 0.0f ? c->f25 : engine_fov_h();
     memcpy(k->eye, k->goal, sizeof(k->eye));
     memcpy(k->lim, k->goal, sizeof(k->lim));
     if (k->type == 7) {
@@ -615,6 +628,17 @@ int camera_script_active(void)
     return slot >= 0 && slot < CS_SLOTS && g_cs[slot].used;
 }
 
+/* (1743) The hero was put somewhere else (arrival, Continue): the DC builds
+ * the level camera anew there.  The active camera is activated again on the
+ * next tick and starts at its goal instead of gliding over from the old eye. */
+void camera_script_cut(void)
+{
+    g_prev_active = -1;
+    g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0; g_prev_rot_valid = 0;
+    g_wall_state = 0;
+    s_sw_on = 0; s_sw_init = 0; s_sw_t = 0.0f;
+}
+
 void camera_script_reset(void)
 {
     memset(g_cs, 0, sizeof(g_cs));
@@ -670,11 +694,31 @@ static void approach(float *cur, float *lim, float goal, float rate, float smoot
     if (angle) *cur = wrap_pi(*cur);
 }
 
+/* (1695) the cameras measure from the vec3 at 0x8c2e1a70 (ctx+0x5c = the
+ * feet + 80, FUN_8c10bf4c), not from the hero's feet: the look-at
+ * (FUN_8c03679c, 0x8c0367d0), the pivot (FUN_8c03390c, 0x8c03392a) and the
+ * common pass's start (0x8c037274) all copy it and put their own height on
+ * top.  The port used the feet: the band camera (slot 8, eye 200 up, 350
+ * back) looked 70 instead of 150 above them and tilted ~20 degrees down
+ * instead of ~8.  HH_CAM_LOOK_OLD=1 = alt.
+ * (1718) Its height ctx+0x60 is not fixed: FUN_8c0ff998 (0x8c0ffaf0) eases
+ * it to feet + 30 while he crouches (ctx+0x1fc) or rolls.  The eye hangs on
+ * ctx+0x68 (the ground) and stays up, so the camera tilts down and Jack sits
+ * higher in the picture.  HH_CAM_CROUCH_OLD=1 = a fixed 80. */
+static float cs_ref_y(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CAM_LOOK_OLD"); old = (e && e[0] == '1'); }
+    static int co = -1;
+    if (co < 0) { const char *e = getenv("HH_CAM_CROUCH_OLD"); co = (e && e[0] == '1'); }
+    return old ? 0.0f : co ? 80.0f : hero_crouch_head_height();
+}
+
 /* FUN_8c03679c: the look-at half */
 static void look_at(CsCamera *k, const float hero_pos[3])
 {
     float P[3];
-    if (k->attach) { P[0] = hero_pos[0]; P[1] = hero_pos[1] + k->attach_h; P[2] = hero_pos[2]; }
+    if (k->attach) { P[0] = hero_pos[0]; P[1] = hero_pos[1] + cs_ref_y() + k->attach_h; P[2] = hero_pos[2]; }
     else memcpy(P, k->fixed_pt, sizeof(P));
     float ang[3];
     look_at_euler(k->eye, P, ang);
@@ -752,7 +796,7 @@ static void rail_step(CsCamera *k, const float hero_pos[3])
  * hero (+ attach height), R from the pivot; the height held when f29 says so. */
 static void pivot_step(CsCamera *k, const float hero_pos[3])
 {
-    float h[3] = { hero_pos[0], hero_pos[1] + k->attach_h, hero_pos[2] };
+    float h[3] = { hero_pos[0], hero_pos[1] + cs_ref_y() + k->attach_h, hero_pos[2] };
     float d[3] = { h[0] - k->pivot[0], h[1] - k->pivot[1], h[2] - k->pivot[2] };
     float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (l > 0.0f) for (int i = 0; i < 3; i++) d[i] = d[i] / l * k->pivot_r;
@@ -792,12 +836,12 @@ static int g_m12[5] = { -500, 680, 0, 100, 80 };
  *   live smoothing 25 / 0.2 (position), 0.2 / 0.15 (rotation) -- every
  *   frame (FUN_8c0324f4, FUN_8c032540);
  *   yaw = look_at(ctx+0x32c, origin): facing INTO the wall; M = that yaw
- *   (FUN_8c09acc8) at ctx+0x50, the feet; eye P = (L, 80, -250) x M, look
+ *   (FUN_8c09acc8) at ctx+0x50, the HIP (1705); eye P = (L, 80, -250) x M, look
  *   point T = (L, 60, -30) x M -- 250 out from the wall, beside Jack;
- *   _cam (mode 1): feet -> feet + 100 n; a hit moves the start to the
+ *   _cam (mode 1): hip -> hip + 100 n; a hit moves the start to the
  *   hit point + its normal; start -> P; a hit puts P there.
  *   goal = P, goal_rot = look_at(P, T).
- * The handler sets no focal length; 80 degrees as for slot 8, stated. */
+ * The handler sets no focal length: the constructor's 500 (1706). */
 static void wall_cam_local(const float pos[3], float yaw, float lx, float ly, float lz, float out[3])
 {
     float s = sinf(yaw), c = cosf(yaw);
@@ -815,9 +859,9 @@ static void mode11_step(CsCamera *k, const float hero_pos[3])
     float zero[3] = { 0.0f, 0.0f, 0.0f }, r[3];
     look_at_euler(n, zero, r);
     float P[3], T[3];
-    wall_cam_local(hero_pos, r[1], L, 80.0f, -250.0f, P);
-    wall_cam_local(hero_pos, r[1], L, 60.0f, -30.0f, T);
-    float A[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
+    float A[3] = { hero_pos[0], hero_pos[1] + hero_hip_height(), hero_pos[2] };   /* (1705) ctx+0x50 = hip */
+    wall_cam_local(A, r[1], L, 80.0f, -250.0f, P);
+    wall_cam_local(A, r[1], L, 60.0f, -30.0f, T);
     float B[3] = { A[0] + n[0] * 100.0f, A[1] + n[1] * 100.0f, A[2] + n[2] * 100.0f };
     ActHit h;
     if (cs_cam_q(A, B, 1, &h)) {
@@ -1143,8 +1187,37 @@ static void mode12_step(CsCamera *k, const float hero_pos[3])
  * FUN_8c032cbc: the eye and rotation start where the previous camera
  * left them (unless b / d are 1.0), and the limiter's rate becomes
  * a * |lim - goal|, the smoothing b; c / d the same for the rotation. */
+/* (1747) 0x8c0350c8..0x8c03522e: on the line gun -> Jack's hip, 1.1 d + 300
+ * from the gun, 100 - (3000 - d) / 15 above it, cut where the _cam layer
+ * blocks the line from the gun; it looks at the gun, d / 3 lower. */
+static float g_boss_gun[3];
+void camera_script_boss(const float gun[3])
+{
+    CsCamera *k = &g_cs[0];
+    memset(k, 0, sizeof(*k));
+    k->used = 1; k->type = 1; k->flags = 0x1001;
+    k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
+    k->fov_h = 80.0f * 3.14159265f / 180.0f;   /* the level script's API[137](0, 80); nothing writes slot 0 after it */
+    memcpy(g_boss_gun, gun, sizeof(g_boss_gun));
+    if (g_prev_active == 0) g_prev_active = -1;
+}
+static void boss_step(CsCamera *k, const float hero_pos[3])
+{
+    g_rate_pos = 25.0f; g_smooth_pos = 0.15f; g_rate_rot = 0.15f; g_smooth_rot = 0.15f;
+    float dx = hero_pos[0] - g_boss_gun[0], dz = hero_pos[2] - g_boss_gun[2];
+    float d = sqrtf(dx * dx + dz * dz);
+    float f = d > 0.0f ? (300.0f + 1.1f * d) / d : 0.0f;
+    k->goal[0] = g_boss_gun[0] + dx * f;
+    k->goal[1] = g_boss_gun[1] + 100.0f - (3000.0f - d) * 200.0f / 3000.0f;
+    k->goal[2] = g_boss_gun[2] + dz * f;
+    ActHit hit;
+    if (cs_cam_q(g_boss_gun, k->goal, 2, &hit)) memcpy(k->goal, hit.point, sizeof(k->goal));
+    k->fixed_pt[0] = g_boss_gun[0]; k->fixed_pt[1] = g_boss_gun[1] - d / 3.0f; k->fixed_pt[2] = g_boss_gun[2];
+}
+
 static void activate(CsCamera *k, const float hero_pos[3])
 {
+    if (k->flags & 0x1000) boss_step(k, hero_pos);
     if (k->flags & 0x20) rail_step(k, hero_pos);   /* the handler runs once on activation too */
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
@@ -1192,6 +1265,12 @@ static int band_enabled(void)
     return v;
 }
 
+static int g_aim_on; static float g_aim[3];       /* (1746) */
+void camera_script_aim(int on, float pitch, float yaw, float fov_h)
+{
+    g_aim_on = on; g_aim[0] = pitch; g_aim[1] = yaw; g_aim[2] = fov_h;
+}
+
 int camera_script_frame(float dt, const float hero_pos[3],
                         float out_eye[3], float out_rot[3], float *out_fov_h)
 {
@@ -1203,7 +1282,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
         k->used = 1; k->type = 13; k->flags = 0x401;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
         k->attach = 1; k->attach_h = 70.0f;
-        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+        k->fov_h = engine_fov_h();
     }
     /* (788) and slot 4: type 10, flags 0x080 (FUN_8c0326fc(10, 4)) */
     if (!g_cs[4].used) {
@@ -1211,7 +1290,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
         memset(k, 0, sizeof(*k));
         k->used = 1; k->type = 10; k->flags = 0x080;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
-        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+        k->fov_h = engine_fov_h();
     }
     /* (786) and slot 6: type 11, flags 0x100 (FUN_8c0326fc(0xb, 6)) */
     if (!g_cs[6].used) {
@@ -1219,7 +1298,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
         memset(k, 0, sizeof(*k));
         k->used = 1; k->type = 11; k->flags = 0x100;
         k->scale[0] = k->scale[1] = k->scale[2] = 1.0f;
-        k->fov_h = 80.0f * 3.14159265f / 180.0f;
+        k->fov_h = engine_fov_h();
     }
     /* (785) slot 7 likewise: type 12, flags 0x200 (FUN_8c032584 ->
      * FUN_8c0326fc(0xc, 7)), unless a CAMS record took the slot */
@@ -1304,6 +1383,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
                 slot, k->type, k->flags, k->eye[0], k->eye[1], k->eye[2], k->rot[0], k->rot[1],
                 k->fov_h * 180.0f / 3.14159265f, k->attach ? ", looking at the hero" : "");
     }
+    if (k->flags & 0x1000) boss_step(k, hero_pos);      /* (1747) */
     if (k->flags & 0x20) rail_step(k, hero_pos);
     if (k->flags & 0x40) pivot_step(k, hero_pos);
     if (k->flags & 0x400) band_step(k, hero_pos);
@@ -1313,6 +1393,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);
+    if (g_aim_on) { k->goal_rot[0] = g_aim[0]; k->goal_rot[1] = g_aim[1]; }
     if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], g_rate_rot, g_smooth_rot, G, 1);
     static int camcol = -1;                    /* HH_CAMCOL=0: the common pass off, for a look at what a camera was placed to see */
@@ -1332,7 +1413,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
      * so the target slot's own common pass does not run */
     if (s_sw_on && slot == s_sw_slot) common = 0;
     if (camcol && common) {
-        float a[3] = { hero_pos[0], hero_pos[1] + CS_HERO_Y, hero_pos[2] };
+        float a[3] = { hero_pos[0], hero_pos[1] + cs_ref_y() + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
         /* PORT DEVIATION, stated: a hit within the first 2 % of the
          * segment is the hero standing against the polygon (the bike
@@ -1354,7 +1435,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (s_sw_on && slot == s_sw_slot) { cam_swing_apply(hero_pos, k->goal, k->goal_rot, out_eye, out_rot); if (s_sw_on) { memcpy(k->eye, out_eye, sizeof(k->eye)); memcpy(k->lim, out_eye, sizeof(k->lim)); memcpy(k->rot, out_rot, sizeof(k->rot)); memcpy(k->lim_rot, out_rot, sizeof(k->lim_rot)); } }   /* (1487) */
     camera_script_note_eye(k->eye);
     memcpy(g_prev_rot, k->rot, sizeof(g_prev_rot)); g_prev_rot_valid = 1;   /* (1328) */
-    *out_fov_h = k->fov_h;
+    *out_fov_h = g_aim_on ? g_aim[2] : k->fov_h;
     static int trace = -1, n = 0;
     if (trace < 0) trace = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;
     static int every = -1; if (every < 0) { const char *e = getenv("HH_CAMSCRIPT_EVERY"); every = e ? atoi(e) : 60; if (every < 1) every = 1; }

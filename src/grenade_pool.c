@@ -14,6 +14,7 @@
 #include "rigid_body.h"
 
 #define GRENADE_AOB   "HEADHUNTER\\OBJECT\\GRENADES\\GRENADE.AOB"
+#define LIGHT_AOB     "HEADHUNTER\\OBJECT\\FX\\GRENADEEXPLOSIONLIGHT.AOB"   /* (1751) +0x24 */
 #define EXPLOSION_AOB "HEADHUNTER\\OBJECT\\WEAPONFX\\GRENADE_EXPLOSION.AOB"
 
 #define GRENADE_EVENT_THROWN   30   /* FUN_8c07734c -> FUN_8c0dc278(.., 30, ..) */
@@ -26,6 +27,7 @@ typedef struct {
     float pos[3];      /* +0x0c */
     int   owner;       /* +0x2c */
     int   explosion;   /* +0x20, object handle or -1 */
+    int   light;       /* +0x24, carries only a light (1751) */
     int   exploded;    /* port: the 1-s step has run */
 } GrenadeSlot;
 
@@ -61,7 +63,7 @@ int grenade_pool_init(void)
     for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
         GrenadeSlot *sl = &s_slots[i];
         memset(sl, 0, sizeof(*sl));
-        sl->grenade = sl->explosion = -1;
+        sl->grenade = sl->explosion = sl->light = -1;
         GameObject *g = objman_create_from_aob(mgr, GRENADE_AOB, 0.0f, 0.0f, 0.0f, 1.0f);
         if (!g) {
             s_ready = -1;
@@ -74,6 +76,8 @@ int grenade_pool_init(void)
         int n = agd_attach_type_scripts(g, "Grenade", &missing);
         GameObject *e = objman_create_from_aob(mgr, EXPLOSION_AOB, 0.0f, 0.0f, 0.0f, 1.0f);
         if (e) { e->flags &= ~OBJ_FLAG_VISIBLE; sl->explosion = handle_of(mgr, e); }
+        GameObject *l = objman_create_from_aob(mgr, LIGHT_AOB, 0.0f, 0.0f, 0.0f, 1.0f);
+        if (l) { sl->light = handle_of(mgr, l); asb_static_light_remove(sl->light); }   /* 0x8c0771xx: FUN_8c055e24 */
         asb_bind_object_to_named_light(sl->grenade, "Sunlight", 1.0f);
         if (i == 0)
             fprintf(stderr, "[grenade] slot 0: grenade=%d (%d script(s)%s, world %s) explosion=%d\n",
@@ -135,9 +139,15 @@ static void explode(int i)
         obj_set_pos(e, sl->pos[0], sl->pos[1] + 60.0f, sl->pos[2]);
         e->flags |= OBJ_FLAG_VISIBLE;
     }
+    GameObject *l = slot_obj(sl->light);
+    if (l) {
+        obj_set_pos(l, sl->pos[0], sl->pos[1], sl->pos[2]);
+        int n = asb_static_light_add_object(sl->light);  /* 0x8c077688: 20 ticks from 3.0 down to 0 */
+        if (getenv("HH_LIGHT_ANIM_TRACE")) fprintf(stderr, "[grenade] Explosionslicht: %d\n", n);
+    }
     if (s_lightmap >= 0)
         glow_pool_add(sl->explosion >= 0 ? sl->explosion : sl->grenade, s_lightmap,
-                      1200.0f, 0.0005f, 15, 255.0f, -23.0f, 0.0f);
+                      1200.0f, 0.0005f, 15, 255.0f, -23.0f, 1.0f);   /* (1751) fr8 = fldi1, 0x8c07768c */
     fprintf(stderr, "[grenade] slot %d explodes at (%.0f, %.0f, %.0f)\n",
             i, sl->pos[0], sl->pos[1], sl->pos[2]);
 }
@@ -149,8 +159,18 @@ static void cleanup(int i)
     GameObject *g = slot_obj(sl->grenade), *e = slot_obj(sl->explosion);
     if (g) g->flags &= ~OBJ_FLAG_VISIBLE;
     if (e) e->flags &= ~OBJ_FLAG_VISIBLE;
+    asb_static_light_remove(sl->light);
     sl->active = 0;
     rb_world_set_lead(sl->grenade, 0);
+}
+
+/* (1778) FUN_8c077280, from Continue: every grenade in play cleared */
+int grenade_pool_deactivate_all(void)
+{
+    int n = 0;
+    if (s_ready != 1) return 0;
+    for (int i = 0; i < GRENADE_POOL_SLOTS; i++) if (s_slots[i].active) { cleanup(i); n++; }
+    return n;
 }
 
 /* FUN_8c077572 (API[532]). */

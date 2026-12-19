@@ -13,6 +13,8 @@ fmul/fadd/fsub/fmac/fneg/jsr/bra/rts). FUN_8c1246f8 = sin und
 FUN_8c1243b8 = cos -- die Nullprobe (Winkel 0 -> Einheitsmatrix) entscheidet
 das, die Orthonormalitaet allein nicht.
 """
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import re,sys,math,struct
 DBG=[]
 lines=[l for l in open(sys.argv[1]) if re.match(r'^0x[0-9a-f]+:',l)]
@@ -20,7 +22,7 @@ code={}; order=[]
 for l in lines:
     a,rest=l.split(':',1); a=int(a,16); rest=rest.strip()
     code[a]=rest; order.append(a)
-rom=open('../dump_v2/cd1/1ST_READ.BIN','rb').read()
+rom=open(hh_data.rom_path(),'rb').read()
 def rd32(addr): o=addr-0x8c010000; return struct.unpack('<I',rom[o:o+4])[0]
 def run(ang, F, G):
     R=[0]*16; FR={}; mem={}

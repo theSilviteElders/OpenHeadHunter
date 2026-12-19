@@ -30,6 +30,8 @@ case-insensitively but not exactly is a lookup a strcmp() port loses.
     tools/name_case_audit.py --variants   # in-asset names spelled >1 way
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import collections
 import glob
 import os
@@ -40,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import api_string_args as A                                    # noqa: E402
 
-ASSETS = os.path.join(os.path.dirname(HERE), 'assets')
+ASSETS = hh_data.assets_root()
 
 
 def u16(b, o):

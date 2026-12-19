@@ -31,6 +31,8 @@ Usage:
         list every site whose any-argument equals a given int.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import re
 import struct
@@ -151,7 +153,7 @@ def main():
     api_index = opt('--api')
     arg_no = opt('--arg')
     value = opt('--value')
-    assets = args[0] if args else 'assets'
+    assets = args[0] if args else hh_data.assets_root()
     if api_index is None:
         sys.exit(__doc__)
 

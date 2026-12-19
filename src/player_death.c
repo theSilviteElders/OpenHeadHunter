@@ -15,6 +15,7 @@
 #include "asb_vm.h"
 #include "asb_level.h"
 #include "game_mode.h"
+#include "hud_radar.h"
 #include "music.h"
 #include "locale.h"
 #include "ui_text.h"
@@ -95,6 +96,10 @@ static void begin_game_over(void)
     }
     g_state = ST_GAMEOVER; g_t = 0.0f; g_cursor = 0;
     g_saved_mode = game_mode_get();
+    /* (1787) he died while steering a spider: the continued level has none,
+     * and nothing would ever leave mode 29 again */
+    if (g_saved_mode == 0x1d) g_saved_mode = 5;
+    hud_radar_set_state(0);                          /* (1779) 0x8c0731fc: FUN_8c0b1378(0) */
     game_mode_set(0x1c);
     music_play("GameOverGM", 0, 0);
     /* (1349) FUN_8c073190: FUN_8c0d7918(4) -- the world's emitters hold for
@@ -102,6 +107,19 @@ static void begin_game_over(void)
     if (!pos_audio_snd_mode_old()) pos_audio_menu_pause(1, -1);
     fprintf(stderr, "[death] game over: mode %d -> 28, GameOverGM, %.0f s (frame %d)\n",
             g_saved_mode, (double)GO_TIMEOUT, g_frames);
+}
+
+void player_death_game_over(void)
+{
+    if (g_state == ST_GAMEOVER || g_state == ST_LICENCE || g_state == ST_DONE) return;
+    kmySetPlayerInputSuppressed(1);
+    begin_game_over();
+}
+
+static void go_sound(const char *n)
+{
+    int h = pos_audio_emitter_start(n, 0, 0, 0, 0, 0, 1.0f, 0, 0);
+    fprintf(stderr, "[death] Klang %s -> %s\n", n, h >= 0 ? "spielt" : "kein Klang");
 }
 
 int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
@@ -157,9 +175,13 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
     case ST_GAMEOVER:
         g_t += dt;
         if (g_t < GO_MENU_DELAY) return PLAYER_DEATH_BUSY;
-        if (nav < 0 && g_cursor > 0) g_cursor--;
-        if (nav > 0 && g_cursor < 1) g_cursor++;
+        /* (1773) the clicks: InputVertical on a real move (0x8c0735ca,
+         * 0x8c07365c), InputOk for Continue only (0x8c0736fc) -- EXIT
+         * leaves without one */
+        if (nav < 0 && g_cursor > 0) { g_cursor--; go_sound("Menu\\InputVertical"); }
+        if (nav > 0 && g_cursor < 1) { g_cursor++; go_sound("Menu\\InputVertical"); }
         if (confirm) {
+            if (g_cursor == 0) go_sound("Menu\\InputOK");
             g_result = g_cursor == 0 ? PLAYER_DEATH_CONTINUE : PLAYER_DEATH_EXIT;
             g_state = ST_DONE;
             fprintf(stderr, "[death] %s chosen\n", g_cursor == 0 ? "Continue" : "EXIT");

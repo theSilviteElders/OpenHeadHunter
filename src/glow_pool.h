@@ -122,6 +122,15 @@ int  glow_pool_add_seconds(int obj, int lightmap, float radius, float uv_scale,
 void glow_pool_write(int index, const GlowSlot *s);
 
 /* FUN_8c095b08. */
+/* (1751) the producers that hand FUN_8c0959bc a place instead of an object
+ * (a weapon's muzzle, ai+0x1c8 / ctx+0x1c8): the spot stays where it was lit. */
+int  glow_pool_add_at(const float pos[3], int lightmap, float radius, float uv_scale,
+                      int life, float value, float rate, float accel);
+/* (1751) life 1, made anew every tick by the ROM: refreshes its own slot. */
+int  glow_pool_keep(int obj, int lightmap, float radius, float uv_scale, float value);
+int  glow_lightmap_named(const char *name);      /* look up, else load; -1 = full */
+void glow_muzzle(const float pos[3], float peak, int life);   /* 0x8c067fd0..0x8c068018, 0x8c1007b6..0x8c1007fe */
+
 void glow_pool_tick(void);
 
 /* Die Position holt der Takt aus der Objektmatrix; das haengt am

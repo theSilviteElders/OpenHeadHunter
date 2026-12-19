@@ -2,6 +2,7 @@
 // docs/formats.md's "ACT" section for the confirmed byte layout.
 
 #include "act_loader.h"
+#include "vfs.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -239,7 +240,7 @@ int act_load(ActTree *tree, const uint8_t *data, size_t size)
 
 int act_load_file(ActTree *tree, const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long size = ftell(f);

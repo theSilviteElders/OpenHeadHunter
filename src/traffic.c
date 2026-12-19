@@ -17,6 +17,8 @@
 #include "ahf_manager.h"
 #include "camera.h"
 #include "kamui2.h"
+#include "camera_script.h"   /* (1606) */
+#include "bike.h"   /* (1631) */
 
 /* Der DC-Satz ist 0x128 Byte breit und liegt in einem Feld, dessen Groesse
  * `API[103]`s Anzahl bestimmt. Der Korpus fordert hoechstens 10; 32 laesst
@@ -46,6 +48,16 @@ typedef struct {
     int   rear_ok;        /* (1214) 0 = beim naechsten Schritt neu setzen */
     int   old_road;       /* (1237) eintrag+0xb0: Strasse vor der Kreuzung  */
     float old_off;        /* (1237) eintrag+0xb4: Spur vor der Kreuzung     */
+    int   delay;          /* (1597) eintrag+0x4c: Reaktionszeit in Takten   */
+    int   lane_tgt;       /* (1602) eintrag+0x64: Zielspur                  */
+    float tgt_off;        /* (1602) Versatz der Zielspur                    */
+    int   lc_timer;       /* (1602) eintrag+0x60: Takte bis zum Spurwechsel */
+    int   blink, blink_cnt;   /* (1606) eintrag+0xf8 Blinkerzustand, +0xfc Takt */
+    int   lamp_cur[3], lamp_tgt[3];   /* (1606) +0x100.. Ist, +0x10c.. Soll */
+    float v_rom, dv_rom;  /* (1606) +0x38 und seine Aenderung im letzten Takt */
+    int   blink_pt;       /* (1606) Punkt der letzten Loeschpruefung */
+    int   hazard;         /* (1612) eintrag+0x0c: Warnblinker-Takte */
+    int   off50;          /* (1613) eintrag+0x50: Abstand zum Lenkziel > 10 */
 } TrafficCar;
 static void car_pick_lane(TrafficCar *c);   /* (1201) */
 static int  car_spot_taken(const TrafficCar *c);   /* (1201) */
@@ -150,8 +162,32 @@ static int        s_free_top;
 static int        s_want;      /* was API[103] bestellt hat */
 static float      s_radius;    /* radius*100, wie *0x8c2070c4 */
 
+/* (1595) Typwahl beim Einsetzen (FUN_8c0394a6 0x8c039be4..0x8c039d5e):
+ * fr = frand(); erster Slot i (0..16) mit Eintrag+0x28 != 0 und
+ * fr <= Summe[i] (+0x30, von FUN_8c03a368 als normierte laufende Summe der
+ * Gewichte gebaut) -> Typ i, Modell aus *0x8c24dab8[Typhandle], TEXA-Rahmen
+ * +0x08; dann Abbruch (bra 0x8c039d74).  Die DC tauscht nur den
+ * Modellzeiger; der Port haelt dafuer je Typ einen Vorrat fertiger Objekte
+ * (Animation, Morph und Lichtsaetze haengen am Objekt) und tauscht das
+ * ganze Objekt.  HH_TRAFFIC_PLACE_OLD=1 = kein Tausch. */
+static float       s_type_cum[17];
+static int         s_type_ok[17];
+static GameObject *s_spare[17][TRAFFIC_MAX];
+static int         s_spare_n[17];
+static int         s_swaps;
+int traffic_swap_count(void) { return s_swaps; }
+
+void traffic_set_type_cum(const float cum[17], const int ok[17])
+{
+    for (int i = 0; i < 17; i++) { s_type_cum[i] = cum[i]; s_type_ok[i] = ok[i]; }
+}
+
 void traffic_reset(void)
 {
+    memset(s_spare, 0, sizeof(s_spare));
+    memset(s_spare_n, 0, sizeof(s_spare_n));
+    memset(s_type_ok, 0, sizeof(s_type_ok));
+    s_swaps = 0;
     for (int g = 0; g < 3; g++) {   /* (1203) FUN_8c0f0e80: phase 0, timer 1 */
         s_tl_phase[g] = 0; s_tl_next[g] = 1; s_tl_timer[g] = 0.0f; s_tl_prev_green[g] = 0;
     }
@@ -381,12 +417,34 @@ static int road_usable(int i)
            g_roas.nodes[i].points != NULL;
 }
 
+/* (1586) Die Erstbelegung FUN_8c03a368 wuerfelt je Fahrzeug mit dem
+ * GEMEINSAMEN DC-LCG, in dieser Reihenfolge (roh): Strasse cc4(0, n-1)
+ * @0x8c03a6ea, frand @0x8c03a758 (Tempo), Kategorie cc4(0, Byte+0x36 - 1)
+ * @0x8c03a900, Spur cc4(0, Byte+0x37+Kat - 1) @0x8c03a978.  Einen
+ * Startpunkt wuerfelt das ROM NICHT (+0x7c = 1, Lage aus Punkt 0/1); der
+ * Punktwurf und die Ausweichwuerfe des Ports sind eigene Zutaten und
+ * bleiben bei libc-rand, damit sie die DC-Folge nicht verschieben.  Die
+ * Kreuzungswahl zur Laufzeit ist ungelesen und bleibt ebenfalls libc.
+ * HH_TRAFFIC_RNG_OLD=1 = alt. */
+static int s_use_dc = 0;
+static int trng(int n)
+{
+    if (n <= 0) return 0;
+    return s_use_dc ? dc_rand_range(0, n - 1) : rand() % n;
+}
+static int traffic_rng_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_RNG_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+
 static int pick_road(void)
 {
     if (g_roas.node_count <= 0) return -1;
     /* Wie im ROM ein Wurf ueber den ganzen Bereich; taugt der Treffer
      * nicht, wird linear weitergesucht, statt endlos zu wuerfeln. */
-    int start = rand() % g_roas.node_count;
+    int start = trng(g_roas.node_count);
     for (int k = 0; k < g_roas.node_count; k++) {
         int i = (start + k) % g_roas.node_count;
         if (road_usable(i)) return i;
@@ -413,12 +471,36 @@ static void road_point(int road, int idx, float out[3])
  * a vertical segment through the .ACT collision, else the GBSP ground
  * (FUN_8c077d9c), else the road y as before. HH_TRAFFIC_ROAD_Y=1 = control
  * arm (the old stand-in). */
+int asb_ground_height_dc(float x, float y, float z, float *out_y);   /* asb_api.c */
 static void car_set_height(TrafficCar *c)
 {
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_TRAFFIC_ROAD_Y"); old = (e && e[0] == '1'); }
     float ride = c->slot >= 0 ? s_ride_height[c->slot] : 0.0f;
     if (!old) {
+        /* (1616) FUN_8c078758 waehlt unter allen Boeden unter (x, z) zuerst
+         * den hoechsten innerhalb 100 um die Strassenhoehe, sonst den
+         * hoechsten darunter, sonst den niedrigsten (0x8c078bd4..; Schwelle
+         * 100.0 bei 0x8c078c2c).  Das Segment ab y+300 traf dagegen eine
+         * Bruecke 100..300 ueber der Strasse zuerst -- in S36_FA sprangen
+         * Fahrzeuge unter der Bruecke auf die Fahrbahndecke (live gesehen).
+         * HH_TRAFFIC_GROUND_DC=0 = das Segment wie bisher. */
+        static int dc = -1;
+        if (dc < 0) { const char *e = getenv("HH_TRAFFIC_GROUND_DC"); dc = !(e && e[0] == '0'); }
+        float gy0;
+        if (dc && asb_ground_height_dc(c->pos[0], c->pos[1], c->pos[2], &gy0)) {
+            if (getenv("HH_TRAFFIC_GROUND_CMP")) {   /* Diagnose: gegen das alte Segment */
+                static long n, diff;
+                float a[3] = { c->pos[0], c->pos[1] + 300.0f, c->pos[2] }, b[3] = { c->pos[0], c->pos[1] - 3000.0f, c->pos[2] };
+                ActHit h; memset(&h, 0, sizeof(h));
+                n++;
+                if (asb_collision_query_segment(a, b, &h) && fabsf(h.point[1] - gy0) > 50.0f) {
+                    if (diff++ < 5) fprintf(stderr, "[verkehr-boden] (%.0f, %.0f, %.0f) Strasse y %.0f: ROM %.0f, Segment %.0f\n", c->pos[0], c->pos[1], c->pos[2], c->pos[1], gy0, h.point[1]);
+                }
+                if (n % 20000 == 0) fprintf(stderr, "[verkehr-boden] %ld Abfragen, %ld abweichend > 50\n", n, diff);
+            }
+            c->pos[1] = gy0 + ride; return;
+        }
         float a[3] = { c->pos[0], c->pos[1] + 300.0f,  c->pos[2] };
         float b[3] = { c->pos[0], c->pos[1] - 3000.0f, c->pos[2] };
         ActHit h; memset(&h, 0, sizeof(h));
@@ -487,7 +569,9 @@ int traffic_add(int slot, int type_handle, int type_space,
     if (s_count >= s_want || s_count >= TRAFFIC_MAX) return 0;
     if (!aob_path || !aob_path[0]) return 0;
 
+    s_use_dc = !traffic_rng_old();
     int road = pick_road();
+    s_use_dc = 0;
     if (road < 0) return 0;
 
     TrafficCar *c = &s_cars[s_count];
@@ -495,7 +579,7 @@ int traffic_add(int slot, int type_handle, int type_space,
     c->road  = road;
     c->point = rand() % (g_roas.nodes[road].point_count - 1);
     c->t     = 0.0f;
-    car_pick_lane(c);
+    if (traffic_rng_old()) car_pick_lane(c);   /* alt: Spur VOR dem Tempo */
     /* (890) FUN_8c03a368, roh gelesen (0x8c03a758..0x8c03a86e):
      *     rec+0x10 = frand()                       FUN_8c0b6d16
      *     rec+0x14 = 1 + 0.5 * rec+0x10            (0.5 bei 0x8c03a7c0)
@@ -521,6 +605,7 @@ int traffic_add(int slot, int type_handle, int type_space,
          * (>= 0.99) -- so the fastest 1 % are the ones that run red. */
         c->rnd = (old || f2e <= 0) ? dc_frand() : (c->speed / ((float)f2e * (float)video_tick_rate()) - 1.0f) * 2.0f;
     }
+    if (!traffic_rng_old()) { s_use_dc = 1; car_pick_lane(c); s_use_dc = 0; }   /* (1586) nach dem Tempo */
     road_point(road, c->point, c->pos);
     for (int tries = 0; tries < 8 && car_spot_taken(c); tries++) {   /* (1201) */
         int r2 = pick_road(); if (r2 < 0) break;
@@ -579,6 +664,53 @@ int traffic_add(int slot, int type_handle, int type_space,
     return 1;
 }
 
+/* (1595) Ein Vorratsobjekt fuer Typ `slot` anlegen, unsichtbar. */
+int traffic_add_spare(int slot, int type_handle, int type_space,
+                      const char *aob_path, const char *archive)
+{
+    if (slot < 0 || slot >= 17 || s_spare_n[slot] >= TRAFFIC_MAX) return 0;
+    if (!aob_path || !aob_path[0]) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    const char *cur = game_ahf_get_name();
+    int swapped = 0;
+    if (archive && archive[0] && (!cur || strcasecmp(archive, cur) != 0))
+        swapped = game_ahf_swap_to(archive);
+    GameObject *o = objman_create_from_aob(mgr, aob_path, 0.0f, 0.0f, 0.0f, 1.0f);
+    if (swapped) game_ahf_swap_restore();
+    if (!o) return 0;
+    o->flags &= ~OBJ_FLAG_ACTIVE;
+    if (!o->aob_model) return 0;
+    o->type_handle = type_handle;
+    o->type_space  = type_space;
+    aob_texa_index_set(o->aob_model, 0, s_colour_frame[slot]);
+    s_spare[slot][s_spare_n[slot]++] = o;
+    return 1;
+}
+
+static int pick_type_rom(float fr)
+{
+    for (int i = 0; i < 17; i++)
+        if (s_type_ok[i] && !(fr > s_type_cum[i])) return i;
+    return -1;
+}
+
+static void car_swap_type(TrafficCar *c, int pick)
+{
+    if (getenv("HH_TRAFFIC_TYPE_TRACE"))   /* (1595) Diagnose: gewuerfelter Typ */
+        fprintf(stderr, "[traffic-typ] fr%u wurf %d (vorher %d, vorrat %d)\n", kmyGetFrameCount(), pick, c->slot,
+                pick >= 0 ? s_spare_n[pick] : -1);
+    if (pick < 0 || pick == c->slot || s_spare_n[pick] <= 0) return;
+    GameObject *n = s_spare[pick][--s_spare_n[pick]];
+    if (c->obj && c->slot >= 0 && c->slot < 17 && s_spare_n[c->slot] < TRAFFIC_MAX) {
+        c->obj->flags &= ~OBJ_FLAG_ACTIVE;
+        s_spare[c->slot][s_spare_n[c->slot]++] = c->obj;
+    }
+    c->obj = n;
+    c->slot = pick;
+    s_swaps++;
+}
+
 /* Ein Fahrzeug an einem Schnittpunkt in Dienst stellen. Strasse, Punktindex
  * und `t` kommen aus der Kandidatensuche (348), die aus denselben zwei
  * ROM-Primitiven gebaut ist, die der Nachsetzer benutzt. */
@@ -609,9 +741,9 @@ static void car_pick_lane(TrafficCar *c)
     int present[3], np = 0;
     for (int cat = 0; cat < 3; cat++) if (cnt[cat]) present[np++] = cat;
     if (np == 0) return;
-    int cat = present[rand() % np];
+    int cat = present[trng(np)];
     if (c->cat >= 0 && c->cat < 3 && cnt[c->cat] && c->in_jct) cat = c->cat;   /* (1204) keep the category */
-    int lane = list[cat][rand() % cnt[cat]];
+    int lane = list[cat][trng(cnt[cat])];
     if (c->in_jct && c->cat == cat)   /* (1204) keep the lane when it serves the category */
         for (int k = 0; k < cnt[cat]; k++) if (list[cat][k] == c->lane) lane = c->lane;
     c->cat = cat; c->lane = lane;
@@ -635,6 +767,41 @@ static int car_spot_taken(const TrafficCar *c)
     return 0;
 }
 
+/* (1591) Einsetzen nach FUN_8c0394a6 (todo (1587) Nachtraege 6-8, (1590)).
+ * Abstandstest VOR allen Wuerfen: fuer jedes aktive Fahrzeug j derselben
+ * Strasse, das nicht im Kreuzungsuebergang ist (+0x84 == 0):
+ *   s   = 0.5 f^2 + 0.5 f,  f = Strasse+0x2e        (0x8c0394ec..0x8c03951a)
+ *   thr = s + T1[typ j] - T2[typ j] + 1000           (0x8c039584..0x8c0395ae)
+ *   thr^2 > d^2 (xz, Einsetzpunkt zu j)  -> zurueck auf den Stapel.
+ * T1/T2 = Tabelle 0x8c148914/0x8c148918 (Schritt 0x34), nur gelesen, Werte
+ * aus dem Abbild.  Danach frand (Tempo), Kategorie, Spur, frand (Typwahl) --
+ * alle DC-LCG.  Der Typ-MODELLTAUSCH ist nicht gebaut; sein Wurf wird
+ * verbraucht, damit die gemeinsame Folge gleich lang bleibt.
+ * HH_TRAFFIC_PLACE_OLD=1 = alt (700 je Spur, Tempo/Typ behalten, libc). */
+static const float s_type_t1[17] = { 95,110,82,82,82,82,103,82,82,79,99,86,103,98,123,124,88 };
+static const float s_type_t2[17] = { 499,557,490,490,490,490,490,570,570,559,448,502,517,585,517,508,505 };
+static int place_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_PLACE_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static int rom_gap_blocked(int road, const float p[3])
+{
+    int f = traffic_road_field_2e(road);
+    float ff = (float)(f > 0 ? f : 0);
+    float sv = 0.5f * ff * ff + 0.5f * ff;
+    for (int j = 0; j < s_count; j++) {
+        const TrafficCar *o = &s_cars[j];
+        if (!o->active || o->in_jct || o->road != road) continue;
+        int t = (o->slot >= 0 && o->slot < 17) ? o->slot : 0;
+        float thr = sv + s_type_t1[t] - s_type_t2[t] + 1000.0f;
+        float dx = o->pos[0] - p[0], dz = o->pos[2] - p[2];
+        if (thr * thr > dx * dx + dz * dz) return 1;
+    }
+    return 0;
+}
+
 static void car_place_at(TrafficCar *c, const float p[3])
 {
     int road = -1, pt = -1; float t = 0.0f;
@@ -645,10 +812,28 @@ static void car_place_at(TrafficCar *c, const float p[3])
     c->in_jct = 0;   /* (1205) a car dropped mid-junction kept its old junction segment */
     c->jlen = 0.0f;
     c->rear_ok = 0;   /* (1214) */
+    if (!place_old()) {
+        if (rom_gap_blocked(road, p)) return;          /* (1591) vor allen Wuerfen */
+        int f2e = traffic_road_field_2e(road);
+        float fr = dc_frand();                            /* Tempo */
+        if (f2e > 0) {
+            c->speed = (float)f2e * (1.0f + 0.5f * fr) * (float)video_tick_rate();
+            c->cruise = c->speed;
+        }
+        c->rnd = fr;
+        s_use_dc = 1; car_pick_lane(c); s_use_dc = 0;     /* Kategorie, Spur */
+        car_swap_type(c, pick_type_rom(dc_frand()));      /* (1595) Typwahl + Objekttausch */
+        c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
+    } else {
     car_pick_lane(c);
     c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
     if (car_spot_taken(c)) return;   /* (1201) stays inactive -> back to the free list */
+    }
     car_set_height(c);
+    c->lane_tgt = c->lane; c->tgt_off = c->lane_off; c->lc_timer = 0;   /* (1602) */
+    c->blink = 0; c->blink_cnt = 1; c->blink_pt = -1; c->hazard = 0; c->off50 = 0;   /* (1606) FUN_8c03a368: +0xf8 = 0, +0xfc = 1 */
+    memset(c->lamp_cur, 0, sizeof c->lamp_cur); memset(c->lamp_tgt, 0, sizeof c->lamp_tgt);
+    c->v_rom = 0.0f; c->dv_rom = 0.0f;
     c->active = 1;
     if (c->obj) {
         c->obj->flags |= OBJ_FLAG_ACTIVE;
@@ -656,6 +841,65 @@ static void car_place_at(TrafficCar *c, const float p[3])
     }
     s_spawned++;
     if (c - s_cars >= 0 && c - s_cars < TRAFFIC_MAX) s_placed_frame[c - s_cars] = kmyGetFrameCount();
+}
+
+/* (1594) Einsetzpunkte wie FUN_8c039d90 (roh 0x8c039e8e..0x8c03a162):
+ * KEINE Schnittsuche, sondern Zuschneiden des Abschnitts S=Punkt k,
+ * T=Punkt k+1 am Trapez (Sutherland-Hodgman), Kante fuer Kante.  Je Kante:
+ *   c1 = Seite von S, c2 = Seite von T (positiv = innen), eps 0.001;
+ *   c1 >  eps: T aussen (c2 < -eps) -> T := Schnitt, Bit 4;
+ *   c1 < -eps: T innen  (c2 >  eps) -> S := Schnitt, Bit 2;
+ *              sonst Bit 1 (beide aussen) -> Abbruch, Abschnitt verworfen;
+ *   |c1| <= eps: nichts.
+ * Die naechste Kante prueft den GEKUERZTEN Abschnitt -- darum liegen die
+ * Endpunkte am Schluss auf dem Rand.  Eingesetzt wird an S (Bit 2), dann an
+ * T (Bit 4); nur x/z werden geschnitten, y bleibt vom Endpunkt.  Innen =
+ * Seite des Trapezmittelpunkts (die Portwelt ist gespiegelt, (661)).
+ * (1593) war der gescheiterte Versuch ohne Kuerzen.
+ * HH_TRAFFIC_EDGE_OLD=1 = traffic_border_crossings (Strecke/Strecke). */
+static int edge_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_EDGE_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static int rom_clip_points(const float quad[4][3], float out[][3], int max)
+{
+    float cen[3] = { 0, 0, 0 };
+    for (int i = 0; i < 4; i++) { cen[0] += quad[i][0] * 0.25f; cen[2] += quad[i][2] * 0.25f; }
+    const float eps = 0.001f;
+    int found = 0;
+    for (int r = 0; r < g_roas.node_count; r++) {
+        if (!road_usable(r)) continue;
+        const RoasNode *nd = &g_roas.nodes[r];
+        for (int k = 0; k + 1 < nd->point_count; k++) {
+            float S[3], T[3];
+            road_point(r, k, S); road_point(r, k + 1, T);
+            int mask = 0;
+            for (int i = 0; i < 4 && !(mask & 1); i++) {
+                const float *E = quad[i], *F = quad[(i + 1) & 3];
+                float sg = cross2(E, F, cen) >= 0.0f ? 1.0f : -1.0f;
+                float c1 = sg * cross2(E, F, S), c2 = sg * cross2(E, F, T);
+                if (c1 > eps) {
+                    if (c2 < -eps) {
+                        float t = c1 / (c1 - c2);          /* S + t (T - S) liegt auf der Geraden */
+                        T[0] = S[0] + t * (T[0] - S[0]); T[2] = S[2] + t * (T[2] - S[2]);
+                        mask |= 4;
+                    }
+                } else if (c1 < -eps) {
+                    if (c2 > eps) {
+                        float t = c1 / (c1 - c2);
+                        S[0] = S[0] + t * (T[0] - S[0]); S[2] = S[2] + t * (T[2] - S[2]);
+                        mask |= 2;
+                    } else mask |= 1;
+                }
+            }
+            if ((mask & 1) || !mask) continue;
+            if ((mask & 2) && found < max) { memcpy(out[found], S, sizeof S); found++; }
+            if ((mask & 4) && found < max) { memcpy(out[found], T, sizeof T); found++; }
+        }
+    }
+    return found;
 }
 
 /* Der Ring, ein Bild. Reihenfolge wie im Tick der DC: erst `FUN_8c039d90`
@@ -667,9 +911,9 @@ static void ring_tick(void)
     if (!traffic_build_far_quad(far_q))   return;
 
     /* Abwurf zuerst, damit die freigewordenen Plaetze noch in diesem Bild
-     * nachgesetzt werden koennen. **In welcher Reihenfolge `FUN_8c03ae0a`
-     * seine beiden Haelften ruft, ist nicht gelesen** -- die Wahl hier ist
-     * eine des Ports und macht hoechstens ein Bild Verzoegerung aus. */
+     * nachgesetzt werden koennen.  (1592) BELEGT: FUN_8c03ae0a ruft unter
+     * `*0x8c205998 != 0` erst FUN_8c039008 (Abwurf), dann FUN_8c039d90
+     * (Einsetzen), beide VOR der Fahrzeugschleife -- wie hier. */
     for (int i = 0; i < s_count; i++) {
         TrafficCar *c = &s_cars[i];
         if (!c->active) continue;
@@ -683,7 +927,7 @@ static void ring_tick(void)
     if (s_free_top <= 0) return;          /* Freiliste leer -> raus, wie im ROM */
 
     float xs[32][3];
-    int nx = traffic_border_crossings(near_q, xs, 32);
+    int nx = edge_old() ? traffic_border_crossings(near_q, xs, 32) : rom_clip_points(near_q, xs, 32);
     if (nx > 32) nx = 32;
     for (int k = 0; k < nx && s_free_top > 0; k++) {
         int idx = s_free[--s_free_top];
@@ -832,26 +1076,166 @@ static int car_box_gap(const TrafficCar *c, const TrafficCar *o, float *gap_out,
     return 1;
 }
 
+/* (1597) Anfahren/Bremsen wie FUN_8c03ae0a 0x8c03d93c..0x8c03da76, je
+ * Logiktakt, Tempo in ROM-Einheiten je Takt (Port: je Sekunde = * rate):
+ *   d = Ziel - Tempo
+ *   d > 0:  Verzoegerung +0x4c == 0 ? (d < 1 ? Tempo = Ziel : Tempo += 1)
+ *                                   : +0x4c -= 1
+ *   d <= 0: fr = frand(); +0x4c = Tempo < 4 ? cc4(10,25) + (int)(20 fr^8)
+ *                                         : cc4(0,6);
+ *           d > -1 ? Tempo = Ziel : Tempo -= (+0x118 > 0 ? 10 : 1)
+ * +0x118 (Haltezeit 5 s, Ziel 0) braucht **0x8c151ddc == 1; den Satz legt
+ * nur API[276] an, das im cd1-Korpus keinen Aufrufer hat (1598) -- auf cd1
+ * also nie, immer -1 wie hier.  Vorher: +-10 je Takt in beide Richtungen
+ * (die Notbremsstufe), keine Reaktionszeit.  HH_TRAFFIC_ACCEL_OLD=1 = alt. */
+static int s_frame_ticks;   /* (1602) */
+static int accel_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_ACCEL_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+static void speed_step(TrafficCar *c, float tgt, float rate, float dt, int nt)
+{
+    if (accel_old()) {
+        float step = 10.0f * rate * (dt * rate);
+        if (c->speed > tgt) { c->speed -= step; if (c->speed < tgt) c->speed = tgt; }
+        else if (c->speed < tgt) { c->speed += step; if (c->speed > tgt) c->speed = tgt; }
+        return;
+    }
+    if (rate <= 0.0f) return;
+    float v = c->speed / rate, t = tgt / rate;
+    for (int k = 0; k < nt; k++) {
+        float d = t - v;
+        float v0 = v;   /* (1606) */
+        if (d > 0.0f) {
+            if (c->delay == 0) v = (d < 1.0f) ? t : v + 1.0f;
+            else c->delay--;
+        } else {
+            float fr = dc_frand();
+            float f8 = fr * fr; f8 *= f8; f8 *= f8;
+            if (v < 4.0f) c->delay = dc_rand_range(10, 25) + (int)(20.0f * f8);
+            else          c->delay = dc_rand_range(0, 6);
+            v = (d > -1.0f) ? t : v - 1.0f;
+        }
+        c->dv_rom = v - v0; c->v_rom = v;   /* (1606) Bremslicht */
+    }
+    c->speed = v * rate;
+}
+
+/* (1604) Vordermann ueber Spuren hinweg, FUN_8c03ae0a 0x8c03d304..0x8c03d522:
+ * gleiche Strasse, anderer vorn, keiner im Uebergang; Kandidat, wenn
+ *   (eigene+0x60 <= 60 und Flagge 124: seine Spur in [meine Spur, mein Ziel])
+ *   oder (seine+0x60 <= 60 und Flagge 120: meine Spur in [seine Spur, sein Ziel])
+ *   (oder die +0x50-Faelle 116/112 -- wirken nur im Wechseltakt, nicht gebaut).
+ * Ohne anstehenden Wechsel (Ziel = Spur, Zaehler 0) ist das "gleiche Spur".
+ * HH_TRAFFIC_LANECAND_OLD=1 = nur gleicher Versatz (alt). */
+static int drive_mode(void);
+static int off50_exact(void);   /* (1613) */
+static long s_cand_extra, s_cand_lost;   /* (1604) */
+static int in_iv(int x, int a, int b) { return (a <= b) ? (x >= a && x <= b) : (x <= a && x >= b); }
+static int lc_old(void);
+static int rom_lane_cand(const TrafficCar *c, const TrafficCar *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TRAFFIC_LANECAND_OLD"); old = (e && e[0] == '1'); }
+    if (old || !drive_mode() || lc_old()) return fabsf(o->lane_off - c->lane_off) <= 1.0f;
+    int r = (c->lc_timer <= 60 && in_iv(o->lane, c->lane, c->lane_tgt))       /* 124 */
+         || (o->lc_timer <= 60 && in_iv(c->lane, o->lane, o->lane_tgt))       /* 120 */
+         || (o->lane == c->lane && (!off50_exact() || c->off50 || o->off50));   /* (1613) mit +0x50; (1606) 116 = seine Spur in [meine Spur, meine vorige]
+                                   * (0x8c03d3f6..0x8c03d450), 112 umgekehrt (..0x8c03d4a6),
+                                   * je mit +0x50; +0x54 = Spur ausser im Wechseltakt -> "gleiche
+                                   * Spur". +0x50 (Abstand zum Lenkziel > 10) als 1 angenommen. */
+    int same = fabsf(o->lane_off - c->lane_off) <= 1.0f;
+    if (r && !same) s_cand_extra++;      /* Diagnose: nur die ROM-Regel */
+    if (!r && same) s_cand_lost++;       /* Diagnose: nur die alte Regel */
+    return r;
+}
+
+static long s_stop_hold, s_emerg;   /* (1611) */
+static long s_hazards;   /* (1612) */
+static int hazard_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_HAZARD"); on = !(e && e[0] == '0'); }
+    return on;
+}
+/* (1631) Der SPIELER als Vordermann, ROM FUN_8c03ae0a 0x8c03c900..0x8c03cb88,
+ * VOR der Fahrzeugschleife (sie vergleicht dann gegen dieses Ergebnis):
+ *   H = Blickrichtung des eigenen Wagens (Objektmatrix 0x8c09ae84, negiert),
+ *   P = Lage des besessenen Objekts *0x8c25abac (0x8c09aeb2);
+ *   t = Projektion von P auf die Linie Wagen -> Wagen+H (FUN_8c097a9a);
+ *   0 <= t <= 3000, sonst kein Kandidat;
+ *   Querabstand |Wagen + t*H - P| (2D) < 200 + 0.5*Breite (0x8c14891c);
+ *   Luecke = t + Tabelle+0xc - Tabelle+0x10 - 100 (0x8c03cb4a..cb5e);
+ *   Tempo  = *0x8c2e1584 (Fahrzeugtempo, km/h) * d^2, d = Skalarprodukt der
+ *            beiden 2D-Blickrichtungen, < 0 -> 0 (0x8c03cae8..cb78).
+ * Die km/h-Zahl steht im ROM unmittelbar neben Wagentempi in Einheiten je
+ * Takt (100 km/h = 2778 cm/s ~ 93 Einheiten je 1/30 s); der Port fuehrt
+ * Wagentempi je Sekunde, also * Takt.  Zu Fuss ist das Fahrzeugtempo 0 --
+ * die Wagen halten vor Jack.  HH_TRAFFIC_PLAYER_LEAD=0 = alt (Spieler
+ * unsichtbar fuer den Verkehr). */
+static int player_lead(const TrafficCar *c, float *gap_out, float *v_out)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_PLAYER_LEAD"); on = !(e && e[0] == '0'); }
+    if (!on || !c->obj) return 0;
+    int ps = asb_get_player_slot();
+    const GameObject *p = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;
+    if (!p) return 0;
+    float fx, fz, px, pz;
+    obj_forward_from_yaw(c->obj->rot[1], &fx, &fz);
+    obj_forward_from_yaw(p->rot[1], &px, &pz);
+    float dx = p->pos[0] - c->pos[0], dz = p->pos[2] - c->pos[2];
+    float t = dx * fx + dz * fz;
+    if (t < 0.0f || t > 3000.0f) return 0;
+    float qx = c->pos[0] + t * fx - p->pos[0], qz = c->pos[2] + t * fz - p->pos[2];
+    int cs = (c->slot >= 0 && c->slot < 17) ? c->slot : 0;
+    if (!(sqrtf(qx * qx + qz * qz) < 200.0f + 0.5f * s_veh_width[cs])) return 0;
+    float d = fx * px + fz * pz;
+    if (d < 0.0f) d = 0.0f;
+    float kmh = bike_active() ? bike_speed() * 0.036f : 0.0f;
+    *gap_out = t + s_veh_front[cs] - s_veh_len[cs] - 100.0f;
+    *v_out = kmh * d * d * (float)video_tick_rate();
+    return 1;
+}
+
 static void traffic_follow(float dt)
 {
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_TRAFFIC_FOLLOW"); on = !(e && e[0] == '0'); }
     if (!on) return;
     float rate = (float)video_tick_rate();
+    static float tick_acc = 0.0f;   /* (1597) Logiktakte dieses Bildes */
+    tick_acc += dt * rate;
+    int nt = (int)tick_acc;
+    tick_acc -= (float)nt;
+    s_frame_ticks = nt;   /* (1602) auch fuer den Spurwechsel-Zaehler */
     for (int i = 0; i < s_count; i++) {
         TrafficCar *c = &s_cars[i];
         if (!c->active) continue;
         if (c->cruise <= 0.0f) c->cruise = c->speed;
         float prog = (float)c->point + c->t, best = 1e10f, vlead = 0.0f;
+        int lead = -1;   /* (1612) Platz 80 */
+        int lead_player = 0;   /* (1631) Stapel+0x6c == 0 */
+        float vpre = c->speed;   /* (1612) Platz 32 vor dem Takt */
         float li = (c->slot >= 0 && c->slot < 17) ? s_veh_len[c->slot] : 500.0f;
         static int boxr = -1;
         if (boxr < 0) { const char *e = getenv("HH_TRAFFIC_BOX"); boxr = !(e && e[0] == '0'); }
+        {   /* (1631) erst der Spieler, dann die Wagen */
+            float g, v;
+            if (player_lead(c, &g, &v) && g < best) { best = g; vlead = v; lead = -1; lead_player = 1;
+                static int pt = -1; if (pt < 0) pt = getenv("HH_TRAFFIC_PLAYER_TRACE") != NULL;
+                if (pt && kmyGetFrameCount() % 30 == 0)
+                    fprintf(stderr, "[spielerlead] Bild %u: #%d Luecke %.0f v_lead %.0f eigenes %.0f Reise %.0f Wagen %.1f %.1f\n",
+                            kmyGetFrameCount(), i, (double)g, (double)v, (double)c->speed, (double)c->cruise, (double)c->pos[0], (double)c->pos[2]); }
+        }
         if (boxr) {   /* (1238) ROM candidate cases 0x8c03cde0..0x8c03cf32 + box gap */
             for (int j = 0; j < s_count; j++) {
                 TrafficCar *o = &s_cars[j];
                 if (j == i || !o->active) continue;
                 int cand;
-                if (!o->in_jct) cand = (o->road == c->road && fabsf(o->lane_off - c->lane_off) <= 1.0f);
+                if (!o->in_jct) cand = (o->road == c->road && (c->in_jct ? fabsf(o->lane_off - c->lane_off) <= 1.0f : rom_lane_cand(c, o)));   /* (1604) */
                 else if (!c->in_jct) cand = (o->old_road != c->road) || fabsf(o->old_off - c->lane_off) <= 1.0f;
                 else cand = (o->old_road != c->old_road) || fabsf(o->old_off - c->old_off) <= 1.0f;
                 if (!cand) continue;
@@ -862,7 +1246,7 @@ static void traffic_follow(float dt)
                             kmyGetFrameCount(), i, c->road, c->in_jct, c->old_road, j, o->road, o->in_jct, o->old_road,
                             (double)o->pos[0], (double)o->pos[2], (double)o->speed, hit2 ? "TREFFER" : "frei", hit2 ? (double)g : 0.0, hit2 ? (double)v : 0.0);
                 }
-                if (car_box_gap(c, o, &g, &v) && g < best) { best = g; vlead = v;
+                if (car_box_gap(c, o, &g, &v) && g < best) { best = g; vlead = v; lead = j; lead_player = 0;
                     static long nk[4]; static int said_k = 0; static const char *bt = (const char *)1;
                     if (bt == (const char *)1) bt = getenv("HH_TRAFFIC_BOX_TRACE");
                     if (bt) { int k = !o->in_jct ? 0 : (!c->in_jct ? (o->old_road != c->road ? 1 : 2) : (o->old_road != c->old_road ? 3 : 2));
@@ -900,7 +1284,7 @@ static void traffic_follow(float dt)
             }
             float lj = (o->slot >= 0 && o->slot < 17) ? s_veh_len[o->slot] : 500.0f;
             float gap = hh_dist2d(o->pos, c->pos) - 0.5f * (li + lj);
-            if (gap < best) { best = gap; vlead = o->speed; }
+            if (gap < best) { best = gap; vlead = o->speed; lead = j; lead_player = 0; }
         }
     have_leader:
         if (traffic_lights_on() && c->road >= 0 && c->road < g_roas.node_count) {   /* (1202) red light */
@@ -912,9 +1296,8 @@ static void traffic_follow(float dt)
                             h[12], s_tl_phase[h[12]], h[13], (double)car_road_left(c), (double)stop);
                 if (stop > 0.0f && stop < 4000.0f && stop < best) {
                     float tgt = (stop / 4000.0f) * c->cruise;
-                    float step = 10.0f * rate * (dt * rate);
-                    if (c->speed > tgt) { c->speed -= step; if (c->speed < tgt) c->speed = tgt; }
-                    else if (c->speed < tgt) { c->speed += step; if (c->speed > tgt) c->speed = tgt; }
+                    if (hazard_on() && c->hazard > 0) tgt = 0.0f;   /* (1612) Warnblinker zuerst */
+                    speed_step(c, tgt, rate, dt, nt);   /* (1597) */
                     continue;
                 }
             }
@@ -923,12 +1306,31 @@ static void traffic_follow(float dt)
         if (best <= 3000.0f) {
             if (best > 200.0f) target = vlead + (c->cruise - vlead) * ((best - 200.0f) / 2800.0f);
             else               target = vlead * 0.5f;
+            static int sr = -1;
+            if (sr < 0) { const char *e = getenv("HH_TRAFFIC_STOPRULE"); sr = !(e && e[0] == '0'); }
+            if (sr) {
+                /* (1611) 0x8c03d630..0x8c03d66a: Abstand < 250, Tempo < 5 (ROM-
+                 * Einheiten je Takt) und < erlaubt -> Ziel 0 (nicht anrollen).
+                 * 0x8c03d88c..0x8c03d8ca: Abstand < 50, Tempo > erlaubt -> Tempo,
+                 * Ziel UND +0x3c = erlaubt; danach der normale Temposchritt
+                 * (0x8c03d93c..).  Die +0x3c-Absenkung haelt bis zur Kreuzung (1610). */
+                if (best < 250.0f && c->speed < 5.0f * rate && c->speed < vlead) { target = 0.0f; s_stop_hold++; }
+                /* (1631) nur hinter einem WAGEN: 0x8c03d898 fragt Stapel+0x6c, den
+                 * die Wagenfaelle auf 1 setzen (0x8c03d2a8, 0x8c03d5b4), der
+                 * Spielerfall auf 0 (0x8c03cb78). */
+                if (best < 50.0f && c->speed > vlead && !lead_player) { c->speed = vlead; c->cruise = vlead; target = vlead; s_emerg++; }
+            } else
             if (best < 50.0f && c->speed > vlead) { c->speed = vlead; continue; }
         }
-        float step = 10.0f * rate * (dt * rate);
-        if (c->speed > target) { c->speed -= step; if (c->speed < target) c->speed = target; }
-        else if (c->speed < target) { c->speed += step; if (c->speed > target) c->speed = target; }
+        if (hazard_on() && c->hazard > 0) target = 0.0f;   /* (1612) 0x8c03d608: Warnblinker -> Ziel 0 */
+        speed_step(c, target, rate, dt, nt);   /* (1597) */
         if (c->speed < 0.0f) c->speed = 0.0f;
+        /* (1612) 0x8c03da88..0x8c03db0a: Abstand < 50, Hindernis, Tempo-
+         * aenderung im Takt < -9,259 (ROM-Einheiten) -> eigenes +0x0c =
+         * 15 s, Hindernis-Fahrzeug 10 s (Takte/s = rate). */
+        if (hazard_on() && nt > 0 && best < 50.0f && lead >= 0 && (c->speed - vpre) / rate < -9.259259f) {
+            c->hazard = 15 * (int)rate; s_cars[lead].hazard = 10 * (int)rate; s_hazards++;
+        }
     }
 }
 
@@ -1000,8 +1402,327 @@ static void car_segment(const TrafficCar *c, float a[3], float b[3])
     road_point(c->road, c->point + 1, b);
 }
 
+/* (1600) Fahren ENTLANG DER GIERUNG auf offener Strasse, wie FUN_8c03ae0a:
+ *   Lenken (0x8c03b4b4..0x8c03b670, Gesetz aus (1207)) auf das Ziel
+ *   P[k] + Spurversatz, k = +0x7c = point+1;
+ *   Fahren entlang +0x30 mit Tempo * 0.9259259 (0x8c03b69c, FUN_8c038f10);
+ *   Weiterschalten (0x8c03bcca..0x8c03bd60): FUN_8c0977c2 = Seitentest der
+ *   Lage gegen die Gerade durch P[k] in Richtung des Versatzvektors, also
+ *   die Senkrechte durch P[k] -- hier als Skalarprodukt mit der
+ *   Abschnittsrichtung (spiegelungsfest).  `t` ist nur noch die Projektion
+ *   (fuer Folgen, Ampel, Strassenende).  Vorher klebte die Lage an der
+ *   Spurlinie; Spurwechsel/Neuwuerfe waeren Seitenspruenge gewesen.
+ *   HH_TRAFFIC_DRIVE=0 = alt.  In der Kreuzung bleibt die Kurve (1206). */
+static int drive_mode(void)
+{
+    static int m = -1;
+    if (m < 0) { const char *e = getenv("HH_TRAFFIC_DRIVE"); m = !(e && e[0] == '0'); }
+    return m;
+}
+static float steer_toward(float y, float tgt, float ticks)
+{
+    const float DEG = 0.01745329f, PI = 3.14159265f;
+    for (int it = 0; it < 8 && ticks > 1e-4f; it++) {
+        float f = ticks > 1.0f ? 1.0f : ticks; ticks -= f;
+        float d = tgt - y; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI;
+        float k = fabsf(d) > PI * 0.5f ? 1.0f : fabsf(d) * 0.6366197f;
+        float step = DEG * (0.5f + 10.0f * k) * f;
+        if (fabsf(d) < DEG || fabsf(d) <= step) y = tgt;
+        else y += d > 0 ? step : -step;
+    }
+    while (y > PI) y -= 2 * PI;
+    while (y < -PI) y += 2 * PI;
+    return y;
+}
+static void lane_target(const TrafficCar *c, int k, float out[3])
+{
+    float a[3], b[3];
+    road_point(c->road, k - 1, a); road_point(c->road, k, b);
+    out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
+    float dx = b[0] - a[0], dz = b[2] - a[2], l = sqrtf(dx * dx + dz * dz);
+    if (l > 1e-3f && c->lane_off != 0.0f) { out[0] += dz / l * c->lane_off; out[2] += -dx / l * c->lane_off; }
+}
+static float s_xte_max; static long s_xte_frames, s_xte_n;   /* (1600) Diagnose */
+static long s_rerolls;   /* (1601) */
+long traffic_reroll_count(void) { return s_rerolls; }
+static void lc_tick(TrafficCar *c);
+static int lc_old(void);
+/* (1613) Blinker aus genau nach ROM: +0x50 = 2D-Abstand zum versetzten
+ * Lenkziel > 10 (FUN_8c0a7fda); faellt er auf <= 10 (und > 0), werden +0x50
+ * und +0xf8 geloescht.  HH_TRAFFIC_OFF50=0 = Naeherung aus (1606). */
+static long s_off50_clears;
+static int off50_exact(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_OFF50"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static void drive_step(TrafficCar *c, int i, float dt)
+{
+    if (!lc_old()) lc_tick(c);   /* (1602) */
+    int n = g_roas.nodes[c->road].point_count;
+    if (c->point + 1 >= n) return;
+    unsigned now = kmyGetFrameCount();
+    float T[3]; lane_target(c, c->point + 1, T);
+    float tx = T[0] - c->pos[0], tz = T[2] - c->pos[2];
+    if (off50_exact()) {   /* (1613) 0x8c03b76a..0x8c03b882 */
+        float dd = sqrtf(tx * tx + tz * tz);
+        if (dd > 10.0f) c->off50 = 1;
+        else if (dd > 0.0f && c->off50) { c->off50 = 0; c->blink = 0; s_off50_clears++; }
+    }
+    float tgt = (tx * tx + tz * tz > 1e-6f) ? obj_yaw_for_direction(tx, tz) : c->yaw;
+    if (c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now) c->yaw = tgt;
+    else c->yaw = steer_toward(c->yaw, tgt, dt * (float)video_tick_rate());
+    c->yaw_frame = now;
+    static float k926 = -1.0f;
+    if (k926 < 0.0f) { const char *e = getenv("HH_TRAFFIC_926"); k926 = (e && e[0] == '0') ? 1.0f : 0.9259259f; }
+    float fx = 0.0f, fz = 0.0f; obj_forward_from_yaw(c->yaw, &fx, &fz);
+    float stepl = c->speed * k926 * dt;
+    c->pos[0] += fx * stepl; c->pos[2] += fz * stepl;
+    /* Weiterschalten: Senkrechte durch P[point+1] ueberquert? */
+    while (c->point + 1 < n) {
+        float a[3], b[3];
+        road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+        float dx = b[0] - a[0], dz = b[2] - a[2];
+        if ((c->pos[0] - b[0]) * dx + (c->pos[2] - b[2]) * dz >= 0.0f) c->point++;
+        else break;
+    }
+    if (c->point + 1 < n) {
+        float a[3], b[3];
+        road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+        float dx = b[0] - a[0], dz = b[2] - a[2], l2 = dx * dx + dz * dz;
+        float t = l2 > 1e-6f ? ((c->pos[0] - a[0]) * dx + (c->pos[2] - a[2]) * dz) / l2 : 0.0f;
+        c->t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+        float l = sqrtf(l2);   /* Abweichung von der Spurlinie (quer) */
+        if (l > 1e-3f) {
+            float q = ((c->pos[0] - a[0]) * dz - (c->pos[2] - a[2]) * dx) / l;
+            float e = fabsf(q - c->lane_off);
+            s_xte_n++;
+            if (e > s_xte_max) s_xte_max = e;
+            if (e > 50.0f) s_xte_frames++;
+            /* (1606) Blinker aus (0x8c03b870): naeherungsweise beim Erreichen
+             * eines Punktes auf der Spur (ROM: Abstand zum Lenkziel <= 10). */
+            if (!off50_exact() && c->point != c->blink_pt) {
+                c->blink_pt = c->point;
+                if (e <= 10.0f && c->lc_timer == 0 && c->lane == c->lane_tgt) c->blink = 0;
+            }
+        }
+    } else c->t = 0.0f;
+}
+
+/* (1602) Spurwechsel-Zaehler +0x60 nach dem Kreuzungsende:
+ *   q = (Strasse+0x58 - 4000) / (f * v),  f = Strasse+0x2e, v = +0x14
+ *   q < 1:  +0x60 = 0 (sofort)
+ *   sonst:  +0x60 = 1000 / (int)(f * v) + (int)(frand() * q)   (__divls r1/r0)
+ * Strasse+0x58 = Laenge der Strasse in der Bodenebene -- BELEGT (1653):
+ * die Nachbearbeitung FUN_8c0c9316 setzt +0x58 = 0 (0x8c0c93e0) und
+ * summiert FUN_8c0a8198((P[i].x,P[i].z),(P[i+1].x,P[i+1].z)) fuer
+ * i = 0..n-2 (0x8c0c93f0..0x8c0c9478), n = u16 Strasse+0.  Je Takt (nicht in der Kreuzung): ist
+ * 0 < +0x60 < 90, ein frand (Blinkerwurf, 0x8c03b3ca; der Blinker selbst
+ * ist nicht gebaut); dann +0x60 -= 1; bei 0 +0x80 = +0x64.
+ * HH_TRAFFIC_LC_OLD=1 = (1601): Spur sofort. */
+static int lc_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_TRAFFIC_LC_OLD"); o = (e && e[0] == '1'); }
+    return o;
+}
+static float road_len2d(int r)
+{
+    float L = 0.0f;
+    for (int k = 0; k + 1 < g_roas.nodes[r].point_count; k++) {
+        float a[3], b[3]; road_point(r, k, a); road_point(r, k + 1, b);
+        L += hh_dist2d(a, b);
+    }
+    return L;
+}
+static long s_lc_armed, s_lc_done;
+static long s_jct_rolls;   /* (1607) */
+static int jct_blink_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_JCT_BLINK"); on = !(e && e[0] == '0'); }
+    return on;
+}
+/* Restweg in der Ebene vom Fahrzeug bis zum Strassenende (ROM:
+ * Strasse+0x58 * (1 - +0x74)). */
+static float road_rem2d(const TrafficCar *c)
+{
+    int n = g_roas.nodes[c->road].point_count;
+    if (c->point + 1 >= n) return 0.0f;
+    float a[3], b[3]; road_point(c->road, c->point, a); road_point(c->road, c->point + 1, b);
+    float L = hh_dist2d(a, b) * (1.0f - c->t);
+    for (int k = c->point + 1; k + 1 < n; k++) { road_point(c->road, k, a); road_point(c->road, k + 1, b); L += hh_dist2d(a, b); }
+    return L;
+}
+/* Zahl der Kategorien mit mindestens einer Spur (Strasse+0x36). */
+static int road_ncat(int r)
+{
+    if (r < 0 || r >= g_roas.node_count) return 0;
+    const uint8_t *h = g_roas.nodes[r].header;
+    int nl = h[0], np = 0; if (nl < 1 || nl > 5) return 0;
+    for (int cat = 0; cat < 3; cat++) { int any = 0; for (int i = 0; i < nl; i++) if (h[14 + 3 * i + cat]) any = 1; np += any; }
+    return np;
+}
+static void lc_arm(TrafficCar *c)
+{
+    float f = (float)traffic_road_field_2e(c->road);
+    float v = 1.0f + 0.5f * c->rnd;
+    float fv = f * v;
+    c->lc_timer = 0;
+    if (fv > 0.0f) {
+        float q = (road_len2d(c->road) - 4000.0f) / fv;
+        if (!(q < 1.0f)) {
+            int ifv = (int)fv;
+            c->lc_timer = (ifv != 0 ? 1000 / ifv : 0) + (int)(dc_frand() * q);
+        }
+    }
+    {   /* Diagnose (1604): HH_TRAFFIC_LC_FORCE=<Takte> erzwingt eine lange
+         * Ankuendigung, damit die Kandidatenregel ueberhaupt greifen kann. */
+        const char *e = getenv("HH_TRAFFIC_LC_FORCE");
+        if (e && c->lane != c->lane_tgt) c->lc_timer = atoi(e);
+    }
+    c->blink = 0;   /* (1607) 0x8c03b396: beide Zweige (q < 1 ueber 0x8c03b340) loeschen +0xf8 */
+    s_lc_armed++;
+    if (c->lc_timer == 0 && c->lane != c->lane_tgt) { c->lane = c->lane_tgt; c->lane_off = c->tgt_off; s_lc_done++; }
+}
+static void lc_tick(TrafficCar *c)
+{
+    for (int k = 0; k < s_frame_ticks; k++) {
+        if (c->lc_timer != 0) {
+            if (c->lc_timer < 90) {   /* Blinkerwurf, 0x8c03b3ca..0x8c03b42c (1606) */
+                float fr = dc_frand();
+                if (fr > c->rnd) { if (c->lane < c->lane_tgt) c->blink = 1; else if (c->lane > c->lane_tgt) c->blink = 2; }
+            }
+            c->lc_timer--;
+            if (c->lc_timer == 0 && c->lane != c->lane_tgt) { c->lane = c->lane_tgt; c->lane_off = c->tgt_off; s_lc_done++; }
+        }
+        /* (1607) Kreuzungsblinker, 0x8c03d6e2..0x8c03d764: nicht in der
+         * Kreuzung, Restweg L*(1-Fortschritt) - 300 < 1500, mehr als eine
+         * Kategorie (Strasse+0x36): je Takt frand; > Fahrerzufall ->
+         * Kategorie 0 = links (2), 2 = rechts (1).  HH_TRAFFIC_JCT_BLINK=0 = aus. */
+        if (jct_blink_on() && !c->in_jct && road_rem2d(c) - 300.0f < 1500.0f && road_ncat(c->road) > 1) {
+            float fr = dc_frand();
+            if (fr > c->rnd) { if (c->cat == 0) c->blink = 2; else if (c->cat == 2) c->blink = 1; }
+            s_jct_rolls++;
+        }
+    }
+}
+
+/* (1606) Lampen, FUN_8c03ae0a 0x8c03db26..0x8c03ddb0 + FUN_8c03ad28:
+ * nur Modelle mit 9 bzw. 11 Zeilen in obj+0x1a4 (COLS zaehlt mit, (1605)).
+ * Rampe Ist->Soll -85/+127; Blinkertakt alle (rand(0,4)+25)/2 Takte;
+ * Bremslicht bei dv <= -0,5, v == 0 oder (dv < 0 und v < 18,52); bei 11
+ * Zeilen Byte 9 = 255, Byte 10 nach Kameraabstand 1000..3000.
+ * HH_TRAFFIC_CARLAMPS=0 = Lampen wie in der Datei (alt). */
+static int s_lamp_set, s_lamp_blinks;
+static void lamps_tick(TrafficCar *c)
+{
+    static int en = -1;
+    if (en < 0) { const char *e = getenv("HH_TRAFFIC_CARLAMPS"); en = !(e && e[0] == '0'); }
+    if (!en || !c->obj || !c->obj->aob_model) return;
+    int rc = c->obj->aob_model->row_count;
+    if (rc != 9 && rc != 11) { c->obj->row_ovr_mask = 0; return; }
+    static const int byte_of[3] = { 7, 6, 8 };
+    for (int k = 0; k < s_frame_ticks; k++) {
+        if (--c->blink_cnt == 0) {
+            int *T = c->lamp_tgt, *C = c->lamp_cur;
+            switch (c->blink) {
+            case 0: T[0] = 0; T[1] = 0; break;
+            case 1: T[1] = C[1] < 255 ? 255 : 0; T[0] = 0; break;
+            case 2: T[0] = C[0] < 255 ? 255 : 0; T[1] = 0; break;
+            case 3: T[0] = T[1] = C[0] < 255 ? 255 : 0; break;
+            }
+            c->blink_cnt = (dc_rand_range(0, 4) + 25) / 2;
+            if (c->blink) s_lamp_blinks++;
+        }
+        float v = c->v_rom, dv = c->dv_rom;
+        c->lamp_tgt[2] = (!(dv > -0.5f) || v == 0.0f || (dv < 0.0f && v < 18.518518f)) ? 255 : 0;
+        for (int s = 0; s < 3; s++) {
+            int *C = &c->lamp_cur[s], T = c->lamp_tgt[s];
+            if (T < *C) { *C -= 0x55; if (*C < 0) *C = 0; }
+            else if (*C < T) { *C += 0x7f; if (*C > 255) *C = 255; }
+            c->obj->row_ovr[byte_of[s]] = (uint8_t)*C;
+        }
+    }
+    c->obj->row_ovr_mask = (1u << 6) | (1u << 7) | (1u << 8);
+    {   /* (1606) Diagnose: HH_TRAFFIC_LAMP_TRACE=1 druckt die Lampen blinkender/bremsender Fahrzeuge, =2 nur blinkender, =3 nur Warnblinker */
+        static int tr = -1, said = 0;
+        if (tr < 0) { const char *e = getenv("HH_TRAFFIC_LAMP_TRACE"); tr = e ? atoi(e) : 0; }
+        if (tr && said < 60 && (tr == 3 ? c->blink == 3 : tr == 2 ? c->blink != 0 : (c->blink || c->lamp_cur[2]))) {
+            said++;
+            fprintf(stderr, "[lampe] Bild %u Fahrzeug %ld: Blinker %d Takt %d, links %d rechts %d Bremse %d (v %.2f dv %.2f)\n",
+                    kmyGetFrameCount(), (long)(c - s_cars), c->blink, c->blink_cnt,
+                    c->obj->row_ovr[7], c->obj->row_ovr[6], c->obj->row_ovr[8], (double)c->v_rom, (double)c->dv_rom);
+        }
+    }
+    if (rc == 11) {
+        float eye[3], up[3], d = 0.0f;
+        if (camera_view_eye_up(eye, up)) {
+            float dx = c->obj->pos[0] - eye[0], dy = c->obj->pos[1] - eye[1], dz = c->obj->pos[2] - eye[2];
+            d = sqrtf(dx * dx + dy * dy + dz * dz);
+        }
+        int a = d > 3000.0f ? 255 : (d < 1000.0f ? 0 : (int)((d - 1000.0f) / 2000.0f * 255.0f));
+        c->obj->row_ovr[9] = 255; c->obj->row_ovr[10] = (uint8_t)a;
+        c->obj->row_ovr_mask |= (1u << 9) | (1u << 10);
+    }
+    s_lamp_set++;
+}
+
+/* (1610) Reisetempo +0x3c je Strasse/Kategorie (vorher lebenslang das
+ * Starttempo).  Kreuzungseintritt: Kategorietempo Strasse+0x4c+4*Kat =
+ * FUN_8c0c9164(alt, neu) (Nachbearbeitung FUN_8c0c9316 0x8c0c9368..0x8c0c93d8):
+ * u = P[n-2]-P[n-1] der alten, w = Q0-Q1 der neuen Strasse (x,z;
+ * FUN_8c0a8100 a -= b), beide normiert, x = pi - acos(u.w) = Ablenkung;
+ * x > pi/2: (x - pi/2)/(pi/2) * (f_neu - 30) + 30, sonst 20 * x/(pi/2) + 10.
+ * Kreuzungsende: f_neu * (1 + 0.5 rnd) (0x8c03c2f4..0x8c03c312).
+ * HH_TRAFFIC_CRUISE=0 = alt. */
+static long s_cruise_jct, s_cruise_end, s_cruise_early;
+static int cruise_early(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_CRUISE_EARLY"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static int cruise_rom(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_TRAFFIC_CRUISE"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static float cat_speed(int A, int B)
+{
+    if (A < 0 || B < 0 || A >= g_roas.node_count || B >= g_roas.node_count) return -1.0f;
+    int na = g_roas.nodes[A].point_count, nb = g_roas.nodes[B].point_count;
+    if (na < 2 || nb < 2) return -1.0f;
+    float p0[3], p1[3], q0[3], q1[3];
+    road_point(A, na - 2, p0); road_point(A, na - 1, p1); road_point(B, 0, q0); road_point(B, 1, q1);
+    float ux = p0[0] - p1[0], uz = p0[2] - p1[2], wx = q0[0] - q1[0], wz = q0[2] - q1[2];
+    float lu = sqrtf(ux * ux + uz * uz), lw = sqrtf(wx * wx + wz * wz);
+    if (lu < 1e-6f || lw < 1e-6f) return -1.0f;
+    float d = (ux * wx + uz * wz) / (lu * lw);
+    if (d > 1.0f) d = 1.0f; if (d < -1.0f) d = -1.0f;
+    float x = 3.14159265f - acosf(d), h = 1.5707963f;
+    int f = traffic_road_field_2e(B);
+    if (x > h) return (x - h) / h * ((float)f - 30.0f) + 30.0f;
+    return 20.0f * (x / h) + 10.0f;
+}
+
 void traffic_tick(float dt)
 {
+    {   /* (1615) Diagnose: HH_TRAFFIC_CATSPEED=1 druckt einmal je Level die
+         * Kategorietempi aller Abzweige (Vergleich mit dem Original). */
+        static int said_n = -1;
+        if (getenv("HH_TRAFFIC_CATSPEED") && g_roas.node_count > 0 && said_n != g_roas.node_count) {
+            said_n = g_roas.node_count;
+            for (int r = 0; r < g_roas.node_count; r++)
+                for (int k = 0; k < 3; k++) {
+                    int nx = traffic_road_header_u16(r, 1 + k);
+                    if (nx < 0 || nx >= g_roas.node_count) continue;
+                    fprintf(stderr, "[katv] S%d -> S%d Kat %d: %.2f (f_neu %d)\n", r, nx, k, (double)cat_speed(r, nx), traffic_road_field_2e(nx));
+                }
+        }
+    }
     {   /* HH_TRAFFIC_WATCH=<von>:<bis>: every car's road/point/t/lane/jct each frame in the window */
         static long w0 = -2, w1 = 0;
         if (w0 == -2) { const char *e = getenv("HH_TRAFFIC_WATCH"); w0 = -1; if (e) { w0 = atol(e); const char *c2 = strchr(e, ':'); w1 = c2 ? atol(c2 + 1) : w0 + 100; } }
@@ -1072,8 +1793,8 @@ void traffic_tick(float dt)
                 if (a->active && b->active && hh_dist2d(a->pos, b->pos) < 150.0f) any_hits++;
             }
             if ((long)kmyGetFrameCount() == at)
-                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld\n",
-                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n);
+                fprintf(stderr, "[traffic] kleinster Abstand gleicher Spur bis Bild %ld: %.0f; Paarbilder unter 150 (alle Strassen): %ld; Fahrzeugbilder unter 100/s: %ld; Spruenge > 400: %ld (davon neu gesetzt %ld); Strassenende Nachfolger %ld / Zufall %ld; Drehung je Bild max %.2f rad, > 0.2: %ld; Lenkverzug max %.2f rad, Bilder > 5 Grad: %ld; Karosserie gegen Fahrtrichtung max %.2f rad, Fahrzeugbilder > 10 Grad: %ld von %ld; Spurabweichung max %.0f, Fahrzeugbilder > 50: %ld von %ld; Kreuzungs-Neuwuerfe %ld, Spurwechsel-Zaehler gesetzt %ld, Wechsel %ld; Kandidaten nur ROM %ld / nur alt %ld; Lampenbilder %d, Blinktakte %d, Kreuzungswuerfe %ld; Reisetempo vorab %ld / Eintritt %ld / Ende %ld; Anrollsperre %ld, Notbremse %ld, Warnblinker %ld, +0x50-Loeschungen %ld\n",
+                        at, (double)mn, any_hits, slow, jumps, jumps_placed, s_succ_used, s_succ_random, (double)maxyaw, yawjumps, (double)s_lag_max, s_lag_frames, (double)s_body_max, s_body_frames, s_body_n, (double)s_xte_max, s_xte_frames, s_xte_n, s_rerolls, s_lc_armed, s_lc_done, s_cand_extra, s_cand_lost, s_lamp_set, s_lamp_blinks, s_jct_rolls, s_cruise_early, s_cruise_jct, s_cruise_end, s_stop_hold, s_emerg, s_hazards, s_off50_clears);
         }
     }
 
@@ -1104,7 +1825,28 @@ void traffic_tick(float dt)
         } else {
             len = hh_dist2d(b, a);
         }
-        if (len < 1e-3f) {
+        if (cruise_rom() && cruise_early() && !c->in_jct && c->cat >= 0 && c->cat < 3) {
+            /* (1614) 0x8c03c3fe..0x8c03c5b0: Zielpunkt = letzter Punkt der
+             * Strasse und 2D-Abstand dorthin <= 2000 -> +0x3c = +0xb8 =
+             * Kategorietempo der gewaehlten Ausfahrt (live gemessen: F4 ~48
+             * Bilder vor dem Eintritt).  HH_TRAFFIC_CRUISE_EARLY=0 = erst am Eintritt. */
+            int n = g_roas.nodes[c->road].point_count;
+            if (n >= 2 && c->point + 1 == n - 1) {
+                float L[3]; road_point(c->road, n - 1, L);
+                if (hh_dist2d(c->pos, L) <= 2000.0f) {
+                    int nx = traffic_road_header_u16(c->road, 1 + c->cat);
+                    float v = cat_speed(c->road, nx);
+                    if (v > 0.0f) { float cr = v * (float)video_tick_rate(); if (c->cruise != cr) s_cruise_early++; c->cruise = cr; }
+                }
+            }
+        }
+        if (hazard_on()) for (int k = 0; k < s_frame_ticks; k++)   /* (1612) 0x8c03ae8c / 0x8c03db36 */
+            if (c->hazard > 0 && --c->hazard == 0) c->blink = 0;
+        if (hazard_on() && c->hazard > 0) c->blink = 3;
+        lamps_tick(c);   /* (1606) */
+        if (drive_mode() && !c->in_jct && !(s_placed_frame[i] + 1 >= kmyGetFrameCount())) {
+            drive_step(c, i, dt);   /* (1600) */
+        } else if (len < 1e-3f) {
             /* Doppelter Punkt: einen weiter, sonst steht das Fahrzeug fuer
              * immer auf der Nullstrecke. */
             if (c->in_jct) c->in_jct = 0; else c->point++;
@@ -1118,7 +1860,31 @@ void traffic_tick(float dt)
             c->t += (c->speed * k926 * dt) / len;
             while (c->t >= 1.0f) {
                 c->t -= 1.0f;
-                if (c->in_jct) { c->in_jct = 0; c->t = 0.0f; break; }   /* (1204) on the new road */
+                if (c->in_jct) {   /* (1204) on the new road */
+                    c->in_jct = 0; c->t = 0.0f;
+                    if (cruise_rom()) {   /* (1610) 0x8c03c2f4: f_neu * (1 + 0.5 rnd) */
+                        int f = traffic_road_field_2e(c->road);
+                        if (f > 0) { c->cruise = (float)f * (1.0f + 0.5f * c->rnd) * (float)video_tick_rate(); s_cruise_end++; }
+                    }
+                    /* (1601) FUN_8c03ae0a: am ENDE des Uebergangs (+0xa0 >= 1)
+                     * Kategorie cc4(0, Strasse+0x36-1) und Spur cc4(0, ...-1)
+                     * frisch, ohne Beibehalten (todo (1589)).  Mit (1600)
+                     * gleitet der Wagen ueber die Lenkung hinueber.
+                     * HH_TRAFFIC_JCT_REROLL=0 = alt (Spur vom Eintritt). */
+                    static int rr = -1;
+                    if (rr < 0) { const char *e = getenv("HH_TRAFFIC_JCT_REROLL"); rr = !(e && e[0] == '0'); }
+                    if (rr && drive_mode()) {
+                        /* (1602) Korrektur zu (1601): die Kategorie (+0x40) gilt
+                         * sofort, die gewuerfelte Spur wird nur ZIELspur (+0x64);
+                         * +0x80 bleibt, bis der Zaehler +0x60 ablaeuft
+                         * (0x8c03b17e..0x8c03b394, 0x8c03b43c..0x8c03b464). */
+                        int old_lane = c->lane; float old_off = c->lane_off;
+                        s_use_dc = 1; car_pick_lane(c); s_use_dc = 0; s_rerolls++;
+                        c->lane_tgt = c->lane; c->tgt_off = c->lane_off;
+                        if (!lc_old()) { c->lane = old_lane; c->lane_off = old_off; lc_arm(c); }
+                    }
+                    break;
+                }
                 c->point++;
             }
             {   /* HH_TRAFFIC_TRACE=1: Fahrzeug 0 alle 60 Bilder */
@@ -1154,6 +1920,14 @@ void traffic_tick(float dt)
                 c->road = nx; c->point = 0; c->t = 0.0f; c->in_jct = 1;
                 car_pick_lane(c);
                 car_build_curve(c, old_road, old_off, start);   /* (1206) */
+                if (cruise_rom()) {   /* (1610) 0x8c03c5ae: +0x3c = +0xb8 = Kategorietempo */
+                    float v = cat_speed(old_road, nx);
+                    if (v > 0.0f) { c->cruise = v * (float)video_tick_rate(); s_cruise_jct++; }
+                    if (getenv("HH_TRAFFIC_CRUISE_TRACE") && s_cruise_jct <= 12)
+                        fprintf(stderr, "[reise] S%d -> S%d Kat %d: Kategorietempo %.2f (f_neu %d, Fahrer vorher %.2f)\n",
+                                old_road, nx, c->cat, (double)v, traffic_road_field_2e(nx),
+                                (double)(traffic_road_field_2e(old_road) * (1.0f + 0.5f * c->rnd)));
+                }
                 s_succ_used++;
             } else {
                 int r = pick_road();
@@ -1171,10 +1945,16 @@ void traffic_tick(float dt)
          * von Strasse und Punkt. Die Fassung davor hat Position und Blick
          * aus der alten Strecke gebaut. */
         car_segment(c, a, b);   /* (1204) */
+        int drv_pos = drive_mode() && !c->in_jct && !(s_placed_frame[i] + 1 >= kmyGetFrameCount());
+        if (drv_pos) {   /* (1600) Lage ist Zustand; nur y aus der Strasse */
+            c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
+        } else {
         c->pos[0] = a[0] + (b[0] - a[0]) * c->t;
         c->pos[1] = a[1] + (b[1] - a[1]) * c->t;
         c->pos[2] = a[2] + (b[2] - a[2]) * c->t;
-        if (c->in_jct && c->jlen > 1e-3f) {   /* (1206) on the curve, no extra shift */
+        }
+        if (drv_pos) {
+        } else if (c->in_jct && c->jlen > 1e-3f) {   /* (1206) on the curve, no extra shift */
             float q[2], q2[2];
             bez_eval(c->bz, c->t, q);
             bez_eval(c->bz, c->t + 0.02f > 1.0f ? 1.0f : c->t + 0.02f, q2);
@@ -1202,7 +1982,8 @@ void traffic_tick(float dt)
                 static int steer = -1;
                 if (steer < 0) { const char *e = getenv("HH_TRAFFIC_STEER"); steer = !(e && e[0] == '0'); }
                 unsigned now = kmyGetFrameCount();
-                if (!steer || c->in_jct || c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now)
+                if (drv_pos) { tgt = c->yaw; }   /* (1600) gelenkt in drive_step */
+                else if (!steer || c->in_jct || c->yaw_frame == 0 || now - c->yaw_frame > 2 || s_placed_frame[i] + 1 >= now)
                     c->yaw = tgt;   /* in the junction the DC skips this block (0x8c03b3aa) */
                 else {
                     float ticks = dt * (float)video_tick_rate(), y = c->yaw;
@@ -1267,6 +2048,7 @@ void traffic_tick(float dt)
 }
 
 int traffic_count(void) { return s_count; }
+int traffic_slot(int i) { return (i >= 0 && i < s_count) ? s_cars[i].slot : -1; }   /* (1595) */
 
 struct GameObject *traffic_object(int i)
 {

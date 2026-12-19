@@ -1,6 +1,7 @@
 /* The 30-slot projectile pool.  See projectile.h for the ground truth,
  * the DC record layout, and the four places this port knowingly diverges. */
 
+#include "deck_boss.h"
 #include "projectile.h"
 #include "video_mode.h"
 #include "tracer.h"
@@ -148,11 +149,21 @@ const Projectile *projectile_get(int slot)
  * and spawns nothing rather than recycling the oldest.  Kept. */
 /* Read out of 1ST_READ.BIN at 0x8C14B288, stride 0x48. See projectile.h.
  * Authored constants, so the exact bits are kept. */
-static const ProjDescriptor s_desc[PROJ_DESC_COUNT] = {
+static ProjDescriptor s_desc[PROJ_DESC_COUNT] = {   /* (1674) nicht mehr const: FUN_8c01c040 schreibt +0x08 */
     { 1, 0, 210.0f, 13000.0f, 10.0f },   /* (1081) +0x08 damage */
     { 0, 0, 100.0f, 13000.0f,  5.0f },
     { 1, 0, 400.0f, 13000.0f,  5.0f },
 };
+
+/* (1674) FUN_8c01c040 Modus 0/5: 0x8c14b290 = Zeile 0 +0x08 (Wp_Gun-Schaden)
+ * fuer die Dauer des Aquadome-Kampfs auf 2,0 und zurueck. */
+float projectile_descriptor_set_damage(int idx, float dmg)
+{
+    if (idx < 0 || idx >= PROJ_DESC_COUNT) return 0.0f;
+    float old = s_desc[idx].damage;
+    s_desc[idx].damage = dmg;
+    return old;
+}
 
 const ProjDescriptor *projectile_descriptor(int idx)
 { return (idx >= 0 && idx < PROJ_DESC_COUNT) ? &s_desc[idx] : NULL; }
@@ -339,6 +350,7 @@ static int prop_hulls_on(void)
  * facing the shooter -- the frame's +0x2a / +0x0c for an object hit */
 static unsigned s_hull_flags;
 static float    s_hull_normal[3];
+static unsigned s_hull_mask;        /* (1785) 0 = every hull, else only those with one of the bits */
 static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[3], float *t_out)
 {
     const AOBModel *m = obj->aob_model;
@@ -346,6 +358,7 @@ static int prop_hull_hit(const GameObject *obj, const float a[3], const float b[
     int any = 0; float best = 2.0f;
     for (int h = 0; h < m->hull_count; h++)
         for (int k = 0; k < m->hulls[h].ntri; k++) {
+            if (s_hull_mask && !(m->hulls[h].flags & s_hull_mask)) break;
             const uint16_t *tr = m->hull_tris[m->hulls[h].tri0 + k];
             float w[3][3]; int ok = 1;
             for (int j = 0; j < 3; j++) {
@@ -524,7 +537,7 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
         {
             static int skip_all = -1;
             if (skip_all < 0) { const char *e = getenv("HH_PROJ_INSIDE_SKIP_ALL"); skip_all = (e && e[0] == '1'); }
-            int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0;
+            int figure = i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0 || deck_boss_is_boss(i);   /* (1747) */
             float sx = a[0]-c[0], sy = a[1]-c[1], sz = a[2]-c[2];
             int inside = sx*sx + sy*sy + sz*sz < r*r;
             if (!figure && prop_hulls_on()) {             /* (1093) props: the hulls decide */
@@ -570,6 +583,33 @@ take:
     s_sweep_flags = (best >= 0 && best_hull) ? best_flags : 0;
     memcpy(s_sweep_normal, best_n, sizeof s_sweep_normal);
     return best;
+}
+
+/* (1785) FUN_8c116800 for props: the nearest object hull on a segment whose
+ * flags share a bit with `mask` (rec+0x28). -1 = none. */
+int projectile_hull_on_segment(const float a[3], const float b[3], unsigned mask, const GameObject *self, float *t_out)
+{
+    ObjectManager *mgr = objman_get_global();
+    int best = -1; float best_t = 2.0f;
+    s_hull_mask = mask;
+    for (int i = 0; mgr && i < mgr->count; i++) {
+        const GameObject *o = mgr->slots[i];
+        if (!o || o == self || !(o->flags & OBJ_FLAG_ACTIVE) || !(o->flags & OBJ_FLAG_VISIBLE) || o->hit_off) continue;
+        if (!o->aob_model || !(o->aob_model->col_flags & mask)) continue;
+        float t;
+        if (prop_hull_hit(o, a, b, &t) == 1 && t < best_t) { best_t = t; best = i; }
+    }
+    s_hull_mask = 0;
+    if (best >= 0 && t_out) *t_out = best_t;
+    return best;
+}
+
+/* (1748) the first object on a segment, boxes and hulls -- the dynamic
+ * phase of a `_dec` query */
+int projectile_object_on_segment(const float a[3], const float b[3], float *t)
+{
+    float p[3];
+    return sweep_objects(a, b, 0.0f, -1, t, p);
 }
 
 /* (1085) THE IMPACT SOUNDS of FUN_8c0d8410.  Group 33 (G_8c240108,
@@ -698,7 +738,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             if (stun_on < 0) { const char *se = getenv("HH_STUN"); stun_on = !(se && se[0] == '0'); }
             int enemy = (stun_on && s_stun_cb && p->kind == 2 && variant == 1)
                       ? s_stun_cb(hit->object_slot, p->vel)
-                      : asb_enemy_hit(hit->object_slot, p->damage, variant, p->prev);
+                      : asb_enemy_hit_ex(hit->object_slot, p->damage, variant, p->prev, p->heavy);
             if (enemy) impact_play(&s_lock_enemy, 2, "Weapons\\FleshImpact1", hit->point, 1.0f, 0.0f, 1000.0f);   /* (1085) */
             /* (653) FUN_8c0d8410, first branch: an object that owns a
              * rigid-body world (FUN_8c0cfc8c finds it by owner) is KICKED
@@ -1377,7 +1417,9 @@ static int blast_now(int slot, Projectile *p, const float at[3])
     if (p->blast_outer <= 0.0f && p->blast_inner <= 0.0f) return 0;
     fprintf(stderr, "[projectile] slot %d explodes at (%.0f, %.0f, %.0f): inner %.0f, radius %.0f, damage %.0f\n",
             slot, at[0], at[1], at[2], p->blast_inner, p->blast_inner + p->blast_outer, p->damage);
-    if (s_blast_cb) s_blast_cb(p->owner_slot, at, p->blast_inner, p->blast_inner + p->blast_outer, p->damage);
+    if (s_blast_cb) s_blast_cb(p->owner_slot, at, p->blast_inner, p->blast_inner + p->blast_outer, p->damage,
+                               (p->kind == 1 || p->kind == 5) ? 5 : 7);   /* (1722) 0x8c0d8e0e / 0x8c0d8f08 */
+    memcpy(p->pos, at, sizeof p->pos);
     p->stopped = 1;
     p->life = 0.0f;
     return 1;
@@ -1413,6 +1455,11 @@ static void guided_tick(Projectile *p)
                     atan2f(dx, dz) * 57.2958f, sqrtf(dx*dx + dz*dz));
         }
     }
+}
+
+void projectile_set_heavy(int slot, int heavy)
+{
+    if (slot >= 0 && slot < PROJ_MAX && s_pool[slot].active) s_pool[slot].heavy = (uint8_t)(heavy != 0);
 }
 
 void projectile_set_kind(int slot, int kind)

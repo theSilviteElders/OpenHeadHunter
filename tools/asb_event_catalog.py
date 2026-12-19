@@ -36,6 +36,8 @@ Usage:  python3 tools/asb_event_catalog.py [assets_dir]
         python3 tools/asb_event_catalog.py --event 0x19 [assets_dir]
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import collections
 import os
 import sys
@@ -44,8 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sh4_disasm as S
 from inspect_asb import ASBScript
 
-ROM = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                   '../../dump_v2/cd1/1ST_READ.BIN')
+ROM = hh_data.rom_path()
 
 # dispatcher -> (register holding the event number, function's own extent)
 # The extent is what tells a forwarding call site apart from a producer: a
@@ -219,7 +220,7 @@ def main():
         i = args.index('--event')
         only = int(args[i + 1], 0)
         del args[i:i + 2]
-    assets = args[0] if args else 'assets'
+    assets = args[0] if args else hh_data.assets_root()
 
     rom, forwarding = rom_producers()
     scr, n_scripts, unresolved, handlers, handler_scripts = script_producers(assets)

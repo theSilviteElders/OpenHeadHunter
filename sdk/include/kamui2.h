@@ -37,7 +37,9 @@ void kmySetCheapShadowMode(int on);
 void kmySetPixelClippingX(int x);
 void kmySetCullingValue(int val);
 int  kmyWorldMirrored(void);   /* (661) 1: the projection mirrors X (left-handed world) */
-void kmySetStripCull(int mode); /* (708) cull mode recorded per strip: 0 none, 2 = the DC's KM_CULLCW as GL sees it here */
+void kmySetStripCull(int mode);
+void kmyResetStripCullAll(void); /* (1652) cull 0 in EVERY context (current_cull is per context) */
+int  kmyCullCtxOld(void);        /* (1652) HH_CULL_CTX_OLD=1 */ /* (708) cull mode recorded per strip: 0 none, 2 = the DC's KM_CULLCW as GL sees it here */
 void kmySetColorClampMIN(int clamp);
 void kmySetPunchThroughThreshold(int thresh);
 void kmySetStrideWidth(int w);
@@ -176,6 +178,16 @@ void kmyShadowVolumeTri(const float a[3], const float b[3], const float c[3]);
 void kmyShadowVolumeEnd(void);
 int  kmyShadowVolumesDrawn(void);
 int  kmyShadowVolumesAvailable(void);   /* Stencilpuffer da? */
+/* (1632) Reversed-Z: Szene in einem FBO mit 32-Bit-Float-Tiefe, glClipControl
+ * ZERO_TO_ONE, Nahebene = Tiefe 1 (DC: 1/w als float). HH_REVERSED_Z=0 = alt.
+ * Wer selbst Tiefenvergleiche oder Polygonversatz setzt, geht ueber diese
+ * Helfer: kmyDepthFn tauscht LESS<->GREATER, LEQUAL<->GEQUAL; kmyPolygonOffset
+ * dreht das Vorzeichen; kmyDepthClassic(1) schaltet fuer eigene glOrtho-/
+ * glFrustum-Abschnitte auf die alte Tiefenkonvention (Clear 1, -1..1). */
+int          kmyReversedZ(void);
+unsigned int kmyDepthFn(unsigned int gl_func);
+void         kmyPolygonOffset(float factor, float units);
+void         kmyDepthClassic(int on);
 /* _kmSetCheapShadowMode: Intensitaet 0..255 und ein/aus (API[153]). */
 void kmySetShadowIntensity(int value, int enabled);
 /* API[51]: folgende Streifen empfangen keinen Schatten (Oberflaechenbit 0x20). */

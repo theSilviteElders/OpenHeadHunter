@@ -1869,7 +1869,7 @@ static int t_sub(const char *root)
     sh4_hook(0x8c0a1ff8u, hk_fopen); sh4_hook(0x8c0a22ecu, hk_fclose);
     char cmd[600]; snprintf(cmd, sizeof cmd, "find '%s' -ipath '*SUBTITLE*' -iname '*.TXT' | sort", root);
     FILE *pl = popen(cmd, "r"); if (!pl) return report("Untertitel", 1, 0, "find fehlgeschlagen");
-    char path[600], ex[400] = ""; int files = 0, big = 0; long n_cue = 0, diff = 0, n_cr = 0;
+    char path[600], ex[400] = ""; int files = 0, big = 0, empty = 0; long n_cue = 0, diff = 0, n_cr = 0;
     const char *bk = getenv("BENCH_SUB_BREAK");
 #define SUB_BAD(...) do { diff++; if (!ex[0]) snprintf(ex, sizeof ex, __VA_ARGS__); if (getenv("BENCH_SUB_TRACE") && diff < 30) { printf("   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
     while (fgets(path, sizeof path, pl)) {
@@ -1879,7 +1879,15 @@ static int t_sub(const char *root)
         char rel[200]; { const char *q = strstr(path, "LOCALE/"); snprintf(rel, sizeof rel, "%s", q ? q + 7 : bn); }
         if (len > 0x2000) big++;
         static TxtSubtitleTrack tt; memset(&tt, 0, sizeof tt);
-        if (!txt_subtitle_parse(&tt, (const char *)buf, (size_t)len)) { SUB_BAD("Port-Leser lehnt %s ab", rel); free(buf); continue; }
+        if (!txt_subtitle_parse(&tt, (const char *)buf, (size_t)len)) {
+            /* (1670) Leere Datei (SCENELEILA_X.TXT, 0 Byte; die alte Extraktion
+             * liess sie weg): Der Port hat dann keine Untertitel.  Nicht hier
+             * abbrechen, sondern das ROM dieselbe Datei lesen lassen -- die
+             * Knotenpruefung unten meldet, falls es mehr als den leeren
+             * Abschlussknoten baut. */
+            if (len > 0) { SUB_BAD("Port-Leser lehnt %s ab", rel); free(buf); continue; }
+            memset(&tt, 0, sizeof tt); empty++;
+        }
         free(buf); files++;
         if (bk && tt.count) { if (!strcmp(bk, "time")) tt.cues[tt.count - 1].time++; if (!strcmp(bk, "text") && tt.cues[0].text[0]) tt.cues[0].text[0] ^= 0x20; if (!strcmp(bk, "argb")) tt.cues[0].argb ^= 1; }
         snprintf(g_aob_dir, sizeof g_aob_dir, "%.*s", (int)(bn - path - 1), path);
@@ -1912,7 +1920,7 @@ static int t_sub(const char *root)
         txt_subtitle_free(&tt); g_heap = heap0;
     }
     pclose(pl);
-    printf("   Untertitel: %d Dateien (%d ueber 0x2000 Byte), %ld Knoten verglichen, davon %ld mit abschliessendem CR im ROM (Port entfernt es, TXT_SUBTITLE_KEEPS_CR)\n", files, big, n_cue, n_cr);
+    printf("   Untertitel: %d Dateien (%d ueber 0x2000 Byte, %d leer), %ld Knoten verglichen, davon %ld mit abschliessendem CR im ROM (Port entfernt es, TXT_SUBTITLE_KEEPS_CR)\n", files, big, empty, n_cue, n_cr);
     return report("FUN_8c0e38a4 Untertitel (.TXT)", (double)diff + (files ? 0 : 1), 0, ex);
 }
 
@@ -2093,6 +2101,8 @@ void pos_audio_emitter_attach(void) {}   /* playback half of seq_loader.c: link-
 void pos_audio_emitter_free(void) {}
 void pos_audio_emitter_set_pitch(void) {}
 void pos_audio_emitter_start(void) {}
+void pos_audio_set_volume(void) {}
+void pos_audio_emitter_set_layer(void) {}
 static char g_seq_names[128][64]; static int g_seq_nn;
 static void hk_seq_sample(SH4 *c) { if (g_seq_nn < 128) rd_cstr(c, c->r[4], g_seq_names[g_seq_nn], 64); c->r[0] = (uint32_t)g_seq_nn++; }
 static int t_seq(const char *root)
@@ -2933,36 +2943,56 @@ static int t_vres(const char *assets)
     return report("Fahrzeugloeser FUN_8c03e054/03e308/041114", (double)(rec_bad + x_bad + res_bad), 0, ex);
 }
 
+/* (1670) Datenquellen: das Installationsverzeichnis (pc_port/install, von
+ * recomp/ aus ../install), sonst die alten Orte.  assets_view baut
+ * tools/hh_data.py (die Makefile-Regel `bench` ruft es vorher auf). */
+#include <sys/stat.h>
+static int bench_isdir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
+static const char *bench_rom(void)
+{
+    struct stat st;
+    return stat("../install/disc1/1ST_READ.BIN", &st) == 0 ? "../install/disc1/1ST_READ.BIN"
+                                                           : "../../dump_v2/cd1/1ST_READ.BIN";
+}
+static const char *bench_assets(void)
+{
+    return bench_isdir("../install/assets_view") ? "../install/assets_view" : "../assets";
+}
+static const char *bench_ahfx(void)
+{
+    return bench_isdir("../install/data") ? "../install/data" : "../.claude/work/ahfx";
+}
+
 int main(int argc, char **argv)
 {
-    const char *rom = argc > 1 ? argv[1] : "../dump_v2/cd1/1ST_READ.BIN";
+    const char *rom = argc > 1 ? argv[1] : bench_rom();
     if (sh4_init(rom)) { fprintf(stderr, "ROM %s nicht lesbar\n", rom); return 1; }
     sh4_reset_cpu(&C);
     if (getenv("BENCH_AOA_VALUES")) return !t_aoa_values(getenv("BENCH_AOA_VALUES"));
-    if (getenv("BENCH_AGD")) return !t_agd(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_VRES")) return !t_vres(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_PCONT")) return !t_pcont(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_AGD")) return !t_agd(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_ACT")) return !t_act(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_PPF")) return !t_ppf(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_AAD")) return !t_aad(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_ACTQ")) return !t_actq(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_VRES")) return !t_vres(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_PCONT")) return !t_pcont(argc > 2 ? argv[2] : bench_assets());
     if (getenv("BENCH_PCLIP")) return !t_pclip();
-    if (getenv("BENCH_NEAREST")) return !t_nearest(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_SLIDES")) return !t_slides(argc > 2 ? argv[2] : "../assets");
+    if (getenv("BENCH_NEAREST")) return !t_nearest(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_SLIDES")) return !t_slides(argc > 2 ? argv[2] : bench_assets());
     if (getenv("BENCH_SLIDE")) return !t_slide(getenv("BENCH_SLIDE"));
-    if (getenv("BENCH_ACTS")) return !t_acts(argc > 2 ? argv[2] : "../assets");
-    if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    if (getenv("BENCH_HINT")) return !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    if (getenv("BENCH_ACTS")) return !t_acts(argc > 2 ? argv[2] : bench_assets());
+    if (getenv("BENCH_SEQ")) return !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    if (getenv("BENCH_AVT")) return !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    if (getenv("BENCH_AMA")) return !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    if (getenv("BENCH_HINT")) return !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    if (getenv("BENCH_SUB")) return !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    if (getenv("BENCH_ACM")) return !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    if (getenv("BENCH_CANI")) return !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
     if (getenv("BENCH_EULER")) return !t_euler();
     if (getenv("BENCH_SPAWNMAT")) return !t_spawnmat();
     if (getenv("BENCH_RETICLE")) return !t_reticle(getenv("BENCH_RETICLE"));
     if (getenv("BENCH_MAPOPEN")) return !t_mapopen();
-    if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : "../assets", "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
+    if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : bench_assets(), "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
         float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };
         put3(SCR, A); put3(SCR + 16, B); put3(SCR + 32, Cc); put3(SCR + 64, D);
@@ -3003,26 +3033,26 @@ int main(int argc, char **argv)
     bad += !t_dcrng();
     bad += !t_bike();
     bad += !t_yaw();
-    bad += !t_lgts(argc > 2 ? argv[2] : "../assets", argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
-    bad += !t_gbsp(argc > 2 ? argv[2] : "../assets", argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
-    bad += !t_bspg(argc > 2 ? argv[2] : "../assets", argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
+    bad += !t_lgts(argc > 2 ? argv[2] : bench_assets(), argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
+    bad += !t_gbsp(argc > 2 ? argv[2] : bench_assets(), argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
+    bad += !t_bspg(argc > 2 ? argv[2] : bench_assets(), argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
     bad += !t_mat();
     bad += !t_euler();
     bad += !t_spawnmat();
     bad += !t_quat();
-    bad += !t_roas(argc > 2 ? argv[2] : "../assets", argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
-    bad += !t_tl(argc > 2 ? argv[2] : "../assets", argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
-    bad += !t_agd(argc > 2 ? argv[2] : "../assets");
-    bad += !t_act(argc > 2 ? argv[2] : "../assets");
-    bad += !t_ppf(argc > 2 ? argv[2] : "../assets");
-    bad += !t_aad(argc > 2 ? argv[2] : "../assets");
-    bad += !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    bad += !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    bad += !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    bad += !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    bad += !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    bad += !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
-    bad += !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : "../.claude/work/ahfx");
+    bad += !t_roas(argc > 2 ? argv[2] : bench_assets(), argc > 7 ? argv[7] : "../.claude/work/roas_dump.txt");
+    bad += !t_tl(argc > 2 ? argv[2] : bench_assets(), argc > 3 ? argv[3] : "../.claude/work/tl_dump.txt");
+    bad += !t_agd(argc > 2 ? argv[2] : bench_assets());
+    bad += !t_act(argc > 2 ? argv[2] : bench_assets());
+    bad += !t_ppf(argc > 2 ? argv[2] : bench_assets());
+    bad += !t_aad(argc > 2 ? argv[2] : bench_assets());
+    bad += !t_cani(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    bad += !t_acm(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    bad += !t_sub(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    bad += !t_hint(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    bad += !t_ama(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    bad += !t_avt(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
+    bad += !t_seq(getenv("BENCH_AHFX") ? getenv("BENCH_AHFX") : bench_ahfx());
     printf("%d Pruefung(en) mit Abweichung\n", bad);
     return 0;
 }

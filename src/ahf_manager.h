@@ -2,6 +2,7 @@
 #define HH_AHF_MANAGER_H
 
 #include <stdint.h>
+#include "ahf_archive.h"
 
 // Load AHF archive from disk — replaces FUN_8c019148
 // Returns 1 on success, 0 on failure
@@ -36,6 +37,10 @@ const char  *game_ahf_get_name(void);
 // supplement from game_ahf_load() itself; call this directly to load a
 // different/additional one. Returns 1 on success, 0 on failure.
 int game_ahf_load_supplement(const char *filename);
+/* Archiv unabhaengig vom aktiven oeffnen (ahf_close durch den Aufrufer);
+ * findet auch das Installationsverzeichnis (1665). */
+ahf_archive_t *game_ahf_open_file(const char *filename);
+
 
 // Temporarily swap to a named supplemental AHF archive (e.g. "S14_FA"),
 // remembering the currently-open archive so game_ahf_swap_restore() can

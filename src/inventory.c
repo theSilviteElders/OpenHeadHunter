@@ -121,9 +121,17 @@ g_items[INV_ITEM_COUNT] = {
 static const int g_ammo_ids[INV_AMMO_CATEGORIES] = { 0x4f, 0x50, 0x52, 0x51, 0x53 };
 
 static int      g_ammo_pool[INV_AMMO_CATEGORIES];   /* 0x8c247344 */
-static InvSlot  g_slots[INV_MAX_SLOTS];             /* *(0x8c246340) */
-static int      g_slot_count;
+/* (1795) One bank per character: Jack 0x8c246344, Angela 0x8c246b44, 0x800
+ * bytes each.  0x8c246340 points at the one in use; FUN_8c111f5e (API[242]/
+ * [243]) turns it.  The ammo pool is shared.  HH_INV_ONE_BANK=1 = the port's
+ * old single bank. */
+static InvSlot  s_bank[2][INV_MAX_SLOTS];
+static int      s_bank_count[2];
+static int      s_who;
+#define g_slots      (s_bank[s_who])                /* *(0x8c246340) */
+#define g_slot_count (s_bank_count[s_who])
 
+static int inv_trace(void);
 static void rings_reset(void);   /* defined with the ring block below */
 
 /* The DC's per-item "usable" flag, item_record + 0x10 (0x8c14db04 +
@@ -199,17 +207,18 @@ int inventory_snapshot_valid(void) { return g_snap_valid; }
 
 /* (668) see inventory.h */
 static int           g_ck_ammo[INV_AMMO_CATEGORIES];
-static InvSlot       g_ck_slots[INV_MAX_SLOTS];
-static int           g_ck_slot_count;
+static InvSlot       g_ck_slots[2][INV_MAX_SLOTS];   /* 0x8c2cf390 / 0x8c2cfb90 */
+static int           g_ck_slot_count[2];
 static unsigned char g_ck_avail[INV_ITEM_COUNT];
 static int           g_ck_valid;
 
-int inventory_serialize(FILE *f)
+int inventory_serialize(FILE *f, int from_checkpoint)
 {
-    uint32_t na = INV_AMMO_CATEGORIES, ns = (uint32_t)g_slot_count, nv = INV_ITEM_COUNT;
-    if (fwrite(&na, 4, 1, f) != 1 || fwrite(g_ammo_pool, 4, na, f) != na) return 0;
-    if (fwrite(&ns, 4, 1, f) != 1 || fwrite(g_slots, sizeof(InvSlot), ns, f) != ns) return 0;
-    if (fwrite(&nv, 4, 1, f) != 1 || fwrite(g_avail, 1, nv, f) != nv) return 0;
+    const int ck = from_checkpoint && g_ck_valid;
+    uint32_t na = INV_AMMO_CATEGORIES, ns = (uint32_t)(ck ? g_ck_slot_count[0] : s_bank_count[0]), nv = INV_ITEM_COUNT;
+    if (fwrite(&na, 4, 1, f) != 1 || fwrite(ck ? g_ck_ammo : g_ammo_pool, 4, na, f) != na) return 0;
+    if (fwrite(&ns, 4, 1, f) != 1 || fwrite(ck ? g_ck_slots[0] : s_bank[0], sizeof(InvSlot), ns, f) != ns) return 0;
+    if (fwrite(&nv, 4, 1, f) != 1 || fwrite(ck ? g_ck_avail : g_avail, 1, nv, f) != nv) return 0;
     return 1;
 }
 
@@ -220,9 +229,12 @@ int inventory_deserialize(FILE *f)
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));
     if (fread(g_ammo_pool, 4, na, f) != na) return 0;
     if (fread(&ns, 4, 1, f) != 1 || ns > INV_MAX_SLOTS) return 0;
-    memset(g_slots, 0, sizeof(g_slots));
-    if (fread(g_slots, sizeof(InvSlot), ns, f) != ns) return 0;
-    g_slot_count = (int)ns;
+    memset(s_bank, 0, sizeof(s_bank));
+    if (fread(s_bank[0], sizeof(InvSlot), ns, f) != ns) return 0;
+    s_bank_count[0] = (int)ns;
+    /* a file from before (1795) has one bank for both; inventory_deserialize_second() replaces this */
+    memcpy(s_bank[1], s_bank[0], sizeof(s_bank[1]));
+    s_bank_count[1] = s_bank_count[0];
     if (fread(&nv, 4, 1, f) != 1 || nv > INV_ITEM_COUNT) return 0;
     memcpy(g_avail, g_avail_default, sizeof(g_avail));
     if (fread(g_avail, 1, nv, f) != nv) return 0;
@@ -230,11 +242,40 @@ int inventory_deserialize(FILE *f)
     return 1;
 }
 
+/* (1795) Angela's bank, at the end of the file so that older ones still load */
+int inventory_serialize_second(FILE *f, int from_checkpoint)
+{
+    const int ck = from_checkpoint && g_ck_valid;
+    uint32_t ns = (uint32_t)(ck ? g_ck_slot_count[1] : s_bank_count[1]);
+    return fwrite(&ns, 4, 1, f) == 1 && fwrite(ck ? g_ck_slots[1] : s_bank[1], sizeof(InvSlot), ns, f) == ns;
+}
+
+void inventory_deserialize_second(FILE *f)
+{
+    uint32_t ns; InvSlot b[INV_MAX_SLOTS];
+    memset(b, 0, sizeof(b));
+    if (fread(&ns, 4, 1, f) != 1 || ns > INV_MAX_SLOTS || fread(b, sizeof(InvSlot), ns, f) != ns) return;
+    memcpy(s_bank[1], b, sizeof(b));
+    s_bank_count[1] = (int)ns;
+    inventory_rings_rebuild();
+}
+
+/* FUN_8c111f5e */
+void inventory_set_character(int angela)
+{
+    int w = angela != 0;
+    if (w && getenv("HH_INV_ONE_BANK")) w = 0;
+    if (w == s_who) return;
+    s_who = w;
+    if (inv_trace()) fprintf(stderr, "[inv] bank of %s, %d items\n", w ? "Angela" : "Jack", g_slot_count);
+    inventory_rings_rebuild();
+}
+
 void inventory_checkpoint_save(void)
 {
     memcpy(g_ck_ammo, g_ammo_pool, sizeof(g_ck_ammo));
-    memcpy(g_ck_slots, g_slots, sizeof(g_ck_slots));
-    g_ck_slot_count = g_slot_count;
+    memcpy(g_ck_slots, s_bank, sizeof(g_ck_slots));
+    memcpy(g_ck_slot_count, s_bank_count, sizeof(g_ck_slot_count));
     memcpy(g_ck_avail, g_avail, sizeof(g_ck_avail));
     g_ck_valid = 1;
 }
@@ -243,8 +284,8 @@ int inventory_checkpoint_restore(void)
 {
     if (!g_ck_valid) return 0;
     memcpy(g_ammo_pool, g_ck_ammo, sizeof(g_ck_ammo));
-    memcpy(g_slots, g_ck_slots, sizeof(g_ck_slots));
-    g_slot_count = g_ck_slot_count;
+    memcpy(s_bank, g_ck_slots, sizeof(g_ck_slots));
+    memcpy(s_bank_count, g_ck_slot_count, sizeof(g_ck_slot_count));
     memcpy(g_avail, g_ck_avail, sizeof(g_ck_avail));
     inventory_rings_rebuild();
     return 1;
@@ -262,6 +303,7 @@ void inventory_reset(void)
 {
     if (inv_trace()) fprintf(stderr, "[inv] reset\n");
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));
+    s_who = 0;                          /* FUN_8c08f13c: back to Jack's bank, and only that one is cleared */
     memset(g_slots, 0, sizeof(g_slots));
     g_slot_count = 0;
     memcpy(g_avail, g_avail_default, sizeof(g_avail));
@@ -479,12 +521,20 @@ static int slot_id(int i)
     return g_slots[i].id;
 }
 
-/* An unusable id belongs to no ring. This is FUN_8c0ae260's gate: it walks
- * the same {id,count} bank and only takes an entry when the flag is set. */
+/* (1639) The rings take an entry by CATEGORY alone: FUN_8c083850 tests only
+ * record+0x08 (0x8c14dafc, 0x8c0838ca/0x8c0838ee/0x8c08395e) and never the
+ * usable flag +0x10. The availability gate that used to sit here is
+ * FUN_8c0ae260's -- the quick-select wheel, mode 5, which quick_select.c
+ * already models on its own. The pause menu's ITEM page relies on locked
+ * entries being in the ring: FUN_8c0854c0 draws them with the Cross overlay
+ * (0x8c0858c6), and using one is refused (pm_item_use, (837)).
+ * HH_INV_RING_AVAIL_OLD=1 = the old gate. */
 static int slot_cat(int i)
 {
+    static int avail_old = -1;
+    if (avail_old < 0) { const char *e = getenv("HH_INV_RING_AVAIL_OLD"); avail_old = (e && e[0] == '1'); }
     int id = slot_id(i);
-    if (!inventory_is_available(id)) return -1;
+    if (avail_old && !inventory_is_available(id)) return -1;
     return inventory_item_category(id);
 }
 

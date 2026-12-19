@@ -1,5 +1,6 @@
 /* (445) Siehe acm_play.h fuer die Herkunft jedes Schrittes. */
 #include "acm_play.h"
+#include "vfs.h"
 #include "game_mode.h"
 #include "enemy_freeze.h"
 #include "acm_loader.h"
@@ -13,13 +14,20 @@
 #include "asb_fire.h"
 #include "screen_fade.h"
 #include "root_motion.h"
+#include "ui_text.h"
+#include "pause_menu.h"
+#include "game_state.h"
+#include <SDL2/SDL.h>
 
+#include "sh4math.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* Aus asb_api.c -- die dort gefuehrten Registrierungen. */
 const AcmScene *asb_get_cutscene(int handle);
+int acm_pose_clip(GameObject *o, const char *pose, int slot);   /* (1697) asb_api.c */
 const CaniPath *asb_get_camera_path(int handle);
 int             asb_camera_path_by_name(const char *name);
 int             asb_cutscene_count(void);
@@ -34,6 +42,13 @@ static float g_acc;
 static int   g_cursor[ACM_MAX_TRACKS];   /* naechstes noch nicht angewandtes Bild je Spur */
 static int   g_pos_set, g_cams, g_sound_skipped, g_fx_skipped;
 static int   g_cue_playing;
+/* (1697) je Spur: Hoehe der Huefte und Kurs des Gegner-Akteurs, siehe acm_actor_hip_base() */
+static const GameObject *g_hip_obj[ACM_MAX_TRACKS];
+static int   g_hip_clip[ACM_MAX_TRACKS];
+static float g_hip_base[ACM_MAX_TRACKS];
+static int   g_yaw_kept[ACM_MAX_TRACKS];
+static float g_yaw_keep[ACM_MAX_TRACKS];
+static int   g_cam_fov_deg;   /* (1697) CACK +0x20: waagrechter Oeffnungswinkel, 0 = nicht gesetzt */
 static int   g_poses_started;
 
 /* (793) Was die Szene an Figurenposen ueberschrieben hat, zum Zurueckgeben.
@@ -52,7 +67,7 @@ static RootMotionState g_rm[ACM_MAX_TRACKS];
 static int   g_rm_clip[ACM_MAX_TRACKS];         /* -1 = keine Pose dieser Spur laeuft */
 static int   g_rm_last[ACM_MAX_TRACKS];
 static float g_rm_off[ACM_MAX_TRACKS][3];       /* angewandter Versatz x, z, y -- am Szenenende zurueck */
-static int   g_prev_playing[ACM_MAX_TRACKS];
+static int   g_prev_playing[ACM_MAX_TRACKS], g_prev_once[ACM_MAX_TRACKS];
 
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
  * `cani_play_start()`s eigenem Zeitgeber. Begruendung in cani_loader.h. */
@@ -67,6 +82,8 @@ static int   g_pre;
 static int   g_pre_handle;
 static float g_pre_acc;
 static void  acm_begin(void);
+static int (*g_hook)(float);   /* (1740) *0x8c20ccd0 */
+void acm_play_set_hook(int (*fn)(float sec)) { g_hook = fn; }
 int acm_play_active(void) { return g_scene != NULL; }
 /* (1106) is object `slot` an actor of the running scene (pose_root.c leaves
  * those to acm_root_motion) */
@@ -90,18 +107,14 @@ int acm_play_frame(void)  { return g_frame; }
 int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
 {
     if (!cue || !*cue) return 0;
-    for (int i = 0; i < paths_ahf_root_count(); i++) {
-        const char *r = paths_ahf_root(i);
+    for (int i = 0; i < paths_disc_dir_count(); i++) {
+        const char *r = paths_disc_dir(i);     /* (1665) Disc-Ordner aus paths.c */
         if (!r) continue;
         char base[512];
         snprintf(base, sizeof(base), "%s", r);
-        /* letzten Pfadbestandteil (AHFDATA/) durch STREAMS/ ersetzen */
-        size_t n = strlen(base);
-        while (n > 0 && (base[n-1] == '/' || base[n-1] == '\\')) n--;
-        while (n > 0 && base[n-1] != '/' && base[n-1] != '\\') n--;
-        base[n] = '\0';
+        if (!strcmp(base, "./")) base[0] = '\0';   /* wie vorher: "STREAMS/..." */
         snprintf(out, out_sz, "%sSTREAMS/%s.ADP", base, cue);
-        FILE *f = fopen(out, "rb");
+        FILE *f = hh_fopen(out, "rb");
         if (f) { fclose(f); return 1; }
         /* Grossschreibung wie im Verzeichnis */
         char up[256];
@@ -110,12 +123,21 @@ int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
             up[k] = (cue[k] >= 'a' && cue[k] <= 'z') ? (char)(cue[k] - 32) : cue[k];
         up[k] = '\0';
         snprintf(out, out_sz, "%sSTREAMS/%s.ADP", base, up);
-        f = fopen(out, "rb");
+        f = hh_fopen(out, "rb");
         if (f) { fclose(f); return 1; }
     }
     return 0;
 }
 
+
+/* (1721) FUN_8c04ad62: entering copies enemy+0x5c (his place, 12 bytes,
+ * 0x8c04af2e..3a) to track+0x7c; leaving hands it to FUN_8c058cfc
+ * (0x8c04af5a..70) -- the enemy is put back where he stood BEFORE the scene
+ * and looks for his nearest path node.  The port left him on his mark: the two
+ * Sewers guards stayed 77 apart at a wall and walked on the spot.
+ * HH_ACM_ENEMY_STAY=1 = old. */
+static float g_enemy_home[ACM_MAX_TRACKS][3];
+static int   g_enemy_home_set[ACM_MAX_TRACKS];
 
 /* (810) Gegner-Akteure fuer die Dauer der Szene anhalten (enemy_freeze.h). */
 static void acm_hold_enemies(const AcmScene *sc, int on)
@@ -126,6 +148,20 @@ static void acm_hold_enemies(const AcmScene *sc, int on)
         const AcmTrack *tr = &sc->tracks[t];
         if (tr->kind != ACM_CTCH || tr->f[0] != ACM_ACTOR_ENEMY || tr->port_slot < 0) continue;
         enemy_scene_hold(tr->port_slot, on);
+        if (t < ACM_MAX_TRACKS) {                          /* (1721) */
+            static int stay = -1;
+            if (stay < 0) { const char *e = getenv("HH_ACM_ENEMY_STAY"); stay = (e && e[0] == '1'); }
+            GameObject *o = objman_get_global() ? objman_get(objman_get_global(), tr->port_slot) : NULL;
+            if (on) {
+                g_enemy_home_set[t] = (o != NULL);
+                if (o) memcpy(g_enemy_home[t], o->pos, sizeof(g_enemy_home[t]));
+            } else if (o && g_enemy_home_set[t] && !stay) {
+                asb_enemy_place(tr->port_slot, g_enemy_home[t]);
+                fprintf(stderr, "[acm] Gegner-Akteur Spur %d zurueck an seinen Platz (%.0f, %.0f, %.0f)\n",
+                        t, o->pos[0], o->pos[1], o->pos[2]);
+            }
+            if (!on) g_enemy_home_set[t] = 0;
+        }
         n++;
     }
     if (n) fprintf(stderr, "[acm] %d Gegner-Akteur%s %s\n", n, n == 1 ? "" : "e",
@@ -149,6 +185,8 @@ int acm_play_start(int handle)
     g_acc = 0.0f;
     memset(g_cursor, 0, sizeof(g_cursor));
     g_pos_set = g_cams = g_sound_skipped = g_fx_skipped = 0;
+    g_cam_fov_deg = 0;
+    memset(g_hip_obj, 0, sizeof(g_hip_obj)); memset(g_yaw_kept, 0, sizeof(g_yaw_kept));
     g_cam_path = NULL; g_cam_block = -1; g_cam_start_frame = 0; g_cam_len_frames = 0;
     /* (861) FUN_8c04b1bc, before anything else: `if (szene[0xb] == 0)
      * { FUN_8c070114(0, 1, 0x14); FUN_8c073a3a(0x14); FUN_8c070114(0, 0,
@@ -258,6 +296,12 @@ void acm_play_stop(void)
     }
     {   /* (1105) der Zeichenversatz der Posen endet mit der Szene */
         ObjectManager *mgr = objman_get_global();
+        for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {   /* (1697) */
+            int ps = g_scene->tracks[ti].port_slot;
+            GameObject *yo = (mgr && ps >= 0) ? objman_get(mgr, ps) : NULL;
+            if (yo && g_yaw_kept[ti]) yo->rot[1] = g_yaw_keep[ti];
+            g_yaw_kept[ti] = 0; g_hip_obj[ti] = NULL;
+        }
         for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++) {
             const AcmTrack *t = &g_scene->tracks[ti];
             GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
@@ -299,6 +343,7 @@ void acm_play_stop(void)
             if (!o || !o->anim || g_prev_clip[ti] >= o->anim->clip_count) continue;
             obj_blend_to_clip(o, g_prev_clip[ti]);
             o->anim_playing = g_prev_playing[ti];
+            o->anim_once = g_prev_once[ti];
         }
     }
     g_scene = NULL;
@@ -392,6 +437,22 @@ static int acm_report_fx(const AcmKey *k)
     return n_on + n_off;
 }
 
+/* (1697) Nur die Projektion dieses Bildes: level_frame_camera() baut sie
+ * jedes Bild aus cam->fov_y neu, der Spielwinkel bleibt so unangetastet
+ * und ist am Szenenende ohne Rueckstellen wieder da. */
+static void acm_apply_fov(Camera *cam)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ACM_FOV_OLD"); old = (e && e[0] == '1'); }
+    if (old || !cam || g_cam_fov_deg <= 0) return;
+    float a = cam->aspect > 0.0f ? cam->aspect : 4.0f / 3.0f;
+    /* (1699) im Breitbild gilt der Winkel fuer die mittige 4:3-Flaeche, sonst
+     * schnitte der Streifen zwischen den Balken die Koepfe an */
+    float ac = a > 4.0f / 3.0f ? 4.0f / 3.0f : a;
+    float fy = 2.0f * atanf(tanf((float)g_cam_fov_deg * 3.14159265f / 360.0f) / ac);
+    mat4_perspective(cam->proj, fy, a, cam->near_clip, cam->far_clip);
+}
+
 /* Ein Bild weiter -- das Gegenstueck zu `FUN_8c04b51a`. */
 static void acm_play_step(void)
 {
@@ -445,6 +506,13 @@ static void acm_play_step(void)
                         g_hero_yaw_saved = 1; g_hero_yaw_obj = o; g_hero_yaw = o->rot[1];
                         o->rot[1] = 0.0f;
                     }
+                    /* (1697) Gegner (Spurart 2) ebenso: FUN_8c04ad62 setzt beim
+                     * Betreten die Matrix JEDES Akteurs zurueck (FUN_8c09a69c,
+                     * obj+8); der Port behielt den Kurs der letzten Streife. */
+                    if (!hy_old && t->f[0] == ACM_ACTOR_ENEMY && ti < ACM_MAX_TRACKS && !g_yaw_kept[ti]) {
+                        g_yaw_kept[ti] = 1; g_yaw_keep[ti] = o->rot[1];
+                        o->rot[1] = 0.0f;
+                    }
                     g_pos_set++;
                     if (getenv("HH_ACM_ROOT_TRACE"))
                         fprintf(stderr, "[acm] Bild %d Spur %d '%s' Lage <- (%.0f, %.0f, %.0f)\n",
@@ -458,24 +526,47 @@ static void acm_play_step(void)
                 /* (451) Und die Pose starten -- `FUN_8c04ab9c(objekt,
                  * schluessel[0x40])`, wobei `[0x40]` der beim Vorladen
                  * gemerkte Clipplatz ist. */
-                if (k->port_clip >= 0 && o->anim && k->port_clip < o->anim->clip_count) {
+                int clip = k->port_clip >= 0 ? acm_pose_clip(o, k->s[1], k->port_clip) : -1;   /* (1697) */
+                if (clip >= 0 && o->anim && clip < o->anim->clip_count) {
                     if (ti < ACM_MAX_TRACKS && g_prev_clip[ti] < 0) {   /* (793) */
                         g_prev_clip[ti]    = o->anim_clip;
                         g_prev_playing[ti] = o->anim_playing;
+                        g_prev_once[ti]    = o->anim_once;
                     }
-                    o->anim_clip    = k->port_clip;
+                    o->anim_clip    = clip;
                     o->anim_time    = 0.0f;
                     o->anim_playing = 1;
+                    /* (1742) FUN_8c04ab9c clears the clip's loop byte (+1): at the end
+                     * the object tick holds the last frame (0x8c0f25d4..0x8c0f2608).
+                     * The port started over -- shot Jack stood up again.
+                     * HH_ACM_POSE_LOOP=1 = old. */
+                    { static int lp = -1; if (lp < 0) { const char *e = getenv("HH_ACM_POSE_LOOP"); lp = (e && e[0] == '1'); }
+                      if (!lp) o->anim_once = 1; }
                     g_poses_started++;
                     if (ti < ACM_MAX_TRACKS) {             /* (1105) */
                         root_motion_reset(&g_rm[ti]);
-                        g_rm_clip[ti] = k->port_clip;
+                        g_rm_clip[ti] = clip;
                         g_rm_last[ti] = -1;
+                        g_hip_obj[ti] = NULL;              /* (1697) */
+                        const AoaClip *hc = &o->anim->clips[clip];
+                        if (k->has_pos && (t->f[0] == 1 || t->f[0] == 2) && hc->height_track && hc->frame_count > 0) {
+                            g_hip_obj[ti] = o; g_hip_clip[ti] = clip;
+                            g_hip_base[ti] = k->pos[1] - hc->height_track[0];
+                        }
                     }
                 }
                 break;
             }
             case ACM_CACK: {
+                /* (1697) 0x8c04b766..0x8c04b794: Schluessel +0x20 (f[5], das Wort
+                 * hinter dem Pfadnamen, nur Unterversion 2) ungleich 0 ->
+                 * Brennweite 0x8c23fcb0 = 0.5 * Breite / tan(f * pi/360),
+                 * also ein WAAGRECHTER Winkel in Grad; 0 laesst ihn stehen.
+                 * HH_ACM_FOV_OLD=1 = alt (ignoriert). */
+                if (k->n_f > 5 && k->f[5] > 0 && k->f[5] < 180) {
+                    g_cam_fov_deg = (int)k->f[5];
+                    fprintf(stderr, "[acm] Bild %d: Oeffnungswinkel %d Grad waagrecht\n", g_frame, g_cam_fov_deg);
+                }
                 int h = k->s[0] ? asb_camera_path_by_name(k->s[0]) : -1;
                 const CaniPath *p = (h >= 0) ? asb_get_camera_path(h) : NULL;
                 /* (894) FUN_8c04b51a, Bildart 3 (0x8c04b742..): erst +0x14 =
@@ -545,6 +636,10 @@ static void acm_force_once(void)
     if (done) return;
     const char *want = getenv("HH_ACM_FORCE");
     if (!want || !*want) { done = 1; return; }
+    {   /* HH_ACM_FORCE_AT=<bild>: erst ab diesem Bild (1716) */
+        const char *at = getenv("HH_ACM_FORCE_AT");
+        if (at && (int)kmyGetFrameCount() < atoi(at)) return;
+    }
     int n = asb_cutscene_count();
     for (int i = 0; i < n; i++) {
         const AcmScene *sc = asb_get_cutscene(i);
@@ -563,6 +658,37 @@ static void acm_force_once(void)
             return;
         }
     }
+}
+
+/* (1699) 0x8c04bb68, der Bildrumpf der Szene: szene[+0x28] (AMCT, erstes
+ * Zusatzwort ab Unterversion 2) ungleich 0 -> FUN_8c04b9f8, die Balken.
+ * 58 von 60 Szenen tragen 1, LAB_REDFIGHT und LAB_REDFIGHTDIE 0.  Nicht in
+ * der Vorblende: die laeuft im Modus 0x11, ohne diesen Rumpf.
+ * HH_ACM_BARS_OLD=1 = alt (keine). */
+int acm_play_letterbox(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ACM_BARS_OLD"); old = (e && e[0] == '1'); }
+    return !old && g_scene && g_pre <= 0 && g_scene->extra1 != 0;
+}
+
+/* (1697) Die Huefte einer Szenenfigur haengt an der Lage ihres CHCK-
+ * Schluessels (FUN_8c058cfc / FUN_8c0ff994 -> FUN_8c011130 auf obj+8), dazu
+ * kommt nur die Bewegung des Clips.  Im Korpus ist CHCK-y in 24 von 24
+ * Gegnerschluesseln die HUEFThoehe in der Welt und gleich HGT_ Bild 0
+ * (LAB_CUT03: HGT_ zaehlt ab Boden, CHCK-y traegt die Welt).  Der Port nahm
+ * sie als Fusshoehe, liess die Figur auf den Boden fallen und setzte HGT_
+ * obenauf; nur > 250 oder < 0 fing (1200) ab -- E3_MALL_CUT02 (70.5) stand
+ * 32 zu tief.  Liefert b mit Huefte = HGT_(Bild) + b.  HH_ACM_HIP_OLD=1 = alt. */
+int acm_actor_hip_base(const GameObject *o, float *b)
+{
+    static int old = -1;
+    if (!g_scene) return 0;
+    if (old < 0) { const char *e = getenv("HH_ACM_HIP_OLD"); old = (e && e[0] == '1'); }
+    if (old) return 0;
+    for (int ti = 0; ti < g_scene->tracks_open && ti < ACM_MAX_TRACKS; ti++)
+        if (g_hip_obj[ti] == o && o->anim_clip == g_hip_clip[ti]) { *b = g_hip_base[ti]; return 1; }
+    return 0;
 }
 
 /* (1105) Szenenposen tragen ihren Akteur mit -- als ZEICHENversatz.
@@ -609,8 +735,80 @@ static void acm_root_motion(void)
     }
 }
 
+/* One 30 Hz frame of the scene, FUN_8c04b51a: beat, counter, tracks.
+ * 0 = a handler ended the scene. */
+static int acm_one_frame(void)
+{
+    /* (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild
+     * FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1
+     * (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den
+     * FUN_8c04b1bc auf 0 setzt. Die Skripte vergleichen arg0 mit dem
+     * Griff aus API[430] und arg1 mit einer Bildnummer -- LEILA_OFFICE
+     * blendet bei Bild 0 die Objekte 8 und 7 aus. Darum vor dem
+     * Hochzaehlen: das erste Ereignis traegt Bild 0. */
+    static int beat_off = -1;   /* HH_CUTSCENE_BEAT_OFF=1: der Kontrollarm */
+    if (beat_off < 0) beat_off = (getenv("HH_CUTSCENE_BEAT_OFF") && getenv("HH_CUTSCENE_BEAT_OFF")[0] == '1');
+    if (!beat_off) {
+        asb_event_to_level_script(0x14, (uint32_t)g_handle, (uint32_t)g_frame);
+        asb_script_t *lg = asb_cue_target_script();
+        if (lg) asb_script_fire(lg, 0x14, (uint32_t)g_handle, (uint32_t)g_frame);
+        if (!g_scene) return 0;   /* ein Handler kann die Szene beenden */
+    }
+    g_frame++;
+    acm_play_step();
+    /* (1720) 0x8c04b968..0x8c04b988: counter + 15 == length and szene[0xb] == 0
+     * (always, see (861)) -> FUN_8c070114(0, 1, 0xf), the fade to black.
+     * HH_ACM_ENDFADE_OLD=1 = old (none). */
+    static int ef_old = -1;
+    if (ef_old < 0) { const char *e = getenv("HH_ACM_ENDFADE_OLD"); ef_old = (e && e[0] == '1'); }
+    if (!ef_old && g_frame + 15 == (int)g_scene->length_frames) screen_fade_start(0u, 0xf, 1);
+    return 1;
+}
+
+/* (1720) virtual key 6 = START. Called every frame, also without a scene, so
+ * a key still held from a skipped film does not skip the scene after it. */
+static int acm_abort_pressed(void)
+{
+    static int prev = 0;
+    int now = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER]
+           || g_input.keys[SDL_SCANCODE_ESCAPE]
+           || (g_input.gp_buttons & ((1u << SDL_CONTROLLER_BUTTON_START) | (1u << SDL_CONTROLLER_BUTTON_BACK)));
+    int edge = now && !prev;
+    prev = now;
+    /* HH_ACM_SKIP_AT=<scene frame>: the key from the outside */
+    static int at = -2;
+    if (at == -2) { const char *e = getenv("HH_ACM_SKIP_AT"); at = e ? atoi(e) : -1; }
+    if (at >= 0 && g_scene && g_pre <= 0 && g_frame >= at) edge = 1;
+    return edge;
+}
+
+/* (1720) FUN_8c04bb68 after the key: subtitles off (FUN_8c0e3fb8), then every
+ * remaining frame at once -- each actor's object tick (FUN_8c0f1d84) and the
+ * track step, so all beats (event 0x14) still reach the scripts and actors end
+ * up where the scene leaves them. */
+static void acm_skip_to_end(void)
+{
+    int from = g_frame;
+    ui_text_stop_subtitle_track();
+    while (g_frame < (int)g_scene->length_frames) {
+        ObjectManager *mgr = objman_get_global();
+        for (int ti = 0; mgr && ti < g_scene->tracks_open; ti++) {
+            const AcmTrack *t = &g_scene->tracks[ti];
+            GameObject *o = (t->kind == ACM_CTCH && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
+            if (o) obj_update_anim(o, 1.0f / ACM_PLAY_FPS);
+        }
+        acm_root_motion();
+        if (!acm_one_frame()) return;
+    }
+    acm_root_motion();
+    fprintf(stderr, "[acm] abgebrochen bei Bild %d, Rest bis %d durchgelaufen (FUN_8c04bb68)\n", from, g_frame);
+    pause_menu_swallow_start();
+    acm_play_stop();
+}
+
 void acm_play_tick(float dt)
 {
+    int abort_key = acm_abort_pressed();
     if (!g_scene) { acm_force_once(); return; }
     acm_root_motion();                                     /* (1105) */
     if (dt < 0.0f || dt > 1.0f) dt = 1.0f / ACM_PLAY_FPS;   /* Sprung nach einem Ladevorgang */
@@ -623,28 +821,18 @@ void acm_play_tick(float dt)
         acm_begin();
         return;
     }
+    if (abort_key && !g_hook) { acm_skip_to_end(); return; }   /* (1740) 0x8c04bbda */
     g_acc += dt;
     const float step = 1.0f / ACM_PLAY_FPS;
     int guard = 0;
     while (g_acc >= step && guard++ < 64) {
         g_acc -= step;
-        /* (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild
-         * FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1
-         * (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den
-         * FUN_8c04b1bc auf 0 setzt. Die Skripte vergleichen arg0 mit dem
-         * Griff aus API[430] und arg1 mit einer Bildnummer -- LEILA_OFFICE
-         * blendet bei Bild 0 die Objekte 8 und 7 aus. Darum vor dem
-         * Hochzaehlen: das erste Ereignis traegt Bild 0. */
-        static int beat_off = -1;   /* HH_CUTSCENE_BEAT_OFF=1: der Kontrollarm */
-        if (beat_off < 0) beat_off = (getenv("HH_CUTSCENE_BEAT_OFF") && getenv("HH_CUTSCENE_BEAT_OFF")[0] == '1');
-        if (!beat_off) {
-            asb_event_to_level_script(0x14, (uint32_t)g_handle, (uint32_t)g_frame);
-            asb_script_t *lg = asb_cue_target_script();
-            if (lg) asb_script_fire(lg, 0x14, (uint32_t)g_handle, (uint32_t)g_frame);
-            if (!g_scene) return;   /* ein Handler kann die Szene beenden */
+        if (!acm_one_frame()) return;
+        if (g_hook && !g_hook((float)g_frame / ACM_PLAY_FPS)) {      /* (1740) 0x8c04bb8a..0x8c04bbe0 */
+            ui_text_stop_subtitle_track();
+            acm_play_stop();
+            return;
         }
-        g_frame++;
-        acm_play_step();
         /* Die Kamera NACH dem Spurschritt stellen -- und damit auch nach
          * `level_frame_camera()`, das in derselben `scene_update()`-Runde
          * jedes Bild `CAMERA_FOLLOW` setzt. */
@@ -691,4 +879,5 @@ void acm_play_tick(float dt)
             cani_apply_to_camera(g_cam_path, g_cam_block, t, cam);
         }
     }
+    acm_apply_fov(camera_get_active());                    /* (1697) */
 }

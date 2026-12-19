@@ -18,19 +18,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hud_space.h"
+#include "letterbox.h"
+#include "redfight.h"
+#include "ship_puzzle.h"
+#include "safe_puzzle.h"
 
 #define UI_TEXT_MAX 512
 
-/* DELIBERATE FONT DIVERGENCE. The DC draws subtitles with Font_EstileSmall.
- * That atlas turns out to be ALL-CAPS -- it carries no lowercase glyphs at
- * all (9 columns, 'A' at slot 23, nothing past 'Z' but accented capitals) --
- * so routing mixed-case CSV text through it drops most of every line; the
- * first in-game capture of this module showed a subtitle rendered as two
- * stray marks. Subtitles therefore use FONT_ESTILE, which has a full
- * lowercase range, at a reduced scale. Whether the DC uppercases subtitle
- * text before drawing was not established -- if it does, switching back is a
- * one-line change plus an uppercasing pass. */
-static Font2DFont g_font_small;     /* subtitles   — FONT_ESTILE, see above */
+/* (1744) Subtitles are set in Font_Big: FUN_8c0e3dd8 copies that name
+ * (0x8c13f9e8) into the sticky font buffer when a track starts, and no
+ * subtitle file names another font.  The port had FONT_ESTILE, a third wider:
+ * long German lines ran off both sides of the screen. */
+static Font2DFont g_font_small;     /* subtitles   -- Font_Big */
 static Font2DFont g_font_msg;       /* message box — DC uses Font_Estile    */
 static int        g_small_ok = 0;
 static int        g_msg_ok   = 0;
@@ -318,8 +317,8 @@ static void draw_centred(const Font2DFont *f, float y, float scale,
  * whatever the previous one set, which is why they are hoisted out of the
  * loop here too. */
 /* Subtitle box origin in the DC's 640x480 screen space -- see ui_text.h.
- * `g_sub_org` is what the renderer uses, `g_sub_target` where API[255] is
- * easing it toward; API[254] sets both. */
+ * Nothing on the DC moves it (1727): API[254]/[255] place the hero.  The
+ * target/ease half only serves HH_API254_OLD=1. */
 static float g_sub_org[2]    = { 320.0f, 410.0f };
 static float g_sub_target[2] = { 320.0f, 410.0f };
 
@@ -463,6 +462,7 @@ static void draw_subtitle_track(int vw, int vh)
  * message box was drawing the literal string `font_big` as a title. That
  * argument is the FONT NAME, not a title -- see ui_text_show_message_box(). */
 
+static int g_text_test;   /* (1681) HH_TEXT_TEST zeigt die Zeile weiter */
 static void ui_text_selftest_stage(void)
 {
     static int off = 0;
@@ -470,6 +470,7 @@ static void ui_text_selftest_stage(void)
     const char *e = getenv("HH_TEXT_TEST");
     if (!e || e[0] != '1') { off = 1; return; }
     g_subtitles_enabled = 1;
+    g_text_test = 1;
     snprintf(g_subtitle, sizeof(g_subtitle), "%s", "HEADHUNTER TEXT LAYER TEST 0123");
 }
 
@@ -491,6 +492,10 @@ static void ui_text_overlay(void)
 {
     ui_text_selftest_stage();
     for (int i = 0; i < 4; i++) if (g_underlays[i]) g_underlays[i]();   /* (1001) */
+    redfight_draw();                /* (1740) the model pass, under the bars */
+    ship_puzzle_draw();             /* (1745) */
+    safe_puzzle_draw();             /* (1746) */
+    letterbox_draw();               /* (1699) end of FUN_8c04dc12, before the text */
     if (g_underlay) g_underlay();   /* (864) */
 
     int vw = 640, vh = 480;
@@ -498,7 +503,17 @@ static void ui_text_overlay(void)
 
     draw_subtitle_track(vw, vh);
 
-    if (g_small_ok && g_subtitles_enabled && g_subtitle[0]) {
+    /* (1681) Die Zeile aus API[237] ist der ORTSNAME des Levels, und das
+     * ROM zeichnet ihn nur im LADEBILDSCHIRM: FUN_8c08e9b2 laeuft nur,
+     * solange DAT_8c14dadc steht (das Intermission-Bild), und FUN_8c08ec7a
+     * loescht _DAT_8c2461c0 beim Abschalten.  Im Spiel steht er nicht
+     * (Nutzer-Video 2026-12-14: waehrend des Funkspruchs kein Ortsname).
+     * Der Port hat keinen Ladebildschirm (todo 775); der Text bleibt
+     * gespeichert fuer Pausenmenue und Spielstand.  HH_LEVEL_CAPTION=1 =
+     * alt (im Spiel unten mittig). */
+    static int caption_old = -1;
+    if (caption_old < 0) { const char *e = getenv("HH_LEVEL_CAPTION"); caption_old = (e && e[0] == '1'); }
+    if ((caption_old || g_text_test) && g_small_ok && g_subtitles_enabled && g_subtitle[0]) {
         /* Fixed lower-centre position, matching the DC's own fixed-position
          * subtitle renderer. Scale is chosen so a 256px-wide atlas font reads
          * at 640x480 and above rather than being pinned to the DC's exact
@@ -655,7 +670,11 @@ const Font2DFont *ui_text_font(const char *name)
 
 void ui_text_init(void)
 {
-    if (!g_small_ok && load_font("FONT_ESTILE", &g_font_small) == 0) g_small_ok = 1;
+    if (!g_small_ok) {
+        const char *e = getenv("HH_SUBTITLE_ESTILE");   /* (1744) =1: the old font */
+        const char *fn = (e && e[0] == '1') ? "FONT_ESTILE" : "FONT_BIG";
+        if (load_font(fn, &g_font_small) == 0 || load_font("FONT_ESTILE", &g_font_small) == 0) g_small_ok = 1;
+    }
     if (!g_msg_ok   && load_font("FONT_ESTILE",      &g_font_msg)   == 0) g_msg_ok   = 1;
 
     if (!g_installed) {

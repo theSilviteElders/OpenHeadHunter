@@ -96,6 +96,13 @@ typedef struct {
     float    ref_dist, max_dist, gain;
     int      handle;        /* Emittergriff des laufenden Schritts, -1  */
     int      owner;         /* Objektplatz, an dem die Sequenz haengt, -1 */
+    /* (1782) */
+    int      held;          /* vom Skript angelegt: der Platz bleibt */
+    int      playing;       /* satz+0x41 */
+    int      loop;          /* satz+0x44: nach dem letzten Schritt von vorn */
+    int      world;         /* raeumlich oder nicht (Typ 9/10) */
+    int      layer;         /* satz+0x4a, -1 = der Klangmodus beim Start */
+    float    vol_a;         /* satz+0x24; `gain` ist satz+0x28 */
 } SeqVoice;
 
 static SeqVoice s_voices[SEQ_MAX_PLAYING];
@@ -104,7 +111,7 @@ static int      s_started;
 int seq_active_count(void)
 {
     int n = 0;
-    for (int i = 0; i < SEQ_MAX_PLAYING; i++) if (s_voices[i].active) n++;
+    for (int i = 0; i < SEQ_MAX_PLAYING; i++) if (s_voices[i].active && s_voices[i].playing) n++;
     return n;
 }
 
@@ -129,8 +136,9 @@ static void seq_begin_step(SeqVoice *v)
     v->remain = (float)e->duration / 10.0f;
     v->handle = pos_audio_emitter_start(e->sample, v->pos[0], v->pos[1], v->pos[2],
                                         v->ref_dist, v->max_dist,
-                                        v->gain * e->volume,
-                                        e->sample_loop ? 1 : 0, 1);
+                                        v->vol_a * v->gain * e->volume,
+                                        e->sample_loop ? 1 : 0, v->world);
+    if (v->handle >= 0 && v->layer >= 0) pos_audio_emitter_set_layer(v->handle, v->layer);
     /* Ein nicht aufloesbares Sample ist im Spiel stumm und sonst folgenlos --
      * aber es einmal zu melden trennt "spielt nichts, weil Pause" von
      * "spielt nichts, weil die Datei in einem anderen Archiv liegt". */
@@ -146,8 +154,8 @@ static void seq_begin_step(SeqVoice *v)
         pos_audio_emitter_attach(v->handle, v->owner);
 }
 
-int seq_play_at(const SeqSound *s, float x, float y, float z,
-                float ref_dist, float max_dist, float gain)
+static int voice_new(const SeqSound *s, float x, float y, float z,
+                     float ref_dist, float max_dist, float gain)
 {
     if (!s || s->entry_count <= 0) return -1;
     for (int i = 0; i < SEQ_MAX_PLAYING; i++) {
@@ -161,23 +169,87 @@ int seq_play_at(const SeqSound *s, float x, float y, float z,
         v->ref_dist = ref_dist; v->max_dist = max_dist; v->gain = gain;
         v->handle = -1;
         v->owner  = -1;
-        seq_begin_step(v);
-        s_started++;
+        v->world = 1; v->layer = -1; v->vol_a = 1.0f;
         return SEQ_HANDLE_BASE + i;
     }
     return -1;   /* alle Plaetze belegt -- 32, wie auf der DC */
 }
 
+static SeqVoice *voice_of(int handle)
+{
+    if (!seq_is_handle(handle)) return NULL;     /* fremder Griff: nichts tun */
+    int i = handle - SEQ_HANDLE_BASE;
+    if (i < 0 || i >= SEQ_MAX_PLAYING || !s_voices[i].active) return NULL;
+    return &s_voices[i];
+}
+
+int seq_play_at(const SeqSound *s, float x, float y, float z,
+                float ref_dist, float max_dist, float gain)
+{
+    int h = voice_new(s, x, y, z, ref_dist, max_dist, gain);
+    seq_play(h);
+    return h;
+}
+
+/* (1782) API[370]/[372] -> FUN_8c0d468a / FUN_8c0d4892: registered, silent. */
+int seq_create(const SeqSound *s, float x, float y, float z,
+               float ref_dist, float max_dist, float gain,
+               int loop, int world, int layer)
+{
+    int h = voice_new(s, x, y, z, ref_dist, max_dist, gain);
+    SeqVoice *v = voice_of(h);
+    if (!v) return -1;
+    v->held = 1; v->loop = loop != 0; v->world = world; v->layer = layer;
+    if (v->gain < 0.0f) v->gain = 0.0f;
+    return h;
+}
+
+/* (1782) API[369] -> FUN_8c0d4a32 with rec+0x4c set: step and timer to 0,
+ * playing; nothing while it plays. */
+void seq_play(int handle)
+{
+    SeqVoice *v = voice_of(handle);
+    if (!v || v->playing) return;
+    v->playing = 1;
+    v->step = 0;
+    if (getenv("HH_EMITTER_TRACE")) fprintf(stderr, "[emitter] START Sequenz %d '%s' (%d Schritte)\n",
+                                            handle - SEQ_HANDLE_BASE, v->def.entries[0].sample, v->def.entry_count);
+    seq_begin_step(v);
+    s_started++;
+}
+
+/* FUN_8c0d4b9c: a registered sequence keeps its slot. */
 void seq_stop(int handle)
 {
-    if (!seq_is_handle(handle)) return;          /* fremder Griff: nichts tun */
-    int i = handle - SEQ_HANDLE_BASE;
-    if (i < 0 || i >= SEQ_MAX_PLAYING) return;
-    SeqVoice *v = &s_voices[i];
-    if (!v->active) return;
+    SeqVoice *v = voice_of(handle);
+    if (!v) return;
     if (v->handle >= 0) pos_audio_emitter_free(v->handle);
-    v->active = 0;
     v->handle = -1;
+    v->playing = 0;
+    if (!v->held) v->active = 0;
+}
+
+int seq_get_volume(int handle, float *a, float *b)
+{
+    SeqVoice *v = voice_of(handle);
+    if (!v) return 0;
+    *a = v->vol_a; *b = v->gain;
+    return 1;
+}
+
+/* (1782) FUN_8c0d6eb4 / FUN_8c0d6f98 on a sequence: a looping one stops at 0
+ * and starts above it (rec+0x44 is the test), a single one only gets louder
+ * or quieter. */
+void seq_set_volume(int handle, int mode, float value)
+{
+    SeqVoice *v = voice_of(handle);
+    if (!v) return;
+    if (mode == 1) v->vol_a = value; else v->gain = value;
+    float p = v->vol_a * v->gain;
+    if (v->handle >= 0 && v->step < v->def.entry_count)
+        pos_audio_set_volume(v->handle, 2, p * v->def.entries[v->step].volume);
+    if (!v->loop) return;
+    if (p == 0.0f) seq_stop(handle); else seq_play(handle);
 }
 
 void seq_attach(int handle, int obj_handle)
@@ -196,17 +268,17 @@ void seq_tick(float dt)
     if (dt <= 0.0f) return;
     for (int i = 0; i < SEQ_MAX_PLAYING; i++) {
         SeqVoice *v = &s_voices[i];
-        if (!v->active) continue;
+        if (!v->active || !v->playing) continue;
         v->remain -= dt;
         if (v->remain > 0.0f) continue;
 
         if (v->handle >= 0) { pos_audio_emitter_free(v->handle); v->handle = -1; }
         v->step++;
         if (v->step >= v->def.entry_count) {
-            /* `loop_restart` ist im ganzen Korpus 0 und wird deshalb NICHT
-             * als Schleifenanweisung gedeutet -- eine Sequenz endet hier. */
-            v->active = 0;
-            continue;
+            /* (1782) `loop_restart` ist im ganzen Korpus 0; ob es von vorn
+             * geht, sagt das Skript (satz+0x44). */
+            if (!v->loop) { v->playing = 0; if (!v->held) v->active = 0; continue; }
+            v->step = v->def.loop_restart < v->def.entry_count ? v->def.loop_restart : 0;
         }
         seq_begin_step(v);
     }

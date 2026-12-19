@@ -1,5 +1,6 @@
 /* shadow_volume.c -- siehe shadow_volume.h fuer die Grundwahrheit. */
 
+#include "deck_boss.h"
 #include "shadow_volume.h"
 #include "object.h"
 #include "aob_loader.h"
@@ -33,8 +34,17 @@ static int g_cheap_enabled = 1;
 /* Die Nebentabelle fuer `obj+0x1b8`. */
 static struct { int obj; int live; ShadowDesc d; } g_desc[SHADOW_DESC_SLOTS];
 
+/* (1733) FUN_8c03f60c COPIES the bound light's direction into the record at
+ * obj+0x1b8 -- in mode 5 the hero's, in mode 6 the bike's -- and no branch
+ * ever puts it back.  In every other mode (message box 10, lift panel 9,
+ * cutscene ...) the last direction therefore stays.  [0] = hero, [1] = bike;
+ * the model stands for the record's lifetime (the builder FUN_8c09934a
+ * starts a new one straight down). */
+static struct { const AOBModel *model; int obj, live; float dir[3]; } g_cast[2];
+
 void shadow_desc_clear_all(void)
 {
+    memset(g_cast, 0, sizeof(g_cast));
     memset(g_desc, 0, sizeof(g_desc));
 }
 
@@ -398,7 +408,9 @@ int shadow_volume_emit(const GameObject *obj)
         float ld[3];
         if (mode == 5 && h >= 0 && h == asb_get_player_slot()) ok = 1;
         if (mode == 6 && h >= 0 && h == bike_vehicle_handle()) ok = 1;
-        if (ok && hh_light_bound_dir(model, ld)) {
+        if (h >= 0 && h == asb_get_player_slot() && deck_boss_shadow_dir(ld)) {   /* (1747) 0x8c148cb0 = 2 */
+            cd.dir[0] = ld[0]; cd.dir[1] = ld[1]; cd.dir[2] = ld[2];
+        } else if (ok && hh_light_bound_dir(model, ld)) {
             static float last[3];
             if (ld[0] != last[0] || ld[1] != last[1] || ld[2] != last[2]) {
                 fprintf(stderr, "[shadow] Modus %d: Objekt %d wirft entlang seines Lichts "
@@ -406,6 +418,15 @@ int shadow_volume_emit(const GameObject *obj)
                 memcpy(last, ld, sizeof(last));
             }
             cd.dir[0] = ld[0]; cd.dir[1] = ld[1]; cd.dir[2] = ld[2];
+            int w = mode == 6;
+            g_cast[w].model = model; g_cast[w].obj = h; g_cast[w].live = 1;
+            memcpy(g_cast[w].dir, ld, sizeof(ld));
+        } else {
+            static int old = -1;   /* HH_SHADOW_KEEP_OLD=1 = straight down outside mode 5/6 */
+            if (old < 0) { const char *e = getenv("HH_SHADOW_KEEP_OLD"); old = (e && e[0] == '1'); }
+            for (int w = 0; !old && w < 2; w++)
+                if (g_cast[w].live && g_cast[w].obj == h && g_cast[w].model == model)
+                    memcpy(cd.dir, g_cast[w].dir, sizeof(g_cast[w].dir));
         }
     }
 

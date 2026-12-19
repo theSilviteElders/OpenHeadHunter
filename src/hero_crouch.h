@@ -44,4 +44,9 @@ void  hero_crouch_reset(void);
 int   hero_crouch_busy(void);
 void  hero_crouch_set(int crouched);
 
+/* (1705) ctx+0x50 / the object matrix is the hero's HIP, not his feet:
+ * ground + 97.6 standing, + 40.6 crouched (measured live, (1277)/(1374)).
+ * HH_HERO_HIP_OLD=1 = 0, the feet, for the users of (1705). */
+float hero_hip_height(void);
+
 #endif

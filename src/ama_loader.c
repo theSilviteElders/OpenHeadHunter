@@ -1,6 +1,7 @@
 /* ama_loader.c -- siehe ama_loader.h fuer Herkunft und Messung. */
 
 #include "ama_loader.h"
+#include "vfs.h"
 #include "ahf_manager.h"
 #include "paths.h"
 
@@ -233,7 +234,7 @@ void ama_free(AmaClip *c)
 /* Nur fuer den Selbsttest: eine Datei vom Pfad, nicht aus dem Archiv. */
 static int ama_load_file(const char *path, int want60, AmaClip *out)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     long n;
     unsigned char *buf;
     int ok;
@@ -266,15 +267,14 @@ static int walk_assets(int want60, int *files, int *clean, int *comp,
     *files = *clean = *comp = *frames_sum = *skipped = 0;
     if (multinode) *multinode = 0;
     for (r = 0; r < paths_asset_root_count(); r++) {
-        snprintf(cmd, sizeof(cmd), "find '%s' -iname '*.AMA' 2>/dev/null",
-                 paths_asset_root(r));
-        fp = popen(cmd, "r");
+        (void)cmd;   /* (1665) find kennt den virtuellen Baum nicht */
+        fp = vfs_find_stream(paths_asset_root(r), ".AMA");
         if (!fp) continue;
         char line[1024];
         while (fgets(line, sizeof(line), fp)) {
             size_t L = strlen(line);
             while (L && (line[L-1] == '\n' || line[L-1] == '\r')) line[--L] = 0;
-            FILE *f = fopen(line, "rb");
+            FILE *f = hh_fopen(line, "rb");
             if (!f) continue;
             fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
             if (n <= 0 || n > (1 << 22)) { fclose(f); continue; }
@@ -297,7 +297,7 @@ static int walk_assets(int want60, int *files, int *clean, int *comp,
             free(buf);
             found++;
         }
-        pclose(fp);
+        fclose(fp);
         if (found) break;      /* die erste Wurzel mit Treffern genuegt */
     }
     return found;
@@ -313,15 +313,14 @@ static void pair_scan(int *doubles, int *equal, double *lo, double *hi)
     FILE *fp;
     *doubles = *equal = 0; *lo = 1e9; *hi = -1e9;
     for (r = 0; r < paths_asset_root_count(); r++) {
-        snprintf(cmd, sizeof(cmd), "find '%s' -iname '*.AMA' 2>/dev/null",
-                 paths_asset_root(r));
-        fp = popen(cmd, "r");
+        (void)cmd;   /* (1665) find kennt den virtuellen Baum nicht */
+        fp = vfs_find_stream(paths_asset_root(r), ".AMA");
         if (!fp) continue;
         char line[1024];
         while (fgets(line, sizeof(line), fp)) {
             size_t L = strlen(line);
             while (L && (line[L-1] == '\n' || line[L-1] == '\r')) line[--L] = 0;
-            FILE *f = fopen(line, "rb");
+            FILE *f = hh_fopen(line, "rb");
             if (!f) continue;
             fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
             if (n <= 0 || n > (1 << 22)) { fclose(f); continue; }
@@ -348,7 +347,7 @@ static void pair_scan(int *doubles, int *equal, double *lo, double *hi)
             }
             free(buf);
         }
-        pclose(fp);
+        fclose(fp);
         if (found) break;
     }
 }

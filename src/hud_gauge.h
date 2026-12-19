@@ -46,6 +46,9 @@ void hud_gauge_activate(int mode, int x, int y, const char *label);   /* API[439
 void hud_gauge_set_value(float value, float max, int slot);           /* API[442] */
 void hud_gauge_show(int sel, int snap);                               /* API[440] */
 void hud_gauge_hide(int sel, int snap);                               /* API[441] */
+void hud_gauge_hp_changed(void);                                      /* (1781) FUN_8c1125b0: 5 s */
+void hud_gauge_hero_tick(int ticks, float aim, float armour, int alert);
+void hud_gauge_boss_tick(void);
 void hud_gauge_deactivate_boss(void);                                 /* FUN_8c07d000 */
 void hud_gauge_tick(void);
 void hud_gauge_level_reset(void);                                      /* (1148) FUN_8c094e6c */
@@ -59,6 +62,7 @@ float       hud_gauge_alpha(int slot);
 float       hud_gauge_x(int slot);
 float       hud_gauge_y(int slot);
 const char *hud_gauge_label(int slot);
+void hud_gauge_set_player_label(const char *label);                  /* API[443] */
 float       hud_gauge_value(int slot);
 float       hud_gauge_max(int slot);
 

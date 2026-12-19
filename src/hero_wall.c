@@ -8,6 +8,7 @@
 #include "asb_vm.h"
 #include "act_loader.h"
 #include "hero_body.h"
+#include "hero_target.h"
 
 static int   g_side;          /* ctx+0x338 */
 static float g_weight;        /* ctx+0x33c */
@@ -494,6 +495,58 @@ static int peek_sphere_blocked(const GameObject *jack, const float to[3])
     return 0;
 }
 
+/* (1704) ctx+0x340 and the eye behind the edge, ctx+0x16c / ctx+0x160.
+ * FUN_8c103... clears the flag every tick (0x8c104078) and sets it
+ * (0x8c104320) with wall contact (ctx+0x328 != 0), a wall end (ctx+0x338 !=
+ * 0), sphere and way to the point behind the edge free; stepping out
+ * (ctx+0x158 == 1) sets it too (0x8c1046d0).  Returns the flag; *eye = 1
+ * when FUN_8c10dad4 scores from E / yaw (0x8c10daec..0x8c10db10: the flag, or
+ * stepping out or back with ctx+0x154 < 1). */
+int hero_wall_edge_view(const GameObject *jack, float E[3], float *yaw, int *eye)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_WALL_EDGE_TARGET"); on = !(e && e[0] == '0'); }
+    *eye = 0;
+    if (!on || !jack) return hero_wall_end();
+    if (g_peek) {
+        memcpy(E, g_peek_to, sizeof g_peek_to); *yaw = g_peek_yaw1;
+        *eye = g_peek == 1 || g_peek_t < 1.0f;
+        if (g_peek == 1 && g_peek_t >= 1.0f) *yaw = jack->rot[1];   /* PORT: the stick's turn (ctx+0x168) */
+        return g_peek == 1;
+    }
+    if (!(g_cover && g_side != 0 && g_contact > 0.0f)) return 0;
+    float sx = (g_side < 0) ? -g_normal[2] : g_normal[2];
+    float sz = (g_side < 0) ?  g_normal[0] : -g_normal[0];
+    float to[3] = { jack->pos[0] + sx * 90.0f, jack->pos[1], jack->pos[2] + sz * 90.0f };
+    float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
+    float b[3] = { to[0], to[1] + 80.0f, to[2] };
+    ActHit h;
+    if (peek_sphere_blocked(jack, to) || wall_q(a, b, &h)) return 0;
+    memcpy(E, to, sizeof to);
+    *yaw = obj_yaw_for_direction(g_normal[0], g_normal[2]) + 3.14159265f;
+    *eye = 1;
+    return 1;
+}
+
+/* (1711) FUN_8c111428, called by every stepping-out tick with ctx+0x154 != 1
+ * (0x8c10494c): with a target the offset ctx+0x168 becomes the yaw to it
+ * (ctx+0x24c) minus the yaw behind the edge (ctx+0x160) -- 0 when that is
+ * more than 45 degrees.  The stick adds to it only once he is out.  Without
+ * it he stood parallel to the wall, beside his target.
+ * HH_PEEK_TURN_OLD=1 = alt. */
+static void peek_aim_at_target(const GameObject *jack)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_PEEK_TURN_OLD"); old = (e && e[0] == '1'); }
+    int o = old ? -1 : hero_target_locked();
+    ObjectManager *mgr = objman_get_global();
+    const GameObject *t = (mgr && o >= 0 && o < mgr->count) ? mgr->slots[o] : NULL;
+    if (!t) return;
+    float d = obj_yaw_for_direction(t->pos[0] - jack->pos[0], t->pos[2] - jack->pos[2]) - g_peek_yaw1;
+    d = remainderf(d, 6.28318531f);
+    g_peek_aim = fabsf(d) > 0.7853982f ? 0.0f : d;
+}
+
 int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float stick_x, int crouched, float g)
 {
     static int on = -1, tr = -1;
@@ -536,6 +589,7 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
             if (tr) fprintf(stderr, "[hero_wall] Spaehen: Seite %d, nach (%.0f, %.0f)\n", g_side, to[0], to[2]);
         } else if (g_peek == 1) {
             if (g_peek_t < 1.0f) {                                   /* 0x8c104a24: 10 Takte */
+                peek_aim_at_target(jack);
                 g_peek_t += 0.1f;
                 if (g_peek_t >= 1.0f) g_peek_t = 1.0f;
             } else {

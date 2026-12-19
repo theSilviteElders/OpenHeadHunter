@@ -13,6 +13,7 @@
 #include "asb_vm.h"
 #include "object.h"
 #include "positional_audio.h"
+#include "glow_pool.h"
 
 #define MINE_AOB      "HEADHUNTER\\OBJECT\\WEAPONFX\\MINE.AOB"
 #define EXPLOSION_AOB "HEADHUNTER\\OBJECT\\WEAPONFX\\GRENADE_EXPLOSION.AOB"
@@ -202,6 +203,8 @@ int mine_pool_detonate_by_handle(int object_handle)
             e->flags |= OBJ_FLAG_VISIBLE;
             if (m) obj_set_pos(e, m->pos[0], m->pos[1], m->pos[2]);
         }
+        int map = glow_lightmap_named("lightmap");       /* (1751) 0x8c09d728, as the grenade's */
+        if (map >= 0) glow_pool_add(sl->mine, map, 1200.0f, 0.0005f, 15, 255.0f, -23.0f, 1.0f);
         sl->counter++;
         hit = i;
         fprintf(stderr, "[mine] slot %d detonated (handle %d)\n", i, object_handle);

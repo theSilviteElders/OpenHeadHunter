@@ -210,7 +210,8 @@ int  spider_pool_is_part(int handle);
  * Kollisionsdaten liegen in `asb_api.c`, und dieses Modul soll davon nichts
  * wissen muessen -- derselbe Schnitt wie beim archivabhaengigen Spawnen und
  * beim Pfad. Ohne gesetzte Funktion bleibt die Hoehe, wie sie ist. */
-typedef int (*SpiderGroundFn)(float x, float z, float *out_y);
+/* (1783) with the height: FUN_8c078758 takes the point, the Bank has storeys */
+typedef int (*SpiderGroundFn)(float x, float y, float z, float *out_y);
 void spider_pool_set_ground_fn(SpiderGroundFn fn);
 
 /* ------------------------------------------------------------------ */
@@ -514,7 +515,8 @@ void spider_pool_set_los_fn(SpiderLosFn fn);
 /* nach `+0x28`: die vier Schreiber sind `FUN_8c0b630e` (1),             */
 /* `FUN_8c0b63fc` (9), `FUN_8c0b6876` (10) und der Waehler, und dessen   */
 /* `case 11` setzt 11 nur, wenn es schon 11 ist. Dasselbe gilt fuer 2    */
-/* und 8. Drei der neun Zustaende sind toter Code.                       */
+/* und 8. KORREKTUR (1783): 11 schreibt FUN_8c0b65d0 -- der Sprung der   */
+/* GESTEUERTEN Spinne. Tot sind nur 2 und 8.                             */
 /* ------------------------------------------------------------------ */
 
 #define SPIDER_LEAP_TURN_CLAMP  0.2f     /* 0x8c0b5f18 / 0x8c0b5f1c */
@@ -523,7 +525,16 @@ void spider_pool_set_los_fn(SpiderLosFn fn);
  * zum Vorrat, genau wie bei `API[542]`. Deshalb ein Rueckruf:
  * `was_tracked` = 1 bedeutet, dass der DC zusaetzlich Modus 5 setzt und
  * Ereignis 0x1e mit Wert 10 schickt. */
-typedef void (*SpiderKilledFn)(int slot, int was_tracked);
+/* (1783) `reason` = r5 of FUN_8c0b51f4, the mask of the blast there:
+ * 1 = hurts the hero only, 5 = also objects (the jump into one, e.g. the Bank's door). */
+typedef void (*SpiderKilledFn)(int slot, int was_tracked, int reason);
+typedef void (*SpiderEventFn)(int slot, int what, int on);   /* event 0x1e, 3..6 */
+void spider_pool_set_event_fn(SpiderEventFn fn);
+typedef int (*SpiderHitFn)(const float from[3], const float to[3]);   /* 0 nothing, 1 world, 5 object */
+void spider_pool_set_hit_fn(SpiderHitFn fn);
+/* (1783) mode 29, read per logic tick by FUN_8c0b65d0; see spider_view.h */
+void spider_pool_control(float steer, int a_pressed);
+int  spider_pool_eye(float eye[3], float *yaw, unsigned *serial);
 void spider_pool_set_killed_fn(SpiderKilledFn fn);
 
 /* ------------------------------------------------------------------ */

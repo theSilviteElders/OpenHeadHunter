@@ -116,7 +116,12 @@ const AswLodmEntry *asw_lodm_entry(int i);
 int                asw_apply_color_state(int group, int level);
 /* (1357) FUN_8c113f14 je Bild ueber alle COLA-Baenke; Rundruf FUN_8c114b42 */
 int                asw_cola_tick(void);
+/* (1701) eine herausgeloeste Bank (c->rows, c->sink gesetzt) auswerten */
+void               asw_cola_eval_sink(struct AobCola *c);
 int                asw_cola_broadcast(int id, int value);
+/* (1722) FUN_8c1146e6(id, from, to): run the states from..to-1 once */
+int                asw_cola_play(int id, int from, int to);
+int  asw_cola_reverse(int id);   /* (1750) FUN_8c114c7c */
 
 /* API[407]: Helligkeitsversatz auf allen Vertexfarben (FUN_8c113514).
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (399). */
@@ -155,6 +160,7 @@ int                  asw_ground_probe(float x, float y_from, float z, float *out
  * height), axis = the bike matrix's third row, r = wheel radius; the walk's
  * last surface (G_8c240300). -9999999 = none. */
 float                asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface);
+void                 asw_wm_rowvec(const float wm[12], float out[12]);   /* (1630) world_matrix -> v x M */
 int                  asw_ground_probe_all(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) every triangle */
 int                  asw_ground_probe_tree(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) DC descent, -1 = no tree */
 int                  asw_ground_height_rank(float x, float y, float z, float *out_y, int *out_surface);   /* (1282) FUN_8c078758 */
@@ -752,6 +758,7 @@ typedef struct {
      * lights carry a non-zero NODE (CHECKPOINT, CARGO_ALARM_ON, VR_DOOR_LIGHT,
      * SPOTLIGHT_*, START/FINISHBANNER). */
     uint16_t node;
+    LightAnim anim;        /* (1750) LGAN, anim.n == 0 = steady */
 } AswLight;
 
 typedef struct {

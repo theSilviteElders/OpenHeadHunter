@@ -1,10 +1,12 @@
 /* hero_aim_pose.c -- see hero_aim_pose.h. */
 #include "hero_aim_pose.h"
+#include "video_mode.h"   /* (1542) */
 #include "hero_target.h"
 #include "weapon_table.h"
 #include "hero_weapon.h"
 #include "object.h"
 #include "aoa_loader.h"
+#include "aob_loader.h"
 #include "hero_hit.h"
 #include "asb_vm.h"
 #include "positional_audio.h"
@@ -14,6 +16,7 @@
 #include "hero_action.h"
 #include "hero_stealth.h"
 #include "hero_turn.h"
+#include "footsteps.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -39,6 +42,7 @@
 #define AIM_PITCH_DECAY 0.7f      /* 0x8c10f740 */
 /* (795) the weapon Jack carries, ctx+0x1ac */
 #define AIM_WEAPON      hero_weapon_current()
+#define AIM_WEAPON_SLOT 10        /* the weapon hand's bone slot */
 #define AIM_EYE_Y       80.0f     /* hero_target.c's E: ctx+0x50 + (0, 80, 0) */
 
 static float s_v, s_m;            /* ctx+0x104, ctx+0x108 */
@@ -186,9 +190,26 @@ static void wiggle_tick(const GameObject *hero, float g)
     wig_step(&s_wig_run, tr, g);
 }
 
+float hero_aim_pose_side(void)    { return s_wig_side; }
+float hero_aim_pose_forward(void) { return s_wig_fwd; }
+float hero_aim_pose_run(void)     { return s_wig_run; }   /* ctx+0xec (1734) */
+
 void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 {
     if (g <= 0.0f || !hero) return;
+    /* (1769) 0x8c103f48..0x8c104070: the sounds of the gun coming up (ctx+0xfc
+     * crosses 0.2; not at the wall, ctx+0x328, unless peeking, ctx+0x158) and
+     * going down (below 0.9 again). */
+    if (aim > 0.2f && s_aim <= 0.2f && (hero_wall_contact() == 0.0f || hero_wall_peek_dir() != 0)) {
+        int wp = hero_weapon_current();
+        hero_rustle(hero, 0, 0.2f);
+        pos_audio_emitter_start("WalkSounds\\Jack\\ArmWoosh", hero->pos[0], hero->pos[1] + 80.0f, hero->pos[2], 0.0f, 1000.0f, 0.1f, 0, 1);
+        if (wp != 0 && wp != 7 && wp != 8 && wp != 9) 
+            pos_audio_emitter_start("Weapons\\CockHammer", hero->pos[0], hero->pos[1] + 80.0f, hero->pos[2], 0.0f, 1000.0f, 0.2f, 0, 1);   /* 0x8c14aea4 */
+        if (getenv("HH_WEAPON_TRACE")) fprintf(stderr, "[weapon] Waffe %d hoch: ArmWoosh, CockHammer\n", wp);
+    } else if (aim < 0.9f && s_aim > 0.9f) {
+        hero_rustle(hero, 1, 0.3f);                      /* 0x8c14aec8 */
+    }
     s_aim = aim;
     wiggle_tick(hero, g);                                /* (1119) */
     s_turn_ph += 170.0f / (30.0f * 120.0f) * g;          /* (1131) 170 / ((fps>>1) * 120) a tick */
@@ -221,8 +242,23 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     } else if (t) {
         spring(1.0f, 0.4f, 0.6f, g);
         /* ctx+0x23c: the pitch from the eye to the lock, up positive */
+        /* (1709) 0x8c10e2d4..0x8c10e3a4: from Jack's axis at the height of the
+         * WEAPON matrix ctx+0x1c8 (last frame's) to the target's object matrix
+         * (the hip for a figure) + the record's offset.  Before: feet + 80 to
+         * feet + offset.  HH_AIM_PITCH_OLD=1 = alt. */
+        static int pold = -1;
+        if (pold < 0) { const char *v = getenv("HH_AIM_PITCH_OLD"); pold = (v && v[0] == '1'); }
         float E[3] = { hero->pos[0], hero->pos[1] + AIM_EYE_Y, hero->pos[2] };
         float ty = t->pos[1] + hero_target_aim_height();
+        const AOBModel *hm = hero->aob_model;
+        int hn = (hm && !pold) ? hm->slot_to_node[AIM_WEAPON_SLOT] : -1;
+        if (hn >= 0 && hn < hm->node_count) {
+            float wy = hm->nodes[hn].world_matrix[7];
+            if (wy - hero->pos[1] > 10.0f && wy - hero->pos[1] < 250.0f) {
+                E[1] = wy;
+                ty = hero_target_base_y(t, hero_target_locked_class()) + hero_target_aim_height();
+            }
+        }
         float dx = t->pos[0] - E[0], dz = t->pos[2] - E[2];
         float pitch = atan2f(ty - E[1], sqrtf(dx * dx + dz * dz));
         s_height = weapon_aim_height(pitch);
@@ -236,7 +272,8 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         s_height *= powf(AIM_PITCH_DECAY, g);
     }
 
-    if (s_refire > 0.0f) { s_refire -= g; if (s_refire < 0.0f) s_refire = 0.0f; }
+    /* (1542) the lock ctx+0x11c counts logic ticks: 30 or 25 a second */
+    if (s_refire > 0.0f) { s_refire -= g * (float)video_tick_rate() / 30.0f; if (s_refire < 0.0f) s_refire = 0.0f; }
     /* ctx+0x118: the fire clip runs once on the layer */
     if (s_fire_t >= 0.0f) {
         float before_t = s_fire_t;
@@ -256,7 +293,23 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
             for (int ci = 0; n && ci < hero->anim->clip_count; ci++)
                 if (strcasecmp(hero->anim->clips[ci].name, n) == 0) {
                     const AoaClip *c = &hero->anim->clips[ci];
-                    len = c->fps > 0 ? (float)c->frame_count / (float)c->fps : 0.0f;
+                    /* (1541) FUN_8c10ee2c 0x8c10f86e..0x8c10f876: the fire
+                     * clip ends when ctx+0x118 (+1 a hero tick) reaches
+                     * frame_count - 1, not frame_count.  Live (PAL): MP5 2,
+                     * Spas 33 ticks = (frames * 25/30) - 1.  HH_FIRE_LEN_OLD=1 = alt. */
+                    static int lold = -1;
+                    if (lold < 0) { const char *v = getenv("HH_FIRE_LEN_OLD"); lold = (v && v[0] == '1'); }
+                    int fc = c->frame_count;
+                    /* (1542) at 50 Hz aoa_loader already hands out the second
+                     * ANIM block, the 25-Hz take ((1232): MP5 3, Spas 34 frames
+                     * @ 25 fps), so length - 1 in its own frames is the PAL rule */
+                    float rate = (float)c->fps;
+                    if (!lold) fc -= 1;
+                    if (fc < 1) fc = 1;
+                    len = rate > 0.0f ? (float)fc / rate : 0.0f;
+                    {   static int shown = 0;
+                        if (getenv("HH_WEAPON_TRACE") && shown < 4) { shown++;
+                            fprintf(stderr, "[weapon] fire clip %s: %d frames @ %.1f fps\n", n, c->frame_count, (double)c->fps); } }
                     break;
                 }
         }

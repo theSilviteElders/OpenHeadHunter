@@ -154,8 +154,10 @@ int  pause_menu_init(int full_init);
 /* Je Bild aus dem Szenentakt. Oeffnet und schliesst sich selbst anhand des
  * Spielmodus und treibt die Schiebeanimation. */
 void pause_menu_tick(float dt);
+void pause_menu_swallow_start(void);   /* (1720) */
 /* (1395) API[596]: the end of disc 1 -- the menu opens save-only; after the save, black */
 void pause_menu_disc_end(void);
+void pause_menu_new_game_plus(void);               /* (1763) the same page after the credits */
 int  pause_menu_disc_end_active(void);
 
 int  pause_menu_open(void);          /* 1 = Modus 2 laeuft */

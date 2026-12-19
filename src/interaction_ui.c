@@ -142,26 +142,6 @@ void interaction_ui_build(int kind)
 /* Zeichnen                                                            */
 /* ------------------------------------------------------------------ */
 
-/* Bildschirmplatz der Teile, in DC-Koordinaten, Ursprung Mitte. GESETZT,
- * nicht aus dem ROM gelesen: die DC uebergibt sie als Gleitkommaargumente an
- * FUN_8c09934a, und die stehen in den Aufrufern. */
-#define IUI_BACK_Y     0.0f
-#define IUI_YES_X    (-70.0f)
-#define IUI_NO_X       70.0f
-#define IUI_OPT_Y      40.0f
-#define IUI_TEXT_Y   (-40.0f)
-/* (740) Zeilenabstand der vier Aufzugstasten -- Portentscheidung. */
-/* (741) Aus dem ROM, nicht gesetzt: `FUN_8c07f688` legt die Marke bei
- * `(etage - 1) * 0x1e`. Der Abstand der Tasten ist damit 30. */
-#define IUI_ELEV_STEP  30.0f
-/* `scale` bei hud_sprite_draw() ist ein FAKTOR auf Modelleinheiten, keine
- * Pixelbreite -- use_prompt.c faehrt mit 1.2f. Und die Interface-Modelle
- * tragen ihre Groesse bereits in DC-Bildschirmeinheiten: SELECT_BACK misst
- * 285.5 x 98.0 halbe Ausdehnung, also 571 x 196 auf einem 640er Schirm.
- * Darum 1.0 -- alles andere schiebt die Platte aus dem Bild. */
-#define IUI_PLATE_W     1.0f
-#define IUI_OPT_W       1.0f
-
 /* `mx`/`my` sind ein Versatz in MODELLeinheiten, nicht in DC-Pixeln. Der
  * Unterschied ist hier keine Feinheit: die Lage geht ueber `scale` in die
  * Vertices ein, waehrend `dcx` ueber `rx` in die Bildschirmmitte geht -- und
@@ -180,43 +160,28 @@ static void draw_sprite_off(const HudSprite *sp, float dcx, float dcy,
     if (hud_sprite_draw(sp, px, py, s, argb)) g_drawn++;
 }
 
-static void draw_sprite(const HudSprite *sp, float dcx, float dcy, float w,
-                        float rx, float ry, unsigned int argb)
-{
-    draw_sprite_off(sp, dcx, dcy, 0.0f, 0.0f, w, rx, ry, argb);
-}
-
-/* Die Mittelpunkte der zehn Tasten, in Modelleinheiten von TENDIGIT_KEYs
- * eigenem Ursprung aus. Ausgemessen an der gezeichneten Tastatur, nicht aus
- * dem ROM -- die DC braucht sie nicht, weil dort jede Taste ein eigenes
- * Widget mit eigenen Koordinaten ist. Reihenfolge: Taste 0 zuerst. */
-static const float KEY_MX[10] = {   0.0f, -30.0f, 0.0f, 30.0f,
-                                  -30.0f,   0.0f, 30.0f,
-                                  -30.0f,   0.0f, 30.0f };
-static const float KEY_MY[10] = { -47.0f,  45.0f, 45.0f, 45.0f,
-                                   15.0f,  15.0f, 15.0f,
-                                  -14.0f, -14.0f, -14.0f };
-
 static void interaction_selftest(void);
 
-/* Text wie licence_test.c's text(): die Estile-Schriften haben keine
- * Kleinbuchstaben (siehe font_case_folding), also gross. */
+/* Case folding is the font's own business (font2d.c, (1788)). */
 static void iui_text(const char *font, int x, int y, int align,
                      unsigned int argb, const char *s)
 {
     if (!s || !s[0]) return;
     int vw = 640, vh = 480;
     float px, py, sc, w = 0.0f;
-    char up[160];
-    size_t k = 0;
-    int fold = strncasecmp(font, "Font_Estile", 11) == 0;
-    for (const char *c = s; *c && k + 1 < sizeof(up); c++)
-        up[k++] = fold ? (char)toupper((unsigned char)*c) : *c;
-    up[k] = 0;
     kmyGetDisplayRegionSize(&vw, &vh);
-    if (align != PM_ALIGN_L) w = ui_text_measure(font, up);
+    if (align != PM_ALIGN_L) w = ui_text_measure(font, s);
     pause_menu_place_text(vw, vh, (float)x, (float)y, align, w, &px, &py, &sc);
-    ui_text_draw_scaled(font, px, py, sc, argb, up);
+    ui_text_draw_scaled(font, px, py, sc, argb, s);
+}
+
+/* (1789) FUN_8c0c5d1c(1.0, model, {x, y, z}): the DC draws every part of the
+ * four dialogs at (0, 0) and lets the model carry its place; only the marks
+ * get an offset. hud_sprite_load() centres each model on its hull, so the
+ * centre it took off goes back on. y points DOWN on the DC screen. */
+static void draw_part(const HudSprite *sp, float mx, float my, float rx, float ry)
+{
+    draw_sprite_off(sp, 0.0f, 0.0f, sp->ox + mx, sp->oy - my, 1.0f, rx, ry, 0xFFFFFFFFu);
 }
 
 /* FUN_8c07ff4c: der Zeichner des Stanzraetsels. Alle Teile stehen auf
@@ -231,12 +196,7 @@ static void iui_text(const char *font, int x, int y, int align,
 static void draw_punch(const IuiSet *s, float rx, float ry)
 {
     const unsigned int W = 0xFFFFFFFFu;
-    /* hud_sprite_load zentriert jedes Modell auf seine Huelle; die DC
-     * zeichnet alle Teile bei (0, 0) und laesst die Modelle ihre Lage
-     * selbst tragen -- also den abgezogenen Mittelpunkt zurueckgeben. */
-#define PUNCH_PART(i, mx, my) \
-    draw_sprite_off(&s->sp[i], 0.0f, 0.0f, s->sp[i].ox + (mx), \
-                    s->sp[i].oy + (my), 1.0f, rx, ry, W)
+#define PUNCH_PART(i, mx, my) draw_part(&s->sp[i], (mx), (my), rx, ry)
     PUNCH_PART(0, 0.0f, 0.0f);
     PUNCH_PART(1, 0.0f, 0.0f);
     for (int i = 0; i < 16; i++)
@@ -247,9 +207,7 @@ static void draw_punch(const IuiSet *s, float rx, float ry)
         PUNCH_PART(3, 0.0f, 0.0f);
     } else {
         PUNCH_PART(4, 0.0f, 0.0f);
-        /* DC-Bildschirm-y zeigt nach UNTEN, die Modellachse nach oben --
-         * daher das Minus. */
-        PUNCH_PART(2, 28.0f * (float)cx, -28.0f * (float)cy);
+        PUNCH_PART(2, 28.0f * (float)cx, 28.0f * (float)cy);
     }
 #undef PUNCH_PART
     const char *font = imode_special_font();
@@ -298,66 +256,36 @@ static void interaction_overlay(void)
     const IuiSet *s = &g_set[kind];
     const unsigned int W = 0xFFFFFFFFu;
 
-    if (kind == IMODAL_CONFIRM) {
+    if (kind == IMODAL_CONFIRM) {            /* FUN_8c0808e8 */
         int yes = imode_answer() ? 1 : 0;
-        draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
-        /* FUN_8c030b78s Regel: genau eine der beiden Fassungen je Seite --
-         * die andere ist unsichtbar, nicht abgedunkelt. */
-        draw_sprite(&s->sp[yes ? 1 : 2], IUI_YES_X, IUI_OPT_Y, IUI_OPT_W, rx, ry, W);
-        draw_sprite(&s->sp[yes ? 4 : 3], IUI_NO_X,  IUI_OPT_Y, IUI_OPT_W, rx, ry, W);
-
-        const char *msg = imode_message();
-        if (msg && msg[0])
-            ui_text_draw_now("font_estilesmall",
-                             (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(msg) * 4),
-                             (int)(DC_SCREEN_H * 0.5f + IUI_TEXT_Y), W, msg);
-    } else if (kind == IMODAL_ELEVATOR) {
-        /* Rueckwand, n Tasten untereinander, die Marke auf der gewaehlten.
-         * Die Bildschirmkoordinaten sind wie bei den anderen Modalen
-         * GESETZT (siehe den Kopf dieser Datei) -- der Abstand 30 und die
-         * Formel `(etage-1) * 30` aber nicht: die stehen in
-         * `FUN_8c07f688`. */
-        draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
+        const char *font = imode_special_text();   /* g_m.prompt: str_a, the font */
+        draw_part(&s->sp[0], 0.0f, 0.0f, rx, ry);
+        /* exactly one of the two versions per side (FUN_8c030b78) */
+        draw_part(&s->sp[yes ? 1 : 2], 0.0f, 0.0f, rx, ry);
+        draw_part(&s->sp[yes ? 4 : 3], 0.0f, 0.0f, rx, ry);
+        iui_text(font && font[0] ? font : "Font_Estile", 49, 263, PM_ALIGN_L, W, imode_message());
+        iui_text("Font_EstileSmall", 583, 377, PM_ALIGN_R, 0xff3f8bc9u, ui_text_subtitle());
+    } else if (kind == IMODAL_ELEVATOR) {    /* FUN_8c07f688 */
+        const char *font = imode_special_text();
         int n = imode_elevator_floors();
         int f = imode_elevator_floor(); if (f < 1 || f > n) f = 1;
-        /* Die Tastenmodelle tragen ihre Lage NICHT selbst -- mit gleichem
-         * Versatz gezeichnet liegen alle vier uebereinander (nachgesehen,
-         * nicht angenommen). Auf der DC haben sie eigene Positionen, sonst
-         * waere die Schrittweite 30 der Marke sinnlos; dieser Port stellt
-         * sie mit derselben Schrittweite selbst her. Der Versatz von
-         * `draw_sprite_off` zeigt nach OBEN, also steht Etage 1 unten --
-         * wie an einem Aufzug. */
-        for (int k = 1; k <= n; k++)
-            draw_sprite_off(&s->sp[1 + k], 0.0f, IUI_OPT_Y, 0.0f,
-                            (float)(k - 1) * IUI_ELEV_STEP, IUI_OPT_W,
-                            rx, ry, W);
-        draw_sprite_off(&s->sp[1], 0.0f, IUI_OPT_Y, 0.0f,
-                        (float)(f - 1) * IUI_ELEV_STEP, IUI_OPT_W, rx, ry, W);
-        const char *q = imode_message();
-        if (q && q[0])
-            ui_text_draw_now("font_big",
-                             (int)(DC_SCREEN_W * 0.5f) - (int)(strlen(q) * 4),
-                             (int)(DC_SCREEN_H * 0.5f) - 110, W, q);
+        draw_part(&s->sp[0], 0.0f, 0.0f, rx, ry);
+        for (int k = 1; k <= n; k++) draw_part(&s->sp[1 + k], 0.0f, 0.0f, rx, ry);
+        /* 0x8c07f716: (floor - 1) * 30 goes into x, the keys lie side by side */
+        draw_part(&s->sp[1], (float)(f - 1) * 30.0f, 0.0f, rx, ry);
+        iui_text(font && font[0] ? font : "Font_Estile", 49, 263, PM_ALIGN_L, W, imode_message());
+        iui_text("Font_EstileSmall", 583, 377, PM_ALIGN_R, 0xff3f8bc9u, ui_text_subtitle());
     } else if (kind == IMODAL_SPECIAL) {
         draw_punch(s, rx, ry);
-    } else if (kind == IMODAL_KEYPAD) {
-        draw_sprite(&s->sp[0], 0.0f, IUI_BACK_Y, IUI_PLATE_W, rx, ry, W);
-        draw_sprite(&s->sp[1], 0.0f, IUI_OPT_Y,  IUI_PLATE_W, rx, ry, W);
-        /* TENDIGIT_SELECT ist die Marke auf der aktuellen TASTE -- nicht
-         * auf der eingetippten Stelle. Der Unterschied fiel erst am Bild
-         * auf: die erste Fassung setzte sie neben das Gitter. */
+    } else if (kind == IMODAL_KEYPAD) {      /* FUN_8c08116c */
         int k = imode_keypad_key(); if (k < 0 || k > 9) k = 0;
-        draw_sprite_off(&s->sp[2], 0.0f, IUI_OPT_Y, KEY_MX[k], KEY_MY[k],
-                        IUI_OPT_W, rx, ry, W);
-
-        ui_text_draw_now("font_big",
-                         (int)(DC_SCREEN_W * 0.5f) - 60,
-                         (int)(DC_SCREEN_H * 0.5f + IUI_TEXT_Y), W, "ENTER CODE:");
-        const char *d = imode_display();
-        if (d && d[0])
-            ui_text_draw_now("font_big",
-                             (int)(DC_SCREEN_W * 0.5f) - 20,
-                             (int)(DC_SCREEN_H * 0.5f) - 70, W, d);
+        int col = k ? (k - 1) % 3 : 1, row = k ? (k - 1) / 3 : 3;
+        draw_part(&s->sp[0], 0.0f, 0.0f, rx, ry);
+        draw_part(&s->sp[1], 0.0f, 0.0f, rx, ry);
+        draw_part(&s->sp[2], (float)col * 30.0f, (float)row * 30.0f, rx, ry);
+        iui_text("font_big", 63, 194, PM_ALIGN_L, W, locale_get("ENTER CODE:"));
+        iui_text("font_big", 81, 219, PM_ALIGN_L, W, imode_display());
+        iui_text("Font_EstileSmall", 577, 420, PM_ALIGN_R, 0xff3f8bc9u, ui_text_subtitle());
     }
 
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -429,6 +357,19 @@ static void interaction_selftest(void)
     }
     long f = (long)kmyGetFrameCount();
     if (f < want) return;
+    {   /* (1772) HH_IUI_HOLD=j|a|t: nur Ja/Nein, Aufzug (3 Etagen) oder
+         * Tastenfeld (1984) aufziehen und offen lassen, fuer HH_IMODE_KEYS */
+        const char *h = getenv("HH_IUI_HOLD");
+        if (h && h[0]) {
+            int k = h[0] == 'a' ? IMODAL_ELEVATOR : h[0] == 't' ? IMODAL_KEYPAD : IMODAL_CONFIRM;
+            interaction_ui_build(k);
+            if (k == IMODAL_ELEVATOR)    imode_elevator_begin(NULL, "Font_Estile", "Go to which floor?", 3, 2);
+            else if (k == IMODAL_KEYPAD) imode_keypad_begin(NULL, 1, 9, 8, 4);
+            else                         imode_confirm_begin(NULL, "SPIEL BEENDEN?", "Interface_selection_");
+            off = 1;
+            return;
+        }
+    }
     if (f > want + 20) {
         if (!off) { interaction_mode_reset(); off = 1; }
         return;

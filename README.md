@@ -27,7 +27,7 @@ That means:
    - The original program is read with Ghidra (headless, with Function ID databases built from the Katana SDK) and with the project's own SH-4 tools: disassembler, lifter, writer and caller search.
    - Ghidra's FPU decompilation is often wrong for this binary, so decisive spots are **checked against the raw opcodes**.
 2. **Small, evidenced steps.**
-   - Every change is a numbered entry in `todo.md` (currently over 1400). An entry records the ROM finding with addresses, what was built, the measurement, and the regression run.
+   - Every change is a numbered entry in `todo.md` (currently over 1700). An entry records the ROM finding with addresses, what was built, the measurement, and the regression run.
    - Disproved assumptions stay in the log with the reason, instead of silently disappearing.
 3. **A control arm for every behaviour change.**
    - The new behaviour is the default; the old one stays available through an environment variable, e.g. `HH_BIKE_CAM_OLD=1`.
@@ -52,7 +52,23 @@ That means:
   - Scene and mode system, the ASB script VM (all 619 API entries identified), enemy AI from the `.PPF` profiles, and the hero with his state machine.
   - Motorbike physics, collision trees, doors, elevators, and puzzles (BANKHACK, the bomb, the medallion, …).
   - Cutscenes (`.ACM`), movies (`.4XM` via FFmpeg), positional audio (OpenAL), the HUD, and the pause menu with map.
-- **Disc 2** is currently out of scope.
+- **Disc 2** is in progress: the boss fights and the levels played as Angela are built, but not every level has been checked yet.
+
+### ROM functions
+
+Counted on 2026-12-16 with `tools/count_functions.py` from the Ghidra export of `1ST_READ.BIN` (disc 1; both discs carry the same program).
+
+| | Total | Known | of which in the port | Unknown |
+|---|---:|---:|---:|---:|
+| Game code (below `0x8c120000`) | 3219 | 2857 | 2273 | 362 |
+| SDK and runtime library (from `0x8c120000`) | 1545 | 899 | n/a | 646 |
+| **All** | **4764** | **3756 (79 %)** | | **1008 (21 %)** |
+
+- **Known:** the function has a real name, or its address is discussed in the source or the documentation. That is not the same as fully understood.
+- **In the port:** the port's source cites the function; script API handlers count only if they have an effect (451 of 606). This is an upper limit: in a random sample of 40 cited functions (API handlers excluded), about 36 were really rebuilt, so roughly 2100 is realistic.
+- **Known but not in the port:** 584 game functions, 155 of them script API handlers without effect.
+- **SDK:** not rebuilt function by function; SDL2, OpenGL, OpenAL and the C library take its place.
+- The total is a lower limit: Ghidra does not find every function.
 
 ## Repository layout
 
@@ -79,7 +95,13 @@ make -j$(nproc)
 ./aob_viewer <file.AOB>
 ```
 
-**Game data:** extract the files from your own disc 1 (e.g. with gditools) into `dump_v2/cd1/` next to ``. `AHFDATA/` is searched in several locations; see `AGENTS.md`. Settings live in `headhunter.cfg` next to the executable; the file is created on first start.
+**Game data:** install it once from images of your own discs (`.gdi`, `.cue` or `.chd`); the files go to `install/` next to the executable:
+
+```sh
+./headhunter --install "<disc 1 image>" "<disc 2 image>"
+```
+
+Settings live in `headhunter.cfg` next to the executable; the file is created on first start.
 
 Tested with the European pressing MK-5104150 V1.006 (2001-11-16).
 
@@ -111,7 +133,7 @@ In every mode `SPACE` steps forward and `BACKSPACE` steps back.
 | 2 | Sound (`.ADP`), waveform + play marker | `R` play again |
 | 3 | Movie (`.4XM`), picture and sound | `W` loop on/off (default: on) · `R` restart |
 
-Data is read from `assets/`. The movies are not there but in the GD-ROM file
+Data is read from `install/assets_view/`. The movies are not there but in the GD-ROM file
 system (`…/MOVIES/*.4XM`), found through the configured archive roots.
 Playback runs `ffmpeg` as a subprocess, so `ffmpeg` and `ffprobe` must be
 present at run time; it adds no build dependency. The derivation is in

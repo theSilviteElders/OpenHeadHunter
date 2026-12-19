@@ -1,5 +1,6 @@
 /* (777) The sewer rats -- see rat_pool.h for the ground truth. */
 #include "rat_pool.h"
+#include "video_mode.h"
 #include "dc_rng.h"   /* (1211) */
 #include "object.h"
 #include "asb_level.h"
@@ -7,6 +8,7 @@
 #include "act_loader.h"
 #include "asw_loader.h"
 #include "morph_anim.h"
+#include "game_stats.h"
 #include "positional_audio.h"
 #include <math.h>
 #include <stdio.h>
@@ -14,7 +16,7 @@
 #include <string.h>
 
 #define RAT_MAX          64
-#define RAT_TICK         (1.0f / 30.0f)
+#define RAT_TICK         (1.0f / (float)video_tick_rate())   /* (1717) 30 a second, 25 at 50 Hz -- as (1556) */
 #define RAT_NEAR2        40000.0f      /* 0x8c0b747c / 0x8c0b75b0: 200 squared */
 #define RAT_SPEED        15.0f         /* 0x8c0b75b8 */
 #define RAT_LIFT         5.0f          /* 0x8c0b72a8, over the ground at spawn */
@@ -94,7 +96,17 @@ static int rat_q(const float a[3], const float b[3], int mode, unsigned mask, Ac
 {
     static int rom = -1;
     if (rom < 0) { const char *e = getenv("HH_RAT_ROM"); rom = !(e && e[0] == '0'); }
-    return rom ? asb_collision_query_segment_rom(a, b, mode, mask, h) : asb_collision_query_segment(a, b, h);
+    if (!rom) return asb_collision_query_segment(a, b, h);
+    if (!asb_collision_query_segment_rom(a, b, mode, mask, h)) return 0;
+    /* (1717) ActHit carries the NEGATED ROM normal (act_loader.h).  The
+     * one-sided walk only takes walls whose ROM normal looks back at the
+     * start, so the rat must turn along -normal; without this she turned
+     * INTO the wall, stood up, ran into it again, for ever.
+     * HH_RAT_NORMAL_OLD=1 = old. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_RAT_NORMAL_OLD"); old = (e && e[0] == '1'); }
+    if (!old) for (int k = 0; k < 3; k++) h->normal[k] = -h->normal[k];
+    return 1;
 }
 
 /* FUN_8c0b7030 */
@@ -247,6 +259,21 @@ static void tick_one(Rat *r, const float hero[3])
     }
 }
 
+/* (1778) FUN_8c0b7da4, from Continue: every rat stands up again (state 1)
+ * and can be hit, the shot ones too */
+int rat_pool_revive_all(void)
+{
+    int n = 0;
+    for (int i = 0; i < s_count; i++) {
+        GameObject *o = robj(&s_rat[i]);
+        if (!o) continue;
+        stand_up(&s_rat[i]);
+        o->hit_off = 0;
+        n++;
+    }
+    return n;
+}
+
 void rat_pool_reset(void)
 {
     s_count = 0; s_cap = 0; s_shots = 0; s_acc = 0.0f;
@@ -286,6 +313,7 @@ void rat_pool_shot(int obj_slot, const float hero[3])
             s_walk_snd = squeak(dc_rand(2, 3), r->pos);
         if (r->state == 2 || r->state == 3) return;
         s_shots++;
+        game_stats_rat();                          /* (1763) */
         r->state = 2;
         r->shot = RAT_SHOT_TICKS;
         r->speed = 0.0f;

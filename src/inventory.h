@@ -107,8 +107,9 @@ int  inventory_item_is_weapon(int id);      /* FUN_8c08fb5a */
  *
  * Two ROM consumers, and they differ: FUN_8c0ae260 leaves a cleared id out
  * of the id list it builds from the bank, while FUN_8c0854c0 draws it with
- * an alternate texture instead of hiding it. Only the first is modelled
- * here -- see inventory_is_available()'s use in slot_cat(). */
+ * an alternate texture instead of hiding it. (1639) Both are modelled now:
+ * quick_select.c filters like FUN_8c0ae260, the rings (FUN_8c083850) keep
+ * locked entries and the pause menu draws the Cross over them. */
 void inventory_set_available(int id, int on);
 int  inventory_is_available(int id);
 void inventory_set_all_available(void);        /* FUN_8c08fa9c */
@@ -129,7 +130,10 @@ int  inventory_snapshot_valid(void);
  * back.  Distinct from the VRMenu stash above, which empties the inventory. */
 /* (678) the ammo pool, the slots and the availability bytes to/from a save
  * file, length-prefixed; 1 on success. */
-int  inventory_serialize(FILE *f);
+int  inventory_serialize(FILE *f, int from_checkpoint);   /* (1793) */
+int  inventory_serialize_second(FILE *f, int from_checkpoint);   /* (1795) Angela's bank */
+void inventory_deserialize_second(FILE *f);
+void inventory_set_character(int angela);                /* FUN_8c111f5e: whose bank is in use */
 int  inventory_deserialize(FILE *f);
 
 void inventory_checkpoint_save(void);

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "locale.h"
 #include "interaction_mode.h"
 #include "asb_level.h"
 #include "interaction_ui.h"
@@ -84,12 +85,12 @@ static struct {
     asb_script_t *waiter;
     int   slot;                /* Stapelplatz des reservierten Ergebnisses */
     /* Eingabeflanken */
-    int   prev_confirm, prev_cancel, prev_left, prev_right, prev_digit;
-    int   prev_up, prev_down;
+    int   prev_confirm, prev_cancel, prev_digit;
     long  frames;
     /* Stanzgitter (Sondermodus, 0x8c24613c == 2) */
     int   px, py;              /* 0x8c243d68 / 0x8c243d6c, y == 4 = START */
     int   wait;                /* 0x8c243d64, Wartebilder nach einer Eingabe */
+    int   dwait;               /* 0x8c14b708/0x8c14b714: Sperre des Kreuzes */
 } g_m;
 
 static long  g_auto_frames = -1;   /* HH_IMODE_AUTO, 0 = kein Wachhund */
@@ -176,8 +177,9 @@ static void modal_finish(int answer, const char *why)
      * lassen -- ohne Pausenmenue und ohne Zonen. */
     game_mode_pop(g_m.mode_handle);
     g_m.mode_handle = 0;
-    if (g_m.kind != IMODAL_CONFIRM)   /* [470] fasst den Schalter nie an */
-        player_control_set(1);
+    if (g_m.kind != IMODAL_CONFIRM) { /* [470] fasst den Schalter nie an */
+        player_control_set(1); asb_hero_show(1);
+    }
 
     fprintf(stderr, "[imode] fertig: Art=%d Antwort=%d Modus zurueck auf %d "
                     "nach %ld Bildern (%s)\n",
@@ -208,10 +210,11 @@ static int modal_begin(int kind, int mode, int default_answer, int take_player)
      * sehen; erst der Durchlauf "1.9.8.4." zeigte, dass die Anzeige bei
      * "9_" beginnt statt bei "1_". */
     g_m.prev_digit = -1;
+    g_m.key        = 5;      /* 0x8c080eac..0x8c080eb6: Spalte 2, Zeile 2 */
     g_m.kind       = kind;
     g_m.answer     = default_answer;
     g_m.saved_mode = game_mode_get();
-    if (take_player) player_control_set(0);
+    if (take_player) { player_control_set(0); asb_hero_show(0); }   /* (1729) FUN_8c07f5bc/7fe70/80e58 */
     g_m.mode_handle = game_mode_push(mode);
     return 1;
 }
@@ -220,7 +223,9 @@ int imode_confirm_begin(asb_script_t *s, const char *msg, const char *prompt_ref
 {
     /* FUN_8c0809ec: Vorgabeantwort 1, Modus 11, Spielerschalter unberuehrt. */
     if (!modal_begin(IMODAL_CONFIRM, 11, 1, 0)) return 0;
-    snprintf(g_m.message, sizeof(g_m.message), "%s", msg ? msg : "");
+    /* (1788) 0x8c243e1c = FUN_8c07b640(str_b): the question goes through the
+     * string table; it used to stand in English between JA and NEIN. */
+    snprintf(g_m.message, sizeof(g_m.message), "%s", msg ? locale_get(msg) : "");
     snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", prompt_ref ? prompt_ref : "");
     modal_park(s, 1);
     fprintf(stderr, "[imode] Bestaetigung: \"%s\" (Vorgabe=1, Modus 11, "
@@ -241,7 +246,7 @@ int imode_elevator_begin(asb_script_t *s, const char *font,
     if (current < 1 || current > floors) current = 1;
     if (!modal_begin(IMODAL_ELEVATOR, 9, current, 1)) return 0;
     g_m.floors = floors;
-    snprintf(g_m.message, sizeof(g_m.message), "%s", prompt ? prompt : "");
+    snprintf(g_m.message, sizeof(g_m.message), "%s", prompt ? locale_get(prompt) : "");
     snprintf(g_m.prompt,  sizeof(g_m.prompt),  "%s", font ? font : "");
     modal_park(s, current);
     fprintf(stderr, "[imode] Aufzug: \"%s\" in %s, %d Etagen, Start %d, "
@@ -295,7 +300,7 @@ void imode_exit_special(void)
      * ueberschreiben, den gerade ein anderes wartendes Skript haelt. Also
      * nur, wenn noch Modus 9 steht. */
     if (game_mode_get() == 9) game_mode_set(g_m.saved_mode);
-    player_control_set(1);
+    player_control_set(1); asb_hero_show(1);
     fprintf(stderr, "[imode] API[478] ohne offenen Sondermodus -- Modus %d, "
                     "Spieler frei\n", g_m.saved_mode);
 }
@@ -304,7 +309,7 @@ void imode_exit_pin(void)
 {
     if (g_m.kind == IMODAL_KEYPAD) { modal_finish(g_m.answer, "API[475]"); return; }
     if (game_mode_get() == 9) game_mode_set(g_m.saved_mode);   /* (854) wie oben */
-    player_control_set(1);
+    player_control_set(1); asb_hero_show(1);
     fprintf(stderr, "[imode] API[475] ohne offene PIN-Eingabe -- Modus %d, "
                     "Spieler frei\n", g_m.saved_mode);
 }
@@ -451,7 +456,10 @@ static void punch_sound(int n)
     static const char *k[4] = { "Menu\\InputHorizontal", "Menu\\InputVertical",
                                 "Menu\\InputOK", "Menu\\InputCancel" };
     if (n < 0 || n > 3) return;
-    pos_audio_emitter_start(k[n], 0, 0, 0, 0, 0, 1.0f, 0, 0);
+    int h = pos_audio_emitter_start(k[n], 0, 0, 0, 0, 0, 1.0f, 0, 0);
+    if (getenv("HH_IMODE_KEYS"))
+        fprintf(stderr, "[imode] Klang %s -> %s (Antwort %d, Taste %d)\n", k[n],
+                h >= 0 ? "spielt" : "kein Klang", g_m.answer, g_m.key);
 }
 
 /* Ein DC-Bild des Stanzraetsels -- `0x8c0800fc` (nicht in Ghidra), der
@@ -525,6 +533,69 @@ static int punch_step(float ax, float ay, int l, int r, int u, int d,
     return 1;
 }
 
+/* (1772) Ein DC-Bild der drei anderen Abfragen.  PEGEL, keine Flanken:
+ * gehaltene Richtungen wiederholen; am Rand bleibt der Zeiger stehen, ohne
+ * Klang.  st = Stick, kr = Kreuz/Tastatur: je -1, 0, +1.
+ *
+ * JA/NEIN FUN_8c080a84: links = 1 (JA), rechts = 0 (NEIN), Klang 0 nur beim
+ *   Wechsel.  Keine Wiederholsperre fuer den Stick.
+ * Aufzug 0x8c07f7a0: Stick -1/+1 mit Wartezeit 6, dann das Kreuz, sobald
+ *   0x8c14b708 (3) abgelaufen ist; Grenzen 1..Etagen.  Oben/unten kennt die
+ *   DC hier nicht, der Port nimmt sie dazu.
+ * Tastenfeld 0x8c081280: Spalte 1..3, Zeile 1..4; links/rechts in Zeile 4
+ *   fuehrt auf 7/9, der Weg in Zeile 4 auf die 0. */
+static void confirm_set(int yes)
+{
+    if (g_m.answer == yes) return;
+    g_m.answer = yes;
+    punch_sound(0);
+}
+
+static void confirm_step(int st, int kr)
+{
+    int x = st ? st : kr;
+    if (x) confirm_set(x < 0);
+}
+
+static void elevator_move(int d)
+{
+    int n = g_m.floors ? g_m.floors : 1, to = g_m.answer + d;
+    g_m.dwait = 3;
+    g_m.wait  = 6;
+    if (to < 1 || to > n) return;
+    g_m.answer = to;
+    punch_sound(0);
+}
+
+static void elevator_step(int st, int kr)
+{
+    if (g_m.wait <= 0) {
+        if (st) elevator_move(st);
+        if (g_m.dwait != 0) g_m.dwait--;
+        else if (kr)        elevator_move(kr);
+    }
+    g_m.wait--;
+}
+
+static void keypad_step(int x, int y)
+{
+    if (g_m.wait <= 0 && (x || y)) {
+        int row = g_m.key == 0 ? 4 : (g_m.key - 1) / 3 + 1;
+        int col = g_m.key == 0 ? 2 : (g_m.key - 1) % 3 + 1;
+        if (x) {
+            if (col + x >= 1 && col + x <= 3) { col += x; punch_sound(0); }
+            if (row == 4 && col != 2) row = 3;
+        }
+        if (y) {
+            if (row + y >= 1 && row + y <= 4) { row += y; punch_sound(1); }
+            if (row == 4) col = 2;
+        }
+        g_m.key = row == 4 ? 0 : (row - 1) * 3 + col;
+        g_m.wait = 6;
+    }
+    g_m.wait--;
+}
+
 void interaction_mode_tick(void)
 {
     env_once();
@@ -537,24 +608,36 @@ void interaction_mode_tick(void)
     int confirm = in_confirm(), cancel = in_cancel();
     int left = in_left(), right = in_right(), digit = in_digit();
     int up = in_up(), down = in_down();
-    int in_up_edge   = up   && !g_m.prev_up;
-    int in_down_edge = down && !g_m.prev_down;
-    g_m.prev_up = up; g_m.prev_down = down;
     int c_edge = confirm && !g_m.prev_confirm;
     int x_edge = cancel  && !g_m.prev_cancel;
-    int l_edge = left    && !g_m.prev_left;
-    int r_edge = right   && !g_m.prev_right;
     int d_edge = digit >= 0 && g_m.prev_digit < 0;
     g_m.prev_confirm = confirm; g_m.prev_cancel = cancel;
-    g_m.prev_left = left; g_m.prev_right = right; g_m.prev_digit = digit;
+    g_m.prev_digit = digit;
+
+    /* (1772) Richtungen im 30-Hz-Takt der DC; eine eingespielte Taste auf
+     * einem Bild ohne Takt bleibt fuer das naechste liegen */
+    if (g_m.kind == IMODAL_CONFIRM || g_m.kind == IMODAL_ELEVATOR || g_m.kind == IMODAL_KEYPAD) {
+        int n = asb_logic_steps();
+        int sx = (g_input.gp_left_x > 0.5f) - (g_input.gp_left_x < -0.5f);
+        int sy = (g_input.gp_left_y > 0.5f) - (g_input.gp_left_y < -0.5f);
+        int kx = sx ? 0 : (right != 0) - (left != 0);
+        int ky = sy ? 0 : (down != 0) - (up != 0);
+        if (n <= 0 && (g_key_now == 'l' || g_key_now == 'r' || g_key_now == 'u' || g_key_now == 'd'))
+            g_keys_pos--;
+        for (int i = 0; i < n; i++) {
+            if (g_m.kind == IMODAL_CONFIRM)       confirm_step(sx, kx);
+            else if (g_m.kind == IMODAL_ELEVATOR) elevator_step(sx ? sx : -sy, kx ? kx : -ky);
+            else                                  keypad_step(sx ? sx : kx, sy ? sy : ky);
+        }
+    }
 
     switch (g_m.kind) {
     case IMODAL_CONFIRM:
         /* FUN_8c080a84: die Auswahlachse schaltet zwischen zwei Antworten,
          * die Bestaetigungstaste beendet den Modus (Rueckgabe 0). */
-        if (l_edge && g_m.answer != 0) g_m.answer = 0;
-        if (r_edge && g_m.answer != 1) g_m.answer = 1;
-        if (c_edge) { modal_finish(g_m.answer, "bestaetigt"); return; }
+        if (c_edge) { punch_sound(2); modal_finish(g_m.answer, "bestaetigt"); return; }
+        /* (1772) 0x8c080c06..0x8c080c24: B = NEIN */
+        if (x_edge) { punch_sound(3); modal_finish(0, "abgebrochen"); return; }
         break;
 
     case IMODAL_ELEVATOR: {
@@ -572,14 +655,12 @@ void interaction_mode_tick(void)
             g_m.answer = (te_floor < 1 || te_floor > n) ? 1 : te_floor;
             pick = 1;
         }
-        /* Die Auswahlachse laeuft durch die n Etagen. Abbrechen gibt den
-         * Startstand zurueck -- auf der DC steht in 0x8c243ce0 bis zur
-         * Wahl genau der, und die Funktion gibt ihn ungefragt heraus. */
-        if (in_up_edge   || r_edge) g_m.answer = g_m.answer % n + 1;
-        if (in_down_edge || l_edge) g_m.answer = (g_m.answer + n - 2) % n + 1;
+        /* (1772) 0x8c07f996..0x8c07f9b8: B gibt Etagenzahl + 1 zurueck,
+         * einen Wert, den kein Skript behandelt -- es geschieht nichts. */
         if (digit >= 1 && digit <= n && d_edge) g_m.answer = digit;
-        if (x_edge) { modal_finish(g_m.answer, "abgebrochen"); return; }
+        if (x_edge) { punch_sound(3); modal_finish(n + 1, "abgebrochen"); return; }
         if (c_edge || pick) {
+            punch_sound(2);
             modal_finish(g_m.answer, pick ? "Testwahl" : "Etage gewaehlt");
             return;
         }
@@ -588,24 +669,16 @@ void interaction_mode_tick(void)
 
     case IMODAL_KEYPAD: {
         /* FUN_8c080e58: pro Stelle ein Halt, Abbruch gibt 0. */
-        if (x_edge) { modal_finish(0, "abgebrochen"); return; }
+        if (x_edge) { punch_sound(3); modal_finish(0, "abgebrochen"); return; }
 
         /* Der Tastenzeiger. Die DC laeuft mit dem Pad ueber das 3x4-Gitter
          * und drueckt mit der Bestaetigungstaste -- die Zifferntasten unten
          * sind die Abkuerzung dieses Ports, nicht der Weg der DC. Gitter:
-         *   1 2 3 / 4 5 6 / 7 8 9 / _ 0 _ */
-        int row = (g_m.key == 0) ? 3 : (g_m.key - 1) / 3;
-        int col = (g_m.key == 0) ? 1 : (g_m.key - 1) % 3;
-        if (l_edge && col > 0 && row < 3) col--;
-        if (r_edge && col < 2 && row < 3) col++;
-        if (in_up_edge)   row = (row + 3) % 4;
-        if (in_down_edge) row = (row + 1) % 4;
-        if (row == 3) g_m.key = 0;
-        else          g_m.key = row * 3 + col + 1;
-
+         *   1 2 3 / 4 5 6 / 7 8 9 / _ 0 _, Bewegung in keypad_step() */
         if (c_edge) digit = g_m.key, d_edge = 1;
 
         if (d_edge && g_m.pos < IMODE_KEYPAD_DIGITS) {
+            punch_sound(2);
             g_m.digit[g_m.pos++] = digit;
             keypad_render();
             fprintf(stderr, "[imode] Tastenfeld: Stelle %d = %d, Anzeige "

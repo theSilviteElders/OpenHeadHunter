@@ -207,6 +207,26 @@ int push_grid_cell_flags(int grid, int cx, int cy, unsigned char out[4])
     return 1;
 }
 
+/* (1696) The crate's OWN cell, as FUN_8c048a0a reads it for the climb mask:
+ * cells[cy * w + cx] with no bounds check (only the push and pull targets are
+ * checked).  Four shipped grids name start cells outside their own w x h:
+ * 16, 21, 22 and 23, the sewer's invisible climbing crates along the
+ * walkway -- and the DC then reads on in the next grid's cells, which lie
+ * gaplessly behind: all 0x0f, climbable from every side.  The bounds check
+ * above refused them.  HH_CLIMB_CELL_OLD=1 = alt. */
+int push_grid_entry_flags(int grid, int entry, unsigned char out[4])
+{
+    static int old = -1;
+    int cx, cy;
+    if (old < 0) { const char *e = getenv("HH_CLIMB_CELL_OLD"); old = (e && e[0] == '1'); }
+    if (!push_grid_entry_cell(grid, entry, &cx, &cy)) return 0;
+    if (old) return push_grid_cell_flags(grid, cx, cy, out);
+    int ofs = PUSH_GRIDS[grid].cell_ofs + (cy * PUSH_GRIDS[grid].w + cx) * 4;
+    if (ofs < 0 || ofs + 4 > (int)sizeof g_cells) return 0;
+    memcpy(out, g_cells + ofs, 4);
+    return 1;
+}
+
 /* FUN_8c048de4(push): the entry's current cell is freed, then the push
  * cell (push) or the pull-step cell (pull) is occupied and becomes the
  * entry's coord pair.  Both cells were computed by the caller's scan, so

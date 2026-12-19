@@ -46,5 +46,7 @@ int hero_dyn_hull_hit(const struct GameObject *self, const float a[3], const flo
  * mode-2 queries ask the dynamic phase with 0x80 (FUN_8c0470da). */
 int dyn_hull_hit_mask(const struct GameObject *self, const float a[3], const float b[3], unsigned mask,
                       float *t, float n[3]);
+/* (1739) which object the segment meets first (its slot), -1 = none */
+int dyn_hull_hit_object(const float a[3], const float b[3], unsigned mask);
 
 #endif

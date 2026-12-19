@@ -48,5 +48,9 @@ void player_death_init(void);       /* overlay hook, idempotent */
  * (menu cursor), `confirm` an edge. */
 int  player_death_tick(GameObject *jack, float dt, int nav, int confirm);
 
+/* (1742) FUN_8c073190 called by a script, API[436]: the Game Over screen
+ * without a death before it (a lost fight, a bomb gone off). */
+void player_death_game_over(void);
+
 int  player_death_active(void);     /* 1 from the moment HP hit 0 */
 #endif /* HH_PLAYER_DEATH_H */

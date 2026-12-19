@@ -38,9 +38,18 @@
 /* Startet die Szene mit der Kennung aus `API[430]`. 0 = laeuft. */
 int  acm_play_start(int handle);
 void acm_play_stop(void);
+/* (1740) FUN_8c04b1a6: *0x8c20ccd0, called once per scene frame with the scene's
+ * seconds; returning 0 ends the scene at once.  While set, START does not skip. */
+void acm_play_set_hook(int (*fn)(float sec));
 int  acm_play_active(void);
+/* (1699) 1 while the running scene asks for the cinematic bars (header +0x28) */
+int  acm_play_letterbox(void);
 /* (1106) 1 when object `slot` is an actor of the running scene */
 int  acm_play_is_actor(int slot);
+/* (1697) hip height of a figure posed by the running scene = HGT_(frame) + *b */
+struct GameObject;
+int  acm_actor_hip_base(const struct GameObject *o, float *b);
+
 
 /* Einmal je Bild aufrufen. Der Bildzaehler laeuft mit 30 Hz, wie der
  * `_DAT_8c20cc74` der Konsole auf NTSC (siehe todo (440)). */

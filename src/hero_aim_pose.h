@@ -89,4 +89,10 @@ void  pose_slerp(float out[4], const float a[4], const float b[4], float t);
 int   pose_wiggle(const struct GameObject *obj, int slot, const char *clip, float c, float walk, float run,
                   float w, float q[4]);
 
+/* (1704) |ctx+0xe8| and ctx+0xe4, 0..1: the sideways and forward weights
+ * from the running clip */
+float hero_aim_pose_side(void);
+float hero_aim_pose_forward(void);
+float hero_aim_pose_run(void);      /* ctx+0xec */
+
 #endif

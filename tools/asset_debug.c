@@ -8,6 +8,12 @@
  * keine Szenen -- es liest die entpackten Dateien unter `assets/` direkt vom
  * Dateisystem und zeigt genau eine davon.
  *
+ * (1670) Mit Installationsverzeichnis (`headhunter --install`) kommen die
+ * Listen aus dessen Archivansicht "@install/<ARCHIV>/<Pfad>" (src/vfs.c),
+ * geladen wird ueber install/assets_view bzw. install/data, die Filme aus
+ * install/data/MOVIES (beide Discs).  HH_INSTALL=0 = der alte Weg ueber
+ * assets/ und dump_v2/.
+ *
  * Aufbau (todo_2026-10-09.md):
  *
  *   Modus 0   laedt nichts, zeigt die Modi. Umschalten mit 0/1/2/3.
@@ -62,6 +68,7 @@
 #include "paths.h"
 #include "config.h"
 #include "audio64.h"
+#include "vfs.h"
 
 /* `sdk/impl/audio64.c` bringt den echten .ADP-Dekoder mit und ruft dafuer die
  * Archivschicht des Spiels. Dieses Werkzeug liest nur aus dem Dateisystem,
@@ -111,17 +118,67 @@ static const char *ext_of(const char *name)
     return dot ? dot : "";
 }
 
+/* (1670) Echter Pfad zu einem Listeneintrag.  In der Installation stehen in
+ * den Listen virtuelle Pfade "@install/<ARCHIV>/<Pfad>" (wie frueher
+ * "assets/<ARCHIV>/<Pfad>"); der freistehende AOB-Leser, aob_anim und
+ * ffmpeg oeffnen aber mit fopen/execvp und brauchen die Datei unter
+ * install/data/.  Ohne Installation kommt der Pfad unveraendert zurueck. */
+/* Bevorzugt die Archivansicht install/assets_view/<ARCHIV>/<Pfad> (Symlinks
+ * nach data/, gebaut von tools/hh_data.py): Der Renderer sucht Texturen
+ * rekursiv OBERHALB des Modellpfads, und unter data/ waeren das alle Archive
+ * zusammen -- gleichnamige Texturen anderer Archive (BOKSIDE.PVR in HIGHPOLY
+ * und LAB, verschiedener Inhalt) koennten dann gewinnen. */
+static int g_view_ok = -1;
+static void ensure_view(void)
+{
+    if (g_view_ok >= 0 || !vfs_active()) return;
+    char stamp[1024], txt[1024], have[64] = "", want[64];
+    snprintf(stamp, sizeof(stamp), "%s/assets_view/.stempel", vfs_install_dir());
+    snprintf(txt, sizeof(txt), "%s/install.txt", vfs_install_dir());
+    struct stat st;
+    if (stat(txt, &st) != 0) { g_view_ok = 0; return; }
+    snprintf(want, sizeof(want), "%lld", (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec);
+    FILE *f = fopen(stamp, "r");
+    if (f) { if (!fgets(have, sizeof(have), f)) have[0] = 0; fclose(f); }
+    if (strcmp(have, want) != 0) {
+        fprintf(stderr, "[asset_debug] Archivansicht fehlt oder ist alt -- python3 tools/hh_data.py\n");
+        if (system("python3 tools/hh_data.py > /dev/null") != 0)
+            fprintf(stderr, "[asset_debug] hh_data.py fehlgeschlagen; Texturen kommen aus install/data\n");
+        have[0] = 0;
+        f = fopen(stamp, "r");
+        if (f) { if (!fgets(have, sizeof(have), f)) have[0] = 0; fclose(f); }
+    }
+    g_view_ok = strcmp(have, want) == 0;
+}
+
+static const char *real_path(const char *p)
+{
+    static char buf[4][2048];
+    static int k;
+    if (!vfs_active()) return p;
+    char *o = buf[k++ & 3];
+    const char *vr = vfs_view_root();
+    size_t vl = vr ? strlen(vr) : 0;
+    ensure_view();
+    if (g_view_ok && vl && strncmp(p, vr, vl) == 0 && p[vl] == '/') {
+        snprintf(o, sizeof(buf[0]), "%s/assets_view%s", vfs_install_dir(), p + vl);
+        struct stat st;
+        if (stat(o, &st) == 0) return o;
+    }
+    return vfs_real_path(p, o, sizeof(buf[0])) ? o : p;
+}
+
 static void scan_tree(const char *dir, int depth)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);   /* (1670) kennt den virtuellen Baum */
     if (!d) return;
     struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
+    while ((e = hh_readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
         char p[1024];
         snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
         struct stat st;
-        if (stat(p, &st) != 0) continue;
+        if (hh_stat(p, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             if (depth < 12) scan_tree(p, depth + 1);
             continue;
@@ -131,7 +188,7 @@ static void scan_tree(const char *dir, int depth)
         else if (!strcasecmp(ex, ".ADP")) sl_add(&g_sounds, p);
         else if (!strcasecmp(ex, ".4XM")) sl_add(&g_videos, p);
     }
-    closedir(d);
+    hh_closedir(d);
 }
 
 /* `assets` und `../assets` zeigen je nach Startverzeichnis auf denselben
@@ -139,7 +196,9 @@ static void scan_tree(const char *dir, int depth)
 static int already_scanned(const char *dir, char seen[][PATH_MAX], int *n)
 {
     char real[PATH_MAX];
-    if (!realpath(dir, real)) return 1;          /* gibt es nicht -> ueberspringen */
+    const char *vr = vfs_view_root();             /* (1670) "@install" ist virtuell */
+    if (vr && strncmp(dir, vr, strlen(vr)) == 0) snprintf(real, sizeof(real), "%s", dir);
+    else if (!realpath(dir, real)) return 1;     /* gibt es nicht -> ueberspringen */
     for (int i = 0; i < *n; i++)
         if (strcmp(seen[i], real) == 0) return 1;
     if (*n < 32) snprintf(seen[(*n)++], PATH_MAX, "%s", real);
@@ -152,6 +211,12 @@ static int already_scanned(const char *dir, char seen[][PATH_MAX], int *n)
  * (".../dump_v2/cd1/AHFDATA/") -- daraus wird ".../dump_v2/cd1/MOVIES". */
 static void movie_dirs_from_ahf_roots(strlist_t *out)
 {
+    /* (1670) Installation: die losen Disc-Dateien liegen unter data/ */
+    if (vfs_active()) {
+        char p[1024];
+        snprintf(p, sizeof(p), "%s/data/MOVIES", vfs_install_dir());
+        sl_add(out, p);
+    }
     for (int i = 0; i < paths_ahf_root_count(); i++) {
         const char *root = paths_ahf_root(i);
         size_t n = strlen(root);
@@ -429,17 +494,17 @@ static void collect_anims_for(const char *model_path)
     char *slash = strrchr(dir, '/');
     if (slash) *slash = '\0'; else snprintf(dir, sizeof(dir), ".");
 
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);   /* (1670) */
     if (!d) return;
     struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
+    while ((e = hh_readdir(d)) != NULL) {
         const char *ex = ext_of(e->d_name);
         if (strcasecmp(ex, ".AOA") && strcasecmp(ex, ".AIA")) continue;
         char p[2048];
         snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
         sl_add(&g_anim_files, p);
     }
-    closedir(d);
+    hh_closedir(d);
     qsort(g_anim_files.v, (size_t)g_anim_files.n, sizeof(char *), cmp_str);
 }
 
@@ -461,7 +526,7 @@ static int anim_load(int file_idx, int clip_idx)
 
     aob_aoa_anim_t next;
     memset(&next, 0, sizeof(next));
-    if (aob_aoa_load_any(g_anim_files.v[file_idx], &next) != 0) {
+    if (aob_aoa_load_any(real_path(g_anim_files.v[file_idx]), &next) != 0) {
         fprintf(stderr, "[anim] '%s' nicht lesbar\n", g_anim_files.v[file_idx]);
         return 0;
     }
@@ -520,7 +585,7 @@ static int model_load(int idx, int dir)
     for (int tries = 0; tries < g_models.n; tries++) {
         int i = ((idx % g_models.n) + g_models.n) % g_models.n;
         renderer_free(&g_scene);
-        if (aob_load(&g_model, g_models.v[i])) {
+        if (aob_load(&g_model, real_path(g_models.v[i]))) {
             /* Wie in `aob_viewer`: Waffen/Muendungsfeuer und die
              * CHEAPSHADOW-Silhouetten sind kein Sichtbares, sondern
              * Eingaben anderer Teilsysteme -- sichtbar geschaltet wuerden
@@ -1340,7 +1405,7 @@ static int selftest(void)
     if (g_models.n == 0) { printf("MODELL: keine Datei -- uebersprungen\n"); }
     else {
         printf("MODELL[0] %s\n", g_models.v[0]);
-        if (!aob_load(&g_model, g_models.v[0])) {
+        if (!aob_load(&g_model, real_path(g_models.v[0]))) {
             printf("  FEHLER: aob_load\n"); fails++;
         } else {
             printf("  Ecken=%d Objekte=%d Knoten=%d Zeichenecken=%d\n",
@@ -1359,7 +1424,7 @@ static int selftest(void)
             if (strstr(g_models.v[i], "JACKHALFACTION.AOB")) { jack = g_models.v[i]; break; }
         if (jack) {
             printf("KONTROLLE %s\n", jack);
-            if (!aob_load(&g_model, jack)) { printf("  FEHLER: aob_load\n"); fails++; }
+            if (!aob_load(&g_model, real_path(jack))) { printf("  FEHLER: aob_load\n"); fails++; }
             else printf("  Ecken=%d Objekte=%d Zeichenecken=%d\n",
                         g_model.total_vertices, g_model.n_objects, g_model.n_draw_verts);
             collect_anims_for(jack);
@@ -1367,7 +1432,7 @@ static int selftest(void)
             if (g_anim_files.n > 0) {
                 aob_aoa_anim_t a;
                 memset(&a, 0, sizeof(a));
-                if (aob_aoa_load_any(g_anim_files.v[0], &a) != 0) {
+                if (aob_aoa_load_any(real_path(g_anim_files.v[0]), &a) != 0) {
                     printf("  FEHLER: %s nicht lesbar\n", g_anim_files.v[0]); fails++;
                 } else {
                     printf("  %s: %d Clip(s), Clip0 %d Bilder, %d Knochen, %d fps\n",
@@ -1482,6 +1547,9 @@ int main(int argc, char **argv)
      * `headhunter.cfg` gehoert dem Nutzer. Gebraucht werden daraus allein
      * asset_roots/ahf_roots (Suchwurzeln fuer die drei Korpora). */
     config_load("headhunter.cfg");
+    /* (1670) Spieldaten aus install/ (wie headhunter); ohne Installation
+     * oder mit HH_INSTALL=0 die alten Wurzeln assets/ und dump_v2/. */
+    vfs_want();
     paths_init();
 
     if (want_selftest) return selftest();

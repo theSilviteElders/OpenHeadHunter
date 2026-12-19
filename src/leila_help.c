@@ -1,5 +1,6 @@
 /* leila_help.c -- siehe leila_help.h fuer die ROM-Grundlage. */
 #include <stdio.h>
+#include "vfs.h"
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -71,7 +72,7 @@ static void split_three(const char *data, LeilaEntry *e)
 
 static int read_whole(const char *path, char *out, int out_size)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return 0;
     int n = (int)fread(out, 1, (size_t)out_size - 1, f);
     fclose(f);
@@ -86,22 +87,22 @@ static int find_dir(char *out, int out_size)
 {
     for (int r = 0; r < paths_asset_root_count(); r++) {
         const char *root = paths_asset_root(r);
-        DIR *d = opendir(root);
+        HhDir *d = hh_opendir(root);
         if (!d) continue;
         struct dirent *de;
-        while ((de = readdir(d))) {
+        while ((de = hh_readdir(d))) {
             if (de->d_name[0] == '.') continue;
             char probe[1024];
             snprintf(probe, sizeof probe, "%s/%s/%s/%s/LEILA_HELP",
                      root, de->d_name, paths_locale_subdir(), lang_dir());
-            DIR *t = opendir(probe);
+            HhDir *t = hh_opendir(probe);
             if (!t) continue;
-            closedir(t);
+            hh_closedir(t);
             snprintf(out, (size_t)out_size, "%s", probe);
-            closedir(d);
+            hh_closedir(d);
             return 1;
         }
-        closedir(d);
+        hh_closedir(d);
     }
     return 0;
 }

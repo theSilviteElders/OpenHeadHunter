@@ -2,12 +2,17 @@
  * 619 entries matching DC function pointer table at 0x8C147D58.
  * Known implementations are marked; the rest are stubs. */
 
+#include "hero_turn.h"
 #include "level_flags.h"
+#include "vfs.h"
 #include "dc_rng.h"      /* (1525) */
+static float asb_tick_hz(void);   /* (1556) */
 #include "asb_vm.h"
 #include "hull_world.h"   /* (1226) obj_slot_point_world */
 #include "lighting.h"
 #include "mine_pool.h"
+#include "end_credits.h"
+#include "game_stats.h"
 #include "grenade_pool.h"
 #include "rigid_body.h"
 #include "object.h"
@@ -28,6 +33,7 @@
 #include "paths.h"
 #include "kamui2.h"
 #include "hero_hit.h"
+#include "hero_crouch.h"
 #include "act_loader.h"
 #include "apt_loader.h"
 #include "ppf_loader.h"
@@ -42,10 +48,14 @@
 
 
 static void asb_reset_all_enemies(void);   /* (773) API[170] */
+static void asb_enemy_reset_one(int handle);  /* (1692) API[171] */
+static int  asb_enemy_reset_old(void);
+int asb_ground_height_dc(float x, float y, float z, float *out_y);
 static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "txt_loader.h"
 #include "objectives.h"
 #include "aad_loader.h"
+#include "aquadome_fight.h"
 #include "asb_level.h"
 #include "screen_fade.h"
 #include "player_hp.h"
@@ -58,6 +68,7 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "hero_target.h"
 #include "lockon_reticle.h"
 #include "hero_weapon.h"
+#include "hero_wall.h"
 #include "footsteps.h"
 #include "head_look.h"
 #include "enemy_head.h"
@@ -69,12 +80,20 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "counter_widget.h"
 #include "seq_puzzle.h"
 #include "spider_pool.h"
+#include "spider_view.h"
+#include "hero_body.h"
 #include "searchlight.h"
 #include "fake_soldier.h"
 #include "projectile.h"
 static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit);   /* (776) */
 #include "interaction_mode.h"
 #include "choice_menu.h"
+#include "player_death.h"
+#include "redfight.h"
+#include "deck_boss.h"
+#include "laser_gate.h"
+#include "ship_puzzle.h"
+#include "safe_puzzle.h"
 #include "bankhack_ui.h"
 #include "keycard_vignette.h"
 #include "radio_screen.h"
@@ -83,6 +102,7 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "music_fade.h"
 #include "patrol_halt.h"
 #include "obj_tween.h"
+#include "world_sensors.h"
 #include "enemy_alert.h"
 #include "leila_help.h"
 #include "room_spawn.h"
@@ -101,6 +121,10 @@ static void asb_projectile_hit(int slot, const Projectile *p, const ProjHit *hit
 #include "acm_loader.h"
 #include "avt_loader.h"
 #include "ama_loader.h"
+#include "greywolf_cannon.h"
+#include "adam2_weapons.h"
+#include "adam3_finale.h"
+#include "adam1_pipes.h"
 #include "follow_job.h"
 #include "ui_marker.h"
 #include "pause_menu.h"
@@ -329,6 +353,16 @@ void asb_emitter_owner_stats(int *owned, int *unowned, int *was_origin_3d)
     if (was_origin_3d) *was_origin_3d = g_emit_was_origin_3d;
 }
 
+/* (1782) Registering is silent, API[369] STARTS, API[375] stops.
+ * HH_EMIT_START_OLD=1 = the former reading (registering played at once, 369
+ * stopped, 375 freed). */
+static int emit_start_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_EMIT_START_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
 /* `owner_obj` ist der Objektplatz, an dem der Emitter haengen soll, oder -1.
  * `type_by_owner` waehlt die Regel, nach der 2D gegen 3D entschieden wird:
  *
@@ -346,7 +380,7 @@ void asb_emitter_owner_stats(int *owned, int *unowned, int *was_origin_3d)
 static void asb_emitter_register(asb_script_t *s, int sound_id,
                                  float x, float y, float z,
                                  float gain, float ref_dist, float max_dist,
-                                 int loop, int owner_obj, int type_by_owner)
+                                 int loop, int owner_obj, int type_by_owner, int layer)
 {
     const char *name = asb_sound_name(sound_id);
     if (!name) { asb_push_int(s, -1); return; }
@@ -390,14 +424,15 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
         /* Der Griff kommt aus einem eigenen Zahlenbereich (siehe
          * `SEQ_HANDLE_BASE`), damit `API[369]`/`API[375]` ihn ohne Rateschritt
          * von einem Emittergriff unterscheiden koennen. */
-        int sh = seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain);
+        int sh = emit_start_old() ? seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain)
+                                  : seq_create(&sq, x, y, z, ref_dist, max_dist, gain, loop, world, layer);
         if (sh >= 0 && owner_obj >= 0) seq_attach(sh, owner_obj);
         asb_push_int(s, sh);
         return;
     }
 
-    int h = pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist,
-                                    gain, loop, world);
+    int h = emit_start_old() ? pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist, gain, loop, world)
+                             : pos_audio_emitter_create(name, x, y, z, ref_dist, max_dist, gain, loop, world, layer);
     if (h < 0) g_emit_fail++; else g_emit_sample++;
     if (h >= 0 && owner_obj >= 0) pos_audio_emitter_attach(h, owner_obj);
     asb_push_int(s, h);
@@ -538,6 +573,9 @@ static int asb_script_is_blocked(struct asb_script *s)
      * interaction_mode.c. Vor den anderen Faellen, weil ein Modalzustand
      * das Skript unabhaengig von einer laufenden Fokusfolge anhaelt. */
     if (interaction_mode_blocks(s)) return 1;
+    if (redfight_blocks(s)) return 1;                       /* (1740) */
+    if (ship_puzzle_blocks(s)) return 1;                    /* (1745) */
+    if (safe_puzzle_blocks(s)) return 1;                    /* (1746) */
     if (choice_menu_blocks(s)) return 1;                    /* (985) */
     if (bankhack_ui_blocks(s)) return 1;                    /* (988) */
     if (keycard_vignette_blocks(s)) return 1;               /* (997) */
@@ -622,8 +660,13 @@ static void asb_ensure_ui_text(void)
     if (dot) *dot = '\0';
     const char *slash = strrchr(base, '/');
     const char *name  = slash ? slash + 1 : base;
+    /* (1682) Die Archive heissen AHFDATA_<LEVEL>.AHF, die Tabelle
+     * Locale\<LEVEL>.csv -- mit dem Praefix fand die Suche nie etwas,
+     * und jeder Leveltext fiel auf seinen Schluessel zurueck. */
+    if (strncasecmp(name, "AHFDATA_", 8) == 0) name += 8;
 
     /* Per-level table first so its keys win, then the shared tables. */
+    fprintf(stderr, "[locale] Archiv '%s' -> Tabelle '%s'\n", cur, name);
     locale_clear();
     int loaded = 0;
     if (locale_load_from_ahf(name) > 0) loaded = 1;
@@ -646,17 +689,6 @@ void asb_show_message_box_blocking(struct asb_script *s,
                 ui_text_message_box_active(), ui_text_msgbox_length(),
                 asb_script_is_waiting(s));
 }
-
-/* ------------------------------------------------------------------ */
-/* Camera auto-tracking target (API[150] sets, API[151] blends)        */
-/* ------------------------------------------------------------------ */
-
-/* Mirrors the DC's DAT_8c14885c/_860/_864 global trio: API[150] stashes a
- * world-space point here, API[151] eases the active camera's look-at target
- * toward it. Kept separate from Camera itself because it is script state,
- * not camera state -- it outlives any particular camera. */
-static float g_cam_track_target[3] = { 0.0f, 0.0f, 0.0f };
-static int   g_cam_track_valid     = 0;
 
 /* ------------------------------------------------------------------ */
 /* Resource / ammo inventory (API[309]-[313], [615])                   */
@@ -807,6 +839,7 @@ int  asb_get_player_slot(void)     { return g_asb_player_slot; }
 static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
                                  int *out_verts, int *out_space);
 
+static void asb_rooms_after_checkpoint(void);   /* (1719) */
 static GameObject *asb_resolve_obj(int handle)
 {
     ObjectManager *mgr = objman_get_global();
@@ -870,17 +903,17 @@ static int     g_dec_collision_loaded = 0;
 static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
                             char *out_path, size_t out_size)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);
     if (!d) return 0;
     struct dirent *ent;
     int found = 0;
-    while (!found && (ent = readdir(d)) != NULL) {
+    while (!found && (ent = hh_readdir(d)) != NULL) {
         if (ent->d_name[0] == '.') continue;
         char child[1024];
         snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
 
         struct stat st;
-        if (stat(child, &st) != 0) continue;
+        if (hh_stat(child, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             found = act_find_in_dir(child, want, substring_ok, out_path, out_size);
             continue;
@@ -900,7 +933,7 @@ static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
             found = 1;
         }
     }
-    closedir(d);
+    hh_closedir(d);
     return found;
 }
 
@@ -1005,7 +1038,7 @@ static int asb_asset_path(const char *dir, const char *name,
                 struct stat st;
                 snprintf(out, out_size, "%s/%s/%s/%s.%s",
                          paths_asset_root(i), levels[l], category, rels[r], ext);
-                if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) return 1;
+                if (hh_stat(out, &st) == 0 && S_ISREG(st.st_mode)) return 1;
             }
         }
     }
@@ -1018,19 +1051,19 @@ static int asb_asset_path(const char *dir, const char *name,
      * a cross-archive hit is the right file, not a coincidence. */
     for (int i = 0; i < nroots; i++) {
         const char *root = paths_asset_root(i);
-        DIR *d = opendir(root);
+        HhDir *d = hh_opendir(root);
         if (!d) continue;
         struct dirent *ent;
-        while ((ent = readdir(d)) != NULL) {
+        while ((ent = hh_readdir(d)) != NULL) {
             if (ent->d_name[0] == '.') continue;
             for (int r = 0; r < 2; r++) {
                 struct stat st;
                 snprintf(out, out_size, "%s/%s/%s/%s.%s",
                          root, ent->d_name, category, rels[r], ext);
-                if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) { closedir(d); return 1; }
+                if (hh_stat(out, &st) == 0 && S_ISREG(st.st_mode)) { hh_closedir(d); return 1; }
             }
         }
-        closedir(d);
+        hh_closedir(d);
     }
 
     out[0] = '\0';
@@ -1431,17 +1464,17 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
 static int apt_find_in_dir(const char *dir, const char *want, int substring_ok,
                             char *out_path, size_t out_size)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);
     if (!d) return 0;
     struct dirent *ent;
     int found = 0;
-    while (!found && (ent = readdir(d)) != NULL) {
+    while (!found && (ent = hh_readdir(d)) != NULL) {
         if (ent->d_name[0] == '.') continue;
         char child[1024];
         snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
 
         struct stat st;
-        if (stat(child, &st) != 0) continue;
+        if (hh_stat(child, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             found = apt_find_in_dir(child, want, substring_ok, out_path, out_size);
             continue;
@@ -1461,7 +1494,7 @@ static int apt_find_in_dir(const char *dir, const char *want, int substring_ok,
             found = 1;
         }
     }
-    closedir(d);
+    hh_closedir(d);
     return found;
 }
 
@@ -1535,16 +1568,16 @@ static int             g_asb_enemy_profile_count = 0;
 static int ppf_find_in_dir(const char *dir, const char *want,
                            char *out_path, size_t out_size)
 {
-    DIR *d = opendir(dir);
+    HhDir *d = hh_opendir(dir);
     if (!d) return 0;
     struct dirent *ent;
     int found = 0;
-    while (!found && (ent = readdir(d)) != NULL) {
+    while (!found && (ent = hh_readdir(d)) != NULL) {
         if (ent->d_name[0] == '.') continue;
         char child[1024];
         snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
         struct stat st;
-        if (stat(child, &st) != 0) continue;
+        if (hh_stat(child, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             found = ppf_find_in_dir(child, want, out_path, out_size);
             continue;
@@ -1566,7 +1599,7 @@ static int ppf_find_in_dir(const char *dir, const char *want,
             found = 1;
         }
     }
-    closedir(d);
+    hh_closedir(d);
     return found;
 }
 
@@ -1977,6 +2010,49 @@ static float nearest_walkable_centroid_y(float cx, float cy, float cz, int has_y
  * behaviour. */
 #define LEVEL_SPAWN_MAX_FLOOR_DIST 1500.0f
 
+/* (1695) Which entrance does a level started DIRECTLY use?  The engine has its
+ * own answer: the default transform of the scene table 0x8c14a250
+ * (scene_registry.h).  "Closest to some floor polygon's centroid" was chance --
+ * S37_39_MALL_SEWER got the way BACK from the cellar (-1273, 25516), in view of
+ * the guards, instead of the tunnel Jack arrives in from S36 (-4954, 29169;
+ * default -4992, 29165).  Taken: the scripted entrance within 1000 units of
+ * the default (it carries the real facing), else the default itself.
+ * A real level change does not come here (asb_set_entry_transform).
+ * HH_SPAWN_PICK_OLD=1 = the centroid rule. */
+static const LevelSpawn *level_spawn_default(const char *level)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_SPAWN_PICK_OLD"); old = (v && v[0] == '1'); }
+    if (old) return NULL;
+    for (int i = 0; i < SCENE_REGISTRY_COUNT; i++) {
+        const SceneRegistryEntry *r = &g_scene_registry[i];
+        if (strcasecmp(r->name, level) != 0) continue;
+        if (!r->x && !r->y && !r->z && !r->yaw_deg) return NULL;   /* menu or movie */
+        const LevelSpawn *best = NULL;
+        float bd = 1000.0f * 1000.0f, c[3];
+        for (int pass = 0; pass < 2 && !best; pass++)
+            for (int k = 0; k < HH_LEVEL_SPAWN_COUNT; k++) {
+                const LevelSpawn *e = &g_level_spawns[k];
+                if (e->debug_skip != pass || strcasecmp(e->level, level) != 0) continue;
+                float dx = e->x - r->x, dy = e->y - r->y, dz = e->z - r->z, d = dx*dx + dy*dy + dz*dz;
+                if (d < bd) { bd = d; best = e; }
+            }
+        static LevelSpawn reg;
+        if (!best) {
+            reg = (LevelSpawn){ .level = r->name, .camera_slot = r->camera_slot, .x = r->x, .y = r->y, .z = r->z,
+                                .yaw_deg = r->yaw_deg, .source = "ROM scene registry", .debug_skip = 0 };
+            best = &reg;
+        }
+        float f = nearest_walkable_centroid(best->x, best->z, c);
+        if (f < 0.0f || f > LEVEL_SPAWN_MAX_FLOOR_DIST * LEVEL_SPAWN_MAX_FLOOR_DIST) return NULL;
+        fprintf(stderr, "[asb] level spawn: '%s' -> (%.0f, %.0f, %.0f) yaw %.0f, cam slot %d, from %s "
+                        "(the ROM's default start is (%.0f, %.0f, %.0f))\n",
+                level, best->x, best->y, best->z, best->yaw_deg, best->camera_slot, best->source, r->x, r->y, r->z);
+        return best;
+    }
+    return NULL;
+}
+
 static const LevelSpawn *level_spawn_pick(const char *level)
 {
     if (!level || !*level || !g_collision_tree_loaded) return NULL;
@@ -1995,6 +2071,9 @@ static const LevelSpawn *level_spawn_pick(const char *level)
                 }
         }
     }
+
+    const LevelSpawn *def = level_spawn_default(level);      /* (1695) */
+    if (def) return def;
 
     const LevelSpawn *best = NULL;
     float best_d = 0.0f, best_floor_y = 0.0f;
@@ -2116,8 +2195,48 @@ static void spawn_arrival_camera(const float pos[3], float yaw_rad, int slot)
                 pos[0], pos[1], pos[2], yaw_rad, slot);
 }
 
+static void checkpoint_entry_moved(const float pos[3], float yaw_rad);   /* (1743) */
+
+/* (1790) The entrance a level change handed over (asb_set_entry_transform).
+ * The scripts load the collision (API[218]) only AFTER that, and the pass
+ * below then put the level's DEFAULT start over it: whoever took the lift from
+ * HQ_3 to HQ_1 stood in the yard beside the bike, and Continue and a loaded
+ * game went to the default start as well.  The DC places the hero once, on the
+ * record API[234] left (FUN_8c09568c).  HH_ENTRY_SPAWN_OLD=1 = old. */
+static float g_entry_pos[3], g_entry_yaw;
+static int   g_entry_slot = -1;
+static int   g_entry_state;      /* 0 = none, 1 = handed over, 2 = put in again on the loaded floor */
+
+static int   g_entry_known;      /* (1791) this level's entrance record is in the three fields above */
+
+void asb_entry_transform_clear(void) { g_entry_state = 0; g_entry_known = 0; }
+
+static void entry_record(const float pos[3], float yaw_rad, int slot)
+{
+    memcpy(g_entry_pos, pos, sizeof(g_entry_pos));
+    g_entry_yaw = yaw_rad; g_entry_slot = slot; g_entry_known = 1;
+}
+
 static void asb_apply_level_spawn(const asb_script_t *s)
 {
+    if (g_entry_state && !getenv("HH_ENTRY_SPAWN_OLD")) {
+        if (g_entry_state == 2) return;
+        g_entry_state = 2;
+        memcpy(g_asb_scripted_anchor, g_entry_pos, sizeof(g_entry_pos));
+        g_asb_scripted_anchor_valid = 1;
+        g_asb_player_anchored = 0;
+        GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+        if (pl) pl->rot[1] = g_entry_yaw;
+        char lv[64];
+        if (g_entry_slot < 0 && level_name_from_script(s ? s->name : NULL, lv, sizeof(lv)))
+            for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)      /* a saved game carries no camera slot */
+                if (strcasecmp(g_scene_registry[i].name, lv) == 0) g_entry_slot = g_scene_registry[i].camera_slot;
+        spawn_arrival_camera(g_entry_pos, g_entry_yaw, g_entry_slot);
+        checkpoint_entry_moved(g_entry_pos, g_entry_yaw);
+        fprintf(stderr, "[asb] level entrance kept: (%.0f, %.0f, %.0f) yaw %.0f, cam slot %d (API[234])\n",
+                g_entry_pos[0], g_entry_pos[1], g_entry_pos[2], g_entry_yaw * 57.29578f, g_entry_slot);
+        return;
+    }
     char level[64];
     if (!level_name_from_script(s ? s->name : NULL, level, sizeof(level))) return;
 
@@ -2133,6 +2252,8 @@ static void asb_apply_level_spawn(const asb_script_t *s)
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (player) player->rot[1] = e->yaw_deg * 3.14159265f / 180.0f;
     { float p[3] = { e->x, e->y, e->z }; spawn_arrival_camera(p, e->yaw_deg * 3.14159265f / 180.0f, e->camera_slot); }
+    { float p[3] = { e->x, e->y, e->z }; entry_record(p, e->yaw_deg * 3.14159265f / 180.0f, e->camera_slot); }
+    { float p[3] = { e->x, e->y, e->z }; checkpoint_entry_moved(p, e->yaw_deg * 3.14159265f / 180.0f); }
 }
 
 /* (646) The entry transform API[234] staged in the PREVIOUS level, applied
@@ -2150,7 +2271,9 @@ void asb_set_entry_transform(const float pos[3], float yaw_rad)
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (player) player->rot[1] = yaw_rad;
     asb_place_player_on_floor();
+    camera_script_cut(); camera_script_note_hero_yaw(yaw_rad);   /* (1743) */
     spawn_arrival_camera(pos, yaw_rad, g_entry_camera_slot);
+    entry_record(pos, yaw_rad, g_entry_camera_slot); g_entry_state = 1;   /* (1790) */
     g_entry_camera_slot = -1;
 }
 
@@ -2305,6 +2428,7 @@ void asb_apply_registry_spawn(const char *archive_name)
         player->rot[1] = r->yaw_deg * 3.14159265f / 180.0f;
         g_asb_player_anchored = 1;
         spawn_arrival_camera(player->pos, player->rot[1], r->camera_slot);
+        entry_record(player->pos, player->rot[1], r->camera_slot);   /* (1791) */
     }
 }
 
@@ -3063,7 +3187,7 @@ static void asb_trigger_set(int id, int on)
 {
     if (id < 0 || id >= ASB_TRIGGER_SLOTS) return;
     g_asb_trigger_enabled[id] = on ? 1 : 0;
-    if (on) g_asb_trigger_stamp[id] = kmyGetFrameCount();
+    if (on) g_asb_trigger_stamp[id] = aob_game_clock();   /* (1750) DAT_8c14a218, not drawn pictures */
 }
 
 /* (1357) FUN_8c114a14 / FUN_8c113f14 schreiben dasselbe Feld 0x8c2e31cc */
@@ -3087,7 +3211,7 @@ uint32_t asb_trigger_activated_frame(int id)
 
 void asb_triggers_reset(void)      /* FUN_8c114b08 */
 {
-    uint32_t now = kmyGetFrameCount();
+    uint32_t now = aob_game_clock();
     for (int i = 0; i < ASB_TRIGGER_SLOTS; i++) {
         g_asb_trigger_enabled[i] = 0;
         g_asb_trigger_stamp[i]   = now;   /* the DC stamps, it does not zero */
@@ -4640,6 +4764,7 @@ static int api34_loop_get(const void *obj, int clip)
     return 0;
 }
 
+void object_start_clip0(GameObject *obj, int variant_byte);
 static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_mode_2 -- was mislabeled "kill_object" */
 {
     /* CORRECTED 2026-07-31. This was `kill_object`, and it set
@@ -4670,8 +4795,12 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
     int variant_byte = asb_pop_int(s);  /* -> the selected clip record's +1 */
     int handle       = asb_pop_int(s);
     GameObject *obj  = asb_resolve_obj(handle);
-    (void)variant_byte;                 /* no per-clip sub-record on PC yet */
-    if (!obj) return;
+    if (obj) object_start_clip0(obj, variant_byte);
+}
+
+/* FUN_8c0ca764(obj, loop): API[34]'s body, also the laser gates' (1748) */
+void object_start_clip0(GameObject *obj, int variant_byte)
+{
     obj->dc_draw_mode = 2;
     api34_loop_set(obj, 0, variant_byte != 0);   /* (1199) */
     obj->anim_clip    = 0;              /* DC obj+0x1d8 = 0 */
@@ -4691,7 +4820,7 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
         {   const char *lo = getenv("HH_API34_LOOP_OLD");
             obj->anim_once = (lo && lo[0] == '1') ? 1 : (variant_byte ? 0 : 1); }
         if (getenv("HH_API37_TRACE"))
-            fprintf(stderr, "[asb] API[34]: Objekt %d '%s' spielt '%s' (Bild %u, %s)\n", handle, obj->name, clip,
+            fprintf(stderr, "[asb] API[34]: Objekt '%s' spielt '%s' (Bild %u, %s)\n", obj->name, clip,
                     (unsigned)kmyGetFrameCount(), obj->anim_once ? "einmal" : "Schleife");
         if (getenv("HH_POSE_ROOT_TRACE") && obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count) {
             float tot[3] = { 0, 0, 0 };
@@ -4715,7 +4844,7 @@ static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_
             obj->anim_playing = 1;
             obj->anim_once    = variant_byte ? 0 : 1;
             if (getenv("HH_API37_TRACE"))
-                fprintf(stderr, "[asb] API[34]: Objekt %d '%s' spielt eigenen Clip 0 '%s' (%s)\n", handle, obj->name,
+                fprintf(stderr, "[asb] API[34]: Objekt '%s' spielt eigenen Clip 0 '%s' (%s)\n", obj->name,
                         obj->anim->clips[0].name, variant_byte ? "Schleife" : "einmal");
         }
     }
@@ -5098,15 +5227,16 @@ static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  play_uv_animation(
     if (obj && obj->aob_model) aob_uvan_play(obj->aob_model, times);   /* (868) */
 }
 
-static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_script_slot_4 (tentative, low confidence) */
+static uint32_t s_tick30_now(void);      /* DAT_8c14b62c, below */
+static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_object_ticks() -> DAT_8c14b62c */
 {
-    /* DC: takes no VM operand — pushes a fixed singleton global
-     * (DAT_8c14b62c) directly, same call shape as the -1/-2/-3 "current
-     * script slot" globals from the fire_event investigation (possibly a
-     * 4th such slot, not confirmed). Ground-truthed via FUN_8c021fe4.
-     * That global isn't modeled on this port, so push a 0 sentinel
-     * (previous stub pushed nothing — same bug class as API[397] etc.). */
-    asb_push_int(s, 0);
+    /* (1762) The object tick counter, 30 a second.  Both call sites (the end
+     * of SXX_LAB_CATHEDRAL and SXX_LAB_DOME) store it as numbered flag 30, the
+     * seed of the safe code in Zweiberg's office (FUN_8c0ac4e4, safe_puzzle.c).
+     * With the old constant 0 the code was the same in every game.
+     * HH_API47_OLD=1 = alt. */
+    const char *v = getenv("HH_API47_OLD");
+    asb_push_int(s, (v && v[0] == '1') ? 0 : (int)s_tick30_now());
 }
 
 static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004  random_int */
@@ -5136,8 +5266,16 @@ static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004  random_int */
      * porting the exact LCG bit-for-bit -- scripts only observe the
      * distribution/range, not the specific sequence, so an honest
      * substitute RNG is a safe, faithful port here. */
+    /* (1583) KORREKTUR der Begruendung oben: FUN_8c022004 ruft
+     * FUN_8c0b6cc4(0, max) -- der GEMEINSAME DC-LCG, den auch Gegner, Ratten
+     * und Schrittklaenge ziehen; libc-rand() liess die Folge stehen.  Und
+     * der Bereich ist [0, max] EINSCHLIESSLICH (0x8c0b6ce6 sub, 0x8c0b6ce8
+     * add #1; Pruefstand (1210)), max <= 0 -> 0.  HH_API48_OLD=1 = alt. */
     int32_t max = asb_pop_int(s);
-    asb_push_int(s, max > 0 ? rand() % max : 0);
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_API48_OLD"); old = (e && e[0] == '1'); }
+    if (old) asb_push_int(s, max > 0 ? rand() % max : 0);
+    else     asb_push_int(s, dc_rand_range(0, max));
 }
 
 static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_handle */
@@ -5347,24 +5485,15 @@ static void api_052(asb_script_t *s)   /* [ 52] scale_object_type_byte_field(typ
     asb_pop_int(s);
 }
 
-static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c  register_and_revive_object_triple (tentative) */
+static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c  register_laser_gate(beam, end_a, end_b) */
 {
-    /* DC: pops 3 ints (object handles), forwards to FUN_8c092ba0 — now
-     * traced: registers the 3 handles into a growable 0xc-byte-stride
-     * table, then calls `FUN_8c0ca764(handle, 1)` on each — which
-     * resets the confirmed death-state field (`handle+0x1e5`, this
-     * project's boss-encounter writeup ground truth) to `2` and zeroes
-     * 2 adjacent u16 fields (`+0x1d8`/`+0x1da`) — reads as "reset to
-     * alive/default combat state," i.e. a revive/reset primitive.
-     * Plausibly a squad-spawn-and-reset call for a group of 3 linked
-     * enemies. **0 real corpus call sites** — never invoked by any of
-     * the 297 scripts in this project's corpus, so this is dead/unused
-     * script surface, not something any real level actually triggers.
-     * Ground-truthed via FUN_8c02140c/FUN_8c092ba0/FUN_8c0ca764. No
-     * such registration/revive system exists on this port, so pop the
-     * 3 values (previous stub already did this correctly — label-only
-     * fix). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* (1748) FUN_8c092ba0 fills the table 0x8c247508 (beam, end A, end B),
+     * count 0x8c150e08, and starts clip 0 of all three, looping
+     * (FUN_8c0ca764(obj, 1)).  The reader is FUN_8c092916, see
+     * laser_gate.h.  The old text here ("revive triple", "0 corpus call
+     * sites") was wrong: nine calls in SXX_LAB_UGROUND (cd2). */
+    int b = asb_pop_int(s), a = asb_pop_int(s), beam = asb_pop_int(s);
+    laser_gate_add(beam, a, b);
 }
 
 static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_chain */
@@ -6674,6 +6803,17 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pre
             if (k == 3) now = (g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B))) ? 1 : 0;
             else        now = (g_input.keys[sc[k - 11]] || (g_input.gp_buttons & (1u << gb[k - 11]))) ? 1 : 0;
             if (getenv("HH_API92_ONLY2")) now = -1;
+            {   /* (1543) HH_PAD_KEY_AT="<Bild>:<Taste>[,...]": Messsonde, haelt
+                 * Taste 3/11..14 ab diesem Bild 4 Bilder lang gedrueckt */
+                const char *pk = getenv("HH_PAD_KEY_AT");
+                long fr = (long)kmyGetFrameCount();
+                while (pk && *pk && now >= 0) {
+                    long f0 = atol(pk); const char *c = strchr(pk, ':');
+                    if (!c) break;
+                    if (atoi(c + 1) == k && fr >= f0 && fr < f0 + 4) now = 1;
+                    pk = strchr(c, ','); if (pk) pk++;
+                }
+            }
         }
         if (now >= 0) {
             down = now && !prevk[k];
@@ -6686,6 +6826,9 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_virtual_key_pre
                 const char *cf = getenv("HH_CONFIRM_FROM");
                 long fr = (long)kmyGetFrameCount();
                 if (cf && fr >= atol(cf) && ((fr / 4) & 1) == 0) now = 1;
+                /* (1577) HH_CONFIRM_AT=<Bild>: Messsonde, EIN Druck (4 Bilder) */
+                const char *ca = getenv("HH_CONFIRM_AT");
+                if (ca && fr >= atol(ca) && fr < atol(ca) + 4) now = 1;
             }
             down = now && !prev2;
             prev2 = now;
@@ -7061,6 +7204,42 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
         traffic_add(pick, g_vehicle_types[pick].type_handle > 0 ? g_vehicle_types[pick].type_handle : pick + 1,
                     g_vehicle_types[pick].type_handle > 0 ? OBJTYPE_SPACE_NAMEDRES : OBJTYPE_SPACE_VEHICLE,
                     g_vehicle_types[pick].ahf, arch[0] ? arch : NULL);
+    }
+
+    /* (1595) Summentabelle wie FUN_8c03a368 (normierte laufende Summe der
+     * Gewichte geladener Typen) und je Typ ein Vorrat fuer den Tausch beim
+     * Einsetzen: so viele Objekte, wie Fahrzeuge angelegt sind, abzueglich
+     * der Fahrzeuge, die den Typ schon tragen. */
+    {
+        const char *po = getenv("HH_TRAFFIC_PLACE_OLD");
+        float cum[17] = {0}; int ok[17] = {0}; float run = 0.0f;
+        for (int i = 0; i < ASB_VEHICLE_SLOTS && i < 17; i++) {
+            const AsbVehicleType *v = &g_vehicle_types[i];
+            if (!v->registered || !v->ahf[0] || v->weight <= 0.0f) { cum[i] = run; continue; }
+            run += v->weight / total;
+            cum[i] = run; ok[i] = 1;
+        }
+        traffic_set_type_cum(cum, ok);
+        if (!(po && po[0] == '1')) {
+            int have[17] = {0};
+            for (int k = 0; k < traffic_count(); k++) {
+                int sl = traffic_slot(k);
+                if (sl >= 0 && sl < 17) have[sl]++;
+            }
+            for (int i = 0; i < 17; i++) {
+                if (!ok[i]) continue;
+                char arch[64] = {0};
+                const char *pp = g_vehicle_types[i].ahf;
+                const char *a = strchr(pp, '/');
+                if (a) { a++; const char *b = strchr(a, '/');
+                         if (b && b > a) { size_t len = (size_t)(b - a); if (len >= sizeof(arch)) len = sizeof(arch) - 1;
+                                           memcpy(arch, a, len); arch[len] = 0; } }
+                for (int k = have[i]; k < traffic_count(); k++)
+                    traffic_add_spare(i, g_vehicle_types[i].type_handle > 0 ? g_vehicle_types[i].type_handle : i + 1,
+                                      g_vehicle_types[i].type_handle > 0 ? OBJTYPE_SPACE_NAMEDRES : OBJTYPE_SPACE_VEHICLE,
+                                      pp, arch[0] ? arch : NULL);
+            }
+        }
     }
 
     fprintf(stderr, "[traffic] API[103](anzahl=%d, radius=%d): %d Strassen, "
@@ -8539,20 +8718,15 @@ static void api_150(asb_script_t *s)   /* [150] set_camera_track_target (tentati
      * 2026-07-25: IMPLEMENTED, and the previous "No such camera-tracking
      * system exists on this port" note is retracted -- the port's Camera
      * has always had a look-at `target[]` for API[151] to ease toward.
-     * Pop order is z, y, x, the LIFO convention every other multi-float
-     * API in this file follows. The point is only stashed here; API[151]
-     * is what actually moves the camera, exactly as on the DC. */
+     * (1731) Retracted too: it is no point but the band (near, far, height)
+     * of the chase camera.  Pop order is z, y, x. */
     float z = asb_pop_float(s);
     float y = asb_pop_float(s);
     float x = asb_pop_float(s);
-    g_cam_track_target[0] = x;
-    g_cam_track_target[1] = y;
-    g_cam_track_target[2] = z;
-    g_cam_track_valid     = 1;
     camera_script_set_band(x, y, z);          /* (709) the mode-13 band: [a, b] and height c */
 }
 
-static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (tentative) — FUN_8c023b18 -> FUN_8c0339e4 */
+static void api_151(asb_script_t *s)   /* [151] camera_behind_hero(angle_deg) — FUN_8c023b18 -> FUN_8c0339e4 */
 {
     /* DC: pops 1 float (rate), scales it by a fixed constant
      * (`DAT_8c023b44`), and forwards it plus a fixed global object
@@ -8573,32 +8747,14 @@ static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (te
      * FUN_8c0339e4. No such camera-tracking system exists on this port,
      * so pop the value (previous stub popped nothing — same bug class
      * as API[397] etc.). */
-    /* 2026-07-25: IMPLEMENTED as the blend half of the pair. The DC
-     * smooths its camera's +0x118/+0x11c toward the target API[150]
-     * stashed; this port's Camera is a plain look-at, so the equivalent
-     * is to ease `target[]` toward the stashed point.
-     *
-     * The DC scales the popped rate by a fixed constant (DAT_8c023b44)
-     * that was not read out, and its blend is magnitude-threshold-gated
-     * across two branches that were not decoded. So the rate is used
-     * directly as a per-call blend factor, clamped to [0,1] -- the same
-     * shape of easing, not a claim to reproduce the DC's exact curve.
-     * Does nothing until API[150] has actually set a target, so a stray
-     * call cannot drag the camera to the origin. */
-    float rate = asb_pop_float(s);
-    {   /* (709) FUN_8c0339e4: slot 8's anchor b behind the hero at this angle (degrees) */
-        GameObject *pl = asb_resolve_obj(g_asb_player_slot);
-        if (pl) camera_script_init_behind(rate * 0.01745329f, pl->pos, pl->rot[1]);
-    }
-
-    if (!g_cam_track_valid) return;
-    Camera *cam = camera_get_active();
-    if (!cam) return;
-
-    if (rate < 0.0f) rate = 0.0f;
-    if (rate > 1.0f) rate = 1.0f;
-    for (int i = 0; i < 3; i++)
-        cam->target[i] += (g_cam_track_target[i] - cam->target[i]) * rate;
+    /* (1731) The popped float is an ANGLE in degrees (corpus: 0, 90, -90,
+     * 180), not a rate: FUN_8c0339e4 puts slot 8's camera behind the hero,
+     * turned by it, at the band API[150] stored.  The "ease target[] toward
+     * the API[150] point" half that stood here read band (near, far, height)
+     * as a world point and the angle as a blend factor; it is gone. */
+    float deg = asb_pop_float(s);
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);   /* (709) */
+    if (pl) camera_script_init_behind(deg * 0.01745329f, pl->pos, pl->rot[1]);
 }
 
 static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground_shadow_quad */
@@ -9714,13 +9870,11 @@ static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  reset_all_enemies_
 
 static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc  reset_enemy */
 {
-    /* DC: pops 1 ref (enemy_ptr), calls the large enemy-record field-reset
-     * routine (FUN_8c056dd8), then sets a flag byte at enemy_ptr+0
-     * (*enemy_ptr = 1). Ground-truthed via FUN_8c0241cc. No per-enemy AI
-     * record is modeled on this port, so pop the ref to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_ref(s);
+    /* FUN_8c0241cc: FUN_8c056dd8(enemy) -- the one-enemy half of API[170] --
+     * then enemy+0 = 1 (in play).  BUILT (1692): asb_enemy_reset_one().
+     * 3 corpus sites: SXX_AQ_MAIN's event 0x18 (a fallen rider returns) and
+     * SXX_SHIP_MAIN_F4 twice; each then places the enemy with API[181]. */
+    asb_enemy_reset_one(asb_pop_int(s));
 }
 
 static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profile -- was mislabeled "find_scene_object" */
@@ -9963,6 +10117,8 @@ typedef struct {
     int   dodge_ticks;          /* (938) Rest des Ausweichclips (KI-Takte) */
     float dodge_step[2];        /* (938) XZ-Verschiebung je KI-Takt */
     int   lying;                /* (941) liegt nach Fall_Down: kein Rueckfall auf den Ruheclip */
+    uint8_t stealth_snd;        /* (1767) bit 0 = neck, bit 1 = body fall played */
+    int   stealth_wait;         /* (1574) Takte bis zum Tod nach Clip 38 (Zustand 0x16) */
     float shot_dir[3];          /* (946) +0x4bc4: Flugrichtung des letzten Betaeubungsschusses */
     int   shot_dir_valid;
     int   fall_heavy;           /* (946) +0x4c58: 1 nach einer Explosion (0x8c05b7b8), 0 sonst */
@@ -10026,10 +10182,26 @@ typedef struct {
     int   aim_at_player;
     float last_seen[3];
     int   last_seen_valid;
+    int   head_lastseen;      /* (1536) Set Head Mode 5: head on +0x4bb0 */
+    int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
+    int   wander;                 /* (1548) goal 20: random walk on the path graph */
+    float gw_charge;              /* (1722) ticks until Greywolf's bolt leaves, 0 = not charging */
+    int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
+    int   gl_state, gl_ticks, gl_hitf, gl_gait, gl_fresh;   /* (1678) Gladiator-Ziele 38..41 */
+    int   ad_goal;                                          /* (1726) goal the ad_* state belongs to, +1 */
+    int   ad_state, ad_fresh, ad_weapon, ad_frame, ad_n;    /* (1724) Adam2-Ziele 49..54 */
+    float ad_b, ad_w, ad_low, ad_yaw, ad_sweep;             /* ai+0xb0, +0xbc, +0x23c, +0x318 */
+    float a1_px, a1_pz, a1_w;     /* (1734) Adam1: 0x8c189cf8 last place, smoothed ai+0x314 */
+    char  ad_clip[2][48];
+    int   gw_ticks;               /* (1560) object ticks in the current Get_To/Go_To */
+    int   gw_strafe;              /* (1566) goal 22 strafes this frame */
+    float align_yaw;              /* port rot[1] target (DC ai+0x318 + pi) */
     int   hit_window_frames;
     int   hit_window_count;
     int   fire_forever;
     int   gun_attack_frames;
+    int   gun_hit_wait;         /* (1533) ticks to Gun_Attack's blow, 0 = none */
+    int   gun_busy;             /* (1533) ticks left of the Gun_Attack clip */
     int   sit_clip;             /* Sit Down / Sleep: the idle clip is a sit/sleep clip now */
     int   weapon_ready;         /* (664) subgoal 7 Ready Weapon: STAND_WEAPON / WALK_WEAPON clips */
     int   run;                  /* (664) combat goals run (_RUN clip) instead of walking */
@@ -10051,6 +10223,15 @@ typedef struct {
     float patrol_best; int patrol_best_node; int patrol_stuck;
     int   patrol_halt;          /* (751) Restbilder des Halts */
     int   patrol_halted_here;   /* schon an DIESEM Knoten gehalten */
+    int   patrol_turn;          /* (1700) dreht am Wegende auf der Stelle */
+    float still_pos[3];         /* (1702) enemy+0x68: Ort beim letzten KI-Takt */
+    int   still_ticks;          /* (1702) enemy+0x78: Takte ohne Bewegung beim Gehen */
+    int   back_count;           /* (1702) Umkehren ohne Ankunft dazwischen */
+    int   idle_age;             /* (1700) +0x4c38: KI-Takte seit der letzten Geste */
+    unsigned gait_patrol_fr;    /* (1700) letztes Bild des Patrouillengangs (Tempo 1,15) */
+    float gait_wr;              /* (1700) ai+0xa4, Laufanteil */
+    int   gait_tried;
+    char  gait_clip[3][48], gait_path[3][160];   /* WALK, WALK_WEAPON, RUN (AAD 2, 3, 8) */
     float fail_tgt[3]; int fail_frames;   /* a target given up on, and for how long */
     float stuck_best_tgt[3];
     float home_yaw;             /* (773) enemy+0x4c9c: API[175] without the >360 flag writes it */
@@ -10091,9 +10272,11 @@ typedef struct {
     int   fire_pend, fire_pend_queue;   /* (1508) a Fire subgoal waiting for the running fire clip */
     int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
     uint32_t last_shot_tick;
+    int   aim_req;              /* (1712) ai+0x324: a Fire waits for the gun to come up */
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
     RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
     int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
+    float yaw_left;             /* (1703) Zielgier - Istgier nach dem Filter (0x8c0fc056) */
     float yaw_cur, yaw_mid;     /* (1114) FUN_8c0fa798's ai+0x74 / ai+0x7c */
     float yaw_pos[2];           /* position at the last filter step (teleport test) */
     int   yaw_init;
@@ -10114,12 +10297,16 @@ typedef struct {
     int   ov_on, ov_n, ov_frame, ov_n_out;  /* (1123) the upper-body overlay ai+0x13c: on, clip frames, +0x148 */
     float ov_w, ov_rate;        /* +0x13c, +0x140 */
     float other_w;              /* (1125) ai+0x108, the full-body Play_Other_Anim weight */
+    int   other_idx;            /* (1755) ai+0x11c of the running body clip */
+    int   hit_pellets;          /* (1755) +0x4ce8, heavy pellets this tick */
+    int   other_cancel;         /* (1754) the running body clip ends with its goal (+0x138 != 2) */
     float turn_t, turn_last;    /* (1126) ai+0x98 = yaw step / 6 deg, last tick's yaw */
     float turn_ph[2];           /* the two gait phases of the turning step */
     int   turn_init, turn_walking;  /* turn_walking: |ai+0x9c| >= 0.9 (0x8c066816) */
     char  turn_clip[3][48];     /* STAND, WALK, WALK_WEAPON (clips 0, 2, 3) */
     char  turn_path[3][160];
     int   focus_on;             /* (1127) gegner+0x44 = 2: facing the hero while walking */
+    int   focus_hero;           /* (1707) gegner+0x44 = 2 on the hero, until a goal clears it */
     int   focus_clip;           /* the sector clip in use: 0 none (forward), 1..6 */
     float focus_prev[2];        /* last frame's position (the walk direction) */
     char  ov_clip[48], ov_path[160];
@@ -10280,7 +10467,23 @@ static uint32_t    g_ck_cond[ASB_COND_RECORDS][8];
 static signed char g_ck_numbered[ASB_NUMBERED_FLAGS];
 static float       g_ck_pos[3], g_ck_yaw;
 static int         g_ck_valid;
+static int         g_ck_cam = -1;          /* (1743) the entry record's camera slot, 0x8c248364 */
 static int         g_ck_refresh_pending;   /* (1520) */
+static int         g_ck_weapon = -1;       /* (1775) _DAT_8c2d0390 = the weapon row, _DAT_8c2d0394 = the punch grid */
+static uint32_t    g_ck_grid;
+static float       g_ck_hp;                /* (1777) _DAT_8c2cf060 */
+static float       g_ck_points;            /* (1794) _DAT_8c2d1c2c = _DAT_8c149f38, the licence score */
+static char        g_ck_scene[64];         /* (1793) 0x8c24d444, the snapshot's level */
+
+static void checkpoint_take_weapon(void)   /* (1775) */
+{
+    g_ck_weapon = hero_weapon_current();
+    g_ck_grid   = punch_grid_value();
+    g_ck_hp     = player_hp_get();
+    g_ck_points = skillpoint_hud_value();
+    save_game_scene_name(g_ck_scene, sizeof(g_ck_scene));
+    hero_weapon_checkpoint(0);
+}
 
 /* (1520) FUN_8c0954b4 takes the checkpoint AFTER the init handlers have run
  * (they load the AGD: LOAT bank 0x30, door/item flags) and right before
@@ -10299,8 +10502,24 @@ void asb_checkpoint_refresh_on_start(void)
     memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
     memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
     inventory_checkpoint_save();
+    game_stats_checkpoint();                         /* (1763) FUN_8c073f28 */
+    checkpoint_take_weapon();
     fprintf(stderr, "[checkpoint] flags and inventory re-taken after the init handlers (before event 7), %d items\n",
             inventory_slot_count());
+}
+
+/* (1743) The level script's own entrance (asb_apply_level_spawn) is put in
+ * after asb_checkpoint_save() ran, before the first event 7.  The DC takes the
+ * checkpoint only then (FUN_8c0954b4 -> FUN_8c0dc9a8), so its Continue knows
+ * the entrance; the port went back to the place from before it.
+ * HH_CK_ENTRY_OLD=1 = old. */
+static void checkpoint_entry_moved(const float pos[3], float yaw_rad)
+{
+    if (!g_ck_valid || !g_ck_refresh_pending || asb_cond_flag_get(0xbc, 0)) return;
+    if (getenv("HH_CK_ENTRY_OLD")) return;
+    g_ck_pos[0] = pos[0]; g_ck_pos[1] = pos[1]; g_ck_pos[2] = pos[2];
+    g_ck_yaw = yaw_rad;
+    g_ck_cam = camera_slot_get_active();
 }
 
 void asb_checkpoint_save(void)
@@ -10312,6 +10531,8 @@ void asb_checkpoint_save(void)
     memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
     memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
     inventory_checkpoint_save();
+    game_stats_checkpoint();
+    checkpoint_take_weapon();
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (g_asb_scripted_anchor_valid) {
         g_ck_pos[0] = g_asb_scripted_anchor[0]; g_ck_pos[1] = g_asb_scripted_anchor[1]; g_ck_pos[2] = g_asb_scripted_anchor[2];
@@ -10319,10 +10540,51 @@ void asb_checkpoint_save(void)
         g_ck_pos[0] = pl->pos[0]; g_ck_pos[1] = pl->pos[1]; g_ck_pos[2] = pl->pos[2];
     }
     g_ck_yaw = pl ? pl->rot[1] : 0.0f;
+    g_ck_cam = camera_slot_get_active();
+    /* (1791) FUN_8c0dc9a8 keeps the ENTRANCE record: place 0x8c248368, angle
+     * 0x8c248374, camera slot 0x8c248364.  API[58] in the middle of a level
+     * took the hero's turn and the camera of that moment, which Continue then
+     * put on the entrance.  HH_CK_RECORD_OLD=1 = old. */
+    if (g_entry_known && !getenv("HH_CK_RECORD_OLD")) {
+        memcpy(g_ck_pos, g_entry_pos, sizeof(g_ck_pos));
+        g_ck_yaw = g_entry_yaw;
+        if (g_entry_slot >= 0) g_ck_cam = g_entry_slot;
+    }
     g_ck_valid = 1;
     g_ck_refresh_pending = 1;
     fprintf(stderr, "[checkpoint] saved: flags, %d items, entry (%.0f, %.0f, %.0f)\n",
             inventory_slot_count(), g_ck_pos[0], g_ck_pos[1], g_ck_pos[2]);
+}
+
+/* (1775) FUN_8c07330c, 0x8c0736c0..0x8c0736d8: while the bomb clock runs
+ * (condition flag 0xbc/0) the Continue menu does not call FUN_8c0dcc50 but
+ * FUN_8c0dcb04("S52_FA"): flags, inventory, weapon, punch grid and statistics
+ * from the snapshot, then FUN_8c095444 changes to S52_FA with the snapshot's
+ * place (0x8c248360 = 1).  No snapshot is taken while the flag is set
+ * (FUN_8c0dc9a8), so it is the one from the way into S52_FA -- taken before
+ * event 7 sets the flag and starts the clock, which is why the clock begins
+ * anew.  The port put the hero back into the CURRENT sewer room at S52_FA's
+ * coordinates, with the clock stopped.  HH_BOMB_CONTINUE_OLD=1 = old.
+ * 1 = a level change to S52_FA is staged. */
+int asb_checkpoint_bomb_continue(void)
+{
+    if (!g_ck_valid || !asb_cond_flag_get(0xbc, 0) || getenv("HH_BOMB_CONTINUE_OLD")) return 0;
+    g_ck_refresh_pending = 0;
+    memcpy(g_asb_cond_flags, g_ck_cond, sizeof(g_ck_cond));
+    memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
+    inventory_checkpoint_restore();
+    hero_weapon_checkpoint(1);
+    if (g_ck_weapon >= 0) hero_weapon_select_item(hero_weapon_item(g_ck_weapon));   /* FUN_8c08feb4 */
+    punch_grid_set(g_ck_grid);
+    skillpoint_hud_restore(g_ck_points);
+    player_hp_armour_reset();                        /* 0x8c2e1ab4 = 0 */
+    player_hp_set(g_ck_hp > 0.0f ? g_ck_hp : player_hp_max());   /* (1777) _DAT_8c2e1ab0 = _DAT_8c2cf060, not the maximum */
+    game_stats_drop_running();                       /* FUN_8c073ef4 */
+    asb_stage_entry_transform(g_ck_pos, g_ck_yaw * 57.29578f, g_ck_cam);
+    asb_request_level_change("S52_FA");
+    fprintf(stderr, "[checkpoint] bomb clock running: back to S52_FA, entry (%.0f, %.0f, %.0f), %d items, flag 0xbc/0 = %d\n",
+            g_ck_pos[0], g_ck_pos[1], g_ck_pos[2], inventory_slot_count(), asb_cond_flag_get(0xbc, 0));
+    return 1;
 }
 
 static int           g_enemy_kill_count  = 0;   /* _DAT_8c2388e0 (642) */
@@ -10333,6 +10595,7 @@ int asb_checkpoint_restore(void)
     memcpy(g_asb_cond_flags, g_ck_cond, sizeof(g_ck_cond));
     memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
     inventory_checkpoint_restore();
+    if (!getenv("HH_CK_POINTS_OLD")) skillpoint_hud_restore(g_ck_points);   /* (1794) 0x8c0dcc50 */
     player_hp_heal(player_hp_max());                 /* _DAT_8c2e1ab0 = _DAT_8c2e1aac */
     /* The enemies: back to their spawn records, full health, in play. */
     int reset = 0;
@@ -10361,6 +10624,7 @@ int asb_checkpoint_restore(void)
         if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
         reset++;
     }
+    asb_rooms_after_checkpoint();                    /* (1719) */
     asb_enemy_alerts_reset();
     hud_radar_set_alert(0);
     /* (687) the DOOR and ITEM table walks, after the flag memcpy */
@@ -10372,6 +10636,7 @@ int asb_checkpoint_restore(void)
      * not fire into the restored level).  FUN_8c0570b4/06f50c are the
      * enemy tables (above), FUN_8c048724 the push grids (push_grid_restore). */
     g_enemy_kill_count = 0;
+    game_stats_continue();
     projectile_reset_all();
     crate_push_reset();                               /* (693) before the crates move back */
     int crates = push_grid_restore();                 /* FUN_8c048724 */
@@ -10379,9 +10644,31 @@ int asb_checkpoint_restore(void)
     if (g_asb_manager)
         for (int i = 0; i < g_asb_manager->count; i++)
             if (g_asb_manager->scripts[i]) { asb_script_cancel_scheduled(g_asb_manager->scripts[i]); timers++; }
+    if (!getenv("HH_CONTINUE_OLD")) {
+        /* (1778) the rest of FUN_8c0dcc50, which the port left out: the
+         * armour pool to 0 (0x8c2e1ab4), the target lock and the wall peek
+         * off (ctx+0x290/+0x294/+0x264/+0x154/+0x158), the snapshot's weapon
+         * back in hand (FUN_8c08feb4), the object tweens stopped
+         * (FUN_8c0e69a8), rats, mines and grenades (FUN_8c0b7da4, 8c09cfe8,
+         * 8c077280), the soldiers' "seen" mark (8c0703f0) and the reveal from
+         * black over 20 frames (8c070294).  HH_CONTINUE_OLD=1 = without. */
+        player_hp_armour_reset();
+        hero_target_reset();
+        hero_wall_reset();
+        hero_weapon_checkpoint(1);
+        if (g_ck_weapon >= 0) hero_weapon_select_item(hero_weapon_item(g_ck_weapon));
+        obj_tween_reset();
+        int rats = rat_pool_revive_all();
+        mine_pool_deactivate_all();
+        int gren = grenade_pool_deactivate_all();
+        fake_soldier_clear_field_48();
+        screen_fade_reveal();
+        hud_radar_set_state(1);                      /* (1779) 0x8c0736f0, not on the S52_FA way */
+        fprintf(stderr, "[checkpoint] weapon %d, %d rats up, mines and %d grenades cleared, reveal\n", g_ck_weapon, rats, gren);
+    }
     fprintf(stderr, "[checkpoint] %d doors re-initialised, %d items back in view, %d crates on their start cells, projectiles cleared, timers of %d scripts dropped\n",
             doors, items, crates, timers);
-    g_entry_camera_slot = -1;
+    g_entry_camera_slot = g_ck_cam;                  /* FUN_8c037520(0x8c248364) */
     asb_set_entry_transform(g_ck_pos, g_ck_yaw);
     {
         extern void asb_manager_request_level_start(asb_manager_t *m);
@@ -10471,6 +10758,15 @@ int asb_enemy_alert_category(int idx)
 }
 
 static void asb_room_note_enemy_down(int enemy_handle);
+
+/* (1719) enemy record +0 == 0: the room system holds him out of the level
+ * (hidden, no tick).  Also 1 for a handle without an object. */
+int asb_enemy_out_of_level(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    GameObject *o = asb_resolve_obj(g_enemy_spawns[idx].object);
+    return !o || o->render_mode == 2;
+}
 void asb_room_respawn_tick(float dt);
 void asb_api570_probe(void);   /* (755) */
 void asb_room_replace_probe(void);   /* (770) */
@@ -10479,7 +10775,16 @@ void asb_shoot_probe(void);          /* (776) */
 void asb_api185_probe(void);         /* (779) */
 static void asb_enemy_reset_home(AsbEnemySpawn *e);
 
-static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage);   /* (966) */
+static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage, int mask);   /* (966) */
+static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o);   /* (1573) */
+/* (1574) HH_STEALTH_SEQ_OLD=1 = alt: 0x29 toetet sofort mit FALL-Clip */
+static int asb_stealth_seq_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_STEALTH_SEQ_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
+static void asb_enemy_throw_drop(int idx, AsbEnemySpawn *e, GameObject *o);
 static void asb_enemy_die(int idx, int variant)
 {
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
@@ -10488,8 +10793,35 @@ static void asb_enemy_die(int idx, int variant)
     e->hp   = 0.0f;
     int handle = ASB_ENEMY_HANDLE_BASE + idx;
     GameObject *o = asb_resolve_obj(e->object);
+    asb_enemy_throw_drop(idx, e, o);                      /* (1755) before the fall turns him */
     const char *clip = NULL;
-    if (o) {
+    /* (1573) Ziel 6 = FUN_8c0648a4: nur Klasse 0 (ai+0x28 == 0) reiht LIFO
+     * DISSAPEAR, Deactivate, Fall_Down ein -- ausgefuehrt: der Sturzclip
+     * nach Schussrichtung (FUN_8c0de018), dann der Blinkknoten FUN_8c0e67e8
+     * (50 Bilder).  Port: die Verzoegerung des Knotens = die Cliptakte.
+     * Bosse (Klasse 1..6): nichts.  HH_DIE_SEQ_OLD=1 = alt (FALL-Name). */
+    static int die_old = -1;
+    if (die_old < 0) { const char *v = getenv("HH_DIE_SEQ_OLD"); die_old = (v && v[0] == '1'); }
+    char seqclip[24] = "";
+    if (o && !die_old && !variant) {
+        if (e->behaviour == 0 && !e->lying) {
+            int t = asb_enemy_fall_down_start(e, o);
+            o->anim_once = 1;
+            e->lying = 1;
+            obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, t > 0 ? t : 0, 50);
+            snprintf(seqclip, sizeof seqclip, "Sturz %d (%d Takte)", e->fall_clip, t);
+        } else if (e->behaviour == 0) {
+            obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
+            snprintf(seqclip, sizeof seqclip, "liegt schon");
+        } else snprintf(seqclip, sizeof seqclip, "Boss: keiner");
+        clip = seqclip;
+        hud_radar_set_enemy_alert(e->object, 0);
+    } else if (o && variant && asb_stealth_seq_on()) {
+        /* (1574) FUN_8c0df116: Clip 38 ist schon gelaufen; Blinken folgt */
+        obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
+        clip = "Clip 38 (gelaufen), Blinken";
+        hud_radar_set_enemy_alert(e->object, 0);
+    } else if (o) {
         const char *model = asb_named_res_ahf_path(e->res_handle);
         if (model) clip = objtype_find_clip_like_t(e->res_handle, model, "FALL");
         if (clip) { obj_play_anim(o, clip, 0); o->anim_once = 1; }
@@ -10497,6 +10829,7 @@ static void asb_enemy_die(int idx, int variant)
         hud_radar_set_enemy_alert(e->object, 0);
     }
     g_enemy_kill_count++;
+    game_stats_enemy();
     hud_radar_blip_remove(handle);      /* the contact goes with the enemy */
     fprintf(stderr, "[asb] enemy %d died (%s): event 0x10, kill %d, clip %s\n",
             idx, variant ? "subgoal 0x29" : "goal Die", g_enemy_kill_count,
@@ -10545,7 +10878,82 @@ static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int
 static int  asb_enemy_aim_acc_on(void);                                   /* (1399) */
 static void asb_enemy_acc_lower(AsbEnemySpawn *e, float a, float floor_);   /* (1399) */
 static int  asb_enemy_flinch_on(void);
+
+/* (1674) Zugriffe fuer aquadome_fight.c (FUN_8c01c040/FUN_8c01c694 lesen
+ * und schreiben den Gegnersatz direkt: +0x10 HP, +0x18 Profil (+0x18 Hoechst-
+ * HP), +0x114 Postfach). */
+int asb_enemy_index_of_handle(int handle)
+{
+    int i = handle - ASB_ENEMY_HANDLE_BASE;
+    return (i >= 0 && i < g_enemy_spawn_count) ? i : -1;
+}
+float asb_enemy_hp_get(int idx) { return (idx >= 0 && idx < g_enemy_spawn_count) ? g_enemy_spawns[idx].hp : 0.0f; }
+void  asb_enemy_hp_set(int idx, float hp) { if (idx >= 0 && idx < g_enemy_spawn_count) g_enemy_spawns[idx].hp = hp; }
+void  asb_enemy_hit_count_clear(int idx) { if (idx >= 0 && idx < g_enemy_spawn_count) g_enemy_spawns[idx].hit_count = 0; }
+float asb_enemy_hp_max(int idx)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0.0f;
+    const AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count && g_asb_enemy_profiles[e->profile].ppf_loaded)
+        return g_asb_enemy_profiles[e->profile].ppf.max_health;
+    return 40.0f;
+}
+void asb_enemy_post(int idx, uint32_t bits)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count || !g_enemy_spawns[idx].has_dir) return;
+    enemy_directive_post(&g_enemy_spawns[idx].dir, bits);
+}
+int asb_enemy_object_handle(int idx) { return (idx >= 0 && idx < g_enemy_spawn_count) ? g_enemy_spawns[idx].object : -1; }
+/* (1674) einen Clip des Gegnertyps nach Namensteil einmal abspielen */
+int asb_enemy_play_clip_like(int idx, const char *like)
+{
+    if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    GameObject *o = asb_resolve_obj(e->object);
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip = (o && model) ? objtype_find_clip_like_t(e->res_handle, model, like) : NULL;
+    if (!clip) return 0;
+    obj_play_anim(o, clip, 0);
+    o->anim_once = 1;
+    e->reacting = 1;
+    return 1;
+}
+void asb_dispatch_all(uint32_t ev, uint32_t a0, uint32_t a1) { if (g_asb_manager) asb_manager_dispatch_all(g_asb_manager, ev, a0, a1); }
+
+/* (1739) FUN_8c03fb08: the active enemies, then the hero */
+void asb_world_sensors_tick(GameObject *hero)
+{
+    if (push_box_count()) {
+        for (int i = 0; i < g_enemy_spawn_count; i++)
+            if (!g_enemy_spawns[i].dead && !g_enemy_spawns[i].inactive) push_boxes_apply(asb_resolve_obj(g_enemy_spawns[i].object));
+        push_boxes_apply(hero);
+    }
+    trip_wires_tick();
+}
+
+/* (1755) FUN_8c05b28c's gates.  Shot (0x40), Shot_By_Enemy (0x4000000) and
+ * the stumble are not posted while a class-0 enemy runs body clip 0x35
+ * (0x8c05b2ac..0x8c05b2cc), the two messages also not while he throws a
+ * grenade (+0x4c50).  HH_ENEMY_HIT_OLD=1 = alt, this and the Spas branch. */
+static int asb_enemy_hit_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_HIT_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
+static int asb_enemy_hit_dodging(const AsbEnemySpawn *e)
+{
+    return !asb_enemy_hit_old() && e->behaviour == 0 && e->reacting && e->other_idx == 0x35;
+}
+static int asb_enemy_hit_silent(const AsbEnemySpawn *e)
+{
+    return !asb_enemy_hit_old() && (asb_enemy_hit_dodging(e) || e->throw_ticks > 0);
+}
 int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
+{
+    return asb_enemy_hit_ex(obj_slot, damage, variant, from, 0);
+}
+int asb_enemy_hit_ex(int obj_slot, float damage, int variant, const float from[3], int heavy)
 {
     int idx = asb_enemy_index_for_object(obj_slot);
     if (idx < 0) return 0;
@@ -10560,7 +10968,7 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
     if (variant == 0) {
         /* FUN_8c05b28c, param_7 == 0: no damage, the Shot_By_Enemy message
          * (0x4000000) -- the profile answers with Evade_Friendly_Fire. */
-        if (e->has_dir) enemy_directive_post(&e->dir, 0x4000000u);
+        if (e->has_dir && !asb_enemy_hit_silent(e)) enemy_directive_post(&e->dir, 0x4000000u);
         return 1;
     }
     if (e->ai_override[1]) damage = 0.0f;      /* (921) FUN_8c05b1f4 0x8c05b206: +0x4d18 -> kein Abzug */
@@ -10573,20 +10981,42 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
          * (0x400) too.  The hero's position becomes the last-known one.
          * Death is not decided here: hp <= 0 raises Died (0x8) in the
          * perception scan and the profile's Died block answers it. */
-        enemy_directive_post(&e->dir, 0x40u);
+        if (!asb_enemy_hit_silent(e)) enemy_directive_post(&e->dir, 0x40u);
         e->hit_count++;                                  /* (948) 0x8c05b50a: +0x4be0 += 1 */
         if (from) {
             GameObject *ho = objman_get(objman_get_global(), e->object);
             if (ho) { e->hit_dir[0] = ho->pos[0] - from[0]; e->hit_dir[1] = 0.0f;
                       e->hit_dir[2] = ho->pos[2] - from[2]; e->hit_dir_valid = 1; }
         }
+        if (heavy && !asb_enemy_hit_old()) {
+            /* (1755) 0x8c05b45c..: descriptor byte +2 (Spas 0x8c152334,
+             * launcher): +0x4ce8 counts the pellets of this tick (zeroed
+             * by FUN_8c0582f4) -- up to six, a stumble at once; from the
+             * seventh he falls.  Class 0 only. */
+            if (++e->hit_pellets >= 7 && e->behaviour == 0) {
+                enemy_directive_post(&e->dir, 0x1000000u); e->fall_heavy = 1;
+                if (e->hit_dir_valid) {
+                    float l = sqrtf(e->hit_dir[0] * e->hit_dir[0] + e->hit_dir[2] * e->hit_dir[2]);
+                    if (l > 1e-3f) { e->shot_dir[0] = e->hit_dir[0] / l; e->shot_dir[1] = 0.0f; e->shot_dir[2] = e->hit_dir[2] / l; e->shot_dir_valid = 1; }
+                }
+            } else if (e->behaviour == 0 && !asb_enemy_hit_dodging(e)) {
+                enemy_directive_post(&e->dir, 0x400u); e->stumble_push = 0;
+            }
+            if (getenv("HH_ENEMY_SHOT_TRACE"))
+                fprintf(stderr, "[asb] enemy %d: Kugel %d dieses Takts -> %s\n", idx, e->hit_pellets, e->hit_pellets >= 7 ? "Sturz" : "Stolpern");
+            goto counted;
+        }
         if (e->hit_window_frames > 0) e->hit_window_count++;
         else { e->hit_window_count = 1; }
-        e->hit_window_frames = (int)(1.5f * (float)video_tick_rate());   /* (825) (60>>1)*1.5 = 45, 0x8c05b3c6 */
-        if (e->hit_window_count > 3) {
+        /* (1755) +0x4bc0 is set by the FIRST hit only: four hits inside one
+         * 45-tick window.  The port renewed it with every hit. */
+        if (asb_enemy_hit_old() || e->hit_window_frames <= 0)
+            e->hit_window_frames = (int)(1.5f * (float)video_tick_rate());   /* (825) (60>>1)*1.5 = 45, 0x8c05b3c6 */
+        if (e->hit_window_count > 3 && (asb_enemy_hit_old() || (e->behaviour == 0 && !asb_enemy_hit_dodging(e)))) {
             enemy_directive_post(&e->dir, 0x400u);
             e->hit_window_count = 0; e->hit_window_frames = 0;
         }
+    counted:
         if (from) { memcpy(e->last_seen, from, sizeof(e->last_seen)); e->last_seen_valid = 1; }
     } else {
         e->inactive = 0;
@@ -10640,6 +11070,19 @@ int asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3])
 #define ENEMY_FIRE_SPREAD    0.25f   /* port value: about every second shot at 450 units */
 #define ENEMY_EYE_Y        150.0f
 
+/* (1695) the two ends of the enemy -> hero sight line, FUN_8c01dfe8: enemy
+ * feet (+0x5c) + 70 (0x8c01e040) to hero feet (0x8c2e1a64) + 80 (0x8c01e0b4),
+ * crouched (ctx+0x1fc) + 60 (0x8c01e04c).  150 -> 120 looked over every low
+ * wall the ROM line runs into.  HH_SIGHT_HEIGHT_OLD=1 = 150 -> 120. */
+static void asb_enemy_sight_ends(const GameObject *o, const GameObject *pl, float eye[3], float chest[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_SIGHT_HEIGHT_OLD"); old = (v && v[0] == '1'); }
+    eye[0]   = o->pos[0];  eye[1]   = o->pos[1]  + (old ? ENEMY_EYE_Y : 70.0f); eye[2]   = o->pos[2];
+    chest[0] = pl->pos[0]; chest[1] = pl->pos[1] + (old ? 120.0f : hero_crouch_active() ? 60.0f : 80.0f);
+    chest[2] = pl->pos[2];
+}
+
 static void asb_enemy_shoot(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what);
 static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread);
 
@@ -10661,7 +11104,7 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
 static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
 {
     if (e->sense_ticks <= 0.0f) return 0;
-    e->sense_ticks -= projectile_last_dt() * 30.0f;
+    e->sense_ticks -= projectile_last_dt() * asb_tick_hz();
     if (e->sense_ticks > 0.0f) return 0;
     e->sense_ticks = 0.0f;
     if (!pl) return 0;
@@ -10679,11 +11122,26 @@ static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
  * switch DAT_8c14ad9c, ENEMY OPTIONS, forces every tick).  s_tick30 is the
  * port's DAT_8c14b62c, advanced in asb_enemy_tick. */
 static uint32_t s_tick30, s_tick30_prev;
+static uint32_t s_tick30_now(void) { return s_tick30; }
+/* (1556) the object tick is 30/s at 60 Hz and 25/s at 50 Hz (video_tick_rate,
+ * 1542); every counter in DC ticks used a fixed 30.  HH_TICK30_FIXED=1 = alt. */
+static float asb_tick_hz(void)
+{
+    static int fixed = -1;
+    if (fixed < 0) { const char *e = getenv("HH_TICK30_FIXED"); fixed = (e && e[0] == '1'); }
+    return fixed ? 30.0f : (float)video_tick_rate();
+}
 /* (825) object ticks since the last frame (0, 1, rarely 2) -- what every
  * counter in DC units has to count down by, not 1 per drawn frame */
-static int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
+int asb_ai_ticks(void) { return (int)(s_tick30 - s_tick30_prev); }
+/* (1554) for object.c: did this frame carry an object tick? */
+int asb_enemy_tick_this_frame(void) { return asb_ai_ticks() > 0; }
 static int asb_enemy_fire_wait_on(void);                       /* (1508) */
 static int asb_enemy_clip_running(const AsbEnemySpawn *e);
+static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S[3], float F[3]);   /* (1712) */
+static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o);
+/* (1722) FODDER_RUN, GREY_RUN -- and the bosses' bare RUN */
+static int asb_clip_is_run(const char *n) { return strstr(n, "_RUN") != NULL || strcmp(n, "RUN") == 0; }
 static int asb_enemy_scan_due(int i)
 {
     static int every = -1;
@@ -10739,8 +11197,8 @@ static void asb_enemy_attack_tick(int i, AsbEnemySpawn *e, GameObject *o, GameOb
     /* (808) the sight sphere, not a cone (asb_enemy_in_sight_sphere);
      * (823) both answers only on the enemy's tick slot */
     if (asb_enemy_scan_due(i)) {
-        float eye[3]   = { o->pos[0], o->pos[1] + ENEMY_EYE_Y, o->pos[2] };
-        float chest[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        float eye[3], chest[3];
+        asb_enemy_sight_ends(o, pl, eye, chest);            /* (1695) */
         e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
         e->los_cached    = asb_enemy_sight_line(eye, chest);
     }
@@ -10881,8 +11339,11 @@ static int asb_enemy_reload_on(void)
     if (on < 0) { const char *v = getenv("HH_ENEMY_RELOAD"); on = !(v && v[0] == '0'); }
     return on;
 }
+static int asb_enemy_is_gw(const AsbEnemySpawn *e)         /* (1722) class 1's own weapon module */
+{ return e->behaviour == 1 && asb_enemy_weapon_raw(e) == 1 && gw_cannon_on(); }
 static int asb_enemy_magazine(const AsbEnemySpawn *e)
 {
+    if (asb_enemy_is_gw(e)) return 1 << 28;              /* (1722) 0x8c14b380 = -1: never empty */
     switch (asb_enemy_weapon(e)) { case 2: return 12; case 3: return 30; default: return 8; }
 }
 /* (1525) The Fire executor FUN_8c0ddda4 raises the shot wish only while
@@ -10991,7 +11452,7 @@ static void asb_enemy_reload_tick(int i, AsbEnemySpawn *e, GameObject *o)
 {
     if (!e->reload_on) return;
     float before = e->reload_f;
-    e->reload_f += projectile_last_dt() * 30.0f;
+    e->reload_f += projectile_last_dt() * asb_tick_hz();
     static const struct { int w, f; const char *n; float gain, ref, reach; } k[] = {
         { 1, 10, "Weapons\\RemoveClip",    0.3f,   0.0f,  500.0f }, { 1, 24, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
         { 2, 28, "Weapons\\InsertClip",    0.3f,   0.0f,  500.0f }, { 2, 44, "Weapons\\InsertClip", 0.3f, 0.0f, 500.0f },
@@ -11030,6 +11491,10 @@ static void asb_enemy_reload_tick(int i, AsbEnemySpawn *e, GameObject *o)
     if (e->reload_f >= (float)e->reload_n) {          /* 0x8c06778c: +0xdc back at 0 */
         e->reload_on = 0;
         e->ammo = asb_enemy_magazine(e);              /* 0x8c067882 */
+        /* (1712) the last reload frame still weighs 1/7 on the arms; the
+         * ROM's next Fire only passes 0x8c0ddee0 (+0xd8 == 0) a tick later
+         * and shoots from a clean pose.  PORT: hold the trigger two ticks. */
+        if (e->fire_delay < 2.0f) e->fire_delay = 2.0f;
         if (getenv("HH_ENEMY_RELOAD_TRACE"))
             fprintf(stderr, "[asb] enemy %d: nachgeladen, %d Schuss\n", i, e->ammo);
     }
@@ -11147,9 +11612,14 @@ static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int
     e->flinch_on = 1; e->flinch_up = 1; e->flinch_w = 0.0f;
     /* the grunt, 0x8c0fe102..0x8c0fe156 */
     static uint32_t lock = 0;
-    if (!asb_cond_flag_get(0x84, 255) && (rand() & 1) == 0 && s_tick30 > lock) {
+    /* (1585) Beide Wuerfe mit dem DC-LCG: Muenze FUN_8c0b6cc4(0, 1) == 0
+     * (0x8c0fe10e), Variante in FUN_8c0d6228 (Gruppe *0x8c24010c, 0x8c0fe136;
+     * ein Wurf 0..Anzahl-1, (1582)).  HH_HIT_RNG_OLD=1 = alt (libc rand). */
+    static int hit_rng_old = -1;
+    if (hit_rng_old < 0) { const char *v = getenv("HH_HIT_RNG_OLD"); hit_rng_old = (v && v[0] == '1'); }
+    if (!asb_cond_flag_get(0x84, 255) && (hit_rng_old ? (rand() & 1) : dc_rand_range(0, 1)) == 0 && s_tick30 > lock) {
         char name[32];
-        snprintf(name, sizeof name, "Enemies\\Hit%d", 1 + rand() % 5);
+        snprintf(name, sizeof name, "Enemies\\Hit%d", 1 + (hit_rng_old ? rand() % 5 : dc_rand_range(0, 4)));
         int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 100.0f, 1000.0f, 1.0f, 0, 1);
         lock = s_tick30 + 30;
         if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d Schmerzlaut %s -> %s\n", idx, name, h >= 0 ? "spielt" : "kein Klang");
@@ -11303,7 +11773,7 @@ static void asb_enemy_turn_step_tick(AsbEnemySpawn *e, GameObject *o)
     e->turn_last = o->rot[1];
     {   /* 0x8c066816: only while |+0x9c| < 0.9 -- standing, starting, stopping */
         const AoaClip *c = (o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
-        int gait = c && (strstr(c->name, "WALK") || strstr(c->name, "_RUN") || strstr(c->name, "STRAFE"));
+        int gait = c && (strstr(c->name, "WALK") || asb_clip_is_run(c->name) || strstr(c->name, "STRAFE"));
         e->turn_walking = e->wiggle_clip[0] ? fabsf(e->wig_walk) >= 0.9f : gait;
     }
     float t = d / 0.1047198f;
@@ -11426,6 +11896,150 @@ void asb_enemy_hero_roll_forward(void)
             was, g_enemy_spawns[0].aim_acc, g_enemy_spawn_count);
 }
 
+/* (1700) THE GAIT MIX, class 0 (FUN_8c066550, FUN_8c0fb6f0).  The speed a
+ * Get_To passes goes to ai+0x314; +0x240 = half of it; the run weight +0xa4
+ * moves 0.3 a tick towards 2 * (+0x240 - 0.5) = speed - 1: patrol 1.15 ->
+ * 0.15, walk 1.0 -> 0, the "run" 1.55 -> only 0.55.  Each clip steps the
+ * common phase ai+0x30 by rate / 120 a second: WALK 90 (0x8c066bdc),
+ * WALK_WEAPON 146 (0x8c066bec), RUN 212.5 (0x8c066fb8) -- not by its fps.
+ * FUN_8c07e924 lerps pose, hip and phase step by the weight w, the root step
+ * by w * mixed step / step of the faster clip.  The port played either clip
+ * alone at its own fps: patrol 70 instead of 120 units/s, run 357 instead of
+ * 258 (310 from the weapon walk).  The bosses (classes 1..6) have other
+ * rates and stay as they are.  HH_ENEMY_GAIT_MIX=0 = alt. */
+static int asb_enemy_gait_mix_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_GAIT_MIX"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static const float k_gait_rate[3] = { 90.0f / 120.0f, 146.0f / 120.0f, 212.5f / 120.0f };
+
+/* which of the three the object plays now, -1 = none */
+static int asb_enemy_gait_base(const AsbEnemySpawn *e, const GameObject *o)
+{
+    if (!asb_enemy_gait_mix_on() || e->behaviour != 0 || !e->gait_tried || !o || !o->anim || o->anim_frozen ||
+        o->anim_reverse || o->anim_once || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return -1;
+    for (int k = 0; k < 3; k++)
+        if (e->gait_clip[k][0] && strcasecmp(o->anim->clips[o->anim_clip].name, e->gait_clip[k]) == 0) return k;
+    return -1;
+}
+/* The other clip of the mix and its weight over the base clip. */
+static const AoaClip *asb_enemy_gait_layer(const AsbEnemySpawn *e, const GameObject *o, int base, float *w, int *k_out)
+{
+    int k = base == 2 ? (e->weapon_ready && e->gait_clip[1][0] ? 1 : 0) : 2;
+    *w = base == 2 ? 1.0f - e->gait_wr : e->gait_wr;
+    *k_out = k;
+    if (*w <= 0.0f || !e->gait_clip[k][0]) return NULL;
+    int ci = asb_enemy_clip_index(o, e->gait_clip[k]);
+    return ci >= 0 && o->anim->clips[ci].frame_count > 1 ? &o->anim->clips[ci] : NULL;
+}
+static float asb_enemy_clip_path_len(const AoaClip *c)
+{
+    float t[3] = { 0, 0, 0 };
+    return root_motion_clip_total(c, t) > 0 ? sqrtf(t[0]*t[0] + t[2]*t[2]) : 0.0f;
+}
+/* units/s of the mix and the cycles/s of the common phase; 0 = not a gait */
+static float asb_enemy_gait_mix(const AsbEnemySpawn *e, const GameObject *o, float *cycles)
+{
+    *cycles = 0.0f;
+    int b = asb_enemy_gait_base(e, o), k = 0;
+    if (b < 0) return 0.0f;
+    const AoaClip *cb = &o->anim->clips[o->anim_clip];
+    float w = 0.0f, step = k_gait_rate[b], v = asb_enemy_clip_path_len(cb) * step;
+    const AoaClip *cl = asb_enemy_gait_layer(e, o, b, &w, &k);
+    if (cl) {
+        float vl = asb_enemy_clip_path_len(cl) * k_gait_rate[k];
+        float wr = b == 2 ? 1.0f - w : w, sr = k_gait_rate[2], sw = b == 2 ? k_gait_rate[k] : step;
+        float vr = b == 2 ? v : vl, vw = b == 2 ? vl : v;
+        step = sw + wr * (sr - sw);
+        v = vw + wr * step / sr * (vr - vw);
+    }
+    *cycles = step;
+    return v;
+}
+static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
+{
+    if (!asb_enemy_gait_mix_on() || e->behaviour != 0 || !o || !o->anim) return;
+    if (!e->gait_tried) {
+        e->gait_tried = 1;
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        static const int k_idx[3] = { 2, 3, 8 };
+        for (int k = 0; k < 3; k++) {
+            const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, k_idx[k]) : NULL;
+            e->gait_clip[k][0] = 0;
+            if (!path || !strstr(path, k < 2 ? "WALK" : "RUN")) continue;
+            snprintf(e->gait_path[k], sizeof e->gait_path[k], "%s", path);
+            const char *b = path;
+            for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+            int n = 0;
+            while (b[n] && b[n] != '.' && n < 47) { e->gait_clip[k][n] = (char)toupper((unsigned char)b[n]); n++; }
+            e->gait_clip[k][n] = 0;
+        }
+    }
+    int b = asb_enemy_gait_base(e, o);
+    float t = 0.0f;
+    if (b == 2) t = 0.55f;
+    else if (b >= 0 && (unsigned)kmyGetFrameCount() - e->gait_patrol_fr <= 2u) t = 0.15f;
+    if (e->gait_wr > t) {                                /* 0x8c0fba9c / 0x8c0fbb3e */
+        float k = 0.3f * ticks; if (k > 1.0f) k = 1.0f;
+        e->gait_wr += b < 0 ? -0.3f * ticks : k * (t - e->gait_wr);
+        if (e->gait_wr < 0.01f) e->gait_wr = 0.0f;
+    } else {
+        e->gait_wr += 0.3f * ticks;
+        if (e->gait_wr > t) e->gait_wr = t;
+    }
+    {   /* (1703) 0x8c0fc046..0x8c0fc0d2, per tick, d = |target yaw - yaw| after
+         * the turn filter: d >= 120 degrees -> no run at all; above 75 degrees
+         * the share is multiplied by (d - 75) / 45 (so it is smallest just
+         * above 75 -- the ROM's own ramp).  HH_ENEMY_TURN_SLOW=0 = old. */
+        static int ts = -1;
+        if (ts < 0) { const char *v = getenv("HH_ENEMY_TURN_SLOW"); ts = !(v && v[0] == '0'); }
+        float a = fabsf(e->yaw_left);
+        if (ts && ticks > 0.0f) {
+            if (a >= 2.0943952f) e->gait_wr = 0.0f;
+            else if (a >= 1.3089969f) {
+                float f = (a - 1.3089969f) / 0.7853982f;
+                if (f < 1.0f) e->gait_wr *= powf(f, ticks);
+            }
+        }
+        if (getenv("HH_GAIT_TURN_TRACE") && a >= 1.3089969f && e->walking)
+            fprintf(stderr, "[gang] Bild %u Gegner %d: Restdrehung %.0f Grad, Laufanteil %.2f (Ziel %.2f)\n",
+                    (unsigned)kmyGetFrameCount(), (int)(e - g_enemy_spawns), a * 57.29578f, e->gait_wr, t);
+    }
+    o->anim_rate = 0.0f;
+    if (b < 0) return;
+    for (int k = 0; k < 3; k++)                          /* obj_play_anim drops appended clips */
+        if (e->gait_clip[k][0] && asb_enemy_clip_index(o, e->gait_clip[k]) < 0) obj_append_anim_clip(o, e->gait_path[k]);
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    float cyc = 0.0f;
+    asb_enemy_gait_mix(e, o, &cyc);
+    if (cyc > 0.0f && c->fps > 0) o->anim_rate = cyc * (float)c->frame_count / (float)c->fps;
+}
+static float asb_enemy_gait_phase(const GameObject *o)
+{
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    float p = c->frame_count > 1 && c->fps > 0 ? o->anim_time * (float)c->fps / (float)c->frame_count : 0.0f;
+    return p - floorf(p);
+}
+/* object.c: the hip height of the mixed pose */
+float asb_enemy_gait_hip(const GameObject *o, float h)
+{
+    if (!o || o->anim_rate <= 0.0f) return h;            /* only a gait carries a rate */
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; mgr && i < g_enemy_spawn_count; i++) {
+        const AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->object < 0 || objman_get(mgr, e->object) != o) continue;
+        int b = asb_enemy_gait_base(e, o), k; float w;
+        const AoaClip *c = b >= 0 ? asb_enemy_gait_layer(e, o, b, &w, &k) : NULL;
+        if (!c || !c->height_track) return h;
+        int f = (int)(asb_enemy_gait_phase(o) * (float)c->frame_count);
+        if (f >= c->frame_count) f = c->frame_count - 1;
+        return h + w * (c->height_track[f] - h);
+    }
+    return h;
+}
+
 static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 {
     if (!asb_enemy_wiggle_on() || !o || !o->anim) return;
@@ -11452,8 +12066,8 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
         if (asb_enemy_clip_index(o, e->wiggle_clip) < 0) { e->wiggle_clip[0] = 0; return; }
     }
     const AoaClip *c = (o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
-    int gait = c && (strstr(c->name, "WALK") || strstr(c->name, "_RUN")) && !o->anim_frozen;
-    int run  = gait && strstr(c->name, "_RUN") != NULL;
+    int gait = c && (strstr(c->name, "WALK") || asb_clip_is_run(c->name)) && !o->anim_frozen;
+    int run  = gait && asb_clip_is_run(c->name);
     if (gait && c->frame_count > 1 && c->fps > 0) {      /* ai+0x30, then +0.25 */
         float n = (float)c->frame_count;
         float p = fmodf(o->anim_time * (float)c->fps, n) / n;
@@ -11464,6 +12078,7 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
     /* +0xa4, then +0x9c */
     e->wig_run += (run ? 0.3f : -0.3f) * ticks;
     e->wig_run = e->wig_run < 0.0f ? 0.0f : e->wig_run > 1.0f ? 1.0f : e->wig_run;
+    if (asb_enemy_gait_mix_on() && e->behaviour == 0) e->wig_run = e->gait_wr;   /* (1700) the same +0xa4 */
     float t = gait ? 1.0f : 0.0f;
     if (e->wig_run > 0.0f) e->wig_walk = 1.0f;
     else if (e->wig_walk > t) {
@@ -11480,13 +12095,23 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
 {
     (void)i;
-    float ticks = projectile_last_dt() * 30.0f;
+    float ticks = projectile_last_dt() * asb_tick_hz();
+    if (e->gw_charge > 0.0f) {                           /* (1722) FUN_8c06b388, frame 26 */
+        float S[3], F[3];
+        int ok = asb_enemy_muzzle(e, o, S, F);
+        if (e->dead || !e->last_shot_valid) e->gw_charge = 0.0f;   /* FUN_8c0fdcfc cleared +0xd0/+0xd4 */
+        else {
+            if (ok) gw_cannon_charge_at(S);
+            e->gw_charge -= ticks;
+            if (e->gw_charge <= 0.0f) { e->gw_charge = 0.0f; if (ok) gw_cannon_fire(e->object, S, F); }
+        }
+    }
     if (e->fire_frame >= 0.0f) {
         e->fire_frame += ticks;
         if (e->fire_frame >= (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5)) e->fire_frame = -1.0f;
     }
     /* FIRE_FOREVER raises it in asb_enemy_fire_forever_step (once a tick) */
-    if (e->aim_layered && !e->fire_forever && e->fire_frame >= 0.0f && e->sees_player) {
+    if (e->aim_layered && !e->fire_forever && ((e->fire_frame >= 0.0f && e->sees_player) || e->aim_req)) {   /* (1712) */
         e->aim_up += 0.2f * ticks;                       /* 0x8c06851e: +0x324 holds it up */
         if (e->aim_up > 1.0f) e->aim_up = 1.0f;
     }
@@ -11494,6 +12119,25 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
         float fy = o->pos[1] + 120.0f;
         float ty = pl->pos[1] + (asb_enemy_weapon(e) == 2 ? 0.0f : 120.0f);
         float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+        /* (1712) +0x264, dispatched by class in 0x8c0fde0e:
+         *   class 0 (FUN_8c068be8): from ai+0x34 (the hip) + 60 to the hero's
+         *     record, his hip + 40;
+         *   classes 1..4, 6 (FUN_8c06bc62 / 06e502 / 062fce): from the MUZZLE
+         *     to the GROUND under him (FUN_8c077d9c);
+         *   class 5 (FUN_8c061256) likewise, with the Spas to his hip.
+         * (1102) had only read class 5 and took it for everybody. */
+        float mS[3], mF[3];
+        static int hold = -1;
+        if (hold < 0) { const char *v = getenv("HH_ENEMY_PITCH_OLD"); hold = (v && v[0] == '1'); }
+        if (hold) { /* alt */ }
+        else if (e->behaviour == 0) {
+            fy = hero_target_base_y(o, 1) + 60.0f;
+            ty = pl->pos[1] + hero_hip_height() + 40.0f;
+        } else if (asb_enemy_muzzle(e, o, mS, mF)) {
+            fy = mS[1];
+            ty = pl->pos[1] + (e->behaviour == 5 && asb_enemy_weapon_raw(e) == 2 ? hero_hip_height() : 0.0f);
+            dx = pl->pos[0] - mS[0]; dz = pl->pos[2] - mS[2];
+        }
         float el = atan2f(ty - fy, sqrtf(dx*dx + dz*dz));
         float h = el / 0.6108652f;                        /* 1.637022 = 1/35 deg */
         e->aim_height = h > 1.0f ? 1.0f : h < -1.0f ? -1.0f : h;
@@ -11503,7 +12147,9 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
             if (e->aim_clip[k][0] && asb_enemy_clip_index(o, e->aim_clip[k]) < 0) { e->aim_layered = 0; break; }
     }
     if (e->fire_delay > 0.0f) { e->fire_delay -= ticks; if (e->fire_delay < 0.0f) e->fire_delay = 0.0f; }   /* (1525) FUN_8c058dcc */
+    asb_enemy_gait_tick(e, o, ticks);                    /* (1700) */
     asb_enemy_wiggle_tick(e, o, ticks);                  /* (1119) */
+    e->idle_age += asb_ai_ticks();                       /* (1700) 0x8c058ee8 */
     if (asb_enemy_aim_acc_on()) asb_enemy_acc_tick((int)(e - g_enemy_spawns), e, ticks);   /* (1399) */
     asb_enemy_flinch_tick(e, o);                         /* (1122) */
     asb_enemy_overlay_tick(e, o);                        /* (1123) */
@@ -11525,7 +12171,7 @@ static void asb_enemy_clip_root(int i, AsbEnemySpawn *e, GameObject *o)
     if (on < 0) { const char *v = getenv("HH_ENEMY_CLIP_ROOT"); on = !(v && v[0] == '0'); }
     if (!on || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { root_motion_reset(&e->clip_rm); return; }
     const char *n = o->anim->clips[o->anim_clip].name;
-    if (strstr(n, "WALK") || strstr(n, "_RUN") || strstr(n, "STRAFE")) {
+    if (strstr(n, "WALK") || asb_clip_is_run(n) || strstr(n, "STRAFE")) {
         const AoaClip *c = &o->anim->clips[o->anim_clip];
         int f = (int)(o->anim_time * (float)c->fps);
         e->clip_rm.clip = o->anim_clip;
@@ -11600,13 +12246,48 @@ static int asb_enemy_focus_on_env(void)
 }
 static void asb_enemy_blend_clip(GameObject *o, const char *path);
 static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking);
+/* (1707) THE FOCUS IS A STATE, NOT A CONDITION.  FUN_8c05d370(enemy, mode,
+ * point) stores gegner+0x44/+0x54 and FUN_8c058a68 turns ai+0x318 to it
+ * every tick, seen or not.  Goal handlers set it on the way in: 2 on the
+ * HERO's own position 0x8c14b0d0 (Normal Attack 0x8c064390 and Action Point
+ * 0x8c06393e, both before any range or sight test), 11 likewise
+ * (0x8c064f38); 1, 3, 4, 5, 14, 17, 19, 20 and 42 clear it; the rest leave it
+ * alone (12 dodges sideways to the hero).  The port turned an enemy only
+ * while the line was clear: at his own graph node without one he stood with
+ * his back to Jack until he was shot.  HH_FOCUS_STATE=0 = alt. */
+static int asb_enemy_focus_hero_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_FOCUS_STATE"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static void asb_enemy_focus_goal(AsbEnemySpawn *e)
+{
+    switch (e->dir.goal) {
+    case 2:                                              /* the silent run to cover clears it (0x8c063bfa) */
+        e->focus_hero = !(e->tactic == 1 && e->run && !e->ap_firing_run);
+        break;
+    case 11: e->focus_hero = 1; break;
+    case 1: case 3: case 4: case 5: case 14: case 17: case 19: case 20: case 42:
+        e->focus_hero = 0; break;
+    default: break;
+    }
+}
 static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObject *pl)
 {
     float mx = o->pos[0] - e->focus_prev[0], mz = o->pos[2] - e->focus_prev[1];
     e->focus_prev[0] = o->pos[0]; e->focus_prev[1] = o->pos[2];
     int was = e->focus_on;
-    e->focus_on = asb_enemy_focus_on_env() && pl && e->sees_player && (e->fire_forever || e->ap_firing_run) &&
+    /* (1566) also Greywolf_KillHero's strafe (FUN_8c0fe930 hands the mixer a
+     * facing != path direction); HH_GW_STRAFE_GAIT=0 = alt */
+    static int sg = -1;
+    if (sg < 0) { const char *v = getenv("HH_GW_STRAFE_GAIT"); sg = !(v && v[0] == '0'); }
+    int strafing = sg && e->gw_strafe; e->gw_strafe = 0;
+    int fh = e->focus_hero && asb_enemy_focus_hero_on() && pl && !e->lying && !e->align_on;
+    e->focus_on = asb_enemy_focus_on_env() && pl && (strafing || fh || (e->sees_player && (e->fire_forever || e->ap_firing_run))) &&
                   e->walking > 0 && !e->reacting;
+    if (fh && !e->focus_on)                              /* (1707) standing: the focus tick turns him all the same */
+        o->rot[1] = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]);
     if (!e->focus_on) {
         if (was && e->focus_clip) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); }
         e->focus_clip = 0;
@@ -11657,7 +12338,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
     float jx = o->pos[0] - e->yaw_pos[0], jz = o->pos[2] - e->yaw_pos[1];
     e->yaw_pos[0] = o->pos[0]; e->yaw_pos[1] = o->pos[2];
     if (!on || !e->yaw_init || jx*jx + jz*jz > 150.0f * 150.0f || dt <= 0.0f) {
-        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1;
+        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1; e->yaw_left = 0.0f;
         return;
     }
     float sc = 0.07f, deg = 8.0f;                       /* walk, record+0x38/0x3c */
@@ -11671,13 +12352,14 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
         sc  = g_asb_enemy_profiles[e->profile].ppf.pair[set][0];
         deg = g_asb_enemy_profiles[e->profile].ppf.pair[set][1];
     }
-    float T = dt * 30.0f;                               /* logic ticks this frame */
+    float T = dt * asb_tick_hz();                               /* logic ticks this frame */
     float k = sc * T; if (k < 0.0f) k = 0.0f; if (k > 1.0f) k = 1.0f;
     float rate = deg * T * 0.01745329f;
     float d = asb_wrap_pi(tgt - e->yaw_mid);
     if (fabsf(d) > rate) e->yaw_mid = asb_wrap_pi(e->yaw_mid + (d > 0.0f ? rate : -rate));
     else e->yaw_mid = tgt;
     e->yaw_cur = asb_wrap_pi(e->yaw_cur + asb_wrap_pi(e->yaw_mid - e->yaw_cur) * k);
+    e->yaw_left = asb_wrap_pi(tgt - e->yaw_cur);
     o->rot[1] = e->yaw_cur;
 }
 
@@ -11714,6 +12396,16 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         AsbEnemySpawn *e = &g_enemy_spawns[i];
         if (e->object < 0 || objman_get(mgr, e->object) != obj) continue;
+        {   /* (1700) walk and run mixed, every slot */
+            int b = asb_enemy_gait_base(e, obj), k; float w, qs[4];
+            const AoaClip *c = b >= 0 ? asb_enemy_gait_layer(e, obj, b, &w, &k) : NULL;
+            if (c && c->fps > 0 &&
+                pose_clip_time(obj, slot, e->gait_clip[k], asb_enemy_gait_phase(obj) * (float)(c->frame_count - 1) / (float)c->fps, qs)) {
+                float base[4] = { *qx, *qy, *qz, *qw }, out[4];
+                pose_slerp(out, base, qs, w);
+                *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            }
+        }
         {   /* (1126) the turning step on the gait pose, every slot */
             float tq[4], tw = 0.0f;
             if (asb_enemy_turn_step_on() && asb_enemy_turn_pose(obj, slot, e, laser_detect_level(i), tq, &tw)) {
@@ -11721,6 +12413,15 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
                 pose_slerp(out, base, tq, tw);
                 *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
             }
+        }
+        if (e->behaviour == 5 && e->ad_b > 0.0f && e->ad_clip[0][0]) {   /* (1724) FUN_8c05faf8, slots 0..0x21 */
+            float base[4] = { *qx, *qy, *qz, *qw }, L[4], low[4], buf[4], out[4];
+            if (slot > 0x21 || !pose_clip_frame(obj, slot, e->ad_clip[0], e->ad_frame, L)) return;
+            if (e->ad_low > 0.0f && pose_clip_frame(obj, slot, e->ad_clip[1], e->ad_frame, low)) pose_slerp(L, L, low, e->ad_low);
+            pose_slerp(buf, base, L, e->ad_w);
+            pose_split_upper(slot, base, buf, 1.0f, e->ad_b, e->split_cache, out);
+            *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+            return;
         }
         if (slot > 14) return;
         if (asb_enemy_wiggle_on() && e->wiggle_clip[0]) {   /* (1119) the weapon layer stack */
@@ -11784,6 +12485,33 @@ static int asb_enemy_aim_curve_on(void)
     if (on < 0) { const char *v = getenv("HH_ENEMY_AIM_CURVE"); on = !(v && v[0] == '0'); }
     return on;
 }
+/* (1712) the weapon matrix ai+0x1c8: the muzzle emitter of the weapon in
+ * hand, S = its place, F = row 1, the barrel.  0 = the model has none or was
+ * not posed yet (PORT: more than 350 from the feet). */
+static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S[3], float F[3])
+{
+    static const char *const nm[4] = { NULL, "Wp_Gun_P", "Wp_Spas_P", "Wp_Mp5_P" };
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_MUZZLE_OLD"); old = (v && v[0] == '1'); }
+    int w = asb_enemy_weapon_raw(e);
+    float M[12];
+    /* (1753) FUN_8c065d74 (+0x18c): the Gun's emitter is "Particle System01",
+     * and only without one "Wp_Gun_P" -- the dock workers, bikers and the
+     * like carry only the first.  Greywolf has no second choice (1722). */
+    static int ps = -1;
+    if (ps < 0) { const char *v = getenv("HH_GUN_EMITTER_OLD"); ps = !(v && v[0] == '1'); }
+    if (old || !o || !o->aob_model || w < 1 || w > 3) return 0;
+    if (e->behaviour == 5 && ad2_on()) { if (!aob_emitter_world(o->aob_model, "Adam_Particle", M)) return 0; }   /* (1724) */
+    else if (w == 1 && (ps || asb_enemy_is_gw(e)) && aob_emitter_world(o->aob_model, "Particle System01", M)) ;
+    else if (asb_enemy_is_gw(e) || !aob_emitter_world(o->aob_model, nm[w], M)) return 0;
+    S[0] = M[3]; S[1] = M[7]; S[2] = M[11];
+    float x = S[0] - o->pos[0], y = S[1] - o->pos[1], z = S[2] - o->pos[2];
+    float l = sqrtf(M[4]*M[4] + M[5]*M[5] + M[6]*M[6]);
+    if (x*x + y*y + z*z > 350.0f * 350.0f || l < 1e-4f) return 0;
+    F[0] = M[4] / l; F[1] = M[5] / l; F[2] = M[6] / l;
+    return 1;
+}
+
 static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread)
 {
     /* (1097) FUN_8c0fb6f0 0x8c0fbf10: no shot before the detection level
@@ -11820,8 +12548,40 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
             fprintf(stderr, "[asb] enemy %d Feuerclip %s: %d Bilder bei %d fps\n", i, clip,
                     o->anim->clips[o->anim_clip].frame_count, o->anim->clips[o->anim_clip].fps); } }
 
+    if (asb_enemy_is_gw(e)) {                              /* (1722) frame 0: charge, the bolt 26 ticks later */
+        float cS[3], cF[3];
+        if (!asb_enemy_muzzle(e, o, cS, cF)) { cS[0] = o->pos[0]; cS[1] = o->pos[1] + 120.0f; cS[2] = o->pos[2]; }
+        gw_cannon_charge(e->object, cS);
+        static const float rgb[3] = { 0.2f, 0.0f, 1.0f };   /* (1751) 0x8c06b406: row 0x8c14b39c, 26 up, 1 hold, 3 down */
+        muzzle_light(e->object, cS, rgb, 1.0f, GW_CANNON_CHARGE_TICKS, 1, 3);
+        e->gw_charge = (float)GW_CANNON_CHARGE_TICKS;
+        return;
+    }
+
     float muzzle[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
     float dir[3]    = { at[0] - muzzle[0], at[1] - muzzle[1], at[2] - muzzle[2] };
+    /* (1712) 0x8c067d00..0x8c067e34: from the muzzle; the target only when it
+     * lies within 5 degrees of the barrel (0x8c067e20), else straight along
+     * the barrel, 5000 far (0x8c067e24).  PORT: only shots at the hero -- a
+     * script's aim point stays a direct line. */
+    float mS[3], mF[3];
+    if (strcmp(what, "the player") == 0 && asb_enemy_muzzle(e, o, mS, mF)) {
+        float ty = at[1];                                  /* the hero's record: his matrix (hip) + 40 */
+        ObjectManager *mg = objman_get_global();
+        const GameObject *pl = mg ? objman_get(mg, g_asb_player_slot) : NULL;
+        if (pl) ty = pl->pos[1] + hero_hip_height() + 40.0f;
+        float D[3] = { at[0] - mS[0], ty - mS[1], at[2] - mS[2] };
+        float dl = sqrtf(D[0]*D[0] + D[1]*D[1] + D[2]*D[2]);
+        float c = dl > 1e-3f ? (D[0]*mF[0] + D[1]*mF[1] + D[2]*mF[2]) / dl : 1.0f;
+        c = c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c;
+        int aimed = acosf(c) < 0.08726646f;
+        memcpy(muzzle, mS, sizeof muzzle);
+        for (int k = 0; k < 3; k++) dir[k] = aimed ? D[k] : mF[k] * 5000.0f;
+        if (getenv("HH_ENEMY_SHOT_TRACE"))
+            fprintf(stderr, "[asb] Gegner %d Schuss Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
+                    i, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
+                    mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl);
+    }
     float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     int ps;
     /* (1079) The Spas fires TEN pellets (0x8c067f0c..0x8c067f6a: FUN_8c0d80c8
@@ -11909,6 +12669,13 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
                                spread, e->object);
     pos_audio_emitter_start(asb_enemy_weapon_sound(e), muzzle[0], muzzle[1], muzzle[2],
                             200.0f, 4000.0f, 1.0f, 0, 1);
+    {   /* (1751) 0x8c067fd0..0x8c06803a: the spot on floor and walls, the
+         * flash light; colour, peak, ticks = row +0x2c, +0x38, +0x3c, the same
+         * in all three rows */
+        static const float rgb[3] = { 1.0f, 0.847f, 0.0f };
+        glow_muzzle(muzzle, 1.0f, 5);
+        muzzle_light(e->object, muzzle, rgb, 1.0f, 0, 0, 5);
+    }
     asb_enemy_weapon_flame(e, o, 1);                       /* (1076) 0x8c0680c4 */
     {   /* (1077) the shot starts the weapon's shell emitter: FUN_8c06801a..
          * 0x8c0680b0 runs FUN_8c0cace2 over aiobj+0x1b8[1 .. +0x1b4-1], and
@@ -11999,8 +12766,10 @@ static void asb_player_death_tick(GameObject *pl)
  * ENEMY_WALK_SPEED-based speeds (the profile's percent included); the step
  * scales them by clip tempo / ENEMY_WALK_SPEED.  0 = no usable gait clip.
  * HH_ENEMY_GAIT_SPEED=0 = alt. */
-static float asb_enemy_gait_speed(const GameObject *o)
+static float asb_enemy_gait_speed(const AsbEnemySpawn *e, const GameObject *o)
 {
+    float cyc, vm = asb_enemy_gait_mix(e, o, &cyc);        /* (1700) */
+    if (cyc > 0.0f) return vm > 10.0f ? vm : 0.0f;
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_ENEMY_GAIT_SPEED"); on = !(v && v[0] == '0'); }
     if (!on || !o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return 0.0f;
@@ -12041,7 +12810,7 @@ static int asb_enemy_investigate_tick(AsbEnemySpawn *e, GameObject *o, float dt)
         e->patrol_idx = -2;             /* re-anchor the patrol at the nearest point */
         return 0;
     }
-    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait : ENEMY_WALK_SPEED) * dt;
     if (step > d) step = d;
     {   float ux, uz; asb_enemy_move_dir(e, d, ENEMY_INVESTIGATE_DIST, dx, dz, &ux, &uz);   /* (1116) */
@@ -12078,8 +12847,9 @@ static void asb_enemy_blend_clip(GameObject *o, const char *path)
     for (int c = 0; c < o->anim->clip_count; c++)
         if (strcasecmp(o->anim->clips[c].name, want) == 0) { idx = c; break; }
     if (idx < 0) {
-        if (o->anim->clip_count >= 12 || aoa_append_clip_from_path(o->anim, path) != 0) { obj_play_anim(o, path, 0); return; }
-        idx = o->anim->clip_count - 1;
+        int before = o->anim->clip_count;
+        if (before >= 12 || aoa_append_clip_from_path(o->anim, path) != 0) { obj_play_anim(o, path, 0); return; }
+        idx = before;                        /* (1741) not the last: that is the other video mode's take */
     }
     if (idx == o->anim_clip) return;
     obj_blend_to_clip(o, idx);
@@ -12095,10 +12865,564 @@ static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking)
     /* (664) walking 1 = walk, 2 = run (FindHero and the combat goals);
      * with the weapon readied the _WEAPON variants (NORMAL_WALK_WEAPON). */
     if (walking == 2 && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_RUN");
+    /* (1722) the bosses' clips carry no prefix: Greywolf STAND WALK GREY_RUN,
+     * Ramirez STAND WALK RUN -- "_WALK" found nothing and they slid along
+     * in STAND.  HH_BOSS_GAIT_OLD=1 = alt. */
+    static int bare_old = -1;
+    if (bare_old < 0) { const char *v = getenv("HH_BOSS_GAIT_OLD"); bare_old = (v && v[0] == '1'); }
+    if (walking == 2 && !clip && model && !bare_old) clip = objtype_find_clip_t(e->res_handle, model, "RUN");
     if (walking && !clip && model && e->weapon_ready) clip = objtype_find_clip_like_t(e->res_handle, model, "WALK_WEAPON");
     if (walking && !clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_WALK");
+    if (walking && !clip && model && !bare_old) clip = objtype_find_clip_t(e->res_handle, model, "WALK");
     if (!walking) clip = e->idle_clip[0] ? e->idle_clip : NULL;
     if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }     /* (1115) */
+}
+
+static int asb_gw_ap_on(void)   /* (1557) HH_GW_AP_OLD=1 = alt */
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_GW_AP_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
+
+static int asb_wander_on(void)   /* (1548) HH_WANDER_OLD=1 = alt */
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_WANDER_OLD"); on = !(v && v[0] == '1'); }
+    return on;
+}
+
+
+/* (1678) Die Gladiator-Ziele 38..41 (Klasse 3, Profil GLADIATOR.PPF:
+ * PrimBehavior 38 immer, Charge 39 bei < 300 (Band 0x100, 150 Bilder),
+ * Attack 40 bei < 110 aus Ziel 39, Stumble 41 auf 0x400).
+ *   38 FUN_8c01be48 / 39 FUN_8c01be5e -> FUN_8c01bce0(e, 1,0 / 1,5): freie
+ *      Sicht (FUN_8c046e96, Maske 0x400) -> Get_To gerade, sonst mit A*
+ *      (FUN_8c0e02b0), Ziel Jack (0x8c2e1a64), Toleranz 100.  Tempo 1,0 =
+ *      WALK (Clip 1), 1,5 = RUN (Clip 2).
+ *   40 FUN_8c01be7c: Synchronize + Typ 57 (FUN_8c0e25ec -> FUN_8c0df444):
+ *      Ueberlagerung ATTACK_LOW (6) wenn Jack geduckt ist, sonst 3..5
+ *      zufaellig, Ein-/Ausblenden 2; Rueckruf 0x8c01ba04 im Bild
+ *      0x8c151e00[clip-3] = 12/13/12/12: ohne 0x800 (ShowOff) und mit
+ *      |Winkel zu Jack| < 1,309 (75 Grad) -> FUN_8c10e8b6(Art 3, 16,67) in
+ *      seiner Blickrichtung, danach SHOWOFF 11..13; sonst nur fertig.
+ *   41 FUN_8c01beac: 500/1000 HP (aquadome_fight_stumble), dann
+ *      STUMBLE_FORWARDS (9) / _BACKWARDS (10).
+ * Der Port fand fuer den Gladiator weder Lauf- noch Angriffsclips (er sucht
+ * "_WALK"/"_RUN" und die Hiebkennung 36).  HH_GLAD_GOALS=0 = alt (steht). */
+static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float tgt[3],
+                                  float tol, float speed, int follow_height, float dt);
+static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[3], float tol, float speed, float dt);
+static void asb_enemy_face_point(GameObject *o, const float at[3]);
+static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index);
+static int asb_glad_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_GLAD_GOALS"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static float asb_glad_clip_speed(AsbEnemySpawn *e, GameObject *o, int idx, float fallback)
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, idx) : NULL;
+    if (!path || !o->anim) return fallback;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    char nm[48]; int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { nm[n] = (char)toupper((unsigned char)b[n]); n++; }
+    nm[n] = 0;
+    if (asb_enemy_clip_index(o, nm) < 0) obj_append_anim_clip(o, path);
+    int ci = asb_enemy_clip_index(o, nm);
+    if (ci < 0) return fallback;
+    const AoaClip *c = &o->anim->clips[ci];
+    float t[3];
+    if (c->frame_count <= 0 || c->fps <= 0 || !root_motion_clip_total(c, t)) return fallback;
+    float d = sqrtf(t[0]*t[0] + t[2]*t[2]);
+    float v = d * (float)c->fps / (float)c->frame_count;
+    return v > 10.0f ? v : fallback;
+}
+static void asb_glad_gait(AsbEnemySpawn *e, GameObject *o, int g)
+{
+    if (e->gl_gait == g || e->reacting) return;
+    e->gl_gait = g;
+    e->walking = g;
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *clip = model ? objtype_find_clip_index_t(e->res_handle, model, g > 0 ? g : 0) : NULL;
+    if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }
+}
+static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
+{
+    if (!asb_glad_on() || goal < 38 || goal > 41 || !o) return 0;
+    static int tr = -1;
+    if (tr < 0) tr = getenv("HH_GLAD_TRACE") ? 1 : 0;
+    /* Zielbeginn: frames bleibt bei 60 Bildern/s zwei Bilder lang 0 (es zaehlt
+     * Logiktakte) -- nur einmal zuruecksetzen, sonst startet der Hieb doppelt */
+    if (e->dir.frames == 0) { if (!e->gl_fresh) { e->gl_state = 0; e->gl_ticks = 0; e->gl_fresh = 1; } }
+    else e->gl_fresh = 0;
+    if (goal == 38 || goal == 39) {
+        if (!pl) { asb_glad_gait(e, o, 0); return 1; }
+        static float vw = -1.0f, vr = -1.0f;
+        if (vw < 0.0f) { vw = asb_glad_clip_speed(e, o, 1, ENEMY_WALK_SPEED); vr = asb_glad_clip_speed(e, o, 2, ENEMY_WALK_SPEED * 1.5f);
+                         fprintf(stderr, "[glad] Tempo aus den Wurzelspuren: WALK %.0f, RUN %.0f /s\n", vw, vr); }
+        int run = (goal == 39);
+        float speed = run ? vr : vw;
+        float eye[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };   /* +0x5c, y - 50 bei y-unten */
+        float hp_[3] = { pl->pos[0], pl->pos[1] + (hero_crouch_active() ? 30.0f : 60.0f), pl->pos[2] };
+        int clear = asb_shot_line_clear(eye, hp_);
+        int r;
+        if (clear) r = asb_enemy_step_towards(e, o, pl->pos, 100.0f, speed, 1, dt);
+        else       r = asb_enemy_walk_nav(e, o, pl->pos, 100.0f, speed, dt);
+        float dx = o->pos[0] - pl->pos[0], dz = o->pos[2] - pl->pos[2];
+        int near_ = dx*dx + dz*dz <= 100.0f * 100.0f;
+        if (near_) { asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); }
+        else asb_glad_gait(e, o, run ? 2 : 1);
+        if (tr && (e->gl_ticks += asb_ai_ticks()) >= 30) {
+            e->gl_ticks = 0;
+            fprintf(stderr, "[glad] Ziel %d: %s zu Jack, Abstand %.0f, %s\n", goal, run ? "rennt" : "geht",
+                    sqrtf(dx*dx + dz*dz), clear ? "gerade" : "Wegnetz");
+        }
+        (void)r;
+        return 1;
+    }
+    if (goal == 40) {
+        if (e->gl_state == 0) {
+            int clip = (pl && hero_crouch_active()) ? 6 : 3 + (rand() % 3);   /* FUN_8c0b6cc4(3, 5) */
+            static const int hitf[4] = { 12, 13, 12, 12 };                 /* 0x8c151e00 */
+            asb_glad_gait(e, o, 0);
+            if (pl) asb_enemy_face_point(o, pl->pos);
+            e->ov_w = 0.0f;
+            int n = asb_enemy_overlay_start(e, o, clip, 2, 2);
+            if (n <= 0) { enemy_directive_goal_completed(&e->dir); e->gl_state = 3; return 1; }
+            e->gl_hitf = hitf[clip - 3];
+            e->gl_state = 1;
+            if (tr) fprintf(stderr, "[glad] Ziel 40: Hieb %s (%d Bilder, Treffer in Bild %d)\n", e->ov_clip, n, e->gl_hitf);
+        } else if (e->gl_state == 1) {
+            if (e->ov_frame >= e->gl_hitf || !e->ov_on) {
+                e->gl_state = 2;
+                int hit = 0;
+                /* (1691) FUN_8c0df444 0x8c0df4ac..0x8c0df4e0 im Schlagbild:
+                 * AQSWIPE1/2 (FUN_8c0b6cc4(7, 8)) am Gladiator, AQGLMOAN ohne Ort */
+                aquadome_snd_at(dc_rand_range(7, 8), o->pos);
+                aquadome_snd(2);
+                if (pl && !(e->dir.cond & 0x800u)) {
+                    float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
+                    float want = obj_yaw_for_direction(dx, dz);
+                    if (fabsf(asb_wrap_pi(want - o->rot[1])) < 1.308997f) {
+                        float fx, fz; obj_forward_from_yaw(o->rot[1], &fx, &fz);
+                        float from[3] = { pl->pos[0] - fx * 100.0f, pl->pos[1], pl->pos[2] - fz * 100.0f };
+                        hero_hit_damage(pl, from, 16.67f, 3);
+                        hit = 1;
+                        aquadome_snd_glad_hits_hero();   /* (1691) 0x8c01ba04 */
+                    }
+                }
+                if (tr) fprintf(stderr, "[glad] Ziel 40: Hieb %s\n", hit ? "TRIFFT" : "daneben");
+                if (hit) { asb_enemy_play_index(e, o, 11 + rand() % 3); }   /* SHOWOFF1..3 */
+                e->gl_ticks = 0;
+            }
+        } else if (e->gl_state == 2) {
+            e->gl_ticks += asb_ai_ticks();
+            if (!e->ov_on && (!e->reacting || e->gl_ticks > 200)) {
+                e->gl_state = 3;
+                enemy_directive_goal_completed(&e->dir);
+            }
+        }
+        return 1;
+    }
+    /* goal 41 */
+    if (e->gl_state == 0) {
+        asb_glad_gait(e, o, 0);
+        float fx, fz; obj_forward_from_yaw(o->rot[1], &fx, &fz);
+        int side = aquadome_fight_stumble(o->pos, fx, fz);
+        int t = asb_enemy_play_index(e, o, side ? side : 9);
+        e->gl_ticks = t > 0 ? t : 30;
+        e->gl_state = 1;
+    } else if (e->gl_state == 1) {
+        e->gl_ticks -= asb_ai_ticks();
+        if (e->gl_ticks <= 0) { e->gl_state = 2; enemy_directive_goal_completed(&e->dir); }
+    }
+    return 1;
+}
+
+/* (1724) ADAM2, class 5.  He never walks: the goals hold him at
+ * (-15723, 220) (subgoal 0x46, 3 a tick).
+ *   49 FaceHero            FUN_8c01a6a0  placed there, yaw ai+0x318 to Jack
+ *   50 FireCannon          FUN_8c01a744  subgoal 0x3d with tracking
+ *   51 FireLaser           FUN_8c01a878  subgoal 0x3e
+ *   52 RandomTurn          FUN_8c01a908  Quick_Turn to a random direction
+ *   53 FireCannonNoTrack   FUN_8c01a7e4  subgoal 0x3d without
+ *   54 FireWeapon_Random   FUN_8c01aa2c  rand(0..100) < 75 laser, else cannon
+ * Subgoals 0x3d / 0x3e (FUN_8c0df6a0, FUN_8c0dfa24): ai+0x320 raises the
+ * gun -- ai+0xb0 springs up by 0.4 (full above 0.99), ai+0xbc by 0.2 a tick
+ * once +0xb0 > 0.9 (0x8c060eb6) -- then the overlay clip runs one frame a
+ * tick (clips 2/3 or 4/5, MID mixed with LOW by 1.637 * the angle down to
+ * Jack, FUN_8c05faf8) and FUN_8c060018 fires by its frame number; after it
+ * both weights fall again and the subgoal is done.  Tracking: the yaw
+ * follows Jack while the frame is below 42.  The laser picks at frame 57 the
+ * side Jack is on and sweeps 0.033 rad a tick from frame 61 on.
+ * HH_ADAM_GOALS=0 = alt (the names existed, nothing behind them). */
+static int asb_adam2_clip(AsbEnemySpawn *e, GameObject *o, int index, char out[48])
+{
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, index) : NULL;
+    out[0] = 0;
+    if (!path) return 0;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { out[n] = (char)toupper((unsigned char)b[n]); n++; }
+    out[n] = 0;
+    if (asb_enemy_clip_index(o, out) < 0) obj_append_anim_clip(o, path);
+    int ci = asb_enemy_clip_index(o, out);
+    if (ci < 0) { out[0] = 0; return 0; }
+    return o->anim->clips[ci].frame_count;
+}
+
+/* (1726) first tick of a boss goal?  dir.frames == 0 alone is not enough: a
+ * goal that ends in its very first tick is followed by the next one at
+ * frames == 0 again, and that one kept the old ad_state -- Adam1 stood in
+ * "Attack" for good. */
+static int asb_boss_goal_begins(AsbEnemySpawn *e, int goal)
+{
+    int first = 0;
+    if (e->dir.frames == 0) { first = !e->ad_fresh || e->ad_goal != goal + 1; e->ad_fresh = 1; }
+    else e->ad_fresh = 0;
+    if (first) e->ad_state = 0;
+    e->ad_goal = goal + 1;
+    return first;
+}
+static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal)
+{
+    if (e->behaviour != 5 || !ad2_on() || !o) return 0;
+    if (goal != 45 && (goal < 49 || goal > 54)) {
+        if (e->ad_state) { ad2_stop(e->object); e->ad_state = 0; e->ad_b = e->ad_w = 0.0f; }
+        return 0;
+    }
+    if (goal == 45) return 1;
+    if (asb_boss_goal_begins(e, goal)) e->ad_yaw = o->rot[1];
+    const float hx = -15723.0f, hz = 220.0f;
+    float to_hero = pl ? obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]) : o->rot[1];
+    if (goal == 49) {
+        o->pos[0] = hx; o->pos[2] = hz;
+        o->rot[1] = e->ad_yaw = to_hero;
+        return 1;
+    }
+    float dx = hx - o->pos[0], dz = hz - o->pos[2], d2 = dx*dx + dz*dz;
+    int ticks = asb_ai_ticks();
+    if (d2 < 9.0f) { o->pos[0] = hx; o->pos[2] = hz; }
+    else if (ticks > 0) { float k = 3.0f * (float)ticks / sqrtf(d2); if (k > 1.0f) k = 1.0f; o->pos[0] += dx * k; o->pos[2] += dz * k; }
+    if (goal == 52) {
+        if (e->ad_state == 0) { e->ad_yaw = dc_rand_range(0, 359) * 0.01745329f; e->ad_state = 1; }
+        o->rot[1] = e->ad_yaw;
+        if (e->ad_state == 1 && ticks > 0 && e->dir.frames > 2 && fabsf(e->yaw_left) < 0.05f) {
+            e->ad_state = 9; enemy_directive_goal_completed(&e->dir);
+        }
+        return 1;
+    }
+    if (e->ad_state == 0) {
+        e->ad_weapon = goal == 51 || (goal == 54 && dc_rand_range(0, 100) < 75) ? 2 : 1;
+        int k = e->ad_weapon == 2 ? 4 : 2;
+        e->ad_n = asb_adam2_clip(e, o, k, e->ad_clip[0]);
+        asb_adam2_clip(e, o, k + 1, e->ad_clip[1]);
+        if (e->ad_n <= 0) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); return 1; }
+        e->ad_frame = 0; e->ad_low = 0.0f; e->ad_sweep = 0.0f; e->ad_state = 1;
+        fprintf(stderr, "[adam2] Ziel %d: %s, %d Bilder (%s)\n", goal, e->ad_weapon == 2 ? "Laser" : "Kanone", e->ad_n, e->ad_clip[0]);
+    }
+    for (int k = 0; k < 2; k++)                          /* a clip change replaced the set */
+        if (e->ad_clip[k][0] && asb_enemy_clip_index(o, e->ad_clip[k]) < 0) asb_adam2_clip(e, o, (e->ad_weapon == 2 ? 4 : 2) + k, e->ad_clip[k]);
+    float S[3], F[3];
+    int ok = asb_enemy_muzzle(e, o, S, F);
+    if (pl && ok && e->ad_state <= 2) {                  /* FUN_8c061256: the laser to his hip, the cannon to the floor */
+        float ty = pl->pos[1] + (e->ad_weapon == 2 ? hero_hip_height() : 0.0f);
+        float ax = pl->pos[0] - S[0], az = pl->pos[2] - S[2];
+        float h = -1.637f * atan2f(ty - S[1], sqrtf(ax*ax + az*az));
+        e->ad_low = h < 0.0f ? 0.0f : h > 1.0f ? 1.0f : h;
+    }
+    for (int t = 0; t < ticks; t++) {
+        if (e->ad_state == 1) {
+            e->ad_b += 0.4f * (1.0f - e->ad_b); if (e->ad_b > 0.99f) e->ad_b = 1.0f;
+            if (e->ad_b > 0.9f) { e->ad_w += 0.2f; if (e->ad_w > 0.999f) e->ad_w = 1.0f; }
+            if (e->ad_b == 1.0f && e->ad_w == 1.0f) { e->ad_state = 2; e->ad_frame = 0; if (ok) ad2_frame(e->object, e->ad_weapon, 0, S, F); }
+        } else if (e->ad_state == 2) {
+            if (++e->ad_frame >= e->ad_n - 1) { e->ad_state = 3; ad2_stop(e->object); continue; }
+            if (ok) ad2_frame(e->object, e->ad_weapon, e->ad_frame, S, F);
+            if (e->ad_weapon == 2) {
+                if (e->ad_frame == 57) e->ad_sweep = asb_wrap_pi(to_hero - o->rot[1]) < 0.0f ? -0.033f : 0.033f;
+                if (e->ad_frame > 60) e->ad_yaw = asb_wrap_pi(e->ad_yaw + e->ad_sweep);
+            }
+        } else if (e->ad_state == 3) {
+            e->ad_w -= 0.2f; if (e->ad_w < 0.001f) e->ad_w = 0.0f;
+            e->ad_b -= 0.2f * e->ad_b; if (e->ad_b < 0.001f) e->ad_b = 0.0f;
+            if (e->ad_b == 0.0f && e->ad_w == 0.0f) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); break; }
+        }
+    }
+    if (e->ad_weapon == 1 && goal != 53 && e->ad_state <= 2 && e->ad_frame < 42) {
+        /* FUN_8c0df6a0: yaw to Jack + (himself - muzzle) (FUN_8c0a7a48 negates),
+         * so that the BARREL points at Jack, not the body */
+        e->ad_yaw = ok && pl ? obj_yaw_for_direction(pl->pos[0] - S[0], pl->pos[2] - S[2]) : to_hero;
+    }
+    o->rot[1] = e->ad_yaw;
+    if (getenv("HH_ADAM_TRACE") && ticks > 0 && e->ad_frame % 10 == 0 && e->ad_state == 2 && ok && pl) {
+        float ax = pl->pos[0] - S[0], az = pl->pos[2] - S[2], l = sqrtf(ax*ax + az*az);
+        fprintf(stderr, "[adam2] Bild %d Gier %.2f Ziel %.2f Jack %.2f; LOW %.2f; Lauf (%.2f, %.2f, %.2f), zu Jack (%.2f, %.2f, %.2f) %.0f\n",
+                e->ad_frame, e->yaw_cur, e->ad_yaw, to_hero, e->ad_low, F[0], F[1], F[2], ax / l, (pl->pos[1] - S[1]) / l, az / l, l);
+    }
+    (void)i;
+    return 1;
+}
+
+/* (1726) ADAM1, class 4 (SXX_LAB_BOSSROOM).  Bullets only slow him; the gas
+ * of the four pipes kills him (adam1_pipes.h).  _DAT_8c189d08 = his urge w:
+ *   31 PrimaryBehavior  FUN_8c019754 -> FUN_8c019598(1.0); in the gas also
+ *                       the overlay clip 9 GAS_PROTECT (5/5)
+ *   32 Charge           FUN_8c0197a0 -> FUN_8c019598(2.0)
+ *      FUN_8c019598: w > asked -> w -= 0.25, w < asked -> w = asked; clear
+ *      line -> Go_To, else Get_To to Jack, tolerance 100, (fps >> 3) ticks,
+ *      then the goal runs again.
+ *   33 Attack           FUN_8c0197c4  sound Adam3/Adam6, subgoal 0x38
+ *                       (FUN_8c0df382): overlay ATTACK_BAT 4, or _LOW 5 when
+ *                       Jack crouches, 2/2, hit at frame 15 / 12 (0x8c151df8)
+ *                       -> FUN_8c01b8e4: within 1.309 rad 25 damage, kind 3
+ *   34 ShotAt           FUN_8c01987c  counts hits while he is in 31; more
+ *                       than 3 (1 at 50 Hz) -> 0x80; a hit less every 7 ticks
+ *   35 Stumble          FUN_8c019904  clip 7 STUNNED
+ *   36 LoseInterest     FUN_8c019974  sound Adam8; walks to that of the four
+ *                       points 0x8c147b80 with the largest
+ *                       distance-to-Jack / distance-to-him (not the nearest
+ *                       to him), w = 1
+ *   37 Die              FUN_8c019bac  sound Adam15, wounded walk to
+ *                       (-15350, -50), clip 6 DIE; at its frame 128 event
+ *                       0x1e to the level script (adam1_pipes.c)
+ * Gait FUN_8c05de9c: WALK 151.2/120 cycles a second, WALK_WOUNDED 117.6/120
+ * by ai+0x8c, RUN 204/120.  PORT: between w 1 and 2 the speeds are mixed and
+ * the clip is RUN.  HH_ADAM_GOALS=0 = alt.
+ * (1734) In the blow he keeps up with a fleeing Jack, FUN_8c01a0fa
+ * 0x8c01a17a..0x8c01a208, while 0x8c189cf4 is set (FUN_8c0df382 sets it with
+ * the overlay, FUN_8c01b8e4 clears it at the hit frame):
+ *   ai+0x314 = clamp(dot(unit(his own step since the last tick),
+ *                        Jack's facing), 0, 1) * (ctx+0xe4 + ctx+0xec)
+ * i.e. Jack's walk + run weight, as far as both go the same way.  The gait
+ * follows by 0.3 a tick (FUN_8c0fb6f0), the body keeps turning to Jack
+ * (FUN_8c05d370(e, 2, 0x8c2e1a64)).  The first vector of a standing Adam is
+ * 0/0 on the DC; PORT: no step.  HH_ADAM1_STEP=0 = he stands. */
+static void asb_adam1_remember(AsbEnemySpawn *e, const GameObject *o) { e->a1_px = o->pos[0]; e->a1_pz = o->pos[2]; }
+static int asb_adam1_step_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ADAM1_STEP"); on = !(v && v[0] == '0'); }
+    return on;
+}
+static float asb_adam1_speed(AsbEnemySpawn *e, GameObject *o, int idx, float cycles)
+{
+    char nm[48];
+    int n = asb_adam2_clip(e, o, idx, nm), ci = n > 0 ? asb_enemy_clip_index(o, nm) : -1;
+    float v = asb_glad_clip_speed(e, o, idx, ENEMY_WALK_SPEED);
+    if (ci < 0 || o->anim->clips[ci].fps <= 0) return v;
+    return v * cycles * (float)n / (float)o->anim->clips[ci].fps;
+}
+static float asb_adam1_floor(float y, const float at[3])
+{
+    float g;
+    return asw_ground_probe(at[0], y + 50.0f, at[2], &g, NULL) ? g : y;
+}
+static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
+{
+    static const float k_pt[4][2] = { { -17420, 890 }, { -17420, -450 }, { -13800, 890 }, { -13800, -450 } };
+    if (e->behaviour != 4 || !ad2_on() || !o || goal < 31 || goal > 37) return 0;
+    if (asb_boss_goal_begins(e, goal)) { e->nav_node = -1; e->nav_wp_valid = 0; }
+    int ticks = asb_ai_ticks();
+    e->fail_frames = 0;
+    if (goal == 34) { if (e->ad_state == 0) { e->ad_state = 1; a1p_shot_at(); } return 1; }
+    a1p_primary(goal == 31);
+    float step_[2] = { o->pos[0] - e->a1_px, o->pos[2] - e->a1_pz };   /* (1734) */
+    if (ticks > 0) asb_adam1_remember(e, o);
+    if (goal == 31 || goal == 32) {
+        float want = goal == 32 ? 2.0f : 1.0f;
+        if (e->ad_state == 0) { e->ad_state = 1; e->ad_frame = 0; a1p_urge(want); }
+        if (goal == 31 && a1p_in_gas() && !e->ov_on) asb_enemy_overlay_start(e, o, 9, 5, 5);
+        for (int t = 0; t < ticks; t++)
+            if (++e->ad_frame >= video_tick_rate() / 4) { e->ad_frame = 0; a1p_urge(want); }
+        if (!pl || e->reacting) return 1;
+        float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2], w = a1p_urge(0.0f);
+        if (dx*dx + dz*dz <= 100.0f * 100.0f) { e->a1_w = 0.0f; o->anim_rate = 0.0f; asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); return 1; }
+        e->a1_w = w > 1.0f ? w : 1.0f;
+        float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
+        float v = w > 1.0f ? v1 + (v2 - v1) * (w - 1.0f) : v1;
+        static int said; if (!said) { said = 1; fprintf(stderr, "[adam1] WALK %.0f, RUN %.0f /s\n", v1, v2); }
+        /* both ends 20 over the FLOOR (FUN_8c077d9c): a low barrier sends him round */
+        float eye[3] = { o->pos[0], asb_adam1_floor(pl->pos[1], o->pos) + 20.0f, o->pos[2] };
+        float hp_[3] = { pl->pos[0], asb_adam1_floor(pl->pos[1], pl->pos) + 20.0f, pl->pos[2] };
+        if (asb_enemy_sight_line(eye, hp_)) {
+            e->nav_node = -1; e->nav_wp_valid = 0;      /* off the graph: the old node is stale */
+            asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
+        }
+        else                               asb_enemy_walk_nav(e, o, pl->pos, 100.0f, v, dt);
+        asb_glad_gait(e, o, w > 1.0f ? 2 : 1);
+        if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count && o->anim->clips[o->anim_clip].fps > 0)
+            o->anim_rate = (w > 1.0f ? 204.0f : 151.2f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
+        return 1;
+    }
+    o->anim_rate = 0.0f;
+    if (goal == 33) {
+        if (e->ad_state == 0) {
+            int low = pl && hero_crouch_active();
+            if (!asb_adam1_step_on() || e->a1_w <= 0.0f) asb_glad_gait(e, o, 0);
+            if (pl) asb_enemy_face_point(o, pl->pos);
+            a1p_voice(3, dc_rand_range(0, 1) == 1 ? 2 : 5, o->pos);
+            e->ov_w = 0.0f;
+            if (asb_enemy_overlay_start(e, o, low ? 5 : 4, 2, 2) <= 0) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); return 1; }
+            e->ad_n = low ? 12 : 15; e->ad_state = 1;
+        } else if (e->ad_state == 1 && (e->ov_frame >= e->ad_n || !e->ov_on)) {
+            int hit = 0;
+            if (pl) {
+                float d = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]) - o->rot[1];
+                if (fabsf(asb_wrap_pi(d)) < 1.308997f) {
+                    hit = 1;
+                    hero_hit_damage(pl, o->pos, 25.0f, 3);
+                    pos_audio_emitter_start("Misc\\PunchGun", pl->pos[0], pl->pos[1], pl->pos[2], 0.0f, 1000.0f, 1.0f, 0, 1);   /* (1774) 0x8c01b960..0x8c01b9a2 */
+                }
+            }
+            fprintf(stderr, "[adam1] Hieb Bild %d: %s\n", e->ad_n, hit ? "trifft" : "daneben");
+            e->ad_state = 2; e->a1_w = 0.0f; asb_glad_gait(e, o, 0);
+        } else if (e->ad_state == 1 && pl && asb_adam1_step_on()) {      /* (1734) */
+            float l = hypotf(step_[0], step_[1]), want = 0.0f;
+            if (l > 0.01f) {
+                float c = -(step_[0] * sinf(pl->rot[1]) + step_[1] * cosf(pl->rot[1])) / l;   /* facing = -z */
+                want = (c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c) * (hero_aim_pose_forward() + hero_aim_pose_run());
+                if (want < 0.0f) want = 0.0f;
+            }
+            for (int t = 0; t < ticks; t++) e->a1_w += want > e->a1_w + 0.3f ? 0.3f : want > e->a1_w ? want - e->a1_w : 0.3f * (want - e->a1_w);
+            if (e->a1_w < 0.02f) e->a1_w = 0.0f;
+            asb_enemy_face_point(o, pl->pos);
+            if (e->a1_w > 0.0f) {
+                float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
+                float v = e->a1_w > 1.0f ? v1 + (v2 - v1) * (e->a1_w - 1.0f) : v1 * e->a1_w;
+                asb_enemy_step_towards(e, o, pl->pos, 60.0f, v, 1, dt);
+            }
+            asb_glad_gait(e, o, e->a1_w > 1.0f ? 2 : e->a1_w > 0.1f ? 1 : 0);
+            if (getenv("HH_ADAM_TRACE") && ticks > 0)
+                fprintf(stderr, "[adam1] Hieb Bild %d: Wunsch %.2f Gewicht %.2f, Held %s%s vor %.2f rennt %.2f, Abstand %.0f\n", e->ov_frame, want, e->a1_w,
+                        !pl->anim ? "ohne Clips" : pl->anim_clip >= 0 && pl->anim_clip < pl->anim->clip_count ? pl->anim->clips[pl->anim_clip].name : "-", pl->anim_frozen ? "(steht)" : "",
+                        hero_aim_pose_forward(), hero_aim_pose_run(), hypotf(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]));
+        } else if (e->ad_state == 2 && !e->ov_on) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); }
+        return 1;
+    }
+    if (goal == 35) {
+        if (e->ad_state == 0) { asb_glad_gait(e, o, 0); e->ad_n = asb_enemy_play_index(e, o, 7); e->ad_frame = 0; e->ad_state = 1; }
+        else if (e->ad_state == 1 && (e->ad_frame += ticks) >= e->ad_n) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); }
+        return 1;
+    }
+    float to[3] = { -15350.0f, o->pos[1], -50.0f };
+    if (goal == 36) {
+        if (e->ad_state == 0) {
+            float ds[4], dh[4], best = 0.0f; int near_ = 0; e->ad_n = 0;
+            for (int k = 0; k < 4; k++) {
+                ds[k] = hypotf(k_pt[k][0] - o->pos[0], k_pt[k][1] - o->pos[2]);
+                dh[k] = pl ? hypotf(k_pt[k][0] - pl->pos[0], k_pt[k][1] - pl->pos[2]) : 0.0f;
+                if (ds[k] < ds[near_]) near_ = k;
+            }
+            for (int k = 0; k < 4; k++) if (k != near_ && dh[k] / ds[k] > best) { best = dh[k] / ds[k]; e->ad_n = k; }
+            a1p_voice(1, 7, o->pos); a1p_urge(-1.0f); e->ad_frame = 0; e->ad_state = 1;
+            fprintf(stderr, "[adam1] laesst ab, geht zu Punkt %d\n", e->ad_n);
+        }
+        to[0] = k_pt[e->ad_n][0]; to[2] = k_pt[e->ad_n][1];
+    } else if (e->ad_state == 0) { a1p_wounded(); a1p_voice(2, 14, o->pos); e->ad_state = 1; e->ad_frame = 0; fprintf(stderr, "[adam1] stirbt\n"); }
+    if (e->ad_state == 1 && !e->reacting) {
+        int hurt = goal == 37;
+        float v = asb_adam1_speed(e, o, hurt ? 3 : 1, (hurt ? 117.6f : 151.2f) / 120.0f);
+        e->ad_frame += ticks;
+        float dx = to[0] - o->pos[0], dz = to[2] - o->pos[2];
+        int there = dx*dx + dz*dz <= 100.0f * 100.0f || asb_enemy_walk_nav(e, o, to, 100.0f, v, dt) != 0;
+        if (!there) {
+            asb_glad_gait(e, o, hurt ? 3 : 1);
+            if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count && o->anim->clips[o->anim_clip].fps > 0)
+                o->anim_rate = (hurt ? 117.6f : 151.2f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
+        }
+        if (!hurt && (there || e->ad_frame >= 150)) { e->ad_state = 9; asb_glad_gait(e, o, 0); enemy_directive_goal_completed(&e->dir); }
+        if (hurt && there) { asb_glad_gait(e, o, 0); e->ad_n = asb_enemy_play_index(e, o, 6); e->ad_frame = 0; e->ad_state = 2; }
+    } else if (e->ad_state == 2) {                       /* FUN_8c01a0fa: clip 6, frame 0x80 */
+        if ((e->ad_frame += ticks) >= 128) { e->ad_state = 3; a1p_dead(); }
+    }
+    (void)i;
+    return 1;
+}
+
+/* (1725) ADAM3, class 6.  He cannot be hurt (10000 HP, event 0x1d on no
+ * answer of his profile); he walks at Jack and strikes.
+ *   46 Wander   FUN_8c01ad30  closer than 150 (distance^2 < 22500): message
+ *               0x10000; else yaw ai+0x318 to Jack, walk weight ai+0x314 0.87
+ *   47 HitHero  FUN_8c01abc8  stop; sound Adam1/Adam9 or Adam7/Adam17, clip 2
+ *               HIT_ONEHAND, one time in two backwards (ai+0x128), COLA 0x10
+ *   subgoal 0x42 FUN_8c0dff86: at clip frame 13, Jack closer than 250 and
+ *               within 0.7854 of his facing -> 30 damage of kind 3, he drops
+ *               Adam's gun (FUN_8c01b148); after the clip message 0x8000 =
+ *               block Adam3_Victory (clip 5)
+ * FUN_8c062290 plays WALK at 145/120 cycles a second, weighted against STAND
+ * by ai+0x314 -- PORT: the clip alone, the weight in the speed.  */
+static int asb_enemy_adam3_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal, float dt)
+{
+    if (e->behaviour != 6 || !ad2_on() || !o || (goal != 46 && goal != 47)) return 0;
+    asb_boss_goal_begins(e, goal);
+    if (!pl) return 1;
+    float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+    if (goal == 46) {
+        static float v = -1.0f; static const void *v_for;
+        if (v < 0.0f || v_for != (const void *)o->aob_model) {
+            v_for = o->aob_model;
+            v = asb_glad_clip_speed(e, o, 1, ENEMY_WALK_SPEED) * (145.0f / 120.0f) * 0.87f;
+            /* the clip's own speed is d * fps / frames; the ROM's d * 145/120 */
+            int ci = asb_enemy_clip_index(o, "ADAM3_WALK");
+            if (ci >= 0) v *= (float)o->anim->clips[ci].frame_count / (float)o->anim->clips[ci].fps;
+            fprintf(stderr, "[adam3] Gang %.0f /s\n", v);
+        }
+        if (e->reacting) return 1;
+        if (dx*dx + dy*dy + dz*dz < 22500.0f) {
+            asb_glad_gait(e, o, 0);
+            enemy_directive_post(&e->dir, 0x10000u);
+            return 1;
+        }
+        e->stuck_frames = 0; e->stuck_best = 0.0f; e->fail_frames = 0;   /* he never gives up (no +0x148 test here) */
+        asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
+        asb_glad_gait(e, o, 1);
+        int ci = asb_enemy_clip_index(o, "ADAM3_WALK");
+        if (ci >= 0 && o->anim_clip == ci)
+            o->anim_rate = (145.0f / 120.0f) * (float)o->anim->clips[ci].frame_count / (float)o->anim->clips[ci].fps;
+        return 1;
+    }
+    if (e->ad_state == 0) {
+        static const char *const k_snd[4] = { "Enemies\\Adam\\Adam1", "Enemies\\Adam\\Adam9",
+                                              "Enemies\\Adam\\Adam7", "Enemies\\Adam\\Adam17" };
+        int back = dc_rand_range(0, 1) != 1, w = dc_rand_range(0, 1) != 1;
+        o->anim_rate = 0.0f;
+        asb_glad_gait(e, o, 0);
+        pos_audio_emitter_start(k_snd[back * 2 + w], o->pos[0], o->pos[1], o->pos[2], 10000.0f, 10000.0f, 1.0f, 0, 1);
+        e->ad_n = asb_enemy_play_index(e, o, 2);
+        o->anim_reverse = (uint8_t)back;
+        e->ad_b = 0.0f;                                  /* subgoal+0x58: he hit */
+        e->ad_frame = 0;
+        e->ad_state = e->ad_n > 0 ? 1 : 2;
+        asw_cola_broadcast(0x10, 10);
+        fprintf(stderr, "[adam3] schlaegt%s, %d Bilder, Jack %.0f entfernt\n", back ? " (rueckwaerts)" : "",
+                e->ad_n, sqrtf(dx*dx + dz*dz));
+    }
+    for (int t = asb_ai_ticks(); t > 0 && e->ad_state == 1; t--) {
+        e->ad_frame++;
+        if (e->ad_frame == 13 && dx*dx + dz*dz < 250.0f * 250.0f &&
+            fabsf(asb_wrap_pi(obj_yaw_for_direction(dx, dz) - o->rot[1])) < 0.7854f) {
+            e->ad_b = 1.0f;
+            a3f_drop(pl);
+            hero_hit_damage(pl, o->pos, 30.0f, 3);
+            fprintf(stderr, "[adam3] trifft Jack\n");
+        }
+        if (e->ad_frame >= e->ad_n) e->ad_state = 2;
+    }
+    if (e->ad_state == 2) {
+        e->ad_state = 9;
+        o->anim_reverse = 0;
+        if (e->ad_b > 0.0f) enemy_directive_post(&e->dir, 0x8000u);
+        enemy_directive_goal_completed(&e->dir);
+    }
+    (void)i;
+    return 1;
 }
 
 static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float dt)
@@ -12106,6 +13430,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
     const AgdFile *agd = level_agd_file();
     if (e->patrol_idx == -2) {
         e->patrol_idx = -1;
+        e->patrol_halt = 0; e->patrol_halted_here = 0; e->patrol_turn = 0;   /* (1700) */
         if (agd && e->patrol_path[0]) {
             for (int k = 0; k < agd->path_count; k++) {
                 const AgdPath *ap = &agd->paths[k];
@@ -12136,28 +13461,80 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
 
     float dx = pt->pos[0] - o->pos[0], dz = pt->pos[2] - o->pos[2];
     float d = sqrtf(dx*dx + dz*dz);
+    static int pold = -1;                                  /* (1700) HH_PATROL_ROM=0 = alt */
+    if (pold < 0) { const char *v = getenv("HH_PATROL_ROM"); pold = (v && v[0] == '0'); }
+    int rom = !pold && !e->wander;
+    if (rom && e->fh_look > 0) { e->fh_look -= asb_ai_ticks(); return; }   /* the gesture runs */
+    if (rom && e->patrol_turn) {                           /* Turn_Towards, on the spot */
+        const AgdPathPoint *nb = pt->link_count > 0 && pt->links[0] < ap->point_count ? &ap->points[pt->links[0]] : NULL;
+        float tgt = nb ? obj_yaw_for_direction(nb->pos[0] - o->pos[0], nb->pos[2] - o->pos[2]) : o->rot[1];
+        asb_enemy_set_walk(e, o, 0);
+        if (nb && e->yaw_init && fabsf(asb_wrap_pi(tgt - e->yaw_cur)) > 0.0523599f) { o->rot[1] = tgt; return; }   /* 3 degrees, 0x8c0de344 */
+        e->patrol_turn = 0;
+    }
+    float arrive = rom ? 50.0f : ENEMY_ARRIVE_DIST;        /* 0x8c063824 */
     /* (660) No progress toward the point for two seconds (a link through
      * a closed door or a wall the `_col` hull has and the graph has not):
      * count the point as reached and go on -- archive 20's two Path_Search
      * patrols stood 1690 frames against one wall. */
     int stuck = 0;
-    if (e->patrol_best <= 0.0f || e->patrol_best_node != e->patrol_node) {
+    /* (1702) FUN_8c01dae6, 0x8c01dc24..: while walking, 21 AI ticks in a row
+     * with a squared move below 0.2 (enemy+0x74 = FUN_8c01155a(last, now),
+     * 0x8c058e5c) set enemy+0x148; FUN_8c0635e0 answers with Clear and a walk
+     * to point[enemy+0x34], the one he came from: he turns back, he does not
+     * push on past the obstacle.  HH_PATROL_BACK=0 = old. */
+    static int back = -1;
+    if (back < 0) { const char *v = getenv("HH_PATROL_BACK"); back = !(v && v[0] == '0'); }
+    int turn = 0;
+    if (rom && back && asb_ai_ticks() > 0) {
+        float mx = o->pos[0] - e->still_pos[0], my = o->pos[1] - e->still_pos[1], mz = o->pos[2] - e->still_pos[2];
+        int walking = e->walking && e->patrol_halt <= 0 && !e->patrol_halted_here;
+        memcpy(e->still_pos, o->pos, sizeof(e->still_pos));
+        if (walking && mx*mx + my*my + mz*mz < 0.2f * (float)(asb_ai_ticks() * asb_ai_ticks())) {
+            e->still_ticks += asb_ai_ticks();
+            if (e->still_ticks > 20) turn = 1;
+        } else e->still_ticks = 0;
+    }
+    if (rom && (e->patrol_halt > 0 || e->patrol_halted_here)) {
+        e->patrol_stuck = 0;                               /* (1700) standing on purpose: the halt was cut at 2 s */
+    } else if (e->patrol_best <= 0.0f || e->patrol_best_node != e->patrol_node) {
         e->patrol_best = d; e->patrol_best_node = e->patrol_node; e->patrol_stuck = 0;
     } else if (d < e->patrol_best - 20.0f) {
         e->patrol_best = d; e->patrol_stuck = 0;
     } else if (++e->patrol_stuck >= 2 * video_tick_rate()) {
         stuck = 1; e->patrol_best = 0.0f; e->patrol_stuck = 0;
+        /* (1702) PORT: the skip sent him on to points behind the wall, off the
+         * graph, until he was wedged for good; sliding without progress turns
+         * him back like standing still does. */
+        if (rom && back) { turn = 1; stuck = 0; }
         static int shown = 0;
-        if (shown < 6) { shown++;
+        if (!turn && shown < 6) { shown++;
             fprintf(stderr, "[ai] enemy %d cannot reach patrol point %d of '%s' (%.0f short): skipped\n",
                     i, e->patrol_node, ap->name, d); }
     }
-    if (d <= ENEMY_ARRIVE_DIST || stuck) {
+    if (turn && d > arrive) {
+        int from = e->patrol_prev >= 0 && e->patrol_prev < ap->point_count ? e->patrol_prev : -1;
+        e->still_ticks = 0; e->patrol_best = 0.0f; e->patrol_stuck = 0;
+        if (from < 0)                                      /* nothing behind him yet: any link */
+            for (int k = 0; k < pt->link_count && from < 0; k++)
+                if (pt->links[k] < ap->point_count) from = pt->links[k];
+        if (patrol_halt_tracing())
+            fprintf(stderr, "[patrol] Gegner %d steht bei (%.0f, %.0f) vor Knoten %d (%.0f weit): zurueck zu %d\n",
+                    i, o->pos[0], o->pos[2], e->patrol_node, d, from);
+        /* PORT: the DC reaches point[+0x34] by A* from the nearest node
+         * (Get_To, FUN_8c0dd57c); turned back twice without an arrival, he
+         * starts over at the nearest point. */
+        if (from < 0 || ++e->back_count > 2) { e->back_count = 0; e->patrol_idx = -2; return; }
+        e->patrol_prev = e->patrol_node; e->patrol_node = from;
+        return;
+    }
+    if (d <= arrive) e->back_count = 0;
+    if (d <= arrive || stuck || (rom && e->patrol_halted_here)) {
         /* (751) FUN_8c0635e0: an einer SACKGASSE oder einem registrierten
          * HALTEPUNKT haelt der Patrouillierende erst 0x5a = 90 Bilder an,
          * bevor er weitergeht. `stuck` ist davon ausgenommen -- das ist
          * kein Ankommen, sondern ein Aufgeben. */
-        if (!stuck && e->patrol_halt <= 0 && !e->patrol_halted_here &&
+        if (!stuck && !e->wander && e->patrol_halt <= 0 && !e->patrol_halted_here &&
             (pt->link_count == 1 || patrol_halt_is(e->patrol_idx, e->patrol_node))) {
             e->patrol_halt = PATROL_HALT_FRAMES;
             e->patrol_halted_here = 1;
@@ -12171,13 +13548,24 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         if (e->patrol_halt > 0) {
             e->patrol_halt -= asb_ai_ticks();            /* (825) 90 ticks = 3 s, not frames */
             asb_enemy_set_walk(e, o, 0);
+            if (rom && e->patrol_halt <= 0 && pt->link_count == 1) e->patrol_turn = 1;   /* (1700) */
             return;
         }
         e->patrol_halted_here = 0;
         /* Next: a linked point other than the one we came from; a dead end
          * turns around; a point without links (a one-point path) stands. */
         int next = -1;
-        for (int k = 0; k < pt->link_count; k++) {
+        /* (1548) Wander (FUN_8c065400 -> FUN_8c01decc): a RANDOM linked
+         * point, FUN_8c0b6cc4(0, n-1), re-drawn up to 7 times while it is
+         * the one we came from; one link = that one. */
+        if ((e->wander || rom) && pt->link_count >= 2) {   /* (1700) Patrol asks FUN_8c01decc too */
+            for (int tries = 0; tries < 7; tries++) {
+                int cand = pt->links[dc_rand_range(0, pt->link_count - 1)];
+                if (cand >= 0 && cand < ap->point_count) next = cand;
+                if (cand != e->patrol_prev) break;
+            }
+        }
+        for (int k = 0; next < 0 && k < pt->link_count; k++) {
             int cand = pt->links[k];
             if (cand == e->patrol_prev) continue;
             if (cand >= 0 && cand < ap->point_count) { next = cand; break; }
@@ -12187,12 +13575,20 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         e->patrol_prev = e->patrol_node;
         if (next >= 0) e->patrol_node = next;
         else { asb_enemy_set_walk(e, o, 0); return; }
+        /* (1700) 0x8c063830..: +0x4c38 > 100, 1 in 11, the next point no
+         * dead end -> Halt, Play_Other_Anim 41 + rand(0,6), then on */
+        if (rom && e->idle_age > 100 && dc_rand_range(0, 10) == 0 && ap->points[next].link_count > 1) {
+            asb_enemy_set_walk(e, o, 0);
+            int t = asb_enemy_play_index(e, o, 41 + dc_rand_range(0, 6));
+            if (t > 0) { e->fh_look = t; e->idle_age = -t; }   /* FUN_8c01b840 clears it at the end */
+        }
         return;
     }
-    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait : ENEMY_WALK_SPEED) * dt;
     if (step > d) step = d;
-    {   float ux, uz; asb_enemy_move_dir(e, d, ENEMY_ARRIVE_DIST, dx, dz, &ux, &uz);   /* (1116) */
+    if (rom) e->gait_patrol_fr = (unsigned)kmyGetFrameCount();   /* (1700) speed 1.15, 0x8c063664 */
+    {   float ux, uz; asb_enemy_move_dir(e, d, arrive, dx, dz, &ux, &uz);   /* (1116) */
         o->pos[0] += ux * step;
         o->pos[2] += uz * step; }
     /* (660) Height from the ground snap, not from the path: the points
@@ -12208,6 +13604,11 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
     }
     o->rot[1] = obj_yaw_for_direction(dx, dz);
     asb_enemy_set_walk(e, o, 1);
+    if (e->wander && getenv("HH_WANDER_TRACE")) {   /* (1548) Messzeile */
+        static unsigned cnt; if ((cnt++ % 60) == 0)
+            fprintf(stderr, "[wander] enemy %d pos (%.0f, %.0f, %.0f) -> Knoten %d (%.0f, %.0f) step %.1f\n",
+                    i, o->pos[0], o->pos[1], o->pos[2], e->patrol_node, pt->pos[0], pt->pos[2], step);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -12244,6 +13645,13 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         if (sb < 0) { const char *v = getenv("HH_SCENE_BLIND"); sb = (v && v[0] == '1'); }
         if (sb && acm_play_active()) { e->sees_player = 0; return bits; }
     }
+    {   /* (1536) HH_BLIND_FROM=<Bild>: PROBE, not ROM -- the debug switch
+         * 0x8c14adcc ("Gegner blind") from that frame on, so an enemy LOSES
+         * the hero (tests Set Head Mode 5) */
+        static int bf = -2;
+        if (bf == -2) { const char *v = getenv("HH_BLIND_FROM"); bf = v ? atoi(v) : -1; }
+        if (bf >= 0 && (int)kmyGetFrameCount() >= bf) { e->sees_player = 0; return bits; }
+    }
     int sensed = asb_enemy_sense_step(i, e, pl);        /* (813) the head of the scan */
 
     float sight  = (pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;
@@ -12260,8 +13668,8 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     /* (823) the DC's stagger, not the port's every-third-frame of (654):
      * line and sphere on the enemy's 8-tick slot, cached in between */
     if (asb_enemy_scan_due(i)) {
-        float eye[3]   = { o->pos[0], o->pos[1] + ENEMY_EYE_Y, o->pos[2] };
-        float chest[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        float eye[3], chest[3];
+        asb_enemy_sight_ends(o, pl, eye, chest);            /* (1695) */
         e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
         e->los_cached    = asb_enemy_sight_line(eye, chest);
     }
@@ -12280,7 +13688,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         if (d < notice && (hud_radar_get_alert() > 0 || fabsf(dy) <= 250.0f)) {
             if (cosang >= 0.9397f) {                      /* 0x8c059690 = 0.349 rad */
                 noticed = 1;
-                e->notice_ticks += projectile_last_dt() * 30.0f;
+                e->notice_ticks += projectile_last_dt() * asb_tick_hz();
             }
         } else e->notice_ticks = 0.0f;
     }
@@ -12323,6 +13731,23 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     {
         static int on = -1;
         if (on < 0) { const char *he = getenv("HH_HEALTH_BITS"); on = !(he && he[0] == '0'); }
+        {   /* HH_ENEMY_HURT_AT=<frame>:<enemy>:<hp>:<hits>[:<behind>]: PROBE, not
+             * ROM -- once, from that frame, the enemy's hp and hit count, and
+             * with behind=1 a hit direction from behind (bit 0x10000), to reach
+             * Greywolf's BadHealth/Hitcounter blocks headless (1569) */
+            static int hf = -2, he_i, he_hits, he_back, done; static float he_hp;
+            if (hf == -2) { const char *v = getenv("HH_ENEMY_HURT_AT"); hf = -1; he_back = 0;
+                if (v && sscanf(v, "%d:%d:%f:%d:%d", &hf, &he_i, &he_hp, &he_hits, &he_back) < 4) hf = -1; }
+            if (hf >= 0 && !done && i == he_i && (int)kmyGetFrameCount() >= hf) {
+                done = 1; e->hp = he_hp; e->hit_count = he_hits;
+                if (he_back) {   /* -forward: yaw_for_direction(...) - rot[1] = pi */
+                    e->hit_dir[0] = sinf(o->rot[1]); e->hit_dir[1] = 0.0f; e->hit_dir[2] = cosf(o->rot[1]);
+                    e->hit_dir_valid = 1;
+                }
+                fprintf(stderr, "[probe] enemy %d: hp %.1f, Treffer %d%s (HH_ENEMY_HURT_AT)\n", i, he_hp, he_hits,
+                        he_back ? ", von hinten" : "");
+            }
+        }
         if (on) {
             if (e->hit_count >= pp->hits_before_react) {
                 uint32_t hb = 0x80u;
@@ -12421,7 +13846,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         static int on = -1;
         if (on < 0) { const char *ae = getenv("HH_ALERTED"); on = !(ae && ae[0] == '0'); }
         if (on && d < 200.0f) {
-            e->near_ticks += projectile_last_dt() * 30.0f;
+            e->near_ticks += projectile_last_dt() * asb_tick_hz();
             if (e->near_ticks >= 300.0f) {
                 bits |= 0x4u; e->near_ticks = 0.0f;
                 memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1;
@@ -12651,6 +14076,8 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
     obj_play_anim(o, clip, 0);
     o->anim_once = 1;
     e->reacting = 1;
+    e->other_idx = index;
+    e->other_cancel = e->behaviour != 5 && (index == 37 || (index >= 39 && index <= 47) || (index >= 49 && index <= 51) || index == 53);
     int ticks = 60;
     if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
         const AoaClip *c = &o->anim->clips[o->anim_clip];
@@ -12663,6 +14090,56 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
                 o->anim && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].frame_count : -1,
                 o->anim && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].fps : -1); }
     return ticks;
+}
+
+/* (1755) The rest of FUN_8c059ae0: FUN_8c0fb612 turns the upper-body
+ * overlay round (+0x140 = -(+0x144), clips 36 and 52), and an enemy cut off
+ * in a throw before the release (+0x4c50, not yet +0x4c54) DROPS the live
+ * grenade: FUN_8c05b61c puts it at his local (-40, 50, -40) and gives it
+ * normalize(0, 0.5, -0.5) * 5 and the usual spin.  HH_GRENADE_DROP=0 = alt. */
+static void asb_enemy_throw_drop(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_GRENADE_DROP"); on = !(v && v[0] == '0'); }
+    int left = e->throw_ticks;
+    if (!on || left <= 0) return;
+    e->throw_ticks = 0;
+    if (!o || left <= e->throw_release || grenade_pool_init() <= 0) return;
+    float sb = sinf(o->rot[1]), cb = cosf(o->rot[1]);
+    float at[3] = { o->pos[0] - 40.0f * cb - 40.0f * sb, o->pos[1] + 50.0f, o->pos[2] + 40.0f * sb - 40.0f * cb };
+    float sp = 5.0f * 100.0f / 30.0f * 0.70710678f;       /* the unit of (979) */
+    float vel[3] = { -sb * sp, sp, -cb * sp };
+    int slot = grenade_pool_throw(at, vel, e->object);
+    fprintf(stderr, "[ai] enemy %d laesst die Granate fallen (Platz %d, %d Takte vor der Freigabe)\n", idx, slot, left - e->throw_release);
+}
+static void asb_enemy_upper_cancel(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    asb_enemy_throw_drop(idx, e, o);
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_CLIP_RUNS_OUT"); old = (v && v[0] == '1'); }
+    if (old) return;
+    if (e->ov_on && e->ov_w > 0.0f) e->ov_rate = -1.0f / (float)(e->ov_n_out > 0 ? e->ov_n_out : 1);
+    if (e->gun_hit_wait > 4) e->gun_hit_wait = 0;          /* the blow only while the overlay still runs */
+    e->gun_busy = 0;
+}
+
+/* (1754) FUN_8c059ae0 -> FUN_8c05d5ec -> FUN_8c0fb652: whenever the goal
+ * ends or is overridden, a running body clip fades out (+0x10c = -(+0x110)),
+ * except the hold-at-end kind (+0x138 == 2: rolls, landings, the throttled
+ * man).  The port let it run out: a guard who saw Jack while scratching his
+ * head (301 ticks) went on scratching and fired with his arm hanging.
+ * HH_ENEMY_CLIP_RUNS_OUT=1 = alt. */
+static void asb_enemy_other_cancel(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_CLIP_RUNS_OUT"); old = (v && v[0] == '1'); }
+    if (old || !o || !e->reacting || !e->other_cancel || e->dead || e->lying || !o->anim_playing) return;
+    if (getenv("HH_ENEMY_SHOT_TRACE"))
+        fprintf(stderr, "[ai] enemy %d: Koerperclip %s endet mit dem Ziel\n", idx,
+                o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].name : "-");
+    e->reacting = 0; e->other_cancel = 0; e->other_idx = 0;
+    o->anim_once = 0;
+    if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
 }
 
 typedef struct { int idx; AsbEnemySpawn *e; GameObject *o; GameObject *pl; } EnemyCtx;
@@ -12691,6 +14168,97 @@ static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
     if (said < 8) { said++; fprintf(stderr, "[ai] enemy %d stumble: clip %d (%s)\n", idx, clip,
                                     clip == 50 ? "FORWARDS, Treffer von hinten" : "BACKWARDS"); }
     return clip;
+}
+
+/* (946)/(1534) Fall_Down, FUN_8c0de018 word for word: the fall clip by
+ * the shot direction (+0x4bc4) against the facing; plays it and returns
+ * its ticks.  Used by goals 7/43 and by the .PPF subgoal 12. */
+/* (1544) FUN_8c0de4aa (Alert Others, 0x13) and FUN_8c0df58c (All Search,
+ * 0x3b) are one loop with a different bit: every OTHER live enemy that is
+ * nearer than 2000 or whose category (+0x4c8c) is > 0 gets `bits` posted
+ * and our last-known hero position.  +0xc0 (faction) is not kept here:
+ * every enemy counts as one faction. */
+static int asb_enemy_tell_comrades(int idx, AsbEnemySpawn *e, const GameObject *o,
+                                   uint32_t bits, const char *what)
+{
+    int n_told = 0;
+    for (int j = 0; j < g_enemy_spawn_count; j++) {
+        AsbEnemySpawn *f = &g_enemy_spawns[j];
+        if (f == e || f->dead || !f->has_dir) continue;
+        GameObject *fo = objman_get(objman_get_global(), f->object);
+        if (!fo) continue;
+        float dx = fo->pos[0] - o->pos[0], dy = fo->pos[1] - o->pos[1], dz = fo->pos[2] - o->pos[2];
+        int near = dx*dx + dy*dy + dz*dz < 4000000.0f;
+        if (!near && hud_radar_enemy_alert(f->object) <= 0) continue;
+        enemy_directive_post(&f->dir, bits);
+        if (e->last_seen_valid) { memcpy(f->last_seen, e->last_seen, sizeof(f->last_seen)); f->last_seen_valid = 1; }
+        n_told++;
+    }
+    if (getenv("HH_ENEMY_SHOT_TRACE") || getenv("HH_ALERT_TRACE"))
+        fprintf(stderr, "[ai] enemy %d %s: %d Gegner alarmiert (0x%x)\n", idx, what, n_told, (unsigned)bits);
+    return n_told;
+}
+
+static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o)
+{
+    int heavy = e->fall_heavy; e->fall_heavy = 0;
+    if (e->shot_dir_valid) {
+        /* (1013) in Port-Gier: die DC-Gier atan2(v.x, v.z) + pi
+         * (Blick (sin, cos) gegen (-sin, -cos), obj_use.c) */
+        float a = obj_yaw_for_direction(e->shot_dir[0], e->shot_dir[2]);
+        float d = a - o->rot[1];
+        while (d >  3.14159265f) d -= 6.28318531f;
+        while (d < -3.14159265f) d += 6.28318531f;
+        if (fabsf(d) > 1.5707963f) { e->fall_clip = heavy ? 9 : 12; o->rot[1] = a + 3.14159265f; }
+        else                       { e->fall_clip = heavy ? 15 : 14; o->rot[1] = a; }
+        e->shot_dir_valid = 0;
+    } else {
+        int front = 1;
+        if (e->last_seen_valid) {
+            float dx = e->last_seen[0] - o->pos[0], dz = e->last_seen[2] - o->pos[2];
+            float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
+            front = (dx*fx + dz*fz) >= 0.0f;
+        }
+        e->fall_clip = front ? (heavy ? 15 : 14) : (heavy ? 9 : 12);
+    }
+    int t = asb_enemy_play_index(e, o, e->fall_clip);
+    return t;
+}
+
+/* (1533) Gun_Attack (subgoal 0x14, FUN_8c0de5f0): the clip-36 overlay and,
+ * at its frame 10, the blow (see asb_enemy_tick).  Returns its ticks. */
+static int asb_enemy_gun_attack_start(int idx, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
+{
+    int t = asb_enemy_overlay_start(e, o, 36, 4, 4);
+    if (t <= 0) t = asb_enemy_play_index(e, o, 36);
+    if (t <= 0) t = 20;
+    e->gun_hit_wait = 10;
+    e->gun_busy = t;
+    if (pl) asb_enemy_face_point(o, pl->pos);
+    if (getenv("HH_ENEMY_SHOT_TRACE"))
+        fprintf(stderr, "[asb] enemy %d Gun_Attack: Hieb-Clip 36 (%d Takte), Treffer in Bild 10\n", idx, t);
+    return t;
+}
+
+/* (1712) 0x8c0dde3e / 0x8c0fbf1a: Fire waits until the gun is up, ai+0xbc ==
+ * 1.0 (five ticks, 0.2 each) -- the first shot used to leave a gun still
+ * hanging down.  Only where the FIRE_* layer exists.  HH_ENEMY_RAISE_OLD=1 = alt. */
+static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_RAISE_OLD"); old = (v && v[0] == '1'); }
+    if (old || !asb_enemy_aim_layer_on() || e->reload_on) return 0;
+    if (!e->aim_layered) {
+        const char *model = asb_named_res_ahf_path(e->res_handle);
+        char needle[32];
+        snprintf(needle, sizeof needle, "%sFIRE_MID", asb_enemy_weapon_prefix(e));
+        const char *clip = model ? objtype_find_clip_like_t(e->res_handle, model, needle) : NULL;
+        if (!clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "GUN_FIRE_MID");
+        if (!clip || !asb_enemy_aim_clips(e, o, clip)) return 0;
+    }
+    if (e->aim_up >= 1.0f) return 0;
+    e->aim_req = 1;
+    return 1;
 }
 
 static int enemy_op_push(void *vctx, const PpfBlockRow *row)
@@ -12766,7 +14334,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
             }
         }
         if (pl && (e->aim_at_player || e->sees_player) && asb_enemy_fire_wait_on() &&
-            (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e)) &&   /* (1525) +0x7c too */
+            (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e) || asb_enemy_raise_wait(e, o)) &&   /* (1525) +0x7c, (1712) +0xbc too */
             queue >= 0 && queue < ED_QUEUES) {
             asb_enemy_face_point(o, pl->pos);          /* (1508) wait for the clip's end */
             e->fire_pend = 1; e->fire_pend_queue = queue;
@@ -12822,7 +14390,18 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         }
         return 20;
     }
-    case 0x06: return 30;                      /* Reload */
+    case 0x06: {                               /* Reload */
+        /* (1534) FUN_8c0ddfdc: ai+0x164 = the magazine size from the weapon
+         * row (ai+0x160 * 0x1c + ai+0x1ac), done at once (returns 1).  The
+         * port waited 30 ticks and refilled nothing.  HH_SUBGOAL_RELOAD_OLD=1 = alt. */
+        static int rold = -1;
+        if (rold < 0) { const char *v = getenv("HH_SUBGOAL_RELOAD_OLD"); rold = (v && v[0] == '1'); }
+        if (rold) return 30;
+        e->ammo = asb_enemy_magazine(e); e->mag_drawn = 1;
+        if (getenv("HH_ENEMY_RELOAD_TRACE"))
+            fprintf(stderr, "[asb] enemy %d Teilziel Reload: Magazin sofort voll (%d)\n", c->idx, e->ammo);
+        return 0;
+    }
     case 0x07: {                               /* UnReady (0) / Ready Weapon: FUN_8c0e06a8's argument */
         int ready = na >= 1 && a[0] != 0;
         e->target_latch = ready;               /* (1512) FUN_8c0ddcb8(e, arg): +0x320 = arg */
@@ -12856,23 +14435,113 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         e->target_latch = 0; e->aim_up = 0.0f; e->last_shot_valid = 0;
         laser_detect_set(c->idx, 0.0f);          /* +0xb0 = +0xb4 = 0 (FUN_8c0fdcfc) */
         asb_enemy_play_like(e, o, "GET_UP", 1); return 30;
-    case 0x0c: asb_enemy_play_like(e, o, "FALL", 1);   return 30;
+    case 0x0c: {                               /* Fall Down */
+        /* (1534) FUN_8c0de018 (95 .PPF rows, the Explosions+Died blocks):
+         * the directional fall clip of (946), not any FALL clip for 30
+         * ticks.  HH_FALLDOWN_OLD=1 = alt. */
+        static int fold = -1;
+        if (fold < 0) { const char *v = getenv("HH_FALLDOWN_OLD"); fold = (v && v[0] == '1'); }
+        if (fold) { asb_enemy_play_like(e, o, "FALL", 1); return 30; }
+        asb_enemy_set_walk(e, o, 0);
+        int t = asb_enemy_fall_down_start(e, o);
+        e->lying = 1;
+        if (getenv("HH_ENEMY_SHOT_TRACE"))
+            fprintf(stderr, "[asb] enemy %d Fall Down: Clip %d (%d Takte)\n", c->idx, e->fall_clip, t);
+        return t > 0 ? t : 30;
+    }
     case 0x0d: e->walk_active = 0; asb_enemy_set_walk(e, o, 0); return 0;   /* Halt */
+    case 0x0e: {                               /* Align with dir (degrees) */
+        /* (1545) FUN_8c05c234 case 0xe: arg * pi/180 (0x8c05c988) ->
+         * FUN_8c0e0c38 (record +0x3c); executor FUN_8c0de3fe, raw
+         * 0x8c0de3fe..0x8c0de43c: ai+0x318 = that yaw every tick, done when
+         * |wrap(ai+0x318 - ai+0x74)| < 1 deg (0x8c0de444 = 0.0174533) --
+         * i.e. when the TURNED yaw has arrived, not at once.  Port rot[1]
+         * = DC enemy yaw + pi (1014).  Corpus: 10 rows, all in the VR
+         * licence enemies (A02/C02/C04 *_TURN*.PPF, 0/90/180/270).  The
+         * port used to finish it at once and never turn.
+         * HH_ALIGN_OLD=1 = alt. */
+        static int alold = -1;
+        if (alold < 0) { const char *v = getenv("HH_ALIGN_OLD"); alold = (v && v[0] == '1'); }
+        if (alold || na < 1) return 0;
+        e->align_yaw = asb_wrap_pi((float)a[0] * 0.01745329238f + 3.14159265f);
+        e->align_on = 1; e->align_queue = queue;
+        o->rot[1] = e->align_yaw;
+        if (getenv("HH_ALIGN_TRACE"))
+            fprintf(stderr, "[ai] enemy %d Align with dir %d Grad -> rot %.3f (Bild %u)\n",
+                    c->idx, a[0], e->align_yaw, (unsigned)kmyGetFrameCount());
+        return -1;
+    }
     case 0x11: case 0x2f:                      /* Do Nothing (frames) */
         return na >= 1 && a[0] > 0 ? a[0] : 0;
     case 0x12: {                               /* Reaction (frames; 0 = the profile's tag 10) */
+        /* (1707) The argument is a PERCENTAGE of the profile's tag 10:
+         * FUN_8c05c234 (0x8c05c540..0x8c05c556) divides it by 100.0, the push
+         * FUN_8c0e0eb0 multiplies by profile+0x34 and rounds (+0.5).  Tag 10
+         * is 10 for most guards, so "8 18 , 0 , 100" is 10 ticks = 0.33 s;
+         * the port waited 100.  HH_REACTION_OLD=1 = alt. */
+        static int rtold = -1;
+        if (rtold < 0) { const char *v = getenv("HH_REACTION_OLD"); rtold = (v && v[0] == '1'); }
+        if (!rtold) {
+            int base = e->dir.profile->reaction_frames;
+            if (base <= 0) base = 20;
+            return (int)((float)base * (na >= 1 ? (float)a[0] / 100.0f : 1.0f) + 0.5f);
+        }
         int f = na >= 1 && a[0] > 0 ? a[0] : e->dir.profile->reaction_frames;
         return f > 0 ? f : 20;
     }
-    case 0x13: {                               /* Alert others: FUN_8c0de4aa, 2000 units */
-        float at[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
-        asb_alert_enemies_at(at, 2000.0f, 0, 1);
+    case 0x13: {                               /* Alert others: FUN_8c0de4aa */
+        /* (1544) FUN_8c0de4aa(enemy, goal+0x58 = the 1st argument), raw
+         * 0x8c0de4aa..0x8c0de5c8: the same loop as All Search (1538) --
+         * every OTHER live enemy of the same +0xc0 that is nearer than 2000
+         * (squared < 4e6, 0x8c0de574) or has category +0x4c8c > 0 -- posts
+         * bit 4 ("Alerted" block) when the argument is 0, else 0x8000000
+         * (Alerted_By_Sound, 0x8c0de578), then copies our +0x4bb0 (last
+         * known hero position, 12 bytes) into theirs.  The port used to
+         * post 0x8000000 to everyone in 2000 of us INCLUDING the caller,
+         * ignored the category and passed no position.
+         * HH_ALERT_OTHERS_OLD=1 = alt. */
+        static int aold = -1;
+        if (aold < 0) { const char *v = getenv("HH_ALERT_OTHERS_OLD"); aold = (v && v[0] == '1'); }
+        if (aold) {
+            float at[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+            asb_alert_enemies_at(at, 2000.0f, 0, 1);
+            return 0;
+        }
+        asb_enemy_tell_comrades(c->idx, e, o, (na >= 1 && a[0] != 0) ? 0x8000000u : 0x4u, "Alert Others");
         return 0;
     }
-    case 0x14:                                 /* Gun Attack: engage for a while */
-        e->gun_attack_frames = 90;
-        e->aim_at_player = 1;
-        return 90;
+    case 0x3b: {                               /* All Search */
+        /* (1538) FUN_8c0df58c, raw 0x8c0df58c..0x8c0df672: every OTHER live
+         * enemy record (stride 0x4d3c from 0x8c14b0bc, count 0x8c14b0cc)
+         * with the same +0xc0 (faction) that is closer than 2000
+         * (FUN_8c01155a squared < 4e6 at 0x8c0df684) OR whose category
+         * +0x4c8c is > 0 (cmp/pl) gets FUN_8c05ddcc(other, 0x20000000) --
+         * Alerted -- and our +0x4bb0 (last-known hero position, 12 bytes)
+         * copied into its own.  Done at once (returns 1).  Port: +0xc0 is
+         * not kept, every enemy counts as one faction.  The corpus pushes
+         * `8 59 , 0` 348 times.  HH_ALL_SEARCH_OLD=1 = alt (nothing). */
+        static int sold = -1;
+        if (sold < 0) { const char *v = getenv("HH_ALL_SEARCH_OLD"); sold = (v && v[0] == '1'); }
+        if (sold) return 0;
+        asb_enemy_tell_comrades(c->idx, e, o, 0x20000000u, "All Search");
+        return 0;
+    }
+    case 0x14: {                               /* Gun Attack */
+        /* (1533) FUN_8c0de5f0: the upper-body overlay FUN_8c0fb572(ai, clip
+         * 36, fade 4/4, 1 event at frame *0x8c151df0 = 10, callback
+         * FUN_8c01b308); done when the overlay has run out.  The callback
+         * is a BLOW, not fire: hero within +-0.349 rad (enemy+0xc8) and
+         * nearer than 110 (enemy+0xd0) -> FUN_8c10e8b6(hero, 10, kind 2).
+         * The port held 90 frames of gunfire here.  HH_GUN_ATTACK_OLD=1 = alt. */
+        static int gold = -1;
+        if (gold < 0) { const char *v = getenv("HH_GUN_ATTACK_OLD"); gold = (v && v[0] == '1'); }
+        if (gold) {
+            e->gun_attack_frames = 90;
+            e->aim_at_player = 1;
+            return 90;
+        }
+        return asb_enemy_gun_attack_start(c->idx, e, o, pl);
+    }
     case 0x1a: asb_enemy_play_like(e, o, "DODGE", 1); return 30;
     case 0x1b: return 0;                       /* Goal Completed: the engine marks it */
     case 0x1d:                                 /* Deactivate (0) / Activate */
@@ -12884,13 +14553,36 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         return t > 0 ? t : 60;
     }
     case 0x1f:                                 /* Set Focus (FUN_8c05d444) */
+        e->head_lastseen = 0;
         /* (719) the DC's mode comes from subgoal+124 with a point at
          * subgoal+28 or an object at subgoal+104: the head follows it. */
-        e->aim_at_player = 0; e->aim_point_set = 0;
+        e->aim_at_player = 0; e->aim_point_set = 0; e->focus_hero = 0;   /* (1707) */
         if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1;
                        enemy_head_set(e->object, 1, pos, -1); }
         else enemy_head_set(e->object, 0, NULL, -1);
         return 0;
+    case 0x17: {                               /* Set Head Mode */
+        /* (1536) push FUN_8c0e1814 (mode = a[0], point = a[1..3]), executor
+         * 0x8c05a510 case 0x17 -> FUN_8c05d444(enemy, mode, point), done at
+         * once.  The corpus pushes only `8 23 , 0 , 5` (1218 rows): mode 5 =
+         * selector 2 with the POINTER enemy+0x4bb0, the hero's last-known
+         * position (+80) -- live while he is seen, frozen once he is lost.
+         * HH_HEAD_MODE_OLD=1 = alt (ignored). */
+        static int hold = -1;
+        if (hold < 0) { const char *v = getenv("HH_HEAD_MODE_OLD"); hold = (v && v[0] == '1'); }
+        if (hold) return 0;
+        int mode = na >= 1 ? a[0] : 0;
+        e->head_lastseen = (mode == 5);
+        if (mode == 1 || mode == 2) {
+            if (na >= 4) { e->aim_point[0] = (float)a[1]; e->aim_point[1] = (float)a[2];
+                           e->aim_point[2] = (float)a[3]; e->aim_point_set = 1;
+                           enemy_head_set(e->object, 1, e->aim_point, -1); }
+        } else if (mode == 3) enemy_head_set(e->object, 4, NULL, -1);
+        else if (mode == 0) { e->aim_point_set = 0; enemy_head_set(e->object, 0, NULL, -1); }
+        if (getenv("HH_ENEMY_HEAD_TRACE"))
+            fprintf(stderr, "[ai] enemy %d Set Head Mode %d\n", c->idx, mode);
+        return 0;
+    }
     case 0x24:                                 /* Stand up (0) / Sit Down (nonzero) */
         if (na >= 1 && a[0] != 0) {
             /* ENEMY_NORMAL_SLEEP.AAD: NORMAL_SIT_DOWN once, then the
@@ -12922,7 +14614,21 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         if (t > 0) return t;
         asb_enemy_play_like(e, o, "SHOT_FRONT", 1); return 30;
     }
-    case 0x29: asb_enemy_die(c->idx, 1); return 0;                     /* Stealth Attacked */
+    case 0x29: {                                                       /* Stealth Attacked */
+        /* (1574) FUN_8c0df116: Zustand != 0x16 -> FUN_8c0fb460(ai, 0x26 ..)
+         * = AAD-Clip 38, Zustand 0x16; sobald ai+0x12c (Clip zu Ende):
+         * Zustand 5, Ereignis 0x10 (arg 1), Abschusszaehler, Blinkknoten
+         * FUN_8c0e67e8.  Port: Takte zaehlen, dann asb_enemy_die(., 1). */
+        if (!asb_stealth_seq_on() || e->dead) { asb_enemy_die(c->idx, 1); return 0; }
+        if (e->stealth_wait > 0) return e->stealth_wait;
+        asb_enemy_set_walk(e, o, 0); e->walk_active = 0;
+        int t = asb_enemy_play_index(e, o, 38);
+        o->anim_once = 1;
+        e->stealth_wait = t > 0 ? t : 1;
+        e->stealth_snd = 0;
+        fprintf(stderr, "[asb] enemy %d Stealth_Attacked: Clip 38 (%d Takte), Tod danach\n", c->idx, t);
+        return e->stealth_wait;
+    }
     case 0x2a:                                 /* (935) Set Guard Pos here: 0x8c05adde */
         memcpy(e->guard_pos, o->pos, sizeof e->guard_pos);
         e->guard_yaw = o->rot[1];
@@ -12931,10 +14637,34 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         if (!e->last_seen_valid) return 0;
         asb_enemy_walk_to(e, 3, queue, NULL, 0.0f, 0.0f);
         return -1;
-    case 0x2c: o->flags &= ~OBJ_FLAG_VISIBLE; return 0;                /* DISSAPEAR */
+    case 0x2c: {                                                       /* DISSAPEAR */
+        /* (1573) FUN_8c0e67e8: der Blinkknoten, 50 Bilder; vorher sofort weg */
+        const char *v = getenv("HH_DIE_SEQ_OLD");
+        if (!(v && v[0] == '1')) { obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50); return 0; }
+        o->flags &= ~OBJ_FLAG_VISIBLE; return 0;
+    }
     case 0x2d: asb_enemy_die(c->idx, 0); return 0;                     /* DIE */
     case 0x2e: e->fire_forever = 1; e->aim_at_player = 1; return -1;   /* FIRE FOREVER */
     case 0x33: e->walk_active = 0; e->fire_forever = 0; e->gun_attack_frames = 0; return 0;
+    case 0x35: case 0x36: {                    /* (1545b) Shot bit off / on */
+        /* FUN_8c05a510 cases '5'/'6' (FUN_8c0e247c / FUN_8c0e2408 queue
+         * them): the enemy's TYPE word *(enemy+0x1c)+4 -> +0x50 &= ~0x1000
+         * (0x35) or |= 0x1000 (0x36), done at once.  +0x50 is the OR of the
+         * model's COLS masks (954); its only readers are the blast loops
+         * FUN_8c06f978 / FUN_8c06fd20 -- bullets do not look at it.  So 0x35
+         * makes a boss blast-proof: GREYWOLF's Greywolf_Hitcounter block
+         * (53, 55, goal 26, 54) and ADAM2.  Port: the model's col_flags,
+         * which asb_api's blast already gates on.  HH_SHOT_BIT_OLD=1 = alt. */
+        static int sbold = -1;
+        if (sbold < 0) { const char *v = getenv("HH_SHOT_BIT_OLD"); sbold = (v && v[0] == '1'); }
+        if (sbold || !o->aob_model) return 0;
+        if (type == 0x35) o->aob_model->col_flags &= ~0x1000u;
+        else              o->aob_model->col_flags |=  0x1000u;
+        if (getenv("HH_ALERT_TRACE") || getenv("HH_SHOT_BIT_TRACE"))
+            fprintf(stderr, "[ai] enemy %d Shot-Bit %s (col_flags 0x%x)\n", c->idx,
+                    type == 0x35 ? "aus" : "an", (unsigned)o->aob_model->col_flags);
+        return 0;
+    }
     case 0x37: e->hit_count = 0; return 0;     /* (948) Ausfuehrer 0x8c05af68: +0x4be0 = 0 */
     default:   return 0;
     }
@@ -12975,12 +14705,13 @@ static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int c
     /* (664) FindHero, Alerted, Wander, GetToLastSeen and the combat goals
      * move at a run; investigation and patrol walk. */
     c->e->run = (goal == 1 || goal == 2 || goal == 11 || goal == 12 || goal == 13 ||
-                 goal == 19 || goal == 20 || goal == 21 ||
+                 goal == 19 || (goal == 20 && !asb_wander_on()) || goal == 21 ||
                  (goal == 42 && asb_investigate_rom())) ? 1 : 0;   /* (934) 42 rennt */
     c->e->fh_look = 0; c->e->fh_then49 = 0;
     c->e->dodge_state = 0; c->e->dodge_ticks = 0;
     if (goal != 7 && goal != 43 && goal != 8) c->e->lying = 0;   /* (941) unterbrochen: aufstehen lassen */
     c->e->g2_rolled = 0; c->e->throw_ticks = 0;                   /* (942) */
+    c->e->gw_ap = -1; c->e->gw_stage = 0; c->e->gw_ticks = 0;     /* (1557)/(1560) */
     c->e->flee_node = -1;                                         /* (943) */
     /* (936) Ziel 18 Find_hero_lose_interest (FUN_8c0650ec): Play_Other_Anim
      * 49 (SHAKE_SHOULDERS), Synchronize, Halt, UnReady_Weapon -- dann steht er. */
@@ -13005,6 +14736,8 @@ static void enemy_op_cleanup(void *vctx)
     c->e->fire_forever = 0;
     c->e->gun_attack_frames = 0;
     c->e->nav_wp_valid = 0;
+    asb_enemy_upper_cancel(c->idx, c->e, c->o);
+    asb_enemy_other_cancel(c->idx, c->e, c->o);
 }
 
 static const EnemyDirectiveOps k_enemy_ops = {
@@ -13017,8 +14750,8 @@ static const EnemyDirectiveOps k_enemy_ops = {
  * bleibt der Rahmen, den das Skript gesetzt hat. Ein Wechsel greift erst,
  * wenn er im zweiten Takt noch ansteht (+0x4d34). Geschrieben wird in
  * jede animierte Flaeche, mit derselben `wert <= Zahl`-Pruefung wie
- * API[26]. Die Farbe fuer FUN_8c055a68 und das Zeichen ueber
- * FUN_8c0959bc (nur bei DAT_8c150e44) sind nicht nachgebaut. */
+ * API[26]. (1751) Der Lichtfleck ueber FUN_8c0959bc steht nur
+ * im VR-Test (vr_status_icons() = DAT_8c150e44). */
 static void asb_static_lights_set_colour(int owner, const float rgb[3]);   /* (877) */
 
 static void asb_enemy_texa_tick(AsbEnemySpawn *e, GameObject *o)
@@ -13063,6 +14796,12 @@ static void asb_enemy_texa_tick(AsbEnemySpawn *e, GameObject *o)
         }
         if (ok) {
             asb_static_lights_set_colour(e->object, rgb);
+            /* (1751) 0x8c0933a0..: in the VR tests a spot of that colour under him */
+            const int *vr = vr_status_icons();
+            static int vg = -1;
+            if (vg < 0) { const char *v = getenv("HH_VR_GLOW"); vg = !(v && v[0] == '0'); }
+            if (vg && vr && want <= 3 && (o->flags & OBJ_FLAG_VISIBLE))
+                glow_pool_keep(e->object, vr[want], 300.0f, 0.002f, 255.0f);
             static int tr = -1, shown = 0;
             if (tr < 0) tr = getenv("HH_ENEMY_TEXA_TRACE") ? 1 : 0;
             if (tr && shown < 6 && !e->texa_hold) { shown++;
@@ -13112,7 +14851,7 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
         return 2;
     }
     memcpy(e->stuck_pos, o->pos, sizeof(e->stuck_pos));
-    float gait = asb_enemy_gait_speed(o);                  /* (1108) */
+    float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait * (speed / ENEMY_WALK_SPEED)
                               : (e->run ? speed * 2.2f : speed)) * dt;    /* NORMAL_RUN covers ~2.2x the walk */
     if (step > d) step = d;
@@ -13165,10 +14904,10 @@ static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[
     const AgdPath *path = asb_enemy_search_path(e);
     if (!path) return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
     /* (932) ROM-Ausfuehrer von Get_To/Get_Within (FUN_8c0dd57c/7f0): fertig
-     * nur ueber FUN_8c01de98 = tol^2 > XZ-Abstand^2 zum Ziel; gelaufen wird
+     * ueber FUN_8c01de98 = tol^2 > XZ-Abstand^2 zum Ziel; gelaufen wird
      * ausschliesslich zum Knotenpunkt (+0x4b80, FUN_8c01dae6). Liefert A*
-     * den eigenen Knoten, tut der Schritt nichts -- ein gerades Endstueck
-     * zum Ziel gibt es nicht. HH_NAV_STRAIGHT=1 = das alte Endstueck unter
+     * den eigenen Knoten, ist das Teilziel FERTIG (1692) -- ein gerades
+     * Endstueck zum Ziel gibt es nicht. HH_NAV_STRAIGHT=1 = das alte Endstueck unter
      * 400 Einheiten (Kontrollarm). */
     static int straight = -1;
     if (straight < 0) { const char *se = getenv("HH_NAV_STRAIGHT"); straight = (se && se[0] == '1'); }
@@ -13204,6 +14943,20 @@ static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[
         }
         if (nr == 0) {
             if (straight) return asb_enemy_step_towards(e, o, goal, tol, speed, 0, dt);
+            /* (1692) eigener Knoten = Zielknoten: FERTIG, ohne Blick auf die
+             * Toleranz -- FUN_8c0dd57c gibt an 0x8c0dd654 und 0x8c0dd7c6 eins
+             * zurueck, FUN_8c0dd7f0 ebenso.  (932) liess ihn dort fuer immer
+             * stehen.  HH_GETTO_NODE_OLD=1 = (932). */
+            static int node_old = -1;
+            if (node_old < 0) { const char *q = getenv("HH_GETTO_NODE_OLD"); node_old = (q && q[0] == '1'); }
+            if (!node_old) {
+                static int said1692 = 0;
+                if (said1692 < 8) { said1692++;
+                    fprintf(stderr, "[ai] nav '%s': am Zielknoten %d, Ziel (%.0f, %.0f) noch %.0f entfernt -- Get_To fertig\n",
+                            path->name, e->nav_node, goal[0], goal[2], sqrtf(gx*gx + gz*gz)); }
+                asb_enemy_set_walk(e, o, 0);
+                return 1;
+            }
             /* (932) eigener Knoten = Zielknoten: zum Knotenpunkt, dann stehen */
             if (e->nav_node >= 0 && e->nav_node < path->point_count) {
                 const float *np = path->points[e->nav_node].pos;
@@ -13342,6 +15095,7 @@ static int asb_laser_muzzle(int i, float pos[3], float dir[3])
     if (i < 0 || i >= g_enemy_spawn_count || g_enemy_spawns[i].dead) return 0;
     GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
     if (!o) return 0;
+    if (asb_enemy_muzzle(&g_enemy_spawns[i], o, pos, dir)) return 1;   /* (1712) FUN_8c092d38: row 1 * 3000 */
     pos[0] = o->pos[0]; pos[1] = o->pos[1] + 120.0f; pos[2] = o->pos[2];
     obj_forward_from_yaw(o->rot[1], &dir[0], &dir[2]);
     dir[1] = 0.0f;
@@ -13777,6 +15531,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
         if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
+        if (asb_enemy_raise_wait(e, o)) return;          /* (1712) and for the gun */
         e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
@@ -13852,6 +15607,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
         if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
+        if (asb_enemy_raise_wait(e, o)) return;          /* (1712) and for the gun */
         e->ap_fire_cd = asb_ap_fire_ticks(e);
         { float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
           asb_enemy_shoot(i, e, o, at, "the player"); }
@@ -13892,6 +15648,7 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
         else { e->fire_cooldown = ENEMY_FIRE_PERIOD; asb_enemy_shoot(i, e, o, at, "the player"); }
         return;
     }
+    asb_enemy_raise_wait(e, o); e->aim_req = 0;        /* (1712) the FIRE_* layer must exist before it is raised */
     if (e->fire_wait_tick != s_tick30) {               /* once per frame, whichever site runs */
         e->fire_wait -= (float)asb_ai_ticks();
         e->fire_wait_tick = s_tick30;
@@ -13957,6 +15714,20 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
     float d = sqrtf(dx*dx + dz*dz);
     if (e->throw_ticks > 0) {                      /* (942) wirft gerade */
         int before = e->throw_ticks;
+        {   /* (1755) HH_THROW_HIT=<n>[:d]: hit a thrower <n> ticks before he lets go;
+             * d = blast damage (default 35 = Sturz), 0 = one plain hit */
+            static int left = -2; static float dmg = 35.0f;
+            if (left == -2) { const char *v = getenv("HH_THROW_HIT"), *c = v ? strchr(v, ':') : NULL;
+                              left = v ? atoi(v) : -1; if (c) dmg = (float)atof(c + 1); }
+            if (left >= 0 && before - e->throw_release <= left) {
+                int asb_enemy_blast_from(int obj_slot, float damage, const float centre[3]);
+                GameObject *hp = asb_resolve_obj(g_asb_player_slot);
+                left = -1;
+                fprintf(stderr, "[throw-test] Gegner %d, Rest %d (Freigabe bei %d)\n", i, before, e->throw_release);
+                if (dmg > 0.0f) asb_enemy_blast_from(e->object, dmg, hp ? hp->pos : o->pos);
+                else            asb_enemy_hit(e->object, 1.0f, 1, hp ? hp->pos : o->pos);
+            }
+        }
         e->throw_ticks -= asb_ai_ticks();
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
@@ -14264,9 +16035,72 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
     }
 }
 
+static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float tgt[3],
+                                  float tol, float speed, int follow_height, float dt);
+static int asb_ap_count(void);              /* (1557) */
+static int asb_enemy_walk_nav(AsbEnemySpawn *e, GameObject *o, const float goal[3], float tol, float speed, float dt);
+static const float *asb_ap_pos(int k);
+/* (1560) The ROM pair "LIFO Go_To, Get_To" (960): Get_To walks the graph
+ * (FUN_8c0dd57c, done within tol or at its time limit), then Go_To walks
+ * STRAIGHT (subgoal executor case 0, 0x8c05a622 -> FUN_8c01dae6), done
+ * within tol or at its limit.  Returns 1 when both are done. */
+static int asb_enemy_get_then_go(AsbEnemySpawn *e, GameObject *o, const float A[3],
+                                 float tol_get, float spd_get, int cap_get,
+                                 float tol_go, float spd_go, int cap_go, float dt)
+{
+    e->gw_ticks += asb_ai_ticks();
+    if (e->gw_stage == 0) {
+        int r = asb_enemy_walk_nav(e, o, A, tol_get, spd_get, dt);
+        if (r != 0 || e->gw_ticks > cap_get) { e->gw_stage = 1; e->gw_ticks = 0; }
+        return 0;
+    }
+    int r = asb_enemy_step_towards(e, o, A, tol_go, spd_go, 0, dt);
+    if (r != 0 || e->gw_ticks > cap_go) { asb_enemy_set_walk(e, o, 0); e->gw_stage = 0; e->gw_ticks = 0; return 1; }
+    return 0;
+}
+
+static void asb_enemy_gw_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, const GameObject *pl, float dt)
+{
+    if (e->gw_ap < 0) {
+        int best = -1; float bd = -1.0f;
+        for (int k = 0; pl && k < asb_ap_count(); k++) {
+            const float *A = asb_ap_pos(k);
+            float P[3] = { pl->pos[0], pl->pos[1] + 97.6f, pl->pos[2] };   /* DC hero lage = pelvis (1411) */
+            float dx = A[0]-P[0], dy = A[1]-P[1], dz = A[2]-P[2];
+            /* (1559) FUN_8c01155a is the SQUARED distance (fipr fv0,fv0): the
+             * ROM doubles d^2, not d */
+            float d = dx*dx + dy*dy + dz*dz;
+            if (!asb_enemy_sight_line(P, A)) d *= 2.0f;               /* blocked: d^2 counts double */
+            if (d > bd) { bd = d; best = k; }
+        }
+        if (best < 0) { asb_enemy_set_walk(e, o, 0); enemy_directive_goal_completed(&e->dir); return; }
+        e->gw_ap = best; e->gw_stage = 0;
+        if (getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[gw-ap] enemy %d: ActionPoint %d von %d bei (%.0f %.0f %.0f), Wert d^2 %.0f\n", i, best,
+                    asb_ap_count(), asb_ap_pos(best)[0], asb_ap_pos(best)[1], asb_ap_pos(best)[2], bd);
+    }
+    const float *A = asb_ap_pos(e->gw_ap);
+    /* Get_To 2.0 / 70 / 99999, then Go_To 1.0 / 40 / 99999 (the ROM's own
+     * limits).  (1692) At the goal node Get_To is DONE whatever the distance;
+     * the "waits out 99999" of (1558) is retracted. */
+    e->run = (e->gw_stage == 0);
+    if (asb_enemy_get_then_go(e, o, A, 70.0f, ENEMY_WALK_SPEED * 1.55f, 99999,
+                              40.0f, ENEMY_WALK_SPEED, 99999, dt)) {
+        if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-ap] enemy %d: am ActionPoint %d, Ziel erledigt\n", i, e->gw_ap);
+        e->gw_ap = -1;
+        enemy_directive_goal_completed(&e->dir);
+    }
+}
+
 static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
 {
     int goal = e->dir.goal;
+    /* (1537) FUN_8c059f84 runs the goal handler whenever all four queues
+     * are empty, and these handlers call FUN_8c05d444 unconditionally on
+     * the way in: 1 FindHero (0x8c064a54, mode 0), 3/4 Guard (mode 3),
+     * 16 Sit_and_Sleep (0x8c0653d4, mode 0), 19 Alerted (mode 4).  So a
+     * Set Head Mode 5 from a block lasts only until they refill. */
+    if (goal == 1 || goal == 3 || goal == 4 || goal == 16 || goal == 19) e->head_lastseen = 0;
     if (goal == 12 && asb_dodge_on()) { asb_enemy_dodge_tick(i, e, o, 0); return; }
     if (goal == 15 && asb_dodge_on()) {
         /* (940) Evade_Friendly_Fire = FUN_8c065324: ohne Sichtlinie (+0xe8)
@@ -14303,27 +16137,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                  * Blick = +0x4bc4.  +0x4bc4 = atan2(v.x, v.z) des Schusses
                  * (FUN_8c05b558).  Ohne Schussrichtung (Explosion im Port):
                  * die letzte Heldenposition wie in (941). */
-                int heavy = e->fall_heavy; e->fall_heavy = 0;
-                if (e->shot_dir_valid) {
-                    /* (1013) in Port-Gier: die DC-Gier atan2(v.x, v.z) + pi
-                     * (Blick (sin, cos) gegen (-sin, -cos), obj_use.c) */
-                    float a = obj_yaw_for_direction(e->shot_dir[0], e->shot_dir[2]);
-                    float d = a - o->rot[1];
-                    while (d >  3.14159265f) d -= 6.28318531f;
-                    while (d < -3.14159265f) d += 6.28318531f;
-                    if (fabsf(d) > 1.5707963f) { e->fall_clip = heavy ? 9 : 12; o->rot[1] = a + 3.14159265f; }
-                    else                       { e->fall_clip = heavy ? 15 : 14; o->rot[1] = a; }
-                    e->shot_dir_valid = 0;
-                } else {
-                    int front = 1;
-                    if (e->last_seen_valid) {
-                        float dx = e->last_seen[0] - o->pos[0], dz = e->last_seen[2] - o->pos[2];
-                        float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
-                        front = (dx*fx + dz*fz) >= 0.0f;
-                    }
-                    e->fall_clip = front ? (heavy ? 15 : 14) : (heavy ? 9 : 12);
-                }
-                int t = asb_enemy_play_index(e, o, e->fall_clip);
+                int t = asb_enemy_fall_down_start(e, o);   /* (1534) helper, FUN_8c0de018 */
                 int lie = goal == 7 ? (int)(30.0f * (1.0f + (float)(rand() % 41 - 20) / 100.0f))
                                     : 30 * (25 + rand() % 5 - 2);
                 e->dodge_ticks = (t > 0 ? t : 30) + lie;
@@ -14557,6 +16371,215 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         e->ap_step = 0; e->ap_replan = 1; e->tactic = 0; e->g2_approach = 0;
     }
     if (goal == 2 && asb_goal2_on()) { asb_enemy_goal2_tick(i, e, o, pl, dt); return; }
+    /* (1548) Wander = FUN_8c065400: Get_To (speed 1.0 = walk, tolerance 1)
+     * a random linked point of the patrol path (+0x24) from FUN_8c01decc,
+     * again on every arrival -- nothing about the hero.  Greywolf's Default
+     * block (`7 20 , 0 , 99999999`) is the only user.  The port ran it as
+     * FindHero (stood still without a last-seen point).
+     * HH_WANDER_OLD=1 = alt. */
+    if (asb_enemy_gladiator_tick(i, e, o, pl, goal, dt)) return;   /* (1678) */
+    if (asb_enemy_adam1_tick(i, e, o, pl, goal, dt)) return;       /* (1726) */
+    if (asb_enemy_adam2_tick(i, e, o, pl, goal)) return;           /* (1724) */
+    if (asb_enemy_adam3_tick(i, e, o, pl, goal, dt)) return;       /* (1725) */
+    if (goal == 20 && asb_wander_on()) { e->wander = 1; asb_enemy_patrol_tick(i, e, o, dt); return; }
+    /* (1557) Greywolf_GotoActionPoint 0x1b = FUN_8c01d7e4: over the
+     * ActionPoint pool (_DAT_8c189a74, 0x30 a point, count _DAT_8c189a6c)
+     * d = |hero (0x8c2e1a64) - point|, doubled when FUN_8c0476e0 (the
+     * sight line, _dec tree) is BLOCKED; the point with the LARGEST d wins
+     * (fcmp/gt at 0x8c01d884: d > best).  LIFO: Get_To(point, speed 2.0,
+     * tolerance 70), Go_To(point, 1.0, 40), Goal_Completed; time 99999.
+     * The port had no branch: Greywolf stood.  HH_GW_AP_OLD=1 = alt. */
+    if (goal == 27 && asb_gw_ap_on()) { asb_enemy_gw_ap_tick(i, e, o, pl, dt); return; }
+    /* (1560) Greywolf_WalkToFinalPos 0x18 = FUN_8c01d5bc: done once the xz
+     * distance^2 (FUN_8c011574) to (-11415, 1626, -810) is below 900.0, i.e.
+     * within 30; else look at the hero (+0x54 = 0x8c14b0d0) and Get_To /
+     * Go_To the point at speed 1.0 (time 999).  Not ported: the
+     * FUN_8c0dc278(*0x8c151dec, 0xb, 0, 2) call on arrival.
+     * HH_GW_FINAL_OLD=1 = alt. */
+    /* (1561) Greywolf_FinalPos 0x17 = FUN_8c01d498: one entry of the byte
+     * table 0x8c147c38 = 01 01 02 00 00 02 00 ff per handler run, index =
+     * the GLOBAL counter 0x8c147c40 (post-increment): 0/1/2 -> LIFO Fire
+     * (FUN_8c0e0820) + Turn_Towards (FUN_8c0e0ae0) to one of three fixed
+     * points (literals 0x8c01d528.., 0x8c01d5a0..); anything else -> Wait
+     * 30 (FUN_8c0e0e00) and counter = 0.  The state-10 branch (enemy+0xd ==
+     * 10 -> 11 while ai+0x328 == 0) is not ported.  HH_GW_FINALPOS_OLD=1 = alt. */
+    /* (1562) Greywolf_KillHero 0x16 = FUN_8c01d0f4, per tick: the weapon line
+     * (FUN_8c04769a, node ai+0x1c8 -> hero, mask 0x1000) blocked and the hero
+     * > 100 away -> strafe (FUN_8c0fe930, yaw ai+0x74 - pi/2, 0.8), no shot;
+     * clear -> stand.  Target yaw ai+0x318 = to the hero (FUN_8c01dd0e); one
+     * shot (ai+0x328 = 1, state 10) once |ai+0x74 - ai+0x318| < (20 - 20 d / R)
+     * degrees (d = FUN_8c011526, R = enemy+0x4cb4 = PPF tag 11) and ai+0xbc
+     * >= 1; state 10 with the request used -> Goal_Completed.  Not ported:
+     * the strafe step (he stands, no shot) and the ai+0xbc gate.
+     * HH_GW_KILL_OLD=1 = alt. */
+    /* (1565) Ramirez_Holdground 0x1c = FUN_8c01faec: whenever the clip has
+     * ended (ai+0x12c != 0, (1399)), FUN_8c0b6cc4(0,4): 0..2 -> clip 0xb,
+     * 3/4 -> clip 0xc (FUN_8c0fb460 by .AAD number), and DAT_8c147c48 = the
+     * clock DAT_8c147b30 (not ported).  HH_RAMIREZ_HOLD_OLD=1 = alt. */
+    static int rh_old = -1;
+    if (rh_old < 0) { const char *v = getenv("HH_RAMIREZ_HOLD_OLD"); rh_old = (v && v[0] == '1'); }
+    if (goal == 28 && !rh_old) {
+        asb_enemy_set_walk(e, o, 0);
+        if (e->gw_ticks > 0) { e->gw_ticks -= asb_ai_ticks(); return; }
+        int r = dc_rand_range(0, 4);
+        int clip = (r <= 2) ? 0xb : 0xc;
+        int len = asb_enemy_play_index(e, o, clip);
+        e->gw_ticks = len > 0 ? len : 30;
+        if (getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[ramirez] enemy %d: Holdground Zufall %d -> Clip %d, %d Takte\n", i, r, clip, len);
+        return;
+    }
+    /* (1568) Greywolf_Falldown 0x1a = FUN_8c01d770: LIFO Goal_Completed,
+     * 0x36 (shot bit on, FUN_8c0e2408), Play_Other_Anim 7 (FUN_8c0e15b0),
+     * 0x35 (shot bit off, FUN_8c0e247c) -- run as: bit off, clip 7, bit on,
+     * done -- and at once FUN_8c0dc278(_AS, 0xb, 0, 1): the random taunt.
+     * HH_GW_FALL_OLD=1 = alt. */
+    static int gf_old = -1;
+    if (gf_old < 0) { const char *v = getenv("HH_GW_FALL_OLD"); gf_old = (v && v[0] == '1'); }
+    if (goal == 26 && !gf_old) {
+        asb_enemy_set_walk(e, o, 0);
+        if (e->gw_stage == 0) {
+            if (o->aob_model) o->aob_model->col_flags &= ~0x1000u;          /* 0x35 */
+            int len = asb_enemy_play_index(e, o, 7);
+            e->gw_ticks = len > 0 ? len : 1; e->gw_stage = 1;
+            asb_script_t *as = asb_cue_target_script(); if (as) asb_script_fire(as, 0xb, 0, 1);
+            if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-fall] enemy %d: Sturzclip 7, %d Takte, Schussbit aus\n", i, len);
+            return;
+        }
+        if (e->gw_stage == 1) {
+            e->gw_ticks -= asb_ai_ticks();
+            if (e->gw_ticks > 0) return;
+            if (o->aob_model) o->aob_model->col_flags |= 0x1000u;           /* 0x36 */
+            e->gw_stage = 2;
+            if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-fall] enemy %d: Clip zu Ende, Schussbit an, Ziel erledigt\n", i);
+            enemy_directive_goal_completed(&e->dir);
+        }
+        return;
+    }
+    static int gw_kill_old = -1;
+    if (gw_kill_old < 0) { const char *v = getenv("HH_GW_KILL_OLD"); gw_kill_old = (v && v[0] == '1'); }
+    if (goal == 22 && asb_gw_ap_on() && !gw_kill_old && pl) {
+        asb_enemy_set_walk(e, o, 0);
+        float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
+        float d = sqrtf(dx*dx + dy*dy + dz*dz);
+        float tgt = obj_yaw_for_direction(dx, dz);
+        o->rot[1] = tgt;                                       /* ai+0x318 */
+        /* (1570) 0x8c01d472: every tick ai+0x320 = 1 -> the class-1 weapon
+         * module FUN_8c06b818 (0x8c06b892) springs ai+0xbc to 1.0 with
+         * FUN_8c069ee0(1.0, 0.2, 1.0): up in 5 ticks.  The shot needs
+         * ai+0xbc >= 1.0 (0x8c01d2fe..306).  HH_GW_AIM_OLD=1 = alt. */
+        static int gaim_old = -1;
+        if (gaim_old < 0) { const char *v = getenv("HH_GW_AIM_OLD"); gaim_old = (v && v[0] == '1'); }
+        if (!gaim_old) {
+            e->target_latch = 1;
+            e->aim_up += 0.2f * (float)asb_ai_ticks();
+            if (e->aim_up > 1.0f) e->aim_up = 1.0f;
+        }
+        if (e->gw_stage == 1) {                                /* state 10: the shot runs */
+            e->gw_ticks -= asb_ai_ticks();
+            if (e->gw_ticks <= 0) { e->gw_stage = 2; enemy_directive_goal_completed(&e->dir); }
+            return;
+        }
+        if (e->gw_stage == 2) return;
+        float a[3] = { o->pos[0], o->pos[1] + 120.0f, o->pos[2] };
+        float b[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        /* HH_GW_FORCE_BLOCK=1: PROBE, not ROM -- the weapon line counts as
+         * blocked, to exercise the strafe (1563) */
+        static int fb = -1;
+        if (fb < 0) { const char *v = getenv("HH_GW_FORCE_BLOCK"); fb = (v && v[0] == '1'); }
+        if ((fb || !asb_enemy_sight_line(a, b)) && d > 100.0f) {   /* blocked: strafe, no shot */
+            /* (1563) FUN_8c0fe930(ai, ai+0x74 - pi/2, 0.8): sideways at 0.8
+             * of the walk, the facing stays on the hero (the gait mixer
+             * picks the side clip).  HH_GW_STRAFE_OLD=1 = stand (1562). */
+            static int so = -1;
+            if (so < 0) { const char *v = getenv("HH_GW_STRAFE_OLD"); so = (v && v[0] == '1'); }
+            if (so) return;
+            float y = (e->yaw_init ? e->yaw_cur : tgt) - 1.5707964f;
+            float step = 0.8f * ENEMY_WALK_SPEED * dt;
+            o->pos[0] += -sinf(y) * step; o->pos[2] += -cosf(y) * step;
+            asb_enemy_set_walk(e, o, 1);
+            e->gw_strafe = 1;                                  /* (1566) side clip */
+            if (getenv("HH_GW_AP_TRACE")) {
+                static int c; if ((c++ % 30) == 0)
+                    fprintf(stderr, "[gw-kill] enemy %d: Waffenlinie blockiert, seitwaerts bei (%.0f %.0f), Sektorclip %d\n", i, o->pos[0], o->pos[2], e->focus_clip);
+            }
+            return;
+        }
+        const PpfProfile *pp = e->dir.profile;
+        float R = (pp && pp->sight_range > 0) ? (float)pp->sight_range : 1200.0f;
+        float tol = (20.0f - d * 20.0f / R) * 0.01745329238f;
+        float cur = e->yaw_init ? e->yaw_cur : o->rot[1];
+        float err = fabsf(asb_wrap_pi(tgt - cur));
+        if (getenv("HH_GW_AP_TRACE")) {
+            static int c; if ((c++ % 30) == 0)
+                fprintf(stderr, "[gw-kill] enemy %d: d %.0f R %.0f Toleranz %.1f Grad, Fehler %.1f Grad\n", i, d, R,
+                        tol * 57.29578f, err * 57.29578f);
+        }
+        if (!gaim_old && e->aim_up < 1.0f) return;             /* (1570) still raising */
+        if (!(err < tol)) return;
+        if (asb_enemy_fire_delay_wait(e)) return;
+        if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-kill] enemy %d: Schuss, Zielhaltung %.2f\n", i, e->aim_up);
+        float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
+        asb_enemy_shoot(i, e, o, at, "the player (KillHero)");
+        e->gw_stage = 1; e->gw_ticks = asb_ap_fire_ticks(e);
+        return;
+    }
+    static int gw_fp_old = -1;
+    if (gw_fp_old < 0) { const char *v = getenv("HH_GW_FINALPOS_OLD"); gw_fp_old = (v && v[0] == '1'); }
+    if (goal == 23 && asb_gw_ap_on() && !gw_fp_old) {
+        static const unsigned char SEQ[8] = { 1, 1, 2, 0, 0, 2, 0, 0xff };
+        static const float PT[3][3] = { { -10877.2f, 1623.4f, 113.7f },
+                                        {  -9988.9f, 1623.4f, -597.5f },
+                                        {  -9116.4f, 1623.4f, -774.8f } };
+        static int seq_ctr = 0;                              /* 0x8c147c40 */
+        asb_enemy_set_walk(e, o, 0);
+        if (e->gw_ap >= 0) {                                 /* Turn_Towards, then Fire */
+            const float *P = PT[e->gw_ap];
+            o->rot[1] = obj_yaw_for_direction(P[0] - o->pos[0], P[2] - o->pos[2]);
+            if (e->gw_stage == 0) {
+                if (asb_enemy_fire_delay_wait(e)) return;
+                asb_enemy_shoot(i, e, o, P, "FinalPos point");
+                e->gw_stage = 1; e->gw_ticks = asb_ap_fire_ticks(e);
+                return;
+            }
+        }
+        if (e->gw_ticks > 0) { e->gw_ticks -= asb_ai_ticks(); return; }
+        int entry = seq_ctr;
+        int v = (seq_ctr >= 0 && seq_ctr < 8) ? SEQ[seq_ctr] : 0xff;
+        seq_ctr++;
+        if (v <= 2) { e->gw_ap = v; e->gw_stage = 0; }
+        else { e->gw_ap = -1; e->gw_ticks = 30; seq_ctr = 0; }      /* Wait 30 */
+        if (getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[gw-finalpos] enemy %d: Eintrag %d -> %s\n", i, entry,
+                    v <= 2 ? (v == 0 ? "Punkt 0" : v == 1 ? "Punkt 1" : "Punkt 2") : "Wait 30");
+        return;
+    }
+    static int gw_final_old = -1;
+    if (gw_final_old < 0) { const char *v = getenv("HH_GW_FINAL_OLD"); gw_final_old = (v && v[0] == '1'); }
+    if (goal == 24 && asb_gw_ap_on() && !gw_final_old) {
+        static const float FP[3] = { -11415.0f, 1626.0f, -810.0f };
+        float fx = FP[0] - o->pos[0], fz = FP[2] - o->pos[2];
+        if (fx*fx + fz*fz < 900.0f) {
+            asb_enemy_set_walk(e, o, 0);
+            if (getenv("HH_GW_AP_TRACE")) fprintf(stderr, "[gw-final] enemy %d: Endpunkt erreicht (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+            /* (1567) FUN_8c0dc278(*0x8c151dec = the level's _AS script, 0xb, 0, 2):
+             * S28_30_HQ_4_AS.ASB's event-0xb handler, arg1 == 2, plays
+             * 'GreywolfTaunt4' once (flag 189,10).  HH_GW_TAUNT_OLD=1 = alt. */
+            static int tw_old = -1;
+            if (tw_old < 0) { const char *v = getenv("HH_GW_TAUNT_OLD"); tw_old = (v && v[0] == '1'); }
+            if (!tw_old) { asb_script_t *as = asb_cue_target_script(); if (as) asb_script_fire(as, 0xb, 0, 2); }
+            enemy_directive_goal_completed(&e->dir);
+            return;
+        }
+        e->run = 0;
+        /* Get_To / Go_To at 1.0, time 999 each (FUN_8c01d5bc); the handler
+         * re-runs once both are done and checks the 30 again */
+        if (asb_enemy_get_then_go(e, o, FP, 30.0f, ENEMY_WALK_SPEED, 999, 30.0f, ENEMY_WALK_SPEED, 999, dt)
+            && getenv("HH_GW_AP_TRACE"))
+            fprintf(stderr, "[gw-final] enemy %d: Get_To+Go_To durch, bei (%.0f %.0f)\n", i, o->pos[0], o->pos[2]);
+        return;
+    }
+    e->wander = 0;
     if (goal == 1 && asb_findhero_on() && fh_pool()) { asb_enemy_findhero_tick(i, e, o, pl, dt); return; }
     switch (goal) {
     case 1: case 2: case 11: case 12: case 13: case 19: case 20: case 21: {
@@ -14579,8 +16602,25 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 /* (1511) Close_Combat shoots through Gun_Attack (0x14) or
                  * Fire, Shot_Fight_Object through 6 x Fire: either way one
                  * shot per FIRE_MID clip, not every 45 frames. */
-                e->aim_at_player = 1;
-                asb_enemy_fire_forever_step(i, e, o, pl);
+                /* (1533) FUN_8c064f14 picks by range: hero's back turned
+                 * (|yaw diff| < pi/2) and 110 < d < 200 -> run in (Go_To,
+                 * tolerance 109) and Gun_Attack; d <= 110 -> Gun_Attack only,
+                 * the BLOW -- no shot; else Fire / the MP5 burst.
+                 * HH_CC_RANGE_OLD=1 = fire at every range (alt). */
+                static int crold = -1;
+                if (crold < 0) { const char *v = getenv("HH_CC_RANGE_OLD"); crold = (v && v[0] == '1'); }
+                float cdy = pl->pos[1] - o->pos[1];
+                float cd = sqrtf(dx*dx + cdy*cdy + dz*dz);
+                int back = fabsf(asb_wrap_pi(pl->rot[1] - o->rot[1])) < 1.5707964f;
+                if (!crold && goal == 11 && (cd <= 110.0f || e->gun_busy > 0)) {
+                    if (e->gun_busy <= 0) asb_enemy_gun_attack_start(i, e, o, pl);
+                } else if (!crold && goal == 11 && back && cd < 200.0f) {
+                    asb_enemy_set_walk(e, o, 1);
+                    asb_enemy_step_towards(e, o, pl->pos, 109.0f, ENEMY_WALK_SPEED * 1.55f, 1, dt);
+                } else {
+                    e->aim_at_player = 1;
+                    asb_enemy_fire_forever_step(i, e, o, pl);
+                }
             }
             else if (e->fire_cooldown > 0) e->fire_cooldown--;
             else {
@@ -14655,13 +16695,14 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         break;
     }
     case 5:                                   /* Patrol */
+        e->wander = 0;
         asb_enemy_patrol_tick(i, e, o, dt);
         break;
     case 3: case 4: {                         /* (935) Guard FUN_8c0633e0 / Guard2 FUN_8c0634e0 */
 #define ASB_MAX_ENEMY_SPAWNS_GUARD 256
         /* Get_To +0x4b94 (Toleranz 50, Tempo 1,0), Halt, Ausrichten auf
-         * +0x4b90 (FUN_8c0e0c38). Das Ruhe-Zufallsspiel (Alter > 100, 1/100:
-         * Anim 41+rand(6) bzw. 41+rand(1)) laesst der Port weg.
+         * +0x4b90 (FUN_8c0e0c38). Das Ruhe-Zufallsspiel (+0x4c38 > 100, 1/100:
+         * Anim 41 + rand(0,6) bzw. rand(0,1)) steht unten.
          * Kontrollarm HH_GUARD=0 = stehen, wo er ist. */
         static int on = -1;
         if (on < 0) { const char *ge = getenv("HH_GUARD"); on = !(ge && ge[0] == '0'); }
@@ -14687,9 +16728,9 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         o->rot[1] = e->guard_yaw;
         /* (936) Alter > 100, je Takt 1/100: Anim 41+rand(6) bzw. 41+rand(1) */
         for (int k = 0; k < asb_ai_ticks(); k++)
-            if (e->dir.frames > 100 && rand() % 99 == 0) {
-                int t = asb_enemy_play_index(e, o, 41 + rand() % (goal == 3 ? 6 : 1));
-                if (t > 0) { e->fh_look = t; break; }
+            if (e->idle_age > 100 && dc_rand_range(0, 99) == 0) {        /* (1700) +0x4c38, both ends included */
+                int t = asb_enemy_play_index(e, o, 41 + dc_rand_range(0, goal == 3 ? 6 : 1));
+                if (t > 0) { e->fh_look = t; e->idle_age = -t; break; }
             }
         break;
     }
@@ -14735,6 +16776,19 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
                     pl ? pl->pos[0] : 0, pl ? pl->pos[1] : 0, pl ? pl->pos[2] : 0, game_mode_get());
         }
     }
+    {   /* (1538) HH_POST_ENEMY / HH_POST_ENEMY2 = <Bild>:<Gegner>:<Bits>: PROBE,
+         * not ROM -- puts condition bits into one enemy's perception once
+         * (e.g. 64 Shot, 0x100000 Fired_At: the blocks that push All Search) */
+        static int pf[2] = { -2, -2 }, pi_[2]; static unsigned pb[2];
+        for (int q = 0; q < 2; q++) {
+            if (pf[q] == -2) { const char *v = getenv(q ? "HH_POST_ENEMY2" : "HH_POST_ENEMY"); pf[q] = -1;
+                               if (v && sscanf(v, "%d:%d:%i", &pf[q], &pi_[q], (int *)&pb[q]) != 3) pf[q] = -1; }
+            if (pf[q] >= 0 && i == pi_[q] && (int)kmyGetFrameCount() >= pf[q]) {
+                perception |= pb[q]; pf[q] = -1;
+                fprintf(stderr, "[test] enemy %d <- Bits 0x%x (Bild %u)\n", i, pb[q], (unsigned)kmyGetFrameCount());
+            }
+        }
+    }
     e->perc_acc |= perception;
     int run_goal = e->run_goal_last;
     for (int k = 0; k < ticks; k++) {
@@ -14757,7 +16811,18 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             laser_detect_tick(i, lold ? tg : (e->target_latch || busy));
         }
         if (e->hit_window_frames > 0) e->hit_window_frames--;
+        e->hit_pellets = 0;                              /* (1755) 0x8c0582f4: +0x4ce8 = 0 */
         if (e->gun_attack_frames > 0) e->gun_attack_frames--;
+    }
+    if (ticks > 0 && e->behaviour != 0) hud_gauge_boss_tick();   /* (1781) 0x8c058474: ai+0x28 != 0 -> HP widget shown */
+    if (ticks > 0 && e->behaviour != 0 && !deck_boss_active()) {
+        /* (1759) FUN_8c058dcc 0x8c05916e..0x8c05918c: every boss class
+         * (ai+0x28 != 0) writes its own life into gauge slot 0, each tick.
+         * At the deck gun FUN_8c0b3f6c writes after it (deck_boss.c).
+         * HH_BOSS_GAUGE=0 = alt (only Adam1 and the gladiator). */
+        static int bg = -1;
+        if (bg < 0) { const char *v = getenv("HH_BOSS_GAUGE"); bg = !(v && v[0] == '0'); }
+        if (bg) hud_gauge_set_value(e->hp > 0.0f ? e->hp : 0.0f, asb_enemy_hp_max(i), 0);
     }
     if (ticks > 0) e->perc_acc = 0;
     e->run_goal_last = run_goal;
@@ -14767,7 +16832,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         int q = e->fire_pend_queue;
         if (e->dir.busy[q] != -1) e->fire_pend = 0;      /* the goal was cleaned up meanwhile */
         else if (!pl || player_hp_get() <= 0.0f) { e->fire_pend = 0; enemy_directive_queue_done(&e->dir, q); }
-        else if (!asb_enemy_clip_running(e) && !asb_enemy_fire_delay_wait(e)) {   /* (1525) */
+        else if (!asb_enemy_clip_running(e) && !asb_enemy_fire_delay_wait(e) && !asb_enemy_raise_wait(e, o)) {   /* (1525), (1712) */
             float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
             e->fire_pend = 0;
             asb_enemy_face_point(o, pl->pos);
@@ -14784,11 +16849,19 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             asb_enemy_fire_forever_step(i, e, o, pl);   /* (1096) */
         }
     }
-    if (run_goal && !e->walk_active) asb_enemy_goal_tick(i, e, o, pl, dt);
+    if (run_goal && !e->walk_active) {
+        asb_enemy_goal_tick(i, e, o, pl, dt);
+        asb_enemy_focus_goal(e);                         /* (1707) */
+    }
     /* (719) Alerted (FUN_8c05d444 mode 4) and Gun_Attack look at the hero;
      * an enemy that lost him keeps the focus his Set_Focus subgoal set. */
     if (pl && (e->sees_player || e->aim_at_player))
         enemy_head_set(e->object, 3, NULL, g_asb_player_slot);
+    else if (e->head_lastseen && e->last_seen_valid) {
+        /* (1536) Set Head Mode 5: the frozen last-known position, +80 */
+        float p[3] = { e->last_seen[0], e->last_seen[1] + 80.0f, e->last_seen[2] };
+        enemy_head_set(e->object, 1, p, -1);
+    }
     else if (!e->aim_point_set)
         enemy_head_set(e->object, 0, NULL, -1);
 }
@@ -14844,9 +16917,12 @@ void asb_enemy_tick(void)
          * thing, so every counter below sees this frame's ticks */
         static float acc = 0.0f;
         s_tick30_prev = s_tick30;
-        acc += projectile_last_dt() * 30.0f;
+        acc += projectile_last_dt() * asb_tick_hz();
         while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
     }
+    aquadome_fight_tick(asb_ai_ticks());   /* (1674) FUN_8c01c694 aus FUN_8c04d830 */
+    laser_gate_tick(asb_ai_ticks());       /* (1748) FUN_8c092916 */
+    deck_boss_tick(asb_ai_ticks());        /* (1747) FUN_8c0b4306 */
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (pl) asb_player_death_tick(pl);
     {   /* (956) FUN_8c018424 + FUN_8c018c60: die Gueltigkeitsliste der
@@ -14877,7 +16953,7 @@ void asb_enemy_tick(void)
     /* (1066) FUN_8c0fb6f0's footsteps, per live enemy (footsteps.c) */
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         GameObject *so = asb_resolve_obj(g_enemy_spawns[i].object);
-        footsteps_tick_enemy(i, (so && !g_enemy_spawns[i].dead) ? so : NULL);
+        footsteps_tick_enemy(i, (so && !g_enemy_spawns[i].dead) ? so : NULL, g_enemy_spawns[i].behaviour);
     }
     /* (772) FUN_8c0582f4's head: DISABLE ALL ENEMIES (enemy_freeze.h).
      * The flag goes on/off on the EDGE, for the enemies alive then. */
@@ -14962,6 +17038,31 @@ void asb_enemy_tick(void)
         if (!o) continue;
         if (enemy_scene_held(e->object)) continue;   /* (810) record +0 = 0 under a cutscene */
         asb_enemy_reload_tick(i, e, o);                  /* (1075) */
+        if (e->gun_busy > 0) e->gun_busy -= asb_ai_ticks();                     /* (1533) */
+        if (e->gun_hit_wait > 0 && (e->gun_hit_wait -= asb_ai_ticks()) <= 0) {   /* (1533) FUN_8c01b308 */
+            e->gun_hit_wait = 0;
+            GameObject *hp = asb_resolve_obj(g_asb_player_slot);
+            if (hp && player_hp_get() > 0.0f) {
+                float dx = hp->pos[0] - o->pos[0], dy = hp->pos[1] - o->pos[1], dz = hp->pos[2] - o->pos[2];
+                float d = sqrtf(dx*dx + dy*dy + dz*dz);
+                float rel = asb_wrap_pi(obj_yaw_for_direction(dx, dz) - o->rot[1]);
+                int hit = fabsf(rel) < 0.3490659f && d < 110.0f;
+                if (hit) {
+                    hero_hit_damage(hp, o->pos, 10.0f, 2);
+                    /* 0x8c01b3bc..0x8c01b3f8: FUN_8c0d6462(group 33 = G_8c240108,
+                     * slot 0 "PunchGun", hero ctx+0x50, gain clamp(2*frand +
+                     * 0.2 - 1, 0, 1), 0, 1000) */
+                    float g = 2.0f * dc_frand() + 0.2f - 1.0f;
+                    if (g < 0.0f) g = 0.0f; if (g > 1.0f) g = 1.0f;
+                    if (g > 0.0f)
+                        pos_audio_emitter_start("Misc\\PunchGun", hp->pos[0], hp->pos[1], hp->pos[2],
+                                                0.0f, 1000.0f, g, 0, 1);
+                }
+                if (getenv("HH_ENEMY_SHOT_TRACE"))
+                    fprintf(stderr, "[asb] enemy %d Gun_Attack-Hieb: %.0f entfernt, Winkel %.2f -> %s\n",
+                            i, d, rel, hit ? "Treffer 10" : "vorbei");
+            }
+        }
         {   /* (1108) HH_ENEMY_POS_EVERY=<n>: each enemy's position and clip every n frames */
             static int every = -1;
             if (every < 0) { const char *v = getenv("HH_ENEMY_POS_EVERY"); every = v ? atoi(v) : 0; }
@@ -14970,13 +17071,32 @@ void asb_enemy_tick(void)
                 fprintf(stderr, "[enemypos] Bild %d Gegner %d (%.0f, %.0f, %.0f) Gier %.2f Blende %.2f/%d Clip %s Tempo %.1f\n", fr, i,
                         o->pos[0], o->pos[1], o->pos[2], o->rot[1], o->blend_alpha, o->anim ? o->anim->clip_count : 0,
                         (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "-",
-                        asb_enemy_gait_speed(o));
+                        asb_enemy_gait_speed(e, o));
+        }
+        if (e->stealth_wait > 0 && !e->dead) {           /* (1574) Zustand 0x16 */
+            /* (1767) FUN_8c0fb6f0 0x8c0fcb04..0x8c0fcb98: class 0, clip 0x26 --
+             * clip frame 0x10 plays group 47 sound 1 (volume 1, reach 500),
+             * frame 0x55 sound 0 (volume 0.5, reach 1000). */
+            if (e->behaviour == 0 && o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+                float f = o->anim_time * (float)o->anim->clips[o->anim_clip].fps;
+                for (int k = 0; k < 2; k++) {
+                    if ((e->stealth_snd >> k & 1) || f < (k ? 85.0f : 16.0f)) continue;
+                    e->stealth_snd |= (uint8_t)(1 << k);
+                    pos_audio_emitter_start(k ? "Enemies\\BodyFall4" : "Enemies\\AirLossAndSnapNeck",
+                                            o->pos[0], o->pos[1], o->pos[2], 0.0f, k ? 1000.0f : 500.0f,
+                                            k ? 0.5f : 1.0f, 0, 1);
+                    fprintf(stderr, "[asb] enemy %d Clip 38 Bild %.0f: %s\n", i, f, k ? "BodyFall4" : "AirLossAndSnapNeck");
+                }
+            }
+            e->stealth_wait -= asb_ai_ticks();
+            if (e->stealth_wait <= 0) { e->stealth_wait = 0; asb_enemy_die(i, 1); }
         }
         asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
-        if (!e->sees_player && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
-            e->aim_up -= 0.2f * projectile_last_dt() * 30.0f;
+        if (!e->sees_player && !e->aim_req && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
+            e->aim_up -= 0.2f * projectile_last_dt() * asb_tick_hz();
             if (e->aim_up < 0.0f) e->aim_up = 0.0f;
         }
+        e->aim_req = 0;
         if (e->flame_t > 0.0f) {                         /* (1076) 0x8c0fd99a */
             e->flame_t -= projectile_last_dt();
             if (e->flame_t <= 0.0f) asb_enemy_weapon_flame(e, o, 0);
@@ -14990,7 +17110,19 @@ void asb_enemy_tick(void)
         if (e->has_dir) {
             asb_enemy_directive_frame(i, e, o, (pl && player_hp_get() > 0.0f) ? pl : NULL, dt);
             asb_enemy_focus_gait(e, o, (pl && player_hp_get() > 0.0f) ? pl : NULL);   /* (1127) */
+            /* (1545) Align with dir: the target holds until the turn is in */
+            if (e->align_on && !e->dir.busy[e->align_queue]) e->align_on = 0;
+            if (e->align_on) o->rot[1] = e->align_yaw;
             asb_enemy_turn(e, o, dt);                    /* (1114) */
+            if (e->align_on) {
+                float yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
+                if (fabsf(asb_wrap_pi(e->align_yaw - yaw)) < 0.01745329238f) {
+                    e->align_on = 0;
+                    enemy_directive_queue_done(&e->dir, e->align_queue);
+                    if (getenv("HH_ALIGN_TRACE"))
+                        fprintf(stderr, "[ai] enemy %d Align fertig (Bild %u)\n", i, (unsigned)kmyGetFrameCount());
+                }
+            }
             continue;
         }
         if (pl && player_hp_get() > 0.0f)
@@ -15027,7 +17159,7 @@ void asb_enemy_tick(void)
             if (e->sense_ticks <= 0.0f) e->sense_ticks = 60.0f;   /* enemy+0x4c68 = 60 */
         }
     }
-    enemy_head_tick(dt * 30.0f);        /* (719) one solver step for every head */
+    enemy_head_tick(dt * asb_tick_hz());        /* (719) one solver step for every head */
 }
 
 /* (733) Der lautlose Angriff auf dem Weg des DC: `FUN_8c05cb50` setzt im
@@ -15257,6 +17389,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->fire_frame = -1.0f; e->aim_height = 0.0f; e->aim_layered = 0;     /* (1102) */
     e->wiggle_clip[0] = 0; e->wiggle_path[0] = 0; e->wiggle_tried = 0;  /* (1119) */
     e->wig_walk = e->wig_run = e->wig_phase = 0.0f;
+    e->gait_tried = 0; e->gait_wr = 0.0f; e->gait_patrol_fr = 0; e->idle_age = 0; e->patrol_turn = 0;   /* (1700) */
     e->flinch_on = e->flinch_up = 0; e->flinch_w = 0.0f; e->flinch_clip[0] = 0;   /* (1122) */
     e->ov_on = 0; e->ov_w = 0.0f; e->ov_clip[0] = 0;                     /* (1123) */
     e->other_w = 0.0f;                                                    /* (1125) */
@@ -15300,9 +17433,10 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->patrol_node = e->patrol_prev = -1;
     e->inactive = 0;
     e->has_dir  = 0;
-    e->walk_active = 0; e->aim_point_set = 0; e->aim_at_player = 0;
+    e->walk_active = 0; e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
     e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0;
+    e->gun_hit_wait = 0; e->gun_busy = 0;         /* (1533) */
     e->fire_delay = 0.0f;                         /* (1525) gegner+0x7c */
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;
     if (profile >= 0 && profile < g_asb_enemy_profile_count &&
@@ -15373,6 +17507,15 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
              * (0x8c0576c2..0x8c0576d4) -- what hero_target.c aims at. */
             asb_target_record_add(e->object, 1, 1, 1, 40.0f, 1.0f);
             asb_enemy_weapon_dress(g_enemy_spawn_count, e, o);   /* (1076) FUN_8c065d74 + FUN_8c06877c */
+            if (asb_enemy_is_gw(e)) gw_cannon_init();            /* (1722) FUN_8c069f84 -> FUN_8c11c938 */
+            if (asb_enemy_is_gw(e)) {                            /* (1768) FUN_8c069f84: the rain on Greywolf */
+                static const char *const k_rain[3] = { "Raindrops_Head", "Raindrops_Shoulders_01", "Raindrops_Shoulders_02" };
+                int n = 0;
+                for (int k = 0; k < 3; k++) n += asb_emitter_named(e->object, k_rain[k], 1);
+                fprintf(stderr, "[asb] Greywolf: %d von 3 Regenemittern laufen\n", n);
+            }
+            if (e->behaviour == 5) ad2_init(e->object);          /* (1724) FUN_8c05ef98 */
+            if (e->behaviour == 6 && ad2_on()) a3f_init(e->object);   /* (1725) FUN_8c06205c */
             /* Die Rueckverweisung auf den Typ -- siehe object.h. */
             o->type_handle = arg2;
             o->type_space  = OBJTYPE_SPACE_NAMEDRES;
@@ -15758,6 +17901,20 @@ static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path 
     fprintf(stderr, "[asb] API[180]: Gegner %d patrouilliert jetzt '%s' (Platz %d)\n", idx, e->patrol_path, slot);
 }
 
+/* (1721) FUN_8c058cfc for an object slot: the place, and the path node anew */
+void asb_enemy_place(int obj_slot, const float pos[3])
+{
+    int i = asb_enemy_index_for_object(obj_slot);
+    GameObject *o = asb_resolve_obj(obj_slot);
+    if (i < 0 || !o) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[i];
+    obj_set_pos(o, pos[0], pos[1], pos[2]);
+    o->phys_last_safe_valid = 0;
+    e->patrol_idx = -2;
+    e->nav_node = -1; e->nav_wp_valid = 0;
+    e->walk_active = 0; e->walking = 0;
+}
+
 static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_nearest_path_point */
 {
     /* DC: pops 4 ints -- (x,y,z) numerically converted to float via a
@@ -15794,14 +17951,21 @@ static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_near
         AsbEnemySpawn *e = &g_enemy_spawns[i181];
         GameObject *o = asb_resolve_obj(e->object);
         if (o) {
-            obj_set_pos(o, (float)x181, (float)y181, (float)z181);
+            /* (1692) Der Gegnertakt fragt den Boden in jeder Tiefe ab
+             * (0x8c0fb772 -> FUN_8c0791f2 -> FUN_8c077d9c); der Bodenfang des
+             * Ports reicht nur +-500.  Im Aquadome steht y 0 im Skript und
+             * der Boden auf -665: der Rueckkehrer schwebte. */
+            float y0 = (float)y181, g0;
+            if (!asb_enemy_reset_old() && asb_ground_height_dc((float)x181, y0, (float)z181, &g0) &&
+                fabsf(g0 - y0) > 500.0f) y0 = g0;
+            obj_set_pos(o, (float)x181, y0, (float)z181);
             o->phys_last_safe_valid = 0;
             e->patrol_idx = -2;            /* nearest node again, from the new place */
             e->nav_node = -1; e->nav_wp_valid = 0;
             e->walk_active = 0; e->walking = 0;
             static int said181 = 0;
             if (said181 < 8) { said181++;
-                fprintf(stderr, "[asb] warp_enemy: Gegner %d -> (%d, %d, %d)\n", i181, x181, y181, z181); }
+                fprintf(stderr, "[asb] warp_enemy: Gegner %d -> (%d, %d, %d), y %.0f\n", i181, x181, y181, z181, y0); }
         }
     }
 }
@@ -15938,6 +18102,10 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
             asb_pop_int(s);
             int idx = (int)(raw - 0x40000000ull);
             GameObject *o = asb_enemy_spawn_object(idx);
+            /* HH_FORCE_IN_PLAY=<enemy>: PROBE, not ROM -- that enemy is never
+             * taken out of play (to measure goals of scripted-in bosses, 1565) */
+            {   const char *fp = getenv("HH_FORCE_IN_PLAY");
+                if (fp && atoi(fp) == idx && !value) { value = 1; } }
             if (o) {
                 o->render_mode = value ? 0 : 2;
                 static int said183 = 0;
@@ -16363,36 +18531,30 @@ static void api_191(asb_script_t *s)   /* [191] FUN_8c024694  tick_enemy_ai_now 
     asb_pop_int(s);
 }
 
-static void api_192(asb_script_t *s)   /* [192] configure_enemy_attack_cycle(enemy, ...) (tentative) — FUN_8c0246bc -> FUN_8c0fb460 */
+static void api_192(asb_script_t *s)   /* [192] enemy_play_body_clip — FUN_8c0246bc -> FUN_8c0fb460 (1576) */
 {
-    /* DC: pops 8 values (7 ints + 1 u16), forwards 6 of them plus the
-     * enemy's AI record to FUN_8c0fb460, and writes the u16 into
-     * enemy+0x20+0x114. FUN_8c0fb460 writes a full weapon/attack-cycle
-     * configuration block into the enemy record: two inverse-rate floats
-     * (`1/burst_count`, `1/rate`, defaulting the divisor to 1 if 0), an
-     * "active" flag (`+0x120=1`), and 4 more raw parameters
-     * (`+0x124`/`0x128`/`0x130`/`0x134`) — and, if the last of those is
-     * non-zero, clears `enemy+0x230`/`+0x330` to `0`. Those exact two
-     * fields are the **same ones `FUN_8c0fb6f0`'s per-class weapon-fire
-     * logic clears when starting an attack-animation cycle** (already
-     * ground-truthed in the systematic-sweep enemy-AI work) — confirming
-     * this is the **attack-cycle configuration/setup call** feeding that
-     * dispatcher (burst count, fire rate, and weapon parameters).
-     * Ground-truthed via FUN_8c0246bc -> FUN_8c0fb460. No enemy AI
-     * record is modeled on this port, so pop the 8 values to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* (1576) Korrektur: FUN_8c0fb460 ist Play_Other_Anim, der Startpunkt
+     * eines Ganzkoerper-Clips, keine Angriffskonfiguration.  FUN_8c0246bc
+     * popt 8 Werte -- in Skriptreihenfolge Gegner, AAD-Clip (+0x11c),
+     * Einblendtakte (+0x10c = 1/n), Ausblendtakte (+0x110 = 1/n), Abspielart
+     * (+0x138: 1 = Schleife, 2 = einmal und am letzten Bild halten, setzt
+     * dann +0x12c), Ruecksetzflag (+0x124: am Ende FUN_8c0fdcfc, vgl.
+     * (1513)), +0x128 und als letztes ein u16 = Startbild (+0x114, der
+     * Bildzaehler) -- und reicht 0, 0 als 8./9. Argument weiter (+0x130,
+     * +0x134 = "Hocke beenden").  Im cd1-Korpus ruft KEIN Skript API[192]
+     * (tools/api_num_args.py), darum nur Stapelausgleich. */
     for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
 
-static void api_193(asb_script_t *s)   /* [193] FUN_8c024744  copy_enemy_transform_snapshot(enemy_ref) (tentative) */
+static void api_193(asb_script_t *s)   /* [193] FUN_8c024744  set_enemy_guard_rotation(enemy_ref) */
 {
-    /* DC: pops 1 int (enemy ref); the 8-byte transform copy (object+0x74
-     * -> enemy+0x4b90) is entirely internal, no further VM operands.
-     * Ground-truthed via FUN_8c024744. No per-enemy AI record is modeled
-     * on this port, so pop the ref to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+    /* (1760) enemy+0x4b90 = the object's rotation (+0x74, three words): the
+     * enemy keeps its present facing as guard direction, as subgoal 0x2a
+     * does.  One call site, SXX_SHIP_MAIN_F4. */
+    int idx = asb_pop_int(s) - ASB_ENEMY_HANDLE_BASE;
+    if (idx < 0 || idx >= g_enemy_spawn_count) return;
+    GameObject *o = objman_get(objman_get_global(), g_enemy_spawns[idx].object);
+    if (o) g_enemy_spawns[idx].guard_yaw = o->rot[1];
 }
 
 static void api_194(asb_script_t *s)   /* [194] FUN_8c024788  despawn_enemy(enemy_ref) */
@@ -16928,12 +19090,20 @@ static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  damage_enemy(enemy
      * the Adam boss fight, the same encounter whose ADAM_ARMOR.ASB raises the
      * LosingArmor condition bit (todo.md (242)).
      *
-     * Not implemented: this port has no enemy health field. The pop shape was
-     * already correct, so this is a label + documentation fix only. */
+     * Implemented in (1739). */
     asb_pop_int(s);       /* ignored by the DC handler */
     asb_pop_int(s);       /* ignored by the DC handler */
-    asb_pop_float(s);     /* damage amount */
-    asb_pop_int(s);       /* enemy */
+    float amount = asb_pop_float(s);
+    int idx = asb_pop_int(s) - ASB_ENEMY_HANDLE_BASE;
+    /* (1739) FUN_8c05b1f4: only enemy+0x10 goes down -- no Shot message, no
+     * reaction; the perception scan raises Died.  The two boss clamps to 1.0
+     * are not taken over. */
+    if (idx < 0 || idx >= g_enemy_spawn_count) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    if (enemy_down(e) || e->ai_override[1]) return;
+    e->hp -= amount;
+    fprintf(stderr, "[asb] API[203]: enemy %d -%.0f -> %.0f hp\n", idx, (double)amount, (double)e->hp);
+    if (!e->has_dir && !(e->hp > 0.0f)) asb_enemy_die(idx, 0);
 }
 
 static void api_204(asb_script_t *s)   /* [204] get_enemy_by_name(name_ref) -> enemy_ptr — FUN_8c024a08 -> FUN_8c05ced6 */
@@ -16947,11 +19117,21 @@ static void api_204(asb_script_t *s)   /* [204] get_enemy_by_name(name_ref) -> e
      * confirmed string-compare `FUN_8c0dd3a4`. Returns the matching
      * enemy record pointer, or logs `"Enemy name not found: %s"` and
      * returns 0 if none match. Pushes 1 int result. Ground-truthed via
-     * FUN_8c024a08 -> FUN_8c05ced6. No per-enemy AI record is modeled on
-     * this port, so push a 0 sentinel (previous stub did neither — same
-     * bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * FUN_8c024a08 -> FUN_8c05ced6. 
+     * (1758) BUILT.  The name is the one API[199] gives (FUN_8c05cec2 writes
+     * enemy+0x4c80).  The ten call sites are Adam2's nine armour scripts:
+     * with 0 they could not switch his Armor_* parts on and off, nor pass
+     * 85 % of a body hit on to him.  HH_API204_OLD=1 = alt. */
+    const char *name = asb_pop_str(s);
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_API204_OLD"); old = (v && v[0] == '1'); }
+    int h = name && !old ? asb_entity_registry_get(name) : -1;
+    int i = h - ASB_ENEMY_HANDLE_BASE;
+    if (h < 0 || i < 0 || i >= g_enemy_spawn_count) {
+        fprintf(stderr, "[asb] Enemy name not found:>%s\n", name ? name : "?");
+        h = 0;
+    }
+    asb_push_int(s, h);
 }
 
 static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_type_stats */
@@ -17025,9 +19205,9 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
 /* (966) FUN_8c0d8d98, Fall Byte 3 == 3 (die Rakete): FUN_8c06ffbc(Quelle,
  * Punkt, 7, innen, innen + aussen, Schaden) -- Quelle = das Objekt des
  * Schuetzen (rec+0x24 -> +0x1c), sonst der Held. */
-static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage)
+static void asb_projectile_blast(int owner, const float pos[3], float inner, float radius, float damage, int mask)
 {
-    asb_area_hazard(owner >= 0 ? owner : g_asb_player_slot, pos[0], pos[1], pos[2], inner, radius, damage, 7);
+    asb_area_hazard(owner >= 0 ? owner : g_asb_player_slot, pos[0], pos[1], pos[2], inner, radius, damage, mask);
 }
 
 void asb_area_hazard(int src, float bx, float by, float bz, float inner, float outer,
@@ -17038,9 +19218,22 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
     if (mask & 0x1) {
         GameObject *hero = asb_resolve_obj(g_asb_player_slot);
         if (hero) {
-            float dx = hero->pos[0] - bx, dy = hero->pos[1] - by, dz = hero->pos[2] - bz;
+            /* (1784) FUN_8c06fb7c: the distance is to 0x8c2e1a64 = ctx+0x50, the
+             * HIP, and the line from the blast to it (0x8c06fbea, _dec, mask
+             * 0x1000) must be free -- unless the hero himself is the source
+             * (0x8c06fbfe). The port measured to the feet and let blasts
+             * through walls. HH_BLAST_HERO_OLD=1 = alt. */
+            static int hold = -1;
+            if (hold < 0) { const char *he = getenv("HH_BLAST_HERO_OLD"); hold = (he && he[0] == '1'); }
+            float at_h[3] = { bx, by, bz };
+            float hip[3]  = { hero->pos[0], hero->pos[1] + (hold ? 0.0f : hero_hip_height()), hero->pos[2] };
+            float dx = hip[0] - bx, dy = hip[1] - by, dz = hip[2] - bz;
             float d  = sqrtf(dx*dx + dy*dy + dz*dz);
             float dmg = asb_blast_damage(d, inner, outer, max_damage);
+            if (!hold && dmg > 0.0f && src != g_asb_player_slot && !asb_shot_line_clear(at_h, hip)) {
+                fprintf(stderr, "[asb] blast: player at d=%.0f is behind cover, nothing\n", (double)d);
+                dmg = 0.0f;
+            }
             /* The 30.0 floor is the DC's, and it lives in the caller there
              * too (0x8c06fcbe), not inside the falloff arithmetic. */
             /* (1008)/(1021) 0x8c06fcc0: FUN_8c10e8b6(ctx, 0, kind, dmg) in BOTH
@@ -17299,7 +19492,9 @@ void asb_shoot_probe(void)
     }
     if (at < 0) return;
     tick++;
-    if (tick < at || fired >= 10 || (tick - at) % 10) return;
+    static int hits = 0;                    /* HH_SHOOT_N=<n>: fewer than ten */
+    if (!hits) { const char *e = getenv("HH_SHOOT_N"); hits = e ? atoi(e) : 10; if (hits < 1) hits = 1; }
+    if (tick < at || fired >= hits || (tick - at) % 10) return;
     ObjectManager *mgr = objman_get_global();
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (!mgr || !pl) return;
@@ -17622,13 +19817,12 @@ static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8  register_carrier_v
      * "radius, height" is the shape of the two floats, not a verified
      * meaning.
      *
-     * Not modelled on this port; pop the 3 values to keep the stack
-     * balanced (pop order was already correct).
-     * INERT: its only callers are in SXX_LAB_ELEVATOR, which ships on cd2
-     * alone (checked 2026-11-06, todo.md (1183)) -- out of scope. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * (1739): the paragraph above guessed wrong, see below. */
+    /* (1739) The consumer is read now and it is no carrier: a figure
+     * inside the box is pushed out of it, see src/world_sensors.c. */
+    float lz = asb_pop_float(s);
+    float lx = asb_pop_float(s);
+    push_box_add(asb_pop_int(s), lx, lz);
 }
 
 static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4  load_collision_tree_primary */
@@ -17791,10 +19985,6 @@ static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8  set_input_context 
 /* The global game-mode register, DC DAT_8c14b61c. See game_mode.h for the
  * mode space and for the mode-13 deferral that is deliberately not modelled. */
 static int g_game_mode = 0;
-/* API[436] saves the pre-game-over mode here, mirroring DC `_DAT_8c238748`.
- * Nothing restores it yet -- the DC's restore path is part of the continue/
- * retry flow this port does not have. */
-static int g_game_over_saved_mode = 0;
 /* (855) HH_MODE_TRACE=1: jeder Moduswechsel mit Bildnummer. */
 void game_mode_set(int mode)
 {
@@ -18072,15 +20262,92 @@ void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam)
 /* (678) The flag spaces and the player's place, to and from a save file.
  * Sections are length-prefixed so a wider array on either side still
  * reads.  Returns 1 on success. */
+/* (1672) Ende von Disc 1: der Fortsetzungspunkt, den der DC-Spielstand
+ * traegt.  S65_MOVIE.ASB ruft API[234] (Startpunkt auf Disc 2), API[229]
+ * ("SXX_AQ_MAIN" -> FUN_8c095444 schreibt den Namen SOFORT nach 0x8c2476ac),
+ * API[58] (FUN_8c0dc9a8: Momentaufnahme -- Levelname 0x8c2476ac ->
+ * 0x8c24d444, Spawnsatz 0x8c248364.. -> 0x8c2cf04c..) und erst dann
+ * API[596], das nur die Wechselflagge 0x8c150e64 nullt.  Der Spielstand
+ * (FUN_8c09c5ec) schreibt Name 0x8c24d444 und Disc 0x8c15174c = 2: geladen
+ * wird also SXX_AQ_MAIN am Startpunkt, nicht S65_MOVIE.  Der Port-Spielstand
+ * schrieb das laufende Level + Heldenlage + Disc 1.  HH_DISC_END_SAVE_OLD=1
+ * = alt. */
+static char  g_disc_end_scene[64];
+static float g_disc_end_pos[3], g_disc_end_yaw;
+static int   g_disc_end_set;
+
+int asb_disc_end_continue(char *scene, size_t cap, float pos[3], float *yaw_deg)
+{
+    if (!g_disc_end_set) return 0;
+    if (scene) snprintf(scene, cap, "%s", g_disc_end_scene);
+    if (pos) { pos[0] = g_disc_end_pos[0]; pos[1] = g_disc_end_pos[1]; pos[2] = g_disc_end_pos[2]; }
+    if (yaw_deg) *yaw_deg = g_disc_end_yaw;
+    return 1;
+}
+void asb_disc_end_clear(void) { g_disc_end_set = 0; }
+
+/* (1763) FUN_8c072420 state 2 (0x8c072e84..0x8c072fa2): the game a New Game
+ * Plus starts from.  Entrance and level are S01_04_MOVIE's for S05_LAB, the
+ * equipment is NEWGAME.ASB's; only the save page after it writes it out. */
+static int g_asb_active_character;
+static void set_active_character(int angela);
+void asb_new_game_plus(int award)
+{
+    snprintf(g_disc_end_scene, sizeof g_disc_end_scene, "S05_LAB");
+    g_disc_end_pos[0] = -8851.0f; g_disc_end_pos[1] = 0.0f; g_disc_end_pos[2] = 385.0f;
+    g_disc_end_yaw = -80.0f;
+    g_disc_end_set = 1;
+    g_pending_level_set = 0;                             /* 0x8c150e64 = 0 */
+    save_game_set_disc(1);
+    ui_text_set_subtitle("HeadHunter");                  /* 0x8c24766c, the save's place: "HeadHunter V2" */
+    asb_flags_reset_all();                               /* FUN_8c070f60 */
+    if (award) asb_cond_flag_set(0xbd, 8, 1);
+    hero_weapon_new_game();                              /* FUN_8c11256a */
+    inventory_reset();                                   /* FUN_8c08f13c */
+    skillpoint_hud_new_game();                           /* 0x8c072f9e: FUN_8c048f90 */
+    game_stats_drop_running();                           /* FUN_8c073ef4 */
+    asb_numbered_flag_set(12, -1);
+    set_active_character(0);
+    inventory_add(2, 1);  inventory_add(79, 1000); inventory_add(90, 1);
+    set_active_character(1);
+    inventory_add(12, 1); inventory_add(79, 1000); inventory_add(90, 1);
+    set_active_character(0);
+    hero_weapon_select_item(2);                          /* FUN_8c08feb4 */
+}
+
+/* (1793) FUN_8c09c5ec writes the last checkpoint SNAPSHOT (0x2be4 bytes from
+ * 0x8c2cf04c) and its level name, not the moment: a game saved in the middle
+ * of a level goes on at that level's entrance, with the flags, items, health
+ * and weapon from there.  Live state only without a snapshot, and where the
+ * start is set by hand (end of disc 1, New Game Plus), which the snapshot
+ * predates.  HH_SAVE_LIVE=1 = the port's old way. */
+int asb_save_from_checkpoint(AsbCheckpointSave *o)
+{
+    if (!g_ck_valid || g_disc_end_set || !g_ck_scene[0] || getenv("HH_SAVE_LIVE")) return 0;
+    if (o) {
+        snprintf(o->scene, sizeof(o->scene), "%s", g_ck_scene);
+        o->weapon = g_ck_weapon; o->grid = g_ck_grid; o->hp = g_ck_hp; o->points = g_ck_points; o->cam = g_ck_cam;
+    }
+    return 1;
+}
+
 int asb_state_serialize(FILE *f)
 {
+    const int ck = asb_save_from_checkpoint(NULL);
+    const void *cond = ck ? (const void *)g_ck_cond : (const void *)g_asb_cond_flags;
+    const void *numb = ck ? (const void *)g_ck_numbered : (const void *)g_asb_numbered_flags;
     uint32_t n = ASB_COND_RECORDS * 8, m = ASB_NUMBERED_FLAGS;
     float pos[3] = { 0, 0, 0 }, yaw = 0.0f;
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (pl) { pos[0] = pl->pos[0]; pos[1] = pl->pos[1]; pos[2] = pl->pos[2]; yaw = pl->rot[1] * 180.0f / 3.14159265f; }
     else if (g_asb_scripted_anchor_valid) { pos[0] = g_asb_scripted_anchor[0]; pos[1] = g_asb_scripted_anchor[1]; pos[2] = g_asb_scripted_anchor[2]; }
-    if (fwrite(&n, 4, 1, f) != 1 || fwrite(g_asb_cond_flags, 4, n, f) != n) return 0;
-    if (fwrite(&m, 4, 1, f) != 1 || fwrite(g_asb_numbered_flags, 1, m, f) != m) return 0;
+    if (g_disc_end_set) {                       /* (1672) 0x8c2cf04c.. = Startpunkt auf Disc 2 */
+        pos[0] = g_disc_end_pos[0]; pos[1] = g_disc_end_pos[1]; pos[2] = g_disc_end_pos[2];
+        yaw = g_disc_end_yaw;
+    }
+    if (ck) { memcpy(pos, g_ck_pos, sizeof(pos)); yaw = g_ck_yaw * 57.29578f; }
+    if (fwrite(&n, 4, 1, f) != 1 || fwrite(cond, 4, n, f) != n) return 0;
+    if (fwrite(&m, 4, 1, f) != 1 || fwrite(numb, 1, m, f) != m) return 0;
     if (fwrite(pos, 4, 3, f) != 3 || fwrite(&yaw, 4, 1, f) != 1) return 0;
     return 1;
 }
@@ -18651,6 +20918,36 @@ static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  register_glow_seco
 }
 
 static void asb_hide_weapon_surfaces(AOBModel *model);
+/* (1735) The port's hero code picks its clips by NAME from the object's own
+ * list (jack_clip_index), and only level_spawn_jack() ever filled one.  A
+ * possessed Angela -- 13 levels of disc 2 -- came with her bare model: she
+ * slid through the level without a pose, and every reader of the gait clip
+ * (footsteps, weapon swing ctx+0xe4/+0xec) saw nothing.  On the DC the clips
+ * hang on the TYPE, filled by the manifest (API[88], ANGELA.AAD, 81 clips);
+ * take them from there.  STAND first: the pick falls back to index 0.
+ * HH_POSSESS_CLIPS=0 = alt. */
+static void asb_possess_attach_clips(GameObject *o)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_POSSESS_CLIPS"); on = !(e && e[0] == '0'); }
+    if (!on || !o || o->type_handle <= 0 || strcasestr(o->name, "OnBike")) return;
+    int n = objtype_type_clip_count(o->type_handle), stand = -1, added = 0;
+    for (int i = 0; i < n; i++) {
+        const char *nm = objtype_type_clip_name(o->type_handle, i);
+        if (nm && strcasecmp(nm, "STAND") == 0) stand = i;
+    }
+    if (stand < 0) return;                       /* not a walking figure */
+    if (!o->anim) obj_play_anim(o, objtype_type_clip(o->type_handle, stand), 0);
+    if (!o->anim) return;
+    for (int i = 0; i < n; i++) {
+        const char *nm = objtype_type_clip_name(o->type_handle, i), *pth = objtype_type_clip(o->type_handle, i);
+        if (!nm || !pth || asb_enemy_clip_index(o, nm) >= 0) continue;
+        obj_append_anim_clip(o, pth); added++;
+    }
+    fprintf(stderr, "[asb] possess_as_player: '%s' bekommt %d Clips ihres Typs %d, zusammen %d\n",
+            o->name, added, o->type_handle, o->anim->clip_count);
+}
+
 static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN_8c025f48 */
 {
     /* DC: pops one object handle, resolves it (FUN_8c0dc150, the same
@@ -18754,20 +21051,25 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
         fprintf(stderr, "[asb] possess_as_player: handle %d now IS '%s' "
                         "(placeholder retired into slot %d)\n",
                 handle, player->name[0] ? player->name : "?", pslot);
+        hero_weapon_possessed();            /* (1737) */
     } else {
         /* (1418) Port: der Platzhalter-Held (JackHalfAction) blieb beim Wechsel
          * aufs Motorrad sichtbar stehen -- "Jack zweimal".  Ein abgeloester
          * Spieler mit eigenem Modell wird ausgeblendet.  HH_POSSESS_KEEP_OLD=1 = alt. */
         const char *ke = getenv("HH_POSSESS_KEEP_OLD");
         if (!(ke && ke[0] == '1') && player && player != target && target->aob_model &&
-            strcasestr(target->name, "OnBike")) {
+            (strcasestr(target->name, "OnBike") || strcasecmp(player->name, "JackHalfAction") == 0)) {
+            /* (1735) not only for the bike: in the 13 Angela levels the
+             * placeholder stood beside her and stopped shots */
             player->flags &= ~(OBJ_FLAG_ACTIVE | OBJ_FLAG_VISIBLE);
             fprintf(stderr, "[asb] possess_as_player: alter Spieler '%s' (Slot %d) ausgeblendet\n",
                     player->name[0] ? player->name : "?", pslot);
         }
         asb_set_player_slot(handle);
+        asb_possess_attach_clips(target);   /* (1735) */
         fprintf(stderr, "[asb] possess_as_player: handle %d ('%s')\n",
                 handle, target->name[0] ? target->name : "?");
+        hero_weapon_possessed();            /* (1737) */
     }
 }
 
@@ -18805,6 +21107,11 @@ static const char *const k_animset_cover[] = {
  * `_DAT_8c2e1a3c`, written by both API[242] and API[243]. */
 static int g_asb_active_character = 0;
 int asb_get_active_character(void) { return g_asb_active_character; }
+static void set_active_character(int angela)         /* FUN_8c111f5e */
+{
+    g_asb_active_character = angela;
+    inventory_set_character(angela);                 /* (1795) 0x8c246340 */
+}
 
 /* Resolve `<dir><name>.aia` in the current archive and parse it, the same way
  * API[88] does.  Returns 1 if the clip really loaded.  Like API[88], this port
@@ -18912,8 +21219,8 @@ static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_player_charact
      * skipped here rather than faked. */
     int sel = asb_pop_int(s);
     const char *dir;
-    if      (sel == 3) { dir = "Jack\\";   g_asb_active_character = 0; }
-    else if (sel == 2) { dir = "Angela\\"; g_asb_active_character = 1; }
+    if      (sel == 3) { dir = "Jack\\";   set_active_character(0); }
+    else if (sel == 2) { dir = "Angela\\"; set_active_character(1); }
     else return;   /* DC: any other selector is a silent no-op */
 
     int mode = game_mode_get();
@@ -18964,7 +21271,7 @@ static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_charact
      * this port resolves clip names by path instead, so the selector alone
      * carries the same information. */
     int v = asb_pop_int(s);
-    g_asb_active_character = (v != 0);
+    set_active_character(v != 0);
 }
 
 static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  reroll_idle_glance / set_player_target_mode(mode,x,y,z,obj) */
@@ -19389,64 +21696,66 @@ static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac  hero_move_to_objec
     asb_hero_action_begin(s, obj, 1);
 }
 
-static void api_254(asb_script_t *s)   /* [254] set_subtitle_box_position (tentative) — FUN_8c025c40 */
+/* (1729) *(ctx+0x24) + 3 = 0/1: the hero OBJECT's visible byte, the very byte
+ * API[21]/[22] (FUN_8c0217c0/e4) write on any object.  HH_HERO_HIDE_OLD=1 =
+ * old (the player's control only). */
+void asb_hero_show(int on)
 {
-    /* DC: pops 3 floats (x,y, + a 3rd unused/reserved by this variant),
-     * forwards to FUN_8c0ff994(0x8c2e1a14, buffer) — same subtitle-
-     * cluster player-context global as API[240]/[246]/[249]/[252]/[253]/
-     * [255]. Structural sibling of the immediately-following, already-
-     * documented API[255] (`FUN_8c0ffb94`): both mirror the popped (x,y)
-     * into the identical 3 buffered field-pairs on the subtitle-render
-     * struct and both read the same nested render-context chain into the
-     * confirmed text-render primitive `FUN_8c10b000`. The one concrete
-     * difference: API[255]'s callee first *eases* the current position
-     * toward the target via 3 calls to an interpolate-toward helper
-     * (`FUN_8c0a78f0`) before mirroring it; this API's callee
-     * (`FUN_8c0ff994`) mirrors the popped values directly with no easing
-     * step at all — i.e. this is the "snap/reset the subtitle box
-     * position immediately" variant, `API[255]` is the "ease toward a
-     * new position" variant. 13 real corpus call sites, e.g.
-     * `LEILA_OFFICE.ASB`. Ground-truthed via FUN_8c025c40/FUN_8c0ff994;
-     * see API[255] below for the shared cluster context. No subtitle
-     * system exists on this port, so the existing 3x asb_pop_float shape
-     * is already correct (label-only fix).
-     *
-     * BLOCKER RETRACTED 2026-08-20 (todo.md (282)): "No subtitle system
-     * exists on this port" is false -- src/txt_loader.c parses the
-     * subtitle grammar and src/ui_text.c's draw_subtitle_track() renders
-     * a live track (API[597]/[598] drive it). What is missing is only a
-     * settable box ORIGIN: the renderer hardcodes the DC's 640x480
-     * constants. Wiring this means storing the popped (x,y) and
-     * offsetting that draw.
-     *
-     * IMPLEMENTED 2026-08-20. draw_subtitle_track() now reads the origin out
-     * of ui_text.c instead of its two literals, and this is the snapping
-     * variant (`ease = 0`) with API[255] the easing one. LIFO pop order: the
-     * DC's wrapper takes the 3rd call-site argument off the stack first, so
-     * the reserved value is popped first and x last -- the same order the
-     * neighbouring 3-float APIs in this cluster use. */
-    (void)asb_pop_float(s);            /* 3rd argument, unused by this variant */
-    float y254 = asb_pop_float(s);
-    float x254 = asb_pop_float(s);
-    ui_text_set_subtitle_origin(x254, y254, 0);
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HERO_HIDE_OLD"); old = (e && e[0] == '1'); }
+    GameObject *h = old ? NULL : asb_resolve_obj(asb_get_player_slot());
+    if (!h) return;
+    if (on) h->flags |= OBJ_FLAG_VISIBLE; else h->flags &= ~OBJ_FLAG_VISIBLE;
+    if (getenv("HH_HERO_HIDE_TRACE"))
+        fprintf(stderr, "[hero] Bild %u: %s\n", (unsigned)kmyGetFrameCount(), on ? "sichtbar" : "versteckt");
 }
 
-static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80  ease_subtitle_box_position (tentative) */
+/* (1727) FUN_8c0ff994 / FUN_8c0ffb94 on 0x8c2e1a14 = the HERO context: put the
+ * hero at `at` (the PELVIS, as every ctx+0x50), all last-position copies
+ * (+0x34, +0x5c/+0x68/+0x74, obj+0x50) with it, and find the floor there
+ * (FUN_8c077d9c).  Without a ground triangle: pelvis - 97.6 = the feet. */
+static void asb_hero_warp(const float at[3], const char *who)
 {
-    /* DC: pops 3 floats, forwards a computed buffer to
-     * FUN_8c0ffb94(0x8c2e1a14, buffer) — same subtitle-cluster global
-     * as API[240]/[246]/[249]/[252]/[253]. Ground-truthed via
-     * FUN_8c025c80. Pop the 3 values (previous stub popped nothing —
-     * same bug class as API[397] etc.).
-     *
-     * IMPLEMENTED 2026-08-20 alongside API[254], as its easing twin: same
-     * destination, reached over several frames rather than at once. See
-     * ui_text.h for what is exact here (the destination) and what is not
-     * (the rate). */
-    (void)asb_pop_float(s);            /* 3rd argument */
-    float y255 = asb_pop_float(s);
-    float x255 = asb_pop_float(s);
-    ui_text_set_subtitle_origin(x255, y255, 1);
+    GameObject *h = asb_resolve_obj(asb_get_player_slot());
+    float g;
+    if (!h) return;
+    if (!asw_ground_probe(at[0], at[1], at[2], &g, NULL)) g = at[1] - 97.6f;
+    obj_set_pos(h, at[0], g, at[2]);
+    h->phys_vel_y = 0.0f;
+    h->phys_last_safe_valid = 0;
+    hero_turn_reset();
+    fprintf(stderr, "[asb] %s: hero -> (%.0f, %.0f, %.0f)\n", who, h->pos[0], h->pos[1], h->pos[2]);
+}
+static int api_254_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_API254_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+
+static void api_254(asb_script_t *s)   /* [254] set_hero_position(x, y, z) -- FUN_8c025c40 */
+{
+    /* (1727) war "set_subtitle_box_position": FUN_8c0ff994(0x8c2e1a14, vec3),
+     * and 0x8c2e1a14 is the hero context (795), not a text one.  All corpus
+     * sites pass world coordinates, mostly right after a film, next to
+     * API[256] (hero yaw) and API[151].  The old reading left the hero where
+     * he was AND moved the subtitles off the screen.  HH_API254_OLD=1 = old. */
+    float z = asb_pop_float(s), y = asb_pop_float(s), x = asb_pop_float(s);
+    if (api_254_old()) { ui_text_set_subtitle_origin(x, y, 0); return; }
+    float at[3] = { x, y, z };
+    asb_hero_warp(at, "API[254]");
+}
+
+static void api_255(asb_script_t *s)   /* [255] move_hero_by(dx, dy, dz) -- FUN_8c025c80 */
+{
+    /* (1727) war "ease_subtitle_box_position": FUN_8c0a78f0 is a plain vector
+     * ADD, applied to ctx+0x50, ctx+0x34 and obj+0x50.  No call site on disc. */
+    float z = asb_pop_float(s), y = asb_pop_float(s), x = asb_pop_float(s);
+    if (api_254_old()) { ui_text_set_subtitle_origin(x, y, 1); return; }
+    GameObject *h = asb_resolve_obj(asb_get_player_slot());
+    if (!h) return;
+    float at[3] = { h->pos[0] + x, h->pos[1] + 97.6f + y, h->pos[2] + z };
+    asb_hero_warp(at, "API[255]");
 }
 
 static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading(angle) (tentative) */
@@ -19508,7 +21817,7 @@ static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading
     }
 }
 
-static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible_flag (tentative) */
+static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  show_hero -- plus the control gate (1729) */
 {
     /* DC: confirmed genuine no-op in terms of VM operands — takes none
      * (void void) — sets a byte flag on the confirmed player-object
@@ -19526,9 +21835,10 @@ static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible
      * src/player_control.h. */
     (void)s;
     player_control_set(1);
+    asb_hero_show(1);                     /* (1729) */
 }
 
-static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visible_flag (tentative) */
+static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  hide_hero -- plus the control gate (1729) */
 {
     /* DC: takes no VM operand — sets _DAT_8c2e1a38+3 = 0, the disable
      * counterpart to API[257] above. Ground-truthed via FUN_8c025d1e.
@@ -19536,6 +21846,7 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
     /* IMPLEMENTED 2026-08-22 -- see API[257] for the correction. */
     (void)s;
     player_control_set(0);
+    asb_hero_show(0);                     /* (1729) */
 }
 
 /* The step's own timing, fully recovered from mode 15's callback (entry
@@ -19600,13 +21911,7 @@ static int focus_prompt_old(void)
     if (v < 0) { const char *e = getenv("HH_FOCUS_PROMPT_OLD"); v = (e && e[0] == '1'); }
     return v;
 }
-static void focus_hero_visible(int on)
-{
-    int ps = asb_get_player_slot();
-    GameObject *h = ps >= 0 ? asb_resolve_obj(ps) : NULL;
-    if (!h) return;
-    if (on) h->flags |= OBJ_FLAG_VISIBLE; else h->flags &= ~OBJ_FLAG_VISIBLE;
-}
+static void focus_hero_visible(int on) { asb_hero_show(on); }
 
 /* Begin step `n`, or finish the sequence when there is none. */
 static void asb_focus_enter_step(int n)
@@ -19727,18 +22032,6 @@ static void asb_focus_step_frame(void)
     }
     if (g_focus_frame != ASB_FOCUS_ITEM_FRAME) return;
 
-    int h = agd_item_object_handle(idx);
-    GameObject *o = asb_resolve_obj(h);
-    if (!o) {
-        int ps = asb_get_player_slot();
-        if (ps >= 0) o = asb_resolve_obj(ps);
-    }
-    if (o) {
-        g_cam_track_target[0] = o->pos[0];
-        g_cam_track_target[1] = o->pos[1];
-        g_cam_track_target[2] = o->pos[2];
-        g_cam_track_valid     = 1;
-    }
     /* 0x8c0a742a..0x8c0a7458, the line this port was missing entirely: the
      * step reads the AGD ITEM record `idx` names and GRANTS it. That is what
      * a mode-15 focus sequence is for -- it is the "you found X" beat, and
@@ -21564,6 +23857,8 @@ static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  new_game_reset_her
     player_hp_armour_reset();           /* (807) ctx+0xa0 = 0, ctx+0xa4 = 50 */
     hero_weapon_new_game();             /* (807) FUN_8c11256a: the magazines zeroed */
     inventory_reset();
+    game_stats_new_game();              /* (1763) FUN_8c073ef4 */
+    skillpoint_hud_new_game();          /* (1794) FUN_8c048f90, from the title's FUN_8c0ed9d4 */
     fprintf(stderr, "[asb] new_game_reset: hero health %.0f of %.0f, inventory cleared (FUN_8c026a5c)\n",
             (double)player_hp_get(), (double)player_hp_max());
 }
@@ -23319,9 +25614,13 @@ static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  enter_captured_cam
      * paths -- two copies here would be a divergence waiting to happen.
      * Not reproduced: the gadget deferral, the pathfinder start toward
      * node 0, and the camera activation. */
-    int arg = asb_pop_int(s);
-    game_mode_set(0x11);
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
+    /* (1725) BUILT: adam3_finale.c.  FUN_8c027462 pops NOTHING -- its r4 is
+     * the script pointer handed through, and the only call site
+     * (SXX_LAB_DOME_BOSS_AS 101) pushes nothing before it. */
+    if (ad2_on() && a3f_start(player)) return;
+    int arg = 0;
+    game_mode_set(0x11);
     if (player && player->aob_model)
         asb_hide_weapon_surfaces(player->aob_model);
     fprintf(stderr, "[asb] enter_captured_camera_sequence: arg=%d, mode -> 17\n", arg);
@@ -23644,47 +25943,26 @@ static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  register_sound_emi
     float y        = asb_pop_float(s);
     float x        = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
-    (void)flag;
 
     asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop,
-                         -1, 0);
+                         -1, 0, flag);
 }
 
-static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitter_slot -- was mislabeled "set_npc_state" */
+static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  start_sound_emitter -- was mislabeled "set_npc_state", then "reset/stop" */
 {
-    /* 2026-07-24, corpus-usage ranking (314 real call sites -- the 5th
-     * highest of all 619 APIs): NOT NPC state. FUN_8c027818 pops 1 int
-     * (slot handle) and forwards to FUN_8c0d4a32, which operates on
-     * the exact same `0x5c`-byte-stride table (base neighborhood
-     * `0x8c2c19xx`) API[368]/[370]/[371]/[372]/[376] are already
-     * confirmed to use -- the 16-voice priority-based sound-emitter
-     * pool (see API[370]'s comment for the full family writeup this
-     * project settled on: "confirmed sound/particle-effect emitter
-     * registration, NOT object/NPC spawning"). This function is a
-     * per-slot reset/stop: checks a "not already stopped" flag byte
-     * (`+0x29`), then either marks it pending-stop (`+0x2a`) or, if a
-     * 2nd condition holds, clears 2 fade-related u16 fields and flips
-     * the pending/stopped byte pair the other way; either way clears
-     * an active byte at `+0x2b`, calls a cleanup helper
-     * (`FUN_8c09aeb2`) on the slot's linked handle if set, and zeroes
-     * several more per-slot fields. Reads as "stop/reset this sound-
-     * emitter slot", the natural counterpart to API[368]/[370]-[372]'s
-     * registration calls -- adding this API to that already-documented
-     * family, not a new discovery of the family itself. Ground-truthed
-     * via FUN_8c027818/FUN_8c0d4a32. No such sound-emitter system
-     * exists on this port, so the existing single-int-pop shape was
-     * already correct -- label-only fix.
-     *
-     * 2026-07-25: wired. The argument is the handle a preceding
-     * registration returned -- LEILA_OFFICE_AS.ASB stores API[368]'s
-     * result and hands the same variable straight back here. */
-    {   int h = asb_pop_int(s);
-        /* Sequenzgriffe liegen ueber SEQ_HANDLE_BASE und gehoeren der
-         * Sequenzschicht; alles andere ist ein Emitter. Anhalten und
-         * Freigeben fallen hier zusammen -- die Sequenzschicht kennt keinen
-         * Zustand "gestoppt, aber Platz belegt". */
-        if (seq_is_handle(h)) seq_stop(h);
-        else                  pos_audio_emitter_stop(h); }
+    /* (1782) FUN_8c027818 -> FUN_8c0d4a32(handle). With rec+0x41 (playing)
+     * already 1 it returns; otherwise a sample gets rec+0x42 (pending) = 1 and
+     * a sequence (rec+0x4c) step = timer = 0 and rec+0x41 = 1, rec+0x43 (the
+     * mark API[375] sets) is cleared and the owner's position copied. The
+     * spatialiser FUN_8c0d2a70 returns at once for a record with both bytes 0,
+     * so this is what makes a registered sound audible. The corpus reads the
+     * same way: DSO_SPIDER starts the walk loop on spawn and on a kill calls
+     * 369(IGNITE), 369(smallexp) next to 375(loop). The earlier comment here
+     * took rec+0x41 for "already stopped". */
+    int h = asb_pop_int(s);
+    if (emit_start_old()) { if (seq_is_handle(h)) seq_stop(h); else pos_audio_emitter_stop(h); return; }
+    if (seq_is_handle(h)) seq_play(h);
+    else                  pos_audio_emitter_play(h);
 }
 
 static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emitter_a */
@@ -23726,10 +26004,9 @@ static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emi
     float y        = asb_pop_float(s);
     float x        = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
-    (void)follow;
 
     asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop,
-                         -1, 0);
+                         -1, 0, follow);
 }
 
 /* Der Besitzerwert aus dem Skript in einen Objektplatz uebersetzen.
@@ -23798,11 +26075,10 @@ static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emi
     float gain     = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
     int   owner    = asb_pop_int(s);
-    (void)extra;
 
     asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
                          gain, ref_dist, max_dist, loop,
-                         asb_emitter_owner_slot(owner), 1);
+                         asb_emitter_owner_slot(owner), 1, extra);
 }
 
 static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emitter_c */
@@ -23830,11 +26106,10 @@ static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emi
     float gain     = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
     int   owner    = asb_pop_int(s);
-    (void)extra;
 
     asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
                          gain, ref_dist, max_dist, loop,
-                         asb_emitter_owner_slot(owner), 1);
+                         asb_emitter_owner_slot(owner), 1, extra);
 }
 
 static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */
@@ -23899,7 +26174,7 @@ static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks �
     (void)s;
 }
 
-static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitter (tentative) */
+static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  stop_sound_emitter */
 {
     /* DC: pops 1 int (an emitter slot/handle) and forwards it (twice,
      * to the same param) to FUN_8c0d4b9c, which writes a fixed 3-byte
@@ -23927,10 +26202,11 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitte
      * to keep the stack balanced (previous stub already did this
      * correctly -- label-only fix).
      *
-     * 2026-07-25: wired as the hard release, versus API[369]'s stop. */
+     * (1782) The slot stays: a later API[369] plays it again. */
     {   int h = asb_pop_int(s);
-        if (seq_is_handle(h)) seq_stop(h);       /* siehe API[369] */
-        else                  pos_audio_emitter_free(h); }
+        if (seq_is_handle(h)) seq_stop(h);
+        else if (emit_start_old()) pos_audio_emitter_free(h);
+        else                  pos_audio_emitter_stop(h); }
 }
 
 static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emitter_d */
@@ -24124,13 +26400,8 @@ static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  start_timed_channe
                 h, level, steps, mode);
 
     if (mode != 1 && mode != 2) return;   /* DC: alles andere tut nichts */
-    if (seq_is_handle(h)) {
-        /* Eine laufende Sequenz hat je Schritt einen eigenen Emitter; die
-         * Lautstaerke gehoert an die Stimme, nicht an den Schritt. Noch
-         * nicht gebaut -- hier stehenlassen statt am falschen Griff zu
-         * drehen. */
-        return;
-    }
+    if (seq_is_handle(h) && emit_start_old()) return;
+    /* (1782) Sequenzen blenden an der Stimme (seq_set_volume). */
     pos_audio_volume_ramp(h, level, steps, mode);
 }
 
@@ -24558,115 +26829,50 @@ static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70  run_modal_minigame
     if (!bankhack_ui_open(s)) asb_push_int(s, 0);
 }
 
-static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  launch_ship_puzzle -- was mislabeled "gadget_op" */
+static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  ship_puzzle_load() */
 {
-    /* Real body (FUN_8c0ab790) loads "Puzzle_Ship" resources (localized
-     * per DAT_8c152470, same language global as the other puzzle
-     * launchers) -- another confirmed member of the already-documented
-     * Phase 6 minigame family (Ship/ColorCode/Bankhack/Camera/Safe/...),
-     * not gadget logic. Nothing to do with the previously-investigated-
-     * and-declined FUN_8c0ab9a8 steering logic either (that's the ship
-     * puzzle's actual interactive gameplay, a level deeper than this
-     * launcher). FUN_8c0ab790 takes no popped ASB args and returns
-     * nothing -- the previous stub's push_int(0) had no basis in the
-     * decompile (the same kind of stack-imbalance guess already found
-     * and fixed for API[397]); corrected to a true no-op. */
-    (void)s;
+    (void)s;                /* (1745) FUN_8c0ab790, no operands, pushes nothing -- ship_puzzle.h */
+    ship_puzzle_load();
 }
 
-static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac  run_modal_minigame_sub_e (tentative) */
+static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac  ship_puzzle_play() -> solved, blocking */
 {
-    /* DC: takes no VM operand — the same mode-0xc modal-minigame
-     * sub-loop shape as API[398]/[404] (save current mode, switch to
-     * mode 0xc, register event 0x205, run until completion, restore
-     * mode), pushes 1 int result. Ground-truthed via FUN_8c027bac
-     * (todo.md's "Block 2 deep pass, batch 21" find). No modal-minigame
-     * subsystem exists on this port, so push a 0 sentinel (previous
-     * stub pushed nothing — same bug class as API[397] etc.). */
+    /* (1745) FUN_8c0abd4c: the chemicals puzzle of SXX_SHIP_MAIN_F2; 1 =
+     * solved, 0 = left.  The pushed 0 is overwritten when it ends. */
+    asb_ensure_ui_text();
+    if (ship_puzzle_start(s)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 0);
 }
 
-static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0  reset_puzzle_board(value, entity_idx) (tentative) */
+static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0  safe_puzzle_show_code(dyno_index, variant) */
 {
-    /* DC: pops 2 ints (a value + a live-entity-table index), resets a
-     * 9-element sub-object array by index into the live-entity table
-     * (DAT_8c14b0ac) via FUN_8c0ac5c0 — the same target API[404]'s
-     * puzzle sub-loop calls, together reading as a 3x3-grid puzzle
-     * board reset (API[401]) + interactive run (API[404]). Ground-
-     * truthed via FUN_8c027bd0. No puzzle-board subsystem exists on
-     * this port, so pop the 2 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (1746) FUN_8c0ac5c0: the nine symbols of a dial plate show the code.
+     * The object is named by its place in the DYNO registry, not by its id. */
+    int variant = asb_pop_int(s);
+    GameObject *o = asb_resolve_obj(agd_dyno_object_at(asb_pop_int(s)));
+    safe_puzzle_show_code(o, variant);
 }
 
-static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  launch_camera_safe_puzzle */
+static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  safe_puzzle_load() */
 {
-    /* Completing a trace a prior session left as "untraced": FUN_8c0ac664
-     * is a UI widget initializer for TWO puzzle minigames back to back
-     * (same family as the already-found ColorCode/Bankhack/Ship/Elevator/
-     * TenDigit launchers, all via the confirmed generic widget-creation
-     * call FUN_8c09934a) -- first "Puzzle_Camera_camera_interface", then
-     * a large "Puzzle_Safe_*" cluster (safe_back/cancel_on/cancel_off/
-     * ok_on/ok_off/pinne, cancel_on/off localized per DAT_8c152470 across
-     * German/French/Spanish/Italian, plus a 2x9 loop building
-     * "safe_circle_%d"/"safe_select_%d" widget names). This is the combo
-     * lock / security-camera-bypass puzzle's UI setup, NOT necessarily
-     * the same "3x3-grid puzzle board" API[401]/[404]'s comments describe
-     * -- that clustering claim wasn't re-verified here, just this
-     * function's own actual body. Takes no VM operand, forwards the
-     * calling script's own pointer. Correct empty pop/push shape already.
-     * No menu/HUD widget system exists on this port, so this stays a
-     * no-op.
-     * INERT: 0 Aufrufstellen im Korpus; die Puzzle_Camera-/Puzzle_Safe-
-     * Widgets sind hier nicht gebaut -- geprueft 2026-09-12, todo.md (627). */
-    (void)s;
+    (void)s;                /* (1746) FUN_8c0ac664, no operands, pushes nothing */
+    safe_puzzle_load();
 }
 
-static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  capture_bg_snapshot (was mislabeled "get_ammo") */
+static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  safe_puzzle_monitor() -> 1, blocking */
 {
-    /* Re-read FUN_8c0acb10 in full (2026-07-17, todo.md's "Inventory /
-     * gadget wheel" pass): the "mode 0xc" claim in an older pass here
-     * was wrong — FUN_8c073eba (called with an opaque id, 0x205 in this
-     * case) unconditionally hardcodes FUN_8c073870(0x16) itself; the id
-     * argument (0x205 here, 0x200/0x203/0x207 at 3 sibling call sites)
-     * is stored to DAT_8c14b5b0 as a "waiting reason" tag, not a mode
-     * number, and is unrelated to mode 0xc. What FUN_8c0acb10 actually
-     * does: saves the CURRENT mode (DAT_8c25af30 = FUN_8c073980()),
-     * switches to 0x16, sets a render target (FUN_8c08e704(0xc)), forces
-     * exactly one manual game-tick (FUN_8c04efe0(0)) to render into it,
-     * tears the render target back down, then restores the original
-     * mode (FUN_8c073870(_DAT_8c25af30)) before returning — i.e. it's a
-     * one-frame "capture the current 3D view into an offscreen texture"
-     * utility, most likely for a frozen/blurred background behind a
-     * menu overlay, and it does NOT itself switch into the item wheel's
-     * mode 5 (see the "Inventory / gadget wheel" todo.md entry — mode 5
-     * is switched into elsewhere, by an unrelated object-interaction
-     * code path, and the connection between the two is not resolved).
-     * Ground-truthed via FUN_8c027c2c: takes no VM operand, pushes the
-     * confirmed constant 1 (previous stub pushed nothing — same bug
-     * class as API[397] etc., fixed here since "always returns 1" is a
-     * confirmed fact regardless of the mode-number correction above). */
+    /* (1746) FUN_8c0acb10: the hidden monitor, a camera to turn and zoom */
+    asb_ensure_ui_text();
+    if (safe_puzzle_monitor(s)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 1);
 }
 
-static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54  run_puzzle_board(entity_idx) (tentative) */
+static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54  safe_puzzle_lock(variant) -> solved, blocking */
 {
-    /* DC: pops 1 int (the puzzle-board index, same as API[401] above),
-     * forwards it to FUN_8c0ad0d4 — the interactive sub-loop half of
-     * the 3x3-grid puzzle (copies the 9-int board array to/from scratch
-     * space around the same mode-0xc/event-0x205 sub-loop shape as
-     * API[398]/[400]), pushes 1 int result. Ground-truthed via
-     * FUN_8c027c54. No puzzle-board subsystem exists on this port, so
-     * pop the value and push a 0 sentinel (previous stub did neither —
-     * same bug class as API[397] etc.).
-     *
-     * INERT: geprueft 2026-09-08 (todo.md 561). `tools/stale_refusals.py`
-     * schlaegt hier auf `seq_puzzle` an -- ein STICHWORTtreffer, kein
-     * Befund: `src/seq_puzzle.c` ist das SEQUENZraetsel (`API[448]`-`[453]`),
-     * dies hier ist das 3x3-BRETT (`API[398]`/`[400]`/`[401]`/`[404]`). Zwei
-     * verschiedene Raetsel, ein gemeinsames Wort. Ein Brett gibt es nicht. */
-    asb_pop_int(s);
+    /* (1746) FUN_8c0ad0d4: the code lock behind the paintings */
+    int variant = asb_pop_int(s);
+    asb_ensure_ui_text();
+    if (safe_puzzle_lock(s, variant)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 0);
 }
 
@@ -24877,6 +27083,19 @@ static void asb_emitter_start_index(int handle, int idx, const char *woher)
                 woher, idx, obj->aob_model->emitters[idx].sprite, handle,
                 g_running_emitter_count);
 }
+
+/* (1726) FUN_8c0cace2 on an object's first emitter, and its state for
+ * adam1_pipes.c: 2 = it still emits (+0x1c), 1 = only its last particles are
+ * left (+0x14), 0 = idle. */
+void asb_emitter_start_first(int handle) { asb_emitter_start_index(handle, 0, "Gasrohr"); }
+int  asb_emitter_first_state(int handle)
+{
+    GameObject *o = asb_resolve_obj(handle);
+    if (!o || !o->aob_model || o->aob_model->emitter_count < 1 || asb_emitter_slot(handle, 0) < 0) return 0;
+    return particle_fx_emitting(o, &o->aob_model->emitters[0]) ? 2 : 1;
+}
+float asb_target_height(int owner) { AsbTargetRecord *r = asb_target_find(owner); return r ? r->range : 0.0f; }   /* (1756) rec+0x14 */
+void asb_target_set_enabled(int owner, int on) { AsbTargetRecord *r = asb_target_find(owner); if (r) r->enabled = on; }
 
 static void asb_emitter_stop_index(int handle, int idx)
 {
@@ -25407,6 +27626,13 @@ static void api_422(asb_script_t *s)   /* [422] FUN_8c028050  add_radar_named_ta
     hud_radar_blip_add_point(x422, z422, k422, f422);
 }
 
+/* (1674) FUN_8c114abc als Ganzes, auch fuer aquadome_fight.c */
+void asb_trigger_activate(int id)
+{
+    asb_trigger_set(id, 1);
+    asw_cola_broadcast(id, 10);
+}
+
 static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger */
 {
     /* DC: pops 1 int (trigger_id), forwards it to FUN_8c114abc —
@@ -25483,7 +27709,9 @@ static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger
      * deliberately does NOT touch the timestamp -- so a deactivated trigger
      * still remembers when it last fired, which is why the two arrays are
      * separate in the first place. Transcribed as found. */
-    asb_trigger_set(asb_pop_int(s), 0);
+    int id = asb_pop_int(s);
+    light_anim_channel_off(id);              /* (1750) FUN_8c05606c */
+    asb_trigger_set(id, 0);
 }
 
 /* (853) Wer gerade in API[426] steht, und unter welchem Griff des
@@ -25744,6 +27972,57 @@ static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  play_placeholder_c
     asb_placeholder_start(s, name, arg, limit, cancel, no_text);
 }
 
+/* (1740) the loader of API[430], also used by API[582] (FUN_8c049c4c) */
+int asb_acm_load(const char *name)
+{
+    if (!name || !*name) { return -1; }
+
+    for (int i = 0; i < g_acm_count; i++) {
+        if (strcasecmp(g_acm_names[i], name) == 0) { return i; }
+    }
+    if (g_acm_count >= ACM_REGISTRY_MAX) {
+        fprintf(stderr, "[asb] load_cutscene_acm: Registry voll (%d), '%s' verworfen\n",
+                ACM_REGISTRY_MAX, name);
+        return -1;
+    }
+
+    char want[256];
+    snprintf(want, sizeof(want), "%s.acm", name);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    int wlen = (int)strlen(want);
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
+    }
+    if (!found) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht im aktuellen AHF\n", want);
+        return -1;
+    }
+
+    char entry[256];
+    snprintf(entry, sizeof(entry), "%s", found);   /* der Zeiger zeigt in die Namenstabelle */
+    if (!game_ahf_find_entry(entry)) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht zu oeffnen\n", entry);
+        return -1;
+    }
+    int len = game_ahf_entry_size();
+    const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
+    AcmScene *sc = &g_acm_scenes[g_acm_count];
+    if (!data || len <= 0 || acm_parse(data, len, entry, sc) != 0) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht lesbar: %s\n", entry, acm_error());
+        return -1;
+    }
+    snprintf(g_acm_names[g_acm_count], sizeof(g_acm_names[0]), "%s", name);
+    int handle = g_acm_count++;
+    fprintf(stderr, "[asb] load_cutscene_acm: '%s' -> Kennung %d, Raum '%s%s', %d Spuren\n",
+            name, handle, sc->room_dir ? sc->room_dir : "",
+            sc->room_name ? sc->room_name : "", sc->track_count);
+    return handle;
+}
+
 static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm */
 {
     /* DC: `FUN_8c028218` holt zwei Werte vom Stapel und ruft
@@ -25767,57 +28046,7 @@ static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm 
     const char *name   = asb_pop_str(s);
     const char *folder = asb_pop_str(s);
     (void)folder;
-
-    if (!name || !*name) { asb_push_int(s, -1); return; }
-
-    for (int i = 0; i < g_acm_count; i++) {
-        if (strcasecmp(g_acm_names[i], name) == 0) { asb_push_int(s, i); return; }
-    }
-    if (g_acm_count >= ACM_REGISTRY_MAX) {
-        fprintf(stderr, "[asb] load_cutscene_acm: Registry voll (%d), '%s' verworfen\n",
-                ACM_REGISTRY_MAX, name);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    char want[256];
-    snprintf(want, sizeof(want), "%s.acm", name);
-    const char *found = NULL;
-    int n = game_ahf_entry_count();
-    int wlen = (int)strlen(want);
-    for (int i = 0; i < n; i++) {
-        const char *p = game_ahf_entry_path(i);
-        if (!p) continue;
-        int plen = (int)strlen(p);
-        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
-    }
-    if (!found) {
-        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht im aktuellen AHF\n", want);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    char entry[256];
-    snprintf(entry, sizeof(entry), "%s", found);   /* der Zeiger zeigt in die Namenstabelle */
-    if (!game_ahf_find_entry(entry)) {
-        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht zu oeffnen\n", entry);
-        asb_push_int(s, -1);
-        return;
-    }
-    int len = game_ahf_entry_size();
-    const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
-    AcmScene *sc = &g_acm_scenes[g_acm_count];
-    if (!data || len <= 0 || acm_parse(data, len, entry, sc) != 0) {
-        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht lesbar: %s\n", entry, acm_error());
-        asb_push_int(s, -1);
-        return;
-    }
-    snprintf(g_acm_names[g_acm_count], sizeof(g_acm_names[0]), "%s", name);
-    int handle = g_acm_count++;
-    fprintf(stderr, "[asb] load_cutscene_acm: '%s' -> Kennung %d, Raum '%s%s', %d Spuren\n",
-            name, handle, sc->room_dir ? sc->room_dir : "",
-            sc->room_name ? sc->room_name : "", sc->track_count);
-    asb_push_int(s, handle);
+    asb_push_int(s, asb_acm_load(name));
 }
 
 /* (444) Namensvergleich fuer `.ACM`-Akteure: ohne Ordneranteil und ohne
@@ -25954,7 +28183,12 @@ static int acm_resolve_actor(const AcmTrack *t)
  * (Kategorie, Name) -- die DC baut daraus `Object\<cat><name>.aoa` und
  * uebergibt es `FUN_8c0bcf24`. Hier wird ueber den Dateinamen im Archiv
  * gesucht, `.aoa` zuerst, dann `.aia` (dieselbe Reihenfolge wie
- * objman_create_from_aob's Rueckfall). */
+ * objman_create_from_aob's Rueckfall).
+ * (1741) Gibt den Platz + 1 zurueck, 0 = nicht geladen.  Eine .AOA bringt zwei
+ * Fassungen mit (60 Hz, dann 50 Hz, Bildzahl 1,2 : 1); aoa_loader legt die zum
+ * Videomodus passende nach vorn.  Frueher galt der LETZTE Clip: alle 88 Posen
+ * aller Szenen liefen in der anderen Fassung, bei 60 Hz also 1,2-fach zu
+ * schnell, und fingen vor dem Szenenende von vorn an.  HH_ACM_POSE_LAST=1 = alt. */
 static int acm_load_pose(GameObject *obj, const char *name)
 {
     if (!obj || !name || !*name) return 0;
@@ -25965,9 +28199,44 @@ static int acm_load_pose(GameObject *obj, const char *name)
         int before = obj->anim ? obj->anim->clip_count : 0;
         obj_append_anim_clip(obj, found);
         int after = obj->anim ? obj->anim->clip_count : 0;
-        if (after > before) return 1;
+        static int last = -1;
+        if (last < 0) { const char *v = getenv("HH_ACM_POSE_LAST"); last = (v && v[0] == '1'); }
+        if (after > before) return last ? after : before + 1;
     }
     return 0;
+}
+
+/* (1697) The slot remembered by API[431] is only good while the object keeps
+ * its clip list.  On the DC the clips hang at the TYPE (API[82]) and stay; in
+ * the port obj_play_anim() throws an object's whole list away, and every
+ * enemy reaction (hit, look-around, reload) calls it.  An alerted guard then
+ * entered the scene with the index pointing at whatever lay there since --
+ * standing or walking -- or past the end.  So look the pose up by NAME at
+ * the start and load it again if it is gone.  HH_ACM_POSE_OLD=1 = old. */
+static int acm_pose_slot_is(const GameObject *o, int c, const char *bn)
+{
+    size_t n = strlen(bn);
+    const char *cn = o->anim->clips[c].name;
+    return strncasecmp(cn, bn, n) == 0 && (cn[n] == '\0' || (getenv("HH_ACM_POSE_LAST") && strcmp(cn + n, "_1") == 0));
+}
+
+int acm_pose_clip(GameObject *o, const char *pose, int slot)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ACM_POSE_OLD"); old = (e && e[0] == '1'); }
+    if (old || !o || !pose || !*pose) return slot;
+    const char *bn = pose;
+    for (const char *q = pose; *q; q++) if (*q == '\\' || *q == '/') bn = q + 1;
+    if (o->anim && slot >= 0 && slot < o->anim->clip_count && acm_pose_slot_is(o, slot, bn)) return slot;
+    const char *was = (o->anim && slot >= 0 && slot < o->anim->clip_count) ? o->anim->clips[slot].name : "-";
+    char wasb[64]; snprintf(wasb, sizeof(wasb), "%s", was);
+    int found = -1;
+    for (int c = 0; o->anim && c < o->anim->clip_count; c++)
+        if (acm_pose_slot_is(o, c, bn)) { found = c; break; }
+    if (found < 0) found = acm_load_pose(o, pose) - 1;
+    fprintf(stderr, "[acm] Pose '%s': Platz %d traegt jetzt '%s' -> %s %d\n",
+            bn, slot, wasb, found < 0 ? "nicht ladbar, Platz" : "Platz", found);
+    return found;
 }
 
 static void api_431(asb_script_t *s)   /* [431] FUN_8c028258  resolve_cutscene_actors */
@@ -26026,13 +28295,14 @@ static void api_431(asb_script_t *s)   /* [431] FUN_8c028258  resolve_cutscene_a
                     /* (443) Zwei Gruende, getrennt gezaehlt -- eine Zahl fuer
                      * beide waere nicht deutbar (siehe (439)). */
                     if (!o) { pose_no_actor++; continue; }
-                    if (acm_load_pose(o, pose)) {
+                    int at = acm_load_pose(o, pose);
+                    if (at > 0) {
                         poses++;
                         /* (451) Den Platz in der Clipliste merken. Die DC tut
                          * hier dasselbe: `FUN_8c04a6d4` schreibt beim Leeren
                          * der Warteschlange `schluessel[0x40] = index`, und der
                          * Abspieler gibt genau den an `FUN_8c04ab9c`. */
-                        t->keys[k].port_clip = o->anim ? o->anim->clip_count - 1 : -1;
+                        t->keys[k].port_clip = at - 1;
                     } else {
                         pose_no_file++;
                     }
@@ -26239,25 +28509,13 @@ static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  trigger_game_over 
      * Ground-truthed via FUN_8c028306 (todo.md's "Block 2 deep pass,
      * batch 1" find).
      *
-     * PARTLY IMPLEMENTED 2026-08-19 (todo.md (258)).  "No game-over flow
-     * is wired up on this port, so there's nothing to trigger" was
-     * written before the game-mode register existed.  Reading
-     * FUN_8c073190 shows the trigger IS a mode change, and a very
-     * specific one:
-     *
-     *     _DAT_8c238748 = FUN_8c073980();   // save the current mode
-     *     FUN_8c073870(0x1c);               // enter mode 28
-     *
-     * Mode 28 is inside the 26..30 band `game_mode.h` records as
-     * engine-entered-only -- no script ever sets it directly, which fits
-     * a game-over state entered from code.  Both halves are reproduced
-     * here.  Everything else FUN_8c073190 does (fading via FUN_8c09fe68,
-     * the +0x184/+0x194/+0x80 fields on the calling script's own object,
-     * the 0x84 flag-bank guard) still has no equivalent here. */
+     * (1742) FUN_8c073190 is the whole Game Over screen, the one the hero's
+     * death ends in: player_death.c has had it since (667).  This call only
+     * changed the mode to 28 and left the player in a world standing still.
+     * HH_API436_OLD=1 = that. */
     (void)s;
-    g_game_over_saved_mode = game_mode_get();
-    game_mode_set(0x1c);
-    fprintf(stderr, "[asb] trigger_game_over: mode %d -> 28\n", g_game_over_saved_mode);
+    if (getenv("HH_API436_OLD")) { game_mode_set(0x1c); return; }
+    player_death_game_over();
 }
 
 static void api_437(asb_script_t *s)   /* [437] FUN_8c028328  noop_437 (confirmed) */
@@ -26499,6 +28757,7 @@ static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label
      * pass "Jack Wade". */
     const char *label = asb_pop_str(s);
     player_hp_set_label(label);
+    hud_gauge_set_player_label(label);     /* (1728) the same buffer on the DC */
 }
 
 static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_menu -- was mislabeled "dialog_op" */
@@ -27026,6 +29285,8 @@ typedef struct {
 static AsbActionPoint *g_actionpoints = NULL;
 static int g_actionpoint_capacity = 0;
 static int g_actionpoint_count = 0;
+static int asb_ap_count(void) { return g_actionpoints ? g_actionpoint_count : 0; }   /* (1557) */
+static const float *asb_ap_pos(int k) { return g_actionpoints[k].pos; }
 
 /* Zone -> ActionPoint-index-list table (DAT_8c147b58/DAT_8c147b5c on the
  * DC), loaded from the .apt file's second section by API[468] (see
@@ -27584,6 +29845,24 @@ static void asb_path_edge(const char *name, const float a[3], const float b[3], 
                 enemy_nav_broken_count(path)); }
 }
 
+/* (1749) API[481]/[482]: the same by node -- FUN_8c01f4bc/FUN_8c01f530 take
+ * the node nearest one point, FUN_8c01eddc/FUN_8c01ef14 block every edge of
+ * it / clear every pair that names it. */
+static void asb_path_node(const char *name, const float p[3], int brk)
+{
+    const AgdFile *agd = level_agd_file();
+    const AgdPath *path = NULL;
+    if (agd && name)
+        for (int k = 0; k < agd->path_count; k++)
+            if (agd->paths[k].name && strcasecmp(agd->paths[k].name, name) == 0) { path = &agd->paths[k]; break; }
+    int n = path ? enemy_nav_nearest(path, p) : -1;
+    if (n >= 0) { if (brk) enemy_nav_break_node(path, n); else enemy_nav_repair_node(path, n); }
+    static int shown = 0;
+    if (shown < 24) { shown++;
+        fprintf(stderr, "[asb] %s_path_node '%s' %d (%.0f, %.0f, %.0f) -> %d broken\n", brk ? "break" : "repair",
+                name ? name : "(null)", n, p[0], p[1], p[2], path ? enemy_nav_broken_count(path) : 0); }
+}
+
 static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(name, ax,ay,az, bx,by,bz) */
 {
     /* CORRECTED 2026-08-07 — was "resolve_nearest_path_segment", read as
@@ -27711,9 +29990,10 @@ static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  break_path_node */
      * The corpus settles it: the ONLY caller is DSO_LAB_CONSOLE.ASB (the
      * Adam boss console) and the only string in that file is
      * "Adam2Path" — a path name, in an arena that opens up in stages.
-     * Not modeled on this port; pop the 4 values to stay balanced. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_ref(s);
+     * (1749) BUILT: asb_path_node(). */
+    float p[3];
+    p[2] = asb_pop_float(s); p[1] = asb_pop_float(s); p[0] = asb_pop_float(s);
+    asb_path_node(asb_pop_str(s), p, 1);
 }
 
 static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  repair_path_node */
@@ -27722,9 +30002,10 @@ static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  repair_path_node *
      * API[481], but forwards to FUN_8c01f530 → FUN_8c01ef14, which
      * REMOVES every blocked-edge pair mentioning that node (matching in
      * either slot). It is the exact inverse of API[481], not a second
-     * decal variant. Not modeled on this port. */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_ref(s);
+     * decal variant.  (1749) BUILT. */
+    float p[3];
+    p[2] = asb_pop_float(s); p[1] = asb_pop_float(s); p[0] = asb_pop_float(s);
+    asb_path_node(asb_pop_str(s), p, 0);
 }
 
 static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes — FUN_8c028c40 */
@@ -28571,6 +30852,7 @@ static const AOBModel *asb_fx_model_for(const char *path)
                 dst->far_start = l.far_start;
                 dst->far_end   = l.far_end;
                 dst->near_end  = l.near_end;
+                dst->anim      = l.anim;   /* (1750) */
                 o = next - 1;
             }
             if (m && m->light_count == 0) { free(m); m = NULL; }
@@ -28607,6 +30889,10 @@ void asb_static_lights_reset(void)
 }
 
 int asb_static_light_count(void) { return g_static_light_count; }
+AobLight *asb_static_light_rec(int i)        /* (1750) the record itself */
+{
+    return i >= 0 && i < g_static_light_count ? &g_static_lights[i].light : NULL;
+}
 
 const AobLight *asb_static_light_at(int i, float out_world[3])
 {
@@ -28675,6 +30961,8 @@ static int asb_static_lights_add(int handle, const GameObject *obj, const AOBMod
         AsbStaticLight *dst = &g_static_lights[g_static_light_count++];
         dst->owner = handle;
         dst->light = *src;
+        if (dst->light.anim.n > 0)           /* (1750) 0x8c0559ae: +0xd4 = now */
+            light_anim_arm(&dst->light.anim, (int32_t)aob_game_clock());
         dst->local[0] = src->pos[0];
         dst->local[1] = src->pos[1];
         dst->local[2] = src->pos[2];
@@ -28716,6 +31004,48 @@ void asb_static_lights_register_object(GameObject *obj)
                 (double)l->colour[0], (double)l->colour[1], (double)l->colour[2],
                 (double)l->intensity, (double)l->far_start, (double)l->far_end);
     }
+}
+
+/* (1751) see asb_level.h */
+int asb_static_light_owner(int i) { return i >= 0 && i < g_static_light_count ? g_static_lights[i].owner : -1; }
+
+int asb_static_light_remove(int owner)
+{
+    int removed = 0;
+    for (int i = 0; i < g_static_light_count; ) {
+        if (g_static_lights[i].owner != owner) { i++; continue; }
+        for (int k = i; k < g_static_light_count - 1; k++) g_static_lights[k] = g_static_lights[k + 1];
+        g_static_light_count--;
+        removed++;
+    }
+    return removed;
+}
+
+int asb_static_light_add_object(int handle)
+{
+    GameObject *o = asb_resolve_obj(handle);
+    const AOBModel *m = o ? o->aob_model : NULL;
+    if ((!m || m->light_count <= 0) && o && o->name[0]) m = asb_fx_model_for(o->name);
+    return m ? asb_static_lights_add(handle, o, m) : 0;
+}
+
+int asb_static_light_point(int owner, const float pos[3], const float rgb[3], float intensity)
+{
+    AsbStaticLight *l = NULL;
+    for (int i = 0; i < g_static_light_count; i++) if (g_static_lights[i].owner == owner) l = &g_static_lights[i];
+    if (!l) {
+        if (g_static_light_count >= ASB_STATIC_LIGHTS_MAX) return 0;
+        l = &g_static_lights[g_static_light_count++];
+        memset(l, 0, sizeof *l);
+        l->owner = owner;
+        l->light.type = ASW_LIGHT_OMNI;
+        l->light.far_start = 200.0f;         /* JACKFIRELIGHT.AOB */
+        l->light.far_end   = 300.0f;
+    }
+    memcpy(l->world, pos, sizeof l->world);
+    memcpy(l->light.colour, rgb, sizeof l->light.colour);
+    l->light.intensity = intensity;
+    return 1;
 }
 
 /* (877) FUN_8c055a68(obj, rgb): Farbe A (Satz +0x20) jedes Lichts, das obj
@@ -29445,6 +31775,7 @@ static void api_524(asb_script_t *s)   /* [524] FUN_8c029724  show_title_card */
     (void)asb_pop_int(s);
     (void)door524;
     player_control_set(0);
+    asb_hero_show(0);                     /* (1729) */
     asb_show_message_box_blocking(s, "font_big", key524);
 }
 
@@ -29459,6 +31790,7 @@ static void api_525(asb_script_t *s)   /* [525] FUN_8c029798  hide_title_card */
      * on -- see API[524] for the corrected reading. */
     asb_pop_int(s);
     player_control_set(1);
+    asb_hero_show(1);                     /* (1729) */
 }
 
 static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  get_object_field0(ptr) -> value (tentative) */
@@ -29728,8 +32060,10 @@ static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c  is_pal_console -- 
      * Dieser Port verhaelt sich wie ein NTSC-Geraet (60 Hz ab Start), also
      * ist 0 die Antwort des ROM, kein Platzhalter. HH_PAL_REGION=1 spielt
      * ein PAL-Geraet vor (Pruefstand fuer den anderen Zweig). */
+    /* (1543) the config's pal_console (default 1: these discs are PAL);
+     * HH_PAL_REGION=0/1 still overrides for measurements */
     const char *pal = getenv("HH_PAL_REGION");
-    asb_push_int(s, (pal && pal[0] == '1') ? 1 : 0);
+    asb_push_int(s, (pal && pal[0]) ? (pal[0] == '1') : (g_config.pal_console != 0));
 }
 
 static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  recalibrate_weapon_timing_for_timescale (tentative, corrected) */
@@ -29902,7 +32236,7 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
         swapped = game_ahf_swap_to(arch);
 
     ObjectManager *mgr = objman_get_global();
-    int made = 0;
+    int made = 0, scripts = 0;
     for (int i = 0; i < SPIDER_SLOTS; i++) {
         GameObject *b = objman_create_from_aob(mgr, m_body, 0.0f, 0.0f, 0.0f, 1.0f);
         int hb = b ? mgr->count - 1 : -1;
@@ -29912,6 +32246,17 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
         b->type_handle = h_body; b->type_space = OBJTYPE_SPACE_NAMEDRES;
         c->type_handle = h_coll; c->type_space = OBJTYPE_SPACE_NAMEDRES;
         spider_pool_set_slot(i, hb, hc);
+        /* (1783) FUN_8c0b5380: node "Dummy" -> (obj+0x1a4)[node] = 0. It is the
+         * model's only surface, the green hit box. */
+        memset(c->row_ovr, 0, sizeof c->row_ovr); c->row_ovr_mask = 0xffff;
+        /* (1783) SPIDER_COLL.AOB names its script itself ("dso_spider"), and
+         * the DC spawns it like any typed object (FUN_8c0992fc), so the script
+         * hangs on it: hits, the stun, "use" -> API[541], the sounds. The pool
+         * had never linked it. HH_SPIDER_SCRIPT=0 = without. */
+        {   const char *e = getenv("HH_SPIDER_SCRIPT");
+            int missing = 0;
+            if (!(e && e[0] == '0')) scripts += agd_attach_type_scripts(c, "Spider_Coll", &missing);
+            if (missing) fprintf(stderr, "[spider] Platz %d: %d Skript(e) fehlen\n", i, missing); }
         made++;
     }
 
@@ -30017,6 +32362,7 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
 
     if (swapped) game_ahf_swap_restore();
 
+    fprintf(stderr, "[spider] %d Skript(e) angehaengt\n", scripts);
     fprintf(stderr, "[spider] Vorrat angelegt: %d von %d Plaetzen "
                     "(Spider=%s, Spider_Coll=%s), alle versteckt\n",
             made, SPIDER_SLOTS, m_body, m_coll);
@@ -30078,6 +32424,73 @@ static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c  enable_spiders */
     spider_pool_enable(asb_pop_int(s));
 }
 
+int asb_spider_ground_old(float x, float y, float z, float *out_y) { (void)y; return asb_ground_height(x, z, out_y); }
+
+static void asb_spider_engage(int handle)
+{
+    spider_pool_engage(handle);
+    game_mode_set(0x1d);
+    hud_gauge_hide(0, 0);      /* (1783) FUN_8c07cc80(0, 0) */
+    spider_view_init();
+}
+
+/* HH_SPIDER_RIDE=<frame>[:x:y:z]: a spider there (default: beside Jack),
+ * steered 30 frames later. Probe, no game behaviour. */
+void asb_spider_ride_test(int frame, const float hero[3])
+{
+    {   /* HH_BLAST_AT="<frame>:<x>:<y>:<z>,...": a hero blast (50, 150, 30) there. Probe. */
+        static const char *be = NULL; static int bi = 0;
+        if (!bi) { bi = 1; be = getenv("HH_BLAST_AT"); }
+        for (const char *q = be; q && *q; ) {
+            int f; float b[3];
+            if (sscanf(q, "%d:%f:%f:%f", &f, &b[0], &b[1], &b[2]) == 4 && f == frame) {
+                fprintf(stderr, "[test] blast at (%.0f, %.0f, %.0f), hero (%.0f, %.0f, %.0f)\n", b[0], b[1], b[2], hero[0], hero[1], hero[2]);
+                asb_area_hazard(-1, b[0], b[1], b[2], 50.0f, 150.0f, 30.0f, 1);
+            }
+            q = strchr(q, ','); if (q) q++;
+        }
+    }
+    static int at = -2; static float p[3]; static int given, slot = -1, rides;
+    if (at == -2) {
+        const char *e = getenv("HH_SPIDER_RIDE");
+        at = -1;
+        if (e) given = sscanf(e, "%d:%f:%f:%f", &at, &p[0], &p[1], &p[2]) == 4;
+    }
+    if (at < 0) return;
+    const char *lf = frame == at ? getenv("HH_SPIDER_RIDE_LIST") : NULL;   /* <name part>: where such objects stand */
+    ObjectManager *lm = objman_get_global();
+    for (int i = 0; lf && lm && i < lm->count; i++)
+        if (lm->slots[i] && strcasestr(lm->slots[i]->name, lf)) {
+            fprintf(stderr, "[ride] %d id %#x '%s' (%.0f, %.0f, %.0f) yaw %.2f flags %#x col %#x\n", i, (unsigned)agd_dyno_id_from_object(i), lm->slots[i]->name, lm->slots[i]->pos[0],
+                    lm->slots[i]->pos[1], lm->slots[i]->pos[2], lm->slots[i]->rot[1], (unsigned)lm->slots[i]->flags,
+                    lm->slots[i]->aob_model ? (unsigned)lm->slots[i]->aob_model->col_flags : 0u);
+            const AOBModel *hm = lm->slots[i]->aob_model;
+            for (int h = 0; hm && h < hm->hull_count; h++) {
+                float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+                for (int v = 0; v < hm->hulls[h].nvert; v++) {
+                    float w[3];
+                    obj_hull_point_world(lm->slots[i], h, hm->hull_verts[hm->hulls[h].vert0 + v], w);
+                    for (int k = 0; k < 3; k++) { if (w[k] < lo[k]) lo[k] = w[k]; if (w[k] > hi[k]) hi[k] = w[k]; }
+                }
+                fprintf(stderr, "[ride]   hull %d flags %#x x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f\n", h, (unsigned)hm->hulls[h].flags,
+                        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+            }
+        }
+    if (frame == at) {
+        if (!given) { p[0] = hero[0] + 200.0f; p[1] = hero[1]; p[2] = hero[2]; }
+        if (rides++ && !spider_pool_enabled()) { at = -1; return; }   /* the script has ended the fight */
+        spider_pool_enable(1);
+        slot = spider_pool_spawn(p[0], p[1], p[2]);
+        if (slot >= 0) asb_fire_first_linked(spider_pool_coll(slot), 0x1e, 0, 0);
+    }
+    if (frame == at + 30 && slot >= 0 && spider_pool_alive(slot)) asb_spider_engage(spider_pool_coll(slot));
+    {   /* HH_SPIDER_RIDE_EVERY=<frames>: the same again, for the 90 points of the Bank's door */
+        static int every = -1;
+        if (every < 0) { const char *e = getenv("HH_SPIDER_RIDE_EVERY"); every = e ? atoi(e) : 0; }
+        if (every > 60 && frame == at + every - 1) at += every;
+    }
+}
+
 static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
 {
     /* DC: pops 1 int (spider handle), forwards it to FUN_8c0b6876 —
@@ -30102,9 +32515,43 @@ static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
      * Weiterhin NICHT nachgebaut: die zwei gepatchten Funktionszeiger
      * (`PTR_FUN_8c0b6994 <- FUN_8c037520`, der Kameraaktivator) und der
      * Winkelteil dahinter. Das ist die Bosskamera, nicht der Vorrat. */
-    int handle = asb_pop_int(s);
-    spider_pool_engage(handle);
-    game_mode_set(0x1d);
+    asb_spider_engage(asb_pop_int(s));
+}
+
+/* (1783) FUN_8c0b51f4, 0x8c0b5244: every spider that goes bursts --
+ * FUN_8c06ffbc(body, its position, mask, 50, 150, 30). This is how a spider
+ * that reaches Jack hurts him; the port had left it out. HH_SPIDER_BLAST=0. */
+static void asb_spider_blast(int coll, int mask)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_SPIDER_BLAST"); on = !(e && e[0] == '0'); }
+    GameObject *o = asb_resolve_obj(coll);
+    if (on && o) asb_area_hazard(coll, o->pos[0], o->pos[1], o->pos[2], 50.0f, 150.0f, 30.0f, mask);
+}
+
+void asb_spider_event(int slot, int what, int on)
+{
+    asb_fire_first_linked(spider_pool_coll(slot), 0x1e, (uint32_t)what, (uint32_t)on);
+}
+
+/* (1783)/(1785) State 11's line, FUN_8c0470da(_col, from, to, 2, rec) with
+ * mask 0x400: the NEARER of the static tree and the objects. rec+0x1c is 1
+ * for geometry and 0 for an object (0x8c0b6176): an object gets mask 5, so
+ * the blast reaches it (the Bank's safety door), a wall mask 1. The objects'
+ * part asks their COLS hulls. */
+int asb_spider_hit(const float from[3], const float to[3])
+{
+    ActHit h;
+    int world = asb_collision_query_segment_rom(from, to, 2, 0x400u, &h);
+    int i = spider_pool_tracked();
+    GameObject *self = i >= 0 ? asb_resolve_obj(spider_pool_coll(i)) : NULL;
+    float t, dw = 0.0f, len = 0.0f;
+    int ob = projectile_hull_on_segment(from, to, 0x400u, self, &t);
+    if (ob < 0) return world ? 1 : 0;
+    for (int k = 0; world && k < 3; k++) { dw += (h.point[k] - from[k]) * (h.point[k] - from[k]); len += (to[k] - from[k]) * (to[k] - from[k]); }
+    if (world && t * sqrtf(len) > sqrtf(dw)) return 1;
+    fprintf(stderr, "[spider] Sprung trifft Objekt %d '%s'\n", ob, objman_get_global()->slots[ob]->name);
+    return 5;
 }
 
 static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
@@ -30130,6 +32577,7 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
      * DARIN steckt das Ereignis mit Wert 1 -- immer, bei jedem Toeten.
      * (496) kannte nur die 10 und hat diese Zeile unterschlagen. */
     asb_fire_first_linked(handle, 0x1e, 1, 0);
+    asb_spider_blast(handle, 1);
     if (r == 1) {
         game_mode_set(5);
         asb_fire_first_linked(handle, 0x1e, 10, 0);
@@ -30140,11 +32588,12 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
  * Der Rumpf ist absichtlich derselbe wie in api_542, damit "das Skript
  * toetet" und "die Spinne erreicht den Helden" nach aussen gleich aussehen;
  * im ROM tun sie das auch, beide gehen durch FUN_8c0b51f4. */
-void asb_spider_killed(int slot, int was_tracked)
+void asb_spider_killed(int slot, int was_tracked, int reason)
 {
     int handle = spider_pool_coll(slot);
     if (handle < 0) return;
     asb_fire_first_linked(handle, 0x1e, 1, 0);
+    asb_spider_blast(handle, reason);
     if (was_tracked) {
         game_mode_set(5);
         asb_fire_first_linked(handle, 0x1e, 10, 0);
@@ -30651,14 +33100,19 @@ static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98  set_bone_aim_angle
     asb_pop_int(s);
 }
 
-static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54  dispatch_mode_value(mode, value) (tentative, low confidence) */
+static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54  set_searchlight_enabled(slot, on) */
 {
-    /* DC: pops (mode, value); mode==0 forwards value to FUN_8c0e441c,
-     * else to FUN_8c0e43d8 — a bool-branched dispatch, no return value.
-     * Ground-truthed via FUN_8c029e54. Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* (1760) The last pushed word is the state, below it the slot:
+     * 0 -> FUN_8c0e441c, otherwise FUN_8c0e43d8 (record +0x34 and obj+3 of the
+     * FX model).  Both call sites are in SXX_LAB_CORRIDOR: at the level start
+     * the six scan cameras get `!flag(96,81)`, and the event that sets the
+     * flag's event switches them off.  HH_API558=0 = alt (nothing). */
+    int on   = asb_pop_int(s);
+    int slot = asb_pop_int(s);
+    const char *v = getenv("HH_API558");
+    if (v && v[0] == '0') return;
+    searchlight_set_enabled(slot, on);
+    fprintf(stderr, "[searchlight] API[558]: Platz %d %s\n", slot, on ? "an" : "aus");
 }
 
 static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00  set_subtitle_display_enabled */
@@ -30853,11 +33307,26 @@ static AsbRoom *asb_room_find(int id)
  * This function used to apply the gate in both directions, which kept enemies
  * assigned with start_dormant == 0 alive across a room transition that the DC
  * switches off for good (23 of 212 API[566] sites in 13 scripts). */
+/* (1719) the object of a room member.  API[566] gets an ENEMY handle
+ * (ASB_ENEMY_HANDLE_BASE + index); the room code fed it to
+ * asb_resolve_obj(), which only knows object slots and returned NULL -- so
+ * no member was ever hidden, and the enemies of rooms not entered yet and
+ * the respawn reserve (third argument 0) all walked about from the start.
+ * HH_ROOM_GATE_OLD=1 = old. */
+static GameObject *asb_room_member_obj(int handle)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ROOM_GATE_OLD"); old = (e && e[0] == '1'); }
+    if (old) return asb_resolve_obj(handle);
+    int idx = asb_enemy_index_of_handle(handle);
+    return asb_resolve_obj(idx >= 0 ? g_enemy_spawns[idx].object : handle);
+}
+
 static void asb_room_set_enemies_active(AsbRoom *room, int active)
 {
     for (int i = 0; i < room->enemy_count; i++) {
         if (active && !room->enemy_dormant[i]) continue;   /* out of play: never re-activated */
-        GameObject *obj = asb_resolve_obj(room->enemy_slot[i]);
+        GameObject *obj = asb_room_member_obj(room->enemy_slot[i]);
         if (obj) obj->render_mode = active ? 0 : 2;
     }
 }
@@ -30907,7 +33376,8 @@ static int asb_room_respawn(AsbRoom *room, int member)
     int idx = handle - ASB_ENEMY_HANDLE_BASE;
     if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
-    if (!e->dead) return 0;
+    int reserve = !e->dead;                              /* (1719) never in play yet */
+    if (reserve && !asb_enemy_out_of_level(idx)) return 0;
     GameObject *o = asb_resolve_obj(e->object);
     if (!o || room->trigger_count <= 0) return 0;
 
@@ -30945,7 +33415,18 @@ static int asb_room_respawn(AsbRoom *room, int member)
     const AsbRoomTrigger *t = &room->triggers[best];
 
     /* FUN_8c056dd8 + FUN_8c058cfc + FUN_8c05b8a0 */
-    obj_set_pos(o, t->point[0], t->point[1], t->point[2]);
+    float y0 = t->point[1];
+    {   /* (1721) the script's y is the HIP (the DC object's origin, 98 over the
+         * feet); the port put the feet there.  Running while he fell, the
+         * Sewers' third guard slid over the top edge of a wall and stood 36
+         * from it on the floor: inside his own 40 sphere, stuck for good.
+         * HH_RESPAWN_DROP=1 = old. */
+        static int drop = -1;
+        if (drop < 0) { const char *v = getenv("HH_RESPAWN_DROP"); drop = (v && v[0] == '1'); }
+        float g0;
+        if (!drop && asb_ground_height_dc(t->point[0], y0, t->point[2], &g0)) y0 = g0;
+    }
+    obj_set_pos(o, t->point[0], y0, t->point[2]);
     {   /* (1017) FUN_8c05b8a0 schreibt ki+0x74 (Blick +z bei 0); Port-Gier = + pi
          * wie API[175] (1014).  HH_API175_RAW=1 = alt. */
         const char *re = getenv("HH_API175_RAW");
@@ -30964,6 +33445,7 @@ static int asb_room_respawn(AsbRoom *room, int member)
     if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
     if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
     e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
+    e->nav_node = -1; e->yaw_init = 0;               /* (1721) FUN_8c058cfc: nearest node anew; FUN_8c05b8a0 */
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
     if (e->has_dir) {
@@ -30977,7 +33459,7 @@ static int asb_room_respawn(AsbRoom *room, int member)
     if (enemy_alert_deliver(e->last_seen))
         e->last_seen_valid = 1;
     room->enemy_dormant[member] = 1;                 /* back in play (enemy+0x4c5c = 0) */
-    hud_radar_blip_add_object(e->object, handle);
+    if (!reserve) hud_radar_blip_add_object(e->object, handle);   /* the reserve still has API[417]'s */
     room->respawns++;
     fprintf(stderr, "[asb] room %d respawns enemy %d at spawn point %d (%.0f, %.0f, %.0f), "
                     "budget left %d (FUN_8c06e9b0)\n", room->id, idx, best,
@@ -30998,7 +33480,9 @@ void asb_room_respawn_tick(float dt)
     for (int i = 0; i < room->enemy_count; i++) {
         if (room->enemy_dormant[i]) continue;        /* in play */
         int idx = room->enemy_slot[i] - ASB_ENEMY_HANDLE_BASE;
-        if (idx < 0 || idx >= g_enemy_spawn_count || !g_enemy_spawns[idx].dead) continue;
+        if (idx < 0 || idx >= g_enemy_spawn_count) continue;
+        /* (1719) FUN_8c06f084 asks +0x4c5c alone: the reserve counts too */
+        if (!g_enemy_spawns[idx].dead && !asb_enemy_out_of_level(idx)) continue;
         if (room->deadline <= 0.0) {
             room->deadline = g_room_clock + (double)room->respawn_delay;
         } else if (g_room_clock >= room->deadline) {
@@ -31044,6 +33528,7 @@ static void asb_room_enter(int room_id)
         return;
     }
     if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room_id)) {
+        g_asb_current_room = NULL;       /* (1719) 0x8c06ed68's else branch */
         fprintf(stderr, "[asb] enter_room: room %d already cleared, no activation\n", room_id);
         return;
     }
@@ -31278,7 +33763,7 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
     /* The DC deactivates unconditionally here too and only switches the enemy
      * back on when the room it was assigned to is already the current one --
      * the start_dormant value plays no part in that decision. */
-    GameObject *obj = asb_resolve_obj(enemy_handle);
+    GameObject *obj = asb_room_member_obj(enemy_handle);
     if (obj) obj->render_mode = (r == g_asb_current_room) ? 0 : 2;
 }
 
@@ -31499,7 +33984,7 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
         if (e->object < 0) { e->zone = 0; continue; }
         ObjectManager *mgr = objman_get_global();
         GameObject *o = (mgr && e->object < mgr->count) ? mgr->slots[e->object] : NULL;
-        if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) { e->zone = 0; continue; }
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2) { e->zone = 0; continue; }
         int z = act_zone_query(&g_ambience_zone_tree, o->pos);
         if (z == ACT_CELL_NONE) z = 0;
         if (z == 0) {
@@ -31735,8 +34220,31 @@ static void asb_room_replace(int x, int y)
  * leaves every member as the enemy loop left it: revived and active. */
 static AsbRoom *g_asb_room_snapshot = NULL;
 
+/* (1719) the checkpoint brings every enemy record back into play; put the
+ * rooms' members out again and the current room's back, as FUN_8c06f378 +
+ * FUN_8c06ed68 do (the flag banks are restored by then). */
+static void asb_rooms_after_checkpoint(void)
+{
+    for (int r = 0; r < g_asb_room_count; r++) {
+        AsbRoom *room = &g_asb_rooms[r];
+        int cleared = asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room->id);
+        for (int m = 0; m < room->enemy_count; m++)
+            room->enemy_dormant[m] = cleared ? 0 : room->enemy_dormant_init[m];
+        room->budget = cleared ? 0 : room->budget_init;
+        room->deadline = 0.0;
+        asb_room_set_enemies_active(room, 0);
+    }
+    if (g_asb_current_room) asb_room_set_enemies_active(g_asb_current_room, 1);
+}
+
 static void asb_room_snapshot(void) { g_asb_room_snapshot = g_asb_current_room; }
 
+static int asb_enemy_reset_old(void)      /* (1692) HH_ENEMY_RESET_OLD=1: API[171] leer, Reset unvollstaendig */
+{
+    static int v = -1;
+    if (v < 0) { const char *q = getenv("HH_ENEMY_RESET_OLD"); v = (q && q[0] == '1'); }
+    return v;
+}
 static void asb_enemy_reset_home(AsbEnemySpawn *e)
 {
     GameObject *o = asb_resolve_obj(e->object);
@@ -31761,11 +34269,52 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
     e->patrol_idx = -2; e->nav_node = -1;
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
-    e->aim_point_set = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
+    e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
     e->hit_window_frames = 0; e->fire_forever = 0; e->gun_attack_frames = 0;
     e->weapon_ready = 0; e->run = 0;
+    if (!asb_enemy_reset_old()) {
+        /* (1692) Der Rest von FUN_8c056dd8: Zustandsbyte +0xd = 1 (nicht mehr
+         * 4/5 = am Boden, sonst ueberspringt enemy_down() ihn), +0x4be0
+         * Treffer, +0x4bd0 Vorbeiflieger, +0x4c6c Stoss, +0x4c34 Deckungspunkt
+         * frei, +0x4cbc[6]/+0x4cd4[5] Granaten/Minen. */
+        e->lying = 0; e->stealth_wait = 0;
+        e->hit_count = 0; e->whiz_s = 0.0f; e->stumble_push = 0;
+        if (e->ap > 0) asb_ap_release(e->ap);
+        e->ap = 0; e->ap_crouched = 0;
+        memset(e->gr_seen, 0, sizeof e->gr_seen);
+        memset(e->mine_seen, 0, sizeof e->mine_seen);
+        memset(e->mine_asked, 0, sizeof e->mine_asked);
+        obj_tween_reset_object(e->object);
+    }
     if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
     if (was_dead) hud_radar_blip_add_object(e->object, (int)(e - g_enemy_spawns) + ASB_ENEMY_HANDLE_BASE);
+}
+
+static void asb_enemy_reset_one(int handle)
+{
+    int idx = handle - ASB_ENEMY_HANDLE_BASE;
+    if (asb_enemy_reset_old() || idx < 0 || idx >= g_enemy_spawn_count) return;
+    AsbEnemySpawn *e = &g_enemy_spawns[idx];
+    int was_dead = e->dead;
+    e->dead = 0;      /* the ROM adds no radar blip here: the script does (API[417]) */
+    asb_enemy_reset_home(e);
+    fprintf(stderr, "[asb] reset_enemy: Gegner %d zurueck (%s), HP %.0f\n", idx,
+            was_dead ? "war tot" : "lebte", e->hp);
+}
+
+/* (1692) HH_KILL_ENEMY="<tick>:<idx>[,...]": toetet Gegner auf dem echten Weg */
+static void asb_kill_enemy_probe(void)
+{
+    static int tick = 0;
+    const char *q = getenv("HH_KILL_ENEMY");
+    if (!q) return;
+    tick++;
+    while (*q) {
+        int at, idx, n = 0;
+        if (sscanf(q, "%d:%d%n", &at, &idx, &n) != 2) break;
+        if (at == tick && idx >= 0 && idx < g_enemy_spawn_count) asb_enemy_die(idx, 0);
+        q += n; if (*q == ',') q++;
+    }
 }
 
 static void asb_reset_all_enemies(void)
@@ -31783,7 +34332,7 @@ static void asb_reset_all_enemies(void)
         for (int m = 0; m < room->enemy_count; m++) {      /* FUN_8c06f378 */
             int idx = room->enemy_slot[m] - ASB_ENEMY_HANDLE_BASE;
             if (idx >= 0 && idx < g_enemy_spawn_count) asb_enemy_reset_home(&g_enemy_spawns[idx]);
-            GameObject *mo = asb_resolve_obj(room->enemy_slot[m]);
+            GameObject *mo = asb_room_member_obj(room->enemy_slot[m]);
             if (mo) mo->render_mode = 2;
             room->enemy_dormant[m] = room->enemy_dormant_init[m];
         }
@@ -31832,6 +34381,7 @@ void asb_api170_probe(void)
         const char *e = getenv("HH_API170_TEST");
         if (e) at = atoi(e);
     }
+    asb_kill_enemy_probe();
     if (at < 0) return;
     tick++;
     if (tick == at) {
@@ -31981,6 +34531,11 @@ static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, va
 static void enemy_reset_and_alert(int ei, int melden)
 {
     if (ei < 0 || ei >= g_enemy_spawn_count) return;
+    /* (1719) FUN_8c056dd8: +0x4c5c = 0, the member counts for his room again
+     * (S37_39_MALL_MF brings its whole ambush into play this way) */
+    for (int r = 0; r < g_asb_room_count; r++)
+        for (int m = 0; m < g_asb_rooms[r].enemy_count; m++)
+            if (g_asb_rooms[r].enemy_slot[m] == ASB_ENEMY_HANDLE_BASE + ei) g_asb_rooms[r].enemy_dormant[m] = 1;
     AsbEnemySpawn *e = &g_enemy_spawns[ei];
     GameObject *o = asb_resolve_obj(e->object);
 
@@ -31999,7 +34554,7 @@ static void enemy_reset_and_alert(int ei, int melden)
     e->search_idx = -2; e->nav_node = -1;
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f;
-    e->aim_point_set = 0; e->aim_at_player = 0;
+    e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0;
     e->hit_window_frames = 0; e->hit_window_count = 0;
     e->fire_forever = 0; e->gun_attack_frames = 0;
     if (o) {
@@ -32376,63 +34931,32 @@ static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_letterbox(on) 
      * sind die KINOBALKEN. API[580] = **set_letterbox(on)**, und die
      * HUD-Sperre in FUN_8c04ddb4 ist die Folge, nicht der Zweck.
      * Verdrahtet: src/letterbox.c. */
-    letterbox_init();
     letterbox_set(asb_pop_int(s));
 }
 
-static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c  dynamic_head_mode2_direct(a,b,c,d) (tentative) */
+static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c -> FUN_8c019c84  adam1_fight(mode, arg, sound, 0) */
 {
-    /* DC: pops 4 ints, forwards them to FUN_8c019c84 — the same
-     * function targeted by the "Dynamic Head mode" API (batch-1's
-     * GASPIPE_100 example object lead), mode 2 called directly here
-     * (the same mode value API[187]/set_dynamic_head_mode specifically
-     * disallows); relationship not fully resolved. Pushes 1 int result.
-     * Ground-truthed via FUN_8c02a37c (todo.md's "Block 2 deep pass,
-     * batch 7" find).  Der frueher hier stehende Grund ("no head-tracking
-     * system exists on this port") ist seit (717)/(719) ueberholt --
-     * head_look.c und enemy_head.c gibt es.  Der Grund, der bleibt:
-     * INERT: 0 Aufrufstellen im Korpus -- geprueft 2026-09-12, todo.md (623).
-     * Dabei aufgefallen und NICHT weiterverfolgt: `FUN_8c019c84` ruft
-     * `FUN_8c07e598(wert, 0)`, den Wertschreiber der Boss-Anzeige aus
-     * `src/hud_gauge.c` -- das Etikett „dynamic head" passt dazu nicht.
-     * Ohne Aufrufer keine Messung, deshalb nur der Vermerk.
-     * pop the 4 values and push a 0 sentinel (previous stub did neither
-     * — same bug class as API[397] etc.). */
+    /* (1726) BUILT: adam1_pipes.c.  Six call sites, all in
+     * SXX_LAB_BOSSROOM.ASB -- the old note "0 Aufrufstellen" had only looked
+     * at disc 1, and "dynamic head" was a guess. */
     asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    int snd  = asb_pop_int(s);
+    int arg  = asb_pop_int(s);
+    int mode = asb_pop_int(s);
+    asb_push_int(s, a1p_call(mode, arg, asb_sound_name(snd)));
 }
 
-static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc  launch_redwood_qte */
+static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc  redfight_load() */
 {
-    /* Completing a trace a prior session left as "untraced": FUN_8c0c2cb8
-     * loads 3 animation clips (via the same FUN_8c049c4c lookup used
-     * elsewhere for AOA clips) named "Lab_RedFight"/"Lab_RedFightDie"/
-     * "Lab_RedFightWin", then creates 4 UI widgets (the confirmed generic
-     * widget-creation call FUN_8c09934a, same family as the other puzzle
-     * launchers) named "Interface_Redwood_redwood_arrow_down"/"_left"/
-     * "_right"/"_button_a". A directional-arrow + button-A quick-time-
-     * event sequence for a fight/boss animation -- "Redwood" from
-     * todo.md's puzzle-family list (a character named "Hank Redwood" is
-     * separately referenced elsewhere in the corpus, s_Hank_Redwood).
-     * Takes no VM operand, forwards the calling script's own pointer.
-     * Correct empty pop/push shape already. No menu/HUD widget or QTE
-     * system exists on this port, so this stays a no-op. */
-    (void)s;
+    (void)s;                /* (1740) FUN_8c0c2cb8, no operands -- redfight.h */
+    redfight_load();
 }
 
-static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
+static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  redfight_play() -> won, blocking */
 {
-    /* DC: takes no VM operand — calls FUN_8c0c333a() (a genuine
-     * void(void) that pokes some globals and returns 0 or 1 via C
-     * return) and pushes that return value via FUN_8c0dc18a. Ground-
-     * truthed via FUN_8c02a3e0. Fixed a real bug: the previous stub had
-     * this exactly backwards (popped 1 int, pushed nothing) — same
-     * "pop vs. push swapped" class as API[456]/menu_get_result above.
-     * Push a 0 placeholder (real value needs FUN_8c0c333a's untraced
-     * globals, not modeled here). */
+    /* (1740) FUN_8c0c333a: the fight with Redwood; 0 = lost (the script calls
+     * the game over), 1 = won.  The pushed 0 is overwritten when it ends. */
+    if (redfight_start(s)) asb_set_script_block_fn(asb_script_is_blocked);
     asb_push_int(s, 0);
 }
 
@@ -32693,13 +35217,13 @@ static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558  register_tracked_s
      * something crosses/blocks it"** primitive — a genuinely new
      * gameplay-scripting mechanism, distinct from the passive
      * `.ACT`/BSP raycasts used elsewhere. Ground-truthed via
-     * FUN_8c02a558/FUN_8c098864/FUN_8c0988c0/FUN_8c11658c. No such
-     * sightline-sensor system exists on this port, so pop the 6 values
-     * and push a 0 sentinel (previous stub already did this correctly
-     * — label-only fix). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_push_int(s, 0);
+     * FUN_8c02a558/FUN_8c098864/FUN_8c0988c0/FUN_8c11658c. */
+    /* (1739) built: src/world_sensors.c.  Order as the DC pops: last
+     * pushed first, so to = z, y, x and then from = z, y, x. */
+    float a[3], b[3];
+    for (int k = 2; k >= 0; k--) b[k] = asb_pop_float(s);
+    for (int k = 2; k >= 0; k--) a[k] = asb_pop_float(s);
+    asb_push_int(s, trip_wire_add(a, b));
 }
 
 static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_sequence(mode, ...) */
@@ -32721,10 +35245,15 @@ static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_seq
      * stand hier vorher allein und war damit die falsche Begruendung: sie
      * las sich wie eine Luecke im Port, wo eine Platte fehlt. Nachbar mit
      * Gegenprobe: `hud_radar.h` nennt `FUN_8c01c040` als den einzigen
-     * Aufrufer des Radar-Stoerungsschalters. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * Aufrufer des Radar-Stoerungsschalters.
+     *
+     * (1674) GEBAUT seit Disc 2 im Rahmen ist: aquadome_fight.c.  Pop-Folge
+     * wie FUN_8c02a828: erster Pop = Wert (r6), zweiter = Objekt, dritter =
+     * Modus.  HH_AQ_FIGHT=0 = alt (wirkungslos). */
+    int value = asb_pop_int(s);
+    int obj   = asb_pop_int(s);
+    int mode  = asb_pop_int(s);
+    aquadome_fight_api(mode, obj, value);
 }
 
 static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  boss_encounter_director(sub_cmd, arg2, arg3) (war: ramirez_spiders_director) */
@@ -32767,12 +35296,11 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  boss_encounter_dir
      *      `"Boss_Flag"` und `"Font_Big"`. Eine Bossbegegnung mit
      *      Bildschirmtext.
      *
-     * INERT: `SXX_SHIP_DECK_BOSS.AHF` liegt nur auf **cd2**. Auf cd1
-     * bleibt ein einziger Aufruf aus DECOY.ASB uebrig, und der Regisseur
-     * einer Begegnung, die dieser Port nie laedt, hat nichts zu tun. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * (1747) GEBAUT: deck_boss.c.  Push-Folge (Unterbefehl, a, b). */
+    int b   = asb_pop_int(s);
+    int a   = asb_pop_int(s);
+    int sub = asb_pop_int(s);
+    deck_boss_api(sub, a, b);
 }
 
 /* (461) Definiert weiter unten, bei den Untertitelspuren -- `API[591]` steht
@@ -33212,6 +35740,22 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  show_insert_disc2_
     }
     if (g_pending_level_set)
         fprintf(stderr, "[asb] API[596]: Levelwechsel nach '%s' zurueckgenommen (0x8c150e64 = 0)\n", g_pending_level);
+    {   /* (1672) der Name bleibt in 0x8c2476ac, der Spawnsatz im Spielstand */
+        const char *e = getenv("HH_DISC_END_SAVE_OLD");
+        if (!(e && e[0] == '1') && g_pending_level_set && g_pending_level[0]) {
+            snprintf(g_disc_end_scene, sizeof g_disc_end_scene, "%s", g_pending_level);
+            if (g_next_spawn_set) {
+                g_disc_end_pos[0] = g_next_spawn_pos[0]; g_disc_end_pos[1] = g_next_spawn_pos[1];
+                g_disc_end_pos[2] = g_next_spawn_pos[2]; g_disc_end_yaw = g_next_spawn_yaw;
+            } else {
+                g_disc_end_pos[0] = g_disc_end_pos[1] = g_disc_end_pos[2] = 0.0f; g_disc_end_yaw = 0.0f;
+            }
+            g_disc_end_set = 1;
+            save_game_set_disc(2);                 /* 0x8c15174c = 2 */
+            fprintf(stderr, "[asb] API[596]: Fortsetzungspunkt fuer den Spielstand: %s bei (%.0f, %.0f, %.0f) Gier %.0f, Disc 2\n",
+                    g_disc_end_scene, g_disc_end_pos[0], g_disc_end_pos[1], g_disc_end_pos[2], g_disc_end_yaw);
+        }
+    }
     g_pending_level_set = 0;
     pause_menu_disc_end();
 }
@@ -33598,11 +36142,63 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_m
      * FUN_8c0a1914(s_menu_, s_end_picture_) -- i.e. sets up the
      * end-of-level/"end picture" results-screen menu widget, not level
      * asset loading. Takes no VM operand, forwards the calling script's
-     * own pointer. No menu/HUD widget system exists on this port, so this
-     * stays a no-op.
-     * INERT: 0 Aufrufstellen im Korpus; das Endbild-Menue ist hier nicht
-     * gebaut -- geprueft 2026-09-12, todo.md (627). */
+     * own pointer. 
+     * (1763) BUILT: end_credits.c -- the roll, the statistics and New Game
+     * Plus.  The "0 call sites" of todo (627) counted disc 1 only; GAMEEND.ASB
+     * on disc 2 calls it, and without it the game ended on a black screen. */
     (void)s;
+    end_credits_open();
+}
+
+/* (1724) THE ARMOUR ON ADAM2.  API[604]/[605]/[606] (FUN_8c061d7e / 061ddc
+ * / 061e2c) keep {object, index of the named locator on enemy 0}; three
+ * pools because of their flags, the transform is the same: FUN_8c06176c puts
+ * every VISIBLE piece at R * locator * bone each frame, R = FUN_8c09aa62
+ * (pi/2, 0) = rows (1,0,0) (0,0,1) (0,-1,0).  (Its tail at 0x8c061ba2, a
+ * phase counter over the pools, is behind an unconditional bra: dead.)  The
+ * pieces are invisible collision hulls (Dummy_Coll_*): the shot hits them,
+ * their script takes event 0x1d to ADAM_ARMOR.  Without this they lay at the
+ * world's origin and his armour could not be shot off. */
+typedef struct { int obj; char loc[32]; int said; } AdamPiece;
+static AdamPiece s_adam_piece[16 + 4 + 2];
+static int       s_adam_pieces;
+void asb_adam_armour_reset(void) { s_adam_pieces = 0; }
+static void asb_adam_attach(asb_script_t *s)
+{
+    const char *loc = asb_pop_str(s);
+    int obj = asb_pop_int(s);
+    if (!loc || s_adam_pieces >= (int)(sizeof s_adam_piece / sizeof s_adam_piece[0])) return;
+    AdamPiece *p = &s_adam_piece[s_adam_pieces++];
+    p->obj = obj; p->said = 0;
+    snprintf(p->loc, sizeof p->loc, "%s", loc);
+}
+void asb_adam_armour_tick(void)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!s_adam_pieces || !mgr || g_enemy_spawn_count <= 0 || !ad2_on()) return;
+    GameObject *a = objman_get(mgr, g_enemy_spawns[0].object);
+    if (!a || !a->aob_model) return;
+    for (int i = 0; i < s_adam_pieces; i++) {
+        AdamPiece *p = &s_adam_piece[i];
+        GameObject *o = asb_resolve_obj(p->obj);
+        float M[12];
+        if (!o || !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+        int ok = aob_emitter_world(a->aob_model, p->loc, M);
+        if (!p->said) {
+            p->said = 1;
+            fprintf(stderr, "[adam2] Panzerteil %d an %s: %s, Huellen %d, (%.0f, %.0f, %.0f) ueber den Fuessen\n", p->obj, p->loc,
+                    ok ? "sitzt" : "Anker fehlt", o->aob_model ? o->aob_model->hull_count : -1,
+                    ok ? M[3] - a->pos[0] : 0.0f, ok ? M[7] - a->pos[1] : 0.0f, ok ? M[11] - a->pos[2] : 0.0f);
+        }
+        if (!ok) continue;
+        float *w = o->world_matrix;                      /* columns = the images of x, y, z */
+        for (int k = 0; k < 3; k++) {
+            w[k*4] = M[k]; w[k*4 + 1] = M[8 + k]; w[k*4 + 2] = -M[4 + k];
+        }
+        w[3] = M[3]; w[7] = M[7]; w[11] = M[11];
+        o->pos[0] = M[3]; o->pos[1] = M[7]; o->pos[2] = M[11];
+        o->flags |= OBJ_FLAG_USE_WORLD_MATRIX;
+    }
 }
 
 static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  attach_to_locator_pool_a(name, obj) -- 16-slot named-locator registry */
@@ -33692,12 +36288,8 @@ static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  attach_to_locator_
      *      C  count 0x8c235720, arrays 0x8c235724 / 0x8c23572c  →  2
      * The corpus uses 5 / 2 / 1 of those — consistent, no overflow.
      *
-     * Still popping only: this port has bone tables (`aob_loader.c`)
-     * but no concept of one object parented to another object's named
-     * sub-object, so there is nowhere to put the effect yet. See
-     * todo.md (37). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+     * (1724) GEBAUT: asb_adam_armour_tick(). */
+    asb_adam_attach(s);
 }
 
 static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  attach_to_locator_pool_b(name, obj) -- 4-slot, thigh armour */
@@ -33708,8 +36300,7 @@ static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  attach_to_locator_
      * full 3-way family writeup. Ground-truthed via FUN_8c02aab0/
      * FUN_8c061ddc. Pop the 2 values (previous stub already did this
      * correctly — label-only fix). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+    asb_adam_attach(s);                                  /* (1724) */
 }
 
 static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  attach_to_locator_pool_c(name, obj) -- 2-slot, helmet */
@@ -33720,8 +36311,7 @@ static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  attach_to_locator_
      * comment for the full 3-way family writeup. Ground-truthed via
      * FUN_8c02aae4/FUN_8c061e2c. Pop the 2 values (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+    asb_adam_attach(s);                                  /* (1724) */
 }
 
 static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels */
@@ -33783,6 +36373,7 @@ static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels *
      * multipliziert ihn mit der Blende des Kanals und mit dem Hauptregler.
      * music_fade.c fuehrt die drei anderen Faktoren. */
     music_fade_set_base(v607[0]);
+    music_alert_set_levels(v607[1], v607[2], v607[3]);   /* (1764) */
     int vol607 = music_fade_volume255();
     {
         static int shown = 0;

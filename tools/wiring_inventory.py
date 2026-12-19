@@ -40,6 +40,8 @@ spawn_searchlight ranks 4th over the whole corpus with 10 call sites, of
 which **one** is on cd1.
 """
 
+__import__('sys').path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import hh_data  # noqa: E402  (1670) Datenpfade aus install/, sonst dump_v2/assets
 import os
 import re
 import sys
@@ -54,7 +56,7 @@ from progress_bars import (_INERT_BODY, _strip_comments_and_strings,   # noqa: E
                            compute_inert_reasons)
 
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
-ASSETS = os.path.join(ROOT, 'assets')
+ASSETS = hh_data.assets_root()
 
 # Where the extracted discs live, for --disc1. An archive directory under
 # assets/ is cd1 material exactly when cd1's AHFDATA holds an .AHF of that
@@ -66,6 +68,9 @@ DUMP_ROOTS = [os.path.join(ROOT, '..', 'dump_v2', 'cd1', 'AHFDATA'),
 def disc1_archives():
     """-> set of upper-case archive names present on cd1, or None if the
     dump is not there (in which case --disc1 must not silently pretend)."""
+    names = hh_data.disc_archives(1)   # (1670) install/archives/cd1/*.lst
+    if names:
+        return names
     for d in DUMP_ROOTS:
         if os.path.isdir(d):
             out = set()

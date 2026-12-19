@@ -3,6 +3,7 @@
 // writeup.
 
 #include "level_flags.h"
+#include "vfs.h"
 #include "hull_world.h"
 #include "agd_loader.h"
 #include "head_look.h"
@@ -71,7 +72,7 @@ int agd_load(AgdFile *file, const uint8_t *data, size_t size)
 
 int agd_load_file(AgdFile *file, const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hh_fopen(path, "rb");
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
@@ -215,6 +216,12 @@ int agd_dyno_object_from_id(int id)
         fprintf(stderr, "\n");
     }
     return -1;
+}
+
+int agd_dyno_object_at(int index)
+{
+    if (index < 0 || index >= g_dyno_count || !dyno_handle_still_valid(&g_dyno_records[index])) return -1;
+    return g_dyno_records[index].handle;
 }
 
 int agd_dyno_id_from_object(int handle)

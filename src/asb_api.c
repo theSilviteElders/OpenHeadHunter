@@ -32377,7 +32377,7 @@ void asb_spider_ride_test(int frame, const float hero[3])
     ObjectManager *lm = objman_get_global();
     for (int i = 0; lf && lm && i < lm->count; i++)
         if (lm->slots[i] && strcasestr(lm->slots[i]->name, lf)) {
-            fprintf(stderr, "[ride] %d '%s' (%.0f, %.0f, %.0f) yaw %.2f flags %#x col %#x\n", i, lm->slots[i]->name, lm->slots[i]->pos[0],
+            fprintf(stderr, "[ride] %d id %#x '%s' (%.0f, %.0f, %.0f) yaw %.2f flags %#x col %#x\n", i, (unsigned)agd_dyno_id_from_object(i), lm->slots[i]->name, lm->slots[i]->pos[0],
                     lm->slots[i]->pos[1], lm->slots[i]->pos[2], lm->slots[i]->rot[1], (unsigned)lm->slots[i]->flags,
                     lm->slots[i]->aob_model ? (unsigned)lm->slots[i]->aob_model->col_flags : 0u);
             const AOBModel *hm = lm->slots[i]->aob_model;

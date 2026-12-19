@@ -79922,6 +79922,8 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - Bild nach dem Durchbruch: Jack steht bei Ramirez, der am Boden sitzt.
 - **Nachtrag, zweite Folge desselben Fehlers:** Der Schalter steht im Abbild auf 0, erst S41_46_BANK schaltet ihn ein (Ereignis 0x1e, Argument 1, Befehl 821). Im Port kam die erste Welle deshalb schon bei Bild 302 nach dem Levelstart. Jetzt bleibt sie aus (Kontrollarm: kommt).
 - Der echte Beginn, ausgelöst mit `HH_FIRE_EVENT=0x1e:1`: Musik BankGML, Balken SAFETY DOOR, Welle mit drei Spinnen. Mit `HH_AIM_TEST=700:99999 HH_FIRE_MASH=10 HH_HERO_GOTO=650:-3300:824:600:0` rastet die Zielhilfe auf Spinnen ein, Pistolentreffer betäuben und erledigen sie.
+- Der Weg dorthin im Spiel: Schloss `Bank\Lock_Bank` (AGD-Nummer 0x22, Objekt 586) benutzen, zwei Meldungen, Frage „Do you want to open the door?“. „Ja“ startet Musik und Welle, „Nein“ nichts (`HH_CONDFLAG=190:19 HH_USE_GOTO=500:586 HH_IMODE_AUTO=1 HH_IMODE_ANSWER=1|0`).
+- `HH_SPIDER_RIDE_LIST` gibt jetzt auch die AGD-Nummer aus (leer = alle Objekte).
 - Ramirez benutzen (Objekt 615, `HH_USE_GOTO=2300:615`): Ereignis 6 kommt an, zwei Meldungen öffnen sich.
 
 ### (1787) Tod beim Steuern einer Spinne: Continue ließ Jack im Modus 29 stehen (2026-12-19)

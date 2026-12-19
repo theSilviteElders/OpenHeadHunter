@@ -79989,3 +79989,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Folge fürs Spielen:** Nach dem Laden steht man wie im Original am Eingang des Levels; was seit dem letzten Speicherpunkt geschah, ist nicht im Stand.
 - **Gemessen** (Bank, 24; HP auf 40, Held bewegt, `HH_SAVE_AT=700`, geladen über das Titelmenü mit `HH_TITLE_TEST="360:s,440:d,500:a,620:a"` und `pal_console=0`): neu Eingang (−3315, 926, 1424), −90°, Kamera 8, 100 HP; alt (−4395, 725, 196), 90°, 40 HP. Eine Datei ohne Kamerafeld lädt am selben Eingang. Regression 11/15/27 err=0.
 - **Nicht geprüft:** Speichern während der Bombenuhr, am Ende von Disc 1 und nach dem Abspann; Vergleich mit dem laufenden Original.
+
+## (1794) Punktestand der Lizenzrennen in Speicherpunkt, Continue und Spielstand
+
+- **ROM:** `FUN_8c0dc9a8` legt `0x8c149f38` (Punktestand, (1299)) nach `0x8c2d1c2c` in den Schnappschuss (0x8c0dc9f8..0x8c0dc9fe); `FUN_8c0dcc50` (Continue) und `FUN_8c0dcb04` (Laden) setzen ihn wieder ein. Auf 0 geht er nur mit `FUN_8c048f90` aus dem Titel (`FUN_8c0ed9d4`) und bei New Game Plus (0x8c072f9e).
+- **Port bisher:** Er stand weder im Speicherpunkt noch im Spielstand. Nach Beenden und Laden waren die gesammelten Punkte weg; Continue behielt sie; ein Neues Spiel in derselben Sitzung begann mit den alten.
+- **Jetzt:** `skillpoint_hud_restore()` / `_new_game()`, Feld am Ende der Spielstanddatei; ältere Stände laden mit 0. Alt für Continue: `HH_CK_POINTS_OLD=1`.
+- **Gemessen** (S14_AP_OUT, 51, Startwert 123 und laufende Gutschrift über `HH_SKILLPOINT_TEST`/`_TICK`): Speichern schreibt 123,0, während der Zähler schon höher steht; Tod und Continue 414,8 → 123,0; Laden über das Titelmenü 0 → 123, der Zähler startet im Level mit 123.
+- **Nicht geprüft:** Neues Spiel nach gesammelten Punkten und New Game Plus im Lauf.

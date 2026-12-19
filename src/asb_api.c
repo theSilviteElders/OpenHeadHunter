@@ -10472,6 +10472,7 @@ static int         g_ck_refresh_pending;   /* (1520) */
 static int         g_ck_weapon = -1;       /* (1775) _DAT_8c2d0390 = the weapon row, _DAT_8c2d0394 = the punch grid */
 static uint32_t    g_ck_grid;
 static float       g_ck_hp;                /* (1777) _DAT_8c2cf060 */
+static float       g_ck_points;            /* (1794) _DAT_8c2d1c2c = _DAT_8c149f38, the licence score */
 static char        g_ck_scene[64];         /* (1793) 0x8c24d444, the snapshot's level */
 
 static void checkpoint_take_weapon(void)   /* (1775) */
@@ -10479,6 +10480,7 @@ static void checkpoint_take_weapon(void)   /* (1775) */
     g_ck_weapon = hero_weapon_current();
     g_ck_grid   = punch_grid_value();
     g_ck_hp     = player_hp_get();
+    g_ck_points = skillpoint_hud_value();
     save_game_scene_name(g_ck_scene, sizeof(g_ck_scene));
     hero_weapon_checkpoint(0);
 }
@@ -10574,6 +10576,7 @@ int asb_checkpoint_bomb_continue(void)
     hero_weapon_checkpoint(1);
     if (g_ck_weapon >= 0) hero_weapon_select_item(hero_weapon_item(g_ck_weapon));   /* FUN_8c08feb4 */
     punch_grid_set(g_ck_grid);
+    skillpoint_hud_restore(g_ck_points);
     player_hp_armour_reset();                        /* 0x8c2e1ab4 = 0 */
     player_hp_set(g_ck_hp > 0.0f ? g_ck_hp : player_hp_max());   /* (1777) _DAT_8c2e1ab0 = _DAT_8c2cf060, not the maximum */
     game_stats_drop_running();                       /* FUN_8c073ef4 */
@@ -10592,6 +10595,7 @@ int asb_checkpoint_restore(void)
     memcpy(g_asb_cond_flags, g_ck_cond, sizeof(g_ck_cond));
     memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
     inventory_checkpoint_restore();
+    if (!getenv("HH_CK_POINTS_OLD")) skillpoint_hud_restore(g_ck_points);   /* (1794) 0x8c0dcc50 */
     player_hp_heal(player_hp_max());                 /* _DAT_8c2e1ab0 = _DAT_8c2e1aac */
     /* The enemies: back to their spawn records, full health, in play. */
     int reset = 0;
@@ -20299,6 +20303,7 @@ void asb_new_game_plus(int award)
     if (award) asb_cond_flag_set(0xbd, 8, 1);
     hero_weapon_new_game();                              /* FUN_8c11256a */
     inventory_reset();                                   /* FUN_8c08f13c */
+    skillpoint_hud_new_game();                           /* 0x8c072f9e: FUN_8c048f90 */
     game_stats_drop_running();                           /* FUN_8c073ef4 */
     asb_numbered_flag_set(12, -1);
     g_asb_active_character = 0;
@@ -20320,7 +20325,7 @@ int asb_save_from_checkpoint(AsbCheckpointSave *o)
     if (!g_ck_valid || g_disc_end_set || !g_ck_scene[0] || getenv("HH_SAVE_LIVE")) return 0;
     if (o) {
         snprintf(o->scene, sizeof(o->scene), "%s", g_ck_scene);
-        o->weapon = g_ck_weapon; o->grid = g_ck_grid; o->hp = g_ck_hp; o->cam = g_ck_cam;
+        o->weapon = g_ck_weapon; o->grid = g_ck_grid; o->hp = g_ck_hp; o->points = g_ck_points; o->cam = g_ck_cam;
     }
     return 1;
 }
@@ -23847,6 +23852,7 @@ static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  new_game_reset_her
     hero_weapon_new_game();             /* (807) FUN_8c11256a: the magazines zeroed */
     inventory_reset();
     game_stats_new_game();              /* (1763) FUN_8c073ef4 */
+    skillpoint_hud_new_game();          /* (1794) FUN_8c048f90, from the title's FUN_8c0ed9d4 */
     fprintf(stderr, "[asb] new_game_reset: hero health %.0f of %.0f, inventory cleared (FUN_8c026a5c)\n",
             (double)player_hp_get(), (double)player_hp_max());
 }

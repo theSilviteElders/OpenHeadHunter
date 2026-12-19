@@ -96,6 +96,8 @@ void  skillpoint_hud_award(float x);    /* FUN_8c049978 */
 void  skillpoint_hud_penalty(float x);  /* FUN_8c049a14 */
 float skillpoint_hud_value(void);
 float skillpoint_hud_target(void);
+void  skillpoint_hud_restore(float value); /* (1794) _DAT_8c149f38 = _DAT_8c2d1c2c: checkpoint, saved game */
+void  skillpoint_hud_new_game(void);       /* FUN_8c048f90 */
 
 /* Registers the overlay hook. Idempotent. */
 void skillpoint_hud_init(void);

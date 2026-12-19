@@ -9,6 +9,7 @@
 #include "save_game.h"
 #include "player_hp.h"
 #include "game_stats.h"
+#include "skillpoint_hud.h"
 #include "punch_grid.h"
 #include "asb_level.h"
 #include "inventory.h"
@@ -138,6 +139,7 @@ int save_game_write(int slot)
     if (ok) ok = game_stats_write(f);                    /* (1763) 0x8c2cf04c + 0x134c */
     if (ok) { float hp = from_ck ? ck.hp : player_hp_get(); ok = fwrite(&hp, 4, 1, f) == 1; }   /* (1777) 0x8c2cf060 */
     if (ok) { int32_t cam = from_ck ? ck.cam : -1; ok = fwrite(&cam, 4, 1, f) == 1; }   /* (1793) 0x8c2cf05c */
+    if (ok) { float p = from_ck ? ck.points : skillpoint_hud_value(); ok = fwrite(&p, 4, 1, f) == 1; }   /* (1794) 0x8c2d1c2c */
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
     fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s, %s\n", slot + 1, h.scene, h.caption, h.stamp, path,
@@ -197,6 +199,7 @@ int save_game_load(int slot)
     }
     int32_t cam = -1;                                    /* (1793) older files: the level's registered camera */
     if (ok && fread(&cam, 4, 1, f) != 1) cam = -1;
+    if (ok) { float p = 0.0f; if (fread(&p, 4, 1, f) != 1) p = 0.0f; skillpoint_hud_restore(p); }   /* (1794) */
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;

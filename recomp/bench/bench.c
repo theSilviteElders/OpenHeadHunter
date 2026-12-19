@@ -2101,6 +2101,8 @@ void pos_audio_emitter_attach(void) {}   /* playback half of seq_loader.c: link-
 void pos_audio_emitter_free(void) {}
 void pos_audio_emitter_set_pitch(void) {}
 void pos_audio_emitter_start(void) {}
+void pos_audio_set_volume(void) {}
+void pos_audio_emitter_set_layer(void) {}
 static char g_seq_names[128][64]; static int g_seq_nn;
 static void hk_seq_sample(SH4 *c) { if (g_seq_nn < 128) rd_cstr(c, c->r[4], g_seq_names[g_seq_nn], 64); c->r[0] = (uint32_t)g_seq_nn++; }
 static int t_seq(const char *root)

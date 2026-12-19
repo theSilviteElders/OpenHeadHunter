@@ -79965,3 +79965,18 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Port bisher:** Der Ort stimmte, Winkel und Kamera kamen aber aus dem Augenblick des Speicherns.
 - **Jetzt:** Alle drei aus dem Datensatz, den (1790) ohnehin merkt. Alt: `HH_CK_RECORD_OLD=1`.
 - **Gemessen:** Bank (24), `HH_FIRE_EVENT=0x1e:2 HH_DIE_TEST=400 HH_DIE_TEST_PICK=900`: Das Skript dreht Jack vor API[58] auf 90°. Danach am Eingang alt 90°, neu −90° (wie beim Betreten). Regression 11/15/27 err=0.
+
+## (1792) DreamcastRecompiled als Gegenprobe für den eigenen Recompiler: drei Fehler in `recomp/sh4rt.c` gefunden
+
+**Anlass:** Frage des Nutzers, ob github.com/Duw0ng/DreamcastRecompiled weiterhilft. Für den Port selbst nicht: Es ist ein Windows-Recompiler, Headhunter ist dort ungetestet. Sein SH-4-Interpreter (MIT) ist aber eine unabhängige zweite Umsetzung desselben Prozessors.
+
+**Gebaut:** `recomp/bench/dcr_diff.cpp`, `make -C recomp dcrdiff` / `dcrdiff-all`. Gleiche ROM-Funktion, gleicher Zufallszustand, danach alle Register und 16 MB RAM verglichen; ein Prozess je Funktion. Der Klon liegt außerhalb des Repos, kein Code übernommen.
+
+**Gefunden und berichtigt (`sh4rt.c`):**
+- `fmov` mit SZ=1 legte die zwei Hälften vertauscht ab (offener Punkt aus (1210)). Beleg außerdem: `mat_load` in KallistiOS liest so gewöhnliche Float-Matrizen. Betroffen war eine vergleichbare Funktion, 0x8c01174c; der Prüfstand nutzt keine mit `fschg`.
+- `fmac` rundete zweimal statt einmal.
+- `fcmp` verglich denormale Werte nicht als 0, obwohl das Spiel mit FPSCR.DN=1 rechnet.
+
+**Ergebnis:** von 4163 übersetzten Funktionen 2056 bitgleich, 15 gleich bis auf die letzten Bits, **0 ANDERS**. 2092 ohne verwertbaren Versuch, weil Zufallswerte dort in Hardwareadressen oder wilde Zeiger führen; über diese sagt der Lauf nichts. Kontrollarm (Prüfstand-Auswahl): alle 264 vergleichbaren ANDERS. Beim fremden Interpreter muss dafür das DAZ-Bit gesetzt werden, er behandelt denormale Eingaben sonst nicht als 0 (`DIFF_NODAZ=1` zeigt es).
+
+**Nebenbefund:** `make -C recomp bench` baute nicht mehr, weil `seq_loader.c` zwei neue Klangfunktionen ruft; Stubs ergänzt. Die Prüfungen fallen aus wie vorher: 37 Zeilen GLEICH, `FUN_8c04370c` (ACT-Normalen) wie schon im Stand vom 14.12. ANDERS.

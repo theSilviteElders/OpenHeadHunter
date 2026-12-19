@@ -22,7 +22,33 @@ bench: build/bench
 	@$(PY) ../tools/hh_data.py > /dev/null   # (1670) baut install/assets_view, falls noetig
 	./build/bench $(ROM)
 
+# (1792) zweite Meinung: dieselben ROM-Funktionen durch den Interpreter von
+# DreamcastRecompiled (MIT, lokaler Klon, nicht im Repo).  make dcrdiff [DCR=<klon>]
+DCR     ?= ../.claude/work/ref/DreamcastRecompiled
+DCRRT    = dc_runtime dc_sh4_interp dc_arm7 dc_native_overrides dcr_plugin_host
+build/dcr_%.o: $(DCR)/runtime/%.cpp
+	mkdir -p build
+	$(CXX) -std=c++20 -O1 -w -ffp-contract=off -I$(DCR)/runtime/include -c -o $@ $<
+build/ref_funcs.o: build/rom_funcs.c sh4rt.h
+	$(CC) $(CFLAGS) -c -o $@ build/rom_funcs.c
+build/ref_sh4rt.o: sh4rt.c sh4rt.h
+	$(CC) $(CFLAGS) -c -o $@ sh4rt.c
+build/dcr_diff: bench/dcr_diff.cpp build/ref_funcs.o build/ref_sh4rt.o $(DCRRT:%=build/dcr_%.o)
+	$(CXX) -std=c++20 -O1 -g -w -frounding-math -I. -I$(DCR)/runtime/include -o $@ $^ -ldl -lpthread -lm
+dcrdiff: build/dcr_diff
+	./build/dcr_diff $(ROM)
+
+# alle uebersetzbaren Funktionen des ROM statt nur der des Pruefstands
+build/rom_all.c: sh4rec.py build/entries.txt extra_entries.txt
+	$(PY) sh4rec.py --rom $(ROM) --entries-file build/entries.txt --extra extra_entries.txt --max 20000 --out $@ $$(cat build/entries.txt extra_entries.txt | sed 's/#.*//' | grep -oE '8c[0-9a-f]{6}' | sort -u)
+build/ref_all.o: build/rom_all.c sh4rt.h
+	$(CC) $(filter-out -g,$(CFLAGS)) -c -o $@ build/rom_all.c
+build/dcr_diff_all: bench/dcr_diff.cpp build/ref_all.o build/ref_sh4rt.o $(DCRRT:%=build/dcr_%.o)
+	$(CXX) -std=c++20 -O1 -w -frounding-math -I. -I$(DCR)/runtime/include -o $@ $^ -ldl -lpthread -lm
+dcrdiff-all: build/dcr_diff_all
+	./build/dcr_diff_all $(ROM)
+
 clean:
 	rm -rf build
 
-.PHONY: all bench clean
+.PHONY: all bench dcrdiff dcrdiff-all clean

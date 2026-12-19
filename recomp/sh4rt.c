@@ -10,13 +10,17 @@ unsigned long sh4_other_reads, sh4_other_writes, sh4_null_calls;
 
 /* 64-bit FPU memory order.  0: FR(n) at the lower address (pair order),
  * 1: FR(n) at the higher address (the upper half of a little-endian double).
- * Chosen by measurement, see todo.md (1210); SH4_DPAIR overrides. */
-static int g_dpair_swap = 1;
+ * (1792) 0 is right: KallistiOS' mat_load reads plain float matrices with
+ * fmov @r4+,xd0, and DreamcastRecompiled's interpreter agrees.  It was 1,
+ * unnoticed because no function of the bench uses fschg.  SH4_DPAIR overrides. */
+static int g_dpair_swap = 0;
+static int g_fmac_old;      /* SH4_FMAC_OLD=1: two roundings */
 
 int sh4_init(const char *rom_path)
 {
     const char *e = getenv("SH4_DPAIR");
     if (e) g_dpair_swap = atoi(e);
+    g_fmac_old = getenv("SH4_FMAC_OLD") != NULL;
     if (!sh4_ram) sh4_ram = calloc(1, SH4_RAM_SIZE);
     else memset(sh4_ram, 0, SH4_RAM_SIZE);
     if (!sh4_ram) return -1;
@@ -214,11 +218,16 @@ void sh4_farith(SH4 *c, int op, int n, int m)
 }
 void sh4_fcmp(SH4 *c, int op, int n, int m)
 {
-    if (PR(c)) { double a = D(c, n), b = D(c, m); c->t = op ? (a > b) : (a == b); }
-    else       { float a = F(c, n), b = F(c, m);  c->t = op ? (a > b) : (a == b); }
+    /* (1792) DN: a denormal operand compares as 0, as in the arithmetic */
+    if (PR(c)) { double a = dzd(c, D(c, n)), b = dzd(c, D(c, m)); c->t = op ? (a > b) : (a == b); }
+    else       { float a = dzf(c, F(c, n)), b = dzf(c, F(c, m));  c->t = op ? (a > b) : (a == b); }
 }
 void sh4_fmac(SH4 *c, int n, int m)   /* FRn = FR0 * FRm + FRn, single only */
 {
+    if (!g_fmac_old) {                /* (1792) fused: rounded once */
+        SF(c, n, dzf(c, fmaf(dzf(c, F(c, 0)), dzf(c, F(c, m)), dzf(c, F(c, n)))));
+        return;
+    }
     float r = dzf(c, F(c, 0)) * dzf(c, F(c, m));
     SF(c, n, dzf(c, r + dzf(c, F(c, n))));
 }

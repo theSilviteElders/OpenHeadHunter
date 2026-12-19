@@ -44,3 +44,9 @@ Vorsicht beim Übernehmen:
 - Ergebnis: 4764 Funktionen (vorher 4361), 0 verloren, 0 umbenannt, 0 deutlich geschrumpft. ASB-Tabelle weiter 619/619, 841 benannt.
 - 6 Adressen lassen sich nicht anlegen, weil sie in Körpern bestehender Funktionen liegen (darunter 0x8c100c7c).
 - **Bei jedem künftigen cd1-Neulauf `FORCE_EXTRA` wieder mitgeben.** Die Ergänzung in `scripts/force_asb_functions.sh` steht außerhalb dieses Repos.
+
+## DreamcastRecompiled (2026-12-19, todo (1792))
+`github.com/Duw0ng/DreamcastRecompiled`, MIT, geprüft am Stand acdaaac (2026-10-18). Ein allgemeiner SH-4→C++-Recompiler mit Laufzeit, spielbar nur unter Windows. Headhunter steht dort in der Liste als „Untested“, also ohne Erkenntnisse zum Spiel.
+- **Genutzt:** der SH-4-Interpreter als unabhängige Gegenprobe für `recomp/` (`make -C recomp dcrdiff-all`). Die fünf Laufzeitdateien bauen unter Linux mit g++ ohne Änderung.
+- **Nicht übernommen:** Grafik und Klang sind laut Quellkommentaren teils Flycast (GPLv2) nachgebildet. Daraus keinen Code ins Repo holen.
+- **Nicht ausgewertet:** der Analysator für Funktionsgrenzen (wir haben den Abgleich oben) und das AICA-Modell (Hüllkurven dort selbst nur genähert).

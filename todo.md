@@ -79848,3 +79848,18 @@ Der Port holte Flaggen, Inventar, Gegner, Türen, Gegenstände und Kisten zurüc
 - ROM 0x8c04ed20..0x8c04ed5a: Nur Ereignis 0x23 hängt am Wechsel der Region. `FUN_8c08cb60` setzt das Aufdeckbit in jedem Bild, solange die Region nicht 0 ist. Der Port tat beides nur beim Wechsel.
 - Folge: Nach „Continue“ in derselben Region fehlte das Kartenstück unter Jack, weil die Flaggenbank vom Kontrollpunkt stammt. Im Bild geprüft (MALL_SEWER), vorher leer, jetzt blau.
 - `HH_MAP_REVEAL_ONCE=1` = alt.
+
+## (1781) Lebensleiste: 5 s nach einem Treffer, bei erhobener Waffe, mit Rüstung und bei Bossen
+
+Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei weitere Stellen:
+
+| ROM | Regel |
+|---|---|
+| `FUN_8c1125b0` + 0x8c1031a2 | jede Änderung der Lebenspunkte stellt 0x8c152124 auf 5 s; solange an |
+| 0x8c1038ce..0x8c103932 | `ctx+0xfc > 0,6` (Waffe oben) oder Rüstung > 0: an; sonst aus, außer bei Alarmstufe 2/3 oder laufendem Zähler |
+| 0x8c058474 | jeder Gegner mit Klasse `ai+0x28 != 0` (Boss): an |
+
+- Reihenfolge: Der Heldentakt läuft über API[615] in der Skriptrunde, also vor den Gegnern (`FUN_8c04d830`). Boss und Deckkampf setzen sich deshalb durch.
+- Folge für die Skripte: API[440] in S27_HQ_1..3 blendet die Leiste nur noch so lange ein, wie eine der Regeln gilt.
+- Neu: `hud_gauge_hero_tick()`, `hud_gauge_hp_changed()`, `hud_gauge_boss_tick()`. `HH_HP_GAUGE_OLD=1` = alt, `HH_HP_GAUGE_TRACE=1` = Verlauf.
+- Sonde: `HH_HP_SET="<Bild>:-<Wert>"` fügt einen Treffer zu.

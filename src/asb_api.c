@@ -16745,6 +16745,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         e->hit_pellets = 0;                              /* (1755) 0x8c0582f4: +0x4ce8 = 0 */
         if (e->gun_attack_frames > 0) e->gun_attack_frames--;
     }
+    if (ticks > 0 && e->behaviour != 0) hud_gauge_boss_tick();   /* (1781) 0x8c058474: ai+0x28 != 0 -> HP widget shown */
     if (ticks > 0 && e->behaviour != 0 && !deck_boss_active()) {
         /* (1759) FUN_8c058dcc 0x8c05916e..0x8c05918c: every boss class
          * (ai+0x28 != 0) writes its own life into gauge slot 0, each tick.

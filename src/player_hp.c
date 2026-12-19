@@ -67,6 +67,7 @@ void player_hp_set_max(float max_hp)
 
 float player_hp_damage(float amount)
 {
+    hud_gauge_hp_changed();                     /* (1781) before every refusal, as FUN_8c1125b0 */
     if (amount <= 0.0f) return g_hp;
     if (deck_boss_invulnerable()) return g_hp;  /* (1747) 0x8c14adac, API[590](7, 1, 0) */
     if (getenv("HH_GOD")) return g_hp;          /* (1439) Testhilfe fuer kopflose Wegproben, kein Spielverhalten */
@@ -94,6 +95,7 @@ void player_hp_set(float hp)                         /* (1777) */
 
 float player_hp_heal(float amount)
 {
+    hud_gauge_hp_changed();                     /* (1781) */
     if (amount <= 0.0f) return g_hp;
     g_hp += amount;
     if (g_hp > g_hp_max) g_hp = g_hp_max;

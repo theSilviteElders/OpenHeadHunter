@@ -55,6 +55,8 @@ void asb_adam_armour_tick(void); void asb_adam_armour_reset(void);
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_gauge.h"
+#include "player_hp.h"
+#include "hero_input.h"
 #include "fmv_player.h"
 #include "hud_radar.h"
 #include "player_control.h"
@@ -2802,6 +2804,8 @@ void asb_manager_execute_all(asb_manager_t *m)
     }
     ui_marker_sync();                  /* (692) FUN_8c0c36b4: the marker sprites */
     hud_radar_alert_frame();           /* (702) FUN_8c0591ac: alert max once a frame, event 0x16 */
+    if (sim && game_mode_get() == 5 && asb_get_player_slot() >= 0)         /* (1781) */
+        hud_gauge_hero_tick(s_logic_steps, hero_run_factor(), player_hp_armour(), hud_radar_get_alert());
     asb_items_link_level_script();   /* FUN_8c090010 */
     map_hud_refresh();               /* radar/map per-surface reveal */
     map_hud_selftest();

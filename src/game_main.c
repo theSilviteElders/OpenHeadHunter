@@ -3766,7 +3766,8 @@ static int level_scene_update(float dt)
     {   /* (1777) HH_HP_SET="<frame>:<value>": the hero's health, once */
         static int hfr = 0, hdone = 0;
         const char *hs = getenv("HH_HP_SET");
-        if (hs && !hdone && strchr(hs, ':') && ++hfr >= atoi(hs)) { hdone = 1; player_hp_set((float)atof(strchr(hs, ':') + 1)); }
+        if (hs && !hdone && strchr(hs, ':') && ++hfr >= atoi(hs)) { hdone = 1; float hv = (float)atof(strchr(hs, ':') + 1);
+            if (hv < 0.0f) player_hp_damage(-hv); else player_hp_set(hv); }   /* negative: a hit */
     }
     {   /* (1761) HH_LEVEL_CHANGE="<frame>:<name>": API[229] by hand, once */
         static int done = 0, fr = 0;

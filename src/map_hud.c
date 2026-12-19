@@ -355,8 +355,11 @@ int map_hud_icon_count(void)
 
 int map_hud_active(void) { return g_map_active; }
 
+static int g_region_si = -2;      /* (1780) surface of the current cell, -2 = look it up */
+
 void map_hud_reset(void)
 {
+    g_region_si = -2;
     memset(g_maps, 0, sizeof(g_maps));
     memset(g_icons, 0, sizeof(g_icons));
     g_map_count = 0;
@@ -397,6 +400,7 @@ int map_hud_region_tick(const float pos[3])
     if (cell != last_cell) {
         asb_dispatch_level_event(0x23, (uint32_t)cell, 0);
         int si = map_hud_visit_region(idx, cell);
+        g_region_si = -2;
         static int shown = 0;
         if (shown < 12) {
             shown++;
@@ -404,6 +408,19 @@ int map_hud_region_tick(const float pos[3])
                     cell, idx, map_hud_name(idx) ? map_hud_name(idx) : "?",
                     si >= 0 ? "revealed" : "none named for it");
         }
+    }
+    else if (cell > 0 && !getenv("HH_MAP_REVEAL_ONCE")) {
+        /* (1780) 0x8c04ed3e..0x8c04ed5a: only the event hangs on the change;
+         * the surface of the cell is revealed every frame.  After Continue
+         * the flag bank is that of the checkpoint while the cell is still the
+         * same, so the part of the plan the hero stood on stayed hidden. */
+        if (g_region_si == -2) {
+            char name[32];
+            AOBModel *m = map_model(idx);
+            snprintf(name, sizeof(name), cell < 10 ? "Map0%d" : "Map%d", cell);
+            g_region_si = m ? aob_find_surface_by_name(m, name) : -1;
+        }
+        if (g_region_si >= 0 && !asb_cond_flag_query(g_maps[idx].bank, g_region_si)) map_hud_set_icon_state(idx, g_region_si);
     }
     last_cell = cell;
     return cell;

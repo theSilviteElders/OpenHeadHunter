@@ -79830,7 +79830,8 @@ Der Port holte Flaggen, Inventar, Gegner, Türen, Gegenstände und Kisten zurüc
 | `FUN_8c070294` | 20 Bilder aus Schwarz aufblenden | `screen_fade_reveal()` |
 
 - Gemessen in MALL_SEWER (Tod, Continue): 8 Ratten stehen auf, Aufblende läuft, Jack am Eingang.
-- Nicht eigens getestet: Magazinstände, Rüstung, Minen und Granaten im Spiel beim Tod.
+- Magazin: 4 von 10 Schuss verbraucht, Tod, Continue, danach 7 Schüsse ohne Nachladen (Black Guardian, MALL_SEWER).
+- Nicht eigens getestet: Rüstung, Minen und Granaten im Spiel beim Tod.
 - Nicht übernommen: `FUN_8c0b136a` (Radarstörung sofort auf klar), im Port klingt sie von selbst ab.
 - `HH_CONTINUE_OLD=1` = alt.
 
@@ -79841,3 +79842,9 @@ Der Port holte Flaggen, Inventar, Gegner, Türen, Gegenstände und Kisten zurüc
 - 0x8c0731fc, Beginn des Game Over: aus.
 - 0x8c0736f0, „Continue“ am Ort: an. Auf dem Weg nach S52_FA (1775) nicht.
 - 0x8c094f16, Levelaufbau: aus, bis das Skript API[416] ruft. S28_30_HQ_4 (Greywolf) ruft sie nie.
+
+## (1780) Karte: die Region unter Jack wird in jedem Bild aufgedeckt
+
+- ROM 0x8c04ed20..0x8c04ed5a: Nur Ereignis 0x23 hängt am Wechsel der Region. `FUN_8c08cb60` setzt das Aufdeckbit in jedem Bild, solange die Region nicht 0 ist. Der Port tat beides nur beim Wechsel.
+- Folge: Nach „Continue“ in derselben Region fehlte das Kartenstück unter Jack, weil die Flaggenbank vom Kontrollpunkt stammt. Im Bild geprüft (MALL_SEWER), vorher leer, jetzt blau.
+- `HH_MAP_REVEAL_ONCE=1` = alt.

@@ -96,6 +96,9 @@ static void begin_game_over(void)
     }
     g_state = ST_GAMEOVER; g_t = 0.0f; g_cursor = 0;
     g_saved_mode = game_mode_get();
+    /* (1787) he died while steering a spider: the continued level has none,
+     * and nothing would ever leave mode 29 again */
+    if (g_saved_mode == 0x1d) g_saved_mode = 5;
     hud_radar_set_state(0);                          /* (1779) 0x8c0731fc: FUN_8c0b1378(0) */
     game_mode_set(0x1c);
     music_play("GameOverGM", 0, 0);

@@ -79920,3 +79920,9 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Port bisher:** Er prüfte den Schalter nirgends. Rund 260 Bilder nach dem Durchbruch lief eine neue Welle auf Jack los.
 - **Gemessen:** Kontrollarm `HH_SPIDER_ENABLE_OLD=1` spawnt die Welle, der neue Stand bis Bild 3300 keine. Regression 11/15/27 err=0.
 - Bild nach dem Durchbruch: Jack steht bei Ramirez, der am Boden sitzt.
+
+### (1787) Tod beim Steuern einer Spinne: Continue ließ Jack im Modus 29 stehen (2026-12-19)
+
+- Folge von (1783): Game Over merkt sich den Modus und stellt ihn nach Continue wieder her. Im Modus 29 ohne Spinne war Jack gesperrt und das Radar aus.
+- Jetzt wird 29 durch 5 ersetzt. Gemessen mit `HH_SPIDER_RIDE=400 HH_DIE_TEST=470 HH_DIE_TEST_PICK=900`: Radar wieder da. Regression 11/15/27 err=0.
+- Nicht geprüft: was das ROM beim Tod im Modus 29 zeigt, und das Steuern einer zweiten Spinne nach Continue (die Sonde hört dort auf).

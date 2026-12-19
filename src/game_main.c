@@ -4307,7 +4307,10 @@ int game_main_loop_tick(void)
             strcasecmp(g_ahf_list[g_current_ahf], "5060HZ.AHF") != 0 && inventory_slot_count() == 0) {
             const char *sk = getenv("HH_START_KIT");
             if (!(sk && sk[0] == '0')) {
-                inventory_add(2, 1); inventory_add(79, 1000); inventory_add(90, 1); inventory_add(12, 1);
+                /* (1795) as NEWGAME.ASB does: each character's own bank */
+                inventory_set_character(0); inventory_add(2, 1); inventory_add(79, 1000); inventory_add(90, 1);
+                inventory_set_character(1); inventory_add(12, 1); inventory_add(90, 1);
+                inventory_set_character(asb_get_active_character());
                 fprintf(stderr, "[boot] direct level start: NEWGAME.ASB's equipment granted (pistol, ammo, shades, Wp_Gun)\n");
             }
         }

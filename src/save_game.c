@@ -140,6 +140,7 @@ int save_game_write(int slot)
     if (ok) { float hp = from_ck ? ck.hp : player_hp_get(); ok = fwrite(&hp, 4, 1, f) == 1; }   /* (1777) 0x8c2cf060 */
     if (ok) { int32_t cam = from_ck ? ck.cam : -1; ok = fwrite(&cam, 4, 1, f) == 1; }   /* (1793) 0x8c2cf05c */
     if (ok) { float p = from_ck ? ck.points : skillpoint_hud_value(); ok = fwrite(&p, 4, 1, f) == 1; }   /* (1794) 0x8c2d1c2c */
+    if (ok) ok = inventory_serialize_second(f, from_ck);                      /* (1795) 0x8c2cfb90 */
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
     fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s, %s\n", slot + 1, h.scene, h.caption, h.stamp, path,
@@ -200,6 +201,7 @@ int save_game_load(int slot)
     int32_t cam = -1;                                    /* (1793) older files: the level's registered camera */
     if (ok && fread(&cam, 4, 1, f) != 1) cam = -1;
     if (ok) { float p = 0.0f; if (fread(&p, 4, 1, f) != 1) p = 0.0f; skillpoint_hud_restore(p); }   /* (1794) */
+    if (ok) inventory_deserialize_second(f);             /* (1795) */
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;

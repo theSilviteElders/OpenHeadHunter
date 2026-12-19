@@ -20290,6 +20290,7 @@ void asb_disc_end_clear(void) { g_disc_end_set = 0; }
  * Plus starts from.  Entrance and level are S01_04_MOVIE's for S05_LAB, the
  * equipment is NEWGAME.ASB's; only the save page after it writes it out. */
 static int g_asb_active_character;
+static void set_active_character(int angela);
 void asb_new_game_plus(int award)
 {
     snprintf(g_disc_end_scene, sizeof g_disc_end_scene, "S05_LAB");
@@ -20306,11 +20307,11 @@ void asb_new_game_plus(int award)
     skillpoint_hud_new_game();                           /* 0x8c072f9e: FUN_8c048f90 */
     game_stats_drop_running();                           /* FUN_8c073ef4 */
     asb_numbered_flag_set(12, -1);
-    g_asb_active_character = 0;
+    set_active_character(0);
     inventory_add(2, 1);  inventory_add(79, 1000); inventory_add(90, 1);
-    g_asb_active_character = 1;
+    set_active_character(1);
     inventory_add(12, 1); inventory_add(79, 1000); inventory_add(90, 1);
-    g_asb_active_character = 0;
+    set_active_character(0);
     hero_weapon_select_item(2);                          /* FUN_8c08feb4 */
 }
 
@@ -21106,6 +21107,11 @@ static const char *const k_animset_cover[] = {
  * `_DAT_8c2e1a3c`, written by both API[242] and API[243]. */
 static int g_asb_active_character = 0;
 int asb_get_active_character(void) { return g_asb_active_character; }
+static void set_active_character(int angela)         /* FUN_8c111f5e */
+{
+    g_asb_active_character = angela;
+    inventory_set_character(angela);                 /* (1795) 0x8c246340 */
+}
 
 /* Resolve `<dir><name>.aia` in the current archive and parse it, the same way
  * API[88] does.  Returns 1 if the clip really loaded.  Like API[88], this port
@@ -21213,8 +21219,8 @@ static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_player_charact
      * skipped here rather than faked. */
     int sel = asb_pop_int(s);
     const char *dir;
-    if      (sel == 3) { dir = "Jack\\";   g_asb_active_character = 0; }
-    else if (sel == 2) { dir = "Angela\\"; g_asb_active_character = 1; }
+    if      (sel == 3) { dir = "Jack\\";   set_active_character(0); }
+    else if (sel == 2) { dir = "Angela\\"; set_active_character(1); }
     else return;   /* DC: any other selector is a silent no-op */
 
     int mode = game_mode_get();
@@ -21265,7 +21271,7 @@ static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_charact
      * this port resolves clip names by path instead, so the selector alone
      * carries the same information. */
     int v = asb_pop_int(s);
-    g_asb_active_character = (v != 0);
+    set_active_character(v != 0);
 }
 
 static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  reroll_idle_glance / set_player_target_mode(mode,x,y,z,obj) */

@@ -131,6 +131,9 @@ int  inventory_snapshot_valid(void);
 /* (678) the ammo pool, the slots and the availability bytes to/from a save
  * file, length-prefixed; 1 on success. */
 int  inventory_serialize(FILE *f, int from_checkpoint);   /* (1793) */
+int  inventory_serialize_second(FILE *f, int from_checkpoint);   /* (1795) Angela's bank */
+void inventory_deserialize_second(FILE *f);
+void inventory_set_character(int angela);                /* FUN_8c111f5e: whose bank is in use */
 int  inventory_deserialize(FILE *f);
 
 void inventory_checkpoint_save(void);

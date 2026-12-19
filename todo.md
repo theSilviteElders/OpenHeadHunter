@@ -79997,3 +79997,18 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Jetzt:** `skillpoint_hud_restore()` / `_new_game()`, Feld am Ende der Spielstanddatei; ältere Stände laden mit 0. Alt für Continue: `HH_CK_POINTS_OLD=1`.
 - **Gemessen** (S14_AP_OUT, 51, Startwert 123 und laufende Gutschrift über `HH_SKILLPOINT_TEST`/`_TICK`): Speichern schreibt 123,0, während der Zähler schon höher steht; Tod und Continue 414,8 → 123,0; Laden über das Titelmenü 0 → 123, der Zähler startet im Level mit 123.
 - **Nicht geprüft:** Neues Spiel nach gesammelten Punkten und New Game Plus im Lauf.
+
+**Nachtrag (1793):** Auch die zwei Sonderfälle sind gemessen. Bei laufender Bombenuhr (S52_FA → S52_BOMB_SEWER_1) trägt der Stand S52_FA aus dem Schnappschuss. Am Ende von Disc 1 (S65_MOVIE) trägt er wie vorher SXX_AQ_MAIN, Disc 2.
+
+## (1795) Zwei Inventare: Jack und Angela haben je ihre eigene Bank
+
+- **ROM:** `0x8c246340` zeigt auf die benutzte Bank, Jack `0x8c246344`, Angela `0x8c246b44` (je 0x800). `FUN_8c111f5e` (API[242], API[243], New Game Plus) schaltet um. Der Munitionsvorrat `0x8c247344` ist gemeinsam. `FUN_8c08f13c` (Neues Spiel) stellt auf Jack und leert nur dessen Bank.
+- **Port bisher:** eine einzige Bank. `NEWGAME.ASB` gibt nach API[243](1) Angela ihre Pistole (12) und Brille (90); beides landete bei Jack. Angela hatte auf Disc 2 umgekehrt Jacks ganzes Inventar, und was sie aufsammelte, gehörte ihm.
+- **Jetzt:** `s_bank[2]` in `inventory.c`, `inventory_set_character()` aus `set_active_character()`. Schnappschuss und Spielstand führen beide; Angelas Bank steht am Dateiende. Ältere Stände laden weiter, beide bekommen dann den alten gemeinsamen Bestand. Direktstart eines Levels verteilt wie `NEWGAME.ASB`. Alt: `HH_INV_ONE_BANK=1`.
+- **Gemessen:**
+  - SHIP_MAIN_F1 (75, `HH_CONDFLAG=96:68`), gespeichert bei Bild 700: neu Jack {2, 90}, Angela {12, 90}; alt Jack {2, 90, 12}, Angela leer.
+  - Angela nimmt beim Aufbau Waffe 10 aus ihrer Bank, auch nach Tod und Continue.
+  - Neues Spiel über das Titelmenü: 12 und 90 gehen in Angelas Bank, danach wieder Jack mit 2 Gegenständen.
+  - Angelas Stand über das Titelmenü geladen (`discs=3`; die Disc-Nummer im Kopf von Hand auf 2, weil ein Direktstart immer 1 schreibt): Bank und Waffe 10 stimmen.
+  - Ein vor (1795) geschriebener Stand lädt. Regression 11/15/27 err=0.
+- **Nicht geprüft:** Aufsammeln als Angela und das Auswahlrad im Bild; Vergleich mit dem laufenden Original.

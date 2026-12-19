@@ -79947,3 +79947,13 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Texte:** Frage bzw. Überschrift links bei (49, 263), Ortszeile rechtsbündig bei (583, 377). Tastenfeld: „ENTER CODE:“ (übersetzt) bei (63, 194), Ziffern bei (81, 219), Ortszeile bei (577, 420). Ortszeile in Font_EstileSmall, 0xff3f8bc9.
 - `iui_text` schrieb Font_Estile fest groß. Die Faltung macht jetzt allein font2d.c, damit ist auch die Meldung des Stanzrätsels gemischt geschrieben.
 - **Bilder:** Bank (Schloss), `HH_IUI_TEST=300 HH_IUI_HOLD=a|t` in Level 13. Regression 11/15/27 err=0. Stanzrätsel nicht neu angesehen.
+- **Aufzüge über die echten Skripte gefahren:** HQ_1, HQ_2, HQ_3, S48_HQ_2 (innerhalb des Levels per API[254]), S48_HQ_3, MALL_SF. Aufruf: `HH_CONDFLAG=96:12 HH_USE_GOTO=500:319:40 HH_IMODE_AUTO=30 HH_IMODE_ANSWER=2|3` (Level 13). Abstand 40 angeben, mit 90 steht Jack in der Mitte des Fahrkorbs. MALL_SHOP öffnete den Dialog in meinem Lauf nicht, nicht weiter verfolgt. Tastenfeld und Stanzrätsel über die Skripte nicht geprüft.
+
+### (1790) Nach einem Levelwechsel stand der Held am Standardstart statt an der Tür (2026-12-19)
+
+- **Gefunden beim Aufzugtest:** Von HQ_3 nach HQ_1 stand Jack im Hof neben dem Motorrad, nicht im Fahrkorb. Von MALL_SF nach MALL_SHOP stand er bei (3036, 831, 21550) statt (6709, 831, 24577).
+- **Ursache:** `asb_set_entry_transform()` setzt den Eingang aus API[234] gleich nach dem Levelaufbau. Lädt das Levelskript die Kollision (API[218]) erst danach, lief `asb_apply_level_spawn()` und legte den Standardstart der Szenentabelle darüber. Auffällig nur, wo Tür und Standardstart verschieden sind.
+- **Auch betroffen:** Weiterspielen nach dem Tod (`checkpoint_entry_moved()` übernahm den falschen Ort) und geladene Spielstände.
+- **Nicht betroffen:** Levels, die die Kollision schon im Aufbau laden (gemessen S37_39_MALL_SEWER, S52_FA, S21_FA): dort kam die Übergabe ohnehin zuletzt.
+- **Jetzt:** Der übergebene Eingang wird gemerkt und beim Laden der Kollision noch einmal eingesetzt. Gelöscht wird er vor jedem Levelaufbau. Ein geladener Stand bringt keinen Kameraplatz mit, dann gilt der aus der Szenentabelle. Alt: `HH_ENTRY_SPAWN_OLD=1`.
+- **Gemessen:** HQ_1, MALL_SHOP, S48_HQ_2, SHIP_MAIN_STAIRS, LAB_ZWEIBERGS und SHIP_MAIN_F2 kommen auf der übergebenen Stelle an. Nach dem Tod in HQ_1 geht es im Fahrkorb weiter. Laden nachgestellt mit `HH_LEVEL_CHANGE="300:S27_HQ_1@-11700,199,540,0,-1"`, nicht über das Menü. Regression 11/15/27 err=0.

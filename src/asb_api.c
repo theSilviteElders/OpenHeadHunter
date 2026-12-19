@@ -2197,8 +2197,38 @@ static void spawn_arrival_camera(const float pos[3], float yaw_rad, int slot)
 
 static void checkpoint_entry_moved(const float pos[3], float yaw_rad);   /* (1743) */
 
+/* (1790) The entrance a level change handed over (asb_set_entry_transform).
+ * The scripts load the collision (API[218]) only AFTER that, and the pass
+ * below then put the level's DEFAULT start over it: whoever took the lift from
+ * HQ_3 to HQ_1 stood in the yard beside the bike, and Continue and a loaded
+ * game went to the default start as well.  The DC places the hero once, on the
+ * record API[234] left (FUN_8c09568c).  HH_ENTRY_SPAWN_OLD=1 = old. */
+static float g_entry_pos[3], g_entry_yaw;
+static int   g_entry_slot = -1;
+static int   g_entry_state;      /* 0 = none, 1 = handed over, 2 = put in again on the loaded floor */
+
+void asb_entry_transform_clear(void) { g_entry_state = 0; }
+
 static void asb_apply_level_spawn(const asb_script_t *s)
 {
+    if (g_entry_state && !getenv("HH_ENTRY_SPAWN_OLD")) {
+        if (g_entry_state == 2) return;
+        g_entry_state = 2;
+        memcpy(g_asb_scripted_anchor, g_entry_pos, sizeof(g_entry_pos));
+        g_asb_scripted_anchor_valid = 1;
+        g_asb_player_anchored = 0;
+        GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+        if (pl) pl->rot[1] = g_entry_yaw;
+        char lv[64];
+        if (g_entry_slot < 0 && level_name_from_script(s ? s->name : NULL, lv, sizeof(lv)))
+            for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)      /* a saved game carries no camera slot */
+                if (strcasecmp(g_scene_registry[i].name, lv) == 0) g_entry_slot = g_scene_registry[i].camera_slot;
+        spawn_arrival_camera(g_entry_pos, g_entry_yaw, g_entry_slot);
+        checkpoint_entry_moved(g_entry_pos, g_entry_yaw);
+        fprintf(stderr, "[asb] level entrance kept: (%.0f, %.0f, %.0f) yaw %.0f, cam slot %d (API[234])\n",
+                g_entry_pos[0], g_entry_pos[1], g_entry_pos[2], g_entry_yaw * 57.29578f, g_entry_slot);
+        return;
+    }
     char level[64];
     if (!level_name_from_script(s ? s->name : NULL, level, sizeof(level))) return;
 
@@ -2234,6 +2264,8 @@ void asb_set_entry_transform(const float pos[3], float yaw_rad)
     asb_place_player_on_floor();
     camera_script_cut(); camera_script_note_hero_yaw(yaw_rad);   /* (1743) */
     spawn_arrival_camera(pos, yaw_rad, g_entry_camera_slot);
+    memcpy(g_entry_pos, pos, sizeof(g_entry_pos));       /* (1790) */
+    g_entry_yaw = yaw_rad; g_entry_slot = g_entry_camera_slot; g_entry_state = 1;
     g_entry_camera_slot = -1;
 }
 

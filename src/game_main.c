@@ -2108,6 +2108,7 @@ static Uint32 g_level_init_t0;   /* (775) how long a level load keeps the screen
 static int level_scene_init(void)
 {
     g_level_init_t0 = SDL_GetTicks();
+    asb_entry_transform_clear();        /* (1790) */
     fprintf(stderr, "[level_scene] init\n");
     kmySetWindowTitle("Headhunter PC [Level Browser]");
     player_death_init();        /* (667) overlay hook, once */

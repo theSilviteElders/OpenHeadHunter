@@ -35,6 +35,7 @@ int asb_take_pending_level(char *name_out, size_t name_cap,
                            float pos[3], float *yaw, int *camera_slot);
 /* (646) Apply a staged entry transform once the destination is built. */
 void asb_set_entry_transform(const float pos[3], float yaw_rad);
+void asb_entry_transform_clear(void);   /* (1790) before every level build */
 /* (678) Stage one for the next level change (API[234]'s record), and the
  * flag spaces + the player's place to/from a save file (save_game.c). */
 void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam);

@@ -79863,3 +79863,17 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - Folge für die Skripte: API[440] in S27_HQ_1..3 blendet die Leiste nur noch so lange ein, wie eine der Regeln gilt.
 - Neu: `hud_gauge_hero_tick()`, `hud_gauge_hp_changed()`, `hud_gauge_boss_tick()`. `HH_HP_GAUGE_OLD=1` = alt, `HH_HP_GAUGE_TRACE=1` = Verlauf.
 - Sonde: `HH_HP_SET="<Bild>:-<Wert>"` fügt einen Treffer zu.
+
+### (1782) Skriptklänge: Anlegen ist stumm, API[369] STARTET, API[375] stoppt (2026-12-19)
+
+- **Der Port hatte es genau umgekehrt.** Er spielte beim Anlegen sofort, stoppte mit API[369] und gab mit API[375] den Platz frei. Schleifen liefen dadurch alle ab dem Laden, und Ereignisklänge kamen beim Laden statt beim Ereignis.
+- **ROM, Anlegen:** API[368]/[371] (Sample) und [370]/[372] (Sequenz) → `FUN_8c0d4294`/`44c0`/`468a`/`4892` schreiben satz+0x41 (läuft) und +0x42 (wartet) beide auf 0. `FUN_8c0d2a70` kehrt bei zwei Nullen sofort zurück.
+- **ROM, API[369]** → `FUN_8c0d4a32`: tut nichts, solange der Klang läuft; sonst von vorn, am Ort des Besitzers. Ein Skript darf es also in jedem Takt rufen.
+- **ROM, API[375]** → `FUN_8c0d4b9c`: stoppt, der Platz bleibt. Ein späteres 369 spielt erneut.
+- **ROM, API[379]** → `FUN_8c0d6eb4`/`6f98`: Nur SCHLEIFEN starten und stoppen über die Lautstärke (Produkt 0 = Stopp, darüber = Start, wenn er nicht läuft). Einmalige Klänge werden nur lauter oder leiser. Gilt auch für Sequenzen (Schleifenmerkmal satz+0x44), die der Port bisher gar nicht blendete.
+- **Letztes Argument = Ebene** (satz+0x4a, im Korpus 0/1/3/4), bisher verworfen. Liegt sie unter dem Klangmodus, wartet eine Schleife, und ein einmaliger Klang entfällt.
+- **Korpus:** Von 465 direkt gespeicherten Griffen startet API[369] 401; die übrigen bekommen in den geprüften Fällen ihren Start durch API[379] (279 Aufrufe).
+- **Sequenzen:** schleifende beginnen nach dem letzten Schritt von vorn, nicht räumliche werden auch so gespielt.
+- **Plätze:** 192 statt 64, weil angelegte Klänge ihren Platz behalten.
+- **Gemessen** (je 30 s, `HH_EMITTER_TRACE=1`): S27_HQ_1 legt 18 an und startet 5, zwei davon blendet das Skript nach 10 Bildern wieder aus; S22_GS 32/15/7; Greywolf 12/10/3 (der Regen draußen kommt bei Bild 1108); LEILA_OFFICE 1/1; S05_LAB 17/17. Kein Klang blieb ohne Datei. Regression 11/15/27 err=0. Angehört wurde nichts.
+- `HH_EMIT_START_OLD=1` = alt. Die älteren Einträge, die 369 „stop/reset" und 375 „free" nennen, sind damit widerrufen.

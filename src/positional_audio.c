@@ -17,8 +17,11 @@ extern int asb_collision_query_segment_masked(const float a[3], const float b[3]
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include "seq_loader.h"
 
-#define MAX_POS_SOURCES 64
+/* (1782) 192 instead of 64: the scripts register up to about a hundred sounds
+ * per level and those keep their slots (OpenAL Soft allows 256 sources). */
+#define MAX_POS_SOURCES 192
 
 static ALCdevice  *s_device  = NULL;
 static ALCcontext *s_context = NULL;
@@ -44,6 +47,8 @@ typedef struct {
     int    layer;       /* (1351) Ebene (DC rec+0x4a): der Modus beim Start */
     /* (1580) Wiedergabestand in BILDZEIT, nur unter HH_FIXED_DT gelesen. */
     unsigned start_frame; float dur_s; int loop; int stopped;
+    int held;           /* (1782) registered by a script: the slot is never reclaimed */
+    char name[48];      /* for HH_EMITTER_TRACE */
 } PosSource;
 
 /* (1580) Unter HH_FIXED_DT ist jede andere Uhr Bildzeit; der von OpenAL
@@ -364,6 +369,7 @@ static int claim_slot(void)
         if (!s_sources[i].in_use) return i;
 
     for (int i = 0; i < MAX_POS_SOURCES; i++) {
+        if (s_sources[i].held) continue;
         ALint state = 0, looping = 0;
         alGetSourcei(s_sources[i].src, AL_SOURCE_STATE, &state);
         alGetSourcei(s_sources[i].src, AL_LOOPING,      &looping);
@@ -384,7 +390,7 @@ static int claim_slot(void)
 static int start_source(const char *wsnd_name,
                         float x, float y, float z,
                         float ref_dist, float max_dist, float gain,
-                        int loop, int world_space, int verbose)
+                        int loop, int world_space, int verbose, int silent)
 {
     if (!s_enabled) return -1;
 
@@ -420,12 +426,14 @@ static int start_source(const char *wsnd_name,
         alSource3f(ps->src, AL_POSITION,        0.0f, 0.0f, 0.0f);
         alSourcef (ps->src, AL_ROLLOFF_FACTOR,  0.0f);
     }
-    alSourcePlay(ps->src);
+    if (!silent) alSourcePlay(ps->src);
     {   ALint sz = 0, fq = 0, ch = 0, bits = 0;
         alGetBufferi(buf, AL_SIZE, &sz); alGetBufferi(buf, AL_FREQUENCY, &fq);
         alGetBufferi(buf, AL_CHANNELS, &ch); alGetBufferi(buf, AL_BITS, &bits);
         ps->dur_s = (fq > 0 && ch > 0 && bits > 0) ? (float)sz / (float)(fq * ch * (bits / 8)) : 0.0f;
-        ps->start_frame = kmyGetFrameCount(); ps->loop = loop ? 1 : 0; ps->stopped = 0; }
+        ps->start_frame = kmyGetFrameCount(); ps->loop = loop ? 1 : 0; ps->stopped = silent; }
+    ps->held      = silent;
+    snprintf(ps->name, sizeof ps->name, "%s", wsnd_name);
     ps->in_use    = 1;
     ps->menu_paused = 0;
     ps->layer     = s_snd_mode;   /* (1351) started under mode m -> not held by m */
@@ -448,7 +456,7 @@ void pos_audio_add_source(const char *wsnd_name,
                            float ref_dist, float max_dist, float gain,
                            int loop)
 {
-    start_source(wsnd_name, x, y, z, ref_dist, max_dist, gain, loop, 1, 1);
+    start_source(wsnd_name, x, y, z, ref_dist, max_dist, gain, loop, 1, 1, 0);
 }
 
 int pos_audio_emitter_start(const char *wsnd_name,
@@ -465,17 +473,91 @@ int pos_audio_emitter_start(const char *wsnd_name,
     if (all < 0) { const char *e = getenv("HH_EMITTER_TRACE"); all = (e && e[0] == '1'); }
     int verbose = all || (logged < 8);
     int h = start_source(wsnd_name, x, y, z, ref_dist, max_dist, gain,
-                         loop, world_space, verbose);
+                         loop, world_space, verbose, 0);
     if (verbose) logged++;
     return h;
+}
+
+static int emitter_trace(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_EMITTER_TRACE"); on = (e && e[0] == '1'); }
+    return on;
+}
+
+/* (1782) API[368]/[371] -> FUN_8c0d4294 / FUN_8c0d44c0: registering only fills
+ * the record -- rec+0x41 (playing) and rec+0x42 (pending) are both written 0,
+ * so nothing is heard until API[369] or a fade of API[379] starts it. The
+ * gain is clamped at 0 from below only, the radii are taken as they are. */
+int pos_audio_emitter_create(const char *name, float x, float y, float z,
+                             float ref_dist, float max_dist, float gain,
+                             int loop, int world_space, int layer)
+{
+    int h = start_source(name, x, y, z, ref_dist, max_dist, gain, loop, world_space, 0, 1);
+    if (h < 0) {
+        if (emitter_trace()) fprintf(stderr, "[emitter] angelegt FEHLT '%s'\n", name);
+        return -1;
+    }
+    PosSource *ps = &s_sources[h];
+    ps->layer    = layer;
+    ps->vol_b    = gain > 0.0f ? gain : 0.0f;
+    ps->ref_dist = ref_dist;
+    ps->max_dist = max_dist;
+    if (world_space && max_dist > ref_dist) {
+        alSourcef(ps->src, AL_REFERENCE_DISTANCE, ref_dist);
+        alSourcef(ps->src, AL_MAX_DISTANCE,       max_dist);
+    }
+    if (emitter_trace()) fprintf(stderr, "[emitter] angelegt %d '%s' Schleife=%d Ebene=%d Laut=%.2f r=%.0f..%.0f\n",
+                                 h, name, loop, layer, ps->vol_b, ref_dist, max_dist);
+    return h;
+}
+
+static void owner_follow(PosSource *ps);
+
+/* (1782) FUN_8c0d4a32 = API[369]: start a registered emitter from the
+ * beginning, at its owner's place; nothing happens while it plays, so a script
+ * may call it on every tick. Below the sound mode's layer a loop waits and a
+ * one-shot is dropped (FUN_8c0d2a70, 0x8c0d2aae..0x8c0d2b0c). */
+void pos_audio_emitter_play(int handle)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
+    PosSource *ps = &s_sources[handle];
+    if (!ps->in_use || pos_audio_emitter_playing(handle)) return;
+    owner_follow(ps);
+    float g = ps->vol_a * ps->vol_b;
+    if (ps->world) {
+        float dx = ps->pos[0] - s_listener[0], dy = ps->pos[1] - s_listener[1], dz = ps->pos[2] - s_listener[2];
+        if (!(sqrtf(dx*dx + dy*dy + dz*dz) < ps->max_dist)) {
+            if (!ps->loop) return;      /* 0x8c0d2cc4: an unheard one-shot never starts */
+            g = 0.0f;
+        }
+    }
+    if (ps->layer < s_snd_mode && !ps->loop) return;
+    alSourcef(ps->src, AL_GAIN, g);
+    alSourceRewind(ps->src);
+    alSourcePlay(ps->src);
+    ps->stopped = 0;
+    ps->menu_paused = 0;
+    ps->start_frame = kmyGetFrameCount();
+    if (ps->layer < s_snd_mode) { alSourcePause(ps->src); ps->menu_paused = 1; }
+    if (emitter_trace()) fprintf(stderr, "[emitter] Bild %u START %d '%s' Laut=%.2f\n", kmyGetFrameCount(), handle, ps->name, g);
+}
+
+void pos_audio_emitter_set_layer(int handle, int layer)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES || !s_sources[handle].in_use) return;
+    s_sources[handle].layer = layer;
 }
 
 void pos_audio_emitter_stop(int handle)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
     if (!s_sources[handle].in_use) return;
+    if (emitter_trace() && s_sources[handle].held && pos_audio_emitter_playing(handle))
+        fprintf(stderr, "[emitter] Bild %u STOPP %d '%s'\n", kmyGetFrameCount(), handle, s_sources[handle].name);
     alSourceStop(s_sources[handle].src);
     s_sources[handle].stopped = 1;
+    s_sources[handle].menu_paused = 0;
 }
 
 int pos_audio_emitter_playing(int handle)
@@ -488,6 +570,7 @@ int pos_audio_emitter_playing(int handle)
         if (ps->loop) return 1;
         return (float)(kmyGetFrameCount() - ps->start_frame) < ps->dur_s * (float)det_fps();
     }
+    if (s_sources[handle].menu_paused) return 1;   /* (1782) FUN_8c0d4bdc: playing OR pending */
     ALint st = 0;
     alGetSourcei(s_sources[handle].src, AL_SOURCE_STATE, &st);
     return st == AL_PLAYING;
@@ -517,7 +600,8 @@ void pos_audio_set_mode(int mode)
         ALint st = 0;
         alGetSourcei(ps->src, AL_SOURCE_STATE, &st);
         if (ps->layer < mode) {
-            if (st == AL_PLAYING) { alSourcePause(ps->src); ps->menu_paused = 1; held++; }
+            if (st == AL_PLAYING && ps->held && !ps->loop) { alSourceStop(ps->src); ps->stopped = 1; }   /* (1782) 0x8c0d2b02: a one-shot is dropped */
+            else if (st == AL_PLAYING) { alSourcePause(ps->src); ps->menu_paused = 1; held++; }
         } else if (ps->menu_paused) {
             if (st == AL_PAUSED) alSourcePlay(ps->src);
             ps->menu_paused = 0; freed++;
@@ -588,6 +672,22 @@ static float dist3(const float a[3], const float b[3])
 {
     float dx = a[0]-b[0], dy = a[1]-b[1], dz = a[2]-b[2];
     return sqrtf(dx*dx + dy*dy + dz*dz);
+}
+
+static void owner_follow(PosSource *ps)
+{
+    if (ps->owner < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = mgr ? objman_get(mgr, ps->owner) : NULL;
+    if (!o) { ps->owner = -1; return; }
+    if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+        ps->pos[0] = o->world_matrix[3];
+        ps->pos[1] = o->world_matrix[7];
+        ps->pos[2] = o->world_matrix[11];
+    } else {
+        ps->pos[0] = o->pos[0]; ps->pos[1] = o->pos[1]; ps->pos[2] = o->pos[2];
+    }
+    alSource3f(ps->src, AL_POSITION, ps->pos[0], ps->pos[1], ps->pos[2]);
 }
 
 /* Verdeckungsdaempfung -- FUN_8c0d2a70, 0x8c0d2cfc..0x8c0d2df0, aus den
@@ -745,6 +845,7 @@ static float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); 
 
 void pos_audio_set_volume(int handle, int mode, float value)
 {
+    if (seq_is_handle(handle)) { seq_set_volume(handle, mode, clamp01(value)); return; }
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
     PosSource *ps = &s_sources[handle];
     if (!ps->in_use) return;
@@ -756,7 +857,12 @@ void pos_audio_set_volume(int handle, int mode, float value)
 
     if (mode == 1) ps->vol_a = value; else ps->vol_b = value;
 
-    if (after == 0.0f) {
+    if (ps->held) {   /* (1782) 0x8c0d6ed0..0x8c0d6f70: only loops start and stop by their volume */
+        if (ps->loop) {
+            if (after == 0.0f) pos_audio_emitter_stop(handle);
+            else if (!pos_audio_emitter_playing(handle)) { pos_audio_emitter_play(handle); return; }
+        }
+    } else if (after == 0.0f) {
         alSourceStop(ps->src);                       /* FUN_8c0d4b9c */
     } else if (before == 0.0f) {
         ALint st = 0;
@@ -795,9 +901,10 @@ static void volume_ramps_tick(void)
         VolRamp *r = &s_ramps[i];
         if (!r->mode) continue;
         int h = r->handle;
-        if (h < 0 || h >= MAX_POS_SOURCES || !s_sources[h].in_use) { r->mode = 0; continue; }
+        float va = 0, vb = 0;
+        if (!(seq_is_handle(h) ? seq_get_volume(h, &va, &vb) : pos_audio_emitter_volume(h, &va, &vb))) { r->mode = 0; continue; }
 
-        float cur  = (r->mode == 1) ? s_sources[h].vol_a : s_sources[h].vol_b;
+        float cur  = (r->mode == 1) ? va : vb;
         float next = cur + (r->target - cur) / (float)r->steps;
         r->steps--;
         if (r->steps == 0) next = r->target;
@@ -884,19 +991,10 @@ void pos_audio_tick(void)
         PosSource *ps = &s_sources[i];
         if (!ps->in_use) continue;
 
+        if (ps->held && !pos_audio_emitter_playing(i)) continue;   /* (1782) 0x8c0d2a94: neither playing nor pending */
+
         /* 1. Besitzer nachziehen (FUN_8c0d2a70s erster Schritt). */
-        if (ps->owner >= 0) {
-            GameObject *o = mgr ? objman_get(mgr, ps->owner) : NULL;
-            if (!o) { ps->owner = -1; }
-            else if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
-                ps->pos[0] = o->world_matrix[3];
-                ps->pos[1] = o->world_matrix[7];
-                ps->pos[2] = o->world_matrix[11];
-            } else {
-                ps->pos[0] = o->pos[0]; ps->pos[1] = o->pos[1]; ps->pos[2] = o->pos[2];
-            }
-            alSource3f(ps->src, AL_POSITION, ps->pos[0], ps->pos[1], ps->pos[2]);
-        }
+        owner_follow(ps);
 
         /* Nicht raeumliche Emitter (Typ 9/10) laufen ungedaempft weiter --
          * die DC nimmt fuer sie denselben Zweig ohne Entfernung und ohne

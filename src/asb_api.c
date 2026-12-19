@@ -351,6 +351,16 @@ void asb_emitter_owner_stats(int *owned, int *unowned, int *was_origin_3d)
     if (was_origin_3d) *was_origin_3d = g_emit_was_origin_3d;
 }
 
+/* (1782) Registering is silent, API[369] STARTS, API[375] stops.
+ * HH_EMIT_START_OLD=1 = the former reading (registering played at once, 369
+ * stopped, 375 freed). */
+static int emit_start_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_EMIT_START_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
 /* `owner_obj` ist der Objektplatz, an dem der Emitter haengen soll, oder -1.
  * `type_by_owner` waehlt die Regel, nach der 2D gegen 3D entschieden wird:
  *
@@ -368,7 +378,7 @@ void asb_emitter_owner_stats(int *owned, int *unowned, int *was_origin_3d)
 static void asb_emitter_register(asb_script_t *s, int sound_id,
                                  float x, float y, float z,
                                  float gain, float ref_dist, float max_dist,
-                                 int loop, int owner_obj, int type_by_owner)
+                                 int loop, int owner_obj, int type_by_owner, int layer)
 {
     const char *name = asb_sound_name(sound_id);
     if (!name) { asb_push_int(s, -1); return; }
@@ -412,14 +422,15 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
         /* Der Griff kommt aus einem eigenen Zahlenbereich (siehe
          * `SEQ_HANDLE_BASE`), damit `API[369]`/`API[375]` ihn ohne Rateschritt
          * von einem Emittergriff unterscheiden koennen. */
-        int sh = seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain);
+        int sh = emit_start_old() ? seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain)
+                                  : seq_create(&sq, x, y, z, ref_dist, max_dist, gain, loop, world, layer);
         if (sh >= 0 && owner_obj >= 0) seq_attach(sh, owner_obj);
         asb_push_int(s, sh);
         return;
     }
 
-    int h = pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist,
-                                    gain, loop, world);
+    int h = emit_start_old() ? pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist, gain, loop, world)
+                             : pos_audio_emitter_create(name, x, y, z, ref_dist, max_dist, gain, loop, world, layer);
     if (h < 0) g_emit_fail++; else g_emit_sample++;
     if (h >= 0 && owner_obj >= 0) pos_audio_emitter_attach(h, owner_obj);
     asb_push_int(s, h);
@@ -25831,47 +25842,26 @@ static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  register_sound_emi
     float y        = asb_pop_float(s);
     float x        = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
-    (void)flag;
 
     asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop,
-                         -1, 0);
+                         -1, 0, flag);
 }
 
-static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitter_slot -- was mislabeled "set_npc_state" */
+static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  start_sound_emitter -- was mislabeled "set_npc_state", then "reset/stop" */
 {
-    /* 2026-07-24, corpus-usage ranking (314 real call sites -- the 5th
-     * highest of all 619 APIs): NOT NPC state. FUN_8c027818 pops 1 int
-     * (slot handle) and forwards to FUN_8c0d4a32, which operates on
-     * the exact same `0x5c`-byte-stride table (base neighborhood
-     * `0x8c2c19xx`) API[368]/[370]/[371]/[372]/[376] are already
-     * confirmed to use -- the 16-voice priority-based sound-emitter
-     * pool (see API[370]'s comment for the full family writeup this
-     * project settled on: "confirmed sound/particle-effect emitter
-     * registration, NOT object/NPC spawning"). This function is a
-     * per-slot reset/stop: checks a "not already stopped" flag byte
-     * (`+0x29`), then either marks it pending-stop (`+0x2a`) or, if a
-     * 2nd condition holds, clears 2 fade-related u16 fields and flips
-     * the pending/stopped byte pair the other way; either way clears
-     * an active byte at `+0x2b`, calls a cleanup helper
-     * (`FUN_8c09aeb2`) on the slot's linked handle if set, and zeroes
-     * several more per-slot fields. Reads as "stop/reset this sound-
-     * emitter slot", the natural counterpart to API[368]/[370]-[372]'s
-     * registration calls -- adding this API to that already-documented
-     * family, not a new discovery of the family itself. Ground-truthed
-     * via FUN_8c027818/FUN_8c0d4a32. No such sound-emitter system
-     * exists on this port, so the existing single-int-pop shape was
-     * already correct -- label-only fix.
-     *
-     * 2026-07-25: wired. The argument is the handle a preceding
-     * registration returned -- LEILA_OFFICE_AS.ASB stores API[368]'s
-     * result and hands the same variable straight back here. */
-    {   int h = asb_pop_int(s);
-        /* Sequenzgriffe liegen ueber SEQ_HANDLE_BASE und gehoeren der
-         * Sequenzschicht; alles andere ist ein Emitter. Anhalten und
-         * Freigeben fallen hier zusammen -- die Sequenzschicht kennt keinen
-         * Zustand "gestoppt, aber Platz belegt". */
-        if (seq_is_handle(h)) seq_stop(h);
-        else                  pos_audio_emitter_stop(h); }
+    /* (1782) FUN_8c027818 -> FUN_8c0d4a32(handle). With rec+0x41 (playing)
+     * already 1 it returns; otherwise a sample gets rec+0x42 (pending) = 1 and
+     * a sequence (rec+0x4c) step = timer = 0 and rec+0x41 = 1, rec+0x43 (the
+     * mark API[375] sets) is cleared and the owner's position copied. The
+     * spatialiser FUN_8c0d2a70 returns at once for a record with both bytes 0,
+     * so this is what makes a registered sound audible. The corpus reads the
+     * same way: DSO_SPIDER starts the walk loop on spawn and on a kill calls
+     * 369(IGNITE), 369(smallexp) next to 375(loop). The earlier comment here
+     * took rec+0x41 for "already stopped". */
+    int h = asb_pop_int(s);
+    if (emit_start_old()) { if (seq_is_handle(h)) seq_stop(h); else pos_audio_emitter_stop(h); return; }
+    if (seq_is_handle(h)) seq_play(h);
+    else                  pos_audio_emitter_play(h);
 }
 
 static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emitter_a */
@@ -25913,10 +25903,9 @@ static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emi
     float y        = asb_pop_float(s);
     float x        = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
-    (void)follow;
 
     asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop,
-                         -1, 0);
+                         -1, 0, follow);
 }
 
 /* Der Besitzerwert aus dem Skript in einen Objektplatz uebersetzen.
@@ -25985,11 +25974,10 @@ static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emi
     float gain     = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
     int   owner    = asb_pop_int(s);
-    (void)extra;
 
     asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
                          gain, ref_dist, max_dist, loop,
-                         asb_emitter_owner_slot(owner), 1);
+                         asb_emitter_owner_slot(owner), 1, extra);
 }
 
 static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emitter_c */
@@ -26017,11 +26005,10 @@ static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emi
     float gain     = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
     int   owner    = asb_pop_int(s);
-    (void)extra;
 
     asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
                          gain, ref_dist, max_dist, loop,
-                         asb_emitter_owner_slot(owner), 1);
+                         asb_emitter_owner_slot(owner), 1, extra);
 }
 
 static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */
@@ -26086,7 +26073,7 @@ static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks â€
     (void)s;
 }
 
-static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitter (tentative) */
+static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  stop_sound_emitter */
 {
     /* DC: pops 1 int (an emitter slot/handle) and forwards it (twice,
      * to the same param) to FUN_8c0d4b9c, which writes a fixed 3-byte
@@ -26114,10 +26101,11 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitte
      * to keep the stack balanced (previous stub already did this
      * correctly -- label-only fix).
      *
-     * 2026-07-25: wired as the hard release, versus API[369]'s stop. */
+     * (1782) The slot stays: a later API[369] plays it again. */
     {   int h = asb_pop_int(s);
-        if (seq_is_handle(h)) seq_stop(h);       /* siehe API[369] */
-        else                  pos_audio_emitter_free(h); }
+        if (seq_is_handle(h)) seq_stop(h);
+        else if (emit_start_old()) pos_audio_emitter_free(h);
+        else                  pos_audio_emitter_stop(h); }
 }
 
 static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emitter_d */
@@ -26311,13 +26299,8 @@ static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  start_timed_channe
                 h, level, steps, mode);
 
     if (mode != 1 && mode != 2) return;   /* DC: alles andere tut nichts */
-    if (seq_is_handle(h)) {
-        /* Eine laufende Sequenz hat je Schritt einen eigenen Emitter; die
-         * Lautstaerke gehoert an die Stimme, nicht an den Schritt. Noch
-         * nicht gebaut -- hier stehenlassen statt am falschen Griff zu
-         * drehen. */
-        return;
-    }
+    if (seq_is_handle(h) && emit_start_old()) return;
+    /* (1782) Sequenzen blenden an der Stimme (seq_set_volume). */
     pos_audio_volume_ramp(h, level, steps, mode);
 }
 

@@ -2207,7 +2207,15 @@ static float g_entry_pos[3], g_entry_yaw;
 static int   g_entry_slot = -1;
 static int   g_entry_state;      /* 0 = none, 1 = handed over, 2 = put in again on the loaded floor */
 
-void asb_entry_transform_clear(void) { g_entry_state = 0; }
+static int   g_entry_known;      /* (1791) this level's entrance record is in the three fields above */
+
+void asb_entry_transform_clear(void) { g_entry_state = 0; g_entry_known = 0; }
+
+static void entry_record(const float pos[3], float yaw_rad, int slot)
+{
+    memcpy(g_entry_pos, pos, sizeof(g_entry_pos));
+    g_entry_yaw = yaw_rad; g_entry_slot = slot; g_entry_known = 1;
+}
 
 static void asb_apply_level_spawn(const asb_script_t *s)
 {
@@ -2244,6 +2252,7 @@ static void asb_apply_level_spawn(const asb_script_t *s)
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (player) player->rot[1] = e->yaw_deg * 3.14159265f / 180.0f;
     { float p[3] = { e->x, e->y, e->z }; spawn_arrival_camera(p, e->yaw_deg * 3.14159265f / 180.0f, e->camera_slot); }
+    { float p[3] = { e->x, e->y, e->z }; entry_record(p, e->yaw_deg * 3.14159265f / 180.0f, e->camera_slot); }
     { float p[3] = { e->x, e->y, e->z }; checkpoint_entry_moved(p, e->yaw_deg * 3.14159265f / 180.0f); }
 }
 
@@ -2264,8 +2273,7 @@ void asb_set_entry_transform(const float pos[3], float yaw_rad)
     asb_place_player_on_floor();
     camera_script_cut(); camera_script_note_hero_yaw(yaw_rad);   /* (1743) */
     spawn_arrival_camera(pos, yaw_rad, g_entry_camera_slot);
-    memcpy(g_entry_pos, pos, sizeof(g_entry_pos));       /* (1790) */
-    g_entry_yaw = yaw_rad; g_entry_slot = g_entry_camera_slot; g_entry_state = 1;
+    entry_record(pos, yaw_rad, g_entry_camera_slot); g_entry_state = 1;   /* (1790) */
     g_entry_camera_slot = -1;
 }
 
@@ -2420,6 +2428,7 @@ void asb_apply_registry_spawn(const char *archive_name)
         player->rot[1] = r->yaw_deg * 3.14159265f / 180.0f;
         g_asb_player_anchored = 1;
         spawn_arrival_camera(player->pos, player->rot[1], r->camera_slot);
+        entry_record(player->pos, player->rot[1], r->camera_slot);   /* (1791) */
     }
 }
 
@@ -10528,6 +10537,15 @@ void asb_checkpoint_save(void)
     }
     g_ck_yaw = pl ? pl->rot[1] : 0.0f;
     g_ck_cam = camera_slot_get_active();
+    /* (1791) FUN_8c0dc9a8 keeps the ENTRANCE record: place 0x8c248368, angle
+     * 0x8c248374, camera slot 0x8c248364.  API[58] in the middle of a level
+     * took the hero's turn and the camera of that moment, which Continue then
+     * put on the entrance.  HH_CK_RECORD_OLD=1 = old. */
+    if (g_entry_known && !getenv("HH_CK_RECORD_OLD")) {
+        memcpy(g_ck_pos, g_entry_pos, sizeof(g_ck_pos));
+        g_ck_yaw = g_entry_yaw;
+        if (g_entry_slot >= 0) g_ck_cam = g_entry_slot;
+    }
     g_ck_valid = 1;
     g_ck_refresh_pending = 1;
     fprintf(stderr, "[checkpoint] saved: flags, %d items, entry (%.0f, %.0f, %.0f)\n",

@@ -79958,3 +79958,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Nicht betroffen:** Levels, die die Kollision schon im Aufbau laden (gemessen S37_39_MALL_SEWER, S52_FA, S21_FA): dort kam die Übergabe ohnehin zuletzt.
 - **Jetzt:** Der übergebene Eingang wird gemerkt und beim Laden der Kollision noch einmal eingesetzt. Gelöscht wird er vor jedem Levelaufbau. Ein geladener Stand bringt keinen Kameraplatz mit, dann gilt der aus der Szenentabelle. Alt: `HH_ENTRY_SPAWN_OLD=1`.
 - **Gemessen:** HQ_1, MALL_SHOP, S48_HQ_2, SHIP_MAIN_STAIRS, LAB_ZWEIBERGS und SHIP_MAIN_F2 kommen auf der übergebenen Stelle an. Nach dem Tod in HQ_1 geht es im Fahrkorb weiter. Laden nachgestellt mit `HH_LEVEL_CHANGE="300:S27_HQ_1@-11700,199,540,0,-1"`, nicht über das Menü. Regression 11/15/27 err=0.
+
+### (1791) Speicherpunkt mitten im Level: „Continue“ stellte Jack falsch gedreht an den Eingang (2026-12-19)
+
+- **ROM:** `FUN_8c0dc9a8` (API[58]) sichert den Eingangsdatensatz: Ort 0x8c248368, Winkel 0x8c248374, Kameraplatz 0x8c248364. `FUN_8c0dcc50` (Continue) schreibt genau diese Felder zurück.
+- **Port bisher:** Der Ort stimmte, Winkel und Kamera kamen aber aus dem Augenblick des Speicherns.
+- **Jetzt:** Alle drei aus dem Datensatz, den (1790) ohnehin merkt. Alt: `HH_CK_RECORD_OLD=1`.
+- **Gemessen:** Bank (24), `HH_FIRE_EVENT=0x1e:2 HH_DIE_TEST=400 HH_DIE_TEST_PICK=900`: Das Skript dreht Jack vor API[58] auf 90°. Danach am Eingang alt 90°, neu −90° (wie beim Betreten). Regression 11/15/27 err=0.

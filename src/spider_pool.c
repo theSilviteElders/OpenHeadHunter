@@ -1534,7 +1534,7 @@ static void selftest_run(void)
         fprintf(stderr, "[spider-test] Klammerwechsel: Zustand 3 -> %d '%s', 6 -> %d '%s', "
                         "7 -> %d '%s', 5 -> %d '%s'  %s\n",
                 seen[0], nm[0], seen[1], nm[1], seen[2], nm[2], seen[3], nm[3],
-                (strcasecmp(nm[0], "MOVE") == 0 &&
+                (strncasecmp(nm[0], "MOVE", 4) == 0 && seen[0] == 0 &&   /* (1232) at 50 Hz the second block, "MOVE_1", sits at 0 */
                  strcasecmp(nm[1], "ELECTRIFIED") == 0 &&
                  strcasecmp(nm[2], "JUMP") == 0 &&
                  strcasecmp(nm[3], "JUMP") == 0)

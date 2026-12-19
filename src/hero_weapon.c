@@ -119,6 +119,16 @@ int hero_weapon_magazine_size(int w)
     return c ? (int)(short)(c->flags & 0xffffu) : 0;
 }
 
+/* (1778) 0x8c2e1e3c, 0x318 bytes = eleven rows of 0x48: FUN_8c0dc9a8 keeps
+ * them, FUN_8c0dcc50 and FUN_8c0dcb04 bring them back -- the rounds in every
+ * magazine */
+static int s_ck_mag[HW_WEAPONS], s_ck_mag_ok;
+void hero_weapon_checkpoint(int restore)
+{
+    if (!restore) { memcpy(s_ck_mag, s_mag, sizeof s_mag); s_ck_mag_ok = s_mag_init; }
+    else if (s_ck_mag_ok) memcpy(s_mag, s_ck_mag, sizeof s_mag);
+}
+
 /* a level starts loaded: the hero's setup refills (see hero_weapon_reset) */
 static void mag_init(void)
 {

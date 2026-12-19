@@ -56,6 +56,7 @@ void hero_weapon_possessed(void);   /* (1737) API[241] */
 void hero_weapon_reset(void);
 /* 0x8c152140 + w*0x1c: the inventory item behind weapon row w (-1 for 0) */
 int  hero_weapon_item(int w);
+void hero_weapon_checkpoint(int restore);       /* (1778) the magazines */
 /* (946) the descriptor row (0x8c15225c) behind weapon w, FUN_8c103034 */
 int  hero_weapon_desc_row(int w);
 /* (1711) ctx+0x1c8: the matrix of the weapon's muzzle emitter Wp_*_P

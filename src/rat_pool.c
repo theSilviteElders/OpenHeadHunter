@@ -259,6 +259,21 @@ static void tick_one(Rat *r, const float hero[3])
     }
 }
 
+/* (1778) FUN_8c0b7da4, from Continue: every rat stands up again (state 1)
+ * and can be hit, the shot ones too */
+int rat_pool_revive_all(void)
+{
+    int n = 0;
+    for (int i = 0; i < s_count; i++) {
+        GameObject *o = robj(&s_rat[i]);
+        if (!o) continue;
+        stand_up(&s_rat[i]);
+        o->hit_off = 0;
+        n++;
+    }
+    return n;
+}
+
 void rat_pool_reset(void)
 {
     s_count = 0; s_cap = 0; s_shots = 0; s_acc = 0.0f;

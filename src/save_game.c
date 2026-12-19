@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <sys/stat.h>
 #include "save_game.h"
+#include "player_hp.h"
 #include "game_stats.h"
 #include "punch_grid.h"
 #include "asb_level.h"
@@ -132,6 +133,7 @@ int save_game_write(int slot)
      * Hinter der Waffe, aus demselben Grund. */
     if (ok) { uint32_t g = punch_grid_value(); ok = fwrite(&g, 4, 1, f) == 1; }
     if (ok) ok = game_stats_write(f);                    /* (1763) 0x8c2cf04c + 0x134c */
+    if (ok) { float hp = player_hp_get(); ok = fwrite(&hp, 4, 1, f) == 1; }   /* (1777) 0x8c2cf060 */
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
     fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s\n", slot + 1, h.scene, h.caption, h.stamp, path);
@@ -184,6 +186,10 @@ int save_game_load(int slot)
     uint32_t grid;
     if (have_w && fread(&grid, 4, 1, f) == 1) punch_grid_set(grid);
     if (ok) game_stats_read(f);                          /* (1763) older files end before it: zeros */
+    if (ok) {                                            /* (1777) _DAT_8c2e1ab0 = _DAT_8c2cf060; older files: full */
+        float hp;
+        player_hp_set(fread(&hp, 4, 1, f) == 1 && hp > 0.0f ? hp : player_hp_max());
+    }
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;

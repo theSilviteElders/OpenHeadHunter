@@ -68,6 +68,7 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "hero_target.h"
 #include "lockon_reticle.h"
 #include "hero_weapon.h"
+#include "hero_wall.h"
 #include "footsteps.h"
 #include "head_look.h"
 #include "enemy_head.h"
@@ -10414,6 +10415,17 @@ static float       g_ck_pos[3], g_ck_yaw;
 static int         g_ck_valid;
 static int         g_ck_cam = -1;          /* (1743) the entry record's camera slot, 0x8c248364 */
 static int         g_ck_refresh_pending;   /* (1520) */
+static int         g_ck_weapon = -1;       /* (1775) _DAT_8c2d0390 = the weapon row, _DAT_8c2d0394 = the punch grid */
+static uint32_t    g_ck_grid;
+static float       g_ck_hp;                /* (1777) _DAT_8c2cf060 */
+
+static void checkpoint_take_weapon(void)   /* (1775) */
+{
+    g_ck_weapon = hero_weapon_current();
+    g_ck_grid   = punch_grid_value();
+    g_ck_hp     = player_hp_get();
+    hero_weapon_checkpoint(0);
+}
 
 /* (1520) FUN_8c0954b4 takes the checkpoint AFTER the init handlers have run
  * (they load the AGD: LOAT bank 0x30, door/item flags) and right before
@@ -10433,6 +10445,7 @@ void asb_checkpoint_refresh_on_start(void)
     memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
     inventory_checkpoint_save();
     game_stats_checkpoint();                         /* (1763) FUN_8c073f28 */
+    checkpoint_take_weapon();
     fprintf(stderr, "[checkpoint] flags and inventory re-taken after the init handlers (before event 7), %d items\n",
             inventory_slot_count());
 }
@@ -10461,6 +10474,7 @@ void asb_checkpoint_save(void)
     memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
     inventory_checkpoint_save();
     game_stats_checkpoint();
+    checkpoint_take_weapon();
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (g_asb_scripted_anchor_valid) {
         g_ck_pos[0] = g_asb_scripted_anchor[0]; g_ck_pos[1] = g_asb_scripted_anchor[1]; g_ck_pos[2] = g_asb_scripted_anchor[2];
@@ -10473,6 +10487,36 @@ void asb_checkpoint_save(void)
     g_ck_refresh_pending = 1;
     fprintf(stderr, "[checkpoint] saved: flags, %d items, entry (%.0f, %.0f, %.0f)\n",
             inventory_slot_count(), g_ck_pos[0], g_ck_pos[1], g_ck_pos[2]);
+}
+
+/* (1775) FUN_8c07330c, 0x8c0736c0..0x8c0736d8: while the bomb clock runs
+ * (condition flag 0xbc/0) the Continue menu does not call FUN_8c0dcc50 but
+ * FUN_8c0dcb04("S52_FA"): flags, inventory, weapon, punch grid and statistics
+ * from the snapshot, then FUN_8c095444 changes to S52_FA with the snapshot's
+ * place (0x8c248360 = 1).  No snapshot is taken while the flag is set
+ * (FUN_8c0dc9a8), so it is the one from the way into S52_FA -- taken before
+ * event 7 sets the flag and starts the clock, which is why the clock begins
+ * anew.  The port put the hero back into the CURRENT sewer room at S52_FA's
+ * coordinates, with the clock stopped.  HH_BOMB_CONTINUE_OLD=1 = old.
+ * 1 = a level change to S52_FA is staged. */
+int asb_checkpoint_bomb_continue(void)
+{
+    if (!g_ck_valid || !asb_cond_flag_get(0xbc, 0) || getenv("HH_BOMB_CONTINUE_OLD")) return 0;
+    g_ck_refresh_pending = 0;
+    memcpy(g_asb_cond_flags, g_ck_cond, sizeof(g_ck_cond));
+    memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
+    inventory_checkpoint_restore();
+    hero_weapon_checkpoint(1);
+    if (g_ck_weapon >= 0) hero_weapon_select_item(hero_weapon_item(g_ck_weapon));   /* FUN_8c08feb4 */
+    punch_grid_set(g_ck_grid);
+    player_hp_armour_reset();                        /* 0x8c2e1ab4 = 0 */
+    player_hp_set(g_ck_hp > 0.0f ? g_ck_hp : player_hp_max());   /* (1777) _DAT_8c2e1ab0 = _DAT_8c2cf060, not the maximum */
+    game_stats_drop_running();                       /* FUN_8c073ef4 */
+    asb_stage_entry_transform(g_ck_pos, g_ck_yaw * 57.29578f, g_ck_cam);
+    asb_request_level_change("S52_FA");
+    fprintf(stderr, "[checkpoint] bomb clock running: back to S52_FA, entry (%.0f, %.0f, %.0f), %d items, flag 0xbc/0 = %d\n",
+            g_ck_pos[0], g_ck_pos[1], g_ck_pos[2], inventory_slot_count(), asb_cond_flag_get(0xbc, 0));
+    return 1;
 }
 
 static int           g_enemy_kill_count  = 0;   /* _DAT_8c2388e0 (642) */
@@ -10531,6 +10575,28 @@ int asb_checkpoint_restore(void)
     if (g_asb_manager)
         for (int i = 0; i < g_asb_manager->count; i++)
             if (g_asb_manager->scripts[i]) { asb_script_cancel_scheduled(g_asb_manager->scripts[i]); timers++; }
+    if (!getenv("HH_CONTINUE_OLD")) {
+        /* (1778) the rest of FUN_8c0dcc50, which the port left out: the
+         * armour pool to 0 (0x8c2e1ab4), the target lock and the wall peek
+         * off (ctx+0x290/+0x294/+0x264/+0x154/+0x158), the snapshot's weapon
+         * back in hand (FUN_8c08feb4), the object tweens stopped
+         * (FUN_8c0e69a8), rats, mines and grenades (FUN_8c0b7da4, 8c09cfe8,
+         * 8c077280), the soldiers' "seen" mark (8c0703f0) and the reveal from
+         * black over 20 frames (8c070294).  HH_CONTINUE_OLD=1 = without. */
+        player_hp_armour_reset();
+        hero_target_reset();
+        hero_wall_reset();
+        hero_weapon_checkpoint(1);
+        if (g_ck_weapon >= 0) hero_weapon_select_item(hero_weapon_item(g_ck_weapon));
+        obj_tween_reset();
+        int rats = rat_pool_revive_all();
+        mine_pool_deactivate_all();
+        int gren = grenade_pool_deactivate_all();
+        fake_soldier_clear_field_48();
+        screen_fade_reveal();
+        hud_radar_set_state(1);                      /* (1779) 0x8c0736f0, not on the S52_FA way */
+        fprintf(stderr, "[checkpoint] weapon %d, %d rats up, mines and %d grenades cleared, reveal\n", g_ck_weapon, rats, gren);
+    }
     fprintf(stderr, "[checkpoint] %d doors re-initialised, %d items back in view, %d crates on their start cells, projectiles cleared, timers of %d scripts dropped\n",
             doors, items, crates, timers);
     g_entry_camera_slot = g_ck_cam;                  /* FUN_8c037520(0x8c248364) */

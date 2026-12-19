@@ -15,6 +15,7 @@
 #include "asb_vm.h"
 #include "asb_level.h"
 #include "game_mode.h"
+#include "hud_radar.h"
 #include "music.h"
 #include "locale.h"
 #include "ui_text.h"
@@ -95,6 +96,7 @@ static void begin_game_over(void)
     }
     g_state = ST_GAMEOVER; g_t = 0.0f; g_cursor = 0;
     g_saved_mode = game_mode_get();
+    hud_radar_set_state(0);                          /* (1779) 0x8c0731fc: FUN_8c0b1378(0) */
     game_mode_set(0x1c);
     music_play("GameOverGM", 0, 0);
     /* (1349) FUN_8c073190: FUN_8c0d7918(4) -- the world's emitters hold for

@@ -164,6 +164,15 @@ static void cleanup(int i)
     rb_world_set_lead(sl->grenade, 0);
 }
 
+/* (1778) FUN_8c077280, from Continue: every grenade in play cleared */
+int grenade_pool_deactivate_all(void)
+{
+    int n = 0;
+    if (s_ready != 1) return 0;
+    for (int i = 0; i < GRENADE_POOL_SLOTS; i++) if (s_slots[i].active) { cleanup(i); n++; }
+    return n;
+}
+
 /* FUN_8c077572 (API[532]). */
 int grenade_pool_explode_by_handle(int object_handle)
 {

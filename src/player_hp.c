@@ -87,6 +87,11 @@ void player_hp_kill(void)
     if (getenv("HH_HP_TRACE")) fprintf(stderr, "[hp] kill: health -> 0\n");
 }
 
+void player_hp_set(float hp)                         /* (1777) */
+{
+    g_hp = hp < 0.0f ? 0.0f : hp > g_hp_max ? g_hp_max : hp;
+}
+
 float player_hp_heal(float amount)
 {
     if (amount <= 0.0f) return g_hp;

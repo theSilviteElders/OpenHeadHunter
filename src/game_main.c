@@ -3242,7 +3242,9 @@ static int level_scene_update(float dt)
                      * transform, event 7) -- (668).  EXIT = "MainMenu", a
                      * scene this port does not have: logged, and the level
                      * rebuilt instead so the game stays playable. */
-                    if (r == PLAYER_DEATH_CONTINUE && asb_checkpoint_restore()) {
+                    int bomb = r == PLAYER_DEATH_CONTINUE && asb_checkpoint_bomb_continue();   /* (1775) */
+                    if (bomb) player_death_reset();   /* the change is applied at the end of this frame */
+                    if (!bomb && r == PLAYER_DEATH_CONTINUE && asb_checkpoint_restore()) {
                         player_death_revive(player);
                         jack_was_moving = 0;
                         return 1;
@@ -3254,7 +3256,7 @@ static int level_scene_update(float dt)
                          * return: that block sits after the script pass). */
                         asb_request_level_change("MainMenu");
                         player_death_reset();
-                    } else {
+                    } else if (!bomb) {
                         level_scene_shutdown();
                         level_scene_init();
                         player_hp_heal(player_hp_max());
@@ -3761,10 +3763,26 @@ static int level_scene_update(float dt)
      * nur `pc`, ausgefuehrt wird erst unten. Wer zuerst verteilt, verliert --
      * beim ersten Versuch stand die Sonde davor, und Ereignis 0 hat den
      * Einsprungpunkt sofort ueberschrieben. */
+    {   /* (1777) HH_HP_SET="<frame>:<value>": the hero's health, once */
+        static int hfr = 0, hdone = 0;
+        const char *hs = getenv("HH_HP_SET");
+        if (hs && !hdone && strchr(hs, ':') && ++hfr >= atoi(hs)) { hdone = 1; player_hp_set((float)atof(strchr(hs, ':') + 1)); }
+    }
     {   /* (1761) HH_LEVEL_CHANGE="<frame>:<name>": API[229] by hand, once */
         static int done = 0, fr = 0;
         const char *lc = getenv("HH_LEVEL_CHANGE");
-        if (lc && !done && strchr(lc, ':') && ++fr >= atoi(lc)) { done = 1; asb_request_level_change(strchr(lc, ':') + 1); }
+        if (lc && !done && strchr(lc, ':') && ++fr >= atoi(lc)) {
+            /* (1776) "<frame>:<name>@x,y,z,yaw_deg,camera": with API[234]'s entry */
+            char nm[128]; done = 1;
+            snprintf(nm, sizeof nm, "%s", strchr(lc, ':') + 1);
+            char *at = strchr(nm, '@');
+            if (at) {
+                float p[3] = { 0, 0, 0 }, yw = 0.0f; int cam = 8;
+                *at = 0;
+                if (sscanf(at + 1, "%f,%f,%f,%f,%d", &p[0], &p[1], &p[2], &yw, &cam) >= 4) asb_stage_entry_transform(p, yw, cam);
+            }
+            asb_request_level_change(nm);
+        }
     }
     /* HH_FIRE_EVENT="0x1e" oder "0x18,7" -- feuert die genannten Ereignisse
      * EINMAL an die Levelskripte, je eines pro Bild in der angegebenen
@@ -3902,11 +3920,25 @@ static int level_scene_update(float dt)
                 level_scene_shutdown();
                 g_current_ahf = idx;
                 level_scene_init();
-                if (r == 2) { asb_set_entry_transform(spos, syaw); asb_checkpoint_save(); }
-                /* A fresh entry: the DC restores the player's stat block
-                 * from the checkpoint it took on the way in (FUN_8c0dc9a8,
-                 * API[58]); the block comes back full. */
-                player_hp_heal(player_hp_max());
+                /* (1776) API[234] keeps DEGREES (FUN_8c026048 multiplies by
+                 * 0x8c0260ac = pi/180); they went in here as radians, so the
+                 * hero faced 117 instead of 90 after every level change.
+                 * HH_ENTRY_YAW_OLD=1 = old. */
+                if (r == 2) {
+                    asb_set_entry_transform(spos, getenv("HH_ENTRY_YAW_OLD") ? syaw : syaw * 0.01745329f);
+                    asb_checkpoint_save();
+                }
+                /* (1777) WITHDRAWN: "a fresh entry comes back full".  The
+                 * level change (FUN_8c0954b4) does not touch 0x8c2e1ab0; only
+                 * Continue (FUN_8c0dcc50) sets it to the maximum.  What heals
+                 * on the way are items and API[267] -- S52_FA calls it with
+                 * 100 at its first entry, pointless if entering healed.  Only
+                 * a dead hero (Game Over -> MainMenu) is filled up, for the
+                 * starts that skip NEWGAME's API[307].
+                 * HH_LEVEL_HEAL_OLD=1 = old. */
+                if (player_hp_get() <= 0.0f || getenv("HH_LEVEL_HEAL_OLD")) player_hp_heal(player_hp_max());
+                if (getenv("HH_HP_TRACE")) fprintf(stderr, "[hp] after the level change: %.2f of %.2f\n",
+                                                   (double)player_hp_get(), (double)player_hp_max());
                 return 1;
             }
         }

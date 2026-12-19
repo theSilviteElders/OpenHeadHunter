@@ -2980,6 +2980,7 @@ void asb_manager_clear(asb_manager_t *m)
     hud_gauge_deactivate_boss();  /* FUN_8c094e6c line 84: FUN_8c07d000, record 0 only (623) */
     kmySetFogEnabled(0);          /* FUN_8c071c98: DAT_8c14b428 = 0 -- fog off until API[165] (625) */
     kmyFogVolumesClear();         /* FUN_8c071c98: Volumenpool leer (920) */
+    hud_radar_set_state(0);       /* (1779) FUN_8c094e6c -> FUN_8c0b1378(0); the level script switches it on (API[416]) */
     hud_radar_blips_reset();      /* FUN_8c0b1424 -- API[413]/[414]/[415]/[417]/[422] */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */

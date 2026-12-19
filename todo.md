@@ -79785,3 +79785,59 @@ Für jede Aufrufstelle von FUN_8c0d6462 und FUN_8c0d6a64 Lautstärke, Bezugs- un
 - Nicht vergleichbar mit diesem Weg: Klänge über FUN_8c0d5204, deren Reichweite am Emitter steht (Motoren, Schüsse).
 - **Gemessen:** Kiste in S22_GS mit `HH_CRATE_TEST="9:0:-z"` zwei Zellen geschoben. Nicht angehört.
 - Regression 11/15/27 err=0.
+
+## (1775) „Continue“ im Bombenkapitel führt zurück nach S52_FA
+
+**Anlass:** Durchsicht aller 60 Abfragen der Bedingungsflaggen (`FUN_8c07100c`) gegen den Port.
+
+- ROM `FUN_8c07330c`, 0x8c0736c0..0x8c0736d8: Steht Flagge (0xbc, 0), läuft also die Bombenuhr, ruft „Continue“ nicht `FUN_8c0dcc50`, sondern `FUN_8c0dcb04("S52_FA")`. Flaggen, Inventar, Waffe, Stanzgitter, HP und Statistik kommen aus der Momentaufnahme, danach folgt ein Levelwechsel.
+- `FUN_8c0dc9a8` nimmt bei gesetzter Flagge keine neue Aufnahme. Es gilt also die vom Eintritt in S52_FA, genommen vor Ereignis 7. Erst dieses setzt die Flagge und startet die Uhr, darum beginnt sie neu.
+- **Port vorher:** Jack blieb im aktuellen Kanalraum, aber an den Koordinaten von S52_FA. Im Test folgte ein zweites Game Over und das Hauptmenü.
+- Gebaut: `asb_checkpoint_bomb_continue()`. `HH_BOMB_CONTINUE_OLD=1` = alt.
+- Gemessen (S52_FA → S52_Bomb_Sewer_1, Tod, Continue): Wechsel nach S52_FA, Uhr wieder 3600 Takte.
+
+## (1776) Blickrichtung nach jedem Levelwechsel war falsch
+
+- API[234] liefert die Gier in Grad (das ROM rechnet mit 0x8c0260ac = π/180 um). `game_main.c` gab sie unverändert an `asb_set_entry_transform()`, das Bogenmaß erwartet.
+- Gemessen in MALL_SHOP: 90° ergaben 117°, 180° ergaben −127°. Jetzt 90° und 180°. Auch die Ankunftskamera hängt an diesem Winkel.
+- Betroffen war jeder Wechsel mit Eintrittspunkt, auch das Laden eines Spielstands.
+- Sonde erweitert: `HH_LEVEL_CHANGE="<Bild>:<NAME>@x,y,z,gier,kamera"`. `HH_ENTRY_YAW_OLD=1` = alt.
+
+## (1777) HP bleiben beim Levelwechsel erhalten
+
+- **Widerrufen:** „Ein frischer Eintritt kommt mit vollen HP“ in `game_main.c`. `FUN_8c0954b4` fasst 0x8c2e1ab0 nicht an. Auf das Maximum setzt sie nur „Continue“ (`FUN_8c0dcc50`); sonst heilen Gegenstände und API[267].
+- Beleg aus den Skripten: S52_FA ruft beim ersten Eintritt API[267](100). Mit automatischem Auffüllen wäre das wirkungslos.
+- Der Spielstand trägt die HP jetzt am Ende der Datei (0x8c2cf060). Ältere Dateien laden weiter, dann mit vollen HP.
+- Aufgefüllt wird nur noch ein toter Held (Game Over → Hauptmenü).
+- Gemessen: 40 HP nach S27_HQ_1 → S27_HQ_2 noch 40; Speichern und Laden über das Titelmenü: 40.
+- Sonde: `HH_HP_SET="<Bild>:<Wert>"`. `HH_LEVEL_HEAL_OLD=1` = alt.
+- Nicht geprüft: ob der Rüstungswert (0x8c2e1ab4) beim Laden gleich behandelt wird.
+
+## (1778) „Continue“: die fehlenden Schritte von FUN_8c0dcc50
+
+Der Port holte Flaggen, Inventar, Gegner, Türen, Gegenstände und Kisten zurück. Aus derselben ROM-Funktion fehlten:
+
+| ROM | Wirkung | Port |
+|---|---|---|
+| 0x8c2e1ab4 = 0 | Rüstung weg | `player_hp_armour_reset()` |
+| ctx+0x290/+0x294/+0x264, +0x154/+0x158 = 0 | Zielerfassung und Spähen aus | `hero_target_reset()`, `hero_wall_reset()` |
+| 0x8c2e1e3c, 0x318 Bytes | Magazine aller Waffen | `hero_weapon_checkpoint()` |
+| `FUN_8c08feb4` | Waffe der Momentaufnahme | `hero_weapon_select_item()` |
+| `FUN_8c0e69a8` | Bewegungsspuren der Objekte | `obj_tween_reset()` |
+| `FUN_8c0b7da4` | alle Ratten stehen wieder auf, auch erschossene | `rat_pool_revive_all()` |
+| `FUN_8c09cfe8`, `FUN_8c077280` | Minen und Granaten weg | `mine_pool_deactivate_all()`, `grenade_pool_deactivate_all()` |
+| `FUN_8c0703f0` | „gesehen“-Merker der falschen Soldaten | `fake_soldier_clear_field_48()` |
+| `FUN_8c070294` | 20 Bilder aus Schwarz aufblenden | `screen_fade_reveal()` |
+
+- Gemessen in MALL_SEWER (Tod, Continue): 8 Ratten stehen auf, Aufblende läuft, Jack am Eingang.
+- Nicht eigens getestet: Magazinstände, Rüstung, Minen und Granaten im Spiel beim Tod.
+- Nicht übernommen: `FUN_8c0b136a` (Radarstörung sofort auf klar), im Port klingt sie von selbst ab.
+- `HH_CONTINUE_OLD=1` = alt.
+
+## (1779) Radar im Game Over aus, nach „Continue“ wieder an
+
+`FUN_8c0b1378` (Radar an/aus, 0x8c25ba5c) hat sechs Aufrufer. Drei fehlten im Port:
+
+- 0x8c0731fc, Beginn des Game Over: aus.
+- 0x8c0736f0, „Continue“ am Ort: an. Auf dem Weg nach S52_FA (1775) nicht.
+- 0x8c094f16, Levelaufbau: aus, bis das Skript API[416] ruft. S28_30_HQ_4 (Greywolf) ruft sie nie.

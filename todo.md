@@ -79980,3 +79980,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 **Ergebnis:** von 4163 übersetzten Funktionen 2056 bitgleich, 15 gleich bis auf die letzten Bits, **0 ANDERS**. 2092 ohne verwertbaren Versuch, weil Zufallswerte dort in Hardwareadressen oder wilde Zeiger führen; über diese sagt der Lauf nichts. Kontrollarm (Prüfstand-Auswahl): alle 264 vergleichbaren ANDERS. Beim fremden Interpreter muss dafür das DAZ-Bit gesetzt werden, er behandelt denormale Eingaben sonst nicht als 0 (`DIFF_NODAZ=1` zeigt es).
 
 **Nebenbefund:** `make -C recomp bench` baute nicht mehr, weil `seq_loader.c` zwei neue Klangfunktionen ruft; Stubs ergänzt. Die Prüfungen fallen aus wie vorher: 37 Zeilen GLEICH, `FUN_8c04370c` (ACT-Normalen) wie schon im Stand vom 14.12. ANDERS.
+
+## (1793) Spielstand: geschrieben wird der letzte Speicherpunkt, nicht der Augenblick
+
+- **ROM:** `FUN_8c09c5ec` kopiert beim Speichern den Schnappschuss (0x2be4 Bytes ab 0x8c2cf04c, angelegt von `FUN_8c0dc9a8` beim Betreten des Levels und durch API[58]) und dessen Levelnamen 0x8c24d444. Darin: Ort, Winkel und Kameraplatz des Eingangs, HP, Flaggen, Inventar, Waffe, Stanzgitter, Statistik. `FUN_8c0dcb04` setzt beim Laden genau das wieder ein.
+- **Port bisher:** Flaggen, Inventar, HP, Waffe und die Stelle des Helden im Augenblick des Speicherns. Man konnte also mitten im Kampf mit 40 HP speichern und dort weiterspielen.
+- **Jetzt:** `asb_save_from_checkpoint()`; Pausenmenü und F5 schreiben den Schnappschuss. Der Kameraplatz steht neu am Dateiende, ältere Stände laden weiter. Der Augenblick gilt nur noch ohne Schnappschuss sowie am Ende von Disc 1 und bei New Game Plus, wo der Startpunkt eigens gesetzt wird. Alt: `HH_SAVE_LIVE=1`.
+- **Folge fürs Spielen:** Nach dem Laden steht man wie im Original am Eingang des Levels; was seit dem letzten Speicherpunkt geschah, ist nicht im Stand.
+- **Gemessen** (Bank, 24; HP auf 40, Held bewegt, `HH_SAVE_AT=700`, geladen über das Titelmenü mit `HH_TITLE_TEST="360:s,440:d,500:a,620:a"` und `pal_console=0`): neu Eingang (−3315, 926, 1424), −90°, Kamera 8, 100 HP; alt (−4395, 725, 196), 90°, 40 HP. Eine Datei ohne Kamerafeld lädt am selben Eingang. Regression 11/15/27 err=0.
+- **Nicht geprüft:** Speichern während der Bombenuhr, am Ende von Disc 1 und nach dem Abspann; Vergleich mit dem laufenden Original.

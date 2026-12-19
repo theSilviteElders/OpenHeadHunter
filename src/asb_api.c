@@ -10472,12 +10472,14 @@ static int         g_ck_refresh_pending;   /* (1520) */
 static int         g_ck_weapon = -1;       /* (1775) _DAT_8c2d0390 = the weapon row, _DAT_8c2d0394 = the punch grid */
 static uint32_t    g_ck_grid;
 static float       g_ck_hp;                /* (1777) _DAT_8c2cf060 */
+static char        g_ck_scene[64];         /* (1793) 0x8c24d444, the snapshot's level */
 
 static void checkpoint_take_weapon(void)   /* (1775) */
 {
     g_ck_weapon = hero_weapon_current();
     g_ck_grid   = punch_grid_value();
     g_ck_hp     = player_hp_get();
+    save_game_scene_name(g_ck_scene, sizeof(g_ck_scene));
     hero_weapon_checkpoint(0);
 }
 
@@ -20307,8 +20309,27 @@ void asb_new_game_plus(int award)
     hero_weapon_select_item(2);                          /* FUN_8c08feb4 */
 }
 
+/* (1793) FUN_8c09c5ec writes the last checkpoint SNAPSHOT (0x2be4 bytes from
+ * 0x8c2cf04c) and its level name, not the moment: a game saved in the middle
+ * of a level goes on at that level's entrance, with the flags, items, health
+ * and weapon from there.  Live state only without a snapshot, and where the
+ * start is set by hand (end of disc 1, New Game Plus), which the snapshot
+ * predates.  HH_SAVE_LIVE=1 = the port's old way. */
+int asb_save_from_checkpoint(AsbCheckpointSave *o)
+{
+    if (!g_ck_valid || g_disc_end_set || !g_ck_scene[0] || getenv("HH_SAVE_LIVE")) return 0;
+    if (o) {
+        snprintf(o->scene, sizeof(o->scene), "%s", g_ck_scene);
+        o->weapon = g_ck_weapon; o->grid = g_ck_grid; o->hp = g_ck_hp; o->cam = g_ck_cam;
+    }
+    return 1;
+}
+
 int asb_state_serialize(FILE *f)
 {
+    const int ck = asb_save_from_checkpoint(NULL);
+    const void *cond = ck ? (const void *)g_ck_cond : (const void *)g_asb_cond_flags;
+    const void *numb = ck ? (const void *)g_ck_numbered : (const void *)g_asb_numbered_flags;
     uint32_t n = ASB_COND_RECORDS * 8, m = ASB_NUMBERED_FLAGS;
     float pos[3] = { 0, 0, 0 }, yaw = 0.0f;
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
@@ -20318,8 +20339,9 @@ int asb_state_serialize(FILE *f)
         pos[0] = g_disc_end_pos[0]; pos[1] = g_disc_end_pos[1]; pos[2] = g_disc_end_pos[2];
         yaw = g_disc_end_yaw;
     }
-    if (fwrite(&n, 4, 1, f) != 1 || fwrite(g_asb_cond_flags, 4, n, f) != n) return 0;
-    if (fwrite(&m, 4, 1, f) != 1 || fwrite(g_asb_numbered_flags, 1, m, f) != m) return 0;
+    if (ck) { memcpy(pos, g_ck_pos, sizeof(pos)); yaw = g_ck_yaw * 57.29578f; }
+    if (fwrite(&n, 4, 1, f) != 1 || fwrite(cond, 4, n, f) != n) return 0;
+    if (fwrite(&m, 4, 1, f) != 1 || fwrite(numb, 1, m, f) != m) return 0;
     if (fwrite(pos, 4, 3, f) != 3 || fwrite(&yaw, 4, 1, f) != 1) return 0;
     return 1;
 }

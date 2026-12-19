@@ -1,5 +1,6 @@
 #ifndef HH_SAVE_GAME_H
 #define HH_SAVE_GAME_H
+#include <stddef.h>
 
 #include <stdint.h>
 
@@ -58,6 +59,7 @@ void save_game_set_ngplus(int n);
 int  save_game_disc(void);
 void save_game_set_disc(int disc);
 
+void save_game_scene_name(char *out, size_t cap);    /* "AHFDATA_S22_GS.AHF" -> "S22_GS" */
 int  save_game_write(int slot);                      /* FUN_8c1178c0 */
 int  save_game_header(int slot, SaveHeader *h);      /* the directory record */
 int  save_game_count(void);                          /* FUN_8c09c47c(1) */

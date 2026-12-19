@@ -36,7 +36,7 @@ static void slot_path(int slot, char *out, size_t cap)
 }
 
 /* the archive's base name: "AHFDATA_S22_GS.AHF" -> "S22_GS" */
-static void scene_name(char *out, size_t cap)
+void save_game_scene_name(char *out, size_t cap)
 {
     const char *n = game_ahf_get_name();
     if (!n) n = "";
@@ -113,7 +113,10 @@ int save_game_write(int slot)
         if (strlen(h.caption) + 4 <= sizeof(h.caption)) strncat(h.caption, v, 3);
     }
     h.disc = save_game_disc();                  /* (1672) 0x8c15174c, war fest 1 */
-    scene_name(h.scene, sizeof(h.scene));
+    AsbCheckpointSave ck; memset(&ck, 0, sizeof(ck));
+    const int from_ck = asb_save_from_checkpoint(&ck);   /* (1793) FUN_8c09c5ec: the snapshot */
+    if (from_ck) snprintf(h.scene, sizeof(h.scene), "%s", ck.scene);
+    else save_game_scene_name(h.scene, sizeof(h.scene));
     /* (1672) Ende von Disc 1: der Levelname der Momentaufnahme (SXX_AQ_MAIN,
      * API[229] vor API[58]), nicht das laufende S65_MOVIE */
     asb_disc_end_continue(h.scene, sizeof(h.scene), NULL, NULL);
@@ -125,18 +128,20 @@ int save_game_write(int slot)
              fwrite(&h.disc, 4, 1, f) == 1 &&
              fwrite(h.scene, 1, sizeof(h.scene), f) == sizeof(h.scene) &&
              fwrite(&h.ngplus, 4, 1, f) == 1 &&
-             asb_state_serialize(f) && inventory_serialize(f);
+             asb_state_serialize(f) && inventory_serialize(f, from_ck);
     /* (796) FUN_8c0dc9a8: _DAT_8c2d0390 = ctx+0x1ac, the weapon carried.
      * Appended after the inventory so a file without it still loads. */
-    if (ok) { int32_t w = hero_weapon_current(); ok = fwrite(&w, 4, 1, f) == 1; }
+    if (ok) { int32_t w = from_ck ? ck.weapon : hero_weapon_current(); ok = fwrite(&w, 4, 1, f) == 1; }
     /* (851) FUN_8c0dc9a8: _DAT_8c2d0394 = DAT_8c15143c, das Stanzgitter.
      * Hinter der Waffe, aus demselben Grund. */
-    if (ok) { uint32_t g = punch_grid_value(); ok = fwrite(&g, 4, 1, f) == 1; }
+    if (ok) { uint32_t g = from_ck ? ck.grid : punch_grid_value(); ok = fwrite(&g, 4, 1, f) == 1; }
     if (ok) ok = game_stats_write(f);                    /* (1763) 0x8c2cf04c + 0x134c */
-    if (ok) { float hp = player_hp_get(); ok = fwrite(&hp, 4, 1, f) == 1; }   /* (1777) 0x8c2cf060 */
+    if (ok) { float hp = from_ck ? ck.hp : player_hp_get(); ok = fwrite(&hp, 4, 1, f) == 1; }   /* (1777) 0x8c2cf060 */
+    if (ok) { int32_t cam = from_ck ? ck.cam : -1; ok = fwrite(&cam, 4, 1, f) == 1; }   /* (1793) 0x8c2cf05c */
     fclose(f);
     if (!ok) { remove(path); fprintf(stderr, "[save] write failed: %s\n", path); return 0; }
-    fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s\n", slot + 1, h.scene, h.caption, h.stamp, path);
+    fprintf(stderr, "[save] slot %d written: %s '%s' (%s) %s, %s\n", slot + 1, h.scene, h.caption, h.stamp, path,
+            from_ck ? "checkpoint state" : "live state");
     return 1;
 }
 
@@ -190,15 +195,17 @@ int save_game_load(int slot)
         float hp;
         player_hp_set(fread(&hp, 4, 1, f) == 1 && hp > 0.0f ? hp : player_hp_max());
     }
+    int32_t cam = -1;                                    /* (1793) older files: the level's registered camera */
+    if (ok && fread(&cam, 4, 1, f) != 1) cam = -1;
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;
     save_game_set_ngplus(h.ngplus);                     /* FUN_8c09c6c2 */
     save_game_set_disc(h.disc);                         /* (1672) geladen wird von der Disc des Stands */
-    asb_stage_entry_transform(pos, yaw, -1);
+    asb_stage_entry_transform(pos, yaw, cam);
     asb_request_level_change(h.scene);
-    fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, '%s'\n",
-            slot + 1, h.scene, pos[0], pos[1], pos[2], yaw, h.caption);
+    fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, camera %d, '%s'\n",
+            slot + 1, h.scene, pos[0], pos[1], pos[2], yaw, (int)cam, h.caption);
     return 1;
 }
 

@@ -39,6 +39,9 @@ void asb_entry_transform_clear(void);   /* (1790) before every level build */
 /* (678) Stage one for the next level change (API[234]'s record), and the
  * flag spaces + the player's place to/from a save file (save_game.c). */
 void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam);
+/* (1793) what a saved game takes from the last checkpoint; 0 = save the live state */
+typedef struct { char scene[64]; int weapon, cam; unsigned int grid; float hp; } AsbCheckpointSave;
+int  asb_save_from_checkpoint(AsbCheckpointSave *o);
 int  asb_state_serialize(FILE *f);
 int  asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out);
 /* (1672) Ende von Disc 1 (API[596]): Level + Startpunkt, die der Spielstand

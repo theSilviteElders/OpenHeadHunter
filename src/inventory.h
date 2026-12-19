@@ -130,7 +130,7 @@ int  inventory_snapshot_valid(void);
  * back.  Distinct from the VRMenu stash above, which empties the inventory. */
 /* (678) the ammo pool, the slots and the availability bytes to/from a save
  * file, length-prefixed; 1 on success. */
-int  inventory_serialize(FILE *f);
+int  inventory_serialize(FILE *f, int from_checkpoint);   /* (1793) */
 int  inventory_deserialize(FILE *f);
 
 void inventory_checkpoint_save(void);

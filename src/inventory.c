@@ -204,12 +204,13 @@ static int           g_ck_slot_count;
 static unsigned char g_ck_avail[INV_ITEM_COUNT];
 static int           g_ck_valid;
 
-int inventory_serialize(FILE *f)
+int inventory_serialize(FILE *f, int from_checkpoint)
 {
-    uint32_t na = INV_AMMO_CATEGORIES, ns = (uint32_t)g_slot_count, nv = INV_ITEM_COUNT;
-    if (fwrite(&na, 4, 1, f) != 1 || fwrite(g_ammo_pool, 4, na, f) != na) return 0;
-    if (fwrite(&ns, 4, 1, f) != 1 || fwrite(g_slots, sizeof(InvSlot), ns, f) != ns) return 0;
-    if (fwrite(&nv, 4, 1, f) != 1 || fwrite(g_avail, 1, nv, f) != nv) return 0;
+    const int ck = from_checkpoint && g_ck_valid;
+    uint32_t na = INV_AMMO_CATEGORIES, ns = (uint32_t)(ck ? g_ck_slot_count : g_slot_count), nv = INV_ITEM_COUNT;
+    if (fwrite(&na, 4, 1, f) != 1 || fwrite(ck ? g_ck_ammo : g_ammo_pool, 4, na, f) != na) return 0;
+    if (fwrite(&ns, 4, 1, f) != 1 || fwrite(ck ? g_ck_slots : g_slots, sizeof(InvSlot), ns, f) != ns) return 0;
+    if (fwrite(&nv, 4, 1, f) != 1 || fwrite(ck ? g_ck_avail : g_avail, 1, nv, f) != nv) return 0;
     return 1;
 }
 

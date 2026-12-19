@@ -80011,7 +80011,9 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Neues Spiel über das Titelmenü: 12 und 90 gehen in Angelas Bank, danach wieder Jack mit 2 Gegenständen.
   - Angelas Stand über das Titelmenü geladen (`discs=3`; die Disc-Nummer im Kopf von Hand auf 2, weil ein Direktstart immer 1 schreibt): Bank und Waffe 10 stimmen.
   - Ein vor (1795) geschriebener Stand lädt. Regression 11/15/27 err=0.
-- **Nicht geprüft:** Aufsammeln als Angela und das Auswahlrad im Bild; Vergleich mit dem laufenden Original.
+  - Angela hebt auf (`HH_USE_GOTO=500:<Objekt>:40 HH_INV_TRACE=1`): Granate (7) und Medikit (13) in SHIP_MAIN_F2 (76, Objekte 455/456), goldener Schlangenschlüssel (69) in LAB_ZWEIBERGS (70, 449); alle in ihrer Bank.
+  - New Game Plus nach dem Abspann (GAMEEND, 33): Stand „HeadHunter V2“, S05_LAB; Jack {2, 90}, Angela {12, 90}. Über das Titelmenü geladen, Jack steht mit Pistole im Labor.
+- **Nicht geprüft:** das Auswahlrad im Bild; Vergleich mit dem laufenden Original.
 
 ## (1796) Spielstand eines nicht vorhandenen Levels wird im Ladebildschirm abgelehnt
 

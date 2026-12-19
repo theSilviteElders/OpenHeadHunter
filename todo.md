@@ -79920,6 +79920,9 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Port bisher:** Er prüfte den Schalter nirgends. Rund 260 Bilder nach dem Durchbruch lief eine neue Welle auf Jack los.
 - **Gemessen:** Kontrollarm `HH_SPIDER_ENABLE_OLD=1` spawnt die Welle, der neue Stand bis Bild 3300 keine. Regression 11/15/27 err=0.
 - Bild nach dem Durchbruch: Jack steht bei Ramirez, der am Boden sitzt.
+- **Nachtrag, zweite Folge desselben Fehlers:** Der Schalter steht im Abbild auf 0, erst S41_46_BANK schaltet ihn ein (Ereignis 0x1e, Argument 1, Befehl 821). Im Port kam die erste Welle deshalb schon bei Bild 302 nach dem Levelstart. Jetzt bleibt sie aus (Kontrollarm: kommt).
+- Der echte Beginn, ausgelöst mit `HH_FIRE_EVENT=0x1e:1`: Musik BankGML, Balken SAFETY DOOR, Welle mit drei Spinnen. Mit `HH_AIM_TEST=700:99999 HH_FIRE_MASH=10 HH_HERO_GOTO=650:-3300:824:600:0` rastet die Zielhilfe auf Spinnen ein, Pistolentreffer betäuben und erledigen sie.
+- Ramirez benutzen (Objekt 615, `HH_USE_GOTO=2300:615`): Ereignis 6 kommt an, zwei Meldungen öffnen sich.
 
 ### (1787) Tod beim Steuern einer Spinne: Continue ließ Jack im Modus 29 stehen (2026-12-19)
 

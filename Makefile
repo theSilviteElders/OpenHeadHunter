@@ -108,6 +108,7 @@ SRC_OBJS = \
     src/counter_widget.o \
     src/seq_puzzle.o \
     src/spider_pool.o \
+    src/spider_view.o \
     src/searchlight.o \
     src/aquadome_fight.o \
     src/glow_pool.o \

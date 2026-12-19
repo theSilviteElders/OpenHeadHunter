@@ -284,6 +284,8 @@ void asb_res_scope_pop(void);
  * begehbares Polygon geladen ist; `*out_y` bleibt dann unberuehrt.
  * todo.md (505). */
 int  asb_ground_height(float x, float z, float *out_y);
+int  asb_ground_height_dc(float x, float y, float z, float *out_y);
+int  asb_spider_ground_old(float x, float y, float z, float *out_y);   /* (1783) the highest floor */
 
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
@@ -331,6 +333,9 @@ void asb_show_message_box_blocking(struct asb_script *s,
  * statt in `spider_pool.c`, weil beides nicht zum Vorrat gehoert --
  * derselbe Schnitt wie bei Boden, Sichtlinie und Archivzugriff.
  * `game_main.c` haengt es per `spider_pool_set_killed_fn()` ein. */
-void asb_spider_killed(int slot, int was_tracked);
+void asb_spider_killed(int slot, int was_tracked, int reason);
+void asb_spider_event(int slot, int what, int on);          /* (1783) */
+void asb_spider_ride_test(int frame, const float hero[3]);
+int  asb_spider_hit(const float from[3], const float to[3]);
 
 #endif /* HH_ASB_LEVEL_H */

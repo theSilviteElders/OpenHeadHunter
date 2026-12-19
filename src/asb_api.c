@@ -80,6 +80,8 @@ static void asb_room_snapshot(void);       /* (773) API[230]'s FUN_8c06f580 */
 #include "counter_widget.h"
 #include "seq_puzzle.h"
 #include "spider_pool.h"
+#include "spider_view.h"
+#include "hero_body.h"
 #include "searchlight.h"
 #include "fake_soldier.h"
 #include "projectile.h"
@@ -19421,7 +19423,9 @@ void asb_shoot_probe(void)
     }
     if (at < 0) return;
     tick++;
-    if (tick < at || fired >= 10 || (tick - at) % 10) return;
+    static int hits = 0;                    /* HH_SHOOT_N=<n>: fewer than ten */
+    if (!hits) { const char *e = getenv("HH_SHOOT_N"); hits = e ? atoi(e) : 10; if (hits < 1) hits = 1; }
+    if (tick < at || fired >= hits || (tick - at) % 10) return;
     ObjectManager *mgr = objman_get_global();
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);
     if (!mgr || !pl) return;
@@ -32135,7 +32139,7 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
         swapped = game_ahf_swap_to(arch);
 
     ObjectManager *mgr = objman_get_global();
-    int made = 0;
+    int made = 0, scripts = 0;
     for (int i = 0; i < SPIDER_SLOTS; i++) {
         GameObject *b = objman_create_from_aob(mgr, m_body, 0.0f, 0.0f, 0.0f, 1.0f);
         int hb = b ? mgr->count - 1 : -1;
@@ -32145,6 +32149,17 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
         b->type_handle = h_body; b->type_space = OBJTYPE_SPACE_NAMEDRES;
         c->type_handle = h_coll; c->type_space = OBJTYPE_SPACE_NAMEDRES;
         spider_pool_set_slot(i, hb, hc);
+        /* (1783) FUN_8c0b5380: node "Dummy" -> (obj+0x1a4)[node] = 0. It is the
+         * model's only surface, the green hit box. */
+        memset(c->row_ovr, 0, sizeof c->row_ovr); c->row_ovr_mask = 0xffff;
+        /* (1783) SPIDER_COLL.AOB names its script itself ("dso_spider"), and
+         * the DC spawns it like any typed object (FUN_8c0992fc), so the script
+         * hangs on it: hits, the stun, "use" -> API[541], the sounds. The pool
+         * had never linked it. HH_SPIDER_SCRIPT=0 = without. */
+        {   const char *e = getenv("HH_SPIDER_SCRIPT");
+            int missing = 0;
+            if (!(e && e[0] == '0')) scripts += agd_attach_type_scripts(c, "Spider_Coll", &missing);
+            if (missing) fprintf(stderr, "[spider] Platz %d: %d Skript(e) fehlen\n", i, missing); }
         made++;
     }
 
@@ -32250,6 +32265,7 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
 
     if (swapped) game_ahf_swap_restore();
 
+    fprintf(stderr, "[spider] %d Skript(e) angehaengt\n", scripts);
     fprintf(stderr, "[spider] Vorrat angelegt: %d von %d Plaetzen "
                     "(Spider=%s, Spider_Coll=%s), alle versteckt\n",
             made, SPIDER_SLOTS, m_body, m_coll);
@@ -32311,6 +32327,38 @@ static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c  enable_spiders */
     spider_pool_enable(asb_pop_int(s));
 }
 
+int asb_spider_ground_old(float x, float y, float z, float *out_y) { (void)y; return asb_ground_height(x, z, out_y); }
+
+static void asb_spider_engage(int handle)
+{
+    spider_pool_engage(handle);
+    game_mode_set(0x1d);
+    hud_gauge_hide(0, 0);      /* (1783) FUN_8c07cc80(0, 0) */
+    spider_view_init();
+}
+
+/* HH_SPIDER_RIDE=<frame>[:x:y:z]: a spider there (default: beside Jack),
+ * steered 30 frames later. Probe, no game behaviour. */
+void asb_spider_ride_test(int frame, const float hero[3])
+{
+    static int at = -2; static float p[3]; static int given;
+    if (at == -2) {
+        const char *e = getenv("HH_SPIDER_RIDE");
+        at = -1;
+        if (e) given = sscanf(e, "%d:%f:%f:%f", &at, &p[0], &p[1], &p[2]) == 4;
+    }
+    if (at < 0) return;
+    if (frame == at) {
+        if (!given) { p[0] = hero[0] + 200.0f; p[1] = hero[1]; p[2] = hero[2]; }
+        spider_pool_enable(1);
+        int slot = spider_pool_spawn(p[0], p[1], p[2]);
+        if (slot >= 0) asb_fire_first_linked(spider_pool_coll(slot), 0x1e, 0, 0);
+    }
+    if (frame == at + 30)
+        for (int i = 0; i < 4; i++)
+            if (spider_pool_alive(i)) { asb_spider_engage(spider_pool_coll(i)); break; }
+}
+
 static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
 {
     /* DC: pops 1 int (spider handle), forwards it to FUN_8c0b6876 —
@@ -32335,9 +32383,36 @@ static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
      * Weiterhin NICHT nachgebaut: die zwei gepatchten Funktionszeiger
      * (`PTR_FUN_8c0b6994 <- FUN_8c037520`, der Kameraaktivator) und der
      * Winkelteil dahinter. Das ist die Bosskamera, nicht der Vorrat. */
-    int handle = asb_pop_int(s);
-    spider_pool_engage(handle);
-    game_mode_set(0x1d);
+    asb_spider_engage(asb_pop_int(s));
+}
+
+/* (1783) FUN_8c0b51f4, 0x8c0b5244: every spider that goes bursts --
+ * FUN_8c06ffbc(body, its position, mask, 50, 150, 30). This is how a spider
+ * that reaches Jack hurts him; the port had left it out. HH_SPIDER_BLAST=0. */
+static void asb_spider_blast(int coll, int mask)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_SPIDER_BLAST"); on = !(e && e[0] == '0'); }
+    GameObject *o = asb_resolve_obj(coll);
+    if (on && o) asb_area_hazard(coll, o->pos[0], o->pos[1], o->pos[2], 50.0f, 150.0f, 30.0f, mask);
+}
+
+void asb_spider_event(int slot, int what, int on)
+{
+    asb_fire_first_linked(spider_pool_coll(slot), 0x1e, (uint32_t)what, (uint32_t)on);
+}
+
+/* (1783) State 11's line, FUN_8c0470da(_col, from, to, 2, rec) with mask
+ * 0x400: the static tree, and as the objects' part the sphere sweep that also
+ * knows the moving bodies. */
+int asb_spider_hit(const float from[3], const float to[3])
+{
+    ActHit h;
+    if (asb_collision_query_segment_rom(from, to, 2, 0x400u, &h)) return 5;
+    int i = spider_pool_tracked();
+    GameObject *self = i >= 0 ? asb_resolve_obj(spider_pool_coll(i)) : NULL;
+    float res[3];
+    return walk_sweep_point(self, from, to, 1.0f, 0x400u, res) ? 1 : 0;
 }
 
 static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
@@ -32363,6 +32438,7 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
      * DARIN steckt das Ereignis mit Wert 1 -- immer, bei jedem Toeten.
      * (496) kannte nur die 10 und hat diese Zeile unterschlagen. */
     asb_fire_first_linked(handle, 0x1e, 1, 0);
+    asb_spider_blast(handle, 1);
     if (r == 1) {
         game_mode_set(5);
         asb_fire_first_linked(handle, 0x1e, 10, 0);
@@ -32373,11 +32449,12 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
  * Der Rumpf ist absichtlich derselbe wie in api_542, damit "das Skript
  * toetet" und "die Spinne erreicht den Helden" nach aussen gleich aussehen;
  * im ROM tun sie das auch, beide gehen durch FUN_8c0b51f4. */
-void asb_spider_killed(int slot, int was_tracked)
+void asb_spider_killed(int slot, int was_tracked, int reason)
 {
     int handle = spider_pool_coll(slot);
     if (handle < 0) return;
     asb_fire_first_linked(handle, 0x1e, 1, 0);
+    asb_spider_blast(handle, reason);
     if (was_tracked) {
         game_mode_set(5);
         asb_fire_first_linked(handle, 0x1e, 10, 0);

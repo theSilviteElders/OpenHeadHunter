@@ -106,6 +106,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "aquadome_fight.h"
 #include "asb_level.h"
 #include "spider_pool.h"
+#include "spider_view.h"
 #include "searchlight.h"
 #include "glow_pool.h"
 #include "decal.h"
@@ -2246,13 +2247,15 @@ static int level_scene_init(void)
      * .AGD des Levels, dessen Datei hier liegt -- also wird der Pfad von
      * hier gereicht. Ohne Treffer bleibt der Vorrat ohne Pfad, und der
      * Index ist dann -1. */
-    spider_pool_set_ground_fn(asb_ground_height);
+    spider_pool_set_ground_fn(getenv("HH_SPIDER_GROUND_OLD") ? asb_spider_ground_old : asb_ground_height_dc);
     {   /* (1268) 0x8c0b56d6/0x8c0b57f2: FUN_8c0476e0(_dec, ...) with rec+0x28 =
          * 0x400 -- the enemy sight line.  HH_SPIDER_ROM=0 = the old _col test. */
         const char *e = getenv("HH_SPIDER_ROM");
         spider_pool_set_los_fn((e && e[0] == '0') ? asb_line_of_sight : asb_enemy_sight_line);
     }
     spider_pool_set_killed_fn(asb_spider_killed);
+    spider_pool_set_event_fn(asb_spider_event);     /* (1783) */
+    spider_pool_set_hit_fn(asb_spider_hit);
     searchlight_set_hide_fn(searchlight_hide_surfaces);
     searchlight_set_ray_fn(searchlight_ray);
     searchlight_set_caught_fn(searchlight_caught);
@@ -2395,6 +2398,26 @@ static int level_scene_update(float dt)
      * in modes 0/18/23/29 (0x8c0f1dfc): during a cutscene (0x17, (808)) Jack
      * neither moves nor fires, while the world keeps running. */
     int hero_sim = sim && game_mode_runs_hero(game_mode_get());
+    {   /* (1783) mode 29: the pad steers the spider, Jack stands */
+        float st = g_input.gp_left_x;
+        if (g_input.keys[SDL_SCANCODE_A] || g_input.keys[SDL_SCANCODE_LEFT])  st = -1.0f;
+        if (g_input.keys[SDL_SCANCODE_D] || g_input.keys[SDL_SCANCODE_RIGHT]) st =  1.0f;
+        int a = g_input.keys[SDL_SCANCODE_E] || g_input.keys[SDL_SCANCODE_RETURN] ||
+                (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_A));
+        {   /* HH_SPIDER_PAD="<f>:<steer>,..." with steer 9 = A on that frame */
+            static const char *e = NULL; static int init = 0; static float held = 0.0f;
+            if (!init) { init = 1; e = getenv("HH_SPIDER_PAD"); }
+            for (const char *p = e; p && *p; ) {
+                int f = 0; float v = 0.0f, pressed = 0.0f;
+                if (sscanf(p, "%d:%f", &f, &v) == 2 && f == (int)kmyGetFrameCount()) { if (v == 9.0f) pressed = 1.0f; else held = v; }
+                if (pressed > 0.0f) a = 1;
+                p = strchr(p, ','); if (p) p++;
+            }
+            if (e) st = held;
+        }
+        if (sim) spider_view_input(st, a != 0);
+        if (spider_view_active()) hero_sim = 0;
+    }
     /* (707) objman_update_all() used to be called HERE as well as after
      * the movement block below -- every clip advanced 2/60 s per 60-Hz
      * frame, i.e. 60 clip frames a second against the DC's 30 (one tick
@@ -3439,7 +3462,10 @@ static int level_scene_update(float dt)
                     }
                     prev = now;
                 }
-                if (camera_script_frame(dt, player->pos, eye, rot, &fov_h)) {
+                float sv_yaw;
+                int sv = spider_view_camera(dt, eye, &sv_yaw);      /* (1783) */
+                if (sv) { rot[0] = 0.0f; rot[1] = sv_yaw; rot[2] = 0.0f; fov_h = SPIDER_VIEW_FOV_H; }
+                if (sv || camera_script_frame(dt, player->pos, eye, rot, &fov_h)) {
                     float d[3]; camera_script_forward(rot, d);
                     const float D = 200.0f;
                     g_cam.target[0] = eye[0] + d[0] * D; g_cam.target[1] = eye[1] + d[1] * D; g_cam.target[2] = eye[2] + d[2] * D;
@@ -3462,7 +3488,7 @@ static int level_scene_update(float dt)
                 } else {
                     camera_script_note_eye(g_cam.pos);       /* the chase eye: a glide starts here */
                 }
-                if (!camera_script_active() && fov_y_saved > 0.0f) {
+                if (!sv && !camera_script_active() && fov_y_saved > 0.0f) {
                     g_cam.fov_y = fov_y_saved; g_cam.target_fov = fov_y_saved;
                     camera_set_perspective(&g_cam, fov_y_saved, g_cam.aspect, g_cam.near_clip, g_cam.far_clip);
                     fov_y_saved = -1.0f;
@@ -3680,6 +3706,7 @@ static int level_scene_update(float dt)
          * searchlights and the glow pool FUN_8c095b08 step per DC frame
          * too -- per drawn frame their sweeps, fades and ages ran 2x */
         fake_soldier_set_hero_pos(room_check_pos);
+        asb_spider_ride_test((int)kmyGetFrameCount(), room_check_pos);
         for (int st = 0; st < asb_logic_steps(); st++) {
             video_clock_advance();
             spider_pool_tick(room_check_pos);

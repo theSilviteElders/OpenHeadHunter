@@ -79877,3 +79877,18 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Plätze:** 192 statt 64, weil angelegte Klänge ihren Platz behalten.
 - **Gemessen** (je 30 s, `HH_EMITTER_TRACE=1`): S27_HQ_1 legt 18 an und startet 5, zwei davon blendet das Skript nach 10 Bildern wieder aus; S22_GS 32/15/7; Greywolf 12/10/3 (der Regen draußen kommt bei Bild 1108); LEILA_OFFICE 1/1; S05_LAB 17/17. Kein Klang blieb ohne Datei. Regression 11/15/27 err=0. Angehört wurde nichts.
 - `HH_EMIT_START_OLD=1` = alt. Die älteren Einträge, die 369 „stop/reset" und 375 „free" nennen, sind damit widerrufen.
+
+### (1783) Ramirez' Spinnen: Skript angehängt, Explosion, und die Spinne lässt sich steuern (2026-12-19)
+
+- **Das Skript fehlte.** `SPIDER_COLL.AOB` nennt sein Skript selbst (`dso_spider`), der Vorrat hängte es nie an. Deshalb blieben Treffer, Betäubung, Benutzen und alle Klänge der Spinnen wirkungslos. `HH_SPIDER_SCRIPT=0` = alt.
+- **Die Explosion fehlte.** `FUN_8c0b51f4` ruft bei jedem Spinnentod `FUN_8c06ffbc(50, 150, 30)`. Im Port kamen die Spinnen bei Jack an und taten nichts; jetzt kostet jede 30 Punkte. `HH_SPIDER_BLAST=0` = alt.
+- **Steuern** (Modus 29, `FUN_8c0b65d0`): betäubte Spinne benutzen, links/rechts dreht (0,14 im Stand, 0,035 im Lauf je Takt), A läuft los, ein zweites A springt (Zustand 11). Sicht aus der Spinne mit 110° Breite. Tasten: A/D oder Pfeile, E oder Enter; am Pad Stick und A. `HH_SPIDER_VIEW=0` schaltet Sicht und Steuerung ab.
+- **Sprung** (0x8c0b6124): Die Klammer JUMP trägt die Spinne, bis die Strecke `_col` mit Maske 0x400 trifft. Welt = Maske 5, Objekt = Maske 1. Die Notiz „Zustand 11 ist toter Code" ist widerrufen; tot sind nur 2 und 8.
+- **Anzeige** (`FUN_8c0b6b34`): `SPIDER_INTERFACE` mit STRING_COLLECTION 147/148 bei (103,432) und (537,432); die Lebensleiste geht aus.
+- **Klänge:** Ereignis 0x1e mit 3 (Verfolgung), 4 (gesteuert), 5 (Streife), 6 (Sprung) je Takt. Auch die Spinnen einer Welle bekommen jetzt das Startereignis 0.
+- **Boden:** Die Bodenabfrage nahm die höchste Fläche, in der Bank also die obere Etage (y 1057 statt 733). Jetzt mit Höhe wie `FUN_8c078758`. `HH_SPIDER_GROUND_OLD=1` = alt.
+- **Grüne Kiste:** `FUN_8c0b5380` blendet am Kollisionskörper den Knoten `Dummy` aus. Der Port zeichnete ihn auf jeder Spinne.
+- **Hinweisfenster** (Modus 10) hält die Spinnen an (0x8c0b574c).
+- **Gemessen** in der Bank (Index 24): Treffer 10 → betäubt → E → Modus 29 → Lauf → Sprung → Wandtreffer → Explosion → Modus 5; Jack bei drei Spinnen 100 → 70 → 40 → 10. Regression 11/15/27 err=0.
+- **Offen:** Treffer einer gesteuerten Spinne auf Ramirez selbst; der Objektteil der Sprungstrecke läuft über die Kugelabfrage des Ports (Radius 1) statt `FUN_8c0470da`.
+- Sonden: `HH_SPIDER_RIDE=<Bild>[:x:y:z]`, `HH_SPIDER_PAD="<Bild>:<Lenkung|9=A>,..."`, `HH_SHOOT_N=<n>`.

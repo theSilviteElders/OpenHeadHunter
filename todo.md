@@ -79890,5 +79890,16 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Grüne Kiste:** `FUN_8c0b5380` blendet am Kollisionskörper den Knoten `Dummy` aus. Der Port zeichnete ihn auf jeder Spinne.
 - **Hinweisfenster** (Modus 10) hält die Spinnen an (0x8c0b574c).
 - **Gemessen** in der Bank (Index 24): Treffer 10 → betäubt → E → Modus 29 → Lauf → Sprung → Wandtreffer → Explosion → Modus 5; Jack bei drei Spinnen 100 → 70 → 40 → 10. Regression 11/15/27 err=0.
+- **Panzerglas:** `DSO_Bankglas_*` trägt die Maske 0x6009/0x7009, nicht 0x400. Die springende Spinne fliegt also hindurch, auch im ROM.
 - **Offen:** Treffer einer gesteuerten Spinne auf Ramirez selbst; der Objektteil der Sprungstrecke läuft über die Kugelabfrage des Ports (Radius 1) statt `FUN_8c0470da`.
 - Sonden: `HH_SPIDER_RIDE=<Bild>[:x:y:z]`, `HH_SPIDER_PAD="<Bild>:<Lenkung|9=A>,..."`, `HH_SHOOT_N=<n>`.
+
+### (1784) Explosionen an Jack: Abstand ab der Hüfte, und Deckung schützt (2026-12-19)
+
+- **ROM** `FUN_8c06fb7c` (Maske 1 von `FUN_8c06ffbc`): Der Abstand geht zu 0x8c2e1a64 = `ctx+0x50`, also zur Hüfte. Danach prüft 0x8c06fbea die Linie vom Explosionsort dorthin (`_dec`, Maske 0x1000). Ist sie verstellt, gibt es keinen Schaden, außer Jack ist selbst die Quelle (0x8c06fbfe).
+- **Port bisher:** Abstand ab den Füßen und keine Sichtprüfung. Granaten, Minen, Raketen und Spinnen schadeten durch Wände, und am Boden zu stark.
+- **Gemessen:** Spinne an Jack 30 → 17,7 Punkte (Abstand 91 statt 18). Bank, Jack vor der Wand: Explosion dahinter (Abstand 115 und 125) 0 Punkte, davor (53) 29,2; der alte Arm gab durch die Wand 4,3 und 6,9.
+- **Laserschranke mitgezogen:** Ihr Trefferpunkt liegt im ROM ebenfalls auf der Hüfte; ohne die Anpassung hätte der Strahl nicht mehr getroffen. Gemessen in `SXX_LAB_UGROUND`: weiter 20 je Treffer.
+- Der Gegnerzweig (`FUN_8c06f978`) bleibt, seine Lage gegner+0x5c sind die Füße.
+- `HH_BLAST_HERO_OLD=1` = alt. Regression 11/15/27 err=0.
+- Sonden: `HH_BLAST_AT="<Bild>:<x>:<y>:<z>,..."`, `HH_SPIDER_RIDE_LIST=<Namensteil>`.

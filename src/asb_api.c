@@ -19162,9 +19162,22 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
     if (mask & 0x1) {
         GameObject *hero = asb_resolve_obj(g_asb_player_slot);
         if (hero) {
-            float dx = hero->pos[0] - bx, dy = hero->pos[1] - by, dz = hero->pos[2] - bz;
+            /* (1784) FUN_8c06fb7c: the distance is to 0x8c2e1a64 = ctx+0x50, the
+             * HIP, and the line from the blast to it (0x8c06fbea, _dec, mask
+             * 0x1000) must be free -- unless the hero himself is the source
+             * (0x8c06fbfe). The port measured to the feet and let blasts
+             * through walls. HH_BLAST_HERO_OLD=1 = alt. */
+            static int hold = -1;
+            if (hold < 0) { const char *he = getenv("HH_BLAST_HERO_OLD"); hold = (he && he[0] == '1'); }
+            float at_h[3] = { bx, by, bz };
+            float hip[3]  = { hero->pos[0], hero->pos[1] + (hold ? 0.0f : hero_hip_height()), hero->pos[2] };
+            float dx = hip[0] - bx, dy = hip[1] - by, dz = hip[2] - bz;
             float d  = sqrtf(dx*dx + dy*dy + dz*dz);
             float dmg = asb_blast_damage(d, inner, outer, max_damage);
+            if (!hold && dmg > 0.0f && src != g_asb_player_slot && !asb_shot_line_clear(at_h, hip)) {
+                fprintf(stderr, "[asb] blast: player at d=%.0f is behind cover, nothing\n", (double)d);
+                dmg = 0.0f;
+            }
             /* The 30.0 floor is the DC's, and it lives in the caller there
              * too (0x8c06fcbe), not inside the falloff arithmetic. */
             /* (1008)/(1021) 0x8c06fcc0: FUN_8c10e8b6(ctx, 0, kind, dmg) in BOTH
@@ -32341,22 +32354,39 @@ static void asb_spider_engage(int handle)
  * steered 30 frames later. Probe, no game behaviour. */
 void asb_spider_ride_test(int frame, const float hero[3])
 {
-    static int at = -2; static float p[3]; static int given;
+    {   /* HH_BLAST_AT="<frame>:<x>:<y>:<z>,...": a hero blast (50, 150, 30) there. Probe. */
+        static const char *be = NULL; static int bi = 0;
+        if (!bi) { bi = 1; be = getenv("HH_BLAST_AT"); }
+        for (const char *q = be; q && *q; ) {
+            int f; float b[3];
+            if (sscanf(q, "%d:%f:%f:%f", &f, &b[0], &b[1], &b[2]) == 4 && f == frame) {
+                fprintf(stderr, "[test] blast at (%.0f, %.0f, %.0f), hero (%.0f, %.0f, %.0f)\n", b[0], b[1], b[2], hero[0], hero[1], hero[2]);
+                asb_area_hazard(-1, b[0], b[1], b[2], 50.0f, 150.0f, 30.0f, 1);
+            }
+            q = strchr(q, ','); if (q) q++;
+        }
+    }
+    static int at = -2; static float p[3]; static int given, slot = -1;
     if (at == -2) {
         const char *e = getenv("HH_SPIDER_RIDE");
         at = -1;
         if (e) given = sscanf(e, "%d:%f:%f:%f", &at, &p[0], &p[1], &p[2]) == 4;
     }
     if (at < 0) return;
+    const char *lf = frame == at ? getenv("HH_SPIDER_RIDE_LIST") : NULL;   /* <name part>: where such objects stand */
+    ObjectManager *lm = objman_get_global();
+    for (int i = 0; lf && lm && i < lm->count; i++)
+        if (lm->slots[i] && strcasestr(lm->slots[i]->name, lf))
+            fprintf(stderr, "[ride] %d '%s' (%.0f, %.0f, %.0f) yaw %.2f flags %#x col %#x\n", i, lm->slots[i]->name, lm->slots[i]->pos[0],
+                    lm->slots[i]->pos[1], lm->slots[i]->pos[2], lm->slots[i]->rot[1], (unsigned)lm->slots[i]->flags,
+                    lm->slots[i]->aob_model ? (unsigned)lm->slots[i]->aob_model->col_flags : 0u);
     if (frame == at) {
         if (!given) { p[0] = hero[0] + 200.0f; p[1] = hero[1]; p[2] = hero[2]; }
         spider_pool_enable(1);
-        int slot = spider_pool_spawn(p[0], p[1], p[2]);
+        slot = spider_pool_spawn(p[0], p[1], p[2]);
         if (slot >= 0) asb_fire_first_linked(spider_pool_coll(slot), 0x1e, 0, 0);
     }
-    if (frame == at + 30)
-        for (int i = 0; i < 4; i++)
-            if (spider_pool_alive(i)) { asb_spider_engage(spider_pool_coll(i)); break; }
+    if (frame == at + 30 && slot >= 0 && spider_pool_alive(slot)) asb_spider_engage(spider_pool_coll(slot));
 }
 
 static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */

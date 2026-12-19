@@ -1,4 +1,5 @@
 /* (1748) see laser_gate.h */
+#include "hero_crouch.h"
 #include "laser_gate.h"
 
 #include <math.h>
@@ -79,7 +80,8 @@ static void tick(void)
         if (!hero && asb_enemy_index_for_object(hit) < 0) continue;
         if (hero && player_hp_get() <= 0.0f) continue;   /* PORT: the dead Jack lies in it */
         GameObject *v = obj_of(hit);
-        float c[3] = { A[0], v->pos[1], A[2] };
+        /* (1784) the DC's object origin of the hero is his hip, as ctx+0x50 */
+        float c[3] = { A[0], v->pos[1] + (hero && !getenv("HH_BLAST_HERO_OLD") ? hero_hip_height() : 0.0f), A[2] };
         if (fabsf(A[1] - B[1]) < 50.0f) {                 /* FUN_8c097a0c(A, B, him) */
             float dx = B[0] - A[0], dz = B[2] - A[2], dd = dx * dx + dz * dz;
             float k = dd > 0.0f ? ((v->pos[0] - A[0]) * dx + (v->pos[2] - A[2]) * dz) / dd : 0.0f;

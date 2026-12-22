@@ -10326,6 +10326,8 @@ typedef struct {
     char  turn_path[3][160];
     int   focus_on;             /* (1127) gegner+0x44 = 2: facing the hero while walking */
     int   focus_hero;           /* (1707) gegner+0x44 = 2 on the hero, until a goal clears it */
+    int   focus_pt_on;          /* (1814) gegner+0x44 = 2 on +0x4bb0 (goal 9, FUN_8c064b6a) */
+    float focus_pt[3];
     int   focus_clip;           /* the sector clip in use: 0 none (forward), 1..6 */
     float focus_prev[2];        /* last frame's position (the walk direction) */
     char  ov_clip[48], ov_path[160];
@@ -12299,8 +12301,25 @@ static int asb_enemy_focus_hero_on(void)
     if (on < 0) { const char *v = getenv("HH_FOCUS_STATE"); on = !(v && v[0] == '0'); }
     return on;
 }
+/* (1814) FUN_8c064b6a, goal 9 Investigate: FUN_8c05d370(e, 2, e+0x4bb0)
+ * before its Get_To -- the focus on the hero's last-known place, which the
+ * goal handler keeps in focus_pt.  It replaces the hero focus (one field
+ * +0x54) and goes with the same clearing goals.  Goal 17's own point
+ * (+0x4c70, FUN_8c065754) is the missile the port already faces.
+ * HH_FOCUS_POINT_OLD=1 = alt. */
+static int asb_enemy_focus_point_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *x = getenv("HH_FOCUS_POINT_OLD"); v = (x && x[0] == '1'); }
+    return v;
+}
 static void asb_enemy_focus_goal(AsbEnemySpawn *e)
 {
+    if (e->dir.goal == 2 || e->dir.goal == 11 || e->dir.goal == 1 || e->dir.goal == 3 || e->dir.goal == 4 ||
+        e->dir.goal == 5 || e->dir.goal == 14 || e->dir.goal == 17 || e->dir.goal == 19 ||
+        e->dir.goal == 20 || e->dir.goal == 42)
+        e->focus_pt_on = 0;
+    if (e->dir.goal == 9 && e->focus_pt_on) e->focus_hero = 0;
     switch (e->dir.goal) {
     case 2:                                              /* the silent run to cover clears it (0x8c063bfa) */
         e->focus_hero = !(e->tactic == 1 && e->run && !e->ap_firing_run);
@@ -12322,16 +12341,26 @@ static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObje
     if (sg < 0) { const char *v = getenv("HH_GW_STRAFE_GAIT"); sg = !(v && v[0] == '0'); }
     int strafing = sg && e->gw_strafe; e->gw_strafe = 0;
     int fh = e->focus_hero && asb_enemy_focus_hero_on() && pl && !e->lying && !e->align_on;
+    const float *T = pl ? pl->pos : NULL;                /* (1814) where the focus points */
+    if (!fh && e->focus_pt_on && !asb_enemy_focus_point_old() && pl && !e->lying && !e->align_on) {
+        T = e->focus_pt; fh = 1;
+        if (getenv("HH_FOCUS_TRACE")) {
+            static int n = 0;
+            if ((n++ % 30) == 0) fprintf(stderr, "[focus] Gegner bei (%.0f %.0f) blickt auf letzte Lage (%.0f %.0f), gehend %d\n",
+                                         o->pos[0], o->pos[2], T[0], T[2], e->walking);
+        }
+    }
     e->focus_on = asb_enemy_focus_on_env() && pl && (strafing || fh || (e->sees_player && (e->fire_forever || e->ap_firing_run))) &&
                   e->walking > 0 && !e->reacting;
     if (fh && !e->focus_on)                              /* (1707) standing: the focus tick turns him all the same */
-        o->rot[1] = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]);
+        o->rot[1] = obj_yaw_for_direction(T[0] - o->pos[0], T[2] - o->pos[2]);
     if (!e->focus_on) {
         if (was && e->focus_clip) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); }
         e->focus_clip = 0;
         return;
     }
-    o->rot[1] = obj_yaw_for_direction(pl->pos[0] - o->pos[0], pl->pos[2] - o->pos[2]);   /* ai+0x318 */
+    if (!fh || strafing || (e->sees_player && (e->fire_forever || e->ap_firing_run))) T = pl->pos;
+    o->rot[1] = obj_yaw_for_direction(T[0] - o->pos[0], T[2] - o->pos[2]);   /* ai+0x318 */
     float m = sqrtf(mx*mx + mz*mz);
     if (m < 0.5f || m > 150.0f) return;
     float y = e->yaw_init ? e->yaw_cur : o->rot[1];
@@ -14594,7 +14623,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         e->head_lastseen = 0;
         /* (719) the DC's mode comes from subgoal+124 with a point at
          * subgoal+28 or an object at subgoal+104: the head follows it. */
-        e->aim_at_player = 0; e->aim_point_set = 0; e->focus_hero = 0;   /* (1707) */
+        e->aim_at_player = 0; e->aim_point_set = 0; e->focus_hero = 0; e->focus_pt_on = 0;   /* (1707), (1814) */
         if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1;
                        enemy_head_set(e->object, 1, pos, -1); }
         else enemy_head_set(e->object, 0, NULL, -1);
@@ -16687,6 +16716,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         int have = asb_enemy_alert_pos(e->object, at);
         if (!have && e->last_seen_valid) { memcpy(at, e->last_seen, sizeof(at)); have = 1; }
         if (!have) { enemy_directive_goal_completed(&e->dir); break; }
+        if (goal == 9) { memcpy(e->focus_pt, at, sizeof(at)); e->focus_pt_on = 1; }   /* (1814) */
         /* (934) FUN_8c064b6a (9 Investigate) / FUN_8c065274 (42): Get_To
          * enemy+0x4bb0 mit Toleranz 100 (0x8c064c96 / 0x8c0652c8) -- 9/10
          * gehend (Lauf-Flagge 0, Tempo 1,0), 42 rennend (1, Tempo 1,55).

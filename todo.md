@@ -80331,3 +80331,17 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `licence_test_pause()` merkt sich `player_hp_get()`, WEITER ruft `player_hp_set()` damit. `HH_VR_PAUSE_HP_OLD=1` = alt.
 - **Gemessen:** LICENCE_A02 (Index 34), `HH_PM_START_AT=900 HH_LICENCE_TEST="1000:a"`: „HP 100.0 gesichert“ → „WEITER (HP 100.0)“. Regression 11/15/27 err=0.
 - **Nicht gemessen:** ein Fall, in dem sich die Lebensenergie während der Pause ändert. Ob in Modus 0x1a etwas Schaden machen kann (im ROM wie im Port), ist nicht geprüft. Der Rückschrieb ist ROM-treu gebaut, ohne dass ein Fall bekannt ist, in dem er wirkt.
+
+## (1814) Ziel 9 Investigate: der Fokus liegt auf der letzten bekannten Lage wie FUN_8c064b6a (offener Punkt aus (1707))
+
+- **ROM:** `FUN_8c064b6a` ruft vor seinem Get_To `FUN_8c05d370(gegner, 2, gegner+0x4bb0)`. Der Fokus zeigt also auf die letzte bekannte Lage des Helden, und `FUN_8c058a68` dreht den Gegner jeden Takt dorthin, auch während er geht (Seitwärtsgang über die Gangmischung).
+  - Ziel 10 (`FUN_8c064cd8`) setzt keinen Fokus.
+  - Ziel 17 (`FUN_8c065754`) zielt auf die Rakete +0x4c70; dorthin dreht der Port schon (`asb_enemy_face_point`, (967)).
+- **Vorher:** Der Fokus kannte nur „auf den Helden“. Beim Untersuchen lief der Gegner in Wegrichtung.
+- **Gebaut (`asb_api.c`):**
+  - `focus_pt_on` / `focus_pt`: Ziel 9 setzt den Punkt auf seinen Zielort und ersetzt den Heldenfokus (ein Feld +0x54 im ROM).
+  - Dieselben Ziele wie in (1707) löschen ihn, dazu Set_Focus (0x1f).
+  - `asb_enemy_focus_gait()` dreht zum Punkt, solange kein Heldenfokus gilt.
+  - `HH_FOCUS_POINT_OLD=1` = alt. Spur `HH_FOCUS_TRACE=1`.
+- **Gemessen:** S22_GS (12), `HH_FIRE_TEST=1 HH_INVULNERABLE=1`. Gegner 2 geht Ziel 9 zweimal an. Während er nach −z geht, blickt er auf die letzte Lage (+730, −1055 neben ihm). Regression 11/15/27 err=0.
+- **Nicht gebaut:** Die Bedingung +0x148 in `FUN_8c064b6a` (≠ 0: Ziel sofort beendet und +0x4b70/+0x148/+0x15c gelöscht) ist im Port nicht eigens abgebildet.

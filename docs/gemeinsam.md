@@ -410,3 +410,9 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 Das Level hat kein Sonnenlicht. Laut ROM bekommt dort jedes Objekt als Licht 0 die erste Sonne des **zuvor** geladenen Levels, weil die Tabelle beim Wechsel nicht geleert wird. Der Port zeichnet ohne Sonne.
 - **Ablauf:** In Flycast über den Aufzug nach E2 fahren, ein Bild von einem Raum mit Möbeln/Figuren machen, Standort notieren. Ich mache dasselbe Bild im Port.
 - **Entscheidet:** Wirken die Objekte im Original heller oder anders getönt als im Port? Dann übernehme ich die Sonne des Vorgängerlevels.
+
+## Bank (Ramirez): Tod beim Steuern einer Spinne, dann Continue (todo (1798c)) -- offen
+
+Laut ROM stellt Continue den Modus 29 (Spinne steuern) wieder her, das Bankskript setzt aber im Continue-Ereignis die Spinnen zurück (`API[543]`, Steuerplatz −1). Danach führt im ROM nichts mehr aus Modus 29 heraus. Der Port setzt stattdessen Modus 5 (todo (1787)).
+- **Ablauf:** In Flycast in der Bank eine betäubte Spinne benutzen und steuern, Jack von einer anderen Spinne töten lassen (nicht von der eigenen, die setzt vorher Modus 5), Continue wählen.
+- **Entscheidet:** Kann man Jack danach wieder bewegen und erscheint das Radar? Wenn ja, fehlt mir eine Stelle im ROM; wenn nein, hat das Original hier eine Sackgasse, und der Port behält seine Abweichung.

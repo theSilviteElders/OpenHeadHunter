@@ -80064,3 +80064,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** Titel neu 255/255, alt 160/255; S05_LAB Reset 85 → `API[607](1,0 …)` 255; Game Over (`HH_DIE_TEST=600`) 255. Regression 11/15/27 err=0.
 - `FUN_8c09fe1a` vor der Game-Over-Blende beendet die Stromplätze 0–2 (`FUN_8c02e45c` → `FUN_8c02b7b8`, wie `API[362]`) und ruft `FUN_8c02de78(0x11)`; im Port ersetzt `music_play()` die laufende Musik ohnehin.
 - **Nicht geprüft:** mit den Ohren gegen das Original.
+
+## (1798c) Tod im Modus 29 (Spinne steuern): was das ROM nach Continue tut -- gelesen, keine Codeänderung
+
+- Offener Punkt aus (1787).
+- **ROM:** Game Over `FUN_8c073190` merkt den Modus (`FUN_8c073980` → 0x8c238748); Continue stellt ihn ohne Bedingung wieder her (0x8c0736b6: `mov.l @0x8c238748` → `FUN_8c073870`), danach `FUN_8c0dcc50`. Dessen Schritte fassen die Spinnen nicht an (`FUN_8c0570b4`, `FUN_8c06f50c` gelesen; `FUN_8c0b136a` setzt nur die Radarblende 0x8c25bf54 = 1,0, das macht `hud_radar.c` schon). Continue sendet Ereignis 7 an alle Skripte; S41_46_BANK ruft darin `API[543]` (Befehl 663) → `FUN_8c0b6a40`: Steuerplatz `_DAT_8c25c1fc = −1`, Modus unverändert.
+- Aus Modus 29 führen im ROM nur der Tod der gesteuerten Spinne (`FUN_8c0b69a4`, `FUN_8c0b5288` bei Zustand 11) und die drei Treffer-/Landungsstellen in `FUN_8c0b5738` – alle nur bei Steuerplatz ≥ 0. `FUN_8c0b65d0` tut bei −1 nichts.
+- **Folge:** Stirbt Jack durch eine ANDERE Spinne, während er steuert, bliebe das Original nach Continue sehr wahrscheinlich in Modus 29 stehen. Stirbt er durch die eigene, ist der Modus schon 5 (`FUN_8c0b69a4` setzt ihn nach der Explosion `FUN_8c0b51f4`).
+- Der Port behält (1787) (29 → 5) als bewusste Abweichung. Prüfung im Original in `docs/gemeinsam.md` eingetragen.

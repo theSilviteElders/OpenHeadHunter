@@ -263,7 +263,7 @@ void hud_radar_alert_frame(void)
             else if (!(hero_run_factor() > 0.6f)) hud_gauge_hide(1, 0);
         }
         asb_dispatch_level_event(0x16, (uint32_t)old, (uint32_t)m);
-        fprintf(stderr, "[radar] global alert level %d -> %d: event 0x16\n", old, m);
+        fprintf(stderr, "[radar] global alert level %d -> %d: event 0x16 (render frame %u)\n", old, m, (unsigned)kmyGetFrameCount());
     }
 }
 

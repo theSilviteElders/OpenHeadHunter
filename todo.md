@@ -80072,3 +80072,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - Aus Modus 29 führen im ROM nur der Tod der gesteuerten Spinne (`FUN_8c0b69a4`, `FUN_8c0b5288` bei Zustand 11) und die drei Treffer-/Landungsstellen in `FUN_8c0b5738` – alle nur bei Steuerplatz ≥ 0. `FUN_8c0b65d0` tut bei −1 nichts.
 - **Folge:** Stirbt Jack durch eine ANDERE Spinne, während er steuert, bliebe das Original nach Continue sehr wahrscheinlich in Modus 29 stehen. Stirbt er durch die eigene, ist der Modus schon 5 (`FUN_8c0b69a4` setzt ihn nach der Explosion `FUN_8c0b51f4`).
 - Der Port behält (1787) (29 → 5) als bewusste Abweichung. Prüfung im Original in `docs/gemeinsam.md` eingetragen.
+
+## (1798d) Raum betreten unter Alarm: Wachen alarmiert, Nachschub sofort fällig (FUN_8c06ed68)
+
+- Offener Punkt aus (1719).
+- **ROM:** `FUN_8c06ed68` setzt nach dem Ein-/Ausblenden bei globalem Alarm > 1 (`_DAT_8c235594`) die Nachschubfrist des Raums (+0x470) auf die Spieluhr `_DAT_8c147b2c`, sie ist also sofort fällig statt nach +0x448 s. Jedes Mitglied bekommt `FUN_8c05ddcc(mitglied, 0x20000000)` („Alerted“ → FindHero). Das gilt auch für einen geräumten Raum, weil der Block hinter dem if/else steht.
+- **Port:** `asb_room_enter()` in `asb_api.c`. Die Stufe wird gelesen, bevor die Schleife alle Wachen abschaltet: `hud_radar_get_alert()` zählt die aktiven Gegner live und lieferte danach 0, im ROM ist es der gespeicherte Wert des letzten Bildes. `HH_ROOM_ALERT_OLD=1` = ohne.
+- **Testhilfe:** `HH_ROOM_ENTER_AT=<Bild>:<Raum>`. Die Radarzeile „global alert level“ nennt jetzt das Bild.
+- **Gemessen:** Sewers (Index 20, `HH_HERO_GOTO=600:-1322:-32:26900:3.14`, Alarm ab Bild 825), Raum 42 bei Bild 900: „room 42 under alert 3 -> 2 members alerted, respawn due now“. Der alte Stand hat die Zeile nicht. Danach verlaufen beide gleich, weil Gegner 3 den Alarm im nächsten Bild ohnehin aufnimmt. Regression 11/15/27 err=0.
+- **Noch offen:** `FUN_8c06f444`, das beim Ende des Alarms fremde Räume zurücksetzt.

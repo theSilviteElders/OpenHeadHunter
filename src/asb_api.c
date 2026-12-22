@@ -33477,9 +33477,19 @@ static int asb_room_respawn(AsbRoom *room, int member)
     return 1;
 }
 
+static void asb_room_enter(int room_id);
 void asb_room_respawn_tick(float dt)
 {
     g_room_clock += dt;
+    {   /* (1798d) HH_ROOM_ENTER_AT="<render frame>:<room>" -- test aid */
+        static int at = -2, room = -1;
+        if (at == -2) { const char *e = getenv("HH_ROOM_ENTER_AT"); at = -1; if (e) sscanf(e, "%d:%d", &at, &room); }
+        if (at >= 0 && (int)kmyGetFrameCount() >= at) {
+            at = -1;
+            fprintf(stderr, "[raum-test] betrete Raum %d bei Alarmstufe %d\n", room, hud_radar_get_alert());
+            asb_room_enter(room);
+        }
+    }
     AsbRoom *room = g_asb_current_room;
     if (!room || room->enemy_count <= 0) return;
     if (asb_cond_flag_get(0xbe, room->id)) return;
@@ -33525,6 +33535,10 @@ static void asb_room_enter(int room_id)
 {
     AsbRoom *target = asb_room_find(room_id);
     if (target == g_asb_current_room) return;
+    /* (1798d) _DAT_8c235594 is last frame's stored level; the port's
+     * hud_radar_get_alert() counts the active enemies live and would read
+     * 0 once the loop below has switched them all off. */
+    const int alert = hud_radar_get_alert();
 
     for (int i = 0; i < g_asb_room_count; i++)
         asb_room_set_enemies_active(&g_asb_rooms[i], 0);
@@ -33540,10 +33554,23 @@ static void asb_room_enter(int room_id)
     if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room_id)) {
         g_asb_current_room = NULL;       /* (1719) 0x8c06ed68's else branch */
         fprintf(stderr, "[asb] enter_room: room %d already cleared, no activation\n", room_id);
-        return;
+    } else {
+        asb_room_set_enemies_active(target, 1);
+        fprintf(stderr, "[asb] enter_room: room %d activated (%d enemies)\n", room_id, target->enemy_count);
     }
-    asb_room_set_enemies_active(target, 1);
-    fprintf(stderr, "[asb] enter_room: room %d activated (%d enemies)\n", room_id, target->enemy_count);
+    /* (1798d) FUN_8c06ed68, after the if/else -- so also for a cleared
+     * room: with the global alert > 1 the room's respawn deadline +0x470
+     * becomes the game clock _DAT_8c147b2c (already due, FUN_8c06f084
+     * replaces the first fallen member at once instead of after +0x448
+     * seconds) and every member gets FUN_8c05ddcc(member, 0x20000000),
+     * "Alerted" -> FindHero.  HH_ROOM_ALERT_OLD=1 = without. */
+    if (alert > 1 && !getenv("HH_ROOM_ALERT_OLD")) {
+        target->deadline = g_room_clock > 0.0 ? g_room_clock : 1e-6;
+        for (int i = 0; i < target->enemy_count; i++)
+            asb_enemy_post(target->enemy_slot[i] - ASB_ENEMY_HANDLE_BASE, 0x20000000u);
+        fprintf(stderr, "[asb] enter_room: room %d under alert %d -> %d members alerted, respawn due now\n",
+                room_id, alert, target->enemy_count);
+    }
 }
 
 static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room_id, aux_int, aux_float) */

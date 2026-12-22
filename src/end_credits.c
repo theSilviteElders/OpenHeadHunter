@@ -187,8 +187,16 @@ static void tick(int start)
                     for (int i = 0; i < 16; i++) if (!asb_numbered_flag_query(0xd + i)) c.award = 0;
                 }
                 const GameStats *t = game_stats_totals();
-                fprintf(stderr, "[end] statistics: %u s, %u enemies, %u rats, bike %u/%u, award %d\n",
-                        t->seconds, t->enemies, t->rats, t->speed_sum, t->speed_n, c.award);
+                fprintf(stderr, "[end] statistics: %u s, %u enemies, %u rats, bike %u/%u, award %d (render frame %u)\n",
+                        t->seconds, t->enemies, t->rats, t->speed_sum, t->speed_n, c.award, (unsigned)kmyGetFrameCount());
+                if (c.award) {                                   /* row 125 against the 640-unit raster */
+                    const char *r = locale_table_row("STRING_COLLECTION", 125);
+                    char up[128]; size_t k = 0;
+                    for (const unsigned char *p = (const unsigned char *)(r ? r : ""); *p && k + 1 < sizeof up; p++)
+                        up[k++] = (char)((*p >= 0xe0 && *p <= 0xfe && *p != 0xf7) ? *p - 0x20 : toupper(*p));
+                    up[k] = 0;
+                    fprintf(stderr, "[end] award line: %.0f of 640 units wide\n", ui_text_measure("Font_Options_small", up));
+                }
             }
         }
         return;

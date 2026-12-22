@@ -1342,7 +1342,16 @@ static void pause_menu_draw(void)
             if ((i == 52 || i == 53) && g_data_sub != PM_DATA_DATABASE) continue;
             /* (1342) map_zoom_x / map_zoom_a (_DAT_8c24466c/670): only
              * FUN_8c086326, the objective page, draws them. */
-            if ((i == 89 || i == 90) && g_data_sub != PM_DATA_OBJECTIVE && !pm_objpage_old()) continue;
+            /* (1811) ... and FUN_8c11c090, the open document of the
+             * Database page (not on a heading, which closes at once). */
+            if ((i == 89 || i == 90) && g_data_sub != PM_DATA_OBJECTIVE && !pm_objpage_old()) {
+                int docopen = !pm_db_old() && g_data_sub == PM_DATA_DATABASE && document_screen_dirty();
+                if (docopen) {
+                    int id = document_row_id(document_cursor_row());
+                    docopen = id >= 0 && !(document_flags(id) & DOCDB_SEPARATOR);
+                }
+                if (!docopen) continue;
+            }
             if ((i == 37 || i == 38) && !save) continue;
             if (i == 39 || i >= 95) {
                 int row = i == 39 ? 0 : i - 94;

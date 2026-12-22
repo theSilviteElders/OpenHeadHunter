@@ -80302,7 +80302,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Zwei Bilder angesehen: Liste links, Text im Kasten rechts, HOCH/RUNTER darunter.
   - Regression 11/15/27 err=0.
 - **Offen:**
-  - Die zwei Widgets aus `FUN_8c0837ac(0x8c24466c/670)` vor den Hinweisen sind nicht gezeichnet.
+  - ~~Die zwei Widgets aus `FUN_8c0837ac(0x8c24466c/670)` vor den Hinweisen sind nicht gezeichnet.~~ **Nachtrag:** Das sind `map_zoom_x`/`map_zoom_a` (Widgets 89/90, Tastensymbole X und A). Sie werden jetzt auch bei offenem Dokument gezeichnet (nicht auf einer Überschrift). Im Bild stehen sie vor HOCH/RUNTER.
   - Die Wortsprungliste `0x8c30ea08` (X über Verweise, `DAT_8c152648`) ist vereinfacht: X blättert nur eine Seite zurück.
   - Im ROM blättert A in Textstücken (`DAT_8c152640`, `FUN_8c0e8854`), der Port nach Seiten.
   - B schließt wie bisher zusätzlich das ganze Menü (`pm_b_keys`).

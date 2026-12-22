@@ -33490,9 +33490,9 @@ static int asb_room_respawn(AsbRoom *room, int member)
     room->enemy_dormant[member] = 1;                 /* back in play (enemy+0x4c5c = 0) */
     if (!reserve) hud_radar_blip_add_object(e->object, handle);   /* the reserve still has API[417]'s */
     room->respawns++;
-    fprintf(stderr, "[asb] room %d respawns enemy %d at spawn point %d (%.0f, %.0f, %.0f), "
+    fprintf(stderr, "[asb] room %d respawns enemy %d at spawn point %d (%.0f, %.0f, %.0f), placed at y %.0f, "
                     "budget left %d (FUN_8c06e9b0)\n", room->id, idx, best,
-            t->point[0], t->point[1], t->point[2], room->budget - 1);
+            t->point[0], t->point[1], t->point[2], o->pos[1], room->budget - 1);
     return 1;
 }
 

@@ -80197,4 +80197,5 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Teleport an den Kartenrand (`HH_HERO_GOTO=700:45000:118:49567:0`) → „rescue (no ground under a wheel)“ auf den Straßenpunkt (29966, −281, 46108), danach fährt das Rad normal weiter. Ebenso bei x 52000.
   - Bei x 90000 greift die Rettung nicht, weil kein Straßenpunkt näher als 1e9 im Abstandsquadrat liegt. Das ROM rechnet hier mit einem unbelegten Stapelplatz weiter, der Port tut nichts.
   - `HH_BIKE_TEST=1/2/4`, je 140 s mit vielen Wandtreffern: 0 Rettungen. Regression 11/15/27 err=0.
-- **Nicht gebaut:** die Zähler `DAT_8c15201c`/`152028` (Wechsel von `0x8c152014`/…, 3-Takt-Halten, > 59). Nicht von Hand gefahren.
+- **Nachtrag, auch gebaut:** `0x8c152014` (vorn) / `0x8c152020` (hinten) ist der Kontakt nach der Spaltprüfung „Spalt ≥ Toleranz“ (0x8c0f73d4/0x8c0f73d6, vorn 0,01, hinten 0,1). `DAT_8c15201c`/`152028` zählen dessen Wechsel, jeder höchstens 3 Takte nach dem letzten (`DAT_8c152018`/`152024`); > 59 → Rettung. Auch diese Zähler nullt ein Tempo > 4. Im Port in der Federung (`susp`) je Rad. Gemessen: 120 s Stand, 120 s Stand mit `HH_BIKE_HOLD=1`, `HH_BIKE_TEST=1/2/4` je 140 s: 0 Rettungen; Kartenrand weiter 1 Rettung. Regression 11/15/27 err=0.
+- **Nicht von Hand gefahren.**

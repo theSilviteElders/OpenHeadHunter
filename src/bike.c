@@ -308,6 +308,7 @@ static int   g_air, g_wh_init;
  * itself.  Two more counters (DAT_8c15201c/152028, > 59 toggles of
  * 0x8c152014/..) are not read through and not built.
  * HH_BIKE_RESCUE_OLD=1 = none, HH_BIKE_RESCUE_AT=<tick> forces one. */
+static int g_rs_cnt[2], g_rs_hold[2], g_rs_state[2];   /* (1805) DAT_8c15201c/018/014, 152028/024/020 */
 static int bike_rescue_old(void)
 {
     static int o = -1;
@@ -410,6 +411,13 @@ static void bike_vertical(GameObject *player, float dt)
             int touch = g > -1000000.0f && !(ny > g + k->tol);
             if (susp && g > -1000000.0f) {                            /* (1379) */
                 float gap = g - ny;
+                {   /* (1805) 0x8c0f73d6 (front) / rear: flips of "gap >= tol",
+                     * each within 3 ticks of the last, counted; > 59 -> rescue */
+                    int c = gap >= k->tol;
+                    if (g_rs_hold[w]) g_rs_hold[w]--;
+                    if (c != g_rs_state[w]) { g_rs_hold[w] = 3; g_rs_state[w] = c; g_rs_cnt[w]++; }
+                    else if (!g_rs_hold[w]) g_rs_cnt[w] = 0;
+                }
                 float lock = g_drv.lock > 0.0f ? g_drv.lock : 1.0f;
                 /* (1390) S[0x154] = |satz+0x24 / lock| (0x8c0f3e60..0x8c0f3e72), the
                  * STEER, then += (|satz+0x2c / lock| - S154) * satz+0xc4 (0x8c0f6780).
@@ -455,11 +463,13 @@ static void bike_vertical(GameObject *player, float dt)
                 if (g_wh[w].air == air_was[w]) { if (!win[w]) cnt[w] = 0; }
                 else { win[w] = 20; cnt[w]++; }
             }
-            if (g_drv.v > 4.0f) cnt[0] = cnt[1] = 0;                   /* 0x8c0f62c8 */
+            if (g_drv.v > 4.0f) cnt[0] = cnt[1] = g_rs_cnt[0] = g_rs_cnt[1] = 0;   /* 0x8c0f62c8 */
             const char *why = no_ground ? "no ground under a wheel" : cnt[0] > 9 ? "front wheel jitter"
-                            : cnt[1] > 9 ? "rear wheel jitter" : (tick == force ? "forced (HH_BIKE_RESCUE_AT)" : NULL);
+                            : cnt[1] > 9 ? "rear wheel jitter" : g_rs_cnt[0] > 59 ? "front contact flicker"
+                            : g_rs_cnt[1] > 59 ? "rear contact flicker" : (tick == force ? "forced (HH_BIKE_RESCUE_AT)" : NULL);
             if (why) {
                 cnt[0] = cnt[1] = win[0] = win[1] = 0;
+                g_rs_cnt[0] = g_rs_cnt[1] = g_rs_hold[0] = g_rs_hold[1] = 0;
                 bike_rescue(player, why);
                 break;
             }

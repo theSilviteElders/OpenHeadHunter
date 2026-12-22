@@ -79260,7 +79260,7 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Spas-Wachen (Level 28, Gegner 2): stimmen.** 10 Kugeln zu je 5 aus `Wp_Spas_P`, 40 Takte Abstand, nach 12 Schuss `FODDER_SPAS_RELOAD` (81 Bilder) mit `InsertClip` ×2 und `ShotgunReload`, danach weiter. Bei 101 Abstand schlägt er stattdessen mit dem Kolben (Schadenswert 10). Keine Änderung nötig.
 - **Offen:**
   - ~~Das Punktlicht `JackFireLight` an der Waffe während der 26 Ladetakte (FUN_8c0fa92c) fehlt.~~ Gebaut in (1751) (`muzzle_light(..., GW_CANNON_CHARGE_TICKS, 1, 3)` in `asb_api.c`).
-  - `GREY_STUMBLE_BACK` während des Ladens ist nicht eigens geprüft.
+  - ~~`GREY_STUMBLE_BACK` während des Ladens ist nicht eigens geprüft.~~ **Geklärt (ROM gelesen, ohne Lauf):** Der Clip ist .AAD-Nummer 7 und kommt nur über Bossziel 26 `Greywolf_Falldown` (`FUN_8c01d770`, gebaut in (1568)). Er wird mit `FUN_8c0e15b0(ki, 0, 7, 0, 0, 0, 0, …)` angelegt, also +0x48 = +0x58 = 0. Damit setzt `FUN_8c0fb460` weder +0x138 noch +0x124, und `FUN_8c0fb6f0` ruft am Clipende `FUN_8c0fdcfc` (das Löschen von +0xd0/+0xd4) nicht. Das Laden läuft im ROM durch den Sturz weiter. Der Port löscht `gw_charge` nur bei Tod bzw. ungültigem Ziel, also gleich; keine Änderung.
 
 ## (1723) Vertex-Morph lief doppelt so schnell; Deckkraftspur ALLI der Clips gebaut
 

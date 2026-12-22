@@ -34,6 +34,9 @@
 #define DOCDB_UNLOCKED  0x2
 #define DOCDB_VISIBLE   0x4
 #define DOCDB_CURSOR    0x8
+/* (1812) bit 8 is the NEW mark: set on unlock (FUN_8c11b82c), cleared once
+ * the document is read (FUN_8c11c090), drawn orange by FUN_8c11bba8. */
+#define DOCDB_NEW       DOCDB_CURSOR
 
 /* Back to the ROM image's static flags, every unlock cleared. */
 void document_db_reset(void);

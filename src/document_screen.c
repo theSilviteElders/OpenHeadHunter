@@ -57,6 +57,28 @@ int document_screen_row_y(int versatz)
     return (versatz + DS_ROW_UP) * DS_ROW_H + DS_LIST_DY;
 }
 
+/* (1812) FUN_8c11bba8's colours and font (FUN_8c119900 passes font_small,
+ * 0xffa0c8e0 for headings and 0xffd2d2d2 for documents).  A NEW document
+ * (flag 8) is orange -- 0xffff8000 from the cursor down, 0xffff6e00 above
+ * it -- and the cursor row is white unless it is new.  HH_DOCLIST_OLD=1 =
+ * font_menu, cursor orange, the rest white. */
+static int ds_list_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_DOCLIST_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+
+static unsigned ds_list_argb(int id, int versatz)
+{
+    int f = document_flags(id);
+    if (ds_list_old()) return versatz == 0 ? DS_CURSOR_ARGB : 0xffffffffu;
+    unsigned c = (f & DOCDB_SEPARATOR) ? 0xffa0c8e0u : 0xffd2d2d2u;
+    if (f & DOCDB_NEW) c = versatz >= 0 ? 0xffff8000u : 0xffff6e00u;
+    else if (versatz == 0) c = 0xffffffffu;
+    return c;
+}
+
 static float ds_measure(const char *s, void *ud)
 {
     (void)ud;
@@ -235,15 +257,16 @@ int document_screen_draw_list(float base_x, float base_y)
         if (id < 0) continue;
         cap = document_caption(id);
         if (!cap) continue;
-        w = ds_measure(cap, NULL);
+        const char *font = ds_list_old() ? "font_menu" : "font_small";
+        w = ui_text_measure(font, cap);
         /* Von Hand zentriert in 0xa2 -- das ROM benutzt hier den
          * LINKSBUENDIGEN Zeichner und rechnet die Mitte selbst aus. */
         x = (float)(int)((DS_LIST_BOX - (int)w) / 2) + base_x + DS_LIST_DX;
         y = (float)((row + DS_ROW_UP) * DS_ROW_H + DS_LIST_DY) + base_y;
-        argb = (id == g_sel) ? DS_CURSOR_ARGB : 0xffffffffu;
+        argb = ds_list_argb(id, row);
         kmyGetDisplayRegionSize(&vw, &vh);
         pause_menu_place_text(vw, vh, x, y, 0, 0.0f, &px, &py, &sc);
-        ui_text_draw_scaled("font_menu", px, py, sc, argb, cap);
+        ui_text_draw_scaled(font, px, py, sc, argb, cap);
         drawn++;
     }
     return drawn;

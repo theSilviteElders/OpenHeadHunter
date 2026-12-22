@@ -80307,3 +80307,18 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Im ROM blättert A in Textstücken (`DAT_8c152640`, `FUN_8c0e8854`), der Port nach Seiten.
   - **B (Nachtrag, roh gelesen):** 0x8c0889ce..0x8c088a0e schließt im DATA-Reiter das Menü und springt nach 0x8c08a0f2, also an `FUN_8c11a362` vorbei. Das Dokument bleibt offen und erscheint beim nächsten Öffnen wieder. Der Port gibt B deshalb nicht an den Listentakt; nur die Sonde `b` erreicht diesen Zweig noch.
   - Die deutschen Dokumentdateien sind in den Spieldaten selbst englisch (FILE_INTRODUCTION.TXT); das ist kein Port-Fehler.
+
+## (1812) Farben und Schrift der Dokumentliste wie FUN_8c11bba8
+
+- **Vorher:** Die Liste stand in `font_menu`. Die Auswahl war orange (0xffff6e00), alle anderen Zeilen weiß. Ungelesene Dokumente waren nicht zu erkennen.
+- **ROM (`FUN_8c11bba8`, Argumente aus `FUN_8c119900`):**
+  - Schrift `font_small`.
+  - Grundfarbe: Überschrift (Bit 1) 0xffa0c8e0, Dokument 0xffd2d2d2.
+  - Bit 8 (neu, beim Freischalten gesetzt, beim Lesen gelöscht) färbt orange: ab der Auswahl abwärts 0xffff8000, darüber 0xffff6e00.
+  - Die Auswahl ist weiß (0xffffffff), außer sie ist neu.
+- **Gebaut:** `ds_list_argb()` in `document_screen.c`. Der Alias `DOCDB_NEW` sagt, was Bit 8 ist; der alte Name `DOCDB_CURSOR` bleibt. `HH_DOCLIST_OLD=1` = alt.
+- **Gemessen:**
+  - Stand aus (1809) geladen: Auswahl weiß, Rest grau. Das ROM setzt beim Laden nur Bit 2 (`FUN_8c11b972`), deshalb ist dort nichts orange.
+  - Bank mit `HH_DOCSCREEN=1` (alles frisch freigeschaltet): alle Zeilen orange, auch die Überschrift „Kampfausrüstung“, deren Bit 8 aus den Einträgen darunter folgt.
+  - Regression 11/15/27 err=0.
+- **Offen:** Die Zeilenkachel `_DAT_8c30e9fc[4]`/`[5]` (`FUN_8c0c3c04`), die das ROM im Pausenmenü unter Überschriften zeichnet (im VR-Menü unter jeder Zeile), ist nicht gezeichnet.

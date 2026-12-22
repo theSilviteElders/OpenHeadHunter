@@ -80155,3 +80155,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 
 - 24 Skripte mit Räumen (API[566]) liegen auf Disc 2, unter anderem alle SXX_LAB_* und SXX_SHIP_*. SXX_SHIP_CARGO (`h2.cfg`, Index 72): 5 Räume (69–73, Nachschub 0/3/4/4/0), Raum 69 beim Start aktiv mit 1 Gegner, die anderen 10 ausgeblendet (`HH_ENEMY_SKIP_TRACE`). `HH_ROOM_ENTER_AT=900:70`: Raum 70 mit 3 Mitgliedern aktiv, unter Alarm 3 alarmiert (1798d); der Auslöser holt danach Raum 69 zurück, weil Jack dort steht. SXX_SHIP_MAIN_F1 (75): 1 Raum, 1 Gegner sichtbar.
 - Damit ist „Disc 2 nicht geprüft“ aus (1719) erledigt. Der Checkpoint ist in (1800)/(1800b) geprüft.
+
+## (1803) Befund: Raumwahl bei geteilten Zellen – ROM nimmt den ersten Raum der Liste, der Port behält den aktuellen; nicht gebaut
+
+- **ROM** (`FUN_8c06f084`, Kopf nach dem Alarmteil): nur wenn die Zelle des Helden wechselt (`DAT_8c14d794 != DAT_8c14b414`), dann von vorn durch alle Räume: Kandidat ist ein Raum mit +0x47c ≠ 0, nicht geräumt (0xbe), scharf (0xbf), und ein Auslöser mit Gitter `DAT_8c14d790` und Zelle `DAT_8c14d794`. Der erste Treffer gewinnt. Ist er nicht der aktuelle Raum, folgt `FUN_8c06ed68`.
+- +0x47c setzt `FUN_8c06e728` (API[563]) auf 1, verändern könnte es nur API[571] (`FUN_8c06ef70`), und das ruft kein Skript auf. Der Port braucht das Feld also nicht.
+- **Port** (`asb_room_check_triggers`): jedes Bild; passt der aktuelle Raum, bleibt er („incumbent wins“, eine Schutzregel ohne ROM-Beleg). Erst dann der erste passende Kandidat.
+- **Wann es abweicht:** Wenn zwei Räume eine Zelle teilen und der aktuelle Raum der spätere in der Liste ist, wechselt das ROM beim nächsten Zellenwechsel zurück auf den früheren, solange der nicht geräumt ist. Der Port bleibt. Sewers: Alle drei Auslöser von Raum 42 liegen in Zelle 1 wie die von Raum 41 (Selbsttest), Raum 42 wird also im ROM erst wählbar, wenn Raum 41 geräumt ist. Das gilt im Port genauso, solange 41 der aktuelle Raum ist.
+- **Nicht gebaut,** weil der Port die Zelle je Auslösergitter bestimmt (`asb_trigger_grid_classify`) und nicht wie das ROM eine Heldenzelle (Gitter + Zelle) führt. Dafür müsste erst der Schreiber von `DAT_8c14d790`/`d794` gelesen werden.

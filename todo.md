@@ -77220,6 +77220,8 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 
 ## (1609) Befund: Vordermann-Zieltempo vollständig gelesen; Reisetempo +0x3c ist im ROM an Straße/Kategorie gebunden (Port: lebenslang fest), nicht gebaut
 
+- **Vermerk 2026-12-22:** gebaut in (1610) (Reisetempo je Straße und Kategorie) und (1611) (Anrollsperre, Notbremse).
+
 - **Zieltempo Platz 0x90** (0x8c03d5e2..0x8c03d6d8), erst nach der Hindernissuche (Plätze 0x98 Abstand, 0x80 erlaubtes Tempo):
   - +0x118 > 0 → Ziel 0 (Halten, auf cd1 tot, (1598)).
   - car+0x0c ≠ 0 (Warnblinker, (1608)) → **Ziel 0**.

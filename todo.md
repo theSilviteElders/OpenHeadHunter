@@ -80033,3 +80033,4 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Direktstart `SXX_SHIP_MAIN_F1` + Speichern: Kopf Disc 2 (vorher 1). Gegenproben: `S05_LAB` Disc 1, `5060HZ` (beide Discs) Disc 1.
   - Regression 11/15/27 err=0.
 - **Offen:** Ein Stand, der beim Lesen mittendrin scheitert, hat Flaggen und Inventar schon teilweise überschrieben, bevor der Fehler auffällt. Das ROM liest erst alles, dann übernimmt es. Im Titelmenü setzt NEW GAME ohnehin alles zurück; nicht nachgeprüft.
+- **Nachtrag zu (1795), Auswahlrad im Bild:** Angela in SHIP_MAIN_F1 (75, `HH_CONDFLAG=96:68`, `HH_QUICK_TEST=400:u`): Das Rad zeigt genau einen Eintrag, „STIMULATOR MKII“ (Gegenstand 12), aus ihrer eigenen Bank; die Leiste unten rechts zeigt „ANGELA STERN“ mit derselben Waffe. Gegenstand 90 erscheint nicht, er ist keine Waffe. Mit dem Original nicht verglichen.

@@ -80324,3 +80324,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Bank mit `HH_DOCSCREEN=1` (alles frisch freigeschaltet): alle Zeilen orange, auch die Überschrift „Kampfausrüstung“, deren Bit 8 aus den Einträgen darunter folgt.
   - Regression 11/15/27 err=0.
 - **Offen:** Die Zeilenkachel `_DAT_8c30e9fc[4]`/`[5]` (`FUN_8c0c3c04`), die das ROM im Pausenmenü unter Überschriften zeichnet (im VR-Menü unter jeder Zeile), ist nicht gezeichnet.
+
+## (1813) VR-Pause sichert die Lebensenergie wie FUN_8c09308a / FUN_8c09317c (offener Punkt aus (1806))
+
+- **ROM:** `FUN_8c09308a` sichert beim Öffnen `_DAT_8c2e1ab0` nach `_DAT_8c247668`; WEITER (`FUN_8c09317c` Zeile 0) schreibt den Wert zurück. `0x8c2e1ab0` ist die Lebensenergie des Helden (`player_hp.h`, `licence_test.c`: Startwert 100). Was „dort liegt“, ist damit bestimmt.
+- **Gebaut:** `licence_test_pause()` merkt sich `player_hp_get()`, WEITER ruft `player_hp_set()` damit. `HH_VR_PAUSE_HP_OLD=1` = alt.
+- **Gemessen:** LICENCE_A02 (Index 34), `HH_PM_START_AT=900 HH_LICENCE_TEST="1000:a"`: „HP 100.0 gesichert“ → „WEITER (HP 100.0)“. Regression 11/15/27 err=0.
+- **Nicht gemessen:** ein Fall, in dem sich die Lebensenergie während der Pause ändert. Im Port tickt die Welt in der Pause nicht; der Rückschrieb hat dort also nur eine Wirkung, wenn künftig etwas in der Pause Schaden macht.

@@ -90,6 +90,17 @@ static void open_list(int row0, int row1)
  * list at y 0xdc, 640 wide, 3 rows of Font_options_small: 158 WEITER,
  * 157 ERNEUT VERSUCHEN, 141 VERLASSEN; FUN_8c093d40(1) = mode 0x1a.
  * HH_VR_PAUSE_OLD=1 = Start does nothing (as before). */
+/* (1813) FUN_8c09308a 0x8c0930..: _DAT_8c247668 = _DAT_8c2e1ab0 (the
+ * hero's health) on opening; FUN_8c09317c row 0 writes it back.
+ * HH_VR_PAUSE_HP_OLD=1 = not saved. */
+static float s_pause_hp = -1.0f;
+static int vr_pause_hp_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_VR_PAUSE_HP_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+
 int licence_test_pause(void)
 {
     if (getenv("HH_VR_PAUSE_OLD")) return 0;
@@ -99,7 +110,8 @@ int licence_test_pause(void)
     g.rows[0] = 158; g.rows[1] = 157; g.rows[2] = 141; g.nrows = 3;
     g.cursor = 0; g.list_up = 1; g.msg_delay = 0; g.panel = 0;
     list_widget_reset();
-    fprintf(stderr, "[licence] VR pause (FUN_8c09308a): licence %d\n", g.licence);
+    s_pause_hp = vr_pause_hp_old() ? -1.0f : player_hp_get();
+    fprintf(stderr, "[licence] VR pause (FUN_8c09308a): licence %d, HP %.1f gesichert\n", g.licence, s_pause_hp);
     return 1;
 }
 
@@ -190,7 +202,8 @@ static int commit(int row)
          * the port's rebuild, like Retry below; 2 = fade + "VRMenu". */
         if (row == 0) {
             result_mode(0);
-            fprintf(stderr, "[licence] VR pause: WEITER\n");
+            if (s_pause_hp >= 0.0f) player_hp_set(s_pause_hp);   /* (1813) */
+            fprintf(stderr, "[licence] VR pause: WEITER (HP %.1f)\n", player_hp_get());
             return LICENCE_TEST_BUSY;
         }
         if (row == 1) {

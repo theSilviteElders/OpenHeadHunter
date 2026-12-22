@@ -217,6 +217,14 @@ void menu_options_selftest(void)
             { "SUBTITLE",  "on",       "off"    },
             { "RADAR",     "rotating", "static" },
         };
+        /* (1804) The same four rows in the German STRING_COLLECTION (the
+         * test configs run German); a shifted row still fails both. */
+        static const char *k_want_de[MO_ROWS][3] = {
+            { "AUDIO",      "stereo",    "mono"     },
+            { "VIBRATION",  "an",        "aus"      },
+            { "UNTERTITEL", "an",        "aus"      },
+            { "RADAR",      "rotierend", "statisch" },
+        };
         int hit = 0, have = 0;
         for (r = 0; r < MO_ROWS; r++) {
             const char *t[3];
@@ -227,7 +235,7 @@ void menu_options_selftest(void)
             for (k = 0; k < 3; k++) {
                 if (!t[k][0]) continue;
                 have++;
-                if (!strcmp(t[k], k_want[r][k])) hit++;
+                if (!strcmp(t[k], k_want[r][k]) || !strcmp(t[k], k_want_de[r][k])) hit++;
                 else fprintf(stderr, "[opt-test] Zeile %d Teil %d: '%s' statt "
                              "'%s'\n", r, k, t[k], k_want[r][k]);
             }

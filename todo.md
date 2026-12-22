@@ -78755,7 +78755,7 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - A öffnet „Use / Cancel“, runter → Zeile 1, A schließt ohne Benutzen.
   - Bilder `.claude/work/licht/item_sheet.png`.
   - Regression 11/15/27: err=0.
-- **Offen:** die Gleitanimation beim Wechsel (`0x8c14da68 = −60`, `0x8c14da70 = 10`) und Menüklang 1 bei jedem Schritt -- im Port nicht gefunden, obwohl ein späterer Eintrag „gebaut (835)“ sagt.
+- **Offen:** die Gleitanimation beim Wechsel (`0x8c14da68 = −60`, `0x8c14da70 = 10`) und Menüklang 1 bei jedem Schritt -- im Port nicht gefunden, obwohl ein späterer Eintrag „gebaut (835)“ sagt. → Gleitanimation gebaut in (1689) (`pm_ring_slide_start`).
 - **Werkzeug-Hinweis:** `HH_SHOT_SERIES` nimmt nur EINEN Eintrag `start:n:prefix`; mit Kommaliste entsteht kein Bild.
 
 ## (1688) Pausenmenü: Klickklänge wie im ROM (FUN_8c0d6a64, Gruppe 0x26)
@@ -78796,7 +78796,7 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - ITEM: Schritt 1, A 2, Zeile 1, Cancel 3; gehalten am Listenende nur ein Klang.
   - Menüklänge starten auf Ebene 4 und werden von der Menüpause nicht angehalten.
   - Selbsttest 0 Abweichungen. Regression 11/15/27: err=0.
-- **Offen:** Die ITEM-Gleitanimation beim Schritt (`da70 = ±10`, `da68`) fehlt weiter.
+- **Offen:** Die ITEM-Gleitanimation beim Schritt (`da70 = ±10`, `da68`) fehlt weiter. → Gebaut in (1689) (`g_ring_slide`/`g_ring_step` in `pause_menu.c`).
 
 ## (1689) ITEM-Seite: Ringspalte rollt beim Blättern (DAT_8c14da68/da70)
 
@@ -78899,7 +78899,7 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Nachladen:** Beim Direktstart fehlte der Munitionsposten 79. `FUN_8c102ef8` lehnt bei Magazin == Vorrat ab, also auch bei 0 == 0. Der Direktstart erhält jetzt die Ausrüstung aus NEWGAME.ASB. Level 29: vorher 10 Schuss und dann 540-mal Leerklick, jetzt wird nachgeladen und weitergeschossen. `HH_START_KIT=0` = alt.
 - **Untertitel im Hauptmenü:** Wird der Film 01_06 abgebrochen, lief seine Textspur weiter. `fmv_player_stop()` beendet sie jetzt; im ROM zeichnen nur Film, Zwischensequenz und Funk (`FUN_8c0e4006`). Im Log belegt, der sichtbare Text im Menü wurde kopflos nicht nachgestellt. `HH_FMV_SUB_KEEP=1` = alt.
 - Regression 11/15/27: err=0.
-- **Offen:** In `asb_enemy_patrol_tick` läuft der 2-s-Zähler „kommt nicht voran" während des Halts von 90 Takten mit und kürzt ihn; das ROM (`FUN_8c0635e0`) hält ihn ganz ein.
+- **Offen:** ~~In `asb_enemy_patrol_tick` läuft der 2-s-Zähler „kommt nicht voran" während des Halts von 90 Takten mit und kürzt ihn; das ROM (`FUN_8c0635e0`) hält ihn ganz ein.~~ Erledigt in (1700).
 
 ## (1696) Auf den Steg klettern (S37_39_MALL_SEWER, Nutzermeldung): unsichtbare Kletterkisten, eigene Zelle ohne Grenzprüfung; schwerer Treffer bricht das Klettern ab
 
@@ -80218,7 +80218,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut (`licence_test.c`, `licence_test_pause()`, Aufruf aus `pm_start_button`):** dasselbe Ergebnismenü mit drei Zeilen. ERNEUT VERSUCHEN nimmt den Neuaufbau des Levels wie Retry (677), VERLASSEN den EXIT-Weg. `HH_VR_PAUSE_OLD=1` = alt.
 - **Gemessen** (LICENCE_A02, Index 34, `HH_PM_START_AT=900`, `HH_LICENCE_TEST`): WEITER → zurück im Test; ↓ + A → Neustart (Test 9 beginnt zweimal); 3 × ↓ + A → Cursor bleibt bei 2, „request_level_change: 'VRMenu'“. Regression 11/15/27 err=0.
 - **B (Nachtrag):** `FUN_8c11dca0` ruft beim Abbrechen den Rückruf mit der LETZTEN Zeile auf, mit Klang 3; freigegeben vom Konstruktor `FUN_8c11d350` ([0xd] = 1). Alle drei Listen teilen das Widget, also B = VERLASSEN. Gebaut und gemessen (`HH_LICENCE_TEST="700:b"` → EXIT → VRMenu).
-- **Offen:** Das Bild habe ich nicht angesehen. Das Zurückschreiben von `_DAT_8c2e1ab0` aus `0x8c247668` bei WEITER (Wert beim Öffnen gesichert) ist nicht gebaut; was dort liegt, ist nicht bestimmt.
+- **Offen:** Das Bild habe ich nicht angesehen. ~~Das Zurückschreiben von `_DAT_8c2e1ab0` aus `0x8c247668` bei WEITER (Wert beim Öffnen gesichert) ist nicht gebaut; was dort liegt, ist nicht bestimmt.~~ Gebaut in (1813): Es ist die Lebensenergie.
 - **Rest der Suche:** `FUN_8c0b5288` (Spinnen-Rückruf) baut der Port als `asb_spider_killed`; `FUN_8c0ee814` (Titelklänge) steckt in `title_screen.c`; `FUN_8c0df55c` ist eine Hülle; `FUN_8c0db030` gehört zur unbenutzten Spline-Instanz.
 - **Suche über die Spielmodus-Setzer `FUN_8c073870` (43 Aufrufer, 4 ohne Port-Verweis):** `FUN_8c0b5288` = Spinnen-Rückruf (gebaut als `asb_spider_killed`). `FUN_8c1175a0` ist der Rückruf der SPEICHERKARTE: Ereignis 2 = Karte gezogen; ist es die Spielstandkarte (`_DAT_8c2f1464`), gilt Modus 0xd, bis `FUN_8c116da0` sie wieder findet (Datei `H_HUNTER_SYS`, `FUN_8c116e18`) und den geparkten Modus mit `FUN_8c073904` zurücksetzt. Am PC gibt es keine ziehbare Karte, deshalb nicht gebaut (siehe `game_mode.h`, Modus 13). `FUN_8c0d1dbc` (ein Takt in Modus 0x1b, Literalstelle 0x8c04f4d6) und `FUN_8c1128e0` (Modal 0x13, unbenutzt) sind nicht weiter gelesen.
 

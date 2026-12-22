@@ -80330,4 +80330,4 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **ROM:** `FUN_8c09308a` sichert beim Öffnen `_DAT_8c2e1ab0` nach `_DAT_8c247668`; WEITER (`FUN_8c09317c` Zeile 0) schreibt den Wert zurück. `0x8c2e1ab0` ist die Lebensenergie des Helden (`player_hp.h`, `licence_test.c`: Startwert 100). Was „dort liegt“, ist damit bestimmt.
 - **Gebaut:** `licence_test_pause()` merkt sich `player_hp_get()`, WEITER ruft `player_hp_set()` damit. `HH_VR_PAUSE_HP_OLD=1` = alt.
 - **Gemessen:** LICENCE_A02 (Index 34), `HH_PM_START_AT=900 HH_LICENCE_TEST="1000:a"`: „HP 100.0 gesichert“ → „WEITER (HP 100.0)“. Regression 11/15/27 err=0.
-- **Nicht gemessen:** ein Fall, in dem sich die Lebensenergie während der Pause ändert. Im Port tickt die Welt in der Pause nicht; der Rückschrieb hat dort also nur eine Wirkung, wenn künftig etwas in der Pause Schaden macht.
+- **Nicht gemessen:** ein Fall, in dem sich die Lebensenergie während der Pause ändert. Ob in Modus 0x1a etwas Schaden machen kann (im ROM wie im Port), ist nicht geprüft. Der Rückschrieb ist ROM-treu gebaut, ohne dass ein Fall bekannt ist, in dem er wirkt.

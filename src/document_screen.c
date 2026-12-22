@@ -249,6 +249,8 @@ int document_screen_draw_list(float base_x, float base_y)
     return drawn;
 }
 
+int document_screen_draw_text(void);
+
 int document_screen_draw(void)
 {
     const TxtDocument *d;
@@ -259,6 +261,20 @@ int document_screen_draw(void)
 
     drawn = document_screen_draw_list(0.0f, 0.0f);
     if (g_sel < 0 || lh <= 0.0f) return drawn;
+    (void)per; (void)i; (void)p; (void)skip; (void)x0; (void)d;
+    return drawn + document_screen_draw_text();
+}
+
+/* Nur der Text der Auswahl, Seite g_page (FUN_8c11c090: FUN_8c0e8854 im
+ * Kasten (0xfa oder 0x154, 0x98) .. (0x23a, 0x160), font_menu). */
+int document_screen_draw_text(void)
+{
+    const TxtDocument *d;
+    int per = ds_lines_per_page();
+    int drawn = 0, i, p, skip;
+    float lh = ui_text_line_height("font_menu");
+    float x0;
+    if (g_sel < 0 || lh <= 0.0f) return 0;
 
     /* --- die Seite --- */
     d = ds_doc();
@@ -294,6 +310,108 @@ int document_screen_draw(void)
             drawn++;
         }
         break;
+    }
+    return drawn;
+}
+
+/* ------------------------------------------------------------------ */
+/* (1811) Die Database-Seite des Pausenmenues: FUN_8c11a362 / FUN_8c119900 */
+/* ------------------------------------------------------------------ */
+/*
+ * FUN_8c11a362, je Bild auf Unterseite 0 (0x8c088c12):
+ *   hoch / runter   Cursor DAT_8c152634 -1 / +1 in [0, FUN_8c11bb46() - 1],
+ *                   ueber ALLE Zeilen mit `flags & 5`, auch Ueberschriften;
+ *                   schliesst das Dokument (DAT_8c152658 = 0), Klang 1
+ *   A (Taste 2)     Klang 2, wenn es zu war; DAT_8c152658 = 1; war mehr Text
+ *                   da (DAT_8c152640), die naechste Seite mit Klang 1;
+ *                   FUN_8c11c4e8(Cursor) klappt eine Ueberschrift um
+ *   X (Taste 4)     eine Seite zurueck (Klang 1)
+ *   B (Taste 3)     schliesst (Klang 3, wenn es offen war)
+ * FUN_8c119900 zeichnet die Liste; zu: den Namen der Auswahl in font_menu
+ * bei (Anker + 0x199, 0xf4); offen: FUN_8c11c090 den Text -- auf einer
+ * Ueberschrift setzt das DAT_8c152658 gleich wieder auf 0.
+ * Rueckgabe: der Klang (1..3) oder 0.
+ */
+static int g_flash_up, g_flash_dn;      /* DAT_8c152650 / DAT_8c15264c */
+
+/* FUN_8c11c022: count down to 0, grey 135 -> white 255 over 10 frames */
+static unsigned ds_flash_argb(int *t)
+{
+    if (*t < 1) *t = 0; else (*t)--;
+    unsigned g = (unsigned)(int)(120.0f * ((float)*t / 10.0f) + 135.0f);
+    return 0xff000000u | g << 16 | g << 8 | g;
+}
+
+static void ds_follow_row(void)
+{
+    int id = document_row_id(document_cursor_row());
+    if (id >= 0 && id != g_sel) { g_sel = id; g_page = 0; }
+}
+
+int document_screen_pause_tick(int up, int down, int ok, int back, int prev)
+{
+    int snd = 0, row = document_cursor_row(), n = document_row_count();
+    if (row >= n) { row = n > 0 ? n - 1 : 0; document_set_cursor_row(row); }
+    if (up) {
+        if (row > 0) { document_set_cursor_row(row - 1); document_set_open(0); snd = 1; }
+    } else if (down) {
+        if (row < n - 1) { document_set_cursor_row(row + 1); document_set_open(0); snd = 1; }
+    } else if (ok) {
+        int was = document_screen_dirty();
+        if (!was) snd = 2;
+        document_set_open(1);
+        ds_follow_row();
+        if (was && g_page + 1 < document_screen_page_count()) { g_page++; snd = 1; g_flash_dn = 10; }
+        document_toggle_section(document_cursor_row());
+    } else if (prev) {
+        if (document_screen_dirty() && g_page > 0) { g_page--; snd = 1; g_flash_up = 10; }
+    } else if (back) {
+        if (document_screen_dirty()) snd = 3;
+        document_set_open(0);
+    }
+    if (up || down) g_page = 0;
+    ds_follow_row();
+    return snd;
+}
+
+int document_screen_draw_text(void);
+
+int document_screen_draw_pause(float anchor)
+{
+    ds_follow_row();
+    int drawn = document_screen_draw_list(anchor + 4.0f, 3.0f);
+    int id = g_sel;
+    if (id < 0) return drawn;
+    if (document_flags(id) & DOCDB_SEPARATOR) document_set_open(0);
+    if (!document_screen_dirty()) {
+        const char *cap = document_caption(id);
+        if (cap) {
+            float px, py, sc; int vw = 640, vh = 480;
+            kmyGetDisplayRegionSize(&vw, &vh);
+            pause_menu_place_text(vw, vh, anchor + 0x199, 0xf4, 0, 0.0f, &px, &py, &sc);
+            ui_text_draw_scaled("font_menu", px, py, sc, 0xffffffffu, cap);
+            drawn++;
+        }
+        return drawn;
+    }
+    document_clear_new(id);                              /* FUN_8c11c090: & 0xfff7 */
+    drawn += document_screen_draw_text();
+    {   /* the tail of FUN_8c11c090: STRING_COLLECTION 123/124 in
+         * Font_EstileSmall at (0x1a4, 0x162) / (0x202, 0x162), each flashing
+         * white for 10 frames after its key paged.  The two widgets drawn
+         * just before (FUN_8c0837ac on 0x8c24466c/670) are not here. */
+        static const int x[2] = { 0x1a4, 0x202 }, row[2] = { 123, 124 };
+        int *t[2] = { &g_flash_up, &g_flash_dn };
+        for (int k = 0; k < 2; k++) {
+            const char *s = locale_table_row("STRING_COLLECTION", row[k]);
+            unsigned argb = ds_flash_argb(t[k]);
+            if (!s) continue;
+            float px, py, sc; int vw = 640, vh = 480;
+            kmyGetDisplayRegionSize(&vw, &vh);
+            pause_menu_place_text(vw, vh, (float)x[k], 0x162, 0, 0.0f, &px, &py, &sc);
+            ui_text_draw_scaled("Font_EstileSmall", px, py, sc, argb, s);
+            drawn++;
+        }
     }
     return drawn;
 }

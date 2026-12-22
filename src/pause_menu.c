@@ -1,5 +1,6 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
+#include "document_db.h"
 #include "licence_test.h"
 #include "pause_menu.h"
 #include "rumble.h"
@@ -961,6 +962,7 @@ static unsigned int pm_inout_argb(int *t)
     return 0xff000000u | g << 16 | g << 8 | g;
 }
 
+static int pm_db_old(void);
 static void pm_draw_text(void)
 {
     static int grid = -1, off = -1;
@@ -999,7 +1001,8 @@ static void pm_draw_text(void)
         if (g_data_sub == PM_DATA_DATABASE) {
             /* `FUN_8c119900` verschiebt die Liste im Pausenmenue um
              * (anker + 4, 3) gegenueber dem VR-Menue. */
-            document_screen_draw_list(a + 4.0f, 3.0f);
+            if (pm_db_old()) document_screen_draw_list(a + 4.0f, 3.0f);
+            else document_screen_draw_pause(a);                 /* (1811) */
         } else if (g_data_sub == PM_DATA_OBJECTIVE) {
             if (pm_objpage_old()) objectives_scroll_step(0);
             else objectives_scroll_page(&g_obj_page);          /* (1342) DAT_8c14da30 */
@@ -3175,6 +3178,14 @@ static void pm_objpage_keys(void)
     }
 }
 
+/* (1811) HH_PM_DB_OLD=1 = the Database page as a picture only, as before */
+static int pm_db_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_DB_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+
 static void pm_data_keys(void)
 {
     static const int k[4] = {
@@ -3263,6 +3274,37 @@ static void pm_data_keys(void)
             if (getenv("HH_PM_NAV_TRACE"))
                 fprintf(stderr, "[pause-nav] Bild %u: Unterseite %d, Speichercursor %d, Abfrage %d, Wahl %d, Optionscursor %d\n",
                         (unsigned)kmyGetFrameCount(), g_data_sub, g_save_cur, g_save_prompt, g_save_choice, menu_options_cursor());
+        }
+        /* (1811) Database-Seite: FUN_8c11a362, document_screen.c */
+        if (padl && !pm_db_old() && g_tab == PM_TAB_DATA && g_anchor == 0.0f && g_data_sub == PM_DATA_DATABASE) {
+            static int x_prev = 1, b_prev = 1;
+            int xk = g_input.keys[SDL_SCANCODE_PAGEUP] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
+            int bk = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B));
+            int fx = xk && !x_prev, fb = bk && !b_prev, du = fu, dd = fd, da = fa;
+            x_prev = xk; b_prev = bk;
+            {   /* HH_PM_DB_KEYS="<display frame>:<u|d|a|b|x>,..." */
+                const char *c = getenv("HH_PM_DB_KEYS");
+                while (c && *c) {
+                    long f = strtol(c, (char **)&c, 10);
+                    if (*c != ':') break;
+                    if (f == (long)kmyGetFrameCount()) {
+                        switch (c[1]) { case 'u': du = 1; break; case 'd': dd = 1; break; case 'a': da = 1; break;
+                                        case 'b': fb = 1; break; case 'x': fx = 1; break; }
+                    }
+                    c += 2; if (*c == ',') c++;
+                }
+            }
+            if (du || dd || da || fb || fx) {
+                int snd = document_screen_pause_tick(du, dd, da, fb, fx);
+                if (snd) pm_click(snd);
+                int row = document_cursor_row(), id = document_row_id(row);
+                fprintf(stderr, "[pause-db] Bild %u: Zeile %d/%d = Eintrag %d '%s'%s, %s, Seite %d/%d, Klang %d\n",
+                        (unsigned)kmyGetFrameCount(), row, document_row_count(), id,
+                        document_caption(id) ? document_caption(id) : "-",
+                        (document_flags(id) & DOCDB_SEPARATOR) ? " (Ueberschrift)" : "",
+                        document_screen_dirty() ? "offen" : "zu",
+                        document_screen_page_index() + 1, document_screen_page_count(), snd);
+            }
         }
         /* (1687) ITEM-Seite, FUN_8c08821c Reiter 2 (833)/(835)/(836):
          *   Zustand 0: Knopf 13 (hoch) = FUN_8c083ab0(1), der vorige Platz

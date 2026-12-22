@@ -69,6 +69,14 @@ int document_asset_index(int id);
 int  document_cursor_row(void);
 int  document_screen_dirty(void);
 void document_screen_clear_dirty(void);
+/* (1811) the pause menu's Database page, FUN_8c11a362 and friends.  A ROW
+ * is a line with `flags & 5` (separator or visible), separators included. */
+void document_set_cursor_row(int row);           /* DAT_8c152634 */
+void document_set_open(int on);                  /* DAT_8c152658 */
+int  document_row_count(void);                   /* FUN_8c11bb46 */
+int  document_row_id(int row);                   /* FUN_8c11c678: argument id, or -1 */
+void document_toggle_section(int row);           /* FUN_8c11c4e8 */
+void document_clear_new(int id);                 /* FUN_8c11c090's head: bit 8 off, the heading's bit 8 recomputed */
 
 int  document_unlocked_count(void);
 

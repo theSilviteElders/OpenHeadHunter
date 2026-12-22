@@ -80284,3 +80284,26 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** Schreiben in Bank 0xc0 in `objectives_api_unlock`/`_clear`, `objectives_restore_from_flags()` in API[289] vor `pause_menu_init`. `HH_OBJ_FLAGS_OLD=1` = alt.
 - **Gemessen:** Bank (24), `HH_SAVE_AT=900`: „0 active from flag bank“, danach „unlock 13“. Im neuen Prozess über das Titelmenü geladen: „1 active from flag bank 0xc0“ VOR dem erneuten „unlock 13“ des Skripts. Regression 11/15/27 err=0.
 - **Nicht geprüft:** ein Ziel, das ein Level setzt und erst ein späteres Level anzeigt, also ein Levelwechsel mitten im Kapitel.
+
+## (1811) Database-Seite des Pausenmenüs bedienbar wie FUN_8c11a362 / FUN_8c119900 / FUN_8c11c090 (löst den Befund aus (1809) ab)
+
+- **Gebaut:**
+  - `document_db.c`: Zeilenzählung `document_row_count` (`FUN_8c11bb46`, alle Zeilen mit `flags & 5`, Überschriften eingeschlossen), Zeile → Eintrag `document_row_id` (`FUN_8c11c678`), Abschnitt umklappen `document_toggle_section` (`FUN_8c11c4e8`), Neu-Markierung löschen `document_clear_new` (Kopf von `FUN_8c11c090`), Setzer für Cursor (`DAT_8c152634`) und Offen-Zustand (`DAT_8c152658`).
+  - `document_screen.c`: `document_screen_pause_tick` = `FUN_8c11a362`.
+    - Hoch/runter bewegen den Cursor über alle Zeilen und schließen das Dokument (Klang 1).
+    - A öffnet (Klang 2), blättert bei offenem Dokument weiter (Klang 1, RUNTER blinkt) und klappt eine Überschrift um.
+    - X blättert zurück (HOCH blinkt); B schließt (Klang 3).
+  - `document_screen_draw_pause` = `FUN_8c119900`: Liste; zu = Titel der Auswahl bei (Anker + 0x199, 0xf4) in font_menu; offen = Text im Kasten (0xfa/0x154, 0x98)..(0x23a, 0x160) und STRING_COLLECTION 123/124 („HOCH“/„RUNTER“) in Font_EstileSmall bei (0x1a4, 0x162)/(0x202, 0x162), Blinkfarbe `FUN_8c11c022` (Konstanten 10/120/135 aus dem Abbild). Auf einer Überschrift geht „offen“ beim Zeichnen wieder auf 0 wie im ROM.
+  - `pause_menu.c`: Zweig in den Pad-Listen; Tasten Pfeile/Steuerkreuz/Stick, RETURN/A, BACKSPACE/B, Bild↑/X. Sonde `HH_PM_DB_KEYS="<Bild>:u|d|a|b|x,..."`. `HH_PM_DB_OLD=1` = nur das Bild wie vorher.
+  - `asb_api.c`: DATABASE_CAPTIONS wird bei jedem Levelwechsel mit den gemeinsamen Tabellen geladen. Im ROM lädt `FUN_8c07b3b8` sie einmal beim Start; im Port leerte `locale_clear()` sie, und die Liste stand ohne Titel da.
+- **Gemessen:**
+  - Bank (24) mit `HH_DOCSCREEN=1`: Der Cursor steht auf dem zuletzt freigeschalteten Eintrag (offen). Überschrift „Kampfausrüstung“ zu/auf: 59 ↔ 57 Zeilen.
+  - Stand aus (1809) über das Titelmenü geladen: Alle Abschnitte sind zu (6 Zeilen). A auf „Dokumente“ ergibt 28 Zeilen; ↓ + A öffnet „Einleitung“ (5 Seiten); zweimal A → Seite 3.
+  - Zwei Bilder angesehen: Liste links, Text im Kasten rechts, HOCH/RUNTER darunter.
+  - Regression 11/15/27 err=0.
+- **Offen:**
+  - Die zwei Widgets aus `FUN_8c0837ac(0x8c24466c/670)` vor den Hinweisen sind nicht gezeichnet.
+  - Die Wortsprungliste `0x8c30ea08` (X über Verweise, `DAT_8c152648`) ist vereinfacht: X blättert nur eine Seite zurück.
+  - Im ROM blättert A in Textstücken (`DAT_8c152640`, `FUN_8c0e8854`), der Port nach Seiten.
+  - B schließt wie bisher zusätzlich das ganze Menü (`pm_b_keys`).
+  - Die deutschen Dokumentdateien sind in den Spieldaten selbst englisch (FILE_INTRODUCTION.TXT); das ist kein Port-Fehler.

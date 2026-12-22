@@ -266,6 +266,68 @@ int document_cursor_row(void)      { docdb_init_once(); return g_doc_row; }
 int document_screen_dirty(void)    { docdb_init_once(); return g_doc_dirty; }
 void document_screen_clear_dirty(void) { docdb_init_once(); g_doc_dirty = 0; }
 
+void document_set_cursor_row(int row) { docdb_init_once(); g_doc_row = row < 0 ? 0 : row; }
+void document_set_open(int on)        { docdb_init_once(); g_doc_dirty = on ? 1 : 0; }
+
+int document_row_count(void)
+{
+    docdb_init_once();
+    int n = 0;
+    for (int id = 0; id < DOCDB_MAX_ARG; id++)
+        if (g_doc_flags[id + 1] & (DOCDB_SEPARATOR | DOCDB_VISIBLE)) n++;
+    return n;
+}
+
+int document_row_id(int row)
+{
+    docdb_init_once();
+    int k = -1;
+    for (int id = 0; id < DOCDB_MAX_ARG; id++) {
+        if (g_doc_flags[id + 1] & (DOCDB_SEPARATOR | DOCDB_VISIBLE)) k++;
+        if (k == row) return id;
+    }
+    return -1;
+}
+
+/* FUN_8c11c090, the part before the text: a record shown with bit 8 ("new")
+ * loses it; the heading above gets bit 8 again only if a record of its
+ * section still carries it. */
+void document_clear_new(int id)
+{
+    docdb_init_once();
+    if (id < 0 || id >= DOCDB_MAX_ARG) return;
+    unsigned short *f = &g_doc_flags[id + 1];
+    if ((*f & DOCDB_SEPARATOR) || !(*f & DOCDB_CURSOR)) return;
+    *f &= (unsigned short)~DOCDB_CURSOR;
+    int end = id;                                       /* the last record before the next separator */
+    while (end + 1 < DOCDB_MAX_ARG && !(g_doc_flags[end + 2] & DOCDB_SEPARATOR)) end++;
+    int any = 0, k = end;
+    while (k >= 0 && !(g_doc_flags[k + 1] & DOCDB_SEPARATOR)) {
+        if (g_doc_flags[k + 1] & DOCDB_CURSOR) any = 1;
+        k--;
+    }
+    if (k >= 0) {
+        g_doc_flags[k + 1] &= (unsigned short)~DOCDB_CURSOR;
+        if (any) g_doc_flags[k + 1] |= (unsigned short)DOCDB_CURSOR;
+    }
+}
+
+/* FUN_8c11c4e8: only on a separator -- bit 4 of the separator flips, and
+ * every UNLOCKED record up to the next separator takes the new state. */
+void document_toggle_section(int row)
+{
+    int id = document_row_id(row);
+    if (id < 0 || !(g_doc_flags[id + 1] & DOCDB_SEPARATOR)) return;
+    g_doc_flags[id + 1] ^= (unsigned short)DOCDB_VISIBLE;
+    int open = (g_doc_flags[id + 1] & DOCDB_VISIBLE) != 0;
+    for (int j = id + 1; j < DOCDB_MAX_ARG && !(g_doc_flags[j + 1] & DOCDB_SEPARATOR); j++)
+        if (g_doc_flags[j + 1] & DOCDB_UNLOCKED) {
+            if (open) g_doc_flags[j + 1] |= (unsigned short)DOCDB_VISIBLE;
+            else      g_doc_flags[j + 1] &= (unsigned short)~DOCDB_VISIBLE;
+        }
+    fprintf(stderr, "[docdb] section %d %s (FUN_8c11c4e8)\n", id, open ? "opened" : "closed");
+}
+
 int document_unlocked_count(void)
 {
     docdb_init_once();

@@ -672,6 +672,10 @@ static void asb_ensure_ui_text(void)
     if (locale_load_from_ahf(name) > 0) loaded = 1;
     if (locale_load_from_ahf("STRING_COLLECTION") > 0) loaded = 1;
     if (locale_load_from_ahf("INVENTORY") > 0) loaded = 1;
+    /* (1811) FUN_8c07b3b8(0x8c2e2e1c, "Locale\\Database_Captions.csv", 59) at
+     * boot, never cleared: the pause menu's Database list needs it in every
+     * level, not only after HH_DOCSCREEN or the self-test loaded it. */
+    locale_load_from_ahf("DATABASE_CAPTIONS");
     if (!loaded)
         fprintf(stderr, "[asb] no locale table found for archive '%s'\n", cur);
 }

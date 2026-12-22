@@ -79222,8 +79222,8 @@ Meldung des Nutzers (`todos/enemies_cutsceen.png`): In der Szene E3_MALL_CUT02 s
 **Gemessen:** Sewers: in der Szene 2 von 5 Wachen im Level statt 5. Nachschub: Wache 0 kehrt einmal zurück, danach ist Raum 41 nach dem Tod von 0 und 1 geräumt. Index 17: API[570] holt genau eine Wache herein. Levelstart Index 12–30 (ohne 20) auf aktive Gegner angesehen; 12, 19 und 26 liefen dabei nur in Anfangsszenen. Regression 11/15/27: err=0.
 
 **Offen:**
-- Checkpoint nach Tod nicht im Lauf geprüft. Disc 2 nicht geprüft.
-- `FUN_8c06ed68` schickt den Wachen eines Raums bei Alarm > 1 beim Betreten eine Nachricht (0x20000000), `FUN_8c06f444` setzt fremde Räume zurück, wenn der Alarm endet. Beides nicht gebaut.
+- ~~Checkpoint nach Tod nicht im Lauf geprüft. Disc 2 nicht geprüft.~~ Geprüft in (1800)/(1800b) und (1802)-Nachtrag (Vermerk 2026-12-22).
+- ~~`FUN_8c06ed68` schickt den Wachen eines Raums bei Alarm > 1 beim Betreten eine Nachricht (0x20000000), `FUN_8c06f444` setzt fremde Räume zurück, wenn der Alarm endet. Beides nicht gebaut.~~ Gebaut in (1798d)/(1798e).
 
 ## (1720) Zwischenszenen abbrechen (Start), dazu die Abblende am Szenenende
 

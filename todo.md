@@ -80148,3 +80148,8 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **ROM:** `FUN_8c0edd30` fragt `FUN_8c115584` zweimal je Bild: am Anfang Cursor +0x18 von 1 auf 0, am Ende von 0 auf 1. Zusammen mit der Cursorbewegung dazwischen heißt das ohne Rüttelmodul: Zeile 1 (VIBRATION) wird übersprungen, runter von 0 landet auf 2, hoch von 2 auf 0. Die drei Farben der Zeile werden ff454545.
 - **Port:** `title_screen.c` im Zustand ST_OPTIONS, Sprung über die vorige Zeile, und `draw_options()` dimmt die Zeile. Schalter wie oben (`HH_OPT_VIB_SKIP_OLD`, `HH_RUMBLE_PRESENT`); Spur `HH_TITLE_OPT_TRACE=1`.
 - **Gemessen** (`hbntsc.cfg`, `HH_TITLE_TEST="360:s,440:d,470:d,520:a,620:d,660:d,700:u,740:u,780:u"`): ohne Modul 0 → 2 → 3 → 2 → 0, mit Modul 0 → 1 → 2 → 1 → 0. Regression 11/15/27 err=0. Im Bild nicht angesehen.
+
+### (1802) Nachtrag zu (1719): Raumsystem auf Disc 2 geprüft
+
+- 24 Skripte mit Räumen (API[566]) liegen auf Disc 2, unter anderem alle SXX_LAB_* und SXX_SHIP_*. SXX_SHIP_CARGO (`h2.cfg`, Index 72): 5 Räume (69–73, Nachschub 0/3/4/4/0), Raum 69 beim Start aktiv mit 1 Gegner, die anderen 10 ausgeblendet (`HH_ENEMY_SKIP_TRACE`). `HH_ROOM_ENTER_AT=900:70`: Raum 70 mit 3 Mitgliedern aktiv, unter Alarm 3 alarmiert (1798d); der Auslöser holt danach Raum 69 zurück, weil Jack dort steht. SXX_SHIP_MAIN_F1 (75): 1 Raum, 1 Gegner sichtbar.
+- Damit ist „Disc 2 nicht geprüft“ aus (1719) erledigt. Der Checkpoint ist in (1800)/(1800b) geprüft.

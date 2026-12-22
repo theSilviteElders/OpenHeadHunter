@@ -33328,6 +33328,9 @@ typedef struct {
 static AsbRoom  g_asb_rooms[ASB_MAX_ROOMS];
 static int      g_asb_room_count = 0;
 static int      g_asb_room_selftest_done = 0;
+/* (1808) DAT_8c14b414: the cell FUN_8c06f084 last scanned at; -1 forces a
+ * scan (FUN_8c06e800 = API[572], FUN_8c06e844 = API[564], FUN_8c06f50c). */
+static int      g_room_scan_cell = -1;
 /* DC's "current room" (DAT_8c14b40c) is a POINTER, NULL meaning "none" --
  * NOT an ID-based sentinel. This matters: room ID 0 is a real, registered
  * room in the actual game data (confirmed live: S22_GS.ASB's very first
@@ -33702,6 +33705,7 @@ static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc  reset_room_system 
     g_asb_room_count = 0;
     g_asb_current_room = NULL;
     g_room_clock = 0.0;
+    g_room_scan_cell = -1;                         /* (1808) FUN_8c06e844 */
 }
 
 static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trigger_point(room_id, floatB, floatC, radius?, floatE, grid_index, extra1, extra2) */
@@ -34267,10 +34271,46 @@ static void asb_room_check_triggers_port(const float pos[3]);
  * with a trigger of exactly that grid and cell -- no incumbent rule.  With
  * HH_ROOM_PICK_CMP=1 every cell change where the two would differ is printed;
  * nothing is changed. */
+/* (1808) FUN_8c06f084's pick, now the port's: only when the hero's cell
+ * (DAT_8c14d794, in the active map DAT_8c14d790) differs from the cached
+ * DAT_8c14b414 -- the cell alone, not the map --, the FIRST armed (0xbf),
+ * uncleared (0xbe) room in list order with a trigger of exactly that grid and
+ * cell; FUN_8c06ed68 only if it is not the current room already.  No
+ * per-frame re-check, no incumbent rule: a room entered by a script stays
+ * until the hero changes cell.  Outside every leaf the hero matches nothing
+ * (trigger points without a cell are -1 and skipped).  HH_ROOM_PICK_OLD=1 =
+ * the old per-frame arm. */
+static void asb_room_check_triggers_rom(const float pos[3])
+{
+    if (!g_asb_room_selftest_done) {
+        g_asb_room_selftest_done = 1;
+        asb_room_selftest();
+    }
+    /* called from FUN_8c04dc12, which FUN_8c04efe0 runs only with tick flag
+     * 0x001 (not in the pause menu, mode 2 = 0x0280) */
+    if (!(game_mode_tick_flags(game_mode_get()) & 0x001u)) return;
+    int idx = map_hud_active();
+    int cell = idx >= 0 ? asb_trigger_grid_classify(idx, pos) : -1;
+    if (cell == g_room_scan_cell) return;
+    g_room_scan_cell = cell;
+    if (cell < 0) return;
+    AsbRoom *pick = NULL;
+    for (int i = 0; i < g_asb_room_count && !pick; i++) {
+        AsbRoom *r = &g_asb_rooms[i];
+        if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, r->id)) continue;
+        if (!asb_cond_flag_get(ASB_BANK_ROOM_ARMED, r->id)) continue;
+        for (int j = 0; j < r->trigger_count; j++)
+            if (r->triggers[j].grid_index == idx && r->triggers[j].cell_id == cell) { pick = r; break; }
+    }
+    if (pick && pick != g_asb_current_room) asb_room_enter(pick->id);
+}
+
 void asb_room_check_triggers(const float pos[3])
 {
-    static int cmp = -1, last_map = -2, last_cell = -2, diffs = 0, changes = 0;
+    static int cmp = -1, old = -1, last_map = -2, last_cell = -2, diffs = 0, changes = 0;
     if (cmp < 0) cmp = getenv("HH_ROOM_PICK_CMP") != NULL;
+    if (old < 0) old = getenv("HH_ROOM_PICK_OLD") != NULL;
+    if (!old) { asb_room_check_triggers_rom(pos); return; }
     asb_room_check_triggers_port(pos);
     if (!cmp) return;
     int idx = map_hud_active();
@@ -34485,6 +34525,7 @@ static void asb_reset_all_enemies(void)
         asb_enemy_reset_home(&g_enemy_spawns[i]);
     }
     int reset_rooms = 0;
+    g_room_scan_cell = -1;                                 /* (1808) FUN_8c06f50c: DAT_8c14b414 = -1 */
     for (int r = 0; r < g_asb_room_count; r++) {           /* FUN_8c06f50c */
         AsbRoom *room = &g_asb_rooms[r];
         if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room->id)) continue;
@@ -34843,6 +34884,7 @@ static void api_572(asb_script_t *s)   /* [572] FUN_8c02a1a4  unlock_room(room_i
         int room572 = asb_pop_int(s);
         if (!asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room572)) {
             asb_cond_flag_set(ASB_BANK_ROOM_ARMED, room572, 1);
+            g_room_scan_cell = -1;                 /* (1808) FUN_8c06e800 */
             fprintf(stderr, "[asb] unlock_room: room %d armed\n", room572);
         } else {
             fprintf(stderr, "[asb] unlock_room: room %d already cleared, stays shut\n", room572);

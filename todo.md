@@ -80238,3 +80238,23 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `FUN_8c0d3540` (Klanganzeige), `FUN_8c051704` (Debugmenü) und `FUN_8c0529e6`/`FUN_8c052b88` (DebugFont-Posts) sind Debuginhalt.
 - **Werkzeug:** Die Nachfragezählung von `progress_bars.py` sollte Disc 2 mitzählen. Das betrifft tools/* und ist nicht geändert.
 - Regression 11/15/27 err=0.
+
+## (1808) Raumwahl wie FUN_8c06f084 gebaut (löst (1803) ab): nur bei Zellenwechsel, erster Raum der Liste, kein Vorrang des aktuellen Raums
+
+- **(1803) sagte „nicht gebaut, weil der Port keine Heldenzelle führt“.** Das stimmt nicht mehr: Die Sonde `HH_ROOM_PICK_CMP` rechnet die Heldenzelle schon so wie `map_hud_region_tick` (aktive Karte `map_hud_active()` = `DAT_8c14d790`, Zelle = `DAT_8c14d794`), mit derselben Position.
+- **ROM (gelesen):**
+  - Der Scanner `FUN_8c06f084` läuft in `FUN_8c04dc12` (Weltdurchgang, Modusbit 0x001, also nicht im Pausenmenü).
+  - Er vergleicht nur die ZELLE mit dem Zwischenspeicher `DAT_8c14b414`, nicht die Karte.
+  - Bei einem Wechsel nimmt er den ersten Raum der Liste mit +0x47c ≠ 0, nicht geräumt (0xbe), scharf (0xbf) und einem Auslöser mit genau Gitter und Zelle des Helden. `FUN_8c06ed68` folgt nur, wenn das nicht der aktuelle Raum ist.
+  - `DAT_8c14b414` = −1 setzen `FUN_8c06e800` (API[572]), `FUN_8c06e844` (API[564]) und `FUN_8c06f50c` (Rücksetzen bei Continue). Der Treffer bei 0x8c06e5ac ist Literalpool.
+- **Gebaut (`asb_room_check_triggers_rom`):** genau diese Regel, mit `g_room_scan_cell` als `DAT_8c14b414` und den drei Rücksetzstellen. Ein Held außerhalb jeder Zelle trifft nichts. `HH_ROOM_PICK_OLD=1` = der alte Arm (jedes Bild, aktueller Raum hat Vorrang).
+- **Was sich ändert:**
+  - Ein per Skript betretener Raum bleibt, bis der Held die Zelle wechselt; der alte Arm sprang im nächsten Bild auf einen anderen passenden Raum.
+  - Ein geräumter Raum hält eine geteilte Zelle nicht mehr fest. Beim nächsten Eintritt gewinnt der erste nicht geräumte, scharfe Raum.
+- **Gemessen:**
+  - Sewers (20): Raum 41 wie vorher. Wache 0 unter Alarm getötet: Nachschub bei y −31 wie vorher.
+  - Alle drei Wachen getötet: in beiden Armen „room 41 cleared … event 0x22“; Raum 42 bleibt aus, weil er nicht scharf ist.
+  - SXX_SHIP_CARGO (h2, 72) mit Teleport auf den Punkt von Raum 70: 69 → 70 wie vorher.
+  - LICENCE_A02 (34): Raum 22 wie vorher.
+  - Regression 11/15/27 err=0.
+- **Nicht gemessen:** Den Fall „Skript betritt Raum X, Held steht in der Zelle von Raum Y“ habe ich in keinem Lauf gesehen. Der Verzug von einem Bild (im ROM läuft der Scanner vor `FUN_8c04ec14`, der `d794` schreibt) ist nicht nachgebaut.

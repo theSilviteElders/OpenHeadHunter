@@ -2876,6 +2876,7 @@ static int bp_tri(int tri, float v[3][3], int *surface, void *ctx)
     *surface = g_ground_tris[tri].surface;
     return 1;
 }
+int asw_gbsp_loaded(void) { return g_gbsp_nodes && g_gbsp_node_count > 0 && g_gbsp_refs; }
 float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface)
 {
     if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return -9999999.0f;

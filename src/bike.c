@@ -294,6 +294,49 @@ static BkWheel g_wh[2] = { { 75.5f, 27.26f, 0.01f, 0, 0, 0, 0 }, { -74.0f, 30.65
 static float g_vacc;
 static float g_drive_prev;   /* (1376) satz+0x138 */
 static int   g_air, g_wh_init;
+/* (1805) The bike's rescue, FUN_8c0f2e90 from the end of FUN_8c0f2ff4
+ * (0x8c0f8dfc..): when _DAT_8c2e1a04 is set (a wheel's ground probe
+ * FUN_8c0f9058 answered -9999999, nothing under it) or a wheel's air flag
+ * flipped more than 9 times with less than 20 ticks between flips
+ * (DAT_8c152030 front +0x16c/+0x174, DAT_8c152038 rear +0x170/+0x178,
+ * 0x8c0f62a0..), all while satz+0x18 <= 4 km/h (faster zeroes the counters,
+ * 0x8c0f62c8), the bike goes to the NEAREST road point (3D squared distance,
+ * FUN_8c01155a, over every ROAS point of 0x8c270d3c), y = ground there
+ * (FUN_8c077d9c), air flags 0, speed 0, wheel motion 0 (FUN_8c0a78d4 on
+ * satz+0x84/+0x90), the heading stays.  The ROM also copies the bike's
+ * matrix into the camera (0x8c148cf8); the port's chase camera follows by
+ * itself.  Two more counters (DAT_8c15201c/152028, > 59 toggles of
+ * 0x8c152014/..) are not read through and not built.
+ * HH_BIKE_RESCUE_OLD=1 = none, HH_BIKE_RESCUE_AT=<tick> forces one. */
+static int bike_rescue_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_BIKE_RESCUE_OLD"); o = (e && e[0] == '1'); }
+    return o;
+}
+static void bike_rescue(GameObject *player, const char *why)
+{
+    float best = 1e9f, p[3] = { 0, 0, 0 }; int have = 0;
+    for (int r = 0; r < g_roas.node_count; r++) {
+        const RoasNode *n = &g_roas.nodes[r];
+        for (int i = 0; i < n->point_count; i++) {
+            const float *q = &n->points[i * 3];
+            float dx = player->pos[0] - q[0], dy = player->pos[1] - q[1], dz = player->pos[2] - q[2];
+            float d = dx * dx + dy * dy + dz * dz;
+            if (best > d) { best = d; p[0] = q[0]; p[1] = q[1]; p[2] = q[2]; have = 1; }
+        }
+    }
+    if (!have) return;                                       /* 0x8c0f2f34: no roads, nothing */
+    float gy; int surf = 0;
+    if (asw_ground_probe(p[0], p[1], p[2], &gy, &surf)) p[1] = gy;
+    fprintf(stderr, "[bike] rescue (%s): from (%.0f, %.0f, %.0f) to road point (%.0f, %.0f, %.0f) (FUN_8c0f2e90)\n",
+            why, player->pos[0], player->pos[1], player->pos[2], p[0], p[1], p[2]);
+    obj_set_pos(player, p[0], p[1], p[2]);
+    for (int w = 0; w < 2; w++) { g_wh[w].y = p[1]; g_wh[w].vy = 0.0f; g_wh[w].air = 0; }
+    g_drv.front_air = g_drv.rear_air = 0;
+    g_drv.v = 0.0f; g.speed = 0.0f;
+}
+
 static void bike_vertical(GameObject *player, float dt)
 {
     float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
@@ -319,6 +362,8 @@ static void bike_vertical(GameObject *player, float dt)
         int susp = bike_susp_rom();
         if (susp) { bike_susp_axes(); susp = g_susp_have; }
         const float rear_vy_old = g_wh[1].vy;                         /* satz+0x94 */
+        int no_ground = 0;                                            /* (1805) _DAT_8c2e1a04 = 0 */
+        int air_was[2] = { g_wh[0].air, g_wh[1].air };                /* satz+0x174 / +0x178 */
         {   /* (1629) HH_GROUND_PROFILE="x:z0:z1:schritt:y" -- Bodenhoehe je Radkugel entlang z */
             static int done = 0; const char *gp = getenv("HH_GROUND_PROFILE"); float gx, z0, z1, st, gy;
             if (gp && !done && sscanf(gp, "%f:%f:%f:%f:%f", &gx, &z0, &z1, &st, &gy) == 5 && st != 0.0f) { done = 1;
@@ -359,6 +404,9 @@ static void bike_vertical(GameObject *player, float dt)
             float ny = k->y + k->vy;
             float P[3] = { px, ny, pz };
             float g = asw_wheel_ground(ax, P, k->r, NULL);
+            if (g <= -1000000.0f && asw_gbsp_loaded()) no_ground = 1;   /* (1805) _DAT_8c2e1a04 */
+            if (getenv("HH_BIKE_RESCUE_TRACE")) { static int n = 0; if ((n++ % 120) == 0)
+                fprintf(stderr, "[rescue] wheel %d ground %.0f at (%.0f, %.0f, %.0f) gbsp %d\n", w, g, px, ny, pz, asw_gbsp_loaded()); }
             int touch = g > -1000000.0f && !(ny > g + k->tol);
             if (susp && g > -1000000.0f) {                            /* (1379) */
                 float gap = g - ny;
@@ -398,6 +446,24 @@ static void bike_vertical(GameObject *player, float dt)
         g_drive_prev = g_drv.drive;                                   /* 0x8c0f7a9c */
         g_drv.rear_air = g_wh[1].air;                                 /* (1377) satz+0x170 */
         g_drv.front_air = g_wh[0].air;                                /* (1427) satz+0x16c */
+        if (!bike_rescue_old()) {   /* (1805) the rescue's counters, once a tick */
+            static int win[2], cnt[2]; static long tick = 0; static int force = -2;
+            tick++;
+            if (force == -2) { const char *e = getenv("HH_BIKE_RESCUE_AT"); force = e ? atoi(e) : -1; }
+            for (int w = 0; w < 2; w++) {
+                if (win[w]) win[w]--;
+                if (g_wh[w].air == air_was[w]) { if (!win[w]) cnt[w] = 0; }
+                else { win[w] = 20; cnt[w]++; }
+            }
+            if (g_drv.v > 4.0f) cnt[0] = cnt[1] = 0;                   /* 0x8c0f62c8 */
+            const char *why = no_ground ? "no ground under a wheel" : cnt[0] > 9 ? "front wheel jitter"
+                            : cnt[1] > 9 ? "rear wheel jitter" : (tick == force ? "forced (HH_BIKE_RESCUE_AT)" : NULL);
+            if (why) {
+                cnt[0] = cnt[1] = win[0] = win[1] = 0;
+                bike_rescue(player, why);
+                break;
+            }
+        }
         /* (1387) "PS sparks rear" (satz+0x1e8 = FUN_8c0ca314(model, "PS sparks
          * rear"), 0x8c0f9ba2; the file names it "PS sparks Rear", the lookup
          * ignores case): FUN_8c0cace2 every tick the rear flap's angle term

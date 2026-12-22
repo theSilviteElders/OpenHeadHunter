@@ -80182,3 +80182,19 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 ### (1802) Nachtrag: Textarm des Options-Selbsttests kennt die deutschen Texte
 
 - Der Arm erwartete nur die englischen Texte und schlug deshalb mit der deutschen STRING_COLLECTION der Testkonfigurationen immer fehl (7 von 12). Jetzt gilt Englisch oder Deutsch je Text. Eine verschobene Zeile fällt weiterhin bei beiden durch. `HH_OPTIONS_TEST=1`: 12 von 12, mit und ohne Rüttelmodul.
+
+## (1805) Motorrad-Rettung: ohne Boden unter einem Rad oder bei zappelnden Rädern im Stand auf den nächsten Straßenpunkt (FUN_8c0f2e90)
+
+- **Anlass:** Suche nach weiteren Aufrufern der Bodenprobe `FUN_8c077d9c` ohne Port-Gegenstück (Fehlerart (1804)). Von 29 Aufrufern fehlten 7 im Port. 4 davon sind toter Code: Fußgängerpfade API[98]/[99] und Spline-Instanz API[276]–[278], beide ohne Skriptaufrufer. 2 (Gegner-Zielhöhe `FUN_8c062fce`/`06e502`, Gegner-Reset `FUN_8c0fda3e`) baut der Port schon unter anderem Namen ((1712), (1721)). Übrig blieb `FUN_8c0f2e90`.
+- **ROM (roh gelesen):**
+  - `FUN_8c0f2ff4` setzt `_DAT_8c2e1a04` = 0 je Takt und = 1, wenn eine der beiden Radbodenabfragen `FUN_8c0f9058` −9999999 liefert (kein Boden).
+  - `DAT_8c152030`/`152038` zählen Wechsel der Luftflagge vorn (+0x16c gegen +0x174) und hinten (+0x170 gegen +0x178). Jeder Wechsel öffnet ein Fenster von 20 Takten, ohne Wechsel im Fenster fällt der Zähler auf 0. Bei Tempo satz+0x18 > 4 km/h werden alle Zähler genullt (0x8c0f62c8).
+  - Am Ende: Flagge oder Zähler > 9 (oder `DAT_8c15201c`/`152028` > 59, nicht durchgelesen) → `FUN_8c0f2e90`.
+  - `FUN_8c0f2e90`: nächster Punkt aller Straßen (`0x8c270d3c`, 0x6c je Straße, Punkte zu 12 Byte), 3D-Abstandsquadrat `FUN_8c01155a`, Startwert 1e9 (also nur bis etwa 31 600 Einheiten). Y = Boden dort (`FUN_8c077d9c`), +0x16c..+0x178 = 0, Tempo 0, `FUN_8c0a78d4` auf satz+0x84/+0x90, Lage ins Objekt (`FUN_8c011130`) und die Matrix in die Kamera (0x8c148cf8). Die Richtung bleibt.
+- **Port bisher:** nichts. Ein Rad ohne Boden fiel ewig (Messung: y −370 000 nach 18 s).
+- **Gebaut (`bike.c`, `bike_rescue`):** Flagge und Wechselzähler je Takt in `bike_vertical`, Rettung auf den nächsten Punkt von `g_roas` mit `asw_ground_probe`. Die Kamera wird nicht kopiert, die Verfolgerkamera folgt von selbst. `asw_gbsp_loaded()` (neu) verhindert die Flagge in Levels ohne Bodenbaum. Schalter `HH_BIKE_RESCUE_OLD=1` = alt, `HH_BIKE_RESCUE_AT=<Takt>` erzwingt eine Rettung, `HH_BIKE_RESCUE_TRACE=1` druckt die Radböden.
+- **Gemessen (S14_AP_OUT, Index 51):**
+  - Teleport an den Kartenrand (`HH_HERO_GOTO=700:45000:118:49567:0`) → „rescue (no ground under a wheel)“ auf den Straßenpunkt (29966, −281, 46108), danach fährt das Rad normal weiter. Ebenso bei x 52000.
+  - Bei x 90000 greift die Rettung nicht, weil kein Straßenpunkt näher als 1e9 im Abstandsquadrat liegt. Das ROM rechnet hier mit einem unbelegten Stapelplatz weiter, der Port tut nichts.
+  - `HH_BIKE_TEST=1/2/4`, je 140 s mit vielen Wandtreffern: 0 Rettungen. Regression 11/15/27 err=0.
+- **Nicht gebaut:** die Zähler `DAT_8c15201c`/`152028` (Wechsel von `0x8c152014`/…, 3-Takt-Halten, > 59). Nicht von Hand gefahren.

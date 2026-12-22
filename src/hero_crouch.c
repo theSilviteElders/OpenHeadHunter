@@ -65,7 +65,29 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
     for (int t = 0; t < ticks; t++) {
         /* FUN_8c0ff998: the head point, 0.3 of the way each tick */
         float want = (s_crouched || hero_roll_active()) ? 30.0f : 80.0f;   /* (1007) state 3 too */
-        s_head += 0.3f * (want - s_head);
+        int hip_follow = 0;
+        {   /* (1801) 0x8c0ffa84..0x8c0ffaca: while falling (ctx+0xc4) or in
+             * CLIMB_OBSTACLE (ctx+0x194 == 48 with the action weight +0x188
+             * != 0) ctx+0x60 runs after the HIP ctx+0x50 itself, in world
+             * height, 0.3 a tick -- so it lags behind a fall and rises with
+             * the climb.  Port: feet + 97.6 (1705), tracked absolutely while
+             * the state lasts.  HH_CAM_HEAD_HIP_OLD=1 = always feet + 80/30. */
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_CAM_HEAD_HIP_OLD"); old = (e && e[0] == '1'); }
+            static int in_state = 0; static float abs_y = 0.0f;
+            int climb = jack->anim && jack->anim_clip >= 0 && jack->anim_clip < jack->anim->clip_count &&
+                        strcasecmp(jack->anim->clips[jack->anim_clip].name, "CLIMB_OBSTACLE") == 0;
+            if (!old && (jack->phys_falling || climb)) {
+                if (!in_state) { in_state = 1; abs_y = jack->pos[1] + s_head;
+                    if (getenv("HH_CAM_HEAD_TRACE")) fprintf(stderr, "[crouch] Blickbezug folgt der Huefte (%s)\n", climb ? "Klettern" : "Fall"); }
+                abs_y += 0.3f * ((jack->pos[1] + 97.6f) - abs_y);
+                s_head = abs_y - jack->pos[1];
+                if (getenv("HH_CAM_HEAD_TRACE"))
+                    fprintf(stderr, "[crouch] Bezug %.1f ueber den Fuessen (Fuesse %.1f)\n", s_head, jack->pos[1]);
+                hip_follow = 1;
+            } else in_state = 0;
+        }
+        if (!hip_follow) s_head += 0.3f * (want - s_head);
 
         if (!s_busy) {
             if (hero_roll_active()) continue;          /* (1007) state 3 owns him */

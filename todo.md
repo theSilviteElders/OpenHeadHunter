@@ -78938,7 +78938,7 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Gangmischung, nur Klasse 0** (FUN_8c066550, FUN_8c0fb6f0, FUN_8c07e924): WALK, WALK_WEAPON und RUN laufen auf einer gemeinsamen Phase mit 90/146/212,5 je 120 Umläufen/s und werden nach Laufanteil = Tempo − 1 gemischt: Patrouille 1,15 → 15 %, Rennen 1,55 → 55 %. Haltung, Hüfthöhe, Phase und Weg werden gemischt. Vorher lief je ein Clip allein mit eigener Bildrate.
 - Gemessen (FODDER, Sewers, HH_ENEMY_POS_EVERY), alt → neu: Patrouille 83,6 → 114, Rennen 338,9 → 245, Gehen ohne Patrouille 66,9 → 83,6. Das Originaltempo ist aus dem ROM gerechnet, nicht im laufenden Original gemessen.
 - Wirkt auf Fußsoldaten in **allen** Levels. Bosse (Klassen 1–6) haben andere Raten und sind unverändert.
-- Offen: Die Kürzung des Laufanteils bei scharfem Drehen (0x8c0fc068..0x8c0fc0d2) ist nicht gebaut. Die Zahl der Stockmeldungen auf `path_search` ist gleich geblieben (6 je 60 s), an anderen Stellen; dazu kamen im neuen Lauf zwei „walk given up". Ursache nicht untersucht.
+- Offen: ~~Die Kürzung des Laufanteils bei scharfem Drehen (0x8c0fc068..0x8c0fc0d2) ist nicht gebaut.~~ Gebaut in (1703) (Vermerk 2026-12-22). Die Zahl der Stockmeldungen auf `path_search` ist gleich geblieben (6 je 60 s), an anderen Stellen; dazu kamen im neuen Lauf zwei „walk given up". Ursache nicht untersucht.
 - Schalter: `HH_PATROL_ROM=0`, `HH_ENEMY_GAIT_MIX=0` = alt. Regression 11/15/27: err=0.
 
 ## (1701) Radar: DANGER im Rahmen und pulsierend, Gegner als Pfeile, Kegel an der Karte beschnitten
@@ -79203,7 +79203,7 @@ Vergleichsbild des Nutzers (`todos/cam_hocke.png`, Port links, Flycast rechts): 
 
 **Gemessen** (Sewers, Levelstart, 4:3): Neigung 0,33 statt 0,17 rad, Auge unverändert. Jacks Scheitel bei Bildzeile 312 von 720 (alt 433), im Original 315 von 708, aber an anderer Stelle im Level. Stehend unverändert 0,17. Live in Flycast nur stehend gelesen (ctx+0x60 = Boden + 80). Regression 11/15/27: err=0.
 
-**Nicht gebaut:** Bei ctx+0xc4 ungleich 0 oder Clip 48 folgt ctx+0x60 im ROM einer anderen Höhe (0x8c0ffaa4).
+**~~Nicht gebaut~~ Gebaut in (1801):** Bei ctx+0xc4 ungleich 0 oder Clip 48 folgt ctx+0x60 im ROM einer anderen Höhe (0x8c0ffaa4).
 
 ## (1719) Zu viele Gegner: Das Raumsystem hat nie jemanden ausgeblendet
 
@@ -80125,3 +80125,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Jetzt:** `asb_checkpoint_restore()` feuert Ereignis 7 sofort an jedes Skript. `HH_CK_EVENT7_OLD=1` = alt.
 - **Gemessen:** Bank: „event 7 to 47 of 48 script(s) at once“, „Begegnung abgeraeumt“, der Vorrat ist leer. Danach erscheint keine zweite Spinne, weil der Kampf beendet ist und erst Ereignis 0x1e an der Tür ihn neu startet. Die Sonde hört deshalb auf, wie im ROM zu erwarten. Sewers (wie (1800)): „1 of 10“, kein Alarm, Räume wie beim Levelstart. Regression 11/15/27 err=0.
 - **Folge:** Jedes Level, in dem nach einem Tod nicht alle Skripte ruhten, bekam bisher kein Ereignis 7, also keine Neuinitialisierung durch die Skripte nach Continue.
+
+## (1801) Kamerabezug beim Fallen und beim Klettern: folgt der Hüfte (offener Punkt aus (1718))
+
+- **ROM:** `FUN_8c0ff998(ctx, hüfte)` (0x8c0ffa84..0x8c0ffaca): Ist ctx+0xc4 gesetzt (Fall) oder ctx+0x188 ≠ 0 bei ctx+0x194 == 48 (`CLIMB_OBSTACLE`), dann zieht ctx+0x60 je Takt um 0,3 zur Y-Höhe der Hüfte ctx+0x50, in Weltkoordinaten. Sonst zu Boden ctx+0x6c (`FUN_8c077d9c` ab der Hüfte) + 80 bzw. + 30.
+- **Port:** `hero_crouch.c`: In beiden Zuständen läuft der Bezug absolut zur Hüfte (Füße + 97,6, (1705)), sonst wie bisher Füße + 80/30. `HH_CAM_HEAD_HIP_OLD=1` = alt, `HH_CAM_HEAD_TRACE=1` druckt den Bezug je Takt.
+- **Gemessen** (S48_HQ_2, Index 27, `HH_CRATE_TEST="11:0:-x:climb"`): Beim Klettern liegt der Bezug 92–97 über den Füßen statt 80, die Füße steigen 495 → 605. Herunterlaufen (`HH_STICK="700:900:-1:0"`) löst einen Fall aus: Der Bezug bleibt zurück, 87 → 132 über den Füßen nach zehn Takten. Danach zieht er wieder auf 80. Regression 11/15/27 err=0.
+- **Bleibt anders:** Im Normalfall nimmt der Port die Füße, das ROM den GBSP-Boden unter der Hüfte. Beim Gehen ist das dasselbe; abweichen könnte es auf Kisten oder Objekten, die nicht im GBSP stehen. Nicht umgestellt, ohne Bildvergleich zu riskant.
+- Nebenbei: (1700) „Kürzung des Laufanteils bei scharfem Drehen nicht gebaut“ war veraltet, gebaut in (1703); dort vermerkt.

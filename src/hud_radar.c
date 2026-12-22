@@ -205,8 +205,9 @@ void hud_radar_set_enemy_alert(int ref, int level)
 {
     if (level < 0) level = 0;
     if (level > 3) level = 3;
-    { static int tr = -1, n = 0; if (tr < 0) tr = getenv("HH_ALERT_TRACE") ? 1 : 0;
-      if (tr && n++ < 60) fprintf(stderr, "[radar] enemy %d alert <- %d (frame %u)\n", ref, level, (unsigned)kmyGetFrameCount()); }
+    { static int tr = -1, n = 0, from = -1; if (tr < 0) { tr = getenv("HH_ALERT_TRACE") ? 1 : 0;
+        const char *fe = getenv("HH_ALERT_TRACE_FROM"); if (fe) { tr = 1; from = atoi(fe); } }   /* (1800) window */
+      if (tr && (from < 0 || (int)kmyGetFrameCount() >= from) && n++ < 60) fprintf(stderr, "[radar] enemy %d alert <- %d (frame %u)\n", ref, level, (unsigned)kmyGetFrameCount()); }
     for (int i = 0; i < g_enemy_alert_n; i++) {
         if (g_enemy_alert[i].ref == ref) { g_enemy_alert[i].level = level; goto reduce; }
     }

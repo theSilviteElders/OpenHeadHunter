@@ -80106,3 +80106,8 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Ursache 2:** `los_cached`/`sphere_cached` wurden weder im Checkpoint noch in `asb_enemy_reset_home()` geleert. Bis zum nächsten 8-Takt-Scan des Gegners galt Jack als gesehen. Jetzt in beiden 0. `HH_CK_SIGHT_OLD=1` = alt.
 - **Gemessen:** Nur Ursache 1 behoben: Alarm ein Bild später (1302), nach dem „Sehen“. Beide behoben: 150 s nach Continue kein Sehen und kein Alarm. Regression 11/15/27 err=0.
 - **Nicht untersucht:** Das Pendeln 3 ↔ 2 alle ~310 Bilder im alten Lauf, wenn der Held still am Eingang steht.
+
+### (1800) Nachtrag: Pendeln 3 ↔ 2 bei langem Alarm, und Punktestand bei Neuem Spiel
+
+- **Pendeln:** Tritt auch ohne Checkpoint auf. Sewers mit `HH_GOD=1`, Alarm bei Bild 825, Jack läuft weg (`HH_STICK="900:3000:0:1"`): Bild 6976, 7905, 8215, 14260 je 3 → 2 und nach 2–3 Bildern wieder → 3. `HH_ALERT_TRACE_FROM=6900` (neu, Spur ab einem Bild): Gegner 2 (Objekt 450) schreibt als einziger noch 3, dann für drei Bilder 2, also Zielkategorie 2 (FindHero) zwischen zwei Alerted-Zielen (3). Zielkategorie = Gegnerstufe ist `FUN_8c05ba96`; ob das Original genauso kurz absackt und die Musik dabei umschaltet, ist offen und gehört in den Vergleich mit dem Original. Keine Änderung.
+- **Punktestand bei Neuem Spiel / New Game Plus** (offen aus (1794)): im Code geprüft. API[307] (`new_game_reset`, NEWGAME.ASB) und `asb_new_game_plus()` rufen beide `skillpoint_hud_new_game()`. `FUN_8c048f90` setzt zusätzlich das Ziel 0x8c149f3c = 350,0; das rechnet der Port beim Levelstart (`skillpoint_hud_spawn`) ohnehin aus der Stufe neu. 0x8c149f54 hat keine Port-Kopie. Kein Lauftest, weil die Sonde `HH_SKILLPOINT_TEST` den Zähler beim Levelstart setzt.

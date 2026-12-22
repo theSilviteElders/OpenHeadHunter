@@ -33766,6 +33766,14 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
         fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid_index=-1 (no current-grid "
                 "selector on this port) -- spawn point only\n", room_id);
     } else {
+        /* (1804) FUN_8c06e868 first sets the point's Y to the ground below it
+         * (FUN_8c077d9c = asw_ground_probe) and classifies that.  The ship
+         * maps split on decks, so a raw Y of -2320 fell outside SHIP_B3_MAP:
+         * 39 of SHIP_CARGO's 41 points had no cell and rooms 70-72 could
+         * never be entered.  HH_ROOM_TRIG_GROUND_OLD=1 = raw Y. */
+        float gy; int surf = 0;
+        if (!getenv("HH_ROOM_TRIG_GROUND_OLD") && asw_ground_probe(point[0], point[1], point[2], &gy, &surf))
+            point[1] = gy;
         cell_id = asb_trigger_grid_classify(grid_index, point);
     }
     if (grid_index >= 0 && cell_id < 0) {
@@ -33778,6 +33786,15 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
         fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid[%d] gave no cell "
                 "(not loaded, or point outside every leaf) -- spawn point only\n",
                 room_id, grid_index);
+        if (getenv("HH_ROOM_TRIG_PROBE")) {
+            fprintf(stderr, "[trig-probe] room %d point (%.0f %.0f %.0f) w=%.0f:", room_id, point[0], point[1], point[2], pop4);
+            for (int g = 0; g < 8; g++) {
+                float sw[3] = { point[0], point[2], point[1] }, nz[3] = { point[0], point[1], -point[2] }, nx[3] = { -point[0], point[1], point[2] };
+                fprintf(stderr, " g%d=%d/%d/%d/%d", g, asb_trigger_grid_classify(g, point), asb_trigger_grid_classify(g, sw),
+                        asb_trigger_grid_classify(g, nz), asb_trigger_grid_classify(g, nx));
+            }
+            fprintf(stderr, "\n");
+        }
     }
     AsbRoomTrigger *t = &r->triggers[r->trigger_count++];
     t->grid_index = grid_index;
@@ -34227,7 +34244,46 @@ static void asb_room_selftest(void)
                 g_asb_room_count, points, own, other);
 }
 
+static void asb_room_check_triggers_port(const float pos[3]);
+
+/* (1803) Probe: FUN_8c06f084's own pick, next to the port's.  The ROM looks
+ * only when the hero's cell in the ACTIVE map (DAT_8c14d790/d794, the pair
+ * event 0x23 hangs on) changes, then takes the FIRST armed, uncleared room
+ * with a trigger of exactly that grid and cell -- no incumbent rule.  With
+ * HH_ROOM_PICK_CMP=1 every cell change where the two would differ is printed;
+ * nothing is changed. */
 void asb_room_check_triggers(const float pos[3])
+{
+    static int cmp = -1, last_map = -2, last_cell = -2, diffs = 0, changes = 0;
+    if (cmp < 0) cmp = getenv("HH_ROOM_PICK_CMP") != NULL;
+    asb_room_check_triggers_port(pos);
+    if (!cmp) return;
+    int idx = map_hud_active();
+    int cell = idx >= 0 ? asb_trigger_grid_classify(idx, pos) : -1;
+    if (cell < 0) cell = 0;
+    if (idx == last_map && cell == last_cell) return;
+    last_map = idx; last_cell = cell;
+    changes++;
+    AsbRoom *rom = NULL;
+    for (int i = 0; i < g_asb_room_count && !rom; i++) {
+        AsbRoom *r = &g_asb_rooms[i];
+        if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, r->id)) continue;
+        if (!asb_cond_flag_get(ASB_BANK_ROOM_ARMED, r->id)) continue;
+        for (int j = 0; j < r->trigger_count; j++)
+            if (r->triggers[j].grid_index == idx && r->triggers[j].cell_id == cell) { rom = r; break; }
+    }
+    int rom_id = rom && rom != g_asb_current_room ? rom->id : (g_asb_current_room ? g_asb_current_room->id : -1);
+    int port_id = g_asb_current_room ? g_asb_current_room->id : -1;
+    if (rom_id != port_id && diffs < 40) {
+        diffs++;
+        fprintf(stderr, "[room-cmp] map %d cell %d: ROM would pick room %d, port has room %d (render frame %u)\n",
+                idx, cell, rom_id, port_id, (unsigned)kmyGetFrameCount());
+    }
+    if ((changes % 50) == 1)
+        fprintf(stderr, "[room-cmp] %d cell change(s), %d difference(s) so far\n", changes, diffs);
+}
+
+static void asb_room_check_triggers_port(const float pos[3])
 {
     if (!g_asb_room_selftest_done) {
         g_asb_room_selftest_done = 1;

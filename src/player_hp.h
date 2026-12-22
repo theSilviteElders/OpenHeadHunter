@@ -53,6 +53,7 @@ void  player_hp_set_max(float max_hp);
 float player_hp_armour(void);
 float player_hp_armour_max(void);
 void  player_hp_armour_reset(void);
+void  player_hp_armour_set(float a);              /* (1798) test aid only */
 /* once a 30-Hz frame step g (1.0 = one frame) */
 void  player_hp_armour_tick(float g);
 /* FUN_8c090228's test and effect; 1 = used (the caller removes the item) */

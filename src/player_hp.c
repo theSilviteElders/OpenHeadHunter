@@ -29,6 +29,8 @@ static float g_armour_max = 50.0f;
 float player_hp_armour(void)     { return g_armour; }
 float player_hp_armour_max(void) { return g_armour_max; }
 
+void player_hp_armour_set(float a) { g_armour = a; }   /* (1798) test aid */
+
 void player_hp_armour_reset(void)
 {
     g_armour = 0.0f;

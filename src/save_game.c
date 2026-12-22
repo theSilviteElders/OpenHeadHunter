@@ -225,6 +225,10 @@ int save_game_load(int slot)
      * success lets FUN_8c09c6c2 apply it.  The readers here write while
      * they read, so keep the live flags and banks and put them back if the
      * file ends early -- a failed load leaves nothing behind. */
+    {   /* (1798) HH_ARMOUR_BEFORE_LOAD=<v>: armour left over from a previous game */
+        const char *a = getenv("HH_ARMOUR_BEFORE_LOAD");
+        if (a) { player_hp_armour_set((float)atof(a)); fprintf(stderr, "[save] armour before the load: %.1f\n", player_hp_armour()); }
+    }
     char *undo = NULL; size_t undo_n = 0;
     FILE *u = open_memstream(&undo, &undo_n);
     int have_undo = u && asb_state_serialize_live(u) && inventory_serialize(u, 0) && inventory_serialize_second(u, 0);
@@ -260,6 +264,10 @@ int save_game_load(int slot)
     if (ok) {                                            /* (1777) _DAT_8c2e1ab0 = _DAT_8c2cf060; older files: full */
         float hp;
         player_hp_set(fread(&hp, 4, 1, f) == 1 && hp > 0.0f ? hp : player_hp_max());
+        /* (1798) FUN_8c0dcb04 0x8c0dcb2e: fldi0 -> 0x8c2e1ab4, the armour
+         * pool ctx+0xa0 is empty after a load, like after Continue. */
+        const char *e = getenv("HH_LOAD_ARMOUR_OLD");
+        if (!(e && e[0] == '1')) player_hp_armour_reset();
     }
     int32_t cam = -1;                                    /* (1793) older files: the level's registered camera */
     if (ok && fread(&cam, 4, 1, f) != 1) cam = -1;
@@ -272,8 +280,8 @@ int save_game_load(int slot)
     save_game_set_disc(h.disc);                         /* (1672) geladen wird von der Disc des Stands */
     asb_stage_entry_transform(pos, yaw, cam);
     asb_request_level_change(h.scene);
-    fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, camera %d, '%s'\n",
-            slot + 1, h.scene, pos[0], pos[1], pos[2], yaw, (int)cam, h.caption);
+    fprintf(stderr, "[save] slot %d loaded: -> %s at (%.0f, %.0f, %.0f) yaw %.0f, camera %d, '%s', hp %.1f, armour %.1f\n",
+            slot + 1, h.scene, pos[0], pos[1], pos[2], yaw, (int)cam, h.caption, player_hp_get(), player_hp_armour());
     return 1;
 }
 

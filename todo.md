@@ -80372,3 +80372,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Die Sonde bleibt deshalb aus.
   - Nächster Schritt: Aim/Ready auf einen Zielpunkt im Waffenstand (Klasse 0, `asb_enemy_aim_clips`) nachlesen, dann die Sonde zur Vorgabe machen.
 - `api_181` (`FUN_8c024374`) löscht `walk_active` ebenso. Nicht geändert, weil ungeprüft, ob dort ein Gang laufen kann.
+
+## (1817) Befund: Fire auf einen Skriptpunkt wartet nicht auf die gehobene Waffe (Grund, warum die Sonde aus (1815) daneben schießt)
+
+- **Gemessen** (S22_GS, `HH_SCENE_BLIND=1 HH_GOD=1 HH_ENEMY_SHOT_TRACE=1 HH_ENEMY_PTSHOT=1`): Bei jedem Dosenschuss gilt `oben 0.00 Schicht 1 Hoehe 0.00`. Die Zielschicht steht, die Waffe ist aber noch ganz unten (aiobj+0xbc = 0).
+- **Ursache im Port:** Die Wartebedingung im Fire-Teilziel (`asb_api.c`, Kommentar „(1525) +0x7c, (1712) +0xbc too“) greift nur bei `pl && (aim_at_player || sees_player)`. Sie dreht den Gegner zudem zu Jack (`asb_enemy_face_point(o, pl->pos)`). Für einen Skriptpunkt fällt der Schuss sofort.
+- **ROM (1712):** Fire wartet auf `+0xbc == 1` (0x8c0dde3e, 0x8c0fbf1a), unabhängig vom Ziel.
+- **Nächster Schritt:** die Wartebedingung auf Skriptziele ausdehnen, ohne die Drehung zu Jack. Dann die Sonde `HH_ENEMY_PTSHOT=1` erneut messen (Dosentreffer zählen) und gegebenenfalls zur Vorgabe machen.
+- **Gebaut:** nur die Spur. `HH_ENEMY_SHOT_TRACE` druckt jetzt auch `aim_up`, `aim_layered` und `aim_height`. Keine Regression nötig: Die Änderung liegt nur im Ausgabezweig der Sonde; gebaut ohne Warnung.

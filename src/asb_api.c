@@ -12653,9 +12653,9 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         memcpy(muzzle, mS, sizeof muzzle);
         for (int k = 0; k < 3; k++) dir[k] = aimed ? D[k] : mF[k] * 5000.0f;
         if (getenv("HH_ENEMY_SHOT_TRACE"))
-            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
+            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit, oben %.2f Schicht %d Hoehe %.2f\n",
                     i, what, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
-                    mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl);
+                    mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl, e->aim_up, e->aim_layered, e->aim_height);
     }
     float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     int ps;

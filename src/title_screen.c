@@ -7,6 +7,7 @@
 #include <math.h>
 #include <ctype.h>
 #include <GL/gl.h>
+#include "rumble.h"
 #include "title_screen.h"
 #include "kamui2.h"
 #include "config.h"
@@ -426,6 +427,8 @@ static void draw_options(void)
                               locale_table_row("STRING_COLLECTION", val_row[i][0]), " <",
                               locale_table_row("STRING_COLLECTION", label_row[i]) };
         uint32_t cl[5] = { lab, on ? COL_OFF : COL_ON, on ? COL_ON : COL_OFF, lab, lab };
+        if (i == 1 && !getenv("HH_OPT_VIB_SKIP_OLD") && !rumble_present())   /* (1802) all three ff454545 */
+            for (int k = 0; k < 5; k++) cl[k] = COL_OFF;
         draw_pieces(0x208, 0xbe + 0x1e * i, 5, pc, cl);
     }
     static const int plain_row[4] = { 71, 72, 73, 74 };
@@ -596,6 +599,18 @@ static void handler(int a, int b, int start)
         if (entry) { g.y_max = 6; g.y_min = 0; g.x_max = 1; g.cur_y = 0; }
         widgets_show((1 << W_BG1) | (1 << W_BG2) | (1 << W_RING) | (1 << W_BG4) | (1 << W_BUTTONS));
         g.b_target = ST_SELECT; g.start_target = ST_OPTIONS;
+        {   /* (1802) FUN_8c0edd30's two FUN_8c115584 checks around the frame
+             * (cursor 1 -> 0 at the start, 0 -> 1 at the end) amount to: no
+             * Jump Pack, row 1 (VIBRATION) is skipped -- down from 0 lands
+             * on 2, up from 2 on 0.  HH_OPT_VIB_SKIP_OLD=1 = reachable. */
+            static int prev_y = 0;
+            if (entry) prev_y = g.cur_y;
+            if (g.cur_y == 1 && !getenv("HH_OPT_VIB_SKIP_OLD") && !rumble_present())
+                g.cur_y = prev_y <= 0 ? 2 : 0;
+            if (g.cur_y != prev_y && getenv("HH_TITLE_OPT_TRACE"))
+                fprintf(stderr, "[title] options row %d -> %d (render frame %u)\n", prev_y, g.cur_y, (unsigned)kmyGetFrameCount());
+            prev_y = g.cur_y;
+        }
         g.a_target = g.cur_y == 3 ? ST_ADJUST : g.cur_y == 4 ? ST_LANGUAGE : g.cur_y == 6 ? ST_SELECT : ST_OPTIONS;
         if (g.state == g.next && (a || g.toggled)) {
             g.toggled = 0;

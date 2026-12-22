@@ -80142,3 +80142,9 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Selbsttest `HH_OPTIONS_TEST=1`, neu mit Wertausgabe): ohne Modul runter 2 3 0 2, hoch 0 3 2 0; mit Modul runter 1 2 3 0, hoch 3 2 1 0. Regression 11/15/27 err=0.
 - **Nebenbefund:** Der Textarm desselben Selbsttests schlägt mit deutscher Sprache fehl (5 von 12 Texten), weil er englische Namen erwartet. Das bestand schon vorher und ist nicht angefasst.
 - **Gedimmt (Nachtrag):** Ja, 0x8c086f20..0x8c086f30 setzt ohne Modul die drei Farbslots der Zeile (Etikett @28, „an“ @36 = 0x8c2e3020, „aus“ @32 = 0x8c2e301c) auf ff454545. `menu_options_colour()` gibt dann für Zeile 1 nur noch ff454545 zurück; der Selbsttest prüft das (Farben: 0 Fehler mit und ohne Modul). Im Bild nicht angesehen.
+
+### (1802) Nachtrag: dasselbe im Optionsmenü des Titels (FUN_8c0edd30)
+
+- **ROM:** `FUN_8c0edd30` fragt `FUN_8c115584` zweimal je Bild: am Anfang Cursor +0x18 von 1 auf 0, am Ende von 0 auf 1. Zusammen mit der Cursorbewegung dazwischen heißt das ohne Rüttelmodul: Zeile 1 (VIBRATION) wird übersprungen, runter von 0 landet auf 2, hoch von 2 auf 0. Die drei Farben der Zeile werden ff454545.
+- **Port:** `title_screen.c` im Zustand ST_OPTIONS, Sprung über die vorige Zeile, und `draw_options()` dimmt die Zeile. Schalter wie oben (`HH_OPT_VIB_SKIP_OLD`, `HH_RUMBLE_PRESENT`); Spur `HH_TITLE_OPT_TRACE=1`.
+- **Gemessen** (`hbntsc.cfg`, `HH_TITLE_TEST="360:s,440:d,470:d,520:a,620:d,660:d,700:u,740:u,780:u"`): ohne Modul 0 → 2 → 3 → 2 → 0, mit Modul 0 → 1 → 2 → 1 → 0. Regression 11/15/27 err=0. Im Bild nicht angesehen.

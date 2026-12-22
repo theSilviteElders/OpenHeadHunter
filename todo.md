@@ -79062,7 +79062,7 @@ Schalter: `HH_CAM_FOV80=1` = alt. Regression 11/15/27: err=0.
 
 **Gemessen** (Sewers, 30 s, Jack steht an der Ecke, unverwundbar): Treffer auf Jack 102 → 112. Je ein Lauf.
 
-**Offen:** Ziel 9 (Investigate) setzt den Fokus auf die letzte bekannte Lage `+0x4bb0`, Ziel 17 bei der Rakete auf `+0x4c70`. Dort ist der Port unverändert.
+**Offen:** ~~Ziel 9 (Investigate) setzt den Fokus auf die letzte bekannte Lage `+0x4bb0`, Ziel 17 bei der Rakete auf `+0x4c70`. Dort ist der Port unverändert.~~ Ziel 9 gebaut in (1814); Ziel 17 dreht seit (967) zur Rakete.
 
 ## (1708) Munitionsanzeige: die drei Striche lagen unter der Zahl
 

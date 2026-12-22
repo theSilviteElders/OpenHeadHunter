@@ -80206,3 +80206,16 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `FUN_8c01adb0` = Adam3-Ziel 48 `Adam3_HitByHero` (Fall 0x30 in `FUN_8c059f84`): wählt zufällig Stimme 1 oder 4 und meldet „Goal_Completed“. Kein Setzer: ADAM3.PPF setzt nur 46 (`Adam3_Normal`) und 47 (`Adam3_KillHero`); auf Treffer (Ereignis 128, `Adam3_Shot`) antwortet es mit Zeilen 8 (30/4 und 55), nicht mit Ziel 48. API[186] hat keinen Skriptaufrufer.
   - `FUN_8c0a3ad4` = Fußgängerpfade (API[98]/[99] ohne Skriptaufrufer, siehe oben).
   - `FUN_8c1127fc` = Zufallsziffern (3 Reihen) des Modalfensters 0x13 von API[445]–[447]; die drei APIs ruft kein Skript auf.
+
+## (1806) VR-Pausenmenü in den Lizenztests (FUN_8c09308a / FUN_8c09317c): WEITER, ERNEUT VERSUCHEN, VERLASSEN
+
+- **Anlass:** dieselbe Suche wie (1805) über die Aufrufer des Skriptereignis-Versands `FUN_8c0dc278`. `FUN_8c09317c` hatte kein Port-Gegenstück.
+- **ROM:**
+  - `FUN_8c04ceac` öffnet bei Start und gesetzter Flagge 0xbd/1 (VR) nicht das Pausenmenü, sondern `FUN_8c09308a`. Der Port druckte dort nur „den dieser Port nicht hat“.
+  - `FUN_8c09308a` öffnet nur, solange `_DAT_8c247660` < 0 (Test läuft), und setzt es auf 2. Das Zeichnen nimmt dafür Zeile 156 „PAUSE“ (orange, y 180); der Port hatte diesen Fall schon.
+  - Das Listen-Widget `DAT_8c150e1c` steht bei (0, 0xdc), 640 breit, 3 × Höhe von Font_options_small. Zeilen: 158 WEITER, 157 ERNEUT VERSUCHEN, 141 VERLASSEN. Dazu `FUN_8c093d40(1)` = Modus 0x1a, Klänge angehalten.
+  - Antwort `FUN_8c09317c`: 0 = `FUN_8c093d40(0)` (weiter); 1 = dazu Continue `FUN_8c0dcc50`, `FUN_8c09568c`, Ereignis 1 an das Levelskript, Einblendung 20; 2 = Abblende 25/30 und `FUN_8c095444("VRMenu")`.
+- **Gebaut (`licence_test.c`, `licence_test_pause()`, Aufruf aus `pm_start_button`):** dasselbe Ergebnismenü mit drei Zeilen. ERNEUT VERSUCHEN nimmt den Neuaufbau des Levels wie Retry (677), VERLASSEN den EXIT-Weg. `HH_VR_PAUSE_OLD=1` = alt.
+- **Gemessen** (LICENCE_A02, Index 34, `HH_PM_START_AT=900`, `HH_LICENCE_TEST`): WEITER → zurück im Test; ↓ + A → Neustart (Test 9 beginnt zweimal); 3 × ↓ + A → Cursor bleibt bei 2, „request_level_change: 'VRMenu'“. Regression 11/15/27 err=0.
+- **Offen:** Die B-Taste in dieser Liste ist nicht gelesen und tut im Port nichts. Das Bild habe ich nicht angesehen. Das Zurückschreiben von `_DAT_8c2e1ab0` aus `0x8c247668` bei WEITER (Wert beim Öffnen gesichert) ist nicht gebaut; was dort liegt, ist nicht bestimmt.
+- **Rest der Suche:** `FUN_8c0b5288` (Spinnen-Rückruf) baut der Port als `asb_spider_killed`; `FUN_8c0ee814` (Titelklänge) steckt in `title_screen.c`; `FUN_8c0df55c` ist eine Hülle; `FUN_8c0db030` gehört zur unbenutzten Spline-Instanz.

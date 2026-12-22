@@ -63,6 +63,7 @@ void licence_test_api(int mode, int arg2, int arg3);/* API[536] modes 0/1/2/3/5/
 void licence_test_reset(void);                      /* level teardown */
 int  licence_test_active(void);                     /* DAT_8c150e18 */
 int  licence_test_result(void);                     /* _DAT_8c247660 */
+int  licence_test_pause(void);                      /* (1806) FUN_8c09308a, Start in a VR test */
 
 enum { LICENCE_TEST_NONE = 0, LICENCE_TEST_BUSY, LICENCE_TEST_RESTART, LICENCE_TEST_EXIT };
 

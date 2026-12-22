@@ -40,7 +40,8 @@ static struct {
     int saved_mode;                 /* _DAT_8c24765c */
     int list_up;                    /* DAT_8c150e1c +0x24 */
     int cursor;
-    int rows[2];                    /* STRING_COLLECTION rows */
+    int rows[3];                    /* STRING_COLLECTION rows */
+    int nrows;                      /* (1806) 2, or 3 for the VR pause list */
     int pending;                    /* LICENCE_TEST_RESTART / _EXIT once */
     float acc;                      /* 30 Hz frame accumulator */
 } g;
@@ -78,9 +79,28 @@ static void result_mode(int on)
 
 static void open_list(int row0, int row1)
 {
-    g.rows[0] = row0; g.rows[1] = row1;
+    g.rows[0] = row0; g.rows[1] = row1; g.nrows = 2;
     g.cursor = 0; g.list_up = 1; g.msg_delay = 0; g.panel = 0;
     list_widget_reset();
+}
+
+/* (1806) FUN_8c09308a, the VR pause list: Start while a test runs and
+ * flag 0xbd/1 is set (FUN_8c04ceac's other branch).  Only while
+ * _DAT_8c247660 < 0; it becomes 2 ("Pause", row 156 in the draw), the
+ * list at y 0xdc, 640 wide, 3 rows of Font_options_small: 158 WEITER,
+ * 157 ERNEUT VERSUCHEN, 141 VERLASSEN; FUN_8c093d40(1) = mode 0x1a.
+ * HH_VR_PAUSE_OLD=1 = Start does nothing (as before). */
+int licence_test_pause(void)
+{
+    if (getenv("HH_VR_PAUSE_OLD")) return 0;
+    if (!g.active || g.result >= 0) return 0;
+    result_mode(1);
+    g.result = 2;
+    g.rows[0] = 158; g.rows[1] = 157; g.rows[2] = 141; g.nrows = 3;
+    g.cursor = 0; g.list_up = 1; g.msg_delay = 0; g.panel = 0;
+    list_widget_reset();
+    fprintf(stderr, "[licence] VR pause (FUN_8c09308a): licence %d\n", g.licence);
+    return 1;
 }
 
 /* FUN_8c09403c */
@@ -164,6 +184,23 @@ void licence_test_reset(void)
  * leaves for "VRMenu". */
 static int commit(int row)
 {
+    if (g.result == 2) {
+        /* (1806) FUN_8c09317c: 0 = FUN_8c093d40(0), back to the test;
+         * 1 = also FUN_8c0dcc50 (Continue) + event 1 to the level script =
+         * the port's rebuild, like Retry below; 2 = fade + "VRMenu". */
+        if (row == 0) {
+            result_mode(0);
+            fprintf(stderr, "[licence] VR pause: WEITER\n");
+            return LICENCE_TEST_BUSY;
+        }
+        if (row == 1) {
+            result_mode(0);
+            g.pending = LICENCE_TEST_RESTART;
+            fprintf(stderr, "[licence] VR pause: ERNEUT VERSUCHEN -> restart\n");
+            return g.pending;
+        }
+        row = 1;                                       /* VERLASSEN = the EXIT below */
+    }
     result_mode(0);
     if (row == 0) {
         g.pending = LICENCE_TEST_RESTART;
@@ -229,9 +266,9 @@ int licence_test_tick(float dt, int nav, int confirm, int cancel)
     }
     if (!g.list_up) return LICENCE_TEST_NONE;
     if (nav < 0 && g.cursor > 0) { g.cursor--; menu_sound(1); }
-    if (nav > 0 && g.cursor < 1) { g.cursor++; menu_sound(1); }
+    if (nav > 0 && g.cursor < (g.nrows > 2 ? g.nrows - 1 : 1)) { g.cursor++; menu_sound(1); }
     if (confirm) { menu_sound(2); return commit(g.cursor); }
-    if (cancel)  { menu_sound(3); return commit(1); }
+    if (cancel && g.result != 2) { menu_sound(3); return commit(1); }   /* (1806) B in the pause list: not read, nothing */
     return LICENCE_TEST_BUSY;
 }
 
@@ -343,8 +380,11 @@ static void draw(void)
         float lh = ui_text_line_height("Font_Estile");
         if (lh <= 0.0f) lh = 20.0f;
         ListWidget l = { "Font_Options_small", 0, 0xff, 0x280, (int)(lh * 2.0f), 2, g.cursor, 1, 1, { 0 } };
-        l.rows[0] = locale_table_row("STRING_COLLECTION", g.rows[0]);
-        l.rows[1] = locale_table_row("STRING_COLLECTION", g.rows[1]);
+        if (g.result == 2) {                           /* (1806) FUN_8c11d41c(list, 0, 0xdc, 640, 3 * h) */
+            float ph = ui_text_line_height("Font_options_small");
+            l.y = 0xdc; l.h = (int)((ph > 0.0f ? ph : 20.0f) * 3.0f); l.count = 3;
+        }
+        for (int k = 0; k < l.count; k++) l.rows[k] = locale_table_row("STRING_COLLECTION", g.rows[k]);
         list_widget_draw(&l);
     }
 }

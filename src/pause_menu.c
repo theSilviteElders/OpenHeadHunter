@@ -1,5 +1,6 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
+#include "licence_test.h"
 #include "pause_menu.h"
 #include "rumble.h"
 #include "hud_sprite.h"   /* (1464) hud_sprite_bind_filter */
@@ -2005,6 +2006,7 @@ static void pm_start_button(void)
     }
 
     if (!pause_menu_start_gate()) {
+        if (licence_test_pause()) return;                      /* (1806) */
         /* Das ROM oeffnet hier den VRMenu-Schieber. Den gibt es nicht --
          * und eine Zeile zu drucken ist ehrlicher, als still nichts zu
          * tun und den Knopf fuer kaputt zu halten. */

@@ -37,6 +37,10 @@
 
 /* Back to the ROM image's static flags, every unlock cleared. */
 void document_db_reset(void);
+/* (1809) FUN_8c11b972, from FUN_8c0dcb04 after a save is loaded: every
+ * record whose bank-0x87 bit is set gets the UNLOCKED bit (| 2) -- only that,
+ * nothing cleared, no section opened.  HH_DOC_RESTORE_OLD=1 = not. */
+int  document_db_restore_from_flags(void);
 
 /* FUN_8c11b82c(id, on) -- `id` is the ARGUMENT, i.e. record `id + 1`.
  * Returns 1 if the id was in range. */

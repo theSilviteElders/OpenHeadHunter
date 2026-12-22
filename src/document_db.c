@@ -106,6 +106,17 @@ void document_db_reset(void)
     g_doc_inited = 1;
 }
 
+int document_db_restore_from_flags(void)
+{
+    const char *e = getenv("HH_DOC_RESTORE_OLD");
+    if (e && e[0] == '1') return 0;
+    docdb_init_once();
+    int n = 0;
+    for (int id = 0; id < DOCDB_MAX_ARG; id++)            /* local_8 < 0x3b */
+        if (asb_cond_flag_query(0x87, id)) { g_doc_flags[id + 1] |= (unsigned short)DOCDB_UNLOCKED; n++; }
+    return n;
+}
+
 /* An ARGUMENT id addresses record id+1 -- see document_db.h. Every accessor
  * goes through this so the off-by-one lives in exactly one place. */
 static int doc_rec(int id)

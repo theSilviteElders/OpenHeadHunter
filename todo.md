@@ -80258,3 +80258,21 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - LICENCE_A02 (34): Raum 22 wie vorher.
   - Regression 11/15/27 err=0.
 - **Nicht gemessen:** Den Fall „Skript betritt Raum X, Held steht in der Zelle von Raum Y“ habe ich in keinem Lauf gesehen. Der Verzug von einem Bild (im ROM läuft der Scanner vor `FUN_8c04ec14`, der `d794` schreibt) ist nicht nachgebaut.
+
+## (1809) Dokumente nach dem Laden wieder freigeschaltet (FUN_8c11b972); Befund: die Bedienung der Dokumentliste im Pausenmenü fehlt
+
+- **Anlass:** Suche über die Aufrufer der Flaggenfunktionen `FUN_8c07100c`/`FUN_8c070f98` ohne Port-Verweis. Übrig blieben fünf:
+  - `FUN_8c0569d0`/`FUN_8c056abc` gehören zu API[270] (0 Aufrufe im Korpus, (1807)); `FUN_8c086056` hat keinen Aufrufer.
+  - `FUN_8c083720` füllt die Zieltabelle aus Bank 0xc0. Der Port liest die Ziele unmittelbar aus den Flaggen, braucht das also nicht.
+  - `FUN_8c11b972` war eine echte Lücke.
+- **ROM:** `FUN_8c0dcb04` (Spielstand laden) kopiert die Flaggenbänke zurück und ruft dann `FUN_8c11b972`. Das setzt für jedes Dokument 0..58 mit gesetztem Bit in Bank 0x87 das Bit FREIGESCHALTET (| 2) im Satz `0x8c15473e + n·0x14` (= Satz n+1 wie `doc_rec`). Nur das: Nichts wird gelöscht, kein Abschnitt aufgeklappt. Außer `FUN_8c11b82c` (setzen/löschen) und `FUN_8c11b972` schreibt nur `FUN_8c11c4e8` (Abschnitt auf- und zuklappen) die Tabelle; im Abbild sind alle Abschnitte zu (0x1).
+- **Port bisher:** Die Bank kam mit dem Stand zurück, die Tabelle nicht. In einem neuen Prozess waren nach dem Laden alle Dokumente gesperrt; ein später gefundenes Dokument zeigte deshalb seine früher gefundenen Nachbarn nicht.
+- **Gebaut:** `document_db_restore_from_flags()`, aufgerufen am Ende von `save_game_load`. `HH_DOC_RESTORE_OLD=1` = alt.
+- **Gemessen:** Bank (24) mit `HH_DOCSCREEN=1` (schaltet alle frei) und `HH_SAVE_AT=900` gespeichert, dann im neuen Prozess über das Titelmenü geladen (h1ntsc.cfg, `HH_TITLE_TEST="360:s,440:d,500:a,620:a"`): „59 document(s) unlocked again“, alt 0. Regression 11/15/27 err=0.
+- **Befund, nicht gebaut — die Database-Seite des Pausenmenüs ist im Port nur ein Bild:**
+  - `FUN_8c088bf4` ruft auf Unterseite 0 jedes Bild `FUN_8c11a362` auf. Hoch/runter (Achse 9/10, Taste 0xd/0xe) bewegen den Cursor `DAT_8c152634` über alle Zeilen mit `flags & 5`, also AUCH über Abschnittsüberschriften. Die Grenze kommt aus `FUN_8c11bb46`; jeder Schritt schließt das Dokument und spielt Klang 1.
+  - A (Taste 2) öffnet das Dokument (`DAT_8c152658` = 1, Klang 2) und ruft `FUN_8c11c4e8(cursor)`. Auf einer Überschrift klappt das den Abschnitt um und setzt bzw. löscht Bit 4 aller freigeschalteten Dokumente darunter.
+  - B (Taste 3) schließt (Klang 3). X (Taste 4) springt über die Wortliste `0x8c30ea08` (nicht gelesen).
+  - `FUN_8c119900` zeichnet bei geschlossenem Dokument rechts den Namen der Auswahl (font_menu, Anker + 0x199, y 0xf4), bei offenem den Text (`FUN_8c11c090`, löscht dabei Bit 8 „neu“). Jeder neue Fund (`FUN_8c11b82c`) setzt `DAT_8c152658` = 1, das Menü öffnet also mit dem neuen Dokument.
+  - **Port:** `pause_menu.c` ruft nur `document_screen_draw_list`. `document_screen.c` lässt den Cursor nicht auf Überschriften und kennt kein Zuklappen; Text und Blättern gibt es nur im Sichtgerät `HH_DOCSCREEN`.
+  - **Nächster Schritt:** `FUN_8c11a362` + `FUN_8c11c4e8` nachbauen und den Text aus `document_screen_draw` in die Pausenseite holen; vorher `FUN_8c11c090` ganz lesen (Bildfeld, Seiten) und ein Bild ansehen.

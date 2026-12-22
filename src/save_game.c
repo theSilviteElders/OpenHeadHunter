@@ -6,6 +6,7 @@
 #include <time.h>
 #include <stdint.h>
 #include <sys/stat.h>
+#include "document_db.h"
 #include "save_game.h"
 #include "player_hp.h"
 #include "game_stats.h"
@@ -273,6 +274,10 @@ int save_game_load(int slot)
     if (ok && fread(&cam, 4, 1, f) != 1) cam = -1;
     if (ok) { float p = 0.0f; if (fread(&p, 4, 1, f) != 1) p = 0.0f; skillpoint_hud_restore(p); }   /* (1794) */
     if (ok) inventory_deserialize_second(f);             /* (1795) */
+    if (ok) {                                            /* (1809) FUN_8c0dcb04 -> FUN_8c11b972 */
+        int nd = document_db_restore_from_flags();
+        fprintf(stderr, "[save] %d document(s) unlocked again from flag bank 0x87 (FUN_8c11b972)\n", nd);
+    }
     fclose(f);
     if (!ok) { fprintf(stderr, "[save] slot %d unreadable: %s\n", slot + 1, path); return 0; }
     if (!h.scene[0]) return 0;

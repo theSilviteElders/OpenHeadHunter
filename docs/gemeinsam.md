@@ -422,3 +422,9 @@ Laut ROM stellt Continue den Modus 29 (Spinne steuern) wieder her, das Bankskrip
 Im Port fällt die Alarmstufe bei einem langen Alarm alle paar Sekunden für 2–3 Bilder von 3 auf 2 und steigt dann wieder. Ein Gegner wechselt dabei kurz von Alerted auf FindHero. Das kann so im ROM stehen, oder es ist ein Fehler der Zielwahl.
 - **Ablauf:** In Flycast in den Sewers Alarm auslösen, weglaufen und außer Sicht bleiben, ein bis zwei Minuten warten. Ich lese dabei 0x8c235594 (die Alarmstufe) über den Speicher mit.
 - **Entscheidet:** Springt der Wert im Original auch kurz auf 2? Wenn nein, suche ich in der Zielwahl nach dem Fehler.
+
+## Pausenmenü, Database-Seite: Bildvergleich (todo (1811)/(1812)) -- offen
+
+Die Seite ist nach dem ROM gebaut: Liste links, Text rechts, „HOCH“/„RUNTER“ mit X/A darunter, neue Dokumente orange. Es fehlen die Kachel `LEILA_DATA_CAPTION_BG` unter den Überschriften (ihre Lage hängt an Laufzeitwerten) und das weiche Rollen beim Blättern.
+- **Ablauf:** In Flycast das Pausenmenü öffnen, DATA → Database, einmal mit zugeklappten Abschnitten und einmal mit einem geöffneten Dokument (ruhig ein neues, ungelesenes) ein Bild machen. Ich mache dieselben Bilder im Port.
+- **Entscheidet:** wo genau die Kachel liegt, ob die Schriftgröße passt (`font_small`), und ob das Rollen so auffällt, dass es sich lohnt.

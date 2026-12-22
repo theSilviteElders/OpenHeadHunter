@@ -80090,3 +80090,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** Sewers, wie (1798d), mit `HH_GOD=1` und `HH_KILL_ENEMY="1200:3,1200:4,…"`. Bild 1199: Raum 42 geräumt, Alarm 3 → 0, „2 member(s) of other rooms sent home“ (Wachen 0 und 1, die Reserve 2 nicht). Der alte Stand hat die Zeile nicht.
 - **Auch beim Raumwechsel:** Der Zweig greift schon bei Bild 901. Beim Betreten von Raum 42 fällt die Stufe für ein Bild auf 0, weil die neuen Mitglieder die Nachricht 0x20000000 erst im nächsten Abgleich erhalten. Das ROM bildet das Maximum ebenso nur über Gegner mit +0 ≠ 0 (`FUN_8c0591ac`, einmal je Bild), sollte also auch absacken. Ob die Reihenfolge innerhalb eines Bildes im Original dieselbe ist, ist nicht belegt.
 - Regression 11/15/27 err=0.
+
+## (1799) Schritte im Wasser: geprüft, in Ordnung (offener Punkt aus (1738))
+
+- **Wo Wasser angemeldet ist:** Nur drei Skripte melden Material 5 bei API[378] an: S37_39_MALL_SEWER, S37_39_MALL_SEWER_B und SXX_MALL_SEWER, alle mit Stufe 1. Kein Disc-2-Level tut das. Angela kommt also nie auf angemeldetes Wasser. Nach (1736) wären es ohnehin Jacks Wasserklänge 1..4.
+- **Sewers (Index 20):** 40 Wasserdreiecke auf Höhe −140, der Kanal, z. B. (−1593, −140, 26373). Jack dorthin gesetzt (`HH_HERO_GOTO=600:-1593:-100:26373:0`, `HH_STICK="650:1400:0:-1"`): 82 Schritte `JackFootsWalkWater1..4` und 26 Spritzer `All_Water_Splash_Left_Low`. Die Regentropfen fehlen dort, weil `Wet_Raindrops_*` nur in `JACK_WET.AOB` liegt.
+- **S28_30_HQ_4 (Index 16):** Das einzige Level mit dem Outfit `Jack_Wet` (Typ 95). Ab Bild 2 laufen alle drei Regentropfen-Emitter, nach der Szene 80 Spritzer. Die Schritte im Wasser sind stumm, weil das Skript nur Beton anmeldet (Material 2) und Wasser Stufe 0 behält, also keine Bank hat (715). Das folgt der Tabelle des ROM.
+- **Sonde:** `HH_GROUND_SURF_LIST=1` listet die Flächenarten aller Bodendreiecke mit Anzahl und Beispielpunkt. Die Meldung zu den Regentropfen erscheint jetzt bei jedem Zustandswechsel mit Bildnummer, nicht nur bei den ersten drei Aufrufen. Vorher stand im Protokoll nur „nicht am Modell“ von Bild 0, vor dem Outfitwechsel.

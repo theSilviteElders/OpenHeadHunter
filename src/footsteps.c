@@ -9,6 +9,7 @@
 #include "asb_vm.h"
 #include "dc_rng.h"
 #include "aquadome_fight.h"
+#include "kamui2.h"
 #include <math.h>
 #include <strings.h>
 #include <stdio.h>
@@ -210,11 +211,13 @@ static void water_drops_tick(const GameObject *o)
     static const char *const k_drops[3] = { "Wet_Raindrops_Head", "Wet_Raindrops_Shoulder_Left",
                                             "Wet_Raindrops_Shoulder_Right" };
     int slot = asb_get_player_slot();
-    static int shown = 0;
+    static int last_ok[3] = { -1, -1, -1 };
     for (int i = 0; i < 3; i++) {
         int ok = asb_emitter_named(slot, k_drops[i], 1);
-        if (shown < 3 && getenv("HH_FOOTSTEP_LOG")) { shown++;
-            fprintf(stderr, "[steps] Wasser: %s %s\n", k_drops[i], ok ? "laeuft" : "nicht am Modell"); }
+        if (ok != last_ok[i] && getenv("HH_FOOTSTEP_LOG"))   /* (1799) on every change, not only the first three */
+            fprintf(stderr, "[steps] Wasser: %s %s (render frame %u)\n", k_drops[i], ok ? "laeuft" : "nicht am Modell",
+                    (unsigned)kmyGetFrameCount());
+        last_ok[i] = ok;
     }
 }
 

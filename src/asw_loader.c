@@ -2993,6 +2993,24 @@ static int asw_ground_probe_normal_inner(float x, float y_from, float z, float *
                                          float out_normal[3])
 {
     if (g_ground_count > 0) ground_vert_dump();
+    {   /* (1799) HH_GROUND_SURF_LIST=1 (Sonde, einmal): Flaechenarten aller
+         * Bodendreiecke mit Anzahl und einem Mittelpunkt je Art */
+        static int done = 0;
+        if (!done && g_ground_count > 0 && getenv("HH_GROUND_SURF_LIST")) {
+            done = 1; int cnt[16] = {0}; float ex[16][3];
+            for (int k = 0; k < g_ground_count; k++) {
+                float w[3][3]; if (!ground_tri_world(&g_ground_tris[k], w)) continue;
+                int sf = g_ground_tris[k].surface & 15;
+                if (cnt[sf]++ == 0 || (cnt[sf] % 50) == 0)
+                    for (int c = 0; c < 3; c++) ex[sf][c] = (w[0][c] + w[1][c] + w[2][c]) / 3.0f;
+                if (sf == 5 && cnt[sf] <= 8)
+                    fprintf(stderr, "[ground-surf] Wasser Dreieck %d Mitte (%.0f, %.0f, %.0f)\n", k,
+                            (w[0][0]+w[1][0]+w[2][0])/3.0f, (w[0][1]+w[1][1]+w[2][1])/3.0f, (w[0][2]+w[1][2]+w[2][2])/3.0f);
+            }
+            for (int sf = 0; sf < 16; sf++) if (cnt[sf])
+                fprintf(stderr, "[ground-surf] Flaeche %d: %d Dreiecke, z.B. (%.0f, %.0f, %.0f)\n", sf, cnt[sf], ex[sf][0], ex[sf][1], ex[sf][2]);
+        }
+    }
     {   /* HH_GROUND_SCAN="x:z" (Sonde, einmal): JEDES Bodendreieck, dessen XZ-Fussabdruck
          * den Punkt deckt, mit Hoehe und Objekt -- unabhaengig vom GBSP-Blatt */
         static int done = 0; float sx, sz; const char *e;

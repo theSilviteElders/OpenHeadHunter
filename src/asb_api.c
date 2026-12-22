@@ -12632,10 +12632,18 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
      * the barrel, 5000 far (0x8c067e24).  PORT: only shots at the hero -- a
      * script's aim point stays a direct line. */
     float mS[3], mF[3];
-    if (strcmp(what, "the player") == 0 && asb_enemy_muzzle(e, o, mS, mF)) {
+    /* (1815) the same code serves a script's aim point (the cans in S22_GS):
+     * 0x8c067d00 takes the target from the latch whatever it is.
+     * NOT MEASURED YET (the target practice does not start, todo (1815)):
+     * opt-in with HH_ENEMY_PTSHOT=1 until it is; default = the direct line
+     * from feet + 120 as before. */
+    static int pt_old = -1;
+    if (pt_old < 0) { const char *v = getenv("HH_ENEMY_PTSHOT"); pt_old = !(v && v[0] == '1'); }
+    int is_hero = strcmp(what, "the player") == 0;
+    if ((is_hero || !pt_old) && asb_enemy_muzzle(e, o, mS, mF)) {
         float ty = at[1];                                  /* the hero's record: his matrix (hip) + 40 */
         ObjectManager *mg = objman_get_global();
-        const GameObject *pl = mg ? objman_get(mg, g_asb_player_slot) : NULL;
+        const GameObject *pl = (is_hero && mg) ? objman_get(mg, g_asb_player_slot) : NULL;
         if (pl) ty = pl->pos[1] + hero_hip_height() + 40.0f;
         float D[3] = { at[0] - mS[0], ty - mS[1], at[2] - mS[2] };
         float dl = sqrtf(D[0]*D[0] + D[1]*D[1] + D[2]*D[2]);
@@ -12645,8 +12653,8 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         memcpy(muzzle, mS, sizeof muzzle);
         for (int k = 0; k < 3; k++) dir[k] = aimed ? D[k] : mF[k] * 5000.0f;
         if (getenv("HH_ENEMY_SHOT_TRACE"))
-            fprintf(stderr, "[asb] Gegner %d Schuss Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
-                    i, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
+            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
+                    i, what, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
                     mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl);
     }
     float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
@@ -14336,8 +14344,9 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     int queue = row->count > 1 ? row->values[1] : 0;
     const int32_t *a = row->values + 2;        /* the subgoal's own arguments */
     int na = row->count - 2;
-    static int shown = 0;
-    if (shown < 40) { shown++;
+    static int shown = 0, all = -1;                /* HH_SUBGOAL_TRACE=1: no limit of 40 */
+    if (all < 0) { const char *v = getenv("HH_SUBGOAL_TRACE"); all = (v && v[0] == '1'); }
+    if (shown < 40 || all) { shown++;
         fprintf(stderr, "[ai] enemy %d subgoal %d '%s' q%d (%d args)\n", c->idx, type,
                 enemy_subgoal_name(type), queue, na > 0 ? na : 0); }
     float pos[3] = {0,0,0};

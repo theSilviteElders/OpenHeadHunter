@@ -80345,3 +80345,15 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `HH_FOCUS_POINT_OLD=1` = alt. Spur `HH_FOCUS_TRACE=1`.
 - **Gemessen:** S22_GS (12), `HH_FIRE_TEST=1 HH_INVULNERABLE=1`. Gegner 2 geht Ziel 9 zweimal an. Während er nach −z geht, blickt er auf die letzte Lage (+730, −1055 neben ihm). Regression 11/15/27 err=0.
 - **Nicht gebaut:** Die Bedingung +0x148 in `FUN_8c064b6a` (≠ 0: Ziel sofort beendet und +0x4b70/+0x148/+0x15c gelöscht) ist im Port nicht eigens abgebildet.
+
+## (1815) Skriptschüsse aus der Mündung vorbereitet (Sonde); Befund: das Zielschießen in S22_GS startet nicht mehr
+
+- **Gebaut, nur per Sonde:** `HH_ENEMY_PTSHOT=1` schickt auch Schüsse auf Skriptpunkte (Fire auf ein Objekt oder einen Zielpunkt, z. B. die Dosen `DSO_X-mustCan`) durch den Mündungsweg aus (1712): Start am Emitter, 5°-Kegel um den Lauf, sonst 5000 entlang des Laufs. 0x8c067d00 unterscheidet nicht nach dem Ziel. Ohne Sonde bleibt die gerade Linie ab Füße + 120. Die Spur `HH_ENEMY_SHOT_TRACE=1` nennt jetzt das Ziel.
+- **Warum nicht als Vorgabe:** nicht messbar, siehe Befund.
+- **Befund (neu, nicht behoben):** S22_GS (12) mit `HH_SCENE_BLIND=1 HH_GOD=1`, bis 580 s: **kein einziger Gegnerschuss**, auch im alten Arm. In (1532) waren es 11 Schüsse auf die Dosen bis Bild 6000.
+  - Biker 0/1 (Objekte 496/497) legen Set Focus, UnReady Weapon, Get To und dann Go To an (`HH_SUBGOAL_TRACE=1`, neue Sonde ohne die 40-Zeilen-Grenze). Danach kommt kein Teilziel mehr.
+  - `HH_WALK_TRACE=1`: eine einzige Zeile „Modus 4 bei (25139 527 17302) -> (25100 0 17400) tol 50 r=0“, danach ruft niemand mehr den Gangtakt.
+  - `HH_ENEMY_SKIP_TRACE`: nicht eingefroren, nicht gehalten, aktiv, Zeichenmodus 0 (die übrigen Gegner 2).
+  - Mit `HH_ROOM_PICK_OLD=1` gleich, also nicht (1808).
+  - Nächster Schritt: zwischen dem Gegnertakt und `asb_enemy_walk_tick` suchen, welche Bedingung die Biker nach der Eröffnungsszene auslässt. Danach die Sonde aus (1815) messen und gegebenenfalls zur Vorgabe machen.
+- Regression 11/15/27 err=0.

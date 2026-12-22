@@ -10680,11 +10680,21 @@ int asb_checkpoint_restore(void)
     g_entry_camera_slot = g_ck_cam;                  /* FUN_8c037520(0x8c248364) */
     asb_set_entry_transform(g_ck_pos, g_ck_yaw);
     {
+        /* (1800) FUN_8c0dcc50 line 68: FUN_8c0dc7e4(-4, 7, 0, 0) at once.
+         * The port used the level start's wait for idle scripts; in the
+         * Bank one script never idles, so event 7 never came and S41_46_BANK
+         * never reset its spiders (API[543]).  HH_CK_EVENT7_OLD=1 = old. */
         extern void asb_manager_request_level_start(asb_manager_t *m);
-        if (g_asb_manager) asb_manager_request_level_start(g_asb_manager);   /* event 7 to every script */
+        if (g_asb_manager && getenv("HH_CK_EVENT7_OLD")) asb_manager_request_level_start(g_asb_manager);
+        else if (g_asb_manager) {
+            int n = 0;
+            for (int i = 0; i < g_asb_manager->count; i++)
+                if (g_asb_manager->scripts[i] && asb_script_fire(g_asb_manager->scripts[i], 7, 0, 0)) n++;
+            fprintf(stderr, "[checkpoint] event 7 to %d of %d script(s) at once (FUN_8c0dc7e4(-4, 7))\n", n, g_asb_manager->count);
+        }
     }
-    fprintf(stderr, "[checkpoint] restored: flags, inventory, %d enemies reset, entry (%.0f, %.0f, %.0f), event 7 requested\n",
-            reset, g_ck_pos[0], g_ck_pos[1], g_ck_pos[2]);
+    fprintf(stderr, "[checkpoint] restored: flags, inventory, %d enemies reset, entry (%.0f, %.0f, %.0f), event 7 %s\n",
+            reset, g_ck_pos[0], g_ck_pos[1], g_ck_pos[2], getenv("HH_CK_EVENT7_OLD") ? "requested" : "sent");
     return 1;
 }
 

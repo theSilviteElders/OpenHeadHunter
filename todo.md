@@ -80117,3 +80117,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - S52_FA (Index 78), `HH_SAVE_AT=900` in `.claude/work/t/svd_1800b`: Der Schnappschuss entsteht vor Ereignis 7 („re-taken after the init handlers (before event 7)“). Ereignis 7 setzt dann 0xbc/0, und jedes spätere API[58] wird verweigert („refused: bank 0xbc bit 0“), wie `FUN_8c0dc9a8`. Der Stand schreibt Flaggen und Eingang aus dem Schnappschuss (`asb_state_serialize`: `g_ck_cond`), also ohne laufende Uhr.
 - Über das Titelmenü geladen (`h1ntsc.cfg`): S52_FA am Eingang (42276, −579, −37527), 174°, 100 HP; Ereignis 7 setzt die Flagge neu, die Uhr beginnt von vorn. Das entspricht dem ROM (siehe `asb_checkpoint_bomb_continue`: die Uhr beginnt auch nach Continue neu).
 - Ende Disc 1 und nach dem Abspann sind die Fälle mit `g_disc_end_set`. Dort schreibt der Port wie das ROM den eigens gesetzten Startpunkt ((1672), (1763)). Kein neuer Lauf.
+
+## (1800b) Continue sendet Ereignis 7 sofort: in der Bank kam es nie an
+
+- **Befund:** Offener Punkt aus (1787), eine zweite Spinne nach Continue steuern. Bank (Index 24), `HH_SPIDER_RIDE=400 HH_SPIDER_RIDE_EVERY=1500 HH_DIE_TEST=470 HH_DIE_TEST_PICK=900`: Nach Continue stand die erste Spinne noch aktiv im Vorrat. Ereignis 7 („event 7 requested“) wurde nie zugestellt, deshalb blieb auch API[543] (Begegnung zurücksetzen, S41_46_BANK Befehl 663) aus.
+- **Ursache:** Der Port gab Continue an das Warten des Levelstarts (`asb_manager_request_level_start`, zugestellt erst, wenn kein Skript mehr schläft oder läuft). In der Bank ruht nie jedes der 48 Skripte. Im ROM ruft `FUN_8c0dcc50` (Zeile 68) `FUN_8c0dc7e4(-4, 7, 0, 0)` sofort.
+- **Jetzt:** `asb_checkpoint_restore()` feuert Ereignis 7 sofort an jedes Skript. `HH_CK_EVENT7_OLD=1` = alt.
+- **Gemessen:** Bank: „event 7 to 47 of 48 script(s) at once“, „Begegnung abgeraeumt“, der Vorrat ist leer. Danach erscheint keine zweite Spinne, weil der Kampf beendet ist und erst Ereignis 0x1e an der Tür ihn neu startet. Die Sonde hört deshalb auf, wie im ROM zu erwarten. Sewers (wie (1800)): „1 of 10“, kein Alarm, Räume wie beim Levelstart. Regression 11/15/27 err=0.
+- **Folge:** Jedes Level, in dem nach einem Tod nicht alle Skripte ruhten, bekam bisher kein Ereignis 7, also keine Neuinitialisierung durch die Skripte nach Continue.

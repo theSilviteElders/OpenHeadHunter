@@ -6727,11 +6727,22 @@ static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac  bind_virtual_key(m
      * (legt den Tastensatz per FUN_8c09155c an, wenn er fehlt); FUN_8c08d59c
      * (mode == 0) haengt ihn wieder aus. Also: **bind/unbind_virtual_key** --
      * eine Belegungsaenderung, die kein Skript je vornimmt.
+     *
+     * (1807) KORREKTUR: „0 Aufrufstellen“ galt nur fuer cd1. S83_BA (cd2)
+     * ruft `90(73, 1)` -- erster Pop = 1 = anmelden, zweiter = Taste 73,
+     * und der Hoerer ist der SKRIPTZEIGER des Aufrufers (param_1 von
+     * FUN_8c0226ac). Wirkung trotzdem keine, auch im ROM: der Pad-Takt
+     * FUN_8c08d770 laeuft die Hoererliste (+0x18) bei gedrueckter Taste ab,
+     * und die Schleife 0x8c08d834..0x8c08d83e enthaelt nichts als den
+     * Schritt `r = r->next` -- roh nachgelesen, kein bsr/jsr. INERT: die DC
+     * liest die Liste und tut nichts. Gepusht wird 1 (beide Zweige liefern
+     * 1 bzw. 0 fuer „nicht gefunden“ beim Abmelden); das Skript verwirft
+     * den Wert (POP_INT).
      * stack unbalanced (previous stub did neither — same bug class as
      * API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    asb_pop_int(s);                                   /* mode: the corpus only binds (1) */
+    asb_pop_int(s);                                   /* the virtual key */
+    asb_push_int(s, 1);                               /* FUN_8c08d648 returns 1 */
 }
 
 static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714  registry_manager_command(mode, a, b) (tentative) */
@@ -8912,9 +8923,13 @@ static void api_156(asb_script_t *s)   /* [156] FUN_8c023c54  set_global_8c148cb
      * Global ist also eine **Raumwahl fuer die Schattenrichtung**. Ein
      * Literalscan findet keinen weiteren Leser.
      *
-     * Nicht umgesetzt: dieser Port rechnet die Richtung nicht selbst um;
-     * `shadow_volume_step` erwartet Richtung und Position im selben
-     * Raum. Der Wert wird gepoppt und benannt, nicht gespeichert. */
+     * (1807) Nicht gespeichert, weil der Port beide Werte anders traegt:
+     * alle 5 Leser/Schreiber (FUN_8c023c54, FUN_8c03f60c, FUN_8c094e6c,
+     * FUN_8c0b4306, FUN_8c0c4ce0). Startwert im Abbild 1, FUN_8c094e6c
+     * setzt je Level 1; der Korpus setzt nur 2 und 1 (SXX_SHIP_DECK_BOSS),
+     * nie 0 -- also dreht `shadow_volume.c` immer in den Kameraraum. Die 2
+     * schreibt der Deckboss-Takt FUN_8c0b4306 ohnehin jedes Bild selbst;
+     * der Port koppelt sie an `deck_boss_active()` (1747). */
     asb_pop_int(s);
 }
 

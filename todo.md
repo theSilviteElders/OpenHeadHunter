@@ -80221,3 +80221,20 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Offen:** Das Bild habe ich nicht angesehen. Das Zurückschreiben von `_DAT_8c2e1ab0` aus `0x8c247668` bei WEITER (Wert beim Öffnen gesichert) ist nicht gebaut; was dort liegt, ist nicht bestimmt.
 - **Rest der Suche:** `FUN_8c0b5288` (Spinnen-Rückruf) baut der Port als `asb_spider_killed`; `FUN_8c0ee814` (Titelklänge) steckt in `title_screen.c`; `FUN_8c0df55c` ist eine Hülle; `FUN_8c0db030` gehört zur unbenutzten Spline-Instanz.
 - **Suche über die Spielmodus-Setzer `FUN_8c073870` (43 Aufrufer, 4 ohne Port-Verweis):** `FUN_8c0b5288` = Spinnen-Rückruf (gebaut als `asb_spider_killed`). `FUN_8c1175a0` ist der Rückruf der SPEICHERKARTE: Ereignis 2 = Karte gezogen; ist es die Spielstandkarte (`_DAT_8c2f1464`), gilt Modus 0xd, bis `FUN_8c116da0` sie wieder findet (Datei `H_HUNTER_SYS`, `FUN_8c116e18`) und den geparkten Modus mit `FUN_8c073904` zurücksetzt. Am PC gibt es keine ziehbare Karte, deshalb nicht gebaut (siehe `game_mode.h`, Modus 13). `FUN_8c0d1dbc` (ein Takt in Modus 0x1b, Literalstelle 0x8c04f4d6) und `FUN_8c1128e0` (Modal 0x13, unbenutzt) sind nicht weiter gelesen.
+
+## (1807) Inerte Skript-APIs mit Disc-2-Aufrufen nachgeprüft; API[90]-Kommentar korrigiert
+
+- **Anlass:** `tools/progress_bars.py --verbose` zählt die Nachfrage nach inerten APIs nur auf cd1. Ich habe die 139 inerten Einträge gegen die 79 Skripte gezählt, die NUR auf Disc 2 liegen.
+- **Treffer:**
+  - 10 (1), 139 (26) und 358 (1) sind auch im ROM leer.
+  - 432 (8) ist begründet abgelehnt: `acm_play_start` macht den Tonruf schon mit.
+  - 156 (2, SXX_SHIP_DECK_BOSS) und 90 (1, S83_BA) waren offen.
+- **API[156]:** Alle 5 Stellen mit `DAT_8c148cb0` gelesen. Im Abbild steht 1, `FUN_8c094e6c` setzt je Level 1. Der Korpus setzt nur 2 und 1, nie 0; der Port dreht deshalb immer in den Kameraraum, und das stimmt. Die 2 schreibt der Deckboss-Takt `FUN_8c0b4306` ohnehin jedes Bild; der Port trägt sie seit (1747) über `deck_boss_shadow_dir()`. Die Kommentare in `asb_api.c` und `shadow_volume.c` sagten noch „kennt dieser Port nicht“; das ist korrigiert.
+- **API[90]:** Der Kommentar behauptete „0 Aufrufstellen im ganzen Korpus“. Tatsächlich ruft S83_BA `90(73, 1)` auf. Das meldet den Skriptzeiger des Aufrufers als Hörer der virtuellen Taste 73 an (`FUN_8c08d648`). Der Pad-Takt `FUN_8c08d770` läuft diese Hörerliste bei gedrückter Taste ab, aber die Schleife 0x8c08d834..0x8c08d83e enthält nur `r = r->next` (roh nachgelesen, kein bsr/jsr). Also wirkt es auch im ROM nicht und bleibt INERT. Gepusht wird jetzt 1 wie in `FUN_8c08d648` statt 0; S83_BA verwirft den Wert.
+- **Weitere Einordnungen dieses Blocks:**
+  - API[270] (`FUN_8c0569ea`, Zeitgeber für ein Bit der Flaggenbank 0x82, Takt `FUN_8c056abc`) hat 0 Aufrufe im ganzen Korpus.
+  - Der Abspann-Roller `FUN_8c072398`/`FUN_8c0721fc` ist `end_credits.c`; die Schriftwahl stimmt.
+  - Titelzustände 11/12 (`FUN_8c0eecea`/`FUN_8c0ef0f8`: Kartenwahl, „mindestens 30 freie Blöcke … Speicherung deaktivieren?“) entfallen am PC, weil es den Spielstandordner immer gibt.
+  - `FUN_8c0d3540` (Klanganzeige), `FUN_8c051704` (Debugmenü) und `FUN_8c0529e6`/`FUN_8c052b88` (DebugFont-Posts) sind Debuginhalt.
+- **Werkzeug:** Die Nachfragezählung von `progress_bars.py` sollte Disc 2 mitzählen. Das betrifft tools/* und ist nicht geändert.
+- Regression 11/15/27 err=0.

@@ -401,8 +401,9 @@ int shadow_volume_emit(const GameObject *obj)
      * Modus 5 bekommt der Held (`_DAT_8c2e1a38`), in Modus 6 das Motorrad
      * (`_DAT_8c2e1570`) die 12 Byte ab `obj+0xfc` als Wurfrichtung -- die
      * Richtung seines gebundenen Lichts (`FUN_8c0c7054`, todo (75)). Nur bei
-     * `DAT_8c148cb0` 0 oder 1; die 2 (`API[156]` in SXX_SHIP_DECK_BOSS)
-     * kennt dieser Port nicht. Ohne Bindung bleibt es senkrecht. */
+     * `DAT_8c148cb0` 0 oder 1; die 2 (`API[156]` in SXX_SHIP_DECK_BOSS,
+     * und jedes Bild aus dem Deckboss-Takt FUN_8c0b4306) ist hier
+     * `deck_boss_shadow_dir()` (1747). Ohne Bindung bleibt es senkrecht. */
     {
         int h = sv_handle_of(obj), mode = game_mode_get(), ok = 0;
         float ld[3];

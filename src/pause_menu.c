@@ -3289,7 +3289,12 @@ static void pm_data_keys(void)
             static int x_prev = 1, b_prev = 1;
             int xk = g_input.keys[SDL_SCANCODE_PAGEUP] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_X));
             int bk = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_B));
-            int fx = xk && !x_prev, fb = bk && !b_prev, du = fu, dd = fd, da = fa;
+            /* B: 0x8c0889ce..0x8c088a0e closes the whole menu and jumps past
+             * the sub-page dispatch, so FUN_8c11a362's own key-3 branch is not
+             * reached and the document stays open for the next time.  Only
+             * the probe 'b' still drives that branch. */
+            int fx = xk && !x_prev, fb = 0, du = fu, dd = fd, da = fa;
+            (void)bk;
             x_prev = xk; b_prev = bk;
             {   /* HH_PM_DB_KEYS="<display frame>:<u|d|a|b|x>,..." */
                 const char *c = getenv("HH_PM_DB_KEYS");

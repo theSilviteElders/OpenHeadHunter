@@ -80305,5 +80305,5 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - ~~Die zwei Widgets aus `FUN_8c0837ac(0x8c24466c/670)` vor den Hinweisen sind nicht gezeichnet.~~ **Nachtrag:** Das sind `map_zoom_x`/`map_zoom_a` (Widgets 89/90, Tastensymbole X und A). Sie werden jetzt auch bei offenem Dokument gezeichnet (nicht auf einer Überschrift). Im Bild stehen sie vor HOCH/RUNTER.
   - Die Wortsprungliste `0x8c30ea08` (X über Verweise, `DAT_8c152648`) ist vereinfacht: X blättert nur eine Seite zurück.
   - Im ROM blättert A in Textstücken (`DAT_8c152640`, `FUN_8c0e8854`), der Port nach Seiten.
-  - B schließt wie bisher zusätzlich das ganze Menü (`pm_b_keys`).
+  - **B (Nachtrag, roh gelesen):** 0x8c0889ce..0x8c088a0e schließt im DATA-Reiter das Menü und springt nach 0x8c08a0f2, also an `FUN_8c11a362` vorbei. Das Dokument bleibt offen und erscheint beim nächsten Öffnen wieder. Der Port gibt B deshalb nicht an den Listentakt; nur die Sonde `b` erreicht diesen Zweig noch.
   - Die deutschen Dokumentdateien sind in den Spieldaten selbst englisch (FILE_INTRODUCTION.TXT); das ist kein Port-Fehler.

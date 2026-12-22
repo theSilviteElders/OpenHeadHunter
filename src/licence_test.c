@@ -268,7 +268,10 @@ int licence_test_tick(float dt, int nav, int confirm, int cancel)
     if (nav < 0 && g.cursor > 0) { g.cursor--; menu_sound(1); }
     if (nav > 0 && g.cursor < (g.nrows > 2 ? g.nrows - 1 : 1)) { g.cursor++; menu_sound(1); }
     if (confirm) { menu_sound(2); return commit(g.cursor); }
-    if (cancel && g.result != 2) { menu_sound(3); return commit(1); }   /* (1806) B in the pause list: not read, nothing */
+    /* FUN_8c11dca0: cancel (enabled by the constructor FUN_8c11d350, [0xd] = 1)
+     * calls the answer with the LAST row, sound 3 -- (1806) in the pause
+     * list that is VERLASSEN */
+    if (cancel) { menu_sound(3); return commit(g.nrows > 2 ? g.nrows - 1 : 1); }
     return LICENCE_TEST_BUSY;
 }
 

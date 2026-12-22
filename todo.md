@@ -79259,7 +79259,7 @@ Meldung des Nutzers (`todos/enemies_idle.webm`): insgesamt drei Gegner, zwei aus
 - **Gemessen:** laden in Bild 951, Schuss in Bild 1003 (52 Bilder = 26 Takte), Einschlag 77 neben Jack wirft ihn 270 weit. Bilder zeigen Ladeglühen, Geschoss und Einschlaglicht. `HH_GW_CANNON=0` = alt.
 - **Spas-Wachen (Level 28, Gegner 2): stimmen.** 10 Kugeln zu je 5 aus `Wp_Spas_P`, 40 Takte Abstand, nach 12 Schuss `FODDER_SPAS_RELOAD` (81 Bilder) mit `InsertClip` ×2 und `ShotgunReload`, danach weiter. Bei 101 Abstand schlägt er stattdessen mit dem Kolben (Schadenswert 10). Keine Änderung nötig.
 - **Offen:**
-  - Das Punktlicht `JackFireLight` an der Waffe während der 26 Ladetakte (FUN_8c0fa92c) fehlt.
+  - ~~Das Punktlicht `JackFireLight` an der Waffe während der 26 Ladetakte (FUN_8c0fa92c) fehlt.~~ Gebaut in (1751) (`muzzle_light(..., GW_CANNON_CHARGE_TICKS, 1, 3)` in `asb_api.c`).
   - `GREY_STUMBLE_BACK` während des Ladens ist nicht eigens geprüft.
 
 ## (1723) Vertex-Morph lief doppelt so schnell; Deckkraftspur ALLI der Clips gebaut

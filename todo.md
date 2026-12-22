@@ -80199,3 +80199,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `HH_BIKE_TEST=1/2/4`, je 140 s mit vielen Wandtreffern: 0 Rettungen. Regression 11/15/27 err=0.
 - **Nachtrag, auch gebaut:** `0x8c152014` (vorn) / `0x8c152020` (hinten) ist der Kontakt nach der Spaltprüfung „Spalt ≥ Toleranz“ (0x8c0f73d4/0x8c0f73d6, vorn 0,01, hinten 0,1). `DAT_8c15201c`/`152028` zählen dessen Wechsel, jeder höchstens 3 Takte nach dem letzten (`DAT_8c152018`/`152024`); > 59 → Rettung. Auch diese Zähler nullt ein Tempo > 4. Im Port in der Federung (`susp`) je Rad. Gemessen: 120 s Stand, 120 s Stand mit `HH_BIKE_HOLD=1`, `HH_BIKE_TEST=1/2/4` je 140 s: 0 Rettungen; Kartenrand weiter 1 Rettung. Regression 11/15/27 err=0.
 - **Nicht von Hand gefahren.**
+
+### (1805) Nachtrag: dieselbe Suche über die Nutzer des Zufallsgenerators FUN_8c0b6cc4
+
+- 62 Aufrufer, 3 ohne Port-Verweis, alle drei unerreicht:
+  - `FUN_8c01adb0` = Adam3-Ziel 48 `Adam3_HitByHero` (Fall 0x30 in `FUN_8c059f84`): wählt zufällig Stimme 1 oder 4 und meldet „Goal_Completed“. Kein Setzer: ADAM3.PPF setzt nur 46 (`Adam3_Normal`) und 47 (`Adam3_KillHero`); auf Treffer (Ereignis 128, `Adam3_Shot`) antwortet es mit Zeilen 8 (30/4 und 55), nicht mit Ziel 48. API[186] hat keinen Skriptaufrufer.
+  - `FUN_8c0a3ad4` = Fußgängerpfade (API[98]/[99] ohne Skriptaufrufer, siehe oben).
+  - `FUN_8c1127fc` = Zufallsziffern (3 Reihen) des Modalfensters 0x13 von API[445]–[447]; die drei APIs ruft kein Skript auf.

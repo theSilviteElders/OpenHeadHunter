@@ -416,3 +416,9 @@ Das Level hat kein Sonnenlicht. Laut ROM bekommt dort jedes Objekt als Licht 0 d
 Laut ROM stellt Continue den Modus 29 (Spinne steuern) wieder her, das Bankskript setzt aber im Continue-Ereignis die Spinnen zurück (`API[543]`, Steuerplatz −1). Danach führt im ROM nichts mehr aus Modus 29 heraus. Der Port setzt stattdessen Modus 5 (todo (1787)).
 - **Ablauf:** In Flycast in der Bank eine betäubte Spinne benutzen und steuern, Jack von einer anderen Spinne töten lassen (nicht von der eigenen, die setzt vorher Modus 5), Continue wählen.
 - **Entscheidet:** Kann man Jack danach wieder bewegen und erscheint das Radar? Wenn ja, fehlt mir eine Stelle im ROM; wenn nein, hat das Original hier eine Sackgasse, und der Port behält seine Abweichung.
+
+## Sewers: Alarmstufe bei langem Alarm (todo (1800) Nachtrag) -- offen
+
+Im Port fällt die Alarmstufe bei einem langen Alarm alle paar Sekunden für 2–3 Bilder von 3 auf 2 und steigt dann wieder. Ein Gegner wechselt dabei kurz von Alerted auf FindHero. Das kann so im ROM stehen, oder es ist ein Fehler der Zielwahl.
+- **Ablauf:** In Flycast in den Sewers Alarm auslösen, weglaufen und außer Sicht bleiben, ein bis zwei Minuten warten. Ich lese dabei 0x8c235594 (die Alarmstufe) über den Speicher mit.
+- **Entscheidet:** Springt der Wert im Original auch kurz auf 2? Wenn nein, suche ich in der Zielwahl nach dem Fehler.

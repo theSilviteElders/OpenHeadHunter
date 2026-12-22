@@ -80263,7 +80263,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 
 - **Anlass:** Suche über die Aufrufer der Flaggenfunktionen `FUN_8c07100c`/`FUN_8c070f98` ohne Port-Verweis. Übrig blieben fünf:
   - `FUN_8c0569d0`/`FUN_8c056abc` gehören zu API[270] (0 Aufrufe im Korpus, (1807)); `FUN_8c086056` hat keinen Aufrufer.
-  - `FUN_8c083720` füllt die Zieltabelle aus Bank 0xc0. Der Port liest die Ziele unmittelbar aus den Flaggen, braucht das also nicht.
+  - `FUN_8c083720` füllt die Zieltabelle aus Bank 0xc0. **Falsch eingeordnet, siehe (1810):** Der Port führte die Ziele getrennt von der Bank.
   - `FUN_8c11b972` war eine echte Lücke.
 - **ROM:** `FUN_8c0dcb04` (Spielstand laden) kopiert die Flaggenbänke zurück und ruft dann `FUN_8c11b972`. Das setzt für jedes Dokument 0..58 mit gesetztem Bit in Bank 0x87 das Bit FREIGESCHALTET (| 2) im Satz `0x8c15473e + n·0x14` (= Satz n+1 wie `doc_rec`). Nur das: Nichts wird gelöscht, kein Abschnitt aufgeklappt. Außer `FUN_8c11b82c` (setzen/löschen) und `FUN_8c11b972` schreibt nur `FUN_8c11c4e8` (Abschnitt auf- und zuklappen) die Tabelle; im Abbild sind alle Abschnitte zu (0x1).
 - **Port bisher:** Die Bank kam mit dem Stand zurück, die Tabelle nicht. In einem neuen Prozess waren nach dem Laden alle Dokumente gesperrt; ein später gefundenes Dokument zeigte deshalb seine früher gefundenen Nachbarn nicht.
@@ -80276,3 +80276,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `FUN_8c119900` zeichnet bei geschlossenem Dokument rechts den Namen der Auswahl (font_menu, Anker + 0x199, y 0xf4), bei offenem den Text (`FUN_8c11c090`, löscht dabei Bit 8 „neu“). Jeder neue Fund (`FUN_8c11b82c`) setzt `DAT_8c152658` = 1, das Menü öffnet also mit dem neuen Dokument.
   - **Port:** `pause_menu.c` ruft nur `document_screen_draw_list`. `document_screen.c` lässt den Cursor nicht auf Überschriften und kennt kein Zuklappen; Text und Blättern gibt es nur im Sichtgerät `HH_DOCSCREEN`.
   - **Nächster Schritt:** `FUN_8c11a362` + `FUN_8c11c4e8` nachbauen und den Text aus `document_screen_draw` in die Pausenseite holen; vorher `FUN_8c11c090` ganz lesen (Bildfeld, Seiten) und ein Bild ansehen.
+
+## (1810) Ziele über Bank 0xc0 wie FUN_8c083658/FUN_8c083772/FUN_8c083720: sie überstehen jetzt das Laden wie im ROM
+
+- **ROM:** API[302] (`FUN_8c083658`) und API[303] (`FUN_8c083772`) schreiben jede Änderung der Zieltabelle `0x8c14d7b4` auch in Bank 0xc0; „alle zurücksetzen“ löscht alle 31 Bits. API[289] (`FUN_8c083bcc`, Menüaufbau in jedem Level) beginnt mit `FUN_8c083720`: Tabelle[i] = Flagge [0xc0, i] für alle 31. Die Tabelle ist also nur ein Abbild der Bank, und die Bank reist mit Spielstand, Speicherpunkt und Levelwechsel.
+- **Port bisher:** `objectives.c` führte `g_obj[].active` allein und schrieb die Bank nie. In einem neuen Prozess war die Zielliste nach dem Laden leer, bis das Levelskript selbst wieder ein Ziel setzte. Bei Continue gilt jetzt der Stand des Speicherpunkts, falls API[289] dabei neu läuft; das ist nicht gemessen.
+- **Gebaut:** Schreiben in Bank 0xc0 in `objectives_api_unlock`/`_clear`, `objectives_restore_from_flags()` in API[289] vor `pause_menu_init`. `HH_OBJ_FLAGS_OLD=1` = alt.
+- **Gemessen:** Bank (24), `HH_SAVE_AT=900`: „0 active from flag bank“, danach „unlock 13“. Im neuen Prozess über das Titelmenü geladen: „1 active from flag bank 0xc0“ VOR dem erneuten „unlock 13“ des Skripts. Regression 11/15/27 err=0.
+- **Nicht geprüft:** ein Ziel, das ein Level setzt und erst ein späteres Level anzeigt, also ein Levelwechsel mitten im Kapitel.

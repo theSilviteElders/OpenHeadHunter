@@ -23195,6 +23195,8 @@ static void api_289(asb_script_t *s)   /* [289] init_ingame_menu(full_init) — 
      * beim Anlegen kippen oder in jedem Bild), FUN_8c083bcc baut den Satz
      * IMMER neu auf -- siehe pause_menu_init(). */
     {   int mode289 = asb_pop_int(s);
+        int nobj = objectives_restore_from_flags();      /* (1810) FUN_8c083bcc -> FUN_8c083720 */
+        if (nobj >= 0) fprintf(stderr, "[objectives] %d active from flag bank 0xc0 (FUN_8c083720)\n", nobj);
         map_hud_set_mode(mode289);   /* (1450) 0x8c244410 */
         pause_menu_init(mode289); }
 }

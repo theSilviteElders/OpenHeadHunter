@@ -55,6 +55,8 @@
  */
 void objectives_api_unlock(int index, int reset_all);
 void objectives_api_clear(int index);
+/* (1810) FUN_8c083720: the table from flag bank 0xc0 (API[289]); count or -1 (old) */
+int  objectives_restore_from_flags(void);
 
 /* Der angemeldete Index (`DAT_8c14da4c`), -1 wenn keiner. */
 int  objectives_pending(void);

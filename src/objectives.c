@@ -1,3 +1,4 @@
+#include "asb_level.h"
 #include "objectives.h"
 #include "vfs.h"
 
@@ -102,12 +103,39 @@ void objectives_reset(void)
     g_pending = -1;
 }
 
+/* (1810) the bank half of FUN_8c083658/FUN_8c083772: every write to the
+ * table also goes to flag bank 0xc0, which is what saves, checkpoints and
+ * level changes carry.  HH_OBJ_FLAGS_OLD=1 = the table alone. */
+static int obj_flags_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_OBJ_FLAGS_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+
+/* FUN_8c083720, first thing in FUN_8c083bcc (API[289], every level's menu
+ * build): table[i] = flag [0xc0, i] for all 31. */
+int objectives_restore_from_flags(void)
+{
+    int n = 0;
+    if (obj_flags_old()) return -1;
+    for (int i = 0; i < OBJ_SLOTS; i++) {
+        g_obj[i].active = asb_cond_flag_query(0xc0, i) ? 1 : 0;
+        n += g_obj[i].active;
+    }
+    return n;
+}
+
 void objectives_api_unlock(int index, int reset_all)
 {
     int i;
     if (reset_all)
-        for (i = 0; i < OBJ_SLOTS; i++) g_obj[i].active = 0;
+        for (i = 0; i < OBJ_SLOTS; i++) {
+            g_obj[i].active = 0;
+            if (!obj_flags_old()) asb_cond_flag_write(0xc0, i, 0);
+        }
     if (index < 0 || index >= OBJ_SLOTS) return;
+    if (!obj_flags_old()) asb_cond_flag_write(0xc0, index, 1);
     g_obj[index].active = 1;
     g_pending = index;
 
@@ -134,6 +162,7 @@ void objectives_api_unlock(int index, int reset_all)
 void objectives_api_clear(int index)
 {
     if (index < 0 || index >= OBJ_SLOTS) return;
+    if (!obj_flags_old()) asb_cond_flag_write(0xc0, index, 0);   /* (1810) FUN_8c083772 */
     g_obj[index].active = 0;
     if (g_pending == index) g_pending = -1;
 }

@@ -221,7 +221,30 @@ int save_game_load(int slot)
         return 0;
     }
     rewind(f);
+    /* (1797) FUN_8c117b2a reads the whole file into 0x8c2f14c8 and only on
+     * success lets FUN_8c09c6c2 apply it.  The readers here write while
+     * they read, so keep the live flags and banks and put them back if the
+     * file ends early -- a failed load leaves nothing behind. */
+    char *undo = NULL; size_t undo_n = 0;
+    FILE *u = open_memstream(&undo, &undo_n);
+    int have_undo = u && asb_state_serialize_live(u) && inventory_serialize(u, 0) && inventory_serialize_second(u, 0);
+    if (u) fclose(u);
     int ok = read_header(f, &h) && asb_state_deserialize(f, pos, &yaw) && inventory_deserialize(f);
+    if (!ok && have_undo) {
+        const char *old = getenv("HH_LOAD_UNDO_OLD");    /* 1 = before (1797): keep what was read */
+        FILE *r = (old && old[0] == '1') ? NULL : fmemopen(undo, undo_n, "rb");
+        int back = r && asb_state_deserialize(r, NULL, NULL) && inventory_deserialize(r);
+        if (back) inventory_deserialize_second(r);
+        if (r) fclose(r);
+        char *chk = NULL; size_t chk_n = 0;              /* the same bytes again? */
+        FILE *c = open_memstream(&chk, &chk_n);
+        if (c) { asb_state_serialize_live(c); inventory_serialize(c, 0); inventory_serialize_second(c, 0); fclose(c); }
+        fprintf(stderr, "[save] slot %d: read failed, previous state %s (%zu bytes, %s)\n", slot + 1,
+                back ? "restored" : "NOT restored", undo_n,
+                chk && chk_n == undo_n && memcmp(chk, undo, undo_n) == 0 ? "identical" : "DIFFERENT");
+        free(chk);
+    }
+    free(undo);
     /* (796) FUN_8c0dcb04: the inventory first, then FUN_8c08feb4 with the
      * saved weapon row's item id -- the pick goes through the bank like a
      * script's API[319].  Older files end before it: weapon unchanged. */

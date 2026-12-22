@@ -43,6 +43,8 @@ void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam);
 typedef struct { char scene[64]; int weapon, cam; unsigned int grid; float hp, points; } AsbCheckpointSave;
 int  asb_save_from_checkpoint(AsbCheckpointSave *o);
 int  asb_state_serialize(FILE *f);
+/* (1797) The live flags (not the checkpoint), for save_game_load()'s undo. */
+int  asb_state_serialize_live(FILE *f);
 int  asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out);
 /* (1672) Ende von Disc 1 (API[596]): Level + Startpunkt, die der Spielstand
  * statt des laufenden Levels traegt (Disc 2).  0 = keiner gesetzt. */

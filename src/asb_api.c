@@ -20352,6 +20352,16 @@ int asb_state_serialize(FILE *f)
     return 1;
 }
 
+/* (1797) Same layout, the live flags: what asb_state_deserialize() overwrites. */
+int asb_state_serialize_live(FILE *f)
+{
+    uint32_t n = ASB_COND_RECORDS * 8, m = ASB_NUMBERED_FLAGS;
+    const float zero[4] = { 0, 0, 0, 0 };
+    return fwrite(&n, 4, 1, f) == 1 && fwrite(g_asb_cond_flags, 4, n, f) == n &&
+           fwrite(&m, 4, 1, f) == 1 && fwrite(g_asb_numbered_flags, 1, m, f) == m &&
+           fwrite(zero, 4, 4, f) == 4;
+}
+
 int asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out)
 {
     uint32_t n = 0, m = 0;

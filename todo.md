@@ -80062,4 +80062,5 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Jetzt:** `music_fade_reset()` setzt die Basis 1/3 und `asb_vm.c` wendet den Pegel beim Levelreset sofort an. `title_music_start()` und der Game-Over-Start setzen die ROM-Werte und wenden sie an. Alt: `HH_MUSIC_BASE_OLD=1`. Protokoll: „[musik] Levelreset/Titel/Game Over: Musikpegel n/255“.
 - Kein Archiv ohne `API[607]` spielt Levelmusik (19 Archive: Menüs, Filmlevel, LEILA_OFFICE nur `API[610]`, SHIP_MAIN_STAIRS). Die 1/3 sind also nur bis zum ersten `API[607]` hörbar.
 - **Gemessen:** Titel neu 255/255, alt 160/255; S05_LAB Reset 85 → `API[607](1,0 …)` 255; Game Over (`HH_DIE_TEST=600`) 255. Regression 11/15/27 err=0.
-- **Nicht geprüft:** mit den Ohren gegen das Original; `FUN_8c09fe1a` vor der Game-Over-Blende ist nicht gelesen.
+- `FUN_8c09fe1a` vor der Game-Over-Blende beendet die Stromplätze 0–2 (`FUN_8c02e45c` → `FUN_8c02b7b8`, wie `API[362]`) und ruft `FUN_8c02de78(0x11)`; im Port ersetzt `music_play()` die laufende Musik ohnehin.
+- **Nicht geprüft:** mit den Ohren gegen das Original.

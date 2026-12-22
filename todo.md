@@ -80081,3 +80081,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Testhilfe:** `HH_ROOM_ENTER_AT=<Bild>:<Raum>`. Die Radarzeile „global alert level“ nennt jetzt das Bild.
 - **Gemessen:** Sewers (Index 20, `HH_HERO_GOTO=600:-1322:-32:26900:3.14`, Alarm ab Bild 825), Raum 42 bei Bild 900: „room 42 under alert 3 -> 2 members alerted, respawn due now“. Der alte Stand hat die Zeile nicht. Danach verlaufen beide gleich, weil Gegner 3 den Alarm im nächsten Bild ohnehin aufnimmt. Regression 11/15/27 err=0.
 - **Noch offen:** `FUN_8c06f444`, das beim Ende des Alarms fremde Räume zurücksetzt.
+
+## (1798e) Alarm vorbei: Wachen fremder Räume gehen nach Hause (FUN_8c06f444)
+
+- Zweiter offener Punkt aus (1719).
+- **ROM:** `FUN_8c06f084` vergleicht zu Beginn mit der Stufe des Vorbilds (`_DAT_8c235924`). Fällt `_DAT_8c235594` auf 0, ruft es `FUN_8c06f444` für jeden Raum außer dem aktuellen. Jedes Mitglied bekommt `FUN_8c056dd8` (HP, Ziele, Postfach) und wird an seinen Heimpunkt +0x4c90 gesetzt (`FUN_8c058cfc`/`FUN_8c05b8a0`), abgeschaltet und ausgeblendet. +0x4c5c und +0x10 bleiben erhalten, Gefallene und Reserve bleiben also außer Spiel. Dazu `0x8c14b0d4 = −666` (letzte Heldenposition unbekannt). Dafür gibt es im Port keine Kopie, siehe API[185].
+- **Port:** Kopf von `asb_room_respawn_tick()`. Gefallene (`dead`) und Mitglieder außer Spiel (`enemy_dormant` = 0) werden übergangen, weil `asb_enemy_reset_home()` sie wiederbeleben würde. `asb_enemy_out_of_level()` darf dort nicht stehen: Es fragt +0 ab, und das ist in jedem fremden Raum 0. Mein erster Versuch fand deshalb niemanden. `HH_ROOM_CALM_OLD=1` = ohne, `HH_ROOM_CALM_TRACE=1` druckt jedes Mitglied.
+- **Gemessen:** Sewers, wie (1798d), mit `HH_GOD=1` und `HH_KILL_ENEMY="1200:3,1200:4,…"`. Bild 1199: Raum 42 geräumt, Alarm 3 → 0, „2 member(s) of other rooms sent home“ (Wachen 0 und 1, die Reserve 2 nicht). Der alte Stand hat die Zeile nicht.
+- **Auch beim Raumwechsel:** Der Zweig greift schon bei Bild 901. Beim Betreten von Raum 42 fällt die Stufe für ein Bild auf 0, weil die neuen Mitglieder die Nachricht 0x20000000 erst im nächsten Abgleich erhalten. Das ROM bildet das Maximum ebenso nur über Gegner mit +0 ≠ 0 (`FUN_8c0591ac`, einmal je Bild), sollte also auch absacken. Ob die Reihenfolge innerhalb eines Bildes im Original dieselbe ist, ist nicht belegt.
+- Regression 11/15/27 err=0.

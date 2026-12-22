@@ -33490,6 +33490,38 @@ void asb_room_respawn_tick(float dt)
             asb_room_enter(room);
         }
     }
+    {   /* (1798e) FUN_8c06f084's head: the alert fell to 0 (0x8c235924 is
+         * last frame's level) -> FUN_8c06f444 on every room but the current
+         * one: each member FUN_8c056dd8 (HP, goals, mailbox) and back to its
+         * home point +0x4c90, switched off and hidden, but +0x4c5c survives
+         * -- a fallen or reserve member stays out of play, so the port leaves
+         * those alone (its reset would revive them).  The -666 into
+         * 0x8c14b0d4 has no port copy (see API[185]).  HH_ROOM_CALM_OLD=1 =
+         * without. */
+        static int prev_alert = 0;
+        int a = hud_radar_get_alert();
+        if (a == 0 && prev_alert != 0 && !getenv("HH_ROOM_CALM_OLD")) {
+            int n = 0;
+            for (int r = 0; r < g_asb_room_count; r++) {
+                AsbRoom *rm = &g_asb_rooms[r];
+                if (rm == g_asb_current_room) continue;
+                for (int m = 0; m < rm->enemy_count; m++) {
+                    int idx = rm->enemy_slot[m] - ASB_ENEMY_HANDLE_BASE;
+                    if (getenv("HH_ROOM_CALM_TRACE") && idx >= 0 && idx < g_enemy_spawn_count)
+                        fprintf(stderr, "[asb] alert over: room %d member %d in_play=%d dead=%d out=%d\n", rm->id, idx,
+                                rm->enemy_dormant[m], g_enemy_spawns[idx].dead, asb_enemy_out_of_level(idx));
+                    if (!rm->enemy_dormant[m] || idx < 0 || idx >= g_enemy_spawn_count) continue;
+                    if (g_enemy_spawns[idx].dead) continue;   /* not out_of_level: that is +0, off in every other room */
+                    asb_enemy_reset_home(&g_enemy_spawns[idx]);
+                    GameObject *mo = asb_room_member_obj(rm->enemy_slot[m]);
+                    if (mo) mo->render_mode = 2;
+                    n++;
+                }
+            }
+            if (n) fprintf(stderr, "[asb] alert over: %d member(s) of other rooms sent home (FUN_8c06f444)\n", n);
+        }
+        prev_alert = a;
+    }
     AsbRoom *room = g_asb_current_room;
     if (!room || room->enemy_count <= 0) return;
     if (asb_cond_flag_get(0xbe, room->id)) return;

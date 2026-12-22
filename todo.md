@@ -78696,8 +78696,8 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
   - Schieben STAT → MAP: eine Breite, die Karte fährt im Rahmen mit (`.claude/work/licht/slide_sheet2.png`).
 - Regression 11/15/27: err=0.
 - **Offen:**
-  - Das ROM zeichnet beim Schieben ZWEI Seiten (Anker b748/b74c, einer ± 640): Die alte fährt hinaus. Der Port zeichnet nur die neue, die andere Hälfte bleibt schwarz.
-  - Der Ortsname unten fährt nicht mit.
+  - ~~Das ROM zeichnet beim Schieben ZWEI Seiten (Anker b748/b74c, einer ± 640): Die alte fährt hinaus. Der Port zeichnet nur die neue, die andere Hälfte bleibt schwarz.~~ Gebaut in (1685).
+  - ~~Der Ortsname unten fährt nicht mit.~~ Laut Original-Video (1685) steht das Ortsfeld still; der Port lässt es seit (1685) stehen (Vermerk 2026-12-22).
   - ~~Options-Sprung über Zeile 1, wenn FUN_8c115584() == 0, ist nicht gebaut.~~ Gebaut in (1802).
 
 ## (1685) Reiterwechsel mit ZWEI Seiten wie im Original (FUN_8c087ff4); Reiterleiste und Rahmen stehen still

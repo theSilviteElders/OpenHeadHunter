@@ -10621,11 +10621,20 @@ int asb_checkpoint_restore(void)
         e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
         e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
         e->fail_frames = 0; e->stuck_best = 0.0f; e->last_seen_valid = 0;
+        /* (1800) FUN_8c056dd8: enemy+0xe8/+0xec = 0, the cached sight line
+         * and sphere.  Kept, they "saw" the hero from the spawn point until
+         * the enemy's next 8-tick scan.  HH_CK_SIGHT_OLD=1 = old. */
+        if (!getenv("HH_CK_SIGHT_OLD")) { e->los_cached = 0; e->sphere_cached = 0; }
         if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
         reset++;
     }
     asb_rooms_after_checkpoint();                    /* (1719) */
     asb_enemy_alerts_reset();
+    /* (1800) FUN_8c056dd8 zeroes every enemy's level +0x4c8c, the values
+     * FUN_8c0591ac takes the maximum of.  Only the total was set to 0, so
+     * the radar's per-enemy table rebuilt alert 3 in the next frame and a
+     * Continue after an alarm started under alarm.  HH_CK_ALERT_OLD=1 = old. */
+    if (!getenv("HH_CK_ALERT_OLD")) hud_radar_clear_enemy_alerts();
     hud_radar_set_alert(0);
     /* (687) the DOOR and ITEM table walks, after the flag memcpy */
     int doors = agd_door_reinit_all();
@@ -34338,6 +34347,7 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
     e->patrol_idx = -2; e->nav_node = -1;
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
+    if (!getenv("HH_CK_SIGHT_OLD")) { e->los_cached = 0; e->sphere_cached = 0; }   /* (1800) +0xe8/+0xec */
     e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
     e->hit_window_frames = 0; e->fire_forever = 0; e->gun_attack_frames = 0;
     e->weapon_ready = 0; e->run = 0;

@@ -80357,3 +80357,18 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Mit `HH_ROOM_PICK_OLD=1` gleich, also nicht (1808).
   - Nächster Schritt: zwischen dem Gegnertakt und `asb_enemy_walk_tick` suchen, welche Bedingung die Biker nach der Eröffnungsszene auslässt. Danach die Sonde aus (1815) messen und gegebenenfalls zur Vorgabe machen.
 - Regression 11/15/27 err=0.
+
+## (1816) Szenenende hielt laufende Gänge an: das Zielschießen in S22_GS lief nicht mehr (Befund aus (1815))
+
+- **Ursache:** `acm_play.c` setzt Gegner-Akteure am Szenenende mit `asb_enemy_place()` an ihren Platz zurück ((1721), `FUN_8c058cfc`). Der Port löschte dabei `walk_active`, ohne die Warteschlange freizugeben. Die Warteschlange blieb auf −1 stehen, der Block danach für immer.
+  - Gemessen mit `HH_AI_TRACE=1`: Biker 0/1 in `Target_Practice` bei Schritt 5/17 (Halt nach Go To 25100/17400), `walk 0`, `busy -1`, über 1300 Takte unverändert.
+- **ROM:** `FUN_8c058cfc` schreibt nur die Lage und den nächsten Wegknoten (+0x2c/+0x30). Teilziele und Gang bleiben; Go To läuft vom neuen Ort weiter.
+- **Gebaut:** `asb_enemy_place()` lässt `walk_active` stehen. `HH_PLACE_WALK_OLD=1` = alt.
+- **Gemessen:** S22_GS (12), `HH_SCENE_BLIND=1 HH_GOD=1`, 360 s.
+  - Neu: Zielschießen läuft, Treffer auf 6 Dosen (514/515/516, 509/510/511).
+  - Alt: 0 Schüsse.
+  - Regression 11/15/27 err=0.
+- **Sonde aus (1815) damit gemessen (`HH_ENEMY_PTSHOT=1`):** Die Mündung liegt 78 über den Füßen, der Lauf zeigt nach unten (y −0,79) und 95–116° neben die Dose. Alle Schüsse gehen am Lauf entlang in den Boden (1 Treffer „special surface“, 0 Dosen). Die Waffe hängt also beim Zielschießen, obwohl der Block vorher Aim (8, 0, 1) anlegt. Im Port hebt Aim die Waffe offenbar nur für den Helden als Ziel.
+  - Die Sonde bleibt deshalb aus.
+  - Nächster Schritt: Aim/Ready auf einen Zielpunkt im Waffenstand (Klasse 0, `asb_enemy_aim_clips`) nachlesen, dann die Sonde zur Vorgabe machen.
+- `api_181` (`FUN_8c024374`) löscht `walk_active` ebenso. Nicht geändert, weil ungeprüft, ob dort ein Gang laufen kann.

@@ -17989,7 +17989,15 @@ void asb_enemy_place(int obj_slot, const float pos[3])
     o->phys_last_safe_valid = 0;
     e->patrol_idx = -2;
     e->nav_node = -1; e->nav_wp_valid = 0;
-    e->walk_active = 0; e->walking = 0;
+    /* (1816) FUN_8c058cfc writes the place and the node (+0x2c/+0x30) only:
+     * a running Go To / Get To stays in its queue and walks on from here.
+     * Clearing walk_active left the queue busy (-1) forever -- the
+     * Target_Practice bikers of S22_GS, moved home at the end of the opening
+     * scene, never got past their Go To.  HH_PLACE_WALK_OLD=1 = alt. */
+    static int wold = -1;
+    if (wold < 0) { const char *v = getenv("HH_PLACE_WALK_OLD"); wold = (v && v[0] == '1'); }
+    if (wold) e->walk_active = 0;
+    e->walking = 0;
 }
 
 static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_nearest_path_point */

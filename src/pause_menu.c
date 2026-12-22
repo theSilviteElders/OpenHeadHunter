@@ -3253,8 +3253,9 @@ static void pm_data_keys(void)
                 }
             } else if (g_data_sub == PM_DATA_OPTIONS) {
                 int c = menu_options_cursor();
-                if (fu) menu_options_move(c <= 0 ? MO_ROWS - 1 : -1);
-                if (fd) menu_options_move(c >= MO_ROWS - 1 ? -(MO_ROWS - 1) : 1);
+                (void)c;
+                if (fu) menu_options_step(-1);   /* (1802) */
+                if (fd) menu_options_step(1);
                 if (fa) menu_options_toggle();
             }
             if (getenv("HH_PM_NAV_TRACE"))
@@ -3291,8 +3292,7 @@ static void pm_data_keys(void)
             pause_menu_set_data_submode(g_data_sub + 1);
         if (g_data_sub == PM_DATA_OPTIONS) {
             if (now[2] && !g_subkey_prev[2])
-                menu_options_move(menu_options_cursor() >= MO_ROWS - 1
-                                  ? -(MO_ROWS - 1) : 1);
+                menu_options_step(1);   /* (1802) */
             if (now[3] && !g_subkey_prev[3]) menu_options_toggle();
         }
         if (g_data_sub == PM_DATA_SAVE) {       /* (679): \ cursor, ; confirm, [ cancels a prompt */

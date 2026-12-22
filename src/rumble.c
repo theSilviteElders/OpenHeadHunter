@@ -40,6 +40,17 @@ static SDL_GameController *first_pad(void)
     return NULL;
 }
 
+/* (1802) FUN_8c115584 = FUN_8c115104(0) != -1: a Jump Pack on port 0.
+ * The port's equivalent: the first opened pad can rumble.  HH_RUMBLE_PRESENT
+ * =0/1 forces the answer (a test aid). */
+int rumble_present(void)
+{
+    const char *e = getenv("HH_RUMBLE_PRESENT");
+    if (e && (e[0] == '0' || e[0] == '1')) return e[0] == '1';
+    SDL_GameController *c = first_pad();
+    return c && SDL_GameControllerHasRumble(c);
+}
+
 void rumble_request(int power, int duration)
 {
     static int tr = -1;

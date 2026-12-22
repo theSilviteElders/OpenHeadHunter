@@ -78696,7 +78696,7 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Offen:**
   - Das ROM zeichnet beim Schieben ZWEI Seiten (Anker b748/b74c, einer ± 640): Die alte fährt hinaus. Der Port zeichnet nur die neue, die andere Hälfte bleibt schwarz.
   - Der Ortsname unten fährt nicht mit.
-  - Options-Sprung über Zeile 1, wenn FUN_8c115584() == 0, ist nicht gebaut.
+  - ~~Options-Sprung über Zeile 1, wenn FUN_8c115584() == 0, ist nicht gebaut.~~ Gebaut in (1802).
 
 ## (1685) Reiterwechsel mit ZWEI Seiten wie im Original (FUN_8c087ff4); Reiterleiste und Rahmen stehen still
 
@@ -80133,3 +80133,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (S48_HQ_2, Index 27, `HH_CRATE_TEST="11:0:-x:climb"`): Beim Klettern liegt der Bezug 92–97 über den Füßen statt 80, die Füße steigen 495 → 605. Herunterlaufen (`HH_STICK="700:900:-1:0"`) löst einen Fall aus: Der Bezug bleibt zurück, 87 → 132 über den Füßen nach zehn Takten. Danach zieht er wieder auf 80. Regression 11/15/27 err=0.
 - **Bleibt anders:** Im Normalfall nimmt der Port die Füße, das ROM den GBSP-Boden unter der Hüfte. Beim Gehen ist das dasselbe; abweichen könnte es auf Kisten oder Objekten, die nicht im GBSP stehen. Nicht umgestellt, ohne Bildvergleich zu riskant.
 - Nebenbei: (1700) „Kürzung des Laufanteils bei scharfem Drehen nicht gebaut“ war veraltet, gebaut in (1703); dort vermerkt.
+
+## (1802) Optionen: VIBRATION nur mit Rüttelmodul anwählbar, Cursor läuft in beide Richtungen um (offener Punkt aus (1684))
+
+- **ROM:** 0x8c088fec..0x8c089026 (hoch) und 0x8c0890a8..0x8c0890e2 (runter): Cursor 0x8c14d7b0 ± 1. Landet er auf Zeile 1 (VIBRATION) und meldet `FUN_8c115584()` kein Rüttelmodul (`FUN_8c115104(0) == -1`), geht er noch einen Schritt weiter. Unter 0 wird er 3, bei 4 wird er 0.
+- **Port bisher:** Hoch blieb bei 0 stehen, runter lief um, und VIBRATION war immer anwählbar.
+- **Jetzt:** `menu_options_step()` für Steuerkreuz und Taste `\`. `rumble_present()` (`rumble.c`): Das erste geöffnete Pad kann rütteln (`SDL_GameControllerHasRumble`). Ohne Pad, also nur mit Tastatur, wird VIBRATION übersprungen, wie am DC ohne Jump Pack. `HH_OPT_VIB_SKIP_OLD=1` = Zeile immer anwählbar, `HH_RUMBLE_PRESENT=0|1` erzwingt die Antwort.
+- **Gemessen** (Selbsttest `HH_OPTIONS_TEST=1`, neu mit Wertausgabe): ohne Modul runter 2 3 0 2, hoch 0 3 2 0; mit Modul runter 1 2 3 0, hoch 3 2 1 0. Regression 11/15/27 err=0.
+- **Nebenbefund:** Der Textarm desselben Selbsttests schlägt mit deutscher Sprache fehl (5 von 12 Texten), weil er englische Namen erwartet. Das bestand schon vorher und ist nicht angefasst.
+- **Nicht geprüft:** ob das ROM die Zeile ohne Modul auch anders zeichnet (gedimmt).

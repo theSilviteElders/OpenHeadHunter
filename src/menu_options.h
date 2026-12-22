@@ -42,6 +42,7 @@ void menu_options_set_value(int row, int on);
 /* Der Cursor (`DAT_8c14d7b0`), 0..3. */
 int  menu_options_cursor(void);
 void menu_options_move(int dir);
+void menu_options_step(int dir);   /* (1802) pad up/down: wrap, VIBRATION skipped without a pack */
 /* Schaltet die Zeile unter dem Cursor um. */
 void menu_options_toggle(void);
 

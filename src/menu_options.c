@@ -113,6 +113,18 @@ void menu_options_move(int dir)
     if (g_cursor >= MO_ROWS) g_cursor = MO_ROWS - 1;
 }
 
+/* (1802) 0x8c088fec..0x8c089026 / 0x8c0890a8..0x8c0890e2: one row up or
+ * down with wrap (-1 -> 3, 4 -> 0); landing on row 1 (VIBRATION) without a
+ * Jump Pack (FUN_8c115584() == 0) steps once more.  HH_OPT_VIB_SKIP_OLD=1 =
+ * the row is always reachable. */
+void menu_options_step(int dir)
+{
+    g_cursor += dir < 0 ? -1 : 1;
+    if (!getenv("HH_OPT_VIB_SKIP_OLD") && !rumble_present() && g_cursor == 1) g_cursor += dir < 0 ? -1 : 1;
+    if (g_cursor < 0) g_cursor = MO_ROWS - 1;
+    if (g_cursor >= MO_ROWS) g_cursor = 0;
+}
+
 void menu_options_toggle(void)
 {
     menu_options_set_value(g_cursor, !menu_options_value(g_cursor));
@@ -282,6 +294,17 @@ void menu_options_selftest(void)
         menu_options_move(1); menu_options_move(1);
         menu_options_move(1); menu_options_move(1);
         mchk(g_cursor == MO_ROWS - 1, "und unten auch nicht");
+        {   /* (1802) the pad's step: wrap, row 1 only with a Jump Pack */
+            int seq[8], n = 0, pres = rumble_present();
+            g_cursor = 0;
+            for (int k = 0; k < 4; k++) { menu_options_step(1); seq[n++] = g_cursor; }
+            for (int k = 0; k < 4; k++) { menu_options_step(-1); seq[n++] = g_cursor; }
+            fprintf(stderr, "[options-test] Ruettelmodul %d: runter %d %d %d %d, hoch %d %d %d %d\n", pres,
+                    seq[0], seq[1], seq[2], seq[3], seq[4], seq[5], seq[6], seq[7]);
+            if (!getenv("HH_OPT_VIB_SKIP_OLD"))
+                mchk(pres ? (seq[0] == 1 && seq[3] == 0 && seq[4] == 3 && seq[6] == 1) : (seq[0] == 2 && seq[2] == 0 && seq[3] == 2 && seq[4] == 0 && seq[5] == 3 && seq[7] == 0),
+                     "Schritt mit Umlauf, VIBRATION nur mit Ruettelmodul");
+        }
         g_cursor = save_cur;
     }
 

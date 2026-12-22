@@ -13,6 +13,8 @@
 #include "locale.h"
 #include "ui_text.h"
 #include "music.h"
+#include "music_fade.h"
+#include "audio64.h"
 #include "fmv_player.h"
 #include "screen_fade.h"
 #include "game_mode.h"
@@ -166,6 +168,16 @@ static void menu_sound(int n)
 static void title_music_start(void)
 {
     g.music_frame = g.frames;
+    /* (1798) FUN_8c0ed42c: FUN_8c09fe54(1.0) -> 0x8c24d850, FUN_8c09ef00(1.0,
+     * 0, 0, 0) -> Basis 1,0 und die drei Alarmpegel 0, dann der Titel.  Der
+     * Port spielte ihn mit dem Startwert 160/255 oder dem letzten Levelpegel. */
+    if (!getenv("HH_MUSIC_BASE_OLD")) {
+        music_fade_set_master_base(1.0f);
+        music_fade_set_base(1.0f);
+        music_alert_set_levels(0.0f, 0.0f, 0.0f);
+        a64SetMusicVolume(music_fade_volume255());
+    }
+    fprintf(stderr, "[musik] Titel: Musikpegel %d/255\n", a64GetMusicVolume());
     music_play("TitleScreenGM", 0, 0);
 }
 

@@ -80049,3 +80049,17 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Port bisher:** Continue und der Bombenuhr-Fall leerten den Vorrat, das Laden über das Titelmenü nicht. Restrüstung aus einem vorigen Spiel (Adrenalin, dann Hauptmenü) blieb im geladenen Stand.
 - **Jetzt:** `save_game_load()` ruft `player_hp_armour_reset()` nach dem Setzen der HP. Alt: `HH_LOAD_ARMOUR_OLD=1`. Die Zeile „slot … loaded“ nennt HP und Rüstung. Sonde `HH_ARMOUR_BEFORE_LOAD=<Wert>` setzt den Vorrat unmittelbar vor dem Laden (`player_hp_armour_set()`, nur für Tests).
 - **Gemessen** (Titelmenü, `discs=3`, Angelas Stand SXX_SHIP_MAIN_F1, Vorrat vorher 30): neu „hp 100.0, armour 0.0“, alt „armour 30.0“. Regression 11/15/27 err=0.
+
+## (1798b) Musikpegel: Titel und Game Over setzen ihn selbst, Levelreset auf 1/3
+
+- **Anlass:** Offener Punkt aus (1764): „Vorgabepegel der Levelmusik im ROM 1/3 (0x8c09eed0), im Port 1“.
+- **ROM:**
+  - Levelreset `FUN_8c094e6c` → `FUN_8c09edbe`: Hauptwert 0x8c24d850 = 1,0 (`fldi1`), Basis 0x8c24d854 = 1/3 (Literal 0x3eaaaaab bei 0x8c09eed0), die drei Alarmpegel 0x8c24d858/85c/860 = 0,5.
+  - Titelstart `FUN_8c0ed42c`: `FUN_8c09fe54(1.0)` (Hauptwert) und `FUN_8c09ef00(1.0, 0, 0, 0)`, dann `TitleScreenGM`.
+  - Game Over `FUN_8c073190` (0x8c07320c..): `FUN_8c09fe68(1, 1.0, 0)` (Kanal 1 sofort auf 1,0), `FUN_8c09ef00(1.0, 0.5, 0.5, 0.5)`, dann `GameOverGM`.
+  - Umrechnung `FUN_8c09ef84` → `FUN_8c02b804`: 200·log10(Pegel) Zehntel-dB (Literal 200,0 bei 0x8c02b8ac), Untergrenze −96 dB. Das ist eine lineare Amplitude gleich dem Pegel; die lineare 0–255-Skala des Ports (`music_fade_volume255()`) passt also.
+- **Port bisher:** Der Pegel wurde nur bei `API[607]`, Blenden und Abzügen gesetzt. Im Titel galt der Startwert 160/255 („etwas unter den Effekten“, kein ROM-Wert) oder der Pegel des zuletzt gespielten Levels, bei Game Over der des Levels.
+- **Jetzt:** `music_fade_reset()` setzt die Basis 1/3 und `asb_vm.c` wendet den Pegel beim Levelreset sofort an. `title_music_start()` und der Game-Over-Start setzen die ROM-Werte und wenden sie an. Alt: `HH_MUSIC_BASE_OLD=1`. Protokoll: „[musik] Levelreset/Titel/Game Over: Musikpegel n/255“.
+- Kein Archiv ohne `API[607]` spielt Levelmusik (19 Archive: Menüs, Filmlevel, LEILA_OFFICE nur `API[610]`, SHIP_MAIN_STAIRS). Die 1/3 sind also nur bis zum ersten `API[607]` hörbar.
+- **Gemessen:** Titel neu 255/255, alt 160/255; S05_LAB Reset 85 → `API[607](1,0 …)` 255; Game Over (`HH_DIE_TEST=600`) 255. Regression 11/15/27 err=0.
+- **Nicht geprüft:** mit den Ohren gegen das Original; `FUN_8c09fe1a` vor der Game-Over-Blende ist nicht gelesen.

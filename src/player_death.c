@@ -17,6 +17,8 @@
 #include "game_mode.h"
 #include "hud_radar.h"
 #include "music.h"
+#include "music_fade.h"
+#include "audio64.h"
 #include "locale.h"
 #include "ui_text.h"
 #include "pause_menu.h"
@@ -101,6 +103,15 @@ static void begin_game_over(void)
     if (g_saved_mode == 0x1d) g_saved_mode = 5;
     hud_radar_set_state(0);                          /* (1779) 0x8c0731fc: FUN_8c0b1378(0) */
     game_mode_set(0x1c);
+    /* (1798) FUN_8c073190 0x8c07320c..: FUN_8c09fe68(1, 1.0, 0) -- Kanal 1
+     * sofort auf 1,0 --, FUN_8c09ef00(1.0, 0.5, 0.5, 0.5), dann der Titel. */
+    if (!getenv("HH_MUSIC_BASE_OLD")) {
+        music_fade_to(1, 1.0f, 0);
+        music_fade_set_base(1.0f);
+        music_alert_set_levels(0.5f, 0.5f, 0.5f);
+        a64SetMusicVolume(music_fade_volume255());
+    }
+    fprintf(stderr, "[musik] Game Over: Musikpegel %d/255\n", a64GetMusicVolume());
     music_play("GameOverGM", 0, 0);
     /* (1349) FUN_8c073190: FUN_8c0d7918(4) -- the world's emitters hold for
      * the Game Over screen (the level is reloaded after it). */

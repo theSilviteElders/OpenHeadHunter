@@ -8,7 +8,7 @@
 static struct { float cur, target, step; } g_ch[MUSIC_FADE_CHANNELS] = {
     { 1.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 0.0f }
 };
-static float g_base        = 1.0f;   /* 0x8c24d854, API[607] */
+static float g_base        = 1.0f / 3.0f;   /* 0x8c24d854, API[607]; (1798) FUN_8c09edbe: 1/3 (0x8c09eed0) */
 static float g_master_base = 1.0f;   /* 0x8c24d850, kein belegter Schreiber */
 static float g_duck[4];              /* (873) 0x8c1f5284, API[364] */
 
@@ -32,7 +32,14 @@ void music_fade_reset(void)
         g_ch[i].cur = g_ch[i].target = 1.0f;
         g_ch[i].step = 0.0f;
     }
-    g_base = g_master_base = 1.0f;
+    /* (1798) FUN_8c09edbe (aus dem Level-Vollreset FUN_8c094e6c):
+     * 0x8c24d850 = fldi1, 0x8c24d854 = 1/3 aus 0x8c09eed0 (0x3eaaaaab).
+     * Gilt, bis ein Skript API[607] ruft -- in keinem der 19 Archive ohne
+     * API[607] (Hauptmenue, VR-Menue, Filmlevel ...), also fuer die
+     * Titelmusik.  HH_MUSIC_BASE_OLD=1 = 1,0 wie bisher. */
+    const char *e = getenv("HH_MUSIC_BASE_OLD");
+    g_master_base = 1.0f;
+    g_base = (e && e[0] == '1') ? 1.0f : 1.0f / 3.0f;
 }
 
 void music_fade_set_base(float level)

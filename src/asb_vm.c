@@ -2942,6 +2942,12 @@ void asb_manager_clear(asb_manager_t *m)
      * das bliebe die Musik nach einem Level, das ausgeblendet hat, fuer
      * immer stumm. */
     music_fade_reset();
+    /* (1798) Der Pegel gilt sofort, nicht erst beim naechsten API[607] oder
+     * einer Blende: sonst spielte das Hauptmenue mit dem Startwert 160/255
+     * oder dem Pegel des letzten Levels statt mit 1/3 (FUN_8c09ef84 ->
+     * FUN_8c02b804: 200*log10(pegel) Zehntel-dB = lineare Amplitude). */
+    if (!getenv("HH_MUSIC_BASE_OLD")) a64SetMusicVolume(music_fade_volume255());
+    fprintf(stderr, "[musik] Levelreset: Musikpegel %d/255\n", a64GetMusicVolume());
     /* (754) FUN_8c0e69a8 loescht die Spuren aller Objekte. Sie haengen auf
      * der DC am Objekt und sterben mit ihm; dieser Port fuehrt sie in einem
      * eigenen Pool, der deshalb beim Levelwechsel geleert werden muss. */

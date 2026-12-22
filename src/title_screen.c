@@ -108,6 +108,8 @@ static struct {
     int loaded;
     int fired;                  /* event 8 sent, waiting for the level change */
     int toggled;                /* left/right on an options row this tick */
+    int msg_row, msg_x, msg_y, msg_ticks;   /* (1797) FUN_8c0e9e74 record of state 10 */
+    const char *msg_font;
 } g;
 
 static ObjectManager *g_mgr;
@@ -470,6 +472,8 @@ static void draw_overlay(void)
         save_game_draw_list(0x6f, 0x9f, 0, 0xffffffffu, 0, g.cur_y);
         if (g.loading && (t = locale_table_row("STRING_COLLECTION", 97)))
             draw_text("Font_EstileSmall", 0x140, 0x172, PM_ALIGN_C, 0xffffffffu, t);
+        if (g.msg_ticks > 0 && (t = locale_table_row("STRING_COLLECTION", g.msg_row)))
+            draw_text(g.msg_font, g.msg_x, g.msg_y, PM_ALIGN_C, 0xffffffffu, t);
         draw_hints();
     } else if (g.state == ST_NEWGAME) {
         const char *t;
@@ -615,7 +619,19 @@ static void handler(int a, int b, int start)
                 g.fired = 1; g.loading = 1;
                 screen_fade_start(0, 10, 1);
                 fprintf(stderr, "[title] LOAD GAME: file %d (slot %d)\n", g.cur_y, slot + 1);
-            } else menu_sound(3);                        /* (1796) refused: the menu stays */
+            } else {
+                /* (1797) FUN_8c0eea20: a save of the other disc -> row 81
+                 * "Load from Disc 2" (row 82 "... Disc 1") centred at 300/0x168,
+                 * Font_Options_Small, 0x28 frames; a failed read -> row 173
+                 * "NOT LOADED CORRECTLY." centred at 320/0x172, Font_EstileSmall,
+                 * 100 frames.  The menu stays. */
+                int d = save_game_refused_disc();
+                menu_sound(3);                           /* (1796) refused: the menu stays */
+                if (d) { g.msg_row = d == 2 ? 81 : 82; g.msg_font = "Font_Options_Small"; g.msg_x = 300; g.msg_y = 0x168; g.msg_ticks = 0x28; }
+                else   { g.msg_row = 173; g.msg_font = "Font_EstileSmall"; g.msg_x = 0x140; g.msg_y = 0x172; g.msg_ticks = 100; }
+                fprintf(stderr, "[title] LOAD GAME refused: file %d, row %d (render frame %u)\n",
+                        g.cur_y, g.msg_row, (unsigned)kmyGetFrameCount());
+            }
         }
         if (b && g.state == g.next && !g.fired) { menu_sound(3); g.next = ST_SELECT; }
         break;
@@ -712,6 +728,7 @@ void title_screen_tick(Camera *cam, GameObject *player, float dt, const TitleInp
     for (int step = 0; step < steps; step++) {
         g.frames += 1.0f;
         g.frames_in_state++;
+        if (g.msg_ticks > 0) g.msg_ticks--;          /* (1797) FUN_8c0e9fe0 counts the record down */
         if (!g.entered) g.entered = 1;
 
         /* the cursor (FUN_8c0f024c), once per tick */

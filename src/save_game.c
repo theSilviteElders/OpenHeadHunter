@@ -19,6 +19,7 @@
 #include "locale.h"
 #include "pause_menu.h"
 #include "kamui2.h"
+#include "vfs.h"
 
 #define SAVE_MAGIC   "HHSV"
 #define SAVE_VERSION 1
@@ -47,6 +48,27 @@ void save_game_scene_name(char *out, size_t cap)
     if (l > 4 && strcasecmp(out + l - 4, ".AHF") == 0) out[l - 4] = 0;
 }
 
+/* (1797) Which disc a level is on: the installation keeps each disc's
+ * archives apart (archives/cd1/, archives/cd2/, vfs.h), even for a disc
+ * that discs= switches off.  A level on one disc only decides; the 26
+ * archives on both (LICENCE_*, VRMENU, RACE, ...) and a missing
+ * installation keep `fallback`, the header's number -- which a direct
+ * start into a disc 2 level used to leave at 1. */
+static int level_disc(const char *scene, int fallback)
+{
+    const char *root = vfs_install_dir();
+    int on = 0;
+    if (root && scene && scene[0]) {
+        for (int d = 1; d <= 2; d++) {
+            char p[512]; struct stat st;
+            snprintf(p, sizeof p, "%s/archives/cd%d/%s.lst", root, d, scene);
+            if (stat(p, &st) == 0) on |= d;
+        }
+    }
+    if (on == 1 || on == 2) return on;
+    return fallback == 2 ? 2 : 1;
+}
+
 static int read_header(FILE *f, SaveHeader *h)
 {
     char magic[4]; uint32_t ver;
@@ -60,6 +82,7 @@ static int read_header(FILE *f, SaveHeader *h)
     if (fread(h->scene, 1, sizeof(h->scene), f) != sizeof(h->scene)) return 0;
     if (fread(&h->ngplus, 4, 1, f) != 1) return 0;
     h->stamp[sizeof(h->stamp) - 1] = 0; h->caption[sizeof(h->caption) - 1] = 0; h->scene[sizeof(h->scene) - 1] = 0;
+    h->disc = level_disc(h->scene, h->disc);       /* (1797) */
     h->valid = 1;
     return 1;
 }
@@ -121,6 +144,7 @@ int save_game_write(int slot)
     /* (1672) Ende von Disc 1: der Levelname der Momentaufnahme (SXX_AQ_MAIN,
      * API[229] vor API[58]), nicht das laufende S65_MOVIE */
     asb_disc_end_continue(h.scene, sizeof(h.scene), NULL, NULL);
+    h.disc = level_disc(h.scene, h.disc);       /* (1797) the level's own disc, as on the DC */
     uint32_t ver = SAVE_VERSION;
     int ok = fwrite(SAVE_MAGIC, 1, 4, f) == 4 && fwrite(&ver, 4, 1, f) == 1 &&
              fwrite(&h.character, 4, 1, f) == 1 &&
@@ -172,9 +196,14 @@ static int s_disc = 1;
 int  save_game_disc(void) { return s_disc; }
 void save_game_set_disc(int disc) { if (disc == 1 || disc == 2) s_disc = disc; }
 
+static int s_refused_disc;
+
+int save_game_refused_disc(void) { return s_refused_disc; }
+
 int save_game_load(int slot)
 {
     char path[256];
+    s_refused_disc = 0;
     if (slot < 0 || slot >= SAVE_SLOTS) return 0;
     slot_path(slot, path, sizeof(path));
     FILE *f = fopen(path, "rb");
@@ -188,6 +217,7 @@ int save_game_load(int slot)
         fclose(f);
         fprintf(stderr, "[save] slot %d: level '%s' (disc %d) is not available -- check discs= in headhunter.cfg and the installation\n",
                 slot + 1, h.scene, h.disc);
+        s_refused_disc = h.disc;
         return 0;
     }
     rewind(f);

@@ -66,6 +66,9 @@ int  save_game_header(int slot, SaveHeader *h);      /* the directory record */
 int  save_game_count(void);                          /* FUN_8c09c47c(1) */
 int  save_game_slot_of(int i);                       /* i-th file's slot, in slot order */
 int  save_game_load(int slot);                       /* restore + stage the level change */
+/* (1797) Disc of the save the last save_game_load() refused because its
+ * level is missing (FUN_8c0eea20: "Load from Disc 1/2"), else 0. */
+int  save_game_refused_disc(void);
 int  save_game_delete(int slot);
 
 /* FUN_8c09c714(x, y, dx, colour, editable): the four headers at y, the

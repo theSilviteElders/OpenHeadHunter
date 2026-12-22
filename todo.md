@@ -80020,3 +80020,16 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Anlass:** Mit `discs=1` in der cfg führte ein Disc-2-Stand in eine Sackgasse: Der Titel blendete aus, „no such archive -- ignored“, schwarzes Bild. Das ROM sperrt an dieser Stelle Stände der falschen Disc.
 - **Jetzt:** `save_game_load()` prüft vor jeder Änderung, ob das Archiv da ist (`game_level_exists()`). Sonst Abbruchklang und eine Protokollzeile mit Hinweis auf `discs=`; das Menü bleibt bedienbar. Eine sichtbare Meldung gibt es noch nicht.
 - **Gemessen** (Titelmenü, Angelas Stand aus (1795)): `discs=1` abgelehnt, danach nimmt das Menü weiter Tasten an; `discs=3` lädt. Regression 11/15/27 err=0.
+
+## (1797) Ladebildschirm: „Von Disc 2 laden“ / „Nicht korrekt geladen“ wie im ROM, Disc des Stands aus der Installation
+
+- **Anlass:** (1796) lehnte einen Stand der falschen Disc nur mit Abbruchklang und Protokollzeile ab. Außerdem zeigte die Liste Angelas Stand auf der Queen of Hearts mit „Disk 1“.
+- **ROM (`FUN_8c0eea20`, Zustand 10):** Bei A vergleicht es die Disc des Stands mit der eingelegten (`FUN_8c09ec68`). Weichen sie ab, legt es über `FUN_8c0e9e74` eine Zeitmeldung an: bei Disc 1 Zeile 81 „Load from Disc 2“, sonst Zeile 82 „Load from Disc 1“, `Font_Options_Small`, zentriert bei 300/0x168, 0x28 Takte. Scheitert das Lesen (`FUN_8c09c3b8` = 0), kommt Zeile 173 „NOT LOADED CORRECTLY.“, `Font_EstileSmall`, 320/0x172, 100 Takte. Zeile n liegt bei `0x8c2e2f0c + 4n`; das 7. Argument 1 heißt zentriert (`FUN_8c0e9168` im Zeichner `FUN_8c0e9fe0`).
+- **Jetzt:** `title_screen.c` zeigt beide Meldungen und zählt sie im 30-Hz-Takt herunter. `save_game_refused_disc()` meldet den Grund. Die Disc eines Stands bestimmt `level_disc()` aus der Installation (`archives/cd1|cd2/<Level>.lst`), sowohl beim Schreiben als auch beim Lesen des Kopfes. Liegt der Level auf beiden Discs (26 Archive: LICENCE_*, VRMENU, RACE …) oder fehlt die Installation, gilt weiter der gespeicherte Wert. Bisher schrieb ein Direktstart in einen Disc-2-Level immer Disc 1 in den Kopf.
+- **Gemessen** (Titelmenü, `pal_console=0`):
+  - `discs=1`, Angelas Stand `SXX_SHIP_MAIN_F1`: Zeile 81 „VON DISC 2 LADEN“ im Bild; 80 Bilder später ist sie weg. Die Liste zeigt jetzt „Disk 2“ (vorher 1).
+  - Abgeschnittener Disc-1-Stand: Zeile 173 „NICHT KORREKT GELADEN.“.
+  - `discs=3`: derselbe Stand lädt.
+  - Direktstart `SXX_SHIP_MAIN_F1` + Speichern: Kopf Disc 2 (vorher 1). Gegenproben: `S05_LAB` Disc 1, `5060HZ` (beide Discs) Disc 1.
+  - Regression 11/15/27 err=0.
+- **Offen:** Ein Stand, der beim Lesen mittendrin scheitert, hat Flaggen und Inventar schon teilweise überschrieben, bevor der Fehler auffällt. Das ROM liest erst alles, dann übernimmt es. Im Titelmenü setzt NEW GAME ohnehin alles zurück; nicht nachgeprüft.

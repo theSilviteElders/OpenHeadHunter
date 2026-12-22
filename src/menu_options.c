@@ -135,6 +135,9 @@ unsigned int menu_options_colour(int row, int part)
     int on;
     if (row < 0 || row >= MO_ROWS) return MO_NORMAL;
     on = menu_options_value(row);
+    /* (1802) 0x8c086f20..0x8c086f30: without a Jump Pack the VIBRATION
+     * row's three colours (label, on, off) are all ff454545. */
+    if (row == 1 && !getenv("HH_OPT_VIB_SKIP_OLD") && !rumble_present()) return MO_DIM;
     if (part == 0) return (row == g_cursor) ? MO_CURSOR : MO_NORMAL;
     /* Der GUELTIGE Wert bleibt hell, der andere wird gedimmt -- im ROM
      * steht es andersherum formuliert (es setzt ff454545 auf den, der
@@ -256,6 +259,10 @@ void menu_options_selftest(void)
             unsigned int a = menu_options_colour(r, 1);
             unsigned int b = menu_options_colour(r, 2);
             if (menu_options_colour(r, 0) == MO_CURSOR) white++;
+            if (r == 1 && !getenv("HH_OPT_VIB_SKIP_OLD") && !rumble_present()) {   /* (1802) all dim */
+                if (a != MO_DIM || b != MO_DIM || menu_options_colour(r, 0) != MO_DIM) bad++;
+                continue;
+            }
             if (a == b) bad++;                       /* nie beide gleich */
             if (menu_options_value(r) && a != MO_NORMAL) bad++;
             if (!menu_options_value(r) && b != MO_NORMAL) bad++;

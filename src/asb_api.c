@@ -34785,6 +34785,12 @@ static void api_571(asb_script_t *s)   /* [571] set_room_extra_field_47c(room_id
      * FUN_8c06ef70 -> FUN_8c06e6d4. No such room field is modeled on
      * this port, so pop the 2 values (previous stub popped nothing —
      * same bug class as API[397] etc.). */
+    /* (1803) The field is now known: room+0x47c is the "may be picked
+     * automatically" switch FUN_8c06f084 tests first (FUN_8c06e728 =
+     * API[563] sets it to 1).  FUN_8c06ef70 writes it and, for value 0 on
+     * the CURRENT room, leaves that room (FUN_8c06ed68(0)).  No script in
+     * either disc's corpus calls API[571], so the port keeps no such field
+     * and the stub stays. */
     asb_pop_int(s);
     asb_pop_int(s);
 }

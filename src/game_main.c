@@ -3281,6 +3281,13 @@ static int level_scene_update(float dt)
                     if (f0 >= 0 && fr >= f0 && fr < f1) hold = 1;
                 }
                 if (hero_wall_cover_enabled()) {  /* (1025) Y toggles the cover */
+                    /* (1873) FUN_8c111862 runs in hero state 0 only (0x8c105212): a
+                     * roll, the crouch clip or a stumble swallows the press */
+                    static int ws_old = -1, busy = 0;
+                    if (ws_old < 0) { const char *e = getenv("HH_WALL_SEED_OLD"); ws_old = e && e[0] == '1'; }
+                    if (!ws_old && !hero_wall_cover_active() && (hero_roll_active() || hero_crouch_busy() || hero_aim_pose_body_busy())) busy = 1;
+                    else if (!hold) busy = 0;
+                    if (busy) hold = 0;
                     if (!hero_wall_peek_active())
                         player->rot[1] = hero_wall_cover_tick(player->pos, player->rot[1], hold, dt * 30.0f);
                 }

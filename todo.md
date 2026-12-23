@@ -80916,3 +80916,19 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_turn.c`, `hero_lock_yaw()`, `hero_aim_trigger()`. `HH_AIM_TURN_OLD=1` = alt.
 - **Gemessen** (Index 20, Ziel 46 Grad seitlich): Drehung beginnt Bild 706 statt 703, fertig bei 711 wie zuvor.
 - **Regression:** Index 20 und 27 je 50 s ohne Absturz.
+
+## (1873) Anlehnen und Spaehen: fehlende Bedingungen
+
+| Stelle | ROM | Port vorher |
+|---|---|---|
+| Seitenprobe beim Anlehnen (0x8c111590) | 35 | 45 |
+| erste senkrechte Wand abgelehnt (0x8c1119da/e0) | Suche endet | naechster Strahl |
+| Seite -B versperrt (0x8c1116ce) | Seite 0, +B wird nicht gefragt | +B wurde geprueft |
+| Zustand (einziger Aufruf 0x8c105212) | nur Grundzustand | auch in Rolle, Hockwechsel, Stolpern |
+| Spaehen beginnt (0x8c1040aa, 0x8c10434a) | nicht beim Nachladen, nicht bei gehaltenem Feuer | ohne Bedingung |
+| Spaehen endet (`ctx+0x15c`, 0x8c1048da) | fruehestens 5 Takte nach dem Heraustreten | sofort |
+
+- `ctx+0x358` (Sperre bei 0x8c111896) wird nur genullt: toter Zweig.
+- **Gebaut:** `hero_wall.c`, Zustandsbedingung in `game_main.c`. `HH_WALL_SEED_OLD=1` = alt. `HH_PEEK_TEST=<n>:<Dauer>`.
+- **Gemessen** (Index 20, Ecke bei -1895/27300): Anlehnen gelingt, alt lehnten alle Strahlen ab (Seite 1). Danach Seite 1, Spaehen hinaus und zurueck. Y waehrend der Rolle ohne Wirkung (Index 27).
+- **Regression:** Index 11 und 20 je 50 s ohne Absturz.

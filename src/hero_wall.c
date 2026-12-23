@@ -10,6 +10,7 @@
 #include "act_loader.h"
 #include "hero_body.h"
 #include "hero_target.h"
+#include "hero_weapon.h"
 
 static int   g_side;          /* ctx+0x338 */
 static float g_weight;        /* ctx+0x33c */
@@ -122,12 +123,23 @@ static float probe_height(void)
  * Kante, um die Jack spaehen kann -- was `StandWallLeft`/`Right` in
  * FUN_8c10c266 auch verlangt.  P0 = ctx+0x50, P1 = ctx+0x5c (Fuesse+80);
  * der Port nimmt beide auf Huefthoehe, weil er nur eine Position hat. */
+/* (1873) HH_WALL_SEED_OLD=1 = alt for all of (1873) */
+static int seed_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WALL_SEED_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+static float g_side_reach;     /* 35 while seeding, 45 once he leans (0x8c111590) */
+static int   g_side_blocked;
 static int side_free_and_ends(const float pos[3], const float n[3], float sx, float sz)
 {
+    const float reach = (g_side_reach > 0.0f) ? g_side_reach : HERO_WALL_SIDE_B;
+    g_side_blocked = 0;
     float a[3] = { pos[0], pos[1] + probe_height(), pos[2] };
-    float b[3] = { a[0] + sx * HERO_WALL_SIDE_B, a[1], a[2] + sz * HERO_WALL_SIDE_B };
+    float b[3] = { a[0] + sx * reach, a[1], a[2] + sz * reach };
     ActHit h;
-    if (wall_q(a, b, &h)) return 0;   /* der Weg ist versperrt */
+    if (wall_q(a, b, &h)) { g_side_blocked = 1; return 0; }   /* der Weg ist versperrt */
     /* derselbe Vorwaertsstrahl, um die Seite versetzt: trifft er nicht
      * mehr, endet die Wand dort. */
     float c[3] = { b[0], b[1], b[2] };
@@ -139,6 +151,7 @@ static int wall_side(const float pos[3], const float n[3])
 {
     /* -B zuerst, wie der DC. */
     if (side_free_and_ends(pos, n, -n[2],  n[0])) return -1;
+    if (g_side_blocked && !seed_old()) return 0;         /* (1873) 0x8c1116ce: +B is not asked then */
     if (side_free_and_ends(pos, n,  n[2], -n[0])) return  1;
     return 0;
 }
@@ -392,9 +405,11 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
             float b[3] = { a[0] + dx * HERO_WALL_REACH, a[1], a[2] + dz * HERO_WALL_REACH };
             float n[3];
             if (!vertical_hit(a, b, n)) { if (tr) fprintf(stderr, "[hero_wall]   Strahl %d: keine senkrechte Wand\n", k); continue; }
+            g_side_reach = seed_old() ? 0.0f : 35.0f;
             int sd = wall_side(pos, n);
+            g_side_reach = 0.0f;
             if (tr) fprintf(stderr, "[hero_wall]   Strahl %d: Wand n=(%.2f, %.2f), Seite %d\n", k, n[0], n[2], sd);
-            if (sd != 0) continue;                           /* 0x8c1119e0 */
+            if (sd != 0) { if (seed_old()) continue; break; }   /* 0x8c1119e0 -> 0x8c111aba: the first wall decides, the scan ends (1873) */
             g_normal[0] = n[0]; g_normal[1] = 0.0f; g_normal[2] = n[2];
             g_have_normal = 1; g_cover = 1; g_cover_ramp = 0.0f;
             g_turn_fast = 1;                                 /* 0x8c111aae: ctx+0x37c = 1 */
@@ -467,6 +482,7 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
 
 /* g_peek (ctx+0x158: 0, 1 hinaus, -1 zurueck) steht oben */
 static float g_peek_t;          /* ctx+0x154 */
+static int   g_peek_stay;       /* ctx+0x15c */
 static float g_peek_from[3];    /* ctx+0x178 */
 static float g_peek_to[3];      /* ctx+0x16c */
 static float g_peek_yaw0;       /* ctx+0x164 */
@@ -573,10 +589,10 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
     if (tr < 0) tr = getenv("HH_HERO_WALL_TRACE") ? 1 : 0;
     if (!on || !jack) return 0;
     {   /* HH_PEEK_TEST=<n>: n Bilder nach Deckungsbeginn den Abzug halten */
-        static int at = -2, n = 0;
-        if (at == -2) { const char *e = getenv("HH_PEEK_TEST"); at = e ? atoi(e) : -1; }
+        static int at = -2, n = 0, dur = 150;      /* "<n>[:<Dauer>]" */
+        if (at == -2) { const char *e = getenv("HH_PEEK_TEST"); at = -1; if (e) sscanf(e, "%d:%d", &at, &dur); }
         if (at >= 0) { if (g_cover || g_peek) n++; else n = 0;
-                       if (n >= at && n < at + 150) { aim_held = 1; has_weapon = 1; } }
+                       if (n >= at && n < at + dur) { aim_held = 1; has_weapon = 1; } }
     }
     g_peek_acc += g;
     while (g_peek_acc >= 1.0f) {
@@ -584,6 +600,8 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
         if (g_peek == 0) {
             /* 0x8c1040ec..0x8c10439c: an der Kante (|ctx+0x33c| == 1), Abzug, Waffe */
             if (!(g_cover && g_side != 0 && fabsf(g_weight) >= 1.0f && aim_held && has_weapon)) continue;
+            /* (1873) 0x8c1040aa / 0x8c10434a: ctx+0x12c -- not while he reloads or the fire button is still down */
+            if (!seed_old() && (hero_weapon_reloading() || hero_weapon_fire_held())) continue;
             float sx = (g_side < 0) ? -g_normal[2] : g_normal[2];
             float sz = (g_side < 0) ?  g_normal[0] : -g_normal[0];
             float to[3] = { jack->pos[0] + sx * 90.0f, jack->pos[1], jack->pos[2] + sz * 90.0f };
@@ -610,13 +628,14 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
             if (g_peek_t < 1.0f) {                                   /* 0x8c104a24: 10 Takte */
                 peek_aim_at_target(jack);
                 g_peek_t += 0.1f;
-                if (g_peek_t >= 1.0f) g_peek_t = 1.0f;
+                if (g_peek_t >= 1.0f) { g_peek_t = 1.0f; g_peek_stay = 5; }      /* 0x8c104a44: ctx+0x15c */
             } else {
                 /* 0x8c1046e0: der Stick dreht den Zielversatz, 6 bzw. 4 Grad */
                 g_peek_aim += (crouched ? 0.06981317f : 0.1047198f) * stick_x;
                 if (g_peek_aim >  0.7853982f) g_peek_aim =  0.7853982f;
                 if (g_peek_aim < -0.7853982f) g_peek_aim = -0.7853982f;
-                if (!aim_held) { g_peek = -1; if (tr) fprintf(stderr, "[hero_wall] Spaehen: zurueck\n"); }
+                if (g_peek_stay > 0) g_peek_stay--;                              /* (1873) 0x8c1048da */
+                if (!aim_held && (seed_old() || g_peek_stay == 0)) { g_peek = -1; if (tr) fprintf(stderr, "[hero_wall] Spaehen: zurueck\n"); }
             }
         } else {                                                     /* 0x8c104bf2 */
             g_peek_t -= 0.1f;

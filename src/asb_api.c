@@ -15756,6 +15756,26 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
 {
     float A[3], B[3]; int type = 0;
     if (!asb_ap_point(e->ap, A, B, &type)) { asb_enemy_ap_leave(e, o); e->tactic = 2; return; }
+    {   /* (1839) FUN_8c05d50e, every tick of goal 2 with tactic 1: his point is
+         * no longer in the list of the zone the HERO stands in (ap+0x24 == 0) and
+         * no grenade is on its way (+0x4c50) -> owner -1, +0x4c34 = 0, +0x148 = 1:
+         * the block ends, he decides anew -- Jack has gone round his cover.
+         * HH_AP_STAY_OLD=1 = alt (he sat it out behind the useless point). */
+        static int old = -1;
+        if (old < 0) { const char *v = getenv("HH_AP_STAY_OLD"); old = (v && v[0] == '1'); }
+        int asb_ap_is_valid(int idx);
+        if (!old && e->throw_ticks <= 0 && !asb_ap_is_valid(e->ap)) {
+            int was = e->ap;
+            asb_enemy_set_walk(e, o, 0);
+            asb_enemy_ap_leave(e, o);
+            asb_enemy_ap_decide(i, e, o, pl);
+            static int said = 0;
+            if (said < 10 || getenv("HH_AP_TRACE")) { said++;
+                fprintf(stderr, "[ai] enemy %d: Deckungspunkt %d gilt nicht mehr (Bild %u) -> %s %d\n", i, was,
+                        (unsigned)kmyGetFrameCount(), e->ap > 0 ? "Punkt" : "Normal Attack", e->ap); }
+            return;
+        }
+    }
     float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
     {
         static int last_step[ASB_MAX_ENEMY_SPAWNS];
@@ -17311,7 +17331,13 @@ void asb_enemy_tick(void)
     {   /* (956) FUN_8c018424 + FUN_8c018c60: die Gueltigkeitsliste der
          * Deckungspunkte aus der Zone, in der der Held steht */
         void asb_ap_refresh_valid_pub(const float hero[3]);
-        asb_ap_refresh_valid_pub(pl ? pl->pos : NULL);
+        /* (1839) 0x8c04ec30: the place is the OBJECT MATRIX = his pelvis, not
+         * the feet.  HH_AP_FEET_OLD=1 = alt. */
+        static int feet = -1;
+        if (feet < 0) { const char *v = getenv("HH_AP_FEET_OLD"); feet = (v && v[0] == '1'); }
+        float hip[3] = { 0, 0, 0 };
+        if (pl) { memcpy(hip, pl->pos, sizeof hip); if (!feet) hip[1] += hero_hip_height(); }
+        asb_ap_refresh_valid_pub(pl ? hip : NULL);
     }
     {   /* (776) the object-hit notification, once */
         static int installed = 0;
@@ -29772,6 +29798,7 @@ static void asb_ap_refresh_valid(const float hero[3])
 
 void asb_ap_refresh_valid_pub(const float hero[3]) { asb_ap_refresh_valid(hero); }
 int  asb_ap_valid_count(void) { return s_ap_valid_n; }
+int  asb_ap_is_valid(int idx) { return g_actionpoints && idx >= 0 && idx < g_actionpoint_count && g_actionpoints[idx].active; }
 
 int asb_ap_point(int idx, float a[3], float b[3], int *type)
 {

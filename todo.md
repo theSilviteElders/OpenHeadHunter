@@ -80617,3 +80617,13 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 15, `HH_CAMSCRIPT_FORCE=690:8 HH_WALK_TEST=660:900`), Gier 6/12/18/24 Bilder nach dem Schnitt: neu −59/−50/−36/−24, alt −41/−26/−18/−13.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
 - **Nicht geprüft:** ein Schnitt an einer echten Zonengrenze; der Test hat ihn erzwungen.
+
+## (1839) Gegner geben ihre Deckung auf, wenn Jack sie umgeht (FUN_8c05d50e)
+
+- **ROM:** Je Takt aus `FUN_8c0582f4`: Ist der Gegner in Ziel 2 mit Taktik 1 und sein Punkt nicht mehr gültig (`ap+0x24` == 0, also nicht in der Liste der Zone, in der Jack steht), wird der Punkt frei, `+0x148` = 1, und er entscheidet neu. Ausnahme: Ein Granatwurf läuft (`+0x4c50`, gesetzt in `FUN_8c0df28a`, Clip 52).
+- **Vorher:** Der Port führte die Gültigkeit je Bild, wertete sie aber nur bei der Wahl aus. Der Gegner arbeitete seinen Deckungsablauf an einem nutzlosen Punkt weiter ab.
+- **Gebaut:** `asb_enemy_ap_tick()`, `asb_ap_is_valid()`. `HH_AP_STAY_OLD=1` = alt.
+- **Dazu:** Die Deckungszone wird am Becken abgefragt (Objektmatrix, 0x8c04ec30), nicht an den Füßen. `HH_AP_FEET_OLD=1` = alt. In den Läufen ohne Unterschied.
+- **Gemessen** (Index 29, `HH_AP_ALWAYS=1`, Jack bei Bild 2900 per `HH_HERO_GOTO` versetzt, zwei Zielorte): neu verlässt Gegner 0 den Punkt im selben Bild, setzt nach, sucht (Ziel 1), endet in Ziel 18. Alt bleibt er bis zum Laufende (Bild 5880) an Punkt 8.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+- Beide Zielorte liegen in keiner Zone. Das ROM leert die Liste dann ebenso. Ein Wechsel in eine Zone mit anderen Punkten kam nicht vor, ebenso kein Fall ohne `HH_HERO_GOTO`.

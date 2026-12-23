@@ -4,6 +4,13 @@
 #include "agd_loader.h"
 #include "asb_vm.h"
 #include "enemy_head.h"
+#include "hero_aim_pose.h"
+#include "hero_crouch.h"
+#include "hero_target.h"
+#include "hero_wall.h"
+#include "hero_weapon.h"
+#include "kamui2.h"
+#include "dc_rng.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +30,7 @@ static float s_weight;          /* 0x2a4 */
 static float s_idle_blend;      /* 0x2c0 */
 static float   s_idle_timer;      /* 0x2c4 */
 static float s_idle_pitch;      /* 0x2c8 */
+static float s_idle_yaw;        /* 0x2cc */
 static int   s_shoulder = 1;    /* 0x2bc */
 /* the idle-glance parking (0x8c14b6f8 / 0x8c243600 / 0x8c246134) */
 static int   s_parked_mode = -1;
@@ -55,7 +63,7 @@ void head_look_set_mode(int mode, const float *point, int obj_handle)
 void head_look_reset(void)
 {
     s_mode = 0; s_ptr = NULL; s_obj = -1; s_weight = 0.0f;
-    s_idle_blend = 0.0f; s_idle_timer = 0; s_idle_pitch = 0.0f;
+    s_idle_blend = 0.0f; s_idle_timer = 0; s_idle_pitch = s_idle_yaw = 0.0f;
     s_parked_mode = -1; s_idle_frames = 0; s_pitch = s_yaw = 0.0f;
 }
 
@@ -126,6 +134,21 @@ static void loat_select(const float head[3], float body_yaw, int had_input)
     }
 }
 
+/* HH_HEAD_LOOK_TRACE: what the drawn head really does, bone 6 against the body */
+static void head_bone_trace(const GameObject *o, const char *who, float pitch, float yaw, float w)
+{
+    static int n = 0;
+    if (!o || !o->aob_model || (n++ % 31) != 0) return;
+    const float *m = o->aob_model->bone_table[HEAD_LOOK_BONE];
+    char b[160]; int l = 0;
+    for (int k = 0; k < 3; k++)
+        l += snprintf(b + l, sizeof b - (size_t)l, " %c: Gier %.0f Hoehe %.0f;", 'x' + k,
+                      norm_angle(obj_yaw_for_direction(m[4*k], m[4*k+2]) - o->rot[1]) * 57.29578f,
+                      asinf(fmaxf(-1.0f, fminf(1.0f, m[4*k+1]))) * 57.29578f);
+    fprintf(stderr, "[head_look] Kopfknochen %s:%s Soll Gier %.0f Neigung %.0f, Clip %d\n", who, b,
+            yaw * w * 57.29578f, pitch * w * 57.29578f, o->anim_clip);
+}
+
 void head_look_tick(const float feet[3], float body_yaw, float forward, float side,
                     float steer, float run, float g, int had_input)
 {
@@ -142,13 +165,37 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
     } else
     loat_select(head, body_yaw, had_input);
 
+    /* (1836) the branches of FUN_8c1108de the port did not have: crouch and
+     * wall pitch, no look-at with the gun up, the look along the wall to its
+     * end, the head on the locked target, the idle yaw.
+     * HH_HEAD_LOOK_OLD=1 = alt. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HEAD_LOOK_OLD"); old = e && e[0] == '1'; }
+    float wall = old ? 0.0f : hero_wall_contact();       /* ctx+0x328 */
+    float aimp = 0.0f, aimy = 0.0f;
+    int lock = !old && hero_target_aim_angles(&aimp, &aimy, NULL);   /* ctx+0x294 */
+    if (!old) { forward = hero_aim_pose_forward(); side = hero_aim_pose_side(); }   /* ctx+0xe4 / +0xe8 */
+
     /* base pitch: 5 standing, 15 walking, 0 running (degrees, down) */
     float p = 5.0f + (forward > 0.0f ? forward : 0.0f) * 10.0f;
+    if (!old) {
+        if (forward < 0.0f) p += forward * 10.0f;
+        if (hero_crouch_active()) p = 30.0f;             /* FUN_8c110880 */
+        p += wall * (10.0f - p);                         /* 0x8c110960 */
+    }
     p += run * (0.0f - p);
     float base = DEG(p);
     /* the yaw lean from the steer / side values (FUN_8c1108de 0x8c110a00 ff.) */
     float lean = steer * DEG(55);
-    if (forward < -0.5f) {
+    int mode = s_mode;
+    if (!old && hero_aim_pose_weight() >= 0.01f && wall == 0.0f) {   /* 0x8c1109d2 */
+        lean = 0.0f; mode = 0;
+    } else if (!old && forward >= -0.5f && wall == 1.0f && !hero_weapon_reloading() &&
+               ((hero_wall_side() < 0 && side < 0.1f) || (hero_wall_side() > 0 && side > -0.1f))) {
+        /* 0x8c110af4..0x8c110bcc: 40 degrees to the wall's end, up to 120 */
+        lean = (float)hero_wall_side() * (DEG(40) + DEG(80) * fabsf(hero_wall_weight()) * fabsf(side));
+        mode = 0;
+    } else if (forward < -0.5f) {
         if (steer > 0.0f) s_shoulder = 1; else if (steer < 0.0f) s_shoulder = -1;
         else if (side > 0.0f) s_shoulder = 1; else if (side < 0.0f) s_shoulder = -1;
         lean = (s_shoulder > 0 ? -1.0f : 1.0f) * (1.0f - fabsf(steer) * 0.5f) * DEG(55);
@@ -158,13 +205,20 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
         s_shoulder = (rand() & 1) ? 1 : -1;
     }
 
-    int mode = s_mode;
     float tp = base, ty = lean;
+    if (lock && !hero_target_wall()) {                   /* 0x8c110cba: the head on the target */
+        mode = 0;
+        tp = base - aimp;
+        ty = norm_angle(aimy - body_yaw);
+        if (ty >  DEG(55)) ty =  DEG(55);
+        if (ty < -DEG(55)) ty = -DEG(55);
+    } else if (!old && hero_aim_pose_pending()) mode = 0;   /* 0x8c110d4c */
     int idle_path = 0;
 
     /* the blend weight */
     int still = (steer == 0.0f && forward <= 0.0f && fabsf(side) <= 0.2f);
-    if (mode == 0 && still) {
+    if (!old) still = steer == 0.0f && !lock && forward >= 0.0f && fabsf(side) <= 0.2f && wall == 0.0f;   /* 0x8c110d5c.. */
+    if ((old ? mode : s_mode) == 0 && still) {
         s_weight *= 1.0f - 0.1f * g;
         if (s_weight < 0.01f) s_weight = 0.0f;
     } else {
@@ -187,12 +241,14 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
              * count down per frame, a new glance every 0.5-0.75 s */
             s_idle_timer = frand() * 30.0f + 60.0f;
             s_idle_pitch = base + frand() * DEG(40) - DEG(20);
+            if (!old && (dc_lcg() & 1)) s_idle_yaw = frand() * DEG(160) - DEG(80);   /* 0x8c110f28 */
             if (s_trace) fprintf(stderr, "[head_look] idle: pitch %.1f deg for %.0f ticks\n",
                                  s_idle_pitch * 180.0f / (float)M_PI, s_idle_timer);
         }
         s_idle_timer -= g;
         s_idle_blend += (1.0f - s_idle_blend) * g * 0.1f;
-        tp = s_idle_pitch; ty = 0.0f;
+        tp = s_idle_pitch;
+        ty = old ? 0.0f : s_idle_yaw + (steer - s_idle_yaw) * fabsf(steer);   /* 0x8c110fda */
     }
     if (target) {
         float dx = target[0] - head[0], dy = target[1] - head[1], dz = target[2] - head[2];
@@ -219,10 +275,12 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
     if (s_weight == 0.0f) { s_pitch = s_yaw = 0.0f; }       /* FUN_8c01158c: identity */
     else { s_pitch += dp * t; s_yaw += dy_ * t; }
 
+    if (s_trace) head_bone_trace(objman_get(objman_get_global(), asb_get_player_slot()), "Jack", s_pitch, s_yaw, s_weight);
+
     static int trn = 0;
     if (s_trace && (trn++ % 30) == 0)
-        fprintf(stderr, "[head_look] mode %d weight %.2f pitch %.1f yaw %.1f (target %.1f/%.1f) idle %d\n",
-                mode, s_weight, s_pitch * 180.0f / (float)M_PI, s_yaw * 180.0f / (float)M_PI,
+        fprintf(stderr, "[head_look] Bild %u mode %d weight %.2f pitch %.1f yaw %.1f (target %.1f/%.1f) idle %d\n",
+                (unsigned)kmyGetFrameCount(), mode, s_weight, s_pitch * 180.0f / (float)M_PI, s_yaw * 180.0f / (float)M_PI,
                 tp * 180.0f / (float)M_PI, ty * 180.0f / (float)M_PI, s_idle_frames);
 }
 
@@ -259,17 +317,23 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
     int ps_ = asb_get_player_slot();
     if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) {
         if (!enemy_head_get(obj, &pitch, &yaw, &w)) return;
+        if (s_trace > 0) head_bone_trace(obj, "Gegner", pitch, yaw, w);
     }
     if (w <= 0.0f) return;
     /* HH_HEAD_AXES="<pitch axis><yaw axis>[<order>]" -- the head bone's
      * local axes for nodding and turning (x/y/z, a leading '-' flips),
      * order 'p' = apply before the keyframe, default after. */
-    static int parsed = 0, pa = 0, ya = 1, ps = 1, ys = 1, pre = 0;
+    /* (1837) MEASURED on the drawn bone: its x axis points UP, y sideways,
+     * z out of the face.  (717) nodded about x and turned about y, i.e. the
+     * two were swapped: a look 60 degrees aside bent the head 60 degrees
+     * back.  HH_HEAD_AXES=xy = that. */
+    static int parsed = 0, pa = 1, ya = 0, ps = 1, ys = -1, pre = 0, oldo = 0;
     if (!parsed) {
         parsed = 1;
         const char *e = getenv("HH_HEAD_AXES");
         if (e) {
             const char *c = e;
+            ps = ys = 1; oldo = strcmp(e, "xy") == 0;
             if (*c == '-') { ps = -1; c++; }
             if (*c >= 'x' && *c <= 'z') pa = *c - 'x', c++;
             if (*c == '-') { ys = -1; c++; }
@@ -280,7 +344,7 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
     float qp[4], qyw[4], qa[4], qk[4] = { *qx, *qy, *qz, *qw }, qo[4];
     qaxis(qp, pa, ps * pitch * w);
     qaxis(qyw, ya, ys * yaw * w);
-    qmul(qa, qp, qyw);
+    if (oldo) qmul(qa, qp, qyw); else qmul(qa, qyw, qp);     /* nod first, then turn about the neck */
     if (pre) qmul(qo, qa, qk); else qmul(qo, qk, qa);
     *qx = qo[0]; *qy = qo[1]; *qz = qo[2]; *qw = qo[3];
 }

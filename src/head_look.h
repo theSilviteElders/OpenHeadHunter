@@ -38,8 +38,8 @@
  *   target.  Selector 4, only while |steer| < 0.2: when the counter
  *   ctx+0x2c4 hits 0 it is re-armed to 60 + rand * 30 frames and a new
  *   pitch = base + rand * 40 - 20 degrees is drawn (ctx+0x2c8; the yaw
- *   half, ctx+0x2cc, is drawn on a random bit as 160 - rand * 80 degrees
- *   and is not understood -- not reproduced), the blend ctx+0x2c0 rises
+ *   half, ctx+0x2cc, is drawn on a random bit as rand * 160 - 80 degrees,
+ *   0x8c110f34, (1836)), the blend ctx+0x2c0 rises
  *   by 0.1 per frame and the head eases with 0.04 * blend per frame.
  *   Blend weight ctx+0x2a4: rises by 0.1 per frame while anything is
  *   active, decays by 0.1 per frame (under 0.01 = 0) when the selector is

@@ -53967,7 +53967,7 @@ eine. Gelesen (SH-4 von Hand, Ghidra liefert für alle drei nur CONCAT44-Rausche
 Port: `src/head_look.c` — Wähler/LOAT/Leerlauf-Zustandsmaschine und der Winkellöser wie
 oben; die Quaternionkette ersetzt durch ein Nick/Gier-Paar, das object.c (WIP) in der
 Knochenschleife auf Slot 6 dreht (`head_look_bone_rotation`, Achsen empirisch: Nicken um die
-lokale X-, Drehen um die lokale Y-Achse des Kopfknochens, `HH_HEAD_AXES` zum Nachprüfen).
+lokale X-, Drehen um die lokale Y-Achse des Kopfknochens, `HH_HEAD_AXES` zum Nachprüfen; **falsch, berichtigt in (1837)**).
 game_main.c (WIP) ruft `head_look_tick()` je Bild; API[244] (asb_api.c, WIP) setzt die Wähler;
 `agd_loat_register_all()` setzt den Zustand mit der Tabelle zurück. Zwei Abweichungen, benannt:
 der Port dreht den Körper sofort in die Laufrichtung, also sind Lenk- und Seitenwert 0 und die
@@ -80586,3 +80586,23 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Dauerhämmern (`HH_FIRE_MASH=10`): danach beide ein Schuss je 20 Bilder. Der erste fällt 6 Bilder später (1322 statt 1316), weil erst das Parken die Waffe hebt. Das folgende Gefecht verläuft dadurch anders (87 statt 95 Schüsse in 2000 Bildern).
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
 - **Nebenbefund Index 15:** Jack schießt dort im Dauerfeuertest nicht, weil er in der Aufzugskabine vor der Wand steht (Regel aus (1823)).
+
+## (1836) Kopfhaltung des Helden: fehlende Zweige von FUN_8c1108de
+
+- **Gefunden** über einen Lückenscan: welche Adressen der Heldenfunktionen weder im Port noch hier vorkommen.
+- **ROM, bisher nicht im Port:**
+  - Hocke: Grundneigung 30° statt 5..15° (`FUN_8c110880`). Wand: 10°.
+  - Waffe oben (`ctx+0x104` ≥ 0,01, keine Wand): Gier 0, kein Blick auf LOAT-Punkte. Geparkter Schuss: ebenfalls kein Blickpunkt.
+  - Wanddeckung mit Wandende: Blick 40° zur Kante, beim Seitwärtsgehen bis 120° (0x8c110af4..0x8c110bcc). Nicht beim Nachladen.
+  - Aufschaltung: Kopf auf das Ziel, Gier höchstens ±55° (0x8c110cba).
+  - Ruheblick: Die Gierhälfte `+0x2cc` ist −80°..+80° auf Münzwurf (0x8c110f28); der alte Vermerk „nicht verstanden“ ist erledigt.
+- **Gebaut:** `head_look.c`, dazu Vorwärts-/Seitenanteil aus `hero_aim_pose_forward/side`. `HH_HEAD_LOOK_OLD=1` = alt.
+- **Nicht gebaut:** Der Übergang der Hocke ist im Port ein Sprung (der Kopf gleitet mit 0,3 nach). Der Ausschluss `+0x2d4` beim Rückwärtsgehen fehlt. Im Ruheblick dreht das ROM den Kopf um die Körperdrehung zurück (0x8c111030), das fehlt auch.
+
+## (1837) Köpfe: Nicken und Drehen waren vertauscht (Jack und Gegner)
+
+- **Gemessen** am gezeichneten Knochen 6: x zeigt nach oben, y zur Seite, z aus dem Gesicht. (717) nickte um x und drehte um y. Ein Blick 60° zur Seite bog den Kopf 60° nach hinten.
+- **Gebaut:** Nicken um +y, Gier um −x, erst nicken, dann drehen. Gilt über denselben Haken auch für die Gegner (719). `HH_HEAD_AXES=xy` = alt.
+- **Gemessen** (Knochen gegen Körper): Jack 54° bei Soll 60°, −45° bei −50°; Gegner 24..28° bei Soll 35°. Mit der alten Belegung folgte die Gier gar nicht. Bild (Index 22, Bild 700) angesehen: der Kopf ist gedreht statt gekippt.
+- Die Spur `HH_HEAD_LOOK_TRACE=1` nennt jetzt die Lage aller drei Knochenachsen.
+- **Regression** (1836/1837): Index 11, 15, 27 je 50 s ohne Absturz.

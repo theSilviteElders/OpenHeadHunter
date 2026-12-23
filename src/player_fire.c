@@ -306,8 +306,23 @@ void player_fire_tick(int pressed)
     hero_weapon_tick(pl, projectile_last_dt() * 30.0f);
 
     if (auto_fire) { if (++frames % 30 == 0) pressed = 1; }
-    if (hero_mine_tick(pl, pressed, projectile_last_dt())) return;   /* (950) Zustand 2: Mine legen */
-    if (hero_grenade_tick(pl, pressed, projectile_last_dt())) return;   /* (1004) Zustand 9: Granate werfen */
+    int hand_press = pressed;
+    {   /* (1845)/(1846) grenade, decoy, mine: the same latch and the same aim
+         * factor > 0.6 as the guns (0x8c1059e0, 0x8c105272) -- no throw without
+         * the aim trigger; no mine with his back to a wall (0x8c105284); not
+         * while a body action runs (0x8c1059c0).  HH_THROW_OLD=1 = alt. */
+        static int old = -1, want = 0;
+        if (old < 0) { const char *v = getenv("HH_THROW_OLD"); old = v && v[0] == '1'; }
+        int w = hero_weapon_current();
+        if (!old && w >= 7 && w <= 9) {
+            if (pressed) want = 1;
+            hand_press = want && hero_run_factor() > 0.6f &&
+                         (w == 9 ? hero_wall_contact() <= 0.0f : hero_aim_pose_body_clear());
+            if (hand_press || !hero_weapon_fire_held()) want = 0;
+        } else want = 0;
+    }
+    if (hero_mine_tick(pl, hand_press, projectile_last_dt())) return;   /* (950) Zustand 2: Mine legen */
+    if (hero_grenade_tick(pl, hand_press, projectile_last_dt())) return;   /* (1004) Zustand 9: Granate werfen */
     /* (804) the NeuroStunner fires on RELEASE after a full charge */
     if (hero_weapon_current() == 3)
         pressed = hero_weapon_charge_tick(pl, hero_run_factor() > 0.6f, projectile_last_dt() * 30.0f);

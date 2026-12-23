@@ -78,6 +78,9 @@ static void release(GameObject *jack)
     float pos[3], dir[3];
     yaw_vec(jack->rot[1], h, pos);
     for (int k = 0; k < 3; k++) pos[k] += jack->pos[k];
+    /* (1846) 0x8c1081fe: the point goes through the OBJECT matrix, whose origin
+     * is the pelvis; from the feet he threw at shin height.  HH_THROW_OLD=1 = alt */
+    if (!getenv("HH_THROW_OLD")) pos[1] += s_kind == 0 ? 40.6f : 97.6f;
     yaw_vec(jack->rot[1], d, dir);
     float l = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     float st = k_throw[s_kind].base + 40.0f * frand();
@@ -94,7 +97,7 @@ static void release(GameObject *jack)
     }
     int slot = grenade_pool_throw(pos, vel, 1);   /* r7 = 1 at 0x8c108212 */
     int item = hero_weapon_item(GRENADE_WEAPON);
-    if (slot >= 0) inventory_remove(item, 1);
+    if (slot >= 0 && !hero_weapon_free_ammo()) inventory_remove(item, 1);   /* 0x8c10822e */
     fprintf(stderr, "[hgren] Jack wirft (%s): Staerke %.0f, v %.0f, Platz %d, %d uebrig\n",
             k_throw[s_kind].clip, st, sp, slot, inventory_count(item));
     if (inventory_count(item) <= 0)               /* 0x8c1082b4 */

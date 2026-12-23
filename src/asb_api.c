@@ -15557,6 +15557,34 @@ static int grenade_port_hand(void)
     if (v < 0) v = getenv("HH_GRENADE_PORTHAND") ? 1 : 0;
     return v;
 }
+static int enemy_throw_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_ENEMY_THROW_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+/* (1847) FUN_8c01b404 0x8c01b4a2..0x8c01b61a: throw high when something of the
+ * _dec tree stands less than 200 in front of Jack on the thrower's side (ray
+ * from his hip - 50 to 300 before the thrower), or the floor there is more than
+ * 50 above his own. */
+static int grenade_wants_arc(const GameObject *o, const float hip[3])
+{
+    float from[3] = { hip[0], hip[1] - 50.0f, hip[2] }, en[3] = { o->pos[0], o->pos[1] + 97.6f, o->pos[2] };
+    float d[3] = { from[0] - en[0], from[1] - en[1], from[2] - en[2] };
+    float l = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+    if (l < 1.0f) return 0;
+    float to[3]; for (int k = 0; k < 3; k++) to[k] = en[k] + d[k] / l * 300.0f;
+    ActHit h;
+    if (g_dec_collision_loaded && act_query_segment(&g_dec_collision_tree, from, to, &h)) {
+        float a = h.point[0] - from[0], b = h.point[1] - from[1], c = h.point[2] - from[2];
+        if (a*a + b*b + c*c < 40000.0f) return 1;
+    }
+    float e[3] = { en[0] - hip[0], en[1] - hip[1], en[2] - hip[2] };
+    l = sqrtf(e[0]*e[0] + e[1]*e[1] + e[2]*e[2]);
+    float g1, g0;
+    return asw_ground_probe(hip[0] + e[0] / l * 200.0f, hip[1] + e[1] / l * 200.0f, hip[2] + e[2] / l * 200.0f, &g1, NULL) &&
+           asw_ground_probe(hip[0], hip[1], hip[2], &g0, NULL) && g1 > g0 + 50.0f;
+}
 static void grenade_hand_point(const GameObject *o, float yaw, float out[3])
 {
     float sb = sinf(yaw), cb = cosf(yaw);
@@ -15566,7 +15594,9 @@ static void grenade_hand_point(const GameObject *o, float yaw, float out[3])
     }
     /* Zeilen des DC-Bauers fuer reine Gier: x -> (cb, 0, -sb), z -> (sb, 0, cb) */
     out[0] = o->pos[0] + (-40.0f) * cb + (-90.0f) * sb;
-    out[1] = o->pos[1] + 120.0f;
+    /* (1847) through the OBJECT matrix, origin = pelvis; the port's position is
+     * the feet.  HH_ENEMY_THROW_OLD=1 = alt */
+    out[1] = o->pos[1] + 120.0f + (enemy_throw_old() ? 0.0f : 97.6f);
     out[2] = o->pos[2] + (-40.0f) * (-sb) + (-90.0f) * cb;
 }
 
@@ -15599,15 +15629,27 @@ static void asb_enemy_release_grenade(int i, AsbEnemySpawn *e, GameObject *o, Ga
          * s*100/30 Welt (Masse 1.0 aus API[110], dt = 1/30). */
         float tg[3] = { pl->pos[0], pl->pos[1] - 50.0f, pl->pos[2] };
         float dd = sqrtf((tg[0]-start[0])*(tg[0]-start[0]) + (tg[1]-start[1])*(tg[1]-start[1]) + (tg[2]-start[2])*(tg[2]-start[2]));
-        int crouch = 0;
-        float k = crouch ? 0.0185f : 0.017f;
-        float st = (sqrtf(0.0025f + k * dd) + 0.05f) / 0.01485f - 70.0f;
+        int crouch = 0, arc = 0;
+        float up = 0.25f;
+        if (!enemy_throw_old()) {
+            /* (1847) the distance is to the hip itself, jittered by 7 %, the
+             * rise by 0.03; +0x4c40 == 2 = he crouches */
+            float hip[3] = { pl->pos[0], pl->pos[1] + hero_hip_height(), pl->pos[2] };
+            arc = grenade_wants_arc(o, hip);
+            memcpy(tg, hip, sizeof tg);
+            dd = sqrtf((tg[0]-start[0])*(tg[0]-start[0]) + (tg[1]-start[1])*(tg[1]-start[1]) + (tg[2]-start[2])*(tg[2]-start[2]));
+            dd *= 1.0f + 0.01f * (float)dc_rand_range(-7, 7);
+            up += 0.01f * (float)dc_rand_range(-3, 3);
+            crouch = e->ap_crouched;
+        }
+        float k = arc ? (crouch ? 0.025f : 0.024f) : crouch ? 0.0185f : 0.017f;
+        float st = (sqrtf(0.0025f + k * dd) + 0.05f) / 0.01485f - (arc ? 0.0f : 70.0f);
         float yaw = obj_yaw_for_direction(tg[0] - start[0], tg[2] - start[2]);
-        float n = sqrtf(0.25f*0.25f + 0.5f*0.5f);
+        float n = sqrtf(up*up + 0.5f*0.5f);
         float fx = -sinf(yaw), fz = -cosf(yaw);
         float sp = st * 100.0f / 30.0f;
-        vel[0] = fx * (0.5f / n) * sp; vel[1] = (0.25f / n) * sp; vel[2] = fz * (0.5f / n) * sp;
-        fprintf(stderr, "[arc] DC-Wurf: d %.0f -> Staerke %.0f, v %.0f\n", dd, st, sp);
+        vel[0] = fx * (0.5f / n) * sp; vel[1] = (up / n) * sp; vel[2] = fz * (0.5f / n) * sp;
+        fprintf(stderr, "[arc] DC-Wurf%s%s: d %.0f -> Staerke %.0f, v %.0f\n", arc ? " im Bogen" : "", crouch ? " aus der Hocke" : "", dd, st, sp);
     }
     int slot = grenade_pool_throw(start, vel, e->object);
     static int said = 0;
@@ -17582,6 +17624,21 @@ void asb_enemy_tick(void)
         for (int k = 0; k < hit; k++) {
             AsbEnemySpawn *e = &g_enemy_spawns[idx[bumped[k]]];
             if (e->sense_ticks <= 0.0f) e->sense_ticks = 60.0f;   /* enemy+0x4c68 = 60 */
+        }
+    }
+    {   /* HH_ENEMY_THROW_TEST="<enemy>:<frames>" -- (1847) test aid: that enemy
+         * faces the hero and lets a grenade go every so many frames */
+        static int who = -2, every = 0; static unsigned next;
+        if (who == -2) { const char *v = getenv("HH_ENEMY_THROW_TEST"); who = -1; if (v) sscanf(v, "%d:%d", &who, &every); }
+        GameObject *hp = objman_get(objman_get_global(), g_asb_player_slot);
+        if (who >= 0 && every > 0 && who < g_enemy_spawn_count && hp && kmyGetFrameCount() >= next && grenade_pool_init() > 0) {
+            AsbEnemySpawn *te = &g_enemy_spawns[who];
+            GameObject *to = objman_get(objman_get_global(), te->object);
+            next = kmyGetFrameCount() + (unsigned)every;
+            if (to) {
+                to->rot[1] = obj_yaw_for_direction(hp->pos[0] - to->pos[0], hp->pos[2] - to->pos[2]);
+                asb_enemy_release_grenade(who, te, to, hp);
+            }
         }
     }
     /* (1843) Adam2 and Adam3 (classes 5/6) never turn the head: their own twins

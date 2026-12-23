@@ -182,6 +182,8 @@ static int free_ammo(void)
     return g || inventory_count(0x5b) > 0;
 }
 
+int hero_weapon_free_ammo(void) { return free_ammo(); }
+
 void hero_weapon_new_game(void)
 {
     for (int w = 0; w < HW_WEAPONS; w++) s_mag[w] = 0;   /* FUN_8c11256a */

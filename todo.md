@@ -80667,3 +80667,31 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** Gezeichneter Kopf gegen Soll bei vollem Gewicht auf 1° genau, Index 22 (Stehen) und 13 (Wand, Gegner). Bilder in beiden Lagen angesehen.
 - **Bosse:** Adam1 (Disc 2, Index 59) und Adam2 (Disc 2, Index 63) laufen ohne Absturz. Adam3 ist nicht gelaufen. `HH_ENEMY_HEAD_TEST` umgeht die Sperre für Adam2/3.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1844) Hocke am Wandende: halbe Ausschläge von der Kante weg fallen weg, der volle wirkt sofort (0x8c103b5a..0x8c103ce0)
+
+- **ROM:** Geduckt an der Wand mit Wandende (`ctx+0x338` ≠ 0) wird ein Ausschlag von der Kante weg unter 0,95 auf 0 gesetzt. Beim vollen Ausschlag entfällt die 2-Takte-Frist aus (1842), denn `+0x21c` wird dort jedes Bild genullt.
+- **Gemessen** (Index 13, `HH_ASB_ENEMIES=0`, `HH_HERO_GOTO=690:-12640:199:35:3.1416 HH_COVER_SLIDE=40:20:l`): Stick zur Kante: bleibt unten. Stick weg: steht auf und geht los. Damit ist der offene Fall aus (1842) geprüft. Der halbe Ausschlag ist nicht gelaufen, die Teststicks sind immer voll.
+
+## (1845) Mine legen: erst zielen, erst hinhocken, Mine unter die Hand (0x8c105240..0x8c105632, 0x8c107990)
+
+- **ROM:** Waffe 9 verlangt Abzugsriegel, Zielfaktor > 0,6 und keinen Wandkontakt. Steht Jack, hockt er sich zuerst hin (`ctx+0x2a0`), dann `CROUCH_ADAPT_MINE`, danach steht er auf. Die Mine liegt am Handpunkt (−24,64, −37,32, −39,61) durch die Objektmatrix (Ursprung Becken), auf den Boden gelotet. Ende 4 Bilder vor Clipende.
+- **Vorher:** Feuer allein genügte, der Clip sprang aus dem Stand, die Mine lag 40 gerade voraus. Mit Gegenstand 0x5b (unendlich Munition) wurde trotzdem verbraucht.
+- `HH_MINE_OLD=1` (Ablauf und Ort), `HH_THROW_OLD=1` (Auslösung) = alt.
+- **Gemessen** (Index 27, `HH_WEAPON=9 HH_QUICK_ITEMS=6,6`): runter, legen, hoch. Ohne Zielen (`HH_FIRE_MASH=20`): keine Mine.
+- `HH_WEAPON` hält die leere Mine in der Hand; ohne den Schalter wechselt (805) die Waffe.
+
+## (1846) Jacks Granate: Abwurf am Becken statt an den Füßen, nur beim Zielen (0x8c1059e0, 0x8c1081fe)
+
+- **ROM:** Der Handpunkt geht durch die Objektmatrix, deren Ursprung das Becken ist. Granate und Köder brauchen wie jede Waffe den Zielfaktor > 0,6 und den Riegel. Mit 0x5b kein Verbrauch.
+- **Vorher:** Abwurf 19 über dem Boden (jetzt 117), und Feuer allein warf schon.
+- **Gemessen** (Index 22): Abwurf bei y 948 über Boden 831. Ohne Zielen kein Wurf. `HH_THROW_OLD=1` = alt.
+
+## (1847) Gegnergranate: Bogenwurf hinter Deckung, Streuung, Hocke, Abwurf am Becken (FUN_8c01b404)
+
+- **ROM:** Handpunkt +120 ab Becken. Abstand zum Becken selbst (die −50 gelten nur für den Prüfstrahl), ±7 % gestreut, Steigung 0,25 ± 0,03. Steht weniger als 200 vor Jack etwas im `_dec`-Baum oder liegt der Boden dort mehr als 50 höher, wirft er im Bogen (k = 0,024 / 0,025, ohne −70). Geduckt k = 0,0185.
+- **Vorher:** alles ab den Füßen, kein Bogen, keine Streuung, Hocke fest 0. `HH_ENEMY_THROW_OLD=1` = alt.
+- **Prüfschalter:** `HH_ENEMY_THROW_TEST="<Gegner>:<Bilder>"` lässt einen Gegner regelmäßig werfen.
+- **Gemessen:** Index 12, Gegner 3, je 50 s: Wurfweite fast unverändert (rund 10 bis 40 weiter), beide Fassungen rollen über `d` hinaus. Index 13, Gegner 2: Jack hinter der Kiste, der Bogenwurf greift. Mit echtem Gegnerverhalten ist kein Wurf gelaufen.
+- **Offen:** Der Port fragt vor dem Wurf weiter seine eigene Bahnprüfung (`grenade_arc_pick`); sie kann einen Bogenwurf verhindern, den das ROM macht. Das ROM wirft in Körperrichtung, der Port genau auf Jack.
+- **Regression (1844)–(1847):** Index 11, 15, 27 je 50 s ohne Absturz.

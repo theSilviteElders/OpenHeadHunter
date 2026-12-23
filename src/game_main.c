@@ -3052,6 +3052,11 @@ static int level_scene_update(float dt)
                 float fwd = hero_wall_cover_forward();
                 float sv = side > 0.0f ? 151.0f : 145.0f;    /* STRAFE_LEFT/RIGHT_WALL, 161.5/155.1 in 32 frames */
                 if (fabsf(side) < 0.1f) side = 0.0f;
+                /* (1844) 0x8c103b5a..0x8c103bce: crouched where the wall ends
+                 * (ctx+0x338), less than a full push away from the end is
+                 * dropped -- the full one gets him up (1842) */
+                if (hero_crouch_active() && !getenv("HH_CROUCH_RISE_OLD") &&
+                    ((hero_wall_side() == 1 && side > 0.0f && side < 0.95f) || (hero_wall_side() == -1 && side < 0.0f && side > -0.95f))) side = 0.0f;
                 player->pos[0] += (lx * side * sv + fx * fwd * 120.0f) * dt;
                 player->pos[2] += (lz * side * sv + fz * fwd * 120.0f) * dt;
                 player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f, 0, 0.0f, 0.0f, dt * 30.0f);

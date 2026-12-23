@@ -37,13 +37,16 @@ int   hero_crouch_active(void)      { return s_crouched; }
 int   hero_crouch_busy(void)        { return s_busy; }
 void  hero_crouch_set(int c)        { s_crouched = c ? 1 : 0; s_busy = 0; }
 float hero_crouch_head_height(void) { return s_head; }
-void  hero_crouch_reset(void)       { s_crouched = 0; s_busy = 0; s_frame = 0.0f; s_head = 80.0f; s_acc = 0.0f; }
+void  hero_crouch_reset(void)       { hero_crouch_hold(0); s_crouched = 0; s_busy = 0; s_frame = 0.0f; s_head = 80.0f; s_acc = 0.0f; }
 
 static void show(GameObject *jack, int clip)
 {
     const AoaClip *c = &jack->anim->clips[clip];
     jack->anim_time = (c->fps > 0) ? s_frame / (float)c->fps : 0.0f;
 }
+
+static int s_hold;
+void hero_crouch_hold(int on) { s_hold = on; }
 
 int hero_crouch_key(int held, float mag, float side, float aim, float wall, int wall_side, int peek, float dt)
 {
@@ -56,6 +59,7 @@ int hero_crouch_key(int held, float mag, float side, float aim, float wall, int 
         fr++;
         if (from >= 0 && fr >= from && fr < to) held = 1;
     }
+    if (s_hold) return 1;
     if (old) return held;
     if (!held) { neutral = 1; prev = 0; left = 2.0f; up = 0; return 0; }
     if (!prev) neutral = 0;
@@ -64,6 +68,7 @@ int hero_crouch_key(int held, float mag, float side, float aim, float wall, int 
     int push = mag >= 0.95f && neutral && !peek && (wall != 0.0f || aim > 0.5f);
     if (push && wall_side > 0) push = side < -0.95f;
     else if (push && wall_side < 0) push = side > 0.95f;
+    if (push && wall_side) left = 0.0f;                  /* 0x8c103ca4: at the wall's end at once */
     if (!push) { left = 2.0f; }
     else if (left > 0.0f) left -= dt * 30.0f;
     int now = push && left <= 0.0f;

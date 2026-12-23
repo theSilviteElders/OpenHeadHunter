@@ -37,6 +37,8 @@ struct GameObject;
 /* Every hero tick with the button's level.  Returns 1 while the
  * transition runs (the caller does not move Jack then). */
 int   hero_crouch_tick(struct GameObject *jack, int held, float dt);
+/* (1845) ctx+0x2a0: the mine keeps him down like the held key (0x8c1076a2) */
+void  hero_crouch_hold(int on);
 /* (1842) the held key as the ROM uses it (r15+0x70).  Crouched with the gun up
  * (ctx+0xfc > 0.5) or his back to a wall (ctx+0x328 != 0), a FULL stick for two
  * ticks (ctx+0x21c) drops it: he gets up and moves, and crouches again when the

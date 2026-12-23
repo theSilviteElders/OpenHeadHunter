@@ -98,6 +98,9 @@ int  hero_weapon_reload(void);
 /* the reload layer finished (FUN_8c10fc30 clears ctx+0x130) */
 void hero_weapon_reload_done(void);
 
+/* DAT_8c14addc or item 0x5b held: nothing is used up (grenades and mines too) */
+int  hero_weapon_free_ammo(void);
+
 /* FUN_8c0ffe74 on one field of weapon w's record (0xff = on, 0 = off) */
 void hero_weapon_show_field(struct GameObject *hero, int w, int off, int on);
 

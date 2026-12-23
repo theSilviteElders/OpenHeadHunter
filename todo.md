@@ -81031,3 +81031,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `asb_level_tables_reset()` in `asb_manager_clear()`. `HH_LEVEL_TABLES_OLD=1` = alt.
 - **Geprueft:** Kette aus zehn Wechseln alt Absturz, neu durch, alle Deckungspunkte vorhanden; ASan-Bau ohne Meldung. Regression 11, 15, 20, 27 je 50 s ohne Absturz.
 - **Offen:** Der Kampf wird mit voller Deckung schwerer bzw. anders als bisher; vom Nutzer zu beurteilen.
+
+## (1885) Fuenf Ruecksetzer ohne Aufrufer
+
+- Scheinwerfer, falsche Soldaten, Patrouillenhalte, Effektmodelle (Vorrat 24) und das Benutzen-Ziel ueberlebten ebenfalls den Levelwechsel. Die Funktionen gab es, niemand rief sie auf. Jetzt in `asb_level_tables_reset()`.
+- Die Einschussloecher pruefen den Wechsel schon selbst.
+- **Geprueft:** Ketten ueber beide Discs, eine davon im ASan-Bau, ohne Absturz und ohne Meldung.

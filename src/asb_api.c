@@ -35047,6 +35047,12 @@ void asb_level_tables_reset(void)
     free(g_actionpoint_zone_lists); g_actionpoint_zone_lists = NULL; g_actionpoint_zone_list_count = 0;
     for (int i = 0; i < g_acm_count; i++) acm_free(&g_acm_scenes[i]);
     g_acm_count = 0;
+    {   /* (1885) resets that had no caller: FUN_8c0e41f6, FUN_8c0703e0, FUN_8c07ab48 ... */
+        extern void searchlight_reset_all(void), fake_soldier_reset_all(void), patrol_halt_reset(void),
+                    particle_fx_reset(void), obj_use_reset(void), footsteps_reset(void);
+        searchlight_reset_all(); fake_soldier_reset_all(); patrol_halt_reset();
+        particle_fx_reset(); obj_use_reset(); footsteps_reset();
+    }
     cani_play_stop();                              /* it holds a path */
     for (int i = 0; i < g_cani_count; i++) cani_free(&g_cani_paths[i]);
     g_cani_count = 0;

@@ -10205,6 +10205,7 @@ typedef struct {
     int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
     int   turn_kind, turn_quick, turn_queue;   /* (1818) Turn / Quick Turn Towards running: 1 = turn_pt, 2 = last_seen */
     float turn_pt[3];
+    float gun_off[2];           /* (1821) gegner+0x4d24: the weapon beside the body, in body space (left, front) */
     float yaw_tgt, yaw_out;     /* (1818) ai+0x318 as a latch: the last target, and what the filter left in rot[1] */
     int   wander;                 /* (1548) goal 20: random walk on the path graph */
     float gw_charge;              /* (1722) ticks until Greywolf's bolt leaves, 0 = not charging */
@@ -10295,6 +10296,8 @@ typedef struct {
     int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
     uint32_t last_shot_tick;
     int   aim_req;              /* (1712) ai+0x324: a Fire waits for the gun to come up */
+    float aim_posed;            /* (1822) +0xbc as the last drawn pose had it */
+    int   aim_full;             /* (1822) +0xbc was 1.0 when the last frame was drawn */
     int   aim_hold, aim_hold_goal;  /* (1818) ai+0x324 as the latch it is, for Aim (1) and a Fire at a script's point */
     int   fire_pend_point;      /* (1818) the waiting Fire is for aim_point, not the hero */
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
@@ -12141,6 +12144,7 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
 {
     (void)i;
     float ticks = projectile_last_dt() * asb_tick_hz();
+    e->aim_full = e->aim_up >= 1.0f;                     /* (1822) */
     if (e->gw_charge > 0.0f) {                           /* (1722) FUN_8c06b388, frame 26 */
         float S[3], F[3];
         int ok = asb_enemy_muzzle(e, o, S, F);
@@ -12339,6 +12343,28 @@ static void asb_enemy_focus_goal(AsbEnemySpawn *e)
     default: break;
     }
 }
+/* (1821) FUN_8c058a68, class 0 and the focus more than 150 away
+ * (0x8c058ab4: 22500 squared): the yaw goes to T + (body - weapon ai+0x1c8),
+ * so the BARREL points at the focus, not the body axis beside it.  While he
+ * reloads (ai+0xd8 != 0) the weapon swings about: then the offset kept in
+ * body space (gegner+0x4d24) serves.  HH_FOCUS_BARREL_OLD=1 = alt. */
+static float asb_enemy_focus_yaw(AsbEnemySpawn *e, const GameObject *o, const float T[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_FOCUS_BARREL_OLD"); old = (v && v[0] == '1'); }
+    float dx = T[0] - o->pos[0], dz = T[2] - o->pos[2];
+    if (!old && e->behaviour == 0 && dx*dx + dz*dz > 22500.0f) {
+        float S[3], F[3], y = e->yaw_init ? e->yaw_cur : o->rot[1], c = cosf(y), n = sinf(y);
+        if (!e->reload_on && asb_enemy_muzzle(e, o, S, F)) {
+            float x = S[0] - o->pos[0], z = S[2] - o->pos[2];
+            e->gun_off[0] = x*c - z*n;                   /* along the left (c, -n) */
+            e->gun_off[1] = -x*n - z*c;                  /* along the front (-n, -c) */
+        }
+        dx -= e->gun_off[0]*c - e->gun_off[1]*n;
+        dz -= -e->gun_off[0]*n - e->gun_off[1]*c;
+    }
+    return obj_yaw_for_direction(dx, dz);
+}
 static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObject *pl)
 {
     float mx = o->pos[0] - e->focus_prev[0], mz = o->pos[2] - e->focus_prev[1];
@@ -12362,14 +12388,14 @@ static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObje
     e->focus_on = asb_enemy_focus_on_env() && pl && (strafing || fh || (e->sees_player && (e->fire_forever || e->ap_firing_run))) &&
                   e->walking > 0 && !e->reacting;
     if (fh && !e->focus_on)                              /* (1707) standing: the focus tick turns him all the same */
-        o->rot[1] = obj_yaw_for_direction(T[0] - o->pos[0], T[2] - o->pos[2]);
+        o->rot[1] = asb_enemy_focus_yaw(e, o, T);
     if (!e->focus_on) {
         if (was && e->focus_clip) { int w = e->walking; e->walking = -1; asb_enemy_set_walk(e, o, w); }
         e->focus_clip = 0;
         return;
     }
     if (!fh || strafing || (e->sees_player && (e->fire_forever || e->ap_firing_run))) T = pl->pos;
-    o->rot[1] = obj_yaw_for_direction(T[0] - o->pos[0], T[2] - o->pos[2]);   /* ai+0x318 */
+    o->rot[1] = asb_enemy_focus_yaw(e, o, T);            /* ai+0x318 */
     float m = sqrtf(mx*mx + mz*mz);
     if (m < 0.5f || m > 150.0f) return;
     float y = e->yaw_init ? e->yaw_cur : o->rot[1];
@@ -12537,6 +12563,7 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
             return;
         }
         if (slot > 14) return;
+        e->aim_posed = e->aim_up;                          /* (1822) */
         if (asb_enemy_wiggle_on() && e->wiggle_clip[0]) {   /* (1119) the weapon layer stack */
             float base[4] = { *qx, *qy, *qz, *qw }, L[4], out[4];
             float b0 = laser_detect_level(i);
@@ -12702,10 +12729,11 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         memcpy(muzzle, mS, sizeof muzzle);
         for (int k = 0; k < 3; k++) dir[k] = aimed ? D[k] : mF[k] * 5000.0f;
         if (getenv("HH_ENEMY_SHOT_TRACE"))
-            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit, oben %.2f Schicht %d Hoehe %.2f, Gier Ziel %.2f ist %.2f Hinweis (%.0f %.0f %.0f)\n",
+            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit, oben %.2f Schicht %d Hoehe %.2f, Gier Ziel %.2f ist %.2f Lage (%.0f %.0f %.0f), im Bild %.2f, Pegel %.2f Zucken %.2f Koerper %.2f Einblendung %.2f gehend %d Clip %s\n",
                     i, what, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
                     mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl, e->aim_up, e->aim_layered, e->aim_height,
-                    o->rot[1], e->yaw_cur, o->pos[0], o->pos[1], o->pos[2]);
+                    o->rot[1], e->yaw_cur, o->pos[0], o->pos[1], o->pos[2], e->aim_posed, laser_detect_level(i), e->flinch_on ? e->flinch_w : 0.0f,
+                    e->other_w, e->ov_on ? e->ov_w : 0.0f, e->walking, o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count ? o->anim->clips[o->anim_clip].name : "-");
     }
     float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     int ps;
@@ -14367,6 +14395,17 @@ static int asb_enemy_gun_attack_start(int idx, AsbEnemySpawn *e, GameObject *o, 
     return t;
 }
 
+/* (1822) The DC steps and draws once a tick: the shot takes ai+0x1c8 from a
+ * pose that already had +0xbc == 1.0.  The port's frames are shorter; the
+ * shot left in the frame that reached 1.0, along the barrel of the pose
+ * before it, 7..18 degrees low.  And +0x324 is a latch: between the shots
+ * of a Fire row the gun stays up.  HH_RAISE_LATE_OLD=1 = alt. */
+static int asb_raise_late_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_RAISE_LATE_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
 /* (1712) 0x8c0dde3e / 0x8c0fbf1a: Fire waits until the gun is up, ai+0xbc ==
  * 1.0 (five ticks, 0.2 each) -- the first shot used to leave a gun still
  * hanging down.  Only where the FIRE_* layer exists.  HH_ENEMY_RAISE_OLD=1 = alt. */
@@ -14391,7 +14430,7 @@ static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o)
     if (lwold < 0) { const char *v = getenv("HH_LEVEL_WAIT_OLD"), *d = getenv("HH_ENEMY_FIRE_DETECT");
                      lwold = (v && v[0] == '1') || (d && d[0] == '0'); }
     int level_low = !lwold && laser_detect_level((int)(e - g_enemy_spawns)) < 1.0f;
-    if (e->aim_up >= 1.0f && !level_low) return 0;
+    if ((asb_raise_late_old() ? e->aim_up >= 1.0f : e->aim_full && e->aim_up >= 1.0f) && !level_low) return 0;
     e->aim_req = 1;
     if (level_low) e->target_latch = 1;
     return 1;
@@ -15725,6 +15764,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
     case 11: case 21:                                        /* Fire x n */
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
+        if (!asb_raise_late_old()) e->aim_req = 1;       /* (1822) +0x324 stays set between the shots */
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
         if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
         if (asb_enemy_raise_wait(e, o)) return;          /* (1712) and for the gun */
@@ -15801,6 +15841,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
     case 44:                                                 /* 8x Fire aus der Hocke */
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
+        if (!asb_raise_late_old()) e->aim_req = 1;       /* (1822) +0x324 stays set between the shots */
         if (e->ap_fire_cd > 0) { e->ap_fire_cd -= asb_ai_ticks(); return; }
         if (asb_enemy_fire_delay_wait(e)) return;        /* (1525) each Fire waits for +0x7c */
         if (asb_enemy_raise_wait(e, o)) return;          /* (1712) and for the gun */
@@ -15861,7 +15902,7 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
     {
         static int aim = -1;
         if (aim < 0) { const char *v = getenv("HH_ENEMY_FIRE_AIM"); aim = !(v && v[0] == '0'); }
-        if (aim && e->aim_up < 1.0f) return;               /* still raising */
+        if (aim && (e->aim_up < 1.0f || (!asb_raise_late_old() && !e->aim_full))) return;   /* still raising, (1822) */
     }
     int ammo_before = e->ammo, rl_before = e->reload_on;
     asb_enemy_shoot(i, e, o, at, "the player");
@@ -17602,6 +17643,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->turn_clip[0][0] = e->turn_clip[1][0] = e->turn_clip[2][0] = 0;
     root_motion_reset(&e->clip_rm);                                       /* (1109) */
     e->yaw_init = 0;                                                      /* (1114) */
+    e->gun_off[0] = e->gun_off[1] = 0.0f;                                 /* (1821) */
     snprintf(e->path_slot[0], sizeof(e->path_slot[0]), "%s", e->patrol_path);
     snprintf(e->path_slot[1], sizeof(e->path_slot[1]), "%s", e->search_path);
 

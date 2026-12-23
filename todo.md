@@ -80426,3 +80426,17 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   | 640–660, Ziel steht (`HH_HERO_GOTO=1500:3100:990:23900:-3.1`) | 0,0° | 1,5–1,7° |
 
   Regression 11/15/27 err=0. Nicht gemessen: Heraustreten aus der Deckung und ein quer laufendes Ziel.
+
+## (1821) Gegner richten den Lauf auf Jack, nicht die Körperachse (FUN_8c058a68)
+
+- **ROM:** Klasse 0, Fokus weiter als 150 entfernt, kein laufendes Stolpern: `ai+0x318` = Gier von `gegner+0x5c` nach Fokus + (Körper − Waffe `ai+0x1c8`). Beim Nachladen (`ai+0xd8` ≠ 0) gilt der zuletzt gemerkte Versatz im Körperraum (`gegner+0x4d24`) weiter. Sonst direkte Gier.
+- **Gebaut:** `asb_enemy_focus_yaw()` in `asb_enemy_focus_gait()`. `HH_FOCUS_BARREL_OLD=1` = alt.
+- **Gemessen** (Katalog 29, `HH_GOD=1 HH_ENEMY_SHOT_TRACE=1`, Winkel Lauf gegen Ziel): Mittel 1,4° bei 644 Schüssen gegen 2,9° bei 506; unter 0,5° lagen 60 % gegen 35 %.
+
+## (1822) Gegner schossen in dem Bild, in dem die Waffe rechnerisch oben ankam: der Lauf hing noch 7–18° tief
+
+- **Befund:** Bei 400 Schüssen in Katalog 29 stand die zuletzt **gezeichnete** Waffe in jedem Fall über 5° erst bei 0,8 bzw. 0,9. War sie bei 1,0 gezeichnet, gab es keinen einzigen solchen Fall. In der Hocke (Deckungspunkt, 8× Fire) sank sie zudem zwischen den Schüssen wieder ab.
+- **ROM:** Ein Takt ist ein Bild. Der Schuss nimmt `ai+0x1c8` aus einer Pose, die `+0xbc` == 1 schon hatte. `+0x324` ist ein Riegel und bleibt zwischen den Schüssen stehen.
+- **Gebaut:** `aim_full` (Stand beim letzten gezeichneten Bild) in `asb_enemy_raise_wait` und `asb_enemy_fire_forever_step`; `aim_req` in den Fire-Reihen der Deckungspunkte. `HH_RAISE_LATE_OLD=1` = alt. `HH_ENEMY_SHOT_TRACE` druckt jetzt auch die gezeichnete Höhe, den Pegel, die Schichtgewichte und den Clip.
+- **Gemessen** (Katalog 29): kein Schuss mehr mit halb gehobener Waffe (0 von 338, vorher 67 von 541). Die 36 verbleibenden Schüsse über 5° fallen, soweit einzeln angesehen, mitten in der Drehung. Danach fragt Fire im ROM nicht ((1712)). Der Gesamtmittelwert taugt nicht als Vergleich: In den beiden Läufen hocken die Gegner unterschiedlich oft.
+- Regression 11/15/27 err=0.

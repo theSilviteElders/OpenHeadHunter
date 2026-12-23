@@ -80911,10 +80911,10 @@ Punkt 4 (Tod) ist (1858).
 ## (1872) Eindrehen zum Ziel: ab Faktor 0,5 statt 0,1, dann schnell; Stick dreht beim Zielen nicht
 
 - **Korrektur an (1704):** S[0x74] verlangt `ctx+0xfc` > **0,5** (0x8c103770, Literal 0x8c1037d0), nicht 0,1. Beim Drehen zum Ziel galt im Port 0,1.
-- **ROM:** Steigt `ctx+0xfc` ueber 0,9 (0x8c1067de..0x8c1067f2), setzt `FUN_8c111428` mit Ziel `ctx+0x37c = 1`: zusaetzlich 0,32 des Rests je Takt, hoechstens 30 Grad, bis unter 0,1 (0x8c106130..0x8c106224).
+- **ROM:** Steigt `ctx+0xfc` ueber 0,9 (0x8c1067de..0x8c1067f2), setzt `FUN_8c111428` mit Ziel `ctx+0x37c = 1`: 0,32 des Rests je Takt, hoechstens 30 Grad, bis unter 0,1 (0x8c106130..0x8c106224). **Korrigiert mit (1874):** solange ersetzt das die normale Drehung (0x8c106ef2 ueberspringt sie), es kommt nicht dazu.
 - **ROM:** Bei gehaltenem R und Faktor > 0,1 (ohne Wandkontakt) setzt der Stick die Zielgier nicht mehr (0x8c10711e..0x8c107136); die alte bleibt.
 - **Gebaut:** `hero_turn.c`, `hero_lock_yaw()`, `hero_aim_trigger()`. `HH_AIM_TURN_OLD=1` = alt.
-- **Gemessen** (Index 20, Ziel 46 Grad seitlich): Drehung beginnt Bild 706 statt 703, fertig bei 711 wie zuvor.
+- **Gemessen** (Index 20, Ziel 46 Grad seitlich): Drehung beginnt Bild 706 statt 703 und laeuft weich aus (unter 4 Grad Rest bei 713, fertig bei 719; alt 712).
 - **Regression:** Index 20 und 27 je 50 s ohne Absturz.
 
 ## (1873) Anlehnen und Spaehen: fehlende Bedingungen
@@ -80932,3 +80932,13 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_wall.c`, Zustandsbedingung in `game_main.c`. `HH_WALL_SEED_OLD=1` = alt. `HH_PEEK_TEST=<n>:<Dauer>`.
 - **Gemessen** (Index 20, Ecke bei -1895/27300): Anlehnen gelingt, alt lehnten alle Strahlen ab (Seite 1). Danach Seite 1, Spaehen hinaus und zurueck. Y waehrend der Rolle ohne Wirkung (Index 27).
 - **Regression:** Index 11 und 20 je 50 s ohne Absturz.
+
+## (1874) Schrittklaenge: geduckt nach Gangphase, Reihenfolge wie im Original
+
+- **ROM:** Der Schrittteil (0x8c1068a2..0x8c106b24) fragt die Hocke nicht ab: Schritt bei Phase 0,1 und 0,6, Lautstaerke aus dem Clip-Tempo (0x8c106940), Bank nur nach Bodenmaterial (0x8c10336e).
+- **Vorher:** `footsteps_tick_hero()` kannte nur WALK/RUN/STRAFE. Geduckt griff die alte Schrittlaenge mit fester Lautstaerke 0,8, lauter als Rennen (0,50).
+- **ROM:** `G_8c152120` zaehlt die Schritte: unter der Bankgroesse n der Reihe nach (`FUN_8c0d5204`), von n bis 2n gewuerfelt (`FUN_8c0d5640`), dann von vorn.
+- **Gebaut:** `footsteps.c`; `HH_STEP_CROUCH_OLD=1`, `HH_STEP_ORDER_OLD=1` = alt.
+- **Gemessen** (Index 22, 400 Bilder): geduckt 19 Schritte zu 0,45 statt 7 zu 0,80; Rennen unveraendert 0,50.
+- **Nebenbefund:** Die Lautstaerketabelle 0x8c14b044 (Name -> Lautstaerke, Reichweite) bestaetigt die im Port benutzten Werte; ihre beiden API-Handler (0x8c02907c, 0x8c0290b8) sind nirgends eingetragen.
+- **Regression:** Index 11, 15, 20, 27 je 50 s ohne Absturz.

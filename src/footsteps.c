@@ -86,9 +86,19 @@ static int pick_variant(const char *mat, unsigned material)
     }
     int v;
     if (!bank_old()) {
-        if ((material & 0xfu) == 5u) v = 1 + dc_rand_range(0, 3);
-        else if (have_full)          v = full[dc_rand_range(0, 6)];
-        else                         v = ((material & 0xfu) == 6u ? 5 : 1) + dc_rand_range(0, 1);
+        /* (1874) 0x8c106982..0x8c106a34: G_8c152120 counts the steps; below the
+         * bank's size it names the sample itself (FUN_8c0d5204), from there to
+         * twice the size FUN_8c0d5640 rolls one, then it starts over.
+         * HH_STEP_ORDER_OLD=1 = alt (always rolled). */
+        static int order_old = -1, count = 0;
+        if (order_old < 0) { const char *e = getenv("HH_STEP_ORDER_OLD"); order_old = e && e[0] == '1'; }
+        int size = (material & 0xfu) == 5u ? 4 : have_full ? 7 : 2, k;
+        if (!order_old && count < size) k = count;
+        else { k = dc_rand_range(0, size - 1); count %= size * 2; }
+        count++;
+        if ((material & 0xfu) == 5u) v = 1 + k;
+        else if (have_full)          v = full[k];
+        else                         v = ((material & 0xfu) == 6u ? 5 : 1) + k;
         s_last_variant = v;
         return v;
     }
@@ -235,6 +245,16 @@ void hero_rustle(const GameObject *o, int stand_up, float gain)
     if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] %s gain %.2f -> %s\n", name, gain, h >= 0 ? "spielt" : "kein Klang");
 }
 
+/* (1874) the step code (0x8c1068a2..0x8c106b24) does not ask for the crouch:
+ * CROUCH_WALK / CROUCH_WALL step at the same phases, as loud as their pace
+ * makes them.  The port fell back to the stride with a fixed 0.8, louder than
+ * the run.  HH_STEP_CROUCH_OLD=1 = alt. */
+static int crouch_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_STEP_CROUCH_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
 int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
 {
     if (o) water_drops_tick(o);
@@ -244,7 +264,7 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
     if (alt || !o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { last_p = -1.0f; return 0; }
     const AoaClip *c = &o->anim->clips[o->anim_clip];
     if (!(strncasecmp(c->name, "WALK", 4) == 0 || strncasecmp(c->name, "RUN", 3) == 0 ||
-          strncasecmp(c->name, "STRAFE", 6) == 0) || c->frame_count < 2 || c->fps <= 0) {
+          strncasecmp(c->name, "STRAFE", 6) == 0 || (!crouch_old() && strncasecmp(c->name, "CROUCH_WAL", 10) == 0)) || c->frame_count < 2 || c->fps <= 0) {
         last_p = -1.0f; last_clip = -1; return 0;
     }
     float n = (float)c->frame_count;

@@ -51,8 +51,8 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
 
     /* (1872) FUN_8c111428, called when ctx+0xfc passes 0.9 on its way up
      * (0x8c1067de..0x8c1067f2): with a target ctx+0x37c = 1, and until the rest
-     * is under 0.1 he turns 0.32 of it a tick, at most 30 degrees, ON TOP of
-     * the turn below (0x8c106130..0x8c106224); the steer value goes 0.2 of the
+     * is under 0.1 he turns 0.32 of it a tick, at most 30 degrees, INSTEAD of
+     * the turn below (0x8c106130..0x8c106224, skipped at 0x8c106ef2); the steer value goes 0.2 of the
      * way to that rest.  And from ctx+0xfc = 0.1 on the stick turns him no more
      * while the trigger is held (0x8c10711e..0x8c107136).
      * HH_AIM_TURN_OLD=1 = alt. */
@@ -72,6 +72,7 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
             if (e >  1.0f) e =  1.0f;
             if (e < -1.0f) e = -1.0f;
             s_steer += 0.2f * g * (e - s_steer);
+            if (fast) { s_target = lock_yaw; return cur_yaw; }
         }
         if (fc > 0.1f && hero_aim_trigger()) have_dir = 0;
     }

@@ -380,6 +380,20 @@ void hero_hit_tick(struct GameObject *pl, float dt)
     s_rm_clip = -1;
 }
 
+static int   s_killed;
+static float s_killed_from[3];
+int hero_hit_death(struct GameObject *pl)
+{
+    if (!s_killed || !pl || !pl->anim) return 0;
+    s_killed = 0;
+    if (find_clip(pl, "EXPLOSION_FRONT") < 0 || find_clip(pl, "EXPLOSION_BACK") < 0) return 0;
+    g_left = 0.0f;                                       /* state 13 takes over from 12 */
+    hero_hit_react(pl, s_killed_from, 1.0f, 3);
+    g_left = 1e9f;                                       /* nothing gives the old clip back */
+    return 1;
+}
+void hero_hit_death_end(void) { s_killed = 0; if (g_left > 1e8f) { g_left = 0.0f; g_prev_clip = -1; s_rm_clip = -1; } }
+
 float hero_hit_damage(struct GameObject *pl, const float from[3], float amount, int kind)
 {
     float hp = amount;
@@ -388,6 +402,8 @@ float hero_hit_damage(struct GameObject *pl, const float from[3], float amount, 
         if (on && asb_cond_flag_query(0xbd, 6)) hp *= 0.75f;   /* 0x8c10e94e..0x8c10e968 */
     }
     float left = player_hp_damage(hp);
+    s_killed = left <= 0.0f && from;
+    if (s_killed) memcpy(s_killed_from, from, sizeof s_killed_from);
     hero_hit_react(pl, from, amount, kind);   /* ctx+0xa8 counts the full amount (0x8c10e9ac) */
     return left;
 }

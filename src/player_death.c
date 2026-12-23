@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include "player_death.h"
+#include "hero_hit.h"
+#include "footsteps.h"
 #include "player_hp.h"
 #include "asw_loader.h"
 #include "bike.h"
@@ -40,10 +42,23 @@ static int   g_frames = 0;
 #define GO_TIMEOUT     15.0f        /* 0x8c238750: (rate/2)*30 frames */
 #define DIE_FALLBACK    4.0f        /* port: if the clip never reports its end */
 
+/* (1862) the clip of a death by a hit is EXPLOSION_FRONT / _BACK on the DC, and
+ * the screen goes black after 22 ticks.  The user wants him to fall forward
+ * (test of 2026-12-23), which is DIE: that stays the default.
+ * HH_DEATH_HIT_CLIP=1 = the ROM's. */
+static int g_by_hit = 0, g_die_tick = 0;
+static int death_hit_clip(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_DEATH_HIT_CLIP"); on = e && e[0] == '1'; }
+    return on;
+}
+
 void player_death_reset(void)
 {
     if (g_state != ST_ALIVE) kmySetPlayerInputSuppressed(0);
     g_state = ST_ALIVE; g_t = 0.0f; g_cursor = 0; g_result = PLAYER_DEATH_NONE;
+    hero_hit_death_end(); g_by_hit = 0;
 }
 
 int player_death_active(void) { return g_state != ST_ALIVE; }
@@ -71,7 +86,9 @@ static int find_clip(GameObject *o, const char *name)
 static void begin_dying(GameObject *jack)
 {
     g_state = ST_DYING; g_t = 0.0f;
-    int die = find_clip(jack, "DIE");           /* clip 0x4c in JACK.AAD */
+    g_die_tick = 0;
+    g_by_hit = death_hit_clip() && hero_hit_death(jack);
+    int die = g_by_hit ? -1 : find_clip(jack, "DIE");           /* clip 0x4c in JACK.AAD */
     if (jack && die >= 0) {
         /* (1858) whatever held the old clip lets go: the fall pose freezes it,
          * the gait sets its rate, walking backwards runs it in reverse */
@@ -84,7 +101,7 @@ static void begin_dying(GameObject *jack)
     kmySetPlayerInputSuppressed(1);              /* +0x80 = 0: no locomotion */
     asb_enemy_post_all(0x400000u);               /* FUN_8c05cb68: HeroDied */
     fprintf(stderr, "[death] hero down: clip %s, HeroDied posted\n",
-            die >= 0 ? "DIE" : "(none found)");
+            g_by_hit ? "EXPLOSION" : die >= 0 ? "DIE" : "(none found)");
 }
 
 /* FUN_8c073190 */
@@ -182,6 +199,16 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
         return g_state == ST_ALIVE ? PLAYER_DEATH_NONE : PLAYER_DEATH_BUSY;
     case ST_DYING:
         g_t += dt;
+        /* 0x8c109554..0x8c10967a: the sounds of the fall, and for a death by a
+         * hit the end after 22 ticks */
+        for (int t = (int)(g_t * 30.0f + 0.001f); g_die_tick < t; ) {
+            g_die_tick++;
+            if (!jack) continue;
+            if (!g_by_hit && g_die_tick == 11) hero_rustle(jack, 0, 0.4f);
+            if (g_die_tick == (g_by_hit ? 10 : 38))
+                pos_audio_emitter_start("WalkSounds\\BodyFall2", jack->pos[0], jack->pos[1], jack->pos[2], 0.0f, 1000.0f, 0.3f, 0, 1);
+        }
+        if (g_by_hit) { if (g_die_tick >= 22) begin_game_over(); return PLAYER_DEATH_BUSY; }
         /* 0x8c109682: the DIE clip has run out (frame counter 0) */
         if ((jack && !jack->anim_playing) || g_t >= DIE_FALLBACK) begin_game_over();
         return PLAYER_DEATH_BUSY;

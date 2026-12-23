@@ -1,5 +1,6 @@
 /* player_fire.c -- see player_fire.h. */
 #include "player_fire.h"
+#include "player_death.h"
 #include "kamui2.h"   /* kmyGetFrameCount */
 #include "lockon_reticle.h"
 #include "weapon_table.h"
@@ -363,6 +364,7 @@ void player_fire_tick(int pressed)
             (sf_old || hero_aim_pose_body_clear())) { pending = 1; parked = 1; }   /* (1827) 0x8c1059c0: ctx+0x188 == 0 or the crouch */
         if (parked || !hero_weapon_fire_held()) want = 0;
         if (hero_aim_pose_gun_wall()) pending = 0;        /* 0x8c10f520 */
+        if (player_death_active()) pending = want = 0;    /* (1862) the shot parked before the last hit */
         if (hero_aim_pose_close_enemy() >= 0) {           /* (1831) 0x8c10effc..0x8c10f032 */
             if (pressed && hero_aim_pose_gun_down() && !hero_aim_pose_body_busy())
                 hero_stealth_press(hero_aim_pose_close_enemy());

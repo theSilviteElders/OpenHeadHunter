@@ -80815,3 +80815,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 Punkt 4 (Tod) ist (1858).
 
 - **Regression** (1859)-(1861): Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1862) Tod durch einen Treffer: ROM-Clip hinter Schalter; Klänge des Todes; kein Schuss mehr im Sterben
+
+- **ROM** (0x8c10ec28..0x8c10ec6e): Leert ein **Treffer** die Gesundheit, spielt Zustand 13 nicht `DIE` (76), sondern `EXPLOSION_FRONT` (77, von vorn) bzw. `EXPLOSION_BACK` (78, von hinten), mit Wurzelbewegung und Drehung wie Zustand 12. Game Over nach 22 Takten (0x8c109672). `DIE` gilt nur ohne Treffer (0x8c103458) und endet mit dem Clip.
+- **Vorgabe bleibt `DIE`:** Der Nutzer will, dass Jack nach vorne fällt (Test vom 23.12., Punkt 4). `HH_DEATH_HIT_CLIP=1` = ROM. **Offen: Entscheidung des Nutzers.**
+- **Klänge:** `DIE` Takt 11 Hockrascheln 0,4 und Takt 38 `BodyFall2` 0,3; 77/78 Takt 10 `BodyFall2`.
+- **Schuss:** Ein vor dem letzten Treffer vorgemerkter Schuss verfällt (im Log des Nutzers fiel er 25 Bilder nach dem Tod).
+- **Gemessen** (Index 20): beide Fassungen im Bild angesehen; ROM-Fassung 45 Bilder bis Game Over; Continue danach steht richtig.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

@@ -80644,3 +80644,16 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** An 711 Wegpunkten aus sechs Leveln (13, 16, 20, 22, 27, 29) liefern Füße und Becken dasselbe, 97,6 unter den Füßen ist es dagegen fast immer eine andere Zone: Die Zonen enden knapp unter dem Boden.
 - Im Lauf (je 30 s mit gehaltenem Stick in 13, 20, 22, 27) ein Unterschied: Index 20 bei (−2740, −32, 27956), Füße in keiner Zone, Becken in Zone 1. Der alte Stand meldet Zone 1 ebenfalls, es war also nur ein Rand.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1842) Aus der Hocke loslaufen, ohne die Taste loszulassen (0x8c103bfe..0x8c103d08, `ctx+0x210`/`+0x21c`)
+
+- **ROM:** `r15+0x70` ist „Hocketaste gehalten“ und wird gelöscht, wenn
+  - der Zielfaktor über 0,5 liegt oder Jack an der Wand lehnt (`+0x328` ≠ 0), aber nicht späht (`+0x158`),
+  - der Stick seit dem Druck der Hocketaste einmal neutral war (`+0x210`),
+  - er dann 2 Takte voll ausgeschlagen ist (> 0,95, `+0x21c`). Am Wandende zählt nur der volle Ausschlag von der Kante weg (0x8c103c9a).
+  - Folge: Jack steht auf und bewegt sich; geht der Stick zurück, hockt er sich wieder hin.
+- **Vorher:** Er blieb unten, solange die Taste gehalten wurde.
+- **Gebaut:** `hero_crouch_key()` in `hero_crouch.c`. `HH_CROUCH_RISE_OLD=1` = alt.
+- **Gemessen:** Zielen (Index 22, `HH_AIM_TEST=1`): voller Zyklus hoch und wieder runter. Wand (Index 13, Wandseite 0, Stick in beide Richtungen): ebenso. Ohne Zielen und Wand bleibt er unten.
+- **Nicht gebaut:** Geduckt am Wandende verwirft das ROM halbe Ausschläge von der Kante weg (0x8c103b5a..0x8c103bce); der Zweig für `ctx+0xb0` == 0 (Schwelle 0,7). Der Fall am Wandende ist nicht gelaufen.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

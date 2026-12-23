@@ -37,6 +37,15 @@ struct GameObject;
 /* Every hero tick with the button's level.  Returns 1 while the
  * transition runs (the caller does not move Jack then). */
 int   hero_crouch_tick(struct GameObject *jack, int held, float dt);
+/* (1842) the held key as the ROM uses it (r15+0x70).  Crouched with the gun up
+ * (ctx+0xfc > 0.5) or his back to a wall (ctx+0x328 != 0), a FULL stick for two
+ * ticks (ctx+0x21c) drops it: he gets up and moves, and crouches again when the
+ * stick comes back (0x8c103bfe..0x8c103d08).  The stick must have been neutral
+ * once since the key went down (ctx+0x210; 0x8c103666, 0x8c103c14); not while
+ * peeking (ctx+0x158); at a wall's end only the full push AWAY from it counts
+ * (0x8c103c9a..0x8c103ce0).  side = the body-relative share, right > 0, mag =
+ * 0..1.  HH_CROUCH_RISE_OLD=1 = alt (he stayed down). */
+int   hero_crouch_key(int held, float mag, float side, float aim, float wall, int wall_side, int peek, float dt);
 int   hero_crouch_active(void);       /* ctx+0x1fc */
 float hero_crouch_head_height(void);  /* ctx+0x60 - feet: 80 .. 30 */
 void  hero_crouch_reset(void);

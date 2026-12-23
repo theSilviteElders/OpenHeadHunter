@@ -2939,6 +2939,16 @@ static int level_scene_update(float dt)
             int crouch_busy = 0;
             if (hero_sim && !player_death_active()) {
                 int ch = g_input.keys[SDL_SCANCODE_X] || g_input.gp_trigger_l >= 0.5f;
+                {   /* (1842) a full stick gets him up while he aims or leans on a wall */
+                    float m = sqrtf(dx * dx + dz * dz), y = player->rot[1], sd = 0.0f;
+                    if (m > 0.0f) {                      /* right share, inflated like FUN_8c08da70 */
+                        float a = fabsf((dx * -cosf(y) + dz * sinf(y)) / m), o = sqrtf(a < 1.0f ? 1.0f - a * a : 0.0f);
+                        float fold = atan2f(a < o ? a : o, a < o ? o : a) * 1.2732395f;
+                        sd = a * (1.0f + 0.41421f * fold) * (dx * -cosf(y) + dz * sinf(y) < 0.0f ? -1.0f : 1.0f);
+                    }
+                    ch = hero_crouch_key(ch, m > 0.0f ? tempo * 0.95f : 0.0f, sd, hero_run_factor(), hero_wall_contact(),
+                                         hero_wall_side(), hero_wall_peek_dir() != 0, dt);
+                }
                 crouch_busy = hero_crouch_tick(player, ch, dt);
                 /* (1007) the roll, hero state 3: pad B or Z, the stick's direction */
                 int b = g_input.keys[SDL_SCANCODE_Z] || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_B));

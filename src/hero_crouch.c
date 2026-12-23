@@ -45,6 +45,32 @@ static void show(GameObject *jack, int clip)
     jack->anim_time = (c->fps > 0) ? s_frame / (float)c->fps : 0.0f;
 }
 
+int hero_crouch_key(int held, float mag, float side, float aim, float wall, int wall_side, int peek, float dt)
+{
+    static int old = -1, prev = 0, neutral = 1, up = 0;
+    static float left = 2.0f;                            /* ctx+0x21c */
+    if (old < 0) { const char *e = getenv("HH_CROUCH_RISE_OLD"); old = e && e[0] == '1'; }
+    {   /* HH_CROUCH_TEST="<from>:<to>" -- hold the crouch for that frame window */
+        static int from = -2, to = 0, fr = 0;
+        if (from == -2) { const char *e = getenv("HH_CROUCH_TEST"); from = -1; if (e) sscanf(e, "%d:%d", &from, &to); }
+        fr++;
+        if (from >= 0 && fr >= from && fr < to) held = 1;
+    }
+    if (old) return held;
+    if (!held) { neutral = 1; prev = 0; left = 2.0f; up = 0; return 0; }
+    if (!prev) neutral = 0;
+    prev = 1;
+    if (mag < 0.1f) neutral = 1;
+    int push = mag >= 0.95f && neutral && !peek && (wall != 0.0f || aim > 0.5f);
+    if (push && wall_side > 0) push = side < -0.95f;
+    else if (push && wall_side < 0) push = side > 0.95f;
+    if (!push) { left = 2.0f; }
+    else if (left > 0.0f) left -= dt * 30.0f;
+    int now = push && left <= 0.0f;
+    if (now != up) { up = now; fprintf(stderr, "[crouch] Stick %s\n", up ? "voll: aufstehen trotz gehaltener Taste" : "zurueck: wieder in die Hocke"); }
+    return !now;
+}
+
 int hero_crouch_tick(GameObject *jack, int held, float dt)
 {
     if (!enabled() || !jack || !jack->anim) return 0;
@@ -52,12 +78,6 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
     if (clip < 0) return 0;
     int last = jack->anim->clips[clip].frame_count - 1;
 
-    {   /* HH_CROUCH_TEST="<from>:<to>" -- hold the crouch for that frame window */
-        static int from = -2, to = 0, fr = 0;
-        if (from == -2) { const char *e = getenv("HH_CROUCH_TEST"); from = -1; if (e) sscanf(e, "%d:%d", &from, &to); }
-        fr++;
-        if (from >= 0 && fr >= from && fr < to) held = 1;
-    }
     s_acc += dt * 30.0f;
     int ticks = (int)s_acc;
     s_acc -= (float)ticks;
